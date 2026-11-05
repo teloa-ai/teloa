@@ -512,7 +512,7 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(()=>followConversationDirectory({
     state:connection.state,generation:connection.generation,
     watch:(revision,signal)=>call('conversations/watch',revision===undefined?{}:{revision},signal),
-    refresh:async signal=>{await work.refreshDirectory(signal);return work.getDirectorySnapshot().status==='ready'},
+    refresh:async signal=>(await work.refreshDirectory(signal))!==undefined,
   }),'teloa: 会话目录失效订阅')
   // 输入恢复 dock 和业务切换共用同一 monitor；只核对原生回执，不重发正文。
   const homeSubmissionMonitors=new Map<string,{monitor:HomeSubmissionMonitor;update:()=>void}>()

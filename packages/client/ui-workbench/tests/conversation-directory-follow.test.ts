@@ -13,7 +13,7 @@ function fixture(){
  let rows=[row('local')],reads=0
  const port:WorkPort={list:async()=>{reads++;return rows},read:async id=>row(id),ensure:async id=>row(id),isNativeChild:()=>false,catalog:async()=>{throw Error('目录刷新不得读取能力')},block:()=>{},create:async()=>{throw Error('目录刷新不得创建')},adopt:async()=>{throw Error('目录刷新不得接入')},open:()=>{throw Error('目录刷新不得导航')},current:()=> 'local'}
  const client=new BindingClient(port)
- const follow=()=>followConversationDirectory({state,generation,watch:async(revision,signal)=>{const result=deferred<unknown>();watches.push({revision,signal,result});return result.promise},refresh:async signal=>{await client.refreshDirectory(signal);return client.getDirectorySnapshot().status==='ready'}})
+ const follow=()=>followConversationDirectory({state,generation,watch:async(revision,signal)=>{const result=deferred<unknown>();watches.push({revision,signal,result});return result.promise},refresh:async signal=>(await client.refreshDirectory(signal))!==undefined})
  return {state,generation,watches,port,client,follow,setRows:(value:Conversation[])=>{rows=value},reads:()=>reads}
 }
 
@@ -61,6 +61,21 @@ test('坏revision回包或读取失败后有界重试，取消即释放重试tim
  f.port.list=async()=>{throw Error('目录暂不可用')};f.watches[1]!.result.resolve({revision:1});await turn()
  assert.equal(f.client.getDirectorySnapshot().status,'failed');assert.equal(f.watches.length,2)
  dispose();t.mock.timers.tick(1000);await turn();assert.equal(f.watches.length,2)
+})
+
+test('保留旧列表不代表本轮刷新成功，被手动刷新取消后不提前确认订阅版本',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const f=fixture(),dispose=f.follow();t.after(dispose)
+ f.watches[0]!.result.resolve({revision:0});await turn()
+ const old=deferred<Conversation[]>(),latest=deferred<Conversation[]>()
+ f.port.list=()=>old.promise;f.watches[1]!.result.resolve({revision:1});await turn()
+ f.port.list=()=>latest.promise;const manual=f.client.refreshDirectory()
+ old.resolve([row('stale')]);await turn()
+ assert.equal(f.client.getDirectorySnapshot().status,'ready','仍显示完整旧列表')
+ assert.equal(f.watches.length,2,'取消的订阅读取没有确认新版本')
+ latest.resolve([row('new')]);await manual
+ t.mock.timers.tick(1000);await turn()
+ assert.equal(f.watches[2]?.revision,0,'从最后真正读完的版本继续追赶')
 })
 
 test('同时发生的目录刷新只保留较新回包，取消的读取失败不发布错误',async()=>{

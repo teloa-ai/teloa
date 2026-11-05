@@ -49,6 +49,59 @@ test('分页首屏在后页未完成前发布，最终完整且不重复走旧�
  assert.deepEqual((await pending)?.map(r=>r.sessionId),['first','second'])
  assert.equal(f.client.getDirectorySnapshot().loadingMore,false);assert.equal(f.client.getDirectorySnapshot().generation,generation,'追加页沿用当前刷新代次');assert.ok(snapshots.some(ids=>ids.join(',')==='first'))
 })
+
+test('后台分页保留完整目录，完成后一次替换且不改动当前绑定快照',async()=>{
+ const f=fixture(),rows=Array.from({length:33},(_,i)=>row(String(i))),later=deferred<{items:Conversation[]}>(),waiting=deferred<void>()
+ f.port.list=async()=>rows;await f.client.refreshDirectory()
+ const selected=f.client.getSnapshot(),baseline=f.client.getDirectorySnapshot(),sizes:number[]=[]
+ f.client.subscribe(()=>sizes.push(f.client.getDirectorySnapshot().rows.length))
+ f.port.listPage=async input=>{if(!input.cursor)return {items:rows.slice(0,16),nextCursor:'middle'};if(input.cursor==='middle')return {items:rows.slice(16,32),nextCursor:'later'};waiting.resolve();return later.promise}
+ const refresh=f.client.refreshDirectory();await waiting.promise
+ assert.equal(f.client.getDirectorySnapshot().rows,baseline.rows)
+ assert.equal(f.client.getDirectorySnapshot().generation,baseline.generation,'读完前不重建员工身份核验')
+ later.resolve({items:[...rows.slice(32),row('new')]});await refresh
+ assert.deepEqual(sizes,[33,34],'已有列表不退回分页前缀')
+ assert.equal(f.client.getSnapshot(),selected,'目录通知不使当前绑定重新渲染')
+ assert.ok(f.client.getDirectorySnapshot().generation>baseline.generation)
+})
+
+test('新建结束复用订阅正在读取的目录，已含相同结果时不再发第二轮请求',async()=>{
+ const f=fixture(),reading=deferred<Conversation[]>();let reads=0,created:Conversation|undefined
+ f.port.list=async()=>{reads++;return reading.promise}
+ f.port.create=async input=>{created={...row('new'),requestId:input.requestId};void f.client.refreshDirectory();return created}
+ await f.client.create();assert.equal(reads,1,'新建回执不能取消订阅并重读')
+ reading.resolve([created!]);await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(reads,1);assert.equal(f.client.getDirectorySnapshot().rows[0],created)
+})
+
+test('共享读取未包含新建结果时补读一次，不能把旧页当作新目录',async()=>{
+ const f=fixture(),reading=deferred<Conversation[]>();let reads=0,created:Conversation|undefined
+ f.port.list=async()=>++reads===1?reading.promise:[created!]
+ void f.client.refreshDirectory()
+ f.port.create=async input=>created={...row('new'),requestId:input.requestId}
+ await f.client.create();reading.resolve([]);await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(reads,2);assert.equal(f.client.getDirectorySnapshot().rows[0],created)
+})
+
+test('后台分页后页失败保留完整基线，重试确认空目录后才移除',async()=>{
+ const f=fixture(),rows=Array.from({length:33},(_,i)=>row(String(i)))
+ f.port.list=async()=>rows;await f.client.refreshDirectory();const baseline=f.client.getDirectorySnapshot()
+ f.port.listPage=async input=>{if(input.cursor)throw Error('暂时断开');return {items:rows.slice(0,16),nextCursor:'later'}}
+ assert.equal(await f.client.refreshDirectory(),undefined)
+ assert.equal(f.client.getDirectorySnapshot().rows,baseline.rows);assert.equal(f.client.getDirectorySnapshot().generation,baseline.generation)
+ assert.equal(f.client.getDirectorySnapshot().status,'failed')
+ f.port.listPage=async()=>({items:[]});await f.client.refreshDirectory()
+ assert.deepEqual(f.client.getDirectorySnapshot().rows,[]);assert.equal(f.client.getDirectorySnapshot().status,'ready')
+})
+
+test('后台分页主体变化立即隔离旧列表，不能跨主体保留显示基线',async()=>{
+ const f=fixture(),later=deferred<{items:Conversation[]}>(),waiting=deferred<void>()
+ f.port.list=async()=>[row('old')];await f.client.refreshDirectory()
+ f.port.listPage=async input=>{if(input.cursor){waiting.resolve();return later.promise}return {items:[{...row('new'),ownerId:'other'}],nextCursor:'later'}}
+ const pending=f.client.refreshDirectory();await waiting.promise
+ assert.equal(f.client.getDirectorySnapshot().ownerId,'other');assert.deepEqual(f.client.getDirectorySnapshot().rows.map(row=>row.sessionId),['new'])
+ later.resolve({items:[]});await pending
+})
 test('较新刷新取消旧分页，旧页迟到不混进新目录',async()=>{
  const f=fixture(),old=deferred<{items:Conversation[]}>(),waiting=deferred<void>();let first=true,oldSignal:AbortSignal|undefined
  f.port.listPage=async(input,signal)=>{

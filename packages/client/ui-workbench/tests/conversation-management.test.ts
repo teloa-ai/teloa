@@ -23,8 +23,17 @@ function setup(){
     adopt:async(id,requestId,title)=>{calls.push('adopt:'+id);return {...row(id),requestId,title}},
   }
   const manager=new ConversationManagement(()=>rows),dispose=manager.attach(port)
-  return {manager,port,calls,rows,workspaces,dispose,setRunning:(value:boolean)=>{running=value}}
+  return {manager,port,calls,rows,workspaces,dispose,notify:()=>listeners.forEach(fn=>fn()),setRunning:(value:boolean)=>{running=value}}
 }
+
+test('无关原生会话通知不重建管理快照，真实归档与断开仍通知',async()=>{
+ const s=setup(),before=s.manager.getSnapshot();let renders=0
+ s.manager.subscribe(()=>{renders++})
+ for(let i=0;i<100;i++)s.notify()
+ assert.equal(s.manager.getSnapshot(),before);assert.equal(renders,0)
+ await s.manager.archive('a');assert.ok(renders>0);assert.deepEqual(s.manager.getSnapshot().archived,['a'])
+ s.dispose();assert.equal(s.manager.getSnapshot().ready,false)
+})
 
 test('接入前重验内部执行身份及子 Agent，不因标题看似普通而允许加入目录',async()=>{
  const s=setup()

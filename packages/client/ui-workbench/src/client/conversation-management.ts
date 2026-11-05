@@ -36,7 +36,7 @@ export class ConversationManagement {
   constructor(rows:()=>readonly Conversation[]){this.rows=rows}
   getSnapshot=()=>this.snapshot
   subscribe=(listener:()=>void)=>{this.listeners.add(listener);return ()=>{this.listeners.delete(listener)}}
-  private publish(patch:Partial<Snapshot>){this.snapshot={...this.snapshot,...patch};for(const listener of this.listeners)listener()}
+  private publish(patch:Partial<Snapshot>){if((Object.keys(patch) as Array<keyof Snapshot>).every(key=>Object.is(this.snapshot[key],patch[key])))return;this.snapshot={...this.snapshot,...patch};for(const listener of this.listeners)listener()}
   attach(port:ConversationManagementPort){
     this.port=port
     const sync=()=>{if(this.port===port)this.publish(port.state())}

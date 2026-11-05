@@ -254,11 +254,11 @@ test('N48 身份读取失败或歧义：会话留在会话分类可达、不冒�
  assert.equal(f.titleOf('A'),'conversationDirectory.employeeTitle:Alice')
 })
 
-test('后台身份结果分批返回时不逐条拆改分类，整轮确认解绑后再一次更新',async t=>{
- const f=fixture(t);f.render();await settle()
+for(const explicitGeneration of [false,true])test('后台身份结果分批返回时不逐条拆改分类，整轮确认解绑后再一次更新 '+(explicitGeneration?'显式代次':'兼容目录'),async t=>{
+ const f=fixture(t);if(explicitGeneration)f.state.directory={...f.state.directory,generation:1,ownerId:'owner',signal:new AbortController().signal};f.render();await settle()
  f.control(node=>node.type==='button'&&node.children.includes(dialogueCopy.dialogueCopy('en','employee'))).props.onClick();f.render()
  assert.deepEqual(f.visible(),['A'])
- f.hold(true);f.state.directory={status:'ready',rows:[conversation('A'),conversation('B')],error:undefined};f.render();await settle()
+ f.hold(true);f.state.directory={...(explicitGeneration?{generation:2,ownerId:'owner',signal:new AbortController().signal}:{}),status:'ready',rows:[conversation('A'),conversation('B')],error:undefined};f.render();await settle()
  assert.equal(nodes(f.render()).some(node=>node.props.role==='status'&&node.children.includes('workDirectory.syncing')),false,'已就绪列表不插入同步提示推挤原行')
  f.release('first',1,'');await settle()
  assert.deepEqual(f.visible(),['A'],'单条先返回解绑，不在整轮结束前改分类')

@@ -44,10 +44,12 @@ export class BindingClient {
   private releaseOpeningBlock:(()=>void)|undefined
   private listing=0
   private directoryReady=false
+  private directoryComplete=false
   // 分页、后台刷新与身份投影共用代次；已核目录在重读期间保留。
   private directory:{generation:number;ownerId:string|undefined;signal:AbortSignal|undefined;status:'idle'|'loading'|'ready'|'failed';rows:Conversation[];error:unknown|undefined;loadingMore?:boolean;refreshing?:boolean}={generation:0,ownerId:undefined,signal:undefined,status:'idle',rows:[],error:undefined}
   private directorySettled=this.directory
   private directoryAbort:AbortController|undefined
+  private directoryReading:Promise<Conversation[]|undefined>|undefined
   private interactionGeneration=0
   private interactionTimer:ReturnType<typeof setTimeout>|undefined
   private interaction:{conversation:Conversation;available:boolean}|undefined
@@ -55,6 +57,7 @@ export class BindingClient {
   getSnapshot=():BindingState=>this.state
   getDirectorySnapshot=()=>this.directory
   subscribe=(listener:()=>void)=>{this.listeners.add(listener);return ()=>{this.listeners.delete(listener)}}
+  private notifyDirectory(){for(const listener of this.listeners)listener()}
   private publish(patch:Partial<BindingState>) {if(patch.status!==undefined&&patch.status!=='ready'||'sessionId'in patch&&patch.sessionId!==this.state.sessionId){this.interactionGeneration++;clearTimeout(this.interactionTimer)}this.state={...this.state,...patch};for(const listener of this.listeners)listener()}
   private inputBlock(sessionId:string):void{
     const conversation=this.state.conversation,generation=++this.interactionGeneration
@@ -95,20 +98,34 @@ export class BindingClient {
     }
   }
   retry=()=>this.select(this.state.sessionId)
-  async refreshDirectory(signal?:AbortSignal):Promise<Conversation[]|undefined> {
+  refreshDirectory(signal?:AbortSignal):Promise<Conversation[]|undefined> {
+    if(signal?.aborted)return Promise.resolve(undefined)
+    const reading=this.loadDirectory(signal).finally(()=>{if(this.directoryReading===reading)this.directoryReading=undefined})
+    this.directoryReading=reading
+    return reading
+  }
+  /** 新建回执与订阅常指向同一次写入；先等在途目录，缺少精确结果才补读。 */
+  private async refreshDirectoryFor(conversation:Conversation):Promise<void>{
+    while(this.directoryReading)await this.directoryReading
+    if(this.directory.status==='ready'&&!this.directory.signal?.aborted&&this.directory.rows.some(row=>row.ownerId===conversation.ownerId&&row.sessionId===conversation.sessionId&&row.id===conversation.id&&row.version===conversation.version&&row.status===conversation.status))return
+    await this.refreshDirectory()
+  }
+  private async loadDirectory(signal?:AbortSignal):Promise<Conversation[]|undefined> {
     if(signal?.aborted)return
     const listing=++this.listing
     this.directoryAbort?.abort()
     const controller=new AbortController();this.directoryAbort=controller
     const directorySignal=signal?AbortSignal.any([controller.signal,signal]):controller.signal
     const abort=()=>controller.abort(signal?.reason)
-    const restore=()=>{if(this.directoryAbort===controller&&listing===this.listing){const settled=this.directorySettled;this.directory=settled.loadingMore||settled.refreshing?{...settled,loadingMore:false,refreshing:false}:settled;this.directorySettled=this.directory;this.publish({})}}
+    const restore=()=>{if(this.directoryAbort===controller&&listing===this.listing){const settled=this.directorySettled;this.directory=settled.loadingMore||settled.refreshing?{...settled,loadingMore:false,refreshing:false}:settled;this.directorySettled=this.directory;this.notifyDirectory()}}
     controller.signal.addEventListener('abort',restore,{once:true})
     signal?.addEventListener('abort',abort,{once:true})
     const current=()=>listing===this.listing&&!controller.signal.aborted
-    this.directory={...this.directory,generation:listing,signal:directorySignal,status:this.directoryReady?'ready':'loading',error:undefined,refreshing:true};this.publish({})
+    let retainComplete=this.directoryComplete
+    // 首载仍逐页可见；后台重读在完整核验前不撤下旧列表，也不重复启动身份查询。
+    this.directory={...this.directory,...(retainComplete?{}:{generation:listing,signal:directorySignal}),status:this.directoryReady?'ready':'loading',error:undefined,refreshing:true};this.notifyDirectory()
     try {
-      if(!this.port.listPage){const rows=await this.port.list(controller.signal);if(!current())return;this.directory={generation:listing,ownerId:rows[0]?.ownerId,signal:directorySignal,status:'ready',rows,error:undefined,refreshing:false};this.directoryReady=true;this.directorySettled=this.directory;this.publish({});return rows}
+      if(!this.port.listPage){const rows=await this.port.list(controller.signal);if(!current())return;this.directory={generation:listing,ownerId:rows[0]?.ownerId,signal:directorySignal,status:'ready',rows,error:undefined,refreshing:false};this.directoryComplete=true;this.directoryReady=true;this.directorySettled=this.directory;this.notifyDirectory();return rows}
       let cursor:string|undefined,owner:string|undefined
       const rows:Conversation[]=[],ids=new Set<string>(),cursors=new Set<string>()
       do{
@@ -121,10 +138,13 @@ export class BindingClient {
         }
         if(page.nextCursor&&(page.nextCursor===cursor||cursors.has(page.nextCursor)))throw Error('工作服务返回了重复的会话目录游标。')
         cursor=page.nextCursor;if(cursor)cursors.add(cursor)
-        this.directory={generation:listing,ownerId:owner,signal:directorySignal,status:'ready',rows:[...rows],error:undefined,loadingMore:cursor!==undefined,refreshing:cursor!==undefined};this.directoryReady=true;this.directorySettled=this.directory;this.publish({})
+        if(owner!==undefined&&owner!==this.directory.ownerId)retainComplete=false
+        if(!retainComplete||!cursor){
+          this.directory={generation:listing,ownerId:owner,signal:directorySignal,status:'ready',rows:[...rows],error:undefined,loadingMore:cursor!==undefined,refreshing:cursor!==undefined};this.directoryComplete=cursor===undefined;this.directoryReady=true;this.directorySettled=this.directory;this.notifyDirectory()
+        }
       }while(cursor&&current())
       return current()?rows:undefined
-    }catch(error){if(current()){this.directory={...this.directory,status:'failed',loadingMore:false,refreshing:false,error};this.directorySettled=this.directory;this.publish({})}}
+    }catch(error){if(current()){this.directory={...this.directory,status:'failed',loadingMore:false,refreshing:false,error};this.directorySettled=this.directory;this.notifyDirectory()}}
     finally{
       signal?.removeEventListener('abort',abort)
       controller.signal.removeEventListener('abort',restore)
@@ -204,7 +224,7 @@ export class BindingClient {
       navigation?.commit()
       this.port.open(sessionId)
       // 打开已有会话不会改变目录；原生摘要负责最近活动，真正新增/变更仍由目录订阅补读。
-      if(this.directory.status==='failed'||!this.directory.rows.some(row=>row.sessionId===sessionId&&row.id===target.id&&row.version===target.version&&row.status===target.status))void this.refreshDirectory()
+      void this.refreshDirectoryFor(target)
       return 'opened'
     }finally{
       signal?.removeEventListener('abort',cancel)
@@ -255,7 +275,7 @@ export class BindingClient {
         this.publish({sessionId,status:'ready',conversation:row,error:undefined,capabilities:undefined,catalogStatus:'idle',catalogError:undefined})
         this.port.block(sessionId,undefined);this.port.open(sessionId)
       }
-      void this.refreshDirectory()
+      void this.refreshDirectoryFor(row)
       return {conversation:row,result:opened?'opened' as const:'cancelled' as const}
     }catch(error){
       if(previousState&&this.port.current()===previous&&this.generation===generation&&this.opening===opening&&this.state.conversation===committed)this.publish(previousState)
@@ -284,7 +304,9 @@ export class BindingClient {
       await options.beforeOpen?.(conversation)
       this.creation=undefined
       if(this.port.current()===previous&&this.generation===generation&&this.opening===opening&&options.mayOpen?.()!==false){this.port.open(sessionId);options.onOpened?.(sessionId)}
-      void this.refreshDirectory()
+      // 员工关联可能在 beforeOpen 中刚落盘，需再核验关联；普通新建共用订阅读取。
+      if(options.roleId)void this.refreshDirectory()
+      else void this.refreshDirectoryFor(conversation)
       return conversation
     }catch(error){
       if(this.opening===opening&&this.generation===generation&&this.port.current()===previous)await this.select(previous)

@@ -116,13 +116,15 @@ export function WorkDirectory({workTasks=[],beforeOpen,organization:providedOrga
   type RoleRead={key:string;generation:typeof directoryGeneration;owner:typeof owner;work:BindingClient;api:typeof objectApi;signal:AbortSignal|undefined;rows:typeof directoryRows;requested:Set<string>;pending:Set<string>;items:Record<string,RoleIdentity>;checked:Record<string,true>;atomic:boolean;controller:AbortController}
   const roleRead=useRef<RoleRead>()
   const [directoryRoles,setDirectoryRoles]=useState<{read:RoleRead|undefined;items:Record<string,RoleIdentity>;checked:Record<string,true>;complete:boolean}>({read:undefined,items:{},checked:{},complete:false})
-  const sameSource=(read:RoleRead|undefined)=>!!read&&read.generation===directoryGeneration&&read.owner===owner&&read.work===work&&read.key===roleReadKey&&read.api===objectApi&&read.signal===directory.signal&&!read.signal?.aborted
-  // 权限/身份换代立即隔离旧回包；同代分页逐条发布，旧无代次目录刷新保留已核验投影到整轮结束。
+  const sameContext=(read:RoleRead|undefined)=>!!read&&read.owner===owner&&read.work===work&&read.key===roleReadKey&&read.api===objectApi&&!read.signal?.aborted&&!directory.signal?.aborted
+  const sameSource=(read:RoleRead|undefined)=>sameContext(read)&&read!.generation===directoryGeneration&&read!.signal===directory.signal
+  const retainedBaseline=directoryRoles.complete&&sameContext(directoryRoles.read)
+  // 首载按页可见；同一身份后台重验整批替换分类。换主体、端口或取消则立即隔离旧投影。
   if(!sameSource(roleRead.current)){
     roleRead.current?.controller.abort()
-    roleRead.current={key:roleReadKey,generation:directoryGeneration,owner,work,api:objectApi,signal:directory.signal,rows:directoryRows,requested:new Set(),pending:new Set(),items:{},checked:{},atomic:false,controller:new AbortController()}
+    roleRead.current={key:roleReadKey,generation:directoryGeneration,owner,work,api:objectApi,signal:directory.signal,rows:directoryRows,requested:new Set(),pending:new Set(),items:{},checked:{},atomic:retainedBaseline,controller:new AbortController()}
   }
-  const currentRead=roleRead.current!,sameRoleSource=sameSource(directoryRoles.read),roleBaseline=sameRoleSource&&directoryRoles.complete
+  const currentRead=roleRead.current!,sameRoleSource=sameSource(directoryRoles.read)||currentRead.atomic&&retainedBaseline,roleBaseline=sameRoleSource&&directoryRoles.complete
   useEffect(()=>{
     if(!objectApi||!available||!roles.length||currentRead.signal?.aborted)return
     let read=currentRead
