@@ -12,6 +12,7 @@ type KnowledgePort={
  get(actor:ResourceActor,input:unknown):Promise<KnowledgeItem>
  listVersions(actor:ResourceActor,input:unknown):Promise<KnowledgeVersionSummary[]>
  readVersion(actor:ResourceActor,input:unknown):Promise<KnowledgeVersion>
+ referenceInTransaction?(client:PoolClient,actor:ResourceActor,knowledgeId:string):Promise<{item:KnowledgeItem;version:KnowledgeVersionSummary}>
  readHashInTransaction?(client:PoolClient,actor:ResourceActor,knowledgeId:string,contentHash:string,fixed?:{capability?:FixedRunKnowledgeRead;resourceId?:string}):Promise<{item:KnowledgeItem;version:KnowledgeVersion}>
 }
 
@@ -21,6 +22,14 @@ export class MarkdownKnowledgeCatalog implements ResourceSourceCatalog{
  private actor(context?:ResourceSourceContext):ResourceActor{const actor=context?.actor;if(!actor)throw forbidden();return actor}
  private allowed(item:KnowledgeItem,context:ResourceSourceContext):void{
   if(item.workspaceId!=='default'||item.ownerId!==context.actor.ownerId||item.status!=='active'||item.scopeIds.some(scope=>!context.actor.scopeIds.includes(scope)||!context.scopeIds?.includes(scope)))throw forbidden()
+ }
+ async current(id:string,context:ResourceSourceContext){
+  const actor=this.actor(context),match=pattern.exec(id);if(!match)throw forbidden()
+  const knowledgeId=match[1]!.toLowerCase()
+  const fixed=context.client&&this.knowledge.referenceInTransaction?await this.knowledge.referenceInTransaction(context.client,actor,knowledgeId):await (async()=>{const item=await this.knowledge.get(actor,{knowledgeId});const version=(await this.knowledge.listVersions(actor,{knowledgeId})).find(row=>row.version===item.currentVersion);if(!version)throw forbidden();return {item,version}})()
+  this.allowed(fixed.item,context)
+  if(fixed.item.id.toLowerCase()!==knowledgeId||fixed.version.knowledgeId.toLowerCase()!==knowledgeId||fixed.version.ownerId!==actor.ownerId||fixed.version.sourceId!==fixed.item.sourceId||fixed.version.version!==fixed.item.currentVersion)throw new WorkError('teloa/storage-corrupt','知识来源的当前版本身份不一致。')
+  return {id:markdownKnowledgeReferenceId(knowledgeId),title:fixed.item.title,source:`knowledge:${knowledgeId}@${fixed.version.version}`,version:fixed.version.contentHash,bytes:fixed.version.bytes}
  }
  async list(context?:ResourceSourceContext){
   const actor=this.actor(context),items=await this.knowledge.list(actor,{}),references=[]

@@ -64,7 +64,7 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
       if(!grant.plan||grant.plan.planId!==run.executor.grantId||grant.plan.configVersion!==run.executor.grantVersion)throw denied()
       grant.admission.assertCurrent()
       await db.query('commit')
-      return {...state,title:binding.title,kind:'task',scope:'general',scopes:['general'],goal:input.task.goal,...(grant.source?{parentSessionId:grant.source.sessionId,parentMessageId:grant.source.messageId}:{})}
+      return {...state,title:binding.title,kind:'task',taskId:run.taskId,scope:'general',scopes:['general'],goal:input.task.goal,...(grant.source?{parentSessionId:grant.source.sessionId,parentMessageId:grant.source.messageId}:{})}
      }catch(error){await db.query('rollback');throw error}finally{db.release()}
     }
     const parent=await runs.conversationParent(actor,{runId:run.id})
@@ -72,7 +72,7 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
     const row=(await ports.pool.query('select * from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[actor,parent.requestId])).rows[0]
     if(!row)throw denied();const original=readStoredConversationWorkRequest(row)
     if(original.sessionId!==parent.sessionId||original.requestId!==run.executor.grantId||original.executor!=='general')throw denied()
-    return {...state,title:binding.title,kind:'task',scope:'general',scopes:['general'],goal:input.task.goal,parentSessionId:parent.sessionId,parentMessageId:original.messageId}
+    return {...state,title:binding.title,kind:'task',taskId:run.taskId,scope:'general',scopes:['general'],goal:input.task.goal,parentSessionId:parent.sessionId,parentMessageId:original.messageId}
    }
    if(!input.task?.scope||typeof input.task.goal!=='string'||input.role?.id!==run.roleId)throw denied()
    const roleRow=(await ports.pool.query('select * from teloa_roles where owner_id=$1 and id=$2',[actor,run.roleId])).rows[0]
@@ -81,7 +81,7 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
    const parent=await runs.conversationParent(actor,{runId:run.id})
    let parentMessageId:string|undefined
    if(parent){const row=(await ports.pool.query('select * from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[actor,parent.requestId])).rows[0];if(!row)throw denied();const original=readStoredConversationWorkRequest(row);if(original.sessionId!==parent.sessionId||original.requestId!==parent.requestId)throw denied();parentMessageId=original.messageId}
-   return {...state,title:binding.title,kind:'task',scope:input.task.scope,scopes:[...new Set([input.task.scope,...role.scopes])],roleId:role.id,roleKind:role.kind,roleVersion:role.version,goal:input.task.goal,...parent?{parentSessionId:parent.sessionId,parentMessageId:parentMessageId!}:{}}
+   return {...state,title:binding.title,kind:'task',taskId:run.taskId,scope:input.task.scope,scopes:[...new Set([input.task.scope,...role.scopes])],roleId:role.id,roleKind:role.kind,roleVersion:role.version,goal:input.task.goal,...parent?{parentSessionId:parent.sessionId,parentMessageId:parentMessageId!}:{}}
   }
   if(binding.purpose==='task-run')throw denied()
   const links=(await ports.links.bySession(actor,{sessionId})).filter(link=>link.kind==='role'&&link.active)

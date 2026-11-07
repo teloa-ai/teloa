@@ -9,6 +9,17 @@ const summary={knowledgeId,ownerId:owner,sourceId,sourceType:'paste' as const,ve
 const actor={ownerId:owner,kind:'human' as const,scopeIds:['general']}
 const service=(overrides:Record<string,unknown>={})=>({list:async()=>[item],get:async()=>item,listVersions:async()=>[summary],readVersion:async()=>({...summary,markdown:'# SOP'}),...overrides})
 
+test('来源可用性只查指定知识元数据并复用事务，不列全库、不打开正文；撤回或身份错配拒绝',async()=>{
+ const client={} as import('pg').PoolClient,calls:string[]=[];let changed=false,withdrawn=false
+ const catalog=new MarkdownKnowledgeCatalog(service({
+  list:async()=>{throw Error('不应列全库')},get:async()=>{throw Error('不应另借连接')},listVersions:async()=>{throw Error('不应列历史')},readVersion:async()=>{throw Error('不应打开正文')},
+  referenceInTransaction:async(db:unknown,_actor:unknown,id:string)=>{assert.equal(db,client);calls.push(id);return {item:{...item,status:withdrawn?'withdrawn':'active'},version:{...summary,...changed?{knowledgeId:sourceId}:{}}}},
+ }))
+ const read=()=>catalog.current(markdownKnowledgeReferenceId(knowledgeId),{actor,client,scopeIds:['general']})
+ assert.equal((await read()).version,hash);assert.deepEqual(calls,[knowledgeId])
+ changed=true;await assert.rejects(read(),{code:'teloa/storage-corrupt'});changed=false;withdrawn=true;await assert.rejects(read(),{code:'teloa/forbidden'})
+})
+
 test('Markdown 目录投影真实范围、类型与主题并按摘要读取固定正文',async()=>{
  const catalog=new MarkdownKnowledgeCatalog(service())
  const list=await catalog.list({actor});assert.deepEqual(list.references[0]?.knowledge,{knowledgeId,knowledgeVersion:1,workspaceId:'default',category:'sop',topics:['发布'],scopeIds:['general']})

@@ -4,7 +4,7 @@ export const projectStates=['planning','running','review','completed','archived'
 export const projectLinkKinds=['task','group','role','plan','resource','artifact'] as const
 export type ProjectLinkKind=typeof projectLinkKinds[number]
 export type ProjectLink={kind:ProjectLinkKind;id:string}
-/** 跨业务只读引用：指向其他业务的条目，只做展示，不参与派生汇入、进度与 AI 上下文。 */
+/** 跨业务引用不参与进度或任务派生；明确引用的资料通过真实项目成员上下文按需只读。 */
 export type ProjectReference=ProjectLink&{scope:string}
 export type ProjectReferenceItem=ProjectReference&{title:string|null;state:string|null;version:number|null;available:boolean}
 export type ProjectDefinition={scope:string;title:string;goal:string;dueDate:string|null;state:typeof projectStates[number];links:ProjectLink[];references:ProjectReference[]}

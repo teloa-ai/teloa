@@ -1,13 +1,14 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,projectInput,projectCitationSelector} from '@teloa/contract'
+import {WorkError,projectInput,projectCitationSelector,projectKnowledgeNotice} from '@teloa/contract'
 import {projectRuntimeSettingsInput,projectMembershipInput,projectRuntimeUuid,projectRuntimeSession,projectRuntimeVersion,readProjectRuntimeSettings,readProjectMembership,readContextUseManifest,type ProjectRuntimeSettings,type ProjectConversationMembership,type ProjectContextUseSource,type ProjectContextUseManifest,type ProjectMemoryMode} from '@teloa/contract'
 import {BusinessScopeService} from './business-scopes.ts'
 import {ProjectContextService,subscribeProjectContextChanges} from './project-context.ts'
 import {ProjectPersonalMemoryService,subscribePersonalMemoryChanges} from './project-personal-memory.ts'
-import {requireProjectEmployee,subscribeProjectEmployeeChanges} from './project-employees.ts'
+import {requireProjectEmployee,subscribeProjectEmployeeChanges,projectWorkIds} from './project-employees.ts'
+import {initializeProjectKnowledge} from './project-knowledge.ts'
 
-export type ProjectRuntimeActor={sessionId:string;title:string;scope:string;submitted:boolean;running:boolean;pending?:boolean;bindable?:boolean;kind:'ordinary'|'employee'|'task'|'subagent';roleId?:string;roleKind?:'employee'|'twin';roleVersion?:number;roleInputBoundary?:string;scopes?:string[];parentSessionId?:string;parentMessageId?:string;goal?:string}
+export type ProjectRuntimeActor={sessionId:string;title:string;scope:string;submitted:boolean;running:boolean;pending?:boolean;bindable?:boolean;kind:'ordinary'|'employee'|'task'|'subagent';taskId?:string;roleId?:string;roleKind?:'employee'|'twin';roleVersion?:number;roleInputBoundary?:string;scopes?:string[];parentSessionId?:string;parentMessageId?:string;goal?:string}
 export type ProjectRuntimeResourceContent={id:string;title:string;version:number;hash:string;markdown:string;scopeIds:string[];sourceId?:string}
 export type ProjectRuntimePorts={
  inspect(owner:string,sessionId:string):Promise<ProjectRuntimeActor>
@@ -16,6 +17,7 @@ export type ProjectRuntimePorts={
  /** 岗位记忆只返回当前已确认、来源有效且范围获准的内容；候选与撤回记录不进入投影。 */
  optionalMemories?(db:PoolClient,owner:string,actor:ProjectRuntimeActor,query:string,readPersonal:boolean):Promise<Array<ProjectRuntimeResourceContent&{kind:'personal'|'role'}>>
  memoryAvailable?(db:PoolClient,owner:string,input:{entryId:string;entryVersion:number}):Promise<boolean>
+ knowledgeCurrent?(db:PoolClient,owner:string,input:{projectId:string;sessionId:string;generation:number}):Promise<boolean>
  maxContextChars?:number
 }
 export type ProjectRuntimePrepared={binding:ProjectConversationMembership&{contextVersion:number;settingsVersion:number};manifestId:string;text:string;sources:ProjectContextUseSource[];reset:boolean;providerSessionId:string;retainUserInputFromGeneration?:number}
@@ -50,12 +52,12 @@ export async function initializeProjectRuntime(pool:Pool){await pool.query(`
   stage text not null default 'prepared' check(stage in('prepared','dispatched','failed')),prompt_hash text,request_key text not null,
   unique(owner_id,session_id,message_id,generation,request_key)
  );
-`)}
+`);await initializeProjectKnowledge(pool)}
 
 /** 正文仍沿 B1 修订保存；此服务只维护归属、策略和实际输入身份。 */
 export class ProjectRuntimeService{
  readonly pool:Pool;readonly identity:{id:()=>string;now:()=>string};readonly ports:ProjectRuntimePorts
- private readonly tokens=new WeakMap<ProjectRuntimePrepared,{owner:string;epoch:number;sessionEpoch:number;projectEpoch:number;members:{key:string;epoch:number}[]}>()
+ private readonly tokens=new WeakMap<ProjectRuntimePrepared,{owner:string;epoch:number;sessionEpoch:number;projectEpoch:number;members:{key:string;epoch:number}[];actor:{roleId:string|null;scope:string}}>()
  private readonly memberEpochs=new Map<string,number>()
  private readonly epochs=new Map<string,number>();private readonly sessionEpochs=new Map<string,number>();private readonly projectEpochs=new Map<string,number>();private readonly close:()=>void
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},ports:ProjectRuntimePorts){
@@ -129,12 +131,17 @@ export class ProjectRuntimeService{
  /** 只从宿主核实的父会话继承，模型和工作台不能自行调用。 */
  private async inheritIn(db:PoolClient,owner:string,actor:ProjectRuntimeActor,parentSessionId:string,parentMessageId:string|undefined){
   if(!parentMessageId)return undefined
-  const parent=(await db.query("select project_id,memory_mode,sources from teloa_project_context_uses where owner_id=$1 and session_id=$2 and message_id=$3 and stage='dispatched' and request_key<>'context-check' and request_key not like 'project-memory:%' order by created_at,id limit 1",[owner,parentSessionId,parentMessageId])).rows[0] as (Pick<MembershipRow,'project_id'|'memory_mode'>&{sources:ProjectContextUseSource[]})|undefined
+  const parent=(await db.query("select project_id,memory_mode,sources,generation from teloa_project_context_uses where owner_id=$1 and session_id=$2 and message_id=$3 and stage='dispatched' and request_key<>'context-check' and request_key not like 'project-memory:%' order by created_at,id limit 1",[owner,parentSessionId,parentMessageId])).rows[0] as (Pick<MembershipRow,'project_id'|'memory_mode'|'generation'>&{sources:ProjectContextUseSource[]})|undefined
   if(!parent)return undefined
   const project=parent.project_id?await this.project(db,owner,parent.project_id):null
   if(project&&!this.actorAllowed(actor,project.definition.scope))throw new WorkError('teloa/forbidden','派生工作的执行者不能读取项目业务。')
   if(project)await this.employeeVersion(db,owner,project.id,actor)
   await db.query(`insert into teloa_project_conversation_memberships(owner_id,session_id,project_id,version,memory_mode,generation,scope,title,inherited_sources) values($1,$2,$3,1,$4,1,$5,$6,$7) on conflict(owner_id,session_id) do nothing`,[owner,actor.sessionId,parent.project_id,parent.memory_mode,actor.scope,actor.title,JSON.stringify(parent.sources)])
+  if(parent.project_id)await db.query(`insert into teloa_project_knowledge_reads(owner_id,session_id,generation,project_id,project_resource_id,resource,text,content_hash,created_at)
+   select owner_id,$3,1,project_id,project_resource_id,resource,text,content_hash,clock_timestamp() from teloa_project_knowledge_reads r
+   where r.owner_id=$1 and r.session_id=$2 and r.generation=$4 and r.project_id=$5
+    and exists(select 1 from jsonb_array_elements($6::jsonb) s where s->>'kind'='resource' and s->>'id'=r.resource->>'id' and s->>'version'=r.resource->>'version' and s->>'hash'=r.content_hash)
+   on conflict do nothing`,[owner,parentSessionId,actor.sessionId,parent.generation,parent.project_id,JSON.stringify(parent.sources)])
   return (await db.query('select * from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2',[owner,actor.sessionId])).rows[0] as MembershipRow
  }
  private actorAllowed(actor:ProjectRuntimeActor,scope:string){return actor.scope===scope||(actor.kind!=='ordinary'&&actor.scopes?.includes(scope)===true)}
@@ -152,6 +159,17 @@ export class ProjectRuntimeService{
    let row=(await db.query('select * from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for update',[owner,input.sessionId])).rows[0] as MembershipRow|undefined
    const parentSessionId=actor.parentSessionId??(actor.kind==='subagent'||actor.kind==='task'?input.parentSessionId:undefined)
    if(!row&&parentSessionId)row=await this.inheritIn(db,owner,actor,parentSessionId,actor.parentMessageId??input.parentMessageId)
+   if(!row&&actor.taskId&&(actor.kind==='task'||actor.kind==='subagent')){
+    const projects=await projectWorkIds(db,owner,{taskId:actor.taskId})
+    if(projects.length>1)throw new WorkError('teloa/conflict','当前任务关联多个项目，请从明确的项目对话交办，不能猜测本次资料范围。',{reason:'project-context-ambiguous'})
+    if(projects.length===1){
+     const project=await this.project(db,owner,projects[0]!)
+     if(!this.actorAllowed(actor,project.definition.scope))throw missing()
+     await this.employeeVersion(db,owner,project.id,actor)
+     await db.query("insert into teloa_project_conversation_memberships(owner_id,session_id,project_id,version,memory_mode,generation,scope,title) values($1,$2,$3,1,'enabled',1,$4,$5) on conflict do nothing",[owner,actor.sessionId,project.id,actor.scope,actor.title])
+     row=(await db.query('select * from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for update',[owner,actor.sessionId])).rows[0]
+    }
+   }
    // 独立员工单聊同样使用统一本地经验；已有关闭策略和派生工作的授权继承优先。
    if(!row&&actor.kind==='employee'&&actor.roleKind==='employee'&&actor.roleId){
     await db.query("insert into teloa_project_conversation_memberships(owner_id,session_id,project_id,version,memory_mode,generation,scope,title) values($1,$2,null,1,'enabled',1,$3,$4) on conflict(owner_id,session_id) do nothing",[owner,actor.sessionId,actor.scope,actor.title])
@@ -170,6 +188,11 @@ export class ProjectRuntimeService{
    if(project?.definition.state==='archived'&&input.purpose!=='check'&&input.purpose!=='extraction'&&!original&&(actor.kind==='ordinary'||actor.kind==='employee'))throw new WorkError('teloa/conflict','项目已归档，请先恢复项目再开始新工作。')
    if(project&&!this.actorAllowed(actor,project.definition.scope))throw new WorkError('teloa/forbidden','当前执行者不能读取项目业务。')
    const memberVersion=project?await memberVersionIn(project.id):0
+   if(project&&this.ports.knowledgeCurrent&&!await this.ports.knowledgeCurrent(db,owner,{projectId:project.id,sessionId:row.session_id,generation:row.generation})){
+    row={...row,generation:row.generation+1,reset_pending:true,fingerprint:'',source_state:{}}
+    await db.query("update teloa_project_conversation_memberships set generation=$3,reset_pending=true,fingerprint='',source_state='{}' where owner_id=$1 and session_id=$2",[owner,row.session_id,row.generation])
+    invalidate(this.pool,owner,row.session_id)
+   }
    const settings=row.project_id?await this.settingsIn(db,row.project_id):null
    const data=row.project_id?await new ProjectContextService(this.pool,this.identity).readInTransaction(db,owner,row.project_id,row.memory_mode==='enabled'):null
    const sources:ProjectContextUseSource[]=[],texts:Array<{source:ProjectContextUseSource;markdown:string}>=[],omitted:Array<{reason:string}>=[],resourceStates:string[]=[],optionalStates:Record<string,string>={},requiredStates:string[]=[]
@@ -179,7 +202,7 @@ export class ProjectRuntimeService{
    if(actor.goal)add('project','task:'+actor.sessionId,1,'本次工作目标',actor.goal)
    for(const entry of data?.entries??[])if(entry.state==='active'&&entry.kind==='rule'){if(await this.ports.memoryAvailable?.(db,owner,{entryId:entry.id,entryVersion:entry.version})===false){entry.state='withdrawn';entry.markdown=null;entry.hash=null;omitted.push({reason:'自动规则的原始依据已失效'});continue}add('rule',entry.id,entry.version,entry.topic,entry.markdown!,entry.hash!)}
    const budget=this.ports.maxContextChars??32000
-   for(const ref of settings?.resources??[]){
+   for(const ref of this.ports.knowledgeCurrent?[]:settings?.resources??[]){
     try{
      if(!this.ports.resource)throw new WorkError('teloa/unavailable','项目资料读取尚未连接。')
      const resource=await this.ports.resource(db,owner,ref.resourceId,actor.scopes??[actor.scope]);if(resource.scopeIds.some(scope=>!this.actorAllowed(actor,scope)))throw new WorkError('teloa/forbidden','执行者无权读取所选资料。')
@@ -254,12 +277,33 @@ export class ProjectRuntimeService{
    if(sources.length>500){generation++;reset=true;delete sourceState.inputFloor;sources.splice(0,sources.length,...texts.map(t=>t.source));await db.query('update teloa_project_conversation_memberships set generation=$3,reset_pending=true,source_state=$4 where owner_id=$1 and session_id=$2',[owner,row.session_id,generation,sourceState]);invalidate(this.pool,owner,row.session_id)}
    const use=requestKey==='context-check'?{id:this.identity.id()}:(await db.query(`insert into teloa_project_context_uses(id,owner_id,session_id,message_id,project_id,binding_version,generation,memory_mode,sources,omitted,created_at,request_key,settings_version) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) on conflict(owner_id,session_id,message_id,generation,request_key) do update set sources=excluded.sources,omitted=excluded.omitted returning id`,[this.identity.id(),owner,input.sessionId,input.messageId,row.project_id,row.version,generation,row.memory_mode,JSON.stringify(sources),JSON.stringify(omitted.slice(0,500)),this.identity.now(),requestKey,settingsVersion])).rows[0]
    input.signal?.throwIfAborted()
-   return {binding:{...membership({...row,generation}),contextVersion,settingsVersion},manifestId:use.id,text:render(texts),sources,reset,providerSessionId:'teloa-project-'+hash(owner+'\0'+row.session_id+'\0'+generation).slice(0,40),...(sourceState.inputFloor===undefined?{}:{retainUserInputFromGeneration:sourceState.inputFloor})}
+   return {binding:{...membership({...row,generation}),contextVersion,settingsVersion},manifestId:use.id,text:render(texts)+(project&&this.ports.knowledgeCurrent?'\n\n'+projectKnowledgeNotice:''),sources,reset,providerSessionId:'teloa-project-'+hash(owner+'\0'+row.session_id+'\0'+generation).slice(0,40),...(sourceState.inputFloor===undefined?{}:{retainUserInputFromGeneration:sourceState.inputFloor})}
   })
-  if(prepared)this.tokens.set(prepared,{owner,epoch:this.epochs.get(owner)??0,sessionEpoch:this.sessionEpochs.get(owner+'\0'+input.sessionId)??0,projectEpoch:this.projectEpochs.get(owner+'\0'+prepared.binding.projectId)??0,members:memberTokens})
+  if(prepared)this.tokens.set(prepared,{owner,epoch:this.epochs.get(owner)??0,sessionEpoch:this.sessionEpochs.get(owner+'\0'+input.sessionId)??0,projectEpoch:this.projectEpochs.get(owner+'\0'+prepared.binding.projectId)??0,members:memberTokens,actor:{roleId:actor.roleId??null,scope:actor.scope}})
   return prepared
  }
  assertPreparedCurrentSync(owner:string,prepared:ProjectRuntimePrepared){const token=this.tokens.get(prepared);if(!token||token.owner!==owner||token.epoch!==(this.epochs.get(owner)??0)||token.sessionEpoch!==(this.sessionEpochs.get(owner+'\0'+prepared.binding.sessionId)??0)||token.projectEpoch!==(this.projectEpochs.get(owner+'\0'+prepared.binding.projectId)??0)||token.members.some(member=>member.epoch!==(this.memberEpochs.get(member.key)??0)))throw stale()}
+ /** 资料工具专用的可信事务；持有成员及会话归属校验，不接受模型自报项目。 */
+ async withProjectContext<T>(owner:string,prepared:ProjectRuntimePrepared,operation:(db:PoolClient,context:{projectId:string;sessionId:string;generation:number})=>Promise<T>,signal?:AbortSignal):Promise<T>{
+  this.assertPreparedCurrentSync(owner,prepared)
+  await this.assertCurrent(owner,{sessionId:prepared.binding.sessionId,projectId:prepared.binding.projectId,bindingVersion:prepared.binding.version,generation:prepared.binding.generation,contextVersion:prepared.binding.contextVersion,settingsVersion:prepared.binding.settingsVersion,...signal?{signal}:{}})
+  return this.tx(owner,async db=>{
+   this.assertPreparedCurrentSync(owner,prepared);signal?.throwIfAborted()
+   const row=(await db.query('select * from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for share',[owner,prepared.binding.sessionId])).rows[0] as MembershipRow|undefined
+   if(!row?.project_id||row.project_id!==prepared.binding.projectId||row.version!==prepared.binding.version||row.generation!==prepared.binding.generation)throw stale()
+   const actor=await this.ports.inspect(owner,row.session_id),issued=this.tokens.get(prepared)!
+   if(actor.sessionId!==row.session_id||actor.scope!==issued.actor.scope||(actor.roleId??null)!==issued.actor.roleId)throw stale()
+   await db.query('select id from teloa_projects where owner_id=$1 and id=$2 for share',[owner,row.project_id])
+   const project=await this.project(db,owner,row.project_id)
+   if(!this.actorAllowed(actor,project.definition.scope))throw missing()
+   await this.employeeVersion(db,owner,project.id,actor)
+   if(this.ports.knowledgeCurrent&&!await this.ports.knowledgeCurrent(db,owner,{projectId:project.id,sessionId:row.session_id,generation:row.generation}))throw stale()
+   const manifest=(await db.query("select 1 from teloa_project_context_uses where owner_id=$1 and id=$2 and session_id=$3 and project_id=$4 and generation=$5 and stage='dispatched'",[owner,prepared.manifestId,row.session_id,row.project_id,row.generation])).rows[0]
+   if(!manifest)throw new WorkError('teloa/forbidden','资料读取需要已实际开始的项目工作上下文。')
+   const result=await operation(db,{projectId:row.project_id,sessionId:row.session_id,generation:row.generation})
+   this.assertPreparedCurrentSync(owner,prepared);signal?.throwIfAborted();return result
+  })
+ }
  async assertCurrent(owner:string,input:{sessionId:string;projectId:string|null;bindingVersion:number;generation:number;contextVersion:number;settingsVersion:number;signal?:AbortSignal}){
   input.signal?.throwIfAborted();const fresh=await this.prepare(owner,{sessionId:input.sessionId,messageId:'context-check',query:'',purpose:'check',...(input.signal?{signal:input.signal}:{})})
   if(!fresh||fresh.binding.projectId!==input.projectId||fresh.binding.version!==input.bindingVersion||fresh.binding.generation!==input.generation||fresh.binding.contextVersion!==input.contextVersion||fresh.binding.settingsVersion!==input.settingsVersion)throw stale()

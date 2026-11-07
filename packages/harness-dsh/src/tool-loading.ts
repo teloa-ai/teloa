@@ -11,6 +11,7 @@ import {hasTaskModelRouting} from './task-model-routing.ts'
 import {knowledgeSearchToolName} from './local-retrieval.ts'
 import {skillHttpToolName} from './skill-http-tool.ts'
 import {selfAuthorizedToolNames} from './self-authorized-tools.ts'
+import {projectKnowledgeToolNames} from '@teloa/contract'
 
 /** 统一的工具加载器：普通会话与语音轮次共用同一个名字、目录与守卫。 */
 export const toolLoaderName='teloa_tools_load'
@@ -50,14 +51,14 @@ const categoryOf=(name:string)=>categories.find(row=>row.pattern.test(name))??ot
 const coreNames:ReadonlySet<string>=new Set([
  'read','skill','ask_user_question','exit_plan_mode',
  'teloa_work_directory','teloa_work_dispatch','teloa_work_status','teloa_work_stop','teloa_work_resume',
- 'teloa_capabilities',knowledgeSearchToolName,skillHttpToolName,deliveryReviewTool,toolLoaderName,
+ 'teloa_capabilities',knowledgeSearchToolName,skillHttpToolName,deliveryReviewTool,toolLoaderName,...projectKnowledgeToolNames,
 ])
 /** 常驻只保留问答与交办所需入口；原生大工具、MCP与平台管理工具均按需展开，权限仍由原工具核对。 */
 export function isCoreTool(name:string):boolean{
  return coreNames.has(name)
 }
 /** 只在受管任务运行中可用的自授权工具：其闸要求本会话有已受理的固定运行，加载器可见即说明不是运行会话（运行会话由 restrictRunTools 收窄，不含加载器）。 */
-const runOnlyToolNames=():ReadonlySet<string>=>new Set<string>(selfAuthorizedToolNames)
+const runOnlyToolNames=():ReadonlySet<string>=>new Set<string>(selfAuthorizedToolNames.filter(name=>!(projectKnowledgeToolNames as readonly string[]).includes(name)))
 
 const terms=(text:string)=>{
  const words=text.toLowerCase().match(/[a-z0-9]+|[\p{Script=Han}]+/gu)??[]

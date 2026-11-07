@@ -235,6 +235,15 @@ export class ResourceService {
   }
   /** 副本服务沿原事务读取并锁定来源，不另开连接或跳过本人范围授权。 */
   async getResourceInTransaction(client:PoolClient,actor:ResourceActor,id:string):Promise<WorkResource>{authorizeResourceActor(actor);return this.resource(client,actor,id)}
+  /** 当前资料及来源授权仍有效；用于已固定正文的后续消费，不把新来源正文替换进旧工作。 */
+  async assertReadableSourceInTransaction(client:PoolClient,actor:ResourceActor,id:string):Promise<WorkResource>{
+    const resource=await this.getResourceInTransaction(client,actor,id)
+    if(resource.status!=='active')throw new WorkError('teloa/resource-withdrawn','资料已撤回，不能继续读取。')
+    const context={actor,client,scopeIds:resource.scopeIds}
+    if(this.sources.current){const current=await this.sources.current(resource.sourceId,context);if(current.id!==resource.sourceId&&(!knowledgeSourceId(current.id)||knowledgeSourceId(current.id)!==knowledgeSourceId(resource.sourceId)))throw corrupt()}
+    else await this.source(resource,actor,client)
+    return resource
+  }
   /** 本人明确保存知识副本后生成独立可引用资料；不改任何员工引用。 */
   async createKnowledgeProjectionInTransaction(client:PoolClient,actor:ResourceActor,input:ResourceSpec):Promise<WorkResource>{
     authorizeResourceActor(actor,actor.ownerId,input.scopeIds,true)

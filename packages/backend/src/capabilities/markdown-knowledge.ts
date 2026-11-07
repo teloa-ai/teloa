@@ -395,6 +395,14 @@ export class MarkdownKnowledgeService{
   try{return await this.item(this.pool,actor,row.knowledgeId as string)}
   catch(error){if(error instanceof WorkError)throw error;throw unavailable()}
  }
+ /** 单份来源的元数据核验；复用外层事务，不枚举知识库或打开正文文件。 */
+ async referenceInTransaction(client:PoolClient,actor:ResourceActor,knowledgeId:string):Promise<{item:KnowledgeItem;version:KnowledgeVersionSummary}>{
+  authorizeResourceActor(actor);if(!resourceId(knowledgeId))throw bad()
+  const item=await this.item(client,actor,knowledgeId)
+  const row=(await client.query(selectStored+' where i.owner_id=$1 and i.id=$2 and v.number=$3',[actor.ownerId,knowledgeId,item.currentVersion])).rows[0]
+  if(!row)throw corrupt()
+  return {item,version:versionRow(row)}
+ }
  private async archived(client:Pick<PoolClient,'query'>,owner:string,knowledgeId:string):Promise<boolean>{return (await client.query("select to_regclass('teloa_employee_knowledge_archives') as present")).rows[0]?.present!=null&&!!(await client.query('select 1 from teloa_employee_knowledge_archives where owner_id=$1 and knowledge_id=$2',[owner,knowledgeId])).rowCount}
  private async item(client:Pick<PoolClient,'query'>,actor:ResourceActor,knowledgeId:string,lock=false,allowArchived=false):Promise<KnowledgeItem>{
   if(!allowArchived&&await this.archived(client,actor.ownerId,knowledgeId))throw new WorkError('teloa/not-found','该知识历史已在重新导入包时清空。')

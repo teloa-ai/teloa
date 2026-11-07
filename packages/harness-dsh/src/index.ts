@@ -1,3 +1,5 @@
+import {ProjectKnowledgeService,projectKnowledgeCurrent} from '@teloa/backend'
+import {registerProjectKnowledgeTools} from './project-knowledge-tools.ts'
 import {GroupReplyExecutionService,isGroupReplySession,readTrustedGroupReplySource} from '@teloa/backend'
 import {driveGroupReply,registerGroupReplyContext} from './group-reply-driver.ts'
 import {employeeReferenceAliases,registerEmployeeReferenceAliases,narrowEmployeeReferenceRules} from './employee-reference-aliases.ts'
@@ -2037,6 +2039,12 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const sessionCapabilitiesReader=createNativeSessionCapabilities(ctx,{owner,conversations:service,links:workLinks,pool:database.pool,isRoutingSession})
   workAccess.installSessionCapabilities(sessionCapabilitiesReader)
   // 普通会话平台工具按需加载；须先于下方项目运行上下文登记，使其系统提示快照为收窄后的版本。
+  let projectKnowledge:ProjectKnowledgeService|undefined
+  // 先过滤项目能力，再建立按需工具目录；最终项目输入快照在两者之后装配。
+  const stopProjectKnowledge=registerProjectKnowledgeTools(toolRegistrationContext,async sessionId=>{
+   const prepared=projectRuntimeHost?.native.preparedForSession(sessionId)
+   return prepared&&projectKnowledge?{owner,service:projectKnowledge,prepared}:null
+  },text=>{if(!checkPromptSecrets([text],storedSecrets).ok)throw new WorkError('teloa/forbidden','项目资料含有密钥信息，请先移除后继续。')})
   ctx.effect(()=>installSessionToolLoading(ctx,{isRoutingSession}),'Teloa 普通会话工具按需加载')
   const deviceMediaOwner=createDeviceMediaOwner()
   const browserVoice=createBrowserVoiceHost(ctx,{owner,mediaOwner:deviceMediaOwner,speech:voiceService.speech,configured:voiceService.configured,providerId:voiceService.providerId,conversation:id=>service.bySession(owner,id),requestedRoleId:id=>service.requestedRoleId(owner,id),role:id=>new RoleService(database.pool,workIdentity).get(owner,id),links:workLinks,readHomeContext:id=>conversationWork.context(owner,{sessionId:id}),assistantEligible:async id=>!new Set<string>(ctx.workspaceRegistry.archivedSessionIds).has(id)&&(await conversationWorkEligibility(id)).eligible})
@@ -2065,13 +2073,15 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   projectVerified=createProjectMemoryVerifiedAdapter({owner,pool:database.pool,runs:runService,inspect:projectAdapters.inspect,resource:projectAdapters.resource})
   projectRuntimeHost=createProjectRuntimeHost(ctx,{
    owner,pool:database.pool,budgets:resident.budgets,
+   knowledgeCurrent:(db,actor,input)=>projectKnowledgeCurrent(db,actor,input,database.service),
    ...projectAdapters,loadVerifiedEvidence:projectVerified.loadVerifiedEvidence,verifiedSources:projectVerified.verifiedSources,
    model:async(sessionId,signal)=>localModelsHandler.prepareRequest(await projectAdapters.model(sessionId,signal),signal),
    applies:sessionId=>!isGroupExecutionSession(sessionId),
    checkText:text=>{if(!checkPromptSecrets([text],storedSecrets).ok)throw new WorkError('teloa/forbidden','项目背景含有密钥信息，请先移除后继续。')},
    report:code=>ctx.logger.warn('Teloa 项目上下文待核对：%s',code),
   })
-  resources.beforeDatabaseClose(()=>projectRuntimeHost?.dispose())
+  projectKnowledge=new ProjectKnowledgeService(projectRuntimeHost.runtime,database.service)
+  resources.beforeDatabaseClose(()=>{stopProjectKnowledge();projectRuntimeHost?.dispose()})
   const projectRuntimeHandler=createProjectRuntimeHandler(owner,async()=>{if(!projectRuntimeHost)throw new WorkError('teloa/host-unavailable','项目运行上下文尚未就绪。');return projectRuntimeHost},async sessionId=>{const id=brandString<SessionId>(sessionId),live=ctx.agents.get(id);return live?{events:readSessionEvents(live.session),inheritedEventCount:live.session.inheritedEventCount}:ctx.sessionController.inspect(id)})
   // @员工只选择本轮父会话身份；知识、经验和能力不从正文自报，也不创建Task授权。
   const employeeMentionApplies=async(sessionId:string)=>{
