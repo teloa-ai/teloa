@@ -3,6 +3,7 @@ import {readApplicationDefinition,type ApplicationDefinition,type ApplicationOpe
 import {isRecord} from './resources.ts'
 import type {TaskToolArgumentRule} from './task-tool-arguments.ts'
 import {applicationJson,readApplicationMcpCatalog,type ApplicationMcpCatalog} from './application-mcp.ts'
+import {applicationRestrictedHttpOperation,applicationHttpMaxArgumentLength,readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpRequest} from './application-restricted-http.ts'
 
 export const applicationCallToolName='teloa_application_call'
 export const applicationAccessEndpoints=['applications/list','applications/connection','applications/credential','applications/binding','applications/default','applications/permissions','applications/discover'] as const
@@ -13,7 +14,7 @@ export type ApplicationBinding={id:string;version:number;subject:ApplicationSubj
 export type ApplicationDefault={subject:ApplicationSubject;application:string;connectionId:string;version:number}
 export type ApplicationParameterLimits=Record<string,(string|number|boolean)[]>
 /** 与既有员工工具授权共用记录。这里只描述操作许可，绑定密钥不会生成此记录。 */
-export type ApplicationOperationGrant={application:string;connectionId:string;operation:string;parameterLimits:string;confirmation:'always'|'never';toolHash?:string;toolRevision?:number}
+export type ApplicationOperationGrant={application:string;connectionId:string;operation:string;parameterLimits:string;confirmation:'always'|'never';toolHash?:string;toolRevision?:number;httpScope?:string}
 export type ApplicationAccessView={connections:ApplicationConnection[];credentials:ApplicationCredential[];bindings:ApplicationBinding[];defaults:ApplicationDefault[];ownerPermissions:ApplicationOperationGrant[];ownerPermissionVersion:number;catalogs:ApplicationMcpCatalog[]}
 const fail=()=>new WorkError('teloa/invalid-input','应用连接、身份或操作范围格式不正确。')
 export const applicationUuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
@@ -54,11 +55,13 @@ export function readApplicationParameterLimits(value:unknown):ApplicationParamet
  return Object.fromEntries(Object.keys(value).sort().map(key=>{const values=value[key];if(!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key)||!Array.isArray(values)||!values.length||values.length>100||values.some(item=>!['string','number','boolean'].includes(typeof item)||typeof item==='number'&&!Number.isFinite(item)||typeof item==='string'&&item.length>8192))throw fail();return [key,[...values]]}))
 }
 export function readApplicationOperationGrant(value:unknown):ApplicationOperationGrant{
- const row=applicationFields(value,['application','connectionId','operation','parameterLimits','confirmation','toolHash','toolRevision'])
+ const row=applicationFields(value,['application','connectionId','operation','parameterLimits','confirmation','toolHash','toolRevision','httpScope'])
  if(typeof row.application!=='string'||!row.application.includes('/')||typeof row.parameterLimits!=='string'||row.parameterLimits.length>32000||!['always','never'].includes(String(row.confirmation)))throw fail()
  let limits:ApplicationParameterLimits;try{limits=readApplicationParameterLimits(JSON.parse(row.parameterLimits))}catch{throw fail()}
  if(row.toolHash!==undefined&&(typeof row.toolHash!=='string'||!/^[a-f0-9]{64}$/.test(row.toolHash))||row.toolHash===undefined&&row.toolRevision!==undefined)throw fail()
- return {application:applicationText(row.application,260),connectionId:applicationId(row.connectionId),operation:applicationText(row.operation,128),parameterLimits:JSON.stringify(limits),confirmation:row.confirmation as ApplicationOperationGrant['confirmation'],...(row.toolHash===undefined?{}:{toolHash:row.toolHash as string,toolRevision:applicationVersion(row.toolRevision)})}
+ const httpScope=row.httpScope===undefined?undefined:JSON.stringify(readApplicationHttpScopeText(row.httpScope))
+ if(httpScope!==undefined&&(row.operation!==applicationRestrictedHttpOperation||row.toolHash!==undefined||Object.keys(limits).length))throw fail()
+ return {application:applicationText(row.application,260),connectionId:applicationId(row.connectionId),operation:applicationText(row.operation,128),parameterLimits:JSON.stringify(limits),confirmation:row.confirmation as ApplicationOperationGrant['confirmation'],...(httpScope===undefined?{}:{httpScope}),...(row.toolHash===undefined?{}:{toolHash:row.toolHash as string,toolRevision:applicationVersion(row.toolRevision)})}
 }
 export function applicationOperationGrants(rules:readonly TaskToolArgumentRule[]|undefined):ApplicationOperationGrant[]{
  const rule=rules?.find(row=>row.name===applicationCallToolName);if(!rule)return []
@@ -69,13 +72,14 @@ export function applicationOperationGrants(rules:readonly TaskToolArgumentRule[]
 export function applicationGrantRule(grants:ApplicationOperationGrant[]):TaskToolArgumentRule{return {name:applicationCallToolName,allowed:grants.map(row=>({...readApplicationOperationGrant(row)}))}}
 export function readApplicationCall(value:unknown):{application:string;operation:string;parameters:Record<string,unknown>}{
  const row=applicationFields(value,['application','operation','parameters']);applicationText(row.application,260);applicationText(row.operation,128)
- let params:unknown;try{if(typeof row.parameters!=='string'||row.parameters.length>64000)throw fail();params=JSON.parse(row.parameters)}catch{throw fail()}
- if(!isRecord(params)||Object.keys(params).length>100)throw fail();applicationJson(params)
+ const max=row.operation===applicationRestrictedHttpOperation?applicationHttpMaxArgumentLength:64000
+ let params:unknown;try{if(typeof row.parameters!=='string'||row.parameters.length>max)throw fail();params=JSON.parse(row.parameters)}catch{throw fail()}
+ if(!isRecord(params)||Object.keys(params).length>100)throw fail();applicationJson(params,max)
  return {application:row.application as string,operation:row.operation as string,parameters:params}
 }
 /** 这里只判本次工具许可；连接选择、有效绑定和当前撤权由运行端再核验。 */
 export function applicationCallAllowed(rules:readonly TaskToolArgumentRule[]|undefined,args:unknown):boolean{
- try{const call=readApplicationCall(args);return applicationOperationGrants(rules).some(grant=>grant.application===call.application&&grant.operation===call.operation&&Object.entries(readApplicationParameterLimits(JSON.parse(grant.parameterLimits))).every(([key,values])=>Object.hasOwn(call.parameters,key)&&values.some(value=>value===call.parameters[key])))}catch{return false}
+ try{const call=readApplicationCall(args);return applicationOperationGrants(rules).some(grant=>{if(grant.application!==call.application||grant.operation!==call.operation)return false;if(grant.httpScope!==undefined){try{assertApplicationHttpRequest(readApplicationHttpScopeText(grant.httpScope),readApplicationHttpInput(call.parameters));return true}catch{return false}}return Object.entries(readApplicationParameterLimits(JSON.parse(grant.parameterLimits))).every(([key,values])=>Object.hasOwn(call.parameters,key)&&values.some(value=>value===call.parameters[key]))})}catch{return false}
 }
 export function assertApplicationParameters(operation:ApplicationOperation,parameters:Record<string,unknown>,limits:ApplicationParameterLimits):asserts parameters is Record<string,string|number|boolean>{
  for(const key of Object.keys(parameters))if(!operation.parameters.some(row=>row.name===key))throw fail()

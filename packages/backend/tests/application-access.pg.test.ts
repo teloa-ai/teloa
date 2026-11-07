@@ -191,3 +191,33 @@ test('本人多连接须选择默认目标；无配置快照不因后补配置�
  const unavailable=await f.app.prepareConversation(f.owner,f.input());await assert.rejects(f.execute(unavailable),{code:'teloa/dependency-unavailable'})
  await f.execute(fixed);assert.equal(requests.at(-1)!.authorization,'Bearer '+f.ownerToken)
 })
+
+test('真实员工仅有 search 不能代发 HTTP；单独授权后按路径、方法和请求字段执行',async()=>{
+ const {httpScope,httpInput}=await import('../../contract/tests/fixtures/application-http-scope.ts')
+ const f=await fixture(),a=await f.employee('命名操作员工'),b=await f.employee('受限接口员工');await f.bind(a);await f.bind(b)
+ const named=await f.prepare(await f.enable(a,[f.grant()])),permission={...f.grant('@http'),httpScope:JSON.stringify(httpScope())},raw=await f.prepare(await f.enable(b,[permission]))
+ const before=requests.length
+ await assert.rejects(named.execute('@http',httpInput()),{code:'teloa/forbidden'})
+ const result=await raw.execute('@http',httpInput());assert.equal(JSON.parse(result).status,200);assert.equal(requests.at(-1)!.authorization,'Bearer '+f.key);assert.equal(requests.at(-1)!.path,'/search/jobs?format=json');assert.equal(JSON.parse(requests.at(-1)!.body).index,'security')
+ for(const params of [{...httpInput(),path:'/search-other'},{...httpInput(),method:'DELETE'},{...httpInput(),query:{format:'xml'}},{...httpInput(),body:{index:'other',query:'x'}}])await assert.rejects(raw.execute('@http',params),{code:'teloa/forbidden'})
+ assert.equal(requests.length,before+1);assert.match((await f.app.hint(f.owner,raw.run.id))!,/"id":"@http"/);assert.match((await f.app.hint(f.owner,raw.run.id))!,/"scope"/)
+ const audit=(await pool.query('select operation,request_metadata from teloa_application_call_audit where owner_id=$1 and run_id=$2',[f.owner,raw.run.id])).rows
+ assert.deepEqual(audit,[{operation:'@http',request_metadata:{method:'POST',path:'/search/jobs'}}])
+ await raw.execute('@http',{...httpInput(),path:'/search/'+f.key})
+ const redacted=(await pool.query('select request_metadata from teloa_application_call_audit where owner_id=$1 and run_id=$2',[f.owner,raw.run.id])).rows
+ assert.ok(!JSON.stringify(redacted).includes(f.key));assert.match(JSON.stringify(redacted),/已隐藏/)
+})
+
+test('本人受限 HTTP 与命名操作分别授予；空范围不能保存，撤权立即阻止旧快照',async()=>{
+ const {httpScope,httpInput}=await import('../../contract/tests/fixtures/application-http-scope.ts')
+ const f=await ownerFixture(),permission={...f.grant('@http'),httpScope:JSON.stringify(httpScope())}
+ await assert.rejects(f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants:[{...permission,httpScope:'{"rules":[]}'}]}),{code:'teloa/forbidden'})
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants:[permission]})
+ const caller=await f.app.prepareConversation(f.owner,f.input()),httpId=randomUUID(),exec={name:applicationCallToolName,callId:httpId,arguments:{application:'example.apps/logs',operation:'@http',parameters:JSON.stringify(httpInput())},signal:AbortSignal.timeout(5000)} as ToolExecution,ports={owner:f.owner,service:async()=>f.app,caller:async()=>caller}
+ const before=requests.length,first=await executeApplicationCall(ports,exec,transport);assert.equal(await executeApplicationCall(ports,exec,transport),first);assert.equal(requests.length,before+1)
+ assert.equal(requests.at(-1)!.authorization,'Bearer '+f.ownerToken)
+ const detail=JSON.stringify(await f.app.describeConversation(f.owner,caller,{application:'example.apps/logs',operation:'@http'}));assert.match(detail,/"scope"/);assert.ok(!detail.includes(f.ownerToken))
+ await assert.rejects(f.execute(caller),{code:'teloa/forbidden'})
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:2,grants:[f.grant()]})
+ await assert.rejects(executeApplicationCall(ports,{...exec,callId:randomUUID() as ToolExecution['callId']},transport),{code:'teloa/version-conflict'});assert.equal(requests.length,before+1)
+})

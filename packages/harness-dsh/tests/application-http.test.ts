@@ -97,3 +97,22 @@ test('确认依据明确操作策略：POST 读取可以直接执行，需要单
  permission='always';assert.equal((await pre(exec,async()=>({kind:'allow'}))).kind,'ask');policy='never';assert.equal((await pre(exec,async()=>({kind:'allow'}))).kind,'deny')
  for(const dispose of disposers)dispose()
 })
+
+test('受限 HTTP 沿固定连接注入身份，查询/请求头/正文分别校验，不能覆盖自定义认证',async()=>{
+ const {httpScope,httpInput}=await import('../../contract/tests/fixtures/application-http-scope.ts')
+ const c=connection(),permission={application:'example.apps/logs',connectionId:c.id,operation:'@http',parameterLimits:'{}',confirmation:'never' as const,httpScope:JSON.stringify(httpScope())}
+ const request=applicationHttpRequest(c,permission,httpInput(),{token:'private-value'})
+ assert.equal(request.url.href,'https://logs.example.com:8089/api/search/jobs?format=json');assert.equal(request.headers.authorization,'Bearer private-value');assert.equal(request.headers['x-tenant'],'security');assert.equal(request.headers['content-type'],'application/json');assert.equal(request.body,'{"index":"security","query":"severity=high"}')
+ assert.throws(()=>applicationHttpRequest(c,permission,{...httpInput(),path:'/search-other'},{token:'key'}),{code:'teloa/forbidden'})
+ const capabilities=c.definition.capabilities;if(capabilities.kind!=='http')assert.fail('测试连接必须为 HTTP')
+ assert.throws(()=>applicationHttpRequest({...c,definition:{...c.definition,capabilities:{...capabilities,restrictedHttp:false}}},permission,httpInput(),{token:'key'}),{code:'teloa/forbidden'})
+ const scope=httpScope();scope.rules[0]!.query.allowed=null
+ const custom={...c,definition:{...c.definition,authentication:{kind:'api-key' as const,in:'query' as const,name:'client_token'}}},allowed={...permission,httpScope:JSON.stringify(scope)}
+ assert.throws(()=>applicationHttpRequest(custom,allowed,{...httpInput(),query:{format:'json',CLIENT_TOKEN:'model-value'}},{key:'actual-value'}),{code:'teloa/forbidden'})
+ assert.equal(applicationHttpRequest(custom,allowed,httpInput(),{key:'actual-value'}).url.searchParams.get('client_token'),'actual-value')
+ scope.rules[0]!.query.allowed=['format','client_token'];assert.throws(()=>applicationHttpRequest(custom,{...permission,httpScope:JSON.stringify(scope)},httpInput(),{key:'actual-value'}),{code:'teloa/forbidden'})
+ const form=httpScope();form.rules[0]!.body={kind:'form',fields:{allowed:['index','query'],required:{index:['security']}}}
+ const formRequest=applicationHttpRequest(c,{...permission,httpScope:JSON.stringify(form)},httpInput(),{token:'key'});assert.equal(formRequest.headers['content-type'],'application/x-www-form-urlencoded');assert.equal(formRequest.body,'index=security&query=severity%3Dhigh')
+ const text=httpScope();text.rules[0]!.body={kind:'text',contentType:'application/xml'}
+ const textRequest=applicationHttpRequest(c,{...permission,httpScope:JSON.stringify(text)},{...httpInput(),body:'<query>security</query>'},{token:'key'});assert.equal(textRequest.body,'<query>security</query>');assert.equal(textRequest.headers['content-type'],'application/xml')
+})

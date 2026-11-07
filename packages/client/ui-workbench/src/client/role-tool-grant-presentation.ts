@@ -1,4 +1,4 @@
-import {isWorkspaceFileRule,applicationCallToolName,readApplicationOperationGrant,type TaskToolArgumentRule} from '@teloa/contract'
+import {isWorkspaceFileRule,applicationCallToolName,readApplicationOperationGrant,readApplicationHttpScopeText,type TaskToolArgumentRule} from '@teloa/contract'
 
 export const subagentTaskToolName='subagent_task'
 export type SubagentDelegationLimits={maxDepth:number;maxPerRun:number}
@@ -30,11 +30,13 @@ export function roleToolGrantArgumentKind(rule:TaskToolArgumentRule,args:Record<
  }
  return undefined
 }
+export function applicationGrantReady(args:Record<string,string|number|boolean|null>):boolean{if(args.httpScope===undefined)return true;try{return readApplicationHttpScopeText(args.httpScope).rules.length>0}catch{return false}}
+export function applicationGrantLabel(args:Record<string,string|number|boolean|null>,locale:string):string{return String(args.application)+' / '+(args.httpScope===undefined?String(args.operation):locale.startsWith('zh')?'受限 HTTP':'Restricted HTTP')+' ('+String(args.connectionId).slice(0,8)+')'}
 /** 无法解释的有限参数留在界面供核对，但不能新增或随旧勾选静默保存。 */
 export function selectableRoleToolGrantRules(rules:readonly TaskToolArgumentRule[]):TaskToolArgumentRule[]{
  return rules.flatMap(rule=>{
   if(rule.anyArguments===true||isWorkspaceFileRule(rule)||isSkillHttpRule(rule))return [rule]
-  const allowed=rule.allowed.filter(args=>roleToolGrantArgumentKind(rule,args)!==undefined)
+  const allowed=rule.allowed.filter(args=>roleToolGrantArgumentKind(rule,args)!==undefined&&(rule.name!==applicationCallToolName||applicationGrantReady(args)))
   return allowed.length?[{name:rule.name,allowed}]:[]
  })
 }

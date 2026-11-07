@@ -86,3 +86,8 @@ test('原权限入口按需展开独立文件和目录范围，限制未填完�
  const rule={name:'read',allowed:[],workspaceFiles:'default-workspace'},html=renderToStaticMarkup(createElement(RoleToolGrantOptions as never,{candidates:{roleVersion:3,rules:[rule]},names:{},selected:['read\u0000{}'],toggle:()=>{},disabled:false,locale:'zh-CN',filePaths:{read:{restricted:true,files:'',directories:''}},changePaths:()=>{},t:(key:string)=>translateMessage('zh-CN',key as never)}))
  assert.match(html,/<details>/);assert.equal((html.match(/<textarea/g)??[]).length,2);assert.doesNotMatch(html,/<textarea[^>]*disabled/);assert.match(html,/读取与写入/);assert.match(html,/符号链接/)
 })
+
+test('未配置范围的受限 HTTP 只能在应用详情配置，不能在通用授权页勾选成任意 HTTP',()=>{
+ const args={application:'example.apps/logs',connectionId:'11111111-1111-4111-8111-111111111111',operation:'@http',parameterLimits:'{}',confirmation:'always',httpScope:'{"rules":[]}'},html=render({roleVersion:1,rules:[{name:'teloa_application_call',allowed:[args]}]},'zh-CN')
+ assert.match(html,/受限 HTTP/);assert.match(html,/请先在应用详情配置请求范围/);assert.match(labels(html)[0]!,/disabled=""/)
+})

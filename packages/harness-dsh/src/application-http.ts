@@ -7,12 +7,26 @@ import {WorkError,assertApplicationParameters,readApplicationParameterLimits,typ
 import {validateApplicationMaterial,type ApplicationMaterial} from '@teloa/backend'
 import {resolvePublicAddresses,type PublicAddress} from './public-address.ts'
 import {readCapped,decodeBody,redactThenCut} from './skill-http-tool.ts'
+import {readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
 
 export type ApplicationHttpRequest={url:URL;method:string;headers:Record<string,string>;body?:string}
 export type ApplicationHttpTransport={request:(connection:ApplicationConnection,request:ApplicationHttpRequest,signal:AbortSignal,identityKey:string,beforeSend?:()=>Promise<void>)=>Promise<Response>;dispose:()=>void}
-/** 只从固定操作构造请求。调用方不能提供 URL、Header、凭据、员工或连接选择。 */
+/** 按固定命名操作或单独授权的 HTTP 范围构造请求；身份与连接均由宿主提供。 */
 export function applicationHttpRequest(c:ApplicationConnection,grant:ApplicationOperationGrant,parameters:Record<string,unknown>,material:ApplicationMaterial):ApplicationHttpRequest{
  if(c.definition.capabilities.kind!=='http')throw new WorkError('teloa/unavailable','此应用尚未接入 HTTP 执行器。')
+ if(grant.httpScope!==undefined){
+  const scope=readApplicationHttpScopeText(grant.httpScope),input=readApplicationHttpInput(parameters)
+  assertApplicationHttpScopeConnection(c,scope);assertApplicationHttpInputConnection(c,input)
+  const rule=assertApplicationHttpRequest(scope,input),url=new URL(c.baseUrl.replace(/\/$/,'')+input.path),headers:Record<string,string>={'accept':'application/json, text/plain','accept-encoding':'identity',...input.headers}
+  if(url.origin!==new URL(c.baseUrl).origin)throw new WorkError('teloa/forbidden','请求不能扩大应用连接目标。')
+  for(const [key,value] of Object.entries(input.query))url.searchParams.set(key,value)
+  let body:string|undefined
+  if(rule.body.kind==='json'){body=JSON.stringify(input.body);headers['content-type']='application/json'}
+  else if(rule.body.kind==='form'){body=new URLSearchParams(input.body as Record<string,string>).toString();headers['content-type']='application/x-www-form-urlencoded'}
+  else if(rule.body.kind==='text'){body=input.body as string;headers['content-type']=rule.body.contentType}
+  applicationAuthentication(c,material,url,headers)
+  return {url,method:input.method,headers,...(body===undefined?{}:{body})}
+ }
  const operation=c.definition.capabilities.operations.find(row=>row.id===grant.operation)
  if(!operation)throw new WorkError('teloa/forbidden','此操作不在固定应用版本中。')
  assertApplicationParameters(operation,parameters,readApplicationParameterLimits(JSON.parse(grant.parameterLimits)))

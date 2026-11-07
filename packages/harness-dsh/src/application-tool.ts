@@ -5,7 +5,7 @@ import {defineTool,type ToolExecution,type PreToolDecision} from '@deepseek-ai/d
 import {WorkError,applicationCallToolName,readApplicationCall} from '@teloa/contract'
 import type {ApplicationAccessService,ApplicationCaller} from '@teloa/backend'
 import {applicationHttpRequest,applicationHttpResponse,createApplicationHttpTransport,type ApplicationHttpTransport} from './application-http.ts'
-import {bodyPreview} from './skill-http-tool.ts'
+import {bodyPreview,redactThenCut} from './skill-http-tool.ts'
 import {validateApplicationMcpArguments,type ApplicationMcpRuntime} from './application-mcp.ts'
 
 export type {ApplicationCaller} from '@teloa/backend'
@@ -16,7 +16,9 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
  const call=readApplicationCall(exec.arguments),run=await ports.caller(exec,exec.arguments),service=await ports.service();await ports.mcp?.prepare(run,call,exec.signal)
  const authorization=await service.authorize(ports.owner,run,call),c=authorization.fixed.connection,material=authorization.materialId?await service.materials.read(ports.owner,authorization.materialId):{},request=authorization.mcpTool?undefined:applicationHttpRequest(c,authorization.grant,call.parameters,material)
  if(authorization.mcpTool){if(!ports.mcp)throw new WorkError('teloa/unavailable','MCP 执行器尚未接入。');validateApplicationMcpArguments(authorization.mcpTool,call.parameters)}
- exec.signal.throwIfAborted();const id=callId(run.id,exec.callId),attempt=await service.beginCall(ports.owner,{id,runId:run.id,connectionId:c.id,credentialId:authorization.credential?.id??null,materialRevision:authorization.credential?.materialRevision??null,operation:call.operation,request:call})
+ const requestSecrets=Object.values(material);if(material.username!==undefined&&material.password!==undefined)requestSecrets.push(Buffer.from(material.username+':'+material.password).toString('base64'))
+ const requestMetadata=request?{method:request.method,path:redactThenCut(request.url.pathname,request.url.pathname.length,requestSecrets)}:undefined
+ exec.signal.throwIfAborted();const id=callId(run.id,exec.callId),attempt=await service.beginCall(ports.owner,{id,runId:run.id,connectionId:c.id,credentialId:authorization.credential?.id??null,materialRevision:authorization.credential?.materialRevision??null,operation:call.operation,request:call,...(requestMetadata?{requestMetadata}:{})})
  if(!attempt.send)return attempt.result
  let sent=false
  try{
@@ -38,7 +40,7 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
 export function registerApplicationTool(ctx:Context,ports:Ports):void{
  const transport=ports.transport??createApplicationHttpTransport(),checked=new Map<string,{run:ApplicationCaller;args:unknown;confirmation:'always'|'never'}>()
  const authorize=async(exec:ToolExecution)=>{const call=readApplicationCall(exec.arguments),run=await ports.caller(exec,exec.arguments);await ports.mcp?.prepare(run,call,exec.signal);const authorization=await(await ports.service()).authorize(ports.owner,run,call);if(authorization.mcpTool)validateApplicationMcpArguments(authorization.mcpTool,call.parameters);return {run,authorization,call}}
- ctx.tools.register(defineTool({name:applicationCallToolName,description:'Call an explicitly granted named operation on the application connection fixed for this task or current owner instruction. Use application and operation from the prepared task catalog, or teloa_application_describe in an ordinary owner chat. parameters is a JSON object encoded as a string. Supply business parameters only; never provide credentials, employee IDs, connection IDs or URLs. A result marked unknown must be checked before any repeat.',parameters:{application:{type:'string',required:true},operation:{type:'string',required:true},parameters:{type:'string',required:true}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},execute:async(_args,exec)=>{
+ ctx.tools.register(defineTool({name:applicationCallToolName,description:'Call an explicitly granted operation on the application connection fixed for this task or current owner instruction. Use the prepared task catalog, or teloa_application_describe in an ordinary owner chat. parameters is a JSON object encoded as a string. Named operations accept declared business parameters. The separate @http operation is available only with an explicit restricted HTTP grant; it takes method, path relative to the connection base address, optional query and headers string maps, and body in the granted format. Never provide credentials, employee IDs, connection IDs or URLs. An unknown result must be checked before any repeat.',parameters:{application:{type:'string',required:true},operation:{type:'string',required:true},parameters:{type:'string',required:true}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},execute:async(_args,exec)=>{
   const prior=checked.get(exec.callId);checked.delete(exec.callId)
   if(!prior||!isDeepStrictEqual(prior.args,exec.arguments))throw new WorkError('teloa/forbidden','应用调用缺少已核对的操作许可。')
   const current=await authorize(exec)

@@ -21,9 +21,9 @@ export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=
   async change(endpoint:string,input:Record<string,unknown>){if(pending||permissionPending||state.saving)throw Error('请先核对上一条应用配置请求。');pending={endpoint,input:{...input,requestId:newId()}};return send()},retry:()=>permissionPending?retryPermissions():send(),
   discard(){if(state.saving)return;pending=undefined;if(permissionPending)grants.discard();permissionPending=false;state={...state,pending:false,error:undefined};emit()},
   rolePermissions:(id:string)=>grants.get(id),
-  async permissions(subject:ApplicationSubject,connectionId:string,selected:ApplicationOperationGrant[],baseline:{roleVersion:number;grant:Awaited<ReturnType<RoleToolGrantApi['get']>>['grant']}|undefined){
+  async permissions(subject:ApplicationSubject,connectionId:string,selected:ApplicationOperationGrant[],baseline:{roleVersion:number;grant:Awaited<ReturnType<RoleToolGrantApi['get']>>['grant']}|undefined,ownerPermissionVersion?:number){
    if(!state.value||state.saving||pending||permissionPending)throw Error('请先读取并核对当前配置。')
-   if(subject.kind==='owner'){pending={endpoint:'applications/permissions',input:{requestId:newId(),expectedVersion:state.value.ownerPermissionVersion,grants:[...state.value.ownerPermissions.filter(row=>row.connectionId!==connectionId),...selected]}};return send()}
+   if(subject.kind==='owner'){pending={endpoint:'applications/permissions',input:{requestId:newId(),expectedVersion:ownerPermissionVersion??state.value.ownerPermissionVersion,grants:[...state.value.ownerPermissions.filter(row=>row.connectionId!==connectionId),...selected]}};return send()}
    if(subject.kind!=='employee'||!baseline)throw Error('员工授权尚未读取。')
    const current=baseline.grant?.state==='active'?baseline.grant.rules:[],operations=[...applicationOperationGrants(current).filter(row=>row.connectionId!==connectionId),...selected],rules=[...current.filter(row=>row.name!==applicationCallToolName),...(operations.length?[applicationGrantRule(operations)]:[])]
    state={...state,saving:true,error:undefined};emit()
