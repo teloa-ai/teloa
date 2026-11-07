@@ -9,7 +9,7 @@ import * as preview from '../src/client/market-preview.ts'
 import * as resources from '../src/client/market-resource-index.ts'
 
 // 用户裁定（2026-09-28）：本机资源的「功能」不按行业或引用方推断。Teloa 自带内容用真实分类（builtin-market-taxonomy.ts），
-// 用户自建或导入、没选分类的归「未分类」；「自己做一个」可以选分类。
+// 本轮方案统一为「其他」：用户自建、导入和远程资源的未知／缺失用途均使用当前配置投影。
 registerHooks({
  resolve:(specifier,context,next)=>specifier.endsWith('.module.css')?{url:new URL(specifier,context.parentURL).href,shortCircuit:true}:next(specifier,context),
  load:(url,context,next)=>url.endsWith('.module.css')?{format:'module',shortCircuit:true,source:'export default new Proxy({},{get:(_,key)=>String(key)})'}:next(url,context),
@@ -45,11 +45,11 @@ test('本机资源行：行业只用引用方的（不并上条目默认的「�
  assert.deepEqual(taxonomy.resourceEntryTaxonomy({uses:[]},own('mine',{kind:'skill',scope:'AppSec'}),byId),{industries:['cyber-security/appsec'],functions:[]})
 })
 
-test('未分类：功能行多一个「未分类 N」（有才显示）；选具体功能时不出现这些条目，选「全部」或「未分类」时出现',()=>{
+test('其他：缺失用途统一归其他；选具体功能不出现，全部或其他显示',()=>{
  const rows=[own('a',{functions:['office-docs']}),own('b'),own('c')]
  const bar=(items:readonly preview.MarketItem[],fn:string|null=null)=>render(createElement(MarketFilterBar as never,{rows:items,tags:taxonomy.marketItemTaxonomy,filter:{industry:null,fn},onChange:()=>{}}))
- assert.match(bar(rows),/未分类<span>2<\/span>/)
- assert.doesNotMatch(bar([rows[0]!]),/未分类/)
+ assert.match(bar(rows),/其他<span>2<\/span>/)
+ assert.doesNotMatch(bar([rows[0]!]),/其他<span>/)
  const pick=(fn:string|null)=>taxonomy.filterTaxonomyRows(rows,taxonomy.marketItemTaxonomy,{industry:null,fn:fn as never}).map(item=>item.id)
  assert.deepEqual(pick(null),['a','b','c'])
  assert.deepEqual(pick('office-docs'),['a'])

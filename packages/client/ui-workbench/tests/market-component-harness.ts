@@ -18,6 +18,7 @@ import {roleFormDraftModule} from './role-form-drafts-fixture.ts'
 import {groupReadingFixture} from './group-reading-fixture.ts'
 // 行业 / 功能筛选纯函数依赖词典（.js 引用），从构建产物取
 import * as taxonomy from '../lib/types/client/market-taxonomy-filter.js'
+import * as contract from '@teloa/contract'
 
 export type MarketNode={type:any;props:Record<string,any>;children:any[]}
 // Apps 页（2026-10-14 用户选 B：AI 员工/团队为主入口）由 MarketAppsDirectory 统一列应用与技能；
@@ -35,6 +36,13 @@ export function mount(file:string,additional:Record<string,unknown>={},expose:re
  const modules:Record<string,unknown>={react:React,'./role-form-drafts.js':roleFormDraftModule(React),'./group-message-window.js':groupMessageWindow,'./market-preview.js':preview,'./market-resource-index.js':resources,'./market-home-presentation.js':presentation,'./market-solution-presentation.js':solutions,'./market-item-identity.ts':marketIdentity,'./market-item-identity.js':marketIdentity,'./industry-manifest.js':industryManifest,'./industry-manifest.ts':industryManifest,'./market-taxonomy-filter.js':taxonomy,'./i18n/provider.js':{useI18n:()=>({t,locale:'en',list:(values:string[])=>values.join(', '),number:(value:number)=>String(value),dateTime:(value:string|Date)=>String(value)})},'./directory-focus.js':{useDirectoryFocus:()=>({}),closeDirectoryDetailOnEscape:()=>{}},'./MarketAppsDirectory.js':appsDirectoryModule,clsx:{default:(...values:unknown[])=>values.filter(Boolean).join(' ')},...additional}
  const require=(id:string)=>modules[id]??(id==='./dialogue-navigation.js'?dialogueNavigation:id==='./group-content-loading.js'?groupContentLoading:id==='./group-task-source-presentation.js'?groupTaskSourcePresentation:id==='./group-message-overlays.js'?groupMessageOverlays:id==='./use-group-reading.js'?groupReadingFixture:undefined)??(id.endsWith('ToolbarIconButton.js')?{ToolbarIconButton:toolbarIconComponent(React)}:undefined)??applicationCapabilityModules[id as keyof typeof applicationCapabilityModules]??(id.endsWith('.css')?{default:css}:new Proxy({},{get:()=>()=>undefined}))
  // 市场已共用关闭钩子；在同一 React 状态容器执行真钩子，不能用空模块掩盖在途保护。
+ // 分类使用真实默认配置及 hook，未提供 provider 时仍走产品默认投影。
+ Object.assign(React,{createContext:(value:unknown)=>({value}),useContext:(context:{value:unknown})=>context.value})
+ modules['@teloa/contract']??=contract
+ const categoryCode=ts.transpileModule(readFileSync(new URL('../src/client/market-category-context.tsx',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText
+ const categoryExports:Record<string,unknown>={}
+ new Function('require','exports','React',categoryCode)(require,categoryExports,React)
+ modules['./market-category-context.js']??=categoryExports
  const dismissCode=ts.transpileModule(readFileSync(new URL('../src/client/use-dialog-dismiss.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText
  const dismissExports:Record<string,unknown>={}
  new Function('require','exports',dismissCode)(require,dismissExports)

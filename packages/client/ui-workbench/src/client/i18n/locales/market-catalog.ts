@@ -116,7 +116,6 @@ export const MARKET_CATALOG_MESSAGE_ROWS:readonly Row[]=[
  ['market.catalog.official.taxonomyFunctionAria','功能筛选','功能篩選','Filter by function','機能で絞り込む','기능 필터','Lọc theo chức năng','Filtrar por función','Filtrer par fonction','Nach Funktion filtern','Filtrar por função'],
  ['market.catalog.official.taxonomyIndustryLabel','行业','行業','Industry','業界','업종','Ngành','Sector','Secteur','Branche','Setor'],
  ['market.catalog.official.taxonomyFunctionLabel','功能','功能','Function','機能','기능','Chức năng','Función','Fonction','Funktion','Função'],
- ['market.catalog.official.taxonomyUnclassified','未分类','未分類','Uncategorized','未分類','미분류','Chưa phân loại','Sin clasificar','Non classé','Nicht zugeordnet','Sem categoria'],
  ['market.catalog.nothingYet','这里还没有内容','這裡還沒有內容','Nothing here yet','まだ何もありません','아직 항목이 없습니다','Chưa có gì ở đây','Aún no hay nada aquí','Rien pour l’instant','Hier ist noch nichts','Ainda não há nada aqui'],
  ['market.catalog.official.sortLabel','排序','排序','Sort','並べ替え','정렬','Sắp xếp','Ordenar','Trier','Sortieren','Ordenar'],
  ['market.catalog.official.count','共 {count} 项','共 {count} 項','Total: {count}','全 {count} 件','총 {count}개','Tổng: {count}','Total: {count}','Total : {count}','Gesamt: {count}','Total: {count}'],

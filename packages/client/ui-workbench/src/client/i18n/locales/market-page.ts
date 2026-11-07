@@ -1,4 +1,6 @@
 export const MARKET_PAGE_MESSAGE_ROWS = [
+  ['market.categories.configure','分类配置','分類設定','Configure categories'],
+  ['market.categories.refreshFailed','分类配置暂时无法刷新，保留上次结果。','分類設定暫時無法重新整理，保留上次結果。','Categories could not be refreshed. Showing the last result.'],
   ['market.installation.count','{count} 项','{count} 項','{count} items'],
   ['market.installation.browse','浏览市场','瀏覽市場','Browse marketplace'],
   ['market.skill.manageInstalled','管理已安装技能','管理已安裝技能','Manage installed skill'],
