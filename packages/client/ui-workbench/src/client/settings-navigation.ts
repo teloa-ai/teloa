@@ -18,7 +18,7 @@ export const settingsGroupOrder=['preferences','models','connections','work','ad
 export type SettingsGroup=typeof settingsGroupOrder[number]
 /** 分类只管理呈现，不接管插件配置；未知入口进入高级，保持可达。 */
 export function settingsEntryGroup(id:string):SettingsGroup{
- if(id==='general')return 'preferences'
+ if(id==='general'||id==='teloa-market-categories')return 'preferences'
  if(['models','teloa-local-models','teloa-credential-store','teloa-voice-service'].includes(id))return 'models'
  if(['teloa-workspaces','teloa-native-panels','teloa-im-channels','teloa-hardware-devices','teloa-employee-integrations'].includes(id))return 'connections'
  if(['teloa-auto-dream','agent-presets'].includes(id))return 'work'

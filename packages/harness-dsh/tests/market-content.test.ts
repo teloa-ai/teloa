@@ -49,6 +49,7 @@ test('未知端点、伪造owner、非规范base64和超限字节在打开服务
  const handle=createMarketContentHandler('local:owner',async()=>{opened++;throw Error('不应打开服务')})
  await assert.rejects(handle('market-content/install',{}),{code:'teloa/not-found'})
  await assert.rejects(handle('market-content/import',{...atomicPayload,ownerId:'forged'}),{code:'teloa/invalid-input'})
+ await assert.rejects(handle('market-content/import',{...atomicPayload,metadata:{...atomicPayload.metadata,taxonomy:{functions:[42],industries:[]}}}),{code:'teloa/invalid-input'})
  await assert.rejects(handle('market-content/import',{...atomicPayload,files:[{path:'SKILL.md',base64:'YQ'}]}),{code:'teloa/invalid-input'})
  await assert.rejects(handle('market-content/import',{...atomicPayload,files:[{path:'SKILL.md',base64:Buffer.alloc(2*1024*1024+1).toString('base64')}]}),{code:'teloa/invalid-input'})
  assert.equal(opened,0)

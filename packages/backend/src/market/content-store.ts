@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,isRecord,isGithubRepositoryName,localizedMetadata,isIndustryPackageFormat,industryResourceModelDependencies,assertIndustryConfigurationResourceFormat,readBusinessDashboardResource,type BusinessDashboardResourceDefinition,type IndustryPackageFormat,type IndustryModelDependency,type LocalizedMetadata} from '@teloa/contract'
+import {readMarketTaxonomy,type MarketTaxonomy,WorkError,isRecord,isGithubRepositoryName,localizedMetadata,isIndustryPackageFormat,industryResourceModelDependencies,assertIndustryConfigurationResourceFormat,readBusinessDashboardResource,type BusinessDashboardResourceDefinition,type IndustryPackageFormat,type IndustryModelDependency,type LocalizedMetadata} from '@teloa/contract'
 
 export type MarketActor={ownerId:string;kind:'human'|'agent'}
 export type MarketFileInput={path:string;bytes:Uint8Array}
@@ -25,7 +25,7 @@ export type MarketPublicationMetadata={
  localized:{title:LocalizedMetadata;description?:LocalizedMetadata}
  resources:{id:string;title:LocalizedMetadata}[]
 }
-type AtomicInput={kind:'atomic-skill';requestId:string;source:MarketImportSource;metadata:{id:string;title:string;version:string;categories:string[];localized?:Pick<LocalizedFields,'title'>;modelDependencies?:IndustryModelDependency[]};trust?:MarketSourceTrust;files:MarketFileInput[]}
+type AtomicInput={kind:'atomic-skill';requestId:string;source:MarketImportSource;metadata:{id:string;title:string;version:string;categories:string[];taxonomy?:MarketTaxonomy;localized?:Pick<LocalizedFields,'title'>;modelDependencies?:IndustryModelDependency[]};trust?:MarketSourceTrust;files:MarketFileInput[]}
 type IndustryInput={kind:'industry-template';requestId:string;source:MarketImportSource;manifestPath:string;trust?:MarketSourceTrust;files:MarketFileInput[];references:MarketContentReference[]}
 type ImportInput=AtomicInput|IndustryInput
 type Normalized={kind:MarketContent['kind'];logicalId:string;version:string;hash:string;baseHash:string;manifestPath:string;metadata:Record<string,unknown>;trust:MarketSourceTrust;trustHash:string;files:MarketContent['files'];provides:MarketProvidedResource[];references:MarketContentReference[];requestSpec:Record<string,unknown>;source:MarketImportReceipt['source'];requestId:string}
@@ -121,7 +121,7 @@ function publicationField(input:unknown,original:string,label:string):LocalizedM
  */
 export function marketPublicationMetadata(input:Pick<MarketContent,'kind'|'metadata'>):MarketPublicationMetadata{
  if(input.kind==='atomic-skill'){
-  const metadata=exact(input.metadata,['id','title','version','categories','localized','modelDependencies']),title=requiredText(metadata.title,'技能名称',120)
+  const metadata=exact(input.metadata,['id','title','version','categories','taxonomy','localized','modelDependencies']),title=requiredText(metadata.title,'技能名称',120)
   industryResourceModelDependencies('skill',metadata.modelDependencies)
   const localized=metadata.localized===undefined?undefined:exact(metadata.localized,['title'])
   return {requiredLocales:marketPublicationRequiredLocales,localized:{title:publicationField(localized?.title,title,'技能名称')},resources:[]}
@@ -168,14 +168,14 @@ function utf8(file:MarketContent['files'][number],label:string):string{
  try{return new TextDecoder('utf-8',{fatal:true}).decode(file.bytes)}catch{throw bad(label+'必须是 UTF-8 文本。')}
 }
 function normalizeAtomic(input:AtomicInput):Omit<Normalized,'requestSpec'|'source'|'requestId'> {
- const metadataRow=exact(input.metadata,['id','title','version','categories','localized','modelDependencies'])
+ const metadataRow=exact(input.metadata,['id','title','version','categories','taxonomy','localized','modelDependencies'])
  if(!stableId(metadataRow.id))throw bad('技能标识仅允许字母、数字和连字符。')
  if(!semver(metadataRow.version))throw bad('技能版本必须是固定的三段版本号。')
  if(!Array.isArray(metadataRow.categories)||metadataRow.categories.length>20)throw bad('技能分类最多 20 项。')
  const categories=metadataRow.categories.map(value=>requiredText(value,'技能分类',80))
  if(new Set(categories).size!==categories.length)throw bad('技能分类不能重复。')
  const title=requiredText(metadataRow.title,'技能名称',120)
- const metadata={id:metadataRow.id,title,version:metadataRow.version,categories,...(metadataRow.localized===undefined?{}:{localized:localizedFields(metadataRow.localized,{title})}),...industryResourceModelDependencies('skill',metadataRow.modelDependencies)}
+ const metadata={id:metadataRow.id,title,version:metadataRow.version,categories,...(metadataRow.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(metadataRow.taxonomy)}),...(metadataRow.localized===undefined?{}:{localized:localizedFields(metadataRow.localized,{title})}),...industryResourceModelDependencies('skill',metadataRow.modelDependencies)}
  const contentFiles=files(input.files),entries=contentFiles.filter(file=>file.path.split('/').at(-1)==='SKILL.md')
  if(entries.length!==1)throw bad('独立技能必须只包含一个顶层 SKILL.md。')
  const manifestPath=entries[0]!.path,root=manifestPath.slice(0,manifestPath.lastIndexOf('/')+1)
@@ -200,17 +200,17 @@ export function industryContentIdentity(input:{manifestPath:string;trust?:Market
  return {logicalId:value.logicalId,version:value.version,contentHash:value.hash,trustHash:value.trustHash}
 }
 
-type ManifestResource={modelDependencies?:IndustryModelDependency[];id:string;kind:MarketResourceKind;title:string;localized?:Pick<LocalizedFields,'title'>;version:string;required:boolean;source:{kind:'local';path:string}|{kind:'public';id:string;version:string}}
-type IndustryManifest={format:IndustryPackageFormat;id:string;title:string;version:string;domain:string;scope:string;description:string;localized?:LocalizedFields;resources:ManifestResource[];relations:{kind:string;from:string;to:string}[];entrypoints:string[]}
+type ManifestResource={taxonomy?:MarketTaxonomy;modelDependencies?:IndustryModelDependency[];id:string;kind:MarketResourceKind;title:string;localized?:Pick<LocalizedFields,'title'>;version:string;required:boolean;source:{kind:'local';path:string}|{kind:'public';id:string;version:string}}
+type IndustryManifest={taxonomy?:MarketTaxonomy;format:IndustryPackageFormat;id:string;title:string;version:string;domain:string;scope:string;description:string;localized?:LocalizedFields;resources:ManifestResource[];relations:{kind:string;from:string;to:string}[];entrypoints:string[]}
 function id(value:unknown,label='资源标识'):string{if(!stableId(value))throw bad(label+'仅允许字母、数字和连字符。');return value}
 export function validateManifest(input:unknown):IndustryManifest{
  const hasScope=isRecord(input)&&Object.hasOwn(input,'scope')
- const row=exact(input,['format','id','title','version','domain','scope','description','localized','resources','relations','entrypoints'])
+ const row=exact(input,['format','id','title','version','domain','scope','description','taxonomy','localized','resources','relations','entrypoints'])
  if(!isIndustryPackageFormat(row.format))throw bad('只支持 teloa.business-package/v2、v3 或 v4 行业模板。')
  if(!semver(row.version))throw bad('行业模板版本必须是固定的三段版本号。')
  if(!Array.isArray(row.resources)||!row.resources.length||row.resources.length>500)throw bad('行业资源需包含 1～500 项。')
  const resources:ManifestResource[]=row.resources.map(input=>{
-  const value=exact(input,['id','kind','title','localized','version','required','source',...(row.format!=='teloa.business-package/v2'?['modelDependencies']:[])]),resourceId=id(value.id),title=requiredText(value.title,'资源名称',120)
+  const value=exact(input,['id','kind','title','taxonomy','localized','version','required','source',...(row.format!=='teloa.business-package/v2'?['modelDependencies']:[])]),resourceId=id(value.id),title=requiredText(value.title,'资源名称',120)
   if(!kinds.includes(value.kind as MarketResourceKind)||!semver(value.version)||typeof value.required!=='boolean')throw bad('行业资源类型、版本或 required 无效。')
   assertIndustryConfigurationResourceFormat(row.format,value.kind)
   const sourceValue=exact(value.source,['kind','path','id','version'])
@@ -222,7 +222,7 @@ export function validateManifest(input:unknown):IndustryManifest{
    if(!stableId(sourceValue.id)||!semver(sourceValue.version)||sourceValue.version!==value.version)throw bad('公共资源必须固定身份和与声明一致的版本。')
    normalizedSource={kind:'public',id:sourceValue.id,version:sourceValue.version}
   }else throw bad('行业资源来源必须是包内路径或固定公共引用。')
-  return {id:resourceId,kind:value.kind as MarketResourceKind,title,...(value.localized===undefined?{}:{localized:localizedFields(exact(value.localized,['title']),{title})}),version:value.version,required:value.required,source:normalizedSource,...industryResourceModelDependencies(value.kind,value.modelDependencies)}
+  return {id:resourceId,kind:value.kind as MarketResourceKind,title,...(value.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(value.taxonomy)}),...(value.localized===undefined?{}:{localized:localizedFields(exact(value.localized,['title']),{title})}),version:value.version,required:value.required,source:normalizedSource,...industryResourceModelDependencies(value.kind,value.modelDependencies)}
  })
  const byId=new Map(resources.map(value=>[value.id,value]));if(byId.size!==resources.length)throw bad('行业资源标识重复。')
  if(!Array.isArray(row.relations)||row.relations.length>2000)throw bad('行业资源关联不能超过 2000 项。')
@@ -240,7 +240,7 @@ export function validateManifest(input:unknown):IndustryManifest{
  for(const entry of entrypoints)if(!['skill','work-template'].includes(byId.get(entry)?.kind??''))throw bad('业务入口必须引用存在的技能或工作模板。')
  const title=requiredText(row.title,'行业名称',120),description=requiredText(row.description,'行业定位',2000),domain=requiredText(row.domain,'行业分类',80),scope=hasScope?requiredText(row.scope,'业务范围',80):domain
  if(!/^[a-zA-Z0-9_-]{1,64}$/.test(scope))throw bad('业务范围只能是 1–64 位字母、数字、下划线或连字符。')
- return {format:row.format,id:id(row.id,'行业标识'),title,version:row.version,domain,scope,description,...(row.localized===undefined?{}:{localized:localizedFields(row.localized,{title,description})}),resources,relations,entrypoints}
+ return {format:row.format,id:id(row.id,'行业标识'),title,version:row.version,domain,scope,description,...(row.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(row.taxonomy)}),...(row.localized===undefined?{}:{localized:localizedFields(row.localized,{title,description})}),resources,relations,entrypoints}
 }
 function configurationBody(file:MarketContent['files'][number],resource:ManifestResource,scope:string):BusinessDashboardResourceDefinition{
  const value=readBusinessDashboardResource(JSON.parse(utf8(file,'业务配置资源')))

@@ -325,7 +325,9 @@ const noBuilderSnapshot=()=>noBuilder
 const noBuilderFlowSnapshot=()=>null
 
 const readMarketNavigation=(raw:string|undefined)=>{
- const fields=readDirectoryFilterCategory(raw,{category:'home',mobileLayer:'category',appsMine:'',appsCategory:'all'},{category:['home','employees','teams','apps','intents','resources','industry','dashboard','agent','skill','plugin','connector','model','knowledge','work-template'],mobileLayer:['category','list','detail'],appsMine:['true','false'],appsCategory:['all',...marketFunctionKeys]})
+ let custom:string|undefined
+ try{const value=JSON.parse(raw?.includes('\n')?raw.slice(raw.indexOf('\n')+1):raw??'{}')?.appsCategory;if(typeof value==='string'&&value.length<=96&&/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value))custom=value}catch{}
+ const fields=readDirectoryFilterCategory(raw,{category:'home',mobileLayer:'category',appsMine:'',appsCategory:'all'},{category:['home','employees','teams','apps','intents','resources','industry','dashboard','agent','skill','plugin','connector','model','knowledge','work-template'],mobileLayer:['category','list','detail'],appsMine:['true','false'],appsCategory:['all',...marketFunctionKeys,...custom?[custom]:[]]})
  return {...fields,appsMine:fields.appsMine===''?fields.category==='resources':fields.appsMine==='true'} as Pick<MarketPageNavigationState,'category'|'mobileLayer'|'appsMine'|'appsCategory'>
 }
 

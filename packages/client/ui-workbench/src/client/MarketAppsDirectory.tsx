@@ -1,6 +1,7 @@
+import {useMarketCategories} from './market-category-context.js'
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {ChevronRight,Plus,Search} from 'lucide-react'
-import type {MarketCatalogConnectorEntry} from '@teloa/contract'
+import {projectMarketCategoryKeys,type MarketCategoryConfiguration,type MarketCatalogConnectorEntry} from '@teloa/contract'
 import {ContextDrawer} from './ContextDrawer.js'
 import {useDismissible} from './use-dismissible.js'
 import {AppResourceIcon} from './AppResourceIcon.js'
@@ -117,17 +118,20 @@ function AppRow({row,view,onViewChange,runAction,busy,errors,run}:Pick<MarketApp
  </li>
 }
 
-function sectionTitle(text:Text,locale:string,section:AppsSection):string{
+function sectionTitle(text:Text,locale:string,section:AppsSection,configuration:MarketCategoryConfiguration):string{
+ if(section.categoryKey)return getTaxonomyLabel('function',section.categoryKey,locale,configuration)??section.categoryKey
  if(section.id==='recommended')return text('market.apps.recommended')
  if(section.id==='results')return text('market.apps.results')
  if(section.id==='mine')return text('market.apps.mineTitle')
- return getTaxonomyLabel('function',section.id,locale)??section.id
+ return getTaxonomyLabel('function',section.id,locale,configuration)??section.id
 }
 
 /** 目录主体：统一搜索、轻用途分类、推荐与分区双列；详情与动作交给宿主端口，不另起技术渠道导航。 */
 export function MarketAppsDirectoryView(props:MarketAppsDirectoryViewProps){
- const {text,locale}=useAppsText(),{rows,view,onViewChange,catalog,connections}=props
- const categories=appsCategories(rows),sections=appsSections(rows,view,props.ranking),mineCount=rows.filter(row=>row.mine).length
+ const {text,locale}=useAppsText(),{rows,view:requestedView,onViewChange,catalog,connections}=props
+ const configuration=useMarketCategories()
+ const view={...requestedView,category:requestedView.category==='all'?'all':projectMarketCategoryKeys([requestedView.category],configuration.functions)[0]!}
+ const categories=appsCategories(rows,configuration),sections=appsSections(rows,view,props.ranking,configuration),mineCount=rows.filter(row=>row.mine).length
  const [addOpen,setAddOpen]=useState(false),addMenu=useRef<HTMLDetailsElement>(null)
  useDismissible(addMenu,addOpen,()=>setAddOpen(false))
  const choose=(action:()=>void)=>{addMenu.current?.querySelector('summary')?.focus();setAddOpen(false);action()}
@@ -143,13 +147,13 @@ export function MarketAppsDirectoryView(props:MarketAppsDirectoryViewProps){
    </div>
   </div>
   <nav className={css.categories} aria-label={text('market.apps.categoryAria')}>
-   {(['all',...categories] as const).map(key=><button key={key} type="button" aria-pressed={view.category===key} onClick={()=>set({category:key})}>{key==='all'?text('market.apps.all'):getTaxonomyLabel('function',key,locale)??key}</button>)}
+   {(['all',...categories] as const).map(key=><button key={key} type="button" aria-pressed={view.category===key} onClick={()=>set({category:key})}>{key==='all'?text('market.apps.all'):getTaxonomyLabel('function',key,locale,configuration)??key}</button>)}
   </nav>
   {connections.status==='unavailable'&&<p className={css.notice} role="status">{text(props.connectionServiceUnavailable?'market.apps.connectionServiceUnavailable':'market.apps.connectionsUnknown')}{props.retryConnections&&<button type="button" onClick={props.retryConnections}>{text('market.apps.connectionsRetry')}</button>}</p>}
   {catalog.status==='loading'&&!sections.length?<p className={css.empty} role="status">{text('market.apps.loading')}</p>
   :catalog.status==='error'&&!rows.length?<div className={css.empty} role="alert"><p>{text('market.apps.loadFailed',{reason:catalog.message})}</p>{props.retryCatalog&&<button type="button" onClick={props.retryCatalog}>{text('market.apps.retry')}</button>}</div>
-  :sections.length?sections.map(section=><section key={section.id} className={css.group} aria-label={sectionTitle(text,locale,section)}>
-   <div className={css.groupHead}><h3>{sectionTitle(text,locale,section)}</h3>{section.more&&section.id!=='recommended'&&section.id!=='results'&&section.id!=='mine'&&<button type="button" onClick={()=>set({category:section.id as AppsView['category']})}>{text('market.apps.seeAll')}</button>}</div>
+  :sections.length?sections.map(section=><section key={(section.categoryKey?'category:':'')+section.id} className={css.group} aria-label={sectionTitle(text,locale,section,configuration)}>
+   <div className={css.groupHead}><h3>{sectionTitle(text,locale,section,configuration)}</h3>{section.more&&section.categoryKey&&<button type="button" onClick={()=>set({category:section.id as AppsView['category']})}>{text('market.apps.seeAll')}</button>}</div>
    <ul className={css.grid}>{section.rows.map(row=><AppRow key={row.key} row={row} view={view} onViewChange={onViewChange} runAction={props.runAction} busy={props.busy} errors={props.errors} run={props.packRuns?.[row.key]}/>)}</ul>
   </section>)
   :props.nativeApps?null:view.mine&&!view.query.trim()?<div className={css.empty}><h3>{text('market.apps.mineEmpty')}</h3><button type="button" onClick={()=>set({mine:false,category:'all'})}>{text('market.apps.seeAll')}</button></div>
@@ -200,7 +204,8 @@ function packMemberLabel(text:Text,row:AppsRow,entryId:string|undefined,run:Apps
 export function MarketAppDetailView({open=true,row,close,runAction,busy,error,packRun,skillSecrets}:MarketAppDetailViewProps){
  const {text,locale}=useAppsText(),action=appsRowAction(row),connector=row.connectors[0],state=row.kind==='app'?connector?.state:undefined
  const stateLabel=(key:string)=>text(('market.apps.state.'+key) as MarketAppsMessageKey)
- const categories=row.categories.map(key=>getTaxonomyLabel('function',key,locale)??key)
+ const configuration=useMarketCategories()
+ const categories=projectMarketCategoryKeys(row.categories,configuration.functions).map(key=>getTaxonomyLabel('function',key,locale,configuration)??key)
  const tools=row.connectors.flatMap(item=>item.tools.map(tool=>({...tool,server:item.entry?.connector.serverName??item.title})))
  const primary=action.kind==='detail'||action.kind==='install-pack'?undefined:<button type="button" className={css.primary} disabled={!!busy&&busy===actionKey(action)} onClick={()=>runAction(row,action)}>{action.kind==='open-connection'&&state?.connection!=='not-connected'?text('market.apps.action.manage'):action.kind==='open-connection'?text('market.apps.action.connect'):actionLabel(text,row,action,busy,undefined,locale)}</button>
  const toolList=(items:typeof tools)=><ul className={css.tools}>{items.map(tool=><li key={tool.server+':'+tool.name}><span>{tool.description||tool.name}</span><small>{text(tool.readOnly?'market.apps.advanced.readOnly':'market.apps.advanced.writable')}</small></li>)}</ul>

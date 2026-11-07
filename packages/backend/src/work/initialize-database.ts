@@ -9,6 +9,7 @@ import {initializeNativeSessionContinuations} from './native-session-continuatio
 import {initializeWorkRecovery} from './work-recovery.ts'
 import {initializeWorkBudgets} from './work-budget.ts'
 import {initializeConversationBudgetSettings} from './conversation-budget-settings.ts'
+import {initializeMarketCategoryConfiguration} from '../market/category-configuration.ts'
 import {initializeGroupRoutingOutbox} from './group-routing-outbox.ts'
 import {initializeGroupDeliveryRecovery} from './group-delivery-recovery.ts'
 import {initializeGroupRoutingAttempts} from './group-routing-attempts.ts'
@@ -201,6 +202,7 @@ export async function initializeTeloaDatabase(pool:Pool,options:{businessSqlSecr
  await initializeWorkRecovery(pool)
  await initializeWorkBudgets(pool)
  await initializeConversationBudgetSettings(pool)
+ await initializeMarketCategoryConfiguration(pool)
  await initializeGroupRoutingOutbox(pool)
  await initializeGroupRoutingAttempts(pool)
  await initializeGroupDeliveryRecovery(pool)

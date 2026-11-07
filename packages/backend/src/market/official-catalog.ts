@@ -91,7 +91,7 @@ export function officialCatalogTrust(entry:MarketCatalogEntry):MarketSourceTrust
 function importSkillInput(entry:MarketCatalogSkillEntry,files:LoadedEntry['files']){
  const title=entry.skill.title['zh-CN']
  return {
-  metadata:{id:entry.skill.name,title,version:entry.version,categories:[...entry.taxonomy.functions],localized:{title:{original:title,defaultLocale:'en',locales:{'zh-CN':title,en:entry.skill.title.en}}}},
+  metadata:{id:entry.skill.name,title,version:entry.version,categories:[...entry.taxonomy.functions],taxonomy:structuredClone(entry.taxonomy),localized:{title:{original:title,defaultLocale:'en',locales:{'zh-CN':title,en:entry.skill.title.en}}}},
   trust:officialCatalogTrust(entry),
   files:files.map(file=>({path:entry.skill.name+'/'+file.path,bytes:Uint8Array.from(file.bytes)})),
  }
@@ -101,7 +101,7 @@ function importSkillInput(entry:MarketCatalogSkillEntry,files:LoadedEntry['files
 function importUpstreamSkillInput(entry:MarketCatalogUpstreamSkillEntry,files:{path:string;bytes:Uint8Array}[]){
  const title=entry.skill.title['zh-CN']
  return {
-  metadata:{id:entry.skill.name,title,version:entry.version,categories:[...entry.taxonomy.functions],localized:{title:{original:title,defaultLocale:'en',locales:{'zh-CN':title,en:entry.skill.title.en}}}},
+  metadata:{id:entry.skill.name,title,version:entry.version,categories:[...entry.taxonomy.functions],taxonomy:structuredClone(entry.taxonomy),localized:{title:{original:title,defaultLocale:'en',locales:{'zh-CN':title,en:entry.skill.title.en}}}},
   trust:officialCatalogTrust(entry),
   files:files.map(file=>({path:entry.skill.name+'/'+file.path,bytes:Uint8Array.from(file.bytes)})),
  }

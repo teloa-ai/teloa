@@ -27,8 +27,8 @@ test('应用筛选导航保留旧缺省并按原导航规则拒绝非法mine和�
  assert.deepEqual(read(undefined),{category:'home',mobileLayer:'category',appsMine:false,appsCategory:'all'})
  assert.deepEqual(read(JSON.stringify({category:'resources',mobileLayer:'list'})),{category:'resources',mobileLayer:'list',appsMine:true,appsCategory:'all'})
  assert.deepEqual(read(JSON.stringify({category:'apps',mobileLayer:'detail'})),{category:'apps',mobileLayer:'detail',appsMine:false,appsCategory:'all'})
- for(const appsCategory of ['all',...marketFunctionKeys])assert.deepEqual(read(JSON.stringify({category:'apps',mobileLayer:'list',appsMine:'true',appsCategory})),{category:'apps',mobileLayer:'list',appsMine:true,appsCategory})
- for(const patch of [{appsMine:'yes',appsCategory:'office-docs'},{appsMine:'false',appsCategory:'invented'},{appsMine:true,appsCategory:'all'}])assert.deepEqual(read(JSON.stringify({category:'apps',mobileLayer:'detail',...patch})),read(undefined))
+ for(const appsCategory of ['all',...marketFunctionKeys,'incident-review'])assert.deepEqual(read(JSON.stringify({category:'apps',mobileLayer:'list',appsMine:'true',appsCategory})),{category:'apps',mobileLayer:'list',appsMine:true,appsCategory})
+ for(const patch of [{appsMine:'yes',appsCategory:'office-docs'},{appsMine:'false',appsCategory:'invalid key'},{appsMine:true,appsCategory:'all'}])assert.deepEqual(read(JSON.stringify({category:'apps',mobileLayer:'detail',...patch})),read(undefined))
 })
 
 test('正式应用UI回写后真实reload保我的应用、查询、用途分类及原详情，另一context不继承',{timeout:60000},async t=>{

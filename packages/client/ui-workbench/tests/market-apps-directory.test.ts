@@ -3,6 +3,7 @@ import test from 'node:test'
 import {registerHooks} from 'node:module'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
+import {defaultMarketCategoryConfiguration} from '@teloa/contract'
 
 registerHooks({
  resolve:(specifier,context,next)=>/\.(module\.css|svg|webp|png)$/.test(specifier)?{url:new URL(specifier,context.parentURL).href,shortCircuit:true}:next(specifier,context),
@@ -38,6 +39,8 @@ test('行业安装按完整固定来源显示本地化资源名，原生名和�
  const manifest={format:'teloa.business-package/v2',id:'competitor-team',title:'竞品团队',version:'1.0.0',domain:'general',scope:'general',description:'原团队',resources:[resource,{id:'lead',kind:'role',title:'研究员',version:'1.0.0',required:true,source:{kind:'local',path:'roles/lead.json'}}],relations:[],entrypoints:[]}
  const declared={id:'stored-'+contentId,manifest,source:{contentId,contentHash:source.contentHash}},load={id:loadId,ownerId:installation.ownerId,contentId,contentHash:source.contentHash,templateId:manifest.id,templateVersion:manifest.version,items:[{instanceId,localId:resource.id,kind:'skill',title:resource.title,version:resource.version}]}
  const input={items:[],connections:ready([]),installations:[installation],packages:[declared],loads:[load],locale:'zh-CN'}
+ Object.assign(manifest,{taxonomy:{functions:['business-ops'],industries:[]}})
+ Object.assign(resource,{taxonomy:{functions:['incident-review'],industries:[]}})
  const installed=(value:unknown)=>presentation.appsDirectoryRows(value).find((row:any)=>row.kind==='installed-skill')
  assert.equal(installed(input).title,'竞品监测工作准则')
  assert.equal(installed({...input,locale:'en'}).title,'Competitor research method')
@@ -45,6 +48,13 @@ test('行业安装按完整固定来源显示本地化资源名，原生名和�
  assert.equal(installed(input).nativeName,installation.native.name)
  assert.equal(installed(input).installationId,installation.id)
  assert.equal(installed(input).key,'installed:'+installation.id)
+ const installedRow=installed(input),view={query:'',category:'other',mine:true}
+ assert.deepEqual(installedRow.categories,['incident-review'],'已安装模块保留自己的分类，不继承整包用途')
+ assert.deepEqual(presentation.filterAppsRows([installedRow],view),[installedRow])
+ const configuration=defaultMarketCategoryConfiguration()
+ configuration.functions.push({key:'incident-review',label:'事件复盘',labels:{},description:'',order:1,enabled:true})
+ assert.deepEqual(presentation.filterAppsRows([installedRow],view,configuration),[])
+ assert.deepEqual(presentation.filterAppsRows([installedRow],{...view,query:'事件复盘',category:'incident-review'},configuration),[installedRow])
  for(const bad of [
   {...input,packages:[{...declared,source:{...declared.source,contentId:'55555555-5555-4555-8555-555555555555'}}]},
   {...input,packages:[{...declared,source:{...declared.source,contentHash:'d'.repeat(64)}}]},

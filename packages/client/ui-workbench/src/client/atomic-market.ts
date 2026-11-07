@@ -28,5 +28,5 @@ export function atomicSkillCopy(kind:'imported'|'stored',name:{title:string;loca
 
 export function atomicSkillItem(content:AtomicSkillContent):MarketItem{
  const {status,...text}=atomicSkillCopy('imported',{title:content.title,localizedTitle:content.localized?.title,...(content.modelDependencies?{modelDependencies:content.modelDependencies}:{})})
- return {id:'atomic-'+content.hash,kind:'skill',resourceKind:'skill',title:content.title,version:content.version,scope:'general',visibility:'personal',...text,author:'本人导入',license:'来源许可待核对',source:{kind:'upload',name:content.entryPath,size:content.files.reduce((sum,file)=>sum+file.bytes.length,0)},owner:'DSH',components:[{name:content.title,required:true,status}],hash:content.hash,capabilityCategories:[...content.categories],atomicSkill:structuredClone(content)}
+ return {id:'atomic-'+content.hash,kind:'skill',resourceKind:'skill',title:content.title,version:content.version,scope:'general',visibility:'personal',...text,author:'本人导入',license:'来源许可待核对',source:{kind:'upload',name:content.entryPath,size:content.files.reduce((sum,file)=>sum+file.bytes.length,0)},owner:'DSH',components:[{name:content.title,required:true,status}],hash:content.hash,capabilityCategories:[...content.categories],...(content.taxonomy?{taxonomy:content.taxonomy}:{}),atomicSkill:structuredClone(content)}
 }

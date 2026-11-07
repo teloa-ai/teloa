@@ -75,6 +75,9 @@ import {createPlanApi} from './plan-api.js'
 import {createMarketContentApi} from './market-content-api.js'
 import {createGithubSourceApi} from './github-source-api.js'
 import {createMarketCatalogApi} from './market-catalog-api.js'
+import {createMarketCategoryApi} from './market-category-api.js'
+import {MarketCategoryProvider} from './market-category-context.js'
+import {MarketCategorySettings,marketCategorySettingsTitle} from './MarketCategorySettings.js'
 import type {MarketCatalogApi} from './market-catalog-api.js'
 import {createMarketReviewsApi} from './market-reviews-api.js'
 import {createIndustryLoadApi} from './industry-load-api.js'
@@ -398,6 +401,9 @@ export async function apply(ctx: Context): Promise<void> {
   const marketContentApi=createMarketContentApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.market-content-import/v1'),()=>crypto.randomUUID(),journal('teloa.market-import-github/v1'))
   const marketCatalogCall=createRejectedWorkRpcCall(callWithReceipt)
   const marketCatalogApi:MarketCatalogApi={...createMarketCatalogApi(marketCatalogCall),reviews:createMarketReviewsApi(marketCatalogCall)}
+  const marketCategoryApi=createMarketCategoryApi(marketCatalogCall,journal('teloa.market-categories/v1'))
+  ctx.slots.inject('settings.section',()=>ctx.slots.register({name:'settings.section',id:'teloa-market-categories',order:12,label:()=>marketCategorySettingsTitle(requireI18n().getSnapshot().locale),inject:()=>({api:marketCategoryApi})},MarketCategorySettings))
+  ctx.effect(()=>{const refresh=()=>{if(connection.state.getSnapshot()==='connected')void marketCategoryApi.refresh().catch(()=>{})};const off=connection.state.subscribe(refresh);refresh();return off},'teloa: 读取工作空间分类配置')
   const skillSecretsApi=createSkillSecretsApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value})
   const githubSourceApi=createGithubSourceApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.github-source/v1'))
   // 卸载被在途执行阻断时，宿主的结构化阻塞项随错误一起回传，界面据此列出先要收尾的执行。
@@ -828,7 +834,7 @@ export async function apply(ctx: Context): Promise<void> {
     const disposePanelInfo=ctx.slots.provideRoot({hooks:{panelInfo:layout.panelInfo}})
     const disposeService=ctx.reflect.provide('layout',layout)
     const runtime=requireI18n()
-    const LocalizedWorkbenchFrame=(props:ComponentProps<typeof WorkbenchFrame>)=>createElement(I18nProvider,{runtime},createElement(WorkbenchFrame,props))
+    const LocalizedWorkbenchFrame=(props:ComponentProps<typeof WorkbenchFrame>)=>createElement(I18nProvider,{runtime},createElement(MarketCategoryProvider,{api:marketCategoryApi,openSettings:()=>{settingsNavigation.select('teloa-market-categories');requireActions().openDirectory()}},createElement(WorkbenchFrame,props)))
     const disposeRoot=ctx.slots.register({
       name:'root',
       children:{

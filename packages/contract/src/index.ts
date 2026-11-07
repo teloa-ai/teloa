@@ -1,4 +1,6 @@
 export * from './browser-crypto.mjs'
+export * from './market-category-configuration.ts'
+export {isMarketCategoryKey,type MarketTaxonomyDimension} from './market-taxonomy.ts'
 export * from './tasks.ts'
 export type {ConversationDirectoryPage,ConversationDirectoryPageRequest} from './conversation-directory-page.ts'
 export * from './devices.ts'

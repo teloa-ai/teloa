@@ -1,4 +1,6 @@
 import {useCollectionWindow} from './collection-window.js'
+import {useMarketCategories} from './market-category-context.js'
+import {projectMarketCategoryKeys} from '@teloa/contract'
 import {CollectionFooter} from './CollectionFooter.js'
 import clsx from 'clsx'
 import type {RoleAvatarKey} from '@teloa/contract'
@@ -10,7 +12,7 @@ import type {IndustryResourceKind} from './industry-manifest.js'
 import type {MarketCategory} from './market-home-presentation.js'
 import {staffAvatarSeed} from './staff-avatar-seed.js'
 import {useI18n} from './i18n/provider.js'
-import {UNCLASSIFIED,filterTaxonomyRows,getIndustrySubKeys,getTaxonomyLabel,isMarketIndustryRoot,marketFunctionKeys,marketIndustryKeys,type MarketFunctionKey,type MarketIndustryKey,type TaxonomyFilter,type TaxonomyTags} from './market-taxonomy-filter.js'
+import {filterTaxonomyRows,getIndustrySubKeys,getTaxonomyLabel,projectTaxonomyFilter,type MarketFunctionKey,type MarketIndustryKey,type TaxonomyFilter,type TaxonomyTags} from './market-taxonomy-filter.js'
 import css from './MarketUnifiedList.module.css'
 import pageCss from './MarketPage.module.css'
 import staffCss from './StaffAvatar.module.css'
@@ -47,8 +49,6 @@ export type MarketListRow={
  after?:ReactNode
 }
 
-const ROOT_INDUSTRY_KEYS=(marketIndustryKeys as readonly MarketIndustryKey[]).filter(key=>!key.includes('/'))
-const FN_KEYS=marketFunctionKeys as readonly MarketFunctionKey[]
 
 /** 筛选行：左侧一列写明这一排筛什么（行业 / 功能 / 排序），右侧按钮换行时对齐在按钮列里，不钻到标签下面。 */
 export function FilterRow({label,aria,sub=false,children}:{label:string;aria:string;sub?:boolean;children:ReactNode}){
@@ -64,19 +64,18 @@ export function FilterRow({label,aria,sub=false,children}:{label:string;aria:str
  */
 export function MarketFilterBar<T>({rows,tags,filter,onChange,children,compact:compactRow=false,sidebar=false,simple=false}:{rows:readonly T[];tags:(row:T)=>TaxonomyTags;filter:TaxonomyFilter;onChange:(filter:TaxonomyFilter)=>void;children?:ReactNode;compact?:boolean;/** 只显示工作领域，不显示行业与技术筛选。 */simple?:boolean;/** 方案 B 主目录：用途分类竖排在左栏，其余筛选折叠在分类下方 */sidebar?:boolean}){
  const {t,locale,number}=useI18n()
+ const configuration=useMarketCategories()
+ const ROOT_INDUSTRY_KEYS=configuration.industries.filter(item=>item.enabled&&(!item.key.includes('/')||!configuration.industries.some(parent=>parent.enabled&&parent.key===item.key.split('/')[0]))).map(item=>item.key),FN_KEYS=configuration.functions.filter(item=>item.enabled).map(item=>item.key)
  const compact=compactRow||sidebar
- const {industry,fn}=filter
- const industryBase=filterTaxonomyRows(rows,tags,{industry:null,fn})
- const fnBase=filterTaxonomyRows(rows,tags,{industry,fn:null})
- const countIndustry=(key:MarketIndustryKey)=>filterTaxonomyRows(industryBase,tags,{industry:key,fn:null}).length
- const countFn=(key:MarketFunctionKey)=>filterTaxonomyRows(fnBase,tags,{industry:null,fn:key}).length
+ const {industry,fn}=projectTaxonomyFilter(filter,configuration)
+ const industryBase=filterTaxonomyRows(rows,tags,{industry:null,fn},configuration)
+ const fnBase=filterTaxonomyRows(rows,tags,{industry,fn:null},configuration)
+ const countIndustry=(key:MarketIndustryKey)=>filterTaxonomyRows(industryBase,tags,{industry:key,fn:null},configuration).length
+ const countFn=(key:MarketFunctionKey)=>filterTaxonomyRows(fnBase,tags,{industry:null,fn:key},configuration).length
  const industryKeys=ROOT_INDUSTRY_KEYS.filter(key=>countIndustry(key)>0||industry===key||(industry!==null&&industry.startsWith(key+'/')))
  const fnKeys=FN_KEYS.filter(key=>countFn(key)>0||fn===key)
- // 「未分类」只在确有没分类的条目（或正选着它）时出现；选具体功能时这些条目不在结果里，选「全部」或「未分类」时在
- const unclassified=filterTaxonomyRows(fnBase,tags,{industry:null,fn:UNCLASSIFIED}).length
- const showUnclassified=unclassified>0||fn===UNCLASSIFIED
- const subRoot=industry&&isMarketIndustryRoot(industry)&&getIndustrySubKeys(industry).length>0?industry:null
- const label=(axis:'industry'|'function',key:string)=>getTaxonomyLabel(axis,key,locale)??key
+ const subRoot=industry&&!industry.includes('/')&&getIndustrySubKeys(industry,configuration).length>0?industry:null
+ const label=(axis:'industry'|'function',key:string)=>getTaxonomyLabel(axis,key,locale,configuration)??key
  const setIndustry=(value:MarketIndustryKey|null)=>onChange({industry:value,fn})
  return <div className={clsx(css.filterBar,compact&&css.purposeBar,sidebar&&css.purposeNav)}>
   {/* 词表为空（没有可选键）时不渲染只剩「全部」的一行；「全部」不带数字，总数只在结果行写一次 */}
@@ -86,16 +85,15 @@ export function MarketFilterBar<T>({rows,tags,filter,onChange,children,compact:c
   </FilterRow>}
   {!compact&&subRoot&&<FilterRow label={label('industry',subRoot)} aria={label('industry',subRoot)} sub>
    <button type="button" aria-pressed={industry===subRoot} onClick={()=>setIndustry(subRoot)}>{t('market.catalog.official.taxonomyAll')}</button>
-   {getIndustrySubKeys(subRoot).filter(key=>countIndustry(key)>0||industry===key).map(key=><button key={key} type="button" aria-pressed={industry===key} onClick={()=>setIndustry(key)}>{label('industry',key)}<span>{number(countIndustry(key))}</span></button>)}
+   {getIndustrySubKeys(subRoot,configuration).filter(key=>countIndustry(key)>0||industry===key).map(key=><button key={key} type="button" aria-pressed={industry===key} onClick={()=>setIndustry(key)}>{label('industry',key)}<span>{number(countIndustry(key))}</span></button>)}
   </FilterRow>}
-  {(fnKeys.length>0||showUnclassified)&&<FilterRow label={t(compact?'market.primary.purpose':'market.catalog.official.taxonomyFunctionLabel')} aria={t(compact?'market.primary.purposeAria':'market.catalog.official.taxonomyFunctionAria')}>
+  {fnKeys.length>0&&<FilterRow label={t(compact?'market.primary.purpose':'market.catalog.official.taxonomyFunctionLabel')} aria={t(compact?'market.primary.purposeAria':'market.catalog.official.taxonomyFunctionAria')}>
    <button type="button" aria-pressed={fn===null} onClick={()=>onChange({industry,fn:null})}>{t('market.catalog.official.taxonomyAll')}</button>
    {fnKeys.map(key=><button key={key} type="button" aria-pressed={fn===key} onClick={()=>onChange({industry,fn:key})}>{label('function',key)}<span>{number(countFn(key))}</span></button>)}
-   {showUnclassified&&<button type="button" aria-pressed={fn===UNCLASSIFIED} onClick={()=>onChange({industry,fn:UNCLASSIFIED})}>{t('market.catalog.official.taxonomyUnclassified')}<span>{number(unclassified)}</span></button>}
   </FilterRow>}
   {compact&&!simple?<MoreFilters label={t('market.catalog.official.moreFilters')}><div className={css.filterPanel}>
    {industryKeys.length>0&&<div><p>{t('market.catalog.official.taxonomyIndustryLabel')}</p><div className={css.chips} role="group" aria-label={t('market.catalog.official.taxonomyIndustryAria')}><button type="button" aria-pressed={industry===null} onClick={()=>setIndustry(null)}>{t('market.catalog.official.taxonomyAll')}</button>{industryKeys.map(key=><button key={key} type="button" aria-pressed={industry===key||(industry!==null&&industry.startsWith(key+'/'))} onClick={()=>setIndustry(key)}>{label('industry',key)}</button>)}</div></div>}
-   {subRoot&&<div><p>{label('industry',subRoot)}</p><div className={css.chips}><button type="button" aria-pressed={industry===subRoot} onClick={()=>setIndustry(subRoot)}>{t('market.catalog.official.taxonomyAll')}</button>{getIndustrySubKeys(subRoot).filter(key=>countIndustry(key)>0||industry===key).map(key=><button key={key} type="button" aria-pressed={industry===key} onClick={()=>setIndustry(key)}>{label('industry',key)}</button>)}</div></div>}
+   {subRoot&&<div><p>{label('industry',subRoot)}</p><div className={css.chips}><button type="button" aria-pressed={industry===subRoot} onClick={()=>setIndustry(subRoot)}>{t('market.catalog.official.taxonomyAll')}</button>{getIndustrySubKeys(subRoot,configuration).filter(key=>countIndustry(key)>0||industry===key).map(key=><button key={key} type="button" aria-pressed={industry===key} onClick={()=>setIndustry(key)}>{label('industry',key)}</button>)}</div></div>}
    {children}
   </div></MoreFilters>:children}
  </div>
@@ -171,12 +169,13 @@ export function MarketListRows({rows,layout='list',showGroups=false}:{rows:reado
 /** 首页按真实用途分区，不制造精选或安装统计；查看全部继续使用同一筛选。 */
 export function MarketCardSections({rows,grouped,onSelect,showGroups=false}:{rows:readonly MarketListRow[];grouped:boolean;onSelect:(fn:TaxonomyFilter['fn'])=>void;showGroups?:boolean}){
  const {t,locale,number}=useI18n()
+ const configuration=useMarketCategories()
  if(!grouped)return <MarketListRows rows={rows} layout="cards" showGroups={showGroups}/>
- const keys=[...FN_KEYS,UNCLASSIFIED] as const
+ const keys=configuration.functions.filter(item=>item.enabled).map(item=>item.key)
  return <div className={css.cardSections}>{keys.map(fn=>{
-  const items=rows.filter(row=>(row.taxonomy.functions[0]??UNCLASSIFIED)===fn)
+  const items=rows.filter(row=>projectMarketCategoryKeys(row.taxonomy.functions,configuration.functions)[0]===fn)
   if(!items.length)return null
-  const label=fn===UNCLASSIFIED?t('market.catalog.official.taxonomyUnclassified'):getTaxonomyLabel('function',fn,locale)??fn
+  const label=getTaxonomyLabel('function',fn,locale,configuration)??fn
   return <section key={fn}><header><h2>{label}</h2><button type="button" aria-label={t('market.primary.viewAll')} onClick={()=>onSelect(fn)}>{t('market.primary.viewAll')}<span>{number(items.length)}</span></button></header><MarketListRows rows={items.slice(0,4)} layout="cards"/></section>
  })}</div>
 }

@@ -1,3 +1,4 @@
+import {useMarketCategories} from './market-category-context.js'
 import {isIndustryManifest} from './industry-manifest.ts'
 import { readIndustryArchive } from './industry-archive.js'
 import { IndustryDiscoveryList } from './IndustryDiscoveryList.js'
@@ -23,13 +24,14 @@ import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import {localizedMarketItemCopy} from './market-home-presentation.js'
 import type {BusinessScopeLabel} from './business-directory.js'
-import {getTaxonomyLabel,marketFunctionKeys,type MarketFunctionKey} from './market-taxonomy-filter.js'
+import {getTaxonomyLabel,type MarketFunctionKey} from './market-taxonomy-filter.js'
 import {createRoleFormDrafts,useRoleFormDraft} from './role-form-drafts.js'
 
-/** 「自己做一个」时可选的功能分类（市场分类定案 9 类 + 其他）；默认不选，市场里归「未分类」。 */
+/** 「自己做一个」时可选的功能分类（市场分类定案 9 类 + 其他）；默认不选，市场里归「其它」。 */
 function FunctionCategoryField({value,onChange,disabled}:{value:MarketFunctionKey|'';onChange:(value:MarketFunctionKey|'')=>void;disabled:boolean}){
   const {locale,t}=useI18n()
-  return <label>{t('market.forms.functionCategory')}<select disabled={disabled} value={value} onChange={event=>onChange(event.target.value as MarketFunctionKey|'')}><option value="">{t('market.catalog.official.taxonomyUnclassified')}</option>{(marketFunctionKeys as readonly MarketFunctionKey[]).map(key=><option key={key} value={key}>{getTaxonomyLabel('function',key,locale)??key}</option>)}</select></label>
+  const configuration=useMarketCategories()
+  return <label>{t('market.forms.functionCategory')}<select disabled={disabled} value={value} onChange={event=>onChange(event.target.value as MarketFunctionKey|'')}><option value="">{getTaxonomyLabel('function','other',locale,configuration)}</option>{configuration.functions.filter(item=>item.enabled).map(({key})=><option key={key} value={key}>{getTaxonomyLabel('function',key,locale,configuration)??key}</option>)}</select></label>
 }
 /** 选了分类才写 `functions`，没选就不带这个键（旧数据与未分类同形）。 */
 const withFunction=(item:MarketItem,value:MarketFunctionKey|''):MarketItem=>value?{...item,functions:[value]}:item

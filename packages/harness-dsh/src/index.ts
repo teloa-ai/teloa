@@ -222,6 +222,9 @@ import {createTaskHandler,taskEndpoints} from './tasks.ts'
 import {createProjectHandler,projectEndpoints} from './projects.ts'
 import {ProjectContextService} from '@teloa/backend'
 import {createProjectContextHandler,projectContextEndpoints} from './project-context.ts'
+import {createMarketCategoryHandler} from './market-categories.ts'
+import {marketCategoryEndpoints} from '@teloa/contract'
+import {MarketCategoryConfigurationService} from '@teloa/backend'
 import {createProjectRuntimeHost} from './project-runtime-host.ts'
 import {createProjectRuntimeAdapters} from './project-runtime-adapters.ts'
 import {createProjectMemoryVerifiedAdapter} from './project-memory-verified-adapter.ts'
@@ -1616,6 +1619,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   })
   const projectHandler=createProjectHandler(owner,async()=>new ProjectService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   const projectContextHandler=createProjectContextHandler(owner,async()=>new ProjectContextService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
+  const marketCategoryHandler=createMarketCategoryHandler(owner,async()=>new MarketCategoryConfigurationService((await resources.database()).pool))
   const taskHandler=createTaskHandler(owner,async()=>new TaskService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},ownerWorkAuthority),async()=>new TaskTransitions((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   async function runConversationDirectory(){
    return new RoleRunConversationDirectory((await resources.database()).pool,async(actor,sessionId,signal)=>{if(actor!==owner)throw new WorkError('teloa/forbidden','运行目录不属于当前本人。');return taskRunHandler.readDirectorySession({sessionId},signal??AbortSignal.timeout(30000))})
@@ -3092,6 +3096,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       }
       if(endpoint==='resources/register-local-material'||endpoint==='resources/read-content')return {ok:true,value:await resources.handle(endpoint,payload)}
       // 凭据存储端点只在本人浏览器连接上分发：不进 endpointSet，dispatchTeloaEndpoint 与 teloaWork.invoke 均不可达。
+      if((marketCategoryEndpoints as readonly string[]).includes(endpoint)){
+        if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','全工作空间分类配置仅供本人设置页面使用。')
+        return {ok:true,value:await marketCategoryHandler(endpoint,payload,signal)}
+      }
       if((credentialStoreEndpoints as readonly string[]).includes(endpoint))return {ok:true,value:await credentialStoreHandler(endpoint,payload)}
       if((voiceServiceEndpoints as readonly string[]).includes(endpoint))return {ok:true,value:await voiceService.handler(endpoint,payload,signal)}
       // 显示资料只由本人浏览器管理，不进通用工具、插件调用及待恢复写命令目录。

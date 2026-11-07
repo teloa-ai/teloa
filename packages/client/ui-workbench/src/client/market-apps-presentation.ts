@@ -1,4 +1,4 @@
-import {marketFunctionKeys,type ConnectorAuth,type MarketCatalogCompatibility,type MarketCatalogConnectorEntry,type MarketCatalogSkillEntry,type MarketCatalogUnsupportedComponent,type MarketCatalogUpstreamSkillEntry,type MarketFunctionKey} from '@teloa/contract'
+import {defaultMarketCategoryConfiguration,projectMarketCategoryKeys,type MarketCategoryConfiguration,type MarketTaxonomy,type ConnectorAuth,type MarketCatalogCompatibility,type MarketCatalogConnectorEntry,type MarketCatalogSkillEntry,type MarketCatalogUnsupportedComponent,type MarketCatalogUpstreamSkillEntry,type MarketFunctionKey} from '@teloa/contract'
 import {catalogText,type MarketCatalogItem,type MarketCatalogRanking} from './market-catalog-api.js'
 import type {ManagedMcpConnectionRecord} from './mcp-connections-api.js'
 import type {SkillInstallationRecord,SkillInstallSourceIdentity} from './skill-install-api.js'
@@ -58,10 +58,10 @@ export type AppsRow={
 }
 /** `content`：已读取的包文件，用于按连接声明（serverName 与工具）回查官方目录连接；未读取时连接标为 unread。 */
 export type AppsDeclaredPackage={id:string;manifest:IndustryManifest;source?:{contentId:string;contentHash:string};content?:{manifestPath:string;files:readonly {path:string;bytes:Uint8Array}[]}}
-export type AppsStoredContent={itemId:string;contentId:string;contentHash:string;kind:'skill'|'bundle';title:string;summary:string;version:string;publisher:string}
+export type AppsStoredContent={taxonomy?:MarketTaxonomy;itemId:string;contentId:string;contentHash:string;kind:'skill'|'bundle';title:string;summary:string;version:string;publisher:string}
 /** 目录视图状态：搜索、用途、我的与打开中的详情；宿主保存它即可在连接页或内容页返回后恢复原上下文。 */
 export type AppsView={query:string;category:MarketFunctionKey|'all';mine:boolean;detail?:string}
-export type AppsSection={id:'recommended'|'results'|'mine'|MarketFunctionKey;rows:AppsRow[];more:boolean}
+export type AppsSection={categoryKey?:MarketFunctionKey;id:'recommended'|'results'|'mine'|MarketFunctionKey;rows:AppsRow[];more:boolean}
 
 const connectionRank:Record<ManagedMcpConnectionRecord['status'],number>={connected:5,'pending-oauth':4,installing:3,saved:2,error:1}
 
@@ -82,7 +82,8 @@ export function authRequirement(auth:ConnectorAuth):AppsAuthRequirement{
  return auth.requiresAllowlist&&!auth.requiresUserClientId?'allowlist':'oauth'
 }
 
-const functions=(values:readonly string[]):MarketFunctionKey[]=>marketFunctionKeys.filter(key=>values.includes(key))
+const functions=(values:readonly string[]):MarketFunctionKey[]=>[...new Set(values)]
+const defaultCategories=defaultMarketCategoryConfiguration()
 function sourceOf(url:string):{label:string;url:string}|undefined{
  try{const parsed=new URL(url);if(parsed.protocol!=='https:')return undefined;return {label:(parsed.host+parsed.pathname).replace(/\/$/,''),url:parsed.href}}catch{return undefined}
 }
@@ -117,18 +118,18 @@ export function foldInstalledSkillRecords(records:readonly SkillInstallationReco
 }
 
 /** 显示名只取本安装的固定包与加载映射；原生名仍用于调用和分享，不以同名资源补来源。 */
-function installedSkillTitle(record:SkillInstallationRecord,packages:readonly AppsDeclaredPackage[],loads:readonly IndustryLoadRecord[],locale:string):string{
+function installedSkillResource(record:SkillInstallationRecord,packages:readonly AppsDeclaredPackage[],loads:readonly IndustryLoadRecord[]){
  const source=record.source
- if(source.kind==='atomic')return record.native.name
+ if(source.kind==='atomic')return undefined
  const load=loads.find(row=>row.id===source.loadId&&row.ownerId===record.ownerId&&row.contentId===source.contentId&&row.contentHash===source.contentHash)
  const mapped=load?.items.find(row=>row.instanceId===source.itemInstanceId&&row.kind==='skill'&&row.localId===source.resourceId&&row.version===source.resourceVersion)
  const matches=packages.filter(row=>row.source?.contentId===source.contentId&&row.source.contentHash===source.contentHash)
- if(!load||!mapped||matches.length!==1)return record.native.name
+ if(!load||!mapped||matches.length!==1)return undefined
  const manifest=matches[0]!.manifest
- if(manifest.id!==load.templateId||manifest.version!==load.templateVersion)return record.native.name
+ if(manifest.id!==load.templateId||manifest.version!==load.templateVersion)return undefined
  const resource=manifest.resources.find(row=>row.id===source.resourceId&&row.kind==='skill'&&row.version===source.resourceVersion&&row.title===mapped.title)
- if(!resource||source.kind==='industry-local'&&resource.source.kind!=='local'||source.kind==='industry-public'&&(resource.source.kind!=='public'||resource.source.id!==source.sourceResourceId||resource.source.version!==source.sourceResourceVersion))return record.native.name
- return localizedIndustryResourceTitle(resource,locale)
+ if(!resource||source.kind==='industry-local'&&resource.source.kind!=='local'||source.kind==='industry-public'&&(resource.source.kind!=='public'||resource.source.id!==source.sourceResourceId||resource.source.version!==source.sourceResourceVersion))return undefined
+ return resource
 }
 
 /** packInstall：宿主提供完整的原生预览 / 安装端口；只有为 true 时应用包才给出一次安装。 */
@@ -209,20 +210,22 @@ export function appsDirectoryRows(input:{items:readonly MarketCatalogItem[];conn
   // 已安装技能保留原安装行、详情与按 installationId 分享的路径；只补尚未安装的固定内容。
   if(matches.some(record=>record.state==='installed'))continue
   const declared=content.kind==='bundle'?input.packages?.find(row=>row.id===content.itemId):undefined
-  rows.push({key:'stored:'+content.contentId,kind:content.kind,title:content.title,summary:content.summary,version:content.version,publisher:content.publisher,categories:[],connectors:declared?declaredConnectors(declared):[],entryIds:[],contentId:content.contentId,
+  rows.push({key:'stored:'+content.contentId,kind:content.kind,title:content.title,summary:content.summary,version:content.version,publisher:content.publisher,categories:[...(content.taxonomy?.functions??[])],connectors:declared?declaredConnectors(declared):[],entryIds:[],contentId:content.contentId,
    savedState:content.kind==='bundle'||input.installationsKnown===false?'saved':matches.some(record=>record.state==='preparing')?'installing':'saved-pending-install',
    skills:content.kind==='skill'?[{title:content.title,summary:content.summary,added:true,installed:false,builtin:false}]:[],mine:true})
  }
  for(const record of foldInstalledSkillRecords((input.installations??[]).filter(record=>record.state==='installed'&&!(record.source.kind==='atomic'&&catalogContent.has(record.source.contentId))))){
-  const title=installedSkillTitle(record,input.packages??[],input.loads??[],locale)
-  rows.push({key:'installed:'+record.id,kind:'installed-skill',installationId:record.id,nativeName:record.native.name,installedSource:record.source,title,summary:record.native.description,categories:[],connectors:[],skills:[{title,summary:record.native.description,added:true,installed:true,builtin:false}],entryIds:[],mine:true})
+  const resource=installedSkillResource(record,input.packages??[],input.loads??[]),title=resource?localizedIndustryResourceTitle(resource,locale):record.native.name
+  const source=record.source,stored=source.kind==='atomic'?input.storedContents?.find(row=>row.contentId===source.contentId&&row.contentHash===source.contentHash):undefined
+  const categories=[...(resource?.taxonomy?.functions??stored?.taxonomy?.functions??[])]
+  rows.push({key:'installed:'+record.id,kind:'installed-skill',installationId:record.id,nativeName:record.native.name,installedSource:record.source,title,summary:record.native.description,categories,connectors:[],skills:[{title,summary:record.native.description,added:true,installed:true,builtin:false}],entryIds:[],mine:true})
  }
  for(const declared of input.packages??[]){
   if(input.storedContents?.some(content=>content.itemId===declared.id))continue
   const resources=declared.manifest.resources
   // 应用分组：不含岗位、含技能/连接/扩展任一项的真实资源包；只含岗位的包属于员工模板，不在此列。
   if(resources.some(row=>row.kind==='role')||!resources.some(row=>row.kind==='skill'||row.kind==='mcp'||row.kind==='plugin'))continue
-  rows.push({key:'package:'+declared.id,kind:'bundle',title:declared.manifest.title,summary:declared.manifest.description,categories:[],entryIds:[],packageId:declared.id,version:declared.manifest.version,
+  rows.push({key:'package:'+declared.id,kind:'bundle',title:declared.manifest.title,summary:declared.manifest.description,categories:[...(declared.manifest.taxonomy?.functions??[])],entryIds:[],packageId:declared.id,version:declared.manifest.version,
    connectors:declaredConnectors(declared),
    skills:resources.filter(row=>row.kind==='skill').map(row=>({title:row.title,summary:'',added:false,installed:false,builtin:false})),mine:false})
  }
@@ -233,36 +236,37 @@ export function appsDirectoryRows(input:{items:readonly MarketCatalogItem[];conn
  return rows
 }
 
-const inCategory=(row:AppsRow,key:MarketFunctionKey)=>row.categories.includes(key)||key==='other'&&!row.categories.length
+const inCategory=(row:AppsRow,key:MarketFunctionKey,configuration:MarketCategoryConfiguration)=>projectMarketCategoryKeys(row.categories,configuration.functions).includes(projectMarketCategoryKeys([key],configuration.functions)[0]!)
 /** 不在 Teloa 官方目录里的本机安装技能只属于「我的应用」：不进入浏览目录、用途分类与推荐。 */
 const catalogBrowsable=(row:AppsRow)=>row.kind!=='installed-skill'&&!row.contentId&&!row.customConnection
-export function appsCategories(rows:readonly AppsRow[]):MarketFunctionKey[]{
- return marketFunctionKeys.filter(key=>rows.some(row=>catalogBrowsable(row)&&inCategory(row,key)))
+export function appsCategories(rows:readonly AppsRow[],configuration:MarketCategoryConfiguration=defaultCategories):MarketFunctionKey[]{
+ return configuration.functions.filter(item=>item.enabled&&rows.some(row=>catalogBrowsable(row)&&inCategory(row,item.key,configuration))).map(item=>item.key)
 }
 
-function searchable(row:AppsRow):string{
- return [row.title,row.summary,row.source?.label??'',...row.connectors.flatMap(connector=>[connector.title,...connector.tools.flatMap(tool=>[tool.name,tool.description])]),...row.skills.flatMap(skill=>[skill.title,skill.summary])].join('\n').toLocaleLowerCase()
+function searchable(row:AppsRow,configuration:MarketCategoryConfiguration):string{
+ const categoryTerms=projectMarketCategoryKeys(row.categories,configuration.functions).flatMap(key=>{const category=configuration.functions.find(item=>item.enabled&&item.key===key);return category?[category.key,category.label,...Object.values(category.labels)]:[]})
+ return [row.title,row.summary,row.source?.label??'',...categoryTerms,...row.connectors.flatMap(connector=>[connector.title,...connector.tools.flatMap(tool=>[tool.name,tool.description])]),...row.skills.flatMap(skill=>[skill.title,skill.summary])].join('\n').toLocaleLowerCase()
 }
-export function filterAppsRows(rows:readonly AppsRow[],view:AppsView):AppsRow[]{
+export function filterAppsRows(rows:readonly AppsRow[],view:AppsView,configuration:MarketCategoryConfiguration=defaultCategories):AppsRow[]{
  const words=view.query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
- return rows.filter(row=>(view.mine?row.mine:catalogBrowsable(row))&&(view.category==='all'||inCategory(row,view.category))&&words.every(word=>searchable(row).includes(word)))
+ return rows.filter(row=>(view.mine?row.mine:catalogBrowsable(row))&&(view.category==='all'||inCategory(row,view.category,configuration))&&words.every(word=>searchable(row,configuration).includes(word)))
 }
 
 const sectionLimit=6
 /** 默认按用途分区，每个应用只出现在它的首个用途里；推荐只用真实安装量榜单，没有榜单就不出现。 */
-export function appsSections(rows:readonly AppsRow[],view:AppsView,ranking:MarketCatalogRanking):AppsSection[]{
- const visible=filterAppsRows(rows,view)
+export function appsSections(rows:readonly AppsRow[],view:AppsView,ranking:MarketCatalogRanking,configuration:MarketCategoryConfiguration=defaultCategories):AppsSection[]{
+ const visible=filterAppsRows(rows,view,configuration)
  if(view.mine)return visible.length?[{id:'mine',rows:visible,more:false}]:[]
  if(view.query.trim())return visible.length?[{id:'results',rows:visible,more:false}]:[]
- if(view.category!=='all')return visible.length?[{id:view.category,rows:visible,more:false}]:[]
+ if(view.category!=='all'){const key=projectMarketCategoryKeys([view.category],configuration.functions)[0]!;return visible.length?[{id:key,categoryKey:key,rows:visible,more:false}]:[]}
  const installs=(row:AppsRow)=>Math.max(0,...row.entryIds.map(id=>ranking.get(id)?.installs??0))
  const recommended=visible.filter(row=>installs(row)>0).sort((a,b)=>installs(b)-installs(a)).slice(0,4)
  const sections:AppsSection[]=recommended.length?[{id:'recommended',rows:recommended,more:false}]:[]
  // 没有用途的行（例如资源包、本机安装的技能）归入目录用途表里的「其他」，不另起分区。
- const primary=(row:AppsRow):MarketFunctionKey=>row.categories[0]??'other'
- for(const key of marketFunctionKeys){
+ const primary=(row:AppsRow):MarketFunctionKey=>projectMarketCategoryKeys(row.categories,configuration.functions)[0]!
+ for(const {key} of configuration.functions.filter(item=>item.enabled)){
   const members=visible.filter(row=>primary(row)===key)
-  if(members.length)sections.push({id:key,rows:members.slice(0,sectionLimit),more:members.length>sectionLimit})
+  if(members.length)sections.push({id:key,categoryKey:key,rows:members.slice(0,sectionLimit),more:members.length>sectionLimit})
  }
  return sections
 }

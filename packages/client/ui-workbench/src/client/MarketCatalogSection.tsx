@@ -1,3 +1,5 @@
+import {useMarketCategories} from './market-category-context.js'
+import {defaultMarketCategoryConfiguration,projectMarketTaxonomy,type MarketCategoryConfiguration} from '@teloa/contract'
 import {ToolbarIconButton} from './ToolbarIconButton.js'
 import {catalogAlternatives,catalogEntryTitle,catalogText,loadCatalogListing} from './market-catalog-api.js'
 import {formatBytes} from './local-models-api.js'
@@ -84,16 +86,17 @@ export const oauthAllowlistBlocked=(auth:ConnectorAuth):boolean=>auth.kind==='oa
 export const oauthFullAccessToken=(auth:ConnectorAuth):boolean=>auth.kind==='oauth'&&auth.supported&&auth.scopes.length===0
 
 // 为词表键构建含中英文标签的搜索扩展词（来自 market-taxonomy 词表）
-function taxonomyCorpus(axis:'function'|'industry',keys:string[]):string[]{
- return keys.flatMap(key=>[key,...taxonomySearchTerms(axis,key)])
+function taxonomyCorpus(axis:'function'|'industry',keys:string[],configuration:MarketCategoryConfiguration):string[]{
+ return keys.flatMap(key=>[key,...taxonomySearchTerms(axis,key,configuration)])
 }
 
-export function marketCatalogMatches(item:MarketCatalogItem,query:string):boolean{
+export function marketCatalogMatches(item:MarketCatalogItem,query:string,configuration:MarketCategoryConfiguration=defaultMarketCategoryConfiguration()):boolean{
  const needle=query.trim().toLocaleLowerCase()
  if(!needle)return true
  const {entry}=item
- const fnTerms=taxonomyCorpus('function',entry.taxonomy.functions)
- const indTerms=taxonomyCorpus('industry',entry.taxonomy.industries)
+ const projected=projectMarketTaxonomy(entry.taxonomy,configuration)
+ const fnTerms=taxonomyCorpus('function',projected.functions,configuration)
+ const indTerms=taxonomyCorpus('industry',projected.industries,configuration)
  if(entry.kind==='skill'){
   const base=[entry.skill.name,entry.skill.title['zh-CN'],entry.skill.title.en,entry.skill.summary['zh-CN'],entry.skill.summary.en,...fnTerms,...indTerms]
   if(entry.delivery==='upstream'){
@@ -111,8 +114,8 @@ export function marketCatalogMatches(item:MarketCatalogItem,query:string):boolea
  return [entry.model.modelId,entry.model.title['zh-CN'],entry.model.title.en,entry.model.summary['zh-CN'],entry.model.summary.en,...(entry.model.form==='cloud'?entry.model.cloud.models.map(model=>model.id):entry.model.form==='local-general'?entry.model.variants.map(variant=>variant.sources[0].name):[entry.model.native.providerId,...entry.model.usage]),...fnTerms,...indTerms].some(value=>value.toLocaleLowerCase().includes(needle))
 }
 
-export function marketCatalogVisible(items:readonly MarketCatalogItem[],query:string,kinds?:readonly MarketCatalogItem['entry']['kind'][]):MarketCatalogItem[]{
- return items.filter(item=>(!kinds||kinds.includes(item.entry.kind))&&marketCatalogMatches(item,query))
+export function marketCatalogVisible(items:readonly MarketCatalogItem[],query:string,kinds?:readonly MarketCatalogItem['entry']['kind'][],configuration:MarketCategoryConfiguration=defaultMarketCategoryConfiguration()):MarketCatalogItem[]{
+ return items.filter(item=>(!kinds||kinds.includes(item.entry.kind))&&marketCatalogMatches(item,query,configuration))
 }
 /** newerApp>0 才显示一行提示，且只在市场首页（不限 kinds）显示：计数不分类型，放在类别页会误导；unknownKind 只记日志不显示（对本机永远不可用，提示无行动价值）。 */
 export function catalogSkippedHint(skipped:{unknownKind:number;newerApp:number},kinds?:readonly MarketEntryKind[]):number|null{return !kinds&&skipped.newerApp>0?skipped.newerApp:null}
@@ -139,6 +142,7 @@ export const reviewsEnabled=(api:Pick<MarketCatalogApi,'reviews'>,ratings:Market
 
 export function MarketCatalogSection({search,sidebar=false,presentation,cardLayout,initialEntryId,onBack,api,query,openContent,openConnection,openSkillSecrets,describeSkillSecrets,openRole,openModels,openLocalModels,openLocalModel,openRetrievalModel,onCounts,kinds,onDetailChange,localRows,label,onResetQuery,solutionTeam}:MarketCatalogSectionProps){
  const {t,locale,number}=useI18n()
+ const configuration=useMarketCategories()
  const [listing,setListing]=useState<MarketCatalogListing>()
  const [readError,setReadError]=useState<string>()
  const [entryHistory,setEntryHistory]=useState<Array<{entryId:string;fromId?:string}>>(()=>initialEntryId?[{entryId:initialEntryId}]:[])
@@ -289,7 +293,7 @@ export function MarketCatalogSection({search,sidebar=false,presentation,cardLayo
  }
  const skippedHint=listing?catalogSkippedHint(listing.skipped,kinds):null
  // kinds + query 过滤后的官方条目
- const baseItems=marketCatalogVisible((listing?.items??[]).filter(item=>!presentation||marketPrimaryCatalogItem(item,presentation)),query,kinds)
+ const baseItems=marketCatalogVisible((listing?.items??[]).filter(item=>!presentation||marketPrimaryCatalogItem(item,presentation)),query,kinds,configuration)
  // 从官方目录添加过的条目在本机也有一份内容：只留官方那一行（带「已添加」记号），不重复列出
  const addedContent=new Set((listing?.items??[]).flatMap(item=>item.addedContentId?[item.addedContentId]:[]))
  // 目录读完前先不显示带内容编号的本机行（可能是已添加的官方条目，读完就会被合并掉），避免闪现；读取失败时照常显示
@@ -297,7 +301,7 @@ export function MarketCatalogSection({search,sidebar=false,presentation,cardLayo
  // 本机条目（含内置示例）排在前面，官方条目按排序方式排在后面；两者同一套行业 / 功能筛选
  const officialRows=sortCatalogItems(baseItems,ranking,sort).map(item=>catalogListRow(item,{t,locale,number,ranking,roleReceipt:roleReceipts[item.entry.id],openEntry,after:<CatalogAlternativeLinks entry={item.entry} items={listing?.items??[]} openEntry={openEntry}/>}))
  const allRows=[...local,...officialRows]
- const rows=filterTaxonomyRows(allRows,row=>row.taxonomy,taxonomy)
+ const rows=filterTaxonomyRows(allRows,row=>row.taxonomy,taxonomy,configuration)
  const openAdded=async(contentId:string)=>{
   const entryId=listing?.items.find(item=>item.addedContentId===contentId)?.entry.id
   try{await openContent(contentId)}

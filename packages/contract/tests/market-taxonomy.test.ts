@@ -55,22 +55,22 @@ test('readMarketTaxonomy：合法输入原样读出',()=>{
  assert.deepEqual(t3,{functions:['dev-tools'],industries:['software/engineering','software/product','marketing/e-commerce']})
 })
 
-test('readMarketTaxonomy：未知功能键拒绝',()=>{
- assert.throws(()=>readMarketTaxonomy({functions:['unknown-cat'],industries:['general']}),(e:any)=>e?.code==='teloa/invalid-input')
+test('readMarketTaxonomy：未知但合法的功能键保留，非法格式拒绝',()=>{
+ assert.deepEqual(readMarketTaxonomy({functions:['unknown-cat'],industries:['general']}),{functions:['unknown-cat'],industries:['general']})
  assert.throws(()=>readMarketTaxonomy({functions:['OFFICE-DOCS'],industries:['general']}),(e:any)=>e?.code==='teloa/invalid-input')
 })
 
-test('readMarketTaxonomy：未知行业键拒绝',()=>{
- assert.throws(()=>readMarketTaxonomy({functions:['office-docs'],industries:['unknown']}),(e:any)=>e?.code==='teloa/invalid-input')
+test('readMarketTaxonomy：未知行业键保留，非法格式拒绝',()=>{
+ assert.deepEqual(readMarketTaxonomy({functions:['office-docs'],industries:['unknown']}),{functions:['office-docs'],industries:['unknown']})
  assert.throws(()=>readMarketTaxonomy({functions:['office-docs'],industries:['Security']}),(e:any)=>e?.code==='teloa/invalid-input')
 })
 
-test('readMarketTaxonomy：functions 空数组拒绝',()=>{
- assert.throws(()=>readMarketTaxonomy({functions:[],industries:['general']}),(e:any)=>e?.code==='teloa/invalid-input')
+test('readMarketTaxonomy：functions 空数组保留',()=>{
+ assert.deepEqual(readMarketTaxonomy({functions:[],industries:['general']}),{functions:[],industries:['general']})
 })
 
-test('readMarketTaxonomy：industries 空数组拒绝',()=>{
- assert.throws(()=>readMarketTaxonomy({functions:['office-docs'],industries:[]}),(e:any)=>e?.code==='teloa/invalid-input')
+test('readMarketTaxonomy：industries 空数组保留',()=>{
+ assert.deepEqual(readMarketTaxonomy({functions:['office-docs'],industries:[]}),{functions:['office-docs'],industries:[]})
 })
 
 test('readMarketTaxonomy：functions 超过 2 个拒绝',()=>{
@@ -91,8 +91,8 @@ test('readMarketTaxonomy：industries 重复键拒绝',()=>{
 
 test('readMarketTaxonomy：多余属性拒绝',()=>{
  assert.throws(()=>readMarketTaxonomy({functions:['office-docs'],industries:['general'],extra:1}),(e:any)=>e?.code==='teloa/invalid-input')
- assert.throws(()=>readMarketTaxonomy({functions:['office-docs']}),(e:any)=>e?.code==='teloa/invalid-input')
- assert.throws(()=>readMarketTaxonomy({industries:['general']}),(e:any)=>e?.code==='teloa/invalid-input')
+ assert.deepEqual(readMarketTaxonomy({functions:['office-docs']}),{functions:['office-docs'],industries:[]})
+ assert.deepEqual(readMarketTaxonomy({industries:['general']}),{functions:[],industries:['general']})
  assert.throws(()=>readMarketTaxonomy(null),(e:any)=>e?.code==='teloa/invalid-input')
  assert.throws(()=>readMarketTaxonomy('string'),(e:any)=>e?.code==='teloa/invalid-input')
 })

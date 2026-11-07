@@ -1,3 +1,5 @@
+import {useMarketCategories} from './market-category-context.js'
+import {projectMarketCategoryKeys,projectMarketTaxonomy} from '@teloa/contract'
 import {ToolbarIconButton} from './ToolbarIconButton.js'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {ArrowLeft,ArrowUpRight,ChevronRight} from 'lucide-react'
@@ -11,7 +13,7 @@ import {ItemArt,StateMark} from './SolutionCards.js'
 import css from './MarketPage.module.css'
 import own from './MarketResourceCatalog.module.css'
 import {useI18n} from './i18n/provider.js'
-import {filterTaxonomyRows,getTaxonomyLabel,isMarketIndustryRoot,resourceEntryTaxonomy,type FunctionFilter,type MarketIndustryKey} from './market-taxonomy-filter.js'
+import {filterTaxonomyRows,getTaxonomyLabel,industryKeyOf,resourceEntryTaxonomy,taxonomySearchTerms,type FunctionFilter,type MarketIndustryKey} from './market-taxonomy-filter.js'
 import {MarketEmpty,MarketFilterBar,MarketResultLine,MoreFilters,moreFilterCss} from './MarketUnifiedList.js'
 import {closeDirectoryDetailOnEscape} from './directory-focus.js'
 
@@ -23,6 +25,7 @@ type MarketResourceCatalogProps={filters?:MarketResourceFilters;onFiltersChange?
 
 export function MarketResourceCatalog({filters:controlledFilters,onFiltersChange,items,kind,resourceKinds,query:controlledQuery,onQueryChange,hideQuery=false,selectedId,detailOpen,onSelectedChange,open,runtime,openInstallation,detailOnly=false,hideTitle=false}:MarketResourceCatalogProps){
  const {locale,t,list}=useI18n(),kindLabel=(value:IndustryResourceKind)=>t(`market.industry.resource.${value}` as Parameters<typeof t>[0])
+ const configuration=useMarketCategories()
  const index=useMemo(()=>marketResourceIndex(items),[items])
  const [localFilters,setLocalFilters]=useState<MarketResourceFilters>(emptyMarketResourceFilters)
  const {visibility,ecosystem,industry,fn,capability,resourceType}=controlledFilters??localFilters
@@ -36,10 +39,12 @@ export function MarketResourceCatalog({filters:controlledFilters,onFiltersChange
  const applicable=index.filter(row=>kinds.includes(row.kind))
  const itemOf=(row:{itemId?:string})=>row.itemId?items.find(item=>item.id===row.itemId):undefined
  const tagsOf=(row:typeof applicable[number])=>resourceEntryTaxonomy(row,itemOf(row),id=>items.find(item=>item.id===id))
+ const categorySearch=(row:typeof applicable[number])=>{const tags=projectMarketTaxonomy(tagsOf(row),configuration);return [...tags.functions.flatMap(key=>taxonomySearchTerms('function',key,configuration)),...tags.industries.flatMap(key=>taxonomySearchTerms('industry',key,configuration))]}
+ const industryLabel=(value:string)=>getTaxonomyLabel('industry',projectMarketCategoryKeys([industryKeyOf(value)],configuration.industries)[0]!,locale,configuration)
  // 行业 / 功能之外的条件先过滤，两排筛选的计数在此基础上统计
- const preTaxonomy=filterMarketResources(applicable,{kind:kind==='resource'?resourceType:kind,query,referencedIndustry:'all',capability,visibility,owner:ecosystem,searchValues:row=>[localizedMarketResourceEntryTitle(row,locale),...row.uses.map(use=>localizedMarketResourceUseTitle(use,locale))]})
+ const preTaxonomy=filterMarketResources(applicable,{kind:kind==='resource'?resourceType:kind,query,referencedIndustry:'all',capability,visibility,owner:ecosystem,searchValues:row=>[localizedMarketResourceEntryTitle(row,locale),...row.uses.map(use=>localizedMarketResourceUseTitle(use,locale)),...categorySearch(row)]})
  const taxonomy={industry:industry==='all'?null:industry,fn:fn==='all'?null:fn}
- const rows=filterTaxonomyRows(preTaxonomy,tagsOf,taxonomy)
+ const rows=filterTaxonomyRows(preTaxonomy,tagsOf,taxonomy,configuration)
  const selectedRow=rows.find(row=>row.key===selected)
  const detail=detailOpen===false||selectedRow?.itemId&&selectedRow.status!=='conflict'?undefined:selectedRow
  const detailItem=detail?.itemId?items.find(item=>item.id===detail.itemId):undefined
@@ -66,7 +71,7 @@ export function MarketResourceCatalog({filters:controlledFilters,onFiltersChange
  }
  const detailNode=detail&&detailPresentation&&detailCopy&&<section ref={detailRef} data-teloa-pane="detail" tabIndex={-1} className={`${css.sheet} ${css.resourceDetail}`} aria-label={t('market.catalog.detailAria')} onKeyDown={event=>closeDirectoryDetailOnEscape(event,()=>select(undefined))}><ToolbarIconButton className={css.resourceBack} label={t('market.back')} icon={ArrowLeft} onClick={()=>select(undefined)}/>{!hideTitle&&<h3>{detailCopy.title}</h3>}{detailCopy.summary&&<p>{detailCopy.summary}</p>}<p>{detailPresentation.type} · {detail.version} · {visibilityLabel(detail.visibility)}</p><p>{t('market.catalog.scope')}: {detailPresentation.scope} · {t('market.catalog.source')}: {detailPresentation.source}</p><p>{t('market.catalog.ecosystem')}: {detailPresentation.ecosystem} · {detailPresentation.runtime}</p><p>{t('market.catalog.currentStatus')}: {detailPresentation.status}</p><p>{detail.capabilities.length?t('market.catalog.capabilityValues',{values:list(detail.capabilities)}):t('market.catalog.noCapability')}</p>
    {detail.status==='conflict'?<p role="alert">{t('market.catalog.conflict')}</p>:detail.itemId?<div className={css.detailActions}><ToolbarIconButton label={t('market.catalog.viewUsage')} icon={ArrowUpRight} onClick={()=>open(detail.itemId!)}/>{detailPresentation.installationId&&openInstallation&&<button type="button" onClick={()=>openInstallation(detailPresentation.installationId!)}>{detailPresentation.action}</button>}</div>:<p>{t('market.catalog.referenceOnly')}</p>}
-   <h4>{t('market.catalog.usedBy')}</h4>{detail.uses.length?<ul>{detail.uses.map(use=><li key={use.templateId+':'+use.resourceId}><button type="button" className={own.referenceLink} onClick={()=>open(use.templateId)}>{localizedMarketResourceUseTitle(use,locale)}</button> · {isMarketIndustryRoot(use.industry)?getTaxonomyLabel('industry',use.industry,locale)??use.industry:t('market.taxonomy.industry.other' as Parameters<typeof t>[0])+(use.industry!=='other'?` (${use.industry})`:'')} · {use.resourceId}</li>)}</ul>:<p>{t('market.catalog.noUses')}</p>}
+   <h4>{t('market.catalog.usedBy')}</h4>{detail.uses.length?<ul>{detail.uses.map(use=><li key={use.templateId+':'+use.resourceId}><button type="button" className={own.referenceLink} onClick={()=>open(use.templateId)}>{localizedMarketResourceUseTitle(use,locale)}</button> · {industryLabel(use.industry)} · {use.resourceId}</li>)}</ul>:<p>{t('market.catalog.noUses')}</p>}
    {trustPreview&&<><h4>{t('market.catalog.trustTitle')}</h4><dl><dt>{t('market.catalog.publisher')}</dt><dd>{trustPreview.publisher}</dd><dt>{t('market.catalog.license')}</dt><dd>{trustPreview.license}</dd><dt>{t('market.catalog.signature')}</dt><dd>{trustPreview.signature}</dd><dt>{t('market.catalog.compatibility')}</dt><dd>{trustPreview.compatibility}</dd><dt>{t('market.catalog.review')}</dt><dd>{trustPreview.review}</dd></dl><p>{t('market.industry.resource.skill')}: {list(trustPreview.skills)||t('market.catalog.none')}</p><p>{t('market.catalog.plugins')}: {list(trustPreview.plugins)||t('market.catalog.none')}</p><p>{t('market.catalog.connections')}: {list(trustPreview.connections)||t('market.catalog.none')}</p><p>{t('market.catalog.permissions')}: {list(trustPreview.permissions)||t('market.catalog.none')}</p>{!trustPreview.installable&&<p role="alert">{t('market.catalog.untrusted')}</p>}</>}
    <small>{t('market.catalog.boundary')}</small>
   </section>

@@ -256,3 +256,4 @@ export {runEvidence,taskRunEvidenceProofEnd,type TaskRunEvidence,type AcceptedIn
 export {sourceFollowupStoppedProof,sourceFollowupUnpublishedProof,readSourceFollowupUnpublishedHistory,readSourceFollowupQuiescentBudgets,type SourceFollowupUnpublishedProof,type SourceFollowupPlanAdmission} from './work/task-run-source-followups.ts'
 
 export * from './work/group-reply-executions.ts'
+export {MarketCategoryConfigurationService,initializeMarketCategoryConfiguration} from './market/category-configuration.ts'

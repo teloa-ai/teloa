@@ -72,7 +72,7 @@ test('目录条目逐项反例一律拒绝',()=>{
   row=>{row.version='1.0'},
   row=>{row.skill.title.en=''},
   row=>{row.taxonomy={functions:['dev-tools','dev-tools'],industries:['general']}},
-  row=>{row.taxonomy={functions:['dev-tools'],industries:[]}},
+  row=>{row.taxonomy={functions:['dev-tools'],industries:[42]}},
   row=>{row.kind='mcp'},
   row=>{row.delivery='auto'},
   row=>{row.review.status='pending'},

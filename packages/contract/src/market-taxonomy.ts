@@ -2,11 +2,8 @@ import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
 
 /**
- * 市场分类受控词表（规格 2026-09-25 §4.2）。
- *
- * 功能 10 键：小写 ASCII 与连字符，单一维度。
- * 行业 6 一级键 + 9 二级键（写成 一级/二级）。
- * 词表只在此处定义；界面文案放在客户端 i18n。
+ * 兼容旧目录的初始化分类，不是资源导入的封闭词表。
+ * 发布者声明保留原始键；是否展示为“其它”由当前工作空间字典决定。
  */
 
 export const marketFunctionKeys=[
@@ -21,7 +18,7 @@ export const marketFunctionKeys=[
  'automation',
  'other',
 ] as const
-export type MarketFunctionKey=typeof marketFunctionKeys[number]
+export type MarketFunctionKey=string
 
 export const marketIndustryKeys=[
  'general',
@@ -40,7 +37,7 @@ export const marketIndustryKeys=[
  'software/engineering',
  'software/product',
 ] as const
-export type MarketIndustryKey=typeof marketIndustryKeys[number]
+export type MarketIndustryKey=string
 
 const industryParentMap:Partial<Record<MarketIndustryKey,MarketIndustryKey>>={
  'cyber-security/soc':'cyber-security',
@@ -72,30 +69,36 @@ const bad=(message:string)=>new WorkError('teloa/invalid-input',message)
 /**
  * 读取并校验 taxonomy 对象。
  * - 只接受 functions、industries 两个键。
- * - functions：1–2 个，去重，全为已知键。
- * - industries：1–4 个，去重，全为已知键。
- * - 遇到未知键、数量违规、重复键或多余属性，抛 WorkError('teloa/invalid-input', …)。
+ * - 允许旧资源缺少分类，空值在展示时归“其它”。
+ * - 未知但格式合法的键原样保留，不自动创建工作空间分类。
+ * - 数量、格式、重复键和多余属性仍严格校验。
  */
 export function readMarketTaxonomy(value:unknown):MarketTaxonomy{
+ if(value===undefined)return {functions:[],industries:[]}
  if(!isRecord(value))throw bad('taxonomy 格式不正确。')
  const keys=Object.keys(value)
- if(keys.length!==2||!Object.hasOwn(value,'functions')||!Object.hasOwn(value,'industries'))
+ if(keys.some(key=>key!=='functions'&&key!=='industries'))
   throw bad('taxonomy 只能包含 functions 与 industries 两个键。')
- const rawFn=value.functions
- const rawInd=value.industries
- if(!Array.isArray(rawFn)||rawFn.length<1||rawFn.length>2)throw bad('taxonomy.functions 必须是 1–2 个功能键。')
- if(!Array.isArray(rawInd)||rawInd.length<1||rawInd.length>4)throw bad('taxonomy.industries 必须是 1–4 个行业键。')
+ const rawFn=value.functions===undefined?[]:value.functions
+ const rawInd=value.industries===undefined?[]:value.industries
+ if(!Array.isArray(rawFn)||rawFn.length>2)throw bad('taxonomy.functions 最多包含 2 个用途分类。')
+ if(!Array.isArray(rawInd)||rawInd.length>4)throw bad('taxonomy.industries 最多包含 4 个行业分类。')
  const fnKeys=rawFn as unknown[]
  for(const k of fnKeys){
-  if(!(marketFunctionKeys as readonly unknown[]).includes(k))throw bad('taxonomy.functions 包含未知键：'+String(k))
+  if(!isMarketCategoryKey(k,'functions'))throw bad('taxonomy.functions 包含格式不正确的分类标识。')
  }
  if(new Set(fnKeys).size!==fnKeys.length)throw bad('taxonomy.functions 不能有重复键。')
  const indKeys=rawInd as unknown[]
  for(const k of indKeys){
-  if(!(marketIndustryKeys as readonly unknown[]).includes(k))throw bad('taxonomy.industries 包含未知键：'+String(k))
+  if(!isMarketCategoryKey(k,'industries'))throw bad('taxonomy.industries 包含格式不正确的分类标识。')
  }
  if(new Set(indKeys).size!==indKeys.length)throw bad('taxonomy.industries 不能有重复键。')
  return {functions:[...fnKeys] as MarketFunctionKey[],industries:[...indKeys] as MarketIndustryKey[]}
+}
+
+export type MarketTaxonomyDimension='functions'|'industries'
+export function isMarketCategoryKey(value:unknown,dimension:MarketTaxonomyDimension):value is string{
+ return typeof value==='string'&&value.length<=96&&(dimension==='functions'?/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/:/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*)?$/).test(value)
 }
 
 /** 目录条目类型第一层（规格 §4）：应用 MARKET_CATEGORIES 与网站 kindLabel 的相对顺序都以此为准。 */

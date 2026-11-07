@@ -43,6 +43,7 @@ import {loadMarketSkillRuntime,type MarketSkillRuntime} from './market-runtime-s
 import { useDirectoryFocus } from './directory-focus.js'
 import {useDismissible} from './use-dismissible.js'
 import {filterMarketResources,marketResourceIndex} from './market-resource-index.js'
+import {useMarketCategories,useMarketCategoryState} from './market-category-context.js'
 import {filterTaxonomyRows,marketItemTaxonomy,resourceEntryTaxonomy,type TaxonomyFilter} from './market-taxonomy-filter.js'
 import {MarketEmpty,MarketFilterBar,MarketListRows,MarketTemplateDetails,MarketResultLine,type MarketListRow} from './MarketUnifiedList.js'
 import base from './TaskPage.module.css'
@@ -129,6 +130,8 @@ function MarketCards({items,loads,runtime,selectedId,open}:{items:readonly Marke
 
 function MarketCatalog(props:MarketProps&{runtime:MarketSkillRuntime;runtimeChanged?:()=>void;sourceOpen:boolean;openSource:(request:InstalledSkillSource)=>void}){
   const scopeNames=useBusinessScopes()
+  const configuration=useMarketCategories()
+  const categoryState=useMarketCategoryState()
   const {locale,t}=useI18n()
   const templateSharing=useTemplateShare(),templateCreation=props.mine?.pageCreate?{...props.mine.pageCreate,...(props.managedMcpConnectionApi?{mcp:props.managedMcpConnectionApi}:{})}:undefined
   const [creationKind,setCreationKind]=useState<MarketTemplateKind|null>(null),[creationVisited,setCreationVisited]=useState<MarketTemplateKind[]>([])
@@ -333,8 +336,8 @@ function MarketCatalog(props:MarketProps&{runtime:MarketSkillRuntime;runtimeChan
   })]
   const searchControl=<label data-teloa-field-shell className={clsx(css.globalSearch,(primaryView||kind==='skill')&&css.lightSearch)}><Search size={16}/><input aria-label={t('market.search.aria')} value={query} onChange={event=>{setQuery(event.target.value);rememberNavigation({query:event.target.value})}} placeholder={t(directoryView?'market.primary.directorySearch':primaryView?'market.primary.search':props.inCapabilityCenter?'capabilityCenter.searchDiscover':'market.search.placeholder')}/>{query&&<button type="button" onClick={()=>{setQuery('');rememberNavigation({query:''})}}>{t('market.search.clear')}</button>}</label>
   const officialSection=(primaryView||allCategory||catalogKind)&&props.marketCatalogApi?<MarketCatalogSection search={primaryView?searchControl:undefined} presentation={primarySearch?undefined:primaryView} cardLayout={!!primaryView||!!props.inCapabilityCenter} key={primarySearch?'search':primaryView??catalogKind} api={props.marketCatalogApi} onCounts={setCatalogCounts} {...catalogActions} query={query} openContent={openCatalogContent} kinds={catalogKinds} onResetQuery={()=>{setQuery('');rememberNavigation({query:''})}} localRows={[]} label={primaryView?t(primaryView==='all'?'market.primary.all':primaryView==='apps'?'market.primary.apps':primaryView==='employees'?'market.primary.employees':'market.primary.teams'):allCategory?t('market.primary.all'):marketCategoryLabel(t,listKind)}/>:null
-  const templateRows=filterTaxonomyRows(rows,marketItemTaxonomy,templateTaxonomy)
-  const primaryFilteredRows=filterTaxonomyRows(primaryRows,row=>row.taxonomy,templateTaxonomy)
+  const templateRows=filterTaxonomyRows(rows,marketItemTaxonomy,templateTaxonomy,configuration)
+  const primaryFilteredRows=filterTaxonomyRows(primaryRows,row=>row.taxonomy,templateTaxonomy,configuration)
   const localTemplates=currentCatalog.filter(item=>marketCategoryOf(item)==='work-template')
   const nativeApps=currentCatalog.filter(item=>item.resourceKind==='plugin'&&(!query.trim()||[localizedMarketItemCopy(item,locale).title,item.summary].some(value=>value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))))
   const addedSolutions=currentCatalog.filter(item=>solutionAdded(item,props.industryLoads.loads))
@@ -349,7 +352,7 @@ function MarketCatalog(props:MarketProps&{runtime:MarketSkillRuntime;runtimeChan
     const atomic=item.kind==='skill',manifest=isIndustryManifest(item.manifest)?item.manifest:undefined
     if(!atomic&&(!manifest||manifest.resources.some(resource=>resource.kind==='role')||!manifest.resources.some(resource=>['skill','mcp','plugin'].includes(resource.kind))))return []
     const copy=localizedMarketItemCopy(item,locale)
-    return [{itemId:item.id,contentId,contentHash,kind:atomic?'skill':'bundle',title:copy.title,summary:copy.summary,version:item.version,publisher:item.author}]
+    return [{itemId:item.id,contentId,contentHash,taxonomy:{functions:[...marketItemTaxonomy(item).functions],industries:[...marketItemTaxonomy(item).industries]},kind:atomic?'skill':'bundle',title:copy.title,summary:copy.summary,version:item.version,publisher:item.author}]
   })
   const saveItem=(incoming:MarketItem,chat=false)=>{
     if(importMode)importDrafts.delete(importMode)
@@ -387,7 +390,8 @@ function MarketCatalog(props:MarketProps&{runtime:MarketSkillRuntime;runtimeChan
   const importTools=<details ref={importMenuRef} className={css.toolMenu} open={importMenuOpen} onToggle={event=>setImportMenuOpen(event.currentTarget.open)}><summary onClick={event=>{event.preventDefault();setImportMenuOpen(value=>!value)}} aria-label={t('capabilityCenter.createOrImport')} title={t('capabilityCenter.createOrImport')}>{t('market.create.action')}</summary><div>{templateCreation&&<>{templateSharing&&<><button type="button" onClick={()=>createTemplate('employee')}>{t('market.create.employee')}</button><button type="button" onClick={()=>createTemplate('team')}>{t('market.create.team')}</button></>}<button type="button" onClick={()=>fromCreateMenu(()=>createResource('skill'))}>{t('market.apps.createSkill')}</button><button type="button" onClick={()=>fromCreateMenu(()=>createResource('app'))}>{t('market.apps.createApp')}</button></>}<button type="button" onClick={()=>fromCreateMenu(()=>setImportMode('upload'))}>{t('market.import.industry')}</button><button type="button" onClick={()=>fromCreateMenu(()=>setAtomicImport('market'))}>{t('market.import.skill')}</button></div></details>
   return <section className={clsx(base.page,css.page,props.inCapabilityCenter&&css.center)} data-mobile-layer={mobileLayer} aria-label={t('market.workspace.aria')}><div {...directoryFocus} className={css.content}><div className={css.container}>
     {/* 1.0 页头（设计稿 10）：标题与一句说明；右侧「已添加 · N」为文字入口，「创建」为主按钮并展开创建或导入菜单。「我的应用与技能」在页头作为次要入口。 */}
-    <header className={css.pageHeader}><div><h1>{t('market.title')}</h1><p className={css.subtitle}>{t('market.subtitle')}</p></div><div className={css.headerActions}><button type="button" className={css.addedBadge} aria-pressed={primaryView==='apps'&&appsView.mine} onClick={()=>{setAppsView(current=>({...current,mine:true}));selectKind('apps',{appsMine:true,appsCategory:appsView.category})}}>{t('market.apps.mineTitle')}</button><button type="button" className={css.addedBadge} onClick={()=>selectKind('intents')}>{t('market.addedCount',{count:addedCount})}</button>{kind!=='intents'&&!inDetail&&importTools}</div></header>
+    <header className={css.pageHeader}><div><h1>{t('market.title')}</h1><p className={css.subtitle}>{t('market.subtitle')}</p></div><div className={css.headerActions}>{categoryState.openSettings&&<button type="button" onClick={categoryState.openSettings}>{locale.startsWith('zh')?'分类配置':'Categories'}</button>}<button type="button" className={css.addedBadge} aria-pressed={primaryView==='apps'&&appsView.mine} onClick={()=>{setAppsView(current=>({...current,mine:true}));selectKind('apps',{appsMine:true,appsCategory:appsView.category})}}>{t('market.apps.mineTitle')}</button><button type="button" className={css.addedBadge} onClick={()=>selectKind('intents')}>{t('market.addedCount',{count:addedCount})}</button>{kind!=='intents'&&!inDetail&&importTools}</div></header>
+    {!!categoryState.error&&<p role="alert">{locale.startsWith('zh')?'分类配置暂时无法刷新，保留上次结果。':'Categories could not be refreshed. Showing the last result.'}<button type="button" onClick={()=>void categoryState.api?.refresh().catch(()=>{})}>{locale.startsWith('zh')?'重试':'Retry'}</button></p>}
     {/* 1.0：分类页签为 全部 / AI 员工 / AI 团队 / 应用 / 技能（2026-10-20 用户定稿，不另设「行业模板」页签）；进入应用仍保留市场页头与分类，技术类别保留对象深链。 */}
     <div className={css.primaryNavigation}><nav className={css.categories} aria-label={t('market.category.aria')}><button type="button" aria-current={primaryView==='all'?'page':undefined} onClick={()=>selectKind('all')}>{t('market.primary.all')}</button><button type="button" aria-current={primaryView==='employees'||kind==='agent'?'page':undefined} onClick={()=>selectKind('employees')}>{t('market.primary.employees')}</button><button type="button" aria-current={primaryView==='teams'?'page':undefined} onClick={()=>selectKind('teams')}>{t('market.primary.teams')}</button><button type="button" aria-current={primaryView==='apps'?'page':undefined} onClick={()=>selectKind('apps')}>{t('market.apps.title')}</button><button type="button" aria-current={kind==='skill'?'page':undefined} onClick={()=>selectKind('skill')}>{marketCategoryLabel(t,'skill')}</button></nav></div>
     {!primaryView&&kind!=='intents'&&kind!=='skill'&&<h2 className={css.secondaryTitle}>{marketCategoryLabel(t,atomicCategory)}</h2>}

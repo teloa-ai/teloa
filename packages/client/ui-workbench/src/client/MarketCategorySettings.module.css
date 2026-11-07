@@ -1,0 +1,20 @@
+.page{display:grid;gap:16px;max-width:850px;min-width:0;color:var(--teloa-text)}
+.page h2,.page h3,.page p{margin:0}
+.page h2{font-size:var(--teloa-font-page);font-weight:var(--teloa-weight-heading)}
+.page p,.page small{font-size:var(--teloa-font-caption);line-height:var(--teloa-leading-body);color:var(--teloa-muted)}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.page button{padding:8px 12px;min-height:36px;border:1px solid var(--teloa-border);border-radius:var(--teloa-design-r1);background:var(--teloa-surface);color:var(--teloa-text);font:inherit;cursor:pointer}
+.page button[aria-pressed=true]{border-color:var(--teloa-accent)}
+.page button:disabled{opacity:.5;cursor:default}
+.page :is(input,textarea,button,summary):focus-visible{outline:2px solid var(--teloa-focus);outline-offset:2px}
+.list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.list li{display:flex;gap:12px;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--teloa-border);min-width:0}
+.list .check{flex:1;min-width:0;align-items:flex-start}
+.check{display:flex;gap:8px;align-items:center}
+.check span{display:grid;gap:4px;overflow-wrap:anywhere}
+.check strong{font-weight:var(--teloa-weight-medium)}
+.form{display:grid;gap:12px;padding:16px;border:1px solid var(--teloa-border);border-radius:var(--teloa-design-r1)}
+.form label:not(.check){display:grid;gap:6px;font-size:var(--teloa-font-control)}
+.form :is(input:not([type=checkbox]),textarea){box-sizing:border-box;width:100%;min-width:0;padding:9px 10px;border:1px solid var(--teloa-border);border-radius:var(--teloa-design-r1);background:var(--teloa-background);color:var(--teloa-text);font:inherit}
+.form details label{margin-top:10px}
+@media(max-width:440px){.list li{align-items:flex-start;flex-wrap:wrap}.form{padding:12px}}

@@ -1,11 +1,11 @@
-import {localizedMetadata,assertIndustryConfigurationResourceFormat,isIndustryPackageFormat,industryResourceModelDependencies,type IndustryPackageFormat,type IndustryModelDependency,type LocalizedMetadata} from '@teloa/contract'
+import {readMarketTaxonomy,type MarketTaxonomy,localizedMetadata,assertIndustryConfigurationResourceFormat,isIndustryPackageFormat,industryResourceModelDependencies,type IndustryPackageFormat,type IndustryModelDependency,type LocalizedMetadata} from '@teloa/contract'
 
 /** 行业集合只描述资源与关联；读取、安装和授权由各自服务负责。 */
 export const industryResourceKinds=['role','knowledge','skill','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type IndustryResourceKind=typeof industryResourceKinds[number]
 export const industryResourceLabels:Record<IndustryResourceKind,string>={role:'员工模板',knowledge:'知识',skill:'技能',mcp:'MCP 连接',plugin:'扩展','data-source':'数据源','execution-tool':'执行工具','work-template':'任务模板',plan:'持续计划','object-type':'对象类型','business-view':'业务视图','business-action':'业务动作','business-configuration':'业务看板'}
 export type IndustryResourceLocalizedMetadata={title?:LocalizedMetadata}
-export type IndustryResource={id:string;kind:IndustryResourceKind;title:string;localized?:IndustryResourceLocalizedMetadata;version:string;required:boolean;source:{kind:'local';path:string}|{kind:'public';id:string;version:string};modelDependencies?:IndustryModelDependency[]}
+export type IndustryResource={taxonomy?:MarketTaxonomy;id:string;kind:IndustryResourceKind;title:string;localized?:IndustryResourceLocalizedMetadata;version:string;required:boolean;source:{kind:'local';path:string}|{kind:'public';id:string;version:string};modelDependencies?:IndustryModelDependency[]}
 const relationTargets={
  'role-knowledge':['knowledge'],
  'role-skill':['skill'],
@@ -21,7 +21,7 @@ export type IndustryLocalizedMetadata={title?:LocalizedMetadata;description?:Loc
  * `domain` 是市场中的行业归类，`scope` 是加载到本人工作空间后的业务范围。
  * 早期 v2 清单只写 domain；为了让既有私有模板仍可加载，省略 scope 时沿用 domain。
  */
-export type IndustryManifest={format:IndustryPackageFormat;id:string;title:string;version:string;domain:string;scope:string;description:string;localized?:IndustryLocalizedMetadata;resources:IndustryResource[];relations:IndustryRelation[];entrypoints:string[]}
+export type IndustryManifest={taxonomy?:MarketTaxonomy;format:IndustryPackageFormat;id:string;title:string;version:string;domain:string;scope:string;description:string;localized?:IndustryLocalizedMetadata;resources:IndustryResource[];relations:IndustryRelation[];entrypoints:string[]}
 
 function object(input:unknown,keys:readonly string[]):Record<string,unknown>{
  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('行业定义必须为对象。')
@@ -47,7 +47,7 @@ function list(input:unknown,label:string,max=500):unknown[]{
  return input
 }
 function resource(input:unknown,format:IndustryPackageFormat):IndustryResource{
- const row=object(input,['id','kind','title','localized','version','required','source',...(format!=='teloa.business-package/v2'?['modelDependencies']:[])])
+ const row=object(input,['id','kind','title','taxonomy','localized','version','required','source',...(format!=='teloa.business-package/v2'?['modelDependencies']:[])])
  if(!industryResourceKinds.includes(row.kind as IndustryResourceKind))throw Error('不支持的行业资源类型。')
  assertIndustryConfigurationResourceFormat(format,row.kind)
  if(typeof row.required!=='boolean')throw Error('资源 required 必须为布尔值。')
@@ -61,7 +61,7 @@ function resource(input:unknown,format:IndustryPackageFormat):IndustryResource{
    localized.title=title
   }
  }
- const metadata={...(localized?{localized}:{}),...industryResourceModelDependencies(row.kind,row.modelDependencies)}
+ const metadata={...(row.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(row.taxonomy)}),...(localized?{localized}:{}),...industryResourceModelDependencies(row.kind,row.modelDependencies)}
  const source=object(row.source,['kind','path','id','version'])
  if(source.kind==='local'){
   object(source,['kind','path'])
@@ -79,7 +79,7 @@ function resource(input:unknown,format:IndustryPackageFormat):IndustryResource{
 }
 export function validateIndustryManifest(input:unknown):IndustryManifest{
  const hasScope=!!input&&typeof input==='object'&&!Array.isArray(input)&&Object.hasOwn(input,'scope')
- const row=object(input,['format','id','title','version','domain','scope','description','localized','resources','relations','entrypoints'])
+ const row=object(input,['format','id','title','version','domain','scope','description','taxonomy','localized','resources','relations','entrypoints'])
  if(!isIndustryPackageFormat(row.format))throw Error('不支持的行业模板版本。')
  const format=row.format
  const resources=list(row.resources,'行业资源').map(input=>resource(input,format))
@@ -116,7 +116,7 @@ export function validateIndustryManifest(input:unknown):IndustryManifest{
  const domain=text(row.domain,'行业分类',80)
  const scope=hasScope?text(row.scope,'业务范围',80):domain
  if(!/^[a-zA-Z0-9_-]{1,64}$/.test(scope))throw Error('业务范围只能是 1–64 位字母、数字、下划线或连字符。')
- return {format:row.format,id:id(row.id),title,version:version(row.version),domain,scope,description,...(localized?{localized}:{}),resources,relations,entrypoints}
+ return {format:row.format,id:id(row.id),title,version:version(row.version),domain,scope,description,...(row.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(row.taxonomy)}),...(localized?{localized}:{}),resources,relations,entrypoints}
 }
 
 /** 已解析清单的类型判别；不代替 validateIndustryManifest 对不可信输入的校验。 */
