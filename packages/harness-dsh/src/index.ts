@@ -106,6 +106,7 @@ import {runtimeAdmission} from './runtime-admission.ts'
 import {requireNativeInputProvider} from './native-input-provider.ts'
 import {installResidentModelBudget} from './resident-model-budget.ts'
 import {bindArtifactInputSources,installArtifactInputGuard} from './artifact-input-guard.ts'
+import {registerProjectArtifactAccess} from '@teloa/backend'
 import {createResidentWorkRuntime,residentOwnerEndpoints} from './resident-work-runtime.ts'
 import {takePlannedRestartReceipt} from './planned-restart-resume.ts'
 import {trustedWorkEventProducers} from './trusted-work-event-producers.ts'
@@ -2081,6 +2082,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    report:code=>ctx.logger.warn('Teloa 项目上下文待核对：%s',code),
   })
   projectKnowledge=new ProjectKnowledgeService(projectRuntimeHost.runtime,database.service)
+  resources.beforeDatabaseClose(registerProjectArtifactAccess(owner,projectRuntimeHost.runtime,database.service))
   resources.beforeDatabaseClose(()=>{stopProjectKnowledge();projectRuntimeHost?.dispose()})
   const projectRuntimeHandler=createProjectRuntimeHandler(owner,async()=>{if(!projectRuntimeHost)throw new WorkError('teloa/host-unavailable','项目运行上下文尚未就绪。');return projectRuntimeHost},async sessionId=>{const id=brandString<SessionId>(sessionId),live=ctx.agents.get(id);return live?{events:readSessionEvents(live.session),inheritedEventCount:live.session.inheritedEventCount}:ctx.sessionController.inspect(id)})
   // @员工只选择本轮父会话身份；知识、经验和能力不从正文自报，也不创建Task授权。

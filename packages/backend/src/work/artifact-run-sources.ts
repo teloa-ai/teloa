@@ -1,5 +1,6 @@
 import type {PoolClient} from 'pg'
 import {savedArtifactSource,WorkError} from '@teloa/contract'
+import {artifactSessionInputBindings} from './artifact-provenance.ts'
 
 type Db=Pick<PoolClient,'query'>
 type Run={id:string;task_id:string;task_version:number;session_id:string;created_at:Date}
@@ -42,7 +43,7 @@ export async function readArtifactRunSources(db:Db,owner:string,runIds:readonly 
    if(exact||historicalTask)add(run,row.artifact_id,row.number)
   }
  }
- const bindings=(await db.query('select session_id,artifact_id from teloa_artifact_input_sources where owner_id=$1 and session_id=any($2::text[])',[owner,sessions])).rows
- for(const binding of bindings)for(const run of runs)if(run.session_id===binding.session_id)add(run,binding.artifact_id)
+ const bindings=await artifactSessionInputBindings(db,owner,sessions)
+ for(const binding of bindings)for(const run of runs)if(binding.sessionId===run.session_id)add(run,binding.artifactId,binding.version)
  return [...result.values()].sort((a,b)=>a.runId.localeCompare(b.runId)||a.artifactId.localeCompare(b.artifactId)||(a.version??0)-(b.version??0))
 }

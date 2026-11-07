@@ -1,0 +1,152 @@
+import type {Pool,PoolClient} from 'pg'
+import {WorkError,artifactInput,savedArtifactSource,projectRuntimeUuid,projectRuntimeSession,projectRuntimeVersion,readProjectContextUseSource,isResourceSpec,resourceVersion,type SavedArtifactSource,type ProjectContextUseSource} from '@teloa/contract'
+import type {ProjectKnowledgePin} from './project-knowledge.ts'
+
+type Db=Pick<PoolClient,'query'>
+export type ArtifactSourceReference={artifactId:string;version:number}
+export type ArtifactProjectSource={projectId:string;sessionId:string|null;generation:number|null;manifestIds:string[];sources:ProjectContextUseSource[];resources:ProjectKnowledgePin[]}
+export type ArtifactProvenance={projects:ArtifactProjectSource[];parents:ArtifactSourceReference[]}
+export type ArtifactSourceAdmission={sessionId?:string;reference:ArtifactSourceReference;projects:ArtifactProjectSource[]}
+type Authorize=(db:PoolClient,owner:string,input:ArtifactSourceAdmission)=>Promise<void>
+const authorities=new WeakMap<Pool,Map<string,Authorize>>()
+const corrupt=()=>new WorkError('teloa/storage-corrupt','成果的固定来源记录不完整，已停止新的引用。')
+const limit=()=>new WorkError('teloa/conflict','成果来源过多，请缩小本次成果范围。')
+const key=(ref:ArtifactSourceReference)=>ref.artifactId+':'+ref.version
+export function registerArtifactSourceAuthority(pool:Pool,owner:string,authorize:Authorize){
+ if(!authorities.has(pool))authorities.set(pool,new Map())
+ authorities.get(pool)!.set(owner,authorize)
+ return()=>{if(authorities.get(pool)?.get(owner)===authorize)authorities.get(pool)?.delete(owner)}
+}
+export async function authorizeArtifactProjectSources(pool:Pool,db:PoolClient,owner:string,input:ArtifactSourceAdmission){
+ if(!input.projects.length)return
+ const authorize=authorities.get(pool)?.get(owner)
+ if(!authorize)throw new WorkError('teloa/dependency-unavailable','项目成果来源校验尚未就绪，不能将其用于新的工作。')
+ await authorize(db,owner,input)
+}
+export async function initializeArtifactProvenance(pool:Pool){await pool.query(`
+ create table if not exists teloa_artifact_source_snapshots(
+  owner_id text not null,artifact_id uuid not null,number integer not null,provenance jsonb not null,
+  primary key(owner_id,artifact_id,number),foreign key(owner_id,artifact_id,number) references teloa_artifact_versions(owner_id,artifact_id,number)
+ );
+ create table if not exists teloa_artifact_input_versions(
+  owner_id text not null,session_id text not null,artifact_id uuid not null,version integer not null,created_at timestamptz not null,
+  primary key(owner_id,session_id,artifact_id,version),foreign key(owner_id,artifact_id,version) references teloa_artifact_versions(owner_id,artifact_id,number)
+ );
+ create index if not exists teloa_artifact_source_lookup on teloa_artifact_versions(owner_id,(source->>'kind'),(source->>'id'),(source->>'scope'),(source->>'version'),created_at);
+ create index if not exists teloa_artifact_file_origins on teloa_artifact_files(owner_id,snapshot_id,artifact_id,number);
+ create index if not exists teloa_artifact_message_origins on teloa_artifact_messages(owner_id,snapshot_id,artifact_id,number);
+ create or replace function teloa_reject_artifact_source_mutation() returns trigger language plpgsql as $$ begin raise exception 'artifact sources are immutable'; end $$;
+ drop trigger if exists teloa_artifact_source_snapshots_immutable on teloa_artifact_source_snapshots;
+ create trigger teloa_artifact_source_snapshots_immutable before update or delete on teloa_artifact_source_snapshots for each row execute function teloa_reject_artifact_source_mutation();
+`)}
+function read(value:unknown):ArtifactProvenance{
+ try{
+  const row=artifactInput(value,['projects','parents'])
+  if(!Array.isArray(row.projects)||!Array.isArray(row.parents)||row.projects.length>1024||row.parents.length>4096)throw corrupt()
+  const parents=row.parents.map(value=>{const ref=artifactInput(value,['artifactId','version']);return {artifactId:projectRuntimeUuid(ref.artifactId),version:projectRuntimeVersion(ref.version,1)}})
+  const projects=row.projects.map(value=>{
+   const item=artifactInput(value,['projectId','sessionId','generation','manifestIds','sources','resources'])
+   if(!Array.isArray(item.manifestIds)||!Array.isArray(item.sources)||!Array.isArray(item.resources)||item.manifestIds.length>4096||item.sources.length>4096||item.resources.length>1024)throw corrupt()
+   if((item.sessionId===null)!==(item.generation===null))throw corrupt()
+   const resources=item.resources.map(value=>{
+    const pin=artifactInput(value,['project_resource_id','resource']),resource=artifactInput(pin.resource,['id','version','title','scopeIds','sourceId','sourceVersion'])
+    if(!resourceVersion(resource.version)||!isResourceSpec({title:resource.title,scopeIds:resource.scopeIds,sourceId:resource.sourceId,sourceVersion:resource.sourceVersion}))throw corrupt()
+    return {project_resource_id:projectRuntimeUuid(pin.project_resource_id),resource:{id:projectRuntimeUuid(resource.id),version:resource.version,title:resource.title as string,scopeIds:resource.scopeIds as string[],sourceId:resource.sourceId as string,sourceVersion:resource.sourceVersion as string}}
+   })
+   return {projectId:projectRuntimeUuid(item.projectId),sessionId:item.sessionId===null?null:projectRuntimeSession(item.sessionId),generation:item.generation===null?null:projectRuntimeVersion(item.generation,1),manifestIds:item.manifestIds.map(projectRuntimeUuid),sources:item.sources.map(readProjectContextUseSource),resources}
+  })
+  return {projects,parents}
+ }catch{throw corrupt()}
+}
+async function tables(db:Db){return new Set((await db.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[[
+ 'teloa_task_runs','teloa_artifact_revision_producers','teloa_project_context_uses','teloa_project_knowledge_reads','teloa_project_work_contexts','teloa_role_memories',
+ ]])).rows.map(row=>row.name as string))}
+/** 旧的无版本绑定只回到首次登记时已存在的版本，不随后来成果修订漂移。 */
+export async function artifactSessionInputs(db:Db,owner:string,sessions:readonly string[],before?:Date):Promise<ArtifactSourceReference[]>{
+ return (await artifactSessionInputBindings(db,owner,sessions,before)).map(({artifactId,version})=>({artifactId,version}))
+}
+export async function artifactSessionInputBindings(db:Db,owner:string,sessions:readonly string[],before?:Date):Promise<Array<ArtifactSourceReference&{sessionId:string}>>{
+ if(!sessions.length)return []
+ const rows=(await db.query(`select v.session_id,v.artifact_id,v.version from teloa_artifact_input_versions v
+  where v.owner_id=$1 and v.session_id=any($2::text[]) and ($3::timestamptz is null or v.created_at<=$3)
+  union select legacy.session_id,legacy.artifact_id,fixed.number from teloa_artifact_input_sources legacy
+  left join lateral(select number from teloa_artifact_versions v where v.owner_id=legacy.owner_id and v.artifact_id=legacy.artifact_id and v.created_at<=legacy.created_at order by number desc limit 1) fixed on true
+  where legacy.owner_id=$1 and legacy.session_id=any($2::text[]) and ($3::timestamptz is null or legacy.created_at<=$3)
+  and not exists(select 1 from teloa_artifact_input_versions exact where exact.owner_id=legacy.owner_id and exact.session_id=legacy.session_id and exact.artifact_id=legacy.artifact_id and ($3::timestamptz is null or exact.created_at<=$3)) limit 4097`,[owner,sessions,before??null])).rows
+ if(rows.length>4096)throw limit()
+ return rows.map(row=>{if(!Number.isSafeInteger(row.version)||row.version<1)throw corrupt();return {sessionId:row.session_id as string,artifactId:row.artifact_id as string,version:row.version as number}})
+}
+/** 不接收模型自报来源。sessions 来自正式成果解析器，补充来源仅沿实际 Run 和固定快照。 */
+export async function captureArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference,source:SavedArtifactSource,sessions:readonly string[],before?:Date):Promise<ArtifactProvenance>{
+ const present=await tables(db),sessionIds=new Set(sessions),projects=new Map<string,ArtifactProjectSource>(),parents=new Map<string,ArtifactSourceReference>()
+ const parent=(ref:ArtifactSourceReference)=>{if(ref.artifactId===reference.artifactId&&ref.version>=reference.version)return;parents.set(key(ref),ref)}
+ if(source.kind==='session')sessionIds.add(source.id)
+ if(present.has('teloa_task_runs')&&(source.kind==='task'||source.kind==='run')){
+  const state=/^([1-9][0-9]*) · /.exec(source.version)
+  const rows=(await db.query(`select session_id from teloa_task_runs where owner_id=$1 and ${source.kind==='task'?'task_id':'id'}::text=$2 and ($3::timestamptz is null or created_at<=$3) and ($4::integer is null or task_version<=$4)`,[owner,source.id,before??null,source.kind==='task'&&state?Number(state[1]):null])).rows
+  for(const row of rows)sessionIds.add(row.session_id)
+ }
+ if(present.has('teloa_artifact_revision_producers')&&present.has('teloa_task_runs'))for(const row of (await db.query(`select r.session_id from teloa_artifact_revision_producers p join teloa_task_runs r on r.owner_id=p.owner_id and r.id=p.run_id where p.owner_id=$1 and p.artifact_id=$2 and p.number=$3`,[owner,reference.artifactId,reference.version])).rows)sessionIds.add(row.session_id)
+ const include=(projectId:string,sessionId:string|null,generation:number|null)=>{
+  const id=JSON.stringify([projectId,sessionId,generation]);let group=projects.get(id)
+  if(!group){group={projectId,sessionId,generation,manifestIds:[],sources:[],resources:[]};projects.set(id,group)}return group
+ }
+ if(present.has('teloa_project_context_uses')&&sessionIds.size){
+  const rows=(await db.query(`select id,project_id,session_id,generation,sources from teloa_project_context_uses
+   where owner_id=$1 and session_id=any($2::text[]) and project_id is not null and stage='dispatched'
+    and request_key<>'context-check' and request_key not like 'project-memory:%' and ($3::timestamptz is null or created_at<=$3)
+   order by created_at,id limit 4097`,[owner,[...sessionIds],before??null])).rows
+  if(rows.length>4096)throw limit()
+  for(const row of rows){
+   if(!Array.isArray(row.sources))throw corrupt()
+   const group=include(row.project_id,row.session_id,row.generation);group.manifestIds.push(row.id)
+   group.sources=[...new Map([...group.sources,...row.sources.map(readProjectContextUseSource)].map(s=>[JSON.stringify([s.kind,s.id,s.version,s.hash]),s])).values()]
+  }
+ }
+ if(present.has('teloa_project_work_contexts')&&source.kind==='task')for(const row of (await db.query('select project_id from teloa_project_work_contexts where owner_id=$1 and task_id::text=$2 and ($3::timestamptz is null or created_at<=$3)',[owner,source.id,before??null])).rows){if(![...projects.values()].some(p=>p.projectId===row.project_id))include(row.project_id,null,null)}
+ if(present.has('teloa_project_knowledge_reads'))for(const group of projects.values())if(group.sessionId){
+  const pins=(await db.query('select project_resource_id,resource from teloa_project_knowledge_reads where owner_id=$1 and session_id=$2 and generation=$3 and project_id=$4 and ($5::timestamptz is null or created_at<=$5)',[owner,group.sessionId,group.generation,group.projectId,before??null])).rows as ProjectKnowledgePin[]
+  group.resources=pins.filter(pin=>group.sources.some(s=>s.kind==='resource'&&s.id===pin.resource.id&&s.version===pin.resource.version&&s.hash===pin.resource.sourceVersion))
+ }
+ // 来源正文中的员工经验若来自成果，继承该固定成果，不能通过摘要消除限制。
+ if(present.has('teloa_role_memories')){
+  const ids=[...new Set([...projects.values()].flatMap(p=>p.sources.filter(s=>s.kind==='role').map(s=>s.id)))]
+  if(ids.length)for(const row of (await db.query('select source_snapshot from teloa_role_memories where owner_id=$1 and id=any($2::uuid[])',[owner,ids])).rows){const ref=row.source_snapshot?.source;if(ref?.kind==='artifact')parent({artifactId:projectRuntimeUuid(ref.id),version:projectRuntimeVersion(ref.version,1)})}
+ }
+ for(const ref of await artifactSessionInputs(db,owner,[...sessionIds],before))parent(ref)
+ if(reference.version>1)parent({artifactId:reference.artifactId,version:reference.version-1})
+ // 同一固定来源的普通副本沿最早已保存的原件；名称、备注及相同字节不是发布授权。
+ const origin=(await db.query(`select artifact_id,number from teloa_artifact_versions where owner_id=$1
+  and source->>'kind'=$2 and source->>'id'=$3 and source->>'scope'=$4 and source->>'version'=$5 and coalesce(source->>'objectType','')=$6
+  and artifact_id<>$7 and ($8::timestamptz is null or created_at<$8)
+  order by created_at,artifact_id,number limit 1`,[owner,source.kind,source.id,source.scope,source.version,source.objectType??'',reference.artifactId,before??null])).rows[0]
+ if(origin)parent({artifactId:origin.artifact_id,version:origin.number})
+ // 受管文件/消息的普通复制保留原件身份；不把后来产生的副本反向算成原件来源。
+ const copies=(await db.query(`select distinct on (kind,snapshot_id) origin_id,origin_version from (
+  select 'file' as kind,f.snapshot_id,v.artifact_id origin_id,v.number origin_version,v.created_at from teloa_artifact_files f join teloa_artifact_versions v on v.owner_id=f.owner_id and v.artifact_id=f.artifact_id and v.number=f.number
+   where f.owner_id=$1 and f.snapshot_id in(select snapshot_id from teloa_artifact_files where owner_id=$1 and artifact_id=$2 and number=$3)
+  union all select 'message',m.snapshot_id,v.artifact_id,v.number,v.created_at from teloa_artifact_messages m join teloa_artifact_versions v on v.owner_id=m.owner_id and v.artifact_id=m.artifact_id and v.number=m.number
+   where m.owner_id=$1 and m.snapshot_id in(select snapshot_id from teloa_artifact_messages where owner_id=$1 and artifact_id=$2 and number=$3)
+ ) candidates where (origin_id<>$2 or origin_version<$3) and ($4::timestamptz is null or created_at<$4) order by kind,snapshot_id,created_at,origin_id,origin_version`,[owner,reference.artifactId,reference.version,before??null])).rows
+ for(const row of copies)parent({artifactId:row.origin_id,version:row.origin_version})
+ if(projects.size>1024||parents.size>4096)throw limit()
+ return read({projects:[...projects.values()],parents:[...parents.values()].sort((a,b)=>key(a).localeCompare(key(b)))})
+}
+export async function saveArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference,source:SavedArtifactSource,sessions:readonly string[]){
+ const provenance=await captureArtifactProvenance(db,owner,reference,source,sessions)
+ await db.query('insert into teloa_artifact_source_snapshots values($1,$2,$3,$4)',[owner,reference.artifactId,reference.version,JSON.stringify(provenance)])
+}
+export async function readArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference):Promise<ArtifactProvenance>{
+ const row=(await db.query('select provenance from teloa_artifact_source_snapshots where owner_id=$1 and artifact_id=$2 and number=$3',[owner,reference.artifactId,reference.version])).rows[0]
+ if(row)return read(row.provenance)
+ // 迁移前的版本只沿保存时间之前的真实来源回溯；不补造成员，也不将缺记录解释成公开发布。
+ const version=(await db.query('select source,created_at from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[owner,reference.artifactId,reference.version])).rows[0]
+ if(!version||!(version.created_at instanceof Date))throw corrupt()
+ const source=savedArtifactSource(version.source)
+ // 旧副本缺少精确谱系时，保存时间精度可能相同；不靠随机UUID猜谁是独立原件。
+ const withdrawn=await db.query(`select 1 from teloa_artifact_versions v join teloa_artifact_withdrawals w on w.owner_id=v.owner_id and w.artifact_id=v.artifact_id
+  where v.owner_id=$1 and v.source->>'kind'=$2 and v.source->>'id'=$3 and v.source->>'scope'=$4 and v.source->>'version'=$5
+   and coalesce(v.source->>'objectType','')=$6 and v.created_at<=$7 limit 1`,[owner,source.kind,source.id,source.scope,source.version,source.objectType??'',version.created_at])
+ if(withdrawn.rowCount)throw new WorkError('teloa/source-unavailable','旧成果的普通副本来源已撤回，不能用于新的工作。',{reason:'artifact-withdrawn',artifactId:reference.artifactId})
+ return captureArtifactProvenance(db,owner,reference,source,[],version.created_at)
+}

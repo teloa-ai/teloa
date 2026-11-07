@@ -182,7 +182,7 @@ test('撤回成果不可新采纳结项，既有任务和原稿不能被伪改�
  assert.equal((await tasks.list(owner,{})).find(row=>row.id===task.id)!.state,'running');assert.deepEqual(await artifacts.list(owner,{artifactId:result.artifactId}),[result])
 })
 
-test('审计原快照不能变成撤回后的新成果，撤回前已成立的独立副本仍可修订复用',async()=>{
+test('审计原快照不能变成撤回后的新成果，撤回前保存的普通副本保留原件限制',async()=>{
  const f=await fixture(),bytes=Buffer.from('合成原文件'),sha256=createHash('sha256').update(bytes).digest('hex'),store=new ArtifactSnapshotStore(pool)
  const snapshot=await store.save(f.owner,{schema:'teloa.file-snapshot/v1',sessionId:f.source.id,id:'d'.repeat(64),path:'synthetic.txt',sha256,bytes:bytes.length,capturedAt:new Date().toISOString(),contentBase64:bytes.toString('base64')})
  const content={...f.content,snapshotIds:[snapshot]},original=await f.service.revise(f.owner,{artifactId:f.first.artifactId,expectedVersion:1,source:f.source,content})
@@ -193,16 +193,18 @@ test('审计原快照不能变成撤回后的新成果，撤回前已成立的�
  await g.service.revise(g.owner,{artifactId:g.first.artifactId,expectedVersion:1,source:g.source,content:copyContent})
  const copy=await g.service.create(g.owner,{requestId:randomUUID(),source:g.source,content:copyContent})
  await g.service.withdraw(g.owner,{requestId:randomUUID(),artifactId:g.first.artifactId,expectedVersion:2,source:g.source})
- assert.equal((await g.service.revise(g.owner,{artifactId:copy.artifactId,expectedVersion:1,source:g.source,content:{...copyContent,note:'独立副本继续'}})).number,2)
+ await assert.rejects(g.service.revise(g.owner,{artifactId:copy.artifactId,expectedVersion:1,source:g.source,content:{...copyContent,note:'普通副本不能解限'}}),{code:'teloa/source-unavailable'})
+ assert.deepEqual(await g.service.list(g.owner,{artifactId:copy.artifactId}),[copy])
  assert.equal((await g.service.availability(g.owner,{artifactId:copy.artifactId})).state,'available')
 })
 
-test('原来源会话不能在对象撤回后另造新成果身份来绕过，已经成立的副本不连带撤回',async()=>{
+test('原来源会话和已经成立的普通副本不能绕过撤回，历史与成功回执仍保留',async()=>{
  const f=await fixture(),copy=await f.service.create(f.owner,{...f.input,requestId:randomUUID()})
  await f.service.withdraw(f.owner,{requestId:randomUUID(),artifactId:f.first.artifactId,expectedVersion:1,source:f.source})
  await assert.rejects(f.service.create(f.owner,{...f.input,requestId:randomUUID(),content:{...f.content,note:'另造新身份'}}),{code:'teloa/source-unavailable'})
  assert.deepEqual(await f.service.create(f.owner,f.input),f.first)
- assert.equal((await f.service.revise(f.owner,{artifactId:copy.artifactId,expectedVersion:1,source:f.source,content:{...f.content,note:'既有独立副本修订'}})).number,2)
+ await assert.rejects(f.service.revise(f.owner,{artifactId:copy.artifactId,expectedVersion:1,source:f.source,content:{...f.content,note:'普通副本修订'}}),{code:'teloa/source-unavailable'})
+ assert.deepEqual(await f.service.list(f.owner,{artifactId:copy.artifactId}),[copy])
 })
 
 test('P2-TASK-BOUNDARY 旧Task成果只约束原历史，新版本独立Run可用且显式引用仍拒绝',async()=>{

@@ -11,6 +11,7 @@ import {ArtifactMessageStore,initializeArtifactMessages} from './artifact-messag
 import {ArtifactSnapshotStore} from './artifact-snapshots.ts'
 import {taskArtifactSource} from './artifact-task-source.ts'
 import {ArtifactAvailabilityService,assertArtifactAvailable,initializeArtifactAvailability} from './artifact-availability.ts'
+import {saveArtifactProvenance} from './artifact-provenance.ts'
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
 const sourceKey=(source:SavedArtifactSource)=>JSON.stringify([source.kind,source.id,source.scope,source.objectType??''])
 const ownerInput=(owner:string)=>{if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')}
@@ -62,8 +63,7 @@ export class ArtifactService{
  private async validate(client:PoolClient,owner:string,expected:SavedArtifactSource,content:ArtifactContent){
   const resolved=await this.resolve(owner,expected,client),source=savedArtifactSource(resolved.source)
   if(JSON.stringify(source)!==JSON.stringify(expected))throw new WorkError('teloa/version-conflict','成果来源已变化，请核对当前来源后保存。')
-  // 已保存的受管快照只能沿仍可用的成果继续派生。本人审计下载不授予新引用；
-  // 撤回前已成立的独立副本仍可作为自己的来源，不按相同文件字节连带撤回。
+  // 已保存的受管快照只能沿仍可用的成果继续派生；普通副本继续继承固定原件。
   const origins=(await client.query(`select 'file' as kind,snapshot_id,artifact_id from teloa_artifact_files where owner_id=$1 and snapshot_id=any($2::text[])
    union select 'message' as kind,snapshot_id,artifact_id from teloa_artifact_messages where owner_id=$1 and snapshot_id=any($3::text[])
    order by kind,snapshot_id,artifact_id`,[owner,content.snapshotIds,content.messageSnapshotIds??[]])).rows
@@ -83,12 +83,14 @@ export class ArtifactService{
   let bytes=0;const files=new Set<string>()
   for(const id of content.snapshotIds){const file=await new ArtifactSnapshotStore(client).read(owner,id);if(!resolved.sessionIds.includes(file.sessionId))throw new WorkError('teloa/forbidden','文件不属于该成果允许的来源会话。');const key=JSON.stringify([file.sessionId,file.id]);if(files.has(key))throw new WorkError('teloa/invalid-input','同一成果版本不能重复引用同一文件。');files.add(key);bytes+=file.bytes}
   if(bytes>artifactFileTotalBytes)throw new WorkError('teloa/invalid-input','成果文件总量超过32 MiB。')
+  return resolved.sessionIds
  }
- private async append(client:PoolClient,owner:string,id:string,number:number,source:SavedArtifactSource,content:ArtifactContent){
+ private async append(client:PoolClient,owner:string,id:string,number:number,source:SavedArtifactSource,content:ArtifactContent,sessions:readonly string[]){
   const result=await client.query('insert into teloa_artifact_versions(owner_id,artifact_id,number,source,content,created_at) values($1,$2,$3,$4,$5,$6) returning *',[owner,id,number,JSON.stringify(source),JSON.stringify(content),this.identity.now()])
   for(const snapshot of content.snapshotIds)await client.query('insert into teloa_artifact_files values($1,$2,$3,$4)',[owner,id,number,snapshot])
   for(const snapshot of content.messageSnapshotIds??[])await client.query('insert into teloa_artifact_messages values($1,$2,$3,$4)',[owner,id,number,snapshot])
   await client.query('update teloa_artifacts set current_version=$3 where owner_id=$1 and id=$2',[owner,id,number])
+  await saveArtifactProvenance(client,owner,{artifactId:id,version:number},source,sessions)
   return read(result.rows[0])
  }
  private createInput(owner:string,input:unknown){
@@ -112,9 +114,9 @@ export class ArtifactService{
    select 1 from teloa_artifact_versions v where v.owner_id=a.owner_id and v.artifact_id=a.id
    and v.source->>'kind'=$2 and v.source->>'id'=$3 and v.source->>'scope'=$4 and v.source->>'version'=$5) order by a.id`,[owner,source.kind,source.id,source.scope,source.version])).rows
   for(const original of origins)await assertArtifactAvailable(client,owner,original.id)
-  await this.validate(client,owner,source,content);const id=this.identity.id()
+  const sessions=await this.validate(client,owner,source,content),id=this.identity.id()
   await client.query('insert into teloa_artifacts values($1,$2,$3,$4,$5,0)',[id,owner,row.requestId,spec,sourceKey(source)])
-  return this.append(client,owner,id,1,source,content)
+  return this.append(client,owner,id,1,source,content,sessions)
  }
  async create(owner:string,input:unknown):Promise<SavedArtifactVersion>{
   // 入参不对不占连接：校验留在取连接之前，与本次变更之前逐字同序。
@@ -135,8 +137,8 @@ export class ArtifactService{
    const previous=await this.readVersion(client,owner,row.artifactId,base)
    if(content.feedbackId){const feedback=await client.query('select * from teloa_artifact_feedback where owner_id=$1 and id=$2',[owner,content.feedbackId]),ref=feedback.rows[0];if(!ref||ref.artifact_id!==row.artifactId||ref.version!==base||!content.sections.some(section=>section.id===ref.section_id&&section.text!==previous.content.sections.find(old=>old.id===ref.section_id)?.text))throw new WorkError('teloa/invalid-input','反馈必须属于正在修订的原版本和已修改段落。')}
    if(JSON.stringify(previous.content)===JSON.stringify(content))throw new WorkError('teloa/conflict','成果内容未变化。')
-   await this.validate(client,owner,source,content)
-   const result=await this.append(client,owner,row.artifactId,base+1,source,content);await client.query('commit');return result
+   const sessions=await this.validate(client,owner,source,content)
+   const result=await this.append(client,owner,row.artifactId,base+1,source,content,sessions);await client.query('commit');return result
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
  /** 宿主专用：本人明确的后续工作可以修订终态来源，普通 revise 的来源写禁令保持。 */
@@ -171,7 +173,7 @@ export class ArtifactService{
     return {applied:false,artifactId:base.artifactId,version:base.number,candidateText:input.text}
    }
    const content=artifactContent({...base.content,sections:base.content.sections.map(section=>section.id===request.section_id?{...section,text:input.text}:section),feedbackId:request.feedback_id,note:'根据本人反馈由 AI 修订指定段落'})
-   const saved=await this.append(db,owner,base.artifactId,base.number+1,base.source,content)
+   const saved=await this.append(db,owner,base.artifactId,base.number+1,base.source,content,[run.sessionId])
    await db.query('insert into teloa_artifact_revision_producers values($1,$2,$3,$4,$5,$6,$7)',[owner,base.artifactId,saved.number,request.id,run.taskId,run.id,stored.task_state_version+1])
    await db.query("update teloa_artifact_revision_requests set state='completed',run_id=$3,produced_version=$4,candidate_text=$5 where owner_id=$1 and id=$2",[owner,request.id,run.id,saved.number,input.text])
    admission.assertCurrent();await db.query('commit');return {applied:true,artifactId:base.artifactId,version:saved.number}

@@ -462,6 +462,14 @@ export class RoleMemoryService{
   if(role.kind!=='employee')throw new WorkError('teloa/forbidden','经验引擎当前仅接入员工记忆。')
   return this.confirmedForRun(db,ownerId,scope,role,513)
  }
+ /** 普通派生成果保留经验来源的读取范围；调用身份由宿主取得，不能用报告目标替代。 */
+ async assertDerivedSource(db:PoolClient,ownerId:string,input:{roleId?:string;scope:string;id:string;version:number;hash:string}):Promise<void>{
+  const row=(await db.query('select * from teloa_role_memories where owner_id=$1 and id=$2 for share',[ownerId,input.id])).rows[0]
+  if(!row)throw new WorkError('teloa/source-unavailable','成果引用的员工经验不可用。')
+  const memory=await this.read(db,ownerId,row)
+  if(memory.state!=='confirmed'||!memory.sourceAvailable||memory.content.version!==input.version||memory.content.contentHash!==input.hash)throw new WorkError('teloa/source-unavailable','成果引用的员工经验已失效。')
+  if(input.roleId&&(input.roleId!==memory.roleId||memory.visibility.kind==='role'&&!memory.visibility.scopeIds.includes(input.scope)))throw new WorkError('teloa/forbidden','当前员工无权读取成果中的原员工经验。')
+ }
  private async runMemory(db:Pick<Pool,'query'>,memory:RoleMemory):Promise<RunRoleMemory>{
   const preference=memory.visibility.kind==='private'?await readPreference(db,memory.ownerId,memory.id,memory.content.version,memory.content.contentHash)??(memory.source.kind==='habit-digest'?{schema:'teloa.habit-observation/v1' as const,kind:'observation' as const,source:memory.source}:undefined):undefined
   return {id:memory.id,version:memory.content.version,title:memory.title,contentHash:memory.content.contentHash,markdown:memory.content.markdown,source:memory.source,visibility:memory.visibility,...(preference?{preference}:{})}

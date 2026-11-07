@@ -2,8 +2,10 @@ import type {Pool,PoolClient} from 'pg'
 import {artifactInput,readArtifactWithdrawalInput,readArtifactWithdrawal,savedArtifactSource,WorkError,type ArtifactAvailability,type ArtifactWithdrawal} from '@teloa/contract'
 import {isDeepStrictEqual} from 'node:util'
 import {readArtifactRunSources} from './artifact-run-sources.ts'
+import {artifactSessionInputs,authorizeArtifactProjectSources,readArtifactProvenance,initializeArtifactProvenance,type ArtifactProjectSource,type ArtifactSourceReference} from './artifact-provenance.ts'
 
 type Db=Pick<PoolClient,'query'>
+type SourceReadCache={heads:Map<string,number>;provenance:Map<string,Awaited<ReturnType<typeof readArtifactProvenance>>>}
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
 function ownerInput(owner:string){if(typeof owner!=='string'||!owner.trim()||owner!==owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')}
 function receipt(row:Record<string,unknown>):ArtifactWithdrawal{
@@ -26,16 +28,36 @@ export async function initializeArtifactAvailability(pool:Pool):Promise<void>{
   owner_id text not null,session_id text not null,artifact_id uuid not null,
   created_at timestamptz not null,primary key(owner_id,session_id,artifact_id),
   foreign key(owner_id,artifact_id) references teloa_artifacts(owner_id,id)
- )`)
+ )`);await initializeArtifactProvenance(pool)
 }
 /** 新消费必须在调用方事务内持有头行共享锁；本人历史原件/回执读取不走此准入。 */
-export async function assertArtifactAvailable(db:Db,owner:string,artifactId:string,version?:number):Promise<void>{
+export async function assertArtifactAvailable(db:Db,owner:string,artifactId:string,version?:number,cache:SourceReadCache={heads:new Map(),provenance:new Map()}):Promise<{reference:ArtifactSourceReference;projects:ArtifactProjectSource[]}>{
  ownerInput(owner)
  if(!uuid(artifactId)||version!==undefined&&(!Number.isSafeInteger(version)||version<1))throw new WorkError('teloa/invalid-input','成果引用身份或版本不正确。')
- const head=(await db.query('select current_version from teloa_artifacts where owner_id=$1 and id=$2 for share',[owner,artifactId])).rows[0]
- if(!head)throw new WorkError('teloa/forbidden','成果不存在或不属于本人。')
- if(version!==undefined&&!(await db.query('select 1 from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[owner,artifactId,version])).rowCount)throw new WorkError('teloa/source-unavailable','指定成果版本不可用。')
- if((await db.query('select 1 from teloa_artifact_withdrawals where owner_id=$1 and artifact_id=$2',[owner,artifactId])).rowCount)throw new WorkError('teloa/source-unavailable','此成果已撤回，不能用于新的工作。请新建不含此成果的工作会话；原件与历史仍可由本人查看和导出。',{reason:'artifact-withdrawn',artifactId})
+ const projects:ArtifactProjectSource[]=[],seen=new Set<string>(),active=new Set<string>()
+ const visit=async(id:string,number?:number):Promise<ArtifactSourceReference>=>{
+  const headKey=owner+':'+id;let current=cache.heads.get(headKey)
+  if(current===undefined){
+   const head=(await db.query('select current_version from teloa_artifacts where owner_id=$1 and id=$2 for share',[owner,id])).rows[0]
+   if(!head)throw new WorkError('teloa/forbidden','成果不存在或不属于本人。')
+   if((await db.query('select 1 from teloa_artifact_withdrawals where owner_id=$1 and artifact_id=$2',[owner,id])).rowCount)throw new WorkError('teloa/source-unavailable','此成果或其普通副本的来源已撤回，不能用于新的工作；原件与历史仍可由本人查看和导出。',{reason:'artifact-withdrawn',artifactId:id})
+   current=Number(head.current_version);cache.heads.set(headKey,current)
+  }
+  const reference={artifactId:id,version:number??current},key=headKey+':'+reference.version
+  if(active.has(key)||seen.size>4096)throw new WorkError('teloa/storage-corrupt','成果来源链存在循环或超出限制。')
+  if(seen.has(key))return reference
+  let provenance=cache.provenance.get(key)
+  if(!provenance){
+   if(!(await db.query('select 1 from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[owner,id,reference.version])).rowCount)throw new WorkError('teloa/source-unavailable','指定成果版本不可用。')
+   provenance=await readArtifactProvenance(db,owner,reference);cache.provenance.set(key,provenance)
+  }
+  active.add(key)
+  projects.push(...provenance.projects)
+  for(const parent of provenance.parents)await visit(parent.artifactId,parent.version)
+  active.delete(key);seen.add(key);return reference
+ }
+ const reference=await visit(artifactId,version)
+ return {reference,projects:[...new Map(projects.map(source=>[JSON.stringify(source),source])).values()]}
 }
 export class ArtifactAvailabilityService{
  readonly pool:Pool;readonly now:()=>string
@@ -55,8 +77,7 @@ export class ArtifactAvailabilityService{
   });references.push(...artifactIds.map(artifactId=>({artifactId})))
    const sourceRunIds=new Set<string>()
    if(typeof sessionId==='string'){
-    const previous=(await db.query('select artifact_id from teloa_artifact_input_sources where owner_id=$1 and session_id=$2',[owner,sessionId])).rows
-    references.push(...previous.map(r=>({artifactId:r.artifact_id as string})))
+    references.push(...await artifactSessionInputs(db,owner,[sessionId]))
     // 原生历史可能在成果保存前已形成；即使从未出现结构化引用，也不能在原来源会话里重放。
     const origins=(await db.query("select a.id,v.number from teloa_artifacts a join teloa_artifact_versions v on v.owner_id=a.owner_id and v.artifact_id=a.id and v.number=a.current_version where a.owner_id=$1 and v.source->>'kind'='session' and v.source->>'id'=$2",[owner,sessionId])).rows
     references.push(...origins.map(r=>({artifactId:r.id as string,version:r.number as number})))
@@ -83,9 +104,15 @@ export class ArtifactAvailabilityService{
     references.push(...await readArtifactRunSources(db,owner,[...sourceRunIds]))
    }
    const unique=[...new Map(references.map(r=>{const value={...r,artifactId:r.artifactId.toLowerCase()};return [value.artifactId+':'+(value.version??''),value] as const})).values()].sort((a,b)=>a.artifactId.localeCompare(b.artifactId)||(a.version??0)-(b.version??0))
+   // 仅同一准入事务复用已持有锁的固定来源，避免多个版本反复遍历和查询同一谱系。
+   const cache:SourceReadCache={heads:new Map(),provenance:new Map()}
    for(const reference of unique){
-    await assertArtifactAvailable(db,owner,reference.artifactId,reference.version)
-    if(typeof sessionId==='string')await db.query('insert into teloa_artifact_input_sources(owner_id,session_id,artifact_id,created_at) values($1,$2,$3,$4) on conflict do nothing',[owner,sessionId,reference.artifactId,this.now()])
+    const admitted=await assertArtifactAvailable(db,owner,reference.artifactId,reference.version,cache)
+    await authorizeArtifactProjectSources(this.pool,db,owner,{...admitted,...typeof sessionId==='string'?{sessionId}:{}})
+    if(typeof sessionId==='string'){
+     await db.query('insert into teloa_artifact_input_sources(owner_id,session_id,artifact_id,created_at) values($1,$2,$3,$4) on conflict do nothing',[owner,sessionId,reference.artifactId,this.now()])
+     await db.query('insert into teloa_artifact_input_versions(owner_id,session_id,artifact_id,version,created_at) values($1,$2,$3,$4,$5) on conflict do nothing',[owner,sessionId,admitted.reference.artifactId,admitted.reference.version,this.now()])
+    }
    }
    return unique.length
  }

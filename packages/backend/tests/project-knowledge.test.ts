@@ -19,10 +19,15 @@ import {initializeResources} from '../src/capabilities/schema.ts'
 import {MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.ts'
 import {MarkdownKnowledgeCatalog,markdownKnowledgeReferenceId} from '../src/capabilities/markdown-knowledge-catalog.ts'
 import {KnowledgeResourceService} from '../src/capabilities/knowledge-resources.ts'
+import {ArtifactService,initializeArtifacts} from '../src/work/artifacts.ts'
+import {initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
+import {ArtifactAvailabilityService} from '../src/work/artifact-availability.ts'
+import {registerProjectArtifactAccess} from '../src/work/project-artifact-access.ts'
+import {readArtifactProvenance} from '../src/work/artifact-provenance.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()},sha=(text:string)=>createHash('sha256').update(text).digest('hex')
-before(async()=>{container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeBusinessSpaces(pool);await initializeRoles(pool);await initializeResources(pool);await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool)},{timeout:120000})
+before(async()=>{container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeBusinessSpaces(pool);await initializeRoles(pool);await initializeResources(pool);await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await container?.stop()})
 const reference=(row:ProjectKnowledgeEntry)=>({projectResourceId:row.projectResourceId,resourceId:row.resourceId,resourceVersion:row.resourceVersion,sourceVersion:row.sourceVersion})
 async function fixture(){
@@ -47,6 +52,94 @@ async function fixture(){
  stats.reads=stats.current=stats.lists=0
  return {owner,actor,resources,sources,stats,add,first,second,employee,projects,project,members,actors,runtime,service,started,parent,prepared,edit}
 }
+async function artifactFixture(t:{after:(fn:()=>unknown)=>void}){
+ const f=await fixture();t.after(()=>f.runtime.dispose());t.after(registerProjectArtifactAccess(f.owner,f.runtime,f.resources))
+ const artifacts=new ArtifactService(pool,identity,async(owner,source)=>{assert.equal(owner,f.owner);return {source,sessionIds:[source.id]}}),inputs=new ArtifactAvailabilityService(pool,identity.now)
+ const source={kind:'session' as const,id:'parent',scope:'general',title:'项目原会话',version:'fixed-source-v1'},content={title:'调查报告',sections:[{id:'body',title:'结论',text:'基于项目证据的摘要'}],snapshotIds:[],note:'普通成果'}
+ const create=(sessionId='parent')=>artifacts.create(f.owner,{requestId:randomUUID(),source:{...source,id:sessionId},content})
+ const consume=async(artifactId:string,version=1,sessionId='worker')=>{const admission=await inputs.admitInput(f.owner,{sessionId,references:[{artifactId,version}]});await admission.release()}
+ return {...f,artifacts,inputs,source,content,create,consume}
+}
+test('真实 PG：成果固定当时来源，普通更新保持旧版；原会话后来读入的资料不追溯约束旧成果',async t=>{
+ const f=await artifactFixture(t),ref=reference((await f.service.list(f.owner,f.parent,{})).rows[0]!)
+ await f.service.read(f.owner,f.parent,ref)
+ const first=await f.create(),saved=await readArtifactProvenance(pool,f.owner,{artifactId:first.artifactId,version:1})
+ assert.equal(saved.projects.length,1);assert.deepEqual(saved.projects[0]!.resources.map(pin=>pin.resource.id),[f.first.id])
+ await f.consume(first.artifactId)
+ await f.edit([f.first,f.second]);const next=reference((await f.service.list(f.owner,f.parent,{query:'后续'})).rows[0]!)
+ await f.service.read(f.owner,f.parent,next)
+ await f.artifacts.revise(f.owner,{artifactId:first.artifactId,expectedVersion:1,source:f.source,content:{...f.content,note:'读取第二份资料后的修订'}})
+ await f.edit([f.first])
+ await f.consume(first.artifactId,1)
+ await assert.rejects(f.consume(first.artifactId,2),{code:'teloa/source-unavailable'})
+ const replay=await f.inputs.admitInput(f.owner,{sessionId:'worker',references:[]});await replay.release()
+ assert.deepEqual((await pool.query('select version from teloa_artifact_input_versions where owner_id=$1 and session_id=$2 order by version',[f.owner,'worker'])).rows.map(row=>row.version),[1],'失败的新版准入不污染旧版绑定')
+ f.sources.get(f.first.sourceId)!.text='普通内容升级'
+ await pool.query('update teloa_resources set spec=jsonb_set(spec,\'{sourceVersion}\',to_jsonb($3::text)),revision=revision+1 where owner_id=$1 and id=$2',[f.owner,f.first.id,sha('普通内容升级')])
+ await f.consume(first.artifactId,1)
+ assert.deepEqual(await readArtifactProvenance(pool,f.owner,{artifactId:first.artifactId,version:1}),saved)
+ f.sources.get(f.first.sourceId)!.active=false
+ await assert.rejects(f.consume(first.artifactId,1),{code:'teloa/source-unavailable'})
+ assert.equal((await f.artifacts.list(f.owner,{artifactId:first.artifactId})).length,2,'本人仍能读取历史与原件')
+ await assert.rejects(pool.query('update teloa_artifact_source_snapshots set provenance=$3 where owner_id=$1 and artifact_id=$2',[f.owner,first.artifactId,JSON.stringify({projects:[],parents:[]})]),/immutable/)
+})
+test('真实 PG：普通成果不能仅凭目标项目成员读取；跨项目显式引用还要核对全部来源成员',async t=>{
+ const f=await artifactFixture(t)
+ await f.service.read(f.owner,f.parent,reference((await f.service.list(f.owner,f.parent,{})).rows[0]!))
+ const first=await f.create(),target=await f.projects.create(f.owner,{requestId:randomUUID(),fields:{scope:'general',title:'另一个项目',goal:'接收调查报告',state:'planning',dueDate:null,links:[],references:[]}})
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:target.id,expectedRevision:0,changes:[{roleId:f.employee.id,state:'active'}]})
+ f.actors.set('target',{sessionId:'target',title:'目标项目会话',scope:'general',scopes:['general'],kind:'ordinary',submitted:false,running:false})
+ await f.runtime.bind(f.owner,{requestId:randomUUID(),sessionId:'target',projectId:target.id,expectedVersion:0,memoryMode:'off'})
+ f.actors.set('target',{...f.actors.get('target')!,kind:'employee',roleId:f.employee.id,roleKind:'employee',roleVersion:f.employee.version})
+ await f.started('target')
+ await assert.rejects(f.consume(first.artifactId,1,'target'),{code:'teloa/forbidden'})
+ const row=(await pool.query('select definition,version from teloa_projects where owner_id=$1 and id=$2',[f.owner,target.id])).rows[0]
+ await f.projects.edit(f.owner,{projectId:target.id,expectedVersion:row.version,fields:{...row.definition,links:[{kind:'artifact',id:first.artifactId}]}})
+ await f.consume(first.artifactId,1,'target')
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:1,changes:[{roleId:f.employee.id,state:'removed'}]})
+ await assert.rejects(f.consume(first.artifactId,1,'target'),{code:'teloa/forbidden'})
+ await assert.rejects(f.consume(first.artifactId,1),{code:'teloa/forbidden'})
+ await assert.rejects(f.inputs.admitInput(f.owner,{references:[{artifactId:first.artifactId,version:1}]}),{code:'teloa/forbidden'})
+})
+test('真实 PG：读取成果后保存普通摘要继续继承源项目，副本和既有输入均不能绕过撤回',async t=>{
+ const f=await artifactFixture(t)
+ await f.service.read(f.owner,f.parent,reference((await f.service.list(f.owner,f.parent,{})).rows[0]!))
+ const first=await f.create();await f.consume(first.artifactId)
+ const copy=await f.create('worker'),provenance=await readArtifactProvenance(pool,f.owner,{artifactId:copy.artifactId,version:1})
+ assert.ok(provenance.parents.some(ref=>ref.artifactId===first.artifactId&&ref.version===1))
+ await f.consume(copy.artifactId)
+ await f.artifacts.withdraw(f.owner,{requestId:randomUUID(),artifactId:first.artifactId,expectedVersion:1,source:f.source})
+ await assert.rejects(f.consume(copy.artifactId),{code:'teloa/source-unavailable'})
+ await assert.rejects(f.inputs.admitInput(f.owner,{sessionId:'worker',references:[]}),{code:'teloa/source-unavailable'})
+ assert.deepEqual(await f.artifacts.list(f.owner,{artifactId:copy.artifactId}),[copy])
+})
+test('真实 PG：最终成果准入持有项目与成员锁，移出提交后下一次输入立即拒绝',async t=>{
+ const f=await artifactFixture(t),saved=await f.create()
+ const admission=await f.inputs.admitInput(f.owner,{sessionId:'worker',references:[{artifactId:saved.artifactId,version:1}]})
+ const removal=f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:1,changes:[{roleId:f.employee.id,state:'removed'}]})
+ try{
+  let waiting=false
+  for(let retry=0;retry<100&&!waiting;retry++){
+   waiting=Boolean((await pool.query("select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%teloa_projects%' and query like '%for update%'")).rowCount)
+   if(!waiting)await new Promise(resolve=>setTimeout(resolve,10))
+  }
+  assert.ok(waiting,'移出不能在已准入的模型输入仍持有来源锁时抢先提交')
+ }finally{await admission.release()}
+ await removal
+ await assert.rejects(f.inputs.admitInput(f.owner,{sessionId:'worker',references:[]}),{code:'teloa/forbidden'})
+})
+test('真实 PG：迁移前没有来源快照的旧成果仍沿保存时的真实项目核验，不当成公开副本',async t=>{
+ const f=await artifactFixture(t)
+ await f.service.read(f.owner,f.parent,reference((await f.service.list(f.owner,f.parent,{})).rows[0]!))
+ const id=randomUUID(),requestId=randomUUID()
+ await pool.query('insert into teloa_artifacts values($1,$2,$3,$4,$5,1)',[id,f.owner,requestId,JSON.stringify({source:f.source,content:f.content}),JSON.stringify([f.source.kind,f.source.id,f.source.scope,''])])
+ await pool.query('insert into teloa_artifact_versions values($1,$2,1,$3,$4,clock_timestamp())',[f.owner,id,JSON.stringify(f.source),JSON.stringify(f.content)])
+ assert.equal((await pool.query('select 1 from teloa_artifact_source_snapshots where owner_id=$1 and artifact_id=$2',[f.owner,id])).rowCount,0)
+ await f.consume(id)
+ f.sources.get(f.first.sourceId)!.active=false
+ await assert.rejects(f.consume(id),{code:'teloa/source-unavailable'})
+ assert.equal((await f.artifacts.list(f.owner,{artifactId:id}))[0]!.content.sections[0]!.text,f.content.sections[0]!.text)
+})
 test('真实 PG：成员无长期知识绑定也可按需读项目资料；目录不读正文，新资料与跨域单份引用可见',async t=>{
  const f=await fixture();t.after(()=>f.runtime.dispose())
  const page=await f.service.list(f.owner,f.prepared,{limit:1});assert.equal(page.rows.length,1);assert.equal(page.nextCursor,null)

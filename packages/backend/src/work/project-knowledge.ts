@@ -10,7 +10,8 @@ import {BusinessScopeService} from './business-scopes.ts'
 type Resources=Pick<ResourceService,'getResourceInTransaction'|'readForIndexInTransaction'|'assertReadableSourceInTransaction'>
 type Context={projectId:string;sessionId:string;generation:number}
 type Link={id:string;scope:string}
-type Pin={project_resource_id:string;resource:Omit<RunKnowledge,'text'>;text?:string}
+export type ProjectKnowledgePin={project_resource_id:string;resource:Omit<RunKnowledge,'text'>}
+type Pin=ProjectKnowledgePin&{text?:string}
 const unavailable=()=>new WorkError('teloa/resource-withdrawn','项目资料已移除或来源不可用，请使用当前项目目录。')
 const stale=()=>new WorkError('teloa/version-conflict','项目资料版本已变化，请重新读取目录并沿用本次工作已固定的版本。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','项目资料固定版本记录不完整。')
@@ -69,6 +70,12 @@ export async function projectKnowledgeCurrent(db:PoolClient,owner:string,context
  if(!used.length&&!required?.length)return true
  const allowed=new Map((await links(db,owner,context.projectId)).map(link=>[link.id,link]))
  for(const ref of required??[]){const link=allowed.get(ref.resourceId);if(!link)throw unavailable();const resource=await current(db,owner,link,resources);await resources.assertReadableSourceInTransaction(db,{ownerId:owner,kind:'human',scopeIds:resource.scopeIds},resource.id)}
+ return projectKnowledgePinsCurrent(db,owner,context.projectId,used,resources,allowed)
+}
+/** 派生成果只校验保存时已使用的资料；原会话后来读取的资料不得追溯加入旧成果。 */
+export async function projectKnowledgePinsCurrent(db:PoolClient,owner:string,projectId:string,used:readonly ProjectKnowledgePin[],resources:Resources,allowed?:Map<string,Link>):Promise<boolean>{
+ if(!used.length)return true
+ allowed??=new Map((await links(db,owner,projectId)).map(link=>[link.id,link]))
  for(const pin of used){
   const link=allowed.get(pin.project_resource_id);if(!link)return false
   try{

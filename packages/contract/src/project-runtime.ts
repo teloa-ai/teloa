@@ -113,6 +113,11 @@ export function readProjectMembership(value:unknown):ProjectConversationMembersh
 export function readContextUseManifest(value:unknown):ProjectContextUseManifest{
  const r=projectInput(value,['id','sessionId','messageId','projectId','bindingVersion','generation','memoryMode','createdAt','sources','omitted'])
  if(!Array.isArray(r.sources)||r.sources.length>500||!Array.isArray(r.omitted)||r.omitted.length>500||typeof r.createdAt!=='string'||!Number.isFinite(Date.parse(r.createdAt)))throw invalid()
- const sources=r.sources.map(v=>{const s=projectInput(v,['kind','id','version','hash','title']);if(!['project','brief','rule','memory','share','resource','personal','role'].includes(String(s.kind))||typeof s.hash!=='string'||!/^[a-f0-9]{64}$/.test(s.hash))throw invalid();return {kind:s.kind as ProjectContextUseSource['kind'],id:projectRuntimeText(s.id,128),version:projectRuntimeVersion(s.version),hash:s.hash,title:projectRuntimeText(s.title,240)}})
+ const sources=r.sources.map(readProjectContextUseSource)
  return {id:projectRuntimeUuid(r.id),sessionId:projectRuntimeSession(r.sessionId),messageId:projectRuntimeText(r.messageId,128),projectId:projectRuntimeUuid(r.projectId),bindingVersion:projectRuntimeVersion(r.bindingVersion),generation:projectRuntimeVersion(r.generation,1),memoryMode:mode(r.memoryMode),createdAt:r.createdAt,sources,omitted:r.omitted.map(v=>{const o=projectInput(v,['reason']);return {reason:projectRuntimeText(o.reason,240)}})}
+}
+export function readProjectContextUseSource(value:unknown):ProjectContextUseSource{
+ const s=projectInput(value,['kind','id','version','hash','title'])
+ if(!['project','brief','rule','memory','share','resource','personal','role'].includes(String(s.kind))||typeof s.hash!=='string'||!/^[a-f0-9]{64}$/.test(s.hash))throw invalid()
+ return {kind:s.kind as ProjectContextUseSource['kind'],id:projectRuntimeText(s.id,128),version:projectRuntimeVersion(s.version),hash:s.hash,title:projectRuntimeText(s.title,240)}
 }

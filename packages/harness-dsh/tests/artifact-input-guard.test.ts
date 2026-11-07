@@ -11,7 +11,15 @@ import {Pool,stopTestContainer} from '../../backend/tests/postgres-test-lifecycl
 import {ArtifactService,initializeArtifacts} from '../../backend/src/work/artifacts.ts'
 import {initializeArtifactSnapshots} from '../../backend/src/work/artifact-snapshots.ts'
 import {CollaborationService,initializeCollaboration} from '../../backend/src/work/collaboration.ts'
-import {initializeRoles} from '../../backend/src/work/roles.ts'
+import {initializeRoles,RoleService} from '../../backend/src/work/roles.ts'
+import {initializeBusinessSpaces} from '../../backend/src/work/business-spaces.ts'
+import {initializeProjects,ProjectService} from '../../backend/src/work/projects.ts'
+import {initializeProjectContext} from '../../backend/src/work/project-context.ts'
+import {initializeProjectRuntime,ProjectRuntimeService,type ProjectRuntimeActor} from '../../backend/src/work/project-runtime.ts'
+import {ProjectEmployeeService} from '../../backend/src/work/project-employees.ts'
+import {registerProjectArtifactAccess} from '../../backend/src/work/project-artifact-access.ts'
+import {ResourceService} from '../../backend/src/capabilities/resources.ts'
+import {testRoleResponsibility} from '../../backend/tests/role-test-fixture.ts'
 import {ArtifactFeedbackService,initializeArtifactFeedback} from '../../backend/src/work/artifact-feedback.ts'
 import {ArtifactRevisionRequestService} from '../../backend/src/work/artifact-revision-requests.ts'
 import {artifactInputReferences,installArtifactInputGuard,bindArtifactInputSources} from '../src/artifact-input-guard.ts'
@@ -55,6 +63,33 @@ test('真实SDK输入来源绑定保留，后续不带marker也拒绝；provider
  assert.equal(f.adapter.calls.length,1)
  assert.deepEqual(await f.artifacts.list(f.owner,{artifactId:f.saved.artifactId}),[f.saved])
 })
+test('真实SDK：项目成果在工具及最终模型输入处执行源成员限制，普通会话和无session辅助请求不能绕过',async t=>{
+ const f=await fixture(t),identity={id:randomUUID,now:()=>new Date().toISOString()}
+ await initializeBusinessSpaces(pool);await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool)
+ const role=await new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'来源验收员工',kind:'employee',scopes:['general'],duty:'核对报告',dataScope:'项目资料',executionScope:'已授权工具',knowledge:[],skills:[],responsibility:testRoleResponsibility}})
+ const project=await new ProjectService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{scope:'general',title:'来源项目',goal:'保留报告来源',state:'planning',dueDate:null,links:[],references:[]}})
+ const members=new ProjectEmployeeService(pool);await members.change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:role.id,state:'active'}]})
+ const worker=randomUUID(),actors=new Map<string,ProjectRuntimeActor>()
+ const ordinary=(sessionId:string):ProjectRuntimeActor=>({sessionId,title:'真实宿主上下文',scope:'general',scopes:['general'],kind:'ordinary',submitted:false,running:false})
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(owner,sessionId)=>{assert.equal(owner,f.owner);return actors.get(sessionId)??ordinary(sessionId)}});t.after(()=>runtime.dispose())
+ for(const sessionId of [f.source.id,worker])await runtime.bind(f.owner,{requestId:randomUUID(),sessionId,projectId:project.id,expectedVersion:0,memoryMode:'off'})
+ const prepared=await runtime.prepare(f.owner,{sessionId:f.source.id,messageId:randomUUID(),query:'生成报告'});assert.ok(prepared)
+ await runtime.recordUsed(f.owner,{manifestId:prepared.manifestId,generation:prepared.binding.generation,promptHash:'a'.repeat(64),stage:'dispatched'})
+ actors.set(worker,{...ordinary(worker),kind:'employee',roleId:role.id,roleKind:'employee',roleVersion:role.version})
+ const resources=new ResourceService(pool,{list:async()=>({schema:'teloa.reference-list/v1',references:[]}),read:async()=>{throw Error('no resource bodies are needed')}},identity)
+ t.after(registerProjectArtifactAccess(f.owner,runtime,resources))
+ const saved=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:{...f.saved.content,note:'带固定项目来源的新成果'}}),marker='[teloa-artifact-source:'+saved.artifactId+':v1]'
+ await assert.rejects(f.consume(marker),{code:'teloa/forbidden'})
+ await assert.rejects(f.consume(marker,null),{code:'teloa/forbidden'})
+ assert.equal(f.adapter.calls.length,0)
+ await bindArtifactInputSources(f.owner,pool,worker,{artifactId:saved.artifactId,version:1})
+ await f.consume(marker,worker);assert.equal(f.adapter.calls.length,1)
+ await members.change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:1,changes:[{roleId:role.id,state:'removed'}]})
+ await assert.rejects(bindArtifactInputSources(f.owner,pool,worker,{artifactId:saved.artifactId,version:1}),{code:'teloa/forbidden'})
+ await assert.rejects(f.consume('继续归纳报告',worker),{code:'teloa/forbidden'})
+ assert.equal(f.adapter.calls.length,1,'撤权后的摘要和历史重放均在 provider 前拒绝')
+ assert.deepEqual(await f.artifacts.list(f.owner,{artifactId:saved.artifactId}),[saved])
+})
 
 test('群话题只剩messageId和裁剪正文时，真实SDK仍回溯原引用拒绝撤回来源',async t=>{
  const f=await fixture(t),groups=new CollaborationService(pool,{id:randomUUID,now:()=>new Date().toISOString()})
@@ -72,7 +107,7 @@ test('反馈续改只剩原请求marker时，真实SDK不把已撤回来源送�
  assert.equal(f.adapter.calls.length,0)
 })
 
-test('独立副本工具结果和技能系统说明的历史origin不冒称活动原成果引用',async t=>{
+test('工具结果和技能系统说明中自报的历史origin不冒称正式成果绑定，普通副本来源由服务端保存',async t=>{
  const f=await fixture(t);await f.withdraw()
  const copied=JSON.stringify({format:'synthetic-independent-copy/v1',origin:{artifactId:f.saved.artifactId,version:1},body:'独立副本自己的正文'}),callId=ToolCallId('read-owned-copy')
  const messages=[createAssistantMessage({source:{provider:'artifact-fixture',model:'synthetic'},content:[{type:'tool-call',id:callId,name:'read_public_copy',arguments:'{}'}]}),createToolResultMessage({callId,content:[{type:'text',text:copied}],isError:false})]

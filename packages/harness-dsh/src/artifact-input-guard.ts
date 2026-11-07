@@ -30,7 +30,7 @@ export function artifactInputSources(value:unknown):{references:ArtifactInputRef
   if(uuid(row.messageId))groupMessageIds.add(row.messageId.toLowerCase())
   if(row.kind==='group-message'&&uuid(row.id))groupMessageIds.add(row.id.toLowerCase())
   if(row.artifactId!==undefined)add(row.artifactId,row.version??row.number??row.baseVersion)
-  // 独立副本的历史谱系不等于继续引用原对象；活动来源由真实读口/固定输入另行登记。
+  // 只读正式绑定与服务端固定来源。正文自报的 origin 不能成为授权，普通副本的限制由持久来源链继承。
   for(const [key,item] of Object.entries(row))if(!['origin','provenance','copyOrigin','localCopyOrigin'].includes(key))visit(item,depth+1,false)
  }
  visit(value,0)
