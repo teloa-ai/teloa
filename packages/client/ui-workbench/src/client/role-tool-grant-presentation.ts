@@ -16,7 +16,7 @@ export function isSubagentDelegationRule(rule:TaskToolArgumentRule):boolean{
 
 /**
  * 技能代发（规格 2026-09-27 §5.1，审查修复 R1 M-1）：按「岗位 × 技能」逐项授权，规则形如 `{name,allowed:[{skill}]}`；
- * 展示信息（技能名、来源、目标 origin、是否已保存密钥）随候选逐项到达。
+ * 展示信息（技能名、来源、目标 origin、应用身份与 HTTP 范围就绪状态）随候选逐项到达。
  */
 export const skillHttpToolName='teloa_skill_http'
 export type SkillHttpGrantCandidate={skill:string;origins:string[];configured?:boolean;source:'role'|'industry'}

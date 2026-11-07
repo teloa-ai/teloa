@@ -1,6 +1,7 @@
 import {WorkError} from './work-error.ts'
 import {applicationFields,applicationId,applicationKey,applicationSubjectKey,applicationText,applicationVersion,readApplicationSubject,type ApplicationConnection,type ApplicationSubject} from './application-access.ts'
-import {normalizedHeaderName,readSkillSecrets,type MarketCatalogSkillSecret} from './market-catalog.ts'
+import {normalizedHeaderName,readSkillSecrets,skillSecretPathAllowed,type MarketCatalogSkillSecret} from './market-catalog.ts'
+import {applicationHttpPath,readApplicationHttpScopeText,type ApplicationHttpRule} from './application-restricted-http.ts'
 
 export const applicationSkillHttpEndpoints=['applications/skill-http/describe','applications/skill-http/map','applications/skill-http/revoke','applications/skill-http/import-key'] as const
 export type ApplicationSkillHttpSource={skill:string;installationId:string;bundleHash:string;declarationHash:string;secrets:MarketCatalogSkillSecret[];group?:string}
@@ -32,4 +33,22 @@ export function applicationSkillHttpSecret(connection:ApplicationConnection,sour
 }
 export function applicationSkillHttpMappingMatches(mapping:ApplicationSkillHttpMapping,source:ApplicationSkillHttpSource,subject:ApplicationSubject,connection:ApplicationConnection):boolean{
  return mapping.state==='active'&&mapping.skill===source.skill&&mapping.installationId===source.installationId&&mapping.bundleHash===source.bundleHash&&mapping.declarationHash===source.declarationHash&&applicationSubjectKey(mapping.subject)===applicationSubjectKey(subject)&&mapping.connectionId===connection.id&&mapping.application===applicationKey(connection.definition)
+}
+/** 就绪至少需要一个能由旧入口准确表示的请求；范围存在但与原声明完全不相交也不可用。 */
+export function applicationSkillHttpScopeUsable(connection:ApplicationConnection,source:ApplicationSkillHttpSource,origin:string,scope:string):boolean{
+ const secret=applicationSkillHttpSecret(connection,source,origin),base=new URL(connection.baseUrl),prefix=base.pathname.replace(/\/$/,''),oldPaths=secret.endpoints.filter(endpoint=>endpoint.origin===origin).flatMap(endpoint=>endpoint.pathPrefixes)
+ const allowedHeaders=new Set(['accept','accept-language','content-type','user-agent','idempotency-key',...(secret.allowHeaders??[])].map(normalizedHeaderName))
+ const required=(fields:ApplicationHttpRule['headers'])=>Object.fromEntries(Object.entries(fields.required).map(([key,values])=>[key,values.reduce((shortest,value)=>String(value).length<String(shortest).length?value:shortest)]))
+ return readApplicationHttpScopeText(scope).rules.some(rule=>{
+  if(!rule.methods.some(method=>secret.methods.includes(method)&&(method!=='GET'||rule.body.kind==='none')))return false
+  const headers=required(rule.headers),query=new URLSearchParams(required(rule.query) as Record<string,string>).toString()
+  const contentType=rule.body.kind==='none'?'':rule.body.kind==='text'?rule.body.contentType:rule.body.kind==='json'?'application/json':'application/x-www-form-urlencoded'
+  if(Object.keys(headers).some(name=>!allowedHeaders.has(normalizedHeaderName(name)))||Object.values(headers).some(value=>String(value).length>1024)||[...Object.entries(headers).map(([key,value])=>key+': '+value),...(contentType?['Content-Type: '+contentType]:[])].join('\n').length>8192)return false
+  const body=rule.body.kind==='json'||rule.body.kind==='form'?required(rule.body.fields):undefined
+  if(body&&(rule.body.kind==='form'?new URLSearchParams(body as Record<string,string>).toString():JSON.stringify(body)).length>1_000_000)return false
+  return rule.paths.some(path=>{
+   const full=prefix+path.path,candidates=[full,...(path.match==='prefix'?oldPaths.filter(value=>value.startsWith(full.endsWith('/')?full:full+'/')):[])]
+   return candidates.some(value=>{try{applicationHttpPath(value.slice(prefix.length))}catch{return false}return skillSecretPathAllowed(value,oldPaths)&&value.length+base.origin.length+(query?'?'+query:'').length<=2048})
+  })
+ })
 }

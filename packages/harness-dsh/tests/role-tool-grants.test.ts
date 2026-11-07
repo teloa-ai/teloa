@@ -235,7 +235,7 @@ test('技能代发进岗位授权基线（规格 2026-09-27 §5.1，审查修复
  assert.equal(none.length,taskRunToolRules([]).filter(rule=>!['teloa_skill_http','teloa_application_call'].includes(rule.name)).length,'其余候选不受影响')
 })
 
-test('技能代发候选列出岗位技能与行业职责技能（标来源）：只在「目录声明密钥、受管选定且启用」时产出，展示技能名、origin 与是否已保存密钥',async()=>{
+test('技能代发候选列出岗位技能与行业职责技能（标来源）：只在「目录声明密钥、受管选定且启用」时产出，展示技能名、origin 与应用范围就绪状态',async()=>{
  const {skillHttpGrantCandidates}=await import('../src/role-tool-grants.ts')
  const secret=(origin:string)=>({envVarName:'API_KEY',label:{'zh-CN':'密钥',en:'Key'},required:true,target:'bearer' as const,endpoints:[{origin,pathPrefixes:['/v1/']},{origin:origin+'.cn',pathPrefixes:['/v1/']}],methods:['GET' as const]})
  const ports={

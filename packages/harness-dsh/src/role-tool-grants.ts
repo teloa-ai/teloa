@@ -54,7 +54,7 @@ export const externalEgressTools=['web_fetch','web_search'] as const
 export const roleGrantToolNames=[referenceReadTool,...mcpResourceTools,subagentTaskToolName,...teamDelegationTools,...orchestrationTools,...externalEgressTools,...nativeGrantToolNames,...workspaceFileToolNames,...businessResultToolNames,...businessChangeSetToolNames,knowledgeSearchToolName,skillHttpToolName,applicationCallToolName] as readonly string[]
 // 技能代发只能按岗位授予（规格 2026-09-27 §5.1）：不进外发类工具（那会被上网闸按 web_fetch 口径改判），自授权集由任务守卫装配期拒绝。
 if((externalEgressTools as readonly string[]).includes(skillHttpToolName))throw Error('技能代发工具不能列入外发类工具。')
-/** 授权页上技能代发候选的展示信息：技能名、来源（岗位本身技能 / 行业职责技能）、目录声明的目标 origin、是否已保存密钥（读不出来时省略）。 */
+/** 授权页上技能代发候选：技能名、来源、声明目标，以及此员工是否已有可用的应用关联、身份和 HTTP 范围。 */
 export type SkillHttpGrantCandidate={skill:string;origins:string[];configured?:boolean;source:'role'|'industry'}
 /**
  * 候选（规格 2026-09-27 §5.1 审查修复 R1 M-1）：岗位本身绑定的技能与岗位在行业加载里的职责技能都列出并标来源，

@@ -8,7 +8,7 @@ import {Pool} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeMarketContents,MarketContentStore} from '../src/market/content-store.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
-import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,type ApplicationCaller} from '../src/work/application-access.ts'
+import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,applicationSkillHttpReady,type ApplicationCaller} from '../src/work/application-access.ts'
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
 import {initializeTasks,TaskService} from '../src/work/tasks.ts'
 import {initializeObjectConversations,ObjectConversationService} from '../src/work/object-conversations.ts'
@@ -27,6 +27,34 @@ import {createApplicationHttpTransport} from '../../harness-dsh/src/application-
 let pool:Pool,container:StartedPostgreSqlContainer,server:Server,origin:string
 const identity={id:randomUUID,now:()=>new Date().toISOString()},requests:{authorization:string;path:string;body:string}[]=[],transport=createApplicationHttpTransport()
 const localApplicationTransport=()=>({...transport,request:async(...input:Parameters<typeof transport.request>)=>{const [connection,request,...rest]=input;return transport.request({...connection,baseUrl:origin,network:'private'},{...request,url:new URL(request.url.pathname+request.url.search,origin)},...rest)}})
+test('员工选用旧 HTTP 后须具备真实应用范围才可恢复；候选就绪与恢复检查同源且不读取密钥',async()=>{
+ const {legacyHttpSource}=await import('../../contract/tests/fixtures/application-skill-http.ts'),{httpScope}=await import('../../contract/tests/fixtures/application-http-scope.ts')
+ const f=await fixture({publicHttp:true}),source=legacyHttpSource(),employee=await f.employee('迁移检查员工'),other=await f.employee('可选技能员工');await f.bind(employee)
+ const permission={...f.grant('@http'),httpScope:JSON.stringify(httpScope())},legacy={name:'teloa_skill_http',allowed:[{skill:source.skill}]},rules=[applicationGrantRule([permission]),legacy]
+ const saved=await f.grants.change(f.owner,{roleId:employee.id,expectedRoleVersion:employee.version,action:'save',rules}),subject={kind:'employee' as const,id:employee.id}
+ let current:typeof source|undefined=source,reads=0
+ const lifecycle=new RoleLifecycleService(pool,identity,undefined,async(db,owner,skill)=>{assert.equal(owner,f.owner);assert.equal(skill,source.skill);await db.query('select 1');reads++;return current})
+ const input={roleId:employee.id,expectedVersion:saved.roleVersion,action:'resume',reason:'应用配置完成'},ready=async(candidate=rules,target=subject)=>{const db=await pool.connect();try{await db.query('begin');return await applicationSkillHttpReady(db,f.owner,target,current,candidate)}finally{await db.query('rollback');db.release()}}
+ f.app.materials.read=async()=>{throw Error('就绪检查不应读取密钥材料')}
+ await assert.rejects(lifecycle.change(f.owner,input),{code:'teloa/dependency-unavailable'});assert.equal(await ready(),false)
+ assert.equal((await f.roles.get(f.owner,employee.id))!.state,'paused')
+ const mapping=await f.app.saveSkillHttpMapping(f.owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:f.connection.id,origin:'https://logs.example.com',state:'active'},source)
+ assert.equal(await ready(),true)
+ assert.equal(await ready([legacy]),false,'关联及账号不能代替 HTTP 授权')
+ assert.equal(await ready([applicationGrantRule([f.grant()]),legacy]),false,'命名搜索授权不能代替 HTTP 范围')
+ const incompatible=httpScope();incompatible.rules[0]!.paths=[{path:'/different',match:'prefix'}]
+ assert.equal(await ready([applicationGrantRule([{...permission,httpScope:JSON.stringify(incompatible)}]),legacy]),false)
+ assert.equal(await ready(rules,{kind:'employee',id:other.id}),false,'不能借用另一名员工的映射与账号')
+ current={...source,declarationHash:'f'.repeat(64)};assert.equal(await ready(),false);await assert.rejects(lifecycle.change(f.owner,input),{code:'teloa/dependency-unavailable'})
+ current=undefined;await assert.rejects(lifecycle.change(f.owner,input),{code:'teloa/dependency-unavailable'});current=source
+ await assert.rejects(f.lifecycle.change(f.owner,input),{code:'teloa/dependency-unavailable'},'未接可信来源核验的后端入口不能绕过')
+ const resumed=await lifecycle.change(f.owner,input);assert.equal(resumed.role.state,'active')
+ const beforeRetry=reads;assert.equal((await lifecycle.change(f.owner,input)).appliedVersion,resumed.appliedVersion);assert.equal(reads,beforeRetry,'原恢复请求只读取已有回执')
+ await f.app.revokeSkillHttpMapping(f.owner,{requestId:randomUUID(),id:mapping.id,expectedVersion:mapping.version})
+ const paused=await lifecycle.change(f.owner,{roleId:employee.id,expectedVersion:resumed.role.version,action:'pause',reason:'重新检查'})
+ await assert.rejects(lifecycle.change(f.owner,{...input,expectedVersion:paused.role.version}),{code:'teloa/dependency-unavailable'})
+ const beforeOptional=reads;assert.equal((await lifecycle.change(f.owner,{roleId:other.id,expectedVersion:other.version,action:'resume',reason:'未选用可选 HTTP 能力'})).role.state,'active');assert.equal(reads,beforeOptional)
+})
 before(async()=>{
  useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start();pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleLifecycle(pool)

@@ -145,7 +145,7 @@ import {readSkillInstallDirectory} from './skill-install-directory.ts'
 import type {IndustryLoadPage,IndustryRoleInstance} from '@teloa/backend'
 import {readRunKnowledge} from '@teloa/backend'
 import type {TaskExecutionScope,TaskRun} from '@teloa/backend'
-import {ConversationKnowledgeService,PlanService,readStoredPlan,MarketContentStore,RoleToolGrantService,ApplicationAccessService,applicationGrantCandidates,validateApplicationGrants} from '@teloa/backend'
+import {ConversationKnowledgeService,PlanService,readStoredPlan,MarketContentStore,RoleToolGrantService,readRoleToolGrant,ApplicationAccessService,applicationGrantCandidates,applicationSkillHttpReady,validateApplicationGrants} from '@teloa/backend'
 import {applicationAccessEndpoints,applicationGrantRule,applicationCallToolName,applicationCallAllowed,applicationOperationGrants} from '@teloa/contract'
 import {applicationMaterialStore} from './application-credentials.ts'
 import {createApplicationAccessHandler} from './application-access.ts'
@@ -1649,15 +1649,15 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const applicationMcp=createApplicationMcpRuntime(owner,applicationService)
   ctx.effect(()=>()=>applicationMcp.dispose())
   const applicationHandler=createApplicationAccessHandler(owner,applicationService,(input,current)=>applicationMcp.discover(input,current))
-  const legacySkillSource=async(name:string)=>{
-    const selected=await selectedManagedSkill(name),declaration=await declaredSkillSecrets(name)
-    if(!selected||!declaration)return undefined
-    const db=await(await resources.database()).pool.connect()
+  const legacySkillSource=async(name:string,transaction?:Parameters<typeof readInstalledSkillBinding>[0])=>{
+    const selected=await selectedManagedSkill(name,transaction),declaration=await skillSecretsFor(transaction)(name)
+    if(!selected||selected.availability!=='enabled'||!declaration)return undefined
+    const db=transaction??await(await resources.database()).pool.connect()
     try{
-      const current=await selectedManagedSkill(name,db);if(current?.installationId!==selected.installationId)return undefined
+      const current=await selectedManagedSkill(name,db);if(current?.installationId!==selected.installationId||current.availability!=='enabled')return undefined
       const installation=await readInstalledSkillInstallation(db,owner,selected.installationId)
       return readApplicationSkillHttpSource({skill:name,installationId:installation.id,bundleHash:installation.bundleHash,declarationHash:createHash('sha256').update(industryUpdateCanonical(declaration)).digest('hex'),secrets:declaration.secrets,...(declaration.group?{group:declaration.group.id}:{})})
-    }finally{db.release()}
+    }finally{if(!transaction)db.release()}
   }
   const applicationSkillHttpHandler=createApplicationSkillHttpHandler(owner,applicationService,{source:legacySkillSource,readLegacy:name=>skillSecretStore.readForUse(name)})
   const marketLibraryHandler=createMarketLibraryHandler(owner,async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new MarketLibraryService(pool,new MarketContentStore(pool,identity),identity)})
@@ -1686,20 +1686,20 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const handleHandoffs=createHandoffHandler(owner,async()=>new HandoffService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   // 员工在岗自动带一条 Auto Dream 每日小结计划：暂停、复岗、退役都要在同一条岗位事务里带上计划端口。
   const autoDreamPlans=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return {pool,identity,plans:new PlanService(pool,identity,new MarketContentStore(pool,identity))}}
-  const changeRoleLifecycle=async(payload:unknown)=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleLifecycleService(pool,identity,{plans}).change(owner,payload)}
+  const changeRoleLifecycle=async(payload:unknown)=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleLifecycleService(pool,identity,{plans},(db,_owner,skill)=>legacySkillSource(skill,db)).change(owner,payload)}
   // 技能代发候选沿用保存端的执行配置资格：暂停员工，或在岗且委托与运行已收口的分身。
   // 岗位技能与行业职责技能（标来源）里，
-  // 「目录声明密钥、受管选定且启用」的逐项列出供本人勾选；是否已保存密钥读不出时省略。已持连接（保存事务）时复用它读行业关系。
+  // 「目录声明密钥、受管选定且启用」的逐项列出供本人勾选；就绪取当前员工应用关联与许可，不读取旧密钥。保存事务复用已有连接。
   const canConfigureRoleTools=async(role:import('@teloa/contract').DigitalRole,db:Parameters<typeof assertRoleDelegationsInactive>[0])=>{
     if(role.kind==='employee')return role.state==='paused'
     if(role.state!=='active')return false
     try{await assertRoleDelegationsInactive(db,owner,role);return true}catch(error){if(error instanceof WorkError&&['teloa/conflict','teloa/unavailable'].includes(error.code))return false;throw error}
   }
   const skillHttpGrants=async(role:import('@teloa/contract').DigitalRole,db:Parameters<typeof readRoleIndustrySkillNames>[0]):Promise<SkillHttpGrantCandidate[]>=>{
-    const declared=skillSecretsFor(db),secrets=createSkillSecretStore(ctx.credentials,declared,event=>ctx.logger.info(JSON.stringify(event)))
+    const declared=skillSecretsFor(db),stored=(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])).rows[0],grant=stored?readRoleToolGrant(stored):undefined
     return skillHttpGrantCandidates([...role.skills.map(name=>({name,source:'role' as const})),...(await readRoleIndustrySkillNames(db,owner,role.id)).map(name=>({name,source:'industry' as const}))],{
       selected:name=>selectedManagedSkill(name,db),declared,
-      configured:async name=>{try{const state=(await ownedSkillSecrets.describe(name,()=>ownedSkillIdentity(name,db)))??await secrets.describe(name);return state.vars.length>0&&!state.reconfirm&&state.vars.every(item=>!item.required||item.configured)}catch{return undefined}},
+      configured:async name=>applicationSkillHttpReady(db,owner,{kind:'employee',id:role.id},await legacySkillSource(name,db),grant?.state==='active'?grant.rules:[]),
     })
   }
   const grantCandidates=async(role:import('@teloa/contract').DigitalRole,db:Parameters<IndustryMcpConnectionService['activeToolRulesForRoleInTransaction']>[0])=>{

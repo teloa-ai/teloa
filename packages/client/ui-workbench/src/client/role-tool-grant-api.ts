@@ -7,7 +7,7 @@ export type Grant={roleId:string;roleVersion:number;state:'active'|'revoked';rul
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9-]{36}$/i.test(v)
 const version=(v:unknown):v is number=>Number.isSafeInteger(v)&&(v as number)>0
 const httpsOrigin=(v:unknown):v is string=>{if(typeof v!=='string')return false;try{const url=new URL(v);return url.protocol==='https:'&&url.origin===v}catch{return false}}
-/** 技能代发候选的展示信息：技能名、来源（岗位 / 行业职责）、目录声明的 https origin、可选的是否已保存密钥；多余字段或形状不对一律拒收。 */
+/** 技能代发候选：技能名、来源、声明目标及此员工的应用身份与 HTTP 范围就绪状态；多余字段或形状不对一律拒收。 */
 function skillHttpCandidates(value:unknown):SkillHttpGrantCandidate[]{
  if(!Array.isArray(value)||!value.length)throw Error()
  return value.map(item=>{const r=taskInput(item,['skill','origins','configured','source']);if(typeof r.skill!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(r.skill)||!Array.isArray(r.origins)||!r.origins.length||!r.origins.every(httpsOrigin)||r.configured!==undefined&&typeof r.configured!=='boolean'||r.source!=='role'&&r.source!=='industry')throw Error();return {skill:r.skill,origins:[...r.origins as string[]],...(r.configured===undefined?{}:{configured:r.configured as boolean}),source:r.source}})

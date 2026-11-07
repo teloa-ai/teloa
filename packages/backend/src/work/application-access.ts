@@ -7,7 +7,7 @@ import {readRoleToolGrant} from './role-tool-grants.ts'
 import {readApplicationMcpCatalog,readApplicationMcpTool,type ApplicationMcpTool,type ApplicationMcpCatalog,type ApplicationMcpToolDefinition} from '@teloa/contract'
 import {applicationMcpCatalog,applicationMcpContext,applicationMcpContextMatches,applicationMcpGrantedTool,nextApplicationMcpTools,type ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {applicationRestrictedHttpOperation,readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
-import {applicationSkillName,applicationSkillHttpOrigin,applicationSkillHttpSecret,applicationSkillHttpMappingMatches,readApplicationSkillHttpSource,readApplicationSkillHttpMapping,type ApplicationSkillHttpSource,type ApplicationSkillHttpMapping} from '@teloa/contract'
+import {applicationSkillName,applicationSkillHttpOrigin,applicationSkillHttpSecret,applicationSkillHttpMappingMatches,applicationSkillHttpScopeUsable,readApplicationSkillHttpSource,readApplicationSkillHttpMapping,type ApplicationSkillHttpSource,type ApplicationSkillHttpMapping} from '@teloa/contract'
 export type {ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 
 type Db=Pick<PoolClient,'query'>
@@ -416,6 +416,22 @@ export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:s
  if(subject.kind==='owner'&&!Number.isSafeInteger(ownerPermissionVersion))throw unavailable()
  for(const key of applications)snapshots.push(await prepareApplicationBinding(db,owner,subject,key,grants,ownerPermissionVersion))
  await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,now())',[owner,run.id,applicationSubjectKey(subject),JSON.stringify(snapshots)])
+}
+/** 只读取配置，不读取任何密钥。候选页与员工恢复共用实际目标选择、绑定及 HTTP 范围检查。 */
+export async function applicationSkillHttpReady(db:Db,owner:string,subject:ApplicationSubject,source:ApplicationSkillHttpSource|undefined,rules:readonly TaskToolArgumentRule[]):Promise<boolean>{
+ if(!source)return false
+ source=readApplicationSkillHttpSource(source)
+ if(!(await db.query("select to_regclass('teloa_application_skill_http_mappings') is not null present")).rows[0]?.present)return false
+ const grants=applicationOperationGrants(rules),rows=(await db.query("select value from teloa_application_skill_http_mappings where owner_id=$1 and subject_key=$2 and skill=$3 and value->>'state'='active' order by id",[owner,applicationSubjectKey(subject),source.skill])).rows
+ for(const row of rows){
+  const mapping=json(row,readApplicationSkillHttpMapping)
+  if(!grants.some(grant=>grant.application===mapping.application&&grant.connectionId===mapping.connectionId&&grant.operation===applicationRestrictedHttpOperation&&grant.httpScope!==undefined))continue
+  try{
+   const fixed=await prepareApplicationBinding(db,owner,subject,mapping.application,grants,null),grant=fixed.grants.find(grant=>grant.operation===applicationRestrictedHttpOperation)
+   if(applicationSkillHttpMappingMatches(mapping,source,subject,fixed.connection)&&grant?.httpScope&&applicationSkillHttpScopeUsable(fixed.connection,source,mapping.origin,grant.httpScope))return true
+  }catch(error){if(!(error instanceof WorkError)||!['teloa/dependency-unavailable','teloa/forbidden','teloa/conflict','teloa/version-conflict'].includes(error.code))throw error}
+ }
+ return false
 }
 async function prepareApplicationBinding(db:Db,owner:string,subject:ApplicationSubject,key:string,grants:ApplicationOperationGrant[],ownerPermissionVersion:number|null):Promise<ApplicationRunBinding>{
   const scoped=grants.filter(row=>row.application===key),ids=[...new Set(scoped.map(row=>row.connectionId))],preferred=(await db.query('select value from teloa_application_defaults where owner_id=$1 and subject_key=$2 and application=$3',[owner,applicationSubjectKey(subject),key])).rows[0],choice=preferred?json(preferred,readDefault).connectionId:ids.length===1?ids[0]:undefined
