@@ -137,7 +137,7 @@ export function validateReferenceToolRules(rules:TaskToolArgumentRule[],availabl
   if(!roleGrantToolNames.includes(rule.name)&&!dynamicMcp)throw new WorkError('teloa/forbidden','只能授权员工已选资料、已连接行业工具或已登记的技能接口代发。')
   if(rule.name===applicationCallToolName){
    const grants=applicationOperationGrants([rule]);if(!candidate||!grants.length)throw new WorkError('teloa/forbidden','只能授予已绑定应用的明确操作。')
-   if(candidate.anyArguments!==true){const offered=applicationOperationGrants([candidate]);if(grants.some(grant=>!offered.some(value=>value.application===grant.application&&value.connectionId===grant.connectionId&&value.operation===grant.operation)))throw new WorkError('teloa/forbidden','应用操作不在当前可授权范围内。')}
+   if(candidate.anyArguments!==true){const offered=applicationOperationGrants([candidate]);if(grants.some(grant=>!offered.some(value=>value.application===grant.application&&value.connectionId===grant.connectionId&&value.operation===grant.operation&&value.toolHash===grant.toolHash&&value.toolRevision===grant.toolRevision)))throw new WorkError('teloa/forbidden','应用操作不在当前可授权范围内。')}
    continue
   }
   if(rule.name===skillHttpToolName){
@@ -156,7 +156,7 @@ export function validateReferenceToolRules(rules:TaskToolArgumentRule[],availabl
   if(('anyArguments' in rule)!==unconstrained)throw new WorkError('teloa/forbidden','参数不可枚举的工具只能整工具授权，不接受按参数授权。')
   // 带这一位时契约已钉住 `allowed` 恒为空；动态 MCP 也只能由服务端冻结的完整工具名进入此分支。
   if('anyArguments' in rule)continue
-  if(!candidate||!rule.allowed.length||rule.allowed.some(args=>!taskToolArgumentsAllowed(available,rule.name,args)))throw new WorkError('teloa/forbidden','只能授权员工已选资料的明确读取版本。')
+  if(!candidate||!rule.allowed.length||rule.allowed.some(args=>!taskToolArgumentsAllowed([candidate],rule.name,args)))throw new WorkError('teloa/forbidden','只能授权员工已选资料的明确读取版本。')
  }
 }
 export type RoleToolGrantCandidates={roleVersion:number;rules:TaskToolArgumentRule[];skillHttp?:SkillHttpGrantCandidate[]}

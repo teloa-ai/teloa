@@ -1,4 +1,4 @@
-import {taskInput,readTaskToolArgumentRules,type TaskToolArgumentRule} from '@teloa/contract'
+import {taskInput,readTaskToolArgumentRules,readTaskToolArgumentCandidates,type TaskToolArgumentRule} from '@teloa/contract'
 import type {RoleRequestJournal} from './role-api.ts'
 import {isSkillHttpRule,isSubagentDelegationRule,skillHttpToolName,type SkillHttpGrantCandidate,type SubagentDelegationLimits} from './role-tool-grant-presentation.ts'
 import {recoveryStorageError} from './recovery-error.ts'
@@ -36,7 +36,7 @@ export function createRoleToolGrantApi(call:(endpoint:string,payload:unknown)=>P
   async candidates(roleId:string){
    const r=taskInput(await call('role-tools/candidates',{roleId}),['roleVersion','rules','delegation','skillHttp'])
    if(!version(r.roleVersion))throw Error('员工版本不正确。')
-   const rules=readTaskToolArgumentRules(r.rules),delegationRule=rules.find(isSubagentDelegationRule)
+   const rules=readTaskToolArgumentCandidates(r.rules),delegationRule=rules.find(isSubagentDelegationRule)
    let delegation:SubagentDelegationLimits|undefined
    if(r.delegation!==undefined){
     const limits=taskInput(r.delegation,['maxDepth','maxPerRun'])

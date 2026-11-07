@@ -11,7 +11,7 @@ import {readCapped,decodeBody,redactThenCut} from './skill-http-tool.ts'
 export type ApplicationHttpRequest={url:URL;method:string;headers:Record<string,string>;body?:string}
 export type ApplicationHttpTransport={request:(connection:ApplicationConnection,request:ApplicationHttpRequest,signal:AbortSignal,identityKey:string,beforeSend?:()=>Promise<void>)=>Promise<Response>;dispose:()=>void}
 /** 只从固定操作构造请求。调用方不能提供 URL、Header、凭据、员工或连接选择。 */
-export function applicationHttpRequest(c:ApplicationConnection,grant:ApplicationOperationGrant,parameters:Record<string,string|number|boolean>,material:ApplicationMaterial):ApplicationHttpRequest{
+export function applicationHttpRequest(c:ApplicationConnection,grant:ApplicationOperationGrant,parameters:Record<string,unknown>,material:ApplicationMaterial):ApplicationHttpRequest{
  if(c.definition.capabilities.kind!=='http')throw new WorkError('teloa/unavailable','此应用尚未接入 HTTP 执行器。')
  const operation=c.definition.capabilities.operations.find(row=>row.id===grant.operation)
  if(!operation)throw new WorkError('teloa/forbidden','此操作不在固定应用版本中。')
@@ -33,6 +33,10 @@ export function applicationHttpRequest(c:ApplicationConnection,grant:Application
  for(const [key,value] of query)url.searchParams.set(key,value)
  if(operation.parameters.some(row=>row.in==='form')){body=form.toString();headers['content-type']='application/x-www-form-urlencoded'}
  else if(operation.parameters.some(row=>row.in==='json')){body=JSON.stringify(json);headers['content-type']='application/json'}
+ applicationAuthentication(c,material,url,headers)
+ return {url,method:operation.method,headers,...(body===undefined?{}:{body})}
+}
+export function applicationAuthentication(c:ApplicationConnection,material:ApplicationMaterial,url:URL,headers:Record<string,string>):void{
  const auth=c.definition.authentication
  if(auth.kind==='none'){if(Object.keys(material).length)throw new WorkError('teloa/forbidden','无认证应用不能注入凭据。')}
  else{
@@ -41,7 +45,6 @@ export function applicationHttpRequest(c:ApplicationConnection,grant:Application
   else if(auth.kind==='basic')headers.authorization='Basic '+Buffer.from(material.username+':'+material.password).toString('base64')
   else if(auth.kind==='api-key'){const value=(auth.scheme?auth.scheme+' ':'')+material.key;if(auth.in==='header')headers[auth.name.toLowerCase()]=value;else url.searchParams.set(auth.name,value)}
  }
- return {url,method:operation.method,headers,...(body===undefined?{}:{body})}
 }
 /** 连接、绑定和材料版本分别隔离套接字；DNS 在每次请求前核验并钉住，不重定向或重试。 */
 export function createApplicationHttpTransport():ApplicationHttpTransport{

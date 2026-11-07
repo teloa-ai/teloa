@@ -264,4 +264,5 @@ export {ProjectKnowledgeService,projectKnowledgeCurrent} from './work/project-kn
 export {registerProjectArtifactAccess} from './work/project-artifact-access.ts'
 
 export * from './work/application-access.ts'
+export * from './work/application-mcp-catalog.ts'
 export {applicationReadinessForLoad} from './work/role-application-readiness.ts'

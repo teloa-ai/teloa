@@ -113,7 +113,7 @@ export function isSkillCatalog(value:unknown):value is CapabilitySnapshot['skill
 
 export * from './artifact-messages.ts'
 
-export {readTaskToolArgumentRules,taskToolArgumentsAllowed,isWorkspaceFileRule,workspaceFileToolNames,readWorkspacePaths,workspacePathAllowed,workspacePathSchema,hasWorkspacePaths,workspacePathsUnsafeTool,type WorkspacePaths,type TaskToolArgumentRule} from './task-tool-arguments.ts'
+export {readTaskToolArgumentRules,readTaskToolArgumentCandidates,taskToolArgumentsAllowed,isWorkspaceFileRule,workspaceFileToolNames,readWorkspacePaths,workspacePathAllowed,workspacePathSchema,hasWorkspacePaths,workspacePathsUnsafeTool,type WorkspacePaths,type TaskToolArgumentRule} from './task-tool-arguments.ts'
 
 export {readScheduleTrigger,nextScheduleOccurrence,scheduleTimezones,isScheduledOccurrenceId,type ScheduleTrigger} from './plan-schedule.ts'
 export * from './work-flows.ts'
@@ -266,3 +266,4 @@ export {runContextMode,runContextNotice,runContextToolNames} from './task-run-co
 export * from './project-knowledge.ts'
 export * from './application-definition.ts'
 export * from './application-access.ts'
+export * from './application-mcp.ts'

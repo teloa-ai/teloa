@@ -21,7 +21,8 @@ import {initializeRoleToolGrants} from '../src/work/role-tool-grants.ts'
 import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
 import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants} from '../src/work/application-access.ts'
 import {applicationReadinessForLoad} from '../src/work/role-application-readiness.ts'
-import {applicationGrantRule} from '@teloa/contract'
+import {applicationGrantRule,type ApplicationOperationGrant} from '@teloa/contract'
+import {applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
 import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
 import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
 import {createMarketContentHandler} from '../../harness-dsh/src/market-content.ts'
@@ -109,9 +110,10 @@ test('远程应用引用按资源版本和稳定身份解析，分发包版本�
  await assert.rejects(conflicting.add(actor(owner),{entryId:'example.team',requestId:randomUUID()}),{code:'teloa/source-unavailable'})
 })
 
-test('必需应用缺少身份或授权时拒绝恢复，配置完整才就绪；可选缺项不阻止其余能力',async()=>{
+for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 必需应用缺少身份或授权时拒绝恢复，配置完整才就绪；可选缺项不阻止其余能力',async()=>{
  for(const required of [true,false]){
-  const owner=randomUUID(),pack=applicationPackage({skill:false}),manifest={...pack.manifest,purpose:'team',resources:[{...pack.manifest.resources[0]!,required},{id:'analyst',kind:'role',identity:{namespace:'example.roles',name:'analyst'},title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:[{kind:'role-connection',from:'analyst',to:'app'}]}
+  const owner=randomUUID(),pack=applicationPackage({skill:false,mcp}),manifest={...pack.manifest,purpose:'team',resources:[{...pack.manifest.resources[0]!,required},{id:'analyst',kind:'role',identity:{namespace:'example.roles',name:'analyst'},title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:[{kind:'role-connection',from:'analyst',to:'app'}]}
+  if(pack.definition.capabilities.kind==='mcp'){pack.definition.capabilities.requiredTools=['search_logs','read_alert'];pack.files=pack.files.map(row=>row.path==='app.json'?file('app.json',pack.definition):row)}
   const {content}=await importPackage(owner,{manifest,files:[...pack.files,file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'检查日志',dataScope:'获准数据',executionScope:'执行已授权操作'})]})
   const entry=(await install(owner,content,['app'])).resources[0]!.entry
   const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),load=await loads.create(owner,{...target(content),requestId:randomUUID(),target:{kind:'new',spaceId:randomUUID(),name:'应用团队'}})
@@ -125,7 +127,11 @@ test('必需应用缺少身份或授权时拒绝恢复，配置完整才就绪�
    const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'必需日志',environment:'生产',baseUrl:'https://logs.example.com',network:'public',state:'active'}),credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'分析账号',upstreamSubject:'analyst',action:'replace',accountConfirmed:true,material:{token:'test-key'}})
    await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'})
    await assert.rejects(lifecycle.change(owner,input),{code:'teloa/dependency-unavailable'})
-   const grant=await new RoleToolGrantService(pool,identity.now,(db,actor,employee,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:employee.id},rules)).change(owner,{roleId:role.id,expectedRoleVersion:role.version,action:'save',rules:[applicationGrantRule([{application:'example.apps/logs',connectionId:connection.id,operation:'search',parameterLimits:'{}',confirmation:'never'}])]})
+   let operations:ApplicationOperationGrant[]=[{application:'example.apps/logs',connectionId:connection.id,operation:'search',parameterLimits:'{}',confirmation:'never'}]
+   if(mcp){const context=await app.resolveIdentity(owner,{kind:'employee',id:role.id},connection.id),pending=await app.beginMcpDiscovery(owner,context),catalog=await app.finishMcpDiscovery(owner,context,pending.version,{tools:[applicationMcpTool(),applicationMcpTool('read_alert')],protocolVersion:'2025-11-25'});operations=catalog.tools.map(tool=>({application:'example.apps/remote',connectionId:connection.id,operation:tool.name,parameterLimits:'{}',confirmation:'never',toolHash:tool.hash,toolRevision:tool.revision}))}
+   const grants=new RoleToolGrantService(pool,identity.now,(db,actor,employee,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:employee.id},rules));let expectedVersion=role.version
+   if(mcp){const partial=await grants.change(owner,{roleId:role.id,expectedRoleVersion:expectedVersion,action:'save',rules:[applicationGrantRule(operations.slice(0,1))]});expectedVersion=partial.roleVersion;await assert.rejects(lifecycle.change(owner,{...input,expectedVersion}),{code:'teloa/dependency-unavailable'})}
+   const grant=await grants.change(owner,{roleId:role.id,expectedRoleVersion:expectedVersion,action:'save',rules:[applicationGrantRule(operations)]})
    const db=await pool.connect();try{const facts=await applicationReadinessForLoad(db,owner,load.id,market);assert.equal(facts[load.items.find(row=>row.kind==='application')!.instanceId]!.ready,true)}finally{db.release()}
    assert.equal((await lifecycle.change(owner,{...input,expectedVersion:grant.roleVersion})).role.state,'active')
   }

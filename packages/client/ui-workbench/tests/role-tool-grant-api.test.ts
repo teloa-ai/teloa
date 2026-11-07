@@ -4,6 +4,12 @@ import {createRoleToolGrantApi} from '../src/client/role-tool-grant-api.ts'
 const roleId='c1234567-1234-4123-8123-123456789abc',rules=[{name:'read',allowed:[{id:'one',version:'v1'}]}]
 const command={roleId,expectedRoleVersion:1,action:'save' as const,rules}
 const receipt={roleId,roleVersion:2,state:'active',rules,createdAt:'2026-09-11T00:00:00Z'}
+test('较大的 MCP 目录可以读取，保存仍只能提交选定范围',async()=>{
+ const rule={name:'teloa_application_call',allowed:Array.from({length:130},(_,i)=>({application:'example/apps',connectionId:roleId,operation:'tool_'+i,parameterLimits:'{}',confirmation:'always',toolHash:'a'.repeat(64),toolRevision:1}))},journal={read:()=>null,write:()=>{},clear:()=>{}}
+ const api=createRoleToolGrantApi(async()=>({roleVersion:3,rules:[rule]}),journal)
+ assert.equal((await api.candidates(roleId)).rules[0]!.allowed.length,130)
+ await assert.rejects(api.change({...command,rules:[rule]}),/格式不正确/)
+})
 test('保存回包丢失后跨实例保留原请求，匹配回执后清理',async()=>{
  let raw:string|null=null;const journal={read:()=>raw,write:(v:string)=>{raw=v},clear:()=>{raw=null}},sent:unknown[]=[]
  const first=createRoleToolGrantApi(async(_endpoint,payload)=>{sent.push(payload);throw Error('lost')},journal)

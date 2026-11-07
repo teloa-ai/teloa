@@ -74,11 +74,14 @@ function fields(value:unknown):value is Record<string,string|number|boolean|null
 function argumentsObject(value:unknown):value is Record<string,unknown>{
  return typeof value==='object'&&value!==null&&!Array.isArray(value)&&[Object.prototype,null].includes(Object.getPrototypeOf(value))
 }
-export function readTaskToolArgumentRules(rules:unknown):TaskToolArgumentRule[]{
+/** 候选列表可以大于本次授权集合；运行和保存仍使用 128 项上限。 */
+export function readTaskToolArgumentCandidates(rules:unknown):TaskToolArgumentRule[]{return readRules(rules,true)}
+export function readTaskToolArgumentRules(rules:unknown):TaskToolArgumentRule[]{return readRules(rules,false)}
+function readRules(rules:unknown,appCandidates:boolean):TaskToolArgumentRule[]{
  if(!Array.isArray(rules)||rules.length>128)throw Error('工具参数授权格式不正确。')
  const names=new Set<string>()
  for(const rule of rules){
-  if(typeof rule!=='object'||rule===null||Object.keys(rule).some(key=>!['name','allowed','anyArguments','workspaceFiles','workspacePaths','externalHarness','workspaceRoot'].includes(key))||typeof rule.name!=='string'||!rule.name.trim()||names.has(rule.name)||!Array.isArray(rule.allowed)||rule.allowed.length>128||!rule.allowed.every(fields)||'anyArguments'in rule&&(rule.anyArguments!==true||rule.allowed.length>0)||('workspaceFiles'in rule||'workspacePaths'in rule)&&(!isWorkspaceFileRule(rule)||'anyArguments'in rule)||('externalHarness'in rule||'workspaceRoot'in rule)&&!isOwnerExternalHarnessRule(rule))throw Error('工具参数授权格式不正确。')
+  if(typeof rule!=='object'||rule===null||Object.keys(rule).some(key=>!['name','allowed','anyArguments','workspaceFiles','workspacePaths','externalHarness','workspaceRoot'].includes(key))||typeof rule.name!=='string'||!rule.name.trim()||names.has(rule.name)||!Array.isArray(rule.allowed)||rule.allowed.length>(appCandidates&&rule.name===applicationCallToolName?4096:128)||!rule.allowed.every(fields)||'anyArguments'in rule&&(rule.anyArguments!==true||rule.allowed.length>0)||('workspaceFiles'in rule||'workspacePaths'in rule)&&(!isWorkspaceFileRule(rule)||'anyArguments'in rule)||('externalHarness'in rule||'workspaceRoot'in rule)&&!isOwnerExternalHarnessRule(rule))throw Error('工具参数授权格式不正确。')
   names.add(rule.name)
  }
  const normalized=rules.map(rule=>rule.name===applicationCallToolName&&rule.anyArguments!==true?{...rule,allowed:rule.allowed.map(readApplicationOperationGrant)}:rule)

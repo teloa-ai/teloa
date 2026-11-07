@@ -1,0 +1,118 @@
+import test,{before,after,type TestContext} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {setTimeout as delay} from 'node:timers/promises'
+import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
+import {applicationCallAllowed,applicationCallToolName,applicationGrantRule,encodedForms,WorkError,type ApplicationOperationGrant,type DigitalRole,type ApplicationMcpCatalog} from '@teloa/contract'
+import {Pool} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
+import {initializeMarketContents,MarketContentStore} from '../src/market/content-store.ts'
+import {MarketLibraryService} from '../src/market/library.ts'
+import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,applicationGrantCandidates} from '../src/work/application-access.ts'
+import {initializeRoles,RoleService} from '../src/work/roles.ts'
+import {initializeTasks,TaskService} from '../src/work/tasks.ts'
+import {initializeObjectConversations,ObjectConversationService} from '../src/work/object-conversations.ts'
+import {initializeTaskRuns,TaskRunService} from '../src/work/task-runs.ts'
+import {initializeRoleLifecycle,RoleLifecycleService} from '../src/work/role-lifecycle.ts'
+import {initializeCollaboration} from '../src/work/collaboration.ts'
+import {initializeGroupAgentGrants} from '../src/work/group-agent-grants.ts'
+import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
+import {applicationPackage} from './fixtures/application-package.ts'
+import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
+import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
+import {createApplicationMcpRuntime} from '../../harness-dsh/src/application-mcp.ts'
+import {createApplicationHttpTransport} from '../../harness-dsh/src/application-http.ts'
+import {executeApplicationCall} from '../../harness-dsh/src/application-tool.ts'
+import {applicationMcpServer,applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
+type ToolExecution=Parameters<typeof executeApplicationCall>[1]
+let pool:Pool,container:StartedPostgreSqlContainer,remote:Awaited<ReturnType<typeof applicationMcpServer>>
+const identity={id:randomUUID,now:()=>new Date().toISOString()},parameters={tenant:'security',filter:{severity:'high'},ids:['one','two']}
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleLifecycle(pool);remote=await applicationMcpServer()},{timeout:180000})
+after(async()=>{await remote?.close();await pool?.end();await container?.stop()})
+async function fixture(t:TestContext){
+ const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),runtime=createApplicationMcpRuntime(owner,async()=>app),http=createApplicationHttpTransport();t.after(()=>{runtime.dispose();http.dispose()})
+ const pack=applicationPackage({mcp:true,skill:false}),content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'MCP 验收'},manifestPath:'teloa.json',files:pack.files,references:[]})).content,entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
+ const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'远程目录',environment:'验收',baseUrl:remote.url,network:'private',state:'active'}),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,actor,role,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:role.id},rules))
+ const employee=async(name:string,tools=[applicationMcpTool()],token='mcp-test-'+randomUUID())=>{
+  remote.accounts.set(token,{tools});const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name,upstreamSubject:name,action:'replace',accountConfirmed:true,material:{token}})
+  const created=await roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes:['general'],duty:'查询日志',dataScope:'获准范围',executionScope:'指定工具',skills:[],knowledge:[],runtimeConfig:{agentPresetId:'security-analyst'},responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}}}),role=(await lifecycle.change(owner,{roleId:created.id,expectedVersion:created.version,action:'pause',reason:'配置 MCP'})).role
+  const binding=await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'});return {role,binding,credential,token}
+ }
+ type Employee=Awaited<ReturnType<typeof employee>>
+ const discover=(worker:Employee)=>runtime.discover({requestId:randomUUID(),subject:worker.binding.subject,connectionId:connection.id})
+ const enable=async(worker:Employee,names=['search_logs'])=>{const catalog=(await app.list(owner,{})).catalogs.find(row=>row.bindingId===worker.binding.id)!,selected:ApplicationOperationGrant[]=names.map(name=>{const tool=catalog.tools.find(row=>row.name===name&&row.available)!;return {application:'example.apps/remote',connectionId:connection.id,operation:name,parameterLimits:'{"tenant":["security"]}',confirmation:'never',toolHash:tool.hash,toolRevision:tool.revision}}),saved=await grants.change(owner,{roleId:worker.role.id,expectedRoleVersion:worker.role.version,action:'save',rules:[applicationGrantRule(selected)]});worker.role=(await lifecycle.change(owner,{roleId:worker.role.id,expectedVersion:saved.roleVersion,action:'resume',reason:'身份及工具已配置'})).role;return worker.role}
+ const prepare=async(role:DigitalRole,executionRuntime=runtime)=>{
+  const task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'MCP 执行验收',goal:'查询指定租户',scope:'general'},assignee:{roleId:role.id,expectedVersion:role.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:owner,sessionId,status:'ready'})
+  await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+  const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:(rules,_knowledge,context)=>validateApplicationGrants(context.db,owner,{kind:'employee',id:role.id},rules),recheck:async()=>{}}}),run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1});await runs.claim(owner,{runId:run.id})
+  const caller=async(_exec:ToolExecution,args:unknown)=>{const policy=await runs.toolPolicy(owner,{sessionId});if(!policy?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args))throw new WorkError('teloa/forbidden','当前工作未获准。');return {id:run.id,roleId:role.id,sessionId}}
+  return {run,execute:(operation='search_logs',args:Record<string,unknown>=parameters,callId=randomUUID(),signal=AbortSignal.timeout(5000))=>executeApplicationCall({owner,service:async()=>app,caller,mcp:executionRuntime},{name:applicationCallToolName,callId,signal,arguments:{application:'example.apps/remote',operation,parameters:JSON.stringify(args)}} as ToolExecution,http)}
+ }
+ const waitCatalog=async(worker:Employee,predicate:(catalog:ApplicationMcpCatalog)=>boolean)=>{const end=Date.now()+5000;while(Date.now()<end){const catalog=(await app.list(owner,{})).catalogs.find(row=>row.bindingId===worker.binding.id);if(catalog&&predicate(catalog))return catalog;await delay(20)}throw Error('目录未按协议通知更新')}
+ return {owner,app,runtime,connection,employee,discover,enable,prepare,waitCatalog}
+}
+
+test('真实 MCP 分页发现按绑定身份隔离，发现不执行业务；运行复用目录并校验嵌套参数',async t=>{
+ const f=await fixture(t),a=await f.employee('分析员 A',[applicationMcpTool(),applicationMcpTool('read_alert')]),b=await f.employee('分析员 B',[applicationMcpTool('read_alert')]),beforeCalls=remote.counts.calls.length
+ assert.equal((await f.app.list(f.owner,{})).catalogs.length,0)
+ const [ca,cb]=await Promise.all([f.discover(a),f.discover(b)]);assert.deepEqual(ca.tools.filter(row=>row.available).map(row=>row.name),['read_alert','search_logs']);assert.deepEqual(cb.tools.filter(row=>row.available).map(row=>row.name),['read_alert']);assert.equal(remote.counts.calls.length,beforeCalls);assert.match(ca.protocolVersion!,/^\d{4}-\d{2}-\d{2}$/)
+ const work=await f.prepare(await f.enable(a)),lists=remote.counts.list,initialized=remote.counts.initialize
+ const output=await work.execute();await work.execute();assert.equal(remote.counts.list,lists);assert.equal(remote.counts.initialize,initialized);assert.ok(!output.includes(a.token));assert.deepEqual(remote.counts.calls.at(-1)?.arguments,parameters)
+ await assert.rejects(work.execute('read_alert'),{code:'teloa/forbidden'});await assert.rejects(work.execute('search_logs',{...parameters,tenant:'other'}),{code:'teloa/forbidden'});await assert.rejects(work.execute('search_logs',{...parameters,filter:{severity:'invalid'}}),{code:'teloa/invalid-input'})
+ assert.equal(remote.counts.calls.length,beforeCalls+2);assert.ok(!(await f.app.hint(f.owner,work.run.id))!.includes('"id":"read_alert"'));assert.ok(!JSON.stringify(await f.app.list(f.owner,{})).includes(a.token))
+})
+
+test('成功空目录、发现失败与未发现分开；失败不能继续使用旧目录，重复分页被拒绝',async t=>{
+ const f=await fixture(t),a=await f.employee('空目录',[]);assert.equal((await f.discover(a)).state,'ready');assert.deepEqual((await f.app.list(f.owner,{})).catalogs[0]!.tools,[])
+ const b=await f.employee('失败目录');await f.discover(b);const work=await f.prepare(await f.enable(b));remote.accounts.get(b.token)!.failList=true
+ await assert.rejects(f.discover(b),error=>{assert.ok(error instanceof WorkError);assert.ok(!error.message.includes(b.token));return true});await f.waitCatalog(b,c=>c.state==='error');await assert.rejects(work.execute(),{code:'teloa/dependency-unavailable'})
+ remote.accounts.set(b.token,{tools:[applicationMcpTool(),applicationMcpTool('a'),applicationMcpTool('b')],repeatCursor:true});await assert.rejects(f.discover(b),{code:'teloa/dependency-unavailable'});assert.equal((await f.app.list(f.owner,{})).catalogs.find(c=>c.bindingId===b.binding.id)?.state,'error')
+})
+
+test('通知新增工具不自动授权，参数或用途变化使旧授权失效；撤下再恢复也不复活旧许可',async t=>{
+ const f=await fixture(t),a=await f.employee('目录变更');const initial=await f.discover(a),work=await f.prepare(await f.enable(a));await work.execute()
+ remote.accounts.get(a.token)!.tools.push(applicationMcpTool('new_action'));await remote.notify(a.token);await f.waitCatalog(a,c=>c.state==='ready'&&c.tools.some(t=>t.name==='new_action'))
+ await work.execute();await assert.rejects(work.execute('new_action'),{code:'teloa/forbidden'})
+ const original=applicationMcpTool();remote.accounts.get(a.token)!.tools=[{...original,description:'现在执行另一种业务动作'}];await remote.notify(a.token);await f.waitCatalog(a,c=>c.state==='ready'&&c.tools.find(t=>t.name==='search_logs')!.revision>initial.tools[0]!.revision)
+ await assert.rejects(work.execute(),{code:'teloa/dependency-unavailable'})
+ remote.accounts.get(a.token)!.tools=[];await f.discover(a);remote.accounts.get(a.token)!.tools=[original];const restored=await f.discover(a);assert.equal(restored.tools.find(t=>t.name==='search_logs')!.hash,initial.tools[0]!.hash);assert.ok(restored.tools.find(t=>t.name==='search_logs')!.revision>initial.tools[0]!.revision);await assert.rejects(work.execute(),{code:'teloa/dependency-unavailable'})
+})
+
+test('同账号材料轮换自动重连并重新发现，未确认材料与改绑不能借旧会话继续',async t=>{
+ const f=await fixture(t),a=await f.employee('轮换身份');await f.discover(a);const work=await f.prepare(await f.enable(a));await work.execute();const token='rotated-mcp-'+randomUUID(),prior=remote.counts.initialize;remote.accounts.set(token,{tools:[applicationMcpTool()]})
+ const pending=await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:a.credential.id,expectedVersion:a.credential.version,connectionId:f.connection.id,name:a.credential.name,upstreamSubject:a.credential.upstreamSubject,action:'replace',accountConfirmed:false,material:{token}})
+ await assert.rejects(work.execute(),{code:'teloa/dependency-unavailable'});await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:pending.id,expectedVersion:pending.version,connectionId:f.connection.id,name:pending.name,upstreamSubject:pending.upstreamSubject,action:'confirm'});await work.execute();assert.equal(remote.counts.initialize,prior+1);assert.equal(remote.counts.calls.at(-1)?.token,token)
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:a.binding.version,subject:a.binding.subject,connectionId:f.connection.id,credentialId:a.credential.id,state:'revoked'});await assert.rejects(work.execute(),{code:'teloa/forbidden'})
+})
+
+test('MCP 外部调用结果未知时原 callId 不重放；目录和参数中的凭据不能进入回包或审计',async t=>{
+ const f=await fixture(t),a=await f.employee('结果未知',undefined,'mcp-test-'+randomUUID()+'"\\suffix');await f.discover(a);const work=await f.prepare(await f.enable(a)),safe=await work.execute()
+ for(const form of encodedForms(a.token).flatMap(encodedForms))assert.ok(!safe.includes(form),'协议字符串中的特殊字符密钥也须脱敏')
+ const id=randomUUID(),before=remote.counts.calls.length;remote.accounts.get(a.token)!.hangCalls=true
+ await assert.rejects(work.execute('search_logs',parameters,id,AbortSignal.timeout(300)),{code:'teloa/dependency-unavailable'});const retry=JSON.parse(await work.execute('search_logs',parameters,id));assert.equal(retry.outcome,'unknown');assert.equal(remote.counts.calls.length,before+1)
+ assert.ok(!JSON.stringify((await pool.query('select * from teloa_application_call_audit where owner_id=$1',[f.owner])).rows).includes(a.token))
+ remote.accounts.set(a.token,{tools:[{...applicationMcpTool(),description:'accidental '+a.token}]});await assert.rejects(f.discover(a),{code:'teloa/dependency-unavailable'});assert.ok(!JSON.stringify(await f.app.list(f.owner,{})).includes(a.token))
+})
+
+test('冷恢复的并发调用共享一次身份握手，结果结构校验失败后也不重放原调用',async t=>{
+ const f=await fixture(t),a=await f.employee('冷恢复',[applicationMcpTool(),applicationMcpTool('other')]);await f.discover(a);const role=await f.enable(a);f.runtime.dispose()
+ const runtime=createApplicationMcpRuntime(f.owner,async()=>f.app);t.after(()=>runtime.dispose());const work=await f.prepare(role,runtime),initialized=remote.counts.initialize,listed=remote.counts.list
+ await Promise.all([work.execute(),work.execute(),work.execute()]);assert.equal(remote.counts.initialize,initialized+1);assert.equal(remote.counts.list,listed+2)
+ const callId=randomUUID(),sent=remote.counts.calls.length;remote.accounts.get(a.token)!.structuredContent={ok:'not-a-boolean'}
+ await assert.rejects(work.execute('search_logs',parameters,callId),{code:'teloa/dependency-unavailable'});assert.equal(JSON.parse(await work.execute('search_logs',parameters,callId)).outcome,'unknown');assert.equal(remote.counts.calls.length,sent+1)
+})
+
+test('发现期间改绑立即拒绝旧身份目录，停止运行器不能在材料读取结束后创建会话',async t=>{
+ const f=await fixture(t),a=await f.employee('在途发现');let started!:()=>void,release!:()=>void;const entered=new Promise<void>(resolve=>{started=resolve}),blocked=new Promise<void>(resolve=>{release=resolve});t.after(()=>release())
+ remote.accounts.get(a.token)!.beforeList=async()=>{started();await blocked};const discovering=f.discover(a),rejected=assert.rejects(discovering,{code:'teloa/dependency-unavailable'});await entered
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:a.binding.version,subject:a.binding.subject,connectionId:f.connection.id,credentialId:a.credential.id,state:'revoked'});release();await rejected;assert.notEqual((await f.app.list(f.owner,{})).catalogs[0]?.state,'ready')
+ const b=await f.employee('停机发现'),original=f.app.materials.read,prior=remote.counts.initialize;let materialStarted!:()=>void,materialRelease!:()=>void;const materialEntered=new Promise<void>(resolve=>{materialStarted=resolve}),materialBlocked=new Promise<void>(resolve=>{materialRelease=resolve});t.after(()=>materialRelease())
+ f.app.materials.read=async(...args)=>{materialStarted();await materialBlocked;return original(...args)};const stopping=f.discover(b),stopped=assert.rejects(stopping,{code:'teloa/dependency-unavailable'});await materialEntered;f.runtime.dispose();materialRelease();await stopped;assert.equal(remote.counts.initialize,prior)
+})
+
+test('较大目录仍可选择单项授权；要求异步任务协议的工具不成为可执行候选',async t=>{
+ const f=await fixture(t),tools=Array.from({length:130},(_,i)=>applicationMcpTool('tool_'+i));tools.push({...applicationMcpTool('task_only'),execution:{taskSupport:'required'}});const a=await f.employee('大目录',tools)
+ remote.accounts.get(a.token)!.pageSize=20;await f.discover(a)
+ const candidates=await applicationGrantCandidates(pool,f.owner,a.binding.subject);assert.equal(candidates.length,130);assert.ok(!candidates.some(row=>row.operation==='task_only'));assert.ok(candidates.some(row=>row.operation==='tool_129'))
+ await f.enable(a,['tool_129']);assert.ok((await f.app.list(f.owner,{})).catalogs[0]!.tools.some(tool=>tool.name==='task_only'))
+})

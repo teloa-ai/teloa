@@ -21,14 +21,18 @@ import {createApplicationAccessHandler} from '../../harness-dsh/src/application-
 import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
 import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
 import {applicationPackage} from './fixtures/application-package.ts'
+import {createApplicationMcpRuntime} from '../../harness-dsh/src/application-mcp.ts'
+import {applicationMcpServer,applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
 // @ts-expect-error 本工作树的真实浏览器驱动。
 import {loadPlaywright,launchOptions} from '../../client/ui-workbench/tests/fixtures/load-playwright.mjs'
 
-test('浏览器配置应用、共享身份与独立员工权限，保存重试不重复创建，密钥不回显或写入本地存储',{timeout:90000},async t=>{
+for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 浏览器配置共享身份与独立授权，回执恢复、动态目录及窄屏交互',{timeout:90000},async t=>{
  useLocalContainerRuntime();const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url)),temp=await mkdtemp(join(root,'.runtime-application-access-'));t.after(()=>rm(temp,{recursive:true,force:true}))
- const container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start(),pool=new Pool({connectionString:container.getConnectionUri()});t.after(async()=>{await pool.end();await container.stop()})
+ let closeMcp=async()=>{}
+ const container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start(),pool=new Pool({connectionString:container.getConnectionUri()});t.after(async()=>{await closeMcp();await pool.end();await container.stop()})
  await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeRoleToolGrants(pool);await initializeRoleLifecycle(pool)
- const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),handler=createApplicationAccessHandler(owner,async()=>app),grants=new RoleToolGrantService(pool,identity.now,(db,actor,role,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:role.id},rules)),pack=applicationPackage({skill:false})
+ const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),mcpRuntime=createApplicationMcpRuntime(owner,async()=>app),handler=createApplicationAccessHandler(owner,async()=>app,(input,current)=>mcpRuntime.discover(input,current)),grants=new RoleToolGrantService(pool,identity.now,(db,actor,role,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:role.id},rules)),pack=applicationPackage({skill:false,mcp})
+ const remote=mcp?await applicationMcpServer():undefined;closeMcp=async()=>{mcpRuntime.dispose();await remote?.close()}
  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'浏览器验收'},manifestPath:'teloa.json',files:pack.files,references:[]})
  await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})
  const employees=[]
@@ -48,20 +52,29 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
   }catch(error){return route.fulfill({json:{ok:false,code:(error as any).code,message:(error as Error).message}})}
  })
  await page.goto('http://127.0.0.1/');assert.equal(calls.length,0)
- await page.getByRole('button',{name:'配置连接与调用身份'}).click();const panel=page.getByRole('region',{name:'应用连接与身份'});await panel.getByLabel('连接名称',{exact:true}).fill('生产日志');await panel.getByLabel('环境名称（例如生产、测试）').fill('生产');await panel.getByLabel('服务基础地址').fill('https://logs.example.com:8089')
+ await page.getByRole('button',{name:'配置连接与调用身份'}).click();const panel=page.getByRole('region',{name:'应用连接与身份'});await panel.getByLabel('连接名称',{exact:true}).fill('生产日志');await panel.getByLabel('环境名称（例如生产、测试）').fill('生产');await panel.getByLabel('服务基础地址').fill(remote?.url??'https://logs.example.com:8089');if(mcp)await panel.getByLabel('网络范围',{exact:false}).selectOption('private')
  await panel.getByRole('button',{name:'保存连接',exact:true}).click();await panel.getByRole('group',{name:'账号与密钥'}).waitFor()
- const secret='browser-private-'+randomUUID();await panel.getByLabel('身份名称',{exact:true}).fill('团队共享身份');await panel.getByLabel('上游账号标识').fill('team-account');await panel.getByLabel('新密钥',{exact:true}).fill(secret);await panel.getByRole('checkbox',{name:/我已核对/}).check();await panel.getByRole('button',{name:'保存调用身份',exact:true}).click()
+ const secret='browser-private-'+randomUUID();remote?.accounts.set(secret,{tools:[applicationMcpTool(),applicationMcpTool('read_alert')]});await panel.getByLabel('身份名称',{exact:true}).fill('团队共享身份');await panel.getByLabel('上游账号标识').fill('team-account');await panel.getByLabel('新密钥',{exact:true}).fill(secret);await panel.getByRole('checkbox',{name:/我已核对/}).check();await panel.getByRole('button',{name:'保存调用身份',exact:true}).click()
  await panel.getByRole('button',{name:'核对原请求',exact:true}).waitFor();assert.equal(await panel.getByLabel('新密钥',{exact:true}).inputValue(),'');await panel.getByRole('button',{name:'核对原请求',exact:true}).click();await panel.getByText('密钥不回显。下方填写新密钥会替换当前材料。',{exact:true}).waitFor()
  assert.equal((await app.list(owner,{})).credentials.length,1);assert.equal(responses.some(value=>value.includes(secret)),false)
- for(const employee of employees){await panel.getByLabel('使用主体',{exact:true}).selectOption(employee.id);await panel.getByLabel('采用账号',{exact:true}).selectOption({label:'团队共享身份 · team-account'});await panel.getByRole('button',{name:'保存身份绑定',exact:true}).click();await panel.getByRole('checkbox',{name:/读取（作者标注）/}).waitFor()}
+ for(const employee of employees){await panel.getByLabel('使用主体',{exact:true}).selectOption(employee.id);await panel.getByLabel('采用账号',{exact:true}).selectOption({label:'团队共享身份 · team-account'});await panel.getByRole('button',{name:'保存身份绑定',exact:true}).click();if(mcp){await panel.getByText('尚未发现当前身份的工具目录。',{exact:true}).waitFor();await panel.getByRole('button',{name:'发现或刷新此身份的工具',exact:true}).click()}await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).waitFor()}
  const view=await app.list(owner,{});assert.equal(view.bindings.length,2);assert.equal(new Set(view.bindings.map(row=>row.credentialId)).size,1)
  assert.equal((await grants.get(owner,{roleId:employees[0]!.id})).grant,null);assert.equal((await grants.get(owner,{roleId:employees[1]!.id})).grant,null)
- await panel.getByLabel('使用主体',{exact:true}).selectOption(employees[0]!.id);await panel.getByRole('checkbox',{name:/读取（作者标注）/}).check();await panel.getByLabel('执行确认',{exact:true}).selectOption('never');await panel.getByLabel(/参数允许值/).fill('{"query":["index=security"]}');await panel.getByRole('button',{name:'保存操作授权',exact:true}).click()
+ await panel.getByLabel('使用主体',{exact:true}).selectOption(employees[0]!.id);await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).check();await panel.getByLabel('执行确认',{exact:true}).selectOption('never');await panel.getByLabel(/参数允许值/).fill(mcp?'{"tenant":["security"]}':'{"query":["index=security"]}');await panel.getByRole('button',{name:'保存操作授权',exact:true}).click()
  await panel.getByRole('button',{name:'核对原请求',exact:true}).click();await panel.getByRole('button',{name:'将此连接设为后续工作的默认目标'}).waitFor()
  await panel.getByRole('button',{name:'将此连接设为后续工作的默认目标'}).click();await panel.getByText('当前默认连接：生产日志',{exact:false}).waitFor()
  const allowed=(await grants.get(owner,{roleId:employees[0]!.id})).grant;assert.equal(allowed?.rules[0]?.allowed[0]?.confirmation,'never');assert.equal((await grants.get(owner,{roleId:employees[1]!.id})).grant,null)
- await panel.getByLabel('使用主体',{exact:true}).selectOption(employees[1]!.id);assert.equal(await panel.getByRole('checkbox',{name:/读取（作者标注）/}).isChecked(),false)
+ if(remote){
+  const refresh=()=>panel.getByRole('button',{name:'发现或刷新此身份的工具',exact:true}).click()
+  remote.accounts.get(secret)!.tools.push(applicationMcpTool('new_action'));await refresh();await panel.getByRole('checkbox',{name:/new_action/}).waitFor();assert.equal(await panel.getByRole('checkbox',{name:/new_action/}).isChecked(),false);assert.equal(await panel.getByRole('checkbox',{name:/search_logs/}).isChecked(),true)
+  remote.accounts.get(secret)!.tools[0]={...applicationMcpTool(),description:'查询用途已变化'};await refresh();await panel.getByText('工具定义已变化，重新勾选才会采用当前版本。',{exact:true}).waitFor();assert.equal(await panel.getByRole('checkbox',{name:/search_logs/}).isChecked(),false)
+  const oldHash=allowed!.rules[0]!.allowed[0]!.toolHash;await panel.getByRole('checkbox',{name:/search_logs/}).check();await Promise.all([page.waitForResponse((response:any)=>response.url().endsWith('/rpc')&&response.request().postDataJSON()?.endpoint==='role-tools/change'),panel.getByRole('button',{name:'保存操作授权',exact:true}).click()]);assert.notEqual((await grants.get(owner,{roleId:employees[0]!.id})).grant!.rules[0]!.allowed[0]!.toolHash,oldHash)
+  await panel.getByLabel('使用主体',{exact:true}).selectOption(employees[1]!.id);remote.accounts.get(secret)!.tools=[];await refresh();await panel.getByText('发现成功：该身份没有可见工具。',{exact:true}).waitFor()
+  remote.accounts.get(secret)!.failList=true;await refresh();await panel.getByText('工具发现失败；旧目录暂不可调用。',{exact:true}).waitFor()
+  remote.accounts.set(secret,{tools:[applicationMcpTool()]});await refresh();await panel.getByRole('checkbox',{name:/search_logs/}).waitFor();assert.equal((await grants.get(owner,{roleId:employees[1]!.id})).grant,null)
+ }
+ await panel.getByLabel('使用主体',{exact:true}).selectOption(employees[1]!.id);assert.equal(await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).isChecked(),false)
  for(const width of [320,390,1100]){await page.setViewportSize({width,height:1000});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'布局不横向溢出：'+width)}
  assert.ok(!await page.evaluate((secret:string)=>JSON.stringify(localStorage).includes(secret)||JSON.stringify(sessionStorage).includes(secret)||document.body.innerText.includes(secret),secret));assert.deepEqual(errors,[])
- await page.setViewportSize({width:390,height:1000});await panel.getByRole('group',{name:'身份绑定与操作授权'}).scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/teloa-application-access-acceptance.png'})
+ await page.setViewportSize({width:390,height:1000});await panel.getByRole('group',{name:'身份绑定与操作授权'}).scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-application-mcp-acceptance.png':'/tmp/teloa-application-access-acceptance.png'})
 })

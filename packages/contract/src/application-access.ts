@@ -2,9 +2,10 @@ import {WorkError} from './work-error.ts'
 import {readApplicationDefinition,type ApplicationDefinition,type ApplicationOperation} from './application-definition.ts'
 import {isRecord} from './resources.ts'
 import type {TaskToolArgumentRule} from './task-tool-arguments.ts'
+import {applicationJson,readApplicationMcpCatalog,type ApplicationMcpCatalog} from './application-mcp.ts'
 
 export const applicationCallToolName='teloa_application_call'
-export const applicationAccessEndpoints=['applications/list','applications/connection','applications/credential','applications/binding','applications/default','applications/permissions'] as const
+export const applicationAccessEndpoints=['applications/list','applications/connection','applications/credential','applications/binding','applications/default','applications/permissions','applications/discover'] as const
 export type ApplicationSubject={kind:'owner'}|{kind:'employee';id:string}|{kind:'service';id:string}
 export type ApplicationConnection={id:string;version:number;libraryEntryId:string;name:string;environment:string;baseUrl:string;network:'public'|'private';state:'active'|'disabled';definition:ApplicationDefinition}
 export type ApplicationCredential={id:string;version:number;connectionId:string;name:string;upstreamSubject:string;state:'confirmed'|'pending'|'revoked';materialRevision:number;authorizationVersion:number}
@@ -12,8 +13,8 @@ export type ApplicationBinding={id:string;version:number;subject:ApplicationSubj
 export type ApplicationDefault={subject:ApplicationSubject;application:string;connectionId:string;version:number}
 export type ApplicationParameterLimits=Record<string,(string|number|boolean)[]>
 /** 与既有员工工具授权共用记录。这里只描述操作许可，绑定密钥不会生成此记录。 */
-export type ApplicationOperationGrant={application:string;connectionId:string;operation:string;parameterLimits:string;confirmation:'always'|'never'}
-export type ApplicationAccessView={connections:ApplicationConnection[];credentials:ApplicationCredential[];bindings:ApplicationBinding[];defaults:ApplicationDefault[];ownerPermissions:ApplicationOperationGrant[];ownerPermissionVersion:number}
+export type ApplicationOperationGrant={application:string;connectionId:string;operation:string;parameterLimits:string;confirmation:'always'|'never';toolHash?:string;toolRevision?:number}
+export type ApplicationAccessView={connections:ApplicationConnection[];credentials:ApplicationCredential[];bindings:ApplicationBinding[];defaults:ApplicationDefault[];ownerPermissions:ApplicationOperationGrant[];ownerPermissionVersion:number;catalogs:ApplicationMcpCatalog[]}
 const fail=()=>new WorkError('teloa/invalid-input','应用连接、身份或操作范围格式不正确。')
 export const applicationUuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 export function applicationFields(value:unknown,keys:readonly string[]):Record<string,unknown>{if(!isRecord(value)||Object.keys(value).some(key=>!keys.includes(key)))throw fail();return value}
@@ -37,23 +38,27 @@ export function readApplicationConnection(value:unknown):ApplicationConnection{
 export function readApplicationCredential(value:unknown):ApplicationCredential{const row=applicationFields(value,['id','version','connectionId','name','upstreamSubject','state','materialRevision','authorizationVersion']);if(!['confirmed','pending','revoked'].includes(String(row.state)))throw fail();return {id:applicationId(row.id),version:applicationVersion(row.version),connectionId:applicationId(row.connectionId),name:applicationText(row.name),upstreamSubject:applicationText(row.upstreamSubject),state:row.state as ApplicationCredential['state'],materialRevision:applicationVersion(row.materialRevision),authorizationVersion:applicationVersion(row.authorizationVersion)}}
 export function readApplicationBinding(value:unknown):ApplicationBinding{const row=applicationFields(value,['id','version','subject','connectionId','credentialId','state']);if(!['active','revoked'].includes(String(row.state)))throw fail();return {id:applicationId(row.id),version:applicationVersion(row.version),subject:readApplicationSubject(row.subject),connectionId:applicationId(row.connectionId),credentialId:row.credentialId===null?null:applicationId(row.credentialId),state:row.state as ApplicationBinding['state']}}
 export function readApplicationAccessView(value:unknown):ApplicationAccessView{
- const row=applicationFields(value,['connections','credentials','bindings','defaults','ownerPermissions','ownerPermissionVersion'])
+ const row=applicationFields(value,['connections','credentials','bindings','defaults','ownerPermissions','ownerPermissionVersion','catalogs'])
  for(const key of ['connections','credentials','bindings','defaults','ownerPermissions'])if(!Array.isArray(row[key]))throw fail()
  const connections=(row.connections as unknown[]).map(readApplicationConnection),credentials=(row.credentials as unknown[]).map(readApplicationCredential),bindings=(row.bindings as unknown[]).map(readApplicationBinding)
  for(const list of [connections,credentials,bindings])if(new Set(list.map(value=>value.id)).size!==list.length)throw fail()
  const defaults=(row.defaults as unknown[]).map(value=>{const d=applicationFields(value,['subject','application','connectionId','version']);return {subject:readApplicationSubject(d.subject),application:applicationText(d.application,260),connectionId:applicationId(d.connectionId),version:applicationVersion(d.version)}})
  const ownerPermissions=(row.ownerPermissions as unknown[]).map(readApplicationOperationGrant);if(ownerPermissions.length)applicationOperationGrants([applicationGrantRule(ownerPermissions)])
- return {connections,credentials,bindings,defaults,ownerPermissions,ownerPermissionVersion:applicationVersion(row.ownerPermissionVersion,true)}
+ if(row.catalogs!==undefined&&!Array.isArray(row.catalogs))throw fail()
+ const catalogs=(row.catalogs as unknown[]|undefined)?.map(readApplicationMcpCatalog)??[]
+ if(new Set(catalogs.map(row=>row.bindingId)).size!==catalogs.length)throw fail()
+ return {connections,credentials,bindings,defaults,ownerPermissions,ownerPermissionVersion:applicationVersion(row.ownerPermissionVersion,true),catalogs}
 }
 export function readApplicationParameterLimits(value:unknown):ApplicationParameterLimits{
  if(!isRecord(value)||Object.keys(value).length>100)throw fail()
  return Object.fromEntries(Object.keys(value).sort().map(key=>{const values=value[key];if(!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key)||!Array.isArray(values)||!values.length||values.length>100||values.some(item=>!['string','number','boolean'].includes(typeof item)||typeof item==='number'&&!Number.isFinite(item)||typeof item==='string'&&item.length>8192))throw fail();return [key,[...values]]}))
 }
 export function readApplicationOperationGrant(value:unknown):ApplicationOperationGrant{
- const row=applicationFields(value,['application','connectionId','operation','parameterLimits','confirmation'])
+ const row=applicationFields(value,['application','connectionId','operation','parameterLimits','confirmation','toolHash','toolRevision'])
  if(typeof row.application!=='string'||!row.application.includes('/')||typeof row.parameterLimits!=='string'||row.parameterLimits.length>32000||!['always','never'].includes(String(row.confirmation)))throw fail()
  let limits:ApplicationParameterLimits;try{limits=readApplicationParameterLimits(JSON.parse(row.parameterLimits))}catch{throw fail()}
- return {application:applicationText(row.application,260),connectionId:applicationId(row.connectionId),operation:applicationText(row.operation,64),parameterLimits:JSON.stringify(limits),confirmation:row.confirmation as ApplicationOperationGrant['confirmation']}
+ if(row.toolHash!==undefined&&(typeof row.toolHash!=='string'||!/^[a-f0-9]{64}$/.test(row.toolHash))||row.toolHash===undefined&&row.toolRevision!==undefined)throw fail()
+ return {application:applicationText(row.application,260),connectionId:applicationId(row.connectionId),operation:applicationText(row.operation,128),parameterLimits:JSON.stringify(limits),confirmation:row.confirmation as ApplicationOperationGrant['confirmation'],...(row.toolHash===undefined?{}:{toolHash:row.toolHash as string,toolRevision:applicationVersion(row.toolRevision)})}
 }
 export function applicationOperationGrants(rules:readonly TaskToolArgumentRule[]|undefined):ApplicationOperationGrant[]{
  const rule=rules?.find(row=>row.name===applicationCallToolName);if(!rule)return []
@@ -62,21 +67,21 @@ export function applicationOperationGrants(rules:readonly TaskToolArgumentRule[]
  if(new Set(keys).size!==keys.length)throw fail();return grants
 }
 export function applicationGrantRule(grants:ApplicationOperationGrant[]):TaskToolArgumentRule{return {name:applicationCallToolName,allowed:grants.map(row=>({...readApplicationOperationGrant(row)}))}}
-export function readApplicationCall(value:unknown):{application:string;operation:string;parameters:Record<string,string|number|boolean>}{
- const row=applicationFields(value,['application','operation','parameters']);applicationText(row.application,260);applicationText(row.operation,64)
+export function readApplicationCall(value:unknown):{application:string;operation:string;parameters:Record<string,unknown>}{
+ const row=applicationFields(value,['application','operation','parameters']);applicationText(row.application,260);applicationText(row.operation,128)
  let params:unknown;try{if(typeof row.parameters!=='string'||row.parameters.length>64000)throw fail();params=JSON.parse(row.parameters)}catch{throw fail()}
- if(!isRecord(params)||Object.keys(params).length>100||Object.values(params).some(v=>!['string','number','boolean'].includes(typeof v)||typeof v==='number'&&!Number.isFinite(v)))throw fail()
- return {application:row.application as string,operation:row.operation as string,parameters:params as Record<string,string|number|boolean>}
+ if(!isRecord(params)||Object.keys(params).length>100)throw fail();applicationJson(params)
+ return {application:row.application as string,operation:row.operation as string,parameters:params}
 }
 /** 这里只判本次工具许可；连接选择、有效绑定和当前撤权由运行端再核验。 */
 export function applicationCallAllowed(rules:readonly TaskToolArgumentRule[]|undefined,args:unknown):boolean{
- try{const call=readApplicationCall(args);return applicationOperationGrants(rules).some(grant=>grant.application===call.application&&grant.operation===call.operation&&Object.entries(readApplicationParameterLimits(JSON.parse(grant.parameterLimits))).every(([key,values])=>Object.hasOwn(call.parameters,key)&&values.includes(call.parameters[key]!)))}catch{return false}
+ try{const call=readApplicationCall(args);return applicationOperationGrants(rules).some(grant=>grant.application===call.application&&grant.operation===call.operation&&Object.entries(readApplicationParameterLimits(JSON.parse(grant.parameterLimits))).every(([key,values])=>Object.hasOwn(call.parameters,key)&&values.some(value=>value===call.parameters[key])))}catch{return false}
 }
-export function assertApplicationParameters(operation:ApplicationOperation,parameters:Record<string,string|number|boolean>,limits:ApplicationParameterLimits):void{
+export function assertApplicationParameters(operation:ApplicationOperation,parameters:Record<string,unknown>,limits:ApplicationParameterLimits):asserts parameters is Record<string,string|number|boolean>{
  for(const key of Object.keys(parameters))if(!operation.parameters.some(row=>row.name===key))throw fail()
  for(const parameter of operation.parameters){const value=parameters[parameter.name];if(value===undefined){if(parameter.required||Object.hasOwn(limits,parameter.name))throw fail();continue}
   if(parameter.type==='integer'?!Number.isSafeInteger(value):typeof value!==parameter.type||typeof value==='number'&&!Number.isFinite(value))throw fail()
-  if(typeof value==='string'&&(value.length>32000||/[\x00]/.test(value))||parameter.enum&&!parameter.enum.includes(value)||limits[parameter.name]&&!limits[parameter.name]!.includes(value))throw fail()
+  if(typeof value==='string'&&(value.length>32000||/[\x00]/.test(value))||parameter.enum&&!parameter.enum.some(item=>item===value)||limits[parameter.name]&&!limits[parameter.name]!.some(item=>item===value))throw fail()
  }
  if(Object.keys(limits).some(key=>!operation.parameters.some(parameter=>parameter.name===key)))throw fail()
 }

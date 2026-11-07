@@ -150,6 +150,7 @@ import {applicationAccessEndpoints,applicationGrantRule,applicationCallToolName,
 import {applicationMaterialStore} from './application-credentials.ts'
 import {createApplicationAccessHandler} from './application-access.ts'
 import {registerApplicationTool} from './application-tool.ts'
+import {createApplicationMcpRuntime} from './application-mcp.ts'
 import {createMarketContentHandler,marketContentEndpoints,encodeReceipt as encodeMarketReceipt} from './market-content.ts'
 import {createMarketCatalogHandler,marketCatalogEndpoints} from './market-catalog.ts'
 import {createCatalogEmployeeInstaller} from './catalog-employee-install.ts'
@@ -1641,7 +1642,9 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const marketCategoryHandler=createMarketCategoryHandler(owner,async()=>new MarketCategoryConfigurationService((await resources.database()).pool))
   const applicationMaterials=applicationMaterialStore(ctx.credentials)
   const applicationService=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new ApplicationAccessService(pool,new MarketContentStore(pool,identity),applicationMaterials,identity)}
-  const applicationHandler=createApplicationAccessHandler(owner,applicationService)
+  const applicationMcp=createApplicationMcpRuntime(owner,applicationService)
+  ctx.effect(()=>()=>applicationMcp.dispose())
+  const applicationHandler=createApplicationAccessHandler(owner,applicationService,(input,current)=>applicationMcp.discover(input,current))
   const marketLibraryHandler=createMarketLibraryHandler(owner,async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new MarketLibraryService(pool,new MarketContentStore(pool,identity),identity)})
   const taskHandler=createTaskHandler(owner,async()=>new TaskService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},ownerWorkAuthority),async()=>new TaskTransitions((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   async function runConversationDirectory(){
@@ -1690,7 +1693,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const appCandidates=configurable?await applicationGrantCandidates(db,owner,{kind:'employee',id:role.id}):[]
     const previousApps=appCandidates.length?(await db.query('select state,rules from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])).rows[0]:undefined
     const savedApps=previousApps?.state==='active'?applicationOperationGrants(previousApps.rules):[]
-    const apps=appCandidates.map(candidate=>savedApps.find(saved=>saved.application===candidate.application&&saved.connectionId===candidate.connectionId&&saved.operation===candidate.operation)??candidate)
+    const apps=appCandidates.map(candidate=>savedApps.find(saved=>saved.application===candidate.application&&saved.connectionId===candidate.connectionId&&saved.operation===candidate.operation&&saved.toolHash===candidate.toolHash&&saved.toolRevision===candidate.toolRevision)??candidate)
     const rules=[...(apps.length?[applicationGrantRule(apps)]:[]),
       // 只读资料的来源与版本，不读正文：超大资料不应让整个授权页读不出来。
       ...referenceToolRules(await database.service.executionKnowledgeRoleReferencesInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:role.scopes},role.scopes,role.knowledge)),
@@ -2555,7 +2558,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   })
   // 技能密钥宿主代发（规格 §5）：端口写法与 registerMarketSessionTools 同源；可见性照 role-skills-dsh.ts:20-25 与 :725-729。
   registerApplicationTool(toolRegistrationContext,{
-    owner,service:applicationService,
+    owner,service:applicationService,mcp:applicationMcp,
     caller:async(exec,args)=>{
       const session=exec.agent?.session
       if(!session||resolveSessionLineage({agents:ctx.agents},session).root.id!==session.id||isRoutingSession(session.id))throw new WorkError('teloa/forbidden','应用操作需要真实工作执行会话。')

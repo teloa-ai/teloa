@@ -32,6 +32,12 @@ test('应用只授权已绑定连接中的具体操作，不能用整工具许�
  assert.equal(unconstrainedGrantToolNames.includes(applicationCallToolName),false)
 })
 
+test('MCP 授权只采用真实候选的定义摘要和代次，同名或恢复旧定义不能沿用旧许可',()=>{
+ const grant={application:'example.apps/remote',connectionId:randomUUID(),operation:'search',parameterLimits:'{}',confirmation:'always' as const,toolHash:'a'.repeat(64),toolRevision:3},candidate=applicationGrantRule([grant])
+ validateReferenceToolRules([candidate],[candidate])
+ for(const patch of [{toolHash:'b'.repeat(64)},{toolRevision:2},{toolHash:undefined,toolRevision:undefined}])assert.throws(()=>validateReferenceToolRules([applicationGrantRule([{...grant,...patch} as typeof grant])],[candidate]),{code:'teloa/forbidden'})
+})
+
 test('文件工具只能接收真实候选的工作目录范围，不能伪造任意参数或路径授权',()=>{
  const candidates=['read','write','edit'].map(name=>({name,allowed:[],workspaceFiles:'default-workspace' as const}))
  validateReferenceToolRules(candidates,candidates)
