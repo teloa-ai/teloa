@@ -7,6 +7,7 @@ import {readRoleToolGrant} from './role-tool-grants.ts'
 import {readApplicationMcpCatalog,readApplicationMcpTool,type ApplicationMcpTool,type ApplicationMcpCatalog,type ApplicationMcpToolDefinition} from '@teloa/contract'
 import {applicationMcpCatalog,applicationMcpContext,applicationMcpContextMatches,applicationMcpGrantedTool,nextApplicationMcpTools,type ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {applicationRestrictedHttpOperation,readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
+import {applicationSkillName,applicationSkillHttpOrigin,applicationSkillHttpSecret,applicationSkillHttpMappingMatches,readApplicationSkillHttpSource,readApplicationSkillHttpMapping,type ApplicationSkillHttpSource,type ApplicationSkillHttpMapping} from '@teloa/contract'
 export type {ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 
 type Db=Pick<PoolClient,'query'>
@@ -14,7 +15,7 @@ export type ApplicationMaterial=Record<string,string>
 /** 材料只进宿主安全存储；数据库、审计及浏览器读接口只保存不可变引用。 */
 export type ApplicationMaterialStore={put:(owner:string,id:string,value:ApplicationMaterial)=>Promise<void>;read:(owner:string,id:string)=>Promise<ApplicationMaterial>}
 type StoredCredential={credential:ApplicationCredential;materialId:string}
-export type ApplicationRunBinding={connection:ApplicationConnection;bindingId:string;bindingVersion:number;credentialId:string|null;credentialAuthorizationVersion:number|null;upstreamSubject:string|null;ownerPermissionVersion:number|null;grants:ApplicationOperationGrant[];mcpTools?:ApplicationMcpTool[]}
+export type ApplicationRunBinding={connection:ApplicationConnection;bindingId:string;bindingVersion:number;credentialId:string|null;credentialAuthorizationVersion:number|null;upstreamSubject:string|null;ownerPermissionVersion:number|null;grants:ApplicationOperationGrant[];mcpTools?:ApplicationMcpTool[];skillHttpMappings?:ApplicationSkillHttpMapping[]}
 export type ApplicationConversationIdentity={messageId:string;seq:number;contextFingerprint:string}
 /** conversation 只由真实本人会话宿主构造，不能由工具参数或浏览器请求提供。 */
 export type ApplicationCaller={id:string;roleId:string|null;sessionId:string;conversation?:ApplicationConversationIdentity}
@@ -36,7 +37,7 @@ function readRunBindings(value:unknown):ApplicationRunBinding[]{
  try{
   if(!Array.isArray(value)||!value.length||value.length>128)throw corrupt()
   const rows=value.map(raw=>{
-   const row=applicationFields(raw,['connection','bindingId','bindingVersion','credentialId','credentialAuthorizationVersion','upstreamSubject','ownerPermissionVersion','grants','mcpTools']),c=readApplicationConnection(row.connection)
+   const row=applicationFields(raw,['connection','bindingId','bindingVersion','credentialId','credentialAuthorizationVersion','upstreamSubject','ownerPermissionVersion','grants','mcpTools','skillHttpMappings']),c=readApplicationConnection(row.connection)
    if(!Array.isArray(row.grants)||!row.grants.length||row.grants.length>128)throw corrupt()
    const grants=applicationOperationGrants([applicationGrantRule(row.grants.map(readApplicationOperationGrant))])
    if(grants.some(grant=>grant.connectionId!==c.id||grant.application!==applicationKey(c.definition)))throw corrupt()
@@ -44,7 +45,10 @@ function readRunBindings(value:unknown):ApplicationRunBinding[]{
    if(c.definition.authentication.kind==='none'?credentialId!==null||credentialAuthorizationVersion!==null||upstreamSubject!==null:credentialId===null||credentialAuthorizationVersion===null||upstreamSubject===null)throw corrupt()
    const mcpTools=row.mcpTools===undefined?undefined:Array.isArray(row.mcpTools)?row.mcpTools.map(readApplicationMcpTool):undefined
    if(c.definition.capabilities.kind==='mcp'&&(!mcpTools||mcpTools.length!==grants.length||grants.some(grant=>!mcpTools.some(tool=>tool.name===grant.operation&&tool.hash===grant.toolHash&&tool.revision===grant.toolRevision))))throw corrupt()
-   return {...(mcpTools?{mcpTools}:{}),connection:c,bindingId:applicationId(row.bindingId),bindingVersion:applicationVersion(row.bindingVersion),credentialId,credentialAuthorizationVersion,upstreamSubject,ownerPermissionVersion:row.ownerPermissionVersion===null?null:applicationVersion(row.ownerPermissionVersion),grants}
+   if(row.skillHttpMappings!==undefined&&(!Array.isArray(row.skillHttpMappings)||row.skillHttpMappings.length>128))throw corrupt()
+   const skillHttpMappings=(row.skillHttpMappings as unknown[]|undefined)?.map(readApplicationSkillHttpMapping)
+   if(skillHttpMappings?.some(mapping=>mapping.connectionId!==c.id||mapping.application!==applicationKey(c.definition)))throw corrupt()
+   return {...(mcpTools?{mcpTools}:{}),...(skillHttpMappings?{skillHttpMappings}:{}),connection:c,bindingId:applicationId(row.bindingId),bindingVersion:applicationVersion(row.bindingVersion),credentialId,credentialAuthorizationVersion,upstreamSubject,ownerPermissionVersion:row.ownerPermissionVersion===null?null:applicationVersion(row.ownerPermissionVersion),grants}
   })
   if(new Set(rows.map(row=>applicationKey(row.connection.definition))).size!==rows.length)throw corrupt()
   return rows
@@ -62,6 +66,7 @@ export async function initializeApplicationAccess(pool:Pool):Promise<void>{await
  create table if not exists teloa_application_mcp_catalogs(owner_id text not null,binding_id uuid not null,value jsonb not null,primary key(owner_id,binding_id));
  create table if not exists teloa_application_call_audit(owner_id text not null,id uuid not null,run_id uuid not null,connection_id uuid not null,credential_id uuid,material_revision integer,operation text not null,outcome text not null,created_at timestamptz not null,request_hash text not null,result text,primary key(owner_id,id));
  alter table teloa_application_call_audit add column if not exists request_metadata jsonb;
+ create table if not exists teloa_application_skill_http_mappings(owner_id text not null,id uuid not null,subject_key text not null,skill text not null,origin text not null,connection_id uuid not null,value jsonb not null,primary key(owner_id,id),unique(owner_id,subject_key,skill,origin),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
  `)}
 
 async function connection(db:Db,owner:string,id:string,lock=false):Promise<ApplicationConnection>{
@@ -145,6 +150,59 @@ export class ApplicationAccessService{
   const catalogs=(await db.query('select value from teloa_application_mcp_catalogs where owner_id=$1 order by binding_id',[owner])).rows.map(row=>json(row,readApplicationMcpCatalog))
   return {connections,credentials,bindings,defaults,catalogs,ownerPermissions,ownerPermissionVersion:permissions?applicationVersion(permissions.version):0}
  })}
+ async skillHttpMappings(owner:string,subject:ApplicationSubject,skill:string):Promise<ApplicationSkillHttpMapping[]>{
+  subject=readApplicationSubject(subject);skill=applicationSkillName(skill)
+  return this.tx(owner,async db=>{await subjectExists(db,owner,subject);return (await db.query('select value from teloa_application_skill_http_mappings where owner_id=$1 and subject_key=$2 and skill=$3 order by origin',[owner,applicationSubjectKey(subject),skill])).rows.map(row=>json(row,readApplicationSkillHttpMapping))})
+ }
+ async saveSkillHttpMapping(owner:string,input:unknown,source:ApplicationSkillHttpSource,assertCurrent=()=>{}):Promise<ApplicationSkillHttpMapping>{
+  source=readApplicationSkillHttpSource(source)
+  const row=applicationFields(input,['requestId','expectedVersion','subject','connectionId','origin','state']),subject=readApplicationSubject(row.subject),connectionId=applicationId(row.connectionId),origin=applicationSkillHttpOrigin(row.origin),version=applicationVersion(row.expectedVersion,true)
+  if(row.state!=='active'&&row.state!=='revoked')throw forbidden()
+  const state=row.state
+  return this.change(owner,'skill-http/map',{...row,source},async db=>{
+   await subjectExists(db,owner,subject,state==='active');const c=await connection(db,owner,connectionId,true)
+   if(state==='active'){if(c.state!=='active')throw unavailable();applicationSkillHttpSecret(c,source,origin)}
+   const previous=(await db.query('select value from teloa_application_skill_http_mappings where owner_id=$1 and subject_key=$2 and skill=$3 and origin=$4 for update',[owner,applicationSubjectKey(subject),source.skill,origin])).rows[0],prior=previous?json(previous,readApplicationSkillHttpMapping):undefined
+   if((prior?.version??0)!==version||!prior&&state==='revoked')throw new WorkError('teloa/version-conflict','旧技能关联已变化，请重新读取。')
+   const count=Number((await db.query("select count(*) n from teloa_application_skill_http_mappings where owner_id=$1 and subject_key=$2 and connection_id=$3 and value->>'state'='active'",[owner,applicationSubjectKey(subject),c.id])).rows[0].n)
+   if(state==='active'&&(prior?.state!=='active'||prior.connectionId!==c.id)&&count>=128)throw new WorkError('teloa/conflict','此主体在该连接的旧技能关联超过上限。')
+   const value=readApplicationSkillHttpMapping({id:prior?.id??this.identity.id(),version:version+1,subject,skill:source.skill,installationId:source.installationId,bundleHash:source.bundleHash,declarationHash:source.declarationHash,origin,connectionId,application:applicationKey(c.definition),state})
+   await db.query('insert into teloa_application_skill_http_mappings values($1,$2,$3,$4,$5,$6,$7) on conflict(owner_id,id) do update set connection_id=excluded.connection_id,value=excluded.value',[owner,value.id,applicationSubjectKey(subject),source.skill,origin,connectionId,JSON.stringify(value)]);return value
+  },assertCurrent)
+ }
+ async revokeSkillHttpMapping(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationSkillHttpMapping>{
+  const row=applicationFields(input,['requestId','id','expectedVersion']),id=applicationId(row.id),version=applicationVersion(row.expectedVersion)
+  return this.change(owner,'skill-http/revoke',row,async db=>{
+   const stored=(await db.query('select value from teloa_application_skill_http_mappings where owner_id=$1 and id=$2 for update',[owner,id])).rows[0]
+   if(!stored)throw forbidden();const prior=json(stored,readApplicationSkillHttpMapping)
+   if(prior.version!==version)throw new WorkError('teloa/version-conflict','旧技能关联已变化，请重新读取。')
+   const value=readApplicationSkillHttpMapping({...prior,version:version+1,state:'revoked'})
+   await db.query('update teloa_application_skill_http_mappings set value=$3 where owner_id=$1 and id=$2',[owner,id,JSON.stringify(value)]);return value
+  },assertCurrent)
+ }
+ async importSkillHttpCredential(owner:string,input:unknown,source:ApplicationSkillHttpSource,readValue:(envVarName:string)=>Promise<string>,assertCurrent=()=>{}):Promise<ApplicationCredential>{
+  source=readApplicationSkillHttpSource(source)
+  const row=applicationFields(input,['requestId','connectionId','origin','name','upstreamSubject','accountConfirmed']),connectionId=applicationId(row.connectionId),origin=applicationSkillHttpOrigin(row.origin),name=applicationText(row.name),upstreamSubject=applicationText(row.upstreamSubject),materialId=applicationId(row.requestId)
+  if(typeof row.accountConfirmed!=='boolean')throw forbidden()
+  return this.change(owner,'skill-http/import-key',{...row,source},async db=>{
+   const c=await connection(db,owner,connectionId,true),secret=applicationSkillHttpSecret(c,source,origin),value=await readValue(secret.envVarName)
+   assertCurrent();const material=readApplicationMaterial(c.definition.authentication.kind==='bearer'?{token:value}:{key:value});validateApplicationMaterial(c,material);await this.materials.put(owner,materialId,material)
+   const credential=readApplicationCredential({id:this.identity.id(),version:1,connectionId,name,upstreamSubject,state:row.accountConfirmed?'confirmed':'pending',materialRevision:1,authorizationVersion:1})
+   await db.query('insert into teloa_application_credentials values($1,$2,$3,$4,$5)',[owner,credential.id,1,connectionId,JSON.stringify({credential,materialId})]);return credential
+  },assertCurrent)
+ }
+ async resolveSkillHttpMapping(owner:string,run:ApplicationCaller,source:ApplicationSkillHttpSource,origin:string):Promise<{mapping:ApplicationSkillHttpMapping;connection:ApplicationConnection;grant:ApplicationOperationGrant}>{
+  source=readApplicationSkillHttpSource(source);origin=applicationSkillHttpOrigin(origin)
+  return this.tx(owner,async db=>{
+   const row=(await db.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[owner,run.id])).rows[0]
+   const candidates=row?readRunBindings(row.value).flatMap(binding=>(binding.skillHttpMappings??[]).filter(mapping=>mapping.skill===source.skill&&mapping.origin===origin)):[]
+   if(candidates.length!==1)throw new WorkError('teloa/dependency-unavailable','旧技能尚未关联到本次工作的应用身份，请在应用详情配置关联与操作权限后重新开始工作。',{reason:'skill-http-mapping-required'})
+   const mapping=candidates[0]!,identity=await this.runIdentity(db,owner,run,mapping.application),current=(await db.query('select value from teloa_application_skill_http_mappings where owner_id=$1 and id=$2',[owner,mapping.id])).rows[0]
+   if(!current||!isDeepStrictEqual(json(current,readApplicationSkillHttpMapping),mapping)||!applicationSkillHttpMappingMatches(mapping,source,identity.subject,identity.c))throw new WorkError('teloa/version-conflict','旧技能来源或应用关联已变化，请重新核对并准备工作。')
+   const grant=identity.fixed.grants.find(grant=>grant.operation===applicationRestrictedHttpOperation&&grant.httpScope!==undefined);if(!grant)throw unavailable()
+   applicationSkillHttpSecret(identity.c,source,origin);return {mapping,connection:identity.c,grant}
+  })
+ }
  async saveConnection(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationConnection>{
   const row=applicationFields(input,['requestId','id','expectedVersion','libraryEntryId','name','environment','baseUrl','network','state']),id=row.id===undefined?this.identity.id():applicationId(row.id),version=applicationVersion(row.expectedVersion,true),entryId=applicationId(row.libraryEntryId)
   if(row.network!=='public'&&row.network!=='private'||row.state!=='active'&&row.state!=='disabled')throw new WorkError('teloa/invalid-input','连接网络和状态不正确。')
@@ -367,5 +425,7 @@ async function prepareApplicationBinding(db:Db,owner:string,subject:ApplicationS
   if(!applicationExecutionSupported(c))throw unavailable()
   const mcpTools=c.definition.capabilities.kind==='mcp'?[] as ApplicationMcpTool[]:undefined,catalog=mcpTools?await applicationMcpCatalog(db,owner,executionIdentity(c,identity)):null
   for(const grant of allowed)if(mcpTools){if(grant.httpScope!==undefined)throw forbidden();mcpTools.push(applicationMcpGrantedTool(catalog,grant))}else validateHttpGrant(c,grant)
-  return {connection:c,bindingId:identity.binding.id,bindingVersion:identity.binding.version,credentialId:identity.binding.credentialId,credentialAuthorizationVersion:identity.credential?.credential.authorizationVersion??null,upstreamSubject:identity.credential?.credential.upstreamSubject??null,ownerPermissionVersion,grants:allowed,...(mcpTools?{mcpTools}:{})}
+  const skillHttpMappings=(await db.query("select value from teloa_application_skill_http_mappings where owner_id=$1 and subject_key=$2 and connection_id=$3 and value->>'state'='active' order by id",[owner,applicationSubjectKey(subject),c.id])).rows.map(row=>json(row,readApplicationSkillHttpMapping))
+  if(skillHttpMappings.length>128)throw corrupt()
+  return {connection:c,bindingId:identity.binding.id,bindingVersion:identity.binding.version,credentialId:identity.binding.credentialId,credentialAuthorizationVersion:identity.credential?.credential.authorizationVersion??null,upstreamSubject:identity.credential?.credential.upstreamSubject??null,ownerPermissionVersion,grants:allowed,skillHttpMappings,...(mcpTools?{mcpTools}:{})}
 }

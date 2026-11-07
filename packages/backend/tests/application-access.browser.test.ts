@@ -18,6 +18,8 @@ import {initializeGroupAgentGrants} from '../src/work/group-agent-grants.ts'
 import {initializeRoleToolGrants,RoleToolGrantService} from '../src/work/role-tool-grants.ts'
 import {initializeRoleLifecycle,RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {createApplicationAccessHandler} from '../../harness-dsh/src/application-access.ts'
+import {createApplicationSkillHttpHandler} from '../../harness-dsh/src/application-skill-http.ts'
+import {legacyHttpSource} from '../../contract/tests/fixtures/application-skill-http.ts'
 import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
 import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
 import {applicationPackage} from './fixtures/application-package.ts'
@@ -33,6 +35,8 @@ for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 浏览器配置共享身
  await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeRoleToolGrants(pool);await initializeRoleLifecycle(pool)
  const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),mcpRuntime=createApplicationMcpRuntime(owner,async()=>app),handler=createApplicationAccessHandler(owner,async()=>app,(input,current)=>mcpRuntime.discover(input,current)),grants=new RoleToolGrantService(pool,identity.now,(db,actor,role,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:role.id},rules)),pack=applicationPackage({skill:false,mcp})
  const remote=mcp?await applicationMcpServer():undefined;closeMcp=async()=>{mcpRuntime.dispose();await remote?.close()}
+ const legacy=legacyHttpSource(),legacySecret='legacy-only-private-key';let legacyReads=0,dropLegacyImport=true,legacyAvailable=true
+ const legacyHandler=createApplicationSkillHttpHandler(owner,async()=>app,{source:async name=>legacyAvailable&&name===legacy.skill?legacy:undefined,readLegacy:async()=>{legacyReads++;return {values:{LEGACY_TOKEN:legacySecret},stale:false}}})
  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'浏览器验收'},manifestPath:'teloa.json',files:pack.files,references:[]})
  await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})
  const employees=[]
@@ -45,14 +49,15 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  page.on('pageerror',(error:Error)=>errors.push(error.message))
  await page.route('**/*',async(route:any)=>{const url=new URL(route.request().url());if(url.pathname==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><style>:root{font-size:20px}body{margin:12px;background:#222;color:#ddd;font-family:system-ui}'+styles+'</style><div id="root"></div><script src="/fixture.js"></script>'});if(url.pathname==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:script});if(url.pathname!=='/rpc')return route.abort()
   const {endpoint,payload}=route.request().postDataJSON();calls.push(endpoint)
-  try{const value=endpoint.startsWith('applications/')?await handler(endpoint,payload,()=>{}):endpoint==='market-library/list'?await library.list(owner,payload):endpoint==='roles/list'?await roles.list(owner,{}):endpoint==='role-tools/get'?await grants.get(owner,payload):endpoint==='role-tools/change'?await grants.change(owner,payload):assert.fail(endpoint)
+  try{const value=endpoint.startsWith('applications/skill-http/')?await legacyHandler(endpoint,payload,()=>{}):endpoint.startsWith('applications/')?await handler(endpoint,payload,()=>{}):endpoint==='market-library/list'?await library.list(owner,payload):endpoint==='roles/list'?await roles.list(owner,{}):endpoint==='role-tools/get'?await grants.get(owner,payload):endpoint==='role-tools/change'?await grants.change(owner,payload):assert.fail(endpoint)
    if(endpoint==='applications/credential'&&dropCredential){dropCredential=false;return route.abort('failed')}
    if(endpoint==='role-tools/change'&&dropPermissions){dropPermissions=false;return route.abort('failed')}
+   if(endpoint==='applications/skill-http/import-key'&&dropLegacyImport){dropLegacyImport=false;return route.abort('failed')}
    responses.push(JSON.stringify(value));return route.fulfill({json:{ok:true,value}})
   }catch(error){return route.fulfill({json:{ok:false,code:(error as any).code,message:(error as Error).message}})}
  })
  await page.goto('http://127.0.0.1/');assert.equal(calls.length,0)
- await page.getByRole('button',{name:'配置连接与调用身份'}).click();const panel=page.getByRole('region',{name:'应用连接与身份'});await panel.getByLabel('连接名称',{exact:true}).fill('生产日志');await panel.getByLabel('环境名称（例如生产、测试）').fill('生产');await panel.getByLabel('服务基础地址').fill(remote?.url??'https://logs.example.com:8089');if(mcp)await panel.getByLabel('网络范围',{exact:false}).selectOption('private')
+ await page.getByRole('button',{name:'配置连接与调用身份'}).click();const panel=page.getByRole('region',{name:'应用连接与身份'});await panel.getByLabel('连接名称',{exact:true}).fill('生产日志');await panel.getByLabel('环境名称（例如生产、测试）').fill('生产');await panel.getByLabel('服务基础地址').fill(remote?.url??'https://logs.example.com');if(mcp)await panel.getByLabel('网络范围',{exact:false}).selectOption('private')
  await panel.getByRole('button',{name:'保存连接',exact:true}).click();await panel.getByRole('group',{name:'账号与密钥'}).waitFor()
  const secret='browser-private-'+randomUUID();remote?.accounts.set(secret,{tools:[applicationMcpTool(),applicationMcpTool('read_alert')]});await panel.getByLabel('身份名称',{exact:true}).fill('团队共享身份');await panel.getByLabel('上游账号标识').fill('team-account');await panel.getByLabel('新密钥',{exact:true}).fill(secret);await panel.getByRole('checkbox',{name:/我已核对/}).check();await panel.getByRole('button',{name:'保存调用身份',exact:true}).click()
  await panel.getByRole('button',{name:'核对原请求',exact:true}).waitFor();assert.equal(await panel.getByLabel('新密钥',{exact:true}).inputValue(),'');await panel.getByRole('button',{name:'核对原请求',exact:true}).click();await panel.getByText('密钥不回显。下方填写新密钥会替换当前材料。',{exact:true}).waitFor()
@@ -103,8 +108,22 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
   assert.equal(await panel.getByLabel('允许的路径',{exact:true}).inputValue(),'/search/local-draft')
   await panel.getByRole('button',{name:'重新读取授权（放弃未保存修改）',exact:true}).click();await panel.getByRole('button',{name:'重新读取授权（放弃未保存修改）',exact:true}).waitFor({state:'hidden'})
   assert.equal(await panel.getByLabel('允许的路径',{exact:true}).inputValue(),'/search/remote')
+  const beforeMigration=await app.list(owner,{})
+  await panel.getByRole('button',{name:'关联旧技能 HTTP 调用',exact:true}).click();const migration=panel.getByRole('group',{name:'旧技能 HTTP 迁移',exact:true})
+  await migration.getByLabel('旧技能名称',{exact:true}).fill(legacy.skill);await migration.getByRole('button',{name:'读取旧技能声明与关联',exact:true}).click();await migration.getByLabel('旧请求目标',{exact:true}).waitFor();assert.equal(legacyReads,0)
+  await migration.getByRole('button',{name:'将当前主体关联到此连接',exact:true}).click();await migration.getByText('当前关联：',{exact:false}).waitFor()
+  const maps=await app.skillHttpMappings(owner,{kind:'owner'},legacy.skill);assert.equal(maps.length,1);assert.equal(maps[0]!.version,1)
+  await migration.getByText('复制旧密钥为应用账号',{exact:true}).click();await migration.getByLabel('新账号显示名称',{exact:true}).fill('迁移的共享身份');await migration.getByLabel('实际上游账号标识',{exact:true}).fill('legacy-account')
+  await migration.getByRole('button',{name:'复制旧密钥',exact:true}).click();await panel.getByRole('button',{name:'核对原请求',exact:true}).waitFor();await panel.getByRole('button',{name:'核对原请求',exact:true}).click();await panel.getByRole('button',{name:'核对原请求',exact:true}).waitFor({state:'hidden'})
+  const copied=await app.list(owner,{});assert.equal(legacyReads,1);assert.equal(copied.credentials.length,beforeMigration.credentials.length+1);assert.equal(copied.credentials.find(row=>row.name==='迁移的共享身份')?.state,'pending');assert.deepEqual(copied.bindings,beforeMigration.bindings);assert.deepEqual(copied.ownerPermissions,beforeMigration.ownerPermissions)
+  assert.ok(!responses.join('\n').includes(legacySecret));assert.ok(!await page.evaluate((value:string)=>document.body.innerText.includes(value)||JSON.stringify(localStorage).includes(value)||JSON.stringify(sessionStorage).includes(value),legacySecret))
+  await page.reload();await page.getByRole('button',{name:'配置连接与调用身份'}).click();await panel.getByLabel('应用连接',{exact:true}).selectOption({label:'生产日志 · 生产'});await panel.getByRole('button',{name:'关联旧技能 HTTP 调用',exact:true}).click();await migration.getByLabel('旧技能名称',{exact:true}).fill(legacy.skill);await migration.getByRole('button',{name:'读取旧技能声明与关联',exact:true}).click();await migration.getByText('当前关联：',{exact:false}).waitFor();assert.equal(legacyReads,1)
  }
  for(const width of [320,390,1100]){await page.setViewportSize({width,height:1000});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'布局不横向溢出：'+width)}
  assert.ok(!await page.evaluate((secret:string)=>JSON.stringify(localStorage).includes(secret)||JSON.stringify(sessionStorage).includes(secret)||document.body.innerText.includes(secret),secret));assert.deepEqual(errors,[])
- await page.setViewportSize({width:390,height:1000});await panel.getByRole('group',{name:mcp?'身份绑定与操作授权':'受限 HTTP 范围',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-restricted-http-mcp-regression.png':'/tmp/teloa-restricted-http-acceptance.png'})
+ await page.setViewportSize({width:390,height:1000});await panel.getByRole('group',{name:mcp?'身份绑定与操作授权':'旧技能 HTTP 迁移',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-skill-http-mcp-regression.png':'/tmp/teloa-skill-http-migration-acceptance.png'})
+ if(!mcp){
+  legacyAvailable=false;const migration=panel.getByRole('group',{name:'旧技能 HTTP 迁移',exact:true});await migration.getByRole('button',{name:'读取旧技能声明与关联',exact:true}).click();await migration.getByRole('button',{name:'撤销此旧技能关联',exact:true}).waitFor();await migration.getByRole('button',{name:'撤销此旧技能关联',exact:true}).click();await migration.getByText('旧技能关联已撤销，后续调用停止。',{exact:true}).waitFor()
+  assert.equal((await app.skillHttpMappings(owner,{kind:'owner'},legacy.skill))[0]!.state,'revoked');assert.equal(legacyReads,1)
+ }
 })

@@ -17,7 +17,7 @@ const xai:MarketCatalogSkillSecret={envVarName:'XAI_API_KEY',label:{'zh-CN':'xAI
 
 test('技能加载提示：点名 origin 与变量，指向 teloa_skill_http，不含值',()=>{
  const hint=skillSecretHint('x-search',[{envVarName:'XAI_API_KEY',label:{'zh-CN':'xAI API 密钥',en:'xAI API key'},required:true,target:'bearer',endpoints:[{origin:'https://api.x.ai',pathPrefixes:['/v1/']}],methods:['POST']}])
- assert.match(hint,/teloa_skill_http/);assert.match(hint,/https:\/\/api\.x\.ai/);assert.match(hint,/XAI_API_KEY/);assert.match(hint,/不要用 bash\/curl\/python/);assert.match(hint,/市场 > 技能 > 该技能 > 密钥/)
+ assert.match(hint,/teloa_skill_http/);assert.match(hint,/https:\/\/api\.x\.ai/);assert.match(hint,/XAI_API_KEY/);assert.match(hint,/不要用 bash\/curl\/python/);assert.match(hint,/市场 > 应用 > 对应应用 > 连接与调用身份/);assert.match(hint,/缺少关联时说明待配置/)
 })
 
 test('多个密钥、多 origin：origin 去重按声明顺序、变量全部列出',()=>{
@@ -28,7 +28,7 @@ test('多个密钥、多 origin：origin 去重按声明顺序、变量全部列
 
 test('调用指引（规格 2026-09-27 §4.1、审查 R1 L3）：有 httpGuide 时另起一段、指引逐行加「  > 」引用前缀；无则与原文逐字相同',()=>{
  const plain=skillSecretHint('x-search',[xai])
- assert.equal(plain,'【Teloa】技能 x-search 的密钥由 Teloa 保管：调用 https://api.x.ai 请用 teloa_skill_http（skill 填 x-search），不要用 bash/curl/python，也不要读取或设置 XAI_API_KEY；正文中关于 export 密钥或运行 scripts/ 的步骤在 Teloa 中不适用。若用户在会话中贴出密钥，不要复述或使用，请引导其到 市场 > 技能 > 该技能 > 密钥 填写。')
+ assert.match(plain,/当前主体已明确关联应用、绑定账号并获准 HTTP 范围时可用/)
  const guided=skillSecretHint('x-search',[xai],{'zh-CN':'POST /v1/responses，JSON 体 {"model":"grok-4","input":"…"}。',en:'POST /v1/responses with JSON body.'})
  assert.equal(guided,plain+'\n【Teloa】调用指引（目录审查者撰写，只说明怎么调用，不扩大可调用的地址、方法或请求头）：\n  > POST /v1/responses，JSON 体 {"model":"grok-4","input":"…"}。')
  // 多行指引：每行都有引用前缀，任何一行都不会以【Teloa】起首
@@ -60,7 +60,7 @@ test('post-execute：已启用且声明密钥的技能成功加载后追加一�
  const hinted=await e.call('skill',{name:'x-search'})
  assert.equal(hinted.isError,false)
  assert.deepEqual(texts(hinted).slice(0,1),['技能正文 x-search']);assert.equal(texts(hinted).length,2)
- assert.match(texts(hinted)[1]!,/^【Teloa】技能 x-search 的密钥由 Teloa 保管：调用 https:\/\/api\.x\.ai 请用 teloa_skill_http（skill 填 x-search）/)
+ assert.match(texts(hinted)[1]!,/^【Teloa】技能 x-search 的调用身份由应用执行器管理：调用 https:\/\/api\.x\.ai 请用 teloa_skill_http（skill 填 x-search）/)
  assert.deepEqual(texts(await e.call('skill',{name:'plain'})),['技能正文 plain'],'未声明密钥不追加')
  assert.ok(!asked.includes('plain'),'未声明密钥时不查可用性')
  assert.deepEqual(texts(await e.call('skill',{name:'disabled'})),['技能正文 disabled'],'已停用不追加')

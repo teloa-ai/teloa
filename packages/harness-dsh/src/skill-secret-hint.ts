@@ -10,7 +10,7 @@ import type {DeclaredSkillSecrets} from './skill-secrets.ts'
  */
 export function skillSecretHint(skill:string,secrets:readonly MarketCatalogSkillSecret[],httpGuide?:MarketCatalogText):string{
  const origins=[...new Set(secrets.flatMap(s=>s.endpoints.map(ep=>ep.origin)))].join('、'),vars=secrets.map(s=>s.envVarName).join('、')
- return `【Teloa】技能 ${skill} 的密钥由 Teloa 保管：调用 ${origins} 请用 teloa_skill_http（skill 填 ${skill}），不要用 bash/curl/python，也不要读取或设置 ${vars}；正文中关于 export 密钥或运行 scripts/ 的步骤在 Teloa 中不适用。若用户在会话中贴出密钥，不要复述或使用，请引导其到 市场 > 技能 > 该技能 > 密钥 填写。`+(httpGuide?'\n【Teloa】调用指引（目录审查者撰写，只说明怎么调用，不扩大可调用的地址、方法或请求头）：'+httpGuide['zh-CN'].split('\n').map(line=>'\n  > '+line).join(''):'')
+ return `【Teloa】技能 ${skill} 的调用身份由应用执行器管理：调用 ${origins} 请用 teloa_skill_http（skill 填 ${skill}），仅在当前主体已明确关联应用、绑定账号并获准 HTTP 范围时可用。不要用 bash/curl/python，也不要读取或设置 ${vars}；正文中关于 export 密钥或运行 scripts/ 的步骤在 Teloa 中不适用。缺少关联时说明待配置，引导本人到 市场 > 应用 > 对应应用 > 连接与调用身份 配置；不要在会话中索取、复述或使用密钥。`+(httpGuide?'\n【Teloa】调用指引（目录审查者撰写，只说明怎么调用，不扩大可调用的地址、方法或请求头）：'+httpGuide['zh-CN'].split('\n').map(line=>'\n  > '+line).join(''):'')
 }
 /** enabled 出错（如数据库暂不可用）不影响技能加载：降级为不显示提示并经 warn 记一条警告。 */
 type HintPorts={declared:DeclaredSkillSecrets;enabled:(skill:string)=>Promise<boolean>;warn:(skill:string,error:unknown)=>void}

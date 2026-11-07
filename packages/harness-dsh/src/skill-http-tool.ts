@@ -61,7 +61,8 @@ const allowedTypes=new Set(['text/plain','text/html','text/csv','text/markdown',
 const vendorJson=/^application\/[a-z0-9.-]{1,50}\+json$/
 const readableContentType=(raw:string)=>{const mime=raw.split(';')[0]!.trim().toLowerCase();return allowedTypes.has(mime)?mime:vendorJson.test(mime)?'application/json':undefined}
 const maxBody=256*1024,readMargin=16*1024,timeoutMs=30_000,maxRedirects=3
-type Input={skill:string;method:Method;url:URL;headers:Record<string,string>;body?:string}
+export type SkillHttpInput={skill:string;method:Method;url:URL;headers:Record<string,string>;body?:string}
+type Input=SkillHttpInput
 function readInput(args:unknown):Input{
  const keys=['skill','method','url','headers','body']
  if(!isRecord(args)||Object.keys(args).some(key=>!keys.includes(key)))throw invalid('teloa_skill_http 参数只允许 skill、method、url、headers、body。')
@@ -95,6 +96,18 @@ function matchEndpoint(secrets:readonly MarketCatalogSkillSecret[],url:URL):{app
  return {applicable,pathPrefix:prefixes.find(prefix=>skillSecretPathAllowed(url.pathname,[prefix]))??'/'}
 }
 const hasQueryParam=(url:URL,name:string)=>{const target=name.toLowerCase();for(const key of url.searchParams.keys())if(key.toLowerCase()===target)return true;return false}
+/** 新应用兼容入口继续执行原技能声明的地址、方法与请求头限制，不读取旧密钥。 */
+export function readDeclaredSkillHttpInput(args:unknown,secrets:readonly MarketCatalogSkillSecret[]):SkillHttpInput{
+ const input=readInput(args),matched=matchEndpoint(secrets,input.url)
+ if(!matched)throw forbidden('请求地址不在旧技能声明中。')
+ if(matched.applicable.some(secret=>!secret.methods.includes(input.method)))throw forbidden('请求方法不在旧技能声明中。')
+ const permitted=new Set([...baseHeaders,...matched.applicable.flatMap(secret=>secret.allowHeaders??[])].map(normalizedHeaderName))
+ for(const name of Object.keys(input.headers))if(!permitted.has(normalizedHeaderName(name))||isForbiddenModelHeader(name))throw forbidden('请求头不在旧技能声明中。')
+ for(const secret of matched.applicable){
+  if(secret.target==='header'&&Object.keys(input.headers).some(name=>normalizedHeaderName(name)===normalizedHeaderName(secret.name!))||secret.target==='query'&&hasQueryParam(input.url,secret.name!))throw forbidden('认证字段只能由应用执行器注入。')
+ }
+ return input
+}
 /** 读到 maxBody+余量（留给跨边界脱敏）；异常、中止或超限一律取消读取并释放连接。回原始字节，解码另行处理。 */
 export async function readCapped(response:Response):Promise<{data:Buffer;over:boolean;bytes:number}>{
  const reader=response.body?.getReader()

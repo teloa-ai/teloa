@@ -133,7 +133,7 @@ import {ConversationWorkService,WorkFactsService,workRequestChildId} from '@telo
 import {registerIndustryPlanTools} from './industry-plan-tools.ts'
 import {registerSkillInstallTools} from './skill-install-tools.ts'
 import {registerMarketSessionTools} from './market-session-tools.ts'
-import {createSkillHttpAuthorizer,createSkillRateLimiter,registerSkillHttpTool,type SkillHttpAuditEvent} from './skill-http-tool.ts'
+import {createSkillHttpAuthorizer,type SkillHttpAuditEvent} from './skill-http-tool.ts'
 import {registerSkillSecretHint} from './skill-secret-hint.ts'
 import {hasActiveUserInstruction} from './conversation-mutation.ts'
 import {registerMarketReviewTools} from './market-review-tools.ts'
@@ -150,8 +150,11 @@ import {applicationAccessEndpoints,applicationGrantRule,applicationCallToolName,
 import {applicationMaterialStore} from './application-credentials.ts'
 import {createApplicationAccessHandler} from './application-access.ts'
 import {registerApplicationTool} from './application-tool.ts'
+import type {ToolExecution} from '@deepseek-ai/dsh-tools'
 import {createOwnerApplicationCaller,registerApplicationConversationTools} from './application-conversation.ts'
 import {createApplicationMcpRuntime} from './application-mcp.ts'
+import {createApplicationSkillHttpHandler,registerSkillHttpApplicationTool} from './application-skill-http.ts'
+import {applicationSkillHttpEndpoints,readApplicationSkillHttpSource,industryUpdateCanonical} from '@teloa/contract'
 import {createMarketContentHandler,marketContentEndpoints,encodeReceipt as encodeMarketReceipt} from './market-content.ts'
 import {createMarketCatalogHandler,marketCatalogEndpoints} from './market-catalog.ts'
 import {createCatalogEmployeeInstaller} from './catalog-employee-install.ts'
@@ -1646,6 +1649,17 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const applicationMcp=createApplicationMcpRuntime(owner,applicationService)
   ctx.effect(()=>()=>applicationMcp.dispose())
   const applicationHandler=createApplicationAccessHandler(owner,applicationService,(input,current)=>applicationMcp.discover(input,current))
+  const legacySkillSource=async(name:string)=>{
+    const selected=await selectedManagedSkill(name),declaration=await declaredSkillSecrets(name)
+    if(!selected||!declaration)return undefined
+    const db=await(await resources.database()).pool.connect()
+    try{
+      const current=await selectedManagedSkill(name,db);if(current?.installationId!==selected.installationId)return undefined
+      const installation=await readInstalledSkillInstallation(db,owner,selected.installationId)
+      return readApplicationSkillHttpSource({skill:name,installationId:installation.id,bundleHash:installation.bundleHash,declarationHash:createHash('sha256').update(industryUpdateCanonical(declaration)).digest('hex'),secrets:declaration.secrets,...(declaration.group?{group:declaration.group.id}:{})})
+    }finally{db.release()}
+  }
+  const applicationSkillHttpHandler=createApplicationSkillHttpHandler(owner,applicationService,{source:legacySkillSource,readLegacy:name=>skillSecretStore.readForUse(name)})
   const marketLibraryHandler=createMarketLibraryHandler(owner,async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new MarketLibraryService(pool,new MarketContentStore(pool,identity),identity)})
   const taskHandler=createTaskHandler(owner,async()=>new TaskService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},ownerWorkAuthority),async()=>new TaskTransitions((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   async function runConversationDirectory(){
@@ -2571,9 +2585,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     },
   })
   registerApplicationConversationTools(toolRegistrationContext,{owner,service:applicationService,caller:ownerApplicationCaller})
-  registerApplicationTool(toolRegistrationContext,{
-    owner,service:applicationService,mcp:applicationMcp,
-    caller:async(exec,args)=>{
+  const applicationCaller=async(exec:ToolExecution,args:unknown)=>{
       const session=exec.agent?.session
       if(!session||resolveSessionLineage({agents:ctx.agents},session).root.id!==session.id||isRoutingSession(session.id))throw new WorkError('teloa/forbidden','应用操作需要真实工作执行会话。')
       const policy=await readTaskToolPolicy(session.id,exec.signal)
@@ -2582,28 +2594,25 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       const run=await(await runService()).skillScope(owner,{sessionId:session.id})
       if(!run||run.sessionId!==session.id)throw new WorkError('teloa/forbidden','无法核对应用调用所属工作。')
       return {id:run.id,roleId:run.roleId,sessionId:run.sessionId}
-    },
-    approvalPolicy:exec=>{const approval=ctx.get('approval');return approval&&exec.agent?approval.overrideOf(exec.agent.session)??approval.config.policy??'ask':undefined},
-  })
-  // 旧技能入口的迁移另行保留明确映射及原请求限制。
+    }
+  const applicationApprovalPolicy=(exec:ToolExecution)=>{const approval=ctx.get('approval');return approval&&exec.agent?approval.overrideOf(exec.agent.session)??approval.config.policy??'ask':undefined}
+  registerApplicationTool(toolRegistrationContext,{owner,service:applicationService,mcp:applicationMcp,caller:applicationCaller,approvalPolicy:applicationApprovalPolicy})
   const skillHttpAuthPorts={owner,conversation:(id:string)=>service.bySession(owner,id),readTaskPolicy:async(id:string,signal:AbortSignal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})}}
   // 技能密钥审计一行一条 JSON；工具本体与调用时授权（deny caller）共用这一个出口。
   const skillHttpAudit=(event:SkillHttpAuditEvent)=>ctx.logger.info(JSON.stringify(event))
-  registerSkillHttpTool(toolRegistrationContext,{
-    skillVisible:(exec,name,signal)=>availabilitySync.stable(async()=>{
+  registerSkillHttpApplicationTool(toolRegistrationContext,{
+    owner,service:applicationService,source:legacySkillSource,caller:applicationCaller,ownerCaller:ownerApplicationCaller,
+    visible:(exec,name)=>availabilitySync.stable(async()=>{
       if(!exec.agent)return false
       const selected=await selectedManagedSkill(name)
       if(!selected||selected.availability==='disabled')return false
       const agent=exec.agent,skills=ctx.agentPresets.serviceFor(agent,'skills')??ctx.skills
       // L-6：会话视角下胜出者须是受管选定安装本身；被项目/用户/插件同名技能遮蔽即不可见，不注入。
-      return isManagedSkillWinner(await skills.get(name,{cwd:agent.session.header.cwd,scope:agent,signal}),managedFiles.path(selected.installationId))
+      return isManagedSkillWinner(await skills.get(name,{cwd:agent.session.header.cwd,scope:agent,signal:exec.signal}),managedFiles.path(selected.installationId))
     }),
-    readForUse:name=>skillSecretStore.readForUse(name),
-    allow:createSkillRateLimiter(),
     webPolicy:()=>webAccessPolicy(),
-    audit:skillHttpAudit,
     // 调用时授权两条放行路径（规格 2026-09-27 §5.2）：本人普通会话（原有路径）；任务执行会话按岗位授权 + 本人逐项勾选的技能 + 运行技能快照 + 当前受管选定安装。
-    authorize:createSkillHttpAuthorizer({
+    legacyCaller:createSkillHttpAuthorizer({
       agents:ctx.agents,
       isRouting:isRoutingSession,
       policy:readTaskToolPolicy,
@@ -2616,8 +2625,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       },
       audit:skillHttpAudit,
     }),
-    // 非 GET 逐次确认（规格 2026-09-27 §4.6）：权限模式读法与 task-tool-guard.ts 编排工具同式。
-    approvalPolicy:exec=>{const approval=ctx.get('approval');return approval&&exec.agent?approval.overrideOf(exec.agent.session)??approval.config.policy??'ask':undefined},
+    approvalPolicy:applicationApprovalPolicy,
   })
   // 技能加载提示（规格 §6）：skill 工具成功结果后，对已安装且启用、且目录声明了密钥的技能追加一行引导。
   registerSkillSecretHint(ctx,{
@@ -3184,6 +3192,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if((applicationAccessEndpoints as readonly string[]).includes(endpoint)){
         const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','应用身份和授权只能由当前本人浏览器配置。')}
         assertCurrent();return {ok:true,value:await applicationHandler(endpoint,payload,assertCurrent)}
+      }
+      if((applicationSkillHttpEndpoints as readonly string[]).includes(endpoint)){
+        const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','旧技能关联与密钥迁移只能由当前本人浏览器配置。')}
+        assertCurrent();return {ok:true,value:await applicationSkillHttpHandler(endpoint,payload,assertCurrent)}
       }
       if((marketLibraryEndpoints as readonly string[]).includes(endpoint)){
         const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','个人资源库安装只能由当前本人浏览器操作。')}

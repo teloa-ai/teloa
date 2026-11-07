@@ -26,6 +26,7 @@ import {createApplicationHttpTransport} from '../../harness-dsh/src/application-
 
 let pool:Pool,container:StartedPostgreSqlContainer,server:Server,origin:string
 const identity={id:randomUUID,now:()=>new Date().toISOString()},requests:{authorization:string;path:string;body:string}[]=[],transport=createApplicationHttpTransport()
+const localApplicationTransport=()=>({...transport,request:async(...input:Parameters<typeof transport.request>)=>{const [connection,request,...rest]=input;return transport.request({...connection,baseUrl:origin,network:'private'},{...request,url:new URL(request.url.pathname+request.url.search,origin)},...rest)}})
 before(async()=>{
  useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start();pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleLifecycle(pool)
@@ -33,14 +34,14 @@ before(async()=>{
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+(server.address() as {port:number}).port
 },{timeout:180000})
 after(async()=>{transport.dispose();server?.closeAllConnections();await new Promise<void>(resolve=>server?server.close(()=>resolve()):resolve());await pool?.end();await container?.stop()})
-async function fixture(){
+async function fixture(options:{publicHttp?:boolean}={}){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),materials=applicationMaterialStore(memoryCredentialPort()),app=new ApplicationAccessService(pool,market,materials,identity),pack=applicationPackage({skill:false})
  assert.equal(pack.definition.capabilities.kind,'http');if(pack.definition.capabilities.kind!=='http')throw Error()
  pack.definition.capabilities.operations.push({id:'remove',title:'删除记录',description:'删除指定记录',effect:'write',method:'DELETE',path:'/records/{record}',parameters:[{name:'record',title:'记录编号',type:'string',required:true,in:'path',target:'record'}]},{id:'uncertain',title:'模拟不确定写入',description:'返回前连接中断',effect:'write',method:'POST',path:'/drop',parameters:[]})
  pack.files.find(row=>row.path==='app.json')!.bytes=new TextEncoder().encode(JSON.stringify(pack.definition))
  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'应用验收'},manifestPath:'teloa.json',files:pack.files,references:[]})
  const entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
- const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志服务',environment:'验收',baseUrl:origin,network:'private',state:'active'})
+ const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志服务',environment:'验收',baseUrl:options.publicHttp?'https://logs.example.com':origin,network:options.publicHttp?'public':'private',state:'active'})
  const key='teloa-test-'+randomUUID(),credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'共享只读账号',upstreamSubject:'team-account',action:'replace',accountConfirmed:true,material:{token:key}})
  const roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules))
  const employee=async(name:string)=>{const created=await roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes:['general'],duty:'核对日志',dataScope:'已授权日志',executionScope:'明确操作',skills:[],knowledge:[],runtimeConfig:{agentPresetId:'security-analyst'},responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}}});return (await lifecycle.change(owner,{roleId:created.id,expectedVersion:created.version,action:'pause',reason:'配置应用身份'})).role}
@@ -126,8 +127,8 @@ test('多连接没有默认值就不猜测；更改默认值不改已准备的�
  await assert.rejects(f.prepare(active),{code:'teloa/dependency-unavailable'});await old.execute();assert.equal(requests.at(-1)!.authorization,'Bearer '+f.key)
 })
 
-async function ownerFixture(){
- const f=await fixture(),token='owner-key-'+randomUUID(),credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:f.connection.id,name:'本人账号',upstreamSubject:'owner-account',action:'replace',accountConfirmed:true,material:{token}})
+async function ownerFixture(options:{publicHttp?:boolean}={}){
+ const f=await fixture(options),token='owner-key-'+randomUUID(),credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:f.connection.id,name:'本人账号',upstreamSubject:'owner-account',action:'replace',accountConfirmed:true,material:{token}})
  const binding=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:f.connection.id,credentialId:credential.id,state:'active'})
  await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:0,grants:[f.grant('search','{"query":["allowed"]}')]})
  const input=()=>({sessionId:randomUUID(),conversation:{messageId:randomUUID(),seq:1,contextFingerprint:'a'.repeat(64)}})
@@ -220,4 +221,60 @@ test('本人受限 HTTP 与命名操作分别授予；空范围不能保存，�
  await assert.rejects(f.execute(caller),{code:'teloa/forbidden'})
  await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:2,grants:[f.grant()]})
  await assert.rejects(executeApplicationCall(ports,{...exec,callId:randomUUID() as ToolExecution['callId']},transport),{code:'teloa/version-conflict'});assert.equal(requests.length,before+1)
+})
+
+test('旧技能关联不授予应用权限；明确配置后沿本人账号执行，撤销重授不复活旧工作',async()=>{
+ const {legacyHttpSource}=await import('../../contract/tests/fixtures/application-skill-http.ts'),{httpScope}=await import('../../contract/tests/fixtures/application-http-scope.ts'),{createSkillHttpApplicationPreparer}=await import('../../harness-dsh/src/application-skill-http.ts')
+ const f=await ownerFixture({publicHttp:true}),source=legacyHttpSource(),subject={kind:'owner' as const},mapInput={requestId:randomUUID(),expectedVersion:0,subject,connectionId:f.connection.id,origin:'https://logs.example.com',state:'active'}
+ const beforeMap=await f.app.prepareConversation(f.owner,f.input()),mapping=await f.app.saveSkillHttpMapping(f.owner,mapInput,source)
+ await assert.rejects(f.app.resolveSkillHttpMapping(f.owner,beforeMap,source,mapInput.origin),{code:'teloa/dependency-unavailable'})
+ const namedOnly=await f.app.prepareConversation(f.owner,f.input());await assert.rejects(f.app.resolveSkillHttpMapping(f.owner,namedOnly,source,mapInput.origin),{code:'teloa/dependency-unavailable'})
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants:[{...f.grant('@http'),httpScope:JSON.stringify(httpScope())}]})
+ const run=await f.app.prepareConversation(f.owner,f.input()),args={skill:source.skill,method:'POST',url:'https://logs.example.com/search/jobs?format=json',headers:'X-Tenant: security\nContent-Type: application/json',body:'{"index":"security","query":"severity=high"}'},exec={name:'teloa_skill_http',callId:randomUUID(),arguments:args,signal:AbortSignal.timeout(10000)} as ToolExecution
+ const ports={owner:f.owner,service:async()=>f.app,source:async()=>source,legacyCaller:async()=>({sessionId:run.sessionId}),caller:async()=>run,ownerCaller:async()=>run,visible:async()=>true,webPolicy:async()=>({version:1,enabled:true,blocked:[]}),approvalPolicy:()=> 'ask'},prepare=createSkillHttpApplicationPreparer(ports)
+ const routed=localApplicationTransport()
+ const before=requests.length,first=await executeApplicationCall({...ports,prepare},exec,routed);assert.equal(await executeApplicationCall({...ports,prepare},exec,routed),first);assert.equal(requests.length,before+1);assert.equal(requests.at(-1)!.authorization,'Bearer '+f.ownerToken)
+ const audit=(await pool.query('select request_metadata from teloa_application_call_audit where owner_id=$1 and run_id=$2',[f.owner,run.id])).rows[0].request_metadata
+ assert.deepEqual(audit.source,{skill:source.skill,mappingId:mapping.id,mappingVersion:1,installationId:source.installationId})
+ await assert.rejects(f.app.resolveSkillHttpMapping(f.owner,run,{...source,declarationHash:'e'.repeat(64)},mapInput.origin),{code:'teloa/version-conflict'})
+ await f.app.saveSkillHttpMapping(f.owner,{...mapInput,requestId:randomUUID(),expectedVersion:1,state:'revoked'},source)
+ await assert.rejects(executeApplicationCall({...ports,prepare},{...exec,callId:randomUUID() as ToolExecution['callId']},routed),{code:'teloa/version-conflict'})
+ await f.app.saveSkillHttpMapping(f.owner,{...mapInput,requestId:randomUUID(),expectedVersion:2},source)
+ await assert.rejects(f.app.resolveSkillHttpMapping(f.owner,run,source,mapInput.origin),{code:'teloa/version-conflict'})
+ const nextRun=await f.app.prepareConversation(f.owner,f.input());assert.equal((await f.app.resolveSkillHttpMapping(f.owner,nextRun,source,mapInput.origin)).mapping.version,3)
+ const nextPorts={...ports,legacyCaller:async()=>({sessionId:nextRun.sessionId}),caller:async()=>nextRun,ownerCaller:async()=>nextRun},nextPrepare=createSkillHttpApplicationPreparer(nextPorts)
+ const revokeBeforeSend={...routed,request:async(...input:Parameters<typeof transport.request>)=>{await f.app.saveSkillHttpMapping(f.owner,{...mapInput,requestId:randomUUID(),expectedVersion:3,state:'revoked'},source);return routed.request(...input)}}
+ await assert.rejects(executeApplicationCall({...nextPorts,prepare:nextPrepare},{...exec,callId:randomUUID() as ToolExecution['callId']},revokeBeforeSend),{code:'teloa/version-conflict'});assert.equal(requests.length,before+1)
+})
+
+test('旧共享密钥复制按原请求幂等，材料不回传，不自动绑定或授予操作',async()=>{
+ const {legacyHttpSource}=await import('../../contract/tests/fixtures/application-skill-http.ts'),source=legacyHttpSource(),f=await ownerFixture({publicHttp:true}),before=await f.app.list(f.owner,{})
+ const input={requestId:randomUUID(),connectionId:f.connection.id,origin:'https://logs.example.com',name:'复制旧共享身份',upstreamSubject:'legacy-account',accountConfirmed:false};let reads=0
+ const read=async(name:string)=>{assert.equal(name,'LEGACY_TOKEN');reads++;return 'legacy-shared-private-key'}
+ const [first,retry]=await Promise.all([f.app.importSkillHttpCredential(f.owner,input,source,read),f.app.importSkillHttpCredential(f.owner,input,source,read)])
+ assert.deepEqual(retry,first);assert.equal(reads,1);assert.equal(first.state,'pending')
+ const after=await f.app.list(f.owner,{});assert.equal(after.credentials.length,before.credentials.length+1);assert.deepEqual(after.bindings,before.bindings);assert.deepEqual(after.ownerPermissions,before.ownerPermissions);assert.ok(!JSON.stringify(after).includes('legacy-shared-private-key'))
+ await assert.rejects(f.app.importSkillHttpCredential(f.owner,{...input,name:'changed'},source,read),{code:'teloa/conflict'});assert.equal(reads,1)
+ await assert.rejects(f.app.importSkillHttpCredential(randomUUID(),input,source,read));assert.equal(reads,1)
+ const confirmed=await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:first.id,expectedVersion:1,connectionId:f.connection.id,name:first.name,upstreamSubject:first.upstreamSubject,action:'confirm'})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:f.ownerBinding.version,subject:{kind:'owner'},connectionId:f.connection.id,credentialId:confirmed.id,state:'active'})
+ const {httpScope}=await import('../../contract/tests/fixtures/application-http-scope.ts'),{createSkillHttpApplicationPreparer}=await import('../../harness-dsh/src/application-skill-http.ts')
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants:[{...f.grant('@http'),httpScope:JSON.stringify(httpScope())}]})
+ await f.app.saveSkillHttpMapping(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:f.connection.id,origin:input.origin,state:'active'},source)
+ const run=await f.app.prepareConversation(f.owner,f.input()),ports={owner:f.owner,service:async()=>f.app,source:async()=>source,legacyCaller:async()=>({sessionId:run.sessionId}),caller:async()=>run,ownerCaller:async()=>run,visible:async()=>true,webPolicy:async()=>({version:1,enabled:true,blocked:[]}),approvalPolicy:()=> 'ask'},prepare=createSkillHttpApplicationPreparer(ports)
+ const result=await executeApplicationCall({...ports,prepare},{name:'teloa_skill_http',callId:randomUUID(),arguments:{skill:source.skill,method:'POST',url:'https://logs.example.com/search/jobs?format=json',headers:'X-Tenant: security\nContent-Type: application/json',body:'{"index":"security","query":"x"}'},signal:AbortSignal.timeout(5000)} as ToolExecution,localApplicationTransport())
+ assert.equal(requests.at(-1)!.authorization,'Bearer legacy-shared-private-key');assert.ok(!result.includes('legacy-shared-private-key'));assert.equal(reads,1)
+})
+
+test('员工旧技能映射分别生效，共用账号不继承其他员工映射，撤销立即停止后续解析',async()=>{
+ const {legacyHttpSource}=await import('../../contract/tests/fixtures/application-skill-http.ts'),{httpScope}=await import('../../contract/tests/fixtures/application-http-scope.ts'),source=legacyHttpSource(),f=await fixture({publicHttp:true}),a=await f.employee('已关联员工'),b=await f.employee('未关联员工');await f.bind(a);await f.bind(b)
+ const input={requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:a.id},connectionId:f.connection.id,origin:'https://logs.example.com',state:'active'}
+ await f.app.saveSkillHttpMapping(f.owner,input,source)
+ const grant={...f.grant('@http'),httpScope:JSON.stringify(httpScope())},ra=await f.prepare(await f.enable(a,[grant])),rb=await f.prepare(await f.enable(b,[grant])),caller=(run:typeof ra.run)=>({id:run.id,roleId:run.roleId,sessionId:run.sessionId!})
+ assert.equal((await f.app.resolveSkillHttpMapping(f.owner,caller(ra.run),source,input.origin)).mapping.subject.kind,'employee')
+ await assert.rejects(f.app.resolveSkillHttpMapping(f.owner,caller(rb.run),source,input.origin),{code:'teloa/dependency-unavailable'})
+ const saved=(await f.app.skillHttpMappings(f.owner,{kind:'employee',id:a.id},source.skill))[0]!,revoke={requestId:randomUUID(),id:saved.id,expectedVersion:1}
+ await assert.rejects(f.app.revokeSkillHttpMapping(randomUUID(),revoke),{code:'teloa/forbidden'})
+ const revoked=await f.app.revokeSkillHttpMapping(f.owner,revoke);assert.deepEqual(await f.app.revokeSkillHttpMapping(f.owner,revoke),revoked)
+ await assert.rejects(f.app.resolveSkillHttpMapping(f.owner,caller(ra.run),source,input.origin),{code:'teloa/version-conflict'})
 })
