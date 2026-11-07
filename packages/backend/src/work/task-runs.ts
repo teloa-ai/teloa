@@ -1,4 +1,5 @@
 import {readGroupRunPublication} from './group-run-publication.ts'
+import {requireProjectWorkEmployee} from './project-employees.ts'
 import {withTaskRunReadSnapshot} from './task-run-read-snapshot.ts'
 import {deriveOwnerTaskAnalysisScope,ownerTaskAnalysisPreparationEligible,assertOwnerTaskAnalysisInput} from './owner-task-analysis-scope.ts'
 import {deriveRunAnalysisScope,verifyRunAnalysisScope,assertRunAnalysisContext,assertRunAnalysisControls,freezeAnalysisContinuation,verifyAnalysisContinuation} from './run-analysis-scope.ts'
@@ -1259,6 +1260,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    const role=readStoredRole(roles.rows[0])
    const tasks=await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for update',[owner,row.taskId]);if(!tasks.rows[0])throw new WorkError('teloa/forbidden','任务不属于本人。')
    const task=readStoredTask(tasks.rows[0])
+   await requireProjectWorkEmployee(db,owner,role.id,{taskId:task.id,groupId:task.groupId})
    if(task.version!==(stateVersion??row.expectedTaskVersion)||role.version!==row.expectedRoleVersion)throw new WorkError('teloa/version-conflict','任务或员工已变化，请刷新核对。')
    assertAssignedRoleVersion(task,role)
    if(task.assigneeRoleId!==role.id||(completionRun?task.state!=='waiting':stateVersion?task.state!=='running':!['ready','paused','blocked',...(row.sourceFollowup&&readTaskRunSourceFollowup(row.sourceFollowup).kind==='result-verification'?['waiting']:[])].includes(task.state))||role.state!=='active'||!roleSupportsScope(role.scopes,task.scope))throw new WorkError('teloa/conflict','当前任务或员工不能准备执行。')

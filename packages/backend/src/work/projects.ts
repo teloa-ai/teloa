@@ -3,6 +3,7 @@ import {WorkError,projectDefinition,projectInput,projectOverviewInput,projectUui
 import {BusinessScopeService,assertBusinessScopeRegistered} from './business-scopes.ts'
 import {readProjectItems,readProjectReferenceItems,readProjectRelations,unavailableProjectReference,projectCandidates,projectDerivedItems,projectLinkedGroups} from './project-items.ts'
 import {TaskAttentionService} from './task-attention.ts'
+import {initializeProjectEmployees} from './project-employees.ts'
 
 /** references 回填是一次性迁移：迁移标记首次落下时才补齐存量缺键行，之后启动只剩一次主键插入尝试。 */
 export async function initializeProjects(pool:Pool){
@@ -30,6 +31,7 @@ export async function initializeProjects(pool:Pool){
    update teloa_project_edits set request_spec=request_spec||'{"references":[]}' where not (request_spec ? 'references');
    update teloa_project_edits set result=result||'{"references":[]}' where not (result ? 'references');
   `)
+  await initializeProjectEmployees(db)
   await db.query('commit')
  }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
 }

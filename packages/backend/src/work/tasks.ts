@@ -1,3 +1,4 @@
+import {requireProjectWorkEmployee,retainProjectWorkContext} from './project-employees.ts'
 import {bindArtifactRevisionTask} from './artifact-revision-requests.ts'
 import {isDeepStrictEqual} from 'node:util'
 import {initializeWorkLineage,WorkLineageService} from './work-lineage.ts'
@@ -295,7 +296,7 @@ export class TaskService{
    assertConversationTaskOpen(parent)
    // 业务范围必须已登记在标签表（规格 §3.2）；判据在任何写之前，未登记时整笔事务不留痕迹。
    await assertBusinessScopeRegistered(client,owner,fields.scope)
-   let assigned:DigitalRole|undefined,authorization:RoleWorkAuthorization|undefined,ownerPlanExecutor:Extract<WorkExecutor,{kind:'owner'}>|undefined
+   let assigned:DigitalRole|undefined,authorization:RoleWorkAuthorization|undefined,ownerPlanExecutor:Extract<WorkExecutor,{kind:'owner'}>|undefined,projectIds:string[]=[]
    if(source?.kind==='plan-occurrence'){
     const row=(await client.query('select o.*,p.work_definition as current_work_definition from teloa_plan_occurrences o join teloa_plans p on p.owner_id=o.owner_id and p.id=o.plan_id where o.owner_id=$1 and o.id=$2 for share of o,p',[owner,source.claimId])).rows[0]
     if(!row)throw new WorkError('teloa/forbidden','计划本轮来源不存在。')
@@ -320,6 +321,8 @@ export class TaskService{
     if(role.version!==assignee.expectedVersion)throw new WorkError('teloa/version-conflict','负责人配置已变化，请核对新版本。')
     if(role.state!=='active'||!definition.responsibility)throw new WorkError('teloa/conflict','请先确认负责角色的完整职责。')
     assigned=readStoredRole(role)
+    const planId=source?.kind==='plan-occurrence'?(await client.query('select plan_id from teloa_plan_occurrences where owner_id=$1 and id=$2',[owner,source.claimId])).rows[0]?.plan_id as string|undefined:undefined
+    projectIds=await requireProjectWorkEmployee(client,owner,assigned.id,{groupId:fields.groupId,...(identity?{sessionId:identity.sessionId}:{}),...(planId?{planId}:{})})
     if(definition.kind==='twin'&&!confirmed&&!authorization){
      const roleIdentity=assigned
      const rows=await client.query("select * from teloa_role_work_delegations where owner_id=$1 and role_id=$2 and role_version=$3 and state='active' for share",[owner,roleIdentity.id,roleIdentity.version])
@@ -343,6 +346,7 @@ export class TaskService{
    }
    if(ownerPlanExecutor)await client.query('update teloa_tasks set owner_executor=$3 where owner_id=$1 and id=$2 returning *',[owner,taskId,JSON.stringify(ownerPlanExecutor)]).then(updated=>{result.rows[0]=updated.rows[0]})
    const task=readStoredTask(result.rows[0])
+   await retainProjectWorkContext(client,owner,task.id,projectIds)
    if(assigned&&(assigned.kind==='twin'||authorization)){
     if(confirmed){authorization={kind:'task',taskId:task.id,taskContentVersion:task.contentVersion??1};await new TwinExecutionConsentService(this.pool,this.identity,this.ownerAuthority).confirmInTransaction(client,owner,{requestId,roleId:assigned.id,expectedRoleVersion:assigned.version,authorization})}
     if(!authorization)throw new WorkError('teloa/forbidden','缺少分身执行授权。')

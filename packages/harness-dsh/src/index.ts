@@ -220,6 +220,9 @@ import {registerGroupReactTool} from './group-react-tool.ts'
 import {createAttachmentPorts} from './attachments.ts'
 import {createTaskHandler,taskEndpoints} from './tasks.ts'
 import {createProjectHandler,projectEndpoints} from './projects.ts'
+import {createProjectEmployeeHandler} from './project-employees.ts'
+import {projectEmployeeEndpoints} from '@teloa/contract'
+import {ProjectEmployeeService} from '@teloa/backend'
 import {ProjectContextService} from '@teloa/backend'
 import {createProjectContextHandler,projectContextEndpoints} from './project-context.ts'
 import {createMarketCategoryHandler} from './market-categories.ts'
@@ -1618,6 +1621,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    })
   })
   const projectHandler=createProjectHandler(owner,async()=>new ProjectService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
+  const projectEmployeeHandler=createProjectEmployeeHandler(owner,async()=>new ProjectEmployeeService((await resources.database()).pool))
   const projectContextHandler=createProjectContextHandler(owner,async()=>new ProjectContextService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   const marketCategoryHandler=createMarketCategoryHandler(owner,async()=>new MarketCategoryConfigurationService((await resources.database()).pool))
   const taskHandler=createTaskHandler(owner,async()=>new TaskService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},ownerWorkAuthority),async()=>new TaskTransitions((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
@@ -3099,6 +3103,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if((marketCategoryEndpoints as readonly string[]).includes(endpoint)){
         if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','全工作空间分类配置仅供本人设置页面使用。')
         return {ok:true,value:await marketCategoryHandler(endpoint,payload,signal)}
+      }
+      if((projectEmployeeEndpoints as readonly string[]).includes(endpoint)){
+        if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','项目成员只能由本人在项目页面手动维护。')
+        return {ok:true,value:await projectEmployeeHandler(endpoint,payload,signal)}
       }
       if((credentialStoreEndpoints as readonly string[]).includes(endpoint))return {ok:true,value:await credentialStoreHandler(endpoint,payload)}
       if((voiceServiceEndpoints as readonly string[]).includes(endpoint))return {ok:true,value:await voiceService.handler(endpoint,payload,signal)}

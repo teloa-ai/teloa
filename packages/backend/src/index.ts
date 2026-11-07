@@ -257,3 +257,4 @@ export {sourceFollowupStoppedProof,sourceFollowupUnpublishedProof,readSourceFoll
 
 export * from './work/group-reply-executions.ts'
 export {MarketCategoryConfigurationService,initializeMarketCategoryConfiguration} from './market/category-configuration.ts'
+export * from './work/project-employees.ts'

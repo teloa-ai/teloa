@@ -4,6 +4,7 @@ import {assertRoleWorkRole,readStoredTwinExecutionConsent} from './twin-executio
 import {readStoredRoleWorkDelegation,readRoleWorkGroupGrant} from './role-delegations.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
 import {RoleWorkEligibilityService} from './role-work-eligibility.ts'
+import {requireProjectWorkEmployee,type ProjectWorkSource} from './project-employees.ts'
 
 /** 调用方先持有角色行锁；只读取当前本人真实委托和回执，从不创建或续签执行许可。 */
 export async function readCurrentTwinDelegationAuthorization(db:PoolClient,owner:string,role:DigitalRole,scope:string,groupId:string|null=null):Promise<RoleWorkAuthorization>{
@@ -25,8 +26,9 @@ export async function readCurrentTwinDelegationAuthorization(db:PoolClient,owner
 }
 
 /** 员工沿旧任务授权；Twin 的目标变更固定当前 delegation，不能把原 self 授权搬给分身。 */
-export async function authorizeRoleTaskAssignment(db:PoolClient,pool:Pool,owner:string,role:DigitalRole,scope:string,groupId:string|null=null):Promise<{authorization:RoleWorkAuthorization|null;assertCurrent:()=>void}>{
+export async function authorizeRoleTaskAssignment(db:PoolClient,pool:Pool,owner:string,role:DigitalRole,scope:string,groupId:string|null=null,projectSource:ProjectWorkSource={}):Promise<{authorization:RoleWorkAuthorization|null;assertCurrent:()=>void}>{
  if(role.ownerId!==owner||role.state!=='active'||!roleSupportsScope(role.scopes,scope))throw new WorkError('teloa/conflict','需要支持该业务的在岗同事接任。')
+ await requireProjectWorkEmployee(db,owner,role.id,{...projectSource,groupId})
  if(role.kind==='employee')return {authorization:null,assertCurrent(){}}
  const authorization=await readCurrentTwinDelegationAuthorization(db,owner,role,scope,groupId)
  const admission=await new RoleWorkEligibilityService(pool).authorize(owner,{roleId:role.id,expectedRoleVersion:role.version,scope,inputSchema:'teloa.task-run-input/v2',authorization,groupId},db)

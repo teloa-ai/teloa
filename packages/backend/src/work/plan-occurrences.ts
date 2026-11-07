@@ -27,6 +27,7 @@ import {readPlanWorkDefinition,readWorkBudgetPolicy,type PlanWorkDefinition} fro
 import {planWorkEventMatches,type WorkEvent} from '@teloa/contract'
 import {RoleWorkEligibilityService} from './role-work-eligibility.ts'
 import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
+import {requireProjectWorkEmployee} from './project-employees.ts'
 import {bindBusinessTaskSourceInTransaction} from './business-tasks.ts'
 import {routeBusinessObjectEventToExistingTask,hasBusinessTaskSourceUpdates,businessObjectReferenceOf} from './business-task-source-updates.ts'
 import {workEventDigest} from './work-event-digest.ts'
@@ -305,6 +306,7 @@ export class PlanOccurrenceService{
   if(locked.source.kind==='system-digest'&&currentRole.kind!=='employee')throw new WorkError('teloa/conflict','Auto Dream 系统小结由在岗员工负责。')
   if(!roleSupportsScope(currentRole.scopes,locked.fields.scope))throw new WorkError('teloa/forbidden','负责角色不再支持计划所属业务。')
   if(locked.workDefinition?.authorization.kind==='owner')throw corrupt()
+  await requireProjectWorkEmployee(db,owner,currentRole.id,{planId,groupId:locked.fields.groupId??null})
   const admission=locked.workDefinition?await new RoleWorkEligibilityService(this.pool).authorize(owner,{roleId:currentRole.id,expectedRoleVersion:locked.roleVersion!,scope:locked.fields.scope,inputSchema:'teloa.task-run-input/v2',authorization:locked.workDefinition.authorization,groupId:locked.fields.groupId??null},db):await authorizeRoleTaskAssignment(db,this.pool,owner,currentRole,locked.fields.scope,locked.fields.groupId??undefined)
   if(locked.workDefinition){const c=(await db.query('select * from teloa_work_controls where owner_id=$1 and id=$2 for share',[owner,locked.workDefinition.definitionControlId])).rows[0];if(!c||c.state!=='active'||c.kind!=='definition'||c.budget_account_id!==locked.workDefinition.budgetAccountId||locked.workDefinition.definitionVersion!==locked.configVersion)throw new WorkError('teloa/conflict','长期工作定义已暂停或发生变化。')}
   const reportGroup=await authorizePlanGroupReport(db,owner,locked.fields.groupId,currentRole,locked.fields.scope)

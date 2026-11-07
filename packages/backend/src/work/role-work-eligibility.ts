@@ -1,3 +1,4 @@
+import {authorizeProjectWorkEmployee} from './project-employees.ts'
 import type {Pool,PoolClient} from 'pg'
 import {isDeepStrictEqual} from 'node:util'
 import {WorkError,taskInput,groupDefinition,type DigitalRole,type RoleWorkAuthorization,type RunRoleSnapshot,type TwinExecutionConsent,type GroupTaskSource} from '@teloa/contract'
@@ -94,6 +95,7 @@ export class RoleWorkEligibilityService{
    }
    // 老群 Task 定义可能没有 groupId；真实固定来源仍决定隔离及本轮授权范围。
    const effectiveGroupId=groupSource?.groupId??target.groupId
+   const projectAdmission=await authorizeProjectWorkEmployee(db,this.pool,owner,role.id,{groupId:effectiveGroupId,...(authorization.kind==='task'?{taskId:authorization.taskId}:row.reportTaskId===undefined?{}:{taskId:String(row.reportTaskId)})})
    let reportOnly=false
    if(row.reportTaskId!==undefined){
     if(groupSource||groupId===null||authorization.kind==='task'&&authorization.taskId!==row.reportTaskId)throw new WorkError('teloa/forbidden','原群任务不能改成计划汇报。')
@@ -135,6 +137,7 @@ export class RoleWorkEligibilityService{
    if(authorization.kind==='delegation')leases.push(await workAccess.authorize({kind:'capability',capability:'automation',ownerId:owner,sessionId:null,objectId:authorization.delegationId,operation:'run'}))
    const lease=combineWorkAccessLeases(leases),epoch=roleWorkEpoch(owner,role.id),snapshot=createRunRoleSnapshot(role,authorization,consent)
    const assertCurrent=()=>{
+    projectAdmission.assertCurrent()
     if(roleWorkEpoch(owner,role.id)!==epoch)throw new WorkError('teloa/forbidden','执行授权已变化，请重新核对。')
     lease.assertCurrent()
    }

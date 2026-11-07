@@ -1,3 +1,4 @@
+import {projectWorkIds} from '@teloa/backend'
 import {usablePersonalName} from '@teloa/contract'
 import type {Context} from '@deepseek-ai/cordis'
 import {WorkError,groupDefinition,roleSupportsScope,groupRelayStopRequestId,groupRoutedReactionRequestId,groupRoutedAttemptTaskRequestId,groupWorkInputRequestId,resolveGroupDirectRecipients,groupRoutingCandidatesMax,groupRoutingHopLimit,groupRoutingRespondMax,roleDefinition,type GroupReactionEmoji,type GroupRoutingDecision,type GroupTaskCreateInput} from '@teloa/contract'
@@ -400,7 +401,12 @@ export async function readRoutingCandidates(owner:string,groupId:string,db:PoolC
    and grants.group_version=$3 and grants.role_version=roles.version
   order by members.created_at,members.member_key`,[groupId,owner,groupRow.version])).rows
  const candidates:GroupRoutingCandidate[]=[]
+ const projectIds=await projectWorkIds(db,owner,{groupId})
+ const projectMembers=projectIds.length?new Set((await db.query(`select m.role_id from teloa_project_employees m join teloa_projects p on p.id=m.project_id join teloa_roles r on r.id=m.role_id and r.owner_id=p.owner_id
+  where p.owner_id=$1 and m.project_id=any($2::uuid[]) and m.state='active' and r.state='active' and (p.definition->>'scope'='general' or r.definition->'scopes' ? (p.definition->>'scope'))
+  group by m.role_id having count(distinct m.project_id)=$3`,[owner,projectIds,projectIds.length])).rows.map(row=>row.role_id as string)):undefined
  for(const row of rows){
+  if(projectMembers&&!projectMembers.has(String(row.id)))continue
   const definition=roleDefinition(row.definition)
   if(!roleSupportsScope(definition.scopes,scope))continue
   if(definition.kind==='twin'){

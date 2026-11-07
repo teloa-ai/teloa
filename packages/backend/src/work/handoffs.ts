@@ -77,7 +77,7 @@ export class HandoffService{
     if(!role)throw new WorkError('teloa/forbidden','改派员工不存在或不属于当前本人。')
     if(role.version!==request.target.expectedRoleVersion)throw new WorkError('teloa/version-conflict','接任员工已变化，请读取新版本后复核。')
     if(task.assigneeRoleId===role.id&&task.assigneeRoleVersion!>=role.version)throw new WorkError('teloa/conflict','所选员工已经是当前负责人。')
-    execution=await authorizeRoleTaskAssignment(client,this.pool,owner,role,task.scope,task.groupId)
+    execution=await authorizeRoleTaskAssignment(client,this.pool,owner,role,task.scope,task.groupId,{taskId:task.id})
     to={kind:'role',roleId:role.id,roleVersion:role.version}
    }
    execution?.assertCurrent()
@@ -119,7 +119,7 @@ export class HandoffService{
    if(task.version!==row.expectedTaskVersion||targetRole&&targetRole.version!==row.expectedRoleVersion)throw new WorkError('teloa/version-conflict','任务或接任员工已变化，请读取新版本后复核。')
    if(task.assigneeRoleId!==handoff.fromRoleId||['running','completed','cancelled'].includes(task.state))throw new WorkError('teloa/conflict','任务负责人或执行状态不允许直接接任。')
    await rejectOpenRuns(client,owner,task.id)
-   const execution=targetRole?await authorizeRoleTaskAssignment(client,this.pool,owner,targetRole,task.scope,task.groupId):undefined
+   const execution=targetRole?await authorizeRoleTaskAssignment(client,this.pool,owner,targetRole,task.scope,task.groupId,{taskId:task.id}):undefined
    execution?.assertCurrent()
    const now=this.identity.now(),updated=await client.query('update teloa_tasks set assignee_role_id=$3,assignee_role_version=$4,version=version+1,content_version=content_version+1,execution_authorization=$6,updated_at=$5 where id=$1 and owner_id=$2 returning *',[task.id,owner,targetRole?.id??null,targetRole?.version??null,now,execution?.authorization?JSON.stringify(execution.authorization):null]),current=readStoredTask(updated.rows[0])
    await client.query("update teloa_task_handoffs set status='resolved' where id=$1",[handoff.id])

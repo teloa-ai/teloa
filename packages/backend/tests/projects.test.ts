@@ -6,6 +6,7 @@ import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontaine
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {readProjectItems,readProjectRelations} from '../src/work/project-items.ts'
 import {ProjectService,initializeProjects} from '../src/work/projects.ts'
+import {ProjectEmployeeService} from '../src/work/project-employees.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {PlanService} from '../src/work/plans.ts'
@@ -119,6 +120,7 @@ test('六类关联可读；撤回资料与归档群、自动化不得新关联',
 })
 test('自动化派生任务和任务成果真实汇入、去重，待验收不计完成，解除后重算',async()=>{
  const f=await relatedFixture(),project=await f.service.create(f.owner,{requestId:randomUUID(),fields:fields({links:[{kind:'task',id:f.task.id},{kind:'plan',id:f.plan.id}]})}),occurrences=new PlanOccurrenceService(pool,{id:randomUUID}),now=new Date().toISOString()
+ await new ProjectEmployeeService(pool).change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:f.role.id,state:'active'}]})
  const {occurrence}=await occurrences.trigger(f.owner,{planId:f.plan.id,requestId:randomUUID(),expectedVersion:f.plan.version,expectedConfigVersion:f.plan.configVersion,now})
  const {task:generated}=await occurrences.dispatchTask(f.owner,{claimId:occurrence.id,taskRequestId:occurrence.taskRequestId,now})
  await pool.query("update teloa_tasks set state='waiting' where id=$1",[generated.id]);await pool.query("update teloa_tasks set state='completed' where id=$1",[f.task.id])

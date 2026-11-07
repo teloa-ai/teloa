@@ -1,3 +1,4 @@
+import {requireProjectWorkEmployee} from './project-employees.ts'
 import {revokeOwnerWorkLeases} from './owner-work-epochs.ts'
 import {employeeMentionOverridesPreference} from './conversation-work-employee-mention.ts'
 import {initializeConversationWorkRequests,workRequestChildId,lockConversationTaskChild,assertConversationTaskChildUnoccupied} from './conversation-work-task-protection.ts'
@@ -147,6 +148,7 @@ export async function reserveConversationWorkInTransaction(db:PoolClient,owner:s
    if(input.kind==='task'&&input.executor!=='general'){
     const role=eligible[0];if(!role)throw new WorkError('teloa/forbidden','指定角色不存在或不支持责任业务。')
     assertRoleWorkRole(role,input.expectedRoleVersion!)
+    await requireProjectWorkEmployee(db,owner,role.id,{sessionId:input.sessionId})
     if(role.kind==='twin'){
      if(!preparedGuard.pool)throw new WorkError('teloa/unavailable','当前会话未接入执行委托核验，不能交办给分身。')
      assignment=await authorizeRoleTaskAssignment(db,preparedGuard.pool,owner,role,input.scope)

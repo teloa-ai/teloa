@@ -83,6 +83,7 @@ type CorePageMessageRow=readonly [string,string,string,string]|readonly [string,
 
 export const CORE_PAGE_MESSAGE_ROWS:readonly CorePageMessageRow[] = [
   ...MARKET_APPS_MESSAGE_ROWS,
+  ['error.projectMemberRequired','员工不在项目的有效成员名单中。请先在项目里手动添加成员，再重试。','員工不在專案的有效成員名單中。請先在專案中手動新增成員，再重試。','This employee is not an active project member. Add them manually in the project before retrying.'],
   ['error.employeeContextGoalRequired','经验或工作范围已变化，请重新说明需要继续的具体任务。','經驗或工作範圍已變更，請重新說明要繼續的具體任務。','The employee’s experience or work scope has changed. Restate the specific task you want to continue.'],
   ['error.detachedProjectGoalRequired','会话已移出项目，请重新说明需要继续的具体任务。','對話已移出專案，請重新說明要繼續的具體任務。','This conversation has been moved out of the project. Restate the specific task you want to continue.'],
   ['error.roleKnowledgeUnavailable','员工资料范围包含不可用资料，请编辑员工资料后重试。','員工資料範圍包含不可用資料，請編輯員工資料後重試。','The employee’s material scope contains unavailable items. Edit the employee’s materials and try again.'],

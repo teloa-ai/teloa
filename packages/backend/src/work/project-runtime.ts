@@ -5,6 +5,7 @@ import {projectRuntimeSettingsInput,projectMembershipInput,projectRuntimeUuid,pr
 import {BusinessScopeService} from './business-scopes.ts'
 import {ProjectContextService,subscribeProjectContextChanges} from './project-context.ts'
 import {ProjectPersonalMemoryService,subscribePersonalMemoryChanges} from './project-personal-memory.ts'
+import {requireProjectEmployee,subscribeProjectEmployeeChanges} from './project-employees.ts'
 
 export type ProjectRuntimeActor={sessionId:string;title:string;scope:string;submitted:boolean;running:boolean;pending?:boolean;bindable?:boolean;kind:'ordinary'|'employee'|'task'|'subagent';roleId?:string;roleKind?:'employee'|'twin';roleVersion?:number;roleInputBoundary?:string;scopes?:string[];parentSessionId?:string;parentMessageId?:string;goal?:string}
 export type ProjectRuntimeResourceContent={id:string;title:string;version:number;hash:string;markdown:string;scopeIds:string[];sourceId?:string}
@@ -54,7 +55,8 @@ export async function initializeProjectRuntime(pool:Pool){await pool.query(`
 /** 正文仍沿 B1 修订保存；此服务只维护归属、策略和实际输入身份。 */
 export class ProjectRuntimeService{
  readonly pool:Pool;readonly identity:{id:()=>string;now:()=>string};readonly ports:ProjectRuntimePorts
- private readonly tokens=new WeakMap<ProjectRuntimePrepared,{owner:string;epoch:number;sessionEpoch:number;projectEpoch:number}>()
+ private readonly tokens=new WeakMap<ProjectRuntimePrepared,{owner:string;epoch:number;sessionEpoch:number;projectEpoch:number;members:{key:string;epoch:number}[]}>()
+ private readonly memberEpochs=new Map<string,number>()
  private readonly epochs=new Map<string,number>();private readonly sessionEpochs=new Map<string,number>();private readonly projectEpochs=new Map<string,number>();private readonly close:()=>void
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},ports:ProjectRuntimePorts){
   this.pool=pool;this.identity=identity;this.ports=ports
@@ -62,7 +64,8 @@ export class ProjectRuntimeService{
   if(!watchers.has(pool))watchers.set(pool,new Set());watchers.get(pool)!.add(fn)
   const release=subscribeProjectContextChanges(pool,(owner,ids)=>fn(owner,undefined,ids))
   const releasePersonal=subscribePersonalMemoryChanges(pool,owner=>fn(owner))
-  this.close=()=>{release();releasePersonal();watchers.get(pool)?.delete(fn)}
+  const releaseMembers=subscribeProjectEmployeeChanges(pool,change=>{for(const roleId of change.roleIds){const key=JSON.stringify([change.owner,change.projectId,roleId]);this.memberEpochs.set(key,(this.memberEpochs.get(key)??0)+1)}})
+  this.close=()=>{release();releasePersonal();releaseMembers();watchers.get(pool)?.delete(fn)}
  }
  dispose(){this.close()}
  invalidate(owner:string,sessionId?:string){invalidate(this.pool,owner,sessionId)}
@@ -130,15 +133,22 @@ export class ProjectRuntimeService{
   if(!parent)return undefined
   const project=parent.project_id?await this.project(db,owner,parent.project_id):null
   if(project&&!this.actorAllowed(actor,project.definition.scope))throw new WorkError('teloa/forbidden','派生工作的执行者不能读取项目业务。')
+  if(project)await this.employeeVersion(db,owner,project.id,actor)
   await db.query(`insert into teloa_project_conversation_memberships(owner_id,session_id,project_id,version,memory_mode,generation,scope,title,inherited_sources) values($1,$2,$3,1,$4,1,$5,$6,$7) on conflict(owner_id,session_id) do nothing`,[owner,actor.sessionId,parent.project_id,parent.memory_mode,actor.scope,actor.title,JSON.stringify(parent.sources)])
   return (await db.query('select * from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2',[owner,actor.sessionId])).rows[0] as MembershipRow
  }
  private actorAllowed(actor:ProjectRuntimeActor,scope:string){return actor.scope===scope||(actor.kind!=='ordinary'&&actor.scopes?.includes(scope)===true)}
+ private async employeeVersion(db:PoolClient,owner:string,projectId:string,actor:ProjectRuntimeActor){
+  if(actor.kind==='employee'&&!actor.roleId)throw new WorkError('teloa/forbidden','项目员工身份尚未核实。')
+  return actor.roleId?requireProjectEmployee(db,owner,projectId,actor.roleId):0
+ }
  async prepare(owner:string,input:{sessionId:string;messageId:string;query:string;requestId?:string;purpose?:'input'|'extraction'|'check';parentSessionId?:string;parentMessageId?:string;signal?:AbortSignal}):Promise<ProjectRuntimePrepared|null>{
   ownerKey(owner);projectRuntimeSession(input.sessionId);if(!input.messageId||input.messageId.length>128||typeof input.query!=='string')throw new WorkError('teloa/invalid-input','项目上下文缺少真实消息身份。')
   if(input.requestId!==undefined&&(typeof input.requestId!=='string'||!input.requestId||input.requestId.length>256||/[\x00-\x1f]/.test(input.requestId))||input.purpose!==undefined&&!['input','extraction','check'].includes(input.purpose))throw new WorkError('teloa/invalid-input','项目输入请求身份不正确。')
   const actor=await this.ports.inspect(owner,input.sessionId);if(actor.sessionId!==input.sessionId)throw missing();input.signal?.throwIfAborted()
+  const memberTokens:{key:string;epoch:number}[]=[]
   const prepared=await this.tx(owner,async db=>{
+   const memberVersionIn=async(projectId:string)=>{const version=await this.employeeVersion(db,owner,projectId,actor);if(actor.roleId){const key=JSON.stringify([owner,projectId,actor.roleId]);if(!memberTokens.some(item=>item.key===key))memberTokens.push({key,epoch:this.memberEpochs.get(key)??0})}return version}
    let row=(await db.query('select * from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for update',[owner,input.sessionId])).rows[0] as MembershipRow|undefined
    const parentSessionId=actor.parentSessionId??(actor.kind==='subagent'||actor.kind==='task'?input.parentSessionId:undefined)
    if(!row&&parentSessionId)row=await this.inheritIn(db,owner,actor,parentSessionId,actor.parentMessageId??input.parentMessageId)
@@ -159,6 +169,7 @@ export class ProjectRuntimeService{
    const project=row.project_id?await this.project(db,owner,row.project_id):null
    if(project?.definition.state==='archived'&&input.purpose!=='check'&&input.purpose!=='extraction'&&!original&&(actor.kind==='ordinary'||actor.kind==='employee'))throw new WorkError('teloa/conflict','项目已归档，请先恢复项目再开始新工作。')
    if(project&&!this.actorAllowed(actor,project.definition.scope))throw new WorkError('teloa/forbidden','当前执行者不能读取项目业务。')
+   const memberVersion=project?await memberVersionIn(project.id):0
    const settings=row.project_id?await this.settingsIn(db,row.project_id):null
    const data=row.project_id?await new ProjectContextService(this.pool,this.identity).readInTransaction(db,owner,row.project_id,row.memory_mode==='enabled'):null
    const sources:ProjectContextUseSource[]=[],texts:Array<{source:ProjectContextUseSource;markdown:string}>=[],omitted:Array<{reason:string}>=[],resourceStates:string[]=[],optionalStates:Record<string,string>={},requiredStates:string[]=[]
@@ -188,6 +199,7 @@ export class ProjectRuntimeService{
     for(const entry of data?.entries??[])if(entry.state==='active'&&entry.kind==='memory'&&sourceAllowed('memory',entry.id,entry.version,entry.hash!)){if(await this.ports.memoryAvailable?.(db,owner,{entryId:entry.id,entryVersion:entry.version})===false){omitted.push({reason:'自动记忆的原始依据已失效'});continue}optionalStates['memory:'+entry.id]=entry.version+':'+entry.hash;optional.push({kind:'memory',id:entry.id,version:entry.version,title:entry.topic,markdown:entry.markdown!,hash:entry.hash!,score:relevance(input.query,entry.topic+' '+entry.markdown!)})}
     for(const share of data?.shares??[])if(share.targetProjectId===row.project_id&&share.status==='active'){
      const source=await this.project(db,owner,share.sourceProjectId);if(!this.actorAllowed(actor,source.definition.scope)){omitted.push({reason:'共享来源不在当前执行者业务范围'});continue}
+     try{await memberVersionIn(source.id)}catch(error){if(error instanceof WorkError&&error.code==='teloa/forbidden'){omitted.push({reason:'共享来源项目成员资格已失效'});continue}throw error}
      if(await this.ports.memoryAvailable?.(db,owner,{entryId:share.entryId,entryVersion:share.entryVersion})===false){omitted.push({reason:'共享记忆的原始依据已失效'});continue}
      if(sourceAllowed('share',share.id,share.entryVersion,share.hash!)){optionalStates['share:'+share.id]=share.entryVersion+':'+share.hash;optional.push({kind:'share',id:share.id,version:share.entryVersion,title:share.topic!,markdown:share.markdown!,hash:share.hash!,score:relevance(input.query,share.topic+' '+share.markdown!)})}
     }
@@ -208,7 +220,7 @@ export class ProjectRuntimeService{
    const contextVersion=data?.version??0,settingsVersion=settings?.version??0
    // 项目定义（标题/目标）只是本轮注入背景的事实正文，不是记忆授权；模型在回合内经项目工具改写它时只更新指纹，不清空已受理输入。
    const actorState={scope:actor.scope,roleId:actor.roleId??null,scopes:[...(actor.scopes??[])].sort(),goal:actor.goal??null,...actor.roleInputBoundary===undefined?{}:{roleInputBoundary:actor.roleInputBoundary}}
-   const mandatoryState={projectId:row.project_id,brief:data?.brief??'',rules:data?.entries.filter(e=>e.kind==='rule'&&e.state==='active').map(e=>[e.id,e.version,e.hash]),requiredStates:requiredStates.sort(),memoryMode:row.memory_mode,actor:{scope:actor.scope,roleId:actor.roleId??null,...actor.roleVersion===undefined?{}:{roleVersion:actor.roleVersion},scopes:actorState.scopes,goal:actorState.goal,...actor.roleInputBoundary===undefined?{}:{roleInputBoundary:actor.roleInputBoundary}}}
+   const mandatoryState={projectId:row.project_id,memberVersion,brief:data?.brief??'',rules:data?.entries.filter(e=>e.kind==='rule'&&e.state==='active').map(e=>[e.id,e.version,e.hash]),requiredStates:requiredStates.sort(),memoryMode:row.memory_mode,actor:{scope:actor.scope,roleId:actor.roleId??null,...actor.roleVersion===undefined?{}:{roleVersion:actor.roleVersion},scopes:actorState.scopes,goal:actorState.goal,...actor.roleInputBoundary===undefined?{}:{roleInputBoundary:actor.roleInputBoundary}}}
    const sourceState:SourceState={mandatory:hash(JSON.stringify(mandatoryState)),definition:hash(JSON.stringify({title:project?.definition.title??null,goal:project?.definition.goal??null})),optional:Object.fromEntries(Object.entries(optionalStates).sort(([a],[b])=>a.localeCompare(b)))}
    // 岗位版本仍使旧许可失效；仅同一员工和完整来源边界不变时，允许保留本人的显式输入。
    sourceState.inputBoundary=hash(JSON.stringify({...mandatoryState,actor:{...actorState,kind:actor.kind,roleKind:actor.roleKind??null},optional:sourceState.optional}))
@@ -244,10 +256,10 @@ export class ProjectRuntimeService{
    input.signal?.throwIfAborted()
    return {binding:{...membership({...row,generation}),contextVersion,settingsVersion},manifestId:use.id,text:render(texts),sources,reset,providerSessionId:'teloa-project-'+hash(owner+'\0'+row.session_id+'\0'+generation).slice(0,40),...(sourceState.inputFloor===undefined?{}:{retainUserInputFromGeneration:sourceState.inputFloor})}
   })
-  if(prepared)this.tokens.set(prepared,{owner,epoch:this.epochs.get(owner)??0,sessionEpoch:this.sessionEpochs.get(owner+'\0'+input.sessionId)??0,projectEpoch:this.projectEpochs.get(owner+'\0'+prepared.binding.projectId)??0})
+  if(prepared)this.tokens.set(prepared,{owner,epoch:this.epochs.get(owner)??0,sessionEpoch:this.sessionEpochs.get(owner+'\0'+input.sessionId)??0,projectEpoch:this.projectEpochs.get(owner+'\0'+prepared.binding.projectId)??0,members:memberTokens})
   return prepared
  }
- assertPreparedCurrentSync(owner:string,prepared:ProjectRuntimePrepared){const token=this.tokens.get(prepared);if(!token||token.owner!==owner||token.epoch!==(this.epochs.get(owner)??0)||token.sessionEpoch!==(this.sessionEpochs.get(owner+'\0'+prepared.binding.sessionId)??0)||token.projectEpoch!==(this.projectEpochs.get(owner+'\0'+prepared.binding.projectId)??0))throw stale()}
+ assertPreparedCurrentSync(owner:string,prepared:ProjectRuntimePrepared){const token=this.tokens.get(prepared);if(!token||token.owner!==owner||token.epoch!==(this.epochs.get(owner)??0)||token.sessionEpoch!==(this.sessionEpochs.get(owner+'\0'+prepared.binding.sessionId)??0)||token.projectEpoch!==(this.projectEpochs.get(owner+'\0'+prepared.binding.projectId)??0)||token.members.some(member=>member.epoch!==(this.memberEpochs.get(member.key)??0)))throw stale()}
  async assertCurrent(owner:string,input:{sessionId:string;projectId:string|null;bindingVersion:number;generation:number;contextVersion:number;settingsVersion:number;signal?:AbortSignal}){
   input.signal?.throwIfAborted();const fresh=await this.prepare(owner,{sessionId:input.sessionId,messageId:'context-check',query:'',purpose:'check',...(input.signal?{signal:input.signal}:{})})
   if(!fresh||fresh.binding.projectId!==input.projectId||fresh.binding.version!==input.bindingVersion||fresh.binding.generation!==input.generation||fresh.binding.contextVersion!==input.contextVersion||fresh.binding.settingsVersion!==input.settingsVersion)throw stale()
@@ -259,7 +271,7 @@ export class ProjectRuntimeService{
   const unavailable=()=>new WorkError('teloa/source-unavailable','此引用来源暂不可用，请返回原会话重新核对。')
   ownerKey(owner);projectRuntimeSession(input.sessionId);projectRuntimeUuid(input.projectId);input.signal?.throwIfAborted()
   return this.tx(owner,async db=>{
-   const check=async()=>{const actor=await this.ports.inspect(owner,input.sessionId);if(actor.sessionId!==input.sessionId||!['ordinary','employee'].includes(actor.kind))throw unavailable();const project=await this.project(db,owner,input.projectId);if(!this.actorAllowed(actor,project.definition.scope))throw unavailable();return JSON.stringify([actor.kind,actor.roleId,actor.roleVersion,actor.scope,actor.scopes])}
+   const check=async()=>{const actor=await this.ports.inspect(owner,input.sessionId);if(actor.sessionId!==input.sessionId||!['ordinary','employee'].includes(actor.kind))throw unavailable();const project=await this.project(db,owner,input.projectId);if(!this.actorAllowed(actor,project.definition.scope))throw unavailable();const memberVersion=await this.employeeVersion(db,owner,project.id,actor);return JSON.stringify([actor.kind,actor.roleId,actor.roleVersion,actor.scope,actor.scopes,memberVersion])}
    const identity=await check(),source=input.source
    const manifests=(await db.query("select sources from teloa_project_context_uses where owner_id=$1 and session_id=$2 and message_id=any($3::text[]) and project_id=$4 and generation=$5 and stage='dispatched' and request_key like 'input:%'",[owner,input.sessionId,input.messageIds,input.projectId,input.generation])).rows
    if(!manifests.some(row=>(row.sources as ProjectContextUseSource[]).some(s=>s.kind===source.kind&&s.id===source.id&&s.version===source.version&&s.hash===source.hash)))throw unavailable()
