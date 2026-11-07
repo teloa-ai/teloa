@@ -230,6 +230,9 @@ import {ProjectContextService} from '@teloa/backend'
 import {createProjectContextHandler,projectContextEndpoints} from './project-context.ts'
 import {createMarketCategoryHandler} from './market-categories.ts'
 import {marketCategoryEndpoints} from '@teloa/contract'
+import {marketLibraryEndpoints} from '@teloa/contract'
+import {MarketLibraryService} from '@teloa/backend'
+import {createMarketLibraryHandler} from './market-library.ts'
 import {MarketCategoryConfigurationService} from '@teloa/backend'
 import {createProjectRuntimeHost} from './project-runtime-host.ts'
 import {createProjectRuntimeAdapters} from './project-runtime-adapters.ts'
@@ -1627,6 +1630,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const projectEmployeeHandler=createProjectEmployeeHandler(owner,async()=>new ProjectEmployeeService((await resources.database()).pool))
   const projectContextHandler=createProjectContextHandler(owner,async()=>new ProjectContextService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   const marketCategoryHandler=createMarketCategoryHandler(owner,async()=>new MarketCategoryConfigurationService((await resources.database()).pool))
+  const marketLibraryHandler=createMarketLibraryHandler(owner,async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new MarketLibraryService(pool,new MarketContentStore(pool,identity),identity)})
   const taskHandler=createTaskHandler(owner,async()=>new TaskService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},ownerWorkAuthority),async()=>new TaskTransitions((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   async function runConversationDirectory(){
    return new RoleRunConversationDirectory((await resources.database()).pool,async(actor,sessionId,signal)=>{if(actor!==owner)throw new WorkError('teloa/forbidden','运行目录不属于当前本人。');return taskRunHandler.readDirectorySession({sessionId},signal??AbortSignal.timeout(30000))})
@@ -3117,6 +3121,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if((marketCategoryEndpoints as readonly string[]).includes(endpoint)){
         if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','全工作空间分类配置仅供本人设置页面使用。')
         return {ok:true,value:await marketCategoryHandler(endpoint,payload,signal)}
+      }
+      if((marketLibraryEndpoints as readonly string[]).includes(endpoint)){
+        const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','个人资源库安装只能由当前本人浏览器操作。')}
+        assertCurrent();return {ok:true,value:await marketLibraryHandler(endpoint,payload,assertCurrent)}
       }
       if((projectEmployeeEndpoints as readonly string[]).includes(endpoint)){
         if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','项目成员只能由本人在项目页面手动维护。')

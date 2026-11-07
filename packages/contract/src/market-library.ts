@@ -1,0 +1,75 @@
+import {isRecord} from './resources.ts'
+import {WorkError} from './work-error.ts'
+import {readMarketResourceIdentity,type MarketResourceIdentity} from './market-resource-identity.ts'
+import {readMarketTaxonomy,type MarketTaxonomy} from './market-taxonomy.ts'
+
+export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt'] as const
+/** 导入格式的适配器种类；不是最终市场的模块导航分类。 */
+export const marketLibraryKinds=['role','knowledge','skill','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
+export type MarketLibraryKind=typeof marketLibraryKinds[number]
+export type MarketLibrarySource={contentId:string;contentHash:string;resourceId:string}
+export type MarketLibraryEntry={id:string;resourceKey:string;identity?:MarketResourceIdentity;kind:MarketLibraryKind;version:string;artifactHash:string;title:string;taxonomy?:MarketTaxonomy;source:MarketLibrarySource;installedAt:string}
+export type MarketLibraryItem={localId:string;resourceKey:string;identity?:MarketResourceIdentity;kind:MarketLibraryKind;version:string;artifactHash:string;title:string;taxonomy?:MarketTaxonomy;installed:MarketLibraryEntry|null}
+export type MarketLibraryInspection={contentId:string;contentHash:string;items:MarketLibraryItem[]}
+export type MarketLibraryInstall={requestId:string;contentId:string;contentHash:string;resourceIds:string[]}
+export type MarketLibraryReceipt={requestId:string;contentId:string;contentHash:string;resources:{localId:string;entry:MarketLibraryEntry}[];createdAt:string}
+export type MarketLibraryPage={items:MarketLibraryEntry[];nextCursor:string|null;total:number}
+const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+const hex=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value)
+const id=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(value)
+const version=(value:unknown):value is string=>typeof value==='string'&&value.length<=80&&/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value)
+const timestamp=(value:unknown):value is string=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value
+const bad=()=>new WorkError('teloa/invalid-input','个人资源库请求或响应格式不正确。')
+const object=(value:unknown,keys:readonly string[])=>{if(!isRecord(value)||Object.keys(value).some(key=>!keys.includes(key)))throw bad();return value}
+export function readMarketLibraryTarget(input:unknown):{contentId:string;contentHash:string}{
+ const row=object(input,['contentId','contentHash']);if(!uuid(row.contentId)||!hex(row.contentHash))throw bad()
+ return {contentId:row.contentId.toLowerCase(),contentHash:row.contentHash}
+}
+export function readMarketLibraryInstall(input:unknown):MarketLibraryInstall{
+ const row=object(input,['requestId','contentId','contentHash','resourceIds']),target=readMarketLibraryTarget({contentId:row.contentId,contentHash:row.contentHash})
+ if(!uuid(row.requestId)||!Array.isArray(row.resourceIds)||!row.resourceIds.length||row.resourceIds.length>500||!row.resourceIds.every(id)||new Set(row.resourceIds).size!==row.resourceIds.length)throw bad()
+ return {...target,requestId:row.requestId.toLowerCase(),resourceIds:[...row.resourceIds].sort()}
+}
+export function readMarketLibraryList(input:unknown):{kind?:MarketLibraryKind;query:string;cursor?:string;limit:number}{
+ const row=object(input,['kind','query','cursor','limit']),query=row.query===undefined?'':row.query,limit=row.limit===undefined?50:row.limit
+ if(row.kind!==undefined&&!marketLibraryKinds.includes(row.kind as MarketLibraryKind)||typeof query!=='string'||query.length>200||row.cursor!==undefined&&!uuid(row.cursor)||!Number.isSafeInteger(limit)||Number(limit)<1||Number(limit)>100)throw bad()
+ return {...(row.kind===undefined?{}:{kind:row.kind as MarketLibraryKind}),query:query.trim(),...(row.cursor===undefined?{}:{cursor:(row.cursor as string).toLowerCase()}),limit:Number(limit)}
+}
+export function readMarketLibraryReceiptRequest(input:unknown):{requestId:string}{
+ const row=object(input,['requestId']);if(!uuid(row.requestId))throw bad();return {requestId:row.requestId.toLowerCase()}
+}
+function fields(row:Record<string,unknown>){
+ if(!hex(row.resourceKey)||!marketLibraryKinds.includes(row.kind as MarketLibraryKind)||!version(row.version)||!hex(row.artifactHash)||typeof row.title!=='string'||!row.title.trim()||row.title.length>120)throw bad()
+ return {resourceKey:row.resourceKey,kind:row.kind as MarketLibraryKind,version:row.version,artifactHash:row.artifactHash,title:row.title,...(row.identity===undefined?{}:{identity:readMarketResourceIdentity(row.identity)}),...(row.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(row.taxonomy)})}
+}
+export function readMarketLibraryEntry(input:unknown):MarketLibraryEntry{
+ const row=object(input,['id','resourceKey','identity','kind','version','artifactHash','title','taxonomy','source','installedAt']),source=object(row.source,['contentId','contentHash','resourceId'])
+ if(!uuid(row.id)||!id(source.resourceId)||!timestamp(row.installedAt))throw bad()
+ return {id:row.id.toLowerCase(),...fields(row),source:{...readMarketLibraryTarget({contentId:source.contentId,contentHash:source.contentHash}),resourceId:source.resourceId},installedAt:row.installedAt}
+}
+export function readMarketLibraryInspection(input:unknown):MarketLibraryInspection{
+ const row=object(input,['contentId','contentHash','items']),target=readMarketLibraryTarget({contentId:row.contentId,contentHash:row.contentHash})
+ if(!Array.isArray(row.items)||row.items.length>500)throw bad()
+ const items=row.items.map(value=>{
+  const item=object(value,['localId','resourceKey','identity','kind','version','artifactHash','title','taxonomy','installed']),fixed=fields(item)
+  if(!id(item.localId))throw bad()
+  const installed=item.installed===null?null:readMarketLibraryEntry(item.installed)
+  if(installed&&(installed.resourceKey!==fixed.resourceKey||installed.kind!==fixed.kind||installed.version!==fixed.version||installed.artifactHash!==fixed.artifactHash||JSON.stringify(installed.identity)!==JSON.stringify(fixed.identity)))throw bad()
+  return {localId:item.localId,...fixed,installed}
+ })
+ if(new Set(items.map(item=>item.localId)).size!==items.length)throw bad()
+ return {...target,items}
+}
+export function readMarketLibraryReceipt(input:unknown):MarketLibraryReceipt{
+ const row=object(input,['requestId','contentId','contentHash','resources','createdAt'])
+ if(!uuid(row.requestId)||!timestamp(row.createdAt)||!Array.isArray(row.resources)||!row.resources.length||row.resources.length>500)throw bad()
+ const resources=row.resources.map(input=>{const item=object(input,['localId','entry']);if(!id(item.localId))throw bad();return {localId:item.localId,entry:readMarketLibraryEntry(item.entry)}})
+ if(new Set(resources.map(item=>item.localId)).size!==resources.length)throw bad()
+ return {requestId:row.requestId.toLowerCase(),...readMarketLibraryTarget({contentId:row.contentId,contentHash:row.contentHash}),resources,createdAt:row.createdAt}
+}
+export function readMarketLibraryPage(input:unknown):MarketLibraryPage{
+ const row=object(input,['items','nextCursor','total']);if(!Array.isArray(row.items)||row.items.length>100||row.nextCursor!==null&&!uuid(row.nextCursor)||!Number.isSafeInteger(row.total)||Number(row.total)<row.items.length)throw bad()
+ const items=row.items.map(readMarketLibraryEntry)
+ if(new Set(items.map(item=>item.resourceKey)).size!==items.length)throw bad()
+ return {items,nextCursor:row.nextCursor as string|null,total:Number(row.total)}
+}

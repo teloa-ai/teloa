@@ -76,6 +76,8 @@ import {createMarketContentApi} from './market-content-api.js'
 import {createGithubSourceApi} from './github-source-api.js'
 import {createMarketCatalogApi} from './market-catalog-api.js'
 import {createMarketCategoryApi} from './market-category-api.js'
+import {createMarketLibraryApi} from './market-library-api.js'
+import {MarketLibraryProvider} from './MarketLibraryInstall.js'
 import {MarketCategoryProvider} from './market-category-context.js'
 import {MarketCategorySettings,marketCategorySettingsTitle} from './MarketCategorySettings.js'
 import type {MarketCatalogApi} from './market-catalog-api.js'
@@ -402,6 +404,7 @@ export async function apply(ctx: Context): Promise<void> {
   const marketCatalogCall=createRejectedWorkRpcCall(callWithReceipt)
   const marketCatalogApi:MarketCatalogApi={...createMarketCatalogApi(marketCatalogCall),reviews:createMarketReviewsApi(marketCatalogCall)}
   const marketCategoryApi=createMarketCategoryApi(marketCatalogCall,journal('teloa.market-categories/v1'))
+  const marketLibraryApi=createMarketLibraryApi(marketCatalogCall,journal('teloa.market-library/v1'))
   ctx.slots.inject('settings.section',()=>ctx.slots.register({name:'settings.section',id:'teloa-market-categories',order:12,label:()=>marketCategorySettingsTitle(requireI18n().getSnapshot().locale),inject:()=>({api:marketCategoryApi})},MarketCategorySettings))
   ctx.effect(()=>{const refresh=()=>{if(connection.state.getSnapshot()==='connected')void marketCategoryApi.refresh().catch(()=>{})};const off=connection.state.subscribe(refresh);refresh();return off},'teloa: 读取工作空间分类配置')
   const skillSecretsApi=createSkillSecretsApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value})
@@ -834,7 +837,7 @@ export async function apply(ctx: Context): Promise<void> {
     const disposePanelInfo=ctx.slots.provideRoot({hooks:{panelInfo:layout.panelInfo}})
     const disposeService=ctx.reflect.provide('layout',layout)
     const runtime=requireI18n()
-    const LocalizedWorkbenchFrame=(props:ComponentProps<typeof WorkbenchFrame>)=>createElement(I18nProvider,{runtime},createElement(MarketCategoryProvider,{api:marketCategoryApi,openSettings:()=>{settingsNavigation.select('teloa-market-categories');requireActions().openDirectory()}},createElement(WorkbenchFrame,props)))
+    const LocalizedWorkbenchFrame=(props:ComponentProps<typeof WorkbenchFrame>)=>createElement(I18nProvider,{runtime},createElement(MarketCategoryProvider,{api:marketCategoryApi,openSettings:()=>{settingsNavigation.select('teloa-market-categories');requireActions().openDirectory()}},createElement(MarketLibraryProvider,{api:marketLibraryApi},createElement(WorkbenchFrame,props))))
     const disposeRoot=ctx.slots.register({
       name:'root',
       children:{

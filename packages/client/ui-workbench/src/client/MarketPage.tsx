@@ -44,6 +44,7 @@ import { useDirectoryFocus } from './directory-focus.js'
 import {useDismissible} from './use-dismissible.js'
 import {filterMarketResources,marketResourceIndex} from './market-resource-index.js'
 import {useMarketCategories,useMarketCategoryState} from './market-category-context.js'
+import {MarketLibraryInstall} from './MarketLibraryInstall.js'
 import {filterTaxonomyRows,marketItemTaxonomy,resourceEntryTaxonomy,type TaxonomyFilter} from './market-taxonomy-filter.js'
 import {MarketEmpty,MarketFilterBar,MarketListRows,MarketTemplateDetails,MarketResultLine,type MarketListRow} from './MarketUnifiedList.js'
 import base from './TaskPage.module.css'
@@ -476,7 +477,7 @@ function MarketDetail({item,draft,back,contentReadFailed,sourceOnly=false,...pro
     return <article className={css.detail} aria-label={t('market.detail.aria')}>
       <ToolbarIconButton label={t('market.catalog.back')} icon={ArrowLeft} onClick={back}/>
       <p>{copy.summary}</p>
-      {skill&&item.contentStorage?.loaded&&<SkillInstallControl key={'atomic-'+item.contentStorage.contentId} {...(props.runtimeChanged?{changed:props.runtimeChanged}:{})} api={props.skillInstallApi} source={{kind:'atomic',contentId:item.contentStorage.contentId}} title={copy.title}/>}
+      {skill&&item.contentStorage?.loaded&&<><MarketLibraryInstall contentId={item.contentStorage.contentId} contentHash={skill.hash}/><SkillInstallControl key={'atomic-'+item.contentStorage.contentId} {...(props.runtimeChanged?{changed:props.runtimeChanged}:{})} api={props.skillInstallApi} source={{kind:'atomic',contentId:item.contentStorage.contentId}} title={copy.title}/></>}
       {/* BIZ-006：装好的技能不能只停在对可用性一次核对；用观测到的真实安装身份进入安装管理，查看版本、升级目标与影响。 */}
       {(item.kind==='skill'||!!item.atomicSkill)&&<div className={base.buttons}><button type="button" onClick={()=>props.installations.open(presentation.installationId?'skill:'+presentation.installationId:'skill:directory')}>{t('market.skill.manageInstalled')}</button></div>}
       {skill?<section className={css.sheet} aria-label={t('market.skill.atomicContentAria')}><h3>{t('market.skill.contentTitle')}</h3><p>{t('market.skill.originalContentSavedNotice')}</p><pre>{skill.text}</pre><details><summary>{marketCountText(t,locale,'attachment',skill.files.length)}</summary><ul>{skill.files.map(file=><li key={file.path}>{file.path} · {file.bytes.length} {t('market.skill.fileSizeBytesUnit')}</li>)}</ul></details></section>:<p role={readFailed?'alert':'status'}>{t(readFailed?'market.content.detailReadFailed':'market.apps.readingSkillContent')}</p>}
@@ -532,6 +533,7 @@ function MarketDetail({item,draft,back,contentReadFailed,sourceOnly=false,...pro
           {note&&<p className={css.solutionGroupNote}>{note}</p>}{row.id==='method'&&<p className={css.solutionGroupNote}>{t('market.primary.templateBoundary')}</p>}
         </div></div>}
         })}/>
+        {item.contentStorage?.loaded&&item.packageContent&&<MarketLibraryInstall contentId={item.contentStorage.contentId} contentHash={item.packageContent.hash}/>}
         <section className={css.contentSection} aria-label={t('market.solution.contents')}><h3>{t('market.solution.contents')}</h3><IndustryContents manifest={manifest} content={item.packageContent} persisted={!!item.contentStorage?.loaded}/></section>
         <section className={css.useOptions} aria-label={t('market.industry.otherUsage')}><h3>{t('market.industry.otherUsage')}</h3><div className={base.buttons}>
               {draft&&<button type="button" aria-label={t('market.intent.view')} aria-expanded={actionPanel==='intent'} onClick={()=>setActionPanel('intent')}>{t('market.intent.view')}</button>}

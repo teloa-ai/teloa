@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {industryResourceIdentity,readMarketResourceIdentity,marketResourceIdentityKey,type MarketResourceIdentity} from '@teloa/contract'
 import {initializeMarketResourceReleases,recordMarketResourceReleases,verifyMarketResourceReleases} from './resource-releases.ts'
+import {initializeMarketLibrary} from './library.ts'
 import {readMarketTaxonomy,type MarketTaxonomy,WorkError,isRecord,isGithubRepositoryName,localizedMetadata,isIndustryPackageFormat,industryResourceModelDependencies,assertIndustryConfigurationResourceFormat,readBusinessDashboardResource,type BusinessDashboardResourceDefinition,type IndustryPackageFormat,type IndustryModelDependency,type LocalizedMetadata} from '@teloa/contract'
 
 export type MarketActor={ownerId:string;kind:'human'|'agent'}
@@ -359,6 +360,7 @@ export async function initializeMarketContents(pool:Pool):Promise<void>{
  await pool.query("alter table teloa_market_contents alter column trust set not null; alter table teloa_market_contents alter column trust_hash set not null; alter table teloa_market_contents drop constraint if exists teloa_market_contents_trust_shape; alter table teloa_market_contents add constraint teloa_market_contents_trust_shape check(jsonb_typeof(trust)='object' and trust_hash ~ '^[0-9a-f]{64}$')")
  await pool.query(`do $$ declare item record; begin for item in select conname from pg_constraint where conrelid='teloa_market_contents'::regclass and contype='u' and pg_get_constraintdef(oid)='UNIQUE (owner_id, kind, logical_id, version, content_hash)' loop execute format('alter table teloa_market_contents drop constraint %I',item.conname); end loop; end $$; create unique index if not exists teloa_market_contents_fixed_source on teloa_market_contents(owner_id,kind,logical_id,version,content_hash,trust_hash)`)
  await initializeMarketResourceReleases(pool)
+ await initializeMarketLibrary(pool)
 }
 
 export class MarketContentStore{

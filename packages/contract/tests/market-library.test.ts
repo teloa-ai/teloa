@@ -1,0 +1,26 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryPage,type MarketLibraryEntry} from '../src/market-library.ts'
+const target={contentId:randomUUID(),contentHash:'a'.repeat(64)}
+const entry:MarketLibraryEntry={id:randomUUID(),resourceKey:'b'.repeat(64),identity:{namespace:'example',name:'method'},kind:'skill',version:'1.0.0',artifactHash:'c'.repeat(64),title:'方法',source:{...target,resourceId:'method'},installedAt:'2026-11-08T12:00:00.000Z'}
+test('单项批量安装只固定内容与模块，规范化顺序，不接受团队、凭据或权限字段',()=>{
+ const request={...target,requestId:randomUUID(),resourceIds:['z','a']}
+ assert.deepEqual(readMarketLibraryInstall(request).resourceIds,['a','z'])
+ for(const patch of [{resourceIds:[]},{resourceIds:['a','a']},{resourceIds:['../a']},{resourceIds:Array.from({length:501},(_,i)=>'r'+i)},{ownerId:'other'},{scope:'soc'},{roleId:randomUUID()},{grant:true},{credential:'key'},{contentHash:'bad'}])assert.throws(()=>readMarketLibraryInstall({...request,...patch}),{code:'teloa/invalid-input'})
+ for(const input of [{limit:101},{query:'a'.repeat(201)},{kind:'unknown'},{cursor:'bad'},{ownerId:'other'}])assert.throws(()=>readMarketLibraryList(input),{code:'teloa/invalid-input'})
+})
+test('未知或缺失状态不能被当成未安装，已安装必须对应同一资源与版本',()=>{
+ const item={localId:'alias',resourceKey:entry.resourceKey,identity:entry.identity,kind:entry.kind,version:entry.version,artifactHash:entry.artifactHash,title:entry.title,installed:null}
+ assert.equal(readMarketLibraryInspection({...target,items:[item]}).items[0]!.installed,null)
+ for(const installed of [undefined,false,{}, {...entry,version:'2.0.0'},{...entry,identity:{namespace:'different',name:'method'}}])assert.throws(()=>readMarketLibraryInspection({...target,items:[{...item,installed}]}),{code:'teloa/invalid-input'})
+ assert.throws(()=>readMarketLibraryInspection({...target,items:[item,item]}),{code:'teloa/invalid-input'})
+})
+test('固定回执与分页拒绝重复模块、重复安装和缺少总数，不以空列表掩盖读取失败',()=>{
+ const receipt={...target,requestId:randomUUID(),resources:[{localId:'alias',entry}],createdAt:entry.installedAt}
+ assert.deepEqual(readMarketLibraryReceipt(receipt),receipt)
+ assert.throws(()=>readMarketLibraryReceipt({...receipt,resources:[...receipt.resources,...receipt.resources]}),{code:'teloa/invalid-input'})
+ assert.throws(()=>readMarketLibraryPage({items:[],nextCursor:null}),{code:'teloa/invalid-input'})
+ assert.throws(()=>readMarketLibraryPage({items:[entry,entry],total:2,nextCursor:null}),{code:'teloa/invalid-input'})
+ assert.deepEqual(readMarketLibraryPage({items:[entry],total:1,nextCursor:null}),{items:[entry],total:1,nextCursor:null})
+})
