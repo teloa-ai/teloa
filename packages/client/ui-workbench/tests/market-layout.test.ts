@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFileSync} from 'node:fs'
-import {mount,nodes,marketProps,appsDirectory} from './market-component-harness.ts'
+import {mount,nodes,marketProps,appsDirectory,moduleDirectory} from './market-component-harness.ts'
 import * as preview from '../src/client/market-preview.ts'
 
 // 市场页版面修正（2026-09-28 用户「页面布局有问题」）：顶部类型页签决定官方目录只列哪一类，
@@ -16,11 +16,11 @@ const item=(id:string,kind:preview.MarketItem['kind'],patch:Partial<preview.Mark
 const render=(category:string,items:readonly preview.MarketItem[]=[])=>nodes(mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...marketProps({category},items),marketCatalogApi}))
 
 test('每个类型页签只接对应类型的官方目录：方案页不再混入技能、连接、模型；Apps 页改接统一应用目录',()=>{
- const expected:Record<string,string[]|null>={home:['role','solution'],employees:['role','solution'],teams:['solution','dashboard'],apps:null,industry:['solution'],agent:['role'],skill:['skill'],connector:['connector'],model:['model'],knowledge:null,'work-template':null,plugin:null,intents:null}
+ const expected:Record<string,string[]|null>={home:['solution'],employees:['role'],teams:['solution'],apps:null,industry:['solution'],agent:['role'],skill:['skill'],connector:null,model:['model'],knowledge:null,'work-template':null,plugin:null,intents:null}
  for(const [category,kinds] of Object.entries(expected)){
   const tree=render(category),sections=tree.filter(node=>node.type===section)
   // 841731c：旧扩展（plugin）分类归一到统一应用目录，与 Apps 页是同一入口。
-  assert.equal(tree.filter(node=>node.type===appsDirectory).length,category==='apps'||category==='plugin'?1:0,category+' 统一应用目录只在 Apps 页（含旧扩展分类）出现')
+  assert.equal(tree.filter(node=>node.type===appsDirectory).length,category==='apps'||category==='connector'?1:0,category+' 统一应用目录只在 Apps 页（含旧连接分类）出现')
   if(kinds===null){assert.equal(sections.length,0,category);continue}
   assert.equal(sections.length,1,category)
   assert.deepEqual(sections[0]!.props.kinds,kinds,category)
@@ -36,18 +36,18 @@ test('每个类型页签只接对应类型的官方目录：方案页不再混�
 // 2026-10-14 来源收口（unify curated Teloa market）：官方推荐只读 Teloa 目录，本人导入与历史内容留在「已添加」及原深链，不再并进官方列表。
 const openDirect=(category:string,items:readonly preview.MarketItem[],itemId:string)=>nodes(mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...marketProps({category},items),itemId,marketCatalogApi}))
 
-test('有官方目录的页签只有一个列表：本机条目不并进官方目录也不另挂本机块，原身份仍经深链打开；没有官方目录的页签仍用本机目录',()=>{
+test('模块目录与官方发现分区展示，固定来源详情继续可达',()=>{
  const local=(tree:ReturnType<typeof render>)=>tree.some(node=>node.type===catalogModule.MarketResourceCatalog)
  const rowsOf=(tree:ReturnType<typeof render>)=>tree.find(node=>node.type===section)!.props.localRows as {key:string;tag:string}[]
  const skill=render('skill',[item('skill-a','skill')])
  assert.equal(local(skill),false)
  assert.deepEqual(rowsOf(skill),[],'本人技能不混进官方技能目录')
- assert.deepEqual(rowsOf(render('connector')),[])
- assert.equal(local(render('knowledge')),true)
+ assert.ok(render('connector').some(node=>node.type===appsDirectory))
+ assert.equal(render('knowledge').find(node=>node.type===moduleDirectory)?.props.type,'knowledge')
  assert.ok(openDirect('skill',[item('skill-a','skill')],'skill-a').some(node=>node.props.item?.id==='skill-a'),'本人技能仍按原身份打开详情')
 })
 
-test('方案页：内置示例已退出，空库保持真实空态不再补示例；有自己的方案时也不混进官方推荐，原方案经深链可达',()=>{
+test('团队页不凭空补示例；本地方案带来源标识进入目录，原来源继续可达',()=>{
  const empty=render('industry')
  const rows=empty.find(node=>node.type===section)!.props.localRows as {key:string;tag:string}[]
  assert.deepEqual(rows,[])
@@ -56,7 +56,7 @@ test('方案页：内置示例已退出，空库保持真实空态不再补示�
  assert.equal(empty.some(node=>node.props?.tag==='market.solution.builtinTag'||node.children.includes('market.solution.builtinTag')),false,'不再补回已退出的内置示例')
  const own={...preview.builtinSolutionCatalog()[0]!,id:'my-solution'}
  const mine=render('industry',[own]).find(node=>node.type===section)!.props.localRows as {key:string;tag:string}[]
- assert.deepEqual(mine,[],'本人方案留在「已添加」，不混进官方推荐')
+ assert.equal(mine.length,1);assert.equal(mine[0]!.key,'my-solution');assert.equal(mine[0]!.tag,'market.catalog.localTag')
  assert.ok(openDirect('industry',[own],'my-solution').some(node=>node.props.item?.id==='my-solution'),'本人方案仍按原身份打开详情')
 })
 

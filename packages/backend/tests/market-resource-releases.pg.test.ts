@@ -19,6 +19,17 @@ const body='---\nname: triage\ndescription: 核对线索\n---\n# 核对线索'
 const atomic=(overrides:Record<string,unknown>={})=>({kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'单独导入.zip'},metadata:{id:'triage',title:'核对线索',version:'1.0.0',categories:[],identity:resourceIdentity},files:[file('standalone/SKILL.md',body),file('standalone/notes.md','固定参考')],...overrides})
 const manifest=(overrides:Record<string,unknown>={})=>({format:'teloa.business-package/v5',id:'soc',identity:{namespace:'example.soc',name:'team'},title:'安全运营',version:'1.0.0',domain:'security',scope:'soc',description:'分析安全事件',resources:[{id:'method',identity:resourceIdentity,kind:'skill',title:'核对线索',version:'1.0.0',required:true,source:{kind:'local',path:'methods/SKILL.md'}}],relations:[],entrypoints:['method'],...overrides})
 const packaged=(definition=manifest(),prefix='wrapped/')=>({kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'安全运营.zip'},manifestPath:prefix+'teloa.json',files:[file(prefix+'teloa.json',JSON.stringify(definition)),file(prefix+'methods/SKILL.md',body),file(prefix+'methods/notes.md','固定参考')],references:[]})
+
+test('包分发用途随不可变发行保存，目录摘要保留原子资源身份及可用模块，不下载全部文件',async()=>{
+ const who=actor(),source=await store.import(who,packaged(manifest({purpose:'application'})))
+ const atomicContent=await store.import(who,atomic())
+ const handler=createMarketContentHandler(who.ownerId,async()=>({import:(actor,input)=>store.import(actor,input),get:(actor,input)=>store.get(actor,input),getImport:(actor,input)=>store.getImport(actor,input),list:(actor,input)=>store.list(actor,input),importGithub:async()=>assert.fail('不访问外网'),importGithubSkill:async()=>assert.fail('不访问外网')})),api=createMarketContentApi((endpoint,payload)=>handler(endpoint,payload))
+ const rows=await api.list(),pack=rows.find(row=>row.contentStorage?.contentId===source.content.id)!,skill=rows.find(row=>row.contentStorage?.contentId===atomicContent.content.id)!
+ assert.equal((pack.manifest as any).purpose,'application');assert.deepEqual(pack.contentStorage?.resourceIds,['method'])
+ assert.deepEqual(skill.contentStorage?.identity,resourceIdentity);assert.deepEqual(skill.contentStorage?.resourceIds,['triage'])
+ assert.equal(skill.contentStorage?.loaded,false);assert.equal(pack.packageContent,undefined)
+ await assert.rejects(store.import(who,packaged(manifest({purpose:'team'}))),error=>(error as any).code==='teloa/conflict')
+})
 async function facts(ownerId:string){return (await pool.query(`select
  (select count(*)::int from teloa_market_resource_identities where owner_id=$1) identities,
  (select count(*)::int from teloa_market_resource_releases where owner_id=$1) releases,

@@ -22,7 +22,7 @@ test('市场加号按创建员工、团队和导入分层，不再直接展示�
 
 test('高级资源不与AI团队重复列方案，旧身份链接仍可恢复',()=>{
  assert.equal(marketEntryCategory('industry'),'teams')
- assert.equal(marketEntryCategory('plugin'),'apps','旧插件链接进入统一应用')
+ assert.equal(marketEntryCategory('plugin'),'plugin','旧插件链接进入统一应用')
 })
 
 test('主市场和导入三语不再给用户旧方案分类',()=>{

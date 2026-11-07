@@ -20,7 +20,7 @@ test('空目录不补回已退出的内置行业方案，显示真实空态',()=
  const tree=nodes(renderEmptyCatalog())
  assert.deepEqual(tree.find(node=>node.type===solutionCardsMarker)?.props.items??[],[])
  assert.equal(tree.some(node=>node.children.includes('market.solution.builtinNotice')),false)
- assert.equal(tree.some(node=>node.children.includes('market.search.empty')),true)
+ assert.ok(tree.some(node=>node.props.filtered===false&&typeof node.props.onReset==='function'))
 })
 
 test('空目录不以已退出的内置方案准备会话',()=>{
@@ -41,8 +41,8 @@ test('目录里已有正式方案时不再兜底渲染内置清单',()=>{
  const formal={...builtinSolutionCatalog()[1]!,id:'imported-soc'}
  const page=mount('MarketPage.tsx',{'./SolutionCards.js':{SolutionCards:solutionCardsMarker}})
  const root=page.render('TestCatalog',marketProps({category:'industry'},[formal]))
- const cards=nodes(root).find(node=>node.type===solutionCardsMarker)!
- assert.deepEqual((cards.props.items as {id:string}[]).map(item=>item.id),['imported-soc'])
+ const cards=nodes(root).find(node=>node.props.layout==='cards'&&Array.isArray(node.props.rows))!
+ assert.deepEqual((cards.props.rows as {key:string}[]).map(item=>item.key),['imported-soc'])
  const texts=nodes(root).flatMap(node=>node.children.filter((child:unknown)=>typeof child==='string'))
  assert.equal(texts.includes('market.solution.builtinNotice'),false)
 })
@@ -74,11 +74,11 @@ test('「保存工作方式」对话框不出现 market.forms.* 词条键',()=>{
 })
 
 
-test('有官方目录时旧本人导入方案不混入推荐，仍保留原内容状态',()=>{
+test('本人可见业务包进入团队目录并明确标为本机来源，仍保留原内容状态',()=>{
  const marker=(props:Record<string,unknown>)=>props,original=builtinSolutionCatalog()[0]!
  const app=mount('MarketPage.tsx',{'./MarketCatalogSection.js':{MarketCatalogSection:marker}})
  const props={...marketProps({category:'industry'},[original]),marketCatalogApi:{list:async()=>({items:[],catalogVersion:'2026.10.14.2',nextCursor:null,counts:{skill:92,connector:6,model:1,role:0,solution:0,dashboard:0},skipped:{unknownKind:0,newerApp:0}})}}
  const section=nodes(app.render('TestCatalog',props)).find(node=>node.type===marker)!
- assert.deepEqual(section.props.localRows,[],'个人旧内容不能补成 Teloa 官方推荐')
+ assert.equal(section.props.localRows.length,1);assert.equal(section.props.localRows[0].key,original.id);assert.equal(section.props.localRows[0].tag,'market.catalog.localTag')
  assert.equal(props.state.items[0]!.id,original.id,'退出推荐不能删除本人内容')
 })

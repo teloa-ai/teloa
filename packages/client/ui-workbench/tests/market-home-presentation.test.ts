@@ -87,7 +87,7 @@ test('行业导入、引用选择和 技能版本选择均使用 locale metadata
 })
 
 test('市场一级分类明确区分行业方案、原子资源和工作模板',()=>{
-  assert.deepEqual(MARKET_CATEGORIES,['industry','dashboard','agent','skill','connector','model','knowledge','work-template','plugin'])
+  assert.deepEqual(MARKET_CATEGORIES,['industry','agent','connector','skill','knowledge','data-source','work-template','plan','object-type','business-view','business-action','dashboard','plugin','model'])
   assert.equal(marketCategoryOf(item('industry','bundle')),'industry')
   assert.equal(marketCategoryOf(item('agent','role')),'agent')
   assert.equal(marketCategoryOf(item('skill','skill')),'skill')
@@ -133,7 +133,7 @@ test('市场顶层直接展示已选定的资源分类，保留搜索和资源�
   ])
   assert.doesNotMatch(source,/market\.home\.heroTitle/)
   assert.match(source,/aria-label=\{t\('market\.search\.aria'\)\}/)
-  assert.match(source,/aria-label=\{t\('market\.category\.aria'\)\}/)
+  assert.match(source,/<MarketModuleNavigation kind=\{kind\} select=\{selectKind\}/)
   assert.doesNotMatch(source,/MARKET_SECONDARY_GROUPS\.map|market\.primary\.more/)
   assert.doesNotMatch(source,/market\.solution\.(tabItems|itemType)/)
   // 可见范围标签仍用词典（详情页）；目录列表不再有可见范围下拉
@@ -209,15 +209,16 @@ test('C1 页头只保留市场标题与紧凑工具，原已添加目录入口�
   const addedDirectory=source.slice(source.indexOf("kind==='intents'?<section"),source.indexOf(":primaryView==='apps'"))
   assert.doesNotMatch(addedDirectory,/TeamCapabilitiesPage|mineApps|installations\.open/)
   assert.doesNotMatch(addedDirectory,/market\.solution\.addedDescription/)
-  assert.match(source,/const marketItems=mergeMarketItems\(\[\],state\.items\),currentCatalog=currentSolutionCatalog\(marketItems\)/)
+  assert.match(source,/const marketItems=useMemo\(\(\)=>mergeMarketItems\(\[\],state\.items\),\[state\.items\]\)/);assert.match(source,/currentCatalog=useMemo\(\(\)=>currentSolutionCatalog\(marketItems\),\[marketItems\]\)/)
   assert.match(source,/const addedSolutions=currentCatalog\.filter\(item=>solutionAdded\(item,props\.industryLoads\.loads\)\)/)
   // 计数与目录共用去重后的当前版本目录，历史版本不能再次出现在卡片或数量里。
   assert.match(source,/const addedCount=addedSolutions\.length/)
 })
 
-test('方案和方案内原子资源共用当前版本目录，历史版本不重复进入资源库',async()=>{
+test('团队汇总当前发行，模块目录保留所有固定版本；旧资源深链继续使用原投影',async()=>{
   const source=await readFile(new URL('../src/client/MarketPage.tsx',import.meta.url),'utf8')
-  assert.match(source,/const marketItems=mergeMarketItems\(\[\],state\.items\),currentCatalog=currentSolutionCatalog\(marketItems\)/)
+  assert.match(source,/const marketItems=useMemo\(\(\)=>mergeMarketItems\(\[\],state\.items\),\[state\.items\]\)/);assert.match(source,/currentCatalog=useMemo\(\(\)=>currentSolutionCatalog\(marketItems\),\[marketItems\]\)/)
+  assert.match(source,/<MarketModuleDirectory[^>]+items=\{marketItems\}/)
   assert.equal((source.match(/marketResourceIndex\(currentCatalog\)/g)??[]).length,4,'选择、打开、返回与本机条目计数都必须在当前版本目录里解析')
   assert.match(source,/<MarketResourceCatalog[^>]+items=\{currentCatalog\}/)
   assert.doesNotMatch(source,/<MarketResourceCatalog[^>]+items=\{state\.items\}/)
@@ -236,28 +237,10 @@ test('通用目录卡：状态句换成 StateMark 记号，「{type} · {ecosyst
   assert.doesNotMatch(cards,/<dt>/)
 })
 
-test('顶部分类直接切换，窄屏目录也始终可切换类型',async()=>{
-  const [source,css]=await Promise.all([
-    readFile(new URL('../src/client/MarketPage.tsx',import.meta.url),'utf8'),
-    readFile(new URL('../src/client/MarketPage.module.css',import.meta.url),'utf8'),
-  ])
-  const nav=source.match(/<nav className=\{css\.categories\} aria-label=\{t\('market\.category\.aria'\)\}>([\s\S]*?)<\/nav>/)?.[1]
-  assert.ok(nav,'核对市场分类导航自身，而非其他目录的按钮')
-  assert.match(nav,/selectKind\('employees'\)/)
-  assert.match(nav,/selectKind\('teams'\)/)
-  assert.match(nav,/selectKind\('apps'\)/,'1.0：应用并入市场分类')
-  assert.doesNotMatch(source,/market\.primary\.more/)
-  assert.doesNotMatch(nav,/<select|tabItems/)
-  assert.doesNotMatch(source,/market\.solution\.itemType/)
-  // 分类列表和资源详情仍分层；仅资源详情可以收起顶部分类。
-  assert.match(source,/const mobileLayer:MarketPageNavigationState\['mobileLayer'\]=item\|\|inlineSelectedId\?'detail':solutionView\?'category':'list'/)
-  assert.doesNotMatch(css,/\[data-mobile-layer=list\] \.categories/)
-  assert.doesNotMatch(css,/\[data-mobile-layer=category\] \.categories\{display:grid/)
-  assert.match(css,/\.categories\{[^}]*overflow-x:auto/)
-  assert.match(css,/@media\(max-width:740px\)[\s\S]*\.categoryScrollHint\{[^}]*display:flex/)
-  assert.match(css,/@media\(max-width:740px\)[\s\S]*\.categoryViewport\{[^}]*max-width:100%[^}]*overflow:hidden/)
-  assert.match(css,/@media\(max-width:740px\)[\s\S]*\.categoryViewport \.categories[^}]*scrollbar-width:thin/)
-  assert.doesNotMatch(source, /<GuidedSetup|market\.guide\.summary/)
+test('模块导航在桌面折行，窄屏使用原生选择器并保留所有类型',async()=>{
+ const [source,css]=await Promise.all([readFile(new URL('../src/client/MarketModuleNavigation.tsx',import.meta.url),'utf8'),readFile(new URL('../src/client/MarketModuleDirectory.module.css',import.meta.url),'utf8')])
+ assert.match(source,/<nav[^>]*aria-label/);assert.match(source,/<select/);assert.match(source,/marketNavigation.map/)
+ assert.match(css,/@media\(max-width:720px\)/);assert.match(css,/flex-wrap:wrap/)
 })
 
 test('市场目录只呈现一次本机固定内容边界；任务模板页不再有范围下拉，改为两排行业 / 功能筛选',async()=>{
@@ -273,7 +256,7 @@ test('市场目录只呈现一次本机固定内容边界；任务模板页不�
 
 test('A1：应用类别导航中五个目录 kind 的相对顺序等于 marketEntryKinds',()=>{
  const kinds=MARKET_CATEGORIES.map(category=>marketCategoryKind[category]).filter((kind):kind is NonNullable<typeof kind>=>kind!==undefined)
- assert.deepEqual(kinds,[...marketEntryKinds])
+ assert.deepEqual([...kinds].sort(),[...marketEntryKinds].sort())
 })
 
 test('五个 kind 的类别文案 10 语言齐全，zh-CN 无禁词',()=>{

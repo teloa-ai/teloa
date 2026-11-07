@@ -1,0 +1,56 @@
+import {marketResourceIdentityKey,type MarketLibraryEntry,type MarketResourceIdentity,type MarketTaxonomy} from '@teloa/contract'
+import {isIndustryManifest,type IndustryResourceKind} from './industry-manifest.ts'
+import {localizedMarketItemCopy,marketEntryCategory,type MarketBrowseKind} from './market-home-presentation.ts'
+import {localizedIndustryResourceTitle} from './industry-template-presentation.ts'
+import {marketItemId} from './market-item-identity.ts'
+import type {MarketItem} from './market-preview.ts'
+
+export const marketModuleKinds={employees:['role'],apps:['mcp'],skill:['skill'],knowledge:['knowledge'],'data-source':['data-source'],'work-template':['work-template'],plan:['plan'],'object-type':['object-type'],'business-view':['business-view'],'business-action':['business-action'],dashboard:['business-configuration'],plugin:['plugin']} as const satisfies Record<string,readonly IndustryResourceKind[]>
+export type MarketModuleType=keyof typeof marketModuleKinds
+export const marketNavigation=['teams','employees','apps','skill','knowledge','data-source','work-template','plan','object-type','business-view','business-action','dashboard','plugin','model','all'] as const
+export function marketModuleType(kind:MarketBrowseKind):MarketModuleType|undefined{const key=marketEntryCategory(kind);return Object.hasOwn(marketModuleKinds,key)?key as MarketModuleType:undefined}
+export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};installed?:MarketLibraryEntry;available:boolean}
+export type MarketModuleRow={key:string;kind:IndustryResourceKind;identity?:MarketResourceIdentity;title:string;taxonomy:MarketTaxonomy;sources:MarketModuleSource[];conflict:boolean}
+const emptyTaxonomy=():MarketTaxonomy=>({functions:[],industries:[]})
+const keyFor=(identity:MarketResourceIdentity|undefined,source:string,resourceId:string)=>identity?'identity:'+marketResourceIdentityKey(identity):JSON.stringify(['source',source,resourceId])
+
+/** 仅索引可见摘要和本人安装记录。身份合并不挑选来源、不合并信任声明，也不赋予执行权限。 */
+export function marketModuleIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string):MarketModuleRow[]{
+ const rows=new Map<string,MarketModuleRow>()
+ const add=(key:string,kind:IndustryResourceKind,title:string,identity:MarketResourceIdentity|undefined,taxonomy:MarketTaxonomy|undefined,source:MarketModuleSource)=>{
+  let row=rows.get(key)
+  if(!row){row={key,kind,title,...(identity?{identity}:{}),taxonomy:emptyTaxonomy(),sources:[],conflict:false};rows.set(key,row)}
+  if(row.kind!==kind)row.conflict=true
+  for(const dimension of ['functions','industries'] as const)row.taxonomy[dimension]=[...new Set([...row.taxonomy[dimension],...(taxonomy?.[dimension]??[])])]
+  const prior=row.sources.find(value=>value.key===source.key)
+  if(prior){if(prior.version!==source.version||prior.target?.contentHash!==source.target?.contentHash)row.conflict=true;if(source.installed)prior.installed=source.installed}else row.sources.push(source)
+ }
+ for(const item of items){
+  const storage=item.contentStorage,contentHash=item.packageContent?.hash??item.hash,target=storage&&contentHash?{contentId:storage.contentId,contentHash}:undefined
+  const sourceId=storage?.contentId??marketItemId(item),copy=localizedMarketItemCopy(item,locale)
+  if(isIndustryManifest(item.manifest)){
+   for(const resource of item.manifest.resources){
+    // execution-tool 是旧操作适配器，留在来源详情；不创建独立的工具或应用资源卡。
+    if(resource.kind==='execution-tool')continue
+    const reference=storage?.references?.find(row=>row.resourceId===resource.id)??item.packageContent?.resolved?.find(row=>row.resourceId===resource.id)
+    const identitySource=resource.source.kind==='public'&&reference?.sourceContentId?reference.sourceContentId:sourceId
+    const resourceId=resource.source.kind==='public'&&reference?.sourceResourceId?reference.sourceResourceId:resource.id
+    const localPath=resource.source.kind==='local'?resource.source.path:undefined
+    const available=storage?.resourceIds?storage.resourceIds.includes(resource.id):resource.source.kind==='local'?!!item.packageContent?.files.some(file=>file.path===(item.packageContent!.manifestPath.includes('/')?item.packageContent!.manifestPath.slice(0,item.packageContent!.manifestPath.lastIndexOf('/')+1):'')+localPath):!!reference
+    add(keyFor(resource.identity,identitySource,resourceId),resource.kind,localizedIndustryResourceTitle(resource,locale),resource.identity,resource.taxonomy,{key:JSON.stringify([sourceId,resource.id]),itemId:item.id,title:copy.title,version:resource.version,resourceId:resource.id,...(target?{target}:{}),available})
+   }
+  }else{
+   const kind=item.resourceKind??(item.kind==='skill'?'skill':item.kind==='role'?'role':item.kind==='template'?'work-template':undefined)
+   if(!kind||kind==='execution-tool')continue
+   const identity=item.atomicSkill?.identity??storage?.identity,resourceId=item.atomicSkill?.id??storage?.resourceIds?.[0]??item.manifest?.id??item.id
+   add(keyFor(identity,sourceId,resourceId),kind,copy.title,identity,item.taxonomy,{key:JSON.stringify([sourceId,resourceId]),itemId:item.id,title:copy.title,version:item.version,resourceId,...(target?{target}:{}),available:!!target})
+  }
+ }
+ for(const entry of installed){
+  const key=keyFor(entry.identity,entry.source.contentId,entry.source.resourceId)
+  add(key,entry.kind,entry.title,entry.identity,entry.taxonomy,{key:JSON.stringify([entry.source.contentId,entry.source.resourceId]),title:entry.title,version:entry.version,resourceId:entry.source.resourceId,target:{contentId:entry.source.contentId,contentHash:entry.source.contentHash},installed:entry,available:true})
+  // 同一发行在多个包中可见，安装事实匹配版本和身份；来源与信任仍独立展示。
+  if(entry.identity)for(const source of rows.get(key)!.sources)if(source.version===entry.version)source.installed=entry
+ }
+ return [...rows.values()].sort((a,b)=>a.title.localeCompare(b.title,locale)||a.key.localeCompare(b.key))
+}

@@ -62,9 +62,9 @@ function compareVersions(left:string,right:string):number{
 }
 
 /**
- * 市场方案目录是“当前可采用版本”，不是版本历史页。同一模板逻辑 ID 只保留最高版本；
+ * 市场方案目录是“当前可采用版本”，不是版本历史页。同一稳定身份与来源声明内只保留最高版本；
  * 同版本存在两份固定内容时再按持久化时间选较新的那份。历史内容仍留在后端，升级与审计读取不受影响。
- * 非方案条目原样保留，避免这条目录规则波及 Skill、连接、资料等独立分类。
+ * 旧包按来源声明及范围隔离，不跨发布者或命名空间合并。非方案条目原样保留，避免这条目录规则波及 Skill、连接、资料等独立分类。
  */
 export function currentSolutionCatalog(items:readonly MarketItem[]):MarketItem[]{
  const rows:MarketItem[]=[],positions=new Map<string,number>()
@@ -72,7 +72,7 @@ export function currentSolutionCatalog(items:readonly MarketItem[]):MarketItem[]
   // 「先问问它适不适合我」临时带进来的官方方案（来源为 Teloa 官方目录）只随问答草稿存在，不是本机内容，不进目录
   if(item.source.kind==='catalog')continue
   if(marketCategoryOf(item)!=='industry'||!item.manifest?.id){rows.push(item);continue}
-  const key=item.manifest.id,position=positions.get(key)
+  const key=JSON.stringify([('resources' in item.manifest?item.manifest.identity:undefined)??{legacy:item.manifest.id,scope:item.scope,author:item.author},item.trust??{license:item.license}]),position=positions.get(key)
   if(position===undefined){positions.set(key,rows.length);rows.push(item);continue}
   const current=rows[position]!,versionOrder=compareVersions(item.manifest.version,current.manifest!.version)
   const newerSameVersion=versionOrder===0&&(item.contentStorage?.createdAt??'')>(current.contentStorage?.createdAt??'')
@@ -86,7 +86,7 @@ export function currentSolutionCatalog(items:readonly MarketItem[]):MarketItem[]
  * 运行详情共用它，不能把已保存到本机的收藏当作已加载到团队。
  * 卸载（`unloaded`）与被升级取代（`superseded`）都不算正在使用：它们是历史，不是当前生效的加载。
  */
-type SolutionIdentity={manifest?:{id?:string;version?:string}|undefined;contentStorage?:{contentId:string}|undefined;packageContent?:{hash:string}|undefined;hash?:string|undefined}
+type SolutionIdentity={manifest?:{id?:string;version?:string;identity?:{namespace:string;name:string}}|undefined;contentStorage?:{contentId:string}|undefined;packageContent?:{hash:string}|undefined;hash?:string|undefined}
 type SolutionLoadIdentity={status:string;templateId:string;templateVersion:string;contentId?:string|undefined;contentHash?:string|undefined}
 export function solutionInstalled(
  item:SolutionIdentity,
@@ -105,6 +105,9 @@ export function solutionManaged(
 ):boolean{
  const manifest=item.manifest
  if(!manifest?.id)return false
+ // 旧加载记录没有命名空间，不能仅凭包内同名 id 把其他发行认作当前团队。
+ // 历史版本仍可从其原加载记录管理；统一采用记录接入后再按稳定身份关联不同版本。
+ if(manifest.identity)return solutionInstalled(item,loads)
  return loads.some(load=>load.status==='active'&&load.templateId===manifest.id)
 }
 

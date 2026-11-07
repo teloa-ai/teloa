@@ -7,9 +7,8 @@ import {marketRuntimeForItem,type MarketSkillRuntime} from './market-runtime-sta
 import type {TeloaTranslate} from './i18n/index.ts'
 import type {MarketCatalogListCounts,MarketCatalogListItem,MarketEntryKind} from '@teloa/contract'
 
-export type MarketCategory='industry'|'dashboard'|'agent'|'skill'|'plugin'|'connector'|'model'|'knowledge'|'work-template'
-/** 市场主目录（方案 B「员工／团队」）：一位 AI 员工、一组 AI 员工；应用从旁侧常驻快捷入口到达，不作为主标签。 */
-/** 1.0：「全部」与员工、团队、应用同为市场分类页签，全部不按类型过滤（模型仍只在设置里配置）。 */
+export type MarketCategory='industry'|'dashboard'|'agent'|'skill'|'plugin'|'connector'|'model'|'knowledge'|'work-template'|'data-source'|'plan'|'object-type'|'business-view'|'business-action'
+/** 团队与员工按声明用途区分；全部保留聚合搜索，模型另有独立入口。 */
 export type MarketPrimaryView='all'|'employees'|'teams'|'apps'
 export type MarketBrowseKind=MarketCategory|MarketPrimaryView|'home'|'intents'|'resources'
 export type MarketAdvancedEntry=MarketCategory|'apps'
@@ -18,32 +17,30 @@ export function marketResourceGroup(category:MarketCategory|IndustryResourceKind
  if(category==='agent'||category==='role')return 'market.primary.employees'
  if(category==='model')return 'market.primary.runtimeGroup'
  if(category==='plugin')return 'market.primary.connectGroup'
- if(category==='industry'||category==='dashboard'||category==='business-configuration')return 'market.primary.businessGroup'
+ if(['industry','dashboard','business-configuration','object-type','business-view','business-action'].includes(category))return 'market.primary.businessGroup'
  if(category==='skill'||category==='knowledge'||category==='work-template'||category==='plan')return 'market.primary.methodsGroup'
  return 'market.primary.apps'
 }
 
-/** 方案里的员工数；没有清单时为 undefined（旧条目不猜组成）。团队卡第三行与员工／团队归类共用。 */
+/** 方案里的员工数；没有清单时为 undefined（旧条目不猜组成）。只用于团队卡组成展示，不参与分类。 */
 export function solutionRoleCount(item:Pick<MarketItem,'manifest'>):number|undefined{
  if(!item.manifest||!('resources'in item.manifest))return undefined
  return item.manifest.resources.filter(row=>row.kind==='role').length
 }
 
-/** 原资源保持各自身份；此映射只决定用户从哪个常用入口找到它：含一位员工的模板归 AI 员工，多位员工归团队方案。 */
+/** 包格式声明业务方案；v5 可明确声明员工、应用配套包或技能包，不能按员工数猜用途。 */
+export function marketPackagePurpose(item:Pick<MarketItem,'manifest'>):'team'|'employee'|'application'|'skill'|undefined{
+ return item.manifest&&'resources' in item.manifest?item.manifest.purpose??'team':undefined
+}
 export function marketPrimaryItem(item:MarketItem,view:MarketPrimaryView):boolean{
- const category=marketCategoryOf(item)
+ const category=marketCategoryOf(item),purpose=marketPackagePurpose(item)
  if(view==='all')return category!=='model'
- if(view==='apps')return category==='connector'||category==='plugin'
- if(category==='agent')return view==='employees'
- if(category==='dashboard')return view==='teams'
- if(category!=='industry')return false
- const roles=solutionRoleCount(item)
- // 旧条目没有清单：仍当作一组员工保留在团队方案里，不因未知组成隐藏
- if(roles===undefined)return view==='teams'
- return view==='employees'?roles===1:roles>1
+ if(purpose)return view==='teams'?purpose==='team':view==='employees'?purpose==='employee':purpose==='application'
+ if(view==='apps')return category==='connector'
+ return view==='employees'?category==='agent':category==='industry'
 }
 
-/** 本机条目在搜索结果与卡片上的归组：员工／团队按组成判，其余按原资源类型分组。 */
+/** 本机条目在搜索结果与卡片上的归组：员工／团队按分发用途判，其余按原资源类型分组。 */
 export function marketItemGroup(item:MarketItem):MarketGroupKey{
  if(marketCategoryOf(item)==='dashboard')return 'market.presentation.category.dashboard'
  if(marketPrimaryItem(item,'employees'))return 'market.primary.employees'
@@ -51,16 +48,11 @@ export function marketItemGroup(item:MarketItem):MarketGroupKey{
  return marketResourceGroup(marketCategoryOf(item))
 }
 
-/** 旧宿主没有组成计数时保留方案（归团队方案），不能因未知计数隐藏原适配模板。 */
+/** 目录 kind 是作者声明的分发用途，contents 计数只用于展示组成。 */
 export function marketPrimaryCatalogItem(item:MarketCatalogListItem,view:MarketPrimaryView):boolean{
  if(view==='all')return item.entry.kind!=='model'
  if(view==='apps')return item.entry.kind==='connector'
- if(item.entry.kind==='role')return view==='employees'
- if(item.entry.kind==='dashboard')return view==='teams'
- if(item.entry.kind!=='solution')return false
- if(!item.contents)return view==='teams'
- const roles=item.contents.role??0
- return view==='employees'?roles===1:roles>1
+ return view==='employees'?item.entry.kind==='role':item.entry.kind==='solution'
 }
 
 /** 官方条目的归组，与本机条目同一判据。 */
@@ -72,20 +64,16 @@ export function marketCatalogItemGroup(item:MarketCatalogListItem):MarketGroupKe
  return marketResourceGroup(kind==='role'?'agent':kind==='solution'?'industry':kind)
 }
 
-// 顺序即导航顺序：先方案，再同事与技能，接着接入方式（连接、模型），最后资料 / 模板 / 扩展。
-// 五个目录 kind（industry→solution、agent→role、skill、connector、model）的相对顺序必须等于 marketEntryKinds（规格 §4）。
-// 只留顺序不留中文名：名字统一由 market.presentation.category.* 词条给出。
-export const MARKET_CATEGORIES:readonly MarketCategory[]=['industry','dashboard','agent','skill','connector','model','knowledge','work-template','plugin']
+// 模块顺序与新版导航一致；官方目录 kind 是兼容映射，不决定用户导航顺序。
+export const MARKET_CATEGORIES:readonly MarketCategory[]=['industry','agent','connector','skill','knowledge','data-source','work-template','plan','object-type','business-view','business-action','dashboard','plugin','model']
 /** 类别 → 官方目录条目 kind；没有目录 kind 的类别（资料、模板、扩展）不列。 */
 export const marketCategoryKind:Partial<Record<MarketCategory,MarketEntryKind>>={industry:'solution',dashboard:'dashboard',agent:'role',skill:'skill',connector:'connector',model:'model'}
-/**
- * 重新进入市场时只回到方案 B 的主目录：旧方案类别回到团队方案、旧连接器类别回到连接应用，其余技术类别回到 AI 员工。
- * 既有对象技术类别仍可经业务配置请求主动进入，这里只决定恢复落点。
- */
+/** 只归一历史别名，保留模块类型与返回位置。 */
 export function marketEntryCategory(kind:MarketBrowseKind):MarketBrowseKind{
-  if(kind==='industry'||kind==='dashboard')return 'teams'
-  if(kind==='connector'||kind==='resources'||kind==='plugin')return 'apps'
-  return kind==='employees'||kind==='teams'||kind==='apps'||kind==='intents'?kind:'home'
+  if(kind==='home'||kind==='industry')return 'teams'
+  if(kind==='agent')return 'employees'
+  if(kind==='connector'||kind==='resources')return 'apps'
+  return kind
 }
 /** 导航恢复到 model 但目录已无模型条目（counts.model 为 0）时回退首页；counts 未就绪时不动。 */
 export function restoredMarketCategory<K extends string>(kind:K,counts:MarketCatalogListCounts|undefined):K|'home'{
@@ -97,6 +85,7 @@ export function visibleMarketCategories(counts:MarketCatalogListCounts|undefined
 }
 
 export function marketCategoryLabel(t:TeloaTranslate,category:MarketCategory):string{
+  if(['data-source','plan','object-type','business-view','business-action'].includes(category))return t(`market.industry.resource.${category}` as Parameters<TeloaTranslate>[0])
   return t(`market.presentation.category.${category}` as Parameters<TeloaTranslate>[0])
 }
 
@@ -160,12 +149,14 @@ const runtimeKey:Record<string,Parameters<TeloaTranslate>[0]>={'状态未核验'
 const translateRuntime=(value:string,t?:TeloaTranslate)=>t&&runtimeKey[value]?t(runtimeKey[value]!):value
 
 export function marketCategoryOf(item:MarketItem):MarketCategory{
-  if(item.kind==='bundle')return item.manifest&&'resources' in item.manifest&&item.manifest.resources.length>0&&item.manifest.resources.every(row=>row.kind==='business-configuration')?'dashboard':'industry'
+  if(item.kind==='bundle'){const purpose=marketPackagePurpose(item);return purpose==='employee'?'agent':purpose==='application'?'connector':purpose==='skill'?'skill':'industry'}
   if(item.kind==='role')return 'agent'
   if(item.kind==='skill')return 'skill'
   if(item.kind==='template')return 'work-template'
   if(item.resourceKind==='plugin')return 'plugin'
-  return item.resourceKind==='knowledge'?'knowledge':'connector'
+  if(item.resourceKind==='business-configuration')return 'dashboard'
+  if(item.resourceKind&&['knowledge','data-source','work-template','plan','object-type','business-view','business-action'].includes(item.resourceKind))return item.resourceKind as MarketCategory
+  return 'connector'
 }
 
 const loaded=(item:MarketItem,loads:readonly LoadIdentity[]):boolean=>loads.some(load=>item.contentStorage?load.contentId===item.contentStorage.contentId:load.templateId===item.manifest?.id)

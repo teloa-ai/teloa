@@ -3,12 +3,14 @@ import {WorkError,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLib
 type Target={contentId:string;contentHash:string}
 type Journal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
 export type MarketLibraryState={value?:MarketLibraryInspection;loading:boolean;error?:unknown}
+export type MarketLibraryCollection={items?:readonly MarketLibraryEntry[];loading:boolean;error?:unknown}
 const empty:MarketLibraryState={loading:false}
 const invalid=()=>new WorkError('teloa/invalid-host-response','资源库返回内容与原安装请求不一致。')
 /** 按固定内容缓存，合并并发读取；失败保留旧值，迟到读取不能撤销已确认安装事实。 */
 export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>Promise<unknown>,journal?:Journal,newId=()=>crypto.randomUUID()){
  // 当前入口只追加不可变安装事实；后续卸载/撤回必须引入状态修订，不能复用此单调合并规则。
  const cache=new Map<string,MarketLibraryState>(),inflight=new Map<string,Promise<MarketLibraryInspection>>(),installed=new Map<string,MarketLibraryEntry>(),listeners=new Set<()=>void>()
+ let collection:MarketLibraryCollection={loading:false},collectionFlight:Promise<readonly MarketLibraryEntry[]>|undefined
  let status:{saving:boolean;pending?:MarketLibraryInstall;error?:unknown}={saving:false},recoveryError:unknown
  try{const raw=journal?.read();if(raw)status={saving:false,pending:readMarketLibraryInstall(JSON.parse(raw))}}catch(error){recoveryError=error;status={saving:false,error}}
  const key=(target:Target)=>target.contentId.toLowerCase()+':'+target.contentHash,emit=()=>{for(const listener of listeners)listener()}
@@ -16,6 +18,7 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
  const accept=(target:Target,value:MarketLibraryInspection)=>{
   if(value.contentId!==target.contentId||value.contentHash!==target.contentHash)throw invalid()
   for(const row of value.items)if(row.installed)installed.set(row.resourceKey,row.installed)
+  if(collection.items)collection={...collection,items:mergeCollection(collection.items)}
   const result=project(value);cache.set(key(target),{value:result,loading:false});emit();return result
  }
  const refresh=(input:Target,force=false):Promise<MarketLibraryInspection>=>{
@@ -36,7 +39,29 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
   }
   for(const row of result.resources)installed.set(row.entry.resourceKey,row.entry)
   for(const [id,state] of cache)if(state.value)cache.set(id,{...state,value:project(state.value)})
+  if(collection.items)collection={...collection,items:mergeCollection(collection.items)}
   emit()
+ }
+ const mergeCollection=(rows:readonly MarketLibraryEntry[])=>[...new Map([...rows,...installed.values()].map(row=>[row.id,row])).values()].sort((a,b)=>b.installedAt.localeCompare(a.installedAt)||b.id.localeCompare(a.id))
+ const refreshCollection=(force=false):Promise<readonly MarketLibraryEntry[]>=>{
+  if(collectionFlight)return collectionFlight
+  if(!force&&collection.items&&!collection.error)return Promise.resolve(collection.items)
+  collection={...collection,loading:true,error:undefined};emit()
+  collectionFlight=Promise.resolve().then(async()=>{
+   const rows:MarketLibraryEntry[]=[],ids=new Set<string>(),cursors=new Set<string>();let cursor:string|undefined,total:number|undefined
+   do{
+    const page=readMarketLibraryPage(await call('market-library/list',readMarketLibraryList({limit:100,...(cursor?{cursor}:{})})))
+    if(total!==undefined&&page.total!==total)throw new WorkError('teloa/conflict','资源库在读取期间发生变化，请刷新列表。')
+    total=page.total
+    for(const row of page.items){if(ids.has(row.id))throw invalid();ids.add(row.id);rows.push(row)}
+    if(page.nextCursor){if(!page.items.length||cursors.has(page.nextCursor))throw invalid();cursors.add(page.nextCursor)}
+    cursor=page.nextCursor??undefined
+   }while(cursor)
+   if(rows.length!==total)throw invalid()
+   for(const row of rows)installed.set(row.resourceKey,row)
+   const result=mergeCollection(rows);collection={items:result,loading:false};emit();return result
+  }).catch(error=>{collection={...collection,loading:false,error};emit();throw error}).finally(()=>{collectionFlight=undefined})
+  return collectionFlight
  }
  const save=async(request:MarketLibraryInstall)=>{
   if(status.saving)throw new WorkError('teloa/conflict','模块正在安装。')
@@ -54,6 +79,8 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
   subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener)}},
   getSnapshot:(target:Target)=>cache.get(key(target))??empty,
   getStatus:()=>status,
+  getCollectionSnapshot:()=>collection,
+  refreshCollection,
   refresh,
   install:(target:Target,resourceIds:string[])=>{
    if(recoveryError)throw recoveryError

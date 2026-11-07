@@ -119,8 +119,12 @@ const atomicRequestHash=(value:{hash:string;metadata:unknown;trust:MarketTrust;s
 const requestFiles=(files:readonly {path:string;bytes:Uint8Array}[])=>files.map(file=>({path:file.path,base64:encode(file.bytes)}))
 // 文件名只属于上传来源，不能成为发布者身份；本地缺省信任始终未签名、待核对。
 const uploadTrust=():MarketTrust=>({publisher:'本人导入',repository:null,license:{status:'missing'},signature:{status:'unverified',signer:null},compatibility:{teloa:'未声明',dsh:'未声明'},plugins:[],externalCapabilities:[],permissions:[],review:{conclusion:'needs-review',summary:'本地上传来源尚未完成签名与兼容审查'}})
+/** 目录索引只用已核验摘要，不为列出包内模块下载所有文件。 */
+function moduleSummary(value:StoredSummary){
+ return {resourceIds:[...value.provides.map(row=>row.resourceId),...value.references.map(row=>row.resourceId)],references:value.references,...(value.kind==='atomic-skill'&&value.metadata.identity?{identity:readMarketResourceIdentity(value.metadata.identity)}:{})}
+}
 function summaryItem(value:StoredSummary):MarketItem{
- const storage={contentId:value.id,createdAt:value.createdAt,loaded:false},source={kind:'stored' as const,contentId:value.id}
+ const storage={contentId:value.id,createdAt:value.createdAt,loaded:false,...moduleSummary(value)},source={kind:'stored' as const,contentId:value.id}
  if(value.kind==='atomic-skill'){
   const metadata=atomicMetadata(value.metadata)
   const {status,...text}=atomicSkillCopy('stored',{title:metadata.title,localizedTitle:metadata.localized?.title,...(metadata.modelDependencies?{modelDependencies:metadata.modelDependencies}:{})}),stored={status,text}
@@ -130,7 +134,7 @@ function summaryItem(value:StoredSummary):MarketItem{
  return {...item,id:fixedMarketItemId(value.id),hash:value.hash,...(value.trust?{trust:value.trust}:{}),author:value.trust?.publisher??item.author,license:value.trust?.license.status==='declared'?value.trust.license.value:'来源许可未声明',contentStorage:storage,compatibility:'行业模板已固定保存；详情字节尚未读取，未加载到工作空间。'}
 }
 async function contentItem(value:StoredContent,sourceContents:readonly StoredContent[]=[]):Promise<MarketItem>{
- const storage={contentId:value.id,createdAt:value.createdAt,loaded:true},source={kind:'stored' as const,contentId:value.id}
+ const storage={contentId:value.id,createdAt:value.createdAt,loaded:true,...moduleSummary(value)},source={kind:'stored' as const,contentId:value.id}
  if(value.kind==='atomic-skill'){
   const metadata=atomicMetadata(value.metadata),entry=value.files.find(file=>file.path===value.manifestPath)!
   let text:string;try{text=new TextDecoder('utf-8',{fatal:true}).decode(entry.bytes)}catch{throw Error('市场技能正文不是 UTF-8 文本。')}

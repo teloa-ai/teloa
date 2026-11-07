@@ -7,6 +7,7 @@ import {CollectionFooter} from './CollectionFooter.js'
 import css from './MarketLibraryInstall.module.css'
 
 const Context=createContext<MarketLibraryApi|undefined>(undefined)
+export const useMarketLibrary=()=>useContext(Context)
 export function MarketLibraryProvider({api,children}:{api:MarketLibraryApi;children?:ReactNode}){return <Context.Provider value={api}>{children}</Context.Provider>}
 export function MarketLibraryInstall({contentId,contentHash}:{contentId:string;contentHash:string}){
  const api=useContext(Context)
