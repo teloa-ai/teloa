@@ -130,13 +130,13 @@ test('自由组合头像随创建、编辑与身份修改原样持久化，旧�
  for(const avatarKey of ['bot:circle:unknown','bot:star:teal'])await assert.rejects(service.create(owner,{requestId:randomUUID(),fields:{...fields,avatarKey}}),{code:'teloa/invalid-input'},avatarKey)
  assert.equal((await service.list(owner,{})).length,2)
 })
-test('在岗员工可以保存姓名头像职责简介，但不能顺带变更执行范围或模型',async()=>{
+test('在岗员工可以保存普通配置，但不能顺带变更授权范围',async()=>{
  const {owner,service}=fixture(),role=await service.create(owner,{requestId:randomUUID(),fields:configuredFields})
  const input={roleId:role.id,expectedVersion:role.version,expectedProfile:{name:role.name},fields:{...configuredFields,name:'小研',avatarKey:'researcher',duty:'核实信号并整理证据'}}
  const edited=await service.edit(owner,input)
  assert.equal(edited.state,'active');assert.equal(edited.name,'小研');assert.equal(edited.avatarKey,'researcher');assert.equal(edited.version,2)
  assert.deepEqual(await service.edit(owner,input),edited)
- for(const patch of [{executionScope:'允许处置'},{scopes:['sales']},{runtimeConfig:{agentPresetId:'different'}}])await assert.rejects(service.edit(owner,{roleId:role.id,expectedVersion:2,fields:{...input.fields,...patch}}),{code:'teloa/conflict'})
+ for(const patch of [{executionScope:'允许处置'},{scopes:['sales']}])await assert.rejects(service.edit(owner,{roleId:role.id,expectedVersion:2,fields:{...input.fields,...patch}}),{code:'teloa/conflict'})
  await assert.rejects(service.edit(owner,{...input,fields:{...input.fields,name:'覆盖旧版本'}}),{code:'teloa/version-conflict'})
  assert.deepEqual((await service.list(owner,{}))[0],edited)
 })
@@ -151,13 +151,12 @@ async function rejectBusyEdit(service:RoleService,owner:string,roleId:string,exp
  assert.equal((await service.get(owner,roleId))!.version,expectedVersion)
  assert.equal((await pool.query('select count(*)::int n from teloa_role_edits where role_id=$1',[roleId])).rows[0].n,0)
 }
-test('轻量编辑拒绝未完成任务，保留员工版本和任务；任务取消后可保存',async()=>{
+test('普通配置升级保留未完成任务的状态和原负责人版本，不自动交接',async()=>{
  for(const state of ['ready','running','paused','waiting','blocked']){
   const {owner,service}=fixture(),role=await service.create(owner,{requestId:randomUUID(),fields:configuredFields}),taskId=await assignedTask(owner,role.id,state)
-  await rejectBusyEdit(service,owner,role.id)
-  assert.equal((await pool.query('select state,assignee_role_version from teloa_tasks where id=$1',[taskId])).rows[0].state,state)
-  await pool.query("update teloa_tasks set state='cancelled' where id=$1",[taskId])
-  assert.equal((await service.edit(owner,lightEdit(role.id))).state,'active')
+  const before=(await pool.query('select * from teloa_tasks where id=$1',[taskId])).rows[0]
+  assert.equal((await service.edit(owner,lightEdit(role.id))).version,2)
+  assert.deepEqual((await pool.query('select * from teloa_tasks where id=$1',[taskId])).rows[0],before)
  }
 })
 async function workRows(owner:string){
@@ -205,12 +204,14 @@ test('暂停员工与暂停任务允许保存新版本，旧快照和unknown完�
  assert.equal((await retries.read(owner,{operationId})).state,'unknown')
  t.diagnostic(JSON.stringify({protectedBeforeEdit:before,afterEditExact:true,oldRunAfterHandoffExact:true,modelCalls:0}))
 })
-test('暂停员工仍拒绝其它未完成Task状态，不因同岗另有暂停Task放行',async()=>{
+test('暂停员工的普通说明修订保留任务状态，授权边界修改仍须收口',async()=>{
  for(const state of ['ready','running','waiting','blocked']){
   const {owner,service}=fixture(),role=await service.create(owner,{requestId:randomUUID(),fields:configuredFields})
   await assignedTask(owner,role.id,'paused');await assignedTask(owner,role.id,state)
   const paused=await new RoleLifecycleService(pool,{id:randomUUID,now:()=>new Date().toISOString()}).change(owner,{roleId:role.id,expectedVersion:role.version,action:'pause',reason:'检查未收口工作'})
-  const before=await workRows(owner);await rejectBusyEdit(service,owner,role.id,paused.role.version);assert.deepEqual(await workRows(owner),before)
+  const before=await workRows(owner)
+  await assert.rejects(service.edit(owner,{...lightEdit(role.id),expectedVersion:paused.role.version,fields:{...configuredFields,executionScope:'改变执行范围'}}),error=>(error as {details:{reason:string}}).details?.reason==='role-work-outstanding')
+  assert.equal((await service.edit(owner,{...lightEdit(role.id),expectedVersion:paused.role.version})).state,'paused');assert.deepEqual(await workRows(owner),before)
  }
 })
 test('暂停员工与暂停Task仍拒绝活动、未提交或无终态证据的Run，不写编辑回执',async()=>{
@@ -396,7 +397,7 @@ test('编辑回执保存失败必须回滚岗位，回执内容损坏不能成�
  await assert.rejects(service.edit(owner,input),{code:'teloa/storage-corrupt'})
 })
 
-test('工作中的员工修改姓名头像保持执行版本、待开始任务和运行快照，职责修改仍需收口',async()=>{
+test('工作中的员工修改姓名头像保持执行版本，职责简介可保存兼容修订',async()=>{
  const {owner,service}=fixture(),role=await service.create(owner,{requestId:randomUUID(),fields:configuredFields}),taskId=await assignedTask(owner,role.id)
  const request={roleId:role.id,expectedVersion:role.version,expectedProfile:{name:role.name},profile:{name:'  小研的新名字  ',avatarKey:'researcher'}}
  const saved=await service.updateProfile(owner,request)
@@ -405,14 +406,14 @@ test('工作中的员工修改姓名头像保持执行版本、待开始任务�
  assert.deepEqual(await service.updateProfile(owner,request),saved,'同一保存重试返回原身份')
  assert.equal((await pool.query('select assignee_role_version,state from teloa_tasks where id=$1',[taskId])).rows[0].assignee_role_version,1)
  assert.deepEqual(await service.get(owner,role.id),saved)
- await assert.rejects(service.edit(owner,{roleId:role.id,expectedVersion:1,fields:{...configuredFields,name:saved.name,avatarKey:saved.avatarKey,duty:'新的执行职责'}}),error=>(error as {details:{reason:string}}).details?.reason==='role-work-outstanding')
+ assert.equal((await service.edit(owner,{roleId:role.id,expectedVersion:1,fields:{...configuredFields,name:saved.name,avatarKey:saved.avatarKey,duty:'新的执行职责'}})).version,2)
  await assert.rejects(service.updateProfile(owner,{...request,profile:{name:'覆盖他人修改'}}),{code:'teloa/version-conflict'})
  await assert.rejects(service.updateProfile('other',request),{code:'teloa/forbidden'})
  await assert.rejects(service.updateProfile(owner,{...request,profile:{name:'越界',executionScope:'允许处置'}}),{code:'teloa/invalid-input'})
- await assert.rejects(service.updateProfile(owner,{...request,expectedVersion:2}),{code:'teloa/version-conflict'})
+ await assert.rejects(service.updateProfile(owner,{...request,expectedVersion:3}),{code:'teloa/version-conflict'})
  const runId=await insertRoleRun(pool,owner,role.id,taskId,'accepted')
- const working=await service.updateProfile(owner,{...request,expectedProfile:{name:saved.name,avatarKey:saved.avatarKey},profile:{name:'运行期间改名',avatarKey:'developer'}})
- assert.equal(working.version,1)
+ const working=await service.updateProfile(owner,{...request,expectedVersion:2,expectedProfile:{name:saved.name,avatarKey:saved.avatarKey},profile:{name:'运行期间改名',avatarKey:'developer'}})
+ assert.equal(working.version,2)
  assert.equal((await pool.query('select role_version,state from teloa_task_runs where id=$1',[runId])).rows[0].role_version,1)
  assert.equal((await pool.query('select role_version,state from teloa_task_runs where id=$1',[runId])).rows[0].state,'accepted')
 })

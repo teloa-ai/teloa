@@ -163,7 +163,7 @@ async function artifact(owner:string,files:{path:string;content:Buffer}[]){
  for(const file of files)snapshotIds.push(await store.save(owner,{schema:'teloa.file-snapshot/v1',sessionId,id:hash(file.path+sessionId),path:file.path,sha256:hash(file.content),bytes:file.content.length,capturedAt:identity.now(),contentBase64:file.content.toString('base64')}))
  const id=randomUUID(),content={title:'调查成果',sections:[],snapshotIds,note:'固定说明。'}
  await pool.query('insert into teloa_artifacts values($1,$2,$3,$4,$5,1)',[id,owner,randomUUID(),JSON.stringify({}),'task:'+id])
- await pool.query('insert into teloa_artifact_versions(owner_id,artifact_id,number,source,content,created_at) values($1,$2,1,$3,$4,$5)',[owner,id,JSON.stringify({kind:'task',id:randomUUID(),scope:'SOC'}),JSON.stringify(content),identity.now()])
+ await pool.query('insert into teloa_artifact_versions(owner_id,artifact_id,number,source,content,created_at) values($1,$2,1,$3,$4,$5)',[owner,id,JSON.stringify({kind:'session',id:sessionId,scope:'SOC',version:'1',title:'固定成果来源'}),JSON.stringify(content),identity.now()])
  for(const snapshotId of snapshotIds)await pool.query('insert into teloa_artifact_files values($1,$2,1,$3)',[owner,id,snapshotId])
  return id
 }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { groupAgentGrantChangeInput, groupChangeFields, groupChangeInput, groupCreateInput, groupDefinition, groupListInput, groupMessageListInput, groupResourceGetInput, groupResourceListInput, groupResourceSaveInput, groupResourceWithdrawInput, groupRunMessageInput, groupSendInput, groupTaskCreateInput, isGroup, isGroupAgentGrant, isGroupMember, isGroupMessage, isGroupResource, isGroupResourceVersion, isGroupRules, isGroupTaskSource, isMessageReference, normalizeReferences } from '../src/collaboration.ts'
+import { groupAgentGrantChangeInput, groupChangeFields, groupChangeInput, groupCreateInput, groupDefinition, groupListInput, groupMessageListInput, groupResourceGetInput, groupResourceListInput, groupResourceSaveInput, groupResourceWithdrawInput, groupRunMessageInput, groupSendInput, groupTaskCreateInput, isGroup, isGroupAgentGrant, isGroupAgentGrantRead, isGroupMember, isGroupMessage, isGroupResource, isGroupResourceVersion, isGroupRules, isGroupTaskSource, isMessageReference, normalizeReferences } from '../src/collaboration.ts'
 
 const groupId='11111111-1111-4111-8111-111111111111'
 const requestId='22222222-2222-4222-8222-222222222222'
@@ -279,4 +279,13 @@ test('全局工作资料群引用固定身份与版本，不改变原三类引�
  const sent=groupSendInput({requestId:'22222222-2222-4222-a222-222222222222',groupId:'33333333-3333-4333-a333-333333333333',expectedVersion:1,text:'固定知识',references:[{...reference,id:reference.id.toUpperCase()}]})
  assert.equal(sent.references?.[0]?.id,reference.id.toLowerCase())
  for(const value of [{...reference,version:0},{...reference,id:'file-opaque'},{...reference,scope:'general'}])assert.equal(isMessageReference(value),false)
+})
+
+test('群授权回读保留原回执，只接受明确有效的兼容配置区间且不接受其作为授权命令',()=>{
+ const grant={groupId,roleId,groupVersion:1,roleVersion:2,grantVersion:1,state:'active',resources:[],canPost:true,canAutoRun:true,createdAt:'2026-11-08T00:00:00.000Z'}
+ const current={groupVersion:1,roleVersion:4,roleAuthorizationVersion:2,grant,status:'active'}
+ assert.equal(isGroupAgentGrantRead(current),true)
+ for(const patch of [{roleAuthorizationVersion:3},{roleAuthorizationVersion:5},{roleAuthorizationVersion:0},{roleAuthorizationVersion:null},{roleVersion:1},{grant:{...grant,state:'revoked'}},{unexpected:true}])assert.equal(isGroupAgentGrantRead({...current,...patch}),false)
+ const {roleAuthorizationVersion:_,...old}=current;assert.equal(isGroupAgentGrantRead(old),false);assert.equal(isGroupAgentGrantRead({...old,roleVersion:2}),true)
+ assert.throws(()=>groupAgentGrantChangeInput({requestId,groupId,roleId,expectedGroupVersion:1,expectedRoleVersion:4,roleAuthorizationVersion:2,action:'revoke'}),{code:'teloa/invalid-input'})
 })

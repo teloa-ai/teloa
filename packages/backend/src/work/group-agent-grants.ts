@@ -1,3 +1,4 @@
+import {roleAuthorizationVersion} from './role-configuration-revisions.ts'
 import {readActiveGroupWorkResource} from './group-work-resources.ts'
 import type {Pool,PoolClient} from 'pg'
 import {assertArtifactAvailable} from './artifact-availability.ts'
@@ -67,8 +68,9 @@ export class GroupAgentGrantService{
    const grant=row?readGroupAgentGrant(row):null
    let executionReady=true
    if(context.role.kind==='twin'&&grant?.canAutoRun){try{await readCurrentTwinDelegationAuthorization(client,owner,context.role,context.scope,request.groupId)}catch(error){if(!(error instanceof WorkError)||!['teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/invalid-input'].includes(error.code))throw error;executionReady=false}}
-   const status=context.scopeSupported?this.status(context,grant,grant?await this.resourcesAvailable(client,owner,request.groupId,grant.resources):true,executionReady):grant?'invalidated':'not-granted'
-   const result={groupVersion:context.groupVersion,roleVersion:context.roleVersion,grant,status}
+   const authorizationVersion=await roleAuthorizationVersion(client,context.role)
+   const status=context.scopeSupported?this.status(context,grant,grant?await this.resourcesAvailable(client,owner,request.groupId,grant.resources):true,executionReady,authorizationVersion):grant?'invalidated':'not-granted'
+   const result={groupVersion:context.groupVersion,roleVersion:context.roleVersion,...authorizationVersion===context.roleVersion?{}:{roleAuthorizationVersion:authorizationVersion},grant,status}
    if(!isGroupAgentGrantRead(result))throw new WorkError('teloa/storage-corrupt','群员工授权状态损坏。')
    return result
  }
@@ -132,10 +134,10 @@ export class GroupAgentGrantService{
   return {role,scope,groupVersion:groupRow.version as number,roleVersion:role.version,archived:groupRow.archived as boolean,roleState:role.state,roleKind:role.kind,scopeSupported:roleSupportsScope(role.scopes,scope)}
  }
 
- private status(context:{groupVersion:number;roleVersion:number;archived:boolean;roleState:string;roleKind:string},grant:GroupAgentGrant|null,resourcesAvailable:boolean,executionReady:boolean):GroupAgentGrantRead['status']{
+ private status(context:{groupVersion:number;roleVersion:number;archived:boolean;roleState:string;roleKind:string},grant:GroupAgentGrant|null,resourcesAvailable:boolean,executionReady:boolean,authorizationVersion:number):GroupAgentGrantRead['status']{
   if(!grant)return 'not-granted'
   if(grant.state==='revoked')return 'revoked'
-  if(grant.groupVersion!==context.groupVersion||grant.roleVersion!==context.roleVersion||context.archived||context.roleState!=='active'||!resourcesAvailable||!executionReady)return 'invalidated'
+  if(grant.groupVersion!==context.groupVersion||grant.roleVersion<authorizationVersion||grant.roleVersion>context.roleVersion||context.archived||context.roleState!=='active'||!resourcesAvailable||!executionReady)return 'invalidated'
   return 'active'
  }
 

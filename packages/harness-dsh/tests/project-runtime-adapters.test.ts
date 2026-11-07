@@ -163,12 +163,13 @@ test('员工输入边界来自真实岗位权限和资源，交付文案与暂�
  const definition={name:'订单复核员',kind:'employee',scopes:['general'],duty:'复核订单',dataScope:'本人订单',executionScope:'只读计算',skills:['calculate'],knowledge:['order-guide'],responsibility:{triggers:['本人交办'],autonomousActions:['计算'],confirmationPoints:['外发前确认'],escalationRules:['异常上报'],deliveryChecks:['原页脚']}}
  const row={id:roleId,owner_id:'owner',definition,version:1,state:'active',created_at:new Date('2026-10-17T00:00:00Z'),updated_at:new Date('2026-10-17T00:00:00Z')}
  const ctx={agents:{get:()=>undefined},sessionController:{inspect:async()=>({meta:session.header,events:session.snapshotEvents(),inheritedEventCount:0})},sessionProjections:{stateOf:()=>({'next-turn':[],'next-step':[]})}}
- const adapters=createProjectRuntimeAdapters(ctx as never,{owner:'owner',pool:{query:async()=>({rows:[row]})},runs:async()=>({sessionRun:async()=>null}),conversations:{snapshotBySession:async()=>({id:'conversation',ownerId:'owner',sessionId:session.id,title:'员工私聊'}),repository:{read:async()=>[{sessionId:session.id,requestedRoleId:roleId}]}},links:{bySession:async()=>[{kind:'role',active:true,objectId:roleId,conversationId:'conversation',sessionId:session.id,scopeId:'general'}]}} as never)
+ const adapters=createProjectRuntimeAdapters(ctx as never,{owner:'owner',pool:{query:async(sql:string)=>({rows:sql.includes('teloa_role_configuration_revisions')?[]:[row]})},runs:async()=>({sessionRun:async()=>null}),conversations:{snapshotBySession:async()=>({id:'conversation',ownerId:'owner',sessionId:session.id,title:'员工私聊'}),repository:{read:async()=>[{sessionId:session.id,requestedRoleId:roleId}]}},links:{bySession:async()=>[{kind:'role',active:true,objectId:roleId,conversationId:'conversation',sessionId:session.id,scopeId:'general'}]}} as never)
  const boundary=async()=>(await adapters.inspect('owner',session.id)).roleInputBoundary
  const original=await boundary();assert.match(original??'',/^[a-f0-9]{64}$/)
  row.version++;row.state='paused';definition.name='订单复核员新版';definition.responsibility.deliveryChecks=['新页脚']
  assert.equal(await boundary(),original,'交付说明更新不丢本人输入')
- for(const field of ['duty','dataScope','executionScope'] as const){const before=definition[field];definition[field]+='（调整）';assert.notEqual(await boundary(),original,field);definition[field]=before}
+ definition.duty='新版职责说明';assert.equal(await boundary(),original,'普通说明不是输入授权边界')
+ for(const field of ['dataScope','executionScope'] as const){const before=definition[field];definition[field]+='（调整）';assert.notEqual(await boundary(),original,field);definition[field]=before}
  for(const field of ['skills','knowledge'] as const){definition[field].push('new-reference');assert.notEqual(await boundary(),original,field);definition[field].pop()}
  for(const field of ['triggers','autonomousActions','confirmationPoints','escalationRules'] as const){definition.responsibility[field].push('新约束');assert.notEqual(await boundary(),original,field);definition.responsibility[field].pop()}
  assert.equal(await boundary(),original)

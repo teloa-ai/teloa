@@ -39,7 +39,8 @@ export type GroupResourceVersion={resourceId:string;groupId:string;version:numbe
 export type GroupAgentResourceGrant=MessageReference
 export type GroupAgentGrant={groupId:string;roleId:string;groupVersion:number;roleVersion:number;grantVersion:number;state:'active'|'revoked';resources:GroupAgentResourceGrant[];canPost:boolean;canAutoRun:boolean;createdAt:string}
 export type GroupAgentGrantStatus='not-granted'|'active'|'revoked'|'invalidated'
-export type GroupAgentGrantRead={groupVersion:number;roleVersion:number;grant:GroupAgentGrant|null;status:GroupAgentGrantStatus}
+/** roleAuthorizationVersion 仅是服务端回读的兼容配置起点；授权命令仍须使用当前 roleVersion。 */
+export type GroupAgentGrantRead={groupVersion:number;roleVersion:number;roleAuthorizationVersion?:number;grant:GroupAgentGrant|null;status:GroupAgentGrantStatus}
 /** 群消息转任务时固定原消息与话题根；后续群内运行只能从这份快照恢复上下文。 */
 export type GroupTaskSourceV1={schema:'teloa.group-task-source/v1';taskId:string;ownerId:string;groupId:string;groupVersion:number;messageId:string;rootId:string;messageCreatedAt:string;messageText:string;references:MessageReference[];createdAssignee:{roleId:string;roleVersion:number}|null;trigger:'manual'|'mention'|'routed';createdAt:string}
 /** 群执行策略：reply 是交流回应（服务端强制空外部工具集合），work 是明确工作（沿原授权与原生审批）。 */
@@ -425,5 +426,8 @@ export function isGroupAgentGrant(value:unknown):value is GroupAgentGrant{
 }
 
 export function isGroupAgentGrantRead(value:unknown):value is GroupAgentGrantRead{
-  return record(value)&&Object.keys(value).length===4&&version(value.groupVersion)&&version(value.roleVersion)&&(value.grant===null||isGroupAgentGrant(value.grant))&&['not-granted','active','revoked','invalidated'].includes(String(value.status))&&!(value.status==='not-granted'&&value.grant!==null)&&!(value.status==='active'&&(value.grant===null||value.grant.state!=='active'||value.grant.groupVersion!==value.groupVersion||value.grant.roleVersion!==value.roleVersion))
+  if(!record(value)||!Object.keys(value).every(key=>['groupVersion','roleVersion','roleAuthorizationVersion','grant','status'].includes(key))||!version(value.groupVersion)||!version(value.roleVersion)||(value.grant!==null&&!isGroupAgentGrant(value.grant))||!['not-granted','active','revoked','invalidated'].includes(String(value.status)))return false
+  const authorizationVersion=value.roleAuthorizationVersion??value.roleVersion
+  if(!version(authorizationVersion)||authorizationVersion>value.roleVersion||value.roleAuthorizationVersion===null)return false
+  return !(value.status==='not-granted'&&value.grant!==null)&&!(value.status==='active'&&(value.grant===null||value.grant.state!=='active'||value.grant.groupVersion!==value.groupVersion||value.grant.roleVersion<authorizationVersion||value.grant.roleVersion>value.roleVersion))
 }

@@ -8,6 +8,7 @@ import {assertRoleKnowledgeReferences} from '../capabilities/resources.ts'
 import {resolveEmployeeKnowledgeReferences} from '../capabilities/employee-knowledge.ts'
 import {assertRoleDelegationsInactive,roleWorkOutstanding} from './role-delegations.ts'
 import {invalidateRoleWorkEligibility} from './twin-execution-consents.ts'
+import {initializeRoleConfigurationRevisions,recordRoleConfigurationRevision,compatibleRoleConfiguration} from './role-configuration-revisions.ts'
 
 export async function initializeRoles(pool:Pool):Promise<void>{
  await pool.query(`create table if not exists teloa_roles (
@@ -21,7 +22,7 @@ export async function initializeRoles(pool:Pool):Promise<void>{
   role_id uuid not null references teloa_roles(id),base_version integer not null check(base_version>0),
   request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),
   result jsonb not null check(jsonb_typeof(result)='object'),primary key(role_id,base_version)
- )`)
+ )`);await initializeRoleConfigurationRevisions(pool)
 }
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 function ownerId(value:string){if(typeof value!=='string'||!value.trim()||value.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。');return value}
@@ -62,13 +63,20 @@ function editInput(owner:string,input:unknown){
  return {row,definition,expectedProfile:row.expectedProfile===undefined?undefined:readRoleProfile(row.expectedProfile)}
 }
 /** 调用者持有岗位排他锁；工作创建、领取及授权也先取该锁，不能在检查后插入旧版本工作。 */
-async function assertEmployeeWorkIdle(client:PoolClient,owner:string,role:DigitalRole):Promise<void>{
+async function assertEmployeeWorkIdle(client:PoolClient,owner:string,role:DigitalRole,compatible=false):Promise<void>{
  const tables=['teloa_tasks','teloa_task_runs','teloa_plans','teloa_plan_occurrences','teloa_role_work_delegations']
  const present=new Set((await client.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[tables])).rows.map(row=>row.name as string))
  const busy=()=>new WorkError('teloa/conflict','请先完成或取消关联任务，等待运行及子工作收口；如有活动计划或执行委托，请先暂停后再保存员工资料。',{reason:'role-work-outstanding'})
  // 暂停任务保留原岗位版本；保存下一版定义后，仍须本人显式交接才能新执行。
- if(present.has('teloa_tasks')&&(await client.query("select 1 from teloa_tasks where owner_id=$1 and assignee_role_id=$2 and state not in ('completed','cancelled') and not ($3::boolean and state='paused') limit 1",[owner,role.id,role.state==='paused'])).rowCount)throw busy()
- if(present.has('teloa_task_runs')&&await roleWorkOutstanding(client,owner,role.id))throw busy()
+ if(!compatible&&present.has('teloa_tasks')&&(await client.query("select 1 from teloa_tasks where owner_id=$1 and assignee_role_id=$2 and state not in ('completed','cancelled') and not ($3::boolean and state='paused') limit 1",[owner,role.id,role.state==='paused'])).rowCount)throw busy()
+ if(present.has('teloa_task_runs')){
+  if(!compatible&&await roleWorkOutstanding(client,owner,role.id))throw busy()
+  if(compatible){
+   // 历史任务缺完整执行配置时，等待其运行和派生工作收口；不能临时补造固定快照。
+   const legacy=(await client.query("select distinct task_id from teloa_task_runs where owner_id=$1 and role_id=$2 and (input_text::jsonb->'role'->>'schema') is distinct from 'teloa.run-role/v2'",[owner,role.id])).rows
+   for(const row of legacy)if(await roleWorkOutstanding(client,owner,role.id,{taskId:row.task_id}))throw busy()
+  }
+ }
  if(present.has('teloa_role_work_delegations')&&(await client.query("select 1 from teloa_role_work_delegations where owner_id=$1 and role_id=$2 and state in ('active','pausing','ending') limit 1",[owner,role.id])).rowCount)throw busy()
  if(present.has('teloa_plans')){
   // 普通计划固定岗位版本；Auto Dream 的未来领取则明确采用当时的当前版本（PlanOccurrenceService.current）。
@@ -205,17 +213,13 @@ export class RoleService{
   }
   if(role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已被修改，请读取新版本后复核。')
   if(role.state==='retired'||role.kind!==definition.kind)throw new WorkError('teloa/conflict','已退役员工不能修改，员工身份类型不能变更。')
+  const compatible=compatibleRoleConfiguration(role,definition)
   // 默认个人身份保持 active；停用执行委托与运行收口后才可改分身定义。
   if(role.kind==='twin'){
    if(role.state!=='active')throw new WorkError('teloa/conflict','个人分身身份当前不可配置。')
    await assertRoleDelegationsInactive(client,owner,role)
-  }else if(role.state!=='paused'){
-   // 联系卡编辑不扩大权限；运行、资料与授权变更仍需暂停。
-   const {id:_id,ownerId:_owner,version:_version,state:_state,createdAt:_created,updatedAt:_updated,name:_name,avatarKey:_avatar,duty:_duty,...currentExecution}=role
-   const {name:_nextName,avatarKey:_nextAvatar,duty:_nextDuty,...nextExecution}=definition
-   if(!isDeepStrictEqual(currentExecution,nextExecution))throw new WorkError('teloa/conflict','请先暂停员工并核对关联工作。')
-  }
-  if(role.kind==='employee')await assertEmployeeWorkIdle(client,owner,role)
+  }else if(role.state!=='paused'&&!compatible)throw new WorkError('teloa/conflict','请先暂停员工并核对关联工作。')
+  if(role.kind==='employee')await assertEmployeeWorkIdle(client,owner,role,compatible)
   // 与创建同一核对：不能把引用不到资料的资料范围保存进岗位。
   const previousKnowledge=new Set(role.knowledge.map(id=>id.toLowerCase())),retainedKnowledge=definition.knowledge.filter(id=>previousKnowledge.has(id.toLowerCase())),addedKnowledge=definition.knowledge.filter(id=>!previousKnowledge.has(id.toLowerCase()))
   // 仅锁定当前定义里已存在的逻辑身份可按员工当前有效基线核验；新增引用一律严格核对原资源。
@@ -231,10 +235,10 @@ export class RoleService{
   const now=this.identity.now()
   const updated=await client.query('update teloa_roles set definition=$3,version=version+1,updated_at=$4 where id=$1 and owner_id=$2 returning *',[role.id,owner,JSON.stringify(definition),now])
   const value=readStoredRole(updated.rows[0]);await client.query('insert into teloa_role_edits(role_id,base_version,request_spec,result) values($1,$2,$3,$4)',[role.id,row.expectedVersion,JSON.stringify(definition),JSON.stringify(value)])
-  // 岗位版本 +1 会让这位员工在各群的授权整体判 `invalidated`：同一笔事务里按新版本续签，
-  // 否则改一次使命就让他在所有群里的「直接回应」静默停摆。
-  await renewRoleGrants(client,owner,value,now)
-  invalidateRoleWorkEligibility(owner,role.id)
+  await recordRoleConfigurationRevision(client,role,value)
+  // 普通配置修订保留原授权回执；旧运行通过不可变修订链核验原配置。
+  // 授权边界变化仍按新岗位版本续签群授权并立即使旧运行许可失效。
+  if(!compatible){await renewRoleGrants(client,owner,value,now);invalidateRoleWorkEligibility(owner,role.id)}
   admission.assertCurrent()
   return value
  }

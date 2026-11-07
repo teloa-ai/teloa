@@ -1,3 +1,4 @@
+import {fixedRoleConfiguration,compatibleRoleVersion} from './role-configuration-revisions.ts'
 import {authorizeProjectWorkEmployee} from './project-employees.ts'
 import type {Pool,PoolClient} from 'pg'
 import {isDeepStrictEqual} from 'node:util'
@@ -29,9 +30,9 @@ export class RoleWorkEligibilityService{
   if(!roleWorkUuid(input.roleId)||!roleWorkVersion(input.expectedRoleVersion))throw roleWorkInvalid()
   const authorization=readRoleWorkAuthorization(input.authorization)
   if(authorization.kind!=='task')return this.authorizeFixed(owner,input,client)
-  const role=await lockRoleWorkRole(client,owner,input.roleId,'share');assertRoleWorkRole(role,input.expectedRoleVersion)
+  const role=await fixedRoleConfiguration(client,await lockRoleWorkRole(client,owner,input.roleId,'share'),input.expectedRoleVersion);assertRoleWorkRole(role,input.expectedRoleVersion)
   const stored=(await client.query('select * from teloa_tasks where owner_id=$1 and id=$2 for share',[owner,authorization.taskId])).rows[0]
-  if(!stored||stored.assignee_role_id!==role.id||stored.assignee_role_version!==role.version)throw new WorkError('teloa/forbidden','原任务负责人已变化。')
+  if(!stored||stored.assignee_role_id!==role.id||!await compatibleRoleVersion(client,role,stored.assignee_role_version))throw new WorkError('teloa/forbidden','原任务负责人已变化。')
   if(stored.state!=='completed')return this.authorizeFixed(owner,input,client)
   const task=readStoredTask(stored)
   if((stored.content_version??1)!==authorization.taskContentVersion||task.scope!==input.scope)throw new WorkError('teloa/version-conflict','已完成来源的内容或范围已变化。')
@@ -44,7 +45,7 @@ export class RoleWorkEligibilityService{
    // 初读只取不可变消息/Run 候选；完整谱系读取可能锁 Plan，必须排在当前 Role 之后。
    const groupId=(row.groupId as string).toLowerCase(),messageId=(row.messageId as string).toLowerCase(),source=await readTrustedGroupMessageRunSource(db,owner,{groupId,messageId})
    if(!source)throw new WorkError('teloa/forbidden','群消息没有可信的已完成运行来源。')
-   const role=await lockRoleWorkRole(db,owner,source.roleId,'share');assertRoleWorkRole(role,source.roleVersion)
+   const role=await fixedRoleConfiguration(db,await lockRoleWorkRole(db,owner,source.roleId,'share'),source.roleVersion);assertRoleWorkRole(role,source.roleVersion)
    const raw=(await db.query('select * from teloa_task_runs where owner_id=$1 and id=$2 for share',[owner,source.runId])).rows[0]
    if(!raw)throw new WorkError('teloa/forbidden','源运行不属于本人。')
    const fixed=await readTrustedGroupMessageRunSource(db,owner,{groupId,messageId},this.pool);if(!fixed||!isDeepStrictEqual(fixed,source))throw new WorkError('teloa/storage-corrupt','原群消息来源已变化。')
@@ -55,7 +56,7 @@ export class RoleWorkEligibilityService{
    if(!stored)throw new WorkError('teloa/forbidden','原任务不属于该运行来源。')
    if(stored.state==='cancelled')throw new WorkError('teloa/conflict','已取消的任务不能继续群接力。')
    const task=readStoredTask(stored),original=JSON.parse(run.inputText).task
-   if(task.assigneeRoleId!==role.id||task.assigneeRoleVersion!==role.version||task.scope!==original.scope||task.title!==original.title||task.goal!==original.goal)throw new WorkError('teloa/version-conflict','原任务内容或执行身份已变化，不能继续原消息接力。')
+   if(task.assigneeRoleId!==role.id||!await compatibleRoleVersion(db,role,task.assigneeRoleVersion!)||task.scope!==original.scope||task.title!==original.title||task.goal!==original.goal)throw new WorkError('teloa/version-conflict','原任务内容或执行身份已变化，不能继续原消息接力。')
    let completedTarget:{scope:string;groupId:string|null}|undefined
    if(snapshot.authorization.kind==='task'){
     if(snapshot.authorization.taskId!==run.taskId)throw new WorkError('teloa/forbidden','原任务不属于该运行来源。')
@@ -80,7 +81,7 @@ export class RoleWorkEligibilityService{
   if(!roleWorkUuid(row.roleId)||!roleWorkVersion(row.expectedRoleVersion)||typeof row.scope!=='string'||!/^[-a-zA-Z0-9_]{1,128}$/.test(row.scope)||row.inputSchema!=='teloa.task-run-input/v2'||row.groupId!==null&&!roleWorkUuid(row.groupId)||row.reportTaskId!==undefined&&!roleWorkUuid(row.reportTaskId))throw roleWorkInvalid()
   const authorization=readRoleWorkAuthorization(row.authorization),roleId=row.roleId.toLowerCase(),groupId=row.groupId===null?null:(row.groupId as string).toLowerCase(),scope=row.scope,expectedVersion=row.expectedRoleVersion
   const authorize=async(db:PoolClient):Promise<RoleWorkAdmission>=>{
-   const role=await lockRoleWorkRole(db,owner,roleId,'share');assertRoleWorkRole(role,expectedVersion)
+   const role=await fixedRoleConfiguration(db,await lockRoleWorkRole(db,owner,roleId,'share'),expectedVersion);assertRoleWorkRole(role,expectedVersion)
    const target=completedTarget??await assertRoleWorkAuthorizationTarget(db,owner,role,authorization)
    let groupSource:GroupTaskSource|null=null
    if(authorization.kind==='task'){
@@ -100,7 +101,7 @@ export class RoleWorkEligibilityService{
    if(row.reportTaskId!==undefined){
     if(groupSource||groupId===null||authorization.kind==='task'&&authorization.taskId!==row.reportTaskId)throw new WorkError('teloa/forbidden','原群任务不能改成计划汇报。')
     const reportTask=(await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for share',[owner,row.reportTaskId])).rows[0]
-    if(!reportTask||reportTask.assignee_role_id!==role.id||reportTask.assignee_role_version!==role.version||readStoredTask(reportTask).scope!==scope||readStoredTask(reportTask).groupId!==groupId||authorization.kind==='delegation'&&!isDeepStrictEqual(reportTask.execution_authorization,authorization))throw new WorkError('teloa/forbidden','原计划任务与汇报身份不一致。')
+    if(!reportTask||reportTask.assignee_role_id!==role.id||!await compatibleRoleVersion(db,role,reportTask.assignee_role_version)||readStoredTask(reportTask).scope!==scope||readStoredTask(reportTask).groupId!==groupId||authorization.kind==='delegation'&&!isDeepStrictEqual(reportTask.execution_authorization,authorization))throw new WorkError('teloa/forbidden','原计划任务与汇报身份不一致。')
     // 汇报资格只需原发生实例的固定汇报目标：按原件完整复核（stored）；当前业务事实的 live 复核由领取与执行准备承担。
     const fixed=await new PlanOccurrenceService(this.pool,{id:()=>{throw roleWorkInvalid()}}).executionContext(db,owner,String(row.reportTaskId),undefined,false,'stored')
     if(fixed?.reportGroup?.groupId!==groupId)throw new WorkError('teloa/forbidden','缺少原发生实例的固定汇报目标。')

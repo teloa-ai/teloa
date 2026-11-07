@@ -1,3 +1,4 @@
+import {compatibleRoleVersion} from './role-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,taskInput,taskDefinition,roleWriteDefinition,roleSupportsScope,type DigitalRole,type RoleWorkAuthorization,type TwinExecutionConsent} from '@teloa/contract'
 import {readStoredRole} from './roles.ts'
@@ -64,7 +65,7 @@ export async function assertRoleWorkAuthorizationTarget(db:PoolClient,owner:stri
  if(authorization.kind==='task'){
   const task=(await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for share',[owner,authorization.taskId])).rows[0]
   if(!task||task.assignee_role_id!==role.id)throw new WorkError('teloa/forbidden','任务不属于本人或未交给当前执行身份。')
-  if((task.content_version??1)!==authorization.taskContentVersion||task.assignee_role_version!==role.version)throw new WorkError('teloa/version-conflict','任务内容或负责人版本已变化，请本人重新确认。')
+  if((task.content_version??1)!==authorization.taskContentVersion||!await compatibleRoleVersion(db,role,task.assignee_role_version))throw new WorkError('teloa/version-conflict','任务内容或负责人版本已变化，请本人重新确认。')
   if(['completed','cancelled'].includes(task.state))throw new WorkError('teloa/conflict','已结束任务不能授予新执行。')
   const fields=taskDefinition(task.definition)
   if(!roleSupportsScope(role.scopes,fields.scope))throw new WorkError('teloa/forbidden','任务超出当前执行身份的业务范围。')
@@ -72,7 +73,7 @@ export async function assertRoleWorkAuthorizationTarget(db:PoolClient,owner:stri
  }
  const delegation=(await db.query('select * from teloa_role_work_delegations where owner_id=$1 and id=$2 for share',[owner,authorization.delegationId])).rows[0]
  if(!delegation||delegation.role_id!==role.id)throw new WorkError('teloa/forbidden','委托不属于本人或当前执行身份。')
- if(delegation.role_version!==role.version||delegation.version!==authorization.delegationVersion)throw new WorkError('teloa/version-conflict','委托或执行身份版本已变化，请本人重新确认。')
+ if(!await compatibleRoleVersion(db,role,delegation.role_version)||delegation.version!==authorization.delegationVersion)throw new WorkError('teloa/version-conflict','委托或执行身份版本已变化，请本人重新确认。')
  if(delegation.state!=='active')throw new WorkError('teloa/forbidden','当前委托已暂停或结束。')
  const fields=taskInput(delegation.fields,['scope','allowedTools','knowledgeIds','memoryViewId','groupIds','safeRecovery'])
  if(typeof fields.scope!=='string'||!roleSupportsScope(role.scopes,fields.scope))throw new WorkError('teloa/forbidden','委托超出当前执行身份的范围。')

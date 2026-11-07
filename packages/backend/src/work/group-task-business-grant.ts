@@ -1,3 +1,4 @@
+import {compatibleRoleVersion} from './role-configuration-revisions.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {WorkError,isBusinessScopeKey,isGroupTaskSource,roleSupportsScope} from '@teloa/contract'
@@ -43,11 +44,11 @@ export async function readGroupTaskBusinessGrant(db:Pick<PoolClient,'query'>,own
  const roleRow=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,run.role_id])).rows[0]
  if(!roleRow)throw deny('原工作负责人不再属于本人。')
  const role=readStoredRole(roleRow)
- if(role.state!=='active'||!roleSupportsScope(role.scopes,scope)||source.createdAssignee?.roleId!==role.id||source.createdAssignee.roleVersion!==role.version)throw deny('原工作负责人已不能执行该业务。')
+ if(role.state!=='active'||!roleSupportsScope(role.scopes,scope)||source.createdAssignee?.roleId!==role.id||!await compatibleRoleVersion(db,role,source.createdAssignee.roleVersion))throw deny('原工作负责人已不能执行该业务。')
  if(!(await db.query('select 1 from teloa_group_members where owner_id=$1 and group_id=$2 and role_id=$3 for share',[owner,sourceRow.group_id,role.id])).rows[0])throw deny('原工作负责人已不在本群。')
  const grantRow=(await db.query('select * from teloa_group_agent_grants where owner_id=$1 and group_id=$2 and role_id=$3 order by grant_version desc limit 1 for share',[owner,sourceRow.group_id,run.role_id])).rows[0]
  const grant=grantRow?readGroupAgentGrant(grantRow):undefined
- if(!grant||grant.state!=='active'||!grant.canAutoRun||grant.groupVersion!==group.version||grant.roleVersion!==role.version)throw deny('员工在本群的授权已撤回，不能修改业务记录。')
+ if(!grant||grant.state!=='active'||!grant.canAutoRun||grant.groupVersion!==group.version||!await compatibleRoleVersion(db,role,grant.roleVersion))throw deny('员工在本群的授权已撤回，不能修改业务记录。')
  const control=(await db.query('select c.id,c.state,c.generation from teloa_task_work_lineage l join teloa_work_controls c on c.owner_id=l.owner_id and c.id=l.round_control_id where l.owner_id=$1 and l.task_id=$2 for share of c',[owner,run.task_id])).rows[0]
  if(!control||control.state!=='active')throw deny('原工作已暂停或停止，不能修改业务记录。')
  lease?.assertCurrent()

@@ -1,3 +1,4 @@
+import {compatibleRoleVersion} from './role-configuration-revisions.ts'
 import {readUnpublishedCancellationSettled} from './task-run-submission.ts'
 import {taskRunTerminalStates} from '@teloa/contract'
 import {readActiveGroupWorkResource} from './group-work-resources.ts'
@@ -207,7 +208,7 @@ export async function readRoleWorkGroupGrant(db:PoolClient,owner:string,role:Dig
  if(!(await db.query('select 1 from teloa_group_members where owner_id=$1 and group_id=$2 and role_id=$3 for share',[owner,groupId,role.id])).rowCount)throw new WorkError('teloa/forbidden','执行身份不是当前群成员。')
  const row=(await db.query('select * from teloa_group_agent_grants where owner_id=$1 and group_id=$2 and role_id=$3 order by grant_version desc limit 1 for share',[owner,groupId,role.id])).rows[0]
  const grant=row?readGroupAgentGrant(row):null
- if(!grant||grant.state!=='active'||grant.groupVersion!==group.version||grant.roleVersion!==role.version||requireAutoRun&&!grant.canAutoRun)throw new WorkError('teloa/forbidden','当前群缺少有效的执行范围授权。')
+ if(!grant||grant.state!=='active'||grant.groupVersion!==group.version||!await compatibleRoleVersion(db,role,grant.roleVersion)||requireAutoRun&&!grant.canAutoRun)throw new WorkError('teloa/forbidden','当前群缺少有效的执行范围授权。')
  for(const reference of grant.resources){
   let present:boolean
   if(reference.kind==='group-resource')present=Boolean((await db.query(`select 1 from teloa_group_resource_versions v join teloa_group_resources r on r.id=v.resource_id and r.owner_id=v.owner_id and r.group_id=v.group_id

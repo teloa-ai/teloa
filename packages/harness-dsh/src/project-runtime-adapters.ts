@@ -4,7 +4,7 @@ import {Session,SessionId,SessionLogOffset} from '@deepseek-ai/dsh-session'
 import {ReasoningEffortId} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-agent-loop'
-import {readStoredConversationWorkContext,readStoredConversationWorkRequest,readStoredRole,combineWorkAccessLeases,workAccess,ArtifactAvailabilityService,type OwnerExecutionAuthority,type ConversationService,type ObjectConversationService,type ProjectRuntimeActor,type ResourceService,type TaskRunService,type RoleMemoryService} from '@teloa/backend'
+import {readStoredConversationWorkContext,readStoredConversationWorkRequest,readStoredRole,fixedRoleConfiguration,roleAuthorizationVersion,combineWorkAccessLeases,workAccess,ArtifactAvailabilityService,type OwnerExecutionAuthority,type ConversationService,type ObjectConversationService,type ProjectRuntimeActor,type ResourceService,type TaskRunService,type RoleMemoryService} from '@teloa/backend'
 import {WorkError,roleSupportsScope,type DigitalRole} from '@teloa/contract'
 import type {ProjectRuntimeHostPorts} from './project-runtime-host.ts'
 import {readSessionEvents} from './session-events.ts'
@@ -20,7 +20,7 @@ type Ports={
 const denied=()=>new WorkError('teloa/forbidden','项目执行者的真实归属或业务范围已不可核验。')
 const unavailable=()=>new WorkError('teloa/dependency-unavailable','原会话模型配置尚不可读取，请稍后继续。')
 // 岗位职责/授权和资源由同一已校验记录提供；交付格式、外观与暂停状态不改变输入可见范围。
-const roleInputBoundary=(role:DigitalRole)=>createHash('sha256').update(JSON.stringify({duty:role.duty,dataScope:role.dataScope,executionScope:role.executionScope,skills:[...role.skills].sort(),knowledge:[...role.knowledge].sort(),responsibility:role.responsibility?{triggers:role.responsibility.triggers,autonomousActions:role.responsibility.autonomousActions,confirmationPoints:role.responsibility.confirmationPoints,escalationRules:role.responsibility.escalationRules}:null})).digest('hex')
+const roleInputBoundary=(role:DigitalRole)=>createHash('sha256').update(JSON.stringify({dataScope:role.dataScope,executionScope:role.executionScope,skills:[...role.skills].sort(),knowledge:[...role.knowledge].sort(),responsibility:role.responsibility?{triggers:role.responsibility.triggers,autonomousActions:role.responsibility.autonomousActions,confirmationPoints:role.responsibility.confirmationPoints,escalationRules:role.responsibility.escalationRules}:null})).digest('hex')
 
 /** 宿主只读事实适配；冷日志不 resolveAgent，不把 UI 的 parent/scope 当授权。 */
 export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
@@ -76,12 +76,13 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
    }
    if(!input.task?.scope||typeof input.task.goal!=='string'||input.role?.id!==run.roleId)throw denied()
    const roleRow=(await ports.pool.query('select * from teloa_roles where owner_id=$1 and id=$2',[actor,run.roleId])).rows[0]
-   if(!roleRow)throw denied();const role=readStoredRole(roleRow)
+   if(!roleRow)throw denied();const currentRole=readStoredRole(roleRow),role=run.roleSnapshot?await fixedRoleConfiguration(ports.pool,currentRole,run.roleSnapshot.version):currentRole
+   const authorizationVersion=await roleAuthorizationVersion(ports.pool,currentRole)
    if(role.ownerId!==actor||role.state==='retired'||input.task.scope!=='general'&&!roleSupportsScope(role.scopes,input.task.scope))throw denied()
    const parent=await runs.conversationParent(actor,{runId:run.id})
    let parentMessageId:string|undefined
    if(parent){const row=(await ports.pool.query('select * from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[actor,parent.requestId])).rows[0];if(!row)throw denied();const original=readStoredConversationWorkRequest(row);if(original.sessionId!==parent.sessionId||original.requestId!==parent.requestId)throw denied();parentMessageId=original.messageId}
-   return {...state,title:binding.title,kind:'task',taskId:run.taskId,scope:input.task.scope,scopes:[...new Set([input.task.scope,...role.scopes])],roleId:role.id,roleKind:role.kind,roleVersion:role.version,goal:input.task.goal,...parent?{parentSessionId:parent.sessionId,parentMessageId:parentMessageId!}:{}}
+   return {...state,title:binding.title,kind:'task',taskId:run.taskId,scope:input.task.scope,scopes:[...new Set([input.task.scope,...role.scopes])],roleId:role.id,roleKind:role.kind,roleVersion:role.version,roleAuthorizationVersion:authorizationVersion,goal:input.task.goal,...parent?{parentSessionId:parent.sessionId,parentMessageId:parentMessageId!}:{}}
   }
   if(binding.purpose==='task-run')throw denied()
   const links=(await ports.links.bySession(actor,{sessionId})).filter(link=>link.kind==='role'&&link.active)
@@ -92,7 +93,7 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
    const roleRow=(await ports.pool.query('select * from teloa_roles where owner_id=$1 and id=$2',[actor,link.objectId])).rows[0]
    if(!roleRow)throw denied();const role=readStoredRole(roleRow),scope=link.scopeId??(role.scopes.length===1?role.scopes[0]:undefined)
    if(role.ownerId!==actor||role.state==='retired'||!scope||!roleSupportsScope(role.scopes,scope))throw denied()
-   return {...state,title:binding.title,kind:'employee',scope,scopes:[...role.scopes],roleId:role.id,roleKind:role.kind,roleVersion:role.version,roleInputBoundary:roleInputBoundary(role)}
+   return {...state,title:binding.title,kind:'employee',scope,scopes:[...role.scopes],roleId:role.id,roleKind:role.kind,roleVersion:role.version,roleAuthorizationVersion:await roleAuthorizationVersion(ports.pool,role),roleInputBoundary:roleInputBoundary(role)}
   }
   if(stored?.requestedRoleId)throw denied()
   const context=(await ports.pool.query('select * from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2',[actor,sessionId])).rows[0]

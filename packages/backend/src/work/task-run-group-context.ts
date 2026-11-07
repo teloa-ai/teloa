@@ -1,3 +1,4 @@
+import {compatibleRoleVersion} from './role-configuration-revisions.ts'
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
@@ -194,7 +195,7 @@ export async function readRunGroupContext(db:PoolClient,owner:string,task:WorkTa
  if(!sourceRow)return undefined
  const source=readGroupTaskSource(sourceRow)
  if(source.ownerId!==owner||source.taskId!==task.id||source.createdAssignee===null)throw new WorkError('teloa/version-conflict','群任务来源或负责人已变化，请重新核对。')
- if(source.createdAssignee.roleId!==role.id||source.createdAssignee.roleVersion!==role.version)await assertGroupTaskReassignment(db,owner,source,task,role)
+ if(source.createdAssignee.roleId!==role.id||!await compatibleRoleVersion(db,role,source.createdAssignee.roleVersion))await assertGroupTaskReassignment(db,owner,source,task,role)
  if(role.kind==='twin'){
   if(!pool)throw new WorkError('teloa/forbidden','群任务尚未接入分身执行许可核验。')
   // 上层通常已锁岗位；直接调用同样先按 role→group 核对真实当前版本，不能借用调用者的旧角色对象。
@@ -218,7 +219,7 @@ export async function readRunGroupContext(db:PoolClient,owner:string,task:WorkTa
  const grantRow=(await db.query('select * from teloa_group_agent_grants where group_id=$1 and role_id=$2 and owner_id=$3 order by grant_version desc limit 1 for share',[source.groupId,role.id,owner])).rows[0]
  if(!grantRow)throw new WorkError('teloa/forbidden','群员工尚未获得本次任务的资料授权。')
  const grant:GroupAgentGrant=readGroupAgentGrant(grantRow)
- if(grant.state!=='active'||grant.groupVersion!==groupRow.version||grant.roleVersion!==role.version)throw new WorkError('teloa/version-conflict','群员工授权已变化，请重新核对后再运行。')
+ if(grant.state!=='active'||grant.groupVersion!==groupRow.version||!await compatibleRoleVersion(db,role,grant.roleVersion))throw new WorkError('teloa/version-conflict','群员工授权已变化，请重新核对后再运行。')
  const admission=role.kind==='twin'?(await authorizeRoleTaskAssignment(db,pool!,owner,role,task.scope,source.groupId)):undefined
  if(role.kind==='twin'&&(!grant.canPost||!grant.canAutoRun))throw new WorkError('teloa/forbidden','分身尚未获得当前群的执行和发言授权。')
  admission?.assertCurrent()

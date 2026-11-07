@@ -8,7 +8,7 @@ import {ProjectPersonalMemoryService,subscribePersonalMemoryChanges} from './pro
 import {requireProjectEmployee,subscribeProjectEmployeeChanges,projectWorkIds} from './project-employees.ts'
 import {initializeProjectKnowledge} from './project-knowledge.ts'
 
-export type ProjectRuntimeActor={sessionId:string;title:string;scope:string;submitted:boolean;running:boolean;pending?:boolean;bindable?:boolean;kind:'ordinary'|'employee'|'task'|'subagent';taskId?:string;roleId?:string;roleKind?:'employee'|'twin';roleVersion?:number;roleInputBoundary?:string;scopes?:string[];parentSessionId?:string;parentMessageId?:string;goal?:string}
+export type ProjectRuntimeActor={sessionId:string;title:string;scope:string;submitted:boolean;running:boolean;pending?:boolean;bindable?:boolean;kind:'ordinary'|'employee'|'task'|'subagent';taskId?:string;roleId?:string;roleKind?:'employee'|'twin';roleVersion?:number;roleAuthorizationVersion?:number;roleInputBoundary?:string;scopes?:string[];parentSessionId?:string;parentMessageId?:string;goal?:string}
 export type ProjectRuntimeResourceContent={id:string;title:string;version:number;hash:string;markdown:string;scopeIds:string[];sourceId?:string}
 export type ProjectRuntimePorts={
  inspect(owner:string,sessionId:string):Promise<ProjectRuntimeActor>
@@ -243,9 +243,9 @@ export class ProjectRuntimeService{
    const contextVersion=data?.version??0,settingsVersion=settings?.version??0
    // 项目定义（标题/目标）只是本轮注入背景的事实正文，不是记忆授权；模型在回合内经项目工具改写它时只更新指纹，不清空已受理输入。
    const actorState={scope:actor.scope,roleId:actor.roleId??null,scopes:[...(actor.scopes??[])].sort(),goal:actor.goal??null,...actor.roleInputBoundary===undefined?{}:{roleInputBoundary:actor.roleInputBoundary}}
-   const mandatoryState={projectId:row.project_id,memberVersion,brief:data?.brief??'',rules:data?.entries.filter(e=>e.kind==='rule'&&e.state==='active').map(e=>[e.id,e.version,e.hash]),requiredStates:requiredStates.sort(),memoryMode:row.memory_mode,actor:{scope:actor.scope,roleId:actor.roleId??null,...actor.roleVersion===undefined?{}:{roleVersion:actor.roleVersion},scopes:actorState.scopes,goal:actorState.goal,...actor.roleInputBoundary===undefined?{}:{roleInputBoundary:actor.roleInputBoundary}}}
+   const mandatoryState={projectId:row.project_id,memberVersion,brief:data?.brief??'',rules:data?.entries.filter(e=>e.kind==='rule'&&e.state==='active').map(e=>[e.id,e.version,e.hash]),requiredStates:requiredStates.sort(),memoryMode:row.memory_mode,actor:{scope:actor.scope,roleId:actor.roleId??null,...(actor.roleAuthorizationVersion??actor.roleVersion)===undefined?{}:{roleVersion:actor.roleAuthorizationVersion??actor.roleVersion},scopes:actorState.scopes,goal:actorState.goal,...actor.roleInputBoundary===undefined?{}:{roleInputBoundary:actor.roleInputBoundary}}}
    const sourceState:SourceState={mandatory:hash(JSON.stringify(mandatoryState)),definition:hash(JSON.stringify({title:project?.definition.title??null,goal:project?.definition.goal??null})),optional:Object.fromEntries(Object.entries(optionalStates).sort(([a],[b])=>a.localeCompare(b)))}
-   // 岗位版本仍使旧许可失效；仅同一员工和完整来源边界不变时，允许保留本人的显式输入。
+   // 实际授权世代使旧许可失效；兼容的配置修订保留当前输入和已经固定的资料正文。
    sourceState.inputBoundary=hash(JSON.stringify({...mandatoryState,actor:{...actorState,kind:actor.kind,roleKind:actor.roleKind??null},optional:sourceState.optional}))
    const fingerprint=hash(JSON.stringify({sourceState,contextVersion,settingsVersion,resourceStates:resourceStates.sort()}))
    if(row.fingerprint&&row.source_state?.inputFloor!==undefined)sourceState.inputFloor=row.source_state.inputFloor

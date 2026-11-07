@@ -13,11 +13,11 @@ export function attachmentPorts():GroupAttachmentBytePorts{
  }
 }
 
-/** 直接写一条成果版本行：引用与授权判据只查 `teloa_artifact_versions` 的存在与归属，不需要完整定版链路。 */
+/** 写入来源与正文完整的历史版本；引用授权还会按真实来源回溯项目限制。 */
 export async function artifactVersion(pool:Pool,owner:string,createdAt:string):Promise<string>{
- const id=randomUUID()
+ const id=randomUUID(),source={kind:'session',id:randomUUID(),scope:'SOC',version:'1',title:'独立资料会话'},content={title:'资料成果',sections:[],snapshotIds:[],note:''}
  await pool.query('insert into teloa_artifacts values($1,$2,$3,$4,$5,1)',[id,owner,randomUUID(),'{}','teloa/test-source'])
- await pool.query('insert into teloa_artifact_versions(owner_id,artifact_id,number,source,content,created_at) values($1,$2,1,$3,$4,$5)',[owner,id,'{}','{}',createdAt])
+ await pool.query('insert into teloa_artifact_versions(owner_id,artifact_id,number,source,content,created_at) values($1,$2,1,$3,$4,$5)',[owner,id,JSON.stringify(source),JSON.stringify(content),createdAt])
  return id
 }
 
