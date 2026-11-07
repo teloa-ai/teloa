@@ -16,7 +16,7 @@ function read(value:unknown,owner:string):IndustryRoleInstance{
  for(const value of row.omittedKnowledge){const item=exact(value,['itemInstanceId','reason']);if(!uuid(item.itemInstanceId)||targets.has(item.itemInstanceId.toLowerCase())||!['not-instantiated','pending','failed','withdrawn','skipped'].some(reason=>reason===item.reason))throw invalid();targets.add(item.itemInstanceId.toLowerCase())}
  // `kind:'model'` 不是资源关联（复审 N-1）：表示模板里的岗位模型指定已被剥离；只允许 skipped、指向岗位项自身、至多一条，不占依赖目标。
  let modelNotice=false
- for(const value of row.declarations){const item=exact(value,['kind','itemInstanceId','status']);if(!uuid(item.itemInstanceId)||!['skill','mcp','data-source','execution-tool','model'].some(kind=>kind===item.kind)||!['pending-adapter','skipped'].some(status=>status===item.status))throw invalid()
+ for(const value of row.declarations){const item=exact(value,['kind','itemInstanceId','status']);if(!uuid(item.itemInstanceId)||!['skill','application','mcp','data-source','execution-tool','model'].some(kind=>kind===item.kind)||!['pending-adapter','skipped'].some(status=>status===item.status))throw invalid()
   if(item.kind==='model'){if(modelNotice||item.status!=='skipped'||item.itemInstanceId.toLowerCase()!==row.itemInstanceId.toLowerCase())throw invalid();modelNotice=true;continue}
   if(targets.has(item.itemInstanceId.toLowerCase()))throw invalid();targets.add(item.itemInstanceId.toLowerCase())}
  if(['paused','active','retired'].some(state=>state===row.state)){

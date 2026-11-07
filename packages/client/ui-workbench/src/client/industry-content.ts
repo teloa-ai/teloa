@@ -4,8 +4,9 @@ import {readRoleTemplateDefinition,type RoleTemplateDefinition} from '@teloa/con
 import { validateManifest, type MarketManifest } from './market-preview.ts'
 import type { IndustryContent } from './industry-directory.ts'
 import type { IndustryManifest } from './industry-manifest.ts'
+import {readApplicationDefinition,assertApplicationResource,type ApplicationDefinition} from '@teloa/contract'
 
-export type IndustryDefinition={kind:'skill';text:string;files:{path:string;hash:string;size:number}[]}|IndustryPlanDefinition|{kind:'role';fields:RoleTemplateDefinition;ignoredModelSelection?:boolean}|{kind:'knowledge';text:string}|{kind:'work-template';manifest:Extract<MarketManifest,{format:'teloa.work-template/v1'}>}|{kind:'data-source';definition:IndustryDataSourceDefinition}|{kind:'mcp';definition:IndustryMcpConnectionDefinition}|{kind:'plugin';definition:IndustryPluginDefinition}|{kind:'object-type';definition:BusinessObjectTypeDefinition}|{kind:'business-view';definition:BusinessViewDefinition}|{kind:'business-action';definition:BusinessActionDefinition}|{kind:'business-configuration';definition:BusinessDashboardResourceDefinition}
+export type IndustryDefinition={kind:'skill';text:string;files:{path:string;hash:string;size:number}[]}|IndustryPlanDefinition|{kind:'role';fields:RoleTemplateDefinition;ignoredModelSelection?:boolean}|{kind:'knowledge';text:string}|{kind:'work-template';manifest:Extract<MarketManifest,{format:'teloa.work-template/v1'}>}|{kind:'data-source';definition:IndustryDataSourceDefinition}|{kind:'application';definition:ApplicationDefinition}|{kind:'mcp';definition:IndustryMcpConnectionDefinition}|{kind:'plugin';definition:IndustryPluginDefinition}|{kind:'object-type';definition:BusinessObjectTypeDefinition}|{kind:'business-view';definition:BusinessViewDefinition}|{kind:'business-action';definition:BusinessActionDefinition}|{kind:'business-configuration';definition:BusinessDashboardResourceDefinition}
 export type IndustryInspection={id:string;state:'parsed'|'invalid'|'pending'|'missing'|'unresolved';message:string;definition?:IndustryDefinition}
 export const industrySkillPreviewMessage='技能原文已读取。本页展示包内内容；当前安装与可用状态请到“市场 > 我的应用与技能”核对，绑定情况请到“员工 > 能力”查看。'
 /** 原文可读与宿主安装核验是两件事；不把静态预览升级成安装或运行就绪。 */
@@ -40,6 +41,12 @@ export function inspectIndustryContent(manifest:IndustryManifest,content:Industr
   if(resource.source.kind==='public'){
    const reference=resource.source
    const resolved=content.resolved?.find(row=>row.resourceId===id&&row.sourceResourceId===reference.id&&row.kind===resource.kind&&row.version===resource.version)
+   if(resolved&&resource.kind==='application'){
+    try{
+     if(resolved.inspection.definition?.kind!=='application')throw Error('公共应用定义尚未核验。')
+     assertApplicationResource(readApplicationDefinition(resolved.inspection.definition.definition),resource)
+    }catch(error){return {id,state:'invalid',message:error instanceof Error?error.message:'公共应用身份不一致。'}}
+   }
    if(resolved)return {...structuredClone(resolved.inspection),id,message:isIndustrySkillPreview(resolved.inspection)?industrySkillPreviewMessage:resolved.inspection.state==='parsed'?'引用内容已解析，未授予运行权限。':'引用内容已取得，仍待宿主核验。'}
    return {id,state:'unresolved',message:'公共资源版本尚待解析。'}
   }
@@ -58,6 +65,10 @@ export function inspectIndustryContent(manifest:IndustryManifest,content:Industr
    }
    let definition:IndustryDefinition
    if(resource.kind==='data-source')definition={kind:'data-source',definition:readIndustryDataSourceDefinition(JSON.parse(raw))}
+   else if(resource.kind==='application'){
+    const value=readApplicationDefinition(JSON.parse(raw));assertApplicationResource(value,resource)
+    definition={kind:'application',definition:value}
+   }
    else if(resource.kind==='mcp')definition={kind:'mcp',definition:readIndustryMcpConnectionDefinition(JSON.parse(raw))}
    else if(resource.kind==='plugin'){
     const value=readIndustryPluginDefinition(JSON.parse(raw))

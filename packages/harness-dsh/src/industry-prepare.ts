@@ -207,6 +207,8 @@ function classify(s:Snapshot,item:LoadItem):Classified|null{
    if(v.preparing)return row('pending',v.raw,v.revision)
    return v.confirm?row('needs-user',v.raw,v.revision,null,v.link?'skill-link':'skill-confirm'):{...row('auto',v.raw,v.revision,'skill'),...(v.trust?{trust:v.trust}:{})}
   }
+  // 保存应用定义不代表已建立连接、身份绑定或工具授权。运行适配尚未接通时保持未就绪。
+  case 'application':return row('needs-user','application-access-unconfigured',null)
   case 'mcp':case 'data-source':case 'execution-tool':{
    const v=s.connectors.get(id)
    // 列表里没有、但加载条目已不是 pending-adapter：已登记而读不出（列表 errors），归需要你操作，绝不重复登记
@@ -408,7 +410,7 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
   if(!prepared||prepared.id!==role.id||prepared.version!==role.version){push(row,'role-resume','skipped','员工已变化，请重新核对后再准备。');continue}
   if(role.state!=='paused'){push(row,'role-resume','skipped','员工当前状态不能上岗。');continue}
   // 方法就绪即先绑定实际安装的原生名：连接仍待本人授权时员工保持暂停，但已经带着真实方法，不留空方法员工。
-  const ready=(kinds:readonly string[])=>!linked(row.itemInstanceId,kinds,false).some(item=>states.get(item.instanceId)!=='ready')
+  const ready=(kinds:readonly string[])=>!linked(row.itemInstanceId,kinds,false).some(item=>states.get(item.instanceId)!=='ready'&&(item.kind!=='application'||item.required))
   let version=role.version
   if(ready(['role-skill'])){
    const bound=await attempt(row,'role-resume',()=>bindMethods(row,role))

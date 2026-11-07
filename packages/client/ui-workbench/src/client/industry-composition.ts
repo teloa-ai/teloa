@@ -21,7 +21,7 @@ export const COMPOSITION_ROWS:readonly CompositionRow[]=[
  {id:'staff',kinds:['role'],label:'composition.row.staff',question:'composition.question.staff',unit:'composition.unit.staff'},
  {id:'skill',kinds:['skill'],label:'composition.row.skill',question:'composition.question.skill',unit:'composition.unit.skill'},
  {id:'knowledge',kinds:['knowledge'],label:'composition.row.knowledge',question:'composition.question.knowledge',unit:'composition.unit.knowledge'},
- {id:'source',kinds:['mcp','data-source','execution-tool'],label:'composition.row.source',question:'composition.question.source',unit:'composition.unit.source'},
+ {id:'source',kinds:['application','mcp','data-source','execution-tool'],label:'composition.row.source',question:'composition.question.source',unit:'composition.unit.source'},
  {id:'board',kinds:['object-type','business-view','business-configuration'],label:'composition.row.board',question:'composition.question.board',unit:'composition.unit.board'},
  {id:'method',kinds:['work-template','plan','business-action'],label:'composition.row.method',question:'composition.question.method',unit:'composition.unit.method'},
  {id:'extension',kinds:['plugin'],label:'composition.row.extension',question:'composition.question.extension',unit:'composition.unit.extension'},
@@ -190,7 +190,7 @@ export function composeFromWorkspace(input:CompositionWorkspaceInput):Compositio
  const materials=byKind('knowledge').map((item):CompositionItem=>({
   id:item.instanceId,title:item.title,state:settled(item)?'pinned-version':'pending-pin',go:{kind:'knowledge'},
  }))
- const connections=byKind('mcp','data-source','execution-tool').map((item):CompositionItem=>{
+ const connections=byKind('application','mcp','data-source','execution-tool').map((item):CompositionItem=>{
   const result=connectorMode({kind:item.kind})
   return {id:item.instanceId,title:item.title,state:settled(item)?'connected':'disconnected',...(result?{mode:result.mode}:{}),...(result?.approval?{approval:true}:{}),go:{kind:'connectors'}}
  })

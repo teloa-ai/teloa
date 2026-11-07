@@ -34,6 +34,8 @@ test('行业模板资源按类型显示唯一落点而不全部塞入技能',()=
   {id:'role',kind:'role',title:'调查岗',version:'1.0.0',required:true,source:{kind:'local',path:'roles/investigator.json'}},
   {id:'guide',kind:'knowledge',title:'调查手册',version:'1.0.0',required:true,source:{kind:'local',path:'knowledge/guide.md'}},
   {id:'skill',kind:'skill',title:'告警研判',version:'1.0.0',required:true,source:{kind:'local',path:'skills/review/SKILL.md'}},
+  {id:'app',kind:'application',title:'日志应用',version:'1.0.0',required:true,source:{kind:'local',path:'app.json'}},
+  {id:'mcp',kind:'mcp',title:'旧 MCP 连接',version:'1.0.0',required:false,source:{kind:'local',path:'mcp.json'}},
   {id:'events',kind:'data-source',title:'告警数据',version:'1.0.0',required:true,source:{kind:'local',path:'connections/events.json'}},
   {id:'action',kind:'execution-tool',title:'隔离终端',version:'1.0.0',required:false,source:{kind:'local',path:'tools/isolate.json'}},
   {id:'work',kind:'work-template',title:'告警调查',version:'1.0.0',required:true,source:{kind:'local',path:'work/investigate.json'}},
@@ -43,6 +45,7 @@ test('行业模板资源按类型显示唯一落点而不全部塞入技能',()=
   {destination:'员工',count:1},
   {destination:'资料',count:1},
   {destination:'技能',count:1},
+  {destination:'市场 · 应用',count:2},
   {destination:'任务',count:1},
   {destination:'自动化',count:1},
   {destination:'业务空间 · 数据',count:1},
@@ -50,7 +53,7 @@ test('行业模板资源按类型显示唯一落点而不全部塞入技能',()=
  ])
 })
 
-test('资源稀疏的模板显示八个工作空间落点与市场扩展入口',()=>{
+test('资源稀疏的模板显示工作空间落点与独立应用、扩展入口',()=>{
  const resources:IndustryManifest['resources']=[
   {id:'role',kind:'role',title:'研究岗',version:'1.0.0',required:true,source:{kind:'local',path:'roles/researcher.json'}},
  ]
@@ -58,6 +61,7 @@ test('资源稀疏的模板显示八个工作空间落点与市场扩展入口',
   {destination:'员工',count:1},
   {destination:'资料',count:0},
   {destination:'技能',count:0},
+  {destination:'市场 · 应用',count:0},
   {destination:'市场 · 扩展',count:0},
   {destination:'任务',count:0},
   {destination:'自动化',count:0},

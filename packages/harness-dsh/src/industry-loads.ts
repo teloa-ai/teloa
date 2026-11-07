@@ -12,9 +12,9 @@ const hash=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{
 const invalid=()=>new WorkError('teloa/invalid-host-response','行业模板加载回包包含无效身份或资源映射。')
 const exact=(value:unknown,keys:string[])=>{if(!isRecord(value)||Object.keys(value).some(key=>!keys.includes(key)))throw invalid();return value}
 const stamp=(value:unknown):value is string=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value
-const kinds=['role','knowledge','skill','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration']
+const kinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration']
 const statuses=['active','unloaded','superseded']
-const relationTargets:Record<string,string[]>={'role-knowledge':['knowledge'],'role-skill':['skill'],'role-connection':['mcp','data-source','execution-tool','plugin'],'role-work':['work-template','plan'],'role-coordination':['role']}
+const relationTargets:Record<string,string[]>={'role-knowledge':['knowledge'],'role-skill':['skill'],'role-connection':['application','mcp','data-source','execution-tool','plugin'],'role-work':['work-template','plan'],'role-coordination':['role']}
 
 function read(value:unknown,owner:string):IndustryLoadRecord{
  try{

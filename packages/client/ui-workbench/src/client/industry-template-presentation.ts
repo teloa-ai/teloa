@@ -16,6 +16,7 @@ export const industryResourceDestinationGroups:readonly {key:string;kinds:readon
  {key:'market.industry.destination.knowledge',kinds:['knowledge']},
  // 技能与接入源分两行：标签写「技能」就只数 skill，与「添加后你会得到」的技能 / 接入源两行同一口径（此前合并计数，6 项技能 + 1 个接入源被写成 7 项技能）。
  {key:'market.industry.destination.capabilities',kinds:['skill']},
+ {key:'market.industry.resource.application',kinds:['application']},
  {key:'composition.row.source',kinds:['mcp']},
  {key:'market.industry.resource.plugin',kinds:['plugin']},
  {key:'market.industry.destination.tasks',kinds:['work-template']},
@@ -34,7 +35,8 @@ const destinationByKind:Partial<Record<IndustryResource['kind'],string>>={
   role:'员工',
   knowledge:'资料',
   skill:'技能',
-  mcp:'技能',
+  application:'市场 · 应用',
+  mcp:'市场 · 应用',
   plugin:'市场 · 扩展',
   'data-source':'业务空间 · 数据',
   'execution-tool':'业务空间 · 执行',
@@ -45,7 +47,7 @@ const destinationByKind:Partial<Record<IndustryResource['kind'],string>>={
   'business-action':'业务空间 · 台账',
   'business-configuration':'业务空间 · 台账',
 }
-const resourceDestinations=['员工','资料','技能','市场 · 扩展','任务','自动化','业务空间 · 数据','业务空间 · 执行','业务空间 · 台账'] as const
+const resourceDestinations=['员工','资料','技能','市场 · 应用','市场 · 扩展','任务','自动化','业务空间 · 数据','业务空间 · 执行','业务空间 · 台账'] as const
 
 export function describeIndustryInspection(inspection:Pick<IndustryInspection,'state'|'message'>&Partial<Pick<IndustryInspection,'definition'>>|undefined):IndustryInspectionPresentation{
   if(!inspection)return {label:'内容待读取',tone:'neutral'}

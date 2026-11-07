@@ -6,7 +6,7 @@ import {localizedIndustryResourceTitle} from './industry-template-presentation.t
 import {marketItemId} from './market-item-identity.ts'
 import type {MarketItem} from './market-preview.ts'
 
-export const marketModuleKinds={employees:['role'],apps:['mcp'],skill:['skill'],knowledge:['knowledge'],'data-source':['data-source'],'work-template':['work-template'],plan:['plan'],'object-type':['object-type'],'business-view':['business-view'],'business-action':['business-action'],dashboard:['business-configuration'],plugin:['plugin']} as const satisfies Record<string,readonly IndustryResourceKind[]>
+export const marketModuleKinds={employees:['role'],apps:['application','mcp'],skill:['skill'],knowledge:['knowledge'],'data-source':['data-source'],'work-template':['work-template'],plan:['plan'],'object-type':['object-type'],'business-view':['business-view'],'business-action':['business-action'],dashboard:['business-configuration'],plugin:['plugin']} as const satisfies Record<string,readonly IndustryResourceKind[]>
 export type MarketModuleType=keyof typeof marketModuleKinds
 export const marketNavigation=['teams','employees','apps','skill','knowledge','data-source','work-template','plan','object-type','business-view','business-action','dashboard','plugin','model','all'] as const
 export function marketModuleType(kind:MarketBrowseKind):MarketModuleType|undefined{const key=marketEntryCategory(kind);return Object.hasOwn(marketModuleKinds,key)?key as MarketModuleType:undefined}

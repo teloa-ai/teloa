@@ -432,16 +432,27 @@ export class OfficialCatalogService{
   const {resources}=this.solutionOf(found),scope=validateManifest(packageJson(found,'teloa.json')).scope
   return resources.filter(resource=>resource.source.kind==='public').map(resource=>{
    const source=resource.source
-   if(source.kind!=='public'||!['skill','business-configuration'].includes(resource.kind))throw new WorkError('teloa/source-unavailable','官方方案公共引用的资源类型尚不支持。')
+   if(source.kind!=='public'||!['skill','business-configuration','application'].includes(resource.kind))throw new WorkError('teloa/source-unavailable','官方方案公共引用的资源类型尚不支持。')
    const candidates=[...this.catalog().entries.values()].filter(candidate=>{
     const entry=candidate.entry
-    if(entry.compatibility.status==='unsupported'||entry.version!==resource.version)return false
-    if(resource.kind==='skill')return entry.kind==='skill'&&entry.skill.name===source.id
-    if(entry.kind!=='dashboard')return false
+    if(entry.compatibility.status==='unsupported')return false
+    if(resource.kind==='skill')return entry.kind==='skill'&&entry.version===resource.version&&entry.skill.name===source.id
+    if(resource.kind==='application'?entry.kind!=='solution':entry.kind!=='dashboard')return false
     const packageSource=this.solutionOf(candidate),manifest=validateManifest(packageSource.manifest)
     // 配置来源不得再引用另一个包；本地资源闭合后才可供方案引用。
-    return (manifest.scope==='template'||manifest.scope===scope)&&!manifest.resources.some(row=>row.source.kind==='public')&&packageSource.resources.some(row=>row.id===source.id&&row.kind===resource.kind&&row.version===resource.version&&row.source.kind==='local')
+    // 资源版本独立于分发包版本；同名 localId 不能替代明确的稳定身份。
+    return (resource.kind==='application'||manifest.scope==='template'||manifest.scope===scope)&&!manifest.resources.some(row=>row.source.kind==='public')&&manifest.resources.some(row=>row.id===source.id&&row.kind===resource.kind&&row.version===resource.version&&row.source.kind==='local'&&(!resource.identity||row.identity&&marketResourceIdentityKey(row.identity)===marketResourceIdentityKey(resource.identity)))
    })
+   // 同一应用发行可以由多个包携带；只有身份、版本和工件完全一致时才选定一个固定来源。
+   if(resource.kind==='application'&&resource.identity&&candidates.length>1){
+    const hashes=candidates.map(candidate=>{
+     const manifest=validateManifest(packageJson(candidate,'teloa.json')),definition=manifest.resources.find(row=>row.id===source.id)!
+     industryContentIdentity({manifestPath:'teloa.json',files:candidate.files,trust:officialCatalogTrust(candidate.entry),sourceLabel:'Teloa 官方目录 '+candidate.entry.id})
+     if(definition.source.kind!=='local'||!candidate.entry.artifact)throw corrupt()
+     return marketResourceArtifactHash(resource.kind,candidate.entry.artifact.files.map(file=>({path:file.path,hash:file.sha256})),definition.source.path,definition.modelDependencies)
+    })
+    if(new Set(hashes).size===1){candidates.sort((a,b)=>a.entry.id.localeCompare(b.entry.id));candidates.splice(1)}
+   }
    if(candidates.length!==1)throw new WorkError('teloa/source-unavailable','官方方案的公共资源未找到唯一、可读取的固定来源。')
    const dependency=candidates[0]!,entry=dependency.entry,label='Teloa 官方目录 '+entry.id
    const identity=entry.kind==='skill'?atomicContentIdentity({...importSkillInput(entry,dependency.files),sourceLabel:label}):industryContentIdentity({manifestPath:'teloa.json',files:dependency.files,trust:officialCatalogTrust(entry),sourceLabel:label})

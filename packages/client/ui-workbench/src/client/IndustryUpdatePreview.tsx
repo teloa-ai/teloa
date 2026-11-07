@@ -44,6 +44,7 @@ const resourceKindKeys:Record<IndustryResourceKind,`market.industry.resource.${I
   role:'market.industry.resource.role',
   skill:'market.industry.resource.skill',
   knowledge:'market.industry.resource.knowledge',
+  application:'market.industry.resource.application',
   mcp:'market.industry.resource.mcp',
   plugin:'market.industry.resource.plugin',
   'execution-tool':'market.industry.resource.execution-tool',

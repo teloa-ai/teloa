@@ -10,6 +10,7 @@ export const isIndustryPackageFormat=(value:unknown):value is IndustryPackageFor
 
 /** 完整配置资源从 v4 开始支持；旧格式不能悄悄忽略页面。 */
 export function assertIndustryConfigurationResourceFormat(format:unknown,kind:unknown):void{
+ if(kind==='application'&&format!=='teloa.business-package/v5')throw new WorkError('teloa/invalid-input','独立应用资源仅支持 teloa.business-package/v5。')
  if(kind==='business-configuration'&&format!=='teloa.business-package/v4'&&format!=='teloa.business-package/v5')throw new WorkError('teloa/invalid-input','完整业务配置资源仅支持 teloa.business-package/v4 或 v5。')
 }
 

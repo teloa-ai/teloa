@@ -675,3 +675,25 @@ test('新包：创建与上岗之间员工版本改变时不借用新版本启�
  assert.equal(w.writes().some(([method])=>method==='roles/lifecycle'),false)
  assert.ok(receipt.results.some((row:any)=>row.step==='role-resume'&&row.outcome==='skipped'&&row.message.includes('员工已变化')))
 })
+
+
+test('独立应用必须等待连接身份与授权；必需应用阻止一键上岗，可选应用不扩大能力也不阻止其余工作',async()=>{
+ for(const required of [true,false]){
+  const w=world(),read=w.ports.loads
+  w.ports.loads=async(endpoint,payload)=>{
+   const load=structuredClone(await read(endpoint,payload)) as any
+   if(endpoint==='industry-loads/get'){
+    load.items.push({instanceId:D,kind:'application',title:'日志应用',version:'1.0.0',required,status:'pending-adapter'})
+    load.relations.push({kind:'role-connection',from:R,to:D})
+   }
+   return load
+  }
+  const readiness:any=await w.handler('industry-loads/readiness',{loadId})
+  assert.equal(byId(readiness,D).state,'needs-user');assert.equal(byId(readiness,D).step,null)
+  const receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:readiness.digest})
+  assert.equal(w.record()!.state,required?'paused':'active')
+  assert.equal(receipt.results.find((row:any)=>row.step==='role-resume').outcome,required?'skipped':'done')
+  assert.ok(!receipt.results.some((row:any)=>row.itemInstanceId===D))
+  assert.equal(byId(receipt.readiness,D).state,'needs-user')
+ }
+})

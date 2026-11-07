@@ -9,10 +9,10 @@ const read=(path:string)=>JSON.parse(readFileSync(new URL('../../../tests/fixtur
 const solution=readMarketCatalogEntry(read('catalog/solutions/teloa.soc.json'))
 const connector=readMarketCatalogEntry(read('catalog/connectors/teloa.mcp-lark.json'))
 
-test('包含计数：只收方案条目、十三类资源键、1～500 的整数，至少一类；回值按固定顺序重建不透传',()=>{
- assert.equal(marketSolutionResourceKinds.length,13)
- const value=readMarketCatalogListContents({skill:7,role:2,knowledge:1,'work-template':4,plan:1},solution)
- assert.deepEqual(Object.keys(value),['role','knowledge','skill','work-template','plan'])
+test('包含计数：只收方案条目、十四类资源键、1～500 的整数，至少一类；回值按固定顺序重建不透传',()=>{
+ assert.equal(marketSolutionResourceKinds.length,14)
+ const value=readMarketCatalogListContents({skill:7,application:2,role:2,knowledge:1,'work-template':4,plan:1},solution)
+ assert.deepEqual(Object.keys(value),['role','knowledge','skill','application','work-template','plan'])
  for(const broken of [{},{skill:0},{skill:-1},{skill:1.5},{skill:501},{skill:'1'},{unknown:1},null,[],{skill:1,extra:2}])
   assert.throws(()=>readMarketCatalogListContents(broken,solution),{code:'teloa/invalid-input'},JSON.stringify(broken))
  assert.throws(()=>readMarketCatalogListContents({skill:1},connector),{code:'teloa/invalid-input'})

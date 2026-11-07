@@ -8,7 +8,7 @@ import {readFile} from 'node:fs/promises'
 // 「加载未完成，请重试。」——2026-09-16 隔离宿主验收正是被这两处挡住的，故一并纳入本用例。
 // 这条用例是规格 §3.2 那个代价的唯一守卫，它扫的是源码文本，不依赖任何构建产物。
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8')
-const expected=['role','knowledge','skill','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration']
+const expected=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration']
 
 test('业务台账的可选来源称呼同时进入契约和两端读取器白名单',async()=>{
  // 漏任一读取器会让合法台账整条拒收，不能只确认数据源声明自己认识该字段。

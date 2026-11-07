@@ -74,7 +74,7 @@ test('行业模板引用预览会先读取本人固定Skill摘要，内置演示
  assert.deepEqual(hydrated,[stored.contentStorage.contentId])
  assert.equal(referenceCandidates(consumer,items,'report').length,1)
  const unsupported=await item(false)
- await assert.rejects(()=>prepareIndustryReferenceCandidates(unsupported,[summary],async()=>stored),/只支持公共技能/)
+ await assert.rejects(()=>prepareIndustryReferenceCandidates(unsupported,[summary],async()=>stored),/支持公共技能、应用和业务看板/)
 })
 
 test('公共引用保留canonical来源合同，同hash多固定内容按明确contentId选择且索引不串',async()=>{

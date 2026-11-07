@@ -182,7 +182,7 @@ export function marketItemPresentation(item:MarketItem,loads:readonly LoadIdenti
 }
 
 const resourceTypeLabels:Record<IndustryResourceKind,string>={
-  role:'员工',knowledge:'知识',skill:'技能',mcp:'MCP',plugin:'应用','data-source':'数据源','execution-tool':'执行工具','work-template':'任务模板',plan:'持续计划',
+  role:'员工',knowledge:'知识',skill:'技能',application:'应用',mcp:'MCP',plugin:'扩展','data-source':'数据源','execution-tool':'执行工具','work-template':'任务模板',plan:'持续计划',
   'object-type':'对象类型','business-view':'业务视图','business-action':'业务动作','business-configuration':'业务看板',
 }
 

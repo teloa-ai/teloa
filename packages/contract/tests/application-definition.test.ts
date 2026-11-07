@@ -1,0 +1,38 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readApplicationDefinition,assertApplicationResource,type ApplicationDefinition} from '../src/application-definition.ts'
+
+const definition=():ApplicationDefinition=>({format:'teloa.application/v1',identity:{namespace:'example.apps',name:'search'},version:'1.0.0',title:'日志搜索',description:'读取已有日志',authentication:{kind:'api-key',in:'header',name:'Authorization',scheme:'Bearer'},capabilities:{kind:'http',restrictedHttp:false,operations:[{id:'search',title:'搜索日志',description:'限定数据集内的搜索',effect:'read',method:'POST',path:'/datasets/{dataset}/search',parameters:[{name:'dataset',title:'数据集',in:'path',target:'dataset',type:'string',required:true},{name:'query',title:'搜索条件',in:'json',target:'query',type:'string',required:true}]}]},companionSkills:[]})
+
+test('应用无需 Skill；POST 读取以操作语义声明，不隐式授予任意 HTTP',()=>{
+ const value=readApplicationDefinition(definition());assert.deepEqual(value,definition())
+ assert.ok(value.capabilities.kind==='http');assert.equal(value.capabilities.operations[0]!.effect,'read');assert.equal(value.capabilities.restrictedHttp,false)
+ assert.deepEqual(value.companionSkills,[])
+ assertApplicationResource(value,{identity:value.identity,version:'1.0.0'})
+ for(const outer of [{version:'1.0.0'},{identity:{namespace:'other',name:'search'},version:'1.0.0'},{identity:value.identity,version:'2.0.0'}])assert.throws(()=>assertApplicationResource(value,outer),{code:'teloa/invalid-input'})
+})
+test('应用定义拒绝运行配置、凭据、脚本和员工授权，认证适配器只接受固定资源引用',()=>{
+ for(const patch of [{url:'https://service.example'},{credentials:{key:'secret'}},{account:'admin'},{roleId:'employee'},{grants:['*']},{command:'sh script.sh'},{script:'fetch(secret)'}])assert.throws(()=>readApplicationDefinition({...definition(),...patch}),{code:'teloa/invalid-input'})
+ for(const authentication of [{kind:'bearer',token:'secret'},{kind:'oauth2',scopes:['read'],refreshToken:'secret'},{kind:'adapter',script:'return key'},{kind:'api-key',in:'header',name:'Host'},{kind:'api-key',in:'query',name:'token',scheme:'Bearer'}])assert.throws(()=>readApplicationDefinition({...definition(),authentication}),{code:'teloa/invalid-input'})
+ const adapter={identity:{namespace:'example.adapters',name:'signed-request'},version:'1.0.0'}
+ assert.deepEqual(readApplicationDefinition({...definition(),authentication:{kind:'adapter',adapter}}).authentication,{kind:'adapter',adapter})
+ assert.throws(()=>readApplicationDefinition({...definition(),authentication:{kind:'adapter',adapter:{...adapter,version:'latest'}}}),{code:'teloa/invalid-input'})
+})
+test('模型参数不能改写认证与传输，操作路径不能逃离连接或留下未绑定变量',()=>{
+ const value=definition();assert.ok(value.capabilities.kind==='http');const operation=value.capabilities.operations[0]!
+ const check=(patch:Record<string,unknown>,authentication:unknown=value.authentication)=>readApplicationDefinition({...value,authentication,capabilities:{...value.capabilities,operations:[{...operation,...patch}]}})
+ for(const path of ['https://another.example/','//another.example/','/../search','/%2e%2e/search','/search?url=other','/search#x','/search\\x','/unknown/{missing}'])assert.throws(()=>check({path}),{code:'teloa/invalid-input'})
+ for(const target of ['Authorization','Cookie','Host','X-HTTP-Method-Override','Proxy-Authorization'])assert.throws(()=>check({parameters:[...operation.parameters,{name:'override',title:'覆盖',in:'header',target,type:'string',required:false}]}),{code:'teloa/invalid-input'})
+ assert.throws(()=>check({parameters:[...operation.parameters,{name:'key',title:'密钥',in:'query',target:'apiKey',type:'string',required:false}]},{kind:'api-key',in:'query',name:'apiKey'}),{code:'teloa/invalid-input'})
+ assert.throws(()=>check({parameters:[...operation.parameters,{...operation.parameters[1],name:'other'}]}),{code:'teloa/invalid-input'})
+ assert.throws(()=>check({method:'GET'}),{code:'teloa/invalid-input'})
+ assert.throws(()=>check({parameters:[{...operation.parameters[0],required:false}]}),{code:'teloa/invalid-input'})
+ assert.throws(()=>check({parameters:[operation.parameters[0],{...operation.parameters[1],type:'integer',enum:['1']}]}),{code:'teloa/invalid-input'})
+})
+test('MCP 允许未知工具目录，必须按身份发现；配套 Skill 为固定的独立资源',()=>{
+ const companion={identity:{namespace:'example.skills',name:'investigate'},version:'2.3.0'},capabilities={kind:'mcp',transport:'http',discovery:'per-identity',requiredTools:[]}
+ const value=readApplicationDefinition({...definition(),capabilities,companionSkills:[companion]})
+ assert.deepEqual(value.capabilities,capabilities);assert.deepEqual(value.companionSkills,[companion])
+ for(const patch of [{discovery:'global'},{requiredTools:['*']},{requiredTools:['search','search']},{transport:'shell'},{tools:[{name:'search'}]}])assert.throws(()=>readApplicationDefinition({...definition(),capabilities:{...capabilities,...patch}}),{code:'teloa/invalid-input'})
+ for(const companionSkills of [[companion,companion],[{...companion,version:'^2.0.0'}],[{identity:definition().identity,version:'1.0.0'}],[{...companion,text:'# embedded skill'}]])assert.throws(()=>readApplicationDefinition({...definition(),companionSkills}),{code:'teloa/invalid-input'})
+})

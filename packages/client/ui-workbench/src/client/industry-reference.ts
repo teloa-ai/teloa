@@ -1,4 +1,4 @@
-import {sha256Digest} from '@teloa/contract'
+import {sha256Digest,marketResourceIdentityKey} from '@teloa/contract'
 import {isIndustryManifest} from './industry-manifest.ts'
 import type { IndustryContent } from './industry-directory.ts'
 import { inspectIndustryContent, industrySkillPreviewMessage, type IndustryInspection } from './industry-content.ts'
@@ -12,12 +12,12 @@ export async function prepareIndustryReferenceCandidates(item:MarketItem,items:r
  const manifest=item.manifest
  if(!isIndustryManifest(manifest))throw Error('请先读取完整 v2/v3 行业模板。')
  const references=manifest.resources.filter(resource=>resource.source.kind==='public')
- if(references.some(resource=>resource.kind!=='skill'&&resource.kind!=='business-configuration'))throw Error('首批持久化只支持公共技能引用。')
+ if(references.some(resource=>!['skill','business-configuration','application'].includes(resource.kind)))throw Error('当前支持公共技能、应用和业务看板引用。')
  if(!references.length)return [...items]
- const hydrated=await Promise.all(items.map(candidate=>(candidate.kind==='skill'||references.some(row=>row.kind==='business-configuration')&&candidate.kind==='bundle')&&candidate.contentStorage&&!candidate.contentStorage.loaded?hydrate(candidate):Promise.resolve(candidate)))
+ const hydrated=await Promise.all(items.map(candidate=>(candidate.kind==='skill'||references.some(row=>row.kind!=='skill')&&isIndustryManifest(candidate.manifest))&&candidate.contentStorage&&!candidate.contentStorage.loaded?hydrate(candidate):Promise.resolve(candidate)))
  return mergeMarketItems([],hydrated)
 }
-const referenceSourceId=(source:MarketItem,kind:IndustryResourceKind)=>kind==='business-configuration'?'directory-'+(source.packageContent?.baseHash??source.packageContent?.hash):canonicalMarketItemId(source)
+const referenceSourceId=(source:MarketItem,kind:IndustryResourceKind)=>kind==='business-configuration'||kind==='application'?'directory-'+(source.packageContent?.baseHash??source.packageContent?.hash):canonicalMarketItemId(source)
 
 export function referenceCandidates(item:MarketItem,items:readonly MarketItem[],resourceId:string):IndustryReferenceChoice[]{
  const manifest=isIndustryManifest(item.manifest)?item.manifest:undefined
@@ -31,12 +31,12 @@ export function referenceCandidates(item:MarketItem,items:readonly MarketItem[],
   }
   if(sameMarketItem(source,item)||!isIndustryManifest(source.manifest)||!source.packageContent)return []
   const resource=source.manifest.resources.find(row=>row.id===reference.id&&row.kind===target.kind&&row.version===reference.version&&row.source.kind==='local')
-  if(!resource)return []
+  if(!resource||target.identity&&(!resource.identity||marketResourceIdentityKey(resource.identity)!==marketResourceIdentityKey(target.identity)))return []
   const inspection=inspectIndustryContent(source.manifest,source.packageContent).find(row=>row.id===resource.id)
   if(!inspection||!['parsed','pending'].includes(inspection.state))return []
   if(inspection.definition?.kind==='work-template'&&inspection.definition.manifest.domain!=='general'&&inspection.definition.manifest.domain!==manifest.scope)return []
   if(inspection.definition?.kind==='business-configuration'&&inspection.definition.definition.configuration.scope!=='template'&&inspection.definition.definition.configuration.scope!==manifest.scope)return []
-  if(target.kind==='business-configuration'&&(!source.contentStorage?.contentId||source.packageContent.resolved?.length))return []
+  if(['business-configuration','application'].includes(target.kind)&&(!source.contentStorage?.contentId||source.manifest.resources.some(row=>row.source.kind==='public')||source.packageContent.resolved?.length))return []
   return [{resourceId,...(source.contentStorage?.contentId?{sourceContentId:source.contentStorage.contentId}:{}),sourceItemId:referenceSourceId(source,target.kind),sourceResourceId:resource.id,sourceHash:source.packageContent.hash}]
  })
 }

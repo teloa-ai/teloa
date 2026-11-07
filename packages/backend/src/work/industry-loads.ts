@@ -12,7 +12,7 @@ import {detachTableByKind as retireDetachTableByKind,detachTables,presentTables,
 import type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 export type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 
-export type IndustryLoadResourceKind='role'|'knowledge'|'skill'|'mcp'|'plugin'|'data-source'|'execution-tool'|'work-template'|'plan'|'object-type'|'business-view'|'business-action'|'business-configuration'
+export type IndustryLoadResourceKind='role'|'knowledge'|'skill'|'application'|'mcp'|'plugin'|'data-source'|'execution-tool'|'work-template'|'plan'|'object-type'|'business-view'|'business-action'|'business-configuration'
 /** 目标锁定用的版本判定。`enterprise` 尚未交付，只能由调用方显式注入：保留多空间分支，并让测试同时覆盖两侧。 */
 export type IndustryLoadEdition='personal'|'enterprise'
 export type IndustryLoadStoredStatus='pending-adapter'|'skipped'
@@ -31,7 +31,7 @@ export type IndustryLoadUnloadBlocker={kind:'plan-occurrence'|'task-run';id:stri
 /** 升级按 `use-template` 重放岗位模板字段所需的最小端口，由 `IndustryRoleService.applyTemplateInTransaction` 满足。 */
 export type IndustryLoadRolePort={applyTemplateInTransaction:(db:PoolClient,ownerId:string,input:unknown)=>Promise<unknown>}
 
-const kinds:readonly IndustryLoadResourceKind[]=['role','knowledge','skill','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration']
+const kinds:readonly IndustryLoadResourceKind[]=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration']
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const hash=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value)
 const id=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(value)

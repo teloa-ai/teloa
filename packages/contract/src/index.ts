@@ -264,3 +264,4 @@ export * from './task-run-evidence.ts'
 
 export {runContextMode,runContextNotice,runContextToolNames} from './task-run-context.ts'
 export * from './project-knowledge.ts'
+export * from './application-definition.ts'

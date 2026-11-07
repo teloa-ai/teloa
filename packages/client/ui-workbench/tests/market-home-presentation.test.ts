@@ -122,7 +122,7 @@ test('市场插件在没有真实生命周期观测时不猜测安装状态',()=
   category:'plugin',type:'plugin',scope:'通用',source:'https://github.com/Nagi-ovo/dsh-visualize · 9667c0e9cf0ea463b9b45b2845de62da34fd918a',ecosystem:'DSH 生态',runtime:'由 DSH 安装并运行',status:'状态未核验',action:'查看并安装',
  })
  assert.deepEqual(marketResourcePresentation({visibility:'public',owner:'DSH',key:'plugin',id:'dsh-visualize',version:'0.1.2',kind:'plugin',title:'dsh-visualize',itemId:'dsh-visualize',capabilities:['可视化'],uses:[],status:'catalogued'},plugin),{
-  type:'应用',scope:'通用',source:'https://github.com/Nagi-ovo/dsh-visualize · 9667c0e9cf0ea463b9b45b2845de62da34fd918a',ecosystem:'DSH 生态',runtime:'由 DSH 安装并运行',status:'状态未核验',action:'查看并安装',
+  type:'扩展',scope:'通用',source:'https://github.com/Nagi-ovo/dsh-visualize · 9667c0e9cf0ea463b9b45b2845de62da34fd918a',ecosystem:'DSH 生态',runtime:'由 DSH 安装并运行',status:'状态未核验',action:'查看并安装',
  })
 })
 

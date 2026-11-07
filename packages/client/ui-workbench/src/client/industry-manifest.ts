@@ -1,16 +1,16 @@
 import {industryPackagePurpose,type MarketPackagePurpose,industryResourceIdentity,marketResourceIdentityKey,type MarketResourceIdentity,readMarketTaxonomy,type MarketTaxonomy,localizedMetadata,assertIndustryConfigurationResourceFormat,isIndustryPackageFormat,industryResourceModelDependencies,type IndustryPackageFormat,type IndustryModelDependency,type LocalizedMetadata} from '@teloa/contract'
 
 /** 行业集合只描述资源与关联；读取、安装和授权由各自服务负责。 */
-export const industryResourceKinds=['role','knowledge','skill','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
+export const industryResourceKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type IndustryResourceKind=typeof industryResourceKinds[number]
-export const industryResourceLabels:Record<IndustryResourceKind,string>={role:'员工模板',knowledge:'知识',skill:'技能',mcp:'MCP 连接',plugin:'扩展','data-source':'数据源','execution-tool':'执行工具','work-template':'任务模板',plan:'持续计划','object-type':'对象类型','business-view':'业务视图','business-action':'业务动作','business-configuration':'业务看板'}
+export const industryResourceLabels:Record<IndustryResourceKind,string>={role:'员工模板',knowledge:'知识',skill:'技能',application:'应用',mcp:'MCP 连接',plugin:'扩展','data-source':'数据源','execution-tool':'执行工具','work-template':'任务模板',plan:'持续计划','object-type':'对象类型','business-view':'业务视图','business-action':'业务动作','business-configuration':'业务看板'}
 export type IndustryResourceLocalizedMetadata={title?:LocalizedMetadata}
 export type IndustryResource={identity?:MarketResourceIdentity;taxonomy?:MarketTaxonomy;id:string;kind:IndustryResourceKind;title:string;localized?:IndustryResourceLocalizedMetadata;version:string;required:boolean;source:{kind:'local';path:string}|{kind:'public';id:string;version:string};modelDependencies?:IndustryModelDependency[]}
 const relationTargets={
  'role-knowledge':['knowledge'],
  'role-skill':['skill'],
- /** 员工依赖的连接与应用（扩展）：一键准备先装好这些，员工才上岗。 */
- 'role-connection':['mcp','data-source','execution-tool','plugin'],
+ /** 员工依赖的应用、连接和扩展；声明依赖不构成运行授权。 */
+ 'role-connection':['application','mcp','data-source','execution-tool','plugin'],
  'role-work':['work-template','plan'],
  /** 团队模板明确声明的协调者 → 同包成员；只是静态分工，不授予权限、不建群。 */
  'role-coordination':['role'],

@@ -1,3 +1,4 @@
+import {readApplicationDefinition,assertApplicationResource,type ApplicationDefinition} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {industryPackagePurpose,type MarketPackagePurpose,industryResourceIdentity,readMarketResourceIdentity,marketResourceIdentityKey,type MarketResourceIdentity} from '@teloa/contract'
@@ -7,7 +8,7 @@ import {readMarketTaxonomy,type MarketTaxonomy,WorkError,isRecord,isGithubReposi
 
 export type MarketActor={ownerId:string;kind:'human'|'agent'}
 export type MarketFileInput={path:string;bytes:Uint8Array}
-export type MarketResourceKind='role'|'knowledge'|'skill'|'mcp'|'plugin'|'data-source'|'execution-tool'|'work-template'|'plan'|'object-type'|'business-view'|'business-action'|'business-configuration'
+export type MarketResourceKind='role'|'knowledge'|'skill'|'application'|'mcp'|'plugin'|'data-source'|'execution-tool'|'work-template'|'plan'|'object-type'|'business-view'|'business-action'|'business-configuration'
 export type MarketProvidedResource={resourceId:string;kind:MarketResourceKind;version:string;path:string}
 export type MarketSourceTrust={publisher:string;repository:{host:'github.com';owner:string;repo:string}|null;license:{status:'declared';value:string}|{status:'missing'};signature:{status:'verified'|'unverified'|'invalid';signer:string|null};compatibility:{teloa:string;dsh:string};plugins:{id:string;version:string;required:boolean}[];externalCapabilities:{id:string;kind:'mcp'|'connection';required:boolean}[];permissions:{id:string;description:string;required:boolean}[];review:{conclusion:'approved'|'needs-review'|'rejected';summary:string}}
 export type MarketContentReference={resourceId:string;sourceContentId:string;sourceItemId:string;sourceResourceId:string;sourceHash:string}
@@ -33,12 +34,12 @@ type IndustryInput={kind:'industry-template';requestId:string;source:MarketImpor
 type ImportInput=AtomicInput|IndustryInput
 type Normalized={kind:MarketContent['kind'];logicalId:string;version:string;hash:string;baseHash:string;manifestPath:string;metadata:Record<string,unknown>;trust:MarketSourceTrust;trustHash:string;files:MarketContent['files'];provides:MarketProvidedResource[];references:MarketContentReference[];requestSpec:Record<string,unknown>;source:MarketImportReceipt['source'];requestId:string}
 
-const kinds=['role','knowledge','skill','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
+const kinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 // 关联的 from 全是 role，不给声明开新关联：动作 → 工作模板的关联由动作声明里的
 // target.localId 表达，不走 relations，否则同一件事有两个真源。
 // role-coordination：团队模板明确声明的协调者 → 同包成员，只是静态分工，不授予权限、不建群。
 const relationTargets:Record<string,readonly MarketResourceKind[]>={
- 'role-knowledge':['knowledge'],'role-skill':['skill'],'role-connection':['mcp','data-source','execution-tool','plugin'],'role-work':['work-template','plan'],'role-coordination':['role'],
+ 'role-knowledge':['knowledge'],'role-skill':['skill'],'role-connection':['application','mcp','data-source','execution-tool','plugin'],'role-work':['work-template','plan'],'role-coordination':['role'],
 }
 const MAX_FILE=2*1024*1024,MAX_TOTAL=20*1024*1024
 const bad=(message='市场内容请求格式不正确或包含未知字段。')=>new WorkError('teloa/invalid-input',message)
@@ -283,7 +284,24 @@ export function assertMarketContentReference(ownerId:string,scope:string,resourc
   if(sourceContent.kind!=='industry-template'||sourceContent.references.length||reference.sourceItemId!=='directory-'+sourceContent.hash)throw unavailable()
   const sourceScope=readMarketBusinessConfigurationResource(sourceContent,reference.sourceResourceId).configuration.scope
   if(sourceScope!=='template'&&sourceScope!==scope)throw unavailable()
+ }else if(resource.kind==='application'){
+  if(sourceContent.kind!=='industry-template'||sourceContent.references.length||reference.sourceItemId!=='directory-'+sourceContent.hash)throw unavailable()
+  assertApplicationResource(readMarketApplicationResource(sourceContent,reference.sourceResourceId),resource)
  }else throw unavailable()
+}
+/** 应用只读取已固定正文；连接地址、账号和授权不从包内取得。 */
+export function readMarketApplicationResource(content:MarketContent,resourceId:string):ApplicationDefinition{
+ if(content.kind!=='industry-template')throw bad('应用需要固定的资源定义。')
+ const resource=validateManifest(content.metadata).resources.find(row=>row.id===resourceId)
+ if(!resource||resource.kind!=='application'||resource.source.kind!=='local')throw bad('应用资源未在此来源中提供。')
+ const root=content.manifestPath.includes('/')?content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1):'',path=root+resource.source.path,file=content.files.find(file=>file.path===path)
+ const provided=content.provides.find(row=>row.resourceId===resourceId)
+ if(!provided||provided.kind!==resource.kind||provided.version!==resource.version||provided.path!==path||!file||sha(file.bytes)!==file.hash)throw new WorkError('teloa/source-unavailable','固定应用定义的文件、身份或摘要不一致。')
+ return applicationBody(file,resource)
+}
+function applicationBody(file:MarketContent['files'][number],resource:ManifestResource):ApplicationDefinition{
+ let body:unknown;try{body=JSON.parse(utf8(file,'应用定义'))}catch{throw bad('应用定义不是有效 JSON。')}
+ const definition=readApplicationDefinition(body);assertApplicationResource(definition,resource);return definition
 }
 function normalizeReference(input:unknown):MarketContentReference{
  const value=exact(input,['resourceId','sourceContentId','sourceItemId','sourceResourceId','sourceHash'])
@@ -303,6 +321,7 @@ function normalizeIndustry(input:IndustryInput):Omit<Normalized,'requestSpec'|'s
   if(resource.kind==='business-configuration'){
    try{configurationBody(contentFiles.find(file=>file.path===path)!,resource,manifest.scope)}catch(error){if(error instanceof WorkError)throw error;throw bad('业务配置资源不是有效的固定正文。')}
   }
+  if(resource.kind==='application')applicationBody(contentFiles.find(file=>file.path===path)!,resource)
   provides.push({resourceId:resource.id,kind:resource.kind,version:resource.version,path})
  }
  const references=(Array.isArray(input.references)?input.references:[]).map(normalizeReference).sort((a,b)=>a.resourceId<b.resourceId?-1:a.resourceId>b.resourceId?1:0)
@@ -410,13 +429,13 @@ export class MarketContentStore{
   const manifest=value.metadata as unknown as IndustryManifest
   for(const resource of manifest.resources){
    if(resource.source.kind!=='public')continue
-   if(resource.kind!=='skill'&&resource.kind!=='business-configuration')throw new WorkError('teloa/source-unavailable','固定公共引用只支持原子技能或完整业务配置。')
+   if(resource.kind!=='skill'&&resource.kind!=='business-configuration'&&resource.kind!=='application')throw new WorkError('teloa/source-unavailable','固定公共引用只支持原子技能、应用或完整业务配置。')
    const reference=value.references.find(row=>row.resourceId===resource.id)
    if(!reference)throw new WorkError('teloa/source-unavailable','公共资源尚未固定到已持久化的来源内容。')
    const sourceIdentity=(await client.query('select owner_id,kind,refs from teloa_market_contents where id=$1'+(lock?' for share':''),[reference.sourceContentId])).rows[0] as {owner_id?:unknown;kind?:unknown;refs?:unknown}|undefined
    const expectedKind=resource.kind==='skill'?'atomic-skill':'industry-template'
    // 读取完整来源之前拒绝嵌套配置包，不沿不可信引用递归，环也不能触发无限查询。
-   if(!sourceIdentity||sourceIdentity.owner_id!==actor.ownerId||sourceIdentity.kind!==expectedKind||resource.kind==='business-configuration'&&(!Array.isArray(sourceIdentity.refs)||sourceIdentity.refs.length))throw new WorkError('teloa/source-unavailable','公共来源不存在、种类不符、包含嵌套引用或当前主体不可读取。')
+   if(!sourceIdentity||sourceIdentity.owner_id!==actor.ownerId||sourceIdentity.kind!==expectedKind||resource.kind!=='skill'&&(!Array.isArray(sourceIdentity.refs)||sourceIdentity.refs.length))throw new WorkError('teloa/source-unavailable','公共来源不存在、种类不符、包含嵌套引用或当前主体不可读取。')
    let sourceContent:MarketContent
    try{sourceContent=await this.content(client,actor,reference.sourceContentId,lock)}catch(error){if(error instanceof WorkError&&['teloa/not-found','teloa/forbidden'].includes(error.code))throw new WorkError('teloa/source-unavailable','公共来源不存在或当前主体不可读取。');throw error}
    assertMarketContentReference(actor.ownerId,manifest.scope,resource,reference,sourceContent)

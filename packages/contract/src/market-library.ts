@@ -5,7 +5,7 @@ import {readMarketTaxonomy,type MarketTaxonomy} from './market-taxonomy.ts'
 
 export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt'] as const
 /** 导入格式的适配器种类；不是最终市场的模块导航分类。 */
-export const marketLibraryKinds=['role','knowledge','skill','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
+export const marketLibraryKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type MarketLibraryKind=typeof marketLibraryKinds[number]
 export type MarketLibrarySource={contentId:string;contentHash:string;resourceId:string}
 export type MarketLibraryEntry={id:string;resourceKey:string;identity?:MarketResourceIdentity;kind:MarketLibraryKind;version:string;artifactHash:string;title:string;taxonomy?:MarketTaxonomy;source:MarketLibrarySource;installedAt:string}

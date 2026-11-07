@@ -95,6 +95,7 @@ export function IndustryReadinessPresentation({readiness,receipt,confirming,busy
   {receipt&&<p role="status">{t('market.industry.prepare.result',{done:itemCount('done'),pending:itemCount('pending'),needsUser:itemCount('needsUser'),failed:itemCount('failed')})}</p>}
   {receipt&&tally('failed')>0&&<ul className={css.rows}>{receipt.results.filter(row=>row.outcome==='failed').map(row=><li key={row.itemInstanceId+':'+row.step} role="alert">{plain(row.title)} · {localize({code:row.code??'teloa/dependency-unavailable',message:row.message??''})}</li>)}</ul>}
   {error&&<p role="alert">{error}</p>}
+  {rows.some(row=>row.kind==='application'&&row.state==='needs-user')&&<p role="status">{t('market.application.notReady',{titles:names(rows.filter(row=>row.kind==='application'&&row.state==='needs-user').map(row=>row.title),t)})}</p>}
   {pluginHolds.length>0&&<ul className={css.rows}>{pluginHolds.map(row=><li key={row.itemInstanceId}><span>{t('market.industry.prepare.pluginReason.'+row.reason,{title:plain(row.title)})}</span><button type="button" className={css.textButton} onClick={()=>onOpen('extensions')}>{t('market.industry.prepare.open')}</button></li>)}</ul>}
   {todo.length>0&&<ul className={css.rows}>{todo.map(([entry,titles])=><li key={entry}><span>{t(entryKey[entry],{titles:names(titles,t)})}</span><button type="button" className={css.textButton} onClick={()=>onOpen(entryGroup[entry])}>{t('market.industry.prepare.open')}</button></li>)}</ul>}
  </section>

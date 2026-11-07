@@ -11,7 +11,7 @@ type Resource={id:string;title:string;kind:IndustryResourceKind;version:string}
  */
 export const industryBrowserGroups=[
  {title:'market.industry.browser.group.members',kinds:['role','skill','knowledge']},
- {title:'market.industry.browser.group.tools',kinds:['mcp','plugin','execution-tool']},
+ {title:'market.industry.browser.group.tools',kinds:['application','mcp','plugin','execution-tool']},
  {title:'market.industry.browser.group.work',kinds:['data-source','work-template','plan']},
  {title:'market.industry.browser.group.business',kinds:['object-type','business-view','business-action','business-configuration']},
 ] as const

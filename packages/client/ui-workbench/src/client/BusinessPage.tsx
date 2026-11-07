@@ -55,6 +55,7 @@ const industryReadinessKeys={
  role:'market.industry.directory.needsSetup',
  knowledge:'market.industry.directory.contentRegistered',
  skill:'market.industry.directory.needsReview',
+ application:'market.industry.directory.needsSetup',
  mcp:'market.industry.directory.needsReview',
  plugin:'market.industry.directory.needsReview',
  'work-template':'market.industry.directory.contentRegistered',

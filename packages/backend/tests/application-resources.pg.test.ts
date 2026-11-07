@@ -1,0 +1,119 @@
+import test,{before,after} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
+import {Pool} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
+import {MarketContentStore,initializeMarketContents,readMarketApplicationResource,type MarketContentReference} from '../src/market/content-store.ts'
+import {MarketLibraryService} from '../src/market/library.ts'
+import {OfficialCatalogService} from '../src/market/official-catalog.ts'
+import {IndustryLoadService,initializeIndustryLoads} from '../src/work/industry-loads.ts'
+import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
+import {IndustryRoleService,initializeIndustryRoles} from '../src/work/industry-roles.ts'
+import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
+import {RoleService,initializeRoles} from '../src/work/roles.ts'
+import {RoleLifecycleService,initializeRoleLifecycle} from '../src/work/role-lifecycle.ts'
+import {initializeTasks} from '../src/work/tasks.ts'
+import {initializeResources} from '../src/capabilities/schema.ts'
+import {initializeCollaboration} from '../src/work/collaboration.ts'
+import {initializeGroupAgentGrants} from '../src/work/group-agent-grants.ts'
+import {initializeRoleToolGrants} from '../src/work/role-tool-grants.ts'
+import {createMarketContentHandler} from '../../harness-dsh/src/market-content.ts'
+import {createMarketContentApi} from '../../client/ui-workbench/src/client/market-content-api.ts'
+import {referenceCandidates,resolveIndustryReferences} from '../../client/ui-workbench/src/client/industry-reference.ts'
+import {readIndustryDirectory} from '../../client/ui-workbench/src/client/industry-directory.ts'
+import {inspectIndustryContent} from '../../client/ui-workbench/src/client/industry-content.ts'
+import {isIndustryManifest} from '../../client/ui-workbench/src/client/industry-manifest.ts'
+import {applicationPackage,applicationCatalogSnapshot} from './fixtures/application-package.ts'
+
+let container:StartedPostgreSqlContainer,pool:Pool,market:MarketContentStore,library:MarketLibraryService
+const identity={id:randomUUID,now:()=>new Date().toISOString()},actor=(owner:string)=>({ownerId:owner,kind:'human' as const})
+const file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(typeof value==='string'?value:JSON.stringify(value))})
+const importPackage=(owner:string,pack:{manifest:unknown;files:{path:string;bytes:Uint8Array}[]},references:MarketContentReference[]=[])=>market.import(actor(owner),{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'应用定义'},manifestPath:'teloa.json',files:[file('teloa.json',pack.manifest),...pack.files.filter(row=>row.path!=='teloa.json')],references})
+const target=(content:{id:string;hash:string})=>({contentId:content.id,contentHash:content.hash})
+const install=(owner:string,content:{id:string;hash:string},resourceIds:string[])=>library.install(owner,{...target(content),resourceIds,requestId:randomUUID()})
+before(async()=>{
+ useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start();pool=new Pool({connectionString:container.getConnectionUri()})
+ await initializeMarketContents(pool);await initializeResources(pool);await initializeIndustryLoads(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeRoleLifecycle(pool);await initializeIndustryRoles(pool);await initializeRoleToolGrants(pool)
+ market=new MarketContentStore(pool,identity);library=new MarketLibraryService(pool,market,identity)
+},{timeout:180000})
+after(async()=>{await pool?.end();await container?.stop()})
+const api=(owner:string)=>{
+ const handler=createMarketContentHandler(owner,async()=>({import:(actor,input)=>market.import(actor,input),get:(actor,input)=>market.get(actor,input),getImport:(actor,input)=>market.getImport(actor,input),list:(actor,input)=>market.list(actor,input),importGithub:async()=>assert.fail('不请求远程文件'),importGithubSkill:async()=>assert.fail('不请求远程技能')}))
+ return createMarketContentApi((endpoint,payload)=>handler(endpoint,payload))
+}
+
+test('应用可独立安装，配套 Skill 选装且复用原子安装身份；不会创建员工或授予工具',async()=>{
+ const owner=randomUUID(),pack=applicationPackage(),{content}=await importPackage(owner,pack)
+ assert.deepEqual(readMarketApplicationResource(content,'app'),pack.definition)
+ assert.equal((await library.list(owner,{})).total,0)
+ const first=await install(owner,content,['app']);assert.equal(first.resources[0]!.entry.kind,'application')
+ assert.equal((await library.list(owner,{kind:'skill'})).total,0)
+ const both=await install(owner,content,['app','method']);assert.equal(both.resources.find(row=>row.localId==='app')!.entry.id,first.resources[0]!.entry.id)
+ const standalone=(await market.import(actor(owner),{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'独立方法'},metadata:{id:'method',identity:pack.definition.companionSkills[0]!.identity,title:'调查方法',version:'2.0.0',categories:[]},files:[{...pack.files.find(row=>row.path==='method/SKILL.md')!,path:'SKILL.md'}]})).content
+ const selected=await install(owner,standalone,['method']);assert.equal(selected.resources[0]!.entry.id,both.resources.find(row=>row.localId==='method')!.entry.id)
+ const rows=(await pool.query('select (select count(*)::int from teloa_roles where owner_id=$1) roles,(select count(*)::int from teloa_role_tool_grants g join teloa_roles r on r.id=g.role_id where r.owner_id=$1) grants',[owner])).rows[0]
+ assert.deepEqual(rows,{roles:0,grants:0})
+ const mcp=(await importPackage(owner,applicationPackage({mcp:true,packageId:'remote-kit',skill:false}))).content
+ const definition=readMarketApplicationResource(mcp,'app');assert.ok(definition.capabilities.kind==='mcp');assert.deepEqual(definition.capabilities.requiredTools,[])
+ assert.equal((await install(owner,mcp,['app'])).resources[0]!.entry.kind,'application')
+})
+
+test('应用正文、稳定身份和格式严读；同版本不同字节冲突在保存前失败',async()=>{
+ const owner=randomUUID(),pack=applicationPackage({skill:false}),body=pack.definition
+ const contents=()=>pool.query('select count(*)::int n from teloa_market_contents where owner_id=$1',[owner])
+ for(const invalid of [{...body,token:'secret'},{...body,identity:{namespace:'other',name:'logs'}},{...body,version:'9.0.0'}])await assert.rejects(importPackage(owner,{...pack,files:[file('app.json',invalid)]}),{code:'teloa/invalid-input'})
+ const {identity:_packageIdentity,...legacy}=pack.manifest
+ for(const format of ['teloa.business-package/v2','teloa.business-package/v3','teloa.business-package/v4'])await assert.rejects(importPackage(owner,{...pack,manifest:{...legacy,purpose:undefined,format,resources:legacy.resources.map(({identity:_identity,...resource})=>resource)}}),{code:'teloa/invalid-input'})
+ assert.equal((await contents()).rows[0].n,0)
+ const {content}=await importPackage(owner,pack)
+ await assert.rejects(importPackage(owner,{...pack,manifest:{...pack.manifest,version:'2.1.0'},files:[file('app.json',{...body,title:'改过的同版本'})]}),{code:'teloa/conflict'})
+ assert.equal((await contents()).rows[0].n,1)
+ assert.throws(()=>readMarketApplicationResource({...content,files:content.files.map(row=>row.path==='app.json'?{...row,bytes:new TextEncoder().encode('{}')}:row)},'app'),{code:'teloa/source-unavailable'})
+})
+
+test('应用公共引用贯通本地选择、固定内容回包和独立安装；异域同名资源不能冒充',async()=>{
+ const owner=randomUUID(),pack=applicationPackage({skill:false}),{content:source}=await importPackage(owner,pack)
+ await importPackage(owner,applicationPackage({namespace:'another.apps',packageId:'other-kit',skill:false}))
+ const client=api(owner),sources=await Promise.all((await client.list()).map(item=>client.hydrate(item)))
+ const manifest={...pack.manifest,id:'team',purpose:'team',identity:{namespace:'example.teams',name:'team'},scope:'soc',version:'4.0.0',resources:[{...pack.manifest.resources[0]!,id:'logs',source:{kind:'public',id:'app',version:'1.0.0'}}]}
+ const bytes=file('teloa.json',manifest),draft=await readIndustryDirectory([{path:bytes.path,size:bytes.bytes.length,read:async()=>bytes.bytes}],'teloa.json','team')
+ const choices=referenceCandidates(draft,sources,'logs');assert.equal(choices.length,1);assert.equal(choices[0]!.sourceContentId,source.id)
+ const resolved=await resolveIndustryReferences(draft,sources,choices);assert.ok(isIndustryManifest(resolved.manifest)&&resolved.packageContent)
+ assert.equal(inspectIndustryContent(resolved.manifest,resolved.packageContent)[0]!.definition?.kind,'application')
+ const ref={...choices[0]!,sourceContentId:source.id},{content}=await importPackage(owner,{manifest,files:[]},[ref])
+ const listed=(await client.list()).find(item=>item.contentStorage?.contentId===content.id)!,hydrated=await client.hydrate(listed)
+ assert.ok(isIndustryManifest(hydrated.manifest)&&hydrated.packageContent)
+ assert.equal(inspectIndustryContent(hydrated.manifest,hydrated.packageContent)[0]!.definition?.kind,'application')
+ const direct=await install(owner,source,['app']),referenced=await install(owner,content,['logs'])
+ assert.equal(direct.resources[0]!.entry.id,referenced.resources[0]!.entry.id)
+ await assert.rejects(importPackage(randomUUID(),{manifest,files:[]},[ref]),{code:'teloa/source-unavailable'})
+})
+
+test('远程应用引用按资源版本和稳定身份解析，分发包版本可以不同且浏览不安装',async()=>{
+ const owner=randomUUID(),catalog=new OfficialCatalogService(market,applicationCatalogSnapshot({duplicate:'same'})),page=await catalog.listModules(actor(owner),{})
+ assert.deepEqual(page.issues,[])
+ const module=page.items.find(row=>row.via.entryId==='example.team')!
+ assert.equal(module.kind,'application');assert.equal(module.version,'1.0.0');assert.equal(module.source.version,'2.0.0');assert.equal(module.source.entryId,'example.app-kit')
+ assert.equal((await library.list(owner,{})).total,0)
+ const saved=await catalog.add(actor(owner),{entryId:'example.team',requestId:randomUUID()})
+ assert.equal(saved.content.references.length,1);assert.equal((await install(owner,saved.content,['logs'])).resources[0]!.entry.kind,'application')
+ const conflicting=new OfficialCatalogService(market,applicationCatalogSnapshot({duplicate:'conflict'})),conflicted=await conflicting.listModules(actor(owner),{})
+ assert.equal(conflicted.issues.length,1);assert.equal(conflicted.issues[0]!.entryId,'example.team')
+ await assert.rejects(conflicting.add(actor(owner),{entryId:'example.team',requestId:randomUUID()}),{code:'teloa/source-unavailable'})
+})
+
+test('必需应用尚无执行绑定时直接恢复被服务端拒绝；可选应用不阻止其余能力启用',async()=>{
+ for(const required of [true,false]){
+  const owner=randomUUID(),pack=applicationPackage({skill:false}),manifest={...pack.manifest,purpose:'team',resources:[{...pack.manifest.resources[0]!,required},{id:'analyst',kind:'role',identity:{namespace:'example.roles',name:'analyst'},title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:[{kind:'role-connection',from:'analyst',to:'app'}]}
+  const {content}=await importPackage(owner,{manifest,files:[...pack.files,file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'检查日志',dataScope:'获准数据',executionScope:'执行已授权操作'})]})
+  await install(owner,content,['app'])
+  const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),load=await loads.create(owner,{...target(content),requestId:randomUUID(),target:{kind:'new',spaceId:randomUUID(),name:'应用团队'}})
+  const roles=new RoleService(pool,identity),service=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail('未声明知识依赖')},roles)
+  const instance=await service.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(row=>row.kind==='role')!.instanceId})
+  assert.equal(instance.state,'paused');assert.equal(instance.declarations[0]!.kind,'application')
+  const role=instance.role!,lifecycle=new RoleLifecycleService(pool,identity),input={roleId:role.id,expectedVersion:role.version,action:'resume',reason:'核对后启用'}
+  if(required){await assert.rejects(lifecycle.change(owner,input),{code:'teloa/dependency-unavailable',details:{reason:'application-access-unconfigured',roleId:role.id,itemInstanceId:load.items.find(row=>row.kind==='application')!.instanceId}});assert.equal((await roles.get(owner,role.id))?.state,'paused')}
+  else assert.equal((await lifecycle.change(owner,input)).role.state,'active')
+ }
+})

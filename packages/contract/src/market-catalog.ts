@@ -277,8 +277,8 @@ export type MarketCatalogIndexEntry=((MarketCatalogSkillEntry|MarketCatalogSolut
 export type MarketCatalogIndex={format:'teloa.market-catalog/v1';catalogVersion:string;entries:MarketCatalogIndexEntry[]}
 /** 宿主 `market-catalog/list` 回包条目；上游条目 artifact 为 null；`addedContentId` 未添加或内置条目为 null；`addedRoleId` 是本人按该 role 条目版本已建的岗位，非 role 条目恒为 null。 */
 export type MarketCatalogListItem={entry:MarketCatalogEntry;artifact:MarketCatalogArtifact|null;addedContentId:string|null;addedRoleId:string|null;secretGroup:MarketCatalogListSecretGroup|null;contents?:MarketCatalogListContents}
-/** 方案包资源类型（与行业清单的十二类一致，顺序即界面「包含」摘要的取数顺序）。 */
-export const marketSolutionResourceKinds=['role','knowledge','skill','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
+/** 方案包资源类型（与行业清单的资源类型一致，顺序即界面「包含」摘要的取数顺序）。 */
+export const marketSolutionResourceKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type MarketSolutionResourceKind=typeof marketSolutionResourceKinds[number]
 /**
  * 列表条目可选字段（2026-09-28）：官方方案包内各类资源的数量，只列大于 0 的类型；方案卡据此写「包含：N 位员工 · …」。

@@ -29,6 +29,12 @@ test('面板：进度不计按需项、三类计数、按组列标题与去处�
  assert.doesNotMatch(html,/工作空间|单空间|实例|投影|尚未加载|内容待读取|人类/)
 })
 
+test('仅安装应用定义不会显示已就绪或提供不存在的配置入口',()=>{
+ const html=render({readiness:{...readiness,counts:{ready:0,auto:0,needsUser:1,optional:0,pending:0},rows:[{itemInstanceId:M,kind:'application',title:'日志应用',state:'needs-user',step:null,entry:null}]}})
+ assert.match(html,/已就绪 0 项/);assert.match(html,/日志应用.*不可执行/)
+ assert.doesNotMatch(html,/<button[^>]*>去处理|一键准备/)
+})
+
 test('升级后已有相同安装但无当前加载关联，明确核对可用性后沿用，不能当成就绪或重新安装',()=>{
  const ready={...readiness,counts:{ready:0,auto:0,needsUser:1,optional:0,pending:0},rows:[{itemInstanceId:K,kind:'skill',title:'调查方法',state:'needs-user',step:null,entry:'skill-link'}]}
  const html=render({readiness:ready})

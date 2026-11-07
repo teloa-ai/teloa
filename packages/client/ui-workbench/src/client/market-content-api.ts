@@ -1,4 +1,4 @@
-import {sha256Digest} from '@teloa/contract'
+import {sha256Digest,assertApplicationResource,marketResourceIdentityKey} from '@teloa/contract'
 import {inspectIndustryContent} from './industry-content.ts'
 import {grokRecipeImportFromFiles} from '@teloa/contract'
 import {isIndustryManifest} from './industry-manifest.ts'
@@ -24,7 +24,7 @@ export type AtomicSkillRequirements=Pick<MarketTrust,'compatibility'|'plugins'|'
 type Pending={requestId:string;kind:StoredSummary['kind'];logicalId:string;version:string;hash:string;requestHash?:string;derivation?:AtomicSkillDerivationBinding}
 type PendingGithub={requestId:string;githubRequestId:string;manifestPath:string}
 
-const resourceKinds=['role','knowledge','skill','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
+const resourceKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const hex=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value)
 const date=(value:unknown):value is string=>typeof value==='string'&&Number.isFinite(Date.parse(value))
@@ -146,13 +146,16 @@ async function contentItem(value:StoredContent,sourceContents:readonly StoredCon
  const resolved:NonNullable<IndustryContent['resolved']>=[]
  for(const reference of value.references){
   const target=manifest.resources.find(resource=>resource.id===reference.resourceId),sourceContent=sourceContents.find(content=>content.id===reference.sourceContentId)
-  if(target?.kind==='business-configuration'){
-   if(target.source.kind!=='public'||!sourceContent||sourceContent.kind!=='industry-template'||sourceContent.references.length||sourceContent.hash!==reference.sourceHash||reference.sourceItemId!=='directory-'+sourceContent.baseHash)throw Error('市场业务看板固定来源不一致。')
+  if(target?.kind==='business-configuration'||target?.kind==='application'){
+   if(target.source.kind!=='public'||!sourceContent||sourceContent.kind!=='industry-template'||sourceContent.references.length||sourceContent.hash!==reference.sourceHash||reference.sourceItemId!=='directory-'+sourceContent.baseHash)throw Error('市场公共资源固定来源不一致。')
    const sourceManifest=validateIndustryManifest(sourceContent.metadata),resource=sourceManifest.resources.find(row=>row.id===reference.sourceResourceId)
-   if(!resource||resource.kind!==target.kind||resource.version!==target.version||resource.source.kind!=='local')throw Error('市场业务看板固定来源不一致。')
+   if(!resource||resource.kind!==target.kind||resource.version!==target.version||resource.source.kind!=='local')throw Error('市场公共资源固定来源不一致。')
+   if(target.identity&&(!resource.identity||marketResourceIdentityKey(resource.identity)!==marketResourceIdentityKey(target.identity)))throw Error('公共资源稳定身份与目标不一致。')
    const sourcePath=(sourceContent.manifestPath.includes('/')?sourceContent.manifestPath.slice(0,sourceContent.manifestPath.lastIndexOf('/')+1):'')+resource.source.path
    const inspection=inspectIndustryContent(sourceManifest,{manifestPath:sourceContent.manifestPath,hash:sourceContent.hash,files:sourceContent.files,resources:[]}).find(row=>row.id===resource.id)
-   if(inspection?.state!=='parsed'||inspection.definition?.kind!=='business-configuration'||inspection.definition.definition.configuration.scope!=='template'&&inspection.definition.definition.configuration.scope!==manifest.scope)throw Error('市场业务看板内容未通过核验。')
+   if(inspection?.state!=='parsed'||inspection.definition?.kind!==target.kind)throw Error('市场公共资源内容未通过核验。')
+   if(inspection.definition.kind==='business-configuration'&&inspection.definition.definition.configuration.scope!=='template'&&inspection.definition.definition.configuration.scope!==manifest.scope)throw Error('市场业务看板内容未通过核验。')
+   if(inspection.definition.kind==='application')assertApplicationResource(inspection.definition.definition,target)
    resolved.push({resourceId:target.id,sourceContentId:sourceContent.id,sourceItemId:reference.sourceItemId,sourceResourceId:resource.id,sourceHash:sourceContent.hash,kind:target.kind,version:target.version,inspection,sourcePath,sourceFiles:structuredClone(sourceContent.files.filter(file=>file.path===sourcePath))});continue
   }
   if(!target||target.kind!=='skill'||target.source.kind!=='public'||!sourceContent||sourceContent.kind!=='atomic-skill'||sourceContent.hash!==reference.sourceHash)throw Error('市场公共技能固定来源不一致。')
