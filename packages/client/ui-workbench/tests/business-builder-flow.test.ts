@@ -60,6 +60,26 @@ function fixture(){
  const make=(journalKey='owner/builder')=>new module.BusinessBuilderFlow({api,work:new BindingClient(port),storage,journalKey,id:randomUUID,refreshScopes:async()=>{scopes++;calls.push('scopes')},switching})
  return {make,api,storage,bindings,drafts,receipts,calls,writes,opened,port,conversations,input,switching,setRoute:(f:typeof route)=>route=f,baseCall:call,setFail:(v:string)=>fail=v,scopes:()=>scopes,journal:()=>saved}
 }
+test('历史批量恢复丢回包后沿原请求重试，不能替换所选资源或重建请求身份',async()=>{
+ const f=fixture(),flow=f.make();await flow.start({})
+ const draftId=flow.getSnapshot().draft!.id,requests:any[]=[],selection={kind:'resources' as const,resources:[{kind:'object-type' as const,localId:'ticket'},{kind:'page' as const,localId:'tickets'}]}
+ let plan:any=null
+ f.setRoute(async(endpoint,value,signal)=>{
+  if(endpoint==='business-setup-plan/restore'){
+   const input=value as any;requests.push(structuredClone(input));if(requests.length===1)throw Error('lost')
+   const draft=f.drafts.get(draftId)!;f.drafts.set(draftId,{...draft,revision:draft.revision+1})
+   plan={format:'teloa.business-setup-plan/v1',draftId,scope:'sales',revision:1,configurationRevision:draft.revision+1,configurationHash:hash,contentId:randomUUID(),contentHash:hash,title:'恢复配置',description:'原配置',resources:[],roleEdits:[],rejected:[],state:'draft',updatedAt:stamp,restoration:{sourceVersion:1,sourceHash:hash,selection:input.selection,status:'customized'}}
+   return plan
+  }
+  if(endpoint==='business-setup-plan/read')return plan
+  if(endpoint==='business-setup-plan/preview'){plan={...plan,revision:2};return {draftId,revision:2,digest:hash,receipt:hash,configurationReceipt:hash,configurationRevision:plan.configurationRevision,baseVersion:2,changes:[],rejected:[],blocked:false}}
+  return f.baseCall(endpoint,value,signal)
+ })
+ await assert.rejects(flow.restoreConfiguration(1,hash,selection),/lost/)
+ await assert.rejects(flow.restoreConfiguration(1,hash,{kind:'all'}),{code:'teloa/conflict'})
+ await flow.restoreConfiguration(1,hash,{...selection,resources:[...selection.resources].reverse()})
+ assert.equal(requests.length,2);assert.deepEqual(requests[1],requests[0]);assert.deepEqual(flow.getSnapshot().setupPlan!.restoration!.selection,selection)
+})
 test('离开草案有三种明确结果，保留不新建会话，继续不导航',async()=>{
  const f=fixture(),flow=f.make();await flow.start({})
  const draftId=flow.getSnapshot().draft!.id,writes=f.writes.length

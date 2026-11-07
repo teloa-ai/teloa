@@ -1,5 +1,7 @@
+import {BUSINESS_SETUP_RESTORATION_MESSAGE_ROWS} from './business-setup-restoration.js'
 /** 业务搭建面板：简中、繁中、英、日、韩、越、西、法、德、葡。 */
 export const BUSINESS_BUILDER_MESSAGE_ROWS = [
+ ...BUSINESS_SETUP_RESTORATION_MESSAGE_ROWS,
  ...[['business.manual.integer','仅允许整数','僅允許整數','Integer only'],['business.manual.minimum','最小值','最小值','Minimum value']].map(([key,cn,tw,en])=>[key!,cn!,tw!,en!,en!,en!,en!,en!,en!,en!,en!] as const),
  ...[['business.plan.noChanges','当前没有需要采用的改动，也没有新增资源。草案已保留，可以继续编辑。','目前沒有需要採用的改動，也沒有新增資源。草案已保留，可以繼續編輯。','There are no changes to apply or new resources. Your draft is kept and can be edited.'],['business.plan.allRejected','所有变更均已拒绝，且没有新增资源。可以调整逐项决定或继续编辑。','所有變更均已拒絕，且沒有新增資源。可以調整逐項決定或繼續編輯。','All changes were rejected and there are no new resources. Adjust the decisions or continue editing.'],['business.plan.resourcesOnly','页面、字段和现有员工职责没有变更；采用后可按方案准备新增资源。','頁面、欄位和現有員工職責沒有變更；採用後可按方案準備新增資源。','Pages, fields, and existing employee duties are unchanged. Apply the plan to prepare its new resources.']].map(([key,cn,tw,en])=>[key!,cn!,tw!,en!,en!,en!,en!,en!,en!,en!,en!] as const),
  ...[['business.manual.pauseRole','此员工在岗。如需调整职责，请先在员工页暂停，再采用草案。','此員工在崗。如需調整職責，請先在員工頁暫停，再採用草案。','This employee is active. Pause the employee in their profile before applying duty changes.']].map(([key,cn,tw,en])=>[key!,cn!,tw!,en!,en!,en!,en!,en!,en!,en!,en!] as const),

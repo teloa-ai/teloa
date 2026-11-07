@@ -1,11 +1,15 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
 import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
+import {BusinessRecordService} from '../src/work/business-records.ts'
+import {BusinessWarehouseService} from '../src/work/business-warehouse.ts'
+import {BusinessSnapshotReferenceService} from '../src/work/business-snapshot-references.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
+import {readBusinessSetupHistoryVersion} from '@teloa/contract'
 import {BusinessSetupPlanService,businessSetupRequestId} from '../src/work/business-setup-plans.ts'
 import {BusinessConfigurationDraftService} from '../src/work/business-configuration-drafts.ts'
 import {BusinessConfigurationStore} from '../src/work/business-configuration-store.ts'
@@ -33,7 +37,7 @@ import {createBusinessSetupPlanHandler} from '../../harness-dsh/src/business-set
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},unavailable=async():Promise<never>=>{throw Error('禁止真实模型或外部请求')}
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeTeloaDatabase(pool)},{timeout:120000})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeTeloaDatabase(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 function services(){
  const drafts=new BusinessConfigurationDraftService(pool,identity),store=new BusinessConfigurationStore(pool),market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),roles=new RoleService(pool,identity)
@@ -44,7 +48,8 @@ function services(){
  const readiness=async(loadId:string)=>{const load=await loads.get(actor.ownerId,{loadId});return {loadId,digest:'a'.repeat(64),rows:load.items.filter(i=>i.kind!=='business-configuration').map(item=>({itemInstanceId:item.instanceId,kind:item.kind,title:item.title,state:item.kind==='plan'?'optional':'auto'}))}}
  const actor={ownerId:'setup:'+randomUUID(),scopeIds:[] as string[]}
  const setup=new BusinessSetupPlanService(pool,{drafts,configuration,preview,market,roles:{get:roles.get.bind(roles),editInTransaction:async(...args)=>{if(failRole)throw Error('模拟员工写入失败');return roles.editInTransaction(...args)}},loads,industryRoles,plans,readiness,prepare:async(loadId,_digest,options)=>{assert.equal(options.activate,false);prepared++;const load=await loads.get(actor.ownerId,{loadId});for(const item of load.items.filter(i=>i.kind==='role'))await industryRoles.instantiate(actor.ownerId,{requestId:businessSetupRequestId(loadId,item.instanceId),loadId,itemInstanceId:item.instanceId});if(losePrepare){losePrepare=false;throw Error('准备成功后模拟丢回包')}return {results:[],readiness:await readiness(loadId)}}},identity)
- return {actor,drafts,configuration,preview,setup,roles,loads,market,plans,planEngine,prepared:()=>prepared,losePrepare:()=>{losePrepare=true},failRole:(value=true)=>{failRole=value}}
+ const records=new BusinessRecordService(pool,identity,{definitions,warehouse:new BusinessWarehouseService(pool,identity),references:new BusinessSnapshotReferenceService(pool,identity)})
+ return {actor,drafts,configuration,preview,setup,roles,loads,market,plans,planEngine,records,prepared:()=>prepared,losePrepare:()=>{losePrepare=true},failRole:(value=true)=>{failRole=value}}
 }
 const field={name:'name',label:'名称',from:'名称',type:'text',required:true},extra={name:'date',label:'上线日期',from:'上线日期',type:'datetime',required:false}
 const responsibility={triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}
@@ -247,11 +252,11 @@ test('正式配置固定历史回到新草案；重新采用追加版本且旧�
  const old=history.items[1]!,third=await f.drafts.begin(f.actor,{requestId:randomUUID(),scope:f.draft.scope,title:'回到旧版'}),snapshot=await f.setup.manual(f.actor,{draftId:third.id})
  const input={requestId:randomUUID(),draftId:third.id,expectedRevision:0,configurationRevision:snapshot.configurationRevision,configurationHash:snapshot.configurationHash,version:old.version,expectedHash:old.hash}
  await assert.rejects(f.setup.restore(f.actor,{...input,expectedHash:'f'.repeat(64)}),{code:'teloa/version-conflict'})
- const restored=await f.setup.restore(f.actor,input);assert.deepEqual(await f.setup.restore(f.actor,input),restored)
+ const restored=await f.setup.restore(f.actor,input);assert.deepEqual(await f.setup.restore(f.actor,input),restored);assert.deepEqual(restored.restoration,{sourceVersion:1,sourceHash:old.hash,selection:{kind:'all'},status:'exact'})
  assert.equal((await f.configuration.current(f.actor,{scope:f.draft.scope}))!.version,2)
  const preview=await f.setup.preview(f.actor,{draftId:third.id,expectedRevision:restored.revision,rejected:[]})
  assert.equal((await f.setup.apply(f.actor,applyInput(preview))).configuration.version,3)
- const after=await f.setup.history(f.actor,{scope:f.draft.scope});assert.equal(after.items[2]!.hash,old.hash);assert.equal(after.items[0]!.title,'客户支持')
+ const after=await f.setup.history(f.actor,{scope:f.draft.scope});assert.equal(after.items[2]!.hash,old.hash);assert.equal(after.items[0]!.title,'客户支持');assert.deepEqual(after.items[0]!.restoration,restored.restoration)
  assert.equal((await pool.query('select 1 from teloa_roles where owner_id=$1',[f.actor.ownerId])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_industry_loads where owner_id=$1',[f.actor.ownerId])).rowCount,0)
  await assert.rejects(f.setup.history({...f.actor,scopeIds:[]},{scope:f.draft.scope}),{code:'teloa/forbidden'})
@@ -381,4 +386,96 @@ for(const mode of ['empty','work-only','portable-and-work'] as const)test('F13 r
  await handler('business-setup-plan/apply',{...target,...applyInput(preview)});const current=await f.configuration.current(f.actor,{scope:draft.scope});assert.equal(JSON.parse(current!.leaves.find(l=>l.kind==='source-mapping')!.body).source.serverName,'local-owner-only')
  if(mode!=='empty')assert.ok((await f.setup.read(f.actor,{draftId:draft.id}))!.adoption!.steps.some(s=>s.kind==='work-template'&&s.state==='pending'))
  assert.equal(f.prepared(),0);assert.equal((await pool.query('select 1 from teloa_task_runs where owner_id=$1',[f.actor.ownerId])).rowCount,0)
+})
+
+async function restoreHistoryFixture(change?:(candidate:any)=>void){
+ const f=await fixture(false)
+ await f.setup.apply(f.actor,applyInput(await f.setup.preview(f.actor,{draftId:f.draft.id,expectedRevision:f.plan.revision,rejected:[]})))
+ f.actor.scopeIds=[f.draft.scope]
+ const draft=await f.drafts.begin(f.actor,{requestId:randomUUID(),scope:f.draft.scope,title:'第二版'}),manual=await f.setup.manual(f.actor,{draftId:draft.id})
+ const candidate=structuredClone(manual.candidate);candidate.title='当前业务名称';candidate.definitions[0]!.definition.title='当前工单';candidate.pages[0]!.title='当前页面';change?.(candidate)
+ const edited=await f.setup.edit(f.actor,{requestId:randomUUID(),draftId:draft.id,expectedRevision:0,configurationRevision:manual.configurationRevision,configurationHash:manual.configurationHash,candidate,description:'当前配置',roleEdits:[]})
+ await f.setup.apply(f.actor,applyInput(await f.setup.preview(f.actor,{draftId:draft.id,expectedRevision:edited.revision,rejected:[]})))
+ const history=await f.setup.history(f.actor,{scope:f.draft.scope}),old=history.items[1]!
+ const newRequest=async(selection?:unknown)=>{const draft=await f.drafts.begin(f.actor,{requestId:randomUUID(),scope:f.draft.scope,title:'恢复草案'}),manual=await f.setup.manual(f.actor,{draftId:draft.id});return {requestId:randomUUID(),draftId:draft.id,expectedRevision:0,configurationRevision:manual.configurationRevision,configurationHash:manual.configurationHash,version:old.version,expectedHash:old.hash,...(selection===undefined?{}:{selection})}}
+ return {...f,old,current:candidate,newRequest}
+}
+const objectSelection={kind:'resources',resources:[{kind:'object-type',localId:'ticket'}]}
+test('升级前整份恢复的edit回执仍可按原请求读取，不伪造旧来源，也不能改成部分恢复',async()=>{
+ const f=await restoreHistoryFixture(),input=await f.newRequest()
+ const legacy=await f.setup.edit(f.actor,{requestId:input.requestId,draftId:input.draftId,expectedRevision:0,configurationRevision:input.configurationRevision,configurationHash:input.configurationHash,candidate:f.draft.candidate,description:'本地配置版本 v1',roleEdits:[]})
+ assert.equal(legacy.restoration,undefined)
+ assert.deepEqual(await f.setup.restore(f.actor,input),legacy)
+ await assert.rejects(f.setup.restore(f.actor,{...input,selection:objectSelection}),{code:'teloa/conflict'})
+ await assert.rejects(f.setup.restore(f.actor,{...input,configurationRevision:input.configurationRevision+1}),{code:'teloa/conflict'})
+})
+test('真实单资源恢复追加定制修订，保留未选页面和业务名称；相同请求并发与丢回包只准备一次',async()=>{
+ const f=await restoreHistoryFixture(),input=await f.newRequest(objectSelection)
+ const [plan,repeated]=await Promise.all([f.setup.restore(f.actor,input),f.setup.restore(f.actor,input)])
+ assert.deepEqual(repeated,plan);assert.equal(plan.restoration!.status,'customized')
+ await assert.rejects(f.setup.restore(f.actor,{...input,selection:{kind:'all'}}),{code:'teloa/conflict'})
+ const manual=await f.setup.manual(f.actor,{draftId:input.draftId})
+ assert.equal(manual.candidate.title,f.current.title);assert.deepEqual(manual.candidate.pages,f.current.pages);assert.equal(manual.candidate.definitions[0]!.definition.title,'工单')
+ assert.deepEqual(manual.candidate.sources,f.current.sources)
+ const preview=await f.setup.preview(f.actor,{draftId:input.draftId,expectedRevision:plan.revision,rejected:[]}),apply=applyInput(preview)
+ const adopted=await f.setup.apply(f.actor,apply);assert.deepEqual(await f.setup.apply(f.actor,apply),adopted)
+ const history=await f.setup.history(f.actor,{scope:f.draft.scope})
+ assert.equal(history.currentVersion,3);assert.deepEqual(history.items[0]!.restoration,plan.restoration)
+ assert.equal((await pool.query('select count(*)::int n from teloa_business_configuration_restorations where owner_id=$1',[f.actor.ownerId])).rows[0].n,1)
+ const next=await f.drafts.begin(f.actor,{requestId:randomUUID(),scope:f.draft.scope,title:'读取正式配置'})
+ assert.deepEqual((await f.setup.manual(f.actor,{draftId:next.id})).candidate,manual.candidate)
+})
+test('资源历史详情只读且受本人业务约束；单项破坏依赖被拒绝，明确批量选择后可恢复',async()=>{
+ const f=await restoreHistoryFixture(candidate=>{candidate.definitions[0].definition.fields.push({name:'priority',label:'级别',from:'级别',type:'text',required:false});candidate.pages[0].fields.push('priority')})
+ const handler=createBusinessSetupPlanHandler(f.actor.ownerId,async()=>f.actor.scopeIds,async()=>({setup:f.setup,bindings:{bySession:unavailable}}))
+ const detail=readBusinessSetupHistoryVersion(await handler('business-setup-plan/history-version',{scope:f.draft.scope,version:1,expectedHash:f.old.hash}))
+ assert.deepEqual(detail.resources.map((r:any)=>[r.kind,r.localId]),[['object-type','ticket'],['page','tickets']])
+ await assert.rejects(handler('business-setup-plan/history-version',{scope:'other',version:1,expectedHash:f.old.hash}),{code:'teloa/forbidden'})
+ const one=await f.newRequest(objectSelection)
+ await assert.rejects(f.setup.restore(f.actor,one),{code:'teloa/invalid-input'})
+ assert.equal(await f.setup.read(f.actor,{draftId:one.draftId}),null)
+ const selection={kind:'resources',resources:[...objectSelection.resources,{kind:'page',localId:'tickets'}]},input={...one,requestId:randomUUID(),selection},plan=await f.setup.restore(f.actor,input)
+ await f.setup.apply(f.actor,applyInput(await f.setup.preview(f.actor,{draftId:input.draftId,expectedRevision:plan.revision,rejected:[]})))
+ const result=await f.setup.history(f.actor,{scope:f.draft.scope})
+ assert.equal(result.currentVersion,3);assert.equal(result.items[0]!.title,f.current.title);assert.deepEqual(result.items[0]!.restoration!.selection,selection);assert.equal(result.items[0]!.restoration!.status,'customized')
+})
+test('完整恢复拒绝部分变更后记录定制组合；过期恢复草案不能覆盖后来修订',async()=>{
+ const f=await restoreHistoryFixture(),first=await f.newRequest(),second=await f.newRequest(objectSelection)
+ const firstPlan=await f.setup.restore(f.actor,first),secondPlan=await f.setup.restore(f.actor,second)
+ const stale=await f.setup.preview(f.actor,{draftId:second.draftId,expectedRevision:secondPlan.revision,rejected:[]})
+ const firstPreview=await f.setup.preview(f.actor,{draftId:first.draftId,expectedRevision:firstPlan.revision,rejected:['business:title']})
+ assert.equal((await f.setup.read(f.actor,{draftId:first.draftId}))!.restoration!.status,'customized')
+ await f.setup.apply(f.actor,applyInput(firstPreview))
+ await assert.rejects(f.setup.apply(f.actor,applyInput(stale)),{code:'teloa/version-conflict'})
+ const history=await f.setup.history(f.actor,{scope:f.draft.scope})
+ assert.equal(history.currentVersion,3);assert.equal(history.items[0]!.title,f.current.title);assert.equal(history.items[0]!.restoration!.status,'customized')
+ assert.equal((await pool.query('select count(*)::int n from teloa_business_configuration_restorations where owner_id=$1',[f.actor.ownerId])).rows[0].n,1)
+})
+test('继续手动修改恢复草案保留固定来源，并改为定制组合',async()=>{
+ const f=await restoreHistoryFixture(),input=await f.newRequest(),plan=await f.setup.restore(f.actor,input),manual=await f.setup.manual(f.actor,{draftId:input.draftId})
+ const edited=await f.setup.edit(f.actor,{requestId:randomUUID(),draftId:input.draftId,expectedRevision:plan.revision,configurationRevision:manual.configurationRevision,configurationHash:manual.configurationHash,candidate:{...manual.candidate,title:'恢复后手动修改'},description:manual.description,roleEdits:[]})
+ assert.equal(edited.restoration!.sourceHash,f.old.hash);assert.equal(edited.restoration!.status,'customized')
+ await f.setup.apply(f.actor,applyInput(await f.setup.preview(f.actor,{draftId:input.draftId,expectedRevision:edited.revision,rejected:[]})))
+ assert.deepEqual((await f.setup.history(f.actor,{scope:f.draft.scope})).items[0]!.restoration,edited.restoration)
+})
+test('旧配置不兼容真实业务记录时回滚不落地，原数据与当前可运行版本保留',async()=>{
+ const f=await restoreHistoryFixture(candidate=>{candidate.definitions[0].definition.fields[1].type='text'})
+ const record=await f.records.create(f.actor,{requestId:randomUUID(),scope:f.draft.scope,type:'ticket',title:'保留原记录',summary:'',fields:[{name:'name',value:'测试客户'},{name:'date',value:'尚未确定'}]})
+ const input=await f.newRequest(),plan=await f.setup.restore(f.actor,input),preview=await f.setup.preview(f.actor,{draftId:input.draftId,expectedRevision:plan.revision,rejected:[]})
+ await assert.rejects(f.setup.apply(f.actor,applyInput(preview)),{code:'teloa/conflict'})
+ assert.equal((await f.setup.history(f.actor,{scope:f.draft.scope})).currentVersion,2)
+ assert.deepEqual(await f.records.get(f.actor,{scope:f.draft.scope,type:'ticket',id:record.id}),record)
+ assert.equal((await pool.query('select count(*)::int n from teloa_business_configuration_restorations where owner_id=$1',[f.actor.ownerId])).rows[0].n,0)
+})
+test('采用事务内复核恢复来源失败时，配置、恢复记录与回执全部回滚',async()=>{
+ const f=await restoreHistoryFixture(),input=await f.newRequest(),plan=await f.setup.restore(f.actor,input)
+ const preview=await f.setup.preview(f.actor,{draftId:input.draftId,expectedRevision:plan.revision,rejected:[]}),apply=applyInput(preview)
+ await pool.query('update teloa_business_configuration_versions set hash=$1 where owner_id=$2 and scope_id=$3 and version=1',['f'.repeat(64),f.actor.ownerId,f.draft.scope])
+ await assert.rejects(f.setup.apply(f.actor,apply),{code:'teloa/storage-corrupt'})
+ assert.equal((await f.configuration.current(f.actor,{scope:f.draft.scope}))!.version,2)
+ assert.equal(await f.setup.receiptByRequest(f.actor,{requestId:apply.requestId}),null)
+ assert.equal((await f.drafts.get(f.actor,{draftId:input.draftId})).status,'draft')
+ assert.equal((await pool.query('select count(*)::int n from teloa_business_configuration_restorations where owner_id=$1',[f.actor.ownerId])).rows[0].n,0)
+ await pool.query('update teloa_business_configuration_versions set hash=$1 where owner_id=$2 and scope_id=$3 and version=1',[f.old.hash,f.actor.ownerId,f.draft.scope])
+ assert.equal((await f.setup.apply(f.actor,apply)).configuration.version,3)
 })

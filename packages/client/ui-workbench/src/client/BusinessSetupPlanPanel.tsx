@@ -37,7 +37,7 @@ export function BusinessSetupPlanPanel({flow,openConnections,onContinueEditing}:
  return <>
   {recoveryError&&<p role="alert" className={css.error}>{t('business.plan.recoveryError')}</p>}
   {plan&&<section className={css.plan} aria-label={t('business.plan.title')}>
-   <h3>{t('business.plan.title')}</h3><p>{plan.description}</p>
+   <h3>{t('business.plan.title')}</h3><p>{plan.description}</p>{plan.restoration&&<p>{t(plan.restoration.status==='exact'?'business.history.exact':'business.history.customized',{version:plan.restoration.sourceVersion})}</p>}
    {sections.map(([kind,label])=>{const rows=plan.resources.filter(r=>r.kind===kind);return rows.length>0&&<section key={kind}><h4>{t(label)} <span>{rows.length}</span></h4>{rows.map(row=>{const step=plan.adoption?.steps.find(s=>s.id===row.id);return <div key={row.id} className={css.resource}><div><strong>{row.title}</strong> <small>v{row.version}</small><p>{row.description}</p></div><span>{t(step?'business.plan.state.'+step.state:'business.plan.candidate')}</span></div>})}</section>})}
    {plan.roleEdits.length>0&&<section><h4>{t('business.plan.roleChanges',{count:plan.roleEdits.length})}</h4>{plan.roleEdits.map(edit=><div className={css.resource} key={edit.roleId}><div><strong>{plan.roleNames?.[edit.roleId]??t('business.plan.roleCandidate')}</strong><p>{edit.duty}</p><details><summary>{t('business.plan.compare')}</summary><p>{changeSummary({duty:edit.duty,responsibility:edit.responsibility},t)}</p></details></div><span>{t('business.plan.candidate')}</span></div>)}</section>}
    <p className={css.notice}>{t(plan.state==='applied'?'business.plan.appliedNote':'business.plan.draftNote')}</p>

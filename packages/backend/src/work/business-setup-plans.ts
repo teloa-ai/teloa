@@ -12,10 +12,12 @@ import type {IndustryLoadService} from './industry-loads.ts'
 import type {IndustryRoleService} from './industry-roles.ts'
 import type {IndustryPlanService} from './industry-plans.ts'
 import {businessSetupConfigurationChanges,selectBusinessSetupConfiguration} from './business-setup-plan-selection.ts'
+import {readBusinessSetupRestoreSelection,readBusinessSetupRestoration,type BusinessSetupHistoryVersion} from '@teloa/contract'
+import {businessSetupRestoreCandidate,businessSetupRestoreResources,selectBusinessSetupRestoration,businessSetupRestorationStatus,type BusinessSetupRestorationSource} from './business-setup-restoration.ts'
 import {businessSetupPortableCandidate} from './business-setup-local-resource.ts'
 
 type Candidate=BusinessConfigurationCandidate|BusinessConfigurationCandidateV2
-type Stored={localOwnerConfiguration?:true;descriptionChange?:{before:string;after:string};plan:BusinessSetupPlan;baseline:Candidate;candidate:Candidate;originalContentId:string;originalContentHash:string;roleNames:Record<string,string>;preview?:BusinessSetupPreview;target?:{kind:'existing';spaceId:string;expectedVersion:number};planInputs:Record<string,unknown>}
+type Stored={restoration?:BusinessSetupRestorationSource;localOwnerConfiguration?:true;descriptionChange?:{before:string;after:string};plan:BusinessSetupPlan;baseline:Candidate;candidate:Candidate;originalContentId:string;originalContentHash:string;roleNames:Record<string,string>;preview?:BusinessSetupPreview;target?:{kind:'existing';spaceId:string;expectedVersion:number};planInputs:Record<string,unknown>}
 export type BusinessSetupReadiness={loadId:string;digest:string;rows:{itemInstanceId:string;kind:string;title:string;state:string;entry?:string|null}[]}
 export type BusinessSetupPlanPorts={
  drafts:Pick<BusinessConfigurationDraftService,'get'|'draftInTransaction'|'reviseInTransaction'|'upgradeFormatInTransaction'>
@@ -39,6 +41,11 @@ export function businessSetupRequestId(parent:string,step:string){const h=hash([
 export async function initializeBusinessSetupPlans(pool:Pool){await pool.query(`
  create table if not exists teloa_business_setup_plans(owner_id text not null,draft_id uuid not null,body jsonb not null,primary key(owner_id,draft_id));
  create table if not exists teloa_business_setup_requests(owner_id text not null,request_id uuid not null,kind text not null,spec_hash text not null,result jsonb not null,primary key(owner_id,request_id));
+ create table if not exists teloa_business_configuration_restorations(
+ owner_id text not null,scope_id text not null,version integer not null,source_version integer not null,body jsonb not null,
+ primary key(owner_id,scope_id,version),check(source_version<version),
+ foreign key(owner_id,scope_id,version) references teloa_business_configuration_versions(owner_id,scope_id,version),
+ foreign key(owner_id,scope_id,source_version) references teloa_business_configuration_versions(owner_id,scope_id,version));
  `)}
 /** 方案只编排既有版本/实例服务。数据库采用原子提交；资源准备持久分阶段恢复。 */
 export class BusinessSetupPlanService{
@@ -77,20 +84,38 @@ export class BusinessSetupPlanService{
   const before=r.beforeVersion===undefined?null:positive(r.beforeVersion)
   return this.transaction(actor.ownerId,async db=>{
    const current=await new BusinessConfigurationStore(this.pool).currentInTransaction(db,actor.ownerId,String(r.scope));if(!current)throw fail('此业务尚未采用整体配置。')
-   const rows=(await db.query('select version,manifest,hash,created_at from teloa_business_configuration_versions where owner_id=$1 and scope_id=$2 and ($3::integer is null or version<$3) order by version desc limit 26',[actor.ownerId,r.scope,before])).rows
-   const items=rows.slice(0,25).map(row=>({version:row.version,hash:row.hash,title:row.manifest.title,pages:row.manifest.pages.length,createdAt:new Date(row.created_at).toISOString()}))
+   const rows=(await db.query('select v.version,v.manifest,v.hash,v.created_at,r.body as restoration,s.hash as source_hash,r.source_version from teloa_business_configuration_versions v left join teloa_business_configuration_restorations r on (r.owner_id,r.scope_id,r.version)=(v.owner_id,v.scope_id,v.version) left join teloa_business_configuration_versions s on (s.owner_id,s.scope_id,s.version)=(r.owner_id,r.scope_id,r.source_version) where v.owner_id=$1 and v.scope_id=$2 and ($3::integer is null or v.version<$3) order by v.version desc limit 26',[actor.ownerId,r.scope,before])).rows
+   const items=rows.slice(0,25).map(row=>{const restoration=row.restoration?readBusinessSetupRestoration(row.restoration):undefined;if(restoration&&(restoration.sourceVersion!==row.source_version||restoration.sourceHash!==row.source_hash))throw new WorkError('teloa/storage-corrupt','配置恢复来源不一致。');return {version:row.version,hash:row.hash,title:row.manifest.title,pages:row.manifest.pages.length,createdAt:new Date(row.created_at).toISOString(),...(restoration?{restoration}:{})}})
    return {scope:String(r.scope),currentVersion:current.version,items,beforeVersion:rows.length>25?items.at(-1)!.version:null}
   })
  }
+ async historyVersion(actor:BusinessConfigurationActor,input:unknown):Promise<BusinessSetupHistoryVersion>{
+  const r=taskInput(input,['scope','version','expectedHash']),version=positive(r.version)
+  if(typeof r.scope!=='string'||!actor.scopeIds.includes(r.scope))throw fail('当前本人不能读取此业务历史。','teloa/forbidden')
+  return this.transaction(actor.ownerId,async db=>{
+   const store=new BusinessConfigurationStore(this.pool),current=await store.currentInTransaction(db,actor.ownerId,String(r.scope)),target=await store.versionInTransaction(db,actor.ownerId,String(r.scope),version)
+   if(!current||!target||target.hash!==r.expectedHash)throw fail('历史版本身份已变化。','teloa/version-conflict')
+   return {scope:String(r.scope),version,hash:target.hash,currentVersion:current.version,currentHash:current.hash,resources:businessSetupRestoreResources(businessSetupRestoreCandidate(current),businessSetupRestoreCandidate(target))}
+  })
+ }
  async restore(actor:BusinessConfigurationActor,input:unknown):Promise<BusinessSetupPlan>{
-  const r=taskInput(input,['requestId','draftId','expectedRevision','configurationRevision','configurationHash','version','expectedHash']),requestId=id(r.requestId),draftId=id(r.draftId),version=positive(r.version)
+  const r=taskInput(input,['requestId','draftId','expectedRevision','configurationRevision','configurationHash','version','expectedHash','selection']),requestId=id(r.requestId),draftId=id(r.draftId),version=positive(r.version)
   if(r.expectedRevision!==0||typeof r.expectedHash!=='string'||!/^[a-f0-9]{64}$/.test(r.expectedHash))throw fail('历史版本须在新编辑草案中复核。','teloa/invalid-input')
-  const draft=await this.ports.drafts.get(actor,{draftId})
+  const selection=readBusinessSetupRestoreSelection(r.selection===undefined?{kind:'all'}:r.selection),specHash=hash({...r,selection})
+  const receipt=await this.transaction(actor.ownerId,async db=>{
+   const row=(await db.query('select kind,spec_hash,result from teloa_business_setup_requests where owner_id=$1 and request_id=$2',[actor.ownerId,requestId])).rows[0]
+   if(row&&!(row.kind==='restore'&&row.spec_hash===specHash)&&!(row.kind==='edit'&&selection.kind==='all'))throw fail('原请求不能更换方案内容或操作。')
+   return row
+  })
+  const draft=await this.ports.drafts.get(actor,{draftId});if(receipt?.kind==='restore')return receipt.result as BusinessSetupPlan
   const fixed=await this.transaction(actor.ownerId,db=>new BusinessConfigurationStore(this.pool).versionInTransaction(db,actor.ownerId,draft.scope,version))
   if(!fixed||fixed.hash!==r.expectedHash)throw fail('历史版本身份已变化。','teloa/version-conflict')
-  const candidate=readBusinessConfigurationCandidateV2({...fixed.manifest,format:'teloa.business-configuration/v2',definitions:fixed.leaves.map(leaf=>({kind:leaf.kind,definition:{...JSON.parse(leaf.body),...(leaf.kind==='object-type'?{format:'teloa.business-object-type/v2'}:{})}}))})
-  // 重用新草案编辑和固定请求回执；只恢复声明，不恢复岗位、连接或运行授权。
-  return this.edit(actor,{requestId,draftId,expectedRevision:0,configurationRevision:r.configurationRevision,configurationHash:r.configurationHash,candidate,description:'本地配置版本 v'+version,roleEdits:[]})
+  const target=businessSetupRestoreCandidate(fixed),candidate=selectBusinessSetupRestoration(draft.candidate,target,selection)
+  const edit={requestId,draftId,expectedRevision:0,configurationRevision:r.configurationRevision,configurationHash:r.configurationHash,candidate,description:'本地配置版本 v'+version,roleEdits:[]}
+  // 旧版整份恢复共用 edit 回执：仅在原候选、版本和描述全部匹配时恢复旧结果，不伪造旧历史的来源记录。
+  if(receipt){if(receipt.spec_hash!==hash(edit))throw fail('原请求不能更换方案内容或操作。');return receipt.result as BusinessSetupPlan}
+  const restoration={sourceVersion:version,sourceHash:fixed.hash,selection,candidateHash:businessConfigurationHash(target)}
+  return this.editCandidate(actor,edit,{kind:'restore',specHash,restoration})
  }
  private async inspect(content:MarketContent,scope:string,candidate:Candidate,localOwnerConfiguration=false):Promise<BusinessSetupResource[]>{
   const manifest=validateManifest(content.metadata)
@@ -134,9 +159,10 @@ export class BusinessSetupPlanService{
    return {draftId,revision:body?.plan.revision??0,configurationRevision:draft.revision,configurationHash:draft.hash,candidate,description:body?.descriptionChange?.after??body?.plan.description??candidate.title,roleEdits:body?.plan.roleEdits??[],employees}
   })
  }
- async edit(actor:BusinessConfigurationActor,input:unknown):Promise<BusinessSetupPlan>{
-  const r=taskInput(input,['requestId','draftId','expectedRevision','configurationRevision','configurationHash','candidate','description','roleEdits']),requestId=id(r.requestId),draftId=id(r.draftId),specHash=hash(r)
-  const prior=await this.transaction(actor.ownerId,db=>this.prior<BusinessSetupPlan>(db,actor.ownerId,requestId,'edit',specHash));if(prior){await this.ports.drafts.get(actor,{draftId});return prior}
+ async edit(actor:BusinessConfigurationActor,input:unknown):Promise<BusinessSetupPlan>{return this.editCandidate(actor,input)}
+ private async editCandidate(actor:BusinessConfigurationActor,input:unknown,operation?:{kind:'restore';specHash:string;restoration:BusinessSetupRestorationSource}):Promise<BusinessSetupPlan>{
+  const r=taskInput(input,['requestId','draftId','expectedRevision','configurationRevision','configurationHash','candidate','description','roleEdits']),requestId=id(r.requestId),draftId=id(r.draftId),specHash=operation?.specHash??hash(r)
+  const prior=await this.transaction(actor.ownerId,db=>this.prior<BusinessSetupPlan>(db,actor.ownerId,requestId,operation?.kind??'edit',specHash));if(prior){await this.ports.drafts.get(actor,{draftId});return prior}
   if(!Number.isSafeInteger(r.expectedRevision)||Number(r.expectedRevision)<0||typeof r.configurationHash!=='string'||!/^[a-f0-9]{64}$/.test(r.configurationHash)||typeof r.description!=='string'||!r.description.trim()||r.description.length>2000)throw fail('候选编辑内容不正确。','teloa/invalid-input')
   const candidate=readBusinessConfigurationCandidateV2(r.candidate),configurationRevision=positive(r.configurationRevision)
   const snapshot=await this.transaction(actor.ownerId,async db=>{const draft=await this.ports.drafts.draftInTransaction(db,actor,draftId),body=await this.stored(db,actor,draftId);if(draft.status!=='draft'||body?.plan.state==='applied'||(body?.plan.revision??0)!==r.expectedRevision||draft.revision!==configurationRevision||draft.hash!==r.configurationHash)throw fail('候选编辑版本已变化，请读取原稿。','teloa/version-conflict');if(candidate.scope!==draft.scope||hash(candidate.sources)!==hash(draft.candidate.sources))throw fail('候选编辑不能更换原业务或记录来源。','teloa/forbidden');return body?await this.ports.market.getInTransaction(db,{ownerId:actor.ownerId,kind:'human'},{contentId:body.originalContentId}):null})
@@ -147,10 +173,10 @@ export class BusinessSetupPlanService{
   const files=snapshot?snapshot.files.map(f=>({path:f.path,text:new TextDecoder('utf-8',{fatal:true}).decode(f.bytes)})):[]
   const set=(path:string,text:string)=>{const found=files.find(f=>f.path===path);if(found)found.text=text;else files.push({path,text})}
   set(manifestPath,JSON.stringify(manifest));set(resourcePath,JSON.stringify({format:'teloa.business-dashboard-resource/v1',id:config.id,version:config.version,configuration:businessSetupPortableCandidate(candidate)}))
-  return this.reviseWithConfiguration(actor,{requestId,draftId,expectedRevision:r.expectedRevision,package:{manifestPath,files},roleEdits:r.roleEdits},{candidate,revision:configurationRevision,hash:r.configurationHash},{kind:'edit',specHash})
+  return this.reviseWithConfiguration(actor,{requestId,draftId,expectedRevision:r.expectedRevision,package:{manifestPath,files},roleEdits:r.roleEdits},{candidate,revision:configurationRevision,hash:r.configurationHash},operation??{kind:'edit',specHash})
  }
  async revise(actor:BusinessConfigurationActor,input:unknown):Promise<BusinessSetupPlan>{return this.reviseWithConfiguration(actor,input)}
- private async reviseWithConfiguration(actor:BusinessConfigurationActor,input:unknown,configuration?:{candidate:BusinessConfigurationCandidateV2;revision:number;hash:string},operation?:{kind:'edit';specHash:string}):Promise<BusinessSetupPlan>{
+ private async reviseWithConfiguration(actor:BusinessConfigurationActor,input:unknown,configuration?:{candidate:BusinessConfigurationCandidateV2;revision:number;hash:string},operation?:{kind:'edit'|'restore';specHash:string;restoration?:BusinessSetupRestorationSource}):Promise<BusinessSetupPlan>{
   const r=taskInput(input,['requestId','draftId','expectedRevision','package','roleEdits']),requestId=id(r.requestId),draftId=id(r.draftId)
   if(!Number.isSafeInteger(r.expectedRevision)||Number(r.expectedRevision)<0||!Array.isArray(r.roleEdits)||r.roleEdits.length>100)throw fail('方案修订格式不正确。','teloa/invalid-input')
   const pkg=readBusinessSetupPackage(r.package),edits=r.roleEdits.map(readBusinessSetupRoleEdit)
@@ -202,7 +228,9 @@ export class BusinessSetupPlanService{
    const roleNames:Record<string,string>={}
    for(const edit of edits){const row=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2',[actor.ownerId,edit.roleId])).rows[0];if(!row)throw fail('员工不存在或不属于当前本人。','teloa/forbidden');const role=readStoredRole(row);if(role.kind!=='employee'||!role.scopes.includes(draft.scope)||role.state==='retired')throw fail('只能调整当前业务的真实员工职责。','teloa/forbidden');if(role.version!==edit.expectedVersion)throw fail('员工版本已变化。','teloa/version-conflict');roleNames[role.id]=role.name}
    const manifest=validateManifest(imported.content.metadata),plan:BusinessSetupPlan={format:'teloa.business-setup-plan/v1',draftId,scope:draft.scope,revision:Number(r.expectedRevision)+1,configurationRevision:draft.revision,configurationHash:draft.hash,contentId:imported.content.id,contentHash:imported.content.hash,title:draft.candidate.title,description:manifest.description,resources,roleEdits:edits,roleNames,rejected:[],state:'draft',updatedAt:this.identity.now()}
-   await this.put(db,actor.ownerId,{plan,baseline,candidate:draft.candidate,originalContentId:plan.contentId,originalContentHash:plan.contentHash,roleNames,planInputs:{},...(localOwnerConfiguration?{localOwnerConfiguration:true as const}:{}),...(configuration&&previous?{descriptionChange:{before:previous.descriptionChange?.before??previous.plan.description,after:manifest.description}}:{})})
+   const restoration=operation?.restoration??previous?.restoration
+   if(restoration)plan.restoration=businessSetupRestorationStatus(restoration,draft.candidate,plan)
+   await this.put(db,actor.ownerId,{...(restoration?{restoration}:{}),plan,baseline,candidate:draft.candidate,originalContentId:plan.contentId,originalContentHash:plan.contentHash,roleNames,planInputs:{},...(localOwnerConfiguration?{localOwnerConfiguration:true as const}:{}),...(configuration&&previous?{descriptionChange:{before:previous.descriptionChange?.before??previous.plan.description,after:manifest.description}}:{})})
    await this.receipt(db,actor.ownerId,requestId,requestKind,specHash,plan);return plan
   })
  }
@@ -237,6 +265,7 @@ export class BusinessSetupPlanService{
     draft=await this.ports.drafts.reviseInTransaction(db,actor,{requestId:businessSetupRequestId(draftId,'selection:'+hash([revision,rejected,draft.revision])),draftId,expectedRevision:draft.revision,patch:{title:candidate.title,upsertDefinitions:candidate.definitions,removeDefinitions:draft.candidate.definitions.filter(d=>!candidate.definitions.some(c=>c.kind===d.kind&&c.definition.id===d.definition.id)).map(d=>({kind:d.kind,localId:d.definition.id})),upsertPages:candidate.pages,removePageIds:draft.candidate.pages.filter(p=>!candidate.pages.some(c=>c.id===p.id)).map(p=>p.id),pageOrder:candidate.pages.map(p=>p.id),...(candidate.homePageId?{homePageId:candidate.homePageId}:{})}})
    }
    body.plan={...body.plan,description:prepared.description,revision:revision+1,configurationRevision:draft.revision,configurationHash:draft.hash,contentId:selected.content.id,contentHash:selected.content.hash,rejected,updatedAt:this.identity.now()}
+   if(body.restoration)body.plan.restoration=businessSetupRestorationStatus(body.restoration,draft.candidate,body.plan)
    const configuration=await this.ports.preview.previewInTransaction(db,actor,{draftId,expectedRevision:draft.revision}),digest=hash(body.plan)
    const unsigned={draftId,revision:body.plan.revision,digest,configurationReceipt:configuration.receipt,configurationRevision:draft.revision,baseVersion:draft.baseVersion,changes,rejected,blocked:configuration.impact.blocked||!candidate.pages.length}
    body.preview={...unsigned,receipt:sign(actor.ownerId,unsigned)}
@@ -257,6 +286,13 @@ export class BusinessSetupPlanService{
    // 到此只有读锁与校验；配置、员工、方案及请求回执的首次写入均在此分支之后。
    if(selection==='empty'||selection==='rejected')throw new WorkError('teloa/conflict',selection==='empty'?'当前方案没有可采用的变更，草案仍保留。':'所有变更均已拒绝，无需采用。',{reason:'setup-no-effective-changes',requestId,noWrites:true,preview})
    const configuration=await this.ports.configuration.applyInTransaction(db,actor,{requestId:businessSetupRequestId(requestId,'configuration'),draftId,expectedRevision:preview.configurationRevision,expectedBaseVersion:preview.baseVersion,previewReceipt:preview.configurationReceipt})
+   if(body.restoration){
+    const source=await new BusinessConfigurationStore(this.pool).versionInTransaction(db,actor.ownerId,body.plan.scope,body.restoration.sourceVersion)
+    if(!source||source.hash!==body.restoration.sourceHash||businessConfigurationHash(businessSetupRestoreCandidate(source))!==body.restoration.candidateHash)throw fail('固定恢复来源已变化。','teloa/source-unavailable')
+    const draft=await this.ports.drafts.draftInTransaction(db,actor,draftId),restoration=businessSetupRestorationStatus(body.restoration,draft.candidate,body.plan)
+    if(hash(restoration)!==hash(body.plan.restoration))throw fail('恢复结果与已复核范围不一致。')
+    await db.query('insert into teloa_business_configuration_restorations values($1,$2,$3,$4,$5)',[actor.ownerId,body.plan.scope,configuration.version,restoration.sourceVersion,JSON.stringify(restoration)])
+   }
    const roleIds=[]
    for(const edit of [...body.plan.roleEdits].sort((a,b)=>a.roleId.localeCompare(b.roleId))){
     if(body.plan.rejected.includes('role:'+edit.roleId))continue

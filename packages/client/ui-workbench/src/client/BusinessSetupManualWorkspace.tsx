@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
-import {WorkError} from '@teloa/contract'
+import {WorkError,readBusinessSetupRestoreSelection,type BusinessSetupRestoreSelection} from '@teloa/contract'
 import type {BusinessBuilderController} from './business-builder-controller.js'
 import type {BusinessBuilderApi} from './business-builder-api.js'
 import type {BusinessBuilderFlow} from './business-builder-flow.js'
@@ -18,7 +18,7 @@ function identityOf(value:object){let id=identities.get(value);if(id===undefined
 export function BusinessSetupManualWorkspace(props:Props){return <Workspace key={identityOf(props.controller)+':'+identityOf(props.api)+':'+props.scope} {...props}/>}
 function Workspace({controller,api,scope,close,review}:Props){
  const {t}=useI18n(),[tab,setTab]=useState<'edit'|'history'>('edit'),[flow,setFlow]=useState<BusinessBuilderFlow>(),[error,setError]=useState(false),[busy,setBusy]=useState(true)
- const identity=useRef(controller.getSnapshot()),alive=useRef(true),navigationAbort=useRef(new AbortController()),started=useRef(false),operation=useRef<Promise<BusinessBuilderFlow>>(),restoring=useRef<{version:number;hash:string;draftId?:string;started?:boolean}>()
+ const identity=useRef(controller.getSnapshot()),alive=useRef(true),navigationAbort=useRef(new AbortController()),started=useRef(false),operation=useRef<Promise<BusinessBuilderFlow>>(),restoring=useRef<{version:number;hash:string;selection:string;draftId?:string;started?:boolean}>()
  const current=()=>alive.current&&identity.current.api===api&&controller.getSnapshot().api===api&&controller.getSnapshot().namespace===identity.current.namespace
  const editable=(state:ReturnType<BusinessBuilderFlow['getSnapshot']>|undefined)=>state?.draft?.scope===scope&&state.draft.status==='draft'&&state.setupPlan?.state!=='applied'&&state.phase!=='saved'&&!state.result
  const closeWorkspace=()=>{alive.current=false;navigationAbort.current.abort();close()}
@@ -59,17 +59,18 @@ function Workspace({controller,api,scope,close,review}:Props){
   try{const next=await pending;if(current())setFlow(next);return next}catch(error){if(current())setError(true);throw error}finally{if(operation.current===pending)operation.current=undefined;if(current())setBusy(false)}
  }
  useEffect(()=>{alive.current=true;if(navigationAbort.current.signal.aborted)navigationAbort.current=new AbortController();void load().catch(()=>{});return()=>{alive.current=false;navigationAbort.current.abort()}},[controller,api,scope])
- const restore=async(version:number,hash:string)=>{
+ const restore=async(version:number,hash:string,selection?:BusinessSetupRestoreSelection)=>{
+  const selected=readBusinessSetupRestoreSelection(selection===undefined?{kind:'all'}:selection),key=JSON.stringify(selected)
   if(!current()||operation.current)throw changed()
-  if(restoring.current&&(restoring.current.version!==version||restoring.current.hash!==hash))throw changed()
-  restoring.current??={version,hash}
+  if(restoring.current&&(restoring.current.version!==version||restoring.current.hash!==hash||restoring.current.selection!==key))throw changed()
+  restoring.current??={version,hash,selection:key}
   const previous=controller.getSnapshot().flow,state=previous?.getSnapshot()
   let next:BusinessBuilderFlow
   if(restoring.current.draftId){next=ready();if(next.getSnapshot().draft?.id!==restoring.current.draftId)throw changed()}
   else if(previous&&state?.draft?.scope===scope&&state.draft.status==='draft'&&state.draft.revision===1&&!state.setupPlan){const snapshot=await previous.readManual();if(previous.readManualInput(snapshot)){if(!restoring.current.started){started.current=false;restoring.current.started=true}next=await start()}else next=previous;restoring.current.draftId=next.getSnapshot().draft!.id}
   else{if(!restoring.current.started){started.current=false;restoring.current.started=true}next=await start();restoring.current.draftId=next.getSnapshot().draft!.id}
   if(!current())throw changed()
-  await next.restoreConfiguration(version,hash)
+  await next.restoreConfiguration(version,hash,selected)
   if(current()){review(next);closeWorkspace()}
  }
  const reviewed=()=>{if(flow&&current())review(flow)}

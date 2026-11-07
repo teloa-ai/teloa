@@ -1,4 +1,5 @@
 import {WorkError} from './work-error.ts'
+import {readBusinessSetupRestoration,type BusinessSetupRestoration} from './business-setup-restoration.ts'
 import {readBusinessConfigurationCandidateV2,type BusinessConfigurationCandidateV2} from './business-configuration-v2.ts'
 import {isRecord} from './resources.ts'
 import {roleDefinition,type RoleResponsibility} from './roles.ts'
@@ -9,7 +10,7 @@ export type BusinessSetupResource={id:string;kind:string;title:string;version:st
 export type BusinessSetupChange={id:string;entity:'field'|'definition'|'page'|'business'|'role';label:string;before:unknown;after:unknown}
 export type BusinessSetupStep={id:string;kind:string;title:string;state:'pending'|'done'|'needs-user'|'failed';objectId?:string;code?:string}
 export type BusinessSetupAdoption={requestId:string;configuration:BusinessConfigurationApplyResult;roleIds:string[];contentId:string;contentHash:string;loadId?:string;steps:BusinessSetupStep[];preparation?:{digest:string;state:'unknown'|'finished';code?:string}}
-export type BusinessSetupPlan={format:'teloa.business-setup-plan/v1';draftId:string;scope:string;revision:number;configurationRevision:number;configurationHash:string;contentId:string;contentHash:string;title:string;description:string;resources:BusinessSetupResource[];roleEdits:BusinessSetupRoleEdit[];roleNames?:Record<string,string>;rejected:string[];state:'draft'|'applied';updatedAt:string;adoption?:BusinessSetupAdoption}
+export type BusinessSetupPlan={format:'teloa.business-setup-plan/v1';draftId:string;scope:string;revision:number;configurationRevision:number;configurationHash:string;contentId:string;contentHash:string;title:string;description:string;resources:BusinessSetupResource[];roleEdits:BusinessSetupRoleEdit[];roleNames?:Record<string,string>;rejected:string[];state:'draft'|'applied';updatedAt:string;adoption?:BusinessSetupAdoption;restoration?:BusinessSetupRestoration}
 export type BusinessSetupPreview={draftId:string;revision:number;digest:string;receipt:string;configurationReceipt:string;configurationRevision:number;baseVersion:number;changes:BusinessSetupChange[];rejected:string[];blocked:boolean}
 export function businessSetupSelectionState(plan:Pick<BusinessSetupPlan,'resources'>,preview:Pick<BusinessSetupPreview,'changes'|'rejected'>):'changes'|'resources'|'empty'|'rejected'{
  if(preview.changes.some(change=>!preview.rejected.includes(change.id)))return 'changes'
@@ -54,13 +55,13 @@ export function readBusinessSetupAdoption(v:unknown):BusinessSetupAdoption{
  return {...r,configuration:readBusinessConfigurationApplyResult(r.configuration),steps} as BusinessSetupAdoption
 }
 export function readBusinessSetupPlan(v:unknown):BusinessSetupPlan{
- const r=exact(v,['format','draftId','scope','revision','configurationRevision','configurationHash','contentId','contentHash','title','description','resources','roleEdits','roleNames','rejected','state','updatedAt','adoption'])
+ const r=exact(v,['format','draftId','scope','revision','configurationRevision','configurationHash','contentId','contentHash','title','description','resources','roleEdits','roleNames','rejected','state','updatedAt','adoption','restoration'])
  if(r.format!=='teloa.business-setup-plan/v1'||!businessSetupUuid(r.draftId)||!positive(r.revision)||!positive(r.configurationRevision)||!hash(r.configurationHash)||!businessSetupUuid(r.contentId)||!hash(r.contentHash)||!Array.isArray(r.resources)||r.resources.length>500||!Array.isArray(r.roleEdits)||r.roleEdits.length>100||!Array.isArray(r.rejected)||r.rejected.some(x=>typeof x!=='string'||x.length>250)||!['draft','applied'].includes(String(r.state))||typeof r.updatedAt!=='string'||!Number.isFinite(Date.parse(r.updatedAt)))throw bad()
  const resources=r.resources.map(v=>{const s=exact(v,['id','kind','title','version','description']);return {id:text(s.id,120),kind:text(s.kind,80),title:text(s.title,120),version:text(s.version,80),description:typeof s.description==='string'&&s.description.length<=8000?s.description:(()=>{throw bad()})()}})
  const roleEdits=r.roleEdits.map(readBusinessSetupRoleEdit)
  if(r.roleNames!==undefined&&(!isRecord(r.roleNames)||Object.entries(r.roleNames).some(([id,name])=>!roleEdits.some(e=>e.roleId===id)||typeof name!=='string'||!name.trim()||name.length>80)))throw bad()
  if(new Set(resources.map(s=>s.id)).size!==resources.length||new Set(roleEdits.map(s=>s.roleId)).size!==roleEdits.length)throw bad()
- return {...r,scope:text(r.scope,64),title:text(r.title,120),description:text(r.description,2000),resources,roleEdits,...(r.adoption?{adoption:readBusinessSetupAdoption(r.adoption)}:{})} as BusinessSetupPlan
+ return {...r,scope:text(r.scope,64),title:text(r.title,120),description:text(r.description,2000),resources,roleEdits,...(r.restoration!==undefined?{restoration:readBusinessSetupRestoration(r.restoration)}:{}),...(r.adoption?{adoption:readBusinessSetupAdoption(r.adoption)}:{})} as BusinessSetupPlan
 }
 export function readBusinessSetupPreview(v:unknown):BusinessSetupPreview{
  const r=exact(v,['draftId','revision','digest','receipt','configurationReceipt','configurationRevision','baseVersion','changes','rejected','blocked'])
@@ -79,11 +80,11 @@ export function readBusinessSetupManual(value:unknown):BusinessSetupManual{
  return {...r,candidate:readBusinessConfigurationCandidateV2(r.candidate),description:text(r.description,2000),employees,roleEdits} as BusinessSetupManual
 }
 
-export type BusinessSetupHistory={scope:string;currentVersion:number;items:{version:number;hash:string;title:string;pages:number;createdAt:string}[];beforeVersion:number|null}
+export type BusinessSetupHistory={scope:string;currentVersion:number;items:{version:number;hash:string;title:string;pages:number;createdAt:string;restoration?:BusinessSetupRestoration}[];beforeVersion:number|null}
 export function readBusinessSetupHistory(value:unknown):BusinessSetupHistory{
  const r=exact(value,['scope','currentVersion','items','beforeVersion'])
  if(typeof r.scope!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(r.scope)||r.scope==='general'||!positive(r.currentVersion)||!Array.isArray(r.items)||r.items.length>25||r.beforeVersion!==null&&!positive(r.beforeVersion))throw bad()
- const items=r.items.map(value=>{const row=exact(value,['version','hash','title','pages','createdAt']);if(!positive(row.version)||Number(row.version)>Number(r.currentVersion)||!hash(row.hash)||!Number.isSafeInteger(row.pages)||Number(row.pages)<0||Number(row.pages)>24||typeof row.createdAt!=='string'||!Number.isFinite(Date.parse(row.createdAt)))throw bad();return {...row,title:text(row.title,120)} as BusinessSetupHistory['items'][number]})
+ const items=r.items.map(value=>{const row=exact(value,['version','hash','title','pages','createdAt','restoration']);if(!positive(row.version)||Number(row.version)>Number(r.currentVersion)||!hash(row.hash)||!Number.isSafeInteger(row.pages)||Number(row.pages)<0||Number(row.pages)>24||typeof row.createdAt!=='string'||!Number.isFinite(Date.parse(row.createdAt)))throw bad();const restoration=row.restoration===undefined?undefined:readBusinessSetupRestoration(row.restoration);if(restoration&&restoration.sourceVersion>=Number(row.version))throw bad();return {...row,title:text(row.title,120),...(restoration?{restoration}:{})} as BusinessSetupHistory['items'][number]})
  if(items.some((row,i)=>i>0&&row.version>=items[i-1]!.version)||r.beforeVersion!==null&&r.beforeVersion!==items.at(-1)?.version)throw bad()
  return {...r,items} as BusinessSetupHistory
 }

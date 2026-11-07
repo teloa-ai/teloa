@@ -1,4 +1,4 @@
-import {businessSetupSelectionState,businessSetupNoEffectsRejection,readBusinessSetupAdoption,businessSetupUuid,readBusinessConversationSession,type BusinessSetupPlan,type BusinessSetupPreview,type BusinessSetupAdoption,type BusinessSetupManual} from '@teloa/contract'
+import {readBusinessSetupRestoreSelection,type BusinessSetupRestoreSelection,businessSetupSelectionState,businessSetupNoEffectsRejection,readBusinessSetupAdoption,businessSetupUuid,readBusinessConversationSession,type BusinessSetupPlan,type BusinessSetupPreview,type BusinessSetupAdoption,type BusinessSetupManual} from '@teloa/contract'
 import {businessConfigurationPreviewReceiptRejected} from '@teloa/contract'
 import {WorkError,isRecord,isBusinessScopeKey,readBusinessConversationReserve,readBusinessBuilderRequest,type BusinessConversationReserve,type BusinessConversationBinding,type BusinessConversationDirectory,type BusinessConfigurationDraftResponseVersioned as BusinessConfigurationDraftResponse,type BusinessConfigurationPreviewResponse,type BusinessConfigurationApplyResult,type BusinessConfigurationPageProjectionVersioned as BusinessConfigurationPageProjection,type BusinessTimeRange} from '@teloa/contract'
 import type {InputState} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -332,11 +332,12 @@ export class BusinessBuilderFlow{
   if(epoch===this.epoch){await this.refreshDraft();if(epoch===this.epoch)await this.previewSetup([])}
   return plan
  }
- async restoreConfiguration(version:number,expectedHash:string){
+ async restoreConfiguration(version:number,expectedHash:string,selected?:BusinessSetupRestoreSelection){
+  const selection=readBusinessSetupRestoreSelection(selected===undefined?{kind:'all'}:selected)
   const target=this.target(),epoch=this.epoch
   if(target.draft.status!=='draft'||this.state.setupPlan||this.pendingSave()||this.pendingSetupSave()||!Number.isSafeInteger(version)||version<1||!hash(expectedHash))throw conflict('请选择同业务的新编辑草案复核历史版本。')
-  const spec=JSON.stringify([target.draftId,target.draft.revision,target.draft.hash,version,expectedHash]);if(this.restoreIntent&&this.restoreIntent.spec!==spec)throw conflict('原版本准备结果待核对，请先读取原草案。')
-  const intent=this.restoreIntent??{spec,input:{sessionId:target.sessionId,draftId:target.draftId,requestId:this.ports.id(),expectedRevision:0 as const,configurationRevision:target.draft.revision,configurationHash:target.draft.hash,version,expectedHash}}
+  const spec=JSON.stringify([target.draftId,target.draft.revision,target.draft.hash,version,expectedHash,selection]);if(this.restoreIntent&&this.restoreIntent.spec!==spec)throw conflict('原版本准备结果待核对，请先读取原草案。')
+  const intent=this.restoreIntent??{spec,input:{sessionId:target.sessionId,draftId:target.draftId,requestId:this.ports.id(),expectedRevision:0 as const,configurationRevision:target.draft.revision,configurationHash:target.draft.hash,version,expectedHash,selection}}
   this.restoreIntent=intent
   const plan=await this.ports.api.setupRestore(intent.input)
   if(this.restoreIntent===intent)this.restoreIntent=undefined

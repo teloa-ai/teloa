@@ -6,9 +6,26 @@ import {BusinessConfigurationPreviewService} from '../src/work/business-configur
 
 import * as api from '../src/work/business-setup-plan-selection.ts'
 import {readBusinessConfigurationCandidateV2,type BusinessConfigurationCandidateV2} from '@teloa/contract'
+import {selectBusinessSetupRestoration,businessSetupRestoreResources} from '../src/work/business-setup-restoration.ts'
 const config=(fields:unknown[])=>readBusinessConfigurationCandidateV2({format:'teloa.business-configuration/v2',scope:'support',title:'客户支持',sources:[{sourceId:'records',kind:'local-records'}],definitions:[{kind:'object-type',definition:{format:'teloa.business-object-type/v2',id:'ticket',version:'1.0.0',domain:'support',title:'工单',unit:'条',lead:'跟进工单',sourceId:'records',fields}}],pages:[{id:'tickets',title:'工单',kind:'records',objectType:'ticket',fields:['name'],allowCreate:true,allowEdit:true,allowArchive:true}],homePageId:'tickets'})
 const name={name:'name',label:'名称',from:'名称',type:'text',required:true}
 const date={name:'date',label:'上线日期',from:'上线日期',type:'datetime',required:false}
+test('按稳定身份恢复一个或多个资源，保留未选择配置；所选依赖必须同时满足',()=>{
+ const old=config([name]),current=config([name,date]);current.title='现在的业务';current.pages[0]!.title='当前页面'
+ const one=selectBusinessSetupRestoration(current,old,{kind:'resources',resources:[{kind:'object-type',localId:'ticket'}]})
+ assert.equal(one.title,current.title);assert.deepEqual(one.pages,current.pages);assert.deepEqual(one.definitions,old.definitions)
+ assert.equal(current.pages[0]!.kind,'records');if(current.pages[0]!.kind==='records')current.pages[0]!.fields=['name','date']
+ assert.throws(()=>selectBusinessSetupRestoration(current,old,{kind:'resources',resources:[{kind:'object-type',localId:'ticket'}]}),{code:'teloa/invalid-input'})
+ const batch=selectBusinessSetupRestoration(current,old,{kind:'resources',resources:[{kind:'object-type',localId:'ticket'},{kind:'page',localId:'tickets'}]})
+ assert.equal(batch.title,current.title);assert.deepEqual(batch.pages,old.pages);assert.deepEqual(batch.definitions,old.definitions)
+ assert.throws(()=>selectBusinessSetupRestoration(current,old,{kind:'resources',resources:[{kind:'view',localId:'missing'}]}),{code:'teloa/invalid-input'})
+})
+test('目标不存在的所选资源被移除；其余页面保留原顺序和首页',()=>{
+ const old=config([name]),current=config([name]);current.pages.unshift({...current.pages[0]!,id:'new-page',title:'新页面'})
+ const rows=businessSetupRestoreResources(current,old)
+ assert.deepEqual(rows.find(r=>r.localId==='new-page'),{kind:'page',localId:'new-page',title:'新页面',inTarget:false,inCurrent:true})
+ assert.deepEqual(selectBusinessSetupRestoration(current,old,{kind:'resources',resources:[{kind:'page',localId:'new-page'}]}).pages,old.pages)
+})
 test('整体方案复用配置修订、预览与采用的同一数据库事务入口',()=>{
  assert.equal(typeof BusinessConfigurationService.prototype.applyInTransaction,'function')
  assert.equal(typeof BusinessConfigurationDraftService.prototype.reviseInTransaction,'function')

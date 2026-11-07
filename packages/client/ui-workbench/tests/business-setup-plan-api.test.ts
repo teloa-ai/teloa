@@ -17,3 +17,22 @@ test('目录请求的未知字段及通用/非法范围在请求前拒绝',async
  for(const input of [{scope:'general'},{scope:'客户支持'},{scope:'support',ownerId:'other'}])await assert.rejects(api.setupPlans(input),{code:'teloa/invalid-host-response'})
  assert.equal(calls,0)
 })
+test('历史资源详情绑定请求范围、固定版本与摘要；非法请求不访问宿主',async()=>{
+ const input={scope:'support',version:1,expectedHash:'a'.repeat(64)},detail={scope:input.scope,version:1,hash:input.expectedHash,currentVersion:2,currentHash:'b'.repeat(64),resources:[]}
+ let calls=0
+ const api=createBusinessBuilderApi(async(endpoint,request)=>{calls++;assert.equal(endpoint,'business-setup-plan/history-version');assert.deepEqual(request,input);return detail})
+ assert.deepEqual(await api.setupHistoryVersion(input),detail)
+ for(const change of [{scope:'general'},{version:0},{expectedHash:'wrong'},{ownerId:'other'}])await assert.rejects(api.setupHistoryVersion({...input,...change}),{code:'teloa/invalid-host-response'})
+ assert.equal(calls,1)
+ for(const change of [{scope:'other'},{version:2},{hash:'c'.repeat(64)}])await assert.rejects(createBusinessBuilderApi(async()=>({...detail,...change})).setupHistoryVersion(input),{code:'teloa/invalid-host-response'})
+})
+test('恢复回包必须对应原历史版本和单项/批量选择，不能沿用别的恢复结果',async()=>{
+ const draftId=randomUUID(),hash='a'.repeat(64),selection={kind:'resources' as const,resources:[{kind:'page' as const,localId:'tickets'}]}
+ const input={sessionId:'builder',draftId,requestId:randomUUID(),expectedRevision:0 as const,configurationRevision:1,configurationHash:hash,version:1,expectedHash:hash,selection}
+ const plan={format:'teloa.business-setup-plan/v1',draftId,scope:'support',revision:1,configurationRevision:2,configurationHash:hash,contentId:randomUUID(),contentHash:hash,title:'工单',description:'恢复',resources:[],roleEdits:[],rejected:[],state:'draft',updatedAt:'2026-11-08T00:00:00Z',restoration:{sourceVersion:1,sourceHash:hash,selection,status:'customized'}}
+ assert.deepEqual(await createBusinessBuilderApi(async()=>plan).setupRestore(input),plan)
+ const {restoration:_,...legacy}=plan
+ assert.deepEqual(await createBusinessBuilderApi(async()=>legacy).setupRestore({...input,selection:{kind:'all'}}),legacy)
+ await assert.rejects(createBusinessBuilderApi(async()=>legacy).setupRestore(input),{code:'teloa/invalid-host-response'})
+ for(const change of [{sourceVersion:2},{sourceHash:'b'.repeat(64)},{selection:{kind:'all'}}])await assert.rejects(createBusinessBuilderApi(async()=>({...plan,restoration:{...plan.restoration,...change}})).setupRestore(input),{code:'teloa/invalid-host-response'})
+})
