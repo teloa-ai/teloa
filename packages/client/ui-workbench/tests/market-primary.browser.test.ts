@@ -43,7 +43,7 @@ test('我的应用与技能位于市场页头，直接进入本人目录且分�
  const mineBox=await mine.boundingBox(),navBox=await nav.boundingBox();assert.ok(mineBox&&navBox&&mineBox.y<navBox.y)
  await mine.click();assert.equal(await mine.getAttribute('aria-pressed'),'true');await page.getByRole('searchbox',{name:'在应用和技能中搜索'}).waitFor()
  assert.equal(await nav.getByRole('button',{name:'应用',exact:true}).getAttribute('aria-current'),'page')
- await nav.getByRole('button',{name:'AI 员工',exact:true}).click();assert.equal(await mine.getAttribute('aria-pressed'),'false');await page.locator('[data-catalog-row="teloa.role.role-0"]').waitFor()
+ await nav.getByRole('button',{name:'员工',exact:true}).click();assert.equal(await mine.getAttribute('aria-pressed'),'false');await page.locator('[data-catalog-row="teloa.role.role-0"]').waitFor()
  if(process.env.TELOA_UI_POLISH_CAPTURE)await page.screenshot({path:join(process.env.TELOA_UI_POLISH_CAPTURE,'market-top-secondary.png'),fullPage:true})
  await page.setViewportSize({width:900,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
 })
@@ -56,50 +56,51 @@ test('市场检索型号准备进入统一本地模型设置端口，原目录�
  assert.equal(await page.locator('[data-retrieval-model]').count(),0);assert.deepEqual(await page.evaluate(()=>(window as any).marketPrimaryFixture.added),[])
 })
 
-test('真实市场首页即「AI 员工」：横向工作领域、分区卡片，用途筛选与窄窗口仍可用',async t=>{
- const page=await mount(t);const nav=page.getByRole('navigation',{name:'市场分类'});assert.deepEqual(await nav.getByRole('button').allInnerTexts(),['全部','AI 员工','AI 团队','应用','技能']);assert.equal(await nav.getByRole('button',{name:'AI 员工',exact:true}).getAttribute('aria-current'),'page')
- await page.locator('[data-catalog-row="teloa.role.role-0"]').waitFor()
- const first=page.locator('ul').filter({has:page.locator('[data-catalog-row="teloa.role.role-0"]')}).first(),columns=await first.evaluate((el:HTMLElement)=>getComputedStyle(el).gridTemplateColumns.split(' ').length)
- // 1.0 紧凑卡：白底描边（设计稿 10），不再是灰底
- assert.equal(columns,4);assert.equal(await first.locator('button').first().evaluate((el:HTMLElement)=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');if(process.env.TELOA_MARKET_CAPTURE)await page.screenshot({path:join(process.env.TELOA_MARKET_CAPTURE,'market-b-employees.png'),fullPage:true})
- // 单员工模板与员工同一目录；工作领域在搜索上方横排，不占侧栏。
- // 1.0（设计稿 10）：搜索框在左、用途分类在同一行右侧，搜索框不超过 360px
- const purpose=page.getByRole('group',{name:'用途分类'}),purposeBox=await purpose.boundingBox(),search=page.getByRole('textbox',{name:'搜索市场'}),searchBox=await search.boundingBox();assert.ok(purposeBox&&searchBox&&Math.abs(purposeBox.y+purposeBox.height/2-(searchBox.y+searchBox.height/2))<24&&purposeBox.x>searchBox.x+searchBox.width&&searchBox.width<=360)
- assert.equal(await search.getAttribute('placeholder'),'搜索员工、团队或想完成的工作');assert.equal(await page.getByText('高级资源',{exact:true}).count(),0);assert.equal(await page.getByText('更多筛选',{exact:true}).count(),0)
- // 分区先列四项，查看全部仍使用同一领域筛选，原条目没有丢失。
- await page.getByRole('button',{name:'查看全部',exact:true}).click();assert.equal(await page.locator('[data-catalog-row="teloa.office"]').count(),1)
- await purpose.getByRole('button',{name:'办公与文档',exact:true}).click();assert.equal(await page.locator('[data-catalog-row^="teloa.role.role-"]').count(),8);await purpose.getByRole('button',{name:'全部',exact:true}).click();assert.equal(await page.locator('[data-catalog-row^="teloa.role.role-"]').count(),4)
- await page.setViewportSize({width:900,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+test('真实市场默认 AI 团队；完整模块导航、用途筛选和窄窗口均可用',async t=>{
+ const page=await mount(t),nav=page.getByRole('navigation',{name:'市场分类'})
+ assert.deepEqual(await nav.getByRole('button').allInnerTexts(),['AI 团队','员工','应用','技能','知识','数据源','任务模板','自动化','对象类型','业务视图','业务动作','业务页面／看板','平台扩展','模型','全部'])
+ assert.equal(await nav.getByRole('button',{name:'AI 团队',exact:true}).getAttribute('aria-current'),'page')
+ const team=page.locator('[data-catalog-row="teloa.office"]');await team.waitFor()
+ assert.equal(await page.locator('[data-catalog-row^="teloa.role.role-"]').count(),0)
+ const first=page.locator('ul').filter({has:team}).first(),columns=await first.evaluate((el:HTMLElement)=>getComputedStyle(el).gridTemplateColumns.split(' ').length)
+ assert.equal(columns,4);assert.equal(await first.locator('button').first().evaluate((el:HTMLElement)=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)')
+ const purpose=page.getByRole('group',{name:'用途分类'}),purposeBox=await purpose.boundingBox(),search=page.getByRole('textbox',{name:'搜索市场'}),searchBox=await search.boundingBox()
+ assert.ok(purposeBox&&searchBox&&Math.abs(purposeBox.y+purposeBox.height/2-(searchBox.y+searchBox.height/2))<24&&purposeBox.x>searchBox.x+searchBox.width&&searchBox.width<=360)
+ assert.equal(await search.getAttribute('placeholder'),'搜索员工、团队或想完成的工作')
+ await purpose.getByRole('button',{name:'办公与文档',exact:true}).click();await team.waitFor();assert.equal(await page.locator('[data-teloa-entry="bundle-security"]').count(),0)
+ await purpose.getByRole('button',{name:'全部',exact:true}).click();await page.locator('[data-teloa-entry="bundle-security"]').waitFor()
+ if(process.env.TELOA_MARKET_CAPTURE)await page.screenshot({path:join(process.env.TELOA_MARKET_CAPTURE,'market-b-teams.png'),fullPage:true})
+ await page.setViewportSize({width:390,height:900});assert.equal(await page.getByRole('combobox',{name:'资源类型'}).inputValue(),'teams');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
 })
 
-test('团队推荐不补个人旧模板，原团队详情按深链可读；应用分类页签可达',async t=>{
+test('团队目录包含官方和本人业务包，原详情按深链可读；应用分类页签可达',async t=>{
  const page=await mount(t);await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'AI 团队',exact:true}).click()
- const security=page.locator('[data-teloa-entry="bundle-security"]');assert.equal(await security.count(),0)
- assert.equal(await page.locator('[data-catalog-row="teloa.office"]').count(),0);assert.equal(await page.locator('[data-catalog-row^="teloa.role.role-"]').count(),0);assert.equal(await page.locator('[data-teloa-entry="bundle-general"]').count(),0)
+ const security=page.locator('[data-teloa-entry="bundle-security"]');await security.waitFor();assert.equal(await security.count(),1)
+ assert.equal(await page.locator('[data-catalog-row="teloa.office"]').count(),1);assert.equal(await page.locator('[data-catalog-row^="teloa.role.role-"]').count(),0);assert.equal(await page.locator('[data-teloa-entry="bundle-general"]').count(),1)
  if(process.env.TELOA_MARKET_CAPTURE)await page.screenshot({path:join(process.env.TELOA_MARKET_CAPTURE,'market-b-teams.png'),fullPage:true})
  // 团队详情按实际组成显示：两位员工各自成卡，不是静态文案
  await page.evaluate(()=> (window as any).openSavedMarketItem('bundle-security'));const dialog=page.getByRole('dialog');await dialog.waitFor();assert.match(await dialog.innerText(),/安全行业模板/);assert.match(await dialog.innerText(),/2 位员工[\s\S]*SOC 调查岗[\s\S]*AppSec 审计岗/);await page.keyboard.press('Escape');assert.equal(await dialog.count(),0)
  await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'应用',exact:true}).click();await page.getByRole('searchbox',{name:'在应用和技能中搜索'}).waitFor();assert.equal(await page.getByRole('searchbox',{name:'在应用和技能中搜索'}).getAttribute('placeholder'),'在应用和技能中搜索');await page.getByRole('button',{name:/内部沟通稿.*起草周报/}).waitFor();assert.equal(await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'应用',exact:true}).getAttribute('aria-current'),'page','应用视图保留市场分类且应用页签选中');assert.equal(await page.getByRole('heading',{name:'市场',exact:true}).count(),1);assert.equal(await page.getByRole('heading',{name:'应用',exact:true}).count(),1,'应用目录标题只给读屏');const appRow=page.locator('section[aria-labelledby="market-apps-title"] li').filter({hasText:'内部沟通稿'}),main=appRow.locator('button').first();assert.equal(await main.evaluate((el:HTMLElement)=>getComputedStyle(el).borderTopWidth),'0px','应用名称保持无框轻行');assert.equal(await main.evaluate((el:HTMLElement)=>getComputedStyle(el).justifyContent),'flex-start','名称左对齐，不被市场通用按钮覆盖');assert.equal(await appRow.locator('button').nth(1).evaluate((el:HTMLElement)=>getComputedStyle(el).borderRadius),'999px','操作使用轻量胶囊');assert.equal(await page.locator('[data-catalog-row^="teloa.role.role-"]').count(),0)
 })
 
-test('行业看板可从 AI 团队目录和用途筛选进入原详情，关闭仍回到团队目录',async t=>{
+test('行业看板在独立类型页按用途筛选，原详情关闭回到看板目录',async t=>{
  const page=await mount(t)
  const board=page.locator('[data-catalog-row="teloa.test-dashboard"]')
- assert.equal(await board.count(),0,'员工目录不混入看板')
- await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'AI 团队',exact:true}).click()
+ assert.equal(await board.count(),0,'团队目录不混入看板')
+ await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'业务页面／看板',exact:true}).click()
  await board.waitFor();assert.match(await board.innerText(),/产品交付看板/)
- await page.getByRole('group',{name:'用途分类'}).getByRole('button',{name:'办公与文档',exact:true}).click()
+ await page.getByRole('region',{name:'发现更多资源',exact:true}).getByRole('button',{name:/^办公与文档/}).click()
  await board.waitFor();await board.click()
  const dialog=page.getByRole('dialog');await dialog.waitFor()
  assert.match(await dialog.innerText(),/产品交付看板/)
  assert.equal(await dialog.getByText('看板',{exact:true}).count(),1,'仍清楚标明原资源类型')
  assert.deepEqual(await page.evaluate(()=>(window as any).marketPrimaryFixture.added),[],'浏览详情不自动添加')
  await page.keyboard.press('Escape');await board.waitFor()
- assert.equal(await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'AI 团队',exact:true}).getAttribute('aria-current'),'page')
+ assert.equal(await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'业务页面／看板',exact:true}).getAttribute('aria-current'),'page')
 })
 
 test('模板详情清楚分组，原 addRole 固定版本回执保持；关闭保留查询与回焦',async t=>{
- const page=await mount(t);await page.getByRole('button',{name:'AI 员工',exact:true}).click();const search=page.getByRole('textbox',{name:'搜索市场'});await search.fill('研究员工 0');const card=page.locator('[data-catalog-row="teloa.role.role-0"]');await card.waitFor();const before=await card.boundingBox();await card.click();const dialog=page.getByRole('dialog');await dialog.waitFor();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.deepEqual(await card.boundingBox(),before,'详情打开后原列表的布局位置保持')
+ const page=await mount(t);await page.getByRole('button',{name:'员工',exact:true}).click();const search=page.getByRole('textbox',{name:'搜索模块'});await search.fill('研究员工 0');const card=page.locator('[data-catalog-row="teloa.role.role-0"]');await card.waitFor();const before=await card.boundingBox();await card.click();const dialog=page.getByRole('dialog');await dialog.waitFor();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.deepEqual(await card.boundingBox(),before,'详情打开后原列表的布局位置保持')
  await dialog.getByRole('tab',{name:'默认方法',exact:true}).click();assert.match(await dialog.innerText(),/tool-a/);if(process.env.TELOA_MARKET_CAPTURE)await page.screenshot({path:join(process.env.TELOA_MARKET_CAPTURE,'n10-market-implemented-detail.png'),fullPage:true})
  await dialog.getByRole('tab',{name:'可选例行',exact:true}).click();assert.match(await dialog.innerText(),/没有预设例行任务。添加不会启用计划。/)
  const source=dialog.locator('details').filter({hasText:'来源与许可'});await source.locator('summary').click();await source.getByText('目录版本 fixture-1',{exact:true}).waitFor()
@@ -113,8 +114,8 @@ test('模板详情清楚分组，原 addRole 固定版本回执保持；关闭�
  await page.keyboard.press('Escape');assert.equal(await dialog.count(),0);assert.equal(await search.inputValue(),'研究员工 0');assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-catalog-row')),'teloa.role.role-0')
 })
 
-test('首页退出技术资源导航，原对象深链保留；应用搜索与详情关闭保持上下文',async t=>{
- const page=await mount(t);await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'AI 员工',exact:true}).click();assert.equal(await page.locator('[data-teloa-entry]').filter({hasText:'设计审阅岗位'}).count(),0,'包内角色不重复占员工卡');assert.equal(await page.locator('[data-teloa-entry="bundle-design"]').count(),0);await page.evaluate(()=>(window as any).openSavedMarketItem('bundle-design'));await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/设计行业模板/);await page.keyboard.press('Escape');assert.equal(await page.getByText('高级资源',{exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'应用',exact:true}).count(),1,'同页只有一个应用目录入口');await page.evaluate(()=>(window as any).forceMarketCategory('skill'));await page.locator('[data-catalog-row="anthropic.internal-comms"]').waitFor();assert.match(await page.locator('body').innerText(),/支持手动调用的技能安装后可用 \/ 引用/)
+test('模块类型导航保留原对象深链；应用搜索与详情关闭保持上下文',async t=>{
+ const page=await mount(t);await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'员工',exact:true}).click();assert.equal(await page.locator('[data-teloa-entry]').filter({hasText:'设计审阅岗位'}).count(),0,'包内角色不重复占员工卡');assert.equal(await page.locator('[data-teloa-entry="bundle-design"]').count(),0);await page.evaluate(()=>(window as any).openSavedMarketItem('bundle-design'));await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/设计行业模板/);await page.keyboard.press('Escape');assert.equal(await page.getByText('高级资源',{exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'应用',exact:true}).count(),1,'同页只有一个应用目录入口');await page.evaluate(()=>(window as any).forceMarketCategory('skill'));await page.locator('[data-catalog-row="anthropic.internal-comms"]').waitFor();assert.match(await page.locator('body').innerText(),/支持手动调用的技能安装后可用 \/ 引用/)
  await page.evaluate(()=>(window as any).forceMarketCategory('model'));await page.locator('[data-catalog-row="teloa.model.test-model"]').waitFor();await page.getByRole('button',{name:'应用',exact:true}).click();const search=page.getByRole('searchbox',{name:'在应用和技能中搜索'});await search.focus();assert.equal(await search.evaluate((el:HTMLElement)=>getComputedStyle(el).outlineStyle),'none');await search.fill('内部沟通稿');const skill=page.getByRole('button',{name:/内部沟通稿.*起草周报/});await skill.click();const detail=page.getByRole('dialog');await detail.waitFor();assert.match(await detail.innerText(),/技能[\s\S]*内部沟通稿/);await page.keyboard.press('Escape');assert.equal(await detail.count(),0);assert.equal(await search.inputValue(),'内部沟通稿');await page.evaluate(()=>(window as any).forceMarketCategory('model'));assert.match(await page.locator('[data-catalog-row="teloa.model.test-model"]').innerText(),/测试模型/)
 })
 
@@ -183,7 +184,7 @@ for(const width of [1280,390]){
  test(width+' 添加后你会得到（官方多员工团队）：分组留白、成员横向且长名不被竖排',async t=>{
   const page=await mount(t);await page.setViewportSize({width,height:1000})
   await page.evaluate((value:any)=>{(window as any).marketPrimaryFixture.teamPackage=value},teamPackage(longName))
-  await page.getByRole('button',{name:'查看全部',exact:true}).click();await page.locator('[data-catalog-row="teloa.office"]').click();await page.locator('[class*="memberCards"]').first().waitFor()
+  await page.locator('[data-catalog-row="teloa.office"]').click();await page.locator('[class*="memberCards"]').first().waitFor()
   const facts=await youGetFacts(page);assertGroups(facts,'官方团队')
   assert.deepEqual(facts.groups.map((group:any)=>group.title),['AI 员工','技能','依据资料']);assert.equal(facts.groups[0].count,'3 位员工')
   assertMembers(facts,[longName+' Lead','研究员工','Customer Interview Reviewer'],2,'官方团队')
@@ -202,12 +203,12 @@ test('应用安装记录进入应用目录身份，不打开员工模板导入',
 })
 
 
-test('旧扩展深链进入统一应用，不再打开独立扩展目录',async t=>{
+test('平台扩展深链保留独立模块分类，不混入应用连接页',async t=>{
  const page=await mount(t)
  await page.evaluate(()=>(window as any).forceMarketCategory('plugin'))
- await page.getByRole('searchbox',{name:'在应用和技能中搜索',exact:true}).waitFor()
- assert.equal(await page.getByRole('heading',{name:'扩展',exact:true}).count(),0)
- assert.equal(await page.getByText('官方扩展',{exact:true}).count(),0)
+ await page.getByRole('region',{name:'平台扩展',exact:true}).getByRole('textbox',{name:'搜索模块'}).waitFor()
+ assert.equal(await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'平台扩展',exact:true}).getAttribute('aria-current'),'page')
+ assert.equal(await page.getByRole('searchbox',{name:'在应用和技能中搜索',exact:true}).count(),0)
 })
 
 

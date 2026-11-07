@@ -15,16 +15,22 @@ const order=(a:string,b:string)=>a<b?-1:a>b?1:0
 const rootOf=(path:string)=>path.slice(0,path.lastIndexOf('/')+1)
 const releaseKey=(row:{identity:MarketResourceIdentity;version:string})=>marketResourceIdentityKey(row.identity)+'@'+row.version
 
+/** 仅接受已核验的文件摘要；导入登记与只读远程目录共用工件规范。 */
+export function marketResourceArtifact(kind:MarketResourceKind,input:readonly {path:string;hash:string}[],entry:string,modelDependencies?:unknown){
+ const root=rootOf(entry),selected=input.filter(file=>kind==='skill'?file.path.startsWith(root):file.path===entry)
+ if(!selected.length||kind==='skill'&&(entry.slice(root.length)!=='SKILL.md'||selected.filter(file=>file.path.split('/').at(-1)==='SKILL.md').length!==1))throw new WorkError('teloa/invalid-input','有稳定身份的 Skill 必须使用独立目录，且该目录只含一个 SKILL.md 入口。')
+ const files=selected.map(file=>[kind==='skill'?file.path.slice(root.length):'definition',file.hash]).sort(([a],[b])=>order(a!,b!))
+ return {format:'teloa.resource-artifact/v1',kind,files,modelDependencies:modelDependencies??[]}
+}
+export const marketResourceArtifactHash=(...input:Parameters<typeof marketResourceArtifact>)=>hash(marketResourceArtifact(...input))
+
 /** 输入须来自 content-store 已按原始字节复验的内容。旧格式只保留原有固定来源，不猜测稳定身份。 */
 function candidates(content:MarketContent):{claims:Claim[];references:Reference[]}{
  const claims:Claim[]=[],references:Reference[]=[]
  const add=(localId:string,identity:MarketResourceIdentity,kind:Claim['kind'],version:string,artifact:unknown)=>claims.push({localId,identity:readMarketResourceIdentity(identity),kind,version,artifact,artifactHash:hash(artifact)})
  const resource=(localId:string,identity:MarketResourceIdentity,kind:MarketResourceKind,version:string,entry:string,modelDependencies?:unknown)=>{
-  const root=rootOf(entry),selected=content.files.filter(file=>kind==='skill'?file.path.startsWith(root):file.path===entry)
-  if(!selected.length||kind==='skill'&&(entry.slice(root.length)!=='SKILL.md'||selected.filter(file=>file.path.split('/').at(-1)==='SKILL.md').length!==1))throw new WorkError('teloa/invalid-input','有稳定身份的 Skill 必须使用独立目录，且该目录只含一个 SKILL.md 入口。')
-  const files=selected.map(file=>[kind==='skill'?file.path.slice(root.length):'definition',file.hash]).sort(([a],[b])=>order(a!,b!))
   // 包内 localId、标题、展示分类及外层目录不是执行定义。Skill 的材料和模型要求属于固定工件。
-  add(localId,identity,kind,version,{format:'teloa.resource-artifact/v1',kind,files,modelDependencies:modelDependencies??[]})
+  add(localId,identity,kind,version,marketResourceArtifact(kind,content.files,entry,modelDependencies))
  }
  if(content.kind==='atomic-skill'){
   if(content.metadata.identity!==undefined)resource(content.logicalId,readMarketResourceIdentity(content.metadata.identity),'skill',content.version,content.manifestPath,content.metadata.modelDependencies)

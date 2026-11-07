@@ -28,10 +28,10 @@ function App(){const [state,setState]=React.useState({items:[],intents:[]}),[sel
  return {page,mount,errors}
 }
 
-test('原未安装个人技能与应用包可从我的应用找回，同名不同内容独立打开且不进入推荐',{timeout:60000},async t=>{
+test('个人技能从我的应用找回，旧业务包保留团队入口；同名不同内容独立打开且不进入推荐',{timeout:60000},async t=>{
  const {page,mount,errors}=await personalSavedFixture(t)
  await mount();assert.equal(await page.getByRole('button',{name:/internal-comms/}).count(),0,'本人固定内容不进官方浏览与推荐')
- await page.getByRole('button',{name:'我的应用 3',exact:true}).click()
+ await page.getByRole('button',{name:'我的应用 2',exact:true}).click()
  assert.equal(await page.getByRole('button',{name:/^internal-comms/}).count(),2)
  assert.match(await page.getByRole('button',{name:/^internal-comms/}).nth(0).innerText(),/原作者 · v1\.0\.0/)
  assert.equal(await page.getByText('已保存，待安装',{exact:true}).count(),2)
@@ -49,7 +49,7 @@ test('原未安装个人技能与应用包可从我的应用找回，同名不�
  await detail.locator('summary').filter({hasText:'来源与版本'}).click()
  assert.match(await detail.innerText(),/原作者/);assert.match(await detail.innerText(),/MIT/)
  assert.equal(await detail.getByRole('link',{name:'original-author/original-skills',exact:true}).getAttribute('href'),'https://github.com/original-author/original-skills')
- await page.keyboard.press('Escape');await page.getByRole('button',{name:/^个人事实应用/}).click();await page.getByRole('dialog').getByRole('button',{name:'查看',exact:true}).click();await page.getByRole('dialog',{name:'个人事实应用',exact:true}).waitFor().catch(async (error:Error)=>{throw Error(error.message+'\n'+await page.locator('body').innerText()+'\n'+JSON.stringify({evidence:await page.evaluate(()=>(window as any).personalEvidence),errors}))})
+ await page.keyboard.press('Escape');await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'AI 团队',exact:true}).click();await page.getByRole('button',{name:/^个人事实应用/}).click();await page.getByRole('dialog',{name:'个人事实应用',exact:true}).waitFor().catch(async (error:Error)=>{throw Error(error.message+'\n'+await page.locator('body').innerText()+'\n'+JSON.stringify({evidence:await page.evaluate(()=>(window as any).personalEvidence),errors}))})
  assert.equal((await page.evaluate(()=>(window as any).personalEvidence.opens)).at(-1),'stored-33333333-3333-4333-8333-333333333333')
  await mount('intents');assert.equal(await page.getByRole('heading',{name:'还没有添加模板',exact:true}).count(),0);await page.getByRole('button',{name:'我的应用与技能',exact:true}).click();await page.getByRole('button',{name:/^internal-comms/}).nth(0).click();await page.getByRole('dialog',{name:'internal-comms',exact:true}).waitFor();assert.match(await page.getByRole('dialog').innerText(),/Original private skill 0/)
  assert.deepEqual(await page.evaluate(()=>(window as any).personalEvidence.writes),[]);assert.deepEqual(errors,[])
@@ -58,7 +58,7 @@ test('原未安装个人技能与应用包可从我的应用找回，同名不�
 
 test('技能摘要延迟读取和失败始终不显示泛方案或安装入口，关闭重开可继续读取原内容',{timeout:60000},async t=>{
  const {page,mount,errors}=await personalSavedFixture(t)
- await mount('apps','deferred');await page.getByRole('button',{name:'我的应用 3',exact:true}).click()
+ await mount('apps','deferred');await page.getByRole('button',{name:'我的应用 2',exact:true}).click()
  await page.getByRole('button',{name:/^internal-comms/}).nth(0).click()
  const detail=page.getByRole('dialog',{name:'internal-comms',exact:true})
  await detail.waitFor();await page.waitForFunction(()=>(window as any).personalEvidence.hydrateCalls.length===1)
@@ -70,7 +70,7 @@ test('技能摘要延迟读取和失败始终不显示泛方案或安装入口�
  await summaryOnly();await detail.getByRole('status').getByText('正在读取技能内容…',{exact:true}).waitFor()
  await page.evaluate(()=>(window as any).personalEvidence.hydrateReject())
  await detail.getByRole('alert').getByText('已保存内容的详情读取失败。',{exact:true}).waitFor();await summaryOnly()
- await page.keyboard.press('Escape');await page.getByRole('button',{name:'我的应用 3',exact:true}).waitFor()
+ await page.keyboard.press('Escape');await page.getByRole('button',{name:'我的应用 2',exact:true}).waitFor()
  await page.getByRole('button',{name:/^internal-comms/}).nth(0).click();await page.waitForFunction(()=>(window as any).personalEvidence.hydrateCalls.length===2)
  await summaryOnly();await page.evaluate(()=>(window as any).personalEvidence.hydrateResolve())
  await detail.getByText('Original private skill 0',{exact:true}).waitFor();await detail.getByRole('button',{name:'安装到当前 Teloa',exact:true}).waitFor()

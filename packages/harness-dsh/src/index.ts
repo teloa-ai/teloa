@@ -1,3 +1,5 @@
+import {createMarketModuleCatalogHandler} from './market-module-catalog.ts'
+import {marketModuleCatalogEndpoint} from '@teloa/contract'
 import {ProjectKnowledgeService,projectKnowledgeCurrent} from '@teloa/backend'
 import {registerProjectKnowledgeTools} from './project-knowledge-tools.ts'
 import {GroupReplyExecutionService,isGroupReplySession,readTrustedGroupReplySource} from '@teloa/backend'
@@ -1742,12 +1744,16 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const githubImport=new GithubImportService(market,{read:(ownerId,input)=>new GithubSourceService(pool,{now:identity.now},githubHttp).read(ownerId,input)})
     return {import:(actor,input)=>market.import(actor,input),importGithub:(actor,input)=>githubImport.importIndustry(actor,input),importGithubSkill:(actor,input)=>githubImport.importSkill(actor,input),get:(actor,input)=>market.get(actor,input),getImport:(actor,input)=>market.getImport(actor,input),list:(actor,input)=>market.list(actor,input)}
   })
+  // 固定目录解析缓存随本人宿主及数据库连接复用；安装事实仍逐次按本人查询。
+  const catalogServicesByPool=new WeakMap<Awaited<ReturnType<typeof resources.database>>['pool'],{catalog:OfficialCatalogService;industryRoles:IndustryRoleService}>()
   const catalogServices=async()=>{
-    const {pool,service:resourceService}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity)
+    const {pool,service:resourceService}=await resources.database(),cached=catalogServicesByPool.get(pool)
+    if(cached)return cached
+    const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity)
     const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),knowledge=new IndustryKnowledgeService(pool,identity,loads,new IndustryReferenceCatalog(pool,market,loads),resourceService)
     const industryRoles=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),knowledge,new RoleService(pool,identity,{plans:new PlanService(pool,identity,market)}))
     const catalog=new OfficialCatalogService(market,undefined,{catalogRoleIds:(ownerId,entries,contentHash)=>industryRoles.catalogRoleIds(ownerId,entries,contentHash)},githubHttp)
-    return {catalog,industryRoles}
+    const result={catalog,industryRoles};catalogServicesByPool.set(pool,result);return result
   }
   // 单个目录员工的完整资源安装：复用固定内容 → 加载 → 方法安装 → 原一键准备（保持暂停），各端口取原 handler。
   const installCatalogEmployee=createCatalogEmployeeInstaller(owner,async()=>{
@@ -1763,6 +1769,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
      prepare:(endpoint,payload,options)=>industryPrepareHandler(endpoint,payload,undefined,'catalog',options),
     }
   })
+  const marketModuleCatalogHandler=createMarketModuleCatalogHandler(owner,async()=>(await catalogServices()).catalog)
   const marketCatalogHandler=withResourceInstallReport(createMarketCatalogHandler(owner,async()=>{
     const {catalog}=await catalogServices()
     return {list:(actor,request)=>catalog.list(actor,request as Parameters<typeof catalog.list>[1]),add:(actor,input)=>catalog.add(actor,input),solutionPackage:(_actor,input)=>catalog.solutionPackage(input.entryId),
@@ -3121,6 +3128,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if((marketCategoryEndpoints as readonly string[]).includes(endpoint)){
         if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','全工作空间分类配置仅供本人设置页面使用。')
         return {ok:true,value:await marketCategoryHandler(endpoint,payload,signal)}
+      }
+      if(endpoint===marketModuleCatalogEndpoint){
+        const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','市场模块来源仅供当前本人浏览器查询。')}
+        assertCurrent();return {ok:true,value:await marketModuleCatalogHandler(payload,assertCurrent)}
       }
       if((marketLibraryEndpoints as readonly string[]).includes(endpoint)){
         const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','个人资源库安装只能由当前本人浏览器操作。')}

@@ -1,4 +1,5 @@
-import {marketResourceIdentityKey,type MarketLibraryEntry,type MarketResourceIdentity,type MarketTaxonomy} from '@teloa/contract'
+import {resolveMarketLocalizedMetadata} from './market-locale-metadata.ts'
+import {marketResourceIdentityKey,type MarketLibraryEntry,type MarketResourceIdentity,type MarketTaxonomy,type MarketCatalogModule,type MarketModuleCatalogUse} from '@teloa/contract'
 import {isIndustryManifest,type IndustryResourceKind} from './industry-manifest.ts'
 import {localizedMarketItemCopy,marketEntryCategory,type MarketBrowseKind} from './market-home-presentation.ts'
 import {localizedIndustryResourceTitle} from './industry-template-presentation.ts'
@@ -9,21 +10,21 @@ export const marketModuleKinds={employees:['role'],apps:['mcp'],skill:['skill'],
 export type MarketModuleType=keyof typeof marketModuleKinds
 export const marketNavigation=['teams','employees','apps','skill','knowledge','data-source','work-template','plan','object-type','business-view','business-action','dashboard','plugin','model','all'] as const
 export function marketModuleType(kind:MarketBrowseKind):MarketModuleType|undefined{const key=marketEntryCategory(kind);return Object.hasOwn(marketModuleKinds,key)?key as MarketModuleType:undefined}
-export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};installed?:MarketLibraryEntry;available:boolean}
+export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};artifactHash?:string;installed?:MarketLibraryEntry;available:boolean;catalog?:{entryId:string;version:string;treeHash:string};via?:{key:string;title:string;version:string}[]}
 export type MarketModuleRow={key:string;kind:IndustryResourceKind;identity?:MarketResourceIdentity;title:string;taxonomy:MarketTaxonomy;sources:MarketModuleSource[];conflict:boolean}
 const emptyTaxonomy=():MarketTaxonomy=>({functions:[],industries:[]})
 const keyFor=(identity:MarketResourceIdentity|undefined,source:string,resourceId:string)=>identity?'identity:'+marketResourceIdentityKey(identity):JSON.stringify(['source',source,resourceId])
 
 /** 仅索引可见摘要和本人安装记录。身份合并不挑选来源、不合并信任声明，也不赋予执行权限。 */
-export function marketModuleIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string):MarketModuleRow[]{
+export function marketModuleIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[]):MarketModuleRow[]{
  const rows=new Map<string,MarketModuleRow>()
  const add=(key:string,kind:IndustryResourceKind,title:string,identity:MarketResourceIdentity|undefined,taxonomy:MarketTaxonomy|undefined,source:MarketModuleSource)=>{
   let row=rows.get(key)
   if(!row){row={key,kind,title,...(identity?{identity}:{}),taxonomy:emptyTaxonomy(),sources:[],conflict:false};rows.set(key,row)}
-  if(row.kind!==kind)row.conflict=true
+  if(row.kind!==kind||source.artifactHash&&row.sources.some(prior=>prior.version===source.version&&prior.artifactHash&&prior.artifactHash!==source.artifactHash))row.conflict=true
   for(const dimension of ['functions','industries'] as const)row.taxonomy[dimension]=[...new Set([...row.taxonomy[dimension],...(taxonomy?.[dimension]??[])])]
   const prior=row.sources.find(value=>value.key===source.key)
-  if(prior){if(prior.version!==source.version||prior.target?.contentHash!==source.target?.contentHash)row.conflict=true;if(source.installed)prior.installed=source.installed}else row.sources.push(source)
+  if(prior){if(prior.version!==source.version||prior.target?.contentHash!==source.target?.contentHash)row.conflict=true;if(source.installed)prior.installed=source.installed;if(source.artifactHash)prior.artifactHash=source.artifactHash;if(source.catalog)prior.catalog=source.catalog;prior.available||=source.available;prior.via=[...new Map([...(prior.via??[]),...(source.via??[])].map(use=>[use.key,use])).values()]}else row.sources.push(source)
  }
  for(const item of items){
   const storage=item.contentStorage,contentHash=item.packageContent?.hash??item.hash,target=storage&&contentHash?{contentId:storage.contentId,contentHash}:undefined
@@ -46,11 +47,17 @@ export function marketModuleIndex(items:readonly MarketItem[],installed:readonly
    add(keyFor(identity,sourceId,resourceId),kind,copy.title,identity,item.taxonomy,{key:JSON.stringify([sourceId,resourceId]),itemId:item.id,title:copy.title,version:item.version,resourceId,...(target?{target}:{}),available:!!target})
   }
  }
+ const remoteTitle=(row:Pick<MarketModuleCatalogUse,'title'|'localizedTitle'>)=>row.localizedTitle?resolveMarketLocalizedMetadata(row.localizedTitle,locale).value:row.title
+ for(const module of remote){
+  if(module.kind==='execution-tool')continue
+  const source=module.source,sourceId=source.contentId??JSON.stringify(['catalog',source.entryId,source.version,source.treeHash]),target=source.contentId?{contentId:source.contentId,contentHash:source.contentHash}:undefined
+  add(keyFor(module.identity,sourceId,source.resourceId),module.kind,remoteTitle(module),module.identity,module.taxonomy,{key:JSON.stringify([sourceId,source.resourceId]),title:remoteTitle(source),version:module.version,resourceId:source.resourceId,...(target?{target}:{}),available:module.available,...(module.artifactHash?{artifactHash:module.artifactHash}:{}),catalog:{entryId:source.entryId,version:source.version,treeHash:source.treeHash},via:[{key:JSON.stringify([module.via.entryId,module.via.version,module.via.resourceId]),title:remoteTitle(module.via),version:module.via.version}]})
+ }
  for(const entry of installed){
   const key=keyFor(entry.identity,entry.source.contentId,entry.source.resourceId)
-  add(key,entry.kind,entry.title,entry.identity,entry.taxonomy,{key:JSON.stringify([entry.source.contentId,entry.source.resourceId]),title:entry.title,version:entry.version,resourceId:entry.source.resourceId,target:{contentId:entry.source.contentId,contentHash:entry.source.contentHash},installed:entry,available:true})
+  add(key,entry.kind,entry.title,entry.identity,entry.taxonomy,{key:JSON.stringify([entry.source.contentId,entry.source.resourceId]),title:entry.title,version:entry.version,resourceId:entry.source.resourceId,target:{contentId:entry.source.contentId,contentHash:entry.source.contentHash},installed:entry,available:true,...(entry.identity?{artifactHash:entry.artifactHash}:{})})
   // 同一发行在多个包中可见，安装事实匹配版本和身份；来源与信任仍独立展示。
-  if(entry.identity)for(const source of rows.get(key)!.sources)if(source.version===entry.version)source.installed=entry
+  if(entry.identity)for(const source of rows.get(key)!.sources)if(source.version===entry.version&&(!source.artifactHash||source.artifactHash===entry.artifactHash))source.installed=entry
  }
  return [...rows.values()].sort((a,b)=>a.title.localeCompare(b.title,locale)||a.key.localeCompare(b.key))
 }

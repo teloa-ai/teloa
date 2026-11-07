@@ -468,6 +468,20 @@ export class MarketContentStore{
   }catch(error){if(error instanceof WorkError)throw error;throw new WorkError('teloa/dependency-unavailable','市场内容查询未完成。')}
   finally{client.release()}
  }
+ /** 模块目录按一页涉及的固定来源批量查本人内容，避免每个模块单独访问数据库。 */
+ async findByIdentities(actor:MarketActor,inputs:readonly {key:string;logicalId:string;version:string;contentHash:string;trustHash:string}[]):Promise<ReadonlyMap<string,string>>{
+  this.authorize(actor)
+  if(inputs.length>500||new Set(inputs.map(row=>row.key)).size!==inputs.length||inputs.some(row=>typeof row.key!=='string'||!row.key||row.key.length>500||!stableId(row.logicalId)||!semver(row.version)||!hex(row.contentHash)||!hex(row.trustHash)))throw bad('市场内容批量身份格式不正确。')
+  const result=new Map<string,string>();if(!inputs.length)return result
+  const client=await this.pool.connect().catch(()=>{throw new WorkError('teloa/dependency-unavailable','市场内容数据库暂不可用。')})
+  try{
+   const rows=(await client.query(`select c.id,w.key from jsonb_to_recordset($2::jsonb) as w(key text,"logicalId" text,version text,"contentHash" text,"trustHash" text)
+    join teloa_market_contents c on c.owner_id=$1 and c.logical_id=w."logicalId" and c.version=w.version and c.content_hash=w."contentHash" and c.trust_hash=w."trustHash"`,[actor.ownerId,JSON.stringify(inputs)])).rows as {id:unknown;key:unknown}[]
+   for(const row of rows){if(!uuid(row.id)||typeof row.key!=='string'||!inputs.some(input=>input.key===row.key)||result.has(row.key))throw corrupt();result.set(row.key,row.id as string)}
+   return result
+  }catch(error){if(error instanceof WorkError)throw error;throw new WorkError('teloa/dependency-unavailable','市场内容批量查询未完成。')}
+  finally{client.release()}
+ }
  /** 按当前页固定目录来源回显本人已添加内容；只读回执与元数据，不重新下载或读取文件。 */
  async findByCatalogSources(actor:MarketActor,inputs:readonly MarketCatalogContentIdentity[]):Promise<ReadonlyMap<string,string>>{
   this.authorize(actor)

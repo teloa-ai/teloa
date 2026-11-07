@@ -1,3 +1,5 @@
+import {marketResourceArtifactHash} from './resource-releases.ts'
+import {readMarketModuleCatalogRequest,type MarketCatalogModule,type MarketModuleCatalogPage,marketResourceIdentityKey} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,marketSolutionResourceKinds,mcpConnectionReadOnly,readIndustryMcpConnectionDefinition,type MarketCatalogListContents,readMarketCatalogIndex,emptyMarketCatalogCounts,type MarketCatalogModelEntry,type MarketCatalogEntry,type MarketCatalogSkillEntry,type MarketCatalogSkillSecret,type MarketCatalogText,type MarketCatalogUpstreamSkillEntry,type MarketCatalogConnectorEntry,type MarketCatalogRoleEntry,type MarketCatalogIndex,type MarketCatalogListItem,type MarketCatalogListSecretGroup,type MarketCatalogListRequest,type MarketCatalogListResponse,type MarketCatalogListCounts} from '@teloa/contract'
 import {atomicContentIdentity,industryContentIdentity,marketTrustHash,normalizeMarketSourceTrust,validateManifest,type MarketActor,type MarketContent,type MarketContentStore,type MarketContentReference,type MarketImportReceipt,type MarketSourceTrust} from './content-store.ts'
@@ -9,7 +11,7 @@ import {marketCatalogUpstreamTreeHash} from '@teloa/contract'
 
 /** 随发行固定的目录快照；测试可注入篡改后的快照核对拒绝路径。 */
 export type OfficialCatalogSnapshot={indexSha256:string;index:unknown;files:Readonly<Record<string,string>>}
-type CatalogStore=Pick<MarketContentStore,'import'|'findByIdentity'|'findByCatalogSources'>
+type CatalogStore=Pick<MarketContentStore,'import'|'findByIdentity'|'findByCatalogSources'>&Partial<Pick<MarketContentStore,'findByIdentities'>>
 /**
  * 目录列表回显本人已建岗位：一页只按条目批量查一次，结果按条目 id 归组；未接线（测试、只读 MCP 装配）时 role 条目 addedRoleId 恒为 null。
  * `contentHash` 给出该员工第 N 代固定派生包的内容摘要（父包不可解析时为 null），用于找回完整资源安装建立的岗位。
@@ -184,11 +186,63 @@ export class OfficialCatalogService{
  private readonly solutions=new Map<string,SolutionManifest|WorkError>()
  /** 派生员工包内容摘要按 entryId@代次 缓存（快照随发行固定）；父包不可解析时缓存 null。 */
  private readonly roleHashes=new Map<string,string|null>()
+ private moduleIndex:{revision:string;items:{module:MarketCatalogModule;lookup:{key:string;logicalId:string;version:string;contentHash:string;trustHash:string}}[];issues:MarketModuleCatalogPage['issues']}|undefined
  constructor(store:CatalogStore,snapshot:OfficialCatalogSnapshot=defaultSnapshot(),roles?:CatalogRoles,githubHttp?:GithubHttpPort){
   this.store=store;this.roles=roles;this.githubHttp=githubHttp
   try{this.loaded=load(snapshot)}catch(error){this.loaded=error instanceof WorkError?error:corrupt()}
  }
  private catalog():Loaded{if(this.loaded instanceof WorkError)throw this.loaded;return this.loaded}
+ /** 只解析固定字节并查询本人是否已经取得内容，不导入、不创建员工、不执行资源。 */
+ async listModules(actor:MarketActor,input:unknown):Promise<MarketModuleCatalogPage>{
+  if(actor.kind!=='human'||!actor.ownerId)throw new WorkError('teloa/forbidden','当前主体无权读取市场模块目录。')
+  const request=readMarketModuleCatalogRequest(input),index=this.moduleCatalog()
+  if(request.revision&&request.revision!==index.revision)throw new WorkError('teloa/conflict','市场模块目录已变化，请从第一页重新读取。')
+  const position=request.cursor?index.items.findIndex(row=>row.module.key===request.cursor):-1
+  if(request.cursor&&position<0)throw bad('市场模块分页游标无效。')
+  const page=index.items.slice(position+1,position+1+request.limit),wanted=[...new Map(page.map(row=>[row.lookup.key,row.lookup])).values()]
+  if(!this.store.findByIdentities)throw new WorkError('teloa/dependency-unavailable','市场模块来源查询尚未接通。')
+  const contents=await this.store.findByIdentities(actor,wanted)
+  return {revision:index.revision,items:page.map(row=>({...structuredClone(row.module),source:{...structuredClone(row.module.source),contentId:contents.get(row.lookup.key)??null}})),total:index.items.length,nextCursor:position+1+page.length<index.items.length?page.at(-1)!.module.key:null,issues:structuredClone(index.issues)}
+ }
+ private moduleCatalog():NonNullable<OfficialCatalogService['moduleIndex']>{
+  if(this.moduleIndex)return this.moduleIndex
+  const catalog=this.catalog(),items:NonNullable<OfficialCatalogService['moduleIndex']>['items']=[],issues:MarketModuleCatalogPage['issues']=[]
+  const manifests=new Map<string,ReturnType<typeof validateManifest>>()
+  const manifestOf=(found:LoadedEntry)=>{let manifest=manifests.get(found.entry.id);if(!manifest){manifest=validateManifest(this.solutionOf(found).manifest);manifests.set(found.entry.id,manifest)}return manifest}
+  const copy=(found:LoadedEntry)=>{
+   const entry=found.entry,value=entry.kind==='solution'?entry.solution:entry.kind==='dashboard'?entry.dashboard:entry.kind==='skill'?entry.skill:undefined
+   if(!value)throw corrupt()
+   const title=value.title['zh-CN'];return {title,localizedTitle:{original:title,defaultLocale:'en' as const,locales:{...value.title}}}
+  }
+  for(const found of catalog.entries.values()){
+   const entry=found.entry;if(entry.kind!=='solution'&&entry.kind!=='dashboard')continue
+   try{
+    const manifest=manifestOf(found),references=this.referenceSources(found)
+    const fixedReferences=references.map(({resource,identity})=>({resourceId:resource.id,sourceContentId:'00000000-0000-4000-8000-000000000000',sourceItemId:(resource.kind==='skill'?'atomic-':'directory-')+identity.contentHash,sourceResourceId:resource.source.kind==='public'?resource.source.id:'',sourceHash:identity.contentHash}))
+    const ownIdentity=industryContentIdentity({manifestPath:'teloa.json',files:found.files,trust:officialCatalogTrust(entry),sourceLabel:'Teloa 官方目录 '+entry.id,references:fixedReferences})
+    const staged:typeof items=[]
+    for(const resource of manifest.resources){
+     const reference=references.find(row=>row.resource.id===resource.id),origin=reference?.found??found,identity=reference?.identity??ownIdentity,artifact=origin.entry.artifact
+     if(!artifact)throw corrupt()
+     const resourceId=resource.source.kind==='public'?resource.source.id:resource.id
+     if(reference&&resource.identity){
+      const actual=origin.entry.kind==='skill'?undefined:manifestOf(origin).resources.find(row=>row.id===resourceId)?.identity
+      if(!actual||marketResourceIdentityKey(actual)!==marketResourceIdentityKey(resource.identity))throw new WorkError('teloa/source-unavailable','公共模块的稳定身份与固定来源不一致。')
+     }
+     const key=sha256(JSON.stringify(['market-module',entry.id,entry.version,entry.artifact!.treeHash,resource.id]))
+     const definition=reference&&origin.entry.kind!=='skill'?manifestOf(origin).resources.find(row=>row.id===resourceId):resource
+     const entryPath=reference&&origin.entry.kind==='skill'?'SKILL.md':definition?.source.kind==='local'?definition.source.path:undefined
+     const artifactHash=resource.identity&&entryPath&&origin.files.some(file=>file.path===entryPath)?marketResourceArtifactHash(resource.kind,artifact.files.map(file=>({path:file.path,hash:file.sha256})),entryPath,definition?.modelDependencies):undefined
+     const available=entry.compatibility.status!=='unsupported'&&origin.entry.compatibility.status!=='unsupported'&&origin.entry.delivery==='install'&&(resource.source.kind==='public'||found.files.some(file=>file.path===(resource.source as {path:string}).path))
+     staged.push({module:{key,id:resource.id,...(artifactHash?{artifactHash}:{}),kind:resource.kind,title:resource.title,...(resource.localized?.title?{localizedTitle:resource.localized.title}:{}),version:resource.version,...(resource.identity?{identity:resource.identity}:{}),...(resource.taxonomy?{taxonomy:resource.taxonomy}:{}),required:resource.required,available,source:{entryId:origin.entry.id,version:origin.entry.version,treeHash:artifact.treeHash,contentHash:identity.contentHash,contentId:null,resourceId,...copy(origin)},via:{entryId:entry.id,version:entry.version,resourceId:resource.id,...copy(found)}},lookup:{key:origin.entry.id,...identity}})
+    }
+    items.push(...staged)
+   }catch(error){issues.push({entryId:entry.id,reason:error instanceof WorkError?error.message:'业务包模块无法核验，请检查固定来源。'})}
+  }
+  items.sort((a,b)=>a.module.key.localeCompare(b.module.key));issues.sort((a,b)=>a.entryId.localeCompare(b.entryId))
+  this.moduleIndex={revision:sha256(JSON.stringify({catalogVersion:catalog.catalogVersion,items:items.map(row=>row.module),issues})),items,issues}
+  return this.moduleIndex
+ }
  async list(actor:MarketActor,request?:MarketCatalogListRequest):Promise<MarketCatalogListResponse>{
   const catalog=this.catalog()
   const mp=request?.marketplace
