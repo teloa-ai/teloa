@@ -15,6 +15,7 @@ import type {TaskRunOrchestrationAccess} from './task-run-orchestration.ts'
 import {delegationToolAllowed,delegationTools,teamDelegationTools,externalEgressToolAllowed,externalEgressTools,mcpResourceToolAllowed,mcpResourceTools,orchestrationToolAllowed,orchestrationTools,subagentTaskToolName,type WebGatePolicy} from './role-tool-grants.ts'
 import {WorkError,webAccessHost,webHostBlocked,type WebAccessKind} from '@teloa/contract'
 import {skillHttpGrantedSkills,skillHttpToolName} from './skill-http-tool.ts'
+import {applicationCallToolName} from '@teloa/contract'
 import {workspaceFileToolNames,isWorkspaceFileRule,hasWorkspacePaths,workspacePathsUnsafeTool} from '@teloa/contract'
 import type {TaskRunWorkspaceFileAccess} from './workspace-file-access.ts'
 import type {GoalObservationContext} from '@teloa/contract'
@@ -54,6 +55,7 @@ export function registerTaskToolGuard(ctx:Context,readPolicy:TaskToolPolicyReade
  if(selfAuthorizedTools.some(isNativeToolName))throw Error('自授权工具不能包含原生浏览器、电脑或后台工具。')
  // 技能代发只能由本人按岗位授予（规格 2026-09-27 §5.1）；AI 员工不能自授。
  if(selfAuthorized.has(skillHttpToolName))throw Error('自授权工具不能包含技能代发工具。')
+ if(selfAuthorized.has(applicationCallToolName))throw Error('自授权工具不能包含应用操作工具。')
  if(workspaceFileToolNames.some(name=>selfAuthorized.has(name)))throw Error('自授权工具不能包含工作目录文件工具。')
  if(selfAuthorized.has('present'))throw Error('文件交付必须核对当前运行的工作目录读取授权。')
  const removeFileGuard=ctx.on('tools/execute',async(exec,next)=>{await workspaceFiles?.recheck(exec);recheckNativeAutoReviewPermissions(exec);return next()})

@@ -9,7 +9,7 @@ import ts from 'typescript'
 // @ts-expect-error 复用既有官方 SDK 夹具；mjs 没有声明文件。
 import {createRuntime,defineTool,createUserMessage} from '../../../tests/native-auto-review-fixture.mjs'
 import {MessageId} from '@deepseek-ai/dsh-llm'
-import {WorkError,readModelReference,type OwnerPlanFields,type PlanWorkConfiguration} from '@teloa/contract'
+import {WorkError,applicationCallToolName,readModelReference,type OwnerPlanFields,type PlanWorkConfiguration} from '@teloa/contract'
 import type {OwnerPlanAuthority,OwnerPlanSource,TaskRun} from '@teloa/backend'
 import {createOwnerPlanHost,readOwnerPlanSourceRun} from '../src/owner-plan-host.ts'
 import {taskRunToolRules,webToolRules,validateReferenceToolRules} from '../src/role-tool-grants.ts'
@@ -111,7 +111,7 @@ test('正式 index 的本人计划准备回调保原 allowlist/rules，不追加
  let expression:ts.Expression|undefined
  const visit=(node:ts.Node)=>{if(ts.isBinaryExpression(node)&&node.left.getText(file)==='runPorts.prepareOwnerPolicy')expression=node.right;ts.forEachChild(node,visit)};visit(file);assert.ok(expression)
  const f=await fixture(t),original=completedSource();let planned:unknown={allowedTools:original.allowedTools,argumentRules:original.argumentRules,modelPolicy:original.modelPolicy,agentPresetId:original.agentPresetId},materials:unknown[]=[],knowledge:unknown[]=[],knowledgeReads=0
- const values={ctx:f.ctx,owner,brandString:(id:string)=>id,WorkError,taskRunToolRules,nativeToolRules,workspaceFileToolRules,webToolRules,validateReferenceToolRules,ownerExternalHarnessToolRules,validateOwnerToolRules,captureOwnerRunOrchestration,realpathSync,runService:async()=>({preparationTarget:async()=>({ownerPlanPolicy:planned})}),taskMaterialService:async()=>({list:async()=>materials}),readRunKnowledge:(value:unknown)=>value,readExecutionKnowledge:async()=>{knowledgeReads++;return knowledge}}
+ const values={ctx:f.ctx,owner,brandString:(id:string)=>id,WorkError,applicationCallToolName,taskRunToolRules,nativeToolRules,workspaceFileToolRules,webToolRules,validateReferenceToolRules,ownerExternalHarnessToolRules,validateOwnerToolRules,captureOwnerRunOrchestration,realpathSync,runService:async()=>({preparationTarget:async()=>({ownerPlanPolicy:planned})}),taskMaterialService:async()=>({list:async()=>materials}),readRunKnowledge:(value:unknown)=>value,readExecutionKnowledge:async()=>{knowledgeReads++;return knowledge}}
  const body=ts.transpileModule('const callback='+expression.getText(file),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText
  const callback=new Function(...Object.keys(values),body+';return callback')(...Object.values(values)) as NonNullable<TaskRunPorts['prepareOwnerPolicy']>
  const target={taskId:manualSource.taskId,taskVersion:2,sessionId:f.agent.session.id,linkVersion:1,scope:'general'},signal=AbortSignal.timeout(5000)
@@ -120,6 +120,7 @@ test('正式 index 的本人计划准备回调保原 allowlist/rules，不追加
  planned={allowedTools:original.allowedTools,argumentRules:original.argumentRules,modelPolicy:original.modelPolicy,agentPresetId:original.agentPresetId};materials=[{resourceId:'added'}];await assert.rejects(callback(f.agent.session.id,'teloa-standard',signal,target),{code:'teloa/forbidden'})
  planned=undefined;materials=[];const ordinary=await callback(f.agent.session.id,'teloa-standard',signal,target);assert.ok(ordinary.allowedTools.includes('subagent_codex'));assert.ok(ordinary.allowedTools.includes('write'));assert.equal(knowledgeReads,1)
  assert.ok(ordinary.argumentRules?.some(rule=>rule.name==='subagent_codex'&&rule.externalHarness==='owner-general'))
+ assert.equal(ordinary.allowedTools.includes(applicationCallToolName),false);assert.equal(ordinary.argumentRules?.some(rule=>rule.name===applicationCallToolName),false)
  materials=[{available:true,resourceId:'selected-material',resourceVersion:1}];knowledge=[{id:'selected-material',version:1}]
  const restricted=await callback(f.agent.session.id,'teloa-standard',signal,target);assert.equal(restricted.allowedTools.some(name=>name==='subagent_codex'||name==='subagent_claude_code'),false);assert.equal(restricted.argumentRules?.some(rule=>rule.externalHarness!==undefined),false)
  assert.deepEqual(f.adapter.requests,[]);assert.deepEqual(f.executions,[])
@@ -137,7 +138,7 @@ async function ownerPreparation(f:Awaited<ReturnType<typeof fixture>>,planned:()
  const text=await readFile(new URL('../src/index.ts',import.meta.url),'utf8'),file=ts.createSourceFile('index.ts',text,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS)
  let expression:ts.Expression|undefined
  const visit=(node:ts.Node)=>{if(ts.isBinaryExpression(node)&&node.left.getText(file)==='runPorts.prepareOwnerPolicy')expression=node.right;ts.forEachChild(node,visit)};visit(file);assert.ok(expression)
- const values={ctx:f.ctx,owner,brandString:(id:string)=>id,WorkError,taskRunToolRules,nativeToolRules,workspaceFileToolRules,webToolRules,validateReferenceToolRules,ownerExternalHarnessToolRules,validateOwnerToolRules,captureOwnerRunOrchestration,realpathSync,runService:async()=>({preparationTarget:async()=>({ownerPlanPolicy:planned()})}),taskMaterialService:async()=>({list:async()=>[]}),readRunKnowledge:(value:unknown)=>value,readExecutionKnowledge:async()=>[]}
+ const values={ctx:f.ctx,owner,brandString:(id:string)=>id,WorkError,applicationCallToolName,taskRunToolRules,nativeToolRules,workspaceFileToolRules,webToolRules,validateReferenceToolRules,ownerExternalHarnessToolRules,validateOwnerToolRules,captureOwnerRunOrchestration,realpathSync,runService:async()=>({preparationTarget:async()=>({ownerPlanPolicy:planned()})}),taskMaterialService:async()=>({list:async()=>[]}),readRunKnowledge:(value:unknown)=>value,readExecutionKnowledge:async()=>[]}
  const body=ts.transpileModule('const callback='+expression.getText(file),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText
  return new Function(...Object.keys(values),body+';return callback')(...Object.values(values)) as NonNullable<TaskRunPorts['prepareOwnerPolicy']>
 }
@@ -148,6 +149,7 @@ test('本人计划只冻结真实技能代发授权：形状候选不冻结且�
  const prepared=await prepare(f.agent.session.id,'teloa-standard',signal,{...target,sessionId:f.agent.session.id})
  assert.deepEqual(prepared.allowedTools,captured.policy.allowedTools)
  assert.equal(captured.policy.allowedTools.includes('teloa_skill_http'),false);assert.equal(captured.policy.argumentRules?.some(rule=>rule.name==='teloa_skill_http'),false)
+ assert.equal(captured.policy.allowedTools.includes(applicationCallToolName),false);assert.equal(captured.policy.argumentRules?.some(rule=>rule.name===applicationCallToolName),false)
  assert.ok(captured.policy.allowedTools.includes('get_goal'));assert.ok(captured.policy.argumentRules?.some(rule=>rule.name==='get_goal'&&rule.anyArguments))
  // 篡改或旧错误冻结：把整工具形状写成已授予仍由原验证器严格拒绝。
  planned={...captured.policy,allowedTools:[...captured.policy.allowedTools,'teloa_skill_http'],argumentRules:[...captured.policy.argumentRules!,{name:'teloa_skill_http',anyArguments:true,allowed:[]}]}

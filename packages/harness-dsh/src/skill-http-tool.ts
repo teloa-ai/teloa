@@ -96,7 +96,7 @@ function matchEndpoint(secrets:readonly MarketCatalogSkillSecret[],url:URL):{app
 }
 const hasQueryParam=(url:URL,name:string)=>{const target=name.toLowerCase();for(const key of url.searchParams.keys())if(key.toLowerCase()===target)return true;return false}
 /** 读到 maxBody+余量（留给跨边界脱敏）；异常、中止或超限一律取消读取并释放连接。回原始字节，解码另行处理。 */
-async function readCapped(response:Response):Promise<{data:Buffer;over:boolean;bytes:number}>{
+export async function readCapped(response:Response):Promise<{data:Buffer;over:boolean;bytes:number}>{
  const reader=response.body?.getReader()
  if(!reader)return {data:Buffer.alloc(0),over:false,bytes:0}
  const chunks:Uint8Array[]=[],cap=maxBody+readMargin;let size=0,finished=false
@@ -120,7 +120,7 @@ const wideBom=(b:Buffer)=>(b[0]===0xff&&b[1]===0xfe)||(b[0]===0xfe&&b[1]===0xff)
  * 解码正文（审查 R1 M-2 裁定）：只接受 UTF-8（含 ASCII）文本，不做任何编码猜测——声明 charset 非 utf-8、带 UTF-16/UTF-32 BOM、或出现 NUL 字节即回 undefined（按非文本响应处理）；
  * UTF-8 fatal 解码失败同样拒绝。脱敏在原始字节的 UTF-8 解码结果上进行。切点字符下标由前 maxBody 字节流式解码得到：按原文字节定位且不切开多字节字符（跨界字符归入切点之后）。
  */
-function decodeBody(data:Buffer,over:boolean,rawContentType:string):{text:string;cut:number}|undefined{
+export function decodeBody(data:Buffer,over:boolean,rawContentType:string):{text:string;cut:number}|undefined{
  const declared=/;\s*charset\s*=\s*"?([A-Za-z0-9._:-]+)"?/i.exec(rawContentType)?.[1]
  if((declared!==undefined&&!utf8Label.test(declared))||wideBom(data)||data.includes(0))return undefined
  try{
@@ -133,7 +133,7 @@ function decodeBody(data:Buffer,over:boolean,rawContentType:string):{text:string
  * 先脱敏后截断（规格 §5.4）：切点按原文字节定在 maxBody；跨切点的完整命中整段保留后替换，切点之后（含读取上限处被切开的残片）一律丢弃。
  * 余量 16 KiB ≥ 最长编码形态（4096 字符值 URL 编码 ≤ 12 KiB），跨 maxBody 的命中必然完整落在读取窗口内。
  */
-function redactThenCut(text:string,cut:number,secretValues:readonly string[]):string{
+export function redactThenCut(text:string,cut:number,secretValues:readonly string[]):string{
  let end=cut
  for(const finding of detectSecrets(text,secretValues.flatMap(encodedForms)))if(finding.start<cut&&finding.end>end)end=finding.end
  return redactSecrets(text.slice(0,end),secretValues)

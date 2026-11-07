@@ -6,6 +6,7 @@ import {renewRoleGrants} from './collaboration.ts'
 import {workAccess} from './work-access.ts'
 import {invalidateRoleWorkEligibility} from './twin-execution-consents.ts'
 import {assertRoleApplicationsReady} from './role-application-readiness.ts'
+import {MarketContentStore} from '../market/content-store.ts'
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 export type RoleLifecycleResult={role:DigitalRole;appliedVersion:number;handoffTaskIds:string[]}
 export async function initializeRoleLifecycle(pool:Pool):Promise<void>{
@@ -50,7 +51,7 @@ export class RoleLifecycleService{
    if(role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已变化，请读取新版本后复核。')
    if(role.kind==='twin')throw new WorkError('teloa/conflict','分身身份不能暂停或退役，请单独停用执行委托。')
    if(role.state==='retired'||row.action==='pause'&&role.state!=='active'||row.action==='resume'&&role.state!=='paused')throw new WorkError('teloa/conflict','当前员工状态不能执行此操作。')
-   if(row.action==='resume')await assertRoleApplicationsReady(client,owner,role.id)
+   if(row.action==='resume')await assertRoleApplicationsReady(client,owner,role.id,new MarketContentStore(this.pool,this.identity))
    const now=this.identity.now(),handoffTaskIds:string[]=[]
    // 与新交办共用岗位行锁；以后任务接任/结束也须按岗位→任务的次序加锁。
    if(row.action==='retire'){

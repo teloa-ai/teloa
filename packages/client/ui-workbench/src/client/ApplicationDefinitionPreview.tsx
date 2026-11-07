@@ -1,6 +1,7 @@
 import type {ApplicationDefinition} from '@teloa/contract'
 import {marketResourceIdentityKey} from '@teloa/contract'
 import {useI18n} from './i18n/provider.js'
+import {ApplicationAccessPanel} from './ApplicationAccessPanel.js'
 
 /** 预览固定的应用契约；连接、账号和授权状态由运行配置另行提供。 */
 export function ApplicationDefinitionPreview({definition}:{definition:ApplicationDefinition}){
@@ -28,5 +29,6 @@ export function ApplicationDefinitionPreview({definition}:{definition:Applicatio
   </>}
   {definition.companionSkills.length>0&&<><h4>{t('market.application.companionSkills')}</h4><p>{t('market.application.companionHint')}</p><ul>{definition.companionSkills.map(skill=><li key={marketResourceIdentityKey(skill.identity)}>{marketResourceIdentityKey(skill.identity)} · v{skill.version}</li>)}</ul></>}
   <p>{t('market.application.installBoundary')}</p>
+  <ApplicationAccessPanel definition={definition}/>
  </section>
 }

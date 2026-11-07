@@ -20,6 +20,17 @@ import {readFileSync} from 'node:fs'
 import {parse} from 'yaml'
 import {businessChangeSetToolNames} from '../src/business-change-set-tools.ts'
 import {createPublicReferenceCatalog} from '../../mcp-reference/src/local.ts'
+import {applicationCallToolName,applicationGrantRule} from '@teloa/contract'
+import {randomUUID} from 'node:crypto'
+
+test('应用只授权已绑定连接中的具体操作，不能用整工具许可或换连接扩大范围',()=>{
+ const grant={application:'example.apps/logs',connectionId:randomUUID(),operation:'search',parameterLimits:'{}',confirmation:'always' as const},candidate=applicationGrantRule([grant])
+ validateReferenceToolRules([applicationGrantRule([{...grant,parameterLimits:'{"query":["index=security"]}',confirmation:'never'}])],[candidate])
+ assert.throws(()=>validateReferenceToolRules([{name:applicationCallToolName,anyArguments:true,allowed:[]}],[candidate]),{code:'teloa/invalid-input'})
+ for(const rule of [applicationGrantRule([{...grant,connectionId:randomUUID()}]),applicationGrantRule([{...grant,operation:'delete'}])])assert.throws(()=>validateReferenceToolRules([rule],[candidate]),{code:'teloa/forbidden'})
+ assert.throws(()=>validateReferenceToolRules([candidate],[]),{code:'teloa/forbidden'})
+ assert.equal(unconstrainedGrantToolNames.includes(applicationCallToolName),false)
+})
 
 test('文件工具只能接收真实候选的工作目录范围，不能伪造任意参数或路径授权',()=>{
  const candidates=['read','write','edit'].map(name=>({name,allowed:[],workspaceFiles:'default-workspace' as const}))
@@ -215,7 +226,7 @@ test('技能代发进岗位授权基线（规格 2026-09-27 §5.1，审查修复
  const none=roleGrantPageRules(taskRunToolRules([]),[])
  assert.equal(none.some(rule=>rule.name===skillHttpToolName),false)
  assert.throws(()=>validateReferenceToolRules([granted],none),{code:'teloa/forbidden'})
- assert.equal(none.length,taskRunToolRules([]).length-1,'其余候选不受影响')
+ assert.equal(none.length,taskRunToolRules([]).filter(rule=>!['teloa_skill_http','teloa_application_call'].includes(rule.name)).length,'其余候选不受影响')
 })
 
 test('技能代发候选列出岗位技能与行业职责技能（标来源）：只在「目录声明密钥、受管选定且启用」时产出，展示技能名、origin 与是否已保存密钥',async()=>{

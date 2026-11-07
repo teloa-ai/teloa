@@ -697,3 +697,13 @@ test('独立应用必须等待连接身份与授权；必需应用阻止一键�
   assert.equal(byId(receipt.readiness,D).state,'needs-user')
  }
 })
+
+test('应用真实身份及操作许可就绪后进入准备摘要，身份变更使旧准备摘要失效',async()=>{
+ const w=world(),read=w.ports.loads;let fingerprint='1'.repeat(64)
+ w.ports.loads=async(endpoint,payload)=>{const load=structuredClone(await read(endpoint,payload)) as any;if(endpoint==='industry-loads/get'){load.items.push({instanceId:D,kind:'application',title:'日志应用',version:'1.0.0',required:true,status:'pending-adapter'});load.relations.push({kind:'role-connection',from:R,to:D})}return load}
+ w.ports.applicationReadiness=async()=>({[D]:{ready:true,fingerprint}})
+ const first:any=await w.handler('industry-loads/readiness',{loadId});assert.equal(byId(first,D).state,'ready')
+ fingerprint='2'.repeat(64);const next:any=await w.handler('industry-loads/readiness',{loadId});assert.notEqual(first.digest,next.digest)
+ await assert.rejects(w.handler('industry-loads/prepare',{loadId,expectedDigest:first.digest}),{code:'teloa/version-conflict'})
+ const receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:next.digest});assert.equal(w.record()!.state,'active');assert.equal(byId(receipt.readiness,D).state,'ready')
+})

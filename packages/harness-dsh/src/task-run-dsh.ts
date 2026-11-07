@@ -194,7 +194,7 @@ export type GroupPromptPorts={
  /** 本轮图片没能交给模型时登记一次；回帖由发布器前置固定文案，模型自陈不可信。 */
  markNoVision:(sessionId:string,nativeRequestId:string,signal?:AbortSignal)=>void|Promise<void>
 }
-export type DshTaskRunPorts=TaskRunPorts&{groupPrompt?:GroupPromptPorts;employeeExperienceEnabled?:(run:TaskRun,signal:AbortSignal)=>Promise<boolean>;isDigestRun?:(run:TaskRun,signal:AbortSignal)=>Promise<boolean>;isReplyRun?:(run:TaskRun,signal:AbortSignal)=>Promise<boolean>;isAnalysisRun?:(run:TaskRun,signal:AbortSignal)=>Promise<boolean>;ensureModels:(agent:Agent,run:TaskRun)=>void;reassignmentInspection:(run:Pick<TaskRun,'id'|'taskId'|'sessionId'|'nativeRequestId'>,signal:AbortSignal)=>Promise<NativeAbortInspection>;withReassignmentInspection:<T>(run:Pick<TaskRun,'id'|'taskId'|'sessionId'|'nativeRequestId'>,signal:AbortSignal,work:(inspection:NativeAbortInspection,resources:NativeResourceFacts|undefined,signal:AbortSignal)=>Promise<T>)=>Promise<T>}
+export type DshTaskRunPorts=TaskRunPorts&{applicationHint?:(run:TaskRun)=>Promise<string|undefined>;groupPrompt?:GroupPromptPorts;employeeExperienceEnabled?:(run:TaskRun,signal:AbortSignal)=>Promise<boolean>;isDigestRun?:(run:TaskRun,signal:AbortSignal)=>Promise<boolean>;isReplyRun?:(run:TaskRun,signal:AbortSignal)=>Promise<boolean>;isAnalysisRun?:(run:TaskRun,signal:AbortSignal)=>Promise<boolean>;ensureModels:(agent:Agent,run:TaskRun)=>void;reassignmentInspection:(run:Pick<TaskRun,'id'|'taskId'|'sessionId'|'nativeRequestId'>,signal:AbortSignal)=>Promise<NativeAbortInspection>;withReassignmentInspection:<T>(run:Pick<TaskRun,'id'|'taskId'|'sessionId'|'nativeRequestId'>,signal:AbortSignal,work:(inspection:NativeAbortInspection,resources:NativeResourceFacts|undefined,signal:AbortSignal)=>Promise<T>)=>Promise<T>}
 /** 按 Run 快照里的 roleId 补读岗位自身范围的窄端口；找不到岗位回 undefined，由调用方退回任务范围。 */
 export type ReadRoleScopes=(owner:string,roleId:string,signal:AbortSignal)=>Promise<readonly string[]|undefined>
 
@@ -715,7 +715,8 @@ export function dshTaskRunPorts(ctx:Context,owner:string,inspect:(sessionId:stri
      // 代发提示读取失败只降级为不带提示（与技能加载提示同一口径），不阻断本次发送；警告只记错误类别。
      const hint=declaredSkillSecrets?await skillHttpRunHint(run,declaredSkillSecrets).catch((error:unknown)=>{ctx.logger.warn(JSON.stringify({event:'skill-secret.hint-skipped',runId:run.id,error:error instanceof Error?error.name:'Error'}));return undefined}):undefined
      signal.throwIfAborted()
-     const hintParts:PromptTextPart[]=hint?[{type:'text',text:hint}]:[]
+     const applicationHint=await ports.applicationHint?.(run)
+     const hintParts:PromptTextPart[]=[...(hint?[{type:'text' as const,text:hint}]:[]),...(applicationHint?[{type:'text' as const,text:applicationHint}]:[])]
      const inputText=await ports.employeeExperienceEnabled?.(run,signal)?taskInputWithoutMemory(run.inputText):run.inputText
      signal.throwIfAborted()
      // owner/原本人材料仍要求严格快照；旧群端口也允许纯文本，只有可选对象形状才尝试读取新增续办结构。

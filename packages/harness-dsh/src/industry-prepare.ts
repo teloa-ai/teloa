@@ -13,7 +13,7 @@ import {WorkError,isRecord,taskInput,industryResourceModelDependencies,industryM
 export const industryPrepareEndpoints=['industry-loads/readiness','industry-loads/prepare'] as const
 type Call=(endpoint:string,payload:unknown,signal?:AbortSignal)=>Promise<unknown>
 /** `roleRecords` 是原员工 handler 的 roles/list 与 roles/edit：新员工上岗前经它把本加载已装且可用的方法写回同一员工（CAS），未接入时不上岗。 */
-export type IndustryPreparePorts={loads:Call;models?:IndustryModelProbe;modelTitle?:(id:string)=>string;knowledge:Call;roles:Call;roleRecords?:Call;skills:Call;mcp:Call;dataSources:Call;executionTools:Call;plugins:Call;lifecycle:(payload:unknown)=>Promise<unknown>;audit?:(entry:PrepareAudit)=>void;sleep?:(ms:number)=>Promise<void>;now?:()=>number;waitMs?:number}
+export type IndustryPreparePorts={applicationReadiness?:(loadId:string)=>Promise<Record<string,{ready:boolean;fingerprint:string}>>;loads:Call;models?:IndustryModelProbe;modelTitle?:(id:string)=>string;knowledge:Call;roles:Call;roleRecords?:Call;skills:Call;mcp:Call;dataSources:Call;executionTools:Call;plugins:Call;lifecycle:(payload:unknown)=>Promise<unknown>;audit?:(entry:PrepareAudit)=>void;sleep?:(ms:number)=>Promise<void>;now?:()=>number;waitMs?:number}
 export type PrepareStep='knowledge'|'skill'|'mcp'|'data-source'|'execution-tool'|'plugin'|'role'|'role-resume'
 /**
  * 依赖应用归需要你操作的原因：unverified 会改动 DSH 现有配置、须本人查看权限后安装；rejected 无法核验或命中禁止项、不能安装；
@@ -77,7 +77,7 @@ type SkillFact={raw:string;revision:number|null;installed:boolean;preparing:bool
 type PluginFact=Fact&{id:string;drift:boolean;packageName:string|null}
 /** 一键准备时预览得出的不可自动安装结论：按（加载, 条目）记在本人的准备 handler 里，只对同一实例修订有效；实例一推进（本人自行安装等）即失效。 */
 type PluginHolds=Map<string,{revision:number|null;reason:PluginHoldReason}>
-type Snapshot={load:Load;models:Map<string,IndustryModelObservation[]>;knowledge:Map<string,Fact>;roles:Map<string,RoleFact>;skills:Map<string,SkillFact>;connectors:Map<string,Fact>;plugins:Map<string,PluginFact>;holds:PluginHolds}
+type Snapshot={applications:Record<string,{ready:boolean;fingerprint:string}>;load:Load;models:Map<string,IndustryModelObservation[]>;knowledge:Map<string,Fact>;roles:Map<string,RoleFact>;skills:Map<string,SkillFact>;connectors:Map<string,Fact>;plugins:Map<string,PluginFact>;holds:PluginHolds}
 
 function readLoad(value:unknown):Load{
  if(!isRecord(value)||typeof value.id!=='string'||typeof value.status!=='string'||typeof value.templateTitle!=='string'||typeof value.templateVersion!=='string'||typeof value.mappingHash!=='string'||!Array.isArray(value.items)||!Array.isArray(value.relations))throw hostBad()
@@ -173,7 +173,8 @@ async function snapshot(ports:IndustryPreparePorts,loadId:string,holds:PluginHol
   }
   models.set(item.instanceId,observations)
  }
- return {load,knowledge,roles,skills,connectors,plugins,models,holds}
+ const applications=load.items.some(item=>item.kind==='application')?await ports.applicationReadiness?.(loadId)??{}:{}
+ return {applications,load,knowledge,roles,skills,connectors,plugins,models,holds}
 }
 
 type Classified=Pick<ReadinessRow,'state'|'step'|'entry'|'trust'|'reason'|'app'>&{raw:string;revision:number|null}
@@ -207,8 +208,8 @@ function classify(s:Snapshot,item:LoadItem):Classified|null{
    if(v.preparing)return row('pending',v.raw,v.revision)
    return v.confirm?row('needs-user',v.raw,v.revision,null,v.link?'skill-link':'skill-confirm'):{...row('auto',v.raw,v.revision,'skill'),...(v.trust?{trust:v.trust}:{})}
   }
-  // 保存应用定义不代表已建立连接、身份绑定或工具授权。运行适配尚未接通时保持未就绪。
-  case 'application':return row('needs-user','application-access-unconfigured',null)
+  // 保存应用定义不代表已建立连接、身份绑定或工具授权。缺少可核验的运行配置时保持未就绪。
+  case 'application':{const fact=s.applications[id];return fact?.ready?row('ready','application-ready/'+fact.fingerprint,null):row('needs-user','application-access-unconfigured',null)}
   case 'mcp':case 'data-source':case 'execution-tool':{
    const v=s.connectors.get(id)
    // 列表里没有、但加载条目已不是 pending-adapter：已登记而读不出（列表 errors），归需要你操作，绝不重复登记

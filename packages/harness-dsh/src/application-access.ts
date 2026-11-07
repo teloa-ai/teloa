@@ -1,0 +1,10 @@
+import {applicationAccessEndpoints,WorkError} from '@teloa/contract'
+import type {ApplicationAccessService} from '@teloa/backend'
+
+/** 仅当前本人浏览器装配。模型工具和员工会话没有配置、取密钥或代授入口。 */
+export function createApplicationAccessHandler(owner:string,get:()=>Promise<ApplicationAccessService>){return async(endpoint:string,input:unknown,assertCurrent:()=>void)=>{
+ if(!(applicationAccessEndpoints as readonly string[]).includes(endpoint))throw new WorkError('teloa/not-found','未提供此应用配置接口。')
+ assertCurrent();const service=await get();assertCurrent()
+ const result=endpoint==='applications/list'?await service.list(owner,input):endpoint==='applications/connection'?await service.saveConnection(owner,input,assertCurrent):endpoint==='applications/credential'?await service.saveCredential(owner,input,assertCurrent):endpoint==='applications/binding'?await service.saveBinding(owner,input,assertCurrent):endpoint==='applications/default'?await service.saveDefault(owner,input,assertCurrent):await service.saveOwnerPermissions(owner,input,assertCurrent)
+ assertCurrent();return result
+}}

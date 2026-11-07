@@ -1,4 +1,4 @@
-import {isWorkspaceFileRule,type TaskToolArgumentRule} from '@teloa/contract'
+import {isWorkspaceFileRule,applicationCallToolName,readApplicationOperationGrant,type TaskToolArgumentRule} from '@teloa/contract'
 
 export const subagentTaskToolName='subagent_task'
 export type SubagentDelegationLimits={maxDepth:number;maxPerRun:number}
@@ -21,7 +21,8 @@ export function isSubagentDelegationRule(rule:TaskToolArgumentRule):boolean{
 export const skillHttpToolName='teloa_skill_http'
 export type SkillHttpGrantCandidate={skill:string;origins:string[];configured?:boolean;source:'role'|'industry'}
 /** 有限参数不是都指向正文版本；目录工具只接受服务端约定的固定参考服务。 */
-export function roleToolGrantArgumentKind(rule:TaskToolArgumentRule,args:Record<string,string|number|boolean|null>):'resource'|'catalog'|'templates'|undefined{
+export function roleToolGrantArgumentKind(rule:TaskToolArgumentRule,args:Record<string,string|number|boolean|null>):'resource'|'catalog'|'templates'|'application'|undefined{
+ if(rule.name===applicationCallToolName){try{readApplicationOperationGrant(args);return 'application'}catch{return undefined}}
  if(rule.name==='mcp__teloa_reference__read_reference'&&Object.keys(args).length===2&&typeof args.id==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(args.id)&&typeof args.version==='string'&&/^[a-f0-9]{64}$/.test(args.version))return 'resource'
  if(Object.keys(args).length===1&&args.server==='teloa_reference'){
   if(rule.name==='list_mcp_resources')return 'catalog'

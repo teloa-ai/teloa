@@ -1,3 +1,4 @@
+import {applicationReadinessForLoad} from '@teloa/backend'
 import {createMarketModuleCatalogHandler} from './market-module-catalog.ts'
 import {marketModuleCatalogEndpoint} from '@teloa/contract'
 import {ProjectKnowledgeService,projectKnowledgeCurrent} from '@teloa/backend'
@@ -144,7 +145,11 @@ import {readSkillInstallDirectory} from './skill-install-directory.ts'
 import type {IndustryLoadPage,IndustryRoleInstance} from '@teloa/backend'
 import {readRunKnowledge} from '@teloa/backend'
 import type {TaskExecutionScope,TaskRun} from '@teloa/backend'
-import {ConversationKnowledgeService,PlanService,readStoredPlan,MarketContentStore,RoleToolGrantService} from '@teloa/backend'
+import {ConversationKnowledgeService,PlanService,readStoredPlan,MarketContentStore,RoleToolGrantService,ApplicationAccessService,applicationGrantCandidates,validateApplicationGrants} from '@teloa/backend'
+import {applicationAccessEndpoints,applicationGrantRule,applicationCallToolName,applicationCallAllowed,applicationOperationGrants} from '@teloa/contract'
+import {applicationMaterialStore} from './application-credentials.ts'
+import {createApplicationAccessHandler} from './application-access.ts'
+import {registerApplicationTool} from './application-tool.ts'
 import {createMarketContentHandler,marketContentEndpoints,encodeReceipt as encodeMarketReceipt} from './market-content.ts'
 import {createMarketCatalogHandler,marketCatalogEndpoints} from './market-catalog.ts'
 import {createCatalogEmployeeInstaller} from './catalog-employee-install.ts'
@@ -160,7 +165,7 @@ import {createMarketReviewsHandler,marketReviewEndpoints} from './market-reviews
 import {createResourceInstallReporter,createSignalActivity,detectExclusion,registerUsageActivity} from './usage-stats.ts'
 import {createSolutionRoleResolver,withResourceInstallReport,withSolutionRoleReport} from './market-install-report.ts'
 import {createMarketRanking} from './market-ranking.ts'
-import {createRoleToolGrantHandler,orchestrationTools,roleGrantPageRules,roleToolGrantEndpoints,referenceToolRules,skillHttpGrantCandidates,taskRunToolRules,validateReferenceToolRules,webToolRules,type SkillHttpGrantCandidate} from './role-tool-grants.ts'
+import {createRoleToolGrantHandler,orchestrationTools,roleGrantPageRules,roleToolGrantEndpoints,referenceToolRules,skillHttpGrantCandidates,taskRunToolRules,employeeTaskRunToolRules,validateReferenceToolRules,webToolRules,type SkillHttpGrantCandidate} from './role-tool-grants.ts'
 import {createWebAccessHandler,webAccessEndpoints} from './web-access.ts'
 import {monitorTaskRuns} from './task-run-monitor.ts'
 import {readSessionEvents,projectSessionEvent} from './session-events.ts'
@@ -904,11 +909,11 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     // 一并连坐拒绝（见 D-1）；关掉总开关后带上网授权的员工必须照样准备得起运行，只是跑不出外发。
     // 授权页候选与保存校验仍跟着总开关走，那一支在下面的 `grantCandidates` 里，与这里两条互不相干。
     narrow:(rules,knowledge,context)=>narrowEmployeeReferenceRules(context.db,context.owner,context.role.id,context.role.knowledge,rules,knowledge),
-    validate:async(rules,knowledge,context)=>validateReferenceToolRules(rules,taskRunToolRules([...referenceToolRules([...knowledge,...(await employeeReferenceAliases(context.db,context.owner,context.role.id,knowledge)).map(alias=>({sourceId:alias.id,sourceVersion:alias.version}))]),...await industryMcpToolRules(context.db,context.owner,context.role.id),...getManagedMcpToolRules().filter((rule:{name:string})=>!isNativeToolName(rule.name)),...webToolRules(true),...await nativePresetToolRules(ctx,context.role.runtimeConfig?.agentPresetId),...await workspaceFileToolRules(ctx)])),
+    validate:async(rules,knowledge,context)=>validateReferenceToolRules(rules,employeeTaskRunToolRules([...referenceToolRules([...knowledge,...(await employeeReferenceAliases(context.db,context.owner,context.role.id,knowledge)).map(alias=>({sourceId:alias.id,sourceVersion:alias.version}))]),...await industryMcpToolRules(context.db,context.owner,context.role.id),...getManagedMcpToolRules().filter((rule:{name:string})=>!isNativeToolName(rule.name)),...webToolRules(true),...await nativePresetToolRules(ctx,context.role.runtimeConfig?.agentPresetId),...await workspaceFileToolRules(ctx)])),
     recheck:async(run,target,context)=>{
       const current=readRunKnowledge(await readExecutionKnowledge(target,run.knowledge.map(item=>item.id),undefined,context.role.scopes,context.db))
       if(JSON.stringify(current)!==JSON.stringify(run.knowledge))throw new WorkError('teloa/version-conflict','执行资料已变化，请重新准备。')
-      validateReferenceToolRules(run.argumentRules??[],taskRunToolRules([...referenceToolRules([...current,...(await employeeReferenceAliases(context.db,context.owner,context.role.id,current)).map(alias=>({sourceId:alias.id,sourceVersion:alias.version}))]),...await industryMcpToolRules(context.db,context.owner,context.role.id),...getManagedMcpToolRules().filter((rule:{name:string})=>!isNativeToolName(rule.name)),...webToolRules(true),...(ctx.agents.get(brandString<SessionId>(run.sessionId))?nativeToolRules(ctx,ctx.agents.get(brandString<SessionId>(run.sessionId))):await nativePresetToolRules(ctx,run.agentPresetId)),...await workspaceFileToolRules(ctx,ctx.agents.get(brandString<SessionId>(run.sessionId)))]))
+      validateReferenceToolRules(run.argumentRules??[],employeeTaskRunToolRules([...referenceToolRules([...current,...(await employeeReferenceAliases(context.db,context.owner,context.role.id,current)).map(alias=>({sourceId:alias.id,sourceVersion:alias.version}))]),...await industryMcpToolRules(context.db,context.owner,context.role.id),...getManagedMcpToolRules().filter((rule:{name:string})=>!isNativeToolName(rule.name)),...webToolRules(true),...(ctx.agents.get(brandString<SessionId>(run.sessionId))?nativeToolRules(ctx,ctx.agents.get(brandString<SessionId>(run.sessionId))):await nativePresetToolRules(ctx,run.agentPresetId)),...await workspaceFileToolRules(ctx,ctx.agents.get(brandString<SessionId>(run.sessionId)))]))
     },
   }});if(readCompletedInteraction)api.enableCompletedInteractions(readCompletedInteraction);return api}
   // 默认关闭的发送摘要审计：既有可信Run和当前受理根共同确定身份，不按会话最近一行猜测。
@@ -962,6 +967,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    executionScope:(db,actor,runId,mode)=>runService().then(api=>api.executionScopeInTransaction(db,actor,{runId,mode})),
    verifyInitialMessage:async(run,message,acceptedAt)=>{
     const hint=await skillHttpRunHint(run,declaredSkillSecrets),date={type:'text' as const,text:runDateLine(new Date(acceptedAt))},images=message.content.filter(part=>part.type==='image')
+    const applicationHint=run.allowedTools.includes(applicationCallToolName)?await (await applicationService()).hint(owner,run.id):undefined
     const {picked,skipped}=pickPromptImages(run.groupContext?.files??[])
     if(images.length&&(!runPorts.groupPrompt||images.length!==picked.length))return false
     // 与首次发布共用官方图片准入；只复核同内容对象，不能新增 Input 或选择另一份资料。
@@ -969,7 +975,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     if(images.length)for(const file of picked){const bytes=file.kind==='attachment'?await runPorts.groupPrompt!.readAttachmentImageBytes({attachmentId:file.id,mediaType:file.mime,bytes:file.bytes,width:file.width??0,height:file.height??0}):await runPorts.groupPrompt!.readArtifactImageBytes({artifactId:file.id,version:file.version,sha256:file.sha256,mediaType:file.mime,bytes:file.bytes,name:file.name});imageParts.push({type:'image' as const,mediaType:file.mime as 'image/png'|'image/jpeg'|'image/webp',data:Buffer.from(bytes).toString('base64'),name:file.name})}
     // 启用经验后派发省略冻结员工记忆；原 Run 与旧准入回执依然可逐字核对。
     const inputs=run.roleSnapshot?.kind==='twin'?[run.inputText]:[...new Set([run.inputText,taskInputWithoutMemory(run.inputText)])]
-    for(const inputText of inputs)for(const extra of hint?[[{type:'text' as const,text:hint}],[]]:[[]]){const text=images.length&&skipped?`${inputText}\n\n本轮还有 ${skipped} 张已授权图片未进模型。`:inputText;const expected=await ctx.attachments.admitPromptContent([{type:'text',text},...extra,date,...imageParts]);if(JSON.stringify(expected)===JSON.stringify(message.content))return true}
+    for(const inputText of inputs)for(const extra of hint?[[{type:'text' as const,text:hint}],[]]:[[]]){const text=images.length&&skipped?`${inputText}\n\n本轮还有 ${skipped} 张已授权图片未进模型。`:inputText;const expected=await ctx.attachments.admitPromptContent([{type:'text',text},...extra,...(applicationHint?[{type:'text' as const,text:applicationHint}]:[]),date,...imageParts]);if(JSON.stringify(expected)===JSON.stringify(message.content))return true}
     return false
    },
    approval:async(db,actor,actionId,currentActionVersion,approvalId)=>{if(actor!==owner)throw new WorkError('teloa/forbidden','审批不属于当前本人。');const current=await securityApprovals.readForExecution(db,securityPrincipal,{actionId,expectedActionVersion:currentActionVersion});if(current.approval.id!==approvalId)throw new WorkError('teloa/version-conflict','审批回执已变化。')},
@@ -1225,6 +1231,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     if(resolved.agent.session.id!==run.sessionId)throw new WorkError('teloa/forbidden','运行技能作用域与固定会话不一致。')
     await runSkillScopes.ensure(resolved.agent,{id:run.id,sessionId:run.sessionId,skills:run.skills},signal)
   },(sessionId,installationIds,signal,database)=>resolveDshManagedRoleSkills(ctx,owner,sessionId,installationIds,id=>service.bySession(owner,id),signal,managedRunSkillPorts,database),readRoleScopes,runtimeLinks,(config,signal)=>localModelsHandler.prepareRequest(config,signal),name=>declaredSkillSecrets(name),requireNativeInputProvider(ctx).input,{goalObservation:resident.goal.observation,stopGoal:resident.goal.stop})
+  runPorts.applicationHint=async run=>run.allowedTools.includes(applicationCallToolName)?(await applicationService()).hint(owner,run.id):undefined
   runPorts.onSubmissionError=(run,error)=>ctx.logger.warn(submissionFailureLog(run.id,error))
   runPorts.submissions={begin:async run=>new TaskRunSubmissionService((await resources.database()).pool).begin(owner,run,taskRunRuntimeId),finish:async(attempt,outcome)=>new TaskRunSubmissionService((await resources.database()).pool).finish(owner,attempt,outcome),publicationState:async run=>new TaskRunSubmissionService((await resources.database()).pool).publicationState(owner,run),recoverable:async run=>new TaskRunSubmissionService((await resources.database()).pool).recoverable(owner,run),unpublishedOwnerIds:async runId=>new TaskRunSubmissionService((await resources.database()).pool).unpublishedOwnerIds(owner,runId)}
   runPorts.cancelNotPublishedSubmission=async(run,signal)=>{
@@ -1632,6 +1639,9 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const projectEmployeeHandler=createProjectEmployeeHandler(owner,async()=>new ProjectEmployeeService((await resources.database()).pool))
   const projectContextHandler=createProjectContextHandler(owner,async()=>new ProjectContextService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   const marketCategoryHandler=createMarketCategoryHandler(owner,async()=>new MarketCategoryConfigurationService((await resources.database()).pool))
+  const applicationMaterials=applicationMaterialStore(ctx.credentials)
+  const applicationService=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new ApplicationAccessService(pool,new MarketContentStore(pool,identity),applicationMaterials,identity)}
+  const applicationHandler=createApplicationAccessHandler(owner,applicationService)
   const marketLibraryHandler=createMarketLibraryHandler(owner,async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new MarketLibraryService(pool,new MarketContentStore(pool,identity),identity)})
   const taskHandler=createTaskHandler(owner,async()=>new TaskService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},ownerWorkAuthority),async()=>new TaskTransitions((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   async function runConversationDirectory(){
@@ -1677,7 +1687,11 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const grantCandidates=async(role:import('@teloa/contract').DigitalRole,db:Parameters<IndustryMcpConnectionService['activeToolRulesForRoleInTransaction']>[0])=>{
     const database=await resources.database()
     const configurable=await canConfigureRoleTools(role,db),skillHttp=configurable?await skillHttpGrants(role,db):[]
-    const rules=[
+    const appCandidates=configurable?await applicationGrantCandidates(db,owner,{kind:'employee',id:role.id}):[]
+    const previousApps=appCandidates.length?(await db.query('select state,rules from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])).rows[0]:undefined
+    const savedApps=previousApps?.state==='active'?applicationOperationGrants(previousApps.rules):[]
+    const apps=appCandidates.map(candidate=>savedApps.find(saved=>saved.application===candidate.application&&saved.connectionId===candidate.connectionId&&saved.operation===candidate.operation)??candidate)
+    const rules=[...(apps.length?[applicationGrantRule(apps)]:[]),
       // 只读资料的来源与版本，不读正文：超大资料不应让整个授权页读不出来。
       ...referenceToolRules(await database.service.executionKnowledgeRoleReferencesInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:role.scopes},role.scopes,role.knowledge)),
       ...await industryMcpToolRules(db,owner,role.id),
@@ -1695,6 +1709,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const roleGrantHandler=createRoleToolGrantHandler(owner,async()=>new RoleToolGrantService((await resources.database()).pool,()=>new Date().toISOString(),async(db,actor,role,rules)=>{
     if(actor!==owner)throw new WorkError('teloa/forbidden','员工不属于当前本人。')
     validateReferenceToolRules(rules,(await grantCandidates(role,db)).rules)
+    await validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules)
   }),async roleId=>{
     const db=await(await resources.database()).pool.connect()
     try{
@@ -2506,6 +2521,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   // 会话内安装：八个工具全部经既有 handler，不新增端点；连接器条目读口与受管 MCP 同一份目录。
   // 方案一键准备：只经既有 handler 读写；子请求 requestId 由宿主派生（规格 2026-09-26-方案一键准备 §4）。
   const industryPrepareHandler=createIndustryPrepareHandler(owner,async()=>({
+    applicationReadiness:async loadId=>{const app=await applicationService(),db=await app.pool.connect();try{await db.query('begin');const result=await applicationReadinessForLoad(db,owner,loadId,app.market);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}},
     models:industryModelProbe,
     modelTitle:id=>officialCatalogModelEntry(id)?.model.title['zh-CN']??id,
     loads:(endpoint,payload)=>industryLoadsHandler(endpoint,payload),
@@ -2538,6 +2554,19 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     localModels:localModelsHandler,
   })
   // 技能密钥宿主代发（规格 §5）：端口写法与 registerMarketSessionTools 同源；可见性照 role-skills-dsh.ts:20-25 与 :725-729。
+  registerApplicationTool(toolRegistrationContext,{
+    owner,service:applicationService,
+    caller:async(exec,args)=>{
+      const session=exec.agent?.session
+      if(!session||resolveSessionLineage({agents:ctx.agents},session).root.id!==session.id||isRoutingSession(session.id))throw new WorkError('teloa/forbidden','应用操作需要真实工作执行会话。')
+      const policy=await readTaskToolPolicy(session.id,exec.signal)
+      if(!policy||!policy.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args)||policy.currentArgumentRules!==undefined&&!applicationCallAllowed(policy.currentArgumentRules,args))throw new WorkError('teloa/forbidden','当前工作没有获准使用此应用操作。')
+      const run=await(await runService()).skillScope(owner,{sessionId:session.id})
+      if(!run||run.sessionId!==session.id)throw new WorkError('teloa/forbidden','无法核对应用调用所属工作。')
+      return {id:run.id,roleId:run.roleId,sessionId:run.sessionId}
+    },
+    approvalPolicy:exec=>{const approval=ctx.get('approval');return approval&&exec.agent?approval.overrideOf(exec.agent.session)??approval.config.policy??'ask':undefined},
+  })
   const skillHttpAuthPorts={owner,conversation:(id:string)=>service.bySession(owner,id),readTaskPolicy:async(id:string,signal:AbortSignal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})}}
   // 技能密钥审计一行一条 JSON；工具本体与调用时授权（deny caller）共用这一个出口。
   const skillHttpAudit=(event:SkillHttpAuditEvent)=>ctx.logger.info(JSON.stringify(event))
@@ -3132,6 +3161,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if(endpoint===marketModuleCatalogEndpoint){
         const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','市场模块来源仅供当前本人浏览器查询。')}
         assertCurrent();return {ok:true,value:await marketModuleCatalogHandler(payload,assertCurrent)}
+      }
+      if((applicationAccessEndpoints as readonly string[]).includes(endpoint)){
+        const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','应用身份和授权只能由当前本人浏览器配置。')}
+        assertCurrent();return {ok:true,value:await applicationHandler(endpoint,payload,assertCurrent)}
       }
       if((marketLibraryEndpoints as readonly string[]).includes(endpoint)){
         const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','个人资源库安装只能由当前本人浏览器操作。')}

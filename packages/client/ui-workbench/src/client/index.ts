@@ -1,3 +1,5 @@
+import {ApplicationAccessProvider} from './ApplicationAccessPanel.js'
+import {createApplicationAccessApi} from './application-access-api.js'
 import './browser-crypto-compat.js'
 import {createMarketModuleCatalogApi} from './market-module-catalog-api.js'
 import {MarketModuleCatalogProvider} from './market-module-catalog-context.js'
@@ -449,6 +451,7 @@ export async function apply(ctx: Context): Promise<void> {
   })
   const projectApi=createProjectApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code,details:result.error.details});return result.value},journal('teloa.project-create/v1'),journal('teloa.project-context/v1'),journal('teloa.project-runtime/v1'),createProjectCreationDrafts({storage:navigationStorage,identity:async()=>(await businessSpaceApi.current()).id,generation:()=>connection.state.getSnapshot()==='connected'?connection.generation.getSnapshot():undefined}),journal('teloa.project-employees/v1'))
   const roleApi=createRoleApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code,details:result.error.details});return result.value},journal('teloa.role-create/v1'))
+  const applicationAccessApi=createApplicationAccessApi(marketCatalogCall,roleApi,roleToolGrantApi)
   const roleWorkDirectory=createRoleWorkDirectory(roleApi,roleDelegationApi)
   const autoDreamRecentApi=createAutoDreamRecentApi({roles:()=>roleApi.list(),dailyLogs:id=>dailyLogApi.list(id)})
   const runtimeConfigApi=createRoleRuntimeConfigApi(async()=>{
@@ -840,7 +843,7 @@ export async function apply(ctx: Context): Promise<void> {
     const disposePanelInfo=ctx.slots.provideRoot({hooks:{panelInfo:layout.panelInfo}})
     const disposeService=ctx.reflect.provide('layout',layout)
     const runtime=requireI18n()
-    const LocalizedWorkbenchFrame=(props:ComponentProps<typeof WorkbenchFrame>)=>createElement(I18nProvider,{runtime},createElement(MarketCategoryProvider,{api:marketCategoryApi,openSettings:()=>{settingsNavigation.select('teloa-market-categories');requireActions().openDirectory()}},createElement(MarketLibraryProvider,{api:marketLibraryApi},createElement(MarketModuleCatalogProvider,{api:marketModuleCatalogApi},createElement(WorkbenchFrame,props)))))
+    const LocalizedWorkbenchFrame=(props:ComponentProps<typeof WorkbenchFrame>)=>createElement(I18nProvider,{runtime},createElement(MarketCategoryProvider,{api:marketCategoryApi,openSettings:()=>{settingsNavigation.select('teloa-market-categories');requireActions().openDirectory()}},createElement(ApplicationAccessProvider,{api:applicationAccessApi},createElement(MarketLibraryProvider,{api:marketLibraryApi},createElement(MarketModuleCatalogProvider,{api:marketModuleCatalogApi},createElement(WorkbenchFrame,props))))))
     const disposeRoot=ctx.slots.register({
       name:'root',
       children:{

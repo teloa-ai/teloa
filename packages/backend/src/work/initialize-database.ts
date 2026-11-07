@@ -1,3 +1,4 @@
+import {initializeApplicationAccess} from './application-access.ts'
 import {initializeTaskRunSourceFollowups} from './task-run-source-followups.ts'
 import {initializePreparedMaintenance} from './prepared-maintenance.ts'
 import {initializeTaskRunGoals} from './task-run-goals.ts'
@@ -146,6 +147,7 @@ export async function initializeTeloaDatabase(pool:Pool,options:{businessSqlSecr
  await initializeEmployeeApiWork(pool)
  // 市场与安装：技能安装表被行业技能引用与执行技能引用共用。
  await initializeMarketContents(pool)
+ await initializeApplicationAccess(pool)
  await initializeSkillInstallations(pool)
  await initializePluginInstallations(pool)
  await initializeGithubSources(pool)

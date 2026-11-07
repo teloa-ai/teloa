@@ -1,0 +1,11 @@
+.panel{display:grid;gap:1rem;min-width:0;border:1px solid var(--border-color, #45433f);border-radius:10px;padding:1rem;margin-block:1rem;overflow-wrap:anywhere}
+.panel header,.actions{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.panel h4,.panel p{margin:0}
+.panel fieldset{display:grid;gap:.75rem;min-width:0;border:1px solid var(--border-color, #45433f);border-radius:8px;padding:.8rem}
+.panel label{display:grid;gap:.3rem;min-width:0}
+.panel input:not([type=checkbox]),.panel select,.panel textarea{width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:.55rem;border:1px solid var(--border-color, #45433f);border-radius:6px;background:var(--background-secondary,transparent);color:inherit;font:inherit}
+.panel textarea{min-height:5rem;resize:vertical}
+.panel button{max-width:100%;white-space:normal;padding:.5rem .7rem;font:inherit}
+.panel .check{display:flex;align-items:flex-start;gap:.5rem}
+.muted{font-size:.9em;opacity:.75}
+.operation{display:grid;gap:.5rem;border-top:1px solid var(--border-color, #45433f);padding-top:.7rem}

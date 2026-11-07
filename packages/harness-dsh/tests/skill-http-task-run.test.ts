@@ -208,4 +208,10 @@ test('审查修复 R1：提示部件只列本人已勾选的技能；带图片�
  const content=sent[0]!.content
  assert.deepEqual(content.map(part=>part.type),['text','text','text','image'])
  assert.equal(content[0]!.text,'固定目标');assert.equal(content[1]!.text,await skillHttpRunHint(run,declared));assert.equal(content[2]!.text,runDateLine())
+ const catalog='固定应用目录：只允许查询测试连接'
+ ports.applicationHint=async value=>{assert.equal(value.id,run.id);return catalog}
+ await ports.send({...run,nativeRequestId:'native-application'},AbortSignal.timeout(5000),{taskId:'task',taskVersion:3,sessionId:'session',linkVersion:2,scope:'SOC'})
+ const withApplication=sent[1]!.content
+ assert.deepEqual(withApplication.map(part=>part.type),['text','text','text','text','image'])
+ assert.equal(withApplication[0]!.text,'固定目标');assert.equal(withApplication[1]!.text,await skillHttpRunHint(run,declared));assert.equal(withApplication[2]!.text,catalog);assert.equal(withApplication[3]!.text,runDateLine())
 })
