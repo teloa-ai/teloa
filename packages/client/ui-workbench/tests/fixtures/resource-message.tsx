@@ -15,9 +15,9 @@ const fixture:any={calls:[],opened:[],groups:[],pending:[],mode:'ready',released
 const pointers=ids.map((id,index)=>({seq:12+index,messageId:'message-'+(index+1),turn:1,at:stamp,references:[{id,version:1,metadata:{title:'历史资料'+(index+1),scopeIds:['general'],sourceId:'source',sourceVersion:'b'.repeat(64)}}]})).reverse()
 const body=(seq:number)=>({type:'event',event:{type:'user/message',seq,time:Date.parse(stamp),data:{id:'message-'+(seq-11),source:{kind:'user',rpcId:'original'},content:[{type:'text',text:'这是第'+(seq-11)+'条原消息\n[[teloa-resource:'+ids[seq-12]+'@1]]'}]}}})
 const owner=(account:number)=>{
- let entries:any[]=[]
+ let entries:any[]=[],phase='loading'
  const binding:any={sessionId:'original-session',eventSource:{getSnapshot:()=>({entries})},session:{sessionId:'original-session',loadThrough:async(seq:number)=>{fixture.calls.push(['loadThrough',account,seq]);if(fixture.mode==='delay')await new Promise(resolve=>fixture.pending.push(resolve));entries=[body(seq)]}}}
- return {refresh:async()=>fixture.calls.push(['refresh',account]),list:{getSnapshot:()=>({byId:{'original-session':{origin:'user'}}})},subagentAddress:()=>undefined,binding:()=>binding,using:async(id:string,_options:any,operation:any)=>{fixture.calls.push(['retain',account,id]);try{return await operation({sessionId:id,ready:Promise.resolve(binding)})}finally{fixture.released++}}} as any
+ return {refresh:async()=>{fixture.calls.push(['refresh',account]);phase='ready'},list:{getSnapshot:()=>({phase,byId:{'original-session':{origin:'user'}}})},subagentAddress:()=>undefined,binding:()=>binding,using:async(id:string,_options:any,operation:any)=>{fixture.calls.push(['retain',account,id]);try{return await operation({sessionId:id,ready:Promise.resolve(binding)})}finally{fixture.released++}}} as any
 }
 const owners=[owner(0),owner(1)]
 const sources=resources.map(row=>({id:row.sourceId,title:row.title,source:'本地验收资料',version:row.sourceVersion,bytes:1}))

@@ -9,10 +9,10 @@ const text='核对原资料\n'+encodeResourceReference(ref)
 const event={type:'user/message',seq:12,time:Date.parse(at),data:{id:messageId,source:{kind:'user',rpcId:'original-request'},content:[{type:'text',text}]}}
 const pointer={seq:12,messageId,turn:1,at,references:[ref]}
 function fixture(options:{missing?:boolean;wrongMessage?:boolean;wrongSession?:boolean;changedReference?:boolean}={}){
- let entries:readonly SessionEventLikeEntry[]=[]
+ let entries:readonly SessionEventLikeEntry[]=[],phase='loading'
  const feed={getSnapshot:()=>({entries}),replace:(next:readonly SessionEventLikeEntry[],_hasMore:boolean)=>{entries=next}},calls:string[]=[];let released=0
  const binding={sessionId:options.wrongSession?'another-session':id,eventSource:feed,session:{sessionId:id,loadThrough:async(seq:number)=>{calls.push('loadThrough:'+seq);feed.replace([{type:'event',event:{...event,data:{...event.data,...(options.wrongMessage?{id:'other-message'}:{}),...(options.changedReference?{content:[{type:'text',text:'changed '+encodeResourceReference({...ref,version:3})}]}:{})}}} as never],false)}}}
- const owner={refresh:async()=>{calls.push('refresh')},list:{getSnapshot:()=>({byId:{[id]:{origin:'user'}}})},subagentAddress:()=>undefined,binding:()=>binding,using:async(target:string,_options:unknown,operation:(reference:unknown)=>Promise<unknown>)=>{calls.push('retain:'+target);try{return await operation({sessionId:id,ready:Promise.resolve(binding)})}finally{released++;calls.push('release')}}} as unknown as ISessions
+ const owner={refresh:async()=>{calls.push('refresh');phase='ready'},list:{getSnapshot:()=>({phase,byId:{[id]:{origin:'user'}}})},subagentAddress:()=>undefined,binding:()=>binding,using:async(target:string,_options:unknown,operation:(reference:unknown)=>Promise<unknown>)=>{calls.push('retain:'+target);try{return await operation({sessionId:id,ready:Promise.resolve(binding)})}finally{released++;calls.push('release')}}} as unknown as ISessions
  let active=owner
  const history=async(sessionId:string,beforeSeq:number|undefined):Promise<ResourceHistoryPage>=>{calls.push('history:'+sessionId+':'+beforeSeq);return {sessionId,items:options.missing?[]:beforeSeq===undefined?[{...pointer,seq:20,messageId:'newer-message'}]:[pointer],nextBeforeSeq:options.missing||beforeSeq!==undefined?null:20}}
  return {api:createNativeResourceMessageApi(()=>active,history),owner,feed,calls,released:()=>released,replaceConnection:()=>{active={} as ISessions}}
