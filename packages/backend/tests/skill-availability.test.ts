@@ -1,8 +1,7 @@
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import type {PoolClient} from 'pg'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
@@ -21,7 +20,7 @@ let container:StartedPostgreSqlContainer,pool:Pool
 const at='2026-09-12T13:00:00.000Z',identity={id:randomUUID,now:()=>at},hash=(value:string)=>createHash('sha256').update(value).digest('hex')
 class Reader{owner='';values=new Map<string,SkillInstallSourceBundle>();async read(owner:string,input:SkillInstallSourceInput){if(owner!==this.owner)throw new WorkError('teloa/forbidden','owner');const value=this.values.get(JSON.stringify(input));if(!value)throw new WorkError('teloa/source-unavailable','missing');return structuredClone(value)}}
 class Files implements SkillInstallationFilesPort{async remove(){}lose=false;metadata:NativeSkillMetadata={name:'research-brief',description:'研究',modelInvocable:true,userInvocable:true,bodyHash:hash('正文')};async inspect(){return this.metadata}async publish(){if(this.lose){this.lose=false;throw new WorkError('teloa/storage-unavailable','lost')}}async verify(){}}
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeRoles(pool);await initializePlans(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool)},{timeout:180_000})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeRoles(pool);await initializePlans(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool)},{timeout:180_000})
 after(async()=>{await pool?.end();await container?.stop()})
 
 async function fixture(){

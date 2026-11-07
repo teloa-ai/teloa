@@ -1,8 +1,7 @@
 import test,{after,before,beforeEach} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError} from '@teloa/contract'
@@ -26,7 +25,7 @@ class Files implements SkillInstallationFilesPort{async remove(){}
 }
 const source=(contentId:string,version:string):SkillInstallSourceIdentity=>({kind:'atomic',contentId,contentHash:hash('content-'+version),resourceId:'research-brief',resourceVersion:version})
 function bundle(ownerId:string,fixed:SkillInstallSourceIdentity,version:string){const bytes=encoder.encode(`---\nname: research-brief\ndescription: 研究 ${version}\n---\n正文 ${version}`),file={path:'SKILL.md',hash:hash(bytes),bytes},bundleHash=hash(JSON.stringify([[file.path,file.hash]]));return {value:{ownerId,source:fixed,entryPath:'SKILL.md' as const,files:[file],bundleHash},metadata:{name:'research-brief',description:'研究 '+version,modelInvocable:true,userInvocable:true,bodyHash:hash('正文 '+version)}}}
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeSkillInstallations(pool)},{timeout:180_000})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeSkillInstallations(pool)},{timeout:180_000})
 beforeEach(async()=>{await pool.query('truncate teloa_skill_selection_requests,teloa_skill_install_maintenance_requests,teloa_skill_install_availability,teloa_skill_install_usages,teloa_skill_install_requests,teloa_skill_selections,teloa_skill_installations')})
 after(async()=>{await pool?.end();await container?.stop()})
 

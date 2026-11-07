@@ -97,7 +97,7 @@ export {TaskRunFlowService,initializeTaskRunFlows,readStoredTaskRunFlow} from '.
 export {readRunPlanContext,planContextNotice,planWorkContextNotice,type RunPlanContext} from './work/task-run-plan-context.ts'
 export {type PlanGroupReport} from './work/plan-group-report.ts'
 
-export {readRunSkills,type RunSkill,type ManagedRunSkill,type TaskRunSkillDatabase} from './work/task-run-skills.ts'
+export {readRunSkills,readRoleRunSkillBindings,type RunSkill,type ManagedRunSkill,type TaskRunSkillDatabase,type RoleRunSkillBinding} from './work/task-run-skills.ts'
 export {runContextMode,runContextNotice,runContextToolNames,runKnowledgeCatalog,runSkillCatalog,readRunKnowledgeSegment,loadRunSkill,searchRunKnowledge} from './work/task-run-context.ts'
 
 export {readRunKnowledge,type RunKnowledge} from './work/task-run-knowledge.ts'
@@ -131,7 +131,7 @@ export {IndustryRoleSource,type IndustryRoleSnapshot,type IndustryRoleTemplate} 
 export {IndustryRoleService,initializeIndustryRoles,type IndustryRoleKnowledge,type IndustryRoleDeclaration,type IndustryRoleOmittedKnowledge,type IndustryRoleInstance,type IndustryRolePage} from './work/industry-roles.ts'
 export {IndustryWorkSource,type IndustryWorkSkill,type IndustryWorkSnapshot} from './work/industry-work-source.ts'
 export {IndustryTaskService,initializeIndustryTasks,type IndustryTaskSource,type IndustryTaskRecord} from './work/industry-tasks.ts'
-export {readRoleIndustrySkillNames,resolveIndustryRunSkillBindings,type IndustryRunSkillBindings} from './work/industry-skill-bindings.ts'
+export {readRoleIndustrySkillNames,resolveRoleIndustryRunSkillBindings,resolveIndustryRunSkillBindings,type IndustryRunSkillBindings} from './work/industry-skill-bindings.ts'
 export {IndustryPlanSource,type IndustryPlanSnapshot} from './work/industry-plan-source.ts'
 export {BusinessDefinitionSourceReader,type BusinessDefinitionBundle,type BusinessDefinitionBundleVersioned,type BusinessObjectTypeRecordVersioned,type BusinessViewRecordVersioned} from './work/business-definition-source.ts'
 export {BusinessLedgerService,type BusinessLedgerActor,type BusinessLedgerInput,type BusinessLedgerOverride} from './work/business-view-compute.ts'

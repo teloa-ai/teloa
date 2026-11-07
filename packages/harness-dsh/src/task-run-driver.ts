@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
 import {taskInputWithoutMemory} from './task-memory-input.ts'
 import {verifiedAnalysisRun} from './task-run-analysis.ts'
-import type {TaskExecutionScope,TaskRun,TaskRunService,TaskRunSkillDatabase,TaskRunSubagent} from '@teloa/backend'
+import type {TaskExecutionScope,TaskRun,TaskRunService,TaskRunSkillDatabase,RoleRunSkillBinding,TaskRunSubagent} from '@teloa/backend'
 import type {SessionEvent} from '@deepseek-ai/dsh-session/types'
 import {WorkError,type RoleRuntimeConfig,type TaskRunModelPolicy,type WorkControl} from '@teloa/contract'
 import {observeTaskRun,isTaskRunReconcileEndReason,type TaskRunObservation} from './task-run-observation.ts'
@@ -110,7 +110,7 @@ export type TaskRunPorts={
  check:(run:Pick<TaskRun,'sessionId'>&{previousRun?:TaskRun}&Partial<Pick<TaskRun,'id'|'modelPolicy'|'permissionMode'|'taskId'|'taskVersion'|'linkVersion'|'agentPresetId'|'roleId'|'skills'|'knowledge'|'inputText'>>,signal:AbortSignal,target?:TaskExecutionScope)=>Promise<void>
  /** `roleScopes` 只在通用范围任务里把主体范围并上岗位自身范围；拿不到岗位时省略，退回任务范围。 */
  loadKnowledge?:(target:TaskExecutionScope,ids:readonly string[],signal:AbortSignal,roleScopes?:readonly string[],database?:TaskRunSkillDatabase)=>Promise<TaskRun['knowledge']>
- loadSkills?:(sessionId:string,names:readonly string[],signal:AbortSignal,database?:TaskRunSkillDatabase,industryInstallationIds?:readonly string[])=>Promise<TaskRun['skills']>
+ loadSkills?:(sessionId:string,names:readonly string[],signal:AbortSignal,database?:TaskRunSkillDatabase,industryInstallationIds?:readonly string[],roleSkillBindings?:readonly RoleRunSkillBinding[])=>Promise<TaskRun['skills']>
  send:(run:TaskRun,signal:AbortSignal,target:TaskExecutionScope)=>Promise<void>
  stop:(run:TaskRun,signal:AbortSignal)=>Promise<void>
  /** 收口前核对子级是否已结项；读口失败保持未结清，不妨碍先请求取消。 */

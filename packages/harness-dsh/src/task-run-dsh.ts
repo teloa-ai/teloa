@@ -13,7 +13,7 @@ import {assertSourceFollowupEvents,assertUnpublishedSourceFollowupEvents,inspect
 import {readTaskRunSourceFollowup} from '@teloa/contract'
 import {runContextMode,runContextNotice,runSkillCatalog,runKnowledgeCatalog,runContextToolNames} from '@teloa/backend'
 import {isDeepStrictEqual} from 'node:util'
-import {readRunKnowledge,readRunSkills,readRunPlanContext,planContextNotice,planWorkContextNotice,readArtifactRevisionContext,readRunGroupContinuation,groupContinuationNotice,currentGroupContinuationNotice,TaskRunPresetError} from '@teloa/backend'
+import {readRunKnowledge,readRunSkills,readRoleRunSkillBindings,readRunPlanContext,planContextNotice,planWorkContextNotice,readArtifactRevisionContext,readRunGroupContinuation,groupContinuationNotice,currentGroupContinuationNotice,TaskRunPresetError,type RoleRunSkillBinding} from '@teloa/backend'
 import {createHash} from 'node:crypto'
 import {resolveDshRoleSkills} from './role-skills-dsh.ts'
 import type {Context} from '@deepseek-ai/cordis'
@@ -468,10 +468,14 @@ export function dshTaskRunPorts(ctx:Context,owner:string,inspect:(sessionId:stri
   if(!loadExactManaged)throw new WorkError('teloa/skill-unavailable','受管技能精确版本执行能力未配置。')
   return readRunSkills(await loadExactManaged(sessionId,installationIds,signal,database))
  }
- const loadSkills=async(sessionId:string,names:readonly string[],signal:AbortSignal,database?:TaskRunSkillDatabase,industryInstallationIds:readonly string[]=[])=>{
-  const ordinary=names.length?await resolveDshRoleSkills(ctx,owner,sessionId,names,inspect,signal,resolveManaged,database,readManagedAvailability):[]
+ const loadSkills=async(sessionId:string,names:readonly string[],signal:AbortSignal,database?:TaskRunSkillDatabase,industryInstallationIds:readonly string[]=[],bindings:readonly RoleRunSkillBinding[]=[])=>{
+  const fixed=readRoleRunSkillBindings(bindings,names),byName=new Map(fixed.map(binding=>[binding.name,binding.installationId])),ordinaryNames=names.filter(name=>!byName.has(name))
+  const ordinary=ordinaryNames.length?await resolveDshRoleSkills(ctx,owner,sessionId,ordinaryNames,inspect,signal,resolveManaged,database,readManagedAvailability):[]
   signal.throwIfAborted()
-  return readRunSkills([...ordinary,...await exactManaged(sessionId,industryInstallationIds,signal,database)])
+  const ids=[...new Set([...fixed.map(binding=>binding.installationId),...industryInstallationIds])],managed=await exactManaged(sessionId,ids,signal,database),byId=new Map(managed.flatMap(skill=>skill.managed?[[skill.managed.installationId,skill] as const]:[])),ordinaryByName=new Map(ordinary.map(skill=>[skill.name,skill]))
+  if(managed.length!==ids.length||byId.size!==ids.length||ids.some(id=>!byId.has(id))||fixed.some(binding=>byId.get(binding.installationId)?.name!==binding.name))throw new WorkError('teloa/version-conflict','员工技能采用关系与实际安装不一致。')
+  const roleSkills=names.map(name=>byName.has(name)?byId.get(byName.get(name)!):ordinaryByName.get(name)),roleIds=new Set(fixed.map(binding=>binding.installationId))
+  return readRunSkills([...roleSkills,...industryInstallationIds.filter(id=>!roleIds.has(id)).map(id=>byId.get(id))])
  }
  const reloadSkills=async(run:Pick<TaskRun,'sessionId'|'skills'>,signal:AbortSignal)=>{
   const expected=readRunSkills(run.skills),ordinaryNames=expected.filter(skill=>!skill.managed).map(skill=>skill.name),installationIds=expected.flatMap(skill=>skill.managed?[skill.managed.installationId]:[])

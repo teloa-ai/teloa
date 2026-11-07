@@ -6,7 +6,7 @@ import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import type {RunBusinessContext} from '../src/work/task-run-business-context.ts'
-import {homedir} from 'node:os'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {join} from 'node:path'
 import {Pool} from './postgres-test-lifecycle.ts'
 import type {PoolClient} from 'pg'
@@ -29,7 +29,7 @@ import {RoleDelegationService} from '../src/work/role-delegations.ts'
 import {TaskAttentionService} from '../src/work/task-attention.ts'
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeGroupTasks(pool);await initializeGroupWorkInputs(pool);await initializeTaskRuns(pool);await initializeGroupRoutingDecisions(pool);await initializeGroupRoutingOutbox(pool)})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeGroupTasks(pool);await initializeGroupWorkInputs(pool);await initializeTaskRuns(pool);await initializeGroupRoutingDecisions(pool);await initializeGroupRoutingOutbox(pool)})
 after(async()=>{await pool?.end();await container?.stop()})
 async function fixture(scope='general',agentPresetId='security-analyst'){
  const owner=randomUUID(),role=await new RoleService(pool,identity).create(owner,{requestId:randomUUID(),fields:{name:'调查岗',kind:'employee',scopes:[scope],duty:'查证据并代拟',dataScope:'只读',executionScope:'代拟',skills:[],knowledge:[],responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]},runtimeConfig:{agentPresetId}}})

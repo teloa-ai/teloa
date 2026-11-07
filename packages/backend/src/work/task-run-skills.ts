@@ -2,6 +2,16 @@ import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {WorkError,promptFullTextMaxBytes,taskInput} from '@teloa/contract'
 export type TaskRunSkillDatabase=PoolClient
+/** 由服务端采用关系解析；模型和浏览器不能直接指定执行安装。 */
+export type RoleRunSkillBinding={name:string;installationId:string}
+export function readRoleRunSkillBindings(value:unknown,names:readonly string[]):RoleRunSkillBinding[]{
+ try{
+  if(!Array.isArray(value)||value.length>30)throw Error()
+  const rows=value.map(value=>{const row=taskInput(value,['name','installationId']);if(typeof row.name!=='string'||!names.includes(row.name)||!uuid(row.installationId))throw Error();return {name:row.name,installationId:row.installationId.toLowerCase()}})
+  if(new Set(rows.map(row=>row.name)).size!==rows.length||new Set(rows.map(row=>row.installationId)).size!==rows.length)throw Error()
+  return rows
+ }catch{throw new WorkError('teloa/storage-corrupt','员工技能采用关系与实际声明不一致。')}
+}
 export type ManagedRunSkillFile={path:string;hash:string;size:number}
 export type ManagedRunSkill={installationId:string;bundleHash:string;files:ManagedRunSkillFile[]}
 export type RunSkill={name:string;provider:string;source:string;description:string;content:string;sha256:string;resourceBase?:{kind:'directory';path:string}|{kind:'url';url:string}|{kind:'opaque';description:string};managed?:ManagedRunSkill}

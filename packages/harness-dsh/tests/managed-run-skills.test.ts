@@ -12,7 +12,8 @@ import type {FileSystem} from '@deepseek-ai/dsh-fs'
 import type {SkillInstallSourceBundle,SkillInstallation,TaskRunSkillDatabase} from '@teloa/backend'
 import {ManagedSkillFiles} from '../src/managed-skill-files.ts'
 import {inspectNativeSkillDirectory,registerManagedSkills} from '../src/managed-skills-native.ts'
-import {createManagedRunSkillResolver,createManagedRunSkillVerifier} from '../src/managed-run-skills.ts'
+import {createManagedRunSkillResolver,createManagedRunSkillVerifier,resolveManagedRunSkillsByInstallation} from '../src/managed-run-skills.ts'
+import {dshTaskRunPorts} from '../src/task-run-dsh.ts'
 import {resolveDshRoleSkills} from '../src/role-skills-dsh.ts'
 
 const hostRequire=createRequire(import.meta.resolve('@deepseek-ai/dsh/package.json'))
@@ -64,6 +65,34 @@ test('真实会话获胜的受管 provider 固定安装身份并逐文件复验�
  assert.deepEqual(f.calls.get,[[id,f.database]]);assert.deepEqual(f.calls.read,[[{kind:'atomic',contentId:fixedSource.contentId},f.database]]);assert.equal(f.calls.verify,1)
  await writeFile(join(f.managedRoot,id,'references/source.txt'),'附件被改动')
  await assert.rejects(resolveDshRoleSkills(f.host,'owner','session',['managed-review'],async()=>({ownerId:'owner',sessionId:'session',status:'ready'}),signal,f.resolver),{code:'teloa/storage-corrupt'})
+})
+
+test('普通员工采用两个真实同名安装时各读自己的文件，不被全局 runtime 同名技能覆盖',async t=>{
+ const f=await setup(t),signal=new AbortController().signal,nextId='32345678-1234-4234-8234-123456789012'
+ const source={...fixedSource,contentId:'42345678-1234-4234-8234-123456789012',contentHash:'b'.repeat(64),resourceVersion:'2.0.0'}
+ const nextFiles=f.bundle.files.map(file=>{const bytes=new TextEncoder().encode(new TextDecoder().decode(file.bytes)+'\n新版内容');return {...file,bytes,hash:sha(bytes)}})
+ const nextBundle:SkillInstallSourceBundle={...f.bundle,source,files:nextFiles,bundleHash:sha(JSON.stringify(nextFiles.map(file=>[file.path,file.hash])))},native=await f.files.inspect(nextBundle)
+ const next:SkillInstallation={...f.installation,id:nextId,source,bundleHash:nextBundle.bundleHash,native}
+ await f.files.publish(nextId,nextBundle,native)
+ const remove=f.ctx.skills.register({name:'managed-review',description:'同名全局方法',source:'runtime',content:'不应采用的正文'});t.after(remove)
+ assert.equal((await f.ctx.skills.get('managed-review',{cwd:f.temporary}))?.content,'不应采用的正文')
+ const installations=new Map([[id,f.installation],[nextId,next]]),bundles=new Map([[fixedSource.contentId,f.bundle],[source.contentId,nextBundle]]),connections:unknown[]=[]
+ const exact=async(_session:string,ids:readonly string[],currentSignal:AbortSignal,database?:TaskRunSkillDatabase)=>resolveManagedRunSkillsByInstallation('owner',{ctx:f.ctx,session:f.agent.session} as Parameters<typeof resolveManagedRunSkillsByInstallation>[1],ids,currentSignal,{
+  managedFiles:f.files,
+  getInstallation:async(installationId,db)=>{connections.push(db);return installations.get(installationId)!},
+  readSource:async(input,db)=>{connections.push(db);assert.equal(input.kind,'atomic');return bundles.get((input as {contentId:string}).contentId)!},
+ },database)
+ const ports=dshTaskRunPorts(f.host,'owner',async()=>({ownerId:'owner',sessionId:'session',status:'ready'}),undefined,undefined,undefined,undefined,exact)
+ const load=(installationId:string)=>ports.loadSkills!('session',['managed-review'],signal,f.database,[],[{name:'managed-review',installationId}])
+ const old=await load(id),current=await load(nextId)
+ assert.equal(old[0]?.sha256,f.installation.native.bodyHash);assert.equal(current[0]?.sha256,next.native.bodyHash)
+ assert.notEqual(old[0]?.content,current[0]?.content)
+ assert.deepEqual(old[0]?.resourceBase,{kind:'directory',path:join(f.managedRoot,id)})
+ assert.deepEqual(current[0]?.resourceBase,{kind:'directory',path:join(f.managedRoot,nextId)})
+ assert.deepEqual(connections,[f.database,f.database,f.database,f.database])
+ await writeFile(join(f.managedRoot,nextId,'references/source.txt'),'损坏新版附件')
+ assert.deepEqual(await load(id),old,'另一安装的文件变化不影响旧版本')
+ await assert.rejects(load(nextId),{code:'teloa/storage-corrupt'})
 })
 
 test('只有完整受管原生身份可附加 managed，provider 声称受管时禁止缺失身份降级',async t=>{

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {WorkError,type DigitalRole,type TaskRunModelPolicy} from '@teloa/contract'
-import type {TaskExecutionScope,TaskRunService,TaskRunSkillDatabase} from '@teloa/backend'
+import type {TaskExecutionScope,TaskRunService,TaskRunSkillDatabase,RoleRunSkillBinding} from '@teloa/backend'
 import {TaskRunPresetError,TaskRunService as RuntimeTaskRunService} from '@teloa/backend'
 import {TaskRunService as StrictTaskRunService} from '@teloa/backend'
 import {createTaskRunHandler} from '../src/task-runs.ts'
@@ -82,6 +82,18 @@ test('准备执行以服务端任务关联读取知识，Skill 复验沿用 prep
  assert.deepEqual(checks,[undefined])
  assert.deepEqual(skillLoads,[database])
  assert.deepEqual(loads,[[target,['knowledge']]])
+})
+
+test('员工采用关系从服务端准备事务传到技能加载器，客户端不能指定安装',async()=>{
+ const role={skills:['review'],knowledge:[]} as unknown as DigitalRole,database={} as TaskRunSkillDatabase
+ const bindings:RoleRunSkillBinding[]=[{name:'review',installationId:'12345678-1234-4234-8234-123456789012'}],industry=['22345678-1234-4234-8234-123456789012'],loads:unknown[]=[]
+ const service={prepare:async(_owner:string,_payload:unknown,checkSession:Parameters<TaskRunService['prepare']>[2])=>{await checkSession!('session',role,database,industry,undefined,bindings);return {state:'prepared'}}} as unknown as TaskRunService
+ const handler=createTaskRunHandler('local-owner',async()=>ordinary(service),{check:async()=>{},loadSkills:async(session,names,_signal,db,industryIds,actualBindings)=>{loads.push({session,names,db,industryIds,bindings:actualBindings});return []},send:async()=>{},stop:async()=>{},events:async()=>[]}),signal=new AbortController().signal
+ const input={requestId:'request',taskId:'task',expectedTaskVersion:3,roleId:'role',expectedRoleVersion:2,sessionId:'session',expectedLinkVersion:2}
+ await assert.rejects(handler('task-runs/prepare',{...input,roleSkillBindings:bindings},signal),{code:'teloa/invalid-input'})
+ assert.deepEqual(loads,[])
+ await handler('task-runs/prepare',input,signal)
+ assert.deepEqual(loads,[{session:'session',names:role.skills,db:database,industryIds:industry,bindings}])
 })
 
 test('准备执行把岗位自身范围一并交给知识读口，通用范围任务据此读岗位声明的资料',async()=>{

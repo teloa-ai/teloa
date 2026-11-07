@@ -1,14 +1,14 @@
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError,type IndustryModelDependency,type IndustryModelPhase,type IndustryModelProbe} from '@teloa/contract'
 import {MarketContentStore,initializeMarketContents} from '../src/market/content-store.ts'
 import {IndustryLoadService,initializeIndustryLoads} from '../src/work/industry-loads.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
+import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {IndustryRoleService,initializeIndustryRoles} from '../src/work/industry-roles.ts'
 import {RoleLifecycleService,initializeRoleLifecycle} from '../src/work/role-lifecycle.ts'
@@ -22,10 +22,11 @@ import {IndustryPlanService,initializeIndustryPlans} from '../src/work/industry-
 import {PlanOccurrenceService,initializePlanOccurrences} from '../src/work/plan-occurrences.ts'
 import {ObjectConversationService,initializeObjectConversations} from '../src/work/object-conversations.ts'
 import {TaskRunService,initializeTaskRuns} from '../src/work/task-runs.ts'
-import {readRoleIndustrySkillNames,resolveIndustryRunSkillBindings} from '../src/work/industry-skill-bindings.ts'
+import {readRoleIndustrySkillNames,resolveRoleIndustryRunSkillBindings,resolveIndustryRunSkillBindings} from '../src/work/industry-skill-bindings.ts'
 import {SkillInstallationService,type NativeSkillMetadata,type SkillInstallation,type SkillInstallationFilesPort} from '../src/market/skill-installations.ts'
 import {SkillInstallSource,type SkillInstallSourceBundle,type SkillInstallSourceIdentity,type SkillInstallSourceInput} from '../src/market/skill-install-source.ts'
 import {SkillSelectionService} from '../src/market/skill-selection-changes.ts'
+import {SkillAvailabilityService} from '../src/market/skill-availability.ts'
 import type {RunSkill} from '../src/work/task-run-skills.ts'
 import {initializeCollaboration} from '../src/work/collaboration.ts'
 import {initializeGroupAgentGrants} from '../src/work/group-agent-grants.ts'
@@ -35,8 +36,7 @@ const encoder=new TextEncoder(),hash=(value:string|Uint8Array)=>createHash('sha2
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
 
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeMarketContents(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeIndustryLoads(pool);await initializeIndustryRoles(pool);await initializeRoleLifecycle(pool);await initializeIndustryTasks(pool);await initializePlans(pool);await initializeIndustryPlans(pool);await initializePlanOccurrences(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool)
@@ -44,10 +44,10 @@ before(async()=>{
 after(async()=>{await pool?.end();await container?.stop()})
 
 type Fixture=Awaited<ReturnType<typeof fixture>>
-async function fixture(options:{publicSkill?:boolean;modelDependencies?:IndustryModelDependency[]}={}){
- const owner=randomUUID(),market=new MarketContentStore(pool,identity)
+async function fixture(options:{publicSkill?:boolean;modelDependencies?:IndustryModelDependency[];owner?:string;domain?:string;roleSkills?:string[]}={}){
+ const owner=options.owner??randomUUID(),domain=options.domain??'general',market=new MarketContentStore(pool,identity)
  const atomic=options.publicSkill?await market.import({ownerId:owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'公共研究简报'},metadata:{id:'research-brief',title:'研究简报',version:'1.0.0',categories:[]},files:[{path:'SKILL.md',bytes:encoder.encode('---\nname: research-brief\ndescription: 形成研究简报\n---\n固定方法')}]}):undefined
- const manifest={format:options.modelDependencies?'teloa.business-package/v3':'teloa.business-package/v2',id:'research',title:'研究工作',version:'1.0.0',domain:'general',description:'研究工作',resources:[
+ const manifest={format:options.modelDependencies?'teloa.business-package/v3':'teloa.business-package/v2',id:'research-'+domain,title:'研究工作',version:'1.0.0',domain,description:'研究工作',resources:[
   {id:'work',kind:'work-template',title:'资料核对',version:'1.0.0',required:true,source:{kind:'local',path:'work.json'}},
   {id:'daily',kind:'plan',title:'每日核对',version:'1.0.0',required:true,source:{kind:'local',path:'plan.json'}},
   {id:'analyst',kind:'role',title:'分析岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},
@@ -57,7 +57,7 @@ async function fixture(options:{publicSkill?:boolean;modelDependencies?:Industry
   {kind:'role-work',from:'analyst',to:'daily'},
   {kind:'role-skill',from:'analyst',to:'brief'},
  ],entrypoints:['work']}
- const work={format:'teloa.work-template/v1',id:'work',title:'资料核对',version:'1.0.0',domain:'general',description:'逐项核对资料',requirements:['资料'],output:'研究简报',skills:[{id:'brief',title:'简报',version:'1.0.0'}]}
+ const work={format:'teloa.work-template/v1',id:'work',title:'资料核对',version:'1.0.0',domain,description:'逐项核对资料',requirements:['资料'],output:'研究简报',skills:[{id:'brief',title:'简报',version:'1.0.0'}]}
  const files=[
   {path:'teloa.json',bytes:encoder.encode(JSON.stringify(manifest))},
   {path:'work.json',bytes:encoder.encode(JSON.stringify(work))},
@@ -66,9 +66,12 @@ async function fixture(options:{publicSkill?:boolean;modelDependencies?:Industry
   {path:'skills/brief/SKILL.md',bytes:encoder.encode('---\nname: research-brief\ndescription: 形成研究简报\n---\n固定方法')},
  ]
  const saved=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'研究工作'},manifestPath:'teloa.json',files:options.publicSkill?files.filter(file=>!file.path.startsWith('skills/')):files,references:atomic?[{resourceId:'brief',sourceContentId:atomic.content.id,sourceItemId:'atomic-'+atomic.content.hash,sourceResourceId:'research-brief',sourceHash:atomic.content.hash}]:[]})
- const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),load=await loads.create(owner,{requestId:randomUUID(),contentId:saved.content.id,contentHash:saved.content.hash,target:{kind:'new',spaceId:randomUUID(),name:'研究空间'}})
+ const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),load=await loads.create(owner,{requestId:randomUUID(),contentId:saved.content.id,contentHash:saved.content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
  const roleItem=load.items.find(item=>item.localId==='analyst')!,skillItem=load.items.find(item=>item.localId==='brief')!,workItem=load.items.find(item=>item.localId==='work')!,planItem=load.items.find(item=>item.localId==='daily')!
- const roles=new RoleService(pool,identity),industryRoles=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('没有知识依赖')}},roles),createdRole=await industryRoles.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:roleItem.instanceId}),role=(await new RoleLifecycleService(pool,identity).change(owner,{roleId:createdRole.role!.id,expectedVersion:createdRole.role!.version,action:'resume',reason:'执行测试'})).role
+ const roles=new RoleService(pool,identity),industryRoles=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('没有知识依赖')}},roles),createdRole=await industryRoles.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:roleItem.instanceId})
+ let configured=createdRole.role!
+ if(options.roleSkills){const {id,ownerId,state,version,createdAt,updatedAt,...fields}=configured;configured=await roles.edit(owner,{roleId:id,expectedVersion:version,fields:{...fields,skills:options.roleSkills}})}
+ const role=(await new RoleLifecycleService(pool,identity).change(owner,{roleId:configured.id,expectedVersion:configured.version,action:'resume',reason:'执行测试'})).role
  const workSource=new IndustryWorkSource(market,loads),tasks=new TaskService(pool,identity),industryTasks=new IndustryTaskService(pool,identity,workSource,tasks),plans=new PlanService(pool,identity,market),industryPlans=new IndustryPlanService(pool,identity,new IndustryPlanSource(market,loads,workSource),plans)
  return {owner,market,load,loads,role,skillItem,workItem,planItem,tasks,industryTasks,plans,industryPlans}
 }
@@ -108,11 +111,88 @@ async function switchVersion(owner:string,current:SkillInstallation,target:Skill
 async function directTask(f:Fixture){return f.industryTasks.create(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:f.workItem.instanceId,goal:'核对资料',inputs:['当天资料'],assignee:{roleId:f.role.id,expectedVersion:f.role.version}})}
 async function resolve(owner:string,taskId:string,roleId:string){const db=await pool.connect();try{return await resolveIndustryRunSkillBindings(db,owner,taskId,roleId)}finally{db.release()}}
 async function prepare(f:Fixture,taskId:string,skills:Map<string,RunSkill>,models?:IndustryModelProbe){
+ const {service,command}=await preparation(f,taskId,models)
+ return service.prepare(f.owner,command,async(_session,_role,_db,installationIds=[],_previous,bindings=[])=>[...new Set([...bindings.map(binding=>binding.installationId),...installationIds])].map(id=>skills.get(id)!),undefined,undefined,async()=> 'default-agent')
+}
+async function preparation(f:Fixture,taskId:string,models?:IndustryModelProbe){
  const sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,sessionId,ownerId:f.owner,status:'ready'})
  await new ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:taskId,expectedObjectVersion:1,sessionId,expectedLinkVersion:0,action:'link'})
- const service=new TaskRunService(pool,identity,inspect,{allowedTools:[],industryContext:f.industryTasks.executionContextInTransaction.bind(f.industryTasks),industrySkills:(db,owner,task,role)=>resolveIndustryRunSkillBindings(db,owner,task,role,models)})
- return service.prepare(f.owner,{requestId:randomUUID(),taskId,expectedTaskVersion:1,roleId:f.role.id,expectedRoleVersion:f.role.version,sessionId,expectedLinkVersion:1},async(_session,_role,_db,installationIds=[])=>installationIds.map(id=>skills.get(id)!))
+ const service=new TaskRunService(pool,identity,inspect,{allowedTools:[],industryContext:f.industryTasks.executionContextInTransaction.bind(f.industryTasks),industrySkills:(db,owner,task,role)=>resolveIndustryRunSkillBindings(db,owner,task,role,models),roleSkillBindings:(db,owner,scope,role,names)=>resolveRoleIndustryRunSkillBindings(db,owner,scope,role,names,models)})
+ return {service,command:{requestId:randomUUID(),taskId,expectedTaskVersion:1,roleId:f.role.id,expectedRoleVersion:f.role.version,sessionId,expectedLinkVersion:1}}
 }
+async function ordinaryTask(f:Fixture){return f.tasks.create(f.owner,{requestId:randomUUID(),fields:{title:'普通资料核对',goal:'整理资料',scope:f.load.scope},assignee:{roleId:f.role.id,expectedVersion:f.role.version}})}
+async function roleBindings(f:Fixture,options:{owner?:string;scope?:string;roleId?:string;names?:string[];models?:IndustryModelProbe}={}){
+ const db=await pool.connect()
+ try{return await resolveRoleIndustryRunSkillBindings(db,options.owner??f.owner,options.scope??f.load.scope,options.roleId??f.role.id,options.names??f.role.skills,options.models)}finally{db.release()}
+}
+
+test('普通员工任务采用当前团队已准备的技能版本，不随全局同名选择变化',async()=>{
+ const f=await fixture({roleSkills:['research-brief']}),installed=await installVersions(f),task=await ordinaryTask(f)
+ await switchVersion(f.owner,installed.old,installed.target,[])
+ assert.equal((await pool.query('select count(*)::int n from teloa_industry_task_sources where task_id=$1',[task.id])).rows[0].n,0)
+ assert.equal(await resolve(f.owner,task.id,f.role.id),undefined)
+ assert.deepEqual(await roleBindings(f),[{name:'research-brief',installationId:installed.old.id}])
+ const run=await prepare(f,task.id,installed.skills)
+ assert.deepEqual(run.skills.map(skill=>skill.managed?.installationId),[installed.old.id])
+ assert.deepEqual(run.allowedTools,[],'版本采用不附带任何工具授权')
+ assert.deepEqual((await pool.query('select installation_id from teloa_task_run_skill_refs where run_id=$1',[run.id])).rows.map(row=>row.installation_id),[installed.old.id])
+})
+
+test('同一用户的两个团队可采用同名技能的不同版本，切换后旧 Run 仍固定原安装',async()=>{
+ const first=await fixture({domain:'SOC',roleSkills:['research-brief']}),a=await installVersions(first)
+ const second=await fixture({owner:first.owner,domain:'AppSec',roleSkills:['research-brief']}),b=await installVersions(second)
+ assert.equal(first.load.space.id,second.load.space.id,'两个业务域属于同一个个人工作空间')
+ await switchVersion(first.owner,a.old,a.target,[b.usage])
+ assert.deepEqual(await roleBindings(first),[{name:'research-brief',installationId:a.old.id}])
+ assert.deepEqual(await roleBindings(second),[{name:'research-brief',installationId:a.target.id}])
+ const firstTask=await ordinaryTask(first),secondTask=await ordinaryTask(second),old=await preparation(second,secondTask.id)
+ const run=await old.service.prepare(second.owner,old.command,async(_session,_role,_db,industry,_previous,bindings)=>{assert.equal(industry,undefined);return bindings!.map(binding=>a.skills.get(binding.installationId)!)},undefined,undefined,async()=> 'default-agent')
+ assert.equal((await prepare(first,firstTask.id,a.skills)).skills[0]?.managed?.installationId,a.old.id)
+ await switchVersion(first.owner,a.target,a.old,[b.usage])
+ assert.equal((await prepare(second,(await ordinaryTask(second)).id,a.skills)).skills[0]?.managed?.installationId,a.old.id)
+ const claimed=await old.service.claim(second.owner,{runId:run.id})
+ assert.equal(claimed.dispatch,true)
+ assert.equal(claimed.run.skills[0]?.managed?.installationId,a.target.id)
+ assert.equal((await pool.query('select installation_id from teloa_task_run_skill_refs where run_id=$1',[run.id])).rows[0].installation_id,a.target.id)
+})
+
+test('采用解析只读取本人、实际员工、实际任务业务域和已声明技能的关系',async()=>{
+ const f=await fixture({domain:'SOC',roleSkills:['research-brief']}),installed=await installVersions(f)
+ assert.deepEqual(await roleBindings(f,{owner:randomUUID()}),[])
+ assert.deepEqual(await roleBindings(f,{roleId:randomUUID()}),[])
+ assert.deepEqual(await roleBindings(f,{scope:'AppSec'}),[])
+ assert.deepEqual(await roleBindings(f,{names:['unrelated']}),[])
+ assert.deepEqual(await roleBindings(f,{names:[]}),[])
+ assert.deepEqual(await roleBindings(f),[{name:'research-brief',installationId:installed.old.id}])
+ await pool.query('update teloa_industry_loads set relations=$2 where id=$1',[f.load.id,JSON.stringify(f.load.relations.filter(link=>link.kind!=='role-skill'))])
+ assert.deepEqual(await roleBindings(f),[],'不能从包内存在同名技能推导员工采用关系')
+ await pool.query("update teloa_industry_loads set relations=$2,status='unloaded' where id=$1",[f.load.id,JSON.stringify(f.load.relations)])
+ assert.deepEqual(await roleBindings(f),[],'已卸载团队不再提供采用关系')
+})
+
+test('员工采用的安装已停用时阻止普通任务准备，不回退到仍启用的全局新版',async()=>{
+ const f=await fixture({roleSkills:['research-brief']}),installed=await installVersions(f),task=await ordinaryTask(f)
+ await switchVersion(f.owner,installed.old,installed.target,[])
+ const availability=new SkillAvailabilityService(pool,identity),preview=await availability.preview(f.owner,{installationId:installed.old.id})
+ await availability.change(f.owner,{requestId:randomUUID(),installationId:installed.old.id,expectedVersion:preview.availability.version,expectedBundleHash:installed.old.bundleHash,expectedImpactDigest:preview.impactDigest,action:'disable'})
+ await assert.rejects(roleBindings(f),{code:'teloa/conflict'})
+ await assert.rejects(prepare(f,task.id,installed.skills),{code:'teloa/conflict'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_task_runs where owner_id=$1',[f.owner])).rows[0].n,0)
+})
+
+test('宿主忽略团队固定安装或采用关系摘要损坏时，不能保存普通员工执行',async()=>{
+ const f=await fixture({roleSkills:['research-brief']}),installed=await installVersions(f),task=await ordinaryTask(f),prepared=await preparation(f,task.id)
+ await assert.rejects(prepared.service.prepare(f.owner,prepared.command,async()=>[installed.skills.get(installed.target.id)!]),{code:'teloa/conflict'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_task_runs where owner_id=$1',[f.owner])).rows[0].n,0)
+ await pool.query('update teloa_skill_install_usages set usage_hash=$2 where owner_id=$1',[f.owner,hash('invalid-usage')])
+ await assert.rejects(roleBindings(f),{code:'teloa/storage-corrupt'})
+})
+
+test('岗位声明和行业工作同时引用同一安装，只保存一份技能与运行引用',async()=>{
+ const f=await fixture({roleSkills:['research-brief']}),installed=await installVersions(f),task=await directTask(f),run=await prepare(f,task.task.id,installed.skills)
+ assert.deepEqual(run.skills.map(skill=>skill.managed?.installationId),[installed.old.id])
+ assert.equal((await pool.query('select count(*)::int n from teloa_task_run_skill_refs where run_id=$1',[run.id])).rows[0].n,1)
+})
 
 test('全局已切新版但行业未迁移时，解析和新执行仍固定行业旧版本',async()=>{
  const f=await fixture(),installed=await installVersions(f),task=await directTask(f)
@@ -152,7 +232,7 @@ test('行业计划 occurrence 任务按计划岗位关系解析同一精确安�
 
 test('公共 Skill 独立调用不继承模型条件，但声明必需模型的方案 Run 按当前加载阻断',async()=>{
  const dependency:IndustryModelDependency={catalogId:'teloa.model.sensevoice',version:'1.0.0',usage:'speech-to-text',required:true}
- const f=await fixture({publicSkill:true,modelDependencies:[dependency]})
+ const f=await fixture({publicSkill:true,modelDependencies:[dependency],roleSkills:['research-brief']})
  let phase:IndustryModelPhase='disabled',probes=0
  const probe:IndustryModelProbe=async model=>{assert.deepEqual(model,dependency);probes++;return phase}
  const reader=new SkillInstallSource(f.market,f.loads,probe),source:SkillInstallSourceInput={kind:'industry',loadId:f.load.id,itemInstanceId:f.skillItem.instanceId},bundle=await reader.read(f.owner,source)
@@ -165,8 +245,10 @@ test('公共 Skill 独立调用不继承模型条件，但声明必需模型的�
  const task=await directTask(f),db=await pool.connect()
  try{
   await assert.rejects(resolveIndustryRunSkillBindings(db,f.owner,task.task.id,f.role.id,probe),{code:'teloa/dependency-unavailable'})
+  await assert.rejects(roleBindings(f,{models:probe}),{code:'teloa/dependency-unavailable'})
   phase='ready'
   assert.deepEqual(await resolveIndustryRunSkillBindings(db,f.owner,task.task.id,f.role.id,probe),{installationIds:[installation.id]})
+  assert.deepEqual(await roleBindings(f,{models:probe}),[{name:'research-brief',installationId:installation.id}])
  }finally{db.release()}
  phase='disabled'
  await assert.rejects(prepare(f,task.task.id,new Map(),probe),{code:'teloa/dependency-unavailable'})

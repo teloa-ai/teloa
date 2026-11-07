@@ -1,8 +1,43 @@
 import type {PoolClient} from 'pg'
-import {WorkError,isRecord,industryResourceModelDependencies,assertIndustryModelsReady,type IndustryModelProbe} from '@teloa/contract'
+import {WorkError,isRecord,isBusinessScopeKey,industryResourceModelDependencies,assertIndustryModelsReady,type IndustryModelProbe} from '@teloa/contract'
 import {readEnabledIndustrySkillUsage} from '../market/skill-installations.ts'
+import type {RoleRunSkillBinding} from './task-run-skills.ts'
 
 export type IndustryRunSkillBindings={installationIds:string[]}
+
+/** 普通交办同样沿真实员工、任务业务域和 role-skill 关系读取已准备的采用版本。不会给员工添加技能名。 */
+export async function resolveRoleIndustryRunSkillBindings(db:PoolClient,ownerId:string,scope:string,roleId:string,names:readonly string[],models?:IndustryModelProbe):Promise<RoleRunSkillBinding[]>{
+ if(!ownerId||!isBusinessScopeKey(scope)||!uuid(roleId)||names.length>30||new Set(names).size!==names.length||names.some(name=>!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)))throw corrupt()
+ if(!names.length)return []
+ const rows=(await db.query(`select l.id as load_id,l.relations,l.source_snapshot,r.item_instance_id as role_item,
+  i.instance_id,i.local_id,i.title,i.version,i.status,u.installation_id,s.native_name
+  from teloa_industry_role_instances r join teloa_industry_loads l on l.owner_id=r.owner_id and l.id=r.load_id
+  join teloa_industry_load_items i on i.load_id=l.id and i.kind='skill'
+  left join teloa_skill_install_usages u on u.owner_id=l.owner_id and u.load_id=l.id and u.item_instance_id=i.instance_id
+  left join teloa_skill_installations s on s.owner_id=u.owner_id and s.id=u.installation_id
+  where r.owner_id=$1 and r.role_id=$2 and l.scope=$3 and l.status='active' and r.phase in ('prepared','needs-recovery')
+  order by l.id,i.instance_id limit 1001 for share of l,r,i`,[ownerId,roleId,scope])).rows
+ if(rows.length>1000)throw new WorkError('teloa/conflict','员工技能采用关系超过本次核对上限。')
+ const selected=new Map<string,string>()
+ for(const row of rows){
+  if(!uuid(row.load_id)||!uuid(row.role_item)||!uuid(row.instance_id)||!Array.isArray(row.relations))throw corrupt()
+  if(!(row.relations as unknown[]).map(relation).some(link=>link.kind==='role-skill'&&link.from===row.role_item&&link.to===row.instance_id))continue
+  if(row.installation_id!==null&&(!uuid(row.installation_id)||typeof row.native_name!=='string'))throw corrupt()
+  if(!names.includes(row.native_name))continue
+  if(row.status!=='pending-adapter')throw new WorkError('teloa/dependency-unavailable','员工技能采用项尚未就绪。')
+  const snapshot=row.source_snapshot
+  if(!isRecord(snapshot)||!Array.isArray(snapshot.resources))throw corrupt()
+  const resource=snapshot.resources.find(value=>isRecord(value)&&value.localId===row.local_id)
+  if(!isRecord(resource)||resource.kind!=='skill'||resource.version!==row.version||resource.title!==row.title)throw corrupt()
+  await assertIndustryModelsReady(industryResourceModelDependencies(resource.kind,resource.modelDependencies).modelDependencies,models)
+  const installation=await readEnabledIndustrySkillUsage(db,ownerId,row.load_id,row.instance_id)
+  if(!installation||installation.id!==row.installation_id||installation.native.name!==row.native_name)throw corrupt()
+  const previous=selected.get(installation.native.name)
+  if(previous&&previous!==installation.id)throw new WorkError('teloa/conflict','当前员工在此业务采用了同名技能的不同版本，请明确采用关系后再执行。')
+  selected.set(installation.native.name,installation.id)
+ }
+ return names.flatMap(name=>{const installationId=selected.get(name);return installationId?[{name,installationId}]:[]})
+}
 
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const stableId=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(value)
