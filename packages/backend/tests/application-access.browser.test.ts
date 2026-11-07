@@ -74,7 +74,15 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
   remote.accounts.set(secret,{tools:[applicationMcpTool()]});await refresh();await panel.getByRole('checkbox',{name:/search_logs/}).waitFor();assert.equal((await grants.get(owner,{roleId:employees[1]!.id})).grant,null)
  }
  await panel.getByLabel('使用主体',{exact:true}).selectOption(employees[1]!.id);assert.equal(await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).isChecked(),false)
+ await panel.getByLabel('使用主体',{exact:true}).selectOption('owner');await panel.getByText('本人普通对话使用这里绑定的账号和已选操作。',{exact:false}).waitFor()
+ await panel.getByLabel('采用账号',{exact:true}).selectOption({label:'团队共享身份 · team-account'});await panel.getByRole('button',{name:'保存身份绑定',exact:true}).click()
+ if(mcp){await panel.getByText('尚未发现当前身份的工具目录。',{exact:true}).waitFor();await panel.getByRole('button',{name:'发现或刷新此身份的工具',exact:true}).click()}
+ await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).check();await panel.getByLabel('执行确认',{exact:true}).selectOption('never')
+ await Promise.all([page.waitForResponse((response:any)=>response.url().endsWith('/rpc')&&response.request().postDataJSON()?.endpoint==='applications/permissions'),panel.getByRole('button',{name:'保存操作授权',exact:true}).click()])
+ assert.equal((await app.list(owner,{})).ownerPermissions.length,1);assert.equal((await grants.get(owner,{roleId:employees[1]!.id})).grant,null)
+ const caller=await app.prepareConversation(owner,{sessionId:randomUUID(),conversation:{messageId:randomUUID(),seq:1,contextFingerprint:'a'.repeat(64)}})
+ assert.match(JSON.stringify(await app.describeConversation(owner,caller,{})),/"state":"ready"/)
  for(const width of [320,390,1100]){await page.setViewportSize({width,height:1000});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'布局不横向溢出：'+width)}
  assert.ok(!await page.evaluate((secret:string)=>JSON.stringify(localStorage).includes(secret)||JSON.stringify(sessionStorage).includes(secret)||document.body.innerText.includes(secret),secret));assert.deepEqual(errors,[])
- await page.setViewportSize({width:390,height:1000});await panel.getByRole('group',{name:'身份绑定与操作授权'}).scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-application-mcp-acceptance.png':'/tmp/teloa-application-access-acceptance.png'})
+ await page.setViewportSize({width:390,height:1000});await panel.getByRole('group',{name:'身份绑定与操作授权'}).scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-owner-application-mcp-acceptance.png':'/tmp/teloa-owner-application-http-acceptance.png'})
 })

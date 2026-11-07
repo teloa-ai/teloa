@@ -116,3 +116,20 @@ test('较大目录仍可选择单项授权；要求异步任务协议的工具�
  const candidates=await applicationGrantCandidates(pool,f.owner,a.binding.subject);assert.equal(candidates.length,130);assert.ok(!candidates.some(row=>row.operation==='task_only'));assert.ok(candidates.some(row=>row.operation==='tool_129'))
  await f.enable(a,['tool_129']);assert.ok((await f.app.list(f.owner,{})).catalogs[0]!.tools.some(tool=>tool.name==='task_only'))
 })
+
+test('本人普通会话 MCP 按本人绑定发现和执行，目录按操作读取且不借员工账号',async t=>{
+ const f=await fixture(t),employee=await f.employee('员工目录',[applicationMcpTool('employee_only')]);await f.discover(employee)
+ const token='owner-mcp-'+randomUUID();remote.accounts.set(token,{tools:[applicationMcpTool()]})
+ const credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:f.connection.id,name:'本人 MCP',upstreamSubject:'mcp-owner',action:'replace',accountConfirmed:true,material:{token}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:f.connection.id,credentialId:credential.id,state:'active'})
+ const catalog=await f.runtime.discover({requestId:randomUUID(),subject:{kind:'owner'},connectionId:f.connection.id}),tool=catalog.tools.find(row=>row.name==='search_logs')!
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:0,grants:[{application:'example.apps/remote',connectionId:f.connection.id,operation:tool.name,parameterLimits:'{"tenant":["security"]}',confirmation:'never',toolHash:tool.hash,toolRevision:tool.revision}]})
+ const caller=await f.app.prepareConversation(f.owner,{sessionId:randomUUID(),conversation:{messageId:randomUUID(),seq:1,contextFingerprint:'a'.repeat(64)}})
+ const list=JSON.stringify(await f.app.describeConversation(f.owner,caller,{})),detail=JSON.stringify(await f.app.describeConversation(f.owner,caller,{application:'example.apps/remote',operation:tool.name}))
+ assert.ok(!list.includes('inputSchema'));assert.match(detail,/inputSchema/);assert.ok(!detail.includes('employee_only'));assert.ok(!detail.includes(token))
+ const http=createApplicationHttpTransport();t.after(()=>http.dispose());const callId=randomUUID(),exec={name:applicationCallToolName,callId,signal:AbortSignal.timeout(5000),arguments:{application:'example.apps/remote',operation:tool.name,parameters:JSON.stringify(parameters)}} as ToolExecution
+ const before=remote.counts.calls.length,ports={owner:f.owner,service:async()=>f.app,caller:async()=>caller,mcp:f.runtime}
+ const output=await executeApplicationCall(ports,exec,http);assert.equal(await executeApplicationCall(ports,exec,http),output);assert.equal(remote.counts.calls.length,before+1);assert.ok(!output.includes(token))
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants:[]})
+ await assert.rejects(executeApplicationCall(ports,{...exec,callId:randomUUID() as ToolExecution['callId']},http),{code:'teloa/version-conflict'});assert.equal(remote.counts.calls.length,before+1)
+})

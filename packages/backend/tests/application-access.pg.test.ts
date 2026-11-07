@@ -8,7 +8,7 @@ import {Pool} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeMarketContents,MarketContentStore} from '../src/market/content-store.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
-import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants} from '../src/work/application-access.ts'
+import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,type ApplicationCaller} from '../src/work/application-access.ts'
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
 import {initializeTasks,TaskService} from '../src/work/tasks.ts'
 import {initializeObjectConversations,ObjectConversationService} from '../src/work/object-conversations.ts'
@@ -124,4 +124,70 @@ test('多连接没有默认值就不猜测；更改默认值不改已准备的�
  const fresh=await f.prepare(active);await fresh.execute();assert.equal(requests.at(-1)!.authorization,'Bearer production-secret')
  await f.app.saveConnection(f.owner,{requestId:randomUUID(),id:second.id,expectedVersion:second.version,libraryEntryId:second.libraryEntryId,name:second.name,environment:second.environment,baseUrl:second.baseUrl,network:second.network,state:'disabled'})
  await assert.rejects(f.prepare(active),{code:'teloa/dependency-unavailable'});await old.execute();assert.equal(requests.at(-1)!.authorization,'Bearer '+f.key)
+})
+
+async function ownerFixture(){
+ const f=await fixture(),token='owner-key-'+randomUUID(),credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:f.connection.id,name:'本人账号',upstreamSubject:'owner-account',action:'replace',accountConfirmed:true,material:{token}})
+ const binding=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:f.connection.id,credentialId:credential.id,state:'active'})
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:0,grants:[f.grant('search','{"query":["allowed"]}')]})
+ const input=()=>({sessionId:randomUUID(),conversation:{messageId:randomUUID(),seq:1,contextFingerprint:'a'.repeat(64)}})
+ const execute=(caller:ApplicationCaller,callId=randomUUID(),params={query:'allowed'},beforeSend?:()=>Promise<void>)=>executeApplicationCall({owner:f.owner,service:async()=>f.app,caller:async()=>caller},{name:applicationCallToolName,callId,signal:AbortSignal.timeout(5000),arguments:{application:'example.apps/logs',operation:'search',parameters:JSON.stringify(params)}} as ToolExecution,beforeSend?{...transport,request:async(...args)=>{await beforeSend();return transport.request(...args)}}:transport)
+ return {...f,ownerCredential:credential,ownerToken:token,ownerBinding:binding,input,execute}
+}
+
+test('本人普通对话有独立快照与账号，目录按需展开且不暴露密钥，重复调用沿原回执返回',async()=>{
+ const f=await ownerFixture(),employee=await f.employee('不能借用的员工');await f.bind(employee)
+ const input=f.input(),[caller,retry]=await Promise.all([f.app.prepareConversation(f.owner,input),f.app.prepareConversation(f.owner,input)])
+ assert.deepEqual(caller,retry);assert.equal(caller.roleId,null)
+ const index=await f.app.describeConversation(f.owner,caller,{}),operations=await f.app.describeConversation(f.owner,caller,{application:'example.apps/logs'}),detail=await f.app.describeConversation(f.owner,caller,{application:'example.apps/logs',operation:'search'})
+ assert.ok(!JSON.stringify(index).includes('parameters'));assert.ok(!JSON.stringify(operations).includes('parameters'));assert.match(JSON.stringify(detail),/"parameterLimits":\{"query":\["allowed"\]\}/)
+ assert.ok(!JSON.stringify([index,operations,detail]).includes(f.ownerToken));assert.ok(!JSON.stringify([index,operations,detail]).includes('remove'))
+ const callId=randomUUID(),before=requests.length,first=await f.execute(caller,callId),second=await f.execute(caller,callId)
+ assert.equal(first,second);assert.equal(requests.length,before+1);assert.equal(requests.at(-1)!.authorization,'Bearer '+f.ownerToken);assert.ok(!first.includes(f.ownerToken))
+ await assert.rejects(f.execute(caller,randomUUID(),{query:'outside'}),{code:'teloa/invalid-input'})
+ await assert.rejects(f.app.authorize(f.owner,{id:caller.id,roleId:caller.roleId,sessionId:caller.sessionId},{application:'example.apps/logs',operation:'search',parameters:{query:'allowed'}}),{code:'teloa/forbidden'})
+ await assert.rejects(f.app.describeConversation(randomUUID(),caller,{}),{code:'teloa/forbidden'})
+ const audit=(await pool.query('select * from teloa_application_call_audit where owner_id=$1',[f.owner])).rows
+ assert.equal(audit[0].run_id,caller.id);assert.equal(audit[0].credential_id,f.ownerCredential.id);assert.ok(!JSON.stringify(audit).includes(f.ownerToken))
+})
+
+test('本人应用授权撤回后重授不能复活旧指令；业务或项目切换不能重建同指令快照',async()=>{
+ const f=await ownerFixture(),input=f.input(),caller=await f.app.prepareConversation(f.owner,input)
+ await assert.rejects(f.app.prepareConversation(f.owner,{...input,conversation:{...input.conversation,contextFingerprint:'b'.repeat(64)}}),{code:'teloa/version-conflict'})
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants:[]})
+ await assert.rejects(f.execute(caller),{code:'teloa/version-conflict'});await assert.rejects(f.app.describeConversation(f.owner,caller,{}),{code:'teloa/version-conflict'})
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:2,grants:[f.grant()]})
+ await assert.rejects(f.app.prepareConversation(f.owner,input),{code:'teloa/version-conflict'})
+ const fresh=await f.app.prepareConversation(f.owner,{...input,conversation:{...input.conversation,messageId:randomUUID(),seq:2}});await f.execute(fresh)
+ assert.notEqual(fresh.id,caller.id)
+})
+
+test('本人同账号材料轮换继续原指令，改绑账号或队列发送前撤权不会发送请求',async()=>{
+ const f=await ownerFixture(),caller=await f.app.prepareConversation(f.owner,f.input()),next='owner-rotated-'+randomUUID()
+ await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:f.ownerCredential.id,expectedVersion:1,connectionId:f.connection.id,name:f.ownerCredential.name,upstreamSubject:f.ownerCredential.upstreamSubject,action:'replace',accountConfirmed:true,material:{token:next}})
+ await f.execute(caller);assert.equal(requests.at(-1)!.authorization,'Bearer '+next)
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:1,subject:{kind:'owner'},connectionId:f.connection.id,credentialId:f.credential.id,state:'active'})
+ const before=requests.length;await assert.rejects(f.execute(caller),{code:'teloa/version-conflict'});assert.equal(requests.length,before)
+ const fresh=await f.app.prepareConversation(f.owner,f.input())
+ await assert.rejects(f.execute(fresh,randomUUID(),{query:'allowed'},async()=>{await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants:[]})}),{code:'teloa/version-conflict'})
+ assert.equal(requests.length,before)
+ assert.equal((await pool.query("select outcome from teloa_application_call_audit where owner_id=$1 and run_id=$2",[f.owner,fresh.id])).rows[0].outcome,'not-sent')
+})
+
+test('本人多连接须选择默认目标；无配置快照不因后补配置扩权，旧指令不随默认目标变化',async()=>{
+ const f=await ownerFixture(),second=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:f.entry.id,name:'第二环境',environment:'生产',baseUrl:origin,network:'private',state:'active'})
+ const key=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:second.id,name:'生产身份',upstreamSubject:'prod-owner',action:'replace',accountConfirmed:true,material:{token:'owner-production-key'}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:second.id,credentialId:key.id,state:'active'})
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants:[f.grant(),f.grant('search','{}',second.id)]})
+ const input=f.input(),unconfigured=await f.app.prepareConversation(f.owner,input)
+ assert.match(JSON.stringify(await f.app.describeConversation(f.owner,unconfigured,{})),/请选择默认连接/)
+ const initial=await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:f.connection.id})
+ await assert.rejects(f.execute(await f.app.prepareConversation(f.owner,input)),{code:'teloa/dependency-unavailable'})
+ const fixed=await f.app.prepareConversation(f.owner,f.input())
+ await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:initial.version,subject:{kind:'owner'},connectionId:second.id})
+ await f.execute(fixed);assert.equal(requests.at(-1)!.authorization,'Bearer '+f.ownerToken)
+ await f.execute(await f.app.prepareConversation(f.owner,f.input()));assert.equal(requests.at(-1)!.authorization,'Bearer owner-production-key')
+ await f.app.saveConnection(f.owner,{requestId:randomUUID(),id:second.id,expectedVersion:1,libraryEntryId:second.libraryEntryId,name:second.name,environment:second.environment,baseUrl:second.baseUrl,network:second.network,state:'disabled'})
+ const unavailable=await f.app.prepareConversation(f.owner,f.input());await assert.rejects(f.execute(unavailable),{code:'teloa/dependency-unavailable'})
+ await f.execute(fixed);assert.equal(requests.at(-1)!.authorization,'Bearer '+f.ownerToken)
 })

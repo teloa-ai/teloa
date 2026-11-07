@@ -3,12 +3,12 @@ import {isDeepStrictEqual} from 'node:util'
 import type {Context} from '@deepseek-ai/cordis'
 import {defineTool,type ToolExecution,type PreToolDecision} from '@deepseek-ai/dsh-tools'
 import {WorkError,applicationCallToolName,readApplicationCall} from '@teloa/contract'
-import type {ApplicationAccessService} from '@teloa/backend'
+import type {ApplicationAccessService,ApplicationCaller} from '@teloa/backend'
 import {applicationHttpRequest,applicationHttpResponse,createApplicationHttpTransport,type ApplicationHttpTransport} from './application-http.ts'
 import {bodyPreview} from './skill-http-tool.ts'
 import {validateApplicationMcpArguments,type ApplicationMcpRuntime} from './application-mcp.ts'
 
-export type ApplicationCaller={id:string;roleId:string|null;sessionId:string}
+export type {ApplicationCaller} from '@teloa/backend'
 type Ports={owner:string;service:()=>Promise<ApplicationAccessService>;caller:(exec:ToolExecution,args:unknown)=>Promise<ApplicationCaller>;approvalPolicy:(exec:ToolExecution)=>string|undefined;transport?:ApplicationHttpTransport;mcp?:ApplicationMcpRuntime}
 const callId=(runId:string,id:string)=>{const hash=createHash('sha256').update(runId+'\0'+id).digest('hex');return hash.slice(0,8)+'-'+hash.slice(8,12)+'-4'+hash.slice(13,16)+'-8'+hash.slice(17,20)+'-'+hash.slice(20,32)}
 /** 同一原生 callId 的网络结果未知时不自动重发。身份只由宿主可信运行解析。 */
@@ -38,7 +38,7 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
 export function registerApplicationTool(ctx:Context,ports:Ports):void{
  const transport=ports.transport??createApplicationHttpTransport(),checked=new Map<string,{run:ApplicationCaller;args:unknown;confirmation:'always'|'never'}>()
  const authorize=async(exec:ToolExecution)=>{const call=readApplicationCall(exec.arguments),run=await ports.caller(exec,exec.arguments);await ports.mcp?.prepare(run,call,exec.signal);const authorization=await(await ports.service()).authorize(ports.owner,run,call);if(authorization.mcpTool)validateApplicationMcpArguments(authorization.mcpTool,call.parameters);return {run,authorization,call}}
- ctx.tools.register(defineTool({name:applicationCallToolName,description:'Call an explicitly granted named operation on the application connection fixed for this task. Use application and operation from the prepared application catalog. parameters is a JSON object encoded as a string. Supply business parameters only; never provide credentials, employee IDs, connection IDs or URLs. A result marked unknown must be checked before any repeat.',parameters:{application:{type:'string',required:true},operation:{type:'string',required:true},parameters:{type:'string',required:true}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},execute:async(_args,exec)=>{
+ ctx.tools.register(defineTool({name:applicationCallToolName,description:'Call an explicitly granted named operation on the application connection fixed for this task or current owner instruction. Use application and operation from the prepared task catalog, or teloa_application_describe in an ordinary owner chat. parameters is a JSON object encoded as a string. Supply business parameters only; never provide credentials, employee IDs, connection IDs or URLs. A result marked unknown must be checked before any repeat.',parameters:{application:{type:'string',required:true},operation:{type:'string',required:true},parameters:{type:'string',required:true}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},execute:async(_args,exec)=>{
   const prior=checked.get(exec.callId);checked.delete(exec.callId)
   if(!prior||!isDeepStrictEqual(prior.args,exec.arguments))throw new WorkError('teloa/forbidden','应用调用缺少已核对的操作许可。')
   const current=await authorize(exec)

@@ -150,6 +150,7 @@ import {applicationAccessEndpoints,applicationGrantRule,applicationCallToolName,
 import {applicationMaterialStore} from './application-credentials.ts'
 import {createApplicationAccessHandler} from './application-access.ts'
 import {registerApplicationTool} from './application-tool.ts'
+import {createOwnerApplicationCaller,registerApplicationConversationTools} from './application-conversation.ts'
 import {createApplicationMcpRuntime} from './application-mcp.ts'
 import {createMarketContentHandler,marketContentEndpoints,encodeReceipt as encodeMarketReceipt} from './market-content.ts'
 import {createMarketCatalogHandler,marketCatalogEndpoints} from './market-catalog.ts'
@@ -2556,20 +2557,35 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     bundledExtensions:bundledExtensionHandler,
     localModels:localModelsHandler,
   })
-  // 技能密钥宿主代发（规格 §5）：端口写法与 registerMarketSessionTools 同源；可见性照 role-skills-dsh.ts:20-25 与 :725-729。
+  const ownerApplicationCaller=createOwnerApplicationCaller({
+    authorization:businessConversationAuthorization,service:applicationService,
+    eligible:async exec=>{
+      const session=exec.agent?.session
+      return !!session&&ctx.agents.get(session.id)===exec.agent&&resolveSessionLineage({agents:ctx.agents},session).root.id===session.id&&!isRoutingSession(session.id)&&!isGroupExecutionSession(session.id)&&!new Set<string>(ctx.workspaceRegistry.archivedSessionIds).has(session.id)&&!await service.requestedRoleId(owner,session.id)&&(await conversationWorkEligibility(session.id)).eligible&&!await businessBindings.isPendingDaily(owner,session.id)
+    },
+    employeeMention:sessionId=>stopEmployeeMention.current(sessionId),
+    project:async sessionId=>{
+      if(!projectRuntimeHost)throw new WorkError('teloa/host-unavailable','项目身份尚未就绪。')
+      const binding=await projectRuntimeHost.runtime.getBinding(owner,sessionId)
+      return binding?{projectId:binding.projectId,version:binding.version}:null
+    },
+  })
+  registerApplicationConversationTools(toolRegistrationContext,{owner,service:applicationService,caller:ownerApplicationCaller})
   registerApplicationTool(toolRegistrationContext,{
     owner,service:applicationService,mcp:applicationMcp,
     caller:async(exec,args)=>{
       const session=exec.agent?.session
       if(!session||resolveSessionLineage({agents:ctx.agents},session).root.id!==session.id||isRoutingSession(session.id))throw new WorkError('teloa/forbidden','应用操作需要真实工作执行会话。')
       const policy=await readTaskToolPolicy(session.id,exec.signal)
-      if(!policy||!policy.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args)||policy.currentArgumentRules!==undefined&&!applicationCallAllowed(policy.currentArgumentRules,args))throw new WorkError('teloa/forbidden','当前工作没有获准使用此应用操作。')
+      if(policy===null)return ownerApplicationCaller(exec)
+      if(!policy.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args)||policy.currentArgumentRules!==undefined&&!applicationCallAllowed(policy.currentArgumentRules,args))throw new WorkError('teloa/forbidden','当前工作没有获准使用此应用操作。')
       const run=await(await runService()).skillScope(owner,{sessionId:session.id})
       if(!run||run.sessionId!==session.id)throw new WorkError('teloa/forbidden','无法核对应用调用所属工作。')
       return {id:run.id,roleId:run.roleId,sessionId:run.sessionId}
     },
     approvalPolicy:exec=>{const approval=ctx.get('approval');return approval&&exec.agent?approval.overrideOf(exec.agent.session)??approval.config.policy??'ask':undefined},
   })
+  // 旧技能入口的迁移另行保留明确映射及原请求限制。
   const skillHttpAuthPorts={owner,conversation:(id:string)=>service.bySession(owner,id),readTaskPolicy:async(id:string,signal:AbortSignal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})}}
   // 技能密钥审计一行一条 JSON；工具本体与调用时授权（deny caller）共用这一个出口。
   const skillHttpAudit=(event:SkillHttpAuditEvent)=>ctx.logger.info(JSON.stringify(event))

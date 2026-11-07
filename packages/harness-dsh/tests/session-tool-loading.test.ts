@@ -359,3 +359,11 @@ test('网页检索与读取保持原动作排序，已有标签页不被当成�
   assert.ok(loadedTools(f.agent).loaded[0]!.name.startsWith('mcp__playwright-mcp__'),query+' 不是已有桌面进程/PID接管意图');assert.deepEqual(f.executed,[])
  }
 })
+
+test('应用目录与调用进入连接类别，中文检索可发现但未加载时不预载工具参数',async t=>{
+ const f=await setup(t,{englishDescriptions:true})
+ for(const name of ['teloa_application_describe','teloa_application_call'])f.ctx.tools.register(defineTool({name,description:'Owner authorized application operations',parameters:{},output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},execute:async()=> 'ok'}))
+ f.adapter.scripts.push(call(toolLoaderName,{query:'应用目录 操作参数'}),text);await f.send()
+ assert.ok(!names(f.adapter.requests[0]).includes('teloa_application_describe'))
+ assert.ok(names(f.adapter.requests[1]).includes('teloa_application_describe'));assert.ok(names(f.adapter.requests[1]).includes('teloa_application_call'))
+})

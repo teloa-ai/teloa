@@ -31,7 +31,7 @@ const categories:readonly Readonly<{label:string;hint:string;searchTerms:string;
  {label:'Jobs and goals',hint:'background jobs, goal progress and todos',searchTerms:'后台工作与目标 后台任务、目标进度、待办',pattern:/^(?:job_|(?:get|create|update)_goal$|todo_write$)/},
  {label:'Browser',hint:'browser pages, navigation, tabs and snapshots',searchTerms:'浏览器 内置浏览器 自带浏览器 打开网页 导航 标签页',pattern:/^mcp__playwright-mcp__/},
  {label:'Computer',hint:'host desktop apps, windows and existing browser processes',searchTerms:'电脑 桌面 应用 窗口 已有浏览器 进程 PID 接管',pattern:/^cua_driver_native__/},
- {label:'Connected resources',hint:'connected apps, MCP and shared resources',searchTerms:'连接与资源 调用已连接应用、MCP和共享资源',pattern:/^(?:mcp__|mcp_|(?:list|read)_mcp_)/},
+ {label:'Connected resources',hint:'connected apps, MCP and shared resources',searchTerms:'连接与资源 应用目录 操作参数 调用已连接应用、MCP和共享资源',pattern:/^(?:teloa_application_|mcp__|mcp_|(?:list|read)_mcp_)/},
  {label:'Work queries and reports',hint:'work statistics, business data and employee reports',searchTerms:'工作查询与汇报 查询真实工作统计、业务资料、安排员工汇报',pattern:/^teloa_(?:work_(?:facts|collect_reports)|business_data_query)$/},
  {label:'Creation and drafts',hint:'employee, skill and method drafts; revise, preview and apply',searchTerms:'新建与草案 新建员工、技能、方法等草案，修订、预览与应用',pattern:/^teloa_(?:create|method)_/},
  {label:'Market and industry',hint:'market search, installation, reviews, solutions and model readiness',searchTerms:'市场与行业 市场搜索、安装、评价发布，行业方案与模型准备',pattern:/^teloa_(?:market|industry)_|^teloa_(?:mcp_connect|model_prepare)$/},
