@@ -1,5 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
+import {industryResourceIdentity,readMarketResourceIdentity,marketResourceIdentityKey,type MarketResourceIdentity} from '@teloa/contract'
+import {initializeMarketResourceReleases,recordMarketResourceReleases,verifyMarketResourceReleases} from './resource-releases.ts'
 import {readMarketTaxonomy,type MarketTaxonomy,WorkError,isRecord,isGithubRepositoryName,localizedMetadata,isIndustryPackageFormat,industryResourceModelDependencies,assertIndustryConfigurationResourceFormat,readBusinessDashboardResource,type BusinessDashboardResourceDefinition,type IndustryPackageFormat,type IndustryModelDependency,type LocalizedMetadata} from '@teloa/contract'
 
 export type MarketActor={ownerId:string;kind:'human'|'agent'}
@@ -25,7 +27,7 @@ export type MarketPublicationMetadata={
  localized:{title:LocalizedMetadata;description?:LocalizedMetadata}
  resources:{id:string;title:LocalizedMetadata}[]
 }
-type AtomicInput={kind:'atomic-skill';requestId:string;source:MarketImportSource;metadata:{id:string;title:string;version:string;categories:string[];taxonomy?:MarketTaxonomy;localized?:Pick<LocalizedFields,'title'>;modelDependencies?:IndustryModelDependency[]};trust?:MarketSourceTrust;files:MarketFileInput[]}
+type AtomicInput={kind:'atomic-skill';requestId:string;source:MarketImportSource;metadata:{identity?:MarketResourceIdentity;id:string;title:string;version:string;categories:string[];taxonomy?:MarketTaxonomy;localized?:Pick<LocalizedFields,'title'>;modelDependencies?:IndustryModelDependency[]};trust?:MarketSourceTrust;files:MarketFileInput[]}
 type IndustryInput={kind:'industry-template';requestId:string;source:MarketImportSource;manifestPath:string;trust?:MarketSourceTrust;files:MarketFileInput[];references:MarketContentReference[]}
 type ImportInput=AtomicInput|IndustryInput
 type Normalized={kind:MarketContent['kind'];logicalId:string;version:string;hash:string;baseHash:string;manifestPath:string;metadata:Record<string,unknown>;trust:MarketSourceTrust;trustHash:string;files:MarketContent['files'];provides:MarketProvidedResource[];references:MarketContentReference[];requestSpec:Record<string,unknown>;source:MarketImportReceipt['source'];requestId:string}
@@ -168,14 +170,14 @@ function utf8(file:MarketContent['files'][number],label:string):string{
  try{return new TextDecoder('utf-8',{fatal:true}).decode(file.bytes)}catch{throw bad(label+'必须是 UTF-8 文本。')}
 }
 function normalizeAtomic(input:AtomicInput):Omit<Normalized,'requestSpec'|'source'|'requestId'> {
- const metadataRow=exact(input.metadata,['id','title','version','categories','taxonomy','localized','modelDependencies'])
+ const metadataRow=exact(input.metadata,['id','title','version','categories','taxonomy','localized','modelDependencies','identity'])
  if(!stableId(metadataRow.id))throw bad('技能标识仅允许字母、数字和连字符。')
  if(!semver(metadataRow.version))throw bad('技能版本必须是固定的三段版本号。')
  if(!Array.isArray(metadataRow.categories)||metadataRow.categories.length>20)throw bad('技能分类最多 20 项。')
  const categories=metadataRow.categories.map(value=>requiredText(value,'技能分类',80))
  if(new Set(categories).size!==categories.length)throw bad('技能分类不能重复。')
  const title=requiredText(metadataRow.title,'技能名称',120)
- const metadata={id:metadataRow.id,title,version:metadataRow.version,categories,...(metadataRow.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(metadataRow.taxonomy)}),...(metadataRow.localized===undefined?{}:{localized:localizedFields(metadataRow.localized,{title})}),...industryResourceModelDependencies('skill',metadataRow.modelDependencies)}
+ const metadata={id:metadataRow.id,title,version:metadataRow.version,categories,...(metadataRow.identity===undefined?{}:{identity:readMarketResourceIdentity(metadataRow.identity)}),...(metadataRow.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(metadataRow.taxonomy)}),...(metadataRow.localized===undefined?{}:{localized:localizedFields(metadataRow.localized,{title})}),...industryResourceModelDependencies('skill',metadataRow.modelDependencies)}
  const contentFiles=files(input.files),entries=contentFiles.filter(file=>file.path.split('/').at(-1)==='SKILL.md')
  if(entries.length!==1)throw bad('独立技能必须只包含一个顶层 SKILL.md。')
  const manifestPath=entries[0]!.path,root=manifestPath.slice(0,manifestPath.lastIndexOf('/')+1)
@@ -200,17 +202,18 @@ export function industryContentIdentity(input:{manifestPath:string;trust?:Market
  return {logicalId:value.logicalId,version:value.version,contentHash:value.hash,trustHash:value.trustHash}
 }
 
-type ManifestResource={taxonomy?:MarketTaxonomy;modelDependencies?:IndustryModelDependency[];id:string;kind:MarketResourceKind;title:string;localized?:Pick<LocalizedFields,'title'>;version:string;required:boolean;source:{kind:'local';path:string}|{kind:'public';id:string;version:string}}
-type IndustryManifest={taxonomy?:MarketTaxonomy;format:IndustryPackageFormat;id:string;title:string;version:string;domain:string;scope:string;description:string;localized?:LocalizedFields;resources:ManifestResource[];relations:{kind:string;from:string;to:string}[];entrypoints:string[]}
+type ManifestResource={identity?:MarketResourceIdentity;taxonomy?:MarketTaxonomy;modelDependencies?:IndustryModelDependency[];id:string;kind:MarketResourceKind;title:string;localized?:Pick<LocalizedFields,'title'>;version:string;required:boolean;source:{kind:'local';path:string}|{kind:'public';id:string;version:string}}
+type IndustryManifest={identity?:MarketResourceIdentity;taxonomy?:MarketTaxonomy;format:IndustryPackageFormat;id:string;title:string;version:string;domain:string;scope:string;description:string;localized?:LocalizedFields;resources:ManifestResource[];relations:{kind:string;from:string;to:string}[];entrypoints:string[]}
 function id(value:unknown,label='资源标识'):string{if(!stableId(value))throw bad(label+'仅允许字母、数字和连字符。');return value}
 export function validateManifest(input:unknown):IndustryManifest{
  const hasScope=isRecord(input)&&Object.hasOwn(input,'scope')
- const row=exact(input,['format','id','title','version','domain','scope','description','taxonomy','localized','resources','relations','entrypoints'])
- if(!isIndustryPackageFormat(row.format))throw bad('只支持 teloa.business-package/v2、v3 或 v4 行业模板。')
+ const row=exact(input,['format','id','title','version','domain','scope','description','taxonomy','localized','resources','relations','entrypoints','identity'])
+ if(!isIndustryPackageFormat(row.format))throw bad('只支持 teloa.business-package/v2、v3、v4 或 v5 行业模板。')
+ const packageIdentity=industryResourceIdentity(row.format,row.identity)
  if(!semver(row.version))throw bad('行业模板版本必须是固定的三段版本号。')
  if(!Array.isArray(row.resources)||!row.resources.length||row.resources.length>500)throw bad('行业资源需包含 1～500 项。')
  const resources:ManifestResource[]=row.resources.map(input=>{
-  const value=exact(input,['id','kind','title','taxonomy','localized','version','required','source',...(row.format!=='teloa.business-package/v2'?['modelDependencies']:[])]),resourceId=id(value.id),title=requiredText(value.title,'资源名称',120)
+  const value=exact(input,['id','kind','title','taxonomy','localized','version','required','source','identity',...(row.format!=='teloa.business-package/v2'?['modelDependencies']:[])]),resourceId=id(value.id),title=requiredText(value.title,'资源名称',120)
   if(!kinds.includes(value.kind as MarketResourceKind)||!semver(value.version)||typeof value.required!=='boolean')throw bad('行业资源类型、版本或 required 无效。')
   assertIndustryConfigurationResourceFormat(row.format,value.kind)
   const sourceValue=exact(value.source,['kind','path','id','version'])
@@ -222,9 +225,13 @@ export function validateManifest(input:unknown):IndustryManifest{
    if(!stableId(sourceValue.id)||!semver(sourceValue.version)||sourceValue.version!==value.version)throw bad('公共资源必须固定身份和与声明一致的版本。')
    normalizedSource={kind:'public',id:sourceValue.id,version:sourceValue.version}
   }else throw bad('行业资源来源必须是包内路径或固定公共引用。')
-  return {id:resourceId,kind:value.kind as MarketResourceKind,title,...(value.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(value.taxonomy)}),...(value.localized===undefined?{}:{localized:localizedFields(exact(value.localized,['title']),{title})}),version:value.version,required:value.required,source:normalizedSource,...industryResourceModelDependencies(value.kind,value.modelDependencies)}
+  return {id:resourceId,kind:value.kind as MarketResourceKind,title,...industryResourceIdentity(row.format,value.identity),...(value.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(value.taxonomy)}),...(value.localized===undefined?{}:{localized:localizedFields(exact(value.localized,['title']),{title})}),version:value.version,required:value.required,source:normalizedSource,...industryResourceModelDependencies(value.kind,value.modelDependencies)}
  })
  const byId=new Map(resources.map(value=>[value.id,value]));if(byId.size!==resources.length)throw bad('行业资源标识重复。')
+ if(packageIdentity.identity){
+  const identities=[packageIdentity.identity,...resources.map(resource=>resource.identity!)].map(marketResourceIdentityKey)
+  if(new Set(identities).size!==identities.length)throw bad('包与资源的稳定身份不能重复，请使用关联引用同一资源。')
+ }
  if(!Array.isArray(row.relations)||row.relations.length>2000)throw bad('行业资源关联不能超过 2000 项。')
  const seen=new Set<string>(),relations=row.relations.map(input=>{
   const value=exact(input,['kind','from','to']),kind=requiredText(value.kind,'关联类型',80),from=id(value.from),to=id(value.to)
@@ -240,7 +247,7 @@ export function validateManifest(input:unknown):IndustryManifest{
  for(const entry of entrypoints)if(!['skill','work-template'].includes(byId.get(entry)?.kind??''))throw bad('业务入口必须引用存在的技能或工作模板。')
  const title=requiredText(row.title,'行业名称',120),description=requiredText(row.description,'行业定位',2000),domain=requiredText(row.domain,'行业分类',80),scope=hasScope?requiredText(row.scope,'业务范围',80):domain
  if(!/^[a-zA-Z0-9_-]{1,64}$/.test(scope))throw bad('业务范围只能是 1–64 位字母、数字、下划线或连字符。')
- return {format:row.format,id:id(row.id,'行业标识'),title,version:row.version,domain,scope,description,...(row.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(row.taxonomy)}),...(row.localized===undefined?{}:{localized:localizedFields(row.localized,{title,description})}),resources,relations,entrypoints}
+ return {format:row.format,id:id(row.id,'行业标识'),title,version:row.version,domain,scope,description,...packageIdentity,...(row.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(row.taxonomy)}),...(row.localized===undefined?{}:{localized:localizedFields(row.localized,{title,description})}),resources,relations,entrypoints}
 }
 function configurationBody(file:MarketContent['files'][number],resource:ManifestResource,scope:string):BusinessDashboardResourceDefinition{
  const value=readBusinessDashboardResource(JSON.parse(utf8(file,'业务配置资源')))
@@ -265,6 +272,10 @@ export function assertMarketContentReference(ownerId:string,scope:string,resourc
  if(resource.source.kind!=='public'||reference.resourceId!==resource.id||sourceContent.ownerId!==ownerId||sourceContent.id.toLowerCase()!==reference.sourceContentId.toLowerCase()||sourceContent.hash!==reference.sourceHash)throw unavailable()
  const provided=sourceContent.provides.find(row=>row.resourceId===reference.sourceResourceId)
  if(!provided||provided.kind!==resource.kind||provided.resourceId!==resource.source.id||provided.version!==resource.version)throw unavailable()
+ if(resource.identity){
+  const sourceIdentity=sourceContent.kind==='atomic-skill'?sourceContent.metadata.identity:validateManifest(sourceContent.metadata).resources.find(row=>row.id===reference.sourceResourceId)?.identity
+  if(sourceIdentity===undefined||marketResourceIdentityKey(readMarketResourceIdentity(sourceIdentity))!==marketResourceIdentityKey(resource.identity))throw unavailable()
+ }
  if(resource.kind==='skill'){
   if(sourceContent.kind!=='atomic-skill'||reference.sourceItemId!=='atomic-'+sourceContent.hash)throw unavailable()
  }else if(resource.kind==='business-configuration'){
@@ -347,6 +358,7 @@ export async function initializeMarketContents(pool:Pool):Promise<void>{
  await pool.query('update teloa_market_contents set trust=$1,trust_hash=$2 where trust is null or trust_hash is null',[JSON.stringify(legacy),legacyHash])
  await pool.query("alter table teloa_market_contents alter column trust set not null; alter table teloa_market_contents alter column trust_hash set not null; alter table teloa_market_contents drop constraint if exists teloa_market_contents_trust_shape; alter table teloa_market_contents add constraint teloa_market_contents_trust_shape check(jsonb_typeof(trust)='object' and trust_hash ~ '^[0-9a-f]{64}$')")
  await pool.query(`do $$ declare item record; begin for item in select conname from pg_constraint where conrelid='teloa_market_contents'::regclass and contype='u' and pg_get_constraintdef(oid)='UNIQUE (owner_id, kind, logical_id, version, content_hash)' loop execute format('alter table teloa_market_contents drop constraint %I',item.conname); end loop; end $$; create unique index if not exists teloa_market_contents_fixed_source on teloa_market_contents(owner_id,kind,logical_id,version,content_hash,trust_hash)`)
+ await initializeMarketResourceReleases(pool)
 }
 
 export class MarketContentStore{
@@ -368,7 +380,7 @@ export class MarketContentStore{
   * 在 Postgres 里不能共存（25006），台账那条纯读路径要的是真正的只读事务，而不是为了迁就取锁
   * 把只读声明去掉（复审 MEDIUM-6）。写法照 `role-memory.ts` 的 `role(db,...,lock=false)`。
   */
- private async content(client:PoolClient,actor:MarketActor,contentId:string,lock=true):Promise<MarketContent>{
+ private async content(client:PoolClient,actor:MarketActor,contentId:string,lock=true,verifyReleases=true):Promise<MarketContent>{
   const row=(await client.query('select * from teloa_market_contents where id=$1'+(lock?' for share':''),[contentId])).rows[0] as Record<string,unknown>|undefined
   if(!row)throw new WorkError('teloa/not-found','市场内容不存在。')
   if(row.owner_id!==actor.ownerId)throw new WorkError('teloa/forbidden','当前主体无权读取此市场内容。')
@@ -387,7 +399,9 @@ export class MarketContentStore{
   }catch{throw corrupt()}
   if(rebuilt.logicalId!==row.logical_id||rebuilt.version!==row.version||rebuilt.hash!==row.content_hash||rebuilt.baseHash!==row.base_hash||rebuilt.manifestPath!==row.manifest_path||!same(rebuilt.metadata,row.metadata)||!same(rebuilt.provides,row.provides)||!same(rebuilt.references,row.refs))throw corrupt()
   await this.verifyReferences(client,actor,rebuilt,lock)
-  return {id:row.id,ownerId:actor.ownerId,kind:row.kind as MarketContent['kind'],logicalId:row.logical_id,version:row.version,hash:row.content_hash,baseHash:row.base_hash,manifestPath:row.manifest_path,metadata:row.metadata as Record<string,unknown>,trust:fixedTrust,trustHash:row.trust_hash,files:contentFiles,provides:row.provides as MarketProvidedResource[],references:row.refs as MarketContentReference[],createdAt:stamp(row.created_at)}
+  const result={id:row.id,ownerId:actor.ownerId,kind:row.kind as MarketContent['kind'],logicalId:row.logical_id,version:row.version,hash:row.content_hash,baseHash:row.base_hash,manifestPath:row.manifest_path,metadata:row.metadata as Record<string,unknown>,trust:fixedTrust,trustHash:row.trust_hash,files:contentFiles,provides:row.provides as MarketProvidedResource[],references:row.refs as MarketContentReference[],createdAt:stamp(row.created_at)}
+  if(verifyReleases)await verifyMarketResourceReleases(client,result)
+  return result
  }
  private async verifyReferences(client:PoolClient,actor:MarketActor,value:Pick<Normalized,'kind'|'metadata'|'references'>,lock=true):Promise<void>{
   if(value.kind!=='industry-template')return
@@ -434,7 +448,8 @@ export class MarketContentStore{
    await client.query(`insert into teloa_market_imports(owner_id,request_id,request_spec,content_id,source,created_at) values($1,$2,$3,$4,$5,$6) on conflict(owner_id,request_id) do nothing`,[actor.ownerId,value.requestId,JSON.stringify(value.requestSpec),contentId,JSON.stringify(value.source),now])
    const receiptRow=(await client.query('select * from teloa_market_imports where owner_id=$1 and request_id=$2 for update',[actor.ownerId,value.requestId])).rows[0] as Record<string,unknown>
    if(!same(receiptRow.request_spec,value.requestSpec)||receiptRow.content_id!==contentId||!same(receiptRow.source,value.source))throw new WorkError('teloa/conflict','同一市场导入请求不能更换来源或内容。')
-   const content=await this.content(client,actor,contentId)
+   const content=await this.content(client,actor,contentId,true,false)
+   await recordMarketResourceReleases(client,content)
    return {receipt:{requestId:value.requestId,contentId,source:value.source,createdAt:stamp(receiptRow.created_at)},content}
   })
  }

@@ -4,13 +4,13 @@ import {isRecord} from './resources.ts'
 /** 模型用途与聊天模型选择分开；声明只引用市场固定版本，不携带下载地址、凭据或执行代码。 */
 export const industryModelUsages=['speech-to-text','text-to-speech','embedding','rerank','ocr','classification','extraction','chat'] as const
 export type IndustryModelDependency={catalogId:string;version:string;usage:typeof industryModelUsages[number];required:boolean}
-export const industryPackageFormats=['teloa.business-package/v2','teloa.business-package/v3','teloa.business-package/v4'] as const
+export const industryPackageFormats=['teloa.business-package/v2','teloa.business-package/v3','teloa.business-package/v4','teloa.business-package/v5'] as const
 export type IndustryPackageFormat=typeof industryPackageFormats[number]
 export const isIndustryPackageFormat=(value:unknown):value is IndustryPackageFormat=>industryPackageFormats.some(format=>format===value)
 
-/** 新完整配置资源仅进入显式 v4；旧格式继续按原资源白名单读取，不能悄悄忽略页面。 */
+/** 完整配置资源从 v4 开始支持；旧格式不能悄悄忽略页面。 */
 export function assertIndustryConfigurationResourceFormat(format:unknown,kind:unknown):void{
- if(kind==='business-configuration'&&format!=='teloa.business-package/v4')throw new WorkError('teloa/invalid-input','完整业务配置资源仅支持 teloa.business-package/v4。')
+ if(kind==='business-configuration'&&format!=='teloa.business-package/v4'&&format!=='teloa.business-package/v5')throw new WorkError('teloa/invalid-input','完整业务配置资源仅支持 teloa.business-package/v4 或 v5。')
 }
 
 /** 缺省与显式空列表不能混同：v2 不允许携带这个字段，v3 的声明一旦存在就必须有内容。 */

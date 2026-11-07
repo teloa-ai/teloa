@@ -1,4 +1,4 @@
-import {readMarketTaxonomy,type MarketTaxonomy,sha256Digest} from '@teloa/contract'
+import {readMarketResourceIdentity,type MarketResourceIdentity,readMarketTaxonomy,type MarketTaxonomy,sha256Digest} from '@teloa/contract'
 import {localizedMetadata,skillFrontmatterName,industryResourceModelDependencies,type IndustryModelDependency,type LocalizedMetadata} from '@teloa/contract'
 import { readIndustryFiles, type IndustryContent, type IndustryFileInput } from './industry-directory.ts'
 
@@ -7,6 +7,7 @@ export type AtomicSkillMetadata = {
   title: string
   version: string
   categories: string[]
+  identity?: MarketResourceIdentity
   taxonomy?: MarketTaxonomy
   localized?: {title?: LocalizedMetadata}
   modelDependencies?: IndustryModelDependency[]
@@ -55,7 +56,7 @@ export function validateAtomicSkillMetadata(metadata: AtomicSkillMetadata): Atom
       localized.title=value
     }
   }
-  return { id, title, version, categories, ...(metadata.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(metadata.taxonomy)}), ...(localized?{localized}:{}), ...industryResourceModelDependencies('skill',metadata.modelDependencies) }
+  return { id, title, version, categories, ...(metadata.identity===undefined?{}:{identity:readMarketResourceIdentity(metadata.identity)}), ...(metadata.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(metadata.taxonomy)}), ...(localized?{localized}:{}), ...industryResourceModelDependencies('skill',metadata.modelDependencies) }
 }
 
 /** 仅静态读取所选单一目录，保留每个文件的原字节；不执行目录内容。 */

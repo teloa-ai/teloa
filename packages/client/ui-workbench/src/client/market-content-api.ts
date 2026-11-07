@@ -5,7 +5,7 @@ import {isIndustryManifest} from './industry-manifest.ts'
 import { readAtomicSkill, validateAtomicSkillMetadata, type AtomicSkillContent, type AtomicSkillMetadata } from './atomic-skill.ts'
 import { atomicSkillCopy, atomicSkillItem } from './atomic-market.ts'
 import type { IndustryContent } from './industry-directory.ts'
-import {readMarketTaxonomy} from '@teloa/contract'
+import {readMarketResourceIdentity,readMarketTaxonomy} from '@teloa/contract'
 import { validateIndustryManifest, type IndustryResourceKind } from './industry-manifest.ts'
 import { itemFromManifest, type MarketItem, type MarketTrust } from './market-preview.ts'
 import type { IndustryInspection } from './industry-content.ts'
@@ -40,9 +40,9 @@ const decode=(value:unknown)=>{
  const bytes=Uint8Array.from(raw,char=>char.charCodeAt(0));if(encode(bytes)!==value)throw Error('市场固定内容文件字节格式不正确。');return bytes
 }
 function atomicMetadata(value:unknown):AtomicSkillMetadata{
- const row=exact(value,['id','title','version','categories','taxonomy','localized','modelDependencies'])
+ const row=exact(value,['id','title','version','categories','taxonomy','localized','modelDependencies','identity'])
  if(typeof row.id!=='string'||typeof row.title!=='string'||typeof row.version!=='string'||!Array.isArray(row.categories)||row.categories.some(value=>typeof value!=='string'))throw Error('市场技能元数据格式不正确。')
- return validateAtomicSkillMetadata({id:row.id,title:row.title,version:row.version,categories:row.categories as string[],...(row.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(row.taxonomy)}),...(row.localized===undefined?{}:{localized:row.localized as NonNullable<AtomicSkillMetadata['localized']>}),...(row.modelDependencies===undefined?{}:{modelDependencies:row.modelDependencies as NonNullable<AtomicSkillMetadata['modelDependencies']>})})
+ return validateAtomicSkillMetadata({id:row.id,title:row.title,version:row.version,categories:row.categories as string[],...(row.identity===undefined?{}:{identity:readMarketResourceIdentity(row.identity)}),...(row.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(row.taxonomy)}),...(row.localized===undefined?{}:{localized:row.localized as NonNullable<AtomicSkillMetadata['localized']>}),...(row.modelDependencies===undefined?{}:{modelDependencies:row.modelDependencies as NonNullable<AtomicSkillMetadata['modelDependencies']>})})
 }
 function references(value:unknown):StoredReference[]{
  if(!Array.isArray(value))throw Error('市场固定内容引用格式不正确。')
@@ -210,7 +210,7 @@ export function createMarketContentApi(call:Call,journal?:MarketContentJournal,n
   async importAtomic(value:AtomicSkillContent,name:string,options?:{license?:string;derivation?:AtomicSkillDerivationBinding;requirements?:AtomicSkillRequirements}){
    if(!name.trim())throw Error('上传来源名称不能为空。')
    if(options?.license!==undefined&&(typeof options.license!=='string'||!options.license.trim()||options.license.length>200))throw Error('技能许可声明格式不正确。')
-   const source={kind:'upload',name:name.trim()},metadata={id:value.id,title:value.title,version:value.version,categories:[...value.categories],...(value.taxonomy?{taxonomy:value.taxonomy}:{}),...(value.localized?{localized:value.localized}:{}),...(value.modelDependencies?{modelDependencies:value.modelDependencies}:{})},derivation=options?.derivation===undefined?undefined:derivationBinding(options.derivation)
+   const source={kind:'upload',name:name.trim()},metadata={id:value.id,title:value.title,version:value.version,categories:[...value.categories],...(value.identity?{identity:value.identity}:{}),...(value.taxonomy?{taxonomy:value.taxonomy}:{}),...(value.localized?{localized:value.localized}:{}),...(value.modelDependencies?{modelDependencies:value.modelDependencies}:{})},derivation=options?.derivation===undefined?undefined:derivationBinding(options.derivation)
    if(options?.requirements&&!derivation)throw Error('技能配套声明需要核对原安装来源。')
    const requirements=options?.requirements===undefined?undefined:exact(options.requirements,['compatibility','plugins','externalCapabilities','permissions'])
    const sourceTrust=trust({...uploadTrust(),...requirements});if(options?.license!==undefined)sourceTrust.license={status:'declared',value:options.license.trim()}

@@ -1,4 +1,6 @@
 import type {IndustryModelDependency} from './industry-model-dependencies.ts'
+import {marketResourceIdentityKey,type MarketResourceIdentity} from './market-resource-identity.ts'
+import {WorkError} from './work-error.ts'
 
 /**
  * 行业模板升级的比较核：只吃两份固定内容的清单、包内文件摘要与公共引用解析结果，
@@ -6,8 +8,8 @@ import type {IndustryModelDependency} from './industry-model-dependencies.ts'
  * 客户端在外层补上解析状态、本地岗位与关联工作，服务端在外层补上实例与回执。
  */
 export type IndustryUpdateResourceSource={kind:'local';path:string}|{kind:'public';id:string;version:string}
-export type IndustryUpdateResource={id:string;kind:string;title:string;version:string;required:boolean;source:IndustryUpdateResourceSource;modelDependencies?:IndustryModelDependency[]}
-export type IndustryUpdateManifest={title:string;description:string;resources:readonly IndustryUpdateResource[];relations:readonly {kind:string;from:string;to:string}[];entrypoints:readonly string[]}
+export type IndustryUpdateResource={identity?:MarketResourceIdentity;id:string;kind:string;title:string;version:string;required:boolean;source:IndustryUpdateResourceSource;modelDependencies?:IndustryModelDependency[]}
+export type IndustryUpdateManifest={identity?:MarketResourceIdentity;title:string;description:string;resources:readonly IndustryUpdateResource[];relations:readonly {kind:string;from:string;to:string}[];entrypoints:readonly string[]}
 export type IndustryUpdateFile={path:string;hash:string}
 /** 公共引用的解析结果；`sourceFiles` 只有浏览器侧取得过引用包时才有，两侧缺省时同样可比。 */
 export type IndustryUpdateResolved={resourceId:string;sourceItemId:string;sourceResourceId:string;sourceHash:string;sourceFiles?:readonly IndustryUpdateFile[]}
@@ -54,6 +56,13 @@ export function industryUpdateContents(side:IndustryUpdateSide,resource:Industry
 }
 /** 两份固定内容的资源级差异；不读取实例、不判断可用性，同一入参永远得到同一结果。 */
 export function compareIndustryUpdateCore(before:IndustryUpdateSide,after:IndustryUpdateSide):IndustryUpdateCoreDiff{
+ // 已声明的稳定身份不能被旧 localId 或显示名称覆盖。旧包迁入新身份须另走显式迁移。
+ const identity=(value:MarketResourceIdentity|undefined)=>value===undefined?undefined:marketResourceIdentityKey(value)
+ if(identity(before.manifest.identity)!==identity(after.manifest.identity))throw new WorkError('teloa/invalid-input','候选业务包的稳定身份与当前包不同，不能作为同一包升级。')
+ for(const resource of before.manifest.resources){
+  const next=after.manifest.resources.find(row=>row.id===resource.id)
+  if(next&&identity(resource.identity)!==identity(next.identity))throw new WorkError('teloa/invalid-input','同一包内编号不能改指另一资源身份，请使用新编号并显式迁移。')
+ }
  const ids=[...new Set([...before.manifest.resources.map(row=>row.id),...after.manifest.resources.map(row=>row.id)])]
  const resources=ids.map((id):IndustryUpdateResourceDiff=>{
   const old=before.manifest.resources.find(row=>row.id===id),next=after.manifest.resources.find(row=>row.id===id),reasons:string[]=[]
