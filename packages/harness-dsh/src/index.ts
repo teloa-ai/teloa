@@ -10,7 +10,7 @@ import {assertTaskRunCompletedProof} from './task-run-completed-proof.ts'
 import type {Agent} from '@deepseek-ai/dsh-agent'
 import {createEmployeeKnowledgeHandler,employeeKnowledgeEndpoints} from './employee-knowledge.ts'
 import {registerEmployeeKnowledgeTools} from './employee-knowledge-tools.ts'
-import {resolveConversationEmployeeMention,bindEmployeeMentionDispatch,assertEmployeeMentionExistingTarget,type RunRoleMemory} from '@teloa/backend'
+import {resolveConversationEmployeeMention,bindEmployeeMentionDispatch,assertEmployeeMentionExistingTarget,sameEmployeeMentionConfiguration,fixedRoleConfiguration,type RunRoleMemory} from '@teloa/backend'
 import {createEmployeeMentionInputPreflight} from './employee-mention-input.ts'
 import {registerEmployeeMentionContext,type EmployeeMentionSelection} from './employee-mention-context.ts'
 import {registerSessionDiagnosticExport,type SessionDiagnosticQuery} from './session-diagnostic-export.ts'
@@ -2100,11 +2100,13 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const mentionFingerprint=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
   const readMentionBoundary=async(selection:EmployeeMentionSelection,signal:AbortSignal)=>{
    await selection.assertCurrent()
-   const {agent,lease}=await employeeMentionScope(selection.sessionId,signal,selection.scopeId),role=await readRole(owner,selection.role.id)
-   if(!role||role.kind!=='employee'||role.ownerId!==owner||role.version!==selection.role.version||JSON.stringify(role)!==JSON.stringify(selection.role)||(lease.scope??'general')!==selection.scopeId)throw new WorkError('teloa/version-conflict','本轮员工或业务已变化。')
+   const {agent,lease}=await employeeMentionScope(selection.sessionId,signal,selection.scopeId),currentRole=await readRole(owner,selection.role.id)
+   if(!currentRole||currentRole.kind!=='employee'||currentRole.ownerId!==owner||(lease.scope??'general')!==selection.scopeId||!sameEmployeeMentionConfiguration(await fixedRoleConfiguration(database.pool,currentRole,selection.role.version),selection.role))throw new WorkError('teloa/version-conflict','本轮员工或业务已变化。')
+   const role=selection.role
    // 调用既有只读get：最新grant可以早于复岗后的role版本，不能错误要求二者相等。
    const saved=await roleGrantHandler('role-tools/get',{roleId:role.id}) as Awaited<ReturnType<RoleToolGrantService['get']>>
-   if(saved.roleVersion!==role.version||saved.grant&&saved.grant.roleVersion>role.version)throw new WorkError('teloa/version-conflict','员工工具授权版本已变化。')
+   // 读取期间普通配置可能继续升级；末尾再核原选择的实际配置链，不将回读配置号较新当作撤权。
+   if(saved.roleVersion<currentRole.version||saved.grant&&saved.grant.roleVersion>saved.roleVersion)throw new WorkError('teloa/version-conflict','员工工具授权版本已变化。')
    if(!projectRuntimeHost)throw new WorkError('teloa/dependency-unavailable','本轮记忆控制尚未就绪。')
    const memoryEligible=selection.scopeId!=='general'||role.scopes.includes('general')
    const memoryEnabled=memoryEligible&&await projectRuntimeHost.native.memoryEnabled(selection.sessionId)
@@ -2122,10 +2124,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    const memories:RunRoleMemory[]=memoryEnabled?await(await roleMemoryService()).confirmedForExperience(runtime.pool,owner,selection.scopeId,role):[]
    if(memories.some(memory=>memory.visibility.kind!=='role'||!memory.visibility.scopeIds.includes(selection.scopeId)))throw new WorkError('teloa/forbidden','员工经验范围不一致。')
    await selection.assertCurrent();await lease.assertCurrent();signal.throwIfAborted()
-   const fingerprint=mentionFingerprint({role,saved,scope:selection.scopeId,lease:lease.fingerprint,contents,memoryEnabled,memories})
+   const fingerprint=mentionFingerprint({role,grant:saved.grant,scope:selection.scopeId,lease:lease.fingerprint,contents,memoryEnabled,memories})
    return {agent,lease,role,contents,memories,memoryEligible,memoryEnabled,fingerprint}
   }
-  const resolveEmployeeMention=(sessionId:string,text:string)=>resolveConversationEmployeeMention({owner,role:id=>readRole(owner,id),context:async id=>{
+  const resolveEmployeeMention=(sessionId:string,text:string)=>resolveConversationEmployeeMention({owner,role:id=>readRole(owner,id),configuration:(role,version)=>fixedRoleConfiguration(database.pool,role,version),context:async id=>{
     const signal=new AbortController().signal,{lease}=await employeeMentionScope(id,signal)
     const availableScopes=['general',...await businessScopeIds()]
     return {sessionId:id,scopeId:lease.scope??'general',availableScopes,eligible:true,fingerprint:JSON.stringify([lease.fingerprint,availableScopes.slice().sort()])}

@@ -1,4 +1,4 @@
-export {resolveConversationEmployeeMention,bindEmployeeMentionDispatch,assertEmployeeMentionExistingTarget} from './work/conversation-work-employee-mention.ts'
+export {resolveConversationEmployeeMention,bindEmployeeMentionDispatch,assertEmployeeMentionExistingTarget,sameEmployeeMentionConfiguration} from './work/conversation-work-employee-mention.ts'
 export { ConversationService, FileConversationRepository, sessionInput } from './work/conversations.ts'
 export {createHardwareStore,initializeHardwareDevices,type HardwareStore} from './devices/store.ts'
 export {createDirectDeviceStore,type DirectDeviceStore,type DirectDeviceBinding,type DirectDeviceCapture} from './devices/direct-store.ts'

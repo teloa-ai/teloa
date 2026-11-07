@@ -1,3 +1,5 @@
+import {encodeEmployeeMention} from '@teloa/contract'
+import {resolveConversationEmployeeMention} from '../src/work/conversation-work-employee-mention.ts'
 import {BusinessScopeService} from '../src/work/business-scopes.ts'
 import {readGroupTaskBusinessGrant} from '../src/work/group-task-business-grant.ts'
 import {initializeBusinessSpaces,BusinessSpaceService} from '../src/work/business-spaces.ts'
@@ -133,4 +135,18 @@ test('真实PG：员工普通修订不重建项目上下文，原资料许可仍
  await members.change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:1,changes:[{roleId:f.role.id,state:'removed'}]})
  assert.throws(()=>runtime.assertPreparedCurrentSync(f.owner,first),{code:'teloa/version-conflict'})
  await assert.rejects(runtime.prepare(f.owner,{sessionId,messageId:'third',query:'继续核对'}),{code:'teloa/forbidden'})
+})
+
+test('真实PG：已受理员工沟通保留原配置，旧引用不用于新消息，暂停仍使在途选择失效',async()=>{
+ const f=await roleFixture(env.pool,'employee'),roles=new RoleService(env.pool,identity),marker=encodeEmployeeMention({roleId:f.role.id,roleVersion:1})
+ const ports={owner:f.owner,role:(id:string)=>roles.get(f.owner,id),configuration:(role:DigitalRole,version:number)=>fixedRoleConfiguration(env.pool,role,version),context:async(sessionId:string)=>({sessionId,scopeId:'general',eligible:true,fingerprint:'actual-context-1'})}
+ const selection=await resolveConversationEmployeeMention(ports,'dialogue',marker);assert.ok(selection)
+ const updated=await roles.edit(f.owner,edit(f.role,{duty:'新工作使用的新职责'}))
+ await selection.assertCurrent();assert.equal(selection.role.duty,f.role.duty);assert.equal(selection.role.version,1)
+ await assert.rejects(resolveConversationEmployeeMention(ports,'dialogue',marker),{code:'teloa/version-conflict'})
+ const next=await resolveConversationEmployeeMention(ports,'dialogue',encodeEmployeeMention({roleId:f.role.id,roleVersion:updated.version}));assert.ok(next);assert.equal(next.role.duty,updated.duty)
+ await roles.updateProfile(f.owner,{roleId:updated.id,expectedVersion:2,expectedProfile:{name:updated.name},profile:{name:'联系卡新名字'}})
+ await selection.assertCurrent();await next.assertCurrent()
+ await new RoleLifecycleService(env.pool,identity).change(f.owner,{roleId:f.role.id,expectedVersion:2,action:'pause',reason:'立即暂停员工'})
+ await assert.rejects(selection.assertCurrent(),{code:'teloa/version-conflict'});await assert.rejects(next.assertCurrent(),{code:'teloa/version-conflict'})
 })

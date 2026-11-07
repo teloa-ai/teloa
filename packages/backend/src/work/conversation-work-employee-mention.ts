@@ -1,13 +1,21 @@
+import {isDeepStrictEqual} from 'node:util'
 import {WorkError,roleSupportsScope,singleEmployeeMention,type DigitalRole,type EmployeeMentionReference} from '@teloa/contract'
 
 export type EmployeeMentionPorts={
  owner:string
  role:(roleId:string)=>Promise<DigitalRole|null>
+ /** 仅校验已在本轮固定的配置；首次选择仍须匹配当前版本，不能用旧引用开始新工作。 */
+ configuration?:(current:DigitalRole,version:number)=>Promise<DigitalRole>
  /** 来自正常会话归属/工作上下文；不能由引用里的文本指定业务。 */
  context:(sessionId:string)=>Promise<{sessionId:string;scopeId:string;eligible:boolean;fingerprint:string;availableScopes?:readonly string[]}>
 }
 export type EmployeeMentionSelection={reference:EmployeeMentionReference;role:DigitalRole;sessionId:string;scopeId:string;assertCurrent:()=>Promise<void>}
 const changed=()=>new WorkError('teloa/version-conflict','所选员工、版本或当前业务已变化；原文已保留，请重新选择员工。')
+/** 联系卡展示和更新时间不改变已受理消息的执行定义。 */
+export function sameEmployeeMentionConfiguration(a:DigitalRole,b:DigitalRole):boolean{
+ const fields=({name:_name,avatarKey:_avatar,createdAt:_created,updatedAt:_updated,...configuration}:DigitalRole)=>configuration
+ return isDeepStrictEqual(fields(a),fields(b))
+}
 /** 通用入口只推导本人已获准的唯一岗位业务；明确选中的业务从不自动切换。 */
 export function employeeMentionEffectiveScope(scope:string,roleScopes:readonly string[],availableScopes?:readonly string[]):string{
  if(scope!=='general'||roleScopes.includes('general')){
@@ -23,18 +31,20 @@ export function employeeMentionEffectiveScope(scope:string,roleScopes:readonly s
 /** 只读派发来源。选择不是委托/工具授权；正式 Task/Run 仍走既有审批与服务。 */
 export async function resolveConversationEmployeeMention(ports:EmployeeMentionPorts,sessionId:string,text:string):Promise<EmployeeMentionSelection|null>{
  const reference=singleEmployeeMention(text);if(!reference)return null
- const read=async()=>{
-  const context=await ports.context(sessionId),role=await ports.role(reference.roleId)
+ const read=async(fixed?:DigitalRole)=>{
+  const context=await ports.context(sessionId),current=await ports.role(reference.roleId)
   if(context.sessionId!==sessionId||!context.eligible||typeof context.fingerprint!=='string'||!context.fingerprint)throw new WorkError('teloa/forbidden','当前会话不能切换为员工沟通，请回到原工作台会话。')
-  if(!role||role.ownerId!==ports.owner||role.id!==reference.roleId||role.kind!=='employee')throw new WorkError('teloa/forbidden','所选员工不属于当前本人或已经不可用。')
+  if(!current||current.ownerId!==ports.owner||current.id!==reference.roleId||current.kind!=='employee')throw new WorkError('teloa/forbidden','所选员工不属于当前本人或已经不可用。')
+  const role=fixed&&current.version!==fixed.version&&ports.configuration?await ports.configuration(current,fixed.version):current
   if(role.version!==reference.roleVersion)throw changed()
+  if(fixed&&!sameEmployeeMentionConfiguration(role,fixed))throw changed()
   if(role.state==='retired')throw new WorkError('teloa/conflict','这位员工已离职，不能接收新消息；原历史仍可查看。')
   const scopeId=employeeMentionEffectiveScope(context.scopeId,role.scopes,context.availableScopes)
   return {role,context,scopeId}
  }
  const observed=await read(),original={role:structuredClone(observed.role),context:{...observed.context},scopeId:observed.scopeId}
  return {reference,role:original.role,sessionId,scopeId:original.scopeId,assertCurrent:async()=>{
-  const current=await read();if(current.scopeId!==original.scopeId||current.context.scopeId!==original.context.scopeId||current.context.fingerprint!==original.context.fingerprint||current.role.state!==original.role.state)throw changed()
+  const current=await read(original.role);if(current.scopeId!==original.scopeId||current.context.scopeId!==original.context.scopeId||current.context.fingerprint!==original.context.fingerprint||current.role.state!==original.role.state)throw changed()
  }}
 }
 /** 必须在正常审批完成后的真正 execute 前再次调用，不能仅在 preview 调用。 */
