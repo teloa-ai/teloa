@@ -26,7 +26,7 @@ before(async()=>{
 },{timeout:180000})
 after(async()=>{await pool?.end();await container?.stop()})
 const ids={id:randomUUID,now:()=>new Date().toISOString()},bytes=(text:string)=>new TextEncoder().encode(text)
-async function fixture(t:TestContext){
+async function fixture(t:TestContext,optionalSkill=false){
  const owner=randomUUID(),root=await realpath(await mkdtemp(join(tmpdir(),'teloa-chat-skill-source-'))),ctx=new Context()
  t.after(async()=>{await ctx.fiber.dispose();await rm(root,{recursive:true,force:true})})
  await ctx.plugin(SkillRegistry);await installNativeWorkingDirectory(ctx,root)
@@ -36,7 +36,7 @@ async function fixture(t:TestContext){
   const space=await new BusinessSpaceService(pool,ids).ensurePersonal(owner)
   const manifest={format:'teloa.business-package/v2',id:'research-'+domain,title:'研究团队 '+domain,version:'1.0.0',domain,description:'研究',resources:[
    {id:'analyst',kind:'role',title:'分析岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},
-   {id:'brief',kind:'skill',title:'简报',version,required:true,source:{kind:'local',path:'skills/brief/SKILL.md'}},
+   {id:'brief',kind:'skill',title:'简报',version,required:!optionalSkill,source:{kind:'local',path:'skills/brief/SKILL.md'}},
   ],relations:[{kind:'role-skill',from:'analyst',to:'brief'}],entrypoints:[]}
   const saved=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'研究团队'},manifestPath:'teloa.json',files:[
    {path:'teloa.json',bytes:bytes(JSON.stringify(manifest))},
@@ -59,7 +59,7 @@ async function fixture(t:TestContext){
  const select=createEmployeeConversationSkillSource({identity,pool:observedPool,source:async()=>source,managed:{managedFiles:files,getInstallation:(id,db)=>db?readInstalledSkillInstallation(db,owner,id):installs.get(owner,{installationId:id}),readSource:async input=>{reads++;return source.read(owner,input)}}})
  const adoptions=new SkillAdoptionService(pool,ids,async(_db,_owner,installation)=>verifySkillAdoptionTarget(owner,installation,source,files))
  const adopt=async(target:typeof a,installationId:string)=>{const source={kind:'select' as const,changes:[{loadId:target.load.id,itemInstanceId:target.item.instanceId,targetInstallationId:installationId}]},preview=await adoptions.preview(owner,{source});return adoptions.change(owner,{requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest})}
- return {owner,root,ctx,files,a,b,agent,select,identity,links,roles,adopt,reads:()=>reads,queries:()=>queries}
+ return {owner,root,ctx,files,market,installs,a,b,agent,select,identity,links,roles,adopt,reads:()=>reads,queries:()=>queries}
 }
 
 test('真实PG及原生文件：两个团队同名方法分别读取采用版本，摘要不读正文；更换采用和往返恢复使旧读取失效',async t=>{
@@ -128,4 +128,28 @@ test('方法从1项增加到30项不会逐项增加目录数据库往返，也�
  const before=f.queries(),selection=(await f.select(agent,signal))!
  assert.equal(selection.skills.length,30);assert.ok(f.queries()-before<=one+1,'目录通过批量查询核对整份方法集合')
  assert.equal(f.reads(),0)
+})
+
+test('可选方法未准备或停用时，仅该方法不可调用，独立原生和全局固定方法仍按需可读',async t=>{
+ for(const state of ['pending','disabled','preparing'] as const)await t.test(state,async t=>{
+  const f=await fixture(t,true),signal=new AbortController().signal
+  f.ctx.skills.register({name:'independent-native',description:'独立原生',content:'NATIVE_ALLOWED',source:'runtime'})
+  const content=(await f.market.import({ownerId:f.owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'独立受管方法'},metadata:{id:'independent-managed',title:'独立受管方法',version:'1.0.0',categories:[]},files:[{path:'SKILL.md',bytes:bytes('---\nname: independent-managed\ndescription: 独立受管方法\n---\n\nMANAGED_ALLOWED\n')}]})).content
+  const source={kind:'atomic' as const,contentId:content.id},preview=await f.installs.preview(f.owner,{source})
+  await f.installs.install(f.owner,{requestId:randomUUID(),source,expectedBundleHash:preview.bundleHash,expectedTrustHash:preview.trustHash})
+  const {id,ownerId,state:_state,version,createdAt,updatedAt,...fields}=f.b.role
+  await f.roles.edit(f.owner,{roleId:id,expectedVersion:version,fields:{...fields,skills:['research-brief','independent-native','independent-managed']}})
+  if(state==='pending')await pool.query('delete from teloa_skill_install_usages where owner_id=$1 and load_id=$2',[f.owner,f.b.load.id])
+  else if(state==='preparing')await pool.query("update teloa_skill_installations set state='preparing' where id=$1",[f.b.installation.id])
+  else{
+   const availability=new SkillAvailabilityService(pool,ids),impact=await availability.preview(f.owner,{installationId:f.b.installation.id})
+   await availability.change(f.owner,{requestId:randomUUID(),installationId:f.b.installation.id,expectedVersion:impact.availability.version,expectedBundleHash:f.b.installation.bundleHash,expectedImpactDigest:impact.impactDigest,action:'disable'})
+  }
+  const selection=(await f.select(f.agent(state,f.b),signal))!
+  assert.equal(selection.complete,false);assert.equal(f.reads(),0)
+  assert.deepEqual(selection.skills.map(skill=>skill.invocation.modelInvocable),[false,true,true])
+  await assert.rejects(selection.read('research-brief',signal),{code:'teloa/forbidden'})
+  assert.equal((await selection.read('independent-native',signal)).content,'NATIVE_ALLOWED')
+  assert.match((await selection.read('independent-managed',signal)).content,/MANAGED_ALLOWED/)
+ })
 })

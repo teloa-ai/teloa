@@ -30,13 +30,13 @@ export function createEmployeeConversationSkillSource(ports:Ports){return async(
   const native=await registry.snapshot({scope:agent,cwd:agent.session.header.cwd,signal:currentSignal}),db=await ports.pool.connect()
   try{
    await db.query('begin isolation level repeatable read')
-   const adopted=scope===undefined?{bindings:[],revision:null,complete:false}:await readRoleIndustrySkillSelection(db,ports.identity.owner,scope,role.id,names,ports.models,false)
+   const adopted=scope===undefined?{bindings:[],unavailable:names,revision:null,complete:false}:await readRoleIndustrySkillSelection(db,ports.identity.owner,scope,role.id,names,ports.models,false)
    const rows=(await db.query(`select n.name as requested_name,i.*,s.installation_id as selected_id,s.version as selected_version,s.updated_at as selected_updated_at,
     a.installation_id as availability_id,a.availability,a.version as availability_version,a.updated_at as availability_updated_at
     from unnest($2::text[],$3::uuid[]) as n(name,adopted_id)
-    left join teloa_skill_selections s on s.owner_id=$1 and s.native_name=n.name and n.adopted_id is null and $4
+    left join teloa_skill_selections s on s.owner_id=$1 and s.native_name=n.name and n.adopted_id is null and not (n.name=any($4::text[]))
     left join teloa_skill_installations i on i.owner_id=$1 and i.id=coalesce(n.adopted_id,s.installation_id)
-    left join teloa_skill_install_availability a on a.owner_id=i.owner_id and a.installation_id=i.id`,[ports.identity.owner,names,names.map(name=>adopted.bindings.find(binding=>binding.name===name)?.installationId??null),adopted.complete])).rows
+    left join teloa_skill_install_availability a on a.owner_id=i.owner_id and a.installation_id=i.id`,[ports.identity.owner,names,names.map(name=>adopted.bindings.find(binding=>binding.name===name)?.installationId??null),adopted.unavailable])).rows
    if(rows.length!==names.length||new Set(rows.map(row=>row.requested_name)).size!==names.length)throw new WorkError('teloa/storage-corrupt','员工方法目录身份不一致。')
    const slots:Slot[]=[]
    for(const name of names){
@@ -48,7 +48,7 @@ export function createEmployeeConversationSkillSource(ports:Ports){return async(
      if(installation.id!==id||installation.native.name!==name||installation.state!=='installed'||availability.installationId!==id)throw new WorkError('teloa/storage-corrupt','员工方法与采用安装身份不一致。')
      slots.push({name,installation,available:availability.availability==='enabled',revision:{selected,availability}})
     }else{
-     const skill=adopted.complete?native.skills.find(skill=>skill.name===name&&skill.provider!=='teloa-builtin'&&skill.provider!=='teloa-market'):undefined
+     const skill=!adopted.unavailable.includes(name)?native.skills.find(skill=>skill.name===name&&skill.provider!=='teloa-builtin'&&skill.provider!=='teloa-market'):undefined
      slots.push({name,...(skill?{native:summary(skill)}:{}),available:!!skill,revision:null})
     }
    }

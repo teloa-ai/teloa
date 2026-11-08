@@ -98,7 +98,7 @@ export {TaskRunFlowService,initializeTaskRunFlows,readStoredTaskRunFlow} from '.
 export {readRunPlanContext,planContextNotice,planWorkContextNotice,type RunPlanContext} from './work/task-run-plan-context.ts'
 export {type PlanGroupReport} from './work/plan-group-report.ts'
 
-export {readRunSkills,readRoleRunSkillBindings,type RunSkill,type ManagedRunSkill,type TaskRunSkillDatabase,type RoleRunSkillBinding} from './work/task-run-skills.ts'
+export {readRunSkills,readRoleRunSkillBindings,readRoleRunSkillSelection,type RoleRunSkillSelection,type RunSkill,type ManagedRunSkill,type TaskRunSkillDatabase,type RoleRunSkillBinding} from './work/task-run-skills.ts'
 export {runContextMode,runContextNotice,runContextToolNames,runKnowledgeCatalog,runSkillCatalog,readRunKnowledgeSegment,loadRunSkill,searchRunKnowledge} from './work/task-run-context.ts'
 
 export {readRunKnowledge,type RunKnowledge} from './work/task-run-knowledge.ts'

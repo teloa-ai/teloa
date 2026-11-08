@@ -4,6 +4,16 @@ import {WorkError,promptFullTextMaxBytes,taskInput} from '@teloa/contract'
 export type TaskRunSkillDatabase=PoolClient
 /** 由服务端采用关系解析；模型和浏览器不能直接指定执行安装。 */
 export type RoleRunSkillBinding={name:string;installationId:string}
+export type RoleRunSkillSelection={bindings:RoleRunSkillBinding[];unavailable:string[]}
+/** 旧端口仅返回精确绑定；新增不可用项由服务端解析，不能由调用者指定。 */
+export function readRoleRunSkillSelection(value:unknown,names:readonly string[]):RoleRunSkillSelection{
+ if(Array.isArray(value))return {bindings:readRoleRunSkillBindings(value,names),unavailable:[]}
+ try{
+  const row=taskInput(value,['bindings','unavailable']),bindings=readRoleRunSkillBindings(row.bindings,names)
+  if(!Array.isArray(row.unavailable)||row.unavailable.length>30||row.unavailable.some(name=>typeof name!=='string'||!names.includes(name)||bindings.some(binding=>binding.name===name))||new Set(row.unavailable).size!==row.unavailable.length)throw Error()
+  return {bindings,unavailable:row.unavailable as string[]}
+ }catch{throw new WorkError('teloa/storage-corrupt','员工技能可用范围与实际声明不一致。')}
+}
 export function readRoleRunSkillBindings(value:unknown,names:readonly string[]):RoleRunSkillBinding[]{
  try{
   if(!Array.isArray(value)||value.length>30)throw Error()

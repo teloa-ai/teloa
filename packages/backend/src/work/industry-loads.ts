@@ -1,5 +1,6 @@
 import {previewEmployeeKnowledgeImportResetInTransaction,confirmEmployeeKnowledgeImportResetInTransaction,stageEmployeeKnowledgeImportBaselinesInTransaction,cancelEmployeeKnowledgeImportBaselinesInTransaction,retireEmployeeKnowledgeImportDocumentsInTransaction} from '../capabilities/employee-knowledge.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
+import {industrySkillNameDigest} from './industry-skill-name.ts'
 import {BusinessConfigurationStore} from './business-configuration-store.ts'
 import type {Pool,PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
@@ -126,13 +127,14 @@ function sourceSnapshot(value:unknown):ResolvedIndustryLoadSourceSnapshot{
  if(!id(row.templateId)||!semver(row.templateVersion)||!text(row.title,120)||!text(row.domain,80)||hasScope&&!text(row.scope,80)||typeof row.description!=='string'||row.description.length>2000||!Array.isArray(row.resources)||!row.resources.length||row.resources.length>500||!Array.isArray(row.relations)||row.relations.length>2000||!Array.isArray(row.entrypoints)||row.entrypoints.length>500)throw corrupt()
  const resources=row.resources.map(value=>{
   const hasSourceNoun=isRecord(value)&&Object.hasOwn(value,'sourceNoun')
-  const item=exact(value,['localId','kind','title','version','required','available','modelDependencies',...(hasSourceNoun?['sourceNoun']:[])])
+  const item=exact(value,['localId','kind','title','version','required','available','modelDependencies','skillName','skillNameDigest',...(hasSourceNoun?['sourceNoun']:[])])
+  if(Object.hasOwn(item,'skillName')!==Object.hasOwn(item,'skillNameDigest')||Object.hasOwn(item,'skillName')&&(item.kind!=='skill'||typeof item.skillName!=='string'||!(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).test(item.skillName)||!hash(item.skillNameDigest)))throw corrupt()
   const invalidNoun=hasSourceNoun&&(
    item.kind!=='data-source'||typeof item.sourceNoun!=='string'||!item.sourceNoun.trim()||
    item.sourceNoun!==item.sourceNoun.trim()||item.sourceNoun.length>12||/[\x00-\x1f\x7f]/.test(item.sourceNoun)
   )
   if(!id(item.localId)||!kinds.includes(item.kind as IndustryLoadResourceKind)||!text(item.title,120)||!semver(item.version)||typeof item.required!=='boolean'||typeof item.available!=='boolean'||invalidNoun)throw corrupt()
-  return {localId:item.localId,kind:item.kind as IndustryLoadResourceKind,title:item.title.trim(),version:item.version,required:item.required,available:item.available,...(hasSourceNoun?{sourceNoun:item.sourceNoun as string}:{}),...industryResourceModelDependencies(item.kind,item.modelDependencies)}
+  return {localId:item.localId,kind:item.kind as IndustryLoadResourceKind,title:item.title.trim(),version:item.version,required:item.required,available:item.available,...(hasSourceNoun?{sourceNoun:item.sourceNoun as string}:{}),...(item.skillName===undefined?{}:{skillName:item.skillName as string,skillNameDigest:item.skillNameDigest as string}),...industryResourceModelDependencies(item.kind,item.modelDependencies)}
  })
  const ids=new Set(resources.map(item=>item.localId));if(ids.size!==resources.length)throw corrupt()
  const relations=row.relations.map(value=>{const link=exact(value,['kind','from','to']);if(!text(link.kind,80)||!id(link.from)||!id(link.to)||!ids.has(link.from)||!ids.has(link.to))throw corrupt();return {kind:link.kind.trim(),from:link.from,to:link.to}})
@@ -223,6 +225,7 @@ export class IndustryLoadService{
   const instanceStates=await this.instanceStates(db,ownerId,itemRows.flatMap(item=>[item.instance_id,item.carried_from]).filter((value):value is string=>uuid(value)))
   try{
    const snapshot=sourceSnapshot(row.source_snapshot)
+   if(snapshot.resources.some(item=>item.skillName!==undefined&&item.skillNameDigest!==industrySkillNameDigest(row.content_id,row.content_hash,item.localId,item.version,item.skillName)))throw Error()
    if(row.reloads!==null&&(!uuid(row.reloads)||row.supersedes!==null||!reloadSource||reloadSource.owner_id!==row.owner_id||reloadSource.content_id!==row.content_id||reloadSource.content_hash!==row.content_hash||!same(sourceSnapshot(reloadSource.source_snapshot),snapshot)||reloadSource.space_id!==row.space_id||reloadSource.status!=='unloaded'))throw Error()
    if(!loadStatuses.includes(row.status)||(row.status==='unloaded')!==(row.unloaded_at!==null))throw Error()
    // 继任血缘三件事同生共死：`supersedes` 指向的旧加载、它的模板版本与那次升级的计划，缺一即视为记录损坏。
