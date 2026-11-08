@@ -1,15 +1,14 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import type {IndustryDataSourceDefinition} from '@teloa/contract'
 import {IndustryDataSourceService,IndustryLoadService,initializeIndustryDataSources,initializeIndustryLoads,type IndustryDataSourceSourceSnapshot,type IndustryLoadSource} from '../src/index.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeIndustryLoads(pool);await initializeIndustryDataSources(pool)})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeIndustryLoads(pool);await initializeIndustryDataSources(pool)})
 after(async()=>{await pool?.end();await container?.stop()})
 
 const contentId=randomUUID(),contentHash='a'.repeat(64),snapshot={templateId:'security',templateVersion:'1.0.0',title:'安全工作',domain:'SOC',description:'安全行业模板',resources:[{localId:'alert-source',kind:'data-source' as const,title:'告警来源',version:'1.0.0',required:true,available:true}],relations:[],entrypoints:[]}

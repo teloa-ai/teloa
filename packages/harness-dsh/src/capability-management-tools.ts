@@ -2,22 +2,23 @@ import {createHash} from 'node:crypto'
 import type {Context} from '@deepseek-ai/cordis'
 import {defineTool,type ParameterSchemaSpec,type PreToolDecision} from '@deepseek-ai/dsh-tools'
 import {WorkError,taskInput,readTaskToolArgumentRules,groupAgentGrantChangeInput,groupAgentGrantGetInput,isBundledExtensionId,bundledExtensionStates,type TaskToolArgumentRule,type DigitalRole} from '@teloa/contract'
+import type {IndustryInstanceManagement} from '@teloa/backend'
 import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
-import {authorizeResourceManagement,assertResourceManagementAuthorization,assertManagedRoleScope,type ResourceManagementAuthorization} from './conversation-resource-management.ts'
+import {createResourceManagementGate,authorizeResourceManagement,assertResourceManagementAuthorization,assertManagedRoleScope,type ResourceManagementAuthorization} from './conversation-resource-management.ts'
 import {authorizeOrdinaryConversationMutation,authorizeConversationInstructionMutation,assertConversationInstructionMutationAuthorization,conversationInstructionMutationRequestId,type ConversationInstructionMutationAuthorization,type ConversationInstructionMutationInput} from './conversation-mutation.ts'
 
-type Handler=(endpoint:string,payload:unknown,signal?:AbortSignal)=>Promise<unknown>
+type Handler=(endpoint:string,payload:unknown,signal?:AbortSignal,management?:IndustryInstanceManagement)=>Promise<unknown>
 export type CapabilityResource={kind:'skill'|'extension'|'connector'|'role-tools'|'group-agent-grant';id:string;ownerId:string;title:string;version:number|string;state:string;installationId?:string;contentId?:string;nativeName?:string;connectorKind?:'data-source'|'mcp'|'execution-tool';roleId?:string;groupId?:string}
 export type CapabilityManagementPorts=Pick<ConversationInstructionMutationInput,'owner'|'conversation'|'readTaskPolicy'>&{
  businessAuthorization:BusinessConversationAuthorizationPorts
  role:(id:string)=>Promise<DigitalRole|null>
- skillAvailability:Handler;skillSelection:Handler;extensions:(endpoint:string,payload:unknown,signal?:AbortSignal,beforeCommit?:()=>Promise<void>)=>Promise<unknown>;roleGrants:(endpoint:string,payload:unknown,signal?:AbortSignal,beforeCommit?:(role:DigitalRole)=>Promise<void>)=>Promise<unknown>;groupGrants:Handler;dataSources:Handler;executionTools:Handler;probe:Handler
+ skillAvailability:Handler;skillSelection:Handler;extensions:(endpoint:string,payload:unknown,signal?:AbortSignal,beforeCommit?:()=>Promise<void>)=>Promise<unknown>;roleGrants:(endpoint:string,payload:unknown,signal?:AbortSignal,beforeCommit?:(role:DigitalRole)=>Promise<void>)=>Promise<unknown>;groupGrants:Handler;dataSources:Handler;mcpConnections:Handler;executionTools:Handler;probe:Handler
  admitText:(text:string)=>void
- describe:(name:Name,input:Record<string,unknown>,value:unknown)=>Promise<CapabilityResource|null>
+ describe:(name:Name,input:Record<string,unknown>,value:unknown,management?:IndustryInstanceManagement)=>Promise<CapabilityResource|null>
 }
 const requiredString={type:'string',required:true} as const,requiredVersion={type:'integer',required:true} as const
 const installation={installationId:requiredString},role={roleId:requiredString},groupRole={groupId:requiredString,...role}
-const connectorKind={type:'string',enum:['data-source','execution-tool'],required:true} as const,connector={kind:connectorKind,instanceId:requiredString}
+const connectorKind={type:'string',enum:['data-source','mcp','execution-tool'],required:true} as const,connector={kind:connectorKind,instanceId:requiredString}
 const definitions=[
  {name:'teloa_skill_availability_preview',read:true,description:'读取一项本人已安装技能的真实可用状态和启停影响。启停使用这里返回的 availability.version、bundleHash 与 impactDigest；这是配置预览，不执行技能。',parameters:installation},
  {name:'teloa_skill_availability_change',read:false,description:'按本人当前指令启用或停用同一项安装，固定预览版本、安装包与影响摘要。沿原服务更新实际选定技能的原生可用性；已有历史不删除。冲突先重新预览，不猜版本。',parameters:{...installation,expectedVersion:requiredVersion,expectedBundleHash:requiredString,expectedImpactDigest:requiredString,action:{type:'string',enum:['enable','disable'],required:true},reason:{type:'string'}}},
@@ -31,12 +32,13 @@ const definitions=[
  {name:'teloa_role_tools_change',read:false,description:'按本人明确指令保存或撤销同一个员工的工具授权。保存前需暂停员工，并带当前员工版本、候选目录 digest；selections 每项 key 来自候选，argumentIndices 只选本人要授予的精确参数下标。anyArguments 或 workspaceFiles 候选填空数组，沿候选原边界授予。撤销 selections 为空，不自动恢复在岗。',parameters:{...role,expectedRoleVersion:requiredVersion,action:{type:'string',enum:['save','revoke'],required:true},expectedCandidatesDigest:requiredString,selections:{type:'array',required:true,items:{type:'object',additionalProperties:false,properties:{key:requiredString,argumentIndices:{type:'array',required:true,items:{type:'integer'}}}}}}},
  {name:'teloa_group_agent_grant_get',read:true,description:'读取本人群中指定员工的真实资料、回应及自动运行授权，包含当前群/员工版本与失效状态；成员关系不会替代资料授权。',parameters:groupRole},
  {name:'teloa_group_agent_grant_change',read:false,description:'按本人明确指令保存或撤销指定群员工的资料、回应与自动运行授权。必须固定真实群和员工版本；resources 仅列明确允许的原资料、附件或成果及原版本。服务在事务内核对归属、范围、成员和原版本。不给其他资料或工具扩权，不自动发送本人消息。',parameters:{...groupRole,expectedGroupVersion:requiredVersion,expectedRoleVersion:requiredVersion,action:{type:'string',enum:['save','revoke'],required:true},resources:{type:'array',required:true,items:{type:'object',additionalProperties:false,properties:{kind:{type:'string',enum:['group-resource','artifact','attachment','work-resource'],required:true},id:requiredString,version:requiredVersion}}},canPost:{type:'boolean',required:true},canAutoRun:{type:'boolean',required:true}}},
- {name:'teloa_connector_instances_list',read:true,description:'读取本人已加载行业方案的数据源或执行工具连接实例，返回原实例、固定来源、revision 和实际状态，不读取密钥。MCP 目录使用 teloa_mcp_list。',parameters:{kind:connectorKind}},
- {name:'teloa_connector_instances_get',read:true,description:'读取本人一个已登记的行业连接实例及当前 revision。配置本身不表示可执行，漂移或 needs_authorization 须核对真实授权。',parameters:connector},
- {name:'teloa_connector_instances_authorize',read:false,description:'按本人明确指令授权原行业连接实例中已登记的固定数据源或执行工具配方。必须使用当前 expectedRevision；来源、实际范围和已登记适配器由服务核验。只配置不执行外部动作，不接受 URL、密钥、命令或新工具名称。缺本人认证或配置时返回原服务要求，不能冒充已接通。',parameters:{...connector,expectedRevision:requiredVersion}},
- {name:'teloa_connector_probe',read:false,description:'按本人指令对已经登记的数据源、MCP 或执行工具连接做一次真实连接测试。可能访问已授权目标，结果以 ok/reason 为准；不新增连接，不提交业务动作，不接受任意地址或凭据。',parameters:{kind:{type:'string',enum:['data-source','mcp','execution-tool'],required:true},instanceId:requiredString}},
+ {name:'teloa_connector_instances_list',read:true,description:'读取当前业务已加载方案的数据源、MCP 或执行工具连接实例，返回原实例、固定来源、revision 和实际状态，不读取密钥。仅返回当前业务，MCP 全局目录不据此获得管理权。',parameters:{kind:connectorKind}},
+ {name:'teloa_connector_instances_get',read:true,description:'读取当前业务一个已登记的连接实例及当前 revision。配置本身不表示可执行，漂移或 needs_authorization 须核对真实授权。',parameters:connector},
+ {name:'teloa_connector_instances_authorize',read:false,description:'按本人明确指令授权当前业务的原连接实例中已登记的固定数据源、MCP 或执行工具配方。必须使用当前 expectedRevision；来源、实际范围和已登记适配器由服务核验。MCP 仅核对本业务固定引用的已登记服务和工具，不变更全局服务配置或员工权限。只配置不执行外部动作，不接受 URL、密钥、命令或新工具名称。缺本人认证或配置时返回原服务要求，不能冒充已接通。',parameters:{...connector,expectedRevision:requiredVersion}},
+ {name:'teloa_connector_probe',read:false,description:'按本人指令对当前业务已经登记的数据源、MCP 或执行工具连接做一次真实连接测试。可能访问已授权目标，结果以 ok/reason 为准；不新增连接，不提交业务动作，不接受任意地址或凭据。',parameters:{kind:{type:'string',enum:['data-source','mcp','execution-tool'],required:true},instanceId:requiredString}},
 ] as const
 export const capabilityManagementToolNames=definitions.map(row=>row.name)
+export const connectorManagementToolNames=definitions.filter(row=>row.name.startsWith('teloa_connector_')).map(row=>row.name)
 export const roleGrantManagementToolNames=definitions.filter(row=>row.name.startsWith('teloa_role_tools_')).map(row=>row.name)
 type Name=typeof definitions[number]['name']
 const names=new Set<string>(capabilityManagementToolNames),readOnly=new Set<string>(definitions.filter(row=>row.read).map(row=>row.name))
@@ -69,7 +71,7 @@ function validate(name:Name,args:unknown):Record<string,unknown>{
  if(name==='teloa_group_agent_grant_get')return groupAgentGrantGetInput(row)
  if(name==='teloa_group_agent_grant_change'){const {requestId:_,...parsed}=groupAgentGrantChangeInput({...row,requestId:'00000000-0000-4000-8000-000000000000'});return parsed}
  if(name.startsWith('teloa_connector_')){
-  if(!['data-source','execution-tool',...(name==='teloa_connector_probe'?['mcp']:[])].includes(String(row.kind))||name==='teloa_connector_instances_authorize'&&!positive(row.expectedRevision))throw invalid()
+  if(!['data-source','mcp','execution-tool'].includes(String(row.kind))||name==='teloa_connector_instances_authorize'&&!positive(row.expectedRevision))throw invalid()
  }
  return row
 }
@@ -79,6 +81,7 @@ function candidates(value:unknown){
  return {roleVersion:row.roleVersion,digest:digest([row.roleVersion,rules]),candidates:rules.map(rule=>({key:digest(rule),rule})),...(row.skillHttp===undefined?{}:{skillHttp:row.skillHttp}),...(row.delegation===undefined?{}:{delegation:row.delegation})}
 }
 export function registerCapabilityManagementTools(ctx:Context,ports:CapabilityManagementPorts){
+ const connectorGate=createResourceManagementGate(ports.businessAuthorization,ports.owner)
  const checked=new WeakMap<object,ConversationInstructionMutationAuthorization>(),roleScopes=new WeakMap<object,ResourceManagementAuthorization>()
  const roleAuthorization=async(exec:Parameters<typeof ctx.tools.execute>[0],name:Name,row:Record<string,unknown>,initial=false)=>{
   if(!name.startsWith('teloa_role_tools_'))return undefined
@@ -99,7 +102,7 @@ export function registerCapabilityManagementTools(ctx:Context,ports:CapabilityMa
  const output={schema:{type:'string'} as const,render:(_args:unknown,value:string)=>[{type:'text' as const,text:value}]}
  for(const definition of definitions)ctx.tools.register(defineTool({...definition,parameters:definition.parameters as ParameterSchemaSpec,output,execute:async(args,exec)=>{
   try{
-   const authorization=await authorize(exec,definition.name),row=validate(definition.name,args),roleScope=await roleAuthorization(exec,definition.name,row);ports.admitText(JSON.stringify(row))
+   const authorization=await authorize(exec,definition.name),row=validate(definition.name,args),roleScope=await roleAuthorization(exec,definition.name,row),connectorScope=definition.name.startsWith('teloa_connector_')?await connectorGate(exec,false,!definition.read):undefined;ports.admitText(JSON.stringify(row))
    if(!definition.read)assertConversationInstructionMutationAuthorization(checked.get(exec),authorization as ConversationInstructionMutationAuthorization)
    const requestId=!definition.read?conversationInstructionMutationRequestId(authorization as ConversationInstructionMutationAuthorization,definition.name,exec.callId):undefined
    let value:unknown
@@ -126,13 +129,16 @@ export function registerCapabilityManagementTools(ctx:Context,ports:CapabilityMa
     await roleScope!.assertCurrent()
     value=await ports.roleGrants('role-tools/change',{roleId:row.roleId,expectedRoleVersion:row.expectedRoleVersion,action:row.action,rules},exec.signal,roleScope!.assertRole)
    }else if(definition.name.startsWith('teloa_group_agent_grant_'))value=await ports.groupGrants(definition.read?'groups/agent-grants/get':'groups/agent-grants/change',definition.read?row:{...row,requestId},exec.signal)
-   else if(definition.name==='teloa_connector_probe')value=await ports.probe('connectors/probe',row,exec.signal)
+   else if(definition.name==='teloa_connector_probe')value=await ports.probe('connectors/probe',row,exec.signal,connectorScope)
    else{
-    const {kind,...input}=row,handler=kind==='data-source'?ports.dataSources:ports.executionTools,method=definition.name.slice('teloa_connector_instances_'.length)
-    value=await handler((kind==='data-source'?'industry-data-sources/':'industry-execution-tools/')+method,definition.read?input:{...input,requestId},exec.signal)
+    const {kind,...input}=row,handler=kind==='data-source'?ports.dataSources:kind==='mcp'?ports.mcpConnections:ports.executionTools,method=definition.name.slice('teloa_connector_instances_'.length)
+    const prefix=kind==='data-source'?'industry-data-sources/':kind==='mcp'?'industry-mcp-connections/':'industry-execution-tools/'
+    value=await handler(prefix+(kind==='mcp'&&method==='authorize'?'connect':method),definition.read?input:{...input,requestId},exec.signal,connectorScope)
    }
    await roleScope?.assertCurrent()
-   const resource=await ports.describe(definition.name,row,value)
+   await connectorScope?.assertCurrent()
+   const resource=await ports.describe(definition.name,row,value,connectorScope)
+   await connectorScope?.assertCurrent()
    await roleScope?.assertCurrent()
    if(resource&&(resource.ownerId!==ports.owner||typeof resource.id!=='string'||!resource.id||typeof resource.title!=='string'||!resource.title.trim()||resource.title.length>500||!['skill','extension','connector','role-tools','group-agent-grant'].includes(resource.kind)||typeof resource.state!=='string'||!resource.state||(typeof resource.version==='string'?!resource.version.trim()||resource.version.length>80:!positive(resource.version))))throw new WorkError('teloa/invalid-host-response','能力配置回执对象身份不一致。')
    const result=JSON.stringify({schema:'teloa.capability-result/v1',sessionId:authorization.sessionId,operation:definition.name,value,...(resource?{resource}:{})});ports.admitText(result);return result
@@ -140,7 +146,7 @@ export function registerCapabilityManagementTools(ctx:Context,ports:CapabilityMa
  }}))
  return ctx.on('tools/pre-execute',async(exec,next):Promise<PreToolDecision>=>{
   if(!names.has(exec.name))return next()
-  try{const name=exec.name as Name,authorization=await authorize(exec,name);const row=validate(name,exec.arguments);ports.admitText(JSON.stringify(row));await roleAuthorization(exec,name,row,true);if(!readOnly.has(name))checked.set(exec,authorization as ConversationInstructionMutationAuthorization)}catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法核对能力配置边界。'}}
+  try{const name=exec.name as Name,authorization=await authorize(exec,name);const row=validate(name,exec.arguments);ports.admitText(JSON.stringify(row));await roleAuthorization(exec,name,row,true);if(name.startsWith('teloa_connector_'))await connectorGate(exec,true,!readOnly.has(name));if(!readOnly.has(name))checked.set(exec,authorization as ConversationInstructionMutationAuthorization)}catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法核对能力配置边界。'}}
   return next()
  },{prepend:true})
 }

@@ -1,6 +1,6 @@
 import type {Pool,PoolClient} from 'pg'
 import {WorkError} from '@teloa/contract'
-import {industryOwner,industryPredicates} from './industry-instance-kit.ts'
+import {industryOwner,industryPredicates,assertIndustryInstanceManagement,type IndustryInstanceManagement} from './industry-instance-kit.ts'
 import type {IndustryDataSourceReadiness} from './industry-data-sources.ts'
 import type {IndustryDataSourceSource} from './industry-data-source-source.ts'
 import type {IndustryMcpConnectionReadiness} from './industry-mcp-connections.ts'
@@ -33,13 +33,15 @@ export class ConnectorProbeService{
   * 定位映射身份并回读固定来源：与 IndustryInstanceKit.advance 的预检段一致，
   * 只读事务内一次查询、一次来源回读，读不出来的来源直接把 `teloa/source-unavailable` 原样透出，不掩盖。
   */
- private async preview<TSnapshot>(kind:ConnectorKind,ownerId:string,instanceId:string,read:(db:PoolClient,owner:string,input:{loadId:string;itemInstanceId:string})=>Promise<TSnapshot>):Promise<{scope:string;snapshot:TSnapshot}>{
+ private async preview<TSnapshot>(kind:ConnectorKind,ownerId:string,instanceId:string,read:(db:PoolClient,owner:string,input:{loadId:string;itemInstanceId:string})=>Promise<TSnapshot>,management?:IndustryInstanceManagement):Promise<{scope:string;snapshot:TSnapshot}>{
+  await assertIndustryInstanceManagement(management)
   const db=await this.pool.connect()
   try{
    await db.query('begin isolation level repeatable read read only')
-   const found=(await db.query(`select load_id,item_instance_id,scope from ${TABLE[kind]} where id=$1 and owner_id=$2`,[instanceId,ownerId])).rows[0]
+   const found=(await db.query(`select i.load_id,i.item_instance_id,i.scope from ${TABLE[kind]} i where i.id=$1 and i.owner_id=$2 and ($3::text is null or i.scope=$3 and exists(select 1 from teloa_industry_loads l where l.owner_id=i.owner_id and l.id=i.load_id and l.scope=$3))`,[instanceId,ownerId,management?.scope??null])).rows[0]
    if(!found)throw forbidden()
    const scope=found.scope as string,snapshot=await read(db,ownerId,{loadId:found.load_id as string,itemInstanceId:found.item_instance_id as string})
+   await assertIndustryInstanceManagement(management,scope)
    await db.query('commit')
    return {scope,snapshot}
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
@@ -51,28 +53,30 @@ export class ConnectorProbeService{
   * 一次试探就变成一次真授权，这正是本模块存在的唯一理由——全程不发一条 update。
   * 连接器只是用户侧统称：契约与代码内部的落点（数据源、MCP 连接、执行工具）一个字不改名。
   */
- async probe(ownerId:string,input:unknown,signal:AbortSignal):Promise<ConnectorProbeResult>{
+ async probe(ownerId:string,input:unknown,signal:AbortSignal,management?:IndustryInstanceManagement):Promise<ConnectorProbeResult>{
   industryOwner(ownerId)
   const value=exact(input,['kind','instanceId'],invalid)
   if(!isKind(value.kind)||!uuid(value.instanceId))throw invalid()
   const kind=value.kind,instanceId=value.instanceId.toLowerCase()
+  const checked=async<T>(result:T):Promise<T>=>{signal.throwIfAborted();await assertIndustryInstanceManagement(management);return result}
   signal.throwIfAborted()
   if(kind==='data-source'){
-   const {scope,snapshot}=await this.preview(kind,ownerId,instanceId,this.ports['data-source'].read)
-   signal.throwIfAborted();const probedAt=this.identity.now(),result=await this.ports['data-source'].ready(snapshot.definition,scope,signal)
-   return result.ready?{kind,instanceId,probedAt,ok:true}:{kind,instanceId,probedAt,ok:false,reason:result.reason}
+   const {scope,snapshot}=await this.preview(kind,ownerId,instanceId,this.ports['data-source'].read,management)
+   signal.throwIfAborted();await assertIndustryInstanceManagement(management);const probedAt=this.identity.now(),result=await this.ports['data-source'].ready(snapshot.definition,scope,signal)
+   return checked(result.ready?{kind,instanceId,probedAt,ok:true}:{kind,instanceId,probedAt,ok:false,reason:result.reason})
   }
   if(kind==='mcp'){
-   const {snapshot}=await this.preview(kind,ownerId,instanceId,this.ports.mcp.read)
-   signal.throwIfAborted();const probedAt=this.identity.now(),result=await this.ports.mcp.ready(snapshot.definition,signal)
-   return result.ready?{kind,instanceId,probedAt,ok:true}:{kind,instanceId,probedAt,ok:false,reason:result.reason}
+   const {snapshot}=await this.preview(kind,ownerId,instanceId,this.ports.mcp.read,management)
+   signal.throwIfAborted();await assertIndustryInstanceManagement(management);const probedAt=this.identity.now(),result=await this.ports.mcp.ready(snapshot.definition,signal)
+   return checked(result.ready?{kind,instanceId,probedAt,ok:true}:{kind,instanceId,probedAt,ok:false,reason:result.reason})
   }
-  const {snapshot}=await this.preview(kind,ownerId,instanceId,this.ports['execution-tool'].read)
-  signal.throwIfAborted();const probedAt=this.identity.now()
+  const {snapshot}=await this.preview(kind,ownerId,instanceId,this.ports['execution-tool'].read,management)
+  signal.throwIfAborted();await assertIndustryInstanceManagement(management);const probedAt=this.identity.now()
   for(const tool of snapshot.definition.tools){
+   signal.throwIfAborted();await assertIndustryInstanceManagement(management)
    const result=await this.ports['execution-tool'].ready(tool,signal)
-   if(!result.ready)return {kind,instanceId,probedAt,ok:false,reason:result.reason}
+   if(!result.ready)return checked({kind,instanceId,probedAt,ok:false,reason:result.reason})
   }
-  return {kind,instanceId,probedAt,ok:true}
+  return checked({kind,instanceId,probedAt,ok:true})
  }
 }

@@ -58,7 +58,7 @@ function titleOf(entity:PageCreateEntity,value:unknown):string{
   :entity==='role'?row.name
   :entity==='extension'?typeof row.packageName==='string'&&typeof row.version==='string'?row.packageName+' @ '+row.version:undefined
    :entity==='business-domain'?((row.manifest as Record<string,unknown>|undefined)?.title)
-    :entity==='connector'?((row.resource as Record<string,unknown>|undefined)?.sourceId??(row.resource as Record<string,unknown>|undefined)?.id)
+    :entity==='connector'?((row.resource as Record<string,unknown>|undefined)?.sourceId??(row.resource as Record<string,unknown>|undefined)?.id??(row.resource as Record<string,unknown>|undefined)?.serverName)
      :entity==='business-definition'?row.title
       :row.title
  if(!text(title,240))throw corrupt('页内新建草案标题损坏，已停止读取。')

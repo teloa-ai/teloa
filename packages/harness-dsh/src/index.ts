@@ -365,7 +365,7 @@ import {createPlatformTaskDraft} from './task-draft-conversation.ts'
 import {createGroupWorkLinkHandler,groupWorkLinkEndpoints} from './group-work-links.ts'
 import {GroupWorkLinkService} from '@teloa/backend'
 import {registerCapabilityDraftTools,capabilityDraftToolNames,createCapabilityDraftApplication,registerCustomMcpTools} from './capability-draft-tools.ts'
-import {registerCapabilityManagementTools,roleGrantManagementToolNames,type CapabilityResource} from './capability-management-tools.ts'
+import {registerCapabilityManagementTools,roleGrantManagementToolNames,connectorManagementToolNames,type CapabilityResource} from './capability-management-tools.ts'
 import {createBusinessSkillEditHandler,businessSkillReadEndpoint} from './business-skill-edits.ts'
 import {createSkillEditHandler,registerSkillEditTools,skillEditEndpoints,skillEditToolNames,skillMarkdownPort} from './skill-edit-tools.ts'
 import {builtinSkillCreatorName,prepareBuiltinSkill,prepareBuiltinSkillCreator,registerBuiltinSkill,registerBuiltinSkillCreator,type BuiltinSkillCreator} from './builtin-skill-creator.ts'
@@ -2774,15 +2774,15 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const stopCapabilityManagementTools=registerCapabilityManagementTools(toolRegistrationContext,{
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,admitText:groupSecretGate,
    businessAuthorization:businessConversationAuthorization,role:id=>readRole(owner,id),
-   skillAvailability:skillAvailabilityHandler,skillSelection:skillSelectionHandler,extensions:bundledExtensionHandler,roleGrants:roleGrantHandler,groupGrants:groupAgentGrantHandler,dataSources:industryDataSourceHandler,executionTools:industryExecutionToolHandler,probe:connectorHandler,
-   describe:async(name,input,value)=>{
+   skillAvailability:skillAvailabilityHandler,skillSelection:skillSelectionHandler,extensions:bundledExtensionHandler,roleGrants:roleGrantHandler,groupGrants:groupAgentGrantHandler,dataSources:industryDataSourceHandler,mcpConnections:industryMcpConnectionHandler,executionTools:industryExecutionToolHandler,probe:connectorHandler,
+   describe:async(name,input,value,management)=>{
     if(name.endsWith('_list')||name==='teloa_role_tools_candidates'||name==='teloa_skill_selection_preview')return null
     if(name.startsWith('teloa_skill_')){const result=capabilityRecord(value),current=isRecord(result.current)?result.current:result;return skillSummary(String(input.installationId??current.installationId))}
     if(name==='teloa_extensions_set'){const result=capabilityRecord(value);return {kind:'extension',id:String(result.id),ownerId:owner,title:result.id==='local-embedding'?'本地检索':'IM 通道',version:String(result.version),state:String(result.state)}}
     if(name.startsWith('teloa_role_tools_')){const roles=await roleHandler('roles/list',{});if(!Array.isArray(roles))throw new WorkError('teloa/invalid-host-response','员工目录格式不正确。');const role=roles.map(capabilityRecord).find(role=>role.id===input.roleId&&role.ownerId===owner);if(!role)throw new WorkError('teloa/forbidden','员工不属于当前本人。');const result=capabilityRecord(await roleGrantHandler('role-tools/get',{roleId:input.roleId})),grant=isRecord(result.grant)?result.grant:null;return {kind:'role-tools',id:String(role.id),roleId:String(role.id),ownerId:owner,title:String(role.name),version:Number(result.roleVersion),state:grant?grant.state==='active'&&(typeof grant.roleVersion!=='number'||!Number.isSafeInteger(grant.roleVersion)||grant.roleVersion<2||typeof result.roleVersion!=='number'||!Number.isSafeInteger(result.roleVersion)||result.roleVersion<1||grant.roleVersion>result.roleVersion)?'invalidated':String(grant.state):'not-granted'}}
     if(name.startsWith('teloa_group_agent_grant_')){const found=capabilityRecord(await groupHandler('groups/get',{groupId:input.groupId})),group=capabilityRecord(found.group),result=capabilityRecord(await groupAgentGrantHandler('groups/agent-grants/get',{groupId:input.groupId,roleId:input.roleId}));return {kind:'group-agent-grant',id:String(group.id),groupId:String(group.id),roleId:String(input.roleId),ownerId:owner,title:String(group.name),version:Number(result.groupVersion),state:String(result.status)}}
     const result=capabilityRecord(value),kind=input.kind as 'data-source'|'mcp'|'execution-tool'
-    const instance=name==='teloa_connector_probe'?capabilityRecord(await(kind==='data-source'?industryDataSourceHandler:kind==='execution-tool'?industryExecutionToolHandler:industryMcpConnectionHandler)((kind==='data-source'?'industry-data-sources':kind==='execution-tool'?'industry-execution-tools':'industry-mcp-connections')+'/get',{instanceId:input.instanceId})):result
+    const instance=name==='teloa_connector_probe'?capabilityRecord(await(kind==='data-source'?industryDataSourceHandler:kind==='execution-tool'?industryExecutionToolHandler:industryMcpConnectionHandler)((kind==='data-source'?'industry-data-sources':kind==='execution-tool'?'industry-execution-tools':'industry-mcp-connections')+'/get',{instanceId:input.instanceId},undefined,management)):result
     const load=capabilityRecord(await industryLoadsHandler('industry-loads/get',{loadId:instance.loadId}));const item=Array.isArray(load.items)?load.items.map(capabilityRecord).find(item=>item.instanceId===instance.itemInstanceId):undefined
     return {kind:'connector',id:String(instance.id),ownerId:owner,title:String(item?.title??instance.itemLocalId),version:Number(instance.revision),state:String(instance.state),connectorKind:kind}
    },
@@ -2868,7 +2868,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   resources.beforeDatabaseClose(()=>{stopEmployeeReferenceAliases()})
   resources.beforeDatabaseClose(()=>{stopEmployeeKnowledgeTools()})
   resources.beforeDatabaseClose(registerPlatformConfigurationGuard(toolRegistrationContext,{...businessConversationAuthorization,employeeSelected:async sessionId=>(await stopEmployeeMention.current(sessionId))!==null}))
-  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames]))
+  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames]))
   resources.beforeDatabaseClose(localRetrieval.dispose)
   // 启动对账只在进程内调用（清理失效绑定与其他配置的未完成索引），不暴露为 RPC；失败只记告警，不挡装配。
   const retrievalReconcile=runtimeAdmission.run(()=>localRetrieval.reconcile()).catch(error=>ctx.logger.warn('Teloa 本地检索启动对账未完成：%s',codeOf(error,'teloa/dependency-unavailable')))

@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,isRecord} from '@teloa/contract'
+import {WorkError,isRecord,isBusinessScopeKey} from '@teloa/contract'
 import type {IndustryLoadItem,IndustryLoadRecord,IndustryLoadResourceKind,IndustryLoadService} from './industry-loads.ts'
 
 /** 行业资源实例的冻结映射身份：四类实例表共用同一组冻结列，映射指纹只由这些列决定。 */
@@ -10,6 +10,13 @@ export type IndustryInstanceBase=IndustryInstanceIdentity&{state:string;revision
 export type IndustryInstanceStored=IndustryInstanceBase&{mappingDigest:string}
 /** 目录逐行容错的失败项：一行读坏或其固定来源读不出来都不应遮蔽其余行。 */
 export type IndustryInstanceListError={instanceId:string;code:'teloa/storage-corrupt'|'teloa/source-unavailable'}
+/** 只由宿主签发；请求正文不能选择管理范围或提交复核函数。 */
+export type IndustryInstanceManagement={scope:string;assertCurrent:()=>Promise<void>}
+export async function assertIndustryInstanceManagement(management?:IndustryInstanceManagement,scope?:string):Promise<void>{
+ if(!management)return
+ if(!isBusinessScopeKey(management.scope)||management.scope==='general'||scope!==undefined&&scope!==management.scope||typeof management.assertCurrent!=='function')throw new WorkError('teloa/forbidden','只能维护当前业务的连接实例。')
+ await management.assertCurrent()
+}
 
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const hash=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)
@@ -142,8 +149,8 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   }catch{throw corrupt()}
  }
  const result=(value:TStored):TInstance=>{const projected:Record<string,unknown>={...value};for(const key of spec.hidden)delete projected[key];return projected as TInstance}
- const row=async(ownerId:string,instanceId:string,db:Pool|PoolClient=pool):Promise<TStored>=>{
-  const found=(await db.query(`select * from ${spec.table} where id=$1 and owner_id=$2`,[instanceId,ownerId])).rows[0]
+ const row=async(ownerId:string,instanceId:string,db:Pool|PoolClient=pool,management?:IndustryInstanceManagement):Promise<TStored>=>{
+  const found=(await db.query(`select i.* from ${spec.table} i where i.id=$1 and i.owner_id=$2 and ($3::text is null or i.scope=$3 and exists(select 1 from teloa_industry_loads l where l.owner_id=i.owner_id and l.id=i.load_id and l.scope=$3))`,[instanceId,ownerId,management?.scope??null])).rows[0]
   if(!found)throw new WorkError('teloa/forbidden',spec.messages.forbidden)
   return stored(found)
  }
@@ -178,12 +185,13 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   if(drift)throw new WorkError('teloa/source-unavailable',spec.messages.drift)
  }
  const projectStrict=async(db:PoolClient,value:TStored):Promise<TInstance>=>{await verifyFresh(db,value);return result(value)}
- const readWith=async(project:(db:PoolClient,value:TStored)=>Promise<TInstance>,ownerId:string,instanceId:string):Promise<TInstance>=>{
+ const readWith=async(project:(db:PoolClient,value:TStored)=>Promise<TInstance>,ownerId:string,instanceId:string,management?:IndustryInstanceManagement):Promise<TInstance>=>{
+  await assertIndustryInstanceManagement(management)
   const db=await pool.connect()
-  try{await db.query('begin isolation level repeatable read');const value=await project(db,await row(ownerId,instanceId,db));await db.query('commit');return value}catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
+  try{await db.query('begin isolation level repeatable read');const value=await project(db,await row(ownerId,instanceId,db,management));await assertIndustryInstanceManagement(management,value.scope);await db.query('commit');return value}catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
- const readProjected=async(ownerId:string,instanceId:string):Promise<TInstance>=>readWith(project,ownerId,instanceId)
- const readProjectedStrict=async(ownerId:string,instanceId:string):Promise<TInstance>=>readWith(projectStrict,ownerId,instanceId)
+ const readProjected=async(ownerId:string,instanceId:string,management?:IndustryInstanceManagement):Promise<TInstance>=>readWith(project,ownerId,instanceId,management)
+ const readProjectedStrict=async(ownerId:string,instanceId:string,management?:IndustryInstanceManagement):Promise<TInstance>=>readWith(projectStrict,ownerId,instanceId,management)
  /**
   * 回执是否属于同一请求交给 Postgres 的 `jsonb` 相等判定（查询里的 `request_spec=$3::jsonb`），
   * 与加载层一致：键序与数值书写形式不同的同一份请求仍判为同一请求，逐字比较会把它误判为换了请求。
@@ -199,13 +207,14 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   * 登记：请求回执幂等 → 加载项可实例化核对 → 事务外预检 → 写事务内按 (owner,load,item) 去重插入。
   * `preview` 在可重复读事务内运行，`columns` 在事务外运行并给出该类实例独有的插入列（可含 `state`）。
   */
- const instantiate=async<TPreview>(ownerId:string,input:unknown,hooks:{preview?:(db:PoolClient,context:IndustryInstantiateContext)=>Promise<TPreview>;columns?:(preview:TPreview,context:IndustryInstantiateContext)=>Promise<Record<string,unknown>>|Record<string,unknown>}={}):Promise<TInstance>=>{
-  industryOwner(ownerId);const value=exact(input,['requestId','loadId','itemInstanceId'],invalid);if(!uuid(value.requestId)||!uuid(value.loadId)||!uuid(value.itemInstanceId))throw invalid()
+ const instantiate=async<TPreview>(ownerId:string,input:unknown,hooks:{preview?:(db:PoolClient,context:IndustryInstantiateContext)=>Promise<TPreview>;columns?:(preview:TPreview,context:IndustryInstantiateContext)=>Promise<Record<string,unknown>>|Record<string,unknown>}={},management?:IndustryInstanceManagement):Promise<TInstance>=>{
+  industryOwner(ownerId);await assertIndustryInstanceManagement(management);const value=exact(input,['requestId','loadId','itemInstanceId'],invalid);if(!uuid(value.requestId)||!uuid(value.loadId)||!uuid(value.itemInstanceId))throw invalid()
   const requestId=value.requestId.toLowerCase(),loadId=value.loadId.toLowerCase(),itemInstanceId=value.itemInstanceId.toLowerCase(),request={loadId,itemInstanceId}
   const requests=`select *,request_spec=$3::jsonb as same_request from ${spec.createRequests} where owner_id=$1 and request_id=$2`,spelled=JSON.stringify(request)
   const initial=(await pool.query(requests,[ownerId,requestId,spelled])).rows[0]
-  if(initial){if(!initial.same_request)throw new WorkError('teloa/conflict',spec.messages.conflictCreate);if(!uuid(initial.instance_id))throw corrupt();const found=await readProjectedStrict(ownerId,initial.instance_id);if(found.loadId!==loadId||found.itemInstanceId!==itemInstanceId)throw corrupt();return found}
+  if(initial){if(!initial.same_request)throw new WorkError('teloa/conflict',spec.messages.conflictCreate);if(!uuid(initial.instance_id))throw corrupt();const found=await readProjectedStrict(ownerId,initial.instance_id,management);if(found.loadId!==loadId||found.itemInstanceId!==itemInstanceId)throw corrupt();return found}
   const load=await loads.get(ownerId,{loadId}),item=load.items.find(candidate=>candidate.instanceId===itemInstanceId)
+  await assertIndustryInstanceManagement(management,load.scope)
   if(load.status!=='active')throw detachedRejected()
   // 沿用旧实例的加载项不再另行实例化：投影状态不是初始态就说明来源实例真实存在，重开一个会造成同一项两个实例。
   if(!item||item.kind!==spec.kind||item.carriedFrom&&item.status!=='pending-adapter'||await loads.storedItemStatus(pool,ownerId,itemInstanceId)!=='pending-adapter')throw new WorkError('teloa/conflict',spec.messages.notInstantiable)
@@ -213,8 +222,9 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   let preview=undefined as TPreview
   if(hooks.preview){
    const previewDb=await pool.connect()
-   try{await previewDb.query('begin isolation level repeatable read');preview=await hooks.preview(previewDb,context);await previewDb.query('commit')}catch(error){await previewDb.query('rollback').catch(()=>{});throw error}finally{previewDb.release()}
+   try{await previewDb.query('begin isolation level repeatable read');preview=await hooks.preview(previewDb,context);await assertIndustryInstanceManagement(management,load.scope);await previewDb.query('commit')}catch(error){await previewDb.query('rollback').catch(()=>{});throw error}finally{previewDb.release()}
   }
+  await assertIndustryInstanceManagement(management,load.scope)
   const extra=hooks.columns?await hooks.columns(preview,context):{}
   const initialState=extra.state===undefined?spec.initialState:String(extra.state),rest=Object.entries(extra).filter(([key])=>key!=='state')
   const client=await pool.connect();let instanceId:string
@@ -236,9 +246,10 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
     }
     await client.query(`insert into ${spec.createRequests}(owner_id,request_id,request_spec,instance_id) values($1,$2,$3,$4)`,[ownerId,requestId,JSON.stringify(request),instanceId])
    }
+   if(management){const current=await row(ownerId,instanceId,client,management);await verifyFresh(client,current);await assertIndustryInstanceManagement(management,current.scope)}
    await client.query('commit')
   }catch(error){await client.query('rollback').catch(()=>{});throw error}finally{client.release()}
-  const projected=await readProjectedStrict(ownerId,instanceId)
+  const projected=await readProjectedStrict(ownerId,instanceId,management)
   if(projected.loadId!==loadId||projected.itemInstanceId!==itemInstanceId)throw corrupt()
   return projected
  }
@@ -251,54 +262,57 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   preview:(db:PoolClient,current:TStored,context:IndustryAdvanceContext)=>Promise<TPreview>
   probe:(preview:TPreview,context:IndustryAdvanceContext)=>Promise<TProbe>
   write:(db:PoolClient,context:{current:TStored;preview:TPreview;probe:TProbe;now:()=>string}&IndustryAdvanceContext)=>Promise<Record<string,unknown>|undefined>
- }):Promise<TInstance>=>{
-  industryOwner(ownerId);const value=exact(input,['requestId','instanceId','expectedRevision'],invalid);if(!uuid(value.requestId)||!uuid(value.instanceId)||!positive(value.expectedRevision))throw invalid()
+ },management?:IndustryInstanceManagement):Promise<TInstance>=>{
+  industryOwner(ownerId);await assertIndustryInstanceManagement(management);const value=exact(input,['requestId','instanceId','expectedRevision'],invalid);if(!uuid(value.requestId)||!uuid(value.instanceId)||!positive(value.expectedRevision))throw invalid()
   const requestId=value.requestId.toLowerCase(),instanceId=value.instanceId.toLowerCase(),expectedRevision=Number(value.expectedRevision),request={instanceId,expectedRevision}
   const context:IndustryAdvanceContext={ownerId,requestId,instanceId,expectedRevision}
   const requests=`select *,request_spec=$3::jsonb as same_request from ${spec.advanceRequests} where owner_id=$1 and request_id=$2`,spelled=JSON.stringify(request)
   const initial=receipt((await pool.query(requests,[ownerId,requestId,spelled])).rows[0])
-  if(initial){if(initial.instanceId.toLowerCase()!==instanceId)throw corrupt();const found=await readProjectedStrict(ownerId,instanceId);if(!spec.advanced(found.state)||found.revision!==initial.revision)throw corrupt();return found}
+  if(initial){if(initial.instanceId.toLowerCase()!==instanceId)throw corrupt();const found=await readProjectedStrict(ownerId,instanceId,management);if(!spec.advanced(found.state)||found.revision!==initial.revision)throw corrupt();return found}
   signal?.throwIfAborted()
   const previewDb=await pool.connect();let preview:TPreview
   try{
    await previewDb.query('begin isolation level repeatable read')
    // 来源核验先于乐观锁：来源已漂移的实例即便被投影成初始态展示，也只能得到「来源已变化」而不是「刷新后重试」。
-   const current=await row(ownerId,instanceId,previewDb);await verifyFresh(previewDb,current)
+   const current=await row(ownerId,instanceId,previewDb,management);await verifyFresh(previewDb,current)
    if(current.state!==spec.initialState||current.revision!==expectedRevision)throw versionConflict()
-   preview=await hooks.preview(previewDb,current,context);await previewDb.query('commit')
+   preview=await hooks.preview(previewDb,current,context);await assertIndustryInstanceManagement(management,current.scope);await previewDb.query('commit')
   }catch(error){await previewDb.query('rollback').catch(()=>{});throw error}finally{previewDb.release()}
-  signal?.throwIfAborted();const probe=await hooks.probe(preview,context)
+  signal?.throwIfAborted();await assertIndustryInstanceManagement(management);const probe=await hooks.probe(preview,context)
   signal?.throwIfAborted()
+  await assertIndustryInstanceManagement(management)
   const db=await pool.connect();let projected:TInstance
   try{
    await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([`${spec.lockPrefix}-${spec.advanceName}-request`,ownerId,requestId])]);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([`${spec.lockPrefix}-${spec.advanceName}-instance`,ownerId,instanceId])])
    const restored=receipt((await db.query(requests,[ownerId,requestId,spelled])).rows[0])
-   if(restored){if(restored.instanceId.toLowerCase()!==instanceId)throw corrupt();const current=await projectStrict(db,await row(ownerId,instanceId,db));if(!spec.advanced(current.state)||current.revision!==restored.revision)throw corrupt();projected=current}
+   if(restored){if(restored.instanceId.toLowerCase()!==instanceId)throw corrupt();const current=await projectStrict(db,await row(ownerId,instanceId,db,management));if(!spec.advanced(current.state)||current.revision!==restored.revision)throw corrupt();projected=current}
    else{
-    const current=await row(ownerId,instanceId,db);await verifyFresh(db,current)
+    const current=await row(ownerId,instanceId,db,management);await verifyFresh(db,current)
     if(current.state!==spec.initialState||current.revision!==expectedRevision)throw versionConflict()
     const saved=await hooks.write(db,{...context,current,preview,probe,now})
     if(!saved)throw versionConflict()
     const value=await projectStrict(db,stored(saved))
     await db.query(`insert into ${spec.advanceRequests}(owner_id,request_id,request_spec,instance_id,result_revision) values($1,$2,$3,$4,$5)`,[ownerId,requestId,JSON.stringify(request),instanceId,value.revision]);projected=value
    }
+   await assertIndustryInstanceManagement(management,projected.scope)
    await db.query('commit')
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
   return projected
  }
 
- const get=async(ownerId:string,input:unknown):Promise<TInstance>=>{industryOwner(ownerId);const value=exact(input,['instanceId'],invalid);if(!uuid(value.instanceId))throw invalid();return readProjected(ownerId,value.instanceId.toLowerCase())}
+ const get=async(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<TInstance>=>{industryOwner(ownerId);const value=exact(input,['instanceId'],invalid);if(!uuid(value.instanceId))throw invalid();return readProjected(ownerId,value.instanceId.toLowerCase(),management)}
  /** 目录逐行容错：单行损坏或其固定来源读不出来只记入 `errors`，其余行照常返回；`errors` 为空时不出现。 */
- const list=async(ownerId:string,input:unknown):Promise<{items:TInstance[];errors?:IndustryInstanceListError[]}>=>{
-  industryOwner(ownerId);exact(input,[],invalid);const db=await pool.connect()
+ const list=async(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<{items:TInstance[];errors?:IndustryInstanceListError[]}>=>{
+  industryOwner(ownerId);exact(input,[],invalid);await assertIndustryInstanceManagement(management);const db=await pool.connect()
   try{
    await db.query('begin isolation level repeatable read')
-   const rows=(await db.query(`select * from ${spec.table} where owner_id=$1 order by created_at,id`,[ownerId])).rows,items:TInstance[]=[],errors:IndustryInstanceListError[]=[]
+   const rows=(await db.query(`select i.* from ${spec.table} i where owner_id=$1 and ($2::text is null or i.scope=$2 and exists(select 1 from teloa_industry_loads l where l.owner_id=i.owner_id and l.id=i.load_id and l.scope=$2)) order by created_at,id`,[ownerId,management?.scope??null])).rows,items:TInstance[]=[],errors:IndustryInstanceListError[]=[]
    for(const found of rows){
     if(!uuid(found.id))throw corrupt()
     try{items.push(await project(db,stored(found)))}
     catch(error){if(!(error instanceof WorkError)||error.code!=='teloa/storage-corrupt'&&error.code!=='teloa/source-unavailable')throw error;errors.push({instanceId:found.id as string,code:error.code})}
    }
+   await assertIndustryInstanceManagement(management)
    await db.query('commit');return {items,...(errors.length?{errors}:{})}
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }

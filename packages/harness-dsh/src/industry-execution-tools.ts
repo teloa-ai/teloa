@@ -1,7 +1,8 @@
+import {assertIndustryInstanceManagement,type IndustryInstanceManagement} from '@teloa/backend'
 import {WorkError,isRecord,taskInput} from '@teloa/contract'
 import type {IndustryExecutionToolInstance,IndustryInstanceListError} from '@teloa/backend'
 
-type Ports={instantiate:(owner:string,input:unknown)=>Promise<unknown>;authorize:(owner:string,input:unknown,signal:AbortSignal)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>}
+type Ports={instantiate:(owner:string,input:unknown,management?:IndustryInstanceManagement)=>Promise<unknown>;authorize:(owner:string,input:unknown,signal:AbortSignal,management?:IndustryInstanceManagement)=>Promise<unknown>;get:(owner:string,input:unknown,management?:IndustryInstanceManagement)=>Promise<unknown>;list:(owner:string,input:unknown,management?:IndustryInstanceManagement)=>Promise<unknown>}
 export const industryExecutionToolEndpoints=['industry-execution-tools/instantiate','industry-execution-tools/authorize','industry-execution-tools/get','industry-execution-tools/list'] as const
 
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
@@ -48,28 +49,32 @@ function readErrors(value:unknown,items:Set<string>):IndustryInstanceListError[]
 }
 
 export function createIndustryExecutionToolHandler(owner:string,get:()=>Promise<Ports>){
- return async(method:string,payload:unknown,signal=new AbortController().signal):Promise<IndustryExecutionToolInstance|{items:IndustryExecutionToolInstance[];errors?:IndustryInstanceListError[]}>=>{
+ return async(method:string,payload:unknown,signal=new AbortController().signal,management?:IndustryInstanceManagement):Promise<IndustryExecutionToolInstance|{items:IndustryExecutionToolInstance[];errors?:IndustryInstanceListError[]}>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   if(method==='industry-execution-tools/list'){
    taskInput(payload,[])
-   const result=exact(await(await get()).list(owner,payload),['items','errors'])
+   const result=exact(await(await get()).list(owner,payload,management),['items','errors'])
    if(!Array.isArray(result.items))throw invalid()
    const items=result.items.map(item=>read(item,owner)),ids=new Set<string>(),mappings=new Set<string>()
    for(const item of items){const id=item.id.toLowerCase(),mapping=item.loadId.toLowerCase()+'/'+item.itemInstanceId.toLowerCase();if(ids.has(id)||mappings.has(mapping))throw invalid();ids.add(id);mappings.add(mapping)}
+   if(management&&items.some(item=>item.scope!==management.scope))throw invalid()
+   await assertIndustryInstanceManagement(management)
    return {items,...(result.errors===undefined?{}:{errors:readErrors(result.errors,ids)})}
   }
   if(method==='industry-execution-tools/get'){
    const input=taskInput(payload,['instanceId'])
    if(!uuid(input.instanceId))throw new WorkError('teloa/invalid-input','行业执行工具实例身份必须是 UUID。')
-   const result=read(await(await get()).get(owner,payload),owner)
+   const result=read(await(await get()).get(owner,payload,management),owner)
    if(result.id.toLowerCase()!==input.instanceId.toLowerCase())throw invalid()
+   await assertIndustryInstanceManagement(management,result.scope)
    return result
   }
   if(method==='industry-execution-tools/instantiate'){
    const input=taskInput(payload,['requestId','loadId','itemInstanceId'])
    if(!uuid(input.requestId)||!uuid(input.loadId)||!uuid(input.itemInstanceId))throw new WorkError('teloa/invalid-input','行业执行工具请求身份必须是 UUID。')
-   const result=read(await(await get()).instantiate(owner,payload),owner)
+   const result=read(await(await get()).instantiate(owner,payload,management),owner)
    if(result.loadId.toLowerCase()!==input.loadId.toLowerCase()||result.itemInstanceId.toLowerCase()!==input.itemInstanceId.toLowerCase())throw invalid()
+   await assertIndustryInstanceManagement(management,result.scope)
    return result
   }
   if(method==='industry-execution-tools/authorize'){
@@ -77,9 +82,10 @@ export function createIndustryExecutionToolHandler(owner:string,get:()=>Promise<
    if(!uuid(input.requestId)||!uuid(input.instanceId)||!Number.isSafeInteger(input.expectedRevision)||(input.expectedRevision as number)<1)throw new WorkError('teloa/invalid-input','行业执行工具授权请求身份或版本无效。')
    const normalized={requestId:input.requestId.toLowerCase(),instanceId:input.instanceId.toLowerCase(),expectedRevision:input.expectedRevision as number}
    signal.throwIfAborted()
-   const result=read(await(await get()).authorize(owner,normalized,signal),owner)
+   const result=read(await(await get()).authorize(owner,normalized,signal,management),owner)
    signal.throwIfAborted()
    if(result.id.toLowerCase()!==normalized.instanceId||result.state!=='active'||result.revision!==normalized.expectedRevision+1)throw invalid()
+   await assertIndustryInstanceManagement(management,result.scope)
    return result
   }
   throw new WorkError('teloa/invalid-input','不支持的行业执行工具操作。')

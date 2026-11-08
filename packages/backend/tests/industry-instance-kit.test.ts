@@ -1,8 +1,7 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from 'pg'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError} from '@teloa/contract'
@@ -10,7 +9,7 @@ import {IndustryLoadService,createIndustryInstanceKit,industryPredicates,initial
 
 let container:StartedPostgreSqlContainer,pool:Pool
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});pool.on('error',()=>{/* pool.end() 不等待空闲连接关闭；停容器时的 57P01 只属于收尾，与生产连接池一致忽略。 */});await initializeIndustryLoads(pool)
  await pool.query(`
   create table if not exists teloa_kit_probe_instances(

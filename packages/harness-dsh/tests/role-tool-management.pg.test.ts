@@ -45,7 +45,7 @@ async function fixture(t:TestContext){
  }),async roleId=>({roleVersion:(await roles.get(owner,roleId))!.version,rules}))
  const authorization={owner,conversation:async(sessionId:string)=>({ownerId:owner,sessionId,status:'ready' as const}),readTaskPolicy:async()=>null,isRoleConversation:async()=>state.employee,isTaskConversation:async()=>state.task,binding:async()=>undefined,context:async(sessionId:string)=>({sessionId,scopeId:state.scope,roleId:null,version:state.version,locked:true}),scopes:async()=>[{scope:'SOC',title:'安全运营'},{scope:'AppSec',title:'应用安全'}]}
  const unused=async()=>{throw Error('不得访问其他配置服务')}
- t.after(registerCapabilityManagementTools(ctx,{...authorization,businessAuthorization:authorization,role:roleId=>roles.get(owner,roleId),roleGrants:handler,skillAvailability:unused,skillSelection:unused,extensions:unused,groupGrants:unused,dataSources:unused,executionTools:unused,probe:unused,describe:async()=>null,admitText:()=>{}}))
+ t.after(registerCapabilityManagementTools(ctx,{...authorization,businessAuthorization:authorization,role:roleId=>roles.get(owner,roleId),roleGrants:handler,skillAvailability:unused,skillSelection:unused,extensions:unused,groupGrants:unused,dataSources:unused,mcpConnections:unused,executionTools:unused,probe:unused,describe:async()=>null,admitText:()=>{}}))
  t.after(registerPlatformConfigurationGuard(ctx,{...authorization,employeeSelected:async()=>false}))
  const call=(name:string,args:Record<string,unknown>)=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(randomUUID()),signal:AbortSignal.timeout(10000)})
  const candidates=async()=>{

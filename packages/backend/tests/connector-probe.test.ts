@@ -1,15 +1,14 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError} from '@teloa/contract'
 import {ConnectorProbeService,IndustryDataSourceService,IndustryExecutionToolService,IndustryMcpConnectionService,IndustryLoadService,initializeIndustryDataSources,initializeIndustryExecutionTools,initializeIndustryLoads,initializeIndustryMcpConnections,type IndustryLoadSource} from '../src/index.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeIndustryLoads(pool);await initializeIndustryDataSources(pool);await initializeIndustryMcpConnections(pool);await initializeIndustryExecutionTools(pool)})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeIndustryLoads(pool);await initializeIndustryDataSources(pool);await initializeIndustryMcpConnections(pool);await initializeIndustryExecutionTools(pool)})
 after(async()=>{await pool?.end();await container?.stop()})
 
 const NOW='2026-09-14T00:00:00.000Z'

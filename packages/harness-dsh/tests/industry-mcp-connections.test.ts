@@ -23,7 +23,7 @@ test('行业 MCP 连接入口固定本人并把 AbortSignal 交给真实连接',
  assert.deepEqual(await handler('industry-mcp-connections/connect',{requestId:id,instanceId:id,expectedRevision:1},signal),active)
  assert.deepEqual(await handler('industry-mcp-connections/get',{instanceId:id}),record)
  assert.deepEqual(await handler('industry-mcp-connections/list',{}),{items:[record]})
- assert.deepEqual(calls,[['instantiate','owner',instantiateInput],['connect','owner',{requestId:id,instanceId:id,expectedRevision:1},signal],['get','owner',{instanceId:id}],['list','owner',{}]])
+ assert.deepEqual(calls,[['instantiate','owner',instantiateInput,undefined],['connect','owner',{requestId:id,instanceId:id,expectedRevision:1},signal,undefined],['get','owner',{instanceId:id},undefined],['list','owner',{},undefined]])
 })
 
 test('行业 MCP 连接入口拒绝伪造字段、可用状态与重复映射',async()=>{

@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError} from '@teloa/contract'
-import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
+import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,type IndustryInstanceManagement,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
 import type {IndustryExecutionToolSource,IndustryExecutionToolSourceSnapshot} from './industry-execution-tool-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 
@@ -70,11 +70,11 @@ export class IndustryExecutionToolService{
   },{pool,identity,loads,source})
  }
 
- async instantiate(ownerId:string,input:unknown):Promise<IndustryExecutionToolInstance>{
-  return this.kit.instantiate(ownerId,input,{columns:()=>({binding:null,binding_hash:null})})
+ async instantiate(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryExecutionToolInstance>{
+  return this.kit.instantiate(ownerId,input,{columns:()=>({binding:null,binding_hash:null})},management)
  }
 
- async authorize(ownerId:string,input:unknown,signal:AbortSignal):Promise<IndustryExecutionToolInstance>{
+ async authorize(ownerId:string,input:unknown,signal:AbortSignal,management?:IndustryInstanceManagement):Promise<IndustryExecutionToolInstance>{
   return this.kit.advance<IndustryExecutionToolBinding,void>(ownerId,input,signal,{
    preview:async(db,current)=>binding(await this.source.read(db,current.ownerId,{loadId:current.loadId,itemInstanceId:current.itemInstanceId})),
    probe:async preview=>{
@@ -85,7 +85,7 @@ export class IndustryExecutionToolService{
     if(!same(fresh,context.preview))throw new WorkError('teloa/source-unavailable','执行工具固定来源在核验期间发生变化，请重新授权。')
     return (await db.query("update teloa_industry_execution_tool_instances set state='active',revision=revision+1,binding=$3,binding_hash=$4,updated_at=$5 where id=$1 and owner_id=$2 and state='needs_authorization' and revision=$6 returning *",[context.instanceId,context.ownerId,JSON.stringify(fresh),fresh.definitionHash,context.now(),context.expectedRevision])).rows[0]
    },
-  })
+  },management)
  }
 
  /**
@@ -102,6 +102,6 @@ export class IndustryExecutionToolService{
   return projected.binding
  }
 
- async get(ownerId:string,input:unknown):Promise<IndustryExecutionToolInstance>{return this.kit.get(ownerId,input)}
- async list(ownerId:string,input:unknown):Promise<IndustryExecutionToolPage>{return this.kit.list(ownerId,input)}
+ async get(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryExecutionToolInstance>{return this.kit.get(ownerId,input,management)}
+ async list(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryExecutionToolPage>{return this.kit.list(ownerId,input,management)}
 }

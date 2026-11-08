@@ -25,10 +25,10 @@ test('行业数据源入口固定本人及四个请求形状',async()=>{
  assert.deepEqual(await handler('industry-data-sources/list',{}),{items:[record]})
  assert.deepEqual(await handler('industry-data-sources/authorize',authorizeInput,signal),active)
  assert.deepEqual(calls,[
-  ['instantiate','owner',instantiateInput],
-  ['get','owner',{instanceId:id}],
-  ['list','owner',{}],
-  ['authorize','owner',authorizeInput,signal],
+  ['instantiate','owner',instantiateInput,undefined],
+  ['get','owner',{instanceId:id},undefined],
+  ['list','owner',{},undefined],
+  ['authorize','owner',authorizeInput,signal,undefined],
  ])
 })
 

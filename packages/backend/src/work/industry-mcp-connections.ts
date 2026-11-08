@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,mcpToolFullName,type IndustryMcpConnectionDefinition} from '@teloa/contract'
-import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
+import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,type IndustryInstanceManagement,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
 import type {IndustryMcpConnectionSource,IndustryMcpConnectionSourceSnapshot} from './industry-mcp-connection-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import {readIndustryRoleDeclarations} from './industry-roles.ts'
@@ -73,14 +73,14 @@ export class IndustryMcpConnectionService{
   },{pool,identity,loads,source})
  }
 
- async instantiate(ownerId:string,input:unknown):Promise<IndustryMcpConnectionInstance>{
+ async instantiate(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryMcpConnectionInstance>{
   return this.kit.instantiate(ownerId,input,{
    preview:async(db,context)=>{await this.source.read(db,context.ownerId,{loadId:context.loadId,itemInstanceId:context.itemInstanceId})},
    columns:()=>({binding:null,binding_hash:null}),
-  })
+  },management)
  }
 
- async connect(ownerId:string,input:unknown,signal:AbortSignal):Promise<IndustryMcpConnectionInstance>{
+ async connect(ownerId:string,input:unknown,signal:AbortSignal,management?:IndustryInstanceManagement):Promise<IndustryMcpConnectionInstance>{
   return this.kit.advance<IndustryMcpConnectionSourceSnapshot,{ready:true;observedAt:string}>(ownerId,input,signal,{
    preview:async(db,current)=>this.source.read(db,current.ownerId,{loadId:current.loadId,itemInstanceId:current.itemInstanceId}),
    probe:async preview=>{
@@ -94,7 +94,7 @@ export class IndustryMcpConnectionService{
     const fixed=binding(fresh,context.probe.observedAt)
     return (await db.query("update teloa_industry_mcp_instances set state='active',revision=revision+1,binding=$3,binding_hash=$4,updated_at=$5 where id=$1 and owner_id=$2 and state='needs_connection' and revision=$6 returning *",[context.instanceId,context.ownerId,JSON.stringify(fixed),definitionHash(fresh),context.now(),context.expectedRevision])).rows[0]
    },
-  })
+  },management)
  }
 
  /**
@@ -116,6 +116,6 @@ export class IndustryMcpConnectionService{
   }
   return Array.from(new Map(rules.map(rule=>[rule.name,rule])).values())
  }
- async get(ownerId:string,input:unknown):Promise<IndustryMcpConnectionInstance>{return this.kit.get(ownerId,input)}
- async list(ownerId:string,input:unknown):Promise<IndustryMcpConnectionPage>{return this.kit.list(ownerId,input)}
+ async get(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryMcpConnectionInstance>{return this.kit.get(ownerId,input,management)}
+ async list(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryMcpConnectionPage>{return this.kit.list(ownerId,input,management)}
 }

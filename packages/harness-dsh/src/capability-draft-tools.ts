@@ -60,7 +60,7 @@ export type CapabilityDraftApplicationPorts={
  verifySource?:(draft:PageCreateDraft,signal?:AbortSignal)=>Promise<void>
  roleHandler?:(endpoint:string,payload:unknown,signal?:AbortSignal,beforeCommit?:()=>Promise<void>)=>Promise<unknown>
  marketContentHandler:Handler;skillInstallationsHandler:Handler;skillAvailabilityHandler:Handler;businessSpaceHandler:Handler;industryLoadsHandler:Handler
- industryMcpConnectionHandler:Handler;industryDataSourceHandler:Handler;marketPluginInstallationHandler:Handler
+ industryMcpConnectionHandler:(endpoint:string,payload:unknown,signal?:AbortSignal,management?:PageCreateManagement)=>Promise<unknown>;industryDataSourceHandler:(endpoint:string,payload:unknown,signal?:AbortSignal,management?:PageCreateManagement)=>Promise<unknown>;marketPluginInstallationHandler:Handler
 }
 /** 同一草案每个阶段身份固定；落定前断线重试也复用原安装/加载回执。 */
 export function capabilityDraftRequestId(draft:Pick<PageCreateDraft,'id'|'bodyHash'>,phase:string):string{
@@ -193,7 +193,7 @@ export function createCapabilityDraftApplication(ports:CapabilityDraftApplicatio
   const handler=kind==='mcp'?ports.industryMcpConnectionHandler:ports.industryDataSourceHandler
   const endpoint=kind==='mcp'?'industry-mcp-connections/instantiate':'industry-data-sources/instantiate'
   await management?.assertCurrent();signal?.throwIfAborted()
-  const instance=record(await handler(endpoint,{requestId:capabilityDraftRequestId(draft,'instantiate'),loadId:load.id,itemInstanceId:item.instanceId},signal))
+  const instance=record(await handler(endpoint,{requestId:capabilityDraftRequestId(draft,'instantiate'),loadId:load.id,itemInstanceId:item.instanceId},signal,management))
   if(instance.ownerId!==ports.owner||instance.loadId!==load.id||instance.itemInstanceId!==item.instanceId)throw bad()
   return load.id+':'+item.instanceId
  }

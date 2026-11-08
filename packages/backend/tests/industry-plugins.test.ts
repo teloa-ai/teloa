@@ -1,8 +1,7 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError,marketPluginInstallationStates,type MarketPluginInstallPreview,type MarketPluginInstallSpec,type MarketPluginRegistrySource} from '@teloa/contract'
@@ -10,7 +9,7 @@ import type {PluginInstallation} from '../src/market/plugin-installations.ts'
 import {IndustryPluginService,IndustryLoadService,initializeIndustryPlugins,initializeIndustryLoads,projectPluginState,type IndustryPluginSourceSnapshot,type IndustryLoadSource} from '../src/index.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeIndustryLoads(pool);await initializeIndustryPlugins(pool)})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeIndustryLoads(pool);await initializeIndustryPlugins(pool)})
 after(async()=>{await pool?.end();await container?.stop()})
 
 const contentId=randomUUID(),contentHash='a'.repeat(64),snapshot={templateId:'security',templateVersion:'1.0.0',title:'安全工作',domain:'SOC',description:'安全行业模板',resources:[{localId:'visualize-plugin',kind:'plugin' as const,title:'dsh-visualize',version:'0.1.2',required:false,available:true}],relations:[],entrypoints:[]}

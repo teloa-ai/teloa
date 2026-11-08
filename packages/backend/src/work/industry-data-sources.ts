@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {Pool} from 'pg'
 import {WorkError,type IndustryDataSourceDefinition} from '@teloa/contract'
-import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
+import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,type IndustryInstanceManagement,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
 import type {IndustryDataSourceSource,IndustryDataSourceSourceSnapshot} from './industry-data-source-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 
@@ -77,14 +77,14 @@ export class IndustryDataSourceService{
   },{pool,identity,loads,source})
  }
 
- async instantiate(ownerId:string,input:unknown):Promise<IndustryDataSourceInstance>{
+ async instantiate(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryDataSourceInstance>{
   return this.kit.instantiate(ownerId,input,{
    preview:async(db,context)=>scoped((await this.source.read(db,context.ownerId,{loadId:context.loadId,itemInstanceId:context.itemInstanceId})).definition,context.load.scope),
    columns:()=>({binding:null,binding_hash:null}),
-  })
+  },management)
  }
 
- async authorize(ownerId:string,input:unknown,signal:AbortSignal):Promise<IndustryDataSourceInstance>{
+ async authorize(ownerId:string,input:unknown,signal:AbortSignal,management?:IndustryInstanceManagement):Promise<IndustryDataSourceInstance>{
   return this.kit.advance<{snapshot:IndustryDataSourceSourceSnapshot;domain:string},{ready:true;probedAt:string}>(ownerId,input,signal,{
    preview:async(db,current)=>{
     const snapshot=await this.source.read(db,current.ownerId,{loadId:current.loadId,itemInstanceId:current.itemInstanceId}),domain=(await this.loads.getInTransaction(db,current.ownerId,{loadId:current.loadId})).scope
@@ -101,9 +101,9 @@ export class IndustryDataSourceService{
     const fixed=binding(fresh,context.probe.probedAt)
     return (await db.query("update teloa_industry_data_source_instances set state='active',revision=revision+1,binding=$3,binding_hash=$4,updated_at=$5 where id=$1 and owner_id=$2 and state='needs_authorization' and revision=$6 returning *",[context.instanceId,context.ownerId,JSON.stringify(fixed),definitionHash(fresh),context.now(),context.expectedRevision])).rows[0]
    },
-  })
+  },management)
  }
 
- async get(ownerId:string,input:unknown):Promise<IndustryDataSourceInstance>{return this.kit.get(ownerId,input)}
- async list(ownerId:string,input:unknown):Promise<IndustryDataSourcePage>{return this.kit.list(ownerId,input)}
+ async get(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryDataSourceInstance>{return this.kit.get(ownerId,input,management)}
+ async list(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryDataSourcePage>{return this.kit.list(ownerId,input,management)}
 }

@@ -22,7 +22,7 @@ test('行业执行工具入口固定本人并把 AbortSignal 交给真实授权'
  assert.deepEqual(await handler('industry-execution-tools/authorize',{requestId:id,instanceId:id,expectedRevision:1},signal),active)
  assert.deepEqual(await handler('industry-execution-tools/get',{instanceId:id}),record)
  assert.deepEqual(await handler('industry-execution-tools/list',{}),{items:[record]})
- assert.deepEqual(calls,[['instantiate','owner',instantiateInput],['authorize','owner',{requestId:id,instanceId:id,expectedRevision:1},signal],['get','owner',{instanceId:id}],['list','owner',{}]])
+ assert.deepEqual(calls,[['instantiate','owner',instantiateInput,undefined],['authorize','owner',{requestId:id,instanceId:id,expectedRevision:1},signal,undefined],['get','owner',{instanceId:id},undefined],['list','owner',{},undefined]])
 })
 
 test('行业执行工具入口拒绝伪造字段、可用状态与重复映射',async()=>{

@@ -13,7 +13,7 @@ test('连接器测试连接入口固定本人并把 AbortSignal 交给真实探�
  const signal=new AbortController().signal
  assert.deepEqual(await handler('connectors/probe',{kind:'data-source',instanceId},signal),ok)
  assert.deepEqual(await handler('connectors/probe',{kind:'mcp',instanceId},signal),failed)
- assert.deepEqual(calls,[['owner',{kind:'data-source',instanceId},signal],['owner',{kind:'mcp',instanceId},signal]])
+ assert.deepEqual(calls,[['owner',{kind:'data-source',instanceId},signal,undefined],['owner',{kind:'mcp',instanceId},signal,undefined]])
 })
 
 test('连接器测试连接入口拒绝未知端点、非法字段与未知连接类型',async()=>{
