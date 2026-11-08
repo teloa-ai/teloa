@@ -7,6 +7,7 @@ import type {BusinessConversationAuthorizationPorts} from './business-conversati
 import {createResourceManagementGate} from './conversation-resource-management.ts'
 import {authorizeConversationInstructionMutation,conversationInstructionMutationRequestId,assertConversationInstructionMutationAuthorization,type ConversationInstructionMutationAuthorization,type ConversationMutationInput} from './conversation-mutation.ts'
 import {readCustomMcpDefinition,customMcpDefinitionHash} from './custom-mcp-definition.ts'
+import {readManagedMcpImpact} from '@teloa/contract'
 
 export const capabilityDraftToolNames=['teloa_create_preview','teloa_create_apply'] as const
 export type SkillInitialAvailability='enabled'|'disabled'
@@ -220,47 +221,58 @@ export function createCapabilityDraftApplication(ports:CapabilityDraftApplicatio
 }
 
 export const customMcpToolNames=['teloa_mcp_preview','teloa_mcp_save','teloa_mcp_connection_connect','teloa_mcp_list','teloa_mcp_get','teloa_mcp_disconnect','teloa_mcp_update'] as const
-export type CustomMcpToolsPorts=Pick<ConversationMutationInput,'owner'|'conversation'|'readTaskPolicy'>&{handler:Handler}
+export type CustomMcpToolsPorts=Pick<ConversationMutationInput,'owner'|'conversation'|'readTaskPolicy'>&{businessAuthorization:BusinessConversationAuthorizationPorts;handler:(endpoint:string,payload:unknown,signal?:AbortSignal,management?:import('./managed-mcp-connections.ts').ManagedMcpManagement)=>Promise<unknown>}
 /** 自定义 HTTP MCP 与目录连接共用受管连接服务；模型不能提交凭据、启动命令或配置路径。 */
 export function registerCustomMcpTools(ctx:Context,ports:CustomMcpToolsPorts){
- const checked=new WeakMap<object,ConversationInstructionMutationAuthorization>()
+ const gate=createResourceManagementGate(ports.businessAuthorization,ports.owner)
+ const readOnly=(name:string)=>['teloa_mcp_list','teloa_mcp_get','teloa_mcp_preview'].includes(name)
+ const impact={type:'string',required:true} as const
  const definitionSchema={type:'object',additionalProperties:false,required:true,properties:{schema:{type:'string',enum:['teloa.mcp-server/v1'],required:true},serverName:{type:'string',required:true},title:{type:'string',required:true},transport:{type:'string',enum:['streamable-http'],required:true},url:{type:'string',required:true}}} as const
  const definitions=[
   {name:'teloa_mcp_preview' as const,description:'预览本人指定的自定义 HTTP MCP 服务定义。definition 包含 schema=teloa.mcp-server/v1、serverName、title、transport=streamable-http、url。允许任意主机的 HTTP 或 HTTPS 地址。地址不能携带凭据、查询参数或片段；不接受 headers、密钥、OAuth 或 stdio 命令。预览不访问该服务。',parameters:{definition:definitionSchema}},
   {name:'teloa_mcp_save' as const,description:'按本人指令保存刚预览的无凭据自定义 HTTP MCP 定义，必须带预览的 definitionHash。本操作仅保存，尚未连接；服务若要求认证，须本人通过安全认证流程完成，不能在会话填写密钥。相同定义重复保存复用原连接。',parameters:{definition:definitionSchema,expectedDefinitionHash:{type:'string',required:true}}},
-  {name:'teloa_mcp_connection_connect' as const,description:'按本人授权连接一项已保存的受管 MCP，以返回的 connection.status 和实际工具发现结果判断是否接通。只热加载这一项连接，不重启应用。不得把保存成功说成健康或已授权；连接报错后可核对该记录并重试。',parameters:{id:{type:'string',required:true}}},
-  {name:'teloa_mcp_list' as const,description:'读取本人已保存的受管 MCP 连接目录与真实连接状态；不包含凭据。目录出现不代表已连接。',parameters:{}},
-  {name:'teloa_mcp_get' as const,description:'读取一项本人受管 MCP 的当前状态。自定义连接同时返回无凭据定义与当前 definitionHash，修改前须用本次摘要。目录连接不暴露其凭据或认证参数。',parameters:{id:{type:'string',required:true}}},
-  {name:'teloa_mcp_disconnect' as const,description:'按本人指令断开这一项受管 MCP，并注销它的工具；保留配置以便之后重连，不重启应用。目录 OAuth 连接沿既有服务吊销认证。',parameters:{id:{type:'string',required:true}}},
-  {name:'teloa_mcp_update' as const,description:'按本人指令修改同一项自定义 HTTP MCP 的标题或无凭据 URL。须保留 serverName，并带 teloa_mcp_get 返回的当前 definitionHash。本操作断开旧连接并保存新定义，连接是随后单独动作。过期摘要拒绝覆盖；不接受密钥、命令或配置路径。',parameters:{id:{type:'string',required:true},definition:definitionSchema,expectedDefinitionHash:{type:'string',required:true}}},
+  {name:'teloa_mcp_connection_connect' as const,description:'按本人授权连接一项已保存的受管 MCP，以返回的 connection.status 和实际工具发现结果判断是否接通。只热加载这一项连接，不重启应用。不得把保存成功说成健康或已授权；连接报错后可核对该记录并重试。',parameters:{id:{type:'string',required:true},expectedImpactDigest:impact}},
+  {name:'teloa_mcp_list' as const,description:'读取当前业务采用或创建的受管 MCP 连接目录与真实连接状态；不包含凭据。目录出现不代表已连接。',parameters:{}},
+  {name:'teloa_mcp_get' as const,description:'读取一项本人受管 MCP 的当前状态。自定义连接同时返回无凭据定义与当前 definitionHash，修改前须用本次摘要。目录连接不暴露其凭据或认证参数。返回 impact 完整使用方；修改、连接、断开须携带 impact.digest。',parameters:{id:{type:'string',required:true}}},
+  {name:'teloa_mcp_disconnect' as const,description:'先展示 impact 的全部使用方，再按本人明确的共享变更指令断开这一项受管 MCP，并注销它的工具；保留配置以便之后重连，不重启应用。目录 OAuth 连接沿既有服务吊销认证。',parameters:{id:{type:'string',required:true},expectedImpactDigest:impact}},
+  {name:'teloa_mcp_update' as const,description:'先展示 impact 的全部使用方，再按本人明确的共享变更指令修改同一项自定义 HTTP MCP 的标题或无凭据 URL。须保留 serverName，并带 teloa_mcp_get 返回的当前 definitionHash。本操作断开旧连接并保存新定义，连接是随后单独动作。过期摘要拒绝覆盖；不接受密钥、命令或配置路径。',parameters:{id:{type:'string',required:true},definition:definitionSchema,expectedDefinitionHash:{type:'string',required:true},expectedImpactDigest:impact}},
  ] as const
  const validate=(name:string,args:unknown)=>{
   if(name==='teloa_mcp_list'){taskInput(args,[]);return {}}
-  if(name==='teloa_mcp_connection_connect'||name==='teloa_mcp_get'||name==='teloa_mcp_disconnect'){const row=taskInput(args,['id']);if(!uuid(row.id))throw invalid('受管 MCP 连接身份不正确。');return {id:row.id.toLowerCase()}}
+  if(name==='teloa_mcp_connection_connect'||name==='teloa_mcp_get'||name==='teloa_mcp_disconnect'){const row=taskInput(args,name==='teloa_mcp_get'?['id']:['id','expectedImpactDigest']);if(name!=='teloa_mcp_get'&&!hash(row.expectedImpactDigest))throw invalid('请携带当前连接的影响摘要。');if(!uuid(row.id))throw invalid('受管 MCP 连接身份不正确。');return {id:row.id.toLowerCase(),...(name==='teloa_mcp_get'?{}:{expectedImpactDigest:row.expectedImpactDigest})}}
   if(name==='teloa_mcp_update'){
-   const row=taskInput(args,['id','definition','expectedDefinitionHash'])
-   if(!uuid(row.id)||!hash(row.expectedDefinitionHash))throw invalid('MCP 修改身份或原定义摘要不正确。')
-   return {id:row.id.toLowerCase(),definition:readCustomMcpDefinition(row.definition),expectedDefinitionHash:row.expectedDefinitionHash}
+   const row=taskInput(args,['id','definition','expectedDefinitionHash','expectedImpactDigest'])
+   if(!uuid(row.id)||!hash(row.expectedDefinitionHash)||!hash(row.expectedImpactDigest))throw invalid('MCP 修改身份或原定义摘要不正确。')
+   return {id:row.id.toLowerCase(),definition:readCustomMcpDefinition(row.definition),expectedDefinitionHash:row.expectedDefinitionHash,expectedImpactDigest:row.expectedImpactDigest}
   }
   const row=taskInput(args,name==='teloa_mcp_save'?['definition','expectedDefinitionHash']:['definition']),definition=readCustomMcpDefinition(row.definition)
   if(name==='teloa_mcp_save'&&row.expectedDefinitionHash!==customMcpDefinitionHash(definition))throw new WorkError('teloa/version-conflict','MCP 定义与预览摘要不同，请重新预览。')
   return {definition,...(name==='teloa_mcp_save'?{expectedDefinitionHash:row.expectedDefinitionHash}:{})}
  }
- const authorize=(exec:Parameters<typeof ctx.tools.execute>[0])=>authorizeConversationInstructionMutation({...ports,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal})
  for(const definition of definitions)ctx.tools.register(defineTool({...definition,parameters:definition.parameters as ParameterSchemaSpec,output:{schema:{type:'string'} as const,render:(_args:unknown,value:string)=>[{type:'text' as const,text:value}]},execute:async(args,exec)=>{
-  const authorization=await authorize(exec),row=validate(definition.name,args)
-  assertConversationInstructionMutationAuthorization(checked.get(exec),authorization)
-  if(definition.name==='teloa_mcp_list')return JSON.stringify(await ports.handler('mcp-connections/list',row,exec.signal))
-  if(definition.name==='teloa_mcp_get')return JSON.stringify(await ports.handler('mcp-connections/get-custom',row,exec.signal))
-  if(definition.name==='teloa_mcp_preview')return JSON.stringify(await ports.handler('mcp-connections/preview-custom',row,exec.signal))
+  const management=await gate(exec,false,!readOnly(definition.name)),row=validate(definition.name,args)
+  const authorization={ownerId:ports.owner,sessionId:management.sessionId,instruction:management.instruction!}
+  if(definition.name==='teloa_mcp_list')return JSON.stringify(await ports.handler('mcp-connections/list',row,exec.signal,management))
+  if(definition.name==='teloa_mcp_get')return JSON.stringify(await ports.handler('mcp-connections/get-custom',row,exec.signal,management))
+  if(definition.name==='teloa_mcp_preview')return JSON.stringify(await ports.handler('mcp-connections/preview-custom',row,exec.signal,management))
   const payload=definition.name==='teloa_mcp_save'||definition.name==='teloa_mcp_update'?{...row,requestId:conversationInstructionMutationRequestId(authorization,definition.name,exec.callId)}:row
   const endpoint=definition.name==='teloa_mcp_save'?'mcp-connections/save-custom':definition.name==='teloa_mcp_update'?'mcp-connections/update-custom':definition.name==='teloa_mcp_disconnect'?'mcp-connections/disconnect':'mcp-connections/connect'
-  const connection=await ports.handler(endpoint,payload,exec.signal)
+  const connection=await ports.handler(endpoint,payload,exec.signal,management)
   return JSON.stringify({schema:'teloa.mcp-result/v1',connection})
  }}))
  return ctx.on('tools/pre-execute',async(exec,next):Promise<PreToolDecision>=>{
   if(!(customMcpToolNames as readonly string[]).includes(exec.name))return next()
-  try{const authorization=await authorize(exec);validate(exec.name,exec.arguments);checked.set(exec,authorization)}catch(error){return {kind:'deny',reason:error instanceof Error?error.message:'无法核对自定义 MCP 定义。'}}
-  return next()
+  try{
+   const management=await gate(exec,true,!readOnly(exec.name)),row=validate(exec.name,exec.arguments),decision=await next()
+   if(decision.kind==='deny'||decision.kind==='cancel'||!['teloa_mcp_connection_connect','teloa_mcp_disconnect','teloa_mcp_update'].includes(exec.name))return decision
+   const snapshot=await ports.handler('mcp-connections/get',{id:row.id},exec.signal,management)
+   if(!isRecord(snapshot))throw invalid('无法核对连接影响。')
+   const impact=readManagedMcpImpact(snapshot.impact)
+   if(impact.digest!==row.expectedImpactDigest)throw new WorkError('teloa/version-conflict','连接或使用方已变化，请重新读取后再操作。')
+   if(!impact.usages.some(use=>use.scope!==management.scope))return decision
+   const users=impact.usages.map(use=>`${use.scope} · ${use.title}（${use.kind}）`).join('；')
+   if(users.length>20000)throw new WorkError('teloa/forbidden','共享连接使用方较多，请到连接页面核对完整影响后修改。')
+   return {kind:'ask',reason:`本次${exec.name==='teloa_mcp_disconnect'?'断开':exec.name==='teloa_mcp_update'?'修改':'连接'}将影响共享连接的全部使用方：${users}。这会改变共享连接状态，但不改变各员工的工具授权。${decision.kind==='ask'?' '+decision.reason:''}`}
+  }catch(error){return {kind:'deny',reason:error instanceof Error?error.message:'无法核对自定义 MCP 定义。'}}
  },{prepend:true})
 }

@@ -335,7 +335,7 @@ export class OAuthFlowManager{
  }
 
  private async resolveClientInformation(
-  entry:MarketCatalogConnectorEntry,authorizationServerUrl:string,metadata:AuthorizationServerMetadata,redirectUri:string,
+  entry:MarketCatalogConnectorEntry,authorizationServerUrl:string,metadata:AuthorizationServerMetadata,redirectUri:string,beforeEffects?:()=>Promise<void>,
  ):Promise<OAuthClientInformationMixed>{
   const {serverName,auth}=entry.connector
   if(auth.kind==='oauth'&&auth.supported&&auth.requiresUserClientId){
@@ -346,8 +346,9 @@ export class OAuthFlowManager{
   const stored=await readClientInformation(this.slots,serverName)
   if(stored&&stored.redirect_uri===redirectUri)return {client_id:stored.client_id}
   if(!metadata.registration_endpoint)throw new WorkError('teloa/dependency-unavailable','授权服务器不支持动态客户端注册，且连接未要求用户提供 client_id，无法完成 OAuth。')
+  await beforeEffects?.()
   const registered=await registerClient(authorizationServerUrl,{metadata,clientMetadata:clientMetadata(redirectUri),fetchFn:this.fetchFn})
-  await this.serialize(serverName,()=>saveClientInformation(this.slots,serverName,{client_id:registered.client_id,redirect_uri:redirectUri}))
+  await this.serialize(serverName,async()=>{await beforeEffects?.();await saveClientInformation(this.slots,serverName,{client_id:registered.client_id,redirect_uri:redirectUri})})
   return {client_id:registered.client_id}
  }
 
@@ -355,7 +356,7 @@ export class OAuthFlowManager{
   * 发起授权：返回授权服务器链接、state 与宿主授权入口 startUrl（与回调同目录的 start?state=…，不含任何凭据）；
   * 同一连接重复发起时作废旧 state
   */
- async startFlow(ctx:{webServer:WebServerLike},connectionId:string,entry:MarketCatalogConnectorEntry):Promise<{authorizationUrl:string;state:string;startUrl:string}>{
+ async startFlow(ctx:{webServer:WebServerLike},connectionId:string,entry:MarketCatalogConnectorEntry,beforeEffects?:()=>Promise<void>):Promise<{authorizationUrl:string;state:string;startUrl:string}>{
   const {serverName,auth,recipe}=entry.connector
   if(auth.kind!=='oauth'||!auth.supported)throw invalid('该连接不支持 OAuth 授权。')
   if(recipe.transport!=='streamable-http')throw invalid('OAuth 授权仅支持远端 streamable-http 连接。')
@@ -363,11 +364,13 @@ export class OAuthFlowManager{
   this.assertUrl(serverUrl,'MCP 服务器地址')
   const redirectUri=redirectUrl(ctx,this.publicCallbackUrl)
 
+  await beforeEffects?.()
   const {authorizationServerUrl,metadata}=await sdkCall(this.discover(serverUrl))
   // 凭据文件读-改-写与回调写令牌、刷新同锁，避免互相覆盖
-  await this.serialize(serverName,()=>this.slots.patch(serverName,{[slotAsMetadata]:JSON.stringify(metadata)}))
-  const clientInformation=await sdkCall(this.resolveClientInformation(entry,authorizationServerUrl,metadata,redirectUri))
+  await this.serialize(serverName,async()=>{await beforeEffects?.();await this.slots.patch(serverName,{[slotAsMetadata]:JSON.stringify(metadata)})})
+  const clientInformation=await sdkCall(this.resolveClientInformation(entry,authorizationServerUrl,metadata,redirectUri,beforeEffects))
 
+  await beforeEffects?.()
   this.prunePendingFlows()
   for(const [state,flow] of this.pendingFlows){if(flow.connectionId===connectionId)this.pendingFlows.delete(state)}
   const state=newState()

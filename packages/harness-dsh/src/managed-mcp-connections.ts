@@ -19,6 +19,11 @@ import {readCustomMcpDefinition,customMcpDefinitionHash,type CustomMcpDefinition
 import {bodyPreview} from './skill-http-tool.ts'
 import {isExplicitNativeFullAccess} from './native-auto-review-guard.ts'
 import {readCustomMcpToolReview,type CustomMcpToolReview} from './custom-mcp-tool-review.ts'
+import {AsyncLocalStorage} from 'node:async_hooks'
+import {readManagedMcpImpact,type ManagedMcpImpact,type ManagedMcpUsage} from '@teloa/contract'
+
+export type ManagedMcpManagement={scope:string;assertCurrent:()=>Promise<void>}
+export type ManagedMcpUsagePort={list:(serverNames:readonly string[])=>Promise<ManagedMcpUsage[]>}
 
 export const managedMcpConnectionEndpoints=['mcp-connections/add','mcp-connections/preview-custom','mcp-connections/save-custom','mcp-connections/get-custom','mcp-connections/update-custom','mcp-connections/connect','mcp-connections/authorize-custom','mcp-connections/disconnect','mcp-connections/delete','mcp-connections/list','mcp-connections/get','mcp-connections/oauth-start','mcp-connections/oauth-status'] as const
 
@@ -46,12 +51,13 @@ export type ManagedMcpConnectionRecord={
  /** 工具只读不代表上游资源范围受到限制。 */
  sourceScopeSupport?:'unsupported'
  custom?:{title:string}
+ impact?:ManagedMcpImpact
  createdAt:string
  updatedAt:string
 }
 
 /** 持久化存储条目（内部，不外露） */
-type PersistedConnection=ManagedMcpConnectionRecord&{_credentialsStored:boolean;_catalogEntry?:MarketCatalogConnectorEntry;_customDefinition?:CustomMcpDefinition;_customRequestId?:string;_customAuthorization?:{kind:'none'|'bearer'|'headers';readOnlyTools:string[];definitionHash:string;generation:string};_customUpdate?:{requestId:string;previousHash:string}}
+type PersistedConnection=ManagedMcpConnectionRecord&{_managementScopes?:string[];_credentialsStored:boolean;_catalogEntry?:MarketCatalogConnectorEntry;_customDefinition?:CustomMcpDefinition;_customRequestId?:string;_customAuthorization?:{kind:'none'|'bearer'|'headers';readOnlyTools:string[];definitionHash:string;generation:string};_customUpdate?:{requestId:string;previousHash:string}}
 type StateFile={connections:PersistedConnection[]}
 
 // ──────────── 路径 ────────────
@@ -61,13 +67,13 @@ function pkgDir(root:string,pkg:string,version:string){return resolve(root,'mcp'
 
 // ──────────── 状态持久化 ────────────
 
-async function loadState(root:string):Promise<StateFile>{
+async function loadState(root:string,strict=false):Promise<StateFile>{
  try{
   const raw=await readFile(statePath(root),'utf8')
   const parsed=JSON.parse(raw)
-  if(!isRecord(parsed)||!Array.isArray(parsed.connections))return {connections:[]}
+  if(!isRecord(parsed)||!Array.isArray(parsed.connections)||parsed.connections.some(row=>!isRecord(row)||!uuid(row.id)||typeof row.serverName!=='string'||!/^[A-Za-z0-9_-]{1,32}$/.test(row.serverName))||new Set(parsed.connections.map(row=>row.id)).size!==parsed.connections.length||new Set(parsed.connections.map(row=>row.serverName)).size!==parsed.connections.length)throw Error('invalid state')
   return {connections:parsed.connections as PersistedConnection[]}
- }catch{return {connections:[]}}
+ }catch(error){if(strict&&(!isRecord(error)||error.code!=='ENOENT'))throw new WorkError('teloa/storage-corrupt','连接记录无法完整读取，已停止管理操作。');return {connections:[]}}
 }
 
 /**
@@ -103,10 +109,11 @@ const stateLocks=new Map<string,Promise<void>>()
  * 状态文件唯一写入口：状态锁内读最新状态、交给 mutator 只改目标记录、原子写回，不会用旧快照覆盖其他连接的变更。
  * mutator 必须同步且不联网；加锁顺序固定为「先 serverName 锁、后状态锁」，状态锁内不取其他锁。
  */
-async function updateState<T>(root:string,mutator:(state:StateFile)=>T):Promise<T>{
+async function updateState<T>(root:string,mutator:(state:StateFile)=>T,beforeWrite?:()=>Promise<void>):Promise<T>{
  const key=statePath(root)
  const run=(stateLocks.get(key)??Promise.resolve()).then(async()=>{
-  const state=await loadState(root)
+  await beforeWrite?.()
+  const state=await loadState(root,true)
   const result=mutator(state)
   await saveState(root,state)
   return result
@@ -442,8 +449,9 @@ export function createManagedMcpConnectionHandler(
  install:InstallFn=(root,recipe,packageLock,onInstall)=>installMcpPackage(root,recipe,packageLock,'npm',managedMcpInstallTimeoutMs,onInstall),
  /** 仅测试替换（例如放行本地假授权服务器）；生产始终用默认工厂 */
  createOAuthManager:(options:OAuthFlowManagerOptions)=>OAuthFlowManager=options=>new OAuthFlowManager(options),
+ usagePort?:ManagedMcpUsagePort,
 ):{
- handler:(endpoint:string,payload:unknown)=>Promise<unknown>
+ handler:(endpoint:string,payload:unknown,signal?:AbortSignal,management?:ManagedMcpManagement)=>Promise<unknown>
  restoreConnections:()=>Promise<void>
  getManagedMcpToolRules:()=>TaskToolArgumentRule[]
  /** 刷新临近到期的 OAuth 令牌并重连（定时器每分钟调用一次） */
@@ -477,7 +485,7 @@ export function createManagedMcpConnectionHandler(
   * 连接级操作（connect / disconnect / delete、回调与刷新后的重连）按 serverName 串行，与令牌读写共用同一把锁；
   * 锁内重读状态文件，按最新记录决定是否继续（已删除或已断开则放弃重连）。锁内不得再调用会取同一把锁的管理器方法。
   */
- const locked=<T>(serverName:string,task:()=>Promise<T>)=>oauth.exclusive(serverName,task)
+ const locked=<T>(serverName:string,task:()=>Promise<T>)=>oauth.exclusive(serverName,async()=>{await checkManagement();return task()})
  /** 连接记录对应的条目：在线添加的按记录里保存的定义；其余按当前目录查，且不接受在线条目顶替（同 id 的随发行条目被移除时不改连到在线定义）。 */
  const entryOf=(conn:PersistedConnection):ManagedConnectorEntry|undefined=>{
   if(conn._catalogEntry!==undefined)return pinnedEntry(conn)
@@ -487,9 +495,45 @@ export function createManagedMcpConnectionHandler(
  const epochs=new Map<string,string>(),credentialBases=new Map<string,string>(),revisions=new Map<string,{basis:string;revision:number}>()
  const prepared=new WeakMap<ToolExecution,BusinessSourceAuthority>()
  const fingerprint=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+ const readState=()=>loadState(runtimeRoot,!!usagePort)
+ const requests=new AsyncLocalStorage<{signal:AbortSignal|undefined;management:ManagedMcpManagement|undefined;target:string|undefined;serverName:string|undefined;baseline:string;uses:string;write:boolean;irreversible?:true;effectApplied?:true}>()
+ const oauthReviews=new Map<string,{config:string;uses:string}>()
+ const scopedUsages=(conn:PersistedConnection,usages:ManagedMcpUsage[])=>{
+  if(conn._managementScopes!==undefined&&(!Array.isArray(conn._managementScopes)||conn._managementScopes.some(scope=>typeof scope!=='string'||!scope||scope==='general')))throw new WorkError('teloa/storage-corrupt','MCP 业务归属记录不正确。')
+  return [...usages.filter(row=>row.serverName===conn.serverName),...(conn._managementScopes??[]).map(scope=>({serverName:conn.serverName,kind:'team' as const,id:'created:'+conn.id,scope,title:scope,state:'created',revision:'1'}))].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))
+ }
+ const configDigest=(conn:PersistedConnection|undefined)=>fingerprint(conn??null)
+ const usageDigest=(usages:ManagedMcpUsage[])=>fingerprint([...usages].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en')))
+ const impactOf=(conn:PersistedConnection,usages:ManagedMcpUsage[]):ManagedMcpImpact=>({digest:fingerprint([configDigest(conn),scopedUsages(conn,usages)]),usages:scopedUsages(conn,usages)})
+ const readUsages=async(names:readonly string[])=>readManagedMcpImpact({digest:'0'.repeat(64),usages:await usagePort!.list(names)}).usages
+ const scopeCheck=(conn:PersistedConnection|undefined,usages:ManagedMcpUsage[],management?:ManagedMcpManagement)=>{
+  if(management&&conn&&!scopedUsages(conn,usages).some(row=>row.scope===management.scope&&(row.kind==='team'||row.kind==='sync')))throw new WorkError('teloa/forbidden','该连接未由当前业务采用，请在连接页面核对归属与共享使用范围。')
+ }
+ async function checkManagement(){
+  const request=requests.getStore();if(!request)return
+  request.signal?.throwIfAborted();await request.management?.assertCurrent()
+  if(!usagePort||!request.write)return
+  const conn=(await readState()).connections.find(row=>request.target?row.id===request.target:row.serverName===request.serverName)
+  const usages=request.serverName?await readUsages([request.serverName]):[]
+  scopeCheck(conn,usages,request.management)
+  if(configDigest(conn)!==request.baseline||usageDigest(usages)!==request.uses)throw new WorkError('teloa/version-conflict','连接配置或使用方已变化，请重新查看完整影响范围后再操作。')
+  request.signal?.throwIfAborted();await request.management?.assertCurrent()
+ }
+ async function writeState<T>(mutator:(state:StateFile)=>T):Promise<T>{
+  const result=await updateState(runtimeRoot,state=>{
+   const request=requests.getStore(),result=mutator(state)
+   if(request){const conn=state.connections.find(row=>request.target?row.id===request.target:row.serverName===request.serverName);request.baseline=configDigest(conn)}
+   return result
+  // 凭据写入、令牌清除已经发生后，必须完成对应状态记账；不能留下新凭据配旧状态。
+  // 后续联网与回包仍重新核验，过期上下文不能继续连接或将部分结果报告为成功。
+  },async()=>{if(!requests.getStore()?.irreversible)await checkManagement()})
+  const request=requests.getStore();if(request)request.effectApplied=true
+  return result
+ }
+ const committedEffect=()=>{const request=requests.getStore();if(request)request.irreversible=true}
  const credentialBasis=async(serverName:string,entry:ManagedConnectorEntry|undefined)=>{
   if(!entry){
-   const conn=(await loadState(runtimeRoot)).connections.find(row=>row.serverName===serverName)
+   const conn=(await readState()).connections.find(row=>row.serverName===serverName)
    if(!conn?._customAuthorization)return 'none'
    return fingerprint({credentials:await slots.read(serverName),authorization:conn._customAuthorization})
   }
@@ -498,7 +542,7 @@ export function createManagedMcpConnectionHandler(
   return fingerprint(isSupportedOAuth(entry)?{grant:value.oauth_grant_id??value.oauth_access_token,scope:value.oauth_granted_scope,client:value.oauth_token_client_id,userClient:value.oauth_client_id,issuer:value.oauth_as_metadata}:value)
  }
  const authorityController=new BusinessSourceAuthorityController({exclusive:locked,read:async(serverName,toolName)=>{
-  const conn=(await loadState(runtimeRoot)).connections.find(row=>row.serverName===serverName),entry=conn?entryOf(conn):undefined
+  const conn=(await readState()).connections.find(row=>row.serverName===serverName),entry=conn?entryOf(conn):undefined
   if(!conn||!liveConnections.has(serverName)||!connectedToolsMap.has(serverName)||!epochs.has(serverName))throw new WorkError('teloa/source-unavailable','来源连接已断开。',{sourceState:'disconnected'})
   const credentials=await credentialBasis(serverName,entry)
   if(credentials!==credentialBases.get(serverName))throw new WorkError('teloa/source-unavailable','来源授权已变化，需重新连接。',{sourceState:'changed'})
@@ -538,7 +582,7 @@ export function createManagedMcpConnectionHandler(
   connecting.add(serverName)
   try{
    return await locked(serverName,async()=>{
-    const conn=(await loadState(runtimeRoot)).connections.find(c=>c.id===id)
+    const conn=(await readState()).connections.find(c=>c.id===id)
     if(!conn)throw invalid('受管 MCP 连接不存在。')
     if(conn._customDefinition)return doConnectCustom(conn,readCustomMcpDefinition(conn._customDefinition))
     if(!entry)throw invalid(`目录中找不到连接 ${conn.catalogId}。`)
@@ -549,7 +593,7 @@ export function createManagedMcpConnectionHandler(
 
  /** 须在连接锁内调用；状态写入只改本连接记录 */
  async function doConnect(conn:PersistedConnection,entry:ManagedConnectorEntry):Promise<ManagedMcpConnectionRecord>{
-  const patch=(apply:(c:PersistedConnection)=>void)=>updateState(runtimeRoot,state=>{
+  const patch=(apply:(c:PersistedConnection)=>void)=>writeState(state=>{
    const c=state.connections.find(c=>c.id===conn.id)
    if(c){apply(c);c.updatedAt=new Date().toISOString()}
   })
@@ -561,7 +605,7 @@ export function createManagedMcpConnectionHandler(
   let installing=false
   const markInstalling=async()=>{installing=true;await patch(c=>{c.status='installing';delete c.errorMessage;delete c.errorCode;delete c.tools})}
   let built:McpClient.Config
-  try{built=await buildMcpConfig(entry.connector.recipe,entry.connector.auth,conn.serverName,runtimeRoot,install,slots,entry.packageLock,markInstalling)}
+  try{await checkManagement();built=await buildMcpConfig(entry.connector.recipe,entry.connector.auth,conn.serverName,runtimeRoot,install,slots,entry.packageLock,markInstalling)}
   catch(error){
    const errorCode=managedInstallErrorCode(error)??(installing?'install-failed':undefined)
    if(errorCode)await patch(c=>{c.status='error';c.errorMessage=installFailureMessages[errorCode];c.errorCode=errorCode;delete c.tools})
@@ -593,23 +637,25 @@ export function createManagedMcpConnectionHandler(
   }
   const config:McpClient.Config={transport:'streamable-http',serverName:definition.serverName,url:definition.url,headers,toolCallTimeoutMs:60_000,failOnStartupError:true,maxInstructionBytes:managedMcpMaxInstructionBytes}
   let tools:CustomMcpToolReview[]
-  try{tools=await readCustomMcpToolReview(conn.serverName,definition.url,headers,authorization?.readOnlyTools??[])}catch(error){
-   await updateState(runtimeRoot,state=>{const row=state.connections.find(item=>item.id===conn.id);if(row){row.status='error';row.errorMessage=connectFailureReason(error);row.updatedAt=new Date().toISOString();delete row.tools;delete row.errorCode}})
+  try{await checkManagement();tools=await readCustomMcpToolReview(conn.serverName,definition.url,headers,authorization?.readOnlyTools??[])}catch(error){
+   await writeState(state=>{const row=state.connections.find(item=>item.id===conn.id);if(row){row.status='error';row.errorMessage=connectFailureReason(error);row.updatedAt=new Date().toISOString();delete row.tools;delete row.errorCode}})
    throw new WorkError('teloa/dependency-unavailable','自定义 MCP 目录读取失败。',{reason:connectFailureKind(error)})
   }
   return activateConnection(conn,config,tools,{kind:'mcp',providerId:conn.serverName,name:definition.title})
  }
 
  async function activateConnection(conn:PersistedConnection,config:McpClient.Config,declared:CustomMcpToolReview[],source:ToolResourceSource,discover=false):Promise<ManagedMcpConnectionRecord>{
-  const patch=(apply:(c:PersistedConnection)=>void)=>updateState(runtimeRoot,state=>{const c=state.connections.find(c=>c.id===conn.id);if(c){apply(c);c.updatedAt=new Date().toISOString()}})
+  const patch=(apply:(c:PersistedConnection)=>void)=>writeState(state=>{const c=state.connections.find(c=>c.id===conn.id);if(c){apply(c);c.updatedAt=new Date().toISOString()}})
   // 先登记再建连：首次同步到写入快照之间、以及之后重同步新增的已声明写工具，都已在审批闸的名单里
   declaredToolsMap.set(conn.serverName,declared)
   const usedCredentialBasis=await credentialBasis(conn.serverName,entryOf(conn))
+  await checkManagement()
   const discovered=(name:string,fullName:string)=>{if(!declared.some(tool=>tool.fullName===fullName))declared.push({name,fullName,readOnly:conn._customAuthorization?.readOnlyTools.includes(name)??false})}
   const fiber=ctx.plugin(declaredToolsOnly(discover?null:new Map(declared.map(t=>[t.fullName,t.name])),source,()=>getToolResourceProvenance(ctx),discover?discovered:undefined,definition=>guardDefinition(conn.serverName,definition)),config)
   let timer:ReturnType<typeof setTimeout>|undefined
   try{
    await Promise.race([fiber,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('MCP connect timed out')),connectTimeoutMs)})])
+   await checkManagement()
   }catch(err){
    // 失败或超时的客户端实例立即释放，避免在后台继续重连；原始报错不落盘、不回传
    await Promise.resolve(fiber.dispose()).catch(()=>{})
@@ -634,7 +680,12 @@ export function createManagedMcpConnectionHandler(
    return [current]
   })
   connectedToolsMap.set(conn.serverName,tools)
-  await patch(c=>{c.status='connected';c.tools=tools;delete c.errorMessage;delete c.errorCode})
+  try{await patch(c=>{c.status='connected';c.tools=tools;delete c.errorMessage;delete c.errorCode})}
+  catch(error){
+   await releaseClient(conn.serverName)
+   await updateState(runtimeRoot,state=>{const current=state.connections.find(row=>row.id===conn.id);if(current){current.status='saved';delete current.tools;current.updatedAt=new Date().toISOString()}})
+   throw error
+  }
   return toRecord({...conn,status:'connected',tools})
  }
 
@@ -647,7 +698,7 @@ export function createManagedMcpConnectionHandler(
  /** OAuth 刷新失败：断开并置 error，errorMessage 为固定脱敏文本。须在连接锁内调用 */
  async function markOAuthFailed(conn:PersistedConnection,errorMessage:string):Promise<void>{
   await releaseClient(conn.serverName)
-  await updateState(runtimeRoot,state=>{
+  await writeState(state=>{
    const c=state.connections.find(c=>c.id===conn.id)
    if(c){c.status='error';c.errorMessage=errorMessage;delete c.tools;c.updatedAt=new Date().toISOString()}
   })
@@ -658,7 +709,7 @@ export function createManagedMcpConnectionHandler(
   if(result.kind==='invalid-state')return {status:400,message:callbackInvalidStateMessage}
   if(result.kind==='storage-locked')return {status:503,message:callbackStorageLockedMessage}
   return locked(result.serverName,async()=>{
-   const state=await loadState(runtimeRoot)
+   const state=await readState()
    const conn=state.connections.find(c=>c.id===result.connectionId)
    if(!conn){
     // 写入令牌后连接被删除：删除已吊销并清掉凭据；若仍有孤立令牌（且无同名新连接），先吊销再删除
@@ -670,7 +721,7 @@ export function createManagedMcpConnectionHandler(
     return {status:400,message:callbackInvalidStateMessage}
    }
    if(result.kind!=='authorized'){
-    await updateState(runtimeRoot,latest=>{
+    await writeState(latest=>{
      const c=latest.connections.find(c=>c.id===result.connectionId)
      if(c){c.status='error';c.errorMessage=result.errorMessage;delete c.tools;c.updatedAt=new Date().toISOString()}
     })
@@ -685,7 +736,10 @@ export function createManagedMcpConnectionHandler(
 
  /** 回调换取令牌后、写入前（令牌锁内）确认连接仍是发起授权的那条 */
  async function isCurrentConnection(connectionId:string):Promise<boolean>{
-  return (await loadState(runtimeRoot)).connections.some(c=>c.id===connectionId)
+  const conn=(await readState()).connections.find(c=>c.id===connectionId)
+  if(!conn)return false
+  if(!usagePort)return true
+  try{const review=oauthReviews.get(connectionId);return !!review&&review.config===configDigest(conn)&&review.uses===usageDigest(await readUsages([conn.serverName]))}catch{return false}
  }
 
  /** GET /oauth/callback：只认 state（128 bit 十六进制）；code / error 仅交给管理器，不写日志、不回显 */
@@ -736,7 +790,7 @@ export function createManagedMcpConnectionHandler(
  async function oauthConnection(payload:unknown):Promise<{state:StateFile;conn:PersistedConnection;entry:ManagedConnectorEntry}>{
   const input=taskInput(payload,['id'])
   if(!uuid(input.id))throw invalid('受管 MCP 连接身份必须是 UUID。')
-  const state=await loadState(runtimeRoot)
+  const state=await readState()
   const conn=state.connections.find(c=>c.id===input.id)
   if(!conn)throw invalid('受管 MCP 连接不存在。')
   const entry=entryOf(conn)
@@ -755,17 +809,19 @@ export function createManagedMcpConnectionHandler(
   const entry=entryOf(conn)
   const isOAuth=entry!==undefined&&isSupportedOAuth(entry)
   if(isOAuth)await slots.assertWritable(serverName)
-  for(const [flowState,flow] of oauth.pendingFlows){if(flow.connectionId===id)oauth.pendingFlows.delete(flowState)}
   return locked(serverName,async()=>{
-   const state=await loadState(runtimeRoot)
+   const state=await readState()
    const c=state.connections.find(c=>c.id===id)
    if(!c)throw invalid('受管 MCP 连接不存在。')
    // 先读出吊销所需（只读，锁定在此抛出）→ 写存储清令牌槽 → 释放客户端 → 最后远端吊销
    const revoke=isOAuth?await oauth.prepareRevoke(serverName):async()=>{}
-   if(isOAuth)await clearTokens(slots,serverName)
+   await checkManagement()
+   for(const [flowState,flow] of oauth.pendingFlows){if(flow.connectionId===id)oauth.pendingFlows.delete(flowState)}
+   if(isOAuth){await clearTokens(slots,serverName);committedEffect()}
    await releaseClient(serverName)
+   committedEffect();oauthReviews.delete(id)
    await revoke()
-   const record=await updateState(runtimeRoot,latest=>{
+   const record=await writeState(latest=>{
     const current=latest.connections.find(item=>item.id===id)
     if(!current)return undefined
     current.status=isOAuth?'pending-oauth':'saved';delete current.tools;delete current.errorMessage;delete current.errorCode;current.updatedAt=new Date().toISOString()
@@ -789,23 +845,59 @@ export function createManagedMcpConnectionHandler(
  }
 
  /** 凭据存储锁定：固定文案，不带原因与路径；删除随之拒绝，不留下存储里的孤儿凭据 */
- async function handler(endpoint:string,payload:unknown):Promise<unknown>{
-  try{return await dispatch(endpoint,payload)}
+ async function handler(endpoint:string,payload:unknown,signal?:AbortSignal,management?:ManagedMcpManagement):Promise<unknown>{
+  try{
+   if(!usagePort){if(management)throw new WorkError('teloa/unavailable','连接使用范围尚未接入，不能进行业务管理。');return await dispatch(endpoint,payload)}
+   signal?.throwIfAborted();await management?.assertCurrent()
+   const writes=new Set(['mcp-connections/update-custom','mcp-connections/connect','mcp-connections/disconnect','mcp-connections/delete','mcp-connections/authorize-custom','mcp-connections/oauth-start'])
+   const input=isRecord(payload)?{...payload}:payload,expected=isRecord(input)?input.expectedImpactDigest:undefined
+   if(expected!==undefined){if(!writes.has(endpoint)||typeof expected!=='string'||!/^[a-f0-9]{64}$/.test(expected))throw invalid('连接影响摘要不正确。');delete (input as Record<string,unknown>).expectedImpactDigest}
+   const state=await readState(),definition=isRecord(input)&&isRecord(input.definition)?input.definition:undefined
+   const serverName=typeof definition?.serverName==='string'?definition.serverName:isRecord(input)&&typeof input.catalogId==='string'?getConnectorEntry(input.catalogId)?.connector.serverName:undefined
+   const conn=state.connections.find(row=>isRecord(input)&&typeof input.id==='string'?row.id===input.id:row.serverName===serverName)
+   const usages=await readUsages(conn?[conn.serverName]:serverName?[serverName]:state.connections.map(row=>row.serverName))
+   scopeCheck(conn,usages,management)
+   if(writes.has(endpoint)&&(!conn||expected!==impactOf(conn,usages).digest))throw new WorkError('teloa/version-conflict','请先读取连接及完整使用方，并携带本次影响摘要再操作。')
+   const write=writes.has(endpoint)||endpoint==='mcp-connections/add'||endpoint==='mcp-connections/save-custom'
+   const request={signal,management,target:conn?.id,serverName:conn?.serverName??serverName,baseline:configDigest(conn),uses:usageDigest(usages.filter(row=>row.serverName===(conn?.serverName??serverName))),write}
+   return await requests.run(request,async()=>{try{
+    const result=await dispatch(endpoint,input,write?undefined:state)
+    await checkManagement()
+    const current=write?await readState():state,fresh=write?await readUsages(current.connections.map(row=>row.serverName)):usages
+    const decorate=(value:unknown):unknown=>{
+     if(!isRecord(value))return value
+     if(typeof value.id==='string'&&typeof value.serverName==='string'){
+      const saved=current.connections.find(row=>row.id===value.id)
+      if(!saved)throw new WorkError('teloa/version-conflict','连接已变化，请重新读取。')
+      scopeCheck(saved,fresh,management)
+      return {...toRecord(saved),impact:impactOf(saved,fresh)}
+     }
+     if(Array.isArray(value.items))return {...value,items:value.items.filter(item=>!management||isRecord(item)&&current.connections.some(row=>row.id===item.id&&scopedUsages(row,fresh).some(use=>use.scope===management.scope&&(use.kind==='team'||use.kind==='sync')))).map(decorate)}
+     if(value.connection)return {...value,connection:decorate(value.connection)}
+     return value
+    }
+    const output=decorate(result);await management?.assertCurrent();signal?.throwIfAborted();return output
+   }catch(error){
+    if((requests.getStore()?.irreversible||requests.getStore()?.effectApplied)&&error instanceof WorkError)throw new WorkError(error.code,'连接或认证已发生变更，但本次操作未能完成核对；请重新读取实际状态。',{effectApplied:true})
+    throw error
+   }
+   })
+  }
   catch(error){if(isCredentialStoreLocked(error))throw new WorkError('teloa/storage-unavailable',credentialStoreLockedMessage);throw error}
  }
 
- async function dispatch(endpoint:string,payload:unknown):Promise<unknown>{
+ async function dispatch(endpoint:string,payload:unknown,snapshot?:StateFile):Promise<unknown>{
   if(!(managedMcpConnectionEndpoints as readonly string[]).includes(endpoint))throw invalid('不支持的受管 MCP 连接操作。')
 
   if(endpoint==='mcp-connections/list'){
    taskInput(payload,[])
-   return {items:(await loadState(runtimeRoot)).connections.map(toRecord)}
+   return {items:(snapshot??await readState()).connections.map(toRecord)}
   }
 
   if(endpoint==='mcp-connections/get'){
    const input=taskInput(payload,['id'])
    if(!uuid(input.id))throw invalid('受管 MCP 连接身份必须是 UUID。')
-   const state=await loadState(runtimeRoot)
+   const state=snapshot??await readState()
    const conn=state.connections.find(c=>c.id===input.id)
    if(!conn)throw invalid('受管 MCP 连接不存在。')
    return toRecord(conn)
@@ -813,7 +905,7 @@ export function createManagedMcpConnectionHandler(
 
   if(endpoint==='mcp-connections/preview-custom'){
    const input=taskInput(payload,['definition']),definition=readCustomMcpDefinition(input.definition)
-   const definitionHash=customMcpDefinitionHash(definition),existing=(await loadState(runtimeRoot)).connections.find(item=>item.serverName===definition.serverName)
+   const definitionHash=customMcpDefinitionHash(definition),existing=(snapshot??await readState()).connections.find(item=>item.serverName===definition.serverName)
    if(existing&&!existing._customDefinition)throw conflict('该服务名已用于其他连接，请更换自定义应用服务名。')
    const savedDefinitionHash=existing?customMcpDefinitionHash(readCustomMcpDefinition(existing._customDefinition)):undefined
    return {schema:'teloa.mcp-preview/v1',definition,definitionHash,authorizationConfigured:!!existing&&savedDefinitionHash===definitionHash&&existing._customAuthorization?.definitionHash===definitionHash,...existing?{connection:toRecord(existing),savedDefinitionHash}:{},readiness:existing?.status??'unsaved',next:'核对已保存连接与定义；本人授权连接后才访问服务并发现工具。'}
@@ -822,7 +914,7 @@ export function createManagedMcpConnectionHandler(
   if(endpoint==='mcp-connections/get-custom'){
    const input=taskInput(payload,['id'])
    if(!uuid(input.id))throw invalid('受管 MCP 连接身份不正确。')
-   const conn=(await loadState(runtimeRoot)).connections.find(item=>item.id===input.id)
+   const conn=(snapshot??await readState()).connections.find(item=>item.id===input.id)
    if(!conn)throw invalid('受管 MCP 连接不存在。')
    if(!conn._customDefinition)return {schema:'teloa.mcp-result/v1',connection:toRecord(conn)}
    const definition=readCustomMcpDefinition(conn._customDefinition),definitionHash=customMcpDefinitionHash(definition),authorizationConfigured=conn._customAuthorization?.definitionHash===definitionHash
@@ -834,11 +926,11 @@ export function createManagedMcpConnectionHandler(
    const input=taskInput(payload,['id','requestId','definition','expectedDefinitionHash'])
    if(!uuid(input.id)||!uuid(input.requestId)||typeof input.expectedDefinitionHash!=='string'||!/^[a-f0-9]{64}$/.test(input.expectedDefinitionHash))throw invalid('自定义 MCP 修改身份或摘要不正确。')
    const definition=readCustomMcpDefinition(input.definition),nextHash=customMcpDefinitionHash(definition),requestId=input.requestId.toLowerCase()
-   const found=(await loadState(runtimeRoot)).connections.find(conn=>conn.id===input.id)
+   const found=(await readState()).connections.find(conn=>conn.id===input.id)
    if(!found?._customDefinition)throw invalid('没有可修改的本人自定义 MCP 定义。')
    if(definition.serverName!==found.serverName)throw invalid('修改连接不能更换服务命名空间，请保留当前 serverName。')
    return locked(found.serverName,async()=>{
-    const current=(await loadState(runtimeRoot)).connections.find(conn=>conn.id===input.id)
+    const current=(await readState()).connections.find(conn=>conn.id===input.id)
     if(!current?._customDefinition)throw invalid('没有可修改的本人自定义 MCP 定义。')
     const currentHash=customMcpDefinitionHash(readCustomMcpDefinition(current._customDefinition))
     if(current._customUpdate?.requestId===requestId){
@@ -847,12 +939,17 @@ export function createManagedMcpConnectionHandler(
     }
     if(currentHash!==input.expectedDefinitionHash)throw new WorkError('teloa/version-conflict','MCP 定义已变化，请重新读取当前定义后再修改。')
     await releaseClient(current.serverName)
-    const record=await updateState(runtimeRoot,state=>{
+    let record:ManagedMcpConnectionRecord
+    try{record=await writeState(state=>{
      const conn=state.connections.find(item=>item.id===input.id)
      if(!conn?._customDefinition)throw invalid('受管 MCP 连接不存在。')
      conn._customDefinition=definition;conn._customUpdate={requestId,previousHash:currentHash};conn.status='saved';conn.updatedAt=new Date().toISOString();delete conn.tools;delete conn.errorMessage;delete conn.errorCode
      return toRecord(conn)
-    })
+    })}catch(error){
+     // 旧客户端已释放，修正运行状态；不采用过期请求的新地址或认证配置。
+     await updateState(runtimeRoot,state=>{const conn=state.connections.find(item=>item.id===input.id);if(conn){conn.status='saved';delete conn.tools;conn.updatedAt=new Date().toISOString()}})
+     committedEffect();throw error
+    }
     return record
    })
   }
@@ -864,14 +961,15 @@ export function createManagedMcpConnectionHandler(
    if(input.expectedDefinitionHash!==definitionHash)throw new WorkError('teloa/version-conflict','自定义 MCP 定义已变化，请重新预览。')
    const requestId=input.requestId.toLowerCase()
    return locked(definition.serverName,async()=>{
-    const state=await loadState(runtimeRoot)
+    const state=await readState()
     const prior=state.connections.find(conn=>conn._customRequestId===requestId||conn.serverName===definition.serverName)
     if(prior){
      if(!prior._customDefinition||customMcpDefinitionHash(readCustomMcpDefinition(prior._customDefinition))!==definitionHash)throw conflict('该服务名或请求身份已关联不同的 MCP 定义。')
      return toRecord(prior)
     }
-    const now=new Date().toISOString(),conn:PersistedConnection={id:randomUUID(),catalogId:'custom.'+definition.serverName,serverName:definition.serverName,status:'saved',createdAt:now,updatedAt:now,_credentialsStored:false,_customDefinition:definition,_customRequestId:requestId}
-    await updateState(runtimeRoot,latest=>{if(latest.connections.some(item=>item.serverName===conn.serverName||item._customRequestId===requestId))throw conflict('该服务名或请求身份已登记，请重新核对。');latest.connections.push(conn)})
+    const scope=requests.getStore()?.management?.scope
+    const now=new Date().toISOString(),conn:PersistedConnection={id:randomUUID(),catalogId:'custom.'+definition.serverName,serverName:definition.serverName,status:'saved',createdAt:now,updatedAt:now,_credentialsStored:false,_customDefinition:definition,_customRequestId:requestId,...(scope?{_managementScopes:[scope]}:{})}
+    await writeState(latest=>{if(latest.connections.some(item=>item.serverName===conn.serverName||item._customRequestId===requestId))throw conflict('该服务名或请求身份已登记，请重新核对。');latest.connections.push(conn)})
     return toRecord(conn)
    })
   }
@@ -932,17 +1030,20 @@ export function createManagedMcpConnectionHandler(
    // 查重、写凭据、写状态在同一 serverName 锁内：并发 add 不会重复登记或互相覆盖凭据
    return locked(serverName,async()=>{
     const duplicate=(state:StateFile)=>{if(state.connections.some(c=>c.serverName===serverName))throw conflict(`serverName ${serverName} 已有活跃连接，不能重复添加。`)}
-    duplicate(await loadState(runtimeRoot))
+    duplicate(await readState())
     const now=new Date().toISOString()
     const id=randomUUID()
     // OAuth 连接登记后等待负责人在浏览器中完成授权
-    const conn:PersistedConnection={id,catalogId:input.catalogId as string,serverName,status:isSupportedOAuth(entry)?'pending-oauth':'saved',createdAt:now,updatedAt:now,_credentialsStored:false}
+    const scope=requests.getStore()?.management?.scope
+    const conn:PersistedConnection={id,catalogId:input.catalogId as string,serverName,status:isSupportedOAuth(entry)?'pending-oauth':'saved',createdAt:now,updatedAt:now,_credentialsStored:false,...(scope?{_managementScopes:[scope]}:{})}
     if(entry.pinDefinition){const {packageLock:_lock,pinDefinition:_pin,...definition}=entry;conn._catalogEntry=structuredClone(definition)}
     if(Object.keys(submitted).length>0){
+     await checkManagement()
      await slots.replace(serverName,submitted as Record<string,string>)
+     committedEffect()
      conn._credentialsStored=true
     }
-    await updateState(runtimeRoot,state=>{duplicate(state);state.connections.push(conn)})
+    await writeState(state=>{duplicate(state);state.connections.push(conn)})
     return toRecord(conn)
    })
   }
@@ -950,10 +1051,10 @@ export function createManagedMcpConnectionHandler(
   if(endpoint==='mcp-connections/authorize-custom'){
    const input=taskInput(payload,['id','expectedDefinitionHash','credentials','readOnlyTools'])
    if(!uuid(input.id)||typeof input.expectedDefinitionHash!=='string'||!Array.isArray(input.readOnlyTools)||input.readOnlyTools.length>32||!input.readOnlyTools.every(name=>typeof name==='string'&&/^[^\x00-\x20\x7f]{1,128}$/.test(name))||new Set(input.readOnlyTools).size!==input.readOnlyTools.length)throw invalid('应用授权身份或只读工具清单不正确。')
-   const found=(await loadState(runtimeRoot)).connections.find(row=>row.id===input.id)
+   const found=(await readState()).connections.find(row=>row.id===input.id)
    if(!found?._customDefinition)throw invalid('未找到可授权的本人自定义应用。')
    return locked(found.serverName,async()=>{
-    const current=(await loadState(runtimeRoot)).connections.find(row=>row.id===input.id)
+    const current=(await readState()).connections.find(row=>row.id===input.id)
     if(!current?._customDefinition||customMcpDefinitionHash(readCustomMcpDefinition(current._customDefinition))!==input.expectedDefinitionHash)throw new WorkError('teloa/version-conflict','应用定义已变化，请重新核对授权。')
     const definition=readCustomMcpDefinition(current._customDefinition)
     const reuse=isRecord(input.credentials)&&Object.keys(input.credentials).length===0&&current._customAuthorization?.definitionHash===input.expectedDefinitionHash
@@ -966,9 +1067,11 @@ export function createManagedMcpConnectionHandler(
     // 空控件续用同一授权：在原连接锁内核对后保留身份、凭据槽及仍可用的连接。
     if(reuse&&authorization?.kind===kind&&authorization.readOnlyTools.length===readOnlyTools.length&&readOnlyTools.every(name=>authorization.readOnlyTools.includes(name)))return toRecord(current)
     await slots.assertWritable(current.serverName)
+    await checkManagement()
     await releaseClient(current.serverName)
     await slots.replace(current.serverName,credentials)
-    return updateState(runtimeRoot,state=>{
+    committedEffect()
+    return writeState(state=>{
      const row=state.connections.find(item=>item.id===input.id)!
      row._customAuthorization={kind,readOnlyTools:[...readOnlyTools],definitionHash:input.expectedDefinitionHash as string,generation:randomUUID()}
      row._credentialsStored=true;row.status='saved';row.updatedAt=new Date().toISOString();delete row.tools;delete row.errorMessage;delete row.errorCode
@@ -980,7 +1083,7 @@ export function createManagedMcpConnectionHandler(
   if(endpoint==='mcp-connections/connect'){
    const input=taskInput(payload,['id'])
    if(!uuid(input.id))throw invalid('受管 MCP 连接身份必须是 UUID。')
-   const state=await loadState(runtimeRoot)
+   const state=await readState()
    const conn=state.connections.find(c=>c.id===input.id)
    if(!conn)throw invalid('受管 MCP 连接不存在。')
    const entry=entryOf(conn)
@@ -991,7 +1094,7 @@ export function createManagedMcpConnectionHandler(
   if(endpoint==='mcp-connections/disconnect'){
    const input=taskInput(payload,['id'])
    if(!uuid(input.id))throw invalid('受管 MCP 连接身份必须是 UUID。')
-   const state=await loadState(runtimeRoot)
+   const state=await readState()
    const conn=state.connections.find(c=>c.id===input.id)
    if(!conn)throw invalid('受管 MCP 连接不存在。')
    return doDisconnect(conn)
@@ -1000,7 +1103,7 @@ export function createManagedMcpConnectionHandler(
   if(endpoint==='mcp-connections/delete'){
    const input=taskInput(payload,['id'])
    if(!uuid(input.id))throw invalid('受管 MCP 连接身份必须是 UUID。')
-   const state=await loadState(runtimeRoot)
+   const state=await readState()
    const idx=state.connections.findIndex(c=>c.id===input.id)
    if(idx===-1)throw invalid('受管 MCP 连接不存在。')
    const {id,serverName}=state.connections[idx]!
@@ -1009,17 +1112,19 @@ export function createManagedMcpConnectionHandler(
    const touchesStore=!!state.connections[idx]!._customAuthorization||!state.connections[idx]!._customDefinition&&(entry===undefined||entry.connector.auth.kind!=='none')
    if(touchesStore)await slots.assertWritable(serverName)
    // 先立即释放客户端（注销工具）；未完成的授权随连接作废
-   for(const [flowState,flow] of oauth.pendingFlows){if(flow.connectionId===id)oauth.pendingFlows.delete(flowState)}
    // 锁内：读出吊销所需（只读）→ 删凭据记录 → 删连接记录 → 再释放一次（进行中的刷新 / 回调可能已重建客户端）→ 最后 best-effort 吊销（RFC 7009，失败静默）
    await locked(serverName,async()=>{
     const revoke=touchesStore?await oauth.prepareRevoke(serverName):async()=>{}
+    await checkManagement()
+    for(const [flowState,flow] of oauth.pendingFlows){if(flow.connectionId===id)oauth.pendingFlows.delete(flowState)}
     await releaseClient(serverName)
     // 删凭据记录失败（预检之后存储才不可写）：客户端已释放，把状态对齐为 error 再上抛，connections.json 不依赖凭据存储
     if(touchesStore)await slots.remove(serverName).catch(async(error:unknown)=>{
-     if(isCredentialStoreLocked(error))await updateState(runtimeRoot,latest=>{const c=latest.connections.find(item=>item.id===id);if(c){c.status='error';c.errorMessage=credentialStoreLockedMessage;delete c.tools;c.updatedAt=new Date().toISOString()}})
+     if(isCredentialStoreLocked(error))await writeState(latest=>{const c=latest.connections.find(item=>item.id===id);if(c){c.status='error';c.errorMessage=credentialStoreLockedMessage;delete c.tools;c.updatedAt=new Date().toISOString()}})
      throw error
     })
-    await updateState(runtimeRoot,latest=>{latest.connections=latest.connections.filter(c=>c.id!==id)})
+    committedEffect();oauthReviews.delete(id)
+    await writeState(latest=>{latest.connections=latest.connections.filter(c=>c.id!==id)})
     await releaseClient(serverName)
     await revoke()
    })
@@ -1034,10 +1139,10 @@ export function createManagedMcpConnectionHandler(
    if(!web)throw new WorkError('teloa/dependency-unavailable','Teloa 的 HTTP 服务不可用，暂不能发起 OAuth 授权。')
    // startFlow 自己按 serverName 加锁写元数据 / client 信息，须在连接锁外调用
    // 客户端拿到的是宿主自己的 /oauth/start（与回调同目录）：经它下发浏览器绑定 cookie 再跳转授权服务器
-   const {startUrl:authorizationUrl}=await oauth.startFlow({webServer:web},conn.id,entry)
+   const {startUrl:authorizationUrl}=await oauth.startFlow({webServer:web},conn.id,entry,checkManagement)
    // 发起授权有网络往返：在 serverName 锁内重新读取状态再写，不覆盖期间的删除 / 断开等变更
    return locked(conn.serverName,async()=>{
-    const found=await updateState(runtimeRoot,state=>{
+    const found=await writeState(state=>{
      const c=state.connections.find(item=>item.id===conn.id)
      if(!c)return false
      c.status='pending-oauth';delete c.errorMessage;delete c.tools;c.updatedAt=new Date().toISOString()
@@ -1046,9 +1151,10 @@ export function createManagedMcpConnectionHandler(
     if(!found){
      // 期间连接已删除：作废刚登记的授权；无同名连接时清掉 startFlow 可能写出的孤立凭据
      for(const [flowState,flow] of oauth.pendingFlows){if(flow.connectionId===conn.id)oauth.pendingFlows.delete(flowState)}
-     if(!(await loadState(runtimeRoot)).connections.some(item=>item.serverName===conn.serverName))await slots.remove(conn.serverName)
+     if(!(await readState()).connections.some(item=>item.serverName===conn.serverName))await slots.remove(conn.serverName)
      throw invalid('受管 MCP 连接不存在。')
     }
+    if(usagePort){const current=(await readState()).connections.find(row=>row.id===conn.id)!;oauthReviews.set(conn.id,{config:configDigest(current),uses:usageDigest(await readUsages([conn.serverName]))})}
     return {authorizationUrl}
    })
   }
@@ -1074,10 +1180,10 @@ export function createManagedMcpConnectionHandler(
    warn:(format,...args)=>ctx.logger?.warn?.(format,...args),
   },known?serverName=>known.has(serverName):()=>true).catch(()=>{ctx.logger?.warn?.('受管 MCP 旧凭据迁移未完成，下次启动重试。')})
   // 上次进程在安装中途退出：记录不能永远停在「正在安装」，改为可重试的安装失败（半装目录由启动清扫处理）
-  if((await loadState(runtimeRoot)).connections.some(c=>c.status==='installing'))await updateState(runtimeRoot,state=>{
+  if((await readState()).connections.some(c=>c.status==='installing'))await writeState(state=>{
    for(const c of state.connections)if(c.status==='installing'){c.status='error';c.errorMessage=installFailureMessages['install-failed'];c.errorCode='install-failed';c.updatedAt=new Date().toISOString()}
   })
-  const state=await loadState(runtimeRoot)
+  const state=await readState()
   let lockWarned=false
   for(const conn of state.connections.filter(c=>c.status==='connected')){
    const entry=entryOf(conn)
@@ -1090,7 +1196,7 @@ export function createManagedMcpConnectionHandler(
      if(outcome?.result==='failed'){
       const errorMessage=outcome.errorMessage??oauthExpiredMessage
       await locked(conn.serverName,async()=>{
-       const latest=await loadState(runtimeRoot)
+       const latest=await readState()
        const current=latest.connections.find(c=>c.id===conn.id)
        if(current)await markOAuthFailed(current,errorMessage)
       })
@@ -1111,7 +1217,7 @@ export function createManagedMcpConnectionHandler(
 
  /** 定时刷新：只处理 connected 的 OAuth 连接；刷新成功以新 Bearer 重连，失败断开并置 error；暂时性失败与凭据存储锁定留待下一轮（不改状态） */
  async function refreshOAuthConnections():Promise<void>{
-  const candidates=(await loadState(runtimeRoot)).connections.flatMap(c=>{
+  const candidates=(await readState()).connections.flatMap(c=>{
    const entry=c.status==='connected'?entryOf(c):undefined
    return entry&&isSupportedOAuth(entry)?[{id:c.id,serverName:c.serverName,status:c.status,entry}]:[]
   })
@@ -1123,7 +1229,7 @@ export function createManagedMcpConnectionHandler(
    try{
     await locked(outcome.serverName,async()=>{
      // 锁内重读：刷新期间连接已删除或已断开则放弃重连
-     const state=await loadState(runtimeRoot)
+     const state=await readState()
      const conn=state.connections.find(c=>c.id===outcome.connectionId)
      if(!conn||conn.status!=='connected')return
      if(outcome.result==='refreshed')await reconnect(conn,entry,true)

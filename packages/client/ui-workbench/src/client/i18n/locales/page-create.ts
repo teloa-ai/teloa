@@ -30,6 +30,7 @@ const rows = [
  fallbackRow('create.app.parametersUnavailable','参数详情尚未返回，请重新连接以刷新工具目录后再核对。','參數詳情尚未回傳，請重新連線以更新工具目錄後再核對。','Parameter details are unavailable. Reconnect to refresh the tool directory before reviewing.'),
  fallbackRow('create.app.errorAuth','服务拒绝了认证（401/403 或认证错误）。请核对密钥、请求头名称、前缀和服务权限后重新连接。','服務拒絕驗證（401/403 或驗證錯誤）。請核對金鑰、請求標頭名稱、前綴與服務權限後重新連線。','The service rejected authentication (401/403 or an authentication error). Check the key, header name, prefix and service permissions, then reconnect.'),
  fallbackRow('create.app.errorNetwork','暂时无法连接服务。请检查地址、网络和服务状态后重新连接。','暫時無法連線服務。請檢查網址、網路與服務狀態後重新連線。','The service could not be reached. Check the URL, network and service status, then reconnect.'),
+ fallbackRow('create.app.errorPartiallyApplied','连接或认证已发生变更，但后续核对未完成。请重新读取连接状态和使用范围后再操作。','連線或認證已發生變更，但後續核對未完成。請重新讀取連線狀態與使用範圍後再操作。','The connection or authentication changed, but the final checks did not complete. Reload its status and usage before continuing.'),
  fallbackRow('create.app.errorService','服务未完成 MCP 连接。请核对服务地址是否支持 Streamable HTTP，再重新连接。','服務未完成 MCP 連線。請核對網址是否支援 Streamable HTTP，再重新連線。','The MCP connection failed. Check that the URL supports Streamable HTTP, then reconnect.'),
  fallbackRow('create.app.optionalBearer','访问令牌（可选）','存取權杖（選填）','Access token (optional)'),
  fallbackRow('create.app.readOnly','本人确认只读的工具','本人確認為唯讀的工具','Tools I confirm are read-only'),

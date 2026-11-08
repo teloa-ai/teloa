@@ -69,7 +69,7 @@ async function runtime(ports:Record<string,unknown>={},subagent=false,beforeTool
  const base={owner,conversation:async(sessionId:string)=>({ownerId:owner,sessionId,status:'ready' as const}),readTaskPolicy:async()=>null,...ports}
  beforeTools?.(ctx)
  registerCapabilityDraftTools(ctx,{businessAuthorization:businessManagementFixture(owner),...base,preview:async()=>({schema:'teloa.page-create-draft-preview/v1',draft,fields:[],fieldsTruncated:false,consequences:[],next:{endpoint:'skill-installations/install',consentKeys:[]},computedAt:draft.updatedAt}),apply:async input=>{calls.push({endpoint:'apply',payload:input});return {schema:'teloa.capability-draft-result/v1',draft:{...draft,status:'applied',appliedRef:'skill:'+installationId},appliedRef:'skill:'+installationId,readiness:'installed',next:'可加载。'}}})
- registerCustomMcpTools(ctx,{...base,handler:customMcpHandler??(async(endpoint,payload)=>{calls.push({endpoint,payload});return {id:installationId,catalogId:'custom.test',serverName:'test',status:'saved',createdAt:draft.createdAt,updatedAt:draft.updatedAt}})})
+ registerCustomMcpTools(ctx,{businessAuthorization:businessManagementFixture(owner,base),...base,handler:customMcpHandler??(async(endpoint,payload)=>{calls.push({endpoint,payload});return {id:installationId,catalogId:'custom.test',serverName:'test',status:'saved',impact:{digest:bodyHash,usages:[]},createdAt:draft.createdAt,updatedAt:draft.updatedAt}})})
  return {ctx,agent,calls,call:(name:string,args:unknown,callId='call')=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(callId),signal:AbortSignal.timeout(5000)})}
 }
 
@@ -113,7 +113,7 @@ test('MCP工具固定路由，保存同调用重试身份稳定，多调用不�
  assert.equal((await e.call('teloa_mcp_save',{definition:{...definition,credentials:{API_KEY:'secret'}},expectedDefinitionHash})).isError,true)
  assert.equal((await e.call('teloa_mcp_save',{definition,expectedDefinitionHash:'b'.repeat(64)})).isError,true)
  assert.equal(e.calls.length,before)
- for(const [name,args,endpoint] of [['teloa_mcp_connection_connect',{id:installationId},'mcp-connections/connect'],['teloa_mcp_list',{},'mcp-connections/list'],['teloa_mcp_get',{id:installationId},'mcp-connections/get-custom'],['teloa_mcp_disconnect',{id:installationId},'mcp-connections/disconnect'],['teloa_mcp_update',{id:installationId,definition,expectedDefinitionHash},'mcp-connections/update-custom']] as const){assert.equal((await e.call(name,args)).isError,false);assert.equal(e.calls.at(-1)?.endpoint,endpoint)}
+ for(const [name,args,endpoint] of [['teloa_mcp_connection_connect',{id:installationId,expectedImpactDigest:bodyHash},'mcp-connections/connect'],['teloa_mcp_list',{},'mcp-connections/list'],['teloa_mcp_get',{id:installationId},'mcp-connections/get-custom'],['teloa_mcp_disconnect',{id:installationId,expectedImpactDigest:bodyHash},'mcp-connections/disconnect'],['teloa_mcp_update',{id:installationId,definition,expectedDefinitionHash,expectedImpactDigest:bodyHash},'mcp-connections/update-custom']] as const){assert.equal((await e.call(name,args)).isError,false);assert.equal(e.calls.at(-1)?.endpoint,endpoint)}
  const description=e.ctx.tools.schemas(e.agent).find(schema=>schema.name==='teloa_mcp_preview')!.description??''
  assert.match(description,/任意主机的 HTTP 或 HTTPS/);assert.doesNotMatch(description,/远程地址使用 HTTPS|回环可用 HTTP/)
  assert.equal((await e.call('teloa_mcp_preview',{definition})).isError,false)
@@ -131,7 +131,7 @@ test('MCP 预览经正式受管 handler 返回未保存定义；非法输入及�
  credentials.modifyRecord=async(...args)=>{credentialWrites++;return modify(...args)}
  let managed!:ReturnType<typeof createManagedMcpConnectionHandler>,currentOwner=owner,handlerCalls=0
  const e=await runtime({conversation:async(sessionId:string)=>({ownerId:currentOwner,sessionId,status:'ready'})},false,ctx=>{
-  Reflect.set(ctx,'credentials',credentials);managed=createManagedMcpConnectionHandler(ctx,root,()=>undefined)
+  Reflect.set(ctx,'credentials',credentials);managed=createManagedMcpConnectionHandler(ctx,root,()=>undefined,undefined,undefined,{list:async()=>[]})
  },async(endpoint,payload)=>{handlerCalls++;return managed.handler(endpoint,payload)})
  t.after(()=>{managed.dispose();return e.ctx.fiber.dispose()})
  const definition={schema:'teloa.mcp-server/v1',serverName:'preview_only',title:'本人待确认连接',transport:'streamable-http',url:`http://127.0.0.1:${address.port}/mcp`}
@@ -164,7 +164,7 @@ test('既有目录与自定义 MCP 工具在同一 Context 注册，保持各自
  assert.ok(catalogProperties&&typeof catalogProperties==='object'&&!Array.isArray(catalogProperties));assert.ok(customProperties&&typeof customProperties==='object'&&!Array.isArray(customProperties))
  assert.ok('catalogId' in catalogProperties);assert.ok(!('id' in catalogProperties))
  assert.ok('id' in customProperties);assert.ok(!('catalogId' in customProperties))
- assert.equal((await e.call('teloa_mcp_connection_connect',{id:installationId})).isError,false)
+ assert.equal((await e.call('teloa_mcp_connection_connect',{id:installationId,expectedImpactDigest:bodyHash})).isError,false)
  assert.equal(e.calls.at(-1)?.endpoint,'mcp-connections/connect')
  assert.equal((await e.call('teloa_mcp_connection_connect',{catalogId:'teloa.mcp-deepwiki'})).isError,true)
 })

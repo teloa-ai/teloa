@@ -1,5 +1,5 @@
 // 受管 MCP 连接客户端 API；凭据只在 add 请求时提交，回包与其他端点均不含凭据字段。
-import {readCustomMcpDefinition,type CustomMcpDefinition} from '@teloa/contract'
+import {readCustomMcpDefinition,readManagedMcpImpact,type ManagedMcpImpact,type CustomMcpDefinition} from '@teloa/contract'
 type Call=(method:string,payload:unknown)=>Promise<unknown>
 
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v)
@@ -24,6 +24,7 @@ export type ManagedMcpConnectionRecord={
  tools?:{name:string;fullName:string;readOnly:boolean;description?:string;inputSchema?:Record<string,unknown>;annotations?:{readOnlyHint?:boolean;destructiveHint?:boolean;idempotentHint?:boolean;openWorldHint?:boolean}}[]
  sourceScopeSupport?:'unsupported'
  custom?:{title:string}
+ impact?:ManagedMcpImpact
  createdAt:string
  updatedAt:string
 }
@@ -36,7 +37,7 @@ export type ManagedMcpOAuthStatus={status:'pending-oauth'|'connected'|'error';er
 
 function readRecord(value:unknown):ManagedMcpConnectionRecord{
  try{
-  const row=exact(value,['id','catalogId','serverName','status','errorMessage','errorCode','tools','sourceScopeSupport','custom','createdAt','updatedAt'])
+  const row=exact(value,['id','catalogId','serverName','status','errorMessage','errorCode','tools','sourceScopeSupport','custom','impact','createdAt','updatedAt'])
   if(row.sourceScopeSupport!==undefined&&row.sourceScopeSupport!=='unsupported')throw Error()
   if(!uuid(row.id)||typeof row.catalogId!=='string'||!catalogIdPat.test(row.catalogId))throw Error()
   if(typeof row.serverName!=='string'||!serverNamePat.test(row.serverName))throw Error()
@@ -61,6 +62,7 @@ function readRecord(value:unknown):ManagedMcpConnectionRecord{
   if(row.errorCode)rec.errorCode=row.errorCode as NonNullable<ManagedMcpConnectionRecord['errorCode']>
   if(tools)rec.tools=tools
   if(row.sourceScopeSupport==='unsupported')rec.sourceScopeSupport='unsupported'
+  if(row.impact!==undefined)rec.impact=readManagedMcpImpact(row.impact)
   if(row.custom!==undefined){const custom=exact(row.custom,['title']);if(typeof custom.title!=='string'||!custom.title.trim()||custom.title.length>120||/[\x00-\x1f\x7f]/.test(custom.title))throw Error();rec.custom={title:custom.title}}
   return rec
  }catch{throw Error('受管 MCP 连接记录格式不正确。')}
@@ -113,6 +115,7 @@ function readCustomPreview(value:unknown):CustomMcpPreview{
 }
 export function createManagedMcpConnectionApi(call:Call){
  const listeners=new Set<()=>void>()
+ const impact=(digest?:string)=>{if(digest!==undefined&&!/^[a-f0-9]{64}$/.test(digest))throw Error('连接影响摘要不正确。');return digest===undefined?{}:{expectedImpactDigest:digest}}
  const changed=<T,>(value:T):T=>{for(const listener of listeners)listener();return value}
  const identity=(id:string,definitionHash?:string)=>{if(!uuid(id)||definitionHash!==undefined&&!/^[a-f0-9]{64}$/.test(definitionHash))throw Error('应用身份或预览版本不正确。')}
  return {
@@ -123,15 +126,17 @@ export function createManagedMcpConnectionApi(call:Call){
    identity(input.requestId,input.expectedDefinitionHash)
    return changed(readRecord(await call('mcp-connections/save-custom',{...input,definition:readCustomMcpDefinition(input.definition)})))
   },
-  async updateCustom(input:{id:string;requestId:string;definition:CustomMcpDefinition;expectedDefinitionHash:string}){
+  async updateCustom(input:{id:string;requestId:string;definition:CustomMcpDefinition;expectedDefinitionHash:string;expectedImpactDigest?:string|undefined}){
    identity(input.id,input.expectedDefinitionHash);identity(input.requestId)
-   return changed(readRecord(await call('mcp-connections/update-custom',{...input,definition:readCustomMcpDefinition(input.definition)})))
+   const {expectedImpactDigest,...fields}=input
+   return changed(readRecord(await call('mcp-connections/update-custom',{...fields,...impact(expectedImpactDigest),definition:readCustomMcpDefinition(input.definition)})))
   },
   /** 仅可信浏览器控件调用；认证值不写浏览器存储或通用待恢复请求。 */
-  async authorizeCustom(input:{id:string;expectedDefinitionHash:string;credentials:Record<string,string>;readOnlyTools:string[]}){
+  async authorizeCustom(input:{id:string;expectedDefinitionHash:string;credentials:Record<string,string>;readOnlyTools:string[];expectedImpactDigest?:string|undefined}){
    identity(input.id,input.expectedDefinitionHash)
    if(!Array.isArray(input.readOnlyTools)||input.readOnlyTools.length>32||new Set(input.readOnlyTools).size!==input.readOnlyTools.length||input.readOnlyTools.some(v=>!/^[^\x00-\x20\x7f]{1,128}$/.test(v))||Object.values(input.credentials).some(v=>typeof v!=='string'||!v.trim()||v.length>8192||/[\x00-\x1f\x7f]/.test(v)))throw Error('请核对认证值和只读工具清单。')
-   return changed(readRecord(await call('mcp-connections/authorize-custom',input)))
+   const {expectedImpactDigest,...fields}=input
+   return changed(readRecord(await call('mcp-connections/authorize-custom',{...fields,...impact(expectedImpactDigest)})))
   },
   /** 添加连接器；credentials 只含配方声明字段，值均为字符串 */
   async add(catalogId:string,credentials?:Record<string,string>):Promise<ManagedMcpConnectionRecord>{
@@ -149,25 +154,25 @@ export function createManagedMcpConnectionApi(call:Call){
    return readRecord(await call('mcp-connections/add',payload))
   },
   /** 建立连接 */
-  async connect(id:string):Promise<ManagedMcpConnectionRecord>{
+  async connect(id:string,expectedImpactDigest?:string):Promise<ManagedMcpConnectionRecord>{
    if(!uuid(id))throw Error('受管 MCP 连接 id 格式不正确。')
-   return changed(readRecord(await call('mcp-connections/connect',{id:id.toLowerCase()})))
+   return changed(readRecord(await call('mcp-connections/connect',{id:id.toLowerCase(),...impact(expectedImpactDigest)})))
   },
   /** 断开连接（保留凭据与配置） */
-  async disconnect(id:string):Promise<ManagedMcpConnectionRecord>{
+  async disconnect(id:string,expectedImpactDigest?:string):Promise<ManagedMcpConnectionRecord>{
    if(!uuid(id))throw Error('受管 MCP 连接 id 格式不正确。')
-   return changed(readRecord(await call('mcp-connections/disconnect',{id:id.toLowerCase()})))
+   return changed(readRecord(await call('mcp-connections/disconnect',{id:id.toLowerCase(),...impact(expectedImpactDigest)})))
   },
   /** 删除连接与凭据 */
-  async delete(id:string):Promise<void>{
+  async delete(id:string,expectedImpactDigest?:string):Promise<void>{
    if(!uuid(id))throw Error('受管 MCP 连接 id 格式不正确。')
-   await call('mcp-connections/delete',{id:id.toLowerCase()})
+   await call('mcp-connections/delete',{id:id.toLowerCase(),...impact(expectedImpactDigest)})
    changed(undefined)
   },
   /** 发起 OAuth 授权：只提交 {id}；回包为授权链接，由负责人在浏览器中点击完成 */
-  async oauthStart(id:string):Promise<ManagedMcpOAuthStart>{
+  async oauthStart(id:string,expectedImpactDigest?:string):Promise<ManagedMcpOAuthStart>{
    if(!uuid(id))throw Error('受管 MCP 连接 id 格式不正确。')
-   return readOAuthStart(await call('mcp-connections/oauth-start',{id:id.toLowerCase()}))
+   return readOAuthStart(await call('mcp-connections/oauth-start',{id:id.toLowerCase(),...impact(expectedImpactDigest)}))
   },
   /** 查询 OAuth 授权进度：只提交 {id} */
   async oauthStatus(id:string):Promise<ManagedMcpOAuthStatus>{

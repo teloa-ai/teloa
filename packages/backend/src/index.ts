@@ -271,3 +271,4 @@ export {SkillAdoptionService,type SkillAdoptionManagement} from './market/skill-
 export {BusinessSkillEditService,type BusinessSkillEditSnapshot,type SkillMarkdownPort} from './market/business-skill-edits.ts'
 
 export {ApplicationManagementService,type ApplicationManagement} from './work/application-management.ts'
+export {ManagedMcpUsageService} from './work/managed-mcp-usage.ts'

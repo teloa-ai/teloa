@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import type {Context} from '@deepseek-ai/cordis'
-import type {MarketCatalogConnectorEntry} from '@teloa/contract'
+import type {MarketCatalogConnectorEntry,ManagedMcpUsage} from '@teloa/contract'
 import {createManagedMcpConnectionHandler,type ManagedMcpConnectionRecord} from '../src/managed-mcp-connections.ts'
 import {OAuthFlowManager,oauthDeniedMessage,oauthExchangeFailedMessage,oauthExpiredMessage,readTokens,saveTokens,type OAuthFlowManagerOptions} from '../src/managed-mcp-oauth.ts'
 import {credentialSlotStore,memoryCredentialPort,type McpCredentialPort} from '../src/managed-mcp-credentials.ts'
@@ -172,20 +172,20 @@ function testManager(captured:Partial<OAuthFlowManagerOptions>[]=[]){
  return (options:OAuthFlowManagerOptions)=>{captured.push(options);return new OAuthFlowManager({...options,insecureAllowLoopbackServers:true})}
 }
 
-async function setup(t:TestContext,opts:{requiresUserClientId?:boolean;host?:'127.0.0.1'|'0.0.0.0'}={}){
+async function setup(t:TestContext,opts:{requiresUserClientId?:boolean;host?:'127.0.0.1'|'0.0.0.0';usages?:ManagedMcpUsage[]}={}){
  const root=await tempRoot(t)
  const fake=await startFakeAs(t)
  const env=await makeCtx(t,opts.host,portOf(root))
  const entry=oauthEntry(fake.serverUrl,opts)
  const captured:Partial<OAuthFlowManagerOptions>[]=[]
- const managed=createManagedMcpConnectionHandler(env.ctx,root,()=>entry,undefined,testManager(captured))
+ const managed=createManagedMcpConnectionHandler(env.ctx,root,()=>entry,undefined,testManager(captured),opts.usages?{list:async()=>opts.usages!}:undefined)
  t.after(()=>managed.dispose())
  return {root,fake,entry,captured,...env,...managed}
 }
 
 async function addAndStart(s:Awaited<ReturnType<typeof setup>>){
  const rec=await s.handler('mcp-connections/add',{catalogId:'test.mcp-oauth'}) as ManagedMcpConnectionRecord
- const started=await s.handler('mcp-connections/oauth-start',{id:rec.id}) as {authorizationUrl:string}
+ const started=await s.handler('mcp-connections/oauth-start',{id:rec.id,...(rec.impact?{expectedImpactDigest:rec.impact.digest}:{})}) as {authorizationUrl:string}
  const state=new URL(started.authorizationUrl).searchParams.get('state')!
  return {rec,started,state}
 }
@@ -221,6 +221,30 @@ function assertSafePage(res:Response,body:string,secrets:string[]){
 }
 
 // ─── add / oauth-start / oauth-status ─────────────────────────────────────────
+
+const usage=(scope:string):ManagedMcpUsage=>({serverName:'test_oauth',kind:'team',id:scope,scope,title:scope,state:'active',revision:'1'})
+test('共享 OAuth 旧影响摘要不能发起授权，浏览器等待期间新增使用方也不能写入新令牌',async t=>{
+ const usages=[usage('SOC')],s=await setup(t,{usages}),rec=await s.handler('mcp-connections/add',{catalogId:s.entry.id}) as ManagedMcpConnectionRecord
+ usages.push(usage('AppSec'))
+ await assert.rejects(s.handler('mcp-connections/oauth-start',{id:rec.id,expectedImpactDigest:rec.impact!.digest}),{code:'teloa/version-conflict'})
+ assert.equal(await hasCred(s.root),false)
+ const current=await s.handler('mcp-connections/get',{id:rec.id}) as ManagedMcpConnectionRecord
+ const started=await s.handler('mcp-connections/oauth-start',{id:rec.id,expectedImpactDigest:current.impact!.digest}) as {authorizationUrl:string},state=new URL(started.authorizationUrl).searchParams.get('state')!
+ usages.push(usage('Finance'))
+ const response=await callback(s,{state,code:'good-code'})
+ assert.equal(response.status,400);assert.equal(await readTokens(slotsOf(s.root),'test_oauth'),undefined);assert.ok(s.fake.revokeBodies.length>0);assert.equal(s.configs.length,0)
+})
+test('共享 OAuth 换取令牌期间影响变化，已换取的新令牌吊销；重新核对后可正常连接',async t=>{
+ const usages=[usage('SOC')],s=await setup(t,{usages}),{rec,state}=await addAndStart(s)
+ let release!:()=>void,entered!:()=>void;const waiting=new Promise<void>(resolve=>{entered=resolve})
+ s.fake.tokenGate=new Promise<void>(resolve=>{release=resolve});s.fake.onToken=()=>entered()
+ const pending=callback(s,{state,code:'good-code'});await waiting;usages.push(usage('AppSec'));release()
+ assert.equal((await pending).status,400);assert.equal(await readTokens(slotsOf(s.root),'test_oauth'),undefined);assert.equal(s.configs.length,0)
+ delete s.fake.tokenGate;delete s.fake.onToken
+ const current=await s.handler('mcp-connections/get',{id:rec.id}) as ManagedMcpConnectionRecord,started=await s.handler('mcp-connections/oauth-start',{id:rec.id,expectedImpactDigest:current.impact!.digest}) as {authorizationUrl:string}
+ assert.equal((await callback(s,{state:new URL(started.authorizationUrl).searchParams.get('state')!,code:'good-code'})).status,200)
+ assert.equal((await statusOf(s,rec.id)).status,'connected');assert.ok(await readTokens(slotsOf(s.root),'test_oauth'));assert.equal(s.configs.length,1)
+})
 
 test('add：OAuth 连接器登记为 pending-oauth；requiresUserClientId 时只接受 oauth_client_id 并写入 0600 凭据',async t=>{
  const s=await setup(t)
@@ -835,7 +859,7 @@ test('安全自查：代理无法触发 OAuth——会话工具端口只含 add/
  const {readFile:read}=await import('node:fs/promises')
  const srcDir=fileURLToPath(new URL('../src/',import.meta.url))
  const sessionTools=await read(join(srcDir,'market-session-tools.ts'),'utf8')
- assert.match(sessionTools,/mcp:\(endpoint:'mcp-connections\/add'\|'mcp-connections\/connect'\|'mcp-connections\/list',payload:unknown\)=>Promise<unknown>/)
+ assert.match(sessionTools,/mcp:\(endpoint:'mcp-connections\/add'\|'mcp-connections\/connect'\|'mcp-connections\/list',payload:unknown(?:,signal\?:AbortSignal,management\?:ResourceManagementAuthorization)?\)=>Promise<unknown>/)
  const called=[...sessionTools.matchAll(/ports\.mcp\('([^']+)'/g)].map(match=>match[1])
  assert.ok(called.length>0)
  assert.deepEqual([...new Set(called)].sort(),['mcp-connections/add','mcp-connections/connect','mcp-connections/list'])

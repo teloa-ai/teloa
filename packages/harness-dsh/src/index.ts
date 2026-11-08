@@ -367,7 +367,8 @@ import {registerTaskMaterialTools} from './task-material-tools.ts'
 import {createPlatformTaskDraft} from './task-draft-conversation.ts'
 import {createGroupWorkLinkHandler,groupWorkLinkEndpoints} from './group-work-links.ts'
 import {GroupWorkLinkService} from '@teloa/backend'
-import {registerCapabilityDraftTools,capabilityDraftToolNames,createCapabilityDraftApplication,registerCustomMcpTools} from './capability-draft-tools.ts'
+import {registerCapabilityDraftTools,capabilityDraftToolNames,createCapabilityDraftApplication,registerCustomMcpTools,customMcpToolNames} from './capability-draft-tools.ts'
+import {ManagedMcpUsageService} from '@teloa/backend'
 import {registerCapabilityManagementTools,roleGrantManagementToolNames,connectorManagementToolNames,type CapabilityResource} from './capability-management-tools.ts'
 import {createBusinessSkillEditHandler,businessSkillReadEndpoint} from './business-skill-edits.ts'
 import {createSkillEditHandler,registerSkillEditTools,skillEditEndpoints,skillEditToolNames,skillMarkdownPort} from './skill-edit-tools.ts'
@@ -1624,7 +1625,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    // stdio 配方随条目带上工件里的完整 lock，安装按它 npm ci 并逐条核对；在线索引条目由连接记录保存添加时的定义
    const entry=officialCatalogForMcp.getConnectorEntry(id)
    return entry&&(officialCatalogForMcp.isRemoteConnector(id)?{...entry,pinDefinition:true as const}:{...entry,packageLock:officialCatalogForMcp.getConnectorPackageLock(id)})
-  },undefined,oauthAcceptance?.createOAuthManager)
+  },undefined,oauthAcceptance?.createOAuthManager,{list:async names=>{
+   const {pool,definitions}=await businessDefinitionServices(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
+   return new ManagedMcpUsageService(pool,new IndustryMcpConnectionSource(market,loads),definitions).list(owner,names)
+  }})
   const managedMcpConnectionHandler=withResourceInstallReport(managedMcpConnectionBase,reportResourceInstall,catalogEntryVersion)
   resources.beforeDatabaseClose(disposeMcpConnections)
   // 目录声明的写工具在个人会话与执行态调用前都弹官方审批卡
@@ -2580,6 +2584,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     audit:entry=>ctx.logger.info('Teloa 方案一键准备：%o',entry),
   }))
   registerMarketSessionTools(toolRegistrationContext,{
+   businessAuthorization:businessConversationAuthorization,
     owner,conversation:id=>service.bySession(owner,id),
     readTaskPolicy:async(id,signal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})},
     // teloaWork 在 applyHost 末尾 provide；按次读取，IM 通道未装载时没有 IM 会话。
@@ -2753,7 +2758,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,
    businessAuthorization:businessConversationAuthorization,...capabilityDraftApplication,
   })
-  const stopCustomMcpTools=registerCustomMcpTools(toolRegistrationContext,{owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,handler:managedMcpConnectionHandler})
+  const stopCustomMcpTools=registerCustomMcpTools(toolRegistrationContext,{owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,businessAuthorization:businessConversationAuthorization,handler:managedMcpConnectionHandler})
   const skillEditHandler=createSkillEditHandler({owner,content:marketContentHandler,installations:skillInstallationsHandler,selection:skillSelectionHandler,availability:skillAvailabilityHandler,admitText:groupSecretGate})
   const businessSkillEditHandler=createBusinessSkillEditHandler({owner,selection:skillSelectionHandler,availability:skillAvailabilityHandler,admitText:groupSecretGate,service:async()=>{
    const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
@@ -2873,7 +2878,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   resources.beforeDatabaseClose(()=>{stopEmployeeReferenceAliases()})
   resources.beforeDatabaseClose(()=>{stopEmployeeKnowledgeTools()})
   resources.beforeDatabaseClose(registerPlatformConfigurationGuard(toolRegistrationContext,{...businessConversationAuthorization,employeeSelected:async sessionId=>(await stopEmployeeMention.current(sessionId))!==null}))
-  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames,...applicationManagementToolNames]))
+  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames,...applicationManagementToolNames,...customMcpToolNames,'teloa_mcp_connect']))
   resources.beforeDatabaseClose(localRetrieval.dispose)
   // 启动对账只在进程内调用（清理失效绑定与其他配置的未完成索引），不暴露为 RPC；失败只记告警，不挡装配。
   const retrievalReconcile=runtimeAdmission.run(()=>localRetrieval.reconcile()).catch(error=>ctx.logger.warn('Teloa 本地检索启动对账未完成：%s',codeOf(error,'teloa/dependency-unavailable')))

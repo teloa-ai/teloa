@@ -11,6 +11,14 @@ import {createIndustryRoleApi} from '../src/client/industry-role-api.ts'
 import {createResourceApiFromRpc} from '../src/client/resource-api.ts'
 import {createPendingReceiptRpc} from '../src/client/pending-receipt-rpc.ts'
 
+test('共享连接部分生效时提示读取真实状态，不把错误回包当成零变更',()=>{
+ const error={code:'teloa/version-conflict',details:{effectApplied:true},message:'私有凭据或路径'}
+ for(const [locale,expected] of [['zh-CN',/已发生变更.*重新读取/],['zh-Hant',/已發生變更.*重新讀取/],['en',/changed.*Reload/]] as const){
+  const message=localizeWorkError(locale,error);assert.match(message,expected);assert.doesNotMatch(message,/私有|凭据|路径/)
+ }
+ assert.equal(localizeWorkError('zh-CN',{...error,details:{effectApplied:false}}),translateMessage('zh-CN','error.versionConflict'))
+})
+
 test('员工有未结束工作时说明收尾和暂停步骤，不将配置阻挡误报为刷新冲突',()=>{
  const error={code:'teloa/conflict',details:{reason:'role-work-outstanding'},message:'秘密任务ID及内部状态'}
  for(const [locale,next] of [['zh-CN',/完成或取消.*任务.*暂停.*计划.*委托/],['zh-Hant',/完成或取消.*工作.*暫停.*排程.*委託/],['en',/Finish or cancel.*work.*pause.*automations.*delegations/]] as const){

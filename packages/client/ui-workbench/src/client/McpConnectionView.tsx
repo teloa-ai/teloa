@@ -1,3 +1,4 @@
+import {McpConnectionImpact} from './McpConnectionImpact.js'
 import {ArrowLeft} from 'lucide-react'
 import {ToolbarIconButton} from './ToolbarIconButton.js'
 import {ResourceIcon,resourceBrand} from './ResourceIcon.js'
@@ -107,13 +108,13 @@ export async function registerOAuthConnection(api:Pick<ManagedMcpConnectionApi,'
  * 建连并在等待期间轮询记录：宿主首次安装依赖（上限 180 秒）时记录为 installing，看到即回调一次，界面据此显示「正在安装」；
  * 连接结束（成功或失败）即停止轮询，结果与错误原样交回；轮询查询失败视为暂时性，不影响连接本身。
  */
-export async function connectWithInstallProgress(api:Pick<ManagedMcpConnectionApi,'connect'|'get'>,id:string,onInstalling:(record:ManagedMcpConnectionRecord)=>void,options:{intervalMs?:number;sleep?:(ms:number)=>Promise<void>;signal?:AbortSignal;isCurrent?:()=>boolean}={}):Promise<ManagedMcpConnectionRecord>{
+export async function connectWithInstallProgress(api:Pick<ManagedMcpConnectionApi,'connect'|'get'>,id:string,onInstalling:(record:ManagedMcpConnectionRecord)=>void,options:{expectedImpactDigest?:string|undefined;intervalMs?:number;sleep?:(ms:number)=>Promise<void>;signal?:AbortSignal;isCurrent?:()=>boolean}={}):Promise<ManagedMcpConnectionRecord>{
  const intervalMs=options.intervalMs??1000
  const current=()=>!options.signal?.aborted&&(options.isCurrent?.()??true)
  const sleep=options.sleep??(ms=>waitForConnectionPoll(ms,options.signal))
  if(!current())throw new DOMException('','AbortError')
  let settled=false,reported=false
- const connecting=api.connect(id).finally(()=>{settled=true})
+ const connecting=api.connect(id,options.expectedImpactDigest).finally(()=>{settled=true})
  const poll=async()=>{
   while(!settled&&current()){
    await sleep(intervalMs)
@@ -146,6 +147,7 @@ export type McpConnectionViewPresentationProps={
  title:string
  icon?:ReactNode
  migration?:ReactNode
+ impact?:ManagedMcpConnectionRecord['impact']
  phase:McpConnectionViewPhase
  busy:boolean
  locale:string
@@ -162,7 +164,8 @@ export type McpConnectionViewPresentationProps={
 }
 
 /** 纯展示组件，无 hooks、无副作用，便于 SSR 渲染测试逐态核对。 */
-export function McpConnectionViewPresentation({title,icon,migration,phase,busy,locale,t,onBack,onConnect,onDisconnect,onDelete,onDeleteConfirm,onAuthorize=()=>{},fullAccessWarning=false}:McpConnectionViewPresentationProps){
+export function McpConnectionViewPresentation({title,icon,migration,impact,phase,busy,locale,t,onBack,onConnect,onDisconnect,onDelete,onDeleteConfirm,onAuthorize=()=>{},fullAccessWarning=false}:McpConnectionViewPresentationProps){
+ const impactPanel=<McpConnectionImpact impact={impact??('record'in phase?phase.record.impact:undefined)}/>
  const heading=<h2 className={css.title}>{icon}{title}</h2>
  const fullAccess=fullAccessWarning&&<p className={css.error} role="note">{t('market.catalog.connector.oauthFullAccess')}</p>
  const formRef=useRef<HTMLFormElement>(null)
@@ -176,11 +179,11 @@ export function McpConnectionViewPresentation({title,icon,migration,phase,busy,l
   onConnect(creds)
  }
  if(phase.phase==='loading')return <div className={css.view}><ToolbarIconButton label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={onBack}/><p className={css.loading}>{t('market.catalog.connector.loading')}</p></div>
- if(phase.phase==='unsupported')return <div className={css.view}><ToolbarIconButton label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={onBack}/>{heading}{migration}<p className={css.reason}>{phase.reason}</p></div>
+ if(phase.phase==='unsupported')return <div className={css.view}><ToolbarIconButton label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={onBack}/>{heading}{migration}{impactPanel}<p className={css.reason}>{phase.reason}</p></div>
  if(phase.phase==='no-auth')return(
   <div className={css.view}>
    <ToolbarIconButton label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={onBack}/>
-   {heading}{migration}
+   {heading}{migration}{impactPanel}
    {phase.error&&<p className={css.error} role="alert">{phase.error}</p>}
    <div className={css.actions}><button type="button" className={`${css.btn} ${css.btnPrimary}`} disabled={busy} onClick={()=>onConnect()}>{busy?t('market.catalog.connector.connecting'):t('market.catalog.connector.testConnection')}</button></div>
   </div>
@@ -192,7 +195,7 @@ export function McpConnectionViewPresentation({title,icon,migration,phase,busy,l
   return(
    <div className={css.view}>
     <ToolbarIconButton label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={onBack}/>
-    {heading}{migration}
+    {heading}{migration}{impactPanel}
     <form ref={formRef} onSubmit={handleSubmit}>
      <fieldset className={css.fieldset} disabled={busy}>
       <legend className={css.legend}>{t('market.catalog.connector.credentialsLabel')}</legend>
@@ -226,7 +229,7 @@ export function McpConnectionViewPresentation({title,icon,migration,phase,busy,l
   return(
    <div className={css.view}>
     <ToolbarIconButton label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={onBack}/>
-    {heading}{migration}
+    {heading}{migration}{impactPanel}
     {fullAccess}
     <form onSubmit={submit}>
      {phase.clientId&&<fieldset className={css.fieldset} disabled={busy}><label className={css.label}><span>{t('market.catalog.connector.oauthClientIdLabel')}</span><input className={css.input} type="text" name="oauth_client_id" autoComplete="off" spellCheck={false} maxLength={512} required/></label></fieldset>}
@@ -241,7 +244,7 @@ export function McpConnectionViewPresentation({title,icon,migration,phase,busy,l
   return(
    <div className={css.view}>
     <ToolbarIconButton label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={onBack}/>
-    {heading}{migration}
+    {heading}{migration}{impactPanel}
     <span className={css.status}>{t('market.catalog.connector.oauthStatusPending')}</span>
     {fullAccess}
     {phase.error&&<p className={css.error} role="alert">{phase.error}</p>}
@@ -253,7 +256,7 @@ export function McpConnectionViewPresentation({title,icon,migration,phase,busy,l
  if(phase.phase==='installing')return(
   <div className={css.view}>
    <ToolbarIconButton label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={onBack}/>
-   {heading}{migration}
+   {heading}{migration}{impactPanel}
    <span className={css.status} role="status">{t('market.catalog.connector.installing')}</span>
    <p className={css.reason}>{t('market.catalog.connector.installingHint')}</p>
   </div>
@@ -264,7 +267,7 @@ export function McpConnectionViewPresentation({title,icon,migration,phase,busy,l
   return(
    <div className={css.view}>
     <ToolbarIconButton label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={onBack}/>
-    {heading}{migration}
+    {heading}{migration}{impactPanel}
     <span className={`${css.status} ${css.statusConnected}`}>{t('market.catalog.connector.statusConnected')}</span>
     {fullAccess}
     {record.sourceScopeSupport==='unsupported'&&<p className={css.reason}>{locale==='zh-CN'?'业务资源范围：此连接未提供可强制的资源范围约束。':locale==='zh-TW'||locale==='zh-HK'?'業務資源範圍：此連線未提供可強制的資源範圍限制。':'Business resource scope: this connection does not provide enforceable resource boundaries.'}</p>}
@@ -281,7 +284,7 @@ export function McpConnectionViewPresentation({title,icon,migration,phase,busy,l
  return(
   <div className={css.view}>
    <ToolbarIconButton label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={onBack}/>
-   {heading}{migration}
+   {heading}{migration}{impactPanel}
    <span className={`${css.status} ${css.statusError}`}>{t('market.catalog.connector.statusError')}</span>
    {fullAccess}
    {phase.oauth
@@ -314,6 +317,7 @@ export function McpConnectionView({catalogId,entry,api,onBack,catalogApi,onOpenC
  const current=()=>owner.current===origin&&origin.active
  const [loadedPhase,setPhase]=useState<McpConnectionViewPhase>({phase:'loading'})
  const [pending,setBusy]=useState(false)
+ const [reviewed,setReviewed]=useState<ManagedMcpConnectionRecord>()
  const [loadedConnections,setConnections]=useState<ManagedMcpConnectionRecord[]>()
  const visible=readOrigin===origin,phase:McpConnectionViewPhase=visible?loadedPhase:{phase:'loading'},busy=visible&&pending,connections=visible?loadedConnections:undefined
  const title=catalogText(entry.connector.title,locale)
@@ -324,11 +328,11 @@ export function McpConnectionView({catalogId,entry,api,onBack,catalogApi,onOpenC
  // 初始加载：查找已有的受管连接记录
  useEffect(()=>{
   let active=true;origin.active=true;origin.abort=new AbortController()
-  setReadOrigin(origin);setPhase({phase:'loading'});setBusy(false);setConnections(undefined)
+  setReadOrigin(origin);setPhase({phase:'loading'});setBusy(false);setConnections(undefined);setReviewed(undefined)
   void api.list().then(records=>{
    if(!active||!current())return
    setConnections(records)
-   const found=records.find(r=>r.catalogId===catalogId)
+   const found=records.find(r=>r.catalogId===catalogId);setReviewed(found)
    if(found){
     if(found.status==='connected')setPhase({phase:'connected',record:found,deleteConfirm:false,oauth:!!oauth})
     else if(found.status==='installing')setPhase({phase:'installing',record:found})
@@ -365,6 +369,7 @@ export function McpConnectionView({catalogId,entry,api,onBack,catalogApi,onOpenC
    if(!active||!current())return
    void api.get(installingId).then(record=>{
     if(!active||!current()||record.status==='installing')return
+    setReviewed(record)
     if(record.status==='connected')setPhase({phase:'connected',record,deleteConfirm:false})
     else if(record.status==='error')setPhase({phase:'error',record,deleteConfirm:false})
     else if(auth.kind==='secret')setPhase({phase:'secret-empty',vars:auth.vars,serverName,error:''})
@@ -384,7 +389,7 @@ export function McpConnectionView({catalogId,entry,api,onBack,catalogApi,onOpenC
    if(result.status==='connected'){
     try{
      const record=await api.get(pollingId)
-     if(current()&&!controller.signal.aborted)setPhase({phase:'connected',record,deleteConfirm:false,oauth:true})
+     if(current()&&!controller.signal.aborted){setReviewed(record);setPhase({phase:'connected',record,deleteConfirm:false,oauth:true})}
     }catch(error){
      if(current()&&!controller.signal.aborted)setPhase(prev=>prev.phase==='pending-oauth'?{...prev,authorizationUrl:'',error:oauthFailureText(t,locale,error)}:prev)
     }
@@ -416,9 +421,11 @@ export function McpConnectionView({catalogId,entry,api,onBack,catalogApi,onOpenC
    if(!record)record=await api.add(catalogId,creds)
    if(!current())return
    recordId=record.id
-   const connected=await connectWithInstallProgress(api,record.id,installing=>{if(current())setPhase({phase:'installing',record:installing})},{signal:origin.abort!.signal,isCurrent:current})
+   setReviewed(record)
+   if(reviewed?.impact&&record.impact?.digest!==reviewed.impact.digest||!reviewed&&record.impact?.usages.length)throw Object.assign(Error('Review MCP users'),{code:'teloa/version-conflict'})
+   const connected=await connectWithInstallProgress(api,record.id,installing=>{if(current())setPhase({phase:'installing',record:installing})},{signal:origin.abort!.signal,isCurrent:current,expectedImpactDigest:reviewed?.impact?.digest??record.impact?.digest})
    if(!current())return
-   setPhase({phase:'connected',record:connected,deleteConfirm:false})
+   setReviewed(connected);setPhase({phase:'connected',record:connected,deleteConfirm:false})
   }catch(error){
    if(!current())return
    // 安装失败（超时或未完成）落在记录上：显示可重试的安装错误，而不是笼统的建连失败
@@ -447,10 +454,12 @@ export function McpConnectionView({catalogId,entry,api,onBack,catalogApi,onOpenC
     // 已有连接而用户填了 client_id：不静默丢弃输入，提示后进入该连接的待授权态，由用户再点「去授权」
     if(registered.existing&&oauth.requiresUserClientId){setPhase({phase:'pending-oauth',record,authorizationUrl:'',error:t('market.catalog.connector.oauthExisting'),deleteConfirm:false});return}
    }
-   const started=await api.oauthStart(record.id)
+   setReviewed(record)
+   if(!reviewed&&record.impact?.usages.length)throw Object.assign(Error('Review MCP users'),{code:'teloa/version-conflict'})
+   const started=await api.oauthStart(record.id,reviewed?.impact?.digest??record.impact?.digest)
    if(!current())return
-   if('authorizationUrl' in started)setPhase({phase:'pending-oauth',record,authorizationUrl:started.authorizationUrl,error:'',deleteConfirm:false})
-   else{const connected=await api.get(record.id);if(current())setPhase({phase:'connected',record:connected,deleteConfirm:false,oauth:true})}
+   if('authorizationUrl' in started){record=await api.get(record.id);if(!current())return;setReviewed(record);setPhase({phase:'pending-oauth',record,authorizationUrl:started.authorizationUrl,error:'',deleteConfirm:false})}
+   else{const connected=await api.get(record.id);if(current()){setReviewed(connected);setPhase({phase:'connected',record:connected,deleteConfirm:false,oauth:true})}}
   }catch(error){
    if(!current())return
    const msg=oauthFailureText(t,locale,error)
@@ -462,8 +471,9 @@ export function McpConnectionView({catalogId,entry,api,onBack,catalogApi,onOpenC
   if(!current()||phase.phase!=='connected')return
   setBusy(true)
   try{
-   const record=await api.disconnect(phase.record.id)
+   const record=await api.disconnect(phase.record.id,reviewed?.impact?.digest??phase.record.impact?.digest)
    if(!current())return
+   setReviewed(record)
    if(auth.kind==='none')setPhase({phase:'no-auth',error:''})
    else if(auth.kind==='secret')setPhase({phase:'secret-empty',vars:auth.vars,serverName,error:''})
    else if(oauth)setPhase({phase:'pending-oauth',record,authorizationUrl:'',error:'',deleteConfirm:false})
@@ -476,7 +486,7 @@ export function McpConnectionView({catalogId,entry,api,onBack,catalogApi,onOpenC
   const id=(phase as {record:ManagedMcpConnectionRecord}).record?.id
   if(!id)return
   setBusy(true)
-  try{await api.delete(id);if(current())onBack()}
+  try{await api.delete(id,reviewed?.impact?.digest??('record'in phase?phase.record.impact?.digest:undefined));if(current())onBack()}
   catch(error){
     if(!current())return
     const msg=localizeWorkError(locale,error)
@@ -495,7 +505,7 @@ export function McpConnectionView({catalogId,entry,api,onBack,catalogApi,onOpenC
   if(prev.phase==='pending-oauth')return{...prev,deleteConfirm:open}
   return prev
  })}
- return <McpConnectionViewPresentation icon={<ResourceIcon kind="connector" id={catalogId} title={title} brandKey={resourceBrand(serverName,'')??null} size={40}/>} migration={catalogApi&&onOpenCatalog&&connections?.some(record=>record.catalogId===catalogId)?<McpConnectionMigration catalogId={catalogId} api={catalogApi} connections={connections} open={onOpenCatalog} disabled={busy}/>:null} title={title} phase={phase} busy={busy} locale={locale} t={t} onBack={onBack} onConnect={connect} onDisconnect={disconnect} onDelete={del} onDeleteConfirm={toggleDeleteConfirm} onAuthorize={authorize} fullAccessWarning={oauthFullAccessToken(entry.connector.auth)}/>
+ return <McpConnectionViewPresentation icon={<ResourceIcon kind="connector" id={catalogId} title={title} brandKey={resourceBrand(serverName,'')??null} size={40}/>} migration={catalogApi&&onOpenCatalog&&connections?.some(record=>record.catalogId===catalogId)?<McpConnectionMigration catalogId={catalogId} api={catalogApi} connections={connections} open={onOpenCatalog} disabled={busy}/>:null} title={title} impact={visible?reviewed?.impact:undefined} phase={phase} busy={busy} locale={locale} t={t} onBack={onBack} onConnect={connect} onDisconnect={disconnect} onDelete={del} onDeleteConfirm={toggleDeleteConfirm} onAuthorize={authorize} fullAccessWarning={oauthFullAccessToken(entry.connector.auth)}/>
 }
 
 /** 只推荐当前目录中明确标记的官方连接器，状态来自受管连接记录。 */

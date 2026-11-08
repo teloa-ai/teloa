@@ -1,3 +1,4 @@
+import {businessManagementFixture} from './business-management-fixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Context} from '@deepseek-ai/cordis'
@@ -65,6 +66,7 @@ async function setup(overrides:Partial<MarketSessionToolsPorts>={},options:Optio
  if(options.instruction!==false)agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId:'native-request'},content:[{type:'text',text:'帮我找个处理 PDF 的技能'}]}),{surfaceOp:'append'})
  const calls:[string,unknown][]=[]
  const base:MarketSessionToolsPorts={
+  businessAuthorization:businessManagementFixture(owner),
   owner,conversation:async sessionId=>({ownerId:owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,
   catalog:async(endpoint,payload)=>{if(endpoint==='market-catalog/list')return stubList(payload as Record<string,unknown>);throw Error('未接通 add')},
   github:async()=>{throw Error('未接通 github')},
@@ -82,7 +84,7 @@ async function setup(overrides:Partial<MarketSessionToolsPorts>={},options:Optio
   ...overrides,
  }
  // 所有端点式 port 统一记录调用序列（含用例覆盖的实现）
- const recorded=<F extends (endpoint:never,payload:unknown)=>Promise<unknown>>(fn:F)=>(async(endpoint:never,payload:unknown)=>{calls.push([endpoint,payload]);return fn(endpoint,payload)}) as unknown as F
+ const recorded=<Args extends unknown[],Result>(fn:(...args:Args)=>Promise<Result>)=>async(...args:Args)=>{calls.push([String(args[0]),args[1]]);return fn(...args)}
  const ports:MarketSessionToolsPorts={...base,catalog:recorded(base.catalog),github:recorded(base.github),content:recorded(base.content),skills:recorded(base.skills),mcp:recorded(base.mcp),industryLoads:recorded(base.industryLoads),industryPrepare:recorded(base.industryPrepare)}
  registerMarketSessionTools(ctx,ports)
  const call=(name:string,args:Record<string,unknown>={},callId='call')=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(callId),signal:AbortSignal.timeout(5000)})
@@ -658,6 +660,16 @@ test('mcp_connect：无凭据 HTTP 配方确认后 add→connect，卡片列出�
  assert.deepEqual(mcpCalls(e).map(([endpoint,payload])=>[endpoint,payload]),[['mcp-connections/list',{}],['mcp-connections/add',{catalogId:'teloa.mcp-deepwiki'}],['mcp-connections/connect',{id:connId}]])
  const body=json(result)
  assert.equal(body.connection.status,'connected');assert.equal(body.connection.id,connId);assert.deepEqual(body.next,{page:'capabilities',connectionId:connId});assert.match(body.undo,/市场 > 连接 > 删除/)
+})
+
+test('mcp_connect：登记时发现其他团队已有引用，保留已保存记录并要求核对共享影响后连接',async t=>{
+ const base=mcpPorts(),impact={digest:'a'.repeat(64),usages:[{serverName:'deepwiki',kind:'team',id:'other-team',scope:'AppSec',title:'应用安全',state:'needs_connection',revision:'1'}]},scopes:string[]=[]
+ const e=await setup({...base,mcp:async(endpoint,payload,signal,management)=>{assert.ok(signal);assert.ok(management);scopes.push(management.scope);await management.assertCurrent();const result=await base.mcp!(endpoint,payload);return endpoint==='mcp-connections/add'?{...result as Record<string,unknown>,impact}:result}})
+ t.after(()=>e.ctx.fiber.dispose());approve(e)
+ const result=await e.call('teloa_mcp_connect',{catalogId:'teloa.mcp-deepwiki'})
+ assert.equal(result.isError,false,textOf(result));assert.deepEqual(mcpCalls(e).map(([endpoint])=>endpoint),['mcp-connections/list','mcp-connections/add'])
+ assert.equal(new Set(scopes).size,1);assert.notEqual(scopes[0],'AppSec')
+ const body=json(result);assert.equal(body.connection.status,'saved');assert.deepEqual(body.impact,impact);assert.deepEqual(body.next,{page:'market/connections',connectionId:connId,action:'review-shared-impact'})
 })
 
 test('mcp_connect：stdio 配方卡片写明 npm 包版本、忽略安装脚本与本机进程；需凭据配方只登记并引导到连接设置页',async t=>{

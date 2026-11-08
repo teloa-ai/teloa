@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {readCustomMcpDefinition,type PageCreateDraftPreview} from '@teloa/contract'
+import {McpConnectionImpact} from './McpConnectionImpact.js'
 import {ContextDrawer} from './ContextDrawer.js'
 import type {CustomMcpAppApi,CustomMcpPreview} from './mcp-connections-api.js'
 import {useI18n} from './i18n/provider.js'
@@ -32,18 +33,21 @@ function CustomMcpAppForm({api,initial,requestId,active=true,created,removed}:{a
   const definition=readCustomMcpDefinition({...preview.definition,url}),checked=await api.previewCustom(definition)
   const expectedSaved=preview.savedDefinitionHash??(preview.connection?preview.definitionHash:undefined)
   if(checked.connection&&(!expectedSaved||preview.connection&&checked.connection.id!==preview.connection.id||checked.savedDefinitionHash&&checked.savedDefinitionHash!==expectedSaved))throw Object.assign(Error('MCP definition changed'),{code:'teloa/version-conflict'})
+  if(preview.connection?.impact&&checked.connection?.impact?.digest!==preview.connection.impact.digest)throw Object.assign(Error('MCP impact changed'),{code:'teloa/version-conflict'})
   let connection=checked.connection??preview.connection
   if(!connection){if(!requestId)throw Error('missing creation request');connection=await api.saveCustom({requestId,definition,expectedDefinitionHash:checked.definitionHash})}
-  else if(checked.definitionHash!==expectedSaved)connection=await api.updateCustom({id:connection.id,requestId:crypto.randomUUID(),definition,expectedDefinitionHash:expectedSaved??preview.definitionHash})
+  else if(checked.definitionHash!==expectedSaved)connection=await api.updateCustom({id:connection.id,requestId:crypto.randomUUID(),definition,expectedDefinitionHash:expectedSaved??preview.definitionHash,...(preview.connection?.impact?{expectedImpactDigest:preview.connection.impact.digest}:{})})
   // 已保存连接身份先保留；后续认证或发现失败可重试同一记录。
   setPreview({...checked,savedDefinitionHash:checked.definitionHash,connection,authorizationConfigured:canReuse,...(canReuse&&preview.authorizedReadOnlyTools?{authorizedReadOnlyTools:preview.authorizedReadOnlyTools}:{})})
+  if(!preview.connection&&connection.impact?.usages.some(use=>!use.id.startsWith('created:')))throw Object.assign(Error('Review existing MCP users'),{code:'teloa/version-conflict'})
   const credentials=Object.fromEntries(Object.entries(values).filter(([,value])=>value.length>0))
-  const authorized=await api.authorizeCustom({id:connection.id,expectedDefinitionHash:checked.definitionHash,credentials,readOnlyTools:readOnly})
+  const authorized=await api.authorizeCustom({id:connection.id,expectedDefinitionHash:checked.definitionHash,credentials,readOnlyTools:readOnly,...(connection.impact?{expectedImpactDigest:connection.impact.digest}:{})})
   setPreview({...checked,savedDefinitionHash:checked.definitionHash,connection:authorized,authorizationConfigured:true,authorizedReadOnlyTools:[...readOnly]})
-  const connected=await api.connect(connection.id)
+  const connected=await api.connect(connection.id,authorized.impact?.digest)
   setPreview({...checked,savedDefinitionHash:checked.definitionHash,connection:connected,authorizationConfigured:true,authorizedReadOnlyTools:[...readOnly]});setValues({});await created?.(connected.id)
  })
  return <form className={css.form} onSubmit={event=>{event.preventDefault();if(complete)void connect()}}>
+  <McpConnectionImpact impact={preview.connection?.impact}/>
   <label>{t('create.app.url')}<input type="url" required value={url} disabled={busy} onChange={event=>setUrl(event.target.value)}/></label>
   <p className={css.status}>{t('create.app.credentialsHint')}</p>
   {canReuse&&<p className={css.status}>{t('create.app.existingAuth')}</p>}
@@ -62,8 +66,8 @@ function CustomMcpAppForm({api,initial,requestId,active=true,created,removed}:{a
   {error&&<div className={shared.alert} role="alert"><p>{error}</p><button type="button" disabled={busy} onClick={()=>void action(async()=>{const checked=await api.previewCustom(preview.definition);setPreview(checked);setUrl(checked.definition.url);setReadOnly(checked.connection?.tools?.filter(tool=>tool.readOnly).map(tool=>tool.name)??[])})}>{t('create.app.retry')}</button></div>}
   <div className={shared.actions}>
    <button type="submit" className={shared.confirm} disabled={busy||!active||!complete}>{t('create.app.connect')}</button>
-   {preview.connection&&<><button type="button" disabled={busy} onClick={()=>void action(async()=>{const connection=await api.disconnect(preview.connection!.id);setPreview(current=>({...current,connection}))})}>{t('create.app.disconnect')}</button><button type="button" disabled={busy} onClick={()=>setConfirmRemove(true)}>{t('create.app.remove')}</button></>}
-   {confirmRemove&&preview.connection&&<button type="button" disabled={busy} onClick={()=>void action(async()=>{await api.delete(preview.connection!.id);removed?.()})}>{t('create.app.confirmRemove')}</button>}
+   {preview.connection&&<><button type="button" disabled={busy} onClick={()=>void action(async()=>{const connection=await api.disconnect(preview.connection!.id,preview.connection!.impact?.digest);setPreview(current=>({...current,connection}))})}>{t('create.app.disconnect')}</button><button type="button" disabled={busy} onClick={()=>setConfirmRemove(true)}>{t('create.app.remove')}</button></>}
+   {confirmRemove&&preview.connection&&<button type="button" disabled={busy} onClick={()=>void action(async()=>{await api.delete(preview.connection!.id,preview.connection!.impact?.digest);removed?.()})}>{t('create.app.confirmRemove')}</button>}
   </div>
  </form>
 }

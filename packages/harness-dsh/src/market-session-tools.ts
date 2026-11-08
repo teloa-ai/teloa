@@ -3,7 +3,7 @@ import {isGithubRepositoryName,marketCatalogUpstreamTreeHash,marketConnectorArti
 import {createHash} from 'node:crypto'
 import type {Context} from '@deepseek-ai/cordis'
 import type {SessionEvent} from '@deepseek-ai/dsh-session/types'
-import {defineTool,type ParameterSchemaSpec,type PreToolDecision} from '@deepseek-ai/dsh-tools'
+import {defineTool,type ParameterSchemaSpec,type PreToolDecision,type ToolExecution} from '@deepseek-ai/dsh-tools'
 import {WorkError,isRecord,taskInput,isBundledExtensionId,readBundledExtensionView,type BundledExtensionId,type BundledExtensionView,skillFrontmatterName,marketFunctionKeys,marketIndustryKeys,marketIndustryParent,marketEntryKinds,type MarketCatalogEntry,type MarketCatalogConnectorEntry,type MarketCatalogListItem,type MarketCatalogSkillSecret,type MarketCatalogText,type MarketFunctionKey,type MarketIndustryKey} from '@teloa/contract'
 import {authorizePlanManagement,planRequestIdentity,safePlanOperation,type PlanToolsPorts} from './plan-tools.ts'
 import {resolveSkillSecretsEntry,resolvedSkillSecretBinding,type ResolvedSkillSecrets,type SkillSecretGroupMembers} from './skill-secrets.ts'
@@ -11,6 +11,9 @@ import {readSessionEvents} from './session-events.ts'
 import {hasActiveUserInstruction} from './conversation-mutation.ts'
 import type {createLocalModelsHandler,PullFacts} from './local-models.ts'
 import {modelPrepareInput,pullCardFacts} from './model-prepare.ts'
+import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
+import {createResourceManagementGate,type ResourceManagementAuthorization} from './conversation-resource-management.ts'
+import {readManagedMcpImpact} from '@teloa/contract'
 
 /**
  * 会话内安装一期（计划 design specification）：
@@ -25,13 +28,14 @@ import {modelPrepareInput,pullCardFacts} from './model-prepare.ts'
  */
 export const marketSessionToolNames=['teloa_market_search','teloa_market_resolve','teloa_market_add','teloa_mcp_connect','teloa_industry_load','teloa_industry_readiness','teloa_industry_prepare','teloa_model_prepare'] as const
 export type MarketSessionToolsPorts=Pick<PlanToolsPorts,'owner'|'conversation'|'readTaskPolicy'>&{
+ businessAuthorization?:BusinessConversationAuthorizationPorts
  /** IM 通道发起的会话（终审 I-3）：`teloa_model_prepare` 对其一律拒绝，下载只能在工作台确认。 */
  isImSession?:(sessionId:string)=>boolean
  catalog:(endpoint:'market-catalog/list'|'market-catalog/add',payload:unknown)=>Promise<unknown>
  github:(endpoint:'market/github/resolve',payload:unknown)=>Promise<unknown>
  content:(endpoint:'market-content/import-github-skill'|'market-content/get',payload:unknown)=>Promise<unknown>
  skills:(endpoint:'skill-installations/preview'|'skill-installations/install',payload:unknown)=>Promise<unknown>
- mcp:(endpoint:'mcp-connections/add'|'mcp-connections/connect'|'mcp-connections/list',payload:unknown)=>Promise<unknown>
+ mcp:(endpoint:'mcp-connections/add'|'mcp-connections/connect'|'mcp-connections/list',payload:unknown,signal?:AbortSignal,management?:ResourceManagementAuthorization)=>Promise<unknown>
  connectorEntry:(catalogId:string)=>MarketCatalogConnectorEntry|undefined
  /** 技能条目声明的密钥，按条目 id 取；与 teloa_skill_http、密钥页、加载提示同一来源函数（审查 R1 M-1）。 */
  skillSecrets:(entryId:string)=>MarketCatalogSkillSecret[]
@@ -45,7 +49,7 @@ export type MarketSessionToolsPorts=Pick<PlanToolsPorts,'owner'|'conversation'|'
  localModels:Pick<ReturnType<typeof createLocalModelsHandler>,'pullFacts'|'startPull'>
 }
 type ActiveSession={id:string;header:{origin?:string};inheritedEventCount:number;seq?:number;snapshotEvents:()=>readonly SessionEvent[]}
-type Exec={agent?:{session:ActiveSession};signal:AbortSignal;callId:unknown}
+type Exec=Pick<ToolExecution,'agent'|'signal'|'callId'>
 type Marketplace='teloa'|'claude-code'|'codex'|'dsh'|'openclaw'|'clawhub'|'hermes'|'cursor'
 
 const names=new Set<string>(marketSessionToolNames)
@@ -587,14 +591,14 @@ function connectionRecord(value:unknown):ConnectionRecord{
 const hostnameOf=(url:string)=>{try{return new URL(url).hostname}catch{return '（地址无效）'}}
 const secretNames=(entry:MarketCatalogConnectorEntry)=>entry.connector.auth.kind==='secret'?entry.connector.auth.vars.map(v=>v.target==='env'?v.envVarName:v.target==='bearer'?'Bearer Token':'URL 路径令牌'):[]
 /** 连接器入参只有 catalogId；条目不存在用固定句，不回显传入值。 */
-async function connectorFor(ports:MarketSessionToolsPorts,args:unknown,checkExisting=true):Promise<MarketCatalogConnectorEntry>{
+async function connectorFor(ports:MarketSessionToolsPorts,args:unknown,checkExisting=true,signal?:AbortSignal,management?:ResourceManagementAuthorization):Promise<MarketCatalogConnectorEntry>{
  const catalogId=isRecord(args)?args.catalogId:undefined
  const entry=typeof catalogId==='string'&&catalogId.length<=120?ports.connectorEntry(catalogId):undefined
  if(!entry)throw new WorkError('teloa/source-unavailable','目录中没有这个连接，请先用 teloa_market_search 查找。')
  taskInput(args,['catalogId'])
  if(entry.compatibility.status==='unsupported')throw new WorkError('teloa/source-unavailable',entry.connector.auth.kind==='oauth'&&!entry.connector.auth.supported?entry.connector.auth.reason:conditionsText(entry).join('')||'该连接暂不支持在 Teloa 中添加。')
  if(checkExisting){
-  const listed=await ports.mcp('mcp-connections/list',{})
+  const listed=await ports.mcp('mcp-connections/list',{},signal,management)
   if(!isRecord(listed)||!Array.isArray(listed.items))throw hostBad('受管 MCP 连接服务')
   if(listed.items.some(item=>isRecord(item)&&item.serverName===entry.connector.serverName))throw new WorkError('teloa/conflict','该连接已添加，请到 市场 > 连接 操作。')
  }
@@ -615,16 +619,20 @@ function connectReason(entry:MarketCatalogConnectorEntry,prior:string):string{
  * execute：add 不传 credentials；无凭据配方接着 connect（stdio 此刻安装并启动），需凭据的只登记并引导到连接设置页。
  * OAuth 配方同样只登记：授权必须由本人在连接页发起并在浏览器中完成，会话侧不发起授权流程。
  */
-async function executeConnect(ports:MarketSessionToolsPorts,args:unknown){
+async function executeConnect(ports:MarketSessionToolsPorts,args:unknown,signal:AbortSignal,management:ResourceManagementAuthorization){
  // 同 serverName 的重复添加由 add handler 自己按 conflict 拒绝，execute 不再多查一次列表
  const entry=await connectorFor(ports,args,false)
- let connection=connectionRecord(await ports.mcp('mcp-connections/add',{catalogId:entry.id}))
+ const raw=await ports.mcp('mcp-connections/add',{catalogId:entry.id},signal,management),impact=isRecord(raw)&&raw.impact!==undefined?readManagedMcpImpact(raw.impact):undefined
+ let connection=connectionRecord(raw)
  const secret=entry.connector.auth.kind==='secret',oauth=entry.connector.auth.kind==='oauth'
- if(!secret&&!oauth)connection=connectionRecord(await ports.mcp('mcp-connections/connect',{id:connection.id}))
- const next=secret?{page:'market/connections',connectionId:connection.id,action:'fill-credentials-and-connect',secrets:secretNames(entry)}
+ const requiresReview=impact?.usages.some(use=>use.scope!==management.scope)??false
+ if(!secret&&!oauth&&!requiresReview)connection=connectionRecord(await ports.mcp('mcp-connections/connect',{id:connection.id,...(impact?{expectedImpactDigest:impact.digest}:{})},signal,management))
+ await management.assertCurrent()
+ const next=requiresReview?{page:'market/connections',connectionId:connection.id,action:'review-shared-impact'}
+  :secret?{page:'market/connections',connectionId:connection.id,action:'fill-credentials-and-connect',secrets:secretNames(entry)}
   :oauth?{page:'market/connections',connectionId:connection.id,action:'authorize-oauth'}
   :{page:'capabilities',connectionId:connection.id}
- return {connection,next,undo:'市场 > 连接 > 删除'}
+ return {connection,next,...(requiresReview?{impact}:{}),undo:'市场 > 连接 > 删除'}
 }
 
 // ---- teloa_industry_load ----
@@ -780,6 +788,8 @@ const modelPrepareParameters={entryId:{type:'string',required:true},variant:{typ
 
 /** 注册八个会话内市场工具；search / resolve / readiness 只读无确认，add / connect / load / prepare 必经本人原生确认卡。 */
 export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsPorts){
+ const mcpGate=ports.businessAuthorization?createResourceManagementGate(ports.businessAuthorization,ports.owner):undefined
+ const mcpManagement=async(exec:Exec,initial=false)=>{if(!mcpGate)throw new WorkError('teloa/forbidden','请在已选择业务的平台会话中管理应用连接。');return mcpGate(exec,initial)}
  // 原生审批前固定事实；执行只使用本次调用的批准快照，下载服务在写锁内再核对目标。
  const approvedModels=new WeakMap<Exec,PullFacts>()
  const definitions=[
@@ -807,7 +817,7 @@ export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsP
    if(name==='teloa_market_search')return JSON.stringify(await search(ports,searchInput(args)))
    if(name==='teloa_market_resolve'){const reference=resolveInput(args);return JSON.stringify(await resolve(githubContext(sessionId,exec),reference))}
    if(name==='teloa_market_add'){const bundled=bundledAddInput(args);if(bundled)return JSON.stringify(await executeBundledAdd(ports,bundled));const input=addInput(args);return JSON.stringify(await executeAdd(githubContext(sessionId,exec),input,planRequestIdentity(ports.owner,sessionId,name,String(exec.callId))))}
-   if(name==='teloa_mcp_connect')return JSON.stringify(await executeConnect(ports,args))
+   if(name==='teloa_mcp_connect')return JSON.stringify(await executeConnect(ports,args,exec.signal,await mcpManagement(exec)))
    if(name==='teloa_industry_readiness')return JSON.stringify(await readinessLookup(ports,readinessLoadInput(args)))
    if(name==='teloa_industry_prepare')return JSON.stringify(await executePrepare(ports,prepareInput(args)))
    return JSON.stringify(await executeLoad(ports,loadInput(args),planRequestIdentity(ports.owner,sessionId,name,String(exec.callId))))
@@ -853,7 +863,8 @@ export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsP
   }
   if(exec.name==='teloa_mcp_connect'){
    try{
-    const entry=await safePlanOperation(()=>connectorFor(ports,exec.arguments),label)
+    const management=await mcpManagement(exec,true)
+    const entry=await safePlanOperation(()=>connectorFor(ports,exec.arguments,true,exec.signal,management),label)
     return {kind:'ask',reason:connectReason(entry,decision.kind==='ask'?`原生规则同时要求确认：${decision.reason} `:'')}
    }catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法读取连接配方，已拒绝添加。'}}
   }

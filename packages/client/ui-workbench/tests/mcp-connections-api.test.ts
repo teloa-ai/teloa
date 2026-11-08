@@ -4,6 +4,14 @@ import {createManagedMcpConnectionApi,readManagedMcpConnectionRecord} from '../s
 
 const id='12345678-1234-4234-8234-123456789012',stamp='2026-09-25T00:00:00.000Z'
 const record=(status:string)=>({id,catalogId:'teloa.mcp-test',serverName:'test_conn',status,createdAt:stamp,updatedAt:stamp})
+test('共享连接影响严格解析，提交用户看到的摘要，不自行刷新或省略使用方',async()=>{
+ const impact={digest:'a'.repeat(64),usages:[{serverName:'test_conn',kind:'employee',id,scope:'SOC',title:'日志员工',state:'paused',revision:'2'}]},calls:{method:string;payload:unknown}[]=[]
+ const api=createManagedMcpConnectionApi(async(method,payload)=>{calls.push({method,payload});return {...record('saved'),impact}})
+ const current=await api.get(id);assert.deepEqual(current.impact,impact)
+ await api.connect(id,current.impact!.digest);assert.deepEqual(calls.map(row=>row.method),['mcp-connections/get','mcp-connections/connect']);assert.deepEqual(calls[1]!.payload,{id,expectedImpactDigest:impact.digest})
+ for(const changed of [{...impact,token:'not-allowed'},{...impact,usages:[...impact.usages,...impact.usages]},{...impact,usages:[{...impact.usages[0],credentials:'not-allowed'}]}])assert.throws(()=>readManagedMcpConnectionRecord({...record('saved'),impact:changed}))
+ await assert.rejects(api.disconnect(id,'invalid'));assert.equal(calls.length,2)
+})
 test('连接回包明确区分工具只读与尚未提供的资源范围约束',()=>{
  const parsed=readManagedMcpConnectionRecord({...record('connected'),sourceScopeSupport:'unsupported'})
  assert.equal(parsed.sourceScopeSupport,'unsupported')
