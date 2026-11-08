@@ -5,6 +5,7 @@ import {readStoredSkillInstallation,type SkillInstallation} from './skill-instal
 import {readStoredSkillAvailability} from './skill-availability.ts'
 import {readStoredRole} from '../work/roles.ts'
 import {lockActiveSkillUsageLoads} from './skill-usage-load-lock.ts'
+import {resolveSkillAdoptionRestoration} from './skill-adoption-lineage.ts'
 
 const sha=(value:unknown)=>createHash('sha256').update(stable(value)).digest('hex')
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
@@ -103,7 +104,8 @@ export class SkillAdoptionService{
  private async plan(db:PoolClient,ownerId:string,source:SkillAdoptionSource,lock=false,management?:SkillAdoptionManagement):Promise<{preview:SkillAdoptionPreview;targets:SkillInstallation[]}>{
   const restore=source.kind==='restore'?await this.receipt(db,ownerId,source.requestId):undefined
   if(source.kind==='restore'&&!restore)throw new WorkError('teloa/not-found','原团队技能采用批次不存在。')
-  const changes=source.kind==='select'?source.changes:restore!.receipt.preview.changes.map(c=>({loadId:c.loadId,itemInstanceId:c.itemInstanceId,targetInstallationId:c.current.installationId}))
+  const restored=restore?await resolveSkillAdoptionRestoration(db,ownerId,restore.receipt):undefined
+  const changes=source.kind==='select'?source.changes:restored!
   if(lock)await lockActiveSkillUsageLoads(db,ownerId,changes.map(change=>change.loadId))
   let targetInstallations=await this.installations(db,ownerId,changes.map(c=>c.targetInstallationId))
   if(lock){for(const name of [...new Set([...targetInstallations.values()].map(i=>i.native.name))].sort())await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-name',ownerId,name])]);targetInstallations=await this.installations(db,ownerId,changes.map(c=>c.targetInstallationId),true)}
@@ -114,11 +116,14 @@ export class SkillAdoptionService{
    const {state}=found,target=targets.get(change.targetInstallationId)!;if(state.current.nativeName!==target.nativeName)throw new WorkError('teloa/conflict','目标安装不是同名技能，请重新选择。')
    if(state.current.installationId===target.installationId)throw new WorkError('teloa/conflict','所选团队已经采用此技能版本。')
    if(target.availability!=='enabled')throw new WorkError('teloa/conflict','目标技能已停用，请先恢复后再采用。')
-   if(restore){const result=restore.receipt.results.find(r=>key(r)===key(state)),original=restore.receipt.preview.changes.find(c=>key(c)===key(state));if(!result||result.revision!==state.revision||original?.target.installationId!==state.current.installationId)throw new WorkError('teloa/version-conflict','原批次之后的团队采用已被修改，不能覆盖后续修改。')}
+   if(restored){const original=restored.find(row=>key(row)===key(state));if(!original||original.revision!==state.revision||original.installationId!==state.current.installationId)throw new WorkError('teloa/version-conflict','原批次之后的团队采用已被修改，不能覆盖后续修改。')}
    await assertIndustryModelsReady(industryResourceModelDependencies('skill',found.source.modelDependencies).modelDependencies,this.models)
    effects.push({...state,target})
   }
   await this.assertCompatible(db,ownerId,effects,lock)
+  // 恢复跨越整包升级后，当前加载／实例编号的顺序可能与原批次不同。
+  // 摘要必须按契约返回的规范顺序计算，才能核验历史与重放同一请求。
+  effects.sort((a,b)=>key(a).localeCompare(key(b)))
   const body={ownerId,source,changes:effects},preview=readSkillAdoptionPreview({...body,impactDigest:impact(body)})
   return {preview,targets:[...targetInstallations.values()]}
  }
