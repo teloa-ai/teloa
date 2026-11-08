@@ -159,12 +159,16 @@ export function readBusinessConfigurationApplyResult(value:unknown):BusinessConf
 export function readBusinessConfigurationPreviewResponse(value:unknown):BusinessConfigurationPreviewResponse{
  const r=exact(value,['draftId','revision','candidateHash','baseVersion','dependencyHash','receipt','changes','issues'],['impact'])
  if(!uuid(r.draftId)||!positive(r.revision)||!natural(r.baseVersion)||!hash(r.candidateHash)||!hash(r.dependencyHash)||!hash(r.receipt)||!Array.isArray(r.issues)||r.issues.length)throw bad()
- const c=exact(r.changes,['rows','truncated'])
+ readBusinessConfigurationChanges(r.changes)
+ if(r.impact!==undefined)readBusinessTemplateUpgradeImpact(r.impact)
+ return r as BusinessConfigurationPreviewResponse
+}
+export function readBusinessConfigurationChanges(value:unknown):BusinessConfigurationPreviewResponse['changes']{
+ const c=exact(value,['rows','truncated'])
  if(!Array.isArray(c.rows)||c.rows.length>200||typeof c.truncated!=='boolean'||c.truncated&&c.rows.length!==200)throw bad()
  for(const value of c.rows){const row=exact(value,['path','before','after']);if(typeof row.path!=='string'||!row.path||row.path.length>512||!/^[$a-zA-Z0-9_.\[\]-]+$/.test(row.path)||[row.before,row.after].some(v=>v!==null&&(typeof v!=='string'||v.length>2_097_152))||row.before===row.after)throw bad()}
  if(!unique(c.rows.map(v=>(v as {path:string}).path)))throw bad()
- if(r.impact!==undefined)readBusinessTemplateUpgradeImpact(r.impact)
- return r as BusinessConfigurationPreviewResponse
+ return c as BusinessConfigurationPreviewResponse['changes']
 }
 export type BusinessConfigurationPageRequest={scope:string;pageId:string;timeRange?:BusinessTimeRange}|{sessionId:string;draftId:string;expectedRevision:number;pageId:string;timeRange?:BusinessTimeRange}
 export type BusinessBuilderGenerationMode='preview'|'assisted'

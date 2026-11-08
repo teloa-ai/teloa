@@ -43,9 +43,13 @@ export class BusinessConfigurationStore{
   try{
    const manifest=readBusinessConfigurationManifestVersioned(stored.manifest)
    if(manifest.scope!==scope||stored.hash!==businessConfigurationHash(manifest)||!Number.isSafeInteger(stored.version)||stored.version<1)throw corrupt()
-   const leaves=[]
+   // 整包恢复按历史固定引用批量读取，避免每个资源一次数据库往返。
+   const rows=(await db.query(`select v.* from jsonb_to_recordset($3::jsonb) as r(kind text,"localId" text,version integer)
+    join teloa_business_local_definitions v on v.owner_id=$1 and v.scope_id=$2 and v.kind=r.kind and v.local_id=r."localId" and v.version=r.version`,[ownerId,scope,JSON.stringify(manifest.definitions)])).rows
+   if(rows.length!==manifest.definitions.length)throw corrupt()
+   const fixed=new Map(rows.map(row=>[row.kind+'\0'+row.local_id+'\0'+row.version,row])),leaves=[]
    for(const ref of manifest.definitions){
-    const row=(await db.query('select * from teloa_business_local_definitions where owner_id=$1 and scope_id=$2 and kind=$3 and local_id=$4 and version=$5',[ownerId,scope,ref.kind,ref.localId,ref.version])).rows[0]
+    const row=fixed.get(ref.kind+'\0'+ref.localId+'\0'+ref.version)
     if(!row)throw corrupt()
     const leaf=versionOf(scope,row),parsed=prepareBusinessConfigurationDefinition(scope,leaf.kind,JSON.parse(leaf.body),manifest.format)
     if(leaf.definitionHash!==ref.definitionHash||parsed.localId!==leaf.localId||parsed.semver!==leaf.semver||parsed.body!==leaf.body||parsed.definitionHash!==leaf.definitionHash)throw corrupt()

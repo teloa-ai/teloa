@@ -3,6 +3,7 @@ import type {TeamConfigurationComparison,TeamConfigurationRestorePreview,TeamCon
 import type {TeamConfigurationRestoreApi} from './team-configuration-restore-api.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
+import {BusinessTemplateUpgradeImpact} from './BusinessTemplateUpgradeImpact.js'
 import css from './TeamConfigurationHistory.module.css'
 
 export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfigurationRestoreApi;comparison:TeamConfigurationComparison;changed:()=>void}){
@@ -36,6 +37,7 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
    <button type="button" disabled={state.busy||!comparison.differences.length} onClick={()=>void prepare()}>{t('teamConfiguration.restore.prepare')}</button>
    {state.preview&&<>
     <p>{t('teamConfiguration.restore.boundary')}</p>
+    {state.preview.businessConfiguration&&<BusinessRestoration key={state.preview.previewHash} value={state.preview.businessConfiguration}/>}
     {blocked?<ul>{state.preview.blockers.map(blocker=><li key={blocker.key+blocker.code}><span>{comparison.differences.find(d=>d.key===blocker.key)?.label||t(`teamConfiguration.layer.${blocker.layer}`)}</span> — {t(`teamConfiguration.restore.blocker.${blocker.code}`)}</li>)}</ul>:<>
      {!!state.preview.employees.some(e=>e.pause)&&<p>{t('teamConfiguration.restore.pause',{employees:state.preview.employees.filter(e=>e.pause).map(e=>employeeName(e.roleId)).join(' / ')})}</p>}
      <label className={css.confirm}><input type="checkbox" checked={state.confirmed} disabled={state.busy} onChange={event=>patch({confirmed:event.target.checked})}/><span>{t('teamConfiguration.restore.confirm')}</span></label>
@@ -44,5 +46,22 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
    </>}
   </>}
   {state.busy&&<p role="status">{t('teamConfiguration.restore.working')}</p>}
+ </section>
+}
+
+function BusinessRestoration({value}:{value:NonNullable<TeamConfigurationRestorePreview['businessConfiguration']>}){
+ const {t}=useI18n(),[open,setOpen]=useState(false),[limit,setLimit]=useState(20)
+ const display=(text:string|null)=>text===null?t('teamConfiguration.absent'):text.length>4096?text.slice(0,4096)+t('teamConfiguration.restore.valueTruncated'):text
+ return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.business')}>
+  <h5>{t('teamConfiguration.restore.business')}</h5>
+  <p>{t('teamConfiguration.restore.businessVersions',{current:value.currentVersion,target:value.targetVersion})}</p>
+  <BusinessTemplateUpgradeImpact impact={value.impact} pageSize={20}/>
+  <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.businessChanges')}</summary>
+   {open&&<>
+    {value.changes.truncated&&<p>{t('teamConfiguration.restore.changesTruncated')}</p>}
+    <ul className={css.changes}>{value.changes.rows.slice(0,limit).map(row=><li key={row.path}><strong>{row.path}</strong><div className={css.values}><section><h5>{t('teamConfiguration.current')}</h5><pre>{display(row.before)}</pre></section><section><h5>{t('teamConfiguration.target')}</h5><pre>{display(row.after)}</pre></section></div></li>)}</ul>
+    {limit<value.changes.rows.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}
+   </>}
+  </details>
  </section>
 }

@@ -16,3 +16,14 @@ export function restoreFixture(scope='SOC',pause=false){
  const receipt=(request:TeamConfigurationRestoreConfirm)=>{const body={ownerId,request,target,result:revision(3,target.snapshot,current.hash,request.requestId),base:{revisionHash:current.hash,snapshotHash:current.snapshotHash},pausedRoleIds:pause?[roleId]:[]};return readTeamConfigurationRestoreReceipt({...body,receiptHash:restoreHash(body)})}
  return {roleId,ownerId,target,current,comparison,preview,request,receipt}
 }
+
+export function restoreBusinessFixture(scope='SOC',blocked=false){
+ const f=restoreFixture(scope,true)
+ const revision=(value:typeof f.target,snapshot:TeamConfigurationComposition,parentHash:string|null)=>{const {hash:_,...body}=value;const next={...body,snapshot,snapshotHash:restoreHash(snapshot),parentHash};return readTeamConfigurationRevision({...next,hash:restoreHash(next)})}
+ const target=revision(f.target,{...f.target.snapshot,businessConfiguration:{version:1,hash:'a'.repeat(64)}},null),current=revision(f.current,{...f.current.snapshot,businessConfiguration:{version:2,hash:'b'.repeat(64)}},target.hash)
+ const {comparisonHash:_,...oldComparison}=f.comparison,body={...oldComparison,target,current:current.snapshot,currentRevisionHash:current.hash,...compareTeamConfiguration(current.snapshot,target.snapshot)},comparison={...body,comparisonHash:restoreHash(body)}
+ const businessConfiguration={currentVersion:2,targetVersion:1,dataRevision:'4',changes:{rows:[{path:'$.pages[0].title',before:'新版记录页',after:'原记录页'}],truncated:false},impact:{blocked,affectedRecords:blocked?1:0,fields:blocked?[{objectType:'ticket',field:'state',reason:'changed-rule',affectedRecords:1}]:[],newSourceRequirements:[]}}
+ const prepare={comparison,employees:f.preview.employees,businessConfiguration,blockers:blocked?[{layer:'business-configuration',key:'business-configuration:configuration',code:'business-data-incompatible'}]:[]},preview=readTeamConfigurationRestorePreview({...prepare,previewHash:restoreHash(prepare)}),request={...f.request,previewHash:preview.previewHash}
+ const receipt=(request:TeamConfigurationRestoreConfirm)=>{const old=f.receipt(request),result=revision(old.result,{...target.snapshot,businessConfiguration:{version:3,hash:'a'.repeat(64)}},current.hash),{receiptHash:_,...oldBody}=old,body={...oldBody,target,result,base:{revisionHash:current.hash,snapshotHash:current.snapshotHash}};return readTeamConfigurationRestoreReceipt({...body,receiptHash:restoreHash(body)})}
+ return {...f,target,current,comparison,preview,request,receipt}
+}

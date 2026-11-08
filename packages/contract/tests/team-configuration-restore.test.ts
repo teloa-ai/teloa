@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt} from '../src/team-configuration-restore.ts'
 import {compareTeamConfiguration} from '../src/team-configuration-comparison.ts'
-import {restoreFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+import {restoreFixture,restoreBusinessFixture,restoreId} from './fixtures/team-configuration-restore.ts'
 test('恢复请求仅绑定业务、历史修订、原请求与预览摘要，不接受调用方夹带授权或身份',()=>{
  const f=restoreFixture();assert.deepEqual(readTeamConfigurationRestoreConfirm(f.request),f.request)
  for(const patch of [{ownerId:'other'},{authorized:true},{version:0},{version:2147483648},{previewHash:'bad'},{requestId:'bad'}])assert.throws(()=>readTeamConfigurationRestoreConfirm({...f.request,...patch}))
@@ -22,4 +22,12 @@ test('恢复结果必须完整匹配历史定义并追加原请求修订，不�
  const f=restoreFixture('SOC',true),receipt=f.receipt(f.request);assert.deepEqual(readTeamConfigurationRestoreReceipt(receipt),receipt)
  for(const patch of [{ownerId:'other'},{result:f.current},{pausedRoleIds:[restoreId(9)]},{pausedRoleIds:[f.roleId,f.roleId]},{request:{...f.request,requestId:restoreId(11)}},{base:{...receipt.base,snapshotHash:'bad'}}])assert.throws(()=>readTeamConfigurationRestoreReceipt({...receipt,...patch}))
  assert.throws(()=>readTeamConfigurationRestoreReceipt({...receipt,result:{...receipt.result,snapshot:f.current.snapshot}}))
+})
+test('业务配置准备绑定比较中的版本和数据修订，差异与兼容报告严格校验，缺失检查不能假装可恢复',()=>{
+ const f=restoreBusinessFixture(),business=f.preview.businessConfiguration!;assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview);assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)),f.receipt(f.request))
+ const {businessConfiguration,...without}=f.preview;assert.throws(()=>readTeamConfigurationRestorePreview(without))
+ for(const patch of [{currentVersion:1},{targetVersion:2},{dataRevision:'-1'},{dataRevision:'01'},{dataRevision:'9223372036854775808'},{dataRevision:4},{changes:{rows:[...business.changes.rows,...business.changes.rows],truncated:false}},{changes:{rows:[],truncated:true}},{impact:{...business.impact,blocked:true,affectedRecords:1}},{impact:{...business.impact,newSourceRequirements:['source']}},{impact:{...business.impact,fields:[{objectType:'ticket',field:'',reason:'changed-source',affectedRecords:0}]}}])assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,businessConfiguration:{...business,...patch}}))
+ assert.throws(()=>readTeamConfigurationRestorePreview({...restoreFixture().preview,businessConfiguration:business}),'没有业务变化时不能夹带准备结果')
+ const blocked=restoreBusinessFixture('SOC',true);assert.deepEqual(readTeamConfigurationRestorePreview(blocked.preview),blocked.preview);assert.throws(()=>readTeamConfigurationRestorePreview({...blocked.preview,blockers:[]}))
+ assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,blockers:[{layer:'employee-definitions',key:'employee-definitions:'+f.roleId,code:'business-data-incompatible'}]}))
 })

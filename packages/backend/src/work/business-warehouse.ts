@@ -16,6 +16,10 @@ const pruneBatch=5000
 const day=86_400_000
 const invalidInput=(message:string)=>new WorkError('teloa/invalid-input',message)
 const corrupt=(message:string)=>new WorkError('teloa/storage-corrupt',message)
+/** 配额与配置恢复共用写入锁，涵盖无需定义读取的旧数据端口；配置/运行锁先于此锁。 */
+export async function lockBusinessSnapshotWrites(db:PoolClient,ownerId:string,scope:string):Promise<void>{
+ await db.query("select pg_advisory_xact_lock(hashtext('teloa.business-quota'),hashtext($1||chr(31)||$2))",[ownerId,scope])
+}
 
 /**
  * 四个函数都是 `immutable strict` 纯 SQL：转换失败一律 NULL，不让一行脏值拖垮整条看板查询。
@@ -96,7 +100,7 @@ export class BusinessWarehouseService{
  async assertQuota(db:PoolClient,ownerId:string,scope:string,incoming:number):Promise<void>{
   if(!Number.isSafeInteger(incoming)||incoming<0)throw invalidInput('本次新增的对象版本数不合法。')
   if(!incoming)return
-  await db.query("select pg_advisory_xact_lock(hashtext('teloa.business-quota'),hashtext($1||chr(31)||$2))",[ownerId,scope])
+  await lockBusinessSnapshotWrites(db,ownerId,scope)
   if(await this.scopeRowCount(db,ownerId,scope)+incoming>businessDashboardLimits.scopeRowQuota)throw invalidInput('范围对象版本数已达 500 000 上限，已拒绝新增；既有数据仍可查询。')
  }
 

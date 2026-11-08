@@ -10,7 +10,7 @@ import type {BusinessTemplateUpgradeImpact} from '@teloa/contract'
 import {assertBusinessConfigurationUniqueRecords} from './business-record-constraints.ts'
 
 export type BusinessConfigurationPreview={draftId:string;revision:number;candidateHash:string;baseVersion:number;dependencyHash:string;receipt:string;changes:{rows:BusinessDefinitionDiffRow[];truncated:boolean};issues:[];impact:BusinessTemplateUpgradeImpact}
-function changes(before:unknown,after:unknown):BusinessConfigurationPreview['changes']{
+export function businessConfigurationChanges(before:unknown,after:unknown):BusinessConfigurationPreview['changes']{
  const left=businessDefinitionPaths(before),right=businessDefinitionPaths(after),rows:BusinessDefinitionDiffRow[]=[]
  let truncated=false
  for(const path of [...new Set([...left.keys(),...right.keys()])].sort()){
@@ -48,7 +48,7 @@ export class BusinessConfigurationPreviewService{
    const before=current?{...current.manifest,definitions:current.leaves.map(leaf=>({kind:leaf.kind,definition:JSON.parse(leaf.body)}))}:undefined
    const impact=await inspectBusinessConfigurationRecordImpact(db,actor.ownerId,draft.candidate,current)
    const dependencyHash=businessConfigurationDependencyHash(current,await businessDataRevision(db,actor.ownerId,draft.scope))
-   const result:BusinessConfigurationPreview={draftId:draft.id,revision:draft.revision,candidateHash:draft.hash,baseVersion:draft.baseVersion,dependencyHash,receipt:issueBusinessConfigurationPreviewReceipt({ownerId:actor.ownerId,scope:draft.scope,draftId:draft.id,revision:draft.revision,candidateHash:draft.hash,baseVersion:draft.baseVersion,dependencyHash}),changes:changes(before,draft.candidate),issues:[],impact}
+   const result:BusinessConfigurationPreview={draftId:draft.id,revision:draft.revision,candidateHash:draft.hash,baseVersion:draft.baseVersion,dependencyHash,receipt:issueBusinessConfigurationPreviewReceipt({ownerId:actor.ownerId,scope:draft.scope,draftId:draft.id,revision:draft.revision,candidateHash:draft.hash,baseVersion:draft.baseVersion,dependencyHash}),changes:businessConfigurationChanges(before,draft.candidate),issues:[],impact}
    return result
  }
 }

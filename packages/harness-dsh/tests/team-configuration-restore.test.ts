@@ -4,7 +4,7 @@ import {WorkError} from '@teloa/contract'
 import type {WorkAccessLease} from '@teloa/backend'
 import {createTeamConfigurationRestoreHandler} from '../src/team-configuration-restore.ts'
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
-import {restoreFixture,restoreId} from '../../contract/tests/fixtures/team-configuration-restore.ts'
+import {restoreFixture,restoreBusinessFixture,restoreId} from '../../contract/tests/fixtures/team-configuration-restore.ts'
 test('恢复本人入口在服务前和返回前核对连接及业务，模型不能夹带许可字段',async()=>{
  const f=restoreFixture();let gets=0,reads=0,valid=true;const seal={assertCurrent(){if(!valid)throw new WorkError('teloa/forbidden','连接变化')}}
  const handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>{gets++;return {preview:async()=>{reads++;return f.preview},confirm:async()=>f.receipt(f.request)}})
@@ -26,4 +26,10 @@ test('宿主拒绝伪造预览及恢复回执，不把部分结果作为整次�
  const f=restoreFixture(),handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>({...f.preview,previewHash:'0'.repeat(64)}),confirm:async()=>({...f.receipt(f.request),result:f.current})}))
  await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},{assertCurrent(){}}),{code:'teloa/invalid-host-response'})
  await assert.rejects(handler('team-configuration/restore/confirm',f.request,{assertCurrent(){}}),{code:'teloa/invalid-host-response'})
+})
+test('宿主完整传递业务兼容报告并核验其摘要，不能丢弃数据修订或篡改业务目标版本',async()=>{
+ const f=restoreBusinessFixture();let value=f.preview;const handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>value,confirm:async()=>f.receipt(f.request)})),seal={assertCurrent(){}}
+ assert.deepEqual(await handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),f.preview);assert.deepEqual(await handler('team-configuration/restore/confirm',f.request,seal),f.receipt(f.request))
+ value={...f.preview,businessConfiguration:{...f.preview.businessConfiguration!,dataRevision:'9'}};await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),{code:'teloa/invalid-host-response'})
+ value={...f.preview,businessConfiguration:{...f.preview.businessConfiguration!,targetVersion:4}};await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),{code:'teloa/invalid-host-response'})
 })
