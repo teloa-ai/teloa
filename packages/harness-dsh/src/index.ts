@@ -1,6 +1,6 @@
 import {createKnowledgeAdoptionHandler,knowledgeAdoptionOwnerEndpoints} from './knowledge-adoptions.ts'
 import {createTeamConfigurationRestoreHandler,teamConfigurationRestoreOwnerEndpoints} from './team-configuration-restore.ts'
-import {TeamConfigurationRestoreService,TeamBusinessConfigurationRestore} from '@teloa/backend'
+import {TeamConfigurationRestoreService,TeamBusinessConfigurationRestore,TeamApplicationConfigurationRestore} from '@teloa/backend'
 import {PlanCatchupService,PlanOccurrenceService as CatchupOccurrences} from '@teloa/backend'
 import {createPlanCatchupHandler,planCatchupOwnerEndpoints} from './plan-catchup.ts'
 import {ApplicationManagementService} from '@teloa/backend'
@@ -1908,7 +1908,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const teamConfigurationRestoreHandler=createTeamConfigurationRestoreHandler(owner,businessScopeIds,async seal=>{
    const {pool,identity,plans}=await autoDreamPlans(),beforeCommit=async()=>seal.assertCurrent()
    const {store,definitions}=await businessDefinitionServices()
-   return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}},new TeamBusinessConfigurationRestore(store,definitions,identity),await skillAdoptionService(),new TeamKnowledgeConfigurationRestore((await resources.database()).employeeKnowledge,identity),new KnowledgeAdoptionService(pool,(await resources.database()).service,identity))
+   return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}},new TeamBusinessConfigurationRestore(store,definitions,identity),await skillAdoptionService(),new TeamKnowledgeConfigurationRestore((await resources.database()).employeeKnowledge,identity),new KnowledgeAdoptionService(pool,(await resources.database()).service,identity),new TeamApplicationConfigurationRestore(new MarketContentStore(pool,identity)))
   })
   const roleHandler=createRoleHandler(owner,async beforeCommit=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit)},async ids=>(await resources.database()).service.checkFullTextBudget(await resources.human(),ids,'role'))
   // 群聊提交前密钥闸（规格 §6）：只拒不改，检测出错按拒收；消息不落库、不派发。缺凭据提供方只跳过已存值比对。

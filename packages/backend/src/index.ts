@@ -22,6 +22,7 @@ export {RetrievalIndexService,RetrievalVectorCache,initializeRetrievalIndex,retr
 export {ConversationKnowledgeService} from './work/conversation-knowledge.ts'
 
 export { RoleService,initializeRoles,readStoredRole } from './work/roles.ts'
+export {TeamApplicationConfigurationRestore} from './work/team-configuration-application-restore.ts'
 export {fixedRoleConfiguration,compatibleRoleVersion,roleAuthorizationVersion,roleAuthorizationBoundary} from './work/role-configuration-revisions.ts'
 export {ensureAutoDreamPlan,pauseAutoDreamPlan,readAutoDreamSetting,autoDreamRequestId,AUTO_DREAM_DEFAULT_TRIGGER,AUTO_DREAM_PLAN_TITLE,AUTO_DREAM_PLAN_GOAL,AUTO_DREAM_PLAN_DATA_SCOPE,AUTO_DREAM_PLAN_DELIVERY,type AutoDreamPorts} from './work/auto-dream-plans.ts'
 export { CollaborationService,initializeCollaboration } from './work/collaboration.ts'

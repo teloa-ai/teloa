@@ -2,7 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt} from '../src/team-configuration-restore.ts'
 import {compareTeamConfiguration} from '../src/team-configuration-comparison.ts'
-import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreKnowledgeFixture,restorePackageKnowledgeFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreKnowledgeFixture,restorePackageKnowledgeFixture,restoreApplicationsFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+test('应用恢复准备准确覆盖连接与默认选择，缺失员工影响、跨目标或夹带授权均拒绝',()=>{
+ const f=restoreApplicationsFixture(2),plan=f.preview.applicationConfiguration!;assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
+ const {applicationConfiguration:_,...missing}=f.preview;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
+ for(const mutate of [(p:any)=>p.keys.pop(),(p:any)=>p.keys.push(p.keys[0]),(p:any)=>p.defaults[0].after=restoreId(900),(p:any)=>p.defaults.pop(),(p:any)=>p.employees.pop(),(p:any)=>p.employees[0].pause=false,(p:any)=>p.connections[0].version=0,(p:any)=>p.credentialId=restoreId(900)]){
+  const copy=structuredClone(plan);mutate(copy);assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,applicationConfiguration:copy}))
+ }
+ assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)).target,f.target)
+})
 test('包知识恢复逐项闭合到当前和历史资源，员工层单独恢复，不接受遗漏或夹带员工跟随',()=>{
  const f=restorePackageKnowledgeFixture(2),plans=f.preview.packageKnowledgeAdoptions!;assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
  const {packageKnowledgeAdoptions:_,...missing}=f.preview;assert.throws(()=>readTeamConfigurationRestorePreview(missing))

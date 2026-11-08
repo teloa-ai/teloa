@@ -9,15 +9,16 @@ import {readBusinessTemplateUpgradeImpact,type BusinessTemplateUpgradeImpact} fr
 import {readSkillAdoptionPreview,skillAdoptionKey,type SkillAdoptionPreview} from './skill-adoptions.ts'
 import {readBusinessSyncBaselinePlan,type BusinessSyncBaselinePlan} from './business-sync-baseline.ts'
 import {readKnowledgeAdoptionPreview,knowledgeAdoptionKey,type KnowledgeAdoptionPreview} from './knowledge-adoptions.ts'
+import {readTeamConfigurationRestoreApplications,type TeamConfigurationRestoreApplications} from './team-configuration-application-restore.ts'
 
 export type TeamConfigurationRestoreRequest={scope:string;version:number}
 export type TeamConfigurationRestoreConfirm=TeamConfigurationRestoreRequest&{requestId:string;previewHash:string}
-export const teamConfigurationRestoreBlockerCodes=['unrecorded-layer','unsupported-change','shared-employee','employee-unavailable','employee-work-outstanding','employee-dependency-unavailable','business-unavailable','business-data-incompatible','business-dependency-unavailable','business-source-change','skill-unavailable','skill-dependency-unavailable','knowledge-unavailable'] as const
+export const teamConfigurationRestoreBlockerCodes=['unrecorded-layer','unsupported-change','shared-employee','employee-unavailable','employee-work-outstanding','employee-dependency-unavailable','business-unavailable','business-data-incompatible','business-dependency-unavailable','business-source-change','skill-unavailable','skill-dependency-unavailable','knowledge-unavailable','application-unavailable','application-shared-connection','application-work-outstanding'] as const
 export type TeamConfigurationRestoreBlocker={layer:TeamConfigurationLayer;key:string;code:typeof teamConfigurationRestoreBlockerCodes[number]}
 export type TeamConfigurationRestoreEmployee={roleId:string;version:number;state:'active'|'paused'|'retired';pause:boolean}
 export type TeamConfigurationRestoreBusiness={currentVersion:number;targetVersion:number;dataRevision:string;changes:BusinessConfigurationPreviewResponse['changes'];impact:BusinessTemplateUpgradeImpact;synchronization?:BusinessSyncBaselinePlan}
 export type TeamConfigurationRestoreKnowledge={roleId:string;originResourceId:string;resourceId:string;revision:number;available:boolean;stateHash:string}
-export type TeamConfigurationRestorePreview={comparison:TeamConfigurationComparison;employees:TeamConfigurationRestoreEmployee[];businessConfiguration?:TeamConfigurationRestoreBusiness;skillAdoptions?:SkillAdoptionPreview[];knowledgeSelections?:TeamConfigurationRestoreKnowledge[];packageKnowledgeAdoptions?:KnowledgeAdoptionPreview[];blockers:TeamConfigurationRestoreBlocker[];previewHash:string}
+export type TeamConfigurationRestorePreview={comparison:TeamConfigurationComparison;employees:TeamConfigurationRestoreEmployee[];businessConfiguration?:TeamConfigurationRestoreBusiness;skillAdoptions?:SkillAdoptionPreview[];knowledgeSelections?:TeamConfigurationRestoreKnowledge[];packageKnowledgeAdoptions?:KnowledgeAdoptionPreview[];applicationConfiguration?:TeamConfigurationRestoreApplications;blockers:TeamConfigurationRestoreBlocker[];previewHash:string}
 export type TeamConfigurationRestoreReceipt={ownerId:string;request:TeamConfigurationRestoreConfirm;target:TeamConfigurationRevision;result:TeamConfigurationRevision;base:{revisionHash:string|null;snapshotHash:string};pausedRoleIds:string[];receiptHash:string}
 const bad=()=>new WorkError('teloa/invalid-input','团队配置恢复记录不完整。')
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
@@ -27,7 +28,7 @@ function exact(v:unknown,keys:readonly string[],optional:readonly string[]=[]){i
 export function readTeamConfigurationRestoreRequest(value:unknown):TeamConfigurationRestoreRequest{const row=exact(value,['scope','version']);if(!isBusinessScopeKey(row.scope)||!positive(row.version))throw bad();return {scope:row.scope,version:row.version}}
 export function readTeamConfigurationRestoreConfirm(value:unknown):TeamConfigurationRestoreConfirm{const row=exact(value,['scope','version','requestId','previewHash']),request=readTeamConfigurationRestoreRequest({scope:row.scope,version:row.version});if(!uuid(row.requestId)||!hash(row.previewHash))throw bad();return {...request,requestId:row.requestId,previewHash:row.previewHash}}
 export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigurationRestorePreview{
- const row=exact(value,['comparison','employees','blockers','previewHash'],['businessConfiguration','skillAdoptions','knowledgeSelections','packageKnowledgeAdoptions']),comparison=readTeamConfigurationComparison(row.comparison)
+ const row=exact(value,['comparison','employees','blockers','previewHash'],['businessConfiguration','skillAdoptions','knowledgeSelections','packageKnowledgeAdoptions','applicationConfiguration']),comparison=readTeamConfigurationComparison(row.comparison)
  if(!hash(row.previewHash)||!Array.isArray(row.employees)||row.employees.length>10000||!Array.isArray(row.blockers)||row.blockers.length>100000)throw bad()
  const changedEmployees=new Set(comparison.differences.filter(d=>d.layer==='employee-definitions').map(d=>d.key.slice('employee-definitions:'.length)))
  const employees=row.employees.map(value=>{const item=exact(value,['roleId','version','state','pause']);if(!uuid(item.roleId)||!positive(item.version)||!['active','paused','retired'].includes(String(item.state))||typeof item.pause!=='boolean'||item.pause&&item.state!=='active'||!changedEmployees.has(item.roleId))throw bad();return item as TeamConfigurationRestoreEmployee})
@@ -81,11 +82,12 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
    preparedKnowledge.add(key);return item as TeamConfigurationRestoreKnowledge
   })
  }
- if(blockers.some(b=>b.code.startsWith('business-')&&b.layer!=='business-configuration'||b.code.startsWith('employee-')&&b.layer!=='employee-definitions'||b.code.startsWith('skill-')&&b.layer!=='skill-adoptions'||b.code.startsWith('knowledge-')&&b.layer!=='knowledge-adoptions'))throw bad()
+ const applicationConfiguration=row.applicationConfiguration===undefined?undefined:readTeamConfigurationRestoreApplications(row.applicationConfiguration,comparison)
+ if(blockers.some(b=>b.code.startsWith('business-')&&b.layer!=='business-configuration'||b.code.startsWith('employee-')&&b.layer!=='employee-definitions'||b.code.startsWith('skill-')&&b.layer!=='skill-adoptions'||b.code.startsWith('knowledge-')&&b.layer!=='knowledge-adoptions'||b.code.startsWith('application-')&&b.layer!=='application-connections'))throw bad()
  for(const roleId of changedEmployees)if(!employees.some(e=>e.roleId===roleId)&&!blockers.some(b=>b.key==='employee-definitions:'+roleId))throw bad()
  // 已接通的写口必须提供完整准备结果；其它变化仍然阻止整个恢复。
- for(const difference of comparison.differences)if(!(difference.action==='replace'&&(difference.layer==='employee-definitions'||difference.layer==='business-configuration'&&businessConfiguration||difference.layer==='skill-adoptions'&&preparedSkills.has(difference.key)||difference.layer==='knowledge-adoptions'&&preparedKnowledge.has(difference.key)))&&!blockers.some(b=>b.key===difference.key))throw bad()
- return {comparison,employees,...businessConfiguration?{businessConfiguration}:{},...skillAdoptions?{skillAdoptions}:{},...knowledgeSelections?{knowledgeSelections}:{},...packageKnowledgeAdoptions?{packageKnowledgeAdoptions}:{},blockers,previewHash:row.previewHash}
+ for(const difference of comparison.differences)if(!(difference.action==='replace'&&(difference.layer==='employee-definitions'||difference.layer==='business-configuration'&&businessConfiguration||difference.layer==='skill-adoptions'&&preparedSkills.has(difference.key)||difference.layer==='knowledge-adoptions'&&preparedKnowledge.has(difference.key)||difference.layer==='application-connections'&&applicationConfiguration?.keys.includes(difference.key)))&&!blockers.some(b=>b.key===difference.key))throw bad()
+ return {comparison,employees,...businessConfiguration?{businessConfiguration}:{},...skillAdoptions?{skillAdoptions}:{},...knowledgeSelections?{knowledgeSelections}:{},...packageKnowledgeAdoptions?{packageKnowledgeAdoptions}:{},...applicationConfiguration?{applicationConfiguration}:{},blockers,previewHash:row.previewHash}
 }
 export function readTeamConfigurationRestoreReceipt(value:unknown):TeamConfigurationRestoreReceipt{
  const row=exact(value,['ownerId','request','target','result','base','pausedRoleIds','receiptHash']),request=readTeamConfigurationRestoreConfirm(row.request),target=readTeamConfigurationRevision(row.target),result=readTeamConfigurationRevision(row.result),base=exact(row.base,['revisionHash','snapshotHash'])

@@ -94,6 +94,15 @@ const rows=[
  ["restore.packageKnowledgeBoundary", "恢复 {count} 项包内知识采用。员工资料按所选团队历史一并核对，当前撤回状态保持不变。", "還原 {count} 項套件內知識採用。員工資料依所選團隊歷史一併核對，目前撤回狀態保持不變。", "Restore {count} package knowledge adoptions. Employee materials are checked against the selected team history. Current withdrawals remain in effect."],
  ['adoption.loading','正在读取知识版本…','正在讀取知識版本…','Loading knowledge versions…'],
  ['adoption.refresh','刷新知识版本','重新整理知識版本','Refresh knowledge versions'],
+ ['restore.applications','应用连接与默认选择','應用程式連線與預設選擇','Application connections and defaults'],
+ ['restore.applicationBoundary','恢复连接配置及默认选择。当前密钥、身份绑定、操作权限和停用状态保留；配置恢复后仍须核对运行条件。','還原連線設定及預設選擇。目前金鑰、身分綁定、操作權限和停用狀態保留；設定還原後仍須核對執行條件。','Restore connection settings and defaults. Current keys, account bindings, permissions, and disabled states remain in effect. Check that everything is ready before starting work.'],
+ ['restore.applicationPending','配置可以恢复，但此默认连接的账号、连接或操作权限仍需配置。','設定可以還原，但此預設連線的帳號、連線或操作權限仍需設定。','The configuration can be restored, but this default connection still needs an account, connection, or permission setup.'],
+ ['restore.applicationChanges','查看连接变化（{count}）','查看連線變更（{count}）','View connection changes ({count})'],
+ ['restore.connectionName','连接名称','連線名稱','Connection name'],
+ ['restore.noDefault','未设默认连接','未設預設連線','No default connection'],
+ ['restore.blocker.application-unavailable','关联员工或连接当前不能恢复，请先核对使用范围与状态。','關聯員工或連線目前無法還原，請先核對使用範圍與狀態。','An employee or connection cannot be restored. Check its scope and current state.'],
+ ['restore.blocker.application-shared-connection','此连接还有其他团队或身份使用，不能只随当前团队改写共享配置。','此連線仍有其他團隊或身分使用，不能僅隨目前團隊改寫共用設定。','Other teams or identities use this connection. Its shared configuration cannot be changed by restoring only this team.'],
+ ['restore.blocker.application-work-outstanding','受影响员工仍有未收口的任务、计划或委托，请先处理这些工作。','受影響員工仍有未結束的任務、計畫或委託，請先處理這些工作。','An affected employee still has outstanding tasks, plans, or delegations. Resolve them first.'],
 ] as const
 export type TeamConfigurationMessageKey=`teamConfiguration.${typeof rows[number][0]}`
 export const TEAM_CONFIGURATION_MESSAGE_KEYS=rows.map(row=>`teamConfiguration.${row[0]}` as TeamConfigurationMessageKey)

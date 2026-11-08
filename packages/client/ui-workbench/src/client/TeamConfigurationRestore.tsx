@@ -23,13 +23,14 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
   try{const receipt=recover?await api.recover(scope,version):await api.confirm(state.preview!);if(active.current===origin){patch({receipt,preview:undefined,confirmed:false});changed()}}
   catch(error){patch({error:localizeWorkError(locale,error),confirmed:false})}finally{if(active.current===origin){inFlight.current=false;patch({busy:false})}}
  }
- const mine=pending?.scope===scope&&pending.version===version,blocked=!!state.preview?.blockers.length
+ const mine=pending?.scope===scope&&pending.version===version,blocked=!!state.preview?.blockers.length,pauses=[...new Set([...(state.preview?.employees??[]),...(state.preview?.applicationConfiguration?.employees??[])].filter(e=>e.pause).map(e=>e.roleId))]
  const employeeName=(roleId:string)=>'employees'in comparison.target.snapshot?comparison.target.snapshot.employees.find(e=>e.roleId===roleId)?.definition.name??roleId:roleId
  return <section className={css.restore} aria-label={t('teamConfiguration.restore.title')}>
   <h4>{t('teamConfiguration.restore.title')}</h4>
   {state.error&&<p role="alert">{state.error}</p>}
   {recoveryError&&<p role="alert">{t('teamConfiguration.restore.localError')}</p>}
   {state.receipt&&<p role="status">{t('teamConfiguration.restore.applied',{version:state.receipt.result.version})}</p>}
+  {state.receipt&&comparison.differences.some(d=>d.layer==='application-connections')&&<p>{t('teamConfiguration.restore.applicationBoundary')}</p>}
   {(pending||recoveryError)?<>
    <p>{pending?t('teamConfiguration.restore.pending',{scope:pending.scope,version:pending.version}):t('teamConfiguration.restore.discardNote')}</p>
    {mine&&<button type="button" disabled={state.busy} onClick={()=>void apply(true)}>{t('teamConfiguration.restore.recover')}</button>}
@@ -40,16 +41,31 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
     <p>{t('teamConfiguration.restore.boundary')}</p>
     {state.preview.skillAdoptions&&<SkillRestoration key={state.preview.previewHash+':skills'} value={state.preview.skillAdoptions}/>}
     {state.preview.packageKnowledgeAdoptions&&<PackageKnowledgeRestoration key={state.preview.previewHash+':package-knowledge'} value={state.preview.packageKnowledgeAdoptions}/>}
+    {state.preview.applicationConfiguration&&<ApplicationRestoration key={state.preview.previewHash+':applications'} value={state.preview.applicationConfiguration} comparison={comparison}/>}
     {state.preview.knowledgeSelections&&<KnowledgeRestoration key={state.preview.previewHash+':knowledge'} value={state.preview.knowledgeSelections} comparison={comparison}/>}
     {state.preview.businessConfiguration&&<BusinessRestoration key={state.preview.previewHash} value={state.preview.businessConfiguration}/>}
     {blocked?<ul>{state.preview.blockers.map(blocker=><li key={blocker.key+blocker.code}><span>{comparison.differences.find(d=>d.key===blocker.key)?.label||t(`teamConfiguration.layer.${blocker.layer}`)}</span> — {t(`teamConfiguration.restore.blocker.${blocker.code}`)}</li>)}</ul>:<>
-     {!!state.preview.employees.some(e=>e.pause)&&<p>{t('teamConfiguration.restore.pause',{employees:state.preview.employees.filter(e=>e.pause).map(e=>employeeName(e.roleId)).join(' / ')})}</p>}
+     {!!pauses.length&&<p>{t('teamConfiguration.restore.pause',{employees:pauses.map(employeeName).join(' / ')})}</p>}
      <label className={css.confirm}><input type="checkbox" checked={state.confirmed} disabled={state.busy} onChange={event=>patch({confirmed:event.target.checked})}/><span>{t('teamConfiguration.restore.confirm')}</span></label>
      <button type="button" disabled={state.busy||!state.confirmed} onClick={()=>void apply()}>{t('teamConfiguration.restore.apply')}</button>
     </>}
    </>}
   </>}
   {state.busy&&<p role="status">{t('teamConfiguration.restore.working')}</p>}
+ </section>
+}
+
+function ApplicationRestoration({value,comparison}:{value:NonNullable<TeamConfigurationRestorePreview['applicationConfiguration']>;comparison:TeamConfigurationComparison}){
+ const {t}=useI18n(),[open,setOpen]=useState(false),[limit,setLimit]=useState(20)
+ const rows=useMemo(()=>{
+  if(!('applications'in comparison.current)||!('applications'in comparison.target.snapshot))return []
+  const before=new Map(comparison.current.applications.connections.map(c=>[c.id,c.name])),after=new Map(comparison.target.snapshot.applications.connections.map(c=>[c.id,c.name])),employees=new Map(comparison.target.snapshot.employees.map(e=>[e.roleId,e.definition.name])),titles=new Map([...comparison.current.applications.connections,...comparison.target.snapshot.applications.connections].map(c=>[c.id,c.definition.title]))
+  return [...value.connections.map(c=>({key:'connection:'+c.id,title:t('teamConfiguration.restore.connectionName'),before:before.get(c.id),after:after.get(c.id),ready:true})),...value.defaults.map(d=>({key:d.roleId+':'+d.application,title:employees.get(d.roleId)+' · '+titles.get((d.after??d.before)!),before:d.before?before.get(d.before):t('teamConfiguration.restore.noDefault'),after:d.after?after.get(d.after):t('teamConfiguration.restore.noDefault'),ready:d.ready}))]
+ },[value,comparison,t])
+ return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.applications')}>
+  <h5>{t('teamConfiguration.restore.applications')}</h5><p>{t('teamConfiguration.restore.applicationBoundary')}</p>
+  {value.defaults.some(d=>!d.ready)&&<p role="status">{t('teamConfiguration.restore.applicationPending')}</p>}
+  <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.applicationChanges',{count:rows.length})}</summary>{open&&<><ul className={css.changes}>{rows.slice(0,limit).map(row=><li key={row.key}><strong>{row.title}</strong><p>{row.before} → {row.after}</p>{!row.ready&&<p>{t('teamConfiguration.restore.applicationPending')}</p>}</li>)}</ul>{limit<rows.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}</details>
  </section>
 }
 

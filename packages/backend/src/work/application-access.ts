@@ -6,11 +6,12 @@ import {WorkError,applicationBaseUrl,applicationFields,applicationId,application
 import {readMarketApplicationResource,type MarketContentStore} from '../market/content-store.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
 import {readApplicationMcpCatalog,readApplicationMcpTool,type ApplicationMcpTool,type ApplicationMcpCatalog,type ApplicationMcpToolDefinition} from '@teloa/contract'
-import {applicationMcpCatalog,applicationMcpContext,applicationMcpContextMatches,applicationMcpGrantedTool,nextApplicationMcpTools,type ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
+import {applicationMcpCatalog,applicationMcpContext,applicationMcpContextMatches,applicationMcpGrantedTool,applicationMcpHash,nextApplicationMcpTools,type ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {applicationRestrictedHttpOperation,readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
 import {applicationSkillName,applicationSkillHttpOrigin,applicationSkillHttpSecret,applicationSkillHttpMappingMatches,applicationSkillHttpScopeUsable,readApplicationSkillHttpSource,readApplicationSkillHttpMapping,type ApplicationSkillHttpSource,type ApplicationSkillHttpMapping} from '@teloa/contract'
 import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {applicationConfigurationRoleIds} from './team-configuration-applications.ts'
+import {nextApplicationDefaultVersion} from './application-defaults.ts'
 export type {ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 
 type Db=Pick<PoolClient,'query'>
@@ -63,6 +64,7 @@ export async function initializeApplicationAccess(pool:Pool):Promise<void>{await
  create table if not exists teloa_application_credentials(owner_id text not null,id uuid not null,version integer not null check(version>0),connection_id uuid not null,value jsonb not null,primary key(owner_id,id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
  create table if not exists teloa_application_bindings(owner_id text not null,id uuid not null,version integer not null check(version>0),subject_key text not null,connection_id uuid not null,value jsonb not null,primary key(owner_id,id),unique(owner_id,subject_key,connection_id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
  create table if not exists teloa_application_defaults(owner_id text not null,subject_key text not null,application text not null,value jsonb not null,primary key(owner_id,subject_key,application));
+ create table if not exists teloa_application_default_versions(owner_id text not null,subject_key text not null,application text not null,version integer not null check(version>0),primary key(owner_id,subject_key,application));
  create table if not exists teloa_application_owner_permissions(owner_id text primary key,version integer not null check(version>0),value jsonb not null);
  create table if not exists teloa_application_changes(owner_id text not null,request_id uuid not null,spec_hash text not null,result jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
  create table if not exists teloa_application_management_changes(owner_id text not null,request_id uuid not null,scope text not null,role_id uuid not null,connection_id uuid not null,operation text not null,spec_hash text not null,source jsonb not null,result jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
@@ -119,7 +121,19 @@ function validateHttpGrant(c:ApplicationConnection,grant:ApplicationOperationGra
 export function applicationExecutionSupported(c:ApplicationConnection):boolean{return (c.definition.capabilities.kind==='http'||c.definition.capabilities.transport==='http')&&['none','bearer','basic','api-key'].includes(c.definition.authentication.kind)}
 const executionIdentity=(c:ApplicationConnection,i:{binding:ApplicationBinding;credential:StoredCredential|null}):ApplicationExecutionIdentity=>({connection:c,binding:i.binding,credential:i.credential?.credential??null,materialId:i.credential?.materialId??null})
 export async function validateApplicationGrants(db:Db,owner:string,subject:ApplicationSubject,rules:readonly TaskToolArgumentRule[]):Promise<void>{
- for(const grant of applicationOperationGrants(rules)){const c=await connection(db,owner,grant.connectionId,true);if(!applicationExecutionSupported(c)||applicationKey(c.definition)!==grant.application)throw unavailable();const identity=executionIdentity(c,await currentIdentity(db,owner,subject,c,true));if(c.definition.capabilities.kind==='http')validateHttpGrant(c,grant);else{if(grant.httpScope!==undefined)throw forbidden();applicationMcpGrantedTool(await applicationMcpCatalog(db,owner,identity),grant)}}
+ for(const grant of applicationOperationGrants(rules)){const c=await connection(db,owner,grant.connectionId,true);if(!applicationExecutionSupported(c)||applicationKey(c.definition)!==grant.application)throw unavailable();const identity=executionIdentity(c,await currentIdentity(db,owner,subject,c,true));assertApplicationGrantFacts(c,subject,identity.binding,identity.credential,[grant],c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,identity):null)}
+}
+/** 批量恢复和单项配置共用同一能力检查；只需要元数据，不访问凭据材料或外部服务。 */
+export function assertApplicationGrantFacts(c:ApplicationConnection,subject:ApplicationSubject,currentBinding:ApplicationBinding|undefined,currentCredential:ApplicationCredential|null,grants:readonly ApplicationOperationGrant[],catalog:ApplicationMcpCatalog|null):void{
+ if(!applicationExecutionSupported(c)||c.state!=='active'||!grants.length)throw unavailable()
+ if(!currentBinding||currentBinding.state!=='active')throw forbidden()
+ if(currentBinding.connectionId!==c.id||applicationSubjectKey(currentBinding.subject)!==applicationSubjectKey(subject))throw corrupt()
+ if(c.definition.authentication.kind==='none'){if(currentBinding.credentialId!==null||currentCredential!==null)throw corrupt()}
+ else if(!currentCredential||currentCredential.id!==currentBinding.credentialId||currentCredential.connectionId!==c.id||currentCredential.state!=='confirmed')throw unavailable()
+ const identity={connection:c,binding:currentBinding,credential:currentCredential,materialId:null}
+ if(catalog?.tools.some(tool=>tool.hash!==applicationMcpHash(tool)))throw corrupt()
+ if(catalog&&(catalog.state!=='ready'||!applicationMcpContextMatches(catalog,identity)))catalog=null
+ for(const grant of grants){if(grant.application!==applicationKey(c.definition)||grant.connectionId!==c.id)throw forbidden();if(c.definition.capabilities.kind==='http')validateHttpGrant(c,grant);else{if(grant.httpScope!==undefined)throw forbidden();applicationMcpGrantedTool(catalog,grant)}}
 }
 export async function applicationGrantCandidates(db:Db,owner:string,subject:ApplicationSubject,connectionId?:string):Promise<ApplicationOperationGrant[]>{
  if(!(await db.query("select to_regclass('teloa_application_connections') is not null present")).rows[0]?.present)return []
@@ -286,7 +300,7 @@ export class ApplicationAccessService{
    if(!grants.some((grant:ApplicationOperationGrant)=>grant.connectionId===connectionId&&grant.application===key))throw forbidden()
    const prior=(await db.query('select * from teloa_application_defaults where owner_id=$1 and subject_key=$2 and application=$3 for update',[owner,applicationSubjectKey(subject),key])).rows[0]
    if((prior?json(prior,readDefault).version:0)!==version)throw new WorkError('teloa/version-conflict','默认连接已变化，请重新读取。')
-   const value={subject,application:key,connectionId,version:version+1};await db.query('insert into teloa_application_defaults values($1,$2,$3,$4) on conflict(owner_id,subject_key,application) do update set value=excluded.value',[owner,applicationSubjectKey(subject),key,JSON.stringify(value)]);return value
+   const value={subject,application:key,connectionId,version:await nextApplicationDefaultVersion(db,owner,applicationSubjectKey(subject),key,version)};await db.query('insert into teloa_application_defaults values($1,$2,$3,$4) on conflict(owner_id,subject_key,application) do update set value=excluded.value',[owner,applicationSubjectKey(subject),key,JSON.stringify(value)]);return value
   },assertCurrent,undefined,transaction,this.employeeConfiguration(owner,subject,configurationChange))
  }
  async saveOwnerPermissions(owner:string,input:unknown,assertCurrent=()=>{}):Promise<{version:number;grants:ApplicationOperationGrant[]}>{

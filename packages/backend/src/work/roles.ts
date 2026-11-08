@@ -64,7 +64,7 @@ function editInput(owner:string,input:unknown){
  return {row,definition,expectedProfile:row.expectedProfile===undefined?undefined:readRoleProfile(row.expectedProfile)}
 }
 /** 调用者持有岗位排他锁；工作创建、领取及授权也先取该锁，不能在检查后插入旧版本工作。 */
-async function assertEmployeeWorkIdle(client:PoolClient,owner:string,role:DigitalRole,compatible=false):Promise<void>{
+export async function assertEmployeeWorkIdle(client:PoolClient,owner:string,role:DigitalRole,compatible=false):Promise<void>{
  const tables=['teloa_tasks','teloa_task_runs','teloa_plans','teloa_plan_occurrences','teloa_role_work_delegations']
  const present=new Set((await client.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[tables])).rows.map(row=>row.name as string))
  const busy=()=>new WorkError('teloa/conflict','请先完成或取消关联任务，等待运行及子工作收口；如有活动计划或执行委托，请先暂停后再保存员工资料。',{reason:'role-work-outstanding'})
