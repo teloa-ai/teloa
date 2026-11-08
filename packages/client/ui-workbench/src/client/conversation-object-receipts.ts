@@ -21,12 +21,13 @@ function knowledgeMetadata(value:unknown){
  if(version.knowledgeId!==item.id||version.ownerId!==item.ownerId||version.sourceId!==item.sourceId||version.sourceType!==item.sourceType||version.version!==item.currentVersion)return
  return {item,version}
 }
-export type ConversationSkillResult={schema:'teloa.skill-result/v1';sessionId:string;operation:'get'|'edit';skill:{id:string;nativeName:string;ownerId:string;installationId:string;contentId:string;title:string;description:string;version:string;state:'saved'|'enabled'|'disabled';availability:'enabled'|'disabled';selected:boolean;private:true};body:string;selection:{installationId:string;version:number};expectedBundleHash:string}
+export type ConversationSkillResult={schema:'teloa.skill-result/v1';sessionId:string;operation:'get'|'edit';skill:{id:string;nativeName:string;ownerId:string;installationId:string;contentId:string;title:string;description:string;version:string;state:'saved'|'enabled'|'disabled';availability:'enabled'|'disabled';selected:boolean;private:true};body:string;selection:{installationId:string;version:number};expectedBundleHash:string;business?:{scope:string;title:string;adopted:boolean;expectedAdoptionDigest:string;usages:number}}
 /** 只接受真实服务的本人技能快照；保存新版不等于已选定或启用。 */
 export function readConversationSkillResult(value:unknown):ConversationSkillResult{
  if(!record(value)||value.schema!=='teloa.skill-result/v1'||typeof value.sessionId!=='string'||!['get','edit'].includes(String(value.operation))||!record(value.skill)||!record(value.selection)||!uuid(value.selection.installationId)||!Number.isSafeInteger(value.selection.version)||Number(value.selection.version)<1||typeof value.expectedBundleHash!=='string'||!/^[a-f0-9]{64}$/.test(value.expectedBundleHash)||typeof value.body!=='string'||new TextEncoder().encode(value.body).length>2*1024*1024)throw Error('技能详情回包格式不正确。')
  const skill=value.skill
  if(skill.ownerId!==owner||!uuid(skill.installationId)||!uuid(skill.contentId)||typeof skill.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(skill.id)||typeof skill.nativeName!=='string'||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill.nativeName)||typeof skill.title!=='string'||!skill.title.trim()||typeof skill.description!=='string'||!skill.description.trim()||typeof skill.version!=='string'||!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(skill.version)||!['enabled','disabled'].includes(String(skill.availability))||typeof skill.selected!=='boolean'||skill.selected!==(value.selection.installationId===skill.installationId)||skill.state!==(skill.selected?skill.availability:'saved')||skill.private!==true)throw Error('技能详情的身份或状态不一致。')
+ if(value.business!==undefined){const b=value.business;if(!record(b)||Object.keys(b).sort().join(',')!=='adopted,expectedAdoptionDigest,scope,title,usages'||!isBusinessScopeKey(b.scope)||b.scope==='general'||typeof b.title!=='string'||!b.title.trim()||typeof b.expectedAdoptionDigest!=='string'||!/^[a-f0-9]{64}$/.test(b.expectedAdoptionDigest)||!Number.isSafeInteger(b.usages)||Number(b.usages)<0||Number(b.usages)>100||typeof b.adopted!=='boolean'||b.adopted!==(Number(b.usages)>0))throw Error('技能的业务采用状态不一致。')}
  return value as unknown as ConversationSkillResult
 }
 export type ConversationIndustrySkillDetail={kind:'industry';installation:SkillInstallationRecord&{source:Exclude<SkillInstallationRecord['source'],{kind:'atomic'}>};load:IndustryLoadRecord;availability:SkillAvailability;selection:{ownerId:string;nativeName:string;installationId:string;version:number;updatedAt:string};skill:{installationId:string;contentId:string;id:string;nativeName:string;title:string;description:string;version:string;state:'saved'|'enabled'|'disabled'}}
@@ -79,7 +80,7 @@ export function conversationObjectReceipt(value:unknown,sessionId?:string):Conve
   if(value.schema==='teloa.skill-result/v1'){
    const result=readConversationSkillResult(value),skill=result.skill
    if(!result.sessionId)return
-   return {kind:'skill',id:skill.installationId,title:skill.title,revision:skill.contentId+':'+skill.version+':'+skill.state}
+   return {kind:'skill',id:skill.installationId,title:skill.title,revision:skill.contentId+':'+skill.version+':'+skill.state+(result.business?':'+result.business.expectedAdoptionDigest:''),...(result.business?{scope:result.business.scope}:{})}
   }
   if(value.schema==='teloa.library-result/v1'){
    if(value.ownerId!==owner||typeof value.sessionId!=='string'||!value.sessionId||value.sourceSession!==value.sessionId)return

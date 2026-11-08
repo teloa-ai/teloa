@@ -11,7 +11,7 @@ export type SkillInstallationRecord={id:string;ownerId:string;source:SkillInstal
 export type SkillInstallUsage={loadId:string;itemInstanceId:string;installationId:string}
 export type SkillInstallObservation={installationId:string;scope:'default-workspace';state:'available'|'shadowed'|'missing'|'disabled';reason?:'different-source'|'content-changed';current:null|SkillInstallNative&{provider:string;source:string}}
 export type SkillInstallRequest={requestId:string;source:SkillInstallSourceInput;expectedBundleHash:string;expectedTrustHash?:string}
-export type SkillUninstallBlockerKind='selected'|'industry-usage'|'run-history'|'adoption-history'
+export type SkillUninstallBlockerKind='selected'|'industry-usage'|'run-history'|'adoption-history'|'edit-history'
 export type SkillUninstallInput={requestId:string;installationId:string;expectedVersion:number;expectedBundleHash:string;confirm:true}
 export type SkillUninstallReceipt={requestId:string;installationId:string;nativeName:string;bundleHash:string;removedAt:string}
 type Journal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
@@ -44,7 +44,7 @@ function uninstallReceipt(v:unknown,input:SkillUninstallInput):SkillUninstallRec
   return {requestId:r.requestId.toLowerCase(),installationId:r.installationId.toLowerCase(),nativeName:r.nativeName,bundleHash:r.bundleHash,removedAt:r.removedAt}
  }catch{throw Error('技能卸载回执格式不正确。')}
 }
-const uninstallBlockerKinds=new Set<SkillUninstallBlockerKind>(['selected','industry-usage','run-history','adoption-history'])
+const uninstallBlockerKinds=new Set<SkillUninstallBlockerKind>(['selected','industry-usage','run-history','adoption-history','edit-history'])
 /** 服务端 skill-in-use 冲突里的 blocker 只接受三种已知身份；未知回包不猜测、不伪造成功。 */
 export function skillUninstallBlockers(error:unknown):readonly SkillUninstallBlockerKind[]{
  if(!error||typeof error!=='object'||Array.isArray(error))return []

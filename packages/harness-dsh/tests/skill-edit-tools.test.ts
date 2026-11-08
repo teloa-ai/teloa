@@ -1,7 +1,8 @@
 import test,{before,after,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir,tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
+import {useLocalContainerRuntime} from '../../backend/tests/testcontainers-env.ts'
 import {join} from 'node:path'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
@@ -29,12 +30,13 @@ import {createSkillAvailabilityHandler} from '../src/skill-availability.ts'
 import {ManagedSkillFiles} from '../src/managed-skill-files.ts'
 import {inspectNativeSkillDirectory} from '../src/managed-skills-native.ts'
 import {createSkillEditHandler,registerSkillEditTools} from '../src/skill-edit-tools.ts'
+import {businessManagementFixture} from './business-management-fixture.ts'
 import {groupMessageSecretGate} from '../src/prompt-secret-gate.ts'
 
 const hostRequire=createRequire(import.meta.resolve('@deepseek-ai/dsh/package.json'))
 const {LocalFileSystem}=await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-fs-local')).href) as {LocalFileSystem:new(ctx:Context,config:{cwd:string})=>FileSystem}
 let container:StartedPostgreSqlContainer,pool:SkillInstallationService['pool'],databaseRoot:string
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').withDatabase('teloa').start();databaseRoot=await mkdtemp(join(tmpdir(),'teloa-skill-edit-db-'));const {writeFile}=await import('node:fs/promises'),config=join(databaseRoot,'database.json');await writeFile(config,JSON.stringify({connectionString:container.getConnectionUri()}),{mode:0o600});pool=(await openResourceDatabase(config,{id:randomUUID,now:()=>new Date().toISOString()})).pool;await initializeMarketContents(pool);await initializeSkillInstallations(pool)},{timeout:180_000})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').withDatabase('teloa').start();databaseRoot=await mkdtemp(join(tmpdir(),'teloa-skill-edit-db-'));const {writeFile}=await import('node:fs/promises'),config=join(databaseRoot,'database.json');await writeFile(config,JSON.stringify({connectionString:container.getConnectionUri()}),{mode:0o600});pool=(await openResourceDatabase(config,{id:randomUUID,now:()=>new Date().toISOString()})).pool;await initializeMarketContents(pool);await initializeSkillInstallations(pool)},{timeout:180_000})
 after(async()=>{await pool?.end();await container?.stop();if(databaseRoot)await rm(databaseRoot,{recursive:true,force:true})})
 async function fixture(t:TestContext,modelDependencies?:{catalogId:string;version:string;usage:'speech-to-text';required:boolean}[]){
  const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()},ctx=new Context(),root=await realpath(await mkdtemp(join(tmpdir(),'teloa-skill-edit-')))
@@ -77,8 +79,8 @@ test('停用原技能后编辑只保存修订，原停用和选定版本保持',
 test('自然语言工具 pin 原生审核等待前指令，带附件可用；更换指令不提交原编辑',async t=>{
  const e=await fixture(t),ctx=e.ctx;await ctx.plugin(LlmRuntime);await ctx.plugin(SystemPrompt);await ctx.plugin(ToolRuntime);await ctx.plugin(SessionStore);await ctx.plugin(SessionProjectionRegistry);await ctx.plugin(AgentRegistry);await ctx.plugin(AgentLoop,{agents:[]})
  const {agent}=await ctx.agents.create({sessionId:SessionId('skill-edit-session'),agentOptions:{provider:'test',model:'test'}});agent.session.append('turn/start',{turn:1});agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId:'request'},content:[{type:'text',text:'修改刚才的流程'},{type:'image',attachment:{id:'untrusted'}}] as any}),{surfaceOp:'append'})
- registerSkillEditTools(ctx,{owner:e.owner,conversation:async sessionId=>({ownerId:e.owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,handler:e.handler,admitText:e.ports.admitText})
- const {requestId:_,...args}=e.input,call=(name:string,input:Record<string,unknown>,id:string)=>ctx.tools.execute({agent,name,arguments:input,callId:ToolCallId(id),signal:AbortSignal.timeout(5000)})
+ registerSkillEditTools(ctx,{owner:e.owner,conversation:async sessionId=>({ownerId:e.owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,businessAuthorization:businessManagementFixture(e.owner),handler:async(endpoint,payload,signal,m)=>{await m.assertCurrent();const row={...(payload as any)};if(endpoint.endsWith('/save')){delete row.expectedAdoptionDigest;row.expectedSelectionVersion=e.read.selection.version}return e.handler(endpoint,row,signal,m.assertCurrent)},admitText:e.ports.admitText})
+ const {requestId:_,expectedSelectionVersion:__,...fields}=e.input,args={...fields,expectedAdoptionDigest:'a'.repeat(64)},call=(name:string,input:Record<string,unknown>,id:string)=>ctx.tools.execute({agent,name,arguments:input,callId:ToolCallId(id),signal:AbortSignal.timeout(5000)})
  const read=await call('teloa_skill_get',{installationId:e.id},'read');assert.equal(read.isError,false)
  let entered!:()=>void,release!:()=>void;const waiting=new Promise<void>(resolve=>{entered=resolve}),finished=new Promise<void>(resolve=>{release=resolve});const stop=ctx.on('tools/pre-execute',async(exec,next)=>{if(exec.name==='teloa_skill_edit'){entered();await finished}return next()})
  const pending=call('teloa_skill_edit',args,'old-edit');await waiting;agent.session.append('turn/start',{turn:2});agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId:'next'},content:[{type:'text',text:'先取消这次修改'}]}),{surfaceOp:'append'});release();assert.equal((await pending).isError,true);stop()

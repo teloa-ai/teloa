@@ -30,6 +30,10 @@ test('知识与本人技能回执须绑定 canonical 本人身份、摘要版本
  assert.equal(conversationObjectReceipt(library,'other'),undefined)
  const skill={schema:'teloa.skill-result/v1',sessionId:'source',operation:'edit',skill:{id:'source-review',nativeName:'source-review',ownerId:role.ownerId,installationId:role.id,contentId:version.sourceId,title:'资料核对',description:'检查来源',version:'1.2.0',state:'saved',availability:'enabled',selected:false,private:true},selection:{installationId:'33333333-3333-4333-8333-333333333333',version:1},expectedBundleHash:'a'.repeat(64),body:'# 核对'}
  assert.equal(conversationObjectReceipt(skill)?.id,role.id)
+ const business={scope:'SOC',title:'安全运营',adopted:true,expectedAdoptionDigest:'c'.repeat(64),usages:1}
+ assert.equal(conversationObjectReceipt({...skill,business})?.scope,'SOC')
+ assert.notEqual(conversationObjectReceipt({...skill,business})?.revision,conversationObjectReceipt({...skill,business:{...business,expectedAdoptionDigest:'d'.repeat(64)}})?.revision)
+ for(const change of [{scope:'general'},{usages:0},{adopted:'true'},{expectedAdoptionDigest:'bad'},{extra:true},{title:''}])assert.equal(conversationObjectReceipt({...skill,business:{...business,...change}}),undefined)
  for(const changed of [{ownerId:'other'},{installationId:'fake'},{private:false},{state:'applied'}])assert.equal(conversationObjectReceipt({...skill,skill:{...skill.skill,...changed}}),undefined)
  const pair=(name:string,value:unknown)=>[{event:{type:'tool/call',seq:1,data:{turn:1,name,callId:'new'}}},{event:{type:'tool/result',seq:2,data:{turn:1,message:{toolCallId:'new',content:[{type:'text',text:JSON.stringify(value)}]}}}}]
  assert.equal(conversationTurnObjectReceipts(pair('teloa_library_save',library),1,'source')[0]?.title,item.title)

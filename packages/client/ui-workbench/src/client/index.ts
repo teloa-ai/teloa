@@ -1193,7 +1193,8 @@ export async function apply(ctx: Context): Promise<void> {
       const load=await industryLoadApi.get(instance.loadId),item=load.items.find(row=>row.instanceId===instance.itemInstanceId)
       if(load.ownerId!==instance.ownerId||!item)throw Error('连接能力来源已不可用。')
       return {id:instance.id,ownerId:instance.ownerId,title:item.title,version:instance.revision,state:instance.state,description:load.templateTitle+' · '+instance.scope}
-     },resources:resourceApi,readSkill:async(installationId:string)=>{
+     },resources:resourceApi,readSkill:async(installationId:string,scope?:string)=>{
+      if(scope)return callWithReceipt('business-skill-edits/get',{installationId,scope})
       const installation=await skillInstallApi.get(installationId)
       if(installation.ownerId!=='local:teloa-owner')throw Error('技能安装不属于当前本人。')
       if(installation.source.kind!=='atomic'){

@@ -25,6 +25,8 @@ export const MARKET_PAGE_MESSAGE_ROWS = [
   ['market.skill.adoption.noHistory','还没有采用变更记录。','還沒有採用變更紀錄。','No adoption changes yet.'],
   ['market.skill.adoption.restore','预览恢复此前版本','預覽恢復先前版本','Preview restoring previous versions'],
   ['market.skill.adoption.discardBoundary','清除本机待核对记录不会撤销已完成的采用；重新预览会读取当前实际状态。','清除本機待核對紀錄不會撤銷已完成的採用；重新預覽會讀取目前實際狀態。','Clearing local recovery does not undo a completed adoption. A new preview reads the current state.'],
+  ['market.skill.danger.blocker.edit-history','该技能仍被业务修订记录引用。','該技能仍被業務修訂記錄引用。','The skill is referenced by business edit history.'],
+  ['market.skill.danger.next.edit-history','保留原版本和重试依据；暂时不用时可以停用。','保留原版本與重試依據；暫時不用時可以停用。','Keep the original and retry evidence. Disable the skill when no longer needed.'],
   ['market.skill.danger.blocker.adoption-history','该技能仍被团队采用历史引用。','該技能仍被團隊採用歷史引用。','The skill is referenced by team adoption history.'],
   ['market.skill.danger.next.adoption-history','保留版本以便恢复；暂时不用时可以停用。','保留版本以便恢復；暫時不用時可以停用。','Keep this version for restoration. Disable it when it is no longer needed.'],
   ['market.categories.configure','分类配置','分類設定','Configure categories'],

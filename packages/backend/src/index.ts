@@ -267,4 +267,5 @@ export * from './work/application-access.ts'
 export * from './work/application-mcp-catalog.ts'
 export {applicationReadinessForLoad} from './work/role-application-readiness.ts'
 
-export {SkillAdoptionService} from './market/skill-adoptions.ts'
+export {SkillAdoptionService,type SkillAdoptionManagement} from './market/skill-adoptions.ts'
+export {BusinessSkillEditService,type BusinessSkillEditSnapshot,type SkillMarkdownPort} from './market/business-skill-edits.ts'

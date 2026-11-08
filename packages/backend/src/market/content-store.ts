@@ -389,9 +389,9 @@ export class MarketContentStore{
  private authorize(actor:MarketActor,human=false):void{
   if(!actor.ownerId||!['human','agent'].includes(actor.kind)||(human&&actor.kind!=='human'))throw new WorkError('teloa/forbidden','当前主体无权执行市场内容操作。')
  }
- private async tx<T>(operation:(client:PoolClient)=>Promise<T>):Promise<T>{
+ private async tx<T>(operation:(client:PoolClient)=>Promise<T>,beforeCommit?:()=>Promise<void>):Promise<T>{
   const client=await this.pool.connect().catch(()=>{throw new WorkError('teloa/storage-unavailable','市场内容数据库暂不可用。')})
-  try{await client.query('begin');const value=await operation(client);await client.query('commit');return value}
+  try{await client.query('begin');const value=await operation(client);await beforeCommit?.();await client.query('commit');return value}
   catch(error){await client.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw new WorkError('teloa/storage-unavailable','市场内容事务未完成，请检查数据库连接与结构。')}
   finally{client.release()}
  }
@@ -441,8 +441,8 @@ export class MarketContentStore{
    assertMarketContentReference(actor.ownerId,manifest.scope,resource,reference,sourceContent)
   }
  }
- async import(actor:MarketActor,input:unknown):Promise<{receipt:MarketImportReceipt;content:MarketContent}>{
-  this.authorize(actor,true);const value=normalize(input)
+ async import(actor:MarketActor,input:unknown,beforeCommit?:()=>Promise<void>):Promise<{receipt:MarketImportReceipt;content:MarketContent}>{
+  this.authorize(actor,true);await beforeCommit?.();const value=normalize(input)
   // 「Teloa 官方目录」只能由官方目录来源产生；上传或 GitHub 导入自报这个发布者一律拒绝，避免冒充官方收录。
   if(value.source.kind!=='catalog'&&value.trust.publisher==='Teloa 官方目录')throw bad('只有 Teloa 官方目录来源可以使用这个发布者名称。')
   return this.tx(async client=>{
@@ -472,7 +472,7 @@ export class MarketContentStore{
    const content=await this.content(client,actor,contentId,true,false)
    await recordMarketResourceReleases(client,content)
    return {receipt:{requestId:value.requestId,contentId,source:value.source,createdAt:stamp(receiptRow.created_at)},content}
-  })
+  },beforeCommit)
  }
  /** 按内容身份查本人已固定的原子 Skill；只读、不加锁，未命中返回 null。 */
  async findByIdentity(actor:MarketActor,input:{logicalId:string;version:string;contentHash:string;trustHash:string}):Promise<string|null>{

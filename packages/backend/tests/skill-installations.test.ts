@@ -25,7 +25,7 @@ const setup=(reader=new Reader(),files=new Files())=>({reader,files,service:new 
 
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeSkillInstallations(pool)},{timeout:180_000})
 after(async()=>{await pool?.end();await container?.stop()})
-beforeEach(async()=>{await pool.query('truncate teloa_skill_adoption_history_refs,teloa_skill_adoption_requests,teloa_skill_selection_requests,teloa_skill_install_maintenance_requests,teloa_skill_install_availability,teloa_skill_install_usages,teloa_skill_install_requests,teloa_skill_selections,teloa_skill_installations')})
+beforeEach(async()=>{await pool.query('truncate teloa_business_skill_edits,teloa_skill_adoption_history_refs,teloa_skill_adoption_requests,teloa_skill_selection_requests,teloa_skill_install_maintenance_requests,teloa_skill_install_availability,teloa_skill_install_usages,teloa_skill_install_requests,teloa_skill_selections,teloa_skill_installations')})
 
 test('预览仅检查固定bundle并返回无字节文件清单',async()=>{const {reader,service}=setup(),input={kind:'atomic' as const,contentId:atomicId};reader.values.set(JSON.stringify(input),bundle());const value=await service.preview(owner,{source:input});assert.deepEqual(value,{source:atomicSource,bundleHash,native,files:[{path:'SKILL.md',hash:hash('skill'),size:5}]});assert.deepEqual(await service.list(owner,{}),{items:[],usages:[]})})
 

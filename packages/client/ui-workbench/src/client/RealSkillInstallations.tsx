@@ -18,8 +18,8 @@ import {localizeWorkError} from './i18n/errors.js'
 import css from './RealSkillInstallations.module.css'
 
 export type RealSkillInstallationsProps={api:SkillInstallApi;availabilityApi?:SkillAvailabilityApi;upgradeApi?:SkillUpgradeApi;marketContentApi?:MarketContentApi;selected:string|null;select:(id?:string)=>void;filters?:{query:string;filter:InstallationFilter;change:(query:string,filter:InstallationFilter)=>void};onBrowse?:()=>void;onOpenSource?:(source:SkillInstallSourceIdentity)=>void;embedded?:boolean}
-const uninstallBlockerKey={selected:'market.skill.danger.blocker.selected','industry-usage':'market.skill.danger.blocker.industry-usage','run-history':'market.skill.danger.blocker.run-history','adoption-history':'market.skill.danger.blocker.adoption-history'} as const
-const uninstallNextKey={selected:'market.skill.danger.next.selected','industry-usage':'market.skill.danger.next.industry-usage','run-history':'market.skill.danger.next.run-history','adoption-history':'market.skill.danger.next.adoption-history'} as const
+const uninstallBlockerKey={selected:'market.skill.danger.blocker.selected','industry-usage':'market.skill.danger.blocker.industry-usage','run-history':'market.skill.danger.blocker.run-history','adoption-history':'market.skill.danger.blocker.adoption-history','edit-history':'market.skill.danger.blocker.edit-history'} as const
+const uninstallNextKey={selected:'market.skill.danger.next.selected','industry-usage':'market.skill.danger.next.industry-usage','run-history':'market.skill.danger.next.run-history','adoption-history':'market.skill.danger.next.adoption-history','edit-history':'market.skill.danger.next.edit-history'} as const
 const sourceLabel=(source:SkillInstallSourceIdentity,t:TeloaTranslate)=>t(source.kind==='atomic'?'market.skill.upgrade.source.atomic':source.kind==='industry-local'?'market.skill.upgrade.source.industry':'market.skill.upgrade.source.public')
 
 export function RealSkillInstallations({api,availabilityApi,upgradeApi,marketContentApi,selected,select,filters,onBrowse,onOpenSource,embedded=false}:RealSkillInstallationsProps){
