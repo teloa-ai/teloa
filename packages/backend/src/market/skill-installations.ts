@@ -62,13 +62,24 @@ export async function readEnabledSkillInstallation(db:PoolClient,ownerId:string,
 
 /** 行业使用关系只按加载项身份读取；缺失时由调用方决定是否为必需依赖。 */
 export async function readEnabledIndustrySkillUsage(db:PoolClient,ownerId:string,loadId:string,itemInstanceId:string):Promise<SkillInstallation|null>{
+ const installation=await readIndustrySkillUsage(db,ownerId,loadId,itemInstanceId)
+ if(installation&&(await readSkillAvailability(db,ownerId,installation.id)).availability!=='enabled')throw new WorkError('teloa/conflict','技能已停用，不能固定到新执行。')
+ return installation
+}
+/** 方法目录需要显示停用状态，但仍核对完整 usage 身份及摘要。 */
+export async function readIndustrySkillUsage(db:PoolClient,ownerId:string,loadId:string,itemInstanceId:string):Promise<SkillInstallation|null>{
  const row=(await db.query('select * from teloa_skill_install_usages where owner_id=$1 and load_id=$2 and item_instance_id=$3 for share',[ownerId,loadId,itemInstanceId])).rows[0]
  if(!row)return null
- if(row.owner_id!==ownerId||row.load_id!==loadId||row.item_instance_id!==itemInstanceId||!uuid(row.installation_id)||!hex(row.usage_hash)||row.usage_hash!==usageHash(ownerId,loadId,itemInstanceId,row.installation_id))throw corrupt()
- try{return await readEnabledSkillInstallation(db,ownerId,row.installation_id)}catch(error){
+ const installationId=readIndustrySkillUsageInstallation(row,ownerId,loadId,itemInstanceId)
+ try{return await readInstalledSkillInstallation(db,ownerId,installationId)}catch(error){
   if(error instanceof WorkError&&error.code==='teloa/forbidden')throw corrupt()
   throw error
  }
+}
+/** 单项读取和采用目录的批量读取共用身份／摘要验证。 */
+export function readIndustrySkillUsageInstallation(row:unknown,ownerId:string,loadId:string,itemInstanceId:string):string{
+ if(!isRecord(row)||row.owner_id!==ownerId||row.load_id!==loadId||row.item_instance_id!==itemInstanceId||!uuid(row.installation_id)||!hex(row.usage_hash)||row.usage_hash!==usageHash(ownerId,loadId,itemInstanceId,row.installation_id))throw corrupt()
+ return row.installation_id
 }
 
 const uninstallBlockerMessages:Record<SkillUninstallBlocker,string>={selected:'该技能还有其他版本，请先切换到要保留的版本再卸载。','industry-usage':'该技能仍被加载包引用，请先卸载加载包。','run-history':'该技能已被历史运行引用，保留运行证据，只可停用。','adoption-history':'该技能被团队采用历史引用，保留恢复依据，只可停用。'}

@@ -99,6 +99,8 @@ import {createSkillAdoptionHandler,skillAdoptionEndpoints,verifySkillAdoptionTar
 import {createManagedAvailabilitySync} from './managed-skill-availability-sync.ts'
 import {createSkillAvailabilityHandler,skillAvailabilityEndpoints} from './skill-availability.ts'
 import {SkillAvailabilityService,readInstalledSkillBinding,readRoleIndustrySkillNames,readSkillAvailabilityByName,resolveRoleIndustryRunSkillBindings,resolveIndustryRunSkillBindings} from '@teloa/backend'
+import {registerEmployeeConversationSkills} from './employee-conversation-skills.ts'
+import {createEmployeeConversationSkillSource} from './employee-conversation-skill-source.ts'
 import {createManagedRunSkillResolver,createManagedRunSkillVerifier,type ManagedRunSkillPorts} from './managed-run-skills.ts'
 import {createManagedRunSkillScope} from './managed-run-skill-scope.ts'
 import {registerManagedRunSkillPreStep} from './managed-run-skill-pre-step.ts'
@@ -2056,7 +2058,14 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    await bindArtifactInputSources(owner,pool,sessionId,result.sources)
    return result.text
   }
+  const employeeConversationSkills=registerEmployeeConversationSkills(ctx,{select:createEmployeeConversationSkillSource({
+   identity:{owner,conversation:sessionId=>service.bySession(owner,sessionId),requestedRoleId:sessionId=>service.requestedRoleId(owner,sessionId),links:sessionId=>workLinks.bySession(owner,{sessionId}),role:roleId=>new RoleService(database.pool,workIdentity).get(owner,roleId)},
+   // 方法目录只读安装元数据；固定来源、信任、模型及文件在实际方法读取时再校验。
+   pool:database.pool,managed:{...managedRunSkillPorts,getInstallation:(id,db)=>db?readInstalledSkillInstallation(db,owner,id):skillInstallationService().then(service=>service.get(owner,{installationId:id}))},source:()=>fixedSkillSource(),models:industryModelProbe,
+  })})
+  resources.beforeDatabaseClose(()=>employeeConversationSkills.dispose())
   registerRoleConversationContext(ctx,{
+    methods:employeeConversationSkills.methods,
     owner,privateMemory:input=>projectAdapters.privateMemory(input),
     memoryEnabled:sessionId=>projectRuntimeHost?.native.legacyRoleExperienceEnabled(sessionId)??Promise.resolve(false),
     conversation:sessionId=>service.bySession(owner,sessionId),

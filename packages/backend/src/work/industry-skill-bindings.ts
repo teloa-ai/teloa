@@ -1,42 +1,62 @@
 import type {PoolClient} from 'pg'
+import {createHash} from 'node:crypto'
 import {WorkError,isRecord,isBusinessScopeKey,industryResourceModelDependencies,assertIndustryModelsReady,type IndustryModelProbe} from '@teloa/contract'
-import {readEnabledIndustrySkillUsage} from '../market/skill-installations.ts'
+import {readEnabledIndustrySkillUsage,readIndustrySkillUsageInstallation,readStoredSkillInstallation} from '../market/skill-installations.ts'
+import {readStoredSkillAvailability} from '../market/skill-availability.ts'
 import type {RoleRunSkillBinding} from './task-run-skills.ts'
 
 export type IndustryRunSkillBindings={installationIds:string[]}
 
 /** 普通交办同样沿真实员工、任务业务域和 role-skill 关系读取已准备的采用版本。不会给员工添加技能名。 */
 export async function resolveRoleIndustryRunSkillBindings(db:PoolClient,ownerId:string,scope:string,roleId:string,names:readonly string[],models?:IndustryModelProbe):Promise<RoleRunSkillBinding[]>{
+ return (await readRoleIndustrySkillSelection(db,ownerId,scope,roleId,names,models)).bindings
+}
+
+/** 普通员工会话也固定采用修订；A→B→A 不能使等待中的旧读取重新有效。 */
+export async function readRoleIndustrySkillSelection(db:PoolClient,ownerId:string,scope:string,roleId:string,names:readonly string[],models?:IndustryModelProbe,requireEnabled=true):Promise<{bindings:RoleRunSkillBinding[];revision:string;complete:boolean}>{
  if(!ownerId||!isBusinessScopeKey(scope)||!uuid(roleId)||names.length>30||new Set(names).size!==names.length||names.some(name=>!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)))throw corrupt()
- if(!names.length)return []
+ const digest=(rows:unknown[])=>createHash('sha256').update(JSON.stringify(rows)).digest('hex')
+ if(!names.length)return {bindings:[],revision:digest([]),complete:true}
  const rows=(await db.query(`select l.id as load_id,l.relations,l.source_snapshot,r.item_instance_id as role_item,
-  i.instance_id,i.local_id,i.title,i.version,i.status,u.installation_id,s.native_name
+  i.instance_id,i.local_id,i.title,i.version,i.status,u.installation_id,u.adoption_revision,s.native_name,
+  to_jsonb(u) as usage,to_jsonb(s) as installation,to_jsonb(a) as availability
   from teloa_industry_role_instances r join teloa_industry_loads l on l.owner_id=r.owner_id and l.id=r.load_id
   join teloa_industry_load_items i on i.load_id=l.id and i.kind='skill'
   left join teloa_skill_install_usages u on u.owner_id=l.owner_id and u.load_id=l.id and u.item_instance_id=i.instance_id
   left join teloa_skill_installations s on s.owner_id=u.owner_id and s.id=u.installation_id
+  left join teloa_skill_install_availability a on a.owner_id=s.owner_id and a.installation_id=s.id
   where r.owner_id=$1 and r.role_id=$2 and l.scope=$3 and l.status='active' and r.phase in ('prepared','needs-recovery')
   order by l.id,i.instance_id limit 1001 for share of l,r,i`,[ownerId,roleId,scope])).rows
  if(rows.length>1000)throw new WorkError('teloa/conflict','员工技能采用关系超过本次核对上限。')
- const selected=new Map<string,string>()
+ const selected=new Map<string,string>(),revisions:unknown[]=[]
+ let complete=true
  for(const row of rows){
   if(!uuid(row.load_id)||!uuid(row.role_item)||!uuid(row.instance_id)||!Array.isArray(row.relations))throw corrupt()
   if(!(row.relations as unknown[]).map(relation).some(link=>link.kind==='role-skill'&&link.from===row.role_item&&link.to===row.instance_id))continue
+  revisions.push([row.load_id,row.role_item,row.instance_id,row.status,row.installation_id,row.adoption_revision])
+  if(row.installation_id===null)complete=false
   if(row.installation_id!==null&&(!uuid(row.installation_id)||typeof row.native_name!=='string'))throw corrupt()
   if(!names.includes(row.native_name))continue
+  if(!uuid(row.adoption_revision))throw corrupt()
   if(row.status!=='pending-adapter')throw new WorkError('teloa/dependency-unavailable','员工技能采用项尚未就绪。')
   const snapshot=row.source_snapshot
   if(!isRecord(snapshot)||!Array.isArray(snapshot.resources))throw corrupt()
   const resource=snapshot.resources.find(value=>isRecord(value)&&value.localId===row.local_id)
   if(!isRecord(resource)||resource.kind!=='skill'||resource.version!==row.version||resource.title!==row.title)throw corrupt()
   await assertIndustryModelsReady(industryResourceModelDependencies(resource.kind,resource.modelDependencies).modelDependencies,models)
-  const installation=await readEnabledIndustrySkillUsage(db,ownerId,row.load_id,row.instance_id)
-  if(!installation||installation.id!==row.installation_id||installation.native.name!==row.native_name)throw corrupt()
+  const installationId=readIndustrySkillUsageInstallation(row.usage,ownerId,row.load_id,row.instance_id)
+  if(!isRecord(row.installation)||!isRecord(row.availability))throw corrupt()
+  // jsonb 日期是字符串；沿单项读口的相同校验器，保持损坏记录失败关闭。
+  const installation=readStoredSkillInstallation({...row.installation,created_at:new Date(String(row.installation.created_at)),updated_at:new Date(String(row.installation.updated_at))},ownerId)
+  const availability=readStoredSkillAvailability({...row.availability,updated_at:new Date(String(row.availability.updated_at))},ownerId)
+  if(installation.id!==installationId||installation.id!==row.installation_id||installation.native.name!==row.native_name||availability.installationId!==installation.id)throw corrupt()
+  if(installation.state!=='installed')throw new WorkError('teloa/conflict','技能安装尚未完成，不能固定到执行。')
+  if(requireEnabled&&availability.availability!=='enabled')throw new WorkError('teloa/conflict','技能已停用，不能固定到新执行。')
   const previous=selected.get(installation.native.name)
   if(previous&&previous!==installation.id)throw new WorkError('teloa/conflict','当前员工在此业务采用了同名技能的不同版本，请明确采用关系后再执行。')
   selected.set(installation.native.name,installation.id)
  }
- return names.flatMap(name=>{const installationId=selected.get(name);return installationId?[{name,installationId}]:[]})
+ return {bindings:names.flatMap(name=>{const installationId=selected.get(name);return installationId?[{name,installationId}]:[]}),revision:digest(revisions),complete}
 }
 
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)

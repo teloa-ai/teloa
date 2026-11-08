@@ -13,12 +13,15 @@ declare module '@deepseek-ai/dsh-llm'{interface MessageSourceMap{'runtime-contex
 
 type Binding=Pick<Conversation,'id'|'ownerId'|'sessionId'|'purpose'>&{status:'ready'}
 type Link={kind:'role'|'task';objectId:string;conversationId:string;sessionId:string;scopeId:string|null;active:boolean}
+export type RoleMethodCatalog={complete:boolean;skills:readonly {name:string;description:string;invocation:{modelInvocable:boolean}}[]}
 export type RoleContextPorts={
  owner:string
  conversation:(sessionId:string)=>Promise<Binding>
  requestedRoleId:(sessionId:string)=>Promise<string|null>
  links:(sessionId:string)=>Promise<readonly Link[]>
  role:(roleId:string)=>Promise<DigitalRole|null>
+ /** 宿主员工读取口。提供时禁止回退到全局同名技能；分身沿原生目录。 */
+ methods?:(agent:Agent,role:DigitalRole,scopeId:string|null,signal?:AbortSignal)=>Promise<RoleMethodCatalog>
  /** 会话关联业务范围的本人可见名称；返回 null 时不投影范围行。抛错会让本轮在发模型前失败，宿主接线应自行把读不到降为 null。 */
  scopeTitle?:(scopeId:string)=>Promise<string|null>
  experience?:(input:{sessionId:string;role:DigitalRole;scopeId:string;query:string;signal?:AbortSignal})=>Promise<string>
@@ -26,6 +29,26 @@ export type RoleContextPorts={
  /** 仅本人独立分身私聊；宿主沿原私有记忆读口返回固定文本和派发前复核。 */
  privateMemory?:(input:{sessionId:string;role:DigitalRole;scopeId:string;signal?:AbortSignal})=>Promise<{text:string;assertCurrent:()=>Promise<void>}>
  memoryEnabled?:(sessionId:string)=>Promise<boolean>
+}
+
+/** 从实际本人会话和唯一岗位关联解析身份；模型不能指定 roleId 或 scope。 */
+export async function readRoleConversationIdentity(ports:Pick<RoleContextPorts,'owner'|'conversation'|'requestedRoleId'|'links'|'role'>,sessionId:string){
+ let binding:Binding
+ try{binding=await ports.conversation(sessionId)}catch(error){
+  if(!(error instanceof WorkError)||error.code!=='teloa/not-bound')throw error
+  if(await ports.requestedRoleId(sessionId)!==null||(await ports.links(sessionId)).some(link=>link.kind==='role'&&link.active))throw new WorkError('teloa/forbidden','岗位会话缺少本人绑定。')
+  return null
+ }
+ if(binding.ownerId!==ports.owner||binding.sessionId!==sessionId||binding.status!=='ready')throw new WorkError('teloa/forbidden','岗位会话归属无法核对。')
+ if(binding.purpose==='task-run')return null
+ const [requested,allLinks]=await Promise.all([ports.requestedRoleId(sessionId),ports.links(sessionId)]),links=allLinks.filter(link=>link.kind==='role'&&link.active)
+ if(links.length>1)throw new WorkError('teloa/storage-corrupt','同一会话存在多个岗位关联。')
+ const link=links[0]
+ if(!link){if(requested!==null)throw new WorkError('teloa/conflict','岗位会话关联已变化。');return null}
+ if(link.sessionId!==sessionId||link.conversationId!==binding.id||requested!==null&&requested!==link.objectId)throw new WorkError('teloa/forbidden','岗位会话身份不一致。')
+ const role=await ports.role(link.objectId)
+ if(!role||role.id!==link.objectId||role.ownerId!==ports.owner||role.state==='retired'||link.scopeId!==null&&!role.scopes.includes(link.scopeId))throw new WorkError('teloa/forbidden','员工状态或业务范围已变化。')
+ return {binding,link,role}
 }
 
 function currentQuery(agent:Agent):string{
@@ -71,9 +94,9 @@ function addExperience<T extends {contexts:{name:string;text:string}[];variables
 const summaryLine=(value:string)=>Array.from(value.replace(/\s+/g,' ').trim()).slice(0,200).join('')
 /**
  * 员工单聊的业务范围与岗位方法目录。技能正文不常驻：只列岗位已绑定技能的摘要，
- * 可用性按本 agent 视角现读原生注册表与 skill 工具，由模型经原生 skill 工具按原名加载；不改工具面、不授予权限。
+ * 员工使用宿主给出的团队方法目录，其他调用方按本 agent 原生目录读取摘要；正文仍按需加载，摘要不授予执行权限。
  */
-export async function roleAssignmentText(agent:Agent,role:DigitalRole,scopeId:string|null,scopeTitle:RoleContextPorts['scopeTitle'],signal?:AbortSignal):Promise<string>{
+export async function roleAssignmentText(agent:Agent,role:DigitalRole,scopeId:string|null,scopeTitle:RoleContextPorts['scopeTitle'],signal?:AbortSignal,methods?:RoleContextPorts['methods']):Promise<string>{
  const blocks:string[]=[]
  const title=scopeId!==null&&scopeTitle?await scopeTitle(scopeId):null
  if(title?.trim())blocks.push('Conversation business scope: '+summaryLine(title))
@@ -85,7 +108,7 @@ export async function roleAssignmentText(agent:Agent,role:DigitalRole,scopeId:st
   return blocks.join('\n\n')
  }
  // 用 snapshot 而非 list：受管目录刷新或读取不完整时，缺项只是“暂时无法核对”，不能写成确定的未安装或已停用。
- const snapshot=await registry.snapshot({cwd:agent.session.header.cwd,scope:agent,...(signal?{signal}:{})})
+ const snapshot=methods&&role.kind==='employee'?await methods(agent,role,scopeId,signal):await registry.snapshot({cwd:agent.session.header.cwd,scope:agent,...(signal?{signal}:{})})
  const usable=new Map(snapshot.skills.filter(skill=>skill.invocation.modelInvocable).map(skill=>[skill.name,skill.description]))
  const missing=snapshot.complete?'Unavailable here (missing, disabled or not model-invocable).':'Skill catalog cannot currently be verified; retry the exact name with `skill` later.'
  const lines=names.map(name=>{const description=usable.get(name);return '- `'+name+'`: '+(description===undefined?missing:summaryLine(description))})
@@ -144,7 +167,7 @@ export function registerRoleConversationContext(ctx:Context,ports:RoleContextPor
   if(!role||role.ownerId!==ports.owner||role.id!==link.objectId)throw new WorkError('teloa/forbidden','当前主体不能使用该员工身份。')
   if(role.state==='retired'||link.scopeId!==null&&!role.scopes.includes(link.scopeId))throw new WorkError('teloa/conflict','员工状态或业务范围已变化，请重新核对。')
   if(result.contexts.some(row=>row.name==='teloa/role-identity')||Object.hasOwn(result.variables,'teloa_role_identity'))throw new WorkError('teloa/conflict','岗位上下文名称已被占用。')
-  const assignment=await roleAssignmentText(agent,role,link.scopeId,ports.scopeTitle,context.signal)
+  const assignment=await roleAssignmentText(agent,role,link.scopeId,ports.scopeTitle,context.signal,ports.methods)
   context.signal?.throwIfAborted()
   // 官方 renderContextSections 会对 contexts.text 做 {{name}} 插值；正文作为变量值只替换一次，保留岗位原文中的 {{...}}。
   const facts=roleToolApprovalFacts(readSessionEvents(agent.session),agent.session,{ownerId:ports.owner,sessionId,conversationId:binding.id,roleId:role.id})

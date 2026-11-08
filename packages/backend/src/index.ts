@@ -131,7 +131,7 @@ export {IndustryRoleSource,type IndustryRoleSnapshot,type IndustryRoleTemplate} 
 export {IndustryRoleService,initializeIndustryRoles,type IndustryRoleKnowledge,type IndustryRoleDeclaration,type IndustryRoleOmittedKnowledge,type IndustryRoleInstance,type IndustryRolePage} from './work/industry-roles.ts'
 export {IndustryWorkSource,type IndustryWorkSkill,type IndustryWorkSnapshot} from './work/industry-work-source.ts'
 export {IndustryTaskService,initializeIndustryTasks,type IndustryTaskSource,type IndustryTaskRecord} from './work/industry-tasks.ts'
-export {readRoleIndustrySkillNames,resolveRoleIndustryRunSkillBindings,resolveIndustryRunSkillBindings,type IndustryRunSkillBindings} from './work/industry-skill-bindings.ts'
+export {readRoleIndustrySkillNames,readRoleIndustrySkillSelection,resolveRoleIndustryRunSkillBindings,resolveIndustryRunSkillBindings,type IndustryRunSkillBindings} from './work/industry-skill-bindings.ts'
 export {IndustryPlanSource,type IndustryPlanSnapshot} from './work/industry-plan-source.ts'
 export {BusinessDefinitionSourceReader,type BusinessDefinitionBundle,type BusinessDefinitionBundleVersioned,type BusinessObjectTypeRecordVersioned,type BusinessViewRecordVersioned} from './work/business-definition-source.ts'
 export {BusinessLedgerService,type BusinessLedgerActor,type BusinessLedgerInput,type BusinessLedgerOverride} from './work/business-view-compute.ts'
@@ -150,11 +150,11 @@ export {NotificationDeliveryService,initializeNotificationDeliveries,type Notifi
 
 export {PlanSchedulerStatusService,initializePlanSchedulerStatus,type PlanSchedulerStatus,type PlanSchedulerAcknowledgement} from './work/plan-scheduler-status.ts'
 
-export {SkillInstallationService,deleteIndustryUsages,readInstalledSkillInstallation,initializeSkillInstallations,type NativeSkillMetadata,type SkillInstallPreview,type SkillInstallation,type SkillInstallationPlan,type SkillInstallationFilesPort} from './market/skill-installations.ts'
+export {SkillInstallationService,deleteIndustryUsages,readInstalledSkillInstallation,readStoredSkillInstallation,initializeSkillInstallations,type NativeSkillMetadata,type SkillInstallPreview,type SkillInstallation,type SkillInstallationPlan,type SkillInstallationFilesPort} from './market/skill-installations.ts'
 
 export {initializeTaskRunSkillRefs} from './work/task-run-skill-refs.ts'
 
-export {SkillAvailabilityService,readSkillAvailability,readSkillAvailabilityByName,readInstalledSkillBinding,type InstalledSkillBinding,type SkillAvailability,type SkillAvailabilityPreview,type SkillAvailabilityChange,type SkillAvailabilityChangeInput} from './market/skill-availability.ts'
+export {SkillAvailabilityService,readSkillAvailability,readSkillAvailabilityByName,readStoredSkillAvailability,readInstalledSkillBinding,type InstalledSkillBinding,type SkillAvailability,type SkillAvailabilityPreview,type SkillAvailabilityChange,type SkillAvailabilityChangeInput} from './market/skill-availability.ts'
 export {initializeSkillSelections,readStoredSkillSelection,readSkillSelection,ensureInitialSkillSelection,type SkillSelection} from './market/skill-selections.ts'
 export {SkillSelectionService,skillSelectionImpactDigest,type SkillSelectionUsage,type SkillSelectionImpact,type SkillSelectionPreview,type SkillSelectionChangeInput,type SkillSelectionReceipt,type SkillSelectionChange} from './market/skill-selection-changes.ts'
 
