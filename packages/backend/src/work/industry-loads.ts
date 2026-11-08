@@ -8,6 +8,7 @@ import {industryKnowledgeDigests} from './industry-knowledge.ts'
 import {carryPackageKnowledgeAdoptions,packageKnowledgeStates} from './knowledge-adoption-state.ts'
 import {carryApplicationAdoptions} from './application-adoption-state.ts'
 import {previewIndustryApplicationUpgrade,industryApplicationUpgradeDigest} from './industry-application-upgrade.ts'
+import {lockIndustryUpgradeEmployees,industryUpgradeRunBlockers} from './industry-upgrade-runs.ts'
 import {MarketContentStore} from '../market/content-store.ts'
 import {BusinessConfigurationStore} from './business-configuration-store.ts'
 import type {Pool,PoolClient} from 'pg'
@@ -541,11 +542,11 @@ export class IndustryLoadService{
  /**
   * 卸载前置阻断：该加载的计划还有领取后未结束的日程，或还有 `prepared`/`submitting` 的运行引用该加载的 Skill。
   * 两个查询都在锁住加载行的同一事务内执行，非空即整笔拒绝，任何写都不发生。
-  * 两条判据都按 `load_id` 成立：计划与 Skill 使用关系都不沿用（计划随升级暂停后须重建，Skill 在继任加载上重新安装），
-  * 因此继任加载的在途事实全部记在它自己名下，不必回溯被替代的加载。
+  * 两条判据按当前 `load_id` 的计划与 Skill 使用关系成立；升级只使用计划部分，
+  * 普通运行与历史加载的兼容性另由 industryUpgradeRunBlockers 核对，不在这里套用卸载规则。
   * 每条判据的缺表门槛就是它自己联接的全部表：少一张表这条判据无从成立，跳过它不会漏判其余判据。
   */
- private async blockers(db:PoolClient,ownerId:string,loadId:string,present:Set<string>):Promise<IndustryLoadUnloadBlocker[]>{
+ private async blockers(db:PoolClient,ownerId:string,loadId:string,present:Set<string>,plansOnly=false):Promise<IndustryLoadUnloadBlocker[]>{
   const found:IndustryLoadUnloadBlocker[]=[]
   if(['teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks'].every(name=>present.has(name))){
    const rows=(await db.query(`select o.id from teloa_plan_occurrences o
@@ -558,7 +559,7 @@ export class IndustryLoadService{
     ) order by o.id limit ${blockerLimit}`,[ownerId,loadId])).rows
    for(const row of rows){if(!uuid(row.id))throw corrupt();found.push({kind:'plan-occurrence',id:row.id})}
   }
-  if(['teloa_task_runs','teloa_task_run_skill_refs','teloa_skill_install_usages'].every(name=>present.has(name))){
+  if(!plansOnly&&['teloa_task_runs','teloa_task_run_skill_refs','teloa_skill_install_usages'].every(name=>present.has(name))){
    const rows=(await db.query(`select distinct r.id from teloa_task_runs r
     join teloa_task_run_skill_refs f on f.run_id=r.id and f.owner_id=r.owner_id
     join teloa_skill_install_usages u on u.owner_id=r.owner_id and u.installation_id=f.installation_id
@@ -726,18 +727,15 @@ export class IndustryLoadService{
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[current.scope,...await teamConfigurationLoadEmployeeScopes(db,ownerId,loadId)])
    await this.lockConfiguration(db,ownerId,current.scope)
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
+   const present=await this.present(db,[...detachTables,'teloa_roles','teloa_industry_role_instances','teloa_skill_installations','teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs'])
+   const upgradeRoleIds=await lockIndustryUpgradeEmployees(db,ownerId,current,present)
    const locked=(await db.query('select owner_id,status,mapping_hash,content_hash,space_id from teloa_industry_loads where id=$1 for update',[loadId])).rows[0]
    if(!locked||locked.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
    if(locked.mapping_hash!==spec.expectedMappingHash)throw new WorkError('teloa/version-conflict','行业模板加载的资源映射已变化，请重新核对。')
    if(locked.content_hash!==current.contentHash||locked.space_id!==current.space.id)throw corrupt()
-   // 按选择应用：先复用卸载的在途阻断判据（旧加载正在被执行时不能替代它），再建立继任加载、
-   // 解除被移除资源的旧实例、按 use-template 重放岗位模板字段，最后暂停旧加载创建的计划
-   // ——候选的计划项在继任加载上重新创建。阻断判据放在继任加载 `insert` 之前：同一笔事务里两种顺序语义等价，
-   // 但被拒绝时不必先写继任加载再整笔回滚（判据只读计划、运行与 Skill 使用关系，不依赖继任加载存在）。
-   // 关系已按选择解析到本次配置快照；被明确移除的资源同时解除其悬空关系。
-   const present=await this.present(db,[...detachTables,'teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs'])
-   const blocked=await this.blockers(db,ownerId,loadId,present)
+   // 旧计划仍由暂停流程收口；普通版本化资源另按真实运行快照判断，不复用卸载的 Skill 阻断。
+   const blocked=await this.blockers(db,ownerId,loadId,present,true)
    if(blocked.length)throw new WorkError('teloa/conflict','存在进行中的计划执行或运行，暂不能升级。',{blockers:blocked})
    if((await db.query("select to_regclass('teloa_employee_knowledge_import_transitions') as present")).rows[0]?.present!=null&&(await db.query("select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and load_id=$2 and state='pending' limit 1",[ownerId,loadId])).rowCount)throw new WorkError('teloa/conflict','当前包知识尚在接入，请先重试完成资料接入或卸载当前包，再升级。',{reason:'employee-knowledge-import-pending'})
    const preparedKnowledge=await this.preparedKnowledge(db,ownerId,current)
@@ -754,6 +752,8 @@ export class IndustryLoadService{
    if((applicationPreview.items.some(i=>i.revision>0)||spec.applicationAdoptionDigest!==undefined)&&spec.applicationAdoptionDigest!==applicationPreview.digest)throw new WorkError(spec.applicationAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的应用版本及本次升级处理方式。',{reason:'industry-application-adoption-review',applicationAdoptions:applicationPreview})
    const skillPreview=await previewIndustrySkillUpgrade(db,ownerId,current,{id:candidateContentId,hash:candidate.hash},choices,true,{snapshot,carriedFrom})
    if((skillPreview.items.length||skillPreview.roleChanges?.length||spec.skillAdoptionDigest!==undefined)&&spec.skillAdoptionDigest!==skillPreview.digest)throw new WorkError(spec.skillAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的技能及本次升级处理方式。',{reason:'industry-skill-adoption-review',skillAdoptions:skillPreview})
+   const incompatible=await industryUpgradeRunBlockers(db,ownerId,current,upgradeRoleIds,present,choices,skillPreview)
+   if(incompatible.length)throw new WorkError('teloa/conflict','本次变更不能与这些工作的固定版本同时使用，请等待工作结束后再升级。',{blockers:incompatible})
    if(skillPreview.roleChanges?.length&&!this.roles?.applySkillBindingsInTransaction)throw new WorkError('teloa/dependency-unavailable','员工技能变更服务尚未接入，不能完成此升级。')
    const knowledgeRoles=await this.knowledgeUpgradeRoles(db,ownerId,current,snapshot,choices)
    await this.resetKnowledgeForImport(db,ownerId,this.knowledgeUpgradeResetLoad(current,choices),{id:candidateContentId,hash:candidate.hash,choices},spec.knowledgeResetDigest,requestId,now,knowledgeRoles,configurationChange)

@@ -106,7 +106,7 @@ test('停用先取得排他锁时领取等待停用完成并保持prepared',asyn
  await gate.query('begin');await gate.query('select pg_advisory_xact_lock($1)',[key])
  try{
   const disabling=service.change(f.owner,{requestId:randomUUID(),installationId:f.installation.id,expectedVersion:1,expectedBundleHash:f.installation.bundleHash,expectedImpactDigest:preview.impactDigest,action:'disable'});await waitForLock('update teloa_skill_install_availability')
-  const claiming=f.runs.claim(f.owner,{runId:f.run.id});await waitForLock('select * from teloa_skill_installations where id=$1 and owner_id=$2 for share');await gate.query('commit');await disabling;await assert.rejects(claiming,{code:'teloa/conflict'});assert.equal((await f.runs.get(f.owner,{runId:f.run.id})).state,'prepared')
+  const claiming=f.runs.claim(f.owner,{runId:f.run.id});await waitForLock('order by i.id for share of i');await gate.query('commit');await disabling;await assert.rejects(claiming,{code:'teloa/conflict'});assert.equal((await f.runs.get(f.owner,{runId:f.run.id})).state,'prepared')
  }finally{await gate.query('rollback').catch(()=>{});gate.release();await pool.query('drop trigger if exists block_skill_availability_update on teloa_skill_install_availability;drop function if exists block_skill_availability_update()')}
 })
 

@@ -102,19 +102,20 @@ export async function readInstalledSkillBinding(db:PoolClient,ownerId:string,nam
  return isRecord(origin)&&origin.kind==='catalog'&&typeof origin.entryId==='string'?{installed:true,entryId:origin.entryId}:{installed:true}
 }
 export async function assertRunSkillsEnabled(db:PoolClient,ownerId:string,skills:readonly Pick<RunSkill,'name'|'managed'>[]):Promise<void>{
- const keys=new Set<string>()
+ if(!skills.length)return
+ const ids=[...new Set(skills.flatMap(skill=>skill.managed?[skill.managed.installationId]:[]))],names=[...new Set(skills.filter(skill=>!skill.managed).map(skill=>skill.name))]
+ const rows=(await db.query(`select i.* from teloa_skill_installations i where i.owner_id=$1 and (
+  i.id=any($2::uuid[]) or exists(select 1 from teloa_skill_selections s where s.owner_id=i.owner_id and s.installation_id=i.id and s.native_name=i.native_name and s.native_name=any($3::text[]))
+ ) order by i.id for share of i`,[ownerId,ids,names])).rows
+ const installations=rows.map(row=>readStoredSkillInstallation(row,ownerId)),byId=new Map(installations.map(i=>[i.id,i])),byName=new Map(installations.filter(i=>names.includes(i.native.name)).map(i=>[i.native.name,i]))
+ const availabilities=installations.length?(await db.query('select * from teloa_skill_install_availability where installation_id=any($1::uuid[]) and owner_id=$2 order by installation_id for share',[installations.map(i=>i.id),ownerId])).rows.map(row=>readStoredSkillAvailability(row,ownerId)):[]
+ const current=new Map(availabilities.map(item=>[item.installationId,item]))
  for(const skill of skills){
-  const key=skill.managed?.installationId??'name:'+skill.name
-  if(keys.has(key))continue
-  keys.add(key)
-  const row=skill.managed
-   ?(await db.query('select * from teloa_skill_installations where id=$1 and owner_id=$2 for share',[skill.managed.installationId,ownerId])).rows[0]
-   :(await db.query('select i.* from teloa_skill_selections s join teloa_skill_installations i on i.id=s.installation_id and i.owner_id=s.owner_id and i.native_name=s.native_name where s.owner_id=$1 and s.native_name=$2 for share of i',[ownerId,skill.name])).rows[0]
-  if(!row)continue
-  const fixed=readStoredSkillInstallation(row,ownerId),availabilityRow=(await db.query('select * from teloa_skill_install_availability where installation_id=$1 and owner_id=$2 for share',[fixed.id,ownerId])).rows[0]
-  if(fixed.native.name!==skill.name)throw corrupt()
-  if(!availabilityRow)throw corrupt()
-  if(readStoredSkillAvailability(availabilityRow,ownerId).availability==='disabled')throw new WorkError('teloa/conflict','员工声明包含已停用技能，请先恢复后再准备或领取执行。')
+  const fixed=skill.managed?byId.get(skill.managed.installationId):byName.get(skill.name)
+  if(!fixed){if(skill.managed)throw new WorkError('teloa/forbidden','技能安装不存在或不属于当前本人。');continue}
+  const availability=current.get(fixed.id)
+  if(fixed.native.name!==skill.name||!availability)throw corrupt()
+  if(availability.availability==='disabled')throw new WorkError('teloa/conflict','员工声明包含已停用技能，请先恢复后再准备或领取执行。')
  }
 }
 /** 与安装记录同一事务写入初始启停；disabled 从文件发布前即生效，原生同步不会出现可加载窗口。 */

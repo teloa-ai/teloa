@@ -408,6 +408,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(run.analysisScope)await assertRunAnalysisControls(db,owner,run.analysisScope,run.id)
    if(run.analysisScope){const fixed=await this.current(db,owner,row.request_spec,row.task_state_version??undefined,undefined,run.roleSnapshot),context=readStoredRunGroupContext(await this.groupContext?.(db,owner,fixed.task,fixed.role,JSON.parse(run.inputText).groupContinuation?.references,{kind:'frozen',taskVersion:run.taskVersion,ownerRequest:run.groupContext?.ownerRequest}));assertRunAnalysisContext(run.analysisScope,owner,{id:run.taskId,version:run.taskVersion},fixed.role,context,run.lineage);await this.recheckAnalysisInputs(db,owner,run,fixed.task,fixed.role,fixed.roleAdmission)}
    const task=readStoredTask(taskRow),role=readStoredRole(roleRow),lease=await this.authorizeRole(db,owner,task,role,run.roleSnapshot,false,sourceFollowupPlanAdmission(run))
+   if(!run.analysisScope)await assertRunSkillsEnabled(db,owner,run.skills)
    if(!run.analysisScope&&readTaskRunMemorySelection(row.request_spec.selectedMemoryIds)!==undefined)await this.recheckMemoryInputs(db,owner,run,await this.withExecutionLimits(db,owner,task,role,lease,executionTarget(task,run.sessionId,run.linkVersion,run.taskVersion)),role)
    await this.frozenKnowledgeTarget(db,owner,role,run,await this.withExecutionLimits(db,owner,task,role,lease,executionTarget(task,run.sessionId,run.linkVersion,run.taskVersion)))
    const current=()=>{if(stopEpoch(owner,runId)!==capturedStop)throw new WorkError('teloa/forbidden','本人已停止本次执行，不能提交后续输入。')}
@@ -806,6 +807,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(JSON.stringify(groupContext)!==JSON.stringify(run.groupContext)){await manage('rollback');return denied}
    if(run.analysisScope)await this.recheckAnalysisInputs(db,owner,run,verified.task,verified.role,verified.roleAdmission)
    else {
+    await assertRunSkillsEnabled(db,owner,run.skills)
     const fixedTarget=await this.frozenKnowledgeTarget(db,owner,verified.role,run,await this.withExecutionLimits(db,owner,verified.task,verified.role,verified.roleAdmission,executionTarget(verified.task,run.sessionId,run.linkVersion,run.taskVersion)))
     if(run.allowedTools.length)await this.roleGrants?.recheck(run,fixedTarget,{db,owner,role:verified.role})
    }
@@ -1053,6 +1055,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   const groupContext=readStoredRunGroupContext(await this.groupContext?.(db,owner,task,role,JSON.parse(run.inputText).groupContinuation?.references,{kind:'frozen',taskVersion:run.taskVersion,ownerRequest:run.groupContext?.ownerRequest}))
   if(JSON.stringify(groupContext)!==JSON.stringify(run.groupContext))throw new WorkError('teloa/version-conflict','群任务授权或资料已变化，不能继续使用执行范围。')
   const target=await this.withExecutionLimits(db,owner,task,role,roleAdmission,executionTarget(task,run.sessionId,run.linkVersion,run.taskVersion))
+  await assertRunSkillsEnabled(db,owner,run.skills)
   const frozen=await this.frozenKnowledgeTarget(db,owner,role,run,target)
   roleAdmission?.assertCurrent();return frozen
  }
