@@ -4,6 +4,14 @@ import {randomUUID} from 'node:crypto'
 import {readIndustrySkillUpgradePreview,readIndustrySkillUpgradeSnapshot,industrySkillUpgradeFromError} from '../src/industry-skill-upgrade.ts'
 const preview=()=>({loadId:randomUUID(),candidateContentId:randomUUID(),digest:'a'.repeat(64),items:[{localId:'brief',itemInstanceId:randomUUID(),title:'简报',packageVersion:'1.0.0',installationId:randomUUID(),installationVersion:2,resourceVersion:'2.0.0',bundleHash:'b'.repeat(64),nativeName:'research-brief',revision:randomUUID(),availability:'enabled',availabilityVersion:1,action:'keep'}]})
 
+test('员工技能变化只接受固定员工版本、有效状态和不同的完整方法集合，旧快照保持可读',()=>{
+ const old=preview(),change={roleId:randomUUID(),roleVersion:4,name:'分析员',state:'active',before:['old-method','personal-method'],after:['new-method','personal-method']},value={...old,roleChanges:[change]}
+ assert.deepEqual(readIndustrySkillUpgradePreview(value),value);assert.deepEqual(readIndustrySkillUpgradePreview(old),old)
+ for(const patch of [{roleId:'other'},{roleVersion:0},{state:'retired'},{before:['bad/name']},{after:['new-method','new-method']},{after:change.before},{execute:true}])assert.throws(()=>readIndustrySkillUpgradePreview({...value,roleChanges:[{...change,...patch}]}))
+ assert.throws(()=>readIndustrySkillUpgradePreview({...value,roleChanges:[]}));assert.throws(()=>readIndustrySkillUpgradePreview({...value,roleChanges:[change,change]}))
+ const snapshot={preview:{...value,items:[]},carried:[]};assert.deepEqual(readIndustrySkillUpgradeSnapshot(snapshot),snapshot)
+})
+
 test('升级采用清单拒绝未知字段、坏版本、重复项目及任意执行选择',()=>{
  const value=preview();assert.deepEqual(readIndustrySkillUpgradePreview(value),value)
  for(const patch of [{installationId:'bad'},{installationVersion:0},{availabilityVersion:1.1},{revision:'bad'},{bundleHash:'x'.repeat(64)},{action:'run'},{availability:'active'},{extra:'x'}])assert.throws(()=>readIndustrySkillUpgradePreview({...value,items:[{...value.items[0],...patch}]}))

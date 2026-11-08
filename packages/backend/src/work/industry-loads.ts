@@ -31,7 +31,7 @@ export type IndustryLoadPage={items:IndustryLoadRecord[]}
 /** 卸载被拒绝时回报的在途事实：本人据此先收尾，再重新发起卸载。 */
 export type IndustryLoadUnloadBlocker={kind:'plan-occurrence'|'task-run';id:string}
 /** 升级按 `use-template` 重放岗位模板字段所需的最小端口，由 `IndustryRoleService.applyTemplateInTransaction` 满足。 */
-export type IndustryLoadRolePort={applyTemplateInTransaction:(db:PoolClient,ownerId:string,input:unknown)=>Promise<unknown>}
+export type IndustryLoadRolePort={applyTemplateInTransaction:(db:PoolClient,ownerId:string,input:unknown)=>Promise<unknown>;applySkillBindingsInTransaction?:(db:PoolClient,ownerId:string,change:import('@teloa/contract').IndustrySkillUpgradeRoleChange)=>Promise<unknown>}
 
 const kinds:readonly IndustryLoadResourceKind[]=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration']
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
@@ -593,6 +593,10 @@ export class IndustryLoadService{
   for(const key of Object.keys(choices.roles))if(!roleInstances.has(key.toLowerCase()))throw new WorkError('teloa/invalid-input','员工处理方式指向的员工不属于本次加载。')
   const snapshot=sourceSnapshot(await this.source.read(ownerId,candidateContentId,candidate.hash));scopeLabel(snapshot.scope)
   if(snapshot.scope!==current.scope||snapshot.domain!==candidate.domain||snapshot.templateId!==candidate.templateId||snapshot.templateVersion!==candidate.templateVersion)throw new WorkError('teloa/source-unavailable','升级固定来源与候选身份或业务范围不一致。')
+  if(choices.relations==='keep'){
+   const locals=new Map(current.items.map(item=>[item.instanceId,item.localId])),present=new Set(snapshot.resources.map(item=>item.localId))
+   snapshot.relations=current.relations.map(link=>({kind:link.kind,from:locals.get(link.from)!,to:locals.get(link.to)!})).filter(link=>present.has(link.from)&&present.has(link.to))
+  }
   for(const item of snapshot.resources)if(item.kind==='skill'&&(choices.resources[item.localId]==='skip'||(choices.resources[item.localId]??'keep')==='keep'&&current.items.some(old=>old.localId===item.localId&&old.status==='skipped'))){
    if(item.required)throw new WorkError('teloa/invalid-input','候选包的必需技能不能跳过，请保留当前采用或选择候选版本。')
    item.available=false
@@ -639,17 +643,17 @@ export class IndustryLoadService{
    // 解除被移除资源的旧实例、按 use-template 重放岗位模板字段，最后暂停旧加载创建的计划
    // ——候选的计划项在继任加载上重新创建。阻断判据放在继任加载 `insert` 之前：同一笔事务里两种顺序语义等价，
    // 但被拒绝时不必先写继任加载再整笔回滚（判据只读计划、运行与 Skill 使用关系，不依赖继任加载存在）。
-   // 关联、常用入口与行业说明只落在计划里：继任加载行必须与候选快照逐字一致（`read` 的硬不变量），
-   // 选 `keep` 也无法改写那一行，因此这三项在这里没有任何写。
+   // 关系已按选择解析到本次配置快照；被明确移除的资源同时解除其悬空关系。
    const present=await this.present(db,[...detachTables,'teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs'])
    const blocked=await this.blockers(db,ownerId,loadId,present)
    if(blocked.length)throw new WorkError('teloa/conflict','存在进行中的计划执行或运行，暂不能升级。',{blockers:blocked})
    if((await db.query("select to_regclass('teloa_employee_knowledge_import_transitions') as present")).rows[0]?.present!=null&&(await db.query("select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and load_id=$2 and state='pending' limit 1",[ownerId,loadId])).rowCount)throw new WorkError('teloa/conflict','当前包知识尚在接入，请先重试完成资料接入或卸载当前包，再升级。',{reason:'employee-knowledge-import-pending'})
-   const skillPreview=await previewIndustrySkillUpgrade(db,ownerId,current,{id:candidateContentId,hash:candidate.hash},choices,true)
-   if((skillPreview.items.length||spec.skillAdoptionDigest!==undefined)&&spec.skillAdoptionDigest!==skillPreview.digest)throw new WorkError(spec.skillAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的技能及本次升级处理方式。',{reason:'industry-skill-adoption-review',skillAdoptions:skillPreview})
+   const skillPreview=await previewIndustrySkillUpgrade(db,ownerId,current,{id:candidateContentId,hash:candidate.hash},choices,true,{snapshot,carriedFrom})
+   if((skillPreview.items.length||skillPreview.roleChanges?.length||spec.skillAdoptionDigest!==undefined)&&spec.skillAdoptionDigest!==skillPreview.digest)throw new WorkError(spec.skillAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的技能及本次升级处理方式。',{reason:'industry-skill-adoption-review',skillAdoptions:skillPreview})
+   if(skillPreview.roleChanges?.length&&!this.roles?.applySkillBindingsInTransaction)throw new WorkError('teloa/dependency-unavailable','员工技能变更服务尚未接入，不能完成此升级。')
    await this.resetKnowledgeForImport(db,ownerId,current,{id:candidateContentId,hash:candidate.hash},spec.knowledgeResetDigest,requestId,now)
    const successorId=await this.insert(db,ownerId,{contentId:candidateContentId,contentHash:candidate.hash,target:{kind:'existing',spaceId:current.space.id,expectedVersion:current.space.version}},snapshot,now,{duplicate:'reject',supersedes:loadId,carriedFrom})
-   const skillAdoptions=skillPreview.items.length?await carryIndustrySkillUpgrade(db,ownerId,successorId,skillPreview):undefined
+   const skillAdoptions=skillPreview.items.length||skillPreview.roleChanges?.length?await carryIndustrySkillUpgrade(db,ownerId,successorId,skillPreview):undefined
    const awaitingKnowledge={...current,items:current.items.filter(item=>item.kind==='knowledge'&&!carriedFrom.has(item.localId)&&snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId&&next.available)&&!['skip','detach'].includes(choices.resources[item.localId]??'candidate'))}
    const pendingKnowledge=await this.knowledgeResetTarget(db,ownerId,awaitingKnowledge)
    if((await this.present(db,['teloa_employee_knowledge_retirements'])).has('teloa_employee_knowledge_retirements')){
@@ -664,6 +668,7 @@ export class IndustryLoadService{
    await db.query("update teloa_industry_loads set status='superseded' where id=$1 and owner_id=$2",[loadId,ownerId])
    for(const target of detachTargets)if(present.has(target.table))await detachIndustryInstanceByItem(db,target.table,ownerId,target.itemInstanceId,now)
    for(const target of roleTargets)await this.roles!.applyTemplateInTransaction(db,ownerId,target)
+   for(const change of skillPreview.roleChanges??[])await this.roles!.applySkillBindingsInTransaction!(db,ownerId,change)
    await this.pausePlans(db,ownerId,loadId,present,'模板已升级，请在新版本重新启用','持续计划服务尚未接入，不能升级仍在生效的行业计划。')
    await db.query('insert into teloa_industry_load_upgrade_requests values($1,$2,$3,$4,$5)',[ownerId,requestId,JSON.stringify(spec),loadId,successorId])
    const superseded=await this.read(db,ownerId,loadId),successor=await this.read(db,ownerId,successorId)

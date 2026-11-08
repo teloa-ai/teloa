@@ -1,4 +1,4 @@
-import type {Pool} from 'pg'
+import type {Pool,PoolClient} from 'pg'
 import {WorkError,roleInput,type DigitalRole} from '@teloa/contract'
 import {readStoredRole} from './roles.ts'
 import {ensureAutoDreamPlan,pauseAutoDreamPlan,type AutoDreamPorts} from './auto-dream-plans.ts'
@@ -26,6 +26,12 @@ export async function initializeRoleLifecycle(pool:Pool):Promise<void>{
   foreign key(from_role_id,owner_id) references teloa_roles(id,owner_id),unique(task_id,from_role_id)
  )`)
 }
+function transitionInput(owner:string,input:unknown){
+  if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')
+  const row=roleInput(input,['roleId','expectedVersion','action','reason'])
+  if(!uuid(row.roleId)||!Number.isSafeInteger(row.expectedVersion)||(row.expectedVersion as number)<1||typeof row.action!=='string'||!['pause','resume','retire'].includes(row.action)||typeof row.reason!=='string'||!row.reason.trim()||row.reason.length>4000)throw new WorkError('teloa/invalid-input','员工操作、版本或原因不合法。')
+  return {roleId:row.roleId,expectedVersion:row.expectedVersion as number,action:row.action,reason:row.reason}
+}
 export class RoleLifecycleService{
  readonly pool:Pool
  readonly identity:{id:()=>string;now:()=>string}
@@ -35,12 +41,15 @@ export class RoleLifecycleService{
  readonly beforeCommit:((role?:DigitalRole)=>Promise<void>)|undefined
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource,beforeCommit?:(role?:DigitalRole)=>Promise<void>){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource;this.beforeCommit=beforeCommit}
  async change(owner:string,input:unknown):Promise<RoleLifecycleResult>{
-  if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')
-  const row=roleInput(input,['roleId','expectedVersion','action','reason'])
-  if(!uuid(row.roleId)||!Number.isSafeInteger(row.expectedVersion)||(row.expectedVersion as number)<1||typeof row.action!=='string'||!['pause','resume','retire'].includes(row.action)||typeof row.reason!=='string'||!row.reason.trim()||row.reason.length>4000)throw new WorkError('teloa/invalid-input','员工操作、版本或原因不合法。')
-  const reason=row.reason.trim(),spec=JSON.stringify({action:row.action,reason}),client=await this.pool.connect()
-  try{
-   await client.query('begin')
+  transitionInput(owner,input)
+  const client=await this.pool.connect()
+  try{await client.query('begin');const result=await this.changeInTransaction(client,owner,input);await client.query('commit');return result}
+  catch(error){await client.query('rollback');throw error}finally{client.release()}
+ }
+ /** 与资源升级共用事务；调用方提交失败时，员工状态、系统计划和回执一起回滚。 */
+ async changeInTransaction(client:PoolClient,owner:string,input:unknown):Promise<RoleLifecycleResult>{
+  const row=transitionInput(owner,input)
+  const reason=row.reason.trim(),spec=JSON.stringify({action:row.action,reason})
    const found=await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for update',[row.roleId,owner])
    if(!found.rows[0])throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
    const role=readStoredRole(found.rows[0])
@@ -49,7 +58,7 @@ export class RoleLifecycleService{
     if(!prior.rows[0].same_request)throw new WorkError('teloa/version-conflict','原员工版本已执行不同操作，请复核当前状态。')
     const ids:unknown=prior.rows[0].handoff_task_ids,appliedVersion=(row.expectedVersion as number)+1
     if(appliedVersion>role.version||!Array.isArray(ids)||!ids.every(uuid)||new Set(ids).size!==ids.length)throw new WorkError('teloa/storage-corrupt','员工状态回执损坏，请核对原记录。')
-    await this.beforeCommit?.(role);await client.query('commit');return {role,appliedVersion,handoffTaskIds:ids}
+    await this.beforeCommit?.(role);return {role,appliedVersion,handoffTaskIds:ids}
    }
    if(role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已变化，请读取新版本后复核。')
    if(role.kind==='twin')throw new WorkError('teloa/conflict','分身身份不能暂停或退役，请单独停用执行委托。')
@@ -82,7 +91,6 @@ export class RoleLifecycleService{
     else await pauseAutoDreamPlan(client,this.autoDream,owner,current.id)
    }
    await client.query('insert into teloa_role_transitions(role_id,base_version,request_spec,handoff_task_ids,created_at) values($1,$2,$3,$4,$5)',[role.id,role.version,spec,JSON.stringify(handoffTaskIds),now])
-   await this.beforeCommit?.(current);invalidateRoleWorkEligibility(owner,role.id);admission?.assertCurrent();await client.query('commit');return {role:current,appliedVersion:current.version,handoffTaskIds}
-  }catch(error){await client.query('rollback');throw error}finally{client.release()}
+   await this.beforeCommit?.(current);invalidateRoleWorkEligibility(owner,role.id);admission?.assertCurrent();return {role:current,appliedVersion:current.version,handoffTaskIds}
  }
 }

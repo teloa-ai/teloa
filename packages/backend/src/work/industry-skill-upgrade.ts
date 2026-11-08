@@ -4,10 +4,11 @@ import {WorkError,readIndustrySkillUpgradePreview,readIndustrySkillUpgradeSnapsh
 import {readIndustrySkillUsageInstallation,readStoredSkillInstallation} from '../market/skill-installations.ts'
 import {readStoredSkillAvailability} from '../market/skill-availability.ts'
 import type {IndustryLoadRecord} from './industry-loads.ts'
+import {previewIndustryRoleSkillUpgrade,type IndustrySkillUpgradeTarget} from './industry-role-skill-upgrade.ts'
 
 const sha=(value:unknown)=>createHash('sha256').update(industryUpdateCanonical(value)).digest('hex')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','包升级的技能采用记录不一致。')
-export async function previewIndustrySkillUpgrade(db:PoolClient,owner:string,current:IndustryLoadRecord,candidate:{id:string;hash:string},choices:IndustryUpdateChoices,lock=false):Promise<IndustrySkillUpgradePreview>{
+export async function previewIndustrySkillUpgrade(db:PoolClient,owner:string,current:IndustryLoadRecord,candidate:{id:string;hash:string},choices:IndustryUpdateChoices,lock=false,target?:IndustrySkillUpgradeTarget):Promise<IndustrySkillUpgradePreview>{
  const present=(await db.query("select to_regclass('teloa_skill_install_usages') as usages")).rows[0]?.usages
  const rows=present?(await db.query(`select u.*,to_jsonb(s) installation,to_jsonb(a) availability from teloa_skill_install_usages u
   join teloa_skill_installations s on s.owner_id=u.owner_id and s.id=u.installation_id
@@ -24,7 +25,8 @@ export async function previewIndustrySkillUpgrade(db:PoolClient,owner:string,cur
   const choice=choices.resources[item.localId]??'keep'
   return {localId:item.localId,itemInstanceId:item.instanceId,title:item.title,packageVersion:item.version,installationId,installationVersion:saved.version,resourceVersion:saved.source.resourceVersion,bundleHash:saved.bundleHash,nativeName:saved.native.name,revision:row.adoption_revision,availability:availability.availability,availabilityVersion:availability.version,action:choice==='detach'?'skip' as const:choice}
  }).sort((a,b)=>a.localId.localeCompare(b.localId))
- try{return readIndustrySkillUpgradePreview({loadId:current.id,candidateContentId:candidate.id,items,digest:sha({owner,loadId:current.id,mappingHash:current.mappingHash,candidate,choices,items})})}catch{throw corrupt()}
+ const changes=target?await previewIndustryRoleSkillUpgrade(db,owner,current,items,choices,target):[],roleChanges=changes.length?{roleChanges:changes}:{}
+ try{return readIndustrySkillUpgradePreview({loadId:current.id,candidateContentId:candidate.id,items,...roleChanges,digest:sha({owner,loadId:current.id,mappingHash:current.mappingHash,candidate,choices,items,...roleChanges})})}catch{throw corrupt()}
 }
 /** 新旧采用关系和固定升级记录在一个事务内提交；停用状态保留，绝不重新启用安装。 */
 export async function carryIndustrySkillUpgrade(db:PoolClient,owner:string,nextLoadId:string,preview:IndustrySkillUpgradePreview):Promise<IndustrySkillUpgradeSnapshot>{
@@ -38,7 +40,7 @@ export async function carryIndustrySkillUpgrade(db:PoolClient,owner:string,nextL
  }
  const snapshot=readIndustrySkillUpgradeSnapshot({preview,carried})
  // 旧采用已冻结到升级历史，不再作为活跃使用方出现在独立切换/停用影响清单中。
- await db.query('delete from teloa_skill_install_usages where owner_id=$1 and load_id=$2',[owner,preview.loadId])
+ if(preview.items.length)await db.query('delete from teloa_skill_install_usages where owner_id=$1 and load_id=$2',[owner,preview.loadId])
  return snapshot
 }
 export const industrySkillUpgradeSnapshotDigest=(owner:string,loadId:string,successorId:string,snapshot:IndustrySkillUpgradeSnapshot)=>sha({owner,loadId,successorId,snapshot})
