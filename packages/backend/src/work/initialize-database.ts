@@ -1,4 +1,5 @@
 import {initializeApplicationAccess} from './application-access.ts'
+import {initializeTeamConfigurationRestores} from './team-configuration-restore.ts'
 import {initializeTaskRunSourceFollowups} from './task-run-source-followups.ts'
 import {initializePreparedMaintenance} from './prepared-maintenance.ts'
 import {initializeTaskRunGoals} from './task-run-goals.ts'
@@ -114,6 +115,7 @@ export async function initializeTeloaDatabase(pool:Pool,options:{businessSqlSecr
  await initializePendingRequests(pool)
  // 岗位是任务、计划、群、岗位记忆的共同外键目标。
  await initializeRoles(pool)
+ await initializeTeamConfigurationRestores(pool)
  await initializeTasks(pool)
  await initializeEmployeeIntegrations(pool)
  await initializeProjects(pool)

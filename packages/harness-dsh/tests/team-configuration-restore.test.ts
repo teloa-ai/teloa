@@ -1,0 +1,29 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {WorkError} from '@teloa/contract'
+import type {WorkAccessLease} from '@teloa/backend'
+import {createTeamConfigurationRestoreHandler} from '../src/team-configuration-restore.ts'
+import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
+import {restoreFixture,restoreId} from '../../contract/tests/fixtures/team-configuration-restore.ts'
+test('恢复本人入口在服务前和返回前核对连接及业务，模型不能夹带许可字段',async()=>{
+ const f=restoreFixture();let gets=0,reads=0,valid=true;const seal={assertCurrent(){if(!valid)throw new WorkError('teloa/forbidden','连接变化')}}
+ const handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>{gets++;return {preview:async()=>{reads++;return f.preview},confirm:async()=>f.receipt(f.request)}})
+ await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},undefined as unknown as WorkAccessLease),{code:'teloa/forbidden'});assert.equal(gets,0)
+ await assert.rejects(handler('team-configuration/restore/preview',{scope:'AppSec',version:1},seal),{code:'teloa/forbidden'});assert.equal(gets,0)
+ await assert.rejects(handler('team-configuration/restore/confirm',{...f.request,authorized:true},seal),{code:'teloa/invalid-input'})
+ valid=false;await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),{code:'teloa/forbidden'});assert.equal(reads,0)
+ valid=true;assert.deepEqual(await handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),f.preview)
+})
+test('宿主提交后连接变化也可能返回拒绝，客户端仍保留原请求并以原回执恢复',async()=>{
+ const f=restoreFixture();let valid=true,stored=false,raw:string|null=null
+ const seal={assertCurrent(){if(!valid)throw new WorkError('teloa/forbidden','连接变化')}}
+ const handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>f.preview,confirm:async(_a,request)=>{assert.deepEqual(request,f.request);if(!stored){stored=true;valid=false}return f.receipt(f.request)}}))
+ const storage={read:()=>raw,write:(v:string)=>{raw=v},clear:()=>{raw=null}},call=(e:string,p:unknown)=>handler(e,p,seal),api=createTeamConfigurationRestoreApi(call,f.ownerId,storage,()=>restoreId(10))
+ await assert.rejects(api.confirm(f.preview),{code:'teloa/forbidden'});assert.equal(stored,true);assert.ok(raw)
+ valid=true;const rebuilt=createTeamConfigurationRestoreApi(call,f.ownerId,storage);assert.deepEqual(await rebuilt.recover('SOC',1),f.receipt(f.request));assert.equal(raw,null)
+})
+test('宿主拒绝伪造预览及恢复回执，不把部分结果作为整次恢复成功',async()=>{
+ const f=restoreFixture(),handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>({...f.preview,previewHash:'0'.repeat(64)}),confirm:async()=>({...f.receipt(f.request),result:f.current})}))
+ await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},{assertCurrent(){}}),{code:'teloa/invalid-host-response'})
+ await assert.rejects(handler('team-configuration/restore/confirm',f.request,{assertCurrent(){}}),{code:'teloa/invalid-host-response'})
+})

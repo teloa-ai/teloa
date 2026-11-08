@@ -1,6 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {teamConfigurationCoverage,type TeamConfigurationComparison,type TeamConfigurationDifference,type TeamConfigurationHistory as History,type TeamConfigurationLayer} from '@teloa/contract'
 import type {TeamConfigurationApi} from './team-configuration-api.js'
+import {TeamConfigurationRestore} from './TeamConfigurationRestore.js'
+import type {TeamConfigurationRestoreApi} from './team-configuration-restore-api.js'
 import {useI18n} from './i18n/provider.js'
 import css from './TeamConfigurationHistory.module.css'
 
@@ -16,8 +18,8 @@ function DifferenceGroup({layer,changes}:{layer:TeamConfigurationLayer;changes:T
 }
 
 /** 仅打开时读取，历史按页加载；迟到响应必须仍属于同一业务、服务和读取代次。 */
-export function TeamConfigurationHistory({api,scope}:{api:TeamConfigurationApi;scope:string}){
- const {t,locale}=useI18n(),origin=useMemo(()=>({}),[api,scope]),active=useRef<object>();active.current=origin
+export function TeamConfigurationHistory({api,scope,restoreApi}:{api:TeamConfigurationApi;scope:string;restoreApi?:TeamConfigurationRestoreApi}){
+ const {t,locale}=useI18n(),origin=useMemo(()=>({}),[api,scope,restoreApi]),active=useRef<object>();active.current=origin
  const [historyState,setHistory]=useState<Reading<History>>(),[comparisonState,setComparison]=useState<Reading<TeamConfigurationComparison>&{version:number}>()
  const historyRequest=useRef(0),comparisonRequest=useRef(0),historyBusy=useRef(false),comparisonPending=useRef<{origin:object;version:number;request:number}>()
  const history=historyState?.origin===origin?historyState:undefined,comparison=comparisonState?.origin===origin?comparisonState:undefined
@@ -65,6 +67,7 @@ export function TeamConfigurationHistory({api,scope}:{api:TeamConfigurationApi;s
    {value&&<><p>{t('teamConfiguration.note')}</p>{!value.matchesCurrentRevision&&<p className={css.notice}>{t('teamConfiguration.drift')}</p>}{!!value.unrecordedLayers.length&&<p className={css.notice}>{t('teamConfiguration.unknown',{layers:value.unrecordedLayers.map(layer=>t(layerKey(layer))).join(' / ')})}</p>}
     {!value.differences.length&&<p>{t('teamConfiguration.same')}</p>}
     {teamConfigurationCoverage.map(layer=>{const changes=groups.get(layer);return changes?.length?<DifferenceGroup key={value.comparisonHash+':'+layer} layer={layer} changes={changes}/>:null})}
+    {restoreApi&&<TeamConfigurationRestore api={restoreApi} comparison={value} changed={()=>void readHistory()}/>}
    </>}
   </section>}
  </section>

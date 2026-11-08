@@ -1,3 +1,5 @@
+import {createTeamConfigurationRestoreHandler,teamConfigurationRestoreOwnerEndpoints} from './team-configuration-restore.ts'
+import {TeamConfigurationRestoreService} from '@teloa/backend'
 import {PlanCatchupService,PlanOccurrenceService as CatchupOccurrences} from '@teloa/backend'
 import {createPlanCatchupHandler,planCatchupOwnerEndpoints} from './plan-catchup.ts'
 import {ApplicationManagementService} from '@teloa/backend'
@@ -1901,6 +1903,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }).catch(error=>ctx.logger.warn('Teloa 扩展安装启动核对未完成：%s',codeOf(error,'teloa/dependency-unavailable')))
   resources.beforeDatabaseClose(()=>pluginStartupReconcile)
   const industryPluginHandler=createIndustryPluginHandler(owner,async signal=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryPluginSource(market,loads),plugins=new PluginInstallationService(pool,identity,new DshPluginInstallAdapter({dshHome,profile:dshProfile,registry:'https://registry.npmjs.org',dshCommand:resolve(projectRoot,'node_modules/.bin/dsh'),activePluginRefs,ownerId:owner,...(signal?{signal}:{})}));return new IndustryPluginService(pool,identity,loads,source,{preview:(o,s)=>guardDshPluginInstall(()=>plugins.preview(o,{source:s})),install:(o,spec)=>guardDshPluginInstall(()=>plugins.install(o,spec)),reconcile:(o,installationId)=>guardDshPluginInstall(()=>plugins.reconcile(o,{installationId})),find:(o,s)=>guardDshPluginInstall(async()=>{const {items}=await plugins.list(o,{});return items.find(item=>item.preview.source.packageName===s.packageName&&item.preview.source.version===s.version&&projectPluginState(item.state)!=='failed')??null})})})
+  const teamConfigurationRestoreHandler=createTeamConfigurationRestoreHandler(owner,businessScopeIds,async seal=>{
+   const {pool,identity,plans}=await autoDreamPlans(),beforeCommit=async()=>seal.assertCurrent()
+   return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}})
+  })
   const roleHandler=createRoleHandler(owner,async beforeCommit=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit)},async ids=>(await resources.database()).service.checkFullTextBudget(await resources.human(),ids,'role'))
   // 群聊提交前密钥闸（规格 §6）：只拒不改，检测出错按拒收；消息不落库、不派发。缺凭据提供方只跳过已存值比对。
   // 群处理器内一道（IM 经 teloaWork.invoke 直达）；浏览器经 /teloa 的写命令在待恢复登记之前再过一道（invokeTeloaEndpoint）。
@@ -3214,6 +3220,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if((residentOwnerEndpoints as readonly string[]).includes(endpoint)){
        if(endpoint.startsWith('session-continuations/')&&peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','原会话恢复只供本人浏览器入口使用。')
        return {ok:true,value:await resident.ownerRpc(endpoint,payload,signal)}
+      }
+      if((teamConfigurationRestoreOwnerEndpoints as readonly string[]).includes(endpoint)){
+       const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','团队配置恢复仅供本人浏览器连接使用。')}}
+       seal.assertCurrent();return {ok:true,value:await teamConfigurationRestoreHandler(endpoint,payload,seal)}
       }
       if((planCatchupOwnerEndpoints as readonly string[]).includes(endpoint)){
        const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','补跑仅供本人浏览器连接使用。')}}

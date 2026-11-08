@@ -1,0 +1,102 @@
+import type {Pool,PoolClient} from 'pg'
+import {WorkError,compareTeamConfiguration,readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreRequest,type TeamConfigurationRestoreConfirm,type TeamConfigurationRestorePreview,type TeamConfigurationRestoreReceipt,type TeamConfigurationRestoreBlocker,type TeamConfigurationRestoreEmployee} from '@teloa/contract'
+import {TeamConfigurationRevisionService,beginTeamConfigurationChange,finishTeamConfigurationChange,type TeamConfigurationActor} from './team-configuration-revisions.ts'
+import {teamConfigurationHash,readTeamConfigurationCompositionInTransaction} from './team-configuration-composition.ts'
+import {RoleService} from './roles.ts'
+import {RoleLifecycleService} from './role-lifecycle.ts'
+import {workAccess,type WorkAccessLease} from './work-access.ts'
+
+export type TeamConfigurationRestoreAuthority={authorize:(actor:TeamConfigurationActor,request:Readonly<TeamConfigurationRestoreConfirm>)=>Promise<WorkAccessLease>}
+export async function initializeTeamConfigurationRestores(pool:Pool):Promise<void>{await pool.query(`
+ create table if not exists teloa_team_configuration_restores(
+  owner_id text not null,request_id uuid not null,scope text not null,target_version integer not null,result_version integer not null,
+  request_spec jsonb not null,request_hash text not null,receipt jsonb not null,receipt_hash text not null,created_at timestamptz not null,
+  primary key(owner_id,request_id),
+  foreign key(owner_id,scope,target_version) references teloa_team_configuration_revisions(owner_id,scope,version),
+  foreign key(owner_id,scope,result_version) references teloa_team_configuration_revisions(owner_id,scope,version),
+  check(target_version>0 and result_version>target_version),check(request_hash~'^[a-f0-9]{64}$' and receipt_hash~'^[a-f0-9]{64}$')
+ );
+ create or replace function teloa_reject_team_configuration_restore_mutation() returns trigger language plpgsql as $$ begin raise exception 'team configuration restores are immutable'; end $$;
+ drop trigger if exists teloa_team_configuration_restore_immutable on teloa_team_configuration_restores;
+ create trigger teloa_team_configuration_restore_immutable before update or delete on teloa_team_configuration_restores for each row execute function teloa_reject_team_configuration_restore_mutation();
+`)}
+const stale=()=>new WorkError('teloa/version-conflict','团队配置或恢复条件已变化，请重新核对恢复计划。')
+const corrupt=()=>new WorkError('teloa/storage-corrupt','团队配置恢复回执不完整。')
+const equal=(a:unknown,b:unknown)=>teamConfigurationHash(a)===teamConfigurationHash(b)
+type Prepared={preview:TeamConfigurationRestorePreview;edits:Awaited<ReturnType<RoleService['inspectRestoreInTransaction']>>[]}
+
+/** 整个团队比较、准备、切换和新修订共用事务；只为已接通的资源写口放行，绝不提交部分恢复。 */
+export class TeamConfigurationRestoreService{
+ readonly pool:Pool;readonly identity:{now:()=>string};readonly roles:RoleService;readonly lifecycle:RoleLifecycleService;readonly authority:TeamConfigurationRestoreAuthority|undefined;readonly revisions:TeamConfigurationRevisionService
+ constructor(pool:Pool,identity:{now:()=>string},roles:RoleService,lifecycle:RoleLifecycleService,authority?:TeamConfigurationRestoreAuthority){this.pool=pool;this.identity=identity;this.roles=roles;this.lifecycle=lifecycle;this.authority=authority;this.revisions=new TeamConfigurationRevisionService(pool)}
+ private async prepare(db:PoolClient,actor:TeamConfigurationActor,request:TeamConfigurationRestoreRequest,lock=false):Promise<Prepared>{
+  const comparison=await this.revisions.compareInTransaction(db,actor,request),blockers:TeamConfigurationRestoreBlocker[]=comparison.unrecordedLayers.map(layer=>({layer,key:layer,code:'unrecorded-layer'})),employees:TeamConfigurationRestoreEmployee[]=[],edits:Prepared['edits']=[]
+  const target=new Map('employees'in comparison.target.snapshot?comparison.target.snapshot.employees.map(e=>[e.roleId,e.definition]):[]),current=new Map('employees'in comparison.current?comparison.current.employees.map(e=>[e.roleId,e.definition]):[])
+  const changed=comparison.differences.filter(d=>d.layer==='employee-definitions'),ids=changed.map(d=>d.key.slice('employee-definitions:'.length)).sort()
+  // 批量资源先按固定顺序取得全部员工锁，再进入已有的员工→任务/计划锁序。
+  if(lock&&ids.length)await db.query('select id from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,ids])
+  for(const difference of comparison.differences){
+   const block=(code:TeamConfigurationRestoreBlocker['code'])=>blockers.push({layer:difference.layer,key:difference.key,code})
+   if(difference.layer!=='employee-definitions'||difference.action!=='replace'){block('unsupported-change');continue}
+   const roleId=difference.key.slice('employee-definitions:'.length),definition=target.get(roleId),before=current.get(roleId)
+   if(!definition||!before)throw corrupt()
+   if(definition.scopes.length!==1||before.scopes.length!==1||definition.scopes[0]!==request.scope||before.scopes[0]!==request.scope){block('shared-employee');continue}
+   try{
+    const edit=await this.roles.inspectRestoreInTransaction(db,actor.ownerId,roleId,definition,lock)
+    if(!equal(edit.definition,definition))throw new WorkError('teloa/source-unavailable','历史定义需要迁移后再恢复。')
+    edits.push(edit);employees.push({roleId,version:edit.role.version,state:edit.role.state,pause:edit.pause})
+   }catch(error){
+    if(!(error instanceof WorkError)||!['teloa/conflict','teloa/forbidden','teloa/source-unavailable','teloa/model-unavailable','teloa/invalid-input'].includes(error.code))throw error
+    block(error.details?.reason==='role-work-outstanding'?'employee-work-outstanding':error.code==='teloa/conflict'||error.code==='teloa/forbidden'?'employee-unavailable':'employee-dependency-unavailable')
+   }
+  }
+  employees.sort((a,b)=>a.roleId<b.roleId?-1:1);blockers.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:a.code<b.code?-1:1)
+  const body={comparison,employees,blockers};return {preview:readTeamConfigurationRestorePreview({...body,previewHash:teamConfigurationHash(body)}),edits}
+ }
+ async preview(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationRestorePreview>{
+  const request=readTeamConfigurationRestoreRequest(input),db=await this.pool.connect()
+  // 工作收口检查会短暂持有回执共享锁；预览只读取，但不能使用 PostgreSQL READ ONLY。
+  // 可重复读保持各层与员工状态来自同一视图，确认时另取团队/员工写锁重新检查。
+  try{await db.query('begin isolation level repeatable read');const {preview}=await this.prepare(db,actor,request);await db.query('commit');return preview}
+  catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
+ }
+ private async receipt(db:PoolClient,actor:TeamConfigurationActor,request:TeamConfigurationRestoreConfirm):Promise<TeamConfigurationRestoreReceipt|undefined>{
+  const row=(await db.query('select * from teloa_team_configuration_restores where owner_id=$1 and request_id=$2',[actor.ownerId,request.requestId])).rows[0];if(!row)return
+  let receipt:TeamConfigurationRestoreReceipt
+  try{
+   const saved=readTeamConfigurationRestoreConfirm(row.request_spec);receipt=readTeamConfigurationRestoreReceipt(row.receipt);const {receiptHash,...body}=receipt
+   if(row.request_hash!==teamConfigurationHash(saved)||row.receipt_hash!==receiptHash||receiptHash!==teamConfigurationHash(body)||!equal(receipt.request,saved)||receipt.ownerId!==actor.ownerId||saved.requestId!==row.request_id||saved.scope!==row.scope||saved.version!==row.target_version||receipt.result.version!==row.result_version||receipt.result.createdAt!==new Date(row.created_at).toISOString())throw corrupt()
+  }catch{throw corrupt()}
+  if(!equal(receipt.request,request))throw new WorkError('teloa/conflict','同一恢复请求不能更换团队、目标或确认内容。')
+  const target=await this.revisions.getInTransaction(db,actor,{scope:request.scope,version:request.version}),result=await this.revisions.getInTransaction(db,actor,{scope:request.scope,version:receipt.result.version})
+  if(!equal(target,receipt.target)||!equal(result,receipt.result))throw corrupt();return receipt
+ }
+ async confirm(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationRestoreReceipt>{
+  const request=readTeamConfigurationRestoreConfirm(input)
+  if(!this.authority)throw new WorkError('teloa/forbidden','恢复团队配置需要本人明确确认。')
+  const seal=await this.authority.authorize(actor,Object.freeze(request));seal.assertCurrent();const db=await this.pool.connect()
+  try{
+   await db.query('begin')
+   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['team-configuration-restore',actor.ownerId,request.requestId])])
+   const previous=await this.receipt(db,actor,request);if(previous){seal.assertCurrent();await db.query('commit');return previous}
+   const outer=await beginTeamConfigurationChange(db,actor.ownerId,[request.scope]),{preview,edits}=await this.prepare(db,actor,{scope:request.scope,version:request.version},true)
+   if(preview.previewHash!==request.previewHash)throw stale()
+   if(preview.blockers.length)throw new WorkError('teloa/conflict','恢复计划仍有未解决项，当前配置保持不变。')
+   if(!preview.comparison.differences.length)throw new WorkError('teloa/conflict','当前配置内容已相同，无需再次恢复。')
+   const leases:WorkAccessLease[]=[seal],pausedRoleIds:string[]=[]
+   for(const edit of edits){leases.push(await workAccess.authorize({kind:'capability',capability:'people',ownerId:actor.ownerId,sessionId:null,objectId:edit.role.id,operation:'edit'}));seal.assertCurrent()}
+   for(const edit of edits){
+    for(const lease of leases)lease.assertCurrent()
+    let role=edit.role
+    if(edit.pause){role=(await this.lifecycle.changeInTransaction(db,actor.ownerId,{roleId:role.id,expectedVersion:role.version,action:'pause',reason:'恢复团队配置'})).role;pausedRoleIds.push(role.id)}
+    await this.roles.editInTransaction(db,actor.ownerId,{roleId:role.id,expectedVersion:role.version,expectedProfile:{name:role.name,...role.avatarKey?{avatarKey:role.avatarKey}:{}},fields:edit.definition},outer)
+   }
+   const after=await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,request.scope),remaining=compareTeamConfiguration(after,preview.comparison.target.snapshot)
+   if(remaining.differences.length||remaining.unrecordedLayers.length)throw new WorkError('teloa/conflict','未能完整恢复所选配置，已保留原配置。')
+   const [result]=await finishTeamConfigurationChange(db,outer,{kind:'configuration-restore',requestId:request.requestId},this.identity.now());if(!result)throw corrupt()
+   const body={ownerId:actor.ownerId,request,target:preview.comparison.target,result,base:{revisionHash:preview.comparison.currentRevisionHash,snapshotHash:teamConfigurationHash(preview.comparison.current)},pausedRoleIds:pausedRoleIds.sort()},receipt=readTeamConfigurationRestoreReceipt({...body,receiptHash:teamConfigurationHash(body)})
+   await db.query('insert into teloa_team_configuration_restores values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[actor.ownerId,request.requestId,request.scope,request.version,result.version,JSON.stringify(request),teamConfigurationHash(request),JSON.stringify(receipt),receipt.receiptHash,result.createdAt])
+   for(const lease of leases)lease.assertCurrent();await db.query('commit');return receipt
+  }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
+ }
+}

@@ -1,0 +1,25 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt} from '../src/team-configuration-restore.ts'
+import {compareTeamConfiguration} from '../src/team-configuration-comparison.ts'
+import {restoreFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+test('恢复请求仅绑定业务、历史修订、原请求与预览摘要，不接受调用方夹带授权或身份',()=>{
+ const f=restoreFixture();assert.deepEqual(readTeamConfigurationRestoreConfirm(f.request),f.request)
+ for(const patch of [{ownerId:'other'},{authorized:true},{version:0},{version:2147483648},{previewHash:'bad'},{requestId:'bad'}])assert.throws(()=>readTeamConfigurationRestoreConfirm({...f.request,...patch}))
+ assert.throws(()=>readTeamConfigurationRestoreRequest({scope:'SOC',version:1,fields:{}}))
+})
+test('恢复预览不得遗漏员工状态、阻塞项或未知覆盖，不允许假的暂停及未接通层继续确认',()=>{
+ const f=restoreFixture();assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
+ for(const patch of [{employees:[]},{employees:[...f.preview.employees,...f.preview.employees]},{employees:[{...f.preview.employees[0],state:'paused',pause:true}]},{blockers:[{layer:'employee-definitions',key:'unrelated',code:'unsupported-change'}]}])assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,...patch}))
+ const legacy={...f.comparison.target,snapshot:{format:'teloa.team-configuration/v1' as const,packages:[],skills:[],businessConfiguration:null}},diff=compareTeamConfiguration(f.current.snapshot,legacy.snapshot)
+ const preview={...f.preview,comparison:{...f.comparison,target:legacy,...diff},employees:[]}
+ assert.throws(()=>readTeamConfigurationRestorePreview(preview));assert.doesNotThrow(()=>readTeamConfigurationRestorePreview({...preview,blockers:diff.unrecordedLayers.map(layer=>({layer,key:layer,code:'unrecorded-layer'}))}))
+ const target=structuredClone(f.target);if(target.snapshot.format!=='teloa.team-configuration/v6')throw Error();target.snapshot.employees.push({...target.snapshot.employees[0]!,roleId:restoreId(9)})
+ const added={...f.preview,comparison:{...f.comparison,target,...compareTeamConfiguration(f.current.snapshot,target.snapshot)},employees:[...f.preview.employees,{roleId:restoreId(9),version:1,state:'active',pause:false}]}
+ assert.throws(()=>readTeamConfigurationRestorePreview(added))
+})
+test('恢复结果必须完整匹配历史定义并追加原请求修订，不能部分成功、跨本人或夹带暂停身份',()=>{
+ const f=restoreFixture('SOC',true),receipt=f.receipt(f.request);assert.deepEqual(readTeamConfigurationRestoreReceipt(receipt),receipt)
+ for(const patch of [{ownerId:'other'},{result:f.current},{pausedRoleIds:[restoreId(9)]},{pausedRoleIds:[f.roleId,f.roleId]},{request:{...f.request,requestId:restoreId(11)}},{base:{...receipt.base,snapshotHash:'bad'}}])assert.throws(()=>readTeamConfigurationRestoreReceipt({...receipt,...patch}))
+ assert.throws(()=>readTeamConfigurationRestoreReceipt({...receipt,result:{...receipt.result,snapshot:f.current.snapshot}}))
+})

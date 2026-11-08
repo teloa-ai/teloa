@@ -52,7 +52,7 @@ test('真实业务页按需读取团队历史，分页、按层比较及旧覆�
  await dialog.getByRole('button',{name:'更早的修订',exact:true}).click();await dialog.getByRole('button',{name:'比较修订 1',exact:true}).click()
  await dialog.getByRole('heading',{name:'员工定义 · 1',exact:true}).waitFor();assert.equal(await dialog.locator('pre').count(),0,'未展开的差异不渲染正文')
  await dialog.locator('summary').filter({hasText:'查看配置差异'}).click();await dialog.getByText('新版职责',{exact:false}).waitFor()
- await dialog.getByText(/尚未执行恢复/).waitFor();assert.doesNotMatch(await dialog.innerText(),/private server details|undefined/)
+ await dialog.getByText(/比较本身不会执行恢复/).waitFor();assert.doesNotMatch(await dialog.innerText(),/private server details|undefined/)
  assert.equal(await dialog.evaluate((el:HTMLElement)=>el.scrollWidth<=el.clientWidth+1),true);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true)
  await page.evaluate(()=>(window as any).teamConfigurationFixture.dark())
  assert.equal(await dialog.getByRole('button').last().evaluate((el:HTMLElement)=>getComputedStyle(el).color),await dialog.locator('section[aria-label="团队配置历史"]').evaluate((el:HTMLElement)=>getComputedStyle(el).color))
