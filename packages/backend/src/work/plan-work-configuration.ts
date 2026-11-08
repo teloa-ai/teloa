@@ -1,3 +1,4 @@
+import {beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationPlanScopes} from './team-configuration-revisions.ts'
 import type {BusinessWorkSourceReader} from './business-work-event-source.ts'
 import {authorizePlanGroupReport} from './plan-group-report.ts'
 import {isDeepStrictEqual} from 'node:util'
@@ -20,12 +21,13 @@ export async function configurePlanWork(pool:Pool,clock:{id:()=>string;now:()=>s
  if(!workUuid(v.requestId)||!workUuid(v.planId)||!Number.isSafeInteger(v.expectedVersion)||Number(v.expectedVersion)<1||!Number.isSafeInteger(v.expectedConfigVersion)||Number(v.expectedConfigVersion)<1||!authority||!owner.trim())throw new WorkError('teloa/forbidden','请本人确认长期工作定义。')
  if(configuration.budget.money!==null)throw new WorkError('teloa/invalid-input','当前没有可靠金额计价，请使用轮次和 token 上限。')
  const db=await pool.connect()
- try{await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['teloa/plan-work/'+owner+'/'+v.requestId])
+ try{await db.query('begin');const configurationChange=await beginTeamConfigurationChange(db,owner,await teamConfigurationPlanScopes(db,owner,v.planId));await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['teloa/plan-work/'+owner+'/'+v.requestId])
   const prior=(await db.query('select * from teloa_plan_changes where owner_id=$1 and request_id=$2',[owner,v.requestId])).rows[0]
   if(prior){if(!isDeepStrictEqual(prior.request_spec,v))throw new WorkError('teloa/conflict','原长期定义请求已保存其他设置。');const result=receiptPlan(prior.result);if(result.id!==v.planId||result.ownerId!==owner||result.version!==Number(v.expectedVersion)+1||result.configVersion!==Number(v.expectedConfigVersion)+1||!result.workDefinition||edit&&Object.entries(edit).some(([key,value])=>result[key as 'title']!==(key==='groupId'?value:(value as string).trim()))||!isDeepStrictEqual(readPlanWorkConfiguration({completion:result.workDefinition.completion,triggers:result.workDefinition.triggers,budget:result.workDefinition.budget,overlap:result.workDefinition.overlap,missed:result.workDefinition.missed,safeRecovery:result.workDefinition.safeRecovery}),configuration))throw new WorkError('teloa/storage-corrupt','长期定义回执不匹配。');await db.query('commit');return result}
   const observed=(await db.query('select * from teloa_plans where owner_id=$1 and id=$2',[owner,v.planId])).rows[0];if(!observed)throw new WorkError('teloa/forbidden','计划不存在或不属于本人。')
   if(observed.role_id===null)throw new WorkError('teloa/forbidden','本人计划须由原本人确认入口配置，不能借用员工委托。')
   const role=readStoredRole((await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,observed.role_id])).rows[0]),plan=readStoredPlan((await db.query('select * from teloa_plans where owner_id=$1 and id=$2 for update',[owner,v.planId])).rows[0])
+  await assertTeamConfigurationChangeScopes(db,owner,[plan.scope],configurationChange)
   if(plan.version!==v.expectedVersion||plan.configVersion!==v.expectedConfigVersion)throw new WorkError('teloa/version-conflict','计划版本已变化，请重新核对。')
   if(plan.state!=='paused'||plan.source.kind==='system-digest')throw new WorkError('teloa/conflict','请先暂停原计划并完成当前工作，再配置长期定义。')
   if((await db.query("select 1 from teloa_plan_occurrences o left join teloa_tasks t on t.owner_id=o.owner_id and t.request_id=o.task_request_id where o.owner_id=$1 and o.plan_id=$2 and (t.id is not null and t.state not in ('completed','cancelled')) limit 1",[owner,plan.id])).rowCount)throw new WorkError('teloa/conflict','当前计划仍有未结束的工作。')
@@ -59,6 +61,7 @@ export async function configurePlanWork(pool:Pool,clock:{id:()=>string;now:()=>s
   const edited=edit?Object.fromEntries(Object.entries(edit).map(([key,value])=>[key,key==='groupId'?value:(value as string).trim()])):{}
   const saved=readStoredPlan((await db.query('update teloa_plans set work_definition=$3,definition=jsonb_set(definition||$8::jsonb,\'{completionPolicy}\',$4::jsonb),version=version+1,config_version=$5,role_version=$6,updated_at=$7 where owner_id=$1 and id=$2 returning *',[owner,plan.id,JSON.stringify(workDefinition),JSON.stringify(configuration.completion),configVersion,role.version,now,JSON.stringify(edited)])).rows[0])
   await db.query('insert into teloa_plan_changes(owner_id,request_id,plan_id,request_spec,result,created_at) values($1,$2,$3,$4,$5,$6)',[owner,v.requestId,plan.id,JSON.stringify(v),JSON.stringify(saved),now])
+  await finishTeamConfigurationChange(db,configurationChange,{kind:'plan-configuration',requestId:v.requestId},now)
   lease.assertCurrent();admission.assertCurrent();await db.query('commit');return saved
  }catch(error){await db.query('rollback');throw error}finally{db.release()}
 }

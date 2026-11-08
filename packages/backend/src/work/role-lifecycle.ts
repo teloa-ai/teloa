@@ -1,9 +1,10 @@
+import {beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes} from './team-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,roleInput,type DigitalRole} from '@teloa/contract'
 import {readStoredRole} from './roles.ts'
-import {ensureAutoDreamPlan,pauseAutoDreamPlan,type AutoDreamPorts} from './auto-dream-plans.ts'
+import {ensureAutoDreamPlan,pauseAutoDreamPlan,autoDreamRequestId,type AutoDreamPorts} from './auto-dream-plans.ts'
 import {renewRoleGrants} from './collaboration.ts'
-import {workAccess} from './work-access.ts'
+import {workAccess,type WorkAccessLease} from './work-access.ts'
 import {invalidateRoleWorkEligibility} from './twin-execution-consents.ts'
 import {assertRoleApplicationsReady} from './role-application-readiness.ts'
 import {MarketContentStore} from '../market/content-store.ts'
@@ -55,6 +56,8 @@ export class RoleLifecycleService{
   const row=transitionInput(owner,input)
   const reason=row.reason.trim(),spec=JSON.stringify({action:row.action,reason})
    const replay=row.action==='resume'&&(await client.query('select 1 from teloa_role_transitions where role_id=$1 and base_version=$2',[row.roleId,row.expectedVersion])).rows.length>0
+   const needsPlan=row.action==='resume'&&!replay&&this.autoDream&&!(await client.query("select 1 from teloa_plans where owner_id=$1 and source->>'kind'='system-digest' and source->>'roleId'=$2",[owner,row.roleId])).rowCount
+   const configurationChange=needsPlan?await beginTeamConfigurationChange(client,owner,await teamConfigurationEmployeeScopes(client,owner,[row.roleId])):[]
    const skills=row.action==='resume'&&!replay?await prepareRoleIndustrySkills(client,owner,row.roleId):undefined
    const found=await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for update',[row.roleId,owner])
    if(!found.rows[0])throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
@@ -92,8 +95,9 @@ export class RoleLifecycleService{
    // 只在改定义那一笔续签救不回来，恢复这一笔必须照新版本再续一次（`collaboration.ts` 的 `renewRoleGrants`）。
    if(row.action==='resume')await renewRoleGrants(client,owner,current,now)
    // 岗位新状态已经落库，系统计划在同一笔事务里跟上；接线失败一律回滚整笔岗位操作。
+   const planChecks:WorkAccessLease[]=[]
    if(this.autoDream){
-    if(row.action==='resume')await ensureAutoDreamPlan(client,this.autoDream,owner,current)
+    if(row.action==='resume'){if(needsPlan)await assertTeamConfigurationChangeScopes(client,owner,current.scopes,configurationChange);await ensureAutoDreamPlan(client,this.autoDream,owner,current,configurationChange,planChecks)}
     else await pauseAutoDreamPlan(client,this.autoDream,owner,current.id)
    }
    await client.query('insert into teloa_role_transitions(role_id,base_version,request_spec,handoff_task_ids,created_at) values($1,$2,$3,$4,$5)',[role.id,role.version,spec,JSON.stringify(handoffTaskIds),now])
@@ -103,7 +107,9 @@ export class RoleLifecycleService{
     await assertRoleKnowledgeReady(client,owner,current,this.knowledgeReadiness)
    }
    // 来源及文件核验可能等待宿主；最终会话授权必须在这些等待之后再核对。
+   await finishTeamConfigurationChange(client,configurationChange,{kind:'plan-create',requestId:autoDreamRequestId(owner,current.id,'create')},now)
    await this.beforeCommit?.(current)
+   for(const check of planChecks)check.assertCurrent()
    invalidateRoleWorkEligibility(owner,role.id);admission?.assertCurrent();return {role:current,appliedVersion:current.version,handoffTaskIds}
  }
 }

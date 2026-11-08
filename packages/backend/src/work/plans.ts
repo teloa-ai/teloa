@@ -1,3 +1,4 @@
+import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationPlanScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
 import {readOwnerPlanSource,readStoredOwnerPlan,createOwnerPlan,changeOwnerPlan,configureOwnerPlan} from './owner-plans.ts'
 import type {OwnerPlanAuthority,OwnerPlanGrant} from './owner-plan-authority.ts'
@@ -143,7 +144,8 @@ export async function initializePlans(pool:Pool):Promise<void>{
  alter table teloa_plans alter column role_version drop not null;
  do $$ begin if not exists(select 1 from pg_constraint where conrelid='teloa_plans'::regclass and conname='teloa_plans_executor_check') then alter table teloa_plans add constraint teloa_plans_executor_check check((owner_grant is null and role_id is not null and role_version is not null) or (owner_grant is not null and role_id is null and role_version is null and scope='general' and coalesce(definition->'executor'='{"kind":"owner"}'::jsonb and source->>'kind'='method-reuse',false))); end if; end $$;
  do $$ begin if not exists(select 1 from pg_constraint where conrelid='teloa_plans'::regclass and conname='teloa_plans_notification_policy_check') then alter table teloa_plans add constraint teloa_plans_notification_policy_check check(notification_policy in ('always','attention','failure','silent')); end if; end $$;
- create index if not exists teloa_plans_scheduler_order on teloa_plans(owner_id,id)`)
+ create index if not exists teloa_plans_scheduler_order on teloa_plans(owner_id,id);
+ create index if not exists teloa_plans_scope on teloa_plans(owner_id,scope) where role_id is not null`);await initializeTeamConfigurationRevisions(pool)
 }
 
 export async function verifyPlanSource(ownerId:string,value:PlanSource,marketSources?:PlanMarketSources,client?:PoolClient,ownerPlans?:OwnerPlanAuthority):Promise<void>{
@@ -233,17 +235,19 @@ export class PlanService{
   if(value.source.kind==='system-digest'||!this.ownerAuthority)throw new WorkError('teloa/forbidden','需要本人确认自动结项范围。')
   const db=await this.pool.connect()
   try{await db.query('begin')
+   const configurationChange=await beginTeamConfigurationChange(db,ownerId,[value.fields.scope]),finalChecks:WorkAccessLease[]=[]
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['plan-create',ownerId,value.requestId])])
    const prior=(await db.query('select *,request_spec=$3::jsonb same_request from teloa_plans where owner_id=$1 and request_id=$2',[ownerId,value.requestId,JSON.stringify(value.spec)])).rows[0]
    if(prior){if(!prior.same_request)throw new WorkError('teloa/conflict','原请求已创建不同计划。');const plan=readStoredPlan(prior);await db.query('commit');return plan}
    const lease=await authorizeOwnerWork(this.ownerAuthority,ownerId,{requestId:value.requestId,roleId:value.fields.roleId,operation:'confirm'})
-   const result=await this.createInTransaction(db,ownerId,input,lease);lease.assertCurrent();await db.query('commit');return result
+   const result=await this.createInTransaction(db,ownerId,input,lease,{configurationChange,finalChecks});await finishTeamConfigurationChange(db,configurationChange,{kind:'plan-create',requestId:value.requestId},result.createdAt);for(const check of finalChecks)check.assertCurrent();lease.assertCurrent();await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
- async createInTransaction(client:PoolClient,ownerId:string,input:unknown,confirmed?:WorkAccessLease,options?:{pausedEmployeeDraft:true}):Promise<PersistentPlan>{
+ async createInTransaction(client:PoolClient,ownerId:string,input:unknown,confirmed?:WorkAccessLease,options?:{pausedEmployeeDraft?:true;configurationChange?:TeamConfigurationChangeSet;finalChecks?:WorkAccessLease[]}):Promise<PersistentPlan>{
    owner(ownerId);const value=createInput(input)
    // 系统计划的来源身份必须就是它负责的那位员工：不一致会让每日小结的运行判据与闸永远判不出来。
    if(value.source.kind==='system-digest'&&value.source.roleId!==value.fields.roleId)throw invalid()
+   const configurationChange=await beginTeamConfigurationChange(client,ownerId,[value.fields.scope],options?.configurationChange)
    await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['plan-create',ownerId,value.requestId])])
    const prior=await client.query('select *,request_spec=$3::jsonb same_request from teloa_plans where owner_id=$1 and request_id=$2',[ownerId,value.requestId,JSON.stringify(value.spec)])
    if(prior.rows[0]){if(!prior.rows[0].same_request)throw new WorkError('teloa/conflict','同一请求不能创建不同的持续计划。');return readStoredPlan(prior.rows[0])}
@@ -274,9 +278,10 @@ export class PlanService{
     assignment={assertCurrent(){}}
    }else assignment=await validateRole(client,this.pool,ownerId,role,value.fields,value.expectedRoleVersion,value.source)
    const admission=combineWorkAccessLeases([assignment,await workAccess.authorize({kind:'capability',capability:'automation',ownerId,sessionId:null,objectId:value.requestId,operation:'create'})])
-   admission.assertCurrent()
+   admission.assertCurrent();options?.finalChecks?.push(admission,...(confirmed?[confirmed]:[]))
    const now=this.identity.now(),inserted=(await client.query(`insert into teloa_plans(id,owner_id,request_id,request_spec,definition,source,notification_policy,role_id,role_version,scope,version,config_version,state,archived_reason,archived_at,created_at,updated_at)
     values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,1,'paused',null,null,$11,$11) returning *`,[this.identity.id(),ownerId,value.requestId,JSON.stringify(value.spec),JSON.stringify(value.fields),JSON.stringify(value.source),value.fields.notificationPolicy,value.fields.roleId,value.expectedRoleVersion,value.fields.scope,now])).rows[0]
+   await finishTeamConfigurationChange(client,configurationChange,{kind:'plan-create',requestId:value.requestId},now)
    confirmed?.assertCurrent();admission.assertCurrent();return readStoredPlan(inserted)
  }
  async change(ownerId:string,input:unknown):Promise<PersistentPlan>{
@@ -307,7 +312,7 @@ export class PlanService{
    const result=await this.changeInTransaction(db,ownerId,input,lease);lease.assertCurrent();await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
- async changeInTransaction(client:PoolClient,ownerId:string,input:unknown,confirmed?:WorkAccessLease,options?:{pausedEmployeeDraft:true}):Promise<PersistentPlan>{
+ async changeInTransaction(client:PoolClient,ownerId:string,input:unknown,confirmed?:WorkAccessLease,options?:{pausedEmployeeDraft?:true;configurationChange?:TeamConfigurationChangeSet;finalChecks?:WorkAccessLease[]}):Promise<PersistentPlan>{
   owner(ownerId);const row=object(input,['planId','requestId','expectedVersion','expectedConfigVersion','action','note','fields'])
   if(!uuid(row.planId)||!uuid(row.requestId)||!Number.isSafeInteger(row.expectedVersion)||Number(row.expectedVersion)<1||!['enable','pause','archive','update'].includes(String(row.action)))throw invalid()
   const action=row.action as 'enable'|'pause'|'archive'|'update';let note:string|undefined,fields:PlanUpdateFields|undefined
@@ -316,6 +321,7 @@ export class PlanService{
   else if(row.note!==undefined)throw invalid()
   if(action==='update'){if(!Number.isSafeInteger(row.expectedConfigVersion)||Number(row.expectedConfigVersion)<1)throw invalid();fields=updateFields(row.fields)}else if(row.fields!==undefined||row.expectedConfigVersion!==undefined)throw invalid()
   const spec={planId:row.planId,expectedVersion:Number(row.expectedVersion),action,...(action==='update'?{expectedConfigVersion:Number(row.expectedConfigVersion)}:{}),...(note?{note}:{}),...(fields?{fields}:{})}
+  const configurationChange=action==='update'?await beginTeamConfigurationChange(client,ownerId,await teamConfigurationPlanScopes(client,ownerId,row.planId),options?.configurationChange):[]
   await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['plan-change',ownerId,row.requestId])])
   const currentRow=(await client.query('select * from teloa_plans where id=$1 and owner_id=$2',[row.planId,ownerId])).rows[0] as Record<string,unknown>|undefined
   if(!currentRow)throw new WorkError('teloa/forbidden','持续计划不存在或不属于当前本人。')
@@ -333,6 +339,7 @@ export class PlanService{
   if(!role)throw corrupt()
   const locked=readStoredPlan((await client.query('select * from teloa_plans where id=$1 and owner_id=$2 for update',[current.id,ownerId])).rows[0])
   if(locked.roleId!==current.roleId||locked.scope!==current.scope)throw corrupt()
+  if(action==='update')await assertTeamConfigurationChangeScopes(client,ownerId,[locked.scope],options?.configurationChange??configurationChange)
   if(action==='enable'&&locked.workDefinition&&!confirmed)throw new WorkError('teloa/forbidden','长期工作须由本人明确启动。')
   if(action==='update'&&locked.workDefinition)throw new WorkError('teloa/conflict','长期定义请先暂停并通过本人确认的配置入口修改。')
   if(locked.version!==row.expectedVersion||action==='update'&&locked.configVersion!==row.expectedConfigVersion)throw new WorkError('teloa/version-conflict','持续计划版本已变化，请重新核对。')
@@ -365,10 +372,11 @@ export class PlanService{
    }else assignment=await validateRole(client,this.pool,ownerId,role,{...locked,...fields},locked.roleVersion,locked.source)
   }
   const admission=action==='enable'||action==='update'?combineWorkAccessLeases([...(assignment?[assignment]:[]),await workAccess.authorize({kind:'capability',capability:'automation',ownerId,sessionId:null,objectId:locked.id,operation:action==='enable'?'resume':'edit'})]):undefined
-  admission?.assertCurrent()
+  admission?.assertCurrent();options?.finalChecks?.push(...(admission?[admission]:[]),...(confirmed?[confirmed]:[]))
   const state=action==='enable'?'active':action==='pause'?'paused':action==='archive'?'archived':locked.state,now=this.identity.now(),definition=action==='update'?{...locked,...fields}:locked
   const saved=readStoredPlan((await client.query(`update teloa_plans set definition=$3,notification_policy=$4,state=$5,version=version+1,config_version=config_version+$6,archived_reason=$7,archived_at=$8,updated_at=$9 where id=$1 and owner_id=$2 returning *`,[locked.id,ownerId,JSON.stringify({title:definition.title,goal:definition.goal,scope:locked.scope,dataScope:definition.dataScope,delivery:definition.delivery,roleId:locked.roleId,trigger:definition.trigger,notificationPolicy:definition.notificationPolicy,...(definition.completionPolicy?{completionPolicy:definition.completionPolicy}:{}),...reportFields(definition)}),definition.notificationPolicy,state,action==='update'?1:0,action==='archive'?note!:null,action==='archive'?now:null,now])).rows[0])
   await client.query('insert into teloa_plan_changes(owner_id,request_id,plan_id,request_spec,result,created_at) values($1,$2,$3,$4,$5,$6)',[ownerId,row.requestId,locked.id,JSON.stringify(spec),JSON.stringify(saved),now])
+  if(action==='update')await finishTeamConfigurationChange(client,configurationChange,{kind:'plan-edit',requestId:row.requestId},now)
   confirmed?.assertCurrent();admission?.assertCurrent();return saved
  }
 }

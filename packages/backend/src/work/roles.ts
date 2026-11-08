@@ -3,7 +3,7 @@ import {isDeepStrictEqual} from 'node:util'
 import { WorkError,roleInput,roleDefinition,roleWriteDefinition,readRoleProfile,roleModelsCanSave,type DigitalRole,type ModelOptionsDirectory,type RoleRuntimeConfig } from '@teloa/contract'
 import { ensureAutoDreamPlan,type AutoDreamPorts } from './auto-dream-plans.ts'
 import { renewRoleGrants } from './collaboration.ts'
-import {workAccess} from './work-access.ts'
+import {workAccess,type WorkAccessLease} from './work-access.ts'
 import {assertRoleKnowledgeReferences} from '../capabilities/resources.ts'
 import {resolveEmployeeKnowledgeReferences} from '../capabilities/employee-knowledge.ts'
 import {assertRoleDelegationsInactive,roleWorkOutstanding} from './role-delegations.ts'
@@ -158,9 +158,10 @@ export class RoleService{
    const result=await client.query('insert into teloa_roles(id,owner_id,request_id,request_spec,definition,version,state,created_at,updated_at) values($1,$2,$3,$4,$4,1,$6,$5,$5) returning *',[this.identity.id(),owner,row.requestId,JSON.stringify(definition),now,options?.state??'active'])
    const role=readStoredRole(result.rows[0])
    // 接线失败一律回滚整笔岗位创建：不能留下一位没有每日小结的在岗员工。
-   if(this.autoDream)await ensureAutoDreamPlan(client,this.autoDream,owner,role)
+   const planChecks:WorkAccessLease[]=[]
+   if(this.autoDream)await ensureAutoDreamPlan(client,this.autoDream,owner,role,configurationChange,planChecks)
    await finishTeamConfigurationChange(client,configurationChange,{kind:'employee-create',requestId:row.requestId},now)
-   await this.beforeCommit?.(role);admission?.assertCurrent();await client.query('commit');return {role,existing:false}
+   await this.beforeCommit?.(role);for(const check of planChecks)check.assertCurrent();admission?.assertCurrent();await client.query('commit');return {role,existing:false}
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
  /** 姓名与头像不改岗位版本；行锁和原资料对照避免并发覆盖，执行快照与群授权保持不变。 */

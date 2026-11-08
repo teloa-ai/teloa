@@ -1,3 +1,5 @@
+import type {WorkAccessLease} from './work-access.ts'
+import {beginTeamConfigurationChange,finishTeamConfigurationChange,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import type {ScheduleTrigger,DigitalRole} from '@teloa/contract'
@@ -52,7 +54,7 @@ export async function readAutoDreamSetting(db:Pick<PoolClient,'query'>,ownerId:s
 }
 
 /** 新建沿用本人最早小结的时刻并直接启用；复岗只恢复随岗位暂停的小结，不覆盖本人手动暂停。 */
-export async function ensureAutoDreamPlan(db:PoolClient,ports:AutoDreamPorts,ownerId:string,role:DigitalRole):Promise<PersistentPlan|undefined>{
+export async function ensureAutoDreamPlan(db:PoolClient,ports:AutoDreamPorts,ownerId:string,role:DigitalRole,outer?:TeamConfigurationChangeSet,finalChecks:WorkAccessLease[]=[]):Promise<PersistentPlan|undefined>{
  if(role.kind!=='employee'||role.state!=='active')return undefined
  const found=(await db.query(systemPlanSql,[ownerId,role.id])).rows[0]
  if(found){
@@ -68,8 +70,9 @@ export async function ensureAutoDreamPlan(db:PoolClient,ports:AutoDreamPorts,own
   // 而系统计划又不能归档——硬启用等于让这位员工永远复不了岗。原样留在 paused：复岗照常成功，
   // 小结停着，由界面提示本人补回范围（T10 的面）。
   if(!role.scopes.includes(plan.scope))return plan
-  return ports.plans.changeInTransaction(db,ownerId,{planId:plan.id,requestId:cycleRequestId(ownerId,role.id,'resume',plan.version),expectedVersion:plan.version,action:'enable'})
+  return ports.plans.changeInTransaction(db,ownerId,{planId:plan.id,requestId:cycleRequestId(ownerId,role.id,'resume',plan.version),expectedVersion:plan.version,action:'enable'},undefined,{finalChecks})
  }
+ const configurationChange=await beginTeamConfigurationChange(db,ownerId,role.scopes,outer)
  // 招聘本身不校验业务范围是否登记，而 `createInTransaction` 会对未登记的范围整笔拒绝。
  // 取升序中第一个**已登记**的范围（确定性，不猜）；一个都没有就不建计划，不能因为小结拖垮一次招聘。
  let scope:string|undefined
@@ -81,8 +84,10 @@ export async function ensureAutoDreamPlan(db:PoolClient,ports:AutoDreamPorts,own
   requestId:autoDreamRequestId(ownerId,role.id,'create'),
   fields:{title:AUTO_DREAM_PLAN_TITLE,goal:AUTO_DREAM_PLAN_GOAL,scope,dataScope:AUTO_DREAM_PLAN_DATA_SCOPE,delivery:AUTO_DREAM_PLAN_DELIVERY,roleId:role.id,expectedRoleVersion:role.version,trigger:setting.trigger,notificationPolicy:'silent',completionPolicy:{kind:'verified',verifier:'system-digest',verifierVersion:1,authorizationVersion:1}},
   source:{kind:'system-digest',roleId:role.id},
- })
- return ports.plans.changeInTransaction(db,ownerId,{planId:created.id,requestId:autoDreamRequestId(ownerId,role.id,'enable'),expectedVersion:created.version,action:'enable'})
+ },undefined,{configurationChange:outer??configurationChange,finalChecks})
+ await finishTeamConfigurationChange(db,configurationChange,{kind:'plan-create',requestId:autoDreamRequestId(ownerId,role.id,'create')},created.createdAt)
+ for(const check of finalChecks)check.assertCurrent()
+ return ports.plans.changeInTransaction(db,ownerId,{planId:created.id,requestId:autoDreamRequestId(ownerId,role.id,'enable'),expectedVersion:created.version,action:'enable'},undefined,{finalChecks})
 }
 
 /** 员工 paused / retired 时把它的系统计划置 paused；已 paused 或不存在即返回 undefined，不报错。 */

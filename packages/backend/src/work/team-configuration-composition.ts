@@ -1,3 +1,4 @@
+import {teamConfigurationPlansProjection,readTeamConfigurationPlansProjection} from './team-configuration-plans.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {WorkError,industryUpdateCanonical,readTeamConfigurationComposition,type TeamConfigurationComposition} from '@teloa/contract'
@@ -18,8 +19,9 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
   to_regclass('teloa_employee_knowledge_bindings') is not null knowledge,
   to_regclass('teloa_industry_knowledge_instances') is not null package_knowledge,
   to_regclass('teloa_application_connections') is not null applications,
+  to_regclass('teloa_plans') is not null and to_regclass('teloa_industry_plan_sources') is not null plans,
   ${teamConfigurationInstanceTables.map(({table})=>`to_regclass('${table}') is not null`).join(' and ')} instances`)).rows[0]
- const knowledge=tables.knowledge&&tables.employees,applications=knowledge&&tables.applications,instances=applications&&tables.packages&&tables.instances
+ const knowledge=tables.knowledge&&tables.employees,applications=knowledge&&tables.applications,instances=applications&&tables.packages&&tables.instances,plans=instances&&tables.plans
  const row=(await db.query(`${knowledge?teamConfigurationKnowledgeSql(tables.packages&&tables.package_knowledge):''}${applications?teamConfigurationApplicationsSql:''}select
   ${tables.packages?`coalesce((select jsonb_agg(jsonb_build_object(
    'loadId',l.id,'contentId',l.content_id,'contentHash',l.content_hash,'templateId',l.template_id,'templateVersion',l.template_version,'mappingHash',l.mapping_hash,
@@ -35,7 +37,8 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
    where r.owner_id=$1 and r.definition->>'kind'='employee' and r.definition->'scopes' ? $2),'[]'::jsonb)`:`'[]'::jsonb`} employees,
   ${knowledge?teamConfigurationKnowledgeProjection:'null::jsonb'} knowledge,
   ${applications?teamConfigurationApplicationsProjection:'null::jsonb'} applications,
-  ${instances?teamConfigurationPackageInstancesProjection:'null::jsonb'} instances
+  ${instances?teamConfigurationPackageInstancesProjection:'null::jsonb'} instances,
+  ${plans?teamConfigurationPlansProjection:'null::jsonb'} plans
    where $1::text is not null and $2::text is not null`,[owner,scope])).rows[0]
  try{
   const skills=row.skills.map((entry:Record<string,any>)=>{
@@ -48,7 +51,7 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
   })
   const configuration=row.configuration
   if(configuration&&(configuration.manifest?.scope!==scope||teamConfigurationHash(configuration.manifest)!==configuration.hash))throw corrupt()
-  const layers=knowledge?{format:instances?'teloa.team-configuration/v5':applications?'teloa.team-configuration/v4':'teloa.team-configuration/v3',employees:row.employees,knowledge:readTeamConfigurationKnowledgeProjection(row.knowledge,owner),...(applications?{applications:readTeamConfigurationApplicationsProjection(row.applications)}:{}),...(instances?{packageInstances:readTeamConfigurationPackageInstancesProjection(row.instances,owner,scope)}:{})}:tables.employees?{format:'teloa.team-configuration/v2',employees:row.employees}:{format:'teloa.team-configuration/v1'}
+  const layers=knowledge?{format:plans?'teloa.team-configuration/v6':instances?'teloa.team-configuration/v5':applications?'teloa.team-configuration/v4':'teloa.team-configuration/v3',employees:row.employees,knowledge:readTeamConfigurationKnowledgeProjection(row.knowledge,owner),...(applications?{applications:readTeamConfigurationApplicationsProjection(row.applications)}:{}),...(instances?{packageInstances:readTeamConfigurationPackageInstancesProjection(row.instances,owner,scope)}:{}),...(plans?{plans:readTeamConfigurationPlansProjection(row.plans,owner,scope)}:{})}:tables.employees?{format:'teloa.team-configuration/v2',employees:row.employees}:{format:'teloa.team-configuration/v1'}
   return readTeamConfigurationComposition({...layers,packages:row.packages,skills,businessConfiguration:configuration?{version:configuration.version,hash:configuration.hash}:null})
  }catch{throw corrupt()}
 }

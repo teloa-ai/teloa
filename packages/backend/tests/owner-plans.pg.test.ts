@@ -8,6 +8,8 @@ import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontaine
 import * as api from '../src/index.ts'
 import {PlanService} from '../src/work/plans.ts'
 import {readStoredTaskRun} from '../src/work/task-runs.ts'
+import {readTeamConfigurationCompositionInTransaction} from '../src/work/team-configuration-composition.ts'
+import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 let pool:Pool,container:StartedPostgreSqlContainer
 const clock={id:randomUUID,now:()=>'2026-10-17T10:00:00.000Z'}
 const schedule={kind:'schedule',cadence:'daily',weekday:1,time:'11:00',timezone:'Asia/Singapore'}
@@ -25,6 +27,13 @@ async function sourceBackedInput(owner:string){
  const {methodReuseBasisHash}=await import('@teloa/contract')
  return {...request,source:{...request.source,artifactId:artifact.artifactId,version:artifact.number,basisHash:await methodReuseBasisHash(artifact)}}
 }
+test('本人自动化保留独立执行身份，不进入通用团队的自动化配置或历史',async()=>{
+ sourceActive=true;confirmed=true
+ const owner=randomUUID(),service=new PlanService(pool,clock,undefined,undefined,undefined,undefined,authority),request=input(),plan=await service.createConfirmed(owner,request),db=await pool.connect()
+ try{const snapshot=await readTeamConfigurationCompositionInTransaction(db,owner,'general');assert.equal(snapshot.format,'teloa.team-configuration/v6');if(snapshot.format==='teloa.team-configuration/v6')assert.deepEqual(snapshot.plans,[])}finally{db.release()}
+ assert.equal(plan.roleId,null);assert.deepEqual(await new TeamConfigurationRevisionService(pool).current({ownerId:owner,scopeIds:['general']},{scope:'general'}),{revision:null,matchesCurrent:false})
+ assert.equal((await pool.query('select count(*)::int n from teloa_team_configuration_plan_refs where owner_id=$1',[owner])).rows[0].n,0)
+})
 test('本人能保存暂停且可幂等读回的 Plan，不创建员工，普通保存不产生领取或 Run',async()=>{const owner=randomUUID(),service=new PlanService(pool,clock,undefined,undefined,undefined,undefined,authority),request=input(),plan=await service.createConfirmed(owner,request);assert.equal(plan.state,'paused');assert.equal(plan.roleId,null);assert.equal(plan.roleVersion,null);assert.deepEqual(plan.executor,{kind:'owner',grantId:plan.id,grantVersion:1});assert.equal(plan.workDefinition?.schema,'teloa.plan-work/v3');assert.deepEqual(await service.createConfirmed(owner,request),plan);assert.equal((await pool.query('select count(*)::int n from teloa_roles where owner_id=$1',[owner])).rows[0].n,0);assert.equal((await pool.query('select count(*)::int n from teloa_task_runs where owner_id=$1',[owner])).rows[0].n,0)})
 
 test('本人明确启用后沿原日程领取、Task及固定owner Run；暂停或来源撤回在派发前拒绝',async()=>{

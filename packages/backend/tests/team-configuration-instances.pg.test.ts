@@ -31,7 +31,7 @@ let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},kinds=['data-source','mcp','execution-tool','plugin'] as const,sha=(text:string)=>createHash('sha256').update(text).digest('hex')
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:8});await initializeTeloaDatabase(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
-function instances(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v5');if(revision.snapshot.format!=='teloa.team-configuration/v5')throw Error('missing instances');return revision.snapshot.packageInstances}
+function instances(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v6');if(revision.snapshot.format!=='teloa.team-configuration/v6')throw Error('missing instances');return revision.snapshot.packageInstances}
 async function fixture(){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),history=new TeamConfigurationRevisionService(pool),actor={ownerId:owner,scopeIds:['SOC']}
  const definitions={
@@ -80,7 +80,7 @@ test('新组合同时保留员工应用层与包内实例层，各自变更不�
  const selected=await f.current();assert.equal(instances(selected.revision!)[0]!.instanceId,created.id)
  await f.data.authorize(f.owner,{requestId:randomUUID(),instanceId:created.id,expectedRevision:1},new AbortController().signal)
  const current=await f.current();assert.equal(current.matchesCurrent,true);assert.equal(current.revision!.version,selected.revision!.version+1)
- const snapshot=current.revision!.snapshot;if(snapshot.format!=='teloa.team-configuration/v5')throw Error('missing combined configuration')
+ const snapshot=current.revision!.snapshot;if(snapshot.format!=='teloa.team-configuration/v6')throw Error('missing combined configuration')
  assert.equal(snapshot.applications.connections[0]!.id,connection.id);assert.equal(snapshot.applications.employees[0]!.roleId,role.id)
  assert.deepEqual((await pool.query('select connection_id from teloa_team_configuration_connection_refs where owner_id=$1 and scope=$2 and version=$3',[f.owner,'SOC',current.revision!.version])).rows,[{connection_id:connection.id}])
  assert.deepEqual((await pool.query('select instance_id from teloa_team_configuration_data_source_refs where owner_id=$1 and scope=$2 and version=$3',[f.owner,'SOC',current.revision!.version])).rows,[{instance_id:created.id}])
