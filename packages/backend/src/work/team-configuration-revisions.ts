@@ -39,29 +39,42 @@ export async function initializeTeamConfigurationRevisions(pool:Pool):Promise<vo
   foreign key(owner_id,scope,version) references teloa_team_configuration_revisions(owner_id,scope,version)
  );
  create index if not exists teloa_team_configuration_knowledge_retention on teloa_team_configuration_knowledge_refs(owner_id,resource_id);
+ create table if not exists teloa_team_configuration_connection_refs(
+  owner_id text not null,scope text not null,version integer not null,connection_id uuid not null,
+  primary key(owner_id,scope,version,connection_id),
+  foreign key(owner_id,scope,version) references teloa_team_configuration_revisions(owner_id,scope,version)
+ );
+ create index if not exists teloa_team_configuration_connection_retention on teloa_team_configuration_connection_refs(owner_id,connection_id);
  do $$ begin
  if to_regclass('teloa_resources') is not null and not exists(select 1 from pg_constraint where conrelid='teloa_team_configuration_knowledge_refs'::regclass and conname='teloa_team_configuration_knowledge_resource') then
  alter table teloa_team_configuration_knowledge_refs add constraint teloa_team_configuration_knowledge_resource foreign key(resource_id) references teloa_resources(id);
+ end if;
+ if to_regclass('teloa_application_connections') is not null and not exists(select 1 from pg_constraint where conrelid='teloa_team_configuration_connection_refs'::regclass and conname='teloa_team_configuration_connection') then
+ alter table teloa_team_configuration_connection_refs add constraint teloa_team_configuration_connection foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id);
  end if; end $$;
  create or replace function teloa_team_configuration_immutable() returns trigger language plpgsql as $$ begin raise exception 'team configuration history is immutable'; end $$;
  do $$ declare relation text; begin
- foreach relation in array array['teloa_team_configuration_revisions','teloa_team_configuration_skill_refs','teloa_team_configuration_knowledge_refs'] loop
+ foreach relation in array array['teloa_team_configuration_revisions','teloa_team_configuration_skill_refs','teloa_team_configuration_knowledge_refs','teloa_team_configuration_connection_refs'] loop
  if not exists(select 1 from pg_trigger where tgrelid=relation::regclass and tgname='teloa_team_configuration_immutable') then
  execute format('create trigger teloa_team_configuration_immutable before update or delete on %I for each row execute function teloa_team_configuration_immutable()',relation);
  end if; end loop; end $$;
 `)}
 
 const skillReferences=`coalesce((select jsonb_agg(x.installation_id order by x.installation_id) from teloa_team_configuration_skill_refs x where x.owner_id=r.owner_id and x.scope=r.scope and x.version=r.version),'[]'::jsonb) as skill_refs,
- coalesce((select jsonb_agg(x.resource_id order by x.resource_id) from teloa_team_configuration_knowledge_refs x where x.owner_id=r.owner_id and x.scope=r.scope and x.version=r.version),'[]'::jsonb) as knowledge_refs`
-const knowledgeReferences=(snapshot:TeamConfigurationComposition)=>snapshot.format==='teloa.team-configuration/v3'?snapshot.knowledge.resources.map(resource=>resource.resourceId).sort():[]
+ coalesce((select jsonb_agg(x.resource_id order by x.resource_id) from teloa_team_configuration_knowledge_refs x where x.owner_id=r.owner_id and x.scope=r.scope and x.version=r.version),'[]'::jsonb) as knowledge_refs,
+ coalesce((select jsonb_agg(x.connection_id order by x.connection_id) from teloa_team_configuration_connection_refs x where x.owner_id=r.owner_id and x.scope=r.scope and x.version=r.version),'[]'::jsonb) as connection_refs`
+const knowledgeReferences=(snapshot:TeamConfigurationComposition)=>'knowledge'in snapshot?snapshot.knowledge.resources.map(resource=>resource.resourceId).sort():[]
+const connectionReferences=(snapshot:TeamConfigurationComposition)=>snapshot.format==='teloa.team-configuration/v4'?snapshot.applications.connections.map(connection=>connection.id).sort():[]
+const installationReferences=(snapshot:TeamConfigurationComposition)=>[...new Set([...snapshot.skills.map(skill=>skill.installationId),...(snapshot.format==='teloa.team-configuration/v4'?snapshot.applications.employees.flatMap(employee=>employee.skillHttpMappings.map(mapping=>mapping.installationId)):[])])].sort()
 
 function stored(row:Record<string,any>,owner:string,scope:string):TeamConfigurationRevision{
  try{
   const revision=readTeamConfigurationRevision({ownerId:row.owner_id,scope:row.scope,version:row.version,parentHash:row.parent_hash,snapshot:row.snapshot,snapshotHash:row.snapshot_hash,change:row.change,hash:row.record_hash,createdAt:new Date(row.created_at).toISOString()})
   const {hash,...body}=revision
   if(revision.ownerId!==owner||revision.scope!==scope||revision.snapshotHash!==teamConfigurationHash(revision.snapshot)||hash!==teamConfigurationHash(body))throw corrupt()
-  if(JSON.stringify(row.skill_refs)!==JSON.stringify([...new Set(revision.snapshot.skills.map(skill=>skill.installationId))].sort()))throw corrupt()
+  if(JSON.stringify(row.skill_refs)!==JSON.stringify(installationReferences(revision.snapshot)))throw corrupt()
   if(JSON.stringify(row.knowledge_refs)!==JSON.stringify(knowledgeReferences(revision.snapshot)))throw corrupt()
+  if(JSON.stringify(row.connection_refs)!==JSON.stringify(connectionReferences(revision.snapshot)))throw corrupt()
   return revision
  }catch{throw corrupt()}
 }
@@ -80,10 +93,12 @@ async function append(db:PoolClient,start:Pick<ChangeStart,'owner'|'scope'|'head
  const body={ownerId:start.owner,scope:start.scope,version:(start.head?.version??0)+1,parentHash:start.head?.hash??null,snapshot,snapshotHash:teamConfigurationHash(snapshot),change:readTeamConfigurationChange(change),createdAt:new Date(now).toISOString()}
  const revision=readTeamConfigurationRevision({...body,hash:teamConfigurationHash(body)})
  await db.query('insert into teloa_team_configuration_revisions(owner_id,scope,version,parent_hash,snapshot,snapshot_hash,change,record_hash,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[start.owner,start.scope,revision.version,revision.parentHash,JSON.stringify(snapshot),revision.snapshotHash,JSON.stringify(change),revision.hash,revision.createdAt])
- const installations=[...new Set(snapshot.skills.map(skill=>skill.installationId))].sort()
+ const installations=installationReferences(snapshot)
  if(installations.length)await db.query('insert into teloa_team_configuration_skill_refs(owner_id,scope,version,installation_id) select $1,$2,$3,unnest($4::uuid[])',[start.owner,start.scope,revision.version,installations])
  const knowledge=knowledgeReferences(snapshot)
  if(knowledge.length)await db.query('insert into teloa_team_configuration_knowledge_refs(owner_id,scope,version,resource_id) select $1,$2,$3,unnest($4::uuid[])',[start.owner,start.scope,revision.version,knowledge])
+ const connections=connectionReferences(snapshot)
+ if(connections.length)await db.query('insert into teloa_team_configuration_connection_refs(owner_id,scope,version,connection_id) select $1,$2,$3,unnest($4::uuid[])',[start.owner,start.scope,revision.version,connections])
  await db.query('insert into teloa_team_configuration_heads(owner_id,scope,version,record_hash) values($1,$2,$3,$4) on conflict(owner_id,scope) do update set version=excluded.version,record_hash=excluded.record_hash',[start.owner,start.scope,revision.version,revision.hash])
  return revision
 }

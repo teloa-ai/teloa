@@ -9,9 +9,12 @@ import {readApplicationMcpCatalog,readApplicationMcpTool,type ApplicationMcpTool
 import {applicationMcpCatalog,applicationMcpContext,applicationMcpContextMatches,applicationMcpGrantedTool,nextApplicationMcpTools,type ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {applicationRestrictedHttpOperation,readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
 import {applicationSkillName,applicationSkillHttpOrigin,applicationSkillHttpSecret,applicationSkillHttpMappingMatches,applicationSkillHttpScopeUsable,readApplicationSkillHttpSource,readApplicationSkillHttpMapping,type ApplicationSkillHttpSource,type ApplicationSkillHttpMapping} from '@teloa/contract'
+import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
+import {applicationConfigurationRoleIds} from './team-configuration-applications.ts'
 export type {ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 
 type Db=Pick<PoolClient,'query'>
+type ApplicationConfigurationChange={scopes:(db:PoolClient)=>Promise<string[]>;outer?:TeamConfigurationChangeSet}
 export type ApplicationMaterial=Record<string,string>
 /** 材料只进宿主安全存储；数据库、审计及浏览器读接口只保存不可变引用。 */
 export type ApplicationMaterialStore={put:(owner:string,id:string,value:ApplicationMaterial)=>Promise<void>;read:(owner:string,id:string)=>Promise<ApplicationMaterial>}
@@ -69,7 +72,7 @@ export async function initializeApplicationAccess(pool:Pool):Promise<void>{await
  create table if not exists teloa_application_call_audit(owner_id text not null,id uuid not null,run_id uuid not null,connection_id uuid not null,credential_id uuid,material_revision integer,operation text not null,outcome text not null,created_at timestamptz not null,request_hash text not null,result text,primary key(owner_id,id));
  alter table teloa_application_call_audit add column if not exists request_metadata jsonb;
  create table if not exists teloa_application_skill_http_mappings(owner_id text not null,id uuid not null,subject_key text not null,skill text not null,origin text not null,connection_id uuid not null,value jsonb not null,primary key(owner_id,id),unique(owner_id,subject_key,skill,origin),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
- `)}
+ `);await initializeTeamConfigurationRevisions(pool)}
 
 async function connection(db:Db,owner:string,id:string,lock=false):Promise<ApplicationConnection>{
  const row=(await db.query(`select * from teloa_application_connections where owner_id=$1 and id=$2${lock?' for share':''}`,[owner,id])).rows[0]
@@ -135,15 +138,22 @@ export class ApplicationAccessService{
  readonly pool:Pool;readonly market:Pick<MarketContentStore,'getInTransaction'>;readonly materials:ApplicationMaterialStore;readonly identity:{id:()=>string;now:()=>string}
  constructor(pool:Pool,market:Pick<MarketContentStore,'getInTransaction'>,materials:ApplicationMaterialStore,identity:{id:()=>string;now:()=>string}){this.pool=pool;this.market=market;this.materials=materials;this.identity=identity}
  private async tx<T>(owner:string,run:(db:PoolClient)=>Promise<T>):Promise<T>{actor(owner);return queueApplicationTransaction(this.pool,owner,async()=>{const db=await this.pool.connect();try{await db.query('begin');const result=await run(db);await db.query('commit');return result}catch(error){await db.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw new WorkError('teloa/storage-unavailable','应用配置操作未完成，请核对原请求。')}finally{db.release()}})}
- private async change<T>(owner:string,endpoint:string,row:Record<string,unknown>,run:(db:PoolClient)=>Promise<T>,assertCurrent:()=>void,verifyRetry?:(db:PoolClient)=>Promise<void>,transaction?:PoolClient):Promise<T>{
+ private employeeConfiguration(owner:string,subject:ApplicationSubject,outer?:TeamConfigurationChangeSet):ApplicationConfigurationChange{return {scopes:db=>teamConfigurationEmployeeScopes(db,owner,subject.kind==='employee'?[subject.id]:[]),...(outer?{outer}:{})}}
+ private async change<T>(owner:string,endpoint:string,row:Record<string,unknown>,run:(db:PoolClient)=>Promise<T>,assertCurrent:()=>void,verifyRetry?:(db:PoolClient)=>Promise<void>,transaction?:PoolClient,configuration?:ApplicationConfigurationChange):Promise<T>{
   const requestId=applicationId(row.requestId),{material:_material,...spec}=row,specHash=hash({endpoint,...spec})
   const apply=async(db:PoolClient)=>{
+   const changes=configuration?await beginTeamConfigurationChange(db,owner,await configuration.scopes(db),configuration.outer):[]
    // 本人配置变更顺序固定；普通运行只锁具体连接，多个员工不会互相等待外部 HTTP。
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+owner]);assertCurrent()
+   if(configuration)await assertTeamConfigurationChangeScopes(db,owner,await configuration.scopes(db),configuration.outer??changes)
    const receipt=(await db.query('select * from teloa_application_changes where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0]
    if(receipt){if(receipt.spec_hash!==specHash)throw new WorkError('teloa/conflict','原应用配置请求不能更换内容。');await verifyRetry?.(db);assertCurrent();return receipt.result as T}
    const result=await run(db);assertCurrent()
-   await db.query('insert into teloa_application_changes values($1,$2,$3,$4,$5)',[owner,requestId,specHash,JSON.stringify(result),this.identity.now()]);assertCurrent();return result
+   const now=this.identity.now()
+   await db.query('insert into teloa_application_changes values($1,$2,$3,$4,$5)',[owner,requestId,specHash,JSON.stringify(result),now])
+   if(configuration)await assertTeamConfigurationChangeScopes(db,owner,await configuration.scopes(db),configuration.outer??changes)
+   await finishTeamConfigurationChange(db,changes,{kind:'application-configuration',requestId},now)
+   assertCurrent();return result
   }
   return transaction?apply(transaction):this.tx(owner,apply)
  }
@@ -171,7 +181,7 @@ export class ApplicationAccessService{
    if(state==='active'&&(prior?.state!=='active'||prior.connectionId!==c.id)&&count>=128)throw new WorkError('teloa/conflict','此主体在该连接的旧技能关联超过上限。')
    const value=readApplicationSkillHttpMapping({id:prior?.id??this.identity.id(),version:version+1,subject,skill:source.skill,installationId:source.installationId,bundleHash:source.bundleHash,declarationHash:source.declarationHash,origin,connectionId,application:applicationKey(c.definition),state})
    await db.query('insert into teloa_application_skill_http_mappings values($1,$2,$3,$4,$5,$6,$7) on conflict(owner_id,id) do update set connection_id=excluded.connection_id,value=excluded.value',[owner,value.id,applicationSubjectKey(subject),source.skill,origin,connectionId,JSON.stringify(value)]);return value
-  },assertCurrent)
+  },assertCurrent,undefined,undefined,this.employeeConfiguration(owner,subject))
  }
  async revokeSkillHttpMapping(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationSkillHttpMapping>{
   const row=applicationFields(input,['requestId','id','expectedVersion']),id=applicationId(row.id),version=applicationVersion(row.expectedVersion)
@@ -219,9 +229,14 @@ export class ApplicationAccessService{
    if(content.hash!==entry.source.contentHash)throw corrupt()
    const definition=readMarketApplicationResource(content,entry.source.resourceId),value=readApplicationConnection({id,version:version+1,libraryEntryId:entryId,name,environment,baseUrl,network,state,definition})
    if(!applicationExecutionSupported(value))throw new WorkError('teloa/unavailable','本地 MCP、OAuth 或自定义认证执行器尚未接入，不能标记为可调用。')
-   if(prior){const previous=json(prior,readApplicationConnection);if(previous.libraryEntryId!==entryId||previous.baseUrl!==baseUrl||previous.environment!==environment||previous.network!==network)throw new WorkError('teloa/conflict','更换应用版本、地址或环境请新建连接并重新绑定，避免旧任务切换目标。')}
+   if(prior){const previous=json(prior,readApplicationConnection);if(previous.libraryEntryId!==entryId||previous.baseUrl!==baseUrl||previous.environment!==environment||previous.network!==network)throw new WorkError('teloa/conflict','更换应用版本、地址或环境请新建连接并重新绑定，避免旧任务切换目标。');if(!isDeepStrictEqual(previous.definition,definition))throw corrupt()}
    await db.query('insert into teloa_application_connections values($1,$2,$3,$4) on conflict(owner_id,id) do update set version=excluded.version,value=excluded.value',[owner,id,value.version,JSON.stringify(value)]);return value
-  },assertCurrent)
+  },assertCurrent,undefined,undefined,{scopes:async db=>{
+   // 现有连接只有名称属于可修改配置；纯启停不等待团队快照锁。应用锁后会重查，不能漏记并发改名。
+   const prior=(await db.query('select value from teloa_application_connections where owner_id=$1 and id=$2',[owner,id])).rows[0]
+   if(prior&&json(prior,readApplicationConnection).name===name)return []
+   return teamConfigurationEmployeeScopes(db,owner,await applicationConfigurationRoleIds(db,owner,id))
+  }})
  }
  async saveCredential(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationCredential>{
   const row=applicationFields(input,['requestId','id','expectedVersion','connectionId','name','upstreamSubject','action','accountConfirmed','material']),id=row.id===undefined?this.identity.id():applicationId(row.id),version=applicationVersion(row.expectedVersion,true),connectionId=applicationId(row.connectionId),name=applicationText(row.name),upstreamSubject=applicationText(row.upstreamSubject),materialId=applicationId(row.requestId)
@@ -240,8 +255,8 @@ export class ApplicationAccessService{
  }
  async saveBinding(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationBinding>{return this.saveBindingUsingTransaction(owner,input,assertCurrent)}
  /** 与员工管理审计共用实际事务；不对 RPC 开放事务参数。 */
- async saveBindingInTransaction(db:PoolClient,owner:string,input:unknown):Promise<ApplicationBinding>{actor(owner);return this.saveBindingUsingTransaction(owner,input,()=>{},db)}
- private async saveBindingUsingTransaction(owner:string,input:unknown,assertCurrent:()=>void,transaction?:PoolClient):Promise<ApplicationBinding>{
+ async saveBindingInTransaction(db:PoolClient,owner:string,input:unknown,configurationChange?:TeamConfigurationChangeSet):Promise<ApplicationBinding>{actor(owner);return this.saveBindingUsingTransaction(owner,input,()=>{},db,configurationChange)}
+ private async saveBindingUsingTransaction(owner:string,input:unknown,assertCurrent:()=>void,transaction?:PoolClient,configurationChange?:TeamConfigurationChangeSet):Promise<ApplicationBinding>{
   const row=applicationFields(input,['requestId','expectedVersion','subject','connectionId','credentialId','state']),subject=readApplicationSubject(row.subject),connectionId=applicationId(row.connectionId),credentialId=row.credentialId===null?null:applicationId(row.credentialId),version=applicationVersion(row.expectedVersion,true)
   if(row.state!=='active'&&row.state!=='revoked')throw new WorkError('teloa/invalid-input','身份绑定状态不正确。');const state=row.state
   return this.change(owner,'binding',row,async db=>{
@@ -253,12 +268,16 @@ export class ApplicationAccessService{
    }
    const value=readApplicationBinding({id:prior?.id??this.identity.id(),version:version+1,subject,connectionId,credentialId,state})
    await db.query('insert into teloa_application_bindings values($1,$2,$3,$4,$5,$6) on conflict(owner_id,id) do update set version=excluded.version,value=excluded.value',[owner,value.id,value.version,applicationSubjectKey(subject),connectionId,JSON.stringify(value)]);return value
-  },assertCurrent,undefined,transaction)
+  },assertCurrent,undefined,transaction,{...this.employeeConfiguration(owner,subject,configurationChange),scopes:async db=>{
+   // 凭据更换与撤销保留既有使用关联；只有首次关联需要团队配置修订。
+   if((await db.query('select 1 from teloa_application_bindings where owner_id=$1 and subject_key=$2 and connection_id=$3',[owner,applicationSubjectKey(subject),connectionId])).rowCount)return []
+   return teamConfigurationEmployeeScopes(db,owner,subject.kind==='employee'?[subject.id]:[])
+  }})
  }
  async saveDefault(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationDefault>{return this.saveDefaultUsingTransaction(owner,input,assertCurrent)}
  /** 与员工管理审计共用实际事务；不对 RPC 开放事务参数。 */
- async saveDefaultInTransaction(db:PoolClient,owner:string,input:unknown):Promise<ApplicationDefault>{actor(owner);return this.saveDefaultUsingTransaction(owner,input,()=>{},db)}
- private async saveDefaultUsingTransaction(owner:string,input:unknown,assertCurrent:()=>void,transaction?:PoolClient):Promise<ApplicationDefault>{
+ async saveDefaultInTransaction(db:PoolClient,owner:string,input:unknown,configurationChange?:TeamConfigurationChangeSet):Promise<ApplicationDefault>{actor(owner);return this.saveDefaultUsingTransaction(owner,input,()=>{},db,configurationChange)}
+ private async saveDefaultUsingTransaction(owner:string,input:unknown,assertCurrent:()=>void,transaction?:PoolClient,configurationChange?:TeamConfigurationChangeSet):Promise<ApplicationDefault>{
   const row=applicationFields(input,['requestId','expectedVersion','subject','connectionId']),subject=readApplicationSubject(row.subject),connectionId=applicationId(row.connectionId),version=applicationVersion(row.expectedVersion,true)
   return this.change(owner,'default',row,async db=>{
    await subjectExists(db,owner,subject);const c=await connection(db,owner,connectionId,true);await currentIdentity(db,owner,subject,c,true);const key=applicationKey(c.definition)
@@ -268,7 +287,7 @@ export class ApplicationAccessService{
    const prior=(await db.query('select * from teloa_application_defaults where owner_id=$1 and subject_key=$2 and application=$3 for update',[owner,applicationSubjectKey(subject),key])).rows[0]
    if((prior?json(prior,readDefault).version:0)!==version)throw new WorkError('teloa/version-conflict','默认连接已变化，请重新读取。')
    const value={subject,application:key,connectionId,version:version+1};await db.query('insert into teloa_application_defaults values($1,$2,$3,$4) on conflict(owner_id,subject_key,application) do update set value=excluded.value',[owner,applicationSubjectKey(subject),key,JSON.stringify(value)]);return value
-  },assertCurrent,undefined,transaction)
+  },assertCurrent,undefined,transaction,this.employeeConfiguration(owner,subject,configurationChange))
  }
  async saveOwnerPermissions(owner:string,input:unknown,assertCurrent=()=>{}):Promise<{version:number;grants:ApplicationOperationGrant[]}>{
   const row=applicationFields(input,['requestId','expectedVersion','grants']),version=applicationVersion(row.expectedVersion,true)

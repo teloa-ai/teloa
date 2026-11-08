@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readTeamConfigurationComposition,readTeamConfigurationRevision,readTeamConfigurationHistory,readTeamConfigurationChange,teamConfigurationSummary,type TeamConfigurationComposition} from '../src/team-configuration.ts'
+import type {ApplicationDefinition} from '../src/application-definition.ts'
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
 const composition=():TeamConfigurationComposition=>({format:'teloa.team-configuration/v1',packages:[{loadId:id(1),contentId:id(2),contentHash:'a'.repeat(64),templateId:'research',templateVersion:'1.0.0',mappingHash:'b'.repeat(64),items:[{localId:'method',instanceId:id(3),kind:'skill',version:'1.0.0',required:true,skipped:false,carriedFrom:null},{localId:'work',instanceId:id(4),kind:'work-template',version:'1.0.0',required:true,skipped:false,carriedFrom:null}],relations:[{kind:'work-skill',from:id(4),to:id(3)}],entrypoints:[id(4),id(3)]}],skills:[{loadId:id(1),itemInstanceId:id(3),installationId:id(5),revision:id(6),bundleHash:'c'.repeat(64)}],businessConfiguration:{version:1,hash:'d'.repeat(64)}})
 test('团队组合固定真实采用和包布局，规范无序引用但保留入口顺序',()=>{
@@ -85,4 +86,42 @@ test('知识组合必须闭合到实际包项和员工定义，拒绝缺失引�
   (v:ReturnType<typeof knowledgeComposition>)=>Object.assign(v.knowledge.employees[0]!,{authorized:true}),
  ]){const value=knowledgeComposition();change(value);assert.throws(()=>readTeamConfigurationComposition(value))}
  const value=knowledgeComposition();assert.throws(()=>readTeamConfigurationComposition({...value,knowledge:{...value.knowledge,employees:[{...value.knowledge.employees[0],copy:null}]}}))
+})
+
+const applicationComposition=()=>{
+ const definition:ApplicationDefinition={format:'teloa.application/v1',identity:{namespace:'example.apps',name:'logs'},version:'1.0.0',title:'日志',description:'日志核对',authentication:{kind:'bearer'},capabilities:{kind:'mcp',transport:'http',discovery:'per-identity',requiredTools:[]},companionSkills:[]}
+ const connection={id:id(50),libraryEntryId:id(51),name:'日志连接',environment:'测试',baseUrl:'https://logs.example.com',network:'public' as const,definition}
+ return {...knowledgeComposition(),format:'teloa.team-configuration/v4' as const,applications:{connections:[connection,{...connection,id:id(52),name:'另一个连接'}],employees:[{roleId:id(20),connections:[id(50),id(52)],defaults:[{application:'example.apps/logs',connectionId:id(50)}],skillHttpMappings:[{id:id(53),skill:'legacy-search',installationId:id(54),bundleHash:'b'.repeat(64),declarationHash:'d'.repeat(64),origin:'https://logs.example.com',connectionId:id(50),application:'example.apps/logs'}]}]}}
+}
+test('v4固定员工应用选择及原定义，混合历史保留各版本真实覆盖范围',()=>{
+ const value=applicationComposition(),expected=readTeamConfigurationComposition(value);value.applications.connections.reverse();value.applications.employees[0]!.connections.reverse()
+ assert.deepEqual(readTeamConfigurationComposition(value),expected)
+ const base={ownerId:'owner',scope:'SOC',version:1,parentHash:null,snapshot:knowledgeComposition(),snapshotHash:'a'.repeat(64),change:{kind:'knowledge-edit',requestId:id(40)},hash:'b'.repeat(64),createdAt:'2026-11-08T00:00:00.000Z'}
+ const previous=teamConfigurationSummary(readTeamConfigurationRevision(base)),next=teamConfigurationSummary(readTeamConfigurationRevision({...base,version:2,parentHash:base.hash,snapshot:value,change:{kind:'application-configuration',requestId:id(55)},hash:'c'.repeat(64)}))
+ assert.equal(next.applicationConnections,2);assert.equal(next.coverage.at(-1),'application-connections');assert.ok(!('applicationConnections' in previous))
+ assert.deepEqual(readTeamConfigurationHistory({items:[next,previous],nextBefore:null}).items,[next,previous])
+ for(const patch of [{applicationConnections:undefined},{applicationConnections:-1},{coverage:previous.coverage}])assert.throws(()=>readTeamConfigurationHistory({items:[{...next,...patch},previous],nextBefore:null}))
+ const {applications:_,...missing}=value;assert.throws(()=>readTeamConfigurationComposition(missing))
+ assert.throws(()=>readTeamConfigurationComposition({...value,format:'teloa.team-configuration/v3'}))
+})
+test('应用配置拒绝凭据及当前授权，不能用错误员工、连接或应用拼接选择',()=>{
+ for(const mutate of [
+  (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.connections[0]!,{state:'active'}),
+  (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.connections[0]!,{version:1}),
+  (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.employees[0]!,{credentialId:id(99)}),
+  (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.employees[0]!,{permissions:[]}),
+  (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.employees[0]!.skillHttpMappings[0]!,{state:'active'}),
+  (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.employees[0]!.defaults[0]!,{version:1}),
+  (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.roleId=id(99),
+  (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.connections.push(id(99)),
+  (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.connections.push(id(50)),
+  (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.connections.splice(0),
+  (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.defaults[0]!.connectionId=id(99),
+  (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.defaults[0]!.application='other.apps/logs',
+  (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.skillHttpMappings[0]!.application='other.apps/logs',
+  (v:ReturnType<typeof applicationComposition>)=>v.applications.connections.push({...v.applications.connections[0]!,id:id(99)}),
+  (v:ReturnType<typeof applicationComposition>)=>v.applications.connections.pop(),
+  (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.skillHttpMappings.push({...v.applications.employees[0]!.skillHttpMappings[0]!,id:id(99)}),
+  (v:ReturnType<typeof applicationComposition>)=>{v.employees.push({...v.employees[0]!,roleId:id(99)});v.applications.employees.push({...v.applications.employees[0]!,roleId:id(99)})},
+ ]){const value=applicationComposition();mutate(value);assert.throws(()=>readTeamConfigurationComposition(value))}
 })

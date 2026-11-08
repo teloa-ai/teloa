@@ -5,6 +5,7 @@ import {WorkError,isBusinessScopeKey,applicationFields,applicationId,application
 import {ApplicationAccessService,applicationGrantCandidates} from './application-access.ts'
 import {RoleToolGrantService,readRoleToolGrant} from './role-tool-grants.ts'
 import {readStoredRole} from './roles.ts'
+import {beginTeamConfigurationChange,finishTeamConfigurationChange,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 
 /** 范围与来源由真实平台会话签发，模型正文只能选择业务内的目标员工。 */
 export type ApplicationManagement={scope:string;sessionId:string;instructionId?:string;assertCurrent:()=>Promise<void>}
@@ -21,14 +22,17 @@ async function authorize(management:ApplicationManagement,write=false){
 export class ApplicationManagementService{
  readonly applications:ApplicationAccessService;readonly grants:RoleToolGrantService
  constructor(applications:ApplicationAccessService,grants:RoleToolGrantService){if(applications.pool!==grants.pool)throw denied();this.applications=applications;this.grants=grants}
- private async tx<T>(owner:string,management:ApplicationManagement,write:boolean,run:(db:PoolClient)=>Promise<T>):Promise<T>{
+ private async tx<T>(owner:string,management:ApplicationManagement,write:boolean,run:(db:PoolClient,configurationChange:TeamConfigurationChangeSet)=>Promise<T>,configurationRequestId?:string):Promise<T>{
   applicationText(owner,128);await authorize(management,write)
   return queueApplicationTransaction(this.applications.pool,owner,async()=>{
   await authorize(management,write);const db=await this.applications.pool.connect()
   try{
    await db.query('begin')
+   const configurationChange=configurationRequestId?await beginTeamConfigurationChange(db,owner,[management.scope]):[]
    if(write)await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+owner])
-   const result=await run(db);await authorize(management,write);await db.query('commit');return result
+   const result=await run(db,configurationChange)
+   if(configurationRequestId)await finishTeamConfigurationChange(db,configurationChange,{kind:'application-configuration',requestId:configurationRequestId},this.applications.identity.now())
+   await authorize(management,write);await db.query('commit');return result
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
   })
  }
@@ -88,7 +92,7 @@ export class ApplicationManagementService{
   if(row.operation!=='bind'&&row.credentialId!==undefined||row.operation!=='permissions'&&row.permissions!==undefined)throw denied()
   await authorize(management,true)
   const specHash=digest({scope:management.scope,sessionId:management.sessionId,instructionId:management.instructionId,...row})
-  return this.tx(owner,management,true,async db=>{
+  return this.tx(owner,management,true,async(db,configurationChange)=>{
    const role=await this.role(db,owner,roleId,management,true),prior=(await db.query('select * from teloa_application_management_changes where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0]
    if(prior){
     if(prior.spec_hash!==specHash||prior.scope!==management.scope||prior.role_id!==roleId||prior.connection_id!==connectionId||prior.operation!==row.operation)throw changed()
@@ -108,9 +112,9 @@ export class ApplicationManagementService{
    if(row.operation==='bind'||row.operation==='unbind'){
     if(row.operation==='unbind'&&!current.value.binding)throw changed()
     const credentialId=row.operation==='unbind'?current.value.binding!.credentialId:row.credentialId===null||row.credentialId===undefined?null:applicationId(row.credentialId)
-    result=await this.applications.saveBindingInTransaction(db,owner,{requestId,subject:subject(roleId),connectionId,expectedVersion:current.value.binding?.version??0,credentialId,state:row.operation==='bind'?'active':'revoked'})
+    result=await this.applications.saveBindingInTransaction(db,owner,{requestId,subject:subject(roleId),connectionId,expectedVersion:current.value.binding?.version??0,credentialId,state:row.operation==='bind'?'active':'revoked'},configurationChange)
    }else if(row.operation==='default'){
-    result=await this.applications.saveDefaultInTransaction(db,owner,{requestId,subject:subject(roleId),connectionId,expectedVersion:current.value.default?.version??0})
+    result=await this.applications.saveDefaultInTransaction(db,owner,{requestId,subject:subject(roleId),connectionId,expectedVersion:current.value.default?.version??0},configurationChange)
    }else{
     if(!Array.isArray(row.permissions)||row.permissions.length>128)throw denied()
     const permissions:ApplicationOperationGrant[]=row.permissions.map(input=>{
@@ -126,6 +130,6 @@ export class ApplicationManagementService{
    const source={kind:'platform-conversation',ownerId:owner,sessionId:management.sessionId,instructionId:management.instructionId,scope:management.scope}
    await db.query('insert into teloa_application_management_changes values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[owner,requestId,management.scope,roleId,connectionId,row.operation,specHash,JSON.stringify(source),JSON.stringify(result),this.applications.identity.now()])
    return {requestId,operation:row.operation as string,result,replayed:false}
-  })
+  },row.operation==='bind'||row.operation==='default'?requestId:undefined)
  }
 }

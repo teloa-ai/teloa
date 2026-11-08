@@ -25,6 +25,9 @@ import {initializeGroupAgentGrants} from '../../backend/src/work/group-agent-gra
 import {initializeTasks} from '../../backend/src/work/tasks.ts'
 import {initializeObjectConversations} from '../../backend/src/work/object-conversations.ts'
 import {initializeTaskRuns} from '../../backend/src/work/task-runs.ts'
+import {initializeResources} from '../../backend/src/capabilities/schema.ts'
+import {TeamConfigurationRevisionService} from '../../backend/src/work/team-configuration-revisions.ts'
+import {lockBusinessConfiguration} from '../../backend/src/work/business-configuration-lock.ts'
 import {RoleToolGrantService} from '../../backend/src/work/role-tool-grants.ts'
 import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,applicationGrantCandidates} from '../../backend/src/work/application-access.ts'
 import {ApplicationManagementService} from '../../backend/src/work/application-management.ts'
@@ -43,6 +46,7 @@ const identity={id:randomUUID,now:()=>new Date().toISOString()},name=(operation:
 before(async()=>{
  useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:6,connectionTimeoutMillis:2000})
  await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleLifecycle(pool)
+ await initializeResources(pool)
  remote=await applicationMcpServer()
 },{timeout:180000})
 after(async()=>{await remote?.close();await pool?.end();await stopTestContainer(container)})
@@ -93,7 +97,8 @@ async function fixture(t:TestContext,mcp=false){
  const saved=()=>grants.get(owner,{roleId:role.id})
  const activate=async()=>{const current=(await roles.get(owner,role.id))!;return (await lifecycle.change(owner,{roleId:role.id,expectedVersion:current.version,action:'resume',reason:'配置完成'})).role}
  const journal=()=>pool.query('select * from teloa_application_management_changes where owner_id=$1 order by created_at',[owner])
- return {owner,ctx,agent,state,app,service,grants,roles,lifecycle,role,other,shared,connection,credential,token,createConnection,runtime,call,value,read,command,change,bind,management,saved,activate,instruction,journal,servicePool}
+ const history=new TeamConfigurationRevisionService(pool),configuration=(scope='SOC')=>history.current({ownerId:owner,scopeIds:['SOC','AppSec']},{scope})
+ return {owner,ctx,agent,state,app,service,grants,roles,lifecycle,role,other,shared,connection,credential,token,createConnection,runtime,call,value,read,command,change,bind,management,saved,activate,instruction,journal,servicePool,configuration}
 }
 
 test('真实工具复用页面绑定、授权和默认记录，账号绑定不隐式授权且回执记录实际指令',async t=>{
@@ -101,10 +106,16 @@ test('真实工具复用页面绑定、授权和默认记录，账号绑定不�
  assert.deepEqual(candidates.items.map((c:ApplicationConnection)=>c.id),[f.connection.id]);assert.equal(candidates.nextCursor,null)
  const initial=await f.read();assert.equal(initial.binding,null);assert.deepEqual(initial.permissions,[]);assert.deepEqual(initial.candidates,[])
  assert.ok(!JSON.stringify(initial).includes('materialId'));assert.equal(initial.credentials[0]!.id,f.credential.id)
- await f.bind();assert.equal((await f.saved()).grant,null)
+ const before=await f.configuration(),other=await f.configuration('AppSec'),binding=await f.bind(),bound=await f.configuration();assert.equal((await f.saved()).grant,null)
+ assert.equal(bound.revision!.version,before.revision!.version+1);assert.equal(bound.revision!.change.requestId,binding.value.requestId)
  assert.equal((await f.call('default',await f.command())).isError,true,'无操作权限不能选为默认连接')
  await f.change('permissions',{permissions:[{operation:'search',parameterLimits:'{"query":["security"]}',confirmation:'always'}]})
- await f.change('default')
+ assert.deepEqual(await f.configuration(),bound,'授权本身不生成可恢复配置')
+ const defaulted=await f.change('default'),configured=await f.configuration()
+ assert.equal(configured.revision!.version,bound.revision!.version+1);assert.equal(configured.revision!.change.requestId,defaulted.value.requestId)
+ const snapshot=configured.revision!.snapshot;assert.equal(snapshot.format,'teloa.team-configuration/v4');if(snapshot.format!=='teloa.team-configuration/v4')throw Error('missing applications')
+ assert.deepEqual(snapshot.applications.employees,[{roleId:f.role.id,connections:[f.connection.id],defaults:[{application:'example.apps/logs',connectionId:f.connection.id}],skillHttpMappings:[]}])
+ assert.deepEqual(await f.configuration('AppSec'),other);assert.ok(!JSON.stringify(configured).includes(f.credential.id))
  const view=await f.app.list(f.owner,{}),current=await f.read(),stored=await f.saved()
  assert.deepEqual(view.bindings,[current.binding]);assert.deepEqual(view.defaults,[current.default]);assert.deepEqual(applicationOperationGrants(stored.grant!.rules),current.permissions)
  assert.equal(stored.roleVersion,2);assert.equal(f.state.materialReads,0)
@@ -170,11 +181,24 @@ test('在岗员工允许删除既有许可，不允许通过缩权通道改变�
 test('重试绑定或授权只返回旧回执，后续撤权不复活；同请求不得改目标或指令来源',async t=>{
  const f=await fixture(t),management=await f.management(),request={...await f.command(),requestId:randomUUID(),operation:'bind',credentialId:f.credential.id}
  const first=await f.service.change(f.owner,request,management);await f.change('binding',{action:'unbind'})
+ const configuration=await f.configuration()
  const retry=await f.service.change(f.owner,request,management);assert.equal(retry.replayed,true);assert.deepEqual(retry.result,first.result);assert.equal((await f.read()).binding!.state,'revoked')
+ assert.deepEqual(await f.configuration(),configuration,'重放不恢复绑定，不追加旧请求修订')
  await assert.rejects(f.service.change(f.owner,{...request,operation:'unbind',credentialId:undefined},management),{code:'teloa/version-conflict'})
  f.agent.session.append('turn/start',{turn:2});f.instruction();await assert.rejects(f.service.change(f.owner,request,await f.management()),{code:'teloa/version-conflict'})
  await f.bind();const m=await f.management(),permissions={...await f.command({permissions:[{operation:'search'}]}),requestId:randomUUID(),operation:'permissions'}
  await f.service.change(f.owner,permissions,m);await f.change('permissions',{permissions:[]});assert.equal((await f.service.change(f.owner,permissions,m)).replayed,true);assert.equal((await f.saved()).grant!.state,'revoked')
+})
+
+test('平台工具撤权与解除绑定不等待团队配置锁，审计和当前身份仍按同一事务提交',async t=>{
+ const f=await fixture(t);await f.bind();await f.change('permissions',{permissions:[{operation:'search'}]})
+ const before=await f.configuration(),blocker=await pool.connect();let pending:Promise<void>|undefined,timer:ReturnType<typeof setTimeout>|undefined
+ try{
+  await blocker.query('begin');await lockBusinessConfiguration(blocker,f.owner,'SOC')
+  pending=(async()=>{await f.change('permissions',{permissions:[]});await f.change('binding',{action:'unbind'})})();void pending.catch(()=>{})
+  assert.equal(await Promise.race([pending.then(()=>true),new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),5000)})]),true,'团队配置等待不能拖延平台工具的撤权')
+ }finally{clearTimeout(timer);await blocker.query('rollback');blocker.release();await pending?.catch(()=>{})}
+ assert.deepEqual(await f.configuration(),before);assert.equal((await f.saved()).grant!.state,'revoked');assert.equal((await f.read()).binding!.state,'revoked');assert.equal((await f.journal()).rowCount,4)
 })
 
 test('旧预览和审批后换业务或换指令均拒绝，绑定配置不发生',async t=>{
@@ -193,11 +217,12 @@ for(const operation of ['binding','permissions','default'])test('真实 '+operat
  const f=await fixture(t)
  if(operation!=='binding')await f.bind()
  if(operation==='default')await f.change('permissions',{permissions:[{operation:'search'}]})
- const view=await f.app.list(f.owner,{}),grant=await f.saved(),journal=(await f.journal()).rowCount,appChanges=(await pool.query('select count(*)::int n from teloa_application_changes where owner_id=$1',[f.owner])).rows[0].n
+ const view=await f.app.list(f.owner,{}),grant=await f.saved(),journal=(await f.journal()).rowCount,configuration=await f.configuration(),appChanges=(await pool.query('select count(*)::int n from teloa_application_changes where owner_id=$1',[f.owner])).rows[0].n
  const args=await f.command(operation==='binding'?{action:'bind',credentialId:f.credential.id}:operation==='permissions'?{permissions:[{operation:'search'}]}:{})
  f.state.afterQuery=sql=>{if(sql.startsWith('insert into teloa_application_management_changes')){f.state.afterQuery=null;f.state.version++}}
  assert.equal((await f.call(operation,args)).isError,true)
  assert.deepEqual(await f.app.list(f.owner,{}),view);assert.deepEqual(await f.saved(),grant);assert.equal((await f.journal()).rowCount,journal)
+ assert.deepEqual(await f.configuration(),configuration,'提交前失权同时回滚配置历史')
  assert.equal((await pool.query('select count(*)::int n from teloa_application_changes where owner_id=$1',[f.owner])).rows[0].n,appChanges)
  f.value(await f.call(operation,await f.command(operation==='binding'?{action:'bind',credentialId:f.credential.id}:operation==='permissions'?{permissions:[{operation:'search'}]}:{})))
 })
