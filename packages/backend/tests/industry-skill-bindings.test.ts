@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
 import {ManagedSkillFiles} from '../../harness-dsh/src/managed-skill-files.ts'
 import {createSkillAdoptionHandler,verifySkillAdoptionTarget} from '../../harness-dsh/src/skill-adoptions.ts'
+import {createTeamConfigurationHandler} from '../../harness-dsh/src/team-configuration.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
@@ -36,6 +37,7 @@ import {SkillSelectionService} from '../src/market/skill-selection-changes.ts'
 import {SkillAvailabilityService} from '../src/market/skill-availability.ts'
 import {SkillAdoptionService} from '../src/market/skill-adoptions.ts'
 import {initializeSkillAdoptions} from '../src/market/skill-adoption-schema.ts'
+import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 import type {SkillAdoptionSource} from '@teloa/contract'
 import type {RunSkill} from '../src/work/task-run-skills.ts'
 import {initializeCollaboration} from '../src/work/collaboration.ts'
@@ -476,6 +478,82 @@ const adoptionSource=(f:Fixture,target:SkillInstallation):SkillAdoptionSource=>(
 async function adopt(service:SkillAdoptionService,owner:string,source:SkillAdoptionSource){const preview=await service.preview(owner,{source}),command={requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest};return {preview,command,receipt:await service.change(owner,command)}}
 async function keepUpgrade(f:Fixture,version:string){const command=await upgradeCommand(f,version),review=await upgradeReview(f,command);return successorFixture(f,(await f.loads.upgrade(f.owner,{...command,skillAdoptionDigest:review.digest})).successor)}
 
+test('真实写口形成同一团队组合修订：安装、独立采用、整包升级与恢复均保存当时组合',{timeout:60_000},async()=>{
+ const f=await fixture({domain:'SOC',roleSkills:['research-brief']}),history=new TeamConfigurationRevisionService(pool),actor={ownerId:f.owner,scopeIds:['SOC']},at=async(version:number)=>history.get(actor,{scope:'SOC',version})
+ const first=await at(1);assert.equal(first.change.kind,'package-load');assert.equal(first.snapshot.skills.length,0)
+ const installed=await installVersions(f),second=await at(2)
+ assert.equal(second.change.kind,'skill-install');assert.equal(second.snapshot.skills[0]?.installationId,installed.old.id)
+ const service=new SkillAdoptionService(pool,identity,async()=>{}),chosen=await adopt(service,f.owner,adoptionSource(f,installed.target)),third=await at(3)
+ assert.equal(third.change.requestId,chosen.receipt.requestId);assert.equal(third.snapshot.skills[0]?.installationId,installed.target.id);assert.equal(third.snapshot.packages[0]?.templateVersion,'1.0.0')
+ const upgraded=await keepUpgrade(f,'1.1.0'),fourth=await at(4)
+ assert.equal(fourth.change.kind,'package-upgrade');assert.equal(fourth.snapshot.packages[0]?.templateVersion,'1.1.0');assert.equal(fourth.snapshot.skills[0]?.loadId,upgraded.load.id);assert.equal(fourth.snapshot.skills[0]?.installationId,installed.target.id)
+ const restored=await adopt(service,f.owner,{kind:'restore',requestId:chosen.receipt.requestId}),fifth=await at(5)
+ assert.equal(fifth.snapshot.packages[0]?.templateVersion,'1.1.0');assert.equal(fifth.snapshot.skills[0]?.installationId,installed.old.id);assert.equal(fifth.change.requestId,restored.receipt.requestId)
+ assert.deepEqual(await at(2),second,'新采用不改变旧组合的资源版本');assert.equal((await history.current(actor,{scope:'SOC'})).matchesCurrent,true)
+ await service.change(f.owner,restored.command);assert.equal((await history.current(actor,{scope:'SOC'})).revision?.version,5,'重放不再追加修订')
+ const page=await history.history(actor,{scope:'SOC',limit:2}),next=await history.history(actor,{scope:'SOC',limit:2,before:page.nextBefore!}),last=await history.history(actor,{scope:'SOC',limit:2,before:next.nextBefore!})
+ assert.deepEqual([...page.items,...next.items,...last.items].map(item=>item.version),[5,4,3,2,1]);assert.equal(last.nextBefore,null);assert.ok(page.items.every(item=>!('snapshot' in item)))
+ assert.deepEqual(page.items[0]?.coverage,['package-layout','skill-adoptions','business-configuration'])
+ const {createTeamConfigurationApi}=await import('../../client/ui-workbench/src/client/team-configuration-api.ts')
+ const api=createTeamConfigurationApi(createTeamConfigurationHandler(f.owner,async()=>['SOC'],async()=>history),f.owner)
+ assert.deepEqual(await api.get('SOC',2),second);assert.deepEqual(await api.history('SOC',{limit:2}),page);assert.deepEqual(await api.current('SOC'),await history.current(actor,{scope:'SOC'}))
+})
+
+test('团队组合随批量实际采用一并回滚，不记录失败半批次或改变未选团队',{timeout:60_000},async()=>{
+ const a=await fixture({domain:'SOC'}),installed=await installVersions(a),b=await fixture({owner:a.owner,domain:'AppSec'});await installVersions(b)
+ const c=await fixture({owner:a.owner,domain:'general'}),history=new TeamConfigurationRevisionService(pool),actor={ownerId:a.owner,scopeIds:['SOC','AppSec','general']},before=await Promise.all(actor.scopeIds.map(scope=>history.current(actor,{scope})))
+ const service=new SkillAdoptionService(pool,identity,async()=>{}),source={kind:'select' as const,changes:[{loadId:a.load.id,itemInstanceId:a.skillItem.instanceId,targetInstallationId:installed.target.id},{loadId:b.load.id,itemInstanceId:b.skillItem.instanceId,targetInstallationId:installed.target.id}]},preview=await service.preview(a.owner,{source}),command={requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest}
+ const name='reject_team_revision_'+randomUUID().replaceAll('-','')
+ await pool.query(`create function ${name}() returns trigger language plpgsql as $$ begin if new.owner_id='${a.owner}' and new.scope='SOC' and new.change->>'kind'='skill-adoption' then raise exception 'test team revision write failed'; end if;return new;end $$;create trigger ${name} before insert on teloa_team_configuration_revisions for each row execute function ${name}()`)
+ try{await assert.rejects(service.change(a.owner,command),{code:'teloa/storage-unavailable'})}finally{await pool.query(`drop trigger ${name} on teloa_team_configuration_revisions;drop function ${name}()`)}
+ assert.deepEqual(await Promise.all(actor.scopeIds.map(scope=>history.current(actor,{scope}))),before)
+ assert.equal((await pool.query('select count(*)::int n from teloa_skill_adoption_requests where owner_id=$1',[a.owner])).rows[0].n,0)
+ const receipt=await service.change(a.owner,command)
+ for(const scope of ['SOC','AppSec']){const current=await history.current(actor,{scope});assert.equal(current.revision?.version,3);assert.equal(current.revision?.change.requestId,receipt.requestId);assert.equal(current.revision?.snapshot.skills[0]?.installationId,installed.target.id)}
+ assert.deepEqual(await history.current(actor,{scope:'general'}),before[2]);assert.equal((await c.loads.get(c.owner,{loadId:c.load.id})).status,'active')
+})
+
+test('旧写口显式迁移技能采用也形成团队修订，仅切换全局默认不改变团队组合',{timeout:60_000},async()=>{
+ const f=await fixture({domain:'SOC'}),installed=await installVersions(f),history=new TeamConfigurationRevisionService(pool),actor={ownerId:f.owner,scopeIds:['SOC']},before=await history.current(actor,{scope:'SOC'})
+ await switchVersion(f.owner,installed.old,installed.target,[])
+ assert.deepEqual(await history.current(actor,{scope:'SOC'}),before)
+ const other=await fixture({domain:'AppSec'}),versions=await installVersions(other)
+ const migrated=await switchVersion(other.owner,versions.old,versions.target,[versions.usage]),current=await history.current({ownerId:other.owner,scopeIds:['AppSec']},{scope:'AppSec'})
+ assert.equal(current.revision?.version,3);assert.equal(current.revision?.change.kind,'skill-selection');assert.equal(current.revision?.change.requestId,migrated.receipt.requestId);assert.equal(current.revision?.snapshot.skills[0]?.installationId,versions.target.id)
+})
+
+test('旧数据未记录的采用修订只标为观察基线，历史读取不擅自补写或冒充当前组合',{timeout:60_000},async()=>{
+ const f=await fixture({domain:'SOC'}),installed=await installVersions(f),history=new TeamConfigurationRevisionService(pool),actor={ownerId:f.owner,scopeIds:['SOC']},old=await history.get(actor,{scope:'SOC',version:2}),revision=randomUUID()
+ await pool.query('update teloa_skill_install_usages set adoption_revision=$4 where owner_id=$1 and load_id=$2 and item_instance_id=$3',[f.owner,f.load.id,f.skillItem.instanceId,revision])
+ const current=await history.current(actor,{scope:'SOC'});assert.equal(current.matchesCurrent,false);assert.equal(current.revision?.version,2)
+ const service=new SkillAdoptionService(pool,identity,async()=>{});await adopt(service,f.owner,adoptionSource(f,installed.target))
+ const observed=await history.get(actor,{scope:'SOC',version:3}),latest=await history.get(actor,{scope:'SOC',version:4})
+ assert.deepEqual(observed.change,{kind:'observed',requestId:null});assert.equal(observed.snapshot.skills[0]?.revision,revision);assert.equal(latest.change.kind,'skill-adoption');assert.deepEqual(await history.get(actor,{scope:'SOC',version:2}),old)
+})
+
+test('卸载只移除当前包组合；团队历史保留真实技能文件和独立身份',{timeout:60_000},async t=>{
+ const f=await fixture({domain:'SOC'}),actual=await actualSkill(t,f),history=new TeamConfigurationRevisionService(pool),actor={ownerId:f.owner,scopeIds:['SOC']},saved=await history.get(actor,{scope:'SOC',version:2})
+ const command={requestId:randomUUID(),loadId:f.load.id,expectedMappingHash:f.load.mappingHash};await f.loads.unload(f.owner,command)
+ const current=await history.current(actor,{scope:'SOC'});assert.equal(current.revision?.version,3);assert.deepEqual(current.revision?.snapshot.packages,[]);assert.deepEqual(current.revision?.snapshot.skills,[]);assert.equal(current.matchesCurrent,true)
+ await f.loads.unload(f.owner,command);assert.equal((await history.current(actor,{scope:'SOC'})).revision?.version,3)
+ await assert.rejects(actual.service.uninstall(f.owner,{requestId:randomUUID(),installationId:actual.installation.id,expectedVersion:actual.installation.version,expectedBundleHash:actual.installation.bundleHash,confirm:true}),(error:any)=>error.details?.blockers.includes('adoption-history'))
+ assert.equal(existsSync(actual.files.path(actual.installation.id)),true);assert.deepEqual(await history.get(actor,{scope:'SOC',version:2}),saved)
+ assert.equal((await f.roles.get(f.owner,f.role.id))?.id,f.role.id)
+})
+
+test('团队组合历史隔离本人和业务，冻结记录与引用，损坏摘要不能读取或继续写入',{timeout:60_000},async()=>{
+ const f=await fixture({domain:'SOC',roleSkills:['research-brief']}),installed=await installVersions(f),history=new TeamConfigurationRevisionService(pool),actor={ownerId:f.owner,scopeIds:['SOC']}
+ await assert.rejects(history.history({...actor,scopeIds:['AppSec']},{scope:'SOC'}),{code:'teloa/forbidden'})
+ assert.deepEqual((await history.history({...actor,ownerId:randomUUID()},{scope:'SOC'})).items,[])
+ await assert.rejects(pool.query('update teloa_team_configuration_revisions set snapshot_hash=$2 where owner_id=$1',[f.owner,'0'.repeat(64)]),/history is immutable/)
+ await assert.rejects(pool.query('delete from teloa_team_configuration_skill_refs where owner_id=$1',[f.owner]),/history is immutable/)
+ const db=await pool.connect();try{await db.query('begin');await db.query("set local session_replication_role='replica'");await db.query('update teloa_team_configuration_revisions set snapshot_hash=$2 where owner_id=$1 and version=2',[f.owner,'0'.repeat(64)]);await db.query('commit')}finally{await db.query('rollback');db.release()}
+ await assert.rejects(history.current(actor,{scope:'SOC'}),{code:'teloa/storage-corrupt'})
+ const service=new SkillAdoptionService(pool,identity,async()=>{}),source=adoptionSource(f,installed.target),preview=await service.preview(f.owner,{source})
+ await assert.rejects(service.change(f.owner,{requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest}),{code:'teloa/storage-corrupt'})
+ assert.equal((await roleBindings(f))[0]?.installationId,installed.old.id)
+})
+
 test('真实文件、宿主与客户端：独立技能批次跨连续整包沿用升级恢复，再次恢复仍追加历史',{timeout:60_000},async t=>{
  const hook=registerHooks({resolve(specifier,context,next){if(specifier.endsWith('.js')&&specifier.startsWith('.')&&context.parentURL?.includes('/ui-workbench/src/client/')){const source=new URL(specifier.slice(0,-3)+'.ts',context.parentURL);if(existsSync(source))return next(source.href,context)}return next(specifier,context)}})
  const {createSkillAdoptionApi}=await import('../../client/ui-workbench/src/client/skill-adoption-api.ts').finally(()=>hook.deregister())
@@ -571,6 +649,7 @@ test('跨升级恢复核对完整历史摘要；旧升级没有采用快照时�
 
 test('跨升级恢复锁定当前加载，并发整包升级等待后拒绝过期采用摘要',{timeout:60_000},async t=>{
  const f=await fixture({roleSkills:['research-brief']}),installed=await installVersions(f),service=new SkillAdoptionService(pool,identity,async()=>{}),original=await adopt(service,f.owner,adoptionSource(f,installed.target)),current=await keepUpgrade(f,'1.1.0')
+ const history=new TeamConfigurationRevisionService(pool),actor={ownerId:f.owner,scopeIds:[f.load.scope]},before=await history.current(actor,{scope:f.load.scope})
  const command=await upgradeCommand(current,'1.2.0'),review=await upgradeReview(current,command),entered=readinessGate(),release=readinessGate(),restorer=new SkillAdoptionService(pool,identity,async()=>{entered.resolve();await release.promise})
  const source={kind:'restore' as const,requestId:original.receipt.requestId},preview=await restorer.preview(f.owner,{source}),restoring=restorer.change(f.owner,{requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest})
  await entered.promise
@@ -582,6 +661,7 @@ test('跨升级恢复锁定当前加载，并发整包升级等待后拒绝过�
  assert.equal((await f.loads.get(f.owner,{loadId:current.load.id})).status,'active')
  assert.deepEqual(await roleBindings(current),[{name:'research-brief',installationId:installed.old.id}])
  assert.equal((await pool.query('select count(*)::int n from teloa_skill_adoption_requests where owner_id=$1',[f.owner])).rows[0].n,2)
+ const after=await history.current(actor,{scope:f.load.scope});assert.equal(after.revision?.version,before.revision!.version+1);assert.equal(after.revision?.snapshot.skills[0]?.installationId,installed.old.id);assert.equal(after.matchesCurrent,true)
 })
 
 test('团队独立采用不改变全局默认或其他团队；新任务沿实际采用执行',async()=>{

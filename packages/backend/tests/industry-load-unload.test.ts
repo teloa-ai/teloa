@@ -6,7 +6,7 @@ import type {Pool as PoolType,PoolClient} from 'pg'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {
- IndustryDataSourceService,IndustryExecutionToolService,IndustryLoadService,IndustryMcpConnectionService,IndustryPluginService,PlanService,RoleService,
+ IndustryDataSourceService,IndustryExecutionToolService,IndustryLoadService,IndustryMcpConnectionService,IndustryPluginService,PlanService,RoleService,SkillInstallationService,
  initializeIndustryDataSources,initializeIndustryExecutionTools,initializeIndustryLoads,initializeIndustryMcpConnections,initializeIndustryPlans,initializeIndustryPlugins,
  initializeMarketContents,initializePlanOccurrences,initializePlans,initializeRoles,initializeSkillInstallations,initializeTaskRunSkillRefs,initializeTaskRuns,initializeTasks,
  type IndustryLoadRecord,type IndustryLoadSource,
@@ -69,18 +69,16 @@ async function prepare(owner:string){
  })
  await plugins.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:instanceOf(load,'visualize')})
  const installationId=await installation(owner)
- await pool.query('insert into teloa_skill_install_usages(owner_id,load_id,item_instance_id,installation_id,usage_hash) values($1,$2,$3,$4,$5)',[owner,load.id,instanceOf(load,'triage'),installationId,'c'.repeat(64)])
+ await pool.query('insert into teloa_skill_install_usages(owner_id,load_id,item_instance_id,installation_id,usage_hash) values($1,$2,$3,$4,$5)',[owner,load.id,instanceOf(load,'triage'),installationId,createHash('sha256').update(JSON.stringify([owner,load.id,instanceOf(load,'triage'),installationId])).digest('hex')])
  return {loads,load,dataSources,executionTools,mcp,plugins,installationId}
 }
 
-/** 安装记录只作为使用关系与运行引用的落点，卸载既不读它也不改它。 */
+/** 使用真实安装服务登记固定来源；卸载保存团队历史时需要核验实际安装与引用。 */
 async function installation(owner:string){
- const id=randomUUID()
- await pool.query('insert into teloa_skill_installations(id,owner_id,source,source_key,bundle_hash,record_hash,native,native_name,state,version,created_at,updated_at) values($1,$2,$3,$4,$5,$5,$6,$7,$8,1,now(),now())',[
-  id,owner,JSON.stringify({kind:'atomic',contentId:randomUUID(),contentHash:'a'.repeat(64),resourceId:'triage',resourceVersion:'1.0.0'}),createHash('sha256').update(id).digest('hex'),'e'.repeat(64),
-  JSON.stringify({name:'triage-'+id.slice(0,8),description:'分诊',modelInvocable:true,userInvocable:false,bodyHash:'b'.repeat(64)}),'triage-'+id.slice(0,8),'installed',
- ])
- return id
+ const contentId=randomUUID(),name='triage-'+randomUUID().slice(0,8),bytes=new TextEncoder().encode('分诊方法'),fileHash=createHash('sha256').update(bytes).digest('hex'),bundleHash=createHash('sha256').update(JSON.stringify([['SKILL.md',fileHash]])).digest('hex')
+ const fixed={kind:'atomic' as const,contentId,contentHash:'a'.repeat(64),resourceId:'triage',resourceVersion:'1.0.0'},bundle={ownerId:owner,source:fixed,entryPath:'SKILL.md' as const,files:[{path:'SKILL.md',hash:fileHash,bytes}],bundleHash}
+ const service=new SkillInstallationService(pool,identity,{read:async()=>bundle},{inspect:async()=>({name,description:'分诊',modelInvocable:true,userInvocable:false,bodyHash:fileHash}),publish:async()=>{},verify:async()=>{},remove:async()=>{}})
+ return (await service.install(owner,{requestId:randomUUID(),source:{kind:'atomic',contentId},expectedBundleHash:bundleHash})).installation.id
 }
 
 async function activePlan(owner:string,loadId:string){

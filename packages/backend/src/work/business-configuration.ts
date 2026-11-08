@@ -3,6 +3,7 @@ import {WorkError,taskInput,isBusinessScopeKey,readBusinessConfigurationManifest
 import {BusinessConfigurationStore,businessConfigurationHash,type BusinessConfigurationCurrent} from './business-configuration-store.ts'
 import {lockBusinessConfigurationRequests,type BusinessConfigurationActor,type BusinessConfigurationDraftService} from './business-configuration-drafts.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
+import {beginTeamConfigurationChange,finishTeamConfigurationChange} from './team-configuration-revisions.ts'
 import {businessConfigurationDependencyHash,verifiesBusinessConfigurationPreviewReceipt} from './business-configuration-preview-receipt.ts'
 import {prepareBusinessConfigurationDefinition,insertBusinessDefinitionVersion} from './business-definition-write.ts'
 import type {BusinessDefinitionSourceReader} from './business-definition-source.ts'
@@ -119,6 +120,7 @@ export class BusinessConfigurationService{
    const initial=(await db.query('select scope_id from teloa_business_configuration_drafts where owner_id=$1 and id=$2',[actor.ownerId,draftId])).rows[0]
    if(!initial)throw forbidden()
    await lockBusinessConfiguration(db,actor.ownerId,initial.scope_id);cancelled(signal)
+   const configurationChange=await beginTeamConfigurationChange(db,actor.ownerId,[initial.scope_id])
    await db.query('select id from teloa_business_configuration_drafts where owner_id=$1 and id=$2 for update',[actor.ownerId,draftId])
    const draft=await this.dependencies.drafts.draftInTransaction(db,actor,draftId)
    if(draft.scope!==initial.scope_id)throw corrupt()
@@ -159,6 +161,7 @@ export class BusinessConfigurationService{
    else await reader.forScope(db,actor.ownerId,draft.scope)
    const result={scope:draft.scope,version,configurationHash:hash,requestId}
    await db.query("insert into teloa_business_configuration_receipts(owner_id,request_id,kind,spec_hash,result,created_at) values($1,$2,'apply',$3,$4,$5)",[actor.ownerId,requestId,specHash,JSON.stringify(result),now])
+   await finishTeamConfigurationChange(db,configurationChange,{kind:'business-configuration',requestId},now)
    return result
  }
 }

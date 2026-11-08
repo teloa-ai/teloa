@@ -6,6 +6,7 @@ import {readStoredSkillAvailability} from './skill-availability.ts'
 import {readStoredRole} from '../work/roles.ts'
 import {lockActiveSkillUsageLoads} from './skill-usage-load-lock.ts'
 import {resolveSkillAdoptionRestoration} from './skill-adoption-lineage.ts'
+import {beginTeamConfigurationChangeForLoads,finishTeamConfigurationChange} from '../work/team-configuration-revisions.ts'
 
 const sha=(value:unknown)=>createHash('sha256').update(stable(value)).digest('hex')
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
@@ -101,11 +102,12 @@ export class SkillAdoptionService{
    return {receipt,command}
   }catch{throw corrupt()}
  }
- private async plan(db:PoolClient,ownerId:string,source:SkillAdoptionSource,lock=false,management?:SkillAdoptionManagement):Promise<{preview:SkillAdoptionPreview;targets:SkillInstallation[]}>{
+ private async plan(db:PoolClient,ownerId:string,source:SkillAdoptionSource,lock=false,management?:SkillAdoptionManagement):Promise<{preview:SkillAdoptionPreview;targets:SkillInstallation[];configurationChanges:Awaited<ReturnType<typeof beginTeamConfigurationChangeForLoads>>}>{
   const restore=source.kind==='restore'?await this.receipt(db,ownerId,source.requestId):undefined
   if(source.kind==='restore'&&!restore)throw new WorkError('teloa/not-found','原团队技能采用批次不存在。')
   const restored=restore?await resolveSkillAdoptionRestoration(db,ownerId,restore.receipt):undefined
   const changes=source.kind==='select'?source.changes:restored!
+  const configurationChanges=lock?await beginTeamConfigurationChangeForLoads(db,ownerId,changes.map(change=>change.loadId)):[]
   if(lock)await lockActiveSkillUsageLoads(db,ownerId,changes.map(change=>change.loadId))
   let targetInstallations=await this.installations(db,ownerId,changes.map(c=>c.targetInstallationId))
   if(lock){for(const name of [...new Set([...targetInstallations.values()].map(i=>i.native.name))].sort())await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-name',ownerId,name])]);targetInstallations=await this.installations(db,ownerId,changes.map(c=>c.targetInstallationId),true)}
@@ -125,7 +127,7 @@ export class SkillAdoptionService{
   // 摘要必须按契约返回的规范顺序计算，才能核验历史与重放同一请求。
   effects.sort((a,b)=>key(a).localeCompare(key(b)))
   const body={ownerId,source,changes:effects},preview=readSkillAdoptionPreview({...body,impactDigest:impact(body)})
-  return {preview,targets:[...targetInstallations.values()]}
+  return {preview,targets:[...targetInstallations.values()],configurationChanges}
  }
  async directory(ownerId:string,value:unknown,management?:SkillAdoptionManagement):Promise<{items:SkillAdoptionState[]}>{
   owner(ownerId);const row=exact(value,['targetInstallationId']);if(!uuid(row.targetInstallationId))throw new WorkError('teloa/invalid-input','需要有效的技能安装身份。')
@@ -147,7 +149,7 @@ export class SkillAdoptionService{
   return this.tx(false,async db=>{
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-adoption-request',ownerId,command.requestId])])
    const prior=await this.receipt(db,ownerId,command.requestId);if(prior){if(stable(prior.command)!==stable(command))throw new WorkError('teloa/conflict','同一采用请求不能更换团队、版本或影响范围。');assertScope(management,prior.receipt.preview.changes);return prior.receipt}
-   const {preview,targets}=await this.plan(db,ownerId,command.source,true,management);if(preview.impactDigest!==command.expectedImpactDigest)throw conflict()
+   const {preview,targets,configurationChanges}=await this.plan(db,ownerId,command.source,true,management);if(preview.impactDigest!==command.expectedImpactDigest)throw conflict()
    if(!this.verifyTarget)throw new WorkError('teloa/source-unavailable','目标技能的固定来源核验尚未接入。')
    for(const target of targets)await this.verifyTarget(db,ownerId,target)
    const results=[]
@@ -155,6 +157,7 @@ export class SkillAdoptionService{
    const receipt=readSkillAdoptionReceipt({ownerId,requestId:command.requestId,preview,results,createdAt})
    await db.query('insert into teloa_skill_adoption_requests(owner_id,request_id,request_spec,receipt,receipt_digest,created_at) values($1,$2,$3,$4,$5,$6)',[ownerId,command.requestId,JSON.stringify(command),JSON.stringify(receipt),sha(receipt),createdAt])
    for(const id of [...new Set(preview.changes.flatMap(c=>[c.current.installationId,c.target.installationId]))].sort())await db.query('insert into teloa_skill_adoption_history_refs(owner_id,request_id,installation_id) values($1,$2,$3)',[ownerId,command.requestId,id])
+   await finishTeamConfigurationChange(db,configurationChanges,{kind:'skill-adoption',requestId:command.requestId},createdAt)
    return receipt
   },management)
  }

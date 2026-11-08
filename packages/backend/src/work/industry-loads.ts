@@ -14,6 +14,7 @@ import {BusinessScopeService,isBusinessScopeDomain} from './business-scopes.ts'
 import {readEdition} from '../edition.ts'
 import {detachTableByKind as retireDetachTableByKind,detachTables,presentTables,carriedInstanceHolders,pauseLoadPlans,retireIndustryLoadInTransaction,type IndustryLoadPlanPort} from './industry-load-retire.ts'
 import type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
+import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange} from './team-configuration-revisions.ts'
 export type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 
 export type IndustryLoadResourceKind='role'|'knowledge'|'skill'|'application'|'mcp'|'plugin'|'data-source'|'execution-tool'|'work-template'|'plan'|'object-type'|'business-view'|'business-action'|'business-configuration'
@@ -155,6 +156,7 @@ export async function initializeIndustryLoads(pool:Pool):Promise<void>{
  -- 历史加载保留；同一内容只能有一条生效加载，卸载后可建立新的加载代次。
  drop index if exists teloa_industry_loads_source_identity;
  create unique index teloa_industry_loads_source_identity on teloa_industry_loads(owner_id,space_id,content_id,content_hash) where status='active';
+ create index if not exists teloa_industry_loads_scope_active on teloa_industry_loads(owner_id,scope,id) where status='active';
  -- 先建立新身份索引，再按列集移除旧约束；不依赖 PostgreSQL 自动截短后的名称，不改既有加载与映射。
  do $migration$ declare previous record; begin
   for previous in select c.conname from pg_constraint c where c.conrelid='teloa_industry_loads'::regclass and c.contype='u'
@@ -188,7 +190,9 @@ export async function initializeIndustryLoads(pool:Pool):Promise<void>{
  end $body$;
  drop trigger if exists teloa_industry_upgrade_skill_immutable on teloa_industry_upgrade_plans;
  create trigger teloa_industry_upgrade_skill_immutable before update or delete on teloa_industry_upgrade_plans for each row execute function teloa_industry_upgrade_skill_immutable();
- `)}
+ `)
+ await initializeTeamConfigurationRevisions(pool)
+}
 
 
 export class IndustryLoadService{
@@ -329,6 +333,7 @@ export class IndustryLoadService{
     if(result.contentId!==data.contentId)result=await this.repairReceipt(db,ownerId,data,snapshot,now,result,configuration)
     await db.query('commit');return result
    }
+   const configurationChange=await beginTeamConfigurationChange(db,ownerId,[snapshot.scope])
    const loadId=await this.insert(db,ownerId,data,snapshot,now,{duplicate:'reuse',...(configuration?{configuration}:{})})
    await db.query('insert into teloa_industry_load_requests values($1,$2,$3,$4)',[ownerId,data.requestId,JSON.stringify(data.spec),loadId])
    const result=await this.read(db,ownerId,loadId)
@@ -336,12 +341,14 @@ export class IndustryLoadService{
    const reload=(await db.query('select reloads from teloa_industry_loads where owner_id=$1 and id=$2',[ownerId,result.id])).rows[0]?.reloads
    const resetLoad=reload?await this.read(db,ownerId,reload):result
    await this.resetKnowledgeForImport(db,ownerId,resetLoad,{id:data.contentId,hash:data.contentHash},data.knowledgeResetDigest,data.requestId,now)
+   await finishTeamConfigurationChange(db,configurationChange,{kind:'package-load',requestId:data.requestId},now)
    await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  /** 只纠正旧 hash 去重造成的 contentId 误绑定：原请求、旧加载及其成果保留，写入仍走原配置锁、权限和空间版本闸。 */
  private async repairReceipt(db:PoolClient,ownerId:string,data:Input,snapshot:ResolvedIndustryLoadSourceSnapshot,now:string,previous:IndustryLoadRecord,configuration?:{scope:string;version:number;hash:string}):Promise<IndustryLoadRecord>{
   if(configuration)await lockBusinessConfiguration(db,ownerId,snapshot.scope);else await this.lockConfiguration(db,ownerId,snapshot.scope)
+  const configurationChange=await beginTeamConfigurationChange(db,ownerId,[snapshot.scope])
   const original=(await db.query('select source_snapshot from teloa_industry_loads where id=$1 and owner_id=$2 for update',[previous.id,ownerId])).rows[0]
   const current=await this.read(db,ownerId,previous.id)
   if(!original||current.contentId===data.contentId||current.contentHash!==data.contentHash||current.space.id!==data.target.spaceId||current.status!=='active'||current.upgrade||!same(sourceSnapshot(original.source_snapshot),snapshot))throw corrupt()
@@ -350,6 +357,7 @@ export class IndustryLoadService{
   if(result.contentId!==data.contentId||result.contentHash!==data.contentHash||result.space.id!==data.target.spaceId)throw corrupt()
   await db.query('insert into teloa_industry_load_request_repairs values($1,$2,$3,$4,$5,$6)',[ownerId,data.requestId,previous.id,loadId,JSON.stringify(data.spec),now])
   await db.query('update teloa_industry_load_requests set load_id=$3 where owner_id=$1 and request_id=$2',[ownerId,data.requestId,loadId])
+  await finishTeamConfigurationChange(db,configurationChange,{kind:'package-load',requestId:data.requestId},now)
   return result
  }
  /** 配置锁必须早于加载行、空间咨询锁与空间行锁；同事务重复取得为可重入。 */
@@ -575,6 +583,7 @@ export class IndustryLoadService{
    const initialScope=(await db.query('select scope from teloa_industry_loads where id=$1 and owner_id=$2',[loadId,ownerId])).rows[0]?.scope
    if(typeof initialScope!=='string')throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    await this.lockConfiguration(db,ownerId,initialScope)
+   const configurationChange=await beginTeamConfigurationChange(db,ownerId,[initialScope])
    const locked=(await db.query('select owner_id,status,mapping_hash from teloa_industry_loads where id=$1 for update',[loadId])).rows[0]
    if(!locked||locked.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
@@ -586,6 +595,7 @@ export class IndustryLoadService{
    await cancelEmployeeKnowledgeImportBaselinesInTransaction(db,ownerId,loadId,now)
    await db.query("update teloa_industry_loads set status='unloaded',unloaded_at=$3 where id=$1 and owner_id=$2",[loadId,ownerId,now])
    await db.query('insert into teloa_industry_load_unload_requests values($1,$2,$3,$4)',[ownerId,requestId,JSON.stringify(spec),loadId])
+   await finishTeamConfigurationChange(db,configurationChange,{kind:'package-unload',requestId},now)
    const result=await this.read(db,ownerId,loadId);await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
@@ -680,6 +690,7 @@ export class IndustryLoadService{
    const receipt=(await db.query(query,[ownerId,requestId,JSON.stringify(spec)])).rows[0]
    if(receipt){const result=await replay(db,receipt);await db.query('commit');return result}
    await this.lockConfiguration(db,ownerId,current.scope)
+   const configurationChange=await beginTeamConfigurationChange(db,ownerId,[current.scope])
    const locked=(await db.query('select owner_id,status,mapping_hash,content_hash,space_id from teloa_industry_loads where id=$1 for update',[loadId])).rows[0]
    if(!locked||locked.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
@@ -728,6 +739,7 @@ export class IndustryLoadService{
    for(const change of skillPreview.roleChanges??[])await this.roles!.applySkillBindingsInTransaction!(db,ownerId,change)
    await this.pausePlans(db,ownerId,loadId,present,'模板已升级，请在新版本重新启用','持续计划服务尚未接入，不能升级仍在生效的行业计划。')
    await db.query('insert into teloa_industry_load_upgrade_requests values($1,$2,$3,$4,$5)',[ownerId,requestId,JSON.stringify(spec),loadId,successorId])
+   await finishTeamConfigurationChange(db,configurationChange,{kind:'package-upgrade',requestId},now)
    const superseded=await this.read(db,ownerId,loadId),successor=await this.read(db,ownerId,successorId)
    await db.query('commit');return {superseded,successor}
   }catch(error){await db.query('rollback');throw error}finally{db.release()}

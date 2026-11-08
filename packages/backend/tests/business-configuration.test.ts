@@ -51,6 +51,28 @@ test('首次采用原子登记空间、范围、停用runtime和完整配置；�
  assert.equal((await f.drafts.get(f.actor,{draftId:f.draft.id})).status,'applied')
  await assert.rejects(f.apply.apply(f.actor,{...f.input,previewReceipt:'changed'}),{code:'teloa/conflict'})
 })
+test('业务配置采用与团队组合修订同事务，历史固定原配置，运行授权不混入修订',async()=>{
+ const f=await fixture(),first=await f.apply.apply(f.actor,f.input);f.actor.scopeIds=[first.scope]
+ const history=new api.TeamConfigurationRevisionService(pool),current=await history.current(f.actor,{scope:first.scope})
+ assert.equal(current.revision?.version,1);assert.deepEqual(current.revision?.snapshot.businessConfiguration,{version:1,hash:first.configurationHash});assert.equal(current.matchesCurrent,true)
+ await f.runtime.setSync(f.actor,{scope:first.scope,enabled:true,expectedRevision:1,requestId:randomUUID()})
+ assert.deepEqual(await history.current(f.actor,{scope:first.scope}),current,'同步授权属于当前运行状态，不计为配置恢复内容')
+ const second=await adoptNext(f,{title:'服务工单'}),after=await history.current(f.actor,{scope:first.scope})
+ assert.equal(after.revision?.version,2);assert.equal(after.revision?.change.requestId,second.requestId);assert.deepEqual(after.revision?.snapshot.businessConfiguration,{version:2,hash:second.configurationHash})
+ assert.deepEqual(await history.get(f.actor,{scope:first.scope,version:1}),current.revision)
+ await f.apply.apply(f.actor,f.input);assert.deepEqual(await history.current(f.actor,{scope:first.scope}),after)
+ assert.equal((await f.runtime.get(f.actor,first.scope)).syncEnabled,true)
+})
+test('团队组合历史写入失败时正式业务配置与回执一起回滚，保留可继续的草案',async()=>{
+ const f=await fixture(),first=await f.apply.apply(f.actor,f.input);f.actor.scopeIds=[first.scope]
+ const history=new api.TeamConfigurationRevisionService(pool),before=await history.current(f.actor,{scope:first.scope}),name='reject_team_revision_'+randomUUID().replaceAll('-','')
+ await pool.query(`create function ${name}() returns trigger language plpgsql as $$ begin if new.owner_id='${f.actor.ownerId}' then raise exception 'test team revision write failed';end if;return new;end $$;create trigger ${name} before insert on teloa_team_configuration_revisions for each row execute function ${name}()`)
+ try{await assert.rejects(adoptNext(f,{title:'不能提交的配置'}))}finally{await pool.query(`drop trigger ${name} on teloa_team_configuration_revisions;drop function ${name}()`)}
+ assert.deepEqual(await history.current(f.actor,{scope:first.scope}),before)
+ assert.equal((await f.apply.current(f.actor,{scope:first.scope}))?.version,1)
+ assert.equal((await pool.query("select count(*)::int n from teloa_business_configuration_receipts where owner_id=$1 and kind='apply'",[f.actor.ownerId])).rows[0].n,1)
+ assert.equal((await pool.query("select count(*)::int n from teloa_business_configuration_drafts where owner_id=$1 and status='draft'",[f.actor.ownerId])).rows[0].n,1)
+})
 for(const format of ['teloa.business-configuration/v1','teloa.business-configuration/v2'])test(format+' 已有业务调整沿用正式名称，重放及续改保留原定义页面，改名仅经明确patch',async()=>{
  const f=await fixture(format)
  assert.equal(f.draft.candidate.title,'工单','新建业务仍采用本人给出的名称')

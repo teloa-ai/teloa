@@ -1,6 +1,7 @@
 import {initializeSkillAdoptions} from './skill-adoption-schema.ts'
 import {lockActiveSkillUsageLoads} from './skill-usage-load-lock.ts'
 import {initializeBusinessSkillEdits} from './business-skill-edit-schema.ts'
+import {beginTeamConfigurationChangeForLoads,finishTeamConfigurationChange} from '../work/team-configuration-revisions.ts'
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,isRecord} from '@teloa/contract'
@@ -134,6 +135,7 @@ export class SkillInstallationService{
      if(stable(source(receipt.resolved_source))!==stable(fixed)||!uuid(receipt.installation_id))throw corrupt()
      const found=await this.find(db,ownerId,receipt.installation_id);if(sourceKey(found.source,found.trustHash)!==key&&!equivalentIndustry(found,fixed,bundle.bundleHash,metadata,trust?.trustHash)||found.bundleHash!==bundle.bundleHash||stable(found.native)!==stable(metadata)||found.trustHash!==trust?.trustHash)throw corrupt();return found
     }
+    const configurationChanges=fixed.kind!=='atomic'?await beginTeamConfigurationChangeForLoads(db,ownerId,[fixed.loadId]):[]
     if(fixed.kind!=='atomic')await lockActiveSkillUsageLoads(db,ownerId,[fixed.loadId])
     await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-source',ownerId,key])]);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-name',ownerId,metadata.name])])
     let foundRow=(await db.query('select * from teloa_skill_installations where owner_id=$1 and (source_key=$2 or (source_key=$3 and trust_hash is not distinct from $4)) order by (source_key=$2) desc for update',[ownerId,key,legacyKey,trust?.trustHash??null])).rows[0],found:SkillInstallation,shared=false
@@ -150,6 +152,7 @@ export class SkillInstallationService{
     }
     await db.query('insert into teloa_skill_install_requests values($1,$2,$3,$4,$5)',[ownerId,data.requestId,JSON.stringify(data.spec),JSON.stringify(fixed),found.id])
     if(fixed.kind!=='atomic'){await db.query('insert into teloa_skill_install_usages(owner_id,load_id,item_instance_id,installation_id,usage_hash) values($1,$2,$3,$4,$5) on conflict(owner_id,load_id,item_instance_id) do nothing',[ownerId,fixed.loadId,fixed.itemInstanceId,found.id,usageHash(ownerId,fixed.loadId,fixed.itemInstanceId,found.id)]);const usage=(await db.query('select installation_id from teloa_skill_install_usages where owner_id=$1 and load_id=$2 and item_instance_id=$3',[ownerId,fixed.loadId,fixed.itemInstanceId])).rows[0];if(usage?.installation_id!==found.id)throw new WorkError('teloa/version-conflict','团队已经采用其他技能安装，请从团队采用入口明确切换。')}
+    await finishTeamConfigurationChange(db,configurationChanges,{kind:'skill-install',requestId:data.requestId},this.identity.now())
     return found
    },false,beforeCommit)
    const installation=await this.tx(async db=>{await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-publish',ownerId,prepared.id])]);const current=await this.find(db,ownerId,prepared.id);let installed:SkillInstallation;if(current.state==='installed'){await this.files.verify(current.id,bundle,metadata);installed=current}else{await this.files.publish(current.id,bundle,metadata);const row=(await db.query("update teloa_skill_installations set state='installed',version=version+1,updated_at=$3 where id=$1 and owner_id=$2 and state='preparing' returning *",[current.id,ownerId,this.identity.now()])).rows[0];if(!row)throw corrupt();installed=readStoredSkillInstallation(row,ownerId)}await ensureInitialSkillSelection(db,ownerId,installed,this.identity.now());return installed},false,beforeCommit)
@@ -225,6 +228,7 @@ export class SkillInstallationService{
   if((await db.query('select 1 from teloa_skill_install_usages where owner_id=$1 and installation_id=$2 limit 1',[ownerId,installationId])).rowCount)found.add('industry-usage')
   if(await tablePresent(db,'teloa_task_run_skill_refs')&&(await db.query('select 1 from teloa_task_run_skill_refs where owner_id=$1 and installation_id=$2 limit 1',[ownerId,installationId])).rowCount)found.add('run-history')
   if((await db.query('select 1 from teloa_skill_adoption_history_refs where owner_id=$1 and installation_id=$2 limit 1',[ownerId,installationId])).rowCount)found.add('adoption-history')
+  if(await tablePresent(db,'teloa_team_configuration_skill_refs')&&(await db.query('select 1 from teloa_team_configuration_skill_refs where owner_id=$1 and installation_id=$2 limit 1',[ownerId,installationId])).rowCount)found.add('adoption-history')
   if(await tablePresent(db,'teloa_industry_upgrade_plans')&&(await db.query('select 1 from teloa_industry_upgrade_plans where owner_id=$1 and skill_adoptions @> $2::jsonb limit 1',[ownerId,JSON.stringify({preview:{items:[{installationId}]}})])).rowCount)found.add('adoption-history')
   if((await db.query('select 1 from teloa_business_skill_edits where owner_id=$1 and (source_installation_id=$2 or target_installation_id=$2) limit 1',[ownerId,installationId])).rowCount)found.add('edit-history')
   return uninstallBlockerOrder.filter(blocker=>found.has(blocker))

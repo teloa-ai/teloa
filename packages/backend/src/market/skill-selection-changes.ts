@@ -5,6 +5,7 @@ import {readStoredSkillAvailability,type SkillAvailability} from './skill-availa
 import {readStoredSkillInstallation,type SkillInstallation} from './skill-installations.ts'
 import {readStoredSkillSelection,type SkillSelection} from './skill-selections.ts'
 import {lockActiveSkillUsageLoads} from './skill-usage-load-lock.ts'
+import {beginTeamConfigurationChangeForLoads,finishTeamConfigurationChange} from '../work/team-configuration-revisions.ts'
 
 export type SkillSelectionUsage={loadId:string;itemInstanceId:string}
 export type SkillSelectionImpact={
@@ -123,6 +124,7 @@ export class SkillSelectionService{
   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-selection-request',ownerId,spec.requestId])])
   const prior=(await db.query('select * from teloa_skill_selection_requests where owner_id=$1 and request_id=$2',[ownerId,spec.requestId])).rows[0]
   if(prior){const receipt=readReceipt(prior,ownerId,spec),row=(await db.query('select * from teloa_skill_selections where owner_id=$1 and native_name=$2',[ownerId,spec.nativeName])).rows[0];if(!row)throw corrupt();const current=readStoredSkillSelection(row,ownerId);if(current.version<receipt.result.version||current.version===receipt.result.version&&stable(current)!==stable(receipt.result))throw corrupt();return {receipt,current}}
+  const configurationChanges=await beginTeamConfigurationChangeForLoads(db,ownerId,spec.industryUsages.map(item=>item.loadId))
   await lockActiveSkillUsageLoads(db,ownerId,spec.industryUsages.map(item=>item.loadId))
   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-name',ownerId,spec.nativeName])])
   const selectionRow=(await db.query('select * from teloa_skill_selections where owner_id=$1 and native_name=$2 for update',[ownerId,spec.nativeName])).rows[0];if(!selectionRow)throw corrupt();const selection=readStoredSkillSelection(selectionRow,ownerId)
@@ -140,6 +142,7 @@ export class SkillSelectionService{
   for(const item of spec.industryUsages){const changed=await db.query('update teloa_skill_install_usages set installation_id=$4,usage_hash=$5,adoption_revision=gen_random_uuid() where owner_id=$1 and load_id=$2 and item_instance_id=$3 and installation_id=$6',[ownerId,item.loadId,item.itemInstanceId,target.id,usageHash(ownerId,item,target.id),current.id]);if(changed.rowCount!==1)throw new WorkError('teloa/version-conflict','待迁移的行业引用已变化，请重新预览。')}
   const receipt:SkillSelectionReceipt={requestId:spec.requestId,nativeName:spec.nativeName,before:selection,result,migratedIndustryUsages:spec.industryUsages,impact,impactDigest,createdAt:now},receiptDigest=sha(stable([ownerId,receipt]))
   await db.query('insert into teloa_skill_selection_requests(owner_id,request_id,native_name,current_installation_id,target_installation_id,request_spec,impact_snapshot,impact_digest,result,receipt_digest,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[ownerId,spec.requestId,spec.nativeName,current.id,target.id,JSON.stringify(spec),JSON.stringify(impact),impactDigest,JSON.stringify({before:selection,result,migratedIndustryUsages:spec.industryUsages}),receiptDigest,now])
+  await finishTeamConfigurationChange(db,configurationChanges,{kind:'skill-selection',requestId:spec.requestId},now)
   return {receipt,current:result}
  })}
 }

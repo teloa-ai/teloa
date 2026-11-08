@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,industryUpdateCanonical,readBusinessConfigurationManifestVersioned,readBusinessConfigurationCandidateVersioned,type BusinessConfigurationManifest,type BusinessConfigurationManifestV2} from '@teloa/contract'
 import {versionOf,prepareBusinessConfigurationDefinition} from './business-definition-write.ts'
+import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
 
 export const businessConfigurationHash=(value:unknown)=>createHash('sha256').update(industryUpdateCanonical(value)).digest('hex')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','业务配置存储不一致，已停止读取。')
@@ -29,6 +30,7 @@ export async function initializeBusinessConfigurations(pool:Pool):Promise<void>{
  owner_id text not null,request_id uuid not null,kind text not null,spec_hash text not null check(spec_hash~'^[a-f0-9]{64}$'),
  result jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
  `)
+ await initializeTeamConfigurationRevisions(pool)
 }
 
 export class BusinessConfigurationStore{

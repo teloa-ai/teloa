@@ -1,0 +1,140 @@
+import type {Pool,PoolClient} from 'pg'
+import {WorkError,isBusinessScopeKey,taskInput,readTeamConfigurationRevision,readTeamConfigurationChange,teamConfigurationSummary,type TeamConfigurationComposition,type TeamConfigurationChange,type TeamConfigurationRevision,type TeamConfigurationHistory} from '@teloa/contract'
+import {lockBusinessConfiguration} from './business-configuration-lock.ts'
+import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
+
+const corrupt=()=>new WorkError('teloa/storage-corrupt','团队资源组合修订记录不完整。')
+const conflict=()=>new WorkError('teloa/version-conflict','团队资源组合在本次变更期间发生变化。')
+const positive=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>0&&Number(v)<=2147483647
+export type TeamConfigurationActor={ownerId:string;scopeIds:readonly string[]}
+type ChangeStart={owner:string;scope:string;head:TeamConfigurationRevision|null;snapshot:TeamConfigurationComposition}
+function authorize(actor:TeamConfigurationActor,scope:unknown):asserts scope is string{
+ if(!actor||typeof actor.ownerId!=='string'||!actor.ownerId.trim()||actor.ownerId.length>128||!Array.isArray(actor.scopeIds)||!isBusinessScopeKey(scope)||!actor.scopeIds.includes(scope))throw new WorkError('teloa/forbidden','只能读取获准业务的资源组合修订。')
+}
+
+export async function initializeTeamConfigurationRevisions(pool:Pool):Promise<void>{await pool.query(`
+ select pg_advisory_xact_lock(hashtextextended('teloa-team-configuration-revisions:'||current_schema(),0));
+ create table if not exists teloa_team_configuration_revisions(
+  owner_id text not null,scope text not null,version integer not null check(version>0),
+  parent_hash text,snapshot jsonb not null,snapshot_hash text not null check(snapshot_hash~'^[a-f0-9]{64}$'),
+  change jsonb not null,record_hash text not null check(record_hash~'^[a-f0-9]{64}$'),created_at timestamptz not null,
+  primary key(owner_id,scope,version),check((version=1 and parent_hash is null) or (version>1 and parent_hash is not null and parent_hash~'^[a-f0-9]{64}$'))
+ );
+ create table if not exists teloa_team_configuration_heads(
+  owner_id text not null,scope text not null,version integer not null,record_hash text not null,
+  primary key(owner_id,scope),foreign key(owner_id,scope,version) references teloa_team_configuration_revisions(owner_id,scope,version)
+ );
+ create index if not exists teloa_team_configuration_history on teloa_team_configuration_revisions(owner_id,scope,version desc);
+ create table if not exists teloa_team_configuration_skill_refs(
+  owner_id text not null,scope text not null,version integer not null,installation_id uuid not null,
+  primary key(owner_id,scope,version,installation_id),
+  foreign key(owner_id,scope,version) references teloa_team_configuration_revisions(owner_id,scope,version)
+ );
+ create index if not exists teloa_team_configuration_skill_retention on teloa_team_configuration_skill_refs(owner_id,installation_id);
+ create or replace function teloa_team_configuration_immutable() returns trigger language plpgsql as $$ begin raise exception 'team configuration history is immutable'; end $$;
+ do $$ declare relation text; begin
+ foreach relation in array array['teloa_team_configuration_revisions','teloa_team_configuration_skill_refs'] loop
+ if not exists(select 1 from pg_trigger where tgrelid=relation::regclass and tgname='teloa_team_configuration_immutable') then
+ execute format('create trigger teloa_team_configuration_immutable before update or delete on %I for each row execute function teloa_team_configuration_immutable()',relation);
+ end if; end loop; end $$;
+`)}
+
+const skillReferences=`coalesce((select jsonb_agg(x.installation_id order by x.installation_id) from teloa_team_configuration_skill_refs x where x.owner_id=r.owner_id and x.scope=r.scope and x.version=r.version),'[]'::jsonb) as skill_refs`
+
+function stored(row:Record<string,any>,owner:string,scope:string):TeamConfigurationRevision{
+ try{
+  const revision=readTeamConfigurationRevision({ownerId:row.owner_id,scope:row.scope,version:row.version,parentHash:row.parent_hash,snapshot:row.snapshot,snapshotHash:row.snapshot_hash,change:row.change,hash:row.record_hash,createdAt:new Date(row.created_at).toISOString()})
+  const {hash,...body}=revision
+  if(revision.ownerId!==owner||revision.scope!==scope||revision.snapshotHash!==teamConfigurationHash(revision.snapshot)||hash!==teamConfigurationHash(body))throw corrupt()
+  if(JSON.stringify(row.skill_refs)!==JSON.stringify([...new Set(revision.snapshot.skills.map(skill=>skill.installationId))].sort()))throw corrupt()
+  return revision
+ }catch{throw corrupt()}
+}
+async function head(db:PoolClient,owner:string,scope:string):Promise<TeamConfigurationRevision|null>{
+ const row=(await db.query(`select r.*,h.record_hash as head_hash,p.record_hash as previous_hash,${skillReferences},
+  (select max(v.version) from teloa_team_configuration_revisions v where v.owner_id=h.owner_id and v.scope=h.scope) as latest_version
+  from teloa_team_configuration_heads h left join teloa_team_configuration_revisions r using(owner_id,scope,version)
+  left join teloa_team_configuration_revisions p on p.owner_id=h.owner_id and p.scope=h.scope and p.version=h.version-1
+  where h.owner_id=$1 and h.scope=$2`,[owner,scope])).rows[0]
+ if(!row){if((await db.query('select 1 from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 limit 1',[owner,scope])).rowCount)throw corrupt();return null}
+ const revision=stored(row,owner,scope)
+ if(row.latest_version!==revision.version||row.head_hash!==revision.hash||(revision.version===1?row.previous_hash!==null:row.previous_hash!==revision.parentHash))throw corrupt()
+ return revision
+}
+async function append(db:PoolClient,start:Pick<ChangeStart,'owner'|'scope'|'head'>,snapshot:TeamConfigurationComposition,change:TeamConfigurationChange,now:string):Promise<TeamConfigurationRevision>{
+ const body={ownerId:start.owner,scope:start.scope,version:(start.head?.version??0)+1,parentHash:start.head?.hash??null,snapshot,snapshotHash:teamConfigurationHash(snapshot),change:readTeamConfigurationChange(change),createdAt:new Date(now).toISOString()}
+ const revision=readTeamConfigurationRevision({...body,hash:teamConfigurationHash(body)})
+ await db.query('insert into teloa_team_configuration_revisions(owner_id,scope,version,parent_hash,snapshot,snapshot_hash,change,record_hash,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[start.owner,start.scope,revision.version,revision.parentHash,JSON.stringify(snapshot),revision.snapshotHash,JSON.stringify(change),revision.hash,revision.createdAt])
+ const installations=[...new Set(snapshot.skills.map(skill=>skill.installationId))].sort()
+ if(installations.length)await db.query('insert into teloa_team_configuration_skill_refs(owner_id,scope,version,installation_id) select $1,$2,$3,unnest($4::uuid[])',[start.owner,start.scope,revision.version,installations])
+ await db.query('insert into teloa_team_configuration_heads(owner_id,scope,version,record_hash) values($1,$2,$3,$4) on conflict(owner_id,scope) do update set version=excluded.version,record_hash=excluded.record_hash',[start.owner,start.scope,revision.version,revision.hash])
+ return revision
+}
+
+/** 必须先于加载、安装或采用行锁调用。完整运行初始化装入此表，独立适配器夹具可不提供团队存储。 */
+export async function beginTeamConfigurationChange(db:PoolClient,owner:string,scopes:readonly string[]):Promise<ChangeStart[]>{
+ if(!scopes.length||!(await db.query("select to_regclass('teloa_team_configuration_revisions') present")).rows[0]?.present)return []
+ if(typeof owner!=='string'||!owner.trim()||scopes.some(scope=>!isBusinessScopeKey(scope)))throw corrupt()
+ const unique=[...new Set(scopes)].sort(),starts:ChangeStart[]=[]
+ for(const scope of unique)await lockBusinessConfiguration(db,owner,scope)
+ for(const scope of unique)starts.push({owner,scope,head:await head(db,owner,scope),snapshot:await readTeamConfigurationCompositionInTransaction(db,owner,scope)})
+ return starts
+}
+
+export async function beginTeamConfigurationChangeForLoads(db:PoolClient,owner:string,loadIds:readonly string[]):Promise<ChangeStart[]>{
+ if(!loadIds.length||!(await db.query("select to_regclass('teloa_industry_loads') present")).rows[0]?.present)return []
+ const rows=(await db.query('select distinct scope from teloa_industry_loads where owner_id=$1 and id=any($2::uuid[])',[owner,[...new Set(loadIds)]])).rows
+ return beginTeamConfigurationChange(db,owner,rows.map(row=>row.scope))
+}
+
+/** 与实际配置写入同事务追加；旧数据只标为本次观察基线，不伪造过去的完整变更历史。 */
+export async function finishTeamConfigurationChange(db:PoolClient,starts:readonly ChangeStart[],change:TeamConfigurationChange,now:string):Promise<TeamConfigurationRevision[]>{
+ readTeamConfigurationChange(change)
+ const results:TeamConfigurationRevision[]=[]
+ for(const start of starts){
+  const current=await head(db,start.owner,start.scope)
+  if(current?.hash!==start.head?.hash)throw conflict()
+  const after=await readTeamConfigurationCompositionInTransaction(db,start.owner,start.scope)
+  const beforeHash=teamConfigurationHash(start.snapshot),afterHash=teamConfigurationHash(after)
+  const hadConfiguration=start.snapshot.packages.length||start.snapshot.skills.length||start.snapshot.businessConfiguration!==null
+  let previous=current
+  if((current&&current.snapshotHash!==beforeHash)||(!current&&hadConfiguration))previous=await append(db,start,start.snapshot,{kind:'observed',requestId:null},now)
+  if(afterHash!==beforeHash)previous=await append(db,{...start,head:previous},after,change,now)
+  if(previous)results.push(previous)
+ }
+ return results
+}
+
+export class TeamConfigurationRevisionService{
+ readonly pool:Pool
+ constructor(pool:Pool){this.pool=pool}
+ private async tx<T>(work:(db:PoolClient)=>Promise<T>):Promise<T>{const db=await this.pool.connect();try{await db.query('begin isolation level repeatable read read only');const result=await work(db);await db.query('commit');return result}catch(error){await db.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw new WorkError('teloa/storage-unavailable','团队资源组合修订暂不可读取。')}finally{db.release()}}
+ async current(actor:TeamConfigurationActor,input:unknown):Promise<{revision:TeamConfigurationRevision|null;matchesCurrent:boolean}>{
+  const row=taskInput(input,['scope']);authorize(actor,row.scope)
+  return this.tx(async db=>{const revision=await head(db,actor.ownerId,row.scope as string),snapshot=await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,row.scope as string);return {revision,matchesCurrent:!!revision&&revision.snapshotHash===teamConfigurationHash(snapshot)}})
+ }
+ async get(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationRevision>{
+  const row=taskInput(input,['scope','version']);authorize(actor,row.scope);if(!positive(row.version))throw new WorkError('teloa/invalid-input','需要有效的团队配置修订号。')
+  return this.tx(async db=>{
+   const latest=await head(db,actor.ownerId,row.scope as string);if(!latest||Number(row.version)>latest.version)throw new WorkError('teloa/not-found','团队配置修订不存在。')
+   const saved=(await db.query(`select r.*,p.record_hash as previous_hash,${skillReferences} from teloa_team_configuration_revisions r
+    left join teloa_team_configuration_revisions p on p.owner_id=r.owner_id and p.scope=r.scope and p.version=r.version-1
+    where r.owner_id=$1 and r.scope=$2 and r.version=$3`,[actor.ownerId,row.scope,row.version])).rows[0]
+   if(!saved)throw corrupt();const revision=stored(saved,actor.ownerId,row.scope as string)
+   if(revision.parentHash!==saved.previous_hash)throw corrupt();return revision
+  })
+ }
+ async history(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationHistory>{
+  const row=taskInput(input,['scope','before','limit']);authorize(actor,row.scope)
+  const limit=row.limit??20;if(!positive(limit)||limit>100||row.before!==undefined&&!positive(row.before))throw new WorkError('teloa/invalid-input','团队配置历史分页参数不正确。')
+  return this.tx(async db=>{
+   const latest=await head(db,actor.ownerId,row.scope as string)
+   const rows=(await db.query(`select r.*,${skillReferences} from teloa_team_configuration_revisions r where owner_id=$1 and scope=$2 and ($3::int is null or version<$3) order by version desc limit $4`,[actor.ownerId,row.scope,row.before??null,limit+1])).rows
+   const revisions=rows.map(saved=>stored(saved,actor.ownerId,row.scope as string))
+   for(let index=1;index<revisions.length;index++)if(revisions[index-1]!.version!==revisions[index]!.version+1||revisions[index-1]!.parentHash!==revisions[index]!.hash)throw corrupt()
+   if(revisions.length&&revisions.length<=limit&&revisions.at(-1)!.version!==1||!revisions.length&&latest&&(row.before??2)!==1)throw corrupt()
+   const items=revisions.slice(0,limit).map(teamConfigurationSummary)
+   return {items,nextBefore:revisions.length>limit?items.at(-1)!.version:null}
+  })
+ }
+}

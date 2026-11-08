@@ -97,8 +97,9 @@ import {createSkillUpgradePreviewHandler,skillUpgradePreviewEndpoints} from './s
 import {SkillUpgradePreviewService} from '@teloa/backend'
 import {createSkillSelectionHandler,skillSelectionEndpoints} from './skill-selections.ts'
 import {SkillSelectionService} from '@teloa/backend'
-import {SkillAdoptionService,BusinessSkillEditService} from '@teloa/backend'
+import {SkillAdoptionService,BusinessSkillEditService,TeamConfigurationRevisionService} from '@teloa/backend'
 import {createSkillAdoptionHandler,skillAdoptionEndpoints,verifySkillAdoptionTarget} from './skill-adoptions.ts'
+import {createTeamConfigurationHandler,teamConfigurationEndpoints} from './team-configuration.ts'
 import {createManagedAvailabilitySync} from './managed-skill-availability-sync.ts'
 import {createSkillAvailabilityHandler,skillAvailabilityEndpoints} from './skill-availability.ts'
 import {SkillAvailabilityService,readInstalledSkillBinding,readRoleIndustrySkillNames,readSkillAvailabilityByName,resolveRoleIndustryRunSkillBindings,resolveIndustryRunSkillBindings} from '@teloa/backend'
@@ -809,6 +810,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     await verifySkillAdoptionTarget(actor,installation,reader,managedFiles)
   },industryModelProbe)
   const skillAdoptionHandler=createSkillAdoptionHandler(owner,skillAdoptionService)
+  const teamConfigurationHandler=createTeamConfigurationHandler(owner,async()=>(await new BusinessScopeService((await resources.database()).pool).list(owner)).map(item=>item.scope),async()=>new TeamConfigurationRevisionService((await resources.database()).pool))
   const skillInstallationsHandler=createSkillInstallationsHandler(owner,async()=>{
     const service=await skillInstallationService()
     return {get:service.get.bind(service),list:service.list.bind(service),preview:service.preview.bind(service),install:(actor,input)=>availabilitySync.change(()=>service.install(actor,input)),uninstall:(actor,input)=>availabilitySync.change(()=>service.uninstall(actor,input))}
@@ -3060,6 +3062,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     if(endpoint==='conversation-budgets/read')return conversationBudgetSettings.read(owner,payload)
     if(endpoint==='conversation-budgets/configure')return conversationBudgetSettings.configure(owner,payload)
     if(endpoint==='work-context/read')return conversationWork.context(owner,payload)
+    if((teamConfigurationEndpoints as readonly string[]).includes(endpoint))return teamConfigurationHandler(endpoint,payload)
     if(endpoint==='work-context/set')return conversationWork.setContext(owner,payload)
     if(endpoint==='work-context/eligibility'){const input=taskInput(payload,['sessionId']);return conversationWorkEligibility(input.sessionId as string)}
     if(endpoint==='work-requests/list'){const input=taskInput(payload,['sessionId']);return workDispatch.list(input.sessionId as string)}
