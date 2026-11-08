@@ -353,9 +353,9 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
   resume.push(row);preparedRoles.set(row.itemInstanceId,roleOf(found))
  }
  // 6a 方法：给未改过定义的首次准备员工（v1）绑定同一加载已安装且可用的方法；已绑定的 v2 只核验沿用，经原 roles/edit（事务与 CAS）保存；
- // 绑定前重新核对关联、安装来源、原生名与实际可用，任一缺项都保持暂停并返回缺项，不让空方法员工上岗。
+ // 绑定前重新核对关联、安装来源、原生名与实际可用；可选未就绪项不绑定，已选安装的并发变化仍须重核。
  const bindMethods=async(row:ReadinessRow,role:{id:string;version:number}):Promise<{version:number}|{gap:string}>=>{
-  const methods=linked(row.itemInstanceId,['role-skill'],false)
+  const methods=linked(row.itemInstanceId,['role-skill'],false).filter(item=>item.required||states.get(item.instanceId)==='ready')
   if(!methods.length)return {version:role.version}
   const gap=(reason:string)=>({gap:'员工已创建并保持暂停：'+reason+'，处理后到员工分组恢复。'})
   if(!ports.roleRecords)return gap('方法绑定服务未接入')
@@ -411,7 +411,7 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
   if(!prepared||prepared.id!==role.id||prepared.version!==role.version){push(row,'role-resume','skipped','员工已变化，请重新核对后再准备。');continue}
   if(role.state!=='paused'){push(row,'role-resume','skipped','员工当前状态不能上岗。');continue}
   // 方法就绪即先绑定实际安装的原生名：连接仍待本人授权时员工保持暂停，但已经带着真实方法，不留空方法员工。
-  const ready=(kinds:readonly string[])=>!linked(row.itemInstanceId,kinds,false).some(item=>states.get(item.instanceId)!=='ready'&&(item.kind!=='application'||item.required))
+  const ready=(kinds:readonly string[])=>!linked(row.itemInstanceId,kinds,false).some(item=>states.get(item.instanceId)!=='ready'&&(!['application','skill'].includes(item.kind)||item.required))
   let version=role.version
   if(ready(['role-skill'])){
    const bound=await attempt(row,'role-resume',()=>bindMethods(row,role))

@@ -1,7 +1,7 @@
 import type {PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,isBusinessScopeKey,industryResourceModelDependencies,assertIndustryModelsReady,type IndustryModelProbe} from '@teloa/contract'
-import {readEnabledIndustrySkillUsage,readIndustrySkillUsageInstallation,readStoredSkillInstallation} from '../market/skill-installations.ts'
+import {readEnabledIndustrySkillUsage,readIndustrySkillUsageInstallation,readStoredSkillInstallation,type SkillInstallation} from '../market/skill-installations.ts'
 import {readStoredSkillAvailability} from '../market/skill-availability.ts'
 import {industrySkillNameDigest} from './industry-skill-name.ts'
 import type {RoleRunSkillSelection} from './task-run-skills.ts'
@@ -15,7 +15,7 @@ export async function resolveRoleIndustryRunSkillBindings(db:PoolClient,ownerId:
 }
 
 /** 普通员工会话也固定采用修订；A→B→A 不能使等待中的旧读取重新有效。 */
-export async function readRoleIndustrySkillSelection(db:PoolClient,ownerId:string,scope:string,roleId:string,names:readonly string[],models?:IndustryModelProbe,requireEnabled=true):Promise<RoleRunSkillSelection&{revision:string;complete:boolean}>{
+export async function readRoleIndustrySkillSelection(db:PoolClient,ownerId:string,scope:string,roleId:string,names:readonly string[],models?:IndustryModelProbe,requireEnabled=true,verifyRequired?:(installation:SkillInstallation)=>Promise<void>):Promise<RoleRunSkillSelection&{revision:string;complete:boolean}>{
  if(!ownerId||!isBusinessScopeKey(scope)||!uuid(roleId)||names.length>30||new Set(names).size!==names.length||names.some(name=>!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)))throw corrupt()
  const digest=(rows:unknown[])=>createHash('sha256').update(JSON.stringify(rows)).digest('hex')
  const rows=(await db.query(`select l.id as load_id,l.content_id,l.content_hash,l.relations,l.source_snapshot,ri.instance_id as role_item,
@@ -74,6 +74,7 @@ export async function readRoleIndustrySkillSelection(db:PoolClient,ownerId:strin
    if(requireEnabled&&row.required)throw error
    complete=false;unavailable.add(installation.native.name);continue
   }
+  if(row.required)await verifyRequired?.(installation)
   const previous=selected.get(installation.native.name)
   if(previous&&previous!==installation.id)throw new WorkError('teloa/conflict','当前员工在此业务采用了同名技能的不同版本，请明确采用关系后再执行。')
   selected.set(installation.native.name,installation.id)

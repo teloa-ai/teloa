@@ -37,20 +37,28 @@ async function readiness(db:PoolClient,owner:string,subject:ApplicationSubject,a
 /** 必需应用使用真实固定版本、绑定及员工许可就绪；安装定义本身不代表可调用。 */
 export async function assertRoleApplicationsReady(db:PoolClient,owner:string,roleId:string,market:Market):Promise<void>{
  if(!(await db.query("select to_regclass('teloa_industry_role_instances') is not null installed")).rows[0]?.installed)return
- const rows=(await db.query(`select i.instance_id,i.kind,i.title,i.required,i.local_id,l.content_id,l.content_hash from teloa_industry_role_instances r
-  cross join lateral jsonb_array_elements(r.declarations) d
-  left join teloa_industry_load_items i on i.instance_id::text=d->>'itemInstanceId'
-  left join teloa_industry_loads l on l.id=i.load_id and l.owner_id=r.owner_id
-  where r.owner_id=$1 and r.role_id=$2 and d->>'kind'='application'`,[owner,roleId])).rows
+ // 员工可沿用早期实例；依赖以当前加载的实际关系为准，不能继续读取首次实例化时的声明。
+ const rows=(await db.query(`select distinct i.instance_id,i.kind,i.title,i.required,i.local_id,l.content_id,l.content_hash
+  from teloa_industry_loads l join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role'
+  join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
+  join teloa_industry_load_items i on i.load_id=l.id and i.kind='application'
+  where l.owner_id=$1 and r.role_id=$2 and l.status='active' and r.phase in ('prepared','needs-recovery')
+   and l.relations @> jsonb_build_array(jsonb_build_object('kind','role-connection','from',ri.instance_id::text,'to',i.instance_id::text))
+  order by i.instance_id`,[owner,roleId])).rows
  for(const row of rows){
   if(!row.instance_id||row.kind!=='application'||typeof row.required!=='boolean')throw new WorkError('teloa/storage-corrupt','员工应用依赖记录不完整，不能确认就绪。')
   if(row.required&&!await readiness(db,owner,{kind:'employee',id:roleId},await definition(db,owner,row,market)))throw new WorkError('teloa/dependency-unavailable','请先完成员工必需应用的连接、身份绑定与工具授权：'+row.title,{reason:'application-access-unconfigured',roleId,itemInstanceId:row.instance_id})
  }
 }
 export async function applicationReadinessForLoad(db:PoolClient,owner:string,loadId:string,market:Market):Promise<Record<string,{ready:boolean;fingerprint:string}>>{
- const items=(await db.query("select i.*,l.content_id,l.content_hash from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id where l.owner_id=$1 and l.id=$2 and i.kind='application'",[owner,loadId])).rows,result:Record<string,{ready:boolean;fingerprint:string}>={}
+ const items=(await db.query("select i.*,l.content_id,l.content_hash,l.status load_status from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id where l.owner_id=$1 and l.id=$2 and i.kind='application'",[owner,loadId])).rows,result:Record<string,{ready:boolean;fingerprint:string}>={}
  for(const item of items){
-  const app=await definition(db,owner,item,market),roles=(await db.query("select r.role_id from teloa_industry_role_instances r where r.owner_id=$1 and exists(select 1 from jsonb_array_elements(r.declarations) d where d->>'kind'='application' and d->>'itemInstanceId'=$2)",[owner,item.instance_id])).rows
+  const roles=(await db.query(`select ri.instance_id,r.role_id,r.phase from teloa_industry_loads l
+   join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role'
+   left join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
+   where l.owner_id=$1 and l.id=$2 and l.relations @> jsonb_build_array(jsonb_build_object('kind','role-connection','from',ri.instance_id::text,'to',$3::text)) order by ri.instance_id`,[owner,loadId,item.instance_id])).rows
+  if(item.load_status!=='active'||roles.some(row=>!row.role_id||!['prepared','needs-recovery'].includes(row.phase))){result[item.instance_id]={ready:false,fingerprint:createHash('sha256').update(JSON.stringify({status:item.load_status,roles})).digest('hex')};continue}
+  const app=await definition(db,owner,item,market)
   const subjects:ApplicationSubject[]=roles.length?roles.map(row=>({kind:'employee',id:row.role_id})):[{kind:'owner'}],hashes=[]
   for(const subject of subjects)hashes.push(await readiness(db,owner,subject,app))
   result[item.instance_id]={ready:hashes.every(Boolean),fingerprint:createHash('sha256').update(JSON.stringify(hashes)).digest('hex')}

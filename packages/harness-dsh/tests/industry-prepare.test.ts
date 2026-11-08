@@ -435,6 +435,29 @@ test('方法绑定：保存冲突如实失败不上岗；保存后上岗失败�
  assert.equal(endpoints(stuck).filter(endpoint=>endpoint==='roles/edit').length,1)
 })
 
+test('启用前真实技能检查失败传回准备结果，保留已建员工和方法并显示恢复入口',async()=>{
+ const w=world({skillPreinstalled:true,s1Trust:null}),message='员工的必需技能尚未准备，请先完成技能采用。'
+ w.ports.lifecycle=async()=>{throw new WorkError('teloa/dependency-unavailable',message,{reason:'role-skill-unprepared'})}
+ const before:any=await w.handler('industry-loads/readiness',{loadId}),receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:before.digest})
+ const failed=receipt.results.find((row:any)=>row.step==='role-resume'&&row.outcome==='failed')
+ assert.deepEqual([failed.code,failed.message],['teloa/dependency-unavailable',message])
+ assert.deepEqual([w.record()!.state,w.record()!.skills],['paused',[NATIVE]])
+ assert.equal(byId(receipt.readiness,R).entry,'role-resume')
+ assert.equal(endpoints(w).filter(endpoint=>endpoint==='industry-roles/instantiate').length,1)
+})
+
+test('一键准备只绑定就绪的可选技能，未安装或停用的可选项不阻止新员工启用',async()=>{
+ for(const status of ['missing','disabled','ready'] as const){
+  const w=world({skillPreinstalled:status!=='missing',s1Trust:null,...(status==='disabled'?{observeState:'disabled'}:{})}),original=w.ports.loads
+  w.ports.loads=async(...args)=>{const value=await original(...args) as any;return {...value,items:value.items.map((item:any)=>item.instanceId===S1?{...item,required:false}:item)}}
+  const before:any=await w.handler('industry-loads/readiness',{loadId}),receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:before.digest})
+  assert.equal(w.record()!.state,'active',status)
+  assert.deepEqual(w.record()!.skills,status==='ready'?[NATIVE]:[])
+  assert.deepEqual(roleResults(receipt),[['role','done'],['role-resume','done']])
+  assert.equal(endpoints(w).includes('skill-installations/install'),false,'缺少授权的可选技能不自动安装')
+ }
+})
+
 test('方法绑定：未接入原员工保存端口时不让空方法员工上岗；没有关联方法的员工照常按 v1 上岗',async()=>{
  const missing=world({skillPreinstalled:true,s1Trust:null,noRoleRecords:true}),a:any=await missing.handler('industry-loads/readiness',{loadId})
  const receipt:any=await missing.handler('industry-loads/prepare',{loadId,expectedDigest:a.digest})

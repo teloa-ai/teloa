@@ -1,10 +1,11 @@
-import test,{after,before} from 'node:test'
+import test,{after,before,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {mkdtemp,readFile,rm,realpath} from 'node:fs/promises'
+import {mkdtemp,readFile,writeFile,rm,realpath} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
 import {ManagedSkillFiles} from '../../harness-dsh/src/managed-skill-files.ts'
+import {verifySkillAdoptionTarget} from '../../harness-dsh/src/skill-adoptions.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
@@ -82,7 +83,7 @@ test('升级更名同步预览和迁移沿用员工绑定，保留独立方法�
  files.metadata.set(bundle.bundleHash,{name:'updated-brief',description:'更新后的方法',modelInvocable:true,userInvocable:true,bodyHash:hash('新版本方法')})
  const installed=(await new SkillInstallationService(pool,identity,source,files).install(f.owner,{requestId:randomUUID(),source:input,expectedBundleHash:bundle.bundleHash,expectedTrustHash:bundle.trustHash})).installation
  const method:RunSkill={name:'updated-brief',provider:'teloa-market',source:'global',description:installed.native.description,content:'新版本方法',sha256:hash('新版本方法'),managed:{installationId:installed.id,bundleHash:bundle.bundleHash,files:bundle.files.map(file=>({path:file.path,hash:file.hash,size:file.bytes.byteLength}))}}
- latest.role=(await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:changed.id,expectedVersion:changed.version,action:'resume',reason:'新方法已准备'})).role
+ latest.role=(await new RoleLifecycleService(pool,identity,undefined,undefined,undefined,skillReadiness(latest,files)).change(f.owner,{roleId:changed.id,expectedVersion:changed.version,action:'resume',reason:'新方法已准备'})).role
  const {service,command:prepareInput}=await preparation(latest,(await ordinaryTask(latest)).id)
  const run=await service.prepare(f.owner,prepareInput,async(_id,role,_db,_industry,_previous,bindings)=>{assert.deepEqual(role.skills,latest.role.skills);assert.deepEqual(bindings,[{name:'updated-brief',installationId:installed.id}]);return [method,standaloneSkill]},undefined,undefined,async()=> 'default-agent')
  assert.equal(run.skills[0]?.managed?.installationId,installed.id);assert.equal((await old.service.get(f.owner,{installationId:old.old.id})).state,'installed')
@@ -164,7 +165,7 @@ before(async()=>{
 after(async()=>{await pool?.end();await container?.stop()})
 
 type Fixture=Awaited<ReturnType<typeof fixture>>
-async function fixture(options:{publicSkill?:boolean;duplicatePublicSkill?:boolean;modelDependencies?:IndustryModelDependency[];owner?:string;domain?:string;roleSkills?:string[];optionalSkill?:boolean;skillText?:string}={}){
+async function fixture(options:{paused?:boolean;publicSkill?:boolean;duplicatePublicSkill?:boolean;modelDependencies?:IndustryModelDependency[];owner?:string;domain?:string;roleSkills?:string[];optionalSkill?:boolean;skillText?:string}={}){
  const owner=options.owner??randomUUID(),domain=options.domain??'general',market=new MarketContentStore(pool,identity)
  const atomic=options.publicSkill?await market.import({ownerId:owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'公共研究简报'},metadata:{id:'research-brief',title:'研究简报',version:'1.0.0',categories:[]},files:[{path:'SKILL.md',bytes:encoder.encode('---\nname: research-brief\ndescription: 形成研究简报\n---\n固定方法')}]}):undefined
  const manifest={format:options.modelDependencies?'teloa.business-package/v3':'teloa.business-package/v2',id:'research-'+domain,title:'研究工作',version:'1.0.0',domain,description:'研究工作',resources:[
@@ -193,7 +194,9 @@ async function fixture(options:{publicSkill?:boolean;duplicatePublicSkill?:boole
  const roles=new RoleService(pool,identity),industryRoles=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('没有知识依赖')}},roles),createdRole=await industryRoles.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:roleItem.instanceId})
  let configured=createdRole.role!
  if(options.roleSkills){const {id,ownerId,state,version,createdAt,updatedAt,...fields}=configured;configured=await roles.edit(owner,{roleId:id,expectedVersion:version,fields:{...fields,skills:options.roleSkills}})}
- const role=(await new RoleLifecycleService(pool,identity).change(owner,{roleId:configured.id,expectedVersion:configured.version,action:'resume',reason:'执行测试'})).role
+ // 原运行回归覆盖已在岗但依赖缺失的历史员工；新启用用例从真实的 paused 初始状态开始。
+ if(!options.paused)await pool.query("update teloa_roles set state='active',version=version+1 where owner_id=$1 and id=$2",[owner,configured.id])
+ const role=options.paused?configured:(await roles.get(owner,configured.id))!
  const workSource=new IndustryWorkSource(market,loads),tasks=new TaskService(pool,identity),industryTasks=new IndustryTaskService(pool,identity,workSource,tasks),plans=new PlanService(pool,identity,market),industryPlans=new IndustryPlanService(pool,identity,new IndustryPlanSource(market,loads,workSource),plans)
  return {owner,market,load,loads,role,roles,industryRoles,skillItem,workItem,planItem,tasks,industryTasks,plans,industryPlans,manifest,files}
 }
@@ -208,6 +211,136 @@ class Files implements SkillInstallationFilesPort{async remove(){}
  async inspect(bundle:SkillInstallSourceBundle){const found=this.metadata.get(bundle.bundleHash);if(!found)throw new WorkError('teloa/source-unavailable','元数据不存在');return found}
  async publish(){}async verify(){}
 }
+function skillReadiness(f:Fixture,files:Pick<SkillInstallationFilesPort,'verify'>,models?:IndustryModelProbe){return {...(models?{models}:{}),verify:async(db:Parameters<typeof readRoleIndustrySkillSelection>[0],owner:string,installation:SkillInstallation)=>verifySkillAdoptionTarget(owner,installation,new SkillInstallSource({get:(actor,input)=>f.market.getInTransaction(db,actor,input)},{get:(actor,input)=>f.loads.getInTransaction(db,actor,input)},models),files)}}
+async function actualSkill(t:TestContext,f:Fixture,modelInvocable=true){
+ const root=await realpath(await mkdtemp(join(tmpdir(),'teloa-role-readiness-')));t.after(()=>rm(root,{recursive:true,force:true}))
+ const parse=async(directory:string)=>{const text=await readFile(join(directory,'SKILL.md'),'utf8'),body=text.slice(text.indexOf('\n---\n')+5);return {name:/\nname: ([^\n]+)/.exec(text)![1]!,description:/\ndescription: ([^\n]+)/.exec(text)![1]!,modelInvocable,userInvocable:true,bodyHash:hash(body)}}
+ const files=new ManagedSkillFiles(join(root,'skills'),parse,()=>{}),source=new SkillInstallSource(f.market,f.loads),service=new SkillInstallationService(pool,identity,source,files)
+ const install=async(item=f.skillItem)=>{const input={kind:'industry' as const,loadId:f.load.id,itemInstanceId:item.instanceId},bundle=await source.read(f.owner,input);return (await service.install(f.owner,{requestId:randomUUID(),source:input,expectedBundleHash:bundle.bundleHash,expectedTrustHash:bundle.trustHash})).installation}
+ return {files,source,service,install,installation:await install()}
+}
+const resumeInput=(f:Fixture)=>({roleId:f.role.id,expectedVersion:f.role.version,action:'resume',reason:'准备完成，启用员工'})
+
+test('员工启用检查真实必需技能，空方法声明也不能绕过；缺少核验端口不放行',async t=>{
+ const f=await fixture({paused:true}),input=resumeInput(f);let plansCreated=0
+ const plans={createInTransaction:async(...args:Parameters<typeof f.plans.createInTransaction>)=>{const value=await f.plans.createInTransaction(...args);plansCreated++;return value},changeInTransaction:f.plans.changeInTransaction.bind(f.plans)},lifecycle=new RoleLifecycleService(pool,identity,{plans})
+ await assert.rejects(lifecycle.change(f.owner,input),{code:'teloa/dependency-unavailable'})
+ assert.deepEqual(await f.roles.get(f.owner,f.role.id),f.role)
+ assert.equal(plansCreated,1);assert.equal((await pool.query('select count(*)::int n from teloa_plans where owner_id=$1',[f.owner])).rows[0].n,0,'检查失败回滚同事务创建的系统计划')
+ assert.equal((await pool.query('select count(*)::int n from teloa_role_transitions where role_id=$1',[f.role.id])).rows[0].n,0)
+ const actual=await actualSkill(t,f)
+ await assert.rejects(lifecycle.change(f.owner,input),error=>error instanceof WorkError&&error.details?.reason==='role-skill-source-unverified')
+ const single=new Pool({connectionString:container.getConnectionUri(),max:1,connectionTimeoutMillis:1500});t.after(()=>single.end())
+ const ready=await new RoleLifecycleService(single,identity,{plans},undefined,undefined,skillReadiness(f,actual.files)).change(f.owner,input)
+ assert.equal(ready.role.state,'active');assert.deepEqual(ready.role.skills,[],'检查资源不自动添加方法或工具授权')
+ assert.equal((await pool.query('select count(*)::int n from teloa_role_transitions where role_id=$1',[f.role.id])).rows[0].n,1)
+ assert.equal(plansCreated,3);assert.equal((await pool.query("select count(*)::int n from teloa_plans where owner_id=$1 and state='active'",[f.owner])).rows[0].n,1)
+})
+
+test('员工创建已提交但包内映射尚待恢复时，不得当成无依赖员工启用',async t=>{
+ const f=await fixture({paused:true}),actual=await actualSkill(t,f),service=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,skillReadiness(f,actual.files))
+ await pool.query("update teloa_industry_role_instances set role_id=null,phase='needs-recovery' where owner_id=$1 and role_id=$2",[f.owner,f.role.id])
+ await assert.rejects(service.change(f.owner,resumeInput(f)),error=>error instanceof WorkError&&error.details?.reason==='role-package-preparation-pending')
+ assert.deepEqual(await f.roles.get(f.owner,f.role.id),f.role)
+ const recovered=await f.industryRoles.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:f.load.items.find(item=>item.kind==='role')!.instanceId})
+ assert.equal(recovered.role!.id,f.role.id)
+ assert.equal((await service.change(f.owner,resumeInput(f))).role.state,'active')
+})
+
+test('必需技能停用、未完成发布、不可由 AI 使用或文件被改写时，启用整笔回滚',async t=>{
+ for(const condition of ['disabled','preparing','not-model-invocable','file-changed'] as const){
+  const f=await fixture({paused:true,roleSkills:['research-brief']}),actual=await actualSkill(t,f,condition!=='not-model-invocable')
+  if(condition==='disabled'){const service=new SkillAvailabilityService(pool,identity),preview=await service.preview(f.owner,{installationId:actual.installation.id});await service.change(f.owner,{requestId:randomUUID(),installationId:actual.installation.id,expectedVersion:preview.availability.version,expectedBundleHash:actual.installation.bundleHash,expectedImpactDigest:preview.impactDigest,action:'disable'})}
+  if(condition==='preparing')await pool.query("update teloa_skill_installations set state='preparing' where id=$1",[actual.installation.id])
+  if(condition==='file-changed')await writeFile(actual.files.path(actual.installation.id),'被本地改写')
+  await assert.rejects(new RoleLifecycleService(pool,identity,undefined,undefined,undefined,skillReadiness(f,actual.files)).change(f.owner,resumeInput(f)),error=>error instanceof WorkError&&['teloa/dependency-unavailable','teloa/conflict','teloa/storage-corrupt'].includes(error.code),condition)
+  assert.deepEqual(await f.roles.get(f.owner,f.role.id),f.role)
+  assert.equal((await pool.query('select count(*)::int n from teloa_role_transitions where role_id=$1',[f.role.id])).rows[0].n,0)
+ }
+})
+
+test('可选技能尚未准备或停用不阻止员工启用，也不调用必需来源核验',async t=>{
+ for(const installed of [false,true]){
+  const f=await fixture({paused:true,optionalSkill:true,roleSkills:['research-brief','standalone-method']})
+  if(installed){const actual=await actualSkill(t,f),service=new SkillAvailabilityService(pool,identity),preview=await service.preview(f.owner,{installationId:actual.installation.id});await service.change(f.owner,{requestId:randomUUID(),installationId:actual.installation.id,expectedVersion:preview.availability.version,expectedBundleHash:actual.installation.bundleHash,expectedImpactDigest:preview.impactDigest,action:'disable'})}
+  const result=await new RoleLifecycleService(pool,identity,undefined,undefined,undefined,{verify:async()=>assert.fail('不核验未就绪的可选安装')}).change(f.owner,resumeInput(f))
+  assert.equal(result.role.state,'active');assert.deepEqual(result.role.skills,f.role.skills)
+  const db=await pool.connect();try{assert.deepEqual((await readRoleIndustrySkillSelection(db,f.owner,f.load.scope,f.role.id,f.role.skills)).unavailable,['research-brief'])}finally{db.release()}
+ }
+})
+
+test('启用检查当前模型状态，必需模型缺失回滚；可选模型不阻塞',async t=>{
+ const dependency:IndustryModelDependency={catalogId:'teloa.model.whisper',version:'1.0.0',usage:'speech-to-text',required:true}
+ for(const required of [true,false]){
+  const f=await fixture({paused:true,modelDependencies:[{...dependency,required}]}),actual=await actualSkill(t,f);let phase:IndustryModelPhase='unavailable'
+  const ports=skillReadiness(f,actual.files,async()=>phase),service=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,ports)
+  if(required){await assert.rejects(service.change(f.owner,resumeInput(f)),{code:'teloa/dependency-unavailable'});assert.deepEqual(await f.roles.get(f.owner,f.role.id),f.role);phase='standby';assert.equal((await service.change(f.owner,resumeInput(f))).role.state,'active')}
+  else assert.equal((await service.change(f.owner,resumeInput(f))).role.state,'active')
+ }
+})
+
+test('宿主核验固定技能之后再次复核管理权限，等待期间失效不能提交启用',async t=>{
+ const f=await fixture({paused:true}),actual=await actualSkill(t,f),source=skillReadiness(f,actual.files),calls:string[]=[];let allowed=true
+ const service=new RoleLifecycleService(pool,identity,undefined,undefined,async()=>{calls.push('authorization');if(!allowed)throw new WorkError('teloa/forbidden','业务对话授权已经失效')},{...source,verify:async(...args)=>{calls.push('source');await source.verify(...args);allowed=false}})
+ await assert.rejects(service.change(f.owner,resumeInput(f)),{code:'teloa/forbidden'})
+ assert.deepEqual(calls,['source','authorization']);assert.deepEqual(await f.roles.get(f.owner,f.role.id),f.role)
+ assert.equal((await pool.query('select count(*)::int n from teloa_role_transitions where role_id=$1',[f.role.id])).rows[0].n,0)
+})
+
+test('必需公共技能重复引用只核验一份固定安装；旧启用请求不重验也不复活暂停员工',async t=>{
+ const f=await fixture({paused:true,publicSkill:true,duplicatePublicSkill:true,roleSkills:['research-brief']}),actual=await actualSkill(t,f)
+ assert.equal((await actual.install(f.load.items.find(item=>item.localId==='brief-copy')!)).id,actual.installation.id)
+ let verified=0;const source=skillReadiness(f,actual.files),service=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,{...source,verify:async(...args)=>{verified++;await source.verify(...args)}}),input=resumeInput(f),result=await service.change(f.owner,input)
+ assert.equal(verified,1)
+ const paused=await service.change(f.owner,{roleId:f.role.id,expectedVersion:result.role.version,action:'pause',reason:'暂停后旧请求不能重新启用'})
+ await writeFile(actual.files.path(actual.installation.id),'已不可用')
+ const replay=await service.change(f.owner,input)
+ assert.deepEqual(replay.role,paused.role);assert.equal(replay.appliedVersion,result.appliedVersion);assert.equal(verified,1)
+ await assert.rejects(service.change(f.owner,{...input,expectedVersion:paused.role.version}),{code:'teloa/storage-corrupt'})
+})
+
+async function waitForDatabaseLock(application:string){
+ for(let attempt=0;attempt<100;attempt++){
+  if((await pool.query("select 1 from pg_stat_activity where application_name=$1 and wait_event_type='Lock' and cardinality(pg_blocking_pids(pid))>0",[application])).rows.length)return
+  await new Promise(resolve=>setTimeout(resolve,10))
+ }
+ assert.fail('并发请求没有进入预期的数据库锁等待')
+}
+function readinessGate(){let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done});return {promise,resolve}}
+
+test('启用与技能停用或采用并发时按固定锁序串行，旧影响摘要不能覆盖新员工状态',async t=>{
+ for(const action of ['disable','adopt'] as const){
+  const f=await fixture({paused:true,roleSkills:['research-brief']}),actual=await actualSkill(t,f),name='teloa-readiness-'+randomUUID(),competingPool=new Pool({connectionString:container.getConnectionUri(),application_name:name,max:1});t.after(()=>competingPool.end())
+  let change:()=>Promise<unknown>
+  if(action==='disable'){
+   const service=new SkillAvailabilityService(competingPool,identity),preview=await service.preview(f.owner,{installationId:actual.installation.id})
+   change=()=>service.change(f.owner,{requestId:randomUUID(),installationId:actual.installation.id,expectedVersion:preview.availability.version,expectedBundleHash:actual.installation.bundleHash,expectedImpactDigest:preview.impactDigest,action:'disable'})
+  }else{
+   const content=(await f.market.import({ownerId:f.owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'新版方法'},metadata:{id:'research-brief',title:'新版方法',version:'2.0.0',categories:[]},files:[{path:'SKILL.md',bytes:encoder.encode('---\nname: research-brief\ndescription: 新版方法\n---\n新的方法')}]})).content
+   const input={kind:'atomic' as const,contentId:content.id},bundle=await actual.source.read(f.owner,input),target=(await actual.service.install(f.owner,{requestId:randomUUID(),source:input,expectedBundleHash:bundle.bundleHash,expectedTrustHash:bundle.trustHash})).installation
+   const verifier=skillReadiness(f,actual.files),service=new SkillAdoptionService(competingPool,identity,verifier.verify),source=adoptionSource(f,target),preview=await service.preview(f.owner,{source})
+   change=()=>service.change(f.owner,{requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest})
+  }
+  const entered=readinessGate(),release=readinessGate(),service=new RoleLifecycleService(pool,identity,undefined,undefined,async()=>{entered.resolve();await release.promise},skillReadiness(f,actual.files))
+  const resume=service.change(f.owner,resumeInput(f));await entered.promise
+  const competing=change().then(result=>({result,error:undefined}),error=>({result:undefined,error}))
+  try{await waitForDatabaseLock(name)}finally{release.resolve()}
+  assert.equal((await resume).role.state,'active')
+  const rejected=await competing;assert.equal(rejected.error?.code,'teloa/version-conflict',action)
+  assert.equal((await roleBindings(f))[0]?.installationId,actual.installation.id)
+ }
+})
+
+test('技能维护先持有安装锁时，等待中的员工启用读取提交后的停用状态',async t=>{
+ const f=await fixture({paused:true,roleSkills:['research-brief']}),actual=await actualSkill(t,f),name='teloa-resume-'+randomUUID(),resumingPool=new Pool({connectionString:container.getConnectionUri(),application_name:name,max:1});t.after(()=>resumingPool.end())
+ const maintenance=await pool.connect();await maintenance.query('begin');await maintenance.query('select id from teloa_skill_installations where id=$1 for update',[actual.installation.id])
+ const resume=new RoleLifecycleService(resumingPool,identity,undefined,undefined,undefined,skillReadiness(f,actual.files)).change(f.owner,resumeInput(f)).then(result=>({result,error:undefined}),error=>({result:undefined,error}))
+ try{
+  await waitForDatabaseLock(name)
+  await maintenance.query("update teloa_skill_install_availability set availability='disabled',version=version+1 where installation_id=$1",[actual.installation.id]);await maintenance.query('commit')
+ }finally{await maintenance.query('rollback');maintenance.release()}
+ assert.equal((await resume).error?.code,'teloa/conflict');assert.deepEqual(await f.roles.get(f.owner,f.role.id),f.role)
+})
 function sourceBundle(owner:string,source:SkillInstallSourceIdentity,version:string){
  const content='研究方法 '+version,entry=encoder.encode(`---\nname: research-brief\ndescription: 研究 ${version}\n---\n${content}`),file={path:'SKILL.md',hash:hash(entry),bytes:entry},bundleHash=hash(JSON.stringify([[file.path,file.hash]])),metadata={name:'research-brief',description:'研究 '+version,modelInvocable:true,userInvocable:true,bodyHash:hash(content)}
  return {bundle:{ownerId:owner,source,entryPath:'SKILL.md' as const,files:[file],bundleHash},metadata,content}

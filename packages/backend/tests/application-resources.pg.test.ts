@@ -138,3 +138,63 @@ for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 必需应用缺少身份
   else assert.equal((await lifecycle.change(owner,input)).role.state,'active')
  }
 })
+
+async function employeeApplicationTeam(linked=true){
+ const owner=randomUUID(),pack=applicationPackage({skill:false}),manifest={...pack.manifest,purpose:'team',resources:[...pack.manifest.resources,{id:'analyst',kind:'role',identity:{namespace:'example.roles',name:'analyst'},title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:linked?[{kind:'role-connection',from:'analyst',to:'app'}]:[]}
+ const files=[...pack.files,file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'检查日志',dataScope:'获准数据',executionScope:'执行已授权操作'})],content=(await importPackage(owner,{manifest,files})).content
+ const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),load=await loads.create(owner,{...target(content),requestId:randomUUID(),target:{kind:'new',spaceId:randomUUID(),name:'应用团队'}}),roles=new RoleService(pool,identity)
+ const employees=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail('没有知识依赖')},roles)
+ await initializeApplicationAccess(pool)
+ const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity)
+ const facts=async(loadId=load.id)=>{const db=await pool.connect();try{return await applicationReadinessForLoad(db,owner,loadId,market)}finally{db.release()}}
+ const createEmployee=async()=>(await employees.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.kind==='role')!.instanceId})).role!
+ return {owner,pack,manifest,files,content,loads,load,roles,app,facts,createEmployee}
+}
+async function connectEmployeeApplication(f:Awaited<ReturnType<typeof employeeApplicationTeam>>,content=f.content,roleId?:string){
+ const entry=(await install(f.owner,content,['app'])).resources[0]!.entry,connection=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志',environment:'生产',baseUrl:'https://logs.example.com',network:'public',state:'active'})
+ const credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'账号',upstreamSubject:'analyst',action:'replace',accountConfirmed:true,material:{token:'test-key'}}),subject=roleId?{kind:'employee' as const,id:roleId}:{kind:'owner' as const}
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:connection.id,credentialId:credential.id,state:'active'})
+ const operations:ApplicationOperationGrant[]=[{application:'example.apps/logs',connectionId:connection.id,operation:'search',parameterLimits:'{}',confirmation:'never'}]
+ if(roleId){const role=(await f.roles.get(f.owner,roleId))!;await new RoleToolGrantService(pool,identity.now,(db,actor,employee,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:employee.id},rules)).change(f.owner,{roleId,expectedRoleVersion:role.version,action:'save',rules:[applicationGrantRule(operations)]})}
+ else await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:0,grants:operations})
+}
+async function upgradeEmployeeApplication(f:Awaited<ReturnType<typeof employeeApplicationTeam>>,mode:'version'|'remove'|'unlink'|'add-link'|'unchanged'){
+ const definition={...f.pack.definition,version:mode==='version'?'1.1.0':f.pack.definition.version},manifest={...f.manifest,version:'2.1.0',resources:f.manifest.resources.flatMap(item=>item.kind!=='application'?[item]:mode==='remove'?[]:[{...item,version:definition.version}]),relations:mode==='remove'||mode==='unlink'?[]:[{kind:'role-connection',from:'analyst',to:'app'}]}
+ const content=(await importPackage(f.owner,{manifest,files:f.files.filter(row=>mode!=='remove'||row.path!=='app.json').map(row=>row.path==='app.json'?file('app.json',definition):row)})).content
+ const result=await f.loads.upgrade(f.owner,{requestId:randomUUID(),loadId:f.load.id,candidateContentId:content.id,expectedMappingHash:f.load.mappingHash,choices:{resources:mode==='version'?{app:'candidate'}:mode==='remove'?{app:'skip'}:{},roles:{},relations:'candidate',entrypoints:'keep',positioning:'keep'}})
+ return {content,load:result.successor}
+}
+
+test('尚未创建员工时，本人已配置的应用不冒充员工就绪；升级沿用员工后仍检查员工身份',async()=>{
+ const f=await employeeApplicationTeam();await connectEmployeeApplication(f)
+ const item=f.load.items.find(row=>row.kind==='application')!
+ assert.equal((await f.facts())[item.instanceId]!.ready,false)
+ const role=await f.createEmployee();assert.equal((await f.facts())[item.instanceId]!.ready,false)
+ const next=await upgradeEmployeeApplication(f,'unchanged'),nextItem=next.load.items.find(row=>row.kind==='application')!
+ assert.equal((await f.facts(next.load.id))[nextItem.instanceId]!.ready,false)
+ await assert.rejects(new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'检查继任依赖'}),{code:'teloa/dependency-unavailable',details:{reason:'application-access-unconfigured',roleId:role.id,itemInstanceId:nextItem.instanceId}})
+ await connectEmployeeApplication(f,next.content,role.id)
+ assert.equal((await f.facts(next.load.id))[nextItem.instanceId]!.ready,true)
+ assert.equal((await f.facts())[item.instanceId]!.ready,false,'历史加载不能被显示为当前已就绪')
+ const current=(await f.roles.get(f.owner,role.id))!
+ assert.equal((await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:current.version,action:'resume',reason:'员工已配置'})).role.state,'active')
+})
+
+test('升级引入新的应用版本后，旧连接不能满足新依赖，重新配置后才能启用',async()=>{
+ const f=await employeeApplicationTeam(),role=await f.createEmployee();await connectEmployeeApplication(f,f.content,role.id)
+ const next=await upgradeEmployeeApplication(f,'version'),item=next.load.items.find(row=>row.kind==='application')!,current=(await f.roles.get(f.owner,role.id))!
+ assert.equal((await f.facts(next.load.id))[item.instanceId]!.ready,false)
+ await assert.rejects(new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:current.version,action:'resume',reason:'新应用尚未配置'}),{code:'teloa/dependency-unavailable'})
+ await connectEmployeeApplication(f,next.content,role.id);const configured=(await f.roles.get(f.owner,role.id))!
+ assert.equal((await f.facts(next.load.id))[item.instanceId]!.ready,true)
+ assert.equal((await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:configured.version,action:'resume',reason:'新应用已配置'})).role.state,'active')
+})
+
+test('升级删除应用或解除员工关系后不再检查旧依赖；新增关系不能漏检',async()=>{
+ for(const mode of ['remove','unlink','add-link'] as const){
+  const f=await employeeApplicationTeam(mode!=='add-link'),role=await f.createEmployee();await upgradeEmployeeApplication(f,mode)
+  const request=new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'检查实际依赖'})
+  if(mode==='add-link')await assert.rejects(request,{code:'teloa/dependency-unavailable'})
+  else assert.equal((await request).role.state,'active',mode)
+ }
+})
