@@ -1,3 +1,4 @@
+import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
 import {industryResourceModelDependencies,readIndustryModelObservations,type IndustryModelObservation,type IndustryModelDependency,readIndustryUpdateChoices,type IndustryUpdateChoices} from '@teloa/contract'
 import {recoveryStorageError} from './recovery-error.ts'
 import {industryResourceKinds} from './industry-manifest.ts'
@@ -7,7 +8,7 @@ type Call=(method:string,payload:unknown)=>Promise<unknown>
 export type IndustryLoadStatus='active'|'unloaded'|'superseded'
 /** 继任加载的升级血缘：被替代的加载、它的模板版本，以及当时固定下来的升级计划。 */
 export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:IndustryUpdateChoices;diffDigest:string;createdAt:string;skillAdoptions?:IndustrySkillUpgradeSnapshot;applicationAdoptions?:IndustryApplicationUpgradePreview}
-export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:Array<{localId:string;instanceId:string;kind:typeof kinds[number];title:string;version:string;required:boolean;status:'pending-adapter'|'skipped'|'instantiated'|'active'|'detached';carriedFrom?:string;modelDependencies?:IndustryModelDependency[]}>;relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;unloadedAt?:string;upgrade?:IndustryLoadUpgrade}
+export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:Array<{localId:string;instanceId:string;kind:typeof kinds[number];title:string;version:string;required:boolean;status:'pending-adapter'|'skipped'|'instantiated'|'active'|'detached';carriedFrom?:string;modelDependencies?:IndustryModelDependency[]}>;relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;unloadedAt?:string;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
 export type IndustryLoadCreateInput={requestId:string;contentId:string;contentHash:string;target:{kind:'new';spaceId:string;name:string}|{kind:'existing';spaceId:string;expectedVersion:number};knowledgeResetDigest?:string}
 export type IndustryLoadUnloadInput={requestId:string;loadId:string;expectedMappingHash:string}
 export type IndustryLoadUpgradeInput={requestId:string;loadId:string;candidateContentId:string;expectedMappingHash:string;choices:IndustryUpdateChoices;knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string}
@@ -59,13 +60,15 @@ function upgradeRequest(value:unknown):IndustryLoadUpgradeInput{
 
 function record(value:unknown):IndustryLoadRecord{
  try{
-  const row=exact(value,['id','ownerId','contentId','contentHash','templateId','templateVersion','templateTitle','domain','scope','description','targetVersion','space','items','relations','entrypoints','createdAt','mappingHash','status','unloadedAt','upgrade'])
+  const row=exact(value,['id','ownerId','contentId','contentHash','templateId','templateVersion','templateTitle','domain','scope','description','targetVersion','space','items','relations','entrypoints','createdAt','mappingHash','status','unloadedAt','upgrade','restoration'])
   if(!uuid(row.id)||!text(row.ownerId,128)||!uuid(row.contentId)||!hash(row.contentHash)||!id(row.templateId)||!semver(row.templateVersion)||!text(row.templateTitle,120)||!text(row.domain,80)||!text(row.scope,80)||typeof row.description!=='string'||row.description.length>2000||!positive(row.targetVersion)||typeof row.createdAt!=='string'||new Date(row.createdAt).toISOString()!==row.createdAt)throw Error()
   // 卸载时刻只出现在已卸载的加载上，且不能早于加载时刻。
   if(!hash(row.mappingHash)||!loadStatuses.includes(row.status as typeof loadStatuses[number]))throw Error()
   if(row.status==='unloaded'){if(typeof row.unloadedAt!=='string'||new Date(row.unloadedAt).toISOString()!==row.unloadedAt||row.unloadedAt<row.createdAt)throw Error()}else if(row.unloadedAt!==undefined)throw Error()
   // 升级血缘只出现在继任加载上，四个字段缺一不可，且不能指向自己。
   const upgrade=row.upgrade===undefined?undefined:exact(row.upgrade,['loadId','templateVersion','choices','diffDigest','createdAt','skillAdoptions','applicationAdoptions'])
+  const restoration=row.restoration===undefined?undefined:readIndustryLoadRestoration(row.restoration)
+  if(restoration&&(upgrade||restoration.loadId===row.id))throw Error('Invalid restoration lineage')
   if(upgrade){
    if(!uuid(upgrade.loadId)||upgrade.loadId===row.id||!semver(upgrade.templateVersion)||!hash(upgrade.diffDigest)||typeof upgrade.createdAt!=='string'||new Date(upgrade.createdAt).toISOString()!==upgrade.createdAt||upgrade.createdAt<(row.createdAt as string))throw Error()
    readIndustryUpdateChoices(upgrade.choices)
@@ -75,7 +78,7 @@ function record(value:unknown):IndustryLoadRecord{
   if(space.scope!==row.scope)throw Error()
   if((row.targetVersion as number)>(space.version as number))throw Error()
   if(!Array.isArray(row.items)||!row.items.length||row.items.length>500)throw Error()
-  const items=row.items.map(value=>{const item=exact(value,['localId','instanceId','kind','title','version','required','status','carriedFrom','modelDependencies']);if(!id(item.localId)||!uuid(item.instanceId)||!kinds.includes(item.kind as typeof kinds[number])||!text(item.title,120)||!semver(item.version)||typeof item.required!=='boolean'||!statuses.includes(item.status as typeof statuses[number])||item.required&&item.status==='skipped')throw Error();if(item.carriedFrom!==undefined&&(!upgrade||!uuid(item.carriedFrom)))throw Error();industryResourceModelDependencies(item.kind,item.modelDependencies);return item})
+  const items=row.items.map(value=>{const item=exact(value,['localId','instanceId','kind','title','version','required','status','carriedFrom','modelDependencies']);if(!id(item.localId)||!uuid(item.instanceId)||!kinds.includes(item.kind as typeof kinds[number])||!text(item.title,120)||!semver(item.version)||typeof item.required!=='boolean'||!statuses.includes(item.status as typeof statuses[number])||item.required&&item.status==='skipped')throw Error();if(item.carriedFrom!==undefined&&(!upgrade&&!restoration||restoration&&!(restorableInstanceKinds as readonly unknown[]).includes(item.kind)||!uuid(item.carriedFrom)))throw Error();industryResourceModelDependencies(item.kind,item.modelDependencies);return item})
   if(new Set(items.map(item=>item.localId)).size!==items.length||new Set(items.map(item=>item.instanceId)).size!==items.length)throw Error()
   const carried=items.flatMap(item=>item.carriedFrom===undefined?[]:[item.carriedFrom as string])
   if(new Set(carried).size!==carried.length||carried.some(value=>items.some(item=>item.instanceId===value)))throw Error()

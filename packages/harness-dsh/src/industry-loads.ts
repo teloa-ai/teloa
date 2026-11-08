@@ -1,3 +1,4 @@
+import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
 import {WorkError,isRecord,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,taskInput} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadPage} from '@teloa/backend'
 
@@ -18,13 +19,15 @@ const relationTargets:Record<string,string[]>={'role-knowledge':['knowledge'],'r
 
 function read(value:unknown,owner:string):IndustryLoadRecord{
  try{
-  const row=exact(value,['id','ownerId','contentId','contentHash','templateId','templateVersion','templateTitle','domain','scope','description','targetVersion','space','items','relations','entrypoints','createdAt','mappingHash','status','unloadedAt','upgrade'])
+  const row=exact(value,['id','ownerId','contentId','contentHash','templateId','templateVersion','templateTitle','domain','scope','description','targetVersion','space','items','relations','entrypoints','createdAt','mappingHash','status','unloadedAt','upgrade','restoration'])
   if(!uuid(row.id)||row.ownerId!==owner||!uuid(row.contentId)||!hash(row.contentHash)||!stable(row.templateId)||!version(row.templateVersion)||!text(row.templateTitle,120)||!text(row.domain,80)||!text(row.scope,80)||!text(row.description,2000)||typeof row.createdAt!=='string'||!Number.isFinite(Date.parse(row.createdAt))||new Date(row.createdAt).toISOString()!==row.createdAt)throw invalid()
   // 卸载时刻只在已卸载的加载上出现，且不能早于加载时刻。
   if(!hash(row.mappingHash)||!statuses.some(status=>status===row.status))throw invalid()
   if(row.status==='unloaded'){if(!stamp(row.unloadedAt)||(row.unloadedAt as string)<row.createdAt)throw invalid()}else if(row.unloadedAt!==undefined)throw invalid()
   // 升级血缘只出现在继任加载上：被替代的加载身份、它的模板版本、当时固定的选择与差异摘要缺一不可。
   const upgrade=row.upgrade===undefined?undefined:exact(row.upgrade,['loadId','templateVersion','choices','diffDigest','createdAt','skillAdoptions','applicationAdoptions'])
+  const restoration=row.restoration===undefined?undefined:readIndustryLoadRestoration(row.restoration)
+  if(restoration&&(upgrade||restoration.loadId===row.id))throw Error('Invalid restoration lineage')
   if(upgrade){
    if(!uuid(upgrade.loadId)||upgrade.loadId.toLowerCase()===String(row.id).toLowerCase()||!version(upgrade.templateVersion)||!hash(upgrade.diffDigest)||!stamp(upgrade.createdAt)||(upgrade.createdAt as string)<row.createdAt)throw invalid()
    readIndustryUpdateChoices(upgrade.choices)
@@ -38,7 +41,7 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
    const item=exact(value,['localId','instanceId','kind','title','version','required','status','carriedFrom'])
    if(!stable(item.localId)||localIds.has(item.localId)||!uuid(item.instanceId)||instances.has(item.instanceId.toLowerCase())||typeof item.kind!=='string'||!kinds.includes(item.kind)||!text(item.title,120)||!version(item.version)||typeof item.required!=='boolean'||!['pending-adapter','skipped','instantiated','active','detached'].some(status=>status===item.status)||item.required&&item.status==='skipped')throw invalid()
    // 沿用来源只在继任加载上出现，且必须指向本加载之外的实例身份。
-   if(item.carriedFrom!==undefined&&(!upgrade||!uuid(item.carriedFrom)||carried.has(item.carriedFrom.toLowerCase())))throw invalid()
+   if(item.carriedFrom!==undefined&&(!upgrade&&!restoration||restoration&&!(restorableInstanceKinds as readonly unknown[]).includes(item.kind)||!uuid(item.carriedFrom)||carried.has(item.carriedFrom.toLowerCase())))throw invalid()
    if(item.carriedFrom!==undefined)carried.add(item.carriedFrom.toLowerCase())
    localIds.add(item.localId);instances.set(item.instanceId.toLowerCase(),item.kind)
   }

@@ -42,3 +42,9 @@ test('包布局预览保留来源映射与阻塞，不能发送确认或接受�
  assert.deepEqual(await api.preview('SOC',1),f.preview);assert.throws(()=>api.confirm(f.preview),{code:'teloa/conflict'});assert.equal(calls,1);assert.equal(storage.read(),null)
  value=structuredClone(f.preview);value.packageLayout!.restored[0]!.loadId=restoreId(9999);await assert.rejects(api.preview('SOC',1),{code:'teloa/invalid-host-response'})
 })
+test('跨升级恢复回执验证实际新映射及完整基线，丢回包后仍核对原请求',async()=>{
+ const f=restorePackagesFixture(2,true),storage=journal();let lose=true,calls=0
+ const call=async()=>{calls++;if(lose){lose=false;throw Error('lost')}return f.receipt(f.request)},api=createTeamConfigurationRestoreApi(call,f.ownerId,storage,()=>f.request.requestId)
+ await assert.rejects(api.confirm(f.preview),/lost/);assert.ok(storage.read());const restored=await createTeamConfigurationRestoreApi(call,f.ownerId,storage).recover('SOC',1);assert.deepEqual(restored,f.receipt(f.request));assert.equal(calls,2);assert.equal(storage.read(),null)
+ const changed=f.receipt(f.request);changed.packageLayout!.base.createdAt='2026-11-09T00:00:00.000Z';const rejected=createTeamConfigurationRestoreApi(async()=>changed,f.ownerId,storage,()=>f.request.requestId);await assert.rejects(rejected.confirm(f.preview),{code:'teloa/invalid-host-response'});assert.ok(storage.read())
+})

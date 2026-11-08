@@ -15,7 +15,7 @@ export function createTeamConfigurationRestoreApi(call:(endpoint:string,payload:
   busy=true;const fixed=pending
   try{
    save();const raw=await call('team-configuration/restore/confirm',fixed)
-   let result;try{result=readTeamConfigurationRestoreReceipt(raw);const {receiptHash,...body}=result;await revision(result.target);await revision(result.result);if(result.ownerId!==owner||!equal(result.request,fixed)||receiptHash!==await hash(body))throw bad()}catch{throw bad()}
+   let result;try{result=readTeamConfigurationRestoreReceipt(raw);const {receiptHash,...body}=result;await revision(result.target);await revision(result.result);if(result.packageLayout)await revision(result.packageLayout.base);if(result.ownerId!==owner||!equal(result.request,fixed)||receiptHash!==await hash(body))throw bad()}catch{throw bad()}
    journal.clear();pending=undefined;return result
   }finally{busy=false}
   // 包括提交后连接撤销在内的任何失败都保留原请求；不凭错误码猜测服务端是否已提交。

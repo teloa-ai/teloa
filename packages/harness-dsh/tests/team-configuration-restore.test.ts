@@ -40,3 +40,8 @@ test('宿主传递跨升级包映射并校验摘要，来源映射或阻塞不�
  value={...f.preview,packageLayout:{...f.preview.packageLayout!,stateHash:'0'.repeat(64)}};await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),{code:'teloa/invalid-host-response'})
  value={...f.preview,blockers:[]};await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),{code:'teloa/invalid-host-response'})
 })
+test('宿主验证跨升级成功回执的基线修订和实际结果',async()=>{
+ const f=restorePackagesFixture(2,true);let receipt=f.receipt(f.request);const handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>f.preview,confirm:async()=>receipt})),seal={assertCurrent(){}}
+ assert.deepEqual(await handler('team-configuration/restore/confirm',f.request,seal),receipt)
+ receipt=structuredClone(receipt);receipt.packageLayout!.base.createdAt='2026-11-09T00:00:00.000Z';await assert.rejects(handler('team-configuration/restore/confirm',f.request,seal),{code:'teloa/invalid-host-response'})
+})

@@ -5,6 +5,11 @@ import {createIndustryLoadApi,readUnloadBlockers} from '../src/client/industry-l
 const requestId='12345678-1234-4234-8234-123456789012',contentId='22345678-1234-4234-8234-123456789012',spaceId='32345678-1234-4234-8234-123456789012',loadId='42345678-1234-4234-8234-123456789012',roleId='52345678-1234-4234-8234-123456789012',skillId='62345678-1234-4234-8234-123456789012',hash='a'.repeat(64)
 const input={requestId,contentId,contentHash:hash,target:{kind:'new' as const,spaceId,name:' 安全运营 '}}
 const record={id:loadId,ownerId:'owner',contentId,contentHash:hash,templateId:'security-template',templateVersion:'1.2.0',templateTitle:'安全模板',domain:'security',scope:'SOC',description:'安全工作资源',targetVersion:1,space:{id:spaceId,name:'安全运营',version:1,scope:'SOC'},items:[{localId:'analyst',instanceId:roleId,kind:'role',title:'分析岗位',version:'1.0.0',required:true,status:'pending-adapter'},{localId:'optional-skill',instanceId:skillId,kind:'skill',title:'可选 Skill',version:'1.0.0',required:false,status:'skipped'}],relations:[],entrypoints:[roleId],createdAt:'2026-09-12T00:00:00.000Z',mappingHash:'b'.repeat(64),status:'active'}
+test('恢复加载保留历史修订来源和原员工引用，缺少血缘或夹带未知字段不能读取',async()=>{
+ const row={...record,restoration:{loadId:contentId,configurationVersion:3,configurationHash:hash,requestId},items:[{...record.items[0],carriedFrom:requestId}],entrypoints:[]}
+ assert.deepEqual(await createIndustryLoadApi(async()=>row).get(loadId),row)
+ for(const bad of [{...row,restoration:{...row.restoration,loadId}},{...row,restoration:{...row.restoration,configurationHash:'bad'}},{...row,restoration:undefined},{...row,restoration:{...row.restoration,grant:true}},{...row,items:[{...row.items[0],kind:'skill'}]}])await assert.rejects(createIndustryLoadApi(async()=>bad).get(loadId))
+})
 
 test('包知识覆盖确认绑定原请求，未知结果恢复保留已确认digest',async()=>{
  let raw:string|null=null,fail=true;const calls:unknown[]=[],journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}},confirmed={...input,knowledgeResetDigest:'c'.repeat(64)}

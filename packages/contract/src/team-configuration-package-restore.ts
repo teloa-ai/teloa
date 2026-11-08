@@ -10,10 +10,12 @@ export type TeamPackageRestoration={
  stateHash:string
 }
 export const restorableInstanceKinds=['role','knowledge','data-source','execution-tool','mcp','plugin'] as const
+export type IndustryLoadRestoration={loadId:string;configurationVersion:number;configurationHash:string;requestId:string}
 const bad=()=>new WorkError('teloa/invalid-input','包布局恢复映射与历史配置不一致。')
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
 function exact(v:unknown,keys:readonly string[]){if(!isRecord(v)||Object.keys(v).length!==keys.length||keys.some(k=>!Object.hasOwn(v,k)))throw bad();return v}
+export function readIndustryLoadRestoration(value:unknown):IndustryLoadRestoration{const r=exact(value,['loadId','configurationVersion','configurationHash','requestId']);if(!uuid(r.loadId)||!uuid(r.requestId)||!hash(r.configurationHash)||!Number.isSafeInteger(r.configurationVersion)||Number(r.configurationVersion)<1||Number(r.configurationVersion)>2147483647)throw bad();return r as IndustryLoadRestoration}
 const order=(a:string,b:string)=>a<b?-1:a>b?1:0
 export function readTeamPackageRestoration(value:unknown,current:TeamConfigurationComposition,target:TeamConfigurationComposition):TeamPackageRestoration{
  const row=exact(value,['removedLoadIds','restored','stateHash']),before=new Map(current.packages.map(p=>[p.loadId,p])),after=new Map(target.packages.map(p=>[p.loadId,p]))
@@ -49,4 +51,10 @@ export function materializeTeamPackageRestoration(current:TeamConfigurationCompo
   return {...p,loadId:mapped.loadId,mappingHash:mapped.mappingHash,items:p.items.map(i=>({...i,instanceId:item(i.instanceId).itemInstanceId,carriedFrom:item(i.instanceId).carriedFrom})),relations:p.relations.map(r=>({...r,from:item(r.from).itemInstanceId,to:item(r.to).itemInstanceId})),entrypoints:p.entrypoints.map(i=>item(i).itemInstanceId)}
  })
  return readTeamConfigurationComposition({...target,packages,skills:target.skills.map(reference),...('knowledge'in target?{knowledge:{...target.knowledge,packages:target.knowledge.packages.map(reference)}}:{}),...('packageInstances'in target?{packageInstances:target.packageInstances.map(reference)}:{}),...('applicationAdoptions'in target?{applicationAdoptions:target.applicationAdoptions.map(reference)}:{})})
+}
+
+/** 这些采用层必须与新布局一起切换；只写布局不能完成整个恢复。 */
+export function teamPackageRestorationNeedsResourceWrites(current:TeamConfigurationComposition,target:TeamConfigurationComposition,value:TeamPackageRestoration):boolean{
+ const plan=readTeamPackageRestoration(value,current,target),ids=new Set([...plan.removedLoadIds,...plan.restored.map(r=>r.sourceLoadId)])
+ return [current,target].some(s=>s.skills.some(r=>ids.has(r.loadId))||'knowledge'in s&&s.knowledge.packages.some(r=>ids.has(r.loadId))||'packageInstances'in s&&s.packageInstances.some(r=>ids.has(r.loadId))||'applicationAdoptions'in s&&s.applicationAdoptions.some(r=>ids.has(r.loadId))||'plans'in s&&s.plans.length>0&&s.packages.some(p=>ids.has(p.loadId)&&p.items.some(i=>i.kind==='plan'))||s.businessConfiguration!==null&&s.packages.some(p=>ids.has(p.loadId)&&p.items.some(i=>i.kind==='business-configuration')))
 }

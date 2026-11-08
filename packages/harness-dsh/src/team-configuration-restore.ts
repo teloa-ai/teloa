@@ -13,7 +13,7 @@ export function createTeamConfigurationRestoreHandler(owner:string,scopes:()=>Pr
  seal.assertCurrent();const scopeIds=await scopes();if(!scopeIds.includes(request.scope))throw new WorkError('teloa/forbidden','只能恢复本人已有业务的配置。')
  const service=await get(seal);seal.assertCurrent();const raw=confirm?await service.confirm({ownerId:owner,scopeIds},request):await service.preview({ownerId:owner,scopeIds},request);seal.assertCurrent()
  try{
-  if(confirm){const result=readTeamConfigurationRestoreReceipt(raw),{receiptHash,...body}=result;revision(result.target);revision(result.result);if(result.ownerId!==owner||!Object.keys(request).every(key=>request[key as keyof typeof request]===result.request[key as keyof typeof result.request])||receiptHash!==hash(body))throw invalid();return result}
+  if(confirm){const result=readTeamConfigurationRestoreReceipt(raw),{receiptHash,...body}=result;revision(result.target);revision(result.result);if(result.packageLayout)revision(result.packageLayout.base);if(result.ownerId!==owner||!Object.keys(request).every(key=>request[key as keyof typeof request]===result.request[key as keyof typeof result.request])||receiptHash!==hash(body))throw invalid();return result}
   const result=readTeamConfigurationRestorePreview(raw),{previewHash,...body}=result,{comparisonHash,...comparison}=result.comparison;revision(comparison.target)
   if(comparison.ownerId!==owner||comparison.scope!==request.scope||comparison.target.version!==request.version||previewHash!==hash(body)||comparisonHash!==hash(comparison))throw invalid();return result
  }catch{throw invalid()}

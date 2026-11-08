@@ -4,7 +4,7 @@ import {readTeamPackageRestoration,materializeTeamPackageRestoration,type TeamPa
 import {readTeamConfigurationComposition,type TeamConfigurationComposition} from '../src/team-configuration.ts'
 import {restoreApplicationAdoptionsFixture,restorePackageKnowledgeFixture,restoreSkillsFixture,restoreId as id} from './fixtures/team-configuration-restore.ts'
 import {restorePackagesFixture} from './fixtures/team-configuration-packages.ts'
-import {readTeamConfigurationRestorePreview} from '../src/team-configuration-restore.ts'
+import {readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt} from '../src/team-configuration-restore.ts'
 
 function fixture(){
  const original=restoreApplicationAdoptionsFixture(1,'add').target.snapshot;if(original.format!=='teloa.team-configuration/v7')throw Error()
@@ -31,10 +31,15 @@ test('恢复计划必须逐项闭合，不能复活历史加载、丢失条目�
  for(const mutate of [(p:any)=>p.restored[0].loadId=p.restored[0].sourceLoadId,(p:any)=>p.restored[0].items.pop(),(p:any)=>p.restored[0].items[0].carriedFrom=id(9999),(p:any)=>p.restored[0].items[0].itemInstanceId=p.restored[0].items[1].itemInstanceId,(p:any)=>p.restored[0].items[0].itemInstanceId=target.packages[0]!.items[0]!.instanceId,(p:any)=>p.removedLoadIds=[id(123)],(p:any)=>p.grant=true,(p:any)=>p.restored[0].credentials=[]]){const changed=structuredClone(plan);mutate(changed);assert.throws(()=>readTeamPackageRestoration(changed,current,target))}
  const changed=structuredClone(target);changed.packages[0]!.templateVersion='9.0.0';assert.throws(()=>readTeamPackageRestoration(plan,target,changed),'同一加载身份不能被改造成另一个版本')
 })
-test('包布局准备不能冒充已支持完整恢复，预览必须保留阻塞且严格检查全部映射',()=>{
+test('无关联采用变更的包布局可以提交，缺少映射或未接通的关联仍须阻止恢复',()=>{
  const f=restorePackagesFixture();assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
- assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,blockers:[]}))
+ assert.deepEqual(readTeamConfigurationRestorePreview({...f.preview,blockers:[]}).blockers,[])
+ assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,packageLayout:undefined,blockers:[]}))
  const altered=structuredClone(f.preview);altered.packageLayout!.restored[0]!.items[0]!.carriedFrom=id(9000);assert.throws(()=>readTeamConfigurationRestorePreview(altered))
  const absent=structuredClone(f.preview);delete absent.packageLayout;assert.deepEqual(readTeamConfigurationRestorePreview(absent),absent)
  assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,packageLayout:undefined}))
+})
+test('恢复回执必须按保存的基线和新映射完整核对结果，不能只按包版本宣称成功',()=>{
+ const f=restorePackagesFixture(2,true),receipt=f.receipt(f.request);assert.deepEqual(readTeamConfigurationRestoreReceipt(receipt),receipt)
+ for(const mutate of [(r:any)=>delete r.packageLayout,(r:any)=>r.packageLayout.base=f.target,(r:any)=>r.result.snapshot=f.target.snapshot,(r:any)=>r.packageLayout.plan.restored[0].loadId=f.target.snapshot.packages[0]!.loadId,(r:any)=>r.packageLayout.plan.restored.pop(),(r:any)=>r.result.parentHash='0'.repeat(64)]){const r=structuredClone(receipt);mutate(r);assert.throws(()=>readTeamConfigurationRestoreReceipt(r))}
 })

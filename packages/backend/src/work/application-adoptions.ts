@@ -118,8 +118,8 @@ export class ApplicationAdoptionService{
  async history(actor:TeamConfigurationActor,input:unknown){
   if(!isRecord(input)||Object.keys(input).some(k=>!['loadId','before'].includes(k))||!resourceId(input.loadId)||input.before!==undefined&&!resourceId(input.before))throw denied()
   return this.read(async db=>{await this.load(db,actor,input.loadId as string,false)
-   const matching=`with recursive ancestors as(select id,supersedes,reloads from teloa_industry_loads where owner_id=$1 and id=$2
-    union select l.id,l.supersedes,l.reloads from teloa_industry_loads l join ancestors a on l.id=coalesce(a.supersedes,a.reloads) where l.owner_id=$1)
+   const matching=`with recursive ancestors as(select id,supersedes,reloads,restores from teloa_industry_loads where owner_id=$1 and id=$2
+    union select l.id,l.supersedes,l.reloads,l.restores from teloa_industry_loads l join ancestors a on l.id=coalesce(a.supersedes,a.reloads,a.restores) where l.owner_id=$1)
     select * from teloa_application_adoption_requests where owner_id=$1 and exists(select 1 from jsonb_array_elements(receipt->'preview'->'changes') c join ancestors a on a.id::text=c->>'loadId')`
    const before=input.before?(await db.query(matching+' and request_id=$3',[actor.ownerId,input.loadId,input.before])).rows[0]:undefined;if(input.before&&!before)throw stale();if(before)this.receiptRow(actor,before)
    const rows=(await db.query(matching+`

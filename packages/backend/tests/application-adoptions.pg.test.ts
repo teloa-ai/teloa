@@ -1,3 +1,4 @@
+import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -157,7 +158,7 @@ test('候选采用只替换明确选中的应用，旧预览检测往返修改�
  await assert.rejects(f.service.preview(f.actor,{source:{kind:'restore',requestId:first.requestId}}),{code:'teloa/version-conflict'});assert.deepEqual(await f.service.directory(f.actor,{loadId:successor.id}),directory)
 })
 
-test('真实任务固定原应用与账号；新任务采用当前定义，回退不重建在途任务，撤权仍立即生效',async()=>{
+for(const packageRestore of [false,true])test(packageRestore?'真实跨升级整包恢复保持在途版本与账号，新工作采用恢复版本，撤权仍阻止全部调用':'真实任务固定原应用与账号；新任务采用当前定义，回退不重建在途任务，撤权仍立即生效',async()=>{
  const calls:string[]=[],server=createServer(async(req,res)=>{for await(const _ of req){}calls.push(req.headers.authorization??'');res.setHeader('content-type','application/json');res.end('{"ok":true}')});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port,transport=createApplicationHttpTransport()
  try{
   const f=await fixture(),oldGrants=await f.connect(f.old,origin),nextGrants=await f.connect(f.next,origin);await f.grant([applicationGrantRule([...oldGrants,...nextGrants])]);const role=(await f.roles.get(f.owner,f.role.id))!;await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'验证应用版本'})
@@ -168,13 +169,31 @@ test('真实任务固定原应用与账号；新任务采用当前定义，回�
    const execute=()=>executeApplicationCall({owner:f.owner,service:async()=>f.app,caller:async(_exec,args)=>{const policy=await runs.toolPolicy(f.owner,{sessionId});if(!policy?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args))throw Error('not allowed');return {id:run.id,roleId:r.id,sessionId}}},{name:applicationCallToolName,callId:randomUUID(),arguments:{application:'example.apps/logs-0',operation:'search',parameters:'{"query":"audit"}'},signal:AbortSignal.timeout(5000)} as Parameters<typeof executeApplicationCall>[1],transport)
    return {run,execute}
   }
-  const old=await prepare();await old.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0');const adopted=await f.change();await old.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0')
+  const baseline=(await f.current()).revision!,old=await prepare();await old.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0')
+  const adopted=packageRestore?undefined:await f.change()
+  if(packageRestore)await f.loads.upgrade(f.owner,{requestId:randomUUID(),loadId:f.load.id,candidateContentId:f.next.content.id,expectedMappingHash:f.load.mappingHash,choices:{resources:Object.fromEntries(f.load.items.filter(i=>i.kind==='application').map(i=>[i.localId,'candidate'])),roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'}})
+  await old.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0')
   const next=await prepare();await next.execute();assert.equal(calls.at(-1),'Bearer test-key-2.0.0')
-  await f.change({kind:'restore',requestId:adopted.requestId});const restored=await prepare();await restored.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0');await next.execute();assert.equal(calls.at(-1),'Bearer test-key-2.0.0');await old.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0')
+  if(packageRestore){const service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>f.seal},undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market)),preview=await service.preview(f.actor,{scope:f.scope,version:baseline.version});assert.deepEqual(preview.blockers,[]);await service.confirm(f.actor,{scope:f.scope,version:baseline.version,requestId:randomUUID(),previewHash:preview.previewHash})}
+  else await f.change({kind:'restore',requestId:adopted!.requestId});const restored=await prepare();await restored.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0');await next.execute();assert.equal(calls.at(-1),'Bearer test-key-2.0.0');await old.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0')
   const r=(await f.roles.get(f.owner,f.role.id))!;await new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules)).change(f.owner,{roleId:r.id,expectedRoleVersion:r.version,action:'revoke',rules:[]});await assert.rejects(old.execute());await assert.rejects(next.execute());await assert.rejects(restored.execute())
  }finally{transport.dispose();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))}
 })
 
+test('恢复已卸载包沿用员工，原应用采用历史仍可查看，旧批次不能覆盖新的团队恢复',async()=>{
+ const f=await fixture(1),first=await f.change();await f.change({kind:'select',changes:[{loadId:f.load.id,itemInstanceId:f.load.items.find(i=>i.kind==='application')!.instanceId,libraryEntryId:null}]});const target=(await f.current()).revision!
+ await f.loads.unload(f.owner,{loadId:f.load.id,requestId:randomUUID(),expectedMappingHash:f.load.mappingHash})
+ const service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>f.seal},undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market)),preview=await service.preview(f.actor,{scope:f.scope,version:target.version});assert.deepEqual(preview.blockers,[])
+ const result=await service.confirm(f.actor,{scope:f.scope,version:target.version,requestId:randomUUID(),previewHash:preview.previewHash}),loadId=result.result.snapshot.packages[0]!.loadId,directory=await f.service.directory(f.actor,{loadId})
+ assert.equal(directory.items[0]!.current.definition.version,'1.0.0');assert.equal((await f.service.history(f.actor,{loadId})).items.length,2);await assert.rejects(f.service.preview(f.actor,{source:{kind:'restore',requestId:first.requestId}}),{code:'teloa/version-conflict'})
+ const source:ApplicationAdoptionSource={kind:'select',changes:[{loadId,itemInstanceId:directory.items[0]!.itemInstanceId,libraryEntryId:f.next.entries[0]!.entry.id}]};await f.service.change(f.actor,{requestId:randomUUID(),source,expectedImpactDigest:(await f.service.preview(f.actor,{source})).impactDigest})
+ assert.equal((await f.service.directory(f.actor,{loadId})).items[0]!.current.definition.version,'2.0.0');assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'unloaded')
+})
+test('跨布局恢复涉及独立应用采用时继续整体阻止，不先恢复包再遗漏实际采用',async()=>{
+ const f=await fixture(1);await f.change();const target=(await f.current()).revision!;await f.loads.unload(f.owner,{loadId:f.load.id,requestId:randomUUID(),expectedMappingHash:f.load.mappingHash});const before=await f.current()
+ const service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>f.seal},undefined,undefined,undefined,undefined,undefined,f.service,new TeamPackageRestorationPlanner(f.loads,f.market)),preview=await service.preview(f.actor,{scope:f.scope,version:target.version})
+ assert.ok(preview.packageLayout);assert.ok(preview.blockers.some(b=>b.layer==='package-layout'));assert.ok(preview.blockers.some(b=>b.layer==='application-adoptions'));await assert.rejects(service.confirm(f.actor,{scope:f.scope,version:target.version,requestId:randomUUID(),previewHash:preview.previewHash}),{code:'teloa/conflict'});assert.deepEqual(await f.current(),before);assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'unloaded')
+})
 test('正式客户端与本人接口断线重开后核对同一批次，候选按需分页且读取不产生采用',async()=>{
  const f=await fixture(),handler=createApplicationAdoptionHandler(f.owner,async()=>f.actor.scopeIds,async()=>f.service),journal={value:null as string|null,read(){return this.value},write(s:string){this.value=s},clear(){this.value=null}},sent:unknown[]=[];let lost=true
  const call=async(endpoint:string,payload:unknown)=>{const value=await handler(endpoint,payload,f.seal);if(endpoint.endsWith('/change')){sent.push(payload);if(lost){lost=false;throw Error('lost response')}}return value},api=createApplicationAdoptionApi(call,f.owner,journal),directory=await api.directory(f.load.id),candidates=await api.candidates(directory.items[0]!);assert.equal(candidates.items.length,2);assert.equal(candidates.nextCursor,null)

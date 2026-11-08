@@ -12,7 +12,7 @@ import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {RoleService} from '../src/work/roles.ts'
-import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
+import {TeamConfigurationRevisionService,beginTeamConfigurationChange} from '../src/work/team-configuration-revisions.ts'
 import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
 import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
@@ -49,11 +49,15 @@ test('不能使用外域、缺少外层事务或落后的实际组合生成恢�
   await db.query("update teloa_industry_loads set status='unloaded',unloaded_at=now() where owner_id=$1 and id=$2",[f.owner,f.successor.id]);await assert.rejects(f.planner.prepareInTransaction(db,f.actor,comparison),{code:'teloa/version-conflict'})
  }finally{await db.query('rollback');db.release()}
 })
-test('真实团队恢复预览接入包映射，但确认拒绝未接通写口且保留全部现有配置',async()=>{
+test('跨升级恢复建立新加载并沿用原员工，回执可重放且可再次恢复到升级后的组合',async()=>{
  const f=await fixture(),service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,f.planner),before=await f.revisions.current(f.actor,{scope:f.scope})
- const preview=await service.preview(f.actor,{scope:f.scope,version:f.target.version});assert.deepEqual(preview.packageLayout,(await f.prepare()).plan);assert.equal(preview.blockers.filter(b=>b.layer==='package-layout').length,2)
- await assert.rejects(service.confirm(f.actor,{scope:f.scope,version:f.target.version,requestId:randomUUID(),previewHash:preview.previewHash}),{code:'teloa/conflict'})
- assert.deepEqual(await f.revisions.current(f.actor,{scope:f.scope}),before);assert.equal((await f.loads.get(f.owner,{loadId:f.successor.id})).status,'active');assert.equal((await pool.query('select 1 from teloa_team_configuration_restores where owner_id=$1',[f.owner])).rowCount,0)
+ const preview=await service.preview(f.actor,{scope:f.scope,version:f.target.version});assert.deepEqual(preview.packageLayout,(await f.prepare()).plan);assert.deepEqual(preview.blockers,[])
+ const command={scope:f.scope,version:f.target.version,requestId:randomUUID(),previewHash:preview.previewHash},receipt=await service.confirm(f.actor,command)
+ assert.deepEqual(receipt.packageLayout!.base,before.revision);assert.deepEqual(receipt.target,f.target);assert.equal(receipt.result.version,before.revision!.version+1);assert.deepEqual(await service.confirm(f.actor,command),receipt)
+ const restored=await f.loads.get(f.owner,{loadId:receipt.result.snapshot.packages[0]!.loadId});assert.equal(restored.status,'active');assert.deepEqual(restored.restoration,{loadId:f.load.id,configurationVersion:f.target.version,configurationHash:f.target.hash,requestId:command.requestId});assert.equal(restored.items.find(i=>i.kind==='role')!.carriedFrom,f.load.items.find(i=>i.kind==='role')!.instanceId)
+ assert.equal((await f.loads.get(f.owner,{loadId:f.successor.id})).status,'superseded');assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'superseded');assert.equal((await pool.query('select count(*)::int n from teloa_roles where owner_id=$1',[f.owner])).rows[0].n,1)
+ const undo=await service.preview(f.actor,{scope:f.scope,version:before.revision!.version});assert.deepEqual(undo.blockers,[]);const undone=await service.confirm(f.actor,{scope:f.scope,version:before.revision!.version,requestId:randomUUID(),previewHash:undo.previewHash})
+ assert.equal(undone.result.snapshot.packages[0]!.templateVersion,'2.0.0');assert.notEqual(undone.result.snapshot.packages[0]!.loadId,f.successor.id);assert.equal((await f.loads.get(f.owner,{loadId:restored.id})).status,'superseded');assert.equal((await pool.query('select count(*)::int n from teloa_roles where owner_id=$1',[f.owner])).rows[0].n,1)
 })
 test('目标来源未就绪返回包阻塞，不提供未核验的映射；摘要不一致作为存储损坏拒绝',async()=>{
  const f=await fixture(),before=await f.revisions.current(f.actor,{scope:f.scope}),make=(market:ConstructorParameters<typeof TeamPackageRestorationPlanner>[1])=>new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),undefined,undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,market))
@@ -67,5 +71,31 @@ test('原员工接入尚待恢复时不能将其当作可复用实例，准备�
   await db.query("update teloa_industry_role_instances set phase='needs-recovery' where owner_id=$1 and id=$2",[f.owner,f.employee.id])
   await assert.rejects(f.planner.prepareInTransaction(db,f.actor,comparison),(error:unknown)=>error instanceof WorkError&&error.code==='teloa/conflict'&&error.details?.reason==='package-restore-pending-instance')
   assert.deepEqual((await db.query('select count(*) from teloa_roles where owner_id=$1',[f.owner])).rows[0],before)
+ }finally{await db.query('rollback');db.release()}
+})
+test('布局写入、映射记录或最终授权失败时，加载状态、空间版本、修订与员工一起保留原状',async()=>{
+ for(const stage of ['insert into teloa_industry_loads','insert into teloa_industry_load_restorations','insert into teloa_team_configuration_restores']){
+  const f=await fixture(),before=await f.revisions.current(f.actor,{scope:f.scope}),space=(await pool.query('select version from teloa_business_spaces where id=$1',[f.load.space.id])).rows[0];let valid=true
+  const observed=new Proxy(pool,{get(target,key){if(key==='connect')return async()=>{const db=await target.connect();return new Proxy(db,{get(client,key){if(key==='query')return async(...args:unknown[])=>{const result=await Reflect.apply(client.query,client,args);if(String(args[0]).startsWith(stage)){if(stage.includes('team_configuration_restores'))valid=false;else throw Error('injected layout write failure')}return result};const value=Reflect.get(client,key);return typeof value==='function'?value.bind(client):value}})};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})
+  const seal={assertCurrent(){if(!valid)throw new WorkError('teloa/forbidden','本人授权失效')}},service=new TeamConfigurationRestoreService(observed,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>seal},undefined,undefined,undefined,undefined,undefined,undefined,f.planner),preview=await service.preview(f.actor,{scope:f.scope,version:f.target.version})
+  await assert.rejects(service.confirm(f.actor,{scope:f.scope,version:f.target.version,requestId:randomUUID(),previewHash:preview.previewHash}));assert.deepEqual(await f.revisions.current(f.actor,{scope:f.scope}),before);assert.deepEqual((await pool.query('select version from teloa_business_spaces where id=$1',[f.load.space.id])).rows[0],space)
+  assert.equal((await f.loads.get(f.owner,{loadId:f.successor.id})).status,'active');assert.equal((await pool.query('select count(*)::int n from teloa_industry_loads where owner_id=$1',[f.owner])).rows[0].n,2);assert.equal((await pool.query('select 1 from teloa_industry_load_restorations where owner_id=$1',[f.owner])).rowCount,0)
+ }
+})
+test('两份并发恢复只提交一份；恢复血缘不可变，新加载映射损坏后读取拒绝',async()=>{
+ const f=await fixture(),service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,f.planner),preview=await service.preview(f.actor,{scope:f.scope,version:f.target.version}),command={scope:f.scope,version:f.target.version,previewHash:preview.previewHash}
+ const results=await Promise.allSettled([service.confirm(f.actor,{...command,requestId:randomUUID()}),service.confirm(f.actor,{...command,requestId:randomUUID()})]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal(results.filter(r=>r.status==='rejected'&&r.reason.code==='teloa/version-conflict').length,1)
+ const successful=results.find(r=>r.status==='fulfilled');assert.ok(successful?.status==='fulfilled');const id=successful.value.result.snapshot.packages[0]!.loadId
+ await assert.rejects(pool.query('update teloa_industry_load_restorations set request_id=$1 where load_id=$2',[randomUUID(),id]),/immutable/)
+ const db=await pool.connect();try{await db.query('begin');await db.query('update teloa_industry_load_items set carried_from=$1 where load_id=$2 and kind=\'role\'',[randomUUID(),id]);await assert.rejects(f.loads.getInTransaction(db,f.owner,{loadId:id}),{code:'teloa/storage-corrupt'})}finally{await db.query('rollback');db.release()}
+ assert.equal((await f.loads.get(f.owner,{loadId:id})).status,'active')
+})
+test('只读准备、被修改的准备和跨事务复用不能提交布局',async()=>{
+ const f=await fixture(),readonly=await f.prepare(),db=await pool.connect();let prepared:Awaited<ReturnType<typeof f.prepare>>,outer:Awaited<ReturnType<typeof beginTeamConfigurationChange>>
+ try{
+  await db.query('begin');outer=await beginTeamConfigurationChange(db,f.owner,[f.scope]);await assert.rejects(f.planner.applyInTransaction(db,f.actor,readonly,randomUUID(),outer,identity.now()),{code:'teloa/forbidden'})
+  prepared=(await f.planner.prepareInTransaction(db,f.actor,await f.revisions.compareInTransaction(db,f.actor,{scope:f.scope,version:f.target.version}),{lock:true,outer}))!
+  const digest=prepared.plan.stateHash;prepared.plan.stateHash='0'.repeat(64);await assert.rejects(f.planner.applyInTransaction(db,f.actor,prepared,randomUUID(),outer,identity.now()),{code:'teloa/forbidden'});prepared.plan.stateHash=digest
+  await db.query('rollback');await db.query('begin');await assert.rejects(f.planner.applyInTransaction(db,f.actor,prepared,randomUUID(),outer,identity.now()),{code:'teloa/forbidden'})
  }finally{await db.query('rollback');db.release()}
 })
