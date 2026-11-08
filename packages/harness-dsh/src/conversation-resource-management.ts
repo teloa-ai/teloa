@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import {WorkError} from '@teloa/contract'
 import {authorizeBusinessConversation,type BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
 import {readConversationInstructionIdentity,type ConversationInstructionIdentity} from './conversation-instruction-identity.ts'
+import {filterToolPresentation,hasPresentedTools} from './tool-presentation-filter.ts'
 
 export type ResourceManagementAuthorization={
  sessionId:string;scope:string;fingerprint:string;instruction?:ConversationInstructionIdentity
@@ -37,13 +38,13 @@ export function registerResourceManagementProjection(ctx:Context,ports:BusinessC
  const offAssembly=ctx.on('system-prompt/assemble',async(_assembly,context,next)=>{
   const result=await next(),agent=context.agent
   if(agent)checks.delete(agent)
-  if(!result.tools.some(tool=>managed.has(tool.name)))return result
+  if(!hasPresentedTools(ctx,result,context,managed))return result
   if(agent){
    const signal=context.signal??new AbortController().signal
    try{const authorization=await authorizeResourceManagement(ports,{agent,signal},false);checks.set(agent,authorization);return result}
    catch{signal.throwIfAborted()}
   }
-  return {...result,tools:result.tools.filter(tool=>!managed.has(tool.name))}
+  return filterToolPresentation(ctx,result,context,name=>!managed.has(name))
  })
  const offStream=ctx.on('llm/stream',async function*(options,next){
   const agent=options.sessionId?ctx.agents.get(options.sessionId):undefined

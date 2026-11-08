@@ -352,6 +352,7 @@ import {registerLocalRetrieval,authorizeOrdinaryRetrievalContext,type EmbeddingS
 import {registerTaskRunContextTools,type RunContextReader} from './task-run-context-tools.ts'
 import {createPageCreateDraftHandler,pageCreateDraftEndpoints} from './page-create-drafts.ts'
 import {registerPageCreateTools,shareConnectorDirectory} from './page-create-tools.ts'
+import {registerPlatformConfigurationGuard} from './platform-configuration-guard.ts'
 import {registerResourceManagementProjection} from './conversation-resource-management.ts'
 import {registerEmployeeTools,employeeToolNames} from './employee-tools.ts'
 import {registerLibraryTools} from './library-tools.ts'
@@ -364,7 +365,7 @@ import {createPlatformTaskDraft} from './task-draft-conversation.ts'
 import {createGroupWorkLinkHandler,groupWorkLinkEndpoints} from './group-work-links.ts'
 import {GroupWorkLinkService} from '@teloa/backend'
 import {registerCapabilityDraftTools,createCapabilityDraftApplication,registerCustomMcpTools} from './capability-draft-tools.ts'
-import {registerCapabilityManagementTools,type CapabilityResource} from './capability-management-tools.ts'
+import {registerCapabilityManagementTools,roleGrantManagementToolNames,type CapabilityResource} from './capability-management-tools.ts'
 import {createSkillEditHandler,registerSkillEditTools,skillEditEndpoints} from './skill-edit-tools.ts'
 import {builtinSkillCreatorName,prepareBuiltinSkill,prepareBuiltinSkillCreator,registerBuiltinSkill,registerBuiltinSkillCreator,type BuiltinSkillCreator} from './builtin-skill-creator.ts'
 import {builtinDashboardDesignerName} from './builtin-dashboard-designer.ts'
@@ -1734,11 +1735,11 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     ]
     return {roleVersion:role.version,rules,...(skillHttp.length?{skillHttp}:{})}
   }
-  const roleGrantHandler=createRoleToolGrantHandler(owner,async()=>new RoleToolGrantService((await resources.database()).pool,()=>new Date().toISOString(),async(db,actor,role,rules)=>{
+  const roleGrantHandler=createRoleToolGrantHandler(owner,async beforeCommit=>new RoleToolGrantService((await resources.database()).pool,()=>new Date().toISOString(),async(db,actor,role,rules)=>{
     if(actor!==owner)throw new WorkError('teloa/forbidden','员工不属于当前本人。')
     validateReferenceToolRules(rules,(await grantCandidates(role,db)).rules)
     await validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules)
-  }),async roleId=>{
+  },beforeCommit),async roleId=>{
     const db=await(await resources.database()).pool.connect()
     try{
       await db.query('begin')
@@ -2759,6 +2760,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }
   const stopCapabilityManagementTools=registerCapabilityManagementTools(toolRegistrationContext,{
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,admitText:groupSecretGate,
+   businessAuthorization:businessConversationAuthorization,role:id=>readRole(owner,id),
    skillAvailability:skillAvailabilityHandler,skillSelection:skillSelectionHandler,extensions:bundledExtensionHandler,roleGrants:roleGrantHandler,groupGrants:groupAgentGrantHandler,dataSources:industryDataSourceHandler,executionTools:industryExecutionToolHandler,probe:connectorHandler,
    describe:async(name,input,value)=>{
     if(name.endsWith('_list')||name==='teloa_role_tools_candidates'||name==='teloa_skill_selection_preview')return null
@@ -2852,7 +2854,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }})
   resources.beforeDatabaseClose(()=>{stopEmployeeReferenceAliases()})
   resources.beforeDatabaseClose(()=>{stopEmployeeKnowledgeTools()})
-  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames]))
+  resources.beforeDatabaseClose(registerPlatformConfigurationGuard(toolRegistrationContext,{...businessConversationAuthorization,employeeSelected:async sessionId=>(await stopEmployeeMention.current(sessionId))!==null}))
+  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames]))
   resources.beforeDatabaseClose(localRetrieval.dispose)
   // 启动对账只在进程内调用（清理失效绑定与其他配置的未完成索引），不暴露为 RPC；失败只记告警，不挡装配。
   const retrievalReconcile=runtimeAdmission.run(()=>localRetrieval.reconcile()).catch(error=>ctx.logger.warn('Teloa 本地检索启动对账未完成：%s',codeOf(error,'teloa/dependency-unavailable')))

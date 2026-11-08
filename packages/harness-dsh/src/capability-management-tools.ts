@@ -1,13 +1,17 @@
 import {createHash} from 'node:crypto'
 import type {Context} from '@deepseek-ai/cordis'
 import {defineTool,type ParameterSchemaSpec,type PreToolDecision} from '@deepseek-ai/dsh-tools'
-import {WorkError,taskInput,readTaskToolArgumentRules,groupAgentGrantChangeInput,groupAgentGrantGetInput,isBundledExtensionId,bundledExtensionStates,type TaskToolArgumentRule} from '@teloa/contract'
+import {WorkError,taskInput,readTaskToolArgumentRules,groupAgentGrantChangeInput,groupAgentGrantGetInput,isBundledExtensionId,bundledExtensionStates,type TaskToolArgumentRule,type DigitalRole} from '@teloa/contract'
+import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
+import {authorizeResourceManagement,assertResourceManagementAuthorization,assertManagedRoleScope,type ResourceManagementAuthorization} from './conversation-resource-management.ts'
 import {authorizeOrdinaryConversationMutation,authorizeConversationInstructionMutation,assertConversationInstructionMutationAuthorization,conversationInstructionMutationRequestId,type ConversationInstructionMutationAuthorization,type ConversationInstructionMutationInput} from './conversation-mutation.ts'
 
 type Handler=(endpoint:string,payload:unknown,signal?:AbortSignal)=>Promise<unknown>
 export type CapabilityResource={kind:'skill'|'extension'|'connector'|'role-tools'|'group-agent-grant';id:string;ownerId:string;title:string;version:number|string;state:string;installationId?:string;contentId?:string;nativeName?:string;connectorKind?:'data-source'|'mcp'|'execution-tool';roleId?:string;groupId?:string}
 export type CapabilityManagementPorts=Pick<ConversationInstructionMutationInput,'owner'|'conversation'|'readTaskPolicy'>&{
- skillAvailability:Handler;skillSelection:Handler;extensions:(endpoint:string,payload:unknown,signal?:AbortSignal,beforeCommit?:()=>Promise<void>)=>Promise<unknown>;roleGrants:Handler;groupGrants:Handler;dataSources:Handler;executionTools:Handler;probe:Handler
+ businessAuthorization:BusinessConversationAuthorizationPorts
+ role:(id:string)=>Promise<DigitalRole|null>
+ skillAvailability:Handler;skillSelection:Handler;extensions:(endpoint:string,payload:unknown,signal?:AbortSignal,beforeCommit?:()=>Promise<void>)=>Promise<unknown>;roleGrants:(endpoint:string,payload:unknown,signal?:AbortSignal,beforeCommit?:(role:DigitalRole)=>Promise<void>)=>Promise<unknown>;groupGrants:Handler;dataSources:Handler;executionTools:Handler;probe:Handler
  admitText:(text:string)=>void
  describe:(name:Name,input:Record<string,unknown>,value:unknown)=>Promise<CapabilityResource|null>
 }
@@ -33,6 +37,7 @@ const definitions=[
  {name:'teloa_connector_probe',read:false,description:'按本人指令对已经登记的数据源、MCP 或执行工具连接做一次真实连接测试。可能访问已授权目标，结果以 ok/reason 为准；不新增连接，不提交业务动作，不接受任意地址或凭据。',parameters:{kind:{type:'string',enum:['data-source','mcp','execution-tool'],required:true},instanceId:requiredString}},
 ] as const
 export const capabilityManagementToolNames=definitions.map(row=>row.name)
+export const roleGrantManagementToolNames=definitions.filter(row=>row.name.startsWith('teloa_role_tools_')).map(row=>row.name)
 type Name=typeof definitions[number]['name']
 const names=new Set<string>(capabilityManagementToolNames),readOnly=new Set<string>(definitions.filter(row=>row.read).map(row=>row.name))
 const invalid=()=>new WorkError('teloa/invalid-input','能力配置参数格式不正确或包含未授权字段。')
@@ -74,12 +79,27 @@ function candidates(value:unknown){
  return {roleVersion:row.roleVersion,digest:digest([row.roleVersion,rules]),candidates:rules.map(rule=>({key:digest(rule),rule})),...(row.skillHttp===undefined?{}:{skillHttp:row.skillHttp}),...(row.delegation===undefined?{}:{delegation:row.delegation})}
 }
 export function registerCapabilityManagementTools(ctx:Context,ports:CapabilityManagementPorts){
- const checked=new WeakMap<object,ConversationInstructionMutationAuthorization>()
+ const checked=new WeakMap<object,ConversationInstructionMutationAuthorization>(),roleScopes=new WeakMap<object,ResourceManagementAuthorization>()
+ const roleAuthorization=async(exec:Parameters<typeof ctx.tools.execute>[0],name:Name,row:Record<string,unknown>,initial=false)=>{
+  if(!name.startsWith('teloa_role_tools_'))return undefined
+  if(ports.businessAuthorization.owner!==ports.owner)throw new WorkError('teloa/forbidden','员工授权管理的本人身份不一致。')
+  const authorization=await authorizeResourceManagement(ports.businessAuthorization,exec,!readOnly.has(name))
+  if(!initial)assertResourceManagementAuthorization(roleScopes.get(exec),authorization)
+  const assertRole=async(role:DigitalRole)=>{
+   await authorization.assertCurrent()
+   if(role.id!==row.roleId||role.ownerId!==ports.owner)throw new WorkError('teloa/forbidden','员工授权不属于当前本人或目标员工。')
+   assertManagedRoleScope(role,authorization.scope)
+  }
+  const assertCurrent=async()=>{const role=await ports.role(row.roleId as string);if(!role)throw new WorkError('teloa/forbidden','员工不存在或不属于当前业务。');await assertRole(role)}
+  await assertCurrent()
+  if(initial)roleScopes.set(exec,authorization)
+  return {assertRole,assertCurrent}
+ }
  const authorize=(exec:Parameters<typeof ctx.tools.execute>[0],name:Name)=>readOnly.has(name)?authorizeOrdinaryConversationMutation({...ports,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal},'能力配置'):authorizeConversationInstructionMutation({...ports,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal})
  const output={schema:{type:'string'} as const,render:(_args:unknown,value:string)=>[{type:'text' as const,text:value}]}
  for(const definition of definitions)ctx.tools.register(defineTool({...definition,parameters:definition.parameters as ParameterSchemaSpec,output,execute:async(args,exec)=>{
   try{
-   const authorization=await authorize(exec,definition.name),row=validate(definition.name,args);ports.admitText(JSON.stringify(row))
+   const authorization=await authorize(exec,definition.name),row=validate(definition.name,args),roleScope=await roleAuthorization(exec,definition.name,row);ports.admitText(JSON.stringify(row))
    if(!definition.read)assertConversationInstructionMutationAuthorization(checked.get(exec),authorization as ConversationInstructionMutationAuthorization)
    const requestId=!definition.read?conversationInstructionMutationRequestId(authorization as ConversationInstructionMutationAuthorization,definition.name,exec.callId):undefined
    let value:unknown
@@ -87,12 +107,12 @@ export function registerCapabilityManagementTools(ctx:Context,ports:CapabilityMa
    else if(definition.name.startsWith('teloa_skill_selection_'))value=await ports.skillSelection('skill-selections/'+definition.name.slice('teloa_skill_selection_'.length),definition.read?row:{...row,requestId},exec.signal)
    else if(definition.name==='teloa_extensions_list')value=await ports.extensions('bundled-extensions/list',{},exec.signal)
    else if(definition.name==='teloa_extensions_set')value=await ports.extensions('bundled-extensions/set',{extensionId:row.extensionId,enabled:row.enabled,expected:{version:row.expectedVersion,state:row.expectedState}},exec.signal,async()=>{exec.signal.throwIfAborted();assertConversationInstructionMutationAuthorization(checked.get(exec),await authorizeConversationInstructionMutation({...ports,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal}));exec.signal.throwIfAborted()})
-   else if(definition.name==='teloa_role_tools_get')value=await ports.roleGrants('role-tools/get',row,exec.signal)
-   else if(definition.name==='teloa_role_tools_candidates')value=candidates(await ports.roleGrants('role-tools/candidates',row,exec.signal))
+   else if(definition.name==='teloa_role_tools_get')value=await ports.roleGrants('role-tools/get',row,exec.signal,roleScope!.assertRole)
+   else if(definition.name==='teloa_role_tools_candidates')value=candidates(await ports.roleGrants('role-tools/candidates',row,exec.signal,roleScope!.assertRole))
    else if(definition.name==='teloa_role_tools_change'){
     let rules:TaskToolArgumentRule[]=[]
     if(row.action==='save'){
-     const available=candidates(await ports.roleGrants('role-tools/candidates',{roleId:row.roleId},exec.signal))
+     const available=candidates(await ports.roleGrants('role-tools/candidates',{roleId:row.roleId},exec.signal,roleScope!.assertRole))
      if(available.roleVersion!==row.expectedRoleVersion||available.digest!==row.expectedCandidatesDigest)throw new WorkError('teloa/version-conflict','员工工具候选已变化，请重新核对授权。')
      rules=(row.selections as {key:string;argumentIndices:number[]}[]).map(selection=>{
       const candidate=available.candidates.find(item=>item.key===selection.key)?.rule
@@ -103,21 +123,24 @@ export function registerCapabilityManagementTools(ctx:Context,ports:CapabilityMa
     }
     // 候选读取可能等待 I/O；最终写入口之前再次核验同一真实指令。
     assertConversationInstructionMutationAuthorization(checked.get(exec),await authorizeConversationInstructionMutation({...ports,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal}))
-    value=await ports.roleGrants('role-tools/change',{roleId:row.roleId,expectedRoleVersion:row.expectedRoleVersion,action:row.action,rules},exec.signal)
+    await roleScope!.assertCurrent()
+    value=await ports.roleGrants('role-tools/change',{roleId:row.roleId,expectedRoleVersion:row.expectedRoleVersion,action:row.action,rules},exec.signal,roleScope!.assertRole)
    }else if(definition.name.startsWith('teloa_group_agent_grant_'))value=await ports.groupGrants(definition.read?'groups/agent-grants/get':'groups/agent-grants/change',definition.read?row:{...row,requestId},exec.signal)
    else if(definition.name==='teloa_connector_probe')value=await ports.probe('connectors/probe',row,exec.signal)
    else{
     const {kind,...input}=row,handler=kind==='data-source'?ports.dataSources:ports.executionTools,method=definition.name.slice('teloa_connector_instances_'.length)
     value=await handler((kind==='data-source'?'industry-data-sources/':'industry-execution-tools/')+method,definition.read?input:{...input,requestId},exec.signal)
    }
+   await roleScope?.assertCurrent()
    const resource=await ports.describe(definition.name,row,value)
+   await roleScope?.assertCurrent()
    if(resource&&(resource.ownerId!==ports.owner||typeof resource.id!=='string'||!resource.id||typeof resource.title!=='string'||!resource.title.trim()||resource.title.length>500||!['skill','extension','connector','role-tools','group-agent-grant'].includes(resource.kind)||typeof resource.state!=='string'||!resource.state||(typeof resource.version==='string'?!resource.version.trim()||resource.version.length>80:!positive(resource.version))))throw new WorkError('teloa/invalid-host-response','能力配置回执对象身份不一致。')
    const result=JSON.stringify({schema:'teloa.capability-result/v1',sessionId:authorization.sessionId,operation:definition.name,value,...(resource?{resource}:{})});ports.admitText(result);return result
   }catch(error){if(error instanceof WorkError){ports.admitText(error.message);throw new WorkError(error.code,error.message)}throw new WorkError('teloa/host-unavailable','能力配置服务暂不可用，请重试并先核对真实目录。')}
  }}))
  return ctx.on('tools/pre-execute',async(exec,next):Promise<PreToolDecision>=>{
   if(!names.has(exec.name))return next()
-  try{const name=exec.name as Name,authorization=await authorize(exec,name);ports.admitText(JSON.stringify(validate(name,exec.arguments)));if(!readOnly.has(name))checked.set(exec,authorization as ConversationInstructionMutationAuthorization)}catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法核对能力配置边界。'}}
+  try{const name=exec.name as Name,authorization=await authorize(exec,name);const row=validate(name,exec.arguments);ports.admitText(JSON.stringify(row));await roleAuthorization(exec,name,row,true);if(!readOnly.has(name))checked.set(exec,authorization as ConversationInstructionMutationAuthorization)}catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法核对能力配置边界。'}}
   return next()
  },{prepend:true})
 }

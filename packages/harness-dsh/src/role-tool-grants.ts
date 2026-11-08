@@ -1,6 +1,6 @@
 import {taskReferenceReadTool} from '@teloa/backend'
 import {applicationCallToolName,applicationOperationGrants} from '@teloa/contract'
-import {WorkError,taskInput,taskToolArgumentsAllowed,readTaskToolArgumentRules,isWorkspaceFileRule,workspaceFileToolNames,hasWorkspacePaths,workspacePathsUnsafeTool,type TaskToolArgumentRule,type ResourceContext} from '@teloa/contract'
+import {WorkError,taskInput,taskToolArgumentsAllowed,readTaskToolArgumentRules,isWorkspaceFileRule,workspaceFileToolNames,hasWorkspacePaths,workspacePathsUnsafeTool,type TaskToolArgumentRule,type ResourceContext,type DigitalRole} from '@teloa/contract'
 import type {RoleToolGrantService} from '@teloa/backend'
 import {isNativeToolName,nativeGrantToolNames} from './native-tool-access.ts'
 import {businessResultToolNames} from './business-result-tools.ts'
@@ -160,11 +160,12 @@ export function validateReferenceToolRules(rules:TaskToolArgumentRule[],availabl
  }
 }
 export type RoleToolGrantCandidates={roleVersion:number;rules:TaskToolArgumentRule[];skillHttp?:SkillHttpGrantCandidate[]}
-export function createRoleToolGrantHandler(owner:string,get:()=>Promise<Pick<RoleToolGrantService,'get'|'change'>>,candidates:(roleId:string)=>Promise<RoleToolGrantCandidates>,delegationLimits?:{maxDepth:number;maxPerRun:number}){
- return async(endpoint:string,payload:unknown)=>{
+export function createRoleToolGrantHandler(owner:string,get:(beforeCommit?:(role:DigitalRole)=>Promise<void>)=>Promise<Pick<RoleToolGrantService,'get'|'change'>>,candidates:(roleId:string)=>Promise<RoleToolGrantCandidates>,delegationLimits?:{maxDepth:number;maxPerRun:number}){
+ return async(endpoint:string,payload:unknown,signal?:AbortSignal,beforeCommit?:(role:DigitalRole)=>Promise<void>)=>{
   if(!roleToolGrantEndpoints.includes(endpoint))throw new WorkError('teloa/not-found','未提供此员工授权接口。')
   const row=taskInput(payload,endpoint==='role-tools/change'?['roleId','expectedRoleVersion','action','rules']:['roleId'])
-  const service=await get()
+  signal?.throwIfAborted()
+  const service=await get(beforeCommit)
   if(endpoint==='role-tools/change')return service.change(owner,payload)
   const result=await service.get(owner,payload)
   if(endpoint==='role-tools/get')return result

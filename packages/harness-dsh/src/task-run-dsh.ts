@@ -4,7 +4,7 @@ import {withAcceptedInboxErrorFence,taskRunEvidenceProofEnd} from '@teloa/backen
 import {acceptedInboxErrorEvidence} from './task-run-inbox-error.ts'
 import {filterRunToolAssembly,runToolNames as catalogRunToolNames,runToolApplicability,type RunToolApplicability} from './task-run-tool-catalog.ts'
 export type {RunToolApplicability} from './task-run-tool-catalog.ts'
-import {renderToolsSdk,renderToolsSdkPy} from '@deepseek-ai/dsh-tools'
+import {filterToolPresentation} from './tool-presentation-filter.ts'
 import {taskRunHasPublicationEvidence} from './task-run-publication.ts'
 import {markSubmissionFailure,type SubmissionPhase,type SubmissionModelStage} from './task-run-submission-diagnostic.ts'
 import {verifiedAnalysisRun} from './task-run-analysis.ts'
@@ -273,17 +273,8 @@ export function restrictRunTools(agent:Pick<Agent,'ctx'>,allowedTools:readonly s
    const finalKeep=new Set(keep);if(!applicable.scopedFiles)finalKeep.add('run_code')
    if(context.scope===agent&&ownsDeliveryReviewToolDefinition(agent))finalKeep.add(deliveryReviewToolName)
    const filtered=filterRunToolAssembly(result,finalKeep,applicable.fileRules)
-   if(!filtered.tools.some(tool=>tool.name==='run_code')||!filtered.sections.some(section=>section.name==='tools:sdk'))return filtered
-   // PTC 的 schema 是 transport；真正能力列在官方 SDK section 中，必须同步投影，不能只删 wire schema。
-   const scope=context.scope??agent,runtime=agent.ctx.get('ptcRuntime')
-   if(!runtime)throw new WorkError('teloa/unavailable','当前运行的工具传输不可用。')
-   const schemas=agent.ctx.tools.schemas(scope).filter(tool=>tool.name!=='run_code'&&keep.has(tool.name)).map(tool=>{
-    const definition=agent.ctx.tools.get(tool.name,scope)
-    if(!definition)throw new WorkError('teloa/conflict','当前运行的工具目录已变化。')
-    return {...tool,output:structuredClone(definition.output.schema)}
-   })
-   const sdk=runtime.language==='python'?renderToolsSdkPy(schemas):renderToolsSdk(schemas,runtime.programFormat)
-   return {...filtered,sections:filtered.sections.map(section=>section.name==='tools:sdk'?{...section,text:sdk}:section)}
+   // PTC 与其他身份／业务投影取交集，不从 registry 重新引入已被撤下的配置工具。
+   return filterToolPresentation(agent.ctx,filtered,context,name=>finalKeep.has(name))
   })
  }catch(error){dispose();throw error}
  return dispose

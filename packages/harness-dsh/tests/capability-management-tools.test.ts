@@ -13,7 +13,7 @@ import {SessionStore,SessionId} from '@deepseek-ai/dsh-session'
 import {AgentRegistry} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
 import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
-import {WorkError} from '@teloa/contract'
+import {WorkError,type DigitalRole} from '@teloa/contract'
 import {registerCapabilityManagementTools,capabilityManagementToolNames,type CapabilityManagementPorts} from '../src/capability-management-tools.ts'
 import {groupMessageSecretGate} from '../src/prompt-secret-gate.ts'
 import {createBundledExtensionHandler} from '../src/bundled-extensions.ts'
@@ -44,10 +44,13 @@ async function setup(overrides:Partial<CapabilityManagementPorts>={},options:{or
  for(let i=0;i<(options.instructions??1);i++)agent.session.append('user/message',createUserMessage({source:options.source??{kind:'user',rpcId:'request'},content:options.content??[{type:'text',text:'停用这个技能，调整员工的明确授权'}]}),{surfaceOp:'append'})
  const calls:Array<{endpoint:string;payload:any}>=[],handler=async(endpoint:string,payload:unknown)=>{calls.push({endpoint,payload});return {endpoint,payload}}
  const rules=[{name:'read_reference',allowed:[{id:'ref-one',version:'v1'},{id:'ref-two',version:'v2'}]},{name:'web_search',anyArguments:true as const,allowed:[]}]
- const ports:CapabilityManagementPorts={owner,conversation:async sessionId=>({ownerId:owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,skillAvailability:handler,skillSelection:handler,extensions:handler,roleGrants:async(endpoint,payload)=>endpoint==='role-tools/candidates'?{roleVersion:1,rules}:handler(endpoint,payload),groupGrants:handler,dataSources:handler,executionTools:handler,probe:handler,describe:async()=>null,admitText:groupMessageSecretGate(()=>['stored-private-value']),...overrides}
+ const state={scope:'SOC',version:1,employee:false,task:false,requested:null as string|null}
+ const conversation=overrides.conversation??(async(sessionId:string)=>({ownerId:owner,sessionId,status:'ready' as const})),readTaskPolicy=overrides.readTaskPolicy??(async()=>null)
+ const role:DigitalRole={id,ownerId:owner,kind:'employee',name:'分析员',version:1,state:'paused',scopes:['SOC'],duty:'核对',dataScope:'本域资料',executionScope:'只读',skills:[],knowledge:[],createdAt:'2026-11-08T00:00:00.000Z',updatedAt:'2026-11-08T00:00:00.000Z'}
+ const ports:CapabilityManagementPorts={owner,conversation:async sessionId=>({ownerId:owner,sessionId,status:'ready'}),readTaskPolicy,role:async roleId=>roleId===id?role:null,businessAuthorization:{owner,conversation,readTaskPolicy,isRoleConversation:async()=>state.employee,requestedRoleId:async()=>state.requested,isTaskConversation:async()=>state.task,binding:async()=>undefined,context:async sessionId=>({sessionId,scopeId:state.scope,roleId:null,version:state.version,locked:true}),scopes:async()=>[{scope:'SOC',title:'安全运营'},{scope:'AppSec',title:'应用安全'}]},skillAvailability:handler,skillSelection:handler,extensions:handler,roleGrants:async(endpoint,payload)=>endpoint==='role-tools/candidates'?{roleVersion:1,rules}:handler(endpoint,payload),groupGrants:handler,dataSources:handler,executionTools:handler,probe:handler,describe:async()=>null,admitText:groupMessageSecretGate(()=>['stored-private-value']),...overrides}
  const dispose=registerCapabilityManagementTools(ctx,ports)
  const call=(name:string,args:Record<string,unknown>={},callId='call',signal:AbortSignal=AbortSignal.timeout(5000))=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(callId),signal})
- return {ctx,agent,ports,calls,rules,dispose,call}
+ return {ctx,agent,ports,calls,rules,dispose,call,state,role}
 }
 
 test('固定能力配置入口复用真实端点，不注册任意RPC、密钥或命令入口',async t=>{
@@ -182,4 +185,50 @@ test('群知识授权工具接受明确的全局资料固定引用，仍仅透�
  assert.equal(result.isError,false);assert.equal(e.calls.at(-1)?.endpoint,'groups/agent-grants/change')
  assert.deepEqual(e.calls.at(-1)?.payload.resources,input.resources)
  assert.equal('ownerId' in e.calls.at(-1)!.payload,false)
+})
+
+test('员工授权读写只在目标业务的平台会话开放，跨域、共用、分身与员工预约均不能借用本人权限',async t=>{
+ for(const mode of ['general','other-scope','shared','twin','employee','orphan','task']){
+  const f=await setup();t.after(()=>f.ctx.fiber.dispose())
+  if(mode==='general')f.state.scope='general'
+  if(mode==='other-scope')f.role.scopes=['AppSec']
+  if(mode==='shared')f.role.scopes=['SOC','AppSec']
+  if(mode==='twin')f.role.kind='twin'
+  if(mode==='employee')f.state.employee=true
+  if(mode==='orphan')f.state.requested=id
+  if(mode==='task')f.state.task=true
+  let reached=0;f.ports.roleGrants=async()=>{reached++;return {}}
+  for(const name of ['teloa_role_tools_get','teloa_role_tools_candidates','teloa_role_tools_change']){
+   const result=await f.call(name,{roleId:id,...(name.endsWith('change')?{expectedRoleVersion:1,action:'revoke',expectedCandidatesDigest:hash,selections:[]}:{})})
+   assert.equal(result.isError,true,mode+':'+name)
+  }
+  assert.equal(reached,0,mode)
+ }
+})
+
+test('候选或描述等待中业务、员工范围变化不能返回旧结果，提交检查拒绝过期授权',async t=>{
+ for(const mode of ['candidate','description','commit']){
+  const f=await setup();t.after(()=>f.ctx.fiber.dispose())
+  const roleGrants=f.ports.roleGrants
+  if(mode==='description')f.ports.describe=async()=>{f.role.scopes=['AppSec'];return null}
+  else f.ports.roleGrants=async(endpoint,payload,signal,guard)=>{
+   const result=await roleGrants(endpoint,payload,signal)
+   f.state.version++
+   if(mode==='commit')await guard?.(f.role)
+   return result
+  }
+  const result=await f.call(mode==='commit'?'teloa_role_tools_change':'teloa_role_tools_candidates',{roleId:id,...(mode==='commit'?{expectedRoleVersion:1,action:'revoke',expectedCandidatesDigest:hash,selections:[]}:{})})
+  assert.equal(result.isError,true,mode)
+  assert.ok(!JSON.stringify(result).includes('ref-one'),mode)
+ }
+})
+
+test('员工授权审批期间改变业务修订或目标归属后不调用正式保存端点',async t=>{
+ for(const mode of ['scope','target']){
+  const f=await setup();t.after(()=>f.ctx.fiber.dispose())
+  f.ctx.on('tools/pre-execute',async()=>({kind:'ask',reason:'审批等待'}))
+  f.ctx.provide('approval',{request:async()=>{if(mode==='scope')f.state.version++;else f.role.scopes=['AppSec'];return 'allowed-once'}})
+  assert.equal((await f.call('teloa_role_tools_change',{roleId:id,expectedRoleVersion:1,action:'revoke',expectedCandidatesDigest:hash,selections:[]})).isError,true)
+  assert.equal(f.calls.length,0)
+ }
 })

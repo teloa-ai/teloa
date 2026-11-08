@@ -50,3 +50,25 @@ test('持久规则与原请求不一致时恢复明确报错',async()=>{
  await pool.query("update teloa_role_tool_grants set rules=$2 where role_id=$1",[role.id,JSON.stringify([{name:'read_reference',allowed:[{id:'different'}]}])])
  await assert.rejects(service.change(owner,command),{code:'teloa/storage-corrupt'})
 })
+
+test('提交复核失败回滚授权和员工版本，授权回执与目录读取同样必须复核',async()=>{
+ const f=await fixture(),roles=new RoleService(pool,identity),original=await roles.get(f.owner,f.role.id)
+ let deny=true,checked=0
+ const guarded=new RoleToolGrantService(pool,identity.now,async()=>{},async role=>{
+  checked++;assert.equal(role.id,f.role.id);assert.equal(role.ownerId,f.owner)
+  if(deny)throw Object.assign(Error('会话业务已变化'),{code:'teloa/forbidden'})
+ })
+ await assert.rejects(guarded.get(f.owner,{roleId:f.role.id}),{code:'teloa/forbidden'})
+ await assert.rejects(guarded.change(f.owner,f.command),{code:'teloa/forbidden'})
+ assert.deepEqual(await roles.get(f.owner,f.role.id),original)
+ assert.equal((await pool.query('select count(*)::int n from teloa_role_tool_grants where role_id=$1',[f.role.id])).rows[0].n,0)
+ deny=false;const saved=await guarded.change(f.owner,f.command)
+ const beforeRevoke=await roles.get(f.owner,f.role.id)
+ deny=true
+ await assert.rejects(guarded.change(f.owner,{roleId:f.role.id,expectedRoleVersion:2,action:'revoke',rules:[]}),{code:'teloa/forbidden'})
+ assert.deepEqual(await roles.get(f.owner,f.role.id),beforeRevoke)
+ assert.deepEqual((await f.service.get(f.owner,{roleId:f.role.id})).grant,saved)
+ await assert.rejects(guarded.change(f.owner,f.command),{code:'teloa/forbidden'})
+ deny=false;assert.deepEqual(await guarded.change(f.owner,f.command),saved)
+ assert.equal(checked,6)
+})

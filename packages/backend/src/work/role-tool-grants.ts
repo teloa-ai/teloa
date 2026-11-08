@@ -23,7 +23,8 @@ export function readRoleToolGrant(row:Record<string,unknown>):RoleToolGrant{
 /** validate 由宿主能力目录提供，不能按客户端自报的工具风险放行。 */
 export class RoleToolGrantService{
  readonly pool:Pool;readonly now:()=>string;readonly validate:(db:PoolClient,owner:string,role:DigitalRole,rules:TaskToolArgumentRule[])=>Promise<void>
- constructor(pool:Pool,now:()=>string,validate:(db:PoolClient,owner:string,role:DigitalRole,rules:TaskToolArgumentRule[])=>Promise<void>){this.pool=pool;this.now=now;this.validate=validate}
+ readonly beforeCommit:((role:DigitalRole)=>Promise<void>)|undefined
+ constructor(pool:Pool,now:()=>string,validate:(db:PoolClient,owner:string,role:DigitalRole,rules:TaskToolArgumentRule[])=>Promise<void>,beforeCommit?:(role:DigitalRole)=>Promise<void>){this.pool=pool;this.now=now;this.validate=validate;this.beforeCommit=beforeCommit}
  async get(owner:string,input:unknown):Promise<{roleVersion:number;grant:RoleToolGrant|null}>{
   if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要本人身份。')
   const row=taskInput(input,['roleId']);if(!uuid(row.roleId))throw new WorkError('teloa/invalid-input','员工身份不正确。')
@@ -35,7 +36,7 @@ export class RoleToolGrantService{
    const role=readStoredRole(found.rows[0]),rows=await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])
    const grant=rows.rows[0]?readRoleToolGrant(rows.rows[0]):null
    if(grant&&grant.roleVersion>role.version)throw new WorkError('teloa/storage-corrupt','授权版本高于员工版本。')
-   await db.query('commit');return {roleVersion:role.version,grant}
+   await this.beforeCommit?.(role);await db.query('commit');return {roleVersion:role.version,grant}
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async change(owner:string,input:unknown):Promise<RoleToolGrant>{
@@ -55,7 +56,7 @@ export class RoleToolGrantService{
    if(prior.rows[0]){
     if(!prior.rows[0].same_request)throw new WorkError('teloa/version-conflict','原员工版本已保存不同授权。')
     const receipt=readRoleToolGrant(prior.rows[0]);if(receipt.roleVersion>role.version)throw new WorkError('teloa/storage-corrupt','授权版本高于员工版本。')
-    await db.query('commit');return receipt
+    await this.beforeCommit?.(role);await db.query('commit');return receipt
    }
    if(role.version!==row.expectedRoleVersion)throw new WorkError('teloa/version-conflict','员工已变化，请重新读取。')
    if(role.kind==='twin'){
@@ -71,7 +72,7 @@ export class RoleToolGrantService{
    // 保存与撤销都把岗位版本 +1，群授权因此整体判 `invalidated`（与改岗位定义、恢复在岗同一根因）。
    // 撤销这一支在岗时也能调：不续签的话，本人在岗位详情里撤一次工具授权，就停掉了他在所有群的直接回应。
    await renewRoleGrants(db,owner,readStoredRole(bumped.rows[0]),now)
-   const result=readRoleToolGrant(saved.rows[0]);invalidateRoleWorkEligibility(owner,role.id);admission?.assertCurrent();await db.query('commit');return result
+   const result=readRoleToolGrant(saved.rows[0]);await this.beforeCommit?.(readStoredRole(bumped.rows[0]));invalidateRoleWorkEligibility(owner,role.id);admission?.assertCurrent();await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
 }
