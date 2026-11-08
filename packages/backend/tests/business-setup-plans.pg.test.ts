@@ -185,8 +185,8 @@ test('字段子集与现有员工职责同事务采用；员工写失败回滚�
  const current=await history.current(f.actor,{scope:f.draft.scope})
  assert.equal(current.matchesCurrent,true);assert.equal(current.revision?.version,before.revision!.version+1)
  assert.equal(current.revision?.change.kind,'business-setup');assert.equal(current.revision?.change.requestId,input.requestId)
- const snapshot=current.revision!.snapshot;assert.equal(snapshot.businessConfiguration?.version,2);assert.equal(snapshot.format,'teloa.team-configuration/v4')
- if(snapshot.format==='teloa.team-configuration/v4'){assert.equal(snapshot.employees.find(item=>item.roleId===role.id)?.definition.duty,'核对并负责上线检查');assert.deepEqual(snapshot.knowledge,{resources:[],packages:[],employees:[]});assert.deepEqual(snapshot.applications,{connections:[],employees:[]})}
+ const snapshot=current.revision!.snapshot;assert.equal(snapshot.businessConfiguration?.version,2);assert.equal(snapshot.format,'teloa.team-configuration/v5')
+ if(snapshot.format==='teloa.team-configuration/v5'){assert.equal(snapshot.employees.find(item=>item.roleId===role.id)?.definition.duty,'核对并负责上线检查');assert.deepEqual(snapshot.knowledge,{resources:[],packages:[],employees:[]});assert.deepEqual(snapshot.applications,{connections:[],employees:[]});assert.deepEqual(snapshot.packageInstances,[])}
 })
 test('无有效变更的采用在首写前拒绝并给同请求同revision预览；全拒绝与仅新增资源分开',async()=>{
  const f=await fixture(false),first=await f.setup.preview(f.actor,{draftId:f.draft.id,expectedRevision:f.plan.revision,rejected:[]})

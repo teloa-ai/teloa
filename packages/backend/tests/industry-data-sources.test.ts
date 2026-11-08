@@ -143,8 +143,8 @@ test('固定来源漂移后目录投影为待授权并保留绑定，写路径�
  await assert.rejects(service.authorize(owner,{requestId:randomUUID(),instanceId:created.id,expectedRevision:projected.revision},new AbortController().signal),{code:'teloa/source-unavailable'})
  const stored=(await pool.query('select state,revision,binding from teloa_industry_data_source_instances where id=$1',[created.id])).rows[0]
  assert.equal(stored.state,'active');assert.equal(stored.revision,2);assert.deepEqual(stored.binding,active.binding)
- // 登记的幂等键按既有语义在事务内写入（只把新 requestId 指向既有实例，不改实例状态）；授权回执一条都不能落。
- assert.equal((await pool.query('select count(*)::int count from teloa_industry_data_source_create_requests where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0].count,1)
+ // 固定来源在提交前复核；失败登记不能留下已完成回执或组合修订，原有实例保持不变。
+ assert.equal((await pool.query('select count(*)::int count from teloa_industry_data_source_create_requests where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0].count,0)
  assert.equal((await pool.query('select count(*)::int count from teloa_industry_data_source_authorize_requests where owner_id=$1',[owner])).rows[0].count,1)
 })
 

@@ -4,6 +4,7 @@ import {WorkError,type IndustryDataSourceDefinition} from '@teloa/contract'
 import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,type IndustryInstanceManagement,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
 import type {IndustryDataSourceSource,IndustryDataSourceSourceSnapshot} from './industry-data-source-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
+import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
 
 export type IndustryDataSourceBinding={sourceId:string;scopes:string[];definitionHash:string;probedAt:string}
 /** `drift` 只出现在读路径投影上：固定来源已变化时状态回落为初始态，已冻结的绑定仍保留供核对。 */
@@ -58,6 +59,7 @@ export async function initializeIndustryDataSources(pool:Pool):Promise<void>{
   alter table teloa_industry_data_source_authorize_requests drop constraint if exists teloa_industry_data_source_authorize_requests_result_revision_check;
   alter table teloa_industry_data_source_authorize_requests add constraint teloa_industry_data_source_authorize_requests_result_revision_check check(result_revision>=2);
  `)
+ await initializeTeamConfigurationRevisions(pool)
 }
 
 export class IndustryDataSourceService{

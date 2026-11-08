@@ -4,6 +4,7 @@ import {WorkError} from '@teloa/contract'
 import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,type IndustryInstanceManagement,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
 import type {IndustryExecutionToolSource,IndustryExecutionToolSourceSnapshot} from './industry-execution-tool-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
+import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
 
 export type IndustryExecutionToolBinding={adapterId:'security-action-http';tools:['security.endpoint.isolate'];definitionHash:string}
 /** `drift` 只出现在读路径投影上：固定来源已变化时状态回落为初始态，已冻结的绑定仍保留供核对。 */
@@ -52,6 +53,7 @@ export async function initializeIndustryExecutionTools(pool:Pool):Promise<void>{
    owner_id text not null,request_id uuid not null,request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),instance_id uuid not null references teloa_industry_execution_tool_instances(id),result_revision integer not null check(result_revision>=2),primary key(owner_id,request_id)
   );
  `)
+ await initializeTeamConfigurationRevisions(pool)
 }
 
 export class IndustryExecutionToolService{

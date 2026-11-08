@@ -4,6 +4,7 @@ import {WorkError,mcpToolFullName,type IndustryMcpConnectionDefinition} from '@t
 import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,type IndustryInstanceManagement,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
 import type {IndustryMcpConnectionSource,IndustryMcpConnectionSourceSnapshot} from './industry-mcp-connection-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
+import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
 import {readIndustryRoleDeclarations} from './industry-roles.ts'
 
 export type IndustryMcpConnectionBinding={serverName:string;tools:{raw:string;fullName:string}[];definitionHash:string;observedAt:string}
@@ -55,6 +56,7 @@ export async function initializeIndustryMcpConnections(pool:Pool):Promise<void>{
    owner_id text not null,request_id uuid not null,request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),instance_id uuid not null references teloa_industry_mcp_instances(id),result_revision integer not null check(result_revision>=2),primary key(owner_id,request_id)
   );
  `)
+ await initializeTeamConfigurationRevisions(pool)
 }
 
 export class IndustryMcpConnectionService{

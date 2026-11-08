@@ -5,6 +5,7 @@ import {createIndustryInstanceKit,industryDetachedState,type IndustryInstanceKit
 import type {PluginInstallation} from '../market/plugin-installations.ts'
 import type {IndustryPluginSource,IndustryPluginSourceSnapshot} from './industry-plugin-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
+import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
 
 export type IndustryPluginState='needs_install'|'installing'|'pending-enable'|'active'|'restart-required'|'failed'|'detached'
 /** `drift` 只出现在读路径投影上：固定来源已变化时状态回落为初始态，绑定与安装身份仍保留供核对。 */
@@ -56,6 +57,7 @@ export async function initializeIndustryPlugins(pool:Pool):Promise<void>{
    owner_id text not null,request_id uuid not null,request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),instance_id uuid not null references teloa_industry_plugin_instances(id),result_revision integer not null check(result_revision>=2),primary key(owner_id,request_id)
   );
  `)
+ await initializeTeamConfigurationRevisions(pool)
 }
 
 export class IndustryPluginService{

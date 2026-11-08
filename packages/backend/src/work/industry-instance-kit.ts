@@ -1,7 +1,9 @@
-import {createHash} from 'node:crypto'
+import {industryInstanceMapping as mapping} from './industry-instance-identity.ts'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,isRecord,isBusinessScopeKey} from '@teloa/contract'
 import type {IndustryLoadItem,IndustryLoadRecord,IndustryLoadResourceKind,IndustryLoadService} from './industry-loads.ts'
+import {beginTeamConfigurationChangeForLoads,finishTeamConfigurationChange} from './team-configuration-revisions.ts'
+import {teamConfigurationInstanceTables} from './team-configuration-package-instances.ts'
 
 /** 行业资源实例的冻结映射身份：四类实例表共用同一组冻结列，映射指纹只由这些列决定。 */
 export type IndustryInstanceIdentity={id:string;ownerId:string;loadId:string;itemInstanceId:string;itemLocalId:string;contentId:string;contentHash:string;itemVersion:string;scope:string}
@@ -26,7 +28,6 @@ const positive=(value:unknown):value is number=>Number.isSafeInteger(value)&&Num
 const stamp=(value:unknown,corrupt:()=>WorkError):string=>{if(!(value instanceof Date)||!Number.isFinite(value.getTime()))throw corrupt();return value.toISOString()}
 const exact=(value:unknown,keys:readonly string[],invalid:()=>WorkError):Record<string,unknown>=>{if(!isRecord(value)||Object.keys(value).some(key=>!keys.includes(key)))throw invalid();return value}
 const same=(left:unknown,right:unknown)=>JSON.stringify(left)===JSON.stringify(right)
-const mapping=(value:IndustryInstanceIdentity)=>createHash('sha256').update(JSON.stringify([value.id.toLowerCase(),value.ownerId,value.loadId.toLowerCase(),value.itemInstanceId.toLowerCase(),value.itemLocalId,value.contentId.toLowerCase(),value.contentHash,value.itemVersion,value.scope])).digest('hex')
 
 /** 四个行业资源实例服务共用的谓词与指纹，任何一处调整都同时影响四张实例表的读取核验。 */
 export const industryPredicates={uuid,hash,stableId,semver,positive,stamp,exact,same,mapping}
@@ -136,6 +137,7 @@ export type IndustryAdvanceContext={ownerId:string;requestId:string;instanceId:s
  */
 export function createIndustryInstanceKit<TStored extends IndustryInstanceStored,TInstance extends IndustryInstanceBase,TSnapshot>(spec:IndustryInstanceSpec<TStored,TInstance,TSnapshot>,ports:IndustryInstancePorts<TSnapshot>){
  const {pool,identity,loads,source}=ports,{invalid,corrupt}=spec
+ const recordsConfiguration=teamConfigurationInstanceTables.some(value=>value.table===spec.table)
  const versionConflict=()=>new WorkError('teloa/version-conflict',spec.messages.versionConflict)
  const now=():string=>{const value=identity.now();if(!Number.isFinite(Date.parse(value)))throw invalid();return value}
 
@@ -229,7 +231,9 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   const initialState=extra.state===undefined?spec.initialState:String(extra.state),rest=Object.entries(extra).filter(([key])=>key!=='state')
   const client=await pool.connect();let instanceId:string
   try{
-   await client.query('begin');await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([spec.lockPrefix+'-request',ownerId,requestId])]);await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([spec.lockPrefix+'-item',ownerId,loadId,itemInstanceId])])
+   await client.query('begin')
+   const changes=recordsConfiguration?await beginTeamConfigurationChangeForLoads(client,ownerId,[loadId]):[]
+   await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([spec.lockPrefix+'-request',ownerId,requestId])]);await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([spec.lockPrefix+'-item',ownerId,loadId,itemInstanceId])])
    const found=(await client.query(requests,[ownerId,requestId,spelled])).rows[0]
    if(found){if(!found.same_request)throw new WorkError('teloa/conflict',spec.messages.conflictCreate);if(!uuid(found.instance_id))throw corrupt();instanceId=found.instance_id}
    else{
@@ -246,7 +250,9 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
     }
     await client.query(`insert into ${spec.createRequests}(owner_id,request_id,request_spec,instance_id) values($1,$2,$3,$4)`,[ownerId,requestId,JSON.stringify(request),instanceId])
    }
-   if(management){const current=await row(ownerId,instanceId,client,management);await verifyFresh(client,current);await assertIndustryInstanceManagement(management,current.scope)}
+   const current=await row(ownerId,instanceId,client,management);await verifyFresh(client,current)
+   await finishTeamConfigurationChange(client,changes,{kind:'package-instance-create',requestId},now())
+   await assertIndustryInstanceManagement(management,current.scope)
    await client.query('commit')
   }catch(error){await client.query('rollback').catch(()=>{});throw error}finally{client.release()}
   const projected=await readProjectedStrict(ownerId,instanceId,management)
@@ -270,11 +276,12 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   const initial=receipt((await pool.query(requests,[ownerId,requestId,spelled])).rows[0])
   if(initial){if(initial.instanceId.toLowerCase()!==instanceId)throw corrupt();const found=await readProjectedStrict(ownerId,instanceId,management);if(!spec.advanced(found.state)||found.revision!==initial.revision)throw corrupt();return found}
   signal?.throwIfAborted()
-  const previewDb=await pool.connect();let preview:TPreview
+  const previewDb=await pool.connect();let preview:TPreview,loadId:string
   try{
    await previewDb.query('begin isolation level repeatable read')
    // 来源核验先于乐观锁：来源已漂移的实例即便被投影成初始态展示，也只能得到「来源已变化」而不是「刷新后重试」。
    const current=await row(ownerId,instanceId,previewDb,management);await verifyFresh(previewDb,current)
+   loadId=current.loadId
    if(current.state!==spec.initialState||current.revision!==expectedRevision)throw versionConflict()
    preview=await hooks.preview(previewDb,current,context);await assertIndustryInstanceManagement(management,current.scope);await previewDb.query('commit')
   }catch(error){await previewDb.query('rollback').catch(()=>{});throw error}finally{previewDb.release()}
@@ -283,7 +290,9 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   await assertIndustryInstanceManagement(management)
   const db=await pool.connect();let projected:TInstance
   try{
-   await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([`${spec.lockPrefix}-${spec.advanceName}-request`,ownerId,requestId])]);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([`${spec.lockPrefix}-${spec.advanceName}-instance`,ownerId,instanceId])])
+   await db.query('begin')
+   const changes=recordsConfiguration?await beginTeamConfigurationChangeForLoads(db,ownerId,[loadId]):[]
+   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([`${spec.lockPrefix}-${spec.advanceName}-request`,ownerId,requestId])]);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([`${spec.lockPrefix}-${spec.advanceName}-instance`,ownerId,instanceId])])
    const restored=receipt((await db.query(requests,[ownerId,requestId,spelled])).rows[0])
    if(restored){if(restored.instanceId.toLowerCase()!==instanceId)throw corrupt();const current=await projectStrict(db,await row(ownerId,instanceId,db,management));if(!spec.advanced(current.state)||current.revision!==restored.revision)throw corrupt();projected=current}
    else{
@@ -294,6 +303,7 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
     const value=await projectStrict(db,stored(saved))
     await db.query(`insert into ${spec.advanceRequests}(owner_id,request_id,request_spec,instance_id,result_revision) values($1,$2,$3,$4,$5)`,[ownerId,requestId,JSON.stringify(request),instanceId,value.revision]);projected=value
    }
+   await finishTeamConfigurationChange(db,changes,{kind:'package-instance-adoption',requestId},now())
    await assertIndustryInstanceManagement(management,projected.scope)
    await db.query('commit')
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}

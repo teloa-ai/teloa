@@ -1,0 +1,135 @@
+import test,{before,after} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID,createHash} from 'node:crypto'
+import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
+import type {TeamConfigurationRevision,MarketPluginInstallPreview} from '@teloa/contract'
+import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
+import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
+import {MarketContentStore} from '../src/market/content-store.ts'
+import {MarketLibraryService} from '../src/market/library.ts'
+import {ApplicationAccessService} from '../src/work/application-access.ts'
+import {RoleService} from '../src/work/roles.ts'
+import {applicationPackage} from './fixtures/application-package.ts'
+import {testRoleResponsibility} from './role-test-fixture.ts'
+import {IndustryLoadService} from '../src/work/industry-loads.ts'
+import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
+import {IndustryDataSourceService} from '../src/work/industry-data-sources.ts'
+import {IndustryDataSourceSource} from '../src/work/industry-data-source-source.ts'
+import {IndustryMcpConnectionService} from '../src/work/industry-mcp-connections.ts'
+import {IndustryMcpConnectionSource} from '../src/work/industry-mcp-connection-source.ts'
+import {IndustryExecutionToolService} from '../src/work/industry-execution-tools.ts'
+import {IndustryExecutionToolSource} from '../src/work/industry-execution-tool-source.ts'
+import {IndustryPluginService} from '../src/work/industry-plugins.ts'
+import {IndustryPluginSource} from '../src/work/industry-plugin-source.ts'
+import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
+import {lockBusinessConfiguration} from '../src/work/business-configuration-lock.ts'
+import {createTeamConfigurationHandler} from '../../harness-dsh/src/team-configuration.ts'
+import {createTeamConfigurationApi} from '../../client/ui-workbench/src/client/team-configuration-api.ts'
+
+let pool:Pool,container:StartedPostgreSqlContainer
+const identity={id:randomUUID,now:()=>new Date().toISOString()},kinds=['data-source','mcp','execution-tool','plugin'] as const,sha=(text:string)=>createHash('sha256').update(text).digest('hex')
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:8});await initializeTeloaDatabase(pool)},{timeout:120000})
+after(async()=>{await pool?.end();await stopTestContainer(container)})
+function instances(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v5');if(revision.snapshot.format!=='teloa.team-configuration/v5')throw Error('missing instances');return revision.snapshot.packageInstances}
+async function fixture(){
+ const owner=randomUUID(),market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),history=new TeamConfigurationRevisionService(pool),actor={ownerId:owner,scopeIds:['SOC']}
+ const definitions={
+  'data-source':{format:'teloa.data-source/v1',sourceId:'security-alert-http',scopes:['SOC']},
+  mcp:{format:'teloa.mcp-connection/v1',serverName:'logs',tools:['search']},
+  'execution-tool':{format:'teloa.execution-tool/v1',adapterId:'security-action-http',tools:['security.endpoint.isolate']},
+  plugin:{format:'teloa.plugin/v1',registry:'npm' as const,packageName:'example-plugin',version:'1.0.0'},
+ }
+ const importPack=async(version='1.0.0',suffix='')=>{
+  const resources=kinds.map(kind=>({id:kind,kind,title:kind,version,required:false,source:{kind:'local',path:kind+'.json'}})),manifest={format:'teloa.business-package/v2',id:'instance-config',title:'实例配置',version,scope:'SOC',domain:'SOC',description:'组合验收'+suffix,resources,relations:[],entrypoints:[]}
+  const files=[{path:'teloa.json',bytes:new TextEncoder().encode(JSON.stringify(manifest))},...kinds.map(kind=>({path:kind+'.json',bytes:new TextEncoder().encode(JSON.stringify({...definitions[kind],...(kind==='data-source'&&suffix?{sourceNoun:suffix}:{})}))}))]
+  return (await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'实例配置验收'},manifestPath:'teloa.json',files,references:[]})).content
+ }
+ const content=await importPack(),load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'new',spaceId:randomUUID(),name:'安全运营'}}),probe={calls:0,after:undefined as (()=>Promise<void>)|undefined}
+ const data=new IndustryDataSourceService(pool,identity,loads,new IndustryDataSourceSource(market,loads),{ready:async()=>{probe.calls++;await probe.after?.();return {ready:true,probedAt:identity.now()}}}),mcp=new IndustryMcpConnectionService(pool,identity,loads,new IndustryMcpConnectionSource(market,loads),{ready:async()=>({ready:true,observedAt:identity.now()})}),tool=new IndustryExecutionToolService(pool,identity,loads,new IndustryExecutionToolSource(market,loads),{ready:async()=>({ready:true})})
+ const preview:MarketPluginInstallPreview={schema:'teloa.market-plugin-install-preview/v1',source:{registry:'npm',packageName:'example-plugin',version:'1.0.0'},trust:{status:'verified',publisher:'Teloa Labs',integrity:'sha512-QWxhZGRpbjpjpbnRlZ3JpdHk='},bundleHash:sha('bundle'),permissionSummary:{permissions:[{id:'workspace.read',description:'读取工作空间',required:true}]}}
+ const installation={id:randomUUID(),ownerId:owner,preview,state:'installed-pending-enable' as const,attempt:1,createdAt:identity.now(),updatedAt:identity.now()},plugin=new IndustryPluginService(pool,identity,loads,new IndustryPluginSource(market,loads),{find:async()=>null,preview:async()=>preview,install:async()=>installation,reconcile:async()=>({...installation,state:'installed-active'})})
+ const services={'data-source':data,mcp,'execution-tool':tool,plugin},create=(kind:typeof kinds[number])=>services[kind].instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.kind===kind)!.instanceId}),current=()=>history.current(actor,{scope:'SOC'})
+ return {owner,actor,market,loads,history,load,content,importPack,probe,data,mcp,tool,plugin,services,create,current,preview,installation}
+}
+test('四类实例登记和实际采用均在团队修订中，运行状态和探测时间不进入可恢复配置',async()=>{
+ const f=await fixture(),initial=await f.current();assert.deepEqual(instances(initial.revision!),[])
+ const created=await Promise.all(kinds.map(kind=>f.create(kind))),registered=await f.current();assert.equal(registered.revision!.version,initial.revision!.version+4);assert.equal(instances(registered.revision!).length,4)
+ const input=(kind:typeof kinds[number])=>({requestId:randomUUID(),instanceId:created[kinds.indexOf(kind)]!.id,expectedRevision:1})
+ const dataInput=input('data-source'),data=await f.data.authorize(f.owner,dataInput,new AbortController().signal)
+ await f.mcp.connect(f.owner,input('mcp'),new AbortController().signal);await f.tool.authorize(f.owner,input('execution-tool'),new AbortController().signal);const plugin=await f.plugin.install(f.owner,{...input('plugin'),preview:f.preview})
+ const adopted=await f.current();assert.equal(adopted.revision!.version,registered.revision!.version+4);assert.equal(adopted.matchesCurrent,true)
+ const selected=instances(adopted.revision!),source=selected.find(row=>row.kind==='data-source')!;assert.equal(source.kind,'data-source');if(source.kind==='data-source'){assert.equal(source.binding!.sourceId,data.binding!.sourceId);assert.equal(source.binding!.definitionHash,data.binding!.definitionHash)}
+ const extension=selected.find(row=>row.kind==='plugin')!;assert.equal(extension.installationId,f.installation.id)
+ const encoded=JSON.stringify(selected);for(const excluded of ['probedAt','observedAt','state','revision','credentials','permissions'])assert.ok(!encoded.includes('"'+excluded+'"'))
+ await f.data.authorize(f.owner,dataInput,new AbortController().signal);assert.equal(f.probe.calls,1)
+ await f.plugin.reconcile(f.owner,{instanceId:plugin.id});assert.deepEqual(await f.current(),adopted,'扩展启用投影不改变已采用配置')
+ const api=createTeamConfigurationApi(createTeamConfigurationHandler(f.owner,async()=>f.actor.scopeIds,async()=>f.history),f.owner);assert.equal((await api.history('SOC')).items[0]!.packageInstances,4);assert.deepEqual(await api.get('SOC',adopted.revision!.version),adopted.revision)
+ await pool.query('delete from teloa_industry_data_source_create_requests where instance_id=$1',[data.id]);await pool.query('delete from teloa_industry_data_source_authorize_requests where instance_id=$1',[data.id])
+ await assert.rejects(pool.query('delete from teloa_industry_data_source_instances where id=$1',[data.id]),{code:'23503',constraint:'teloa_team_configuration_data_source_refs_instance'})
+ await assert.rejects(pool.query('delete from teloa_team_configuration_data_source_refs where owner_id=$1',[f.owner]),/immutable/)
+})
+test('新组合同时保留员工应用层与包内实例层，各自变更不会丢失另一层的历史引用',async()=>{
+ const f=await fixture(),created=await f.create('data-source'),pack=applicationPackage({skill:false}),definition={...pack.definition,authentication:{kind:'none'}}
+ pack.files.find(file=>file.path==='app.json')!.bytes=new TextEncoder().encode(JSON.stringify(definition))
+ const {content}=await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'应用组合验收'},manifestPath:'teloa.json',files:pack.files,references:[]}),library=new MarketLibraryService(pool,f.market,identity)
+ const entry=(await library.install(f.owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
+ const app=new ApplicationAccessService(pool,f.market,{put:async()=>{throw Error('不应写密钥')},read:async()=>{throw Error('不应读密钥')}},identity),connection=await app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'无需认证的公开日志',environment:'测试',baseUrl:'https://logs.example.com',network:'public',state:'active'})
+ const role=await new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'公开日志核对',kind:'employee',scopes:['SOC'],duty:'核对',dataScope:'明确资料',executionScope:'明确操作',skills:[],knowledge:[],responsibility:testRoleResponsibility}},{state:'paused'})
+ await app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:null,state:'active'})
+ const selected=await f.current();assert.equal(instances(selected.revision!)[0]!.instanceId,created.id)
+ await f.data.authorize(f.owner,{requestId:randomUUID(),instanceId:created.id,expectedRevision:1},new AbortController().signal)
+ const current=await f.current();assert.equal(current.matchesCurrent,true);assert.equal(current.revision!.version,selected.revision!.version+1)
+ const snapshot=current.revision!.snapshot;if(snapshot.format!=='teloa.team-configuration/v5')throw Error('missing combined configuration')
+ assert.equal(snapshot.applications.connections[0]!.id,connection.id);assert.equal(snapshot.applications.employees[0]!.roleId,role.id)
+ assert.deepEqual((await pool.query('select connection_id from teloa_team_configuration_connection_refs where owner_id=$1 and scope=$2 and version=$3',[f.owner,'SOC',current.revision!.version])).rows,[{connection_id:connection.id}])
+ assert.deepEqual((await pool.query('select instance_id from teloa_team_configuration_data_source_refs where owner_id=$1 and scope=$2 and version=$3',[f.owner,'SOC',current.revision!.version])).rows,[{instance_id:created.id}])
+ assert.deepEqual(await f.history.get(f.actor,{scope:'SOC',version:selected.revision!.version}),selected.revision)
+})
+test('实例采用记账失败或提交前失去管理权时，绑定、回执和历史一起回滚',async()=>{
+ const f=await fixture(),created=await f.create('data-source'),before=await f.current(),input={requestId:randomUUID(),instanceId:created.id,expectedRevision:1}
+ await pool.query(`create function reject_instance_revision() returns trigger language plpgsql as $$ begin if new.owner_id='${f.owner}' and new.change->>'kind'='package-instance-adoption' then raise exception 'injected instance revision failure'; end if;return new;end $$;create trigger reject_instance_revision before insert on teloa_team_configuration_revisions for each row execute function reject_instance_revision()`)
+ try{await assert.rejects(f.data.authorize(f.owner,input,new AbortController().signal),/injected instance revision failure/)}finally{await pool.query('drop trigger reject_instance_revision on teloa_team_configuration_revisions;drop function reject_instance_revision()')}
+ assert.deepEqual(await f.current(),before);assert.deepEqual(await f.data.get(f.owner,{instanceId:created.id}),created);assert.equal((await pool.query('select count(*)::int n from teloa_industry_data_source_authorize_requests where owner_id=$1',[f.owner])).rows[0].n,0)
+ let valid=true;f.probe.after=async()=>{valid=false}
+ await assert.rejects(f.data.authorize(f.owner,input,new AbortController().signal,{scope:'SOC',assertCurrent:async()=>{if(!valid)throw Error('management revoked')}}),/management revoked/)
+ assert.deepEqual(await f.current(),before);f.probe.after=undefined
+ await f.data.authorize(f.owner,input,new AbortController().signal);assert.equal((await f.current()).revision!.version,before.revision!.version+1)
+})
+test('真实实例及历史写入后失去业务权限，最终提交复核同时撤回全部本地变化',async()=>{
+ const f=await fixture(),created=await f.create('data-source'),before=await f.current(),input={requestId:randomUUID(),instanceId:created.id,expectedRevision:1};let valid=true,reached=false
+ const servicePool=new Proxy(pool,{get(target,key){if(key==='connect')return async()=>{const client=await target.connect();return new Proxy(client,{get(db,property){if(property==='query')return async(...args:unknown[])=>{const result=await Reflect.apply(db.query,db,args);if(String(args[0]).startsWith('insert into teloa_team_configuration_revisions')){reached=true;valid=false}return result};const value=Reflect.get(db,property);return typeof value==='function'?value.bind(db):value}})};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})
+ const service=new IndustryDataSourceService(servicePool,identity,f.loads,new IndustryDataSourceSource(f.market,f.loads),{ready:async()=>({ready:true,probedAt:identity.now()})}),management={scope:'SOC',assertCurrent:async()=>{if(!valid)throw Error('management revoked at commit')}}
+ await assert.rejects(service.authorize(f.owner,input,new AbortController().signal,management),/management revoked at commit/);assert.equal(reached,true)
+ assert.deepEqual(await f.current(),before);assert.deepEqual(await f.data.get(f.owner,{instanceId:created.id}),created);assert.equal((await pool.query('select count(*)::int n from teloa_industry_data_source_authorize_requests where owner_id=$1',[f.owner])).rows[0].n,0)
+ await f.data.authorize(f.owner,input,new AbortController().signal);assert.equal((await f.current()).revision!.version,before.revision!.version+1)
+})
+test('当前实例固定来源损坏不能形成新配置；旧历史及其他本人的组合继续可读',async()=>{
+ const f=await fixture(),created=await f.create('data-source');await f.data.authorize(f.owner,{requestId:randomUUID(),instanceId:created.id,expectedRevision:1},new AbortController().signal)
+ const before=(await f.current()).revision!,other=await fixture(),otherBefore=await other.current()
+ await pool.query('update teloa_industry_data_source_instances set content_hash=$2 where id=$1',[created.id,'0'.repeat(64)])
+ await assert.rejects(f.current(),{code:'teloa/storage-corrupt'});assert.deepEqual(await other.current(),otherBefore);assert.deepEqual(await f.history.get(f.actor,{scope:'SOC',version:before.version}),before)
+ await pool.query('update teloa_industry_data_source_instances set content_hash=$2,binding=binding||$3::jsonb where id=$1',[created.id,f.content.hash,JSON.stringify({observedAt:identity.now()})])
+ await assert.rejects(f.current(),{code:'teloa/storage-corrupt'},'其他类型的探测字段不得被静默剥除后当作有效配置')
+ await pool.query("update teloa_industry_data_source_instances set binding=binding-'observedAt' where id=$1",[created.id]);assert.deepEqual((await f.current()).revision,before)
+})
+test('升级保留实际旧实例，候选采用和卸载分别记真实组合，原历史仍可读取',async()=>{
+ const f=await fixture(),created=await f.create('data-source');await f.data.authorize(f.owner,{requestId:randomUUID(),instanceId:created.id,expectedRevision:1},new AbortController().signal)
+ const before=(await f.current()).revision!,candidate=await f.importPack('2.0.0','日志'),choices={resources:{'data-source':'keep',mcp:'candidate','execution-tool':'candidate',plugin:'candidate'},relations:'candidate',entrypoints:'candidate',positioning:'candidate',roles:{}}
+ const request={requestId:randomUUID(),loadId:f.load.id,candidateContentId:candidate.id,expectedMappingHash:f.load.mappingHash,choices},upgraded=await f.loads.upgrade(f.owner,request),current=await f.current(),kept=instances(current.revision!)[0]!
+ assert.equal(kept.instanceId,created.id);assert.equal(kept.source.loadId,f.load.id);assert.equal(kept.source.contentHash,f.content.hash);assert.equal(kept.loadId,upgraded.successor.id);assert.equal(current.matchesCurrent,true)
+ await f.loads.upgrade(f.owner,request);assert.deepEqual(await f.current(),current)
+ await f.loads.unload(f.owner,{requestId:randomUUID(),loadId:upgraded.successor.id,expectedMappingHash:upgraded.successor.mappingHash});assert.deepEqual(instances((await f.current()).revision!),[])
+ assert.deepEqual(await f.history.get(f.actor,{scope:'SOC',version:before.version}),before);assert.deepEqual(await f.history.get(f.actor,{scope:'SOC',version:current.revision!.version}),current.revision)
+})
+test('实例提交先等待团队锁，解锁后同一事务追加当前采用',async()=>{
+ const f=await fixture(),created=await f.create('data-source'),before=(await f.current()).revision!,blocker=await pool.connect();let pending:ReturnType<IndustryDataSourceService['authorize']>|undefined
+ try{
+  await blocker.query('begin');await lockBusinessConfiguration(blocker,f.owner,'SOC');const pid=(await blocker.query('select pg_backend_pid() pid')).rows[0].pid
+  pending=f.data.authorize(f.owner,{requestId:randomUUID(),instanceId:created.id,expectedRevision:1},new AbortController().signal);void pending.catch(()=>{})
+  const deadline=Date.now()+10000;let waiting=false
+  while(Date.now()<deadline){waiting=(await pool.query('select exists(select 1 from pg_stat_activity where $1=any(pg_blocking_pids(pid))) waiting',[pid])).rows[0].waiting;if(waiting)break;await new Promise(resolve=>setTimeout(resolve,10))}
+  assert.ok(waiting);assert.equal((await pool.query('select binding from teloa_industry_data_source_instances where id=$1',[created.id])).rows[0].binding,null)
+  await blocker.query('commit');await pending;assert.equal((await f.current()).revision!.version,before.version+1)
+ }finally{await blocker.query('rollback');blocker.release();await pending?.catch(()=>{})}
+})
