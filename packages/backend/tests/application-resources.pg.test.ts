@@ -133,6 +133,9 @@ for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 必需应用缺少身份
    if(mcp){const partial=await grants.change(owner,{roleId:role.id,expectedRoleVersion:expectedVersion,action:'save',rules:[applicationGrantRule(operations.slice(0,1))]});expectedVersion=partial.roleVersion;await assert.rejects(lifecycle.change(owner,{...input,expectedVersion}),{code:'teloa/dependency-unavailable'})}
    const grant=await grants.change(owner,{roleId:role.id,expectedRoleVersion:expectedVersion,action:'save',rules:[applicationGrantRule(operations)]})
    const db=await pool.connect();try{const facts=await applicationReadinessForLoad(db,owner,load.id,market);assert.equal(facts[load.items.find(row=>row.kind==='application')!.instanceId]!.ready,true)}finally{db.release()}
+   const selection=await app.saveSelections(owner,{requestId:randomUUID(),changes:[{roleId:role.id,expectedVersion:0,connectionIds:[]}]})
+   await assert.rejects(lifecycle.change(owner,{...input,expectedVersion:grant.roleVersion}),{code:'teloa/dependency-unavailable'})
+   await app.saveSelections(owner,{requestId:randomUUID(),changes:[{roleId:role.id,expectedVersion:selection[0]!.version,connectionIds:[connection.id]}]})
    assert.equal((await lifecycle.change(owner,{...input,expectedVersion:grant.roleVersion})).role.state,'active')
   }
   else assert.equal((await lifecycle.change(owner,input)).role.state,'active')

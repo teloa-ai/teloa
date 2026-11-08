@@ -458,7 +458,7 @@ export async function apply(ctx: Context): Promise<void> {
   })
   const projectApi=createProjectApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code,details:result.error.details});return result.value},journal('teloa.project-create/v1'),journal('teloa.project-context/v1'),journal('teloa.project-runtime/v1'),createProjectCreationDrafts({storage:navigationStorage,identity:async()=>(await businessSpaceApi.current()).id,generation:()=>connection.state.getSnapshot()==='connected'?connection.generation.getSnapshot():undefined}),journal('teloa.project-employees/v1'))
   const roleApi=createRoleApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code,details:result.error.details});return result.value},journal('teloa.role-create/v1'))
-  const applicationAccessApi=createApplicationAccessApi(marketCatalogCall,roleApi,roleToolGrantApi)
+  const applicationAccessApi=createApplicationAccessApi(marketCatalogCall,roleApi,roleToolGrantApi,()=>crypto.randomUUID(),{owner:'local:teloa-owner',journal:journal('teloa.application-selections/v1')})
   const roleWorkDirectory=createRoleWorkDirectory(roleApi,roleDelegationApi)
   const autoDreamRecentApi=createAutoDreamRecentApi({roles:()=>roleApi.list(),dailyLogs:id=>dailyLogApi.list(id)})
   const runtimeConfigApi=createRoleRuntimeConfigApi(async()=>{

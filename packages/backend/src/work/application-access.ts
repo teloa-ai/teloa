@@ -1,3 +1,5 @@
+import {readApplicationSelectionsRequest,type ApplicationSelection} from '@teloa/contract'
+import {applicationSelections,applyApplicationSelections,storedApplicationSelection,selectApplicationRules} from './application-selections.ts'
 import {queueApplicationTransaction} from './application-transactions.ts'
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
@@ -11,7 +13,7 @@ import {applicationRestrictedHttpOperation,readApplicationHttpScopeText,readAppl
 import {applicationSkillName,applicationSkillHttpOrigin,applicationSkillHttpSecret,applicationSkillHttpMappingMatches,applicationSkillHttpScopeUsable,readApplicationSkillHttpSource,readApplicationSkillHttpMapping,type ApplicationSkillHttpSource,type ApplicationSkillHttpMapping} from '@teloa/contract'
 import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {applicationConfigurationRoleIds} from './team-configuration-applications.ts'
-import {nextApplicationDefaultVersion} from './application-defaults.ts'
+import {nextApplicationDefaultVersion,advanceApplicationDefaultVersions} from './application-defaults.ts'
 export type {ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 
 type Db=Pick<PoolClient,'query'>
@@ -63,6 +65,7 @@ export async function initializeApplicationAccess(pool:Pool):Promise<void>{await
  create table if not exists teloa_application_connections(owner_id text not null,id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,id));
  create table if not exists teloa_application_credentials(owner_id text not null,id uuid not null,version integer not null check(version>0),connection_id uuid not null,value jsonb not null,primary key(owner_id,id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
  create table if not exists teloa_application_bindings(owner_id text not null,id uuid not null,version integer not null check(version>0),subject_key text not null,connection_id uuid not null,value jsonb not null,primary key(owner_id,id),unique(owner_id,subject_key,connection_id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
+ create table if not exists teloa_application_selections(owner_id text not null,role_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,role_id));
  create table if not exists teloa_application_defaults(owner_id text not null,subject_key text not null,application text not null,value jsonb not null,primary key(owner_id,subject_key,application));
  create table if not exists teloa_application_default_versions(owner_id text not null,subject_key text not null,application text not null,version integer not null check(version>0),primary key(owner_id,subject_key,application));
  create table if not exists teloa_application_owner_permissions(owner_id text primary key,version integer not null check(version>0),value jsonb not null);
@@ -175,7 +178,8 @@ export class ApplicationAccessService{
   const connections=(await db.query('select * from teloa_application_connections where owner_id=$1 order by id',[owner])).rows.map(row=>json(row,readApplicationConnection)),credentials=(await db.query('select * from teloa_application_credentials where owner_id=$1 order by id',[owner])).rows.map(row=>json(row,storedCredential).credential),bindings=(await db.query('select * from teloa_application_bindings where owner_id=$1 order by id',[owner])).rows.map(row=>json(row,readApplicationBinding)),defaults=(await db.query('select * from teloa_application_defaults where owner_id=$1 order by subject_key,application',[owner])).rows.map(row=>json(row,readDefault)),permissions=(await db.query('select * from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]
   const ownerPermissions=permissions?.value?.length?applicationOperationGrants([applicationGrantRule(permissions.value.map(readApplicationOperationGrant))]):[]
   const catalogs=(await db.query('select value from teloa_application_mcp_catalogs where owner_id=$1 order by binding_id',[owner])).rows.map(row=>json(row,readApplicationMcpCatalog))
-  return {connections,credentials,bindings,defaults,catalogs,ownerPermissions,ownerPermissionVersion:permissions?applicationVersion(permissions.version):0}
+  const selections=(await db.query('select * from teloa_application_selections where owner_id=$1 order by role_id',[owner])).rows.map(storedApplicationSelection)
+  return {selections,connections,credentials,bindings,defaults,catalogs,ownerPermissions,ownerPermissionVersion:permissions?applicationVersion(permissions.version):0}
  })}
  async skillHttpMappings(owner:string,subject:ApplicationSubject,skill:string):Promise<ApplicationSkillHttpMapping[]>{
   subject=readApplicationSubject(subject);skill=applicationSkillName(skill)
@@ -187,6 +191,7 @@ export class ApplicationAccessService{
   if(row.state!=='active'&&row.state!=='revoked')throw forbidden()
   const state=row.state
   return this.change(owner,'skill-http/map',{...row,source},async db=>{
+   if(state==='active'&&subject.kind==='employee'){const selected=(await db.query('select * from teloa_application_selections where owner_id=$1 and role_id=$2',[owner,subject.id])).rows[0];if(selected&&!storedApplicationSelection(selected).connectionIds.includes(connectionId))throw unavailable()}
    await subjectExists(db,owner,subject,state==='active');const c=await connection(db,owner,connectionId,true)
    if(state==='active'){if(c.state!=='active')throw unavailable();applicationSkillHttpSecret(c,source,origin)}
    const previous=(await db.query('select value from teloa_application_skill_http_mappings where owner_id=$1 and subject_key=$2 and skill=$3 and origin=$4 for update',[owner,applicationSubjectKey(subject),source.skill,origin])).rows[0],prior=previous?json(previous,readApplicationSkillHttpMapping):undefined
@@ -288,13 +293,34 @@ export class ApplicationAccessService{
    return teamConfigurationEmployeeScopes(db,owner,subject.kind==='employee'?[subject.id]:[])
   }})
  }
+ async saveSelections(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationSelection[]>{return this.saveSelectionsUsingTransaction(owner,input,assertCurrent)}
+ async saveSelectionsInTransaction(db:PoolClient,owner:string,input:unknown,outer:TeamConfigurationChangeSet):Promise<ApplicationSelection[]>{actor(owner);return this.saveSelectionsUsingTransaction(owner,input,()=>{},db,outer)}
+ private async saveSelectionsUsingTransaction(owner:string,input:unknown,assertCurrent:()=>void,transaction?:PoolClient,outer?:TeamConfigurationChangeSet):Promise<ApplicationSelection[]>{
+  const row=readApplicationSelectionsRequest(input),changes=row.changes.map(c=>({roleId:c.roleId,version:c.expectedVersion,connectionIds:c.connectionIds})),ids=changes.map(c=>c.roleId)
+  return this.change(owner,'selections',row,async db=>{
+   const roles=(await db.query('select id,state,definition from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id for update',[owner,ids])).rows
+   if(roles.length!==ids.length||roles.some(r=>r.state==='retired'||r.definition.kind!=='employee'))throw forbidden()
+   const current=await applicationSelections(db,owner,ids);if(changes.some(c=>current.find(p=>p.roleId===c.roleId)?.version!==c.version))throw new WorkError('teloa/version-conflict','员工应用选择已变化，请重新读取。')
+   const selectedIds=[...new Set(changes.flatMap(c=>c.connectionIds))],sources=new Map<string,Awaited<ReturnType<MarketContentStore['getInTransaction']>>>()
+   if(selectedIds.length>4096)throw new WorkError('teloa/invalid-input','本批次应用连接过多，请分批选择。')
+   const connections=(await db.query('select c.*,e.entry from teloa_application_connections c join teloa_market_library_entries e on e.owner_id=c.owner_id and e.id=(c.value->>\'libraryEntryId\')::uuid where c.owner_id=$1 and c.id=any($2::uuid[]) order by c.id for share of c',[owner,selectedIds])).rows
+   if(connections.length!==selectedIds.length)throw unavailable()
+   for(const stored of connections){const c=json(stored,readApplicationConnection),entry=readMarketLibraryEntry(stored.entry);if(c.id!==stored.id||c.version!==stored.version||entry.kind!=='application'||c.libraryEntryId!==entry.id)throw corrupt();let content=sources.get(entry.source.contentId);if(!content){content=await this.market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:entry.source.contentId},true);sources.set(content.id,content)}if(content.hash!==entry.source.contentHash||!isDeepStrictEqual(readMarketApplicationResource(content,entry.source.resourceId),c.definition))throw corrupt()}
+   const byRole=new Map(changes.map(c=>['employee:'+c.roleId,new Set(c.connectionIds)])),subjects=[...byRole.keys()]
+   const mappings=(await db.query('select subject_key,connection_id from teloa_application_skill_http_mappings where owner_id=$1 and subject_key=any($2::text[])',[owner,subjects])).rows
+   if(mappings.some(m=>!byRole.get(m.subject_key)!.has(m.connection_id)))throw new WorkError('teloa/conflict','所选连接仍被旧技能关联使用，需先处理这些关联。')
+   const removed=(await db.query('select subject_key,application,value from teloa_application_defaults where owner_id=$1 and subject_key=any($2::text[])',[owner,subjects])).rows.filter(r=>!byRole.get(r.subject_key)!.has(readDefault(r.value).connectionId))
+   if(removed.length){await advanceApplicationDefaultVersions(db,owner,removed.map(r=>({subject:r.subject_key,application:r.application,current:readDefault(r.value).version})));await db.query('delete from teloa_application_defaults d using jsonb_to_recordset($2::jsonb) i(subject text,application text) where d.owner_id=$1 and d.subject_key=i.subject and d.application=i.application',[owner,JSON.stringify(removed.map(r=>({subject:r.subject_key,application:r.application})))])}
+   return applyApplicationSelections(db,owner,changes)
+  },assertCurrent,undefined,transaction,{scopes:db=>teamConfigurationEmployeeScopes(db,owner,ids),...outer?{outer}:{}})
+ }
  async saveDefault(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationDefault>{return this.saveDefaultUsingTransaction(owner,input,assertCurrent)}
  /** 与员工管理审计共用实际事务；不对 RPC 开放事务参数。 */
  async saveDefaultInTransaction(db:PoolClient,owner:string,input:unknown,configurationChange?:TeamConfigurationChangeSet):Promise<ApplicationDefault>{actor(owner);return this.saveDefaultUsingTransaction(owner,input,()=>{},db,configurationChange)}
  private async saveDefaultUsingTransaction(owner:string,input:unknown,assertCurrent:()=>void,transaction?:PoolClient,configurationChange?:TeamConfigurationChangeSet):Promise<ApplicationDefault>{
   const row=applicationFields(input,['requestId','expectedVersion','subject','connectionId']),subject=readApplicationSubject(row.subject),connectionId=applicationId(row.connectionId),version=applicationVersion(row.expectedVersion,true)
   return this.change(owner,'default',row,async db=>{
-   await subjectExists(db,owner,subject);const c=await connection(db,owner,connectionId,true);await currentIdentity(db,owner,subject,c,true);const key=applicationKey(c.definition)
+   await subjectExists(db,owner,subject);if(subject.kind==='employee'&&!(await applicationSelections(db,owner,[subject.id]))[0]!.connectionIds.includes(connectionId))throw unavailable();const c=await connection(db,owner,connectionId,true);await currentIdentity(db,owner,subject,c,true);const key=applicationKey(c.definition)
    const stored=subject.kind==='employee'?(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[subject.id])).rows[0]:(await db.query('select * from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]
    const roleGrant=subject.kind==='employee'&&stored?readRoleToolGrant(stored):undefined,grants=subject.kind==='employee'?applicationOperationGrants(roleGrant?.state==='active'?roleGrant.rules:[]):stored?.value?.map(readApplicationOperationGrant)??[]
    if(!grants.some((grant:ApplicationOperationGrant)=>grant.connectionId===connectionId&&grant.application===key))throw forbidden()
@@ -466,7 +492,7 @@ export async function applicationSkillHttpReady(db:Db,owner:string,subject:Appli
  if(!source)return false
  source=readApplicationSkillHttpSource(source)
  if(!(await db.query("select to_regclass('teloa_application_skill_http_mappings') is not null present")).rows[0]?.present)return false
- const grants=applicationOperationGrants(rules),rows=(await db.query("select value from teloa_application_skill_http_mappings where owner_id=$1 and subject_key=$2 and skill=$3 and value->>'state'='active' order by id",[owner,applicationSubjectKey(subject),source.skill])).rows
+ const grants=applicationOperationGrants(subject.kind==='employee'?await selectApplicationRules(db,owner,subject.id,rules):rules),rows=(await db.query("select value from teloa_application_skill_http_mappings where owner_id=$1 and subject_key=$2 and skill=$3 and value->>'state'='active' order by id",[owner,applicationSubjectKey(subject),source.skill])).rows
  for(const row of rows){
   const mapping=json(row,readApplicationSkillHttpMapping)
   if(!grants.some(grant=>grant.application===mapping.application&&grant.connectionId===mapping.connectionId&&grant.operation===applicationRestrictedHttpOperation&&grant.httpScope!==undefined))continue

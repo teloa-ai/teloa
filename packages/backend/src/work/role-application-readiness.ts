@@ -1,3 +1,4 @@
+import {selectApplicationRules} from './application-selections.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {WorkError,applicationKey,applicationOperationGrants,applicationGrantRule,readApplicationConnection,type ApplicationDefinition,type ApplicationSubject} from '@teloa/contract'
@@ -18,7 +19,7 @@ async function readiness(db:PoolClient,owner:string,subject:ApplicationSubject,a
  let rules
  if(subject.kind==='employee'){
   const latest=(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[subject.id])).rows[0],grant=latest?readRoleToolGrant(latest):undefined
-  rules=grant?.state==='active'?grant.rules:[]
+  rules=await selectApplicationRules(db,owner,subject.id,grant?.state==='active'?grant.rules:[])
  }else{const row=(await db.query('select value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0];rules=row?.value?.length?[applicationGrantRule(row.value)]:[]}
  const grants=applicationOperationGrants(rules).filter(value=>value.application===applicationKey(app)),valid:typeof grants=[]
  for(const grant of grants){

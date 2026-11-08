@@ -1,5 +1,6 @@
+import {applicationSelections,applyApplicationSelections} from './application-selections.ts'
 import type {PoolClient} from 'pg'
-import {WorkError,applicationRestoreDefaults,applicationRestoreRoles,applicationRestoreState,supportsApplicationRestoration,readTeamConfigurationRestoreApplications,readApplicationConnection,readApplicationDefault,readApplicationCredential,readApplicationBinding,readApplicationMcpCatalog,readMarketLibraryEntry,applicationOperationGrants,applicationSubjectKey,type TeamConfigurationComparison,type TeamConfigurationRestoreApplications,type TeamConfigurationRestoreBlocker,type ApplicationConnection} from '@teloa/contract'
+import {WorkError,applicationRestoreSelections,applicationRestoreDefaults,applicationRestoreRoles,applicationRestoreState,supportsApplicationRestoration,readTeamConfigurationRestoreApplications,readApplicationConnection,readApplicationDefault,readApplicationCredential,readApplicationBinding,readApplicationMcpCatalog,readMarketLibraryEntry,applicationOperationGrants,applicationSubjectKey,type TeamConfigurationComparison,type TeamConfigurationRestoreApplications,type TeamConfigurationRestoreBlocker,type ApplicationConnection} from '@teloa/contract'
 import {readMarketApplicationResource,type MarketContentStore} from '../market/content-store.ts'
 import {readStoredRole,assertEmployeeWorkIdle} from './roles.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
@@ -14,14 +15,14 @@ export type PreparedTeamApplicationRestoration={preview:TeamConfigurationRestore
 /** 只恢复配置；绑定、密钥、许可、MCP 目录及当前启停状态均沿用当前记录。 */
 export class TeamApplicationConfigurationRestore{
  readonly market:Pick<MarketContentStore,'getInTransaction'>
- private readonly prepared=new WeakMap<object,{db:PoolClient;tx:string;owner:string;hash:string;writable:boolean;connections:ApplicationConnection[];defaults:{roleId:string;application:string;connectionId:string|null;version:number}[]}>()
+ private readonly prepared=new WeakMap<object,{db:PoolClient;tx:string;owner:string;hash:string;writable:boolean;connections:ApplicationConnection[];selections:Awaited<ReturnType<typeof applicationSelections>>;defaults:{roleId:string;application:string;connectionId:string|null;version:number}[]}>()
  constructor(market:Pick<MarketContentStore,'getInTransaction'>){this.market=market}
  async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,comparison:TeamConfigurationComparison,lock=false,outer?:TeamConfigurationChangeSet):Promise<PreparedTeamApplicationRestoration|undefined>{
   const differences=comparison.differences.filter(d=>supportsApplicationRestoration(comparison,d));if(!differences.length)return
   if(actor.ownerId!==comparison.ownerId||!actor.scopeIds.includes(comparison.scope))throw new WorkError('teloa/forbidden','只能恢复当前业务的应用配置。')
   if(lock){if(!outer)throw new WorkError('teloa/forbidden','应用恢复必须属于配置事务。');await assertTeamConfigurationChangeScopes(db,actor.ownerId,[comparison.scope],outer);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+actor.ownerId])}
   const keys=differences.map(d=>d.key).sort(),{current,target}=applicationRestoreState(comparison),roleEffects=applicationRestoreRoles(comparison,keys),ids=roleEffects.map(r=>r.roleId),defaults=applicationRestoreDefaults(comparison,keys)
-  const renamed=keys.filter(k=>k.startsWith(prefix+'connection:')).map(k=>k.slice((prefix+'connection:').length)).sort(),needed=[...new Set([...renamed,...defaults.flatMap(d=>[d.before,d.after].filter((id):id is string=>!!id))])].sort()
+  const renamed=keys.filter(k=>k.startsWith(prefix+'connection:')&&comparison.differences.find(d=>d.key===k)?.action==='replace').map(k=>k.slice((prefix+'connection:').length)).sort(),selectionChanges=applicationRestoreSelections(comparison,keys),needed=[...new Set([...keys.filter(k=>k.startsWith(prefix+'connection:')).map(k=>k.slice((prefix+'connection:').length)),...selectionChanges.flatMap(s=>[...s.before,...s.after]),...defaults.flatMap(d=>[d.before,d.after].filter((id):id is string=>!!id))])].sort()
   const roles=(await db.query('select * from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id'+(lock?' for update':''),[actor.ownerId,ids])).rows.map(readStoredRole),byRole=new Map(roles.map(r=>[r.id,r]))
   const rows=(await db.query('select * from teloa_application_connections where owner_id=$1 and id=any($2::uuid[]) order by id'+(lock?' for update':''),[actor.ownerId,needed])).rows,connections=new Map(rows.map(row=>{const c=readApplicationConnection(row.value);if(c.id!==row.id||c.version!==row.version)throw corrupt();return [c.id,c] as const}))
   const defaultRows=(await db.query('select * from teloa_application_defaults where owner_id=$1 and subject_key=any($2::text[]) order by subject_key,application',[actor.ownerId,ids.map(id=>'employee:'+id)])).rows,byDefault=new Map(defaultRows.map(row=>{const d=readApplicationDefault(row.value);if(d.subject.kind!=='employee'||row.subject_key!=='employee:'+d.subject.id||row.application!==d.application)throw corrupt();return [d.subject.id+':'+d.application,d] as const}))
@@ -33,14 +34,17 @@ export class TeamApplicationConfigurationRestore{
   const catalogs=(await db.query('select binding_id,value from teloa_application_mcp_catalogs where owner_id=$1 and binding_id=any($2::uuid[]) order by binding_id',[actor.ownerId,bindings.map(b=>b.id)])).rows.map(row=>{const c=readApplicationMcpCatalog(row.value);if(c.bindingId!==row.binding_id)throw corrupt();return c}),byCredential=new Map(credentials.map(c=>[c.id,c])),byCatalog=new Map(catalogs.map(c=>[c.bindingId,c]))
   const outside=(await db.query(`select subject_key,connection_id from teloa_application_bindings where owner_id=$1 and connection_id=any($2::uuid[])
    union select subject_key,(value->>'connectionId')::uuid from teloa_application_defaults where owner_id=$1 and value->>'connectionId'=any($2::text[])
-   union select subject_key,connection_id from teloa_application_skill_http_mappings where owner_id=$1 and connection_id=any($2::uuid[])`,[actor.ownerId,renamed])).rows.filter(r=>!ids.includes(String(r.subject_key).replace(/^employee:/,''))||!String(r.subject_key).startsWith('employee:'))
+   union select subject_key,connection_id from teloa_application_skill_http_mappings where owner_id=$1 and connection_id=any($2::uuid[])
+   union select 'employee:'||s.role_id::text,p.connection_id::uuid from teloa_application_selections s cross join lateral jsonb_array_elements_text(s.value->'connectionIds') p(connection_id) where s.owner_id=$1 and s.value->'connectionIds' ?| $2::text[] and p.connection_id=any($2::text[])
+   order by subject_key,connection_id`,[actor.ownerId,renamed])).rows.filter(r=>!ids.includes(String(r.subject_key).replace(/^employee:/,''))||!String(r.subject_key).startsWith('employee:'))
+  const selectionRows=await applicationSelections(db,actor.ownerId,ids),selectionPlans=selectionChanges.map(change=>{const live=selectionRows.find(s=>s.roleId===change.roleId)!;if(!same(live.connectionIds,change.before))throw new WorkError('teloa/version-conflict','员工应用选择已变化，请重新核对。');return {...live,connectionIds:change.after}})
   const blockers:TeamConfigurationRestoreBlocker[]=[],block=(key:string,code:TeamConfigurationRestoreBlocker['code'])=>{if(!blockers.some(b=>b.key===key&&b.code===code))blockers.push({layer:'application-connections',key,code})}
   for(const row of outside)block(prefix+'connection:'+row.connection_id,'application-shared-connection')
   const contentCache=new Map<string,Awaited<ReturnType<MarketContentStore['getInTransaction']>>>(),entries=new Map((await db.query('select id,entry from teloa_market_library_entries where owner_id=$1 and id=any($2::uuid[])',[actor.ownerId,[...connections.values()].map(c=>c.libraryEntryId)])).rows.map(row=>[row.id,readMarketLibraryEntry(row.entry)]))
   for(const id of needed){
    const c=connections.get(id),expected=current.connections.find(c=>c.id===id),wanted=target.connections.find(c=>c.id===id)
-   if(!c||!expected||!wanted)throw corrupt();const {version:_,state:__,...configuration}=c
-   if(!same(configuration,expected))throw new WorkError('teloa/version-conflict','应用连接已变化，请重新核对。')
+   if(!c||!expected&&!wanted)throw corrupt();const {version:_,state:__,...configuration}=c
+   if(!same(configuration,expected??wanted))throw new WorkError('teloa/version-conflict','应用连接已变化，请重新核对。')
    const entry=entries.get(c.libraryEntryId);if(!entry||entry.id!==c.libraryEntryId||entry.kind!=='application')throw corrupt()
    let content=contentCache.get(entry.source.contentId);if(!content){content=await this.market.getInTransaction(db,{ownerId:actor.ownerId,kind:'human'},{contentId:entry.source.contentId},true);contentCache.set(content.id,content)}
    if(content.hash!==entry.source.contentHash||!same(readMarketApplicationResource(content,entry.source.resourceId),c.definition))throw corrupt()
@@ -52,23 +56,27 @@ export class TeamApplicationConfigurationRestore{
    if(role.state==='retired'||role.kind!=='employee'||role.scopes.length!==1||role.scopes[0]!==comparison.scope){for(const key of affected)block(key,'application-unavailable');continue}
    if(effect.connectionChanged)try{await assertEmployeeWorkIdle(db,actor.ownerId,{...role,state:role.state==='active'?'paused':role.state})}catch(error){if(!(error instanceof WorkError)||error.details?.reason!=='role-work-outstanding')throw error;for(const key of affected)block(key,'application-work-outstanding')}
   }
+  const ready=(roleId:string,connectionId:string)=>{
+   const c=connections.get(connectionId)!,binding=byBinding.get('employee:'+roleId+':'+connectionId),credential=binding?.credentialId?byCredential.get(binding.credentialId)??null:null,grant=byGrant.get(roleId),allowed=applicationOperationGrants(grant?.state==='active'?grant.rules:[]).filter(g=>g.connectionId===connectionId)
+   try{assertApplicationGrantFacts({...c,version:c.version+(renamed.includes(c.id)?1:0)},{kind:'employee',id:roleId},binding,credential,allowed,binding?byCatalog.get(binding.id)??null:null);return true}catch(error){if(!(error instanceof WorkError)||!['teloa/dependency-unavailable','teloa/forbidden','teloa/unavailable','teloa/invalid-input'].includes(error.code))throw error;return false}
+  }
+  const selectionPreviews=selectionChanges.map(change=>{const plan=selectionPlans.find(p=>p.roleId===change.roleId)!;if(plan.version>=2147483647)block(prefix+'employee:'+change.roleId,'application-unavailable');return {...change,version:plan.version,ready:change.after.every(id=>ready(change.roleId,id))}})
   const defaultPlans:NonNullable<ReturnType<typeof this.prepared.get>>['defaults']=[],readiness:TeamConfigurationRestoreApplications['defaults']=[]
   for(const d of defaults){
    const before=byDefault.get(d.roleId+':'+d.application);if((before?.connectionId??null)!==d.before)throw new WorkError('teloa/version-conflict','默认连接已变化，请重新核对。')
-   const grant=byGrant.get(d.roleId),allowed=applicationOperationGrants(grant?.state==='active'?grant.rules:[]).filter(g=>g.application===d.application&&g.connectionId===d.after)
-   let ready=d.after===null
-   if(d.after){const c=connections.get(d.after)!,binding=byBinding.get('employee:'+d.roleId+':'+d.after),credential=binding?.credentialId?byCredential.get(binding.credentialId)??null:null;try{assertApplicationGrantFacts({...c,version:c.version+(renamed.includes(c.id)?1:0)},{kind:'employee',id:d.roleId},binding,credential,allowed,binding?byCatalog.get(binding.id)??null:null);ready=true}catch(error){if(!(error instanceof WorkError)||!['teloa/dependency-unavailable','teloa/forbidden','teloa/unavailable','teloa/invalid-input'].includes(error.code))throw error}}
+   const available=d.after===null||ready(d.roleId,d.after)
    if((before?.version??0)>=2147483647||counters.some(c=>c.subject_key==='employee:'+d.roleId&&c.application===d.application&&c.version>=2147483647))block(prefix+'employee:'+d.roleId,'application-unavailable')
-   readiness.push({...d,ready});defaultPlans.push({roleId:d.roleId,application:d.application,connectionId:d.after,version:before?.version??0})
+   readiness.push({...d,ready:available});defaultPlans.push({roleId:d.roleId,application:d.application,connectionId:d.after,version:before?.version??0})
   }
-  const preview=readTeamConfigurationRestoreApplications({keys,stateHash:hash({rows,roles,defaultRows,counters,bindings,credentials,grants,catalogs,outside}),connections:renamed.map(id=>({id,version:connections.get(id)!.version})),defaults:readiness,employees:roleEffects.map(e=>{const r=byRole.get(e.roleId)!;return {roleId:r.id,version:r.version,state:r.state,pause:e.connectionChanged&&r.state==='active'}})},comparison)
+  const preview=readTeamConfigurationRestoreApplications({keys,stateHash:hash({rows,roles,defaultRows,counters,bindings,credentials,grants,catalogs,outside,selectionRows}),connections:renamed.map(id=>({id,version:connections.get(id)!.version})),defaults:readiness,...selectionPreviews.length?{selections:selectionPreviews}:{},employees:roleEffects.map(e=>{const r=byRole.get(e.roleId)!;return {roleId:r.id,version:r.version,state:r.state,pause:e.connectionChanged&&r.state==='active'}})},comparison)
   const value={preview,blockers},tx=String((await db.query('select txid_current()::text id')).rows[0].id)
-  this.prepared.set(value,{db,tx,owner:actor.ownerId,hash:hash(value),writable:lock&&!!outer,connections:renamed.map(id=>({...connections.get(id)!,name:target.connections.find(c=>c.id===id)!.name})),defaults:defaultPlans});return value
+  this.prepared.set(value,{db,tx,owner:actor.ownerId,hash:hash(value),writable:lock&&!!outer,connections:renamed.map(id=>({...connections.get(id)!,name:target.connections.find(c=>c.id===id)!.name})),defaults:defaultPlans,selections:selectionPlans});return value
  }
  async applyInTransaction(db:PoolClient,owner:string,value:PreparedTeamApplicationRestoration):Promise<void>{
   const saved=this.prepared.get(value),tx=String((await db.query('select txid_current()::text id')).rows[0].id)
   if(!saved||!saved.writable||saved.db!==db||saved.owner!==owner||saved.tx!==tx||saved.hash!==hash(value)||value.blockers.length)throw new WorkError('teloa/forbidden','应用恢复准备结果已失效。');this.prepared.delete(value)
   if(saved.connections.length){const inputs=saved.connections.map(c=>({id:c.id,version:c.version,value:{...c,version:c.version+1}})),result=await db.query(`update teloa_application_connections c set version=c.version+1,value=i.value from jsonb_to_recordset($2::jsonb) i(id uuid,version integer,value jsonb) where c.owner_id=$1 and c.id=i.id and c.version=i.version returning c.id`,[owner,JSON.stringify(inputs)]);if(result.rowCount!==inputs.length)throw new WorkError('teloa/version-conflict','应用连接已变化。')}
+  await applyApplicationSelections(db,owner,saved.selections)
   if(saved.defaults.length){
    const versions=await advanceApplicationDefaultVersions(db,owner,saved.defaults.map(d=>({subject:'employee:'+d.roleId,application:d.application,current:d.version}))),byKey=new Map(versions.map(v=>[v.subject+':'+v.application,v.version]))
    const rows=saved.defaults.map(d=>({subject:'employee:'+d.roleId,application:d.application,connectionId:d.connectionId,value:{subject:{kind:'employee',id:d.roleId},application:d.application,connectionId:d.connectionId,version:byKey.get('employee:'+d.roleId+':'+d.application)}}))

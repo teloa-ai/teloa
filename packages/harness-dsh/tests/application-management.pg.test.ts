@@ -296,3 +296,15 @@ test('六连接池上八名员工并发发现各自目录，短事务排队不�
  assert.equal((await f.app.list(f.owner,{})).catalogs.filter(row=>row.state==='ready').length,8)
  assert.equal((await f.saved()).grant,null)
 })
+
+test('平台业务对话与页面共用连接选用，明确指令和提交前范围复核，员工会话无法修改',async t=>{
+ const f=await fixture(t),before=await f.configuration(),selected=await f.change('selection',{action:'select'}),selection=(await f.read()).selection
+ assert.deepEqual(selection.connectionIds,[f.connection.id]);assert.equal((await f.read()).binding,null);assert.equal((await f.saved()).grant,null);assert.equal((await f.configuration()).revision!.version,before.revision!.version+1)
+ const after=await f.configuration();f.state.afterQuery=sql=>{if(sql.startsWith('insert into teloa_application_selections'))f.state.version++}
+ assert.equal((await f.call('selection',await f.command({action:'unselect'}))).isError,true);f.state.afterQuery=null;assert.deepEqual(await f.configuration(),after);assert.deepEqual((await f.read()).selection,selection)
+ const command=await f.command({action:'unselect'}),callId=randomUUID(),removed=f.value(await f.call('selection',command,callId));assert.deepEqual((await f.read()).selection.connectionIds,[])
+ await f.change('selection',{action:'select'});const current=await f.read();const replay=f.value(await f.call('selection',command,callId));assert.equal(replay.value.replayed,true);assert.deepEqual(replay.value.result,removed.value.result);assert.deepEqual((await f.read()).selection,current.selection)
+ for(const role of [f.other,f.shared])assert.equal((await f.call('selection',{...await f.command({action:'unselect'}),roleId:role.id})).isError,true)
+ f.state.employee=true;assert.equal((await f.call('selection',{...command,expectedDigest:current.digest})).isError,true);f.state.employee=false
+ const journal=(await f.journal()).rows.filter(row=>['select','unselect'].includes(row.operation));assert.equal(journal.length,3);assert.equal(journal[0]!.request_id,selected.value.requestId);assert.equal(f.state.materialReads,0)
+})

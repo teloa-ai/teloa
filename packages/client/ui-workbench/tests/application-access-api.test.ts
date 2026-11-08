@@ -14,3 +14,29 @@ test('本人授权草稿保留开始编辑的版本，后台刷新不会让旧�
  await assert.rejects(api.permissions({kind:'owner'},connectionId,[grant],undefined,editingVersion),{code:'teloa/version-conflict'})
  assert.equal(requests[0]!.expectedVersion,1);assert.equal(version,2);assert.equal(api.getSnapshot().pending,false);assert.deepEqual(requests[0]!.grants,[grant])
 })
+
+test('应用选用保存原请求跨页面恢复，旧成功结果不覆盖后来的选择，只重读应用配置',async()=>{
+ const owner='owner',roleId=randomUUID(),connectionId=randomUUID(),nextId=randomUUID(),requests:Record<string,any>[]=[],saved=new Map<string,unknown>();let raw:string|null=null,drop=true,roleReads=0,libraryReads=0,selection={roleId,version:0,connectionIds:[connectionId]}
+ const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}},call=async(endpoint:string,input:unknown)=>{
+  if(endpoint==='applications/list')return {connections:[],credentials:[],bindings:[],defaults:[],ownerPermissions:[],ownerPermissionVersion:0,catalogs:[],selections:selection.version?[selection]:[]}
+  if(endpoint==='market-library/list'){libraryReads++;return {items:[],total:0,nextCursor:null}}
+  assert.equal(endpoint,'applications/selections');const request=input as Record<string,any>;requests.push(request);if(!saved.has(request.requestId)){selection={roleId,version:1,connectionIds:request.changes[0].connectionIds};saved.set(request.requestId,[selection])}if(drop){drop=false;throw Error('response lost')}return saved.get(request.requestId)
+ }
+ const create=()=>createApplicationAccessApi(call,{list:async()=>{roleReads++;return []}} as never,{} as never,randomUUID,{owner,journal}),first=create();await first.refresh();await assert.rejects(first.change('applications/selections',{changes:[{roleId,expectedVersion:0,connectionIds:[]}]}),/response lost/);assert.ok(raw)
+ selection={roleId,version:2,connectionIds:[nextId]};const reopened=create();assert.equal(reopened.getSnapshot().pending,true);await reopened.refresh();const before={roleReads,libraryReads};await reopened.retry();assert.equal(raw,null);assert.equal(reopened.getSnapshot().pending,false);assert.deepEqual(requests[0],requests[1]);assert.deepEqual(reopened.getSnapshot().value!.selections,[selection]);assert.deepEqual({roleReads,libraryReads},before)
+})
+test('选用日志拒绝跨本人、损坏和密钥字段，未持久保存或回包不符时不能丢掉原请求',async()=>{
+ const roleId=randomUUID(),input={changes:[{roleId,expectedVersion:0,connectionIds:[]}]};let raw:string|null=null,calls=0
+ const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}},create=(call:()=>Promise<unknown>,owner='owner')=>createApplicationAccessApi(async()=>{calls++;return call()},{list:async()=>[]} as never,{} as never,randomUUID,{owner,journal})
+ const api=create(async()=>[{roleId,version:2,connectionIds:[]}]);await assert.rejects(api.change('applications/selections',{...input,material:{token:'must-not-persist'}}));assert.equal(calls,0);assert.equal(raw,null)
+ await assert.rejects(api.change('applications/selections',input),/原请求不一致/);assert.equal(calls,1);assert.ok(raw);assert.equal(api.getSnapshot().pending,true)
+ const other=create(async()=>[], 'other');assert.equal(other.getSnapshot().pending,true);await assert.rejects(other.retry());assert.equal(calls,1)
+ raw='broken';const broken=create(async()=>[]);await assert.rejects(broken.change('applications/selections',input));assert.equal(calls,1);broken.discard();assert.equal(raw,null)
+ const unwritable=createApplicationAccessApi(async()=>{calls++;return []},{list:async()=>[]} as never,{} as never,randomUUID,{owner:'owner',journal:{read:()=>null,write:()=>{},clear:()=>{}}});await assert.rejects(unwritable.change('applications/selections',input));assert.equal(calls,1)
+})
+
+test('选用提交期间较早的刷新迟到不能覆盖已确认结果，也不能阻止后续读取',async()=>{
+ const roleId=randomUUID(),connectionId=randomUUID();let version=0,reads=0,release:(value:unknown)=>void=()=>{};const view=()=>({connections:[],credentials:[],bindings:[],defaults:[],ownerPermissions:[],ownerPermissionVersion:0,catalogs:[],selections:version?[{roleId,version,connectionIds:[connectionId]}]:[]})
+ const api=createApplicationAccessApi(async(endpoint)=>{if(endpoint==='market-library/list')return {items:[],total:0,nextCursor:null};if(endpoint==='applications/list'){reads++;if(reads===2)return new Promise(resolve=>{release=resolve});return view()}assert.equal(endpoint,'applications/selections');version=1;return view().selections},{list:async()=>[]} as never,{} as never,randomUUID)
+ await api.refresh();const old=view(),late=api.refresh(true);await api.change('applications/selections',{changes:[{roleId,expectedVersion:0,connectionIds:[connectionId]}]});assert.equal(api.getSnapshot().value!.selections![0]!.version,1);release(old);await late;assert.equal(api.getSnapshot().value!.selections![0]!.version,1);await api.refresh(true);assert.equal(reads,4)
+})

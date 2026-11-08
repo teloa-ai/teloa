@@ -68,3 +68,9 @@ test('技能恢复准备必须逐项覆盖真实差异并绑定当前采用、�
  const blocked={...missing,blockers:f.comparison.differences.filter(d=>d.layer==='skill-adoptions').map(d=>({layer:d.layer,key:d.key,code:'skill-unavailable'}))};assert.doesNotThrow(()=>readTeamConfigurationRestorePreview(blocked))
  const receipt=f.receipt(f.request);assert.deepEqual(readTeamConfigurationRestoreReceipt(receipt),receipt)
 })
+
+test('连接使用关系的增减也必须有完整准备，选择不允许夹带密钥或伪造就绪',()=>{
+ const f=restoreApplicationsFixture(2,true),plan=f.preview.applicationConfiguration!;assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview);assert.ok(f.comparison.differences.some(d=>d.action==='add'));assert.equal(plan.employees.some(e=>e.pause),false)
+ for(const mutate of [(p:any)=>delete p.selections,(p:any)=>p.selections.pop(),(p:any)=>p.selections[0].version=-1,(p:any)=>p.selections[0].after=[],(p:any)=>p.selections[0].credentialId=restoreId(99),(p:any)=>p.selections[0].ready='yes']){const value=structuredClone(f.preview);mutate(value.applicationConfiguration);assert.throws(()=>readTeamConfigurationRestorePreview(value))}
+ assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)).result.snapshot,f.target.snapshot)
+})

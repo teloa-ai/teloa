@@ -1,3 +1,5 @@
+import {applicationSelections} from './application-selections.ts'
+import {readApplicationSelection} from '@teloa/contract'
 import {queueApplicationTransaction} from './application-transactions.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
@@ -66,7 +68,8 @@ export class ApplicationManagementService{
   if(defaultConnection&&(applicationSubjectKey(defaultConnection.subject)!==subjectKey||defaultConnection.application!==applicationKey(connection.definition))||grant&&(grant.roleId!==role.id||grant.roleVersion>role.version))throw denied()
   const permissions=applicationOperationGrants(grant?.state==='active'?grant.rules:[]).filter(value=>value.connectionId===connectionId)
   const candidates=await applicationGrantCandidates(db,owner,subject(role.id),connectionId)
-  const value={role:{id:role.id,name:role.name,version:role.version,state:role.state},connection,credentials,binding,default:defaultConnection,permissions,candidates}
+  const selection=(await applicationSelections(db,owner,[role.id]))[0]!
+  const value={selection,role:{id:role.id,name:role.name,version:role.version,state:role.state},connection,credentials,binding,default:defaultConnection,permissions,candidates}
   return {value,grant,digest:digest({...value,grant})}
  }
  async get(owner:string,input:unknown,management:ApplicationManagement){
@@ -88,7 +91,7 @@ export class ApplicationManagementService{
  }
  async change(owner:string,input:unknown,management:ApplicationManagement){
   const row=applicationFields(input,['requestId','roleId','connectionId','expectedDigest','operation','credentialId','permissions']),requestId=applicationId(row.requestId),roleId=applicationId(row.roleId),connectionId=applicationId(row.connectionId)
-  if(!['bind','unbind','permissions','default'].includes(String(row.operation))||typeof row.expectedDigest!=='string'||!/^[a-f0-9]{64}$/.test(row.expectedDigest))throw denied()
+  if(!['bind','unbind','permissions','default','select','unselect'].includes(String(row.operation))||typeof row.expectedDigest!=='string'||!/^[a-f0-9]{64}$/.test(row.expectedDigest))throw denied()
   if(row.operation!=='bind'&&row.credentialId!==undefined||row.operation!=='permissions'&&row.permissions!==undefined)throw denied()
   await authorize(management,true)
   const specHash=digest({scope:management.scope,sessionId:management.sessionId,instructionId:management.instructionId,...row})
@@ -101,6 +104,7 @@ export class ApplicationManagementService{
      const value=applicationFields(prior.result,['roleId','roleVersion','state','rules','createdAt'])
      const saved=readRoleToolGrant({role_id:value.roleId,role_version:value.roleVersion,base_version:Number(value.roleVersion)-1,state:value.state,rules:value.rules,request_spec:{action:value.state==='active'?'save':'revoke',rules:value.rules},created_at:new Date(String(value.createdAt))})
      if(saved.roleId!==roleId||saved.roleVersion>role.version)throw denied();result=saved
+    }else if(prior.operation==='select'||prior.operation==='unselect'){const saved=readApplicationSelection(prior.result);if(saved.roleId!==roleId||saved.connectionIds.includes(connectionId)!==(prior.operation==='select'))throw denied();result=saved
     }else{
      const saved=prior.operation==='default'?readApplicationDefault(prior.result):readApplicationBinding(prior.result)
      if(applicationSubjectKey(saved.subject)!==applicationSubjectKey(subject(roleId))||saved.connectionId!==connectionId||'state'in saved&&saved.state!==(prior.operation==='bind'?'active':'revoked'))throw denied();result=saved
@@ -113,6 +117,9 @@ export class ApplicationManagementService{
     if(row.operation==='unbind'&&!current.value.binding)throw changed()
     const credentialId=row.operation==='unbind'?current.value.binding!.credentialId:row.credentialId===null||row.credentialId===undefined?null:applicationId(row.credentialId)
     result=await this.applications.saveBindingInTransaction(db,owner,{requestId,subject:subject(roleId),connectionId,expectedVersion:current.value.binding?.version??0,credentialId,state:row.operation==='bind'?'active':'revoked'},configurationChange)
+   }else if(row.operation==='select'||row.operation==='unselect'){
+    const selection=current.value.selection,ids=selection.connectionIds.filter(id=>id!==connectionId);if(row.operation==='select')ids.push(connectionId)
+    result=(await this.applications.saveSelectionsInTransaction(db,owner,{requestId,changes:[{roleId,expectedVersion:selection.version,connectionIds:ids}]},configurationChange))[0]!
    }else if(row.operation==='default'){
     result=await this.applications.saveDefaultInTransaction(db,owner,{requestId,subject:subject(roleId),connectionId,expectedVersion:current.value.default?.version??0},configurationChange)
    }else{
@@ -130,6 +137,6 @@ export class ApplicationManagementService{
    const source={kind:'platform-conversation',ownerId:owner,sessionId:management.sessionId,instructionId:management.instructionId,scope:management.scope}
    await db.query('insert into teloa_application_management_changes values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[owner,requestId,management.scope,roleId,connectionId,row.operation,specHash,JSON.stringify(source),JSON.stringify(result),this.applications.identity.now()])
    return {requestId,operation:row.operation as string,result,replayed:false}
-  },row.operation==='bind'||row.operation==='default'?requestId:undefined)
+  },['bind','default','select','unselect'].includes(String(row.operation))?requestId:undefined)
  }
 }
