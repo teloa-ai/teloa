@@ -14,7 +14,7 @@ import {AgentRegistry} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
 import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
 import {Pool} from '../../backend/tests/postgres-test-lifecycle.ts'
-import {initializeResources,MarkdownKnowledgeService,MarkdownKnowledgeCatalog,KnowledgeResourceService,ResourceService,EmployeeKnowledgeService,RoleService,initializeRoles,initializeCollaboration,initializeTasks,initializeObjectConversations,initializeTaskRuns,TaskService,ObjectConversationService,TaskRunService,RetrievalIndexService,resolveEmployeeKnowledgeReferences,previewEmployeeKnowledgeImportResetInTransaction,confirmEmployeeKnowledgeImportResetInTransaction,retireEmployeeKnowledgeImportDocumentsInTransaction,type ResourceActor} from '@teloa/backend'
+import {initializeResources,MarkdownKnowledgeService,MarkdownKnowledgeCatalog,KnowledgeResourceService,ResourceService,EmployeeKnowledgeService,RoleService,initializeRoles,initializeCollaboration,initializeTasks,initializeObjectConversations,initializeTaskRuns,TaskService,ObjectConversationService,TaskRunService,RetrievalIndexService,resolveEmployeeKnowledgeReferences,previewEmployeeKnowledgeImportResetInTransaction,confirmEmployeeKnowledgeImportResetInTransaction,retireEmployeeKnowledgeImportDocumentsInTransaction,replaceEmployeeKnowledgeImportBaselineInTransaction,type ResourceActor} from '@teloa/backend'
 import {useLocalContainerRuntime} from '../../backend/tests/testcontainers-env.ts'
 import {readRoleConversationIdentity} from '../src/role-conversation-context.ts'
 import {registerEmployeeKnowledgeTools} from '../src/employee-knowledge-tools.ts'
@@ -154,5 +154,24 @@ test('员工知识正式工具：独立副本、CAS、历史恢复、Run冻结�
  const narrowed=await narrowEmployeeReferenceRules(pool,owner,publicRole.id,publicRole.knowledge,savedRules,[keptContent]);assert.deepEqual(narrowed.find(rule=>rule.name===referenceReadTool)!.allowed,[{id:'capabilities',version:keptHash}]);validateReferenceToolRules(narrowed,taskRunToolRules(referenceToolRules([keptContent])));assert.equal(savedRules[0]!.allowed.length,2)
  await retirePublic([keptPublic]);assert.deepEqual(await narrowEmployeeReferenceRules(pool,owner,publicRole.id,publicRole.knowledge,savedRules,[]),[{name:'teloa_knowledge_search',anyArguments:true,allowed:[]}])
 
+ // 从未编辑的包原版本沿同一原生工具链进入历史，恢复时不能切回旧授权或配置基线。
+ policy=null;boundRole=null
+ const addKnowledge=async(markdown:string)=>{const body=await knowledge.createPaste(human,{requestId:randomUUID(),title:'包原版本',category:'reference',topics:[],scopeIds:['SOC'],markdown}),draft=await resources.create(human,{requestId:randomUUID(),title:body.item.title,sourceId:'knowledge_'+body.item.id,sourceVersion:body.version.contentHash,scopeIds:['SOC']});return resources.apply(human,{draftId:draft.id,expectedVersion:draft.version})}
+ const originalPackage=await addKnowledge('第一版包正文'),nextPackage=await addKnowledge('新版包正文')
+ const baselineRole=await roles.create(owner,{requestId:randomUUID(),fields:{name:'包基线员工',kind:'employee',scopes:['SOC'],duty:'核查',dataScope:'只读',executionScope:'分析',skills:[],knowledge:[originalPackage.id],responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}}})
+ const baselineDb=await pool.connect();try{await baselineDb.query('begin');await replaceEmployeeKnowledgeImportBaselineInTransaction(baselineDb,owner,{previousResourceId:originalPackage.id,resourceId:nextPackage.id,now:identity.now()},async(db,id)=>(await resources.readFixedInTransaction(db,human,id)).text);await baselineDb.query('commit')}catch(error){await baselineDb.query('rollback');throw error}finally{baselineDb.release()}
+ const baselineTarget={roleId:baselineRole.id,resourceId:originalPackage.id},originalHistory=value(await call('history',baselineTarget))
+ assert.equal(originalHistory.versions.length,1);assert.equal(originalHistory.versions[0].archiveKind,'package-baseline')
+ const originalInput={...baselineTarget,archiveKind:'package-baseline',archiveId:originalPackage.id,version:1}
+ assert.equal(value(await call('read_archive',originalInput)).document.markdown,'第一版包正文')
+ const baselineRestore={...baselineTarget,archiveKind:'package-baseline',archiveId:originalPackage.id,restoreVersion:1,expectedBodyVersion:1,expectedContentHash:nextPackage.sourceVersion},baselineCallId=randomUUID()
+ const baselineRestored=value(await call('restore',baselineRestore,baselineCallId))
+ assert.equal(baselineRestored.document.markdown,'第一版包正文');assert.equal(baselineRestored.document.bodyVersion,2);assert.equal(baselineRestored.document.origin.sourceVersion,nextPackage.sourceVersion)
+ assert.deepEqual(value(await call('restore',baselineRestore,baselineCallId)),baselineRestored)
+ assert.equal((await roles.get(owner,baselineRole.id))!.version,baselineRole.version)
+ boundRole=baselineRole.id
+ assert.equal((await call('read_archive',originalInput)).isError,true);assert.equal((await call('restore',baselineRestore)).isError,true)
+ boundRole=null;policy={allowedTools:['teloa_employee_knowledge_read_archive','teloa_employee_knowledge_restore']}
+ assert.equal((await call('read_archive',originalInput)).isError,true);assert.equal((await call('restore',baselineRestore)).isError,true)
 
 })

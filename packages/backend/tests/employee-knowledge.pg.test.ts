@@ -36,7 +36,7 @@ async function fixture(){
  const createRole=async()=>{const id=randomUUID(),fields={name:'退款客服',kind:'employee',scopes:['general'],duty:'核对退款',dataScope:'已授权知识',executionScope:'代拟',skills:[],knowledge:[resource.id]},now=new Date();await pool.query("insert into teloa_roles values($1,$2,$3,$4,$4,1,'active',$5,$5)",[id,actor.ownerId,randomUUID(),JSON.stringify(fields),now]);return id}
  const roleId=await createRole(),otherRoleId=await createRole()
  const createResource=async(text:string,prefix='fixture_')=>{const id=prefix+randomUUID(),version=createHash('sha256').update(text).digest('hex'),source={id,title:'新包退款规则',source:'fixture:import',version,bytes:Buffer.byteLength(text),text};fixedSources.set(id,source);const draft=await resources.create(actor,{requestId:randomUUID(),title:source.title,sourceId:id,sourceVersion:version,scopeIds:['general']});return resources.apply(actor,{draftId:draft.id,expectedVersion:draft.version})}
- return {actor,knowledge,resources,service,resource,body,roleId,otherRoleId,sourceId,createResource}
+ return {actor,knowledge,resources,service,resource,body,roleId,otherRoleId,sourceId,createResource,fixedSources}
 }
 const edit=(f:Awaited<ReturnType<typeof fixture>>,extra={})=>({requestId:randomUUID(),roleId:f.roleId,resourceId:f.resource.id,expectedBodyVersion:1,expectedContentHash:f.resource.sourceVersion,markdown:'# 员工校正\n退款期限为 7 天。\n',...extra})
 
@@ -123,7 +123,7 @@ test('包导入确认固定本地版本与alias；重置后candidate成为v1，�
  const scope={roleIds:[f.roleId,f.otherRoleId],originResourceIds:[f.resource.id]},stale=await previewEmployeeKnowledgeImportResetInTransaction(pool,f.actor.ownerId,scope)
  const second=await f.service.revise(f.actor,edit(f,{expectedBodyVersion:2,expectedContentHash:first.document.contentHash,markdown:'最后一版本地修改'}))
  const candidate=await f.createResource('# 新包正文\n退款期限为 14 天。\n')
- const reset=async(expectedDigest:string)=>{const client=await pool.connect();try{await client.query('begin');await confirmEmployeeKnowledgeImportResetInTransaction(client,f.actor.ownerId,{...scope,expectedDigest,resetId:randomUUID(),now:identity.now()});await replaceEmployeeKnowledgeImportBaselineInTransaction(client,f.actor.ownerId,{previousResourceId:f.resource.id,resourceId:candidate.id,now:identity.now()});await client.query('commit')}catch(error){await client.query('rollback');throw error}finally{client.release()}}
+ const reset=async(expectedDigest:string)=>{const client=await pool.connect();try{await client.query('begin');await confirmEmployeeKnowledgeImportResetInTransaction(client,f.actor.ownerId,{...scope,expectedDigest,resetId:randomUUID(),now:identity.now()});await replaceEmployeeKnowledgeImportBaselineInTransaction(client,f.actor.ownerId,{previousResourceId:f.resource.id,resourceId:candidate.id,now:identity.now()},async(db,id)=>(await f.resources.readFixedInTransaction(db,f.actor,id)).text);await client.query('commit')}catch(error){await client.query('rollback');throw error}finally{client.release()}}
  await assert.rejects(reset(stale.digest),{code:'teloa/version-conflict'})
  assert.equal((await f.service.read(f.actor,{roleId:f.roleId,resourceId:f.resource.id})).bodyVersion,3)
  const preview=await previewEmployeeKnowledgeImportResetInTransaction(pool,f.actor.ownerId,scope)
@@ -156,7 +156,7 @@ test('包导入确认固定本地版本与alias；重置后candidate成为v1，�
 
 async function reimport(f:Awaited<ReturnType<typeof fixture>>,previousResourceId=f.resource.id){
  const candidate=await f.createResource('# 新导入正文 '+randomUUID()),scope={roleIds:[f.roleId],originResourceIds:[previousResourceId]},preview=await previewEmployeeKnowledgeImportResetInTransaction(pool,f.actor.ownerId,scope),client=await pool.connect()
- try{await client.query('begin');await confirmEmployeeKnowledgeImportResetInTransaction(client,f.actor.ownerId,{...scope,expectedDigest:preview.digest,resetId:randomUUID(),now:identity.now()});await replaceEmployeeKnowledgeImportBaselineInTransaction(client,f.actor.ownerId,{previousResourceId,resourceId:candidate.id,now:identity.now()});await client.query('commit')}
+ try{await client.query('begin');await confirmEmployeeKnowledgeImportResetInTransaction(client,f.actor.ownerId,{...scope,expectedDigest:preview.digest,resetId:randomUUID(),now:identity.now()});await replaceEmployeeKnowledgeImportBaselineInTransaction(client,f.actor.ownerId,{previousResourceId,resourceId:candidate.id,now:identity.now()},async(db,id)=>(await f.resources.readFixedInTransaction(db,f.actor,id)).text);await client.query('commit')}
  catch(error){await client.query('rollback');throw error}finally{client.release()}
  return candidate
 }
@@ -164,9 +164,10 @@ async function reimport(f:Awaited<ReturnType<typeof fixture>>,previousResourceId
 test('跨两次导入的历史按固定批次分页；恢复生成当前新版本，重试和重启不重复发布',async()=>{
  const f=await fixture(),target={roleId:f.roleId,resourceId:f.resource.id},first=await f.service.revise(f.actor,edit(f)),third=await f.service.revise(f.actor,edit(f,{expectedBodyVersion:2,expectedContentHash:first.document.contentHash,markdown:'# 最早批次的 v3'}))
  const firstImport=await reimport(f),middle=await f.service.revise(f.actor,edit(f,{expectedContentHash:firstImport.sourceVersion,markdown:'# 第二批次的 v2'})),latest=await reimport(f,firstImport.id)
- let cursor:string|undefined;const all:Array<{archiveId:string;version:number}>=[]
+ let cursor:string|undefined;const all:Array<{archiveId:string;version:number;archiveKind?:string}>=[]
  do{const page=await f.service.history(f.actor,{...target,limit:2,...(cursor?{cursor}:{})});assert.ok(page.versions.length<=2);assert.ok(page.versions.every(row=>!('markdown'in row)));all.push(...page.versions);cursor=page.nextCursor??undefined}while(cursor)
- assert.deepEqual(all.map(row=>[row.archiveId,row.version]),[[middle.document.knowledgeId,2],[middle.document.knowledgeId,1],[first.document.knowledgeId,3],[first.document.knowledgeId,2],[first.document.knowledgeId,1]])
+ assert.deepEqual(all.filter(row=>row.archiveKind==='employee-copy').map(row=>[row.archiveId,row.version]),[[middle.document.knowledgeId,2],[middle.document.knowledgeId,1],[first.document.knowledgeId,3],[first.document.knowledgeId,2],[first.document.knowledgeId,1]])
+ assert.deepEqual(all.filter(row=>row.archiveKind==='package-baseline').map(row=>row.archiveId),[firstImport.id,f.resource.id])
  const archive={...target,archiveId:first.document.knowledgeId!,version:3},body=await f.service.readArchive(f.actor,archive)
  assert.equal(body.document.markdown,third.document.markdown);assert.equal(body.document.knowledgeId,archive.archiveId)
  const other=await f.service.readArchive(f.actor,{...target,archiveId:middle.document.knowledgeId!,version:2});assert.equal(other.document.markdown,middle.document.markdown)
@@ -178,7 +179,7 @@ test('跨两次导入的历史按固定批次分页；恢复生成当前新版�
  assert.deepEqual(await restarted.status(f.actor,{requestId:input.requestId}),result)
  await assert.rejects(f.service.restore(f.actor,{...input,archiveId:middle.document.knowledgeId!,restoreVersion:2}),{code:'teloa/conflict'})
  await assert.rejects(f.service.restore(f.actor,{...input,requestId:randomUUID()}),{code:'teloa/version-conflict'})
- assert.equal((await f.service.history(f.actor,{...target,limit:50})).versions.length,5)
+ assert.equal((await f.service.history(f.actor,{...target,limit:50})).versions.length,7)
  assert.equal((await pool.query('select version from teloa_roles where id=$1',[f.roleId])).rows[0].version,1)
  assert.deepEqual(await resolveEmployeeKnowledgeReferences(pool,f.actor.ownerId,f.roleId,[f.resource.id]),[result.document.resource.id])
  assert.equal((await f.service.read(f.actor,{roleId:f.otherRoleId,resourceId:f.resource.id})).contentHash,latest.sourceVersion)
@@ -193,13 +194,13 @@ test('历史管理核对当前员工、范围与撤回；普通知识入口和�
  await assert.rejects(f.service.readArchive({...f.actor,kind:'agent'},archive),{code:'teloa/forbidden'})
  await assert.rejects(f.service.readArchive({...f.actor,ownerId:randomUUID()},archive),{code:'teloa/forbidden'})
  await assert.rejects(f.service.readArchive({...f.actor,scopeIds:[]},archive),{code:'teloa/forbidden'})
- assert.deepEqual((await f.service.history(f.actor,{...target,roleId:f.otherRoleId})).versions,[])
+ assert.ok((await f.service.history(f.actor,{...target,roleId:f.otherRoleId})).versions.every(row=>row.archiveKind==='package-baseline'))
  await assert.rejects(f.service.readArchive(f.actor,{...archive,roleId:f.otherRoleId}),{code:'teloa/not-found'})
  await assert.rejects(f.knowledge.readVersion(f.actor,{knowledgeId:archive.archiveId,version:2}),{code:'teloa/not-found'})
  const client=await pool.connect();try{await assert.rejects(f.knowledge.readArchivedVersionInTransaction(client,f.actor,{} as never),{code:'teloa/forbidden'})}finally{client.release()}
  for(const input of [{...target,limit:51},{...target,limit:0},{...target,cursor:'bad'},{...target,cursor:randomUUID()+':2'},{...target,archiveId:archive.archiveId}])await assert.rejects(f.service.history(f.actor,input),{code:'teloa/invalid-input'})
  await f.resources.withdraw(f.actor,{resourceId:saved.document.resource.id,expectedVersion:saved.document.resource.version})
- assert.deepEqual((await f.service.history(f.actor,target)).versions.map(row=>row.version),[1])
+ assert.deepEqual((await f.service.history(f.actor,target)).versions.map(row=>row.version),[1,1])
  await assert.rejects(f.service.readArchive(f.actor,archive),{code:'teloa/resource-withdrawn'})
  const current=await f.service.read(f.actor,target)
  await assert.rejects(f.service.restore(f.actor,{...target,requestId:randomUUID(),expectedBodyVersion:1,expectedContentHash:current.contentHash,archiveId:archive.archiveId,restoreVersion:2}),{code:'teloa/resource-withdrawn'})
@@ -228,10 +229,59 @@ test('历史摘要不打开正文文件，真正读取仍校验归档文件摘�
  const path=join(root,'workspaces','default','knowledge',saved.document.knowledgeId!,'versions',saved.document.contentHash+'.md'),bytes=await readFile(path)
  try{
   await writeFile(path,'篡改后的历史文件')
-  const page=await f.service.history(f.actor,target);assert.equal(page.versions.length,2)
+  const page=await f.service.history(f.actor,target);assert.equal(page.versions.length,3)
   await assert.rejects(f.service.readArchive(f.actor,{...target,archiveId:saved.document.knowledgeId,version:2}),{code:'teloa/storage-corrupt'})
  }finally{await writeFile(path,bytes)}
  assert.equal((await f.service.readArchive(f.actor,{...target,archiveId:saved.document.knowledgeId,version:2})).document.markdown,saved.document.markdown)
+})
+
+test('未编辑的包基线连续切换后独立保留正文，原来源不可用也可恢复，当前权限与撤回继续生效',async()=>{
+ const f=await fixture(),target={roleId:f.roleId,resourceId:f.resource.id},second=await reimport(f),third=await reimport(f,second.id)
+ assert.equal((await f.service.read(f.actor,target)).knowledgeId,null)
+ const firstPage=await f.service.history(f.actor,{...target,limit:1}),secondPage=await f.service.history(f.actor,{...target,limit:1,cursor:firstPage.nextCursor})
+ assert.equal(firstPage.versions[0]?.archiveKind,'package-baseline');assert.equal(firstPage.versions[0]?.archiveId,second.id);assert.equal(secondPage.versions[0]?.archiveId,f.resource.id);assert.equal(secondPage.nextCursor,null)
+ assert.equal((await pool.query('select count(*)::int n from teloa_employee_knowledge_baseline_contents where owner_id=$1',[f.actor.ownerId])).rows[0].n,2,'同一包原资源在多个员工之间共享固定正文')
+ f.fixedSources.delete(f.resource.sourceId);f.fixedSources.delete(second.sourceId)
+ const archive={...target,archiveKind:'package-baseline',archiveId:second.id,version:1},body=await f.service.readArchive(f.actor,archive)
+ assert.equal(body.document.contentHash,second.sourceVersion);assert.equal(body.document.knowledgeId,null)
+ await assert.rejects(f.service.readArchive(f.actor,{...archive,archiveKind:'employee-copy'}),{code:'teloa/not-found'})
+ await assert.rejects(f.service.readArchive(f.actor,{...archive,version:2}),{code:'teloa/not-found'})
+ await assert.rejects(f.service.readArchive({...f.actor,kind:'agent'},archive),{code:'teloa/forbidden'})
+ await assert.rejects(f.service.readArchive({...f.actor,scopeIds:[]},archive),{code:'teloa/forbidden'})
+ const request={...target,archiveKind:'package-baseline',archiveId:second.id,restoreVersion:1,requestId:randomUUID(),expectedBodyVersion:1,expectedContentHash:third.sourceVersion},restored=await f.service.restore(f.actor,request)
+ assert.equal(restored.document.markdown,body.document.markdown);assert.equal(restored.document.bodyVersion,2);assert.equal(restored.document.origin.sourceVersion,third.sourceVersion)
+ assert.deepEqual(await f.service.restore(f.actor,request),restored)
+ assert.equal((await f.service.read(f.actor,{roleId:f.otherRoleId,resourceId:f.resource.id})).contentHash,third.sourceVersion)
+ await assert.rejects(pool.query('delete from teloa_employee_knowledge_baseline_contents where owner_id=$1',[f.actor.ownerId]),/immutable/)
+ await f.resources.withdraw(f.actor,{resourceId:second.id,expectedVersion:second.version})
+ await assert.rejects(f.service.readArchive(f.actor,archive),{code:'teloa/resource-withdrawn'})
+ assert.equal((await f.service.history(f.actor,target)).versions.some(row=>row.archiveId===second.id),false)
+ assert.equal((await f.service.status(f.actor,{requestId:request.requestId}))?.document.contentHash,restored.document.contentHash,'已恢复正文独立存在，原来源撤回后仍可核对原保存回执')
+ await assert.rejects(f.service.restore(f.actor,{...request,requestId:randomUUID(),expectedBodyVersion:2,expectedContentHash:restored.document.contentHash}),{code:'teloa/resource-withdrawn'})
+})
+
+test('包原版本读完后撤回不能恢复，失败不留下副本、回执或正文文件',async()=>{
+ const f=await fixture(),target={roleId:f.roleId,resourceId:f.resource.id},second=await reimport(f),third=await reimport(f,second.id)
+ const request={...target,requestId:randomUUID(),archiveKind:'package-baseline',archiveId:second.id,restoreVersion:1,expectedBodyVersion:1,expectedContentHash:third.sourceVersion}
+ const files=(await readdir(root,{recursive:true})).filter(path=>path.endsWith('.md')).sort(),read=f.service.readArchive.bind(f.service)
+ f.service.readArchive=async(actor,input)=>{const result=await read(actor,input);await f.resources.withdraw(f.actor,{resourceId:second.id,expectedVersion:second.version});return result}
+ await assert.rejects(f.service.restore(f.actor,request),{code:'teloa/resource-withdrawn'})
+ assert.equal(await f.service.status(f.actor,{requestId:request.requestId}),null)
+ assert.equal((await f.service.read(f.actor,target)).knowledgeId,null)
+ assert.equal((await pool.query('select count(*)::int n from teloa_employee_knowledge_bindings where owner_id=$1',[f.actor.ownerId])).rows[0].n,0)
+ assert.deepEqual((await readdir(root,{recursive:true})).filter(path=>path.endsWith('.md')).sort(),files)
+})
+
+test('旧基线快照保存失败与正文摘要变化均阻止切换；事务回滚不遗留快照',async()=>{
+ const f=await fixture(),target={roleId:f.roleId,resourceId:f.resource.id},candidate=await f.createResource('下一版正文')
+ const attempt=async(read:(db:import('pg').PoolClient,id:string)=>Promise<string>,fail=false)=>{const client=await pool.connect();try{await client.query('begin');await replaceEmployeeKnowledgeImportBaselineInTransaction(client,f.actor.ownerId,{previousResourceId:f.resource.id,resourceId:candidate.id,now:identity.now()},read);if(fail)throw new WorkError('teloa/storage-unavailable','提交失败');await client.query('commit')}catch(error){await client.query('rollback');throw error}finally{client.release()}}
+ await assert.rejects(attempt(async()=>{throw new WorkError('teloa/source-unavailable','旧源不可读取')}),{code:'teloa/source-unavailable'})
+ await assert.rejects(attempt(async()=>'被替换的正文'),{code:'teloa/storage-corrupt'})
+ await assert.rejects(attempt(async()=>f.body,true),{code:'teloa/storage-unavailable'})
+ assert.equal((await f.service.read(f.actor,target)).contentHash,f.resource.sourceVersion)
+ assert.equal((await pool.query('select count(*)::int n from teloa_employee_knowledge_baseline_contents where owner_id=$1',[f.actor.ownerId])).rows[0].n,0)
+ let reads=0;await attempt(async()=>{reads++;return f.body});await attempt(async()=>{throw Error('重复接入不得重读旧正文')})
+ assert.equal(reads,1);assert.equal((await f.service.read(f.actor,target)).contentHash,candidate.sourceVersion)
 })
 
 test('导入后旧正文不再能通过普通知识来源回读；只有真实执行引用可读取归档固定版本',async()=>{
@@ -277,9 +327,9 @@ test('导入接入窗口持久pending阻止写旧版和新任务，旧正文仍�
  await assert.rejects(f.service.revise(f.actor,edit(f)),error=>error instanceof WorkError&&error.details?.reason==='employee-knowledge-import-pending')
  await assert.rejects(resolveEmployeeKnowledgeReferences(pool,f.actor.ownerId,f.roleId,[f.resource.id]),error=>error instanceof WorkError&&error.details?.reason==='employee-knowledge-import-pending')
  const candidate=await f.createResource('导入新版权威正文'),failed=await pool.connect()
- try{await failed.query('begin');await replaceEmployeeKnowledgeImportBaselineInTransaction(failed,f.actor.ownerId,{previousResourceId:f.resource.id,resourceId:candidate.id,now:identity.now()});await failed.query('rollback')}finally{failed.release()}
+ try{await failed.query('begin');await replaceEmployeeKnowledgeImportBaselineInTransaction(failed,f.actor.ownerId,{previousResourceId:f.resource.id,resourceId:candidate.id,now:identity.now()},async(db,id)=>(await f.resources.readFixedInTransaction(db,f.actor,id)).text);await failed.query('rollback')}finally{failed.release()}
  await assert.rejects(f.service.revise(f.actor,edit(f)),{code:'teloa/conflict'})
- const retry=await pool.connect();try{await retry.query('begin');await replaceEmployeeKnowledgeImportBaselineInTransaction(retry,f.actor.ownerId,{previousResourceId:f.resource.id,resourceId:candidate.id,now:identity.now()});await retry.query('commit')}finally{retry.release()}
+ const retry=await pool.connect();try{await retry.query('begin');await replaceEmployeeKnowledgeImportBaselineInTransaction(retry,f.actor.ownerId,{previousResourceId:f.resource.id,resourceId:candidate.id,now:identity.now()},async(db,id)=>(await f.resources.readFixedInTransaction(db,f.actor,id)).text);await retry.query('commit')}finally{retry.release()}
  const current=await f.service.read(f.actor,{roleId:f.roleId,resourceId:f.resource.id});assert.equal(current.bodyVersion,1);assert.equal(current.markdown,'导入新版权威正文')
  assert.equal((await f.service.list(f.actor,{roleId:f.roleId,requireReady:true}))[0]?.resource.id,candidate.id)
  assert.equal((await f.service.revise(f.actor,edit(f,{expectedContentHash:current.contentHash}))).document.bodyVersion,2)
@@ -312,7 +362,7 @@ test('candidate移除资料后仅冻结Run可读旧源，list/未来解析/公�
  const runId=randomUUID(),references=[{id:f.resource.id,sourceId:f.resource.sourceId,sourceVersion:f.resource.sourceVersion,text:f.body}]
  await pool.query('create table if not exists teloa_task_runs(id uuid primary key,owner_id text not null,role_knowledge jsonb not null)');await pool.query('insert into teloa_task_runs values($1,$2,$3)',[runId,f.actor.ownerId,JSON.stringify(references)])
  assert.equal((await f.resources.executionKnowledge(agent,['general'],[f.resource.id],undefined,createFixedRunKnowledgeRead(f.actor.ownerId,runId,references)))[0]?.text,f.body)
- const reintroduced=await f.createResource('重新引入的权威正文'),restore=await pool.connect();try{await restore.query('begin');await replaceEmployeeKnowledgeImportBaselineInTransaction(restore,f.actor.ownerId,{previousResourceId:f.resource.id,resourceId:reintroduced.id,now:identity.now()});await restore.query('commit')}finally{restore.release()}
+ const reintroduced=await f.createResource('重新引入的权威正文'),restore=await pool.connect();try{await restore.query('begin');await replaceEmployeeKnowledgeImportBaselineInTransaction(restore,f.actor.ownerId,{previousResourceId:f.resource.id,resourceId:reintroduced.id,now:identity.now()},async(db,id)=>(await f.resources.readFixedInTransaction(db,f.actor,id)).text);await restore.query('commit')}finally{restore.release()}
  assert.equal((await f.service.list(f.actor,{roleId:f.roleId,requireReady:true}))[0]?.resource.id,reintroduced.id)
  assert.equal((await f.service.read(f.actor,{roleId:f.roleId,resourceId:f.resource.id})).bodyVersion,1)
  await assertRoleKnowledgeReferences(pool,f.actor.ownerId,await resolveEmployeeKnowledgeReferences(pool,f.actor.ownerId,f.roleId,[f.resource.id]))

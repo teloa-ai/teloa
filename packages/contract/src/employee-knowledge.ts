@@ -9,12 +9,13 @@ export type EmployeeKnowledgeDocument={
 }
 export type EmployeeKnowledgeContent=EmployeeKnowledgeDocument&{markdown:string}
 export type EmployeeKnowledgeVersion={version:number;contentHash:string;bytes:number;createdAt:string;resourceId:string}
-export type EmployeeKnowledgeArchiveVersion=EmployeeKnowledgeVersion&{archiveId:string;archivedAt:string}
+export type EmployeeKnowledgeArchiveKind='employee-copy'|'package-baseline'
+export type EmployeeKnowledgeArchiveVersion=EmployeeKnowledgeVersion&{archiveId:string;archivedAt:string;archiveKind?:EmployeeKnowledgeArchiveKind}
 export type EmployeeKnowledgeHistory={roleId:string;resourceId:string;versions:EmployeeKnowledgeArchiveVersion[];nextCursor:string|null}
-export type EmployeeKnowledgeArchiveContent={archiveId:string;archivedAt:string;document:EmployeeKnowledgeContent}
+export type EmployeeKnowledgeArchiveContent={archiveId:string;archivedAt:string;archiveKind?:EmployeeKnowledgeArchiveKind;document:EmployeeKnowledgeContent}
 export type EmployeeKnowledgeTarget={roleId:string;resourceId:string}
 export type EmployeeKnowledgeReviseInput=EmployeeKnowledgeTarget&{requestId:string;expectedBodyVersion:number;expectedContentHash:string;markdown:string}
-export type EmployeeKnowledgeRestoreInput=EmployeeKnowledgeTarget&{requestId:string;expectedBodyVersion:number;expectedContentHash:string;restoreVersion:number;archiveId?:string}
+export type EmployeeKnowledgeRestoreInput=EmployeeKnowledgeTarget&{requestId:string;expectedBodyVersion:number;expectedContentHash:string;restoreVersion:number;archiveId?:string;archiveKind?:EmployeeKnowledgeArchiveKind}
 export type EmployeeKnowledgeRevision={requestId:string;operation:'revise'|'restore';forked:boolean;document:EmployeeKnowledgeContent}
 export type EmployeeKnowledgeImportResetDocument={roleId:string;resourceId:string;knowledgeId:string;bodyVersion:number;contentHash:string;title:string}
 export type EmployeeKnowledgeImportResetPreview={digest:string;documents:EmployeeKnowledgeImportResetDocument[]}
@@ -38,21 +39,26 @@ export function isEmployeeKnowledgeContent(value:unknown):value is EmployeeKnowl
 export function isEmployeeKnowledgeVersion(value:unknown):value is EmployeeKnowledgeVersion{
  return isRecord(value)&&exact(value,['version','contentHash','bytes','createdAt','resourceId'])&&resourceVersion(value.version)&&hash(value.contentHash)&&bytes(value.bytes)&&typeof value.createdAt==='string'&&Number.isFinite(Date.parse(value.createdAt))&&resourceId(value.resourceId)
 }
-export function isEmployeeKnowledgeHistoryCursor(value:unknown):value is string{
- if(typeof value!=='string')return false
- const [id,version,...rest]=value.split(':')
- return !rest.length&&resourceId(id)&&typeof version==='string'&&/^[1-9][0-9]*$/.test(version)&&resourceVersion(Number(version))
+export const isEmployeeKnowledgeArchiveKind=(value:unknown):value is EmployeeKnowledgeArchiveKind=>value==='employee-copy'||value==='package-baseline'
+export function readEmployeeKnowledgeHistoryCursor(value:unknown):{archiveKind:EmployeeKnowledgeArchiveKind;archiveId:string;version:number}|null{
+ if(typeof value!=='string')return null
+ const parts=value.split(':'),[kind,id,version]=parts.length===2?['employee-copy',...parts]:parts
+ return (parts.length===2||parts.length===3)&&isEmployeeKnowledgeArchiveKind(kind)&&resourceId(id)&&typeof version==='string'&&/^[1-9][0-9]*$/.test(version)&&resourceVersion(Number(version))?{archiveKind:kind,archiveId:id.toLowerCase(),version:Number(version)}:null
 }
+export const isEmployeeKnowledgeHistoryCursor=(value:unknown):value is string=>readEmployeeKnowledgeHistoryCursor(value)!==null
+export const employeeKnowledgeHistoryKey=(value:{archiveKind?:EmployeeKnowledgeArchiveKind;archiveId:string;version:number})=>`${value.archiveKind??'employee-copy'}:${value.archiveId.toLowerCase()}:${value.version}`
 export function isEmployeeKnowledgeArchiveVersion(value:unknown):value is EmployeeKnowledgeArchiveVersion{
  if(!isRecord(value))return false
- const {archiveId,archivedAt,...version}=value
- return resourceId(archiveId)&&typeof archivedAt==='string'&&Number.isFinite(Date.parse(archivedAt))&&isEmployeeKnowledgeVersion(version)
+ const {archiveId,archivedAt,archiveKind,...version}=value
+ return (archiveKind===undefined||isEmployeeKnowledgeArchiveKind(archiveKind))&&resourceId(archiveId)&&typeof archivedAt==='string'&&Number.isFinite(Date.parse(archivedAt))&&isEmployeeKnowledgeVersion(version)&&(archiveKind!=='package-baseline'||version.version===1&&version.resourceId===archiveId)
 }
 export function isEmployeeKnowledgeHistory(value:unknown):value is EmployeeKnowledgeHistory{
- return isRecord(value)&&exact(value,['roleId','resourceId','versions','nextCursor'])&&resourceId(value.roleId)&&resourceId(value.resourceId)&&Array.isArray(value.versions)&&value.versions.length<=50&&value.versions.every(isEmployeeKnowledgeArchiveVersion)&&new Set(value.versions.map(row=>row.archiveId+':'+row.version)).size===value.versions.length&&(value.nextCursor===null||isEmployeeKnowledgeHistoryCursor(value.nextCursor)&&value.versions.at(-1)?.archiveId+':'+value.versions.at(-1)?.version===value.nextCursor)
+ if(!isRecord(value)||!exact(value,['roleId','resourceId','versions','nextCursor'])||!resourceId(value.roleId)||!resourceId(value.resourceId)||!Array.isArray(value.versions)||value.versions.length>50||!value.versions.every(isEmployeeKnowledgeArchiveVersion)||new Set(value.versions.map(employeeKnowledgeHistoryKey)).size!==value.versions.length)return false
+ const cursor=readEmployeeKnowledgeHistoryCursor(value.nextCursor),last=value.versions.at(-1)
+ return value.nextCursor===null||!!cursor&&!!last&&employeeKnowledgeHistoryKey(last)===employeeKnowledgeHistoryKey(cursor)
 }
 export function isEmployeeKnowledgeArchiveContent(value:unknown):value is EmployeeKnowledgeArchiveContent{
- return isRecord(value)&&exact(value,['archiveId','archivedAt','document'])&&resourceId(value.archiveId)&&typeof value.archivedAt==='string'&&Number.isFinite(Date.parse(value.archivedAt))&&isEmployeeKnowledgeContent(value.document)&&value.document.knowledgeId===value.archiveId
+ return isRecord(value)&&exact(value,['archiveId','archivedAt','document',...(Object.hasOwn(value,'archiveKind')?['archiveKind']:[])])&&(value.archiveKind===undefined||isEmployeeKnowledgeArchiveKind(value.archiveKind))&&resourceId(value.archiveId)&&typeof value.archivedAt==='string'&&Number.isFinite(Date.parse(value.archivedAt))&&isEmployeeKnowledgeContent(value.document)&&(value.archiveKind==='package-baseline'?value.document.knowledgeId===null&&value.document.bodyVersion===1&&value.document.resource.id===value.archiveId:value.document.knowledgeId===value.archiveId)
 }
 export function isEmployeeKnowledgeRevision(value:unknown):value is EmployeeKnowledgeRevision{
  return isRecord(value)&&exact(value,['requestId','operation','forked','document'])&&resourceId(value.requestId)&&['revise','restore'].includes(String(value.operation))&&typeof value.forked==='boolean'&&isEmployeeKnowledgeContent(value.document)

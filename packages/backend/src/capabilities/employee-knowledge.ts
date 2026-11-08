@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,isRecord,isWorkResource,isEmployeeKnowledgeContent,isEmployeeKnowledgeRevision,isEmployeeKnowledgeArchiveContent,isEmployeeKnowledgeArchiveVersion,isEmployeeKnowledgeHistory,isEmployeeKnowledgeHistoryCursor,resourceId,resourceVersion,roleDefinition,type EmployeeKnowledgeContent,type EmployeeKnowledgeDocument,type EmployeeKnowledgeRevision,type EmployeeKnowledgeVersion,type EmployeeKnowledgeHistory,type EmployeeKnowledgeArchiveContent,type EmployeeKnowledgeImportResetPreview,type PasteKnowledge,type WorkResource} from '@teloa/contract'
+import {WorkError,isRecord,isWorkResource,isEmployeeKnowledgeContent,isEmployeeKnowledgeRevision,isEmployeeKnowledgeArchiveContent,isEmployeeKnowledgeArchiveVersion,isEmployeeKnowledgeHistory,isEmployeeKnowledgeHistoryCursor,isEmployeeKnowledgeArchiveKind,readEmployeeKnowledgeHistoryCursor,employeeKnowledgeHistoryKey,resourceId,resourceVersion,roleDefinition,type EmployeeKnowledgeArchiveKind,type EmployeeKnowledgeContent,type EmployeeKnowledgeDocument,type EmployeeKnowledgeRevision,type EmployeeKnowledgeVersion,type EmployeeKnowledgeHistory,type EmployeeKnowledgeArchiveContent,type EmployeeKnowledgeImportResetPreview,type PasteKnowledge,type WorkResource} from '@teloa/contract'
 import {MarkdownKnowledgeService,normalizePasteMarkdown} from './markdown-knowledge.ts'
 import {markdownKnowledgeReferenceId} from './markdown-knowledge-catalog.ts'
 import {authorizeResourceActor,ResourceService,type ResourceActor} from './resources.ts'
@@ -50,6 +50,13 @@ export async function initializeEmployeeKnowledge(pool:Pool):Promise<void>{await
   owner_id text not null,role_id uuid not null,origin_resource_id uuid not null,resource_id uuid not null references teloa_resources(id),
   primary key(owner_id,role_id,resource_id)
  );
+ alter table teloa_employee_knowledge_baseline_refs add column if not exists archived_at timestamptz;
+ create index if not exists teloa_employee_knowledge_baseline_refs_history on teloa_employee_knowledge_baseline_refs(owner_id,role_id,origin_resource_id,archived_at desc,resource_id desc);
+ create table if not exists teloa_employee_knowledge_baseline_contents(
+  owner_id text not null,resource_id uuid not null references teloa_resources(id),content_hash text not null check(content_hash ~ '^[a-f0-9]{64}$'),
+  markdown text not null,bytes integer not null check(bytes>0 and bytes<=2097152 and bytes=octet_length(markdown)),created_at timestamptz not null,
+  primary key(owner_id,resource_id)
+ );
  create table if not exists teloa_employee_knowledge_import_transitions(
   owner_id text not null,role_id uuid not null,origin_resource_id uuid not null,previous_resource_id uuid not null,
   load_id uuid not null,state text not null check(state in ('pending','completed','cancelled')),created_at timestamptz not null,updated_at timestamptz not null,
@@ -78,6 +85,8 @@ export async function initializeEmployeeKnowledge(pool:Pool):Promise<void>{await
  create trigger teloa_employee_knowledge_operations_immutable before update or delete on teloa_employee_knowledge_operations for each row execute function teloa_reject_employee_knowledge_history_mutation();
  drop trigger if exists teloa_employee_knowledge_archives_immutable on teloa_employee_knowledge_archives;
  create trigger teloa_employee_knowledge_archives_immutable before update or delete on teloa_employee_knowledge_archives for each row execute function teloa_reject_employee_knowledge_history_mutation();
+ drop trigger if exists teloa_employee_knowledge_baseline_contents_immutable on teloa_employee_knowledge_baseline_contents;
+ create trigger teloa_employee_knowledge_baseline_contents_immutable before update or delete on teloa_employee_knowledge_baseline_contents for each row execute function teloa_reject_employee_knowledge_history_mutation();
  drop trigger if exists teloa_employee_knowledge_source_retirements_immutable on teloa_employee_knowledge_source_retirements;
  create trigger teloa_employee_knowledge_source_retirements_immutable before update or delete on teloa_employee_knowledge_source_retirements for each row execute function teloa_reject_employee_knowledge_history_mutation();
 `)}
@@ -174,7 +183,7 @@ export async function confirmEmployeeKnowledgeImportResetInTransaction(db:PoolCl
 }
 
 /** 新包知识实例正式提交后，按旧包资源身份推进基线；员工定义和授权版本保持不变。 */
-export async function replaceEmployeeKnowledgeImportBaselineInTransaction(db:PoolClient,owner:string,input:{previousResourceId:string;resourceId:string;now:string}):Promise<void>{
+export async function replaceEmployeeKnowledgeImportBaselineInTransaction(db:PoolClient,owner:string,input:{previousResourceId:string;resourceId:string;now:string},readPrevious:(db:PoolClient,id:string)=>Promise<string>):Promise<void>{
  if(!resourceId(input.previousResourceId)||!resourceId(input.resourceId)||!Number.isFinite(Date.parse(input.now)))throw bad()
  if(!await present(db))return
  const resources=(await db.query('select * from teloa_resources where owner_id=$1 and id=any($2::uuid[]) order by id for share',[owner,[input.previousResourceId,input.resourceId]])).rows
@@ -189,8 +198,17 @@ export async function replaceEmployeeKnowledgeImportBaselineInTransaction(db:Poo
    const existing=(await db.query('select current_resource_id from teloa_employee_knowledge_baselines where owner_id=$1 and role_id=$2 and origin_resource_id=$3',[owner,role.id,origin.id])).rows[0]
    if(existing?.current_resource_id===input.resourceId)continue
    if((await db.query('select 1 from teloa_employee_knowledge_bindings where owner_id=$1 and role_id=$2 and origin_resource_id=$3',[owner,role.id,origin.id])).rowCount)throw new WorkError('teloa/conflict','本地知识在导入期间又被修改，请重新确认覆盖。')
+   // 在同一基线切换事务固定正文；共享原资源仅保留一份，不在重复 project/get 时重读来源。
+   // 已撤回的来源不能再次读取；重新引入合法新版也不应因此被阻止，旧引用仍保留撤回状态。
+   const retired=(await db.query('select 1 from teloa_employee_knowledge_source_retirements where owner_id=$1 and source_id=$2 and source_version=$3',[owner,previous.spec.sourceId,previous.spec.sourceVersion])).rowCount
+   if(previous.status==='active'&&!retired&&!(await db.query('select 1 from teloa_employee_knowledge_baseline_contents where owner_id=$1 and resource_id=$2',[owner,input.previousResourceId])).rowCount){
+    const markdown=await readPrevious(db,input.previousResourceId),bytes=Buffer.byteLength(markdown)
+    if(hash(markdown)!==previous.spec.sourceVersion||bytes<1||bytes>2*1024*1024)throw corrupt()
+    await db.query('insert into teloa_employee_knowledge_baseline_contents values($1,$2,$3,$4,$5,$6) on conflict do nothing',[owner,input.previousResourceId,previous.spec.sourceVersion,markdown,bytes,input.now])
+   }
    await db.query('insert into teloa_employee_knowledge_baselines values($1,$2,$3,$4,$5,$6) on conflict(owner_id,role_id,origin_resource_id) do update set current_resource_id=excluded.current_resource_id,updated_at=excluded.updated_at',[owner,role.id,origin.id,input.resourceId,origin.documentId,input.now])
    await db.query('insert into teloa_employee_knowledge_baseline_refs(owner_id,role_id,origin_resource_id,resource_id) select $1,$2,$3,unnest($4::uuid[]) on conflict do nothing',[owner,role.id,origin.id,[input.previousResourceId,input.resourceId]])
+   await db.query('update teloa_employee_knowledge_baseline_refs set archived_at=coalesce(archived_at,$5) where owner_id=$1 and role_id=$2 and origin_resource_id=$3 and resource_id=$4',[owner,role.id,origin.id,input.previousResourceId,input.now])
    await db.query('delete from teloa_employee_knowledge_retirements where owner_id=$1 and role_id=$2 and origin_resource_id=$3',[owner,role.id,origin.id])
    await db.query("update teloa_employee_knowledge_import_transitions set state='completed',updated_at=$5 where owner_id=$1 and role_id=$2 and origin_resource_id=$3 and previous_resource_id=$4 and state='pending'",[owner,role.id,origin.id,input.previousResourceId,input.now])
   }
@@ -333,26 +351,64 @@ export class EmployeeKnowledgeService{
   if(!Number.isSafeInteger(limit)||Number(limit)<1||Number(limit)>50||row.cursor!==undefined&&!isEmployeeKnowledgeHistoryCursor(row.cursor))throw bad()
   return this.tx(async client=>{
    await this.historyTarget(client,actor,row)
-   const cursor=typeof row.cursor==='string'?row.cursor.split(':'):undefined
-   const anchor=cursor?(await client.query(`select created_at from teloa_employee_knowledge_archives a where owner_id=$1 and role_id=$2 and origin_resource_id=$3 and knowledge_id=$4 and exists(select 1 from jsonb_array_elements(a.versions) v where v->>'body_version'=$5)`,[actor.ownerId,row.roleId,row.resourceId,cursor[0],cursor[1]])).rows[0]:undefined
+   const cursor=readEmployeeKnowledgeHistoryCursor(row.cursor)
+   const anchor=cursor?(cursor.archiveKind==='employee-copy'?(await client.query(`select created_at from teloa_employee_knowledge_archives a where owner_id=$1 and role_id=$2 and origin_resource_id=$3 and knowledge_id=$4 and exists(select 1 from jsonb_array_elements(a.versions) v where v->>'body_version'=$5)`,[actor.ownerId,row.roleId,row.resourceId,cursor.archiveId,String(cursor.version)])).rows[0]:(await client.query(`select coalesce(ref.archived_at,r.created_at) as created_at from teloa_employee_knowledge_baseline_refs ref join teloa_resources r on r.owner_id=ref.owner_id and r.id=ref.resource_id where ref.owner_id=$1 and ref.role_id=$2 and ref.origin_resource_id=$3 and ref.resource_id=$4 and $5::integer=1`,[actor.ownerId,row.roleId,row.resourceId,cursor.archiveId,cursor.version])).rows[0]):undefined
    if(cursor&&!anchor)throw bad()
-   const rows=(await client.query(`select a.knowledge_id,a.created_at as archived_at,a.origin_document_id,v as version
+   // 兼容旧库：原包字节仍在内容仓。这里只取固定文件长度，点击正文时再验证并留存快照。
+   const marketPresent=(await client.query("select count(*)::int n from unnest($1::text[]) name where to_regclass(name) is not null",[['teloa_industry_loads','teloa_industry_load_items','teloa_market_contents','teloa_market_files']])).rows[0]?.n===4
+   const uuidPattern='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+   const legacy=marketPresent?`left join lateral(select octet_length(f.bytes) as bytes from (select regexp_match(r.spec->>'sourceId','^industry_(${uuidPattern})_(${uuidPattern})$') ids) source
+    join teloa_industry_loads l on l.id=(source.ids)[1]::uuid and l.owner_id=ref.owner_id
+    join teloa_industry_load_items li on li.load_id=l.id and li.instance_id=(source.ids)[2]::uuid
+    join teloa_market_contents mc on mc.owner_id=l.owner_id and mc.id=l.content_id and mc.content_hash=l.content_hash
+    cross join lateral jsonb_array_elements(mc.provides) p join teloa_market_files f on f.content_id=mc.id and f.path=p->>'path'
+    where saved.resource_id is null and li.kind='knowledge' and p->>'resourceId'=li.local_id and p->>'kind'='knowledge' and p->>'version'=li.version and f.file_hash=r.spec->>'sourceVersion' limit 1) legacy on true`:`left join lateral(select null::integer as bytes) legacy on true`
+   const rows=(await client.query(`with history as(select 'employee-copy'::text as archive_kind,a.knowledge_id,a.created_at as archived_at,a.origin_document_id,v as version
     from teloa_employee_knowledge_archives a cross join lateral jsonb_array_elements(a.versions) v
     join teloa_knowledge_items i on i.owner_id=a.owner_id and i.id=a.knowledge_id
     join teloa_resources r on r.owner_id=a.owner_id and r.id=(v->>'resource_id')::uuid
     where a.owner_id=$1 and a.role_id=$2 and a.origin_resource_id=$3 and i.scope_ids <@ $4::jsonb and r.spec->'scopeIds' <@ $4::jsonb and r.status='active'
     and not exists(select 1 from teloa_employee_knowledge_source_retirements d where d.owner_id=r.owner_id and d.source_id=r.spec->>'sourceId' and d.source_version=r.spec->>'sourceVersion')
-    and ($5::timestamptz is null or (a.created_at,a.knowledge_id,(v->>'body_version')::integer)<($5::timestamptz,$6::uuid,$7::integer))
-    order by a.created_at desc,a.knowledge_id desc,(v->>'body_version')::integer desc limit $8`,[actor.ownerId,row.roleId,row.resourceId,JSON.stringify(actor.scopeIds),anchor?.created_at??null,cursor?.[0]??null,cursor?Number(cursor[1]):null,Number(limit)+1])).rows
+    union all select 'package-baseline',ref.resource_id,coalesce(ref.archived_at,r.created_at),b.origin_document_id,
+     jsonb_build_object('owner_id',ref.owner_id,'role_id',ref.role_id,'origin_document_id',b.origin_document_id,'body_version',1,'content_hash',r.spec->>'sourceVersion','bytes',coalesce(saved.bytes,legacy.bytes),'created_at',r.created_at,'resource_id',r.id)
+    from teloa_employee_knowledge_baseline_refs ref join teloa_employee_knowledge_baselines b on b.owner_id=ref.owner_id and b.role_id=ref.role_id and b.origin_resource_id=ref.origin_resource_id
+    join teloa_resources r on r.owner_id=ref.owner_id and r.id=ref.resource_id
+    left join teloa_employee_knowledge_baseline_contents saved on saved.owner_id=ref.owner_id and saved.resource_id=ref.resource_id
+    ${legacy}
+    where ref.owner_id=$1 and ref.role_id=$2 and ref.origin_resource_id=$3 and ref.resource_id<>b.current_resource_id and r.status='active' and r.spec->'scopeIds' <@ $4::jsonb
+    and coalesce(saved.bytes,legacy.bytes) is not null
+    and not exists(select 1 from teloa_employee_knowledge_source_retirements d where d.owner_id=r.owner_id and d.source_id=r.spec->>'sourceId' and d.source_version=r.spec->>'sourceVersion'))
+    select * from history where ($5::timestamptz is null or (archived_at,archive_kind,knowledge_id,(version->>'body_version')::integer)<($5::timestamptz,$9::text,$6::uuid,$7::integer))
+    order by archived_at desc,archive_kind desc,knowledge_id desc,(version->>'body_version')::integer desc limit $8`,[actor.ownerId,row.roleId,row.resourceId,JSON.stringify(actor.scopeIds),anchor?.created_at??null,cursor?.archiveId??null,cursor?.version??null,Number(limit)+1,cursor?.archiveKind??null])).rows
    const versions=rows.slice(0,Number(limit)).map(value=>{
     const v=value.version
     if(!isRecord(v)||v.owner_id!==actor.ownerId||v.role_id!==row.roleId||v.origin_document_id!==value.origin_document_id)throw corrupt()
-    const version={archiveId:value.knowledge_id,archivedAt:value.archived_at.toISOString(),version:v.body_version,contentHash:v.content_hash,bytes:v.bytes,createdAt:v.created_at,resourceId:v.resource_id}
+    const version={archiveKind:value.archive_kind,archiveId:value.knowledge_id,archivedAt:value.archived_at.toISOString(),version:v.body_version,contentHash:v.content_hash,bytes:v.bytes,createdAt:v.created_at,resourceId:v.resource_id}
     if(!isEmployeeKnowledgeArchiveVersion(version))throw corrupt();return version
    })
-   const last=versions.at(-1),result={roleId:row.roleId,resourceId:row.resourceId,versions,nextCursor:rows.length>Number(limit)&&last?last.archiveId+':'+last.version:null}
+   const last=versions.at(-1),result={roleId:row.roleId,resourceId:row.resourceId,versions,nextCursor:rows.length>Number(limit)&&last?employeeKnowledgeHistoryKey(last):null}
    if(!isEmployeeKnowledgeHistory(result))throw corrupt();return result
   })
+ }
+ private async baselineReference(client:PoolClient,actor:ResourceActor,row:{roleId:string;resourceId:string;archiveId:string;version:number}){
+  await this.historyTarget(client,actor,row)
+  if(row.version!==1)throw new WorkError('teloa/not-found','包原版本不存在。')
+  const reference=(await client.query(`select b.origin_document_id,coalesce(ref.archived_at,r.created_at) as archived_at from teloa_employee_knowledge_baseline_refs ref
+   join teloa_employee_knowledge_baselines b on b.owner_id=ref.owner_id and b.role_id=ref.role_id and b.origin_resource_id=ref.origin_resource_id
+   join teloa_resources r on r.owner_id=ref.owner_id and r.id=ref.resource_id
+   where ref.owner_id=$1 and ref.role_id=$2 and ref.origin_resource_id=$3 and ref.resource_id=$4 and ref.resource_id<>b.current_resource_id`,[actor.ownerId,row.roleId,row.resourceId,row.archiveId])).rows[0]
+  if(!reference)throw new WorkError('teloa/not-found','该员工的包原版本不存在。')
+  const resource=await this.resources.readFixedMetadataInTransaction(client,actor,row.archiveId)
+  if((await client.query('select 1 from teloa_employee_knowledge_source_retirements where owner_id=$1 and source_id=$2 and source_version=$3',[actor.ownerId,resource.sourceId,resource.sourceVersion])).rowCount)throw new WorkError('teloa/resource-withdrawn','包原版本来源已撤回。')
+  let saved=(await client.query('select content_hash,bytes,markdown from teloa_employee_knowledge_baseline_contents where owner_id=$1 and resource_id=$2',[actor.ownerId,row.archiveId])).rows[0]
+  if(!saved){
+   const fixed=await this.resources.readFixedInTransaction(client,actor,row.archiveId),bytes=Buffer.byteLength(fixed.text)
+   if(bytes<1||bytes>2*1024*1024)throw corrupt()
+   await client.query('insert into teloa_employee_knowledge_baseline_contents values($1,$2,$3,$4,$5,$6) on conflict do nothing',[actor.ownerId,row.archiveId,resource.sourceVersion,fixed.text,bytes,this.identity.now()])
+   saved={content_hash:resource.sourceVersion,bytes,markdown:fixed.text}
+  }
+  if(typeof saved.markdown!=='string'||saved.content_hash!==resource.sourceVersion||hash(saved.markdown)!==saved.content_hash||Buffer.byteLength(saved.markdown)!==saved.bytes)throw corrupt()
+  return {resource,markdown:saved.markdown,documentId:reference.origin_document_id,version:{archiveKind:'package-baseline' as const,archiveId:row.archiveId,archivedAt:reference.archived_at.toISOString(),version:1,contentHash:saved.content_hash,bytes:saved.bytes,createdAt:resource.createdAt,resourceId:resource.id}}
  }
  private async archiveReference(client:PoolClient,actor:ResourceActor,row:{roleId:string;resourceId:string;archiveId:string;version:number}){
   await this.historyTarget(client,actor,row)
@@ -373,12 +429,17 @@ export class EmployeeKnowledgeService{
   return {binding,version,resource}
  }
  async readArchive(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeArchiveContent>{
-  const row=target(input,['archiveId','version']);if(!resourceId(row.archiveId)||!resourceVersion(row.version))throw bad()
+  const row=target(input,['archiveId','version','archiveKind']);if(!resourceId(row.archiveId)||!resourceVersion(row.version)||row.archiveKind!==undefined&&!isEmployeeKnowledgeArchiveKind(row.archiveKind))throw bad()
   const fixed={roleId:row.roleId,resourceId:row.resourceId,archiveId:row.archiveId.toLowerCase(),version:row.version}
   return this.tx(async client=>{
+   if(row.archiveKind==='package-baseline'){
+    const {resource,markdown,documentId,version}=await this.baselineReference(client,actor,fixed)
+    const result:EmployeeKnowledgeArchiveContent={archiveKind:'package-baseline',archiveId:fixed.archiveId,archivedAt:version.archivedAt,document:{roleId:row.roleId,resourceId:row.resourceId,documentId,knowledgeId:null,title:resource.title,bodyVersion:1,contentHash:version.contentHash,bytes:version.bytes,resource,origin:{resourceId:row.resourceId,sourceId:resource.sourceId,sourceVersion:resource.sourceVersion},editing:'fork-on-write',indexState:'not-enrolled',markdown}}
+    if(!isEmployeeKnowledgeArchiveContent(result))throw corrupt();return result
+   }
    const {binding,version,resource}=await this.archiveReference(client,actor,fixed)
    const body=await this.knowledge.readArchivedVersionInTransaction(client,actor,createArchivedKnowledgeRead({ownerId:actor.ownerId,knowledgeId:fixed.archiveId,version:fixed.version,contentHash:version.contentHash,bytes:version.bytes}))
-   const result:EmployeeKnowledgeArchiveContent={archiveId:fixed.archiveId,archivedAt:version.archivedAt,document:{roleId:row.roleId,resourceId:row.resourceId,documentId:binding.origin_document_id,knowledgeId:fixed.archiveId,title:resource.title,bodyVersion:fixed.version,contentHash:version.contentHash,bytes:version.bytes,resource,origin:binding.origin,editing:'employee-copy',indexState:'not-enrolled',markdown:body.markdown}}
+   const result:EmployeeKnowledgeArchiveContent={archiveKind:'employee-copy',archiveId:fixed.archiveId,archivedAt:version.archivedAt,document:{roleId:row.roleId,resourceId:row.resourceId,documentId:binding.origin_document_id,knowledgeId:fixed.archiveId,title:resource.title,bodyVersion:fixed.version,contentHash:version.contentHash,bytes:version.bytes,resource,origin:binding.origin,editing:'employee-copy',indexState:'not-enrolled',markdown:body.markdown}}
    if(!isEmployeeKnowledgeArchiveContent(result))throw corrupt();return result
   })
  }
@@ -392,17 +453,18 @@ export class EmployeeKnowledgeService{
  private async mutate(actor:ResourceActor,input:unknown,operation:'revise'|'restore',beforeCommit?:()=>Promise<void>):Promise<EmployeeKnowledgeRevision>{
   authorizeResourceActor(actor,actor.ownerId,[],true)
   await beforeCommit?.()
-  const row=target(input,['requestId','expectedBodyVersion','expectedContentHash',...(operation==='revise'?['markdown']:['restoreVersion','archiveId'])])
+  const row=target(input,['requestId','expectedBodyVersion','expectedContentHash',...(operation==='revise'?['markdown']:['restoreVersion','archiveId','archiveKind'])])
   if(!resourceId(row.requestId)||!resourceVersion(row.expectedBodyVersion)||!digest(row.expectedContentHash)||(operation==='restore'&&!resourceVersion(row.restoreVersion)))throw bad()
   if(row.archiveId!==undefined){if(!resourceId(row.archiveId))throw bad();row.archiveId=row.archiveId.toLowerCase()}
+  if(row.archiveKind!==undefined&&(!isEmployeeKnowledgeArchiveKind(row.archiveKind)||row.archiveId===undefined))throw bad()
   const markdown=operation==='revise'?normalizePasteMarkdown(row.markdown):undefined
-  const requestId=row.requestId.toLowerCase(),spec={operation,roleId:row.roleId,resourceId:row.resourceId,expectedBodyVersion:row.expectedBodyVersion,expectedContentHash:row.expectedContentHash,...(operation==='revise'?{contentHash:hash(markdown!)}:{restoreVersion:row.restoreVersion,...(row.archiveId?{archiveId:row.archiveId}:{})})}
+  const requestId=row.requestId.toLowerCase(),spec={operation,roleId:row.roleId,resourceId:row.resourceId,expectedBodyVersion:row.expectedBodyVersion,expectedContentHash:row.expectedContentHash,...(operation==='revise'?{contentHash:hash(markdown!)}:{restoreVersion:row.restoreVersion,...(row.archiveId?{archiveId:row.archiveId}:{}),...(row.archiveKind?{archiveKind:row.archiveKind}:{})})}
   const replay=()=>this.tx(async client=>{const prior=(await client.query('select result,request_spec=$3::jsonb as same_request from teloa_employee_knowledge_operations where owner_id=$1 and request_id=$2',[actor.ownerId,requestId,JSON.stringify(spec)])).rows[0];if(!prior)return null;if(!prior.same_request)throw new WorkError('teloa/conflict','同一请求 ID 不能保存另一份员工知识修改。');await this.current(client,actor,row.roleId,row.resourceId);const receipt=await this.assertReceiptCurrent(client,prior.result,{...actor,requestId,roleId:row.roleId,resourceId:row.resourceId});await beforeCommit?.();return receipt})
   const prior=await replay()
   if(prior)return prior
   const current=await this.read(actor,{roleId:row.roleId,resourceId:row.resourceId})
   if(current.bodyVersion!==row.expectedBodyVersion||current.contentHash!==row.expectedContentHash){const concurrent=await replay();if(concurrent)return concurrent;throw conflict()}
-  const archive=row.archiveId?{roleId:row.roleId,resourceId:row.resourceId,archiveId:row.archiveId as string,version:row.restoreVersion as number}:undefined
+  const archive=row.archiveId?{roleId:row.roleId,resourceId:row.resourceId,archiveId:row.archiveId as string,version:row.restoreVersion as number,...(row.archiveKind?{archiveKind:row.archiveKind as EmployeeKnowledgeArchiveKind}:{})}:undefined
   const nextMarkdown=operation==='revise'?markdown!:archive?(await this.readArchive(actor,archive)).document.markdown:(await this.read(actor,{roleId:row.roleId,resourceId:row.resourceId,version:row.restoreVersion})).markdown
   const publish=async(client:PoolClient,saved:PasteKnowledge):Promise<EmployeeKnowledgeRevision>=>{
    await this.role(client,actor,row.roleId,row.resourceId,true)
@@ -418,7 +480,7 @@ export class EmployeeKnowledgeService{
    if(origin.resource.sourceId!==current.origin.sourceId||origin.resource.sourceVersion!==current.origin.sourceVersion)throw conflict()
    if(binding)await resolveEmployeeKnowledgeReferences(client,actor.ownerId,row.roleId,[row.resourceId])
    // 恢复只复制固定正文。提交前重新检查来源撤回，不能恢复旧授权或旧绑定。
-   if(archive){const source=await this.archiveReference(client,actor,archive);if(source.version.contentHash!==hash(nextMarkdown))throw corrupt()}
+   if(archive){const source=archive.archiveKind==='package-baseline'?await this.baselineReference(client,actor,archive):await this.archiveReference(client,actor,archive);if(source.version.contentHash!==hash(nextMarkdown))throw corrupt()}
    const resource=await this.resources.publishEmployeeKnowledgeInTransaction(client,actor,{title:saved.item.title,sourceId:markdownKnowledgeReferenceId(saved.item.id),sourceVersion:saved.version.contentHash,scopeIds:saved.item.scopeIds}),now=this.identity.now()
    if(!binding){
     await client.query('insert into teloa_employee_knowledge_bindings(owner_id,role_id,origin_resource_id,origin_document_id,knowledge_id,head_resource_id,origin,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8,$8)',[actor.ownerId,row.roleId,row.resourceId,current.documentId,saved.item.id,resource.id,JSON.stringify(current.origin),now])

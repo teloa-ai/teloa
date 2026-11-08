@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
+import {employeeKnowledgeHistoryKey} from '@teloa/contract'
 import type {EmployeeKnowledgeContent,EmployeeKnowledgeRevision,EmployeeKnowledgeVersion,WorkResource} from '@teloa/contract'
 import {createResourceApi} from '../../src/client/resource-api.js'
 import {ResourceKnowledgeDocument} from '../../src/client/ResourceKnowledgeDocument.js'
@@ -13,9 +14,10 @@ const roles=[{id:roleA,name:'调查员工甲'},{id:roleB,name:'调查员工乙'}
 const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),byte=>byte.toString(16).padStart(2,'0')).join('')
 let original:WorkResource,documents:Record<string,EmployeeKnowledgeContent[]>={},mode='success',ready=false
 const archives:Record<string,{roleId:string;archivedAt:string;documents:EmployeeKnowledgeContent[]}>=JSON.parse(localStorage.getItem('fixture-archives')??'{}')
+const baselines:Record<string,{roleId:string;archivedAt:string;document:EmployeeKnowledgeContent}>=JSON.parse(localStorage.getItem('fixture-baselines')??'{}')
 const removed=new Set<string>(),pendingImports=new Set<string>(),bindingChanges:string[][]=[]
 const receipts:Record<string,EmployeeKnowledgeRevision>=JSON.parse(localStorage.getItem('fixture-receipts')??'{}')
-const store=()=>{localStorage.setItem('fixture-documents',JSON.stringify(documents));localStorage.setItem('fixture-receipts',JSON.stringify(receipts));localStorage.setItem('fixture-archives',JSON.stringify(archives))}
+const store=()=>{localStorage.setItem('fixture-documents',JSON.stringify(documents));localStorage.setItem('fixture-receipts',JSON.stringify(receipts));localStorage.setItem('fixture-archives',JSON.stringify(archives));localStorage.setItem('fixture-baselines',JSON.stringify(baselines))}
 const initial=async()=>{
  const contentHash=await hash(text)
  original={id:resourceId,ownerId:'self',title:'调查操作手册',sourceId:'industry_fixture',sourceVersion:contentHash,scopeIds:['general'],version:1,status:'active',createdAt:at,updatedAt:at}
@@ -28,7 +30,8 @@ const saveVersion=async(roleId:string,markdown:string)=>{
 }
 const reimport=async(roleId:string)=>{
  const rows=documents[roleId]!,prior=rows.at(-1)!,archiveId=prior.knowledgeId!
- archives[archiveId]={roleId,archivedAt:new Date().toISOString(),documents:rows.map(row=>({...row,knowledgeId:archiveId,editing:'employee-copy'}))}
+ if(archiveId)archives[archiveId]={roleId,archivedAt:new Date().toISOString(),documents:rows.map(row=>({...row,knowledgeId:archiveId,editing:'employee-copy'}))}
+ const baseline=rows[0]!;baselines[roleId+':'+baseline.resource.id]={roleId,archivedAt:new Date().toISOString(),document:{...baseline,knowledgeId:null,editing:'fork-on-write'}}
  const markdown='# 新包正文',contentHash=await hash(markdown),sourceId='import_'+crypto.randomUUID(),resource={...original,id:crypto.randomUUID(),sourceId,sourceVersion:contentHash}
  documents[roleId]=[{...prior,bodyVersion:1,knowledgeId:null,editing:'fork-on-write',markdown,contentHash,bytes:new TextEncoder().encode(markdown).byteLength,resource,origin:{resourceId,sourceId,sourceVersion:contentHash}}];store();return archiveId
 }
@@ -46,12 +49,14 @@ const api=createResourceApi(async(endpoint,input:any)=>{
  if(endpoint==='employee-knowledge/read'){const row=input.version?rows.find(row=>row.bodyVersion===input.version):head;return ready&&row?{...row,indexState:'ready'}:row}
  if(endpoint==='employee-knowledge/versions')return rows.map(row=>({version:row.bodyVersion,contentHash:row.contentHash,bytes:row.bytes,resourceId:row.resource.id,createdAt:at} satisfies EmployeeKnowledgeVersion))
  if(endpoint==='employee-knowledge/history'){
-  const all=Object.entries(archives).filter(([,archive])=>archive.roleId===input.roleId).sort(([,a],[,b])=>b.archivedAt.localeCompare(a.archivedAt)).flatMap(([archiveId,archive])=>[...archive.documents].reverse().map(row=>({archiveId,archivedAt:archive.archivedAt,version:row.bodyVersion,contentHash:row.contentHash,bytes:row.bytes,resourceId:row.resource.id,createdAt:at})))
-  const start=input.cursor?all.findIndex(row=>row.archiveId+':'+row.version===input.cursor)+1:0,versions=all.slice(start,start+2),last=versions.at(-1)
-  return {roleId:input.roleId,resourceId:input.resourceId,versions,nextCursor:start+2<all.length?last!.archiveId+':'+last!.version:null}
+  const all=Object.entries(archives).filter(([,archive])=>archive.roleId===input.roleId).sort(([,a],[,b])=>b.archivedAt.localeCompare(a.archivedAt)).flatMap(([archiveId,archive])=>[...archive.documents].reverse().map(row=>({archiveKind:'employee-copy' as const,archiveId,archivedAt:archive.archivedAt,version:row.bodyVersion,contentHash:row.contentHash,bytes:row.bytes,resourceId:row.resource.id,createdAt:at})))
+  const originals=Object.values(baselines).filter(row=>row.roleId===input.roleId).map(({archivedAt,document})=>({archiveKind:'package-baseline' as const,archiveId:document.resource.id,archivedAt,version:1,contentHash:document.contentHash,bytes:document.bytes,resourceId:document.resource.id,createdAt:at}))
+  const history=[...all,...originals],start=input.cursor?history.findIndex(row=>employeeKnowledgeHistoryKey(row)===input.cursor)+1:0,versions=history.slice(start,start+2),last=versions.at(-1)
+  return {roleId:input.roleId,resourceId:input.resourceId,versions,nextCursor:start+2<history.length?employeeKnowledgeHistoryKey(last!):null}
  }
  if(endpoint==='employee-knowledge/readArchive'){
   if(localStorage.getItem('fixture-archive-revoked'))throw Object.assign(Error('Archive withdrawn'),{code:'teloa/resource-withdrawn',rejected:true})
+  if(input.archiveKind==='package-baseline'){const row=baselines[input.roleId+':'+input.archiveId];if(!row||input.version!==1)throw Error('Baseline unavailable');return {archiveKind:'package-baseline',archiveId:input.archiveId,archivedAt:row.archivedAt,document:row.document}}
   const archive=archives[input.archiveId],document=archive?.documents.find(row=>row.bodyVersion===input.version)
   if(!archive||archive.roleId!==input.roleId||!document)throw Object.assign(Error('Archive unavailable'),{code:'teloa/not-found',rejected:true})
   return {archiveId:input.archiveId,archivedAt:archive.archivedAt,document}
@@ -61,7 +66,7 @@ const api=createResourceApi(async(endpoint,input:any)=>{
   if(receipts[input.requestId])return receipts[input.requestId]
   if(mode==='offline')throw Error('Connection lost before save')
   if(head?.bodyVersion!==input.expectedBodyVersion||head.contentHash!==input.expectedContentHash)throw Object.assign(Error('Version changed'),{code:'teloa/version-conflict',rejected:true})
-  const markdown=endpoint.endsWith('/restore')?(input.archiveId?archives[input.archiveId]!.documents:rows).find(row=>row.bodyVersion===input.restoreVersion)!.markdown:input.markdown,next=await saveVersion(input.roleId,markdown),receipt:EmployeeKnowledgeRevision={requestId:input.requestId,operation:endpoint.endsWith('/restore')?'restore':'revise',forked:head.editing==='fork-on-write',document:next}
+  const markdown=endpoint.endsWith('/restore')?(input.archiveKind==='package-baseline'?[baselines[input.roleId+':'+input.archiveId]!.document]:input.archiveId?archives[input.archiveId]!.documents:rows).find(row=>row.bodyVersion===input.restoreVersion)!.markdown:input.markdown,next=await saveVersion(input.roleId,markdown),receipt:EmployeeKnowledgeRevision={requestId:input.requestId,operation:endpoint.endsWith('/restore')?'restore':'revise',forked:head.editing==='fork-on-write',document:next}
   receipts[input.requestId]=receipt;store();if(mode==='lost')throw Error('Connection lost after save');return receipt
  }
  throw Error(endpoint)

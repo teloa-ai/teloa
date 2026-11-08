@@ -75,10 +75,10 @@ const reader=<T>(loads:IndustryLoadService,definition:T)=>({read:async(db:PoolCl
 }})
 const instanceOf=(load:IndustryLoadRecord,localId:string)=>load.items.find(item=>item.localId===localId)!.instanceId
 /** 基线 v1.0.0 与候选 v1.1.0：手册正文变化、旧手册移除、新增手册出现，岗位与告警来源原样不动。 */
-async function prepare(){
+async function prepare(body='# 原手册'){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity)
  const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
- const baseline=await content(owner,market,'1.0.0',{body:'# 原手册',legacy:true,extra:false})
+ const baseline=await content(owner,market,'1.0.0',{body,legacy:true,extra:false})
  const candidate=await content(owner,market,'1.1.0',{body:'# 新手册',legacy:false,extra:true})
  const load=await loads.create(owner,{requestId:randomUUID(),contentId:baseline.id,contentHash:baseline.hash,target:{kind:'new',spaceId:randomUUID(),name:'研究空间'}})
  return {owner,market,loads,baseline,candidate,load}
@@ -705,6 +705,42 @@ test('卸载重装沿用原员工身份，旧请求仍返回卸载历史，反�
  assert.deepEqual((await pool.query('select id from teloa_roles where owner_id=$1 order by id',[f.owner])).rows,before)
 })
 
+
+test('未编辑包原文在正式升级中保留，旧库历史懒补快照，恢复不改变当前基线与员工版本',{timeout:60_000},async t=>{
+ await initializeResources(pool);await initializeIndustryKnowledge(pool)
+ const root=await mkdtemp(join(tmpdir(),'teloa-package-baseline-'));t.after(()=>rm(root,{recursive:true,force:true}))
+ for(const legacy of [false,true]){
+  const raw='\uFEFF# 原手册\r\n\r\n保留原始字节。\r\n',f=await prepare(raw),actor={ownerId:f.owner,kind:'human' as const,scopeIds:[f.load.scope]}
+  const knowledge=new MarkdownKnowledgeService(pool,root,'default',identity),catalog=combineReferenceCatalogs(createPublicReferenceCatalog(),new IndustryReferenceCatalog(pool,f.market,f.loads),new MarkdownKnowledgeCatalog(knowledge))
+  const resources=new ResourceService(pool,catalog,identity),industryKnowledge=new IndustryKnowledgeService(pool,identity,f.loads,catalog,resources),employees=new EmployeeKnowledgeService(pool,knowledge,resources,identity),roleService=new RoleService(pool,identity)
+  const original=await industryKnowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'guide')});assert.ok(original.resource)
+  const created=await new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),industryKnowledge,roleService).instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'analyst')});assert.ok(created.role)
+  const role=created.role,target={roleId:role.id,resourceId:original.resource.id}
+  let oldReads=0;const fixed=resources.readFixedInTransaction.bind(resources)
+  resources.readFixedInTransaction=async(...args)=>{if(args[2]===original.resource!.id)oldReads++;return fixed(...args)}
+  const upgraded=await f.loads.upgrade(f.owner,command(f,{choices:choices({roles:{[instanceOf(f.load,'analyst')]:'keep-local'}})}))
+  const next=await industryKnowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:upgraded.successor.id,itemInstanceId:instanceOf(upgraded.successor,'guide')});assert.ok(next.resource)
+  assert.equal(oldReads,1,'升级事务仅保存一次原正文')
+  assert.equal((await pool.query('select markdown from teloa_employee_knowledge_baseline_contents where owner_id=$1',[f.owner])).rows[0].markdown,raw)
+  await industryKnowledge.get(f.owner,{instanceId:next.id});await industryKnowledge.list(f.owner,{})
+  assert.equal(oldReads,1,'重复投影不重新读取旧正文')
+  if(legacy){
+   // 模拟升级前只有引用、没有正文快照和归档时间的旧库；仅隔离夹具允许移除快照。
+   const db=await pool.connect();try{await db.query('begin');await db.query('alter table teloa_employee_knowledge_baseline_contents disable trigger teloa_employee_knowledge_baseline_contents_immutable');await db.query('delete from teloa_employee_knowledge_baseline_contents where owner_id=$1',[f.owner]);await db.query('update teloa_employee_knowledge_baseline_refs set archived_at=null where owner_id=$1',[f.owner]);await db.query('alter table teloa_employee_knowledge_baseline_contents enable trigger teloa_employee_knowledge_baseline_contents_immutable');await db.query('commit')}catch(error){await db.query('rollback');throw error}finally{db.release()}
+  }
+  oldReads=0
+  const history=await employees.history(actor,target);assert.equal(history.versions.length,1);assert.equal(history.versions[0]?.archiveKind,'package-baseline');assert.equal(history.versions[0]?.bytes,Buffer.byteLength(raw));assert.equal(oldReads,0,'分页摘要不读固定正文')
+  const archive={...target,archiveKind:'package-baseline',archiveId:original.resource.id,version:1},body=await employees.readArchive(actor,archive)
+  assert.equal(body.document.markdown,raw);assert.equal(oldReads,legacy?1:0)
+  resources.readFixedInTransaction=async(...args)=>{if(args[2]===original.resource!.id)throw new WorkError('teloa/source-unavailable','原适配器不可用');return fixed(...args)}
+  assert.equal((await employees.readArchive(actor,archive)).document.markdown,raw)
+  const current=await employees.read(actor,target),request={...target,requestId:randomUUID(),archiveKind:'package-baseline',archiveId:original.resource.id,restoreVersion:1,expectedBodyVersion:1,expectedContentHash:current.contentHash}
+  const restored=await employees.restore(actor,request);assert.equal(restored.document.markdown,raw.replace(/^\uFEFF/,'').replace(/\r\n/g,'\n'));assert.equal(restored.document.bodyVersion,2);assert.equal(restored.document.origin.sourceVersion,next.resource.sourceVersion)
+  assert.deepEqual(await new EmployeeKnowledgeService(pool,knowledge,resources,identity).restore(actor,request),restored)
+  assert.equal((await roleService.get(f.owner,role.id))!.version,role.version)
+  assert.equal((await pool.query('select current_resource_id from teloa_employee_knowledge_baselines where owner_id=$1',[f.owner])).rows[0].current_resource_id,next.resource.id)
+ }
+})
 
 test('知识导入权威链路：覆盖确认绑定版本，keep-local员工采用candidate正文并从v1重新编辑',{timeout:60_000},async t=>{
  await initializeResources(pool);await initializeIndustryKnowledge(pool)

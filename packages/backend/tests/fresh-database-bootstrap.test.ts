@@ -1,8 +1,7 @@
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import type {Pool as PoolType} from 'pg'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
@@ -10,8 +9,7 @@ import {BusinessScopeService,BusinessSpaceService,initializeTeloaDatabase} from 
 
 let container:StartedPostgreSqlContainer,pool:PoolType
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  // 全新容器即空库：这里刻意不调用任何单个初始化器，首启路径必须自己把表建全。
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
@@ -20,6 +18,39 @@ after(async()=>{await pool?.end();await container?.stop()})
 
 /** 2026-10-12核对统一初始化链与静态DDL的完整表清单；期待不在测试运行时从被测实现推导。 */
 const expectedTables=[
+ // 业务包方案已接入的应用身份、资源发行、项目成员和配置历史；逐项核对正式初始化器。
+ "teloa_application_bindings",
+ "teloa_application_call_audit",
+ "teloa_application_changes",
+ "teloa_application_connections",
+ "teloa_application_conversation_contexts",
+ "teloa_application_credentials",
+ "teloa_application_defaults",
+ "teloa_application_management_changes",
+ "teloa_application_mcp_catalogs",
+ "teloa_application_owner_permissions",
+ "teloa_application_run_bindings",
+ "teloa_application_skill_http_mappings",
+ "teloa_artifact_input_versions",
+ "teloa_artifact_source_snapshots",
+ "teloa_business_configuration_restorations",
+ "teloa_business_skill_edits",
+ "teloa_knowledge_node_business_owners",
+ "teloa_market_category_changes",
+ "teloa_market_category_configuration",
+ "teloa_market_library_entries",
+ "teloa_market_library_receipts",
+ "teloa_market_resource_identities",
+ "teloa_market_resource_releases",
+ "teloa_market_resource_sources",
+ "teloa_project_employee_changes",
+ "teloa_project_employee_rosters",
+ "teloa_project_employees",
+ "teloa_project_knowledge_reads",
+ "teloa_project_work_contexts",
+ "teloa_role_configuration_revisions",
+ "teloa_skill_adoption_history_refs",
+ "teloa_skill_adoption_requests",
  // 已接入的来源撤回、复制、维护和续办持久表，仍严格比对完整集合。
  "teloa_artifact_input_sources",
  "teloa_artifact_withdrawals",
@@ -211,6 +242,7 @@ const expectedTables=[
  "teloa_employee_knowledge_archives",
  "teloa_employee_knowledge_baselines",
  "teloa_employee_knowledge_baseline_refs",
+ "teloa_employee_knowledge_baseline_contents",
  "teloa_employee_knowledge_import_transitions",
  "teloa_employee_knowledge_retirements",
  "teloa_employee_knowledge_source_retirements",

@@ -44,3 +44,16 @@ test('导入前历史验证批次、目标与摘要，恢复命令跨刷新保�
  const entry=[...values.entries()][0]!;values.set(entry[0],entry[1].replace('"archiveId":"'+requestId+'"','"archiveId":"bad"'))
  assert.throws(()=>createEmployeeKnowledgeApi(async()=>null,storage).draft('self',target).read())
 })
+
+test('包原版本拒绝回包类型替换；相同v1的跨批次恢复命令在刷新后保留',async()=>{
+ const target={roleId,resourceId},archive={archiveKind:'package-baseline' as const,archiveId:resourceId,archivedAt:at,document},read={...target,archiveKind:'package-baseline' as const,archiveId:resourceId,version:1}
+ assert.deepEqual(await createEmployeeKnowledgeApi(async()=>archive).readArchive(read),archive)
+ await assert.rejects(createEmployeeKnowledgeApi(async()=>archive).readArchive({...read,archiveKind:'employee-copy'}))
+ await assert.rejects(createEmployeeKnowledgeApi(async()=>({...archive,archiveKind:'employee-copy',document:{...document,knowledgeId:resourceId,editing:'employee-copy'}})).readArchive(read))
+ const values=new Map<string,string>(),storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value)},removeItem:(key:string)=>{values.delete(key)}}
+ const input={...target,requestId,archiveKind:'package-baseline' as const,archiveId:resourceId,restoreVersion:1,expectedBodyVersion:1,expectedContentHash:contentHash},draft={ownerId:'self',...target,base:document,markdown,requestId,pending:{kind:'restore' as const,input}}
+ createEmployeeKnowledgeApi(async()=>null,storage).draft('self',target).write(draft)
+ assert.deepEqual(createEmployeeKnowledgeApi(async()=>null,storage).draft('self',target).read(),draft)
+ const entry=[...values.entries()][0]!;values.set(entry[0],entry[1].replace('package-baseline','unknown'))
+ assert.throws(()=>createEmployeeKnowledgeApi(async()=>null,storage).draft('self',target).read())
+})

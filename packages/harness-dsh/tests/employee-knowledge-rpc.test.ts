@@ -29,3 +29,16 @@ test('历史分页、定版读取与恢复接受批次身份；当前读取不�
  assert.throws(()=>employeeKnowledgeInput('readArchive',{...target,version:3}),{code:'teloa/invalid-input'})
  assert.throws(()=>employeeKnowledgeInput('read',{...target,archiveId,version:3}),{code:'teloa/invalid-input'})
 })
+
+test('包原版本读取与恢复显式携带历史种类，不能以未知种类或缺失批次混入当前版本',()=>{
+ const target={roleId,resourceId:roleId},archiveId='22222222-2222-4222-8222-222222222222',archiveKind='package-baseline'
+ const read={...target,archiveId,archiveKind,version:1}
+ assert.deepEqual(employeeKnowledgeInput('readArchive',read),read)
+ assert.deepEqual(employeeKnowledgeInput('history',{...target,cursor:archiveKind+':'+archiveId+':1'}),{...target,cursor:archiveKind+':'+archiveId+':1'})
+ const restore={...target,requestId:roleId,expectedBodyVersion:1,expectedContentHash:'a'.repeat(64),archiveId,archiveKind,restoreVersion:1}
+ assert.deepEqual(employeeKnowledgeInput('restore',restore),restore)
+ assert.throws(()=>employeeKnowledgeInput('readArchive',{...read,archiveKind:'unknown'}),{code:'teloa/invalid-input'})
+ const {archiveId:_id,...withoutArchive}=restore
+ assert.throws(()=>employeeKnowledgeInput('restore',withoutArchive),{code:'teloa/invalid-input'})
+ assert.throws(()=>employeeKnowledgeInput('read',{...target,archiveKind,version:1}),{code:'teloa/invalid-input'})
+})

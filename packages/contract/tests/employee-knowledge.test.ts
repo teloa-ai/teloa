@@ -55,3 +55,17 @@ test('归档版本以批次与版本号共同标识，分页不能泄露正文�
  assert.equal(isEmployeeKnowledgeArchiveContent({...body,archiveId:requestId}),false)
  assert.equal(isEmployeeKnowledgeArchiveContent({...body,ownerId:'forged'}),false)
 })
+
+test('包原版本与员工副本使用不同历史身份；包原正文必须与固定资源及v1一致',()=>{
+ const copy={archiveKind:'employee-copy',archiveId:knowledgeId,archivedAt:stamp,version:1,contentHash,bytes:document.bytes,createdAt:stamp,resourceId:headId}
+ const baseline={...copy,archiveKind:'package-baseline',resourceId:knowledgeId}
+ const page={roleId,resourceId,versions:[copy,baseline],nextCursor:'package-baseline:'+knowledgeId+':1'}
+ assert.equal(isEmployeeKnowledgeHistory(page),true)
+ assert.equal(isEmployeeKnowledgeHistory({...page,nextCursor:'employee-copy:'+knowledgeId+':1'}),false)
+ for(const change of [{archiveKind:'unknown'},{version:2},{resourceId:headId}])assert.equal(isEmployeeKnowledgeHistory({...page,versions:[{...baseline,...change}],nextCursor:null}),false)
+ const body={archiveKind:'package-baseline',archiveId:headId,archivedAt:stamp,document:{...document,knowledgeId:null,bodyVersion:1,editing:'fork-on-write',resource:{...resource,sourceId:'industry_old'},origin:{...document.origin,sourceId:'industry_old',sourceVersion:contentHash},markdown}}
+ assert.equal(isEmployeeKnowledgeArchiveContent(body),true)
+ assert.equal(isEmployeeKnowledgeArchiveContent({...body,archiveKind:'employee-copy'}),false)
+ assert.equal(isEmployeeKnowledgeArchiveContent({...body,archiveId:knowledgeId}),false)
+ assert.equal(isEmployeeKnowledgeArchiveContent({...body,document:{...body.document,knowledgeId}}),false)
+})
