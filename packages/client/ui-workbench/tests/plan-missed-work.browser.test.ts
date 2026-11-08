@@ -20,7 +20,7 @@ test('真实调度摘要展示遗漏日程与事件，窄屏大字号无溢出�
  await page.goto('http://127.0.0.1/plan-missed');await page.addStyleTag({content:bundle.output.flatMap(item=>item.type==='asset'&&item.fileName.endsWith('.css')?[String(item.source)]:[]).join('\n')});await page.addScriptTag({content:bundle.output.find(item=>item.type==='chunk')!.code})
  const title=page.getByText('恢复时保留的遗漏记录',{exact:true});await title.waitFor()
  await page.getByText(/日程遗漏共 3 段/).waitFor();await page.getByText(/尚未领取的历史事件 8 条/).waitFor()
- const text=await page.locator('body').innerText();assert.match(text,/2025/);assert.match(text,/2026/);assert.match(text,/尚未补跑/)
+ const text=await page.locator('body').innerText();assert.match(text,/2025/);assert.match(text,/2026/);assert.match(text,/补跑需明确确认/)
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true)
  if(process.env.TELOA_PLAN_RECOVERY_SCREENSHOT)await page.screenshot({path:process.env.TELOA_PLAN_RECOVERY_SCREENSHOT,fullPage:true})
  await page.evaluate(()=>(window as any).planRecoveryFixture.set('failed'));await page.getByRole('alert').waitFor();assert.equal(await title.count(),1)

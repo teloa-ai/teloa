@@ -7,6 +7,7 @@ import {readPlanScheduleSummary} from './plan-schedule-summary.ts'
 import {readPlanExecutionDirectoryPage,readPlanExecutionHistoryPage,type PlanExecutionHistoryCursor} from './plan-execution-history.ts'
 import {readPlanSkipHistoryPage,type PlanSkipHistoryCursor} from './plan-skip-history.ts'
 import {recoveryStorageError} from './recovery-error.ts'
+import {createPlanCatchupApi} from './plan-catchup-api.ts'
 
 type Call=(endpoint:string,payload:unknown)=>Promise<unknown>
 export type PlanRequestJournal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
@@ -114,7 +115,7 @@ const fixedCreation=(fields:PlanCreateFields,source:PlanSource,createdAt:string)
 const clearable=(error:unknown)=>!!error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/source-unavailable','teloa/no-work-evidence'].includes(String(error.code))
 
 export type PlanApi=ReturnType<typeof createPlanApi>
-export function createPlanApi(call:Call,journal?:PlanRequestJournal,newId=()=>crypto.randomUUID()){
+export function createPlanApi(call:Call,journal?:PlanRequestJournal,newId=()=>crypto.randomUUID(),catchupJournal?:PlanRequestJournal){
  let pending:PlanCommand|undefined,recoveryError:ReturnType<typeof recoveryStorageError>|undefined,busy=false,observedOwner:string|undefined
  try{const raw=journal?.read();if(raw){if(raw.length>30000)throw Error();const row=exact(JSON.parse(raw),['schema','request']);if(row.schema!=='teloa.plan-command/v1'&&row.schema!=='teloa.plan-command/v2')throw Error();pending=readCommand(row.request);if((pending.kind!=='trigger'&&pending.confirmed===true)!==(row.schema==='teloa.plan-command/v2'))throw Error()}}catch{recoveryError=recoveryStorageError()}
  const owned=(plans:readonly SavedPlan[])=>{const owners=new Set(plans.map(plan=>plan.ownerId));if(owners.size>1||observedOwner&&[...owners].some(owner=>owner!==observedOwner))throw Error('持续计划响应超出当前本人范围。');observedOwner??=plans[0]?.ownerId}
@@ -178,6 +179,7 @@ export function createPlanApi(call:Call,journal?:PlanRequestJournal,newId=()=>cr
  }
 
  return {
+  catchup:createPlanCatchupApi(call,catchupJournal,newId),
   pending:()=>pending?structuredClone(pending):undefined,
   recoveryMessage:()=>recoveryError,
   /** 丢弃只清本地恢复记录，不通知服务端（规格 §二 D4）。 */

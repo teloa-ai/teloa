@@ -28,6 +28,7 @@ import {WorkControlService} from '../src/work/work-control.ts'
 import {WorkRecoveryService,initializeWorkRecovery} from '../src/work/work-recovery.ts'
 import {WorkError} from '@teloa/contract'
 import {initializePlanRecoveryBoundaries,recordPlanRecovery,eventAfterPlanRecovery} from '../src/work/plan-recovery-boundary.ts'
+import {PlanCatchupService} from '../src/work/plan-catchup.ts'
 let env:Awaited<ReturnType<typeof setupRoleWork>>,dir:string
 before(async()=>{env=await setupRoleWork();dir=await mkdtemp(join(tmpdir(),'teloa-events-'));await initializeRoleLifecycle(env.pool);await initializeRoleToolGrants(env.pool);await initializeRoleDelegations(env.pool);await initializeTwinExecutionConsents(env.pool);await initializePlans(env.pool);await initializePlanOccurrences(env.pool);await initializeWorkBudgets(env.pool);await initializeWorkEvents(env.pool);await initializeWorkProgress(env.pool)},{timeout:180000})
 after(async()=>{await env?.close();if(dir)await rm(dir,{recursive:true,force:true})})
@@ -45,6 +46,35 @@ async function fixture(schedule=false){
  const events=new WorkEventService(env.pool,clock,{material:async(db,owner,resourceId)=>{const [value]=await resources.executionKnowledgeInTransaction(db,{ownerId:owner,kind:'human',scopeIds:['general']},['general'],[resourceId]);assert.ok(value);return {sourceVersion:value.sourceVersion,contentSha256:createHash('sha256').update(value.text).digest('hex')}}}),occurrences=new PlanOccurrenceService(env.pool,clock)
  return {owner,folder,actor,resources,role,delegation,plans,old,command,configuration,plan,configured,events,occurrences,clock,setNow:(value:string)=>{now=value},collect:()=>collectLocalMaterialEvents(env.pool,owner,resources,events,async()=>actor,new AbortController().signal)}
 }
+
+test('显式补跑复核原事件来源、沿用事件身份，不能通过普通事件领取越过恢复位置',async()=>{
+ const f=await fixture();await f.collect()
+ const original=(await f.events.pending(f.owner))[0]!.event
+ f.setNow('2026-10-10T00:00:00.000Z');await f.occurrences.recover(f.owner,{planId:f.plan.id,now:f.clock.now()})
+ assert.deepEqual(await f.events.pending(f.owner),[])
+ assert.equal(await f.events.claim(f.owner,{planId:f.plan.id,definitionVersion:f.plan.configVersion,eventId:original.id,controlGeneration:1}),null)
+ const occurrences=new PlanOccurrenceService(env.pool,f.clock,undefined,(db,owner,id)=>f.events.verifiedSourceInTransaction(db,owner,id)),catchup=new PlanCatchupService(env.pool,f.clock,occurrences,ownerAuthority)
+ const request={planId:f.plan.id,kind:'event',fromAt:'2026-10-09T00:00:00.000Z',throughAt:f.clock.now(),limit:10,limits:{maxTokens:1000,maxGoalRounds:2,maxElapsedMs:60000,maxConcurrent:1}},preview=await catchup.preview(f.owner,request)
+ assert.equal(preview.items.length,1);assert.equal(preview.items[0]!.eventId,original.id);assert.equal(preview.items[0]!.state,'available')
+ const input={requestId:randomUUID(),request,previewHash:preview.previewHash,selectedKeys:preview.items.map(i=>i.key)},receipt=await catchup.confirm(f.owner,input)
+ assert.equal(receipt.items[0]!.occurrenceId,'event:'+original.id)
+ assert.deepEqual(await catchup.confirm(f.owner,input),receipt)
+ assert.equal((await f.events.claim(f.owner,{planId:f.plan.id,definitionVersion:f.plan.configVersion,eventId:original.id,controlGeneration:1}))!.id,receipt.items[0]!.claimId)
+ assert.equal((await catchup.preview(f.owner,request)).items[0]!.state,'already-created')
+ const occurrence=(await occurrences.list(f.owner,{planId:f.plan.id}))[0]!,task=await occurrences.dispatchTask(f.owner,{claimId:occurrence.id,taskRequestId:occurrence.taskRequestId,now:f.clock.now()})
+ assert.equal(task.task.assigneeRoleId,f.role.id)
+})
+
+test('补跑预览后资料真实版本变化时旧确认拒绝，原事件仍保持待领取',async()=>{
+ const f=await fixture();await f.collect();f.setNow('2026-10-10T00:00:00.000Z');await f.occurrences.recover(f.owner,{planId:f.plan.id,now:f.clock.now()})
+ const occurrences=new PlanOccurrenceService(env.pool,f.clock,undefined,(db,owner,id)=>f.events.verifiedSourceInTransaction(db,owner,id)),catchup=new PlanCatchupService(env.pool,f.clock,occurrences,ownerAuthority)
+ const request={planId:f.plan.id,kind:'event',fromAt:'2026-10-09T00:00:00.000Z',throughAt:f.clock.now(),limit:10,limits:{maxTokens:1000,maxGoalRounds:2,maxElapsedMs:60000,maxConcurrent:1}},preview=await catchup.preview(f.owner,request)
+ assert.equal(preview.items[0]!.state,'available');await writeFile(join(f.folder,'note.md'),'已改变的真实资料，不能用原事件授权运行。')
+ await assert.rejects(catchup.confirm(f.owner,{requestId:randomUUID(),request,previewHash:preview.previewHash,selectedKeys:preview.items.map(i=>i.key)}),{code:'teloa/version-conflict'})
+ assert.equal((await catchup.preview(f.owner,request)).items[0]!.state,'source-unavailable')
+ assert.equal((await env.pool.query('select count(*)::int n from teloa_plan_catchup_batches where owner_id=$1',[f.owner])).rows[0].n,0)
+ assert.equal((await env.pool.query('select state from teloa_plan_work_events where owner_id=$1',[f.owner])).rows[0].state,'pending')
+})
 test('真实本机来源派生事件，重复去重；暂停本轮保留最新输入且第二轮复用原Task领取谱系',async()=>{
  const f=await fixture();assert.equal(f.old.workDefinition,undefined);assert.equal(f.configured.state,'paused');assert.equal((await env.pool.query('select count(*)::int n from teloa_tasks where owner_id=$1',[f.owner])).rows[0].n,0)
  await f.collect();await f.collect();let pending=await f.events.pending(f.owner);assert.equal(pending.length,1);const first=await f.events.claim(f.owner,{planId:f.plan.id,definitionVersion:f.plan.configVersion,eventId:pending[0]!.event.id,controlGeneration:1});assert.ok(first?.workDefinition)

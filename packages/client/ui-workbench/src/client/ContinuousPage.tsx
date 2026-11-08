@@ -1,3 +1,4 @@
+import {PlanCatchupPanel} from './PlanCatchupPanel.js'
 import {planSkipReasonKeys} from './plan-schedule-summary.js'
 import {useDialogDismiss} from './use-dialog-dismiss.js'
 import {ContextDrawer} from './ContextDrawer.js'
@@ -215,7 +216,7 @@ function PlanDetail({groups,openConversation,workChanged,resources,businessSourc
     const key=saved.id+':'+saved.version
     let active=true
     setScheduleState(current=>({key,...(current.key===key&&current.value?{value:current.value}:{}),error:'',loading:true}))
-    void scheduleApi.schedule(saved.id).then(value=>{if(active)setScheduleState({key,value,error:'',loading:false})},cause=>{if(active)setScheduleState({key,error:localizeWorkError(locale,cause),loading:false})})
+    void scheduleApi.schedule(saved.id).then(value=>{if(active)setScheduleState({key,value,error:'',loading:false})},cause=>{if(active)setScheduleState(current=>({key,...(current.key===key&&current.value?{value:current.value}:{}),error:localizeWorkError(locale,cause),loading:false}))})
     return()=>{active=false}
   },[scheduleApi,saved?.id,saved?.version,scheduleReload])
   const runPersistent=async(action:PlanAction,note?:string)=>{if(!persist||action==='enable'&&!applicationPresentation.can('automation'))return;setBusy(true);try{await persist(action,note)}finally{setBusy(false)}}
@@ -279,6 +280,7 @@ function PlanDetail({groups,openConversation,workChanged,resources,businessSourc
         {currentSchedule?.error&&<p className={css.error} role="alert">{currentSchedule.error}<button type="button" disabled={currentSchedule.loading} onClick={()=>setScheduleReload(value=>value+1)}>{t('plan.schedule.retry')}</button></p>}
       </StatusBox>
     </div>
+    {saved&&scheduleApi?.catchup&&<PlanCatchupPanel key={saved.id} plan={saved} api={scheduleApi.catchup} missed={currentSchedule?.value?.available?currentSchedule.value.overview?.missed:undefined} enabled={allowed} changed={()=>setScheduleReload(value=>value+1)} openTask={openTask} openPlan={id=>go({kind:'plan',id})}/>}
     <div className={own.planBody}><div className={own.planFacts}>
       <PropertyRail ariaLabel={t('plan.rail.aria')} rows={rows} expandLabel={t('task.timeline.expand')} collapseLabel={t('task.timeline.collapse')}/>
       {/* 版本、来源与调度健康：默认收起；调度失败时默认展开，失败原因不被藏起。 */}

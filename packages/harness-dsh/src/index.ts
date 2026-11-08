@@ -1,3 +1,5 @@
+import {PlanCatchupService,PlanOccurrenceService as CatchupOccurrences} from '@teloa/backend'
+import {createPlanCatchupHandler,planCatchupOwnerEndpoints} from './plan-catchup.ts'
 import {ApplicationManagementService} from '@teloa/backend'
 import {applicationManagementToolNames} from '@teloa/contract'
 import {registerApplicationManagementTools} from './application-management-tools.ts'
@@ -1475,7 +1477,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   runPorts.interaction=async(sessionId,signal)=>{signal.throwIfAborted();try{const interaction=await interactionService.read(owner,sessionId);signal.throwIfAborted();return {sessionId,available:interaction!==null}}catch(error){signal.throwIfAborted();if(error instanceof WorkError&&['teloa/conflict','teloa/forbidden','teloa/version-conflict','teloa/session-unavailable'].includes(error.code))return {sessionId,available:false};throw error}}
   readCompletedInteraction=async(actor,sessionId,db)=>{const interaction=await interactionService.read(actor,sessionId,db);if(!interaction)return null;const agent=ctx.agents.get(brandString<SessionId>(sessionId)),requestId=agent?independentRequest(agent,interaction.run):undefined;return {...interaction,...(requestId?{requestId}:{})}}
   const taskRunDeliveryReader=createTaskRunDeliveryReader({digest:(actor,run)=>roleDailyLogService().then(service=>service.deliveryCheck(actor,run.id)),receipt:(actor,run)=>new ArtifactService(database.pool,workIdentity,async(who,expected,db)=>({source:await taskArtifactSource(db,who,expected.id,true),sessionIds:await taskArtifactSessions(db,who,expected.id,true)})).ownerRunReceipt(actor,run),events:run=>runPorts.events(run),...(runPorts.continuations?{continuations:runPorts.continuations}:{}),...(runPorts.goalObservation?{goalObservation:runPorts.goalObservation}:{})})
-  const taskRunHandler=createTaskRunHandler(owner,runService,runPorts,loadTaskKnowledge,{admitRun:(db,actor,lineage)=>resident.budgets.admitRunStartInTransaction(db,actor,lineage.budgetAccountId),beforeCreate:sessionId=>resident.invalidateOrdinaryRestore(sessionId),conversations:service,links:guardedObjectConversations(new ObjectConversationService(database.pool,(actor,id)=>service.snapshotBySession(actor,id),()=>new Date().toISOString(),readRunDirectory))},{listMany:(actor,runIds)=>new TaskRunSubagentService(database.pool,{now:()=>new Date().toISOString()}).listMany(actor,runIds),recover:(actor,input)=>new TaskRunSubagentService(database.pool,{now:()=>new Date().toISOString()}).recover(actor,input)},{estimate:async sessionId=>{
+  const taskRunHandler=createTaskRunHandler(owner,runService,runPorts,loadTaskKnowledge,{admitRun:(db,actor,lineage)=>resident.budgets.admitRunStartInTransaction(db,actor,lineage.budgetAccountId,lineage.roundControlId),beforeCreate:sessionId=>resident.invalidateOrdinaryRestore(sessionId),conversations:service,links:guardedObjectConversations(new ObjectConversationService(database.pool,(actor,id)=>service.snapshotBySession(actor,id),()=>new Date().toISOString(),readRunDirectory))},{listMany:(actor,runIds)=>new TaskRunSubagentService(database.pool,{now:()=>new Date().toISOString()}).listMany(actor,runIds),recover:(actor,input)=>new TaskRunSubagentService(database.pool,{now:()=>new Date().toISOString()}).recover(actor,input)},{estimate:async sessionId=>{
    try{
     const agent=ctx.agents.get(brandString<SessionId>(sessionId)),meter=Reflect.get(ctx,'tokenMeter') as {measure?:(session:unknown)=>{totalTokens?:unknown}}|undefined,total=agent===undefined?undefined:meter?.measure?.(agent.session).totalTokens
     return typeof total==='number'&&Number.isSafeInteger(total)&&total>=0&&total<=2147483647?total:undefined
@@ -1485,7 +1487,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    if(actor!==owner)throw new WorkError('teloa/forbidden','Flow 不属于当前本人。')
    const api=await runService(),role=await api.executionAdmissionInTransaction(db,actor,runId),run=await api.readVerifiedInTransaction(db,actor,runId)
    if(!run.lineage)throw new WorkError('teloa/forbidden','Flow 缺少真实工作谱系。')
-   const control=await resident.controls.acquireForRun(actor,{runId,mode:'new-input'},db),budget=await resident.budgets.admissionInTransaction(db,actor,run.lineage.budgetAccountId)
+   const control=await resident.controls.acquireForRun(actor,{runId,mode:'new-input'},db),budget=await resident.budgets.admissionInTransaction(db,actor,run.lineage.budgetAccountId,run.lineage.roundControlId)
    return combineWorkAccessLeases([role,control.lease,budget])
   }
   const flowService=new TaskRunFlowService(database.pool,workIdentity,{authority:ownerWorkAuthority,admit:admitFlowInTransaction,verifiedSource:(db,actor,eventId)=>resident.events.verifiedSourceInTransaction(db,actor,eventId)})
@@ -1782,6 +1784,11 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }
   const planHandler=createPlanHandler(owner,planOperations)
   const confirmedPlanHandler=createConfirmedPlanHandler(owner,planOperations)
+  const planCatchupHandler=createPlanCatchupHandler(owner,async seal=>{
+   const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()}
+   const occurrences=new CatchupOccurrences(pool,identity,new MarketContentStore(pool,identity),(db,actor,id)=>resident.events.verifiedSourceInTransaction(db,actor,id),ownerPlans)
+   return new PlanCatchupService(pool,identity,occurrences,{authorize:async actor=>{if(actor!==owner)throw new WorkError('teloa/forbidden','只能确认本人的补跑。');return combineWorkAccessLeases([seal,await workAccess.authorize({kind:'capability',capability:'automation',ownerId:owner,sessionId:null,objectId:null,operation:'run'})])}})
+  })
   const confirmedPlanDraftHandler=createConfirmedPlanDraftHandler(owner,{
    draft:async(draftId,signal)=>{const {drafts}=await pageCreateServices();return drafts.read({ownerId:owner,scopeIds:[...await businessScopeIds()]},{draftId},signal)},
    method:async(draft,signal)=>(await methodReuseService()).assertDraftCurrent(owner,{draftId:draft.id,bodyHash:draft.bodyHash},signal),
@@ -3207,6 +3214,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if((residentOwnerEndpoints as readonly string[]).includes(endpoint)){
        if(endpoint.startsWith('session-continuations/')&&peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','原会话恢复只供本人浏览器入口使用。')
        return {ok:true,value:await resident.ownerRpc(endpoint,payload,signal)}
+      }
+      if((planCatchupOwnerEndpoints as readonly string[]).includes(endpoint)){
+       const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','补跑仅供本人浏览器连接使用。')}}
+       seal.assertCurrent();return {ok:true,value:await planCatchupHandler(endpoint,payload,seal)}
       }
       if((confirmedPlanEndpoints as readonly string[]).includes(endpoint))return {ok:true,value:await confirmedPlanHandler(endpoint,payload)}
       if((confirmedPlanDraftEndpoints as readonly string[]).includes(endpoint))return {ok:true,value:await confirmedPlanDraftHandler(endpoint,payload,signal)}

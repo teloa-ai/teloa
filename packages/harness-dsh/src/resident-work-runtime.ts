@@ -197,12 +197,12 @@ export async function createResidentWorkRuntime(ctx:Context,options:ResidentWork
   return {reason:unknown.length||!accepted&&run.state!=='prepared'?'unknown':accepted?'accepted':'unaccepted',checkpointSha256:hash(fixed),hasPendingInput:pending,unknownOperationIds:unknown}
   }finally{if(!db)client.release()}
  }
- const recovery=new WorkRecoveryService(pool,identity,controls,{resumeSourceTask:async(db,value,{task,control},approval)=>{assertOwner(value);return(await runs()).resumeSourceTaskInTransaction(db,value,task,control,approval,async run=>{const current=await inspectCheckpoint(value,{runId:run.id,sessionId:run.sessionId,nativeRequestId:run.nativeRequestId},db,run);if(current.reason!=='accepted'||current.hasPendingInput||current.unknownOperationIds.length)throw new WorkError('teloa/execution-pending','原会话仍有待办或未知受理，请先核对。')})},hostGeneration:()=>generation,ownerAuthority:authority,inspectCheckpoint,authorizeResume:async(db,value,{candidate})=>{assertOwner(value);const run=await(await runs()).readVerifiedInTransaction(db,value,candidate.runId);if(!run.lineage)throw unavailable();const budget=await budgets.admissionInTransaction(db,value,run.lineage.budgetAccountId);if(!await hasPreparedMaintenance(db,value,run.id))return budget;return combineWorkAccessLeases([budget,await(await runs()).preparedMaintenanceResumeAdmissionInTransaction(db,value,run.id)])}})
+ const recovery=new WorkRecoveryService(pool,identity,controls,{resumeSourceTask:async(db,value,{task,control},approval)=>{assertOwner(value);return(await runs()).resumeSourceTaskInTransaction(db,value,task,control,approval,async run=>{const current=await inspectCheckpoint(value,{runId:run.id,sessionId:run.sessionId,nativeRequestId:run.nativeRequestId},db,run);if(current.reason!=='accepted'||current.hasPendingInput||current.unknownOperationIds.length)throw new WorkError('teloa/execution-pending','原会话仍有待办或未知受理，请先核对。')})},hostGeneration:()=>generation,ownerAuthority:authority,inspectCheckpoint,authorizeResume:async(db,value,{candidate})=>{assertOwner(value);const run=await(await runs()).readVerifiedInTransaction(db,value,candidate.runId);if(!run.lineage)throw unavailable();const budget=await budgets.admissionInTransaction(db,value,run.lineage.budgetAccountId,run.lineage.roundControlId);if(!await hasPreparedMaintenance(db,value,run.id))return budget;return combineWorkAccessLeases([budget,await(await runs()).preparedMaintenanceResumeAdmissionInTransaction(db,value,run.id)])}})
  let goal:ReturnType<typeof createTaskRunGoal>
  const goals=new TaskRunGoalService(pool,identity,{hostGeneration:()=>generation,inspectGoal:async sessionId=>{const agent=ctx.agents.get(SessionId(sessionId));if(!agent)return null;const g=ctx.goals.get(agent);return g?{goalId:g.id,revision:g.revision,phase:g.phase,activation:g.activation,roundsStarted:g.roundsStarted,maxGoalRounds:g.maxGoalRounds}:null},admitRound:async(db,value,{binding:fixed,round})=>{
   assertOwner(value);const row=(await db.query('select task_id from teloa_task_runs where owner_id=$1 and id=$2',[value,fixed.runId])).rows[0],source=row&&await lineage.readInTransaction(db,value,{taskId:row.task_id})
   if(!source||source.roundControlId!==fixed.controlId)throw unavailable()
-  const control=await controls.acquireForRun(value,{runId:fixed.runId,expectedGeneration:fixed.controlGeneration,mode:'new-input'},db),reservation=await budgets.reserveInTransaction(db,value,{budgetAccountId:source.budgetAccountId,controlGeneration:fixed.controlGeneration,modelRequestId:'goal-round:'+hash([fixed.runId,fixed.goalId,fixed.revision,round]),kind:'goal',tokens:0,rounds:1})
+  const control=await controls.acquireForRun(value,{runId:fixed.runId,expectedGeneration:fixed.controlGeneration,mode:'new-input'},db),reservation=await budgets.reserveInTransaction(db,value,{budgetAccountId:source.budgetAccountId,roundControlId:source.roundControlId,controlGeneration:fixed.controlGeneration,modelRequestId:'goal-round:'+hash([fixed.runId,fixed.goalId,fixed.revision,round]),kind:'goal',tokens:0,rounds:1})
   return combineWorkAccessLeases([control.lease,budgets.lease(value,reservation)])
  }})
  const retries=new WorkRetryService(pool,identity,{controls,inspectProgressRound:async(value,round)=>{
@@ -359,10 +359,10 @@ export async function createResidentWorkRuntime(ctx:Context,options:ResidentWork
   const assertRole=await replyPorts.service.authorize(owner,execution.id),leases:WorkAccessLease[]=[{assertCurrent:assertRole}]
   leases.push(await workAccess.authorize({kind:'capability',capability:'groups',ownerId:owner,sessionId:execution.sessionId,objectId:execution.snapshot.groupId,operation:'run'}))
   leases.push(await workAccess.authorize({kind:'capability',capability:'people',ownerId:owner,sessionId:execution.sessionId,objectId:execution.snapshot.role.id,operation:'run'}))
-  let budgetAccountId:string|null=null,controlGeneration=1
+  let budgetAccountId:string|null=null,roundControlId:string|undefined,controlGeneration=1
   const lineage=execution.snapshot.lineage
-  if(lineage){const db=await pool.connect();try{await db.query('begin');const controlled=await controls.acquireForLineage(owner,{taskId:lineage.rootTaskId,mode:'new-input'},db);leases.push(controlled.lease,await budgets.admissionInTransaction(db,owner,lineage.budgetAccountId));budgetAccountId=lineage.budgetAccountId;controlGeneration=controlled.control.generation;await db.query('commit')}catch(error){await db.query('rollback');throw error}finally{db.release()}}
-  const base=combineWorkAccessLeases(leases),entry:ResidentRoutingBudget={budgetAccountId,controlGeneration,operationId:execution.nativeRequestId,lease:{assertCurrent:()=>{if(closed||replyInputs.get(execution.sessionId)?.operationId!==execution.nativeRequestId)throw unavailable();base.assertCurrent()}}}
+  if(lineage){const db=await pool.connect();try{await db.query('begin');const controlled=await controls.acquireForLineage(owner,{taskId:lineage.rootTaskId,mode:'new-input'},db);leases.push(controlled.lease,await budgets.admissionInTransaction(db,owner,lineage.budgetAccountId,lineage.roundControlId));budgetAccountId=lineage.budgetAccountId;roundControlId=lineage.roundControlId;controlGeneration=controlled.control.generation;await db.query('commit')}catch(error){await db.query('rollback');throw error}finally{db.release()}}
+  const base=combineWorkAccessLeases(leases),entry:ResidentRoutingBudget={budgetAccountId,...(roundControlId?{roundControlId}:{}),controlGeneration,operationId:execution.nativeRequestId,lease:{assertCurrent:()=>{if(closed||replyInputs.get(execution.sessionId)?.operationId!==execution.nativeRequestId)throw unavailable();base.assertCurrent()}}}
   replyInputs.set(execution.sessionId,entry)
   // prompt 返回时原生轮次可能仍在跑；保留租约直到后续重核或宿主关闭，不依赖调用栈存活。
   return ()=>{}
@@ -390,7 +390,7 @@ export async function createResidentWorkRuntime(ctx:Context,options:ResidentWork
     if(input.nativeRequestId!==groupRoutingEmptyRetryRequestId(primaryId)||observed.state!=='ended'||!mayRetryEmptyGroupRouting(history,primaryId,observed.turn))throw unavailable()
    }
    const source=await readTrustedGroupMessageRunSource(db,owner,{groupId:input.groupId,messageId:input.messageId}),leases:WorkAccessLease[]=[]
-   let budgetAccountId:string|null=null,controlGeneration=1
+   let budgetAccountId:string|null=null,roundControlId:string|undefined,controlGeneration=1
    if(message.author_id==='self'){
     if(source||message.run_id!==null||message.task_id!==null)throw unavailable()
     const locked=(await db.query('select archived from teloa_groups where owner_id=$1 and id=$2 for share',[owner,input.groupId])).rows[0];if(!locked||locked.archived)throw unavailable()
@@ -402,17 +402,17 @@ export async function createResidentWorkRuntime(ctx:Context,options:ResidentWork
      const assertReply=await replyPorts.service.authorize(owner,reply.id);leases.push({assertCurrent:assertReply})
      leases.push(await workAccess.authorize({kind:'capability',capability:'groups',ownerId:owner,sessionId:input.sessionId,objectId:input.groupId,operation:'run'}))
      const lineage=reply.snapshot.lineage
-     if(lineage){const control=await controls.acquireForLineage(owner,{taskId:lineage.rootTaskId,mode:'new-input'},db);leases.push(control.lease,await budgets.admissionInTransaction(db,owner,lineage.budgetAccountId));budgetAccountId=lineage.budgetAccountId;controlGeneration=control.control.generation}
+     if(lineage){const control=await controls.acquireForLineage(owner,{taskId:lineage.rootTaskId,mode:'new-input'},db);leases.push(control.lease,await budgets.admissionInTransaction(db,owner,lineage.budgetAccountId,lineage.roundControlId));budgetAccountId=lineage.budgetAccountId;roundControlId=lineage.roundControlId;controlGeneration=control.control.generation}
     }else{
     const role=await new RoleWorkEligibilityService(pool).authorizeGroupRoutingSource(owner,{groupId:input.groupId,messageId:input.messageId},db)
     const run=await(await runs()).readVerifiedInTransaction(db,owner,source.runId)
     if(!run.roleSnapshot||!run.lineage)throw unavailable()
-    const control=await controls.acquireForLineage(owner,{taskId:source.taskId,mode:'new-input'},db),budget=await budgets.admissionInTransaction(db,owner,source.lineage.budgetAccountId)
-    budgetAccountId=source.lineage.budgetAccountId;controlGeneration=control.control.generation
+    const control=await controls.acquireForLineage(owner,{taskId:source.taskId,mode:'new-input'},db),budget=await budgets.admissionInTransaction(db,owner,source.lineage.budgetAccountId,source.lineage.roundControlId)
+    budgetAccountId=source.lineage.budgetAccountId;roundControlId=source.lineage.roundControlId;controlGeneration=control.control.generation
     leases.push({assertCurrent:role.assertCurrent},control.lease,budget)
     }
    }
-   const base=combineWorkAccessLeases(leases),entry:ResidentRoutingBudget={budgetAccountId,controlGeneration,operationId:input.nativeRequestId,lease:{assertCurrent:()=>{if(closed||routingInputs.get(input.sessionId)!==entry)throw unavailable();base.assertCurrent()}}}
+   const base=combineWorkAccessLeases(leases),entry:ResidentRoutingBudget={budgetAccountId,...(roundControlId?{roundControlId}:{}),controlGeneration,operationId:input.nativeRequestId,lease:{assertCurrent:()=>{if(closed||routingInputs.get(input.sessionId)!==entry)throw unavailable();base.assertCurrent()}}}
    // 话题向模型裁剪掉 messageId 前先保存原来源；复用当前事务，不嵌套占用第二个池连接。
    await new ArtifactAvailabilityService(pool,identity.now).bindInputInTransaction(db,owner,{sessionId:input.sessionId,references:[],groupMessageIds:[...new Set([input.messageId,...(input.artifactMessageIds??[])])]})
    base.assertCurrent();await db.query('commit');routingInputs.set(input.sessionId,entry)
@@ -467,7 +467,7 @@ export async function createResidentWorkRuntime(ctx:Context,options:ResidentWork
    if(closed||host?.generation!==generation)throw unavailable()
    const service=await runs(),role=await service.retryAdmissionInTransaction(db,owner,run.id),current=await service.readVerifiedInTransaction(db,owner,run.id)
    if(hash(current)!==hash(run))throw unavailable()
-   const lease=combineWorkAccessLeases([seal,role,await budgets.admissionInTransaction(db,owner,run.lineage.budgetAccountId),await workAccess.authorize({kind:'capability',capability:'automation',ownerId:owner,sessionId:null,objectId:control.id,operation:'resume'})])
+   const lease=combineWorkAccessLeases([seal,role,await budgets.admissionInTransaction(db,owner,run.lineage.budgetAccountId,run.lineage.roundControlId),await workAccess.authorize({kind:'capability',capability:'automation',ownerId:owner,sessionId:null,objectId:control.id,operation:'resume'})])
    const now=await controls.retryControlInTransaction(db,owner,{controlId:control.id})
    if(now.version!==control.version||now.generation!==control.generation)throw unavailable()
    if((await db.query("select id from teloa_task_runs where owner_id=$1 and task_id=$2 and id<>$3 and state not in ('ended','withdrawn','configuration_failed','submission_unknown')",[owner,run.taskId,run.id])).rowCount)throw new WorkError('teloa/conflict','原任务已有在途或未知执行，不能恢复后重复派发。')
@@ -568,7 +568,7 @@ export async function createResidentWorkRuntime(ctx:Context,options:ResidentWork
     await retireAutomaticBudgets(db,record,run)
    }
    run=await service.reopenNativeContinuationInTransaction(db,owner,run.id,record.id)
-   const role=await service.executionAdmissionInTransaction(db,owner,run.id),control=await controls.acquireForRun(owner,{runId:run.id,mode:'continuation'},db),budget=await budgets.admissionInTransaction(db,owner,run.lineage!.budgetAccountId),capability=await workAccess.authorizeSessionCapabilities(c.sessionId,'restore')
+   const role=await service.executionAdmissionInTransaction(db,owner,run.id),control=await controls.acquireForRun(owner,{runId:run.id,mode:'continuation'},db),budget=await budgets.admissionInTransaction(db,owner,run.lineage!.budgetAccountId,run.lineage!.roundControlId),capability=await workAccess.authorizeSessionCapabilities(c.sessionId,'restore')
    const target=await options.executionScope(db,owner,run.id,'active'),lease=combineWorkAccessLeases([role,control.lease,budget,capability])
    lease.assertCurrent();return {run,target,lease}
   },

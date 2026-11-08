@@ -223,6 +223,7 @@ export {TaskRunGoalService,initializeTaskRunGoals} from './work/task-run-goals.t
 
 export {TaskCompletionService,type CompletionVerifierInput,type CompletionVerification,type CompletionVerifier,type TaskCompletionPorts} from './work/task-completion.ts'
 export {WorkBudgetService,initializeWorkBudgets,defaultWorkBudgetPolicy,type RunBudgetTerminal} from './work/work-budget.ts'
+export {PlanCatchupService,type PlanCatchupAuthority} from './work/plan-catchup.ts'
 export {ConversationBudgetSettingsService,initializeConversationBudgetSettings,type ConversationBudgetSettings} from './work/conversation-budget-settings.ts'
 export * from './work/work-control.ts'
 export * from './work/work-recovery.ts'

@@ -57,7 +57,7 @@ export function createPlanRuntime(dependencies:PlanRuntimeDependencies,options:{
    const runService=await getRunService();signal.throwIfAborted()
    const pool=(await services(signal)).pool,budgets=new WorkBudgetService(pool,identity)
    const links=new ObjectConversationService(pool,(actor,id)=>conversations.bySession(actor,id),now)
-   const prepare=createTaskRunHandler(owner,async()=>runService,runPorts,loadTaskKnowledge,{conversations,links,admitRun:(db,actorId,lineage)=>{actor(actorId);return budgets.admitRunStartInTransaction(db,owner,lineage.budgetAccountId)}})
+   const prepare=createTaskRunHandler(owner,async()=>runService,runPorts,loadTaskKnowledge,{conversations,links,admitRun:(db,actorId,lineage)=>{actor(actorId);return budgets.admitRunStartInTransaction(db,owner,lineage.budgetAccountId,lineage.roundControlId)}})
    const dispatcher=new PlanDshDispatcher({
     prepare:async(actorId,input,currentSignal)=>{
      actor(actorId);currentSignal.throwIfAborted()
@@ -68,7 +68,7 @@ export function createPlanRuntime(dependencies:PlanRuntimeDependencies,options:{
    const lineage=await new WorkLineageService(pool,identity).read(owner,{taskId:job.taskId})
    if(!lineage||lineage.ownerId!==owner)throw new WorkError('teloa/conflict','计划任务缺少执行谱系，不能派发。')
    // 同一 claim 已有 Run（幂等重放、继续启动或收口）不占新并发位；只在首次准备前预检。
-   if(!await runService.request(owner,{requestId:job.claimId,taskId:job.taskId,expectedTaskVersion:job.taskCreatedVersion}))await budgets.admitRunStart(owner,lineage.budgetAccountId)
+   if(!await runService.request(owner,{requestId:job.claimId,taskId:job.taskId,expectedTaskVersion:job.taskCreatedVersion}))await budgets.admitRunStart(owner,lineage.budgetAccountId,lineage.roundControlId)
    return dispatcher.dispatch(owner,job,signal)
   }
  // 立即运行与协调周期的恢复扫描会同时拿到同一个 claim。并行派发时后到者会越过 prepare 的幂等预检，

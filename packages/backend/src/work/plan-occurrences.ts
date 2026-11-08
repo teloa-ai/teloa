@@ -1,5 +1,7 @@
 import {isScheduledOccurrenceId as scheduledOccurrenceIdentity} from '@teloa/contract'
 import {recordPlanRecovery,eventAfterPlanRecovery,readPlanMissedWorkInTransaction} from './plan-recovery-boundary.ts'
+import {initializePlanCatchupRecords,readStoredCatchupBatch,catchupOriginKey} from './plan-catchup-records.ts'
+import {readPlanCatchupCandidate,type PlanCatchupCandidate} from '@teloa/contract'
 import {taskRunTerminalStates,type TaskRunState} from '@teloa/contract'
 import {verifyOwnerPlan} from './owner-plans.ts'
 import type {OwnerPlanAuthority} from './owner-plan-authority.ts'
@@ -11,7 +13,7 @@ import type {WorkEventService} from './work-events.ts'
 import {authorizePlanGroupReport,readPlanGroupReport,type PlanGroupReport} from './plan-group-report.ts'
 import {lockConversationTaskParent,assertConversationTaskOpen} from './conversation-work-task-protection.ts'
 import {initializePlanSchedulerStatus} from './plan-scheduler-status.ts'
-import {workAccess,combineWorkAccessLeases} from './work-access.ts'
+import {workAccess,combineWorkAccessLeases,type WorkAccessLease} from './work-access.ts'
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
@@ -257,6 +259,7 @@ export async function initializePlanOccurrences(pool:Pool):Promise<void>{
   (reason in ('no-work-evidence','digest-exists') and blocking_claim_id is null and task_id is null)
  )`)
  await initializePlanSchedulerStatus(pool)
+ await initializePlanCatchupRecords(pool)
 }
 
 export class PlanOccurrenceService{
@@ -388,6 +391,9 @@ export class PlanOccurrenceService{
  }
  /** 持久可信事件进入原领取台账；不通过浏览器或模型接口暴露。 */
  async claimEventInTransaction(db:PoolClient,owner:string,input:{planId:string;definitionVersion:number;event:WorkEvent;controlGeneration:number;now:string},checkSource:()=>Promise<void>):Promise<PlanOccurrence|null>{
+  return this.claimEvent(db,owner,input,checkSource)
+ }
+ private async claimEvent(db:PoolClient,owner:string,input:{planId:string;definitionVersion:number;event:WorkEvent;controlGeneration:number;now:string},checkSource:()=>Promise<void>,catchup?:{batchId:string;retain:(lease:WorkAccessLease)=>void}):Promise<PlanOccurrence|null>{
   const event=input.event,identity='event:'+event.id
   if(event.ownerId!==owner)throw new WorkError('teloa/forbidden','事件不属于当前本人。')
   const plan=await this.current(db,owner,input.planId),definition=plan.workDefinition
@@ -400,8 +406,9 @@ export class PlanOccurrenceService{
   if(!queued)throw new WorkError('teloa/forbidden','事件未登记到本轮定义。')
   if(queued.state==='superseded')return null
   if(queued.state==='claimed'){const prior=(await db.query('select * from teloa_plan_occurrences where id=$1 and owner_id=$2',[queued.claim_id,owner])).rows[0];if(!prior)throw corrupt();return readOccurrence(prior)}
-  if(!await eventAfterPlanRecovery(db,owner,plan.id,input.definitionVersion,event.id)){plan.assertCurrent();return null}
-  const blocking=(await db.query(occurrenceOverview+` where o.owner_id=$1 and o.plan_id=$2 and ((t.id is not null and t.state not in ('completed','cancelled')) or(t.id is null and o.plan_version=p.version and o.config_version=p.config_version)) order by o.scheduled_at,o.id limit 1`,[owner,plan.id])).rows
+  if(!catchup&&!await eventAfterPlanRecovery(db,owner,plan.id,input.definitionVersion,event.id)){plan.assertCurrent();return null}
+  const blocking=(await db.query(occurrenceOverview+` where o.owner_id=$1 and o.plan_id=$2 and ((t.id is not null and t.state not in ('completed','cancelled')) or(t.id is null and o.plan_version=p.version and o.config_version=p.config_version))
+   and not exists(select 1 from teloa_plan_catchup_claims c where c.owner_id=o.owner_id and c.claim_id=o.id and c.batch_id=$3::uuid) order by o.scheduled_at,o.id limit 1`,[owner,plan.id,catchup?.batchId??null])).rows
   if(definition.overlap==='forbid'&&blocking.length)return null
   // 即使显式并行也不绕过额度；实际模型调用还会再次预留同一账户。
   const budget=(await db.query('select policy from teloa_work_budget_accounts where owner_id=$1 and id=$2 for share',[owner,definition.budgetAccountId])).rows[0]
@@ -426,11 +433,67 @@ export class PlanOccurrenceService{
    }
   }else await checkSource()
   const admission=combineWorkAccessLeases([await workAccess.authorize({kind:'capability',capability:'automation',ownerId:owner,sessionId:null,objectId:plan.id,operation:'run'}),await workAccess.authorize({kind:'plan-occurrence',ownerId:owner,planId:plan.id,occurrenceId:identity,source:'local-event'})])
+  catchup?.retain(combineWorkAccessLeases([plan,admission]))
   const id=this.identity.id(),requestId=this.identity.id(),snapshot={...(businessEvent?{event:businessEvent}:{}),fields:plan.fields,source:plan.source,roleVersion:plan.roleVersion,workDefinition:definition,...(plan.reportGroup?{reportGroup:plan.reportGroup}:{})}
   plan.assertCurrent();admission.assertCurrent()
   const saved=(await db.query('insert into teloa_plan_occurrences(id,owner_id,plan_id,plan_version,config_version,occurrence_id,scheduled_at,claimed_at,task_request_id,snapshot,snapshot_hash) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *',[id,owner,plan.id,plan.version,plan.configVersion,identity,event.createdAt,input.now,requestId,JSON.stringify(snapshot),snapshotHash(snapshot)])).rows[0]
   await db.query("update teloa_plan_work_events set state='claimed',claim_id=$5 where owner_id=$1 and plan_id=$2 and definition_version=$3 and event_id=$4",[owner,plan.id,input.definitionVersion,event.id,id])
   plan.assertCurrent();admission.assertCurrent();return readOccurrence(saved)
+ }
+ /** 本人补跑预览沿用真实领取准入与锁序，不创建成员、任务或授权。 */
+ async inspectCatchupInTransaction(db:PoolClient,owner:string,planId:string){return this.current(db,owner,planId,true)}
+ async catchupSourceAvailable(db:PoolClient,owner:string,plan:CurrentPlan,candidate:PlanCatchupCandidate,now:string):Promise<boolean>{
+  if(candidate.eventId){
+   if(!this.verifyEvent)throw new WorkError('teloa/source-unavailable','事件来源核验服务尚未接入。')
+   const {event}=await this.verifyEvent(db,owner,candidate.eventId)
+   if(event.id!==candidate.eventId||event.ownerId!==owner||event.createdAt!==candidate.scheduledAt||!plan.workDefinition?.triggers.some(t=>planWorkEventMatches(t,event)))throw corrupt()
+   // 同一业务对象已有任务走原来源续办；补跑不能把它换成一项新工作。
+   if(event.schema==='teloa.work-event/v2'&&event.sourceRef.kind==='business-object')return !(await db.query("select 1 from teloa_plan_occurrences where owner_id=$1 and plan_id=$2 and snapshot #> '{event,event,sourceRef}'=$3::jsonb limit 1",[owner,plan.id,JSON.stringify(event.sourceRef)])).rowCount
+   return true
+  }
+  if(plan.workDefinition&&!plan.workDefinition.triggers.some(t=>t.kind==='schedule'))return false
+  if(plan.source.kind!=='system-digest')return true
+  const day=scheduleDigestDay(candidate.occurrenceId)
+  if(!day||plan.fields.roleId!==plan.source.roleId||plan.roleVersion===null)throw corrupt()
+  return !await this.digestDayTaken(db,owner,plan,day)&&hasRoleDayEvidence(await readRoleDayEvidence(this.pool,db,owner,{planId:plan.id,roleId:plan.source.roleId,roleVersion:plan.roleVersion,day},()=>now))
+ }
+ /** 仅可领取同事务已持久化、本人明确选中的遗漏身份；不移动未来调度位置。 */
+ async claimCatchupInTransaction(db:PoolClient,owner:string,batchId:string,value:PlanCatchupCandidate):Promise<{occurrence:PlanOccurrence;assertCurrent:()=>void}>{
+  const candidate=readPlanCatchupCandidate(value),stored=(await db.query('select * from teloa_plan_catchup_batches where owner_id=$1 and id=$2',[owner,batchId])).rows[0]
+  if(!stored)throw new WorkError('teloa/forbidden','补跑缺少本人确认的固定批次。')
+  const batch=readStoredCatchupBatch(stored),request=batch.request.request,plan=await this.current(db,owner,batch.planId,true)
+  if(candidate.state!=='available'||candidate.claimId||candidate.key!==catchupOriginKey(owner,plan.id,plan.configVersion,candidate.occurrenceId)||!batch.request.selectedKeys.includes(candidate.key)||batch.planVersion!==plan.version||batch.configVersion!==plan.configVersion||candidate.configVersion!==plan.configVersion||candidate.scheduledAt<request.fromAt||candidate.scheduledAt>request.throughAt||candidate.scheduledAt>batch.createdAt||(request.kind==='event')!==(candidate.eventId!==null))throw new WorkError('teloa/version-conflict','补跑预览或计划已变化，请重新核对。')
+  const boundary=(await db.query('select * from teloa_plan_recovery_boundaries where owner_id=$1 and id=$2 and plan_id=$3 and config_version=$4',[owner,candidate.boundaryId,plan.id,plan.configVersion])).rows[0]
+  if(!boundary)throw corrupt()
+  if(candidate.eventId){
+   const evidence=(await db.query(`select e.created_at,q.state,e.event_sequence<=b.event_sequence as missed from teloa_work_events e join teloa_plan_work_events q on q.owner_id=e.owner_id and q.event_id=e.id
+    join teloa_plan_recovery_boundaries b on b.owner_id=q.owner_id and b.plan_id=q.plan_id and b.config_version=q.definition_version
+    where q.owner_id=$1 and q.plan_id=$2 and q.definition_version=$3 and q.event_id=$4 and b.id=$5`,[owner,plan.id,plan.configVersion,candidate.eventId,candidate.boundaryId])).rows[0]
+   if(!evidence||evidence.state!=='pending'||evidence.missed!==true||stamp(evidence.created_at)!==candidate.scheduledAt)throw new WorkError('teloa/conflict','原事件已被处理或不在遗漏范围内。')
+  }else{
+   const trigger=readScheduleTrigger(boundary.schedule_trigger),expected=expectedOccurrence(trigger,candidate.scheduledAt)
+   if(candidate.scheduledAt<stamp(boundary.schedule_from)||candidate.scheduledAt>stamp(boundary.recovered_at)||expected.at!==candidate.scheduledAt||expected.occurrenceId!==candidate.occurrenceId||!isDeepStrictEqual(trigger,plan.fields.trigger))throw corrupt()
+  }
+  if((await db.query('select 1 from teloa_plan_occurrences where owner_id=$1 and plan_id=$2 and config_version=$3 and occurrence_id=$4',[owner,plan.id,plan.configVersion,candidate.occurrenceId])).rowCount)throw new WorkError('teloa/conflict','原发生项已有领取，请查看原任务。')
+  if(plan.workDefinition?.overlap!=='independent'){
+   if(request.limits.maxConcurrent!==1)throw new WorkError('teloa/invalid-input','当前计划不允许重叠执行，请将补跑并发上限设为 1。')
+   const blocking=(await db.query(occurrenceOverview+` where o.owner_id=$1 and o.plan_id=$2 and ((t.id is not null and t.state not in ('completed','cancelled')) or(t.id is null and o.plan_version=p.version and o.config_version=p.config_version))
+    and not exists(select 1 from teloa_plan_catchup_claims c where c.owner_id=o.owner_id and c.claim_id=o.id and c.batch_id=$3) limit 1`,[owner,plan.id,batch.id])).rowCount
+   if(blocking)throw new WorkError('teloa/conflict','计划已有尚未结束的工作，请先处理原任务。')
+  }
+  if(!await this.catchupSourceAvailable(db,owner,plan,candidate,batch.createdAt))throw new WorkError('teloa/source-unavailable','原发生项的来源已不可用。')
+  const leases:WorkAccessLease[]=[plan]
+  if(candidate.eventId){
+   const verified=await this.verifyEvent!(db,owner,candidate.eventId),control=(await db.query('select generation from teloa_work_controls where owner_id=$1 and id=$2 for share',[owner,plan.workDefinition!.definitionControlId])).rows[0]
+   const occurrence=await this.claimEvent(db,owner,{planId:plan.id,definitionVersion:plan.configVersion,event:verified.event,controlGeneration:control.generation,now:batch.createdAt},async()=>{await this.verifyEvent!(db,owner,candidate.eventId!)},{batchId:batch.id,retain:lease=>leases.push(lease)})
+   if(!occurrence)throw new WorkError('teloa/conflict','原事件当前无法新建任务，请重新核对。')
+   return {occurrence,...combineWorkAccessLeases(leases)}
+  }
+  leases.push(await workAccess.authorize({kind:'capability',capability:'automation',ownerId:owner,sessionId:null,objectId:plan.id,operation:'run'}),await workAccess.authorize({kind:'plan-occurrence',ownerId:owner,planId:plan.id,occurrenceId:candidate.occurrenceId,source:'schedule'}))
+  const lease=combineWorkAccessLeases(leases),snapshot={fields:plan.fields,source:plan.source,roleVersion:plan.roleVersion,...(plan.reportGroup?{reportGroup:plan.reportGroup}:{}),...(plan.workDefinition?{workDefinition:plan.workDefinition}:{})}
+  lease.assertCurrent()
+  const saved=(await db.query('insert into teloa_plan_occurrences(id,owner_id,plan_id,plan_version,config_version,occurrence_id,scheduled_at,claimed_at,task_request_id,snapshot,snapshot_hash) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *',[this.identity.id(),owner,plan.id,plan.version,plan.configVersion,candidate.occurrenceId,candidate.scheduledAt,batch.createdAt,this.identity.id(),JSON.stringify(snapshot),snapshotHash(snapshot)])).rows[0]
+  lease.assertCurrent();return {occurrence:readOccurrence(saved),...lease}
  }
  /** 本人明确点“立即运行”时创建一次独立领取；不前移或改写下一次日程游标。 */
  async trigger(owner:string,input:unknown):Promise<{occurrence:PlanOccurrence;dispatch:boolean}>{

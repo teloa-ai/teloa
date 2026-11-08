@@ -12,7 +12,7 @@ import {acceptedInboxErrorEvidence} from './task-run-inbox-error.ts'
 import {observeTaskRunTimeline} from './task-run-observation.ts'
 
 type Position={sessionId:string;turn:number;step:number;reviewCallId?:string}
-export type ResidentRoutingBudget={budgetAccountId:string|null;controlGeneration:number;operationId:string;lease:WorkAccessLease}
+export type ResidentRoutingBudget={budgetAccountId:string|null;roundControlId?:string;controlGeneration:number;operationId:string;lease:WorkAccessLease}
 type Options={owner:string;pool:TaskRunService['pool'];identity:{id:()=>string;now:()=>string};runs:()=>Promise<TaskRunService>;controls:WorkControlService;budgets:WorkBudgetService;resolveRun:(sessionId:string)=>Promise<TaskRun|null>;resolveRouting?:(sessionId:string)=>Promise<ResidentRoutingBudget|null>;nativeInput:Pick<ReturnType<typeof createNativeWorkInput>,'modelPosition'>&Partial<Pick<ReturnType<typeof createNativeWorkInput>,'hasAuxiliaryModelAdmission'>>;report:(code:string)=>void}
 type Attempt={run:TaskRun;tokens:number;role:WorkAccessLease}
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex')
@@ -116,7 +116,7 @@ export function installResidentModelBudget(ctx:Context,options:Options):()=>void
   request.role.assertCurrent()
   const fixed=await(await runs()).readVerifiedInTransaction(db,owner,input.runId)
   if(fixed.lineage?.budgetAccountId!==request.run.lineage.budgetAccountId)throw unavailable()
-  const reservation=await budgets.reserveInTransaction(db,owner,{budgetAccountId:fixed.lineage.budgetAccountId,controlGeneration:input.controlGeneration,modelRequestId:input.modelRequestId,kind:'retry',tokens:request.tokens,rounds:0})
+  const reservation=await budgets.reserveInTransaction(db,owner,{budgetAccountId:fixed.lineage.budgetAccountId,roundControlId:fixed.lineage.roundControlId,controlGeneration:input.controlGeneration,modelRequestId:input.modelRequestId,kind:'retry',tokens:request.tokens,rounds:0})
   return combineWorkAccessLeases([request.role,budgets.lease(owner,reservation)])
  }})
  const dispose=ctx.on('llm/stream',async function*(request,next):AsyncIterable<StreamChunk>{
@@ -137,7 +137,7 @@ export function installResidentModelBudget(ctx:Context,options:Options):()=>void
   if(routing){
    routing.lease.assertCurrent();request.signal?.throwIfAborted()
    const modelRequestId='routing:'+digest([routing.operationId,position.sessionId,position.turn,operationStep(positionEvents(ctx,position),position),request.provider,request.model,...position.reviewCallId===undefined?[]:[position.reviewCallId]])
-   const reservation=await reserveOrExplain(()=>routing.budgetAccountId===null?budgets.reserveOwnerRouting(owner,{modelRequestId,tokens}):budgets.reserve(owner,{budgetAccountId:routing.budgetAccountId,controlGeneration:routing.controlGeneration,modelRequestId,kind:'routing',tokens,rounds:0}))
+   const reservation=await reserveOrExplain(()=>routing.budgetAccountId===null?budgets.reserveOwnerRouting(owner,{modelRequestId,tokens}):budgets.reserve(owner,{budgetAccountId:routing.budgetAccountId,...(routing.roundControlId?{roundControlId:routing.roundControlId}:{}),controlGeneration:routing.controlGeneration,modelRequestId,kind:'routing',tokens,rounds:0}))
    const lease=combineWorkAccessLeases([routing.lease,budgets.lease(owner,reservation)])
    let dispatched=false,usage:number|null=null,finish:ModelFinish|undefined,streamActivitySeen=false
    try{
@@ -165,7 +165,7 @@ export function installResidentModelBudget(ctx:Context,options:Options):()=>void
    await retries.register(owner,{runId:run.id,operationId})
    claim=await reserveOrExplain(()=>retries.claim(owner,{operationId,requestId:randomUUID(),expectedGeneration:controlled.control.generation}))
    if(!claim.dispatch)throw new WorkError('teloa/conflict','原模型操作已经完成，不能重复派发。')
-   const reserve={budgetAccountId:run.lineage.budgetAccountId,controlGeneration:controlled.control.generation,modelRequestId:claim.modelRequestId,kind:'retry' as const,tokens,rounds:0}
+   const reserve={budgetAccountId:run.lineage.budgetAccountId,roundControlId:run.lineage.roundControlId,controlGeneration:controlled.control.generation,modelRequestId:claim.modelRequestId,kind:'retry' as const,tokens,rounds:0}
    const reservation=await reserveOrExplain(()=>budgets.reserve(owner,reserve))
    reservationId=reservation.id
    request.signal?.throwIfAborted();claim.lease.assertCurrent();controlled.lease.assertCurrent()
