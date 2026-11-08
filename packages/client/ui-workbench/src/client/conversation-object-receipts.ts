@@ -1,6 +1,6 @@
 import {conversationProjectToolNames,conversationProjectReceipt} from './conversation-project-receipts.js'
 import {conversationTaskConfigurationToolNames,conversationTaskConfigurationReceipt} from './conversation-task-configuration-receipts.js'
-import {isBusinessScopeKey,isGroup,isKnowledgeItem,isKnowledgeVersionSummary,isKnowledgeTreeMutation,isWorkResource,isResourceDraft,pageCreateEntities,type PageCreateDraft} from '@teloa/contract'
+import {applicationManagementToolNames,isBusinessScopeKey,isGroup,isKnowledgeItem,isKnowledgeVersionSummary,isKnowledgeTreeMutation,isWorkResource,isResourceDraft,pageCreateEntities,type PageCreateDraft} from '@teloa/contract'
 import {readSavedRole} from './role-api.ts'
 import {readPageCreateDraft} from './page-create-api.ts'
 import {readPageCreateAtomicSkillBody} from './page-create-skill-content.ts'
@@ -10,7 +10,7 @@ import {createSkillInstallApi,type SkillInstallationRecord} from './skill-instal
 import {createSkillAvailabilityApi,type SkillAvailability} from './skill-availability-api.ts'
 import {createIndustryLoadApi,type IndustryLoadRecord} from './industry-load-api.ts'
 
-export const conversationObjectToolNames=[...conversationProjectToolNames,...conversationTaskConfigurationToolNames,'teloa_employees_create','teloa_employees_profile','teloa_employees_update','teloa_employees_lifecycle','teloa_groups_create','teloa_groups_change','teloa_group_work_change','teloa_group_resources_save','teloa_group_resources_withdraw','teloa_create_draft','teloa_create_revise','teloa_method_reuse','teloa_create_drafts','teloa_create_preview','teloa_create_apply','teloa_mcp_save','teloa_mcp_connection_connect','teloa_mcp_disconnect','teloa_mcp_update','teloa_resources_create','teloa_resources_update','teloa_library_create_folder','teloa_library_rename','teloa_library_move','teloa_library_save','teloa_library_apply','teloa_library_withdraw','teloa_library_revise','teloa_library_restore','teloa_skill_get','teloa_skill_edit','teloa_skill_availability_preview','teloa_skill_availability_change','teloa_skill_selection_get','teloa_skill_selection_change','teloa_extensions_set','teloa_role_tools_get','teloa_role_tools_change','teloa_group_agent_grant_get','teloa_group_agent_grant_change','teloa_connector_instances_get','teloa_connector_instances_authorize','teloa_connector_probe'] as const
+export const conversationObjectToolNames=[...applicationManagementToolNames,...conversationProjectToolNames,...conversationTaskConfigurationToolNames,'teloa_employees_create','teloa_employees_profile','teloa_employees_update','teloa_employees_lifecycle','teloa_groups_create','teloa_groups_change','teloa_group_work_change','teloa_group_resources_save','teloa_group_resources_withdraw','teloa_create_draft','teloa_create_revise','teloa_method_reuse','teloa_create_drafts','teloa_create_preview','teloa_create_apply','teloa_mcp_save','teloa_mcp_connection_connect','teloa_mcp_disconnect','teloa_mcp_update','teloa_resources_create','teloa_resources_update','teloa_library_create_folder','teloa_library_rename','teloa_library_move','teloa_library_save','teloa_library_apply','teloa_library_withdraw','teloa_library_revise','teloa_library_restore','teloa_skill_get','teloa_skill_edit','teloa_skill_availability_preview','teloa_skill_availability_change','teloa_skill_selection_get','teloa_skill_selection_change','teloa_extensions_set','teloa_role_tools_get','teloa_role_tools_change','teloa_group_agent_grant_get','teloa_group_agent_grant_change','teloa_connector_instances_get','teloa_connector_instances_authorize','teloa_connector_probe'] as const
 export type ConversationObjectReceipt={kind:'project'|'task'|'role'|'group'|'draft'|'mcp'|'knowledge'|'knowledge-node'|'work-resource'|'work-resource-draft'|'skill'|'extension'|'connector';id:string;title:string;revision:string;scope?:string;connectorKind?:'data-source'|'execution-tool'|'mcp';skillSource?:{resourceId:string;contentId:string;nativeName:string};draftReference?:Pick<PageCreateDraft,'entity'|'status'>}
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
 const owner='local:teloa-owner'
@@ -70,6 +70,12 @@ export function conversationObjectReceipt(value:unknown,sessionId?:string):Conve
    if(resource.kind==='skill'&&String(value.operation).startsWith('teloa_skill_')){
     if(!uuid(resource.installationId)||!uuid(resource.contentId)||typeof resource.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(resource.id)||typeof resource.nativeName!=='string'||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(resource.nativeName)||!['saved','enabled','disabled'].includes(resource.state))return
     return {kind:'skill',id:resource.installationId,title:resource.title,revision:resource.contentId+':'+revision,skillSource:{resourceId:resource.id,contentId:resource.contentId,nativeName:resource.nativeName}}
+   }
+   if(resource.kind==='role-tools'&&(applicationManagementToolNames as readonly unknown[]).includes(value.operation)){
+    const current=value.current
+    if(value.operation==='teloa_employee_application_connections'||!uuid(resource.id)||!record(current)||!record(current.role)||current.role.id!==resource.id||current.role.name!==resource.title||current.role.version!==resource.version||current.role.state!==resource.state||typeof current.digest!=='string'||!/^[a-f0-9]{64}$/.test(current.digest))return
+    // 绑定或默认连接变化不提升员工版本，配置摘要让原对象卡读取最新状态。
+    return {kind:'role',id:resource.id,title:resource.title,revision:current.digest+':'+revision}
    }
    if(resource.kind==='role-tools'&&String(value.operation).startsWith('teloa_role_tools_')&&uuid(resource.id))return {kind:'role',id:resource.id,title:resource.title,revision}
    if(resource.kind==='group-agent-grant'&&String(value.operation).startsWith('teloa_group_agent_grant_')&&uuid(resource.id)&&resource.groupId===resource.id&&uuid(resource.roleId))return {kind:'group',id:resource.id,title:resource.title,revision}

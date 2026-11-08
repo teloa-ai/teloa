@@ -269,3 +269,5 @@ export {applicationReadinessForLoad} from './work/role-application-readiness.ts'
 
 export {SkillAdoptionService,type SkillAdoptionManagement} from './market/skill-adoptions.ts'
 export {BusinessSkillEditService,type BusinessSkillEditSnapshot,type SkillMarkdownPort} from './market/business-skill-edits.ts'
+
+export {ApplicationManagementService,type ApplicationManagement} from './work/application-management.ts'

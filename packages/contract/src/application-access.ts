@@ -6,6 +6,7 @@ import {applicationJson,readApplicationMcpCatalog,type ApplicationMcpCatalog} fr
 import {applicationRestrictedHttpOperation,applicationHttpMaxArgumentLength,readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpRequest} from './application-restricted-http.ts'
 
 export const applicationCallToolName='teloa_application_call'
+export const applicationManagementToolNames=['teloa_employee_application_connections','teloa_employee_application_get','teloa_employee_application_binding','teloa_employee_application_permissions','teloa_employee_application_default','teloa_employee_application_discover'] as const
 export const applicationAccessEndpoints=['applications/list','applications/connection','applications/credential','applications/binding','applications/default','applications/permissions','applications/discover'] as const
 export type ApplicationSubject={kind:'owner'}|{kind:'employee';id:string}|{kind:'service';id:string}
 export type ApplicationConnection={id:string;version:number;libraryEntryId:string;name:string;environment:string;baseUrl:string;network:'public'|'private';state:'active'|'disabled';definition:ApplicationDefinition}
@@ -38,12 +39,13 @@ export function readApplicationConnection(value:unknown):ApplicationConnection{
 }
 export function readApplicationCredential(value:unknown):ApplicationCredential{const row=applicationFields(value,['id','version','connectionId','name','upstreamSubject','state','materialRevision','authorizationVersion']);if(!['confirmed','pending','revoked'].includes(String(row.state)))throw fail();return {id:applicationId(row.id),version:applicationVersion(row.version),connectionId:applicationId(row.connectionId),name:applicationText(row.name),upstreamSubject:applicationText(row.upstreamSubject),state:row.state as ApplicationCredential['state'],materialRevision:applicationVersion(row.materialRevision),authorizationVersion:applicationVersion(row.authorizationVersion)}}
 export function readApplicationBinding(value:unknown):ApplicationBinding{const row=applicationFields(value,['id','version','subject','connectionId','credentialId','state']);if(!['active','revoked'].includes(String(row.state)))throw fail();return {id:applicationId(row.id),version:applicationVersion(row.version),subject:readApplicationSubject(row.subject),connectionId:applicationId(row.connectionId),credentialId:row.credentialId===null?null:applicationId(row.credentialId),state:row.state as ApplicationBinding['state']}}
+export function readApplicationDefault(value:unknown):ApplicationDefault{const row=applicationFields(value,['subject','application','connectionId','version']);return {subject:readApplicationSubject(row.subject),application:applicationText(row.application,260),connectionId:applicationId(row.connectionId),version:applicationVersion(row.version)}}
 export function readApplicationAccessView(value:unknown):ApplicationAccessView{
  const row=applicationFields(value,['connections','credentials','bindings','defaults','ownerPermissions','ownerPermissionVersion','catalogs'])
  for(const key of ['connections','credentials','bindings','defaults','ownerPermissions'])if(!Array.isArray(row[key]))throw fail()
  const connections=(row.connections as unknown[]).map(readApplicationConnection),credentials=(row.credentials as unknown[]).map(readApplicationCredential),bindings=(row.bindings as unknown[]).map(readApplicationBinding)
  for(const list of [connections,credentials,bindings])if(new Set(list.map(value=>value.id)).size!==list.length)throw fail()
- const defaults=(row.defaults as unknown[]).map(value=>{const d=applicationFields(value,['subject','application','connectionId','version']);return {subject:readApplicationSubject(d.subject),application:applicationText(d.application,260),connectionId:applicationId(d.connectionId),version:applicationVersion(d.version)}})
+ const defaults=(row.defaults as unknown[]).map(readApplicationDefault)
  const ownerPermissions=(row.ownerPermissions as unknown[]).map(readApplicationOperationGrant);if(ownerPermissions.length)applicationOperationGrants([applicationGrantRule(ownerPermissions)])
  if(row.catalogs!==undefined&&!Array.isArray(row.catalogs))throw fail()
  const catalogs=(row.catalogs as unknown[]|undefined)?.map(readApplicationMcpCatalog)??[]

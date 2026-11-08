@@ -1,3 +1,4 @@
+import {applicationManagementToolNames} from '@teloa/contract'
 import {businessBuilderToolNames} from './business-builder-tools.ts'
 import {businessDefinitionToolNames} from './business-definition-tools.ts'
 import {businessResponsibilityToolNames} from './business-responsibility-tools.ts'
@@ -28,7 +29,7 @@ import {taskMaterialToolNames} from './task-material-tools.ts'
  */
 export const platformConfigurationToolNames:readonly string[]=Object.freeze([...new Set([
  ...businessBuilderToolNames,...businessDefinitionToolNames,...businessResponsibilityToolNames,
- ...capabilityDraftToolNames,...customMcpToolNames,...capabilityManagementToolNames,
+ ...capabilityDraftToolNames,...customMcpToolNames,...capabilityManagementToolNames,...applicationManagementToolNames,
  ...employeeToolNames,...employeeKnowledgeManagementToolNames,...groupToolNames,...groupWorkLinkToolNames,
  ...industryPlanToolNames,...knowledgeToolNames,...libraryToolNames,...marketSessionToolNames,...marketReviewToolNames,
  ...methodReuseToolNames,...pageCreateToolNames,...planToolNames,...projectToolNames,

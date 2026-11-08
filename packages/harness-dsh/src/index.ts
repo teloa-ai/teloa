@@ -1,3 +1,6 @@
+import {ApplicationManagementService} from '@teloa/backend'
+import {applicationManagementToolNames} from '@teloa/contract'
+import {registerApplicationManagementTools} from './application-management-tools.ts'
 import {applicationReadinessForLoad} from '@teloa/backend'
 import {createMarketModuleCatalogHandler} from './market-module-catalog.ts'
 import {marketModuleCatalogEndpoint} from '@teloa/contract'
@@ -1737,11 +1740,12 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     ]
     return {roleVersion:role.version,rules,...(skillHttp.length?{skillHttp}:{})}
   }
-  const roleGrantHandler=createRoleToolGrantHandler(owner,async beforeCommit=>new RoleToolGrantService((await resources.database()).pool,()=>new Date().toISOString(),async(db,actor,role,rules)=>{
+  const validateRoleToolPermissions:ConstructorParameters<typeof RoleToolGrantService>[2]=async(db,actor,role,rules)=>{
     if(actor!==owner)throw new WorkError('teloa/forbidden','员工不属于当前本人。')
     validateReferenceToolRules(rules,(await grantCandidates(role,db)).rules)
     await validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules)
-  },beforeCommit),async roleId=>{
+  }
+  const roleGrantHandler=createRoleToolGrantHandler(owner,async beforeCommit=>new RoleToolGrantService((await resources.database()).pool,()=>new Date().toISOString(),validateRoleToolPermissions,beforeCommit),async roleId=>{
     const db=await(await resources.database()).pool.connect()
     try{
       await db.query('begin')
@@ -2771,6 +2775,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    if(source.kind==='atomic'){const content=capabilityRecord(await marketContentHandler('market-content/get',{contentId:source.contentId}));title=String(capabilityRecord(content.metadata).title)}
    return {kind:'skill',id:String(source.resourceId),ownerId:owner,title,version:String(source.resourceVersion),state:selection.installationId===installationId?String(availability.availability):'saved',installationId,contentId:String(source.contentId),nativeName:String(native.name)}
   }
+  resources.beforeDatabaseClose(registerApplicationManagementTools(toolRegistrationContext,{authorization:businessConversationAuthorization,service:async()=>{const app=await applicationService();return new ApplicationManagementService(app,new RoleToolGrantService(app.pool,app.identity.now,validateRoleToolPermissions))},discover:(input,check,signal)=>applicationMcp.discover(input,check,signal),admitText:groupSecretGate}))
   const stopCapabilityManagementTools=registerCapabilityManagementTools(toolRegistrationContext,{
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,admitText:groupSecretGate,
    businessAuthorization:businessConversationAuthorization,role:id=>readRole(owner,id),
@@ -2868,7 +2873,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   resources.beforeDatabaseClose(()=>{stopEmployeeReferenceAliases()})
   resources.beforeDatabaseClose(()=>{stopEmployeeKnowledgeTools()})
   resources.beforeDatabaseClose(registerPlatformConfigurationGuard(toolRegistrationContext,{...businessConversationAuthorization,employeeSelected:async sessionId=>(await stopEmployeeMention.current(sessionId))!==null}))
-  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames]))
+  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames,...applicationManagementToolNames]))
   resources.beforeDatabaseClose(localRetrieval.dispose)
   // 启动对账只在进程内调用（清理失效绑定与其他配置的未完成索引），不暴露为 RPC；失败只记告警，不挡装配。
   const retrievalReconcile=runtimeAdmission.run(()=>localRetrieval.reconcile()).catch(error=>ctx.logger.warn('Teloa 本地检索启动对账未完成：%s',codeOf(error,'teloa/dependency-unavailable')))

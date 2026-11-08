@@ -9,8 +9,9 @@ import {applicationMcpContext,applicationMcpHash,type ApplicationAccessService,t
 import {applicationAuthentication,applicationHttpResponse,createApplicationHttpTransport,type ApplicationHttpTransport} from './application-http.ts'
 import type {ApplicationCaller} from './application-tool.ts'
 
+type DiscoveryCheck=NonNullable<Parameters<ApplicationAccessService['beginMcpDiscovery']>[2]>
 type Call={application:string;operation:string;parameters:Record<string,unknown>}
-type Entry={identity:ApplicationExecutionIdentity;client:Client;transport:StreamableHTTPClientTransport;stop:AbortController;material:ApplicationMaterial;catalog?:ApplicationMcpCatalog|undefined;pending?:Promise<ApplicationMcpCatalog>|undefined;dirty:number;validated:number;broken:boolean;closed:boolean;timer?:ReturnType<typeof setTimeout>|undefined}
+type Entry={discoveryCheck?:DiscoveryCheck|undefined;identity:ApplicationExecutionIdentity;client:Client;transport:StreamableHTTPClientTransport;stop:AbortController;material:ApplicationMaterial;catalog?:ApplicationMcpCatalog|undefined;pending?:Promise<ApplicationMcpCatalog>|undefined;dirty:number;validated:number;broken:boolean;closed:boolean;timer?:ReturnType<typeof setTimeout>|undefined}
 type ActiveCall={entry:Entry;call:Call;signal:AbortSignal;beforeSend:()=>Promise<void>}
 const unavailable=()=>new WorkError('teloa/dependency-unavailable','MCP 目录未就绪或连接已失效，请核对应用连接并重新发现工具。',{reason:'application-mcp-unavailable'})
 /** 按完整 Schema 有界复用，独立编译避免不同身份的同名 $id 命中旧规则。 */
@@ -43,11 +44,11 @@ export function createApplicationMcpRuntime(owner:string,service:()=>Promise<App
  const entries=new Map<string,Entry>(),active=new AsyncLocalStorage<ActiveCall>();let disposed=false
  const close=(entry:Entry)=>{entry.closed=true;clearTimeout(entry.timer);entry.stop.abort();void entry.client.close().catch(()=>{})}
  const check=async(entry:Entry)=>{if(disposed||entry.closed||entry.broken)throw unavailable();await(await service()).assertIdentity(owner,entry.identity)}
- const refresh=(entry:Entry,signal:AbortSignal):Promise<ApplicationMcpCatalog>=>{
+ const refresh=(entry:Entry,signal:AbortSignal,guard?:DiscoveryCheck):Promise<ApplicationMcpCatalog>=>{
   if(entry.pending)return entry.pending
-  const epoch=entry.dirty
+  const epoch=entry.dirty;entry.discoveryCheck=guard
   entry.pending=(async()=>{
-   const api=await service();await check(entry);const started=await api.beginMcpDiscovery(owner,entry.identity)
+   const api=await service();await check(entry);const started=await api.beginMcpDiscovery(owner,entry.identity,guard)
    try{
     // SDK 的可选 sessionId getter 返回 undefined，与其 Transport 在 exactOptionalPropertyTypes 下的声明不一致。
     if(!entry.transport.protocolVersion)await entry.client.connect(entry.transport as Parameters<Client['connect']>[0],{signal,timeout:30000})
@@ -64,13 +65,13 @@ export function createApplicationMcpRuntime(owner:string,service:()=>Promise<App
     const exposed=(value:unknown):boolean=>typeof value==='string'?forms.some(form=>value.includes(form)):Array.isArray(value)?value.some(exposed):!!value&&typeof value==='object'&&Object.entries(value).some(([key,item])=>exposed(key)||exposed(item))
     if(exposed(tools))throw unavailable()
     await check(entry);if(epoch!==entry.dirty)throw unavailable()
-    const catalog=await api.finishMcpDiscovery(owner,entry.identity,started.version,{tools,protocolVersion:entry.transport.protocolVersion!});entry.catalog=catalog;entry.validated=epoch;return catalog
+    const catalog=await api.finishMcpDiscovery(owner,entry.identity,started.version,{tools,protocolVersion:entry.transport.protocolVersion!},guard);entry.catalog=catalog;entry.validated=epoch;return catalog
    }catch{await api.finishMcpDiscovery(owner,entry.identity,started.version,null).catch(()=>{});entry.catalog=undefined;throw unavailable()}
-  })().finally(()=>{entry.pending=undefined})
+  })().finally(()=>{entry.pending=undefined;entry.discoveryCheck=undefined})
   return entry.pending
  }
- const ensureInternal=async(identity:ApplicationExecutionIdentity,signal:AbortSignal,force=false):Promise<Entry>=>{
-  if(disposed)throw unavailable();signal.throwIfAborted()
+ const ensureInternal=async(identity:ApplicationExecutionIdentity,signal:AbortSignal,force=false,guard?:DiscoveryCheck):Promise<Entry>=>{
+  if(disposed)throw unavailable();signal.throwIfAborted();await guard?.()
   const key=JSON.stringify(applicationMcpContext(identity));let entry=entries.get(key)
   if(entry?.broken||entry?.closed){close(entry);entries.delete(key);entry=undefined}
   if(!entry){
@@ -86,7 +87,7 @@ export function createApplicationMcpRuntime(owner:string,service:()=>Promise<App
     if(message?.method&&!['initialize','notifications/initialized','notifications/cancelled','tools/list','tools/call','ping'].includes(message.method))throw unavailable()
     applicationAuthentication(identity.connection,material,url,headers);headers['accept-encoding']='identity'
     const requestSignal=AbortSignal.any([stop.signal,...(init?.signal?[init.signal]:[]),...(invocation&&call?[call.signal]:method==='GET'?[]:[AbortSignal.timeout(30000)])])
-    const response=await http.request(identity.connection,{url,method,headers,...(typeof init?.body==='string'?{body:init.body}:{})},requestSignal,key,async()=>{await check(current);if(invocation){if(current.dirty!==current.validated||current.pending)throw unavailable();await call!.beforeSend()}})
+    const response=await http.request(identity.connection,{url,method,headers,...(typeof init?.body==='string'?{body:init.body}:{})},requestSignal,key,async()=>{await check(current);if(!invocation)await current.discoveryCheck?.();if(invocation){if(current.dirty!==current.validated||current.pending)throw unavailable();await call!.beforeSend()}})
     if(response.status>=300&&response.status<400||response.headers.get('content-encoding')&&response.headers.get('content-encoding')!=='identity'){await response.body?.cancel();throw unavailable()}
     return boundedApplicationMcpResponse(response,response.ok&&(response.headers.get('content-type')??'').startsWith('text/event-stream'))
    }})
@@ -104,13 +105,13 @@ export function createApplicationMcpRuntime(owner:string,service:()=>Promise<App
    })
   }
   if(force)entry.dirty++
-  if(!entry.catalog||entry.validated!==entry.dirty)await refresh(entry,signal)
+  if(!entry.catalog||entry.validated!==entry.dirty)await refresh(entry,signal,guard)
   await check(entry);if(!entry.catalog||entry.validated!==entry.dirty)throw unavailable();return entry
  }
  const ensureLocks=new Map<string,Promise<void>>()
- const ensure=(identity:ApplicationExecutionIdentity,signal:AbortSignal,force=false):Promise<Entry>=>{const key=JSON.stringify(applicationMcpContext(identity)),result=(ensureLocks.get(key)??Promise.resolve()).then(()=>ensureInternal(identity,signal,force)),tail=result.then(()=>{},()=>{});ensureLocks.set(key,tail);void tail.then(()=>{if(ensureLocks.get(key)===tail)ensureLocks.delete(key)});return result}
+ const ensure=(identity:ApplicationExecutionIdentity,signal:AbortSignal,force=false,guard?:DiscoveryCheck):Promise<Entry>=>{const key=JSON.stringify(applicationMcpContext(identity)),result=(ensureLocks.get(key)??Promise.resolve()).then(()=>ensureInternal(identity,signal,force,guard)),tail=result.then(()=>{},()=>{});ensureLocks.set(key,tail);void tail.then(()=>{if(ensureLocks.get(key)===tail)ensureLocks.delete(key)});return result}
  return {
-  async discover(input:unknown,assertCurrent=()=>{},signal=AbortSignal.timeout(30000)){const row=applicationFields(input,['requestId','subject','connectionId']);applicationId(row.requestId);assertCurrent();const identity=await(await service()).resolveIdentity(owner,readApplicationSubject(row.subject),applicationId(row.connectionId));if(identity.connection.definition.capabilities.kind!=='mcp'||identity.connection.definition.capabilities.transport!=='http')throw unavailable();const entry=await ensure(identity,signal,true);assertCurrent();return entry.catalog!},
+  async discover(input:unknown,assertCurrent:(...args:Parameters<DiscoveryCheck>)=>void|Promise<void>=()=>{},signal=AbortSignal.timeout(30000)){const row=applicationFields(input,['requestId','subject','connectionId']);applicationId(row.requestId);await assertCurrent();const identity=await(await service()).resolveIdentity(owner,readApplicationSubject(row.subject),applicationId(row.connectionId));if(identity.connection.definition.capabilities.kind!=='mcp'||identity.connection.definition.capabilities.transport!=='http')throw unavailable();const entry=await ensure(identity,signal,true,async db=>{await assertCurrent(db)});await assertCurrent();return entry.catalog!},
   async prepare(run:ApplicationCaller,call:Call,signal:AbortSignal){const identity=await(await service()).mcpIdentityForRun(owner,run,call);if(identity)await ensure(identity,signal)},
   async call(run:ApplicationCaller,call:Call,tool:ApplicationMcpTool,signal:AbortSignal,beforeSend:()=>Promise<void>):Promise<string>{
    const identity=await(await service()).mcpIdentityForRun(owner,run,call);if(!identity)throw unavailable();const entry=await ensure(identity,signal),current=entry.catalog?.tools.find(value=>value.name===tool.name&&value.available)

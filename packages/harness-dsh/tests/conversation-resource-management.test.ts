@@ -1,3 +1,4 @@
+import {applicationManagementToolNames} from '@teloa/contract'
 import test,{type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {Context} from '@deepseek-ai/cordis'
@@ -30,7 +31,7 @@ async function fixture(t:TestContext,child=false,language?:'typescript'|'python'
  await ctx.plugin(AgentLoop,{agents:[]})
  const adapter=new Adapter();ctx.llm.registerAdapter(['fixture'],adapter)
  const {agent}=await ctx.agents.create({sessionId:SessionId('resource-management'),...(child?{meta:{origin:'subagent' as const,delegationDepth:1}}:{}),agentOptions:{provider:'fixture',model:'fixture'}})
- const names=[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames],ordinary=['teloa_employee_knowledge_read','teloa_work_status']
+ const names=[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames,...applicationManagementToolNames],ordinary=['teloa_employee_knowledge_read','teloa_work_status']
  for(const name of [...names,...ordinary])ctx.tools.register(defineTool({name,description:name,parameters:{},output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},execute:async()=> 'fixture'}))
  ctx.systemPrompt.section({name:'tool:teloa_role_tools_get',order:0,text:'员工授权管理说明'})
  ctx.systemPrompt.context({name:'tool:teloa_role_tools_get:details',order:0,text:'员工授权管理上下文'})

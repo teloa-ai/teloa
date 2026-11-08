@@ -13,6 +13,15 @@ test('仅匹配当前轮成功工具回执，助手文字、其他轮与错误�
  assert.deepEqual(conversationTurnObjectReceipts([entries[1]!],1),[])
  assert.deepEqual(conversationTurnObjectReceipts([entries[0]!,{event:{type:'tool/result',seq:2,data:{turn:1,message:{toolCallId:'call',isError:true,content:[{type:'text',text:JSON.stringify(receipt)}]}}}}],1),[])
 })
+test('应用绑定和默认选择沿原员工卡，配置变化独立于员工版本并拒绝跨对象或目录结果',()=>{
+ const current={role:{id:role.id,name:role.name,version:role.version,state:role.state},digest:'a'.repeat(64)}
+ const value={schema:'teloa.capability-result/v1',sessionId:'applications',operation:'teloa_employee_application_binding',value:{replayed:false},current,resource:{kind:'role-tools',id:role.id,ownerId:role.ownerId,title:role.name,version:role.version,state:role.state}}
+ const result=conversationObjectReceipt(value,'applications');assert.equal(result?.kind,'role');assert.equal(result?.id,role.id)
+ assert.notEqual(result?.revision,conversationObjectReceipt({...value,current:{...current,digest:'b'.repeat(64)}})?.revision)
+ for(const invalid of [{...value,sessionId:'other'},{...value,resource:{...value.resource,ownerId:'other'}},{...value,operation:'teloa_employee_application_connections'},{...value,current:{...current,digest:'bad'}},{...value,current:{...current,role:{...current.role,id:'22222222-2222-4222-8222-222222222222'}}},{...value,current:{...current,role:{...current.role,version:2}}}])assert.equal(conversationObjectReceipt(invalid,'applications'),undefined)
+ const history=[{event:{type:'tool/call',seq:1,data:{turn:1,name:value.operation,callId:'binding'}}},{event:{type:'tool/result',seq:2,data:{turn:1,message:{toolCallId:'binding',isError:false,content:[{type:'text',text:JSON.stringify(value)}]}}}}] as never
+ assert.deepEqual(conversationTurnObjectReceipts(history,1,'applications'),[result]);assert.deepEqual(conversationTurnObjectReceipts(history,1,'other'),[])
+})
 test('损坏、跨本人、无身份或未支持对象不产生卡片；同对象多个修改只留最新回执',()=>{
  assert.equal(conversationObjectReceipt({...receipt,role:{...role,id:'fake'}}),undefined)
  assert.equal(conversationObjectReceipt({...receipt,role:{...role,ownerId:'other'}}),undefined)
