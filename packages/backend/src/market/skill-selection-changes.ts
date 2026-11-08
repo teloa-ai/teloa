@@ -4,6 +4,7 @@ import {WorkError,isRecord} from '@teloa/contract'
 import {readStoredSkillAvailability,type SkillAvailability} from './skill-availability.ts'
 import {readStoredSkillInstallation,type SkillInstallation} from './skill-installations.ts'
 import {readStoredSkillSelection,type SkillSelection} from './skill-selections.ts'
+import {lockActiveSkillUsageLoads} from './skill-usage-load-lock.ts'
 
 export type SkillSelectionUsage={loadId:string;itemInstanceId:string}
 export type SkillSelectionImpact={
@@ -122,6 +123,7 @@ export class SkillSelectionService{
   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-selection-request',ownerId,spec.requestId])])
   const prior=(await db.query('select * from teloa_skill_selection_requests where owner_id=$1 and request_id=$2',[ownerId,spec.requestId])).rows[0]
   if(prior){const receipt=readReceipt(prior,ownerId,spec),row=(await db.query('select * from teloa_skill_selections where owner_id=$1 and native_name=$2',[ownerId,spec.nativeName])).rows[0];if(!row)throw corrupt();const current=readStoredSkillSelection(row,ownerId);if(current.version<receipt.result.version||current.version===receipt.result.version&&stable(current)!==stable(receipt.result))throw corrupt();return {receipt,current}}
+  await lockActiveSkillUsageLoads(db,ownerId,spec.industryUsages.map(item=>item.loadId))
   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-name',ownerId,spec.nativeName])])
   const selectionRow=(await db.query('select * from teloa_skill_selections where owner_id=$1 and native_name=$2 for update',[ownerId,spec.nativeName])).rows[0];if(!selectionRow)throw corrupt();const selection=readStoredSkillSelection(selectionRow,ownerId)
   if(selection.installationId!==spec.currentInstallationId||selection.version!==spec.expectedSelectionVersion)throw new WorkError('teloa/version-conflict','技能当前选择已变化，请重新预览。')

@@ -4,6 +4,7 @@ import {WorkError,isRecord,isBusinessScopeKey,readSkillAdoptionSource,readSkillA
 import {readStoredSkillInstallation,type SkillInstallation} from './skill-installations.ts'
 import {readStoredSkillAvailability} from './skill-availability.ts'
 import {readStoredRole} from '../work/roles.ts'
+import {lockActiveSkillUsageLoads} from './skill-usage-load-lock.ts'
 
 const sha=(value:unknown)=>createHash('sha256').update(stable(value)).digest('hex')
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
@@ -54,9 +55,9 @@ export class SkillAdoptionService{
   })
   const pairs=[...new Map(entries.flatMap(({row,roleItems})=>roleItems.map(item=>[key({loadId:row.load_id,itemInstanceId:item}),{loadId:row.load_id,itemInstanceId:item}] as const))).values()]
   if(pairs.length>1000)throw new WorkError('teloa/conflict','团队技能影响员工超过单次核对上限。')
-  const roleRows=pairs.length?(await db.query(`select r.*,x.load_id,x.item_instance_id from teloa_industry_role_instances x join teloa_roles r on r.owner_id=x.owner_id and r.id=x.role_id
-   where x.owner_id=$1 and x.phase in ('prepared','needs-recovery') and (x.load_id,x.item_instance_id) in (select * from unnest($2::uuid[],$3::uuid[]))
-   order by x.load_id,x.item_instance_id,r.id limit 1001 ${lock?'for share of x,r':''}`,[ownerId,pairs.map(pair=>pair.loadId),pairs.map(pair=>pair.itemInstanceId)])).rows:[]
+  const roleRows=pairs.length?(await db.query(`select r.*,ri.load_id,ri.instance_id as item_instance_id from teloa_industry_load_items ri join teloa_industry_role_instances x on x.item_instance_id=coalesce(ri.carried_from,ri.instance_id) join teloa_roles r on r.owner_id=x.owner_id and r.id=x.role_id
+   where x.owner_id=$1 and ri.kind='role' and x.phase in ('prepared','needs-recovery') and (ri.load_id,ri.instance_id) in (select * from unnest($2::uuid[],$3::uuid[]))
+   order by ri.load_id,ri.instance_id,r.id limit 1001 ${lock?'for share of ri,x,r':''}`,[ownerId,pairs.map(pair=>pair.loadId),pairs.map(pair=>pair.itemInstanceId)])).rows:[]
   if(roleRows.length>1000)throw new WorkError('teloa/conflict','团队技能影响员工超过单次核对上限。')
   const employees=new Map(roleRows.map(row=>[key({loadId:row.load_id,itemInstanceId:row.item_instance_id}),readStoredRole(row)]))
   return entries.map(({row,source,roleItems})=>{
@@ -70,13 +71,14 @@ export class SkillAdoptionService{
   const contexts=[...new Map(changes.flatMap(change=>change.employees.map(employee=>[stable([change.scope,employee.id,change.current.nativeName]),{scope:change.scope,roleId:employee.id,nativeName:change.current.nativeName}] as const))).values()]
   if(!contexts.length)return
   if(contexts.length>1000)throw new WorkError('teloa/conflict','团队技能影响员工超过单次核对上限。')
-  const rows=(await db.query(`select l.id as load_id,l.scope,l.relations,r.role_id,r.item_instance_id as role_item,s.native_name,i.instance_id,i.status,u.installation_id,u.usage_hash,u.adoption_revision
-    from teloa_industry_role_instances r join teloa_industry_loads l on l.owner_id=r.owner_id and l.id=r.load_id
+  const rows=(await db.query(`select l.id as load_id,l.scope,l.relations,r.role_id,ri.instance_id as role_item,s.native_name,i.instance_id,i.status,u.installation_id,u.usage_hash,u.adoption_revision
+    from teloa_industry_loads l join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role'
+    join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
     join teloa_industry_load_items i on i.load_id=l.id and i.kind='skill'
     join teloa_skill_install_usages u on u.owner_id=l.owner_id and u.load_id=l.id and u.item_instance_id=i.instance_id
     join teloa_skill_installations s on s.owner_id=u.owner_id and s.id=u.installation_id
     where r.owner_id=$1 and l.status='active' and r.phase in ('prepared','needs-recovery') and (r.role_id,l.scope,s.native_name) in (select * from unnest($2::uuid[],$3::text[],$4::text[]))
-    order by l.id,i.instance_id,r.role_id limit 10001 ${lock?'for share of l,r,i,u':''}`,[ownerId,contexts.map(context=>context.roleId),contexts.map(context=>context.scope),contexts.map(context=>context.nativeName)])).rows
+    order by l.id,i.instance_id,r.role_id limit 10001 ${lock?'for share of l,ri,r,i,u':''}`,[ownerId,contexts.map(context=>context.roleId),contexts.map(context=>context.scope),contexts.map(context=>context.nativeName)])).rows
   if(rows.length>10000)throw new WorkError('teloa/conflict','员工技能采用关系超过本次核对上限。')
   const projected=new Map<string,Set<string>>()
   for(const row of rows){
@@ -102,6 +104,7 @@ export class SkillAdoptionService{
   const restore=source.kind==='restore'?await this.receipt(db,ownerId,source.requestId):undefined
   if(source.kind==='restore'&&!restore)throw new WorkError('teloa/not-found','原团队技能采用批次不存在。')
   const changes=source.kind==='select'?source.changes:restore!.receipt.preview.changes.map(c=>({loadId:c.loadId,itemInstanceId:c.itemInstanceId,targetInstallationId:c.current.installationId}))
+  if(lock)await lockActiveSkillUsageLoads(db,ownerId,changes.map(change=>change.loadId))
   let targetInstallations=await this.installations(db,ownerId,changes.map(c=>c.targetInstallationId))
   if(lock){for(const name of [...new Set([...targetInstallations.values()].map(i=>i.native.name))].sort())await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-name',ownerId,name])]);targetInstallations=await this.installations(db,ownerId,changes.map(c=>c.targetInstallationId),true)}
   const states=await this.usages(db,ownerId,changes,lock),targets=await this.versions(db,ownerId,targetInstallations,lock),effects=[]

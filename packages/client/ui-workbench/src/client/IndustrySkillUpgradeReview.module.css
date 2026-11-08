@@ -1,0 +1,3 @@
+.review ul{max-height:360px}
+.review li{display:grid;gap:6px;justify-content:stretch}
+.review li span{min-width:0;overflow-wrap:anywhere}

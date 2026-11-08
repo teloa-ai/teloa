@@ -111,3 +111,13 @@ test('完整业务配置加载项可读取待采用状态，不把加载当成�
  const handler=createIndustryLoadsHandler('owner',async()=>({upgrade:noUpgrade,create:async()=>value,get:async()=>value,list:async()=>({items:[value]}),unload:async()=>value}))
  assert.deepEqual(await handler('industry-loads/get',{loadId:id}),value)
 })
+
+test('升级边界保留技能确认摘要，校验固定采用清单与新旧加载映射',async()=>{
+ const snapshot={preview:{loadId:id,candidateContentId:successorId,digest:hash,items:[{localId:'method',itemInstanceId:item,title:'方法',packageVersion:'1.0.0',installationId:'72345678-1234-4234-8234-123456789012',installationVersion:2,resourceVersion:'2.0.0',bundleHash:hash,nativeName:'research-brief',revision:'82345678-1234-4234-8234-123456789012',availability:'enabled',availabilityVersion:1,action:'keep'}]},carried:[{localId:'method',itemInstanceId:successorItem,revision:'92345678-1234-4234-8234-123456789012'}]}
+ const saved={...successor,upgrade:{...successor.upgrade,skillAdoptions:snapshot}},calls:unknown[]=[],confirmed={...upgradeRequest,skillAdoptionDigest:hash}
+ const handler=createIndustryLoadsHandler('owner',async()=>({create:async()=>record,get:async()=>saved,list:async()=>({items:[saved]}),unload:async()=>unloaded,upgrade:async(_owner,value)=>{calls.push(value);return {superseded,successor:saved}}}))
+ assert.deepEqual(await handler('industry-loads/upgrade',confirmed),{superseded,successor:saved});assert.deepEqual(calls,[confirmed])
+ await assert.rejects(handler('industry-loads/upgrade',{...confirmed,skillAdoptionDigest:'bad'}),{code:'teloa/invalid-input'});assert.equal(calls.length,1)
+ snapshot.carried[0]!.itemInstanceId=id
+ await assert.rejects(handler('industry-loads/get',{loadId:successorId}),{code:'teloa/invalid-host-response'})
+})

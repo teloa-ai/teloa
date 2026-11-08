@@ -1,4 +1,5 @@
 import {initializeSkillAdoptions} from './skill-adoption-schema.ts'
+import {lockActiveSkillUsageLoads} from './skill-usage-load-lock.ts'
 import {initializeBusinessSkillEdits} from './business-skill-edit-schema.ts'
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
@@ -133,6 +134,7 @@ export class SkillInstallationService{
      if(stable(source(receipt.resolved_source))!==stable(fixed)||!uuid(receipt.installation_id))throw corrupt()
      const found=await this.find(db,ownerId,receipt.installation_id);if(sourceKey(found.source,found.trustHash)!==key&&!equivalentIndustry(found,fixed,bundle.bundleHash,metadata,trust?.trustHash)||found.bundleHash!==bundle.bundleHash||stable(found.native)!==stable(metadata)||found.trustHash!==trust?.trustHash)throw corrupt();return found
     }
+    if(fixed.kind!=='atomic')await lockActiveSkillUsageLoads(db,ownerId,[fixed.loadId])
     await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-source',ownerId,key])]);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-name',ownerId,metadata.name])])
     let foundRow=(await db.query('select * from teloa_skill_installations where owner_id=$1 and (source_key=$2 or (source_key=$3 and trust_hash is not distinct from $4)) order by (source_key=$2) desc for update',[ownerId,key,legacyKey,trust?.trustHash??null])).rows[0],found:SkillInstallation,shared=false
     // 本来源尚无安装时，在同名锁内找本人已装的等价行业方法（只按本人、同名、同字节摘要与信任说明筛选，再逐项核对）
@@ -223,6 +225,7 @@ export class SkillInstallationService{
   if((await db.query('select 1 from teloa_skill_install_usages where owner_id=$1 and installation_id=$2 limit 1',[ownerId,installationId])).rowCount)found.add('industry-usage')
   if(await tablePresent(db,'teloa_task_run_skill_refs')&&(await db.query('select 1 from teloa_task_run_skill_refs where owner_id=$1 and installation_id=$2 limit 1',[ownerId,installationId])).rowCount)found.add('run-history')
   if((await db.query('select 1 from teloa_skill_adoption_history_refs where owner_id=$1 and installation_id=$2 limit 1',[ownerId,installationId])).rowCount)found.add('adoption-history')
+  if(await tablePresent(db,'teloa_industry_upgrade_plans')&&(await db.query('select 1 from teloa_industry_upgrade_plans where owner_id=$1 and skill_adoptions @> $2::jsonb limit 1',[ownerId,JSON.stringify({preview:{items:[{installationId}]}})])).rowCount)found.add('adoption-history')
   if((await db.query('select 1 from teloa_business_skill_edits where owner_id=$1 and (source_installation_id=$2 or target_installation_id=$2) limit 1',[ownerId,installationId])).rowCount)found.add('edit-history')
   return uninstallBlockerOrder.filter(blocker=>found.has(blocker))
  }

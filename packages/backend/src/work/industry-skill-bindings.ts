@@ -17,16 +17,17 @@ export async function readRoleIndustrySkillSelection(db:PoolClient,ownerId:strin
  if(!ownerId||!isBusinessScopeKey(scope)||!uuid(roleId)||names.length>30||new Set(names).size!==names.length||names.some(name=>!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)))throw corrupt()
  const digest=(rows:unknown[])=>createHash('sha256').update(JSON.stringify(rows)).digest('hex')
  if(!names.length)return {bindings:[],revision:digest([]),complete:true}
- const rows=(await db.query(`select l.id as load_id,l.relations,l.source_snapshot,r.item_instance_id as role_item,
+ const rows=(await db.query(`select l.id as load_id,l.relations,l.source_snapshot,ri.instance_id as role_item,
   i.instance_id,i.local_id,i.title,i.version,i.status,u.installation_id,u.adoption_revision,s.native_name,
   to_jsonb(u) as usage,to_jsonb(s) as installation,to_jsonb(a) as availability
-  from teloa_industry_role_instances r join teloa_industry_loads l on l.owner_id=r.owner_id and l.id=r.load_id
+  from teloa_industry_loads l join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role'
+  join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
   join teloa_industry_load_items i on i.load_id=l.id and i.kind='skill'
   left join teloa_skill_install_usages u on u.owner_id=l.owner_id and u.load_id=l.id and u.item_instance_id=i.instance_id
   left join teloa_skill_installations s on s.owner_id=u.owner_id and s.id=u.installation_id
   left join teloa_skill_install_availability a on a.owner_id=s.owner_id and a.installation_id=s.id
   where r.owner_id=$1 and r.role_id=$2 and l.scope=$3 and l.status='active' and r.phase in ('prepared','needs-recovery')
-  order by l.id,i.instance_id limit 1001 for share of l,r,i`,[ownerId,roleId,scope])).rows
+  order by l.id,i.instance_id limit 1001 for share of l,ri,r,i`,[ownerId,roleId,scope])).rows
  if(rows.length>1000)throw new WorkError('teloa/conflict','员工技能采用关系超过本次核对上限。')
  const selected=new Map<string,string>(),revisions:unknown[]=[]
  let complete=true
@@ -103,7 +104,7 @@ export async function resolveIndustryRunSkillBindings(db:PoolClient,ownerId:stri
  // 已卸载或已被升级替代的加载不再提供可执行血缘：固定来源仍在，但本轮不能再据它准备执行。
  if(loadRow.status!=='active')throw new WorkError('teloa/conflict','行业模板已卸载或已被升级替代，不能继续准备执行。')
  const relations:Relation[]=(loadRow.relations as unknown[]).map(relation)
- const roleRows=(await db.query('select item_instance_id,phase from teloa_industry_role_instances where owner_id=$1 and load_id=$2 and role_id=$3 for share',[ownerId,fixed.loadId,roleId])).rows
+ const roleRows=(await db.query(`select ri.instance_id as item_instance_id,r.phase from teloa_industry_load_items ri join teloa_industry_role_instances r on r.item_instance_id=coalesce(ri.carried_from,ri.instance_id) where r.owner_id=$1 and ri.load_id=$2 and ri.kind='role' and r.role_id=$3 for share of ri,r`,[ownerId,fixed.loadId,roleId])).rows
  if(roleRows.length!==1||!uuid(roleRows[0].item_instance_id)||!['prepared','needs-recovery'].includes(String(roleRows[0].phase)))throw new WorkError('teloa/conflict','行业任务负责人未绑定到该行业加载中的真实员工。')
  const roleItemId=roleRows[0].item_instance_id as string
  if(!relations.some(link=>link.kind==='role-work'&&link.from===roleItemId&&link.to===fixed.workItemInstanceId))throw new WorkError('teloa/conflict','行业任务与当前员工没有可执行关联。')
@@ -136,7 +137,7 @@ export async function resolveIndustryRunSkillBindings(db:PoolClient,ownerId:stri
  */
 export async function readRoleIndustrySkillNames(db:PoolClient,ownerId:string,roleId:string):Promise<string[]>{
  if(typeof ownerId!=='string'||!ownerId||!uuid(roleId))throw corrupt()
- const rows=(await db.query(`select r.load_id,r.item_instance_id,l.relations from teloa_industry_role_instances r join teloa_industry_loads l on l.owner_id=r.owner_id and l.id=r.load_id where r.owner_id=$1 and r.role_id=$2 and l.status='active' and r.phase in ('prepared','needs-recovery') order by r.load_id`,[ownerId,roleId])).rows
+ const rows=(await db.query(`select l.id as load_id,ri.instance_id as item_instance_id,l.relations from teloa_industry_loads l join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role' join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id) where r.owner_id=$1 and r.role_id=$2 and l.status='active' and r.phase in ('prepared','needs-recovery') order by l.id,ri.instance_id`,[ownerId,roleId])).rows
  const names:string[]=[]
  for(const row of rows){
   if(!uuid(row.load_id)||!uuid(row.item_instance_id)||!Array.isArray(row.relations))throw corrupt()

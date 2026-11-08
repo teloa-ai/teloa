@@ -237,3 +237,11 @@ test('更新预览挂在持久化加载目录上：按身份认领基线与已�
  // 独立「我的能力」视图已并入市场「已添加」页签：岗位事实在市场、业务与团队三个视图进入时读取
  assert.match(frame,/if\(\['market','spaces','team'\]\.includes\(state\.view\)\)void loadIndustryRoles\(\)/)
 })
+
+test('技能与知识双确认随原升级请求持久化，未知结果恢复不丢任一摘要',async()=>{
+ let raw:string|null=null;const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}},confirmed={...input,skillAdoptionDigest:'d'.repeat(64),knowledgeResetDigest:'e'.repeat(64)},calls:unknown[]=[]
+ await assert.rejects(createIndustryLoadApi(async(_method,value)=>{calls.push(value);throw Error('断开')},undefined,undefined,journal).upgrade(confirmed),/断开/)
+ const restored=createIndustryLoadApi(async(_method,value)=>{calls.push(value);return {superseded,successor}},undefined,undefined,journal)
+ assert.deepEqual(restored.upgradePending(),confirmed);await restored.recoverUpgrade();assert.deepEqual(calls,[confirmed,confirmed]);assert.equal(raw,null)
+ await assert.rejects(restored.upgrade({...confirmed,skillAdoptionDigest:'bad'}),/格式不正确/)
+})
