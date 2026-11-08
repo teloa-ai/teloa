@@ -1544,7 +1544,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   // 端口做成延迟取值，两者才能互指；升级之外的路径一次都不会读到它。
   const industryLoadsHandler=createIndustryLoadsHandler(owner,async()=>{
    const {pool,service:resourceService}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity)
-   const loads:IndustryLoadService=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),new PlanService(pool,identity,market),{applyTemplateInTransaction:async(db,ownerId,input)=>industryRoles.applyTemplateInTransaction(db,ownerId,input),applySkillBindingsInTransaction:(db,ownerId,change)=>industryRoles.applySkillBindingsInTransaction(db,ownerId,change,new RoleLifecycleService(pool,identity,{plans:new PlanService(pool,identity,market)}))})
+   const loads:IndustryLoadService=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),new PlanService(pool,identity,market),{applyTemplateInTransaction:async(db,ownerId,input,outer)=>industryRoles.applyTemplateInTransaction(db,ownerId,input,outer),applySkillBindingsInTransaction:(db,ownerId,change,outer)=>industryRoles.applySkillBindingsInTransaction(db,ownerId,change,new RoleLifecycleService(pool,identity,{plans:new PlanService(pool,identity,market)}),outer)})
    const knowledge=new IndustryKnowledgeService(pool,identity,loads,new IndustryReferenceCatalog(pool,market,loads),resourceService)
    const industryRoles:IndustryRoleService=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),knowledge,new RoleService(pool,identity,{plans:new PlanService(pool,identity,market)}))
    return loads

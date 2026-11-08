@@ -14,7 +14,7 @@ import {BusinessScopeService,isBusinessScopeDomain} from './business-scopes.ts'
 import {readEdition} from '../edition.ts'
 import {detachTableByKind as retireDetachTableByKind,detachTables,presentTables,carriedInstanceHolders,pauseLoadPlans,retireIndustryLoadInTransaction,type IndustryLoadPlanPort} from './industry-load-retire.ts'
 import type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
-import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange} from './team-configuration-revisions.ts'
+import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationLoadEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 export type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 
 export type IndustryLoadResourceKind='role'|'knowledge'|'skill'|'application'|'mcp'|'plugin'|'data-source'|'execution-tool'|'work-template'|'plan'|'object-type'|'business-view'|'business-action'|'business-configuration'
@@ -34,7 +34,7 @@ export type IndustryLoadPage={items:IndustryLoadRecord[]}
 /** 卸载被拒绝时回报的在途事实：本人据此先收尾，再重新发起卸载。 */
 export type IndustryLoadUnloadBlocker={kind:'plan-occurrence'|'task-run';id:string}
 /** 升级按 `use-template` 重放岗位模板字段所需的最小端口，由 `IndustryRoleService.applyTemplateInTransaction` 满足。 */
-export type IndustryLoadRolePort={applyTemplateInTransaction:(db:PoolClient,ownerId:string,input:unknown)=>Promise<unknown>;applySkillBindingsInTransaction?:(db:PoolClient,ownerId:string,change:import('@teloa/contract').IndustrySkillUpgradeRoleChange)=>Promise<unknown>}
+export type IndustryLoadRolePort={applyTemplateInTransaction:(db:PoolClient,ownerId:string,input:unknown,outer:TeamConfigurationChangeSet)=>Promise<unknown>;applySkillBindingsInTransaction?:(db:PoolClient,ownerId:string,change:import('@teloa/contract').IndustrySkillUpgradeRoleChange,outer:TeamConfigurationChangeSet)=>Promise<unknown>}
 
 const kinds:readonly IndustryLoadResourceKind[]=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration']
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
@@ -689,8 +689,8 @@ export class IndustryLoadService{
    await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-upgrade-request',ownerId,requestId])])
    const receipt=(await db.query(query,[ownerId,requestId,JSON.stringify(spec)])).rows[0]
    if(receipt){const result=await replay(db,receipt);await db.query('commit');return result}
+   const configurationChange=await beginTeamConfigurationChange(db,ownerId,[current.scope,...await teamConfigurationLoadEmployeeScopes(db,ownerId,loadId)])
    await this.lockConfiguration(db,ownerId,current.scope)
-   const configurationChange=await beginTeamConfigurationChange(db,ownerId,[current.scope])
    const locked=(await db.query('select owner_id,status,mapping_hash,content_hash,space_id from teloa_industry_loads where id=$1 for update',[loadId])).rows[0]
    if(!locked||locked.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
@@ -735,8 +735,8 @@ export class IndustryLoadService{
    await db.query('insert into teloa_industry_upgrade_plans(owner_id,load_id,successor_load_id,choices,diff_digest,created_at,skill_adoptions,skill_adoptions_digest) values($1,$2,$3,$4,$5,$6,$7,$8)',[ownerId,loadId,successorId,JSON.stringify(choices),digest,now,skillAdoptions?JSON.stringify(skillAdoptions):null,skillAdoptions?industrySkillUpgradeSnapshotDigest(ownerId,loadId,successorId,skillAdoptions):null])
    await db.query("update teloa_industry_loads set status='superseded' where id=$1 and owner_id=$2",[loadId,ownerId])
    for(const target of detachTargets)if(present.has(target.table))await detachIndustryInstanceByItem(db,target.table,ownerId,target.itemInstanceId,now)
-   for(const target of roleTargets)await this.roles!.applyTemplateInTransaction(db,ownerId,target)
-   for(const change of skillPreview.roleChanges??[])await this.roles!.applySkillBindingsInTransaction!(db,ownerId,change)
+   for(const target of roleTargets)await this.roles!.applyTemplateInTransaction(db,ownerId,target,configurationChange)
+   for(const change of skillPreview.roleChanges??[])await this.roles!.applySkillBindingsInTransaction!(db,ownerId,change,configurationChange)
    await this.pausePlans(db,ownerId,loadId,present,'模板已升级，请在新版本重新启用','持续计划服务尚未接入，不能升级仍在生效的行业计划。')
    await db.query('insert into teloa_industry_load_upgrade_requests values($1,$2,$3,$4,$5)',[ownerId,requestId,JSON.stringify(spec),loadId,successorId])
    await finishTeamConfigurationChange(db,configurationChange,{kind:'package-upgrade',requestId},now)

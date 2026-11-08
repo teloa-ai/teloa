@@ -24,6 +24,7 @@ import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
 import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {RoleService} from '../src/work/roles.ts'
+import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 import {IndustryPlanService} from '../src/work/industry-plans.ts'
 import {IndustryPlanSource} from '../src/work/industry-plan-source.ts'
 import {IndustryWorkSource} from '../src/work/industry-work-source.ts'
@@ -164,14 +165,28 @@ test('字段子集与现有员工职责同事务采用；员工写失败回滚�
  const content=await f.market.get({ownerId:f.actor.ownerId,kind:'human'},{contentId:fixed!.contentId}),configuration=readMarketBusinessConfigurationResource(content,'configuration').configuration
  assert.equal((configuration.definitions.find(d=>d.kind==='object-type')!.definition as any).fields.some((field:any)=>field.name==='priority'),false)
  const input=applyInput(selected);f.failRole()
+ const history=new TeamConfigurationRevisionService(pool),before=await history.current(f.actor,{scope:f.draft.scope})
  await assert.rejects(f.setup.apply(f.actor,input),/模拟员工写入失败/)
  assert.equal((await f.configuration.current(f.actor,{scope:f.draft.scope}))!.version,1)
  assert.equal((await f.roles.get(f.actor.ownerId,role.id))!.version,1)
  assert.equal((await f.setup.read(f.actor,{draftId:next.id}))!.state,'draft')
  assert.equal(await f.setup.receiptByRequest(f.actor,{requestId:input.requestId}),null)
- f.failRole(false);const saved=await f.setup.apply(f.actor,input)
+ assert.deepEqual(await history.current(f.actor,{scope:f.draft.scope}),before)
+ f.failRole(false)
+ const trigger='reject_setup_team_'+randomUUID().replaceAll('-','')
+ await pool.query(`create function ${trigger}() returns trigger language plpgsql as $$ begin if new.owner_id='${f.actor.ownerId}' and new.change->>'kind'='business-setup' then raise exception '模拟组合记账失败'; end if; return new; end $$;
+  create trigger ${trigger} before insert on teloa_team_configuration_revisions for each row execute function ${trigger}()`)
+ try{await assert.rejects(f.setup.apply(f.actor,input),/模拟组合记账失败/)}finally{await pool.query(`drop trigger ${trigger} on teloa_team_configuration_revisions; drop function ${trigger}()`)}
+ assert.equal((await f.configuration.current(f.actor,{scope:f.draft.scope}))!.version,1);assert.equal((await f.roles.get(f.actor.ownerId,role.id))!.version,1)
+ assert.deepEqual(await history.current(f.actor,{scope:f.draft.scope}),before);assert.equal(await f.setup.receiptByRequest(f.actor,{requestId:input.requestId}),null)
+ const saved=await f.setup.apply(f.actor,input)
  assert.equal(saved.configuration.version,2);assert.equal((await f.roles.get(f.actor.ownerId,role.id))!.version,2)
  assert.deepEqual(await f.setup.apply(f.actor,input),saved)
+ const current=await history.current(f.actor,{scope:f.draft.scope})
+ assert.equal(current.matchesCurrent,true);assert.equal(current.revision?.version,before.revision!.version+1)
+ assert.equal(current.revision?.change.kind,'business-setup');assert.equal(current.revision?.change.requestId,input.requestId)
+ const snapshot=current.revision!.snapshot;assert.equal(snapshot.businessConfiguration?.version,2);assert.equal(snapshot.format,'teloa.team-configuration/v2')
+ if(snapshot.format==='teloa.team-configuration/v2')assert.equal(snapshot.employees.find(item=>item.roleId===role.id)?.definition.duty,'核对并负责上线检查')
 })
 test('无有效变更的采用在首写前拒绝并给同请求同revision预览；全拒绝与仅新增资源分开',async()=>{
  const f=await fixture(false),first=await f.setup.preview(f.actor,{draftId:f.draft.id,expectedRevision:f.plan.revision,rejected:[]})

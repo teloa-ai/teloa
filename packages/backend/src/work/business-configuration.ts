@@ -3,7 +3,7 @@ import {WorkError,taskInput,isBusinessScopeKey,readBusinessConfigurationManifest
 import {BusinessConfigurationStore,businessConfigurationHash,type BusinessConfigurationCurrent} from './business-configuration-store.ts'
 import {lockBusinessConfigurationRequests,type BusinessConfigurationActor,type BusinessConfigurationDraftService} from './business-configuration-drafts.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
-import {beginTeamConfigurationChange,finishTeamConfigurationChange} from './team-configuration-revisions.ts'
+import {beginTeamConfigurationChange,finishTeamConfigurationChange,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {businessConfigurationDependencyHash,verifiesBusinessConfigurationPreviewReceipt} from './business-configuration-preview-receipt.ts'
 import {prepareBusinessConfigurationDefinition,insertBusinessDefinitionVersion} from './business-definition-write.ts'
 import type {BusinessDefinitionSourceReader} from './business-definition-source.ts'
@@ -111,7 +111,7 @@ export class BusinessConfigurationService{
   return this.transaction(db=>this.applyInTransaction(db,actor,input,signal),signal)
  }
  /** 供业务方案在同一事务中采用配置与员工职责，校验与独立入口相同。 */
- async applyInTransaction(db:PoolClient,actor:BusinessConfigurationActor,input:unknown,signal?:AbortSignal):Promise<BusinessConfigurationResult>{
+ async applyInTransaction(db:PoolClient,actor:BusinessConfigurationActor,input:unknown,signal?:AbortSignal,outer?:TeamConfigurationChangeSet):Promise<BusinessConfigurationResult>{
   authorize(actor);const row=taskInput(input,['requestId','draftId','expectedRevision','expectedBaseVersion','previewReceipt'])
   if(!uuid(row.requestId)||!uuid(row.draftId)||!Number.isSafeInteger(row.expectedRevision)||Number(row.expectedRevision)<1||!Number.isSafeInteger(row.expectedBaseVersion)||Number(row.expectedBaseVersion)<0||typeof row.previewReceipt!=='string'||!row.previewReceipt||row.previewReceipt.length>2048)throw invalid()
   const requestId=row.requestId.toLowerCase(),draftId=row.draftId.toLowerCase(),specHash=businessConfigurationHash({kind:'apply',...row,requestId,draftId})
@@ -119,8 +119,8 @@ export class BusinessConfigurationService{
    const prior=await this.readReceipt(db,actor,requestId,specHash);if(prior)return prior
    const initial=(await db.query('select scope_id from teloa_business_configuration_drafts where owner_id=$1 and id=$2',[actor.ownerId,draftId])).rows[0]
    if(!initial)throw forbidden()
+   const configurationChange=await beginTeamConfigurationChange(db,actor.ownerId,[initial.scope_id],outer)
    await lockBusinessConfiguration(db,actor.ownerId,initial.scope_id);cancelled(signal)
-   const configurationChange=await beginTeamConfigurationChange(db,actor.ownerId,[initial.scope_id])
    await db.query('select id from teloa_business_configuration_drafts where owner_id=$1 and id=$2 for update',[actor.ownerId,draftId])
    const draft=await this.dependencies.drafts.draftInTransaction(db,actor,draftId)
    if(draft.scope!==initial.scope_id)throw corrupt()

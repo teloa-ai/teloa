@@ -27,6 +27,7 @@ import {isEmployeeKnowledgeContent,isEmployeeKnowledgeRevision} from '@teloa/con
 import {createEmployeeKnowledgeHandler} from '../../harness-dsh/src/employee-knowledge.ts'
 import {createEmployeeKnowledgeApi} from '../../client/ui-workbench/src/client/employee-knowledge-api.ts'
 import {resolveRuntimeEmployeeKnowledge} from '../src/capabilities/employee-knowledge.ts'
+import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 
 let container:StartedPostgreSqlContainer,pool:PoolType
 before(async()=>{
@@ -424,7 +425,7 @@ const detachTables={'old-source':'teloa_industry_data_source_instances','old-too
 async function applyFixture(db:PoolType=pool){
  const owner=randomUUID(),market=new MarketContentStore(db,identity),roleService=new RoleService(db,identity)
  // 岗位服务依赖加载服务，加载服务的重放端口又依赖岗位服务：端口延迟取值，两者才能互指。
- const loads:IndustryLoadService=new IndustryLoadService(db,identity,createIndustryLoadSource(market),new PlanService(db,identity),{applyTemplateInTransaction:async(client,ownerId,input)=>industryRoles.applyTemplateInTransaction(client,ownerId,input)})
+ const loads:IndustryLoadService=new IndustryLoadService(db,identity,createIndustryLoadSource(market),new PlanService(db,identity),{applyTemplateInTransaction:async(client,ownerId,input,outer)=>industryRoles.applyTemplateInTransaction(client,ownerId,input,outer)})
  const industryRoles:IndustryRoleService=new IndustryRoleService(db,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('本夹具没有知识依赖')}},roleService)
  const baseline=await applyContent(owner,market,'1.0.0'),candidate=await applyContent(owner,market,'1.1.0')
  const load=await loads.create(owner,{requestId:randomUUID(),contentId:baseline.id,contentHash:baseline.hash,target:{kind:'new',spaceId:randomUUID(),name:'应用空间'}})
@@ -487,7 +488,9 @@ test('岗位选 use-template 时按候选模板重放定义并覆盖本地修改
  const f=await applyFixture()
  const edited=await f.roleService.edit(f.owner,{roleId:f.role.id,expectedVersion:f.role.version,expectedProfile:{name:f.role.name,...(f.role.avatarKey?{avatarKey:f.role.avatarKey}:{})},fields:roleFields(f.role,{name:'本地改名',duty:'本地职责'})})
  assert.equal(edited.version,2)
+ const history=new TeamConfigurationRevisionService(pool),actor={ownerId:f.owner,scopeIds:[f.load.scope]},before=await history.current(actor,{scope:f.load.scope})
  await f.loads.upgrade(f.owner,applyCommand(f,{choices:applyChoices({roles:{[instanceOf(f.load,'analyst')]:'use-template'}})}))
+ const after=await history.current(actor,{scope:f.load.scope});assert.equal(after.matchesCurrent,true);assert.equal(after.revision?.version,before.revision!.version+1);assert.equal(after.revision?.change.kind,'package-upgrade')
  const replayed=(await f.roleService.list(f.owner,{})).find(row=>row.id===f.role.id)!
  assert.equal(replayed.version,3)
  assert.equal(replayed.name,'分析岗')

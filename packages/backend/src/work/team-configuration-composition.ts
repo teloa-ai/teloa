@@ -6,11 +6,12 @@ import {readIndustrySkillUsageInstallation,readStoredSkillInstallation} from '..
 export const teamConfigurationHash=(value:unknown)=>createHash('sha256').update(industryUpdateCanonical(value)).digest('hex')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队资源组合与实际采用记录不一致。')
 
-/** 组合元数据来自同一 MVCC 快照；不读取正文、密钥、成员、执行进度或启停状态。 */
+/** 配置来自同一 MVCC 快照；员工定义是采用意图，不包含当前授权、凭据、项目成员或启停。 */
 export async function readTeamConfigurationCompositionInTransaction(db:PoolClient,owner:string,scope:string):Promise<TeamConfigurationComposition>{
  const tables=(await db.query(`select to_regclass('teloa_industry_loads') is not null packages,
   to_regclass('teloa_skill_install_usages') is not null skills,
-  to_regclass('teloa_business_configuration_heads') is not null configuration`)).rows[0]
+  to_regclass('teloa_business_configuration_heads') is not null configuration,
+  to_regclass('teloa_roles') is not null employees`)).rows[0]
  const row=(await db.query(`select
   ${tables.packages?`coalesce((select jsonb_agg(jsonb_build_object(
    'loadId',l.id,'contentId',l.content_id,'contentHash',l.content_hash,'templateId',l.template_id,'templateVersion',l.template_version,'mappingHash',l.mapping_hash,
@@ -21,7 +22,9 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
    left join teloa_skill_installations s on s.owner_id=u.owner_id and s.id=u.installation_id
    where l.owner_id=$1 and l.scope=$2 and l.status='active'),'[]'::jsonb)`:`'[]'::jsonb`} skills,
   ${tables.configuration?`(select jsonb_build_object('version',h.version,'hash',v.hash,'manifest',v.manifest) from teloa_business_configuration_heads h
-   left join teloa_business_configuration_versions v using(owner_id,scope_id,version) where h.owner_id=$1 and h.scope_id=$2)`:`null::jsonb`} configuration
+   left join teloa_business_configuration_versions v using(owner_id,scope_id,version) where h.owner_id=$1 and h.scope_id=$2)`:`null::jsonb`} configuration,
+  ${tables.employees?`coalesce((select jsonb_agg(jsonb_build_object('roleId',r.id,'definition',r.definition)) from teloa_roles r
+   where r.owner_id=$1 and r.definition->>'kind'='employee' and r.definition->'scopes' ? $2),'[]'::jsonb)`:`'[]'::jsonb`} employees
    where $1::text is not null and $2::text is not null`,[owner,scope])).rows[0]
  try{
   const skills=row.skills.map((entry:Record<string,any>)=>{
@@ -34,6 +37,6 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
   })
   const configuration=row.configuration
   if(configuration&&(configuration.manifest?.scope!==scope||teamConfigurationHash(configuration.manifest)!==configuration.hash))throw corrupt()
-  return readTeamConfigurationComposition({format:'teloa.team-configuration/v1',packages:row.packages,skills,businessConfiguration:configuration?{version:configuration.version,hash:configuration.hash}:null})
+  return readTeamConfigurationComposition({...(tables.employees?{format:'teloa.team-configuration/v2',employees:row.employees}:{format:'teloa.team-configuration/v1'}),packages:row.packages,skills,businessConfiguration:configuration?{version:configuration.version,hash:configuration.hash}:null})
  }catch{throw corrupt()}
 }

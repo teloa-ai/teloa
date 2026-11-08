@@ -62,12 +62,12 @@ export async function previewIndustryRoleSkillUpgrade(db:PoolClient,owner:string
 }
 
 /** 复用员工状态与配置写口。改动后保持暂停，必需依赖就绪后按正式启用流程恢复。 */
-export async function applyIndustryRoleSkillUpgrade(db:PoolClient,owner:string,change:IndustrySkillUpgradeRoleChange,roles:Pick<RoleService,'editInTransaction'>,lifecycle:Pick<RoleLifecycleService,'changeInTransaction'>){
+export async function applyIndustryRoleSkillUpgrade(db:PoolClient,owner:string,change:IndustrySkillUpgradeRoleChange,roles:Pick<RoleService,'editInTransaction'>,lifecycle:Pick<RoleLifecycleService,'changeInTransaction'>,outer:import('./team-configuration-revisions.ts').TeamConfigurationChangeSet){
  const row=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for update',[owner,change.roleId])).rows[0]
  if(!row)throw corrupt()
  let current=readStoredRole(row)
  if(current.version!==change.roleVersion||current.state!==change.state||JSON.stringify(current.skills)!==JSON.stringify(change.before))throw new WorkError('teloa/version-conflict','员工技能绑定已变化，请重新核对升级。')
  if(current.state==='active')current=(await lifecycle.changeInTransaction(db,owner,{roleId:current.id,expectedVersion:current.version,action:'pause',reason:'业务包升级调整技能绑定，请核对就绪状态后重新启用。'})).role
  const {id,ownerId:_owner,state:_state,version,createdAt:_created,updatedAt:_updated,...fields}=current
- await roles.editInTransaction(db,owner,{roleId:id,expectedVersion:version,expectedProfile:{name:current.name,...(current.avatarKey?{avatarKey:current.avatarKey}:{})},fields:{...fields,skills:change.after}})
+ await roles.editInTransaction(db,owner,{roleId:id,expectedVersion:version,expectedProfile:{name:current.name,...(current.avatarKey?{avatarKey:current.avatarKey}:{})},fields:{...fields,skills:change.after}},outer)
 }

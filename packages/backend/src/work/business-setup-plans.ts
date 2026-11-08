@@ -8,6 +8,7 @@ import {lockBusinessConfigurationRequests,type BusinessConfigurationActor,type B
 import type {BusinessConfigurationService} from './business-configuration.ts'
 import type {BusinessConfigurationPreviewService} from './business-configuration-preview.ts'
 import {readStoredRole,type RoleService} from './roles.ts'
+import {beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationEmployeeScopes} from './team-configuration-revisions.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import type {IndustryRoleService} from './industry-roles.ts'
 import type {IndustryPlanService} from './industry-plans.ts'
@@ -285,7 +286,9 @@ export class BusinessSetupPlanService{
    const selection=businessSetupSelectionState(body.plan,preview)
    // 到此只有读锁与校验；配置、员工、方案及请求回执的首次写入均在此分支之后。
    if(selection==='empty'||selection==='rejected')throw new WorkError('teloa/conflict',selection==='empty'?'当前方案没有可采用的变更，草案仍保留。':'所有变更均已拒绝，无需采用。',{reason:'setup-no-effective-changes',requestId,noWrites:true,preview})
-   const configuration=await this.ports.configuration.applyInTransaction(db,actor,{requestId:businessSetupRequestId(requestId,'configuration'),draftId,expectedRevision:preview.configurationRevision,expectedBaseVersion:preview.baseVersion,previewReceipt:preview.configurationReceipt})
+   const changedRoles=body.plan.roleEdits.filter(edit=>!body.plan.rejected.includes('role:'+edit.roleId)).map(edit=>edit.roleId)
+   const configurationChange=await beginTeamConfigurationChange(db,actor.ownerId,[body.plan.scope,...await teamConfigurationEmployeeScopes(db,actor.ownerId,changedRoles)])
+   const configuration=await this.ports.configuration.applyInTransaction(db,actor,{requestId:businessSetupRequestId(requestId,'configuration'),draftId,expectedRevision:preview.configurationRevision,expectedBaseVersion:preview.baseVersion,previewReceipt:preview.configurationReceipt},undefined,configurationChange)
    if(body.restoration){
     const source=await new BusinessConfigurationStore(this.pool).versionInTransaction(db,actor.ownerId,body.plan.scope,body.restoration.sourceVersion)
     if(!source||source.hash!==body.restoration.sourceHash||businessConfigurationHash(businessSetupRestoreCandidate(source))!==body.restoration.candidateHash)throw fail('固定恢复来源已变化。','teloa/source-unavailable')
@@ -298,11 +301,13 @@ export class BusinessSetupPlanService{
     if(body.plan.rejected.includes('role:'+edit.roleId))continue
     const row=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for update',[actor.ownerId,edit.roleId])).rows[0],role=readStoredRole(row)
     const {id:_,ownerId:__,version:___,state:____,createdAt:_____,updatedAt:______,...fields}=role
-    const saved=await this.ports.roles.editInTransaction(db,actor.ownerId,{roleId:role.id,expectedVersion:edit.expectedVersion,expectedProfile:{name:role.name,...(role.avatarKey?{avatarKey:role.avatarKey}:{})},fields:{...fields,duty:edit.duty,responsibility:edit.responsibility}});roleIds.push(saved.id)
+    const saved=await this.ports.roles.editInTransaction(db,actor.ownerId,{roleId:role.id,expectedVersion:edit.expectedVersion,expectedProfile:{name:role.name,...(role.avatarKey?{avatarKey:role.avatarKey}:{})},fields:{...fields,duty:edit.duty,responsibility:edit.responsibility}},configurationChange);roleIds.push(saved.id)
    }
    const adoption:BusinessSetupAdoption={requestId,configuration,roleIds,contentId:body.plan.contentId,contentHash:body.plan.contentHash,steps:body.plan.resources.map(r=>({id:r.id,kind:r.kind,title:r.title,state:r.kind==='business-configuration'?'done':'pending'}))}
    body.plan={...body.plan,state:'applied',adoption,updatedAt:this.identity.now()};delete body.preview
-   await this.put(db,actor.ownerId,body);await this.receipt(db,actor.ownerId,requestId,'apply',specHash,adoption);return adoption
+   await this.put(db,actor.ownerId,body);await this.receipt(db,actor.ownerId,requestId,'apply',specHash,adoption)
+   await finishTeamConfigurationChange(db,configurationChange,{kind:'business-setup',requestId},body.plan.updatedAt)
+   return adoption
   })
  }
  async receiptByRequest(actor:BusinessConfigurationActor,input:unknown):Promise<BusinessSetupAdoption|null>{const r=taskInput(input,['requestId']),requestId=id(r.requestId);return this.transaction(actor.ownerId,async db=>{const row=(await db.query("select result from teloa_business_setup_requests where owner_id=$1 and request_id=$2 and kind='apply'",[actor.ownerId,requestId])).rows[0];if(!row)return null;const adoption=row.result as BusinessSetupAdoption;if(!actor.scopeIds.includes(adoption.configuration.scope))throw fail('当前本人不能读取此业务。','teloa/forbidden');return adoption})}

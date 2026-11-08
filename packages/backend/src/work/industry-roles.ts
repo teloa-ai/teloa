@@ -7,6 +7,7 @@ import type {IndustryRoleSnapshot,IndustryRoleSource} from './industry-role-sour
 import type {RoleService} from './roles.ts'
 import type {RoleLifecycleService} from './role-lifecycle.ts'
 import {applyIndustryRoleSkillUpgrade} from './industry-role-skill-upgrade.ts'
+import {beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {industryReferenceId} from '../capabilities/industry-reference-catalog.ts'
 import type {CatalogRoleContentHash} from '../market/official-catalog.ts'
 
@@ -48,7 +49,7 @@ export async function initializeIndustryRoles(pool:Pool):Promise<void>{await poo
  `)}
 
 export class IndustryRoleService{
- async applySkillBindingsInTransaction(db:PoolClient,owner:string,change:import('@teloa/contract').IndustrySkillUpgradeRoleChange,lifecycle:Pick<RoleLifecycleService,'changeInTransaction'>){return applyIndustryRoleSkillUpgrade(db,owner,change,this.roles,lifecycle)}
+ async applySkillBindingsInTransaction(db:PoolClient,owner:string,change:import('@teloa/contract').IndustrySkillUpgradeRoleChange,lifecycle:Pick<RoleLifecycleService,'changeInTransaction'>,outer:TeamConfigurationChangeSet){return applyIndustryRoleSkillUpgrade(db,owner,change,this.roles,lifecycle,outer)}
  private readonly pool:Pool;private readonly identity:{id:()=>string;now:()=>string};private readonly loads:Pick<IndustryLoadService,'get'|'storedItemStatus'>;private readonly roleSource:Pick<IndustryRoleSource,'read'|'readTemplate'>;private readonly knowledge:Pick<IndustryKnowledgeService,'get'>;private readonly roles:Pick<RoleService,'create'|'createOrExisting'|'findByRequest'|'editInTransaction'>
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},loads:Pick<IndustryLoadService,'get'|'storedItemStatus'>,roleSource:Pick<IndustryRoleSource,'read'|'readTemplate'>,knowledge:Pick<IndustryKnowledgeService,'get'>,roles:Pick<RoleService,'create'|'createOrExisting'|'findByRequest'|'editInTransaction'>){this.pool=pool;this.identity=identity;this.loads=loads;this.roleSource=roleSource;this.knowledge=knowledge;this.roles=roles}
  private read(row:Record<string,unknown>):Stored{try{const definition=roleDefinition(row.definition),knowledge=row.knowledge as IndustryRoleKnowledge[],omittedKnowledge=row.omitted_knowledge as IndustryRoleOmittedKnowledge[],declarations=readIndustryRoleDeclarations(row.declarations),base={id:row.id as string,ownerId:row.owner_id as string,loadId:row.load_id as string,itemInstanceId:row.item_instance_id as string,downstreamRequestId:row.downstream_request_id as string,definitionHash:row.definition_hash as string,knowledge,omittedKnowledge,declarations};if(!uuid(base.id)||!base.ownerId||!uuid(base.loadId)||!uuid(base.itemInstanceId)||!uuid(base.downstreamRequestId)||typeof row.item_local_id!=='string'||typeof row.scope!=='string'||base.definitionHash!==hash(definition)||!Array.isArray(knowledge)||knowledge.some(item=>!isRecord(item)||!uuid(item.itemInstanceId)||!uuid(item.instanceId)||!uuid(item.resourceId)||!Number.isInteger(item.resourceVersion)||(item.resourceVersion as number)<1)||!Array.isArray(omittedKnowledge)||omittedKnowledge.some(item=>!isRecord(item)||!uuid(item.itemInstanceId)||!['not-instantiated','pending','failed','withdrawn','skipped'].includes(item.reason))||row.mapping_digest!==mappingHash(base)||!['prepared','needs-recovery','failed'].includes(String(row.phase))||!Number.isInteger(row.revision)||(row.revision as number)<1||(row.role_id!==null&&!uuid(row.role_id))||(row.phase==='failed'?(typeof row.failure_code!=='string'||typeof row.failure_message!=='string'):(row.failure_code!==null||row.failure_message!==null)))throw Error();return {...base,itemLocalId:row.item_local_id,scope:row.scope,definition,roleId:row.role_id as string|null,mappingDigest:row.mapping_digest as string,phase:row.phase as Stored['phase'],revision:row.revision as number,failureCode:row.failure_code as string|null,failureMessage:row.failure_message as string|null,createdAt:stamp(row.created_at),updatedAt:stamp(row.updated_at)}}catch{throw corrupt()}}
@@ -92,13 +93,14 @@ export class IndustryRoleService{
   * 此处故意不做乐观并发控制：调用方已持有旧加载的行锁，本方法再 `for update` 锁住岗位行后才读版本，
   * 两次读都在同一把锁内，因此不需要也不接受调用方传入 `expectedVersion`。
   */
- async applyTemplateInTransaction(db:PoolClient,owner:string,input:unknown):Promise<DigitalRole>{
+ async applyTemplateInTransaction(db:PoolClient,owner:string,input:unknown,outer?:TeamConfigurationChangeSet):Promise<DigitalRole>{
   own(owner);const data=exact(input,['loadId','itemInstanceId','contentId','contentHash','itemLocalId','itemVersion'])
   if(!uuid(data.loadId)||!uuid(data.itemInstanceId)||!uuid(data.contentId)||typeof data.contentHash!=='string'||typeof data.itemLocalId!=='string'||typeof data.itemVersion!=='string')throw invalid()
   const row=(await db.query('select * from teloa_industry_role_instances where owner_id=$1 and load_id=$2 and item_instance_id=$3',[owner,data.loadId.toLowerCase(),data.itemInstanceId.toLowerCase()])).rows[0]
   if(!row)throw new WorkError('teloa/conflict','员工尚未实例化，不能按模板重放定义。')
   const value=this.read(row)
   if(!value.roleId)throw new WorkError('teloa/conflict','员工尚未建立，不能按模板重放定义。')
+  const configurationChange=await beginTeamConfigurationChange(db,owner,[value.scope,...await teamConfigurationEmployeeScopes(db,owner,[value.roleId])],outer)
   // 模板读取复用本事务的连接：升级持有写事务，另取一条池连接在上限为 1 的部署上会自锁。
   const template=await this.roleSource.readTemplate(owner,{contentId:data.contentId,contentHash:data.contentHash,itemLocalId:data.itemLocalId,itemVersion:data.itemVersion},db)
   const current=(await db.query('select version,definition from teloa_roles where id=$1 and owner_id=$2 for update',[value.roleId,owner])).rows[0]
@@ -110,7 +112,7 @@ export class IndustryRoleService{
   const runtimeConfig={...templateRuntime,...(chosen?.model?{model:chosen.model}:{}),...(chosen?.fallbackModel?{fallbackModel:chosen.fallbackModel}:{})}
   const fields=roleDefinition({...templateRest,...(Object.keys(runtimeConfig).length?{runtimeConfig}:{}),scopes:[value.scope],skills:[],knowledge:value.knowledge.map(item=>item.resourceId)})
   const currentDefinition=roleDefinition(current.definition)
-  const role=await this.roles.editInTransaction(db,owner,{roleId:value.roleId,expectedVersion:Number(current.version),expectedProfile:{name:currentDefinition.name,...(currentDefinition.avatarKey?{avatarKey:currentDefinition.avatarKey}:{})},fields})
+  const role=await this.roles.editInTransaction(db,owner,{roleId:value.roleId,expectedVersion:Number(current.version),expectedProfile:{name:currentDefinition.name,...(currentDefinition.avatarKey?{avatarKey:currentDefinition.avatarKey}:{})},fields},outer??configurationChange)
   // 复审 M-b：升级候选模板带模型指定时同样给出可见提示——补记 model/skipped 声明并同步映射摘要与创建回执里的摘要（不动创建定义与下游请求身份）。
   if(template.ignoredModelSelection&&!value.declarations.some(row=>row.kind==='model')){
    const declarations=[...value.declarations,{kind:'model' as const,itemInstanceId:value.itemInstanceId,status:'skipped' as const}]
@@ -119,6 +121,7 @@ export class IndustryRoleService{
    if(updated.rowCount!==1)throw corrupt()
    await db.query("update teloa_industry_role_requests set request_spec=jsonb_set(request_spec,'{mappingDigest}',to_jsonb($3::text)) where owner_id=$1 and instance_id=$2",[owner,value.id,mappingDigest])
   }
+  await finishTeamConfigurationChange(db,configurationChange,{kind:'employee-edit',requestId:this.identity.id()},this.identity.now())
   return role
  }
  async get(owner:string,input:unknown){own(owner);const data=exact(input,['instanceId']);if(!uuid(data.instanceId))throw invalid();return this.project(await this.row(owner,data.instanceId))}

@@ -9,6 +9,7 @@ import {resolveEmployeeKnowledgeReferences} from '../capabilities/employee-knowl
 import {assertRoleDelegationsInactive,roleWorkOutstanding} from './role-delegations.ts'
 import {invalidateRoleWorkEligibility} from './twin-execution-consents.ts'
 import {initializeRoleConfigurationRevisions,recordRoleConfigurationRevision,compatibleRoleConfiguration} from './role-configuration-revisions.ts'
+import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 
 export async function initializeRoles(pool:Pool):Promise<void>{
  await pool.query(`create table if not exists teloa_roles (
@@ -22,7 +23,7 @@ export async function initializeRoles(pool:Pool):Promise<void>{
   role_id uuid not null references teloa_roles(id),base_version integer not null check(base_version>0),
   request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),
   result jsonb not null check(jsonb_typeof(result)='object'),primary key(role_id,base_version)
- )`);await initializeRoleConfigurationRevisions(pool)
+ )`);await initializeRoleConfigurationRevisions(pool);await initializeTeamConfigurationRevisions(pool)
 }
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 function ownerId(value:string){if(typeof value!=='string'||!value.trim()||value.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。');return value}
@@ -147,6 +148,7 @@ export class RoleService{
     const role=readStoredRole(existing);await this.beforeCommit?.(role);await client.query('commit');return {role,existing:true}
    }
    const definition=roleWriteDefinition(row.fields),now=this.identity.now()
+   const configurationChange=await beginTeamConfigurationChange(client,owner,definition.kind==='employee'?definition.scopes:[])
    // 资料范围先核对本人资源存在：写出引用不到资料的岗位会让之后每次任务准备都固定失败。
    await assertRoleKnowledgeReferences(client,owner,definition.knowledge)
    await this.assertModels(undefined,definition.runtimeConfig)
@@ -157,6 +159,7 @@ export class RoleService{
    const role=readStoredRole(result.rows[0])
    // 接线失败一律回滚整笔岗位创建：不能留下一位没有每日小结的在岗员工。
    if(this.autoDream)await ensureAutoDreamPlan(client,this.autoDream,owner,role)
+   await finishTeamConfigurationChange(client,configurationChange,{kind:'employee-create',requestId:row.requestId},now)
    await this.beforeCommit?.(role);admission?.assertCurrent();await client.query('commit');return {role,existing:false}
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
@@ -168,9 +171,11 @@ export class RoleService{
   const client=await this.pool.connect()
   try{
    await client.query('begin')
+   const configurationChange=await beginTeamConfigurationChange(client,owner,await teamConfigurationEmployeeScopes(client,owner,[row.roleId]))
    const stored=(await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for update',[row.roleId,owner])).rows[0]
    if(!stored)throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
    const role=readStoredRole(stored)
+   await assertTeamConfigurationChangeScopes(client,owner,role.kind==='employee'?role.scopes:[],configurationChange)
    if(role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已被修改，请读取新版本后复核。')
    if(role.state==='retired')throw new WorkError('teloa/conflict','已退役员工不能修改。')
    const admission=await workAccess.authorize({kind:'capability',capability:'people',ownerId:owner,sessionId:null,objectId:role.id,operation:'edit'})
@@ -180,7 +185,9 @@ export class RoleService{
    if(!isDeepStrictEqual(current,expected))throw new WorkError('teloa/version-conflict','员工资料已被修改，请刷新后再保存。')
    const {name:_name,avatarKey:_avatar,...definition}=roleDefinition(stored.definition)
    const updated=await client.query('update teloa_roles set definition=$3,updated_at=$4 where id=$1 and owner_id=$2 returning *',[role.id,owner,JSON.stringify({...definition,...profile}),this.identity.now()])
-   const saved=readStoredRole(updated.rows[0]);await this.beforeCommit?.(saved);admission.assertCurrent();await client.query('commit');return saved
+   const saved=readStoredRole(updated.rows[0])
+   await finishTeamConfigurationChange(client,configurationChange,{kind:'employee-profile',requestId:this.identity.id()},saved.updatedAt)
+   await this.beforeCommit?.(saved);admission.assertCurrent();await client.query('commit');return saved
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
  async edit(owner:string,input:unknown):Promise<DigitalRole>{
@@ -196,8 +203,10 @@ export class RoleService{
   * 与 `edit` 同一判定、同一编辑回执，只是事务由调用方提供：
   * 行业模板升级按 `use-template` 重放模板字段时，岗位改动必须与继任加载同生共死。
   */
- async editInTransaction(client:PoolClient,owner:string,input:unknown):Promise<DigitalRole>{
+ async editInTransaction(client:PoolClient,owner:string,input:unknown,outer?:TeamConfigurationChangeSet):Promise<DigitalRole>{
   const {row,definition,expectedProfile}=editInput(owner,input)
+  const scopes=[...await teamConfigurationEmployeeScopes(client,owner,[row.roleId as string]),...(definition.kind==='employee'?definition.scopes:[])]
+  const configurationChange=await beginTeamConfigurationChange(client,owner,scopes,outer)
   const result=await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for update',[row.roleId,owner])
   if(!result.rows[0])throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
   const role=readStoredRole(result.rows[0])
@@ -214,6 +223,7 @@ export class RoleService{
    }catch{throw new WorkError('teloa/storage-corrupt','员工编辑回执损坏，已停止返回结果，请核对记录。')}
   }
   if(role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已被修改，请读取新版本后复核。')
+  await assertTeamConfigurationChangeScopes(client,owner,role.kind==='employee'?role.scopes:[],outer??configurationChange)
   if(role.state==='retired'||role.kind!==definition.kind)throw new WorkError('teloa/conflict','已退役员工不能修改，员工身份类型不能变更。')
   const compatible=compatibleRoleConfiguration(role,definition)
   // 默认个人身份保持 active；停用执行委托与运行收口后才可改分身定义。
@@ -241,6 +251,7 @@ export class RoleService{
   // 普通配置修订保留原授权回执；旧运行通过不可变修订链核验原配置。
   // 授权边界变化仍按新岗位版本续签群授权并立即使旧运行许可失效。
   if(!compatible)await renewRoleGrants(client,owner,value,now)
+  await finishTeamConfigurationChange(client,configurationChange,{kind:'employee-edit',requestId:this.identity.id()},now)
   await this.beforeCommit?.(value)
   if(!compatible)invalidateRoleWorkEligibility(owner,role.id)
   admission.assertCurrent()

@@ -1,5 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,isBusinessScopeKey,taskInput,readTeamConfigurationRevision,readTeamConfigurationChange,teamConfigurationSummary,type TeamConfigurationComposition,type TeamConfigurationChange,type TeamConfigurationRevision,type TeamConfigurationHistory} from '@teloa/contract'
+import {WorkError,isBusinessScopeKey,taskInput,roleDefinition,readTeamConfigurationRevision,readTeamConfigurationChange,teamConfigurationSummary,type TeamConfigurationComposition,type TeamConfigurationChange,type TeamConfigurationRevision,type TeamConfigurationHistory} from '@teloa/contract'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
 
@@ -7,7 +7,9 @@ const corrupt=()=>new WorkError('teloa/storage-corrupt','团队资源组合修�
 const conflict=()=>new WorkError('teloa/version-conflict','团队资源组合在本次变更期间发生变化。')
 const positive=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>0&&Number(v)<=2147483647
 export type TeamConfigurationActor={ownerId:string;scopeIds:readonly string[]}
-type ChangeStart={owner:string;scope:string;head:TeamConfigurationRevision|null;snapshot:TeamConfigurationComposition}
+type ChangeStart={db:PoolClient;owner:string;scope:string;head:TeamConfigurationRevision|null;snapshot:TeamConfigurationComposition}
+/** 仅在同一事务中传递；嵌套写口复用外层范围，不追加中间状态。 */
+export type TeamConfigurationChangeSet=readonly ChangeStart[]
 function authorize(actor:TeamConfigurationActor,scope:unknown):asserts scope is string{
  if(!actor||typeof actor.ownerId!=='string'||!actor.ownerId.trim()||actor.ownerId.length>128||!Array.isArray(actor.scopeIds)||!isBusinessScopeKey(scope)||!actor.scopeIds.includes(scope))throw new WorkError('teloa/forbidden','只能读取获准业务的资源组合修订。')
 }
@@ -72,13 +74,35 @@ async function append(db:PoolClient,start:Pick<ChangeStart,'owner'|'scope'|'head
 }
 
 /** 必须先于加载、安装或采用行锁调用。完整运行初始化装入此表，独立适配器夹具可不提供团队存储。 */
-export async function beginTeamConfigurationChange(db:PoolClient,owner:string,scopes:readonly string[]):Promise<ChangeStart[]>{
+export async function beginTeamConfigurationChange(db:PoolClient,owner:string,scopes:readonly string[],outer?:TeamConfigurationChangeSet):Promise<ChangeStart[]>{
  if(!scopes.length||!(await db.query("select to_regclass('teloa_team_configuration_revisions') present")).rows[0]?.present)return []
  if(typeof owner!=='string'||!owner.trim()||scopes.some(scope=>!isBusinessScopeKey(scope)))throw corrupt()
+ if(outer){await assertTeamConfigurationChangeScopes(db,owner,scopes,outer);return []}
  const unique=[...new Set(scopes)].sort(),starts:ChangeStart[]=[]
  for(const scope of unique)await lockBusinessConfiguration(db,owner,scope)
- for(const scope of unique)starts.push({owner,scope,head:await head(db,owner,scope),snapshot:await readTeamConfigurationCompositionInTransaction(db,owner,scope)})
+ for(const scope of unique)starts.push({db,owner,scope,head:await head(db,owner,scope),snapshot:await readTeamConfigurationCompositionInTransaction(db,owner,scope)})
  return starts
+}
+
+/** 范围发现先于行锁；拿到行锁后再次核对，范围竞态只能重试，不能晚取另一域的锁。 */
+export async function assertTeamConfigurationChangeScopes(db:PoolClient,owner:string,scopes:readonly string[],starts:TeamConfigurationChangeSet):Promise<void>{
+ if(!scopes.length)return
+ if(!starts.length&&!(await db.query("select to_regclass('teloa_team_configuration_revisions') present")).rows[0]?.present)return
+ if(scopes.some(scope=>!starts.some(start=>start.db===db&&start.owner===owner&&start.scope===scope)))throw new WorkError('teloa/version-conflict','员工所属业务范围已变化，请重新准备本次完整变更。')
+}
+
+export async function teamConfigurationEmployeeScopes(db:PoolClient,owner:string,roleIds:readonly string[]):Promise<string[]>{
+ if(!roleIds.length||!(await db.query("select to_regclass('teloa_roles') present")).rows[0]?.present)return []
+ const rows=(await db.query('select definition from teloa_roles where owner_id=$1 and id=any($2::uuid[])',[owner,[...new Set(roleIds)]])).rows
+ try{return [...new Set(rows.flatMap(row=>{const definition=roleDefinition(row.definition);return definition.kind==='employee'?definition.scopes:[]}))].sort()}catch{throw corrupt()}
+}
+
+/** 包继任项可能仍指向此前建立的员工，按真实实例引用找范围，不根据模板名称猜测。 */
+export async function teamConfigurationLoadEmployeeScopes(db:PoolClient,owner:string,loadId:string):Promise<string[]>{
+ if(!(await db.query("select to_regclass('teloa_industry_role_instances') present")).rows[0]?.present)return []
+ const rows=(await db.query(`select distinct r.role_id from teloa_industry_role_instances r join teloa_industry_load_items i
+  on r.item_instance_id=coalesce(i.carried_from,i.instance_id) where r.owner_id=$1 and i.load_id=$2 and r.role_id is not null`,[owner,loadId])).rows
+ return teamConfigurationEmployeeScopes(db,owner,rows.map(row=>row.role_id))
 }
 
 export async function beginTeamConfigurationChangeForLoads(db:PoolClient,owner:string,loadIds:readonly string[]):Promise<ChangeStart[]>{
@@ -92,11 +116,12 @@ export async function finishTeamConfigurationChange(db:PoolClient,starts:readonl
  readTeamConfigurationChange(change)
  const results:TeamConfigurationRevision[]=[]
  for(const start of starts){
+  if(start.db!==db)throw conflict()
   const current=await head(db,start.owner,start.scope)
   if(current?.hash!==start.head?.hash)throw conflict()
   const after=await readTeamConfigurationCompositionInTransaction(db,start.owner,start.scope)
   const beforeHash=teamConfigurationHash(start.snapshot),afterHash=teamConfigurationHash(after)
-  const hadConfiguration=start.snapshot.packages.length||start.snapshot.skills.length||start.snapshot.businessConfiguration!==null
+  const hadConfiguration=start.snapshot.packages.length||start.snapshot.skills.length||start.snapshot.businessConfiguration!==null||start.snapshot.format==='teloa.team-configuration/v2'&&start.snapshot.employees.length
   let previous=current
   if((current&&current.snapshotHash!==beforeHash)||(!current&&hadConfiguration))previous=await append(db,start,start.snapshot,{kind:'observed',requestId:null},now)
   if(afterHash!==beforeHash)previous=await append(db,{...start,head:previous},after,change,now)
