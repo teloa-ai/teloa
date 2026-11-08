@@ -1,0 +1,40 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readTeamPackageRestoration,materializeTeamPackageRestoration,type TeamPackageRestoration} from '../src/team-configuration-package-restore.ts'
+import {readTeamConfigurationComposition,type TeamConfigurationComposition} from '../src/team-configuration.ts'
+import {restoreApplicationAdoptionsFixture,restorePackageKnowledgeFixture,restoreSkillsFixture,restoreId as id} from './fixtures/team-configuration-restore.ts'
+import {restorePackagesFixture} from './fixtures/team-configuration-packages.ts'
+import {readTeamConfigurationRestorePreview} from '../src/team-configuration-restore.ts'
+
+function fixture(){
+ const original=restoreApplicationAdoptionsFixture(1,'add').target.snapshot;if(original.format!=='teloa.team-configuration/v7')throw Error()
+ const value=structuredClone(original),pack=value.packages[0]!,roles=['role','knowledge','skill','data-source','plan'] as const
+ pack.items.push(...roles.map((kind,i)=>({localId:kind,instanceId:id(110+i),kind,version:'1.0.0',required:true,skipped:false,carriedFrom:null})));pack.relations=[{kind:'role-connection',from:id(110),to:pack.items[0]!.instanceId}];pack.entrypoints=[id(112)]
+ const knowledge=restorePackageKnowledgeFixture(1).target.snapshot;if(!('knowledge'in knowledge))throw Error();value.knowledge={...knowledge.knowledge,packages:knowledge.knowledge.packages.map(p=>({...p,loadId:pack.loadId,itemInstanceId:id(111)}))}
+ value.skills=restoreSkillsFixture('SOC',1).target.snapshot.skills.map(s=>({...s,loadId:pack.loadId,itemInstanceId:id(112)}))
+ value.packageInstances=[{kind:'data-source',loadId:pack.loadId,itemInstanceId:id(113),instanceId:id(600),source:{loadId:pack.loadId,itemInstanceId:id(113),itemLocalId:'data-source',contentId:pack.contentId,contentHash:pack.contentHash,itemVersion:'1.0.0'},binding:null}]
+ value.plans=[{planId:id(700),fields:{title:'每日检查',goal:'核对记录',scope:'SOC',roleId:id(1),dataScope:'既有资料',delivery:'报告',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Shanghai'},notificationPolicy:null,groupId:null,completion:{kind:'manual'}},source:{kind:'market-content',contentId:pack.contentId,contentHash:pack.contentHash,resourceId:'plan',resourceVersion:'1.0.0'},work:null,packageSource:{loadId:pack.loadId,itemInstanceId:id(114),snapshotDigest:'f'.repeat(64)}}]
+ const target=readTeamConfigurationComposition(value) as Extract<TeamConfigurationComposition,{format:'teloa.team-configuration/v7'}>,current=readTeamConfigurationComposition({...target,packages:[],skills:[],knowledge:{resources:[],packages:[],employees:[]},applicationAdoptions:[],packageInstances:[]})
+ const plan:TeamPackageRestoration={removedLoadIds:[],restored:[{sourceLoadId:pack.loadId,loadId:id(900),mappingHash:'d'.repeat(64),items:pack.items.map((i,index)=>({sourceItemId:i.instanceId,itemInstanceId:id(1000+index),carriedFrom:['role','knowledge','data-source'].includes(i.kind)?i.instanceId:null})).sort((a,b)=>a.sourceItemId.localeCompare(b.sourceItemId))}],stateHash:'c'.repeat(64)}
+ return {current,target,plan}
+}
+test('包恢复只映射新的加载采用，员工、知识、应用、实例、计划和原始来源身份保持不变',()=>{
+ const {current,target,plan}=fixture(),before=structuredClone(target),restored=materializeTeamPackageRestoration(current,target,plan);if(restored.format!=='teloa.team-configuration/v7')throw Error()
+ assert.deepEqual(target,before);assert.equal(restored.packages[0]!.loadId,id(900));assert.notEqual(restored.packages[0]!.items[0]!.instanceId,target.packages[0]!.items[0]!.instanceId)
+ assert.deepEqual(restored.employees,target.employees);assert.deepEqual(restored.applications,target.applications);assert.deepEqual(restored.plans,target.plans);assert.deepEqual(restored.knowledge.resources,target.knowledge.resources)
+ assert.equal(restored.skills[0]!.installationId,target.skills[0]!.installationId);assert.equal(restored.skills[0]!.loadId,id(900));assert.equal(restored.knowledge.packages[0]!.resourceId,target.knowledge.packages[0]!.resourceId);assert.equal(restored.knowledge.packages[0]!.loadId,id(900))
+ assert.equal(restored.packageInstances[0]!.instanceId,target.packageInstances[0]!.instanceId);assert.deepEqual(restored.packageInstances[0]!.source,target.packageInstances[0]!.source);assert.equal(restored.packageInstances[0]!.loadId,id(900));assert.deepEqual(restored.applicationAdoptions[0]!.target,target.applicationAdoptions[0]!.target)
+ const mapped=plan.restored[0]!.items.find(i=>i.sourceItemId===id(110))!,skill=plan.restored[0]!.items.find(i=>i.sourceItemId===id(112))!;assert.equal(restored.packages[0]!.entrypoints[0],skill.itemInstanceId);assert.equal(restored.packages[0]!.relations[0]!.from,mapped.itemInstanceId)
+})
+test('恢复计划必须逐项闭合，不能复活历史加载、丢失条目、借用其他运行实例或夹带授权',()=>{
+ const {current,target,plan}=fixture();assert.deepEqual(readTeamPackageRestoration(plan,current,target),plan)
+ for(const mutate of [(p:any)=>p.restored[0].loadId=p.restored[0].sourceLoadId,(p:any)=>p.restored[0].items.pop(),(p:any)=>p.restored[0].items[0].carriedFrom=id(9999),(p:any)=>p.restored[0].items[0].itemInstanceId=p.restored[0].items[1].itemInstanceId,(p:any)=>p.restored[0].items[0].itemInstanceId=target.packages[0]!.items[0]!.instanceId,(p:any)=>p.removedLoadIds=[id(123)],(p:any)=>p.grant=true,(p:any)=>p.restored[0].credentials=[]]){const changed=structuredClone(plan);mutate(changed);assert.throws(()=>readTeamPackageRestoration(changed,current,target))}
+ const changed=structuredClone(target);changed.packages[0]!.templateVersion='9.0.0';assert.throws(()=>readTeamPackageRestoration(plan,target,changed),'同一加载身份不能被改造成另一个版本')
+})
+test('包布局准备不能冒充已支持完整恢复，预览必须保留阻塞且严格检查全部映射',()=>{
+ const f=restorePackagesFixture();assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
+ assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,blockers:[]}))
+ const altered=structuredClone(f.preview);altered.packageLayout!.restored[0]!.items[0]!.carriedFrom=id(9000);assert.throws(()=>readTeamConfigurationRestorePreview(altered))
+ const absent=structuredClone(f.preview);delete absent.packageLayout;assert.deepEqual(readTeamConfigurationRestorePreview(absent),absent)
+ assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,packageLayout:undefined}))
+})

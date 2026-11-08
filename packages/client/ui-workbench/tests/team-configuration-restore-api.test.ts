@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createTeamConfigurationRestoreApi} from '../src/client/team-configuration-restore-api.ts'
 import {restoreFixture,restoreBusinessFixture,restoreId} from '../../../contract/tests/fixtures/team-configuration-restore.ts'
 import type {TeamConfigurationRestoreConfirm} from '@teloa/contract'
+import {restorePackagesFixture} from '../../../contract/tests/fixtures/team-configuration-packages.ts'
 function journal(){let raw:string|null=null;return {read:()=>raw,write:(v:string)=>{raw=v},clear:()=>{raw=null}}}
 test('恢复原请求先持久保存，断线及提交后拒绝都保留；重建后只核对原请求',async()=>{
  for(const rejection of [Error('断线'),Object.assign(Error('连接已撤销'),{code:'teloa/forbidden',rejected:true})]){
@@ -35,4 +36,9 @@ test('业务配置准备报告参与摘要校验，数据不兼容不得发送�
  const changed={...f.preview,businessConfiguration:{...f.preview.businessConfiguration!,dataRevision:'5'}}
  await assert.rejects(createTeamConfigurationRestoreApi(async()=>changed,f.ownerId,journal()).preview('SOC',1),{code:'teloa/invalid-host-response'})
  const blocked=restoreBusinessFixture('SOC',true);let calls=0;const refused=createTeamConfigurationRestoreApi(async()=>{calls++;return null},f.ownerId,journal());assert.throws(()=>refused.confirm(blocked.preview),{code:'teloa/conflict'});assert.equal(calls,0)
+})
+test('包布局预览保留来源映射与阻塞，不能发送确认或接受被修改的恢复身份',async()=>{
+ const f=restorePackagesFixture(),storage=journal();let value=f.preview,calls=0;const api=createTeamConfigurationRestoreApi(async()=>{calls++;return value},f.ownerId,storage)
+ assert.deepEqual(await api.preview('SOC',1),f.preview);assert.throws(()=>api.confirm(f.preview),{code:'teloa/conflict'});assert.equal(calls,1);assert.equal(storage.read(),null)
+ value=structuredClone(f.preview);value.packageLayout!.restored[0]!.loadId=restoreId(9999);await assert.rejects(api.preview('SOC',1),{code:'teloa/invalid-host-response'})
 })

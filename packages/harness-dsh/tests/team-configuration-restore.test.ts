@@ -5,6 +5,7 @@ import type {WorkAccessLease} from '@teloa/backend'
 import {createTeamConfigurationRestoreHandler} from '../src/team-configuration-restore.ts'
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
 import {restoreFixture,restoreBusinessFixture,restoreId} from '../../contract/tests/fixtures/team-configuration-restore.ts'
+import {restorePackagesFixture} from '../../contract/tests/fixtures/team-configuration-packages.ts'
 test('恢复本人入口在服务前和返回前核对连接及业务，模型不能夹带许可字段',async()=>{
  const f=restoreFixture();let gets=0,reads=0,valid=true;const seal={assertCurrent(){if(!valid)throw new WorkError('teloa/forbidden','连接变化')}}
  const handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>{gets++;return {preview:async()=>{reads++;return f.preview},confirm:async()=>f.receipt(f.request)}})
@@ -32,4 +33,10 @@ test('宿主完整传递业务兼容报告并核验其摘要，不能丢弃数�
  assert.deepEqual(await handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),f.preview);assert.deepEqual(await handler('team-configuration/restore/confirm',f.request,seal),f.receipt(f.request))
  value={...f.preview,businessConfiguration:{...f.preview.businessConfiguration!,dataRevision:'9'}};await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),{code:'teloa/invalid-host-response'})
  value={...f.preview,businessConfiguration:{...f.preview.businessConfiguration!,targetVersion:4}};await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),{code:'teloa/invalid-host-response'})
+})
+test('宿主传递跨升级包映射并校验摘要，来源映射或阻塞不能被悄悄移除',async()=>{
+ const f=restorePackagesFixture();let value=f.preview;const handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>value,confirm:async()=>assert.fail('未接通的整包恢复不能提交')})),seal={assertCurrent(){}}
+ assert.deepEqual(await handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),f.preview)
+ value={...f.preview,packageLayout:{...f.preview.packageLayout!,stateHash:'0'.repeat(64)}};await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),{code:'teloa/invalid-host-response'})
+ value={...f.preview,blockers:[]};await assert.rejects(handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),{code:'teloa/invalid-host-response'})
 })

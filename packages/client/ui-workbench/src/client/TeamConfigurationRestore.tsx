@@ -40,6 +40,7 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
    <button type="button" disabled={state.busy||!comparison.differences.length} onClick={()=>void prepare()}>{t('teamConfiguration.restore.prepare')}</button>
    {state.preview&&<>
     <p>{t('teamConfiguration.restore.boundary')}</p>
+    {state.preview.packageLayout&&<PackageRestoration key={state.preview.previewHash+':packages'} value={state.preview.packageLayout} comparison={comparison}/>}
     {state.preview.skillAdoptions&&<SkillRestoration key={state.preview.previewHash+':skills'} value={state.preview.skillAdoptions}/>}
     {state.preview.packageKnowledgeAdoptions&&<PackageKnowledgeRestoration key={state.preview.previewHash+':package-knowledge'} value={state.preview.packageKnowledgeAdoptions}/>}
     {state.preview.applicationConfiguration&&<ApplicationRestoration key={state.preview.previewHash+':applications'} value={state.preview.applicationConfiguration} comparison={comparison}/>}
@@ -54,6 +55,19 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
    </>}
   </>}
   {state.busy&&<p role="status">{t('teamConfiguration.restore.working')}</p>}
+ </section>
+}
+
+function PackageRestoration({value,comparison}:{value:NonNullable<TeamConfigurationRestorePreview['packageLayout']>;comparison:TeamConfigurationComparison}){
+ const {t}=useI18n(),[open,setOpen]=useState(false),[limit,setLimit]=useState(20),count=value.restored.length+value.removedLoadIds.length
+ const rows=useMemo(()=>{
+  if(!open)return []
+  const before=new Map(comparison.current.packages.map(p=>[p.loadId,p])),after=new Map(comparison.target.snapshot.packages.map(p=>[p.loadId,p]))
+  return [...value.restored.map(r=>({key:r.sourceLoadId,pack:after.get(r.sourceLoadId)!,restored:true,reused:r.items.filter(i=>i.carriedFrom!==null).length})),...value.removedLoadIds.map(id=>({key:id,pack:before.get(id)!,restored:false,reused:0}))]
+ },[value,comparison,open])
+ return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.packages')}>
+  <h5>{t('teamConfiguration.restore.packages')}</h5><p>{t('teamConfiguration.restore.packageBoundary')}</p>
+  <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.packageChanges',{count})}</summary>{open&&<><ul className={css.changes}>{rows.slice(0,limit).map(row=><li key={row.key}><strong>{row.pack.templateId} · {row.pack.templateVersion}</strong><p>{t(row.restored?'teamConfiguration.restore.packageAdopt':'teamConfiguration.restore.packageRemove')}</p>{row.reused>0&&<p>{t('teamConfiguration.restore.packageReuse',{count:row.reused})}</p>}</li>)}</ul>{limit<rows.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}</details>
  </section>
 }
 

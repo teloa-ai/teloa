@@ -117,6 +117,7 @@ export {createIndustryLoadSource,type IndustryLoadSource,type IndustryLoadSource
 export {IndustryLoadService,initializeIndustryLoads,type IndustryLoadResourceKind,type IndustryLoadItem,type IndustryLoadRecord,type IndustryLoadPage,type IndustryLoadStatus,type IndustryLoadUnloadBlocker,type IndustryLoadRolePort,type IndustryLoadUpgrade,type IndustryLoadEdition} from './work/industry-loads.ts'
 export {TeamConfigurationRevisionService,initializeTeamConfigurationRevisions,type TeamConfigurationActor} from './work/team-configuration-revisions.ts'
 export {TeamConfigurationRestoreService,initializeTeamConfigurationRestores,type TeamConfigurationRestoreAuthority} from './work/team-configuration-restore.ts'
+export {TeamPackageRestorationPlanner} from './work/team-configuration-package-restore.ts'
 export {TeamKnowledgeConfigurationRestore} from './work/team-configuration-knowledge-restore.ts'
 export {KnowledgeAdoptionService} from './work/knowledge-adoptions.ts'
 export {ApplicationAdoptionService} from './work/application-adoptions.ts'

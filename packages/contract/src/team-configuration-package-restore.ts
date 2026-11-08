@@ -1,0 +1,52 @@
+import {WorkError} from './work-error.ts'
+import {isRecord} from './resources.ts'
+import {industryUpdateCanonical as canonical} from './industry-update-compare.ts'
+import {readTeamConfigurationComposition,type TeamConfigurationComposition,type TeamConfigurationPackage} from './team-configuration.ts'
+
+/** 新加载身份只表示一次新的采用；carriedFrom 保留原运行实例，历史加载不重新启用。 */
+export type TeamPackageRestoration={
+ removedLoadIds:string[]
+ restored:{sourceLoadId:string;loadId:string;mappingHash:string;items:{sourceItemId:string;itemInstanceId:string;carriedFrom:string|null}[]}[]
+ stateHash:string
+}
+export const restorableInstanceKinds=['role','knowledge','data-source','execution-tool','mcp','plugin'] as const
+const bad=()=>new WorkError('teloa/invalid-input','包布局恢复映射与历史配置不一致。')
+const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
+const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
+function exact(v:unknown,keys:readonly string[]){if(!isRecord(v)||Object.keys(v).length!==keys.length||keys.some(k=>!Object.hasOwn(v,k)))throw bad();return v}
+const order=(a:string,b:string)=>a<b?-1:a>b?1:0
+export function readTeamPackageRestoration(value:unknown,current:TeamConfigurationComposition,target:TeamConfigurationComposition):TeamPackageRestoration{
+ const row=exact(value,['removedLoadIds','restored','stateHash']),before=new Map(current.packages.map(p=>[p.loadId,p])),after=new Map(target.packages.map(p=>[p.loadId,p]))
+ if(!hash(row.stateHash)||!Array.isArray(row.removedLoadIds)||!row.removedLoadIds.every(uuid)||!Array.isArray(row.restored)||row.restored.length>1000)throw bad()
+ const removed=[...before.keys()].filter(id=>!after.has(id)).sort(order),added=target.packages.filter(p=>!before.has(p.loadId))
+ if(canonical(row.removedLoadIds)!==canonical(removed)||row.restored.length!==added.length||!removed.length&&!added.length)throw bad()
+ for(const [id,p] of before)if(after.has(id)&&canonical(p)!==canonical(after.get(id)))throw bad()
+ const used=new Set([...current.packages,...target.packages].flatMap(p=>[p.loadId,...p.items.map(i=>i.instanceId)])),seen=new Set<string>()
+ const claim=(v:unknown)=>{if(!uuid(v)||used.has(v))throw bad();used.add(v);return v}
+ const restored=row.restored.map(v=>{
+  const r=exact(v,['sourceLoadId','loadId','mappingHash','items']),source=typeof r.sourceLoadId==='string'?after.get(r.sourceLoadId):undefined
+  if(!source||before.has(source.loadId)||seen.has(source.loadId)||!hash(r.mappingHash)||!Array.isArray(r.items)||r.items.length!==source.items.length)throw bad();seen.add(source.loadId)
+  const loadId=claim(r.loadId),originals=new Map(source.items.map(i=>[i.instanceId,i])),itemKeys=new Set<string>()
+  const items=r.items.map(v=>{
+   const i=exact(v,['sourceItemId','itemInstanceId','carriedFrom']),original=typeof i.sourceItemId==='string'?originals.get(i.sourceItemId):undefined
+   if(!original||itemKeys.has(original.instanceId))throw bad();itemKeys.add(original.instanceId)
+   const expected=original.carriedFrom??original.instanceId,canCarry=!original.skipped&&(restorableInstanceKinds as readonly string[]).includes(original.kind)
+   if(i.carriedFrom!==null&&(!canCarry||i.carriedFrom!==expected)||original.carriedFrom!==null&&i.carriedFrom!==original.carriedFrom)throw bad()
+   return {sourceItemId:original.instanceId,itemInstanceId:claim(i.itemInstanceId),carriedFrom:i.carriedFrom as string|null}
+  }).sort((a,b)=>order(a.sourceItemId,b.sourceItemId))
+  return {sourceLoadId:source.loadId,loadId,mappingHash:r.mappingHash,items}
+ }).sort((a,b)=>order(a.sourceLoadId,b.sourceLoadId))
+ return {removedLoadIds:removed,restored,stateHash:row.stateHash}
+}
+
+/** 只映射包采用身份；员工、连接、工件、计划来源和运行记录仍保持原身份。 */
+export function materializeTeamPackageRestoration(current:TeamConfigurationComposition,target:TeamConfigurationComposition,value:TeamPackageRestoration):TeamConfigurationComposition{
+ const plan=readTeamPackageRestoration(value,current,target),loads=new Map(plan.restored.map(r=>[r.sourceLoadId,r])),items=new Map(plan.restored.flatMap(r=>r.items.map(i=>[r.sourceLoadId+':'+i.sourceItemId,{loadId:r.loadId,...i}] as const)))
+ const reference=<T extends {loadId:string;itemInstanceId:string}>(r:T):T=>{const mapped=items.get(r.loadId+':'+r.itemInstanceId);return mapped?{...r,loadId:mapped.loadId,itemInstanceId:mapped.itemInstanceId}:r}
+ const packages:TeamConfigurationPackage[]=target.packages.map(p=>{
+  const mapped=loads.get(p.loadId);if(!mapped)return p
+  const item=(id:string)=>items.get(p.loadId+':'+id)!
+  return {...p,loadId:mapped.loadId,mappingHash:mapped.mappingHash,items:p.items.map(i=>({...i,instanceId:item(i.instanceId).itemInstanceId,carriedFrom:item(i.instanceId).carriedFrom})),relations:p.relations.map(r=>({...r,from:item(r.from).itemInstanceId,to:item(r.to).itemInstanceId})),entrypoints:p.entrypoints.map(i=>item(i).itemInstanceId)}
+ })
+ return readTeamConfigurationComposition({...target,packages,skills:target.skills.map(reference),...('knowledge'in target?{knowledge:{...target.knowledge,packages:target.knowledge.packages.map(reference)}}:{}),...('packageInstances'in target?{packageInstances:target.packageInstances.map(reference)}:{}),...('applicationAdoptions'in target?{applicationAdoptions:target.applicationAdoptions.map(reference)}:{})})
+}

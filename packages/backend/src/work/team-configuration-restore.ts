@@ -11,6 +11,7 @@ import {TeamKnowledgeConfigurationRestore,type PreparedTeamKnowledgeRestoration}
 import {KnowledgeAdoptionService,type PreparedKnowledgeAdoption} from './knowledge-adoptions.ts'
 import {TeamApplicationConfigurationRestore,type PreparedTeamApplicationRestoration} from './team-configuration-application-restore.ts'
 import {ApplicationAdoptionService,type PreparedApplicationAdoption} from './application-adoptions.ts'
+import {TeamPackageRestorationPlanner,type PreparedTeamPackageRestoration} from './team-configuration-package-restore.ts'
 
 export type TeamConfigurationRestoreAuthority={authorize:(actor:TeamConfigurationActor,request:Readonly<TeamConfigurationRestoreConfirm>)=>Promise<WorkAccessLease>}
 export async function initializeTeamConfigurationRestores(pool:Pool):Promise<void>{await pool.query(`
@@ -35,10 +36,15 @@ type Prepared={adoptions?:PreparedApplicationAdoption;applications?:PreparedTeam
 export class TeamConfigurationRestoreService{
  readonly pool:Pool;readonly identity:{now:()=>string};readonly roles:RoleService;readonly lifecycle:RoleLifecycleService;readonly authority:TeamConfigurationRestoreAuthority|undefined;readonly revisions:TeamConfigurationRevisionService
  readonly applications:TeamApplicationConfigurationRestore|undefined;readonly packageKnowledge:KnowledgeAdoptionService|undefined;readonly business:TeamBusinessConfigurationRestore|undefined;readonly skills:SkillAdoptionService|undefined;readonly knowledge:TeamKnowledgeConfigurationRestore|undefined
- readonly adoptions:ApplicationAdoptionService|undefined
- constructor(pool:Pool,identity:{now:()=>string},roles:RoleService,lifecycle:RoleLifecycleService,authority?:TeamConfigurationRestoreAuthority,business?:TeamBusinessConfigurationRestore,skills?:SkillAdoptionService,knowledge?:TeamKnowledgeConfigurationRestore,packageKnowledge?:KnowledgeAdoptionService,applications?:TeamApplicationConfigurationRestore,adoptions?:ApplicationAdoptionService){this.pool=pool;this.identity=identity;this.roles=roles;this.lifecycle=lifecycle;this.authority=authority;this.business=business;this.skills=skills;this.knowledge=knowledge;this.packageKnowledge=packageKnowledge;this.applications=applications;this.adoptions=adoptions;this.revisions=new TeamConfigurationRevisionService(pool)}
+ readonly adoptions:ApplicationAdoptionService|undefined;readonly packages:TeamPackageRestorationPlanner|undefined
+ constructor(pool:Pool,identity:{now:()=>string},roles:RoleService,lifecycle:RoleLifecycleService,authority?:TeamConfigurationRestoreAuthority,business?:TeamBusinessConfigurationRestore,skills?:SkillAdoptionService,knowledge?:TeamKnowledgeConfigurationRestore,packageKnowledge?:KnowledgeAdoptionService,applications?:TeamApplicationConfigurationRestore,adoptions?:ApplicationAdoptionService,packages?:TeamPackageRestorationPlanner){this.pool=pool;this.identity=identity;this.roles=roles;this.lifecycle=lifecycle;this.authority=authority;this.business=business;this.skills=skills;this.knowledge=knowledge;this.packageKnowledge=packageKnowledge;this.applications=applications;this.adoptions=adoptions;this.packages=packages;this.revisions=new TeamConfigurationRevisionService(pool)}
  private async prepare(db:PoolClient,actor:TeamConfigurationActor,request:TeamConfigurationRestoreRequest,lock=false,outer?:TeamConfigurationChangeSet):Promise<Prepared>{
   const comparison=await this.revisions.compareInTransaction(db,actor,request),blockers:TeamConfigurationRestoreBlocker[]=comparison.unrecordedLayers.map(layer=>({layer,key:layer,code:'unrecorded-layer'})),employees:TeamConfigurationRestoreEmployee[]=[],edits:Prepared['edits']=[]
+  let packages:PreparedTeamPackageRestoration|undefined
+  if(this.packages){try{packages=await this.packages.prepareInTransaction(db,actor,comparison,{lock,...outer?{outer}:{}})}catch(error){
+   if(!(error instanceof WorkError)||!['teloa/conflict','teloa/forbidden','teloa/source-unavailable','teloa/dependency-unavailable'].includes(error.code))throw error
+   for(const d of comparison.differences.filter(d=>d.layer==='package-layout'))blockers.push({layer:d.layer,key:d.key,code:'package-unavailable'})
+  }}
   const applicationKeys=this.applications?comparison.differences.filter(d=>supportsApplicationRestoration(comparison,d)).map(d=>d.key):[],applicationRoles=applicationKeys.length?applicationRestoreRoles(comparison,applicationKeys):[]
   const adoptionChanges=this.adoptions?comparison.differences.filter(d=>d.layer==='application-adoptions'):[],adoptionLoadIds=[...new Set(adoptionChanges.map(d=>d.key.split(':')[1]!))].sort()
   // 应用写口统一按团队→应用→员工取得锁；纯撤权无需团队锁。
@@ -83,7 +89,7 @@ export class TeamConfigurationRestoreService{
   for(const difference of comparison.differences){
    const block=(code:TeamConfigurationRestoreBlocker['code'])=>blockers.push({layer:difference.layer,key:difference.key,code})
    if(adoptionChanges.includes(difference)||applications?.preview.keys.includes(difference.key)||difference.layer==='business-configuration'&&business||difference.layer==='skill-adoptions'&&difference.action==='replace'&&this.skills||knowledge&&knowledgeChanges.includes(difference)||this.packageKnowledge&&packageChanges.includes(difference))continue
-   if(difference.layer!=='employee-definitions'||difference.action!=='replace'){block('unsupported-change');continue}
+   if(difference.layer!=='employee-definitions'||difference.action!=='replace'){if(!blockers.some(b=>b.key===difference.key))block('unsupported-change');continue}
    const roleId=difference.key.slice('employee-definitions:'.length),definition=target.get(roleId),before=current.get(roleId)
    if(!definition||!before)throw corrupt()
    if(definition.scopes.length!==1||before.scopes.length!==1||definition.scopes[0]!==request.scope||before.scopes[0]!==request.scope){block('shared-employee');continue}
@@ -97,7 +103,7 @@ export class TeamConfigurationRestoreService{
    }
   }
   employees.sort((a,b)=>a.roleId<b.roleId?-1:1);blockers.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:a.code<b.code?-1:1)
-  const body={comparison,employees,...adoptions?{applicationAdoptions:adoptions.effects}:{},...applications?{applicationConfiguration:applications.preview}:{},...business?.preview?{businessConfiguration:business.preview}:{},...skills?{skillAdoptions:skills.previews}:{},...knowledge?.previews.length?{knowledgeSelections:knowledge.previews}:{},...packageKnowledge?.length?{packageKnowledgeAdoptions:packageKnowledge.map(p=>p.preview)}:{},blockers};return {preview:readTeamConfigurationRestorePreview({...body,previewHash:teamConfigurationHash(body)}),edits,...adoptions?{adoptions}:{},...applications?{applications}:{},...business?{business}:{},...skills?{skills}:{},...knowledge?{knowledge}:{},...packageKnowledge?{packageKnowledge}:{}}
+  const body={comparison,employees,...packages?{packageLayout:packages.plan}:{},...adoptions?{applicationAdoptions:adoptions.effects}:{},...applications?{applicationConfiguration:applications.preview}:{},...business?.preview?{businessConfiguration:business.preview}:{},...skills?{skillAdoptions:skills.previews}:{},...knowledge?.previews.length?{knowledgeSelections:knowledge.previews}:{},...packageKnowledge?.length?{packageKnowledgeAdoptions:packageKnowledge.map(p=>p.preview)}:{},blockers};return {preview:readTeamConfigurationRestorePreview({...body,previewHash:teamConfigurationHash(body)}),edits,...adoptions?{adoptions}:{},...applications?{applications}:{},...business?{business}:{},...skills?{skills}:{},...knowledge?{knowledge}:{},...packageKnowledge?{packageKnowledge}:{}}
  }
  async preview(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationRestorePreview>{
   const request=readTeamConfigurationRestoreRequest(input),db=await this.pool.connect()
