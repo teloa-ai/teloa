@@ -23,6 +23,7 @@ export async function initializeMarketLibrary(pool:Pool):Promise<void>{
   primary key(owner_id,id),unique(owner_id,resource_key),foreign key(owner_id,content_id) references teloa_market_contents(owner_id,id));
  create index if not exists teloa_market_library_order on teloa_market_library_entries(owner_id,installed_at desc,id desc);
  create index if not exists teloa_market_library_kind_order on teloa_market_library_entries(owner_id,kind,installed_at desc,id desc);
+ create index if not exists teloa_market_library_application_identity on teloa_market_library_entries(owner_id,(entry->'identity'),id) where kind='application';
  create table if not exists teloa_market_library_receipts(
   owner_id text not null,request_id uuid not null,spec_hash text not null check(spec_hash ~ '^[0-9a-f]{64}$'),
   result jsonb not null check(jsonb_typeof(result)='object'),created_at timestamptz not null,primary key(owner_id,request_id));

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt} from '../src/team-configuration-restore.ts'
 import {compareTeamConfiguration} from '../src/team-configuration-comparison.ts'
-import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreKnowledgeFixture,restorePackageKnowledgeFixture,restoreApplicationsFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreKnowledgeFixture,restorePackageKnowledgeFixture,restoreApplicationsFixture,restoreApplicationAdoptionsFixture,restoreId} from './fixtures/team-configuration-restore.ts'
 test('应用恢复准备准确覆盖连接与默认选择，缺失员工影响、跨目标或夹带授权均拒绝',()=>{
  const f=restoreApplicationsFixture(2),plan=f.preview.applicationConfiguration!;assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
  const {applicationConfiguration:_,...missing}=f.preview;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
@@ -39,7 +39,7 @@ test('恢复预览不得遗漏员工状态、阻塞项或未知覆盖，不允�
  const legacy={...f.comparison.target,snapshot:{format:'teloa.team-configuration/v1' as const,packages:[],skills:[],businessConfiguration:null}},diff=compareTeamConfiguration(f.current.snapshot,legacy.snapshot)
  const preview={...f.preview,comparison:{...f.comparison,target:legacy,...diff},employees:[]}
  assert.throws(()=>readTeamConfigurationRestorePreview(preview));assert.doesNotThrow(()=>readTeamConfigurationRestorePreview({...preview,blockers:diff.unrecordedLayers.map(layer=>({layer,key:layer,code:'unrecorded-layer'}))}))
- const target=structuredClone(f.target);if(target.snapshot.format!=='teloa.team-configuration/v6')throw Error();target.snapshot.employees.push({...target.snapshot.employees[0]!,roleId:restoreId(9)})
+ const target=structuredClone(f.target);if(target.snapshot.format!=='teloa.team-configuration/v7')throw Error();target.snapshot.employees.push({...target.snapshot.employees[0]!,roleId:restoreId(9)})
  const added={...f.preview,comparison:{...f.comparison,target,...compareTeamConfiguration(f.current.snapshot,target.snapshot)},employees:[...f.preview.employees,{roleId:restoreId(9),version:1,state:'active',pause:false}]}
  assert.throws(()=>readTeamConfigurationRestorePreview(added))
 })
@@ -73,4 +73,13 @@ test('连接使用关系的增减也必须有完整准备，选择不允许夹�
  const f=restoreApplicationsFixture(2,true),plan=f.preview.applicationConfiguration!;assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview);assert.ok(f.comparison.differences.some(d=>d.action==='add'));assert.equal(plan.employees.some(e=>e.pause),false)
  for(const mutate of [(p:any)=>delete p.selections,(p:any)=>p.selections.pop(),(p:any)=>p.selections[0].version=-1,(p:any)=>p.selections[0].after=[],(p:any)=>p.selections[0].credentialId=restoreId(99),(p:any)=>p.selections[0].ready='yes']){const value=structuredClone(f.preview);mutate(value.applicationConfiguration);assert.throws(()=>readTeamConfigurationRestorePreview(value))}
  assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)).result.snapshot,f.target.snapshot)
+})
+
+test('应用定义采用的增加、移除和替换闭合到整包差异，不得遗漏来源或伪造员工及授权',()=>{
+ for(const mode of ['add','remove','replace'] as const){
+  const f=restoreApplicationAdoptionsFixture(101,mode);assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview);assert.equal(f.comparison.differences.length,101);assert.ok(f.comparison.differences.every(d=>d.action===mode))
+  const {applicationAdoptions:_,...missing}=f.preview;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
+  for(const mutate of [(p:any)=>p.applicationAdoptions.pop(),(p:any)=>p.applicationAdoptions.push(p.applicationAdoptions[0]),(p:any)=>p.applicationAdoptions[0].target.definition.version='9.0.0',(p:any)=>p.applicationAdoptions[0].current.contentHash='f'.repeat(64),(p:any)=>p.applicationAdoptions[0].scope='other',(p:any)=>p.applicationAdoptions[0].employees[0].roleId=restoreId(900),(p:any)=>p.applicationAdoptions[0].target.credentialId=restoreId(900)]){const value=structuredClone(f.preview);mutate(value);assert.throws(()=>readTeamConfigurationRestorePreview(value))}
+  assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)).result.snapshot,f.target.snapshot)
+ }
 })

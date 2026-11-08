@@ -5,6 +5,7 @@ import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import {BusinessTemplateUpgradeImpact} from './BusinessTemplateUpgradeImpact.js'
 import {BusinessSyncBaselineImpact} from './BusinessSyncBaselineImpact.js'
+import {ApplicationAdoptionEffects} from './ApplicationAdoptionEffects.js'
 import css from './TeamConfigurationHistory.module.css'
 
 export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfigurationRestoreApi;comparison:TeamConfigurationComparison;changed:()=>void}){
@@ -42,6 +43,7 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
     {state.preview.skillAdoptions&&<SkillRestoration key={state.preview.previewHash+':skills'} value={state.preview.skillAdoptions}/>}
     {state.preview.packageKnowledgeAdoptions&&<PackageKnowledgeRestoration key={state.preview.previewHash+':package-knowledge'} value={state.preview.packageKnowledgeAdoptions}/>}
     {state.preview.applicationConfiguration&&<ApplicationRestoration key={state.preview.previewHash+':applications'} value={state.preview.applicationConfiguration} comparison={comparison}/>}
+    {state.preview.applicationAdoptions&&<ApplicationAdoptionEffects key={state.preview.previewHash+':application-adoptions'} changes={state.preview.applicationAdoptions}/>}
     {state.preview.knowledgeSelections&&<KnowledgeRestoration key={state.preview.previewHash+':knowledge'} value={state.preview.knowledgeSelections} comparison={comparison}/>}
     {state.preview.businessConfiguration&&<BusinessRestoration key={state.preview.previewHash} value={state.preview.businessConfiguration}/>}
     {blocked?<ul>{state.preview.blockers.map(blocker=><li key={blocker.key+blocker.code}><span>{comparison.differences.find(d=>d.key===blocker.key)?.label||t(`teamConfiguration.layer.${blocker.layer}`)}</span> — {t(`teamConfiguration.restore.blocker.${blocker.code}`)}</li>)}</ul>:<>

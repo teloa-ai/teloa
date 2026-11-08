@@ -1,4 +1,5 @@
 import {initializeApplicationAccess} from './application-access.ts'
+import {initializeApplicationAdoptions} from './application-adoption-state.ts'
 import {initializeTeamConfigurationRestores} from './team-configuration-restore.ts'
 import {initializeTaskRunSourceFollowups} from './task-run-source-followups.ts'
 import {initializePreparedMaintenance} from './prepared-maintenance.ts'
@@ -155,6 +156,7 @@ export async function initializeTeloaDatabase(pool:Pool,options:{businessSqlSecr
  await initializeGithubSources(pool)
  // 行业加载：`initializeIndustryLoads` 内部先建业务空间、范围标签与迁移回执，各类实例表再引用加载表。
  await initializeIndustryLoads(pool)
+ await initializeApplicationAdoptions(pool)
  await initializeIndustryKnowledge(pool)
  await initializeIndustryRoles(pool)
  await initializeIndustryTasks(pool)

@@ -39,6 +39,7 @@ function entries(snapshot:TeamConfigurationComposition):Entry[]{
  }
  if('packageInstances'in snapshot)for(const item of snapshot.packageInstances)put('package-instances',item.loadId+':'+item.itemInstanceId,itemNames.get(item.loadId+':'+item.itemInstanceId)??item.instanceId,item)
  if('plans'in snapshot)for(const item of snapshot.plans)put('automation-definitions',item.planId,item.fields.title,item)
+ if('applicationAdoptions'in snapshot)for(const item of snapshot.applicationAdoptions)put('application-adoptions',item.loadId+':'+item.itemInstanceId,item.target.definition.title,item)
  return result
 }
 

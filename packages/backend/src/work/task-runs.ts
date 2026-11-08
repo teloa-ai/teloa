@@ -1,5 +1,7 @@
 import {applicationCallToolName} from '@teloa/contract'
 import {selectApplicationRules} from './application-selections.ts'
+import {prepareRoleApplicationRules} from './role-application-readiness.ts'
+import {MarketContentStore} from '../market/content-store.ts'
 import {readRoleRunSkillSelection,type RoleRunSkillBinding,type RoleRunSkillSelection} from './task-run-skills.ts'
 import {prepareApplicationRunBindings} from './application-access.ts'
 import {fixedRoleConfiguration,compatibleRoleVersion} from './role-configuration-revisions.ts'
@@ -1238,7 +1240,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    const grants=await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])
    const grant=grants.rows[0]?readRoleToolGrant(grants.rows[0]):null
    if(grant&&grant.roleVersion>role.version)throw new WorkError('teloa/storage-corrupt','授权版本高于员工版本。')
-   argumentRules=await selectApplicationRules(db,owner,role.id,grant?.state==='active'?grant.rules:[])
+   argumentRules=await prepareRoleApplicationRules(db,owner,role.id,await selectApplicationRules(db,owner,role.id,grant?.state==='active'?grant.rules:[]),new MarketContentStore(this.pool,this.identity))
    if(knowledge!==undefined){
     if(this.roleGrants.narrow){
      const granted=argumentRules,narrowed=readTaskToolArgumentRules(await this.roleGrants.narrow(structuredClone(granted),knowledge,{db,owner,role}))
@@ -1255,7 +1257,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    }
    allowedTools=toolNames(argumentRules.map(rule=>rule.name))
   }else if(argumentRules!==undefined){
-   argumentRules=await selectApplicationRules(db,owner,role.id,argumentRules)
+   argumentRules=await prepareRoleApplicationRules(db,owner,role.id,await selectApplicationRules(db,owner,role.id,argumentRules),new MarketContentStore(this.pool,this.identity))
    if(!argumentRules.some(rule=>rule.name===applicationCallToolName))allowedTools=allowedTools.filter(name=>name!==applicationCallToolName)
   }
   if(admission.limits.allowedTools!==null){

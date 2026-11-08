@@ -16,11 +16,11 @@ test('行业更新真实React：摘要基线读取、重试、身份固定与候
  await mkdir(report,{recursive:true});await writeFile(report+'/runtime-update-preview-fixture.html',html)
  const cases:Array<Record<string,unknown>>=[],browser=await loadPlaywright().chromium.launch(launchOptions())
  t.after(async()=>{await browser.close();await writeFile(report+'/runtime-update-preview-browser-evidence.json',JSON.stringify({cases},null,2))})
- const setup=async()=>{
+ const setup=async(applications=false)=>{
   const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage(),errors:string[]=[],blocked:string[]=[]
   page.setDefaultTimeout(12000);page.on('pageerror',(error:Error)=>errors.push(error.message))
   await page.route('**/*',(route:any)=>{if(route.request().url()===url)return route.fulfill({contentType:'text/html',body:html});blocked.push(route.request().url());return route.abort()})
-  await page.goto(url);await page.getByLabel('更新目标业务空间',{exact:true}).waitFor()
+  if(applications)await page.addInitScript(()=>{(window as any).applicationUpgradeMode=true});await page.goto(url);await page.getByLabel('更新目标业务空间',{exact:true}).waitFor()
   return {context,page,errors,blocked}
  }
  const selectLoad=async(page:any)=>{const loadId=await page.evaluate(()=>(window as any).updatePreviewFixture.loadId);await page.getByLabel('更新目标业务空间',{exact:true}).selectOption(loadId);await page.waitForFunction(()=>(window as any).updatePreviewFixture.requests.length>=2)}
@@ -47,6 +47,14 @@ test('行业更新真实React：摘要基线读取、重试、身份固定与候
    await page.getByRole('checkbox').check();await page.getByRole('button',{name:'确认应用更新',exact:true}).click();await page.waitForFunction(()=>(window as any).updatePreviewFixture.upgrades.length===1)
    const result=await page.evaluate(()=>(window as any).updatePreviewFixture.upgrades[0]);assert.equal(result.choices.resources.guide,'keep')
    assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);cases.push({name:'keep-knowledge-submit',result,errors,blocked})
+  }finally{await context.close()}
+ })
+ await t.test('应用升级先核对实际采用版本，必需项不能跳过，明确确认才提交固定应用摘要',async()=>{
+  const {context,page,errors,blocked}=await setup(true);try{
+   await selectLoad(page);await page.evaluate(()=>(window as any).updatePreviewFixture.resolvePending());const choice=page.getByLabel('处理：日志应用',{exact:true});await choice.waitFor();assert.equal(await choice.locator('option[value="skip"]').count(),0);await choice.selectOption('keep')
+   await page.getByRole('checkbox').check();await page.getByRole('button',{name:'确认应用更新',exact:true}).click();const review=page.getByRole('region',{name:'核对升级中的应用版本',exact:true});await review.getByText('2.0.0 → 2.0.0',{exact:true}).waitFor()
+   assert.equal(await page.evaluate(()=>(window as any).updatePreviewFixture.upgrades.length),1);await review.getByRole('button',{name:'确认应用版本并继续升级',exact:true}).click();await page.waitForFunction(()=>(window as any).updatePreviewFixture.upgrades.length===2)
+   const sent=await page.evaluate(()=>(window as any).updatePreviewFixture.upgrades);assert.equal(sent[0].applicationAdoptionDigest,undefined);assert.equal(sent[1].applicationAdoptionDigest,'c'.repeat(64));assert.deepEqual(sent[1].choices,sent[0].choices);assert.equal(sent[1].requestId,sent[0].requestId);assert.deepEqual(errors,[]);assert.deepEqual(blocked,[])
   }finally{await context.close()}
  })
  await t.test('读取失败保留位置与候选，重试成功后才开放差异和提交',async()=>{

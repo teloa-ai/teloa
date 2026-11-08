@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {compareTeamConfiguration,readTeamConfigurationComparison} from '../src/team-configuration-comparison.ts'
 import {readTeamConfigurationComposition,readTeamConfigurationRevision,teamConfigurationCoverage,type TeamConfigurationComposition} from '../src/team-configuration.ts'
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
-function snapshot():Extract<TeamConfigurationComposition,{format:'teloa.team-configuration/v6'}>{return {
- format:'teloa.team-configuration/v6',packages:[{loadId:id(1),contentId:id(2),contentHash:'a'.repeat(64),templateId:'research',templateVersion:'1.0.0',mappingHash:'b'.repeat(64),items:[{localId:'method',instanceId:id(3),kind:'skill',version:'1.0.0',required:true,skipped:false,carriedFrom:null}],relations:[],entrypoints:[id(3)]}],skills:[{loadId:id(1),itemInstanceId:id(3),installationId:id(4),revision:id(5),bundleHash:'c'.repeat(64)}],businessConfiguration:{version:1,hash:'d'.repeat(64)},employees:[{roleId:id(20),definition:{name:'分析员',kind:'employee',scopes:['SOC'],duty:'核对',dataScope:'资料',executionScope:'只读',skills:[],knowledge:[]}}],knowledge:{resources:[],packages:[],employees:[]},applications:{connections:[],employees:[]},packageInstances:[],plans:[],
+function snapshot():Extract<TeamConfigurationComposition,{format:'teloa.team-configuration/v7'}>{return {
+ format:'teloa.team-configuration/v7',packages:[{loadId:id(1),contentId:id(2),contentHash:'a'.repeat(64),templateId:'research',templateVersion:'1.0.0',mappingHash:'b'.repeat(64),items:[{localId:'method',instanceId:id(3),kind:'skill',version:'1.0.0',required:true,skipped:false,carriedFrom:null}],relations:[],entrypoints:[id(3)]}],skills:[{loadId:id(1),itemInstanceId:id(3),installationId:id(4),revision:id(5),bundleHash:'c'.repeat(64)}],businessConfiguration:{version:1,hash:'d'.repeat(64)},employees:[{roleId:id(20),definition:{name:'分析员',kind:'employee',scopes:['SOC'],duty:'核对',dataScope:'资料',executionScope:'只读',skills:[],knowledge:[]}}],knowledge:{resources:[],packages:[],employees:[]},applications:{connections:[],employees:[]},packageInstances:[],plans:[],applicationAdoptions:[],
 }}
 const revision=(value:TeamConfigurationComposition)=>readTeamConfigurationRevision({ownerId:'owner',scope:'SOC',version:1,parentHash:null,snapshot:value,snapshotHash:'a'.repeat(64),change:{kind:'observed',requestId:null},hash:'b'.repeat(64),createdAt:'2026-11-08T00:00:00.000Z'})
 const comparison=(current:TeamConfigurationComposition,target:TeamConfigurationComposition)=>({ownerId:'owner',scope:'SOC',target:revision(target),current,currentRevisionHash:'c'.repeat(64),matchesCurrentRevision:true,...compareTeamConfiguration(current,target),comparisonHash:'d'.repeat(64)})
@@ -19,7 +19,8 @@ test('配置比较按当前到历史给出新增、移出和替换，忽略采�
 test('v1-v6未记录的层保留未知状态，不把旧快照当作删除员工、资料、连接和计划',()=>{
  const current=snapshot(),legacy={format:'teloa.team-configuration/v1' as const,packages:current.packages,skills:current.skills,businessConfiguration:current.businessConfiguration}
  for(const [a,b] of [[current,legacy],[legacy,current]] as const){const result=compareTeamConfiguration(a,b);assert.deepEqual(result.differences,[]);assert.deepEqual(result.unrecordedLayers,teamConfigurationCoverage.slice(3))}
- const {plans:_,...v5}=current;assert.deepEqual(compareTeamConfiguration(current,{...v5,format:'teloa.team-configuration/v5'}).unrecordedLayers,['automation-definitions'])
+ const {applicationAdoptions:_,...v6}=current;assert.deepEqual(compareTeamConfiguration(current,readTeamConfigurationComposition({...v6,format:'teloa.team-configuration/v6'})).unrecordedLayers,['application-adoptions'])
+ const {plans:__,...v5}=v6;assert.deepEqual(compareTeamConfiguration(current,readTeamConfigurationComposition({...v5,format:'teloa.team-configuration/v5'})).unrecordedLayers,['automation-definitions','application-adoptions'])
 })
 test('比较结果重新推导全部差异，拒绝遗漏、夹带、错误方向以及跨业务身份',()=>{
  const current=snapshot(),target=snapshot();target.employees[0]!.definition.duty='先核对';const value=comparison(current,target)

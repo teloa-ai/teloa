@@ -1,3 +1,5 @@
+import type {ApplicationAdoptionApi} from './application-adoption-api.js'
+import {ApplicationAdoptionPanel} from './ApplicationAdoptionPanel.js'
 import {KnowledgeAdoptionPanel} from './KnowledgeAdoptionPanel.js'
 import type {KnowledgeAdoptionApi} from './knowledge-adoption-api.js'
 import {fixedMarketItemId} from './market-item-identity.js'
@@ -59,7 +61,7 @@ export function missingRoleKnowledge(load:IndustryLoadRecord,roleItemId:string,k
   .map(link=>load.items.find(row=>row.instanceId===link.to))
   .filter((row):row is IndustryLoadRecord['items'][number]=>!!row&&row.required&&(row.status==='detached'||row.status!=='active'&&heldInstance(knowledgeRows,load,row)?.state!=='active'))
 }
-export function SavedIndustryDirectory({knowledgeAdoptionApi,loads,loadId,scope,roleId,templateId,target,error,refresh,openMarket,nativeSettings,knowledge,dataSources,executionTools,mcpConnections,plugins,roles,tasks,plans,unload,skillInstallApi,connectors,readiness,executionAccess,createTeam}:{knowledgeAdoptionApi?:KnowledgeAdoptionApi;createTeam?:((loadId:string)=>Promise<void>)|undefined;loads:readonly IndustryLoadRecord[];loadId?:string;scope?:string;roleId?:string;templateId?:string;target?:{loadId:string;itemInstanceId:string};error:string|undefined;refresh:()=>Promise<void>;openMarket:(id?:string)=>void;nativeSettings:()=>void;knowledge:KnowledgeProps;dataSources:DataSourceProps;executionTools:ExecutionToolProps;mcpConnections:McpConnectionProps;plugins:PluginProps;roles:RoleProps;tasks:TaskProps;plans:PlanProps;unload:UnloadProps;skillInstallApi:SkillInstallApi;connectors?:ConnectorsProps;readiness?:ReadinessPort;executionAccess?:Readonly<Record<string,RoleDelegationRead>>}){
+export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoptionApi,loads,loadId,scope,roleId,templateId,target,error,refresh,openMarket,nativeSettings,knowledge,dataSources,executionTools,mcpConnections,plugins,roles,tasks,plans,unload,skillInstallApi,connectors,readiness,executionAccess,createTeam}:{applicationAdoptionApi?:ApplicationAdoptionApi;knowledgeAdoptionApi?:KnowledgeAdoptionApi;createTeam?:((loadId:string)=>Promise<void>)|undefined;loads:readonly IndustryLoadRecord[];loadId?:string;scope?:string;roleId?:string;templateId?:string;target?:{loadId:string;itemInstanceId:string};error:string|undefined;refresh:()=>Promise<void>;openMarket:(id?:string)=>void;nativeSettings:()=>void;knowledge:KnowledgeProps;dataSources:DataSourceProps;executionTools:ExecutionToolProps;mcpConnections:McpConnectionProps;plugins:PluginProps;roles:RoleProps;tasks:TaskProps;plans:PlanProps;unload:UnloadProps;skillInstallApi:SkillInstallApi;connectors?:ConnectorsProps;readiness?:ReadinessPort;executionAccess?:Readonly<Record<string,RoleDelegationRead>>}){
  const {locale,t}=useI18n()
  const scopeNames=useBusinessScopes()
  type ItemStatus=IndustryLoadRecord['items'][number]['status']
@@ -112,7 +114,7 @@ export function SavedIndustryDirectory({knowledgeAdoptionApi,loads,loadId,scope,
  // 技能安装不在上面这些实例列表里；装完后经 SkillInstallControl.changed 递增，让准备就绪面板重读
  const [skillRevision,setSkillRevision]=useState(0)
  // 同事详情的模板声明只说明模板要什么；当前状态复用准备清单回报的宿主清单（与「都准备好了」同源），读不到就只列声明，不冒充待准备或可用
- const [knowledgeRevisions,setKnowledgeRevisions]=useState<Record<string,number>>({})
+ const [adoptionRevisions,setAdoptionRevisions]=useState<Record<string,number>>({})
  const [readinessByLoad,setReadinessByLoad]=useState<Readonly<Record<string,IndustryReadiness>>>({})
  const effectiveStatus=(load:IndustryLoadRecord,item:IndustryLoadRecord['items'][number]):ItemStatus=>item.kind==='business-configuration'&&readinessByLoad[load.id]?.rows.some(row=>row.itemInstanceId===item.instanceId&&row.state==='ready')?'active':item.status
  const declarationStateKey={ready:'market.industry.saved.declaration.state.ready',auto:'market.industry.saved.declaration.state.auto','needs-user':'market.industry.saved.declaration.state.needsUser',pending:'market.industry.saved.declaration.state.pending'} as const
@@ -122,7 +124,7 @@ export function SavedIndustryDirectory({knowledgeAdoptionApi,loads,loadId,scope,
  const [taskForm,setTaskForm]=useState<{load:IndustryLoadRecord;itemInstanceId:string}>()
  const [categoryByLoad,setCategoryByLoad]=useState<Record<string,string>>({})
  // 面板随相关操作刷新：本方案条目状态、各类实例的状态与修订、当前分组任一变化都重读清单
- const readinessKey=(load:IndustryLoadRecord)=>[...load.items.map(item=>item.instanceId+':'+item.status),...[knowledge.items,roles.items,dataSources.items,executionTools.items,mcpConnections.items,plugins.items].flatMap(list=>(list as readonly {loadId:string;itemInstanceId:string;state:string;revision:number}[]).filter(row=>row.loadId===load.id).map(row=>row.itemInstanceId+':'+row.state+':'+row.revision)),categoryByLoad[load.id]??'',skillRevision,knowledgeRevisions[load.id]??0].join('|')
+ const readinessKey=(load:IndustryLoadRecord)=>[...load.items.map(item=>item.instanceId+':'+item.status),...[knowledge.items,roles.items,dataSources.items,executionTools.items,mcpConnections.items,plugins.items].flatMap(list=>(list as readonly {loadId:string;itemInstanceId:string;state:string;revision:number}[]).filter(row=>row.loadId===load.id).map(row=>row.itemInstanceId+':'+row.state+':'+row.revision)),categoryByLoad[load.id]??'',skillRevision,adoptionRevisions[load.id]??0].join('|')
  const [directoryOpen,setDirectoryOpen]=useState(false)
  const rows=loads.filter(load=>(!loadId||load.id===loadId)&&(!scope||load.space.scope===scope)&&(!templateId||load.templateId===templateId)&&(!roleId||roles.items.some(instance=>instance.loadId===load.id&&instance.role?.id===roleId))&&(!target||load.id===target.loadId&&load.items.some(item=>item.instanceId===target.itemInstanceId)))
  const recoveryError=knowledge.recoveryError??dataSources.recoveryError??executionTools.recoveryError??mcpConnections.recoveryError??plugins.recoveryError??roles.recoveryError??tasks.recoveryError??plans.recoveryError??unload.recoveryError??skillInstallApi.recoveryMessage?.()
@@ -217,7 +219,8 @@ export function SavedIndustryDirectory({knowledgeAdoptionApi,loads,loadId,scope,
     {unloadTarget===load.id&&blockers.length>0&&<div role="alert" className={ui.confirm}><p>{t('market.industry.saved.unloadBlocked')}</p><ul>{(['plan-occurrence','task-run'] as const).map(kind=>({kind,count:blockers.filter(blocker=>blocker.kind===kind).length})).filter(row=>row.count>0).map(row=><li key={row.kind}>{t(blockerKey[row.kind])} · {t('market.industry.saved.blocker.count',{count:row.count})}</li>)}</ul><details className={ui.techDetails}><summary>{t('market.industry.saved.techDetails')}</summary><ul>{blockers.map(blocker=><li key={blocker.kind+':'+blocker.id}>{t(blockerKey[blocker.kind])} · {t('market.industry.saved.load.numbering')} {blocker.id}</li>)}</ul></details></div>}
     <details className={ui.diagnostics}><summary>{t('market.industry.saved.techDetails')}</summary><dl><dt>{t('market.industry.saved.template.source.and.version')}</dt><dd>{load.templateTitle} · {load.templateVersion}</dd><dt>{t('market.industry.saved.load.numbering')}</dt><dd><code>{load.id}</code></dd></dl></details>
    </header>
-   {knowledgeAdoptionApi&&load.status==='active'&&load.items.some(item=>item.kind==='knowledge')&&<KnowledgeAdoptionPanel api={knowledgeAdoptionApi} loadId={load.id} onChanged={()=>{setKnowledgeRevisions(value=>({...value,[load.id]:(value[load.id]??0)+1}));void refresh().catch(error=>setActionError(localizeWorkError(locale,error)))}}/>}
+   {applicationAdoptionApi&&load.status==='active'&&load.items.some(item=>item.kind==='application')&&<ApplicationAdoptionPanel api={applicationAdoptionApi} loadId={load.id} onChanged={()=>setAdoptionRevisions(value=>({...value,[load.id]:(value[load.id]??0)+1}))}/>}
+   {knowledgeAdoptionApi&&load.status==='active'&&load.items.some(item=>item.kind==='knowledge')&&<KnowledgeAdoptionPanel api={knowledgeAdoptionApi} loadId={load.id} onChanged={()=>{setAdoptionRevisions(value=>({...value,[load.id]:(value[load.id]??0)+1}));void refresh().catch(error=>setActionError(localizeWorkError(locale,error)))}}/>}
    {readiness&&load.status==='active'&&<IndustryReadinessPanel loadId={load.id} port={readiness} skills={skillInstallApi} onPrepared={prepared} refreshKey={readinessKey(load)} relations={load.relations} onRead={value=>setReadinessByLoad(current=>{
     // 只收本加载当前核对过的清单；重读中、读取失败或其他加载的清单都撤下旧快照，同事详情只列名称
     if(value?.loadId===load.id)return {...current,[load.id]:value}

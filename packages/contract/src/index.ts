@@ -283,3 +283,5 @@ export * from './plan-catchup.ts'
 export * from './knowledge-adoptions.ts'
 
 export * from './application-selections.ts'
+export * from './application-adoptions.ts'
+export * from './industry-application-upgrade.ts'

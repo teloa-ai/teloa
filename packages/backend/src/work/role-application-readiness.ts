@@ -1,20 +1,14 @@
 import {selectApplicationRules} from './application-selections.ts'
+import {packageApplicationStates,roleApplicationDependencies,applicationAdoptionHash} from './application-adoption-state.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
-import {WorkError,applicationKey,applicationOperationGrants,applicationGrantRule,readApplicationConnection,type ApplicationDefinition,type ApplicationSubject} from '@teloa/contract'
-import {readMarketApplicationResource,type MarketContentStore} from '../market/content-store.ts'
+import {WorkError,applicationKey,applicationOperationGrants,applicationGrantRule,readApplicationConnection,applicationCallToolName,type TaskToolArgumentRule,type ApplicationDefinition,type ApplicationSubject} from '@teloa/contract'
+import type {MarketContentStore} from '../market/content-store.ts'
 import {validateApplicationGrants} from './application-access.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
 
 type Market=Pick<MarketContentStore,'getInTransaction'>
-async function definition(db:PoolClient,owner:string,row:Record<string,unknown>,market:Market):Promise<ApplicationDefinition>{
- const content=await market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:row.content_id},true)
- if(content.hash!==row.content_hash)throw new WorkError('teloa/source-unavailable','员工应用依赖的固定来源已变化。')
- const ref=content.references.find(value=>value.resourceId===row.local_id)
- const source=ref?await market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:ref.sourceContentId},true):content
- return readMarketApplicationResource(source,ref?.sourceResourceId??String(row.local_id))
-}
-async function readiness(db:PoolClient,owner:string,subject:ApplicationSubject,app:ApplicationDefinition):Promise<string|undefined>{
+export async function applicationDefinitionReadiness(db:PoolClient,owner:string,subject:ApplicationSubject,app:ApplicationDefinition):Promise<string|undefined>{
  if(!(await db.query("select to_regclass('teloa_application_connections') is not null present")).rows[0]?.present)return undefined
  let rules
  if(subject.kind==='employee'){
@@ -37,32 +31,30 @@ async function readiness(db:PoolClient,owner:string,subject:ApplicationSubject,a
 }
 /** 必需应用使用真实固定版本、绑定及员工许可就绪；安装定义本身不代表可调用。 */
 export async function assertRoleApplicationsReady(db:PoolClient,owner:string,roleId:string,market:Market):Promise<void>{
- if(!(await db.query("select to_regclass('teloa_industry_role_instances') is not null installed")).rows[0]?.installed)return
- // 员工可沿用早期实例；依赖以当前加载的实际关系为准，不能继续读取首次实例化时的声明。
- const rows=(await db.query(`select distinct i.instance_id,i.kind,i.title,i.required,i.local_id,l.content_id,l.content_hash
-  from teloa_industry_loads l join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role'
-  join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
-  join teloa_industry_load_items i on i.load_id=l.id and i.kind='application'
-  where l.owner_id=$1 and r.role_id=$2 and l.status='active' and r.phase in ('prepared','needs-recovery')
-   and l.relations @> jsonb_build_array(jsonb_build_object('kind','role-connection','from',ri.instance_id::text,'to',i.instance_id::text))
-  order by i.instance_id`,[owner,roleId])).rows
- for(const row of rows){
-  if(!row.instance_id||row.kind!=='application'||typeof row.required!=='boolean')throw new WorkError('teloa/storage-corrupt','员工应用依赖记录不完整，不能确认就绪。')
-  if(row.required&&!await readiness(db,owner,{kind:'employee',id:roleId},await definition(db,owner,row,market)))throw new WorkError('teloa/dependency-unavailable','请先完成员工必需应用的连接、身份绑定与工具授权：'+row.title,{reason:'application-access-unconfigured',roleId,itemInstanceId:row.instance_id})
- }
+ for(const {required,state} of await roleApplicationDependencies(db,owner,[roleId],market))if(required&&!await applicationDefinitionReadiness(db,owner,{kind:'employee',id:roleId},state.current.definition))throw new WorkError('teloa/dependency-unavailable','请先完成员工必需应用的连接、身份绑定与工具授权：'+state.title,{reason:'application-access-unconfigured',roleId,itemInstanceId:state.itemInstanceId})
+}
+/** 新工作按实际采用的定义收窄已有许可；已准备运行不经过此步骤。 */
+export async function prepareRoleApplicationRules(db:PoolClient,owner:string,roleId:string,rules:TaskToolArgumentRule[],market:Market):Promise<TaskToolArgumentRule[]>{
+ const dependencies=await roleApplicationDependencies(db,owner,[roleId],market),wanted=new Map<string,string>()
+ for(const {required,state} of dependencies){const key=applicationKey(state.current.definition),digest=applicationAdoptionHash(state.current.definition);if(wanted.has(key)&&wanted.get(key)!==digest)throw new WorkError('teloa/conflict','同一员工的应用依赖指向不同版本，请先明确采用。');wanted.set(key,digest);if(required&&!await applicationDefinitionReadiness(db,owner,{kind:'employee',id:roleId},state.current.definition))throw new WorkError('teloa/dependency-unavailable','员工必需应用尚未就绪：'+state.title,{reason:'application-access-unconfigured',roleId,itemInstanceId:state.itemInstanceId})}
+ if(!wanted.size)return rules
+ const grants=applicationOperationGrants(rules),connections=new Map((await db.query('select id,value from teloa_application_connections where owner_id=$1 and id=any($2::uuid[])',[owner,[...new Set(grants.map(g=>g.connectionId))]])).rows.map(r=>[r.id,readApplicationConnection(r.value)]))
+ const selected=grants.filter(g=>!wanted.has(g.application)||connections.has(g.connectionId)&&applicationAdoptionHash(connections.get(g.connectionId)!.definition)===wanted.get(g.application))
+ return rules.flatMap(r=>r.name!==applicationCallToolName?[r]:selected.length?[applicationGrantRule(selected)]:[])
 }
 export async function applicationReadinessForLoad(db:PoolClient,owner:string,loadId:string,market:Market):Promise<Record<string,{ready:boolean;fingerprint:string}>>{
  const items=(await db.query("select i.*,l.content_id,l.content_hash,l.status load_status from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id where l.owner_id=$1 and l.id=$2 and i.kind='application'",[owner,loadId])).rows,result:Record<string,{ready:boolean;fingerprint:string}>={}
+ const adopted=new Map((await packageApplicationStates(db,owner,[loadId],market)).map(s=>[s.itemInstanceId,s]))
  for(const item of items){
   const roles=(await db.query(`select ri.instance_id,r.role_id,r.phase from teloa_industry_loads l
    join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role'
    left join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
    where l.owner_id=$1 and l.id=$2 and l.relations @> jsonb_build_array(jsonb_build_object('kind','role-connection','from',ri.instance_id::text,'to',$3::text)) order by ri.instance_id`,[owner,loadId,item.instance_id])).rows
   if(item.load_status!=='active'||roles.some(row=>!row.role_id||!['prepared','needs-recovery'].includes(row.phase))){result[item.instance_id]={ready:false,fingerprint:createHash('sha256').update(JSON.stringify({status:item.load_status,roles})).digest('hex')};continue}
-  const app=await definition(db,owner,item,market)
+  const selected=adopted.get(item.instance_id);if(!selected){result[item.instance_id]={ready:false,fingerprint:createHash('sha256').update(JSON.stringify([item.instance_id,item.status])).digest('hex')};continue}const app=selected.current.definition
   const subjects:ApplicationSubject[]=roles.length?roles.map(row=>({kind:'employee',id:row.role_id})):[{kind:'owner'}],hashes=[]
-  for(const subject of subjects)hashes.push(await readiness(db,owner,subject,app))
-  result[item.instance_id]={ready:hashes.every(Boolean),fingerprint:createHash('sha256').update(JSON.stringify(hashes)).digest('hex')}
+  for(const subject of subjects)hashes.push(await applicationDefinitionReadiness(db,owner,subject,app))
+  result[item.instance_id]={ready:hashes.every(Boolean),fingerprint:createHash('sha256').update(JSON.stringify([selected.revision,selected.current,hashes])).digest('hex')}
  }
  return result
 }

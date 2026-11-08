@@ -1,0 +1,227 @@
+import test,{before,after} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {createServer} from 'node:http'
+import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
+import {WorkError,applicationGrantRule,applicationOperationGrants,applicationCallAllowed,applicationCallToolName,readIndustryApplicationUpgradePreview,type ApplicationAdoptionSource,type IndustryUpdateChoices} from '@teloa/contract'
+import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
+import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
+import {MarketContentStore} from '../src/market/content-store.ts'
+import {MarketLibraryService} from '../src/market/library.ts'
+import {IndustryLoadService} from '../src/work/industry-loads.ts'
+import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
+import {BusinessSpaceService} from '../src/work/business-spaces.ts'
+import {IndustryRoleService} from '../src/work/industry-roles.ts'
+import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
+import {RoleService} from '../src/work/roles.ts'
+import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
+import {TaskService} from '../src/work/tasks.ts'
+import {TaskRunService} from '../src/work/task-runs.ts'
+import {ObjectConversationService} from '../src/work/object-conversations.ts'
+import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
+import {ApplicationAccessService,validateApplicationGrants} from '../src/work/application-access.ts'
+import {ApplicationAdoptionService} from '../src/work/application-adoptions.ts'
+import {applicationReadinessForLoad,prepareRoleApplicationRules} from '../src/work/role-application-readiness.ts'
+import {TeamConfigurationRevisionService,beginTeamConfigurationChange} from '../src/work/team-configuration-revisions.ts'
+import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
+import {TeamApplicationConfigurationRestore} from '../src/work/team-configuration-application-restore.ts'
+import {applicationDefinition} from './fixtures/application-package.ts'
+import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
+import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
+import {executeApplicationCall} from '../../harness-dsh/src/application-tool.ts'
+import {createApplicationHttpTransport} from '../../harness-dsh/src/application-http.ts'
+import {createApplicationAdoptionHandler} from '../../harness-dsh/src/application-adoptions.ts'
+import {createApplicationAdoptionApi} from '../../client/ui-workbench/src/client/application-adoption-api.ts'
+
+let pool:Pool,container:StartedPostgreSqlContainer
+const identity={id:randomUUID,now:()=>new Date().toISOString()},file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:12});await initializeTeloaDatabase(pool)})
+after(async()=>{await pool?.end();await stopTestContainer(container)})
+
+async function fixture(count=2){
+ const owner=randomUUID(),scope='soc',actor={ownerId:owner,kind:'human' as const,scopeIds:[scope]},market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),roles=new RoleService(pool,identity),history=new TeamConfigurationRevisionService(pool)
+ const importPackage=async(version:string,namespace='example.apps')=>{
+  const definitions=Array.from({length:count},(_,i)=>({...applicationDefinition(),identity:{namespace,name:'logs-'+i},version,companionSkills:[]})),resources=definitions.map((d,i)=>({id:'app-'+i,identity:d.identity,kind:'application',title:d.title+' '+i,version,required:true,source:{kind:'local',path:'app-'+i+'.json'}})),manifest={format:'teloa.business-package/v5',id:'team',identity:{namespace:'example.teams',name:namespace==='example.apps'?'team':'other'},title:'应用工作',version,domain:scope,scope,description:'应用采用验收',resources:[...resources,{id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:resources.map(r=>({kind:'role-connection',from:'analyst',to:r.id})),entrypoints:[]}
+  const content=(await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'应用工作'},manifestPath:'teloa.json',files:[file('teloa.json',manifest),...definitions.map((d,i)=>file('app-'+i+'.json',d)),file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'检查日志',dataScope:'获准数据',executionScope:'执行已授权操作',runtimeConfig:{agentPresetId:'security-analyst'}})],references:[]})).content
+  const entries=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:resources.map(r=>r.id)})).resources
+  return {content,entries}
+ }
+ const old=await importPackage('1.0.0'),next=await importPackage('2.0.0'),space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner),load=await loads.create(owner,{requestId:randomUUID(),contentId:old.content.id,contentHash:old.content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ const employees=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail('没有知识依赖')},roles),role=(await employees.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(i=>i.kind==='role')!.instanceId})).role!
+ const materials=applicationMaterialStore(memoryCredentialPort()),app=new ApplicationAccessService(pool,market,materials,identity),seal={assertCurrent:()=>{}},service=new ApplicationAdoptionService(pool,market,identity,async()=>seal)
+ const source=(target=next):ApplicationAdoptionSource=>({kind:'select',changes:load.items.filter(i=>i.kind==='application').map(i=>({loadId:load.id,itemInstanceId:i.instanceId,libraryEntryId:target.entries.find(e=>e.localId===i.localId)!.entry.id}))}),command=async(selected=source())=>({requestId:randomUUID(),source:selected,expectedImpactDigest:(await service.preview(actor,{source:selected})).impactDigest}),change=async(selected=source())=>service.change(actor,await command(selected)),current=()=>history.current(actor,{scope})
+ const connect=async(pack=old,baseUrl='https://logs.example.com')=>{
+  const grants=[]
+  for(const {entry} of pack.entries){const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志 '+entry.id,environment:'测试',baseUrl,network:baseUrl.startsWith('http://127.0.0.1:')?'private':'public',state:'active'}),credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'账号',upstreamSubject:'analyst',action:'replace',accountConfirmed:true,material:{token:'test-key-'+entry.version}})
+   await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'});grants.push({application:connection.definition.identity.namespace+'/'+connection.definition.identity.name,connectionId:connection.id,operation:'search',parameterLimits:'{}',confirmation:'never' as const})
+  }
+  return grants
+ }
+ const grant=async(rules:ReturnType<typeof applicationGrantRule>[])=>{const r=(await roles.get(owner,role.id))!;return new RoleToolGrantService(pool,identity.now,(db,owner,employee,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:employee.id},rules)).change(owner,{roleId:role.id,expectedRoleVersion:r.version,action:'save',rules})}
+ return {owner,scope,actor,market,library,loads,roles,history,load,role,old,next,importPackage,materials,app,seal,service,source,command,change,current,connect,grant}
+}
+
+test('批量采用固定定义，配置回退不迁移连接账号或权限；原请求重试不覆盖后续选择',async()=>{
+ const f=await fixture(),grants=await f.connect();await f.grant([applicationGrantRule(grants)]);const access=await f.app.list(f.owner,{}),head=(await f.current()).revision!,command=await f.command()
+ f.materials.read=async()=>assert.fail('采用不读取密钥');f.materials.put=async()=>assert.fail('采用不改写密钥')
+ const preview=await f.service.preview(f.actor,{source:command.source});assert.equal(preview.changes.length,2);assert.ok(preview.changes.every(c=>c.employees.length===1&&!c.employees[0]!.ready))
+ const [a,b]=await Promise.all([f.service.change(f.actor,command),f.service.change(f.actor,command)]);assert.deepEqual(a,b);assert.deepEqual(await f.app.list(f.owner,{}),access)
+ const adopted=(await f.current()).revision!;assert.equal(adopted.version,head.version+1);assert.ok('applicationAdoptions'in adopted.snapshot);assert.equal(adopted.snapshot.applicationAdoptions.length,2)
+ const restored=await f.change({kind:'restore',requestId:a.requestId});assert.ok(restored.results.every(r=>r.revision===2));assert.ok((await f.service.directory(f.actor,{loadId:f.load.id})).items.every(i=>i.current.definition.version==='1.0.0'))
+ assert.deepEqual((await f.current()).revision!.snapshot,head.snapshot);assert.deepEqual(await f.app.list(f.owner,{}),access)
+ await f.change();const later=await f.current();assert.deepEqual(await f.service.change(f.actor,command),a);assert.deepEqual(await f.current(),later)
+ await assert.rejects(pool.query('delete from teloa_application_adoption_history where owner_id=$1',[f.owner]),/immutable/)
+})
+
+test('实际采用决定必需应用就绪及新工作授权集合，已配置旧版本不冒充新版本',async()=>{
+ const f=await fixture(),old=await f.connect();await f.grant([applicationGrantRule(old)]);const db=await pool.connect()
+ const ready=()=>applicationReadinessForLoad(db,f.owner,f.load.id,f.market)
+ try{
+  assert.ok(Object.values(await ready()).every(r=>r.ready));await f.change();assert.ok(Object.values(await ready()).every(r=>!r.ready))
+  await assert.rejects(prepareRoleApplicationRules(db,f.owner,f.role.id,[applicationGrantRule(old)],f.market),{code:'teloa/dependency-unavailable'})
+  const next=await f.connect(f.next),rules=[applicationGrantRule([...old,...next])];await f.grant(rules)
+  assert.ok(Object.values(await ready()).every(r=>r.ready));assert.deepEqual(applicationOperationGrants(await prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market)).map(g=>g.connectionId).sort(),next.map(g=>g.connectionId).sort())
+  const selected:ApplicationAdoptionSource={kind:'select',changes:f.load.items.filter(i=>i.kind==='application').map(i=>({loadId:f.load.id,itemInstanceId:i.instanceId,libraryEntryId:null}))};await f.change(selected)
+  assert.deepEqual(applicationOperationGrants(await prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market)).map(g=>g.connectionId).sort(),old.map(g=>g.connectionId).sort())
+ }finally{db.release()}
+})
+
+test('跨身份与越域拒绝；往返变更、权限变化使旧预览失效，最终撤权回滚整个批次',async()=>{
+ const f=await fixture(),other=await f.importPackage('3.0.0','other.apps')
+ await assert.rejects(f.service.preview(f.actor,{source:f.source(other)}),{code:'teloa/conflict'});await assert.rejects(f.service.directory({...f.actor,scopeIds:['general']},{loadId:f.load.id}),{code:'teloa/forbidden'})
+ const stale=await f.command(),first=await f.change();await f.change({kind:'restore',requestId:first.requestId});await assert.rejects(f.service.change(f.actor,stale),{code:'teloa/version-conflict'})
+ const authorizationPreview=await f.command(),grants=await f.connect();await f.grant([applicationGrantRule(grants)]);await assert.rejects(f.service.change(f.actor,authorizationPreview),{code:'teloa/version-conflict'})
+ const before=await f.service.directory(f.actor,{loadId:f.load.id}),head=await f.current(),command=await f.command();let assertions=0;f.seal.assertCurrent=()=>{if(++assertions===3)throw new WorkError('teloa/forbidden','提交前确认失效')}
+ await assert.rejects(f.service.change(f.actor,command),{code:'teloa/forbidden'});assert.deepEqual(await f.service.directory(f.actor,{loadId:f.load.id}),before);assert.deepEqual(await f.current(),head);assert.equal((await pool.query('select 1 from teloa_application_adoption_requests where owner_id=$1 and request_id=$2',[f.owner,command.requestId])).rowCount,0)
+})
+
+test('历史游标只属于当前包及其前身，不接受同一本人其他包的批次',async()=>{
+ const f=await fixture(),space=await new BusinessSpaceService(pool,identity).ensurePersonal(f.owner),other=await f.loads.create(f.owner,{requestId:randomUUID(),contentId:f.next.content.id,contentHash:f.next.content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}}),receipt=await f.change();assert.notEqual(other.id,f.load.id)
+ assert.equal((await f.service.history(f.actor,{loadId:f.load.id})).items.length,1);assert.equal((await f.service.history(f.actor,{loadId:other.id})).items.length,0)
+ await assert.rejects(f.service.history(f.actor,{loadId:other.id,before:receipt.requestId}),{code:'teloa/version-conflict'})
+})
+
+test('只读、修改后及跨事务准备不能写入；一个真实批次只执行一次采用集合更新',async()=>{
+ const f=await fixture(),db=await pool.connect(),before=await f.service.directory(f.actor,{loadId:f.load.id}),queries:string[]=[],tracked=new Proxy(db,{get(target,key){if(key==='query')return (...args:unknown[])=>{queries.push(String(args[0]));return Reflect.apply(target.query,target,args)};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})
+ try{
+  await db.query('begin');const read=await f.service.prepareInTransaction(tracked,f.actor,f.source());await assert.rejects(f.service.applyInTransaction(tracked,f.owner,read),{code:'teloa/forbidden'});await db.query('rollback')
+  await db.query('begin');const outer=await beginTeamConfigurationChange(tracked,f.owner,[f.scope]),prepared=await f.service.prepareInTransaction(tracked,f.actor,f.source(),{lock:true,outer}),copy=structuredClone(prepared)
+  await assert.rejects(f.service.applyInTransaction(tracked,f.owner,copy),{code:'teloa/forbidden'});const originalHash=prepared.effects[0]!.stateHash;prepared.effects[0]!.stateHash='0'.repeat(64);await assert.rejects(f.service.applyInTransaction(tracked,f.owner,prepared),{code:'teloa/forbidden'});prepared.effects[0]!.stateHash=originalHash
+  queries.length=0;await f.service.applyInTransaction(tracked,f.owner,prepared);assert.equal(queries.filter(q=>q.startsWith('insert into teloa_application_adoptions(')).length,1);await db.query('rollback')
+  await db.query('begin');const next=await f.service.prepareInTransaction(tracked,f.actor,f.source(),{lock:true,outer:await beginTeamConfigurationChange(tracked,f.owner,[f.scope])});await db.query('rollback');await db.query('begin');await assert.rejects(f.service.applyInTransaction(tracked,f.owner,next),{code:'teloa/forbidden'})
+ }finally{await db.query('rollback');db.release()}
+ assert.deepEqual(await f.service.directory(f.actor,{loadId:f.load.id}),before)
+})
+
+test('团队历史恢复应用采用的添加与移除；当前凭据撤销后仍只恢复定义，保持待配置',async()=>{
+ const f=await fixture(),grants=await f.connect();await f.grant([applicationGrantRule(grants)]);const target=(await f.current()).revision!
+ await f.change();const selected=(await f.current()).revision!,restores=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>f.seal},undefined,undefined,undefined,undefined,new TeamApplicationConfigurationRestore(f.market),f.service)
+ const preview=await restores.preview(f.actor,{scope:f.scope,version:target.version});assert.deepEqual(preview.blockers,[]);assert.equal(preview.applicationAdoptions?.length,2);assert.ok(preview.applicationAdoptions!.every(a=>a.employees[0]!.ready))
+ const credential=(await f.app.list(f.owner,{})).credentials[0]!;await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:credential.id,expectedVersion:credential.version,connectionId:credential.connectionId,name:credential.name,upstreamSubject:credential.upstreamSubject,action:'revoke'})
+ await assert.rejects(restores.confirm(f.actor,{scope:f.scope,version:target.version,requestId:randomUUID(),previewHash:preview.previewHash}),{code:'teloa/version-conflict'})
+ const pending=await restores.preview(f.actor,{scope:f.scope,version:target.version}),access=await f.app.list(f.owner,{});assert.deepEqual(pending.blockers,[]);assert.ok(pending.applicationAdoptions!.some(a=>!a.employees[0]!.ready))
+ const command={scope:f.scope,version:target.version,requestId:randomUUID(),previewHash:pending.previewHash},[a,b]=await Promise.all([restores.confirm(f.actor,command),restores.confirm(f.actor,command)])
+ assert.deepEqual(a,b);assert.deepEqual(a.result.snapshot,target.snapshot);assert.deepEqual(a.pausedRoleIds,[]);assert.deepEqual(await f.app.list(f.owner,{}),access)
+ const again=await restores.preview(f.actor,{scope:f.scope,version:selected.version});assert.deepEqual(again.blockers,[]);const receipt=await restores.confirm(f.actor,{scope:f.scope,version:selected.version,requestId:randomUUID(),previewHash:again.previewHash});assert.deepEqual(receipt.result.snapshot,selected.snapshot)
+ assert.deepEqual(await restores.confirm(f.actor,command),a);assert.deepEqual((await f.current()).revision,receipt.result)
+})
+
+test('团队恢复最终授权失效时，应用采用与团队结果修订一起撤销',async()=>{
+ const f=await fixture(),target=(await f.current()).revision!;await f.change();const before=await f.current(),directory=await f.service.directory(f.actor,{loadId:f.load.id});let valid=true,reached=false;f.seal.assertCurrent=()=>{if(!valid)throw new WorkError('teloa/forbidden','最终授权失效')}
+ const wrapped=new Proxy(pool,{get(target,key){if(key==='connect')return async()=>{const db=await target.connect();return new Proxy(db,{get(client,property){if(property==='query')return async(...args:unknown[])=>{const result=await Reflect.apply(client.query,client,args);if(String(args[0]).startsWith('insert into teloa_team_configuration_restores')){reached=true;valid=false}return result};const value=Reflect.get(client,property);return typeof value==='function'?value.bind(client):value}})};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})
+ const restores=new TeamConfigurationRestoreService(wrapped,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>f.seal},undefined,undefined,undefined,undefined,undefined,f.service),preview=await restores.preview(f.actor,{scope:f.scope,version:target.version})
+ await assert.rejects(restores.confirm(f.actor,{scope:f.scope,version:target.version,requestId:randomUUID(),previewHash:preview.previewHash}),{code:'teloa/forbidden'});assert.ok(reached);assert.deepEqual(await f.current(),before);assert.deepEqual(await f.service.directory(f.actor,{loadId:f.load.id}),directory)
+})
+
+test('连续整包升级保留单独采用的版本，原批次恢复沿真实继任关系定位当前使用方',async()=>{
+ const f=await fixture(),first=await f.change(),choices:IndustryUpdateChoices={resources:{'app-0':'keep','app-1':'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'};let current=f.load
+ for(const version of ['3.0.0','4.0.0']){
+  const candidate=await f.importPackage(version),command={requestId:randomUUID(),loadId:current.id,candidateContentId:candidate.content.id,expectedMappingHash:current.mappingHash,choices};let review:ReturnType<typeof readIndustryApplicationUpgradePreview>|undefined
+  await assert.rejects(f.loads.upgrade(f.owner,command),error=>{assert.ok(error instanceof WorkError);assert.equal(error.details?.reason,'industry-application-adoption-review');review=readIndustryApplicationUpgradePreview(error.details!.applicationAdoptions);return true})
+  assert.ok(review!.items.every(i=>i.current.definition.version==='2.0.0'&&i.target?.definition.version==='2.0.0'))
+  current=(await f.loads.upgrade(f.owner,{...command,applicationAdoptionDigest:review!.digest})).successor
+  assert.deepEqual(current.upgrade?.applicationAdoptions,review);assert.ok((await f.service.directory(f.actor,{loadId:current.id})).items.every(i=>i.original.definition.version===version&&i.current.definition.version==='2.0.0'))
+ }
+ const restore:ApplicationAdoptionSource={kind:'restore',requestId:first.requestId},preview=await f.service.preview(f.actor,{source:restore});assert.ok(preview.changes.every(c=>c.loadId===current.id))
+ await f.change(restore);assert.ok((await f.service.directory(f.actor,{loadId:current.id})).items.every(i=>i.current.definition.version==='1.0.0'));assert.equal((await f.service.history(f.actor,{loadId:current.id})).items.length,2)
+ await assert.rejects(f.service.preview(f.actor,{source:restore}),{code:'teloa/version-conflict'})
+})
+
+test('候选采用只替换明确选中的应用，旧预览检测往返修改，旧批次不能覆盖后来的候选选择',async()=>{
+ const f=await fixture(),first=await f.change(),candidate=await f.importPackage('3.0.0'),choices:IndustryUpdateChoices={resources:{'app-0':'candidate','app-1':'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'},command={requestId:randomUUID(),loadId:f.load.id,candidateContentId:candidate.content.id,expectedMappingHash:f.load.mappingHash,choices}
+ const review=async()=>{let result:ReturnType<typeof readIndustryApplicationUpgradePreview>|undefined;await assert.rejects(f.loads.upgrade(f.owner,command),error=>{assert.ok(error instanceof WorkError);result=readIndustryApplicationUpgradePreview(error.details!.applicationAdoptions);return true});return result!}
+ const prior=await review();await f.change({kind:'restore',requestId:first.requestId});await f.change();await assert.rejects(f.loads.upgrade(f.owner,{...command,applicationAdoptionDigest:prior.digest}),{code:'teloa/version-conflict'})
+ const latest=await review(),{successor}=await f.loads.upgrade(f.owner,{...command,applicationAdoptionDigest:latest.digest}),directory=await f.service.directory(f.actor,{loadId:successor.id})
+ assert.equal(directory.items.find(i=>i.itemInstanceId===successor.items.find(i=>i.localId==='app-0')!.instanceId)!.current.definition.version,'3.0.0');assert.equal(directory.items.find(i=>i.itemInstanceId===successor.items.find(i=>i.localId==='app-1')!.instanceId)!.current.definition.version,'2.0.0')
+ await assert.rejects(f.service.preview(f.actor,{source:{kind:'restore',requestId:first.requestId}}),{code:'teloa/version-conflict'});assert.deepEqual(await f.service.directory(f.actor,{loadId:successor.id}),directory)
+})
+
+test('真实任务固定原应用与账号；新任务采用当前定义，回退不重建在途任务，撤权仍立即生效',async()=>{
+ const calls:string[]=[],server=createServer(async(req,res)=>{for await(const _ of req){}calls.push(req.headers.authorization??'');res.setHeader('content-type','application/json');res.end('{"ok":true}')});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port,transport=createApplicationHttpTransport()
+ try{
+  const f=await fixture(),oldGrants=await f.connect(f.old,origin),nextGrants=await f.connect(f.next,origin);await f.grant([applicationGrantRule([...oldGrants,...nextGrants])]);const role=(await f.roles.get(f.owner,f.role.id))!;await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'验证应用版本'})
+  const prepare=async()=>{
+   const r=(await f.roles.get(f.owner,f.role.id))!,task=await new TaskService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{title:'应用版本任务',goal:'核对日志',scope:f.scope},assignee:{roleId:r.id,expectedVersion:r.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:f.owner,sessionId,status:'ready'})
+   await new ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+   const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:(rules,_knowledge,context)=>validateApplicationGrants(context.db,f.owner,{kind:'employee',id:r.id},rules),recheck:async()=>{}}}),run=await runs.prepare(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:r.id,expectedRoleVersion:r.version,sessionId,expectedLinkVersion:1});await runs.claim(f.owner,{runId:run.id})
+   const execute=()=>executeApplicationCall({owner:f.owner,service:async()=>f.app,caller:async(_exec,args)=>{const policy=await runs.toolPolicy(f.owner,{sessionId});if(!policy?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args))throw Error('not allowed');return {id:run.id,roleId:r.id,sessionId}}},{name:applicationCallToolName,callId:randomUUID(),arguments:{application:'example.apps/logs-0',operation:'search',parameters:'{"query":"audit"}'},signal:AbortSignal.timeout(5000)} as Parameters<typeof executeApplicationCall>[1],transport)
+   return {run,execute}
+  }
+  const old=await prepare();await old.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0');const adopted=await f.change();await old.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0')
+  const next=await prepare();await next.execute();assert.equal(calls.at(-1),'Bearer test-key-2.0.0')
+  await f.change({kind:'restore',requestId:adopted.requestId});const restored=await prepare();await restored.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0');await next.execute();assert.equal(calls.at(-1),'Bearer test-key-2.0.0');await old.execute();assert.equal(calls.at(-1),'Bearer test-key-1.0.0')
+  const r=(await f.roles.get(f.owner,f.role.id))!;await new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules)).change(f.owner,{roleId:r.id,expectedRoleVersion:r.version,action:'revoke',rules:[]});await assert.rejects(old.execute());await assert.rejects(next.execute());await assert.rejects(restored.execute())
+ }finally{transport.dispose();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))}
+})
+
+test('正式客户端与本人接口断线重开后核对同一批次，候选按需分页且读取不产生采用',async()=>{
+ const f=await fixture(),handler=createApplicationAdoptionHandler(f.owner,async()=>f.actor.scopeIds,async()=>f.service),journal={value:null as string|null,read(){return this.value},write(s:string){this.value=s},clear(){this.value=null}},sent:unknown[]=[];let lost=true
+ const call=async(endpoint:string,payload:unknown)=>{const value=await handler(endpoint,payload,f.seal);if(endpoint.endsWith('/change')){sent.push(payload);if(lost){lost=false;throw Error('lost response')}}return value},api=createApplicationAdoptionApi(call,f.owner,journal),directory=await api.directory(f.load.id),candidates=await api.candidates(directory.items[0]!);assert.equal(candidates.items.length,2);assert.equal(candidates.nextCursor,null)
+ const before=await f.current(),preview=await api.preview(f.load.id,f.source());assert.deepEqual(await f.current(),before);await assert.rejects(api.change(f.load.id,preview),/lost response/);assert.ok(journal.value)
+ const rebuilt=createApplicationAdoptionApi(call,f.owner,journal),receipt=await rebuilt.recover();assert.deepEqual(sent[0],sent[1]);assert.equal(journal.value,null);assert.equal((await rebuilt.history(f.load.id)).items.length,1)
+ await f.change({kind:'restore',requestId:receipt.requestId});const after=await f.current();await f.service.change(f.actor,sent[0]);assert.deepEqual(await f.current(),after)
+})
+
+test('卸载重装保留实际应用定义与批次血缘，恢复原选择不自动创建账号和权限',async()=>{
+ const f=await fixture(),first=await f.change(),before=await f.app.list(f.owner,{})
+ await f.loads.unload(f.owner,{requestId:randomUUID(),loadId:f.load.id,expectedMappingHash:f.load.mappingHash})
+ const space=await new BusinessSpaceService(pool,identity).ensurePersonal(f.owner),reload=await f.loads.create(f.owner,{requestId:randomUUID(),contentId:f.old.content.id,contentHash:f.old.content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ assert.notEqual(reload.id,f.load.id);assert.ok((await f.service.directory(f.actor,{loadId:reload.id})).items.every(s=>s.current.definition.version==='2.0.0'))
+ const restore:ApplicationAdoptionSource={kind:'restore',requestId:first.requestId};assert.ok((await f.service.preview(f.actor,{source:restore})).changes.every(s=>s.loadId===reload.id));await f.change(restore)
+ assert.ok((await f.service.directory(f.actor,{loadId:reload.id})).items.every(s=>s.current.definition.version==='1.0.0'));assert.deepEqual(await f.app.list(f.owner,{}),before)
+})
+
+test('101 项团队应用恢复整体校验、分两批写入，只追加一次组合修订；候选扫描有界且分页完整',{timeout:120000},async()=>{
+ const f=await fixture(101),target=(await f.current()).revision!,source=f.source();assert.equal(source.kind,'select');if(source.kind!=='select')throw Error()
+ for(let i=0;i<source.changes.length;i+=100)await f.change({kind:'select',changes:source.changes.slice(i,i+100)})
+ const before=(await f.current()).revision!,queries:string[]=[],wrapped=new Proxy(pool,{get(target,key){if(key==='connect')return async()=>{const db=await target.connect();return new Proxy(db,{get(client,property){if(property==='query')return (...args:unknown[])=>{queries.push(String(args[0]));return Reflect.apply(client.query,client,args)};const value=Reflect.get(client,property);return typeof value==='function'?value.bind(client):value}})};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})
+ const restores=new TeamConfigurationRestoreService(wrapped,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>f.seal},undefined,undefined,undefined,undefined,undefined,f.service),preview=await restores.preview(f.actor,{scope:f.scope,version:target.version})
+ assert.deepEqual(preview.blockers,[]);assert.equal(preview.applicationAdoptions?.length,101);queries.length=0
+ const receipt=await restores.confirm(f.actor,{scope:f.scope,version:target.version,requestId:randomUUID(),previewHash:preview.previewHash})
+ assert.deepEqual(receipt.result.snapshot,target.snapshot);assert.equal(receipt.result.version,before.version+1);assert.equal(queries.filter(q=>q.startsWith('insert into teloa_application_adoptions(')).length,2)
+ const state=(await f.service.directory(f.actor,{loadId:f.load.id})).items[0]!,seen:string[]=[],cursors=new Set<string>();let cursor:string|undefined
+ do{const page=await f.service.candidates(f.actor,{loadId:f.load.id,itemInstanceId:state.itemInstanceId,...cursor?{cursor}:{}});assert.ok(page.items.length<=20);seen.push(...page.items.map(i=>i.libraryEntryId!));if(page.nextCursor){assert.ok(!cursors.has(page.nextCursor));cursors.add(page.nextCursor)}cursor=page.nextCursor??undefined}while(cursor)
+ assert.equal(seen.length,2);assert.equal(new Set(seen).size,2);assert.equal(cursors.size,0,'同应用版本在查询中筛选，不逐页扫描另外一百个应用')
+})
+
+test('同应用超过二十个版本时候选可分页，跨应用游标拒绝且重复读取不修改采用',async()=>{
+ const f=await fixture(1);for(let version=3;version<=23;version++)await f.importPackage(version+'.0.0')
+ const other=await f.importPackage('1.0.0','other.apps'),before=await f.current(),item=f.load.items.find(i=>i.kind==='application')!,input={loadId:f.load.id,itemInstanceId:item.instanceId},first=await f.service.candidates(f.actor,input)
+ assert.equal(first.items.length,20);assert.ok(first.nextCursor);const next=await f.service.candidates(f.actor,{...input,cursor:first.nextCursor});assert.equal(next.items.length,3);assert.equal(next.nextCursor,null);assert.equal(new Set([...first.items,...next.items].map(i=>i.libraryEntryId)).size,23)
+ await assert.rejects(f.service.candidates(f.actor,{...input,cursor:other.entries[0]!.entry.id}),{code:'teloa/version-conflict'});assert.deepEqual(await f.service.candidates(f.actor,input),first);assert.deepEqual(await f.current(),before)
+})
+
+test('恢复本身可以再次撤回，沿用包原始版本的历史不丢失，较早批次不能覆盖新代次',async()=>{
+ const f=await fixture(),first=await f.change(),restored=await f.change({kind:'restore',requestId:first.requestId})
+ assert.ok((await f.service.directory(f.actor,{loadId:f.load.id})).items.every(s=>s.current.libraryEntryId===null))
+ await f.change({kind:'restore',requestId:restored.requestId});assert.ok((await f.service.directory(f.actor,{loadId:f.load.id})).items.every(s=>s.current.definition.version==='2.0.0'&&s.revision===3))
+ await assert.rejects(f.service.preview(f.actor,{source:{kind:'restore',requestId:first.requestId}}),{code:'teloa/version-conflict'});assert.equal((await f.service.history(f.actor,{loadId:f.load.id})).items.length,3)
+})
+
+test('旧加载中被跳过的必需应用不能被当成没有依赖而启用或准备新任务',async()=>{
+ const f=await fixture(),grants=await f.connect();await f.grant([applicationGrantRule(grants)])
+ await pool.query("update teloa_industry_load_items set status='skipped' where load_id=$1 and kind='application'",[f.load.id])
+ const db=await pool.connect();try{await db.query('begin');await assert.rejects(prepareRoleApplicationRules(db,f.owner,f.role.id,[applicationGrantRule(grants)],f.market),{code:'teloa/dependency-unavailable'})}finally{await db.query('rollback');db.release()}
+ const role=(await f.roles.get(f.owner,f.role.id))!;await assert.rejects(new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'核对旧依赖'}),{code:'teloa/dependency-unavailable'});assert.equal((await f.roles.get(f.owner,f.role.id))!.state,'paused')
+})

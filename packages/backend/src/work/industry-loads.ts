@@ -4,10 +4,13 @@ import {industrySkillNameDigest} from './industry-skill-name.ts'
 import {preparedIndustryKnowledgeResource} from './industry-knowledge-dependencies.ts'
 import {industryKnowledgeDigests} from './industry-knowledge.ts'
 import {carryPackageKnowledgeAdoptions,packageKnowledgeStates} from './knowledge-adoption-state.ts'
+import {carryApplicationAdoptions} from './application-adoption-state.ts'
+import {previewIndustryApplicationUpgrade,industryApplicationUpgradeDigest} from './industry-application-upgrade.ts'
+import {MarketContentStore} from '../market/content-store.ts'
 import {BusinessConfigurationStore} from './business-configuration-store.ts'
 import type {Pool,PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
-import {WorkError,isRecord,isResourceSpec,industryResourceModelDependencies,type IndustryModelDependency,compareIndustryUpdateCore,industryUpdateCanonical,industryUpdateChoiceProblem,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,type IndustrySkillUpgradeSnapshot,type IndustryUpdateChoices} from '@teloa/contract'
+import {WorkError,isRecord,isResourceSpec,industryResourceModelDependencies,type IndustryModelDependency,compareIndustryUpdateCore,industryUpdateCanonical,industryUpdateChoiceProblem,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,type IndustryApplicationUpgradePreview,type IndustrySkillUpgradeSnapshot,type IndustryUpdateChoices} from '@teloa/contract'
 import {previewIndustrySkillUpgrade,carryIndustrySkillUpgrade,industrySkillUpgradeSnapshotDigest} from './industry-skill-upgrade.ts'
 import {detachIndustryInstanceByItem} from './industry-instance-kit.ts'
 import {initializeBusinessSpaces} from './business-spaces.ts'
@@ -28,7 +31,7 @@ export type IndustryLoadItem={localId:string;instanceId:string;kind:IndustryLoad
 /** 加载自身的生命周期：`unloaded` 由卸载产生，`superseded` 由升级产生，两者都不再提供可执行血缘。 */
 export type IndustryLoadStatus='active'|'unloaded'|'superseded'
 /** 继任加载的升级血缘：被替代的加载、它的模板版本，以及当时固定下来的升级计划。非继任加载没有这一段。 */
-export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:IndustryUpdateChoices;diffDigest:string;createdAt:string;skillAdoptions?:IndustrySkillUpgradeSnapshot}
+export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:IndustryUpdateChoices;diffDigest:string;createdAt:string;skillAdoptions?:IndustrySkillUpgradeSnapshot;applicationAdoptions?:IndustryApplicationUpgradePreview}
 /** `domain` 是市场行业归类；`scope`/`space.scope` 是这次加载所属的业务范围标签，不再是 `space-<id>`。 */
 export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:IndustryLoadItem[];relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;unloadedAt?:string;upgrade?:IndustryLoadUpgrade}
 export type IndustryLoadPage={items:IndustryLoadRecord[]}
@@ -184,10 +187,14 @@ export async function initializeIndustryLoads(pool:Pool):Promise<void>{
  create table if not exists teloa_industry_upgrade_plans(owner_id text not null,load_id uuid not null references teloa_industry_loads(id),successor_load_id uuid not null references teloa_industry_loads(id),choices jsonb not null check(jsonb_typeof(choices)='object'),diff_digest text not null check(diff_digest ~ '^[0-9a-f]{64}$'),created_at timestamptz not null,primary key(owner_id,successor_load_id));
  alter table teloa_industry_upgrade_plans add column if not exists skill_adoptions jsonb check(jsonb_typeof(skill_adoptions)='object');
  alter table teloa_industry_upgrade_plans add column if not exists skill_adoptions_digest text check(skill_adoptions_digest ~ '^[a-f0-9]{64}$');
+ alter table teloa_industry_upgrade_plans add column if not exists application_adoptions jsonb check(jsonb_typeof(application_adoptions)='object');
+ alter table teloa_industry_upgrade_plans add column if not exists application_adoptions_digest text check(application_adoptions_digest ~ '^[a-f0-9]{64}$');
  alter table teloa_industry_upgrade_plans drop constraint if exists teloa_industry_upgrade_skill_pair;
  alter table teloa_industry_upgrade_plans add constraint teloa_industry_upgrade_skill_pair check((skill_adoptions is null)=(skill_adoptions_digest is null));
+ alter table teloa_industry_upgrade_plans drop constraint if exists teloa_industry_upgrade_application_pair;
+ alter table teloa_industry_upgrade_plans add constraint teloa_industry_upgrade_application_pair check((application_adoptions is null)=(application_adoptions_digest is null));
  create or replace function teloa_industry_upgrade_skill_immutable() returns trigger language plpgsql as $body$ begin
-  if old.skill_adoptions is not null then raise exception 'industry upgrade skill history is immutable'; end if;
+  if old.skill_adoptions is not null or old.application_adoptions is not null then raise exception 'industry upgrade adoption history is immutable'; end if;
   if TG_OP='DELETE' then return old; end if; return new;
  end $body$;
  drop trigger if exists teloa_industry_upgrade_skill_immutable on teloa_industry_upgrade_plans;
@@ -228,7 +235,7 @@ export class IndustryLoadService{
   if(row.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
   const itemRows=(await db.query('select * from teloa_industry_load_items where load_id=$1 order by local_id',[loadId])).rows
   const reloadSource=row.reloads===null?undefined:(await db.query('select owner_id,content_id,content_hash,space_id,status,source_snapshot from teloa_industry_loads where id=$1',[row.reloads])).rows[0]
-  const planRow=(await db.query('select choices,diff_digest,created_at,skill_adoptions,skill_adoptions_digest from teloa_industry_upgrade_plans where owner_id=$1 and successor_load_id=$2',[ownerId,loadId])).rows[0]
+  const planRow=(await db.query('select choices,diff_digest,created_at,skill_adoptions,skill_adoptions_digest,application_adoptions,application_adoptions_digest from teloa_industry_upgrade_plans where owner_id=$1 and successor_load_id=$2',[ownerId,loadId])).rows[0]
   // 沿用项的实例挂在被替代的加载上，因此按实例身份（全表唯一）而不是按加载查询，两类身份一次取齐。
   const instanceStates=await this.instanceStates(db,ownerId,itemRows.flatMap(item=>[item.instance_id,item.carried_from]).filter((value):value is string=>uuid(value)))
   try{
@@ -250,6 +257,8 @@ export class IndustryLoadService{
      if(industrySkillUpgradeSnapshotDigest(ownerId,upgrade.loadId,row.id,fixed)!==planRow.skill_adoptions_digest)throw Error()
      upgrade.skillAdoptions=fixed
     }
+    if((planRow.application_adoptions===null)!==(planRow.application_adoptions_digest===null))throw Error()
+    if(planRow.application_adoptions!==null){const fixed=readIndustryApplicationUpgradePreview(planRow.application_adoptions);if(fixed.loadId!==upgrade.loadId||fixed.candidateContentId!==row.content_id||industryApplicationUpgradeDigest(ownerId,upgrade.loadId,row.id,fixed)!==planRow.application_adoptions_digest)throw Error();upgrade.applicationAdoptions=fixed}
    }
    const carried=items.flatMap(item=>item.carriedFrom?[item.carriedFrom]:[]);if(new Set(carried).size!==carried.length)throw Error()
    const byLocal=new Map(items.map(item=>[item.localId,item])),byInstance=new Set(items.map(item=>item.instanceId));if(byLocal.size!==items.length||byInstance.size!==items.length||items.length!==snapshot.resources.length||row.mapping_hash!==mappingHash(items))throw Error()
@@ -336,6 +345,7 @@ export class IndustryLoadService{
     await db.query('commit');return result
    }
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[snapshot.scope])
+   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
    const loadId=await this.insert(db,ownerId,data,snapshot,now,{duplicate:'reuse',...(configuration?{configuration}:{})})
    await db.query('insert into teloa_industry_load_requests values($1,$2,$3,$4)',[ownerId,data.requestId,JSON.stringify(data.spec),loadId])
    const result=await this.read(db,ownerId,loadId)
@@ -351,6 +361,7 @@ export class IndustryLoadService{
  private async repairReceipt(db:PoolClient,ownerId:string,data:Input,snapshot:ResolvedIndustryLoadSourceSnapshot,now:string,previous:IndustryLoadRecord,configuration?:{scope:string;version:number;hash:string}):Promise<IndustryLoadRecord>{
   if(configuration)await lockBusinessConfiguration(db,ownerId,snapshot.scope);else await this.lockConfiguration(db,ownerId,snapshot.scope)
   const configurationChange=await beginTeamConfigurationChange(db,ownerId,[snapshot.scope])
+  await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
   const original=(await db.query('select source_snapshot from teloa_industry_loads where id=$1 and owner_id=$2 for update',[previous.id,ownerId])).rows[0]
   const current=await this.read(db,ownerId,previous.id)
   if(!original||current.contentId===data.contentId||current.contentHash!==data.contentHash||current.space.id!==data.target.spaceId||current.status!=='active'||current.upgrade||!same(sourceSnapshot(original.source_snapshot),snapshot))throw corrupt()
@@ -413,6 +424,7 @@ export class IndustryLoadService{
   await db.query('insert into teloa_industry_loads(id,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,space_version,mapping_hash,relations,entrypoints,created_at,supersedes,reloads) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)',[loadId,ownerId,data.contentId,data.contentHash,snapshot.templateId,snapshot.templateVersion,snapshot.title,snapshot.domain,snapshot.scope,snapshot.description,JSON.stringify(snapshot),space.id,space.version,digest,JSON.stringify(relations),JSON.stringify(entrypoints),now,options.supersedes??null,reloaded?.id??null])
   for(const item of snapshot.resources)await db.query('insert into teloa_industry_load_items(load_id,local_id,instance_id,kind,title,version,required,status,carried_from) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[loadId,item.localId,mapping.get(item.localId),item.kind,item.title,item.version,item.required,item.available?'pending-adapter':'skipped',carriedFrom.get(item.localId)??null])
   await carryPackageKnowledgeAdoptions(db,ownerId,options.supersedes??reloaded?.id,loadId,now)
+  if(reloaded&&!options.supersedes)await carryApplicationAdoptions(db,ownerId,reloaded.id,loadId,{resources:{},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'},new MarketContentStore(this.pool,this.identity),now)
   return loadId
  }
  private async preparedKnowledge(db:PoolClient,ownerId:string,load:IndustryLoadRecord):Promise<Map<string,string>>{
@@ -596,6 +608,7 @@ export class IndustryLoadService{
    if(typeof initialScope!=='string')throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    await this.lockConfiguration(db,ownerId,initialScope)
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[initialScope])
+   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
    const locked=(await db.query('select owner_id,status,mapping_hash from teloa_industry_loads where id=$1 for update',[loadId])).rows[0]
    if(!locked||locked.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
@@ -619,14 +632,15 @@ export class IndustryLoadService{
   * `candidate`/新增资源留作继任加载上的待接入项；Skill 按当前采用另行携带引用，跳过的可选 Skill 不进入准备。
   */
  async upgrade(ownerId:string,value:unknown):Promise<{superseded:IndustryLoadRecord;successor:IndustryLoadRecord}>{
-  owner(ownerId);const row=exact(value,['requestId','loadId','candidateContentId','choices','expectedMappingHash','knowledgeResetDigest','skillAdoptionDigest'])
+  owner(ownerId);const row=exact(value,['requestId','loadId','candidateContentId','choices','expectedMappingHash','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest'])
   if(row.knowledgeResetDigest!==undefined&&!hash(row.knowledgeResetDigest))throw invalid()
   if(row.skillAdoptionDigest!==undefined&&!hash(row.skillAdoptionDigest))throw invalid()
+  if(row.applicationAdoptionDigest!==undefined&&!hash(row.applicationAdoptionDigest))throw invalid()
   if(!uuid(row.requestId)||!uuid(row.loadId)||!uuid(row.candidateContentId)||!hash(row.expectedMappingHash))throw invalid()
   let choices:IndustryUpdateChoices
   try{choices=readIndustryUpdateChoices(row.choices)}catch{throw invalid()}
   const requestId=row.requestId.toLowerCase(),loadId=row.loadId.toLowerCase(),candidateContentId=row.candidateContentId.toLowerCase()
-  const spec={loadId,candidateContentId,expectedMappingHash:row.expectedMappingHash,choices,...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.skillAdoptionDigest===undefined?{}:{skillAdoptionDigest:row.skillAdoptionDigest as string})}
+  const spec={loadId,candidateContentId,expectedMappingHash:row.expectedMappingHash,choices,...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.skillAdoptionDigest===undefined?{}:{skillAdoptionDigest:row.skillAdoptionDigest as string}),...(row.applicationAdoptionDigest===undefined?{}:{applicationAdoptionDigest:row.applicationAdoptionDigest as string})}
   const query='select *,request_spec=$3::jsonb as same_request from teloa_industry_load_upgrade_requests where owner_id=$1 and request_id=$2'
   const replay=async(db:PoolClient,receipt:Record<string,unknown>):Promise<{superseded:IndustryLoadRecord;successor:IndustryLoadRecord}>=>{
    if(!receipt.same_request)throw new WorkError('teloa/conflict','同一升级请求不能更换目标加载、候选内容或处理方式。')
@@ -669,6 +683,10 @@ export class IndustryLoadService{
    if(item.required)throw new WorkError('teloa/invalid-input','候选包的必需知识不能跳过，请保留当前采用或选择候选版本。')
    item.available=false
   }
+  for(const item of snapshot.resources)if(item.kind==='application'&&(choices.resources[item.localId]==='skip'||(choices.resources[item.localId]??'keep')==='keep'&&current.items.some(old=>old.localId===item.localId&&old.status==='skipped'))){
+   if(item.required)throw new WorkError('teloa/invalid-input','候选包的必需应用不能跳过，请保留当前采用或选择候选版本。')
+   item.available=false
+  }
   const digest=createHash('sha256').update(industryUpdateCanonical(diff)).digest('hex')
   // 未列出选择的资源一律未变化，默认沿用旧实例；`candidate`/`skip`/`detach` 与新增资源都不带沿用来源。
   // 只有有实例投影的六类才标沿用（`carryKinds`），知识在事务内排除尚未准备的空实例，Skill 按实际采用清单携带。
@@ -703,6 +721,7 @@ export class IndustryLoadService{
    if(receipt){const result=await replay(db,receipt);await db.query('commit');return result}
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[current.scope,...await teamConfigurationLoadEmployeeScopes(db,ownerId,loadId)])
    await this.lockConfiguration(db,ownerId,current.scope)
+   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
    const locked=(await db.query('select owner_id,status,mapping_hash,content_hash,space_id from teloa_industry_loads where id=$1 for update',[loadId])).rows[0]
    if(!locked||locked.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
@@ -727,12 +746,15 @@ export class IndustryLoadService{
      carriedFrom.delete(item.localId)
     }
    }
+   const market=new MarketContentStore(this.pool,this.identity),applicationPreview=await previewIndustryApplicationUpgrade(db,ownerId,current,{id:candidateContentId,hash:candidate.hash},choices,market,snapshot.resources)
+   if((applicationPreview.items.some(i=>i.revision>0)||spec.applicationAdoptionDigest!==undefined)&&spec.applicationAdoptionDigest!==applicationPreview.digest)throw new WorkError(spec.applicationAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的应用版本及本次升级处理方式。',{reason:'industry-application-adoption-review',applicationAdoptions:applicationPreview})
    const skillPreview=await previewIndustrySkillUpgrade(db,ownerId,current,{id:candidateContentId,hash:candidate.hash},choices,true,{snapshot,carriedFrom})
    if((skillPreview.items.length||skillPreview.roleChanges?.length||spec.skillAdoptionDigest!==undefined)&&spec.skillAdoptionDigest!==skillPreview.digest)throw new WorkError(spec.skillAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的技能及本次升级处理方式。',{reason:'industry-skill-adoption-review',skillAdoptions:skillPreview})
    if(skillPreview.roleChanges?.length&&!this.roles?.applySkillBindingsInTransaction)throw new WorkError('teloa/dependency-unavailable','员工技能变更服务尚未接入，不能完成此升级。')
    const knowledgeRoles=await this.knowledgeUpgradeRoles(db,ownerId,current,snapshot,choices)
    await this.resetKnowledgeForImport(db,ownerId,this.knowledgeUpgradeResetLoad(current,choices),{id:candidateContentId,hash:candidate.hash,choices},spec.knowledgeResetDigest,requestId,now,knowledgeRoles,configurationChange)
    const successorId=await this.insert(db,ownerId,{contentId:candidateContentId,contentHash:candidate.hash,target:{kind:'existing',spaceId:current.space.id,expectedVersion:current.space.version}},snapshot,now,{duplicate:'reject',supersedes:loadId,carriedFrom})
+   await carryApplicationAdoptions(db,ownerId,loadId,successorId,choices,market,now)
    const skillAdoptions=skillPreview.items.length||skillPreview.roleChanges?.length?await carryIndustrySkillUpgrade(db,ownerId,successorId,skillPreview):undefined
    const awaitingKnowledge={...current,items:current.items.filter(item=>item.kind==='knowledge'&&!carriedFrom.has(item.localId)&&snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId&&next.available)&&!['skip','detach'].includes(choices.resources[item.localId]??'candidate'))}
    const pendingKnowledge=await this.knowledgeResetTarget(db,ownerId,awaitingKnowledge)
@@ -744,7 +766,7 @@ export class IndustryLoadService{
    const removedKnowledge=current.items.filter(item=>item.kind==='knowledge'&&!snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId&&next.available)),removedResources=[]
    for(const item of removedKnowledge){const ids=await this.knowledgeResetTarget(db,ownerId,{...current,items:[item]});for(const resourceId of ids.originResourceIds)removedResources.push({resourceId,localId:item.localId})}
    await retireEmployeeKnowledgeImportDocumentsInTransaction(db,ownerId,{previousLoadId:current.id,loadId:successorId,resources:removedResources,roleIds:knowledgeRoles,now})
-   await db.query('insert into teloa_industry_upgrade_plans(owner_id,load_id,successor_load_id,choices,diff_digest,created_at,skill_adoptions,skill_adoptions_digest) values($1,$2,$3,$4,$5,$6,$7,$8)',[ownerId,loadId,successorId,JSON.stringify(choices),digest,now,skillAdoptions?JSON.stringify(skillAdoptions):null,skillAdoptions?industrySkillUpgradeSnapshotDigest(ownerId,loadId,successorId,skillAdoptions):null])
+   await db.query('insert into teloa_industry_upgrade_plans(owner_id,load_id,successor_load_id,choices,diff_digest,created_at,skill_adoptions,skill_adoptions_digest,application_adoptions,application_adoptions_digest) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[ownerId,loadId,successorId,JSON.stringify(choices),digest,now,skillAdoptions?JSON.stringify(skillAdoptions):null,skillAdoptions?industrySkillUpgradeSnapshotDigest(ownerId,loadId,successorId,skillAdoptions):null,applicationPreview.items.length?JSON.stringify(applicationPreview):null,applicationPreview.items.length?industryApplicationUpgradeDigest(ownerId,loadId,successorId,applicationPreview):null])
    await db.query("update teloa_industry_loads set status='superseded' where id=$1 and owner_id=$2",[loadId,ownerId])
    for(const target of detachTargets)if(present.has(target.table))await detachIndustryInstanceByItem(db,target.table,ownerId,target.itemInstanceId,now)
    for(const target of roleTargets)await this.roles!.applyTemplateInTransaction(db,ownerId,target,configurationChange)

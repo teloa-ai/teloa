@@ -4,12 +4,13 @@ import {compareTeamConfiguration} from '../../src/team-configuration-comparison.
 import {readTeamConfigurationRevision,readTeamConfigurationComposition,type TeamConfigurationComposition} from '../../src/team-configuration.ts'
 import {readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreConfirm} from '../../src/team-configuration-restore.ts'
 import {knowledgeAdoptionFixture} from './knowledge-adoptions.ts'
+import {applicationAdoptionFixture} from './application-adoptions.ts'
 import {applicationRestoreSelections,applicationRestoreDefaults,applicationRestoreRoles} from '../../src/team-configuration-application-restore.ts'
 export const restoreHash=(v:unknown)=>createHash('sha256').update(industryUpdateCanonical(v)).digest('hex')
 export const restoreId=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
 export function restoreFixture(scope='SOC',pause=false){
  const roleId=restoreId(1),ownerId='owner',createdAt='2026-11-08T00:00:00.000Z'
- const snapshot=(duty:string):TeamConfigurationComposition=>({format:'teloa.team-configuration/v6',packages:[],skills:[],businessConfiguration:null,employees:[{roleId,definition:{name:'分析员',kind:'employee',scopes:[scope],duty,dataScope:'项目资料',executionScope:'只读',skills:[],knowledge:[]}}],knowledge:{resources:[],packages:[],employees:[]},applications:{connections:[],employees:[]},packageInstances:[],plans:[]})
+ const snapshot=(duty:string):TeamConfigurationComposition=>({format:'teloa.team-configuration/v7',packages:[],skills:[],businessConfiguration:null,employees:[{roleId,definition:{name:'分析员',kind:'employee',scopes:[scope],duty,dataScope:'项目资料',executionScope:'只读',skills:[],knowledge:[]}}],knowledge:{resources:[],packages:[],employees:[]},applications:{connections:[],employees:[]},packageInstances:[],plans:[],applicationAdoptions:[]})
  function revision(version:number,value:TeamConfigurationComposition,parentHash:string|null,requestId:string|null=null){const body={ownerId,scope,version,parentHash,snapshot:value,snapshotHash:restoreHash(value),change:{kind:requestId?'configuration-restore':'observed',requestId},createdAt};return readTeamConfigurationRevision({...body,hash:restoreHash(body)})}
  const target=revision(1,snapshot('原职责'),null),current=revision(2,snapshot('新版职责'),target.hash)
  const body={ownerId,scope,target,current:current.snapshot,currentRevisionHash:current.hash,matchesCurrentRevision:true,...compareTeamConfiguration(current.snapshot,target.snapshot)},comparison={...body,comparisonHash:restoreHash(body)}
@@ -88,5 +89,19 @@ export function restoreApplicationsFixture(count=25,selections=false){
  const applicationConfiguration={keys,stateHash:'c'.repeat(64),connections:selections?[]:[{id:first,version:2}],...selections?{selections:applicationRestoreSelections(comparison,keys).map((s,i)=>({...s,version:1,ready:i!==0}))}:{},defaults:applicationRestoreDefaults(comparison,keys).map((d,i)=>({...d,ready:i!==0})),employees:applicationRestoreRoles(comparison,keys).map(r=>({roleId:r.roleId,version:2,state:'active',pause:r.connectionChanged}))}
  const prepare={comparison,employees:[],applicationConfiguration,blockers:[]},preview=readTeamConfigurationRestorePreview({...prepare,previewHash:restoreHash(prepare)}),request={...f.request,previewHash:preview.previewHash}
  const receipt=(request:TeamConfigurationRestoreConfirm)=>{const old=f.receipt(request),result=revision(old.result,false,current.hash),{receiptHash:_,...previous}=old,body={...previous,target,result,base:{revisionHash:current.hash,snapshotHash:current.snapshotHash},pausedRoleIds:selections?[]:ids};return readTeamConfigurationRestoreReceipt({...body,receiptHash:restoreHash(body)})}
+ return {...f,target,current,comparison,preview,request,receipt}
+}
+
+export function restoreApplicationAdoptionsFixture(count=25,mode:'remove'|'add'|'replace'='remove'){
+ const f=restoreFixture(),adoption=applicationAdoptionFixture(count),items=adoption.directory.items
+ const packages=[{loadId:adoption.loadId,contentId:restoreId(20),contentHash:'a'.repeat(64),templateId:'restorable-applications',templateVersion:'1.0.0',mappingHash:'d'.repeat(64),items:items.map((item,i)=>({localId:'logs-'+i,instanceId:item.itemInstanceId,kind:'application',version:'1.0.0',required:true,skipped:false,carriedFrom:null})),relations:[],entrypoints:[]}]
+ const old=mode==='remove'?items.map(i=>i.original):adoption.candidates,next=mode==='add'?items.map(i=>i.original):mode==='remove'?adoption.candidates:adoption.candidates.map((r,i)=>({...r,contentId:restoreId(30),contentHash:'e'.repeat(64),libraryEntryId:restoreId(3000+i),definition:{...r.definition,version:'3.0.0'}}))
+ const revision=(prior:typeof f.target,current:boolean,parentHash:string|null)=>{
+  const {hash:_,...previous}=prior,resources=current?next:old,snapshot=readTeamConfigurationComposition({...prior.snapshot,packages,employees:'employees'in f.target.snapshot?f.target.snapshot.employees:[],applicationAdoptions:items.flatMap((item,i)=>resources[i]===item.original?[]:[{loadId:item.loadId,itemInstanceId:item.itemInstanceId,target:resources[i]}])})
+  const body={...previous,snapshot,snapshotHash:restoreHash(snapshot),parentHash};return readTeamConfigurationRevision({...body,hash:restoreHash(body)})
+ }
+ const target=revision(f.target,false,null),current=revision(f.current,true,target.hash),{comparisonHash:_,...prior}=f.comparison,body={...prior,target,current:current.snapshot,currentRevisionHash:current.hash,...compareTeamConfiguration(current.snapshot,target.snapshot)},comparison={...body,comparisonHash:restoreHash(body)}
+ const applicationAdoptions=items.map((item,i)=>({...item,revision:2,current:next[i]!,target:old[i]!,employees:[{roleId:f.roleId,name:'分析员',version:2,ready:i!==0}],stateHash:'d'.repeat(64)})),prepare={comparison,employees:[],applicationAdoptions,blockers:[]},preview=readTeamConfigurationRestorePreview({...prepare,previewHash:restoreHash(prepare)}),request={...f.request,previewHash:preview.previewHash}
+ const receipt=(request:TeamConfigurationRestoreConfirm)=>{const previous=f.receipt(request),result=revision(previous.result,false,current.hash),{receiptHash:_,...rest}=previous,body={...rest,target,result,base:{revisionHash:current.hash,snapshotHash:current.snapshotHash}};return readTeamConfigurationRestoreReceipt({...body,receiptHash:restoreHash(body)})}
  return {...f,target,current,comparison,preview,request,receipt}
 }

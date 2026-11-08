@@ -1,4 +1,4 @@
-import {WorkError,isRecord,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,taskInput} from '@teloa/contract'
+import {WorkError,isRecord,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,taskInput} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadPage} from '@teloa/backend'
 
 type Ports={previewKnowledgeReset?:(owner:string,input:unknown)=>Promise<unknown>;create:(owner:string,input:unknown)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>;unload:(owner:string,input:unknown)=>Promise<unknown>;upgrade:(owner:string,input:unknown)=>Promise<unknown>}
@@ -24,7 +24,7 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
   if(!hash(row.mappingHash)||!statuses.some(status=>status===row.status))throw invalid()
   if(row.status==='unloaded'){if(!stamp(row.unloadedAt)||(row.unloadedAt as string)<row.createdAt)throw invalid()}else if(row.unloadedAt!==undefined)throw invalid()
   // 升级血缘只出现在继任加载上：被替代的加载身份、它的模板版本、当时固定的选择与差异摘要缺一不可。
-  const upgrade=row.upgrade===undefined?undefined:exact(row.upgrade,['loadId','templateVersion','choices','diffDigest','createdAt','skillAdoptions'])
+  const upgrade=row.upgrade===undefined?undefined:exact(row.upgrade,['loadId','templateVersion','choices','diffDigest','createdAt','skillAdoptions','applicationAdoptions'])
   if(upgrade){
    if(!uuid(upgrade.loadId)||upgrade.loadId.toLowerCase()===String(row.id).toLowerCase()||!version(upgrade.templateVersion)||!hash(upgrade.diffDigest)||!stamp(upgrade.createdAt)||(upgrade.createdAt as string)<row.createdAt)throw invalid()
    readIndustryUpdateChoices(upgrade.choices)
@@ -44,6 +44,7 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
   }
   for(const value of carried)if(instances.has(value))throw invalid()
   if(upgrade?.skillAdoptions!==undefined)readIndustrySkillUpgradeSnapshot(upgrade.skillAdoptions,{previousLoadId:upgrade.loadId as string,contentId:row.contentId as string,items:row.items as IndustryLoadRecord['items']})
+  if(upgrade?.applicationAdoptions!==undefined){const preview=readIndustryApplicationUpgradePreview(upgrade.applicationAdoptions);if(preview.loadId!==upgrade.loadId||preview.candidateContentId!==row.contentId)throw invalid()}
   const links=new Set<string>()
   for(const value of row.relations){
    const link=exact(value,['kind','from','to'])
@@ -100,9 +101,10 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
    return result
   }
   if(method==='industry-loads/upgrade'){
-   const input=taskInput(payload,['requestId','loadId','candidateContentId','expectedMappingHash','choices','knowledgeResetDigest','skillAdoptionDigest'])
+   const input=taskInput(payload,['requestId','loadId','candidateContentId','expectedMappingHash','choices','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest'])
    if(input.knowledgeResetDigest!==undefined&&!hash(input.knowledgeResetDigest))throw new WorkError('teloa/invalid-input','知识覆盖确认摘要不正确。')
    if(input.skillAdoptionDigest!==undefined&&!hash(input.skillAdoptionDigest))throw new WorkError('teloa/invalid-input','技能采用确认摘要不正确。')
+   if(input.applicationAdoptionDigest!==undefined&&!hash(input.applicationAdoptionDigest))throw new WorkError('teloa/invalid-input','应用采用确认摘要不正确。')
    if(!uuid(input.requestId)||!uuid(input.loadId)||!uuid(input.candidateContentId)||!hash(input.expectedMappingHash))throw new WorkError('teloa/invalid-input','升级请求身份、候选内容或映射指纹无效。')
    try{readIndustryUpdateChoices(input.choices)}catch{throw new WorkError('teloa/invalid-input','升级处理方式格式不正确。')}
    const result=exact(await (await get()).upgrade(owner,payload),['superseded','successor'])

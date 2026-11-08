@@ -119,6 +119,7 @@ export {TeamConfigurationRevisionService,initializeTeamConfigurationRevisions,ty
 export {TeamConfigurationRestoreService,initializeTeamConfigurationRestores,type TeamConfigurationRestoreAuthority} from './work/team-configuration-restore.ts'
 export {TeamKnowledgeConfigurationRestore} from './work/team-configuration-knowledge-restore.ts'
 export {KnowledgeAdoptionService} from './work/knowledge-adoptions.ts'
+export {ApplicationAdoptionService} from './work/application-adoptions.ts'
 export {packageKnowledgeReadiness} from './work/knowledge-adoption-state.ts'
 export {TeamBusinessConfigurationRestore} from './work/team-configuration-business.ts'
 export {retireIndustryLoadInTransaction,type IndustryLoadPlanPort,type IndustryLoadRetireReceipt} from './work/industry-load-retire.ts'
