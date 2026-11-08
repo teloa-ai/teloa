@@ -129,6 +129,15 @@ test('readiness：按规格 §3 分类（技能经 usages 判已装、带信任�
  await assert.rejects(w.handler('industry-loads/readiness',{loadId:'x'}),/UUID/)
 })
 
+test('readiness：当前知识采用覆盖原导入状态，固定版本变化使旧准备确认失效且不重新导入',async()=>{
+ const w=world();let fingerprint=hex('1'),adoptionState='active',reads=0
+ w.ports.knowledgeAdoptions=async()=>{reads++;return {[K]:{state:adoptionState,revision:1,fingerprint}}}
+ const first:any=await w.handler('industry-loads/readiness',{loadId});assert.equal(byId(first,K).state,'ready');assert.equal(w.writes().length,0)
+ fingerprint=hex('2');const second:any=await w.handler('industry-loads/readiness',{loadId});assert.equal(byId(second,K).state,'ready');assert.notEqual(first.digest,second.digest)
+ await assert.rejects(w.handler('industry-loads/prepare',{loadId,expectedDigest:first.digest}),{code:'teloa/version-conflict'});assert.equal(w.writes().length,0)
+ adoptionState='withdrawn';const withdrawn:any=await w.handler('industry-loads/readiness',{loadId});assert.equal(byId(withdrawn,K),undefined);assert.equal(reads,4)
+})
+
 test('prepare：按顺序执行、子请求 id 由宿主派生、只上岗本次新建且依赖都就绪的岗位；再读清单技能与岗位为已就绪',async()=>{
  const w=world(),r:any=await w.handler('industry-loads/readiness',{loadId})
  const receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:r.digest})

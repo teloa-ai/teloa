@@ -117,6 +117,8 @@ export {IndustryLoadService,initializeIndustryLoads,type IndustryLoadResourceKin
 export {TeamConfigurationRevisionService,initializeTeamConfigurationRevisions,type TeamConfigurationActor} from './work/team-configuration-revisions.ts'
 export {TeamConfigurationRestoreService,initializeTeamConfigurationRestores,type TeamConfigurationRestoreAuthority} from './work/team-configuration-restore.ts'
 export {TeamKnowledgeConfigurationRestore} from './work/team-configuration-knowledge-restore.ts'
+export {KnowledgeAdoptionService} from './work/knowledge-adoptions.ts'
+export {packageKnowledgeReadiness} from './work/knowledge-adoption-state.ts'
 export {TeamBusinessConfigurationRestore} from './work/team-configuration-business.ts'
 export {retireIndustryLoadInTransaction,type IndustryLoadPlanPort,type IndustryLoadRetireReceipt} from './work/industry-load-retire.ts'
 export {createIndustryInstanceKit,assertIndustryInstanceManagement,type IndustryInstanceManagement,detachIndustryInstances,industryDetachedState,industryOwner,industryPredicates,type IndustryInstanceBase,type IndustryInstanceIdentity,type IndustryInstanceKit,type IndustryInstanceListError,type IndustryInstanceMessages,type IndustryInstancePorts,type IndustryInstanceSpec,type IndustryInstanceStored} from './work/industry-instance-kit.ts'

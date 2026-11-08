@@ -3,6 +3,7 @@ import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {industrySkillNameDigest} from './industry-skill-name.ts'
 import {preparedIndustryKnowledgeResource} from './industry-knowledge-dependencies.ts'
 import {industryKnowledgeDigests} from './industry-knowledge.ts'
+import {carryPackageKnowledgeAdoptions,packageKnowledgeStates} from './knowledge-adoption-state.ts'
 import {BusinessConfigurationStore} from './business-configuration-store.ts'
 import type {Pool,PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
@@ -67,6 +68,7 @@ const instanceProjections:readonly {tables:readonly string[];sql:string}[]=[
  {tables:['teloa_industry_plugin_instances'],sql:'select item_instance_id,state from teloa_industry_plugin_instances where owner_id=$1 and item_instance_id=any($2::uuid[])'},
  {tables:['teloa_industry_knowledge_instances','teloa_resources'],sql:'select k.item_instance_id,coalesce(r.status,k.phase) as state from teloa_industry_knowledge_instances k left join teloa_resources r on r.id=k.resource_id where k.owner_id=$1 and k.item_instance_id=any($2::uuid[])'},
  {tables:['teloa_industry_role_instances','teloa_roles'],sql:'select i.item_instance_id,coalesce(r.state,i.phase) as state from teloa_industry_role_instances i left join teloa_roles r on r.id=i.role_id where i.owner_id=$1 and i.item_instance_id=any($2::uuid[])'},
+ {tables:['teloa_package_knowledge_adoptions','teloa_resources'],sql:'select a.item_instance_id,r.status as state from teloa_package_knowledge_adoptions a join teloa_resources r on r.owner_id=a.owner_id and r.id=a.resource_id where a.owner_id=$1 and a.item_instance_id=any($2::uuid[])'},
 ]
 const loadStatuses:readonly IndustryLoadStatus[]=['active','unloaded','superseded']
 /** 由 industry-instance-kit 管理状态与修订的四类实例表（定义在卸载协议模块）；这里复核键集确实是资源类型的子集。 */
@@ -295,9 +297,9 @@ export class IndustryLoadService{
   if(!itemInstanceIds.length)return states
   const names=[...new Set(instanceProjections.flatMap(row=>row.tables))]
   const present=new Set((await db.query('select name from unnest($1::text[]) as name where to_regclass(name) is not null',[names])).rows.map(row=>row.name as string))
-  const parts=instanceProjections.filter(row=>row.tables.every(table=>present.has(table))).map(row=>row.sql)
+  const parts=instanceProjections.filter(row=>row.tables.every(table=>present.has(table))).map((row,index)=>`select p.*,${index} as projection from (${row.sql}) p`)
   if(!parts.length)return states
-  for(const row of (await db.query(parts.join(' union all '),[ownerId,[...itemInstanceIds]])).rows){if(!uuid(row.item_instance_id))throw corrupt();states.set(row.item_instance_id.toLowerCase(),projectStatus(row.state))}
+  for(const row of (await db.query(parts.join(' union all ')+' order by projection',[ownerId,[...itemInstanceIds]])).rows){if(!uuid(row.item_instance_id))throw corrupt();states.set(row.item_instance_id.toLowerCase(),projectStatus(row.state))}
   return states
  }
  /** 读取加载项在存储列上的原始状态；实例化前置检查与固定来源核验都以它为准，不受投影影响。 */
@@ -410,9 +412,14 @@ export class IndustryLoadService{
   const digest=mappingHash([...mapping].map(([localId,instanceId])=>({localId,instanceId})))
   await db.query('insert into teloa_industry_loads(id,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,space_version,mapping_hash,relations,entrypoints,created_at,supersedes,reloads) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)',[loadId,ownerId,data.contentId,data.contentHash,snapshot.templateId,snapshot.templateVersion,snapshot.title,snapshot.domain,snapshot.scope,snapshot.description,JSON.stringify(snapshot),space.id,space.version,digest,JSON.stringify(relations),JSON.stringify(entrypoints),now,options.supersedes??null,reloaded?.id??null])
   for(const item of snapshot.resources)await db.query('insert into teloa_industry_load_items(load_id,local_id,instance_id,kind,title,version,required,status,carried_from) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[loadId,item.localId,mapping.get(item.localId),item.kind,item.title,item.version,item.required,item.available?'pending-adapter':'skipped',carriedFrom.get(item.localId)??null])
+  await carryPackageKnowledgeAdoptions(db,ownerId,options.supersedes??reloaded?.id,loadId,now)
   return loadId
  }
  private async preparedKnowledge(db:PoolClient,ownerId:string,load:IndustryLoadRecord):Promise<Map<string,string>>{
+  if((await db.query("select to_regclass('teloa_package_knowledge_adoptions') present")).rows[0]?.present){
+   const states=await packageKnowledgeStates(db,ownerId,[load.id],{includeInactive:true}),byItem=new Map(states.map(s=>[s.itemInstanceId,s]))
+   return new Map(load.items.flatMap(item=>{const state=byItem.get(item.instanceId);return state?[[item.carriedFrom??item.instanceId,state.current.id] as [string,string]]:[]}))
+  }
   const tables=await this.present(db,['teloa_industry_knowledge_instances','teloa_resource_drafts','teloa_resources']),prepared=new Map<string,string>()
   if(tables.size!==3)return prepared
   const holders=load.items.filter(item=>item.kind==='knowledge').map(item=>item.carriedFrom??item.instanceId)
@@ -430,6 +437,10 @@ export class IndustryLoadService{
   return prepared
  }
  private async knowledgeResetTarget(db:PoolClient,ownerId:string,load:IndustryLoadRecord):Promise<{originResourceIds:string[]}>{
+  if((await db.query("select to_regclass('teloa_package_knowledge_adoptions') present")).rows[0]?.present){
+   const items=new Set(load.items.map(i=>i.instanceId)),states=await packageKnowledgeStates(db,ownerId,[load.id],{includeInactive:true})
+   return {originResourceIds:[...new Set(states.filter(s=>items.has(s.itemInstanceId)).flatMap(s=>[s.original.id,s.current.id]))]}
+  }
   return {originResourceIds:[...new Set((await this.preparedKnowledge(db,ownerId,load)).values())]}
  }
  private async knowledgeUpgradeRoles(db:PoolClient,ownerId:string,load:IndustryLoadRecord,snapshot:IndustryLoadSourceSnapshot,choices:IndustryUpdateChoices):Promise<string[]>{
@@ -453,7 +464,8 @@ export class IndustryLoadService{
  }
  private async knowledgeResetPlan(db:PoolClient,ownerId:string,load:IndustryLoadRecord,candidate:{id:string;hash:string;choices?:IndustryUpdateChoices},roleIds?:string[]){
   const target={...await this.knowledgeResetTarget(db,ownerId,load),...(roleIds===undefined?{}:{roleIds})},plan=await previewEmployeeKnowledgeImportResetInTransaction(db,ownerId,target)
-  const digest=createHash('sha256').update(JSON.stringify({schema:'teloa.industry-knowledge-reset/v1',loadId:load.id,mappingHash:load.mappingHash,baselineContentHash:load.contentHash,candidateContentId:candidate.id,candidateContentHash:candidate.hash,resourceChoices:candidate.choices?industryUpdateCanonical(candidate.choices.resources):undefined,documentsDigest:plan.digest})).digest('hex')
+  const adoptions=(await db.query("select to_regclass('teloa_package_knowledge_adoptions') present")).rows[0]?.present?(await db.query('select item_instance_id,resource_id,digest,revision from teloa_package_knowledge_adoptions where owner_id=$1 and load_id=$2 and item_instance_id=any($3::uuid[]) order by item_instance_id',[ownerId,load.id,load.items.map(i=>i.instanceId)])).rows:[]
+  const digest=createHash('sha256').update(JSON.stringify({schema:'teloa.industry-knowledge-reset/v1',loadId:load.id,mappingHash:load.mappingHash,baselineContentHash:load.contentHash,candidateContentId:candidate.id,candidateContentHash:candidate.hash,resourceChoices:candidate.choices?industryUpdateCanonical(candidate.choices.resources):undefined,documentsDigest:plan.digest,...adoptions.length?{adoptions}:{}})).digest('hex')
   return {target,rawDigest:plan.digest,plan:{digest,documents:plan.documents}}
  }
  private async resetKnowledgeForImport(db:PoolClient,ownerId:string,load:IndustryLoadRecord,candidate:{id:string;hash:string;choices?:IndustryUpdateChoices},expectedDigest:string|undefined,resetId:string,now:string,roleIds?:string[],configurationChange?:TeamConfigurationChangeSet):Promise<void>{

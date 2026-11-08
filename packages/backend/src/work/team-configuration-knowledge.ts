@@ -1,5 +1,6 @@
 import {WorkError,isResourceSpec,type TeamConfigurationKnowledge} from '@teloa/contract'
 import {industryKnowledgeDigests} from './industry-knowledge.ts'
+import {adoptedKnowledgeResource} from './knowledge-adoption-state.ts'
 
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队知识组合与实际采用记录不一致。')
 
@@ -32,12 +33,13 @@ export function teamConfigurationKnowledgeSql(withPackages:boolean):string{retur
    case when s.selection is null then e.removed else (s.selection->>'removed')::boolean end removed
   from team_knowledge_employee_defaults e left join teloa_employee_knowledge_selections s on s.owner_id=$1 and s.role_id=e.role_id and s.origin_resource_id=e.origin_resource_id
  ), team_knowledge_package_selections as (
-  ${withPackages?`select l.id load_id,i.instance_id item_instance_id,coalesce(k.resource_id,d.resource_id) resource_id,to_jsonb(k) instance
+  ${withPackages?`select l.id load_id,i.instance_id item_instance_id,coalesce(a.resource_id,k.resource_id,d.resource_id) resource_id,coalesce(k.resource_id,d.resource_id) original_resource_id,to_jsonb(k) instance,to_jsonb(a) adoption
    from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id
    join teloa_industry_knowledge_instances k on k.owner_id=l.owner_id and k.item_instance_id=coalesce(i.carried_from,i.instance_id)
    left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id and d.status='applied'
+   left join teloa_package_knowledge_adoptions a on a.owner_id=l.owner_id and a.load_id=l.id and a.item_instance_id=i.instance_id
    where l.owner_id=$1 and l.scope=$2 and l.status='active' and i.kind='knowledge' and i.status<>'skipped' and coalesce(k.resource_id,d.resource_id) is not null`
-   :`select null::uuid load_id,null::uuid item_instance_id,null::uuid resource_id,null::jsonb instance where false`}
+   :`select null::uuid load_id,null::uuid item_instance_id,null::uuid resource_id,null::uuid original_resource_id,null::jsonb instance,null::jsonb adoption where false`}
  ), team_knowledge_resource_ids as (
   select resource_id from team_knowledge_package_selections union select resource_id from team_knowledge_employee_selections
   union select origin_resource_id from team_knowledge_employee_selections union select baseline_resource_id from team_knowledge_employee_selections
@@ -54,7 +56,9 @@ export function readTeamConfigurationKnowledgeProjection(value:Record<string,any
   const resources=value.resources as TeamConfigurationKnowledge['resources'],byId=new Map(resources.map(row=>[row.resourceId,row.spec]))
   const packages=value.packages.map((row:Record<string,any>)=>{
    const instance=row.instance,spec=byId.get(row.resource_id)
-   if(!instance||instance.owner_id!==owner||!isResourceSpec(instance.spec)||!spec||industryKnowledgeDigests.spec(instance.spec)!==instance.digest||industryKnowledgeDigests.spec(spec)!==instance.digest||industryKnowledgeDigests.mapping({id:instance.id,ownerId:owner,loadId:instance.load_id,itemInstanceId:instance.item_instance_id,downstreamRequestId:instance.downstream_request_id,digest:instance.digest})!==instance.mapping_digest)throw corrupt()
+   if(!instance||instance.owner_id!==owner||!isResourceSpec(instance.spec)||!spec||industryKnowledgeDigests.spec(instance.spec)!==instance.digest||industryKnowledgeDigests.mapping({id:instance.id,ownerId:owner,loadId:instance.load_id,itemInstanceId:instance.item_instance_id,downstreamRequestId:instance.downstream_request_id,digest:instance.digest})!==instance.mapping_digest)throw corrupt()
+   const selected=adoptedKnowledgeResource(row.adoption,{id:row.original_resource_id,digest:instance.digest},owner,row.load_id,row.item_instance_id)
+   if(selected.id!==row.resource_id||industryKnowledgeDigests.spec(spec)!==selected.digest)throw corrupt()
    return {loadId:row.load_id,itemInstanceId:row.item_instance_id,resourceId:row.resource_id}
   })
   const employees=value.employees.map((row:Record<string,any>)=>{

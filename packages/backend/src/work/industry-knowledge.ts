@@ -7,6 +7,7 @@ import type {ResourceService} from '../capabilities/resources.ts'
 import {industryReferenceId} from '../capabilities/industry-reference-catalog.ts'
 import {replaceEmployeeKnowledgeImportBaselineInTransaction} from '../capabilities/employee-knowledge.ts'
 import {beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
+import {initializeKnowledgeAdoptions} from './knowledge-adoption-state.ts'
 
 export type IndustryKnowledgeInstance={id:string;ownerId:string;loadId:string;itemInstanceId:string;itemLocalId:string;title:string;scope:string;sourceId:string;sourceVersion:string;revision:number;state:'pending'|'active'|'withdrawn'|'failed';resource:WorkResource|null;failure:{code:string;message:string}|null;createdAt:string;updatedAt:string}
 export type IndustryKnowledgePage={items:IndustryKnowledgeInstance[]}
@@ -33,7 +34,7 @@ export async function initializeIndustryKnowledge(pool:Pool):Promise<void>{await
   check((phase='failed' and failure_code is not null and failure_message is not null) or (phase<>'failed' and failure_code is null and failure_message is null))
  );
  create table if not exists teloa_industry_knowledge_requests(owner_id text not null,request_id uuid not null,request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),instance_id uuid not null references teloa_industry_knowledge_instances(id),primary key(owner_id,request_id));
- `)}
+ `);await initializeKnowledgeAdoptions(pool)}
 
 export class IndustryKnowledgeService{
  private readonly pool:Pool
@@ -88,21 +89,28 @@ export class IndustryKnowledgeService{
    join teloa_industry_loads l on l.owner_id=t.owner_id and l.id=t.load_id and l.status='active'
    left join teloa_employee_knowledge_baselines b on b.owner_id=t.owner_id and b.role_id=t.role_id and b.origin_resource_id=t.origin_resource_id
    where t.owner_id=$1 and t.load_id=$2 and t.state in ('pending','completed')
+    and not exists(select 1 from teloa_package_knowledge_adoptions a where a.owner_id=t.owner_id and a.load_id=t.load_id and a.item_instance_id=$5)
     and (t.state='pending' or b.current_resource_id is distinct from $3::uuid)
     and (exists(select 1 from teloa_industry_load_items i
      join teloa_industry_knowledge_instances k on k.owner_id=l.owner_id and k.item_instance_id=coalesce(i.carried_from,i.instance_id)
      left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id and d.status='applied'
-     where i.load_id=coalesce(l.supersedes,l.reloads) and i.local_id=$4 and i.kind='knowledge' and coalesce(k.resource_id,d.resource_id)=t.previous_resource_id)
+     left join teloa_package_knowledge_adoptions a on a.owner_id=l.owner_id and a.load_id=i.load_id and a.item_instance_id=i.instance_id
+     where i.load_id=coalesce(l.supersedes,l.reloads) and i.local_id=$4 and i.kind='knowledge' and t.previous_resource_id in (coalesce(k.resource_id,d.resource_id),a.resource_id))
     or exists(select 1 from teloa_employee_knowledge_retirements removed where removed.owner_id=t.owner_id and removed.role_id=t.role_id and removed.local_id=$4 and removed.removed_resource_id=t.previous_resource_id and removed.load_id in (l.id,coalesce(l.supersedes,l.reloads))))
-  ) needed`,[value.ownerId,value.loadId,resource.id,value.itemLocalId])).rows[0].needed
+  ) needed`,[value.ownerId,value.loadId,resource.id,value.itemLocalId,value.itemInstanceId])).rows[0].needed
  }
  private async advanceBaseline(client:PoolClient,value:Stored,resource:WorkResource,requireActive=false,configurationChange?:TeamConfigurationChangeSet):Promise<void>{
   if(resource.status!=='active')return
   const load=(await client.query('select supersedes,reloads,status from teloa_industry_loads where owner_id=$1 and id=$2 for share',[value.ownerId,value.loadId])).rows[0]
   if(load?.status!=='active'){if(requireActive)throw new WorkError('teloa/conflict','行业包已卸载或被替代，不能继续接入新版知识。');return}
+  if((await client.query('select 1 from teloa_package_knowledge_adoptions where owner_id=$1 and load_id=$2 and item_instance_id=$3',[value.ownerId,value.loadId,value.itemInstanceId])).rowCount)return
   const previous=load?.supersedes??load?.reloads
   if(!previous)return
-  const origins=(await client.query(`select coalesce(k.resource_id,d.resource_id) resource_id from teloa_industry_load_items i join teloa_industry_knowledge_instances k on k.owner_id=$1 and k.item_instance_id=coalesce(i.carried_from,i.instance_id) left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id and d.status='applied' where i.load_id=$2 and i.local_id=$3 and i.kind='knowledge' and coalesce(k.resource_id,d.resource_id) is not null`,[value.ownerId,previous,value.itemLocalId])).rows
+  const origins=(await client.query(`select distinct ids.resource_id from teloa_industry_load_items i join teloa_industry_knowledge_instances k on k.owner_id=$1 and k.item_instance_id=coalesce(i.carried_from,i.instance_id)
+   left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id and d.status='applied'
+   left join teloa_package_knowledge_adoptions a on a.owner_id=$1 and a.load_id=i.load_id and a.item_instance_id=i.instance_id
+   cross join lateral unnest(array[coalesce(k.resource_id,d.resource_id),a.resource_id]) ids(resource_id)
+   where i.load_id=$2 and i.local_id=$3 and i.kind='knowledge' and ids.resource_id is not null`,[value.ownerId,previous,value.itemLocalId])).rows
   if((await client.query("select to_regclass('teloa_employee_knowledge_retirements') as present")).rows[0]?.present!=null)origins.push(...(await client.query('select distinct removed_resource_id as resource_id from teloa_employee_knowledge_retirements where owner_id=$1 and load_id=any($2::uuid[]) and local_id=$3',[value.ownerId,[previous,value.loadId],value.itemLocalId])).rows)
   for(const origin of origins){
    const roleIds=(await client.query("select distinct role_id from teloa_employee_knowledge_import_transitions where owner_id=$1 and load_id=$2 and previous_resource_id=$3 and state in ('pending','completed') order by role_id",[value.ownerId,value.loadId,origin.resource_id])).rows.map(row=>String(row.role_id))

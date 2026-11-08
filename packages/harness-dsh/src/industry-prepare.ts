@@ -13,7 +13,7 @@ import {WorkError,isRecord,taskInput,industryResourceModelDependencies,industryM
 export const industryPrepareEndpoints=['industry-loads/readiness','industry-loads/prepare'] as const
 type Call=(endpoint:string,payload:unknown,signal?:AbortSignal)=>Promise<unknown>
 /** `roleRecords` 是原员工 handler 的 roles/list 与 roles/edit：新员工上岗前经它把本加载已装且可用的方法写回同一员工（CAS），未接入时不上岗。 */
-export type IndustryPreparePorts={applicationReadiness?:(loadId:string)=>Promise<Record<string,{ready:boolean;fingerprint:string}>>;loads:Call;models?:IndustryModelProbe;modelTitle?:(id:string)=>string;knowledge:Call;roles:Call;roleRecords?:Call;skills:Call;mcp:Call;dataSources:Call;executionTools:Call;plugins:Call;lifecycle:(payload:unknown)=>Promise<unknown>;audit?:(entry:PrepareAudit)=>void;sleep?:(ms:number)=>Promise<void>;now?:()=>number;waitMs?:number}
+export type IndustryPreparePorts={knowledgeAdoptions?:(loadId:string)=>Promise<Record<string,{state:string;revision:number;fingerprint:string}>>;applicationReadiness?:(loadId:string)=>Promise<Record<string,{ready:boolean;fingerprint:string}>>;loads:Call;models?:IndustryModelProbe;modelTitle?:(id:string)=>string;knowledge:Call;roles:Call;roleRecords?:Call;skills:Call;mcp:Call;dataSources:Call;executionTools:Call;plugins:Call;lifecycle:(payload:unknown)=>Promise<unknown>;audit?:(entry:PrepareAudit)=>void;sleep?:(ms:number)=>Promise<void>;now?:()=>number;waitMs?:number}
 export type PrepareStep='knowledge'|'skill'|'mcp'|'data-source'|'execution-tool'|'plugin'|'role'|'role-resume'
 /**
  * 依赖应用归需要你操作的原因：unverified 会改动 DSH 现有配置、须本人查看权限后安装；rejected 无法核验或命中禁止项、不能安装；
@@ -69,7 +69,7 @@ const revisionOf=(value:unknown)=>Number.isSafeInteger(value)?Number(value):null
 
 type LoadItem={instanceId:string;carriedFrom?:string;kind:string;title:string;required:boolean;status:string;version?:string;modelDependencies?:IndustryModelDependency[]}
 type Load={id:string;status:string;title:string;version:string;mappingHash:string;items:LoadItem[];relations:{kind:string;from:string;to:string}[]}
-type Fact={state:string;revision:number|null}
+type Fact={state:string;revision:number|null;fingerprint?:string}
 type RoleFact=Fact&{role:{id:string;version:number;state:string}|null;preparationPending:boolean}
 /** 已登记安装的完整身份：进入准备摘要，绑定前按同一 usage 逐项重核；只比版本不能发现迁到另一份同版本安装。 */
 type Installed={id:string;version:number|null;source:string;bundleHash:string|null;trustHash:string|null;native:string;name:string|null;bodyHash:string|null}
@@ -114,6 +114,7 @@ async function snapshot(ports:IndustryPreparePorts,loadId:string,holds:PluginHol
  const currentRows=(rows:Record<string,unknown>[]):Record<string,unknown>[]=>load.items.flatMap(item=>{const found=rows.find(row=>lower(row.itemInstanceId)===item.instanceId&&lower(row.loadId)===load.id)??(item.carriedFrom?rows.find(row=>lower(row.itemInstanceId)===item.carriedFrom):undefined);return found?[{...found,itemInstanceId:item.instanceId}]:[]})
  const facts=(rows:Record<string,unknown>[])=>new Map(currentRows(rows).map(row=>[lower(row.itemInstanceId),{state:String(row.state),revision:revisionOf(row.revision)}] as const))
  const knowledge=facts(items(await ports.knowledge('industry-knowledge/list',{},signal)))
+ if(ports.knowledgeAdoptions&&load.items.some(i=>i.kind==='knowledge'))for(const [id,fact] of Object.entries(await ports.knowledgeAdoptions(loadId))){if(!load.items.some(i=>i.instanceId===id&&i.kind==='knowledge')||!['active','withdrawn'].includes(fact.state)||!Number.isSafeInteger(fact.revision)||fact.revision<0||!HEX.test(fact.fingerprint))throw hostBad();knowledge.set(id,fact)}
  const roles=new Map(currentRows(items(await ports.roles('industry-roles/list',{},signal))).map(row=>[lower(row.itemInstanceId),{state:String(row.state),revision:revisionOf(row.revision),role:roleOf(row),preparationPending:row.preparationPending===true}] as const))
  // 连接器列表逐行容错：读不出的行只进 errors（只带实例身份），对应条目由 classify 按「已登记但读不出」处理
  const connectors=new Map([...facts(items(await ports.mcp('industry-mcp-connections/list',{},signal))),...facts(items(await ports.dataSources('industry-data-sources/list',{},signal))),...facts(items(await ports.executionTools('industry-execution-tools/list',{},signal)))])
@@ -246,7 +247,7 @@ function buildReadiness(s:Snapshot):IndustryReadiness{
  for(const item of s.load.items){
   const c=classify(s,item);if(!c)continue
   rows.push({itemInstanceId:item.instanceId,kind:item.kind,title:item.title,state:c.state,step:c.step,entry:c.entry,...(c.trust?{trust:c.trust}:{}),...(s.models.has(item.instanceId)?{models:s.models.get(item.instanceId)!}:{}),...(c.reason?{reason:c.reason}:{}),...(c.app?{app:c.app}:{})})
-  facts.push([item.instanceId,item.status,c.state,c.step,c.entry,c.raw,c.revision,s.models.get(item.instanceId)??null])
+  facts.push([item.instanceId,item.status,c.state,c.step,c.entry,c.raw,c.revision,s.models.get(item.instanceId)??null,...(s.knowledge.get(item.instanceId)?.fingerprint?[s.knowledge.get(item.instanceId)!.fingerprint]:[])])
  }
  const count=(state:ReadinessState)=>rows.filter(row=>row.state===state).length
  const hashes=[...s.skills].filter(([,v])=>!v.installed&&!v.preparing).map(([id,v])=>[id,v.bundleHash,v.trustHash].join('/')).sort()

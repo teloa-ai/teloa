@@ -2,6 +2,7 @@ import type {PoolClient} from 'pg'
 import {WorkError,isRecord,isResourceSpec,resourceId} from '@teloa/contract'
 import {industryReferenceId} from '../capabilities/industry-reference-catalog.ts'
 import {industryKnowledgeDigests} from './industry-knowledge.ts'
+import {adoptedKnowledgeResource} from './knowledge-adoption-state.ts'
 
 export type RoleKnowledgeDependency={loadId:string;itemInstanceId:string;scope:string;required:boolean;resourceId:string|null;resourceDigest:string|null;originalResourceIds:string[]}
 const corrupt=()=>new WorkError('teloa/storage-corrupt','员工资料的关联或固定来源记录不完整。')
@@ -30,12 +31,13 @@ export async function readRoleKnowledgeDependencies(db:Pick<PoolClient,'query'>,
  const rows=(await db.query(`select l.id as load_id,l.scope,i.instance_id,i.local_id,i.title,i.version,i.required,i.status,
   (select fixed from jsonb_array_elements(case when jsonb_typeof(l.source_snapshot->'resources')='array' then l.source_snapshot->'resources' else '[]'::jsonb end) fixed where fixed->>'localId'=i.local_id limit 1) as fixed,
   ${ready?'to_jsonb(k)':'null::jsonb'} as knowledge,${ready?'to_jsonb(d)':'null::jsonb'} as draft,
-  ${ready?'to_jsonb(original)':'null::jsonb'} as original,${ready?'to_jsonb(original_draft)':'null::jsonb'} as original_draft
+  ${ready?'to_jsonb(original)':'null::jsonb'} as original,${ready?'to_jsonb(original_draft)':'null::jsonb'} as original_draft,${ready?'to_jsonb(adoption)':'null::jsonb'} adoption
   from teloa_industry_loads l join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role'
   join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
   join teloa_industry_load_items i on i.load_id=l.id and i.kind='knowledge'
   ${ready?`left join teloa_industry_knowledge_instances k on k.owner_id=l.owner_id and k.item_instance_id=coalesce(i.carried_from,i.instance_id)
   left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id
+  left join teloa_package_knowledge_adoptions adoption on adoption.owner_id=l.owner_id and adoption.load_id=l.id and adoption.item_instance_id=i.instance_id
   left join teloa_industry_load_items oi on oi.load_id=r.load_id and oi.local_id=i.local_id and oi.kind='knowledge'
   left join teloa_industry_knowledge_instances original on original.owner_id=l.owner_id and original.item_instance_id=coalesce(oi.carried_from,oi.instance_id)
   left join teloa_resource_drafts original_draft on original_draft.owner_id=original.owner_id and original_draft.request_id=original.downstream_request_id`:''}
@@ -47,9 +49,10 @@ export async function readRoleKnowledgeDependencies(db:Pick<PoolClient,'query'>,
  const dependencies=rows.map(row=>{
   const fixed=row.fixed
   if(!resourceId(row.load_id)||!resourceId(row.instance_id)||typeof row.scope!=='string'||typeof row.required!=='boolean'||!isRecord(fixed)||fixed.kind!=='knowledge'||fixed.version!==row.version||fixed.title!==row.title||fixed.required!==row.required)throw corrupt()
-  const current=row.status==='pending-adapter'?preparedIndustryKnowledgeResource(row.knowledge,row.draft,owner,row.scope):null
+  const fixedResource=row.status==='pending-adapter'?preparedIndustryKnowledgeResource(row.knowledge,row.draft,owner,row.scope):null
+  const current=fixedResource?adoptedKnowledgeResource(row.adoption,fixedResource,owner,row.load_id,row.instance_id):null
   const original=preparedIndustryKnowledgeResource(row.original,row.original_draft,owner,row.scope)
-  return {loadId:row.load_id,itemInstanceId:row.instance_id,scope:row.scope,required:row.required,resourceId:current?.id??null,resourceDigest:current?.digest??null,originalResourceIds:original?[original.id]:[]}
+  return {loadId:row.load_id,itemInstanceId:row.instance_id,scope:row.scope,required:row.required,resourceId:current?.id??null,resourceDigest:current?.digest??null,originalResourceIds:[...new Set([...(original?[original.id]:[]),...(fixedResource?[fixedResource.id]:[])])]}
  })
  return {dependencies,revision:JSON.stringify(rows)}
 }

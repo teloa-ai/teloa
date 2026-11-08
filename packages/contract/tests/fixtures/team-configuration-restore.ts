@@ -3,6 +3,7 @@ import {industryUpdateCanonical} from '../../src/industry-update-compare.ts'
 import {compareTeamConfiguration} from '../../src/team-configuration-comparison.ts'
 import {readTeamConfigurationRevision,readTeamConfigurationComposition,type TeamConfigurationComposition} from '../../src/team-configuration.ts'
 import {readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreConfirm} from '../../src/team-configuration-restore.ts'
+import {knowledgeAdoptionFixture} from './knowledge-adoptions.ts'
 export const restoreHash=(v:unknown)=>createHash('sha256').update(industryUpdateCanonical(v)).digest('hex')
 export const restoreId=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
 export function restoreFixture(scope='SOC',pause=false){
@@ -54,6 +55,22 @@ export function restoreKnowledgeFixture(scope='SOC',count=25){
  }
  const target=revision(f.target,false,null),current=revision(f.current,true,target.hash),{comparisonHash:_,...old}=f.comparison,body={...old,target,current:current.snapshot,currentRevisionHash:current.hash,...compareTeamConfiguration(current.snapshot,target.snapshot)},comparison={...body,comparisonHash:restoreHash(body)}
  const knowledgeSelections=origins.map((originResourceId,i)=>({roleId:f.roleId,originResourceId,resourceId:restoreId(7000+i),revision:2,available:i!==0,stateHash:'d'.repeat(64)})),prepare={comparison,employees:f.preview.employees,knowledgeSelections,blockers:[]},preview=readTeamConfigurationRestorePreview({...prepare,previewHash:restoreHash(prepare)}),request={...f.request,previewHash:preview.previewHash}
+ const receipt=(request:TeamConfigurationRestoreConfirm)=>{const old=f.receipt(request),result=revision(old.result,false,current.hash),{receiptHash:_,...previous}=old,body={...previous,target,result,base:{revisionHash:current.hash,snapshotHash:current.snapshotHash}};return readTeamConfigurationRestoreReceipt({...body,receiptHash:restoreHash(body)})}
+ return {...f,target,current,comparison,preview,request,receipt}
+}
+
+export function restorePackageKnowledgeFixture(count=25){
+ const f=restoreFixture(),adoption=knowledgeAdoptionFixture(count),{items,candidates}=adoption.directory
+ const packages=[{loadId:adoption.loadId,contentId:restoreId(104),contentHash:'c'.repeat(64),templateId:'restorable-knowledge',templateVersion:'1.0.0',mappingHash:'d'.repeat(64),items:items.map((item,i)=>({localId:'guide-'+i,instanceId:item.itemInstanceId,kind:'knowledge',version:'1.0.0',required:true,skipped:false,carriedFrom:null})),relations:[],entrypoints:[]}]
+ const revision=(prior:typeof f.target,current:boolean,parentHash:string|null)=>{
+  const {hash:_,...old}=prior,resources=items.map((item,i)=>current?candidates[i*2+1]!:item.original)
+  const snapshot=readTeamConfigurationComposition({...prior.snapshot,packages,knowledge:{resources:resources.map(r=>({resourceId:r.id,spec:{title:r.title,sourceId:r.sourceId,sourceVersion:r.sourceVersion,scopeIds:r.scopeIds}})),packages:items.map((item,i)=>({loadId:item.loadId,itemInstanceId:item.itemInstanceId,resourceId:resources[i]!.id})),employees:[]}})
+  const body={...old,snapshot,snapshotHash:restoreHash(snapshot),parentHash};return readTeamConfigurationRevision({...body,hash:restoreHash(body)})
+ }
+ const target=revision(f.target,false,null),current=revision(f.current,true,target.hash),{comparisonHash:_,...old}=f.comparison,body={...old,target,current:current.snapshot,currentRevisionHash:current.hash,...compareTeamConfiguration(current.snapshot,target.snapshot)},comparison={...body,comparisonHash:restoreHash(body)}
+ const changes=items.map((item,i)=>({...item,current:candidates[i*2+1]!,revision:1,target:item.original,currentPublishedVersion:'2.0.0',targetPublishedVersion:'1.0.0',available:i!==0,employees:[],stateHash:'d'.repeat(64)}))
+ const batch={ownerId:f.ownerId,source:{kind:'select',changes:changes.map(c=>({loadId:c.loadId,itemInstanceId:c.itemInstanceId,targetResourceId:c.target.id}))},changes},packageKnowledgeAdoptions=[{...batch,impactDigest:restoreHash(batch)}]
+ const prepare={comparison,employees:f.preview.employees,packageKnowledgeAdoptions,blockers:[]},preview=readTeamConfigurationRestorePreview({...prepare,previewHash:restoreHash(prepare)}),request={...f.request,previewHash:preview.previewHash}
  const receipt=(request:TeamConfigurationRestoreConfirm)=>{const old=f.receipt(request),result=revision(old.result,false,current.hash),{receiptHash:_,...previous}=old,body={...previous,target,result,base:{revisionHash:current.hash,snapshotHash:current.snapshotHash}};return readTeamConfigurationRestoreReceipt({...body,receiptHash:restoreHash(body)})}
  return {...f,target,current,comparison,preview,request,receipt}
 }

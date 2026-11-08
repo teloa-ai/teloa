@@ -39,6 +39,7 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
    {state.preview&&<>
     <p>{t('teamConfiguration.restore.boundary')}</p>
     {state.preview.skillAdoptions&&<SkillRestoration key={state.preview.previewHash+':skills'} value={state.preview.skillAdoptions}/>}
+    {state.preview.packageKnowledgeAdoptions&&<PackageKnowledgeRestoration key={state.preview.previewHash+':package-knowledge'} value={state.preview.packageKnowledgeAdoptions}/>}
     {state.preview.knowledgeSelections&&<KnowledgeRestoration key={state.preview.previewHash+':knowledge'} value={state.preview.knowledgeSelections} comparison={comparison}/>}
     {state.preview.businessConfiguration&&<BusinessRestoration key={state.preview.previewHash} value={state.preview.businessConfiguration}/>}
     {blocked?<ul>{state.preview.blockers.map(blocker=><li key={blocker.key+blocker.code}><span>{comparison.differences.find(d=>d.key===blocker.key)?.label||t(`teamConfiguration.layer.${blocker.layer}`)}</span> — {t(`teamConfiguration.restore.blocker.${blocker.code}`)}</li>)}</ul>:<>
@@ -95,5 +96,14 @@ function SkillRestoration({value}:{value:NonNullable<TeamConfigurationRestorePre
     {limit<changes.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}
    </>}
   </details>
+ </section>
+}
+
+function PackageKnowledgeRestoration({value}:{value:NonNullable<TeamConfigurationRestorePreview['packageKnowledgeAdoptions']>}){
+ const {t}=useI18n(),[open,setOpen]=useState(false),[limit,setLimit]=useState(20),changes=useMemo(()=>value.flatMap(p=>p.changes),[value])
+ return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.packageKnowledge')}>
+  <h5>{t('teamConfiguration.restore.packageKnowledge')}</h5><p>{t('teamConfiguration.restore.packageKnowledgeBoundary',{count:changes.length})}</p>
+  {changes.some(c=>!c.available)&&<p role="status">{t('teamConfiguration.restore.knowledgeUnavailable')}</p>}
+  <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.knowledgeChanges')}</summary>{open&&<><ul className={css.changes}>{changes.slice(0,limit).map(c=><li key={c.loadId+':'+c.itemInstanceId}><strong>{c.title}</strong><p>{c.currentPublishedVersion} → {c.targetPublishedVersion}</p>{!c.available&&<p>{t('teamConfiguration.restore.knowledgeUnavailable')}</p>}</li>)}</ul>{limit<changes.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}</details>
  </section>
 }

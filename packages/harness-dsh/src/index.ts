@@ -1,3 +1,4 @@
+import {createKnowledgeAdoptionHandler,knowledgeAdoptionOwnerEndpoints} from './knowledge-adoptions.ts'
 import {createTeamConfigurationRestoreHandler,teamConfigurationRestoreOwnerEndpoints} from './team-configuration-restore.ts'
 import {TeamConfigurationRestoreService,TeamBusinessConfigurationRestore} from '@teloa/backend'
 import {PlanCatchupService,PlanOccurrenceService as CatchupOccurrences} from '@teloa/backend'
@@ -13,7 +14,7 @@ import {registerProjectKnowledgeTools} from './project-knowledge-tools.ts'
 import {GroupReplyExecutionService,isGroupReplySession,readTrustedGroupReplySource} from '@teloa/backend'
 import {driveGroupReply,registerGroupReplyContext} from './group-reply-driver.ts'
 import {employeeReferenceAliases,registerEmployeeReferenceAliases,narrowEmployeeReferenceRules} from './employee-reference-aliases.ts'
-import {TeamKnowledgeConfigurationRestore,resolveRuntimeEmployeeKnowledge} from '@teloa/backend'
+import {KnowledgeAdoptionService,packageKnowledgeReadiness,TeamKnowledgeConfigurationRestore,resolveRuntimeEmployeeKnowledge} from '@teloa/backend'
 import {TaskRunInteractionService} from '@teloa/backend'
 import {taskRunInteractionRequest} from './task-run-interaction.ts'
 import {assertTaskRunCompletedProof} from './task-run-completed-proof.ts'
@@ -1903,10 +1904,11 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }).catch(error=>ctx.logger.warn('Teloa 扩展安装启动核对未完成：%s',codeOf(error,'teloa/dependency-unavailable')))
   resources.beforeDatabaseClose(()=>pluginStartupReconcile)
   const industryPluginHandler=createIndustryPluginHandler(owner,async signal=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryPluginSource(market,loads),plugins=new PluginInstallationService(pool,identity,new DshPluginInstallAdapter({dshHome,profile:dshProfile,registry:'https://registry.npmjs.org',dshCommand:resolve(projectRoot,'node_modules/.bin/dsh'),activePluginRefs,ownerId:owner,...(signal?{signal}:{})}));return new IndustryPluginService(pool,identity,loads,source,{preview:(o,s)=>guardDshPluginInstall(()=>plugins.preview(o,{source:s})),install:(o,spec)=>guardDshPluginInstall(()=>plugins.install(o,spec)),reconcile:(o,installationId)=>guardDshPluginInstall(()=>plugins.reconcile(o,{installationId})),find:(o,s)=>guardDshPluginInstall(async()=>{const {items}=await plugins.list(o,{});return items.find(item=>item.preview.source.packageName===s.packageName&&item.preview.source.version===s.version&&projectPluginState(item.state)!=='failed')??null})})})
+  const knowledgeAdoptionHandler=createKnowledgeAdoptionHandler(owner,businessScopeIds,async seal=>{const {pool,service}=await resources.database();return new KnowledgeAdoptionService(pool,service,{now:()=>new Date().toISOString()},async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能调整本人业务的知识采用。');seal.assertCurrent();return seal})})
   const teamConfigurationRestoreHandler=createTeamConfigurationRestoreHandler(owner,businessScopeIds,async seal=>{
    const {pool,identity,plans}=await autoDreamPlans(),beforeCommit=async()=>seal.assertCurrent()
    const {store,definitions}=await businessDefinitionServices()
-   return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}},new TeamBusinessConfigurationRestore(store,definitions,identity),await skillAdoptionService(),new TeamKnowledgeConfigurationRestore((await resources.database()).employeeKnowledge,identity))
+   return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}},new TeamBusinessConfigurationRestore(store,definitions,identity),await skillAdoptionService(),new TeamKnowledgeConfigurationRestore((await resources.database()).employeeKnowledge,identity),new KnowledgeAdoptionService(pool,(await resources.database()).service,identity))
   })
   const roleHandler=createRoleHandler(owner,async beforeCommit=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit)},async ids=>(await resources.database()).service.checkFullTextBudget(await resources.human(),ids,'role'))
   // 群聊提交前密钥闸（规格 §6）：只拒不改，检测出错按拒收；消息不落库、不派发。缺凭据提供方只跳过已存值比对。
@@ -2590,6 +2592,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   // 会话内安装：八个工具全部经既有 handler，不新增端点；连接器条目读口与受管 MCP 同一份目录。
   // 方案一键准备：只经既有 handler 读写；子请求 requestId 由宿主派生（规格 2026-09-26-方案一键准备 §4）。
   const industryPrepareHandler=createIndustryPrepareHandler(owner,async()=>({
+    knowledgeAdoptions:async loadId=>{const db=await(await resources.database()).pool.connect();try{await db.query('begin isolation level repeatable read');const result=await packageKnowledgeReadiness(db,owner,loadId);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}},
     applicationReadiness:async loadId=>{const app=await applicationService(),db=await app.pool.connect();try{await db.query('begin');const result=await applicationReadinessForLoad(db,owner,loadId,app.market);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}},
     models:industryModelProbe,
     modelTitle:id=>officialCatalogModelEntry(id)?.model.title['zh-CN']??id,
@@ -3221,6 +3224,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if((residentOwnerEndpoints as readonly string[]).includes(endpoint)){
        if(endpoint.startsWith('session-continuations/')&&peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','原会话恢复只供本人浏览器入口使用。')
        return {ok:true,value:await resident.ownerRpc(endpoint,payload,signal)}
+      }
+      if((knowledgeAdoptionOwnerEndpoints as readonly string[]).includes(endpoint)){
+       const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','知识版本切换仅供本人浏览器连接使用。')}}
+       seal.assertCurrent();return {ok:true,value:await knowledgeAdoptionHandler(endpoint,payload,seal)}
       }
       if((teamConfigurationRestoreOwnerEndpoints as readonly string[]).includes(endpoint)){
        const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','团队配置恢复仅供本人浏览器连接使用。')}}

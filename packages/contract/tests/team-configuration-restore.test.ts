@@ -2,7 +2,16 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt} from '../src/team-configuration-restore.ts'
 import {compareTeamConfiguration} from '../src/team-configuration-comparison.ts'
-import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreKnowledgeFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreKnowledgeFixture,restorePackageKnowledgeFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+test('包知识恢复逐项闭合到当前和历史资源，员工层单独恢复，不接受遗漏或夹带员工跟随',()=>{
+ const f=restorePackageKnowledgeFixture(2),plans=f.preview.packageKnowledgeAdoptions!;assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
+ const {packageKnowledgeAdoptions:_,...missing}=f.preview;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
+ for(const value of [[],[plans[0],plans[0]]])assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,packageKnowledgeAdoptions:value}))
+ for(const mutate of [(p:any)=>p.ownerId='other',(p:any)=>p.changes[0].current.sourceVersion='f'.repeat(64),(p:any)=>p.changes[0].target.sourceVersion='f'.repeat(64),(p:any)=>p.changes.pop(),(p:any)=>p.changes[0].employees=[{roleId:f.roleId,name:'分析员',originResourceId:p.changes[0].original.id,currentResourceId:p.changes[0].current.id,targetResourceId:p.changes[0].target.id,action:'follow',selectionRevision:0}]]){
+  const copy=structuredClone(plans);mutate(copy[0]);assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,packageKnowledgeAdoptions:copy}))
+ }
+ assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)).target,f.target)
+})
 test('知识恢复预览闭合到真实目标，不能遗漏采用、伪造版本、重复准备或把资源替换为另一份',()=>{
  const f=restoreKnowledgeFixture('SOC',2);assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
  const first=f.preview.knowledgeSelections![0]!

@@ -8,6 +8,7 @@ import {readBusinessConfigurationChanges,type BusinessConfigurationPreviewRespon
 import {readBusinessTemplateUpgradeImpact,type BusinessTemplateUpgradeImpact} from './business-template-upgrade-impact.ts'
 import {readSkillAdoptionPreview,skillAdoptionKey,type SkillAdoptionPreview} from './skill-adoptions.ts'
 import {readBusinessSyncBaselinePlan,type BusinessSyncBaselinePlan} from './business-sync-baseline.ts'
+import {readKnowledgeAdoptionPreview,knowledgeAdoptionKey,type KnowledgeAdoptionPreview} from './knowledge-adoptions.ts'
 
 export type TeamConfigurationRestoreRequest={scope:string;version:number}
 export type TeamConfigurationRestoreConfirm=TeamConfigurationRestoreRequest&{requestId:string;previewHash:string}
@@ -16,7 +17,7 @@ export type TeamConfigurationRestoreBlocker={layer:TeamConfigurationLayer;key:st
 export type TeamConfigurationRestoreEmployee={roleId:string;version:number;state:'active'|'paused'|'retired';pause:boolean}
 export type TeamConfigurationRestoreBusiness={currentVersion:number;targetVersion:number;dataRevision:string;changes:BusinessConfigurationPreviewResponse['changes'];impact:BusinessTemplateUpgradeImpact;synchronization?:BusinessSyncBaselinePlan}
 export type TeamConfigurationRestoreKnowledge={roleId:string;originResourceId:string;resourceId:string;revision:number;available:boolean;stateHash:string}
-export type TeamConfigurationRestorePreview={comparison:TeamConfigurationComparison;employees:TeamConfigurationRestoreEmployee[];businessConfiguration?:TeamConfigurationRestoreBusiness;skillAdoptions?:SkillAdoptionPreview[];knowledgeSelections?:TeamConfigurationRestoreKnowledge[];blockers:TeamConfigurationRestoreBlocker[];previewHash:string}
+export type TeamConfigurationRestorePreview={comparison:TeamConfigurationComparison;employees:TeamConfigurationRestoreEmployee[];businessConfiguration?:TeamConfigurationRestoreBusiness;skillAdoptions?:SkillAdoptionPreview[];knowledgeSelections?:TeamConfigurationRestoreKnowledge[];packageKnowledgeAdoptions?:KnowledgeAdoptionPreview[];blockers:TeamConfigurationRestoreBlocker[];previewHash:string}
 export type TeamConfigurationRestoreReceipt={ownerId:string;request:TeamConfigurationRestoreConfirm;target:TeamConfigurationRevision;result:TeamConfigurationRevision;base:{revisionHash:string|null;snapshotHash:string};pausedRoleIds:string[];receiptHash:string}
 const bad=()=>new WorkError('teloa/invalid-input','团队配置恢复记录不完整。')
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
@@ -26,7 +27,7 @@ function exact(v:unknown,keys:readonly string[],optional:readonly string[]=[]){i
 export function readTeamConfigurationRestoreRequest(value:unknown):TeamConfigurationRestoreRequest{const row=exact(value,['scope','version']);if(!isBusinessScopeKey(row.scope)||!positive(row.version))throw bad();return {scope:row.scope,version:row.version}}
 export function readTeamConfigurationRestoreConfirm(value:unknown):TeamConfigurationRestoreConfirm{const row=exact(value,['scope','version','requestId','previewHash']),request=readTeamConfigurationRestoreRequest({scope:row.scope,version:row.version});if(!uuid(row.requestId)||!hash(row.previewHash))throw bad();return {...request,requestId:row.requestId,previewHash:row.previewHash}}
 export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigurationRestorePreview{
- const row=exact(value,['comparison','employees','blockers','previewHash'],['businessConfiguration','skillAdoptions','knowledgeSelections']),comparison=readTeamConfigurationComparison(row.comparison)
+ const row=exact(value,['comparison','employees','blockers','previewHash'],['businessConfiguration','skillAdoptions','knowledgeSelections','packageKnowledgeAdoptions']),comparison=readTeamConfigurationComparison(row.comparison)
  if(!hash(row.previewHash)||!Array.isArray(row.employees)||row.employees.length>10000||!Array.isArray(row.blockers)||row.blockers.length>100000)throw bad()
  const changedEmployees=new Set(comparison.differences.filter(d=>d.layer==='employee-definitions').map(d=>d.key.slice('employee-definitions:'.length)))
  const employees=row.employees.map(value=>{const item=exact(value,['roleId','version','state','pause']);if(!uuid(item.roleId)||!positive(item.version)||!['active','paused','retired'].includes(String(item.state))||typeof item.pause!=='boolean'||item.pause&&item.state!=='active'||!changedEmployees.has(item.roleId))throw bad();return item as TeamConfigurationRestoreEmployee})
@@ -56,6 +57,21 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
   }
  }
  const preparedKnowledge=new Set<string>();let knowledgeSelections:TeamConfigurationRestoreKnowledge[]|undefined
+ let packageKnowledgeAdoptions:KnowledgeAdoptionPreview[]|undefined
+ if(Object.hasOwn(row,'packageKnowledgeAdoptions')){
+  if(!Array.isArray(row.packageKnowledgeAdoptions)||!row.packageKnowledgeAdoptions.length||row.packageKnowledgeAdoptions.length>500||!('knowledge'in comparison.current)||!('knowledge'in comparison.target.snapshot))throw bad()
+  const current=new Map(comparison.current.knowledge.packages.map(p=>[knowledgeAdoptionKey(p),p])),target=new Map(comparison.target.snapshot.knowledge.packages.map(p=>[knowledgeAdoptionKey(p),p]))
+  const currentSpecs=new Map(comparison.current.knowledge.resources.map(r=>[r.resourceId,r.spec])),targetSpecs=new Map(comparison.target.snapshot.knowledge.resources.map(r=>[r.resourceId,r.spec]))
+  packageKnowledgeAdoptions=row.packageKnowledgeAdoptions.map(readKnowledgeAdoptionPreview)
+  for(const preview of packageKnowledgeAdoptions){
+   if(preview.ownerId!==comparison.ownerId||preview.source.kind!=='select')throw bad()
+   for(const change of preview.changes){
+    const key=knowledgeAdoptionKey(change),differenceKey='knowledge-adoptions:package:'+key,before=current.get(key),after=target.get(key),spec=(r:typeof change.current)=>({title:r.title,sourceId:r.sourceId,sourceVersion:r.sourceVersion,scopeIds:r.scopeIds})
+    if(preparedKnowledge.has(differenceKey)||change.scope!==comparison.scope||change.employees.length||!before||!after||change.current.id!==before.resourceId||change.target.id!==after.resourceId||canonical(spec(change.current))!==canonical(currentSpecs.get(before.resourceId))||canonical(spec(change.target))!==canonical(targetSpecs.get(after.resourceId))||differences.get(differenceKey)?.action!=='replace')throw bad()
+    preparedKnowledge.add(differenceKey)
+   }
+  }
+ }
  if(Object.hasOwn(row,'knowledgeSelections')){
   if(!Array.isArray(row.knowledgeSelections)||!row.knowledgeSelections.length||row.knowledgeSelections.length>50000||!('knowledge'in comparison.target.snapshot))throw bad()
   const selections=new Map(comparison.target.snapshot.knowledge.employees.map(e=>['knowledge-adoptions:employee:'+e.roleId+':'+e.originResourceId,e]))
@@ -69,7 +85,7 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
  for(const roleId of changedEmployees)if(!employees.some(e=>e.roleId===roleId)&&!blockers.some(b=>b.key==='employee-definitions:'+roleId))throw bad()
  // 已接通的写口必须提供完整准备结果；其它变化仍然阻止整个恢复。
  for(const difference of comparison.differences)if(!(difference.action==='replace'&&(difference.layer==='employee-definitions'||difference.layer==='business-configuration'&&businessConfiguration||difference.layer==='skill-adoptions'&&preparedSkills.has(difference.key)||difference.layer==='knowledge-adoptions'&&preparedKnowledge.has(difference.key)))&&!blockers.some(b=>b.key===difference.key))throw bad()
- return {comparison,employees,...businessConfiguration?{businessConfiguration}:{},...skillAdoptions?{skillAdoptions}:{},...knowledgeSelections?{knowledgeSelections}:{},blockers,previewHash:row.previewHash}
+ return {comparison,employees,...businessConfiguration?{businessConfiguration}:{},...skillAdoptions?{skillAdoptions}:{},...knowledgeSelections?{knowledgeSelections}:{},...packageKnowledgeAdoptions?{packageKnowledgeAdoptions}:{},blockers,previewHash:row.previewHash}
 }
 export function readTeamConfigurationRestoreReceipt(value:unknown):TeamConfigurationRestoreReceipt{
  const row=exact(value,['ownerId','request','target','result','base','pausedRoleIds','receiptHash']),request=readTeamConfigurationRestoreConfirm(row.request),target=readTeamConfigurationRevision(row.target),result=readTeamConfigurationRevision(row.result),base=exact(row.base,['revisionHash','snapshotHash'])
