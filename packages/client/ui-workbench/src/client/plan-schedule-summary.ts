@@ -1,4 +1,4 @@
-import {isScheduledOccurrenceId as scheduledOccurrenceIdentity} from '@teloa/contract'
+import {isScheduledOccurrenceId as scheduledOccurrenceIdentity,readPlanMissedWork,type PlanMissedWork} from '@teloa/contract'
 import {readOwnerPlanFields,type OwnerPlanFields,isRecord,readScheduleTrigger,readTaskCompletionPolicy,readPlanWorkDefinition,readRunPlanEventContext,planWorkEventMatches,type RunPlanEventContext,taskDefinition,workTaskStates,type PlanWorkDefinition,type TaskCompletionPolicy,type ScheduleTrigger,type WorkTask} from '@teloa/contract'
 import {readPlanSource,type PlanNotificationPolicy,type PlanSource} from './plan-api.ts'
 
@@ -15,7 +15,7 @@ export type PlanScheduleOccurrence={
 }
 export type PlanScheduleSkip={planId:string;planVersion:number;configVersion:number;occurrenceId:string;scheduledAt:string;skippedAt:string;reason:'previous-pending'|'previous-task-unfinished'|'no-work-evidence'|'digest-exists';blockingClaimId:string|null;taskId:string|null}
 export type PlanSchedulerHealth={health:'healthy'|'failing';failureCode:string|null;lastAttemptAt:string;lastSuccessAt:string|null}
-export type PlanScheduleOverview={planId:string;planVersion:number;state:'active'|'paused'|'archived';nextAt:string|null;latest:{occurrence:PlanScheduleOccurrence;task:{id:string;state:WorkTask['state']}|null}|null;latestSkip:PlanScheduleSkip|null}
+export type PlanScheduleOverview={planId:string;planVersion:number;state:'active'|'paused'|'archived';nextAt:string|null;latest:{occurrence:PlanScheduleOccurrence;task:{id:string;state:WorkTask['state']}|null}|null;latestSkip:PlanScheduleSkip|null;missed?:PlanMissedWork}
 export type PlanScheduleSummary={available:boolean;overview:PlanScheduleOverview|null;health:PlanSchedulerHealth|null}
 
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
@@ -81,11 +81,11 @@ export function readPlanScheduleSummary(value:unknown,expectedPlanId:string):Pla
   if(!row.available){if(row.overview!==null||row.health!==null)throw Error();return {available:false,overview:null,health:null}}
   let overview:PlanScheduleOverview|null=null
   if(row.overview!==null){
-   const item=exact(row.overview,['planId','planVersion','state','nextAt','latest','latestSkip'])
+   const item=exact(row.overview,['planId','planVersion','state','nextAt','latest','latestSkip','missed'])
    if(item.planId!==expectedPlanId||!positive(item.planVersion)||!['active','paused','archived'].includes(String(item.state))||(item.nextAt!==null&&!timestamp(item.nextAt))||item.state!=='active'&&item.nextAt!==null)throw Error()
    let latest:PlanScheduleOverview['latest']=null
    if(item.latest!==null){const result=exact(item.latest,['occurrence','task']),fixed=occurrence(result.occurrence);if(fixed.planId!==expectedPlanId||fixed.planVersion>item.planVersion)throw Error();let task:NonNullable<PlanScheduleOverview['latest']>['task']=null;if(result.task!==null){const candidate=exact(result.task,['id','state']);if(!uuid(candidate.id)||!workTaskStates.some(state=>state===candidate.state))throw Error();task={id:candidate.id,state:candidate.state as WorkTask['state']}}latest={occurrence:fixed,task}}
-   overview={planId:item.planId,planVersion:item.planVersion,state:item.state as PlanScheduleOverview['state'],nextAt:item.nextAt as string|null,latest,latestSkip:item.latestSkip===null?null:skip(item.latestSkip,expectedPlanId,item.planVersion)}
+   overview={planId:item.planId,planVersion:item.planVersion,state:item.state as PlanScheduleOverview['state'],nextAt:item.nextAt as string|null,latest,latestSkip:item.latestSkip===null?null:skip(item.latestSkip,expectedPlanId,item.planVersion),...(Object.hasOwn(item,'missed')?{missed:readPlanMissedWork(item.missed)}:{})}
   }
   return {available:true,overview,health:row.health===null?null:health(row.health)}
  }catch{throw Error('持续计划调度摘要格式不正确。')}

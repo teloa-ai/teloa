@@ -15,6 +15,13 @@ const overview={
 }
 const planHealth={ownerId:owner,planId,health:'failing',failureCode:'teloa/plan-execute-failed',lastAttemptAt:'2026-09-13T01:01:00.000Z',lastSuccessAt:'2026-09-12T01:01:00.000Z'}
 
+test('宿主透传真实遗漏摘要，拒绝把无效范围或任务数包装为遗漏事件',async()=>{
+ const missed={schedule:{fromAt:at,throughAt:at,windows:1},events:{fromAt:at,throughAt:at,count:2}}
+ const handle=createPlanScheduleHandler(owner,ports({overview:async()=>({...overview,missed})}))
+ const result=await handle('plans/schedule',{planId});assert.ok('overview' in result&&result.overview);assert.deepEqual(result.overview.missed,missed)
+ for(const invalid of [null,{...missed,events:{...missed.events,count:-1}},{...missed,schedule:{...missed.schedule,fromAt:'invalid'}},{...missed,completed:true}])await assert.rejects(createPlanScheduleHandler(owner,ports({overview:async()=>({...overview,missed:invalid})}))('plans/schedule',{planId}),{code:'teloa/invalid-host-response'})
+})
+
 function ports(patch:Partial<PlanSchedulePorts>={}):PlanSchedulePorts{
  return {
   isAvailable:()=>true,

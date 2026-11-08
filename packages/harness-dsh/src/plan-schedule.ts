@@ -1,4 +1,4 @@
-import {WorkError,isRecord,workTaskStates,readRunPlanEventContext,readPlanWorkDefinition,planWorkEventMatches} from '@teloa/contract'
+import {WorkError,isRecord,workTaskStates,readRunPlanEventContext,readPlanWorkDefinition,planWorkEventMatches,readPlanMissedWork} from '@teloa/contract'
 import type {PlanExecutionHistoryPage,PlanSkipHistoryPage} from '@teloa/backend'
 import {planExecutionHistoryInput,planExecutionHistoryResponse,type PlanExecutionHistoryInput} from './plan-execution-history.ts'
 import {planSkipHistoryInput,planSkipHistoryResponse,type PlanSkipHistoryInput} from './plan-skip-history.ts'
@@ -26,7 +26,7 @@ const exact=(value:unknown,keys:readonly string[]):Record<string,unknown>=>{if(!
 const response=(value:unknown,keys:readonly string[]):Record<string,unknown>=>{if(!isRecord(value)||Object.keys(value).some(key=>!keys.includes(key)))throw invalidResponse();return value}
 
 function overview(value:unknown,owner:string,planId:string):Record<string,unknown>{
- const row=response(value,['planId','planVersion','state','nextAt','latest','latestSkip'])
+ const row=response(value,['planId','planVersion','state','nextAt','latest','latestSkip','missed'])
  if(row.planId!==planId||!positive(row.planVersion)||!['active','paused','archived'].includes(String(row.state))||row.nextAt!==null&&!timestamp(row.nextAt)||row.state!=='active'&&row.nextAt!==null)throw invalidResponse()
  if(row.latest!==null){
   const latest=response(row.latest,['occurrence','task']),occurrence=response(latest.occurrence,['id','ownerId','planId','planVersion','configVersion','occurrenceId','scheduledAt','claimedAt','taskRequestId','fields','source','roleVersion','invalidated','taskRequest','workDefinition','reportGroup','event'])
@@ -40,6 +40,7 @@ function overview(value:unknown,owner:string,planId:string):Record<string,unknow
   if(latest.task!==null){const task=response(latest.task,['id','state']);if(!uuid(task.id)||!workTaskStates.some(state=>state===task.state))throw invalidResponse()}
  }
  if(row.latestSkip!==null){const skip=response(row.latestSkip,['planId','planVersion','configVersion','occurrenceId','scheduledAt','skippedAt','reason','blockingClaimId','taskId']);if(skip.planId!==planId||!positive(skip.planVersion)||(skip.planVersion as number)>(row.planVersion as number))throw invalidResponse()}
+ if(Object.hasOwn(row,'missed'))try{row.missed=readPlanMissedWork(row.missed)}catch{throw invalidResponse()}
  return row
 }
 

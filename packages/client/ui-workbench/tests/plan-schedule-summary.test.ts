@@ -7,6 +7,13 @@ const occurrenceId='bb77082a-7cdd-48ad-b52e-6896575c59ad'
 const taskId='d3b63b68-e8a2-4ef5-ae25-d4abf9cb260c'
 const taskRequestId='9ce2aa39-59c5-4bf6-9d58-f8fe308d27ac'
 const at='2026-09-13T01:00:00.000Z'
+
+test('前端保留服务端遗漏窗口与事件数，兼容缺少摘要但不伪造空记录',()=>{
+ const missed={schedule:{fromAt:at,throughAt:at,windows:1},events:{fromAt:at,throughAt:at,count:3}},base={available:true,overview:{planId,planVersion:3,state:'active',nextAt:null,latest:null,latestSkip:null},health:null}
+ assert.equal(readPlanScheduleSummary(base,planId).overview?.missed,undefined)
+ assert.deepEqual(readPlanScheduleSummary({...base,overview:{...base.overview,missed}},planId).overview?.missed,missed)
+ for(const invalid of [null,{...missed,schedule:{...missed.schedule,windows:0}},{...missed,events:{...missed.events,throughAt:'2026-09-12T00:00:00.000Z'}},{...missed,complete:true}])assert.throws(()=>readPlanScheduleSummary({...base,overview:{...base.overview,missed:invalid}},planId),/调度摘要/)
+})
 const occurrence={id:occurrenceId,ownerId:'local:teloa-owner',planId,planVersion:3,configVersion:1,occurrenceId:'2026-09-13T09:00[Asia/Singapore]',scheduledAt:at,claimedAt:'2026-09-13T01:00:01.000Z',taskRequestId,fields:{title:'每日核对',goal:'核对资料',scope:'SOC',dataScope:'已授权资料',delivery:'摘要',notificationPolicy:'attention',roleId:'4f23edeb-d497-405a-8606-c1a8666fb3ef',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}},source:{kind:'manual'},roleVersion:2,taskRequest:{requestId:taskRequestId,fields:{title:'每日核对',goal:'核对资料',scope:'SOC'},assignee:{roleId:'4f23edeb-d497-405a-8606-c1a8666fb3ef',expectedVersion:2}}}
 
 test('业务事件领取摘要保留固定事件并核owner、范围、触发来源及定义',()=>{

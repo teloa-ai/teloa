@@ -42,6 +42,7 @@ const edit=(plan:PersistentPlan,title='修改后的核对')=>({requestId:randomU
 test('手工计划创建编辑原子记录配置，状态及请求重放不新增团队修订',async()=>{
  const f=await fixture(),before=(await f.current()).revision!,plan=await f.plans.create(f.owner,f.request),created=(await f.current()).revision!
  assert.equal(created.version,before.version+1);assert.equal(created.change.kind,'plan-create');assert.equal(selected(created)[0]!.planId,plan.id)
+ await assert.rejects(pool.query('delete from teloa_plans where id=$1',[plan.id]),{code:'23503',constraint:'teloa_team_configuration_plan'},'尚无运行游标时，配置历史自身也必须保留计划身份')
  await f.plans.create(f.owner,f.request);assert.deepEqual((await f.current()).revision,created)
  const command=edit(plan),updated=await f.plans.change(f.owner,command),changed=(await f.current()).revision!
  assert.equal(changed.version,created.version+1);assert.equal(selected(changed)[0]!.fields.title,updated.title);assert.equal(selected(created)[0]!.fields.title,plan.title)
@@ -53,7 +54,7 @@ test('手工计划创建编辑原子记录配置，状态及请求重放不新�
  const api=createTeamConfigurationApi(createTeamConfigurationHandler(f.owner,async()=>f.actor.scopeIds,async()=>f.history),f.owner)
  assert.equal((await api.history('SOC')).items[0]!.plans,1);assert.deepEqual(await api.get('SOC',changed.version),changed)
  await pool.query('delete from teloa_plan_changes where plan_id=$1',[plan.id])
- await assert.rejects(pool.query('delete from teloa_plans where id=$1',[plan.id]),{code:'23503',constraint:'teloa_team_configuration_plan'})
+ await assert.rejects(pool.query('delete from teloa_plans where id=$1',[plan.id]),{code:'23503'})
  await assert.rejects(pool.query('delete from teloa_team_configuration_plan_refs where owner_id=$1',[f.owner]),/immutable/)
 })
 test('每日小结随招聘一次记账，暂停复岗不改配置，首次复岗才建计划也不留下中间修订',async()=>{

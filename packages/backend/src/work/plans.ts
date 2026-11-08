@@ -14,6 +14,7 @@ import {configurePlanWork} from './plan-work-configuration.ts'
 import {readPlanWorkDefinition,type PlanWorkDefinition} from '@teloa/contract'
 import {authorizePlanGroupReport} from './plan-group-report.ts'
 import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
+import {initializePlanRecoveryBoundaries,recordPlanRecovery} from './plan-recovery-boundary.ts'
 
 export const planNotificationPolicies=['always','attention','failure','silent'] as const
 export type PlanNotificationPolicy=typeof planNotificationPolicies[number]
@@ -145,7 +146,7 @@ export async function initializePlans(pool:Pool):Promise<void>{
  do $$ begin if not exists(select 1 from pg_constraint where conrelid='teloa_plans'::regclass and conname='teloa_plans_executor_check') then alter table teloa_plans add constraint teloa_plans_executor_check check((owner_grant is null and role_id is not null and role_version is not null) or (owner_grant is not null and role_id is null and role_version is null and scope='general' and coalesce(definition->'executor'='{"kind":"owner"}'::jsonb and source->>'kind'='method-reuse',false))); end if; end $$;
  do $$ begin if not exists(select 1 from pg_constraint where conrelid='teloa_plans'::regclass and conname='teloa_plans_notification_policy_check') then alter table teloa_plans add constraint teloa_plans_notification_policy_check check(notification_policy in ('always','attention','failure','silent')); end if; end $$;
  create index if not exists teloa_plans_scheduler_order on teloa_plans(owner_id,id);
- create index if not exists teloa_plans_scope on teloa_plans(owner_id,scope) where role_id is not null`);await initializeTeamConfigurationRevisions(pool)
+ create index if not exists teloa_plans_scope on teloa_plans(owner_id,scope) where role_id is not null`);await initializePlanRecoveryBoundaries(pool);await initializeTeamConfigurationRevisions(pool)
 }
 
 export async function verifyPlanSource(ownerId:string,value:PlanSource,marketSources?:PlanMarketSources,client?:PoolClient,ownerPlans?:OwnerPlanAuthority):Promise<void>{
@@ -374,7 +375,9 @@ export class PlanService{
   const admission=action==='enable'||action==='update'?combineWorkAccessLeases([...(assignment?[assignment]:[]),await workAccess.authorize({kind:'capability',capability:'automation',ownerId,sessionId:null,objectId:locked.id,operation:action==='enable'?'resume':'edit'})]):undefined
   admission?.assertCurrent();options?.finalChecks?.push(...(admission?[admission]:[]),...(confirmed?[confirmed]:[]))
   const state=action==='enable'?'active':action==='pause'?'paused':action==='archive'?'archived':locked.state,now=this.identity.now(),definition=action==='update'?{...locked,...fields}:locked
+  if(action==='update')await recordPlanRecovery(client,locked,{now,reason:'configuration-change'})
   const saved=readStoredPlan((await client.query(`update teloa_plans set definition=$3,notification_policy=$4,state=$5,version=version+1,config_version=config_version+$6,archived_reason=$7,archived_at=$8,updated_at=$9 where id=$1 and owner_id=$2 returning *`,[locked.id,ownerId,JSON.stringify({title:definition.title,goal:definition.goal,scope:locked.scope,dataScope:definition.dataScope,delivery:definition.delivery,roleId:locked.roleId,trigger:definition.trigger,notificationPolicy:definition.notificationPolicy,...(definition.completionPolicy?{completionPolicy:definition.completionPolicy}:{}),...reportFields(definition)}),definition.notificationPolicy,state,action==='update'?1:0,action==='archive'?note!:null,action==='archive'?now:null,now])).rows[0])
+  if(action==='enable')await recordPlanRecovery(client,locked,{now,reason:'plan-enable',planVersion:saved.version})
   await client.query('insert into teloa_plan_changes(owner_id,request_id,plan_id,request_spec,result,created_at) values($1,$2,$3,$4,$5,$6)',[ownerId,row.requestId,locked.id,JSON.stringify(spec),JSON.stringify(saved),now])
   if(action==='update')await finishTeamConfigurationChange(client,configurationChange,{kind:'plan-edit',requestId:row.requestId},now)
   confirmed?.assertCurrent();admission?.assertCurrent();return saved

@@ -1,4 +1,5 @@
 import {beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationPlanScopes} from './team-configuration-revisions.ts'
+import {recordPlanRecovery} from './plan-recovery-boundary.ts'
 import type {BusinessWorkSourceReader} from './business-work-event-source.ts'
 import {authorizePlanGroupReport} from './plan-group-report.ts'
 import {isDeepStrictEqual} from 'node:util'
@@ -59,6 +60,7 @@ export async function configurePlanWork(pool:Pool,clock:{id:()=>string;now:()=>s
   await db.query('insert into teloa_work_plan_bindings(owner_id,plan_id,config_version,definition_control_id,budget_account_id,created_at) values($1,$2,$3,$4,$5,$6)',[owner,plan.id,configVersion,controlId,budgetId,now])
   const workDefinition=readPlanWorkDefinition({schema:configuration.triggers.some(t=>t.kind==='local-event'&&'sourceRef' in t)?'teloa.plan-work/v3':'teloa.plan-work/v2',definitionVersion:configVersion,definitionControlId:controlId,budgetAccountId:budgetId,authorization,...configuration})
   const edited=edit?Object.fromEntries(Object.entries(edit).map(([key,value])=>[key,key==='groupId'?value:(value as string).trim()])):{}
+  await recordPlanRecovery(db,plan,{now,reason:'configuration-change'})
   const saved=readStoredPlan((await db.query('update teloa_plans set work_definition=$3,definition=jsonb_set(definition||$8::jsonb,\'{completionPolicy}\',$4::jsonb),version=version+1,config_version=$5,role_version=$6,updated_at=$7 where owner_id=$1 and id=$2 returning *',[owner,plan.id,JSON.stringify(workDefinition),JSON.stringify(configuration.completion),configVersion,role.version,now,JSON.stringify(edited)])).rows[0])
   await db.query('insert into teloa_plan_changes(owner_id,request_id,plan_id,request_spec,result,created_at) values($1,$2,$3,$4,$5,$6)',[owner,v.requestId,plan.id,JSON.stringify(v),JSON.stringify(saved),now])
   await finishTeamConfigurationChange(db,configurationChange,{kind:'plan-configuration',requestId:v.requestId},now)

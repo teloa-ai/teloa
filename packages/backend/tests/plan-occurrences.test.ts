@@ -117,11 +117,11 @@ test('AD02：默认新加坡23:30到点、跨日、时钟前后移及完成后�
  const completed=await rebuilt.list(owner,{planId}),afterBackward=new PlanOccurrenceService(pool,{id:randomUUID})
  assert.equal((await afterBackward.claim(owner,{planId,now:'2026-09-11T15:29:00.000Z'})).dispatch,false,'now 后移不能重新领取已处理日期')
  assert.deepEqual(await afterBackward.list(owner,{planId}),completed)
- // 即使恢复在后移的 now 上重算游标，也必须命中原持久领取，不生成新身份或派发。
+ // 恢复遇到墙钟回拨保留已推进的游标；原领取仍可按原身份读取，不重新领取。
  await afterBackward.recover(owner,{planId,now:'2026-09-11T15:29:00.000Z'})
  for(const prior of [first.occurrence,second.occurrence]){
   const replay=await afterBackward.claim(owner,{planId,now:prior.scheduledAt})
-  assert.equal(replay.dispatch,false);assert.deepEqual(replay.occurrence,prior)
+  assert.equal(replay.dispatch,false);assert.equal(replay.occurrence,null)
  }
  assert.deepEqual(await afterBackward.list(owner,{planId}),completed)
  // 系统小结前移跨过多个周期只核最新到期日，不补建中间历史周期。
@@ -227,6 +227,8 @@ test('本人隔离、固定记录篡改和日程游标篡改均显式失败',asy
  await assert.rejects(service.claim('other',{planId:plan.id,now:'2026-09-11T01:00:00.000Z'}),{code:'teloa/forbidden'})
  await pool.query("update teloa_plan_schedule_state set occurrence_id='forged' where plan_id=$1",[plan.id])
  await assert.rejects(service.claim(owner,{planId:plan.id,now:'2026-09-11T01:00:00.000Z'}),{code:'teloa/storage-corrupt'})
+ await assert.rejects(service.recover(owner,{planId:plan.id,now:'2026-09-11T00:00:00.000Z'}),{code:'teloa/storage-corrupt'},'坏游标不能被重启静默覆盖并丢失遗漏依据')
+ await pool.query('update teloa_plan_schedule_state set occurrence_id=$2 where plan_id=$1',[plan.id,'2026-09-11T09:00[Asia/Singapore]'])
  await service.recover(owner,{planId:plan.id,now:'2026-09-11T00:00:00.000Z'})
  const claimed=await service.claim(owner,{planId:plan.id,now:'2026-09-11T01:00:00.000Z'});assert.equal(claimed.dispatch,true)
  await pool.query("update teloa_plan_occurrences set snapshot=jsonb_set(snapshot,'{fields,title}','\"伪造\"') where plan_id=$1",[plan.id])
@@ -767,7 +769,7 @@ test('恢复分页按扫描记录推进，空终态页和显式跳过页都不�
 test('调度概览读真实游标与最近任务，暂停不再显示未来触发，跨本人拒绝',async()=>{
  const owner=randomUUID(),{plan,plans}=await activePlan(owner),service=new PlanOccurrenceService(pool,{id:randomUUID})
  const empty=await service.overview(owner,{planId:plan.id})
- assert.equal(empty.nextAt,null);assert.equal(empty.latest,null);assert.equal(empty.latestSkip,null)
+ assert.equal(empty.nextAt,'2026-09-11T01:00:00.000Z');assert.equal(empty.latest,null);assert.equal(empty.latestSkip,null);assert.deepEqual(empty.missed,{schedule:null,events:null})
  await service.recover(owner,{planId:plan.id,now:'2026-09-11T00:30:00.000Z'})
  assert.equal((await service.overview(owner,{planId:plan.id})).nextAt,'2026-09-11T01:00:00.000Z')
  const occurrence=(await service.claim(owner,{planId:plan.id,now:'2026-09-11T01:00:00.000Z'})).occurrence!
@@ -1010,7 +1012,7 @@ test('AD02-DST：真实PG秋复01:30只领首次，跨日回拨与服务重建�
  await pool.query("update teloa_tasks set state='completed' where owner_id=$1 and id=$2",[owner,secondTask.id])
  await rebuilt.recover(owner,{planId,now:'2026-11-01T05:29:00.000Z'})
  const replay=await new PlanOccurrenceService(pool,{id:randomUUID}).claim(owner,{planId,now:first.occurrence.scheduledAt})
- assert.equal(replay.dispatch,false);assert.deepEqual(replay.occurrence,first.occurrence)
+ assert.equal(replay.dispatch,false);assert.equal(replay.occurrence,null)
  assert.equal((await rebuilt.claim(owner,{planId,now:'2026-11-01T06:30:00.000Z'})).dispatch,false)
  assert.equal((await pool.query('select count(*)::int n from teloa_plan_task_links where owner_id=$1',[owner])).rows[0].n,2)
  assert.equal((await rebuilt.list(owner,{planId})).length,2)

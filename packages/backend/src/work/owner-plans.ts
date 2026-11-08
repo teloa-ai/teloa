@@ -1,4 +1,5 @@
 import {isDeepStrictEqual} from 'node:util'
+import {recordPlanRecovery} from './plan-recovery-boundary.ts'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,readOwnerPlanFields,readPlanWorkConfiguration,readPlanWorkDefinition,workObject,workUuid,type OwnerPlanFields,type PlanWorkConfiguration} from '@teloa/contract'
 import {readMethodReuseSource,readMethodReuseAcceptedSource} from '@teloa/contract'
@@ -66,6 +67,7 @@ export async function createOwnerPlan(pool:Pool,clock:{id:()=>string;now:()=>str
   const saved=(await db.query("insert into teloa_plans(id,owner_id,request_id,request_spec,definition,source,notification_policy,role_id,role_version,scope,version,config_version,state,archived_reason,archived_at,created_at,updated_at,work_definition,owner_grant) values($1,$2,$3,$4,$5,$6,$7,null,null,'general',1,1,$8,null,null,$9,$9,$10,$11) returning *",[id,owner,requestId,JSON.stringify(spec),JSON.stringify({...value.fields,completionPolicy:value.configuration.completion}),JSON.stringify(value.source),value.fields.notificationPolicy,value.intent==='create-and-enable'?'active':'paused',now,JSON.stringify(work),JSON.stringify(grant)])).rows[0]
   await db.query('insert into teloa_work_plan_bindings(owner_id,plan_id,config_version,definition_control_id,budget_account_id,created_at) values($1,$2,1,$3,$4,$5)',[owner,id,controlId,budgetId,now])
   admission.assertCurrent();const result=readStoredOwnerPlan(saved)
+  if(result.state==='active')await recordPlanRecovery(db,result,{now,reason:'plan-enable'})
   await db.query('update teloa_plans set owner_create_result=$3 where owner_id=$1 and id=$2',[owner,id,JSON.stringify(result)])
   admission.assertCurrent();await db.query('commit');return result
  }catch(error){await db.query('rollback');throw error}finally{db.release()}
@@ -107,6 +109,7 @@ export async function changeOwnerPlan(db:PoolClient,clock:{now:()=>string},autho
   lease=combineWorkAccessLeases([approval,await verifyOwnerPlan(db,owner,plan,authority,true)])
  }
  const now=clock.now(),saved=readStoredOwnerPlan((await db.query('update teloa_plans set state=$3,version=version+1,archived_reason=$4,archived_at=$5,updated_at=$6 where owner_id=$1 and id=$2 returning *',[owner,plan.id,v.action==='enable'?'active':v.action==='pause'?'paused':'archived',v.action==='archive'?String(v.note).trim():null,v.action==='archive'?now:null,now])).rows[0])
+ if(v.action==='enable')await recordPlanRecovery(db,plan,{now,reason:'plan-enable',planVersion:saved.version})
  await db.query('insert into teloa_plan_changes(owner_id,request_id,plan_id,request_spec,result,created_at) values($1,$2,$3,$4,$5,$6)',[owner,requestId,plan.id,JSON.stringify(spec),JSON.stringify(saved),now])
  if(v.action!=='enable')revokeOwnerWorkLeases(owner,plan.id)
  lease?.assertCurrent();return saved
@@ -133,6 +136,7 @@ export async function configureOwnerPlan(pool:Pool,clock:{id:()=>string;now:()=>
   await db.query("insert into teloa_work_controls(id,owner_id,kind,root_task_id,budget_account_id,state,generation,created_at,updated_at) values($1,$2,'definition',null,$3,'active',1,$4,$4)",[controlId,owner,plan.workDefinition.budgetAccountId,now])
   const definition=readPlanWorkDefinition({schema:'teloa.plan-work/v3',definitionVersion:configVersion,definitionControlId:controlId,budgetAccountId:plan.workDefinition.budgetAccountId,authorization:{kind:'owner',grantId:plan.id,grantVersion:configVersion},...configuration})
   await db.query('insert into teloa_work_plan_bindings(owner_id,plan_id,config_version,definition_control_id,budget_account_id,created_at) values($1,$2,$3,$4,$5,$6)',[owner,plan.id,configVersion,controlId,definition.budgetAccountId,now])
+  await recordPlanRecovery(db,plan,{now,reason:'configuration-change'})
   const result=readStoredOwnerPlan((await db.query('update teloa_plans set definition=$3,work_definition=$4,owner_grant=$5,version=version+1,config_version=$6,updated_at=$7 where owner_id=$1 and id=$2 returning *',[owner,plan.id,JSON.stringify(fields),JSON.stringify(definition),JSON.stringify(makeOwnerPlanGrant(plan.source,captured.policy)),configVersion,now])).rows[0])
   await db.query('insert into teloa_plan_changes(owner_id,request_id,plan_id,request_spec,result,created_at) values($1,$2,$3,$4,$5,$6)',[owner,v.requestId,plan.id,JSON.stringify(v),JSON.stringify(result),now])
   sourceLease.assertCurrent();revokeOwnerWorkLeases(owner,plan.id)

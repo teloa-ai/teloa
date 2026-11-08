@@ -1,4 +1,6 @@
 import {isDeepStrictEqual} from 'node:util'
+import {recordPlanRecovery} from './plan-recovery-boundary.ts'
+import {readStoredPlan} from './plans.ts'
 import {resumePreparedMaintenance} from './prepared-maintenance.ts'
 import {GroupRoutingOutboxService} from './group-routing-outbox.ts'
 import type {Pool,PoolClient} from 'pg'
@@ -113,7 +115,7 @@ export class WorkRecoveryService{
    // 先锁计划、后锁控制，与计划配置的锁序一致。恢复只授权此刻的具体版本，不用墙钟先后推断授权。
    if(request.sourceTask)leases.push(await this.ports.resumeSourceTask!(db,owner,{task:request.sourceTask,control},combineWorkAccessLeases(leases)))
    const hasPlans=control.scope==='definition'&&(await db.query("select to_regclass('teloa_plans') as relation")).rows[0]?.relation
-   const plan=hasPlans?(await db.query('select p.id,p.version,p.config_version,p.state from teloa_work_plan_bindings b join teloa_plans p on p.owner_id=b.owner_id and p.id=b.plan_id and p.config_version=b.config_version where b.owner_id=$1 and b.definition_control_id=$2 for share of p',[owner,control.id])).rows[0]:undefined
+   const plan=hasPlans?(await db.query('select p.* from teloa_work_plan_bindings b join teloa_plans p on p.owner_id=b.owner_id and p.id=b.plan_id and p.config_version=b.config_version where b.owner_id=$1 and b.definition_control_id=$2 for update of p',[owner,control.id])).rows[0]:undefined
    const planBasis=plan?{planId:plan.id,planVersion:plan.version,configVersion:plan.config_version,state:plan.state}:null
    const approval=combineWorkAccessLeases(leases);approval.assertCurrent();if(host!==this.ports.hostGeneration())throw conflict()
    const roundIds=control.scope==='definition'?results.map(r=>r.run.task_id):[],rounds=roundIds.length?(await db.query('select distinct round_control_id from teloa_task_work_lineage where owner_id=$1 and task_id=any($2::uuid[])',[owner,roundIds])).rows.map(row=>row.round_control_id as string):[]
@@ -129,6 +131,7 @@ export class WorkRecoveryService{
    const current=await this.controls.getInTransaction(db,owner,{controlId:control.id})
    if(current.version!==control.version||current.generation!==control.generation||current.state!==control.state||current.pendingRunIds.length||current.unknownOperationIds.length)throw conflict()
    const active=request.sourceTask&&current.state==='active'?current:await this.controls.resumeInTransaction(db,owner,{controlId:control.id,expectedVersion:control.version},approval)
+   if(plan)await recordPlanRecovery(db,readStoredPlan(plan),{now:this.identity.now(),reason:'control-resume'})
    for(const {run,checkpoint} of results)await resumePreparedMaintenance(db,owner,{runId:run.id,requestId:request.requestId,hostGeneration:host,checkpointSha256:checkpoint.checkpointSha256,automatic:plannedRestart!==undefined},approval)
    await db.query('insert into teloa_work_recovery_requests(owner_id,request_id,control_id,spec,result,created_at,plan_basis) values($1,$2,$3,$4,$5,$6,$7)',[owner,request.requestId,control.id,JSON.stringify(request),JSON.stringify(active),this.identity.now(),JSON.stringify(planBasis)])
    for(const {candidate,checkpoint} of results)await db.query("insert into teloa_work_recovery_tickets(owner_id,request_id,run_id,candidate,checkpoint_sha256,host_generation,state,created_at,updated_at) values($1,$2,$3,$4,$5,$6,'reserved',$7,$7)",[owner,request.requestId,candidate.runId,JSON.stringify({...candidate,expectedGeneration:active.generation}),checkpoint.checkpointSha256,host,this.identity.now()])

@@ -17,16 +17,21 @@ const denied=()=>new WorkError('teloa/forbidden','工作事件缺少当前真实
 const digest=workEventDigest
 const date=(v:Date)=>v.toISOString()
 export async function initializeWorkEvents(pool:Pool):Promise<void>{await pool.query(`
+ create sequence if not exists teloa_work_event_sequence as bigint;
  create table if not exists teloa_work_events(id uuid not null,owner_id text not null,source_event_id text not null,event jsonb not null,payload jsonb not null,payload_hash text not null,created_at timestamptz not null,primary key(owner_id,id),unique(owner_id,source_event_id));
+ alter table teloa_work_events add column if not exists event_sequence bigint not null default nextval('teloa_work_event_sequence');
+ create unique index if not exists teloa_work_events_sequence on teloa_work_events(event_sequence);
+ create index if not exists teloa_work_events_owner_sequence on teloa_work_events(owner_id,event_sequence,id);
  create table if not exists teloa_plan_work_events(owner_id text not null,plan_id uuid not null,definition_version integer not null,event_id uuid not null,source_event_id text not null,state text not null check(state in ('pending','superseded','claimed')),claim_id uuid,created_at timestamptz not null,primary key(owner_id,plan_id,definition_version,source_event_id),foreign key(owner_id,event_id) references teloa_work_events(owner_id,id),foreign key(plan_id,owner_id) references teloa_plans(id,owner_id));
  create index if not exists teloa_plan_work_events_pending on teloa_plan_work_events(owner_id,created_at,event_id) where state='pending';
+ create index if not exists teloa_plan_work_events_pending_definition on teloa_plan_work_events(owner_id,plan_id,definition_version,event_id) where state='pending';
  create or replace function teloa_work_event_immutable() returns trigger language plpgsql as $$ begin raise exception 'work event source is immutable'; end $$;
  create or replace trigger teloa_work_events_immutable before update or delete on teloa_work_events for each row execute function teloa_work_event_immutable();
 `)}
 export class WorkEventService{
  readonly pool:Pool;readonly clock:{id:()=>string;now:()=>string};readonly ports:WorkEventPorts|undefined;readonly market:PlanMarketSources|undefined
  constructor(pool:Pool,clock:{id:()=>string;now:()=>string},ports?:WorkEventPorts,market?:PlanMarketSources){this.pool=pool;this.clock=clock;this.ports=ports;this.market=market}
- private read(row:Record<string,any>):WorkEvent{try{const event=readWorkEvent(row.event);if(event.id!==row.id||event.ownerId!==row.owner_id||event.sourceEventId!==row.source_event_id||event.createdAt!==date(row.created_at)||row.payload_hash!==digest(row.payload))throw Error();return event}catch{throw new WorkError('teloa/storage-corrupt','工作事件或真实来源摘要损坏。')}}
+ private read(row:Record<string,any>):WorkEvent{try{const event=readWorkEvent(row.event);if(typeof row.event_sequence!=='string'||!/^[1-9]\d*$/.test(row.event_sequence)||event.id!==row.id||event.ownerId!==row.owner_id||event.sourceEventId!==row.source_event_id||event.createdAt!==date(row.created_at)||row.payload_hash!==digest(row.payload))throw Error();return event}catch{throw new WorkError('teloa/storage-corrupt','工作事件或真实来源摘要损坏。')}}
  /** Flow 收据复用事件原件与真实来源检查；不接受模型上传事件正文。 */
  async verifiedSourceInTransaction(db:PoolClient,owner:string,eventId:string):Promise<{event:WorkEvent;payload:Record<string,any>}>{
   const row=(await db.query('select * from teloa_work_events where owner_id=$1 and id=$2',[owner,eventId])).rows[0];if(!row)throw denied();const event=this.read(row),payload=row.payload
@@ -97,10 +102,10 @@ export class WorkEventService{
   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['teloa/work-event/'+event.ownerId+'/'+event.sourceEventId])
   const prior=(await db.query('select * from teloa_work_events where owner_id=$1 and source_event_id=$2',[event.ownerId,event.sourceEventId])).rows[0]
   if(prior){const saved=this.read(prior);if(saved.schema!==event.schema||saved.kind!==event.kind||(saved.schema==='teloa.work-event/v1'&&event.schema==='teloa.work-event/v1'?saved.sourceId!==event.sourceId:saved.schema!=='teloa.work-event/v2'||event.schema!=='teloa.work-event/v2'||businessWorkSourceKey(saved.sourceRef)!==businessWorkSourceKey(event.sourceRef))||saved.sourceVersion!==event.sourceVersion||!isDeepStrictEqual(prior.payload,payload))throw new WorkError('teloa/conflict','原来源事件已保存其他内容。');return saved}
-  await db.query('insert into teloa_work_events(id,owner_id,source_event_id,event,payload,payload_hash,created_at) values($1,$2,$3,$4,$5,$6,$7)',[event.id,event.ownerId,event.sourceEventId,JSON.stringify(event),JSON.stringify(payload),digest(payload),event.createdAt])
+  const sequence=(await db.query('insert into teloa_work_events(id,owner_id,source_event_id,event,payload,payload_hash,created_at) values($1,$2,$3,$4,$5,$6,$7) returning event_sequence',[event.id,event.ownerId,event.sourceEventId,JSON.stringify(event),JSON.stringify(payload),digest(payload),event.createdAt])).rows[0].event_sequence
   const plans=(await db.query("select * from teloa_plans where owner_id=$1 and state<>'archived' and work_definition is not null",[event.ownerId])).rows.map(readStoredPlan)
   for(const plan of plans){const trigger=plan.workDefinition!.triggers.find(t=>planWorkEventMatches(t,event));if(!trigger||trigger.kind!=='local-event')continue
-   if(trigger.coalesce==='latest')await db.query("update teloa_plan_work_events q set state='superseded' from teloa_work_events e where q.owner_id=$1 and q.plan_id=$2 and q.definition_version=$3 and q.state='pending' and e.owner_id=q.owner_id and e.id=q.event_id and e.event->>'kind'=$4 and ((e.event->>'sourceId'=$5::text and $5::text is not null) or (e.event->'sourceRef'=$6::jsonb and $6::jsonb is not null))",[event.ownerId,plan.id,plan.configVersion,event.kind,event.schema==='teloa.work-event/v1'?event.sourceId:null,event.schema==='teloa.work-event/v2'?JSON.stringify(event.sourceRef):null])
+   if(trigger.coalesce==='latest')await db.query("update teloa_plan_work_events q set state='superseded' from teloa_work_events e where q.owner_id=$1 and q.plan_id=$2 and q.definition_version=$3 and q.state='pending' and e.owner_id=q.owner_id and e.id=q.event_id and e.event_sequence<$7 and e.event_sequence>coalesce((select max(b.event_sequence) from teloa_plan_recovery_boundaries b where b.owner_id=q.owner_id and b.plan_id=q.plan_id and b.config_version=q.definition_version),0) and e.event->>'kind'=$4 and ((e.event->>'sourceId'=$5::text and $5::text is not null) or (e.event->'sourceRef'=$6::jsonb and $6::jsonb is not null))",[event.ownerId,plan.id,plan.configVersion,event.kind,event.schema==='teloa.work-event/v1'?event.sourceId:null,event.schema==='teloa.work-event/v2'?JSON.stringify(event.sourceRef):null,sequence])
    // 撤回仍固定事实并淘汰旧待办，但不派发；自身链只凭真实 Run/Plan 关联排除。
    // 对象撤回且本计划已为该对象领取过任务：记一条 needs-user 的来源更新由本人处理，不自动复活也不新建。
    if(event.schema==='teloa.work-event/v2'&&event.sourceRef.kind==='business-object'&&payload.active!==true&&payload.data&&typeof payload.data==='object'&&'object' in payload.data){
@@ -120,7 +125,7 @@ export class WorkEventService{
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async pending(owner:string):Promise<{event:WorkEvent;planId:string;definitionVersion:number;controlGeneration:number}[]>{
-  const rows=(await this.pool.query("select e.*,q.plan_id,q.definition_version,c.generation as control_generation from teloa_plan_work_events q join teloa_work_events e on e.owner_id=q.owner_id and e.id=q.event_id join teloa_plans p on p.id=q.plan_id and p.owner_id=q.owner_id and p.config_version=q.definition_version join teloa_work_controls c on c.id=(p.work_definition->>'definitionControlId')::uuid and c.owner_id=p.owner_id where q.owner_id=$1 and q.state='pending' and p.state='active' and c.state='active' order by q.created_at,q.event_id limit 100",[owner])).rows
+  const rows=(await this.pool.query("select e.*,q.plan_id,q.definition_version,c.generation as control_generation from teloa_plan_work_events q join teloa_work_events e on e.owner_id=q.owner_id and e.id=q.event_id join teloa_plans p on p.id=q.plan_id and p.owner_id=q.owner_id and p.config_version=q.definition_version join teloa_work_controls c on c.id=(p.work_definition->>'definitionControlId')::uuid and c.owner_id=p.owner_id where q.owner_id=$1 and q.state='pending' and p.state='active' and c.state='active' and e.event_sequence>(select max(b.event_sequence) from teloa_plan_recovery_boundaries b where b.owner_id=q.owner_id and b.plan_id=q.plan_id and b.config_version=q.definition_version) order by q.created_at,q.event_id limit 100",[owner])).rows
   return rows.map(row=>({event:this.read(row),planId:row.plan_id,definitionVersion:row.definition_version,controlGeneration:row.control_generation}))
  }
 }

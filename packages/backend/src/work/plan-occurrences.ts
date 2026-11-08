@@ -1,4 +1,5 @@
 import {isScheduledOccurrenceId as scheduledOccurrenceIdentity} from '@teloa/contract'
+import {recordPlanRecovery,eventAfterPlanRecovery,readPlanMissedWorkInTransaction} from './plan-recovery-boundary.ts'
 import {taskRunTerminalStates,type TaskRunState} from '@teloa/contract'
 import {verifyOwnerPlan} from './owner-plans.ts'
 import type {OwnerPlanAuthority} from './owner-plan-authority.ts'
@@ -224,12 +225,7 @@ function readSkip(row:Record<string,unknown>):PlanScheduleSkip{
 export async function initializePlanOccurrences(pool:Pool):Promise<void>{
  await initializePlans(pool)
  await initializeTasks(pool)
- await pool.query(`create table if not exists teloa_plan_schedule_state(
-  plan_id uuid primary key,owner_id text not null,plan_version integer not null check(plan_version>0),config_version integer not null check(config_version>0),
-  next_at timestamptz not null,occurrence_id text not null check(length(occurrence_id) between 1 and 100),updated_at timestamptz not null,
-  unique(plan_id,owner_id),foreign key(plan_id,owner_id) references teloa_plans(id,owner_id)
- );
- create table if not exists teloa_plan_occurrences(
+ await pool.query(`create table if not exists teloa_plan_occurrences(
   id uuid primary key,owner_id text not null,plan_id uuid not null,plan_version integer not null check(plan_version>0),config_version integer not null check(config_version>0),
   occurrence_id text not null check(length(occurrence_id) between 1 and 100),scheduled_at timestamptz not null,claimed_at timestamptz not null,
   task_request_id uuid not null unique,snapshot jsonb not null check(jsonb_typeof(snapshot)='object'),snapshot_hash text not null check(snapshot_hash ~ '^[0-9a-f]{64}$'),
@@ -322,7 +318,7 @@ export class PlanOccurrenceService{
  }
  async recover(owner:string,input:unknown):Promise<{nextAt:string;occurrenceId:string}>{
   const value=this.input(owner,input),db=await this.pool.connect()
-  try{await db.query('begin');const plan=await this.current(db,owner,value.planId);const previous=plan.workDefinition?(await db.query('select * from teloa_plan_schedule_state where owner_id=$1 and plan_id=$2 for update',[owner,plan.id])).rows[0]:undefined;const state=previous?readState(previous,plan):await this.saveState(db,plan,plan.workDefinition?plan.updatedAt:value.now);plan.assertCurrent();await db.query('commit');return {nextAt:state.nextAt,occurrenceId:state.occurrenceId}}
+  try{await db.query('begin');const plan=await this.current(db,owner,value.planId),state=await recordPlanRecovery(db,{...plan,trigger:plan.fields.trigger},{now:value.now,reason:'host-recovery'});plan.assertCurrent();await db.query('commit');return state}
   catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async claim(owner:string,input:unknown):Promise<{occurrence:PlanOccurrence|null;dispatch:boolean;skip?:PlanScheduleSkip}>{
@@ -404,6 +400,7 @@ export class PlanOccurrenceService{
   if(!queued)throw new WorkError('teloa/forbidden','事件未登记到本轮定义。')
   if(queued.state==='superseded')return null
   if(queued.state==='claimed'){const prior=(await db.query('select * from teloa_plan_occurrences where id=$1 and owner_id=$2',[queued.claim_id,owner])).rows[0];if(!prior)throw corrupt();return readOccurrence(prior)}
+  if(!await eventAfterPlanRecovery(db,owner,plan.id,input.definitionVersion,event.id)){plan.assertCurrent();return null}
   const blocking=(await db.query(occurrenceOverview+` where o.owner_id=$1 and o.plan_id=$2 and ((t.id is not null and t.state not in ('completed','cancelled')) or(t.id is null and o.plan_version=p.version and o.config_version=p.config_version)) order by o.scheduled_at,o.id limit 1`,[owner,plan.id])).rows
   if(definition.overlap==='forbid'&&blocking.length)return null
   // 即使显式并行也不绕过额度；实际模型调用还会再次预留同一账户。
@@ -879,7 +876,7 @@ export class PlanOccurrenceService{
    const nextAt=(!plan.workDefinition||plan.workDefinition.triggers.some(t=>t.kind==='schedule'))&&plan.state==='active'&&cursor?.planVersion===plan.version&&cursor.configVersion===plan.configVersion?cursor.nextAt:null
    const recent=(await db.query(occurrenceOverview+' where o.owner_id=$1 and o.plan_id=$2 order by o.scheduled_at desc,o.id desc limit 1',[owner,plan.id])).rows[0]
    const skipped=(await db.query(skipOverview+' where s.owner_id=$1 and s.plan_id=$2 order by s.scheduled_at desc,s.occurrence_id desc limit 1',[owner,plan.id])).rows[0]
-   const result={planId:plan.id,planVersion:plan.version,state:plan.state,nextAt,latest:recent?observedOccurrence(recent):null,latestSkip:skipped?readSkip(skipped):null}
+   const result={planId:plan.id,planVersion:plan.version,state:plan.state,nextAt,latest:recent?observedOccurrence(recent):null,latestSkip:skipped?readSkip(skipped):null,missed:await readPlanMissedWorkInTransaction(db,owner,plan.id)}
    await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
