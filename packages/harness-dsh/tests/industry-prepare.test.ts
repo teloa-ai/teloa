@@ -458,6 +458,17 @@ test('一键准备只绑定就绪的可选技能，未安装或停用的可选�
  }
 })
 
+test('缺失、处理中或撤回的可选资料不阻止一键启用，也不加入员工资料声明',async()=>{
+ for(const state of ['missing','pending','withdrawn'] as const){
+  const w=world({noRoleSkill:true}),original=w.ports.loads
+  w.ports.loads=async(...args)=>{const value=await original(...args) as any;return {...value,items:value.items.map((item:any)=>item.instanceId===K?{...item,required:false}:item)}}
+  w.ports.knowledge=async endpoint=>{assert.equal(endpoint,'industry-knowledge/list');return {items:state==='missing'?[]:[{loadId,itemInstanceId:K,state,revision:1}]}}
+  const before:any=await w.handler('industry-loads/readiness',{loadId}),receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:before.digest})
+  assert.equal(w.record()!.state,'active',state);assert.deepEqual(w.record()!.knowledge,[])
+  assert.deepEqual(roleResults(receipt),[['role','done'],['role-resume','done']])
+ }
+})
+
 test('方法绑定：未接入原员工保存端口时不让空方法员工上岗；没有关联方法的员工照常按 v1 上岗',async()=>{
  const missing=world({skillPreinstalled:true,s1Trust:null,noRoleRecords:true}),a:any=await missing.handler('industry-loads/readiness',{loadId})
  const receipt:any=await missing.handler('industry-loads/prepare',{loadId,expectedDigest:a.digest})

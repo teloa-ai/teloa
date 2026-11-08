@@ -411,7 +411,7 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
   if(!prepared||prepared.id!==role.id||prepared.version!==role.version){push(row,'role-resume','skipped','员工已变化，请重新核对后再准备。');continue}
   if(role.state!=='paused'){push(row,'role-resume','skipped','员工当前状态不能上岗。');continue}
   // 方法就绪即先绑定实际安装的原生名：连接仍待本人授权时员工保持暂停，但已经带着真实方法，不留空方法员工。
-  const ready=(kinds:readonly string[])=>!linked(row.itemInstanceId,kinds,false).some(item=>states.get(item.instanceId)!=='ready'&&(!['application','skill'].includes(item.kind)||item.required))
+  const ready=(kinds:readonly string[])=>!linked(row.itemInstanceId,kinds,false).some(item=>states.get(item.instanceId)!=='ready'&&(!['application','skill','knowledge'].includes(item.kind)||item.required))
   let version=role.version
   if(ready(['role-skill'])){
    const bound=await attempt(row,'role-resume',()=>bindMethods(row,role))

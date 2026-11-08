@@ -9,6 +9,7 @@ import {assertRoleApplicationsReady} from './role-application-readiness.ts'
 import {MarketContentStore} from '../market/content-store.ts'
 import {assertRoleSkillHttpReady,type RoleSkillHttpSource} from './role-skill-http-readiness.ts'
 import {prepareRoleIndustrySkills,assertRoleIndustrySkillsReady,type RoleIndustrySkillReadinessPorts} from './role-industry-skill-readiness.ts'
+import {assertRoleKnowledgeReady,type RoleKnowledgeReadinessPorts} from './role-knowledge-readiness.ts'
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 export type RoleLifecycleResult={role:DigitalRole;appliedVersion:number;handoffTaskIds:string[]}
 export async function initializeRoleLifecycle(pool:Pool):Promise<void>{
@@ -41,7 +42,8 @@ export class RoleLifecycleService{
  readonly skillHttpSource:RoleSkillHttpSource|undefined
  readonly beforeCommit:((role?:DigitalRole)=>Promise<void>)|undefined
  readonly skillReadiness:RoleIndustrySkillReadinessPorts|undefined
- constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource,beforeCommit?:(role?:DigitalRole)=>Promise<void>,skillReadiness?:RoleIndustrySkillReadinessPorts){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource;this.beforeCommit=beforeCommit;this.skillReadiness=skillReadiness}
+ readonly knowledgeReadiness:RoleKnowledgeReadinessPorts|undefined
+ constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource,beforeCommit?:(role?:DigitalRole)=>Promise<void>,skillReadiness?:RoleIndustrySkillReadinessPorts,knowledgeReadiness?:RoleKnowledgeReadinessPorts){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource;this.beforeCommit=beforeCommit;this.skillReadiness=skillReadiness;this.knowledgeReadiness=knowledgeReadiness}
  async change(owner:string,input:unknown):Promise<RoleLifecycleResult>{
   transitionInput(owner,input)
   const client=await this.pool.connect()
@@ -98,6 +100,7 @@ export class RoleLifecycleService{
    if(row.action==='resume'){
     if(!skills)throw new WorkError('teloa/storage-corrupt','员工启用检查缺少当前技能依据。')
     await assertRoleIndustrySkillsReady(client,owner,current,skills,this.skillReadiness)
+    await assertRoleKnowledgeReady(client,owner,current,this.knowledgeReadiness)
    }
    // 来源及文件核验可能等待宿主；最终会话授权必须在这些等待之后再核对。
    await this.beforeCommit?.(current)

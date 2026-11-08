@@ -186,11 +186,12 @@ export async function confirmEmployeeKnowledgeImportResetInTransaction(db:PoolCl
 export async function replaceEmployeeKnowledgeImportBaselineInTransaction(db:PoolClient,owner:string,input:{previousResourceId:string;resourceId:string;now:string},readPrevious:(db:PoolClient,id:string)=>Promise<string>):Promise<void>{
  if(!resourceId(input.previousResourceId)||!resourceId(input.resourceId)||!Number.isFinite(Date.parse(input.now)))throw bad()
  if(!await present(db))return
+ // 与员工启用及知识编辑一致，先锁员工再锁资料，避免基线接入与启用形成反向锁链。
+ const roles=(await db.query(`select id,definition from teloa_roles r where r.owner_id=$1 and (r.definition->'knowledge' ? $2 or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.role_id=r.id and b.current_resource_id=$2::uuid)) order by r.id for update`,[owner,input.previousResourceId])).rows
  const resources=(await db.query('select * from teloa_resources where owner_id=$1 and id=any($2::uuid[]) order by id for share',[owner,[input.previousResourceId,input.resourceId]])).rows
  const previous=resources.find(row=>row.id===input.previousResourceId),next=resources.find(row=>row.id===input.resourceId)
  if(!previous||!next||next.status!=='active'||!isRecord(previous.spec)||!isRecord(next.spec))throw new WorkError('teloa/forbidden','包知识基线资源不可用。')
  await db.query('insert into teloa_retrieval_enrollments(owner_id,source_id,created_at) select $1,$2,$3 where exists(select 1 from teloa_retrieval_enrollments where owner_id=$1 and source_id=$4) on conflict do nothing',[owner,next.spec.sourceId,input.now,previous.spec.sourceId])
- const roles=(await db.query(`select id,definition from teloa_roles r where r.owner_id=$1 and (r.definition->'knowledge' ? $2 or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.role_id=r.id and b.current_resource_id=$2::uuid)) order by r.id for update`,[owner,input.previousResourceId])).rows
  for(const role of roles){
   const aliases=(await db.query('select * from teloa_employee_knowledge_baselines where owner_id=$1 and role_id=$2 and current_resource_id=$3',[owner,role.id,input.previousResourceId])).rows
   const origins=aliases.length?aliases.map(row=>({id:row.origin_resource_id,documentId:row.origin_document_id})):[{id:input.previousResourceId,documentId:previous.spec.sourceId}]

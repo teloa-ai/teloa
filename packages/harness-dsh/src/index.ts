@@ -1706,7 +1706,13 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const handleHandoffs=createHandoffHandler(owner,async()=>new HandoffService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   // 员工在岗自动带一条 Auto Dream 每日小结计划：暂停、复岗、退役都要在同一条岗位事务里带上计划端口。
   const autoDreamPlans=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return {pool,identity,plans:new PlanService(pool,identity,new MarketContentStore(pool,identity))}}
-  const changeRoleLifecycle=async(payload:unknown,beforeCommit?:(role?:DigitalRole)=>Promise<void>)=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleLifecycleService(pool,identity,{plans},(db,_owner,skill)=>legacySkillSource(skill,db),beforeCommit,{models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)}).change(owner,payload)}
+  const changeRoleLifecycle=async(payload:unknown,beforeCommit?:(role?:DigitalRole)=>Promise<void>)=>{
+    const {pool,identity,plans}=await autoDreamPlans(),knowledge=(await resources.database()).service
+    return new RoleLifecycleService(pool,identity,{plans},(db,_owner,skill)=>legacySkillSource(skill,db),beforeCommit,
+      {models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)},
+      {verify:async(db,actor,role,ids)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:role.scopes},id)}}
+    ).change(owner,payload)
+  }
   // 技能代发候选沿用保存端的执行配置资格：暂停员工，或在岗且委托与运行已收口的分身。
   // 岗位技能与行业职责技能（标来源）里，
   // 「目录声明密钥、受管选定且启用」的逐项列出供本人勾选；就绪取当前员工应用关联与许可，不读取旧密钥。保存事务复用已有连接。
