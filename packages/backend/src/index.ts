@@ -266,3 +266,5 @@ export {registerProjectArtifactAccess} from './work/project-artifact-access.ts'
 export * from './work/application-access.ts'
 export * from './work/application-mcp-catalog.ts'
 export {applicationReadinessForLoad} from './work/role-application-readiness.ts'
+
+export {SkillAdoptionService} from './market/skill-adoptions.ts'

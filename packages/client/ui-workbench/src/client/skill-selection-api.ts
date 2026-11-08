@@ -7,7 +7,7 @@ type Call=(endpoint:string,payload:unknown)=>Promise<unknown>
 export type SkillSelection={ownerId:string;nativeName:string;installationId:string;version:number;updatedAt:string}
 type Usage={loadId:string;itemInstanceId:string}
 type ImpactSide={installationId:string;installationVersion:number;bundleHash:string;availability:'enabled'|'disabled';availabilityVersion:number}
-export type SkillSelectionImpact={nativeName:string;selection:{installationId:string;version:number};current:ImpactSide;target:ImpactSide;industryUsages:Usage[]}
+export type SkillSelectionImpact={nativeName:string;selection:{installationId:string;version:number};current:ImpactSide;target:ImpactSide;industryUsages:Usage[];usageRevisionDigest?:string}
 export type SkillSelectionPreview={selection:SkillSelection;current:SkillInstallationRecord;target:SkillInstallationRecord;impact:SkillSelectionImpact;impactDigest:string}
 export type SkillSelectionCommand={requestId:string;nativeName:string;currentInstallationId:string;targetInstallationId:string;expectedSelectionVersion:number;expectedCurrentBundleHash:string;expectedTargetBundleHash:string;expectedImpactDigest:string;industryUsages:[]}
 export type SkillSelectionPending={ownerId:string;targetRecordHash:string;command:SkillSelectionCommand}
@@ -37,11 +37,12 @@ function readSide(value:unknown):ImpactSide{
  return {installationId:row.installationId.toLowerCase(),installationVersion:row.installationVersion,bundleHash:row.bundleHash,availability:row.availability,availabilityVersion:row.availabilityVersion}
 }
 function readImpact(value:unknown):SkillSelectionImpact{
- const row=exact(value,['nativeName','selection','current','target','industryUsages']),selection=exact(row.selection,['installationId','version'])
+ const row=exact(value,['nativeName','selection','current','target','industryUsages',...(object(value)&&Object.hasOwn(value,'usageRevisionDigest')?['usageRevisionDigest']:[])]),selection=exact(row.selection,['installationId','version'])
+ if(row.usageRevisionDigest!==undefined&&!hash(row.usageRevisionDigest))throw invalid()
  if(!name(row.nativeName)||!uuid(selection.installationId)||!positive(selection.version)||!Array.isArray(row.industryUsages)||row.industryUsages.length>1000)throw invalid()
  const industryUsages=row.industryUsages.map(value=>{const item=exact(value,['loadId','itemInstanceId']);if(!uuid(item.loadId)||!uuid(item.itemInstanceId))throw invalid();return {loadId:item.loadId.toLowerCase(),itemInstanceId:item.itemInstanceId.toLowerCase()}})
  if(new Set(industryUsages.map(item=>item.loadId+':'+item.itemInstanceId)).size!==industryUsages.length||industryUsages.some((item,index)=>index>0&&(industryUsages[index-1]!.loadId+':'+industryUsages[index-1]!.itemInstanceId)>=(item.loadId+':'+item.itemInstanceId)))throw invalid()
- return {nativeName:row.nativeName,selection:{installationId:selection.installationId.toLowerCase(),version:selection.version},current:readSide(row.current),target:readSide(row.target),industryUsages}
+ return {nativeName:row.nativeName,selection:{installationId:selection.installationId.toLowerCase(),version:selection.version},current:readSide(row.current),target:readSide(row.target),industryUsages,...(row.usageRevisionDigest===undefined?{}:{usageRevisionDigest:row.usageRevisionDigest as string})}
 }
 async function readInstallation(value:unknown):Promise<SkillInstallationRecord>{
  if(!object(value)||!uuid(value.id))throw invalid()

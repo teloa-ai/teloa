@@ -2,7 +2,8 @@ import {createPublicReferenceCatalog} from '@teloa/mcp-reference/local'
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir,tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import type {Pool as PoolType,PoolClient} from 'pg'
@@ -28,8 +29,7 @@ import {createEmployeeKnowledgeApi} from '../../client/ui-workbench/src/client/e
 
 let container:StartedPostgreSqlContainer,pool:PoolType
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeMarketContents(pool);await initializeIndustryLoads(pool);await initializeIndustryDataSources(pool)

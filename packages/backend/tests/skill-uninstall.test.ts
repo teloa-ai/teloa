@@ -1,8 +1,7 @@
 import test,{after,before,beforeEach} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError} from '@teloa/contract'
@@ -31,9 +30,9 @@ const install=async(reader:Reader,service:SkillInstallationService)=>{const inpu
 const uninstallRequest=(installation:SkillInstallation,patch:Record<string,unknown>={})=>({requestId:randomUUID(),installationId:installation.id,expectedVersion:installation.version,expectedBundleHash:installation.bundleHash,confirm:true,...patch})
 const blockersOf=async(error:Promise<unknown>):Promise<{code?:string;details?:{reason?:string;blockers?:string[]}}>=>{try{await error}catch(caught){return caught as {code?:string;details?:{reason?:string;blockers?:string[]}}}throw Error('应当拒绝')}
 
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeSkillInstallations(pool);await pool.query('create table if not exists teloa_task_runs(id uuid primary key, owner_id text not null)');await initializeTaskRunSkillRefs(pool)},{timeout:180_000})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeSkillInstallations(pool);await pool.query('create table if not exists teloa_task_runs(id uuid primary key, owner_id text not null)');await initializeTaskRunSkillRefs(pool)},{timeout:180_000})
 after(async()=>{await pool?.end();await container?.stop()})
-beforeEach(async()=>{await pool.query('truncate teloa_task_run_skill_refs,teloa_task_runs,teloa_skill_uninstall_requests,teloa_skill_selection_requests,teloa_skill_install_maintenance_requests,teloa_skill_install_availability,teloa_skill_install_usages,teloa_skill_install_requests,teloa_skill_selections,teloa_skill_installations')})
+beforeEach(async()=>{await pool.query('truncate teloa_skill_adoption_history_refs,teloa_skill_adoption_requests,teloa_task_run_skill_refs,teloa_task_runs,teloa_skill_uninstall_requests,teloa_skill_selection_requests,teloa_skill_install_maintenance_requests,teloa_skill_install_availability,teloa_skill_install_usages,teloa_skill_install_requests,teloa_skill_selections,teloa_skill_installations')})
 
 /** 卸下初始选择：卸载成功路径要求本人已切换/停用当前选择。 */
 const releaseSelection=async(id:string)=>{await pool.query('delete from teloa_skill_selections where owner_id=$1 and installation_id=$2',[owner,id])}

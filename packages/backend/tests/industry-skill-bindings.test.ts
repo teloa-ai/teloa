@@ -27,6 +27,9 @@ import {SkillInstallationService,type NativeSkillMetadata,type SkillInstallation
 import {SkillInstallSource,type SkillInstallSourceBundle,type SkillInstallSourceIdentity,type SkillInstallSourceInput} from '../src/market/skill-install-source.ts'
 import {SkillSelectionService} from '../src/market/skill-selection-changes.ts'
 import {SkillAvailabilityService} from '../src/market/skill-availability.ts'
+import {SkillAdoptionService} from '../src/market/skill-adoptions.ts'
+import {initializeSkillAdoptions} from '../src/market/skill-adoption-schema.ts'
+import type {SkillAdoptionSource} from '@teloa/contract'
 import type {RunSkill} from '../src/work/task-run-skills.ts'
 import {initializeCollaboration} from '../src/work/collaboration.ts'
 import {initializeGroupAgentGrants} from '../src/work/group-agent-grants.ts'
@@ -44,7 +47,7 @@ before(async()=>{
 after(async()=>{await pool?.end();await container?.stop()})
 
 type Fixture=Awaited<ReturnType<typeof fixture>>
-async function fixture(options:{publicSkill?:boolean;modelDependencies?:IndustryModelDependency[];owner?:string;domain?:string;roleSkills?:string[]}={}){
+async function fixture(options:{publicSkill?:boolean;duplicatePublicSkill?:boolean;modelDependencies?:IndustryModelDependency[];owner?:string;domain?:string;roleSkills?:string[]}={}){
  const owner=options.owner??randomUUID(),domain=options.domain??'general',market=new MarketContentStore(pool,identity)
  const atomic=options.publicSkill?await market.import({ownerId:owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'公共研究简报'},metadata:{id:'research-brief',title:'研究简报',version:'1.0.0',categories:[]},files:[{path:'SKILL.md',bytes:encoder.encode('---\nname: research-brief\ndescription: 形成研究简报\n---\n固定方法')}]}):undefined
  const manifest={format:options.modelDependencies?'teloa.business-package/v3':'teloa.business-package/v2',id:'research-'+domain,title:'研究工作',version:'1.0.0',domain,description:'研究工作',resources:[
@@ -52,10 +55,12 @@ async function fixture(options:{publicSkill?:boolean;modelDependencies?:Industry
   {id:'daily',kind:'plan',title:'每日核对',version:'1.0.0',required:true,source:{kind:'local',path:'plan.json'}},
   {id:'analyst',kind:'role',title:'分析岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},
   {id:'brief',kind:'skill',title:'简报',version:'1.0.0',required:true,source:options.publicSkill?{kind:'public',id:'research-brief',version:'1.0.0'}:{kind:'local',path:'skills/brief/SKILL.md'},...(options.modelDependencies?{modelDependencies:options.modelDependencies}:{})},
+  ...(options.duplicatePublicSkill?[{id:'brief-copy',kind:'skill',title:'复用简报',version:'1.0.0',required:true,source:{kind:'public',id:'research-brief',version:'1.0.0'}}]:[]),
  ],relations:[
   {kind:'role-work',from:'analyst',to:'work'},
   {kind:'role-work',from:'analyst',to:'daily'},
   {kind:'role-skill',from:'analyst',to:'brief'},
+  ...(options.duplicatePublicSkill?[{kind:'role-skill',from:'analyst',to:'brief-copy'}]:[]),
  ],entrypoints:['work']}
  const work={format:'teloa.work-template/v1',id:'work',title:'资料核对',version:'1.0.0',domain,description:'逐项核对资料',requirements:['资料'],output:'研究简报',skills:[{id:'brief',title:'简报',version:'1.0.0'}]}
  const files=[
@@ -65,7 +70,7 @@ async function fixture(options:{publicSkill?:boolean;modelDependencies?:Industry
   {path:'role.json',bytes:encoder.encode(JSON.stringify({format:'teloa.role/v1',name:'分析岗',kind:'employee',duty:'核对',dataScope:'资料',executionScope:'代拟'}))},
   {path:'skills/brief/SKILL.md',bytes:encoder.encode('---\nname: research-brief\ndescription: 形成研究简报\n---\n固定方法')},
  ]
- const saved=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'研究工作'},manifestPath:'teloa.json',files:options.publicSkill?files.filter(file=>!file.path.startsWith('skills/')):files,references:atomic?[{resourceId:'brief',sourceContentId:atomic.content.id,sourceItemId:'atomic-'+atomic.content.hash,sourceResourceId:'research-brief',sourceHash:atomic.content.hash}]:[]})
+ const saved=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'研究工作'},manifestPath:'teloa.json',files:options.publicSkill?files.filter(file=>!file.path.startsWith('skills/')):files,references:atomic?['brief',...(options.duplicatePublicSkill?['brief-copy']:[])].map(resourceId=>({resourceId,sourceContentId:atomic.content.id,sourceItemId:'atomic-'+atomic.content.hash,sourceResourceId:'research-brief',sourceHash:atomic.content.hash})):[]})
  const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),load=await loads.create(owner,{requestId:randomUUID(),contentId:saved.content.id,contentHash:saved.content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
  const roleItem=load.items.find(item=>item.localId==='analyst')!,skillItem=load.items.find(item=>item.localId==='brief')!,workItem=load.items.find(item=>item.localId==='work')!,planItem=load.items.find(item=>item.localId==='daily')!
  const roles=new RoleService(pool,identity),industryRoles=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('没有知识依赖')}},roles),createdRole=await industryRoles.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:roleItem.instanceId})
@@ -125,6 +130,112 @@ async function roleBindings(f:Fixture,options:{owner?:string;scope?:string;roleI
  const db=await pool.connect()
  try{return await resolveRoleIndustryRunSkillBindings(db,options.owner??f.owner,options.scope??f.load.scope,options.roleId??f.role.id,options.names??f.role.skills,options.models)}finally{db.release()}
 }
+const adoptionSource=(f:Fixture,target:SkillInstallation):SkillAdoptionSource=>({kind:'select',changes:[{loadId:f.load.id,itemInstanceId:f.skillItem.instanceId,targetInstallationId:target.id}]})
+async function adopt(service:SkillAdoptionService,owner:string,source:SkillAdoptionSource){const preview=await service.preview(owner,{source}),command={requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest};return {preview,command,receipt:await service.change(owner,command)}}
+
+test('团队独立采用不改变全局默认或其他团队；新任务沿实际采用执行',async()=>{
+ const first=await fixture({domain:'SOC',roleSkills:['research-brief']}),a=await installVersions(first),second=await fixture({owner:first.owner,domain:'AppSec',roleSkills:['research-brief']}),b=await installVersions(second),verified:string[]=[]
+ const service=new SkillAdoptionService(pool,identity,async(_db,owner,installation)=>{assert.equal(owner,first.owner);verified.push(installation.id)})
+ const directory=await service.directory(first.owner,{targetInstallationId:a.target.id});assert.equal(directory.items.length,2);assert.equal(directory.items.find(row=>row.loadId===second.load.id)?.employees[0]?.id,second.role.id)
+ const {receipt}=await adopt(service,first.owner,adoptionSource(second,a.target))
+ assert.deepEqual(verified,[a.target.id]);assert.equal(receipt.preview.changes.length,1)
+ assert.equal((await new SkillSelectionService(pool,identity).get(first.owner,{nativeName:'research-brief'})).installationId,a.old.id)
+ assert.equal((await roleBindings(first))[0]?.installationId,a.old.id);assert.equal((await roleBindings(second))[0]?.installationId,a.target.id)
+ const run=await prepare(second,(await ordinaryTask(second)).id,a.skills);assert.equal(run.skills[0]?.managed?.installationId,a.target.id);assert.deepEqual(run.allowedTools,[])
+ assert.equal((await service.history(first.owner,{targetInstallationId:a.target.id})).items[0]?.requestId,receipt.requestId)
+ await assert.rejects(service.directory(randomUUID(),{targetInstallationId:a.target.id}),{code:'teloa/forbidden'})
+ assert.equal((await b.service.get(first.owner,{installationId:b.old.id})).state,'installed')
+})
+
+test('批量采用与恢复追加独立记录，恢复保留未选团队，原请求重试不重复应用',async()=>{
+ const first=await fixture({domain:'SOC',roleSkills:['research-brief']}),a=await installVersions(first),second=await fixture({owner:first.owner,domain:'AppSec',roleSkills:['research-brief']}),b=await installVersions(second),third=await fixture({owner:first.owner,domain:'general',roleSkills:['research-brief']});await installVersions(third)
+ let verifies=0;const service=new SkillAdoptionService(pool,identity,async()=>{verifies++})
+ const source:SkillAdoptionSource={kind:'select',changes:[{loadId:first.load.id,itemInstanceId:first.skillItem.instanceId,targetInstallationId:a.target.id},{loadId:second.load.id,itemInstanceId:second.skillItem.instanceId,targetInstallationId:b.target.id}]}
+ const original=await adopt(service,first.owner,source);assert.equal(verifies,2)
+ assert.deepEqual(await service.change(first.owner,original.command),original.receipt);assert.equal(verifies,2)
+ assert.equal((await roleBindings(third))[0]?.installationId,a.old.id)
+ const restored=await adopt(service,first.owner,{kind:'restore',requestId:original.receipt.requestId})
+ assert.equal((await roleBindings(first))[0]?.installationId,a.old.id);assert.equal((await roleBindings(second))[0]?.installationId,b.old.id)
+ assert.notEqual(restored.receipt.results[0]?.revision,original.receipt.preview.changes[0]?.revision)
+ assert.equal((await pool.query('select count(*)::int n from teloa_skill_adoption_requests where owner_id=$1',[first.owner])).rows[0].n,2)
+ assert.deepEqual(await service.change(first.owner,original.command),original.receipt,'迟到重试只返回原结果，不再次迁移')
+ assert.equal((await roleBindings(first))[0]?.installationId,a.old.id)
+ const revision=(await service.directory(first.owner,{targetInstallationId:a.target.id})).items.find(r=>r.loadId===first.load.id)!.revision
+ await initializeSkillAdoptions(pool)
+ assert.equal((await service.directory(first.owner,{targetInstallationId:a.target.id})).items.find(r=>r.loadId===first.load.id)!.revision,revision)
+})
+
+test('采用往返修改后，旧团队预览、旧全局预览和旧批次恢复都不能覆盖后续决定',async()=>{
+ const f=await fixture({roleSkills:['research-brief']}),installed=await installVersions(f),service=new SkillAdoptionService(pool,identity,async()=>{}),selections=new SkillSelectionService(pool,identity)
+ const before=await service.preview(f.owner,{source:adoptionSource(f,installed.target)}),global=await selections.preview(f.owner,{currentInstallationId:installed.old.id,targetInstallationId:installed.target.id})
+ const original=await adopt(service,f.owner,adoptionSource(f,installed.target));await adopt(service,f.owner,adoptionSource(f,installed.old));await adopt(service,f.owner,adoptionSource(f,installed.target))
+ await assert.rejects(service.preview(f.owner,{source:{kind:'restore',requestId:original.receipt.requestId}}),{code:'teloa/version-conflict'})
+ await adopt(service,f.owner,adoptionSource(f,installed.old))
+ await assert.rejects(service.change(f.owner,{requestId:randomUUID(),source:before.source,expectedImpactDigest:before.impactDigest}),{code:'teloa/version-conflict'})
+ await assert.rejects(selections.change(f.owner,{requestId:randomUUID(),nativeName:'research-brief',currentInstallationId:installed.old.id,targetInstallationId:installed.target.id,expectedSelectionVersion:global.selection.version,expectedCurrentBundleHash:installed.old.bundleHash,expectedTargetBundleHash:installed.target.bundleHash,expectedImpactDigest:global.impactDigest,industryUsages:[installed.usage]}),{code:'teloa/version-conflict'})
+})
+
+test('重新准备包内原技能不能覆盖手动采用，已完成原安装请求仍可读回',async()=>{
+ const f=await fixture({roleSkills:['research-brief']}),installed=await installVersions(f),service=new SkillAdoptionService(pool,identity,async()=>{})
+ const original=(await pool.query('select request_id,request_spec from teloa_skill_install_requests where owner_id=$1 and installation_id=$2',[f.owner,installed.old.id])).rows[0]
+ await adopt(service,f.owner,adoptionSource(f,installed.target))
+ await assert.rejects(installed.service.install(f.owner,{...original.request_spec,requestId:randomUUID()}),{code:'teloa/version-conflict'})
+ assert.equal((await installed.service.install(f.owner,{...original.request_spec,requestId:original.request_id})).installation.id,installed.old.id)
+ assert.equal((await roleBindings(f))[0]?.installationId,installed.target.id)
+})
+
+test('目标停用、未接入来源核验或固定文件核验失败均不能改变采用关系',async()=>{
+ const f=await fixture({roleSkills:['research-brief']}),installed=await installVersions(f),service=new SkillAdoptionService(pool,identity),source=adoptionSource(f,installed.target),preview=await service.preview(f.owner,{source}),command={requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest}
+ await assert.rejects(service.change(f.owner,command),{code:'teloa/source-unavailable'})
+ await assert.rejects(new SkillAdoptionService(pool,identity,async()=>{throw new WorkError('teloa/storage-corrupt','固定文件被改写')}).change(f.owner,command),{code:'teloa/storage-corrupt'})
+ const availability=new SkillAvailabilityService(pool,identity),state=await availability.preview(f.owner,{installationId:installed.target.id})
+ await availability.change(f.owner,{requestId:randomUUID(),installationId:installed.target.id,expectedVersion:state.availability.version,expectedBundleHash:installed.target.bundleHash,expectedImpactDigest:state.impactDigest,action:'disable'})
+ await assert.rejects(service.preview(f.owner,{source}),{code:'teloa/conflict'})
+ assert.equal((await roleBindings(f))[0]?.installationId,installed.old.id)
+ assert.equal((await pool.query('select count(*)::int n from teloa_skill_adoption_requests where owner_id=$1',[f.owner])).rows[0].n,0)
+})
+
+test('采用回执写入失败回滚整批；并发原请求只保留一个修订和一份历史',async()=>{
+ const f=await fixture({domain:'SOC',roleSkills:['research-brief']}),installed=await installVersions(f),other=await fixture({owner:f.owner,domain:'AppSec',roleSkills:['research-brief']}),otherInstalled=await installVersions(other)
+ const source:SkillAdoptionSource={kind:'select',changes:[{loadId:f.load.id,itemInstanceId:f.skillItem.instanceId,targetInstallationId:installed.target.id},{loadId:other.load.id,itemInstanceId:other.skillItem.instanceId,targetInstallationId:installed.target.id}]};let verified=0
+ const service=new SkillAdoptionService(pool,identity,async()=>{verified++}),preview=await service.preview(f.owner,{source}),command={requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest}
+ await pool.query("create function reject_adoption_receipt() returns trigger language plpgsql as $$ begin raise exception 'test receipt failure'; end $$; create trigger reject_adoption_receipt before insert on teloa_skill_adoption_requests for each row execute function reject_adoption_receipt()")
+ try{await assert.rejects(service.change(f.owner,command),{code:'teloa/storage-unavailable'})}finally{await pool.query('drop trigger reject_adoption_receipt on teloa_skill_adoption_requests; drop function reject_adoption_receipt()')}
+ assert.equal((await roleBindings(f))[0]?.installationId,installed.old.id)
+ assert.equal((await roleBindings(other))[0]?.installationId,otherInstalled.old.id)
+ assert.equal((await pool.query('select count(*)::int n from teloa_skill_adoption_requests where owner_id=$1',[f.owner])).rows[0].n,0)
+ verified=0;const [a,b]=await Promise.all([service.change(f.owner,command),service.change(f.owner,command)]);assert.deepEqual(a,b);assert.equal(verified,1)
+ assert.equal((await pool.query('select count(*)::int n from teloa_skill_adoption_requests where owner_id=$1',[f.owner])).rows[0].n,1)
+ assert.equal(a.results.length,2);assert.equal((await roleBindings(other))[0]?.installationId,installed.target.id)
+ await assert.rejects(service.change(f.owner,{...command,source:adoptionSource(f,installed.old)}),{code:'teloa/conflict'})
+})
+
+test('真实公共资源的重复员工引用必须一致采用，批量预览先拒绝冲突，竞争切换只生效一次',async()=>{
+ const f=await fixture({publicSkill:true,duplicatePublicSkill:true,roleSkills:['research-brief']}),reader=new SkillInstallSource(f.market,f.loads),files=new Files(),installer=new SkillInstallationService(pool,identity,reader,files)
+ const install=async(source:SkillInstallSourceInput)=>{const bundle=await reader.read(f.owner,source);files.metadata.set(bundle.bundleHash,{name:'research-brief',description:'形成研究简报',modelInvocable:true,userInvocable:true,bodyHash:hash('固定方法')});return (await installer.install(f.owner,{requestId:randomUUID(),source,expectedBundleHash:bundle.bundleHash,expectedTrustHash:bundle.trustHash})).installation}
+ const original=await install({kind:'industry',loadId:f.load.id,itemInstanceId:f.skillItem.instanceId}),copy=f.load.items.find(item=>item.localId==='brief-copy')!
+ assert.equal((await install({kind:'industry',loadId:f.load.id,itemInstanceId:copy.instanceId})).id,original.id)
+ const content=await f.market.import({ownerId:f.owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'简报新版'},metadata:{id:'research-brief',title:'研究简报',version:'2.0.0',categories:[]},files:[{path:'SKILL.md',bytes:encoder.encode('---\nname: research-brief\ndescription: 形成研究简报\n---\n新方法')}]})
+ const target=await install({kind:'atomic',contentId:content.content.id}),service=new SkillAdoptionService(pool,identity,async()=>{})
+ await assert.rejects(service.preview(f.owner,{source:adoptionSource(f,target)}),error=>error instanceof WorkError&&error.code==='teloa/conflict'&&error.message.includes('同名技能'))
+ assert.deepEqual(await roleBindings(f),[{name:'research-brief',installationId:original.id}])
+ const source:SkillAdoptionSource={kind:'select',changes:[{loadId:f.load.id,itemInstanceId:f.skillItem.instanceId,targetInstallationId:target.id},{loadId:f.load.id,itemInstanceId:copy.instanceId,targetInstallationId:target.id}]}
+ const changed=await adopt(service,f.owner,source)
+ assert.deepEqual(await roleBindings(f),[{name:'research-brief',installationId:target.id}])
+ await adopt(service,f.owner,{kind:'restore',requestId:changed.receipt.requestId})
+ assert.deepEqual(await roleBindings(f),[{name:'research-brief',installationId:original.id}])
+ const preview=await service.preview(f.owner,{source}),competing=await Promise.allSettled([1,2].map(()=>service.change(f.owner,{requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest})))
+ assert.equal(competing.filter(result=>result.status==='fulfilled').length,1);assert.equal(competing.filter(result=>result.status==='rejected').length,1)
+ assert.equal((await service.history(f.owner,{targetInstallationId:target.id})).items.length,3)
+})
+
+test('采用历史保留回滚所需安装；恢复后的闲置版本只可停用，回执篡改拒绝恢复',async()=>{
+ const f=await fixture({roleSkills:['research-brief']}),installed=await installVersions(f),service=new SkillAdoptionService(pool,identity,async()=>{}),original=await adopt(service,f.owner,adoptionSource(f,installed.target))
+ await adopt(service,f.owner,{kind:'restore',requestId:original.receipt.requestId})
+ await assert.rejects(installed.service.uninstall(f.owner,{requestId:randomUUID(),installationId:installed.target.id,expectedVersion:installed.target.version,expectedBundleHash:installed.target.bundleHash,confirm:true}),error=>error instanceof WorkError&&error.code==='teloa/conflict'&&JSON.stringify(error.details).includes('adoption-history'))
+ await pool.query("update teloa_skill_adoption_requests set receipt=jsonb_set(receipt,'{preview,changes,0,title}','\"伪造技能名\"'::jsonb) where owner_id=$1 and request_id=$2",[f.owner,original.receipt.requestId])
+ await assert.rejects(service.history(f.owner,{targetInstallationId:installed.target.id}),{code:'teloa/storage-corrupt'})
+})
 
 test('普通员工任务采用当前团队已准备的技能版本，不随全局同名选择变化',async()=>{
  const f=await fixture({roleSkills:['research-brief']}),installed=await installVersions(f),task=await ordinaryTask(f)

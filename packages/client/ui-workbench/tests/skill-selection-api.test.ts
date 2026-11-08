@@ -28,6 +28,16 @@ test('只读预览固定owner/native/两安装和实际impact摘要；本人确�
  assert.deepEqual(command.industryUsages,[]);assert.equal(command.expectedImpactDigest,fixture.impactDigest);assert.equal(result.current.installationId,targetId);assert.equal(storage.state.value,null)
  assert.equal(calls.some(([endpoint])=>endpoint==='skill-installations/install'),false)
 })
+test('采用修订摘要纳入全局选择预览和原请求恢复，未配套更新摘要的回包拒绝',async()=>{
+ const revisedImpact={...impact,usageRevisionDigest:hash('usage revisions')},revised={...fixture,impact:revisedImpact,impactDigest:hash(stable(revisedImpact))},storage=memory(),commands:SkillSelectionCommand[]=[];let lost=true
+ const call=async(endpoint:string,payload:unknown)=>{if(endpoint==='skill-selections/get')return selection;if(endpoint==='skill-selections/preview')return revised;const command=payload as SkillSelectionCommand;commands.push(structuredClone(command));if(lost){lost=false;throw Error('response lost')}const response=receipt(command);return {...response,receipt:{...response.receipt,impact:revisedImpact,impactDigest:revised.impactDigest}}}
+ const api=createSkillSelectionApi(call,storage.journal),preview=await api.preview(target)
+ assert.equal(preview.impact.usageRevisionDigest,revisedImpact.usageRevisionDigest)
+ await assert.rejects(api.change(preview,target))
+ await createSkillSelectionApi(call,storage.journal).recover(target)
+ assert.deepEqual(commands[0],commands[1]);assert.equal(commands[0]?.expectedImpactDigest,revised.impactDigest)
+ for(const value of [{...revised,impactDigest:fixture.impactDigest},{...revised,impact:{...revisedImpact,usageRevisionDigest:'bad'}}])await assert.rejects(createSkillSelectionApi(async endpoint=>endpoint==='skill-selections/get'?selection:value).preview(target))
+})
 test('跨owner、错误native/target身份、安装状态、伪造impact及未知键均拒绝，不能生成写请求',async()=>{
  const cases=[{...fixture,target:{...target,ownerId:'other'}},{...fixture,target:{...target,id:oldId}},{...fixture,target:{...target,native:{...native,name:'other'}}},{...fixture,target:{...target,state:'preparing'}},{...fixture,target:{...target,trustHash:hash('different-trust')}},{...fixture,selection:{...selection,ownerId:'other'}},{...fixture,selection:{...selection,nativeName:'other'}},{...fixture,impact:{...impact,target:{...impact.target,bundleHash:hash('wrong')}}},{...fixture,impactDigest:hash('not-the-impact')},{...fixture,impact:{...impact,extra:true}},{...fixture,extra:true}]
  for(const value of cases){let writes=0;const api=createSkillSelectionApi(async endpoint=>{if(endpoint==='skill-selections/change')writes++;return endpoint==='skill-selections/get'?selection:value});await assert.rejects(api.preview(target));assert.equal(writes,0);assert.equal(api.pending(),undefined)}

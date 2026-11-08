@@ -12,6 +12,7 @@ export type SkillSelectionImpact={
  current:{installationId:string;installationVersion:number;bundleHash:string;availability:SkillAvailability['availability'];availabilityVersion:number}
  target:{installationId:string;installationVersion:number;bundleHash:string;availability:SkillAvailability['availability'];availabilityVersion:number}
  industryUsages:SkillSelectionUsage[]
+ usageRevisionDigest?:string
 }
 export type SkillSelectionPreview={selection:SkillSelection;current:SkillInstallation;target:SkillInstallation;impact:SkillSelectionImpact;impactDigest:string}
 export type SkillSelectionChangeInput={
@@ -70,22 +71,24 @@ function readUsageRow(row:Record<string,unknown>,ownerId:string,installationId:s
  if(row.owner_id!==ownerId||row.installation_id!==installationId||!uuid(row.load_id)||!uuid(row.item_instance_id)||!hex(row.usage_hash))throw corrupt()
  const fixed={loadId:row.load_id,itemInstanceId:row.item_instance_id};if(row.usage_hash!==usageHash(ownerId,fixed,installationId))throw corrupt();return fixed
 }
-async function usageRows(db:PoolClient,ownerId:string,installationId:string,lock=''):Promise<SkillSelectionUsage[]>{
+async function usageRows(db:PoolClient,ownerId:string,installationId:string,lock=''):Promise<{usages:SkillSelectionUsage[];revisionDigest:string}>{
  const rows=(await db.query(`select * from teloa_skill_install_usages where owner_id=$1 and installation_id=$2 order by load_id,item_instance_id limit 1001 ${lock}`,[ownerId,installationId])).rows
  if(rows.length>1000)throw new WorkError('teloa/conflict','技能行业引用超过单次切换上限。')
- return rows.map(row=>readUsageRow(row,ownerId,installationId))
+ const usages=rows.map(row=>readUsageRow(row,ownerId,installationId));if(rows.some(row=>!uuid(row.adoption_revision)))throw corrupt()
+ return {usages,revisionDigest:sha(stable(rows.map(row=>[row.load_id,row.item_instance_id,row.adoption_revision])))}
 }
-function fixedImpact(selection:SkillSelection,current:SkillInstallation,target:SkillInstallation,currentAvailability:SkillAvailability,targetAvailability:SkillAvailability,industryUsages:SkillSelectionUsage[]):SkillSelectionImpact{
- return {nativeName:selection.nativeName,selection:{installationId:selection.installationId,version:selection.version},current:{installationId:current.id,installationVersion:current.version,bundleHash:current.bundleHash,availability:currentAvailability.availability,availabilityVersion:currentAvailability.version},target:{installationId:target.id,installationVersion:target.version,bundleHash:target.bundleHash,availability:targetAvailability.availability,availabilityVersion:targetAvailability.version},industryUsages}
+function fixedImpact(selection:SkillSelection,current:SkillInstallation,target:SkillInstallation,currentAvailability:SkillAvailability,targetAvailability:SkillAvailability,industryUsages:{usages:SkillSelectionUsage[];revisionDigest:string}):SkillSelectionImpact{
+ return {nativeName:selection.nativeName,selection:{installationId:selection.installationId,version:selection.version},current:{installationId:current.id,installationVersion:current.version,bundleHash:current.bundleHash,availability:currentAvailability.availability,availabilityVersion:currentAvailability.version},target:{installationId:target.id,installationVersion:target.version,bundleHash:target.bundleHash,availability:targetAvailability.availability,availabilityVersion:targetAvailability.version},industryUsages:industryUsages.usages,usageRevisionDigest:industryUsages.revisionDigest}
 }
 export function skillSelectionImpactDigest(value:SkillSelectionImpact){return sha(stable(value))}
 function readImpact(value:unknown):SkillSelectionImpact{
- const row=exact(value,['nativeName','selection','current','target','industryUsages'],true),selection=exact(row.selection,['installationId','version'],true),current=exact(row.current,['installationId','installationVersion','bundleHash','availability','availabilityVersion'],true),target=exact(row.target,['installationId','installationVersion','bundleHash','availability','availabilityVersion'],true)
+ const row=exact(value,['nativeName','selection','current','target','industryUsages','usageRevisionDigest'],true),selection=exact(row.selection,['installationId','version'],true),current=exact(row.current,['installationId','installationVersion','bundleHash','availability','availabilityVersion'],true),target=exact(row.target,['installationId','installationVersion','bundleHash','availability','availabilityVersion'],true)
  if(!name(row.nativeName)||!uuid(selection.installationId)||!positive(selection.version))throw corrupt()
  for(const item of [current,target])if(!uuid(item.installationId)||!positive(item.installationVersion)||!hex(item.bundleHash)||!['enabled','disabled'].includes(String(item.availability))||!positive(item.availabilityVersion))throw corrupt()
+ if(row.usageRevisionDigest!==undefined&&!hex(row.usageRevisionDigest))throw corrupt()
  const fixedCurrent={installationId:current.installationId as string,installationVersion:current.installationVersion as number,bundleHash:current.bundleHash as string,availability:current.availability as SkillAvailability['availability'],availabilityVersion:current.availabilityVersion as number}
  const fixedTarget={installationId:target.installationId as string,installationVersion:target.installationVersion as number,bundleHash:target.bundleHash as string,availability:target.availability as SkillAvailability['availability'],availabilityVersion:target.availabilityVersion as number}
- return {nativeName:row.nativeName,selection:{installationId:selection.installationId,version:selection.version},current:fixedCurrent,target:fixedTarget,industryUsages:usageList(row.industryUsages,true)}
+ return {nativeName:row.nativeName,selection:{installationId:selection.installationId,version:selection.version},current:fixedCurrent,target:fixedTarget,industryUsages:usageList(row.industryUsages,true),...(row.usageRevisionDigest===undefined?{}:{usageRevisionDigest:row.usageRevisionDigest as string})}
 }
 function selectionFromJson(value:unknown,ownerId:string):SkillSelection{
  const row=exact(value,['ownerId','nativeName','installationId','version','updatedAt'],true)
@@ -130,9 +133,9 @@ export class SkillSelectionService{
   const states=await availabilities(db,ownerId,[current.id,target.id],'for share');if(states.get(target.id)!.availability!=='enabled')throw new WorkError('teloa/conflict','技能目标版本已停用，请先恢复后再切换。')
   const allUsages=await usageRows(db,ownerId,current.id,'for update'),impact=fixedImpact(selection,current,target,states.get(current.id)!,states.get(target.id)!,allUsages),impactDigest=skillSelectionImpactDigest(impact)
   if(impactDigest!==spec.expectedImpactDigest)throw new WorkError('teloa/version-conflict','技能版本或行业引用已变化，请重新预览。')
-  const available=new Set(allUsages.map(usageKey));if(spec.industryUsages.some(item=>!available.has(usageKey(item))))throw new WorkError('teloa/version-conflict','待迁移的行业引用已变化，请重新预览。')
+  const available=new Set(allUsages.usages.map(usageKey));if(spec.industryUsages.some(item=>!available.has(usageKey(item))))throw new WorkError('teloa/version-conflict','待迁移的行业引用已变化，请重新预览。')
   const updated=(await db.query('update teloa_skill_selections set installation_id=$3,version=version+1,updated_at=$4 where owner_id=$1 and native_name=$2 and installation_id=$5 and version=$6 returning *',[ownerId,spec.nativeName,target.id,now,current.id,selection.version])).rows[0];if(!updated)throw new WorkError('teloa/version-conflict','技能当前选择已变化，请重新预览。');const result=readStoredSkillSelection(updated,ownerId)
-  for(const item of spec.industryUsages){const changed=await db.query('update teloa_skill_install_usages set installation_id=$4,usage_hash=$5 where owner_id=$1 and load_id=$2 and item_instance_id=$3 and installation_id=$6',[ownerId,item.loadId,item.itemInstanceId,target.id,usageHash(ownerId,item,target.id),current.id]);if(changed.rowCount!==1)throw new WorkError('teloa/version-conflict','待迁移的行业引用已变化，请重新预览。')}
+  for(const item of spec.industryUsages){const changed=await db.query('update teloa_skill_install_usages set installation_id=$4,usage_hash=$5,adoption_revision=gen_random_uuid() where owner_id=$1 and load_id=$2 and item_instance_id=$3 and installation_id=$6',[ownerId,item.loadId,item.itemInstanceId,target.id,usageHash(ownerId,item,target.id),current.id]);if(changed.rowCount!==1)throw new WorkError('teloa/version-conflict','待迁移的行业引用已变化，请重新预览。')}
   const receipt:SkillSelectionReceipt={requestId:spec.requestId,nativeName:spec.nativeName,before:selection,result,migratedIndustryUsages:spec.industryUsages,impact,impactDigest,createdAt:now},receiptDigest=sha(stable([ownerId,receipt]))
   await db.query('insert into teloa_skill_selection_requests(owner_id,request_id,native_name,current_installation_id,target_installation_id,request_spec,impact_snapshot,impact_digest,result,receipt_digest,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[ownerId,spec.requestId,spec.nativeName,current.id,target.id,JSON.stringify(spec),JSON.stringify(impact),impactDigest,JSON.stringify({before:selection,result,migratedIndustryUsages:spec.industryUsages}),receiptDigest,now])
   return {receipt,current:result}

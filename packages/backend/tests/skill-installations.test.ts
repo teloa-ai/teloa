@@ -1,8 +1,7 @@
 import test,{after,before,beforeEach} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError} from '@teloa/contract'
@@ -24,9 +23,9 @@ class Reader{values=new Map<string,SkillInstallSourceBundle>();calls=0;async rea
 class Files implements SkillInstallationFilesPort{async remove(){}published:string[]=[];verified:string[]=[];lose=false;slow=false;active=0;maxActive=0;metadata:NativeSkillMetadata=native;async inspect(){return this.metadata}async publish(id:string){this.active++;this.maxActive=Math.max(this.maxActive,this.active);try{this.published.push(id);if(this.slow)await new Promise(resolve=>setTimeout(resolve,30));if(this.lose){this.lose=false;throw new WorkError('teloa/storage-unavailable','lost')}}finally{this.active--}}async verify(id:string){this.active++;this.maxActive=Math.max(this.maxActive,this.active);try{this.verified.push(id);if(this.slow)await new Promise(resolve=>setTimeout(resolve,30))}finally{this.active--}}}
 const setup=(reader=new Reader(),files=new Files())=>({reader,files,service:new SkillInstallationService(pool,identity,reader,files)})
 
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeSkillInstallations(pool)},{timeout:180_000})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeSkillInstallations(pool)},{timeout:180_000})
 after(async()=>{await pool?.end();await container?.stop()})
-beforeEach(async()=>{await pool.query('truncate teloa_skill_selection_requests,teloa_skill_install_maintenance_requests,teloa_skill_install_availability,teloa_skill_install_usages,teloa_skill_install_requests,teloa_skill_selections,teloa_skill_installations')})
+beforeEach(async()=>{await pool.query('truncate teloa_skill_adoption_history_refs,teloa_skill_adoption_requests,teloa_skill_selection_requests,teloa_skill_install_maintenance_requests,teloa_skill_install_availability,teloa_skill_install_usages,teloa_skill_install_requests,teloa_skill_selections,teloa_skill_installations')})
 
 test('预览仅检查固定bundle并返回无字节文件清单',async()=>{const {reader,service}=setup(),input={kind:'atomic' as const,contentId:atomicId};reader.values.set(JSON.stringify(input),bundle());const value=await service.preview(owner,{source:input});assert.deepEqual(value,{source:atomicSource,bundleHash,native,files:[{path:'SKILL.md',hash:hash('skill'),size:5}]});assert.deepEqual(await service.list(owner,{}),{items:[],usages:[]})})
 
@@ -75,14 +74,17 @@ test('旧安装回执在来源信任声明变化后仍可读，新安装必须�
  assert.equal((await service.get(owner,{installationId:installed.id})).trustHash,first.trustHash)
 })
 
-test('行业来源信任更新创建新安装，并把同一 usage 原子迁移到新信任身份',async()=>{
+test('行业来源信任变化不能借重新准备静默替换团队采用，冲突不留下新安装或请求',async()=>{
  const {reader,service}=setup(),input={kind:'industry' as const,loadId:randomUUID(),itemInstanceId:randomUUID()},fixed={...atomicSource,kind:'industry-local' as const,loadId:input.loadId,itemInstanceId:input.itemInstanceId},first=trustedBundle('verified')
  reader.values.set(JSON.stringify(input),{...first,source:fixed})
  const old=(await service.install(owner,{requestId:randomUUID(),source:input,expectedBundleHash:first.bundleHash,expectedTrustHash:first.trustHash})).installation
  const changed=trustedBundle();reader.values.set(JSON.stringify(input),{...changed,source:fixed})
- const current=(await service.install(owner,{requestId:randomUUID(),source:input,expectedBundleHash:changed.bundleHash,expectedTrustHash:changed.trustHash})).installation
- assert.notEqual(current.id,old.id);assert.equal(current.trustHash,changed.trustHash)
- assert.deepEqual((await service.list(owner,{})).usages,[{loadId:input.loadId,itemInstanceId:input.itemInstanceId,installationId:current.id}])
+ const requestId=randomUUID()
+ await assert.rejects(service.install(owner,{requestId,source:input,expectedBundleHash:changed.bundleHash,expectedTrustHash:changed.trustHash}),{code:'teloa/version-conflict'})
+ const installed=await service.list(owner,{})
+ assert.deepEqual(installed.items.map(item=>item.id),[old.id]);assert.equal(installed.items[0]?.trustHash,first.trustHash)
+ assert.deepEqual(installed.usages,[{loadId:input.loadId,itemInstanceId:input.itemInstanceId,installationId:old.id}])
+ assert.equal((await pool.query('select count(*)::int n from teloa_skill_install_requests where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0].n,0)
 })
 
 test('升级前含信任快照的旧 sourceKey 安装仍可读，同信任新请求复用并迁移身份键',async()=>{

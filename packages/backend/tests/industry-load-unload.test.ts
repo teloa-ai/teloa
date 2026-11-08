@@ -1,8 +1,7 @@
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import type {Pool as PoolType,PoolClient} from 'pg'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
@@ -16,8 +15,7 @@ import {testRoleResponsibility} from './role-test-fixture.ts'
 
 let container:StartedPostgreSqlContainer,pool:PoolType
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeIndustryLoads(pool);await initializeRoles(pool);await initializeTasks(pool);await initializeMarketContents(pool);await initializePlans(pool)
@@ -71,7 +69,7 @@ async function prepare(owner:string){
  })
  await plugins.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:instanceOf(load,'visualize')})
  const installationId=await installation(owner)
- await pool.query('insert into teloa_skill_install_usages values($1,$2,$3,$4,$5)',[owner,load.id,instanceOf(load,'triage'),installationId,'c'.repeat(64)])
+ await pool.query('insert into teloa_skill_install_usages(owner_id,load_id,item_instance_id,installation_id,usage_hash) values($1,$2,$3,$4,$5)',[owner,load.id,instanceOf(load,'triage'),installationId,'c'.repeat(64)])
  return {loads,load,dataSources,executionTools,mcp,plugins,installationId}
 }
 

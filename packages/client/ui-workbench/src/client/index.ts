@@ -97,6 +97,7 @@ import {createIndustryTaskApi} from './industry-task-api.js'
 import {createIndustryPlanApi} from './industry-plan-api.js'
 import {createSkillInstallApi} from './skill-install-api.js'
 import {createSkillSelectionApi} from './skill-selection-api.js'
+import {createSkillAdoptionApi} from './skill-adoption-api.js'
 import {createMarketPluginInstallApi} from './market-plugin-install-api.js'
 import {readSavedPlan} from './plan-api.js'
 import {createRoleToolGrantApi} from './role-tool-grant-api.js'
@@ -425,7 +426,7 @@ export async function apply(ctx: Context): Promise<void> {
   const industryTaskApi=createIndustryTaskApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.industry-task/v1'))
   const industryPlanApi=createIndustryPlanApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.industry-plan/v1'),readSavedPlan)
   const skillInstallCall=createRejectedWorkRpcCall(callWithReceipt)
-  const skillInstallApi=createSkillInstallApi(skillInstallCall,journal('teloa.skill-install/v1'),createSkillSelectionApi(skillInstallCall,journal('teloa.skill-selection/v1')))
+  const skillInstallApi=createSkillInstallApi(skillInstallCall,journal('teloa.skill-install/v1'),createSkillSelectionApi(skillInstallCall,journal('teloa.skill-selection/v1')),createSkillAdoptionApi(skillInstallCall,journal('teloa.skill-adoption/v1')))
   const marketPluginInstallApi=createMarketPluginInstallApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.market-plugin-install/v1'))
   const skillUpgradeApi=createSkillUpgradeApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.skill-upgrade/v1'))
   const skillAvailabilityApi=createSkillAvailabilityApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.skill-availability/v1'))
