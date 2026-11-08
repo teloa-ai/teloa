@@ -67,6 +67,18 @@ test('所有读mode严格互斥和有界，同业务回执可读，recent只用�
  assert.equal(body(await f.call(read,{mode:'recent-writes'})).items[0].requestId,request);assert.match(JSON.stringify(body(await f.call(read,{mode:'recent-writes'}))),/不能证明/)
  for(const args of [{mode:'recent-writes',sessionId:'foreign'},{mode:'receipt',requestId:request,type:'customer'},{mode:'list',type:'customer',limit:101},{mode:'directory',scope:'other'},{mode:'get',type:'customer',id:'one',cursor:'x'},{mode:'unknown'}])assert.equal((await f.call(read,args)).isError,true)
 })
+test('原生记录读取按当前会话传递采集与归档筛选，不接受宿主忽略筛选或跨模式注入',async t=>{
+ const f=await fixture();t.after(()=>f.ctx.fiber.dispose());const calls:unknown[]=[]
+ const existing={...f.existing,source:'splunk/search',deletedAt:stamp}
+ f.ports.records.list=async(actor,input)=>{calls.push({actor,input});return {schema:'teloa.business-data-page/v1',sourceId:'local',capturedAt:stamp,items:[existing],collection:{basis:hash,items:[{id:existing.id,status:'previous'}]}}}
+ const input={mode:'list',type:'customer',limit:1,collection:'previous',archived:true},result=await f.call(read,input)
+ assert.equal(result.isError,false,JSON.stringify(result));assert.equal(body(result).items[0].deletedAt,stamp)
+ assert.deepEqual(calls,[{actor:{ownerId:'self',scopeIds:['sales']},input:{scope:'sales',type:'customer',limit:1,collection:'previous',archived:true}}]);assert.equal(f.approvals.length,0)
+ for(const extra of [{collection:'other'},{archived:'true'},{scope:'other'},{mode:'get',id:'one'}])assert.equal((await f.call(read,{...input,...extra})).isError,true)
+ assert.equal(calls.length,1)
+ f.ports.records.list=async()=>({schema:'teloa.business-data-page/v1',sourceId:'local',capturedAt:stamp,items:[f.existing]})
+ assert.equal((await f.call(read,input)).isError,true,'旧宿主忽略筛选不能被视为成功')
+})
 test('审批中换轮/指令替换/业务/本人/角色/权限变化均拒绝；上游cancel与ask链保留',async t=>{
  for(const change of ['turn','replace','scope','owner','role','access']){
   const f=await fixture();t.after(()=>f.ctx.fiber.dispose());f.approve(async()=>{if(change==='turn')f.turn();if(change==='replace')f.agent.session.append('user/message',createUserMessage({source:{kind:'user'},content:[]}),{surfaceOp:{op:'replace',startSeq:1,endSeq:1},sourceEventSeqs:[1]} as never);if(change==='scope')f.ports.context=async sessionId=>({sessionId,scopeId:'other',roleId:null,version:2,locked:true});if(change==='owner')f.ports.conversation=async sessionId=>({ownerId:'foreign',sessionId,status:'ready'});if(change==='role')f.ports.isRoleConversation=async()=>true;if(change==='access')f.ports.scopes=async()=>[];return 'allowed-once'});assert.equal((await f.call(write,{operations:[operation]})).isError,true,change);assert.equal(f.requests.length,0,change)

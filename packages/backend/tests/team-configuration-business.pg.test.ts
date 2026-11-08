@@ -87,6 +87,60 @@ async function sourceFixture(incremental=false){
  return {...f,a,sync,calls,run,changeSource,snapshots,baseline,cursor,setItems:(value:unknown[])=>{items=value},setBinding:(value:string)=>{binding=value},setFetch:(value:typeof fetcher)=>{fetcher=value}}
 }
 
+test('正式记录页区分当前、旧采集及本地记录；恢复后只在重新采集时恢复当前归属，归档和固定历史独立可读',async()=>{
+ const f=await sourceFixture(),query={scope:f.scope,type:'ticket',limit:20,collection:'all' as const}
+ f.setItems([{state:'新建'},{state:'完成'}]);await f.run()
+ const a=await f.records.list(f.actor,query);assert.equal(a.items.length,2);assert.ok(a.collection!.items.every(row=>row.status==='current'))
+ const local=await f.records.create(f.actor,f.create())
+ await f.changeSource('index=B')
+ assert.equal((await f.records.list(f.actor,{...query,collection:'current'})).items.length,0)
+ assert.deepEqual((await f.records.list(f.actor,{...query,collection:'previous'})).items.map(row=>row.id),a.items.map(row=>row.id))
+ f.setItems([{state:'新建'}]);await f.run()
+ const b=await f.records.list(f.actor,{...query,collection:'current'});assert.equal(b.items.length,1);assert.ok(!a.items.some(row=>row.id===b.items[0]!.id))
+ await f.restore.confirm(f.actor,await f.command(f.a))
+ assert.equal((await f.records.list(f.actor,{...query,collection:'previous'})).items.length,3)
+ await f.run()
+ const current=await f.records.list(f.actor,{...query,collection:'current'});assert.equal(current.items.length,1);assert.ok(a.items.some(row=>row.id===current.items[0]!.id))
+ const previous=await f.records.list(f.actor,{...query,collection:'previous'});assert.equal(previous.items.length,2);assert.ok(previous.items.every(row=>!row.deletedAt))
+ assert.equal((await f.records.get(f.actor,{scope:f.scope,type:'ticket',id:previous.items[0]!.id,version:1})).version,1)
+ const archived=await f.records.archive(f.actor,{requestId:randomUUID(),scope:f.scope,type:'ticket',id:local.id,expectedVersion:local.version})
+ assert.equal((await f.records.list(f.actor,{...query,collection:'local'})).items.length,0)
+ assert.deepEqual((await f.records.list(f.actor,{...query,collection:'local',archived:true})).items,[archived])
+ assert.equal((await f.records.get(f.actor,{scope:f.scope,type:'ticket',id:local.id,version:1})).deletedAt,undefined)
+ const before=await rows(f.owner,[...configurationTables,...preservedTables]),calls=f.calls.length
+ for(const collection of ['all','current','previous','unclassified','local'])await f.records.list(f.actor,{...query,collection})
+ assert.deepEqual(await rows(f.owner,[...configurationTables,...preservedTables]),before);assert.equal(f.calls.length,calls,'列表不联网、不同步、不补写归属')
+})
+
+test('分页绑定来源基线及筛选，普通同步不废弃游标，A→B→A 与撤下映射拒绝拼接旧列表',async()=>{
+ const f=await sourceFixture();f.setItems([{state:'新建'},{state:'完成'}]);await f.run()
+ const query={scope:f.scope,type:'ticket',limit:1,collection:'current' as const},first=await f.records.list(f.actor,query);assert.ok(first.nextCursor)
+ await f.run()
+ const next=await f.records.list(f.actor,{...query,cursor:first.nextCursor});assert.equal(next.items.length,1);assert.notEqual(next.items[0]!.id,first.items[0]!.id);assert.equal(next.nextCursor,undefined);assert.equal(next.collection!.basis,first.collection!.basis)
+ for(const patch of [{collection:'all'},{collection:'previous'},{archived:true},{type:'other'}])await assert.rejects(f.records.list(f.actor,{...query,cursor:first.nextCursor,...patch}),{code:'teloa/invalid-input'})
+ await assert.rejects(f.records.list({...f.actor,ownerId:randomUUID()},{...query,cursor:first.nextCursor}),{code:'teloa/invalid-input'})
+ await assert.rejects(f.records.list({...f.actor,scopeIds:[]},query),{code:'teloa/forbidden'})
+ await f.changeSource('index=B');await f.restore.confirm(f.actor,await f.command(f.a))
+ await assert.rejects(f.records.list(f.actor,{...query,cursor:first.nextCursor}),{code:'teloa/conflict',details:{reason:'record-collection-changed'}})
+ await f.run();const fresh=await f.records.list(f.actor,query)
+ await f.change({removeDefinitions:[{kind:'source-mapping',localId:'sync'}]})
+ await assert.rejects(f.records.list(f.actor,{...query,cursor:fresh.nextCursor}),{code:'teloa/conflict'})
+ assert.equal((await f.records.list(f.actor,{...query,limit:20,collection:'previous'})).items.length,2)
+})
+
+test('历史无归属对象不会猜成当前采集，基线损坏不伪装成空筛选',async()=>{
+ const f=await sourceFixture();await f.run()
+ // 模拟升级前已有固定来源对象，但没有采集基线登记。
+ await pool.query('delete from teloa_business_sync_baseline_objects where owner_id=$1',[f.owner])
+ const query={scope:f.scope,type:'ticket',limit:20,collection:'unclassified' as const},old=await f.records.list(f.actor,query);assert.equal(old.items.length,1)
+ assert.equal((await f.records.list(f.actor,{...query,collection:'current'})).items.length,0)
+ assert.equal((await f.records.list(f.actor,{...query,collection:'previous'})).items.length,0)
+ await f.run();assert.equal((await f.records.list(f.actor,query)).items.length,0)
+ assert.equal((await f.records.list(f.actor,{...query,collection:'current'})).items[0]!.id,old.items[0]!.id)
+ await pool.query("update teloa_business_sync_baselines set state_hash=repeat('0',64) where owner_id=$1 and generation=(select max(generation) from teloa_business_sync_baselines where owner_id=$1)",[f.owner])
+ await assert.rejects(f.records.list(f.actor,{...query,collection:'all'}),{code:'teloa/storage-corrupt'})
+})
+
 test('来源 A→B→A 恢复建立新基线，旧记录未出现不归档，相同对象去重且只比较本轮已收集记录',async()=>{
  const f=await sourceFixture();f.setItems([{state:'新建'},{state:'完成'}]);assert.equal((await f.run()).upserted,2)
  const initial=await f.snapshots();await f.changeSource('index=B');f.setItems([{state:'新建'}]);assert.equal((await f.run()).upserted,1)

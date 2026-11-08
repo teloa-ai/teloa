@@ -30,3 +30,7 @@
 .comparison>section>h4,.comparison>h4{font-weight:var(--teloa-weight-heading);}
 .page>section>h3{font-size:var(--teloa-font-section);font-weight:var(--teloa-weight-heading);}
 .page>section>h4{font-size:var(--teloa-font-control);font-weight:var(--teloa-weight-heading);}
+
+.filters{display:flex;flex-wrap:wrap;gap:12px 20px;margin:0 0 10px}.filters>div{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%;font-size:var(--teloa-font-control);color:var(--teloa-muted)}.filters select{box-sizing:border-box;min-height:40px;min-width:0;max-width:100%;padding:7px 32px 7px 10px;background:var(--teloa-surface);border:1px solid var(--teloa-control-border,var(--teloa-border));border-radius:7px;color:var(--teloa-text);font:inherit}.collectionNote{margin:0 0 18px;max-width:75ch;font-size:var(--teloa-font-caption);color:var(--teloa-muted)}
+@media(max-width:740px){.filters>div{flex:1 1 140px}.filters select{width:100%;min-height:44px;font-size:var(--teloa-font-touch-input,16px)}}
+@media(max-width:480px){.filters>div{flex-basis:100%}}

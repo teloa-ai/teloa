@@ -26,8 +26,8 @@ export function createBusinessRecordApi(call:Call,navigation?:BusinessWorkNaviga
    const data=readBusinessRecordGet(input);return target(await call('business-records/get',data,signal),data)
   },
   async list(input:BusinessRecordList,signal?:AbortSignal){
-   const data=readBusinessRecordList(input),page=readBusinessRecordPage(await call('business-records/list',data,signal),data.scope)
-   if(page.items.some(item=>item.type!==data.type||item.deletedAt))throw invalid();return page
+   const data=readBusinessRecordList(input),page=readBusinessRecordPage(await call('business-records/list',data,signal),data.scope,data)
+   if(page.items.length>data.limit||page.items.some(item=>item.type!==data.type))throw invalid();return page
   },
   async receipt(input:{requestId:string},signal?:AbortSignal){
    const data=readBusinessRecordReceipt(input),result=await call('business-records/receipt',data,signal)

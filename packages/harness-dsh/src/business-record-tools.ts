@@ -24,11 +24,11 @@ const bad=()=>new WorkError('teloa/invalid-host-response','记录回执与原业
 function json(value:unknown,max=responseBytes){const result=JSON.stringify(value);if(Buffer.byteLength(result,'utf8')>max)throw new WorkError('teloa/invalid-input','本地记录内容超过大小上限，请缩小批次或分页、精确读取。');return result}
 const cursor=(value:unknown):string|undefined=>{if(value===undefined)return undefined;if(typeof value!=='string'||!value.trim()||value!==value.trim()||value.length>2048)throw invalid();return value}
 function readQuery(value:unknown,scope:string){
- const row=taskInput(value,['mode','type','id','version','requestId','cursor','limit']),mode=row.mode??'directory'
+ const row=taskInput(value,['mode','type','id','version','requestId','cursor','limit','collection','archived']),mode=row.mode??'directory'
  switch(mode){
   case 'directory':{taskInput(value,['mode','cursor']);if(row.cursor!==undefined&&(!Number.isSafeInteger(row.cursor)||Number(row.cursor)<0))throw invalid();return {mode:'directory',cursor:row.cursor===undefined?0:Number(row.cursor)} as const}
   case 'type':{taskInput(value,['mode','type']);const input=readBusinessRecordList({scope,type:row.type,limit:1});return {mode:'type',type:input.type} as const}
-  case 'list':{taskInput(value,['mode','type','cursor','limit']);return {mode:'list',input:readBusinessRecordList({scope,type:row.type,limit:row.limit??20,...(row.cursor===undefined?{}:{cursor:row.cursor})})} as const}
+  case 'list':{taskInput(value,['mode','type','cursor','limit','collection','archived']);return {mode:'list',input:readBusinessRecordList({scope,type:row.type,limit:row.limit??20,...(row.cursor===undefined?{}:{cursor:row.cursor}),...(row.collection===undefined?{}:{collection:row.collection}),...(row.archived===undefined?{}:{archived:row.archived})})} as const}
   case 'get':{taskInput(value,['mode','type','id','version']);return {mode:'get',input:readBusinessRecordGet({scope,type:row.type,id:row.id,...(row.version===undefined?{}:{version:row.version})})} as const}
   case 'receipt':{taskInput(value,['mode','requestId']);return {mode:'receipt',input:readBusinessRecordReceipt({requestId:row.requestId})} as const}
   case 'recent-writes':{taskInput(value,['mode','cursor']);return {mode:'recent-writes',cursor:cursor(row.cursor)} as const}
@@ -187,12 +187,12 @@ export function registerBusinessRecordTools(ctx:Context,ports:BusinessRecordTool
   const row=target(rows,input.mode==='type'?input.type:input.input.type)
   if(input.mode==='type'){const rules=referenceValueRules([row.definition])+richValueRules([row.definition])+uniqueValueRules([row.definition]);return json({scope:current.scope,definition:row.definition,writable:row.writable,archivable:true,origin:row.origin,...(rules?{rules}:{})})}
   if(input.mode==='get'){const snapshot=await get(current,input.input);return json({snapshot,values:values(row,snapshot)})}
-  const page=readBusinessRecordPage(await ports.records.list(current.actor,input.input),current.scope)
+  const page=readBusinessRecordPage(await ports.records.list(current.actor,input.input),current.scope,input.input)
   if(page.items.some(item=>item.type!==input.input.type)||page.items.length>input.input.limit)throw bad()
   return json(page)
  }
  const definitions:ReadonlyArray<{name:typeof businessRecordToolNames[number];description:string;parameters:ParameterSchemaSpec}>=[
-  {name:read,description:'读取当前本人业务的本地记录。mode互斥：directory（默认，cursor整数，每页32类型）；type+type读字段、关联与uniqueFields规则；list+type+limit(默认20，最多100)+cursor；get+type+id+可选version读完整snapshot和按字段name映射的values；reference 值为原ID，multi-reference 值为规范原ID数组字符串，每个目标名称与状态须按声明 referenceType 另行 list/get 读取；receipt+requestId读原批次回执；recent-writes+可选cursor发现当前会话已提交的原批次，不接受owner/scope/sessionId。'+businessRecordFieldValueProtocol+'list预查不能保证唯一；空结果不证明没有在途或失败，不得自动用新轮身份重写。',parameters:{mode:{type:'string',enum:['directory','type','list','get','receipt','recent-writes']},type:{type:'string'},id:{type:'string'},version:{type:'integer'},requestId:{type:'string'},cursor:{oneOf:[{type:'string'},{type:'integer'}]},limit:{type:'integer'}}},
+  {name:read,description:'读取当前本人业务的本地记录。mode互斥：directory（默认，cursor整数，每页32类型）；type+type读字段、关联与uniqueFields规则；list+type+limit(默认20，最多100)+cursor，可按collection(all/current/previous/unclassified/local)筛选采集归属，archived=true只读归档记录（默认未归档）；旧采集记录不表示已关闭，unclassified不代表当前来源；get+type+id+可选version读完整snapshot和按字段name映射的values；reference 值为原ID，multi-reference 值为规范原ID数组字符串，每个目标名称与状态须按声明 referenceType 另行 list/get 读取；receipt+requestId读原批次回执；recent-writes+可选cursor发现当前会话已提交的原批次，不接受owner/scope/sessionId。'+businessRecordFieldValueProtocol+'list预查不能保证唯一；空结果不证明没有在途或失败，不得自动用新轮身份重写。',parameters:{mode:{type:'string',enum:['directory','type','list','get','receipt','recent-writes']},type:{type:'string'},id:{type:'string'},version:{type:'integer'},requestId:{type:'string'},cursor:{oneOf:[{type:'string'},{type:'integer'}]},limit:{type:'integer'},collection:{type:'string',enum:['all','current','previous','unclassified','local']},archived:{type:'boolean'}}},
   {name:write,description:'一次原生确认后原子保存当前业务1–50个本地记录操作，最多128KiB。'+businessRecordBatchProtocol+'，先get完整记录，保留未改字段，空字符串明确清空。reference 单选保存真实原始目标ID；v2 multi-reference 保存按ID字典序的1–32个真实原ID规范JSON数组字符串，≤2000字符。先按 referenceType list/get 读取每个真实目标标题和状态，仅支持当前本人同业务有效本地目标，失效成员须移除、清空或改绑。constraints.uniqueFields逐字段独立唯一，多关联每个成员独占；后端事务最终核验，list预查不能保证唯一。跨业务及外部来源写入尚不支持。一次本人指令只对应一个固定批次；回包未知先read receipt或recent-writes。真实回执才表示保存，不会派任务或修改外部来源。',parameters:{operations:businessRecordOperationsParameter}},
  ]
  for(const definition of definitions)ctx.tools.register(defineTool({...definition,output:{schema:{type:'string'} as const,render:(_args:unknown,value:string)=>[{type:'text' as const,text:value}]},execute:async(args,exec)=>{

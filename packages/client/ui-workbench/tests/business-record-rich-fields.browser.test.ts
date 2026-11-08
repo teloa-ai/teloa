@@ -29,7 +29,7 @@ let rows=[],latest;const versions=new Map();let sequence=0;
 const api=createBusinessRecordApi(async(endpoint,input)=>{
  state.calls.push([endpoint,input]);
  if(endpoint.endsWith('/create')&&state.offline)throw Error('offline');
- if(endpoint.endsWith('/list'))return {schema:'teloa.business-data-page/v1',sourceId:'records',capturedAt:stamp,items:rows};
+ if(endpoint.endsWith('/list'))return {schema:'teloa.business-data-page/v1',sourceId:'records',capturedAt:stamp,items:rows,...(input.collection?{collection:{basis:hash,items:rows.map(row=>({id:row.id,status:'local'}))}}:{})};
  if(endpoint.endsWith('/get'))return input.version?versions.get(input.version):latest;
  if(endpoint.endsWith('/archive')){latest={...latest,version:input.expectedVersion+1,deletedAt:stamp};rows=[];versions.set(latest.version,latest);return latest}
  if(endpoint.endsWith('/create')||endpoint.endsWith('/edit')){latest={scope:'sales',type:'customer',id:'customer-one',version:input.expectedVersion?input.expectedVersion+1:1,snapshotHash:hash,title:input.title,summary:input.summary,source:'本地记录',observedAt:stamp,receivedAt:stamp,quality:'complete',fields:input.fields.filter(f=>f.value!=='').map(f=>({label:objectType.fields.find(field=>field.name===f.name).from,value:f.value}))};rows=[latest];versions.set(latest.version,latest);return latest}

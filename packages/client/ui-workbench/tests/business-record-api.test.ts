@@ -4,6 +4,15 @@ import {existsSync} from 'node:fs'
 const source=new URL('../src/client/business-record-api.ts',import.meta.url)
 const requestId='12345678-1234-4234-8234-123456789012'
 const snapshot={scope:'SOC',type:'ticket',id:'record-one',version:1,snapshotHash:'a'.repeat(64),title:'工单一',summary:'说明',source:'records',observedAt:'2026-09-29T00:00:00.000Z',receivedAt:'2026-09-29T00:00:00.000Z',quality:'complete',fields:[{label:'original state',value:'open'}]}
+test('记录API透传筛选，拒绝忽略来源筛选、归档状态或页大小的旧回包',async()=>{
+ const {createBusinessRecordApi}=await import('../src/client/business-record-api.ts'),calls:unknown[]=[]
+ const input={scope:'SOC',type:'ticket',limit:1,collection:'previous',archived:true} as const
+ const page={schema:'teloa.business-data-page/v1',sourceId:'records',capturedAt:snapshot.receivedAt,items:[{...snapshot,deletedAt:snapshot.receivedAt}],collection:{basis:'b'.repeat(64),items:[{id:snapshot.id,status:'previous'}]}}
+ const api=createBusinessRecordApi(async(method,value)=>{calls.push({method,value});return page})
+ assert.deepEqual(await api.list(input),page);assert.deepEqual(calls,[{method:'business-records/list',value:input}])
+ for(const bad of [{...page,collection:undefined},{...page,items:[snapshot]},{...page,collection:{...page.collection,items:[{id:snapshot.id,status:'current'}]}}])await assert.rejects(createBusinessRecordApi(async()=>bad).list(input),{code:'teloa/invalid-host-response'})
+ await assert.rejects(createBusinessRecordApi(async()=>({...page,items:[...page.items,{...page.items[0],id:'two'}],collection:{...page.collection,items:[...page.collection.items,{id:'two',status:'previous'}]}})).list(input),{code:'teloa/invalid-host-response'})
+})
 test('记录API核对请求和共享快照回包，不接受错范围/类型/版本',async()=>{
  assert.ok(existsSync(source),'缺少严格记录API')
  const {createBusinessRecordApi}=await import('../src/client/business-record-api.ts')

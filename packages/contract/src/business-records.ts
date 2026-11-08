@@ -6,7 +6,11 @@ export type BusinessRecordCreate=BusinessRecordTarget&{requestId:string;title:st
 export type BusinessRecordEdit=BusinessRecordTarget&{id:string;expectedVersion:number;requestId:string;title?:string;summary?:string;fields:BusinessRecordFieldValue[]}
 export type BusinessRecordArchive=BusinessRecordTarget&{id:string;expectedVersion:number;requestId:string}
 export type BusinessRecordGet=BusinessRecordTarget&{id:string;version?:number}
-export type BusinessRecordList=BusinessRecordTarget&{limit:number;cursor?:string}
+export const businessRecordCollections=['all','current','previous','unclassified','local'] as const
+export type BusinessRecordCollection=Exclude<typeof businessRecordCollections[number],'all'>
+export type BusinessRecordList=BusinessRecordTarget&{limit:number;cursor?:string;collection?:typeof businessRecordCollections[number];archived?:boolean}
+/** 来源归属是当前投影，不写入不可变业务快照；旧客户端仍可读取原列表。 */
+export type BusinessRecordListPage=import('./business-data.ts').BusinessDataPage&{collection?:{basis:string;items:Array<{id:string;status:BusinessRecordCollection}>}}
 export const businessRecordValueLimits={title:240,summary:4000,field:2000} as const
 export const businessRecordDatetimeFormat='YYYY-MM-DDTHH:mm:ss.sssZ'
 export const businessRecordDatetimeExample='2026-10-28T15:11:38.000Z'
@@ -51,8 +55,8 @@ export function readBusinessRecordGet(value:unknown):BusinessRecordGet{
  return {...target(row),id:id(row),...(row.version===undefined?{}:{version:Number(row.version)})}
 }
 export function readBusinessRecordList(value:unknown):BusinessRecordList{
- const row=exact(value,['scope','type','limit','cursor']);if(!Number.isSafeInteger(row.limit)||Number(row.limit)<1||Number(row.limit)>100||(row.cursor!==undefined&&!text(row.cursor,2048)))throw invalid()
- return {...target(row),limit:Number(row.limit),...(row.cursor===undefined?{}:{cursor:row.cursor as string})}
+ const row=exact(value,['scope','type','limit','cursor','collection','archived']);if(!Number.isSafeInteger(row.limit)||Number(row.limit)<1||Number(row.limit)>100||(row.cursor!==undefined&&!text(row.cursor,2048))||row.collection!==undefined&&!businessRecordCollections.includes(row.collection as never)||row.archived!==undefined&&typeof row.archived!=='boolean')throw invalid()
+ return {...target(row),limit:Number(row.limit),...(row.cursor===undefined?{}:{cursor:row.cursor as string}),...(row.collection===undefined?{}:{collection:row.collection as NonNullable<BusinessRecordList['collection']>}),...(row.archived===undefined?{}:{archived:row.archived as boolean})}
 }
 
 /** 浏览器与宿主共用固定快照的结构边界；摘要字节核对仍由存储服务负责。 */
@@ -68,12 +72,21 @@ export function readBusinessRecordSnapshot(value:unknown,scope?:string):import('
  if(new Set(labels).size!==labels.length)throw bad()
  return r as import('./business-data.ts').BusinessObjectSnapshot
 }
-export function readBusinessRecordPage(value:unknown,scope:string):import('./business-data.ts').BusinessDataPage{
+export function readBusinessRecordPage(value:unknown,scope:string,selection:Pick<BusinessRecordList,'collection'|'archived'>={}):BusinessRecordListPage{
  const bad=()=>new WorkError('teloa/invalid-host-response','本地业务记录列表回包不一致。')
- if(!isRecord(value)||Object.keys(value).some(k=>!['schema','sourceId','capturedAt','items','nextCursor'].includes(k))||value.schema!=='teloa.business-data-page/v1'||!text(value.sourceId,120)||typeof value.capturedAt!=='string'||!Number.isFinite(Date.parse(value.capturedAt))||new Date(value.capturedAt).toISOString()!==value.capturedAt||!Array.isArray(value.items)||value.items.length>100||Object.hasOwn(value,'nextCursor')&&!text(value.nextCursor,2048))throw bad()
+ if(!isRecord(value)||Object.keys(value).some(k=>!['schema','sourceId','capturedAt','items','nextCursor','collection'].includes(k))||value.schema!=='teloa.business-data-page/v1'||!text(value.sourceId,120)||typeof value.capturedAt!=='string'||!Number.isFinite(Date.parse(value.capturedAt))||new Date(value.capturedAt).toISOString()!==value.capturedAt||!Array.isArray(value.items)||value.items.length>100||Object.hasOwn(value,'nextCursor')&&!text(value.nextCursor,2048))throw bad()
  const items=value.items.map(item=>readBusinessRecordSnapshot(item,scope))
- if(items.some(item=>item.deletedAt!==undefined||item.receivedAt>(value.capturedAt as string))||new Set(items.map(item=>item.type+'\0'+item.id)).size!==items.length)throw bad()
- return {...value,items} as import('./business-data.ts').BusinessDataPage
+ if(items.some(item=>(item.deletedAt!==undefined)!==(selection.archived===true)||item.receivedAt>(value.capturedAt as string)||item.deletedAt!==undefined&&item.deletedAt>(value.capturedAt as string))||new Set(items.map(item=>item.type+'\0'+item.id)).size!==items.length)throw bad()
+ const collection=value.collection
+ if(selection.collection!==undefined&&collection===undefined)throw bad()
+ if(collection!==undefined){
+  if(!isRecord(collection)||Object.keys(collection).sort().join(',')!=='basis,items'||typeof collection.basis!=='string'||!/^[a-f0-9]{64}$/.test(collection.basis)||!Array.isArray(collection.items)||collection.items.length!==items.length)throw bad()
+  for(let i=0;i<items.length;i++){
+   const row=collection.items[i],item=items[i]!
+   if(!isRecord(row)||Object.keys(row).sort().join(',')!=='id,status'||row.id!==item.id||!businessRecordCollections.includes(row.status as never)||row.status==='all'||selection.collection!==undefined&&selection.collection!=='all'&&row.status!==selection.collection||(row.status==='local')!==(item.source==='本地记录'))throw bad()
+  }
+ }
+ return {...value,items} as BusinessRecordListPage
 }
 
 export type BusinessRecordBatchOperation=

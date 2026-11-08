@@ -1,7 +1,7 @@
 import {ToolbarIconButton} from './ToolbarIconButton.js'
 import {useEffect,useId,useMemo,useRef,useState,useSyncExternalStore,type FormEvent} from 'react'
 import {Archive,ArrowLeft,FileText,Plus,RefreshCw} from 'lucide-react'
-import {businessFieldValueText,businessObjectReference,type BusinessObjectReference,parseBooleanValue,parseDurationSeconds,readBusinessRichFieldValue,encodeBusinessRichFieldValue,type BusinessRichFieldDefinition,type BusinessRichMoneyFieldDefinition,type BusinessRichMultiEnumFieldDefinition,type BusinessObjectSnapshot,type BusinessObjectFieldDefinition,type BusinessConfigurationPageProjectionVersioned as BusinessConfigurationPageProjection,type BusinessConfigurationPageContent,type BusinessConfigurationPageContentV2} from '@teloa/contract'
+import {businessRecordCollections,type BusinessRecordCollection,type BusinessRecordList,businessFieldValueText,businessObjectReference,type BusinessObjectReference,parseBooleanValue,parseDurationSeconds,readBusinessRichFieldValue,encodeBusinessRichFieldValue,type BusinessRichFieldDefinition,type BusinessRichMoneyFieldDefinition,type BusinessRichMultiEnumFieldDefinition,type BusinessObjectSnapshot,type BusinessObjectFieldDefinition,type BusinessConfigurationPageProjectionVersioned as BusinessConfigurationPageProjection,type BusinessConfigurationPageContent,type BusinessConfigurationPageContentV2} from '@teloa/contract'
 import {useI18n} from './i18n/provider.js'
 import {durationText,localizedBusinessFieldLabel,localizedBusinessFieldValue,localizedBusinessObjectType,localizedBusinessPageTitle} from './business-definition-localization.js'
 import {BusinessRecordFlow,businessDurationInput,businessDurationValue,businessMoneyInput,businessMoneyValue,businessRichRecordDisplay,type BusinessDurationUnit,type BusinessRecordCapabilities,type BusinessRecordSession} from './business-record-flow.js'
@@ -35,14 +35,18 @@ function RecordHeader({page,children}:{page:RecordPage;children?:React.ReactNode
  const {locale}=useI18n()
  return <header className={css.header}><div><h2>{localizedBusinessPageTitle(page.definition,page.objectType,locale)}</h2><p>{localizedBusinessObjectType(page.objectType,locale).lead}</p></div>{children}</header>
 }
-function EmptyRecordPage({preview=false,onCreate}:{preview?:boolean;onCreate?:()=>void}){
+function EmptyRecordPage({preview=false,filtered=false,onCreate}:{preview?:boolean;filtered?:boolean;onCreate?:()=>void}){
  const {t}=useI18n()
- return <div className={css.empty}><FileText size={28} aria-hidden="true"/><h3>{t(preview?'business.records.previewTitle':'business.records.empty')}</h3>{(preview||onCreate)&&<p>{t(preview?'business.records.previewNote':'business.records.emptyNote')}</p>}{onCreate&&<button type="button" className={css.primary} onClick={onCreate}><Plus size={16} aria-hidden="true"/>{t('business.records.first')}</button>}</div>
+ return <div className={css.empty}><FileText size={28} aria-hidden="true"/><h3>{t(preview?'business.records.previewTitle':filtered?'business.records.filterEmpty':'business.records.empty')}</h3>{(preview||onCreate)&&<p>{t(preview?'business.records.previewNote':'business.records.emptyNote')}</p>}{onCreate&&<button type="button" className={css.primary} onClick={onCreate}><Plus size={16} aria-hidden="true"/>{t('business.records.first')}</button>}</div>
 }
 function SavedRecords({page,scope,flow,importFlow,capabilities,onDispatch,taskList,recordReference,go,referenceOnly}:{referenceOnly:boolean;importFlow:BusinessRecordPageProps['importFlow'];go:BusinessRecordPageProps['go'];recordReference:BusinessRecordPageProps['recordReference'];taskList:BusinessRecordPageProps['taskList'];page:RecordPage;scope:string;flow:BusinessRecordFlow;capabilities:BusinessRecordCapabilities;onDispatch:BusinessRecordPageProps['onDispatch']}){
  const {t,locale,dateTime}=useI18n(),definition=page.objectType,session=flow.forTarget(scope,definition.id),state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot)
  const [items,setItems]=useState<BusinessObjectSnapshot[]>([]),[cursor,setCursor]=useState<string>(),[loading,setLoading]=useState(true),[readError,setReadError]=useState(false),[selected,setSelected]=useState<BusinessObjectSnapshot>(),[current,setCurrent]=useState<BusinessObjectSnapshot>(),[detailLoading,setDetailLoading]=useState(false),[detailError,setDetailError]=useState(false),[historyVersion,setHistoryVersion]=useState('1')
  const [fixedSelection,setFixedSelection]=useState(!!recordReference)
+ const filterId=useId()
+ const [collection,setCollection]=useState<NonNullable<BusinessRecordList['collection']>>('all'),[archived,setArchived]=useState(false),[collectionChanged,setCollectionChanged]=useState(false)
+ const [provenance,setProvenance]=useState<Record<string,BusinessRecordCollection>>({})
+ const filters=useRef({collection,archived}),listBasis=useRef<string>();filters.current={collection,archived}
  const listGeneration=useRef(0),detailGeneration=useRef(0),alive=useRef(true),listAbort=useRef<AbortController>(),detailAbort=useRef<AbortController>()
  const rights={create:capabilities.create&&page.definition.allowCreate,edit:capabilities.edit&&page.definition.allowEdit,archive:capabilities.archive&&page.definition.allowArchive}
  const [importOpen,setImportOpen]=useState(false)
@@ -53,16 +57,19 @@ function SavedRecords({page,scope,flow,importFlow,capabilities,onDispatch,taskLi
  const load=async(more=false)=>{
   if(referenceOnly)return
   const generation=++listGeneration.current;listAbort.current?.abort();const abort=new AbortController();listAbort.current=abort
-  setLoading(true);setReadError(false)
+  setLoading(true);setReadError(false);setCollectionChanged(false)
   try{
-   const data=await flow.api.list({scope,type:definition.id,limit:20,...(more&&cursor?{cursor}:{})},abort.signal)
+   const data=await flow.api.list({scope,type:definition.id,limit:20,...filters.current,...(more&&cursor?{cursor}:{})},abort.signal)
    if(!alive.current||generation!==listGeneration.current)return
    if(data.sourceId!==definition.sourceId)throw Error('来源不一致')
+   if(more&&data.collection?.basis!==listBasis.current)throw Object.assign(Error('采集来源已变化'),{code:'teloa/conflict'})
+   listBasis.current=data.collection?.basis
+   setProvenance(previous=>({...(more?previous:{}),...Object.fromEntries((data.collection?.items??[]).map(row=>[row.id,row.status]))}))
    setItems(previous=>more?[...new Map([...previous,...data.items].map(item=>[item.id,item])).values()]:data.items);setCursor(data.nextCursor)
-  }catch{if(alive.current&&generation===listGeneration.current)setReadError(true)}
+  }catch(error){if(alive.current&&generation===listGeneration.current){setReadError(true);setCollectionChanged(!!error&&typeof error==='object'&&'code'in error&&error.code==='teloa/conflict')}}
   finally{if(alive.current&&generation===listGeneration.current)setLoading(false)}
  }
- useEffect(()=>{alive.current=true;if(referenceOnly)return;setItems([]);setCursor(undefined);void load()},[flow,scope,definition.id,definition.sourceId,referenceOnly])
+ useEffect(()=>{alive.current=true;if(referenceOnly)return;setItems([]);setCursor(undefined);setProvenance({});listBasis.current=undefined;void load()},[flow,scope,definition.id,definition.sourceId,referenceOnly,collection,archived])
  useEffect(()=>{
   if(!importing||referenceOnly)return
   let requestId=importing.getSnapshot().receipt?.requestId
@@ -102,6 +109,10 @@ function SavedRecords({page,scope,flow,importFlow,capabilities,onDispatch,taskLi
   finally{if(alive.current&&generation===detailGeneration.current)setDetailLoading(false)}
  }
  useEffect(()=>{if(recordReference)void readReference()},[])
+ const changeFilter=(next:{collection:NonNullable<BusinessRecordList['collection']>;archived:boolean})=>{
+  listGeneration.current++;listAbort.current?.abort();setItems([]);setCursor(undefined);setProvenance({});setReadError(false);setLoading(true)
+  filters.current=next;setCollection(next.collection);setArchived(next.archived)
+ }
  const open=(item:BusinessObjectSnapshot)=>{if(state.form&&!busy)session.cancel();setFixedSelection(false);setSelected(item);setCurrent(item);setHistoryVersion(String(Math.max(1,item.version-1)));void read(item)}
  const busy=['saving','unknown','retryable','recovery-error'].includes(state.phase),historical=fixedSelection||!!selected&&!!current&&selected.version!==current.version
  const pendingRecord=busy?state.form?.base?.id:undefined
@@ -110,17 +121,22 @@ function SavedRecords({page,scope,flow,importFlow,capabilities,onDispatch,taskLi
  return <section className={css.page} aria-label={localizedBusinessPageTitle(page.definition,page.objectType,locale)}>
   {!referenceOnly&&<>
   <RecordHeader page={page}><div className={css.actions}><ToolbarIconButton label={t('business.records.refresh')} icon={RefreshCw} disabled={loading} onClick={()=>void load()}/>{rights.create&&importFlow&&<button type="button" disabled={busy||!!state.form||!importing?.isCurrent()} onClick={()=>setImportOpen(true)}>{t('business.records.importTable')}</button>}{rights.create&&<button type="button" className={css.primary} disabled={busy||!!state.form||importOpen} onClick={()=>start('create')}><Plus size={16} aria-hidden="true"/>{t('business.records.new')}</button>}</div></RecordHeader>
+  <div className={css.filters} aria-label={t('business.records.filters')}>
+   <div><label htmlFor={filterId+'-source'}>{t('business.records.collection')}</label><select id={filterId+'-source'} value={collection} onChange={event=>changeFilter({collection:event.target.value as typeof collection,archived})}>{businessRecordCollections.map(value=><option key={value} value={value}>{t('business.records.collection.'+value)}</option>)}</select></div>
+   <div><label htmlFor={filterId+'-state'}>{t('business.records.recordState')}</label><select id={filterId+'-state'} value={archived?'archived':'active'} onChange={event=>changeFilter({collection,archived:event.target.value==='archived'})}><option value="active">{t('business.records.active')}</option><option value="archived">{t('business.records.archived')}</option></select></div>
+  </div>
+  <p className={css.collectionNote}>{t('business.records.collectionNote')}</p>
   {rights.create&&importFlow&&!importing&&<p className={css.error} role="alert">{t('business.records.importUnverified')}</p>}
   {importOpen&&importing&&rights.create&&<div><div className={css.actions}><button type="button" onClick={()=>setImportOpen(false)}>{t('business.records.importClose')}</button></div><BusinessImportPanel flow={importing} scope={scope} type={definition.id} definition={definition}/></div>}
   {state.phase==='recovery-error'&&<p className={css.error} role="alert">{t(state.pending?'business.records.storageError.pending':'business.records.storageError')}</p>}
   {state.draftError&&<p className={css.notice} role="status">{t('roleMemory.edit.storage')}</p>}
   {state.phase==='saved'&&<p className={css.success} role="status">{t(state.result?.deletedAt?'business.records.archived':'business.records.saved')}</p>}
   {state.form&&!fixedSelection&&(!selected||state.form.kind==='create'||state.form.base?.id===selected.id)&&<RecordEditor session={session} definition={definition} api={flow.api} scope={scope} go={go}/>}
-  {readError&&<p className={css.error} role="alert">{t('business.records.readError')} <button type="button" disabled={loading} onClick={()=>void load()}>{t('business.records.retry')}</button></p>}
+  {readError&&<p className={css.error} role="alert">{t(collectionChanged?'business.records.collectionChanged':'business.records.readError')} <button type="button" disabled={loading} onClick={()=>void load()}>{t('business.records.retry')}</button></p>}
   {loading&&<p className={css.notice} role="status">{t('business.records.loading')}</p>}
-  {!loading&&!readError&&!items.length&&<EmptyRecordPage {...(rights.create&&!state.form&&!busy&&!importOpen?{onCreate:()=>start('create')}:{})}/>}
-  {!!items.length&&<div className={css.list} aria-busy={loading}>{items.map(item=><button type="button" key={item.id} className={css.record} onClick={()=>open(item)} aria-pressed={selected?.id===item.id}><span className={css.recordHeading}><strong>{item.title}</strong><small>{dateTime(item.observedAt)}</small></span>{item.summary&&<span className={css.summary}>{item.summary}</span>}<span className={css.fieldStrip}>{fields.slice(0,4).map(field=><span key={field.name}><small>{localizedBusinessFieldLabel(field,locale)}</small><span>{(field.type==='reference'||field.type==='multi-reference')?<BusinessRecordReferenceValue key={listGeneration.current} api={flow.api} scope={scope} field={field} value={referenceValue(field,item)} retryable={false}/>:displayValue(field,item,locale,t)}</span></span>)}</span></button>)}</div>}
-  {cursor&&<div className={css.more}><button type="button" disabled={loading} onClick={()=>void load(true)}>{t('business.records.more')}</button></div>}
+  {!loading&&!readError&&!items.length&&<EmptyRecordPage filtered={collection!=='all'||archived} {...(collection==='all'&&!archived&&rights.create&&!state.form&&!busy&&!importOpen?{onCreate:()=>start('create')}:{})}/>}
+  {!!items.length&&<div className={css.list} aria-busy={loading}>{items.map(item=><button type="button" key={item.id} className={css.record} onClick={()=>open(item)} aria-pressed={selected?.id===item.id}><span className={css.recordHeading}><strong>{item.title}</strong><small>{dateTime(item.observedAt)}</small></span>{(provenance[item.id]||item.deletedAt)&&<span className={css.badge}>{provenance[item.id]&&t('business.records.collection.'+provenance[item.id])}{item.deletedAt&&<> · {t('business.records.archived')}</>}</span>}{item.summary&&<span className={css.summary}>{item.summary}</span>}<span className={css.fieldStrip}>{fields.slice(0,4).map(field=><span key={field.name}><small>{localizedBusinessFieldLabel(field,locale)}</small><span>{(field.type==='reference'||field.type==='multi-reference')?<BusinessRecordReferenceValue key={listGeneration.current} api={flow.api} scope={scope} field={field} value={referenceValue(field,item)} retryable={false}/>:displayValue(field,item,locale,t)}</span></span>)}</span></button>)}</div>}
+  {cursor&&!readError&&<div className={css.more}><button type="button" disabled={loading} onClick={()=>void load(true)}>{t('business.records.more')}</button></div>}
   </>}
   {!selected&&detailLoading&&<p role="status">{t('business.records.loading')}</p>}
   {!selected&&detailError&&<p className={css.error} role="alert">{t('business.records.readError')} <button type="button" onClick={()=>void readReference()}>{t('business.records.retry')}</button></p>}

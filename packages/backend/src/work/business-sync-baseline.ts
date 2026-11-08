@@ -57,7 +57,21 @@ export async function initializeBusinessSyncBaselines(pool:Pool):Promise<void>{
  create table if not exists teloa_business_sync_baseline_objects(
  owner_id text not null,scope_id text not null,mapping_id text not null,generation bigint not null,object_type text not null,object_id text not null,
  primary key(owner_id,scope_id,mapping_id,generation,object_type,object_id),
- foreign key(owner_id,scope_id,mapping_id,generation) references teloa_business_sync_baselines(owner_id,scope_id,mapping_id,generation));`)
+ foreign key(owner_id,scope_id,mapping_id,generation) references teloa_business_sync_baselines(owner_id,scope_id,mapping_id,generation));
+ create index if not exists teloa_business_sync_baseline_object_lookup on teloa_business_sync_baseline_objects(owner_id,scope_id,object_type,object_id,mapping_id,generation);`)
+}
+/** 只批量读取当前已采用映射的基线；退休映射只算历史，旧记录不按名称猜测归属。 */
+export async function businessSyncCollectionBasis(db:PoolClient,owner:string,scope:string,mappings:Mapping[]){
+ const active=mappings.filter(external).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)
+ const rows=active.length?(await db.query('select distinct on(mapping_id) * from teloa_business_sync_baselines where owner_id=$1 and scope_id=$2 and mapping_id=any($3::text[]) order by mapping_id,generation desc',[owner,scope,active.map(v=>v.id)])).rows:[]
+ const heads=new Map(rows.map(row=>[row.mapping_id,readBaseline(row,scope,row.mapping_id)]))
+ const current=active.flatMap(mapping=>{
+  const head=heads.get(mapping.id)
+  if(!head)return []
+  if(head.semantics!==businessSyncSemantics(mapping))throw corrupt()
+  return [{mappingId:mapping.id,generation:head.generation}]
+ })
+ return {current,basis:hash({current,semantics:active.map(mapping=>[mapping.id,businessSyncSemantics(mapping)])})}
 }
 async function current(db:PoolClient,owner:string,scope:string,mappingId:string):Promise<Baseline|undefined>{
  const row=(await db.query('select * from teloa_business_sync_baselines where owner_id=$1 and scope_id=$2 and mapping_id=$3 order by generation desc limit 1',[owner,scope,mappingId])).rows[0]

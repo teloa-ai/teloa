@@ -2,7 +2,9 @@ import {isDeepStrictEqual} from 'node:util'
 import {createHash,randomUUID} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {registeredBusinessSnapshotSources} from './business-snapshot-source.ts'
-import {WorkError,isBusinessScopeKey,businessObjectReference,readBusinessRecordCreate,readBusinessRecordEdit,readBusinessRecordArchive,readBusinessRecordGet,readBusinessRecordList,readBusinessRecordReceipt,readBusinessRecordBatch,readBusinessRichFieldValue,type BusinessFieldValue,type BusinessRecordBatchResult,type BusinessObjectTypeDefinition,type BusinessObjectTypeDefinitionV2,type BusinessObjectReference,type BusinessObjectSnapshot,type BusinessDataPage,type BusinessRecordCreate,type BusinessRecordEdit,type BusinessRecordArchive,type BusinessRecordTarget} from '@teloa/contract'
+import {businessSyncCollectionBasis,initializeBusinessSyncBaselines} from './business-sync-baseline.ts'
+import {businessRecordListPosition,businessRecordListCursor,businessRecordListRows} from './business-record-list.ts'
+import {WorkError,isBusinessScopeKey,businessObjectReference,readBusinessRecordCreate,readBusinessRecordEdit,readBusinessRecordArchive,readBusinessRecordGet,readBusinessRecordList,readBusinessRecordReceipt,readBusinessRecordBatch,readBusinessRichFieldValue,type BusinessFieldValue,type BusinessRecordBatchResult,type BusinessObjectTypeDefinition,type BusinessObjectTypeDefinitionV2,type BusinessObjectReference,type BusinessObjectSnapshot,type BusinessRecordListPage,type BusinessRecordCreate,type BusinessRecordEdit,type BusinessRecordArchive,type BusinessRecordTarget} from '@teloa/contract'
 import {readBusinessObjectSnapshot,businessObjectSnapshotHash} from './business-data.ts'
 import type {BusinessDefinitionSourceReader} from './business-definition-source.ts'
 import type {BusinessWarehouseService} from './business-warehouse.ts'
@@ -67,6 +69,7 @@ function sourceIdentity(value:unknown):BusinessRecordBatchSource|undefined{
  return {sessionId:row.sessionId,messageId:row.messageId,seq:Number(row.seq)}
 }
 export async function initializeBusinessRecords(pool:Pool):Promise<void>{
+ await initializeBusinessSyncBaselines(pool)
  await pool.query(`create table if not exists teloa_business_record_heads(
  owner_id text not null,scope_id text not null,object_type text not null,object_id text not null,current_version integer not null check(current_version>0),
  source_id text not null,created_at timestamptz not null,
@@ -115,7 +118,7 @@ export class BusinessRecordService{
   if(matches.length!==1||matches[0]!.bundle.origin.kind!=='local-configuration'||!matches[0]!.bundle.sources.has(matches[0]!.definition.sourceId))throw invalid()
   const {definition,bundle}=matches[0]!
   if(bundle.origin.kind!=='local-configuration')throw invalid()
-  return {definition,configuration:{version:bundle.origin.configurationVersion,hash:bundle.origin.configurationHash}}
+  return {definition,mappings:bundle.mappings.map(row=>row.definition),configuration:{version:bundle.origin.configurationVersion,hash:bundle.origin.configurationHash}}
  }
  private async definition(db:PoolClient,actor:Actor,target:BusinessRecordTarget):Promise<BusinessObjectTypeDefinition|BusinessObjectTypeDefinitionV2>{return (await this.definitionBasis(db,actor,target)).definition}
  private async head(db:PoolClient,actor:Actor,target:BusinessRecordTarget&{id:string},sourceId:string,lock=false):Promise<Head>{
@@ -195,41 +198,34 @@ export class BusinessRecordService{
    return target.version===undefined||target.version===head.current_version?current:this.snapshot(db,actor,{...target,version:target.version},definition.sourceId,true)
   })
  }
- async list(actor:Actor,input:unknown):Promise<BusinessDataPage>{
+ async list(actor:Actor,input:unknown):Promise<BusinessRecordListPage>{
   const target=readBusinessRecordList(input);authorize(actor,target.scope)
-  let after=''
-  if(target.cursor!==undefined){
-   try{
-    const cursor=JSON.parse(Buffer.from(target.cursor,'base64url').toString('utf8')) as unknown
-    if(!Array.isArray(cursor)||cursor.length!==5||cursor[0]!=='teloa.local-records/v1'||cursor[1]!==actor.ownerId||cursor[2]!==target.scope||cursor[3]!==target.type||typeof cursor[4]!=='string'||cursor[4].length>200)throw invalid()
-    after=cursor[4]
-   }catch{throw invalid()}
-  }
+  // 先拒绝跨主体/范围游标；来源修订在同一 repeatable-read 视图内再次核对。
+  if(target.cursor){let cursor:unknown;try{cursor=JSON.parse(Buffer.from(target.cursor,'base64url').toString('utf8'))}catch{throw invalid()};if(!Array.isArray(cursor)||cursor[1]!==actor.ownerId||cursor[2]!==target.scope||cursor[3]!==target.type)throw invalid()}
   return this.transaction(false,async db=>{
-   const definition=await this.definition(db,actor,target),items:BusinessObjectSnapshot[]=[]
+   const {definition,mappings}=await this.definitionBasis(db,actor,target)
+   const collection=target.collection===undefined?undefined:await businessSyncCollectionBasis(db,actor.ownerId,target.scope,mappings)
+   const basis=collection?.basis??null,after=businessRecordListPosition(target,actor.ownerId,basis)
    const orphan=await db.query("select 1 from teloa_business_object_snapshots s where s.owner_id=$1 and s.scope_id=$2 and s.object_type=$3 and (s.source_id=$4 or s.snapshot->>'source'='本地记录') and not exists(select 1 from teloa_business_record_heads h where h.owner_id=s.owner_id and h.scope_id=s.scope_id and h.object_type=s.object_type and h.object_id=s.object_id) limit 1",[actor.ownerId,target.scope,target.type,definition.sourceId])
    if(orphan.rowCount)throw corrupt()
-   // 同一 ID 游标扫描本地 head 与已固定身份的同步来源；先验最高版本再过滤 tombstone。
-   let position=after,more=false
-   for(;;){
-    const rows=(await db.query(`select object_id from (
-      select object_id from teloa_business_record_heads where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id>$4
-      union
-      select object_id from teloa_business_sync_object_ids where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id>$4
-     ) known order by object_id limit 100`,[actor.ownerId,target.scope,target.type,position])).rows as Array<{object_id:string}>
-    for(const row of rows){
-     const key={...target,id:row.object_id}
-     const local=(await db.query('select 1 from teloa_business_record_heads where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 limit 1',[actor.ownerId,target.scope,target.type,row.object_id])).rowCount
-     const item=local?await (async()=>{const head=await this.head(db,actor,key,definition.sourceId);return this.snapshot(db,actor,{...key,version:head.current_version},definition.sourceId)})():await this.sourcedSnapshot(db,actor,key,definition.sourceId)
-     if(!item.deletedAt){
-      if(items.length===target.limit){more=true;break}
-      items.push(item)
-     }
-     position=row.object_id
+   const rows=await businessRecordListRows(db,actor.ownerId,target,after,collection?.current??[])
+   const sources=await registeredBusinessSnapshotSources(db,actor.ownerId,target.scope,target.type,rows.filter(row=>row.head_version===null).map(row=>row.object_id))
+   const items=rows.map(row=>{
+    const key={...target,id:row.object_id,version:row.object_version}
+    if(row.head_version!==null){
+     if(row.head_version!==row.object_version||row.head_source!==definition.sourceId||!(row.created_at instanceof Date))throw corrupt()
+     return this.readSnapshot(row,key,definition.sourceId)
     }
-    if(more||rows.length<100)break
-   }
-   return {schema:'teloa.business-data-page/v1',sourceId:definition.sourceId,capturedAt:this.identity.now(),items,...(more?{nextCursor:Buffer.from(JSON.stringify(['teloa.local-records/v1',actor.ownerId,target.scope,target.type,position])).toString('base64url')}:{})}
+    if(row.source_id===definition.sourceId||sources.get(row.object_id)!==row.source_id)throw corrupt()
+    let stored:ReturnType<typeof readBusinessObjectSnapshot>
+    try{stored=readBusinessObjectSnapshot(row.snapshot,target.scope)}catch{throw corrupt()}
+    if(stored.type!==target.type||stored.id!==row.object_id||stored.version!==row.object_version||businessObjectSnapshotHash(stored)!==row.snapshot_hash)throw corrupt()
+    return {...stored,snapshotHash:row.snapshot_hash}
+   })
+   const more=items.length>target.limit,shown=items.slice(0,target.limit)
+   return {schema:'teloa.business-data-page/v1',sourceId:definition.sourceId,capturedAt:this.identity.now(),items:shown,
+    ...(collection?{collection:{basis:collection.basis,items:rows.slice(0,target.limit).map(row=>({id:row.object_id,status:row.collection}))}}:{}),
+    ...(more?{nextCursor:businessRecordListCursor(target,actor.ownerId,basis,shown.at(-1)!.id)}:{})}
   })
  }
  async create(actor:Actor,input:unknown):Promise<BusinessObjectSnapshot>{return this.write(actor,'create',readBusinessRecordCreate(input))}

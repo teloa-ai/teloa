@@ -1,5 +1,17 @@
 /** 本地记录页面；键后依次为简中、繁中、英、日、韩、越、西、法、德、葡。 */
 export const BUSINESS_RECORD_MESSAGE_ROWS = [
+ ["business.records.filters", "记录筛选", "記錄篩選", "Record filters"],
+ ["business.records.collection", "采集归属", "採集歸屬", "Collection source"],
+ ["business.records.collection.all", "全部来源", "全部來源", "All sources"],
+ ["business.records.collection.current", "当前采集", "目前採集", "Current collection"],
+ ["business.records.collection.previous", "旧采集记录", "舊採集記錄", "Previous collections"],
+ ["business.records.collection.unclassified", "未确认采集归属", "未確認採集歸屬", "Unclassified collection"],
+ ["business.records.collection.local", "本地录入", "本機輸入", "Local records"],
+ ["business.records.recordState", "记录状态", "記錄狀態", "Record state"],
+ ["business.records.active", "未归档", "未封存", "Active"],
+ ["business.records.filterEmpty", "没有符合当前筛选的记录", "沒有符合目前篩選的記錄", "No records match these filters"],
+ ["business.records.collectionNote", "当前采集只包含现行来源已采集的记录；旧记录仍可继续处理。未确认归属不会被自动视为当前采集。", "目前採集只包含現行來源已採集的記錄；舊記錄仍可繼續處理。未確認歸屬不會被自動視為目前採集。", "Current collection includes records observed by the current sources. Previous records remain available for work. Unclassified records are not assumed to belong to the current collection."],
+ ["business.records.collectionChanged", "采集来源已变化，请刷新列表后继续。", "採集來源已變更，請重新整理清單後繼續。", "Collection sources changed. Refresh the list to continue."],
  ['business.records.draftConflict','另一页也有这条记录的草稿。两份内容均已保留，请选择要继续的草稿。','另一頁也有這筆記錄的草稿。兩份內容均已保留，請選擇要繼續的草稿。','Another tab has a draft for this record. Both drafts are preserved. Choose which one to continue.'],
  ['business.records.chooseDraft','使用这份草稿继续','使用這份草稿繼續','Continue with this draft'],
  ['business.records.reopenSchema','保留草稿，按当前字段继续','保留草稿，按目前欄位繼續','Keep draft and use current fields'],

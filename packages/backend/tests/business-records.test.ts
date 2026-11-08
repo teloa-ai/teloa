@@ -122,6 +122,22 @@ test('列表稳定keyset、绑定owner/scope/type；普通读取不写快照或�
  await assert.rejects(f.records.list(f.actor,{...query,type:'another',cursor:page.nextCursor}),{code:'teloa/invalid-input'})
  await assert.rejects(f.records.list({...f.actor,scopeIds:[...f.actor.scopeIds,'other']},{...query,scope:'other',cursor:page.nextCursor}),{code:'teloa/invalid-input'})
 })
+test('记录列表按页批量核对，页大小增加不增加逐条查库，归档筛选在分页之前执行',async()=>{
+ const f=await fixture(),scope=f.input.scope
+ await f.records.batch(f.actor,{requestId:randomUUID(),scope,operations:Array.from({length:50},(_,i)=>({operation:'create',type:'customer',title:'批量客户 '+i,summary:'',fields:f.input.fields}))})
+ let queries=0
+ const database={connect:async()=>{const db=await pool.connect();return new Proxy(db,{get(target,key){if(key==='query')return (...args:unknown[])=>{queries++;return (target.query as (...input:unknown[])=>unknown).apply(target,args)};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})}} as unknown as Pool
+ const records=new api.BusinessRecordService(database,identity,f.dependencies),query={scope,type:'customer',collection:'all' as const}
+ const first=await records.list(f.actor,{...query,limit:1}),one=queries;queries=0
+ const whole=await records.list(f.actor,{...query,limit:100});assert.equal(whole.items.length,50);assert.equal(queries,one,'一页 50 条与 1 条的数据库往返次数相同');assert.ok(one<20,'包含实际配置校验仍保持有界读取')
+ const archived=whole.items.slice(0,49)
+ await f.records.batch(f.actor,{requestId:randomUUID(),scope,operations:archived.map(row=>({operation:'archive',type:row.type,id:row.id,expectedVersion:row.version}))})
+ assert.equal((await records.list(f.actor,{...query,limit:1})).items[0]!.id,whole.items[49]!.id)
+ const seen:string[]=[];let cursor:string|undefined
+ do{const page=await records.list(f.actor,{...query,archived:true,limit:7,...cursor?{cursor}:{}});assert.ok(page.items.length<=7);assert.ok(page.items.every(row=>row.deletedAt));seen.push(...page.items.map(row=>row.id));cursor=page.nextCursor}while(cursor)
+ assert.deepEqual(seen,archived.map(row=>row.id));assert.ok(first.nextCursor)
+ await assert.rejects(records.list(f.actor,{...query,archived:true,limit:1,cursor:first.nextCursor}),{code:'teloa/invalid-input'})
+})
 test('外部来源禁止本地写；历史失效reference可get/list及原样archive但编辑须重新验证',async()=>{
  const f=await fixture([{name:'related',label:'关联客户',from:'关联客户',type:'reference',referenceType:'customer',required:false}])
  await assert.rejects(f.records.create(f.actor,{...f.input,fields:[{name:'related',value:'缺失目标'}]}),{code:'teloa/invalid-input'})

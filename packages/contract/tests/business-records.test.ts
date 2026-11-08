@@ -2,6 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as api from '../src/index.ts'
 const requestId='11111111-1111-4111-8111-111111111111'
+test('采集归属与归档筛选严格匹配回包，来源投影不污染固定快照',()=>{
+ const input={scope:'crm',type:'customer',limit:20,collection:'previous',archived:true} as const
+ assert.deepEqual(api.readBusinessRecordList(input),input)
+ for(const extra of [{collection:'history'},{archived:'yes'},{generation:1},{ownerId:'other'}])assert.throws(()=>api.readBusinessRecordList({...input,...extra}),{code:'teloa/invalid-input'})
+ const stamp='2026-11-08T00:00:00.000Z',item={scope:'crm',type:'customer',id:'one',version:2,snapshotHash:'a'.repeat(64),title:'旧记录',source:'splunk/search',observedAt:stamp,receivedAt:stamp,quality:'complete',summary:'',fields:[],deletedAt:stamp}
+ const page={schema:'teloa.business-data-page/v1',sourceId:'records',capturedAt:stamp,items:[item],collection:{basis:'b'.repeat(64),items:[{id:'one',status:'previous'}]}}
+ assert.deepEqual(api.readBusinessRecordPage(page,'crm',input),page)
+ for(const bad of [{...page,collection:undefined},{...page,collection:{...page.collection,items:[]}},{...page,collection:{...page.collection,items:[{id:'other',status:'previous'}]}},{...page,collection:{...page.collection,items:[{id:'one',status:'current'}]}},{...page,collection:{...page.collection,items:[{id:'one',status:'previous',cursor:'secret'}]}},{...page,items:[{...item,deletedAt:undefined}]}])assert.throws(()=>api.readBusinessRecordPage(bad,'crm',input),{code:'teloa/invalid-host-response'})
+ assert.throws(()=>api.readBusinessRecordPage(page,'crm'),{code:'teloa/invalid-host-response'})
+ assert.throws(()=>api.readBusinessRecordPage({...page,items:[{...item,source:'本地记录'}]},'crm',input),{code:'teloa/invalid-host-response'})
+ assert.throws(()=>api.readBusinessRecordSnapshot({...item,collection:'previous'}),{code:'teloa/invalid-host-response'})
+})
 test('记录请求只校验结构，拒绝未知键、重复字段和越界',()=>{
  assert.equal(typeof api.readBusinessRecordCreate,'function')
  const input={scope:'crm',type:'customer',requestId,title:'客户',summary:'',fields:[{name:'state',value:'待联系'}]}
