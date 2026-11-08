@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {isEmployeeKnowledgeContent,isEmployeeKnowledgeDocument,isEmployeeKnowledgeRevision,isEmployeeKnowledgeVersion} from '../src/employee-knowledge.ts'
+import {isEmployeeKnowledgeContent,isEmployeeKnowledgeDocument,isEmployeeKnowledgeRevision,isEmployeeKnowledgeVersion,isEmployeeKnowledgeArchiveContent,isEmployeeKnowledgeHistory,isEmployeeKnowledgeHistoryCursor} from '../src/employee-knowledge.ts'
 
 const roleId='a0000000-0000-4000-8000-000000000001',resourceId='a0000000-0000-4000-8000-000000000002',knowledgeId='a0000000-0000-4000-8000-000000000003',headId='a0000000-0000-4000-8000-000000000004',requestId='a0000000-0000-4000-8000-000000000005'
 const contentHash='a'.repeat(64),stamp='2026-10-29T00:00:00.000Z',markdown='中文正文'
@@ -42,4 +42,16 @@ test('回执与历史摘要严格校验未知字段、操作、正文版本和�
  assert.equal(isEmployeeKnowledgeVersion(version),true)
  assert.equal(isEmployeeKnowledgeVersion({...version,markdown}),false)
  assert.equal(isEmployeeKnowledgeVersion({...version,version:0}),false)
+})
+
+test('归档版本以批次与版本号共同标识，分页不能泄露正文或返回未指向尾行的游标',()=>{
+ const version={archiveId:knowledgeId,archivedAt:stamp,version:2,contentHash,bytes:document.bytes,createdAt:stamp,resourceId:headId},page={roleId,resourceId,versions:[version],nextCursor:knowledgeId+':2'}
+ assert.equal(isEmployeeKnowledgeHistory(page),true)
+ assert.equal(isEmployeeKnowledgeHistory({...page,versions:[version,{...version,archiveId:requestId}],nextCursor:requestId+':2'}),true)
+ for(const value of [{...page,versions:[version,version]},{...page,nextCursor:knowledgeId+':1'},{...page,versions:[{...version,markdown}]},{...page,versions:[{...version,archivedAt:'bad'}]}])assert.equal(isEmployeeKnowledgeHistory(value),false)
+ for(const cursor of ['',knowledgeId+':0',knowledgeId+':01',knowledgeId+':2:3',knowledgeId+':9007199254740993'])assert.equal(isEmployeeKnowledgeHistoryCursor(cursor),false)
+ const body={archiveId:knowledgeId,archivedAt:stamp,document:{...document,markdown}}
+ assert.equal(isEmployeeKnowledgeArchiveContent(body),true)
+ assert.equal(isEmployeeKnowledgeArchiveContent({...body,archiveId:requestId}),false)
+ assert.equal(isEmployeeKnowledgeArchiveContent({...body,ownerId:'forged'}),false)
 })

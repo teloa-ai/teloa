@@ -93,7 +93,7 @@ test('员工知识正式工具：独立副本、CAS、历史恢复、Run冻结�
  const revised=await libraryCall('revise_standalone',{knowledgeId:standalone.item.id,expectedKnowledgeVersion:1,markdown:'修改稿'})
  assert.equal(revised.knowledge.item.currentVersion,2)
  const recovered=await libraryCall('restore_standalone',{knowledgeId:standalone.item.id,expectedKnowledgeVersion:2,restoreVersion:1});assert.equal(recovered.knowledge.item.currentVersion,3)
- // 归档正文只能由 TaskRunService 为真实已冻结 Run 签发的进程内能力回读。
+ // 员工/任务的旧正文读取仍仅接受真实 Run 固定能力；管理会话有独立的历史入口。
  const otherBefore=await employeeKnowledge.read(human,{roleId:other.id,resourceId:origin.id}),otherEdit=await employeeKnowledge.revise(human,{requestId:randomUUID(),roleId:other.id,resourceId:origin.id,expectedBodyVersion:otherBefore.bodyVersion,expectedContentHash:otherBefore.contentHash,markdown:'# 另一员工固定快照'})
  const fixedTask=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'保留原快照',goal:'核对原资料',scope:'SOC'},assignee:{roleId:other.id,expectedVersion:other.version}}),fixedSession=randomUUID(),fixedConversation=randomUUID(),fixedInspect=async()=>({id:fixedConversation,sessionId:fixedSession,ownerId:owner,status:'ready'})
  await new ObjectConversationService(pool,fixedInspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:fixedTask.id,expectedObjectVersion:1,sessionId:fixedSession,expectedLinkVersion:0,action:'link'})
@@ -101,6 +101,19 @@ test('员工知识正式工具：独立副本、CAS、历史恢复、Run冻结�
  await fixedRuns.claim(owner,{runId:fixedRun.id})
  await retrieval.buildPending(human,embedder,AbortSignal.timeout(15_000))
  const resetDb=await pool.connect();try{await resetDb.query('begin');const scope={originResourceIds:[origin.id]},plan=await previewEmployeeKnowledgeImportResetInTransaction(resetDb,owner,scope);await confirmEmployeeKnowledgeImportResetInTransaction(resetDb,owner,{...scope,expectedDigest:plan.digest,resetId:randomUUID(),now:identity.now()});await resetDb.query('commit')}catch(error){await resetDb.query('rollback');throw error}finally{resetDb.release()}
+ const historyTarget={roleId:other.id,resourceId:origin.id},history=value(await call('history',{...historyTarget,limit:1}))
+ assert.equal(history.versions[0].archiveId,otherEdit.document.knowledgeId);assert.equal(history.versions[0].version,2);assert.ok(history.nextCursor)
+ assert.equal(value(await call('history',{...historyTarget,cursor:history.nextCursor})).versions[0].version,1)
+ const archivedInput={...historyTarget,archiveId:otherEdit.document.knowledgeId!,version:2}
+ assert.equal(value(await call('read_archive',archivedInput)).document.markdown,otherEdit.document.markdown)
+ boundRole=other.id
+ for(const [suffix,args] of [['history',historyTarget],['read_archive',archivedInput]] as const)assert.equal((await call(suffix,args)).isError,true)
+ boundRole=null;policy={allowedTools:['teloa_employee_knowledge_history','teloa_employee_knowledge_read_archive']}
+ assert.equal((await call('history',historyTarget)).isError,true);assert.equal((await call('read_archive',archivedInput)).isError,true);policy=null
+ const imported=value(await call('read',historyTarget)),archiveRestore={...historyTarget,archiveId:archivedInput.archiveId,restoreVersion:2,expectedBodyVersion:imported.bodyVersion,expectedContentHash:imported.contentHash},archiveRestoreId=randomUUID(),archiveRestored=value(await call('restore',archiveRestore,archiveRestoreId))
+ assert.equal(archiveRestored.document.markdown,otherEdit.document.markdown);assert.equal(archiveRestored.document.bodyVersion,2);assert.notEqual(archiveRestored.document.knowledgeId,otherEdit.document.knowledgeId)
+ assert.deepEqual(value(await call('restore',archiveRestore,archiveRestoreId)),archiveRestored)
+ assert.equal((await roles.get(owner,other.id))!.version,other.version)
  const agentActor={...human,kind:'agent' as const},archiveId=otherEdit.document.resource.id,fixedScope=await fixedRuns.executionScope(owner,{runId:fixedRun.id})
  assert.ok(fixedScope.fixedKnowledgeRead)
  await assert.rejects(resources.executionKnowledge(agentActor,['SOC'],[archiveId]),{code:'teloa/not-found'})
@@ -122,6 +135,8 @@ test('员工知识正式工具：独立副本、CAS、历史恢复、Run冻结�
  const retired=await pool.connect();try{await retired.query('begin');await retireEmployeeKnowledgeImportDocumentsInTransaction(retired,owner,{previousLoadId:randomUUID(),loadId:randomUUID(),resources:[{resourceId:origin.id,localId:'guide'}],now:identity.now()});await retired.query('commit')}finally{retired.release()}
  assert.deepEqual((await roleRetrievalAuthorization(fixedSession,{owner,requestedRoleId:async()=>other.id,role:id=>roles.get(owner,id),resolveKnowledge:role=>resolveEmployeeKnowledgeReferences(pool,owner,role.id,role.knowledge)}))!.knowledgeIds,[])
  assert.deepEqual(await employeeKnowledge.list(human,{roleId:other.id,requireReady:true}),[])
+ assert.ok(!(await resources.list(human)).resources.some(row=>row.id===archiveRestored.document.resource.id))
+ assert.equal((await call('history',historyTarget)).isError,true)
  const globalAfterRemoval=await retrieval.search(agentActor,['SOC'],{query:'原手册'},embedder,AbortSignal.timeout(15_000));assert.deepEqual(globalAfterRemoval.coverage.searched,[]);assert.deepEqual(globalAfterRemoval.coverage.pending,[])
  const retainedScope=await fixedRuns.executionScope(owner,{runId:fixedRun.id});assert.deepEqual(await resources.executionKnowledge(agentActor,['SOC'],[archiveId],undefined,retainedScope.fixedKnowledgeRead),fixedRun.knowledge)
  const futureTask=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'移除后的新任务',goal:'只看有效资料',scope:'SOC'},assignee:{roleId:other.id,expectedVersion:other.version}}),futureSession=randomUUID(),futureConversation=randomUUID(),futureInspect=async()=>({id:futureConversation,sessionId:futureSession,ownerId:owner,status:'ready'})

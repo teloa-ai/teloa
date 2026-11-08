@@ -19,3 +19,13 @@ test('员工知识RPC默认列表保持兼容，导出严格列表只接受requi
  assert.throws(()=>employeeKnowledgeInput('read',{roleId,resourceId:roleId,requireReady:true}),{code:'teloa/invalid-input'})
  assert.throws(()=>employeeKnowledgeInput('list',{roleId,ownerId:'other'}),{code:'teloa/invalid-input'})
 })
+
+test('历史分页、定版读取与恢复接受批次身份；当前读取不接受归档旁路',()=>{
+ const target={roleId,resourceId:roleId},archiveId='22222222-2222-4222-8222-222222222222'
+ assert.deepEqual(employeeKnowledgeInput('history',{...target,limit:20,cursor:archiveId+':2'}),{...target,limit:20,cursor:archiveId+':2'})
+ assert.deepEqual(employeeKnowledgeInput('readArchive',{...target,archiveId,version:3}),{...target,archiveId,version:3})
+ assert.equal(employeeKnowledgeInput('restore',{...target,requestId:roleId,expectedBodyVersion:1,expectedContentHash:'a'.repeat(64),archiveId,restoreVersion:3}).archiveId,archiveId)
+ for(const input of [{...target,limit:51},{...target,cursor:'bad'},{...target,ownerId:'other'}])assert.throws(()=>employeeKnowledgeInput('history',input),{code:'teloa/invalid-input'})
+ assert.throws(()=>employeeKnowledgeInput('readArchive',{...target,version:3}),{code:'teloa/invalid-input'})
+ assert.throws(()=>employeeKnowledgeInput('read',{...target,archiveId,version:3}),{code:'teloa/invalid-input'})
+})

@@ -40,7 +40,7 @@ async function fixture(t:TestContext,markdown:string){
  }
  // 仅替换数据库服务；注册、身份核验、参数与回执验证、输出渲染均运行真实组件。
  const service:EmployeeKnowledgeServicePort={
-  list:async()=>[document],read:async()=>{if(state.changedDuringRead)state.bound=true;return document},versions:async()=>[],
+  list:async()=>[document],read:async()=>{if(state.changedDuringRead)state.bound=true;return document},versions:async()=>[],history:async()=>({roleId,resourceId,versions:[],nextCursor:null}),readArchive:async()=>{throw Error('No archive in this fixture')},
   revise:async(_actor,input,guard)=>{if(state.failCommit)state.version++;await guard?.();return saved('revise',input)},restore:async(_actor,input,guard)=>{if(state.failCommit)state.version++;await guard?.();return saved('restore',input)},
   status:async(_actor,input)=>receipts.get((input as {requestId:string}).requestId)??null,
  }
@@ -117,6 +117,8 @@ test('员工真实关联只允许读自身绑定知识，编辑恢复在服务�
  assert.equal(envelope(await f.call('read',{roleId,resourceId})).result.markdown,'绑定的资料正文')
  const reads=f.state.serviceCalls
  for(const suffix of ['edit','restore'])assert.equal((await f.call(suffix,f.args(suffix))).isError,true)
+ assert.equal((await f.call('history',{roleId,resourceId})).isError,true)
+ assert.equal((await f.call('read_archive',{roleId,resourceId,archiveId:f.document.knowledgeId!,version:2})).isError,true)
  assert.equal(f.state.serviceCalls,reads);assert.equal(f.changes(),0)
  assert.equal((await f.call('list',{roleId:randomUUID()})).isError,true)
  f.state.bound=false
@@ -128,7 +130,7 @@ test('平台知识管理需要选择业务，另一个业务的员工和正文�
  const f=await fixture(t,'受限正文')
  for(const scope of ['general','AppSec']){
   f.state.scope=scope
-  for(const suffix of ['read','edit','restore'])assert.equal((await f.call(suffix,suffix==='read'?{roleId,resourceId}:f.args(suffix))).isError,true)
+  for(const suffix of ['read','edit','restore','history','read_archive'])assert.equal((await f.call(suffix,suffix==='read'||suffix==='history'?{roleId,resourceId}:suffix==='read_archive'?{roleId,resourceId,archiveId:f.document.knowledgeId!,version:2}:f.args(suffix))).isError,true)
  }
  assert.equal(f.state.serviceCalls,0);assert.equal(f.changes(),0)
 })

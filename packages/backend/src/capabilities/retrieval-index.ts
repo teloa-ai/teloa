@@ -161,6 +161,9 @@ const candidateSql=(lock:boolean,employeeKnowledge=false)=>`
    where ev.owner_id=r.owner_id and ev.resource_id=r.id and ev.resource_id<>eb.origin_resource_id and eb.head_resource_id<>r.id))
   and ($4::uuid[] is not null or not exists(select 1 from teloa_employee_knowledge_source_retirements ed where ed.owner_id=r.owner_id and ed.source_id=r.spec->>'sourceId' and ed.source_version=r.spec->>'sourceVersion'))
   and ($4::uuid[] is not null or not exists(select 1 from teloa_employee_knowledge_archives ea where ea.owner_id=r.owner_id and r.spec->>'sourceId'='knowledge_'||ea.knowledge_id::text))
+  and ($4::uuid[] is not null or not exists(select 1 from teloa_employee_knowledge_bindings eb
+   join teloa_employee_knowledge_retirements ed on ed.owner_id=eb.owner_id and ed.role_id=eb.role_id and ed.origin_resource_id=eb.origin_resource_id
+   where eb.owner_id=r.owner_id and r.spec->>'sourceId'='knowledge_'||eb.knowledge_id::text))
   and not exists(select 1 from teloa_employee_knowledge_versions ev
    join teloa_employee_knowledge_bindings eb on eb.owner_id=ev.owner_id and eb.role_id=ev.role_id and eb.origin_document_id=ev.origin_document_id
    join teloa_resources eo on eo.id=eb.origin_resource_id and eo.owner_id=eb.owner_id

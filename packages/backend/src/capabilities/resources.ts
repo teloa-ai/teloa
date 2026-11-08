@@ -290,11 +290,16 @@ export class ResourceService {
   }
   /** 服务端固定来源读取，供正式员工知识 COW 使用；不接受调用者路径。 */
   async readFixedInTransaction(client:PoolClient,actor:ResourceActor,id:string):Promise<{resource:WorkResource;text:string}>{
-    const resource=await this.resource(client,actor,id)
-    if(resource.status!=='active')throw new WorkError('teloa/resource-withdrawn','资料已撤回。')
+    const resource=await this.readFixedMetadataInTransaction(client,actor,id)
     const text=await this.source(resource,actor,client)
     if(createHash('sha256').update(text).digest('hex')!==resource.sourceVersion)throw corrupt()
     return {resource,text}
+  }
+  /** 固定版本摘要核验，不为历史目录打开正文文件。 */
+  async readFixedMetadataInTransaction(client:PoolClient,actor:ResourceActor,id:string):Promise<WorkResource>{
+    const resource=await this.resource(client,actor,id)
+    if(resource.status!=='active')throw new WorkError('teloa/resource-withdrawn','资料已撤回。')
+    return resource
   }
   async list(actor:ResourceActor):Promise<ResourceDirectory>{
     authorizeResourceActor(actor)
@@ -306,6 +311,8 @@ export class ResourceService {
         where v.resource_id=r.id and v.resource_id<>b.origin_resource_id and v.resource_id<>b.head_resource_id
       ) and not exists(select 1 from teloa_employee_knowledge_archives a where a.owner_id=r.owner_id and r.spec->>'sourceId'='knowledge_'||a.knowledge_id::text)
       and not exists(select 1 from teloa_employee_knowledge_source_retirements d where d.owner_id=r.owner_id and d.source_id=r.spec->>'sourceId' and d.source_version=r.spec->>'sourceVersion')
+      and not exists(select 1 from teloa_employee_knowledge_bindings b join teloa_employee_knowledge_retirements d on d.owner_id=b.owner_id and d.role_id=b.role_id and d.origin_resource_id=b.origin_resource_id
+       where b.owner_id=r.owner_id and r.spec->>'sourceId'='knowledge_'||b.knowledge_id::text)
       and not exists(select 1 from teloa_employee_knowledge_baseline_refs ref where ref.owner_id=r.owner_id and ref.resource_id=r.id
        and not exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.current_resource_id=r.id)
        ${rolesPresent?`and not exists(select 1 from teloa_roles role where role.owner_id=r.owner_id and role.definition->'knowledge' ? r.id::text

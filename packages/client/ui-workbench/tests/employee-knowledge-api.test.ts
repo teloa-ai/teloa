@@ -30,3 +30,17 @@ test('员工草稿按本人、员工和资料隔离，卸载重开保留原CAS�
  const recovered=createEmployeeKnowledgeApi(async()=>null,storage).draft('self',{roleId,resourceId});assert.deepEqual(recovered.read(),draft)
  recovered.clear(roleId);assert.ok(recovered.read());recovered.clear(requestId);assert.equal(recovered.read(),undefined)
 })
+
+test('导入前历史验证批次、目标与摘要，恢复命令跨刷新保留独立批次和原CAS',async()=>{
+ const archive={archiveId:requestId,archivedAt:at,document:{...document,knowledgeId:requestId,bodyVersion:3,editing:'employee-copy' as const,resource:{...resource,sourceId:'knowledge_'+requestId}}},target={roleId,resourceId},version={archiveId:requestId,archivedAt:at,version:3,contentHash,bytes:document.bytes,resourceId,createdAt:at},page={...target,versions:[version],nextCursor:null},calls:unknown[]=[]
+ const api=createEmployeeKnowledgeApi(async(endpoint,input)=>{calls.push([endpoint,input]);return endpoint.endsWith('/history')?page:archive})
+ assert.deepEqual(await api.history(target),page);assert.deepEqual(await api.readArchive({...target,archiveId:requestId,version:3}),archive)
+ for(const value of [{...archive,archiveId:roleId},{...archive,document:{...archive.document,roleId:requestId}},{...archive,document:{...archive.document,markdown:'# 换正文'}}])await assert.rejects(createEmployeeKnowledgeApi(async()=>value).readArchive({...target,archiveId:requestId,version:3}))
+ await assert.rejects(createEmployeeKnowledgeApi(async()=>({...page,roleId:requestId})).history(target))
+ const values=new Map<string,string>(),storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value)},removeItem:(key:string)=>{values.delete(key)}}
+ const input={...target,requestId,archiveId:requestId,restoreVersion:3,expectedBodyVersion:1,expectedContentHash:contentHash},draft={ownerId:'self',...target,base:document,markdown,requestId,pending:{kind:'restore' as const,input}}
+ createEmployeeKnowledgeApi(async()=>null,storage).draft('self',target).write(draft)
+ assert.deepEqual(createEmployeeKnowledgeApi(async()=>null,storage).draft('self',target).read(),draft)
+ const entry=[...values.entries()][0]!;values.set(entry[0],entry[1].replace('"archiveId":"'+requestId+'"','"archiveId":"bad"'))
+ assert.throws(()=>createEmployeeKnowledgeApi(async()=>null,storage).draft('self',target).read())
+})

@@ -1,12 +1,14 @@
-import {WorkError,isEmployeeKnowledgeDocument,isEmployeeKnowledgeContent,isEmployeeKnowledgeVersion,isEmployeeKnowledgeRevision,resourceId,resourceVersion,taskInput,promptFullTextMaxBytes,type EmployeeKnowledgeDocument,type EmployeeKnowledgeContent,type EmployeeKnowledgeVersion,type EmployeeKnowledgeRevision,type DigitalRole} from '@teloa/contract'
+import {WorkError,isEmployeeKnowledgeDocument,isEmployeeKnowledgeContent,isEmployeeKnowledgeVersion,isEmployeeKnowledgeRevision,isEmployeeKnowledgeArchiveContent,isEmployeeKnowledgeHistory,isEmployeeKnowledgeHistoryCursor,resourceId,resourceVersion,taskInput,promptFullTextMaxBytes,type EmployeeKnowledgeDocument,type EmployeeKnowledgeContent,type EmployeeKnowledgeVersion,type EmployeeKnowledgeRevision,type EmployeeKnowledgeHistory,type EmployeeKnowledgeArchiveContent,type DigitalRole} from '@teloa/contract'
 import type {ResourceActor} from '@teloa/backend'
 
-export const employeeKnowledgeEndpoints=['employee-knowledge/list','employee-knowledge/read','employee-knowledge/versions','employee-knowledge/revise','employee-knowledge/restore','employee-knowledge/status'] as const
+export const employeeKnowledgeEndpoints=['employee-knowledge/list','employee-knowledge/read','employee-knowledge/versions','employee-knowledge/history','employee-knowledge/readArchive','employee-knowledge/revise','employee-knowledge/restore','employee-knowledge/status'] as const
 export type EmployeeKnowledgeEndpoint=typeof employeeKnowledgeEndpoints[number]
 export type EmployeeKnowledgeServicePort={
  list(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeDocument[]>
  read(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeContent>
  versions(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeVersion[]>
+ history(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeHistory>
+ readArchive(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeArchiveContent>
  revise(actor:ResourceActor,input:unknown,beforeCommit?:()=>Promise<void>):Promise<EmployeeKnowledgeRevision>
  restore(actor:ResourceActor,input:unknown,beforeCommit?:()=>Promise<void>):Promise<EmployeeKnowledgeRevision>
  status(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeRevision|null>
@@ -14,14 +16,16 @@ export type EmployeeKnowledgeServicePort={
 const invalid=()=>new WorkError('teloa/invalid-input','员工知识参数不正确或包含未知字段。')
 const corrupt=()=>new WorkError('teloa/invalid-host-response','员工知识服务返回的身份、版本或正文不一致。')
 export function employeeKnowledgeInput(operation:string,input:unknown):Record<string,unknown>{
- const keys=operation==='list'?['roleId','requireReady']:operation==='status'?['requestId']:operation==='read'?['roleId','resourceId','version']:operation==='versions'?['roleId','resourceId']:operation==='revise'?['requestId','roleId','resourceId','expectedBodyVersion','expectedContentHash','markdown']:operation==='restore'?['requestId','roleId','resourceId','expectedBodyVersion','expectedContentHash','restoreVersion']:undefined
+ const keys=operation==='list'?['roleId','requireReady']:operation==='status'?['requestId']:operation==='read'?['roleId','resourceId','version']:operation==='versions'?['roleId','resourceId']:operation==='history'?['roleId','resourceId','cursor','limit']:operation==='readArchive'?['roleId','resourceId','archiveId','version']:operation==='revise'?['requestId','roleId','resourceId','expectedBodyVersion','expectedContentHash','markdown']:operation==='restore'?['requestId','roleId','resourceId','expectedBodyVersion','expectedContentHash','restoreVersion','archiveId']:undefined
  if(!keys)throw invalid()
  const row={...taskInput(input,keys)}
  for(const key of keys){
-  if(key==='version'&&row[key]===undefined)continue
-  if(['roleId','resourceId','requestId'].includes(key)){if(!resourceId(row[key]))throw invalid();row[key]=(row[key] as string).toLowerCase()}
+  if(row[key]===undefined&&(key==='version'&&operation==='read'||key==='archiveId'&&operation==='restore'||key==='cursor'||key==='limit'))continue
+  if(['roleId','resourceId','requestId','archiveId'].includes(key)){if(!resourceId(row[key]))throw invalid();row[key]=(row[key] as string).toLowerCase()}
   else if(['version','expectedBodyVersion','restoreVersion'].includes(key)){if(!resourceVersion(row[key]))throw invalid()}
   else if(key==='requireReady'){if(Object.hasOwn(row,key)&&row[key]!==true)throw invalid()}
+  else if(key==='cursor'){if(!isEmployeeKnowledgeHistoryCursor(row[key]))throw invalid()}
+  else if(key==='limit'){if(!Number.isSafeInteger(row[key])||Number(row[key])<1||Number(row[key])>50)throw invalid()}
   else if(key==='expectedContentHash'){if(typeof row[key]!=='string'||!/^[a-f0-9]{64}$/.test(row[key] as string))throw invalid()}
   else if(key==='markdown'){if(typeof row[key]!=='string'||!(row[key] as string).trim()||Buffer.byteLength(row[key] as string)>2*1024*1024)throw invalid()}
  }
@@ -42,6 +46,8 @@ export function verifyEmployeeKnowledgeResult(operation:string,value:unknown,inp
  if(operation==='list'){if(!Array.isArray(value)||!value.every(document)||new Set(value.map(row=>row.resourceId)).size!==value.length)throw corrupt();return}
  if(operation==='read'){if(!isEmployeeKnowledgeContent(value)||!document(value)||input.version!==undefined&&value.bodyVersion!==input.version)throw corrupt();return}
  if(operation==='versions'){if(!Array.isArray(value)||!value.every(isEmployeeKnowledgeVersion)||new Set(value.map(row=>row.version)).size!==value.length)throw corrupt();return}
+ if(operation==='history'){if(!isEmployeeKnowledgeHistory(value)||value.roleId!==input.roleId||value.resourceId!==input.resourceId||value.versions.length>Number(input.limit??20)||value.nextCursor!==null&&value.nextCursor===input.cursor)throw corrupt();return}
+ if(operation==='readArchive'){if(!isEmployeeKnowledgeArchiveContent(value)||value.archiveId!==input.archiveId||value.document.bodyVersion!==input.version||!document(value.document))throw corrupt();return}
  if(operation==='status'&&value===null)return
  if(!isEmployeeKnowledgeRevision(value)||value.requestId!==input.requestId||value.document.resource.ownerId!==owner||value.document.resource.scopeIds.some(scope=>!scopes.includes(scope))||operation!=='status'&&(!document(value.document)||value.operation!==operation))throw corrupt()
 }

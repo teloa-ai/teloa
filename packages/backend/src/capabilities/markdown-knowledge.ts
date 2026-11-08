@@ -8,6 +8,7 @@ import {authorizeResourceActor,type ResourceActor} from './resources.ts'
 import {verifyResourceManagement} from './resource-management.ts'
 import {attachKnowledgePage,initializeKnowledgeTree} from './knowledge-tree.ts'
 import {assertFixedRunKnowledgeReadInTransaction,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
+import {authorizeArchivedKnowledgeRead,type ArchivedKnowledgeRead} from './archived-knowledge-read.ts'
 
 /** 粘贴知识单份上限，与检索单来源上限一致；进岗位/任务全文另受 256 KiB 合计约束（resources.ts）。 */
 const maxBytes=2*1024*1024
@@ -259,7 +260,7 @@ export class MarkdownKnowledgeService{
  private async cleanupPublished(value:Published):Promise<void>{if(!value.created)return;try{await this.verifyAnchors(value.anchors);await unlink(value.target).catch(error=>{if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error});await this.syncDirectory(value.anchors)}catch{throw unavailable()}}
  private async byRequest(client:PoolClient,ownerId:string,requestId:string):Promise<Record<string,unknown>|undefined>{
   const row=(await client.query(selectStored+' where i.owner_id=$1 and i.request_id=$2 and v.number=i.current_version',[ownerId,requestId])).rows[0]
-  if(row){if(await this.archived(client,ownerId,String(row.id)))throw new WorkError('teloa/not-found','该知识历史已在重新导入包时清空。');return row}
+  if(row){if(await this.archived(client,ownerId,String(row.id)))throw new WorkError('teloa/not-found','该编辑已归档，旧请求不能重放到当前知识。');return row}
   if((await client.query('select 1 from teloa_knowledge_items where owner_id=$1 and request_id=$2',[ownerId,requestId])).rowCount)throw corrupt()
   return undefined
  }
@@ -406,7 +407,7 @@ export class MarkdownKnowledgeService{
  }
  private async archived(client:Pick<PoolClient,'query'>,owner:string,knowledgeId:string):Promise<boolean>{return (await client.query("select to_regclass('teloa_employee_knowledge_archives') as present")).rows[0]?.present!=null&&!!(await client.query('select 1 from teloa_employee_knowledge_archives where owner_id=$1 and knowledge_id=$2',[owner,knowledgeId])).rowCount}
  private async item(client:Pick<PoolClient,'query'>,actor:ResourceActor,knowledgeId:string,lock=false,allowArchived=false):Promise<KnowledgeItem>{
-  if(!allowArchived&&await this.archived(client,actor.ownerId,knowledgeId))throw new WorkError('teloa/not-found','该知识历史已在重新导入包时清空。')
+  if(!allowArchived&&await this.archived(client,actor.ownerId,knowledgeId))throw new WorkError('teloa/not-found','该知识已归档，请从员工知识的导入前历史查看。')
   let row:Record<string,unknown>|undefined
   if(lock){
    row=(await client.query(`select i.*,s.source_type from teloa_knowledge_items i join teloa_knowledge_sources s on s.owner_id=i.owner_id and s.id=i.source_id where i.id=$1 and i.owner_id=$2 and i.workspace_id=$3 for update of i`,[knowledgeId,actor.ownerId,this.workspaceId])).rows[0]
@@ -437,13 +438,26 @@ export class MarkdownKnowledgeService{
    if(!isKnowledgeVersion(version))throw corrupt();await client.query('commit');return version
   }catch(error){await client.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw unavailable()}finally{client.release()}
  }
+ /** 管理归档使用独立进程内能力，不放宽普通来源或执行读取。 */
+ async readArchivedVersionInTransaction(client:PoolClient,actor:ResourceActor,capability:ArchivedKnowledgeRead):Promise<KnowledgeVersion>{
+  authorizeResourceActor(actor,actor.ownerId,[],true)
+  const fixed=authorizeArchivedKnowledgeRead(capability,actor.ownerId)
+  if(!await this.archived(client,actor.ownerId,fixed.knowledgeId))throw new WorkError('teloa/not-found','导入前历史不存在。')
+  const item=await this.item(client,actor,fixed.knowledgeId,false,true)
+  const row=(await client.query(selectStored+' where i.owner_id=$1 and i.id=$2 and v.number=$3',[actor.ownerId,item.id,fixed.version])).rows[0]
+  if(!row)throw corrupt()
+  const summary=versionRow(row)
+  if(summary.contentHash!==fixed.contentHash||summary.bytes!==fixed.bytes||summary.sourceId!==item.sourceId||row.markdown_path!==this.relative(item.id,summary.contentHash))throw corrupt()
+  const version={...summary,markdown:await this.readContent(row.markdown_path,summary.contentHash,summary.bytes)}
+  if(!isKnowledgeVersion(version))throw corrupt();return version
+ }
  /** 来源适配器复用调用方事务，避免 COW 与执行读取嵌套借用连接。 */
  async readHashInTransaction(client:PoolClient,actor:ResourceActor,knowledgeId:string,contentHash:string,fixed?:{capability?:FixedRunKnowledgeRead;resourceId?:string}):Promise<{item:KnowledgeItem;version:KnowledgeVersion}>{
   authorizeResourceActor(actor)
   if(!resourceId(knowledgeId)||!/^[a-f0-9]{64}$/.test(contentHash))throw bad()
   const archived=await this.archived(client,actor.ownerId,knowledgeId)
   if(archived){
-   if(actor.kind!=='agent')throw new WorkError('teloa/not-found','该知识历史已在重新导入包时清空。')
+   if(actor.kind!=='agent')throw new WorkError('teloa/not-found','该知识已归档，请从员工知识的导入前历史查看。')
    await assertFixedRunKnowledgeReadInTransaction(client,fixed?.capability,actor.ownerId,fixed?.resourceId,'knowledge_'+knowledgeId.toLowerCase(),contentHash)
   }
   const item=await this.item(client,actor,knowledgeId,false,archived)

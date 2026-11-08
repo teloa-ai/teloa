@@ -1,10 +1,11 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,isRecord,isWorkResource,isEmployeeKnowledgeContent,isEmployeeKnowledgeRevision,resourceId,resourceVersion,roleDefinition,type EmployeeKnowledgeContent,type EmployeeKnowledgeDocument,type EmployeeKnowledgeRevision,type EmployeeKnowledgeVersion,type EmployeeKnowledgeImportResetPreview,type PasteKnowledge,type WorkResource} from '@teloa/contract'
+import {WorkError,isRecord,isWorkResource,isEmployeeKnowledgeContent,isEmployeeKnowledgeRevision,isEmployeeKnowledgeArchiveContent,isEmployeeKnowledgeArchiveVersion,isEmployeeKnowledgeHistory,isEmployeeKnowledgeHistoryCursor,resourceId,resourceVersion,roleDefinition,type EmployeeKnowledgeContent,type EmployeeKnowledgeDocument,type EmployeeKnowledgeRevision,type EmployeeKnowledgeVersion,type EmployeeKnowledgeHistory,type EmployeeKnowledgeArchiveContent,type EmployeeKnowledgeImportResetPreview,type PasteKnowledge,type WorkResource} from '@teloa/contract'
 import {MarkdownKnowledgeService,normalizePasteMarkdown} from './markdown-knowledge.ts'
 import {markdownKnowledgeReferenceId} from './markdown-knowledge-catalog.ts'
 import {authorizeResourceActor,ResourceService,type ResourceActor} from './resources.ts'
 import {retrievalChunker} from './retrieval-chunker.ts'
+import {createArchivedKnowledgeRead} from './archived-knowledge-read.ts'
 
 const bad=()=>new WorkError('teloa/invalid-input','员工知识请求格式不正确或包含未知字段。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','员工知识绑定或版本记录损坏。')
@@ -40,6 +41,7 @@ export async function initializeEmployeeKnowledge(pool:Pool):Promise<void>{await
   reset_id uuid not null,reset_digest text not null check(reset_digest ~ '^[a-f0-9]{64}$'),binding jsonb not null,versions jsonb not null,created_at timestamptz not null,
   primary key(owner_id,knowledge_id),check(jsonb_typeof(binding)='object'),check(jsonb_typeof(versions)='array')
  );
+ create index if not exists teloa_employee_knowledge_archives_target_history on teloa_employee_knowledge_archives(owner_id,role_id,origin_resource_id,created_at desc,knowledge_id desc);
  create table if not exists teloa_employee_knowledge_baselines(
   owner_id text not null,role_id uuid not null,origin_resource_id uuid not null references teloa_resources(id),current_resource_id uuid not null references teloa_resources(id),
   origin_document_id text not null,updated_at timestamptz not null,primary key(owner_id,role_id,origin_resource_id)
@@ -249,7 +251,7 @@ export class EmployeeKnowledgeService{
   if(!isEmployeeKnowledgeRevision(value))throw corrupt()
   const document=value.document
   if(value.requestId!==expected.requestId||document.roleId!==expected.roleId||document.resourceId!==expected.resourceId||document.resource.ownerId!==expected.ownerId||document.resource.scopeIds.some(scope=>!expected.scopeIds.includes(scope))||hash(document.markdown)!==document.contentHash)throw corrupt()
-  if((await client.query('select 1 from teloa_employee_knowledge_archives where owner_id=$1 and knowledge_id=$2',[value.document.resource.ownerId,value.document.knowledgeId])).rowCount)throw new WorkError('teloa/not-found','该知识历史已在重新导入包时清空。')
+  if((await client.query('select 1 from teloa_employee_knowledge_archives where owner_id=$1 and knowledge_id=$2',[value.document.resource.ownerId,value.document.knowledgeId])).rowCount)throw new WorkError('teloa/not-found','该编辑已归档，请从员工知识的导入前历史查看；旧请求不能重放到当前版本。')
   const fixed=(await client.query(`select r.status from teloa_employee_knowledge_versions v join teloa_employee_knowledge_bindings b on b.owner_id=v.owner_id and b.role_id=v.role_id and b.origin_document_id=v.origin_document_id join teloa_resources r on r.owner_id=v.owner_id and r.id=v.resource_id where v.owner_id=$1 and v.role_id=$2 and b.origin_resource_id=$3 and b.knowledge_id=$4 and v.body_version=$5 and v.resource_id=$6 and v.content_hash=$7 and v.bytes=$8`,[expected.ownerId,expected.roleId,expected.resourceId,document.knowledgeId,document.bodyVersion,document.resource.id,document.contentHash,document.bytes])).rows[0]
   if(!fixed)throw corrupt()
   if(fixed.status!=='active')throw new WorkError('teloa/resource-withdrawn','该知识固定版本已撤回。')
@@ -318,6 +320,68 @@ export class EmployeeKnowledgeService{
    return rows.map(row=>({version:row.body_version,contentHash:row.content_hash,bytes:row.bytes,createdAt:row.created_at.toISOString(),resourceId:row.resource_id}))
   })
  }
+ private async historyTarget(client:PoolClient,actor:ResourceActor,row:{roleId:string;resourceId:string}):Promise<void>{
+  authorizeResourceActor(actor,actor.ownerId,[],true)
+  await this.role(client,actor,row.roleId,row.resourceId)
+  const effective=await mapping(client,actor.ownerId,row.roleId,[row.resourceId],false,true)
+  if(effective.length!==1)throw new WorkError('teloa/not-found','该知识已从当前包中移除。')
+  for(const id of new Set([row.resourceId,effective[0]!]))await this.resources.readFixedMetadataInTransaction(client,actor,id)
+ }
+ /** 历史摘要分页，不读取正文；不同导入批次使用独立 archiveId。 */
+ async history(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeHistory>{
+  const row=target(input,['cursor','limit']),limit=row.limit===undefined?20:row.limit
+  if(!Number.isSafeInteger(limit)||Number(limit)<1||Number(limit)>50||row.cursor!==undefined&&!isEmployeeKnowledgeHistoryCursor(row.cursor))throw bad()
+  return this.tx(async client=>{
+   await this.historyTarget(client,actor,row)
+   const cursor=typeof row.cursor==='string'?row.cursor.split(':'):undefined
+   const anchor=cursor?(await client.query(`select created_at from teloa_employee_knowledge_archives a where owner_id=$1 and role_id=$2 and origin_resource_id=$3 and knowledge_id=$4 and exists(select 1 from jsonb_array_elements(a.versions) v where v->>'body_version'=$5)`,[actor.ownerId,row.roleId,row.resourceId,cursor[0],cursor[1]])).rows[0]:undefined
+   if(cursor&&!anchor)throw bad()
+   const rows=(await client.query(`select a.knowledge_id,a.created_at as archived_at,a.origin_document_id,v as version
+    from teloa_employee_knowledge_archives a cross join lateral jsonb_array_elements(a.versions) v
+    join teloa_knowledge_items i on i.owner_id=a.owner_id and i.id=a.knowledge_id
+    join teloa_resources r on r.owner_id=a.owner_id and r.id=(v->>'resource_id')::uuid
+    where a.owner_id=$1 and a.role_id=$2 and a.origin_resource_id=$3 and i.scope_ids <@ $4::jsonb and r.spec->'scopeIds' <@ $4::jsonb and r.status='active'
+    and not exists(select 1 from teloa_employee_knowledge_source_retirements d where d.owner_id=r.owner_id and d.source_id=r.spec->>'sourceId' and d.source_version=r.spec->>'sourceVersion')
+    and ($5::timestamptz is null or (a.created_at,a.knowledge_id,(v->>'body_version')::integer)<($5::timestamptz,$6::uuid,$7::integer))
+    order by a.created_at desc,a.knowledge_id desc,(v->>'body_version')::integer desc limit $8`,[actor.ownerId,row.roleId,row.resourceId,JSON.stringify(actor.scopeIds),anchor?.created_at??null,cursor?.[0]??null,cursor?Number(cursor[1]):null,Number(limit)+1])).rows
+   const versions=rows.slice(0,Number(limit)).map(value=>{
+    const v=value.version
+    if(!isRecord(v)||v.owner_id!==actor.ownerId||v.role_id!==row.roleId||v.origin_document_id!==value.origin_document_id)throw corrupt()
+    const version={archiveId:value.knowledge_id,archivedAt:value.archived_at.toISOString(),version:v.body_version,contentHash:v.content_hash,bytes:v.bytes,createdAt:v.created_at,resourceId:v.resource_id}
+    if(!isEmployeeKnowledgeArchiveVersion(version))throw corrupt();return version
+   })
+   const last=versions.at(-1),result={roleId:row.roleId,resourceId:row.resourceId,versions,nextCursor:rows.length>Number(limit)&&last?last.archiveId+':'+last.version:null}
+   if(!isEmployeeKnowledgeHistory(result))throw corrupt();return result
+  })
+ }
+ private async archiveReference(client:PoolClient,actor:ResourceActor,row:{roleId:string;resourceId:string;archiveId:string;version:number}){
+  await this.historyTarget(client,actor,row)
+  const archive=(await client.query('select a.*,i.scope_ids from teloa_employee_knowledge_archives a join teloa_knowledge_items i on i.owner_id=a.owner_id and i.id=a.knowledge_id where a.owner_id=$1 and a.role_id=$2 and a.origin_resource_id=$3 and a.knowledge_id=$4',[actor.ownerId,row.roleId,row.resourceId,row.archiveId])).rows[0]
+  if(!archive)throw new WorkError('teloa/not-found','该员工的导入前历史不存在。')
+  if(!Array.isArray(archive.scope_ids)||archive.scope_ids.some((scope:unknown)=>typeof scope!=='string'))throw corrupt()
+  authorizeResourceActor(actor,actor.ownerId,archive.scope_ids)
+  const binding=archive.binding as Binding
+  if(!isRecord(binding)||binding.owner_id!==actor.ownerId||binding.role_id!==row.roleId||binding.origin_resource_id!==row.resourceId||binding.knowledge_id!==row.archiveId||binding.origin_document_id!==archive.origin_document_id||!Array.isArray(archive.versions))throw corrupt()
+  const matches=archive.versions.filter((v:unknown)=>isRecord(v)&&v.body_version===row.version)
+  if(!matches.length)throw new WorkError('teloa/not-found','导入前历史版本不存在。')
+  if(matches.length!==1)throw corrupt()
+  const v=matches[0],version={archiveId:row.archiveId,archivedAt:archive.created_at.toISOString(),version:v.body_version,contentHash:v.content_hash,bytes:v.bytes,createdAt:v.created_at,resourceId:v.resource_id}
+  if(!isEmployeeKnowledgeArchiveVersion(version)||v.owner_id!==actor.ownerId||v.role_id!==row.roleId||v.origin_document_id!==binding.origin_document_id)throw corrupt()
+  const resource=await this.resources.readFixedMetadataInTransaction(client,actor,version.resourceId)
+  if((await client.query('select 1 from teloa_employee_knowledge_source_retirements where owner_id=$1 and source_id=$2 and source_version=$3',[actor.ownerId,resource.sourceId,resource.sourceVersion])).rowCount)throw new WorkError('teloa/resource-withdrawn','历史资料来源已撤回。')
+  if(resource.sourceVersion!==version.contentHash||!isRecord(binding.origin)||binding.origin.resourceId!==row.resourceId||!(resource.sourceId===markdownKnowledgeReferenceId(row.archiveId)||row.version===1&&resource.sourceId===binding.origin.sourceId&&resource.sourceVersion===binding.origin.sourceVersion))throw corrupt()
+  return {binding,version,resource}
+ }
+ async readArchive(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeArchiveContent>{
+  const row=target(input,['archiveId','version']);if(!resourceId(row.archiveId)||!resourceVersion(row.version))throw bad()
+  const fixed={roleId:row.roleId,resourceId:row.resourceId,archiveId:row.archiveId.toLowerCase(),version:row.version}
+  return this.tx(async client=>{
+   const {binding,version,resource}=await this.archiveReference(client,actor,fixed)
+   const body=await this.knowledge.readArchivedVersionInTransaction(client,actor,createArchivedKnowledgeRead({ownerId:actor.ownerId,knowledgeId:fixed.archiveId,version:fixed.version,contentHash:version.contentHash,bytes:version.bytes}))
+   const result:EmployeeKnowledgeArchiveContent={archiveId:fixed.archiveId,archivedAt:version.archivedAt,document:{roleId:row.roleId,resourceId:row.resourceId,documentId:binding.origin_document_id,knowledgeId:fixed.archiveId,title:resource.title,bodyVersion:fixed.version,contentHash:version.contentHash,bytes:version.bytes,resource,origin:binding.origin,editing:'employee-copy',indexState:'not-enrolled',markdown:body.markdown}}
+   if(!isEmployeeKnowledgeArchiveContent(result))throw corrupt();return result
+  })
+ }
  async status(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeRevision|null>{
   authorizeResourceActor(actor);const row=exact(input,['requestId']);if(!resourceId(row.requestId))throw bad()
   return this.tx(async client=>{const prior=(await client.query('select * from teloa_employee_knowledge_operations where owner_id=$1 and request_id=$2',[actor.ownerId,row.requestId])).rows[0];if(!prior)return null
@@ -328,16 +392,18 @@ export class EmployeeKnowledgeService{
  private async mutate(actor:ResourceActor,input:unknown,operation:'revise'|'restore',beforeCommit?:()=>Promise<void>):Promise<EmployeeKnowledgeRevision>{
   authorizeResourceActor(actor,actor.ownerId,[],true)
   await beforeCommit?.()
-  const row=target(input,['requestId','expectedBodyVersion','expectedContentHash',operation==='revise'?'markdown':'restoreVersion'])
+  const row=target(input,['requestId','expectedBodyVersion','expectedContentHash',...(operation==='revise'?['markdown']:['restoreVersion','archiveId'])])
   if(!resourceId(row.requestId)||!resourceVersion(row.expectedBodyVersion)||!digest(row.expectedContentHash)||(operation==='restore'&&!resourceVersion(row.restoreVersion)))throw bad()
+  if(row.archiveId!==undefined){if(!resourceId(row.archiveId))throw bad();row.archiveId=row.archiveId.toLowerCase()}
   const markdown=operation==='revise'?normalizePasteMarkdown(row.markdown):undefined
-  const requestId=row.requestId.toLowerCase(),spec={operation,roleId:row.roleId,resourceId:row.resourceId,expectedBodyVersion:row.expectedBodyVersion,expectedContentHash:row.expectedContentHash,...(operation==='revise'?{contentHash:hash(markdown!)}:{restoreVersion:row.restoreVersion})}
+  const requestId=row.requestId.toLowerCase(),spec={operation,roleId:row.roleId,resourceId:row.resourceId,expectedBodyVersion:row.expectedBodyVersion,expectedContentHash:row.expectedContentHash,...(operation==='revise'?{contentHash:hash(markdown!)}:{restoreVersion:row.restoreVersion,...(row.archiveId?{archiveId:row.archiveId}:{})})}
   const replay=()=>this.tx(async client=>{const prior=(await client.query('select result,request_spec=$3::jsonb as same_request from teloa_employee_knowledge_operations where owner_id=$1 and request_id=$2',[actor.ownerId,requestId,JSON.stringify(spec)])).rows[0];if(!prior)return null;if(!prior.same_request)throw new WorkError('teloa/conflict','同一请求 ID 不能保存另一份员工知识修改。');await this.current(client,actor,row.roleId,row.resourceId);const receipt=await this.assertReceiptCurrent(client,prior.result,{...actor,requestId,roleId:row.roleId,resourceId:row.resourceId});await beforeCommit?.();return receipt})
   const prior=await replay()
   if(prior)return prior
   const current=await this.read(actor,{roleId:row.roleId,resourceId:row.resourceId})
   if(current.bodyVersion!==row.expectedBodyVersion||current.contentHash!==row.expectedContentHash){const concurrent=await replay();if(concurrent)return concurrent;throw conflict()}
-  const nextMarkdown=operation==='revise'?markdown!:(await this.read(actor,{roleId:row.roleId,resourceId:row.resourceId,version:row.restoreVersion})).markdown
+  const archive=row.archiveId?{roleId:row.roleId,resourceId:row.resourceId,archiveId:row.archiveId as string,version:row.restoreVersion as number}:undefined
+  const nextMarkdown=operation==='revise'?markdown!:archive?(await this.readArchive(actor,archive)).document.markdown:(await this.read(actor,{roleId:row.roleId,resourceId:row.resourceId,version:row.restoreVersion})).markdown
   const publish=async(client:PoolClient,saved:PasteKnowledge):Promise<EmployeeKnowledgeRevision>=>{
    await this.role(client,actor,row.roleId,row.resourceId,true)
    await assertImportReady(client,actor.ownerId,row.roleId,[row.resourceId])
@@ -351,6 +417,8 @@ export class EmployeeKnowledgeService{
    const origin=await this.resources.readFixedInTransaction(client,actor,baseline?.current_resource_id??row.resourceId)
    if(origin.resource.sourceId!==current.origin.sourceId||origin.resource.sourceVersion!==current.origin.sourceVersion)throw conflict()
    if(binding)await resolveEmployeeKnowledgeReferences(client,actor.ownerId,row.roleId,[row.resourceId])
+   // 恢复只复制固定正文。提交前重新检查来源撤回，不能恢复旧授权或旧绑定。
+   if(archive){const source=await this.archiveReference(client,actor,archive);if(source.version.contentHash!==hash(nextMarkdown))throw corrupt()}
    const resource=await this.resources.publishEmployeeKnowledgeInTransaction(client,actor,{title:saved.item.title,sourceId:markdownKnowledgeReferenceId(saved.item.id),sourceVersion:saved.version.contentHash,scopeIds:saved.item.scopeIds}),now=this.identity.now()
    if(!binding){
     await client.query('insert into teloa_employee_knowledge_bindings(owner_id,role_id,origin_resource_id,origin_document_id,knowledge_id,head_resource_id,origin,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8,$8)',[actor.ownerId,row.roleId,row.resourceId,current.documentId,saved.item.id,resource.id,JSON.stringify(current.origin),now])

@@ -394,7 +394,7 @@ export class IndustryLoadService{
  }
  private async resetKnowledgeForImport(db:PoolClient,ownerId:string,load:IndustryLoadRecord,candidate:{id:string;hash:string},expectedDigest:string|undefined,resetId:string,now:string):Promise<void>{
   const current=await this.knowledgeResetPlan(db,ownerId,load,candidate)
-  if(expectedDigest===undefined){if(current.plan.documents.length)throw new WorkError('teloa/conflict','本包知识有本地修改；请确认以导入内容覆盖，并清空本包知识编辑历史。',{reason:'employee-knowledge-reset-required',knowledgeReset:current.plan});return}
+  if(expectedDigest===undefined){if(current.plan.documents.length)throw new WorkError('teloa/conflict','本包知识有本地修改；请确认以导入内容覆盖，原版本将保留在员工知识的导入前历史中。',{reason:'employee-knowledge-reset-required',knowledgeReset:current.plan});return}
   if(current.plan.digest!==expectedDigest)throw new WorkError('teloa/version-conflict','包内容、资源映射或本地知识已变化，请重新预览覆盖范围。',{reason:'employee-knowledge-reset-required',knowledgeReset:current.plan})
   try{await confirmEmployeeKnowledgeImportResetInTransaction(db,ownerId,{...current.target,expectedDigest:current.rawDigest,resetId,now})}catch(error){
    if(!(error instanceof WorkError)||error.code!=='teloa/version-conflict')throw error
