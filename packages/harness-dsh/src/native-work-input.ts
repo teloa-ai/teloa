@@ -135,6 +135,7 @@ export function createNativeWorkInput(ctx:Context,access:WorkAccess=workAccess,c
   withAuxiliaryModel:causality.withAuxiliaryModel,
   hasAuxiliaryModelAdmission:causality.hasAuxiliaryModelAdmission,
   modelPosition:causality.modelPosition,
+  cancelModel:causality.cancelModel,
   harnessDirective:causality.harnessDirective,
   readReviewState:causality.readReviewState,
   hasPendingJobCompletion:causality.hasPendingJobCompletion,

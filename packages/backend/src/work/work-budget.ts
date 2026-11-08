@@ -186,6 +186,24 @@ export class WorkBudgetService{
   const epoch=this.epoch(owner,r.budgetAccountId),ownerEpoch=this.epoch(owner,'owner'),reservationEpoch=state.epoch
   return Object.freeze({assertCurrent:()=>{const current=states.get(key);if(this.epoch(owner,r.budgetAccountId)!==epoch||this.epoch(owner,'owner')!==ownerEpoch||!current||current.epoch!==reservationEpoch||!['reserved','unknown'].includes(current.state))throw exhausted()}})
  }
+ /** 只读真实模型预留的原批次，供在途调用持续核验；不从会话或客户端自报推断额度。 */
+ async modelElapsedLimit(owner:string,input:{reservationId:string}):Promise<{remainingMs:number;maxConcurrent:number}|null>{
+  const a=taskInput(input,['reservationId']);if(!identity(owner)||!uuid(a.reservationId))throw invalid()
+  const db=await this.pool.connect()
+  try{
+   await db.query('begin')
+   const original=(await db.query('select budget_account_id from teloa_work_budget_reservations where owner_id=$1 and id=$2',[owner,a.reservationId])).rows[0]
+   if(!original)throw denied()
+   await this.lock(db,owner,original.budget_account_id)
+   const row=(await db.query('select * from teloa_work_budget_reservations where owner_id=$1 and id=$2',[owner,a.reservationId])).rows[0]
+   if(!row)throw denied()
+   const held=reservation(row)
+   if(held.budgetAccountId!==original.budget_account_id||held.reservedTokens<1||!['reserved','unknown'].includes(held.state)||row.elapsed_ended_at!==null||row.elapsed_terminal!==null)throw denied()
+   const scope=await readCatchupBudget(db,owner,held.budgetAccountId,row.round_control_id??undefined)
+   await db.query('commit')
+   return scope?{remainingMs:Math.max(0,scope.limits.maxElapsedMs-scope.elapsed),maxConcurrent:scope.limits.maxConcurrent}:null
+  }catch(error){await db.query('rollback');throw error}finally{db.release()}
+ }
  async read(owner:string,input:unknown){const a=taskInput(input,['budgetAccountId']);if(!uuid(a.budgetAccountId))throw invalid();const db=await this.pool.connect();try{await db.query('begin');const {row,policy}=await this.lock(db,owner,a.budgetAccountId),s=await this.stats(db,owner,a.budgetAccountId);await db.query('commit');return {budgetAccountId:a.budgetAccountId,version:row.version,policy,usedTokens:s.tokens,usedRounds:s.rounds,concurrent:s.concurrent,usedElapsedMs:s.elapsed,moneyMinorUnits:null}}catch(e){await db.query('rollback');throw e}finally{db.release()}}
  async markDispatched(owner:string,input:unknown){
   const a=taskInput(input,['reservationId','hostGeneration']);if(!uuid(a.reservationId)||a.hostGeneration!==undefined&&(!integer(a.hostGeneration)||a.hostGeneration<1))throw invalid()

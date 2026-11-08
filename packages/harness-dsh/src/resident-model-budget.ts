@@ -10,10 +10,11 @@ import type {createNativeWorkInput} from './native-work-input.ts'
 import {readSessionEvents} from './session-events.ts'
 import {acceptedInboxErrorEvidence} from './task-run-inbox-error.ts'
 import {observeTaskRunTimeline} from './task-run-observation.ts'
+import {modelElapsedLimit} from './model-elapsed-limit.ts'
 
 type Position={sessionId:string;turn:number;step:number;reviewCallId?:string}
 export type ResidentRoutingBudget={budgetAccountId:string|null;roundControlId?:string;controlGeneration:number;operationId:string;lease:WorkAccessLease}
-type Options={owner:string;pool:TaskRunService['pool'];identity:{id:()=>string;now:()=>string};runs:()=>Promise<TaskRunService>;controls:WorkControlService;budgets:WorkBudgetService;resolveRun:(sessionId:string)=>Promise<TaskRun|null>;resolveRouting?:(sessionId:string)=>Promise<ResidentRoutingBudget|null>;nativeInput:Pick<ReturnType<typeof createNativeWorkInput>,'modelPosition'>&Partial<Pick<ReturnType<typeof createNativeWorkInput>,'hasAuxiliaryModelAdmission'>>;report:(code:string)=>void}
+type Options={owner:string;pool:TaskRunService['pool'];identity:{id:()=>string;now:()=>string};runs:()=>Promise<TaskRunService>;controls:WorkControlService;budgets:WorkBudgetService;resolveRun:(sessionId:string)=>Promise<TaskRun|null>;resolveRouting?:(sessionId:string)=>Promise<ResidentRoutingBudget|null>;nativeInput:Pick<ReturnType<typeof createNativeWorkInput>,'modelPosition'|'cancelModel'>&Partial<Pick<ReturnType<typeof createNativeWorkInput>,'hasAuxiliaryModelAdmission'>>;report:(code:string)=>void}
 type Attempt={run:TaskRun;tokens:number;role:WorkAccessLease}
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex')
 const unavailable=()=>new WorkError('teloa/unavailable','当前模型请求没有完整的受控工作准入。')
@@ -21,8 +22,10 @@ const count=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>=0
 /** 额度拒绝改为原生可保留的失败 code，会话 turn/end 留下原因与范围供界面说明；其余错误原样上抛。 */
 async function reserveOrExplain<T>(reserve:()=>Promise<T>):Promise<T>{
  try{return await reserve()}
- catch(error){if(error instanceof WorkError&&error.code==='teloa/budget-exhausted')throw new LlmError(error.message,workBudgetExhaustedCode(error.details),{cause:error});throw error}
+ catch(error){throw explainBudget(error)}
 }
+function explainBudget(error:unknown){return error instanceof WorkError&&error.code==='teloa/budget-exhausted'?new LlmError(error.message,workBudgetExhaustedCode(error.details),{cause:error}):error}
+const elapsedCancelReason=(error:unknown)=>error instanceof WorkError&&error.code==='teloa/budget-exhausted'?'本次补跑已达到累计模型耗时上限。':'暂时无法核验补跑的剩余耗时，已停止本次请求。'
 
 /** 只读同一原生 Run 的持久结束锚点；修复器回填的 turn/end 时间不能替代其正式封口时刻。 */
 export function runBudgetTerminal(run:TaskRun,snapshot:{sessionId:string;events:readonly SessionEvent[];inheritedEventCount:number}):RunBudgetTerminal|null{
@@ -140,16 +143,19 @@ export function installResidentModelBudget(ctx:Context,options:Options):()=>void
    const reservation=await reserveOrExplain(()=>routing.budgetAccountId===null?budgets.reserveOwnerRouting(owner,{modelRequestId,tokens}):budgets.reserve(owner,{budgetAccountId:routing.budgetAccountId,...(routing.roundControlId?{roundControlId:routing.roundControlId}:{}),controlGeneration:routing.controlGeneration,modelRequestId,kind:'routing',tokens,rounds:0}))
    const lease=combineWorkAccessLeases([routing.lease,budgets.lease(owner,reservation)])
    let dispatched=false,usage:number|null=null,finish:ModelFinish|undefined,streamActivitySeen=false
+   let elapsed:Awaited<ReturnType<typeof modelElapsedLimit>>|undefined
    try{
+    elapsed=await modelElapsedLimit({owner,reservationId:reservation.id,budgets,...request.signal?{signal:request.signal}:{},cancel:error=>{nativeInput.cancelModel(request,elapsedCancelReason(error))}})
     request.signal?.throwIfAborted();lease.assertCurrent();await budgets.markDispatched(owner,{reservationId:reservation.id,...controls.ports.hostGeneration?{hostGeneration:controls.ports.hostGeneration()!}:{}});dispatched=true
     request.signal?.throwIfAborted();lease.assertCurrent()
-    for await(const chunk of next()){
+    for await(const chunk of elapsed.stream(next())){
      if(chunk.type==='finish')finish=chunk.reason;else streamActivitySeen=true
      if(chunk.type==='usage'){const current=usedTokens(chunk.usage);usage=current===null?null:Math.max(usage??0,current)}
      request.signal?.throwIfAborted();lease.assertCurrent();yield chunk
     }
-   }finally{
-    if(dispatched)await budgets.settle(owner,{reservationId:reservation.id,modelRequestId,provider:request.provider,providerRequestId:null,tokens:unsentCredentialFailure(finish,streamActivitySeen,request.signal)?0:usage,moneyMinorUnits:null,currency:null,receiptId:'routing-attempt:'+digest(modelRequestId)})
+   }catch(error){throw explainBudget(error)}finally{
+    elapsed?.close()
+    if(dispatched)await budgets.settle(owner,{reservationId:reservation.id,modelRequestId,provider:request.provider,providerRequestId:null,tokens:unsentCredentialFailure(finish,streamActivitySeen,request.signal)?0:elapsed?.signal.aborted?null:usage,moneyMinorUnits:null,currency:null,receiptId:'routing-attempt:'+digest(modelRequestId)})
     else await budgets.releaseUnaccepted(owner,{reservationId:reservation.id})
    }
    return
@@ -160,7 +166,8 @@ export function installResidentModelBudget(ctx:Context,options:Options):()=>void
   request.signal?.throwIfAborted();role.assertCurrent();controlled.lease.assertCurrent()
   if(pending.has(operationId))throw new WorkError('teloa/execution-pending','原模型请求仍在受理，不重复派发。')
   pending.set(operationId,{run,tokens,role})
-  let claim:Awaited<ReturnType<WorkRetryService['claim']>>|undefined,reservationId:string|undefined,usage:number|null=null,finished=false,outputSeen=false,failure:LlmFailure|undefined,dispatched=false,finish:ModelFinish|undefined,streamActivitySeen=false
+  let claim:Awaited<ReturnType<WorkRetryService['claim']>>|undefined,reservationId:string|undefined,usage:number|null=null,finished=false,streamCompleted=false,outputSeen=false,failure:LlmFailure|undefined,dispatched=false,finish:ModelFinish|undefined,streamActivitySeen=false
+  let elapsed:Awaited<ReturnType<typeof modelElapsedLimit>>|undefined
   try{
    await retries.register(owner,{runId:run.id,operationId})
    claim=await reserveOrExplain(()=>retries.claim(owner,{operationId,requestId:randomUUID(),expectedGeneration:controlled.control.generation}))
@@ -168,26 +175,29 @@ export function installResidentModelBudget(ctx:Context,options:Options):()=>void
    const reserve={budgetAccountId:run.lineage.budgetAccountId,roundControlId:run.lineage.roundControlId,controlGeneration:controlled.control.generation,modelRequestId:claim.modelRequestId,kind:'retry' as const,tokens,rounds:0}
    const reservation=await reserveOrExplain(()=>budgets.reserve(owner,reserve))
    reservationId=reservation.id
+   elapsed=await modelElapsedLimit({owner,reservationId,budgets,...request.signal?{signal:request.signal}:{},cancel:error=>{nativeInput.cancelModel(request,elapsedCancelReason(error))}})
    request.signal?.throwIfAborted();claim.lease.assertCurrent();controlled.lease.assertCurrent()
    await budgets.markDispatched(owner,{reservationId,...controls.ports.hostGeneration?{hostGeneration:controls.ports.hostGeneration()!}:{}});dispatched=true
    request.signal?.throwIfAborted();claim.lease.assertCurrent();controlled.lease.assertCurrent()
-   for await(const chunk of next()){
+   for await(const chunk of elapsed.stream(next())){
     if(chunk.type!=='finish')streamActivitySeen=true
     if(chunk.type==='usage'){const current=usedTokens(chunk.usage);usage=current===null?null:Math.max(usage??0,current)}
     if(chunk.type==='finish'){finish=chunk.reason;finished=true;if(chunk.reason.kind==='error'||chunk.reason.kind==='aborted')failure=chunk.reason.failure}
     if(chunk.type==='text-delta'||chunk.type==='reasoning-delta'||chunk.type==='tool-call-delta')outputSeen=true
     request.signal?.throwIfAborted();claim.lease.assertCurrent();controlled.lease.assertCurrent();yield chunk
    }
-  }finally{
+   streamCompleted=true
+  }catch(error){throw explainBudget(error)}finally{
+   elapsed?.close()
    pending.delete(operationId)
    if(claim?.dispatch){
     const receiptId='model-attempt:'+digest([operationId,claim.attempt])
     const unsent=unsentCredentialFailure(finish,streamActivitySeen,request.signal)
     if(reservationId){
-     if(dispatched)await budgets.settle(owner,{reservationId,modelRequestId:claim.modelRequestId,provider:request.provider,providerRequestId:null,tokens:unsent?0:usage,moneyMinorUnits:null,currency:null,receiptId})
+     if(dispatched)await budgets.settle(owner,{reservationId,modelRequestId:claim.modelRequestId,provider:request.provider,providerRequestId:null,tokens:unsent?0:elapsed?.signal.aborted?null:usage,moneyMinorUnits:null,currency:null,receiptId})
      else await budgets.releaseUnaccepted(owner,{reservationId})
     }
-    const outcome=unsent?'authentication':finished&&!failure?'success':failureOutcome(failure,outputSeen)
+    const outcome=unsent?'authentication':streamCompleted&&finished&&!failure?'success':failureOutcome(failure,outputSeen)
     await retries.record(owner,{operationId,attempt:claim.attempt,receiptId,outcome,reason:outcome==='success'?'模型本次请求已完成':outcome==='transient'?'提供方暂时拒绝请求，按有限次数稍后重试':outcome==='authentication'?'模型认证需要本人处理':outcome==='permission'?'模型权限需要本人处理':outcome==='conflict'?'模型请求冲突，需要核对原请求':'原模型请求结果未知，保留现场等待核对'})
     if(outcome!=='success')options.report('resident-model/'+outcome)
    }

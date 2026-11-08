@@ -717,6 +717,13 @@ export function createNativeWorkCausality(ctx:Context,publishContinuation:Publis
    if(!model.active)throw denied();assertModel(model)
    return Object.freeze({sessionId:model.turn.agent.id,turn:model.turn.number,step:model.step?.number??0,...(model.reviewCallId?{reviewCallId:model.reviewCallId}:{})})
   },
+  /** 只取消仍活动的精确请求所属轮次；迟到的耗时检查不能中止下一轮人工输入。 */
+  cancelModel(options:GenerateOptions,reason:string):boolean{
+   const model=models.get(options)
+   if(!model?.active||closed||ctx.agents.get(model.turn.agent.id)!==model.turn.agent||model.turn.agent.session!==model.turn.session||sessions().get(model.turn.agent.id)!==model.turn.session||turns.get(model.turn.agent)!==model.turn||model.turn.step!==model.step||model.turn.signal.aborted||model.requestSignal?.aborted||options.signal!==(model.requestSignal??model.turn.signal))return false
+   if(typeof reason!=='string'||!reason.trim()||reason.length>256)throw denied()
+   model.turn.agent.cancel({kind:'hook',reason},{keepInbox:true});return true
+  },
   /** 仅给宿主预算中间层识别已经持独立预算的精确辅助 request；不会返回或创建证明。 */
   hasAuxiliaryModelAdmission(options:Readonly<GenerateOptions>):boolean{const proof=auxiliaryModels.get(options);if(!proof)return false;proof.assertCurrent();return true},
   /** 无工具辅助调用只接受宿主真实持久来源与一次性精确 request；不伪造 Loop 位置。 */

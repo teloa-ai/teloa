@@ -27,12 +27,12 @@ export async function readCatchupBudget(db:PoolClient,owner:string,account:strin
   join teloa_plan_task_links p on p.owner_id=c.owner_id and p.claim_id=c.claim_id
   join teloa_task_work_lineage l on l.owner_id=p.owner_id and l.task_id=p.task_id and l.root_task_id=l.task_id
   where c.owner_id=$1 and c.batch_id=$2
- ), usage as (
+ ), measured as materialized (select clock_timestamp() as at), usage as (
   select coalesce(sum(case when r.state='settled' then r.actual_tokens else r.reserved_tokens end),0) as tokens,
    coalesce(sum(r.reserved_rounds),0) as rounds,
    count(*) filter(where r.reserved_tokens>0 and (r.state='reserved' or r.state='unknown' and r.elapsed_terminal is null)) as concurrent,
-   coalesce(sum(greatest(0,extract(epoch from(least(coalesce(r.elapsed_ended_at,r.settled_at,now()),now())-r.created_at))*1000)) filter(where r.reserved_tokens>0),0) as elapsed
-  from teloa_work_budget_reservations r join roots x on x.round_control_id=r.round_control_id where r.owner_id=$1 and r.state<>'released'
+   coalesce(sum(greatest(0,extract(epoch from(least(coalesce(r.elapsed_ended_at,r.settled_at,measured.at),measured.at)-r.created_at))*1000)) filter(where r.reserved_tokens>0),0) as elapsed
+  from teloa_work_budget_reservations r join roots x on x.round_control_id=r.round_control_id cross join measured where r.owner_id=$1 and r.state<>'released'
  ) select usage.*,
   (select count(*) from teloa_task_runs r join teloa_task_work_lineage l on l.owner_id=r.owner_id and l.task_id=r.task_id join roots x on x.root_task_id=l.root_task_id where r.owner_id=$1 and r.state not in ('ended','withdrawn','configuration_failed','submission_unknown')) as active_runs,
   exists(select 1 from teloa_plan_task_links mine join teloa_plan_occurrences current on current.owner_id=mine.owner_id and current.id=mine.claim_id
