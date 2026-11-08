@@ -1,10 +1,12 @@
 import {previewEmployeeKnowledgeImportResetInTransaction,confirmEmployeeKnowledgeImportResetInTransaction,stageEmployeeKnowledgeImportBaselinesInTransaction,cancelEmployeeKnowledgeImportBaselinesInTransaction,retireEmployeeKnowledgeImportDocumentsInTransaction} from '../capabilities/employee-knowledge.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {industrySkillNameDigest} from './industry-skill-name.ts'
+import {preparedIndustryKnowledgeResource} from './industry-knowledge-dependencies.ts'
+import {industryKnowledgeDigests} from './industry-knowledge.ts'
 import {BusinessConfigurationStore} from './business-configuration-store.ts'
 import type {Pool,PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
-import {WorkError,isRecord,industryResourceModelDependencies,type IndustryModelDependency,compareIndustryUpdateCore,industryUpdateCanonical,industryUpdateChoiceProblem,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,type IndustrySkillUpgradeSnapshot,type IndustryUpdateChoices} from '@teloa/contract'
+import {WorkError,isRecord,isResourceSpec,industryResourceModelDependencies,type IndustryModelDependency,compareIndustryUpdateCore,industryUpdateCanonical,industryUpdateChoiceProblem,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,type IndustrySkillUpgradeSnapshot,type IndustryUpdateChoices} from '@teloa/contract'
 import {previewIndustrySkillUpgrade,carryIndustrySkillUpgrade,industrySkillUpgradeSnapshotDigest} from './industry-skill-upgrade.ts'
 import {detachIndustryInstanceByItem} from './industry-instance-kit.ts'
 import {initializeBusinessSpaces} from './business-spaces.ts'
@@ -402,37 +404,78 @@ export class IndustryLoadService{
   for(const item of snapshot.resources)await db.query('insert into teloa_industry_load_items(load_id,local_id,instance_id,kind,title,version,required,status,carried_from) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[loadId,item.localId,mapping.get(item.localId),item.kind,item.title,item.version,item.required,item.available?'pending-adapter':'skipped',carriedFrom.get(item.localId)??null])
   return loadId
  }
- private async knowledgeResetTarget(db:PoolClient,ownerId:string,load:IndustryLoadRecord):Promise<{originResourceIds:string[]}>{
-  const tables=await this.present(db,['teloa_industry_knowledge_instances'])
-  if(!tables.has('teloa_industry_knowledge_instances'))return {originResourceIds:[]}
+ private async preparedKnowledge(db:PoolClient,ownerId:string,load:IndustryLoadRecord):Promise<Map<string,string>>{
+  const tables=await this.present(db,['teloa_industry_knowledge_instances','teloa_resource_drafts','teloa_resources']),prepared=new Map<string,string>()
+  if(tables.size!==3)return prepared
   const holders=load.items.filter(item=>item.kind==='knowledge').map(item=>item.carriedFrom??item.instanceId)
-  const rows=(await db.query('select resource_id from teloa_industry_knowledge_instances where owner_id=$1 and item_instance_id=any($2::uuid[]) and resource_id is not null',[ownerId,holders])).rows
-  return {originResourceIds:[...new Set(rows.map(row=>String(row.resource_id)))]}
+  const rows=(await db.query(`select k.item_instance_id,k.item_local_id,to_jsonb(k) knowledge,to_jsonb(d) draft,to_jsonb(r) resource
+   from teloa_industry_knowledge_instances k left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id
+   left join teloa_resources r on r.owner_id=k.owner_id and r.id=coalesce(k.resource_id,d.resource_id)
+   where k.owner_id=$1 and k.item_instance_id=any($2::uuid[])`,[ownerId,holders])).rows
+  for(const row of rows){
+   const fixed=preparedIndustryKnowledgeResource(row.knowledge,row.draft,ownerId,load.scope)
+   if(!fixed)continue
+   const item=load.items.find(item=>(item.carriedFrom??item.instanceId)===row.item_instance_id),resource=row.resource
+   if(!item||item.localId!==row.item_local_id||!isRecord(resource)||resource.id!==fixed.id||!isResourceSpec(resource.spec)||industryKnowledgeDigests.spec(resource.spec)!==fixed.digest)throw corrupt()
+   prepared.set(row.item_instance_id,fixed.id)
+  }
+  return prepared
  }
- private async knowledgeResetPlan(db:PoolClient,ownerId:string,load:IndustryLoadRecord,candidate:{id:string;hash:string}){
-  const target=await this.knowledgeResetTarget(db,ownerId,load),plan=await previewEmployeeKnowledgeImportResetInTransaction(db,ownerId,target)
-  const digest=createHash('sha256').update(JSON.stringify({schema:'teloa.industry-knowledge-reset/v1',loadId:load.id,mappingHash:load.mappingHash,baselineContentHash:load.contentHash,candidateContentId:candidate.id,candidateContentHash:candidate.hash,documentsDigest:plan.digest})).digest('hex')
+ private async knowledgeResetTarget(db:PoolClient,ownerId:string,load:IndustryLoadRecord):Promise<{originResourceIds:string[]}>{
+  return {originResourceIds:[...new Set((await this.preparedKnowledge(db,ownerId,load)).values())]}
+ }
+ private async knowledgeUpgradeRoles(db:PoolClient,ownerId:string,load:IndustryLoadRecord,snapshot:IndustryLoadSourceSnapshot,choices:IndustryUpdateChoices):Promise<string[]>{
+  if((await this.present(db,['teloa_industry_role_instances','teloa_roles'])).size!==2)return []
+  const holders=load.items.filter(item=>item.kind==='role'&&(choices.resources[item.localId]??'keep')==='keep'&&snapshot.resources.some(next=>next.kind==='role'&&next.localId===item.localId)).map(item=>item.carriedFrom??item.instanceId)
+  const rows=(await db.query(`select r.id,r.definition->'scopes' scopes,
+   exists(select 1 from teloa_industry_role_instances other join teloa_industry_load_items oi on coalesce(oi.carried_from,oi.instance_id)=other.item_instance_id and oi.kind='role'
+    join teloa_industry_loads ol on ol.id=oi.load_id where other.owner_id=r.owner_id and other.role_id=r.id and ol.owner_id=r.owner_id and ol.status='active' and ol.id<>$3) shared
+   from teloa_roles r where r.owner_id=$1 and r.state<>'retired' and exists(select 1 from teloa_industry_role_instances i where i.owner_id=r.owner_id and i.role_id=r.id and i.item_instance_id=any($2::uuid[])) order by r.id for update of r`,[ownerId,holders,load.id])).rows
+  const shared=rows.filter(row=>row.shared||!Array.isArray(row.scopes)||row.scopes.length!==1||row.scopes[0]!==load.scope)
+  if(shared.length&&(await this.present(db,['teloa_employee_knowledge_baselines','teloa_employee_knowledge_retirements'])).size===2){
+   const target=await this.knowledgeResetTarget(db,ownerId,this.knowledgeUpgradeResetLoad(load,choices))
+   const affected=(await db.query(`select r.id from teloa_roles r where r.owner_id=$1 and r.id=any($2::uuid[]) and (r.definition->'knowledge' ?| $3::text[] or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.role_id=r.id and b.current_resource_id=any($3::uuid[])) or exists(select 1 from teloa_employee_knowledge_retirements old where old.owner_id=r.owner_id and old.role_id=r.id and old.load_id=$4 and old.local_id=any($5::text[]))) limit 1`,[ownerId,shared.map(row=>row.id),target.originResourceIds,load.id,snapshot.resources.filter(item=>item.kind==='knowledge'&&item.available).map(item=>item.localId)])).rows[0]
+   if(affected)throw new WorkError('teloa/conflict','该员工还用于其他业务或包，请先明确共享员工的知识调整范围。',{roleId:affected.id})
+  }
+  return rows.map(row=>String(row.id))
+ }
+ private knowledgeUpgradeResetLoad(load:IndustryLoadRecord,choices:IndustryUpdateChoices):IndustryLoadRecord{
+  // 仅用于计算本次变更范围；未变项与明确保留项不会进入副本归档计划。
+  return {...load,items:load.items.filter(item=>item.kind!=='knowledge'||['candidate','skip','detach'].includes(choices.resources[item.localId]??'keep'))}
+ }
+ private async knowledgeResetPlan(db:PoolClient,ownerId:string,load:IndustryLoadRecord,candidate:{id:string;hash:string;choices?:IndustryUpdateChoices},roleIds?:string[]){
+  const target={...await this.knowledgeResetTarget(db,ownerId,load),...(roleIds===undefined?{}:{roleIds})},plan=await previewEmployeeKnowledgeImportResetInTransaction(db,ownerId,target)
+  const digest=createHash('sha256').update(JSON.stringify({schema:'teloa.industry-knowledge-reset/v1',loadId:load.id,mappingHash:load.mappingHash,baselineContentHash:load.contentHash,candidateContentId:candidate.id,candidateContentHash:candidate.hash,resourceChoices:candidate.choices?industryUpdateCanonical(candidate.choices.resources):undefined,documentsDigest:plan.digest})).digest('hex')
   return {target,rawDigest:plan.digest,plan:{digest,documents:plan.documents}}
  }
- private async resetKnowledgeForImport(db:PoolClient,ownerId:string,load:IndustryLoadRecord,candidate:{id:string;hash:string},expectedDigest:string|undefined,resetId:string,now:string):Promise<void>{
-  const current=await this.knowledgeResetPlan(db,ownerId,load,candidate)
-  if(expectedDigest===undefined){if(current.plan.documents.length)throw new WorkError('teloa/conflict','本包知识有本地修改；请确认以导入内容覆盖，原版本将保留在员工知识的导入前历史中。',{reason:'employee-knowledge-reset-required',knowledgeReset:current.plan});return}
+ private async resetKnowledgeForImport(db:PoolClient,ownerId:string,load:IndustryLoadRecord,candidate:{id:string;hash:string;choices?:IndustryUpdateChoices},expectedDigest:string|undefined,resetId:string,now:string,roleIds?:string[]):Promise<void>{
+  const current=await this.knowledgeResetPlan(db,ownerId,load,candidate,roleIds)
+  if(expectedDigest===undefined){if(current.plan.documents.length)throw new WorkError('teloa/conflict','本次变更涉及员工的本地知识副本；请确认按所选方案归档，原版本将保留在员工知识的导入前历史中。',{reason:'employee-knowledge-reset-required',knowledgeReset:current.plan});return}
   if(current.plan.digest!==expectedDigest)throw new WorkError('teloa/version-conflict','包内容、资源映射或本地知识已变化，请重新预览覆盖范围。',{reason:'employee-knowledge-reset-required',knowledgeReset:current.plan})
   try{await confirmEmployeeKnowledgeImportResetInTransaction(db,ownerId,{...current.target,expectedDigest:current.rawDigest,resetId,now})}catch(error){
    if(!(error instanceof WorkError)||error.code!=='teloa/version-conflict')throw error
-   const latest=await this.knowledgeResetPlan(db,ownerId,load,candidate)
+   const latest=await this.knowledgeResetPlan(db,ownerId,load,candidate,roleIds)
    throw new WorkError('teloa/version-conflict','确认期间包关联知识又有修改，请重新核对覆盖范围。',{reason:'employee-knowledge-reset-required',knowledgeReset:latest.plan})
   }
  }
  async previewKnowledgeReset(ownerId:string,value:unknown){
-  owner(ownerId);const row=exact(value,['loadId','expectedMappingHash','candidateContentId','candidateContentHash'])
+  owner(ownerId);const row=exact(value,['loadId','expectedMappingHash','candidateContentId','candidateContentHash','choices'])
   if(!uuid(row.loadId)||!hash(row.expectedMappingHash)||(row.candidateContentId===undefined)!==(row.candidateContentHash===undefined)||row.candidateContentId!==undefined&&(!uuid(row.candidateContentId)||!hash(row.candidateContentHash)))throw invalid()
   const load=await this.get(ownerId,{loadId:row.loadId})
   if(load.mappingHash!==row.expectedMappingHash||load.status==='superseded')throw new WorkError('teloa/version-conflict','行业包映射已变化，请重新核对。')
   const candidate={id:row.candidateContentId===undefined?load.contentId:(row.candidateContentId as string).toLowerCase(),hash:row.candidateContentHash===undefined?load.contentHash:row.candidateContentHash as string}
   const snapshot=await this.source.read(ownerId,candidate.id,candidate.hash)
   if(snapshot.templateId!==load.templateId||snapshot.scope!==undefined&&snapshot.scope!==load.scope)throw new WorkError('teloa/invalid-input','覆盖确认的候选包与当前加载不一致。')
-  const db=await this.pool.connect();try{await db.query('begin');const current=await this.read(db,ownerId,load.id);if(current.mappingHash!==load.mappingHash)throw new WorkError('teloa/version-conflict','加载映射已变化。');const result=(await this.knowledgeResetPlan(db,ownerId,current,candidate)).plan;await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}
+  let choices:IndustryUpdateChoices|undefined
+  if(candidate.id!==load.contentId){
+   if(!this.source.content)throw new WorkError('teloa/dependency-unavailable','行业模板内容读取尚未接入。')
+   const baseline=await this.source.content(ownerId,load.contentId),next=await this.source.content(ownerId,candidate.id)
+   if(baseline.hash!==load.contentHash||next.hash!==candidate.hash)throw new WorkError('teloa/version-conflict','固定包内容已变化。')
+   const diff=compareIndustryUpdateCore(baseline,next)
+   try{choices=row.choices===undefined?{resources:Object.fromEntries(diff.resources.filter(item=>item.change!=='unchanged').map(item=>[item.id,item.change==='removed'?'skip':'candidate'])),roles:{},relations:'candidate',entrypoints:'candidate',positioning:'candidate'}:readIndustryUpdateChoices(row.choices)}catch{throw invalid()}
+   const problem=industryUpdateChoiceProblem(diff,choices);if(problem)throw new WorkError('teloa/invalid-input',problem)
+  }else if(row.choices!==undefined)throw invalid()
+  const db=await this.pool.connect();try{await db.query('begin');const current=await this.read(db,ownerId,load.id);if(current.mappingHash!==load.mappingHash)throw new WorkError('teloa/version-conflict','加载映射已变化。');const result=(await this.knowledgeResetPlan(db,ownerId,choices?this.knowledgeUpgradeResetLoad(current,choices):current,{...candidate,...(choices?{choices}:{})},choices?await this.knowledgeUpgradeRoles(db,ownerId,current,snapshot,choices):undefined)).plan;await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async get(ownerId:string,value:unknown):Promise<IndustryLoadRecord>{owner(ownerId);const row=exact(value,['loadId']);if(!uuid(row.loadId))throw invalid();const db=await this.pool.connect();try{await db.query('begin isolation level repeatable read read only');const result=await this.read(db,ownerId,row.loadId);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}}
  async getInTransaction(db:PoolClient,ownerId:string,value:unknown):Promise<IndustryLoadRecord>{owner(ownerId);const row=exact(value,['loadId']);if(!uuid(row.loadId))throw invalid();return this.read(db,ownerId,row.loadId)}
@@ -588,7 +631,6 @@ export class IndustryLoadService{
   if(diff.kindChanges.length)throw new WorkError('teloa/invalid-input','同一资源标识的类型发生变化，需换用新资源标识单独迁移。')
   const problem=industryUpdateChoiceProblem(diff,choices)
   if(problem)throw new WorkError('teloa/invalid-input',problem)
-  for(const item of diff.resources.filter(item=>item.kind==='knowledge'&&(item.change==='changed'||item.change==='added'))){if(choices.resources[item.id]!=='candidate')throw new WorkError('teloa/invalid-input','包内知识以导入版本为准，不能保留旧知识覆盖。')}
   const roleInstances=new Set(current.items.filter(item=>item.kind==='role').map(item=>item.instanceId.toLowerCase()))
   for(const key of Object.keys(choices.roles))if(!roleInstances.has(key.toLowerCase()))throw new WorkError('teloa/invalid-input','员工处理方式指向的员工不属于本次加载。')
   const snapshot=sourceSnapshot(await this.source.read(ownerId,candidateContentId,candidate.hash));scopeLabel(snapshot.scope)
@@ -601,9 +643,13 @@ export class IndustryLoadService{
    if(item.required)throw new WorkError('teloa/invalid-input','候选包的必需技能不能跳过，请保留当前采用或选择候选版本。')
    item.available=false
   }
+  for(const item of snapshot.resources)if(item.kind==='knowledge'&&(choices.resources[item.localId]==='skip'||(choices.resources[item.localId]??'keep')==='keep'&&current.items.some(old=>old.localId===item.localId&&old.status==='skipped'))){
+   if(item.required)throw new WorkError('teloa/invalid-input','候选包的必需知识不能跳过，请保留当前采用或选择候选版本。')
+   item.available=false
+  }
   const digest=createHash('sha256').update(industryUpdateCanonical(diff)).digest('hex')
   // 未列出选择的资源一律未变化，默认沿用旧实例；`candidate`/`skip`/`detach` 与新增资源都不带沿用来源。
-  // 只有有实例投影的六类才标沿用（`carryKinds`），Skill 在事务内按实际采用清单携带。
+  // 只有有实例投影的六类才标沿用（`carryKinds`），知识在事务内排除尚未准备的空实例，Skill 按实际采用清单携带。
   // 沿用来源恒指向**真正持有实例**的那一项：旧项自己也是沿用项时要继续往上指，否则链式升级第二跳就落空
   // （v1.1 的沿用项自身没有实例行，v1.2 指向它会让投影取不到状态、kit 的防重判据也失效）。
   const carriedFrom=new Map(snapshot.resources.flatMap(item=>{
@@ -648,10 +694,21 @@ export class IndustryLoadService{
    const blocked=await this.blockers(db,ownerId,loadId,present)
    if(blocked.length)throw new WorkError('teloa/conflict','存在进行中的计划执行或运行，暂不能升级。',{blockers:blocked})
    if((await db.query("select to_regclass('teloa_employee_knowledge_import_transitions') as present")).rows[0]?.present!=null&&(await db.query("select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and load_id=$2 and state='pending' limit 1",[ownerId,loadId])).rowCount)throw new WorkError('teloa/conflict','当前包知识尚在接入，请先重试完成资料接入或卸载当前包，再升级。',{reason:'employee-knowledge-import-pending'})
+   const preparedKnowledge=await this.preparedKnowledge(db,ownerId,current)
+   for(const item of snapshot.resources.filter(item=>item.kind==='knowledge'&&carriedFrom.has(item.localId))){
+    const old=current.items.find(old=>old.localId===item.localId)!
+    if(old.status==='skipped')carriedFrom.delete(item.localId)
+    else if(preparedKnowledge.has(carriedFrom.get(item.localId)!))item.available=true
+    else{
+     if(choices.resources[item.localId]==='keep')throw new WorkError('teloa/dependency-unavailable','当前知识尚未准备，不能把保留当前版本变成采用候选版本。请先准备原知识或选择候选版本。',{itemInstanceId:old.instanceId})
+     carriedFrom.delete(item.localId)
+    }
+   }
    const skillPreview=await previewIndustrySkillUpgrade(db,ownerId,current,{id:candidateContentId,hash:candidate.hash},choices,true,{snapshot,carriedFrom})
    if((skillPreview.items.length||skillPreview.roleChanges?.length||spec.skillAdoptionDigest!==undefined)&&spec.skillAdoptionDigest!==skillPreview.digest)throw new WorkError(spec.skillAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的技能及本次升级处理方式。',{reason:'industry-skill-adoption-review',skillAdoptions:skillPreview})
    if(skillPreview.roleChanges?.length&&!this.roles?.applySkillBindingsInTransaction)throw new WorkError('teloa/dependency-unavailable','员工技能变更服务尚未接入，不能完成此升级。')
-   await this.resetKnowledgeForImport(db,ownerId,current,{id:candidateContentId,hash:candidate.hash},spec.knowledgeResetDigest,requestId,now)
+   const knowledgeRoles=await this.knowledgeUpgradeRoles(db,ownerId,current,snapshot,choices)
+   await this.resetKnowledgeForImport(db,ownerId,this.knowledgeUpgradeResetLoad(current,choices),{id:candidateContentId,hash:candidate.hash,choices},spec.knowledgeResetDigest,requestId,now,knowledgeRoles)
    const successorId=await this.insert(db,ownerId,{contentId:candidateContentId,contentHash:candidate.hash,target:{kind:'existing',spaceId:current.space.id,expectedVersion:current.space.version}},snapshot,now,{duplicate:'reject',supersedes:loadId,carriedFrom})
    const skillAdoptions=skillPreview.items.length||skillPreview.roleChanges?.length?await carryIndustrySkillUpgrade(db,ownerId,successorId,skillPreview):undefined
    const awaitingKnowledge={...current,items:current.items.filter(item=>item.kind==='knowledge'&&!carriedFrom.has(item.localId)&&snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId&&next.available)&&!['skip','detach'].includes(choices.resources[item.localId]??'candidate'))}
@@ -660,10 +717,10 @@ export class IndustryLoadService{
     const restoring=(await db.query('select distinct removed_resource_id from teloa_employee_knowledge_retirements where owner_id=$1 and load_id=$2 and local_id=any($3::text[])',[ownerId,current.id,snapshot.resources.filter(item=>item.kind==='knowledge'&&item.available).map(item=>item.localId)])).rows
     pendingKnowledge.originResourceIds=[...new Set([...pendingKnowledge.originResourceIds,...restoring.map(row=>String(row.removed_resource_id))])]
    }
-   await stageEmployeeKnowledgeImportBaselinesInTransaction(db,ownerId,{previousResourceIds:pendingKnowledge.originResourceIds,loadId:successorId,now})
-   const removedKnowledge=current.items.filter(item=>item.kind==='knowledge'&&!snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId)),removedResources=[]
+   await stageEmployeeKnowledgeImportBaselinesInTransaction(db,ownerId,{previousResourceIds:pendingKnowledge.originResourceIds,loadId:successorId,roleIds:knowledgeRoles,now})
+   const removedKnowledge=current.items.filter(item=>item.kind==='knowledge'&&!snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId&&next.available)),removedResources=[]
    for(const item of removedKnowledge){const ids=await this.knowledgeResetTarget(db,ownerId,{...current,items:[item]});for(const resourceId of ids.originResourceIds)removedResources.push({resourceId,localId:item.localId})}
-   await retireEmployeeKnowledgeImportDocumentsInTransaction(db,ownerId,{previousLoadId:current.id,loadId:successorId,resources:removedResources,now})
+   await retireEmployeeKnowledgeImportDocumentsInTransaction(db,ownerId,{previousLoadId:current.id,loadId:successorId,resources:removedResources,roleIds:knowledgeRoles,now})
    await db.query('insert into teloa_industry_upgrade_plans(owner_id,load_id,successor_load_id,choices,diff_digest,created_at,skill_adoptions,skill_adoptions_digest) values($1,$2,$3,$4,$5,$6,$7,$8)',[ownerId,loadId,successorId,JSON.stringify(choices),digest,now,skillAdoptions?JSON.stringify(skillAdoptions):null,skillAdoptions?industrySkillUpgradeSnapshotDigest(ownerId,loadId,successorId,skillAdoptions):null])
    await db.query("update teloa_industry_loads set status='superseded' where id=$1 and owner_id=$2",[loadId,ownerId])
    for(const target of detachTargets)if(present.has(target.table))await detachIndustryInstanceByItem(db,target.table,ownerId,target.itemInstanceId,now)

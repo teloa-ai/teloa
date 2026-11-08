@@ -33,7 +33,7 @@ export function IndustryUpdateForm({context,record,baseline,candidate,diff,saved
  const [review,setReview]=useState<{key:string;input:IndustryLoadUpgradeInput}&({kind:'knowledge';preview:KnowledgeResetPreview}|{kind:'skills';preview:IndustrySkillUpgradePreview})>()
  const selectionKey=JSON.stringify([record.id,record.mappingHash,candidate.contentStorage?.contentId,candidate.packageContent?.hash,candidate.packageContent?.manifestPath,choices]),selection=useRef(selectionKey);selection.current=selectionKey
  useEffect(()=>{setReview(undefined)},[selectionKey])
- const change=(next:IndustryUpdateChoices)=>{setChoices({...next,resources:{...next.resources,...knowledgeChoices}});setConfirmed(false);setError('');setReview(undefined)}
+ const change=(next:IndustryUpdateChoices)=>{setChoices(next);setConfirmed(false);setError('');setReview(undefined)}
  const local=diff.localRoles.filter(row=>row.fields.length)
  // 未变化的资源一律沿用旧实例，不需要也不接受选择。
  const decided=diff.resources.filter(row=>row.change!=='unchanged')
@@ -53,7 +53,7 @@ export function IndustryUpdateForm({context,record,baseline,candidate,diff,saved
   setBusy(true)
   try{
    if(!confirmed)throw Error()
-   const input=industryUpdateSubmission(context,record,baseline,candidate,{...choices,resources:{...choices.resources,...knowledgeChoices}},crypto.randomUUID())
+   const input=industryUpdateSubmission(context,record,baseline,candidate,choices,crypto.randomUUID())
    await send(input,selectionKey)
   }catch(reason){setError(localizeWorkError(locale,reason)||t('market.industry.update.saveFailed'))}
   finally{setBusy(false)}
@@ -66,7 +66,7 @@ export function IndustryUpdateForm({context,record,baseline,candidate,diff,saved
  }
  return <section className={css.sheet} aria-label={t('market.industry.update.aria')}><h3>{t('market.industry.update.title')}</h3><p>{t('market.industry.update.help')}</p>
  {saved?<><p role="status">{t('market.industry.update.saved')}</p><p>{saved.templateVersion} <ArrowRight size={12} role="img" aria-label={t('presentation.changeTo')} className={css.changeArrow}/> {candidate.version}</p>{summary(saved.choices)}<ul>{Object.entries(saved.choices.resources).map(([resourceId,choice])=><li key={resourceId}>{diff.resources.find(row=>row.id===resourceId)?.title||resourceId}：{labels[choice]}</li>)}</ul>{saved.skillAdoptions&&<IndustrySkillUpgradeReview preview={saved.skillAdoptions.preview}/>}</>:<form className={base.form} onSubmit={event=>{event.preventDefault();void submit()}}>
- {decided.map(row=>row.kind==='knowledge'?<p key={row.id}>{row.title}：{labels[knowledgeChoices[row.id]!]}</p>:<label key={row.id}>{row.title}<select aria-label={t('market.industry.update.actionAria',{title:row.title})} value={choices.resources[row.id]||''} onChange={event=>change({...choices,resources:{...choices.resources,[row.id]:event.target.value as IndustryUpdateChoices['resources'][string]}})}><option value="">{t('market.industry.update.choose')}</option>{industryUpdateResourceOptions(row.change,row.kind,row.reasons).filter(value=>!(row.kind==='skill'&&value==='skip'&&isIndustryManifest(candidate.manifest)&&candidate.manifest.resources.find(item=>item.id===row.id)?.required)).map(value=><option key={value} value={value}>{labels[value]}</option>)}</select></label>)}
+ {decided.map(row=><label key={row.id}>{row.title}<select aria-label={t('market.industry.update.actionAria',{title:row.title})} value={choices.resources[row.id]||''} onChange={event=>change({...choices,resources:{...choices.resources,[row.id]:event.target.value as IndustryUpdateChoices['resources'][string]}})}><option value="">{t('market.industry.update.choose')}</option>{industryUpdateResourceOptions(row.change,row.kind,row.reasons).filter(value=>!(['skill','knowledge'].includes(row.kind)&&value==='skip'&&isIndustryManifest(candidate.manifest)&&candidate.manifest.resources.find(item=>item.id===row.id)?.required)).map(value=><option key={value} value={value}>{labels[value]}</option>)}</select></label>)}
  {local.map(role=><label key={role.id}>{t('market.industry.update.localChange',{name:role.name})}<select aria-label={t('market.industry.update.localActionAria',{name:role.name})} value={choices.roles[role.id]||''} onChange={event=>change({...choices,roles:{...choices.roles,[role.id]:event.target.value as IndustryUpdateChoices['roles'][string]}})}><option value="">{t('market.industry.update.choose')}</option><option value="keep-local">{labels['keep-local']}</option><option value="use-template" disabled={!templateReplayable(role)}>{labels['use-template']}</option></select></label>)}
  {local.some(role=>role.state==='active')&&<p role="status">{t('market.industry.update.pauseRoleFirst')}</p>}
  {sections.map(([key,title])=><label key={key}>{t(title)}<select aria-label={t('market.industry.update.actionAria',{title:t(title)})} value={choices[key]} onChange={event=>change({...choices,[key]:event.target.value})}><option value="keep">{t('market.industry.update.keepCurrent')}</option><option value="candidate">{t('market.industry.update.useCandidate')}</option></select></label>)}

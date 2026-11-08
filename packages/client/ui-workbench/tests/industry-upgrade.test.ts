@@ -6,6 +6,7 @@ import ts from 'typescript'
 import {industryUpdateResourceOptions} from '@teloa/contract'
 import {createIndustryLoadApi} from '../src/client/industry-load-api.ts'
 import {industryUpdateSubmission} from '../src/client/industry-update-plan.ts'
+import {isIndustryManifest} from '../src/client/industry-manifest.ts'
 import {readIndustryDirectory} from '../src/client/industry-directory.ts'
 import {compareIndustryUpdate} from '../src/client/industry-update.ts'
 import type {IndustryLoadRecord} from '../src/client/industry-load-api.ts'
@@ -40,11 +41,13 @@ test('升级失败保留完整固定请求，恢复重放同一参数，明确�
  assert.deepEqual(calls[0],['industry-loads/upgrade',input])
  assert.equal(raw,null)
  // 明确拒绝释放日志，瞬时故障保留日志。
- raw=null
- const rejected=createIndustryLoadApi(async()=>{throw Object.assign(Error('不符'),{rejected:true,code:'teloa/version-conflict'})},undefined,undefined,journal)
- await assert.rejects(rejected.upgrade(input),/不符/)
- assert.equal(raw,null)
- assert.equal(rejected.upgradePending(),undefined)
+ for(const code of ['teloa/version-conflict','teloa/dependency-unavailable']){
+  raw=null
+  const rejected=createIndustryLoadApi(async()=>{throw Object.assign(Error('不符'),{rejected:true,code})},undefined,undefined,journal)
+  await assert.rejects(rejected.upgrade(input),/不符/)
+  assert.equal(raw,null)
+  assert.equal(rejected.upgradePending(),undefined,'已明确拒绝的保留选择应释放请求，允许用户改选候选版本')
+ }
 })
 
 test('升级只提交五个字段，换目标先核对原请求，回包不自洽即拒绝',async()=>{
@@ -82,6 +85,7 @@ function mountForm(props:Record<string,unknown>){
  const require=(id:string)=>id==='react'?React
   :id==='@teloa/contract'?{industryUpdateResourceOptions}
   :id.endsWith('industry-update-plan.js')?{industryUpdateSubmission}
+  :id.endsWith('industry-manifest.js')?{isIndustryManifest}
   :id.endsWith('provider.js')?{useI18n:()=>({locale:'zh-CN',t:(key:string)=>key})}
   :id.endsWith('errors.js')?{localizeWorkError:(_:string,value:unknown)=>String(value)}
   :new Proxy({},{get:(_,key)=>String(key)})
@@ -104,12 +108,14 @@ async function form(saved?:unknown){
  return {render,submitted}
 }
 
-test('升级知识默认使用导入内容，其他部分可选，确认后提交五个字段',async()=>{
+test('升级知识默认候选但允许保留，必需知识不能跳过，确认后提交真实选择',async()=>{
  const {render,submitted}=await form()
  const selects=nodes(render()).filter(node=>node.type==='select')
- // 知识按导入内容替换，不再提供保留旧内容的选择；关联、入口、行业说明仍可逐项选择。
- assert.equal(selects.length,3)
- assert.ok(nodes(render()).some(node=>node.type==='p'&&text(node)==='手册：market.industry.update.useCandidate'))
+ assert.equal(selects.length,4)
+ assert.equal(selects[0]!.props.value,'candidate')
+ assert.deepEqual(nodes(selects[0]!).filter(node=>node.type==='option').map(node=>node.props.value),['','keep','candidate'])
+ selects[0]!.props.onChange({target:{value:'keep'}})
+ assert.equal(nodes(render()).find(node=>node.type==='select')!.props.value,'keep')
  assert.equal(nodes(render()).find(node=>node.type==='button'&&node.props.type==='submit')!.props.disabled,true)
  nodes(render()).filter(node=>node.type==='input'&&node.props.type==='checkbox')[0]!.props.onChange({target:{checked:true}})
  const view=render()
@@ -119,7 +125,7 @@ test('升级知识默认使用导入内容，其他部分可选，确认后提�
  assert.equal(submitted.length,1)
  const value=submitted[0] as {requestId:string;loadId:string;candidateContentId:string;expectedMappingHash:string;choices:unknown}
  assert.match(value.requestId,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
- assert.deepEqual({...value,requestId:''},{requestId:'',loadId,candidateContentId,expectedMappingHash:mappingHash,choices:{resources:{guide:'candidate'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}})
+ assert.deepEqual({...value,requestId:''},{requestId:'',loadId,candidateContentId,expectedMappingHash:mappingHash,choices:{resources:{guide:'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}})
 })
 
 test('已保存的方案从继任加载的升级血缘读回，只读回显且不再提供撤回',async()=>{

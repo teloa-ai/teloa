@@ -19,6 +19,11 @@ test('知识覆盖预览固定加载映射及候选内容，拒绝异常清单',
  const preview={digest:hash,documents:[{roleId,resourceId:skillId,knowledgeId:contentId,bodyVersion:2,contentHash:hash,title:'本地调查手册'}]},target={loadId,expectedMappingHash:record.mappingHash,candidateContentId:contentId,candidateContentHash:hash},calls:unknown[]=[]
  assert.deepEqual(await createIndustryLoadApi(async(method,payload)=>{calls.push([method,payload]);return preview}).previewKnowledgeReset(target),preview)
  assert.deepEqual(calls,[['industry-loads/knowledge-reset-preview',target]])
+ const selected={...target,choices:{resources:{guide:'keep' as const},roles:{},relations:'keep' as const,entrypoints:'keep' as const,positioning:'keep' as const}}
+ const selectedCalls:unknown[]=[]
+ assert.deepEqual(await createIndustryLoadApi(async(method,payload)=>{selectedCalls.push([method,payload]);return preview}).previewKnowledgeReset(selected),preview)
+ assert.deepEqual(selectedCalls,[['industry-loads/knowledge-reset-preview',selected]])
+ await assert.rejects(createIndustryLoadApi(async()=>{throw Error('非法选择不应发起请求')}).previewKnowledgeReset({...selected,choices:{...selected.choices,resources:{guide:'unknown' as never}}}),/资源处理方式不正确/)
  for(const bad of [{...preview,digest:'bad'},{...preview,documents:[{...preview.documents[0],bodyVersion:0}]},{...preview,documents:[...preview.documents,...preview.documents]}])await assert.rejects(createIndustryLoadApi(async()=>bad).previewKnowledgeReset(target))
  await assert.rejects(createIndustryLoadApi(async()=>preview).previewKnowledgeReset({loadId,expectedMappingHash:hash,candidateContentId:contentId}))
 })

@@ -7,6 +7,15 @@ const record={id,ownerId:'owner',contentId:id,contentHash:hash,templateId:'secur
 const unloaded={...record,status:'unloaded',unloadedAt:'2026-09-13T00:00:00.000Z'}
 const input={requestId:id,contentId:id,contentHash:hash,target:{kind:'new',spaceId:space,name:'安全空间'}}
 const noUpgrade=async()=>{throw Error('不应升级')}
+test('知识覆盖预览保留逐资源选择，并在宿主拒绝非法选择与伪造身份',async()=>{
+ const calls:unknown[]=[],preview={digest:hash,documents:[]},choices={resources:{guide:'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}
+ const handler=createIndustryLoadsHandler('owner',async()=>({upgrade:noUpgrade,create:async()=>record,get:async()=>record,list:async()=>({items:[record]}),unload:async()=>unloaded,previewKnowledgeReset:async(...args)=>{calls.push(args);return preview}}))
+ const target={loadId:id,expectedMappingHash:record.mappingHash,candidateContentId:space,candidateContentHash:hash,choices}
+ assert.deepEqual(await handler('industry-loads/knowledge-reset-preview',target),preview)
+ assert.deepEqual(calls,[['owner',target]])
+ for(const bad of [{...target,ownerId:'other'},{...target,choices:{...choices,resources:{guide:'unknown'}}}])await assert.rejects(handler('industry-loads/knowledge-reset-preview',bad),{code:'teloa/invalid-input'})
+ assert.equal(calls.length,1)
+})
 test('加载入口使用宿主本人，拒绝外部身份和未知操作，固定创建来源与目标',async()=>{
  const calls:unknown[][]=[]
  const handler=createIndustryLoadsHandler('owner',async()=>({upgrade:noUpgrade,create:async(...args)=>{calls.push(args);return record},get:async()=>record,list:async()=>({items:[record]}),unload:async()=>unloaded}))

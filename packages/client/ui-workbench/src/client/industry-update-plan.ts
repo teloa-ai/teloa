@@ -18,6 +18,7 @@ export function industryUpdateSubmission(context:IndustryUpdateContext,record:In
  if(diff.blockers.length)throw Error(diff.blockers.join('\n'))
  const problem=industryUpdateChoiceProblem(diff,choices)
  if(problem)throw Error(problem)
+ if(isIndustryManifest(candidate.manifest)&&candidate.manifest.resources.some(item=>['knowledge','skill'].includes(item.kind)&&item.required&&choices.resources[item.id]==='skip'))throw Error('必需知识或技能不能跳过，请保留当前采用或选择候选版本。')
  for(const row of diff.resources)if(choices.resources[row.id]==='candidate'&&row.after&&['invalid','missing','unresolved'].includes(row.after.state))throw Error(row.title+'：候选内容尚未取得或无效。')
  for(const role of diff.localRoles.filter(row=>row.fields.length)){
   if(!['keep-local','use-template'].includes(choices.roles[role.id]||''))throw Error(role.name+'：请明确处理本地修改。')
@@ -31,7 +32,7 @@ export function industryUpdateSubmission(context:IndustryUpdateContext,record:In
   if(choices.roles[role.id]==='use-template'&&(!item||resource!==undefined&&resource!=='candidate'))throw Error(role.name+'：采用模板定义时必须同时采用候选员工资源。')
  }
  if(Object.keys(choices.roles).some(id=>!diff.localRoles.some(row=>row.id===id&&row.fields.length)))throw Error('员工选择已过期，请重新比较。')
- const retained=new Set(diff.resources.filter(row=>!['detach','skip'].includes(choices.resources[row.id]!)).map(row=>row.id))
+ const retained=new Set(diff.resources.filter(row=>!['detach','skip'].includes(choices.resources[row.id]!)||row.kind==='knowledge'&&row.change!=='removed'&&choices.resources[row.id]==='skip'&&isIndustryManifest(candidate.manifest)&&candidate.manifest.resources.some(item=>item.id===row.id&&!item.required)).map(row=>row.id))
  const manifest=(choices.relations==='candidate'?candidate:baseline).manifest!
  if(isIndustryManifest(manifest)&&manifest.relations.some(row=>!retained.has(row.from)||!retained.has(row.to)))throw Error('所选关联引用了跳过或解除关联的资源，请调整选择。')
  const entryManifest=(choices.entrypoints==='candidate'?candidate:baseline).manifest!

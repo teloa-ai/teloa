@@ -13,8 +13,8 @@ const roleItemId='66666666-6666-4666-8666-666666666666',guideItemId='77777777-77
 const roleId='88888888-8888-4888-8888-888888888888',roleInstanceId='99999999-9999-4999-8999-999999999999'
 const scope='space-'+spaceId
 const file=(path:string,text:string)=>{const bytes=new TextEncoder().encode(text);return {path,size:bytes.length,read:async()=>bytes}}
-async function source(body='# 原手册',id='research',removeRole=false,roleKind:'employee'|'twin'='employee'){
- const manifest={format:'teloa.business-package/v2',id,title:'同名模板',version:'1.0.0',domain:'general',scope:'general',description:'研究资料',resources:[...(!removeRole?[{id:'role',kind:'role',title:'研究岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}]:[]),{id:'guide',kind:'knowledge',title:'手册',version:'1.0.0',required:true,source:{kind:'local',path:'guide.md'}}],relations:removeRole?[]:[{kind:'role-knowledge',from:'role',to:'guide'}],entrypoints:[]}
+async function source(body='# 原手册',id='research',removeRole=false,roleKind:'employee'|'twin'='employee',required=true){
+ const manifest={format:'teloa.business-package/v2',id,title:'同名模板',version:'1.0.0',domain:'general',scope:'general',description:'研究资料',resources:[...(!removeRole?[{id:'role',kind:'role',title:'研究岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}]:[]),{id:'guide',kind:'knowledge',title:'手册',version:'1.0.0',required,source:{kind:'local',path:'guide.md'}}],relations:removeRole?[]:[{kind:'role-knowledge',from:'role',to:'guide'}],entrypoints:[]}
  return readIndustryDirectory([file('teloa.json',JSON.stringify(manifest)),file('role.json',JSON.stringify({format:'teloa.role/v1',name:'研究岗',kind:roleKind,duty:'核对来源',dataScope:'给定资料',executionScope:'代拟'})),file('guide.md',body)],'teloa.json','研究')
 }
 /** 基线内容按内容身份与摘要与加载记录对上：比较入口只认这条身份，不按名称或摘要猜。 */
@@ -90,6 +90,14 @@ test('同一资源换类型由客户端写成阻断说明，关联与入口差�
 })
 
 import {industryUpdateSubmission} from '../src/client/industry-update-plan.ts'
+test('知识keep与可选skip保留明确选择，声明可选依赖不阻断提交，必需skip被拒绝',async()=>{
+ const {baseline,row,context}=await setup(),candidate=fixed(await source('# 候选手册'),candidateContentId)
+ const selected={resources:{guide:'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'} as const
+ assert.equal(industryUpdateSubmission(context,row,baseline,candidate,selected,requestId).choices.resources.guide,'keep')
+ const optional=fixed(await source('# 可选手册','research',false,'employee',false),candidateContentId),skip={...selected,resources:{guide:'skip' as const}}
+ assert.equal(industryUpdateSubmission(context,row,baseline,optional,skip,requestId).choices.resources.guide,'skip')
+ assert.throws(()=>industryUpdateSubmission(context,row,baseline,candidate,skip,requestId),/必需知识或技能不能跳过/)
+})
 test('升级提交固定继任目标、候选内容与处理选择，不改写已加载记录；遗漏或越界选择拒绝提交',async()=>{
  const {baseline,row,context}=await setup(),candidate=fixed(await source('# 新手册'),candidateContentId)
  const before=structuredClone(context)

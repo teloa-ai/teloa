@@ -1,5 +1,5 @@
 import {createPublicReferenceCatalog} from '@teloa/mcp-reference/local'
-import test,{after,before} from 'node:test'
+import test,{after,before,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {tmpdir} from 'node:os'
@@ -26,6 +26,7 @@ import {WorkError} from '@teloa/contract'
 import {isEmployeeKnowledgeContent,isEmployeeKnowledgeRevision} from '@teloa/contract'
 import {createEmployeeKnowledgeHandler} from '../../harness-dsh/src/employee-knowledge.ts'
 import {createEmployeeKnowledgeApi} from '../../client/ui-workbench/src/client/employee-knowledge-api.ts'
+import {resolveRuntimeEmployeeKnowledge} from '../src/capabilities/employee-knowledge.ts'
 
 let container:StartedPostgreSqlContainer,pool:PoolType
 before(async()=>{
@@ -91,6 +92,135 @@ const untouched=async(f:Awaited<ReturnType<typeof prepare>>)=>{
  assert.equal((await pool.query('select count(*)::int as count from teloa_industry_upgrade_plans where owner_id=$1',[f.owner])).rows[0].count,0)
  assert.equal((await pool.query('select count(*)::int as count from teloa_industry_load_upgrade_requests where owner_id=$1',[f.owner])).rows[0].count,0)
 }
+
+async function knowledgeUpgradeFixture(t:TestContext){
+ await initializeResources(pool);await initializeIndustryKnowledge(pool)
+ const root=await mkdtemp(join(tmpdir(),'teloa-knowledge-choice-'));t.after(()=>rm(root,{recursive:true,force:true}))
+ const f=await prepare(),actor={ownerId:f.owner,kind:'human' as const,scopeIds:[f.load.scope]}
+ const knowledge=new MarkdownKnowledgeService(pool,root,'default',identity),catalog=combineReferenceCatalogs(createPublicReferenceCatalog(),new IndustryReferenceCatalog(pool,f.market,f.loads),new MarkdownKnowledgeCatalog(knowledge))
+ const resources=new ResourceService(pool,catalog,identity),industryKnowledge=new IndustryKnowledgeService(pool,identity,f.loads,catalog,resources),employees=new EmployeeKnowledgeService(pool,knowledge,resources,identity),roleService=new RoleService(pool,identity)
+ const original=await industryKnowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'guide')});assert.ok(original.resource)
+ const roles=new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),industryKnowledge,roleService),created=await roles.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'analyst')});assert.ok(created.role)
+ const {id:_id,ownerId:_owner,version:_version,state:_state,createdAt:_createdAt,updatedAt:_updatedAt,...fields}=created.role
+ const revise=async(roleId:string,resourceId:string,markdown:string)=>{const previous=await employees.read(actor,{roleId,resourceId});return employees.revise(actor,{roleId,resourceId,requestId:randomUUID(),expectedBodyVersion:previous.bodyVersion,expectedContentHash:previous.contentHash,markdown})}
+ return {...f,actor,resources,industryKnowledge,employees,roleService,original:original.resource,role:created.role,fields:{...fields,responsibility:fields.responsibility??testRoleResponsibility},revise}
+}
+
+test('知识显式keep连续升级保留真实原采用、COW及历史，应用响应丢失与请求重放不替换正文',{timeout:60_000},async t=>{
+ const f=await knowledgeUpgradeFixture(t),target={roleId:f.role.id,resourceId:f.original.id}
+ const local=await f.revise(f.role.id,f.original.id,'# 员工本地规则')
+ // 正式资源已应用，但实例尚未保存成功回包；保留选择仍应从正式草案确认真实采用。
+ await pool.query("update teloa_industry_knowledge_instances set resource_id=null,phase='needs-recovery' where owner_id=$1 and item_instance_id=$2",[f.owner,instanceOf(f.load,'guide')])
+ const selected=choices({resources:{guide:'keep',legacy:'skip',extra:'candidate'}}),preview=await f.loads.previewKnowledgeReset(f.owner,{loadId:f.load.id,expectedMappingHash:f.load.mappingHash,candidateContentId:f.candidate.id,candidateContentHash:f.candidate.hash,choices:selected})
+ assert.deepEqual(preview.documents,[])
+ const request=command(f,{choices:selected,knowledgeResetDigest:preview.digest}),first=await f.loads.upgrade(f.owner,request)
+ assert.equal(first.successor.items.find(item=>item.localId==='guide')?.carriedFrom,instanceOf(f.load,'guide'))
+ assert.equal((await f.employees.read(f.actor,target)).contentHash,local.document.contentHash)
+ assert.deepEqual((await f.employees.versions(f.actor,target)).map(row=>row.version),[1,2])
+ const nextCandidate=await content(f.owner,f.market,'1.2.0',{body:'# 再次变更包正文',legacy:false,extra:true})
+ const second=await f.loads.upgrade(f.owner,{requestId:randomUUID(),loadId:first.successor.id,candidateContentId:nextCandidate.id,expectedMappingHash:first.successor.mappingHash,choices:choices({resources:{guide:'keep'}})})
+ assert.equal(second.successor.items.find(item=>item.localId==='guide')?.carriedFrom,instanceOf(f.load,'guide'))
+ const latest=await f.revise(f.role.id,f.original.id,'# 连续升级后继续编辑')
+ await f.loads.upgrade(f.owner,request)
+ assert.equal((await f.employees.read(f.actor,target)).contentHash,latest.document.contentHash)
+ const runtime=await resolveRuntimeEmployeeKnowledge(pool,f.owner,(await f.roleService.get(f.owner,f.role.id))!)
+ assert.deepEqual(runtime.ids,[latest.document.resource.id]);assert.deepEqual(runtime.unavailable,[])
+ for(const table of ['teloa_employee_knowledge_archives','teloa_employee_knowledge_import_transitions'])assert.equal((await pool.query(`select count(*)::int n from ${table} where owner_id=$1`,[f.owner])).rows[0].n,0)
+})
+
+test('知识应用回包丢失后选择candidate仍固定正确旧基线，接入新版不遗留pending',{timeout:60_000},async t=>{
+ const f=await knowledgeUpgradeFixture(t),target={roleId:f.role.id,resourceId:f.original.id}
+ await f.revise(f.role.id,f.original.id,'# 回包丢失前的本地编辑')
+ await pool.query("update teloa_industry_knowledge_instances set resource_id=null,phase='needs-recovery' where owner_id=$1 and item_instance_id=$2",[f.owner,instanceOf(f.load,'guide')])
+ const preview=await f.loads.previewKnowledgeReset(f.owner,{loadId:f.load.id,expectedMappingHash:f.load.mappingHash,candidateContentId:f.candidate.id,candidateContentHash:f.candidate.hash,choices:choices()})
+ assert.deepEqual(preview.documents.map(row=>row.resourceId),[f.original.id])
+ const result=await f.loads.upgrade(f.owner,command(f,{knowledgeResetDigest:preview.digest}))
+ assert.equal((await pool.query('select previous_resource_id from teloa_employee_knowledge_import_transitions where owner_id=$1',[f.owner])).rows[0].previous_resource_id,f.original.id)
+ await f.industryKnowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:result.successor.id,itemInstanceId:instanceOf(result.successor,'guide')})
+ assert.equal((await f.employees.read(f.actor,target)).markdown,'# 新手册')
+ assert.equal((await pool.query("select count(*)::int n from teloa_employee_knowledge_import_transitions where owner_id=$1 and state='pending'",[f.owner])).rows[0].n,0)
+ assert.equal((await pool.query('select count(*)::int n from teloa_employee_knowledge_archives where owner_id=$1',[f.owner])).rows[0].n,1)
+})
+
+test('知识固定采用被篡改时不能通过keep或candidate跳过核验，升级事务保持原样',{timeout:60_000},async t=>{
+ const f=await knowledgeUpgradeFixture(t)
+ await pool.query('update teloa_industry_knowledge_instances set mapping_digest=$3 where owner_id=$1 and item_instance_id=$2',[f.owner,instanceOf(f.load,'guide'),'0'.repeat(64)])
+ for(const choice of ['keep','candidate'] as const)await assert.rejects(f.loads.upgrade(f.owner,command(f,{choices:choices({resources:{guide:choice,legacy:'skip',extra:'candidate'}})})),{code:'teloa/storage-corrupt'})
+ await untouched(f)
+})
+
+test('尚未准备的变更知识不能keep，未变化知识不携带空实例且仍可准备；必需知识不能skip',{timeout:60_000},async t=>{
+ const f=await prepare()
+ await assert.rejects(f.loads.upgrade(f.owner,command(f,{choices:choices({resources:{guide:'keep',legacy:'skip',extra:'candidate'}})})),{code:'teloa/dependency-unavailable'})
+ await assert.rejects(f.loads.upgrade(f.owner,command(f,{choices:choices({resources:{guide:'skip',legacy:'skip',extra:'candidate'}})})),{code:'teloa/invalid-input'})
+ await untouched(f)
+ const candidate=await content(f.owner,f.market,'1.2.0',{body:'# 原手册',legacy:false,extra:true})
+ const result=await f.loads.upgrade(f.owner,command(f,{candidateContentId:candidate.id,choices:choices({resources:{legacy:'skip',extra:'candidate'}})}))
+ assert.equal(result.successor.items.find(item=>item.localId==='guide')?.carriedFrom,undefined)
+ await initializeResources(pool);await initializeIndustryKnowledge(pool)
+ const root=await mkdtemp(join(tmpdir(),'teloa-empty-knowledge-'));t.after(()=>rm(root,{recursive:true,force:true}))
+ const knowledge=new MarkdownKnowledgeService(pool,root,'default',identity),catalog=combineReferenceCatalogs(createPublicReferenceCatalog(),new IndustryReferenceCatalog(pool,f.market,f.loads),new MarkdownKnowledgeCatalog(knowledge)),resources=new ResourceService(pool,catalog,identity)
+ const prepared=await new IndustryKnowledgeService(pool,identity,f.loads,catalog,resources).instantiate(f.owner,{requestId:randomUUID(),loadId:result.successor.id,itemInstanceId:instanceOf(result.successor,'guide')})
+ assert.equal(prepared.state,'active');assert.ok(prepared.resource)
+})
+
+test('混合知识选择只覆盖候选资料和沿用员工；独立采用与保留资料的并发编辑不受影响',{timeout:60_000},async t=>{
+ const f=await knowledgeUpgradeFixture(t)
+ const legacy=await f.industryKnowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'legacy')});assert.ok(legacy.resource)
+ await f.roleService.edit(f.owner,{roleId:f.role.id,expectedVersion:f.role.version,expectedProfile:{name:f.role.name},fields:{...f.fields,knowledge:[f.original.id,legacy.resource.id]}})
+ const independent=await f.roleService.create(f.owner,{requestId:randomUUID(),fields:{...f.fields,name:'独立引用者',knowledge:[legacy.resource.id]}})
+ const plain=await f.roleService.create(f.owner,{requestId:randomUUID(),fields:{...f.fields,name:'独立原文引用者',knowledge:[legacy.resource.id]}})
+ await f.revise(f.role.id,f.original.id,'# 保留的员工编辑');await f.revise(f.role.id,legacy.resource.id,'# 将替换的员工编辑')
+ const independentEdit=await f.revise(independent.id,legacy.resource.id,'# 独立编辑不随包更新')
+ const options={body:'# 候选主手册',legacy:true,extra:false},base=manifest('1.2.0',options),nextManifest={...base,relations:[...base.relations,{kind:'role-knowledge' as const,from:'analyst',to:'legacy'}]}
+ const next=await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'混合选择'},manifestPath:'teloa.json',files:files(options.body,options,nextManifest).map(row=>row.path==='legacy.md'?file(row.path,'# 候选旧手册'):row),references:[]})
+ const selected=choices({resources:{guide:'keep',legacy:'candidate'},relations:'candidate'}),target={loadId:f.load.id,expectedMappingHash:f.load.mappingHash,candidateContentId:next.content.id,candidateContentHash:next.content.hash,choices:selected}
+ const preview=await f.loads.previewKnowledgeReset(f.owner,target)
+ assert.deepEqual(preview.documents.map(row=>[row.roleId,row.resourceId]),[[f.role.id,legacy.resource.id]])
+ await assert.rejects(f.loads.upgrade(f.owner,command(f,{candidateContentId:next.content.id,choices:{...selected,resources:{guide:'candidate',legacy:'keep'}},knowledgeResetDigest:preview.digest})),{code:'teloa/version-conflict'})
+ await untouched(f)
+ await f.revise(f.role.id,legacy.resource.id,'# 覆盖预览后的新编辑')
+ await assert.rejects(f.loads.upgrade(f.owner,command(f,{candidateContentId:next.content.id,choices:selected,knowledgeResetDigest:preview.digest})),{code:'teloa/version-conflict'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_employee_knowledge_archives where owner_id=$1',[f.owner])).rows[0].n,0)
+ const refreshed=await f.loads.previewKnowledgeReset(f.owner,target),kept=await f.revise(f.role.id,f.original.id,'# 保留项在确认后又编辑')
+ const result=await f.loads.upgrade(f.owner,command(f,{candidateContentId:next.content.id,choices:selected,knowledgeResetDigest:refreshed.digest}))
+ assert.deepEqual((await pool.query('select role_id from teloa_employee_knowledge_import_transitions where owner_id=$1',[f.owner])).rows.map(row=>row.role_id),[f.role.id])
+ const prepared=await f.industryKnowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:result.successor.id,itemInstanceId:instanceOf(result.successor,'legacy')});assert.ok(prepared.resource)
+ assert.equal((await f.employees.read(f.actor,{roleId:f.role.id,resourceId:f.original.id})).contentHash,kept.document.contentHash)
+ assert.equal((await f.employees.read(f.actor,{roleId:f.role.id,resourceId:legacy.resource.id})).markdown,'# 候选旧手册')
+ assert.equal((await f.employees.read(f.actor,{roleId:independent.id,resourceId:legacy.resource.id})).contentHash,independentEdit.document.contentHash)
+ assert.equal((await f.employees.read(f.actor,{roleId:plain.id,resourceId:legacy.resource.id})).markdown,'# 旧手册')
+ assert.deepEqual((await pool.query('select role_id from teloa_employee_knowledge_archives where owner_id=$1',[f.owner])).rows.map(row=>row.role_id),[f.role.id])
+ assert.deepEqual((await pool.query('select role_id from teloa_employee_knowledge_baselines where owner_id=$1',[f.owner])).rows.map(row=>row.role_id),[f.role.id])
+})
+
+test('跨业务员工的知识调整必须先明确范围，不能由单包升级覆盖其他业务使用',{timeout:60_000},async t=>{
+ const f=await knowledgeUpgradeFixture(t)
+ await f.roleService.edit(f.owner,{roleId:f.role.id,expectedVersion:f.role.version,expectedProfile:{name:f.role.name},fields:{...f.fields,scopes:[f.load.scope,'security']}})
+ f.actor.scopeIds.push('security')
+ const local=await f.revise(f.role.id,f.original.id,'# 跨业务员工当前规则')
+ await assert.rejects(f.loads.upgrade(f.owner,command(f)),error=>error instanceof WorkError&&error.code==='teloa/conflict'&&error.details?.roleId===f.role.id)
+ await untouched(f)
+ assert.equal((await f.employees.read(f.actor,{roleId:f.role.id,resourceId:f.original.id})).contentHash,local.document.contentHash)
+ // 保留已有资料不改变共享使用关系，仍可升级其他资源。
+ await f.loads.upgrade(f.owner,command(f,{choices:choices({resources:{guide:'keep',legacy:'skip',extra:'candidate'}})}))
+ assert.equal((await f.employees.read(f.actor,{roleId:f.role.id,resourceId:f.original.id})).contentHash,local.document.contentHash)
+})
+
+test('跳过可选知识只撤销包内员工采用，独立引用仍可读原文',{timeout:60_000},async t=>{
+ const f=await knowledgeUpgradeFixture(t),legacy=await f.industryKnowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'legacy')});assert.ok(legacy.resource)
+ await f.roleService.edit(f.owner,{roleId:f.role.id,expectedVersion:f.role.version,expectedProfile:{name:f.role.name},fields:{...f.fields,knowledge:[f.original.id,legacy.resource.id]}})
+ const independent=await f.roleService.create(f.owner,{requestId:randomUUID(),fields:{...f.fields,name:'独立引用者',knowledge:[legacy.resource.id]}})
+ const options={body:'# 原手册',legacy:true,extra:false},base=manifest('1.2.0',options)
+ const next=await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'跳过可选资料'},manifestPath:'teloa.json',files:files(options.body,options,base).map(row=>row.path==='legacy.md'?file(row.path,'# 变更可选资料'):row),references:[]})
+ const result=await f.loads.upgrade(f.owner,command(f,{candidateContentId:next.content.id,choices:choices({resources:{legacy:'skip'}})}))
+ assert.equal(result.successor.items.find(row=>row.localId==='legacy')?.status,'skipped')
+ const current=(await f.roleService.get(f.owner,f.role.id))!,runtime=await resolveRuntimeEmployeeKnowledge(pool,f.owner,current)
+ assert.deepEqual(runtime.ids,[f.original.id])
+ await assert.rejects(f.employees.read(f.actor,{roleId:f.role.id,resourceId:legacy.resource.id}),{code:'teloa/not-found'})
+ assert.equal((await f.employees.read(f.actor,{roleId:independent.id,resourceId:legacy.resource.id})).markdown,'# 旧手册')
+ assert.equal((await pool.query('select count(*)::int n from teloa_employee_knowledge_source_retirements where owner_id=$1',[f.owner])).rows[0].n,0)
+})
 
 test('候选必须是同一模板的更高版本，同版本、更低版本与其它模板一律拒绝且不落任何写',async()=>{
  const f=await prepare()
@@ -176,7 +306,7 @@ test('被替代的加载不再接受实例写入，候选版本已在场时不�
  const {successor:latest}=await f.loads.upgrade(f.owner,{requestId:randomUUID(),loadId:successor.id,candidateContentId:third.id,expectedMappingHash:successor.mappingHash,choices:choices({resources:{guide:'candidate'}})})
  assert.equal(latest.upgrade?.loadId,successor.id)
  assert.equal(latest.upgrade?.templateVersion,'1.1.0')
- assert.equal(latest.items.find(item=>item.localId==='extra')?.carriedFrom,instanceOf(successor,'extra'))
+ assert.equal(latest.items.find(item=>item.localId==='extra')?.carriedFrom,undefined,'尚未准备的知识不沿用空实例，继任加载可直接准备')
 })
 
 test('候选版本已单独加载到同一业务空间时不能再作为继任加载，旧加载保持原样',async()=>{
@@ -742,7 +872,7 @@ test('未编辑包原文在正式升级中保留，旧库历史懒补快照，�
  }
 })
 
-test('知识导入权威链路：覆盖确认绑定版本，keep-local员工采用candidate正文并从v1重新编辑',{timeout:60_000},async t=>{
+test('明确采用候选知识：覆盖确认绑定版本，keep-local员工采用candidate正文并从v1重新编辑',{timeout:60_000},async t=>{
  await initializeResources(pool);await initializeIndustryKnowledge(pool)
  const root=await mkdtemp(join(tmpdir(),'teloa-import-knowledge-'));t.after(()=>rm(root,{recursive:true,force:true}))
  const f=await prepare(),actor={ownerId:f.owner,kind:'human' as const,scopeIds:[f.load.scope]},knowledge=new MarkdownKnowledgeService(pool,root,'default',identity),catalog=combineReferenceCatalogs(createPublicReferenceCatalog(),new IndustryReferenceCatalog(pool,f.market,f.loads),new MarkdownKnowledgeCatalog(knowledge)),resources=new ResourceService(pool,catalog,identity),industryKnowledge=new IndustryKnowledgeService(pool,identity,f.loads,catalog,resources),employees=new EmployeeKnowledgeService(pool,knowledge,resources,identity)
@@ -786,20 +916,21 @@ test('知识导入权威链路：覆盖确认绑定版本，keep-local员工采�
  assert.equal((await employees.revise(gActor,{...gTarget,requestId:randomUUID(),expectedBodyVersion:1,expectedContentHash:gCurrent.contentHash,markdown:'卸载后仍可维护原知识'})).document.bodyVersion,2)
 })
 
-test('知识未变化而其他资源升级时沿用原基线，清空本地历史后不产生无法完成的pending',{timeout:60_000},async t=>{
+test('知识未变化而其他资源升级时保留员工编辑与完整历史，不产生pending',{timeout:60_000},async t=>{
  await initializeResources(pool);await initializeIndustryKnowledge(pool)
  const root=await mkdtemp(join(tmpdir(),'teloa-unchanged-knowledge-'));t.after(()=>rm(root,{recursive:true,force:true}))
  const f=await prepare(),actor={ownerId:f.owner,kind:'human' as const,scopeIds:[f.load.scope]},knowledge=new MarkdownKnowledgeService(pool,root,'default',identity),catalog=combineReferenceCatalogs(createPublicReferenceCatalog(),new IndustryReferenceCatalog(pool,f.market,f.loads),new MarkdownKnowledgeCatalog(knowledge)),resources=new ResourceService(pool,catalog,identity),industryKnowledge=new IndustryKnowledgeService(pool,identity,f.loads,catalog,resources),employees=new EmployeeKnowledgeService(pool,knowledge,resources,identity)
  const original=await industryKnowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'guide')});assert.ok(original.resource)
  const roles=new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),industryKnowledge,new RoleService(pool,identity)),created=await roles.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'analyst')});assert.ok(created.role)
  const target={roleId:created.role.id,resourceId:original.resource.id},before=await employees.read(actor,target)
- await employees.revise(actor,{...target,requestId:randomUUID(),expectedBodyVersion:1,expectedContentHash:before.contentHash,markdown:'需被导入清空的本地历史'})
+ const edited=await employees.revise(actor,{...target,requestId:randomUUID(),expectedBodyVersion:1,expectedContentHash:before.contentHash,markdown:'升级仍保留的本地历史'})
  const candidate=await content(f.owner,f.market,'1.2.0',{body:'# 原手册',legacy:false,extra:true}),preview=await f.loads.previewKnowledgeReset(f.owner,{loadId:f.load.id,expectedMappingHash:f.load.mappingHash,candidateContentId:candidate.id,candidateContentHash:candidate.hash})
  const upgraded=await f.loads.upgrade(f.owner,command(f,{candidateContentId:candidate.id,choices:choices({resources:{legacy:'skip',extra:'candidate'}}),knowledgeResetDigest:preview.digest}))
+ assert.deepEqual(preview.documents,[])
  assert.equal(upgraded.successor.items.find(item=>item.localId==='guide')?.carriedFrom,instanceOf(f.load,'guide'))
  assert.equal((await pool.query("select count(*)::int n from teloa_employee_knowledge_import_transitions where owner_id=$1 and state='pending'",[f.owner])).rows[0].n,0)
- const listed=await employees.list(actor,{roleId:created.role.id,requireReady:true});assert.equal(listed[0]?.bodyVersion,1);assert.equal(listed[0]?.resource.id,original.resource.id)
- assert.equal((await employees.read(actor,target)).markdown,'# 原手册');assert.deepEqual((await employees.versions(actor,target)).map(row=>row.version),[1])
+ const listed=await employees.list(actor,{roleId:created.role.id,requireReady:true});assert.equal(listed[0]?.bodyVersion,2);assert.equal(listed[0]?.resource.id,edited.document.resource.id)
+ assert.equal((await employees.read(actor,target)).markdown,'升级仍保留的本地历史');assert.deepEqual((await employees.versions(actor,target)).map(row=>row.version),[1,2])
 })
 
 test('candidate删除员工知识时未来列表与解析移除旧文，重新引入同localId后从新基线v1恢复',{timeout:60_000},async t=>{
@@ -812,20 +943,22 @@ test('candidate删除员工知识时未来列表与解析移除旧文，重新�
  const upgraded=await f.loads.upgrade(f.owner,command(f,{candidateContentId:removed.content.id,choices:choices({resources:{guide:'skip',legacy:'skip'},relations:'candidate'})}))
  assert.deepEqual(await employees.list(actor,{roleId:created.role.id,requireReady:true}),[])
  await assert.rejects(employees.read(actor,{roleId:created.role.id,resourceId:original.resource.id}),{code:'teloa/not-found'})
- assert.ok(!(await resources.list(actor)).resources.some(row=>row.id===original.resource!.id))
+ assert.ok((await resources.list(actor)).resources.some(row=>row.id===original.resource!.id),'包内停止采用不撤回独立资源库中的原资源')
  const role=await roleService.get(f.owner,created.role.id);assert.equal(role!.version,created.role.version);assert.deepEqual(role!.knowledge,[original.resource.id],'原控制身份保留，内容可用性由有效引用解析')
  const reintroduced=await content(f.owner,f.market,'1.4.0',{body:'# 重新引入的手册',legacy:false,extra:false}),next=await f.loads.upgrade(f.owner,{requestId:randomUUID(),loadId:upgraded.successor.id,candidateContentId:reintroduced.id,expectedMappingHash:upgraded.successor.mappingHash,choices:choices({resources:{guide:'candidate'},relations:'candidate'})})
- await assert.rejects(employees.list(actor,{roleId:created.role.id,requireReady:true}),error=>error instanceof WorkError&&error.details?.reason==='employee-knowledge-import-pending')
+ await assert.rejects(employees.list(actor,{roleId:created.role.id,requireReady:true}),error=>error instanceof WorkError&&error.code==='teloa/dependency-unavailable'&&error.details?.reason==='role-knowledge-unprepared')
  const restored=await industryKnowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:next.successor.id,itemInstanceId:instanceOf(next.successor,'guide')});assert.ok(restored.resource)
  const listed=await employees.list(actor,{roleId:created.role.id,requireReady:true});assert.equal(listed[0]?.bodyVersion,1);assert.equal(listed[0]?.resource.id,restored.resource.id)
  assert.equal((await employees.read(actor,{roleId:created.role.id,resourceId:original.resource.id})).markdown,'# 重新引入的手册')
  const currentRole=(await roleService.get(f.owner,created.role.id))!,{id:_id,ownerId:_owner,version:_version,state:_state,createdAt:_createdAt,updatedAt:_updatedAt,...fields}=currentRole
  const editedRole=await roleService.edit(f.owner,{roleId:currentRole.id,expectedVersion:currentRole.version,expectedProfile:{name:currentRole.name},fields:{...fields,duty:'重新引入资料后仍可维护职责',responsibility:fields.responsibility??testRoleResponsibility}})
  assert.deepEqual(editedRole.knowledge,[original.resource.id]);assert.equal((await employees.list(actor,{roleId:created.role.id,requireReady:true}))[0]?.resource.id,restored.resource.id)
- await assert.rejects(roleService.create(f.owner,{requestId:randomUUID(),fields:{...fields,responsibility:fields.responsibility??testRoleResponsibility}}),{code:'teloa/invalid-input'})
+ const independent=await roleService.create(f.owner,{requestId:randomUUID(),fields:{...fields,name:'独立采用原手册的员工',responsibility:fields.responsibility??testRoleResponsibility}})
+ assert.equal((await employees.read(actor,{roleId:independent.id,resourceId:original.resource.id})).markdown,'# 原手册')
  await pool.query("update teloa_roles set state='paused' where owner_id=$1 and id=$2",[f.owner,editedRole.id])
  const withoutKnowledge=await roleService.edit(f.owner,{roleId:editedRole.id,expectedVersion:editedRole.version,expectedProfile:{name:editedRole.name},fields:{...fields,knowledge:[],responsibility:fields.responsibility??testRoleResponsibility}})
- await assert.rejects(roleService.edit(f.owner,{roleId:withoutKnowledge.id,expectedVersion:withoutKnowledge.version,expectedProfile:{name:withoutKnowledge.name},fields:{...fields,responsibility:fields.responsibility??testRoleResponsibility}}),{code:'teloa/invalid-input'},'已从当前员工定义移除的旧origin不能借历史alias作为新增引用洗白')
+ const rebound=await roleService.edit(f.owner,{roleId:withoutKnowledge.id,expectedVersion:withoutKnowledge.version,expectedProfile:{name:withoutKnowledge.name},fields:{...fields,responsibility:fields.responsibility??testRoleResponsibility}})
+ assert.deepEqual(rebound.knowledge,[original.resource.id],'原资源仍有效，可经显式员工编辑重新绑定')
 })
 
 test('原包首次COW复用v1资源的历史回读与恢复通过真实PG、宿主校验和contract',{timeout:60_000},async t=>{

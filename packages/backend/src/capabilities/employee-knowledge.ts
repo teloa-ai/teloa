@@ -100,10 +100,11 @@ async function assertImportReady(db:Pick<PoolClient,'query'>,owner:string,roleId
  if((await db.query('select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and role_id=$2 and state=\'pending\' and (origin_resource_id=any($3::uuid[]) or previous_resource_id=any($3::uuid[])) limit 1',[owner,roleId,resourceIds])).rowCount)throw pendingImport()
 }
 /** 与升级加载同事务固定待接入状态；在途固定读不消费此门槛。 */
-export async function stageEmployeeKnowledgeImportBaselinesInTransaction(db:PoolClient,owner:string,input:{previousResourceIds:string[];loadId:string;now:string}):Promise<void>{
+export async function stageEmployeeKnowledgeImportBaselinesInTransaction(db:PoolClient,owner:string,input:{previousResourceIds:string[];loadId:string;now:string;roleIds?:string[]}):Promise<void>{
  if(!resourceId(input.loadId)||!Number.isFinite(Date.parse(input.now))||!Array.isArray(input.previousResourceIds)||input.previousResourceIds.some(id=>!resourceId(id)))throw bad()
  if(!input.previousResourceIds.length||!await present(db))return
- const roles=(await db.query(`select id,definition from teloa_roles r where r.owner_id=$1 and (r.definition->'knowledge' ?| $2::text[] or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.role_id=r.id and b.current_resource_id=any($2::uuid[]))) order by r.id for update`,[owner,input.previousResourceIds])).rows
+ const scope=resetScope({originResourceIds:input.previousResourceIds,...(input.roleIds===undefined?{}:{roleIds:input.roleIds})})
+ const roles=(await db.query(`select id,definition from teloa_roles r where r.owner_id=$1 and ($3::uuid[] is null or r.id=any($3::uuid[])) and (r.definition->'knowledge' ?| $2::text[] or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.role_id=r.id and b.current_resource_id=any($2::uuid[]))) order by r.id for update`,[owner,scope.originResourceIds,scope.roleIds??null])).rows
  for(const role of roles){
   const aliases=(await db.query('select origin_resource_id,current_resource_id from teloa_employee_knowledge_baselines where owner_id=$1 and role_id=$2 and current_resource_id=any($3::uuid[])',[owner,role.id,input.previousResourceIds])).rows
   const fields=roleDefinition(role.definition),origins=[...aliases.map(row=>({origin:row.origin_resource_id,previous:row.current_resource_id})),...fields.knowledge.filter(id=>input.previousResourceIds.includes(id)&&!aliases.some(row=>row.origin_resource_id===id)).map(id=>({origin:id,previous:id}))]
@@ -116,13 +117,15 @@ export async function cancelEmployeeKnowledgeImportBaselinesInTransaction(db:Poo
  if(await present(db))await db.query("update teloa_employee_knowledge_import_transitions set state='cancelled',updated_at=$3 where owner_id=$1 and load_id=$2 and state='pending'",[owner,loadId,now])
 }
 /** 包移除项仅影响未来使用；既有执行的固定正文和反向授权身份保留。 */
-export async function retireEmployeeKnowledgeImportDocumentsInTransaction(db:PoolClient,owner:string,input:{previousLoadId:string;loadId:string;resources:{resourceId:string;localId:string}[];now:string}):Promise<void>{
+export async function retireEmployeeKnowledgeImportDocumentsInTransaction(db:PoolClient,owner:string,input:{previousLoadId:string;loadId:string;resources:{resourceId:string;localId:string}[];now:string;roleIds?:string[]}):Promise<void>{
  if(!resourceId(input.previousLoadId)||!resourceId(input.loadId)||!Number.isFinite(Date.parse(input.now))||!Array.isArray(input.resources)||input.resources.some(row=>!resourceId(row.resourceId)||typeof row.localId!=='string'||!row.localId))throw bad()
  if(!await present(db))return
- await db.query('update teloa_employee_knowledge_retirements set load_id=$3,updated_at=$4 where owner_id=$1 and load_id=$2',[owner,input.previousLoadId,input.loadId,input.now])
+ const scope=resetScope({originResourceIds:input.resources.map(row=>row.resourceId),...(input.roleIds===undefined?{}:{roleIds:input.roleIds})})
+ await db.query('update teloa_employee_knowledge_retirements set load_id=$3,updated_at=$4 where owner_id=$1 and load_id=$2 and ($5::uuid[] is null or role_id=any($5::uuid[]))',[owner,input.previousLoadId,input.loadId,input.now,scope.roleIds??null])
  for(const removed of input.resources){
-  await db.query(`insert into teloa_employee_knowledge_source_retirements select owner_id,spec->>'sourceId',spec->>'sourceVersion',id,$3,$4 from teloa_resources where owner_id=$1 and id=$2 on conflict do nothing`,[owner,removed.resourceId,input.loadId,input.now])
-  const roles=(await db.query(`select id,definition from teloa_roles r where r.owner_id=$1 and (r.definition->'knowledge' ? $2 or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.role_id=r.id and b.current_resource_id=$2::uuid)) order by r.id for update`,[owner,removed.resourceId])).rows
+  // 包内移除只撤销选定使用方的采用；共享原资源继续供其他使用方和独立资源库使用。
+  if(scope.roleIds===undefined)await db.query(`insert into teloa_employee_knowledge_source_retirements select owner_id,spec->>'sourceId',spec->>'sourceVersion',id,$3,$4 from teloa_resources where owner_id=$1 and id=$2 on conflict do nothing`,[owner,removed.resourceId,input.loadId,input.now])
+  const roles=(await db.query(`select id,definition from teloa_roles r where r.owner_id=$1 and ($3::uuid[] is null or r.id=any($3::uuid[])) and (r.definition->'knowledge' ? $2 or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.role_id=r.id and b.current_resource_id=$2::uuid)) order by r.id for update`,[owner,removed.resourceId,scope.roleIds??null])).rows
   for(const role of roles){
    const aliases=(await db.query('select origin_resource_id from teloa_employee_knowledge_baselines where owner_id=$1 and role_id=$2 and current_resource_id=$3',[owner,role.id,removed.resourceId])).rows
    const origins=aliases.length?aliases.map(row=>String(row.origin_resource_id)):[removed.resourceId]
@@ -185,11 +188,12 @@ export async function confirmEmployeeKnowledgeImportResetInTransaction(db:PoolCl
 }
 
 /** 新包知识实例正式提交后，按旧包资源身份推进基线；员工定义和授权版本保持不变。 */
-export async function replaceEmployeeKnowledgeImportBaselineInTransaction(db:PoolClient,owner:string,input:{previousResourceId:string;resourceId:string;now:string},readPrevious:(db:PoolClient,id:string)=>Promise<string>):Promise<void>{
+export async function replaceEmployeeKnowledgeImportBaselineInTransaction(db:PoolClient,owner:string,input:{previousResourceId:string;resourceId:string;now:string;roleIds?:string[]},readPrevious:(db:PoolClient,id:string)=>Promise<string>):Promise<void>{
  if(!resourceId(input.previousResourceId)||!resourceId(input.resourceId)||!Number.isFinite(Date.parse(input.now)))throw bad()
  if(!await present(db))return
  // 与员工启用及知识编辑一致，先锁员工再锁资料，避免基线接入与启用形成反向锁链。
- const roles=(await db.query(`select id,definition from teloa_roles r where r.owner_id=$1 and (r.definition->'knowledge' ? $2 or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.role_id=r.id and b.current_resource_id=$2::uuid)) order by r.id for update`,[owner,input.previousResourceId])).rows
+ const scope=resetScope({originResourceIds:[input.previousResourceId],...(input.roleIds===undefined?{}:{roleIds:input.roleIds})})
+ const roles=(await db.query(`select id,definition from teloa_roles r where r.owner_id=$1 and ($3::uuid[] is null or r.id=any($3::uuid[])) and (r.definition->'knowledge' ? $2 or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.role_id=r.id and b.current_resource_id=$2::uuid)) order by r.id for update`,[owner,input.previousResourceId,scope.roleIds??null])).rows
  const resources=(await db.query('select * from teloa_resources where owner_id=$1 and id=any($2::uuid[]) order by id for share',[owner,[input.previousResourceId,input.resourceId]])).rows
  const previous=resources.find(row=>row.id===input.previousResourceId),next=resources.find(row=>row.id===input.resourceId)
  if(!previous||!next||next.status!=='active'||!isRecord(previous.spec)||!isRecord(next.spec))throw new WorkError('teloa/forbidden','包知识基线资源不可用。')

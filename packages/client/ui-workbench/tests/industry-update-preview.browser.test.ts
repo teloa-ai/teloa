@@ -37,6 +37,18 @@ test('行业更新真实React：摘要基线读取、重试、身份固定与候
    assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);cases.push({name:'summary-load-diff-submit',requested,result,errors,blocked})
   }finally{await context.close()}
  })
+ await t.test('知识可选择保留当前版本，切换其他配置和提交不再强制覆盖，必需知识不提供跳过',async()=>{
+  const {context,page,errors,blocked}=await setup();try{
+   await selectLoad(page);await page.evaluate(()=>(window as any).updatePreviewFixture.resolvePending());await diff(page)
+   const guide=page.getByLabel('处理：手册',{exact:true})
+   assert.equal(await guide.locator('option[value="skip"]').count(),0)
+   await guide.selectOption('keep');await page.getByRole('combobox').filter({has:page.locator('option[value="candidate"]')}).last().selectOption('candidate')
+   assert.equal(await guide.inputValue(),'keep')
+   await page.getByRole('checkbox').check();await page.getByRole('button',{name:'确认应用更新',exact:true}).click();await page.waitForFunction(()=>(window as any).updatePreviewFixture.upgrades.length===1)
+   const result=await page.evaluate(()=>(window as any).updatePreviewFixture.upgrades[0]);assert.equal(result.choices.resources.guide,'keep')
+   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);cases.push({name:'keep-knowledge-submit',result,errors,blocked})
+  }finally{await context.close()}
+ })
  await t.test('读取失败保留位置与候选，重试成功后才开放差异和提交',async()=>{
   const {context,page,errors,blocked}=await setup();try{
    await selectLoad(page);await page.evaluate(()=>(window as any).updatePreviewFixture.release(0,'error'));await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('button',{name:'确认应用更新',exact:true}).count(),0)

@@ -6,7 +6,7 @@ import {industryKnowledgeDigests} from './industry-knowledge.ts'
 export type RoleKnowledgeDependency={loadId:string;itemInstanceId:string;scope:string;required:boolean;resourceId:string|null;resourceDigest:string|null;originalResourceIds:string[]}
 const corrupt=()=>new WorkError('teloa/storage-corrupt','员工资料的关联或固定来源记录不完整。')
 
-function preparedResource(value:unknown,draft:unknown,owner:string,scope:string):{id:string;digest:string}|null{
+export function preparedIndustryKnowledgeResource(value:unknown,draft:unknown,owner:string,scope:string):{id:string;digest:string}|null{
  if(value===null)return null
  if(!isRecord(value))throw corrupt()
  const k=value,base={id:k.id,ownerId:k.owner_id,loadId:k.load_id,itemInstanceId:k.item_instance_id,downstreamRequestId:k.downstream_request_id,digest:k.digest}
@@ -47,8 +47,8 @@ export async function readRoleKnowledgeDependencies(db:Pick<PoolClient,'query'>,
  const dependencies=rows.map(row=>{
   const fixed=row.fixed
   if(!resourceId(row.load_id)||!resourceId(row.instance_id)||typeof row.scope!=='string'||typeof row.required!=='boolean'||!isRecord(fixed)||fixed.kind!=='knowledge'||fixed.version!==row.version||fixed.title!==row.title||fixed.required!==row.required)throw corrupt()
-  const current=row.status==='pending-adapter'?preparedResource(row.knowledge,row.draft,owner,row.scope):null
-  const original=preparedResource(row.original,row.original_draft,owner,row.scope)
+  const current=row.status==='pending-adapter'?preparedIndustryKnowledgeResource(row.knowledge,row.draft,owner,row.scope):null
+  const original=preparedIndustryKnowledgeResource(row.original,row.original_draft,owner,row.scope)
   return {loadId:row.load_id,itemInstanceId:row.instance_id,scope:row.scope,required:row.required,resourceId:current?.id??null,resourceDigest:current?.digest??null,originalResourceIds:original?[original.id]:[]}
  })
  return {dependencies,revision:JSON.stringify(rows)}

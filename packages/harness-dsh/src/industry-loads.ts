@@ -61,8 +61,9 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
  return async(method:string,payload:unknown):Promise<IndustryLoadRecord|IndustryLoadPage|IndustryLoadUpgradeResult|{digest:string;documents:unknown[]}>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   if(method==='industry-loads/knowledge-reset-preview'){
-   const input=taskInput(payload,['loadId','expectedMappingHash','candidateContentId','candidateContentHash'])
+   const input=taskInput(payload,['loadId','expectedMappingHash','candidateContentId','candidateContentHash','choices'])
    if(!uuid(input.loadId)||!hash(input.expectedMappingHash)||(input.candidateContentId===undefined)!==(input.candidateContentHash===undefined)||input.candidateContentId!==undefined&&(!uuid(input.candidateContentId)||!hash(input.candidateContentHash)))throw new WorkError('teloa/invalid-input','知识覆盖预览的包身份或摘要不正确。')
+   if(input.choices!==undefined){try{readIndustryUpdateChoices(input.choices)}catch{throw new WorkError('teloa/invalid-input','知识覆盖预览的升级选择不正确。')}}
    const service=await get();if(!service.previewKnowledgeReset)throw new WorkError('teloa/dependency-unavailable','知识覆盖预览服务未接入。')
    const result=exact(await service.previewKnowledgeReset(owner,payload),['digest','documents'])
    if(!hash(result.digest)||!Array.isArray(result.documents)||result.documents.some(item=>!isRecord(item)||!uuid(item.roleId)||!uuid(item.resourceId)||!uuid(item.knowledgeId)||!positive(item.bodyVersion)||!hash(item.contentHash)||!text(item.title,200)))throw invalid()

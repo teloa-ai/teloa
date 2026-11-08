@@ -71,9 +71,12 @@ export class IndustryKnowledgeService{
   if(load?.status!=='active'){if(requireActive)throw new WorkError('teloa/conflict','行业包已卸载或被替代，不能继续接入新版知识。');return}
   const previous=load?.supersedes??load?.reloads
   if(!previous)return
-  const origins=(await client.query(`select k.resource_id from teloa_industry_load_items i join teloa_industry_knowledge_instances k on k.owner_id=$1 and k.item_instance_id=coalesce(i.carried_from,i.instance_id) where i.load_id=$2 and i.local_id=$3 and i.kind='knowledge' and k.resource_id is not null`,[value.ownerId,previous,value.itemLocalId])).rows
+  const origins=(await client.query(`select coalesce(k.resource_id,d.resource_id) resource_id from teloa_industry_load_items i join teloa_industry_knowledge_instances k on k.owner_id=$1 and k.item_instance_id=coalesce(i.carried_from,i.instance_id) left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id and d.status='applied' where i.load_id=$2 and i.local_id=$3 and i.kind='knowledge' and coalesce(k.resource_id,d.resource_id) is not null`,[value.ownerId,previous,value.itemLocalId])).rows
   if((await client.query("select to_regclass('teloa_employee_knowledge_retirements') as present")).rows[0]?.present!=null)origins.push(...(await client.query('select distinct removed_resource_id as resource_id from teloa_employee_knowledge_retirements where owner_id=$1 and load_id=any($2::uuid[]) and local_id=$3',[value.ownerId,[previous,value.loadId],value.itemLocalId])).rows)
-  for(const origin of origins)await replaceEmployeeKnowledgeImportBaselineInTransaction(client,value.ownerId,{previousResourceId:origin.resource_id,resourceId:resource.id,now:this.identity.now()},async(db,id)=>(await this.resources.readFixedInTransaction(db,actor(value.ownerId,value.scope),id)).text)
+  for(const origin of origins){
+   const roleIds=(await client.query("select distinct role_id from teloa_employee_knowledge_import_transitions where owner_id=$1 and load_id=$2 and previous_resource_id=$3 and state in ('pending','completed') order by role_id",[value.ownerId,value.loadId,origin.resource_id])).rows.map(row=>String(row.role_id))
+   await replaceEmployeeKnowledgeImportBaselineInTransaction(client,value.ownerId,{previousResourceId:origin.resource_id,resourceId:resource.id,roleIds,now:this.identity.now()},async(db,id)=>(await this.resources.readFixedInTransaction(db,actor(value.ownerId,value.scope),id)).text)
+  }
  }
  private base(value:Stored){return {id:value.id,ownerId:value.ownerId,loadId:value.loadId,itemInstanceId:value.itemInstanceId,itemLocalId:value.itemLocalId,title:value.title,scope:value.scope,sourceId:value.sourceId,sourceVersion:value.sourceVersion,revision:value.revision,createdAt:value.createdAt,updatedAt:value.updatedAt}}
  private async update(value:Stored,fields:{phase:Stored['phase'];draft?:ResourceDraft;resourceId?:string;failure?:{code:string;message:string}}):Promise<Stored>{
