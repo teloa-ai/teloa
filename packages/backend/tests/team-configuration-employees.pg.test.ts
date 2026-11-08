@@ -38,8 +38,26 @@ test('真实PG：独立员工创建、资料修改和职责修订固定完整定
  assert.deepEqual(await f.history.get(f.actor,{scope:'SOC',version:1}),first)
  const api=createTeamConfigurationApi(createTeamConfigurationHandler(f.owner,async()=>f.actor.scopeIds,async()=>f.history),f.owner)
  assert.deepEqual(await api.get('SOC',3),third);const page=await api.history('SOC');assert.equal(page.items[0]?.employees,1);assert.ok(page.items[0]?.coverage.some(item=>item==='employee-definitions'))
+ const comparison=await api.compare('SOC',1);assert.deepEqual(comparison.target,first);assert.deepEqual(comparison.current,third.snapshot);assert.equal(comparison.currentRevisionHash,third.hash);assert.equal(comparison.matchesCurrentRevision,true)
+ assert.equal(comparison.differences.length,1);assert.equal(comparison.differences[0]?.layer,'employee-definitions');assert.equal(comparison.differences[0]?.action,'replace');assert.deepEqual(comparison.unrecordedLayers,['application-connections','package-instances','automation-definitions'])
+ assert.deepEqual((await api.compare('SOC',3)).differences,[]);assert.deepEqual(await f.current(),{revision:third,matchesCurrent:true},'比较不增加修订或改变定义')
  assert.ok(page.items.every(item=>!('snapshot' in item)));assert.equal((await f.current('AppSec')).revision,null)
  await f.roles.ensurePersonalTwin(f.owner);assert.equal((await f.current('general')).revision,null,'个人分身不计为团队员工')
+})
+test('真实PG：比较在同一MVCC快照读取当前定义和修订头，不混合并发提交；未记账变更按实际状态展示',async()=>{
+ const f=services(),role=await f.create(),initial=(await f.current()).revision!,db=await env.pool.connect()
+ try{
+  await db.query('begin isolation level repeatable read read only');await db.query('select count(*) from teloa_team_configuration_heads where owner_id=$1',[f.owner])
+  const changed=await f.roles.edit(f.owner,edit(role,{duty:'并发提交的新职责'})),latest=(await f.current()).revision!
+  const prior=await f.history.compareInTransaction(db,f.actor,{scope:'SOC',version:1})
+  assert.deepEqual(prior.current,initial.snapshot);assert.equal(prior.currentRevisionHash,initial.hash);assert.equal(prior.matchesCurrentRevision,true);assert.deepEqual(prior.differences,[])
+  await db.query('commit')
+  const actual=await f.history.compare(f.actor,{scope:'SOC',version:1});assert.deepEqual(actual.current,latest.snapshot);assert.equal(actual.currentRevisionHash,latest.hash);assert.equal(actual.differences.length,1)
+  await env.pool.query("update teloa_roles set definition=jsonb_set(definition,'{duty}',to_jsonb($2::text)) where id=$1",[changed.id,'历史外的实际配置'])
+  const drift=await f.history.compare(f.actor,{scope:'SOC',version:2});assert.equal(drift.matchesCurrentRevision,false);assert.equal(drift.currentRevisionHash,latest.hash);assert.equal(drift.differences.length,1);assert.equal(employees(drift.current)[0]!.definition.duty,'历史外的实际配置')
+  await assert.rejects(f.history.compare({ownerId:randomUUID(),scopeIds:['SOC']},{scope:'SOC',version:1}),{code:'teloa/not-found'})
+  await assert.rejects(f.history.compare({ownerId:f.owner,scopeIds:['AppSec']},{scope:'SOC',version:1}),{code:'teloa/forbidden'})
+ }finally{await db.query('rollback');db.release()}
 })
 test('真实PG：暂停、撤销工具及恢复不改变配置历史，后续编辑仍不包含状态或授权',async()=>{
  const f=services(),role=await f.create(),initial=await f.current(),lifecycle=new RoleLifecycleService(env.pool,identity)
@@ -100,6 +118,7 @@ test('真实PG：旧v1保留原摘要和覆盖范围，首次员工写入追加v
  const api=createTeamConfigurationApi(createTeamConfigurationHandler(f.owner,async()=>f.actor.scopeIds,async()=>f.history),f.owner),history=await api.history('SOC')
  assert.equal(history.items[0]?.employees,1);assert.equal(history.items[2]?.employees,undefined);assert.deepEqual(history.items[2]?.coverage,['package-layout','skill-adoptions','business-configuration'])
  assert.equal((await api.get('SOC',1)).snapshot.format,'teloa.team-configuration/v1')
+ const comparison=await api.compare('SOC',1);assert.deepEqual(comparison.differences,[]);assert.ok(comparison.unrecordedLayers.includes('employee-definitions'),'没有记录员工的旧历史不能推导为删除当前员工')
 })
 test('真实PG：嵌套员工写入拒绝外层未锁的业务范围，不晚取第二把域锁或留下中间修订',async()=>{
  const f=services(),role=await f.create(['AppSec'],'paused'),before=await f.current('AppSec'),db=await env.pool.connect(),blocker=await env.pool.connect()

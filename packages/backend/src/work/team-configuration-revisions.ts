@@ -3,6 +3,7 @@ import {WorkError,isBusinessScopeKey,taskInput,roleDefinition,readTeamConfigurat
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
 import {teamConfigurationInstanceTables} from './team-configuration-package-instances.ts'
+import {compareTeamConfiguration,readTeamConfigurationComparison,type TeamConfigurationComparison} from '@teloa/contract'
 
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队资源组合修订记录不完整。')
 const conflict=()=>new WorkError('teloa/version-conflict','团队资源组合在本次变更期间发生变化。')
@@ -218,14 +219,27 @@ export class TeamConfigurationRevisionService{
  }
  async get(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationRevision>{
   const row=taskInput(input,['scope','version']);authorize(actor,row.scope);if(!positive(row.version))throw new WorkError('teloa/invalid-input','需要有效的团队配置修订号。')
-  return this.tx(async db=>{
+  return this.tx(db=>this.getInTransaction(db,actor,row))
+ }
+ /** 比较和后续恢复复用同一事务快照，不在各层分别读取“当前版本”。 */
+ async getInTransaction(db:PoolClient,actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationRevision>{
+   const row=taskInput(input,['scope','version']);authorize(actor,row.scope);if(!positive(row.version))throw new WorkError('teloa/invalid-input','需要有效的团队配置修订号。')
    const latest=await head(db,actor.ownerId,row.scope as string);if(!latest||Number(row.version)>latest.version)throw new WorkError('teloa/not-found','团队配置修订不存在。')
    const saved=(await db.query(`select r.*,p.record_hash as previous_hash,${skillReferences} from teloa_team_configuration_revisions r
     left join teloa_team_configuration_revisions p on p.owner_id=r.owner_id and p.scope=r.scope and p.version=r.version-1
     where r.owner_id=$1 and r.scope=$2 and r.version=$3`,[actor.ownerId,row.scope,row.version])).rows[0]
    if(!saved)throw corrupt();const revision=stored(saved,actor.ownerId,row.scope as string)
    if(revision.parentHash!==saved.previous_hash)throw corrupt();return revision
-  })
+ }
+ async compare(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationComparison>{
+  const row=taskInput(input,['scope','version']);authorize(actor,row.scope);if(!positive(row.version))throw new WorkError('teloa/invalid-input','需要有效的团队配置修订号。')
+  return this.tx(db=>this.compareInTransaction(db,actor,row))
+ }
+ async compareInTransaction(db:PoolClient,actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationComparison>{
+  const row=taskInput(input,['scope','version']);authorize(actor,row.scope)
+  const target=await this.getInTransaction(db,actor,row),current=await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,target.scope),latest=await head(db,actor.ownerId,target.scope)
+  const body={ownerId:actor.ownerId,scope:target.scope,target,current,currentRevisionHash:latest?.hash??null,matchesCurrentRevision:!!latest&&latest.snapshotHash===teamConfigurationHash(current),...compareTeamConfiguration(current,target.snapshot)}
+  return readTeamConfigurationComparison({...body,comparisonHash:teamConfigurationHash(body)})
  }
  async history(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationHistory>{
   const row=taskInput(input,['scope','before','limit']);authorize(actor,row.scope)

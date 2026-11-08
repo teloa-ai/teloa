@@ -40,7 +40,7 @@ for(const mode of ['business-desktop','business-narrow-dark','general'] as const
  const actions=businessMoreActions(mode==='general'?'general':'SOC')
  if(mode==='business-narrow-dark')assert.equal(await group.getByRole('button').first().evaluate((el:HTMLElement)=>getComputedStyle(el).color),await page.locator('main').evaluate((el:HTMLElement)=>getComputedStyle(el).color),'菜单动作文字须在深色下可读')
  assert.equal(await group.getByRole('button').count(),actions.length)
- if(mode!=='general')assert.deepEqual(await group.getByRole('button').allTextContents(),['调整业务定义','数据连接','业务资源','手动定义','分享业务配置','已完成任务','当前业务任务','变更集复核','业务团队'])
+ if(mode!=='general')assert.deepEqual(await group.getByRole('button').allTextContents(),['调整业务定义','数据连接','业务资源','手动定义','分享业务配置','已完成任务','当前业务任务','变更集复核','业务团队','团队配置历史'])
  const bounds=await group.boundingBox();assert.ok(bounds&&bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=(mode==='business-narrow-dark'?430:1400)&&bounds.y+bounds.height<=700)
  if(process.env.TELOA_MORE_EVIDENCE)await page.screenshot({path:process.env.TELOA_MORE_EVIDENCE+'/more-'+mode+'.png',fullPage:true})
  await page.getByRole('button',{name:'菜单外面',exact:true}).click();assert.equal(await group.isVisible(),false)

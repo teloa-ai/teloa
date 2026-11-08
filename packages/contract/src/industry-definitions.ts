@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto'
+import {hash} from 'fast-sha256'
 import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
 import {readMcpConnectionSetup,type McpConnectionSetup} from './template-share.mjs'
@@ -66,5 +66,7 @@ export function readIndustryPluginDefinition(value:unknown):IndustryPluginDefini
 export const mcpToolFullName=(server:string,tool:string)=>{
  const joined='mcp__'+server+'__'+tool,normalized=joined.replace(/[^A-Za-z0-9_-]/g,'_')
  if(normalized===joined&&normalized.length<=64)return normalized
- return normalized.slice(0,64-12-1)+'_'+createHash('sha256').update(server+'\0'+tool).digest('hex').slice(0,12)
+ // 同一契约也在浏览器核验历史绑定；使用现有 SHA-256 实现，不能依赖 Node 内建模块。
+ const suffix=Array.from(hash(new TextEncoder().encode(server+'\0'+tool)).subarray(0,6),byte=>byte.toString(16).padStart(2,'0')).join('')
+ return normalized.slice(0,64-12-1)+'_'+suffix
 }

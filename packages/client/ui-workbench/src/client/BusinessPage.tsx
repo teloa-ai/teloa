@@ -1,3 +1,5 @@
+import {TeamConfigurationHistory} from './TeamConfigurationHistory.js'
+import type {TeamConfigurationApi} from './team-configuration-api.js'
 import {DashboardShareProvider} from './BusinessDashboardShare.js'
 import {applyPageCreatedBusinessDefinition} from './page-create-business-definition.js'
 import {BusinessWorkspace,type BusinessWorkspaceServices} from './BusinessWorkspace.js'
@@ -49,7 +51,7 @@ import {businessLibraryText} from './business-library-presentation.js'
 import {localizeWorkError} from './i18n/errors.js'
 import {businessMoreActionTitles} from './business-more-actions.js'
 
-type Props={shareDraftKey?:string|undefined;contentRevision?:number;externalMore?:boolean;projectConversations?:ProjectConversationActions;workspace?:BusinessWorkspaceServices;chrome?:boolean;configuration?:BusinessConfigurationServices;plugins?:readonly IndustryPluginInstance[];projectApi:ProjectApi;openProjectItem:(item:import('@teloa/contract').ProjectItem|import('@teloa/contract').ProjectReferenceItem)=>void|Promise<void>;scopeLabels?:readonly BusinessScopeLabel[];embedded?:boolean;openFull?:()=>void;automations?:number;plans?:readonly {scope:string;state:string;title:string}[];goComposition?:(target:CompositionTarget)=>void;backHome:()=>void;openStaff:(scope:string)=>void;manageIndustryResources:(scope:string)=>void;industryLoads:readonly IndustryLoadRecord[];dataSources:readonly IndustryDataSourceInstance[];/** 与业务台账首页卡同一份来源观测；没传时只按模板实例计数。 */sourceObservation?:BusinessSourceObservation;visible:boolean;state:TaskPreview;target:BusinessTarget;go:(target:BusinessTarget)=>void;openTask:(id:string)=>void;openWork:()=>void;openMessages:()=>void;openGroups:()=>void;openResources:()=>void;market:(id?:string)=>void;capabilities:(scope:CollaborationScope)=>ReactNode;openPlans:(scope:CollaborationScope)=>void;businessLedgerApi:BusinessLedgerApi;businessCustomizationApi:BusinessCustomizationApi;businessShareApi:BusinessShareApi;pageCreate:{api:PageCreateApi;prepare:(prompt:{sourceId:string;title:string;text:string})=>void|Promise<void>;openMarket:()=>void;confirmConnector:(scope:string,preview:import('@teloa/contract').PageCreateDraftPreview)=>Promise<string>;openConnector:(value:string)=>void};businessTaskApi:BusinessTaskApi;createBusinessTask:(request:BusinessTaskRequest)=>Promise<BusinessTaskResult>;recoverBusinessTask:()=>Promise<BusinessTaskResult>;isPinned?:boolean;togglePin?:(target:Pick<BusinessTarget,'scope'|'section'|'dashboardId'>)=>void;businessDashboardApi:BusinessDashboardApi;colorScheme:'light'|'dark'}
+type Props={teamConfigurationApi?:TeamConfigurationApi;shareDraftKey?:string|undefined;contentRevision?:number;externalMore?:boolean;projectConversations?:ProjectConversationActions;workspace?:BusinessWorkspaceServices;chrome?:boolean;configuration?:BusinessConfigurationServices;plugins?:readonly IndustryPluginInstance[];projectApi:ProjectApi;openProjectItem:(item:import('@teloa/contract').ProjectItem|import('@teloa/contract').ProjectReferenceItem)=>void|Promise<void>;scopeLabels?:readonly BusinessScopeLabel[];embedded?:boolean;openFull?:()=>void;automations?:number;plans?:readonly {scope:string;state:string;title:string}[];goComposition?:(target:CompositionTarget)=>void;backHome:()=>void;openStaff:(scope:string)=>void;manageIndustryResources:(scope:string)=>void;industryLoads:readonly IndustryLoadRecord[];dataSources:readonly IndustryDataSourceInstance[];/** 与业务台账首页卡同一份来源观测；没传时只按模板实例计数。 */sourceObservation?:BusinessSourceObservation;visible:boolean;state:TaskPreview;target:BusinessTarget;go:(target:BusinessTarget)=>void;openTask:(id:string)=>void;openWork:()=>void;openMessages:()=>void;openGroups:()=>void;openResources:()=>void;market:(id?:string)=>void;capabilities:(scope:CollaborationScope)=>ReactNode;openPlans:(scope:CollaborationScope)=>void;businessLedgerApi:BusinessLedgerApi;businessCustomizationApi:BusinessCustomizationApi;businessShareApi:BusinessShareApi;pageCreate:{api:PageCreateApi;prepare:(prompt:{sourceId:string;title:string;text:string})=>void|Promise<void>;openMarket:()=>void;confirmConnector:(scope:string,preview:import('@teloa/contract').PageCreateDraftPreview)=>Promise<string>;openConnector:(value:string)=>void};businessTaskApi:BusinessTaskApi;createBusinessTask:(request:BusinessTaskRequest)=>Promise<BusinessTaskResult>;recoverBusinessTask:()=>Promise<BusinessTaskResult>;isPinned?:boolean;togglePin?:(target:Pick<BusinessTarget,'scope'|'section'|'dashboardId'>)=>void;businessDashboardApi:BusinessDashboardApi;colorScheme:'light'|'dark'}
 const sectionKeys={work:'business.section.work',analysis:'business.section.analysis',execution:'business.section.execution',dashboards:'business.section.dashboards'} as const
 const industryReadinessKeys={
  role:'market.industry.directory.needsSetup',
@@ -142,7 +144,7 @@ export function BusinessPage(props:Props){return <DashboardShareProvider service
 function BusinessPageContent(props:Props){
  const scopes=useBusinessScopes(),{locale,t}=useI18n()
  const [startError,setStartError]=useState(''),startGeneration=useRef(0)
- const moreOrigin=useMemo(()=>({}),[props.target.scope,props.configuration?.api,props.businessCustomizationApi,props.businessShareApi,props.pageCreate.api,props.shareDraftKey])
+ const moreOrigin=useMemo(()=>({}),[props.target.scope,props.configuration?.api,props.businessCustomizationApi,props.businessShareApi,props.pageCreate.api,props.shareDraftKey,props.teamConfigurationApi])
  const currentMoreOrigin=useRef(moreOrigin);currentMoreOrigin.current=moreOrigin
  const [moreTool,setMoreTool]=useState<{origin:object;action:BusinessMoreAction}>()
  const [contentRevision,setContentRevision]=useState(0)
@@ -208,12 +210,13 @@ function BusinessMoreTools(props:Props&{action:BusinessMoreAction;close:()=>void
   {props.action==='sources'&&<><p>{title}</p>{error&&<p role="alert" className={base.error}>{error}</p>}{resources.length||sources.some(source=>source.items.some(item=>item.status!=='skipped'))?<><IndustryWorkspaceSummary resources={resources} sources={sources} manage={()=>{props.close();props.manageIndustryResources(scope)}}/>{resources.length>0&&<IndustryResourceDeclarations rows={resources} label={t('business.more.sources')} openPlans={()=>props.openPlans(scope)}/>}</>:<section className={base.empty}><h3>{copy.resourcesEmpty}</h3><div className={base.buttons}><ToolbarIconButton label={copy.prepareResourcesAction} icon={MessageSquare} disabled={busy} onClick={()=>void prepare()}/><ToolbarIconButton label={copy.openResourcesMarket} icon={Store} onClick={()=>{props.close();props.pageCreate.openMarket()}}/></div></section>}</>}
   {props.action==='manual-definition'&&classification.status==='ready'&&(classification.formal?<p role={props.configuration?.manualSetup?'status':'alert'}>{t(props.configuration?.manualSetup?'business.builder.loading':'business.manual.error')}</p>:<BusinessCustomization scope={scope} api={props.businessCustomizationApi} changed={props.changed} colorScheme={props.colorScheme}/>)}
   {props.action==='share'&&classification.status==='ready'&&(classification.formal&&props.configuration?.share?props.configuration.share(scope):<BusinessShareForm draftKey={props.shareDraftKey} scope={scope} api={props.businessShareApi} openMarket={props.market}/>)}
+  {props.action==='configuration-history'&&(props.teamConfigurationApi?<TeamConfigurationHistory scope={scope} api={props.teamConfigurationApi}/>:<p role="alert">{t('teamConfiguration.unavailable')}</p>)}
   {props.action==='changes'&&props.configuration?.reviewSetup?.(scope)}
   {props.action==='adjustment'&&classification.status==='ready'&&(classification.formal?<><p>{t('business.more.adjustmentNote')}</p><button type="button" disabled={props.configuration?.actionReady===false} onClick={()=>{if(mounted.current){props.close();props.configuration!.adjust(scope)}}}>{t('business.more.openBuilder')}</button></>:<CreateEntry entity="business-definition" titleKey="create.title.businessDefinition" scope={scope} api={props.pageCreate.api} prepare={props.pageCreate.prepare} openMarket={props.pageCreate.openMarket} onConfirm={preview=>{if(!preview.businessPreview)throw Error(t('business.custom.readFailed'));return applyPageCreatedBusinessDefinition(props.businessCustomizationApi,scope,preview.businessPreview)}}/>)}
  </div></ContextDrawer>
 }
 
-function LegacyBusinessPage({drawerClose,chrome=true,shareDraftKey,contentRevision=0,externalMore=false,configuration,plugins,projectConversations,projectApi,openProjectItem,scopeLabels,embedded=false,openFull,automations,plans,goComposition,backHome,openStaff,manageIndustryResources,industryLoads,dataSources,sourceObservation,visible,state,target,go,openTask,openWork,openMessages,openGroups,openResources,market,capabilities,openPlans,businessLedgerApi,businessCustomizationApi,businessShareApi,pageCreate,businessTaskApi,createBusinessTask,recoverBusinessTask,isPinned=false,togglePin,businessDashboardApi,colorScheme}:Props&{drawerClose?:()=>void}){
+function LegacyBusinessPage({teamConfigurationApi,drawerClose,chrome=true,shareDraftKey,contentRevision=0,externalMore=false,configuration,plugins,projectConversations,projectApi,openProjectItem,scopeLabels,embedded=false,openFull,automations,plans,goComposition,backHome,openStaff,manageIndustryResources,industryLoads,dataSources,sourceObservation,visible,state,target,go,openTask,openWork,openMessages,openGroups,openResources,market,capabilities,openPlans,businessLedgerApi,businessCustomizationApi,businessShareApi,pageCreate,businessTaskApi,createBusinessTask,recoverBusinessTask,isPinned=false,togglePin,businessDashboardApi,colorScheme}:Props&{drawerClose?:()=>void}){
   const {t,number,locale}=useI18n(),copy=businessLibraryText(locale)
   const collaborationScopes=useBusinessScopes()
   const sourceNoun=scopeLabels?.find(label=>label.scope===target.scope)?.sourceNoun
@@ -221,7 +224,7 @@ function LegacyBusinessPage({drawerClose,chrome=true,shareDraftKey,contentRevisi
   const [preparationError,setPreparationError]=useState(''),preparationGeneration=useRef(0)
   const [ledger,setLedger]=useState<BusinessLedger|undefined>(undefined)
   // 低频配置不挤占首页，统一从「更多」按需展开。
-  const [ledgerTool,setLedgerTool]=useState<'resources'|'definition'|'connector'|'customization'|'share'|'changes'|null>(null)
+  const [ledgerTool,setLedgerTool]=useState<'resources'|'definition'|'connector'|'customization'|'share'|'changes'|'configuration-history'|null>(null)
   const scroll=useRef<HTMLDivElement>(null),positions=useRef<Record<string,number>>({})
   const routeKey=JSON.stringify([target.scope,target.section,target.id,target.objectType,target.dashboardId])
   useLayoutEffect(()=>{preparationGeneration.current++;setPreparationError('');return()=>{preparationGeneration.current++}},[pageCreate.api,routeKey,visible,ledgerTool])
@@ -253,6 +256,7 @@ function LegacyBusinessPage({drawerClose,chrome=true,shareDraftKey,contentRevisi
    else if(action==='dashboards')section('dashboards')
    else if(action==='automations')openPlans(scope)
    else if(action==='team')openStaff(scope)
+   else if(action==='configuration-history')setLedgerTool('configuration-history')
    else if(action==='changes')toggleLedgerTool('changes')
    else toggleLedgerTool(action==='adjustment'?'definition':action==='connector'?'connector':action==='sources'?'resources':action==='manual-definition'?'customization':'share')
   }
@@ -298,6 +302,7 @@ function LegacyBusinessPage({drawerClose,chrome=true,shareDraftKey,contentRevisi
       {target.section!=='overview'&&target.section!=='data'&&target.section!=='work'&&target.section!=='projects'&&target.section!=='dashboards'&&<BusinessConnectionGuide {...(sourceNoun===undefined?{}:{sourceNoun})} connect={()=>manageIndustryResources(target.scope)}/>}
       </div>
     </div></div>
+    {ledgerTool==='configuration-history'&&<ContextDrawer title={t('teamConfiguration.title')} close={()=>setLedgerTool(null)}><div className={css.resourceDrawer}>{teamConfigurationApi?<TeamConfigurationHistory api={teamConfigurationApi} scope={target.scope}/>:<p role="alert">{t('teamConfiguration.unavailable')}</p>}</div></ContextDrawer>}
     {ledgerTool==='changes'&&configuration?.reviewSetup&&<ContextDrawer title={t('business.more.changes')} close={()=>setLedgerTool(null)}>{configuration.reviewSetup(target.scope)}</ContextDrawer>}
     {ledgerTool==='resources'&&<ContextDrawer title={t('business.more.sources')} close={()=>setLedgerTool(null)}><div className={css.resourceDrawer}>
       <p>{businessTitle}</p>

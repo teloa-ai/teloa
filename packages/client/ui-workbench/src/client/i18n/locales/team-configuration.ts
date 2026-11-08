@@ -1,0 +1,36 @@
+const rows=[
+ ['title','团队配置历史','團隊設定歷史','Team configuration history'],
+ ['unavailable','当前连接尚未提供团队配置历史。','目前連線尚未提供團隊設定歷史。','Team configuration history is unavailable on this connection.'],
+ ['empty','还没有团队配置修订。','尚無團隊設定修訂。','No team configuration revisions yet.'],
+ ['loading','正在读取配置历史…','正在讀取設定歷史…','Loading configuration history…'],
+ ['refresh','刷新历史','重新整理歷史','Refresh history'],
+ ['more','更早的修订','更早的修訂','Earlier revisions'],
+ ['revision','修订 {version}','修訂 {version}','Revision {version}'],
+ ['compare','比较修订 {version}','比較修訂 {version}','Compare revision {version}'],
+ ['recompare','重新比较当前配置','重新比較目前設定','Compare with current configuration again'],
+ ['comparing','正在比较当前配置…','正在比較目前設定…','Comparing with current configuration…'],
+ ['compared','与修订 {version} 比较','與修訂 {version} 比較','Comparison with revision {version}'],
+ ['note','以下列出从当前配置恢复到所选修订需要的变化；这里只进行比较，尚未执行恢复。','以下列出從目前設定還原至所選修訂所需的變更；此處僅比較，尚未執行還原。','Changes needed to restore the selected revision from the current configuration. This is a comparison; nothing has been restored.'],
+ ['unknown','双方均有记录的配置层才能比较。以下配置层没有完整记录：{layers}。','僅比較雙方均有記錄的設定層。以下設定層未完整記錄：{layers}。','Only configuration recorded on both sides can be compared. Incomplete categories: {layers}.'],
+ ['drift','当前实际配置与最新保存修订不一致，本次比较已使用实际配置。','目前實際設定與最新儲存修訂不一致，本次比較已使用實際設定。','The current configuration differs from the latest saved revision. This comparison uses the actual configuration.'],
+ ['same','已记录的配置内容相同。','已記錄的設定內容相同。','The recorded configuration content matches.'],
+ ['failed','读取失败。先前读取的记录已保留，请重试后核对最新状态。','讀取失敗。已保留先前讀取的記錄，請重試以核對最新狀態。','Could not refresh. Previously read records are preserved; retry to check the latest state.'],
+ ['initialFailed','暂时无法读取团队配置，请重试。','暫時無法讀取團隊設定，請重試。','Team configuration could not be read. Please retry.'],
+ ['add','加入','加入','Add'],['remove','移出','移出','Remove'],['replace','替换','取代','Replace'],
+ ['details','查看配置差异','檢視設定差異','View configuration differences'],
+ ['moreDifferences','显示更多差异（剩余 {count} 项）','顯示更多差異（剩餘 {count} 項）','Show more differences ({count} remaining)'],
+ ['current','当前配置','目前設定','Current configuration'],['target','所选历史配置','所選歷史設定','Selected historical configuration'],
+ ['absent','没有此项','無此項目','Not present'],
+ ['layer.package-layout','业务包组成','業務包組成','Business packages'],
+ ['layer.skill-adoptions','技能版本','技能版本','Skill versions'],
+ ['layer.business-configuration','业务定义','業務定義','Business definitions'],
+ ['layer.employee-definitions','员工定义','員工定義','Employee definitions'],
+ ['layer.knowledge-adoptions','资料版本','資料版本','Knowledge versions'],
+ ['layer.application-connections','应用连接','應用程式連線','Application connections'],
+ ['layer.package-instances','资源绑定','資源綁定','Resource bindings'],
+ ['layer.automation-definitions','自动化定义','自動化定義','Automation definitions'],
+] as const
+export type TeamConfigurationMessageKey=`teamConfiguration.${typeof rows[number][0]}`
+export const TEAM_CONFIGURATION_MESSAGE_KEYS=rows.map(row=>`teamConfiguration.${row[0]}` as TeamConfigurationMessageKey)
+const column=(index:1|2|3)=>Object.fromEntries(rows.map(row=>[`teamConfiguration.${row[0]}`,row[index]])) as Readonly<Record<TeamConfigurationMessageKey,string>>
+export const teamConfigurationMessages={'zh-CN':column(1),'zh-Hant':column(2),en:column(3)}

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {WorkError,industryUpdateCanonical,teamConfigurationSummary,type TeamConfigurationRevision} from '@teloa/contract'
+import {WorkError,industryUpdateCanonical,teamConfigurationSummary,compareTeamConfiguration,type TeamConfigurationRevision} from '@teloa/contract'
 import {createTeamConfigurationHandler} from '../src/team-configuration.ts'
 import {createTeamConfigurationApi} from '../../client/ui-workbench/src/client/team-configuration-api.ts'
 const digest=(value:unknown)=>createHash('sha256').update(industryUpdateCanonical(value)).digest('hex')
@@ -11,10 +11,15 @@ function revision(ownerId='owner',scope='SOC'):TeamConfigurationRevision{
  return {...body,hash:digest(body)}
 }
 function fixture(){const saved=revision(),calls:{method:string;actor:unknown;input:unknown}[]=[],service={
+ compare:async(actor:unknown,input:unknown)=>{calls.push({method:'compare',actor,input});return comparison(saved)},
  current:async(actor:unknown,input:unknown)=>{calls.push({method:'current',actor,input});return {revision:saved,matchesCurrent:true}},
  get:async(actor:unknown,input:unknown)=>{calls.push({method:'get',actor,input});return saved},
  history:async(actor:unknown,input:unknown)=>{calls.push({method:'history',actor,input});return {items:[teamConfigurationSummary(saved)],nextBefore:null}},
  };return {saved,calls,service}}
+function comparison(target=revision()){
+ const body={ownerId:target.ownerId,scope:target.scope,target,current:target.snapshot,currentRevisionHash:target.hash,matchesCurrentRevision:true,...compareTeamConfiguration(target.snapshot,target.snapshot)}
+ return {...body,comparisonHash:digest(body)}
+}
 test('组合历史只读入口固定本人并查询实际业务目录，不接受页面提交身份或恢复命令',async()=>{
  const f=fixture();let directory=0
  const handler=createTeamConfigurationHandler('owner',async()=>{directory++;return ['SOC']},async()=>f.service)
@@ -25,6 +30,17 @@ test('组合历史只读入口固定本人并查询实际业务目录，不接�
  await assert.rejects(handler('team-configuration/get',{scope:'AppSec',version:1}),{code:'teloa/forbidden'})
  await assert.rejects(handler('team-configuration/restore',{scope:'SOC',version:1}),{code:'teloa/not-found'})
  assert.equal(f.calls.length,3)
+})
+test('比较接口和客户端核对当前组合、历史摘要及实际差异，不能伪造身份或夹带执行指令',async()=>{
+ const f=fixture(),handler=createTeamConfigurationHandler('owner',async()=>['SOC'],async()=>f.service),api=createTeamConfigurationApi(handler,'owner')
+ assert.deepEqual(await api.compare('SOC',1),comparison(f.saved));assert.equal(f.calls[0]?.method,'compare')
+ await assert.rejects(handler('team-configuration/compare',{scope:'SOC',version:1,restore:true}),{code:'teloa/invalid-input'})
+ await assert.rejects(handler('team-configuration/compare',{scope:'AppSec',version:1}),{code:'teloa/forbidden'})
+ for(const wrong of [comparison(revision('another')),comparison(revision('owner','AppSec')),{...comparison(f.saved),currentRevisionHash:'0'.repeat(64)},{...comparison(f.saved),differences:[{layer:'employee-definitions',action:'remove'}]},{...comparison(f.saved),unrecordedLayers:[]}]){
+  await assert.rejects(createTeamConfigurationApi(async()=>wrong,'owner').compare('SOC',1),{code:'teloa/invalid-host-response'})
+  await assert.rejects(createTeamConfigurationHandler('owner',async()=>['SOC'],async()=>({...f.service,compare:async()=>wrong as never}))('team-configuration/compare',{scope:'SOC',version:1}),{code:'teloa/invalid-host-response'})
+ }
+ let called=0;await assert.rejects(createTeamConfigurationApi(async()=>{called++;return null},'owner').compare('SOC',0),{code:'teloa/invalid-input'});assert.equal(called,0)
 })
 test('宿主拒绝跨本人、跨业务、错误版本及摘要损坏，客户端再次核对固定读取结果',async()=>{
  const f=fixture()
