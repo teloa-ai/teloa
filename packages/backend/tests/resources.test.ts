@@ -2,9 +2,10 @@ import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash,randomUUID } from 'node:crypto'
 import { mkdtemp,writeFile,rm } from 'node:fs/promises'
-import { tmpdir,homedir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {Pool} from './postgres-test-lifecycle.ts'
+import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
 import { ReferenceCatalog,ReferenceError } from '@teloa/mcp-reference/catalog'
 import { WorkError } from '@teloa/contract'
@@ -13,15 +14,14 @@ import { initializeResources } from '../src/capabilities/schema.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool,root:string
 before(async()=>{
-  // testcontainers 不读取 docker context；仅绑定本机 OrbStack，不改系统 socket。
-  process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
-  process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+  // 受影响回归尊重显式指定的测试容器运行时。
+  useLocalContainerRuntime()
   container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start()
   pool=new Pool({connectionString:container.getConnectionUri()})
   await initializeResources(pool)
   root=await mkdtemp(join(tmpdir(),'teloa-resource-test-'))
 }, {timeout:60000})
-after(async()=>{await pool?.end();await container?.stop();if(root)await rm(root,{recursive:true,force:true})})
+after(async()=>{await pool?.end();await stopTestContainer(container);if(root)await rm(root,{recursive:true,force:true})})
 async function fixture(){
   const sourceId=randomUUID(),file=sourceId+'.md'
   await writeFile(join(root,file),'# 依据\n这是一份明确的资料。')

@@ -358,7 +358,7 @@ import {registerPageCreateTools,pageCreateToolNames,shareConnectorDirectory} fro
 import {registerPlatformConfigurationGuard} from './platform-configuration-guard.ts'
 import {registerResourceManagementProjection} from './conversation-resource-management.ts'
 import {registerEmployeeTools,employeeToolNames} from './employee-tools.ts'
-import {registerLibraryTools} from './library-tools.ts'
+import {registerLibraryTools,libraryToolNames} from './library-tools.ts'
 import {registerGroupTools} from './group-tools.ts'
 import {registerGroupWorkLinkTools} from './group-work-link-tools.ts'
 import {registerProjectTools} from './project-tools.ts'
@@ -2799,8 +2799,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   })
   resources.beforeDatabaseClose(()=>{stopSkillEditTools();stopCapabilityManagementTools()})
   const stopLibraryTools=registerLibraryTools(toolRegistrationContext,{
-   owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,
-   actor:async(_sessionId,kind,exec)=>({...((await authorizeConversationBusinessScope(businessConversationAuthorization,exec)).actor),kind}),
+   owner,businessAuthorization:businessConversationAuthorization,
    services:async()=>{const {service:resourceService,knowledge,knowledgeTree,knowledgeResources}=await resources.database();return {resources:resourceService,knowledge,knowledgeTree,knowledgeResources}},
   })
   resources.beforeDatabaseClose(()=>{stopEmployeeTools();stopGroupTools();stopGroupWorkLinkTools();stopProjectTools();stopTaskConfigurationTools();stopTaskMaterialTools();stopCapabilityDraftTools();stopCustomMcpTools();stopLibraryTools()})
@@ -2878,7 +2877,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   resources.beforeDatabaseClose(()=>{stopEmployeeReferenceAliases()})
   resources.beforeDatabaseClose(()=>{stopEmployeeKnowledgeTools()})
   resources.beforeDatabaseClose(registerPlatformConfigurationGuard(toolRegistrationContext,{...businessConversationAuthorization,employeeSelected:async sessionId=>(await stopEmployeeMention.current(sessionId))!==null}))
-  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames,...applicationManagementToolNames,...customMcpToolNames,'teloa_mcp_connect']))
+  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames,...applicationManagementToolNames,...customMcpToolNames,...libraryToolNames,'teloa_mcp_connect']))
   resources.beforeDatabaseClose(localRetrieval.dispose)
   // 启动对账只在进程内调用（清理失效绑定与其他配置的未完成索引），不暴露为 RPC；失败只记告警，不挡装配。
   const retrievalReconcile=runtimeAdmission.run(()=>localRetrieval.reconcile()).catch(error=>ctx.logger.warn('Teloa 本地检索启动对账未完成：%s',codeOf(error,'teloa/dependency-unavailable')))

@@ -5,6 +5,7 @@ import {dirname,join} from 'node:path'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,isKnowledgeItem,isKnowledgeVersion,isKnowledgeVersionSummary,isPasteKnowledge,isRecord,knowledgeCategories,resourceId,resourceScopes,resourceVersion,type KnowledgeCategory,type KnowledgeItem,type KnowledgeVersion,type KnowledgeVersionSummary,type PasteKnowledge} from '@teloa/contract'
 import {authorizeResourceActor,type ResourceActor} from './resources.ts'
+import {verifyResourceManagement} from './resource-management.ts'
 import {attachKnowledgePage,initializeKnowledgeTree} from './knowledge-tree.ts'
 import {assertFixedRunKnowledgeReadInTransaction,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
 
@@ -288,11 +289,11 @@ export class MarkdownKnowledgeService{
     if(item.workspaceId!==this.workspaceId||summary.sourceId!==item.sourceId||typeof path!=='string'||path!==this.relative(item.id,summary.contentHash))throw corrupt()
     const saved=stored(existing,await this.readContent(path,summary.contentHash,summary.bytes))
     const knowledge={item:saved.item,version:saved.version},value=await within(client,knowledge,true)
-    commitStarted=true;await client.query('commit');return {knowledge,value}
+    await verifyResourceManagement();commitStarted=true;await client.query('commit');return {knowledge,value}
    }
    const knowledgeId=this.identity.id(),sourceId=this.identity.id(),now=this.identity.now(),relative=this.relative(knowledgeId,contentHash)
    if(!resourceId(knowledgeId)||!resourceId(sourceId)||!Number.isFinite(Date.parse(now)))throw corrupt()
-   published=await this.writeContent(relative,bytes)
+   await verifyResourceManagement();published=await this.writeContent(relative,bytes)
    await client.query('insert into teloa_knowledge_sources values($1,$2,$3,$4)',[sourceId,actor.ownerId,'paste',now])
    await client.query(`insert into teloa_knowledge_items(id,owner_id,request_id,request_spec,source_id,workspace_id,title,category,topics,scope_ids,current_version,status,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,'active',$11,$11)`,[knowledgeId,actor.ownerId,row.requestId,JSON.stringify(requestSpec),sourceId,this.workspaceId,title,category,JSON.stringify(topics),JSON.stringify(scopeIds),now])
    await client.query('insert into teloa_knowledge_versions values($1,$2,$3,1,$4,$5,$6,$7)',[actor.ownerId,knowledgeId,sourceId,contentHash,bytes.length,relative,now])
@@ -304,7 +305,7 @@ export class MarkdownKnowledgeService{
     await client.query('update teloa_knowledge_items set current_version=2 where owner_id=$1 and id=$2',[actor.ownerId,knowledgeId])
    }
    const result=stored((await this.byRequest(client,actor.ownerId,row.requestId))!,forkMarkdown??markdown),knowledge={item:result.item,version:result.version},value=await within(client,knowledge,false)
-   commitStarted=true;await client.query('commit');return {knowledge,value}
+   await verifyResourceManagement();commitStarted=true;await client.query('commit');return {knowledge,value}
   }catch(error){await client.query('rollback').catch(()=>{});if(forkPublished&&!commitStarted)await this.cleanupPublished(forkPublished);if(published&&!commitStarted)await this.cleanupPublished(published);if(error instanceof WorkError)throw error;throw unavailable()}finally{if(forkPublished)await this.closeAnchors(forkPublished.anchors);if(published)await this.closeAnchors(published.anchors);client.release()}
  }
  private sameItemIdentity(left:KnowledgeItem,right:KnowledgeItem):boolean{
@@ -336,7 +337,7 @@ export class MarkdownKnowledgeService{
    const prior=(await client.query('select * from teloa_knowledge_revision_requests where owner_id=$1 and request_id=$2 for update',[actor.ownerId,requestId])).rows[0] as Record<string,unknown>|undefined
    if(prior){
     if(!sameRevisionRequest(prior.request_spec,spec)||prior.operation!==spec.operation||prior.knowledge_id!==spec.knowledgeId)throw new WorkError('teloa/conflict','同一请求 ID 不能发布另一份知识版本。')
-    const knowledge=await this.revisionResult(client,actor,prior),value=await within(client,knowledge,true);commitStarted=true;await client.query('commit');return {knowledge,value}
+    const knowledge=await this.revisionResult(client,actor,prior),value=await within(client,knowledge,true);await verifyResourceManagement();commitStarted=true;await client.query('commit');return {knowledge,value}
    }
    const item=await this.item(client,actor,spec.knowledgeId,true)
    if(item.sourceType!=='paste')throw new WorkError('teloa/conflict','在线同步来源保持只读；请先创建本地校正版。')
@@ -354,14 +355,14 @@ export class MarkdownKnowledgeService{
    if(spec.operation==='revise'&&spec.contentHash!==contentHash)throw corrupt()
    const next=item.currentVersion+1,relative=this.relative(item.id,contentHash),now=this.identity.now()
    if(!Number.isFinite(Date.parse(now)))throw corrupt()
-   published=await this.writeContent(relative,bytes)
+   await verifyResourceManagement();published=await this.writeContent(relative,bytes)
    await client.query('insert into teloa_knowledge_versions(owner_id,knowledge_id,source_id,number,content_hash,bytes,markdown_path,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)',[item.ownerId,item.id,item.sourceId,next,contentHash,bytes.length,relative,now])
    await client.query('update teloa_knowledge_items set current_version=$3,updated_at=$4 where owner_id=$1 and id=$2',[item.ownerId,item.id,next,now])
    const saved=stored((await client.query(selectStored+' where i.owner_id=$1 and i.id=$2 and v.number=$3',[item.ownerId,item.id,next])).rows[0],markdown),value={item:saved.item,version:saved.version}
    if(!isPasteKnowledge(value))throw corrupt()
    await client.query('insert into teloa_knowledge_revision_requests(owner_id,request_id,request_spec,operation,knowledge_id,published_version,result,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)',[item.ownerId,requestId,JSON.stringify(spec),spec.operation,item.id,next,JSON.stringify({item:value.item}),now])
    const result=await within(client,value,false)
-   commitStarted=true;await client.query('commit');return {knowledge:value,value:result}
+   await verifyResourceManagement();commitStarted=true;await client.query('commit');return {knowledge:value,value:result}
   }catch(error){await client.query('rollback').catch(()=>{});if(published&&!commitStarted)await this.cleanupPublished(published);if(error instanceof WorkError)throw error;throw unavailable()}finally{if(published)await this.closeAnchors(published.anchors);client.release()}
  }
  async reviseWithTransaction<T>(actor:ResourceActor,input:unknown,within:(client:PoolClient,value:PasteKnowledge,replayed:boolean)=>Promise<T>,before?:(client:PoolClient)=>Promise<void>):Promise<{knowledge:PasteKnowledge;value:T}>{
@@ -385,7 +386,7 @@ export class MarkdownKnowledgeService{
  async list(actor:ResourceActor,input:unknown):Promise<KnowledgeItem[]>{
   authorizeResourceActor(actor);exact(input,[])
   let rows:Record<string,unknown>[]
-  try{const archive=(await this.pool.query("select to_regclass('teloa_employee_knowledge_archives') as present")).rows[0]?.present!=null;rows=(await this.pool.query(selectItem+' where i.owner_id=$1 and i.workspace_id=$2'+(archive?' and not exists(select 1 from teloa_employee_knowledge_archives a where a.owner_id=i.owner_id and a.knowledge_id=i.id)':'')+' order by i.created_at desc,i.id',[actor.ownerId,this.workspaceId])).rows}catch(error){if(error instanceof WorkError)throw error;throw unavailable()}
+  try{const archive=(await this.pool.query("select to_regclass('teloa_employee_knowledge_archives') as present")).rows[0]?.present!=null;rows=(await this.pool.query(selectItem+' where i.owner_id=$1 and i.workspace_id=$2 and i.scope_ids <@ $3::jsonb'+(archive?' and not exists(select 1 from teloa_employee_knowledge_archives a where a.owner_id=i.owner_id and a.knowledge_id=i.id)':'')+' order by i.created_at desc,i.id',[actor.ownerId,this.workspaceId,JSON.stringify(actor.scopeIds)])).rows}catch(error){if(error instanceof WorkError)throw error;throw unavailable()}
   const values=rows.map(value=>itemRow(value,true))
   return values.filter(item=>item.scopeIds.every(scope=>actor.scopeIds.includes(scope)))
  }

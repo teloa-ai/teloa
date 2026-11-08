@@ -6,6 +6,7 @@ import {roleKnowledgeMaxReferences} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import {isResourceAdoptionInput,type ResourceAdoptionInput} from '@teloa/contract'
 import {assertFixedRunKnowledgeReadInTransaction,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
+import {currentResourceManagement,verifyResourceManagement} from './resource-management.ts'
 export type ResourceActor={ownerId:string;kind:'human'|'agent';scopeIds:string[]}
 /** 来源适配器只接收服务端主体；事务内读取复用连接，避免嵌套借用耗尽连接池。 */
 export type ResourceSourceContext={actor:ResourceActor;client?:PoolClient;scopeIds?:string[];fixedKnowledgeRead?:FixedRunKnowledgeRead;resourceId?:string}
@@ -38,6 +39,8 @@ function spec(input:Record<string,unknown>):ResourceSpec {
   return {title:input.title.trim(),sourceId:input.sourceId,sourceVersion:input.sourceVersion,scopeIds:[...input.scopeIds].sort()}
 }
 export function authorizeResourceActor(actor:ResourceActor,ownerId=actor.ownerId,scopes:string[]=[],human=false):void {
+  const management=currentResourceManagement()
+  if(management&&(actor.ownerId!==management.ownerId||!Array.isArray(actor.scopeIds)||actor.scopeIds.length!==1||actor.scopeIds[0]!==management.scope))throw new WorkError('teloa/forbidden','只能维护当前业务的知识与资料。')
   // 本人管理主体携带服务端登记目录的完整集合；单份资源和模型授权仍沿用 16 范围合同。
   const validScopes=actor.kind==='human'
     ?Array.isArray(actor.scopeIds)&&actor.scopeIds.length>0&&new Set(actor.scopeIds).size===actor.scopeIds.length&&actor.scopeIds.every(scope=>resourceScopes([scope]))
@@ -105,8 +108,9 @@ export class ResourceService {
   private readonly identity:{id:()=>string;now:()=>string}
   constructor(pool:Pool,sources:ResourceSourceCatalog,identity:{id:()=>string;now:()=>string}){this.pool=pool;this.sources=sources;this.identity=identity}
   private async tx<T>(operation:(client:PoolClient)=>Promise<T>):Promise<T>{
+    await verifyResourceManagement()
     const client=await this.pool.connect().catch(()=>{throw new WorkError('teloa/storage-unavailable','资源数据库暂不可用。')})
-    try{await client.query('begin');const value=await operation(client);await client.query('commit');return value}
+    try{await client.query('begin');const value=await operation(client);await verifyResourceManagement();await client.query('commit');return value}
     catch(error){await client.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw new WorkError('teloa/storage-unavailable','资源事务未完成，请检查数据库连接与结构。')}
     finally{client.release()}
   }

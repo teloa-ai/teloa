@@ -1,8 +1,9 @@
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,isKnowledgeNode,isKnowledgeSpace,isKnowledgeTree,isKnowledgeTreeMutation,resourceId,resourceVersion,resourceScopes,type KnowledgeNode,type KnowledgeSpace,type KnowledgeTree,type KnowledgeTreeMutation} from '@teloa/contract'
+import {WorkError,isBusinessScopeKey,isKnowledgeNode,isKnowledgeSpace,isKnowledgeTree,isKnowledgeTreeMutation,resourceId,resourceVersion,resourceScopes,type KnowledgeNode,type KnowledgeSpace,type KnowledgeTree,type KnowledgeTreeMutation} from '@teloa/contract'
 import {authorizeResourceActor,type ResourceActor} from './resources.ts'
+import {currentResourceManagement,verifyResourceManagement} from './resource-management.ts'
 
 const bad=()=>new WorkError('teloa/invalid-input','知识目录请求格式不正确或包含未知字段。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','知识目录记录损坏，已停止读取。')
@@ -48,6 +49,10 @@ export async function initializeKnowledgeTree(pool:Pool):Promise<void>{
    check((node_type='space' and parent_id is null and knowledge_id is null and sibling_order=0) or (node_type='folder' and parent_id is not null and knowledge_id is null) or (node_type='page' and parent_id is not null and knowledge_id is not null))
   );
   alter table teloa_knowledge_nodes add column if not exists archived boolean not null default false;
+  create table if not exists teloa_knowledge_node_business_owners(
+   owner_id text not null,node_id text not null,scope_id text not null check(length(scope_id)>0 and scope_id<>'general'),primary key(owner_id,node_id),
+   foreign key(owner_id,node_id) references teloa_knowledge_nodes(owner_id,id)
+  );
   create table if not exists teloa_knowledge_directory_operations(
    owner_id text not null,request_id uuid not null,request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),operation text not null check(operation in ('create-folder','move','rename')),
    result jsonb not null check(jsonb_typeof(result)='object'),created_at timestamptz not null,primary key(owner_id,request_id)
@@ -125,26 +130,41 @@ const at=(value:unknown,count:number):number=>{if(value===undefined)return count
 
 // 本人目录 UI 保留全目录管理；会话工具通过可信选项限制到原会话知识范围。
 export interface KnowledgeTreeMutationOptions{enforceKnowledgeScopes?:boolean}
+async function folderOwners(db:Pick<PoolClient,'query'>,ownerId:string,ids:string[],scope?:string):Promise<Map<string,string>>{
+ if(!ids.length)return new Map()
+ const requested=new Set(ids)
+ const rows=(await db.query('select owner_id,node_id,scope_id from teloa_knowledge_node_business_owners where owner_id=$1 and node_id=any($2::text[])'+(scope===undefined?'':' and scope_id=$3'),scope===undefined?[ownerId,ids]:[ownerId,ids,scope])).rows as {owner_id:string;node_id:string;scope_id:string}[]
+ if(rows.some(row=>row.owner_id!==ownerId||!requested.has(row.node_id)||!isBusinessScopeKey(row.scope_id)||row.scope_id==='general')||new Set(rows.map(row=>row.node_id)).size!==rows.length)throw corrupt()
+ return new Map(rows.map(row=>[row.node_id,row.scope_id]))
+}
 async function authorizeMutationKnowledge(client:PoolClient,actor:ResourceActor,tree:KnowledgeTree,spec:Record<string,unknown>):Promise<void>{
- const rootIds=spec.operation==='move'?[spec.nodeId,spec.parentId]:[spec.nodeId]
+ const rootIds=spec.operation==='move'?[spec.nodeId,spec.parentId]:spec.operation==='create-folder'?[spec.parentId]:[spec.nodeId]
  const roots=rootIds.map(id=>{const node=tree.nodes.find(value=>value.id===id);if(!node)throw new WorkError('teloa/not-found','知识目录节点不存在。');return node})
-  // 个人空间根是共享容器；移回根不涉及其他业务页面的授权。
-  .filter((node,index)=>spec.operation!=='move'||index===0||node.type!=='space')
- const knowledgeIds=tree.nodes.flatMap(node=>node.type==='page'&&roots.some(root=>root.path.every((part,index)=>node.path[index]===part))?[node.knowledgeId]:[])
- if(!knowledgeIds.length)return
- const items=(await client.query('select id,scope_ids from teloa_knowledge_items where owner_id=$1 and workspace_id=$2 and id=any($3::uuid[]) for share',[actor.ownerId,tree.space.workspaceId,knowledgeIds])).rows as {id:string;scope_ids:unknown}[]
+  // 个人空间根是共享容器；新建到根或移回根不涉及其他业务页面的授权。
+  .filter((node,index)=>node.type!=='space'||spec.operation!=='create-folder'&&(spec.operation!=='move'||index===0))
+ const affected=tree.nodes.filter(node=>roots.some(root=>root.path.every((part,index)=>node.path[index]===part))),pages=affected.filter(node=>node.type==='page'),knowledgeIds=pages.map(node=>node.knowledgeId)
+ const items=knowledgeIds.length?(await client.query('select id,scope_ids from teloa_knowledge_items where owner_id=$1 and workspace_id=$2 and id=any($3::uuid[]) for share',[actor.ownerId,tree.space.workspaceId,knowledgeIds])).rows as {id:string;scope_ids:unknown}[]:[]
  if(items.length!==knowledgeIds.length)throw corrupt()
  for(const item of items){if(!resourceScopes(item.scope_ids))throw corrupt();authorizeResourceActor(actor,actor.ownerId,item.scope_ids,true)}
+ const management=currentResourceManagement()
+ if(management){
+  const folders=affected.filter(node=>node.type==='folder'),owners=await folderOwners(client,actor.ownerId,folders.map(node=>node.id)),pageAncestors=new Set(pages.flatMap(node=>node.path))
+  for(const folder of folders){const scope=owners.get(folder.id)
+   if(scope!==undefined?scope!==management.scope:!pageAncestors.has(folder.id))throw new WorkError('teloa/forbidden','该目录不属于当前业务，或尚未明确业务归属，请在知识库页面管理。')
+  }
+ }
 }
 
 export async function attachKnowledgePage(client:PoolClient,input:{ownerId:string;workspaceId:string;knowledgeId:string;title:string;parentId?:string;expectedDirectoryRevision?:number;position?:number;now:string}):Promise<KnowledgeTreeMutation>{
  if(!stable(input.workspaceId)||!resourceId(input.knowledgeId)||!Number.isFinite(Date.parse(input.now)))throw corrupt()
  const space=await lockSpace(client,input.ownerId,input.workspaceId,input.now)
- await storedTree(client,space)
+ const tree=await storedTree(client,space)
  if(input.expectedDirectoryRevision!==undefined&&space.directoryRevision!==input.expectedDirectoryRevision)throw new WorkError('teloa/version-conflict','知识目录已变化，请重新读取后操作。')
  const parent=await readNode(client,input.ownerId,input.parentId??space.rootNodeId,true)
  if(parent.spaceId!==space.id)throw new WorkError('teloa/forbidden','目标目录不属于当前知识空间。')
  if(parent.type==='page')throw new WorkError('teloa/conflict','Markdown 页面是叶子节点，不能包含子节点。')
+ const management=currentResourceManagement()
+ if(management)await authorizeMutationKnowledge(client,{ownerId:input.ownerId,kind:'human',scopeIds:[management.scope]},tree,{operation:'create-folder',parentId:parent.id})
  const id=pageNodeId(input.knowledgeId),existing=(await client.query('select * from teloa_knowledge_nodes where owner_id=$1 and knowledge_id=$2',[input.ownerId,input.knowledgeId])).rows[0]
  if(existing){const node=nodeRow(existing);if(node.id!==id||node.spaceId!==space.id)throw corrupt();return {space,node}}
  const siblings=await orderedChildren(client,input.ownerId,space.id,parent.id),position=at(input.position,siblings.length),now=input.now
@@ -163,6 +183,8 @@ export class KnowledgeTreeService{
  private now():string{const value=this.identity.now();if(!Number.isFinite(Date.parse(value)))throw corrupt();return value}
  private async mutation(actor:ResourceActor,requestId:string,spec:Record<string,unknown>,operation:'create-folder'|'move'|'rename',change:(client:PoolClient,space:KnowledgeSpace,now:string)=>Promise<KnowledgeNode>,options:KnowledgeTreeMutationOptions={}):Promise<KnowledgeTreeMutation>{
   authorizeResourceActor(actor,actor.ownerId,[],true)
+  const management=currentResourceManagement(),enforceScopes=options.enforceKnowledgeScopes||!!management
+  if(management)spec={...spec,managementScope:management.scope}
   const client=await this.pool.connect().catch(()=>{throw unavailable()})
   try{
    await client.query('begin')
@@ -171,16 +193,21 @@ export class KnowledgeTreeService{
    if(prior){
     if(prior.operation!==operation||!same(prior.request_spec,spec))throw new WorkError('teloa/conflict','同一请求 ID 不能执行另一项知识目录修改。')
     if(!isKnowledgeTreeMutation(prior.result))throw corrupt()
-    if(options.enforceKnowledgeScopes){const space=await lockSpace(client,actor.ownerId,this.workspaceId,this.now());await authorizeMutationKnowledge(client,actor,await storedTree(client,space),spec)}
-    await client.query('commit');return prior.result
+    if(enforceScopes){
+     const space=await lockSpace(client,actor.ownerId,this.workspaceId,this.now()),tree=await storedTree(client,space)
+     if(prior.result.space.ownerId!==actor.ownerId||prior.result.space.id!==space.id)throw corrupt()
+     await authorizeMutationKnowledge(client,actor,tree,spec)
+     if(operation==='create-folder')await authorizeMutationKnowledge(client,actor,tree,{operation:'rename',nodeId:prior.result.node.id})
+    }
+    await verifyResourceManagement();await client.query('commit');return prior.result
    }
    const now=this.now(),space=await lockSpace(client,actor.ownerId,this.workspaceId,now)
    const tree=await storedTree(client,space)
-   if(options.enforceKnowledgeScopes)await authorizeMutationKnowledge(client,actor,tree,spec)
+   if(enforceScopes)await authorizeMutationKnowledge(client,actor,tree,spec)
    const node=await change(client,space,now),updated=await updateSpace(client,space,now),result={space:updated,node}
    if(!isKnowledgeTreeMutation(result))throw corrupt()
    await client.query('insert into teloa_knowledge_directory_operations(owner_id,request_id,request_spec,operation,result,created_at) values($1,$2,$3,$4,$5,$6)',[actor.ownerId,requestId,JSON.stringify(spec),operation,JSON.stringify(result),now])
-   await client.query('commit');return result
+   await verifyResourceManagement();await client.query('commit');return result
   }catch(error){await client.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw unavailable()}finally{client.release()}
  }
  async list(actor:ResourceActor,input:unknown):Promise<KnowledgeTree>{
@@ -189,7 +216,7 @@ export class KnowledgeTreeService{
   try{
    await client.query('begin')
    const space=await lockSpace(client,actor.ownerId,this.workspaceId,this.now()),tree=await storedTree(client,space)
-   await client.query('commit');return tree
+   await verifyResourceManagement();await client.query('commit');return tree
   }catch(error){await client.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw unavailable()}finally{client.release()}
  }
  async createFolder(actor:ResourceActor,input:unknown):Promise<KnowledgeTreeMutation>{
@@ -202,8 +229,22 @@ export class KnowledgeTreeService{
    const id=this.identity.id();if(!resourceId(id))throw corrupt()
    const siblings=await orderedChildren(client,actor.ownerId,space.id,parent.id),position=at(row.position,siblings.length),path=[...parent.path,id]
    await client.query("insert into teloa_knowledge_nodes(owner_id,id,space_id,parent_id,node_type,title,sibling_order,path,knowledge_id,created_at,updated_at) values($1,$2,$3,$4,'folder',$5,$6,$7,null,$8,$8)",[actor.ownerId,id,space.id,parent.id,spec.title,position,JSON.stringify(path),now])
+   const management=currentResourceManagement()
+   if(management)await client.query('insert into teloa_knowledge_node_business_owners(owner_id,node_id,scope_id) values($1,$2,$3)',[actor.ownerId,id,management.scope])
    const node=nodeRow((await client.query('select * from teloa_knowledge_nodes where owner_id=$1 and id=$2',[actor.ownerId,id])).rows[0]);siblings.splice(position,0,node);await reorder(client,actor.ownerId,siblings,now);return {...node,siblingOrder:position}
   })
+ }
+ /** 业务目录保留真实路径；只显示本域页面的祖先和本域创建的空目录。 */
+ async visibleNodeIds(actor:ResourceActor,tree:KnowledgeTree,knowledgeIds:string[]):Promise<string[]>{
+  authorizeResourceActor(actor)
+  const management=currentResourceManagement()
+  if(!management)throw new WorkError('teloa/forbidden','业务目录需要可信的当前业务。')
+  if(!isKnowledgeTree(tree)||tree.space.ownerId!==actor.ownerId||tree.space.workspaceId!==this.workspaceId||!knowledgeIds.every(resourceId))throw bad()
+  try{
+   const owners=await folderOwners(this.pool,actor.ownerId,tree.nodes.filter(node=>node.type==='folder').map(node=>node.id),management.scope),knowledge=new Set(knowledgeIds),visible=new Set([tree.space.rootNodeId])
+   for(const node of tree.nodes)if(node.type==='page'?knowledge.has(node.knowledgeId):node.type==='folder'&&owners.has(node.id))for(const id of node.path)visible.add(id)
+   await verifyResourceManagement();return [...visible]
+  }catch(error){if(error instanceof WorkError)throw error;throw unavailable()}
  }
  async renameNode(actor:ResourceActor,input:unknown,options:KnowledgeTreeMutationOptions={}):Promise<KnowledgeTreeMutation>{
   const row=exact(input,['requestId','nodeId','title','expectedDirectoryRevision'])

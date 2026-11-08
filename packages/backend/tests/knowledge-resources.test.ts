@@ -1,10 +1,11 @@
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir,tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {mkdtemp,readFile,rm} from 'node:fs/promises'
-import {Pool} from './postgres-test-lifecycle.ts'
+import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import * as backend from '../src/index.ts'
 import {MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.ts'
@@ -23,14 +24,13 @@ type RevisionConstructor=new(pool:Pool,knowledge:MarkdownKnowledgeService,resour
 
 let container:StartedPostgreSqlContainer,pool:Pool,root:string
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeResources(pool)
  root=await mkdtemp(join(tmpdir(),'teloa-knowledge-resources-'))
 },{timeout:180_000})
-after(async()=>{await pool?.end();await container?.stop();if(root)await rm(root,{recursive:true,force:true})})
+after(async()=>{await pool?.end();await stopTestContainer(container);if(root)await rm(root,{recursive:true,force:true})})
 
 const actor=():ResourceActor=>({ownerId:randomUUID(),kind:'human',scopeIds:['general']})
 const identity=(ids?:string[])=>{

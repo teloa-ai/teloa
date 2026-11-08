@@ -6,6 +6,7 @@ export { CopyPendingError, CopyRejectedError, CopyService, FileCopyRepository } 
 export {PendingRequestService,initializePendingRequests,isPendingRequestEndpoint,pendingRequestEndpoints,type PendingRequest,type PendingRequestEndpoint,type PendingRequestRecovery} from './work/pending-requests.ts'
 export type { CopyHost, CopyRecord, CopyRepository, CopyState } from './work/copies.ts'
 export { ResourceService,authorizeResourceActor,type ResourceActor,type ResourceSourceContext,type ResourceSourceCatalog,type RetrievalExcerptHit } from './capabilities/resources.ts'
+export {withResourceManagement,type ResourceManagementAccess} from './capabilities/resource-management.ts'
 export type {FixedRunKnowledgeRead} from './capabilities/fixed-run-knowledge-read.ts'
 export {AuthorizedLocalMaterialCatalog,initializeAuthorizedLocalMaterials,type AuthorizedLocalMaterialPorts} from './capabilities/authorized-local-material-catalog.ts'
 export { initializeResources } from './capabilities/schema.ts'

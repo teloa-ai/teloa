@@ -10,6 +10,7 @@ import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
 import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
 import {ToolRuntime,defineTool} from '@deepseek-ai/dsh-tools'
 import {registerResourceManagementProjection} from '../src/conversation-resource-management.ts'
+import {libraryToolNames} from '../src/library-tools.ts'
 import {skillEditToolNames} from '../src/skill-edit-tools.ts'
 import {pageCreateToolNames} from '../src/page-create-tools.ts'
 import {capabilityDraftToolNames,customMcpToolNames} from '../src/capability-draft-tools.ts'
@@ -31,7 +32,7 @@ async function fixture(t:TestContext,child=false,language?:'typescript'|'python'
  await ctx.plugin(AgentLoop,{agents:[]})
  const adapter=new Adapter();ctx.llm.registerAdapter(['fixture'],adapter)
  const {agent}=await ctx.agents.create({sessionId:SessionId('resource-management'),...(child?{meta:{origin:'subagent' as const,delegationDepth:1}}:{}),agentOptions:{provider:'fixture',model:'fixture'}})
- const names=[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames,...applicationManagementToolNames,...customMcpToolNames,'teloa_mcp_connect'],ordinary=['teloa_employee_knowledge_read','teloa_work_status']
+ const names=[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames,...skillEditToolNames,...connectorManagementToolNames,...applicationManagementToolNames,...customMcpToolNames,...libraryToolNames,'teloa_mcp_connect'],ordinary=['teloa_employee_knowledge_read','teloa_work_status']
  for(const name of [...names,...ordinary])ctx.tools.register(defineTool({name,description:name,parameters:{},output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},execute:async()=> 'fixture'}))
  ctx.systemPrompt.section({name:'tool:teloa_role_tools_get',order:0,text:'员工授权管理说明'})
  ctx.systemPrompt.context({name:'tool:teloa_role_tools_get:details',order:0,text:'员工授权管理上下文'})

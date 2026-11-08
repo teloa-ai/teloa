@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp,mkdir,writeFile,rename,rm } from 'node:fs/promises'
-import { homedir,tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { LlmRuntime,LlmAdapter,ToolCallId,createUserMessage,type GenerateOptions,type StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -14,10 +14,14 @@ import { AgentLoop } from '@deepseek-ai/dsh-agent-loop'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
-import { ConversationService,FileConversationRepository,openResourceDatabase,initializeResources } from '@teloa/backend'
+import { ConversationService,FileConversationRepository,openResourceDatabase,initializeResources,initializeBusinessSpaces,BusinessSpaceService } from '@teloa/backend'
 import { isPasteKnowledge,isKnowledgeResourceRevision,isKnowledgeTree,isKnowledgeTreeMutation,isKnowledgeVersion,isKnowledgeVersionSummary,isResourceDraft,isSourceReference,isWorkResource,encodeResourceReference,isResourceRecoveryPage,isResourceHistoryPage,isResourceUsagePage } from '@teloa/contract'
 import { registerResources,resourceEndpoints } from '../src/resources.ts'
 import {registerLibraryTools} from '../src/library-tools.ts'
+import {businessManagementFixture} from './business-management-fixture.ts'
+import {authorizeConversationBusinessScope} from '../src/business-scope-context.ts'
+import {useLocalContainerRuntime} from '../../backend/tests/testcontainers-env.ts'
+import {stopTestContainer} from '../../backend/tests/postgres-test-lifecycle.ts'
 
 // 仅替代外部模型；真实 Agent、工具运行器、pre-step、PG 与原生 JSONL 均参与。
 class ScriptedResourceAdapter extends LlmAdapter {
@@ -59,23 +63,22 @@ async function mount(root:string,adapter:ScriptedResourceAdapter){
     await ctx.plugin(JsonlSessionPersistence,{root:join(root,'sessions')})
     ctx.llm.registerAdapter(['test-resources'],adapter)
     const conversations=new ConversationService(new FileConversationRepository(join(root,'conversations.json')),{create:async()=>{throw Error('测试通过原生工厂创建')},inspect:async id=>{assert.ok(ctx.agents.list().some(agent=>agent.session.id===id))}},{id:randomUUID,now:()=>new Date().toISOString()})
+    const businessAuthorization=businessManagementFixture('test-owner',{conversation:id=>conversations.bySession('test-owner',id)})
     const resources=registerResources(ctx,root,'test-owner',conversations,async id=>{
       const agent=ctx.agents.list().find(agent=>agent.session.id===id)
       assert.ok(agent)
       return agent.session
-    })
-    registerLibraryTools(ctx,{owner:'test-owner',conversation:id=>conversations.bySession('test-owner',id),readTaskPolicy:async()=>null,
-      actor:async(sessionId,kind)=>({ownerId:'test-owner',kind,scopeIds:[...(await conversations.bySession('test-owner',sessionId)).scopeIds]}),
+    },undefined,(sessionId,signal)=>authorizeConversationBusinessScope(businessAuthorization,{agent:ctx.agents.get(SessionId(sessionId))!,signal}))
+    registerLibraryTools(ctx,{owner:'test-owner',businessAuthorization,
       services:async()=>{const {service,knowledge,knowledgeTree,knowledgeResources}=await resources.database();return {resources:service,knowledge,knowledgeTree,knowledgeResources}},
     })
     return {ctx,resources,conversations}
   }catch(error){await ctx.fiber.dispose();throw error}
 }
 test('真实 Agent 工具创建与 UI 提交同一草案；引用进入目标消息、撤回阻断，冷重启保留原生历史',{timeout:180_000},async t=>{
-  process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
-  process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+  useLocalContainerRuntime()
   const container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').withDatabase('teloa').start()
-  t.after(()=>container.stop())
+  t.after(()=>stopTestContainer(container))
   const root=await mkdtemp(join(tmpdir(),'teloa-native-resources-'))
   t.after(()=>rm(root,{recursive:true,force:true}))
   const config=join(root,'.runtime/teloa/database.json')
@@ -88,7 +91,9 @@ test('真实 Agent 工具创建与 UI 提交同一草案；引用进入目标消
   t.after(()=>first.ctx.fiber.dispose())
   for(const endpoint of ['knowledge/tree','knowledge/create-folder','knowledge/rename-node','knowledge/move-node','knowledge/list-versions','knowledge/read-version','knowledge/revise-resource','knowledge/restore-resource','knowledge/revise-standalone','knowledge/restore-standalone'])assert.ok(resourceEndpoints.includes(endpoint),'RPC 端点必须显式注册：'+endpoint)
   for(const endpoint of ['knowledge/revise','knowledge/restore'])assert.equal(resourceEndpoints.includes(endpoint),false,'低级知识写端点不能绕过可引用资源投影：'+endpoint)
-  const created=await database.knowledge.createPaste({ownerId:'test-owner',kind:'human',scopeIds:['general']},{requestId:randomUUID(),title:'可编辑知识',category:'sop',topics:['值班'],scopeIds:['general'],markdown:'# 第一版\n'})
+  const created=await database.knowledge.createPaste({ownerId:'test-owner',kind:'human',scopeIds:['SOC']},{requestId:randomUUID(),title:'可编辑知识',category:'sop',topics:['值班'],scopeIds:['SOC'],markdown:'# 第一版\n'})
+  await initializeBusinessSpaces(database.pool)
+  await new BusinessSpaceService(database.pool,{id:randomUUID,now:()=>new Date().toISOString()}).ensurePersonal('test-owner')
   const tree=await first.resources.handle('knowledge/tree',{})
   assert.ok(isKnowledgeTree(tree))
   const folder=await first.resources.handle('knowledge/create-folder',{requestId:randomUUID(),parentId:tree.space.rootNodeId,title:'运行手册',expectedDirectoryRevision:tree.space.directoryRevision})
@@ -113,9 +118,9 @@ test('真实 Agent 工具创建与 UI 提交同一草案；引用进入目标消
   assert.ok(isPasteKnowledge(standaloneRestore));assert.equal(standaloneRestore.version.version,3);assert.equal(standaloneRestore.version.markdown,'# 第一版\n')
   assert.deepEqual(await first.resources.handle('resources/list',{}),{drafts:[],resources:[]},'本人编辑原知识不自动提交资料')
 
-  const projected=await database.knowledge.createPaste({ownerId:'test-owner',kind:'human',scopeIds:['general']},{requestId:randomUUID(),title:'投影知识',category:'sop',topics:['投影'],scopeIds:['general'],markdown:'# 投影第一版\n'})
-  const projectedDraft=await database.service.create({ownerId:'test-owner',kind:'human',scopeIds:['general']},{requestId:randomUUID(),title:projected.item.title,sourceId:'knowledge_'+projected.item.id,sourceVersion:projected.version.contentHash,scopeIds:['general']})
-  const projectedResource=await database.service.apply({ownerId:'test-owner',kind:'human',scopeIds:['general']},{draftId:projectedDraft.id,expectedVersion:projectedDraft.version})
+  const projected=await database.knowledge.createPaste({ownerId:'test-owner',kind:'human',scopeIds:['SOC']},{requestId:randomUUID(),title:'投影知识',category:'sop',topics:['投影'],scopeIds:['SOC'],markdown:'# 投影第一版\n'})
+  const projectedDraft=await database.service.create({ownerId:'test-owner',kind:'human',scopeIds:['SOC']},{requestId:randomUUID(),title:projected.item.title,sourceId:'knowledge_'+projected.item.id,sourceVersion:projected.version.contentHash,scopeIds:['SOC']})
+  const projectedResource=await database.service.apply({ownerId:'test-owner',kind:'human',scopeIds:['SOC']},{draftId:projectedDraft.id,expectedVersion:projectedDraft.version})
   const projectionRequest=randomUUID(),projectionInput={requestId:projectionRequest,knowledgeId:projected.item.id,expectedKnowledgeVersion:1,resourceId:projectedResource.id,expectedResourceVersion:1,markdown:'# 投影第二版\n'}
   const projection=await first.resources.handle('knowledge/revise-resource',projectionInput)
   assert.ok(isKnowledgeResourceRevision(projection))
@@ -134,9 +139,9 @@ test('真实 Agent 工具创建与 UI 提交同一草案；引用进入目标消
   await first.conversations.ensure('test-owner',{sessionId})
   const sources=await first.resources.handle('resources/sources',{})
   assert.ok(Array.isArray(sources)&&isSourceReference(sources[0]))
-  const source=sources[0],fields={title:'Agent 代拟资料',sourceId:source.id,sourceVersion:source.version,scopeIds:['general']}
+  const source=sources[0],fields={title:'Agent 代拟资料',sourceId:source.id,sourceVersion:source.version,scopeIds:['SOC']}
   adapter.script.push(createResponse(fields),textResponse('草案已创建，请核对。'))
-  agent.followup(createUserMessage({source:{kind:'user',rpcId:'request-create'},content:[{type:'text',text:'为通用工作创建一份资料草案'}]}))
+  agent.followup(createUserMessage({source:{kind:'user',rpcId:'request-create'},content:[{type:'text',text:'为当前业务创建一份资料草案'}]}))
   await agent.whenIdle()
   const toolResult=adapter.requests[1]?.messages.find(message=>message.role==='tool')
   assert.ok(toolResult?.role==='tool'&&!toolResult.isError,'草案工具必须真的执行成功')
@@ -238,8 +243,8 @@ test('真实 Agent 工具创建与 UI 提交同一草案；引用进入目标消
     assert.deepEqual(await second.resources.handle('resources/history',{sessionId}),referenceHistory)
   }finally{await rename(config+'.offline',config)}
   // 超过 256 KiB 的资料只能加入本地检索，不出现在消息引用候选里（发出去也会被拒）。
-  const owner={ownerId:'test-owner',kind:'human' as const,scopeIds:['general']},large=await database.knowledge.createPaste(owner,{requestId:randomUUID(),title:'超大知识',category:'reference',topics:[],scopeIds:['general'],markdown:'# 超大\n'+'a'.repeat(300*1024)})
-  const largeDraft=await database.service.create(owner,{requestId:randomUUID(),title:large.item.title,sourceId:'knowledge_'+large.item.id,sourceVersion:large.version.contentHash,scopeIds:['general']})
+  const owner={ownerId:'test-owner',kind:'human' as const,scopeIds:['SOC']},large=await database.knowledge.createPaste(owner,{requestId:randomUUID(),title:'超大知识',category:'reference',topics:[],scopeIds:['SOC'],markdown:'# 超大\n'+'a'.repeat(300*1024)})
+  const largeDraft=await database.service.create(owner,{requestId:randomUUID(),title:large.item.title,sourceId:'knowledge_'+large.item.id,sourceVersion:large.version.contentHash,scopeIds:['SOC']})
   await database.service.apply(owner,{draftId:largeDraft.id,expectedVersion:largeDraft.version})
   const candidates=await second.resources.candidates(sessionId)
   assert.deepEqual(candidates.map(item=>item.id),[projectionRestore.resource.id],'重启只能恢复知识修订后的最新 active 投影，不能让旧资源重新可选')
