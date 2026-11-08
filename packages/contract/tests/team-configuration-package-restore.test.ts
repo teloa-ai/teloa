@@ -31,6 +31,14 @@ test('恢复计划必须逐项闭合，不能复活历史加载、丢失条目�
  for(const mutate of [(p:any)=>p.restored[0].loadId=p.restored[0].sourceLoadId,(p:any)=>p.restored[0].items.pop(),(p:any)=>p.restored[0].items[0].carriedFrom=id(9999),(p:any)=>p.restored[0].items[0].itemInstanceId=p.restored[0].items[1].itemInstanceId,(p:any)=>p.restored[0].items[0].itemInstanceId=target.packages[0]!.items[0]!.instanceId,(p:any)=>p.removedLoadIds=[id(123)],(p:any)=>p.grant=true,(p:any)=>p.restored[0].credentials=[]]){const changed=structuredClone(plan);mutate(changed);assert.throws(()=>readTeamPackageRestoration(changed,current,target))}
  const changed=structuredClone(target);changed.packages[0]!.templateVersion='9.0.0';assert.throws(()=>readTeamPackageRestoration(plan,target,changed),'同一加载身份不能被改造成另一个版本')
 })
+test('跨布局应用版本必须覆盖全部变化，并固定历史选择、员工身份及新映射',()=>{
+ const f=restorePackagesFixture(1,true,21),plan=f.preview.packageLayout!,versions=plan.applicationVersions!
+ assert.equal(versions.before.length,21);assert.equal(versions.after.length,21);assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
+ assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)),f.receipt(f.request))
+ for(const mutate of [(v:any)=>v.after.pop(),(v:any)=>v.before.push(v.before[0]),(v:any)=>v.after[0].resource=versions.before[0]!.resource,(v:any)=>v.after[0].loadId=plan.restored[0]!.loadId,(v:any)=>v.after[0].employees[0].roleId=id(999),(v:any)=>v.after[0].employees[0].name='其他员工',(v:any)=>v.after[0].token='secret',(v:any)=>v.after[0].loadId=[v.after[0].loadId],(v:any)=>v.before[0].itemInstanceId=[v.before[0].itemInstanceId]]){const changed=structuredClone(plan);mutate(changed.applicationVersions);assert.throws(()=>readTeamPackageRestoration(changed,f.current.snapshot,f.target.snapshot))}
+ const missing=structuredClone(f.preview);delete missing.packageLayout!.applicationVersions;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
+ const receipt=f.receipt(f.request);receipt.packageLayout!.plan.applicationVersions!.after[0]!.resource.definition.version='9.0.0';assert.throws(()=>readTeamConfigurationRestoreReceipt(receipt))
+})
 test('无关联采用变更的包布局可以提交，缺少映射或未接通的关联仍须阻止恢复',()=>{
  const f=restorePackagesFixture();assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
  assert.deepEqual(readTeamConfigurationRestorePreview({...f.preview,blockers:[]}).blockers,[])

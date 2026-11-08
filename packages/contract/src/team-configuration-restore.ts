@@ -11,11 +11,11 @@ import {readBusinessSyncBaselinePlan,type BusinessSyncBaselinePlan} from './busi
 import {readKnowledgeAdoptionPreview,knowledgeAdoptionKey,type KnowledgeAdoptionPreview} from './knowledge-adoptions.ts'
 import {readTeamConfigurationRestoreApplications,type TeamConfigurationRestoreApplications} from './team-configuration-application-restore.ts'
 import {readApplicationAdoptionEffect,applicationAdoptionKey,type ApplicationAdoptionEffect} from './application-adoptions.ts'
-import {readTeamPackageRestoration,materializeTeamPackageRestoration,teamPackageRestorationNeedsResourceWrites,type TeamPackageRestoration} from './team-configuration-package-restore.ts'
+import {readTeamPackageRestoration,materializeTeamPackageRestoration,teamPackageRestorationNeedsResourceWrites,teamPackageApplicationRestoreKeys,type TeamPackageRestoration} from './team-configuration-package-restore.ts'
 
 export type TeamConfigurationRestoreRequest={scope:string;version:number}
 export type TeamConfigurationRestoreConfirm=TeamConfigurationRestoreRequest&{requestId:string;previewHash:string}
-export const teamConfigurationRestoreBlockerCodes=['unrecorded-layer','unsupported-change','shared-employee','employee-unavailable','employee-work-outstanding','employee-dependency-unavailable','business-unavailable','business-data-incompatible','business-dependency-unavailable','business-source-change','skill-unavailable','skill-dependency-unavailable','knowledge-unavailable','application-unavailable','application-shared-connection','application-work-outstanding','package-unavailable'] as const
+export const teamConfigurationRestoreBlockerCodes=['unrecorded-layer','unsupported-change','shared-employee','employee-unavailable','employee-work-outstanding','employee-dependency-unavailable','business-unavailable','business-data-incompatible','business-dependency-unavailable','business-source-change','skill-unavailable','skill-dependency-unavailable','knowledge-unavailable','application-unavailable','application-shared-connection','application-work-outstanding','package-unavailable','package-application-conflict'] as const
 export type TeamConfigurationRestoreBlocker={layer:TeamConfigurationLayer;key:string;code:typeof teamConfigurationRestoreBlockerCodes[number]}
 export type TeamConfigurationRestoreEmployee={roleId:string;version:number;state:'active'|'paused'|'retired';pause:boolean}
 export type TeamConfigurationRestoreBusiness={currentVersion:number;targetVersion:number;dataRevision:string;changes:BusinessConfigurationPreviewResponse['changes'];impact:BusinessTemplateUpgradeImpact;synchronization?:BusinessSyncBaselinePlan}
@@ -86,7 +86,7 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
   })
  }
  const applicationConfiguration=row.applicationConfiguration===undefined?undefined:readTeamConfigurationRestoreApplications(row.applicationConfiguration,comparison)
- const preparedApplications=new Set<string>();let applicationAdoptions:ApplicationAdoptionEffect[]|undefined
+ const preparedApplications=teamPackageApplicationRestoreKeys(packageLayout);let applicationAdoptions:ApplicationAdoptionEffect[]|undefined
  if(Object.hasOwn(row,'applicationAdoptions')){
   if(!Array.isArray(row.applicationAdoptions)||!row.applicationAdoptions.length||row.applicationAdoptions.length>50000||!('applicationAdoptions'in comparison.current)||!('applicationAdoptions'in comparison.target.snapshot))throw bad()
   const current=new Map(comparison.current.applicationAdoptions.map(a=>[applicationAdoptionKey(a),a.target])),target=new Map(comparison.target.snapshot.applicationAdoptions.map(a=>[applicationAdoptionKey(a),a.target])),roles=new Set(comparison.current.employees.map(e=>e.roleId))
@@ -97,7 +97,7 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
    preparedApplications.add(differenceKey)
   }
  }
- if(blockers.some(b=>b.code.startsWith('business-')&&b.layer!=='business-configuration'||b.code.startsWith('employee-')&&b.layer!=='employee-definitions'||b.code.startsWith('skill-')&&b.layer!=='skill-adoptions'||b.code.startsWith('knowledge-')&&b.layer!=='knowledge-adoptions'||b.code.startsWith('application-')&&!['application-connections','application-adoptions'].includes(b.layer)||b.code==='package-unavailable'&&b.layer!=='package-layout'))throw bad()
+ if(blockers.some(b=>b.code.startsWith('business-')&&b.layer!=='business-configuration'||b.code.startsWith('employee-')&&b.layer!=='employee-definitions'||b.code.startsWith('skill-')&&b.layer!=='skill-adoptions'||b.code.startsWith('knowledge-')&&b.layer!=='knowledge-adoptions'||b.code.startsWith('application-')&&!['application-connections','application-adoptions'].includes(b.layer)||b.code.startsWith('package-')&&b.layer!=='package-layout'))throw bad()
  for(const roleId of changedEmployees)if(!employees.some(e=>e.roleId===roleId)&&!blockers.some(b=>b.key==='employee-definitions:'+roleId))throw bad()
  // 已接通的写口必须提供完整准备结果；其它变化仍然阻止整个恢复。
  const packageWrites=packageLayout&&!teamPackageRestorationNeedsResourceWrites(comparison.current,comparison.target.snapshot,packageLayout)

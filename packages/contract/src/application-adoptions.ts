@@ -41,10 +41,15 @@ function state(r:Record<string,unknown>):ApplicationAdoptionState{
  return {...item(r),scope:r.scope,teamTitle:r.teamTitle,title:r.title,revision:r.revision,original,current}
 }
 export function readApplicationAdoptionState(value:unknown):ApplicationAdoptionState{return state(exact(value,stateKeys))}
+export function readApplicationAdoptionEmployees(value:unknown):ApplicationAdoptionEffect['employees']{
+ if(!Array.isArray(value)||value.length>10000)throw bad()
+ const employees=value.map(v=>{const e=exact(v,['roleId','name','version','ready']);if(!uuid(e.roleId)||!text(e.name)||!revision(e.version)||!e.version||typeof e.ready!=='boolean')throw bad();return {roleId:e.roleId,name:e.name,version:e.version,ready:e.ready}}).sort((a,b)=>a.roleId.localeCompare(b.roleId))
+ if(new Set(employees.map(e=>e.roleId)).size!==employees.length)throw bad();return employees
+}
 export function readApplicationAdoptionEffect(value:unknown):ApplicationAdoptionEffect{
   const row=exact(value,[...stateKeys,'target','employees','stateHash']),s=state(row),target=readApplicationAdoptionResource(row.target)
   if(applicationKey(s.original.definition)!==applicationKey(target.definition)||canonical(s.current)===canonical(target)||!hash(row.stateHash)||!Array.isArray(row.employees)||row.employees.length>10000)throw bad()
-  const employees=row.employees.map(v=>{const e=exact(v,['roleId','name','version','ready']);if(!uuid(e.roleId)||!text(e.name)||!revision(e.version)||!e.version||typeof e.ready!=='boolean')throw bad();return {roleId:e.roleId,name:e.name,version:e.version,ready:e.ready}}).sort((a,b)=>a.roleId.localeCompare(b.roleId));if(new Set(employees.map(e=>e.roleId)).size!==employees.length)throw bad()
+  const employees=readApplicationAdoptionEmployees(row.employees)
   return {...s,target,employees,stateHash:row.stateHash}
 }
 export function readApplicationAdoptionPreview(value:unknown):ApplicationAdoptionPreview{

@@ -1,5 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,compareTeamConfiguration,readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreRequest,type TeamConfigurationRestoreConfirm,type TeamConfigurationRestorePreview,type TeamConfigurationRestoreReceipt,type TeamConfigurationRestoreBlocker,type TeamConfigurationRestoreEmployee,applicationRestoreRoles,supportsApplicationRestoration} from '@teloa/contract'
+import {WorkError,compareTeamConfiguration,readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreRequest,type TeamConfigurationRestoreConfirm,type TeamConfigurationRestorePreview,type TeamConfigurationRestoreReceipt,type TeamConfigurationRestoreBlocker,type TeamConfigurationRestoreEmployee,applicationRestoreRoles,supportsApplicationRestoration,teamPackageApplicationRestoreKeys} from '@teloa/contract'
 import {TeamConfigurationRevisionService,beginTeamConfigurationChange,finishTeamConfigurationChange,type TeamConfigurationActor,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {teamConfigurationHash,readTeamConfigurationCompositionInTransaction} from './team-configuration-composition.ts'
 import {RoleService,readStoredRole} from './roles.ts'
@@ -43,10 +43,10 @@ export class TeamConfigurationRestoreService{
   let packages:PreparedTeamPackageRestoration|undefined
   if(this.packages){try{packages=await this.packages.prepareInTransaction(db,actor,comparison,{lock,...outer?{outer}:{}})}catch(error){
    if(!(error instanceof WorkError)||!['teloa/conflict','teloa/forbidden','teloa/source-unavailable','teloa/dependency-unavailable'].includes(error.code))throw error
-   for(const d of comparison.differences.filter(d=>d.layer==='package-layout'))blockers.push({layer:d.layer,key:d.key,code:'package-unavailable'})
+   for(const d of comparison.differences.filter(d=>d.layer==='package-layout'))blockers.push({layer:d.layer,key:d.key,code:error.details?.reason==='package-application-version-conflict'?'package-application-conflict':'package-unavailable'})
   }}
   const applicationKeys=this.applications?comparison.differences.filter(d=>supportsApplicationRestoration(comparison,d)).map(d=>d.key):[],applicationRoles=applicationKeys.length?applicationRestoreRoles(comparison,applicationKeys):[]
-  const adoptionChanges=this.adoptions?comparison.differences.filter(d=>d.layer==='application-adoptions'):[],adoptionLoadIds=[...new Set(adoptionChanges.map(d=>d.key.split(':')[1]!))].sort()
+  const packageApplicationKeys=teamPackageApplicationRestoreKeys(packages?.plan),adoptionChanges=this.adoptions?comparison.differences.filter(d=>d.layer==='application-adoptions'&&!packageApplicationKeys.has(d.key)):[],adoptionLoadIds=[...new Set(adoptionChanges.map(d=>d.key.split(':')[1]!))].sort()
   // 应用写口统一按团队→应用→员工取得锁；纯撤权无需团队锁。
   if(lock&&(applicationKeys.length||adoptionChanges.length))await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+actor.ownerId])
   const packageChanges=comparison.differences.filter(d=>d.layer==='knowledge-adoptions'&&d.key.startsWith('knowledge-adoptions:package:')&&d.action==='replace')
@@ -89,7 +89,7 @@ export class TeamConfigurationRestoreService{
   for(const difference of comparison.differences){
    const block=(code:TeamConfigurationRestoreBlocker['code'])=>blockers.push({layer:difference.layer,key:difference.key,code})
    if(adoptionChanges.includes(difference)||applications?.preview.keys.includes(difference.key)||difference.layer==='business-configuration'&&business||difference.layer==='skill-adoptions'&&difference.action==='replace'&&this.skills||knowledge&&knowledgeChanges.includes(difference)||this.packageKnowledge&&packageChanges.includes(difference))continue
-   if(difference.layer==='package-layout'&&packages?.applicable)continue
+   if(difference.layer==='package-layout'&&packages?.applicable||difference.layer==='application-adoptions'&&packageApplicationKeys.has(difference.key))continue
    if(difference.layer!=='employee-definitions'||difference.action!=='replace'){if(!blockers.some(b=>b.key===difference.key))block('unsupported-change');continue}
    const roleId=difference.key.slice('employee-definitions:'.length),definition=target.get(roleId),before=current.get(roleId)
    if(!definition||!before)throw corrupt()

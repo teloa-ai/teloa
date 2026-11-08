@@ -6,6 +6,14 @@ import {createTeamConfigurationRestoreHandler} from '../src/team-configuration-r
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
 import {restoreFixture,restoreBusinessFixture,restoreId} from '../../contract/tests/fixtures/team-configuration-restore.ts'
 import {restorePackagesFixture} from '../../contract/tests/fixtures/team-configuration-packages.ts'
+test('本人宿主完整保留跨布局应用恢复的历史版本、员工就绪与最终回执',async()=>{
+ const f=restorePackagesFixture(1,true,3),seal={assertCurrent(){}},handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>f.preview,confirm:async()=>f.receipt(f.request)}))
+ assert.deepEqual(await handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),f.preview)
+ assert.deepEqual(await handler('team-configuration/restore/confirm',f.request,seal),f.receipt(f.request))
+ const invalid=structuredClone(f.preview);invalid.packageLayout!.applicationVersions!.after[0]!.employees[0]!.ready=true
+ const rejected=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>invalid,confirm:async()=>f.receipt(f.request)}))
+ await assert.rejects(rejected('team-configuration/restore/preview',{scope:'SOC',version:1},seal))
+})
 test('恢复本人入口在服务前和返回前核对连接及业务，模型不能夹带许可字段',async()=>{
  const f=restoreFixture();let gets=0,reads=0,valid=true;const seal={assertCurrent(){if(!valid)throw new WorkError('teloa/forbidden','连接变化')}}
  const handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>{gets++;return {preview:async()=>{reads++;return f.preview},confirm:async()=>f.receipt(f.request)}})

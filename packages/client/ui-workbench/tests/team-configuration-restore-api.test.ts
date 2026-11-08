@@ -48,3 +48,13 @@ test('跨升级恢复回执验证实际新映射及完整基线，丢回包后�
  await assert.rejects(api.confirm(f.preview),/lost/);assert.ok(storage.read());const restored=await createTeamConfigurationRestoreApi(call,f.ownerId,storage).recover('SOC',1);assert.deepEqual(restored,f.receipt(f.request));assert.equal(calls,2);assert.equal(storage.read(),null)
  const changed=f.receipt(f.request);changed.packageLayout!.base.createdAt='2026-11-09T00:00:00.000Z';const rejected=createTeamConfigurationRestoreApi(async()=>changed,f.ownerId,storage,()=>f.request.requestId);await assert.rejects(rejected.confirm(f.preview),{code:'teloa/invalid-host-response'});assert.ok(storage.read())
 })
+test('跨布局应用恢复在正式接口传递完整版本与待配置状态，篡改历史版本会被拒绝',async()=>{
+ const f=restorePackagesFixture(1,true,3),storage=journal();let result:unknown=f.preview
+ const api=createTeamConfigurationRestoreApi(async()=>result,f.ownerId,storage,()=>f.request.requestId)
+ assert.deepEqual(await api.preview('SOC',1),f.preview)
+ result=structuredClone(f.preview);(result as typeof f.preview).packageLayout!.applicationVersions!.after[0]!.employees[0]!.ready=true
+ await assert.rejects(api.preview('SOC',1),{code:'teloa/invalid-host-response'})
+ result=f.receipt(f.request);assert.deepEqual(await api.confirm(f.preview),result)
+ result=f.receipt(f.request);(result as ReturnType<typeof f.receipt>).packageLayout!.plan.applicationVersions!.after[0]!.resource.definition.version='8.0.0'
+ await assert.rejects(api.confirm(f.preview),{code:'teloa/invalid-host-response'});assert.ok(storage.read())
+})
