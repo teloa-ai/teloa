@@ -271,14 +271,16 @@ test('未来Auto Dream可跟随轻量编辑，已领取未派发轮次必须先�
  const fixedPlan=await linkedPlan(fixed.owner,fixedRole.id,'manual');await rejectBusyEdit(fixed.service,fixed.owner,fixedRole.id)
  assert.equal((await pool.query('select state,role_version from teloa_plans where id=$1',[fixedPlan])).rows[0].state,'active')
 })
-test('活动执行委托不因轻量编辑失效，先暂停委托后才保存',async()=>{
+test('兼容员工配置修订保留活动委托与原版本，权限边界变化仍拒绝',async()=>{
  const {owner,service}=fixture(),role=await service.create(owner,{requestId:randomUUID(),fields:configuredFields})
  const id=randomUUID()
  await pool.query("insert into teloa_role_work_delegations(id,owner_id,role_id,role_version,version,state,fields,created_at,updated_at) values($1,$2,$3,1,1,'active',$4,now(),now())",[id,owner,role.id,JSON.stringify({scope:'SOC',allowedTools:[],knowledgeIds:[],memoryViewId:null,groupIds:[],safeRecovery:false})])
- await rejectBusyEdit(service,owner,role.id)
- assert.equal((await pool.query('select state from teloa_role_work_delegations where id=$1',[id])).rows[0].state,'active')
- await pool.query("update teloa_role_work_delegations set state='paused' where id=$1",[id])
- assert.equal((await service.edit(owner,lightEdit(role.id))).version,2)
+ const original=(await pool.query('select * from teloa_role_work_delegations where id=$1',[id])).rows[0]
+ const edited=await service.edit(owner,lightEdit(role.id));assert.equal(edited.version,2)
+ assert.deepEqual((await pool.query('select * from teloa_role_work_delegations where id=$1',[id])).rows[0],original)
+ const {fixedRoleConfiguration}=await import('../src/work/role-configuration-revisions.ts')
+ assert.equal((await fixedRoleConfiguration(pool,edited,role.version)).duty,role.duty)
+ await assert.rejects(service.edit(owner,{...lightEdit(role.id),expectedVersion:edited.version,fields:{...lightEdit(role.id).fields,executionScope:'新增外部写入'}}),{code:'teloa/conflict'})
 })
 test('新建岗位必须提交完整职责，但运行配置可以保持未固定',async()=>{
  const {owner,service}=fixture()

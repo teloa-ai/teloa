@@ -34,8 +34,9 @@ export async function industryUpgradePlanBlockers(db:PoolClient,owner:string,loa
   const claim=readStoredPlanOccurrence(row),raw=row.run_record
   if(row.actual_task_owner!==owner||row.linked_owner!==owner||row.linked_request!==claim.taskRequestId||row.linked_task!==row.actual_task_id||!isRecord(raw)||raw.owner_id!==owner||raw.request_id!==claim.id||raw.task_id!==row.actual_task_id)throw corrupt()
   if(!isDeepStrictEqual(row.actual_task_request,taskRequestSpec(taskDefinition(claim.taskRequest.fields),claim.taskRequest.assignee??null)))throw corrupt()
-  if(!['prepared','submitting','accepted','active'].includes(String(raw.state))||raw.input_text==null){block();continue}
+  if(!['prepared','submitting','accepted','active','ended'].includes(String(raw.state))||raw.input_text==null){block();continue}
   const run=readStoredTaskRun({...raw,created_at:row.run_created_at,stop_requested_at:row.run_stop_requested_at}),input=JSON.parse(run.inputText)
+  if(run.state==='ended'&&(run.evidence?.state!=='ended'||!['completed','error'].includes(run.evidence.reason))){block();continue}
   if(!run.roleSnapshot||!run.lineage||!run.agentPresetId){block();continue}
   if(run.roleId!==claim.fields.roleId||run.roleVersion!==claim.roleVersion||run.taskVersion!==1||input.planContext?.occurrenceId!==claim.id||input.planContext?.work?.sourceDigest!==row.source_digest||run.lineage.definition?.planId!==claim.planId||run.lineage.definition.definitionVersion!==claim.configVersion)throw corrupt()
  }

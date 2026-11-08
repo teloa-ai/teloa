@@ -8,7 +8,7 @@ import {Pool} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeMarketContents,MarketContentStore} from '../src/market/content-store.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
-import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,applicationSkillHttpReady,type ApplicationCaller} from '../src/work/application-access.ts'
+import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,applicationSkillHttpReady,prepareApplicationRunBindings,type ApplicationCaller} from '../src/work/application-access.ts'
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
 import {initializeTasks,TaskService} from '../src/work/tasks.ts'
 import {initializeObjectConversations,ObjectConversationService} from '../src/work/object-conversations.ts'
@@ -277,6 +277,23 @@ test('多连接没有默认值就不猜测；更改默认值不改已准备的�
  const fresh=await f.prepare(active);await fresh.execute();assert.equal(requests.at(-1)!.authorization,'Bearer production-secret')
  await f.app.saveConnection(f.owner,{requestId:randomUUID(),id:second.id,expectedVersion:second.version,libraryEntryId:second.libraryEntryId,name:second.name,environment:second.environment,baseUrl:second.baseUrl,network:second.network,state:'disabled'})
  await assert.rejects(f.prepare(active),{code:'teloa/dependency-unavailable'});await old.execute();assert.equal(requests.at(-1)!.authorization,'Bearer '+f.key)
+})
+
+test('续办应用绑定沿原账号和目标，默认连接改变及同账号材料轮换不重选；撤销或跨任务拒绝',async()=>{
+ const f=await fixture(),role=await f.employee('续办账号'),binding=await f.bind(role)
+ const second=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:f.entry.id,name:'另一环境',environment:'另一环境',baseUrl:origin,network:'private',state:'active'}),credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:second.id,name:'另一账号',upstreamSubject:'other-account',action:'replace',accountConfirmed:true,material:{token:'other-account-material'}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:binding.subject,connectionId:second.id,credentialId:credential.id,state:'active'})
+ const active=await f.enable(role,[f.grant(),f.grant('search','{}',second.id)]),initial=await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:binding.subject,connectionId:f.connection.id}),original=(await f.prepare(active)).run
+ const originalBinding=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,original.id])).rows[0].value
+ await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:initial.version,subject:binding.subject,connectionId:second.id})
+ await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:f.credential.id,expectedVersion:f.credential.version,connectionId:f.connection.id,name:f.credential.name,upstreamSubject:f.credential.upstreamSubject,action:'replace',accountConfirmed:true,material:{token:'rotated-continuation-material'}})
+ const save=async(patch:Partial<typeof original>={})=>{const db=await pool.connect(),next={...original,id:randomUUID(),...patch};try{await db.query('begin');await prepareApplicationRunBindings(db,f.owner,next,original);await db.query('commit');return next}catch(error){await db.query('rollback');throw error}finally{db.release()}}
+ const continued=await save(),saved=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,continued.id])).rows[0].value
+ assert.deepEqual(saved,originalBinding);assert.equal(saved[0].connection.id,f.connection.id);assert.equal(saved[0].credentialId,f.credential.id)
+ for(const patch of [{taskId:randomUUID()},{sessionId:'another-session'},{roleId:randomUUID()},{argumentRules:[applicationGrantRule([f.grant('remove')])]}])await assert.rejects(save(patch),{code:'teloa/storage-corrupt'})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject:binding.subject,connectionId:binding.connectionId,credentialId:binding.credentialId,state:'revoked'})
+ const before=(await pool.query('select count(*)::int n from teloa_application_run_bindings where owner_id=$1',[f.owner])).rows[0].n
+ await assert.rejects(save(),{code:'teloa/forbidden'});assert.equal((await pool.query('select count(*)::int n from teloa_application_run_bindings where owner_id=$1',[f.owner])).rows[0].n,before)
 })
 
 async function ownerFixture(options:{publicHttp?:boolean}={}){

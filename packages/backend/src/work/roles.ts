@@ -78,10 +78,10 @@ export async function assertEmployeeWorkIdle(client:PoolClient,owner:string,role
    for(const row of legacy)if(await roleWorkOutstanding(client,owner,role.id,{taskId:row.task_id}))throw busy()
   }
  }
- if(present.has('teloa_role_work_delegations')&&(await client.query("select 1 from teloa_role_work_delegations where owner_id=$1 and role_id=$2 and state in ('active','pausing','ending') limit 1",[owner,role.id])).rowCount)throw busy()
+ if(!compatible&&present.has('teloa_role_work_delegations')&&(await client.query("select 1 from teloa_role_work_delegations where owner_id=$1 and role_id=$2 and state in ('active','pausing','ending') limit 1",[owner,role.id])).rowCount)throw busy()
  if(present.has('teloa_plans')){
   // 普通计划固定岗位版本；Auto Dream 的未来领取则明确采用当时的当前版本（PlanOccurrenceService.current）。
-  if((await client.query("select 1 from teloa_plans where owner_id=$1 and role_id=$2 and state='active' and (source->>'kind'<>'system-digest' or work_definition is not null) limit 1",[owner,role.id])).rowCount)throw busy()
+  if((await client.query("select 1 from teloa_plans where owner_id=$1 and role_id=$2 and state='active' and (source->>'kind'<>'system-digest' or work_definition is not null) and (not $3::boolean or trigger_retirement is null) limit 1",[owner,role.id,compatible])).rowCount)throw busy()
   // 系统计划已领取的轮次也有固定岗位快照。只阻止仍可派发且尚未建任务的回执，失效/已消费回执保留。
   if(present.has('teloa_plan_occurrences')&&(await client.query(`select 1 from teloa_plan_occurrences o join teloa_plans p on p.id=o.plan_id and p.owner_id=o.owner_id
    where p.owner_id=$1 and p.role_id=$2 and p.state='active' and o.plan_version=p.version and o.config_version=p.config_version

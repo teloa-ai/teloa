@@ -604,15 +604,13 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   actor(owner);const value=taskInput(input,['runId']);if(!uuid(value.runId))throw new WorkError('teloa/invalid-input','原执行身份无效。')
   const original=await this.get(owner,{runId:value.runId}),task=(await this.pool.query('select version from teloa_tasks where owner_id=$1 and id=$2',[owner,original.taskId])).rows[0]
   if(!task)throw new WorkError('teloa/forbidden','任务不属于本人。')
-  const result=original.state==='ended'&&original.evidence?.state==='ended'&&original.evidence.reason==='completed'&&original.stopRequestedAt===null
-  const knownError=original.state==='ended'&&original.evidence?.state==='ended'&&original.evidence.reason==='error'
-  const target=result||knownError?{taskVersion:task.version,roleId:original.roleId,roleVersion:original.roleVersion,agentPresetId:original.agentPresetId}:await this.preparationTarget(owner,{taskId:original.taskId,expectedTaskVersion:task.version})
-  if(target.roleId!==original.roleId||target.roleVersion!==original.roleVersion||target.agentPresetId!==undefined&&target.agentPresetId!==original.agentPresetId||await this.conversationParent(owner,{taskId:original.taskId}))throw new WorkError('teloa/conflict','原告警的员工或所属请求已变化。')
+  const target={taskVersion:task.version,roleId:original.roleId,roleVersion:original.roleVersion,agentPresetId:original.agentPresetId}
+  if(!original.roleSnapshot||await this.conversationParent(owner,{taskId:original.taskId}))throw new WorkError('teloa/conflict','原告警的员工或所属请求已变化。')
   const db=await this.pool.connect()
   try{
    await db.query('begin')
    // 与准备/岗位退役同序：先员工，再任务，最后原执行与来源。
-   const role=readStoredRole((await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,original.roleId])).rows[0])
+   const role=await fixedRoleConfiguration(db,readStoredRole((await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,original.roleId])).rows[0]),original.roleSnapshot.version)
    const currentTask=readStoredTask((await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for share',[owner,original.taskId])).rows[0])
    const currentOriginal=await this.readVerified(db,owner,(await db.query('select * from teloa_task_runs where owner_id=$1 and id=$2 for share',[owner,original.id])).rows[0])
    if(!isDeepStrictEqual(currentOriginal,original))throw new WorkError('teloa/conflict','原执行已变化，请重新核对。')
@@ -1273,12 +1271,16 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   if(executionMode){const policy=resolveGroupExecutionPolicy({executionMode,roleAllowedTools:allowedTools,argumentRules:argumentRules??[]});allowedTools=policy.allowedTools;if(argumentRules!==undefined)argumentRules=policy.argumentRules}
   return {allowedTools,argumentRules}
  }
- private async current(db:PoolClient,owner:string,row:Record<string,unknown>,stateVersion?:number,knownConversation?:Awaited<ReturnType<Inspect>>,fixedSnapshot?:RunRoleSnapshot,completionRun?:TaskRun){
+ private async current(db:PoolClient,owner:string,row:Record<string,unknown>,stateVersion?:number,knownConversation?:Awaited<ReturnType<Inspect>>,fixedSnapshot?:RunRoleSnapshot,completionRun?:TaskRun,prepareContinuation=false){
    // 与岗位退役一致：先岗位，后任务；请求中的岗位还要与任务负责人交叉核验。
    const roles=await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,row.roleId]);if(!roles.rows[0])throw new WorkError('teloa/forbidden','员工不属于本人。')
-   const currentRole=readStoredRole(roles.rows[0]),role=fixedSnapshot?await fixedRoleConfiguration(db,currentRole,fixedSnapshot.version):currentRole
+   const currentRole=readStoredRole(roles.rows[0])
    const tasks=await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for update',[owner,row.taskId]);if(!tasks.rows[0])throw new WorkError('teloa/forbidden','任务不属于本人。')
    const task=readStoredTask(tasks.rows[0])
+   // 只有真实来源账本或明确续办回执能选择原版本；先持员工/任务锁，再核验原 Run。
+   const previousRun=prepareContinuation?(row.sourceFollowup?await this.readVerified(db,owner,(await db.query('select * from teloa_task_runs where owner_id=$1 and id=$2 for share',[owner,readTaskRunSourceFollowup(row.sourceFollowup).originalRunId])).rows[0]):await this.sourceContinuationInTransaction(db,owner,row)):null
+   if(previousRun&&(!previousRun.roleSnapshot||!previousRun.lineage||!previousRun.agentPresetId||previousRun.executor||previousRun.taskId!==task.id||previousRun.roleId!==currentRole.id||previousRun.sessionId!==row.sessionId||previousRun.linkVersion!==row.expectedLinkVersion||previousRun.textCapability||previousRun.analysisScope))throw new WorkError('teloa/conflict','原执行缺少可核验的续办配置。')
+   const fixed=fixedSnapshot??previousRun?.roleSnapshot,role=fixed?await fixedRoleConfiguration(db,currentRole,fixed.version):currentRole
    await requireProjectWorkEmployee(db,owner,role.id,{taskId:task.id,groupId:task.groupId})
    if(task.version!==(stateVersion??row.expectedTaskVersion)||role.version!==row.expectedRoleVersion)throw new WorkError('teloa/version-conflict','任务或员工已变化，请刷新核对。')
    await assertAssignedRoleVersion(db,task,role)
@@ -1293,8 +1295,9 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(conversation.ownerId!==owner||conversation.sessionId!==row.sessionId||conversation.id!==link.conversation_id||conversation.status!=='ready')throw new WorkError('teloa/forbidden','执行会话身份或状态不匹配。')
   const verifiedRun=this.sourcePlanRuns.get(row)
   const planAdmission=(verifiedRun?sourceFollowupPlanAdmission(verifiedRun):undefined)??(row.sourceFollowup&&!fixedSnapshot?await this.validateSourceFollowupPreparation(db,owner,readTaskRunSourceFollowup(row.sourceFollowup)):undefined)
-  const roleAdmission=fixedSnapshot||role.kind==='twin'?await this.authorizeRole(db,owner,task,role,fixedSnapshot,false,planAdmission):undefined
-  return {task,role,link,roleAdmission,planAdmission}
+  // 新一轮可消费真实本人编辑后的任务授权；旧 Run 领取仍逐字段核验其原授权。
+  const roleAdmission=fixed||role.kind==='twin'?await this.authorizeRole(db,owner,task,role,fixedSnapshot,false,planAdmission):undefined
+  return {task,role,link,roleAdmission,planAdmission,previousRun}
  }
  private async currentOwner(db:PoolClient,owner:string,row:Record<string,unknown>,stateVersion?:number,completionRun?:TaskRun){
   const authority=new OwnerWorkAuthority(this.pool,this.ownerPlans),grant=completionRun?.lineage?.definition?.planId===(row.executor as OwnerExecutor).grantId?await authority.currentCompletedPlanRun(db,owner,completionRun):await authority.current(db,owner,row.executor as OwnerExecutor)
@@ -1387,10 +1390,15 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['task-run-request',owner,row.requestId])])
    const previous=await db.query('select *,request_spec=$3::jsonb as same from teloa_task_runs where owner_id=$1 and request_id=$2',[owner,row.requestId,spec])
    if(previous.rows[0]){const result=await this.readVerified(db,owner,previous.rows[0]);if(!previous.rows[0].same&&(!options?.sourceFollowup||!result.sourceFollowup||!isDeepStrictEqual({...options.sourceFollowup,confirmedAt:result.sourceFollowup.confirmedAt},result.sourceFollowup)||!isDeepStrictEqual({...row,sourceFollowup:result.sourceFollowup},previous.rows[0].request_spec)))throw new WorkError('teloa/conflict','执行请求已记录其他安排。');await db.query('commit');return result}
-   const {task,role,link,planAdmission}=await this.current(db,owner,row)
+   const {task,role,link,planAdmission,roleAdmission:fixedAdmission,previousRun}=await this.current(db,owner,row,undefined,undefined,undefined,undefined,true)
    const sourceFollowup=options?.sourceFollowup
    if(!sourceFollowup&&(await db.query("select to_regclass('teloa_task_run_source_followups') as relation")).rows[0]?.relation&&(await db.query("select 1 from teloa_task_runs r join teloa_business_task_source_updates u on u.owner_id=r.owner_id and u.run_id=r.id where r.owner_id=$1 and r.task_id=$2 and r.state='submission_unknown' and not exists(select 1 from teloa_task_run_source_followups f join teloa_task_runs n on n.id=f.run_id where f.owner_id=r.owner_id and f.original_run_id=r.id and n.state not in ('withdrawn','configuration_failed')) limit 1",[owner,task.id])).rows.length)throw new WorkError('teloa/conflict','请在原未知执行中确认后续核验，保留同一告警会话。')
-   const roleAdmission=await this.authorizeRole(db,owner,task,role,undefined,false,planAdmission),roleSnapshot=roleAdmission.snapshot
+   const roleAdmission=fixedAdmission??await this.authorizeRole(db,owner,task,role,undefined,false,planAdmission),roleSnapshot=roleAdmission.snapshot
+   if(previousRun){
+    if(permissionMode!==undefined&&permissionMode!==previousRun.permissionMode||requestedModel!==undefined&&!isDeepStrictEqual(requestedModel,previousRun.modelPolicy)||selectedMemoryIds!==undefined&&!isDeepStrictEqual([...selectedMemoryIds].sort(),previousRun.memory.map(item=>item.id).sort()))throw new WorkError('teloa/conflict','原会话续办不能更换已固定的权限模式、模型或经验选择。')
+    permissionMode=previousRun.permissionMode
+    await assertRunSkillsEnabled(db,owner,previousRun.skills)
+   }
    const lineage=await new WorkLineageService(this.pool,this.identity).readInTransaction(db,owner,{taskId:task.id})
    if(!lineage)throw new WorkError('teloa/conflict','请先核对任务的执行归属。')
    const effectiveGroupId=await this.executionGroupId(db,owner,task)
@@ -1404,21 +1412,23 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    preparation.assertCurrent()
    const executionMode=groupContext?await readGroupTaskExecutionMode(db,owner,task.id):null
    const systemDigestTask=task.completionPolicy?.kind==='verified'&&task.completionPolicy.verifier==='system-digest'
-   const memory=await selectTaskRunMemory(selectedMemoryIds,async ids=>textCapability?[]:await this.roleMemory?.(db,owner,target,role,ids)??[])
+   const memory=previousRun?structuredClone(previousRun.memory):await selectTaskRunMemory(selectedMemoryIds,async ids=>textCapability?[]:await this.roleMemory?.(db,owner,target,role,ids)??[])
+   if(previousRun)await this.recheckMemoryInputs(db,owner,previousRun,target,role)
    const selectedKnowledge=textCapability?[]:roleAdmission.limits.knowledgeIds===null?role.knowledge:role.knowledge.filter(id=>roleAdmission.limits.knowledgeIds!.includes(id))
-   const knowledgeSelection=textCapability?{ids:[],fixedKnowledgeRead:undefined}:await resolveRuntimeEmployeeKnowledge(db,owner,role,selectedKnowledge,{scopes:[task.scope]})
+   const knowledgeSelection=textCapability||previousRun?{ids:[],fixedKnowledgeRead:undefined}:await resolveRuntimeEmployeeKnowledge(db,owner,role,selectedKnowledge,{scopes:[task.scope]})
    const effectiveKnowledge=knowledgeSelection.ids
    const knowledgeRole={...role,knowledge:effectiveKnowledge}
    const knowledgeTarget={...target,...target.knowledgeIds===undefined||target.knowledgeIds===null?{}:{knowledgeIds:effectiveKnowledge},...knowledgeSelection.fixedKnowledgeRead?{fixedKnowledgeRead:knowledgeSelection.fixedKnowledgeRead}:{}}
-   const roleKnowledge=readRunKnowledge(textCapability?[]:await loadKnowledge?.(knowledgeTarget,knowledgeRole,db)??[])
+   const roleKnowledge=readRunKnowledge(textCapability||previousRun?[]:await loadKnowledge?.(knowledgeTarget,knowledgeRole,db)??[])
    if(JSON.stringify(roleKnowledge.map(item=>item.id))!==JSON.stringify(effectiveKnowledge))throw new WorkError('teloa/conflict','员工知识声明需绑定可用资料ID，不能忽略声明执行。')
-   const taskKnowledge=readRunKnowledge(textCapability||roleAdmission.limits.knowledgeIds?.length===0?[]:await loadTaskKnowledge?.(target,knowledgeRole,db)??[],8)
+   const taskKnowledge=readRunKnowledge(textCapability||previousRun||roleAdmission.limits.knowledgeIds?.length===0?[]:await loadTaskKnowledge?.(target,knowledgeRole,db)??[],8)
    if(roleAdmission.limits.knowledgeIds!==null&&taskKnowledge.some(item=>!roleAdmission.limits.knowledgeIds!.includes(item.id)))throw new WorkError('teloa/forbidden','任务资料超出本人确认的执行范围。')
-   const knowledge=mergeKnowledge(roleKnowledge,taskKnowledge)
-   let {allowedTools,argumentRules}=await this.resolveExecutionTools(db,owner,task,role,roleAdmission,executionMode,knowledge)
-   let analysisScope:RunAnalysisScope|undefined=!textCapability&&!sourceFollowup&&this.roleGrants&&executionMode==='work'&&!systemDigestTask&&allowedTools.length===0?await deriveRunAnalysisScope(db,this.pool,owner,task,role,groupContext,lineage,continuation):undefined
+   const knowledge=previousRun?structuredClone(previousRun.knowledge):mergeKnowledge(roleKnowledge,taskKnowledge)
+   if(previousRun){const frozenTarget=await this.frozenKnowledgeTarget(db,owner,role,previousRun,target);await this.roleGrants?.recheck(previousRun,frozenTarget,{db,owner,role})}
+   let {allowedTools,argumentRules}=previousRun?{allowedTools:[...previousRun.allowedTools],argumentRules:previousRun.argumentRules===undefined?undefined:structuredClone(previousRun.argumentRules)}:await this.resolveExecutionTools(db,owner,task,role,roleAdmission,executionMode,knowledge)
+   let analysisScope:RunAnalysisScope|undefined=!previousRun&&!textCapability&&!sourceFollowup&&this.roleGrants&&executionMode==='work'&&!systemDigestTask&&allowedTools.length===0?await deriveRunAnalysisScope(db,this.pool,owner,task,role,groupContext,lineage,continuation):undefined
    if(analysisScope)continuation=await freezeAnalysisContinuation(db,this.pool,owner,task,role,analysisScope,continuation,String(row.requestId))
-   if(!textCapability&&!sourceFollowup&&!systemDigestTask&&this.roleGrants&&executionMode===null&&effectiveGroupId===null&&allowedTools.length===0)analysisScope=await deriveOwnerTaskAnalysisScope(db,this.pool,owner,task,role,lineage,knowledge)
+   if(!previousRun&&!textCapability&&!sourceFollowup&&!systemDigestTask&&this.roleGrants&&executionMode===null&&effectiveGroupId===null&&allowedTools.length===0)analysisScope=await deriveOwnerTaskAnalysisScope(db,this.pool,owner,task,role,lineage,knowledge)
    const textOnly=textCapability!==undefined||analysisScope!==undefined
    if(textOnly){allowedTools=[];argumentRules=[]}
    const toolGate=roleRunToolGateFailure({executionMode,allowedTools,grantsWired:!!this.roleGrants,systemDigest:systemDigestTask,textCapability:textCapability!==undefined,analysisScope:analysisScope!==undefined})
@@ -1442,7 +1452,9 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
     if(!businessContext?.updates?.length||!edit||!isDeepStrictEqual(edit,planContext.goalEdit))throw new WorkError('teloa/version-conflict','计划目标与实际任务不一致。')
    }
    if(groupContext&&(groupContext.taskId!==task.id||groupContext.roleId!==role.id||groupContext.roleVersion!==role.version))throw new WorkError('teloa/storage-corrupt','群任务执行依据不属于当前任务或员工。')
-   const industrySkills=textOnly?undefined:await this.industrySkills?.(db,owner,task.id,role.id),hasIndustryWork=!!industryContext||!!planContext?.work
+   const hasIndustryWork=!!industryContext||!!planContext?.work
+   if(previousRun){const fixed=JSON.parse(previousRun.inputText),source=(value:Record<string,unknown>|undefined)=>value===undefined?undefined:Object.fromEntries(Object.entries(value).filter(([key])=>key!=='notice'));if(!isDeepStrictEqual(source(fixed.industryContext),industryContext)||!isDeepStrictEqual(source(fixed.planContext?.work),planContext?.work))throw new WorkError('teloa/version-conflict','原行业工作的固定来源已变化。')}
+   const industrySkills=textOnly?undefined:previousRun?(hasIndustryWork?{installationIds:previousRun.skills.flatMap(skill=>skill.managed?[skill.managed.installationId]:[])}:undefined):await this.industrySkills?.(db,owner,task.id,role.id)
    if(this.industrySkills&&hasIndustryWork!==(industrySkills!==undefined))throw new WorkError('teloa/storage-corrupt','行业工作依据与技能绑定来源不一致。')
    const installationIds=industrySkills?.installationIds??[]
    if(installationIds.length>30||new Set(installationIds).size!==installationIds.length)throw new WorkError('teloa/storage-corrupt','行业任务技能安装身份重复或超限。')
@@ -1456,32 +1468,33 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
     if(guarded.parent.stopped)throw new WorkError('teloa/conflict','原交办已停止，不能新增执行；请核对原请求。')
     if((await db.query('select request_id from teloa_tasks where owner_id=$1 and id=$2',[owner,task.id])).rows[0]?.request_id!==guarded.childRequestId)throw new WorkError('teloa/storage-corrupt','交办的任务归属索引损坏，请先核对原请求。')
    }
-   let agentPresetId=role.runtimeConfig?.agentPresetId,modelPolicy:TaskRunModelPolicy|undefined=requestedModel
+   let agentPresetId=previousRun?.agentPresetId??role.runtimeConfig?.agentPresetId,modelPolicy:TaskRunModelPolicy|undefined=previousRun?.modelPolicy??requestedModel
+   const modelPolicyOverride=previousRun?previousRun.modelPolicyOverride===true:requestedModel!==undefined
    if(resolveRuntime||resolveModels||requestedModel||role.runtimeConfig?.model||role.runtimeConfig?.fallbackModel){
     let failure:TaskRunConfigurationFailure|undefined
-    try{if(resolveRuntime){const resolved=await resolveRuntime(row.sessionId as string,agentPresetId,permissionMode);if(!preset(resolved))throw new TaskRunPresetError('teloa/preset-unavailable','preset-resolve','宿主返回了无效的运行配置身份。');agentPresetId=resolved}if(requestedModel)modelPolicy=requestedModel;else if(resolveModels){modelPolicy=readTaskRunModelPolicy(await resolveModels(role));assertRoleModelPolicy(role.runtimeConfig,modelPolicy)}else if(role.runtimeConfig?.model||role.runtimeConfig?.fallbackModel)throw new TaskRunPresetError('teloa/preset-unavailable','model-resolve','宿主尚未提供任务模型准备能力。')}catch(error){if(error instanceof Error&&(error.name==='AbortError'||'code' in error&&error.code==='ABORT_ERR'))throw error;failure=configurationFailure(error)}
+    try{if(resolveRuntime){const resolved=await resolveRuntime(row.sessionId as string,agentPresetId,permissionMode);if(!preset(resolved))throw new TaskRunPresetError('teloa/preset-unavailable','preset-resolve','宿主返回了无效的运行配置身份。');if(previousRun&&resolved!==previousRun.agentPresetId)throw new WorkError('teloa/version-conflict','原会话运行配置已变化。');agentPresetId=resolved}if(previousRun)modelPolicy=previousRun.modelPolicy;else if(requestedModel)modelPolicy=requestedModel;else if(resolveModels){modelPolicy=readTaskRunModelPolicy(await resolveModels(role));assertRoleModelPolicy(role.runtimeConfig,modelPolicy)}else if(role.runtimeConfig?.model||role.runtimeConfig?.fallbackModel)throw new TaskRunPresetError('teloa/preset-unavailable','model-resolve','宿主尚未提供任务模型准备能力。')}catch(error){if(error instanceof Error&&(error.name==='AbortError'||'code' in error&&error.code==='ABORT_ERR'))throw error;failure=configurationFailure(error)}
     if(failure){
-     const inputText=executionInput(task,role,[],knowledge,argumentRules,planContext,industryContext,agentPresetId,memory,businessContext,groupContext,true,undefined,roleMemoryNotice,modelPolicy,{...roleSnapshot,...(agentPresetId?{runtimeConfig:{...roleSnapshot.runtimeConfig,agentPresetId}}:{})},lineage,undefined,currentGroupContinuationNotice,permissionMode,requestedModel!==undefined,sourceFollowup,textCapability,analysisScope,true,!textOnly&&!systemDigestTask&&executionMode!=='reply')
+     const inputText=executionInput(task,role,[],knowledge,argumentRules,planContext,industryContext,agentPresetId,memory,businessContext,groupContext,true,undefined,roleMemoryNotice,modelPolicy,{...roleSnapshot,...(agentPresetId?{runtimeConfig:{...roleSnapshot.runtimeConfig,agentPresetId}}:{})},lineage,undefined,currentGroupContinuationNotice,permissionMode,modelPolicyOverride,sourceFollowup,textCapability,analysisScope,true,!textOnly&&!systemDigestTask&&executionMode!=='reply')
      await finalizeParent()
-     const saved=await db.query("insert into teloa_task_runs(id,owner_id,request_id,request_spec,task_id,role_id,task_version,role_version,link_version,session_id,native_request_id,state,input_text,created_at,allowed_tools,role_skills,role_knowledge,role_memory,tool_argument_rules,plan_context_hash,industry_context_hash,business_context_hash,group_context_hash,agent_preset_id,configuration_error,permission_mode,model_policy,model_policy_override) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'configuration_failed',$12,$13,$14,'[]'::jsonb,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) returning *",[this.identity.id(),owner,row.requestId,spec,task.id,role.id,task.version,role.version,link.version,row.sessionId,this.identity.id(),inputText,this.identity.now(),JSON.stringify(allowedTools),JSON.stringify(knowledge),JSON.stringify(memory),argumentRules===undefined?null:JSON.stringify(argumentRules),planContext?runPlanContextHash(planContext):null,industryContext?runIndustryContextHash(industryContext):null,businessContext?runBusinessContextHash(businessContext):null,groupContext?runGroupContextHash(groupContext):null,agentPresetId??null,JSON.stringify(failure),permissionMode??null,modelPolicy?JSON.stringify(modelPolicy):null,requestedModel!==undefined])
+     const saved=await db.query("insert into teloa_task_runs(id,owner_id,request_id,request_spec,task_id,role_id,task_version,role_version,link_version,session_id,native_request_id,state,input_text,created_at,allowed_tools,role_skills,role_knowledge,role_memory,tool_argument_rules,plan_context_hash,industry_context_hash,business_context_hash,group_context_hash,agent_preset_id,configuration_error,permission_mode,model_policy,model_policy_override) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'configuration_failed',$12,$13,$14,'[]'::jsonb,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) returning *",[this.identity.id(),owner,row.requestId,spec,task.id,role.id,task.version,role.version,link.version,row.sessionId,this.identity.id(),inputText,this.identity.now(),JSON.stringify(allowedTools),JSON.stringify(knowledge),JSON.stringify(memory),argumentRules===undefined?null:JSON.stringify(argumentRules),planContext?runPlanContextHash(planContext):null,industryContext?runIndustryContextHash(industryContext):null,businessContext?runBusinessContextHash(businessContext):null,groupContext?runGroupContextHash(groupContext):null,agentPresetId??null,JSON.stringify(failure),permissionMode??null,modelPolicy?JSON.stringify(modelPolicy):null,modelPolicyOverride])
      const result=read(saved.rows[0]);await writeSourceFollowup(db,owner,result);roleAdmission.assertCurrent();preparation.assertCurrent();await db.query('commit');return result
     }
    }
-   const previousRun=sourceFollowup?await this.readVerified(db,owner,(await db.query('select * from teloa_task_runs where owner_id=$1 and id=$2 for share',[owner,sourceFollowup.originalRunId])).rows[0]):await this.sourceContinuationInTransaction(db,owner,row)
-   const selection=readRoleRunSkillSelection(textCapability?[]:await this.roleSkillBindings?.(db,owner,task.scope,role.id,role.skills)??[],role.skills)
+   const selection=previousRun?{bindings:previousRun.skills.flatMap(skill=>role.skills.includes(skill.name)&&skill.managed?[{name:skill.name,installationId:skill.managed.installationId}]:[]),unavailable:role.skills.filter(name=>!previousRun.skills.some(skill=>skill.name===name))}:readRoleRunSkillSelection(textCapability?[]:await this.roleSkillBindings?.(db,owner,task.scope,role.id,role.skills)??[],role.skills)
    const executionRole=textCapability?{...role,skills:[],knowledge:[]}:{...role,skills:role.skills.filter(name=>!selection.unavailable.includes(name))}
    const roleSkillBindings=selection.bindings
    const skills=readRunSkills(await checkSession?.(row.sessionId,executionRole,db,industrySkills?installationIds:undefined,previousRun??undefined,roleSkillBindings)??[]),industrySet=new Set(installationIds),industryResolved=installationIds.map(id=>skills.find(skill=>skill.managed?.installationId===id)),regularResolved=skills.filter(skill=>executionRole.skills.includes(skill.name))
+   if(previousRun&&!isDeepStrictEqual(skills,previousRun.skills))throw new WorkError('teloa/version-conflict','续办技能必须沿用原执行固定的安装与内容。')
    if(roleSkillBindings.some(binding=>skills.find(skill=>skill.name===binding.name)?.managed?.installationId!==binding.installationId)||skills.some(skill=>!executionRole.skills.includes(skill.name)&&(!skill.managed||!industrySet.has(skill.managed.installationId))))throw new WorkError('teloa/conflict','员工技能没有按当前业务采用的固定安装解析。')
    if(JSON.stringify(regularResolved.map(skill=>skill.name))!==JSON.stringify(executionRole.skills)||JSON.stringify(industryResolved.map(skill=>skill?.managed?.installationId))!==JSON.stringify(installationIds))throw new WorkError('teloa/conflict','员工或行业任务声明的技能尚未按固定版本完整解析。')
-   await assertRunSkillsEnabled(db,owner,skills)
-   const inputText=executionInput(task,role,skills,knowledge,argumentRules,planContext,industryContext,agentPresetId,memory,businessContext,groupContext,true,groupTopic,roleMemoryNotice,modelPolicy,{...roleSnapshot,...(agentPresetId?{runtimeConfig:{...roleSnapshot.runtimeConfig,agentPresetId}}:{})},lineage,continuation,currentGroupContinuationNotice,permissionMode,requestedModel!==undefined,sourceFollowup,textCapability,analysisScope,true,!textOnly&&!systemDigestTask&&executionMode!=='reply')
+   if(!previousRun)await assertRunSkillsEnabled(db,owner,skills)
+   const inputText=executionInput(task,role,skills,knowledge,argumentRules,planContext,industryContext,agentPresetId,memory,businessContext,groupContext,true,groupTopic,roleMemoryNotice,modelPolicy,{...roleSnapshot,...(agentPresetId?{runtimeConfig:{...roleSnapshot.runtimeConfig,agentPresetId}}:{})},lineage,continuation,currentGroupContinuationNotice,permissionMode,modelPolicyOverride,sourceFollowup,textCapability,analysisScope,true,!textOnly&&!systemDigestTask&&executionMode!=='reply')
    await finalizeParent()
    roleAdmission.assertCurrent();preparation.assertCurrent()
    // 容量准入与 Run 写入同一事务：调用方在这里持预算锁计数，提交前其他准备看不到也越不过并发位；拒绝即整体回滚，不留半成品。
    await admit?.(db,lineage)
-   const saved=await db.query("insert into teloa_task_runs(id,owner_id,request_id,request_spec,task_id,role_id,task_version,role_version,link_version,session_id,native_request_id,state,input_text,created_at,allowed_tools,role_skills,role_knowledge,role_memory,tool_argument_rules,plan_context_hash,industry_context_hash,business_context_hash,group_context_hash,agent_preset_id,configuration_error,permission_mode,model_policy,model_policy_override) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'prepared',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,null,$24,$25,$26) returning *",[this.identity.id(),owner,row.requestId,spec,task.id,role.id,task.version,role.version,link.version,row.sessionId,this.identity.id(),inputText,this.identity.now(),JSON.stringify(allowedTools),JSON.stringify(skills),JSON.stringify(knowledge),JSON.stringify(memory),argumentRules===undefined?null:JSON.stringify(argumentRules),planContext?runPlanContextHash(planContext):null,industryContext?runIndustryContextHash(industryContext):null,businessContext?runBusinessContextHash(businessContext):null,groupContext?runGroupContextHash(groupContext):null,agentPresetId??null,permissionMode??null,modelPolicy?JSON.stringify(modelPolicy):null,requestedModel!==undefined])
-   const result=read(saved.rows[0]);await prepareApplicationRunBindings(db,owner,result);await writeSourceFollowup(db,owner,result);await writeTaskRunSkillRefs(db,owner,result.id,skills);await verifyTaskRunSkillRefs(db,owner,result.id,skills);roleAdmission.assertCurrent();preparation.assertCurrent();await db.query('commit');return result
+   const saved=await db.query("insert into teloa_task_runs(id,owner_id,request_id,request_spec,task_id,role_id,task_version,role_version,link_version,session_id,native_request_id,state,input_text,created_at,allowed_tools,role_skills,role_knowledge,role_memory,tool_argument_rules,plan_context_hash,industry_context_hash,business_context_hash,group_context_hash,agent_preset_id,configuration_error,permission_mode,model_policy,model_policy_override) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'prepared',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,null,$24,$25,$26) returning *",[this.identity.id(),owner,row.requestId,spec,task.id,role.id,task.version,role.version,link.version,row.sessionId,this.identity.id(),inputText,this.identity.now(),JSON.stringify(allowedTools),JSON.stringify(skills),JSON.stringify(knowledge),JSON.stringify(memory),argumentRules===undefined?null:JSON.stringify(argumentRules),planContext?runPlanContextHash(planContext):null,industryContext?runIndustryContextHash(industryContext):null,businessContext?runBusinessContextHash(businessContext):null,groupContext?runGroupContextHash(groupContext):null,agentPresetId??null,permissionMode??null,modelPolicy?JSON.stringify(modelPolicy):null,modelPolicyOverride])
+   const result=read(saved.rows[0]);await prepareApplicationRunBindings(db,owner,result,previousRun??undefined);await writeSourceFollowup(db,owner,result);await writeTaskRunSkillRefs(db,owner,result.id,skills);await verifyTaskRunSkillRefs(db,owner,result.id,skills);roleAdmission.assertCurrent();preparation.assertCurrent();await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
 }

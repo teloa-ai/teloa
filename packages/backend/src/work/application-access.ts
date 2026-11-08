@@ -123,6 +123,13 @@ function validateHttpGrant(c:ApplicationConnection,grant:ApplicationOperationGra
 }
 export function applicationExecutionSupported(c:ApplicationConnection):boolean{return (c.definition.capabilities.kind==='http'||c.definition.capabilities.transport==='http')&&['none','bearer','basic','api-key'].includes(c.definition.authentication.kind)}
 const executionIdentity=(c:ApplicationConnection,i:{binding:ApplicationBinding;credential:StoredCredential|null}):ApplicationExecutionIdentity=>({connection:c,binding:i.binding,credential:i.credential?.credential??null,materialId:i.credential?.materialId??null})
+async function fixedApplicationIdentity(db:Db,owner:string,subject:ApplicationSubject,fixed:ApplicationRunBinding){
+ const pinned=readApplicationConnection(fixed.connection),c=await connection(db,owner,pinned.id,true)
+ if(!isDeepStrictEqual(c,pinned))throw new WorkError('teloa/version-conflict','本次运行的应用连接已变化，请重新准备。')
+ const identity=await currentIdentity(db,owner,subject,c,true)
+ if(identity.binding.id!==fixed.bindingId||identity.binding.version!==fixed.bindingVersion||identity.binding.credentialId!==fixed.credentialId||(identity.credential?.credential.authorizationVersion??null)!==fixed.credentialAuthorizationVersion||(identity.credential?.credential.upstreamSubject??null)!==fixed.upstreamSubject)throw new WorkError('teloa/version-conflict','本次运行的应用账号已变化，请重新准备。')
+ return {c,identity}
+}
 export async function validateApplicationGrants(db:Db,owner:string,subject:ApplicationSubject,rules:readonly TaskToolArgumentRule[]):Promise<void>{
  for(const grant of applicationOperationGrants(rules)){const c=await connection(db,owner,grant.connectionId,true);if(!applicationExecutionSupported(c)||applicationKey(c.definition)!==grant.application)throw unavailable();const identity=executionIdentity(c,await currentIdentity(db,owner,subject,c,true));assertApplicationGrantFacts(c,subject,identity.binding,identity.credential,[grant],c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,identity):null)}
 }
@@ -438,10 +445,7 @@ export class ApplicationAccessService{
    const saved=(await db.query('select * from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[owner,run.id])).rows[0]
    if(!saved||saved.subject_key!==applicationSubjectKey(subject)||!Array.isArray(saved.value))throw unavailable()
    const fixed=readRunBindings(saved.value).find(value=>applicationKey(value.connection.definition)===application)
-   if(!fixed)throw unavailable();const pinned=readApplicationConnection(fixed.connection),c=await connection(db,owner,pinned.id,true)
-   if(!isDeepStrictEqual(c,pinned))throw new WorkError('teloa/version-conflict','本次运行的应用连接已变化，请重新准备。')
-   const identity=await currentIdentity(db,owner,subject,c,true)
-   if(identity.binding.id!==fixed.bindingId||identity.binding.version!==fixed.bindingVersion||identity.binding.credentialId!==fixed.credentialId||(identity.credential?.credential.authorizationVersion??null)!==fixed.credentialAuthorizationVersion||(identity.credential?.credential.upstreamSubject??null)!==fixed.upstreamSubject)throw new WorkError('teloa/version-conflict','本次运行的应用账号已变化，请重新准备。')
+   if(!fixed)throw unavailable();const {c,identity}=await fixedApplicationIdentity(db,owner,subject,fixed)
    return {row,subject,fixed,c,identity}
  }
  async mcpIdentityForRun(owner:string,run:ApplicationCaller,call:{application:string;operation:string}):Promise<ApplicationExecutionIdentity|null>{return this.tx(owner,async db=>{const {row,fixed,c,identity}=await this.runIdentity(db,owner,run,call.application);if(!fixed.grants.some(grant=>grant.operation===call.operation&&applicationOperationGrants(row.tool_argument_rules).some(value=>isDeepStrictEqual(value,grant))))throw forbidden();return c.definition.capabilities.kind==='mcp'?executionIdentity(c,identity):null})}
@@ -479,9 +483,27 @@ export function validateApplicationMaterial(c:ApplicationConnection,material:App
  if(!expected.length||JSON.stringify(keys)!==JSON.stringify(expected)||kind==='basic'&&material.username!.includes(':')||kind!=='basic'&&Object.values(material).some(value=>/[^\x20-\x7e]/.test(value)))throw new WorkError('teloa/invalid-input','凭据字段与应用认证方式不一致。')
 }
 /** 与真实任务准备同一事务保存，不在第一次调用时猜账号或借用全局身份。 */
-export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[]}):Promise<void>{
+export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId?:string;sessionId?:string},previous?:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId:string;sessionId:string}):Promise<void>{
  const grants=applicationOperationGrants(run.argumentRules);if(!grants.length)return
  const subject:ApplicationSubject=run.roleId?{kind:'employee',id:run.roleId}:{kind:'owner'},applications=[...new Set(grants.map(row=>row.application))],snapshots:ApplicationRunBinding[]=[]
+ if(previous){
+  if(!run.roleId||run.roleId!==previous.roleId||run.taskId!==previous.taskId||run.sessionId!==previous.sessionId||!isDeepStrictEqual(run.argumentRules,previous.argumentRules))throw corrupt()
+  const original=(await db.query('select role_id,task_id,session_id,tool_argument_rules from teloa_task_runs where owner_id=$1 and id=$2 for share',[owner,previous.id])).rows[0]
+  const saved=(await db.query('select * from teloa_application_run_bindings where owner_id=$1 and run_id=$2 for share',[owner,previous.id])).rows[0]
+  if(!original||original.role_id!==run.roleId||original.task_id!==run.taskId||original.session_id!==run.sessionId||!isDeepStrictEqual(original.tool_argument_rules,run.argumentRules)||!saved||saved.subject_key!==applicationSubjectKey(subject))throw corrupt()
+  const fixed=readRunBindings(saved.value)
+  if(!isDeepStrictEqual(fixed.map(item=>applicationKey(item.connection.definition)).sort(),applications.sort())||fixed.some(item=>item.grants.some(grant=>!grants.some(value=>isDeepStrictEqual(value,grant)))))throw corrupt()
+  const latest=(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[run.roleId])).rows[0],current=latest?readRoleToolGrant(latest):null
+  const allowed=current?.state==='active'?applicationOperationGrants(current.rules):[]
+  for(const item of fixed){
+   const {c,identity}=await fixedApplicationIdentity(db,owner,subject,item)
+   if(item.grants.some(grant=>!allowed.some(value=>isDeepStrictEqual(value,grant))))throw forbidden()
+   assertApplicationGrantFacts(c,subject,identity.binding,identity.credential?.credential??null,item.grants,c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,executionIdentity(c,identity)):null)
+  }
+  // 原会话固定目标不因默认连接或新授权改变；同账号的密钥材料轮换由实时身份检查处理。
+  await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,now())',[owner,run.id,applicationSubjectKey(subject),JSON.stringify(fixed)])
+  return
+ }
  const ownerPermissionVersion=subject.kind==='owner'?(await db.query('select version from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]?.version:null
  if(subject.kind==='owner'&&!Number.isSafeInteger(ownerPermissionVersion))throw unavailable()
  for(const key of applications)snapshots.push(await prepareApplicationBinding(db,owner,subject,key,grants,ownerPermissionVersion))

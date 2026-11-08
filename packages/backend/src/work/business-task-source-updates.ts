@@ -3,6 +3,8 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,businessObjectReference,type BusinessObjectReference,type WorkEventV2} from '@teloa/contract'
 import {businessObjectSnapshotHash,readBusinessObjectSnapshot,type BusinessObjectSnapshot} from './business-data.ts'
 import {workRequestChildId} from './conversation-work-task-protection.ts'
+import {readStoredRole} from './roles.ts'
+import {compatibleRoleVersion} from './role-configuration-revisions.ts'
 
 type Database=Pick<PoolClient,'query'>
 export type BusinessTaskSourceUpdateState='pending'|'continued'|'accepted'|'needs-user'|'rejected'
@@ -123,17 +125,22 @@ export class BusinessTaskSourceUpdateService{
  }
  /**
   * 原 Run 收敛后续办原任务：同一 taskId 升版本回到可准备状态；旧 Run、原来源与历史不变。
-  * 计划/控制不再 active、委托失效、员工版本高于任务固定负责人版本、任务已完成/取消 → `needs-user`，不自动续签、不空升版本。
+  * 计划/控制不再 active、委托失效、员工授权断点、任务已完成/取消 → `needs-user`；普通配置修订沿原任务版本续办。
   */
  async continueTask(owner:string,id:string):Promise<BusinessTaskSourceUpdate>{
   ownerId(owner)
   return this.transaction(async db=>{
+   const observed=(await db.query('select * from teloa_business_task_source_updates where owner_id=$1 and id=$2',[owner,id])).rows[0]
+   if(!observed)throw new WorkError('teloa/forbidden','业务来源更新不属于当前本人。')
+   if(observed.state!=='pending')return read(observed)
+   // 与运行准备同序，避免一方持来源账本等任务、另一方持任务等来源账本。
+   const hint=(await db.query('select assignee_role_id from teloa_tasks where owner_id=$1 and id=$2',[owner,observed.task_id])).rows[0]
+   const roleRow=hint?.assignee_role_id?(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,hint.assignee_role_id])).rows[0]:undefined
+   const task=(await db.query('select state,version,assignee_role_id,assignee_role_version from teloa_tasks where owner_id=$1 and id=$2 for update',[owner,observed.task_id])).rows[0]
    const row=(await db.query('select * from teloa_business_task_source_updates where owner_id=$1 and id=$2 for update',[owner,id])).rows[0]
-   if(!row)throw new WorkError('teloa/forbidden','业务来源更新不属于当前本人。')
+   if(!row||row.task_id!==observed.task_id)throw corrupt()
    if(row.state!=='pending')return read(row)
    const now=this.identity.now(),settle=async(state:BusinessTaskSourceUpdateState,reason:string)=>read((await db.query('update teloa_business_task_source_updates set state=$3,reason=$4,updated_at=$5 where owner_id=$1 and id=$2 returning *',[owner,id,state,reason,now])).rows[0]!)
-   const task=(await db.query(`select t.state,t.version,t.assignee_role_id,t.assignee_role_version,r.version as role_version,r.state as role_state from teloa_tasks t
-    left join teloa_roles r on r.owner_id=t.owner_id and r.id=t.assignee_role_id where t.owner_id=$1 and t.id=$2 for update of t`,[owner,row.task_id])).rows[0]
    if(!task)return settle('rejected','teloa/forbidden')
    const latest=(await db.query('select state from teloa_task_runs where owner_id=$1 and task_id=$2 order by created_at desc,id desc limit 1',[owner,row.task_id])).rows[0]
    if(latest?.state==='submission_unknown')return settle('needs-user','teloa/submission-unknown')
@@ -147,7 +154,7 @@ export class BusinessTaskSourceUpdateService{
     const delegation=(await db.query('select state,version from teloa_role_work_delegations where owner_id=$1 and id=$2',[owner,authorization.delegationId])).rows[0]
     if(!delegation||delegation.state!=='active'||delegation.version!==authorization.delegationVersion)return settle('needs-user','teloa/delegation-inactive')
    }
-   if(task.assignee_role_id===null||task.role_state!=='active'||task.role_version!==task.assignee_role_version)return settle('needs-user','teloa/version-conflict')
+   if(!roleRow||roleRow.id!==task.assignee_role_id||roleRow.state!=='active'||!await compatibleRoleVersion(db,readStoredRole(roleRow),task.assignee_role_version))return settle('needs-user','teloa/version-conflict')
    const snapshot=(await db.query('select snapshot_hash from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5',[owner,row.scope_id,row.object_type,row.object_id,row.object_version])).rows[0]
    if(!snapshot||snapshot.snapshot_hash!==row.snapshot_hash)return settle('rejected','teloa/storage-corrupt')
    // 本任务自己的本轮工作控制：已停止/已结束 → needs-user；本人暂停 → 保持排队，不改为 ready、不升版本。
