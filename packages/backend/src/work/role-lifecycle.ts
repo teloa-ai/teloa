@@ -32,7 +32,8 @@ export class RoleLifecycleService{
  /** Auto Dream 的系统计划端口：装配期接上才随岗位同步计划状态，未接线的装配照旧只改岗位。 */
  readonly autoDream:AutoDreamPorts|undefined
  readonly skillHttpSource:RoleSkillHttpSource|undefined
- constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource}
+ readonly beforeCommit:((role?:DigitalRole)=>Promise<void>)|undefined
+ constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource,beforeCommit?:(role?:DigitalRole)=>Promise<void>){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource;this.beforeCommit=beforeCommit}
  async change(owner:string,input:unknown):Promise<RoleLifecycleResult>{
   if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   const row=roleInput(input,['roleId','expectedVersion','action','reason'])
@@ -48,7 +49,7 @@ export class RoleLifecycleService{
     if(!prior.rows[0].same_request)throw new WorkError('teloa/version-conflict','原员工版本已执行不同操作，请复核当前状态。')
     const ids:unknown=prior.rows[0].handoff_task_ids,appliedVersion=(row.expectedVersion as number)+1
     if(appliedVersion>role.version||!Array.isArray(ids)||!ids.every(uuid)||new Set(ids).size!==ids.length)throw new WorkError('teloa/storage-corrupt','员工状态回执损坏，请核对原记录。')
-    await client.query('commit');return {role,appliedVersion,handoffTaskIds:ids}
+    await this.beforeCommit?.(role);await client.query('commit');return {role,appliedVersion,handoffTaskIds:ids}
    }
    if(role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已变化，请读取新版本后复核。')
    if(role.kind==='twin')throw new WorkError('teloa/conflict','分身身份不能暂停或退役，请单独停用执行委托。')
@@ -81,7 +82,7 @@ export class RoleLifecycleService{
     else await pauseAutoDreamPlan(client,this.autoDream,owner,current.id)
    }
    await client.query('insert into teloa_role_transitions(role_id,base_version,request_spec,handoff_task_ids,created_at) values($1,$2,$3,$4,$5)',[role.id,role.version,spec,JSON.stringify(handoffTaskIds),now])
-   invalidateRoleWorkEligibility(owner,role.id);admission?.assertCurrent();await client.query('commit');return {role:current,appliedVersion:current.version,handoffTaskIds}
+   await this.beforeCommit?.(current);invalidateRoleWorkEligibility(owner,role.id);admission?.assertCurrent();await client.query('commit');return {role:current,appliedVersion:current.version,handoffTaskIds}
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
 }

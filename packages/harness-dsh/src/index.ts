@@ -12,7 +12,7 @@ import {taskRunInteractionRequest} from './task-run-interaction.ts'
 import {assertTaskRunCompletedProof} from './task-run-completed-proof.ts'
 import type {Agent} from '@deepseek-ai/dsh-agent'
 import {createEmployeeKnowledgeHandler,employeeKnowledgeEndpoints} from './employee-knowledge.ts'
-import {registerEmployeeKnowledgeTools} from './employee-knowledge-tools.ts'
+import {registerEmployeeKnowledgeTools,employeeKnowledgeManagementToolNames} from './employee-knowledge-tools.ts'
 import {resolveConversationEmployeeMention,bindEmployeeMentionDispatch,assertEmployeeMentionExistingTarget,sameEmployeeMentionConfiguration,fixedRoleConfiguration,type RunRoleMemory} from '@teloa/backend'
 import {createEmployeeMentionInputPreflight} from './employee-mention-input.ts'
 import {registerEmployeeMentionContext,type EmployeeMentionSelection} from './employee-mention-context.ts'
@@ -325,7 +325,7 @@ import {createOwnedSkillSecrets,createOwnedSkillRequest,ownedSkillSecretEndpoint
 import { registerSkillContextDedup } from './skill-context.ts'
 import {getToolResourceProvenance} from './tool-resource-provenance.ts'
 import {createToolResourceUseSnapshots,resourceUseSnapshotSessionScope} from './tool-resource-use-snapshots.ts'
-import {registerRoleConversationContext} from './role-conversation-context.ts'
+import {registerRoleConversationContext,readRoleConversationIdentity} from './role-conversation-context.ts'
 import { createArtifactFileReader,artifactFileEndpoints } from './artifact-files.ts'
 import {createArtifactHandler,artifactEndpoints,createArtifactSessionSource,createArtifactSourceResolver} from './artifacts.ts'
 import {readDshModelOptions} from './model-options.ts'
@@ -352,7 +352,8 @@ import {registerLocalRetrieval,authorizeOrdinaryRetrievalContext,type EmbeddingS
 import {registerTaskRunContextTools,type RunContextReader} from './task-run-context-tools.ts'
 import {createPageCreateDraftHandler,pageCreateDraftEndpoints} from './page-create-drafts.ts'
 import {registerPageCreateTools,shareConnectorDirectory} from './page-create-tools.ts'
-import {registerEmployeeTools} from './employee-tools.ts'
+import {registerResourceManagementProjection} from './conversation-resource-management.ts'
+import {registerEmployeeTools,employeeToolNames} from './employee-tools.ts'
 import {registerLibraryTools} from './library-tools.ts'
 import {registerGroupTools} from './group-tools.ts'
 import {registerGroupWorkLinkTools} from './group-work-link-tools.ts'
@@ -1695,7 +1696,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const handleHandoffs=createHandoffHandler(owner,async()=>new HandoffService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   // 员工在岗自动带一条 Auto Dream 每日小结计划：暂停、复岗、退役都要在同一条岗位事务里带上计划端口。
   const autoDreamPlans=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return {pool,identity,plans:new PlanService(pool,identity,new MarketContentStore(pool,identity))}}
-  const changeRoleLifecycle=async(payload:unknown)=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleLifecycleService(pool,identity,{plans},(db,_owner,skill)=>legacySkillSource(skill,db)).change(owner,payload)}
+  const changeRoleLifecycle=async(payload:unknown,beforeCommit?:(role?:DigitalRole)=>Promise<void>)=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleLifecycleService(pool,identity,{plans},(db,_owner,skill)=>legacySkillSource(skill,db),beforeCommit).change(owner,payload)}
   // 技能代发候选沿用保存端的执行配置资格：暂停员工，或在岗且委托与运行已收口的分身。
   // 岗位技能与行业职责技能（标来源）里，
   // 「目录声明密钥、受管选定且启用」的逐项列出供本人勾选；就绪取当前员工应用关联与许可，不读取旧密钥。保存事务复用已有连接。
@@ -1874,7 +1875,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }).catch(error=>ctx.logger.warn('Teloa 扩展安装启动核对未完成：%s',codeOf(error,'teloa/dependency-unavailable')))
   resources.beforeDatabaseClose(()=>pluginStartupReconcile)
   const industryPluginHandler=createIndustryPluginHandler(owner,async signal=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryPluginSource(market,loads),plugins=new PluginInstallationService(pool,identity,new DshPluginInstallAdapter({dshHome,profile:dshProfile,registry:'https://registry.npmjs.org',dshCommand:resolve(projectRoot,'node_modules/.bin/dsh'),activePluginRefs,ownerId:owner,...(signal?{signal}:{})}));return new IndustryPluginService(pool,identity,loads,source,{preview:(o,s)=>guardDshPluginInstall(()=>plugins.preview(o,{source:s})),install:(o,spec)=>guardDshPluginInstall(()=>plugins.install(o,spec)),reconcile:(o,installationId)=>guardDshPluginInstall(()=>plugins.reconcile(o,{installationId})),find:(o,s)=>guardDshPluginInstall(async()=>{const {items}=await plugins.list(o,{});return items.find(item=>item.preview.source.packageName===s.packageName&&item.preview.source.version===s.version&&projectPluginState(item.state)!=='failed')??null})})})
-  const roleHandler=createRoleHandler(owner,async()=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal))},async ids=>(await resources.database()).service.checkFullTextBudget(await resources.human(),ids,'role'))
+  const roleHandler=createRoleHandler(owner,async beforeCommit=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit)},async ids=>(await resources.database()).service.checkFullTextBudget(await resources.human(),ids,'role'))
   // 群聊提交前密钥闸（规格 §6）：只拒不改，检测出错按拒收；消息不落库、不派发。缺凭据提供方只跳过已存值比对。
   // 群处理器内一道（IM 经 teloaWork.invoke 直达）；浏览器经 /teloa 的写命令在待恢复登记之前再过一道（invokeTeloaEndpoint）。
   // 已存值来源与群聊闸、会话发表评价闸共用
@@ -2271,7 +2272,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const businessBuilderHandler=createBusinessBuilderHandler(owner,businessScopeIds,businessBuilderServices,businessBuilderPreview.mode)
   const businessConversationAuthorization:BusinessConversationAuthorizationPorts={
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:async(id,signal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})},
-   isRoleConversation:async sessionId=>(await workLinks.bySession(owner,{sessionId})).some(link=>link.kind==='role'),isTaskConversation,
+   isRoleConversation:async sessionId=>(await workLinks.bySession(owner,{sessionId})).some(link=>link.kind==='role'),requestedRoleId:sessionId=>service.requestedRoleId(owner,sessionId),isTaskConversation,
    binding:async sessionId=>businessBindings.bySession(await businessBuilderActor(),{sessionId}),
    context:sessionId=>conversationWork.context(owner,{sessionId}),
    scopes:async()=>(await new BusinessScopeService((await resources.database()).pool).list(owner)).filter(item=>item.scope!=='general').map(({scope,title})=>({scope,title})),
@@ -2707,7 +2708,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     },
   })
   const ordinaryTaskPolicy=async(id:string,signal:AbortSignal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})}
-  const stopEmployeeTools=registerEmployeeTools(toolRegistrationContext,{owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,roleHandler,lifecycle:changeRoleLifecycle})
+  const stopEmployeeTools=registerEmployeeTools(toolRegistrationContext,{owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,businessAuthorization:businessConversationAuthorization,roleHandler,lifecycle:changeRoleLifecycle})
   const stopTwinDraftTools=registerTwinDraftTools(toolRegistrationContext,{
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,
    roleForSession:async sessionId=>{
@@ -2740,7 +2741,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    materials:async taskId=>(await taskMaterialService()).list(owner,{taskId}),request:async requestId=>(await taskMaterialService()).request(owner,{requestId}),checkBudget:checkTaskMaterialBudget,
    add:async(input,signal,revalidate)=>(await taskMaterialService()).add(owner,input,signal,revalidate),admitText:groupSecretGate,
   })
-  const capabilityDraftApplication=createCapabilityDraftApplication({owner,scopeIds:businessScopeIds,services:pageCreateServices,roleHandler,verifySource:async(draft,signal)=>{await(await methodReuseService()).assertDraftCurrent(owner,{draftId:draft.id,bodyHash:draft.bodyHash},signal)},marketContentHandler,skillInstallationsHandler,skillAvailabilityHandler,businessSpaceHandler,industryLoadsHandler,industryMcpConnectionHandler,industryDataSourceHandler,marketPluginInstallationHandler})
+  const capabilityDraftApplication=createCapabilityDraftApplication({owner,scopeIds:businessScopeIds,services:pageCreateServices,roleHandler:(endpoint,payload)=>roleHandler(endpoint,payload),verifySource:async(draft,signal)=>{await(await methodReuseService()).assertDraftCurrent(owner,{draftId:draft.id,bodyHash:draft.bodyHash},signal)},marketContentHandler,skillInstallationsHandler,skillAvailabilityHandler,businessSpaceHandler,industryLoadsHandler,industryMcpConnectionHandler,industryDataSourceHandler,marketPluginInstallationHandler})
   const stopCapabilityDraftTools=registerCapabilityDraftTools(toolRegistrationContext,{
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,
    ...capabilityDraftApplication,
@@ -2837,7 +2838,9 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const employeeKnowledgeHandler=createEmployeeKnowledgeHandler({service:async()=>(await resources.database()).employeeKnowledge,actor:resources.human,changed:()=>localRetrieval.knowledgeChanged()})
   const stopEmployeeKnowledgeTools=registerEmployeeKnowledgeTools(toolRegistrationContext,{
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,
-   requestedRoleId:id=>service.requestedRoleId(owner,id),role:id=>readRole(owner,id),humanActor:resources.human,
+   businessAuthorization:businessConversationAuthorization,
+   roleConversation:sessionId=>readRoleConversationIdentity({owner,conversation:id=>service.bySession(owner,id),requestedRoleId:id=>service.requestedRoleId(owner,id),links:id=>workLinks.bySession(owner,{sessionId:id}),role:id=>readRole(owner,id)},sessionId),
+   role:id=>readRole(owner,id),humanActor:resources.human,
    service:async()=>(await resources.database()).employeeKnowledge,changed:()=>localRetrieval.knowledgeChanged(),
   })
   const stopEmployeeReferenceAliases=registerEmployeeReferenceAliases(toolRegistrationContext,{read:async(sessionId,signal)=>{
@@ -2849,6 +2852,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }})
   resources.beforeDatabaseClose(()=>{stopEmployeeReferenceAliases()})
   resources.beforeDatabaseClose(()=>{stopEmployeeKnowledgeTools()})
+  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames]))
   resources.beforeDatabaseClose(localRetrieval.dispose)
   // 启动对账只在进程内调用（清理失效绑定与其他配置的未完成索引），不暴露为 RPC；失败只记告警，不挡装配。
   const retrievalReconcile=runtimeAdmission.run(()=>localRetrieval.reconcile()).catch(error=>ctx.logger.warn('Teloa 本地检索启动对账未完成：%s',codeOf(error,'teloa/dependency-unavailable')))

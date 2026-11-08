@@ -1,0 +1,54 @@
+import type {ToolExecution} from '@deepseek-ai/dsh-tools'
+import type {Context} from '@deepseek-ai/cordis'
+import type {Agent} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-system-prompt'
+import {WorkError} from '@teloa/contract'
+import {authorizeBusinessConversation,type BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
+import {readConversationInstructionIdentity,type ConversationInstructionIdentity} from './conversation-instruction-identity.ts'
+
+export type ResourceManagementAuthorization={
+ sessionId:string;scope:string;fingerprint:string;instruction?:ConversationInstructionIdentity
+ assertCurrent:()=>Promise<void>
+}
+const changed=()=>new WorkError('teloa/version-conflict','业务范围、会话身份或本人指令已变化，请在当前业务内重新准备本次资源修改。')
+/** 配置权限只来自所选业务的平台会话，不接受工具参数决定管理范围。 */
+export async function authorizeResourceManagement(ports:BusinessConversationAuthorizationPorts,exec:Pick<ToolExecution,'agent'|'signal'>,write:boolean):Promise<ResourceManagementAuthorization>{
+ if(!exec.agent)throw new WorkError('teloa/forbidden','资源管理需要已选择业务的本人平台会话。')
+ const instruction=write?readConversationInstructionIdentity(exec.agent):undefined
+ const read=async()=>{
+  const business=await authorizeBusinessConversation(ports,exec,'业务资源管理')
+  const current=write?readConversationInstructionIdentity(exec.agent!):undefined
+  if(JSON.stringify(instruction)!==JSON.stringify(current))throw changed()
+  return {sessionId:exec.agent!.session.id,scope:business.scope,fingerprint:business.fingerprint,...(current?{instruction:current}:{})}
+ }
+ const fixed=await read()
+ return {...fixed,assertCurrent:async()=>{if(JSON.stringify(await read())!==JSON.stringify(fixed))throw changed();exec.signal.throwIfAborted()}}
+}
+export function assertResourceManagementAuthorization(expected:ResourceManagementAuthorization|undefined,actual:ResourceManagementAuthorization){
+ if(!expected||expected.sessionId!==actual.sessionId||expected.scope!==actual.scope||expected.fingerprint!==actual.fingerprint||JSON.stringify(expected.instruction)!==JSON.stringify(actual.instruction))throw changed()
+}
+export function assertManagedRoleScope(role:{kind:string;scopes:readonly string[]},scope:string){
+ if(role.kind!=='employee'||role.scopes.length!==1||role.scopes[0]!==scope)throw new WorkError('teloa/forbidden','只能修改当前业务独立使用的员工；跨业务共用员工需要先在页面明确调整归属。')
+}
+
+/** 仅过滤明确登记的配置工具，不扩大或替代各工具自身的执行授权。 */
+export function registerResourceManagementProjection(ctx:Context,ports:BusinessConversationAuthorizationPorts,names:readonly string[]):()=>void{
+ const managed=new Set(names),checks=new WeakMap<Agent,ResourceManagementAuthorization>()
+ const offAssembly=ctx.on('system-prompt/assemble',async(_assembly,context,next)=>{
+  const result=await next(),agent=context.agent
+  if(agent)checks.delete(agent)
+  if(!result.tools.some(tool=>managed.has(tool.name)))return result
+  if(agent){
+   const signal=context.signal??new AbortController().signal
+   try{const authorization=await authorizeResourceManagement(ports,{agent,signal},false);checks.set(agent,authorization);return result}
+   catch{signal.throwIfAborted()}
+  }
+  return {...result,tools:result.tools.filter(tool=>!managed.has(tool.name))}
+ })
+ const offStream=ctx.on('llm/stream',async function*(options,next){
+  const agent=options.sessionId?ctx.agents.get(options.sessionId):undefined
+  if(agent)await checks.get(agent)?.assertCurrent()
+  options.signal?.throwIfAborted();yield* next()
+ },{global:true})
+ return ()=>{offStream();offAssembly()}
+}

@@ -1,8 +1,7 @@
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
 import {Pool,type PoolClient} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {RoleService,initializeRoles} from '../src/work/roles.ts'
@@ -23,7 +22,7 @@ import {insertRoleRun} from './role-work-test-fixture.ts'
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeRoleLifecycle(pool);await initializePlans(pool)
  // 标签表在场，未登记范围的判据才真实生效（缺表时 `registered` 整体放行）。
@@ -292,4 +291,28 @@ test('系统小结只改时刻也必须通过 automation edit 许可，拒绝时
  await assert.rejects(plans.change(owner,{planId:plan.id,requestId,expectedVersion:plan.version,expectedConfigVersion:plan.configVersion,action:'update',fields:{title:plan.title,goal:plan.goal,dataScope:plan.dataScope,delivery:plan.delivery,trigger:{...plan.trigger,time:'20:00'},notificationPolicy:plan.notificationPolicy,completionPolicy:plan.completionPolicy}}),{code:'teloa/forbidden'})
  assert.equal(checks,3);assert.deepEqual((await systemPlans(owner))[0],plan)
  assert.equal((await pool.query('select 1 from teloa_plan_changes where owner_id=$1 and request_id=$2',[owner,requestId])).rowCount,0)
+})
+
+test('会话提交复核失败时员工、系统小结及交接同笔回滚，已有回执不能绕过复核',async()=>{
+ const owner=randomUUID(),plans=new PlanService(pool,identity),ports={plans}
+ const deny=async()=>{throw Object.assign(Error('会话业务范围已变化'),{code:'teloa/forbidden'})}
+ const blockedRoles=new RoleService(pool,identity,ports,undefined,deny),input={requestId:randomUUID(),fields:employee(['SOC'])}
+ await assert.rejects(blockedRoles.create(owner,input),{code:'teloa/forbidden'})
+ assert.deepEqual(await blockedRoles.list(owner,{}),[]);assert.deepEqual(await systemPlans(owner),[])
+ const roles=new RoleService(pool,identity,ports),role=await roles.create(owner,input),baseline=await systemPlans(owner)
+ await assert.rejects(blockedRoles.create(owner,input),{code:'teloa/forbidden'})
+ const task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'继续保留的工作',goal:'保持原有任务',scope:'SOC'},assignee:{roleId:role.id,expectedVersion:1}})
+ const blockedLifecycle=new RoleLifecycleService(pool,identity,ports,undefined,deny)
+ for(const action of ['pause','retire']){
+  await assert.rejects(blockedLifecycle.change(owner,command(role.id,1,action)),{code:'teloa/forbidden'})
+  assert.deepEqual(await roles.get(owner,role.id),role);assert.deepEqual(await systemPlans(owner),baseline)
+  assert.equal((await pool.query('select count(*)::int n from teloa_task_handoffs where task_id=$1',[task.id])).rows[0].n,0)
+  assert.equal((await pool.query('select count(*)::int n from teloa_role_transitions where role_id=$1',[role.id])).rows[0].n,0)
+ }
+ const lifecycle=new RoleLifecycleService(pool,identity,ports),pause=command(role.id,1,'pause')
+ await lifecycle.change(owner,pause)
+ const pausedRole=await roles.get(owner,role.id),pausedPlans=await systemPlans(owner)
+ await assert.rejects(blockedLifecycle.change(owner,pause),{code:'teloa/forbidden'})
+ await assert.rejects(blockedLifecycle.change(owner,command(role.id,2,'resume')),{code:'teloa/forbidden'})
+ assert.deepEqual(await roles.get(owner,role.id),pausedRole);assert.deepEqual(await systemPlans(owner),pausedPlans)
 })

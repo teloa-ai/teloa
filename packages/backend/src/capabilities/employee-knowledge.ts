@@ -325,13 +325,14 @@ export class EmployeeKnowledgeService{
    return this.assertReceiptCurrent(client,prior.result,{...actor,requestId:(row.requestId as string).toLowerCase(),roleId:prior.role_id,resourceId:prior.origin_resource_id})
   })
  }
- private async mutate(actor:ResourceActor,input:unknown,operation:'revise'|'restore'):Promise<EmployeeKnowledgeRevision>{
+ private async mutate(actor:ResourceActor,input:unknown,operation:'revise'|'restore',beforeCommit?:()=>Promise<void>):Promise<EmployeeKnowledgeRevision>{
   authorizeResourceActor(actor,actor.ownerId,[],true)
+  await beforeCommit?.()
   const row=target(input,['requestId','expectedBodyVersion','expectedContentHash',operation==='revise'?'markdown':'restoreVersion'])
   if(!resourceId(row.requestId)||!resourceVersion(row.expectedBodyVersion)||!digest(row.expectedContentHash)||(operation==='restore'&&!resourceVersion(row.restoreVersion)))throw bad()
   const markdown=operation==='revise'?normalizePasteMarkdown(row.markdown):undefined
   const requestId=row.requestId.toLowerCase(),spec={operation,roleId:row.roleId,resourceId:row.resourceId,expectedBodyVersion:row.expectedBodyVersion,expectedContentHash:row.expectedContentHash,...(operation==='revise'?{contentHash:hash(markdown!)}:{restoreVersion:row.restoreVersion})}
-  const replay=()=>this.tx(async client=>{const prior=(await client.query('select result,request_spec=$3::jsonb as same_request from teloa_employee_knowledge_operations where owner_id=$1 and request_id=$2',[actor.ownerId,requestId,JSON.stringify(spec)])).rows[0];if(!prior)return null;if(!prior.same_request)throw new WorkError('teloa/conflict','同一请求 ID 不能保存另一份员工知识修改。');await this.current(client,actor,row.roleId,row.resourceId);return this.assertReceiptCurrent(client,prior.result,{...actor,requestId,roleId:row.roleId,resourceId:row.resourceId})})
+  const replay=()=>this.tx(async client=>{const prior=(await client.query('select result,request_spec=$3::jsonb as same_request from teloa_employee_knowledge_operations where owner_id=$1 and request_id=$2',[actor.ownerId,requestId,JSON.stringify(spec)])).rows[0];if(!prior)return null;if(!prior.same_request)throw new WorkError('teloa/conflict','同一请求 ID 不能保存另一份员工知识修改。');await this.current(client,actor,row.roleId,row.resourceId);const receipt=await this.assertReceiptCurrent(client,prior.result,{...actor,requestId,roleId:row.roleId,resourceId:row.resourceId});await beforeCommit?.();return receipt})
   const prior=await replay()
   if(prior)return prior
   const current=await this.read(actor,{roleId:row.roleId,resourceId:row.resourceId})
@@ -342,7 +343,7 @@ export class EmployeeKnowledgeService{
    await assertImportReady(client,actor.ownerId,row.roleId,[row.resourceId])
    await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['employee-knowledge',actor.ownerId,row.roleId,current.documentId])])
    const prior=(await client.query('select result,request_spec=$3::jsonb as same_request from teloa_employee_knowledge_operations where owner_id=$1 and request_id=$2',[actor.ownerId,requestId,JSON.stringify(spec)])).rows[0]
-   if(prior){if(!prior.same_request)throw new WorkError('teloa/conflict','同一请求 ID 不能保存另一份员工知识修改。');return this.assertReceiptCurrent(client,prior.result,{...actor,requestId,roleId:row.roleId,resourceId:row.resourceId})}
+   if(prior){if(!prior.same_request)throw new WorkError('teloa/conflict','同一请求 ID 不能保存另一份员工知识修改。');const receipt=await this.assertReceiptCurrent(client,prior.result,{...actor,requestId,roleId:row.roleId,resourceId:row.resourceId});await beforeCommit?.();return receipt}
    const binding=await this.binding(client,actor.ownerId,row.roleId,row.resourceId)
    if(current.knowledgeId?(binding?.knowledge_id!==current.knowledgeId):binding!==undefined)throw conflict()
    // 行锁之后再核对原资料可读；发布不能越过并发权限撤回。
@@ -366,11 +367,11 @@ export class EmployeeKnowledgeService{
    const document:EmployeeKnowledgeContent={...current,knowledgeId:saved.item.id,bodyVersion:saved.version.version,contentHash:saved.version.contentHash,bytes:saved.version.bytes,resource,editing:'employee-copy',indexState:await this.indexState(client,actor,resource),markdown:saved.version.markdown}
    const result:EmployeeKnowledgeRevision={requestId,operation,forked:!binding,document}
    if(!isEmployeeKnowledgeRevision(result))throw corrupt()
-   await client.query('insert into teloa_employee_knowledge_operations values($1,$2,$3,$4,$5,$6,$7)',[actor.ownerId,requestId,row.roleId,row.resourceId,JSON.stringify(spec),JSON.stringify(result),now]);return result
+   await client.query('insert into teloa_employee_knowledge_operations values($1,$2,$3,$4,$5,$6,$7)',[actor.ownerId,requestId,row.roleId,row.resourceId,JSON.stringify(spec),JSON.stringify(result),now]);await beforeCommit?.();return result
   }
   if(!current.knowledgeId)return (await this.knowledge.forkWithTransaction(actor,{requestId,title:current.title,category:'reference',topics:[],scopeIds:current.resource.scopeIds,initialMarkdown:current.markdown,markdown:nextMarkdown},publish)).value
   return (await this.knowledge.reviseWithTransaction(actor,{requestId,knowledgeId:current.knowledgeId,expectedVersion:current.bodyVersion,markdown:nextMarkdown},publish,async client=>{await this.role(client,actor,row.roleId,row.resourceId,true)})).value
  }
- async revise(actor:ResourceActor,input:unknown){return this.mutate(actor,input,'revise')}
- async restore(actor:ResourceActor,input:unknown){return this.mutate(actor,input,'restore')}
+ async revise(actor:ResourceActor,input:unknown,beforeCommit?:()=>Promise<void>){return this.mutate(actor,input,'revise',beforeCommit)}
+ async restore(actor:ResourceActor,input:unknown,beforeCommit?:()=>Promise<void>){return this.mutate(actor,input,'restore',beforeCommit)}
 }

@@ -7,8 +7,8 @@ export type EmployeeKnowledgeServicePort={
  list(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeDocument[]>
  read(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeContent>
  versions(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeVersion[]>
- revise(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeRevision>
- restore(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeRevision>
+ revise(actor:ResourceActor,input:unknown,beforeCommit?:()=>Promise<void>):Promise<EmployeeKnowledgeRevision>
+ restore(actor:ResourceActor,input:unknown,beforeCommit?:()=>Promise<void>):Promise<EmployeeKnowledgeRevision>
  status(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeRevision|null>
 }
 const invalid=()=>new WorkError('teloa/invalid-input','员工知识参数不正确或包含未知字段。')

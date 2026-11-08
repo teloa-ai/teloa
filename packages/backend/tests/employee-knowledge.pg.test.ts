@@ -1,9 +1,10 @@
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir,tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {mkdtemp,rm,readdir} from 'node:fs/promises'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {initializeResources} from '../src/capabilities/schema.ts'
@@ -18,7 +19,7 @@ import {createFixedRunKnowledgeRead,type FixedRunKnowledgeRead} from '../src/cap
 let container:StartedPostgreSqlContainer,pool:Pool,root:string
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeResources(pool);await initializeRoles(pool);root=await mkdtemp(join(tmpdir(),'teloa-employee-knowledge-'))
 },{timeout:180_000})
@@ -237,4 +238,27 @@ test('candidate移除资料后仅冻结Run可读旧源，list/未来解析/公�
  await assertRoleKnowledgeReferences(pool,f.actor.ownerId,await resolveEmployeeKnowledgeReferences(pool,f.actor.ownerId,f.roleId,[f.resource.id]))
  await assert.rejects(assertRoleKnowledgeReferences(pool,f.actor.ownerId,[f.resource.id]),{code:'teloa/invalid-input'},'新员工不能以旧来源身份绕过当前导入基线')
  await assert.rejects(f.resources.executionKnowledge(agent,['general'],[f.resource.id]),{code:'teloa/not-found'},'重新引入新版本不能重新开放旧来源')
+})
+
+test('事务提交前撤销写入上下文，首次副本、后续编辑和恢复全部回滚且清理新正文',async()=>{
+ const f=await fixture(),target={roleId:f.roleId,resourceId:f.resource.id}
+ const snapshot=async()=>({
+  tables:await Promise.all(['teloa_knowledge_items','teloa_knowledge_versions','teloa_knowledge_revision_requests','teloa_resources','teloa_employee_knowledge_bindings','teloa_employee_knowledge_versions','teloa_employee_knowledge_operations'].map(async table=>[table,(await pool.query(`select count(*)::int n from ${table} where owner_id=$1`,[f.actor.ownerId])).rows[0].n])),
+  files:(await readdir(root,{recursive:true})).filter(path=>path.endsWith('.md')).sort(),
+  document:await f.service.read(f.actor,target),
+ })
+ const denyAtCommit=()=>{let calls=0;return async()=>{if(++calls===2)throw new WorkError('teloa/version-conflict','本次会话的业务修订已经变化。')}}
+ const first=edit(f),baseline=await snapshot()
+ await assert.rejects(f.service.revise(f.actor,first,denyAtCommit()),{code:'teloa/version-conflict'})
+ assert.deepEqual(await snapshot(),baseline)
+ const saved=await f.service.revise(f.actor,first),after=await snapshot()
+ const next=edit(f,{expectedBodyVersion:2,expectedContentHash:saved.document.contentHash,markdown:'不得留下新版本'})
+ await assert.rejects(f.service.revise(f.actor,next,denyAtCommit()),{code:'teloa/version-conflict'})
+ assert.deepEqual(await snapshot(),after)
+ await assert.rejects(f.service.restore(f.actor,{...target,requestId:randomUUID(),expectedBodyVersion:2,expectedContentHash:saved.document.contentHash,restoreVersion:1},denyAtCommit()),{code:'teloa/version-conflict'})
+ assert.deepEqual(await snapshot(),after)
+ // 返回已有请求回执也要复核当前上下文，不能利用幂等入口绕过。
+ await assert.rejects(f.service.revise(f.actor,first,denyAtCommit()),{code:'teloa/version-conflict'})
+ assert.deepEqual(await snapshot(),after)
+ assert.equal((await f.service.revise(f.actor,next)).document.bodyVersion,3)
 })

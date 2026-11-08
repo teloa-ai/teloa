@@ -8,6 +8,8 @@ export type BusinessConversationAuthorizationPorts={
  conversation:(sessionId:string)=>Promise<{ownerId:string;sessionId:string;status:'pending'|'ready'}>
  readTaskPolicy:TaskToolPolicyReader
  isRoleConversation:(sessionId:string)=>Promise<boolean>
+ /** 员工会话的预约身份；即便正式 role link 缺失也不能降级为本人平台会话。 */
+ requestedRoleId?:(sessionId:string)=>Promise<string|null>
  isTaskConversation:(sessionId:string)=>Promise<boolean>
  /** 真实bySession必须保留未bind预约，不能将pending降为undefined。 */
  binding:(sessionId:string)=>Promise<BusinessConversationBinding|undefined>
@@ -17,7 +19,7 @@ export type BusinessConversationAuthorizationPorts={
 /** 业务读写共用真实本人会话闸；roleId仅为接手偏好，不能代替真实role link。 */
 export async function authorizeBusinessConversation(ports:BusinessConversationAuthorizationPorts,exec:Pick<ToolExecution,'agent'|'signal'>,label:string){
  const auth=await authorizeOrdinaryConversationMutation({...ports,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal},label)
- if(await ports.isRoleConversation(auth.sessionId)||await ports.isTaskConversation(auth.sessionId))throw new WorkError('teloa/forbidden','员工或任务会话不能使用本人业务权限。')
+ if(await ports.isRoleConversation(auth.sessionId)||(await ports.requestedRoleId?.(auth.sessionId))!=null||await ports.isTaskConversation(auth.sessionId))throw new WorkError('teloa/forbidden','员工或任务会话不能使用本人业务权限。')
  const binding=await ports.binding(auth.sessionId),context=await ports.context(auth.sessionId)
  if(binding&&(binding.kind!=='daily'||binding.sessionId!==auth.sessionId||binding.draftId!==undefined))throw new WorkError('teloa/forbidden','搭建或尚未绑定的日常会话不能读写正式业务。')
  if(!context||context.sessionId!==auth.sessionId||!isBusinessScopeKey(context.scopeId)||context.scopeId==='general'||binding&&binding.scope!==context.scopeId)throw new WorkError('teloa/forbidden','请在已确定业务范围的本人会话中操作。')
