@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import {industryUpdateCanonical} from '../../src/industry-update-compare.ts'
 import {compareTeamConfiguration} from '../../src/team-configuration-comparison.ts'
-import {readTeamConfigurationRevision,type TeamConfigurationComposition} from '../../src/team-configuration.ts'
+import {readTeamConfigurationRevision,readTeamConfigurationComposition,type TeamConfigurationComposition} from '../../src/team-configuration.ts'
 import {readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreConfirm} from '../../src/team-configuration-restore.ts'
 export const restoreHash=(v:unknown)=>createHash('sha256').update(industryUpdateCanonical(v)).digest('hex')
 export const restoreId=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
@@ -25,5 +25,22 @@ export function restoreBusinessFixture(scope='SOC',blocked=false){
  const businessConfiguration={currentVersion:2,targetVersion:1,dataRevision:'4',changes:{rows:[{path:'$.pages[0].title',before:'新版记录页',after:'原记录页'}],truncated:false},impact:{blocked,affectedRecords:blocked?1:0,fields:blocked?[{objectType:'ticket',field:'state',reason:'changed-rule',affectedRecords:1}]:[],newSourceRequirements:[]}}
  const prepare={comparison,employees:f.preview.employees,businessConfiguration,blockers:blocked?[{layer:'business-configuration',key:'business-configuration:configuration',code:'business-data-incompatible'}]:[]},preview=readTeamConfigurationRestorePreview({...prepare,previewHash:restoreHash(prepare)}),request={...f.request,previewHash:preview.previewHash}
  const receipt=(request:TeamConfigurationRestoreConfirm)=>{const old=f.receipt(request),result=revision(old.result,{...target.snapshot,businessConfiguration:{version:3,hash:'a'.repeat(64)}},current.hash),{receiptHash:_,...oldBody}=old,body={...oldBody,target,result,base:{revisionHash:current.hash,snapshotHash:current.snapshotHash}};return readTeamConfigurationRestoreReceipt({...body,receiptHash:restoreHash(body)})}
+ return {...f,target,current,comparison,preview,request,receipt}
+}
+
+
+export function restoreSkillsFixture(scope='SOC',count=2){
+ const f=restoreFixture(scope),loadId=restoreId(100),oldId=restoreId(101),newId=restoreId(102),currentRevision=restoreId(103)
+ const items=Array.from({length:count},(_,i)=>({localId:'method-'+i,instanceId:restoreId(1000+i),kind:'skill' as const,version:'1.0.0',required:true,skipped:false,carriedFrom:null}))
+ const packages=[{loadId,contentId:restoreId(104),contentHash:'c'.repeat(64),templateId:'restorable-skills',templateVersion:'1.0.0',mappingHash:'d'.repeat(64),items,relations:[],entrypoints:[]}]
+ const revision=(value:typeof f.target,installationId:string,bundleHash:string,parentHash:string|null)=>{const {hash:_,...body}=value,snapshot=readTeamConfigurationComposition({...value.snapshot,packages,skills:items.map(item=>({loadId,itemInstanceId:item.instanceId,installationId,bundleHash,revision:currentRevision}))}),next={...body,snapshot,snapshotHash:restoreHash(snapshot),parentHash};return readTeamConfigurationRevision({...next,hash:restoreHash(next)})}
+ const target=revision(f.target,oldId,'a'.repeat(64),null),current=revision(f.current,newId,'b'.repeat(64),target.hash)
+ const {comparisonHash:_,...previous}=f.comparison,body={...previous,target,current:current.snapshot,currentRevisionHash:current.hash,...compareTeamConfiguration(current.snapshot,target.snapshot)},comparison={...body,comparisonHash:restoreHash(body)}
+ const version=(installationId:string,resourceVersion:string,bundleHash:string,availability:'enabled'|'disabled')=>({installationId,resourceVersion,bundleHash,nativeName:'restorable-skill',resourceId:'method',installationVersion:2,trustHash:null,publisher:null,availability,availabilityVersion:1})
+ const changes=items.map(item=>({loadId,itemInstanceId:item.instanceId,scope,teamTitle:'研究工作',title:'分析方法 '+item.localId,revision:currentRevision,current:version(newId,'2.0.0','b'.repeat(64),'enabled'),target:version(oldId,'1.0.0','a'.repeat(64),'disabled'),employees:[{id:f.roleId,name:'分析员',version:2}]}))
+ const skillAdoptions=[]
+ for(let offset=0;offset<changes.length;offset+=100){const rows=changes.slice(offset,offset+100),batch={ownerId:f.ownerId,source:{kind:'select',changes:rows.map(row=>({loadId:row.loadId,itemInstanceId:row.itemInstanceId,targetInstallationId:oldId}))},changes:rows};skillAdoptions.push({...batch,impactDigest:restoreHash(batch)})}
+ const prepare={comparison,employees:f.preview.employees,skillAdoptions,blockers:[]},preview=readTeamConfigurationRestorePreview({...prepare,previewHash:restoreHash(prepare)}),request={...f.request,previewHash:preview.previewHash}
+ const receipt=(request:TeamConfigurationRestoreConfirm)=>{const old=f.receipt(request),result=revision(old.result,oldId,'a'.repeat(64),current.hash),{receiptHash:_,...prior}=old,body={...prior,target,result,base:{revisionHash:current.hash,snapshotHash:current.snapshotHash}};return readTeamConfigurationRestoreReceipt({...body,receiptHash:restoreHash(body)})}
  return {...f,target,current,comparison,preview,request,receipt}
 }

@@ -182,10 +182,10 @@ export async function teamConfigurationLoadEmployeeScopes(db:PoolClient,owner:st
  return teamConfigurationEmployeeScopes(db,owner,rows.map(row=>row.role_id))
 }
 
-export async function beginTeamConfigurationChangeForLoads(db:PoolClient,owner:string,loadIds:readonly string[]):Promise<ChangeStart[]>{
+export async function beginTeamConfigurationChangeForLoads(db:PoolClient,owner:string,loadIds:readonly string[],outer?:TeamConfigurationChangeSet):Promise<ChangeStart[]>{
  if(!loadIds.length||!(await db.query("select to_regclass('teloa_industry_loads') present")).rows[0]?.present)return []
  const rows=(await db.query('select distinct scope from teloa_industry_loads where owner_id=$1 and id=any($2::uuid[])',[owner,[...new Set(loadIds)]])).rows
- return beginTeamConfigurationChange(db,owner,rows.map(row=>row.scope))
+ return beginTeamConfigurationChange(db,owner,rows.map(row=>row.scope),outer)
 }
 
 /** 与实际配置写入同事务追加；旧数据只标为本次观察基线，不伪造过去的完整变更历史。 */

@@ -38,6 +38,7 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
    <button type="button" disabled={state.busy||!comparison.differences.length} onClick={()=>void prepare()}>{t('teamConfiguration.restore.prepare')}</button>
    {state.preview&&<>
     <p>{t('teamConfiguration.restore.boundary')}</p>
+    {state.preview.skillAdoptions&&<SkillRestoration key={state.preview.previewHash+':skills'} value={state.preview.skillAdoptions}/>}
     {state.preview.businessConfiguration&&<BusinessRestoration key={state.preview.previewHash} value={state.preview.businessConfiguration}/>}
     {blocked?<ul>{state.preview.blockers.map(blocker=><li key={blocker.key+blocker.code}><span>{comparison.differences.find(d=>d.key===blocker.key)?.label||t(`teamConfiguration.layer.${blocker.layer}`)}</span> — {t(`teamConfiguration.restore.blocker.${blocker.code}`)}</li>)}</ul>:<>
      {!!state.preview.employees.some(e=>e.pause)&&<p>{t('teamConfiguration.restore.pause',{employees:state.preview.employees.filter(e=>e.pause).map(e=>employeeName(e.roleId)).join(' / ')})}</p>}
@@ -63,6 +64,21 @@ function BusinessRestoration({value}:{value:NonNullable<TeamConfigurationRestore
     {value.changes.truncated&&<p>{t('teamConfiguration.restore.changesTruncated')}</p>}
     <ul className={css.changes}>{value.changes.rows.slice(0,limit).map(row=><li key={row.path}><strong>{row.path}</strong><div className={css.values}><section><h5>{t('teamConfiguration.current')}</h5><pre>{display(row.before)}</pre></section><section><h5>{t('teamConfiguration.target')}</h5><pre>{display(row.after)}</pre></section></div></li>)}</ul>
     {limit<value.changes.rows.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}
+   </>}
+  </details>
+ </section>
+}
+
+function SkillRestoration({value}:{value:NonNullable<TeamConfigurationRestorePreview['skillAdoptions']>}){
+ const {t}=useI18n(),[open,setOpen]=useState(false),[limit,setLimit]=useState(20),changes=useMemo(()=>value.flatMap(batch=>batch.changes),[value])
+ return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.skills')}>
+  <h5>{t('teamConfiguration.restore.skills')}</h5>
+  <p>{t('teamConfiguration.restore.skillBoundary',{count:changes.length})}</p>
+  {changes.some(change=>change.target.availability==='disabled')&&<p>{t('teamConfiguration.restore.skillsDisabled')}</p>}
+  <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.skillChanges')}</summary>
+   {open&&<>
+    <ul className={css.changes}>{changes.slice(0,limit).map(change=><li key={change.loadId+':'+change.itemInstanceId}><strong>{change.title}</strong><p>{change.current.resourceVersion} → {change.target.resourceVersion}</p>{change.target.availability==='disabled'&&<p>{t('teamConfiguration.restore.skillDisabled')}</p>}</li>)}</ul>
+    {limit<changes.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}
    </>}
   </details>
  </section>

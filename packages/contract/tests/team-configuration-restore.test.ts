@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt} from '../src/team-configuration-restore.ts'
 import {compareTeamConfiguration} from '../src/team-configuration-comparison.ts'
-import {restoreFixture,restoreBusinessFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreId} from './fixtures/team-configuration-restore.ts'
 test('恢复请求仅绑定业务、历史修订、原请求与预览摘要，不接受调用方夹带授权或身份',()=>{
  const f=restoreFixture();assert.deepEqual(readTeamConfigurationRestoreConfirm(f.request),f.request)
  for(const patch of [{ownerId:'other'},{authorized:true},{version:0},{version:2147483648},{previewHash:'bad'},{requestId:'bad'}])assert.throws(()=>readTeamConfigurationRestoreConfirm({...f.request,...patch}))
@@ -30,4 +30,16 @@ test('业务配置准备绑定比较中的版本和数据修订，差异与兼�
  assert.throws(()=>readTeamConfigurationRestorePreview({...restoreFixture().preview,businessConfiguration:business}),'没有业务变化时不能夹带准备结果')
  const blocked=restoreBusinessFixture('SOC',true);assert.deepEqual(readTeamConfigurationRestorePreview(blocked.preview),blocked.preview);assert.throws(()=>readTeamConfigurationRestorePreview({...blocked.preview,blockers:[]}))
  assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,blockers:[{layer:'employee-definitions',key:'employee-definitions:'+f.roleId,code:'business-data-incompatible'}]}))
+})
+
+
+test('技能恢复准备必须逐项覆盖真实差异并绑定当前采用、目标工件和业务，不得以旧采用修订冒充新结果',()=>{
+ const f=restoreSkillsFixture('SOC',101);assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
+ const {skillAdoptions,...missing}=f.preview;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
+ for(const plans of [[],skillAdoptions!.slice(0,1),[...skillAdoptions!,skillAdoptions![0]!]])assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,skillAdoptions:plans}))
+ for(const mutate of [(p:any)=>p.ownerId='other',(p:any)=>p.changes[0].scope='AppSec',(p:any)=>p.changes[0].revision=restoreId(700),(p:any)=>p.changes[0].target.bundleHash='f'.repeat(64),(p:any)=>p.changes[0].current.installationId=restoreId(701)]){
+  const plans=structuredClone(skillAdoptions!);mutate(plans[0]);assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,skillAdoptions:plans}))
+ }
+ const blocked={...missing,blockers:f.comparison.differences.filter(d=>d.layer==='skill-adoptions').map(d=>({layer:d.layer,key:d.key,code:'skill-unavailable'}))};assert.doesNotThrow(()=>readTeamConfigurationRestorePreview(blocked))
+ const receipt=f.receipt(f.request);assert.deepEqual(readTeamConfigurationRestoreReceipt(receipt),receipt)
 })
