@@ -2,7 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt} from '../src/team-configuration-restore.ts'
 import {compareTeamConfiguration} from '../src/team-configuration-comparison.ts'
-import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreKnowledgeFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+test('知识恢复预览闭合到真实目标，不能遗漏采用、伪造版本、重复准备或把资源替换为另一份',()=>{
+ const f=restoreKnowledgeFixture('SOC',2);assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
+ const first=f.preview.knowledgeSelections![0]!
+ for(const patch of [{roleId:restoreId(99)},{resourceId:restoreId(99)},{revision:-1},{stateHash:'bad'},{available:'yes'},{revision:2147483648}])assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,knowledgeSelections:[{...first,...patch},f.preview.knowledgeSelections![1]]}))
+ for(const value of [[],[first],[first,first]])assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,knowledgeSelections:value}))
+ const {knowledgeSelections:_,...missing}=f.preview;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
+ assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)).target,f.target)
+})
 test('恢复请求仅绑定业务、历史修订、原请求与预览摘要，不接受调用方夹带授权或身份',()=>{
  const f=restoreFixture();assert.deepEqual(readTeamConfigurationRestoreConfirm(f.request),f.request)
  for(const patch of [{ownerId:'other'},{authorized:true},{version:0},{version:2147483648},{previewHash:'bad'},{requestId:'bad'}])assert.throws(()=>readTeamConfigurationRestoreConfirm({...f.request,...patch}))

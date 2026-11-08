@@ -5,7 +5,7 @@ import { normalizeRetrievalText } from './retrieval-chunker.ts'
 import {roleKnowledgeMaxReferences} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import {isResourceAdoptionInput,type ResourceAdoptionInput} from '@teloa/contract'
-import {assertFixedRunKnowledgeReadInTransaction,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
+import {assertFixedRunKnowledgeReadInTransaction,currentEmployeeKnowledgeSelectionRead,isEmployeeKnowledgeSelectionRead,fixedKnowledgeReadIncludes,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
 import {currentResourceManagement,verifyResourceManagement} from './resource-management.ts'
 export type ResourceActor={ownerId:string;kind:'human'|'agent';scopeIds:string[]}
 /** 来源适配器只接收服务端主体；事务内读取复用连接，避免嵌套借用耗尽连接池。 */
@@ -115,7 +115,12 @@ export class ResourceService {
     finally{client.release()}
   }
   private async source(value:ResourceSpec,actor:ResourceActor,client:PoolClient,fixedKnowledgeRead?:FixedRunKnowledgeRead,resourceId?:string):Promise<string>{
+    if(resourceId&&fixedKnowledgeRead&&isEmployeeKnowledgeSelectionRead(fixedKnowledgeRead)&&fixedKnowledgeReadIncludes(fixedKnowledgeRead,actor.ownerId,resourceId))await assertFixedRunKnowledgeReadInTransaction(client,fixedKnowledgeRead,actor.ownerId,resourceId,value.sourceId,value.sourceVersion)
     if((await client.query("select to_regclass('teloa_employee_knowledge_source_retirements') as present")).rows[0]?.present!=null&&(await client.query('select 1 from teloa_employee_knowledge_source_retirements where owner_id=$1 and source_id=$2 and source_version=$3',[actor.ownerId,value.sourceId,value.sourceVersion])).rowCount)await assertFixedRunKnowledgeReadInTransaction(client,fixedKnowledgeRead,actor.ownerId,resourceId,value.sourceId,value.sourceVersion)
+    if(fixedKnowledgeRead&&resourceId&&fixedKnowledgeReadIncludes(fixedKnowledgeRead,actor.ownerId,resourceId)){
+      const saved=(await client.query('select content_hash,markdown,bytes from teloa_employee_knowledge_baseline_contents where owner_id=$1 and resource_id=$2',[actor.ownerId,resourceId])).rows[0]
+      if(saved){await assertFixedRunKnowledgeReadInTransaction(client,fixedKnowledgeRead,actor.ownerId,resourceId,value.sourceId,value.sourceVersion);if(saved.content_hash!==value.sourceVersion||typeof saved.markdown!=='string'||Buffer.byteLength(saved.markdown)!==saved.bytes||createHash('sha256').update(saved.markdown).digest('hex')!==value.sourceVersion)throw corrupt();return saved.markdown}
+    }
     try{return (await this.sources.read(value.sourceId,value.sourceVersion,{actor,client,scopeIds:value.scopeIds,...(fixedKnowledgeRead?{fixedKnowledgeRead}:{}),...(resourceId?{resourceId}:{})})).text}
     catch(error){if(error instanceof WorkError)throw error;if(error instanceof ReferenceError&&error.code==='reference/version-conflict')throw new WorkError('teloa/version-conflict','来源内容已变化，请核对新版本后重新提交资料。');throw new WorkError('teloa/source-unavailable','资料来源当前不可读取。')}
   }
@@ -290,9 +295,9 @@ export class ResourceService {
     return resourceRow((await client.query("insert into teloa_resources(id,owner_id,revision,status,spec,created_at,updated_at) values($1,$2,1,'active',$3,$4,$4) returning *",[this.identity.id(),actor.ownerId,JSON.stringify(next),this.identity.now()])).rows[0])
   }
   /** 服务端固定来源读取，供正式员工知识 COW 使用；不接受调用者路径。 */
-  async readFixedInTransaction(client:PoolClient,actor:ResourceActor,id:string):Promise<{resource:WorkResource;text:string}>{
+  async readFixedInTransaction(client:PoolClient,actor:ResourceActor,id:string,fixedKnowledgeRead?:FixedRunKnowledgeRead):Promise<{resource:WorkResource;text:string}>{
     const resource=await this.readFixedMetadataInTransaction(client,actor,id)
-    const text=await this.source(resource,actor,client)
+    const text=await this.source(resource,actor,client,fixedKnowledgeRead,resource.id)
     if(createHash('sha256').update(text).digest('hex')!==resource.sourceVersion)throw corrupt()
     return {resource,text}
   }
@@ -390,7 +395,7 @@ export class ResourceService {
       return ids.map(id=>resources.get(id)!)
   }
   /** 固定岗位已指定资料的元数据，只读取完整属于本次范围的正文；不扩大actor范围。 */
-  async executionRoleKnowledgeForScopeInTransaction(client:PoolClient,actor:ResourceActor,targetScopes:string[],ids:readonly string[],signal?:AbortSignal):Promise<{references:WorkResource[];contents:ResourceContext['contents']}>{
+  async executionRoleKnowledgeForScopeInTransaction(client:PoolClient,actor:ResourceActor,targetScopes:string[],ids:readonly string[],signal?:AbortSignal,fixedKnowledgeRead?:FixedRunKnowledgeRead):Promise<{references:WorkResource[];contents:ResourceContext['contents']}>{
     validateRoleKnowledge(actor,targetScopes,ids)
     signal?.throwIfAborted()
     const eligible=new Map<string,WorkResource>()
@@ -406,7 +411,7 @@ export class ResourceService {
       eligible.set(id,resource)
     }
     const eligibleIds=ids.filter(id=>eligible.has(id)),references=eligibleIds.map(id=>eligible.get(id)!)
-    const contents=await this.executionKnowledgeInTransaction(client,actor,targetScopes,eligibleIds,signal)
+    const contents=await this.executionKnowledgeInTransaction(client,actor,targetScopes,eligibleIds,signal,fixedKnowledgeRead)
     if(contents.length!==references.length||references.some(reference=>!contents.some(content=>content.id===reference.id&&content.version===reference.version)))throw new WorkError('teloa/version-conflict','员工资料固定版本已变化，请重新准备。')
     signal?.throwIfAborted()
     return {references,contents}
@@ -478,7 +483,7 @@ export class ResourceService {
     if(!resourceId(id))throw badInput()
     const resource=await this.resource(client,actor,id)
     if(resource.status!=='active')throw new WorkError('teloa/resource-withdrawn','资料已撤回，不能加入本地检索。')
-    const text=await this.source(resource,actor,client)
+    const text=await this.source(resource,actor,client,await currentEmployeeKnowledgeSelectionRead(client,actor.ownerId,id),resource.id)
     if(Buffer.byteLength(text,'utf8')>retrievalLimits.maxSourceBytes)throw new WorkError('teloa/invalid-input','单份资料正文超过 2 MiB，不能加入本地检索。')
     return {resource,text}
   }
@@ -491,7 +496,7 @@ export class ResourceService {
     const input=excerptHit({...expected,chars:[0,1]})
     const resource=await this.resource(client,actor,input.resourceId)
     if(resource.status!=='active'||resource.version!==input.resourceVersion||resource.sourceVersion!==input.sourceVersion)return false
-    try{await this.source(resource,actor,client,fixedKnowledgeRead,resource.id);return true}
+    try{await this.source(resource,actor,client,fixedKnowledgeRead??(actor.kind==='human'?await currentEmployeeKnowledgeSelectionRead(client,actor.ownerId,resource.id):undefined),resource.id);return true}
     catch(error){if(error instanceof WorkError&&error.code==='teloa/version-conflict')return false;throw error}
   }
   /**

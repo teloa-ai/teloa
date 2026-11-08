@@ -7,6 +7,7 @@ import {RoleLifecycleService} from './role-lifecycle.ts'
 import {workAccess,type WorkAccessLease} from './work-access.ts'
 import {SkillAdoptionService,type PreparedTeamSkillRestoration} from '../market/skill-adoptions.ts'
 import {TeamBusinessConfigurationRestore} from './team-configuration-business.ts'
+import {TeamKnowledgeConfigurationRestore,type PreparedTeamKnowledgeRestoration} from './team-configuration-knowledge-restore.ts'
 
 export type TeamConfigurationRestoreAuthority={authorize:(actor:TeamConfigurationActor,request:Readonly<TeamConfigurationRestoreConfirm>)=>Promise<WorkAccessLease>}
 export async function initializeTeamConfigurationRestores(pool:Pool):Promise<void>{await pool.query(`
@@ -25,13 +26,13 @@ export async function initializeTeamConfigurationRestores(pool:Pool):Promise<voi
 const stale=()=>new WorkError('teloa/version-conflict','团队配置或恢复条件已变化，请重新核对恢复计划。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队配置恢复回执不完整。')
 const equal=(a:unknown,b:unknown)=>teamConfigurationHash(a)===teamConfigurationHash(b)
-type Prepared={skills?:PreparedTeamSkillRestoration;preview:TeamConfigurationRestorePreview;edits:Awaited<ReturnType<RoleService['inspectRestoreInTransaction']>>[];business?:Awaited<ReturnType<TeamBusinessConfigurationRestore['prepareInTransaction']>>}
+type Prepared={knowledge?:PreparedTeamKnowledgeRestoration;skills?:PreparedTeamSkillRestoration;preview:TeamConfigurationRestorePreview;edits:Awaited<ReturnType<RoleService['inspectRestoreInTransaction']>>[];business?:Awaited<ReturnType<TeamBusinessConfigurationRestore['prepareInTransaction']>>}
 
 /** 整个团队比较、准备、切换和新修订共用事务；只为已接通的资源写口放行，绝不提交部分恢复。 */
 export class TeamConfigurationRestoreService{
  readonly pool:Pool;readonly identity:{now:()=>string};readonly roles:RoleService;readonly lifecycle:RoleLifecycleService;readonly authority:TeamConfigurationRestoreAuthority|undefined;readonly revisions:TeamConfigurationRevisionService
- readonly business:TeamBusinessConfigurationRestore|undefined;readonly skills:SkillAdoptionService|undefined
- constructor(pool:Pool,identity:{now:()=>string},roles:RoleService,lifecycle:RoleLifecycleService,authority?:TeamConfigurationRestoreAuthority,business?:TeamBusinessConfigurationRestore,skills?:SkillAdoptionService){this.pool=pool;this.identity=identity;this.roles=roles;this.lifecycle=lifecycle;this.authority=authority;this.business=business;this.skills=skills;this.revisions=new TeamConfigurationRevisionService(pool)}
+ readonly business:TeamBusinessConfigurationRestore|undefined;readonly skills:SkillAdoptionService|undefined;readonly knowledge:TeamKnowledgeConfigurationRestore|undefined
+ constructor(pool:Pool,identity:{now:()=>string},roles:RoleService,lifecycle:RoleLifecycleService,authority?:TeamConfigurationRestoreAuthority,business?:TeamBusinessConfigurationRestore,skills?:SkillAdoptionService,knowledge?:TeamKnowledgeConfigurationRestore){this.pool=pool;this.identity=identity;this.roles=roles;this.lifecycle=lifecycle;this.authority=authority;this.business=business;this.skills=skills;this.knowledge=knowledge;this.revisions=new TeamConfigurationRevisionService(pool)}
  private async prepare(db:PoolClient,actor:TeamConfigurationActor,request:TeamConfigurationRestoreRequest,lock=false,outer?:TeamConfigurationChangeSet):Promise<Prepared>{
   const comparison=await this.revisions.compareInTransaction(db,actor,request),blockers:TeamConfigurationRestoreBlocker[]=comparison.unrecordedLayers.map(layer=>({layer,key:layer,code:'unrecorded-layer'})),employees:TeamConfigurationRestoreEmployee[]=[],edits:Prepared['edits']=[]
   const target=new Map('employees'in comparison.target.snapshot?comparison.target.snapshot.employees.map(e=>[e.roleId,e.definition]):[]),current=new Map('employees'in comparison.current?comparison.current.employees.map(e=>[e.roleId,e.definition]):[])
@@ -49,10 +50,14 @@ export class TeamConfigurationRestoreService{
    }
   }
   // 批量资源先按固定顺序取得全部员工锁，再进入已有的员工→任务/计划锁序。
-  if(lock&&ids.length)await db.query('select id from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,ids])
+  const knowledgeChanges=comparison.differences.filter(d=>d.layer==='knowledge-adoptions'&&d.key.startsWith('knowledge-adoptions:employee:')&&d.action==='replace')
+  const lockedIds=[...new Set([...ids,...knowledgeChanges.map(d=>d.key.split(':')[2]!)])].sort()
+  if(lock&&lockedIds.length)await db.query('select id from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,lockedIds])
+  const knowledge=this.knowledge&&knowledgeChanges.length?await this.knowledge.prepareInTransaction(db,actor,comparison,lock,outer):undefined
+  if(knowledge)blockers.push(...knowledge.blockers)
   for(const difference of comparison.differences){
    const block=(code:TeamConfigurationRestoreBlocker['code'])=>blockers.push({layer:difference.layer,key:difference.key,code})
-   if(difference.layer==='business-configuration'&&business||difference.layer==='skill-adoptions'&&difference.action==='replace'&&this.skills)continue
+   if(difference.layer==='business-configuration'&&business||difference.layer==='skill-adoptions'&&difference.action==='replace'&&this.skills||knowledge&&knowledgeChanges.includes(difference))continue
    if(difference.layer!=='employee-definitions'||difference.action!=='replace'){block('unsupported-change');continue}
    const roleId=difference.key.slice('employee-definitions:'.length),definition=target.get(roleId),before=current.get(roleId)
    if(!definition||!before)throw corrupt()
@@ -67,7 +72,7 @@ export class TeamConfigurationRestoreService{
    }
   }
   employees.sort((a,b)=>a.roleId<b.roleId?-1:1);blockers.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:a.code<b.code?-1:1)
-  const body={comparison,employees,...business?.preview?{businessConfiguration:business.preview}:{},...skills?{skillAdoptions:skills.previews}:{},blockers};return {preview:readTeamConfigurationRestorePreview({...body,previewHash:teamConfigurationHash(body)}),edits,...business?{business}:{},...skills?{skills}:{}}
+  const body={comparison,employees,...business?.preview?{businessConfiguration:business.preview}:{},...skills?{skillAdoptions:skills.previews}:{},...knowledge?.previews.length?{knowledgeSelections:knowledge.previews}:{},blockers};return {preview:readTeamConfigurationRestorePreview({...body,previewHash:teamConfigurationHash(body)}),edits,...business?{business}:{},...skills?{skills}:{},...knowledge?{knowledge}:{}}
  }
  async preview(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationRestorePreview>{
   const request=readTeamConfigurationRestoreRequest(input),db=await this.pool.connect()
@@ -95,7 +100,7 @@ export class TeamConfigurationRestoreService{
    await db.query('begin')
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['team-configuration-restore',actor.ownerId,request.requestId])])
    const previous=await this.receipt(db,actor,request);if(previous){seal.assertCurrent();await db.query('commit');return previous}
-   const outer=await beginTeamConfigurationChange(db,actor.ownerId,[request.scope]),{preview,edits,business,skills}=await this.prepare(db,actor,{scope:request.scope,version:request.version},true,outer)
+   const outer=await beginTeamConfigurationChange(db,actor.ownerId,[request.scope]),{preview,edits,business,skills,knowledge}=await this.prepare(db,actor,{scope:request.scope,version:request.version},true,outer)
    if(preview.previewHash!==request.previewHash)throw stale()
    if(preview.blockers.length)throw new WorkError('teloa/conflict','恢复计划仍有未解决项，当前配置保持不变。')
    if(!preview.comparison.differences.length)throw new WorkError('teloa/conflict','当前配置内容已相同，无需再次恢复。')
@@ -103,6 +108,7 @@ export class TeamConfigurationRestoreService{
    for(const edit of edits){leases.push(await workAccess.authorize({kind:'capability',capability:'people',ownerId:actor.ownerId,sessionId:null,objectId:edit.role.id,operation:'edit'}));seal.assertCurrent()}
    if(business){for(const lease of leases)lease.assertCurrent();await this.business!.applyInTransaction(db,actor,business,outer)}
    if(skills){for(const lease of leases)lease.assertCurrent();await this.skills!.applyTeamRestorationInTransaction(db,actor.ownerId,request.requestId,skills)}
+   if(knowledge){for(const lease of leases)lease.assertCurrent();await this.knowledge!.applyInTransaction(db,actor.ownerId,knowledge)}
    for(const edit of edits){
     for(const lease of leases)lease.assertCurrent()
     let role=edit.role

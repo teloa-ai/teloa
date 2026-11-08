@@ -31,7 +31,7 @@ export function EmployeeKnowledgeDocument({api,role,resource,onClose,onDirtyChan
    catch(cause){if(!restore)throw cause;sourceError=cause;value=document} // 来源已撤回时仍能核对已提交的原回执，不重放或展示旧正文。
    if(!current(token))return
    setHead(document);setSelected(value);setSelectedArchive(archived);setVersions(history);setBaseline(value.markdown);setMarkdown(restore?value.markdown:saved?.markdown??value.markdown);setDraft(saved)
-   setConflict(!!saved&&!saved.pending&&(saved.base.bodyVersion!==document.bodyVersion||saved.base.contentHash!==document.contentHash))
+   setConflict(!!saved&&!saved.pending&&(saved.base.bodyVersion!==document.bodyVersion||saved.base.contentHash!==document.contentHash||saved.base.selectionRevision!==document.selectionRevision||saved.base.editVersion!==document.editVersion))
    if(sourceError)setError(localizeWorkError(locale,sourceError))
    if(saved)setNotice(t('employeeKnowledge.draftRecovered'))
   })().catch(cause=>{if(current(token)){setBlocked(true);setError(localizeWorkError(locale,cause))}}).finally(()=>{if(current(token))setLoading(false)})
@@ -44,7 +44,7 @@ export function EmployeeKnowledgeDocument({api,role,resource,onClose,onDirtyChan
   remember({ownerId:resource.ownerId,...target,base:draft?.base??head,markdown:value,requestId:draft?.requestId??crypto.randomUUID()})
  }
  const finish=async(value:EmployeeKnowledgeRevision,request:EmployeeKnowledgeCommand,token:number)=>{
-  if(value.operation!==request.kind||value.document.resource.ownerId!==resource.ownerId||value.document.bodyVersion!==request.input.expectedBodyVersion+1||value.document.roleId!==role.id||value.document.resourceId!==resource.id)throw Object.assign(Error(),{code:'teloa/invalid-host-response'})
+  if(value.operation!==request.kind||value.document.resource.ownerId!==resource.ownerId||value.document.bodyVersion!==(request.input.expectedEditVersion??request.input.expectedBodyVersion)+1||request.input.expectedSelectionRevision!==undefined&&(value.document.selectionRevision!==request.input.expectedSelectionRevision+1||value.document.editVersion!==value.document.bodyVersion)||value.document.roleId!==role.id||value.document.resourceId!==resource.id)throw Object.assign(Error(),{code:'teloa/invalid-host-response'})
   if(!current(token))return
   journal.clear(request.input.requestId);setDraft(undefined);setHead(value.document);setSelected(value.document);setSelectedArchive(undefined);setMarkdown(value.document.markdown);setBaseline(value.document.markdown);setConflict(false);setError(undefined);setNotice(request.kind==='restore'?request.input.archiveId?t('employeeKnowledge.archiveRestored',{version:value.document.bodyVersion}):t('knowledge.restoredNotice',{source:request.input.restoreVersion,version:value.document.bodyVersion}):t('knowledge.savedNotice',{version:value.document.bodyVersion}))
   try{const history=await api.versions(target);if(current(token))setVersions(history)}catch(cause){if(current(token))setError(localizeWorkError(locale,cause))}
@@ -55,7 +55,7 @@ export function EmployeeKnowledgeDocument({api,role,resource,onClose,onDirtyChan
   const existing=draft?.pending
   if(existing&&existing.kind!==kind||!existing&&(kind==='revise'?historical||!dirty||!markdown.trim():!historical||dirty))return
   const value=draft??{ownerId:resource.ownerId,...target,base:head,markdown,requestId:crypto.randomUUID()}
-  const cas={requestId:value.requestId,...target,expectedBodyVersion:value.base.bodyVersion,expectedContentHash:value.base.contentHash}
+  const cas={requestId:value.requestId,...target,expectedBodyVersion:value.base.bodyVersion,expectedContentHash:value.base.contentHash,...value.base.selectionRevision?{expectedSelectionRevision:value.base.selectionRevision,expectedEditVersion:value.base.editVersion}:{}}
   const request:EmployeeKnowledgeCommand=existing??(kind==='revise'?{kind,input:{...cas,markdown:value.markdown}}:{kind,input:{...cas,restoreVersion:selected.bodyVersion,...(selectedArchive?{archiveId:selectedArchive.archiveId,...(selectedArchive.archiveKind?{archiveKind:selectedArchive.archiveKind}:{})}:{})}})
   remember({...value,pending:request});setBusy(true);setError(undefined);setNotice(undefined);const token=generation.current
   let receiptAbsent=false

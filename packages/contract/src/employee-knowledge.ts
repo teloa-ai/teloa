@@ -6,6 +6,7 @@ export type EmployeeKnowledgeOrigin={resourceId:string;sourceId:string;sourceVer
 export type EmployeeKnowledgeDocument={
  roleId:string;resourceId:string;documentId:string;knowledgeId:string|null;title:string;bodyVersion:number;contentHash:string;bytes:number
  resource:WorkResource;origin:EmployeeKnowledgeOrigin;editing:'fork-on-write'|'employee-copy';indexState:EmployeeKnowledgeIndexState
+ selectionRevision?:number;editVersion?:number
 }
 export type EmployeeKnowledgeContent=EmployeeKnowledgeDocument&{markdown:string}
 export type EmployeeKnowledgeVersion={version:number;contentHash:string;bytes:number;createdAt:string;resourceId:string}
@@ -14,8 +15,8 @@ export type EmployeeKnowledgeArchiveVersion=EmployeeKnowledgeVersion&{archiveId:
 export type EmployeeKnowledgeHistory={roleId:string;resourceId:string;versions:EmployeeKnowledgeArchiveVersion[];nextCursor:string|null}
 export type EmployeeKnowledgeArchiveContent={archiveId:string;archivedAt:string;archiveKind?:EmployeeKnowledgeArchiveKind;document:EmployeeKnowledgeContent}
 export type EmployeeKnowledgeTarget={roleId:string;resourceId:string}
-export type EmployeeKnowledgeReviseInput=EmployeeKnowledgeTarget&{requestId:string;expectedBodyVersion:number;expectedContentHash:string;markdown:string}
-export type EmployeeKnowledgeRestoreInput=EmployeeKnowledgeTarget&{requestId:string;expectedBodyVersion:number;expectedContentHash:string;restoreVersion:number;archiveId?:string;archiveKind?:EmployeeKnowledgeArchiveKind}
+export type EmployeeKnowledgeReviseInput=EmployeeKnowledgeTarget&{requestId:string;expectedBodyVersion:number;expectedContentHash:string;expectedSelectionRevision?:number;expectedEditVersion?:number;markdown:string}
+export type EmployeeKnowledgeRestoreInput=EmployeeKnowledgeTarget&{requestId:string;expectedBodyVersion:number;expectedContentHash:string;expectedSelectionRevision?:number;expectedEditVersion?:number;restoreVersion:number;archiveId?:string;archiveKind?:EmployeeKnowledgeArchiveKind}
 export type EmployeeKnowledgeRevision={requestId:string;operation:'revise'|'restore';forked:boolean;document:EmployeeKnowledgeContent}
 export type EmployeeKnowledgeImportResetDocument={roleId:string;resourceId:string;knowledgeId:string;bodyVersion:number;contentHash:string;title:string}
 export type EmployeeKnowledgeImportResetPreview={digest:string;documents:EmployeeKnowledgeImportResetDocument[]}
@@ -25,6 +26,7 @@ const bytes=(value:unknown)=>Number.isSafeInteger(value)&&Number(value)>0&&Numbe
 const exact=(value:Record<string,unknown>,keys:string[])=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key))
 const documentKeys=['roleId','resourceId','documentId','knowledgeId','title','bodyVersion','contentHash','bytes','resource','origin','editing','indexState']
 export function isEmployeeKnowledgeDocument(value:unknown):value is EmployeeKnowledgeDocument{
+ if(isRecord(value)&&((Object.hasOwn(value,'selectionRevision')||Object.hasOwn(value,'editVersion'))&&(!resourceVersion(value.selectionRevision)||!resourceVersion(value.editVersion))))return false
  if(!isRecord(value)||!resourceId(value.roleId)||!resourceId(value.resourceId)||typeof value.documentId!=='string'||!value.documentId||value.documentId.length>128||(value.knowledgeId!==null&&!resourceId(value.knowledgeId))||typeof value.title!=='string'||!value.title.trim()||value.title.length>200||!resourceVersion(value.bodyVersion)||!hash(value.contentHash)||!bytes(value.bytes)||!isWorkResource(value.resource)||!isRecord(value.origin)||!exact(value.origin,['resourceId','sourceId','sourceVersion'])||!resourceId(value.origin.resourceId)||typeof value.origin.sourceId!=='string'||!hash(value.origin.sourceVersion)||!['fork-on-write','employee-copy'].includes(String(value.editing))||!['not-enrolled','pending','ready','failed'].includes(String(value.indexState)))return false
  const managedCopy=value.knowledgeId!==null&&value.resource.sourceId==='knowledge_'+value.knowledgeId.toLowerCase()
  // 首次 COW 的 v1 可复用固定原资源；仅这一版允许原来源，来源身份和摘要必须同时匹配。
@@ -34,7 +36,7 @@ export function isEmployeeKnowledgeDocument(value:unknown):value is EmployeeKnow
 export function isEmployeeKnowledgeContent(value:unknown):value is EmployeeKnowledgeContent{
  if(!isRecord(value))return false
  const markdown=value.markdown
- return exact(value,[...documentKeys,'markdown'])&&isEmployeeKnowledgeDocument(value)&&typeof markdown==='string'&&new TextEncoder().encode(markdown).byteLength===value.bytes
+ return exact(value,[...documentKeys,'markdown',...(Object.hasOwn(value,'selectionRevision')?['selectionRevision','editVersion']:[])])&&isEmployeeKnowledgeDocument(value)&&typeof markdown==='string'&&new TextEncoder().encode(markdown).byteLength===value.bytes
 }
 export function isEmployeeKnowledgeVersion(value:unknown):value is EmployeeKnowledgeVersion{
  return isRecord(value)&&exact(value,['version','contentHash','bytes','createdAt','resourceId'])&&resourceVersion(value.version)&&hash(value.contentHash)&&bytes(value.bytes)&&typeof value.createdAt==='string'&&Number.isFinite(Date.parse(value.createdAt))&&resourceId(value.resourceId)

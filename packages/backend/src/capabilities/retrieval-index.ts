@@ -148,6 +148,11 @@ function candidate(row:Record<string,unknown>):Candidate{
  if(row.index_id!==null&&(typeof row.index_id!=='string'||!['building','ready','failed'].includes(String(row.state))||!Number.isSafeInteger(row.chunk_count)))throw corrupt()
  return {resourceId:row.id,version:row.revision as number,spec:{title:spec.title,sourceId:spec.sourceId,sourceVersion:spec.sourceVersion,scopeIds:[...spec.scopeIds]},indexId:row.index_id as string|null,state:row.index_id===null?null:row.state as Candidate['state'],chunkCount:row.index_id===null?null:row.chunk_count as number}
 }
+const selectedEmployeeKnowledge=`exists(select 1 from teloa_employee_knowledge_selections adopted
+ join teloa_resources origin on origin.owner_id=adopted.owner_id and origin.id=adopted.origin_resource_id
+ join teloa_resources baseline on baseline.owner_id=adopted.owner_id and baseline.id=(adopted.selection->>'baselineResourceId')::uuid
+ where adopted.owner_id=r.owner_id and adopted.selection->>'resourceId'=r.id::text and adopted.selection->>'removed'='false'
+ and origin.status='active' and baseline.status='active')`
 const candidateSql=(lock:boolean,employeeKnowledge=false)=>`
  select r.id,r.revision,r.spec,i.id as index_id,i.state,i.chunk_count
  from teloa_retrieval_enrollments e
@@ -156,18 +161,21 @@ const candidateSql=(lock:boolean,employeeKnowledge=false)=>`
   and i.source_id=e.source_id and i.source_version=r.spec->>'sourceVersion' and i.scope_ids=r.spec->'scopeIds'
   and i.profile_hash=$2 and i.chunker=$3
  where e.owner_id=$1 and ($4::uuid[] is null or r.id=any($4::uuid[]))${employeeKnowledge?`
-  and ($4::uuid[] is not null or not exists(select 1 from teloa_employee_knowledge_versions ev
+  and ($4::uuid[] is not null or ${selectedEmployeeKnowledge} or not exists(select 1 from teloa_employee_knowledge_versions ev
    join teloa_employee_knowledge_bindings eb on eb.owner_id=ev.owner_id and eb.role_id=ev.role_id and eb.origin_document_id=ev.origin_document_id
    where ev.owner_id=r.owner_id and ev.resource_id=r.id and ev.resource_id<>eb.origin_resource_id and eb.head_resource_id<>r.id))
   and ($4::uuid[] is not null or not exists(select 1 from teloa_employee_knowledge_source_retirements ed where ed.owner_id=r.owner_id and ed.source_id=r.spec->>'sourceId' and ed.source_version=r.spec->>'sourceVersion'))
-  and ($4::uuid[] is not null or not exists(select 1 from teloa_employee_knowledge_archives ea where ea.owner_id=r.owner_id and r.spec->>'sourceId'='knowledge_'||ea.knowledge_id::text))
+  and ($4::uuid[] is not null or ${selectedEmployeeKnowledge} or not exists(select 1 from teloa_employee_knowledge_archives ea where ea.owner_id=r.owner_id and r.spec->>'sourceId'='knowledge_'||ea.knowledge_id::text))
+  and ($4::uuid[] is not null or not exists(select 1 from teloa_employee_knowledge_bindings eb join teloa_employee_knowledge_selections adopted on adopted.owner_id=eb.owner_id and adopted.role_id=eb.role_id and adopted.origin_resource_id=eb.origin_resource_id
+   where eb.owner_id=r.owner_id and r.id=eb.head_resource_id and adopted.selection is not null and (adopted.selection->>'resourceId'<>r.id::text or adopted.selection->>'removed'='true')))
   and ($4::uuid[] is not null or not exists(select 1 from teloa_employee_knowledge_bindings eb
    join teloa_employee_knowledge_retirements ed on ed.owner_id=eb.owner_id and ed.role_id=eb.role_id and ed.origin_resource_id=eb.origin_resource_id
    where eb.owner_id=r.owner_id and r.spec->>'sourceId'='knowledge_'||eb.knowledge_id::text))
   and not exists(select 1 from teloa_employee_knowledge_versions ev
    join teloa_employee_knowledge_bindings eb on eb.owner_id=ev.owner_id and eb.role_id=ev.role_id and eb.origin_document_id=ev.origin_document_id
    join teloa_resources eo on eo.id=eb.origin_resource_id and eo.owner_id=eb.owner_id
-   join teloa_resources eh on eh.id=eb.head_resource_id and eh.owner_id=eb.owner_id
+   left join teloa_employee_knowledge_selections adopted on adopted.owner_id=eb.owner_id and adopted.role_id=eb.role_id and adopted.origin_resource_id=eb.origin_resource_id
+   join teloa_resources eh on eh.id=coalesce((adopted.selection->>'resourceId')::uuid,eb.head_resource_id) and eh.owner_id=eb.owner_id
    where ev.owner_id=r.owner_id and ev.resource_id=r.id and ev.resource_id<>eb.origin_resource_id and (eo.status<>'active' or eh.status<>'active'))`:''} order by r.id${lock?' for share of r':''}`
 
 export class RetrievalIndexService{

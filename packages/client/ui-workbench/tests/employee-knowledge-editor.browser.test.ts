@@ -23,11 +23,23 @@ test('员工知识真实组件：明确目标、首次保存副本、历史恢�
   await load();return {context,page,errors,load}
  }
  const open=async(page:any,name='调查员工甲')=>{await page.getByLabel('选择要修改知识的员工',{exact:true}).selectOption({label:name});await page.getByRole('button',{name:'编辑员工知识',exact:true}).click();await page.getByLabel('Markdown 正文',{exact:true}).waitFor()}
+ await t.test('采用旧正文后从编辑链尾保存，回包丢失重开仍按原请求核对且保留后续版本',async()=>{
+  const {context,page,errors,load}=await setup();try{
+   await page.evaluate(async()=>{const f=(window as any).fixture;await f.bump();await f.bump();f.adopt(2)});await open(page)
+   await page.getByText('当前正文 v2',{exact:true}).waitFor();await page.getByLabel('Markdown 正文',{exact:true}).fill('# 基于已采用旧版的新修改')
+   await page.evaluate(()=>(window as any).fixture.mode('lost'));await page.getByRole('button',{name:'保存新版本',exact:true}).click();await page.getByRole('button',{name:'核对保存结果',exact:true}).waitFor()
+   const request=await page.evaluate(()=>(window as any).fixture.calls.find((row:any)=>row.endpoint==='employee-knowledge/revise').input)
+   assert.equal(request.expectedBodyVersion,2);assert.equal(request.expectedSelectionRevision,1);assert.equal(request.expectedEditVersion,3)
+   await load();await open(page);await page.getByRole('button',{name:'核对保存结果',exact:true}).click();await page.getByText('当前正文 v4',{exact:true}).waitFor()
+   const versions=await page.evaluate(()=>(window as any).fixture.documents[(window as any).fixture.roles[0].id]);assert.deepEqual(versions.map((row:any)=>row.bodyVersion),[1,2,3,4]);assert.match(versions[2].markdown,/远端更新/);assert.equal(versions[3].markdown,'# 基于已采用旧版的新修改')
+   assert.equal(await page.evaluate(()=>(window as any).fixture.calls.filter((row:any)=>row.endpoint==='employee-knowledge/revise').length),0);assert.deepEqual(errors,[])
+  }finally{await context.close()}
+ })
  await t.test('从未编辑的包原版本按需加载，v1仍识别为历史，刷新后沿原请求恢复为新版本',async()=>{
   const {context,page,errors,load}=await setup();try{
    await page.evaluate(()=>(window as any).fixture.reimport());await open(page)
    assert.equal(await page.getByLabel('Markdown 正文',{exact:true}).inputValue(),'# 新包正文')
-   await page.locator('summary[aria-label="更多知识操作"]').click();await page.getByRole('button',{name:'页面信息与版本',exact:true}).click();await page.getByRole('button',{name:'导入前历史',exact:true}).click()
+   await page.locator('summary[aria-label="更多知识操作"]').click();await page.getByRole('button',{name:'页面信息与版本',exact:true}).click();await page.getByRole('button',{name:'保留的历史',exact:true}).click()
    const entry=page.getByRole('button',{name:/包原版本 ·/});await entry.waitFor()
    assert.equal(await page.evaluate(()=>(window as any).fixture.calls.filter((row:any)=>row.endpoint==='employee-knowledge/readArchive').length),0)
    await entry.click();const body=page.getByLabel('Markdown 正文',{exact:true});assert.match(await body.inputValue(),/调查操作手册/);assert.equal(await body.getAttribute('readonly'),'')
@@ -39,21 +51,21 @@ test('员工知识真实组件：明确目标、首次保存副本、历史恢�
    assert.match(await body.inputValue(),/调查操作手册/);assert.equal(await page.evaluate(()=>Object.keys((window as any).fixture.archives).length),0);assert.deepEqual(errors,[])
   }finally{await context.close()}
  })
- await t.test('导入前历史按需分页读取，恢复较大旧版本号并在刷新后核对同一请求',async()=>{
+ await t.test('保留的历史按需分页读取，恢复较大旧版本号并在刷新后核对同一请求',async()=>{
   const {context,page,errors,load}=await setup();try{
    await page.evaluate(async()=>{const f=(window as any).fixture;await f.bump();await f.bump();await f.reimport()});await open(page)
    const count=async(endpoint:string)=>page.evaluate((value:string)=>(window as any).fixture.calls.filter((row:any)=>row.endpoint===value).length,endpoint)
    assert.equal(await count('employee-knowledge/history'),0);assert.equal(await count('employee-knowledge/readArchive'),0)
-   await page.locator('summary[aria-label="更多知识操作"]').click();await page.getByRole('button',{name:'页面信息与版本',exact:true}).click();await page.getByRole('button',{name:'导入前历史',exact:true}).click()
-   const history=page.getByRole('region',{name:'导入前历史',exact:true})
-   await history.getByRole('button',{name:/导入前 v3/}).waitFor();assert.equal(await count('employee-knowledge/readArchive'),0)
-   await history.getByRole('button',{name:'加载更多历史',exact:true}).click();await history.getByRole('button',{name:/导入前 v1/}).waitFor();assert.equal(await count('employee-knowledge/history'),2)
-   await page.getByRole('button',{name:'导入前历史',exact:true}).click();await page.getByRole('button',{name:'导入前历史',exact:true}).click();assert.equal(await count('employee-knowledge/history'),2)
-   await history.getByRole('button',{name:/导入前 v3/}).click();assert.equal(await page.getByLabel('Markdown 正文',{exact:true}).inputValue(),'# 远端更新\n\n新版本正文');assert.equal(await page.getByLabel('Markdown 正文',{exact:true}).getAttribute('readonly'),'')
+   await page.locator('summary[aria-label="更多知识操作"]').click();await page.getByRole('button',{name:'页面信息与版本',exact:true}).click();await page.getByRole('button',{name:'保留的历史',exact:true}).click()
+   const history=page.getByRole('region',{name:'保留的历史',exact:true})
+   await history.getByRole('button',{name:/历史 v3/}).waitFor();assert.equal(await count('employee-knowledge/readArchive'),0)
+   await history.getByRole('button',{name:'加载更多历史',exact:true}).click();await history.getByRole('button',{name:/历史 v1/}).waitFor();assert.equal(await count('employee-knowledge/history'),2)
+   await page.getByRole('button',{name:'保留的历史',exact:true}).click();await page.getByRole('button',{name:'保留的历史',exact:true}).click();assert.equal(await count('employee-knowledge/history'),2)
+   await history.getByRole('button',{name:/历史 v3/}).click();assert.equal(await page.getByLabel('Markdown 正文',{exact:true}).inputValue(),'# 远端更新\n\n新版本正文');assert.equal(await page.getByLabel('Markdown 正文',{exact:true}).getAttribute('readonly'),'')
    await page.locator('summary[aria-label="更多知识操作"]').click();await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);await page.screenshot({path:report+'/knowledge-archive-390.png',fullPage:true})
    await page.evaluate(()=>(window as any).fixture.mode('offline'));await page.getByRole('button',{name:'恢复为新版本',exact:true}).click();await page.getByRole('button',{name:'核对保存结果',exact:true}).waitFor()
    const first=await page.evaluate(()=>(window as any).fixture.calls.find((row:any)=>row.endpoint==='employee-knowledge/restore').input);assert.ok(first.archiveId);assert.equal(first.restoreVersion,3);assert.equal(first.expectedBodyVersion,1)
-   await load();await open(page);await page.getByRole('button',{name:'核对保存结果',exact:true}).click();await page.getByText('当前正文 v2',{exact:true}).waitFor();await page.getByText('已从导入前历史恢复为 v2，当前授权保持不变。',{exact:true}).waitFor()
+   await load();await open(page);await page.getByRole('button',{name:'核对保存结果',exact:true}).click();await page.getByText('当前正文 v2',{exact:true}).waitFor();await page.getByText('已从保留的历史恢复为 v2，当前授权保持不变。',{exact:true}).waitFor()
    const latest=await page.evaluate(()=>(window as any).fixture.calls.find((row:any)=>row.endpoint==='employee-knowledge/restore').input);assert.deepEqual(latest,first)
    assert.equal(await page.evaluate(()=>Object.values((window as any).fixture.archives).length),1);assert.equal(await page.getByLabel('Markdown 正文',{exact:true}).inputValue(),'# 远端更新\n\n新版本正文');assert.deepEqual(errors,[])
   }finally{await context.close()}
@@ -61,10 +73,10 @@ test('员工知识真实组件：明确目标、首次保存副本、历史恢�
  await t.test('恢复已提交但响应丢失，原归档撤回后仍可核对原回执且不再次恢复',async()=>{
   const {context,page,errors,load}=await setup();try{
    await page.evaluate(async()=>{const f=(window as any).fixture;await f.bump();await f.reimport()});await open(page)
-   await page.locator('summary[aria-label="更多知识操作"]').click();await page.getByRole('button',{name:'页面信息与版本',exact:true}).click();await page.getByRole('button',{name:'导入前历史',exact:true}).click()
-   await page.getByRole('button',{name:/导入前 v2/}).click();await page.evaluate(()=>(window as any).fixture.mode('lost'));await page.getByRole('button',{name:'恢复为新版本',exact:true}).click();await page.getByRole('button',{name:'核对保存结果',exact:true}).waitFor()
+   await page.locator('summary[aria-label="更多知识操作"]').click();await page.getByRole('button',{name:'页面信息与版本',exact:true}).click();await page.getByRole('button',{name:'保留的历史',exact:true}).click()
+   await page.getByRole('button',{name:/历史 v2/}).click();await page.evaluate(()=>(window as any).fixture.mode('lost'));await page.getByRole('button',{name:'恢复为新版本',exact:true}).click();await page.getByRole('button',{name:'核对保存结果',exact:true}).waitFor()
    await page.evaluate(()=>(window as any).fixture.revokeArchives());await load();await open(page)
-   await page.getByRole('button',{name:'核对保存结果',exact:true}).click();await page.getByText('已从导入前历史恢复为 v2，当前授权保持不变。',{exact:true}).waitFor()
+   await page.getByRole('button',{name:'核对保存结果',exact:true}).click();await page.getByText('已从保留的历史恢复为 v2，当前授权保持不变。',{exact:true}).waitFor()
    assert.equal(await page.evaluate(()=>(window as any).fixture.calls.filter((row:any)=>row.endpoint==='employee-knowledge/restore').length),0)
    assert.equal(await page.evaluate(()=>(window as any).fixture.documents[(window as any).fixture.roles[0].id].length),2);assert.deepEqual(errors,[])
   }finally{await context.close()}

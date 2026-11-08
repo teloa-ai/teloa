@@ -13,7 +13,7 @@ import {registerProjectKnowledgeTools} from './project-knowledge-tools.ts'
 import {GroupReplyExecutionService,isGroupReplySession,readTrustedGroupReplySource} from '@teloa/backend'
 import {driveGroupReply,registerGroupReplyContext} from './group-reply-driver.ts'
 import {employeeReferenceAliases,registerEmployeeReferenceAliases,narrowEmployeeReferenceRules} from './employee-reference-aliases.ts'
-import {resolveRuntimeEmployeeKnowledge} from '@teloa/backend'
+import {TeamKnowledgeConfigurationRestore,resolveRuntimeEmployeeKnowledge} from '@teloa/backend'
 import {TaskRunInteractionService} from '@teloa/backend'
 import {taskRunInteractionRequest} from './task-run-interaction.ts'
 import {assertTaskRunCompletedProof} from './task-run-completed-proof.ts'
@@ -1716,7 +1716,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const {pool,identity,plans}=await autoDreamPlans(),knowledge=(await resources.database()).service
     return new RoleLifecycleService(pool,identity,{plans},(db,_owner,skill)=>legacySkillSource(skill,db),beforeCommit,
       {models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)},
-      {verify:async(db,actor,role,ids)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:role.scopes},id)}}
+      {verify:async(db,actor,role,ids,selection)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:role.scopes},id,selection?.ids.includes(id)?selection.capability:undefined)}}
     ).change(owner,payload)
   }
   // 技能代发候选沿用保存端的执行配置资格：暂停员工，或在岗且委托与运行已收口的分身。
@@ -1906,7 +1906,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const teamConfigurationRestoreHandler=createTeamConfigurationRestoreHandler(owner,businessScopeIds,async seal=>{
    const {pool,identity,plans}=await autoDreamPlans(),beforeCommit=async()=>seal.assertCurrent()
    const {store,definitions}=await businessDefinitionServices()
-   return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}},new TeamBusinessConfigurationRestore(store,definitions,identity),await skillAdoptionService())
+   return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}},new TeamBusinessConfigurationRestore(store,definitions,identity),await skillAdoptionService(),new TeamKnowledgeConfigurationRestore((await resources.database()).employeeKnowledge,identity))
   })
   const roleHandler=createRoleHandler(owner,async beforeCommit=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit)},async ids=>(await resources.database()).service.checkFullTextBudget(await resources.human(),ids,'role'))
   // 群聊提交前密钥闸（规格 §6）：只拒不改，检测出错按拒收；消息不落库、不派发。缺凭据提供方只跳过已存值比对。
@@ -2211,7 +2211,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     // 已分配的通用资料与本业务资料沿正常服务读取，其它业务正文不进入父会话。
     const scopes=[...new Set(['general',selection.scopeId])]
     const selected=await resolveRuntimeEmployeeKnowledge(db,owner,role,role.knowledge,{scopes,omitOtherScopes:true})
-    const material=await runtime.service.executionRoleKnowledgeForScopeInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:scopes},scopes,selected.ids,signal)
+    const material=await runtime.service.executionRoleKnowledgeForScopeInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:scopes},scopes,selected.ids,signal,selected.fixedKnowledgeRead)
     contents=material.contents
     await db.query('commit')
    }catch(error){await db.query('rollback');throw error}finally{db.release()}

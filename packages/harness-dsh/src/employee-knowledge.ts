@@ -16,13 +16,13 @@ export type EmployeeKnowledgeServicePort={
 const invalid=()=>new WorkError('teloa/invalid-input','员工知识参数不正确或包含未知字段。')
 const corrupt=()=>new WorkError('teloa/invalid-host-response','员工知识服务返回的身份、版本或正文不一致。')
 export function employeeKnowledgeInput(operation:string,input:unknown):Record<string,unknown>{
- const keys=operation==='list'?['roleId','requireReady']:operation==='status'?['requestId']:operation==='read'?['roleId','resourceId','version']:operation==='versions'?['roleId','resourceId']:operation==='history'?['roleId','resourceId','cursor','limit']:operation==='readArchive'?['roleId','resourceId','archiveId','version','archiveKind']:operation==='revise'?['requestId','roleId','resourceId','expectedBodyVersion','expectedContentHash','markdown']:operation==='restore'?['requestId','roleId','resourceId','expectedBodyVersion','expectedContentHash','restoreVersion','archiveId','archiveKind']:undefined
+ const keys=operation==='list'?['roleId','requireReady']:operation==='status'?['requestId']:operation==='read'?['roleId','resourceId','version']:operation==='versions'?['roleId','resourceId']:operation==='history'?['roleId','resourceId','cursor','limit']:operation==='readArchive'?['roleId','resourceId','archiveId','version','archiveKind']:operation==='revise'?['requestId','roleId','resourceId','expectedBodyVersion','expectedContentHash','expectedSelectionRevision','expectedEditVersion','markdown']:operation==='restore'?['requestId','roleId','resourceId','expectedBodyVersion','expectedContentHash','expectedSelectionRevision','expectedEditVersion','restoreVersion','archiveId','archiveKind']:undefined
  if(!keys)throw invalid()
  const row={...taskInput(input,keys)}
  for(const key of keys){
-  if(row[key]===undefined&&(key==='version'&&operation==='read'||key==='archiveId'&&operation==='restore'||key==='archiveKind'||key==='cursor'||key==='limit'))continue
+  if(row[key]===undefined&&(key==='version'&&operation==='read'||key==='archiveId'&&operation==='restore'||key==='archiveKind'||key==='cursor'||key==='limit'||key==='expectedSelectionRevision'||key==='expectedEditVersion'))continue
   if(['roleId','resourceId','requestId','archiveId'].includes(key)){if(!resourceId(row[key]))throw invalid();row[key]=(row[key] as string).toLowerCase()}
-  else if(['version','expectedBodyVersion','restoreVersion'].includes(key)){if(!resourceVersion(row[key]))throw invalid()}
+  else if(['version','expectedBodyVersion','restoreVersion','expectedSelectionRevision','expectedEditVersion'].includes(key)){if(!resourceVersion(row[key]))throw invalid()}
   else if(key==='requireReady'){if(Object.hasOwn(row,key)&&row[key]!==true)throw invalid()}
   else if(key==='archiveKind'){if(!isEmployeeKnowledgeArchiveKind(row[key])||row.archiveId===undefined)throw invalid()}
   else if(key==='cursor'){if(!isEmployeeKnowledgeHistoryCursor(row[key]))throw invalid()}
@@ -30,6 +30,7 @@ export function employeeKnowledgeInput(operation:string,input:unknown):Record<st
   else if(key==='expectedContentHash'){if(typeof row[key]!=='string'||!/^[a-f0-9]{64}$/.test(row[key] as string))throw invalid()}
   else if(key==='markdown'){if(typeof row[key]!=='string'||!(row[key] as string).trim()||Buffer.byteLength(row[key] as string)>2*1024*1024)throw invalid()}
  }
+ if((row.expectedSelectionRevision===undefined)!==(row.expectedEditVersion===undefined))throw invalid()
  return row
 }
 export function createEmployeeKnowledgeHandler(ports:{service:()=>Promise<EmployeeKnowledgeServicePort>;actor:()=>Promise<ResourceActor>;changed?:()=>void}){

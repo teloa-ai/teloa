@@ -18,6 +18,11 @@ test('员工知识合同绑定原授权身份、独立来源和真实正文字�
  assert.equal(isEmployeeKnowledgeDocument({...document,title:'其他资料'}),false)
 })
 
+test('采用代次和编辑链版本成对校验；归档正文版本可高于当前工作链',()=>{
+ for(const editVersion of [1,3])assert.equal(isEmployeeKnowledgeContent({...document,markdown,selectionRevision:2,editVersion}),true)
+ for(const fields of [{selectionRevision:2},{editVersion:3},{selectionRevision:0,editVersion:3},{selectionRevision:2,editVersion:-1},{selectionRevision:1.5,editVersion:3},{selectionRevision:2,editVersion:'3'}])assert.equal(isEmployeeKnowledgeContent({...document,markdown,...fields}),false)
+})
+
 test('新导入基线可沿原身份映射新资料，并以v1和fork-on-write回读',()=>{
  const imported={...document,knowledgeId:null,bodyVersion:1,editing:'fork-on-write',resource:{...resource,sourceId:'industry_candidate'},origin:{...document.origin,sourceId:'industry_candidate'}}
  assert.equal(isEmployeeKnowledgeContent({...imported,markdown}),true)

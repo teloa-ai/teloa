@@ -64,7 +64,7 @@ async function fixture(options:{required?:boolean;missing?:boolean;db?:Pool;lose
  if(!options.missing)for(const id of guideIds.slice(1))await knowledge.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.localId===id)!.instanceId})
  const created=await roleService.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.localId==='analyst')!.instanceId});assert.ok(created.role)
  const role=created.role,actor={ownerId:owner,kind:'human' as const,scopeIds:role.scopes},checked:string[]=[]
- const ports={verify:async(client:PoolClient,subject:string,current:DigitalRole,ids:readonly string[])=>{for(const id of ids){checked.push(id);await resources.readFixedInTransaction(client,{ownerId:subject,kind:'agent',scopeIds:current.scopes},id)}}}
+ const ports:import('../src/work/role-knowledge-readiness.ts').RoleKnowledgeReadinessPorts={verify:async(client,subject,current,ids,selection)=>{for(const id of ids){checked.push(id);await resources.readFixedInTransaction(client,{ownerId:subject,kind:'agent',scopeIds:current.scopes},id,selection?.ids.includes(id)?selection.capability:undefined)}}}
  const lifecycle=new RoleLifecycleService(db,identity,undefined,undefined,undefined,undefined,ports)
  const resume=(version=role.version)=>({roleId:role.id,expectedVersion:version,action:'resume',reason:'核对必需资料后启用'})
  const upgrade=async(patch:{removed?:boolean;linked?:boolean;unchanged?:boolean}={})=>{

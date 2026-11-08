@@ -10,7 +10,7 @@ export function teamConfigurationKnowledgeSql(withPackages:boolean):string{retur
   from teloa_roles r cross join lateral jsonb_array_elements_text(r.definition->'knowledge') k(id)
   where r.owner_id=$1 and r.definition->>'kind'='employee' and r.definition->'scopes' ? $2
    and k.id~*'^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$'
- ), team_knowledge_employee_selections as (
+ ), team_knowledge_employee_defaults as (
   select e.role_id,e.origin_resource_id,coalesce(base.current_resource_id,e.origin_resource_id) baseline_resource_id,
    coalesce(b.head_resource_id,base.current_resource_id,e.origin_resource_id) resource_id,
    case when b.knowledge_id is not null then jsonb_build_object('knowledgeId',b.knowledge_id,'version',v.body_version,'bytes',v.bytes) end copy,
@@ -22,6 +22,15 @@ export function teamConfigurationKnowledgeSql(withPackages:boolean):string{retur
   left join teloa_employee_knowledge_versions v on v.owner_id=b.owner_id and v.role_id=b.role_id and v.origin_document_id=b.origin_document_id and v.resource_id=b.head_resource_id
   left join teloa_knowledge_items ki on ki.owner_id=b.owner_id and ki.id=b.knowledge_id
   left join teloa_knowledge_versions kv on kv.owner_id=ki.owner_id and kv.knowledge_id=ki.id and kv.number=ki.current_version
+ ), team_knowledge_employee_selections as (
+  select e.role_id,e.origin_resource_id,
+   case when s.selection is null then e.baseline_resource_id else (s.selection->>'baselineResourceId')::uuid end baseline_resource_id,
+   case when s.selection is null then e.resource_id else (s.selection->>'resourceId')::uuid end resource_id,
+   case when s.selection is null then e.copy else nullif(s.selection->'copy','null'::jsonb) end copy,
+   case when s.selection is null then e.copy_validation when s.selection->'copy'<>'null'::jsonb then
+    (select jsonb_build_object('hash',v.content_hash,'currentVersion',v.number,'storedHash',v.content_hash,'storedBytes',v.bytes) from teloa_knowledge_versions v where v.owner_id=$1 and v.knowledge_id=(s.selection->'copy'->>'knowledgeId')::uuid and v.number=(s.selection->'copy'->>'version')::integer) end copy_validation,
+   case when s.selection is null then e.removed else (s.selection->>'removed')::boolean end removed
+  from team_knowledge_employee_defaults e left join teloa_employee_knowledge_selections s on s.owner_id=$1 and s.role_id=e.role_id and s.origin_resource_id=e.origin_resource_id
  ), team_knowledge_package_selections as (
   ${withPackages?`select l.id load_id,i.instance_id item_instance_id,coalesce(k.resource_id,d.resource_id) resource_id,to_jsonb(k) instance
    from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id

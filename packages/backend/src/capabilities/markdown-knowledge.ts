@@ -7,7 +7,7 @@ import {WorkError,isKnowledgeItem,isKnowledgeVersion,isKnowledgeVersionSummary,i
 import {authorizeResourceActor,type ResourceActor} from './resources.ts'
 import {verifyResourceManagement} from './resource-management.ts'
 import {attachKnowledgePage,initializeKnowledgeTree} from './knowledge-tree.ts'
-import {assertFixedRunKnowledgeReadInTransaction,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
+import {isEmployeeKnowledgeSelectionRead,assertFixedRunKnowledgeReadInTransaction,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
 import {authorizeArchivedKnowledgeRead,type ArchivedKnowledgeRead} from './archived-knowledge-read.ts'
 
 /** 粘贴知识单份上限，与检索单来源上限一致；进岗位/任务全文另受 256 KiB 合计约束（resources.ts）。 */
@@ -444,6 +444,12 @@ export class MarkdownKnowledgeService{
   authorizeResourceActor(actor,actor.ownerId,[],true)
   const fixed=authorizeArchivedKnowledgeRead(capability,actor.ownerId)
   if(!await this.archived(client,actor.ownerId,fixed.knowledgeId))throw new WorkError('teloa/not-found','导入前历史不存在。')
+  return this.readRetainedVersionInTransaction(client,actor,capability)
+ }
+ /** 当前采用和保存的编辑链可以分离；管理服务签发精确版本能力后，读取任一保留链。 */
+ async readRetainedVersionInTransaction(client:PoolClient,actor:ResourceActor,capability:ArchivedKnowledgeRead):Promise<KnowledgeVersion>{
+  authorizeResourceActor(actor,actor.ownerId,[],true)
+  const fixed=authorizeArchivedKnowledgeRead(capability,actor.ownerId)
   const item=await this.item(client,actor,fixed.knowledgeId,false,true)
   const row=(await client.query(selectStored+' where i.owner_id=$1 and i.id=$2 and v.number=$3',[actor.ownerId,item.id,fixed.version])).rows[0]
   if(!row)throw corrupt()
@@ -458,7 +464,7 @@ export class MarkdownKnowledgeService{
   if(!resourceId(knowledgeId)||!/^[a-f0-9]{64}$/.test(contentHash))throw bad()
   const archived=await this.archived(client,actor.ownerId,knowledgeId)
   if(archived){
-   if(actor.kind!=='agent')throw new WorkError('teloa/not-found','该知识已归档，请从员工知识的导入前历史查看。')
+   if(!fixed?.capability||actor.kind!=='agent'&&!isEmployeeKnowledgeSelectionRead(fixed.capability))throw new WorkError('teloa/not-found','该知识已归档，请从员工知识的导入前历史查看。')
    await assertFixedRunKnowledgeReadInTransaction(client,fixed?.capability,actor.ownerId,fixed?.resourceId,'knowledge_'+knowledgeId.toLowerCase(),contentHash)
   }
   const item=await this.item(client,actor,knowledgeId,false,archived)

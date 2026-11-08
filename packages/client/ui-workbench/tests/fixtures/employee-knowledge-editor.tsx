@@ -15,9 +15,10 @@ const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.di
 let original:WorkResource,documents:Record<string,EmployeeKnowledgeContent[]>={},mode='success',ready=false
 const archives:Record<string,{roleId:string;archivedAt:string;documents:EmployeeKnowledgeContent[]}>=JSON.parse(localStorage.getItem('fixture-archives')??'{}')
 const baselines:Record<string,{roleId:string;archivedAt:string;document:EmployeeKnowledgeContent}>=JSON.parse(localStorage.getItem('fixture-baselines')??'{}')
+const selections:Record<string,{version:number;revision:number}>=JSON.parse(localStorage.getItem('fixture-selections')??'{}')
 const removed=new Set<string>(),pendingImports=new Set<string>(),bindingChanges:string[][]=[]
 const receipts:Record<string,EmployeeKnowledgeRevision>=JSON.parse(localStorage.getItem('fixture-receipts')??'{}')
-const store=()=>{localStorage.setItem('fixture-documents',JSON.stringify(documents));localStorage.setItem('fixture-receipts',JSON.stringify(receipts));localStorage.setItem('fixture-archives',JSON.stringify(archives));localStorage.setItem('fixture-baselines',JSON.stringify(baselines))}
+const store=()=>{localStorage.setItem('fixture-documents',JSON.stringify(documents));localStorage.setItem('fixture-receipts',JSON.stringify(receipts));localStorage.setItem('fixture-archives',JSON.stringify(archives));localStorage.setItem('fixture-baselines',JSON.stringify(baselines));localStorage.setItem('fixture-selections',JSON.stringify(selections))}
 const initial=async()=>{
  const contentHash=await hash(text)
  original={id:resourceId,ownerId:'self',title:'调查操作手册',sourceId:'industry_fixture',sourceVersion:contentHash,scopeIds:['general'],version:1,status:'active',createdAt:at,updatedAt:at}
@@ -26,6 +27,7 @@ const initial=async()=>{
 const saveVersion=async(roleId:string,markdown:string)=>{
  const rows=documents[roleId]!,prior=rows.at(-1)!,contentHash=await hash(markdown),id=crypto.randomUUID(),knowledgeId=prior.knowledgeId??crypto.randomUUID()
  const next:EmployeeKnowledgeContent={...prior,knowledgeId,bodyVersion:prior.bodyVersion+1,contentHash,bytes:new TextEncoder().encode(markdown).byteLength,editing:'employee-copy',indexState:'pending',resource:{...prior.resource,id,sourceId:'knowledge_'+knowledgeId,sourceVersion:contentHash},markdown}
+ if(selections[roleId]){selections[roleId]={version:next.bodyVersion,revision:selections[roleId]!.revision+1};next.selectionRevision=selections[roleId]!.revision;next.editVersion=next.bodyVersion}
  rows.push(next);store();return next
 }
 const reimport=async(roleId:string)=>{
@@ -40,7 +42,7 @@ const api=createResourceApi(async(endpoint,input:any)=>{
  if(endpoint==='resources/list')return {drafts:[],resources:[original]}
  if(endpoint==='resources/sources')return [{id:original.sourceId,title:original.title,source:'市场模板',version:original.sourceVersion,bytes:new TextEncoder().encode(text).byteLength}]
  if(endpoint==='resources/read-content')return {resource:original,text}
- const rows=documents[input.roleId]??[],head=rows.at(-1)!
+ const rows=documents[input.roleId]??[],selection=selections[input.roleId],head=selection?{...rows.find(row=>row.bodyVersion===selection.version)!,selectionRevision:selection.revision,editVersion:rows.at(-1)!.bodyVersion}:rows.at(-1)!
  if(endpoint==='employee-knowledge/list'){
   if(input.requireReady&&pendingImports.has(input.roleId))throw Object.assign(Error('Import pending'),{code:'teloa/conflict',rejected:true,details:{reason:'employee-knowledge-import-pending'}})
   if(removed.has(input.roleId))return []
@@ -66,6 +68,7 @@ const api=createResourceApi(async(endpoint,input:any)=>{
   if(receipts[input.requestId])return receipts[input.requestId]
   if(mode==='offline')throw Error('Connection lost before save')
   if(head?.bodyVersion!==input.expectedBodyVersion||head.contentHash!==input.expectedContentHash)throw Object.assign(Error('Version changed'),{code:'teloa/version-conflict',rejected:true})
+  if(selection&&(input.expectedSelectionRevision!==selection.revision||input.expectedEditVersion!==head.editVersion))throw Object.assign(Error('Adoption changed'),{code:'teloa/version-conflict',rejected:true})
   const markdown=endpoint.endsWith('/restore')?(input.archiveKind==='package-baseline'?[baselines[input.roleId+':'+input.archiveId]!.document]:input.archiveId?archives[input.archiveId]!.documents:rows).find(row=>row.bodyVersion===input.restoreVersion)!.markdown:input.markdown,next=await saveVersion(input.roleId,markdown),receipt:EmployeeKnowledgeRevision={requestId:input.requestId,operation:endpoint.endsWith('/restore')?'restore':'revise',forked:head.editing==='fork-on-write',document:next}
   receipts[input.requestId]=receipt;store();if(mode==='lost')throw Error('Connection lost after save');return receipt
  }
@@ -75,7 +78,7 @@ const snapshot={locale:'zh-CN',dshLocale:'zh-CN',revision:1},i18n={subscribe:()=
 function App(){
  const [loaded,setLoaded]=useState(false),[view,setView]=useState<'global'|'role'>('global'),[role,setRole]=useState(roles[0]!),[mounted,setMounted]=useState(true),[editable,setEditable]=useState(false),[ids,setIds]=useState([resourceId]),[editorWidth,setEditorWidth]=useState<number>()
  useEffect(()=>{void initial().then(()=>setLoaded(true))},[])
- Object.assign(window,{fixture:{calls,roles,documents,archives,reimport:()=>reimport(role.id),revokeArchives:()=>localStorage.setItem('fixture-archive-revoked','true'),bindingChanges,width:setEditorWidth,editable:setEditable,pending:(value:boolean)=>{if(value)pendingImports.add(role.id);else pendingImports.delete(role.id)},removed:(value:boolean)=>{if(value)removed.add(role.id);else removed.delete(role.id)},retitle:(title:string)=>{const document=documents[role.id]!.at(-1)!;document.title=title;document.resource={...document.resource,title}},mode:(value:string)=>{mode=value},bump:()=>saveVersion(role.id,'# 远端更新\n\n新版本正文'),ready:()=>{ready=true},mount:setMounted,role:(id:string)=>{setRole(roles.find(row=>row.id===id)!)},view:setView}})
+ Object.assign(window,{fixture:{calls,roles,documents,archives,adopt:(version:number)=>{selections[role.id]={version,revision:(selections[role.id]?.revision??0)+1};store()},reimport:()=>reimport(role.id),revokeArchives:()=>localStorage.setItem('fixture-archive-revoked','true'),bindingChanges,width:setEditorWidth,editable:setEditable,pending:(value:boolean)=>{if(value)pendingImports.add(role.id);else pendingImports.delete(role.id)},removed:(value:boolean)=>{if(value)removed.add(role.id);else removed.delete(role.id)},retitle:(title:string)=>{const document=documents[role.id]!.at(-1)!;document.title=title;document.resource={...document.resource,title}},mode:(value:string)=>{mode=value},bump:()=>saveVersion(role.id,'# 远端更新\n\n新版本正文'),ready:()=>{ready=true},mount:setMounted,role:(id:string)=>{setRole(roles.find(row=>row.id===id)!)},view:setView}})
  return <main className={tokens.tokens} style={{...prototypeThemes.light,minHeight:'100vh',padding:'clamp(12px,3vw,40px)',background:'var(--teloa-background)',color:'var(--teloa-text)'} as any}><div data-editor-host style={{width:editorWidth??'100%',maxWidth:'100%',minWidth:0,margin:'0 auto',padding:editorWidth===432?'24px 28px':0}}>{loaded&&mounted&&(view==='global'?<ResourceKnowledgeDocument api={api} resource={original} employees={roles} beforeLeave={action=>action()} source={undefined} onPublished={()=>{}} onCopy={()=>{}} onWithdraw={()=>{}} onNotice={()=>{}} onError={()=>{}}/>:<RoleKnowledge key={role.id} compact api={api} role={role} ids={ids} scopes={['general']} {...(editable?{change:(value:string[])=>{bindingChanges.push(value);setIds(value)}}:{})}/>)}</div></main>
 }
 createRoot(document.getElementById('root')!).render(<I18nProvider runtime={i18n as any}><App/></I18nProvider>)

@@ -20,6 +20,14 @@ test('员工知识RPC默认列表保持兼容，导出严格列表只接受requi
  assert.throws(()=>employeeKnowledgeInput('list',{roleId,ownerId:'other'}),{code:'teloa/invalid-input'})
 })
 
+test('知识写入携带成对的采用代次和编辑链版本，不允许缺项或无效版本',()=>{
+ for(const operation of ['revise','restore']){
+  const base={roleId,resourceId:roleId,requestId:roleId,expectedBodyVersion:2,expectedContentHash:'a'.repeat(64),...(operation==='revise'?{markdown:'# 新正文'}:{restoreVersion:1})},valid={...base,expectedSelectionRevision:4,expectedEditVersion:7}
+  assert.deepEqual(employeeKnowledgeInput(operation,valid),valid)
+  for(const fields of [{expectedSelectionRevision:4},{expectedEditVersion:7},{expectedSelectionRevision:0,expectedEditVersion:7},{expectedSelectionRevision:4,expectedEditVersion:1.5}])assert.throws(()=>employeeKnowledgeInput(operation,{...base,...fields}),{code:'teloa/invalid-input'})
+ }
+})
+
 test('历史分页、定版读取与恢复接受批次身份；当前读取不接受归档旁路',()=>{
  const target={roleId,resourceId:roleId},archiveId='22222222-2222-4222-8222-222222222222'
  assert.deepEqual(employeeKnowledgeInput('history',{...target,limit:20,cursor:archiveId+':2'}),{...target,limit:20,cursor:archiveId+':2'})

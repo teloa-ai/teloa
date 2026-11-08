@@ -1,10 +1,12 @@
 import type {PoolClient} from 'pg'
 import {WorkError,isResourceSpec,type DigitalRole} from '@teloa/contract'
 import {employeeKnowledgeReferenceOrigins,resolveEmployeeKnowledgeReferences} from '../capabilities/employee-knowledge.ts'
+import {employeeKnowledgeSelections} from '../capabilities/employee-knowledge-selection.ts'
+import {createEmployeeKnowledgeSelectionRead,type FixedRunKnowledgeRead} from '../capabilities/fixed-run-knowledge-read.ts'
 import {readRoleKnowledgeDependencies} from './industry-knowledge-dependencies.ts'
 import {industryKnowledgeDigests} from './industry-knowledge.ts'
 
-export type RoleKnowledgeReadinessPorts={verify:(db:PoolClient,owner:string,role:DigitalRole,resourceIds:readonly string[])=>Promise<void>}
+export type RoleKnowledgeReadinessPorts={verify:(db:PoolClient,owner:string,role:DigitalRole,resourceIds:readonly string[],selection?:{capability:FixedRunKnowledgeRead;ids:readonly string[]})=>Promise<void>}
 const corrupt=()=>new WorkError('teloa/storage-corrupt','员工必需资料的关联或固定来源记录不完整。')
 const unavailable=(role:DigitalRole,reason:string,extra:Record<string,unknown>={})=>new WorkError('teloa/dependency-unavailable','员工的必需资料尚未就绪，请完成资料接入和绑定后再启用。',{reason,roleId:role.id,...extra})
 
@@ -38,6 +40,7 @@ export async function assertRoleKnowledgeReady(db:PoolClient,owner:string,role:D
  }
  if(!ports)throw unavailable(role,'role-knowledge-source-unverified')
  // 只核验本次必需资料的实际基线和副本，不枚举全库或向模型注入正文。
- await ports.verify(db,owner,role,[...new Set([...targets,...effective])].sort())
+ const selections=await employeeKnowledgeSelections(db,owner,role.id,origins),fixed=[...selections].flatMap(([origin,row])=>row.selection&&!row.selection.removed?[{originResourceId:origin,resourceId:row.selection.resourceId,revision:row.revision}]:[])
+ await ports.verify(db,owner,role,[...new Set([...targets,...effective])].sort(),fixed.length?{capability:createEmployeeKnowledgeSelectionRead(owner,role.id,fixed),ids:fixed.map(s=>s.resourceId)}:undefined)
  if((await read()).revision!==revision)throw new WorkError('teloa/version-conflict','员工必需资料的准备记录已变化，请重新核对后启用。')
 }

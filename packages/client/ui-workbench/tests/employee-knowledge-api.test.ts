@@ -23,6 +23,14 @@ test('员工知识保存与核对原请求，验证CAS递增、操作与目标',
  for(const value of [{...receipt,requestId:roleId},{...receipt,operation:'restore'},{...receipt,document:{...next,bodyVersion:3}},{...receipt,document:{...next,roleId:requestId}}])await assert.rejects(createEmployeeKnowledgeApi(async()=>value).revise(input))
  assert.equal(await createEmployeeKnowledgeApi(async()=>null).status(requestId,{roleId,resourceId}),null)
 })
+test('旧采用继续编辑按工作链版本核对结果，不能接受缺失或过期的采用代次',async()=>{
+ const input={requestId,roleId,resourceId,expectedBodyVersion:2,expectedContentHash:contentHash,expectedSelectionRevision:5,expectedEditVersion:7,markdown},next={...document,bodyVersion:8,knowledgeId:requestId,resource:{...resource,sourceId:'knowledge_'+requestId},editing:'employee-copy' as const,selectionRevision:6,editVersion:8},receipt={requestId,operation:'revise' as const,forked:false,document:next}
+ assert.deepEqual(await createEmployeeKnowledgeApi(async()=>receipt).revise(input),receipt)
+ for(const fields of [{bodyVersion:3},{selectionRevision:5},{editVersion:7},{selectionRevision:undefined,editVersion:undefined}])await assert.rejects(createEmployeeKnowledgeApi(async()=>({...receipt,document:{...next,...fields}})).revise(input))
+ const restored={...receipt,operation:'restore' as const},restore={...input,restoreVersion:9}
+ assert.deepEqual(await createEmployeeKnowledgeApi(async()=>restored).restore(restore),restored)
+ await assert.rejects(createEmployeeKnowledgeApi(async()=>({...restored,document:{...next,selectionRevision:5}})).restore(restore))
+})
 test('员工草稿按本人、员工和资料隔离，卸载重开保留原CAS与未知请求',()=>{
  const values=new Map<string,string>(),storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value)},removeItem:(key:string)=>{values.delete(key)}}
  const api=createEmployeeKnowledgeApi(async()=>null,storage),journal=api.draft('self',{roleId,resourceId}),draft={ownerId:'self',roleId,resourceId,base:document,markdown:'修改稿',requestId,pending:{kind:'revise' as const,input:{requestId,roleId,resourceId,expectedBodyVersion:1,expectedContentHash:contentHash,markdown:'修改稿'}}}
