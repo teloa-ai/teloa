@@ -7,6 +7,7 @@ import {BusinessTemplateUpgradeImpact} from './BusinessTemplateUpgradeImpact.js'
 import {BusinessSyncBaselineImpact} from './BusinessSyncBaselineImpact.js'
 import {ApplicationAdoptionEffects} from './ApplicationAdoptionEffects.js'
 import {PackageApplicationVersions} from './PackageApplicationVersions.js'
+import {PackageSkillVersions} from './PackageSkillVersions.js'
 import css from './TeamConfigurationHistory.module.css'
 
 export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfigurationRestoreApi;comparison:TeamConfigurationComparison;changed:()=>void}){
@@ -43,6 +44,7 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
     <p>{t('teamConfiguration.restore.boundary')}</p>
     {state.preview.packageLayout&&<PackageRestoration key={state.preview.previewHash+':packages'} value={state.preview.packageLayout} comparison={comparison}/>}
     {state.preview.packageLayout?.applicationVersions&&<PackageApplicationVersions key={state.preview.previewHash+':package-applications'} value={state.preview.packageLayout.applicationVersions}/>}
+    {state.preview.packageLayout?.skillVersions&&<PackageSkillVersions key={state.preview.previewHash+':package-skills'} value={state.preview.packageLayout.skillVersions}/>}
     {state.preview.skillAdoptions&&<SkillRestoration key={state.preview.previewHash+':skills'} value={state.preview.skillAdoptions}/>}
     {state.preview.packageKnowledgeAdoptions&&<PackageKnowledgeRestoration key={state.preview.previewHash+':package-knowledge'} value={state.preview.packageKnowledgeAdoptions}/>}
     {state.preview.applicationConfiguration&&<ApplicationRestoration key={state.preview.previewHash+':applications'} value={state.preview.applicationConfiguration} comparison={comparison}/>}

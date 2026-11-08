@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import type {SkillAdoptionService,SkillInstallation,SkillInstallSource,SkillInstallationFilesPort} from '@teloa/backend'
+import type {SkillAdoptionService,SkillInstallation,SkillInstallSource,SkillInstallationFilesPort,SkillRestorationVerification} from '@teloa/backend'
 import {WorkError,isRecord,readSkillAdoptionSource,readSkillAdoptionCommand,readSkillAdoptionState,readSkillAdoptionPreview,readSkillAdoptionReceipt,skillAdoptionCanonical as stable,type SkillAdoptionPreview,type SkillAdoptionReceipt} from '@teloa/contract'
 
 export const skillAdoptionEndpoints=['skill-adoptions/directory','skill-adoptions/preview','skill-adoptions/change','skill-adoptions/history'] as const
@@ -7,12 +7,16 @@ type Ports=Pick<SkillAdoptionService,'directory'|'preview'|'change'|'history'>
 const bad=()=>new WorkError('teloa/invalid-host-response','团队技能采用返回身份或摘要不一致。')
 const digest=(v:unknown)=>createHash('sha256').update(stable(v)).digest('hex')
 /** 新采用核对当前固定来源及信任说明；读取历史回执不执行此检查。 */
-export async function verifySkillAdoptionTarget(owner:string,installation:SkillInstallation,reader:Pick<SkillInstallSource,'read'|'assertModelsReady'>,files:Pick<SkillInstallationFilesPort,'verify'>){
+export function verifySkillAdoptionTarget(owner:string,installation:SkillInstallation,reader:Pick<SkillInstallSource,'read'|'assertModelsReady'>,files:Pick<SkillInstallationFilesPort,'verify'>):Promise<void>
+export function verifySkillAdoptionTarget(owner:string,installation:SkillInstallation,reader:Pick<SkillInstallSource,'read'|'assertModelsReady'>,files:Pick<SkillInstallationFilesPort,'verify'>,options:SkillRestorationVerification|undefined):Promise<void|{modelsReady:boolean}>
+export async function verifySkillAdoptionTarget(owner:string,installation:SkillInstallation,reader:Pick<SkillInstallSource,'read'|'assertModelsReady'>,files:Pick<SkillInstallationFilesPort,'verify'>,options?:SkillRestorationVerification):Promise<void|{modelsReady:boolean}>{
  const source=installation.source,bundle=await reader.read(owner,source.kind==='atomic'?{kind:'atomic',contentId:source.contentId}:{kind:'industry',loadId:source.loadId,itemInstanceId:source.itemInstanceId})
  if(installation.ownerId!==owner||installation.state!=='installed'||bundle.ownerId!==owner||bundle.entryPath!=='SKILL.md'||stable(bundle.source)!==stable(source)||bundle.bundleHash!==installation.bundleHash)throw new WorkError('teloa/storage-corrupt','采用来源与固定安装不一致。')
  if(bundle.trustHash!==installation.trustHash||stable(bundle.trust??null)!==stable(installation.trust??null)||bundle.trust?.signature.status==='invalid'||bundle.trust?.review.conclusion==='rejected')throw new WorkError('teloa/source-unavailable','目标安装的来源信任说明已变化或不可用，请重新核对来源。')
- await reader.assertModelsReady(owner,source)
+ let modelsReady=true
+ try{await reader.assertModelsReady(owner,source)}catch(error){if(!options?.allowUnavailableModels||!(error instanceof WorkError)||error.code!=='teloa/dependency-unavailable')throw error;modelsReady=false}
  await files.verify(installation.id,bundle,installation.native)
+ if(options)return {modelsReady}
 }
 function targetInput(value:unknown):{targetInstallationId:string}{if(!isRecord(value)||Object.keys(value).length!==1||typeof value.targetInstallationId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value.targetInstallationId))throw new WorkError('teloa/invalid-input','需要有效的目标技能安装身份。');return {targetInstallationId:value.targetInstallationId}}
 function preview(value:unknown,owner:string):SkillAdoptionPreview{try{const p=readSkillAdoptionPreview(value),{impactDigest,...body}=p;if(p.ownerId!==owner||digest(body)!==impactDigest)throw bad();return p}catch{throw bad()}}

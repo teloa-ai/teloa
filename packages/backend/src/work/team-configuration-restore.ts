@@ -1,5 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,compareTeamConfiguration,readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreRequest,type TeamConfigurationRestoreConfirm,type TeamConfigurationRestorePreview,type TeamConfigurationRestoreReceipt,type TeamConfigurationRestoreBlocker,type TeamConfigurationRestoreEmployee,applicationRestoreRoles,supportsApplicationRestoration,teamPackageApplicationRestoreKeys} from '@teloa/contract'
+import {WorkError,compareTeamConfiguration,readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreRequest,type TeamConfigurationRestoreConfirm,type TeamConfigurationRestorePreview,type TeamConfigurationRestoreReceipt,type TeamConfigurationRestoreBlocker,type TeamConfigurationRestoreEmployee,applicationRestoreRoles,supportsApplicationRestoration,teamPackageApplicationRestoreKeys,teamPackageSkillRestoreKeys} from '@teloa/contract'
 import {TeamConfigurationRevisionService,beginTeamConfigurationChange,finishTeamConfigurationChange,type TeamConfigurationActor,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {teamConfigurationHash,readTeamConfigurationCompositionInTransaction} from './team-configuration-composition.ts'
 import {RoleService,readStoredRole} from './roles.ts'
@@ -43,7 +43,7 @@ export class TeamConfigurationRestoreService{
   let packages:PreparedTeamPackageRestoration|undefined
   if(this.packages){try{packages=await this.packages.prepareInTransaction(db,actor,comparison,{lock,...outer?{outer}:{}})}catch(error){
    if(!(error instanceof WorkError)||!['teloa/conflict','teloa/forbidden','teloa/source-unavailable','teloa/dependency-unavailable'].includes(error.code))throw error
-   for(const d of comparison.differences.filter(d=>d.layer==='package-layout'))blockers.push({layer:d.layer,key:d.key,code:error.details?.reason==='package-application-version-conflict'?'package-application-conflict':'package-unavailable'})
+   for(const d of comparison.differences.filter(d=>d.layer==='package-layout'))blockers.push({layer:d.layer,key:d.key,code:error.details?.reason==='package-application-version-conflict'?'package-application-conflict':error.details?.reason==='package-skill-version-conflict'?'package-skill-conflict':'package-unavailable'})
   }}
   const applicationKeys=this.applications?comparison.differences.filter(d=>supportsApplicationRestoration(comparison,d)).map(d=>d.key):[],applicationRoles=applicationKeys.length?applicationRestoreRoles(comparison,applicationKeys):[]
   const packageApplicationKeys=teamPackageApplicationRestoreKeys(packages?.plan),adoptionChanges=this.adoptions?comparison.differences.filter(d=>d.layer==='application-adoptions'&&!packageApplicationKeys.has(d.key)):[],adoptionLoadIds=[...new Set(adoptionChanges.map(d=>d.key.split(':')[1]!))].sort()
@@ -56,7 +56,7 @@ export class TeamConfigurationRestoreService{
   const business=this.business&&comparison.differences.some(d=>d.layer==='business-configuration')?await this.business.prepareInTransaction(db,actor,comparison,lock):undefined
   if(business)blockers.push(...business.blockers)
   let skills:PreparedTeamSkillRestoration|undefined
-  const skillChanges=comparison.differences.filter(d=>d.layer==='skill-adoptions'&&d.action==='replace')
+  const packageSkillKeys=teamPackageSkillRestoreKeys(packages?.plan),skillChanges=comparison.differences.filter(d=>d.layer==='skill-adoptions'&&d.action==='replace'&&!packageSkillKeys.has(d.key))
   if(this.skills&&skillChanges.length){
    const keys=new Set(skillChanges.map(d=>d.key)),choices=comparison.target.snapshot.skills.filter(s=>keys.has('skill-adoptions:'+s.loadId+':'+s.itemInstanceId)).map(s=>({loadId:s.loadId,itemInstanceId:s.itemInstanceId,targetInstallationId:s.installationId}))
    try{skills=await this.skills.prepareTeamRestorationInTransaction(db,actor.ownerId,request.scope,choices,lock,outer)}
@@ -89,7 +89,7 @@ export class TeamConfigurationRestoreService{
   for(const difference of comparison.differences){
    const block=(code:TeamConfigurationRestoreBlocker['code'])=>blockers.push({layer:difference.layer,key:difference.key,code})
    if(adoptionChanges.includes(difference)||applications?.preview.keys.includes(difference.key)||difference.layer==='business-configuration'&&business||difference.layer==='skill-adoptions'&&difference.action==='replace'&&this.skills||knowledge&&knowledgeChanges.includes(difference)||this.packageKnowledge&&packageChanges.includes(difference))continue
-   if(difference.layer==='package-layout'&&packages?.applicable||difference.layer==='application-adoptions'&&packageApplicationKeys.has(difference.key))continue
+   if(difference.layer==='package-layout'&&packages?.applicable||difference.layer==='application-adoptions'&&packageApplicationKeys.has(difference.key)||difference.layer==='skill-adoptions'&&packageSkillKeys.has(difference.key))continue
    if(difference.layer!=='employee-definitions'||difference.action!=='replace'){if(!blockers.some(b=>b.key===difference.key))block('unsupported-change');continue}
    const roleId=difference.key.slice('employee-definitions:'.length),definition=target.get(roleId),before=current.get(roleId)
    if(!definition||!before)throw corrupt()

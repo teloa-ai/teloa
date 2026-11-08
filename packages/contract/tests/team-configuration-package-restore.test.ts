@@ -51,3 +51,11 @@ test('恢复回执必须按保存的基线和新映射完整核对结果，不�
  const f=restorePackagesFixture(2,true),receipt=f.receipt(f.request);assert.deepEqual(readTeamConfigurationRestoreReceipt(receipt),receipt)
  for(const mutate of [(r:any)=>delete r.packageLayout,(r:any)=>r.packageLayout.base=f.target,(r:any)=>r.result.snapshot=f.target.snapshot,(r:any)=>r.packageLayout.plan.restored[0].loadId=f.target.snapshot.packages[0]!.loadId,(r:any)=>r.packageLayout.plan.restored.pop(),(r:any)=>r.result.parentHash='0'.repeat(64)]){const r=structuredClone(receipt);mutate(r);assert.throws(()=>readTeamConfigurationRestoreReceipt(r))}
 })
+
+test('跨布局技能版本必须完整覆盖、固定安装和员工，不得把已停用伪装为可用',()=>{
+ const f=restorePackagesFixture(1,true,0,21),plan=f.preview.packageLayout!,versions=plan.skillVersions!
+ assert.equal(versions.before.length,21);assert.equal(versions.after.length,21);assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview);assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)),f.receipt(f.request))
+ for(const mutate of [(v:any)=>v.after.pop(),(v:any)=>v.before.push(v.before[0]),(v:any)=>v.after[0].version=versions.before[0]!.version,(v:any)=>v.after[0].loadId=plan.restored[0]!.loadId,(v:any)=>v.after[0].employees[0].id=id(999),(v:any)=>v.after[0].employees[0].name='其他员工',(v:any)=>v.after[0].token='secret',(v:any)=>v.after[0].loadId=[v.after[0].loadId],(v:any)=>v.before[0].itemInstanceId=[v.before[0].itemInstanceId],(v:any)=>v.after[0].ready=true,(v:any)=>v.after[0].version.availability=['enabled'],(v:any)=>v.after[0].employees.push(v.after[0].employees[0])]){const changed=structuredClone(plan);mutate(changed.skillVersions);assert.throws(()=>readTeamPackageRestoration(changed,f.current.snapshot,f.target.snapshot))}
+ const missing=structuredClone(f.preview);delete missing.packageLayout!.skillVersions;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
+ const receipt=f.receipt(f.request);receipt.result.snapshot.skills[0]!.installationId=id(999);assert.throws(()=>readTeamConfigurationRestoreReceipt(receipt))
+})

@@ -37,9 +37,9 @@ export function readSkillAdoptionCommand(value:unknown):SkillAdoptionCommand{
  const row=exact(value,['requestId','source','expectedImpactDigest']);if(!uuid(row.requestId)||!hash(row.expectedImpactDigest))throw invalid()
  return {requestId:row.requestId,source:readSkillAdoptionSource(row.source),expectedImpactDigest:row.expectedImpactDigest}
 }
-function version(value:unknown):SkillAdoptionVersion{
+export function readSkillAdoptionVersion(value:unknown):SkillAdoptionVersion{
  const row=exact(value,['installationId','nativeName','resourceId','resourceVersion','installationVersion','bundleHash','trustHash','publisher','availability','availabilityVersion'])
- if(!uuid(row.installationId)||typeof row.nativeName!=='string'||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.nativeName)||!text(row.resourceId,120)||!text(row.resourceVersion,80)||!positive(row.installationVersion)||!hash(row.bundleHash)||row.trustHash!==null&&!hash(row.trustHash)||row.publisher!==null&&!text(row.publisher)||!['enabled','disabled'].includes(String(row.availability))||!positive(row.availabilityVersion))throw invalid()
+ if(!uuid(row.installationId)||typeof row.nativeName!=='string'||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.nativeName)||!text(row.resourceId,120)||!text(row.resourceVersion,80)||!positive(row.installationVersion)||!hash(row.bundleHash)||row.trustHash!==null&&!hash(row.trustHash)||row.publisher!==null&&!text(row.publisher)||row.availability!=='enabled'&&row.availability!=='disabled'||!positive(row.availabilityVersion))throw invalid()
  return row as SkillAdoptionVersion
 }
 function stateFields(row:Record<string,unknown>):SkillAdoptionState{
@@ -47,13 +47,13 @@ function stateFields(row:Record<string,unknown>):SkillAdoptionState{
  if(!isBusinessScopeKey(row.scope)||!text(row.teamTitle)||!text(row.title)||!uuid(row.revision)||!Array.isArray(row.employees)||row.employees.length>1000)throw invalid()
  const employees=row.employees.map(value=>{const employee=exact(value,['id','name','version']);if(!uuid(employee.id)||!text(employee.name)||!positive(employee.version))throw invalid();return {id:employee.id,name:employee.name,version:employee.version}})
  if(new Set(employees.map(e=>e.id)).size!==employees.length)throw invalid()
- return {...identity,scope:row.scope,teamTitle:row.teamTitle,title:row.title,revision:row.revision,current:version(row.current),employees}
+ return {...identity,scope:row.scope,teamTitle:row.teamTitle,title:row.title,revision:row.revision,current:readSkillAdoptionVersion(row.current),employees}
 }
 const stateKeys=['loadId','itemInstanceId','scope','teamTitle','title','revision','current','employees'] as const
 export function readSkillAdoptionState(value:unknown):SkillAdoptionState{return stateFields(exact(value,stateKeys))}
 export function readSkillAdoptionPreview(value:unknown):SkillAdoptionPreview{
  const row=exact(value,['ownerId','source','changes','impactDigest']);if(!text(row.ownerId,128)||!hash(row.impactDigest))throw invalid()
- const source=readSkillAdoptionSource(row.source),changes=items(row.changes,value=>{const effect=exact(value,[...stateKeys,'target']),state=stateFields(effect),target=version(effect.target);if(state.current.nativeName!==target.nativeName||state.current.installationId===target.installationId)throw invalid();return {...state,target}})
+ const source=readSkillAdoptionSource(row.source),changes=items(row.changes,value=>{const effect=exact(value,[...stateKeys,'target']),state=stateFields(effect),target=readSkillAdoptionVersion(effect.target);if(state.current.nativeName!==target.nativeName||state.current.installationId===target.installationId)throw invalid();return {...state,target}})
  if(source.kind==='select'&&skillAdoptionCanonical(source.changes)!==skillAdoptionCanonical(changes.map(change=>({loadId:change.loadId,itemInstanceId:change.itemInstanceId,targetInstallationId:change.target.installationId}))))throw invalid()
  return {ownerId:row.ownerId,source,changes,impactDigest:row.impactDigest}
 }

@@ -33,6 +33,13 @@ export async function resolveSkillAdoptionRestoration(db:PoolClient,owner:string
   const successorByLoad=new Map<string,(typeof successors)[number]>()
   for(const successor of successors){if(successorByLoad.has(successor.supersedes))throw corrupt();successorByLoad.set(successor.supersedes,successor)}
   // 同一加载的多个资源共用一次快照校验，批量恢复不按资源重复解析整个包。
+  // 团队恢复可以移出活跃加载而不建立 supersedes 继任链。此时旧批次已过期，
+  // 不能误报升级历史损坏，更不能沿恢复映射认领新的采用。
+  const withoutSuccessor=superseded.filter(id=>!successorByLoad.has(id))
+  if(withoutSuccessor.length&&(await db.query("select to_regclass('teloa_team_configuration_restores') as present")).rows[0]?.present!=null){
+   const replaced=await db.query(`select 1 from teloa_team_configuration_restores where owner_id=$1 and receipt->'packageLayout'->'plan'->'removedLoadIds' ?| $2::text[] limit 1`,[owner,withoutSuccessor])
+   if(replaced.rowCount)throw changed()
+  }
   const transitions=new Map(superseded.map(id=>{
    const load=loadById.get(id)!,successor=successorByLoad.get(id)
    if(!successor||successor.load_id!==load.id||successor.scope!==load.scope||successor.template_id!==load.template_id||successor.space_id!==load.space_id)throw corrupt()

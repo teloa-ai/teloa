@@ -1,4 +1,11 @@
 const rows=[
+ ['packageSkills.impact','技能版本变更','技能版本變更','Skill version changes'],
+ ['packageSkills.boundary','恢复技能采用与关联，保持当前停用和授权状态。进行中的工作继续使用原来的版本，执行时仍检查所需应用权限。','恢復技能採用與關聯，保留目前停用及授權狀態。進行中的工作繼續使用原來的版本，執行時仍檢查所需應用程式權限。','Restore skill versions and associations while preserving current availability and permissions. Work in progress keeps its original versions; execution still checks required application permissions.'],
+ ['packageSkills.unready','部分技能已停用、不可由 AI 调用或缺少模型。可以恢复配置，但仍未就绪。','部分技能已停用、無法由 AI 呼叫或缺少模型。可以恢復設定，但仍未就緒。','Some skills are disabled, cannot be invoked by AI, or lack a model. Their configuration can be restored, but they remain unavailable.'],
+ ['packageSkills.restore','恢复采用技能版本 {version}','恢復採用技能版本 {version}','Restore skill version {version}'],
+ ['packageSkills.remove','移出技能版本 {version}','移出技能版本 {version}','Remove skill version {version}'],
+ ['packageSkills.pending','恢复后仍未就绪','恢復後仍未就緒','Still unavailable after restoration'],
+ ['restore.blocker.package-skill-conflict','所选历史组合让同一员工采用不同版本的同名技能，请先调整技能依赖。','所選歷史組合讓同一員工採用不同版本的同名技能，請先調整技能相依項目。','The historical configuration gives an employee conflicting versions of the same skill. Resolve the skill dependencies first.'],
  ['layer.application-adoptions','应用采用版本','應用程式採用版本','Adopted application versions'],
  ['change.application-adoption','调整应用采用版本','調整應用程式採用版本','Change adopted application versions'],
  ['appAdoption.title','应用采用版本','應用程式採用版本','Adopted application versions'],

@@ -15,7 +15,8 @@ const conflict=()=>new WorkError('teloa/version-conflict','团队技能采用或
 const owner=(v:string)=>{if(typeof v!=='string'||!v.trim()||v.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')}
 const exact=(v:unknown,keys:string[])=>{if(!isRecord(v)||Object.keys(v).length!==keys.length||keys.some(k=>!Object.hasOwn(v,k)))throw new WorkError('teloa/invalid-input','团队技能采用请求格式不正确。');return v}
 const impact=(preview:Omit<SkillAdoptionPreview,'impactDigest'>)=>sha(preview)
-type VerifyTarget=(db:PoolClient,ownerId:string,installation:SkillInstallation)=>Promise<void>
+export type SkillRestorationVerification={allowUnavailableModels?:boolean}
+type VerifyTarget=(db:PoolClient,ownerId:string,installation:SkillInstallation,options?:SkillRestorationVerification)=>Promise<void|{modelsReady:boolean}>
 export type PreparedTeamSkillRestoration={previews:SkillAdoptionPreview[]}
 const restorations=new WeakMap<PreparedTeamSkillRestoration,{service:SkillAdoptionService;db:PoolClient;owner:string;transaction:string;previews:SkillAdoptionPreview[];digest:string}>()
 type PlanOptions={outer?:TeamConfigurationChangeSet;preserveAvailability?:boolean;deferCompatible?:boolean}
@@ -41,6 +42,20 @@ export class SkillAdoptionService{
   const rows=(await db.query(`select * from teloa_skill_install_availability where owner_id=$1 and installation_id=any($2::uuid[]) order by installation_id ${lock?'for share':''}`,[ownerId,[...installed.keys()]])).rows,result=new Map<string,SkillAdoptionVersion>()
   for(const row of rows){const availability=readStoredSkillAvailability(row,ownerId),saved=installed.get(availability.installationId);if(!saved)throw corrupt();result.set(saved.id,{installationId:saved.id,nativeName:saved.native.name,resourceId:saved.source.resourceId,resourceVersion:saved.source.resourceVersion,installationVersion:saved.version,bundleHash:saved.bundleHash,trustHash:saved.trustHash??null,publisher:saved.trust?.publisher??null,availability:availability.availability,availabilityVersion:availability.version})}
   if(result.size!==installed.size)throw corrupt();return result
+ }
+ /** 团队布局恢复核验固定工件；运行条件缺失只影响就绪状态，不能掩盖文件或来源损坏。 */
+ async inspectRestorationVersionsInTransaction(db:PoolClient,ownerId:string,ids:string[],targets:ReadonlySet<string>,lock=false){
+  owner(ownerId)
+  let installed=await this.installations(db,ownerId,[...new Set(ids)])
+  if(lock){for(const name of [...new Set([...installed.values()].map(i=>i.native.name))].sort())await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-name',ownerId,name])]);installed=await this.installations(db,ownerId,[...installed.keys()],true)}
+  if([...targets].some(id=>!installed.has(id)))throw new WorkError('teloa/forbidden','目标技能不属于本次恢复范围。')
+  const versions=await this.versions(db,ownerId,installed,lock),result=new Map<string,{installation:SkillInstallation;version:SkillAdoptionVersion;modelsReady:boolean}>()
+  if(targets.size&&!this.verifyTarget)throw new WorkError('teloa/source-unavailable','目标技能的固定来源核验尚未接入。')
+  for(const installation of installed.values()){
+   const verified=targets.has(installation.id)?await this.verifyTarget!(db,ownerId,installation,{allowUnavailableModels:true}):undefined
+   result.set(installation.id,{installation,version:versions.get(installation.id)!,modelsReady:verified?.modelsReady??true})
+  }
+  return result
  }
  private async usages(db:PoolClient,ownerId:string,items:SkillAdoptionItem[],lock=false):Promise<UsageRecord[]>{
   const rows=(await db.query(`select u.*,l.scope,l.template_title,l.relations,l.source_snapshot,i.local_id,i.title,i.version,coalesce(b.title,l.template_title) as team_title

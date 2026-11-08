@@ -58,3 +58,11 @@ test('跨布局应用恢复在正式接口传递完整版本与待配置状态�
  result=f.receipt(f.request);(result as ReturnType<typeof f.receipt>).packageLayout!.plan.applicationVersions!.after[0]!.resource.definition.version='8.0.0'
  await assert.rejects(api.confirm(f.preview),{code:'teloa/invalid-host-response'});assert.ok(storage.read())
 })
+
+test('跨布局技能恢复接口固定实际安装和未就绪状态，丢回包后继续核对原请求',async()=>{
+ const f=restorePackagesFixture(1,true,0,3),storage=journal();let result:unknown=f.preview,lose=false
+ const api=createTeamConfigurationRestoreApi(async()=>{if(lose){lose=false;throw Error('lost response')}return result},f.ownerId,storage,()=>f.request.requestId)
+ assert.deepEqual(await api.preview('SOC',1),f.preview);result=structuredClone(f.preview);(result as typeof f.preview).packageLayout!.skillVersions!.after[0]!.ready=true;await assert.rejects(api.preview('SOC',1),{code:'teloa/invalid-host-response'})
+ lose=true;await assert.rejects(api.confirm(f.preview),/lost response/);assert.ok(storage.read());result=f.receipt(f.request);assert.deepEqual(await api.recover('SOC',1),result);assert.equal(storage.read(),null)
+ result=structuredClone(f.receipt(f.request));(result as ReturnType<typeof f.receipt>).packageLayout!.plan.skillVersions!.after[0]!.version.bundleHash='f'.repeat(64);await assert.rejects(api.confirm(f.preview),{code:'teloa/invalid-host-response'});assert.ok(storage.read())
+})

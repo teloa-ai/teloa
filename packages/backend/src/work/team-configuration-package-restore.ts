@@ -10,6 +10,8 @@ import {teamConfigurationInstanceTables} from './team-configuration-package-inst
 import {recordIndustryLoadRestoration} from './industry-load-restorations.ts'
 import {ApplicationAdoptionSources,writeApplicationAdoptions} from './application-adoption-state.ts'
 import {preparePackageApplications,type PreparedPackageApplications} from './team-configuration-package-applications.ts'
+import {preparePackageSkills,applyPackageSkills,type PreparedPackageSkills} from './team-configuration-package-skills.ts'
+import type {SkillAdoptionService} from '../market/skill-adoptions.ts'
 
 const stale=()=>new WorkError('teloa/version-conflict','包布局或历史来源已变化，请重新核对恢复计划。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','历史包布局与固定加载记录不一致。')
@@ -18,13 +20,13 @@ const holders=[{kind:'role',table:'teloa_industry_role_instances'},{kind:'knowle
 // UUID v5 的 URL 命名空间；现有资源接口可直接接收，重复准备仍得到同一身份。
 const derivedId=(seed:unknown)=>{const bytes=createHash('sha1').update(Buffer.from('6ba7b8119dad11d180b400c04fd430c8','hex')).update('https://teloa.ai/team-restoration/'+JSON.stringify(seed)).digest();bytes[6]=(bytes[6]!&15)|80;bytes[8]=(bytes[8]!&63)|128;const h=bytes.subarray(0,16).toString('hex');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}
 const mappingHash=(items:readonly {localId:string;instanceId:string}[])=>createHash('sha256').update(JSON.stringify(items.map(i=>[i.localId,i.instanceId]).sort(([a],[b])=>a!<b!?-1:a!>b!?1:0))).digest('hex')
-export type PreparedTeamPackageRestoration={plan:TeamPackageRestoration;target:ReturnType<typeof materializeTeamPackageRestoration>;sources:IndustryLoadRecord[];base:TeamConfigurationRevision;applicable:boolean;applications?:PreparedPackageApplications}
+export type PreparedTeamPackageRestoration={plan:TeamPackageRestoration;target:ReturnType<typeof materializeTeamPackageRestoration>;sources:IndustryLoadRecord[];base:TeamConfigurationRevision;applicable:boolean;applications?:PreparedPackageApplications;skills?:PreparedPackageSkills}
 
 /** 历史布局准备：新采用身份与原运行实例分离。资源写口接入前不单独提交布局。 */
 export class TeamPackageRestorationPlanner{
  private readonly proofs=new WeakMap<PreparedTeamPackageRestoration,{db:PoolClient;tx:string;digest:string;comparison:TeamConfigurationComparison}>()
- readonly loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>;readonly market:Pick<MarketContentStore,'getInTransaction'>
- constructor(loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>,market:Pick<MarketContentStore,'getInTransaction'>){this.loads=loads;this.market=market}
+ readonly loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>;readonly market:Pick<MarketContentStore,'getInTransaction'>;readonly skills:SkillAdoptionService|undefined
+ constructor(loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>,market:Pick<MarketContentStore,'getInTransaction'>,skills?:SkillAdoptionService){this.loads=loads;this.market=market;this.skills=skills}
  async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,input:TeamConfigurationComparison,options:{lock?:boolean;outer?:TeamConfigurationChangeSet}={}):Promise<PreparedTeamPackageRestoration|undefined>{
   const comparison=readTeamConfigurationComparison(input),{current,target}=comparison
   if(comparison.ownerId!==actor.ownerId||!actor.scopeIds.includes(comparison.scope))throw new WorkError('teloa/forbidden','只能恢复当前本人的业务包布局。')
@@ -53,12 +55,12 @@ export class TeamPackageRestorationPlanner{
    const bySource=new Map(items.map(i=>[i.sourceItemId,i.itemInstanceId]));return {sourceLoadId:p.loadId,loadId:derivedId([...seed,'load',p.loadId]),mappingHash:mappingHash(p.items.map(i=>({localId:i.localId,instanceId:bySource.get(i.instanceId)!}))),items}
   }),created=restored.flatMap(r=>[r.loadId,...r.items.map(i=>i.itemInstanceId)])
   if((await db.query('select id from teloa_industry_loads where id=any($1::uuid[]) union all select instance_id from teloa_industry_load_items where instance_id=any($1::uuid[]) limit 1',[created])).rowCount)throw stale()
-  const body={removedLoadIds:current.packages.filter(p=>!targetIds.has(p.loadId)).map(p=>p.loadId).sort(),restored},applications=await preparePackageApplications(db,actor.ownerId,comparison,body.removedLoadIds,restored.map(r=>r.sourceLoadId),applicationSources,!!options.lock),plan=readTeamPackageRestoration({...body,...applications?{applicationVersions:applications.preview}:{},stateHash:teamConfigurationHash({comparison:comparison.comparisonHash,records:[...records.values()],facts,body})},current,target.snapshot)
+  const body={removedLoadIds:current.packages.filter(p=>!targetIds.has(p.loadId)).map(p=>p.loadId).sort(),restored},skills=this.skills?await preparePackageSkills(db,actor.ownerId,comparison,body.removedLoadIds,restored.map(r=>r.sourceLoadId),this.skills,!!options.lock):undefined,applications=await preparePackageApplications(db,actor.ownerId,comparison,body.removedLoadIds,restored.map(r=>r.sourceLoadId),applicationSources,!!options.lock),plan=readTeamPackageRestoration({...body,...skills?{skillVersions:skills.preview}:{},...applications?{applicationVersions:applications.preview}:{},stateHash:teamConfigurationHash({comparison:comparison.comparisonHash,records:[...records.values()],facts,body})},current,target.snapshot)
   const baseRow=(await db.query('select version from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 and record_hash=$3',[actor.ownerId,comparison.scope,comparison.currentRevisionHash])).rows[0]
   if(!baseRow)throw stale()
   const base=await new TeamConfigurationRevisionService(this.loads.pool).getInTransaction(db,actor,{scope:comparison.scope,version:baseRow.version})
   if(!same(base.snapshot,current))throw stale()
-  const prepared={plan,target:materializeTeamPackageRestoration(current,target.snapshot,plan),sources:sources.map(p=>records.get(p.loadId)!),base,applicable:!teamPackageRestorationNeedsResourceWrites(current,target.snapshot,plan),...applications?{applications}:{}}
+  const prepared={plan,target:materializeTeamPackageRestoration(current,target.snapshot,plan),sources:sources.map(p=>records.get(p.loadId)!),base,applicable:!teamPackageRestorationNeedsResourceWrites(current,target.snapshot,plan),...applications?{applications}:{},...skills?{skills}:{}}
   if(options.lock)this.proofs.set(prepared,{db,tx:(await db.query('select txid_current()::text id')).rows[0].id,digest:teamConfigurationHash(prepared),comparison})
   return prepared
  }
@@ -88,5 +90,6 @@ export class TeamPackageRestorationPlanner{
    const mapped=new Map(plan.restored.flatMap(r=>r.items.map(i=>[r.sourceLoadId+':'+i.sourceItemId,{loadId:r.loadId,itemInstanceId:i.itemInstanceId}] as const))),changes=prepared.applications.changes.map(c=>({...c,...mapped.get(c.loadId+':'+c.itemInstanceId)}))
    for(let i=0;i<changes.length;i+=100)await writeApplicationAdoptions(db,owner,changes.slice(i,i+100),now)
   }
+  if(prepared.skills)await applyPackageSkills(db,owner,plan,prepared.skills)
  }
 }
