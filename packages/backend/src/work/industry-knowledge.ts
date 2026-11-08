@@ -6,6 +6,7 @@ import type {IndustryLoadService} from './industry-loads.ts'
 import type {ResourceService} from '../capabilities/resources.ts'
 import {industryReferenceId} from '../capabilities/industry-reference-catalog.ts'
 import {replaceEmployeeKnowledgeImportBaselineInTransaction} from '../capabilities/employee-knowledge.ts'
+import {beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 
 export type IndustryKnowledgeInstance={id:string;ownerId:string;loadId:string;itemInstanceId:string;itemLocalId:string;title:string;scope:string;sourceId:string;sourceVersion:string;revision:number;state:'pending'|'active'|'withdrawn'|'failed';resource:WorkResource|null;failure:{code:string;message:string}|null;createdAt:string;updatedAt:string}
 export type IndustryKnowledgePage={items:IndustryKnowledgeInstance[]}
@@ -61,11 +62,41 @@ export class IndustryKnowledgeService{
   if(value.draftId&&!draft)throw corrupt()
   if(draft&&(draft.ownerId!==value.ownerId||draft.requestId!==value.downstreamRequestId||draft.id!==value.draftId&&value.draftId!==null||digest({title:draft.title,sourceId:draft.sourceId,sourceVersion:draft.sourceVersion,scopeIds:draft.scopeIds})!==value.digest||draft.status==='draft'&&draft.version!==1||draft.status==='applied'&&(draft.version!==2||!draft.resourceId)||value.resourceId!==null&&draft.resourceId!==value.resourceId))throw corrupt()
   const resourceId=value.resourceId??draft?.resourceId
-  if(resourceId){const resource=await this.resources.getResource(ownerActor,{resourceId});if(resource.ownerId!==value.ownerId||resource.title!==value.title||resource.sourceId!==value.sourceId||resource.sourceVersion!==value.sourceVersion||JSON.stringify(resource.scopeIds)!==JSON.stringify([value.scope]))throw corrupt();const client=await this.pool.connect();try{await client.query('begin');await this.advanceBaseline(client,value,resource);await client.query('commit')}catch(error){await client.query('rollback');throw error}finally{client.release()}return {...this.base(value),state:resource.status,resource,failure:null}}
+  if(resourceId){
+   const resource=await this.resources.getResource(ownerActor,{resourceId})
+   if(resource.ownerId!==value.ownerId||resource.title!==value.title||resource.sourceId!==value.sourceId||resource.sourceVersion!==value.sourceVersion||JSON.stringify(resource.scopeIds)!==JSON.stringify([value.scope]))throw corrupt()
+   if(await this.needsBaselineAdvance(value,resource)){
+    const client=await this.pool.connect()
+    try{
+     await client.query('begin')
+     const configurationChange=await this.beginConfigurationChange(client,value)
+     await this.advanceBaseline(client,value,resource,false,configurationChange)
+     await finishTeamConfigurationChange(client,configurationChange,{kind:'knowledge-adoption',requestId:value.downstreamRequestId},this.identity.now())
+     await client.query('commit')
+    }catch(error){await client.query('rollback');throw error}finally{client.release()}
+   }
+   return {...this.base(value),state:resource.status,resource,failure:null}
+  }
   if(value.phase==='failed')return {...this.base(value),state:'failed',resource:null,failure:{code:value.failureCode!,message:value.failureMessage!}}
   return {...this.base(value),state:'pending',resource:null,failure:null}
  }
- private async advanceBaseline(client:PoolClient,value:Stored,resource:WorkResource,requireActive=false):Promise<void>{
+ /** 普通复读不获取团队写锁、不收集整份组合；确有待接入基线时才进入恢复事务。 */
+ private async needsBaselineAdvance(value:Stored,resource:WorkResource):Promise<boolean>{
+  if(resource.status!=='active'||!(await this.pool.query("select to_regclass('teloa_employee_knowledge_import_transitions') present")).rows[0]?.present)return false
+  return (await this.pool.query(`select exists(
+   select 1 from teloa_employee_knowledge_import_transitions t
+   join teloa_industry_loads l on l.owner_id=t.owner_id and l.id=t.load_id and l.status='active'
+   left join teloa_employee_knowledge_baselines b on b.owner_id=t.owner_id and b.role_id=t.role_id and b.origin_resource_id=t.origin_resource_id
+   where t.owner_id=$1 and t.load_id=$2 and t.state in ('pending','completed')
+    and (t.state='pending' or b.current_resource_id is distinct from $3::uuid)
+    and (exists(select 1 from teloa_industry_load_items i
+     join teloa_industry_knowledge_instances k on k.owner_id=l.owner_id and k.item_instance_id=coalesce(i.carried_from,i.instance_id)
+     left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id and d.status='applied'
+     where i.load_id=coalesce(l.supersedes,l.reloads) and i.local_id=$4 and i.kind='knowledge' and coalesce(k.resource_id,d.resource_id)=t.previous_resource_id)
+    or exists(select 1 from teloa_employee_knowledge_retirements removed where removed.owner_id=t.owner_id and removed.role_id=t.role_id and removed.local_id=$4 and removed.removed_resource_id=t.previous_resource_id and removed.load_id in (l.id,coalesce(l.supersedes,l.reloads))))
+  ) needed`,[value.ownerId,value.loadId,resource.id,value.itemLocalId])).rows[0].needed
+ }
+ private async advanceBaseline(client:PoolClient,value:Stored,resource:WorkResource,requireActive=false,configurationChange?:TeamConfigurationChangeSet):Promise<void>{
   if(resource.status!=='active')return
   const load=(await client.query('select supersedes,reloads,status from teloa_industry_loads where owner_id=$1 and id=$2 for share',[value.ownerId,value.loadId])).rows[0]
   if(load?.status!=='active'){if(requireActive)throw new WorkError('teloa/conflict','行业包已卸载或被替代，不能继续接入新版知识。');return}
@@ -75,8 +106,14 @@ export class IndustryKnowledgeService{
   if((await client.query("select to_regclass('teloa_employee_knowledge_retirements') as present")).rows[0]?.present!=null)origins.push(...(await client.query('select distinct removed_resource_id as resource_id from teloa_employee_knowledge_retirements where owner_id=$1 and load_id=any($2::uuid[]) and local_id=$3',[value.ownerId,[previous,value.loadId],value.itemLocalId])).rows)
   for(const origin of origins){
    const roleIds=(await client.query("select distinct role_id from teloa_employee_knowledge_import_transitions where owner_id=$1 and load_id=$2 and previous_resource_id=$3 and state in ('pending','completed') order by role_id",[value.ownerId,value.loadId,origin.resource_id])).rows.map(row=>String(row.role_id))
-   await replaceEmployeeKnowledgeImportBaselineInTransaction(client,value.ownerId,{previousResourceId:origin.resource_id,resourceId:resource.id,roleIds,now:this.identity.now()},async(db,id)=>(await this.resources.readFixedInTransaction(db,actor(value.ownerId,value.scope),id)).text)
+   await replaceEmployeeKnowledgeImportBaselineInTransaction(client,value.ownerId,{previousResourceId:origin.resource_id,resourceId:resource.id,roleIds,now:this.identity.now()},async(db,id)=>(await this.resources.readFixedInTransaction(db,actor(value.ownerId,value.scope),id)).text,configurationChange)
   }
+ }
+ /** 新资料发布前取得实际受影响员工的业务锁，不能在草案／资料行锁之后补取。 */
+ private async beginConfigurationChange(client:PoolClient,value:Stored):Promise<TeamConfigurationChangeSet>{
+  const present=(await client.query("select to_regclass('teloa_employee_knowledge_import_transitions') present")).rows[0]?.present
+  const roles=present?(await client.query("select distinct role_id from teloa_employee_knowledge_import_transitions where owner_id=$1 and load_id=$2 and state in ('pending','completed')",[value.ownerId,value.loadId])).rows.map(row=>String(row.role_id)):[]
+  return beginTeamConfigurationChange(client,value.ownerId,[value.scope,...await teamConfigurationEmployeeScopes(client,value.ownerId,roles)])
  }
  private base(value:Stored){return {id:value.id,ownerId:value.ownerId,loadId:value.loadId,itemInstanceId:value.itemInstanceId,itemLocalId:value.itemLocalId,title:value.title,scope:value.scope,sourceId:value.sourceId,sourceVersion:value.sourceVersion,revision:value.revision,createdAt:value.createdAt,updatedAt:value.updatedAt}}
  private async update(value:Stored,fields:{phase:Stored['phase'];draft?:ResourceDraft;resourceId?:string;failure?:{code:string;message:string}}):Promise<Stored>{
@@ -96,7 +133,13 @@ export class IndustryKnowledgeService{
    value=await this.update(value,{phase:'applying',draft})
    let resource:WorkResource
    if(draft.status==='applied')resource=await this.resources.getResource(ownerActor,{resourceId:draft.resourceId!})
-   else resource=await this.resources.apply(ownerActor,{draftId:draft.id,expectedVersion:draft.version},(client,resource)=>this.advanceBaseline(client,value,resource,true))
+   else{
+    let configurationChange:TeamConfigurationChangeSet=[]
+    resource=await this.resources.apply(ownerActor,{draftId:draft.id,expectedVersion:draft.version},async(client,resource)=>{
+     await this.advanceBaseline(client,value,resource,true,configurationChange)
+     await finishTeamConfigurationChange(client,configurationChange,{kind:'knowledge-adoption',requestId:value.downstreamRequestId},this.identity.now())
+    },async client=>{configurationChange=await this.beginConfigurationChange(client,value)})
+   }
    value=await this.update(value,{phase:'applying',draft,resourceId:resource.id})
    return this.project(value)
   }catch(error){

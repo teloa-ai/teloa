@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {WorkError,industryUpdateCanonical,readTeamConfigurationComposition,type TeamConfigurationComposition} from '@teloa/contract'
 import {readIndustrySkillUsageInstallation,readStoredSkillInstallation} from '../market/skill-installations.ts'
+import {teamConfigurationKnowledgeSql,teamConfigurationKnowledgeProjection,readTeamConfigurationKnowledgeProjection} from './team-configuration-knowledge.ts'
 
 export const teamConfigurationHash=(value:unknown)=>createHash('sha256').update(industryUpdateCanonical(value)).digest('hex')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队资源组合与实际采用记录不一致。')
@@ -11,8 +12,11 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
  const tables=(await db.query(`select to_regclass('teloa_industry_loads') is not null packages,
   to_regclass('teloa_skill_install_usages') is not null skills,
   to_regclass('teloa_business_configuration_heads') is not null configuration,
-  to_regclass('teloa_roles') is not null employees`)).rows[0]
- const row=(await db.query(`select
+  to_regclass('teloa_roles') is not null employees,
+  to_regclass('teloa_employee_knowledge_bindings') is not null knowledge,
+  to_regclass('teloa_industry_knowledge_instances') is not null package_knowledge`)).rows[0]
+ const knowledge=tables.knowledge&&tables.employees
+ const row=(await db.query(`${knowledge?teamConfigurationKnowledgeSql(tables.packages&&tables.package_knowledge):''}select
   ${tables.packages?`coalesce((select jsonb_agg(jsonb_build_object(
    'loadId',l.id,'contentId',l.content_id,'contentHash',l.content_hash,'templateId',l.template_id,'templateVersion',l.template_version,'mappingHash',l.mapping_hash,
    'items',coalesce((select jsonb_agg(jsonb_build_object('localId',i.local_id,'instanceId',i.instance_id,'kind',i.kind,'version',i.version,'required',i.required,'skipped',i.status='skipped','carriedFrom',i.carried_from)) from teloa_industry_load_items i where i.load_id=l.id),'[]'::jsonb),
@@ -24,7 +28,8 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
   ${tables.configuration?`(select jsonb_build_object('version',h.version,'hash',v.hash,'manifest',v.manifest) from teloa_business_configuration_heads h
    left join teloa_business_configuration_versions v using(owner_id,scope_id,version) where h.owner_id=$1 and h.scope_id=$2)`:`null::jsonb`} configuration,
   ${tables.employees?`coalesce((select jsonb_agg(jsonb_build_object('roleId',r.id,'definition',r.definition)) from teloa_roles r
-   where r.owner_id=$1 and r.definition->>'kind'='employee' and r.definition->'scopes' ? $2),'[]'::jsonb)`:`'[]'::jsonb`} employees
+   where r.owner_id=$1 and r.definition->>'kind'='employee' and r.definition->'scopes' ? $2),'[]'::jsonb)`:`'[]'::jsonb`} employees,
+  ${knowledge?teamConfigurationKnowledgeProjection:'null::jsonb'} knowledge
    where $1::text is not null and $2::text is not null`,[owner,scope])).rows[0]
  try{
   const skills=row.skills.map((entry:Record<string,any>)=>{
@@ -37,6 +42,6 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
   })
   const configuration=row.configuration
   if(configuration&&(configuration.manifest?.scope!==scope||teamConfigurationHash(configuration.manifest)!==configuration.hash))throw corrupt()
-  return readTeamConfigurationComposition({...(tables.employees?{format:'teloa.team-configuration/v2',employees:row.employees}:{format:'teloa.team-configuration/v1'}),packages:row.packages,skills,businessConfiguration:configuration?{version:configuration.version,hash:configuration.hash}:null})
+  return readTeamConfigurationComposition({...(knowledge?{format:'teloa.team-configuration/v3',employees:row.employees,knowledge:readTeamConfigurationKnowledgeProjection(row.knowledge,owner)}:tables.employees?{format:'teloa.team-configuration/v2',employees:row.employees}:{format:'teloa.team-configuration/v1'}),packages:row.packages,skills,businessConfiguration:configuration?{version:configuration.version,hash:configuration.hash}:null})
  }catch{throw corrupt()}
 }

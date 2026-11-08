@@ -209,9 +209,10 @@ export class ResourceService {
       return draftRow(row)
     })
   }
-  async apply(actor:ResourceActor,input:unknown,within?:(client:PoolClient,resource:WorkResource)=>Promise<void>):Promise<WorkResource>{
+  async apply(actor:ResourceActor,input:unknown,within?:(client:PoolClient,resource:WorkResource)=>Promise<void>,before?:(client:PoolClient)=>Promise<void>):Promise<WorkResource>{
     const data=object(input,['draftId','expectedVersion']),{id,version}=expected(data,'draftId');authorizeResourceActor(actor,actor.ownerId,[],true)
     return this.tx(async client=>{
+      await before?.(client)
       const {draft,appliedVersion}=await this.draft(client,actor,id)
       if(draft.status==='applied'){
         if(appliedVersion!==version)throw new WorkError('teloa/version-conflict','提交版本与已应用的草案不一致。')

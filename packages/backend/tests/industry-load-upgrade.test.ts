@@ -28,6 +28,7 @@ import {createEmployeeKnowledgeHandler} from '../../harness-dsh/src/employee-kno
 import {createEmployeeKnowledgeApi} from '../../client/ui-workbench/src/client/employee-knowledge-api.ts'
 import {resolveRuntimeEmployeeKnowledge} from '../src/capabilities/employee-knowledge.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
+import type {TeamConfigurationRevision} from '@teloa/contract'
 
 let container:StartedPostgreSqlContainer,pool:PoolType
 before(async()=>{
@@ -104,8 +105,81 @@ async function knowledgeUpgradeFixture(t:TestContext){
  const roles=new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),industryKnowledge,roleService),created=await roles.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'analyst')});assert.ok(created.role)
  const {id:_id,ownerId:_owner,version:_version,state:_state,createdAt:_createdAt,updatedAt:_updatedAt,...fields}=created.role
  const revise=async(roleId:string,resourceId:string,markdown:string)=>{const previous=await employees.read(actor,{roleId,resourceId});return employees.revise(actor,{roleId,resourceId,requestId:randomUUID(),expectedBodyVersion:previous.bodyVersion,expectedContentHash:previous.contentHash,markdown})}
- return {...f,actor,resources,industryKnowledge,employees,roleService,original:original.resource,role:created.role,fields:{...fields,responsibility:fields.responsibility??testRoleResponsibility},revise}
+ return {...f,actor,catalog,resources,industryKnowledge,employees,roleService,original:original.resource,role:created.role,fields:{...fields,responsibility:fields.responsibility??testRoleResponsibility},revise}
 }
+
+function selectedKnowledge(revision:TeamConfigurationRevision){
+ assert.equal(revision.snapshot.format,'teloa.team-configuration/v3')
+ if(revision.snapshot.format!=='teloa.team-configuration/v3')throw Error('missing knowledge composition')
+ return revision.snapshot.knowledge
+}
+test('团队修订沿用keep的真实包资料和员工副本，实例回包缺失仍固定原来源',{timeout:60_000},async t=>{
+ const f=await knowledgeUpgradeFixture(t),history=new TeamConfigurationRevisionService(pool),current=()=>history.current(f.actor,{scope:f.load.scope})
+ const local=await f.revise(f.role.id,f.original.id,'# 保留的员工副本'),before=(await current()).revision!
+ await pool.query("update teloa_industry_knowledge_instances set resource_id=null,phase='needs-recovery' where owner_id=$1 and item_instance_id=$2",[f.owner,instanceOf(f.load,'guide')])
+ assert.equal((await current()).matchesCurrent,true,'资源应用成功回包丢失不改变实际采用')
+ const request=command(f,{choices:choices({resources:{guide:'keep',legacy:'skip',extra:'candidate'}})}),upgraded=await f.loads.upgrade(f.owner,request),after=(await current()).revision!
+ assert.equal(after.version,before.version+1);assert.equal(after.change.kind,'package-upgrade')
+ const knowledge=selectedKnowledge(after)
+ assert.deepEqual(knowledge.packages,[{loadId:upgraded.successor.id,itemInstanceId:instanceOf(upgraded.successor,'guide'),resourceId:f.original.id}])
+ assert.equal(knowledge.employees[0]?.resourceId,local.document.resource.id);assert.equal(knowledge.employees[0]?.copy?.version,2)
+ assert.deepEqual(await history.get(f.actor,{scope:f.load.scope,version:before.version}),before)
+ await f.loads.upgrade(f.owner,request);assert.deepEqual((await current()).revision,after)
+})
+test('团队修订将候选包布局、等待接入和真实基线分开；接入记账失败整体回滚，恢复原历史生成新副本',{timeout:60_000},async t=>{
+ const f=await knowledgeUpgradeFixture(t),history=new TeamConfigurationRevisionService(pool),current=()=>history.current(f.actor,{scope:f.load.scope}),target={roleId:f.role.id,resourceId:f.original.id}
+ const local=await f.revise(f.role.id,f.original.id,'# 升级前的员工规则'),before=(await current()).revision!
+ const preview=await f.loads.previewKnowledgeReset(f.owner,{loadId:f.load.id,expectedMappingHash:f.load.mappingHash,candidateContentId:f.candidate.id,candidateContentHash:f.candidate.hash,choices:choices()})
+ const upgraded=await f.loads.upgrade(f.owner,command(f,{knowledgeResetDigest:preview.digest})),waiting=(await current()).revision!
+ assert.equal(waiting.version,before.version+1);assert.equal(waiting.change.kind,'package-upgrade')
+ assert.deepEqual(selectedKnowledge(waiting).packages,[]);assert.equal(selectedKnowledge(waiting).employees[0]?.resourceId,f.original.id);assert.equal(selectedKnowledge(waiting).employees[0]?.copy,null)
+ const commandInput={requestId:randomUUID(),loadId:upgraded.successor.id,itemInstanceId:instanceOf(upgraded.successor,'guide')},count=(await pool.query('select count(*)::int n from teloa_resources where owner_id=$1',[f.owner])).rows[0].n
+ await pool.query(`create sequence knowledge_adoption_failure_reached;
+  create function reject_knowledge_adoption() returns trigger language plpgsql as $$ begin if new.owner_id='${f.owner}' and new.change->>'kind'='knowledge-adoption' then perform nextval('knowledge_adoption_failure_reached'); raise exception 'injected knowledge adoption failure'; end if; return new; end $$;
+  create trigger reject_knowledge_adoption before insert on teloa_team_configuration_revisions for each row execute function reject_knowledge_adoption()`)
+ try{
+  assert.equal((await f.industryKnowledge.instantiate(f.owner,commandInput)).state,'pending')
+  assert.equal((await pool.query('select is_called from knowledge_adoption_failure_reached')).rows[0].is_called,true)
+ }finally{await pool.query('drop trigger reject_knowledge_adoption on teloa_team_configuration_revisions; drop function reject_knowledge_adoption(); drop sequence knowledge_adoption_failure_reached')}
+ assert.equal((await pool.query('select count(*)::int n from teloa_resources where owner_id=$1',[f.owner])).rows[0].n,count)
+ assert.deepEqual((await current()).revision,waiting)
+ assert.equal((await pool.query('select count(*)::int n from teloa_employee_knowledge_baselines where owner_id=$1',[f.owner])).rows[0].n,0)
+ const prepared=await f.industryKnowledge.instantiate(f.owner,commandInput);assert.ok(prepared.resource)
+ const adopted=(await current()).revision!;assert.equal(adopted.version,waiting.version+1);assert.equal(adopted.change.kind,'knowledge-adoption');assert.equal((await current()).matchesCurrent,true)
+ const layer=selectedKnowledge(adopted);assert.equal(layer.employees[0]?.baselineResourceId,prepared.resource.id);assert.equal(layer.employees[0]?.resourceId,prepared.resource.id);assert.equal(layer.packages[0]?.resourceId,prepared.resource.id)
+ const savedCopy=selectedKnowledge(before).employees[0]!.copy!
+ const archived=await f.employees.readArchive(f.actor,{...target,archiveKind:'employee-copy',archiveId:savedCopy.knowledgeId,version:savedCopy.version})
+ assert.equal(archived.document.markdown,local.document.markdown);assert.equal(archived.document.contentHash,selectedKnowledge(before).resources.find(row=>row.resourceId===local.document.resource.id)?.spec.sourceVersion)
+ const active=await f.employees.read(f.actor,target),restored=await f.employees.restore(f.actor,{...target,requestId:randomUUID(),expectedBodyVersion:active.bodyVersion,expectedContentHash:active.contentHash,archiveKind:'employee-copy',archiveId:savedCopy.knowledgeId,restoreVersion:savedCopy.version})
+ const latest=(await current()).revision!;assert.equal(latest.version,adopted.version+1);assert.equal(latest.change.kind,'knowledge-restore');assert.notEqual(restored.document.knowledgeId,savedCopy.knowledgeId)
+ assert.equal(selectedKnowledge(latest).employees[0]?.baselineResourceId,prepared.resource.id);assert.deepEqual(await history.get(f.actor,{scope:f.load.scope,version:before.version}),before)
+ await f.industryKnowledge.instantiate(f.owner,commandInput);assert.deepEqual((await current()).revision,latest)
+})
+test('已接入资料的get和list不再收集团队组合或获取配置写锁',{timeout:60_000},async t=>{
+ const f=await knowledgeUpgradeFixture(t),history=new TeamConfigurationRevisionService(pool),before=await history.current(f.actor,{scope:f.load.scope})
+ const queries:string[]=[],query=pool.query.bind(pool)
+ const traced={query:(...args:any[])=>{queries.push(typeof args[0]==='string'?args[0]:args[0].text);return (query as any)(...args)},connect:async()=>{throw Error('普通读取不能新建团队写事务')}} as unknown as PoolType
+ const service=new IndustryKnowledgeService(traced,identity,f.loads,f.catalog,f.resources)
+ // get/list只需要既有实例和正式资源，固定来源检查走loads；不需要访问新来源目录。
+ const instance=(await pool.query('select id from teloa_industry_knowledge_instances where owner_id=$1',[f.owner])).rows[0]
+ await service.get(f.owner,{instanceId:instance.id});await service.list(f.owner,{})
+ assert.ok(!queries.some(sql=>sql.includes('team_knowledge_employee_references')||sql.includes('pg_advisory_xact_lock')))
+ assert.deepEqual(await history.current(f.actor,{scope:f.load.scope}),before)
+})
+test('重新导入不能在持有本域锁后归档其他业务员工的副本，失败保留当前采用和历史',{timeout:60_000},async t=>{
+ const f=await knowledgeUpgradeFixture(t),history=new TeamConfigurationRevisionService(pool),actor={...f.actor,scopeIds:[...f.actor.scopeIds,'AppSec']}
+ const independent=await f.roleService.create(f.owner,{requestId:randomUUID(),fields:{...f.fields,name:'独立资料使用者',scopes:['AppSec']}})
+ const local=await f.employees.revise(actor,{requestId:randomUUID(),roleId:independent.id,resourceId:f.original.id,expectedBodyVersion:1,expectedContentHash:f.original.sourceVersion,markdown:'# 另一个业务的修改'})
+ const unloaded=await f.loads.unload(f.owner,{requestId:randomUUID(),loadId:f.load.id,expectedMappingHash:f.load.mappingHash})
+ const preview=await f.loads.previewKnowledgeReset(f.owner,{loadId:f.load.id,expectedMappingHash:f.load.mappingHash})
+ assert.ok(preview.documents.some(item=>item.roleId===independent.id))
+ const before=await Promise.all([f.load.scope,'AppSec'].map(scope=>history.current(actor,{scope}))),loads=(await pool.query('select count(*)::int n from teloa_industry_loads where owner_id=$1',[f.owner])).rows[0].n
+ await assert.rejects(f.loads.create(f.owner,{requestId:randomUUID(),contentId:f.load.contentId,contentHash:f.load.contentHash,target:{kind:'existing',spaceId:unloaded.space.id,expectedVersion:unloaded.space.version},knowledgeResetDigest:preview.digest}),{code:'teloa/version-conflict'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_industry_loads where owner_id=$1',[f.owner])).rows[0].n,loads)
+ assert.equal((await pool.query('select count(*)::int n from teloa_employee_knowledge_archives where owner_id=$1',[f.owner])).rows[0].n,0)
+ assert.deepEqual(await Promise.all([f.load.scope,'AppSec'].map(scope=>history.current(actor,{scope}))),before)
+ assert.equal((await f.employees.read(actor,{roleId:independent.id,resourceId:f.original.id})).contentHash,local.document.contentHash)
+})
 
 test('知识显式keep连续升级保留真实原采用、COW及历史，应用响应丢失与请求重放不替换正文',{timeout:60_000},async t=>{
  const f=await knowledgeUpgradeFixture(t),target={roleId:f.role.id,resourceId:f.original.id}

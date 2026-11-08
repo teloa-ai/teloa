@@ -266,11 +266,11 @@ export class MarkdownKnowledgeService{
  }
  async createPaste(actor:ResourceActor,input:unknown):Promise<PasteKnowledge>{return (await this.createPasteWithTransaction(actor,input,async()=>undefined)).knowledge}
  /** 受管员工副本：原正文作为 v1、校正正文作为 v2，与绑定和投影在同一事务提交。 */
- async forkWithTransaction<T>(actor:ResourceActor,input:{requestId:string;title:string;category:KnowledgeCategory;topics:string[];scopeIds:string[];initialMarkdown:string;markdown:string},within:(client:PoolClient,value:PasteKnowledge)=>Promise<T>):Promise<{knowledge:PasteKnowledge;value:T}>{
+ async forkWithTransaction<T>(actor:ResourceActor,input:{requestId:string;title:string;category:KnowledgeCategory;topics:string[];scopeIds:string[];initialMarkdown:string;markdown:string},within:(client:PoolClient,value:PasteKnowledge)=>Promise<T>,before?:(client:PoolClient)=>Promise<void>):Promise<{knowledge:PasteKnowledge;value:T}>{
   const {initialMarkdown,markdown,...fields}=input
-  return this.createPasteWithTransaction(actor,{...fields,markdown:initialMarkdown},within,normalizePasteMarkdown(markdown))
+  return this.createPasteWithTransaction(actor,{...fields,markdown:initialMarkdown},within,normalizePasteMarkdown(markdown),before)
  }
- async createPasteWithTransaction<T>(actor:ResourceActor,input:unknown,within:(client:PoolClient,value:PasteKnowledge,replayed:boolean)=>Promise<T>,forkMarkdown?:string):Promise<{knowledge:PasteKnowledge;value:T}>{
+ async createPasteWithTransaction<T>(actor:ResourceActor,input:unknown,within:(client:PoolClient,value:PasteKnowledge,replayed:boolean)=>Promise<T>,forkMarkdown?:string,before?:(client:PoolClient)=>Promise<void>):Promise<{knowledge:PasteKnowledge;value:T}>{
   const row=exact(input,['requestId','title','category','topics','scopeIds','markdown','parentId','expectedDirectoryRevision','position'])
   if(!resourceId(row.requestId)||typeof row.title!=='string'||!row.title.trim()||row.title.length>200||!knowledgeCategories.includes(row.category as KnowledgeCategory)||!resourceScopes(row.scopeIds))throw bad()
   const hasDirectory=row.parentId!==undefined||row.expectedDirectoryRevision!==undefined||row.position!==undefined
@@ -282,6 +282,7 @@ export class MarkdownKnowledgeService{
   let published:Published|undefined,forkPublished:Published|undefined,commitStarted=false
   try{
    await client.query('begin')
+   await before?.(client)
    await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['paste-knowledge',actor.ownerId,row.requestId])])
    const existing=await this.byRequest(client,actor.ownerId,row.requestId)
    if(existing){

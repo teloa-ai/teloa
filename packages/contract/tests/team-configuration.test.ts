@@ -50,3 +50,39 @@ test('v2固定员工定义并隔离业务；授权、运行版本与状态不能
  const {employees:_,...missing}=value;assert.throws(()=>readTeamConfigurationComposition(missing))
  assert.throws(()=>readTeamConfigurationComposition({...value,format:'teloa.team-configuration/v1'}))
 })
+const knowledgeComposition=()=>{
+ const base=composition();base.packages[0]!.items.push({localId:'guide',instanceId:id(30),kind:'knowledge',version:'1.0.0',required:true,skipped:false,carriedFrom:null})
+ const spec={title:'指南',sourceId:'package-guide',sourceVersion:'e'.repeat(64),scopeIds:['SOC']}
+ return {...base,format:'teloa.team-configuration/v3' as const,employees:[{roleId:id(20),definition:{name:'分析员',kind:'employee' as const,scopes:['SOC'],duty:'核对',dataScope:'资料',executionScope:'只读',skills:[],knowledge:[id(15)]}}],knowledge:{
+  resources:[{resourceId:id(15),spec},{resourceId:id(16),spec:{...spec,sourceId:'knowledge_'+id(17),sourceVersion:'f'.repeat(64)}}],
+  packages:[{loadId:id(1),itemInstanceId:id(30),resourceId:id(15)}],
+  employees:[{roleId:id(20),originResourceId:id(15),baselineResourceId:id(15),resourceId:id(16),copy:{knowledgeId:id(17),version:2,bytes:100},removed:false}],
+ }}
+}
+test('v3固定知识来源、基线和副本版本，排序不依赖输入顺序，摘要明确标识新覆盖层',()=>{
+ const value=knowledgeComposition(),expected=readTeamConfigurationComposition(value);value.knowledge.resources.reverse()
+ assert.deepEqual(readTeamConfigurationComposition(value),expected)
+ const revision=readTeamConfigurationRevision({ownerId:'owner',scope:'SOC',version:1,parentHash:null,snapshot:value,snapshotHash:'a'.repeat(64),change:{kind:'knowledge-edit',requestId:id(40)},hash:'b'.repeat(64),createdAt:'2026-11-08T00:00:00.000Z'})
+ const summary=teamConfigurationSummary(revision);assert.equal(summary.knowledgeAdoptions,2);assert.equal(summary.employees,1);assert.equal(summary.coverage.at(-1),'knowledge-adoptions')
+ assert.deepEqual(readTeamConfigurationHistory({items:[summary],nextBefore:null}).items,[summary])
+ const {knowledgeAdoptions:_,...missing}=summary;assert.throws(()=>readTeamConfigurationHistory({items:[missing],nextBefore:null}))
+ for(const kind of ['knowledge-adoption','knowledge-edit','knowledge-restore'])assert.deepEqual(readTeamConfigurationChange({kind,requestId:id(40)}),{kind,requestId:id(40)})
+ const legacy=knowledgeComposition();legacy.employees[0]!.definition.knowledge.push('早期文字声明')
+ const saved=readTeamConfigurationComposition(legacy);assert.equal(saved.format,'teloa.team-configuration/v3');if(saved.format==='teloa.team-configuration/v3'){assert.ok(saved.employees[0]!.definition.knowledge.includes('早期文字声明'));assert.equal(saved.knowledge.employees.length,1)}
+})
+test('知识组合必须闭合到实际包项和员工定义，拒绝缺失引用、假副本和夹带当前权限',()=>{
+ for(const change of [
+  (v:ReturnType<typeof knowledgeComposition>)=>v.knowledge.resources.pop(),
+  (v:ReturnType<typeof knowledgeComposition>)=>v.knowledge.resources.push({resourceId:id(99),spec:v.knowledge.resources[0]!.spec}),
+  (v:ReturnType<typeof knowledgeComposition>)=>v.knowledge.employees.splice(0),
+  (v:ReturnType<typeof knowledgeComposition>)=>v.knowledge.employees[0]!.roleId=id(99),
+  (v:ReturnType<typeof knowledgeComposition>)=>v.knowledge.employees[0]!.originResourceId=id(16),
+  (v:ReturnType<typeof knowledgeComposition>)=>v.knowledge.employees[0]!.copy.knowledgeId=id(99),
+  (v:ReturnType<typeof knowledgeComposition>)=>v.knowledge.employees[0]!.copy.version=0,
+  (v:ReturnType<typeof knowledgeComposition>)=>v.knowledge.packages[0]!.itemInstanceId=id(3),
+  (v:ReturnType<typeof knowledgeComposition>)=>v.knowledge.packages.push(v.knowledge.packages[0]!),
+  (v:ReturnType<typeof knowledgeComposition>)=>Object.assign(v.knowledge.resources[0]!,{status:'active'}),
+  (v:ReturnType<typeof knowledgeComposition>)=>Object.assign(v.knowledge.employees[0]!,{authorized:true}),
+ ]){const value=knowledgeComposition();change(value);assert.throws(()=>readTeamConfigurationComposition(value))}
+ const value=knowledgeComposition();assert.throws(()=>readTeamConfigurationComposition({...value,knowledge:{...value.knowledge,employees:[{...value.knowledge.employees[0],copy:null}]}}))
+})

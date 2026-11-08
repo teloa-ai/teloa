@@ -2,20 +2,23 @@ import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 import {roleDefinition,type RoleDefinition} from './roles.ts'
+import {readTeamConfigurationKnowledge,type TeamConfigurationKnowledge} from './team-configuration-knowledge.ts'
+export type {TeamConfigurationKnowledge} from './team-configuration-knowledge.ts'
 
-/** 覆盖范围属于每次历史快照，不能用新版能力追认旧记录。知识副本及连接等仍待接入。 */
+/** 覆盖范围属于每次历史快照，不能用新版能力追认旧记录。连接及其他运行实例仍待接入。 */
 export const teamConfigurationCoverageV1=['package-layout','skill-adoptions','business-configuration'] as const
-export const teamConfigurationCoverage=[...teamConfigurationCoverageV1,'employee-definitions'] as const
+export const teamConfigurationCoverageV2=[...teamConfigurationCoverageV1,'employee-definitions'] as const
+export const teamConfigurationCoverage=[...teamConfigurationCoverageV2,'knowledge-adoptions'] as const
 export const teamConfigurationResourceKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type TeamConfigurationResourceKind=typeof teamConfigurationResourceKinds[number]
 export type TeamConfigurationPackage={loadId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;mappingHash:string;items:{localId:string;instanceId:string;kind:TeamConfigurationResourceKind;version:string;required:boolean;skipped:boolean;carriedFrom:string|null}[];relations:{kind:string;from:string;to:string}[];entrypoints:string[]}
 export type TeamConfigurationEmployee={roleId:string;definition:RoleDefinition}
 type CompositionFields={packages:TeamConfigurationPackage[];skills:{loadId:string;itemInstanceId:string;installationId:string;revision:string;bundleHash:string}[];businessConfiguration:{version:number;hash:string}|null}
-export type TeamConfigurationComposition=CompositionFields&({format:'teloa.team-configuration/v1'}|{format:'teloa.team-configuration/v2';employees:TeamConfigurationEmployee[]})
-export const teamConfigurationChangeKinds=['observed','package-load','package-upgrade','package-unload','skill-install','skill-adoption','skill-selection','business-configuration','employee-create','employee-edit','employee-profile','business-setup'] as const
+export type TeamConfigurationComposition=CompositionFields&({format:'teloa.team-configuration/v1'}|{format:'teloa.team-configuration/v2';employees:TeamConfigurationEmployee[]}|{format:'teloa.team-configuration/v3';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge})
+export const teamConfigurationChangeKinds=['observed','package-load','package-upgrade','package-unload','skill-install','skill-adoption','skill-selection','business-configuration','employee-create','employee-edit','employee-profile','business-setup','knowledge-adoption','knowledge-edit','knowledge-restore'] as const
 export type TeamConfigurationChange={kind:typeof teamConfigurationChangeKinds[number];requestId:string|null}
 export type TeamConfigurationRevision={ownerId:string;scope:string;version:number;parentHash:string|null;snapshot:TeamConfigurationComposition;snapshotHash:string;change:TeamConfigurationChange;hash:string;createdAt:string}
-export type TeamConfigurationSummary=Omit<TeamConfigurationRevision,'snapshot'>&{packages:number;skills:number;businessConfigurationVersion:number|null}&({coverage:typeof teamConfigurationCoverageV1;employees?:never}|{coverage:typeof teamConfigurationCoverage;employees:number})
+export type TeamConfigurationSummary=Omit<TeamConfigurationRevision,'snapshot'>&{packages:number;skills:number;businessConfigurationVersion:number|null}&({coverage:typeof teamConfigurationCoverageV1;employees?:never;knowledgeAdoptions?:never}|{coverage:typeof teamConfigurationCoverageV2;employees:number;knowledgeAdoptions?:never}|{coverage:typeof teamConfigurationCoverage;employees:number;knowledgeAdoptions:number})
 export type TeamConfigurationHistory={items:TeamConfigurationSummary[];nextBefore:number|null}
 
 const bad=()=>new WorkError('teloa/invalid-input','团队资源组合记录不完整。')
@@ -30,8 +33,8 @@ const skillKey=(item:{loadId:string;itemInstanceId:string})=>item.loadId+':'+ite
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0
 
 export function readTeamConfigurationComposition(value:unknown):TeamConfigurationComposition{
- const v2=isRecord(value)&&value.format==='teloa.team-configuration/v2'
- const row=exact(value,['format','packages','skills','businessConfiguration',...(v2?['employees']:[])]);if(!v2&&row.format!=='teloa.team-configuration/v1')throw bad()
+ const v3=isRecord(value)&&value.format==='teloa.team-configuration/v3',v2=v3||isRecord(value)&&value.format==='teloa.team-configuration/v2'
+ const row=exact(value,['format','packages','skills','businessConfiguration',...(v2?['employees']:[]),...(v3?['knowledge']:[])]);if(!v2&&row.format!=='teloa.team-configuration/v1')throw bad()
  const packages=unique(array(row.packages,1000).map(value=>{
   const p=exact(value,['loadId','contentId','contentHash','templateId','templateVersion','mappingHash','items','relations','entrypoints'])
   if(!uuid(p.loadId)||!uuid(p.contentId)||!hash(p.contentHash)||!text(p.templateId)||!text(p.templateVersion,80)||!hash(p.mappingHash))throw bad()
@@ -64,7 +67,7 @@ export function readTeamConfigurationComposition(value:unknown):TeamConfiguratio
   if(!uuid(employee.roleId)||definition.kind!=='employee'||definition.scopes.some(scope=>!isBusinessScopeKey(scope)))throw bad()
   return {roleId:employee.roleId,definition}
  }),employee=>employee.roleId).sort((a,b)=>compare(a.roleId,b.roleId))
- return {format:'teloa.team-configuration/v2',packages,skills,businessConfiguration,employees}
+ return v3?{format:'teloa.team-configuration/v3',packages,skills,businessConfiguration,employees,knowledge:readTeamConfigurationKnowledge(row.knowledge,packages,employees)}:{format:'teloa.team-configuration/v2',packages,skills,businessConfiguration,employees}
 }
 
 export function readTeamConfigurationChange(value:unknown):TeamConfigurationChange{
@@ -75,7 +78,7 @@ export function readTeamConfigurationChange(value:unknown):TeamConfigurationChan
 export function readTeamConfigurationRevision(value:unknown):TeamConfigurationRevision{
  const row=exact(value,['ownerId','scope','version','parentHash','snapshot','snapshotHash','change','hash','createdAt'])
  const base=header(row),snapshot=readTeamConfigurationComposition(row.snapshot)
- if(snapshot.format==='teloa.team-configuration/v2'&&snapshot.employees.some(employee=>!employee.definition.scopes.includes(base.scope)))throw bad()
+ if(snapshot.format!=='teloa.team-configuration/v1'&&snapshot.employees.some(employee=>!employee.definition.scopes.includes(base.scope)))throw bad()
  return {...base,snapshot}
 }
 function header(row:Record<string,unknown>):Omit<TeamConfigurationRevision,'snapshot'>{
@@ -84,14 +87,16 @@ function header(row:Record<string,unknown>):Omit<TeamConfigurationRevision,'snap
 }
 export function teamConfigurationSummary(revision:TeamConfigurationRevision):TeamConfigurationSummary{
  const {snapshot,...rest}=revision
- return {...rest,packages:snapshot.packages.length,skills:snapshot.skills.length,businessConfigurationVersion:snapshot.businessConfiguration?.version??null,...(snapshot.format==='teloa.team-configuration/v2'?{coverage:teamConfigurationCoverage,employees:snapshot.employees.length}:{coverage:teamConfigurationCoverageV1})}
+ const extra=snapshot.format==='teloa.team-configuration/v3'?{coverage:teamConfigurationCoverage,employees:snapshot.employees.length,knowledgeAdoptions:snapshot.knowledge.packages.length+snapshot.knowledge.employees.length}:snapshot.format==='teloa.team-configuration/v2'?{coverage:teamConfigurationCoverageV2,employees:snapshot.employees.length}:{coverage:teamConfigurationCoverageV1}
+ return {...rest,packages:snapshot.packages.length,skills:snapshot.skills.length,businessConfigurationVersion:snapshot.businessConfiguration?.version??null,...extra}
 }
 export function readTeamConfigurationHistory(value:unknown):TeamConfigurationHistory{
  const row=exact(value,['items','nextBefore']),items=array(row.items,100).map(value=>{
-  const v2=isRecord(value)&&JSON.stringify(value.coverage)===JSON.stringify(teamConfigurationCoverage)
-  const item=exact(value,['ownerId','scope','version','parentHash','snapshotHash','change','hash','createdAt','packages','skills','businessConfigurationVersion','coverage',...(v2?['employees']:[])]),base=header(item)
-  if(!Number.isSafeInteger(item.packages)||Number(item.packages)<0||Number(item.packages)>1000||!Number.isSafeInteger(item.skills)||Number(item.skills)<0||Number(item.skills)>10000||item.businessConfigurationVersion!==null&&!positive(item.businessConfigurationVersion)||!v2&&JSON.stringify(item.coverage)!==JSON.stringify(teamConfigurationCoverageV1)||v2&&(!Number.isSafeInteger(item.employees)||Number(item.employees)<0||Number(item.employees)>10000))throw bad()
-  return {...base,packages:Number(item.packages),skills:Number(item.skills),businessConfigurationVersion:item.businessConfigurationVersion as number|null,...(v2?{coverage:teamConfigurationCoverage,employees:Number(item.employees)}:{coverage:teamConfigurationCoverageV1})}
+  const v3=isRecord(value)&&JSON.stringify(value.coverage)===JSON.stringify(teamConfigurationCoverage),v2=v3||isRecord(value)&&JSON.stringify(value.coverage)===JSON.stringify(teamConfigurationCoverageV2)
+  const item=exact(value,['ownerId','scope','version','parentHash','snapshotHash','change','hash','createdAt','packages','skills','businessConfigurationVersion','coverage',...(v2?['employees']:[]),...(v3?['knowledgeAdoptions']:[])]),base=header(item)
+  if(!Number.isSafeInteger(item.packages)||Number(item.packages)<0||Number(item.packages)>1000||!Number.isSafeInteger(item.skills)||Number(item.skills)<0||Number(item.skills)>10000||item.businessConfigurationVersion!==null&&!positive(item.businessConfigurationVersion)||!v2&&JSON.stringify(item.coverage)!==JSON.stringify(teamConfigurationCoverageV1)||v2&&(!Number.isSafeInteger(item.employees)||Number(item.employees)<0||Number(item.employees)>10000)||v3&&(!Number.isSafeInteger(item.knowledgeAdoptions)||Number(item.knowledgeAdoptions)<0||Number(item.knowledgeAdoptions)>100000))throw bad()
+  const extra=v3?{coverage:teamConfigurationCoverage,employees:Number(item.employees),knowledgeAdoptions:Number(item.knowledgeAdoptions)}:v2?{coverage:teamConfigurationCoverageV2,employees:Number(item.employees)}:{coverage:teamConfigurationCoverageV1}
+  return {...base,packages:Number(item.packages),skills:Number(item.skills),businessConfigurationVersion:item.businessConfigurationVersion as number|null,...extra}
  })
  for(let index=1;index<items.length;index++){const previous=items[index-1]!,current=items[index]!;if(previous.ownerId!==current.ownerId||previous.scope!==current.scope||previous.version!==current.version+1||previous.parentHash!==current.hash)throw bad()}
  if(row.nextBefore!==null&&(!positive(row.nextBefore)||items.at(-1)?.version!==row.nextBefore||row.nextBefore===1))throw bad()

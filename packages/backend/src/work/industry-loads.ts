@@ -340,7 +340,7 @@ export class IndustryLoadService{
    if(result.contentId!==data.contentId||result.contentHash!==data.contentHash||result.space.id!==data.target.spaceId)throw corrupt()
    const reload=(await db.query('select reloads from teloa_industry_loads where owner_id=$1 and id=$2',[ownerId,result.id])).rows[0]?.reloads
    const resetLoad=reload?await this.read(db,ownerId,reload):result
-   await this.resetKnowledgeForImport(db,ownerId,resetLoad,{id:data.contentId,hash:data.contentHash},data.knowledgeResetDigest,data.requestId,now)
+   await this.resetKnowledgeForImport(db,ownerId,resetLoad,{id:data.contentId,hash:data.contentHash},data.knowledgeResetDigest,data.requestId,now,undefined,configurationChange)
    await finishTeamConfigurationChange(db,configurationChange,{kind:'package-load',requestId:data.requestId},now)
    await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
@@ -456,11 +456,11 @@ export class IndustryLoadService{
   const digest=createHash('sha256').update(JSON.stringify({schema:'teloa.industry-knowledge-reset/v1',loadId:load.id,mappingHash:load.mappingHash,baselineContentHash:load.contentHash,candidateContentId:candidate.id,candidateContentHash:candidate.hash,resourceChoices:candidate.choices?industryUpdateCanonical(candidate.choices.resources):undefined,documentsDigest:plan.digest})).digest('hex')
   return {target,rawDigest:plan.digest,plan:{digest,documents:plan.documents}}
  }
- private async resetKnowledgeForImport(db:PoolClient,ownerId:string,load:IndustryLoadRecord,candidate:{id:string;hash:string;choices?:IndustryUpdateChoices},expectedDigest:string|undefined,resetId:string,now:string,roleIds?:string[]):Promise<void>{
+ private async resetKnowledgeForImport(db:PoolClient,ownerId:string,load:IndustryLoadRecord,candidate:{id:string;hash:string;choices?:IndustryUpdateChoices},expectedDigest:string|undefined,resetId:string,now:string,roleIds?:string[],configurationChange?:TeamConfigurationChangeSet):Promise<void>{
   const current=await this.knowledgeResetPlan(db,ownerId,load,candidate,roleIds)
   if(expectedDigest===undefined){if(current.plan.documents.length)throw new WorkError('teloa/conflict','本次变更涉及员工的本地知识副本；请确认按所选方案归档，原版本将保留在员工知识的导入前历史中。',{reason:'employee-knowledge-reset-required',knowledgeReset:current.plan});return}
   if(current.plan.digest!==expectedDigest)throw new WorkError('teloa/version-conflict','包内容、资源映射或本地知识已变化，请重新预览覆盖范围。',{reason:'employee-knowledge-reset-required',knowledgeReset:current.plan})
-  try{await confirmEmployeeKnowledgeImportResetInTransaction(db,ownerId,{...current.target,expectedDigest:current.rawDigest,resetId,now})}catch(error){
+  try{await confirmEmployeeKnowledgeImportResetInTransaction(db,ownerId,{...current.target,expectedDigest:current.rawDigest,resetId,now},configurationChange)}catch(error){
    if(!(error instanceof WorkError)||error.code!=='teloa/version-conflict')throw error
    const latest=await this.knowledgeResetPlan(db,ownerId,load,candidate,roleIds)
    throw new WorkError('teloa/version-conflict','确认期间包关联知识又有修改，请重新核对覆盖范围。',{reason:'employee-knowledge-reset-required',knowledgeReset:latest.plan})
@@ -719,7 +719,7 @@ export class IndustryLoadService{
    if((skillPreview.items.length||skillPreview.roleChanges?.length||spec.skillAdoptionDigest!==undefined)&&spec.skillAdoptionDigest!==skillPreview.digest)throw new WorkError(spec.skillAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的技能及本次升级处理方式。',{reason:'industry-skill-adoption-review',skillAdoptions:skillPreview})
    if(skillPreview.roleChanges?.length&&!this.roles?.applySkillBindingsInTransaction)throw new WorkError('teloa/dependency-unavailable','员工技能变更服务尚未接入，不能完成此升级。')
    const knowledgeRoles=await this.knowledgeUpgradeRoles(db,ownerId,current,snapshot,choices)
-   await this.resetKnowledgeForImport(db,ownerId,this.knowledgeUpgradeResetLoad(current,choices),{id:candidateContentId,hash:candidate.hash,choices},spec.knowledgeResetDigest,requestId,now,knowledgeRoles)
+   await this.resetKnowledgeForImport(db,ownerId,this.knowledgeUpgradeResetLoad(current,choices),{id:candidateContentId,hash:candidate.hash,choices},spec.knowledgeResetDigest,requestId,now,knowledgeRoles,configurationChange)
    const successorId=await this.insert(db,ownerId,{contentId:candidateContentId,contentHash:candidate.hash,target:{kind:'existing',spaceId:current.space.id,expectedVersion:current.space.version}},snapshot,now,{duplicate:'reject',supersedes:loadId,carriedFrom})
    const skillAdoptions=skillPreview.items.length||skillPreview.roleChanges?.length?await carryIndustrySkillUpgrade(db,ownerId,successorId,skillPreview):undefined
    const awaitingKnowledge={...current,items:current.items.filter(item=>item.kind==='knowledge'&&!carriedFrom.has(item.localId)&&snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId&&next.available)&&!['skip','detach'].includes(choices.resources[item.localId]??'candidate'))}

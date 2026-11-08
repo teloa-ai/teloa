@@ -19,7 +19,7 @@ after(async()=>{await env?.close()})
 const fields=(scopes=['SOC']):RoleDefinition=>({name:'分析员',kind:'employee',scopes,duty:'核对资料',dataScope:'本人授权的资料',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility})
 const definition=(role:DigitalRole):RoleDefinition=>{const {id,ownerId,version,state,createdAt,updatedAt,...fields}=role;return fields}
 const edit=(role:DigitalRole,patch:Partial<RoleDefinition>)=>({roleId:role.id,expectedVersion:role.version,expectedProfile:{name:role.name,...role.avatarKey?{avatarKey:role.avatarKey}:{}},fields:{...definition(role),...patch}})
-function employees(snapshot:TeamConfigurationComposition){assert.equal(snapshot.format,'teloa.team-configuration/v2');if(snapshot.format!=='teloa.team-configuration/v2')throw Error('missing employees');return snapshot.employees}
+function employees(snapshot:TeamConfigurationComposition){assert.equal(snapshot.format,'teloa.team-configuration/v3');if(snapshot.format!=='teloa.team-configuration/v3')throw Error('missing employees');return snapshot.employees}
 function services(owner=randomUUID()){
  const actor={ownerId:owner,scopeIds:['SOC','AppSec','general']},roles=new RoleService(env.pool,identity),history=new TeamConfigurationRevisionService(env.pool)
  return {owner,actor,roles,history,current:(scope='SOC')=>history.current(actor,{scope}),create:(scopes=['SOC'],state:'active'|'paused'='active')=>roles.create(owner,{requestId:randomUUID(),fields:fields(scopes)},{state})}
@@ -89,7 +89,7 @@ test('真实PG：并发员工编辑在团队锁后串行，最终组合同时包
   assert.deepEqual(employees(current.revision!.snapshot),saved.map(role=>({roleId:role.id,definition:definition(role)})).sort((a,b)=>a.roleId<b.roleId?-1:1))
  }finally{await blocker.query('rollback');blocker.release();await pending?.catch(()=>{})}
 })
-test('真实PG：旧v1保留原摘要和覆盖范围，首次员工写入追加v2观察基线及新配置',async()=>{
+test('真实PG：旧v1保留原摘要和覆盖范围，首次员工写入追加v3观察基线及新配置',async()=>{
  const f=services(),snapshot={format:'teloa.team-configuration/v1' as const,packages:[],skills:[],businessConfiguration:null},body={ownerId:f.owner,scope:'SOC',version:1,parentHash:null,snapshot,snapshotHash:teamConfigurationHash(snapshot),change:{kind:'observed' as const,requestId:null},createdAt:identity.now()},hash=teamConfigurationHash(body)
  await env.pool.query('insert into teloa_team_configuration_revisions values($1,$2,1,null,$3,$4,$5,$6,$7)',[f.owner,'SOC',JSON.stringify(snapshot),body.snapshotHash,JSON.stringify(body.change),hash,body.createdAt])
  await env.pool.query('insert into teloa_team_configuration_heads values($1,$2,1,$3)',[f.owner,'SOC',hash])

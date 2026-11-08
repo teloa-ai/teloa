@@ -8,6 +8,7 @@ import {retrievalChunker} from './retrieval-chunker.ts'
 import {createArchivedKnowledgeRead} from './archived-knowledge-read.ts'
 import {readRoleKnowledgeDependencies} from '../work/industry-knowledge-dependencies.ts'
 import {industryKnowledgeDigests} from '../work/industry-knowledge.ts'
+import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from '../work/team-configuration-revisions.ts'
 
 const bad=()=>new WorkError('teloa/invalid-input','员工知识请求格式不正确或包含未知字段。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','员工知识绑定或版本记录损坏。')
@@ -91,7 +92,7 @@ export async function initializeEmployeeKnowledge(pool:Pool):Promise<void>{await
  create trigger teloa_employee_knowledge_baseline_contents_immutable before update or delete on teloa_employee_knowledge_baseline_contents for each row execute function teloa_reject_employee_knowledge_history_mutation();
  drop trigger if exists teloa_employee_knowledge_source_retirements_immutable on teloa_employee_knowledge_source_retirements;
  create trigger teloa_employee_knowledge_source_retirements_immutable before update or delete on teloa_employee_knowledge_source_retirements for each row execute function teloa_reject_employee_knowledge_history_mutation();
-`)}
+`);await initializeTeamConfigurationRevisions(pool)}
 
 type ImportResetScope={roleIds?:string[];originResourceIds:string[]}
 const pendingImport=()=>new WorkError('teloa/conflict','新版包知识正在接入；可查看旧正文，请先完成新版资料接入后再保存或准备新工作。',{reason:'employee-knowledge-import-pending'})
@@ -158,13 +159,16 @@ export async function previewEmployeeKnowledgeImportResetInTransaction(db:Pick<P
  const baselines=scope.originResourceIds.length&&await present(db)?(await db.query(`select b.role_id,b.origin_resource_id,b.current_resource_id,r.revision,r.status,r.spec from teloa_employee_knowledge_baselines b join teloa_resources r on r.owner_id=b.owner_id and r.id=b.current_resource_id where b.owner_id=$1 and (b.origin_resource_id=any($2::uuid[]) or b.current_resource_id=any($2::uuid[])) and ($3::uuid[] is null or b.role_id=any($3::uuid[])) order by b.role_id,b.origin_resource_id`,[owner,scope.originResourceIds,scope.roleIds??null])).rows:[]
  return {digest:hash(JSON.stringify({owner,scope,documents,baselines})),documents}
 }
-export async function confirmEmployeeKnowledgeImportResetInTransaction(db:PoolClient,owner:string,input:ImportResetScope&{expectedDigest:string;resetId:string;now:string}):Promise<EmployeeKnowledgeImportResetPreview>{
+export async function confirmEmployeeKnowledgeImportResetInTransaction(db:PoolClient,owner:string,input:ImportResetScope&{expectedDigest:string;resetId:string;now:string},configurationChange?:TeamConfigurationChangeSet):Promise<EmployeeKnowledgeImportResetPreview>{
  const scope=resetScope(input)
  if(!digest(input.expectedDigest)||!resourceId(input.resetId)||!Number.isFinite(Date.parse(input.now)))throw bad()
  if(await present(db)){
   // 与编辑同取员工锁，然后取知识锁；锁定后重算摘要，拒绝确认窗口中的本地修改。
   const preliminary=await previewEmployeeKnowledgeImportResetInTransaction(db,owner,scope),roles=scope.roleIds??[...new Set(preliminary.documents.map(row=>row.roleId))]
-  if(roles.length)await db.query('select id from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id for update',[owner,roles])
+  if(roles.length){
+   const locked=(await db.query('select id,definition from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id for update',[owner,roles])).rows
+   if(configurationChange)await assertTeamConfigurationChangeScopes(db,owner,locked.flatMap(role=>{const fields=roleDefinition(role.definition);return fields.kind==='employee'?fields.scopes:[]}),configurationChange)
+  }
   if(preliminary.documents.length)await db.query('select id from teloa_knowledge_items where owner_id=$1 and id=any($2::uuid[]) order by id for update',[owner,preliminary.documents.map(row=>row.knowledgeId)])
  }
  const preview=await previewEmployeeKnowledgeImportResetInTransaction(db,owner,scope)
@@ -188,12 +192,13 @@ export async function confirmEmployeeKnowledgeImportResetInTransaction(db:PoolCl
 }
 
 /** 新包知识实例正式提交后，按旧包资源身份推进基线；员工定义和授权版本保持不变。 */
-export async function replaceEmployeeKnowledgeImportBaselineInTransaction(db:PoolClient,owner:string,input:{previousResourceId:string;resourceId:string;now:string;roleIds?:string[]},readPrevious:(db:PoolClient,id:string)=>Promise<string>):Promise<void>{
+export async function replaceEmployeeKnowledgeImportBaselineInTransaction(db:PoolClient,owner:string,input:{previousResourceId:string;resourceId:string;now:string;roleIds?:string[]},readPrevious:(db:PoolClient,id:string)=>Promise<string>,configurationChange?:TeamConfigurationChangeSet):Promise<void>{
  if(!resourceId(input.previousResourceId)||!resourceId(input.resourceId)||!Number.isFinite(Date.parse(input.now)))throw bad()
  if(!await present(db))return
  // 与员工启用及知识编辑一致，先锁员工再锁资料，避免基线接入与启用形成反向锁链。
  const scope=resetScope({originResourceIds:[input.previousResourceId],...(input.roleIds===undefined?{}:{roleIds:input.roleIds})})
  const roles=(await db.query(`select id,definition from teloa_roles r where r.owner_id=$1 and ($3::uuid[] is null or r.id=any($3::uuid[])) and (r.definition->'knowledge' ? $2 or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=r.owner_id and b.role_id=r.id and b.current_resource_id=$2::uuid)) order by r.id for update`,[owner,input.previousResourceId,scope.roleIds??null])).rows
+ if(configurationChange)await assertTeamConfigurationChangeScopes(db,owner,roles.flatMap(role=>{const fields=roleDefinition(role.definition);return fields.kind==='employee'?fields.scopes:[]}),configurationChange)
  const resources=(await db.query('select * from teloa_resources where owner_id=$1 and id=any($2::uuid[]) order by id for share',[owner,[input.previousResourceId,input.resourceId]])).rows
  const previous=resources.find(row=>row.id===input.previousResourceId),next=resources.find(row=>row.id===input.resourceId)
  if(!previous||!next||next.status!=='active'||!isRecord(previous.spec)||!isRecord(next.spec))throw new WorkError('teloa/forbidden','包知识基线资源不可用。')
@@ -558,6 +563,12 @@ export class EmployeeKnowledgeService{
   if(current.bodyVersion!==row.expectedBodyVersion||current.contentHash!==row.expectedContentHash){const concurrent=await replay();if(concurrent)return concurrent;throw conflict()}
   const archive=row.archiveId?{roleId:row.roleId,resourceId:row.resourceId,archiveId:row.archiveId as string,version:row.restoreVersion as number,...(row.archiveKind?{archiveKind:row.archiveKind as EmployeeKnowledgeArchiveKind}:{})}:undefined
   const nextMarkdown=operation==='revise'?markdown!:archive?(await this.readArchive(actor,archive)).document.markdown:(await this.read(actor,{roleId:row.roleId,resourceId:row.resourceId,version:row.restoreVersion})).markdown
+  let configurationChange:TeamConfigurationChangeSet=[]
+  const prepare=async(client:PoolClient)=>{
+   configurationChange=await beginTeamConfigurationChange(client,actor.ownerId,await teamConfigurationEmployeeScopes(client,actor.ownerId,[row.roleId]))
+   const fields=await this.role(client,actor,row.roleId,row.resourceId,true)
+   await assertTeamConfigurationChangeScopes(client,actor.ownerId,fields.kind==='employee'?fields.scopes:[],configurationChange)
+  }
   const publish=async(client:PoolClient,saved:PasteKnowledge):Promise<EmployeeKnowledgeRevision>=>{
    await this.role(client,actor,row.roleId,row.resourceId,true)
    await assertImportReady(client,actor.ownerId,row.roleId,[row.resourceId])
@@ -589,10 +600,12 @@ export class EmployeeKnowledgeService{
    const document:EmployeeKnowledgeContent={...current,knowledgeId:saved.item.id,bodyVersion:saved.version.version,contentHash:saved.version.contentHash,bytes:saved.version.bytes,resource,editing:'employee-copy',indexState:await this.indexState(client,actor,resource),markdown:saved.version.markdown}
    const result:EmployeeKnowledgeRevision={requestId,operation,forked:!binding,document}
    if(!isEmployeeKnowledgeRevision(result))throw corrupt()
-   await client.query('insert into teloa_employee_knowledge_operations values($1,$2,$3,$4,$5,$6,$7)',[actor.ownerId,requestId,row.roleId,row.resourceId,JSON.stringify(spec),JSON.stringify(result),now]);await beforeCommit?.();return result
+   await client.query('insert into teloa_employee_knowledge_operations values($1,$2,$3,$4,$5,$6,$7)',[actor.ownerId,requestId,row.roleId,row.resourceId,JSON.stringify(spec),JSON.stringify(result),now])
+   await finishTeamConfigurationChange(client,configurationChange,{kind:operation==='restore'?'knowledge-restore':'knowledge-edit',requestId},now)
+   await beforeCommit?.();return result
   }
-  if(!current.knowledgeId)return (await this.knowledge.forkWithTransaction(actor,{requestId,title:current.title,category:'reference',topics:[],scopeIds:current.resource.scopeIds,initialMarkdown:current.markdown,markdown:nextMarkdown},publish)).value
-  return (await this.knowledge.reviseWithTransaction(actor,{requestId,knowledgeId:current.knowledgeId,expectedVersion:current.bodyVersion,markdown:nextMarkdown},publish,async client=>{await this.role(client,actor,row.roleId,row.resourceId,true)})).value
+  if(!current.knowledgeId)return (await this.knowledge.forkWithTransaction(actor,{requestId,title:current.title,category:'reference',topics:[],scopeIds:current.resource.scopeIds,initialMarkdown:current.markdown,markdown:nextMarkdown},publish,prepare)).value
+  return (await this.knowledge.reviseWithTransaction(actor,{requestId,knowledgeId:current.knowledgeId,expectedVersion:current.bodyVersion,markdown:nextMarkdown},publish,prepare)).value
  }
  async revise(actor:ResourceActor,input:unknown,beforeCommit?:()=>Promise<void>){return this.mutate(actor,input,'revise',beforeCommit)}
  async restore(actor:ResourceActor,input:unknown,beforeCommit?:()=>Promise<void>){return this.mutate(actor,input,'restore',beforeCommit)}
