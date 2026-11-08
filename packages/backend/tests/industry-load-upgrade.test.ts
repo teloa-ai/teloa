@@ -634,7 +634,7 @@ test('候选模板里已移除的岗位不能采用模板定义，未接入岗�
 })
 
 const schedule={kind:'schedule' as const,cadence:'daily' as const,weekday:1,time:'09:00',timezone:'Asia/Singapore' as const}
-/** 由某次加载创建、仍在生效的持续计划：用来核对升级的在途阻断与"随升级暂停"。 */
+/** 仅构造加载索引的旧夹具：可验证未准备领取的阻断，不能冒充已核验的行业计划来源。 */
 async function activePlan(owner:string,loadId:string){
  const role=await new RoleService(pool,identity).create(owner,{requestId:randomUUID(),fields:{name:'升级岗',kind:'employee',scopes:['general'],duty:'核对资料',dataScope:'已授权资料',executionScope:'只读整理',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
  await pool.query("update teloa_roles set state='active' where id=$1",[role.id])
@@ -735,7 +735,7 @@ test('沿用来的实例仍可推进：被替代加载上尚未连接的数据�
  await assert.rejects(f.dataSources.authorize(f.owner,{requestId:randomUUID(),instanceId:f.oldSource.id,expectedRevision:2},new AbortController().signal),{code:'teloa/conflict',message:'行业模板已卸载或已被升级替代，不能继续操作。'})
 })
 
-test('旧加载有占用中的计划日程时不能升级；升级成功则旧加载的计划一并暂停并记原因',async()=>{
+test('尚未准备的计划日程阻止升级；伪造行业来源不能被当作可停止新触发的正式计划',async()=>{
  const blocked=await applyFixture()
  const plan=await activePlan(blocked.owner,blocked.load.id)
  const occurrenceId=await claimedOccurrence(blocked.owner,plan)
@@ -753,9 +753,10 @@ test('旧加载有占用中的计划日程时不能升级；升级成功则旧�
 
  const f=await applyFixture()
  const kept=await activePlan(f.owner,f.load.id)
- await f.loads.upgrade(f.owner,applyCommand(f))
- assert.equal((await pool.query('select state from teloa_plans where id=$1',[kept.id])).rows[0].state,'paused')
- assert.equal((await pool.query("select request_spec->>'note' note from teloa_plan_changes where plan_id=$1 and request_spec->>'action'='pause'",[kept.id])).rows[0].note,'模板已升级，请在新版本重新启用')
+ await assert.rejects(f.loads.upgrade(f.owner,applyCommand(f)),{code:'teloa/storage-corrupt'})
+ assert.equal((await pool.query('select state from teloa_plans where id=$1',[kept.id])).rows[0].state,'active')
+ assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'active')
+ assert.equal((await pool.query('select count(*)::int n from teloa_industry_load_upgrade_requests where owner_id=$1',[f.owner])).rows[0].n,0)
 })
 
 /**

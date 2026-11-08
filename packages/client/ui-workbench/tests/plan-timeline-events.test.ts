@@ -35,6 +35,13 @@ test('两次触发 + 两次跳过 + 修订 + 来源 = 6 条，按 at 倒序',()=
  for(const event of events)assert.match(event.at,/Z$/)
 })
 
+test('停止新触发独立记录升级时间，原配置时间与触发历史保持原样',()=>{
+ const before=input(),retirement={reason:'package-upgrade' as const,loadId:claimA,successorLoadId:claimB,requestId:planId,at:'2026-09-17T00:00:00.000Z',planVersion:5,configVersion:2}
+ const events=planTimelineEvents({...before,plan:{...before.plan,triggerRetirement:retirement}})
+ assert.deepEqual(events[0],{id:'retirement:'+planId,kind:'change',at:retirement.at,title:'plan.status.triggerRetired',detail:'plan.status.triggerRetiredDetail'})
+ assert.deepEqual(events.slice(1),planTimelineEvents(before))
+})
+
 test('触发事件：标题用 scheduledAt、meta 拼任务态与运行态、配置失败置 pending、每次触发有自己的详情，最新一条额外承载分页面与锚点',()=>{
  const [latest,,,earlier]=planTimelineEvents(input())
  assert.equal(latest!.title,'plan.timeline.trigger:{"time":"@2026-09-16T01:00:00.000Z"}')

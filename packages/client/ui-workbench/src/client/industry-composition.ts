@@ -106,7 +106,7 @@ export function sourceConnectorMode(resource:{id:string;kind:Kind},readOnly:read
  return readOnly.includes(resource.id)?{mode:'read'}:connectorMode({kind:resource.kind})
 }
 
-export type CompositionItemState='active'|'paused'|'retired'|'default-twin'|'installed'|'pending-authorization'|'pinned'|'pinned-version'|'pending-pin'|'connected'|'discovered'|'disconnected'|'has-data'|'no-data'|'available'|'missing-field'|'missing-connection'|'needs-restart'|'pending-install'|'unverified'|'installing'|'pending-enable'|'install-failed'
+export type CompositionItemState='active'|'paused'|'retired'|'trigger-retired'|'default-twin'|'installed'|'pending-authorization'|'pinned'|'pinned-version'|'pending-pin'|'connected'|'discovered'|'disconnected'|'has-data'|'no-data'|'available'|'missing-field'|'missing-connection'|'needs-restart'|'pending-install'|'unverified'|'installing'|'pending-enable'|'install-failed'
 
 /**
  * 状态词与连接器副标都只从词表读，组件不自己拼中文。
@@ -114,7 +114,7 @@ export type CompositionItemState='active'|'paused'|'retired'|'default-twin'|'ins
  * 两个中文说法不同，不能共用同一个状态值，否则改一边的词条会连带改坏另一边。
  */
 export const COMPOSITION_STATE_KEYS:Readonly<Record<CompositionItemState,MessageKey>>={
- active:'composition.state.active',paused:'composition.state.paused',retired:'composition.state.retired','default-twin':'composition.state.defaultTwin',
+ 'trigger-retired':'plan.status.triggerRetired',active:'composition.state.active',paused:'composition.state.paused',retired:'composition.state.retired','default-twin':'composition.state.defaultTwin',
  installed:'composition.state.installed','pending-authorization':'composition.state.pendingAuthorization',pinned:'composition.state.pinned',
  'pinned-version':'composition.state.pinnedVersion','pending-pin':'composition.state.pendingPin',
  discovered:'composition.state.discovered',connected:'composition.state.connected',disconnected:'composition.state.disconnected','has-data':'composition.state.hasData','no-data':'composition.state.noData',
@@ -164,7 +164,7 @@ export type CompositionWorkspaceInput={
  roles:readonly PreviewRole[]
  plugins?:readonly Pick<IndustryPluginInstance,'loadId'|'itemInstanceId'|'state'>[]|undefined
  ledger?:BusinessLedger|undefined
- plans?:readonly {scope:string;state:string;title:string}[]
+ plans?:readonly {scope:string;state:string;title:string;triggerRetirement?:import('@teloa/contract').PlanTriggerRetirement}[]
 }
 
 /**
@@ -223,7 +223,7 @@ export function composeFromWorkspace(input:CompositionWorkspaceInput):Compositio
  const planRows=input.plans?.filter(plan=>plan.scope===scope)
  const automations=planRows
   ?planRows.map((plan,index):CompositionItem=>({
-   id:'plan:'+index,title:plan.title,state:plan.state==='active'||plan.state==='paused'||plan.state==='retired'?plan.state:'available',go:{kind:'plans',scope},
+   id:'plan:'+index,title:plan.title,state:plan.state==='archived'?'retired':plan.triggerRetirement?'trigger-retired':plan.state==='active'||plan.state==='paused'||plan.state==='retired'?plan.state:'available',go:{kind:'plans',scope},
   }))
   :byKind('plan').map((item):CompositionItem=>({
    id:item.instanceId,title:item.title,state:settled(item)?'available':'pending-install',go:{kind:'plans',scope},

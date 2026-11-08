@@ -26,6 +26,15 @@ const summary=(overview:Partial<NonNullable<PlanScheduleSummary['overview']>>={}
 const execution=(run:PlanExecutionHistoryItem['run']):PlanExecutionHistoryItem=>({claimId:claimA,planId,occurrenceId:occurrence.occurrenceId,planVersion:3,configVersion:1,scheduledAt:occurrence.scheduledAt,claimedAt:occurrence.claimedAt,task:{id:taskId,state:'running'},run})
 const input=(overrides:Partial<PlanStatusInput>={}):PlanStatusInput=>({plan:{state:'active',trigger},schedule:summary(),skips:[],latestExecution:null,stamp,t,...overrides})
 
+test('包升级停发不提供立即执行或恢复，调度不可用时仍保留原任务入口',()=>{
+ const triggerRetirement={reason:'package-upgrade' as const,loadId:claimA,successorLoadId:claimB,requestId:planId,at:'2030-01-02T00:00:00.000Z',planVersion:3,configVersion:1}
+ for(const state of ['active','paused'] as const){
+  const model=planStatusBox(input({plan:{state,trigger,triggerRetirement},schedule:{available:false,overview:null,health:null},latestExecution:execution(null)}))
+  assert.equal(model.sentence,'plan.status.triggerRetired');assert.equal(model.detail,'plan.status.triggerRetiredDetail')
+  assert.deepEqual(model.primary?.action,{kind:'open-task',taskId});assert.equal(model.secondary,undefined)
+ }
+})
+
 test('有效长期定义覆盖旧日程，暂停事件不展示每日触发，混合触发保留真实各项',()=>{
  const work=readPlanWorkDefinition({schema:'teloa.plan-work/v3',definitionVersion:1,definitionControlId:planId,budgetAccountId:claimA,authorization:{kind:'delegation',delegationId:claimA,delegationVersion:1},completion:{kind:'manual'},triggers:[{kind:'local-event',eventKind:'business-object-version',sourceRef:{kind:'business-object',scope:'SOC',type:'lead',id:'lead-1'},coalesce:'latest'}],budget:{maxGoalRounds:32,maxTokens:2000000,maxElapsedMs:21600000,maxConcurrent:1,maxRetries:3,stagnationRounds:3,money:null},overlap:'forbid',missed:'coalesce',safeRecovery:false})
  const paused=planStatusBox(input({plan:{state:'paused',trigger,workDefinition:work}}))

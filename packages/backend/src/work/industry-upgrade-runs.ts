@@ -14,6 +14,7 @@ export async function lockIndustryUpgradeEmployees(db:PoolClient,owner:string,lo
  if(!has(tables,'teloa_roles'))return []
  const matches:string[]=[]
  if(has(tables,'teloa_industry_role_instances'))matches.push(`exists(select 1 from teloa_industry_load_items i join teloa_industry_role_instances r on r.owner_id=$1 and r.item_instance_id=coalesce(i.carried_from,i.instance_id) where i.load_id in (select id from predecessors) and i.kind='role' and r.role_id=p.id)`)
+ if(has(tables,'teloa_plans','teloa_industry_plan_sources'))matches.push(`exists(select 1 from teloa_plans n join teloa_industry_plan_sources s on s.plan_id=n.id and s.owner_id=n.owner_id where n.owner_id=$1 and n.role_id=p.id and s.source_snapshot->>'loadId' in (select id::text from predecessors))`)
  if(has(tables,'teloa_task_runs','teloa_task_run_skill_refs','teloa_skill_install_usages'))matches.push(`exists(select 1 from teloa_task_runs r join teloa_task_run_skill_refs f on f.run_id=r.id and f.owner_id=r.owner_id join teloa_skill_install_usages u on u.owner_id=f.owner_id and u.installation_id=f.installation_id where r.owner_id=$1 and r.role_id=p.id and u.load_id=$2 and r.state in ${states})`)
  if(!matches.length)return []
  // 连续升级时，新包可能已不再沿用某位员工；那位员工的旧任务仍须参与下一次兼容性核对。
@@ -25,7 +26,7 @@ export async function lockIndustryUpgradeEmployees(db:PoolClient,owner:string,lo
  return rows.map(row=>row.id)
 }
 
-/** 只放行能继续读取自身固定配置的运行；计划暂停及不能并存的实例仍走等待，不取消或重放旧工作。 */
+/** 只放行能继续读取自身固定配置的运行；不能并存的实例仍走等待，不取消或重放旧工作。 */
 export async function industryUpgradeRunBlockers(db:PoolClient,owner:string,load:IndustryLoadRecord,roleIds:readonly string[],tables:Set<string>,choices:IndustryUpdateChoices,skills:IndustrySkillUpgradePreview):Promise<IndustryLoadUnloadBlocker[]>{
  if(!has(tables,'teloa_task_runs'))return []
  const matches=['r.role_id=any($2::uuid[])']
@@ -45,5 +46,5 @@ export async function industryUpgradeRunBlockers(db:PoolClient,owner:string,load
   fixed.push(run)
  }
  if(!blocked.length&&has(tables,'teloa_task_run_skill_refs','teloa_skill_installations'))await verifyTaskRunsSkillRefs(db,owner,fixed)
- return blocked
+ return blocked.slice(0,100)
 }

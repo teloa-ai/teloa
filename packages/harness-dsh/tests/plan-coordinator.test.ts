@@ -27,6 +27,15 @@ function fixture(){
  return {ports,calls,reports,notificationReports,active,pending,ready,coordinator:new PlanCoordinator('owner',ports)}
 }
 
+test('升级已停发的计划不恢复日程或领取新工作，原固定执行仍进入协调器',async()=>{
+ const f=fixture(),triggerRetirement={reason:'package-upgrade' as const,loadId:id(30),successorLoadId:id(31),requestId:id(32),at:'2030-01-01T00:00:00.000Z',planVersion:2,configVersion:1}
+ f.ports.plans.schedulerPlans=async()=>({items:[{id:id(1),state:'active',triggerRetirement}]})
+ f.pending.splice(0);f.ready.set(id(11),job(11))
+ await f.coordinator.recover('2030-01-02T00:00:00.000Z',signal());await f.coordinator.tick('2030-01-03T00:00:00.000Z',signal())
+ assert.ok(!f.calls.some(call=>call.startsWith('baseline:')||call.startsWith('claim:')))
+ assert.equal(f.calls.filter(call=>call===`execute:${id(11)}`).length,2)
+})
+
 test('容量满额的准备记 skipped 而非失败：领取保持待执行，下一周期重新派发；周期健康不被排队污染',async()=>{
  const f=fixture()
  let capacityFull=true

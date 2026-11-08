@@ -1,4 +1,4 @@
-import {readSavedPlan,type PlanApi,type SavedPlan} from './plan-api.ts'
+import {readSavedPlan,latestSavedPlan,type PlanApi,type SavedPlan} from './plan-api.ts'
 
 type Snapshot={status:'loading'|'ready'|'failed';plans:readonly SavedPlan[]}
 /** 只缓存同一计划服务的读回值；会话入口不复制计划或改变调度目的地。 */
@@ -13,12 +13,12 @@ export function createConversationPlanDirectory(api:Pick<PlanApi,'list'>){
   open:(id:string)=>{openers.forEach(listener=>listener(id))},
   merge:(rows:readonly SavedPlan[])=>{
    const plans=[...snapshot.plans];let changed=false
-   for(const row of rows){const index=plans.findIndex(plan=>plan.id===row.id);if(index>=0&&plans[index]!.version>=row.version)continue;if(index>=0)plans[index]=row;else plans.push(row);changed=true}
+   for(const row of rows){const index=plans.findIndex(plan=>plan.id===row.id),current=plans[index];if(current?.version===row.version&&(current.triggerRetirement||!row.triggerRetirement))continue;const next=latestSavedPlan(current,row);if(next===current)continue;if(index>=0)plans[index]=next;else plans.push(next);changed=true}
    if(changed)publish({...snapshot,plans})
   },
   refresh:async()=>{
    const current=++generation
-   try{const plans=await api.list();if(current===generation)publish({status:'ready',plans:plans.map(row=>{const cached=snapshot.plans.find(plan=>plan.id===row.id);return cached&&cached.version>row.version?cached:row})});return plans}
+   try{const plans=await api.list();if(current===generation)publish({status:'ready',plans:plans.map(row=>latestSavedPlan(snapshot.plans.find(plan=>plan.id===row.id),row))});return plans}
    catch(error){if(current===generation)publish({status:'failed',plans:[]});throw error}
   },
  }

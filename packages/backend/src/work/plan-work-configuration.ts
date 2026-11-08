@@ -8,6 +8,7 @@ import {WorkError,taskDefinition,type RoleWorkAuthorization} from '@teloa/contra
 import {readPlanWorkConfiguration,readPlanWorkDefinition} from '@teloa/contract'
 import {workObject,workUuid} from '@teloa/contract'
 import {readStoredPlan,receiptPlan,type PersistentPlan} from './plans.ts'
+import {assertPlanAcceptsNewTriggers} from './plan-trigger-retirement.ts'
 import {readStoredRole} from './roles.ts'
 import {readStoredRoleWorkDelegation} from './role-delegations.ts'
 import {RoleWorkEligibilityService} from './role-work-eligibility.ts'
@@ -28,6 +29,7 @@ export async function configurePlanWork(pool:Pool,clock:{id:()=>string;now:()=>s
   const observed=(await db.query('select * from teloa_plans where owner_id=$1 and id=$2',[owner,v.planId])).rows[0];if(!observed)throw new WorkError('teloa/forbidden','计划不存在或不属于本人。')
   if(observed.role_id===null)throw new WorkError('teloa/forbidden','本人计划须由原本人确认入口配置，不能借用员工委托。')
   const role=readStoredRole((await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,observed.role_id])).rows[0]),plan=readStoredPlan((await db.query('select * from teloa_plans where owner_id=$1 and id=$2 for update',[owner,v.planId])).rows[0])
+  assertPlanAcceptsNewTriggers(plan)
   await assertTeamConfigurationChangeScopes(db,owner,[plan.scope],configurationChange)
   if(plan.version!==v.expectedVersion||plan.configVersion!==v.expectedConfigVersion)throw new WorkError('teloa/version-conflict','计划版本已变化，请重新核对。')
   if(plan.state!=='paused'||plan.source.kind==='system-digest')throw new WorkError('teloa/conflict','请先暂停原计划并完成当前工作，再配置长期定义。')

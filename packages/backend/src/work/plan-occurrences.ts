@@ -6,6 +6,7 @@ import {taskRunTerminalStates,type TaskRunState} from '@teloa/contract'
 import {verifyOwnerPlan} from './owner-plans.ts'
 import type {OwnerPlanAuthority} from './owner-plan-authority.ts'
 import {readStoredPlan} from './plans.ts'
+import {assertPlanAcceptsNewTriggers} from './plan-trigger-retirement.ts'
 import {readOwnerPlanFields,type OwnerPlanFields,type WorkExecutor} from '@teloa/contract'
 import {readRunPlanEventContext,readRunPlanMethodSource,planMethodSourceNotice,type RunPlanContext,type RunPlanGoalEdit,type RunPlanEventContext,type CompletedPlanRunProof} from './task-run-plan-context.ts'
 import {ArtifactService} from './artifacts.ts'
@@ -63,7 +64,7 @@ export type PendingPlanExecution={
  planId:string
  job:{claimId:string;taskId:string;taskCreatedVersion:1;taskTitle:string;roleId:string|null;roleVersion:number|null;executor?:Extract<WorkExecutor,{kind:'owner'}>}
 }&({action:'prepare';run:null}|{action:'skip';reason:'task-ended';run:null}|{action:'start'|'reconcile';run:{id:string;state:'prepared'|'submitting'|'accepted'|'active';sessionId:string;nativeRequestId:string}})
-type CurrentPlan={reportGroup?:PlanGroupReport;workDefinition?:PlanWorkDefinition;id:string;ownerId:string;version:number;configVersion:number;state:'paused'|'active'|'archived';updatedAt:string;fields:PlanOccurrenceFields;source:PlanSource;roleVersion:number|null}
+type CurrentPlan={triggerRetirement?:import('@teloa/contract').PlanTriggerRetirement;reportGroup?:PlanGroupReport;workDefinition?:PlanWorkDefinition;id:string;ownerId:string;version:number;configVersion:number;state:'paused'|'active'|'archived';updatedAt:string;fields:PlanOccurrenceFields;source:PlanSource;roleVersion:number|null}
 type ScheduleState={planId:string;ownerId:string;planVersion:number;configVersion:number;nextAt:string;occurrenceId:string}
 
 const invalid=()=>new WorkError('teloa/invalid-input','持续计划日程领取请求格式不正确。')
@@ -112,7 +113,7 @@ function same(a:unknown,b:unknown):boolean{return JSON.stringify(a)===JSON.strin
 function readPlan(row:Record<string,unknown>):CurrentPlan{
  const plan=readStoredPlan(row)
  const fields=readFields(row.definition)
- return {id:plan.id,ownerId:plan.ownerId,version:plan.version,configVersion:plan.configVersion,state:plan.state,updatedAt:plan.updatedAt,fields,source:plan.source,roleVersion:plan.roleVersion,...(plan.workDefinition?{workDefinition:plan.workDefinition}:{})}
+ return {id:plan.id,ownerId:plan.ownerId,version:plan.version,configVersion:plan.configVersion,state:plan.state,updatedAt:plan.updatedAt,fields,source:plan.source,roleVersion:plan.roleVersion,...(plan.workDefinition?{workDefinition:plan.workDefinition}:{}),...(plan.triggerRetirement?{triggerRetirement:plan.triggerRetirement}:{})}
 }
 /** 领取冻结的任务请求按任务侧唯一规范形核对；默认 groupId/skills 的显式与省略不构成冲突，非默认值仍逐字比较。 */
 function frozenTaskRequestSpec(occurrence:PlanOccurrence){return taskRequestSpec(taskDefinition(occurrence.taskRequest.fields),occurrence.taskRequest.assignee??null)}
@@ -291,6 +292,7 @@ export class PlanOccurrenceService{
   const role=(await db.query(exclusiveRole?'select * from teloa_roles where id=$1 and owner_id=$2 for update':'select * from teloa_roles where id=$1 and owner_id=$2 for share',[observed.fields.roleId,owner])).rows[0] as Record<string,unknown>|undefined
   if(!role)throw corrupt()
   const locked=readPlan((await db.query('select * from teloa_plans where id=$1 and owner_id=$2 for update',[planId,owner])).rows[0])
+  assertPlanAcceptsNewTriggers(locked)
   if(locked.fields.roleId!==observed.fields.roleId)throw corrupt()
   if(locked.state!=='active')throw new WorkError('teloa/conflict','只有已启用的持续计划可以领取日程。')
   const currentRole=readStoredRole(role)
@@ -936,10 +938,10 @@ export class PlanOccurrenceService{
    if(!stored)throw new WorkError('teloa/forbidden','持续计划不存在或不属于当前本人。')
    const plan=readPlan(stored),cursorRow=(await db.query('select * from teloa_plan_schedule_state where plan_id=$1 and owner_id=$2',[plan.id,owner])).rows[0]
    const cursor=cursorRow?readState(cursorRow,plan):null
-   const nextAt=(!plan.workDefinition||plan.workDefinition.triggers.some(t=>t.kind==='schedule'))&&plan.state==='active'&&cursor?.planVersion===plan.version&&cursor.configVersion===plan.configVersion?cursor.nextAt:null
+   const nextAt=!plan.triggerRetirement&&(!plan.workDefinition||plan.workDefinition.triggers.some(t=>t.kind==='schedule'))&&plan.state==='active'&&cursor?.planVersion===plan.version&&cursor.configVersion===plan.configVersion?cursor.nextAt:null
    const recent=(await db.query(occurrenceOverview+' where o.owner_id=$1 and o.plan_id=$2 order by o.scheduled_at desc,o.id desc limit 1',[owner,plan.id])).rows[0]
    const skipped=(await db.query(skipOverview+' where s.owner_id=$1 and s.plan_id=$2 order by s.scheduled_at desc,s.occurrence_id desc limit 1',[owner,plan.id])).rows[0]
-   const result={planId:plan.id,planVersion:plan.version,state:plan.state,nextAt,latest:recent?observedOccurrence(recent):null,latestSkip:skipped?readSkip(skipped):null,missed:await readPlanMissedWorkInTransaction(db,owner,plan.id)}
+   const result={planId:plan.id,planVersion:plan.version,state:plan.state,nextAt,latest:recent?observedOccurrence(recent):null,latestSkip:skipped?readSkip(skipped):null,missed:await readPlanMissedWorkInTransaction(db,owner,plan.id),...(plan.triggerRetirement?{triggerRetirement:plan.triggerRetirement}:{})}
    await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }

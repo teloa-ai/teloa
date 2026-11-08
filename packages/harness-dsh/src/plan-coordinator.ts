@@ -1,7 +1,7 @@
 import {WorkError} from '@teloa/contract'
 import type {PlanDshDispatchJob} from './plan-dispatch-dsh.ts'
 
-type Plan={id:string;state:'active'|'paused'|'archived'}
+type Plan={id:string;state:'active'|'paused'|'archived';triggerRetirement?:import('@teloa/contract').PlanTriggerRetirement}
 type Occurrence={id:string;planId:string;taskRequestId:string}
 type Cursor={claimedAt:string;claimId:string}
 type Execution={planId?:string;job:PlanDshDispatchJob;action:'prepare'|'start'|'reconcile'|'skip';run?:{id:string}|null;reason?:'task-ended'}
@@ -126,7 +126,7 @@ export class PlanCoordinator{
     },false)
     if(!result.ok){plansComplete=false;break}
     for(const error of result.value.errors??[])await attempt({phase:'cycle',planId:error.planId},async()=>{throw corrupt()})
-    active.push(...result.value.items.filter(plan=>plan.state==='active'))
+    active.push(...result.value.items.filter(plan=>plan.state==='active'&&!plan.triggerRetirement))
     if(!result.value.cursor)break
     plansCursor=result.value.cursor
    }

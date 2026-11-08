@@ -19,7 +19,8 @@ import {detachIndustryInstanceByItem} from './industry-instance-kit.ts'
 import {initializeBusinessSpaces} from './business-spaces.ts'
 import {BusinessScopeService,isBusinessScopeDomain} from './business-scopes.ts'
 import {readEdition} from '../edition.ts'
-import {detachTableByKind as retireDetachTableByKind,detachTables,presentTables,carriedInstanceHolders,pauseLoadPlans,retireIndustryLoadInTransaction,type IndustryLoadPlanPort} from './industry-load-retire.ts'
+import {detachTableByKind as retireDetachTableByKind,detachTables,presentTables,carriedInstanceHolders,retireIndustryLoadInTransaction,type IndustryLoadPlanPort} from './industry-load-retire.ts'
+import {industryUpgradePlanBlockers,retireIndustryUpgradePlanTriggers} from './industry-upgrade-plans.ts'
 import type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationLoadEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 export type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
@@ -569,13 +570,6 @@ export class IndustryLoadService{
   return found.slice(0,blockerLimit)
  }
  /**
-  * 暂停该加载创建且仍在生效的计划：原因记在计划变更台账，计划与其历史仍完整属于本人。
-  * 缺表门槛同样只列本查询联接的两张表——它与阻塞检查是两笔独立判据，互不依赖对方的表是否存在。
-  */
- private async pausePlans(db:PoolClient,ownerId:string,loadId:string,present:Set<string>,note:string,dependency:string):Promise<void>{
-  return pauseLoadPlans(db,ownerId,loadId,present,{note,dependency,plans:this.plans,identity:this.identity})
- }
- /**
   * 本加载沿用来的持有实例：继任加载上的沿用项自己没有实例行，实例仍挂在被替代（或更早）的加载上，
   * 因此按 `load_id` 一行都找不到。卸载继任加载要连它们一起解除，否则升级过的模板卸载后仍留着一批可写实例。
   * 只取四类 kit 实例：知识与岗位的沿用项同样不改下游对象状态，与卸载"本地对象一律保留"的取舍一致。
@@ -727,15 +721,14 @@ export class IndustryLoadService{
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[current.scope,...await teamConfigurationLoadEmployeeScopes(db,ownerId,loadId)])
    await this.lockConfiguration(db,ownerId,current.scope)
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
-   const present=await this.present(db,[...detachTables,'teloa_roles','teloa_industry_role_instances','teloa_skill_installations','teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs'])
+   const present=await this.present(db,[...detachTables,'teloa_roles','teloa_industry_role_instances','teloa_skill_installations','teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs','teloa_plan_task_links'])
    const upgradeRoleIds=await lockIndustryUpgradeEmployees(db,ownerId,current,present)
    const locked=(await db.query('select owner_id,status,mapping_hash,content_hash,space_id from teloa_industry_loads where id=$1 for update',[loadId])).rows[0]
    if(!locked||locked.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
    if(locked.mapping_hash!==spec.expectedMappingHash)throw new WorkError('teloa/version-conflict','行业模板加载的资源映射已变化，请重新核对。')
    if(locked.content_hash!==current.contentHash||locked.space_id!==current.space.id)throw corrupt()
-   // 旧计划仍由暂停流程收口；普通版本化资源另按真实运行快照判断，不复用卸载的 Skill 阻断。
-   const blocked=await this.blockers(db,ownerId,loadId,present,true)
+   const blocked=await industryUpgradePlanBlockers(db,ownerId,loadId,present)
    if(blocked.length)throw new WorkError('teloa/conflict','存在进行中的计划执行或运行，暂不能升级。',{blockers:blocked})
    if((await db.query("select to_regclass('teloa_employee_knowledge_import_transitions') as present")).rows[0]?.present!=null&&(await db.query("select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and load_id=$2 and state='pending' limit 1",[ownerId,loadId])).rowCount)throw new WorkError('teloa/conflict','当前包知识尚在接入，请先重试完成资料接入或卸载当前包，再升级。',{reason:'employee-knowledge-import-pending'})
    const preparedKnowledge=await this.preparedKnowledge(db,ownerId,current)
@@ -775,7 +768,7 @@ export class IndustryLoadService{
    for(const target of detachTargets)if(present.has(target.table))await detachIndustryInstanceByItem(db,target.table,ownerId,target.itemInstanceId,now)
    for(const target of roleTargets)await this.roles!.applyTemplateInTransaction(db,ownerId,target,configurationChange)
    for(const change of skillPreview.roleChanges??[])await this.roles!.applySkillBindingsInTransaction!(db,ownerId,change,configurationChange)
-   await this.pausePlans(db,ownerId,loadId,present,'模板已升级，请在新版本重新启用','持续计划服务尚未接入，不能升级仍在生效的行业计划。')
+   await retireIndustryUpgradePlanTriggers(db,ownerId,{loadId,successorLoadId:successorId,requestId,at:now},present)
    await db.query('insert into teloa_industry_load_upgrade_requests values($1,$2,$3,$4,$5)',[ownerId,requestId,JSON.stringify(spec),loadId,successorId])
    await finishTeamConfigurationChange(db,configurationChange,{kind:'package-upgrade',requestId},now)
    const superseded=await this.read(db,ownerId,loadId),successor=await this.read(db,ownerId,successorId)

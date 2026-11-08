@@ -31,7 +31,7 @@ const identity={id:randomUUID,now:()=>new Date().toISOString()},trigger={kind:'s
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:8});await initializeTeloaDatabase(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 const roleFields={name:'计划核对员',kind:'employee' as const,scopes:['SOC'],duty:'核对资料',dataScope:'明确资料',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'worker'}}
-function selected(revision:TeamConfigurationRevision){if(revision.snapshot.format!=='teloa.team-configuration/v6')throw Error('missing plan definitions');return revision.snapshot.plans}
+function selected(revision:TeamConfigurationRevision){if(!('plans' in revision.snapshot))throw Error('missing plan definitions');return revision.snapshot.plans}
 async function fixture(auto=false,state:'active'|'paused'='active'){
  const owner=randomUUID(),history=new TeamConfigurationRevisionService(pool),actor={ownerId:owner,scopeIds:['SOC','AppSec','general']},plans=new PlanService(pool,identity,undefined,ownerAuthority),ports=auto?{plans}:undefined,roles=new RoleService(pool,identity,ports),role=await roles.create(owner,{requestId:randomUUID(),fields:roleFields},{state})
  const fields={title:'每日资料核对',goal:'生成简报',scope:'SOC',dataScope:'明确资料',delivery:'带来源简报',roleId:role.id,expectedRoleVersion:role.version,trigger,notificationPolicy:'attention' as const},request={requestId:randomUUID(),fields,source:{kind:'manual' as const}}

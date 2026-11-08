@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createPlanApi,projectSavedPlan,type PlanCreateFields,type PlanSource} from '../src/client/plan-api.ts'
 import {planBlock} from '../src/client/continuous-preview.ts'
+import {planLifecycle} from '../src/client/status-presentation.ts'
 
 const planId='11111111-1111-4111-8111-111111111111',roleId='22222222-2222-4222-8222-222222222222',requestId='33333333-3333-4333-8333-333333333333'
 const at='2026-09-11T00:00:00.000Z',later='2026-09-11T01:00:00.000Z'
@@ -9,6 +10,13 @@ const trigger={kind:'schedule' as const,cadence:'daily' as const,weekday:1,time:
 const fields:PlanCreateFields={title:'每日核对',goal:'核对新增资料。',scope:'general',dataScope:'本人已授权资料。',delivery:'变化与待核对项。',roleId,expectedRoleVersion:3,trigger,notificationPolicy:'attention'}
 const source:PlanSource={kind:'market-content',contentId:'44444444-4444-4444-8444-444444444444',contentHash:'a'.repeat(64),resourceId:'daily-review',resourceVersion:'1.0.0'}
 const row={id:planId,ownerId:'local:owner',title:fields.title,goal:fields.goal,scope:fields.scope,dataScope:fields.dataScope,delivery:fields.delivery,roleId,roleVersion:3,trigger,notificationPolicy:fields.notificationPolicy,source,version:1,configVersion:1,state:'paused' as const,archivedReason:null,archivedAt:null,createdAt:at,updatedAt:at}
+
+test('升级停发与执行状态分别回读，保留目录身份且不展示成仍会触发',async()=>{
+ const triggerRetirement={reason:'package-upgrade',loadId:requestId,successorLoadId:roleId,requestId,at,planVersion:1,configVersion:1},raw={...row,state:'active',triggerRetirement}
+ const saved=await createPlanApi(async()=>raw).get(planId),projected=projectSavedPlan(saved)
+ assert.deepEqual(saved,raw);assert.equal(projected.enabled,true);assert.equal(planLifecycle(projected),'retired');assert.match(planBlock(projected,[]),/不再创建新任务/)
+ for(const bad of [{...raw,source:{kind:'manual'}},{...raw,configVersion:2},{...raw,triggerRetirement:{...triggerRetirement,planVersion:2}},{...raw,triggerRetirement:{...triggerRetirement,successorLoadId:requestId}},{...raw,triggerRetirement:{...triggerRetirement,extra:true}}])await assert.rejects(createPlanApi(async()=>bad).get(planId))
+})
 
 test('本人计划严格回读固定executor和方法来源，投影不伪造员工或依赖员工目录',async()=>{
  const executor={kind:'owner' as const,grantId:planId,grantVersion:1},completionPolicy={kind:'manual' as const}

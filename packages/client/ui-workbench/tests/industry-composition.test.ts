@@ -33,6 +33,13 @@ const manifest=(resources:IndustryResource[]):IndustryManifest=>({format:'teloa.
 const zh=(key:string,params?:Record<string,string|number>)=>translateMessage('zh-CN',key as never,params)
 const plain=(value:number)=>String(value)
 
+test('团队自动化概览区分停止新触发和归档，不把仍在完成原任务的计划显示为接收新工作',()=>{
+ const triggerRetirement={reason:'package-upgrade' as const,loadId:'11111111-1111-4111-8111-111111111111',successorLoadId:'22222222-2222-4222-8222-222222222222',requestId:'33333333-3333-4333-8333-333333333333',at:'2030-01-02T00:00:00.000Z',planVersion:2,configVersion:1}
+ const rows=composeFromWorkspace({scope:'general',loads:[],roles:[],plans:[{scope:'general',state:'active',title:'升级前计划',triggerRetirement},{scope:'general',state:'archived',title:'归档计划',triggerRetirement}]})
+ const states=rows.find(row=>row.id==='method')!.items.map(item=>item.state)
+ assert.deepEqual(states,['trigger-retired','retired']);assert.equal(zh(COMPOSITION_STATE_KEYS[states[0]!]),'已停止新触发')
+})
+
 const item=(kind:IndustryLoadRecord['items'][number]['kind'],index:number,status:IndustryLoadRecord['items'][number]['status']='active'):IndustryLoadRecord['items'][number]=>
  ({localId:kind+'-'+index,instanceId:`42345678-1234-4234-8234-1234567890${String(index).padStart(2,'0')}`,kind,title:kind+' 标题',version:'1.0.0',required:true,status})
 const load=(items:IndustryLoadRecord['items'],scope='general'):IndustryLoadRecord=>({
@@ -264,7 +271,7 @@ test('插件加载后落到 extension 落点并带就绪说明，不再无处可
 })
 
 test('状态词表覆盖 composeFromWorkspace 可能产出的每一种状态',()=>{
- const states:CompositionItemState[]=['active','paused','retired','default-twin','installed','pending-authorization','pinned','pinned-version','pending-pin','connected','discovered','disconnected','has-data','no-data','available','missing-field','missing-connection','needs-restart','pending-install','unverified','installing','pending-enable','install-failed']
+ const states:CompositionItemState[]=['active','paused','retired','trigger-retired','default-twin','installed','pending-authorization','pinned','pinned-version','pending-pin','connected','discovered','disconnected','has-data','no-data','available','missing-field','missing-connection','needs-restart','pending-install','unverified','installing','pending-enable','install-failed']
  assert.deepEqual(Object.keys(COMPOSITION_STATE_KEYS).sort(),[...states].sort())
  const ids:CompositionRowId[]=['staff','skill','knowledge','source','board','method','extension']
  assert.deepEqual(COMPOSITION_ROWS.map(row=>row.id),ids)

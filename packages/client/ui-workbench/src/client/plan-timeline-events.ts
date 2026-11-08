@@ -8,7 +8,7 @@ import {sortTimeline,type TimelineEvent} from './object-timeline.ts'
 
 export type PlanTimelineFaces={executions:ReactNode;execution:(item:PlanExecutionHistoryItem)=>ReactNode;skips:ReactNode;source:ReactNode}
 export type PlanTimelineInput={
- plan:Pick<SavedPlan,'id'|'version'|'configVersion'|'createdAt'|'updatedAt'|'source'>
+ plan:Pick<SavedPlan,'id'|'version'|'configVersion'|'createdAt'|'updatedAt'|'source'|'triggerRetirement'>
  executions:readonly PlanExecutionHistoryItem[];skips:readonly PlanScheduleSkip[]
  sourceLabel:string
  faces:PlanTimelineFaces;stamp:(at:string)=>string;t:TeloaTranslate
@@ -43,6 +43,7 @@ export function planTimelineEvents(input:PlanTimelineInput):TimelineEvent[]{
   })
  })
  if(plan.configVersion>1)events.push({id:'revision',kind:'revision',at:plan.updatedAt,title:t('plan.timeline.revision',{version:plan.configVersion,revision:plan.version})})
+ if(plan.triggerRetirement)events.push({id:'retirement:'+plan.triggerRetirement.requestId,kind:'change',at:plan.triggerRetirement.at,title:t('plan.status.triggerRetired'),detail:t('plan.status.triggerRetiredDetail')})
  events.push({id:'source',kind:'source',at:plan.createdAt,title:t('plan.timeline.source',{label:sourceLabel}),detail:faces.source})
  return sortTimeline(events)
 }

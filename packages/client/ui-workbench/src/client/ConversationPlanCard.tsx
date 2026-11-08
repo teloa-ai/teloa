@@ -15,10 +15,10 @@ export function ConversationPlanClock({sessionId,directory}:{sessionId:string;di
  const plans=snapshot.status==='ready'?plansForConversation(snapshot.plans,sessionId):[]
  useEffect(()=>{if(!open)return;const dismiss=(event:PointerEvent)=>{if(!anchor.current?.contains(event.target as Node))setOpen(false)};document.addEventListener('pointerdown',dismiss);return()=>document.removeEventListener('pointerdown',dismiss)},[open])
  if(!plans.length)return null
- const title=plans.map(plan=>`${plan.title} · ${triggerLabel(plan.trigger,t)} · ${t(plan.state==='active'?'status.enabled':'status.paused')}`).join('\n')
+ const title=plans.map(plan=>`${plan.title} · ${triggerLabel(plan.trigger,t)} · ${t(plan.triggerRetirement?'plan.status.triggerRetired':plan.state==='active'?'status.enabled':'status.paused')}`).join('\n')
  return <div ref={anchor} className={css.clockAnchor} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();setOpen(false);anchor.current?.querySelector('button')?.focus()}}}>
-  <button type="button" className={css.clock} data-active={plans.some(plan=>plan.state==='active')} title={title} aria-label={zh?`${hant?'查看定時計劃':'查看定时计划'}（${plans.length}）`:`View scheduled plans (${plans.length})`} {...(plans.length>1?{'aria-expanded':open,'aria-haspopup':'dialog' as const}:{})} onClick={event=>{event.stopPropagation();if(plans.length===1)directory.open(plans[0]!.id);else setOpen(value=>!value)}}><Clock size={14} aria-hidden/>{plans.length>1&&<small>{plans.length}</small>}</button>
-  {open&&plans.length>1&&<div className={css.planMenu} role="dialog" aria-label={zh?(hant?'會話定時計劃':'会话定时计划'):'Conversation schedules'}>{plans.map(plan=><button type="button" key={plan.id} onClick={()=>{setOpen(false);directory.open(plan.id)}}><strong>{plan.title}</strong><small>{triggerLabel(plan.trigger,t)} · {t(plan.state==='active'?'status.enabled':'status.paused')}</small></button>)}</div>}
+  <button type="button" className={css.clock} data-active={plans.some(plan=>plan.state==='active'&&!plan.triggerRetirement)} title={title} aria-label={zh?`${hant?'查看定時計劃':'查看定时计划'}（${plans.length}）`:`View scheduled plans (${plans.length})`} {...(plans.length>1?{'aria-expanded':open,'aria-haspopup':'dialog' as const}:{})} onClick={event=>{event.stopPropagation();if(plans.length===1)directory.open(plans[0]!.id);else setOpen(value=>!value)}}><Clock size={14} aria-hidden/>{plans.length>1&&<small>{plans.length}</small>}</button>
+  {open&&plans.length>1&&<div className={css.planMenu} role="dialog" aria-label={zh?(hant?'會話定時計劃':'会话定时计划'):'Conversation schedules'}>{plans.map(plan=><button type="button" key={plan.id} onClick={()=>{setOpen(false);directory.open(plan.id)}}><strong>{plan.title}</strong><small>{triggerLabel(plan.trigger,t)} · {t(plan.triggerRetirement?'plan.status.triggerRetired':plan.state==='active'?'status.enabled':'status.paused')}</small></button>)}</div>}
  </div>
 }
 
@@ -37,16 +37,16 @@ export function SavedConversationPlanCard({plan,directory,api,roleName}:{plan:Re
  const {locale,t,dateTime}=useI18n(),zh=locale.startsWith('zh'),hant=locale.startsWith('zh-TW')||locale.startsWith('zh-HK')||locale.startsWith('zh-Hant'),[name,setName]=useState(''),[schedule,setSchedule]=useState<PlanScheduleSummary>(),[error,setError]=useState('')
  const copy=(cn:string,tw:string,en:string)=>zh?(hant?tw:cn):en
  useEffect(()=>{let live=true;setName('');if(plan.roleId===null)return()=>{live=false};void roleName(plan.roleId).then(value=>{if(live)setName(value)},()=>{});return()=>{live=false}},[plan.roleId,roleName])
- useEffect(()=>{let live=true;setSchedule(undefined);setError('');const load=()=>{void api.schedule(plan.id).then(value=>{if(live){setSchedule(value);setError('')}},cause=>{if(live){setSchedule(undefined);setError(localizeWorkError(locale,cause))}})};load();const timer=plan.state==='active'?setInterval(()=>{if(!document.hidden)load()},10000):undefined;return()=>{live=false;clearInterval(timer)}},[api,plan.id,plan.version,plan.state,locale])
+ useEffect(()=>{let live=true;setSchedule(undefined);setError('');const load=()=>{void api.schedule(plan.id).then(value=>{if(live){setSchedule(value);setError('')}},cause=>{if(live){setSchedule(undefined);setError(localizeWorkError(locale,cause))}})};load();const timer=plan.state==='active'&&!plan.triggerRetirement?setInterval(()=>{if(!document.hidden)load()},10000):undefined;return()=>{live=false;clearInterval(timer)}},[api,plan.id,plan.version,plan.state,plan.triggerRetirement?.requestId,locale])
  const responsible=plan.executor?t('continuous.ownerAgent'):name
- const state=t(plan.state==='active'?'status.enabled':plan.state==='archived'?'status.archived':'status.paused'),next=schedule?.available?schedule.overview?.nextAt:null
+ const state=t(plan.state==='archived'?'status.archived':plan.triggerRetirement?'plan.status.triggerRetired':plan.state==='active'?'status.enabled':'status.paused'),next=schedule?.available?schedule.overview?.nextAt:null
  return <section className={css.card} aria-label={copy('定时任务卡片','定時任務卡片','Scheduled task')} data-plan-id={plan.id}>
   <button type="button" className={css.open} onClick={()=>directory.open(plan.id)} aria-label={copy('打开计划：','開啟計劃：','Open schedule: ')+plan.title}>
    <span className={css.emblem}><CalendarClock size={16} aria-hidden/></span>
    <span className={css.heading}><strong>{plan.title}</strong><small>{triggerLabel(plan.trigger,t)}</small></span>
-   <span className={css.state} data-active={plan.state==='active'}>{state}</span><ChevronRight size={16} aria-hidden/>
+   <span className={css.state} data-active={plan.state==='active'&&!plan.triggerRetirement}>{state}</span><ChevronRight size={16} aria-hidden/>
   </button>
-  <footer><span>{responsible}{responsible&&' · '}{plan.state!=='active'?(plan.state==='paused'?copy('暂停中','暫停中','Paused'):copy('已归档','已封存','Archived')):next?copy('下次：','下次：','Next: ')+dateTime(next,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):copy('下次运行待核对','下次執行待核對','Next run unavailable')}</span><small>{copy('独立任务','獨立任務','Independent runs')}</small></footer>
+  <footer><span>{responsible}{responsible&&' · '}{plan.state!=='archived'&&plan.triggerRetirement?t('plan.status.triggerRetired'):plan.state!=='active'?(plan.state==='paused'?copy('暂停中','暫停中','Paused'):copy('已归档','已封存','Archived')):next?copy('下次：','下次：','Next: ')+dateTime(next,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):copy('下次运行待核对','下次執行待核對','Next run unavailable')}</span><small>{copy('独立任务','獨立任務','Independent runs')}</small></footer>
   {error&&<small className={css.error} role="alert">{error}<button type="button" onClick={()=>directory.open(plan.id)}>{copy('查看计划','查看計劃','View schedule')}</button></small>}
  </section>
 }

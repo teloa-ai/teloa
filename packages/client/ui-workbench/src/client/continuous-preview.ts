@@ -15,7 +15,7 @@ export const isPlanNotificationPolicy=(value:unknown):value is PlanNotificationP
 export type PlanFields={groupId?:string|null;title:string;scope:CollaborationScope;goal:string;dataScope:string;delivery:string;roleId:string;trigger:PlanTrigger;notificationPolicy?:PlanNotificationPolicy;completionPolicy?:TaskCompletionPolicy}
 type PlanHistory={text:string;at:string}
 /** `systemDigest` 仅由持久计划来源 `system-digest`（Auto Dream 系统计划）投影而来，供显示层本地化固定标题，不参与编辑与回传。 */
-type ContinuousPlanRecord={id:string;version:number;revision:number;template?:PlanTemplate;enabled:boolean;archived:boolean;handoff?:{fromId:string;reason:string};history:PlanHistory[];systemDigest?:true}
+type ContinuousPlanRecord={triggerRetirement?:import('@teloa/contract').PlanTriggerRetirement;id:string;version:number;revision:number;template?:PlanTemplate;enabled:boolean;archived:boolean;handoff?:{fromId:string;reason:string};history:PlanHistory[];systemDigest?:true}
 export type ContinuousPlan=ContinuousPlanRecord&({fields:PlanFields;executor?:never}|{fields:Omit<PlanFields,'roleId'>&{scope:'general';roleId:null};executor:OwnerPlanExecutor})
 export type PlanRun={id:string;planId:string;occurrenceId:string;revision:number;snapshot:{version:number;fields:PlanFields;template?:PlanTemplate};actor:{id:string;name:string};input:string;state:'running'|'completed'|'failed';result:string;output:string;createdAt:string;finishedAt?:string;retryOf?:string;resolution?:{note:string;at:string};taskId?:string;artifact?:ArtifactRef}
 export type ContinuousPreview={plans:ContinuousPlan[];runs:PlanRun[];loaded:boolean}
@@ -49,6 +49,7 @@ export function triggerLabel(trigger:PlanTrigger,t?:TeloaTranslate):string{
 }
 export function planBlock(plan:ContinuousPlan,roles:PreviewRole[],t?:TeloaTranslate):string{
   if(plan.archived)return t?t('continuous.block.archived'):'计划已归档，保留历史，不接受新触发。'
+  if(plan.triggerRetirement)return t?t('plan.status.triggerRetiredDetail'):'业务包已升级，此计划不再创建新任务，已有任务按原版本和当前授权继续执行。'
   if(plan.handoff)return t?t('continuous.block.handoff'):'计划等待员工交接。'
   if(plan.executor)return plan.enabled?'':t?t('continuous.block.paused'):'计划已暂停；恢复后不补跑历史触发。'
   const role=roles.find(item=>item.id===plan.fields.roleId)

@@ -79,7 +79,7 @@ import {canResolveHandoff} from './task-handoff-presentation.js'
 import {securityActionEvidence} from './security-action-evidence.js'
 import type {SkillUpgradeApi} from './skill-upgrade-api.js'
 import type {SkillAvailabilityApi} from './skill-availability-api.js'
-import {projectSavedPlan,type PlanApi,type SavedPlan} from './plan-api.js'
+import {projectSavedPlan,latestSavedPlan,type PlanApi,type SavedPlan} from './plan-api.js'
 import type {MarketContentApi} from './market-content-api.js'
 import type {IndustryLoadApi,IndustryLoadRecord,IndustryLoadCreateInput,IndustryLoadUnloadInput,IndustryLoadUpgradeInput} from './industry-load-api.js'
 import type {IndustryKnowledgeApi,IndustryKnowledgeInstance,IndustryKnowledgeRequest} from './industry-knowledge-api.js'
@@ -797,7 +797,7 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
   const instantiateIndustryRole=async(input:IndustryRoleRequest)=>{try{const row=await industryRoleApi.instantiate(input);industryRoleGeneration.current++;mergeIndustryRoles([row]);return row}finally{refreshIndustryRoleState(value=>value+1)}}
   const recoverIndustryRole=async()=>{try{const row=await industryRoleApi.recover();industryRoleGeneration.current++;mergeIndustryRoles([row]);return row}finally{refreshIndustryRoleState(value=>value+1)}}
   // 卸载是一笔跨六类实例的批量写：成功后加载目录与所有实例目录一起重读，任何一处旧数据都会误导后续操作。
-  const refreshIndustryDirectories=async()=>{await Promise.all([loadBusinessDirectory(),loadIndustryLoads(),loadIndustryKnowledge(),loadIndustryDataSources(),loadIndustryExecutionTools(),loadIndustryMcpConnections(),loadIndustryPlugins(),loadIndustryRoles()].map(pending=>pending.catch(()=>{})))}
+  const refreshIndustryDirectories=async()=>{await Promise.all([loadBusinessDirectory(),loadIndustryLoads(),loadIndustryKnowledge(),loadIndustryDataSources(),loadIndustryExecutionTools(),loadIndustryMcpConnections(),loadIndustryPlugins(),loadIndustryRoles(),loadSavedPlans()].map(pending=>pending.catch(()=>{})))}
   const unloadIndustryLoad=async(input:IndustryLoadUnloadInput)=>{try{await industryLoadApi.unload(input);await refreshIndustryDirectories()}finally{refreshIndustryLoadState(value=>value+1)}}
   const recoverIndustryLoadUnload=async()=>{try{await industryLoadApi.recoverUnload();await refreshIndustryDirectories()}finally{refreshIndustryLoadState(value=>value+1)}}
   // 升级成功后重读全部行业目录，并直接定位到继任加载的资源视图。
@@ -806,7 +806,7 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
   const mergeSavedPlans=(rows:SavedPlan[])=>{
     conversationPlans.merge(rows)
     const next=[...savedPlansRef.current]
-    for(const row of rows){const index=next.findIndex(plan=>plan.id===row.id);if(index>=0&&next[index]!.version>row.version)continue;if(index>=0)next[index]=row;else next.push(row)}
+    for(const row of rows){const index=next.findIndex(plan=>plan.id===row.id),current=next[index],resolved=latestSavedPlan(current,row);if(resolved===current)continue;if(index>=0)next[index]=resolved;else next.push(resolved)}
     const projected=next.map(projectSavedPlan)
     savedPlansRef.current=next;setSavedPlans(next)
     setTasks(current=>({...current,continuous:{...current.continuous,plans:[...current.continuous.plans.filter(plan=>!projected.some(row=>row.id===plan.id)),...projected]}}))
@@ -2754,7 +2754,7 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
 
   /** 空间目录与详情的唯一装配处：页内第三栏与右栏 teloa.business 页签共用。 */
   /** 只统计当前范围里真实启用的已保存自动化；模板加载数不是自动化数。 */
-  const businessScopeAutomations=(scope:string)=>savedPlans.filter(plan=>plan.scope===scope&&plan.state==='active').length
+  const businessScopeAutomations=(scope:string)=>savedPlans.filter(plan=>plan.scope===scope&&plan.state==='active'&&!plan.triggerRetirement).length
   /** 七行里的自动化读真实的持续计划；归档的计划已经不在这个业务里干活，不该被算进来。 */
   const businessCompositionPlans=savedPlans.filter(plan=>plan.state!=='archived')
   /**
