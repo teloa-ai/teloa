@@ -1,3 +1,4 @@
+import {readTeamPackageKnowledgeVersions,teamPackageKnowledgeResetLoads,type TeamPackageKnowledgeVersions} from './team-configuration-package-knowledge.ts'
 import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
 import {industryUpdateCanonical as canonical} from './industry-update-compare.ts'
@@ -12,6 +13,7 @@ export type TeamPackageRestoration={
  stateHash:string
  applicationVersions?:TeamPackageApplicationVersions
  skillVersions?:TeamPackageSkillVersions
+ knowledgeVersions?:TeamPackageKnowledgeVersions
 }
 export const restorableInstanceKinds=['role','knowledge','data-source','execution-tool','mcp','plugin'] as const
 export type IndustryLoadRestoration={loadId:string;configurationVersion:number;configurationHash:string;requestId:string}
@@ -22,29 +24,31 @@ function exact(v:unknown,keys:readonly string[]){if(!isRecord(v)||Object.keys(v)
 export function readIndustryLoadRestoration(value:unknown):IndustryLoadRestoration{const r=exact(value,['loadId','configurationVersion','configurationHash','requestId']);if(!uuid(r.loadId)||!uuid(r.requestId)||!hash(r.configurationHash)||!Number.isSafeInteger(r.configurationVersion)||Number(r.configurationVersion)<1||Number(r.configurationVersion)>2147483647)throw bad();return r as IndustryLoadRestoration}
 const order=(a:string,b:string)=>a<b?-1:a>b?1:0
 export function readTeamPackageRestoration(value:unknown,current:TeamConfigurationComposition,target:TeamConfigurationComposition):TeamPackageRestoration{
- const row=exact(value,['removedLoadIds','restored','stateHash',...['applicationVersions','skillVersions'].filter(k=>isRecord(value)&&Object.hasOwn(value,k))]),before=new Map(current.packages.map(p=>[p.loadId,p])),after=new Map(target.packages.map(p=>[p.loadId,p]))
+ const row=exact(value,['removedLoadIds','restored','stateHash',...['applicationVersions','skillVersions','knowledgeVersions'].filter(k=>isRecord(value)&&Object.hasOwn(value,k))]),before=new Map(current.packages.map(p=>[p.loadId,p])),after=new Map(target.packages.map(p=>[p.loadId,p]))
  if(!hash(row.stateHash)||!Array.isArray(row.removedLoadIds)||!row.removedLoadIds.every(uuid)||!Array.isArray(row.restored)||row.restored.length>1000)throw bad()
- const removed=[...before.keys()].filter(id=>!after.has(id)).sort(order),added=target.packages.filter(p=>!before.has(p.loadId))
+ const resets=new Set(teamPackageKnowledgeResetLoads(current,target)),removed=[...before.keys()].filter(id=>!after.has(id)||resets.has(id)).sort(order),added=target.packages.filter(p=>!before.has(p.loadId)||resets.has(p.loadId))
  if(canonical(row.removedLoadIds)!==canonical(removed)||row.restored.length!==added.length||!removed.length&&!added.length)throw bad()
  for(const [id,p] of before)if(after.has(id)&&canonical(p)!==canonical(after.get(id)))throw bad()
  const used=new Set([...current.packages,...target.packages].flatMap(p=>[p.loadId,...p.items.map(i=>i.instanceId)])),seen=new Set<string>()
  const claim=(v:unknown)=>{if(!uuid(v)||used.has(v))throw bad();used.add(v);return v}
  const restored=row.restored.map(v=>{
   const r=exact(v,['sourceLoadId','loadId','mappingHash','items']),source=typeof r.sourceLoadId==='string'?after.get(r.sourceLoadId):undefined
-  if(!source||before.has(source.loadId)||seen.has(source.loadId)||!hash(r.mappingHash)||!Array.isArray(r.items)||r.items.length!==source.items.length)throw bad();seen.add(source.loadId)
+  if(!source||before.has(source.loadId)&&!resets.has(source.loadId)||seen.has(source.loadId)||!hash(r.mappingHash)||!Array.isArray(r.items)||r.items.length!==source.items.length)throw bad();seen.add(source.loadId)
   const loadId=claim(r.loadId),originals=new Map(source.items.map(i=>[i.instanceId,i])),itemKeys=new Set<string>()
   const items=r.items.map(v=>{
    const i=exact(v,['sourceItemId','itemInstanceId','carriedFrom']),original=typeof i.sourceItemId==='string'?originals.get(i.sourceItemId):undefined
    if(!original||itemKeys.has(original.instanceId))throw bad();itemKeys.add(original.instanceId)
    const expected=original.carriedFrom??original.instanceId,canCarry=!original.skipped&&(restorableInstanceKinds as readonly string[]).includes(original.kind)
-   if(i.carriedFrom!==null&&(!canCarry||i.carriedFrom!==expected)||original.carriedFrom!==null&&i.carriedFrom!==original.carriedFrom)throw bad()
+   if(i.carriedFrom!==null&&(!canCarry||i.carriedFrom!==expected)||original.kind!=='knowledge'&&original.carriedFrom!==null&&i.carriedFrom!==original.carriedFrom)throw bad()
+   if(original.kind==='knowledge'&&'knowledge'in target){const prepared=target.knowledge.packages.some(p=>p.loadId===source.loadId&&p.itemInstanceId===original.instanceId);if(i.carriedFrom!==(prepared?expected:null))throw bad()}
    return {sourceItemId:original.instanceId,itemInstanceId:claim(i.itemInstanceId),carriedFrom:i.carriedFrom as string|null}
   }).sort((a,b)=>order(a.sourceItemId,b.sourceItemId))
   return {sourceLoadId:source.loadId,loadId,mappingHash:r.mappingHash,items}
  }).sort((a,b)=>order(a.sourceLoadId,b.sourceLoadId))
  const applicationVersions=Object.hasOwn(row,'applicationVersions')?readTeamPackageApplicationVersions(row.applicationVersions,current,target,removed,restored.map(r=>r.sourceLoadId)):undefined
  const skillVersions=Object.hasOwn(row,'skillVersions')?readTeamPackageSkillVersions(row.skillVersions,current,target,removed,restored.map(r=>r.sourceLoadId)):undefined
- return {removedLoadIds:removed,restored,stateHash:row.stateHash,...applicationVersions?{applicationVersions}:{},...skillVersions?{skillVersions}:{}}
+ const knowledgeVersions=Object.hasOwn(row,'knowledgeVersions')?readTeamPackageKnowledgeVersions(row.knowledgeVersions,current,target,removed,restored.map(r=>r.sourceLoadId)):undefined
+ return {removedLoadIds:removed,restored,stateHash:row.stateHash,...applicationVersions?{applicationVersions}:{},...skillVersions?{skillVersions}:{},...knowledgeVersions?{knowledgeVersions}:{}}
 }
 
 /** 只映射包采用身份；员工、连接、工件、计划来源和运行记录仍保持原身份。 */
@@ -62,7 +66,9 @@ export function materializeTeamPackageRestoration(current:TeamConfigurationCompo
 /** 这些采用层必须与新布局一起切换；只写布局不能完成整个恢复。 */
 export function teamPackageRestorationNeedsResourceWrites(current:TeamConfigurationComposition,target:TeamConfigurationComposition,value:TeamPackageRestoration):boolean{
  const plan=readTeamPackageRestoration(value,current,target),ids=new Set([...plan.removedLoadIds,...plan.restored.map(r=>r.sourceLoadId)])
- return [current,target].some(s=>!plan.skillVersions&&s.skills.some(r=>ids.has(r.loadId))||'knowledge'in s&&s.knowledge.packages.some(r=>ids.has(r.loadId))||'packageInstances'in s&&s.packageInstances.some(r=>ids.has(r.loadId))||!plan.applicationVersions&&'applicationAdoptions'in s&&s.applicationAdoptions.some(r=>ids.has(r.loadId))||'plans'in s&&s.plans.length>0&&s.packages.some(p=>ids.has(p.loadId)&&p.items.some(i=>i.kind==='plan'))||s.businessConfiguration!==null&&s.packages.some(p=>ids.has(p.loadId)&&p.items.some(i=>i.kind==='business-configuration')))
+ return [current,target].some(s=>!plan.skillVersions&&s.skills.some(r=>ids.has(r.loadId))||!plan.knowledgeVersions&&'knowledge'in s&&s.knowledge.packages.some(r=>ids.has(r.loadId))||'packageInstances'in s&&s.packageInstances.some(r=>ids.has(r.loadId))||!plan.applicationVersions&&'applicationAdoptions'in s&&s.applicationAdoptions.some(r=>ids.has(r.loadId))||'plans'in s&&s.plans.length>0&&s.packages.some(p=>ids.has(p.loadId)&&p.items.some(i=>i.kind==='plan'))||s.businessConfiguration!==null&&s.packages.some(p=>ids.has(p.loadId)&&p.items.some(i=>i.kind==='business-configuration')))
 }
 export function teamPackageApplicationRestoreKeys(plan:TeamPackageRestoration|undefined):Set<string>{return new Set(plan?.applicationVersions?[...plan.applicationVersions.before,...plan.applicationVersions.after].map(i=>'application-adoptions:'+i.loadId+':'+i.itemInstanceId):[])}
 export function teamPackageSkillRestoreKeys(plan:TeamPackageRestoration|undefined):Set<string>{return new Set(plan?.skillVersions?[...plan.skillVersions.before,...plan.skillVersions.after].map(i=>'skill-adoptions:'+i.loadId+':'+i.itemInstanceId):[])}
+
+export function teamPackageKnowledgeRestoreKeys(plan:TeamPackageRestoration|undefined):Set<string>{return new Set(plan?.knowledgeVersions?[...plan.knowledgeVersions.before,...plan.knowledgeVersions.after].map(i=>'knowledge-adoptions:package:'+i.loadId+':'+i.itemInstanceId):[])}

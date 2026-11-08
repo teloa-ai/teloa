@@ -288,3 +288,5 @@ export * from './industry-application-upgrade.ts'
 export * from './team-configuration-package-restore.ts'
 export * from './team-configuration-package-applications.ts'
 export * from './team-configuration-package-skills.ts'
+
+export * from './team-configuration-package-knowledge.ts'

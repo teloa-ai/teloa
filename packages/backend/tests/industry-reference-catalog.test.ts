@@ -1,9 +1,8 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
-import {Pool} from './postgres-test-lifecycle.ts'
+import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {initializeMarketContents,MarketContentStore,type MarketFileInput} from '../src/market/content-store.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
@@ -16,8 +15,8 @@ import {createPublicReferenceCatalog} from '@teloa/mcp-reference/local'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()},bytes=(text:string)=>new TextEncoder().encode(text),file=(path:string,text:string):MarketFileInput=>({path,bytes:bytes(text)})
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeMarketContents(pool);await initializeIndustryLoads(pool);await initializeResources(pool)},{timeout:180_000})
-after(async()=>{await pool?.end();await container?.stop()})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeMarketContents(pool);await initializeIndustryLoads(pool);await initializeResources(pool)},{timeout:180_000})
+after(async()=>{await pool?.end();await stopTestContainer(container)})
 
 async function fixture(db:Pool,owner:string,guide:Uint8Array=bytes('\ufeff# 固定指南\n')){
  const market=new MarketContentStore(db,identity),manifest={format:'teloa.business-package/v2',id:'knowledge-test',title:'资料行业',version:'1.0.0',domain:'research-industry',scope:'research',description:'资料来源验收',resources:[{id:'guide',kind:'knowledge',title:'核对指南',version:'1.0.0',required:true,source:{kind:'local',path:'knowledge/guide.md'}},{id:'optional',kind:'knowledge',title:'缺失资料',version:'1.0.0',required:false,source:{kind:'local',path:'knowledge/missing.md'}},{id:'role',kind:'role',title:'分析岗',version:'1.0.0',required:true,source:{kind:'local',path:'roles/role.json'}}],relations:[{kind:'role-knowledge',from:'role',to:'guide'}],entrypoints:[]}
@@ -41,6 +40,14 @@ test('固定市场内容缺失或改动不能作为行业资料读取',async()=>
  const owner=randomUUID(),{market,loads,load,imported,sourceId}=await fixture(pool,owner),catalog=new IndustryReferenceCatalog(pool,market,loads),actor={ownerId:owner,kind:'human' as const,scopeIds:[load.space.scope]},version=createHash('sha256').update(bytes('\ufeff# 固定指南\n')).digest('hex')
  await pool.query("update teloa_market_files set bytes=$2 where content_id=$1 and path='knowledge/guide.md'",[imported.content.id,Buffer.from('# 已改变')]);await assert.rejects(catalog.read(sourceId,version,{actor,scopeIds:[load.space.scope]}),{code:'teloa/storage-corrupt'});await pool.query("update teloa_market_files set bytes=$2 where content_id=$1 and path='knowledge/guide.md'",[imported.content.id,Buffer.from(bytes('\ufeff# 固定指南\n'))])
  await pool.query("delete from teloa_market_files where content_id=$1 and path='knowledge/guide.md'",[imported.content.id]);await assert.rejects(catalog.read(sourceId,version,{actor,scopeIds:[load.space.scope]}),{code:'teloa/storage-corrupt'})
+})
+
+test('固定来源只检查所选加载，其他加载损坏不触发全量枚举，目标仍核验归属和摘要',async()=>{
+ const owner=randomUUID(),first=await fixture(pool,owner),second=await fixture(pool,owner),catalog=new IndustryReferenceCatalog(pool,first.market,first.loads),actor={ownerId:owner,kind:'human' as const,scopeIds:[first.load.space.scope]},context={actor,scopeIds:actor.scopeIds}
+ await pool.query('update teloa_industry_load_items set instance_id=$2 where load_id=$1 and local_id=$3',[second.load.id,randomUUID(),'guide'])
+ const reference=await catalog.current(first.sourceId,context);assert.equal(reference.id,first.sourceId);assert.equal('text'in reference,false);assert.equal(reference.version,createHash('sha256').update(bytes('\ufeff# 固定指南\n')).digest('hex'))
+ await assert.rejects(catalog.list(context),{code:'teloa/storage-corrupt'});await assert.rejects(catalog.current(first.sourceId,{...context,actor:{...actor,scopeIds:['foreign']}}),{code:'teloa/forbidden'})
+ await pool.query('update teloa_industry_load_items set instance_id=$2 where load_id=$1 and local_id=$3',[first.load.id,randomUUID(),'guide']);await assert.rejects(catalog.current(first.sourceId,context),{code:'teloa/storage-corrupt'})
 })
 
 test('有效导入中的超限或非法 UTF-8 知识不能进入来源目录',async()=>{

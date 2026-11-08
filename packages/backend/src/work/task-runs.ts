@@ -54,7 +54,7 @@ import {readRunIndustryContext,runIndustryContextHash,industryContextNotice,isIn
 import {readRunPlanContext,readStoredRunPlanReport,runPlanContextHash,planContextNotice,planWorkContextNotice,type RunPlanContext,type CompletedPlanRunProof} from './task-run-plan-context.ts'
 import {initializeRoleToolGrants,readRoleToolGrant} from './role-tool-grants.ts'
 import {isMessageReference,readTaskToolArgumentRules,taskToolArgumentsAllowed,type TaskToolArgumentRule,type MessageReference} from '@teloa/contract'
-import {readRunKnowledge,readRunKnowledgeInput,taskRunKnowledgeInput,type RunKnowledge} from './task-run-knowledge.ts'
+import {assertRunKnowledgeCurrent,readRunKnowledge,readRunKnowledgeInput,taskRunKnowledgeInput,type RunKnowledge} from './task-run-knowledge.ts'
 import {resolveRuntimeEmployeeKnowledge,employeeKnowledgeReferenceOrigins} from '../capabilities/employee-knowledge.ts'
 import {readRunSkills,type RunSkill,type TaskRunSkillDatabase} from './task-run-skills.ts'
 import {initializeTaskRunSkillRefs,verifyTaskRunSkillRefs,writeTaskRunSkillRefs} from './task-run-skill-refs.ts'
@@ -401,7 +401,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    const run=await this.readVerified(db,owner,row)
    if((!run.roleSnapshot&&run.executor?.kind!=='owner')||!['prepared','submitting','accepted','active'].includes(run.state)||run.stopRequestedAt!==null)throw new WorkError('teloa/forbidden','本次执行不能再开始新工作。')
    await assertSourceFollowupDispatch(db,owner,run)
-   if(run.executor?.kind==='owner'){const current=await this.currentOwner(db,owner,row.request_spec,row.task_state_version??undefined);return combineWorkAccessLeases([current.grant.admission,{assertCurrent:()=>{if(stopEpoch(owner,runId)!==capturedStop)throw new WorkError('teloa/forbidden','本人已停止本次执行。')}}])}
+   if(run.executor?.kind==='owner'){const current=await this.currentOwner(db,owner,row.request_spec,row.task_state_version??undefined);await assertRunKnowledgeCurrent(db,owner,current.task.scope,run.knowledge);return combineWorkAccessLeases([current.grant.admission,{assertCurrent:()=>{if(stopEpoch(owner,runId)!==capturedStop)throw new WorkError('teloa/forbidden','本人已停止本次执行。')}}])}
    const taskRow=(await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for share',[owner,run.taskId])).rows[0]
    if(!taskRow||!roleRow)throw new WorkError('teloa/forbidden','工作角色或任务已不可用。')
    if(run.textCapability)await assertRunTextControlsCurrent(db,owner,run.textCapability,run.lineage,run.id)
@@ -795,7 +795,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
     try{await assertRunAnalysisControls(db,owner,run.analysisScope!,run.id)}catch(error){if(error instanceof WorkError&&['teloa/conflict','teloa/version-conflict','teloa/forbidden'].includes(error.code)){await manage('rollback');return denied}throw error}
    }
    if(run.executor?.kind==='owner'){
-    try{const current=await this.currentOwner(db,owner,rows.rows[0].request_spec,rows.rows[0].task_state_version??undefined);current.grant.admission.assertCurrent();await manage('commit');return {allowedTools:run.allowedTools,nativeRequestId:run.nativeRequestId,...(run.argumentRules?{argumentRules:run.argumentRules}:{})}}catch(error){if(error instanceof WorkError&&['teloa/conflict','teloa/version-conflict','teloa/forbidden'].includes(error.code)){await manage('rollback');return denied}throw error}
+    try{const current=await this.currentOwner(db,owner,rows.rows[0].request_spec,rows.rows[0].task_state_version??undefined);await assertRunKnowledgeCurrent(db,owner,current.task.scope,run.knowledge);current.grant.admission.assertCurrent();await manage('commit');return {allowedTools:run.allowedTools,nativeRequestId:run.nativeRequestId,...(run.argumentRules?{argumentRules:run.argumentRules}:{})}}catch(error){if(error instanceof WorkError&&['teloa/conflict','teloa/version-conflict','teloa/forbidden'].includes(error.code)){await manage('rollback');return denied}throw error}
    }
    let verified:Awaited<ReturnType<TaskRunService['current']>>
    try{verified=await this.current(db,owner,rows.rows[0].request_spec,rows.rows[0].task_state_version??undefined,undefined,run.roleSnapshot)}catch(error){
@@ -1047,7 +1047,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   const completion=input.mode==='completion'
   if(!completion)await assertSourceFollowupDispatch(db,owner,run)
   if(completion&&(run.state!=='ended'||run.evidence?.state!=='ended'||run.evidence.reason!=='completed'||run.stopRequestedAt!==null||!positive(stored.task_state_version)||(!run.roleSnapshot&&run.executor?.kind!=='owner')||!run.lineage))throw new WorkError('teloa/conflict','本轮尚不具备可核对的完成证据。')
-  if(run.executor?.kind==='owner'){const current=await this.currentOwner(db,owner,stored.request_spec,completion?stored.task_state_version+1:stored.task_state_version??undefined,completion?run:undefined);current.grant.admission.assertCurrent();return {...executionTarget(current.task,run.sessionId,run.linkVersion,run.taskVersion),knowledgeIds:run.knowledge.map(item=>item.id),fixedKnowledgeRead:createFixedRunKnowledgeRead(owner,run.id,run.knowledge)}}
+  if(run.executor?.kind==='owner'){const current=await this.currentOwner(db,owner,stored.request_spec,completion?stored.task_state_version+1:stored.task_state_version??undefined,completion?run:undefined);await assertRunKnowledgeCurrent(db,owner,current.task.scope,run.knowledge);current.grant.admission.assertCurrent();return {...executionTarget(current.task,run.sessionId,run.linkVersion,run.taskVersion),knowledgeIds:run.knowledge.map(item=>item.id),fixedKnowledgeRead:createFixedRunKnowledgeRead(owner,run.id,run.knowledge)}}
   const {task,role,roleAdmission}=await this.current(db,owner,stored.request_spec,completion?stored.task_state_version+1:stored.task_state_version??undefined,undefined,run.roleSnapshot,completion?run:undefined)
   if(completion&&!isDeepStrictEqual(await new WorkLineageService(this.pool,this.identity).readInTransaction(db,owner,{taskId:task.id}),run.lineage))throw new WorkError('teloa/version-conflict','本轮工作归属已变化，请核对原工作。')
   const groupContext=readStoredRunGroupContext(await this.groupContext?.(db,owner,task,role,JSON.parse(run.inputText).groupContinuation?.references,{kind:'frozen',taskVersion:run.taskVersion,ownerRequest:run.groupContext?.ownerRequest}))
@@ -1136,6 +1136,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(run.agentPresetId===undefined)throw new WorkError('teloa/version-conflict','历史执行未固定运行配置，只能核对记录，不能重新提交。')
    if(run.executor?.kind==='owner'){
     const {task,grant,planContext}=await this.currentOwner(db,owner,rows.rows[0].request_spec)
+    await assertRunKnowledgeCurrent(db,owner,task.scope,run.knowledge)
     if(ownerRunInput(task,grant.executor,run.lineage!,run.allowedTools,run.agentPresetId,run.modelPolicy,run.argumentRules,run.knowledge,await artifactRevisionContext(db,owner,task.id,JSON.parse(run.inputText).artifactRevision?.basis?{pool:this.pool,identity:this.identity}:undefined),planContext,JSON.parse(run.inputText).knowledge?.some((item:Record<string,unknown>)=>item.citationPath!==undefined)===true,run.contextMode===runContextMode)!==run.inputText)throw new WorkError('teloa/version-conflict','本人工作目标已变化。')
     const admission=await workAccess.authorize({kind:'task-run-start',ownerId:owner,runId:run.id,taskId:task.id,sessionId:run.sessionId,nativeRequestId:run.nativeRequestId})
     grant.admission.assertCurrent();admission.assertCurrent()
@@ -1214,6 +1215,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
  }
  /** 内容换版只影响未来 prepare；在途运行始终使用已固定的实际资源，撤权仍逐次核验。 */
  private async frozenKnowledgeTarget(db:PoolClient,owner:string,role:DigitalRole,run:TaskRun,target:TaskExecutionScope):Promise<TaskExecutionScope>{
+  await assertRunKnowledgeCurrent(db,owner,target.scope,run.knowledge)
   const ids=run.knowledge.map(item=>item.id)
   if(!ids.length&&target.knowledgeIds===undefined&&role.knowledge.length===0)return target
   const origins=await employeeKnowledgeReferenceOrigins(db,owner,role.id,ids)

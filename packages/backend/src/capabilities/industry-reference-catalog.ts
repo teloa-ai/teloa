@@ -56,6 +56,11 @@ export class IndustryReferenceCatalog{
   const actor=this.actor(context)
   return this.client({...context!,actor},async client=>{const result=await this.resolve(id,{...context!,actor,client});if(result.version!==version)throw new WorkError('teloa/version-conflict','行业资料来源版本已变化。');const {copyOrigin:_,...reference}=result;return {schema:'teloa.reference/v1' as const,...reference}})
  }
+ /** 已知固定来源身份时只校验这一项，不枚举其它业务包的正文。 */
+ async current(id:string,context?:ResourceSourceContext):Promise<ReferenceInfo>{
+  const actor=this.actor(context)
+  return this.client({...context!,actor},async client=>{const {text:_,copyOrigin:_origin,...reference}=await this.resolve(id,{...context!,actor,client});return reference})
+ }
  async list(context?:ResourceSourceContext){
   const actor=this.actor(context)
   // 加载按业务范围标签（模板 `scope`）归属，不再按市场行业归类 `domain` 或空间身份拼出的 `space-<id>`：主体带的范围就是可见范围。

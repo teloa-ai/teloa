@@ -39,6 +39,24 @@ export class KnowledgeAdoptionService{
    select root,id from chain`,[owner,bases.filter(b=>!b.namespace).map(b=>b.load_id)])).rows
   return new Map(bases.map(base=>[base.resource_id,new Set(rows.filter(r=>r.resource_id===base.resource_id||base.namespace&&r.namespace===base.namespace&&r.name===base.name||!base.namespace&&!r.namespace&&r.item_local_id===base.item_local_id&&lineage.some(l=>l.root===base.load_id&&l.id===r.load_id)).map(r=>String(r.resource_id)))]))
  }
+ /** 历史采用核验固定发布来源；撤回只影响可用性，不能由配置恢复撤销。 */
+ async inspectRestorationVersionsInTransaction(db:PoolClient,actor:TeamConfigurationActor,versions:WorkResource[],choices:{original:WorkResource;target:WorkResource}[]){
+  if(versions.some(r=>r.ownerId!==actor.ownerId||r.scopeIds.length!==1||!actor.scopeIds.includes(r.scopeIds[0]!)))throw new WorkError('teloa/forbidden','只能恢复当前业务的知识版本。')
+  const targets=new Set(choices.map(c=>c.target.id)),allowed=await this.compatible(db,actor.ownerId,[...new Set(choices.map(c=>c.original.id))],[...targets])
+  if(choices.some(c=>!allowed.get(c.original.id)?.has(c.target.id)))throw new WorkError('teloa/conflict','历史采用必须是同一知识的固定发布版本。')
+  const releases=new Map((await this.sourceRows(db,actor.ownerId,versions.map(r=>r.id))).map(r=>[r.resource_id,r.release_version])),facts=new Map((await db.query(`select r.id,exists(select 1 from teloa_employee_knowledge_source_retirements s where s.owner_id=r.owner_id and s.source_id=r.spec->>'sourceId' and s.source_version=r.spec->>'sourceVersion') retired,
+   b.content_hash,b.markdown,b.bytes from teloa_resources r left join teloa_employee_knowledge_baseline_contents b on b.owner_id=r.owner_id and b.resource_id=r.id where r.owner_id=$1 and r.id=any($2::uuid[])`,[actor.ownerId,versions.map(r=>r.id)])).rows.map(r=>[r.id,r])),result=new Map<string,{resource:WorkResource;publishedVersion:string;available:boolean}>()
+  for(const resource of versions){
+   const fact=facts.get(resource.id),publishedVersion=releases.get(resource.id);if(!fact||typeof publishedVersion!=='string')throw corrupt()
+   const available=resource.status==='active'&&!fact.retired
+   if(available&&targets.has(resource.id)){
+    if(fact.content_hash!==null){if(fact.content_hash!==resource.sourceVersion||typeof fact.markdown!=='string'||Buffer.byteLength(fact.markdown)!==fact.bytes||createHash('sha256').update(fact.markdown).digest('hex')!==fact.content_hash)throw corrupt()}
+    else await this.resources.readFixedInTransaction(db,{...actor,kind:'human',scopeIds:[...actor.scopeIds]},resource.id)
+   }
+   result.set(resource.id,{resource,publishedVersion,available})
+  }
+  return result
+ }
  async directory(actor:TeamConfigurationActor,input:unknown):Promise<import('@teloa/contract').KnowledgeAdoptionDirectory>{
   if(!isRecord(input)||Object.keys(input).length!==1||!resourceId(input.loadId))throw new WorkError('teloa/invalid-input','请选择知识所属的业务包。')
   const db=await this.pool.connect();try{await db.query('begin isolation level repeatable read');const items=await packageKnowledgeStates(db,actor.ownerId,[input.loadId]);this.scopes(actor,items)

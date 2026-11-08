@@ -1,4 +1,10 @@
 const rows=[
+ ['packageKnowledgeVersions.impact','资料版本变更','資料版本變更','Material version changes'],
+ ['packageKnowledgeVersions.boundary','恢复资料版本与关联，保留后来的正文和编辑记录。已撤回的资料仍不可用，进行中的工作继续使用原来的版本。','恢復資料版本與關聯，保留後來的正文及編輯記錄。已撤回的資料仍無法使用，進行中的工作繼續使用原來的版本。','Restore material versions and associations while retaining later content and edits. Withdrawn materials remain unavailable; work in progress keeps its original versions.'],
+ ['packageKnowledgeVersions.unready','部分资料已撤回。可以恢复配置，但不会恢复这些资料的使用权。','部分資料已撤回。可以恢復設定，但不會恢復這些資料的使用權。','Some materials have been withdrawn. Their configuration can be restored without restoring access.'],
+ ['packageKnowledgeVersions.restore','恢复采用资料版本 {version}','恢復採用資料版本 {version}','Restore material version {version}'],
+ ['packageKnowledgeVersions.remove','移出资料版本 {version}','移出資料版本 {version}','Remove material version {version}'],
+ ['packageKnowledgeVersions.pending','恢复后仍不可用','恢復後仍無法使用','Still unavailable after restoration'],
  ['packageSkills.impact','技能版本变更','技能版本變更','Skill version changes'],
  ['packageSkills.boundary','恢复技能采用与关联，保持当前停用和授权状态。进行中的工作继续使用原来的版本，执行时仍检查所需应用权限。','恢復技能採用與關聯，保留目前停用及授權狀態。進行中的工作繼續使用原來的版本，執行時仍檢查所需應用程式權限。','Restore skill versions and associations while preserving current availability and permissions. Work in progress keeps its original versions; execution still checks required application permissions.'],
  ['packageSkills.unready','部分技能已停用、不可由 AI 调用或缺少模型。可以恢复配置，但仍未就绪。','部分技能已停用、無法由 AI 呼叫或缺少模型。可以恢復設定，但仍未就緒。','Some skills are disabled, cannot be invoked by AI, or lack a model. Their configuration can be restored, but they remain unavailable.'],

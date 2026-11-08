@@ -11,7 +11,7 @@ import {readBusinessSyncBaselinePlan,type BusinessSyncBaselinePlan} from './busi
 import {readKnowledgeAdoptionPreview,knowledgeAdoptionKey,type KnowledgeAdoptionPreview} from './knowledge-adoptions.ts'
 import {readTeamConfigurationRestoreApplications,type TeamConfigurationRestoreApplications} from './team-configuration-application-restore.ts'
 import {readApplicationAdoptionEffect,applicationAdoptionKey,type ApplicationAdoptionEffect} from './application-adoptions.ts'
-import {readTeamPackageRestoration,materializeTeamPackageRestoration,teamPackageRestorationNeedsResourceWrites,teamPackageApplicationRestoreKeys,teamPackageSkillRestoreKeys,type TeamPackageRestoration} from './team-configuration-package-restore.ts'
+import {readTeamPackageRestoration,materializeTeamPackageRestoration,teamPackageRestorationNeedsResourceWrites,teamPackageApplicationRestoreKeys,teamPackageSkillRestoreKeys,teamPackageKnowledgeRestoreKeys,type TeamPackageRestoration} from './team-configuration-package-restore.ts'
 
 export type TeamConfigurationRestoreRequest={scope:string;version:number}
 export type TeamConfigurationRestoreConfirm=TeamConfigurationRestoreRequest&{requestId:string;previewHash:string}
@@ -60,7 +60,7 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
    }
   }
  }
- const preparedKnowledge=new Set<string>();let knowledgeSelections:TeamConfigurationRestoreKnowledge[]|undefined
+ const preparedKnowledge=teamPackageKnowledgeRestoreKeys(packageLayout);let knowledgeSelections:TeamConfigurationRestoreKnowledge[]|undefined
  let packageKnowledgeAdoptions:KnowledgeAdoptionPreview[]|undefined
  if(Object.hasOwn(row,'packageKnowledgeAdoptions')){
   if(!Array.isArray(row.packageKnowledgeAdoptions)||!row.packageKnowledgeAdoptions.length||row.packageKnowledgeAdoptions.length>500||!('knowledge'in comparison.current)||!('knowledge'in comparison.target.snapshot))throw bad()
@@ -101,7 +101,7 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
  for(const roleId of changedEmployees)if(!employees.some(e=>e.roleId===roleId)&&!blockers.some(b=>b.key==='employee-definitions:'+roleId))throw bad()
  // 已接通的写口必须提供完整准备结果；其它变化仍然阻止整个恢复。
  const packageWrites=packageLayout&&!teamPackageRestorationNeedsResourceWrites(comparison.current,comparison.target.snapshot,packageLayout)
- for(const difference of comparison.differences)if(!(difference.layer==='package-layout'&&packageWrites||difference.layer==='application-adoptions'&&preparedApplications.has(difference.key)||difference.layer==='skill-adoptions'&&preparedSkills.has(difference.key)||difference.layer==='application-connections'&&applicationConfiguration?.keys.includes(difference.key)||difference.action==='replace'&&(difference.layer==='employee-definitions'||difference.layer==='business-configuration'&&businessConfiguration||difference.layer==='skill-adoptions'&&preparedSkills.has(difference.key)||difference.layer==='knowledge-adoptions'&&preparedKnowledge.has(difference.key)||difference.layer==='application-connections'&&applicationConfiguration?.keys.includes(difference.key)))&&!blockers.some(b=>b.key===difference.key))throw bad()
+ for(const difference of comparison.differences)if(!(difference.layer==='package-layout'&&packageWrites||difference.layer==='knowledge-adoptions'&&preparedKnowledge.has(difference.key)||difference.layer==='application-adoptions'&&preparedApplications.has(difference.key)||difference.layer==='skill-adoptions'&&preparedSkills.has(difference.key)||difference.layer==='application-connections'&&applicationConfiguration?.keys.includes(difference.key)||difference.action==='replace'&&(difference.layer==='employee-definitions'||difference.layer==='business-configuration'&&businessConfiguration||difference.layer==='skill-adoptions'&&preparedSkills.has(difference.key)||difference.layer==='knowledge-adoptions'&&preparedKnowledge.has(difference.key)||difference.layer==='application-connections'&&applicationConfiguration?.keys.includes(difference.key)))&&!blockers.some(b=>b.key===difference.key))throw bad()
  return {comparison,employees,...businessConfiguration?{businessConfiguration}:{},...skillAdoptions?{skillAdoptions}:{},...knowledgeSelections?{knowledgeSelections}:{},...packageKnowledgeAdoptions?{packageKnowledgeAdoptions}:{},...applicationConfiguration?{applicationConfiguration}:{},...applicationAdoptions?{applicationAdoptions}:{},...packageLayout?{packageLayout}:{},blockers,previewHash:row.previewHash}
 }
 export function readTeamConfigurationRestoreReceipt(value:unknown):TeamConfigurationRestoreReceipt{

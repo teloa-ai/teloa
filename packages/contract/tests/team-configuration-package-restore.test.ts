@@ -59,3 +59,11 @@ test('跨布局技能版本必须完整覆盖、固定安装和员工，不得�
  const missing=structuredClone(f.preview);delete missing.packageLayout!.skillVersions;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
  const receipt=f.receipt(f.request);receipt.result.snapshot.skills[0]!.installationId=id(999);assert.throws(()=>readTeamConfigurationRestoreReceipt(receipt))
 })
+
+test('跨布局资料采用固定原身份、正文版本与当前撤回，遗漏或伪造关联拒绝',()=>{
+ const f=restorePackagesFixture(1,true,0,0,21),plan=f.preview.packageLayout!,versions=plan.knowledgeVersions!
+ assert.equal(versions.before.length,21);assert.equal(versions.after.length,21);assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview);assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)),f.receipt(f.request))
+ for(const mutate of [(v:any)=>v.after.pop(),(v:any)=>v.before.push(v.before[0]),(v:any)=>v.after[0].resourceId=versions.before[0]!.resourceId,(v:any)=>v.after[0].loadId=plan.restored[0]!.loadId,(v:any)=>v.after[0].employees[0].roleId=id(999),(v:any)=>v.after[0].employees[0].name='其他员工',(v:any)=>v.after[0].token='secret',(v:any)=>v.after[0].loadId=[v.after[0].loadId],(v:any)=>v.after[0].available=true,(v:any)=>v.after[0].status=['active'],(v:any)=>v.after[0].employees.push(v.after[0].employees[0])]){const changed=structuredClone(plan);mutate(changed.knowledgeVersions);assert.throws(()=>readTeamPackageRestoration(changed,f.current.snapshot,f.target.snapshot))}
+ const missing=structuredClone(f.preview);delete missing.packageLayout!.knowledgeVersions;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
+ const lost=structuredClone(plan);lost.restored[0]!.items.find(i=>i.carriedFrom&&i.sourceItemId!==f.target.snapshot.packages[0]!.items[0]!.instanceId)!.carriedFrom=null;assert.throws(()=>readTeamPackageRestoration(lost,f.current.snapshot,f.target.snapshot))
+})

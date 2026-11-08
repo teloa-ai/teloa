@@ -768,10 +768,17 @@ test('撤销与领取真实并发只能有一方获胜，已提交执行不可�
  else{assert.equal(saved.state,'submitting');assert.equal(results[0].status,'rejected');await assert.rejects(service.withdraw(f.owner,{runId:run.id}),{code:'teloa/conflict'})}
 })
 
+async function persistKnowledge(owner:string,knowledge:import('../src/work/task-run-knowledge.ts').RunKnowledge[]){
+ const {initializeResources}=await import('../src/capabilities/schema.ts');await initializeResources(pool)
+ const rows=knowledge.map(({id,version,text:_,...spec})=>({id,version,spec}))
+ await pool.query("insert into teloa_resources(id,owner_id,revision,status,spec,created_at,updated_at) select id,$1,version,'active',spec,$3,$3 from jsonb_to_recordset($2::jsonb) x(id uuid,version int,spec jsonb)",[owner,JSON.stringify(rows),identity.now()])
+}
+
 test('合法12/30员工引用进入真实Run固定快照，幂等恢复不漏原引用，预算与任务8项仍严格',async()=>{
  const knowledge=(id:string,text='明确依据')=>({id,version:1,title:'依据',sourceId:'source_'+id,sourceVersion:createHash('sha256').update(text).digest('hex'),scopeIds:['general'],text})
  for(const count of [12,30]){
   const f=await fixture(),ids=Array.from({length:count},()=>randomUUID()),rows=ids.map(id=>knowledge(id)),service=new TaskRunService(pool,identity,f.inspect)
+  await persistKnowledge(f.owner,rows)
   await pool.query("update teloa_roles set definition=jsonb_set(definition,'{knowledge}',$2::jsonb) where id=$1",[f.role.id,JSON.stringify(ids)])
   const run=await service.prepare(f.owner,f.command,undefined,async()=>rows)
   assert.deepEqual(run.knowledge,rows);assert.deepEqual(JSON.parse(run.inputText).knowledge.contents,runKnowledgeCatalog(rows))
@@ -792,6 +799,7 @@ test('岗位知识固定ID与正文，声明遗漏和持久正文篡改不能放
  const f=await fixture(),service=new TaskRunService(pool,identity,f.inspect),id=randomUUID(),text='明确依据'
  await pool.query("update teloa_roles set definition=jsonb_set(definition,'{knowledge}',$2::jsonb) where id=$1",[f.role.id,JSON.stringify([id])])
  const knowledge=[{id,version:1,title:'依据',sourceId:'source',sourceVersion:createHash('sha256').update(text).digest('hex'),scopeIds:['general'],text}]
+ await persistKnowledge(f.owner,knowledge)
  await assert.rejects(service.prepare(f.owner,f.command),{code:'teloa/conflict'})
  const run=await service.prepare(f.owner,f.command,undefined,async()=>knowledge)
  assert.deepEqual(run.knowledge,knowledge);assert.deepEqual(JSON.parse(run.inputText).knowledge.contents,runKnowledgeCatalog(knowledge))
@@ -1305,6 +1313,7 @@ test('内容映射派生工具只允许原授权子集，新增工具或参数�
 
 test('16份资料和10个Skill仅目录启动，真实Run保存全快照、恢复及按需权限检查',async t=>{
  const f=await fixture(),service=new TaskRunService(pool,identity,f.inspect),knowledge=Array.from({length:16},(_,i)=>{const text='# Guide '+i+'\n用途 '+i+'\n\n'+'fixed-body-'+('x'.repeat(8700));return {id:randomUUID(),version:1,title:'Guide '+i,sourceId:'source_'+i,sourceVersion:hash(text),scopeIds:['general'],text}})
+ await persistKnowledge(f.owner,knowledge)
  const skills=Array.from({length:10},(_,i)=>{const content='fixed-method-'+i+' '+('s'.repeat(3080));return {name:'method-'+i,provider:'native',source:'project',description:'适用场景 '+i,content,sha256:hash(content)}})
  await pool.query("update teloa_roles set definition=jsonb_set(jsonb_set(definition,'{skills}',$2::jsonb),'{knowledge}',$3::jsonb) where id=$1",[f.role.id,JSON.stringify(skills.map(s=>s.name)),JSON.stringify(knowledge.map(k=>k.id))])
  const run=await service.prepare(f.owner,f.command,async()=>skills,async()=>knowledge),snapshot=JSON.parse(run.inputText)
@@ -1340,6 +1349,7 @@ test('旧全文运行仍可读回并领取；新目录的版本或用途被篡�
 // 公开main的按需目录已冻结旧notice；合并发布不能重写它或让领取改用新notice。
 test('旧按需知识notice保留原字节领取，未知notice不能借兼容分支发送',async()=>{
  const f=await fixture(),service=new TaskRunService(pool,identity,f.inspect),knowledge=[{id:randomUUID(),version:1,title:'旧资料',sourceId:'source_old',sourceVersion:hash('原正文'),scopeIds:['general'],text:'原正文'}]
+ await persistKnowledge(f.owner,knowledge)
  await pool.query("update teloa_roles set definition=jsonb_set(definition,'{knowledge}',$2::jsonb) where id=$1",[f.role.id,JSON.stringify(knowledge.map(k=>k.id))])
  const run=await service.prepare(f.owner,f.command,undefined,async()=>knowledge),snapshot=JSON.parse(run.inputText)
  snapshot.knowledge.notice='未知额外说明'
@@ -1349,4 +1359,16 @@ test('旧按需知识notice保留原字节领取，未知notice不能借兼容�
  const inputText=JSON.stringify(snapshot);await pool.query('update teloa_task_runs set input_text=$2 where id=$1',[run.id,inputText])
  assert.equal((await service.claim(f.owner,{runId:run.id})).dispatch,true)
  assert.equal((await service.get(f.owner,{runId:run.id})).inputText,inputText)
+})
+
+test('资料普通换版不改写旧运行，资料撤回、移出范围或删除则拒绝后续执行',async()=>{
+ for(const action of ['withdraw','scope','remove']){
+  const f=await fixture(),service=new TaskRunService(pool,identity,f.inspect),knowledge=[{id:randomUUID(),version:1,title:'运行资料',sourceId:'source_fixed',sourceVersion:hash('原正文'),scopeIds:['general'],text:'原正文'}],id=knowledge[0]!.id
+  await persistKnowledge(f.owner,knowledge);await pool.query("update teloa_roles set definition=jsonb_set(definition,'{knowledge}',$2::jsonb) where id=$1",[f.role.id,JSON.stringify([id])]);const run=await service.prepare(f.owner,f.command,undefined,async()=>knowledge)
+  await pool.query("update teloa_resources set revision=revision+1,spec=jsonb_set(spec,'{sourceVersion}',$2::jsonb) where id=$1",[id,JSON.stringify(hash('新正文'))]);assert.equal((await service.claim(f.owner,{runId:run.id})).dispatch,true);(await service.executionAdmission(f.owner,run.id)).assertCurrent();assert.deepEqual((await service.get(f.owner,{runId:run.id})).knowledge,knowledge)
+  if(action==='withdraw')await pool.query("update teloa_resources set status='withdrawn' where id=$1",[id])
+  else if(action==='scope')await pool.query("update teloa_resources set spec=jsonb_set(spec,'{scopeIds}','[\"other\"]'::jsonb) where id=$1",[id])
+  else await pool.query('delete from teloa_resources where id=$1',[id])
+  await assert.rejects(service.executionAdmission(f.owner,run.id),{code:action==='withdraw'?'teloa/resource-withdrawn':'teloa/forbidden'})
+ }
 })

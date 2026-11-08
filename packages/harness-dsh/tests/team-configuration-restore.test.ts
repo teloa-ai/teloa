@@ -60,3 +60,10 @@ test('本人宿主完整传递跨布局技能恢复，拒绝篡改安装就绪�
  const invalid=structuredClone(f.preview);invalid.packageLayout!.skillVersions!.after[0]!.ready=true
  const rejected=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>invalid,confirm:async()=>f.receipt(f.request)}));await assert.rejects(rejected('team-configuration/restore/preview',{scope:'SOC',version:1},seal))
 })
+
+test('本人宿主传递跨布局知识版本与撤回状态，不能篡改资料身份或可用性',async()=>{
+ const f=restorePackagesFixture(1,true,0,0,3),seal={assertCurrent(){}},handler=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>f.preview,confirm:async()=>f.receipt(f.request)}))
+ assert.deepEqual(await handler('team-configuration/restore/preview',{scope:'SOC',version:1},seal),f.preview);assert.deepEqual(await handler('team-configuration/restore/confirm',f.request,seal),f.receipt(f.request))
+ const invalid=structuredClone(f.preview);invalid.packageLayout!.knowledgeVersions!.after[0]!.available=true
+ const rejected=createTeamConfigurationRestoreHandler(f.ownerId,async()=>['SOC'],async()=>({preview:async()=>invalid,confirm:async()=>f.receipt(f.request)}));await assert.rejects(rejected('team-configuration/restore/preview',{scope:'SOC',version:1},seal))
+})
