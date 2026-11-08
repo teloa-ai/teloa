@@ -1,8 +1,7 @@
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {pageCreateLimits} from '@teloa/contract'
@@ -10,8 +9,7 @@ import {initializePageCreateDrafts,PageCreateDraftService,type PageCreateActor} 
 
 let container:StartedPostgreSqlContainer,pool:Pool
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializePageCreateDrafts(pool)
@@ -66,6 +64,52 @@ test('旧实体约束升级保留员工原稿，自定义应用草稿独立持�
 const businessDomainBody=(scope:string)=>({
  manifest:{format:'teloa.business-package/v2',id:'recruiting-template',title:'招聘行业模板',version:'1.0.0',domain:'recruiting',scope,description:'用于验证新业务范围目录读取。',resources:[{id:'recruiting-template-work',kind:'work-template',title:'招聘工作模板',version:'1.0.0',required:true,source:{kind:'local',path:'work-template.json'}}],relations:[],entrypoints:[]},
  definitions:[view()],
+})
+
+test('业务归属由宿主保存；分页前隔离别域草案，同请求不能重新认领',async()=>{
+ const owner=actor(),service=new PageCreateDraftService(pool,identity),scoped=(scope:string)=>({...owner,scopeIds:[scope],management:{scope,assertCurrent:async()=>{}}})
+ const a=scoped('SOC'),b=scoped('AppSec'),body={definition:{schema:'teloa.mcp-server/v1',serverName:'logs',title:'日志服务',transport:'streamable-http',url:'https://example.test/mcp'}},requestId=randomUUID()
+ const first=await service.draft(a,{entity:'app',body,requestId})
+ for(let index=0;index<pageCreateLimits.draftsPerEntity;index++)await service.draft(b,{entity:'app',body,requestId:randomUUID()})
+ assert.deepEqual((await service.directory(a,{entity:'app'})).drafts.map(row=>row.id),[first.id])
+ assert.equal((await service.directory(b,{entity:'app'})).drafts.length,pageCreateLimits.draftsPerEntity)
+ assert.equal((await pool.query('select management_scope from teloa_page_create_drafts where id=$1',[first.id])).rows[0].management_scope,'SOC')
+ assert.equal('management_scope'in first,false,'可信管理归属不是模型或页面的可写字段')
+ await assert.rejects(()=>service.draft(b,{entity:'app',body,requestId}),{code:'teloa/forbidden'})
+ await assert.rejects(()=>service.read(b,{draftId:first.id}),{code:'teloa/forbidden'})
+ await assert.rejects(()=>service.apply(b,{draftId:first.id,expectedBodyHash:first.bodyHash},async()=>{throw Error('不能进入外部写口')}),{code:'teloa/forbidden'})
+ await assert.rejects(()=>service.settle(b,{draftId:first.id,requestId:randomUUID(),expectedBodyHash:first.bodyHash,outcome:'discarded'}),{code:'teloa/forbidden'})
+ assert.equal((await service.read(owner,{draftId:first.id})).id,first.id,'本人页面保持独立读取能力')
+})
+
+test('业务草案不接受别域或共用员工、新业务清单；旧无归属资源不按当前会话认领',async()=>{
+ const owner=actor(),service=new PageCreateDraftService(pool,identity),managed={...owner,management:{scope:'SOC',assertCurrent:async()=>{}}}
+ for(const scopes of [['AppSec'],['SOC','AppSec'],['general']])await assert.rejects(()=>service.draft(managed,{entity:'role',body:{...role(),scopes},requestId:randomUUID()}),{code:'teloa/forbidden'})
+ await assert.rejects(()=>service.draft(managed,{entity:'business-domain',scope:'recruiting',body:businessDomainBody('recruiting'),requestId:randomUUID()}),{code:'teloa/forbidden'})
+ const legacy=await service.draft(owner,{entity:'role',body:role(),requestId:randomUUID()}),unknown=await service.draft(owner,{entity:'share',body:staticTemplate(),requestId:randomUUID()})
+ assert.equal((await service.read(managed,{draftId:legacy.id})).id,legacy.id,'旧员工正文的唯一显式范围可核对')
+ await assert.rejects(()=>service.read(managed,{draftId:unknown.id}),{code:'teloa/forbidden'})
+ assert.deepEqual((await service.directory(managed,{entity:'share'})).drafts,[])
+ assert.equal((await service.read(owner,{draftId:unknown.id})).id,unknown.id)
+})
+
+test('真实草案事务提交检查失败时创建和续改均回滚，重放与读取也重新核对',async()=>{
+ const owner=actor(),service=new PageCreateDraftService(pool,identity),state={revoked:false},management={scope:'SOC',assertCurrent:async()=>{if(state.revoked)throw Object.assign(Error('范围已变化'),{code:'teloa/version-conflict'})}},managed={...owner,management}
+ const origin={sessionId:'original-session',messageId:'original-message',messageSeq:3,requestId:randomUUID()},requestId=randomUUID()
+ state.revoked=true
+ await assert.rejects(()=>service.draft(managed,{entity:'role',body:role(),requestId,origin}),{code:'teloa/version-conflict'})
+ assert.equal((await service.directory(owner,{entity:'role'})).drafts.length,0)
+ state.revoked=false
+ const saved=await service.draft(managed,{entity:'role',body:role(),requestId,origin}),revision={draftId:saved.id,expectedBodyHash:saved.bodyHash,entity:'role' as const,body:role('新名字'),requestId:randomUUID(),acceptedSource:{...origin,messageId:'revision-message',messageSeq:5}}
+ const guard={assertCurrent:async()=>{},method:async()=>{state.revoked=true}}
+ await assert.rejects(()=>service.revise(managed,revision,guard),{code:'teloa/version-conflict'})
+ assert.deepEqual(await service.read(owner,{draftId:saved.id}),saved)
+ assert.equal((await pool.query('select count(*)::int n from teloa_page_create_draft_revisions where draft_id=$1',[saved.id])).rows[0].n,0)
+ for(const read of [()=>service.read(managed,{draftId:saved.id}),()=>service.directory(managed,{entity:'role'}),()=>service.pendingForAttention(managed)])await assert.rejects(read,{code:'teloa/version-conflict'})
+ state.revoked=false
+ await service.apply(managed,{draftId:saved.id,expectedBodyHash:saved.bodyHash},async()=> 'existing-role')
+ state.revoked=true
+ await assert.rejects(()=>service.apply(managed,{draftId:saved.id,expectedBodyHash:saved.bodyHash},async()=>{throw Error('不应重复写入')}),{code:'teloa/version-conflict'})
 })
 
 test('草案同 requestId 只替换同一条待确认记录，落定后不再允许改写',async()=>{

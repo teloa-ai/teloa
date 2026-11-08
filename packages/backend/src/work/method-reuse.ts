@@ -7,6 +7,7 @@ import type {PageCreateDraftService} from './page-create-drafts.ts'
 import {readStoredTask} from './tasks.ts'
 import {isArtifactRevisionProducer} from './artifact-revision-requests.ts'
 import {assertArtifactAvailable} from './artifact-availability.ts'
+import {validatePageCreateManagement,type PageCreateManagement} from './page-create-management.ts'
 
 export type MethodReuseAcceptedMessage=MethodReuseAcceptedSource&{ownerId:string;source:{kind:'user';rpcId:string};text:string}
 export type PrepareMethodReuseInput={requestId:string;source:MethodReuseSource;acceptedSource?:MethodReuseAcceptedSource;target:MethodReuseTarget}
@@ -51,8 +52,8 @@ export class MethodReuseService{
   return {requestId:row.requestId.toLowerCase(),source:readMethodReuseSource(row.source),target:row.target,...row.acceptedSource===undefined?{}:{acceptedSource:readMethodReuseAcceptedSource(row.acceptedSource)}}
  }
  /** 只读本人指定成果；尚未认可也可先了解内容，不因此取得保存或启用许可。 */
- async readSource(owner:string,input:unknown,signal?:AbortSignal):Promise<{source:MethodReuseSource;artifact:SavedArtifactVersion}>{
-  ownerValue(owner);const row=taskInput(input,['artifactId','version'])
+ async readSource(owner:string,input:unknown,signal?:AbortSignal,management?:PageCreateManagement):Promise<{source:MethodReuseSource;artifact:SavedArtifactVersion}>{
+  ownerValue(owner);validatePageCreateManagement(management,management?[management.scope]:[]);const row=taskInput(input,['artifactId','version'])
   if(!uuid(row.artifactId)||row.version!==undefined&&(!Number.isSafeInteger(row.version)||Number(row.version)<1))throw invalid()
   const db=await this.pool.connect()
   try{
@@ -62,10 +63,11 @@ export class MethodReuseService{
    const version=row.version??head.current_version
    if(version!==head.current_version)throw stale()
    const artifact=await this.ports.artifacts.readVersion(db,owner,row.artifactId,version as number)
+   if(management&&artifact.source.scope!==management.scope)throw denied()
    const producer=await this.producer(db,owner,artifact,false)
    const taskId=producer??(artifact.source.kind==='task'?artifact.source.id:undefined)
    const source:MethodReuseSource={artifactId:artifact.artifactId,version:artifact.number,basisHash:await methodReuseBasisHash(artifact),...taskId?{taskId}:{}}
-   await this.currentArtifact(db,owner,source,false);signal?.throwIfAborted();await db.query('commit')
+   await this.currentArtifact(db,owner,source,false);await management?.assertCurrent();signal?.throwIfAborted();await db.query('commit')
    return {source,artifact}
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
@@ -136,17 +138,18 @@ export class MethodReuseService{
   if(acceptedSource&&checked.acceptance.kind!=='message')throw denied()
   return {intent:checked.intent}
  }
- async prepareMethodReuse(owner:string,input:PrepareMethodReuseInput,signal?:AbortSignal):Promise<PageCreateDraft>{
-  ownerValue(owner);const fixed=this.input(input),db=await this.pool.connect()
+ async prepareMethodReuse(owner:string,input:PrepareMethodReuseInput,signal?:AbortSignal,management?:PageCreateManagement):Promise<PageCreateDraft>{
+  ownerValue(owner);validatePageCreateManagement(management,management?[management.scope]:[]);const fixed=this.input(input),db=await this.pool.connect()
   try{
    await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['method-reuse',owner,fixed.requestId])])
    const checked=await this.verify(db,owner,fixed,signal)
+   if(management&&checked.artifact.source.scope!==management.scope)throw denied()
    const prior=(await db.query('select * from teloa_method_reuse_requests where owner_id=$1 and request_id=$2',[owner,fixed.requestId])).rows[0]
    if(prior){
     if(!isDeepStrictEqual(prior.request_spec,fixed))throw new WorkError('teloa/conflict','同一方法复用请求已绑定另一份来源或目标。')
-    const draft=await this.ports.drafts.draftInTransaction(db,owner,prior.draft_id)
+    const draft=await this.ports.drafts.draftInTransaction(db,owner,prior.draft_id,management)
     if(draft.bodyHash!==prior.body_hash||draft.requestId!==fixed.requestId||draft.entity!==fixed.target||!isDeepStrictEqual(prior.acceptance,checked.acceptance))throw stale()
-    signal?.throwIfAborted();await db.query('commit');return draft
+    await management?.assertCurrent();signal?.throwIfAborted();await db.query('commit');return draft
    }
    const body=await this.ports.prepareBody({ownerId:owner,source:fixed.source,artifact:checked.artifact,target:fixed.target,intent:checked.intent,...fixed.acceptedSource?{acceptedSource:fixed.acceptedSource}:{}},signal)
    if(fixed.target==='plan'){
@@ -158,9 +161,9 @@ export class MethodReuseService{
    // PageCreate已有request可被同指令修改；可信方法请求首次绑定时不得接管另一份原稿。
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['page-create-request',owner,fixed.requestId])])
    if((await db.query('select id from teloa_page_create_drafts where owner_id=$1 and request_id=$2',[owner,fixed.requestId])).rows.length)throw new WorkError('teloa/conflict','此请求已有其它创建草稿，请核对原稿。')
-   const draft=await this.ports.drafts.createInTransaction(db,{ownerId:owner,scopeIds:[]},{entity:fixed.target,body,requestId:fixed.requestId,...fixed.acceptedSource?{origin:fixed.acceptedSource}:{}},signal)
+   const draft=await this.ports.drafts.createInTransaction(db,{ownerId:owner,scopeIds:management?[management.scope]:[],...(management?{management}:{})},{entity:fixed.target,body,requestId:fixed.requestId,...fixed.acceptedSource?{origin:fixed.acceptedSource}:{}},signal)
    await db.query('insert into teloa_method_reuse_requests(owner_id,request_id,request_spec,artifact_id,artifact_version,acceptance,draft_id,body_hash,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[owner,fixed.requestId,JSON.stringify(fixed),fixed.source.artifactId,fixed.source.version,JSON.stringify(current.acceptance),draft.id,draft.bodyHash,this.identity.now()])
-   signal?.throwIfAborted();await db.query('commit');return draft
+   await management?.assertCurrent();signal?.throwIfAborted();await db.query('commit');return draft
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
  /** 草稿续改复用同一事务与原认可来源；只提升草稿正文摘要，不改成果/来源/认可记录。 */

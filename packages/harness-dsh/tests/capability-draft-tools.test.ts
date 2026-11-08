@@ -1,3 +1,4 @@
+import {businessManagementFixture} from './business-management-fixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
@@ -67,7 +68,7 @@ async function runtime(ports:Record<string,unknown>={},subagent=false,beforeTool
  const calls:{endpoint:string;payload:unknown}[]=[]
  const base={owner,conversation:async(sessionId:string)=>({ownerId:owner,sessionId,status:'ready' as const}),readTaskPolicy:async()=>null,...ports}
  beforeTools?.(ctx)
- registerCapabilityDraftTools(ctx,{...base,preview:async()=>({schema:'teloa.page-create-draft-preview/v1',draft,fields:[],fieldsTruncated:false,consequences:[],next:{endpoint:'skill-installations/install',consentKeys:[]},computedAt:draft.updatedAt}),apply:async input=>{calls.push({endpoint:'apply',payload:input});return {schema:'teloa.capability-draft-result/v1',draft:{...draft,status:'applied',appliedRef:'skill:'+installationId},appliedRef:'skill:'+installationId,readiness:'installed',next:'可加载。'}}})
+ registerCapabilityDraftTools(ctx,{businessAuthorization:businessManagementFixture(owner),...base,preview:async()=>({schema:'teloa.page-create-draft-preview/v1',draft,fields:[],fieldsTruncated:false,consequences:[],next:{endpoint:'skill-installations/install',consentKeys:[]},computedAt:draft.updatedAt}),apply:async input=>{calls.push({endpoint:'apply',payload:input});return {schema:'teloa.capability-draft-result/v1',draft:{...draft,status:'applied',appliedRef:'skill:'+installationId},appliedRef:'skill:'+installationId,readiness:'installed',next:'可加载。'}}})
  registerCustomMcpTools(ctx,{...base,handler:customMcpHandler??(async(endpoint,payload)=>{calls.push({endpoint,payload});return {id:installationId,catalogId:'custom.test',serverName:'test',status:'saved',createdAt:draft.createdAt,updatedAt:draft.updatedAt}})})
  return {ctx,agent,calls,call:(name:string,args:unknown,callId='call')=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(callId),signal:AbortSignal.timeout(5000)})}
 }
@@ -194,7 +195,7 @@ test('预审等待跨轮时拒绝旧参数，不重新绑定后来本人指令',
   e.agent.session.append('turn/start',{turn:2});e.agent.session.append('user/message',createUserMessage({source:{kind:'user'},content:[{type:'text',text:'现在请处理另一项指令'}]}),{surfaceOp:'append'})
   release()
   const result=await pending
-  assert.equal(result.isError,true);assert.match(JSON.stringify(result.content),/审核期间本人指令已变化/);assert.equal(e.calls.length,0)
+  assert.equal(result.isError,true);assert.match(JSON.stringify(result.content),/本人指令已变化/);assert.equal(e.calls.length,0)
  }
 })
 

@@ -32,6 +32,17 @@ export function assertManagedRoleScope(role:{kind:string;scopes:readonly string[
  if(role.kind!=='employee'||role.scopes.length!==1||role.scopes[0]!==scope)throw new WorkError('teloa/forbidden','只能修改当前业务独立使用的员工；跨业务共用员工需要先在页面明确调整归属。')
 }
 
+/** 把审批前核验与实际执行绑定到同一个可信业务，而不是只再次检查当前仍有某个业务。 */
+export function createResourceManagementGate(ports:BusinessConversationAuthorizationPorts,owner:string){
+ const checked=new WeakMap<object,ResourceManagementAuthorization>()
+ return async(exec:Pick<ToolExecution,'agent'|'signal'>,initial=false,write=true)=>{
+  if(ports.owner!==owner)throw new WorkError('teloa/forbidden','草案管理主体与当前本人不一致。')
+  const authorization=await authorizeResourceManagement(ports,exec,write)
+  if(initial)checked.set(exec,authorization);else assertResourceManagementAuthorization(checked.get(exec),authorization)
+  return authorization
+ }
+}
+
 /** 仅过滤明确登记的配置工具，不扩大或替代各工具自身的执行授权。 */
 export function registerResourceManagementProjection(ctx:Context,ports:BusinessConversationAuthorizationPorts,names:readonly string[]):()=>void{
  const managed=new Set(names),checks=new WeakMap<Agent,ResourceManagementAuthorization>()

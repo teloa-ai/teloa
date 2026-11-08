@@ -7,8 +7,10 @@ import {
 } from '@teloa/contract'
 import {validateManifest} from '../market/content-store.ts'
 import {BusinessScopeService} from './business-scopes.ts'
+import {validatePageCreateManagement,assertPageCreateManagedBody,assertPageCreateManagementScope,pageCreateManagementFilter,type PageCreateManagement} from './page-create-management.ts'
+export type {PageCreateManagement} from './page-create-management.ts'
 
-export type PageCreateActor={ownerId:string;scopeIds:string[]}
+export type PageCreateActor={ownerId:string;scopeIds:string[];management?:PageCreateManagement}
 export type PageCreateDraftInput={entity:PageCreateEntity;scope?:string;body:unknown;requestId:string;origin?:PageCreateDraftOrigin}
 export type PageCreateReaders=PageCreateBodyReaders
 
@@ -25,6 +27,7 @@ const corrupt=(message:string)=>new WorkError('teloa/storage-corrupt',message)
 
 function actorValue(actor:PageCreateActor):void{
  if(!text(actor?.ownerId,128)||!Array.isArray(actor.scopeIds)||new Set(actor.scopeIds).size!==actor.scopeIds.length||actor.scopeIds.some(scope=>!scopeValue(scope)))throw forbidden('需要有效的本人身份与业务范围。')
+ validatePageCreateManagement(actor.management,actor.scopeIds)
 }
 
 function scopeValue(value:unknown):value is string{return text(value,120)&&value!=='general'&&!/[\r\n]/.test(value)}
@@ -79,6 +82,7 @@ function storedDraft(row:Record<string,unknown>,readers:PageCreateReaders):PageC
   throw corrupt('页内新建草案正文损坏，已停止读取。')
  }
  const canonical=pageCreateCanonicalBody(body)
+ assertPageCreateManagementScope(row.management_scope,entity,scope,body,undefined)
  if(canonical!==row.body||sha256(canonical)!==row.body_hash||titleOf(entity,body)!==row.title)throw corrupt('页内新建草案正文摘要或标题不一致，已停止读取。')
  return {id:row.id,ownerId:row.owner_id,requestId:row.request_id,entity,...(scope===undefined?{}:{scope}),body:row.body,bodyHash:row.body_hash,title:row.title,status,createdAt:row.created_at.toISOString(),updatedAt:row.updated_at.toISOString(),...(appliedRef===undefined?{}:{appliedRef})}
 }
@@ -96,6 +100,7 @@ export async function initializePageCreateDrafts(pool:Pool):Promise<void>{
   check((entity in ('business-definition','business-domain','connector'))=(scope_id is not null))
  )`)
  await pool.query('alter table teloa_page_create_drafts add column if not exists origin_source jsonb')
+ await pool.query('alter table teloa_page_create_drafts add column if not exists management_scope text')
  await pool.query(`create table if not exists teloa_page_create_draft_revisions (
   owner_id text not null,draft_id uuid not null,request_id uuid not null,
   previous_body text not null,previous_body_hash text not null,body text not null,body_hash text not null,
@@ -114,7 +119,7 @@ export class PageCreateDraftService{
 
  async draft(actor:PageCreateActor,input:PageCreateDraftInput,signal?:AbortSignal):Promise<PageCreateDraft>{
   const db=await this.pool.connect()
-  try{await db.query('begin');const result=await this.createInTransaction(db,actor,input,signal);await db.query('commit');return result}
+  try{await db.query('begin');const result=await this.createInTransaction(db,actor,input,signal);await actor.management?.assertCurrent();signal?.throwIfAborted();await db.query('commit');return result}
   catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
 
@@ -127,6 +132,7 @@ export class PageCreateDraftService{
   // 新业务范围还没有登记，草案阶段只校验名称；真正登记由后续既有加载路径负责。
   assertPageCreateNoCredentialKeys(entity,row.body)
   const bodyValue=readPageCreateBody(entity,row.body,{manifest:validateManifest,...this.readers})
+  await assertPageCreateManagedBody(db,actor.ownerId,entity,scope,bodyValue,actor.management)
   if(entity==='business-domain'&&((bodyValue as {manifest:{scope?:unknown}}).manifest.scope!==scope))throw invalid('新业务清单的加载范围与目标范围不一致。')
   const body=pageCreateCanonicalBody(bodyValue),bodyHash=sha256(body),title=titleOf(entity,bodyValue),requestId=(row.requestId as string).toLowerCase(),id=this.identity.id(),now=this.identity.now()
   if(!uuid(id))throw invalid('页内新建草案身份生成失败。')
@@ -134,17 +140,19 @@ export class PageCreateDraftService{
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['page-create-request',actor.ownerId,requestId])])
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['page-create-drafts',actor.ownerId,entity,scope??''])])
    // 先锁原行，再用下一语句的新快照核后续修改，避免旧 create 等锁后以旧 statement snapshot 覆盖续改。
-   const original=(await db.query('select id from teloa_page_create_drafts where owner_id=$1 and request_id=$2 for update',[actor.ownerId,requestId])).rows[0]
+   const original=(await db.query('select id,management_scope from teloa_page_create_drafts where owner_id=$1 and request_id=$2 for update',[actor.ownerId,requestId])).rows[0]
+   if(original&&(original.management_scope??null)!==(actor.management?.scope??null))throw forbidden('原草案请求不能改变所属业务。')
    if(original&&(await db.query('select request_id from teloa_page_create_draft_revisions where owner_id=$1 and draft_id=$2 limit 1',[actor.ownerId,original.id])).rows.length)throw conflict('原草稿已有后续修改，请重新读取原稿。')
-   const count=Number((await db.query(`select count(*)::int total from teloa_page_create_drafts where owner_id=$1 and entity=$2 and scope_id is not distinct from $3 and status='draft' and request_id<>$4`,[actor.ownerId,entity,scope??null,requestId])).rows[0]?.total)
+   const count=Number((await db.query(`select count(*)::int total from teloa_page_create_drafts d where owner_id=$1 and entity=$2 and scope_id is not distinct from $3 and status='draft' and request_id<>$4 and ${pageCreateManagementFilter('d','$5')}`,[actor.ownerId,entity,scope??null,requestId,actor.management?.scope??null])).rows[0]?.total)
    if(!Number.isSafeInteger(count))throw corrupt('页内新建草案目录计数损坏，已停止写入。')
    if(count>=pageCreateLimits.draftsPerEntity)throw conflict('此处待确认的新建草案已达 '+pageCreateLimits.draftsPerEntity+' 条，请先确认或丢弃一条。')
-   const saved=(await db.query(`insert into teloa_page_create_drafts(owner_id,id,request_id,entity,scope_id,title,body,body_hash,status,applied_ref,created_at,updated_at,origin_source)
-    values($1,$2,$3,$4,$5,$6,$7,$8,'draft',null,$9,$9,$10)
+   const saved=(await db.query(`insert into teloa_page_create_drafts(owner_id,id,request_id,entity,scope_id,title,body,body_hash,status,applied_ref,created_at,updated_at,origin_source,management_scope)
+    values($1,$2,$3,$4,$5,$6,$7,$8,'draft',null,$9,$9,$10,$11)
     on conflict(owner_id,request_id) do update set entity=excluded.entity,scope_id=excluded.scope_id,title=excluded.title,body=excluded.body,body_hash=excluded.body_hash,updated_at=excluded.updated_at
-    where teloa_page_create_drafts.status='draft' returning *`,[actor.ownerId,id,requestId,entity,scope??null,title,body,bodyHash,now,origin?JSON.stringify(origin):null])).rows[0]
+    where teloa_page_create_drafts.status='draft' returning *`,[actor.ownerId,id,requestId,entity,scope??null,title,body,bodyHash,now,origin?JSON.stringify(origin):null,actor.management?.scope??null])).rows[0]
    if(!saved)throw conflict('同一条指令派生的新建草案已经落定或已有后续修改，不能再改写。')
    const result=storedDraft(saved,this.readers)
+   await actor.management?.assertCurrent();signal?.throwIfAborted()
    return result
  }
 
@@ -153,7 +161,7 @@ export class PageCreateDraftService{
   const draft=await this.read(actor,{draftId:input.draftId},signal)
   if(!digest(input.expectedBodyHash)||draft.status!=='draft'||draft.bodyHash!==input.expectedBodyHash)throw versionConflict('草稿已变化，请重新预览。')
   const db=await this.pool.connect()
-  try{const origin=await this.originInTransaction(db,actor.ownerId,draft.id);signal?.throwIfAborted();return {draftId:draft.id,bodyHash:draft.bodyHash,sessionId:origin.sessionId}}finally{db.release()}
+  try{const origin=await this.originInTransaction(db,actor.ownerId,draft.id);await actor.management?.assertCurrent();signal?.throwIfAborted();return {draftId:draft.id,bodyHash:draft.bodyHash,sessionId:origin.sessionId}}finally{db.release()}
  }
 
  private async originInTransaction(db:PoolClient,ownerId:string,draftId:string):Promise<PageCreateDraftOrigin>{
@@ -173,13 +181,14 @@ export class PageCreateDraftService{
    await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['page-create-revision',actor.ownerId,row.requestId])])
    const previous=(await db.query('select * from teloa_page_create_draft_revisions where owner_id=$1 and request_id=$2',[actor.ownerId,row.requestId])).rows[0]
    await db.query('select id from teloa_page_create_drafts where owner_id=$1 and id=$2 for update',[actor.ownerId,row.draftId])
-   const draft=await this.draftInTransaction(db,actor.ownerId,row.draftId);this.assertApplyScope(actor,draft)
+   const draft=await this.draftInTransaction(db,actor.ownerId,row.draftId,actor.management);this.assertApplyScope(actor,draft)
    if(draft.status!=='draft'||!previous&&draft.bodyHash!==row.expectedBodyHash)throw versionConflict('草稿已变化或已落定，请重新预览。')
    if(draft.entity!==row.entity||draft.scope!==row.scope)throw forbidden('草稿修改不能改变原实体或业务归属。')
    if(draft.scope!==undefined&&draft.entity!=='business-domain'&&!await BusinessScopeService.registered(db,actor.ownerId,draft.scope))throw forbidden('原业务范围已不可用。')
    const origin=await this.originInTransaction(db,actor.ownerId,draft.id)
    if(origin.sessionId!==accepted.sessionId)throw forbidden('请回到原创建会话继续修改草稿。')
    assertPageCreateNoCredentialKeys(draft.entity,row.body);const bodyValue=readPageCreateBody(draft.entity,row.body,{manifest:validateManifest,...this.readers})
+   await assertPageCreateManagedBody(db,actor.ownerId,draft.entity,draft.scope,bodyValue,actor.management)
    if(draft.entity==='business-domain'&&(bodyValue as {manifest:{scope?:unknown}}).manifest.scope!==draft.scope)throw forbidden('草稿修改不能改变原业务范围。')
    if(draft.entity==='role'&&!isDeepStrictEqual([...(bodyValue as {scopes:string[]}).scopes].sort(),[...(JSON.parse(draft.body) as {scopes:string[]}).scopes].sort()))throw forbidden('草稿修改不能改变原员工的业务归属。')
    if(draft.entity==='business-definition'&&(bodyValue as {domain:string}).domain!==(JSON.parse(draft.body) as {domain:string}).domain)throw forbidden('草稿修改不能改变原业务归属。')
@@ -190,13 +199,13 @@ export class PageCreateDraftService{
     if(draft.bodyHash!==bodyHash||draft.body!==body)throw versionConflict('原修改已保存，但草稿已有后续变化，请重新预览。')
     // 丢失回执的同一次调用只读恢复；权限与方法来源仍要重新核对，不追加历史或改账本。
     await guard.assertCurrent();signal?.throwIfAborted();await guard.method(db,draft,bodyValue,bodyHash,true)
-    await guard.assertCurrent();signal?.throwIfAborted();await db.query('commit');return draft
+    await guard.assertCurrent();await actor.management?.assertCurrent();signal?.throwIfAborted();await db.query('commit');return draft
    }
    if(bodyHash===draft.bodyHash)throw conflict('草稿内容没有变化。')
    await guard.assertCurrent();signal?.throwIfAborted();await guard.method(db,draft,bodyValue,bodyHash,false)
    const now=this.identity.now();await db.query('insert into teloa_page_create_draft_revisions(owner_id,draft_id,request_id,previous_body,previous_body_hash,body,body_hash,accepted_source,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[actor.ownerId,draft.id,row.requestId,draft.body,draft.bodyHash,body,bodyHash,JSON.stringify(accepted),now])
    const saved=(await db.query('update teloa_page_create_drafts set body=$3,body_hash=$4,title=$5,updated_at=$6 where owner_id=$1 and id=$2 returning *',[actor.ownerId,draft.id,body,bodyHash,titleOf(draft.entity,bodyValue),now])).rows[0]
-   await guard.assertCurrent();signal?.throwIfAborted();const result=storedDraft(saved,this.readers);await db.query('commit');return result
+   await guard.assertCurrent();await actor.management?.assertCurrent();signal?.throwIfAborted();const result=storedDraft(saved,this.readers);await db.query('commit');return result
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
 
@@ -209,8 +218,10 @@ export class PageCreateDraftService{
   const db=await this.pool.connect()
   try{
    await db.query('begin isolation level repeatable read read only')
-   const rows=(await db.query(`select * from teloa_page_create_drafts where owner_id=$1 and entity=$2 and scope_id is not distinct from $3 order by case status when 'draft' then 0 else 1 end,updated_at desc,id limit $4`,[actor.ownerId,entity,scope??null,pageCreateLimits.draftsPerEntity])).rows as Array<Record<string,unknown>>
+   const rows=(await db.query(`select * from teloa_page_create_drafts d where owner_id=$1 and entity=$2 and scope_id is not distinct from $3 and ${pageCreateManagementFilter('d','$5')} order by case status when 'draft' then 0 else 1 end,updated_at desc,id limit $4`,[actor.ownerId,entity,scope??null,pageCreateLimits.draftsPerEntity,actor.management?.scope??null])).rows as Array<Record<string,unknown>>
    const drafts=rows.map(row=>storedDraft(row,this.readers))
+   for(const draft of drafts)await assertPageCreateManagedBody(db,actor.ownerId,draft.entity,draft.scope,JSON.parse(draft.body),actor.management)
+   await actor.management?.assertCurrent();signal?.throwIfAborted()
    await db.query('commit')
    return {schema:'teloa.page-create-drafts/v1',entity,...(scope===undefined?{}:{scope}),readAt:this.identity.now(),drafts}
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
@@ -227,9 +238,9 @@ export class PageCreateDraftService{
   const db=await this.pool.connect()
   try{
    await db.query('begin isolation level repeatable read read only')
-   const rows=(await db.query(`select * from teloa_page_create_drafts where owner_id=$1 and status='draft'
+   const rows=(await db.query(`select * from teloa_page_create_drafts d where owner_id=$1 and status='draft'
     and (entity not in ('business-definition','connector') or scope_id=any($2::text[]))
-    order by updated_at desc,id limit $3`,[actor.ownerId,actor.scopeIds,limit+1])).rows as Array<Record<string,unknown>>
+    and ${pageCreateManagementFilter('d','$4')} order by updated_at desc,id limit $3`,[actor.ownerId,actor.scopeIds,limit+1,actor.management?.scope??null])).rows as Array<Record<string,unknown>>
    const registered=new Map<string,boolean>()
    const drafts:PageCreateDraft[]=[]
    for(const row of rows.slice(0,limit)){
@@ -238,9 +249,10 @@ export class PageCreateDraftService{
      if(!registered.has(draft.scope!))registered.set(draft.scope!,await BusinessScopeService.registered(db,actor.ownerId,draft.scope!))
      if(!registered.get(draft.scope!))continue
     }
+    await assertPageCreateManagedBody(db,actor.ownerId,draft.entity,draft.scope,JSON.parse(draft.body),actor.management)
     drafts.push(draft)
    }
-   await db.query('commit')
+   await actor.management?.assertCurrent();signal?.throwIfAborted();await db.query('commit')
    return {drafts,truncated:rows.length>limit}
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
@@ -259,21 +271,27 @@ export class PageCreateDraftService{
    const found=(await db.query('select * from teloa_page_create_drafts where owner_id=$1 and id=$2 for update',[actor.ownerId,row.draftId])).rows[0] as Record<string,unknown>|undefined
    if(!found)throw forbidden('新建草案不存在或不属于当前本人。')
    const draft=storedDraft(found,this.readers)
+   assertPageCreateManagementScope(found.management_scope,draft.entity,draft.scope,JSON.parse(draft.body),actor.management)
+   await assertPageCreateManagedBody(db,actor.ownerId,draft.entity,draft.scope,JSON.parse(draft.body),actor.management)
    if((draft.entity==='business-definition'||draft.entity==='connector')&&(!draft.scope||!actor.scopeIds.includes(draft.scope)))throw forbidden('当前主体未获准确认此业务范围的新建草案。')
    if(draft.status!=='draft'||draft.bodyHash!==row.expectedBodyHash)throw versionConflict('新建草案已变化，请重新预览后再确认。')
    const updated=(await db.query(`update teloa_page_create_drafts set status=$3,applied_ref=$4,updated_at=$5 where owner_id=$1 and id=$2 returning *`,[actor.ownerId,draft.id,row.outcome,appliedRef??null,this.identity.now()])).rows[0] as Record<string,unknown>
    // 更新行先按同一套存储判据读回；提交之后才另开只读目录事务，避免目录读到提交前的旧状态。
    const settled=storedDraft(updated,this.readers)
-   await db.query('commit')
+   await actor.management?.assertCurrent();signal?.throwIfAborted();await db.query('commit')
    return this.directory(actor,{entity:settled.entity,...(settled.scope===undefined?{}:{scope:settled.scope})},signal)
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
 
- async draftInTransaction(db:PoolClient,ownerId:string,draftId:string):Promise<PageCreateDraft>{
+ async draftInTransaction(db:PoolClient,ownerId:string,draftId:string,management?:PageCreateManagement):Promise<PageCreateDraft>{
   if(!text(ownerId,128)||!uuid(draftId))throw forbidden('新建草案身份不正确。')
+  validatePageCreateManagement(management,management?[management.scope]:[])
   const found=(await db.query('select * from teloa_page_create_drafts where owner_id=$1 and id=$2',[ownerId,draftId])).rows[0] as Record<string,unknown>|undefined
   if(!found)throw forbidden('新建草案不存在或不属于当前本人。')
-  return storedDraft(found,this.readers)
+  const draft=storedDraft(found,this.readers),body=JSON.parse(draft.body)
+  assertPageCreateManagementScope(found.management_scope,draft.entity,draft.scope,body,management)
+  await assertPageCreateManagedBody(db,ownerId,draft.entity,draft.scope,body,management)
+  return draft
  }
 
  /** 对话和页面共享同一归属、正文完整性与范围检查。 */
@@ -284,8 +302,9 @@ export class PageCreateDraftService{
   signal?.throwIfAborted()
   const db=await this.pool.connect()
   try{
-   const draft=await this.draftInTransaction(db,actor.ownerId,row.draftId)
+   const draft=await this.draftInTransaction(db,actor.ownerId,row.draftId,actor.management)
    this.assertApplyScope(actor,draft)
+   await actor.management?.assertCurrent();signal?.throwIfAborted()
    return draft
   }finally{db.release()}
  }
@@ -303,17 +322,18 @@ export class PageCreateDraftService{
   try{
    await db.query('begin')
    await db.query('select id from teloa_page_create_drafts where owner_id=$1 and id=$2 for update',[actor.ownerId,row.draftId])
-   const draft=await this.draftInTransaction(db,actor.ownerId,row.draftId)
+   const draft=await this.draftInTransaction(db,actor.ownerId,row.draftId,actor.management)
    this.assertApplyScope(actor,draft)
    if(draft.bodyHash!==row.expectedBodyHash||draft.status==='discarded')throw versionConflict('新建草案已变化，请重新预览后再应用。')
-   if(draft.status==='applied'){await db.query('commit');return draft}
+   if(draft.status==='applied'){await actor.management?.assertCurrent();signal?.throwIfAborted();await db.query('commit');return draft}
    signal?.throwIfAborted()
+   await actor.management?.assertCurrent()
    const appliedRef=await write(draft)
    if(!text(appliedRef,200))throw new WorkError('teloa/invalid-host-response','应用服务没有返回有效的落地身份。')
    signal?.throwIfAborted()
    const updated=(await db.query("update teloa_page_create_drafts set status='applied',applied_ref=$3,updated_at=$4 where owner_id=$1 and id=$2 returning *",[actor.ownerId,draft.id,appliedRef,this.identity.now()])).rows[0] as Record<string,unknown>
    const result=storedDraft(updated,this.readers)
-   await db.query('commit')
+   await actor.management?.assertCurrent();signal?.throwIfAborted();await db.query('commit')
    return result
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }

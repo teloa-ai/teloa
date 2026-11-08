@@ -1,3 +1,4 @@
+import {businessManagementFixture} from './business-management-fixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Context} from '@deepseek-ai/cordis'
@@ -13,7 +14,7 @@ import {registerMethodReuseTools,type MethodReuseToolsPorts} from '../src/method
 import {methodPlanDraftExample,configurePlanDraftExample} from '../src/plan-draft-guide.ts'
 
 const owner='local:method-tools',artifactId='10000000-0000-4000-8000-000000000001',rpcId='20000000-0000-4000-8000-000000000001'
-const artifact:SavedArtifactVersion={artifactId,ownerId:owner,number:1,source:{kind:'session',id:'original-session',scope:'general',version:'original-binding',title:'原会话'},content:{title:'客户摘要',sections:[{id:'summary',title:'摘要',text:'只根据提供的资料。'}],snapshotIds:[],note:'合成资料'},createdAt:'2026-10-17T00:00:00.000Z'}
+const artifact:SavedArtifactVersion={artifactId,ownerId:owner,number:1,source:{kind:'session',id:'original-session',scope:'SOC',version:'original-binding',title:'原会话'},content:{title:'客户摘要',sections:[{id:'summary',title:'摘要',text:'只根据提供的资料。'}],snapshotIds:[],note:'合成资料'},createdAt:'2026-10-17T00:00:00.000Z'}
 const source={artifactId,version:1,basisHash:await methodReuseBasisHash(artifact)}
 assert.ok('definition'in methodPlanDraftExample)
 const planBody={...methodPlanDraftExample,source}
@@ -23,7 +24,7 @@ async function setup(overrides:Partial<MethodReuseToolsPorts>&{bindSourceInput?:
  agent.session.append('turn/start',{turn:1})
  agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId},content:[{type:'text',text:'请将这份成果保存为计划，先不启用。'}]}),{surfaceOp:'append'})
  const calls:unknown[]=[]
- const ports:MethodReuseToolsPorts={owner,bindSourceInput:async()=>{},conversation:async sessionId=>({ownerId:owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,skillCreator:null,source:async()=>({source,artifact}),prepare:async(input,signal,check)=>{signal.throwIfAborted();await check();calls.push(input);return {id:'30000000-0000-4000-8000-000000000001',ownerId:owner,requestId:input.requestId,entity:input.target,body:JSON.stringify(input.body),bodyHash:'b'.repeat(64),title:'客户摘要',status:'draft',createdAt:artifact.createdAt,updatedAt:artifact.createdAt}},...overrides}
+ const ports:MethodReuseToolsPorts={owner,businessAuthorization:businessManagementFixture(owner),bindSourceInput:async()=>{},conversation:async sessionId=>({ownerId:owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,skillCreator:null,source:async()=>({source,artifact}),prepare:async(input,signal,check)=>{signal.throwIfAborted();await check();calls.push(input);return {id:'30000000-0000-4000-8000-000000000001',ownerId:owner,requestId:input.requestId,entity:input.target,body:JSON.stringify(input.body),bodyHash:'b'.repeat(64),title:'客户摘要',status:'draft',createdAt:artifact.createdAt,updatedAt:artifact.createdAt}},...overrides}
  registerMethodReuseTools(ctx,ports)
  const call=(name:string,args:Record<string,unknown>,callId='once')=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(callId),signal:AbortSignal.timeout(5000)})
  return {ctx,agent,calls,call}

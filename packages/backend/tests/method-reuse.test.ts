@@ -1,8 +1,7 @@
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
 import {Pool,type PoolClient} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {readPageCreateAtomicSkillDraft} from '../../contract/src/page-create.ts'
@@ -25,8 +24,7 @@ const reuse=await import('../src/work/method-reuse.ts').catch(()=>null)
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
 let pool:Pool,container:StartedPostgreSqlContainer
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeRoles(pool);await initializeTasks(pool);await initializeConversationWork(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeCollaboration(pool);await initializeTaskTransitions(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool);await initializeArtifactFeedback(pool);await initializeTaskCompletions(pool);await initializePageCreateDrafts(pool)
@@ -34,9 +32,9 @@ before(async()=>{
 },{timeout:120000})
 after(async()=>{await pool?.end();await container?.stop()})
 const body=()=>({id:'review-method',title:'可信核对方法',version:'1.0.0',categories:[],files:[{path:'SKILL.md',base64:Buffer.from('---\nname: review-method\ndescription: Review supplied facts against supplied evidence.\n---\n只读本人材料；列出依据与未知，确认前不对外发送。').toString('base64')}]})
-async function fixture(){
+async function fixture(scope='general'){
  const owner='local:'+randomUUID(),sessionId='source-'+randomUUID(),requestId=randomUUID(),acceptedSource={sessionId,messageId:'message-'+randomUUID(),messageSeq:3,requestId:randomUUID()}
- const original={kind:'session' as const,id:sessionId,scope:'general',version:'conversation-'+randomUUID(),title:'本人原会话'}
+ const original={kind:'session' as const,id:sessionId,scope,version:'conversation-'+randomUUID(),title:'本人原会话'}
  const state={available:true,text:'将这份成果保存为方法，资料不足时如果无法核验请停下。',messageKind:'user',generated:0,onBody:undefined as undefined|(()=>Promise<void>)}
  const artifacts=new ArtifactService(pool,identity,async()=>({source:original,sessionIds:[sessionId]})),drafts=new PageCreateDraftService(pool,identity,{skill:readPageCreateAtomicSkillDraft})
  const artifact=await artifacts.create(owner,{requestId:randomUUID(),source:original,content:{title:'已保存核对结果',sections:[{id:'method',title:'核对方法',text:'先核版本，再逐项核对；缺失资料不猜，外发前请本人确认。'}],snapshotIds:[],note:'合成验收资料'}})
@@ -237,4 +235,22 @@ test('原方法草稿的本人续改与来源账本同事务更新，保留原�
  await assert.rejects(f.drafts.revise({ownerId:f.owner,scopeIds:[]},{...input,expectedBodyHash:next.bodyHash,requestId:randomUUID(),body:{...changed,title:'撤权后不得保存'}},guard),{code:'teloa/version-conflict'})
  assert.equal((await f.drafts.read({ownerId:f.owner,scopeIds:[]},{draftId:draft.id})).bodyHash,next.bodyHash)
  assert.equal((await pool.query('select count(*)::int n from teloa_page_create_draft_revisions where owner_id=$1',[f.owner])).rows[0].n,1)
+})
+
+test('业务方法草案保留真实范围，另一业务不能读取来源或重放请求，撤权后草案及方法账本一起回滚',async()=>{
+ const f=await fixture('SOC'),state={revoked:false},management={scope:'SOC',assertCurrent:async()=>{if(state.revoked)throw Object.assign(Error('撤权'),{code:'teloa/version-conflict'})}},other={scope:'AppSec',assertCurrent:async()=>{}},input={requestId:f.requestId,source:f.source,acceptedSource:f.acceptedSource,target:'skill' as const}
+ assert.deepEqual((await f.service.readSource(f.owner,{artifactId:f.source.artifactId},undefined,management)).source,f.source)
+ await assert.rejects(()=>f.service.readSource(f.owner,{artifactId:f.source.artifactId},undefined,other),{code:'teloa/forbidden'})
+ state.revoked=true
+ await assert.rejects(()=>f.service.prepareMethodReuse(f.owner,input,undefined,management),{code:'teloa/version-conflict'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_page_create_drafts where owner_id=$1',[f.owner])).rows[0].n,0)
+ assert.equal((await pool.query('select count(*)::int n from teloa_method_reuse_requests where owner_id=$1',[f.owner])).rows[0].n,0)
+ state.revoked=false
+ const draft=await f.service.prepareMethodReuse(f.owner,input,undefined,management)
+ assert.equal((await pool.query('select management_scope from teloa_page_create_drafts where id=$1',[draft.id])).rows[0].management_scope,'SOC')
+ assert.equal((await f.drafts.directory({ownerId:f.owner,scopeIds:['SOC'],management},{entity:'skill'})).drafts[0]?.id,draft.id)
+ assert.deepEqual(await f.service.prepareMethodReuse(f.owner,input,undefined,management),draft)
+ await assert.rejects(()=>f.service.prepareMethodReuse(f.owner,input,undefined,other),{code:'teloa/forbidden'})
+ state.revoked=true
+ await assert.rejects(()=>f.service.prepareMethodReuse(f.owner,input,undefined,management),{code:'teloa/version-conflict'})
 })

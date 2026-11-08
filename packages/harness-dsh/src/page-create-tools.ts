@@ -10,6 +10,9 @@ import {assertSkillCreatorLoaded,type BuiltinSkillCreator} from './builtin-skill
 import {planDraftGuide} from './plan-draft-guide.ts'
 import {planDraftParameters,planDraftBody} from './plan-draft-parameters.ts'
 import {readSessionEvents} from './session-events.ts'
+import type {PageCreateManagement} from '@teloa/backend'
+import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
+import {createResourceManagementGate} from './conversation-resource-management.ts'
 
 export const pageCreateToolNames=['teloa_create_directory','teloa_create_drafts','teloa_create_draft','teloa_create_revise'] as const
 export {skillDraftBody,skillDraftParameters}
@@ -17,16 +20,17 @@ export type PageCreateToolsPorts={
  owner:string
  conversation:(sessionId:string)=>Promise<{ownerId:string;sessionId:string;status:'pending'|'ready'}>
  readTaskPolicy:TaskToolPolicyReader
+ businessAuthorization:BusinessConversationAuthorizationPorts
  /** 只回宿主已经核对过的目录摘要；不提供草案正文、对象取值或任何凭据。 */
- directory:(input:{entity:PageCreateEntity;scope?:string})=>Promise<unknown>
+ directory:(input:{entity:PageCreateEntity;scope?:string},management:PageCreateManagement)=>Promise<unknown>
  /** 与岗位设置同源的可选模型目录，仅员工草案需要；不含凭据或网络地址。 */
  models?:(signal:AbortSignal)=>Promise<ModelOptionsDirectory>
  /** 本人已有草案目录；正文只经固定预览读取，目录不触发创建或应用。 */
- draftDirectory:(input:{entity:PageCreateEntity;scope?:string},signal?:AbortSignal)=>Promise<PageCreateDraftDirectory>
+ draftDirectory:(input:{entity:PageCreateEntity;scope?:string},signal?:AbortSignal,management?:PageCreateManagement)=>Promise<PageCreateDraftDirectory>
  /** 沿能力原稿的既有正式只读预览，不调用应用或安装。 */
- preview:(input:{draftId:string},signal?:AbortSignal)=>Promise<PageCreateDraftPreview>
- draft:(input:{entity:PageCreateEntity;scope?:string;body:unknown;requestId:string;origin:PageCreateDraftOrigin})=>Promise<unknown>
- revise?:(input:PageCreateDraftRevisionInput,signal:AbortSignal,assertCurrent:()=>Promise<void>)=>Promise<unknown>
+ preview:(input:{draftId:string},signal?:AbortSignal,management?:PageCreateManagement)=>Promise<PageCreateDraftPreview>
+ draft:(input:{entity:PageCreateEntity;scope?:string;body:unknown;requestId:string;origin:PageCreateDraftOrigin},management:PageCreateManagement,signal:AbortSignal)=>Promise<unknown>
+ revise?:(input:PageCreateDraftRevisionInput,signal:AbortSignal,assertCurrent:()=>Promise<void>,management:PageCreateManagement)=>Promise<unknown>
  /** 内置技能创建器；null 表示宿主启动时未能准备好，技能草案一律拒绝，其余实体不受影响。 */
  skillCreator:BuiltinSkillCreator|null
 }
@@ -252,7 +256,8 @@ function assertDraftRevisionReference(exec:Parameters<Context['tools']['execute'
 /** 对话先保存草案，再通过固定预览与应用工具沿已有实体处理路径落地。 */
 export function registerPageCreateTools(ctx:Context,ports:PageCreateToolsPorts){
  const checked=new WeakMap<object,ConversationInstructionMutationAuthorization>()
- const authorize=(exec:Parameters<typeof ctx.tools.execute>[0])=>authorizeConversationInstructionMutation({owner:ports.owner,conversation:ports.conversation,readTaskPolicy:ports.readTaskPolicy,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal})
+ const management=createResourceManagementGate(ports.businessAuthorization,ports.owner)
+ const authorize=async(exec:Parameters<typeof ctx.tools.execute>[0],initial=false)=>({...(await authorizeConversationInstructionMutation({owner:ports.owner,conversation:ports.conversation,readTaskPolicy:ports.readTaskPolicy,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal})),management:await management(exec,initial)})
  // 技能草案必须由创建器生成：创建器正文要在当前模型可见上下文中且与固定版本一致，模型自报不算。
  const creatorLoaded=(exec:Parameters<typeof ctx.tools.execute>[0],entity:PageCreateEntity)=>{
   if(entity!=='skill')return
@@ -261,10 +266,10 @@ export function registerPageCreateTools(ctx:Context,ports:PageCreateToolsPorts){
   assertSkillCreatorLoaded(exec.agent.session,ports.skillCreator)
  }
  const definitions=[
-  {name:'teloa_create_directory' as const,description:'读取本人已有的业务范围、员工及可选模型、技能、连接和官方扩展目录摘要，用于生成新建草案前核对名称、范围与来源。不返回对象取值、草案正文或凭据。员工、技能、扩展不需要 scope（传了会被忽略）；业务定义、连接必须传本人已登记的业务范围；新增一类业务（business-domain）用的是尚未登记的新范围键，不必先登记。scope 只能是 1–64 位字母、数字、下划线或连字符（如 recruiting），不能是中文或 general。',parameters:{entity:{type:'string',enum:[...entities],required:true},scope:{type:'string'}}},
-  {name:'teloa_create_drafts' as const,description:'只读检索本人以前保存的新建草案，可从另一条本人普通会话按名称找到原稿，不新建、不应用、不安装。用户指定名称时把完整名称传 title，唯一同名匹配无论是否展开正文，都会提供本会话原生原稿卡；只返回匹配项，不再建议用户去未核验的管理页面。不要把近义名称当作旧名或列无关草稿。用户明确要求查看技能、连接器或扩展原稿时同时传 preview=true，唯一匹配沿与 teloa_create_preview 相同的正式读取服务核对原稿，返回独立只读结果与本会话原稿卡；该结果不带创建预览中的安装/应用下一步，无需再问是否读取；只问状态时省略 preview 或传 false，不读取正文。只读核对完成后说明真实状态和原稿入口即可，不提议未要求的安装、修改或删除。目录每类最多返回最近 16 条，待确认草案优先；未命中不能断言从未保存。重名不会读取正文，让用户按时间和状态选择，不猜身份。员工与业务草案在原页面继续。draft 表示已保存未应用；applied 只证明草案已应用，不证明安装、启用、连接或运行，须另查原对象真实状态。员工、技能、扩展不需要 scope；业务定义、业务类别和连接器需要对应业务范围。失败须说明暂不能核实，不能伪装成空目录或重建同名草案。',parameters:{entity:{type:'string',enum:[...entities],required:true},scope:{type:'string'},title:{type:'string',description:'用户明确指定的完整名称，精确匹配，不猜近义名称。'},preview:{type:'boolean',description:'仅当用户明确要求查看原稿时为true；唯一匹配直接返回正式只读预览及原生资源卡。'}}},
-  {name:'teloa_create_draft' as const,description:'把一份已校验的新建定义保存成草案。只能用于本人普通工作会话；保存不创建、安装、授权或启用任何东西。技能、连接器和官方扩展随后可在本会话调用 teloa_create_preview 核对内容与影响，按用户授权调用 teloa_create_apply 应用，也可在对应页面继续。实际创建或管理员工才优先使用 teloa_employees_create/update 等工具；仅准备可分享的员工或团队模板时用 entity=share、subject=employee/team，不调用实际员工创建。自然语言新建或调整业务使用原业务搭建会话：尚无草案时请引导本人在“业务”页点击“新建业务”，再继续描述；已有草案打开原搭建会话。本工具的 business-domain 仅兼容已有完整行业包，不是自然语言业务搭建的替代入口；不要猜 scope、清单格式或反复试错。这两类旧草案如已保存，可继续在对应页面处理。员工、技能、扩展不需要 scope（传了会被忽略）；业务定义、连接必须传本人已登记的业务范围；新增一类业务（business-domain）用的是尚未登记的新范围键，不必先登记。scope 只能是 1–64 位字母、数字、下划线或连字符（如 recruiting），不能是中文或 general。技能草案的 SKILL.md 必须带 frontmatter，name 与草案 id 相同且只含小写字母、数字、连字符，description 必填；中文名字放 title。业务定义正文是三种声明之一，校验失败会指出缺少或不认识的字段路径：teloa.business-object-type/v1（顶层必填 format/id/version/domain/title/unit/lead/sourceId/fields，可选 localized/progress/defaultAction）；teloa.business-view/v1（顶层必填 format/id/version/domain/title/kind/chart/objectType/measures/filters/limit，distribution/trend 需另加 dimension，非 board-card 需另加 sort，可选 localized/window）；teloa.business-action/v1（顶层必填 format/id/version/domain/title/objectType/target/inputs，可选 localized）。',parameters:{entity:{type:'string',enum:[...entities],required:true},scope:{type:'string'},body:{type:'string',description:'旧JSON正文字符串；技能新调用请用skill对象，分享模板请用template对象，自定义MCP应用请用body，其余实体必填。'},skill:skillDraftParameters,template:templateDraftParameters,plan:planDraftParameters}},
-  {name:'teloa_create_revise' as const,description:'继续修改同一条尚未应用的创建草稿。先回读原稿取得draftId、bodyHash，将bodyHash作为expectedBodyHash，并提交完整修订正文；技能使用skill对象，分享模板使用template对象，自定义MCP应用使用body，计划使用plan对象，其余使用原格式body。本人消息含teloa://draft/原稿引用时必须逐字使用该身份和摘要，不能按同名换稿或用后来摘要替换。只能在原创建会话由当前本人消息发起；保持原草稿ID、实体和业务归属，保存旧正文与本次修订回执。该工具不修改已有对象，不确认、安装、启用或执行；计划必须保留save-paused。同次调用丢失回执可只读恢复；更换正文/来源的重放、过期摘要、并发、已应用/丢弃、来源或权限变化会拒绝，重新回读后由本人决定，不新建同名替代稿。',parameters:{draftId:{type:'string',required:true},expectedBodyHash:{type:'string',required:true},entity:{type:'string',enum:[...entities],required:true},scope:{type:'string'},body:{type:'string'},skill:skillDraftParameters,template:templateDraftParameters,plan:planDraftParameters}},
+  {name:'teloa_create_directory' as const,description:'读取当前业务的员工、计划、连接，以及本人技能库和官方扩展的可选目录摘要，用于生成新建草案前核对名称、范围与来源。不返回对象取值、草案正文或凭据。员工、技能、扩展不需要 scope（传了会被忽略）；业务定义、连接必须传本人已登记的业务范围；新增业务请使用业务搭建会话，当前业务会话不能创建 business-domain。scope 只能是 1–64 位字母、数字、下划线或连字符（如 recruiting），不能是中文或 general。',parameters:{entity:{type:'string',enum:[...entities],required:true},scope:{type:'string'}}},
+  {name:'teloa_create_drafts' as const,description:'只读检索当前业务以前保存的新建草案，可从同一业务的另一条本人平台会话按名称找到原稿，不新建、不应用、不安装。用户指定名称时把完整名称传 title，唯一同名匹配无论是否展开正文，都会提供本会话原生原稿卡；只返回匹配项，不再建议用户去未核验的管理页面。不要把近义名称当作旧名或列无关草稿。用户明确要求查看技能、连接器或扩展原稿时同时传 preview=true，唯一匹配沿与 teloa_create_preview 相同的正式读取服务核对原稿，返回独立只读结果与本会话原稿卡；该结果不带创建预览中的安装/应用下一步，无需再问是否读取；只问状态时省略 preview 或传 false，不读取正文。只读核对完成后说明真实状态和原稿入口即可，不提议未要求的安装、修改或删除。目录每类最多返回最近 16 条，待确认草案优先；未命中不能断言从未保存。重名不会读取正文，让用户按时间和状态选择，不猜身份。员工与业务草案在原页面继续。draft 表示已保存未应用；applied 只证明草案已应用，不证明安装、启用、连接或运行，须另查原对象真实状态。员工、技能、扩展不需要 scope；业务定义、业务类别和连接器需要对应业务范围。失败须说明暂不能核实，不能伪装成空目录或重建同名草案。',parameters:{entity:{type:'string',enum:[...entities],required:true},scope:{type:'string'},title:{type:'string',description:'用户明确指定的完整名称，精确匹配，不猜近义名称。'},preview:{type:'boolean',description:'仅当用户明确要求查看原稿时为true；唯一匹配直接返回正式只读预览及原生资源卡。'}}},
+  {name:'teloa_create_draft' as const,description:'把一份已校验的新建定义保存成草案。只能用于已选择业务的本人平台会话，草案归属由宿主固定；员工和计划必须仅属于当前业务；保存不创建、安装、授权或启用任何东西。技能、连接器和官方扩展随后可在本会话调用 teloa_create_preview 核对内容与影响，按用户授权调用 teloa_create_apply 应用，也可在对应页面继续。实际创建或管理员工才优先使用 teloa_employees_create/update 等工具；仅准备可分享的员工或团队模板时用 entity=share、subject=employee/team，不调用实际员工创建。自然语言新建或调整业务使用原业务搭建会话：尚无草案时请引导本人在“业务”页点击“新建业务”，再继续描述；已有草案打开原搭建会话。本工具不再创建 business-domain；完整行业包请从页面导入，不要猜 scope、清单格式或反复试错。这两类旧草案如已保存，可继续在对应页面处理。员工、技能、扩展不需要 scope（传了会被忽略）；业务定义、连接必须传本人已登记的业务范围；新增业务请使用业务搭建会话，当前业务会话不能创建 business-domain。scope 只能是 1–64 位字母、数字、下划线或连字符（如 recruiting），不能是中文或 general。技能草案的 SKILL.md 必须带 frontmatter，name 与草案 id 相同且只含小写字母、数字、连字符，description 必填；中文名字放 title。业务定义正文是三种声明之一，校验失败会指出缺少或不认识的字段路径：teloa.business-object-type/v1（顶层必填 format/id/version/domain/title/unit/lead/sourceId/fields，可选 localized/progress/defaultAction）；teloa.business-view/v1（顶层必填 format/id/version/domain/title/kind/chart/objectType/measures/filters/limit，distribution/trend 需另加 dimension，非 board-card 需另加 sort，可选 localized/window）；teloa.business-action/v1（顶层必填 format/id/version/domain/title/objectType/target/inputs，可选 localized）。',parameters:{entity:{type:'string',enum:[...entities],required:true},scope:{type:'string'},body:{type:'string',description:'旧JSON正文字符串；技能新调用请用skill对象，分享模板请用template对象，自定义MCP应用请用body，其余实体必填。'},skill:skillDraftParameters,template:templateDraftParameters,plan:planDraftParameters}},
+  {name:'teloa_create_revise' as const,description:'继续修改同一条尚未应用的创建草稿。先回读原稿取得draftId、bodyHash，将bodyHash作为expectedBodyHash，并提交完整修订正文；技能使用skill对象，分享模板使用template对象，自定义MCP应用使用body，计划使用plan对象，其余使用原格式body。本人消息含teloa://draft/原稿引用时必须逐字使用该身份和摘要，不能按同名换稿或用后来摘要替换。只能在原创建会话、同一业务内由当前本人消息发起；保持原草稿ID、实体和业务归属，保存旧正文与本次修订回执。该工具不修改已有对象，不确认、安装、启用或执行；计划必须保留save-paused。同次调用丢失回执可只读恢复；更换正文/来源的重放、过期摘要、并发、已应用/丢弃、来源或权限变化会拒绝，重新回读后由本人决定，不新建同名替代稿。',parameters:{draftId:{type:'string',required:true},expectedBodyHash:{type:'string',required:true},entity:{type:'string',enum:[...entities],required:true},scope:{type:'string'},body:{type:'string'},skill:skillDraftParameters,template:templateDraftParameters,plan:planDraftParameters}},
  ] as const
  for(const definition of definitions)ctx.tools.register(defineTool({...definition,
   description:definition.description+(definition.name==='teloa_create_draft'?roleDraftHelp+skillDraftHelp+shareDraftHelp+shareRoleDraftHelp+planDraftGuide+appDraftHelp:definition.name==='teloa_create_revise'?appDraftHelp+shareReviseHelp+shareRoleDraftHelp:definition.name==='teloa_create_drafts'?'计划原稿同样支持 preview=true，只读之后在原稿由本人确认。':''),
@@ -273,7 +278,8 @@ export function registerPageCreateTools(ctx:Context,ports:PageCreateToolsPorts){
    const authorization=await authorize(exec)
    assertConversationInstructionMutationAuthorization(checked.get(exec),authorization)
    if(definition.name==='teloa_create_directory'){
-    const input=directoryInput(args),directory=await ports.directory(input)
+    const input=directoryInput(args),directory=await ports.directory(input,authorization.management)
+    await authorization.management.assertCurrent()
     if(input.entity!=='role'||!ports.models)return JSON.stringify(directory)
     if(!isRecord(directory))throw new WorkError('teloa/invalid-host-response','员工目录返回格式不正确。')
     const models=await ports.models(exec.signal)
@@ -286,17 +292,17 @@ export function registerPageCreateTools(ctx:Context,ports:PageCreateToolsPorts){
     const current=async()=>{exec.signal.throwIfAborted();assertConversationInstructionMutationAuthorization(authorization,await authorize(exec));exec.signal.throwIfAborted()}
     await current()
     const requestId=conversationInstructionMutationRequestId(authorization,definition.name,exec.callId),acceptedSource=draftInstruction(exec,authorization)
-    const result=await ports.revise({...input,requestId,acceptedSource},exec.signal,current);await current();return JSON.stringify(result)
+    const result=await ports.revise({...input,requestId,acceptedSource},exec.signal,current,authorization.management);await current();return JSON.stringify(result)
    }
    if(definition.name==='teloa_create_drafts'){
-    const input=lookupInput(args),page=await ports.draftDirectory(input.directory,exec.signal)
+    const input=lookupInput(args),page=await ports.draftDirectory(input.directory,exec.signal,authorization.management)
     exec.signal.throwIfAborted()
     const summary=savedDraftSummaries(page,input.directory,ports.owner)
     const matches=input.title===undefined?summary.drafts:summary.drafts.filter(draft=>draft.title===input.title)
     assertConversationInstructionMutationAuthorization(authorization,await authorize(exec))
     if(input.preview&&matches.length===1){
      assertConversationInstructionMutationAuthorization(authorization,await authorize(exec))
-     const match=matches[0]!,preview=await ports.preview({draftId:match.id},exec.signal)
+     const match=matches[0]!,preview=await ports.preview({draftId:match.id},exec.signal,authorization.management)
      exec.signal.throwIfAborted()
      assertConversationInstructionMutationAuthorization(authorization,await authorize(exec))
      const original=page.drafts.find(draft=>draft.id===match.id)!
@@ -309,13 +315,14 @@ export function registerPageCreateTools(ctx:Context,ports:PageCreateToolsPorts){
    }
    const draft=draftInput(args);creatorLoaded(exec,draft.entity)
    const requestId=conversationInstructionMutationRequestId(authorization,'teloa_create_draft',exec.callId)
-   return JSON.stringify(await ports.draft({...draft,requestId,origin:draftInstruction(exec,authorization)}))
+   const value=await ports.draft({...draft,requestId,origin:draftInstruction(exec,authorization)},authorization.management,exec.signal)
+   await authorization.management.assertCurrent();return JSON.stringify(value)
   },
  }))
  const releaseContext=registerSavedDraftContext(ctx,ports)
  const releaseTools=ctx.on('tools/pre-execute',async(exec,next):Promise<PreToolDecision>=>{
   if(!(pageCreateToolNames as readonly string[]).includes(exec.name))return next()
-  try{const authorization=await authorize(exec);if(exec.name==='teloa_create_drafts')lookupInput(exec.arguments);else if(exec.name==='teloa_create_directory')directoryInput(exec.arguments);else{if(exec.name==='teloa_create_revise'){const input=reviseInput(exec.arguments);creatorLoaded(exec,input.entity);assertDraftRevisionReference(exec,authorization,input)}else creatorLoaded(exec,draftInput(exec.arguments).entity);draftInstruction(exec,authorization)}checked.set(exec,authorization)}catch(error){return {kind:'deny',reason:error instanceof Error?error.message:'无法核对页内新建草案身份。'}}
+  try{const authorization=await authorize(exec,true);if(exec.name==='teloa_create_drafts')lookupInput(exec.arguments);else if(exec.name==='teloa_create_directory')directoryInput(exec.arguments);else{if(exec.name==='teloa_create_revise'){const input=reviseInput(exec.arguments);creatorLoaded(exec,input.entity);assertDraftRevisionReference(exec,authorization,input)}else creatorLoaded(exec,draftInput(exec.arguments).entity);draftInstruction(exec,authorization)}checked.set(exec,authorization)}catch(error){return {kind:'deny',reason:error instanceof Error?error.message:'无法核对页内新建草案身份。'}}
   return next()
  },{prepend:true})
  return ()=>{releaseContext();releaseTools()}

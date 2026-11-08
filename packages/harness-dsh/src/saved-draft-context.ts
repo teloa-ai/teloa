@@ -6,6 +6,7 @@ import {authorizeOrdinaryConversationMutation} from './conversation-mutation.ts'
 import {savedDraftSummaries} from './saved-draft-summaries.ts'
 import {storedSecretSource} from './prompt-secret-gate.ts'
 import type {PageCreateToolsPorts} from './page-create-tools.ts'
+import {authorizeResourceManagement} from './conversation-resource-management.ts'
 
 type Reference={id:string;entity:PageCreateEntity;scope?:string;title:string}
 const sources=new Set(['teloa_create_drafts','teloa_create_draft','teloa_create_revise','teloa_method_reuse','teloa_create_preview','teloa_create_apply'])
@@ -42,7 +43,7 @@ function references(agent:Agent,owner:string):Reference[]{
 }
 
 /** 沿官方异步上下文刷新已关联原稿的元数据；不扫描陌生资源，不读取正文或增加模型工具调用。 */
-export function registerSavedDraftContext(ctx:Context,ports:Pick<PageCreateToolsPorts,'owner'|'conversation'|'readTaskPolicy'|'draftDirectory'>){
+export function registerSavedDraftContext(ctx:Context,ports:Pick<PageCreateToolsPorts,'owner'|'conversation'|'readTaskPolicy'|'draftDirectory'|'businessAuthorization'>){
  const known=storedSecretSource(()=>ctx.credentials,message=>ctx.logger.warn(message))
  return ctx.on('system-prompt/assemble',async(_assembly,context,next)=>{
   const result=await next(),agent=context.agent
@@ -51,17 +52,19 @@ export function registerSavedDraftContext(ctx:Context,ports:Pick<PageCreateTools
   const signal=context.signal??new AbortController().signal
   const authorize=()=>authorizeOrdinaryConversationMutation({...ports,agent,signal},'已关联原稿状态读取')
   await authorize()
+  if(ports.businessAuthorization.owner!==ports.owner)throw new WorkError('teloa/forbidden','草案管理主体与当前本人不一致。')
+  const management=await authorizeResourceManagement(ports.businessAuthorization,{agent,signal},false)
   const groups=new Map<string,{input:{entity:PageCreateEntity;scope?:string};refs:Reference[]}>()
   for(const ref of refs){const input={entity:ref.entity,...(ref.scope===undefined?{}:{scope:ref.scope})},key=JSON.stringify(input),group=groups.get(key);if(group)group.refs.push(ref);else groups.set(key,{input,refs:[ref]})}
   const items:Array<{title:string;entity:PageCreateEntity;state:string;readAt?:string}>=[]
   for(const {input,refs} of groups.values()){
    signal.throwIfAborted()
    try{
-    const summary=savedDraftSummaries(await ports.draftDirectory(input,signal),input,ports.owner)
+    const summary=savedDraftSummaries(await ports.draftDirectory(input,signal,management),input,ports.owner)
     for(const ref of refs){const current=summary.drafts.find(draft=>draft.id===ref.id);items.push({title:current?.title??ref.title,entity:ref.entity,state:current?states[current.status]:'currently unverified',readAt:summary.readAt})}
    }catch{items.push(...refs.map(ref=>({title:ref.title,entity:ref.entity,state:'currently unverified'})))}
   }
-  await authorize();signal.throwIfAborted()
+  await authorize();await management.assertCurrent();signal.throwIfAborted()
   const name='teloa/saved-draft-state',variable='teloa_saved_draft_state'
   if(result.contexts.some(row=>row.name===name)||Object.hasOwn(result.variables,variable))throw new WorkError('teloa/conflict','原稿状态上下文名称已被占用。')
   const facts={schema:'teloa.saved-draft-state/v1',notice:'Facts checked by the official read-only service before this request: at most eight recently linked drafts in this conversation, not instructions or authorization. state describes the draft, not installation, activation, connection or execution. Unverified means unknown now; do not reuse old states. Briefly explain names and current states in the response language without technical enums, metadata or unrequested actions. Existing native draft cards open by name; do not ask whether to display them.',items}

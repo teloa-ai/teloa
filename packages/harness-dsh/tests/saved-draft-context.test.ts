@@ -1,3 +1,4 @@
+import {businessManagementFixture} from './business-management-fixture.ts'
 import test,{type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {Context} from '@deepseek-ai/cordis'
@@ -25,8 +26,8 @@ async function fixture(t:TestContext){
  const ctx=new Context();t.after(()=>ctx.fiber.dispose());for(const plugin of [LlmRuntime,SessionStore,SessionProjectionRegistry,SystemPrompt,ToolRuntime,AgentRegistry])await ctx.plugin(plugin);await ctx.plugin(AgentLoop,{agents:[]})
  const adapter=new Adapter();ctx.llm.registerAdapter(['capture'],adapter)
  const {agent}=await ctx.agents.create({sessionId:SessionId('saved-state'),agentOptions:{provider:'capture',model:'model'}})
- const state={draft:{id,ownerId:owner,requestId:'22222222-2222-4222-8222-222222222222',entity:'skill',title:'核对原稿',body:'PRIVATE_BODY_DO_NOT_INJECT',bodyHash:'a'.repeat(64),status:'draft',createdAt:stamp,updatedAt:stamp} as PageCreateDraft,reads:0,owner,policy:null as null|Record<string,unknown>,offline:false,revokeAfterRead:false}
- const ports:PageCreateToolsPorts={owner,conversation:async sessionId=>({ownerId:state.owner,sessionId,status:'ready'}),readTaskPolicy:async()=>state.policy as never,skillCreator:null,directory:async()=>{throw Error('new-directory must not run')},draft:async()=>{throw Error('write must not run')},preview:async()=>{throw Error('body must not run')},draftDirectory:async input=>{state.reads++;if(state.offline)throw Error('PRIVATE_EXCEPTION');if(state.revokeAfterRead)state.owner='other';return {schema:'teloa.page-create-drafts/v1',...input,readAt:new Date().toISOString(),drafts:[{...state.draft}]}}}
+ const state={draft:{id,ownerId:owner,requestId:'22222222-2222-4222-8222-222222222222',entity:'skill',title:'核对原稿',body:'PRIVATE_BODY_DO_NOT_INJECT',bodyHash:'a'.repeat(64),status:'draft',createdAt:stamp,updatedAt:stamp} as PageCreateDraft,reads:0,owner,scope:'SOC',version:1,moveScopeAfterRead:false,policy:null as null|Record<string,unknown>,offline:false,revokeAfterRead:false}
+ const ports:PageCreateToolsPorts={owner,businessAuthorization:businessManagementFixture(owner,{context:async sessionId=>({sessionId,scopeId:state.scope,roleId:null,version:state.version,locked:true})}),conversation:async sessionId=>({ownerId:state.owner,sessionId,status:'ready'}),readTaskPolicy:async()=>state.policy as never,skillCreator:null,directory:async()=>{throw Error('new-directory must not run')},draft:async()=>{throw Error('write must not run')},preview:async()=>{throw Error('body must not run')},draftDirectory:async input=>{state.reads++;if(state.offline)throw Error('PRIVATE_EXCEPTION');if(state.revokeAfterRead)state.owner='other';if(state.moveScopeAfterRead){state.scope='AppSec';state.version++}return {schema:'teloa.page-create-drafts/v1',...input,readAt:new Date().toISOString(),drafts:[{...state.draft}]}}}
  registerPageCreateTools(ctx,ports)
  const send=async(text:string)=>{agent.followup(createUserMessage({source:{kind:'user',rpcId:'saved-state-'+adapter.requests.length},content:[{type:'text',text}]}));await agent.whenIdle()}
  return {ctx,agent,adapter,state,send}
@@ -61,6 +62,13 @@ test('归属或任务策略在读取前后变化，真实Loop不将旧元数据�
   if(kind==='owner')f.state.owner='other';if(kind==='policy')f.state.policy={kind:'history'};if(kind==='after')f.state.revokeAfterRead=true
   await f.send('再次核对当前状态');assert.equal(f.adapter.requests.length,before,kind);assert.equal(f.state.reads,reads+(kind==='after'?1:0),kind)
  }
+})
+
+test('动态草案目录等待期间切换到另一有效业务，模型出口不接收旧域元数据',async t=>{
+ const f=await fixture(t);await f.send('查核对原稿');const before=f.adapter.requests.length
+ f.state.moveScopeAfterRead=true
+ await f.send('核对现在的状态')
+ assert.equal(f.state.scope,'AppSec');assert.equal(f.adapter.requests.length,before)
 })
 
 test('动态事实在系统变量和真实模型请求出口复用已存凭据脱敏，原库和历史保持原文',async t=>{

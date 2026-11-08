@@ -138,7 +138,7 @@ export {BusinessLedgerService,type BusinessLedgerActor,type BusinessLedgerInput,
 export {BusinessViewV2Computer,computeBusinessViewV2,type BusinessViewV2ComputeInput,type BusinessViewV2TransactionInput} from './work/business-view-compute-v2.ts'
 export {BusinessDefinitionPreviewService} from './work/business-definition-preview.ts'
 export {BusinessLocalDefinitionService,initializeBusinessDefinitions,businessLocalDefinitionSchema,type BusinessLocalActor,type BusinessLocalDraftInput,type BusinessLocalCurrent,type BusinessLocalTemplatePort} from './work/business-definition-local.ts'
-export {PageCreateDraftService,initializePageCreateDrafts,type PageCreateActor,type PageCreateDraftInput,type PageCreateReaders} from './work/page-create-drafts.ts'
+export {PageCreateDraftService,initializePageCreateDrafts,type PageCreateActor,type PageCreateDraftInput,type PageCreateReaders,type PageCreateManagement} from './work/page-create-drafts.ts'
 export {PageCreatePreviewService} from './work/page-create-preview.ts'
 export {IndustryPlanService,initializeIndustryPlans,type IndustryPlanRecord,type IndustryPlanPage} from './work/industry-plans.ts'
 export {PlanService,readStoredPlan,initializePlans,type PlanFields,type PlanSource,type PersistentPlan,type PlanMarketSources} from './work/plans.ts'

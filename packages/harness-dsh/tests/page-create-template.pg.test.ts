@@ -1,9 +1,9 @@
+import {useLocalContainerRuntime} from '../../backend/tests/testcontainers-env.ts'
+import {businessManagementFixture} from './business-management-fixture.ts'
 import test,{after,before,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
 import {Pool} from '../../backend/tests/postgres-test-lifecycle.ts'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Context} from '@deepseek-ai/cordis'
 import {LlmRuntime,ToolCallId,createUserMessage} from '@deepseek-ai/dsh-llm'
@@ -19,7 +19,7 @@ import {registerPageCreateTools} from '../src/page-create-tools.ts'
 // 与实际保存相同的工具、严格正文读取器、Postgres 服务及预览；没有 mock draft/save 端口。
 type DbPool=ConstructorParameters<typeof PageCreateDraftService>[0]
 let container:StartedPostgreSqlContainer,pool:DbPool
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializePageCreateDrafts(pool)},{timeout:120000})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializePageCreateDrafts(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await container?.stop()})
 const text='---\nname: meeting-notes\ndescription: 只整理用户提供的会议记录。\n---\n中文、繁體、emoji 🐿️ 与 "引号"、反斜线 \\。\n只列三条要点，缺少事实时写待确认。\n'
 function template(){
@@ -27,11 +27,11 @@ function template(){
  return {format:'teloa.template-share/v2',subject:'app',id,version,title,description,requirements:['本人提供会议记录。'],license:'MIT',trust:{publisher:'本人创作'},provenance:{sources:[]},sourceFiles:[],compatibility:{manifestFormat:'teloa.business-package/v2',capabilities:[]},manifest:{format:'teloa.business-package/v2',id,version,title,description,domain:'general',resources:[{id:'meeting-notes',kind:'skill',title:'会议要点',version,required:true,source:{kind:'local',path:'skills/meeting-notes/SKILL.md'}}],relations:[],entrypoints:[]},files:[{path:'skills/meeting-notes/SKILL.md',text}]}
 }
 async function tools(t:TestContext){
- const owner='local:'+randomUUID(),actor={ownerId:owner,scopeIds:[]},drafts=new PageCreateDraftService(pool,{id:randomUUID,now:()=>new Date().toISOString()}),preview=new PageCreatePreviewService(pool,{now:()=>new Date().toISOString()},drafts),ctx=new Context()
+ const owner='local:'+randomUUID(),actor={ownerId:owner,scopeIds:['SOC']},drafts=new PageCreateDraftService(pool,{id:randomUUID,now:()=>new Date().toISOString()}),preview=new PageCreatePreviewService(pool,{now:()=>new Date().toISOString()},drafts),ctx=new Context()
  t.after(()=>ctx.fiber.dispose())
  for(const plugin of [LlmRuntime,SystemPrompt,ToolRuntime,SessionStore,SessionProjectionRegistry,AgentRegistry])await ctx.plugin(plugin)
  await ctx.plugin(AgentLoop,{agents:[]});const {agent}=await ctx.agents.create({sessionId:SessionId('typed-app-'+randomUUID()),agentOptions:{provider:'test',model:'test'}});agent.session.append('turn/start',{turn:1});agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId:'typed-app-request'},content:[{type:'text',text:'保存我的会议应用静态草案，不安装、不启用、不发布。'}]}),{surfaceOp:'append'})
- registerPageCreateTools(ctx,{owner,conversation:async sessionId=>({ownerId:owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,skillCreator:null,directory:input=>drafts.directory(actor,input),draftDirectory:(input,signal)=>drafts.directory(actor,input,signal),preview:(input,signal)=>preview.preview(actor,input,signal),draft:input=>drafts.draft(actor,input)})
+ registerPageCreateTools(ctx,{owner,businessAuthorization:businessManagementFixture(owner),conversation:async sessionId=>({ownerId:owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,skillCreator:null,directory:input=>drafts.directory(actor,input),draftDirectory:(input,signal,management)=>drafts.directory({...actor,...(management?{management}:{})},input,signal),preview:(input,signal,management)=>preview.preview({...actor,...(management?{management}:{})},input,signal),draft:(input,management,signal)=>drafts.draft({...actor,management},input,signal)})
  const call=(args:Record<string,unknown>,id:string)=>ctx.tools.execute({agent,name:'teloa_create_draft',arguments:args,callId:ToolCallId(id),signal:AbortSignal.timeout(5000)})
  return {ctx,agent,actor,drafts,preview,call}
 }

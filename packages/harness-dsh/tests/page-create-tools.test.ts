@@ -1,3 +1,4 @@
+import {businessManagementFixture} from './business-management-fixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Context} from '@deepseek-ai/cordis'
@@ -496,7 +497,7 @@ async function setup(overrides:Partial<PageCreateToolsPorts>={},options:{subagen
  agent.session.append('turn/start',{turn:1})
  for(let index=0;index<(options.instructions??1);index++)agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId:'page-create-request'},content:[{type:'text',text:'帮我新建 SOC 调查岗位'}]}),{surfaceOp:'append'})
  const calls:Array<{kind:'directory'|'draft';input:unknown}>=[]
- const ports:PageCreateToolsPorts={owner,conversation:async sessionId=>({ownerId:owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,skillCreator:creator,preview:async()=>{throw Error('预览端口未配置')},draftDirectory:async input=>({schema:'teloa.page-create-drafts/v1',...input,readAt:'2026-10-12T00:00:00Z',drafts:[]}),directory:async input=>{calls.push({kind:'directory',input});return {entity:input.entity,scopes:['SOC']}},draft:async input=>{calls.push({kind:'draft',input});return {id:'11111111-1111-4111-8111-111111111111',ownerId:owner,requestId:input.requestId,entity:input.entity,status:'draft'}},...overrides}
+ const ports:PageCreateToolsPorts={owner,businessAuthorization:businessManagementFixture(owner),conversation:async sessionId=>({ownerId:owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,skillCreator:creator,preview:async()=>{throw Error('预览端口未配置')},draftDirectory:async input=>({schema:'teloa.page-create-drafts/v1',...input,readAt:'2026-10-12T00:00:00Z',drafts:[]}),directory:async input=>{calls.push({kind:'directory',input});return {entity:input.entity,scopes:['SOC']}},draft:async input=>{calls.push({kind:'draft',input});return {id:'11111111-1111-4111-8111-111111111111',ownerId:owner,requestId:input.requestId,entity:input.entity,status:'draft'}},...overrides}
  options.beforeTools?.(ctx)
  registerPageCreateTools(ctx,ports)
  const call=(name:string,args:Record<string,unknown>,callId='call')=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(callId),signal:AbortSignal.timeout(5000)})

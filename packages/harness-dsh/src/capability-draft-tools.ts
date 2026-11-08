@@ -2,7 +2,9 @@ import {createHash} from 'node:crypto'
 import type {Context} from '@deepseek-ai/cordis'
 import {defineTool,type PreToolDecision,type ParameterSchemaSpec} from '@deepseek-ai/dsh-tools'
 import {WorkError,isRecord,taskInput,readPageCreateAtomicSkillDraft,readMarketPluginRegistrySource,readMarketPluginInstallPreview,pageCreateCanonicalBody,pageCreateLimits,type PageCreateDraft,type PageCreateDraftPreview} from '@teloa/contract'
-import type {PageCreateDraftService,PageCreatePreviewService} from '@teloa/backend'
+import type {PageCreateDraftService,PageCreatePreviewService,PageCreateManagement} from '@teloa/backend'
+import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
+import {createResourceManagementGate} from './conversation-resource-management.ts'
 import {authorizeConversationInstructionMutation,conversationInstructionMutationRequestId,assertConversationInstructionMutationAuthorization,type ConversationInstructionMutationAuthorization,type ConversationMutationInput} from './conversation-mutation.ts'
 import {readCustomMcpDefinition,customMcpDefinitionHash} from './custom-mcp-definition.ts'
 
@@ -12,8 +14,9 @@ export type CapabilityDraftApplyInput={draftId:string;expectedBodyHash:string;in
 /** 技能回执的 availability 读自真实启停记录，模型据此回报是否已启用。 */
 export type CapabilityDraftResult={schema:'teloa.capability-draft-result/v1';draft:PageCreateDraft;appliedRef:string;readiness:string;next:string;availability?:SkillInitialAvailability}
 export type CapabilityDraftToolsPorts=Pick<ConversationMutationInput,'owner'|'conversation'|'readTaskPolicy'>&{
- preview:(input:{draftId:string},signal?:AbortSignal)=>Promise<PageCreateDraftPreview>
- apply:(input:CapabilityDraftApplyInput,signal?:AbortSignal)=>Promise<CapabilityDraftResult>
+ businessAuthorization:BusinessConversationAuthorizationPorts
+ preview:(input:{draftId:string},signal?:AbortSignal,management?:PageCreateManagement)=>Promise<PageCreateDraftPreview>
+ apply:(input:CapabilityDraftApplyInput,signal?:AbortSignal,management?:PageCreateManagement)=>Promise<CapabilityDraftResult>
 }
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const hash=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)
@@ -29,19 +32,22 @@ function input(value:unknown,apply:boolean):{draftId:string;expectedBodyHash?:st
 /** 仅接受草案身份与摘要，不允许模型选择 RPC、文件目录、安装命令或本人身份。 */
 export function registerCapabilityDraftTools(ctx:Context,ports:CapabilityDraftToolsPorts){
  const checked=new WeakMap<object,ConversationInstructionMutationAuthorization>()
- const authorize=(exec:Parameters<typeof ctx.tools.execute>[0])=>authorizeConversationInstructionMutation({...ports,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal})
+ const management=createResourceManagementGate(ports.businessAuthorization,ports.owner)
+ const authorize=async(exec:Parameters<typeof ctx.tools.execute>[0],initial=false)=>({...(await authorizeConversationInstructionMutation({...ports,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal})),management:await management(exec,initial)})
  const definitions=[
-  {name:'teloa_create_preview' as const,description:'在当前对话预览本人已保存的员工、技能、连接器、计划或官方扩展草案，返回要创建的内容、影响和下一步；无需打开管理页面。计划只读预览后由本人打开原稿确认，本工具的 apply 不处理计划。新建草案由 teloa_create_draft 或 teloa_method_reuse 返回身份；查本人以前保存的原稿先调用 teloa_create_drafts 按名称找到固定身份，再核对预览。预览不会安装、运行、授权或启用任何能力。员工草案沿本工具预览与应用，成功后落定同一原稿；teloa_employees_* 用于直接创建或修改实际员工。不要绕过已有员工草案另建同名员工。业务配置使用原会话业务搭建工具。',parameters:{draftId:{type:'string',required:true}}},
-  {name:'teloa_create_apply' as const,description:'按用户指令在当前对话应用已经预览的员工、技能、连接器或官方扩展草案。必须带本次预览的 bodyHash；实际创建和安装复用现有处理服务与原生权限审核。不会执行技能附件、自动填写密钥、完成 OAuth、启用扩展或启动外部 MCP 进程。连接草案保存后可能仍需本人安全连接流程，以回执 readiness 和 next 为准。相同已应用草案可安全重试。技能草案可传 initialAvailability：本人要求只安装、暂不启用时传 disabled，技能从安装起就不可被模型或本人加载；缺省为 enabled。已应用或复用已有安装时不改动原启停，回执 availability 是真实启停值，必须按它回报是否已启用。实际员工的后续修改使用 teloa_employees_*，业务使用原会话业务搭建工具。',parameters:{draftId:{type:'string',required:true},expectedBodyHash:{type:'string',required:true},initialAvailability:{type:'string',enum:['enabled','disabled']}}},
+  {name:'teloa_create_preview' as const,description:'在已选择业务的本人平台对话，预览该业务已保存的员工、技能、连接器、计划或官方扩展草案，返回要创建的内容、影响和下一步；无需打开管理页面。计划只读预览后由本人打开原稿确认，本工具的 apply 不处理计划。新建草案由 teloa_create_draft 或 teloa_method_reuse 返回身份；查本人以前保存的原稿先调用 teloa_create_drafts 按名称找到固定身份，再核对预览。预览不会安装、运行、授权或启用任何能力。员工草案沿本工具预览与应用，成功后落定同一原稿；teloa_employees_* 用于直接创建或修改实际员工。不要绕过已有员工草案另建同名员工。业务配置使用原会话业务搭建工具。',parameters:{draftId:{type:'string',required:true}}},
+  {name:'teloa_create_apply' as const,description:'按用户指令在已选择业务的本人平台对话，应用该业务已经预览的员工、技能、连接器或官方扩展草案。必须带本次预览的 bodyHash；实际创建和安装复用现有处理服务与原生权限审核。不会执行技能附件、自动填写密钥、完成 OAuth、启用扩展或启动外部 MCP 进程。连接草案保存后可能仍需本人安全连接流程，以回执 readiness 和 next 为准。相同已应用草案可安全重试。技能草案可传 initialAvailability：本人要求只安装、暂不启用时传 disabled，技能从安装起就不可被模型或本人加载；缺省为 enabled。已应用或复用已有安装时不改动原启停，回执 availability 是真实启停值，必须按它回报是否已启用。实际员工的后续修改使用 teloa_employees_*，业务使用原会话业务搭建工具。',parameters:{draftId:{type:'string',required:true},expectedBodyHash:{type:'string',required:true},initialAvailability:{type:'string',enum:['enabled','disabled']}}},
  ] as const
  for(const definition of definitions)ctx.tools.register(defineTool({...definition,output:{schema:{type:'string'} as const,render:(_args:unknown,value:string)=>[{type:'text' as const,text:value}]},execute:async(args,exec)=>{
-  assertConversationInstructionMutationAuthorization(checked.get(exec),await authorize(exec))
+  const authorization=await authorize(exec)
+  assertConversationInstructionMutationAuthorization(checked.get(exec),authorization)
   const row=input(args,definition.name==='teloa_create_apply')
-  return JSON.stringify(definition.name==='teloa_create_preview'?await ports.preview({draftId:row.draftId},exec.signal):await ports.apply(row as CapabilityDraftApplyInput,exec.signal))
+  const result=definition.name==='teloa_create_preview'?await ports.preview({draftId:row.draftId},exec.signal,authorization.management):await ports.apply(row as CapabilityDraftApplyInput,exec.signal,authorization.management)
+  await authorization.management.assertCurrent();return JSON.stringify(result)
  }}))
  return ctx.on('tools/pre-execute',async(exec,next):Promise<PreToolDecision>=>{
   if(!(capabilityDraftToolNames as readonly string[]).includes(exec.name))return next()
-  try{const authorization=await authorize(exec);input(exec.arguments,exec.name==='teloa_create_apply');checked.set(exec,authorization)}catch(error){return {kind:'deny',reason:error instanceof Error?error.message:'无法核对能力草案身份。'}}
+  try{const authorization=await authorize(exec,true);input(exec.arguments,exec.name==='teloa_create_apply');checked.set(exec,authorization)}catch(error){return {kind:'deny',reason:error instanceof Error?error.message:'无法核对能力草案身份。'}}
   // 允许、询问和自动审核均由原生权限模式决定，不附加一层无差别确认。
   return next()
  },{prepend:true})
@@ -52,7 +58,7 @@ export type CapabilityDraftApplicationPorts={
  owner:string;scopeIds:()=>Promise<readonly string[]>
  services:()=>Promise<{drafts:Pick<PageCreateDraftService,'read'|'apply'>;preview:Pick<PageCreatePreviewService,'preview'>}>
  verifySource?:(draft:PageCreateDraft,signal?:AbortSignal)=>Promise<void>
- roleHandler?:Handler
+ roleHandler?:(endpoint:string,payload:unknown,signal?:AbortSignal,beforeCommit?:()=>Promise<void>)=>Promise<unknown>
  marketContentHandler:Handler;skillInstallationsHandler:Handler;skillAvailabilityHandler:Handler;businessSpaceHandler:Handler;industryLoadsHandler:Handler
  industryMcpConnectionHandler:Handler;industryDataSourceHandler:Handler;marketPluginInstallationHandler:Handler
 }
@@ -88,7 +94,7 @@ function readableSkillPreview(preview:PageCreateDraftPreview):PageCreateDraftPre
 
 /** 固定实体聚合器：每一支只有对应的既有写处理器，没有模型可控制的通用 RPC 路径。 */
 export function createCapabilityDraftApplication(ports:CapabilityDraftApplicationPorts){
- const actor=async()=>({ownerId:ports.owner,scopeIds:[...await ports.scopeIds()].filter(scope=>scope!=='general')})
+ const actor=async(management?:PageCreateManagement)=>({ownerId:ports.owner,scopeIds:management?[management.scope]:[...await ports.scopeIds()].filter(scope=>scope!=='general'),...(management?{management}:{})})
  const supported=(draft:PageCreateDraft)=>{
   if(draft.entity==='role'&&ports.roleHandler){if(record(JSON.parse(draft.body)).kind!=='employee')throw invalid('此入口只能创建员工，不能创建个人分身。');return}
   if(draft.entity!=='skill'&&draft.entity!=='connector'&&draft.entity!=='extension')throw invalid('此应用入口只处理技能、连接器和官方扩展草案。')
@@ -137,11 +143,11 @@ export function createCapabilityDraftApplication(ports:CapabilityDraftApplicatio
   }
   return {schema:'teloa.capability-draft-result/v1',draft,appliedRef:draft.appliedRef,readiness,next,...(availability?{availability}:{})}
  }
- const write=async(draft:PageCreateDraft,signal?:AbortSignal,initialAvailability?:SkillInitialAvailability):Promise<string>=>{
+ const write=async(draft:PageCreateDraft,signal?:AbortSignal,initialAvailability?:SkillInitialAvailability,management?:PageCreateManagement):Promise<string>=>{
   supported(draft);signal?.throwIfAborted()
-  await ports.verifySource?.(draft,signal);signal?.throwIfAborted()
+  await ports.verifySource?.(draft,signal);await management?.assertCurrent();signal?.throwIfAborted()
   if(draft.entity==='role'){
-   const role=record(await ports.roleHandler!('roles/create',{requestId:capabilityDraftRequestId(draft,'create-role'),fields:JSON.parse(draft.body)},signal))
+   const role=record(await ports.roleHandler!('roles/create',{requestId:capabilityDraftRequestId(draft,'create-role'),fields:JSON.parse(draft.body)},signal,management?.assertCurrent))
    if(!uuid(role.id)||role.ownerId!==ports.owner)throw bad()
    return role.id
   }
@@ -152,7 +158,7 @@ export function createCapabilityDraftApplication(ports:CapabilityDraftApplicatio
    const preview=record(await ports.skillInstallationsHandler('skill-installations/preview',{source},signal))
    if(!hash(preview.bundleHash)||preview.trustHash!==undefined&&!hash(preview.trustHash))throw bad()
    // 安装预览可能等待文件或原生服务；写入前再次核对方法来源，不能沿用等待前的认可。
-   await ports.verifySource?.(draft,signal);signal?.throwIfAborted()
+   await ports.verifySource?.(draft,signal);await management?.assertCurrent();signal?.throwIfAborted()
    const result=record(await ports.skillInstallationsHandler('skill-installations/install',{requestId:capabilityDraftRequestId(draft,'install'),source,expectedBundleHash:preview.bundleHash,...(preview.trustHash===undefined?{}:{expectedTrustHash:preview.trustHash}),...(initialAvailability===undefined?{}:{initialAvailability})},signal)),installation=record(result.installation)
    if(!uuid(installation.id)||installation.ownerId!==ports.owner||installation.state!=='installed'||installation.bundleHash!==preview.bundleHash)throw bad()
    return 'skill:'+installation.id
@@ -160,7 +166,7 @@ export function createCapabilityDraftApplication(ports:CapabilityDraftApplicatio
   if(draft.entity==='extension'){
    const source=readMarketPluginRegistrySource(JSON.parse(draft.body))
    const preview=readMarketPluginInstallPreview(await ports.marketPluginInstallationHandler('market-plugins/preview',{source},signal))
-   await ports.verifySource?.(draft,signal);signal?.throwIfAborted()
+   await ports.verifySource?.(draft,signal);await management?.assertCurrent();signal?.throwIfAborted()
    const installed=record(await ports.marketPluginInstallationHandler('market-plugins/install',{schema:'teloa.market-plugin-install-spec/v1',requestId:capabilityDraftRequestId(draft,'install'),preview},signal))
    if(!uuid(installed.id)||installed.ownerId!==ports.owner||!['installed-pending-enable','installed-active','installed-restart-required'].includes(String(installed.state)))throw new WorkError('teloa/dependency-unavailable','扩展安装尚未成功，草案保留以供核对和重试。')
    return installed.id
@@ -179,19 +185,21 @@ export function createCapabilityDraftApplication(ports:CapabilityDraftApplicatio
   const directory=record(await ports.industryLoadsHandler('industry-loads/list',{},signal))
   if(!Array.isArray(directory.items))throw bad()
   const existing=directory.items.map(record).find(load=>load.ownerId===ports.owner&&load.contentId===content.id&&load.contentHash===content.hash&&load.status==='active'&&record(load.space).id===space.id)
+  await management?.assertCurrent();signal?.throwIfAborted()
   const load=existing??record(await ports.industryLoadsHandler('industry-loads/create',{requestId:capabilityDraftRequestId(draft,'load'),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}},signal))
   if(load.ownerId!==ports.owner||!uuid(load.id)||!Array.isArray(load.items))throw bad()
   const item=load.items.map(record).find(item=>item.localId===localId&&item.kind===kind)
   if(!item||!uuid(item.instanceId))throw bad()
   const handler=kind==='mcp'?ports.industryMcpConnectionHandler:ports.industryDataSourceHandler
   const endpoint=kind==='mcp'?'industry-mcp-connections/instantiate':'industry-data-sources/instantiate'
+  await management?.assertCurrent();signal?.throwIfAborted()
   const instance=record(await handler(endpoint,{requestId:capabilityDraftRequestId(draft,'instantiate'),loadId:load.id,itemInstanceId:item.instanceId},signal))
   if(instance.ownerId!==ports.owner||instance.loadId!==load.id||instance.itemInstanceId!==item.instanceId)throw bad()
   return load.id+':'+item.instanceId
  }
  return {
-  preview:async(value:{draftId:string},signal?:AbortSignal):Promise<PageCreateDraftPreview>=>{
-   const currentActor=await actor(),service=await ports.services(),draft=await service.drafts.read(currentActor,value,signal)
+  preview:async(value:{draftId:string},signal?:AbortSignal,management?:PageCreateManagement):Promise<PageCreateDraftPreview>=>{
+   const currentActor=await actor(management),service=await ports.services(),draft=await service.drafts.read(currentActor,value,signal)
    if(draft.entity!=='share'&&draft.entity!=='plan')supported(draft)
    const preview=await service.preview.preview(currentActor,value,signal)
    if(draft.entity==='share'||draft.entity==='plan')return preview
@@ -202,11 +210,11 @@ export function createCapabilityDraftApplication(ports:CapabilityDraftApplicatio
    const resource=record(record(JSON.parse(draft.body)).resource)
    return {...preview,consequences:[{kind:'impact',id:'connector-definition-registration',required:true},{kind:'credential',id:'authentication-if-required',required:false},{kind:'egress',id:'after-explicit-connect',required:false}],next:{endpoint:resource.format==='teloa.mcp-connection/v1'?'industry-mcp-connections/instantiate':'industry-data-sources/instantiate',consentKeys:[]}}
   },
-  apply:async(value:CapabilityDraftApplyInput,signal?:AbortSignal):Promise<CapabilityDraftResult>=>{
-   const currentActor=await actor(),service=await ports.services(),{initialAvailability,...fixed}=value
+  apply:async(value:CapabilityDraftApplyInput,signal?:AbortSignal,management?:PageCreateManagement):Promise<CapabilityDraftResult>=>{
+   const currentActor=await actor(management),service=await ports.services(),{initialAvailability,...fixed}=value
    if(initialAvailability!==undefined&&(await service.drafts.read(currentActor,{draftId:fixed.draftId},signal)).entity!=='skill')throw invalid('只有技能草案可以指定初始启停；扩展启用仍需本人单独授权。')
-   const draft=await service.drafts.apply(currentActor,fixed,draft=>write(draft,signal,initialAvailability),signal)
-   return receipt(draft,signal,initialAvailability)
+   const draft=await service.drafts.apply(currentActor,fixed,draft=>write(draft,signal,initialAvailability,management),signal)
+   const result=await receipt(draft,signal,initialAvailability);await management?.assertCurrent();signal?.throwIfAborted();return result
   },
  }
 }

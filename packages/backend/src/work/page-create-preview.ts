@@ -4,6 +4,7 @@ import {
  type MarketPluginPermissionSummary,type PageCreateDraftPreview,type PageCreateEntity,type WorkResource,
 } from '@teloa/contract'
 import {validateManifest} from '../market/content-store.ts'
+import {validatePageCreateManagement} from './page-create-management.ts'
 import type {PageCreateActor,PageCreateDraftService,PageCreateReaders} from './page-create-drafts.ts'
 
 type BusinessPreviewPort={preview:(actor:{ownerId:string;scopeIds:string[]},input:unknown,signal?:AbortSignal)=>Promise<unknown>}
@@ -18,6 +19,7 @@ const text=(value:unknown,max:number):value is string=>typeof value==='string'&&
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 
 function actorValue(actor:PageCreateActor):void{
+ validatePageCreateManagement(actor.management,actor.scopeIds)
  if(!text(actor?.ownerId,128)||!Array.isArray(actor.scopeIds)||new Set(actor.scopeIds).size!==actor.scopeIds.length||actor.scopeIds.some(scope=>!text(scope,120)||scope==='general'))throw forbidden('需要有效的本人身份与业务范围。')
 }
 
@@ -58,7 +60,7 @@ export class PageCreatePreviewService{
   const db=await this.pool.connect()
   try{
    await db.query('begin isolation level repeatable read read only')
-   const draft=await this.drafts.draftInTransaction(db,actor.ownerId,row.draftId as string)
+   const draft=await this.drafts.draftInTransaction(db,actor.ownerId,row.draftId as string,actor.management)
    // 业务范围要加载后才登记；business-domain 与 directory/settle 同一口径，不核对「本人已获准范围」。
    if(draft.entity!=='business-domain'&&draft.scope!==undefined&&!actor.scopeIds.includes(draft.scope))throw forbidden('当前主体未获准预览此业务范围的新建草案。')
    if(draft.status!=='draft')throw conflict('新建草案已经落定，不再预览。')
@@ -95,7 +97,7 @@ export class PageCreatePreviewService{
     roleReferences={knowledge:role.knowledge.map(id=>{const matches=knowledge.filter(row=>row.id===id&&row.ownerId===actor.ownerId&&row.status==='active'&&row.scopeIds.every(scope=>scopes.includes(scope)&&role.scopes.includes(scope)));return matches.length===1?matches[0]!.title:null}),skills:role.skills.map(name=>skills.filter(row=>row.name===name).length===1?name:null)}
    }
    signal?.throwIfAborted()
-   await db.query('commit')
+   await actor.management?.assertCurrent();signal?.throwIfAborted();await db.query('commit')
    return {
     schema:'teloa.page-create-draft-preview/v1',draft,
     fields:fields.slice(0,pageCreateLimits.fieldRows),fieldsTruncated,consequences,

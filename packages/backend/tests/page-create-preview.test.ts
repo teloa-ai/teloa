@@ -1,8 +1,7 @@
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {initializePageCreateDrafts,PageCreateDraftService,PageCreatePreviewService,type PageCreateActor} from '../src/index.ts'
@@ -11,8 +10,7 @@ import {initializeResources} from '../src/capabilities/schema.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializePageCreateDrafts(pool)
@@ -23,6 +21,16 @@ const identity={id:randomUUID,now:()=>new Date().toISOString()}
 const actor=():PageCreateActor=>({ownerId:'local:'+randomUUID(),scopeIds:['SOC']})
 const role=(name='核对同事')=>({name,kind:'employee',scopes:['SOC'],duty:'核对资料',dataScope:'本人授权资料',executionScope:'只提出建议',skills:[],knowledge:[],responsibility:{triggers:['每天'],autonomousActions:['整理资料'],confirmationPoints:['发出前'],escalationRules:['资料不足'],deliveryChecks:['逐项核对']}})
 const service=()=>{const drafts=new PageCreateDraftService(pool,identity);return {drafts,preview:new PageCreatePreviewService(pool,identity,drafts)}}
+
+test('真实预览拒绝另一业务草案，返回前撤权不能带出旧正文，页面读取保持可用',async()=>{
+ const owner=actor(),{drafts,preview}=service(),state={revoked:false},management={scope:'SOC',assertCurrent:async()=>{if(state.revoked)throw Object.assign(Error('已撤权'),{code:'teloa/version-conflict'})}},managed={...owner,management}
+ const draft=await drafts.draft(managed,{entity:'role',body:role(),requestId:randomUUID()})
+ assert.equal((await preview.preview(managed,{draftId:draft.id})).draft.id,draft.id)
+ await assert.rejects(()=>preview.preview({...owner,scopeIds:['AppSec'],management:{scope:'AppSec',assertCurrent:async()=>{}}},{draftId:draft.id}),{code:'teloa/forbidden'})
+ const delayed=new PageCreatePreviewService(pool,identity,{draftInTransaction:async(...args)=>{const found=await drafts.draftInTransaction(...args);state.revoked=true;return found}})
+ await assert.rejects(()=>delayed.preview(managed,{draftId:draft.id}),{code:'teloa/version-conflict'})
+ assert.equal((await preview.preview(owner,{draftId:draft.id})).draft.id,draft.id)
+})
 const businessDomainBody=(scope:string)=>({
  manifest:{format:'teloa.business-package/v2',id:'recruiting-template',title:'招聘行业模板',version:'1.0.0',domain:'recruiting',scope,description:'用于验证新业务范围预览与落定。',resources:[{id:'recruiting-template-work',kind:'work-template',title:'招聘工作模板',version:'1.0.0',required:true,source:{kind:'local',path:'work-template.json'}}],relations:[],entrypoints:[]},
  definitions:[{format:'teloa.business-view/v1',id:'candidate-pipeline',version:'1.0.0',domain:'recruiting',title:'候选人漏斗',kind:'distribution',chart:'bar',objectType:'candidate',dimension:{field:'stage',limit:3},measures:[{id:'total',label:'条数',aggregation:'count'}],filters:[],sort:{by:'measure',measureId:'total',direction:'desc'},limit:3}],

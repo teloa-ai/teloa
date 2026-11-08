@@ -30,7 +30,7 @@ import {captureOwnerRunOrchestration} from './owner-run-orchestration.ts'
 import {createMethodReuseMessageReader} from './method-reuse-native-source.ts'
 import {assertOwnerReviewMessage,readOwnerReviewMessage} from './conversation-work-instruction.ts'
 import {createOwnerPlanHost} from './owner-plan-host.ts'
-import {registerMethodReuseTools} from './method-reuse-tools.ts'
+import {registerMethodReuseTools,methodReuseToolNames} from './method-reuse-tools.ts'
 import {pageCreateCanonicalBody} from '@teloa/contract'
 import {createPersonalProfileHost,personalProfileEndpoints} from './personal-profile.ts'
 import {createHardwareStore,initializeHardwareDevices} from '@teloa/backend'
@@ -351,7 +351,7 @@ import {registerBusinessResultTools} from './business-result-tools.ts'
 import {registerLocalRetrieval,authorizeOrdinaryRetrievalContext,type EmbeddingServiceLike} from './local-retrieval.ts'
 import {registerTaskRunContextTools,type RunContextReader} from './task-run-context-tools.ts'
 import {createPageCreateDraftHandler,pageCreateDraftEndpoints} from './page-create-drafts.ts'
-import {registerPageCreateTools,shareConnectorDirectory} from './page-create-tools.ts'
+import {registerPageCreateTools,pageCreateToolNames,shareConnectorDirectory} from './page-create-tools.ts'
 import {registerPlatformConfigurationGuard} from './platform-configuration-guard.ts'
 import {registerResourceManagementProjection} from './conversation-resource-management.ts'
 import {registerEmployeeTools,employeeToolNames} from './employee-tools.ts'
@@ -364,7 +364,7 @@ import {registerTaskMaterialTools} from './task-material-tools.ts'
 import {createPlatformTaskDraft} from './task-draft-conversation.ts'
 import {createGroupWorkLinkHandler,groupWorkLinkEndpoints} from './group-work-links.ts'
 import {GroupWorkLinkService} from '@teloa/backend'
-import {registerCapabilityDraftTools,createCapabilityDraftApplication,registerCustomMcpTools} from './capability-draft-tools.ts'
+import {registerCapabilityDraftTools,capabilityDraftToolNames,createCapabilityDraftApplication,registerCustomMcpTools} from './capability-draft-tools.ts'
 import {registerCapabilityManagementTools,roleGrantManagementToolNames,type CapabilityResource} from './capability-management-tools.ts'
 import {createSkillEditHandler,registerSkillEditTools,skillEditEndpoints} from './skill-edit-tools.ts'
 import {builtinSkillCreatorName,prepareBuiltinSkill,prepareBuiltinSkillCreator,registerBuiltinSkill,registerBuiltinSkillCreator,type BuiltinSkillCreator} from './builtin-skill-creator.ts'
@@ -2742,10 +2742,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    materials:async taskId=>(await taskMaterialService()).list(owner,{taskId}),request:async requestId=>(await taskMaterialService()).request(owner,{requestId}),checkBudget:checkTaskMaterialBudget,
    add:async(input,signal,revalidate)=>(await taskMaterialService()).add(owner,input,signal,revalidate),admitText:groupSecretGate,
   })
-  const capabilityDraftApplication=createCapabilityDraftApplication({owner,scopeIds:businessScopeIds,services:pageCreateServices,roleHandler:(endpoint,payload)=>roleHandler(endpoint,payload),verifySource:async(draft,signal)=>{await(await methodReuseService()).assertDraftCurrent(owner,{draftId:draft.id,bodyHash:draft.bodyHash},signal)},marketContentHandler,skillInstallationsHandler,skillAvailabilityHandler,businessSpaceHandler,industryLoadsHandler,industryMcpConnectionHandler,industryDataSourceHandler,marketPluginInstallationHandler})
+  const capabilityDraftApplication=createCapabilityDraftApplication({owner,scopeIds:businessScopeIds,services:pageCreateServices,roleHandler:(endpoint,payload,_signal,beforeCommit)=>roleHandler(endpoint,payload,beforeCommit),verifySource:async(draft,signal)=>{await(await methodReuseService()).assertDraftCurrent(owner,{draftId:draft.id,bodyHash:draft.bodyHash},signal)},marketContentHandler,skillInstallationsHandler,skillAvailabilityHandler,businessSpaceHandler,industryLoadsHandler,industryMcpConnectionHandler,industryDataSourceHandler,marketPluginInstallationHandler})
   const stopCapabilityDraftTools=registerCapabilityDraftTools(toolRegistrationContext,{
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,
-   ...capabilityDraftApplication,
+   businessAuthorization:businessConversationAuthorization,...capabilityDraftApplication,
   })
   const stopCustomMcpTools=registerCustomMcpTools(toolRegistrationContext,{owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,handler:managedMcpConnectionHandler})
   const skillEditHandler=createSkillEditHandler({owner,content:marketContentHandler,installations:skillInstallationsHandler,selection:skillSelectionHandler,availability:skillAvailabilityHandler,admitText:groupSecretGate})
@@ -2855,7 +2855,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   resources.beforeDatabaseClose(()=>{stopEmployeeReferenceAliases()})
   resources.beforeDatabaseClose(()=>{stopEmployeeKnowledgeTools()})
   resources.beforeDatabaseClose(registerPlatformConfigurationGuard(toolRegistrationContext,{...businessConversationAuthorization,employeeSelected:async sessionId=>(await stopEmployeeMention.current(sessionId))!==null}))
-  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames]))
+  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,businessConversationAuthorization,[...employeeToolNames,...employeeKnowledgeManagementToolNames,...roleGrantManagementToolNames,...pageCreateToolNames,...capabilityDraftToolNames,...methodReuseToolNames]))
   resources.beforeDatabaseClose(localRetrieval.dispose)
   // 启动对账只在进程内调用（清理失效绑定与其他配置的未完成索引），不暴露为 RPC；失败只记告警，不挡装配。
   const retrievalReconcile=runtimeAdmission.run(()=>localRetrieval.reconcile()).catch(error=>ctx.logger.warn('Teloa 本地检索启动对账未完成：%s',codeOf(error,'teloa/dependency-unavailable')))
@@ -2873,12 +2873,12 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    registerBuiltinSkill(toolRegistrationContext,await prepareBuiltinSkill(ctx,{name:builtinDashboardDesignerName,runtimeRoot,treeHash:builtin.treeHash,files:builtin.files}),{owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy})
   }catch(error){ctx.logger.error('Teloa 内置看板设计技能不可用：%o',error)}
   registerPageCreateTools(toolRegistrationContext,{
-   owner,conversation:id=>service.bySession(owner,id),skillCreator,
+   owner,conversation:id=>service.bySession(owner,id),skillCreator,businessAuthorization:businessConversationAuthorization,
    readTaskPolicy:ordinaryTaskPolicy,preview:capabilityDraftApplication.preview,models:signal=>readDshModelOptions(ctx,{},signal),
-   directory:async input=>{
-    const scopes=[...await businessScopeIds()]
-    // 新的一类业务的范围键在加载后才登记（0df1b3a 后端同一口径）：这一实体读目录只回已登记清单并标明该键是否已被占用，不按「已获准范围」拦。
-    if(input.entity==='business-domain')return {entity:input.entity,scopes,...(input.scope===undefined?{}:{exists:scopes.includes(input.scope)})}
+   directory:async(input,management)=>{
+    await management.assertCurrent()
+    const scopes=[management.scope]
+    if(input.entity==='business-domain')throw new WorkError('teloa/forbidden','新建业务请使用业务搭建会话。')
     if(input.entity==='app')return {entity:'app',schema:'teloa.mcp-server/v1',transport:'streamable-http',authKinds:['headers'],maxHeaders:8,credentials:'browser-only',tools:'discover-after-owner-connect'}
     if(input.entity==='share'){
      // 应用模板的连接只能引用已审目录连接：沿目录列表（快照与已采用在线连接）分页读取，只回服务名、工具名与鉴权方式，不回配方、地址或任何凭据。
@@ -2892,46 +2892,50 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     if(input.entity==='plan'){
      const plans=await planHandler('plans/list',{}),roles=await roleHandler('roles/list',{})
      if(!Array.isArray(plans)||!Array.isArray(roles)||roles.some(row=>!isRecord(row)||typeof row.id!=='string'||typeof row.name!=='string'||!Number.isSafeInteger(row.version)))throw new WorkError('teloa/invalid-host-response','计划或员工目录返回格式不正确。')
-     return {entity:'plan',scopes,plans,roles:roles.filter(row=>row.state==='active').map(row=>({id:row.id,name:row.name,version:row.version,kind:row.kind,scopes:row.scopes}))}
+     return {entity:'plan',scopes,plans:plans.filter(row=>isRecord(row)&&row.scope===management.scope),roles:roles.filter(row=>row.state==='active'&&row.kind==='employee'&&Array.isArray(row.scopes)&&row.scopes.includes(management.scope)).map(row=>({id:row.id,name:row.name,version:row.version,kind:row.kind,scopes:row.scopes}))}
     }
     if(input.entity==='role'){
      const rows=await roleHandler('roles/list',{})
      if(!Array.isArray(rows)||rows.some(row=>typeof row!=='object'||row===null||typeof (row as {id?:unknown}).id!=='string'||typeof (row as {name?:unknown}).name!=='string'||typeof (row as {kind?:unknown}).kind!=='string'))throw new WorkError('teloa/invalid-host-response','员工目录返回格式不正确。')
-     return {entity:input.entity,roles:rows.map(row=>{const value=row as {id:string;name:string;kind:string};return {id:value.id,name:value.name,kind:value.kind}})}
+     return {entity:input.entity,roles:rows.filter(row=>isRecord(row)&&row.kind==='employee'&&Array.isArray(row.scopes)&&row.scopes.includes(management.scope)).map(row=>{const value=row as {id:string;name:string;kind:string};return {id:value.id,name:value.name,kind:value.kind}})}
     }
     if(input.entity==='skill'){
-     const directory=await readSkillInstallDirectory({owner,marketContentHandler,industryLoadsHandler,skillInstallationsHandler})
+     const directory=await readSkillInstallDirectory({owner,marketContentHandler,industryLoadsHandler:async(endpoint,payload)=>{
+      const page=await industryLoadsHandler(endpoint,payload) as IndustryLoadPage
+      return {...page,items:page.items.filter(load=>load.space.scope===management.scope)}
+     },skillInstallationsHandler})
      return {entity:input.entity,skills:[...directory.atomic.map(item=>({id:item.source.contentId,title:item.title,version:item.version,source:'atomic'})),...directory.industry.map(item=>({id:item.source.itemInstanceId,title:item.title,version:item.version,source:'industry',scope:item.space.name}))]}
     }
     if(input.entity==='connector'){
      const loads=await industryLoadsHandler('industry-loads/list',{}) as IndustryLoadPage
-     return {entity:input.entity,scopes,connectors:loads.items.flatMap(load=>load.items.filter(item=>item.kind==='data-source'||item.kind==='mcp').map(item=>({loadId:load.id,instanceId:item.instanceId,kind:item.kind,title:item.title,version:item.version,status:item.status,scope:load.space.scope})))}
+     return {entity:input.entity,scopes,connectors:loads.items.filter(load=>load.space.scope===management.scope).flatMap(load=>load.items.filter(item=>item.kind==='data-source'||item.kind==='mcp').map(item=>({loadId:load.id,instanceId:item.instanceId,kind:item.kind,title:item.title,version:item.version,status:item.status,scope:load.space.scope})))}
     }
     return {entity:input.entity,extensions:officialExtensionPackages.map(item=>({packageName:item.packageName,version:item.version,keywords:[...item.keywords]}))}
    },
-   draftDirectory:async(input,signal)=>{
-    const scopeIds=await businessScopeIds(),{drafts}=await pageCreateServices()
-    return drafts.directory({ownerId:owner,scopeIds:[...scopeIds]},input,signal)
+   draftDirectory:async(input,signal,management)=>{
+    if(!management)throw new WorkError('teloa/forbidden','草案目录需要当前业务。')
+    const {drafts}=await pageCreateServices()
+    return drafts.directory({ownerId:owner,scopeIds:[management.scope],management},input,signal)
    },
-   draft:async input=>{
-    const scopeIds=await businessScopeIds(),{drafts}=await pageCreateServices()
-    return drafts.draft({ownerId:owner,scopeIds:[...scopeIds]},input)
+   draft:async(input,management,signal)=>{
+    const {drafts}=await pageCreateServices()
+    return drafts.draft({ownerId:owner,scopeIds:[management.scope],management},input,signal)
    },
-   revise:async(input,signal,assertCurrent)=>{
-    const {drafts}=await pageCreateServices(),actor={ownerId:owner,scopeIds:[...await businessScopeIds()]}
+   revise:async(input,signal,assertCurrent,management)=>{
+    const {drafts}=await pageCreateServices(),actor={ownerId:owner,scopeIds:[management.scope],management}
     const current=async()=>{await assertCurrent();if(input.scope!==undefined&&input.entity!=='business-domain'&&!(await businessScopeIds()).includes(input.scope))throw new WorkError('teloa/forbidden','原业务范围已不可用。')}
     return drafts.revise(actor,input,{assertCurrent:current,method:async(db,draft,body,bodyHash,restoring)=>(await methodReuseService()).reviseDraftInTransaction(db,owner,draft,body,bodyHash,signal,restoring)},signal)
    },
   })
 
   registerMethodReuseTools(toolRegistrationContext,{
-   owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,skillCreator,
-   source:async(input,signal)=>(await methodReuseService()).readSource(owner,input,signal),
+   owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,skillCreator,businessAuthorization:businessConversationAuthorization,
+   source:async(input,signal,management)=>(await methodReuseService()).readSource(owner,input,signal,management),
    bindSourceInput:(sessionId,source)=>bindArtifactInputSources(owner,database.pool,sessionId,source),
    defaultPlanBudget:async()=>(await resident.budgets.readOwner(owner)).policy,
-   prepare:async(input,signal,assertCurrent)=>{
+   prepare:async(input,signal,assertCurrent,management)=>{
     const {body,...fixed}=input
-    return (await methodReuseService({body,assertCurrent})).prepareMethodReuse(owner,fixed,signal)
+    return (await methodReuseService({body,assertCurrent})).prepareMethodReuse(owner,fixed,signal,management)
    },
   })
   const readCapabilities=async(sessionId:string,signal?:AbortSignal):Promise<CapabilitySnapshot>=>{
