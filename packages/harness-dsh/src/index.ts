@@ -9,7 +9,7 @@ import {registerProjectKnowledgeTools} from './project-knowledge-tools.ts'
 import {GroupReplyExecutionService,isGroupReplySession,readTrustedGroupReplySource} from '@teloa/backend'
 import {driveGroupReply,registerGroupReplyContext} from './group-reply-driver.ts'
 import {employeeReferenceAliases,registerEmployeeReferenceAliases,narrowEmployeeReferenceRules} from './employee-reference-aliases.ts'
-import {resolveEmployeeKnowledgeReferences} from '@teloa/backend'
+import {resolveRuntimeEmployeeKnowledge} from '@teloa/backend'
 import {TaskRunInteractionService} from '@teloa/backend'
 import {taskRunInteractionRequest} from './task-run-interaction.ts'
 import {assertTaskRunCompletedProof} from './task-run-completed-proof.ts'
@@ -2194,7 +2194,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     await db.query('begin isolation level repeatable read')
     // 已分配的通用资料与本业务资料沿正常服务读取，其它业务正文不进入父会话。
     const scopes=[...new Set(['general',selection.scopeId])]
-    const material=await runtime.service.executionRoleKnowledgeForScopeInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:scopes},scopes,role.knowledge,signal)
+    const selected=await resolveRuntimeEmployeeKnowledge(db,owner,role,role.knowledge,{scopes,omitOtherScopes:true})
+    const material=await runtime.service.executionRoleKnowledgeForScopeInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:scopes},scopes,selected.ids,signal)
     contents=material.contents
     await db.query('commit')
    }catch(error){await db.query('rollback');throw error}finally{db.release()}
@@ -2830,7 +2831,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    ordinaryAuthorization:(exec,fallback)=>authorizeOrdinaryRetrievalContext(businessConversationAuthorization,exec,fallback),
    fixedTaskKnowledge:async(sessionId,signal)=>(await readRunContext(sessionId,signal))?.knowledge??null,
    owner,conversation:id=>service.bySession(owner,id),requestedRoleId:id=>service.requestedRoleId(owner,id),role:roleId=>readRole(owner,roleId),readTaskPolicy:ordinaryTaskPolicy,
-   resolveKnowledge:async role=>resolveEmployeeKnowledgeReferences((await resources.database()).pool,owner,role.id,role.knowledge),
+   resolveKnowledge:async role=>(await resolveRuntimeEmployeeKnowledge((await resources.database()).pool,owner,role)).ids,
    taskAuthorization:async(sessionId,signal)=>{
     signal.throwIfAborted()
     const runs=await runService(),run=await runs.skillScope(owner,{sessionId})

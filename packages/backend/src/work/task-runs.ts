@@ -51,7 +51,7 @@ import {readRunPlanContext,readStoredRunPlanReport,runPlanContextHash,planContex
 import {initializeRoleToolGrants,readRoleToolGrant} from './role-tool-grants.ts'
 import {isMessageReference,readTaskToolArgumentRules,taskToolArgumentsAllowed,type TaskToolArgumentRule,type MessageReference} from '@teloa/contract'
 import {readRunKnowledge,readRunKnowledgeInput,taskRunKnowledgeInput,type RunKnowledge} from './task-run-knowledge.ts'
-import {resolveEmployeeKnowledgeReferences,employeeKnowledgeReferenceOrigins} from '../capabilities/employee-knowledge.ts'
+import {resolveRuntimeEmployeeKnowledge,employeeKnowledgeReferenceOrigins} from '../capabilities/employee-knowledge.ts'
 import {readRunSkills,type RunSkill,type TaskRunSkillDatabase} from './task-run-skills.ts'
 import {initializeTaskRunSkillRefs,verifyTaskRunSkillRefs,writeTaskRunSkillRefs} from './task-run-skill-refs.ts'
 import {initializeTaskRunWebAccess} from './web-access.ts'
@@ -1394,9 +1394,9 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    const systemDigestTask=task.completionPolicy?.kind==='verified'&&task.completionPolicy.verifier==='system-digest'
    const memory=await selectTaskRunMemory(selectedMemoryIds,async ids=>textCapability?[]:await this.roleMemory?.(db,owner,target,role,ids)??[])
    const selectedKnowledge=textCapability?[]:roleAdmission.limits.knowledgeIds===null?role.knowledge:role.knowledge.filter(id=>roleAdmission.limits.knowledgeIds!.includes(id))
-   const effectiveKnowledge=await resolveEmployeeKnowledgeReferences(db,owner,role.id,selectedKnowledge)
+   const effectiveKnowledge=textCapability?[]:(await resolveRuntimeEmployeeKnowledge(db,owner,role,selectedKnowledge,{scopes:[task.scope]})).ids
    const knowledgeRole={...role,knowledge:effectiveKnowledge}
-   const knowledgeTarget=target.knowledgeIds===undefined||target.knowledgeIds===null?target:{...target,knowledgeIds:await resolveEmployeeKnowledgeReferences(db,owner,role.id,target.knowledgeIds)}
+   const knowledgeTarget=target.knowledgeIds===undefined||target.knowledgeIds===null?target:{...target,knowledgeIds:effectiveKnowledge}
    const roleKnowledge=readRunKnowledge(textCapability?[]:await loadKnowledge?.(knowledgeTarget,knowledgeRole,db)??[])
    if(JSON.stringify(roleKnowledge.map(item=>item.id))!==JSON.stringify(effectiveKnowledge))throw new WorkError('teloa/conflict','员工知识声明需绑定可用资料ID，不能忽略声明执行。')
    const taskKnowledge=readRunKnowledge(textCapability||roleAdmission.limits.knowledgeIds?.length===0?[]:await loadTaskKnowledge?.(target,knowledgeRole,db)??[],8)

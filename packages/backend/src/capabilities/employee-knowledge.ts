@@ -1,11 +1,13 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,isRecord,isWorkResource,isEmployeeKnowledgeContent,isEmployeeKnowledgeRevision,isEmployeeKnowledgeArchiveContent,isEmployeeKnowledgeArchiveVersion,isEmployeeKnowledgeHistory,isEmployeeKnowledgeHistoryCursor,isEmployeeKnowledgeArchiveKind,readEmployeeKnowledgeHistoryCursor,employeeKnowledgeHistoryKey,resourceId,resourceVersion,roleDefinition,type EmployeeKnowledgeArchiveKind,type EmployeeKnowledgeContent,type EmployeeKnowledgeDocument,type EmployeeKnowledgeRevision,type EmployeeKnowledgeVersion,type EmployeeKnowledgeHistory,type EmployeeKnowledgeArchiveContent,type EmployeeKnowledgeImportResetPreview,type PasteKnowledge,type WorkResource} from '@teloa/contract'
+import {WorkError,isRecord,isResourceSpec,isWorkResource,isEmployeeKnowledgeContent,isEmployeeKnowledgeRevision,isEmployeeKnowledgeArchiveContent,isEmployeeKnowledgeArchiveVersion,isEmployeeKnowledgeHistory,isEmployeeKnowledgeHistoryCursor,isEmployeeKnowledgeArchiveKind,readEmployeeKnowledgeHistoryCursor,employeeKnowledgeHistoryKey,resourceId,resourceVersion,roleDefinition,type EmployeeKnowledgeArchiveKind,type EmployeeKnowledgeContent,type EmployeeKnowledgeDocument,type EmployeeKnowledgeRevision,type EmployeeKnowledgeVersion,type EmployeeKnowledgeHistory,type EmployeeKnowledgeArchiveContent,type EmployeeKnowledgeImportResetPreview,type PasteKnowledge,type WorkResource} from '@teloa/contract'
 import {MarkdownKnowledgeService,normalizePasteMarkdown} from './markdown-knowledge.ts'
 import {markdownKnowledgeReferenceId} from './markdown-knowledge-catalog.ts'
 import {authorizeResourceActor,ResourceService,type ResourceActor} from './resources.ts'
 import {retrievalChunker} from './retrieval-chunker.ts'
 import {createArchivedKnowledgeRead} from './archived-knowledge-read.ts'
+import {readRoleKnowledgeDependencies} from '../work/industry-knowledge-dependencies.ts'
+import {industryKnowledgeDigests} from '../work/industry-knowledge.ts'
 
 const bad=()=>new WorkError('teloa/invalid-input','员工知识请求格式不正确或包含未知字段。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','员工知识绑定或版本记录损坏。')
@@ -258,6 +260,86 @@ export const resolveEmployeeKnowledgeReferences=(db:Pick<PoolClient,'query'>,own
 /** 在途固定版本反查原授权身份，内容修订不撤销既有执行许可。 */
 export const employeeKnowledgeReferenceOrigins=(db:Pick<PoolClient,'query'>,owner:string,roleId:string,ids:readonly string[])=>mapping(db,owner,roleId,ids,true)
 
+/** 新工作只排除当前包中明确为可选的不可用资料；独立绑定仍遵循原有校验，在途快照不用此入口。 */
+export async function resolveRuntimeEmployeeKnowledge(db:Pick<PoolClient,'query'>,owner:string,role:{id:string;knowledge:readonly string[];scopes:readonly string[]},selected:readonly string[]=role.knowledge,options:{scopes?:readonly string[];omitOtherScopes?:boolean}={}):Promise<{ids:string[];origins:string[];unavailable:string[]}>{
+ const {scopes}=options
+ // @员工只读取当前业务：先批量查看原引用的范围，再解析副本，避免其它业务的失效副本阻塞当前会话。
+ if(options.omitOtherScopes&&selected.length){
+  if(!scopes||selected.some(id=>!resourceId(id)))throw bad()
+  const references=new Map((await db.query('select id,owner_id,spec from teloa_resources where id=any($1::uuid[]) order by id for share',[[...new Set(selected.map(id=>id.toLowerCase()))]])).rows.map(row=>[String(row.id),row]))
+  selected=selected.filter(id=>{
+   const row=references.get(id.toLowerCase())
+   if(!row)throw new WorkError('teloa/invalid-input','员工资料包含不存在的引用，请核对后重试。',{reason:'role-knowledge-unavailable',resourceIds:[id]})
+   if(row.owner_id!==owner)throw new WorkError('teloa/forbidden','员工资料不属于当前本人。')
+   if(!isResourceSpec(row.spec))throw corrupt()
+   return row.spec.scopeIds.every((scope:string)=>scopes.includes(scope))
+  })
+ }
+ const {dependencies}=await readRoleKnowledgeDependencies(db,owner,role.id,{...(scopes?{scopes}:{})})
+ const optional=new Set<string>(),mandatory=new Set<string>(),unavailable=new Set<string>()
+ const selectedIds=new Set(selected.map(id=>id.toLowerCase())),dependencyBindings=new Map<(typeof dependencies)[number],string[]>()
+ type Alias={origin:string;ids:Set<string>;head?:string;baseline?:string}
+ const groups=new Map<string,Alias>(),known=[...new Set([...role.knowledge,...dependencies.flatMap(row=>[...(row.resourceId?[row.resourceId]:[]),...row.originalResourceIds])].filter(resourceId).map(id=>id.toLowerCase()))]
+ const stored=dependencies.length>0&&await present(db)
+ if(stored){
+  const rows=(await db.query(`select origin_resource_id as origin,head_resource_id as id,'head' as kind from teloa_employee_knowledge_bindings where owner_id=$1 and role_id=$2
+   union all select b.origin_resource_id,v.resource_id,'historical' from teloa_employee_knowledge_bindings b join teloa_employee_knowledge_versions v on v.owner_id=b.owner_id and v.role_id=b.role_id and v.origin_document_id=b.origin_document_id where b.owner_id=$1 and b.role_id=$2 and v.resource_id=any($3::uuid[])
+   union all select origin_resource_id,current_resource_id,'baseline' from teloa_employee_knowledge_baselines where owner_id=$1 and role_id=$2
+   union all select origin_resource_id,resource_id,'historical' from teloa_employee_knowledge_baseline_refs where owner_id=$1 and role_id=$2 and resource_id=any($3::uuid[])`,[owner,role.id,known])).rows
+  for(const row of rows){
+   if(!resourceId(row.origin)||!resourceId(row.id))throw corrupt()
+   const group:Alias=groups.get(row.origin)??{origin:row.origin,ids:new Set<string>([row.origin])};group.ids.add(row.id)
+   if(row.kind==='head')group.head=row.id
+   if(row.kind==='baseline')group.baseline=row.id
+   groups.set(row.origin,group)
+  }
+ }
+ for(const dependency of dependencies){
+  const candidates=new Set([...(dependency.resourceId?[dependency.resourceId]:[]),...dependency.originalResourceIds])
+  for(const group of groups.values())if([...group.ids].some(id=>candidates.has(id)))for(const id of group.ids)candidates.add(id)
+  const bound=role.knowledge.filter(id=>candidates.has(id.toLowerCase()))
+  dependencyBindings.set(dependency,bound.map(id=>id.toLowerCase()))
+  if(dependency.required){
+   const details={roleId:role.id,loadId:dependency.loadId,itemInstanceId:dependency.itemInstanceId}
+   if(!role.scopes.includes(dependency.scope)||!dependency.resourceId)throw new WorkError('teloa/dependency-unavailable','员工的必需资料尚未准备，请完成接入后再开始新工作。',{...details,reason:'role-knowledge-unprepared'})
+   if(!bound.length)throw new WorkError('teloa/dependency-unavailable','员工的必需资料未绑定，请核对员工资料后再开始新工作。',{...details,reason:'role-knowledge-binding-missing'})
+   for(const id of bound)mandatory.add(id.toLowerCase())
+  }else for(const id of bound){optional.add(id.toLowerCase());if(!dependency.resourceId||!role.scopes.includes(dependency.scope))unavailable.add(id.toLowerCase())}
+ }
+ // 同一资料存在多个用途时，必需关系优先，不能借可选引用跳过其校验。
+ for(const id of mandatory){optional.delete(id);unavailable.delete(id)}
+ const checks=new Map<string,{ids:string[];source:string;origin:string}>()
+ for(const id of [...new Set([...selected.map(id=>id.toLowerCase()).filter(id=>optional.has(id)&&!unavailable.has(id)),...mandatory])]){
+  const matches=[...groups.values()].filter(group=>group.ids.has(id));if(matches.length>1)throw corrupt()
+  const group=matches[0],source=group?.head??group?.baseline??id
+  checks.set(id,{ids:[...new Set([group?.origin??id,...(group?.baseline?[group.baseline]:[]),source])],source,origin:group?.origin??id})
+ }
+ if(checks.size){
+  const selectedDependencies=dependencies.filter(row=>row.required||dependencyBindings.get(row)!.some(id=>selectedIds.has(id)))
+  const resourceIds=[...new Set([...checks.values()].flatMap(check=>check.ids).concat(selectedDependencies.flatMap(row=>row.resourceId?[row.resourceId]:[])))].sort()
+  const resources=new Map((await db.query('select id,status,spec from teloa_resources where owner_id=$1 and id=any($2::uuid[]) order by id for share',[owner,resourceIds])).rows.map(row=>[String(row.id),row]))
+  const pending=new Set(stored?(await db.query("select origin_resource_id from teloa_employee_knowledge_import_transitions where owner_id=$1 and role_id=$2 and state='pending'",[owner,role.id])).rows.map(row=>String(row.origin_resource_id)):[])
+  const retired=new Set(stored?(await db.query(`select r.id from teloa_resources r join teloa_employee_knowledge_source_retirements d on d.owner_id=r.owner_id and d.source_id=r.spec->>'sourceId' and d.source_version=r.spec->>'sourceVersion' where r.owner_id=$1 and r.id=any($2::uuid[])`,[owner,resourceIds])).rows.map(row=>String(row.id)):[])
+  for(const [id,check] of checks)if(pending.has(check.origin)||retired.has(check.source)||check.ids.some(ref=>resources.get(ref)?.status!=='active')){
+   if(mandatory.has(id))throw new WorkError('teloa/dependency-unavailable','员工的必需资料已撤回或仍在更新，请核对后再开始新工作。',{reason:'role-knowledge-unavailable',roleId:role.id,resourceIds:[id]})
+   unavailable.add(id)
+  }
+  for(const dependency of selectedDependencies){
+   const resource=dependency.resourceId?resources.get(dependency.resourceId):undefined
+   if(!resource||resource.status!=='active'||retired.has(resource.id)){
+    if(dependency.required)throw new WorkError('teloa/dependency-unavailable','员工必需资料的当前版本不可用。',{reason:'role-knowledge-unavailable',roleId:role.id,resourceIds:[dependency.resourceId]})
+    for(const id of dependencyBindings.get(dependency)!)if(!mandatory.has(id))unavailable.add(id)
+    continue
+   }
+   if(!isResourceSpec(resource.spec)||industryKnowledgeDigests.spec(resource.spec)!==dependency.resourceDigest)throw corrupt()
+  }
+ }
+ const excluded=selected.filter(id=>unavailable.has(id.toLowerCase())),remaining=selected.filter(id=>!unavailable.has(id.toLowerCase()))
+ const removed=await removedEmployeeKnowledgeReferences(db,owner,role.id,remaining),origins=remaining.filter(id=>!removed.includes(id)),ids=await mapping(db,owner,role.id,origins,false)
+ if(ids.length!==origins.length)throw conflict()
+ return {ids,origins,unavailable:excluded}
+}
+
 export class EmployeeKnowledgeService{
  private profile:()=>string|null=()=>null
  private readonly pool:Pool
@@ -320,7 +402,12 @@ export class EmployeeKnowledgeService{
  }
  async list(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeDocument[]>{
   const row=exact(input,['roleId','requireReady']);if(!resourceId(row.roleId)||row.requireReady!==undefined&&row.requireReady!==true)throw bad()
-  return this.tx(async client=>{const fields=await this.role(client,actor,row.roleId as string),values:EmployeeKnowledgeDocument[]=[],removed=await removedEmployeeKnowledgeReferences(client,actor.ownerId,(row.roleId as string).toLowerCase(),fields.knowledge);if(row.requireReady===true)await resolveEmployeeKnowledgeReferences(client,actor.ownerId,(row.roleId as string).toLowerCase(),fields.knowledge);for(const resourceId of fields.knowledge.filter(id=>!removed.includes(id))){const {markdown:_,...document}=await this.current(client,actor,(row.roleId as string).toLowerCase(),resourceId.toLowerCase());values.push(document)}return values})
+  return this.tx(async client=>{
+   const roleId=(row.roleId as string).toLowerCase(),fields=await this.role(client,actor,roleId),values:EmployeeKnowledgeDocument[]=[]
+   const ids=row.requireReady===true?(await resolveRuntimeEmployeeKnowledge(client,actor.ownerId,{id:roleId,knowledge:fields.knowledge,scopes:fields.scopes})).origins:await (async()=>{const removed=await removedEmployeeKnowledgeReferences(client,actor.ownerId,roleId,fields.knowledge);return fields.knowledge.filter(id=>!removed.includes(id))})()
+   for(const resourceId of ids){const {markdown:_,...document}=await this.current(client,actor,roleId,resourceId.toLowerCase());values.push(document)}
+   return values
+  })
  }
  async read(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeContent>{
   const row=target(input,['version']);if(row.version!==undefined&&!resourceVersion(row.version))throw bad()

@@ -25,6 +25,7 @@ import {KnowledgeTreeService} from '../../backend/src/capabilities/knowledge-tre
 import {roleRetrievalAuthorization} from '../src/role-retrieval-authorization.ts'
 import {registerLocalRetrieval,embeddingProviderId} from '../src/local-retrieval.ts'
 import {registerTaskToolGuard,type TaskToolPolicy} from '../src/task-tool-guard.ts'
+import {MarketContentStore,initializeMarketContents,IndustryLoadService,initializeIndustryLoads,createIndustryLoadSource,IndustryRoleService,initializeIndustryRoles,IndustryRoleSource,IndustryKnowledgeService,initializeIndustryKnowledge,IndustryReferenceCatalog,resolveRuntimeEmployeeKnowledge} from '@teloa/backend'
 
 // 原生工具、权限守卫、知识服务与PostgreSQL完整接线；没有LLM/MCP/HTTP调用。
 test('员工知识正式工具：独立副本、CAS、历史恢复、Run冻结与索引权限',{timeout:90_000},async t=>{
@@ -37,13 +38,14 @@ test('员工知识正式工具：独立副本、CAS、历史恢复、Run冻结�
  const source=await knowledge.createPaste(human,{requestId:randomUUID(),title:'值班手册',category:'sop',topics:[],scopeIds:['SOC'],markdown:'# 原手册\n\n原始规则。'}),draft=await resources.create(human,{requestId:randomUUID(),title:source.item.title,sourceId:'knowledge_'+source.item.id,sourceVersion:source.version.contentHash,scopeIds:['SOC']}),origin=await resources.apply(human,{draftId:draft.id,expectedVersion:draft.version})
  const addRole=async(name:string)=>{const role=await roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes:['SOC'],duty:'核查规则',dataScope:'只读',executionScope:'分析',runtimeConfig:{agentPresetId:'test'},skills:[],knowledge:[origin.id],responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}}});await pool.query("update teloa_roles set state='active' where owner_id=$1 and id=$2",[owner,role.id]);return (await roles.get(owner,role.id))!}
  const role=await addRole('值班员'),other=await addRole('其他员工')
+ let employeeKnowledgePort=employeeKnowledge
  for(const plugin of [LlmRuntime,SystemPrompt,ToolRuntime,SessionStore,SessionProjectionRegistry,AgentRegistry])await ctx.plugin(plugin)
  await ctx.plugin(AgentLoop,{agents:[]})
  const {agent}=await ctx.agents.create({sessionId:SessionId('employee-knowledge-'+randomUUID()),agentOptions:{provider:'test',model:'test'}})
  agent.session.append('turn/start',{turn:1});agent.session.append('user/message',createUserMessage({source:{kind:'user'},content:[{type:'text',text:'编辑值班员的值班手册，保留其他员工。'}]}),{surfaceOp:'append'})
  let policy:TaskToolPolicy|null=null,boundRole:string|null=null,changes=0
  const conversation=async(sessionId:string)=>({ownerId:owner,sessionId,status:'ready' as const}),readTaskPolicy=async()=>policy
- registerEmployeeKnowledgeTools(ctx,{owner,conversation,readTaskPolicy,businessAuthorization:{owner,conversation,readTaskPolicy,isRoleConversation:async()=>boundRole!==null,isTaskConversation:async()=>false,binding:async()=>undefined,context:async sessionId=>({sessionId,scopeId:'SOC',roleId:null,version:1,locked:true}),scopes:async()=>[{scope:'SOC',title:'安全运营'}]},roleConversation:sessionId=>readRoleConversationIdentity({owner,conversation:async id=>({...await conversation(id),id:'conversation'}),requestedRoleId:async()=>boundRole,links:async()=>boundRole?[{kind:'role',objectId:boundRole,conversationId:'conversation',sessionId,scopeId:'SOC',active:true}]:[],role:id=>roles.get(owner,id)},sessionId),role:id=>roles.get(owner,id),humanActor:async()=>human,service:async()=>employeeKnowledge,changed:()=>{changes++}})
+ registerEmployeeKnowledgeTools(ctx,{owner,conversation,readTaskPolicy,businessAuthorization:{owner,conversation,readTaskPolicy,isRoleConversation:async()=>boundRole!==null,isTaskConversation:async()=>false,binding:async()=>undefined,context:async sessionId=>({sessionId,scopeId:'SOC',roleId:null,version:1,locked:true}),scopes:async()=>[{scope:'SOC',title:'安全运营'}]},roleConversation:sessionId=>readRoleConversationIdentity({owner,conversation:async id=>({...await conversation(id),id:'conversation'}),requestedRoleId:async()=>boundRole,links:async()=>boundRole?[{kind:'role',objectId:boundRole,conversationId:'conversation',sessionId,scopeId:'SOC',active:true}]:[],role:id=>roles.get(owner,id)},sessionId),role:id=>roles.get(owner,id),humanActor:async()=>human,service:async()=>employeeKnowledgePort,changed:()=>{changes++}})
  registerLibraryTools(ctx,{owner,businessAuthorization:{owner,conversation,readTaskPolicy,isRoleConversation:async()=>boundRole!==null,isTaskConversation:async()=>false,binding:async()=>undefined,context:async sessionId=>({sessionId,scopeId:'SOC',roleId:null,version:1,locked:true}),scopes:async()=>[{scope:'SOC',title:'安全运营'}]},services:async()=>({resources,knowledge,knowledgeTree:new KnowledgeTreeService(pool,'default',identity),knowledgeResources:new KnowledgeResourceService(pool,knowledge,resources)})})
  registerTaskToolGuard(ctx,readTaskPolicy)
  const call=(suffix:string,args:Record<string,unknown>,id=randomUUID())=>ctx.tools.execute({agent,name:'teloa_employee_knowledge_'+suffix,arguments:args,callId:ToolCallId(id),signal:AbortSignal.timeout(15_000)})
@@ -174,4 +176,21 @@ test('员工知识正式工具：独立副本、CAS、历史恢复、Run冻结�
  boundRole=null;policy={allowedTools:['teloa_employee_knowledge_read_archive','teloa_employee_knowledge_restore']}
  assert.equal((await call('read_archive',originalInput)).isError,true);assert.equal((await call('restore',baselineRestore)).isError,true)
 
+ // 可选性来自真实包关系。员工工具和检索都跳过撤回项，管理入口仍保留原绑定供修复。
+ policy=null;boundRole=null
+ await initializeMarketContents(pool);await initializeIndustryLoads(pool);await initializeIndustryKnowledge(pool);await initializeIndustryRoles(pool)
+ const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),manifest={format:'teloa.business-package/v2',id:'optional-guides',title:'可选指南',version:'1.0.0',domain:'SOC',description:'资料边界',resources:[{id:'employee',kind:'role',title:'指南员工',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},{id:'guide',kind:'knowledge',title:'指南',version:'1.0.0',required:false,source:{kind:'local',path:'guide.md'}}],relations:[{kind:'role-knowledge',from:'employee',to:'guide'}],entrypoints:[]}
+ const file=(path:string,text:string)=>({path,bytes:new TextEncoder().encode(text)}),content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'可选指南'},manifestPath:'teloa.json',files:[file('teloa.json',JSON.stringify(manifest)),file('role.json',JSON.stringify({format:'teloa.role/v1',name:'指南员工',kind:'employee',duty:'核对资料',dataScope:'已绑定资料',executionScope:'仅分析',responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}})),file('guide.md','# 可选指南')],references:[]})).content
+ const load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'new',spaceId:randomUUID(),name:'可选指南'}}),catalog=new IndustryReferenceCatalog(pool,market,loads),packageResources=new ResourceService(pool,catalog,identity),packageKnowledge=new IndustryKnowledgeService(pool,identity,loads,catalog,packageResources)
+ const guide=await packageKnowledge.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(row=>row.localId==='guide')!.instanceId})
+ const employee=(await new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),packageKnowledge,roles).instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(row=>row.localId==='employee')!.instanceId})).role!
+ employeeKnowledgePort=new EmployeeKnowledgeService(pool,knowledge,packageResources,identity);boundRole=employee.id
+ assert.deepEqual(value(await call('list',{roleId:employee.id})).map((row:{resource:{id:string}})=>row.resource.id),[guide.resource!.id])
+ await packageResources.withdraw(human,{resourceId:guide.resource!.id,expectedVersion:1})
+ assert.deepEqual(value(await call('list',{roleId:employee.id})),[])
+ const optionalAuthorization=await roleRetrievalAuthorization(agent.session.id,{owner,requestedRoleId:async()=>employee.id,role:id=>roles.get(owner,id),resolveKnowledge:async current=>(await resolveRuntimeEmployeeKnowledge(pool,owner,current)).ids})
+ assert.deepEqual(optionalAuthorization?.knowledgeIds,[])
+ assert.equal((await call('list',{roleId:employee.id,requireReady:false})).isError,true)
+ boundRole=null;assert.equal((await call('list',{roleId:employee.id})).isError,true)
+ assert.deepEqual((await roles.get(owner,employee.id))!.knowledge,[guide.resource!.id])
 })

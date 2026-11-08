@@ -72,6 +72,7 @@ export function registerEmployeeKnowledgeTools(ctx:Context,ports:EmployeeKnowled
   const write=definition.operation==='revise'||definition.operation==='restore',archive=archiveManagement(definition.operation),auth=await authorize(exec,write,archive);same(checked.get(exec),auth)
   const requestId=write?conversationInstructionMutationRequestId(auth.instruction,definition.name,exec.callId):undefined
   const row=employeeKnowledgeInput(definition.operation,{...(args as Record<string,unknown>),...(requestId?{requestId}:{})}),fixed=await context(auth,row,write,archive),{actor,boundRole}=fixed,service=await ports.service()
+  if(boundRole!==null&&definition.operation==='list')row.requireReady=true
   const assertCurrent=async()=>{
    const current=await authorize(exec,write,archive);same(auth,current)
    if(JSON.stringify(await context(current,row,write,archive))!==JSON.stringify(fixed))throw new WorkError('teloa/version-conflict','员工会话或当前资料范围已变化，请重新核对。')
