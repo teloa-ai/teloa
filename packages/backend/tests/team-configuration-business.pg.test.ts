@@ -18,6 +18,8 @@ import {BusinessRecordService} from '../src/work/business-records.ts'
 import {BusinessWarehouseService} from '../src/work/business-warehouse.ts'
 import {BusinessSnapshotReferenceService} from '../src/work/business-snapshot-references.ts'
 import {BusinessSyncService} from '../src/work/business-sync.ts'
+import {WorkEventService} from '../src/work/work-events.ts'
+import {businessWorkSourceReader} from '../src/work/business-work-event-source.ts'
 import {BusinessDataService} from '../src/work/business-data.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
@@ -27,6 +29,7 @@ import {TeamBusinessConfigurationRestore} from '../src/work/team-configuration-b
 import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
+import type {BusinessSyncFetchInput,BusinessSyncFetchPage} from '../src/work/business-sync-sources.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},unavailable=async():Promise<never>=>{throw Error('恢复不得访问外部来源或市场')}
@@ -66,8 +69,76 @@ async function fixture(options:{v2?:boolean;unique?:boolean;mapping?:boolean;emp
  return {...s,owner,actor,scope,target,original,role,object,view,widget,dashboard,mapping,initialDefinitions:definitions,pagesDefinition:pages,adopt,change,current,restorePreview:preview,command,create}
 }
 async function rows(owner:string,tables:string[]){const result:Record<string,unknown>={};for(const table of tables)result[table]=(await pool.query(`select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]'::jsonb) rows from ${table} t where owner_id=$1`,[owner])).rows[0].rows;return result}
-const configurationTables=['teloa_business_scopes','teloa_business_configuration_versions','teloa_business_configuration_heads','teloa_business_local_definitions','teloa_business_local_definition_heads','teloa_team_configuration_revisions','teloa_team_configuration_heads','teloa_team_configuration_restores','teloa_roles']
+const configurationTables=['teloa_business_scopes','teloa_business_configuration_versions','teloa_business_configuration_heads','teloa_business_local_definitions','teloa_business_local_definition_heads','teloa_team_configuration_revisions','teloa_team_configuration_heads','teloa_team_configuration_restores','teloa_roles','teloa_business_sync_baselines','teloa_business_sync_baseline_objects']
 const preservedTables=['teloa_business_configuration_drafts','teloa_business_object_snapshots','teloa_business_record_heads','teloa_business_record_receipts','teloa_business_runtime','teloa_business_sync_rules','teloa_business_sync_cursors','teloa_business_sync_runs','teloa_business_sync_object_ids']
+
+async function sourceFixture(incremental=false){
+ const f=await fixture({mapping:true,employee:false}),mapping={...f.mapping,source:{kind:'mcp-tool',serverName:'splunk',tool:'search',arguments:{query:'index=A'},itemsPath:'$.items'},...incremental?{incrementalCursor:{kind:'timestamp',path:'$.updated'}}:{}}
+ const changeSource=async(query:string)=>f.change({upsertDefinitions:[{kind:'source-mapping',definition:{...mapping,source:{...mapping.source,arguments:{query}}}}]})
+ await changeSource('index=A');const a=(await f.current()).revision!
+ let items:unknown[]=[{state:'新建',updated:'2026-11-01T00:00:00.000Z'}],binding='a'.repeat(64),fetcher:((input:BusinessSyncFetchInput)=>Promise<BusinessSyncFetchPage>)|undefined
+ let events:WorkEventService
+ const calls:BusinessSyncFetchInput[]=[],sync=new BusinessSyncService(pool,identity,f.definitions,f.warehouse,async()=>({key:'splunk/search',bindingKey:binding,fetch:async input=>{calls.push(input);return fetcher?fetcher(input):{items,capturedAt:identity.now()}}}),{sync:(...args)=>events.appendBusinessSource(...args),object:(...args)=>events.appendBusinessSource(...args)})
+ events=new WorkEventService(pool,identity,{material:unavailable,business:businessWorkSourceReader({records:f.records,sync})})
+ const run=()=>sync.run(f.actor,{scope:f.scope,mappingId:'sync',trigger:'manual'})
+ const snapshots=async()=>(await pool.query('select distinct on (object_id) object_id,object_version,snapshot from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 order by object_id,object_version desc',[f.owner,f.scope])).rows
+ const baseline=async()=>(await pool.query('select * from teloa_business_sync_baselines where owner_id=$1 and scope_id=$2 and mapping_id=$3 order by generation',[f.owner,f.scope,'sync'])).rows
+ const cursor=async()=>(await pool.query('select * from teloa_business_sync_cursors where owner_id=$1 and scope_id=$2 and mapping_id=$3',[f.owner,f.scope,'sync'])).rows[0]
+ return {...f,a,sync,calls,run,changeSource,snapshots,baseline,cursor,setItems:(value:unknown[])=>{items=value},setBinding:(value:string)=>{binding=value},setFetch:(value:typeof fetcher)=>{fetcher=value}}
+}
+
+test('来源 A→B→A 恢复建立新基线，旧记录未出现不归档，相同对象去重且只比较本轮已收集记录',async()=>{
+ const f=await sourceFixture();f.setItems([{state:'新建'},{state:'完成'}]);assert.equal((await f.run()).upserted,2)
+ const initial=await f.snapshots();await f.changeSource('index=B');f.setItems([{state:'新建'}]);assert.equal((await f.run()).upserted,1)
+ const preview=await f.restorePreview(f.a),change=preview.businessConfiguration!.synchronization!.changes[0]!
+ assert.deepEqual(preview.blockers,[]);assert.equal(change.action,'restart');assert.equal(change.observedRecords,3)
+ const input=await f.command(f.a);await f.restore.confirm(f.actor,input);assert.equal(await f.cursor(),undefined);assert.equal((await f.sync.status(f.actor,f.scope))[0]!.lastRun,undefined,'旧来源的成功不能冒充新基线已采集');assert.ok((await f.sync.runs(f.actor,{scope:f.scope,mappingId:'sync',limit:20})).length>=2,'历史运行仍保留')
+ const restored=await f.run();assert.deepEqual([restored.upserted,restored.tombstoned],[0,0]);assert.equal((await f.snapshots()).filter(s=>!s.snapshot.deletedAt).length,3)
+ for(const old of initial)assert.deepEqual((await f.snapshots()).find(s=>s.object_id===old.object_id),old)
+ f.setItems([{state:'完成'}]);const later=await f.run();assert.equal(later.tombstoned,1);assert.equal((await f.snapshots()).filter(s=>!s.snapshot.deletedAt).length,2)
+ const progress=await f.baseline();assert.equal(progress.at(-1).generation, String(change.nextGeneration));assert.ok(progress.at(-1).previous_state.progress.lastOkAt)
+ const before=await rows(f.owner,[...configurationTables,...preservedTables]);await services().restore.confirm(f.actor,input);assert.deepEqual(await rows(f.owner,[...configurationTables,...preservedTables]),before,'丢回包重试不再次创建基线或清空游标')
+})
+
+test('增量来源回滚留存两边游标，从新基线拉取但不重复生成固定快照和工作事件',async()=>{
+ const f=await sourceFixture(true);assert.equal((await f.run()).upserted,1);assert.equal((await f.cursor()).cursor,'2026-11-01T00:00:00.000Z')
+ await f.changeSource('index=B');f.setItems([{state:'新建',updated:'2026-11-02T00:00:00.000Z'}]);await f.run()
+ await f.restore.confirm(f.actor,await f.command(f.a));const saved=await f.baseline()
+ assert.ok(saved.some(row=>row.previous_state.progress?.cursor==='2026-11-01T00:00:00.000Z'));assert.ok(saved.some(row=>row.previous_state.progress?.cursor==='2026-11-02T00:00:00.000Z'))
+ const before=await rows(f.owner,['teloa_business_object_snapshots','teloa_work_events','teloa_business_data_changes']);f.setItems([{state:'新建',updated:'2026-11-01T00:00:00.000Z'}]);assert.equal((await f.run()).upserted,0);assert.equal(f.calls.at(-1)!.cursor,undefined);assert.deepEqual(await rows(f.owner,['teloa_business_object_snapshots','teloa_work_events','teloa_business_data_changes']),before)
+ assert.equal((await f.sync.rules.get(f.actor,{scope:f.scope,mappingId:'sync'})).enabled,false)
+})
+
+test('A→B→A 期间旧拉取成功或失败均不能提交，不污染新基线、游标和退避',async()=>{
+ for(const failure of [false,true]){
+  const f=await sourceFixture(),entered=deferred(),resume=deferred();f.setFetch(async()=>{entered.resolve();await resume.promise;if(failure)throw new WorkError('teloa/source-unavailable','旧请求失败');return {items:[{state:'新建'}],capturedAt:identity.now()}})
+  const pending=assert.rejects(f.run(),{code:'teloa/conflict'});await entered.promise
+  await f.changeSource('index=B');await f.restore.confirm(f.actor,await f.command(f.a));const before=await rows(f.owner,[...configurationTables,...preservedTables]);resume.resolve();await pending;assert.deepEqual(await rows(f.owner,[...configurationTables,...preservedTables]),before)
+ }
+})
+
+test('没有新增快照的游标推进也使旧采用和恢复预览失效，重新预览后可原子恢复',async()=>{
+ const f=await sourceFixture(true);await f.run();await f.changeSource('index=B');await f.run();const input=await f.command(f.a)
+ let draft=await f.drafts.begin(f.actor,{requestId:randomUUID(),scope:f.scope,title:'调整来源'});draft=await f.drafts.revise(f.actor,{requestId:randomUUID(),draftId:draft.id,expectedRevision:draft.revision,patch:{upsertDefinitions:[{kind:'source-mapping',definition:{...f.mapping,title:'改标题'}}]}})
+ const p=await f.preview.preview(f.actor,{draftId:draft.id,expectedRevision:draft.revision}),before=await rows(f.owner,['teloa_business_object_snapshots','teloa_business_data_changes'])
+ f.setItems([{state:'新建',updated:'2026-11-03T00:00:00.000Z'}]);assert.equal((await f.run()).upserted,0);assert.deepEqual(await rows(f.owner,['teloa_business_object_snapshots','teloa_business_data_changes']),before)
+ await assert.rejects(f.restore.confirm(f.actor,input),{code:'teloa/version-conflict'});await assert.rejects(f.apply.apply(f.actor,{requestId:randomUUID(),draftId:draft.id,expectedRevision:draft.revision,expectedBaseVersion:draft.baseVersion,previewReceipt:p.receipt}),{code:'teloa/conflict'})
+ await f.restore.confirm(f.actor,await f.command(f.a));assert.equal((await f.sync.rules.get(f.actor,{scope:f.scope,mappingId:'sync'})).enabled,false)
+})
+
+test('新同步基线仍核对同一连接的历史账号证据，换账号不能靠恢复配置或清游标继续',async()=>{
+ const f=await sourceFixture();await f.run();await f.changeSource('index=B');f.setBinding('b'.repeat(64));const calls=f.calls.length,denied=await f.run();assert.equal(denied.error?.code,'teloa/source-conflict');assert.equal(f.calls.length,calls)
+ await f.restore.confirm(f.actor,await f.command(f.a));assert.equal((await f.run()).error?.code,'teloa/source-conflict');assert.equal(f.calls.length,calls)
+ await pool.query('update teloa_business_sync_cursors set backoff_until=null where owner_id=$1',[f.owner]);f.setBinding('a'.repeat(64));assert.equal((await f.run()).status,'ok');assert.equal(f.calls.length,calls+1)
+})
+
+test('基线、游标和启停切换任一步失败，整份业务恢复回滚；新基线历史损坏时拒绝猜测',async()=>{
+ for(const stage of ['insert into teloa_business_sync_baselines','delete from teloa_business_sync_cursors','insert into teloa_business_sync_rules']){
+  const f=await sourceFixture(true);await f.run();await f.changeSource('index=B');await f.run();const input=await f.command(f.a),before=await rows(f.owner,[...configurationTables,...preservedTables])
+  const database=intercept(pool,sql=>{if(sql.includes(stage))throw Error('baseline failure')});await assert.rejects(services(database).restore.confirm(f.actor,input),/baseline failure/);assert.deepEqual(await rows(f.owner,[...configurationTables,...preservedTables]),before)
+ }
+ const f=await sourceFixture();await f.run();await f.changeSource('index=B');await pool.query("update teloa_business_sync_baselines set previous_state=jsonb_set(previous_state,'{progress,cursorBasis}',to_jsonb('binding/forged/full'::text)) where owner_id=$1 and previous_state->'progress'->>'lastOkAt' is not null",[f.owner]);await assert.rejects(f.run(),{code:'teloa/storage-corrupt'})
+})
 
 test('v1/v2 对象、视图、组件、页面与员工完整恢复，沿用固定叶子并追加一次团队修订，保留记录和运行状态',async()=>{
  for(const v2 of [false,true]){
@@ -129,12 +200,12 @@ test('配置、员工、团队修订或回执写入后失败，以及提交前�
 })
 test('同步映射未变化时保留现有停用、同步进度和成果；旧映射变化不会重新激活旧许可',async()=>{
  const f=await fixture({mapping:true}),sync=new BusinessSyncService(pool,identity,f.definitions,f.warehouse,async()=>({key:'security-alert-http',fetch:async()=>({items:[{state:'新建'}],capturedAt:identity.now()})}))
- await f.runtime.setSync(f.actor,{scope:f.scope,enabled:true,expectedRevision:1,requestId:randomUUID()});await sync.rules.set(f.actor,{scope:f.scope,mappingId:'sync',enabled:true,expectedRevision:0,requestId:randomUUID()});assert.equal((await sync.run(f.actor,{scope:f.scope,mappingId:'sync',trigger:'schedule'})).status,'ok')
+ await f.runtime.setSync(f.actor,{scope:f.scope,enabled:true,expectedRevision:1,requestId:randomUUID()});await sync.rules.set(f.actor,{scope:f.scope,mappingId:'sync',enabled:true,expectedRevision:(await sync.rules.get(f.actor,{scope:f.scope,mappingId:'sync'})).revision,requestId:randomUUID()});assert.equal((await sync.run(f.actor,{scope:f.scope,mappingId:'sync',trigger:'schedule'})).status,'ok')
  const state=await sync.rules.get(f.actor,{scope:f.scope,mappingId:'sync'});await sync.rules.set(f.actor,{scope:f.scope,mappingId:'sync',enabled:false,expectedRevision:state.revision,requestId:randomUUID()})
  const before=await rows(f.owner,preservedTables);assert.deepEqual((await f.restorePreview()).blockers,[]);await f.restore.confirm(f.actor,await f.command());assert.deepEqual(await rows(f.owner,preservedTables),before);assert.equal((await sync.rules.get(f.actor,{scope:f.scope,mappingId:'sync'})).enabled,false)
  const g=await fixture({mapping:true}),rules=new BusinessSyncService(pool,identity,g.definitions,g.warehouse,unavailable).rules
- await rules.set(g.actor,{scope:g.scope,mappingId:'sync',enabled:true,expectedRevision:0,requestId:randomUUID()});await g.change({upsertDefinitions:[{kind:'source-mapping',definition:{...g.mapping,title:'新版同步'}}]});assert.equal((await rules.get(g.actor,{scope:g.scope,mappingId:'sync'})).enabled,false)
- assert.ok((await g.restorePreview()).blockers.some(b=>b.code==='business-source-change'));const current=await rows(g.owner,[...configurationTables,...preservedTables]);await assert.rejects(g.restore.confirm(g.actor,await g.command()),{code:'teloa/conflict'});assert.deepEqual(await rows(g.owner,[...configurationTables,...preservedTables]),current);assert.equal((await rules.get(g.actor,{scope:g.scope,mappingId:'sync'})).enabled,false)
+ await rules.set(g.actor,{scope:g.scope,mappingId:'sync',enabled:true,expectedRevision:(await rules.get(g.actor,{scope:g.scope,mappingId:'sync'})).revision,requestId:randomUUID()});await g.change({upsertDefinitions:[{kind:'source-mapping',definition:{...g.mapping,title:'新版同步'}}]});assert.equal((await rules.get(g.actor,{scope:g.scope,mappingId:'sync'})).enabled,false)
+ assert.deepEqual((await g.restorePreview()).blockers,[]);assert.equal((await g.restorePreview()).businessConfiguration!.synchronization!.changes[0]!.action,'retain');const revision=(await rules.get(g.actor,{scope:g.scope,mappingId:'sync'})).revision;await g.restore.confirm(g.actor,await g.command());const restored=await rules.get(g.actor,{scope:g.scope,mappingId:'sync'});assert.equal(restored.enabled,false);assert.equal(restored.revision,revision+1)
 })
 test('真实宿主和客户端丢回包后以原请求恢复，重建读取原回执，不覆盖之后的业务修改',async()=>{
  const f=await fixture(),handler=createTeamConfigurationRestoreHandler(f.owner,async()=>f.actor.scopeIds,async()=>services().restore);let raw:string|null=null,lost=true
@@ -147,11 +218,11 @@ test('历史叶子损坏和采用后真实 Reader 校验失败均停止恢复，
  const f=await fixture();await pool.query("update teloa_business_local_definitions set body=body||' ' where owner_id=$1 and version=1 and kind='view'",[f.owner]);await assert.rejects(f.restorePreview(),{code:'teloa/storage-corrupt'});assert.equal((await f.apply.current(f.actor,{scope:f.scope}))!.version,2)
  const g=await fixture(),input=await g.command(),before=await rows(g.owner,[...configurationTables,...preservedTables]);g.definitions.forScope=async()=>{throw Error('adopted definitions unreadable')};await assert.rejects(g.restore.confirm(g.actor,input),/adopted definitions unreadable/);assert.deepEqual(await rows(g.owner,[...configurationTables,...preservedTables]),before)
 })
-test('历史配置缺失和增减同步映射均阻止整个恢复，预览不能试写或绕过未接通层',async()=>{
+test('历史配置缺失仍阻止整个恢复，增减同步映射创建新基线并保留暂停',async()=>{
  const missing=await fixture();await pool.query('delete from teloa_business_configuration_versions where owner_id=$1 and version=1',[missing.owner]);const preview=await missing.restorePreview();assert.ok(preview.blockers.some(b=>b.code==='business-unavailable'));const before=await rows(missing.owner,configurationTables)
  await assert.rejects(missing.restore.confirm(missing.actor,await missing.command()),{code:'teloa/conflict'});assert.deepEqual(await rows(missing.owner,configurationTables),before)
- const f=await fixture({employee:false});await f.change({upsertDefinitions:[{kind:'source-mapping',definition:f.mapping}]});assert.ok((await f.restorePreview()).blockers.some(b=>b.code==='business-source-change'),'恢复会删除当前新增映射')
- const g=await fixture({mapping:true});await g.change({removeDefinitions:[{kind:'source-mapping',localId:'sync'}]});assert.ok((await g.restorePreview()).blockers.some(b=>b.code==='business-source-change'),'恢复会加入已移除的旧映射')
+ const f=await fixture({employee:false});await f.change({upsertDefinitions:[{kind:'source-mapping',definition:f.mapping}]});assert.equal((await f.restorePreview()).businessConfiguration!.synchronization!.changes[0]!.action,'retire');await f.restore.confirm(f.actor,await f.command());assert.equal((await f.apply.current(f.actor,{scope:f.scope}))!.leaves.some(l=>l.kind==='source-mapping'),false)
+ const g=await fixture({mapping:true});await g.change({removeDefinitions:[{kind:'source-mapping',localId:'sync'}]});assert.equal((await g.restorePreview()).businessConfiguration!.synchronization!.changes[0]!.action,'restart');await g.restore.confirm(g.actor,await g.command());assert.equal((await new BusinessSyncService(pool,identity,g.definitions,g.warehouse,unavailable).rules.get(g.actor,{scope:g.scope,mappingId:'sync'})).enabled,false)
 })
 test('依赖未就绪在预览中明确阻止；只读准备不能直接调用写口；批量历史读取固定版本而非当前 head',async()=>{
  const f=await fixture();f.definitions.forConfigurationCandidate=async()=>{throw new WorkError('teloa/source-unavailable','旧依赖不可用')};const preview=await f.restorePreview();assert.ok(preview.blockers.some(b=>b.code==='business-dependency-unavailable'));await assert.rejects(f.restore.confirm(f.actor,await f.command()),{code:'teloa/conflict'})

@@ -8,6 +8,7 @@ import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontaine
 import {Pool,stopTestContainer,type PoolClient} from './postgres-test-lifecycle.ts'
 import {withLegacySecurityScopes} from './legacy-security-scopes.ts'
 import {readBusinessSourceMappingDefinition,type BusinessObjectTypeDefinition,type BusinessSourceMappingDefinition} from '@teloa/contract'
+import {prepareBusinessSyncBaselines,applyBusinessSyncBaselines} from '../src/work/business-sync-baseline.ts'
 import {BusinessSyncService,initializeBusinessSync,mapSourceItem} from '../src/work/business-sync.ts'
 import {businessSyncSourceIdentity} from '../src/work/business-sync-mapping-migration.ts'
 import {objectCursorBasis} from '../src/work/business-sync-object-cursor.ts'
@@ -90,7 +91,7 @@ async function fixture(options:{owner?:string;mappingId?:string;sourceId?:string
  const tracking=async()=>(await pool.query('select * from teloa_business_sync_object_ids where owner_id=$1 order by object_id',[owner])).rows
  const cursor=async()=>(await pool.query('select cursor from teloa_business_sync_cursors where owner_id=$1 and mapping_id=$2',[owner,mappingId])).rows[0]?.cursor as string|undefined
  const run=async(mapId=mappingId,s=service)=>{clock.now=new Date(Date.parse(clock.now)+300000).toISOString();return s.run(actor,{scope,mappingId:mapId,trigger:'manual'})}
- return {owner,actor,scope,clock,identity,source,mapping,objectType,definitions,service,build,rows,events,tracking,cursor,run,rebind,persistMapping,setObjectType:(value:BusinessObjectTypeDefinition)=>{objectType=value},setBindingKey:(value:string)=>{bindingKey=value},setPages:(value:Item[][])=>{pages=value},setMappings:(value:BusinessSourceMappingDefinition[])=>{mappings=value},failSync:()=>{failSync=true}}
+ return {owner,actor,scope,clock,identity,source,mapping,objectType,definitions,service,build,rows,events,tracking,cursor,run,rebind,persistMapping,setObjectType:(value:BusinessObjectTypeDefinition)=>{objectType=value},setBindingKey:(value:string)=>{bindingKey=value},setPages:(value:Item[][])=>{pages=value},setMappings:async(value:BusinessSourceMappingDefinition[])=>{const db=await pool.connect();try{await db.query('begin');const change=await prepareBusinessSyncBaselines(db,owner,scope,mappings,value,true);await applyBusinessSyncBaselines(db,owner,scope,change,clock.now);await db.query('commit');mappings=value}catch(error){await db.query('rollback');throw error}finally{db.release()}},failSync:()=>{failSync=true}}
 }
 const value=(r:Row)=>r.snapshot.fields.find(x=>x.label==='正文')!.value
 
@@ -188,7 +189,7 @@ test('旧来源冲突后经正式草案/预览/采用新映射恢复，旧配置
 
 test('时间声明口径与来源授权改变不能借旧对象基线危险覆盖',async()=>{
  const f=await fixture();f.setPages([[{id:'A',value:'原文',updatedAt:T1}]]);await f.run();const before=await f.rows(),tracking=await f.tracking()
- f.setMappings([{...f.mapping,incrementalCursor:{kind:'timestamp',path:'$.otherTime'}}])
+ await f.setMappings([{...f.mapping,incrementalCursor:{kind:'timestamp',path:'$.otherTime'}}])
  f.setPages([[{id:'A',value:'原文',otherTime:T3}]]);assert.equal((await f.run()).upserted,0);assert.deepEqual(await f.tracking(),tracking)
  f.setPages([[{id:'A',value:'危险更新',otherTime:T3}]]);assert.equal((await f.run()).error?.code,'teloa/source-conflict');assert.deepEqual(await f.rows(),before)
  const auth=await fixture();auth.setPages([[{id:'A',value:'原文',updatedAt:T1}]]);await auth.run();const authRows=await auth.rows(),authTracking=await auth.tracking()
@@ -206,16 +207,16 @@ test('末端失败同事务回滚对象游标/快照/事件/全局水位；正�
  assert.equal((await f.tracking())[0].source_cursor,T2);assert.equal((await f.run()).upserted,0);assert.deepEqual(await f.rows(),committed);assert.deepEqual((await f.events()).filter(x=>x.kind==='business-object'),objects)
 })
 
-test('ordered compare旧NULL缺席删除须冲突；正常新映射采用后继续且旧对象保留',async()=>{
+test('ordered compare新基线不比较旧NULL记录，正常新映射采用后旧对象仍保留',async()=>{
  const f=await fixture({compare:true,persist:true});f.setPages([[{id:'A',value:'升级前原文',updatedAt:T1}]]);assert.equal((await f.run()).upserted,1)
  await pool.query('update teloa_business_sync_object_ids set source_cursor=null,source_cursor_basis=null where owner_id=$1',[f.owner])
  await f.persistMapping!({...f.mapping,incrementalCursor:{kind:'timestamp',path:'$.otherTime'}})
  const rows=await f.rows(),tracking=await f.tracking(),events=await f.events(),cursor=await f.cursor()
  f.setPages([[{id:'B',value:'非空全量中的新对象',otherTime:T2}]])
- const result=await f.run();assert.equal(result.tombstoned,0,'无可信对象基线的缺席不能新增tombstone');assert.equal(result.error?.code,'teloa/source-conflict')
- assert.deepEqual(await f.rows(),rows);assert.deepEqual(await f.tracking(),tracking);assert.deepEqual(await f.events(),events);assert.equal(await f.cursor(),cursor)
+ const result=await f.run();assert.equal(result.tombstoned,0,'旧基线的缺席不能新增tombstone');assert.equal(result.status,'ok');assert.equal(result.upserted,1)
+ assert.deepEqual((await f.rows()).filter(r=>r.object_id==='A'),rows);assert.deepEqual((await f.tracking()).filter(r=>r.object_id==='A'),tracking)
  await f.rebind!('explicit-new-compare')
- assert.equal((await f.run('explicit-new-compare')).upserted,1)
+ assert.equal((await f.run('explicit-new-compare')).upserted,0)
  f.setPages([[{id:'B',value:'新绑定正常后续',otherTime:T3}]]);assert.equal((await f.run('explicit-new-compare')).upserted,1)
  assert.deepEqual((await f.rows()).filter(r=>r.object_id==='A'),rows);assert.deepEqual((await f.tracking()).find(r=>r.object_id==='A'),tracking[0])
 })
@@ -223,15 +224,15 @@ test('ordered compare旧NULL缺席删除须冲突；正常新映射采用后继�
 test('ordered compare新时间声明full fetch不得缺席删除旧basis对象',async()=>{
  const f=await fixture({compare:true});f.setPages([[{id:'A',value:'原文',updatedAt:T1}]]);await f.run()
  const rows=await f.rows(),tracking=await f.tracking(),events=await f.events(),cursor=await f.cursor()
- f.setMappings([{...f.mapping,incrementalCursor:{kind:'timestamp',path:'$.otherTime'}}]);f.setPages([[{id:'B',value:'新对象',otherTime:T2}]])
- const result=await f.run();assert.equal(result.tombstoned,0,'声明失配对象不能据缺席删除');assert.equal(result.error?.code,'teloa/source-conflict')
- assert.deepEqual(await f.rows(),rows);assert.deepEqual(await f.tracking(),tracking);assert.deepEqual(await f.events(),events);assert.equal(await f.cursor(),cursor)
+ await f.setMappings([{...f.mapping,incrementalCursor:{kind:'timestamp',path:'$.otherTime'}}]);f.setPages([[{id:'B',value:'新对象',otherTime:T2}]])
+ const result=await f.run();assert.equal(result.tombstoned,0,'旧口径对象不能据新基线缺席删除');assert.equal(result.status,'ok');assert.equal(result.upserted,1)
+ assert.deepEqual((await f.rows()).filter(r=>r.object_id==='A'),rows);assert.deepEqual((await f.tracking()).filter(r=>r.object_id==='A'),tracking)
 })
 
 test('ordered compare同时间声明但head失配时不得缺席删除',async()=>{
  const f=await fixture({compare:true});f.setPages([[{id:'A',value:'A原文',updatedAt:T1},{id:'B',value:'B原文',updatedAt:T2}]]);await f.run()
- const {incrementalCursor:_,...full}=f.mapping
- f.setMappings([full]);await f.run();f.setMappings([f.mapping])
+ // 模拟同一基线的全局游标投影丢失，不能据此跳过对象 head 核验。
+ await pool.query('update teloa_business_sync_cursors set cursor=null where owner_id=$1',[f.owner])
  const first=(await f.rows()).find(r=>r.object_id==='A')!,changed=readBusinessObjectSnapshot({...first.snapshot,version:2,summary:'合成的另一合法快照头'},f.scope)
  await pool.query('insert into teloa_business_object_snapshots(owner_id,scope_id,object_type,object_id,object_version,snapshot_hash,snapshot,source_id,first_seen_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[f.owner,f.scope,'order','A',2,businessObjectSnapshotHash(changed),JSON.stringify(changed),f.source.key,CAPTURED])
  const rows=await f.rows(),tracking=await f.tracking(),events=await f.events()
@@ -243,10 +244,9 @@ test('ordered compare同时间声明但head失配时不得缺席删除',async()=
 test('ordered compare同口径可信head可缺席删除且cursor不推进；较新条目可正常恢复',async()=>{
  const f=await fixture({compare:true});f.setPages([[{id:'A',value:'A原文',updatedAt:T1},{id:'B',value:'B原文',updatedAt:T2}]]);await f.run()
  const original=await f.rows(),tracking=await f.tracking(),objectEvents=(await f.events()).filter(r=>r.kind==='business-object')
- // 正常临时改为全量再恢复同一timestamp声明，产生同口径的full fetch；不伪造时间或修改游标表。
- const {incrementalCursor:_,...full}=f.mapping
- f.setMappings([full]);assert.equal((await f.run()).upserted,0);assert.equal(await f.cursor(),null)
- f.setMappings([f.mapping]);f.setPages([[{id:'B',value:'B原文',updatedAt:T2}]])
+ // 同一基线丢失全局游标投影时仍沿原对象时间核对，不制造来源时间。
+ await pool.query('update teloa_business_sync_cursors set cursor=null where owner_id=$1',[f.owner])
+ f.setPages([[{id:'B',value:'B原文',updatedAt:T2}]])
  const deleted=await f.run();assert.equal(deleted.status,'ok');assert.equal(deleted.tombstoned,1)
  const after=await f.rows(),afterTracking=await f.tracking(),a=afterTracking.find(r=>r.object_id==='A')!
  assert.equal(a.source_cursor,T1,'缺席删除不能发明新来源时间');assert.notEqual(a.source_cursor_basis,tracking.find(r=>r.object_id==='A')!.source_cursor_basis,'basis仅绑定真实tombstone head')
@@ -357,7 +357,7 @@ test('结构化员工成果正式ingestTaskResult保存字符串对象ID和固�
  const f=await fixture();f.setPages([[{id:'A',value:'原始事实',updatedAt:T1}]]);assert.equal((await f.run()).status,'ok')
  const original=(await f.rows())[0]!,roleId=randomUUID(),type={...f.objectType,id:'order-result'}
  const mapping=readBusinessSourceMappingDefinition({...f.mapping,id:'structured-result',objectType:type.id,source:{kind:'role-result',roleId},mapping:[{path:'$.object.id',field:'id'},{path:'$.result.value',field:'value'}]})
- f.setObjectType(type);f.setMappings([mapping])
+ f.setObjectType(type);await f.setMappings([mapping])
  const reference={scope:f.scope,type:'order',id:original.object_id,version:original.object_version,snapshotHash:original.snapshot_hash}
  const execution={runId:randomUUID(),taskId:randomUUID(),sessionId:randomUUID(),roleId,createdAt:CAPTURED,reference}
  const input={scope:f.scope,mappingId:mapping.id,result:{value:'结构化成果'}}

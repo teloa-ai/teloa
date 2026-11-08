@@ -14,6 +14,7 @@ import type {BusinessDefinitionSourceReader} from './business-definition-source.
 import type {BusinessWarehouseService} from './business-warehouse.ts'
 import {BusinessRuntimeGateError,assertScheduledSync,scheduledSyncAllowed,invokeScheduledSync,lockBusinessRuntime,businessRuntimeStateInTransaction} from './business-runtime.ts'
 import {BusinessSyncRuleService} from './business-sync-rules.ts'
+import {initializeBusinessSyncBaselines,ensureBusinessSyncBaseline,assertBusinessSyncBaseline,businessSyncPreviousAuthority,businessSyncCursorBasis as cursorBasis,readBusinessSyncCursor as cursorOf,type BusinessSyncCursorState as CursorState} from './business-sync-baseline.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {assertBusinessRecordFieldValue} from './business-record-values.ts'
 import {markBusinessDataChanged} from './business-data.ts'
@@ -33,7 +34,6 @@ export type BusinessTaskResultExecution={runId:string;taskId:string;sessionId:st
 type MappedSnapshot=Omit<BusinessObjectSnapshot,'snapshotHash'|'version'>
 type Snapshot=Omit<BusinessObjectSnapshot,'snapshotHash'>
 type ResolvedMapping=BusinessTaskResultMapping
-type CursorState={cursor?:string;cursorBasis?:string;consecutiveFailures:number;backoffUntil?:string;lastOkAt?:string}
 type Outcome={fetched:number;upserted:number;tombstoned:number;nextCursor?:string}
 type Fetched={key:string;entries:Array<{item:unknown;capturedAt:string}>;cursor?:string;basis?:string;withCurrent?:BusinessSyncSourcePort['withCurrent']}
 
@@ -133,6 +133,7 @@ export async function initializeBusinessSync(pool:Pool):Promise<void>{
    primary key(owner_id,scope_id,mapping_id,run_id)
  )`)
  await pool.query('create index if not exists teloa_business_sync_runs_recent on teloa_business_sync_runs(owner_id,scope_id,mapping_id,started_at desc)')
+ await pool.query('alter table teloa_business_sync_runs add column if not exists baseline_generation bigint')
  await pool.query(`create table if not exists teloa_business_sync_cursors (
    owner_id text not null, scope_id text not null, mapping_id text not null, cursor text,
    consecutive_failures integer not null default 0 check(consecutive_failures>=0), backoff_until timestamptz, last_ok_at timestamptz, updated_at timestamptz not null,
@@ -153,6 +154,7 @@ export async function initializeBusinessSync(pool:Pool):Promise<void>{
   foreign key(owner_id,run_id,mapping_id) references teloa_business_task_result_receipts(owner_id,run_id,mapping_id),
   foreign key(owner_id,scope_id,object_type,object_id,object_version) references teloa_business_object_snapshots(owner_id,scope_id,object_type,object_id,object_version));`)
  await initializeBusinessMappingMigrations(pool)
+ await initializeBusinessSyncBaselines(pool)
 }
 
 function actorOf(actor:BusinessSyncActor):void{
@@ -317,12 +319,15 @@ export class BusinessSyncService{
     return run
    }
    await db.query('begin')
+   await lockBusinessConfiguration(db,owner,scope,'shared')
    const resolved=await this.resolveMapping(db,owner,scope,mappingId)
    if(resolved.mapping.source.kind==='role-result')throw invalidInput('AI 员工成果映射只由成果工具写入，不参与同步。')
    const runtime=trigger==='schedule'?await assertScheduledSync(db,owner,scope):undefined
    const rule=runtime===undefined?undefined:await this.rules.assertEnabled(db,owner,scope,mappingId)
    if(rule&&resolved.definitionHash!==rule.definitionHash)throw new BusinessRuntimeGateError('teloa/conflict','业务映射声明与启用规则不一致，本次执行已停止。')
    const state=await this.cursorState(db,owner,scope,mappingId)
+   const generation=await ensureBusinessSyncBaseline(db,owner,scope,resolved.mapping,this.identity.now())
+   const authority=state?.lastOkAt?state:await businessSyncPreviousAuthority(db,owner,scope,resolved.mapping)
    if(state?.backoffUntil!==undefined&&state.backoffUntil>startedAt){
     const run=await this.record(db,owner,scope,mappingId,{runId,trigger,startedAt,status:'throttled',outcome:{fetched:0,upserted:0,tombstoned:0},error:{code:'teloa/source-unavailable',reason:'数据源连续失败，退避至 '+state.backoffUntil+' 后再试。'}})
     await db.query('commit')
@@ -344,22 +349,24 @@ export class BusinessSyncService{
     const backoffUntil=new Date(Date.parse(finishedAt)+Math.min(backoffBaseMs*2**(failures-1),backoffMaxMs)).toISOString()
     await db.query(`insert into teloa_business_sync_cursors(owner_id,scope_id,mapping_id,cursor,consecutive_failures,backoff_until,last_ok_at,updated_at) values($1,$2,$3,null,$4,$5,null,$6)
       on conflict(owner_id,scope_id,mapping_id) do update set consecutive_failures=excluded.consecutive_failures,backoff_until=excluded.backoff_until,updated_at=excluded.updated_at`,[owner,scope,mappingId,failures,backoffUntil,finishedAt])
-    const run=await this.record(db,owner,scope,mappingId,{runId,trigger,startedAt,finishedAt,status:'failed',outcome:{fetched:0,upserted:0,tombstoned:0},error:failure})
+    const run=await this.record(db,owner,scope,mappingId,{runId,trigger,startedAt,finishedAt,status:'failed',outcome:{fetched:0,upserted:0,tombstoned:0},error:failure,generation})
     await db.query('commit')
     await this.settle(owner,scope,mappingId)
     return run
    }
    let fetched:Fetched
-   try{fetched=await this.fetchAll(scope,resolved,state,signal,runtime===undefined?undefined:invoke=>invokeScheduledSync(db,owner,scope,runtime.revision,invoke,error=>{broken=error},()=>this.rules.assertEnabled(db,owner,scope,mappingId,rule!.revision,rule!.definitionHash).then(()=>{})))}
+   try{fetched=await this.fetchAll(scope,resolved,state,signal,runtime===undefined?undefined:invoke=>invokeScheduledSync(db,owner,scope,runtime.revision,invoke,error=>{broken=error},()=>this.rules.assertEnabled(db,owner,scope,mappingId,rule!.revision,rule!.definitionHash).then(()=>{})),authority)}
    catch(error){
     if(signal?.aborted||error instanceof BusinessRuntimeGateError)throw error
     await db.query('begin')
     await this.assertCurrentMapping(db,owner,scope,mappingId,resolved)
+    await assertBusinessSyncBaseline(db,owner,scope,resolved.mapping,generation)
     return await fail(error)
    }
    const commitFetched=async(assertCurrent:()=>Promise<void>)=>{
     await db.query('begin')
     await this.assertCurrentMapping(db,owner,scope,mappingId,resolved)
+    await assertBusinessSyncBaseline(db,owner,scope,resolved.mapping,generation)
     if(runtime!==undefined){
      await lockBusinessRuntime(db,owner,scope,'shared')
      await assertScheduledSync(db,owner,scope,runtime.revision)
@@ -367,7 +374,7 @@ export class BusinessSyncService{
     }
     await db.query('savepoint teloa_business_sync')
     let outcome:Outcome
-    try{outcome=await this.apply(db,owner,scope,resolved,fetched.cursor,fetched,signal)}
+    try{outcome=await this.apply(db,owner,scope,resolved,fetched.cursor,fetched,generation,signal)}
     catch(error){
      if(signal?.aborted||error instanceof BusinessRuntimeGateError)throw error
      await db.query('rollback to savepoint teloa_business_sync')
@@ -376,7 +383,7 @@ export class BusinessSyncService{
     const finishedAt=this.identity.now()
     await db.query(`insert into teloa_business_sync_cursors(owner_id,scope_id,mapping_id,cursor,cursor_basis,consecutive_failures,backoff_until,last_ok_at,updated_at) values($1,$2,$3,$4,$6,0,null,$5,$5)
       on conflict(owner_id,scope_id,mapping_id) do update set cursor=excluded.cursor,cursor_basis=excluded.cursor_basis,consecutive_failures=0,backoff_until=null,last_ok_at=excluded.last_ok_at,updated_at=excluded.updated_at`,[owner,scope,mappingId,outcome.nextCursor??null,finishedAt,fetched.basis??null])
-    const run=await this.record(db,owner,scope,mappingId,{runId,trigger,startedAt,finishedAt,status:'ok',outcome})
+    const run=await this.record(db,owner,scope,mappingId,{runId,trigger,startedAt,finishedAt,status:'ok',outcome,generation})
     if(outcome.upserted+outcome.tombstoned>0)await this.events?.sync(db,owner,{kind:'business-sync',scope,mappingId},run.id)
     await assertCurrent()
     await db.query('commit')
@@ -494,7 +501,10 @@ export class BusinessSyncService{
   const checked=scopeOf(actor,scope),owner=actor.ownerId
   return this.readOnly(async db=>{
    const mappings=await this.scopeMappings(db,owner,checked)
-   const runs=(await db.query(`select distinct on (mapping_id) * from teloa_business_sync_runs where owner_id=$1 and scope_id=$2 order by mapping_id,started_at desc,run_id`,[owner,checked])).rows as Array<Record<string,unknown>>
+   // 旧基线的最后成功不能冒充新来源已经完成采集；历史仍由 runs 入口读取。
+   const runs=(await db.query(`with baselines as(select mapping_id,max(generation) generation from teloa_business_sync_baselines where owner_id=$1 and scope_id=$2 group by mapping_id)
+    select distinct on(r.mapping_id) r.* from teloa_business_sync_runs r left join baselines b on b.mapping_id=r.mapping_id
+    where r.owner_id=$1 and r.scope_id=$2 and r.baseline_generation is not distinct from b.generation order by r.mapping_id,r.started_at desc,r.run_id`,[owner,checked])).rows as Array<Record<string,unknown>>
    const cursors=new Map<string,CursorState>()
    for(const row of (await db.query('select * from teloa_business_sync_cursors where owner_id=$1 and scope_id=$2',[owner,checked])).rows as Array<Record<string,unknown>>)cursors.set(String(row.mapping_id),cursorOf(row))
    const rows=await this.warehouse.scopeRowCount(db,owner,checked)
@@ -615,13 +625,14 @@ export class BusinessSyncService{
   * 「不前进」= 回包游标已在本条分页链出现过（含刚带出的 pageToken）；业务数据端口的水位与续页共用端口的同一个 cursor 参数，
   * 所以端口来源的水位也算「出现过」，首页就回水位即判出。受管 MCP 工具的水位与续页是两个参数、两套取值，不混比。页数上限见 `maxPages`。
   */
- private async fetchAll(scope:string,resolved:ResolvedMapping,state:CursorState|undefined,signal?:AbortSignal,invoke?:(fetch:()=>Promise<BusinessSyncFetchPage>)=>Promise<BusinessSyncFetchPage>):Promise<Fetched>{
+ private async fetchAll(scope:string,resolved:ResolvedMapping,state:CursorState|undefined,signal?:AbortSignal,invoke?:((fetch:()=>Promise<BusinessSyncFetchPage>)=>Promise<BusinessSyncFetchPage>),authority:CursorState|undefined=state):Promise<Fetched>{
   const source=await this.resolve(resolved.mapping)
   const prefix=source.bindingKey===undefined?undefined:'binding/'+source.bindingKey+'/'
+  if(authority?.cursorBasis?.startsWith('binding/')&&prefix===undefined)throw new WorkError('teloa/source-conflict','来源缺少已固定的账号证据，未发起同步。')
   if(prefix!==undefined){
    if(!/^[a-f0-9]{64}$/.test(source.bindingKey!))throw unavailable('来源授权摘要不合法；未发起同步。')
-   if(state?.cursorBasis?.startsWith('binding/')&&!state.cursorBasis.startsWith(prefix))throw new WorkError('teloa/source-conflict','来源授权已变化；请以新映射绑定本人来源，原映射的记录与成果仍保留。')
-   if(state?.lastOkAt&&!state.cursorBasis?.startsWith('binding/'))throw new WorkError('teloa/source-conflict','旧映射缺少可核实的授权归属；请以新映射绑定本人来源，原记录与成果仍保留。')
+   if(authority?.cursorBasis?.startsWith('binding/')&&!authority.cursorBasis.startsWith(prefix))throw new WorkError('teloa/source-conflict','来源授权已变化；请以新映射绑定本人来源，原映射的记录与成果仍保留。')
+   if(authority?.lastOkAt&&!authority.cursorBasis?.startsWith('binding/'))throw new WorkError('teloa/source-conflict','旧映射缺少可核实的授权归属；请以新映射绑定本人来源，原记录与成果仍保留。')
   }
   const mappingBasis=cursorBasis(resolved.mapping),basis=prefix===undefined?mappingBasis:prefix+(mappingBasis??'full')
   const cursor=mappingBasis!==undefined&&state?.cursorBasis===basis?state?.cursor:undefined
@@ -644,9 +655,9 @@ export class BusinessSyncService{
  }
 
  /** 写入（在调用方事务内）：全量 + compare 才对比缺席；增量映射按本批条目推进水位。 */
- private async apply(db:PoolClient,owner:string,scope:string,resolved:ResolvedMapping,cursor:string|undefined,fetched:Fetched,signal?:AbortSignal):Promise<Outcome>{
+ private async apply(db:PoolClient,owner:string,scope:string,resolved:ResolvedMapping,cursor:string|undefined,fetched:Fetched,generation:number,signal?:AbortSignal):Promise<Outcome>{
   const {key,entries}=fetched
-  const outcome=await this.write(db,owner,scope,resolved,key,entries,cursor===undefined&&resolved.mapping.deletionSemantics==='compare',signal,false,fetched.basis)
+  const outcome=await this.write(db,owner,scope,resolved,key,entries,cursor===undefined&&resolved.mapping.deletionSemantics==='compare',signal,false,fetched.basis,generation)
   const incremental=resolved.mapping.incrementalCursor
   if(!incremental)return outcome
   let mark=cursor
@@ -687,7 +698,7 @@ export class BusinessSyncService{
   * 端口是版本权威，(对象,版本) 已在且摘要相同跳过、摘要不同 source-conflict、不在则直接插入端口版本；
   * 对象一旦有过 tombstone 即与端口版本号脱钩，此后按内容去重、max+1 写入。
   */
- private async write(db:PoolClient,owner:string,scope:string,resolved:ResolvedMapping,sourceId:string,entries:Array<{item:unknown;capturedAt:string}>,compare:boolean,signal?:AbortSignal,fixedObjectResult=false,timestampBasis?:string):Promise<Omit<Outcome,'nextCursor'>>{
+ private async write(db:PoolClient,owner:string,scope:string,resolved:ResolvedMapping,sourceId:string,entries:Array<{item:unknown;capturedAt:string}>,compare:boolean,signal?:AbortSignal,fixedObjectResult=false,timestampBasis?:string,generation?:number):Promise<Omit<Outcome,'nextCursor'>>{
   const {mapping,objectType}=resolved,raw=mapping.mapping.length===0,type=objectType.id,sourceKey=sourceIdentity(fixedObjectResult?{...mapping,source:{kind:'role-result'}}:mapping,sourceId)
   const ordered=!raw&&mapping.source.kind!=='role-result'&&mapping.incrementalCursor?.kind==='timestamp'&&timestampBasis!==undefined
   const proof=ordered?await mappingReplacementProof(db,this.pool,owner,scope,mapping,objectType):undefined
@@ -800,8 +811,10 @@ export class BusinessSyncService{
    // 只对比本映射已固定身份的当前版本；旧记录归属未可证时留存，不据缺席推断删除。
    const present=new Set((await db.query(`select c.object_id from ${currentVersionOf()} as c join teloa_business_sync_object_ids m
      on m.owner_id=$1 and m.scope_id=$2 and m.object_type=$3 and m.object_id=c.object_id
-     where c.snapshot->>'deletedAt' is null and m.source_key=$4 and m.source_id=$5 and c.source_id=$5 order by c.object_id`,[owner,scope,type,sourceKey,sourceId])).rows.map(row=>String(row.object_id)))
-   for(const plan of migrations){if(plan.duplicate)present.delete(plan.duplicate.tracking.object_id);present.add(plan.canonicalId)}
+     where c.snapshot->>'deletedAt' is null and m.source_key=$4 and m.source_id=$5 and c.source_id=$5
+      and exists(select 1 from teloa_business_sync_baseline_objects b where b.owner_id=$1 and b.scope_id=$2 and b.mapping_id=$6 and b.generation=$7 and b.object_type=$3 and b.object_id=c.object_id)
+     order by c.object_id`,[owner,scope,type,sourceKey,sourceId,mapping.id,generation??null])).rows.map(row=>String(row.object_id)))
+   for(const plan of migrations)if(plan.duplicate)present.delete(plan.duplicate.tracking.object_id)
    const absent=[...present].filter(id=>!candidates.has(id)),heads=new Map<string,{version:number;hash:string}>()
    if(absent.length){
     // 普通 compare 的拟归档 head 也在 quota 前锁住；不与成果入口的 source-share→quota 顺序倒置。
@@ -855,15 +868,18 @@ export class BusinessSyncService{
    }
    if(heads.length!==cursorUpdates.size)throw corrupt('来源对象的当前快照不存在。')
   }
+  // 实际收到的相同内容也登记为本轮已观察；仅登记成员不生成快照或工作事件。
+  if(generation!==undefined&&ids.length)await db.query(`insert into teloa_business_sync_baseline_objects(owner_id,scope_id,mapping_id,generation,object_type,object_id)
+   select $1,$2,$3,$4,$5,unnest($6::text[]) on conflict do nothing`,[owner,scope,mapping.id,generation,type,ids])
   if(inserts.length||tombstoned||migrationUpserted||migrationTombstoned)await markBusinessDataChanged(db,owner,scope)
   return {fetched:entries.length,upserted:inserts.length+migrationUpserted,tombstoned:tombstoned+migrationTombstoned}
  }
 
- private async record(db:PoolClient,owner:string,scope:string,mappingId:string,run:{runId:string;trigger:BusinessSyncTrigger;startedAt:string;finishedAt?:string;status:BusinessSyncRun['status'];outcome:Omit<Outcome,'nextCursor'>&{nextCursor?:string};error?:{code:WorkErrorCode;reason:string}}):Promise<BusinessSyncRun>{
+ private async record(db:PoolClient,owner:string,scope:string,mappingId:string,run:{runId:string;trigger:BusinessSyncTrigger;startedAt:string;finishedAt?:string;status:BusinessSyncRun['status'];outcome:Omit<Outcome,'nextCursor'>&{nextCursor?:string};error?:{code:WorkErrorCode;reason:string};generation?:number}):Promise<BusinessSyncRun>{
   const finishedAt=run.finishedAt??this.identity.now(),durationMs=Math.max(0,Date.parse(finishedAt)-Date.parse(run.startedAt))
-  const row=(await db.query(`insert into teloa_business_sync_runs(owner_id,scope_id,mapping_id,run_id,trigger,started_at,finished_at,status,fetched,upserted,tombstoned,duration_ms,error_code,error_reason,next_cursor,throttled)
-    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning *`,
-   [owner,scope,mappingId,run.runId,run.trigger,run.startedAt,finishedAt,run.status,run.outcome.fetched,run.outcome.upserted,run.outcome.tombstoned,durationMs,run.error?.code??null,run.error?.reason??null,run.outcome.nextCursor??null,run.status==='throttled'])).rows[0] as Record<string,unknown>
+   const row=(await db.query(`insert into teloa_business_sync_runs(owner_id,scope_id,mapping_id,run_id,trigger,started_at,finished_at,status,fetched,upserted,tombstoned,duration_ms,error_code,error_reason,next_cursor,throttled,baseline_generation)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,coalesce($17,(select max(generation) from teloa_business_sync_baselines where owner_id=$1 and scope_id=$2 and mapping_id=$3))) returning *`,
+   [owner,scope,mappingId,run.runId,run.trigger,run.startedAt,finishedAt,run.status,run.outcome.fetched,run.outcome.upserted,run.outcome.tombstoned,durationMs,run.error?.code??null,run.error?.reason??null,run.outcome.nextCursor??null,run.status==='throttled',run.generation??null])).rows[0] as Record<string,unknown>
   return runOf(row,scope)
  }
 }
@@ -885,22 +901,6 @@ function storedSnapshot(row:Record<string,unknown>,scope:string,type:string):Sna
  try{stored=readBusinessObjectSnapshot(row.snapshot,scope)}catch{throw corrupt('固定业务对象快照格式不正确。')}
  if(stored.type!==type||stored.id!==row.object_id||stored.version!==Number(row.object_version)||businessObjectSnapshotHash(stored)!==row.snapshot_hash)throw corrupt('固定业务对象快照与摘要不一致。')
  return stored
-}
-
-/**
- * 水位口径：映射声明了 incrementalCursor 才有水位，口径 = 来源（含工具、参数、分页）与 incrementalCursor 的摘要。
- * 映射改版只改标题、版本等不影响取数的字段时口径不变、水位沿用；改了来源或游标声明（含去掉 incrementalCursor）即口径不同，
- * 旧水位按旧口径算出，不再带出——否则会被当成新口径下的参数（如同名续页参数）发给来源，拉到半截或每次都失败。
- * 选口径摘要而不是映射版本号：版本号每次改版都变，按它隔离会让无关改版也丢水位、整量重拉。
- */
-function cursorBasis(mapping:BusinessSourceMappingDefinition):string|undefined{
- return mapping.incrementalCursor?createHash('sha256').update(JSON.stringify([mapping.source,mapping.incrementalCursor])).digest('hex').slice(0,32):undefined
-}
-function cursorOf(row:Record<string,unknown>):CursorState{
- const failures=Number(row.consecutive_failures)
- if(!Number.isSafeInteger(failures)||failures<0||(row.cursor!==null&&typeof row.cursor!=='string')||(row.cursor_basis!==null&&row.cursor_basis!==undefined&&typeof row.cursor_basis!=='string'))throw corrupt('同步游标记录损坏，已停止读取。')
- const backoffUntil=iso(row.backoff_until),lastOkAt=iso(row.last_ok_at)
- return {...(typeof row.cursor==='string'?{cursor:row.cursor}:{}),...(typeof row.cursor_basis==='string'?{cursorBasis:row.cursor_basis}:{}),consecutiveFailures:failures,...(backoffUntil===undefined?{}:{backoffUntil}),...(lastOkAt===undefined?{}:{lastOkAt})}
 }
 
 /** 库里读出的同步记录过契约读取器；读取器的回包码在这里一律改成 storage-corrupt（坏的是存储，不是宿主）。 */

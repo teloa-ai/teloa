@@ -59,6 +59,7 @@ function Panel({flow,renderPage,onOpenSaved,openConnections,onContinueEditing}:B
   {!!error&&!pendingSave&&<p className={css.error} role="alert">{t(errorKey)}</p>}
   {draft?.status==='draft'&&state.generationMode&&<details className={css.generationMode}><summary>{t('business.builder.advanced')}</summary><label>{t('business.builder.generationMode')} <select value={state.generationMode} disabled={locked} onChange={event=>void act(()=>flow.setGenerationMode(event.target.value as 'preview'|'assisted'))}><option value="preview">{t('business.builder.previewOnly')}</option><option value="assisted">{t('business.builder.assisted')}</option></select></label></details>}
   {preview?.impact&&<BusinessTemplateUpgradeImpact impact={preview.impact}/>}
+  {preview?.synchronization&&<BusinessSyncBaselineImpact key={preview.synchronization.hash} plan={preview.synchronization}/>}
   {(pendingSave||state.phase==='unknown'&&!state.setupUnknown)&&<div className={css.notice} role="status"><p>{t('business.builder.unknown')}</p><button type="button" disabled={inFlight||!!journalError} onClick={()=>void act(()=>flow.recoverSave())}>{t('business.builder.check')}</button></div>}
   <BusinessSetupPlanPanel flow={flow} {...(openConnections?{openConnections}:{})} {...(onContinueEditing?{onContinueEditing}:{})}/>
   {canRecoverCreation&&!pendingSave&&<div className={css.notice}><p>{t('business.builder.creationPending')}</p><button type="button" disabled={inFlight||!!journalError} onClick={()=>void act(()=>flow.recoverCreation(pendingCreation?undefined:state.binding?.requestId))}>{t('business.builder.restore')}</button></div>}
@@ -69,3 +70,4 @@ function Panel({flow,renderPage,onOpenSaved,openConnections,onContinueEditing}:B
  </section>
 }
 import {BusinessTemplateUpgradeImpact} from './BusinessTemplateUpgradeImpact.js'
+import {BusinessSyncBaselineImpact} from './BusinessSyncBaselineImpact.js'

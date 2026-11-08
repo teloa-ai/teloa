@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import {businessSyncPreviousAuthority} from './business-sync-baseline.ts'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,businessObjectTypeV2LegacyShape,type BusinessSourceMappingDefinition,type BusinessObjectTypeDefinition,type BusinessObjectTypeDefinitionV2} from '@teloa/contract'
@@ -104,6 +105,7 @@ export async function prepareMappingObjectMigration(input:MappingMigrationInput)
  let selected=original,copy:Head|undefined,duplicate:PreparedMappingObjectMigration['duplicate'],baseline:ReturnType<typeof trustedObjectTimestamp>
  const predecessor=proof.previous.find(row=>businessSyncSourceIdentity(row.mapping,sourceId)===canonical.source_key)!
  const oldBasis=(await db.query('select cursor_basis from teloa_business_sync_cursors where owner_id=$1 and scope_id=$2 and mapping_id=$3',[owner,scope,predecessor.mapping.id])).rows[0]?.cursor_basis
+  ??(await businessSyncPreviousAuthority(db,owner,scope,predecessor.mapping))?.cursorBasis
  if(oldBasis===timestampBasis)baseline=trustedObjectTimestamp(canonical,objectCursorBasis(canonical.source_key,timestampBasis,original))
  if(tracking){
   if(tracking.source_id!==sourceId)throw conflict()

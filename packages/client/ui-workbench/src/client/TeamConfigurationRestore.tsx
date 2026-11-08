@@ -4,6 +4,7 @@ import type {TeamConfigurationRestoreApi} from './team-configuration-restore-api
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import {BusinessTemplateUpgradeImpact} from './BusinessTemplateUpgradeImpact.js'
+import {BusinessSyncBaselineImpact} from './BusinessSyncBaselineImpact.js'
 import css from './TeamConfigurationHistory.module.css'
 
 export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfigurationRestoreApi;comparison:TeamConfigurationComparison;changed:()=>void}){
@@ -56,6 +57,7 @@ function BusinessRestoration({value}:{value:NonNullable<TeamConfigurationRestore
   <h5>{t('teamConfiguration.restore.business')}</h5>
   <p>{t('teamConfiguration.restore.businessVersions',{current:value.currentVersion,target:value.targetVersion})}</p>
   <BusinessTemplateUpgradeImpact impact={value.impact} pageSize={20}/>
+  {value.synchronization&&<BusinessSyncBaselineImpact key={value.synchronization.hash} plan={value.synchronization}/>}
   <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.businessChanges')}</summary>
    {open&&<>
     {value.changes.truncated&&<p>{t('teamConfiguration.restore.changesTruncated')}</p>}

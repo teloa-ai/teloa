@@ -141,7 +141,7 @@ test('v2 普通字段映射经正式预览采用后由同一 Reader 与调度读
  assert.equal((await sync.rules.get(a,{scope:result.scope,mappingId:mapping.id})).enabled,false)
  assert.deepEqual(await sync.due(a.ownerId,identity.now()),[])
  await s.runtime.setSync(a,{scope:result.scope,enabled:true,expectedRevision:1,requestId:randomUUID()})
- await sync.rules.set(a,{scope:result.scope,mappingId:mapping.id,enabled:true,expectedRevision:0,requestId:randomUUID()})
+ await sync.rules.set(a,{scope:result.scope,mappingId:mapping.id,enabled:true,expectedRevision:(await sync.rules.get(a,{scope:result.scope,mappingId:mapping.id})).revision,requestId:randomUUID()})
  assert.deepEqual(await sync.due(a.ownerId,identity.now()),[{scope:result.scope,mappingId:mapping.id}])
  assert.equal((await sync.run(a,{scope:result.scope,mappingId:mapping.id,trigger:'schedule'})).status,'ok')
  assert.equal(calls,1)

@@ -23,6 +23,7 @@ export type BusinessLocalTemplatePort=(db:PoolClient,ownerId:string,scope:string
 /** 本地声明的摘要域：草案、本地版本与读取器合成身份三处共用这一个字面量，不各写一遍。 */
 export {businessLocalDefinitionSchema,businessLocalDefinitionHash} from './business-definition-write.ts'
 import {businessLocalDefinitionHash,versionOf,prepareBusinessDefinition,insertBusinessDefinitionVersion} from './business-definition-write.ts'
+import {initializeBusinessSyncBaselines,businessSyncMappings,prepareBusinessSyncBaselines,applyBusinessSyncBaselines} from './business-sync-baseline.ts'
 import {BusinessConfigurationStore} from './business-configuration-store.ts'
 
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
@@ -163,6 +164,7 @@ const kindTables=['teloa_business_definition_drafts','teloa_business_local_defin
 const kindCheckDefinition='CHECK ((kind = ANY (ARRAY['+businessDefinitionKinds.map(kind=>"'"+kind+"'::text").join(', ')+'])))'
 
 export async function initializeBusinessDefinitions(pool:Pool):Promise<void>{
+ await initializeBusinessSyncBaselines(pool)
  // 草案：会话侧唯一的写落点。status 与 applied_version 的联动写成 check，免得"某条路径忘了填"变成一条能生效的半成品。
  await pool.query(`create table if not exists teloa_business_definition_drafts (
    owner_id text not null, id uuid not null, request_id uuid not null,
@@ -341,8 +343,10 @@ export class BusinessLocalDefinitionService{
     await this.assertSingleCompare(db,actor.ownerId,draft.scope,draft.localId,definition as {objectType:string;deletionSemantics:string})
    }
    const now=this.identity.now()
+   const synchronization=draft.kind==='source-mapping'?await prepareBusinessSyncBaselines(db,actor.ownerId,draft.scope,await this.syncMapping(db,actor.ownerId,draft.scope,draft.localId),businessSyncMappings([{kind:draft.kind,definition}]),true):undefined
    const {version}=await insertBusinessDefinitionVersion(db,{ownerId:actor.ownerId,scope:draft.scope,kind:draft.kind,definition,draftId:draft.id,now})
    await this.point(db,actor.ownerId,draft.scope,draft.kind,draft.localId,version,head,now)
+   if(synchronization)await applyBusinessSyncBaselines(db,actor.ownerId,draft.scope,synchronization,now)
    // 页内新建的状态只由 `page-create-drafts/settle` 落定；本服务只写既有的本地声明版本与当前指针。
    if(stored)await db.query(`update teloa_business_definition_drafts set status='applied',applied_version=$3,updated_at=$4 where owner_id=$1 and id=$2`,[actor.ownerId,draft.id,version,now])
    return this.entry(db,actor.ownerId,draft.scope,draft.kind,draft.localId)
@@ -378,7 +382,16 @@ export class BusinessLocalDefinitionService{
     try{parsed=JSON.parse(String(body))}catch{throw corrupt('本地业务定义版本正文不是有效 JSON，已停止回退。')}
     await this.assertSingleCompare(db,actor.ownerId,scope,localId,parsed)
    }
-   await this.point(db,actor.ownerId,scope,kind,localId,target.kind==='template'?null:target.version,head,this.identity.now())
+   const now=this.identity.now()
+   let synchronization
+   if(kind==='source-mapping'){
+    const before=await this.syncMapping(db,actor.ownerId,scope,localId)
+    const fixed=target.kind==='local-version'?(await db.query('select * from teloa_business_local_definitions where owner_id=$1 and scope_id=$2 and kind=$3 and local_id=$4 and version=$5',[actor.ownerId,scope,kind,localId,target.version])).rows[0]:undefined
+    const after=fixed?businessSyncMappings([{kind,definition:JSON.parse(versionOf(scope,fixed).body)}]):[]
+    synchronization=await prepareBusinessSyncBaselines(db,actor.ownerId,scope,before,after,true)
+   }
+   await this.point(db,actor.ownerId,scope,kind,localId,target.kind==='template'?null:target.version,head,now)
+   if(synchronization)await applyBusinessSyncBaselines(db,actor.ownerId,scope,synchronization,now)
    const entry=await this.entry(db,actor.ownerId,scope,kind,localId)
    await db.query('commit')
    return entry
@@ -438,6 +451,12 @@ export class BusinessLocalDefinitionService{
   if(!row)return undefined
   if(!Number.isSafeInteger(Number(row.revision))||Number(row.revision)<1||(row.version!==null&&(!Number.isSafeInteger(Number(row.version))||Number(row.version)<1)))throw corrupt('本地业务定义当前指针损坏，已停止读取。')
   return {version:row.version===null?null:Number(row.version),revision:Number(row.revision)}
+ }
+
+ private async syncMapping(db:PoolClient,owner:string,scope:string,id:string){
+  const row=(await db.query(`select v.* from teloa_business_local_definition_heads h left join teloa_business_local_definitions v using(owner_id,scope_id,kind,local_id,version)
+   where h.owner_id=$1 and h.scope_id=$2 and h.kind='source-mapping' and h.local_id=$3 and h.version is not null`,[owner,scope,id])).rows[0]
+  return row?businessSyncMappings([{kind:'source-mapping',definition:JSON.parse(versionOf(scope,row).body)}]):[]
  }
 
  /** 当前指针只有这一处能改：`version` 为空即回到模板版本，`revision` 只为让并发两次改指针里必有一次落 version-conflict。 */

@@ -9,7 +9,7 @@ import {loadPlaywright,launchOptions} from './fixtures/load-playwright.mjs'
 let browser:any,script:string,styles:string
 function data(scope:string,business=false){
  const f=business?restoreBusinessFixture(scope):restoreFixture(scope,true)
- if(business){f.preview.businessConfiguration!.changes.rows=Array.from({length:41},(_,i)=>({path:'$.pages['+i+'].title',before:'新版记录页'+i,after:'原记录页'+i}));const {previewHash:_,...body}=f.preview;f.preview.previewHash=restoreHash(body);f.request.previewHash=f.preview.previewHash}
+ if(business){f.preview.businessConfiguration!.synchronization={hash:'a'.repeat(64),changes:Array.from({length:32},(_,i)=>({mappingId:'source-'+i,action:'restart',generation:2,nextGeneration:3,observedRecords:100+i,hasCursor:true,automatic:'pause',ruleRevision:5}))};f.preview.businessConfiguration!.changes.rows=Array.from({length:41},(_,i)=>({path:'$.pages['+i+'].title',before:'新版记录页'+i,after:'原记录页'+i}));const {previewHash:_,...body}=f.preview;f.preview.previewHash=restoreHash(body);f.request.previewHash=f.preview.previewHash}
  const {previewHash:_,...blockedBody}=f.preview,blocked=business?{...blockedBody,businessConfiguration:{...f.preview.businessConfiguration!,impact:{blocked:true,affectedRecords:1,fields:Array.from({length:41},(_,i)=>({objectType:'ticket',field:'state'+i,reason:'changed-rule',affectedRecords:1})),newSourceRequirements:[]}},blockers:[{layer:'business-configuration',key:'business-configuration:configuration',code:'business-data-incompatible'}]}:{...blockedBody,employees:[],blockers:[{layer:'employee-definitions',key:'employee-definitions:'+f.roleId,code:'employee-work-outstanding'}]},changed={...f.comparison,matchesCurrentRevision:false},staleBody={...blockedBody,comparison:{...changed,comparisonHash:restoreHash((({comparisonHash:_,...b})=>b)(changed))}}
  return {...f,receipt:f.receipt(f.request),summaries:[f.current,f.target].map(teamConfigurationSummary),blocked:{...blocked,previewHash:restoreHash(blocked)},stale:{...staleBody,previewHash:restoreHash(staleBody)}}
 }
@@ -56,4 +56,12 @@ test('业务定义恢复展示真实字段差异和记录影响，按需展开�
  await region.getByRole('checkbox').check();await region.getByRole('button',{name:'确认恢复配置',exact:true}).click();await region.getByText(/保存为修订 3/).waitFor()
  await page.evaluate(()=>{const f=(window as any).restoreFixture;f.blocked=true;f.rebuild()});await select();await region.getByRole('button',{name:'核对恢复条件',exact:true}).click();await region.getByText(/历史配置与现有记录不兼容/).waitFor()
  const impact=region.getByRole('region',{name:'配置对记录的影响',exact:true});assert.equal(await impact.getByRole('listitem').count(),20);await impact.getByRole('button',{name:'查看更多记录影响',exact:true}).click();assert.equal(await impact.getByRole('listitem').count(),40);assert.equal(await region.getByRole('checkbox').count(),0);assert.equal(await region.getByRole('button',{name:'确认恢复配置',exact:true}).count(),0);assert.deepEqual(errors,[])
+})
+test('来源恢复预览说明旧记录与暂停状态，32 条采集变化按需显示，展开不重读并适配窄屏',async t=>{
+ const {page,region,select,errors}=await open(t);await page.evaluate(()=>{const f=(window as any).restoreFixture;f.business=true;f.rebuild();f.dark()});await select();await region.getByRole('button',{name:'核对恢复条件',exact:true}).click()
+ const sources=region.getByRole('region',{name:'数据采集变化',exact:true});await sources.getByText(/新来源没有返回的旧记录不会因此归档/).waitFor();assert.equal(await sources.getByRole('listitem').count(),0)
+ const calls=await page.evaluate(()=>(window as any).restoreFixture.calls.length);await sources.locator('summary').click();await sources.getByRole('listitem').first().waitFor();assert.equal(await sources.getByRole('listitem').count(),20);await sources.getByRole('button',{name:'查看更多采集变化',exact:true}).click();await sources.getByRole('listitem').nth(31).waitFor();assert.equal(await sources.getByRole('listitem').count(),32)
+ assert.equal(await page.evaluate(()=>(window as any).restoreFixture.calls.length),calls);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true)
+ if(process.env.TELOA_SYNC_BASELINE_SCREENSHOT){await sources.evaluate((element:HTMLElement)=>element.scrollIntoView({block:'start'}));await page.screenshot({path:process.env.TELOA_SYNC_BASELINE_SCREENSHOT,fullPage:false})}
+ assert.equal(await region.getByRole('button',{name:'确认恢复配置',exact:true}).isDisabled(),true);assert.deepEqual(errors,[])
 })

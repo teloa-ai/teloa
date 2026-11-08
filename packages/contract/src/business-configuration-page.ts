@@ -37,7 +37,7 @@ export type BusinessConfigurationCurrentResponse={scope:string;version:number;ma
 export type BusinessConfigurationDraftResponseVersioned=Omit<BusinessConfigurationDraftResponse,'candidate'>&{candidate:BusinessConfigurationCandidate|BusinessConfigurationCandidateV2}
 export type BusinessConfigurationCurrentResponseVersioned=Omit<BusinessConfigurationCurrentResponse,'manifest'>&{manifest:BusinessConfigurationManifest|BusinessConfigurationManifestV2}
 export type BusinessConfigurationApplyResult={scope:string;version:number;configurationHash:string;requestId:string}
-export type BusinessConfigurationPreviewResponse={draftId:string;revision:number;candidateHash:string;baseVersion:number;dependencyHash:string;receipt:string;changes:{rows:BusinessDefinitionDiffRow[];truncated:boolean};issues:[];impact?:BusinessTemplateUpgradeImpact}
+export type BusinessConfigurationPreviewResponse={draftId:string;revision:number;candidateHash:string;baseVersion:number;dependencyHash:string;receipt:string;changes:{rows:BusinessDefinitionDiffRow[];truncated:boolean};issues:[];impact?:BusinessTemplateUpgradeImpact;synchronization?:BusinessSyncBaselinePlan}
 const bad=()=>new WorkError('teloa/invalid-host-response','业务配置回包格式或身份不一致。')
 const invalid=()=>new WorkError('teloa/invalid-input','业务配置请求格式不正确。')
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
@@ -157,10 +157,11 @@ export function readBusinessConfigurationApplyResult(value:unknown):BusinessConf
  return r as BusinessConfigurationApplyResult
 }
 export function readBusinessConfigurationPreviewResponse(value:unknown):BusinessConfigurationPreviewResponse{
- const r=exact(value,['draftId','revision','candidateHash','baseVersion','dependencyHash','receipt','changes','issues'],['impact'])
+ const r=exact(value,['draftId','revision','candidateHash','baseVersion','dependencyHash','receipt','changes','issues'],['impact','synchronization'])
  if(!uuid(r.draftId)||!positive(r.revision)||!natural(r.baseVersion)||!hash(r.candidateHash)||!hash(r.dependencyHash)||!hash(r.receipt)||!Array.isArray(r.issues)||r.issues.length)throw bad()
  readBusinessConfigurationChanges(r.changes)
  if(r.impact!==undefined)readBusinessTemplateUpgradeImpact(r.impact)
+ if(r.synchronization!==undefined)readBusinessSyncBaselinePlan(r.synchronization)
  return r as BusinessConfigurationPreviewResponse
 }
 export function readBusinessConfigurationChanges(value:unknown):BusinessConfigurationPreviewResponse['changes']{
@@ -209,6 +210,7 @@ export function readBusinessBuilderRequest(endpoint:string,input:unknown):Record
  return r
 }
 import {readBusinessTemplateUpgradeImpact,type BusinessTemplateUpgradeImpact} from './business-template-upgrade-impact.ts'
+import {readBusinessSyncBaselinePlan,type BusinessSyncBaselinePlan} from './business-sync-baseline.ts'
 
 /** 仅明确拒绝固定预览凭证时允许释放旧保存意图；未知网络结果不能据此重发。 */
 export function businessConfigurationPreviewReceiptRejected(error:unknown):boolean{

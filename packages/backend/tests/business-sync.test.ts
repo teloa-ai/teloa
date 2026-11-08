@@ -16,6 +16,7 @@ import {BusinessRuntimeService,initializeBusinessRuntime,lockBusinessRuntime} fr
 import {initializeBusinessSyncRules} from '../src/work/business-sync-rules.ts'
 import {initializeBusinessSpaces,BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {BusinessSyncService,initializeBusinessSync,mapSourceItem,type BusinessSyncActor} from '../src/work/business-sync.ts'
+import {prepareBusinessSyncBaselines,applyBusinessSyncBaselines} from '../src/work/business-sync-baseline.ts'
 import {businessDataPortSyncSource,type BusinessSyncFetchInput,type BusinessSyncFetchPage,type BusinessSyncSourcePort} from '../src/work/business-sync-sources.ts'
 import {BusinessViewV2Computer} from '../src/work/business-view-compute-v2.ts'
 import {fixedBusinessTaskResultMapping,objectResultTool} from '../../harness-dsh/src/business-task-result-context.ts'
@@ -440,22 +441,24 @@ test('业务数据端口来源：续页行为与一期相同——端口只收�
 
 test('映射改版：只有来源与 incrementalCursor 都没变才沿用上次水位；去掉或改了 incrementalCursor 即不带水位从头拉，成功后按新声明记水位',async()=>{
  const source=new ScriptSource(),mappings=[mappingOf()],h=harness(mappings,{'soc-sync':source})
+ await withLegacySecurityScopes(pool,h.owner,new BusinessSpaceService(pool,{id:randomUUID,now:()=>h.clock.now}).ensurePersonal(h.owner))
+ const adopt=async(next:BusinessSourceMappingDefinition)=>{const db=await pool.connect();try{await db.query('begin');const plan=await prepareBusinessSyncBaselines(db,h.owner,'SOC',mappings,[next],true);await applyBusinessSyncBaselines(db,h.owner,'SOC',plan,h.clock.now);await db.query('commit');mappings[0]=next}catch(error){await db.query('rollback');throw error}finally{db.release()}}
  source.pages=[[item('v1','2026-09-25T10:00:00.000Z')]]
  await h.run('soc-sync')
  assert.equal((await h.cursor('soc-sync'))!.cursor,'2026-09-25T10:00:00.000Z')
  // 只改标题与版本：水位照旧沿用。
- mappings[0]=mappingOf({version:'1.0.1',title:'告警同步（改名）'})
+ await adopt(mappingOf({version:'1.0.1',title:'告警同步（改名）'}))
  await h.run('soc-sync')
  assert.equal(source.cursors.at(-1),'2026-09-25T10:00:00.000Z')
  // 改了增量游标的种类：旧水位按旧口径算出，不再沿用。
- mappings[0]=mappingOf({version:'1.1.0',incrementalCursor:{path:'$.updated_at',kind:'sequence'}})
+ await adopt(mappingOf({version:'1.1.0',incrementalCursor:{path:'$.updated_at',kind:'sequence'}}))
  const changed=await h.run('soc-sync')
  assert.equal(changed.status,'ok')
  assert.equal(source.cursors.at(-1),undefined,'改了 incrementalCursor 的首页不带旧水位')
  // 去掉增量游标（全量 + compare）：旧水位一概不带，失败了下次也不会再带。
  const full={...mappingOf({version:'2.0.0'}),deletionSemantics:'compare'} as Record<string,unknown>
  delete full.incrementalCursor;delete full.deletedAtPath
- mappings[0]=readBusinessSourceMappingDefinition(full)
+ await adopt(readBusinessSourceMappingDefinition(full))
  await pool.query('update teloa_business_sync_cursors set cursor=$2 where owner_id=$1',[h.owner,'stale-watermark'])
  source.fail=true
  assert.equal((await h.run('soc-sync')).status,'failed')

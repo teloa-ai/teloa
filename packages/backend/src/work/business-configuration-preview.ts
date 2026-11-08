@@ -8,8 +8,10 @@ import {inspectBusinessConfigurationRecordImpact} from './business-configuration
 import {businessDataRevision} from './business-data.ts'
 import type {BusinessTemplateUpgradeImpact} from '@teloa/contract'
 import {assertBusinessConfigurationUniqueRecords} from './business-record-constraints.ts'
+import {businessSyncMappings,prepareBusinessSyncBaselines} from './business-sync-baseline.ts'
+import type {BusinessSyncBaselinePlan} from '@teloa/contract'
 
-export type BusinessConfigurationPreview={draftId:string;revision:number;candidateHash:string;baseVersion:number;dependencyHash:string;receipt:string;changes:{rows:BusinessDefinitionDiffRow[];truncated:boolean};issues:[];impact:BusinessTemplateUpgradeImpact}
+export type BusinessConfigurationPreview={draftId:string;revision:number;candidateHash:string;baseVersion:number;dependencyHash:string;receipt:string;changes:{rows:BusinessDefinitionDiffRow[];truncated:boolean};issues:[];impact:BusinessTemplateUpgradeImpact;synchronization?:BusinessSyncBaselinePlan}
 export function businessConfigurationChanges(before:unknown,after:unknown):BusinessConfigurationPreview['changes']{
  const left=businessDefinitionPaths(before),right=businessDefinitionPaths(after),rows:BusinessDefinitionDiffRow[]=[]
  let truncated=false
@@ -47,8 +49,9 @@ export class BusinessConfigurationPreviewService{
    await assertBusinessConfigurationUniqueRecords(db,actor.ownerId,draft.candidate)
    const before=current?{...current.manifest,definitions:current.leaves.map(leaf=>({kind:leaf.kind,definition:JSON.parse(leaf.body)}))}:undefined
    const impact=await inspectBusinessConfigurationRecordImpact(db,actor.ownerId,draft.candidate,current)
-   const dependencyHash=businessConfigurationDependencyHash(current,await businessDataRevision(db,actor.ownerId,draft.scope))
-   const result:BusinessConfigurationPreview={draftId:draft.id,revision:draft.revision,candidateHash:draft.hash,baseVersion:draft.baseVersion,dependencyHash,receipt:issueBusinessConfigurationPreviewReceipt({ownerId:actor.ownerId,scope:draft.scope,draftId:draft.id,revision:draft.revision,candidateHash:draft.hash,baseVersion:draft.baseVersion,dependencyHash}),changes:businessConfigurationChanges(before,draft.candidate),issues:[],impact}
+   const sync=await prepareBusinessSyncBaselines(db,actor.ownerId,draft.scope,businessSyncMappings(before?.definitions??[]),businessSyncMappings(draft.candidate.definitions)),synchronization=sync.preview.changes.length?sync.preview:undefined
+   const dependencyHash=businessConfigurationDependencyHash(current,await businessDataRevision(db,actor.ownerId,draft.scope),synchronization?.hash)
+   const result:BusinessConfigurationPreview={draftId:draft.id,revision:draft.revision,candidateHash:draft.hash,baseVersion:draft.baseVersion,dependencyHash,receipt:issueBusinessConfigurationPreviewReceipt({ownerId:actor.ownerId,scope:draft.scope,draftId:draft.id,revision:draft.revision,candidateHash:draft.hash,baseVersion:draft.baseVersion,dependencyHash}),changes:businessConfigurationChanges(before,draft.candidate),issues:[],impact,...synchronization?{synchronization}:{}}
    return result
  }
 }

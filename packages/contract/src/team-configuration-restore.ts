@@ -6,13 +6,14 @@ import {readTeamConfigurationComparison,compareTeamConfiguration,type TeamConfig
 import {readTeamConfigurationRevision,teamConfigurationCoverage,type TeamConfigurationRevision} from './team-configuration.ts'
 import {readBusinessConfigurationChanges,type BusinessConfigurationPreviewResponse} from './business-configuration-page.ts'
 import {readBusinessTemplateUpgradeImpact,type BusinessTemplateUpgradeImpact} from './business-template-upgrade-impact.ts'
+import {readBusinessSyncBaselinePlan,type BusinessSyncBaselinePlan} from './business-sync-baseline.ts'
 
 export type TeamConfigurationRestoreRequest={scope:string;version:number}
 export type TeamConfigurationRestoreConfirm=TeamConfigurationRestoreRequest&{requestId:string;previewHash:string}
 export const teamConfigurationRestoreBlockerCodes=['unrecorded-layer','unsupported-change','shared-employee','employee-unavailable','employee-work-outstanding','employee-dependency-unavailable','business-unavailable','business-data-incompatible','business-dependency-unavailable','business-source-change'] as const
 export type TeamConfigurationRestoreBlocker={layer:TeamConfigurationLayer;key:string;code:typeof teamConfigurationRestoreBlockerCodes[number]}
 export type TeamConfigurationRestoreEmployee={roleId:string;version:number;state:'active'|'paused'|'retired';pause:boolean}
-export type TeamConfigurationRestoreBusiness={currentVersion:number;targetVersion:number;dataRevision:string;changes:BusinessConfigurationPreviewResponse['changes'];impact:BusinessTemplateUpgradeImpact}
+export type TeamConfigurationRestoreBusiness={currentVersion:number;targetVersion:number;dataRevision:string;changes:BusinessConfigurationPreviewResponse['changes'];impact:BusinessTemplateUpgradeImpact;synchronization?:BusinessSyncBaselinePlan}
 export type TeamConfigurationRestorePreview={comparison:TeamConfigurationComparison;employees:TeamConfigurationRestoreEmployee[];businessConfiguration?:TeamConfigurationRestoreBusiness;blockers:TeamConfigurationRestoreBlocker[];previewHash:string}
 export type TeamConfigurationRestoreReceipt={ownerId:string;request:TeamConfigurationRestoreConfirm;target:TeamConfigurationRevision;result:TeamConfigurationRevision;base:{revisionHash:string|null;snapshotHash:string};pausedRoleIds:string[];receiptHash:string}
 const bad=()=>new WorkError('teloa/invalid-input','团队配置恢复记录不完整。')
@@ -33,10 +34,10 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
  if(new Set(blockers.map(b=>b.key+':'+b.code)).size!==blockers.length||comparison.unrecordedLayers.some(layer=>!blockers.some(b=>b.layer===layer&&b.code==='unrecorded-layer')))throw bad()
  let businessConfiguration:TeamConfigurationRestoreBusiness|undefined
  if(Object.hasOwn(row,'businessConfiguration')){
-  const item=exact(row.businessConfiguration,['currentVersion','targetVersion','dataRevision','changes','impact']),difference=comparison.differences.find(d=>d.layer==='business-configuration')
+  const item=exact(row.businessConfiguration,['currentVersion','targetVersion','dataRevision','changes','impact'],['synchronization']),difference=comparison.differences.find(d=>d.layer==='business-configuration')
   if(!difference||difference.action!=='replace'||!positive(item.currentVersion)||!positive(item.targetVersion)||item.currentVersion!==comparison.current.businessConfiguration?.version||item.targetVersion!==comparison.target.snapshot.businessConfiguration?.version||typeof item.dataRevision!=='string'||!/^(0|[1-9][0-9]{0,18})$/.test(item.dataRevision)||BigInt(item.dataRevision)>9223372036854775807n)throw bad()
-  try{businessConfiguration={currentVersion:item.currentVersion,targetVersion:item.targetVersion,dataRevision:item.dataRevision,changes:readBusinessConfigurationChanges(item.changes),impact:readBusinessTemplateUpgradeImpact(item.impact)}}catch{throw bad()}
-  if(businessConfiguration.impact.blocked&&!blockers.some(b=>b.key===difference.key&&b.code==='business-data-incompatible')||(businessConfiguration.impact.newSourceRequirements.length||businessConfiguration.impact.fields.some(field=>field.reason==='changed-source'))&&!blockers.some(b=>b.key===difference.key&&b.code==='business-source-change'))throw bad()
+  try{businessConfiguration={currentVersion:item.currentVersion,targetVersion:item.targetVersion,dataRevision:item.dataRevision,changes:readBusinessConfigurationChanges(item.changes),impact:readBusinessTemplateUpgradeImpact(item.impact),...item.synchronization!==undefined?{synchronization:readBusinessSyncBaselinePlan(item.synchronization)}:{}}}catch{throw bad()}
+  if(businessConfiguration.impact.blocked&&!blockers.some(b=>b.key===difference.key&&b.code==='business-data-incompatible')||((businessConfiguration.impact.newSourceRequirements.length&&!businessConfiguration.synchronization)||businessConfiguration.impact.fields.some(field=>field.reason==='changed-source'))&&!blockers.some(b=>b.key===difference.key&&b.code==='business-source-change'))throw bad()
  }
  if(blockers.some(b=>b.code.startsWith('business-')&&b.layer!=='business-configuration'||b.code.startsWith('employee-')&&b.layer!=='employee-definitions'))throw bad()
  for(const roleId of changedEmployees)if(!employees.some(e=>e.roleId===roleId)&&!blockers.some(b=>b.key==='employee-definitions:'+roleId))throw bad()

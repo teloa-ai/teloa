@@ -410,12 +410,17 @@ test('数据源映射生效数上限：范围内已有 32 个生效映射时新�
  await pool.query(`insert into teloa_business_local_definition_heads(owner_id,scope_id,kind,local_id,version,revision,updated_at) values($1,'SOC','source-mapping','reverted',null,2,now())`,[f.owner])
  const first=await f.service.draft(f.actor,{scope:'SOC',kind:'source-mapping',definition:mapping('soc-port'),requestId:randomUUID()})
  await f.service.apply(f.actor,confirmed(f.actor,first,0))
+ const baselines=async()=>(await pool.query('select generation,definition from teloa_business_sync_baselines where owner_id=$1 and mapping_id=$2 order by generation',[f.owner,'soc-port'])).rows
+ assert.equal((await baselines()).length,1)
  const again=await f.service.draft(f.actor,{scope:'SOC',kind:'source-mapping',definition:{...mapping('soc-port'),version:'1.0.1'},requestId:randomUUID()})
  await f.service.apply(f.actor,confirmed(f.actor,again,1))
+ assert.equal((await baselines()).length,1,'仅修改版本号沿用同步基线')
  const extra=await f.service.draft(f.actor,{scope:'SOC',kind:'source-mapping',definition:mapping('soc-extra'),requestId:randomUUID()})
  await assert.rejects(f.service.apply(f.actor,confirmed(f.actor,extra,0)),(error:{code?:string;message?:string})=>error.code==='teloa/conflict'&&/32/.test(error.message!))
  // 回退到模板版本腾出一个位置；再从模板回到本地版本同样算新增生效。
  await f.service.revert(f.actor,{requestId:randomUUID(),scope:'SOC',kind:'source-mapping',localId:'soc-port',target:{kind:'template'},expectedCurrentVersion:2})
+ assert.equal((await baselines()).at(-1)!.definition,null,'独立移除记录停止采集，原基线留档')
+ assert.equal((await baselines()).length,2)
  await f.service.apply(f.actor,confirmed(f.actor,extra,0))
  await assert.rejects(f.service.revert(f.actor,{requestId:randomUUID(),scope:'SOC',kind:'source-mapping',localId:'soc-port',target:{kind:'local-version',version:2},expectedCurrentVersion:0}),{code:'teloa/conflict'})
  // 后面有用例会临时把种类约束收紧回三种：本条写下的映射行必须清掉，否则收紧时被存量行挡住。

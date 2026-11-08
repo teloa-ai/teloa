@@ -3,6 +3,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,industryUpdateCanonical,readBusinessConfigurationManifestVersioned,readBusinessConfigurationCandidateVersioned,type BusinessConfigurationManifest,type BusinessConfigurationManifestV2} from '@teloa/contract'
 import {versionOf,prepareBusinessConfigurationDefinition} from './business-definition-write.ts'
 import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
+import {initializeBusinessSyncBaselines} from './business-sync-baseline.ts'
 
 export const businessConfigurationHash=(value:unknown)=>createHash('sha256').update(industryUpdateCanonical(value)).digest('hex')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','业务配置存储不一致，已停止读取。')
@@ -31,6 +32,7 @@ export async function initializeBusinessConfigurations(pool:Pool):Promise<void>{
  result jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
  `)
  await initializeTeamConfigurationRevisions(pool)
+ await initializeBusinessSyncBaselines(pool)
 }
 
 export class BusinessConfigurationStore{

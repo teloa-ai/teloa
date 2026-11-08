@@ -14,6 +14,8 @@ import {inspectBusinessTemplateUpgradeImpact} from './business-dashboard-resourc
 import {businessDataRevision} from './business-data.ts'
 import {BusinessScopeService} from './business-scopes.ts'
 import {assertBusinessConfigurationUniqueRecords} from './business-record-constraints.ts'
+import {businessSyncMappings,prepareBusinessSyncBaselines,applyBusinessSyncBaselines} from './business-sync-baseline.ts'
+import {lockBusinessSnapshotWrites} from './business-warehouse.ts'
 
 export type BusinessConfigurationResult={scope:string;version:number;configurationHash:string;requestId:string}
 type Dependencies={drafts:Pick<BusinessConfigurationDraftService,'draftInTransaction'>;store:Pick<BusinessConfigurationStore,'currentInTransaction'>;definitions:Pick<BusinessDefinitionSourceReader,'forConfigurationCandidate'|'forScope'>&Partial<Pick<BusinessDefinitionSourceReader,'forConfigurationCandidateVersioned'|'forScopeVersioned'>>;runtime:Pick<BusinessRuntimeService,'registerInTransaction'>;spaces:Pick<BusinessSpaceService,'ensurePersonalInTransaction'>}
@@ -128,10 +130,14 @@ export class BusinessConfigurationService{
    if(versioned&&(!reader.forConfigurationCandidateVersioned||!reader.forScopeVersioned))throw new WorkError('teloa/dependency-unavailable','富字段配置读取尚未接入，草案已保留。')
    const current=await this.dependencies.store.currentInTransaction(db,actor.ownerId,draft.scope)
    if(draft.status!=='draft'||draft.revision!==row.expectedRevision||draft.baseVersion!==row.expectedBaseVersion||draft.baseVersion!==(current?.version??0))throw conflict()
-   if(!verifiesBusinessConfigurationPreviewReceipt(row.previewReceipt,{ownerId:actor.ownerId,draftId,scope:draft.scope,revision:draft.revision,candidateHash:draft.hash,baseVersion:draft.baseVersion,dependencyHash:businessConfigurationDependencyHash(current,await businessDataRevision(db,actor.ownerId,draft.scope))}))throw new WorkError('teloa/conflict','请由本人重新预览当前业务配置后采用。',{reason:'preview-receipt-invalid'})
+   const previousMappings=businessSyncMappings(current?.leaves.map(l=>({kind:l.kind,definition:JSON.parse(l.body)}))??[]),nextMappings=businessSyncMappings(draft.candidate.definitions)
+   const verifyPreview=async(synchronizationHash?:string)=>{
+    if(!verifiesBusinessConfigurationPreviewReceipt(row.previewReceipt,{ownerId:actor.ownerId,draftId,scope:draft.scope,revision:draft.revision,candidateHash:draft.hash,baseVersion:draft.baseVersion,dependencyHash:businessConfigurationDependencyHash(current,await businessDataRevision(db,actor.ownerId,draft.scope),synchronizationHash)}))throw new WorkError('teloa/conflict','请由本人重新预览当前业务配置后采用。',{reason:'preview-receipt-invalid'})
+   }
+   const initialSync=await prepareBusinessSyncBaselines(db,actor.ownerId,draft.scope,previousMappings,nextMappings)
+   await verifyPreview(initialSync.preview.changes.length?initialSync.preview.hash:undefined)
    if(versioned)await reader.forConfigurationCandidateVersioned!(db,actor.ownerId,draft.candidate)
    else await reader.forConfigurationCandidate(db,actor.ownerId,draft.candidate)
-   await assertBusinessConfigurationUniqueRecords(db,actor.ownerId,draft.candidate,signal)
    cancelled(signal)
    if(!current){
     const space=await this.dependencies.spaces.ensurePersonalInTransaction(db,actor.ownerId)
@@ -140,6 +146,10 @@ export class BusinessConfigurationService{
     if(!inserted.created)throw new WorkError('teloa/conflict','业务范围已登记，不能自动接管。')
    }
    await this.dependencies.runtime.registerInTransaction(db,actor.ownerId,draft.scope);cancelled(signal)
+   const synchronization=await prepareBusinessSyncBaselines(db,actor.ownerId,draft.scope,previousMappings,nextMappings,true)
+   await lockBusinessSnapshotWrites(db,actor.ownerId,draft.scope)
+   await verifyPreview(synchronization.preview.changes.length?synchronization.preview.hash:undefined)
+   await assertBusinessConfigurationUniqueRecords(db,actor.ownerId,draft.candidate,signal)
    const impact=await inspectBusinessConfigurationRecordImpact(db,actor.ownerId,draft.candidate,current,signal)
    if(impact.blocked)throw new WorkError('teloa/conflict','配置变化与已有历史记录不兼容，需要先迁移数据。',{reason:'template-record-impact',impact})
    const now=this.identity.now(),refs=[]
@@ -156,6 +166,7 @@ export class BusinessConfigurationService{
    await db.query('update teloa_business_scopes set configuration_managed=true,title=$3 where owner_id=$1 and scope=$2',[actor.ownerId,draft.scope,manifest.title])
    await db.query('insert into teloa_business_configuration_versions(owner_id,scope_id,version,manifest,hash,created_at) values($1,$2,$3,$4,$5,$6)',[actor.ownerId,draft.scope,version,JSON.stringify(manifest),hash,now])
    await db.query('insert into teloa_business_configuration_heads(owner_id,scope_id,version,updated_at) values($1,$2,$3,$4) on conflict(owner_id,scope_id) do update set version=excluded.version,updated_at=excluded.updated_at',[actor.ownerId,draft.scope,version,now])
+   await applyBusinessSyncBaselines(db,actor.ownerId,draft.scope,synchronization,now)
    await db.query("update teloa_business_configuration_drafts set status='applied',updated_at=$3 where owner_id=$1 and id=$2",[actor.ownerId,draftId,now])
    if(versioned)await reader.forScopeVersioned!(db,actor.ownerId,draft.scope)
    else await reader.forScope(db,actor.ownerId,draft.scope)
