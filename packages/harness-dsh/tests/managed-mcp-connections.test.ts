@@ -227,6 +227,99 @@ function makeMockCtx(opts:{rejectPlugin?:boolean;rejectMessage?:string;delayMs?:
 
 // ─── 单元测试 ──────────────────────────────────────────────────────────────────
 
+const credentialRequest=(record:ManagedMcpConnectionRecord,credentials:Record<string,string>)=>({id:record.id,credentials,expectedCredentialDigest:record.credentialState!.digest,...record.impact?{expectedImpactDigest:record.impact.digest}:{}})
+
+test('已登记连接补填认证后才可连接，更新停止旧连接并使旧来源授权失效，回包与状态文件不含认证值',async t=>{
+ const root=await tempRoot(t),port=memoryCredentialPort(),disposed:string[]=[],entry=httpEntry({auth:{kind:'secret',vars:[{target:'bearer',label:{'zh-CN':'令牌',en:'Token'},required:true}]}}),env=makeMockCtx({credentials:port,disposed})
+ const managed=createManagedMcpConnectionHandler(env.ctx,root,()=>entry);t.after(()=>managed.dispose())
+ const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id}) as ManagedMcpConnectionRecord
+ assert.equal(saved.credentialState?.stored,false);assert.equal(saved.credentialState?.pending,false)
+ const first=await managed.handler('mcp-connections/update-credentials',credentialRequest(saved,{bearer_test_conn:'Bearer first-test-secret'})) as ManagedMcpConnectionRecord
+ assert.equal(first.status,'saved');assert.equal(first.credentialState?.stored,true);assert.equal(first.credentialState?.pending,false);assert.notEqual(first.credentialState?.digest,saved.credentialState?.digest);assert.deepEqual(env.schemas,[])
+ assert.deepEqual(await port.readRecord(mcpCredentialKey('test_conn')),{kind:'grant',payload:{bearer_test_conn:'first-test-secret'}})
+ await managed.handler('mcp-connections/connect',{id:first.id})
+ const authority=await managed.captureSourceAuthority('test_conn')
+ const unchanged=await managed.handler('mcp-connections/update-credentials',credentialRequest(first,{bearer_test_conn:'Bearer first-test-secret'})) as ManagedMcpConnectionRecord
+ assert.equal(unchanged.credentialState?.digest,first.credentialState?.digest);assert.equal(unchanged.status,'connected');assert.deepEqual(disposed,[]);assert.equal(await managed.withSourceAuthority(authority,async()=>true),true)
+ const second=await managed.handler('mcp-connections/update-credentials',credentialRequest(first,{bearer_test_conn:'second-test-secret'})) as ManagedMcpConnectionRecord
+ assert.deepEqual(disposed,['test_conn']);assert.equal(managed.isConnected('test_conn'),false);assert.deepEqual(env.schemas,[])
+ await assert.rejects(managed.withSourceAuthority(authority,async()=>true),{code:'teloa/source-unavailable'})
+ await managed.handler('mcp-connections/connect',{id:second.id})
+ await assert.rejects(managed.withSourceAuthority(authority,async()=>true),{code:'teloa/source-unavailable'})
+ await assert.rejects(managed.handler('mcp-connections/update-credentials',credentialRequest(first,{bearer_test_conn:'stale-test-secret'})),{code:'teloa/version-conflict'})
+ assert.deepEqual(await port.readRecord(mcpCredentialKey('test_conn')),{kind:'grant',payload:{bearer_test_conn:'second-test-secret'}})
+ for(const value of [JSON.stringify(first),JSON.stringify(second),await readFile(join(root,'mcp','connections.json'),'utf8')])assert.doesNotMatch(value,/first-test-secret|second-test-secret|stale-test-secret/)
+})
+
+test('认证更新固定当前目标、字段和使用方；AI 管理不能代填密钥，外部目标变化不沿用旧认证',async t=>{
+ const root=await tempRoot(t),port=memoryCredentialPort(),entry=httpEntry({auth:{kind:'secret',vars:[{target:'bearer',label:{'zh-CN':'令牌',en:'Token'},required:true}]}})
+ const usages=[{serverName:'test_conn',kind:'team' as const,id:'one',scope:'sales',title:'销售',state:'active',revision:'1'}]
+ const managed=createManagedMcpConnectionHandler(makeMockCtx({credentials:port}).ctx,root,()=>entry,undefined,undefined,{list:async()=>usages});t.after(()=>managed.dispose())
+ const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id,credentials:{bearer_test_conn:'initial-test-secret'}}) as ManagedMcpConnectionRecord
+ await assert.rejects(managed.handler('mcp-connections/update-credentials',credentialRequest(saved,{bearer_test_conn:'ai-test-secret'}),undefined,{scope:'sales',assertCurrent:async()=>{}}),{code:'teloa/forbidden'})
+ for(const credentials of [{other:'hidden-test-secret'},{oauth_access_token:'hidden-test-secret'},{bearer_test_conn:'bad-test\r\nsecret'}])await assert.rejects(managed.handler('mcp-connections/update-credentials',credentialRequest(saved,credentials)),{code:'teloa/invalid-input'})
+ usages.push({serverName:'test_conn',kind:'team',id:'two',scope:'support',title:'客服',state:'active',revision:'1'})
+ await assert.rejects(managed.handler('mcp-connections/update-credentials',credentialRequest(saved,{bearer_test_conn:'new-test-secret'})),{code:'teloa/version-conflict'})
+ const fresh=await managed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord
+ entry.connector.recipe={transport:'streamable-http',url:'https://other.example.test/mcp'}
+ await assert.rejects(managed.handler('mcp-connections/update-credentials',credentialRequest(fresh,{bearer_test_conn:'wrong-target-test-secret'})),{code:'teloa/version-conflict'})
+ const changed=await managed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord
+ await assert.rejects(managed.handler('mcp-connections/connect',{id:saved.id,expectedImpactDigest:changed.impact!.digest}),{code:'teloa/version-conflict'})
+ assert.equal(changed.credentialState?.stored,false);assert.deepEqual(await port.readRecord(mcpCredentialKey('test_conn')),{kind:'grant',payload:{bearer_test_conn:'initial-test-secret'}})
+})
+
+test('旧连接无法证明账号一致时，进行中的工作阻止更换认证；相同值不影响原工作',async t=>{
+ const root=await tempRoot(t),port=memoryCredentialPort(),entry=httpEntry({auth:{kind:'secret',vars:[{target:'bearer',label:{'zh-CN':'令牌',en:'Token'},required:true}]}})
+ const usages:{serverName:string;kind:'run';id:string;scope:string;title:string;state:string;revision:string}[]=[]
+ const managed=createManagedMcpConnectionHandler(makeMockCtx({credentials:port}).ctx,root,()=>entry,undefined,undefined,{list:async()=>usages});t.after(()=>managed.dispose())
+ const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id,credentials:{bearer_test_conn:'same-account-test-secret'}}) as ManagedMcpConnectionRecord
+ await managed.handler('mcp-connections/connect',{id:saved.id,expectedImpactDigest:saved.impact!.digest})
+ usages.push({serverName:'test_conn',kind:'run',id:'existing-run',scope:'sales',title:'进行中的工作',state:'active',revision:'1'})
+ const current=await managed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord
+ const same=await managed.handler('mcp-connections/update-credentials',credentialRequest(current,{bearer_test_conn:'same-account-test-secret'})) as ManagedMcpConnectionRecord
+ assert.equal(same.impact?.digest,current.impact?.digest);assert.equal(managed.isConnected('test_conn'),true)
+ await assert.rejects(managed.handler('mcp-connections/update-credentials',credentialRequest(current,{bearer_test_conn:'different-account-test-secret'})),error=>error instanceof WorkError&&error.details?.reason==='mcp-credential-active-work')
+ assert.equal(managed.isConnected('test_conn'),true);assert.deepEqual(await port.readRecord(mcpCredentialKey('test_conn')),{kind:'grant',payload:{bearer_test_conn:'same-account-test-secret'}})
+ usages.length=0;const ready=await managed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord
+ await managed.handler('mcp-connections/update-credentials',credentialRequest(ready,{bearer_test_conn:'different-account-test-secret'}));assert.equal(managed.isConnected('test_conn'),false)
+})
+
+test('更新 Basic 密码保留未填写的用户名与其他认证字段，显示名称变化不改变认证摘要',async t=>{
+ const root=await tempRoot(t),port=memoryCredentialPort(),entry=httpEntry({auth:{kind:'secret',vars:[{target:'basic',label:{'zh-CN':'密码',en:'Password'},userLabel:{'zh-CN':'用户名',en:'Username'},required:true},{target:'header',name:'X-Account',label:{'zh-CN':'账号',en:'Account'},required:false}]}})
+ const managed=createManagedMcpConnectionHandler(makeMockCtx({credentials:port}).ctx,root,()=>entry);t.after(()=>managed.dispose())
+ const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id,credentials:{basic_user_test_conn:'test-user',basic_pass_test_conn:'old-password','header_test_conn__x-account':'extra'}}) as ManagedMcpConnectionRecord
+ if(entry.connector.auth.kind==='secret')entry.connector.auth.vars[0]!.label={'zh-CN':'新显示名称',en:'New label'}
+ const same=await managed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord
+ assert.equal(same.credentialState?.digest,saved.credentialState?.digest)
+ await managed.handler('mcp-connections/update-credentials',credentialRequest(same,{basic_pass_test_conn:'new-password'}))
+ const stored=await port.readRecord(mcpCredentialKey('test_conn'));assert.deepEqual(stored,{kind:'grant',payload:{basic_user_test_conn:'test-user',basic_pass_test_conn:'new-password','header_test_conn__x-account':'extra'}})
+})
+
+test('凭据写入成功后异常仍保留待完成状态，重启不连接；本人重填可继续，旧请求不可重放',async t=>{
+ const root=await tempRoot(t),inner=memoryCredentialPort(),state={fail:false},entry=httpEntry({auth:{kind:'secret',vars:[{target:'bearer',label:{'zh-CN':'令牌',en:'Token'},required:true}]}})
+ const port:McpCredentialPort={...inner,modifyRecord:async(key,mutate)=>{const result=await inner.modifyRecord(key,mutate);if(state.fail)throw Error('simulated write acknowledgement failure');return result}}
+ const env=makeMockCtx({credentials:port}),managed=createManagedMcpConnectionHandler(env.ctx,root,()=>entry);t.after(()=>managed.dispose())
+ const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id,credentials:{bearer_test_conn:'old-test-secret'}}) as ManagedMcpConnectionRecord
+ await managed.handler('mcp-connections/connect',{id:saved.id});state.fail=true
+ await assert.rejects(managed.handler('mcp-connections/update-credentials',credentialRequest(saved,{bearer_test_conn:'unknown-test-secret'})),{code:'teloa/storage-unavailable'})
+ const pending=await managed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord
+ assert.equal(pending.credentialState?.pending,true);assert.equal(pending.credentialState?.stored,false);assert.equal(pending.status,'error');assert.equal(managed.isConnected('test_conn'),false)
+ assert.deepEqual(await inner.readRecord(mcpCredentialKey('test_conn')),{kind:'grant',payload:{bearer_test_conn:'unknown-test-secret'}})
+ await assert.rejects(managed.handler('mcp-connections/connect',{id:saved.id}),{code:'teloa/dependency-unavailable'})
+ managed.dispose();const freshEnv=makeMockCtx({credentials:port}),restored=createManagedMcpConnectionHandler(freshEnv.ctx,root,()=>entry);t.after(()=>restored.dispose());await restored.restoreConnections();assert.deepEqual(freshEnv.schemas,[])
+ state.fail=false
+ await assert.rejects(restored.handler('mcp-connections/update-credentials',credentialRequest(saved,{bearer_test_conn:'old-request-test-secret'})),{code:'teloa/version-conflict'})
+ const recovered=await restored.handler('mcp-connections/update-credentials',credentialRequest(pending,{bearer_test_conn:'recovered-test-secret'})) as ManagedMcpConnectionRecord
+ assert.equal(recovered.credentialState?.pending,false);await restored.handler('mcp-connections/connect',{id:saved.id});assert.equal(restored.isConnected('test_conn'),true)
+})
+
+test('密钥存储预检不可写时认证更新无副作用，保留旧连接与原配置',async t=>{
+ const s=await lockableConnection(t);s.state.locked=false;await s.managed.handler('mcp-connections/connect',{id:s.rec.id});s.state.locked=true
+ const prior=await s.managed.handler('mcp-connections/get',{id:s.rec.id}) as ManagedMcpConnectionRecord
+ await assert.rejects(s.managed.handler('mcp-connections/update-credentials',credentialRequest(prior,{bearer_test_conn:'must-not-save-test-secret'})),lockedError)
+ assert.equal(s.managed.isConnected('test_conn'),true);assert.deepEqual(await s.managed.handler('mcp-connections/get',{id:s.rec.id}),prior)
+})
+
 test('配方外字段拒绝：auth.kind=none 连接提交凭据报 invalid-input',async t=>{
  const root=await tempRoot(t)
  const entry=httpEntry({auth:{kind:'none'}})

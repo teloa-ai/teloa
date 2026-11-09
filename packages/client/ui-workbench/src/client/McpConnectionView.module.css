@@ -4,6 +4,7 @@
 .statusConnected{border-color:var(--teloa-accent);color:var(--teloa-accent)}
 .statusError{border-color:var(--teloa-warn);color:var(--teloa-warn)}
 .fieldset{display:grid;gap:8px;border:none;padding:0;margin:0}
+.form{display:grid;gap:12px}
 .legend{font-size:var(--teloa-font-caption);font-weight:var(--teloa-weight-heading);color:var(--teloa-text);margin-bottom:4px}
 .label{display:grid;gap:4px;font-size:var(--teloa-font-caption);color:var(--teloa-muted)}
 .input{font:inherit;font-size:var(--teloa-font-control);border:1px solid var(--teloa-border);border-radius:8px;background:var(--teloa-surface);color:var(--teloa-text);padding:6px 10px}

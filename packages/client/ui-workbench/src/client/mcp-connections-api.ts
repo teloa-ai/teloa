@@ -1,5 +1,5 @@
-// 受管 MCP 连接客户端 API；凭据只在 add 请求时提交，回包与其他端点均不含凭据字段。
-import {readCustomMcpDefinition,readManagedMcpImpact,readManagedMcpProgram,type ManagedMcpProgram,type ManagedMcpImpact,type CustomMcpDefinition} from '@teloa/contract'
+// 受管 MCP 连接客户端 API；认证值只通过本人登记／更新请求提交，回包不含认证值。
+import {readCustomMcpDefinition,readManagedMcpImpact,readManagedMcpProgram,readManagedMcpCredentialState,managedMcpCredentialDefinition,sha256Digest,type MarketCatalogConnectorEntry,type ManagedMcpCredentialState,type ManagedMcpProgram,type ManagedMcpImpact,type CustomMcpDefinition} from '@teloa/contract'
 type Call=(method:string,payload:unknown)=>Promise<unknown>
 
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v)
@@ -26,6 +26,7 @@ export type ManagedMcpConnectionRecord={
  custom?:{title:string}
  impact?:ManagedMcpImpact
  program?:ManagedMcpProgram
+ credentialState?:ManagedMcpCredentialState
  createdAt:string
  updatedAt:string
 }
@@ -38,7 +39,7 @@ export type ManagedMcpOAuthStatus={status:'pending-oauth'|'connected'|'error';er
 
 function readRecord(value:unknown):ManagedMcpConnectionRecord{
  try{
-  const row=exact(value,['id','catalogId','serverName','status','errorMessage','errorCode','tools','sourceScopeSupport','custom','impact','program','createdAt','updatedAt'])
+  const row=exact(value,['id','catalogId','serverName','status','errorMessage','errorCode','tools','sourceScopeSupport','custom','impact','program','credentialState','createdAt','updatedAt'])
   if(row.sourceScopeSupport!==undefined&&row.sourceScopeSupport!=='unsupported')throw Error()
   if(!uuid(row.id)||typeof row.catalogId!=='string'||!catalogIdPat.test(row.catalogId))throw Error()
   if(typeof row.serverName!=='string'||!serverNamePat.test(row.serverName))throw Error()
@@ -64,6 +65,7 @@ function readRecord(value:unknown):ManagedMcpConnectionRecord{
   if(tools)rec.tools=tools
   if(row.sourceScopeSupport==='unsupported')rec.sourceScopeSupport='unsupported'
   if(row.impact!==undefined)rec.impact=readManagedMcpImpact(row.impact)
+  if(row.credentialState!==undefined)rec.credentialState=readManagedMcpCredentialState(row.credentialState)
   if(row.program!==undefined)rec.program=readManagedMcpProgram(row.program)
   if(row.custom!==undefined){const custom=exact(row.custom,['title']);if(typeof custom.title!=='string'||!custom.title.trim()||custom.title.length>120||/[\x00-\x1f\x7f]/.test(custom.title))throw Error();rec.custom={title:custom.title}}
   return rec
@@ -99,6 +101,8 @@ function readOAuthStatus(value:unknown):ManagedMcpOAuthStatus{
   return rec
  }catch{throw Error('受管 MCP OAuth 状态回包格式不正确。')}
 }
+
+export async function managedMcpCredentialDefinitionDigest(entry:MarketCatalogConnectorEntry):Promise<string>{return Array.from(new Uint8Array(await sha256Digest(new TextEncoder().encode(managedMcpCredentialDefinition(entry)))),byte=>byte.toString(16).padStart(2,'0')).join('')}
 
 export type ManagedMcpConnectionApi=ReturnType<typeof createManagedMcpConnectionApi>
 export type CustomMcpAppApi=Pick<ManagedMcpConnectionApi,'getCustom'|'previewCustom'|'saveCustom'|'updateCustom'|'authorizeCustom'|'connect'|'disconnect'|'delete'>
@@ -141,7 +145,7 @@ export function createManagedMcpConnectionApi(call:Call){
    return changed(readRecord(await call('mcp-connections/authorize-custom',{...fields,...impact(expectedImpactDigest)})))
   },
   /** 添加连接器；credentials 只含配方声明字段，值均为字符串 */
-  async add(catalogId:string,credentials?:Record<string,string>,expectedProgramDigest?:string):Promise<ManagedMcpConnectionRecord>{
+  async add(catalogId:string,credentials?:Record<string,string>,expectedProgramDigest?:string,expectedCredentialDefinitionDigest?:string):Promise<ManagedMcpConnectionRecord>{
    if(typeof catalogId!=='string'||!catalogIdPat.test(catalogId))throw Error('catalogId 格式不正确。')
    // 凭据字段只允许 A-Z 开头且全大写字母数字下划线，或 bearer_<serverName> 格式
    const creds:Record<string,string>={}
@@ -153,8 +157,16 @@ export function createManagedMcpConnectionApi(call:Call){
    }
    const payload:Record<string,unknown>={catalogId}
    if(expectedProgramDigest!==undefined){if(!/^[a-f0-9]{64}$/.test(expectedProgramDigest))throw Error('程序运行许可摘要格式不正确。');payload.expectedProgramDigest=expectedProgramDigest}
+   if(expectedCredentialDefinitionDigest!==undefined){if(!/^[a-f0-9]{64}$/.test(expectedCredentialDefinitionDigest))throw Error('认证配置摘要格式不正确。');payload.expectedCredentialDefinitionDigest=expectedCredentialDefinitionDigest}
    if(Object.keys(creds).length>0)payload.credentials=creds
    return readRecord(await call('mcp-connections/add',payload))
+  },
+  /** 认证值只写专用凭据存储，不进入浏览器恢复记录，也不自动连接。 */
+  async updateCredentials(input:{id:string;credentials:Record<string,string>;expectedCredentialDigest:string;expectedImpactDigest?:string|undefined}):Promise<ManagedMcpConnectionRecord>{
+   identity(input.id,input.expectedCredentialDigest)
+   if(!Object.keys(input.credentials).length||Object.entries(input.credentials).some(([key,value])=>/^oauth_/i.test(key)||typeof value!=='string'||!value||value.length>8192))throw Error('请填写要保存的认证值。')
+   const {expectedImpactDigest,...payload}=input
+   return changed(readRecord(await call('mcp-connections/update-credentials',{...payload,id:input.id.toLowerCase(),...impact(expectedImpactDigest)})))
   },
   /** 建立连接 */
   async program(catalogId:string):Promise<ManagedMcpProgram|null>{

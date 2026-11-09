@@ -4,6 +4,17 @@ import {createManagedMcpConnectionApi,readManagedMcpConnectionRecord} from '../s
 
 const id='12345678-1234-4234-8234-123456789012',stamp='2026-09-25T00:00:00.000Z'
 const record=(status:string)=>({id,catalogId:'teloa.mcp-test',serverName:'test_conn',status,createdAt:stamp,updatedAt:stamp})
+test('已有连接认证更新使用已查看的摘要；保存状态只含非敏感元数据且不自动连接',async()=>{
+ const credentialState={digest:'c'.repeat(64),definitionDigest:'d'.repeat(64),stored:false,pending:false},calls:{method:string;payload:unknown}[]=[]
+ const api=createManagedMcpConnectionApi(async(method,payload)=>{calls.push({method,payload});return {...record('saved'),credentialState:{...credentialState,stored:true}}})
+ const input={id,credentials:{bearer_test_conn:'test-token'},expectedCredentialDigest:credentialState.digest,expectedImpactDigest:'e'.repeat(64)}
+ const saved=await api.updateCredentials(input)
+ assert.equal(saved.credentialState?.stored,true);assert.deepEqual(calls,[{method:'mcp-connections/update-credentials',payload:input}])
+ for(const state of [{...credentialState,digest:'invalid'},{...credentialState,stored:'true'},{...credentialState,pending:true,stored:true},{...credentialState,values:{token:'must-not-return'}}])assert.throws(()=>readManagedMcpConnectionRecord({...record('saved'),credentialState:state}))
+ await assert.rejects(api.updateCredentials({...input,credentials:{oauth_access_token:'not-allowed'}}));await assert.rejects(api.updateCredentials({...input,expectedCredentialDigest:'stale'}));assert.equal(calls.length,1)
+ await api.add('teloa.mcp-test',{bearer_test_conn:'test-token'},undefined,credentialState.definitionDigest)
+ assert.deepEqual(calls[1],{method:'mcp-connections/add',payload:{catalogId:'teloa.mcp-test',credentials:{bearer_test_conn:'test-token'},expectedCredentialDefinitionDigest:credentialState.definitionDigest}})
+})
 test('程序说明严格解析；登记与连接传递已查看的摘要，撤销沿用当前影响范围',async()=>{
  const program={digest:'b'.repeat(64),package:'@example/mcp',version:'1.0.0',bin:'main.js',args:['--mode','local'],environmentVariables:['TOKEN'],permission:'required'},calls:{method:string;payload:unknown}[]=[]
  const api=createManagedMcpConnectionApi(async(method,payload)=>{calls.push({method,payload});return method==='mcp-connections/program'?{program}:{...record('saved'),program}})

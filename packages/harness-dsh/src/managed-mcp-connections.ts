@@ -1,4 +1,4 @@
-import {WorkError,isRecord,taskInput,mcpToolFullName,readMarketCatalogEntry,connectorHeaderName,connectorHeaderScheme,isForbiddenConnectorHeader,stdioArgEnvRefs,industryUpdateCanonical,type ManagedMcpProgram,type MarketCatalogConnectorEntry,type MarketCatalogConnectorRecipe,type ConnectorAuth,type TaskToolArgumentRule} from '@teloa/contract'
+import {WorkError,isRecord,taskInput,mcpToolFullName,readMarketCatalogEntry,connectorHeaderName,connectorHeaderScheme,isForbiddenConnectorHeader,stdioArgEnvRefs,industryUpdateCanonical,managedMcpCredentialDefinition,type ManagedMcpCredentialState,type ManagedMcpProgram,type MarketCatalogConnectorEntry,type MarketCatalogConnectorRecipe,type ConnectorAuth,type TaskToolArgumentRule} from '@teloa/contract'
 import type {Context} from '@deepseek-ai/cordis'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
 import type {Fiber} from '@deepseek-ai/cordis'
@@ -25,7 +25,7 @@ import {readManagedMcpImpact,type ManagedMcpImpact,type ManagedMcpUsage} from '@
 export type ManagedMcpManagement={scope:string;assertCurrent:()=>Promise<void>}
 export type ManagedMcpUsagePort={list:(serverNames:readonly string[])=>Promise<ManagedMcpUsage[]>}
 
-export const managedMcpConnectionEndpoints=['mcp-connections/add','mcp-connections/program','mcp-connections/revoke-program','mcp-connections/preview-custom','mcp-connections/save-custom','mcp-connections/get-custom','mcp-connections/update-custom','mcp-connections/connect','mcp-connections/authorize-custom','mcp-connections/disconnect','mcp-connections/delete','mcp-connections/list','mcp-connections/get','mcp-connections/oauth-start','mcp-connections/oauth-status'] as const
+export const managedMcpConnectionEndpoints=['mcp-connections/add','mcp-connections/update-credentials','mcp-connections/program','mcp-connections/revoke-program','mcp-connections/preview-custom','mcp-connections/save-custom','mcp-connections/get-custom','mcp-connections/update-custom','mcp-connections/connect','mcp-connections/authorize-custom','mcp-connections/disconnect','mcp-connections/delete','mcp-connections/list','mcp-connections/get','mcp-connections/oauth-start','mcp-connections/oauth-status'] as const
 
 const uuidPat=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const uuid=(v:unknown):v is string=>typeof v==='string'&&uuidPat.test(v)
@@ -53,12 +53,13 @@ export type ManagedMcpConnectionRecord={
  custom?:{title:string}
  impact?:ManagedMcpImpact
  program?:ManagedMcpProgram
+ credentialState?:ManagedMcpCredentialState
  createdAt:string
  updatedAt:string
 }
 
 /** 持久化存储条目（内部，不外露） */
-type PersistedConnection=ManagedMcpConnectionRecord&{_programPermission?:{digest:string;grantedAt:string};_managementScopes?:string[];_credentialsStored:boolean;_catalogEntry?:MarketCatalogConnectorEntry;_customDefinition?:CustomMcpDefinition;_customRequestId?:string;_customAuthorization?:{kind:'none'|'bearer'|'headers';readOnlyTools:string[];definitionHash:string;generation:string};_customUpdate?:{requestId:string;previousHash:string}}
+type PersistedConnection=ManagedMcpConnectionRecord&{_credentialRevision?:string;_credentialUpdatePending?:boolean;_credentialDefinitionDigest?:string;_programPermission?:{digest:string;grantedAt:string};_managementScopes?:string[];_credentialsStored:boolean;_catalogEntry?:MarketCatalogConnectorEntry;_customDefinition?:CustomMcpDefinition;_customRequestId?:string;_customAuthorization?:{kind:'none'|'bearer'|'headers';readOnlyTools:string[];definitionHash:string;generation:string};_customUpdate?:{requestId:string;previousHash:string}}
 type StateFile={connections:PersistedConnection[]}
 
 // ──────────── 路径 ────────────
@@ -178,6 +179,12 @@ function localProgram(entry:ManagedConnectorEntry|undefined,permission?:Persiste
  const digest=createHash('sha256').update(industryUpdateCanonical({schema:'teloa.mcp-program/v1',recipe,authentication,packageLock:entry.packageLock??null})).digest('hex')
  const permitted=permission?.digest===digest&&typeof permission.grantedAt==='string'&&Number.isFinite(Date.parse(permission.grantedAt))&&new Date(permission.grantedAt).toISOString()===permission.grantedAt
  return {digest,package:recipe.package,version:recipe.version,bin:recipe.bin,args:[...recipe.args],environmentVariables:entry.connector.auth.kind==='secret'?entry.connector.auth.vars.flatMap(v=>v.target==='env'?[v.envVarName]:[]):[],permission:permitted?'granted':'required'}
+}
+const credentialDefinitionDigest=(entry:ManagedConnectorEntry)=>createHash('sha256').update(managedMcpCredentialDefinition(entry)).digest('hex')
+function credentialState(conn:PersistedConnection,entry:ManagedConnectorEntry|undefined):ManagedMcpCredentialState|undefined{
+ if(!entry||entry.connector.auth.kind!=='secret'||conn._customDefinition)return undefined
+ const definitionDigest=credentialDefinitionDigest(entry)
+ return {definitionDigest,digest:createHash('sha256').update(industryUpdateCanonical({id:conn.id,definitionDigest,revision:conn._credentialRevision??null})).digest('hex'),stored:conn._credentialsStored===true&&!conn._credentialUpdatePending&&(conn._credentialDefinitionDigest===undefined||conn._credentialDefinitionDigest===definitionDigest),pending:conn._credentialUpdatePending===true}
 }
 const programPermissionRequired=()=>new WorkError('teloa/forbidden','请先核对本地 MCP 程序，再明确允许安装和运行。',{reason:'mcp-program-permission'})
 
@@ -452,6 +459,49 @@ function assertNotAllowlistBlocked(entry:MarketCatalogConnectorEntry):void{
 
 // ──────────── 导出主函数 ────────────
 
+/** 新建与补填共用配方字段白名单及认证值归一化，错误不带认证值。 */
+function submittedCredentials(entry:ManagedConnectorEntry,credentials:Record<string,unknown>,partial=false):Record<string,string>{
+ const submitted:Record<string,unknown>={...credentials}
+ if(entry.connector.auth.kind==='secret'){
+  const server=entry.connector.serverName,vars=entry.connector.auth.vars
+  const allowedEnvKeys=vars.filter(v=>v.target==='env').map(v=>v.envVarName)
+  const allowedBearerKey=vars.some(v=>v.target==='bearer')?[`bearer_${server}`]:[]
+  const allowedUrlPathKey=vars.some(v=>v.target==='url-path')?[`url_path_${server}`]:[]
+  // header / basic（规格 2026-09-27 §7.1）：槽键按声明派生，值在保存时即校验文法（建连时 connectorAuthHeaders 再校验一次）
+  const headerKeys=new Map(vars.flatMap(v=>v.target==='header'?[[headerSlotKey(server,v.name),v.name] as const]:[]))
+  const basicKeys=vars.some(v=>v.target==='basic')?[basicUserKey(server),basicPassKey(server)]:[]
+  const allAllowed=[...allowedEnvKeys,...allowedBearerKey,...allowedUrlPathKey,...headerKeys.keys(),...basicKeys]
+  for(const key of Object.keys(submitted)){
+   if(!allAllowed.includes(key))throw invalid(`密钥字段 ${key} 未在配方中声明。`)
+   if(entry.connector.recipe.transport==='stdio'&&!envVarPat.test(key)&&!allowedBearerKey.includes(key))throw invalid(`密钥字段名 ${key} 格式不正确。`)
+   const raw=submitted[key]
+   if(typeof raw!=='string')throw invalid(`密钥值必须是字符串。`)
+   // 用户从别处复制时常带首尾空白或换行，bearer 还常连着 `Bearer ` 前缀一起粘：先归一再校验，存的是归一后的值（建连时拼 `Bearer ` 只一层）
+   const headerName=headerKeys.get(key)
+   const value=allowedBearerKey.includes(key)?raw.trim().replace(/^bearer(?:\s+|$)/i,''):headerName!==undefined||basicKeys.includes(key)?raw.trim():raw
+   submitted[key]=value
+   if(headerName!==undefined&&!headerSecretPat.test(value))throw invalid(headerSecretMessage(headerName))
+   if(allowedBearerKey.includes(key)&&(/^bearer(?:$|[\s:=])/i.test(raw.trim())&&(!value||/^bearer[:=]/i.test(value)||!bearerPat.test(value))))throw invalid(bearerPrefixMessage)
+   if(allowedBearerKey.includes(key)&&!bearerPat.test(value))throw invalid(bearerMessage)
+   if(key===basicUserKey(server)&&!basicUserPat.test(value))throw invalid(basicUserMessage)
+   if(key===basicPassKey(server)&&!basicPassPat.test(value))throw invalid(basicPassMessage)
+  }
+  if(!partial&&basicKeys.length&&(basicUserKey(server) in submitted)!==(basicPassKey(server) in submitted))throw invalid('用户名与密码须同时填写。')
+ }else if(entry.connector.auth.kind==='oauth'&&entry.connector.auth.supported&&entry.connector.auth.requiresUserClientId){
+  // 只接受用户自建 OAuth App 的 client_id；令牌、client 信息等 oauth_* 槽只由宿主写入
+  for(const key of Object.keys(submitted)){
+   if(key!=='oauth_client_id')throw invalid(`密钥字段 ${key} 未在配方中声明。`)
+   const value=submitted[key]
+   if(typeof value!=='string'||!/^[\x21-\x7e]{1,512}$/.test(value))throw invalid('oauth_client_id 必须是 1 到 512 个可见 ASCII 字符。')
+   // 配方声明的格式（契约已校验为锚定、无分组的短正则）
+   if(entry.connector.auth.clientIdPattern&&!new RegExp(entry.connector.auth.clientIdPattern,'u').test(value))throw invalid('oauth_client_id 格式与该连接要求不符。')
+  }
+ }else if(Object.keys(submitted).length>0){
+  throw invalid(`连接 ${entry.id} 不需要密钥。`)
+ }
+ return submitted as Record<string,string>
+}
+
 export function createManagedMcpConnectionHandler(
  ctx:Context,
  runtimeRoot:string,
@@ -559,6 +609,7 @@ export function createManagedMcpConnectionHandler(
  const authorityController=new BusinessSourceAuthorityController({exclusive:locked,read:async(serverName,toolName)=>{
   const conn=(await readState()).connections.find(row=>row.serverName===serverName),entry=conn?entryOf(conn):undefined
   if(!conn||!liveConnections.has(serverName)||!connectedToolsMap.has(serverName)||!epochs.has(serverName))throw new WorkError('teloa/source-unavailable','来源连接已断开。',{sourceState:'disconnected'})
+  if(conn._credentialUpdatePending||entry&&conn._credentialDefinitionDigest!==undefined&&conn._credentialDefinitionDigest!==credentialDefinitionDigest(entry))throw new WorkError('teloa/source-unavailable','来源认证配置尚未就绪，请重新保存并连接。',{sourceState:'changed'})
   const credentials=await credentialBasis(serverName,entry)
   if(credentials!==credentialBases.get(serverName))throw new WorkError('teloa/source-unavailable','来源授权已变化，需重新连接。',{sourceState:'changed'})
   const schemas=ctx.tools.schemas().filter(schema=>toolName===undefined?declaredToolsMap.get(serverName)!.some(tool=>tool.fullName===schema.name):schema.name===toolName)
@@ -600,9 +651,11 @@ export function createManagedMcpConnectionHandler(
    return await locked(serverName,async()=>{
     const conn=(await readState()).connections.find(c=>c.id===id)
     if(!conn)throw invalid('受管 MCP 连接不存在。')
+    if(conn._credentialUpdatePending)throw new WorkError('teloa/dependency-unavailable','上次认证保存尚未完成，请重新填写并保存认证值。')
     if(conn._customDefinition){if(expectedProgramDigest!==undefined)throw invalid('远程连接不接受本地程序运行许可。');return doConnectCustom(conn,readCustomMcpDefinition(conn._customDefinition))}
     if(entry?.connector.recipe.transport==='stdio')entry=entryOf(conn)
     if(!entry)throw invalid(`目录中找不到连接 ${conn.catalogId}。`)
+    if(conn._credentialDefinitionDigest!==undefined&&conn._credentialDefinitionDigest!==credentialDefinitionDigest(entry))throw new WorkError('teloa/version-conflict','连接目标或认证要求已变化，请重新填写认证值。')
     const program=localProgram(entry,conn._programPermission)
     if(expectedProgramDigest!==undefined&&program?.digest!==expectedProgramDigest)throw new WorkError('teloa/version-conflict','本地程序内容已变化，请重新核对运行许可。')
     if(program?.permission==='required'){
@@ -871,10 +924,12 @@ export function createManagedMcpConnectionHandler(
   const rec:ManagedMcpConnectionRecord={id,catalogId,serverName,status,createdAt,updatedAt}
   const saved=conn as PersistedConnection,program=localProgram(entryOf(saved),saved._programPermission)
   if(program)rec.program=program
+  const credentials=credentialState(saved,entryOf(saved));if(credentials)rec.credentialState=credentials
   rec.sourceScopeSupport='unsupported'
   if('errorMessage' in conn&&conn.errorMessage)rec.errorMessage=conn.errorMessage
   if('errorCode' in conn&&conn.errorCode)rec.errorCode=conn.errorCode
   if('tools' in conn&&conn.tools)rec.tools=conn.tools
+  if(saved._credentialUpdatePending||credentials&&saved._credentialDefinitionDigest!==undefined&&saved._credentialDefinitionDigest!==credentials.definitionDigest&&status==='connected'){rec.status='error';delete rec.tools}
   if(program?.permission==='required'&&status==='connected'){rec.status='error';delete rec.tools}
   if('_customDefinition' in conn&&conn._customDefinition)rec.custom={title:readCustomMcpDefinition(conn._customDefinition).title}
   return rec
@@ -885,7 +940,7 @@ export function createManagedMcpConnectionHandler(
   try{
    if(!usagePort){if(management)throw new WorkError('teloa/unavailable','连接使用范围尚未接入，不能进行业务管理。');return await dispatch(endpoint,payload)}
    signal?.throwIfAborted();await management?.assertCurrent()
-   const writes=new Set(['mcp-connections/update-custom','mcp-connections/connect','mcp-connections/revoke-program','mcp-connections/disconnect','mcp-connections/delete','mcp-connections/authorize-custom','mcp-connections/oauth-start'])
+   const writes=new Set(['mcp-connections/update-credentials','mcp-connections/update-custom','mcp-connections/connect','mcp-connections/revoke-program','mcp-connections/disconnect','mcp-connections/delete','mcp-connections/authorize-custom','mcp-connections/oauth-start'])
    const input=isRecord(payload)?{...payload}:payload,expected=isRecord(input)?input.expectedImpactDigest:undefined
    if(expected!==undefined){if(!writes.has(endpoint)||typeof expected!=='string'||!/^[a-f0-9]{64}$/.test(expected))throw invalid('连接影响摘要不正确。');delete (input as Record<string,unknown>).expectedImpactDigest}
    const state=await readState(),definition=isRecord(input)&&isRecord(input.definition)?input.definition:undefined
@@ -1019,7 +1074,7 @@ export function createManagedMcpConnectionHandler(
   }
 
   if(endpoint==='mcp-connections/add'){
-   const input=taskInput(payload,['catalogId','credentials','expectedProgramDigest'])
+   const input=taskInput(payload,['catalogId','credentials','expectedProgramDigest','expectedCredentialDefinitionDigest'])
    if(typeof input.catalogId!=='string'||!catalogIdPat.test(input.catalogId))throw invalid('catalogId 格式不正确。')
    if(input.credentials!==undefined&&!isRecord(input.credentials))throw invalid('credentials 必须是键值对象。')
    const entry=getConnectorEntry(input.catalogId)
@@ -1033,45 +1088,8 @@ export function createManagedMcpConnectionHandler(
     throw new WorkError('teloa/dependency-unavailable',`连接 ${input.catalogId} 不支持：${reason}`)
    }
    assertNotAllowlistBlocked(entry)
-   // 凭据字段白名单验证：只接受配方 auth 声明的 envVarName，拒绝任何未声明字段
-   const submitted:Record<string,unknown>=isRecord(input.credentials)?{...input.credentials}:{}
-   if(entry.connector.auth.kind==='secret'){
-    const server=entry.connector.serverName,vars=entry.connector.auth.vars
-    const allowedEnvKeys=vars.filter(v=>v.target==='env').map(v=>v.envVarName)
-    const allowedBearerKey=vars.some(v=>v.target==='bearer')?[`bearer_${server}`]:[]
-    const allowedUrlPathKey=vars.some(v=>v.target==='url-path')?[`url_path_${server}`]:[]
-    // header / basic（规格 2026-09-27 §7.1）：槽键按声明派生，值在保存时即校验文法（建连时 connectorAuthHeaders 再校验一次）
-    const headerKeys=new Map(vars.flatMap(v=>v.target==='header'?[[headerSlotKey(server,v.name),v.name] as const]:[]))
-    const basicKeys=vars.some(v=>v.target==='basic')?[basicUserKey(server),basicPassKey(server)]:[]
-    const allAllowed=[...allowedEnvKeys,...allowedBearerKey,...allowedUrlPathKey,...headerKeys.keys(),...basicKeys]
-    for(const key of Object.keys(submitted)){
-     if(!allAllowed.includes(key))throw invalid(`密钥字段 ${key} 未在配方中声明。`)
-     if(entry.connector.recipe.transport==='stdio'&&!envVarPat.test(key)&&!allowedBearerKey.includes(key))throw invalid(`密钥字段名 ${key} 格式不正确。`)
-     const raw=submitted[key]
-     if(typeof raw!=='string')throw invalid(`密钥值必须是字符串。`)
-     // 用户从别处复制时常带首尾空白或换行，bearer 还常连着 `Bearer ` 前缀一起粘：先归一再校验，存的是归一后的值（建连时拼 `Bearer ` 只一层）
-     const headerName=headerKeys.get(key)
-     const value=allowedBearerKey.includes(key)?raw.trim().replace(/^bearer(?:\s+|$)/i,''):headerName!==undefined||basicKeys.includes(key)?raw.trim():raw
-     submitted[key]=value
-     if(headerName!==undefined&&!headerSecretPat.test(value))throw invalid(headerSecretMessage(headerName))
-     if(allowedBearerKey.includes(key)&&(/^bearer(?:$|[\s:=])/i.test(raw.trim())&&(!value||/^bearer[:=]/i.test(value)||!bearerPat.test(value))))throw invalid(bearerPrefixMessage)
-     if(allowedBearerKey.includes(key)&&!bearerPat.test(value))throw invalid(bearerMessage)
-     if(key===basicUserKey(server)&&!basicUserPat.test(value))throw invalid(basicUserMessage)
-     if(key===basicPassKey(server)&&!basicPassPat.test(value))throw invalid(basicPassMessage)
-    }
-    if(basicKeys.length&&(basicUserKey(server) in submitted)!==(basicPassKey(server) in submitted))throw invalid('用户名与密码须同时填写。')
-   }else if(entry.connector.auth.kind==='oauth'&&entry.connector.auth.supported&&entry.connector.auth.requiresUserClientId){
-    // 只接受用户自建 OAuth App 的 client_id；令牌、client 信息等 oauth_* 槽只由宿主写入
-    for(const key of Object.keys(submitted)){
-     if(key!=='oauth_client_id')throw invalid(`密钥字段 ${key} 未在配方中声明。`)
-     const value=submitted[key]
-     if(typeof value!=='string'||!/^[\x21-\x7e]{1,512}$/.test(value))throw invalid('oauth_client_id 必须是 1 到 512 个可见 ASCII 字符。')
-     // 配方声明的格式（契约已校验为锚定、无分组的短正则）
-     if(entry.connector.auth.clientIdPattern&&!new RegExp(entry.connector.auth.clientIdPattern,'u').test(value))throw invalid('oauth_client_id 格式与该连接要求不符。')
-    }
-   }else if(Object.keys(submitted).length>0){
-    throw invalid(`连接 ${input.catalogId} 不需要密钥。`)
-   }
+   if(input.expectedCredentialDefinitionDigest!==undefined&&input.expectedCredentialDefinitionDigest!==credentialDefinitionDigest(entry))throw new WorkError('teloa/version-conflict','连接目标或认证要求已变化，请重新打开连接配置。')
+   const submitted=submittedCredentials(entry,isRecord(input.credentials)?input.credentials:{})
    const serverName=entry.connector.serverName
    // 查重、写凭据、写状态在同一 serverName 锁内：并发 add 不会重复登记或互相覆盖凭据
    return locked(serverName,async()=>{
@@ -1088,7 +1106,7 @@ export function createManagedMcpConnectionHandler(
      await checkManagement()
      await slots.replace(serverName,submitted as Record<string,string>)
      committedEffect()
-     conn._credentialsStored=true
+     conn._credentialsStored=true;conn._credentialDefinitionDigest=credentialDefinitionDigest(entry);conn._credentialRevision=randomUUID()
     }
     await writeState(state=>{duplicate(state);state.connections.push(conn)})
     return toRecord(conn)
@@ -1123,6 +1141,38 @@ export function createManagedMcpConnectionHandler(
      row._customAuthorization={kind,readOnlyTools:[...readOnlyTools],definitionHash:input.expectedDefinitionHash as string,generation:randomUUID()}
      row._credentialsStored=true;row.status='saved';row.updatedAt=new Date().toISOString();delete row.tools;delete row.errorMessage;delete row.errorCode
      return toRecord(row)
+    })
+   })
+  }
+
+  if(endpoint==='mcp-connections/update-credentials'){
+   if(requests.getStore()?.management)throw new WorkError('teloa/forbidden','请通过本人连接设置页面填写认证值。')
+   const input=taskInput(payload,['id','credentials','expectedCredentialDigest'])
+   if(!uuid(input.id)||typeof input.expectedCredentialDigest!=='string'||!/^[a-f0-9]{64}$/.test(input.expectedCredentialDigest)||!isRecord(input.credentials)||!Object.keys(input.credentials).length||Object.values(input.credentials).some(value=>typeof value!=='string'||!value||value.length>8192||value.includes('\0')))throw invalid('请填写认证值，并携带当前认证配置摘要。')
+   const found=(await readState()).connections.find(row=>row.id===input.id)
+   if(!found)throw invalid('受管 MCP 连接不存在。')
+   return locked(found.serverName,async()=>{
+    const conn=(await readState()).connections.find(row=>row.id===input.id),entry=conn?entryOf(conn):undefined
+    if(!conn||!entry||entry.connector.auth.kind!=='secret'||conn._customDefinition)throw invalid('该连接不支持此认证配置。')
+    if(credentialState(conn,entry)?.digest!==input.expectedCredentialDigest)throw new WorkError('teloa/version-conflict','认证配置已变化，请重新打开连接配置。')
+    const submitted=submittedCredentials(entry,input.credentials as Record<string,unknown>,true)
+    await slots.assertWritable(conn.serverName)
+    const previous=await slots.read(conn.serverName)
+    await checkManagement()
+    if(!conn._credentialUpdatePending&&conn._credentialsStored&&conn._credentialDefinitionDigest===credentialDefinitionDigest(entry)&&Object.entries(submitted).every(([key,value])=>previous[key]===value))return toRecord(conn)
+    // 旧连接没有可证明账号一致的主体绑定。进行中的工作不能在下一次调用时悄悄换到另一账号。
+    if(usagePort&&(await readUsages([conn.serverName])).some(use=>use.kind==='run'))throw new WorkError('teloa/dependency-unavailable','仍有进行中的工作使用此连接，请结束这些工作后再更换认证信息。',{reason:'mcp-credential-active-work'})
+    // 先持久记录本次更新及停止自动恢复；中断或凭据写入结果未知时，旧连接不能携新身份自行复活。
+    const revision=randomUUID()
+    await writeState(state=>{const current=state.connections.find(row=>row.id===conn.id);if(!current)throw invalid('受管 MCP 连接不存在。');current._credentialRevision=revision;current._credentialDefinitionDigest=credentialDefinitionDigest(entry);current._credentialUpdatePending=true;current.status='saved';current.updatedAt=new Date().toISOString();delete current.tools;delete current.errorMessage;delete current.errorCode})
+    await releaseClient(conn.serverName)
+    await checkManagement()
+    // 只补充本次填写项，空白输入由页面省略。认证值只写专用安全存储，更新记录只含随机代次。
+    await slots.patch(conn.serverName,submitted);committedEffect()
+    return writeState(state=>{
+     const current=state.connections.find(row=>row.id===conn.id);if(!current||current._credentialRevision!==revision)throw new WorkError('teloa/version-conflict','认证配置已变化，请重新读取。')
+     current._credentialsStored=true;delete current._credentialUpdatePending;current.updatedAt=new Date().toISOString()
+     return toRecord(current)
     })
    })
   }
