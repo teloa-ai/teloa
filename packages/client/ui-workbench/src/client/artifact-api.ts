@@ -1,6 +1,7 @@
 import {WorkError,artifactInput,artifactContent,savedArtifactMessage,savedArtifactSource,savedArtifactFeedback,isArtifactFile,roleArtifactSummary,readArtifactAvailability,readArtifactWithdrawalInput,readArtifactWithdrawal,type RoleArtifactSummary,type SavedArtifactVersion,type ArtifactFile} from '@teloa/contract'
 import type {Artifact,ArtifactRevision} from './artifact-preview.js'
 import {recoveryStorageError} from './recovery-error.ts'
+import {createArtifactPublicationApi} from './artifact-publication-api.ts'
 type Call=(method:string,payload:unknown)=>Promise<unknown>
 export type ArtifactSaveJournal={read:()=>string|null;write:(value:string)=>void;clear?:()=>void;exclusive?:<T>(update:()=>T)=>Promise<T>}
 type Pending={intent:string;requestId:string;payload?:unknown}
@@ -22,7 +23,7 @@ export function read(value:unknown):SavedArtifactVersion&{producer?:{taskId:stri
  return {...(producer?{producer:producer as {taskId:string;taskVersion:number;runId:string}}:{}),artifactId:row.artifactId,ownerId:row.ownerId,number:row.number as number,source:savedArtifactSource(row.source),content:artifactContent(row.content),createdAt:row.createdAt}
 }
 export type ArtifactApi=ReturnType<typeof createArtifactApi>
-export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal){
+export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publicationJournal?:ArtifactSaveJournal){
  const fileKey=(file:ArtifactFile)=>JSON.stringify([file.sessionId,file.id,file.path,file.sha256,file.capturedAt])
  const snapshotIdsByFile=new Map<string,string>(),snapshotIdsByMessage=new Map<string,string>()
  const pending=new Map<string,Pending>(),files=new Map<string,ArtifactFile>()
@@ -102,6 +103,7 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal){
   return receipt
  }
  return {
+  publications:createArtifactPublicationApi(call,publicationJournal),
   get:load,
   async availability(artifactId:string){const value=readArtifactAvailability(await call('artifacts/availability',{artifactId}));if(value.artifactId!==artifactId)throw Error('成果可用状态与请求对象不一致。');return value},
   withdrawalPending:(artifactId:string)=>pending.has('withdraw:'+artifactId),

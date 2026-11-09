@@ -75,6 +75,7 @@ export function localizeWorkError(locale: string, error: unknown): string {
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='builder-scope-unconfigured')return translateMessage(locale,'business.builder.unconfigured')
   if(codeOf(error)==='teloa/dependency-unavailable'){
     const reason=detailsFieldOf(error,'reason')
+    if(reason==='publication-image-not-ready')return translateMessage(locale,'artifact.publication.imagePending')
     if(reason==='mcp-auth-rejected')return translateMessage(locale,'create.app.errorAuth')
     if(reason==='mcp-credential-active-work')return translateMessage(locale,'market.catalog.connector.credentialsActiveWork')
     if(reason==='mcp-network-unavailable')return translateMessage(locale,'create.app.errorNetwork')

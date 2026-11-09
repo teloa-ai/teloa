@@ -49,7 +49,7 @@ test('真实已发布成果阅读页：固定版不原地修改，文件可读�
  const browser=await loadPlaywright().chromium.launch(launchOptions());cleanup.push(()=>browser.close());const page=await browser.newPage({viewport:{width:390,height:844}}),errors:string[]=[];page.on('pageerror',(error:Error)=>errors.push(error.message));page.setDefaultTimeout(10000)
  await page.goto('http://127.0.0.1:'+address.port);const reader=page.locator('[data-artifact-reader]');await reader.getByRole('heading',{name:'已发布的调查报告'}).waitFor()
  assert.equal(await reader.getByRole('button',{name:'修改',exact:true}).isDisabled(),true)
- const fixed=reader.getByText('这是已发布的固定版本。修改内容请返回原成果，修改后重新发布。',{exact:true});await fixed.waitFor()
+ const fixed=reader.getByText('这是已发布的副本。修改内容请返回原成果，修改后重新发布。',{exact:true});await fixed.waitFor()
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  if(process.env.TELOA_ARTIFACT_PUBLICATION_SCREENSHOT)await page.screenshot({path:process.env.TELOA_ARTIFACT_PUBLICATION_SCREENSHOT,fullPage:true})
  await reader.getByRole('button',{name:'更多',exact:true}).click();await reader.getByRole('menuitem',{name:'文件',exact:true}).click()
