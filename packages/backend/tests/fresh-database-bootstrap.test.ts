@@ -16,8 +16,57 @@ before(async()=>{
 },{timeout:120000})
 after(async()=>{await pool?.end();await container?.stop()})
 
-/** 2026-10-12核对统一初始化链与静态DDL的完整表清单；期待不在测试运行时从被测实现推导。 */
+/** 2026-11-10核对统一初始化链与静态DDL的完整表清单；期待不在测试运行时从被测实现推导。 */
 const expectedTables=[
+ // 应用与知识采用、员工选择及实际连接默认版本。
+ "teloa_application_adoption_history",
+ "teloa_application_adoption_lineage",
+ "teloa_application_adoption_requests",
+ "teloa_application_adoptions",
+ "teloa_application_default_versions",
+ "teloa_application_selections",
+ "teloa_employee_knowledge_selection_history",
+ "teloa_employee_knowledge_selections",
+ "teloa_knowledge_adoption_requests",
+ "teloa_package_knowledge_adoption_history",
+ "teloa_package_knowledge_adoptions",
+ // 发布版本、预设规则、记录和经验的固定输入，以及旧成果追加来源。
+ "teloa_artifact_input_backfills",
+ "teloa_artifact_publication_jobs",
+ "teloa_artifact_publication_rule_commands",
+ "teloa_artifact_publication_rule_versions",
+ "teloa_artifact_publication_rules",
+ "teloa_artifact_publications",
+ "teloa_business_change_input_sources",
+ "teloa_business_record_input_sources",
+ "teloa_business_record_source_migrations",
+ "teloa_business_record_source_snapshots",
+ "teloa_derived_resource_inputs",
+ "teloa_derived_resource_receipts",
+ "teloa_role_memory_input_sources",
+ "teloa_role_memory_knowledge_sources",
+ "teloa_role_memory_log_sources",
+ "teloa_role_memory_source_snapshots",
+ // 同步来源基线、手动补跑和恢复边界。
+ "teloa_business_sync_baseline_objects",
+ "teloa_business_sync_baselines",
+ "teloa_plan_catchup_batches",
+ "teloa_plan_catchup_claims",
+ "teloa_plan_recovery_boundaries",
+ // 团队历史组合及各类实例保留引用；名字与 teamConfigurationInstanceTables 逐项核对。
+ "teloa_industry_load_restorations",
+ "teloa_team_configuration_connection_refs",
+ "teloa_team_configuration_data_source_refs",
+ "teloa_team_configuration_execution_tool_refs",
+ "teloa_team_configuration_heads",
+ "teloa_team_configuration_knowledge_refs",
+ "teloa_team_configuration_mcp_refs",
+ "teloa_team_configuration_plan_refs",
+ "teloa_team_configuration_plan_source_refs",
+ "teloa_team_configuration_plugin_refs",
+ "teloa_team_configuration_restores",
+ "teloa_team_configuration_revisions",
+ "teloa_team_configuration_skill_refs",
  // 业务包方案已接入的应用身份、资源发行、项目成员和配置历史；逐项核对正式初始化器。
  "teloa_application_bindings",
  "teloa_application_call_audit",

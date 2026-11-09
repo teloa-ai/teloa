@@ -6,6 +6,7 @@ import {artifactSnapshotCoverage} from './artifact-snapshot-sources.ts'
 import {artifactContent} from '@teloa/contract'
 import {initializeDerivedResourceSources,readDerivedResourceInputs,uniqueDerivedResources,type DerivedResourceSource} from './derived-resource-sources.ts'
 import {mergeRoleMemoryKnowledgeSource} from './role-memory-knowledge-sources.ts'
+import {initializeArtifactInputBackfills,migrateArtifactInputBackfills,recordArtifactInputCapture,readArtifactInputBackfill} from './artifact-input-backfill.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type ArtifactSourceReference={artifactId:string;version:number}
@@ -43,7 +44,7 @@ export async function initializeArtifactProvenance(pool:Pool){await pool.query(`
  create or replace function teloa_reject_artifact_source_mutation() returns trigger language plpgsql as $$ begin raise exception 'artifact sources are immutable'; end $$;
  drop trigger if exists teloa_artifact_source_snapshots_immutable on teloa_artifact_source_snapshots;
  create trigger teloa_artifact_source_snapshots_immutable before update or delete on teloa_artifact_source_snapshots for each row execute function teloa_reject_artifact_source_mutation();
-`);await initializeDerivedResourceSources(pool)}
+`);await initializeDerivedResourceSources(pool);await initializeArtifactInputBackfills(pool);await migrateArtifactInputBackfills(pool)}
 export function readDerivedSourceProvenance(value:unknown):ArtifactProvenance{
  try{
   const row=artifactInput(value,['projects','parents','resources'])
@@ -175,17 +176,20 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
 export async function saveArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference,source:SavedArtifactSource,sessions:readonly string[]){
  const provenance=await captureArtifactProvenance(db,owner,reference,source,sessions)
  await db.query('insert into teloa_artifact_source_snapshots values($1,$2,$3,$4)',[owner,reference.artifactId,reference.version,JSON.stringify(provenance)])
+ await recordArtifactInputCapture(db,owner,reference)
  return provenance
 }
 export async function readArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference):Promise<ArtifactProvenance&{publication?:ArtifactPublishedSource}>{
- const row=(await db.query(`select p.provenance,v.source from teloa_artifact_versions v left join teloa_artifact_source_snapshots p using(owner_id,artifact_id,number)
+ const row=(await db.query(`select p.provenance,v.source,b.origin as input_origin,b.provenance as input_provenance from teloa_artifact_versions v left join teloa_artifact_source_snapshots p using(owner_id,artifact_id,number)
+  left join teloa_artifact_input_backfills b on b.owner_id=v.owner_id and b.artifact_id=v.artifact_id and b.number=v.number and b.generation=1
   where v.owner_id=$1 and v.artifact_id=$2 and v.number=$3`,[owner,reference.artifactId,reference.version])).rows[0]
  if(row?.source?.kind==='publication'){
   const fixed=read(row.provenance),publication=await readArtifactPublicationSource(db,owner,reference.artifactId,reference.version)
   if(fixed.projects.length||fixed.parents.length||fixed.resources?.length)throw corrupt()
   return {...fixed,publication:{artifactId:publication.artifactId,target:publication.target}}
  }
- if(row?.provenance)return read(row.provenance)
+ if(row?.provenance)return readArtifactInputBackfill(read(row.provenance),row)
+ if(row?.input_origin!=null)throw corrupt()
  // 迁移前的版本只沿保存时间之前的真实来源回溯；不补造成员，也不将缺记录解释成公开发布。
  const version=(await db.query('select source,created_at from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[owner,reference.artifactId,reference.version])).rows[0]
  if(!version||!(version.created_at instanceof Date))throw corrupt()

@@ -13,12 +13,13 @@ import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
 import {setupDerivedResourceTest,derivedResourceFixture} from '../../backend/tests/derived-resource-test-fixture.ts'
 import {taskReferenceReadTool} from '../../backend/src/work/task-run-reference.ts'
 import {readDerivedResourceInputs} from '../../backend/src/work/derived-resource-sources.ts'
+import {initializeArtifactProvenance} from '../../backend/src/work/artifact-provenance.ts'
 import {installArtifactInputGuard} from '../src/artifact-input-guard.ts'
 import {registerTaskReferenceReader} from '../src/task-reference-reader.ts'
 import {registerTaskToolGuard} from '../src/task-tool-guard.ts'
 import {registerRoleMemoryTools,roleMemoryProposalToolName} from '../src/role-memory.ts'
 
-for(const kind of ['read','explicit'] as const)test('真实PG、TaskRun与ToolRuntime '+kind+'知识来源，SDK发送和无标记冷重放受同一撤回准入约束',{timeout:60000},async t=>{
+for(const kind of ['read','explicit','legacy'] as const)test('真实PG、TaskRun与ToolRuntime '+kind+'知识来源，SDK发送和无标记冷重放受同一撤回准入约束',{timeout:60000},async t=>{
  const environment=await setupDerivedResourceTest(),ctx=new Context();t.after(async()=>{await ctx.fiber.dispose();await environment.close()})
  const f=await derivedResourceFixture(environment,t,{allowedTools:[roleMemoryProposalToolName]})
  for(const plugin of [LlmRuntime,SystemPrompt,ToolRuntime,SessionStore,SessionProjectionRegistry,AgentRegistry])await ctx.plugin(plugin)
@@ -29,7 +30,7 @@ for(const kind of ['read','explicit'] as const)test('真实PG、TaskRun与ToolRu
  registerTaskToolGuard(ctx,id=>f.runs.toolPolicy(f.owner,{sessionId:id}),[roleMemoryProposalToolName])
  t.after(registerTaskReferenceReader(ctx,f.readReference))
  let memory:Awaited<ReturnType<typeof f.propose>>
- if(kind==='read'){
+ if(kind!=='explicit'){
   const result=await ctx.tools.execute({agent,name:taskReferenceReadTool,arguments:{id:f.copy.document.resource.sourceId,version:f.copy.document.contentHash},callId:ToolCallId('read-fixed-knowledge'),signal:AbortSignal.timeout(5000)})
   assert.equal(result.isError,false,JSON.stringify(result));assert.equal((await readDerivedResourceInputs(f.pool,f.owner,[f.sessionId])).length,1)
   memory=await f.propose()
@@ -42,7 +43,17 @@ for(const kind of ['read','explicit'] as const)test('真实PG、TaskRun与ToolRu
  }
  await f.consume(f.sessionId,undefined,memory)
  const artifact=await f.save(),next=SessionId(f.session())
- await f.consume(next,artifact.artifactId,memory)
+ if(kind==='legacy'){
+  // 保留真实工具读取和保存回执，仅回退到升级前缺少资料来源的冻结快照。
+  await f.pool.query('alter table teloa_artifact_source_snapshots disable trigger teloa_artifact_source_snapshots_immutable; alter table teloa_artifact_input_backfills disable trigger teloa_artifact_input_backfills_immutable')
+  try{
+   await f.pool.query("update teloa_artifact_source_snapshots set provenance=provenance-'resources' where owner_id=$1 and artifact_id=$2",[f.owner,artifact.artifactId])
+   await f.pool.query('delete from teloa_artifact_input_backfills where owner_id=$1 and artifact_id=$2',[f.owner,artifact.artifactId])
+  }finally{await f.pool.query('alter table teloa_artifact_source_snapshots enable trigger teloa_artifact_source_snapshots_immutable; alter table teloa_artifact_input_backfills enable trigger teloa_artifact_input_backfills_immutable')}
+  await initializeArtifactProvenance(f.pool)
+ }
+ // 旧成果场景只向后续会话输入成果，不能借另行绑定的记忆掩盖成果来源缺口。
+ await f.consume(next,artifact.artifactId,kind==='legacy'?undefined:memory)
  let calls=0,block=false,enter!:()=>void,release!:()=>void
  const entered=new Promise<void>(done=>{enter=done}),gate=new Promise<void>(done=>{release=done});t.after(release)
  ctx.llm.registerAdapter(['resource-fixture'],new class extends LlmAdapter{

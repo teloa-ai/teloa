@@ -283,7 +283,14 @@ test('缺失历史谱系不能因后来读入发布版本而补成已解限副�
  const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request());await f.consume(publication.artifactId,'origin')
  await f.withdraw(f.original.artifactId)
  const db=await pool.connect()
- try{await db.query('begin');await db.query('alter table teloa_artifact_source_snapshots disable trigger teloa_artifact_source_snapshots_immutable');await db.query('delete from teloa_artifact_source_snapshots where owner_id=$1 and artifact_id=$2',[f.owner,f.ordinary.artifactId]);await assert.rejects(assertArtifactAvailable(db,f.owner,f.ordinary.artifactId,1),{code:'teloa/source-unavailable'})}finally{await db.query('rollback');db.release()}
+ try{
+  await db.query('begin')
+  // 模拟登记机制引入前的旧版本，同时移除新代次标记；只删已登记快照属于存储损坏。
+  await db.query('alter table teloa_artifact_source_snapshots disable trigger teloa_artifact_source_snapshots_immutable; alter table teloa_artifact_input_backfills disable trigger teloa_artifact_input_backfills_immutable')
+  await db.query('delete from teloa_artifact_source_snapshots where owner_id=$1 and artifact_id=$2',[f.owner,f.ordinary.artifactId])
+  await db.query('delete from teloa_artifact_input_backfills where owner_id=$1 and artifact_id=$2',[f.owner,f.ordinary.artifactId])
+  await assert.rejects(assertArtifactAvailable(db,f.owner,f.ordinary.artifactId,1),{code:'teloa/source-unavailable'})
+ }finally{await db.query('rollback');db.release()}
 })
 test('读入旧版本不包含后来追加的文件，读取新版后才可继续复制这些字节',async t=>{
  const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request());await f.consume(publication.artifactId)
