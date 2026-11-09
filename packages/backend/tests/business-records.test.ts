@@ -9,6 +9,7 @@ import * as api from '../src/index.ts'
 import {BusinessDefinitionSourceReader} from '../src/work/business-definition-source.ts'
 import {readBusinessObjectTypeDefinitionVersioned,type BusinessObjectFieldDefinition} from '@teloa/contract'
 import {businessRecordSchemaFingerprint} from '../src/work/business-record-schema.ts'
+import {recordBusinessRecordInputCapture} from '../src/work/business-record-input-backfill.ts'
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
 const unavailable=async():Promise<never>=>{throw Error('不得访问市场或远端来源')}
@@ -144,6 +145,8 @@ test('外部来源禁止本地写；历史失效reference可get/list及原样arc
  const raw={scope:f.input.scope,type:'customer',id:randomUUID(),version:1,title:'历史关联',source:'本地记录',observedAt:identity.now(),receivedAt:identity.now(),quality:'complete' as const,summary:'',fields:[{label:'关联客户',value:'历史值'}]}
  await pool.query('insert into teloa_business_object_snapshots(owner_id,scope_id,object_type,object_id,object_version,snapshot_hash,snapshot,source_id,first_seen_at) values($1,$2,$3,$4,1,$5,$6,$7,now())',[f.actor.ownerId,raw.scope,raw.type,raw.id,businessObjectSnapshotHash(raw),JSON.stringify(raw),f.definition.sourceId])
  await pool.query('insert into teloa_business_record_heads(owner_id,scope_id,object_type,object_id,current_version,source_id,created_at) values($1,$2,$3,$4,1,$5,now())',[f.actor.ownerId,raw.scope,raw.type,raw.id,f.definition.sourceId])
+ // 本例只模拟失效关系字段；人工构造的记录仍登记真实的零输入，旧来源缺失另作迁移验收。
+ await recordBusinessRecordInputCapture(pool,f.actor.ownerId,{scope:raw.scope,type:raw.type,id:raw.id,version:1,snapshotHash:businessObjectSnapshotHash(raw)})
  const target={scope:raw.scope,type:raw.type,id:raw.id}
  assert.deepEqual((await f.records.get(f.actor,target)).fields,raw.fields)
  assert.equal((await f.records.list(f.actor,{scope:raw.scope,type:raw.type,limit:10})).items.length,1)
@@ -174,6 +177,8 @@ test('正式记录页只读展示已固定来源身份的同步对象，仍拒�
  await pool.query('insert into teloa_business_sync_object_ids(owner_id,scope_id,object_type,source_key,external_key,object_id,source_id) values($1,$2,$3,$4,$5,$6,$7)',[owner,scope,'customer','fixed-source-key',id,id,source])
  await pool.query('insert into teloa_business_object_snapshots(owner_id,scope_id,object_type,object_id,object_version,snapshot_hash,snapshot,source_id,first_seen_at) values($1,$2,$3,$4,1,$5,$6,$7,$8)',[owner,scope,'customer',id,businessObjectSnapshotHash(snapshot),JSON.stringify(snapshot),source,identity.now()])
  const local=await f.records.create(f.actor,{...f.input,requestId:randomUUID()})
+ await api.initializeBusinessRecords(pool)
+ assert.equal((await pool.query('select 1 from teloa_business_record_input_backfills where owner_id=$1 and object_id=$2',[owner,id])).rowCount,0,'外部同步来源不按本地生成记录补迁')
  const page=await f.records.list(f.actor,{scope,type:'customer',limit:10})
  assert.deepEqual(page.items.map(item=>item.id),[id,local.id].sort())
  const firstPage=await f.records.list(f.actor,{scope,type:'customer',limit:1})
@@ -276,6 +281,7 @@ test('版本上限明确拒绝，数据库末尾失败不留下新版本或回�
  const {snapshotHash:_,...original}=first,max={...original,version:2147483647}
  await pool.query('insert into teloa_business_object_snapshots(owner_id,scope_id,object_type,object_id,object_version,snapshot_hash,snapshot,source_id,first_seen_at) values($1,$2,$3,$4,$5,$6,$7,$8,now())',[f.actor.ownerId,first.scope,first.type,first.id,max.version,businessObjectSnapshotHash(max),JSON.stringify(max),f.definition.sourceId])
  await pool.query('update teloa_business_record_heads set current_version=$2 where owner_id=$1',[f.actor.ownerId,max.version])
+ await recordBusinessRecordInputCapture(pool,f.actor.ownerId,{scope:first.scope,type:first.type,id:first.id,version:max.version,snapshotHash:businessObjectSnapshotHash(max)})
  const baseline=await counts(f.actor.ownerId)
  await assert.rejects(f.records.archive(f.actor,{scope:first.scope,type:first.type,id:first.id,expectedVersion:max.version,requestId:randomUUID()}),{code:'teloa/conflict'})
  assert.deepEqual(await counts(f.actor.ownerId),baseline)

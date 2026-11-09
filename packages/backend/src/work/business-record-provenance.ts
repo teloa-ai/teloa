@@ -3,6 +3,8 @@ import {WorkError,type BusinessObjectReference,type SavedArtifactSource,type Art
 import {captureWorkSourceProvenance,readDerivedSourceProvenance,type ArtifactProvenance,type ArtifactProjectSource} from './artifact-provenance.ts'
 import {assertArtifactAvailable} from './artifact-availability.ts'
 import {uniqueDerivedResources,type DerivedResourceSource} from './derived-resource-sources.ts'
+import {initializeBusinessRecordInputBackfills,recordBusinessRecordInputCapture,businessRecordInputOrigins,recordInputKey,inheritBusinessRecordInputBackfill} from './business-record-input-backfill.ts'
+import type {MemoryInputHistory} from './role-memory-input-backfill.ts'
 
 export type BusinessRecordSourceActor={ownerId:string;scopeIds:string[];sessionId?:string}
 export type BusinessRecordSourceAdmission={sessionId?:string;reference:BusinessObjectReference|{kind:'business-change';scope:string;id:string};projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}
@@ -19,6 +21,8 @@ export function registerBusinessRecordSourceAuthority(pool:Pool,owner:string,aut
 /** 来源与固定记录版本同事务写入；输入绑定钉住原版本，普通复制不能变成发布。 */
 export async function initializeBusinessRecordProvenance(pool:Pool){await pool.query(`
  alter table teloa_business_object_snapshots add column if not exists source_restricted boolean not null default false;
+ -- 保留早期全局迁移回执；新的按版本补迁不改写它或原来源快照。
+ create table if not exists teloa_business_record_source_migrations(version integer primary key,completed_at timestamptz not null);
  create table if not exists teloa_business_record_source_snapshots(
   owner_id text not null,scope_id text not null,object_type text not null,object_id text not null,object_version integer not null,
   provenance jsonb not null,primary key(owner_id,scope_id,object_type,object_id,object_version),
@@ -40,71 +44,48 @@ export async function initializeBusinessRecordProvenance(pool:Pool){await pool.q
  end $$;
  drop trigger if exists teloa_business_record_source_visibility on teloa_business_object_snapshots;
  create trigger teloa_business_record_source_visibility before update of source_restricted on teloa_business_object_snapshots for each row execute function teloa_preserve_record_source_visibility();
-`)}
+`);await initializeBusinessRecordInputBackfills(pool)}
 export async function readBusinessRecordSources(db:PoolClient,owner:string,ref:BusinessObjectReference):Promise<ArtifactProvenance>{
- const row=(await db.query(`select s.snapshot_hash,s.source_restricted,p.provenance from teloa_business_object_snapshots s
- left join teloa_business_record_source_snapshots p using(owner_id,scope_id,object_type,object_id,object_version)
- where s.owner_id=$1 and s.scope_id=$2 and s.object_type=$3 and s.object_id=$4 and s.object_version=$5`,[owner,ref.scope,ref.type,ref.id,ref.version])).rows[0]
+ const row=(await businessRecordInputOrigins(db,owner,[ref])).get(recordInputKey(ref))
  if(!row||row.snapshot_hash!==ref.snapshotHash)throw corrupt()
- if(row.provenance==null){if(row.source_restricted)throw corrupt();return empty()}
- const provenance=readDerivedSourceProvenance(row.provenance)
- if(row.source_restricted!==businessRecordSourcesRestricted(provenance))throw corrupt()
- return provenance
+ return inheritBusinessRecordInputBackfill(db,owner,row,empty())
 }
 export async function saveBusinessRecordSources(db:PoolClient,owner:string,ref:BusinessObjectReference,source:ArtifactProvenance){
  const provenance=readDerivedSourceProvenance(source)
- if(!businessRecordSourcesRestricted(provenance))return
- await db.query('insert into teloa_business_record_source_snapshots values($1,$2,$3,$4,$5,$6)',[owner,ref.scope,ref.type,ref.id,ref.version,JSON.stringify(provenance)])
+ if(businessRecordSourcesRestricted(provenance))await db.query('insert into teloa_business_record_source_snapshots values($1,$2,$3,$4,$5,$6)',[owner,ref.scope,ref.type,ref.id,ref.version,JSON.stringify(provenance)])
+ await recordBusinessRecordInputCapture(db,owner,ref)
 }
 export function mergeBusinessRecordSources(sources:ArtifactProvenance[]):ArtifactProvenance{
  return readDerivedSourceProvenance({projects:[...new Map(sources.flatMap(s=>s.projects).map(s=>[JSON.stringify(s),s])).values()],parents:[...new Map(sources.flatMap(s=>s.parents).map(s=>[s.artifactId+':'+s.version,s])).values()],resources:uniqueDerivedResources(sources.flatMap(s=>s.resources??[]))})
 }
-/** 旧批次按当时的指令时间回溯；后来才读取的资料不能追溯污染旧记录。 */
-export async function migrateBusinessRecordSources(pool:Pool){
- const db=await pool.connect()
- try{
-  await db.query('begin')
-  await db.query("select pg_advisory_xact_lock(hashtextextended('teloa/business-record-source-migration/v1',0))")
-  await db.query('create table if not exists teloa_business_record_source_migrations(version integer primary key,completed_at timestamptz not null)')
-  if((await db.query('select 1 from teloa_business_record_source_migrations where version=1')).rowCount){await db.query('commit');return}
-  const sources=new BusinessRecordSourceService(pool,()=>new Date().toISOString())
-  await db.query(`declare teloa_record_source_history no scroll cursor for
-   with origins as materialized(select owner_id,unnest(child_request_ids) child_id,source,created_at from teloa_business_record_batches where source is not null)
-   select s.*,o.source,o.created_at as instruction_at,p.provenance from teloa_business_object_snapshots s
-   join teloa_business_record_heads h using(owner_id,scope_id,object_type,object_id)
-   left join teloa_business_record_receipts r on r.owner_id=s.owner_id and r.scope_id=s.scope_id and r.result_reference->>'type'=s.object_type
-    and r.result_reference->>'id'=s.object_id and r.result_reference->>'version'=s.object_version::text
-   left join origins o on o.owner_id=r.owner_id and o.child_id=r.request_id
-   left join teloa_business_record_source_snapshots p on p.owner_id=s.owner_id and p.scope_id=s.scope_id and p.object_type=s.object_type and p.object_id=s.object_id and p.object_version=s.object_version
-   order by s.owner_id,s.scope_id,s.object_type,s.object_id,s.object_version`)
-  let previousKey='',previous=empty()
-  for(;;){
-   const rows=(await db.query('fetch forward 200 from teloa_record_source_history')).rows
-   if(!rows.length)break
-   for(const row of rows){
-    const key=JSON.stringify([row.owner_id,row.scope_id,row.object_type,row.object_id])
-    if(key!==previousKey){previousKey=key;previous=empty()}
-    if(row.provenance!=null){previous=readDerivedSourceProvenance(row.provenance);if(row.source_restricted!==businessRecordSourcesRestricted(previous))throw corrupt();continue}
-    if(row.source_restricted)throw corrupt()
-    let captured=empty()
-    if(row.source!=null){
-     if(typeof row.source.sessionId!=='string'||!row.source.sessionId.trim()||!(row.instruction_at instanceof Date))throw corrupt()
-     captured=await sources.capture(db,{ownerId:row.owner_id,scopeIds:[row.scope_id]},row.scope_id,row.source.sessionId,row.instruction_at)
-    }
-    previous=mergeBusinessRecordSources([previous,captured])
-    if(!businessRecordSourcesRestricted(previous))continue
-    const ref={scope:row.scope_id,type:row.object_type,id:row.object_id,version:row.object_version,snapshotHash:row.snapshot_hash}
-    await db.query('update teloa_business_object_snapshots set source_restricted=true where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5',[row.owner_id,ref.scope,ref.type,ref.id,ref.version])
-    await saveBusinessRecordSources(db,row.owner_id,ref,previous)
-   }
+export async function captureBusinessRecordInputs(db:Pick<PoolClient,'query'>,owner:string,scope:string,sessionId?:string,before?:Date,history?:MemoryInputHistory):Promise<ArtifactProvenance>{
+ if(!sessionId)return empty()
+ const hasRuns=(await db.query("select to_regclass('teloa_task_runs') as present")).rows[0]?.present
+ const run=hasRuns?(await db.query('select task_id,task_version from teloa_task_runs where owner_id=$1 and session_id=$2 and ($3::timestamptz is null or created_at<=$3) order by created_at desc,id desc limit 1',[owner,sessionId,before??null])).rows[0]:undefined
+ const source:SavedArtifactSource=run?{kind:'task',id:run.task_id,scope,title:'业务记录来源',version:run.task_version+' · 工作'}:{kind:'session',id:sessionId,scope,title:'业务记录来源',version:'会话'}
+ return captureWorkSourceProvenance(db,owner,source,[sessionId],before,history)
+}
+/** 记录或草稿已进入旧上下文，即使后续没有成果标记，也必须在模型发送前重新准入。 */
+export async function authorizeBusinessRecordInputHistory(pool:Pool,db:PoolClient,owner:string,sessionId:string):Promise<number>{
+ const tables=new Set((await db.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[[ 'teloa_business_record_input_sources','teloa_business_change_input_sources' ]])).rows.map(row=>row.name))
+ const service=new BusinessRecordSourceService(pool,()=>new Date().toISOString()),authorized=new Map<string,WorkError|null>(),history:MemoryInputHistory={active:new Set(),sources:new Map()}
+ let count=0
+ if(tables.has('teloa_business_record_input_sources')){
+  const inputs=(await db.query('select * from teloa_business_record_input_sources where owner_id=$1 and session_id=$2 limit 4097',[owner,sessionId])).rows
+  if(inputs.length>4096)throw new WorkError('teloa/source-unavailable','会话记录输入超过本次可核验范围。')
+  const ref=(row:any)=>({scope:row.scope_id,type:row.object_type,id:row.object_id,version:row.object_version}),origins=await businessRecordInputOrigins(db,owner,inputs.map(ref))
+  for(const input of inputs){
+   const row=origins.get(recordInputKey(ref(input)));if(!row)throw corrupt()
+   const source=await inheritBusinessRecordInputBackfill(db,owner,row,readDerivedSourceProvenance(input.provenance),history,input.created_at)
+   if(businessRecordSourcesRestricted(source)){await service.authorizeInput(db,{ownerId:owner,scopeIds:[row.scope_id],sessionId},{...ref(row),snapshotHash:row.snapshot_hash},source,authorized);count++}
   }
-  await db.query('close teloa_record_source_history')
-  await db.query(`insert into teloa_business_data_changes(owner_id,scope_id,revision)
-   select distinct owner_id,scope_id,1 from teloa_business_object_snapshots where source_restricted
-   on conflict(owner_id,scope_id) do update set revision=teloa_business_data_changes.revision+1`)
-  await db.query('insert into teloa_business_record_source_migrations values(1,now())')
-  await db.query('commit')
- }catch(error){await db.query('rollback');throw error}finally{db.release()}
+ }
+ if(tables.has('teloa_business_change_input_sources')){
+  const inputs=(await db.query('select i.change_id,i.provenance,c.scope_id from teloa_business_change_input_sources i join teloa_business_change_sets c on c.owner_id=i.owner_id and c.id=i.change_id where i.owner_id=$1 and i.session_id=$2 limit 4097',[owner,sessionId])).rows
+  if(inputs.length>4096)throw new WorkError('teloa/source-unavailable','会话修改草稿输入超过本次可核验范围。')
+  for(const input of inputs){const source=readDerivedSourceProvenance(input.provenance);if(businessRecordSourcesRestricted(source)){await service.authorize(db,{ownerId:owner,scopeIds:[input.scope_id],sessionId},{kind:'business-change',scope:input.scope_id,id:input.change_id},source);count++}}
+ }
+ return count
 }
 export class BusinessRecordSourceService{
  private readonly pool:Pool
@@ -116,11 +97,7 @@ export class BusinessRecordSourceService{
   return (await db.query('select project_id from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2',[actor.ownerId,actor.sessionId])).rows[0]?.project_id??null
  }
  async capture(db:PoolClient,actor:BusinessRecordSourceActor,scope:string,sessionId?:string,before?:Date):Promise<ArtifactProvenance>{
-  if(!sessionId)return empty()
-  const hasRuns=(await db.query("select to_regclass('teloa_task_runs') as present")).rows[0]?.present
-  const run=hasRuns?(await db.query('select task_id,task_version from teloa_task_runs where owner_id=$1 and session_id=$2 and ($3::timestamptz is null or created_at<=$3) order by created_at desc,id desc limit 1',[actor.ownerId,sessionId,before??null])).rows[0]:undefined
-  const source:SavedArtifactSource=run?{kind:'task',id:run.task_id,scope,title:'业务记录来源',version:run.task_version+' · 工作'}:{kind:'session',id:sessionId,scope,title:'业务记录来源',version:'会话'}
-  return captureWorkSourceProvenance(db,actor.ownerId,source,[sessionId],before)
+  return captureBusinessRecordInputs(db,actor.ownerId,scope,sessionId,before)
  }
  async authorize(db:PoolClient,actor:BusinessRecordSourceActor,reference:BusinessRecordSourceAdmission['reference'],source:ArtifactProvenance):Promise<void>{
   const provenance=await this.resolveAccess(db,actor.ownerId,source)
@@ -141,7 +118,8 @@ export class BusinessRecordSourceService{
   return {...readDerivedSourceProvenance({parents:source.parents,projects:[...new Map(projects.map(p=>[JSON.stringify(p),p])).values()],resources:uniqueDerivedResources(resources)}),...(publications.length?{publications:[...new Map(publications.map(p=>[p.artifactId,p])).values()]}:{})}
  }
  async consume(db:PoolClient,actor:BusinessRecordSourceActor,reference:BusinessObjectReference,authorized?:Map<string,WorkError|null>):Promise<ArtifactProvenance>{
-  const source=await readBusinessRecordSources(db,actor.ownerId,reference)
+  let source:ArtifactProvenance
+  try{source=await readBusinessRecordSources(db,actor.ownerId,reference)}catch(error){if(!actor.sessionId&&error instanceof WorkError&&error.code==='teloa/source-unavailable')return empty();throw error}
   // 没有会话的宿主本人查看保留历史能力；模型入口必须提供服务端解析的真实会话。
   if(!actor.sessionId||!businessRecordSourcesRestricted(source))return source
   await this.authorizeInput(db,actor,reference,source,authorized)

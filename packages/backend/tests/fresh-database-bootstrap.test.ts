@@ -39,6 +39,7 @@ const expectedTables=[
  "teloa_artifact_publications",
  "teloa_business_change_input_sources",
  "teloa_business_record_input_sources",
+ "teloa_business_record_input_backfills",
  "teloa_business_record_source_migrations",
  "teloa_business_record_source_snapshots",
  "teloa_derived_resource_inputs",

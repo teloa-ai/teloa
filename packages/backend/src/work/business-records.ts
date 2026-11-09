@@ -17,8 +17,9 @@ import type {BusinessRecordBatchPreview,BusinessRecordBatchDefinitionGuardSet} f
 import {markBusinessDataChanged} from './business-data.ts'
 import type {BusinessWorkEventFacts,BusinessWorkEventProducers} from './business-work-event-source.ts'
 import type {BusinessWorkSourceRef} from '@teloa/contract'
-import {BusinessRecordSourceService,businessRecordSourcesRestricted,readBusinessRecordSources,saveBusinessRecordSources,mergeBusinessRecordSources,migrateBusinessRecordSources,type BusinessRecordSourceActor} from './business-record-provenance.ts'
+import {BusinessRecordSourceService,businessRecordSourcesRestricted,readBusinessRecordSources,saveBusinessRecordSources,mergeBusinessRecordSources,type BusinessRecordSourceActor} from './business-record-provenance.ts'
 import {readDerivedSourceProvenance,type ArtifactProvenance} from './artifact-provenance.ts'
+import {migrateBusinessRecordInputBackfills,readBusinessRecordInputBackfill} from './business-record-input-backfill.ts'
 type Actor=BusinessRecordSourceActor
 type Dependencies={definitions:Pick<BusinessDefinitionSourceReader,'forScope'>&Partial<Pick<BusinessDefinitionSourceReader,'forScopeVersioned'>>;warehouse:Pick<BusinessWarehouseService,'assertQuota'|'tombstone'>;references:Pick<BusinessSnapshotReferenceService,'pinInTransaction'>;events?:Pick<BusinessWorkEventProducers,'object'>}
 type Head={source_id:string;current_version:number;created_at:Date}
@@ -87,7 +88,9 @@ export async function initializeBusinessRecords(pool:Pool):Promise<void>{
  child_request_ids uuid[] not null check(cardinality(child_request_ids) between 1 and 50),source jsonb,created_at timestamptz not null,
  primary key(owner_id,request_id))`)
  await pool.query("create index if not exists teloa_business_record_batches_recent on teloa_business_record_batches(owner_id,scope_id,(source->>'sessionId'),created_at desc,request_id desc) where source is not null")
- await migrateBusinessRecordSources(pool)
+ await pool.query("create index if not exists teloa_business_record_receipts_target on teloa_business_record_receipts(owner_id,scope_id,(result_reference->>'type'),(result_reference->>'id'),(result_reference->>'version'))")
+ await pool.query('create index if not exists teloa_business_record_batches_children on teloa_business_record_batches using gin(child_request_ids)')
+ await migrateBusinessRecordInputBackfills(pool)
 }
 /** 本地记录统一入口；调用方核验本人或员工身份，快照是唯一字段真源，元数据及回执只保留身份与固定版本。 */
 export class BusinessRecordService{
@@ -140,7 +143,7 @@ export class BusinessRecordService{
   const row=(await db.query('select object_version,source_id,snapshot_hash,snapshot,source_restricted from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5',[actor.ownerId,target.scope,target.type,target.id,target.version])).rows[0] as SnapshotRow|undefined
   if(!row)throw requestedHistory?new WorkError('teloa/not-found','指定的历史记录版本不存在或已按保留规则清理。'):corrupt()
   const snapshot=this.readSnapshot(row,target,sourceId)
-  if(consume&&row.source_restricted)await this.sources.consume(db,actor,reference(snapshot))
+  if(consume&&(row.source_restricted||actor.sessionId))await this.sources.consume(db,actor,reference(snapshot))
   return snapshot
  }
  private readSnapshot(row:SnapshotRow,target:BusinessRecordTarget&{id:string;version:number},sourceId:string):BusinessObjectSnapshot{
@@ -234,10 +237,12 @@ export class BusinessRecordService{
    for(;;){
     const candidates=await businessRecordListRows(db,actor.ownerId,target,position,collection?.current??[],projectId)
     for(const row of candidates){
-     if(row.source_restricted!==(row.provenance!=null&&businessRecordSourcesRestricted(readDerivedSourceProvenance(row.provenance))))throw corrupt()
-     if(actor.sessionId&&row.source_restricted){
-      try{await this.sources.authorizeInput(db,actor,{scope:target.scope,type:target.type,id:row.object_id,version:row.object_version,snapshotHash:row.snapshot_hash},readDerivedSourceProvenance(row.provenance),authorized)}
-      catch(error){if(error instanceof WorkError&&['teloa/forbidden','teloa/source-unavailable'].includes(error.code))continue;throw error}
+     try{
+      row.provenance=readBusinessRecordInputBackfill({...row,scope_id:target.scope,object_type:target.type,local:row.head_version!==null})
+      if(actor.sessionId&&row.source_restricted)await this.sources.authorizeInput(db,actor,{scope:target.scope,type:target.type,id:row.object_id,version:row.object_version,snapshotHash:row.snapshot_hash},readDerivedSourceProvenance(row.provenance),authorized)
+     }catch(error){
+      if(actor.sessionId&&error instanceof WorkError&&['teloa/forbidden','teloa/source-unavailable'].includes(error.code))continue
+      if(!(error instanceof WorkError&&error.code==='teloa/source-unavailable'&&!actor.sessionId))throw error
      }
      rows.push(row);if(rows.length>target.limit)break
     }

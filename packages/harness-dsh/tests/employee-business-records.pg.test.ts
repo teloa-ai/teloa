@@ -28,7 +28,8 @@ import {captureWorkSourceProvenance} from '../../backend/src/work/artifact-prove
 import {currentVersionSubquery} from '../../backend/src/work/business-warehouse.ts'
 import {loadBusinessViewSnapshots} from '../../backend/src/work/business-view-compute.ts'
 import {readFixedBusinessTaskReference} from '../../backend/src/work/business-tasks.ts'
-import {migrateBusinessRecordSources} from '../../backend/src/work/business-record-provenance.ts'
+import {migrateBusinessRecordInputBackfills} from '../../backend/src/work/business-record-input-backfill.ts'
+import {legacyBusinessRecordInputs} from '../../backend/tests/business-record-input-test-fixture.ts'
 import {createProjectRuntimeAdapters} from '../src/project-runtime-adapters.ts'
 import {parseBusinessImportCsv} from '../../backend/src/work/business-import-csv.ts'
 
@@ -257,17 +258,22 @@ test('公共记录变为受限版本后 SQL 和台账不会退回旧版本，修
  assert.equal((await pool.query('select source_restricted from teloa_business_object_snapshots where owner_id=$1 and object_id=$2',[f.owner,applied.receipt!.items[0]!.id])).rows[0].source_restricted,true,'本人修改和采用仍保留旧草稿来源，不等于公开发布')
 })
 
-test('历史项目批次迁移保留原版本和后续普通编辑的限制，重复启动不重写来源',async t=>{
+test('历史项目批次追加来源，无法核验的后续编辑保留历史但不继续输入，重复启动不重写来源',async t=>{
  const f=await fixture(),a=await f.work();t.after(()=>a.ctx.fiber.dispose());await projectWork(f,a,t)
  const requestId=randomUUID(),batch=await f.records.batch(f.actor,{requestId,scope:f.scope,operations:[f.operation]}),first=batch.items[0]!
  await f.records.edit(f.actor,{requestId:randomUUID(),scope:f.scope,type:'ticket',id:first.id,expectedVersion:1,fields:f.operation.fields})
  await pool.query('update teloa_business_record_batches set source=$3,created_at=now() where owner_id=$1 and request_id=$2',[f.owner,requestId,JSON.stringify({sessionId:a.sessionId,messageId:randomUUID(),seq:1})])
- await pool.query('delete from teloa_business_record_source_migrations where version=1')
- await migrateBusinessRecordSources(pool)
+ await legacyBusinessRecordInputs(pool,f.owner,[first.id])
+ await migrateBusinessRecordInputBackfills(pool)
  const rows=(await pool.query('select object_version,source_restricted from teloa_business_object_snapshots where owner_id=$1 and object_id=$2 order by object_version',[f.owner,first.id])).rows
  assert.deepEqual(rows,[{object_version:1,source_restricted:true},{object_version:2,source_restricted:true}])
- await migrateBusinessRecordSources(pool)
- assert.equal((await pool.query('select count(*)::int n from teloa_business_record_source_snapshots where owner_id=$1',[f.owner])).rows[0].n,2)
+ const migrated=(await pool.query('select object_version,provenance from teloa_business_record_input_backfills where owner_id=$1 order by object_version',[f.owner])).rows
+ assert.ok(migrated[0].provenance.projects.length);assert.equal(migrated[1].provenance,null)
+ await migrateBusinessRecordInputBackfills(pool)
+ assert.deepEqual((await pool.query('select object_version,provenance from teloa_business_record_input_backfills where owner_id=$1 order by object_version',[f.owner])).rows,migrated)
+ assert.equal((await pool.query('select count(*)::int n from teloa_business_record_source_snapshots where owner_id=$1',[f.owner])).rows[0].n,0,'原缺失快照不伪装为当时已捕获')
+ assert.equal((await f.records.get(f.actor,{scope:f.scope,type:'ticket',id:first.id})).version,2)
+ await assert.rejects(f.records.get({...f.actor,sessionId:a.sessionId},{scope:f.scope,type:'ticket',id:first.id}),{code:'teloa/source-unavailable'})
 })
 
 test('来源条目撤回后记录列表跳过不可用内容，相同失效来源只核验一次，本人历史仍在',async t=>{

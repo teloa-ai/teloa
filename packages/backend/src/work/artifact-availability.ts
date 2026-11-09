@@ -6,6 +6,7 @@ import {readArtifactRunSources} from './artifact-run-sources.ts'
 import {artifactSessionInputs,authorizeArtifactProjectSources,readArtifactProvenance,initializeArtifactProvenance,type ArtifactProjectSource,type ArtifactSourceReference} from './artifact-provenance.ts'
 import {bindRoleMemoryInputs,type RoleMemoryInputReference,type RoleMemoryInputActor} from './role-memory-sources.ts'
 import {uniqueDerivedResources,readDerivedResourceInputs,assertDerivedResourceSources,type DerivedResourceSource} from './derived-resource-sources.ts'
+import {authorizeBusinessRecordInputHistory} from './business-record-provenance.ts'
 
 type Db=Pick<PoolClient,'query'>
 type SourceReadCache={heads:Map<string,number>;provenance:Map<string,Awaited<ReturnType<typeof readArtifactProvenance>>>}
@@ -130,7 +131,8 @@ export class ArtifactAvailabilityService{
    if(row.memoryReferences!==undefined&&!Array.isArray(row.memoryReferences))throw new WorkError('teloa/invalid-input','员工经验输入来源不正确。')
    const resourceInputs=typeof sessionId==='string'?await readDerivedResourceInputs(db,owner,[sessionId]):[]
    if(resourceInputs.length&&typeof sessionId==='string')await authorizeArtifactProjectSources(this.pool,db,owner,{sessionId,reference:{kind:'resource-input',sessionId},projects:[],resources:resourceInputs})
-   return unique.length+resourceInputs.length+await bindRoleMemoryInputs(this.pool,db,owner,typeof sessionId==='string'?sessionId:undefined,(row.memoryReferences??[]) as RoleMemoryInputReference[],this.now,memoryActor)
+   const recordInputs=typeof sessionId==='string'?await authorizeBusinessRecordInputHistory(this.pool,db,owner,sessionId):0
+   return unique.length+resourceInputs.length+recordInputs+await bindRoleMemoryInputs(this.pool,db,owner,typeof sessionId==='string'?sessionId:undefined,(row.memoryReferences??[]) as RoleMemoryInputReference[],this.now,memoryActor)
  }
  async admitInput(owner:string,input:{sessionId?:string;references:readonly {artifactId:string;version:number}[];artifactIds?:readonly string[];groupMessageIds?:readonly string[];revisionRequestIds?:readonly string[];memoryReferences?:readonly RoleMemoryInputReference[]},memoryActor?:RoleMemoryInputActor):Promise<{release:()=>Promise<void>}>{
   ownerInput(owner);const db=await this.pool.connect()

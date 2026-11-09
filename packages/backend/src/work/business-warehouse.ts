@@ -80,9 +80,10 @@ export function currentVersionSubquery(includeDeleted:boolean,objectTypeParam:nu
 
 /**
  * 以外键钉住某个对象版本的表：清理若删到它们引用的历史版本会整批 23503 失败，因此逐表排除。
+ * 历史补迁也保留其正文，已捕获的零输入登记不额外阻止正常保留清理。
  * 表名只取这里的常量；不存在的表（只装了业务数据那几张的库）直接跳过。
  */
-const referencingTables=['teloa_business_task_sources','teloa_security_actions','teloa_business_snapshot_references','teloa_business_object_work_links','teloa_business_task_result_references','teloa_business_record_source_snapshots','teloa_business_record_input_sources'] as const
+const referencingTables=['teloa_business_task_sources','teloa_security_actions','teloa_business_snapshot_references','teloa_business_object_work_links','teloa_business_task_result_references','teloa_business_record_source_snapshots','teloa_business_record_input_sources','teloa_business_record_input_backfills'] as const
 
 export class BusinessWarehouseService{
  private readonly pool:Pool
@@ -139,7 +140,7 @@ export class BusinessWarehouseService{
   const cutoff=new Date(Date.parse(this.identity.now())-retentionDays*day).toISOString()
   const present=(await this.pool.query('select name from unnest($1::text[]) as name where to_regclass(name) is not null',[[...referencingTables]])).rows.map(row=>row.name as string)
   const guards=referencingTables.filter(name=>present.includes(name)).map(name=>
-   ` and not exists(select 1 from ${name} r where r.owner_id=s.owner_id and r.scope_id=s.scope_id and r.object_type=s.object_type and r.object_id=s.object_id and r.object_version=s.object_version)`).join('')
+   ` and not exists(select 1 from ${name} r where r.owner_id=s.owner_id and r.scope_id=s.scope_id and r.object_type=s.object_type and r.object_id=s.object_id and r.object_version=s.object_version${name==='teloa_business_record_input_backfills'?" and r.origin='historical'":''})`).join('')
   let total=0
   let fkRetries=0
   for(;;){

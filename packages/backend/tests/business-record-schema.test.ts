@@ -48,7 +48,7 @@ function guardFixture(){
  const queries:Array<{sql:string;values:unknown[]}>=[]
  const db={query:async(sql:string,values:unknown[]=[])=>{queries.push({sql,values});return {rows:[],rowCount:0}}} as unknown as PoolClient
  const unavailable=async():Promise<never>=>{throw Error('守卫拒绝前不得准备、写入或连接事务')}
- const dependencies={definitions:{forScope:unavailable,forScopeVersioned:async()=>[{origin:{kind:'local-configuration'},sources:new Map([['records',{}]]),objectTypes:[{definition:definition()}]}]},warehouse:{assertQuota:unavailable},references:{pinInTransaction:unavailable}} as unknown as ConstructorParameters<typeof BusinessRecordService>[2]
+ const dependencies={definitions:{forScope:unavailable,forScopeVersioned:async()=>[{origin:{kind:'local-configuration'},sources:new Map([['records',{}]]),objectTypes:[{definition:definition()}],mappings:[]}]},warehouse:{assertQuota:unavailable},references:{pinInTransaction:unavailable}} as unknown as ConstructorParameters<typeof BusinessRecordService>[2]
  const records=new BusinessRecordService({connect:unavailable} as unknown as Pool,{now:()=>new Date().toISOString()},dependencies)
  const actor={ownerId:'test-owner',scopeIds:['SOC']},input={requestId:'ed8c27f8-6ebc-4f88-b849-a0a84bc8f03b',scope:'SOC',operations:[{operation:'create',type:'customer',title:'测试客户',summary:'',fields:[{name:'state',value:'新建'}]}]}
  return {records,db,actor,input,queries}
