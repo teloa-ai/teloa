@@ -7,6 +7,7 @@ import {artifactSessionInputs,authorizeArtifactProjectSources,readArtifactProven
 import {bindRoleMemoryInputs,type RoleMemoryInputReference,type RoleMemoryInputActor} from './role-memory-sources.ts'
 import {uniqueDerivedResources,readDerivedResourceInputs,assertDerivedResourceSources,type DerivedResourceSource} from './derived-resource-sources.ts'
 import {authorizeBusinessRecordInputHistory} from './business-record-provenance.ts'
+import {bindBusinessHistoryInputs,type BusinessHistoryInput} from './business-history-inputs.ts'
 
 type Db=Pick<PoolClient,'query'>
 type SourceReadCache={heads:Map<string,number>;provenance:Map<string,Awaited<ReturnType<typeof readArtifactProvenance>>>}
@@ -134,11 +135,13 @@ export class ArtifactAvailabilityService{
    const recordInputs=typeof sessionId==='string'?await authorizeBusinessRecordInputHistory(this.pool,db,owner,sessionId):0
    return unique.length+resourceInputs.length+recordInputs+await bindRoleMemoryInputs(this.pool,db,owner,typeof sessionId==='string'?sessionId:undefined,(row.memoryReferences??[]) as RoleMemoryInputReference[],this.now,memoryActor)
  }
- async admitInput(owner:string,input:{sessionId?:string;references:readonly {artifactId:string;version:number}[];artifactIds?:readonly string[];groupMessageIds?:readonly string[];revisionRequestIds?:readonly string[];memoryReferences?:readonly RoleMemoryInputReference[]},memoryActor?:RoleMemoryInputActor):Promise<{release:()=>Promise<void>}>{
+ async admitInput(owner:string,input:{sessionId?:string;references:readonly {artifactId:string;version:number}[];artifactIds?:readonly string[];groupMessageIds?:readonly string[];revisionRequestIds?:readonly string[];memoryReferences?:readonly RoleMemoryInputReference[]},memoryActor?:RoleMemoryInputActor,businessHistory:readonly BusinessHistoryInput[]=[]):Promise<{release:()=>Promise<void>}>{
   ownerInput(owner);const db=await this.pool.connect()
   try{
    await db.query('begin')
-   const locked=await this.bindInputInTransaction(db,owner,input,memoryActor)
+   if(businessHistory.length&&(!input.sessionId||!/^[-\w]{1,128}$/.test(input.sessionId)))throw new WorkError('teloa/invalid-input','旧业务工具结果需要真实会话身份。')
+   const historyInputs=businessHistory.length?await bindBusinessHistoryInputs(this.pool,db,owner,input.sessionId!,businessHistory,this.now()):0
+   const locked=await this.bindInputInTransaction(db,owner,input,memoryActor)+historyInputs
    // 已核对显式、历史与间接来源；没有成果头锁时不跨模型首块占用连接。
    if(locked===0){await db.query('commit');db.release();return {release:async()=>{}}}
    let released:Promise<void>|undefined

@@ -123,7 +123,7 @@ import {createPlanRuntime} from './plan-runtime.ts'
 import {runtimeAdmission} from './runtime-admission.ts'
 import {requireNativeInputProvider} from './native-input-provider.ts'
 import {installResidentModelBudget} from './resident-model-budget.ts'
-import {bindArtifactInputSources,installArtifactInputGuard} from './artifact-input-guard.ts'
+import {bindArtifactInputSources,installArtifactInputGuard,readArtifactInputHistory} from './artifact-input-guard.ts'
 import {registerProjectArtifactAccess,ArtifactPublicationRuleService} from '@teloa/backend'
 import {createResidentWorkRuntime,residentOwnerEndpoints} from './resident-work-runtime.ts'
 import {takePlannedRestartReceipt} from './planned-restart-resume.ts'
@@ -3360,7 +3360,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     },
   }))
   // 放在实际上下文读取/复核监听器之后、provider 之前；常驻恢复也须在此准入装好后启动。
-  resources.beforeDatabaseClose(installArtifactInputGuard(ctx,{owner,pool:database.pool,resolveRun:async sessionId=>residentWork?residentWork.resolveRun(sessionId):null,history:sessionId=>{const agent=ctx.agents.get(brandString<SessionId>(sessionId));return agent?readSessionEvents(agent.session):[]}}))
+  resources.beforeDatabaseClose(installArtifactInputGuard(ctx,{owner,pool:database.pool,resolveRun:async sessionId=>residentWork?residentWork.resolveRun(sessionId):null,history:sessionId=>readArtifactInputHistory(ctx,sessionId)}))
   resources.beforeDatabaseClose(startPlanScheduler({recover:(_now,signal)=>pumpResident(signal),tick:(_now,signal)=>pumpResident(signal),report:(_phase,code)=>ctx.logger.warn('Teloa 常驻协作待核对：%s',code)}))
   ctx.provide('teloaWork',teloaWork)
   ctx.provide('teloaAssistantChannels',assistantChannels.service)

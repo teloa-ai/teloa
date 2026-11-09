@@ -1,7 +1,16 @@
 import type {Context} from '@deepseek-ai/cordis'
 import type {GenerateOptions,StreamChunk} from '@deepseek-ai/dsh-llm'
+import {SessionId} from '@deepseek-ai/dsh-session'
 import {ArtifactAvailabilityService,type TaskRun,type RoleMemoryInputReference} from '@teloa/backend'
 import {WorkError,groupRoutingInputSchema,readArtifactInputSourceMarker,type ArtifactInputSourceReference} from '@teloa/contract'
+import {businessHistoryInputs} from './business-history-inputs.ts'
+import {readSessionEvents} from './session-events.ts'
+
+/** 冷会话也读取原生持久日志；不存在或损坏的历史不能假装为空。 */
+export async function readArtifactInputHistory(ctx:Context,sessionId:string){
+ const agent=ctx.agents.get(SessionId(sessionId))
+ return agent?readSessionEvents(agent.session):(await ctx.sessionController.inspect(SessionId(sessionId))).events
+}
 
 export type ArtifactInputReference=ArtifactInputSourceReference
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
@@ -103,7 +112,8 @@ export function installArtifactInputGuard(ctx:Context,options:{owner:string;pool
  return ctx.on('llm/stream',async function*(request,next):AsyncIterable<StreamChunk>{
   request.signal?.throwIfAborted()
   const run=request.sessionId?await options.resolveRun(request.sessionId):null
-  const current=requestSources(request,run),history=sessionSources(request.sessionId&&options.history?await options.history(request.sessionId):[])
+  const events=request.sessionId&&options.history?await options.history(request.sessionId):[]
+  const current=requestSources(request,run),history=sessionSources(events),businessHistory=businessHistoryInputs(events)
   const memoryReferences=[...(current.memoryReferences??[]),...(history.memoryReferences??[])]
   const sources={references:[...current.references,...history.references],artifactIds:history.artifactIds,groupMessageIds:[...new Set([...current.groupMessageIds,...history.groupMessageIds])],revisionRequestIds:[...new Set([...current.revisionRequestIds,...history.revisionRequestIds])],...(memoryReferences.length?{memoryReferences}:{})}
   let memoryActor:undefined|{roleId:string;scope:string}
@@ -111,7 +121,7 @@ export function installArtifactInputGuard(ctx:Context,options:{owner:string;pool
    try{const task=JSON.parse(run.inputText).task;if(task.id!==run.taskId||task.version!==run.taskVersion||typeof task.scope!=='string')throw Error();memoryActor={roleId:run.roleId,scope:task.scope}}
    catch{throw new WorkError('teloa/storage-corrupt','运行的员工经验读取范围不完整。')}
   }
-  const admission=await availability.admitInput(options.owner,{...(request.sessionId?{sessionId:request.sessionId}:{}),...sources},memoryActor)
+  const admission=await availability.admitInput(options.owner,{...(request.sessionId?{sessionId:request.sessionId}:{}),...sources},memoryActor,businessHistory)
   try{
    request.signal?.throwIfAborted()
    // SDK 公开 StreamChunk 是 adapter 的内容/用量/结束输出；首块前仍持有头锁。

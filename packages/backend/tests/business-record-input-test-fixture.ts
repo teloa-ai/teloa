@@ -13,7 +13,7 @@ export async function localInputRecords(f:{pool:Pool;owner:string}){
  draft=await drafts.revise(actor,{requestId:randomUUID(),draftId:draft.id,expectedRevision:draft.revision,patch:{upsertDefinitions:[{kind:'object-type',definition}],upsertPages:[{id:'records',title:'记录',kind:'records',objectType:'ticket',fields:['status'],allowCreate:true,allowEdit:true,allowArchive:true}],homePageId:'records'}})
  await configuration.apply(actor,{requestId:randomUUID(),draftId:draft.id,expectedRevision:draft.revision,expectedBaseVersion:0,previewReceipt:(await preview.preview(actor,{draftId:draft.id,expectedRevision:draft.revision})).receipt})
  actor.scopeIds=[draft.scope,'general']
- return {scope:draft.scope,actor,records:new api.BusinessRecordService(f.pool,identity,{definitions,warehouse:new api.BusinessWarehouseService(f.pool,identity),references:new api.BusinessSnapshotReferenceService(f.pool,identity)})}
+ return {scope:draft.scope,actor,definitions,records:new api.BusinessRecordService(f.pool,identity,{definitions,warehouse:new api.BusinessWarehouseService(f.pool,identity),references:new api.BusinessSnapshotReferenceService(f.pool,identity)})}
 }
 /** 真实服务已经创建/读取记录；这里只还原旧版缺少资料元数据的存储。 */
 export async function legacyBusinessRecordInputs(pool:Pool,owner:string,ids:string[]){

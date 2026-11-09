@@ -125,7 +125,7 @@ export class BusinessRecordSourceService{
   await this.bindInputs(db,actor,[{reference,source}])
   return source
  }
- async authorizeInput(db:PoolClient,actor:BusinessRecordSourceActor,reference:BusinessObjectReference,source:ArtifactProvenance,authorized?:Map<string,WorkError|null>){
+ async authorizeInput(db:PoolClient,actor:BusinessRecordSourceActor,reference:BusinessRecordSourceAdmission['reference'],source:ArtifactProvenance,authorized?:Map<string,WorkError|null>){
   const key=JSON.stringify(source)
   if(authorized?.has(key)){const denied=authorized.get(key);if(denied)throw denied;return}
   try{await this.authorize(db,actor,reference,source);authorized?.set(key,null)}

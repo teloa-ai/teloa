@@ -104,7 +104,7 @@ async function captureHistorical(db:Db,owner:string,document:BusinessChangeSet,h
  return source
 }
 type SourceSnapshot={snapshot_hash:string;created_at:Date;origin:string;provenance:unknown}
-function readFixedSource(document:BusinessChangeSet,fixed:SourceSnapshot):ArtifactProvenance{
+export function readFixedSource(document:BusinessChangeSet,fixed:SourceSnapshot):ArtifactProvenance{
  if(fixed.provenance==null)throw unavailable()
  if(fixed.snapshot_hash!==businessChangeSourceHash(document)||!['captured','historical'].includes(fixed.origin))throw corrupt()
  if(!(fixed.created_at instanceof Date)||fixed.created_at>at(document.updatedAt)||['draft','applied'].includes(document.state)&&fixed.created_at.getTime()!==at(document.updatedAt).getTime())throw corrupt()
