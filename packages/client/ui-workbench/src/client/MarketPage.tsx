@@ -149,7 +149,7 @@ function MarketCatalog(props:MarketProps&{runtime:MarketSkillRuntime;runtimeChan
   const importOwner=contentApi??props.githubSourceApi??atomicImportOwner.current,importDrafts=importOwners.current.get(importOwner)??new Map<MarketImportMode,MarketImportDraft>()
   importOwners.current.set(importOwner,importDrafts)
   const importOrigin=useRef({owner:importOwner,epoch:0});if(importOrigin.current.owner!==importOwner)importOrigin.current={owner:importOwner,epoch:importOrigin.current.epoch+1}
-  const [kind,setKind]=useState<MarketBrowseKind>(marketEntryCategory(navigationState?.category??'teams')),[templateTaxonomy,setTemplateTaxonomy]=useState<TaxonomyFilter>({industry:null,fn:null}),[query,setQuery]=useState(navigationState?.query??''),[importMode,setImportMode]=useState<'upload'|'paste'|'github'|'conversation'|null>(null),[template,setTemplate]=useState(false),[error,setError]=useState(''),[recovering,setRecovering]=useState(false),[lastSelectedId,setLastSelectedId]=useState<string|undefined>(navigationState?.selectedId),[resourceDetailOpen,setResourceDetailOpen]=useState(navigationState?.mobileLayer==='detail')
+  const [kind,setKind]=useState<MarketBrowseKind>(navigationState?.category==='resources'?'resources':marketEntryCategory(navigationState?.category??'teams')),[templateTaxonomy,setTemplateTaxonomy]=useState<TaxonomyFilter>({industry:null,fn:null}),[query,setQuery]=useState(navigationState?.query??''),[importMode,setImportMode]=useState<'upload'|'paste'|'github'|'conversation'|null>(null),[template,setTemplate]=useState(false),[error,setError]=useState(''),[recovering,setRecovering]=useState(false),[lastSelectedId,setLastSelectedId]=useState<string|undefined>(navigationState?.selectedId),[resourceDetailOpen,setResourceDetailOpen]=useState(navigationState?.mobileLayer==='detail')
   const [resourceFilters,setResourceFilters]=useState<MarketResourceFilters>(emptyMarketResourceFilters)
   const [detailReadFailed,setDetailReadFailed]=useState<string>()
   const [appsView,setAppsView]=useState<AppsView>(()=>({...initialAppsView,mine:navigationState?.appsMine??navigationState?.category==='resources',category:navigationState?.appsCategory??'all',query:navigationState?.category==='apps'?navigationState.query??'':''}))
@@ -178,7 +178,8 @@ function MarketCatalog(props:MarketProps&{runtime:MarketSkillRuntime;runtimeChan
     if(!forced||forcedCategorySerial.current===forced.serial)return
     forcedCategorySerial.current=forced.serial
     props.onForceCategoryHandled?.(forced.serial)
-    setKind(marketEntryCategory(forced.category))
+    // 资源管理是明确的上下文入口；分类别名归一不能吞掉已选资源抽屉。
+    setKind(forced.category==='resources'?'resources':marketEntryCategory(forced.category))
     if(forced.category==='resources')setAppsView(current=>({...current,mine:true}))
     setCatalogNavigation([])
     setSkillSecretsView(null)

@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import test from 'node:test'
-import {mount,nodes,marketProps,appsDirectory} from './market-component-harness.ts'
+import {mount,nodes,marketProps,appsDirectory,moduleDirectory} from './market-component-harness.ts'
 import {sandboxMarket} from '../src/client/market-preview.ts'
-import {marketResourceIndex} from '../src/client/market-resource-index.ts'
-import {marketCategoryLabel} from '../src/client/market-home-presentation.ts'
 
 const clientRoot=new URL('../src/client/',import.meta.url)
 const read=(name:string)=>readFile(new URL(name,clientRoot),'utf8')
@@ -44,29 +42,35 @@ test('资料目录以树和正文为主，筛选不再占据目录，390px 主�
 })
 
 test('市场窄窗口保留可回流的分类入口，技能仍到达同一列表',async()=>{
-  const styles=await read('MarketPage.module.css')
-  // 真实工作台总是注入官方目录 API；技能等原分类经同一官方目录区块（kinds 限定类型）到达，本机资源留在「已添加」
+  const styles=await read('MarketPage.module.css'),navigationStyles=await read('MarketModuleDirectory.module.css')
+  // 模块目录整合本机与资源库条目，官方目录作为同类型的补充来源。
   const section=function MarketCatalogSection(){return null}
   const catalogModule=mount('MarketResourceCatalog.tsx').exported,page=mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}})
   const props={...marketProps({category:'home'}),marketCatalogApi:{list:async()=>({counts:{solution:0,dashboard:0,role:0,skill:0,connector:0,model:0}})}}
   let tree=page.render('TestCatalog',props)
   const nav=nodes(tree).find(node=>node.type==='nav'&&node.props['aria-label']==='market.category.aria')!
   const buttons=nodes(nav).filter(node=>node.type==='button')
-  assert.deepEqual(buttons.map(node=>node.children[0]),['market.primary.all','market.primary.employees','market.primary.teams','market.apps.title','market.presentation.category.skill'])
+  assert.deepEqual(buttons.map(node=>node.children[0]),['AI teams','Employees','Applications','Skills','Knowledge','Data sources','Task templates','Automations','Object types','Business views','Business actions','Pages / dashboards','Platform extensions','Models','All'])
   assert.equal(buttons.filter(node=>node.props['aria-current']==='page').length,1)
+  const selector=nodes(nav).find(node=>node.type==='select')!
+  assert.equal(selector.props.value,'teams')
+  assert.equal(nodes(selector).filter(node=>node.type==='option').length,buttons.length)
   assert.equal(nodes(tree).some(node=>node.props['aria-label']==='market.primary.advancedAria'),false,'市场不再挂高级分类')
-  const apps=nodes(tree).filter(node=>node.type==='button'&&node.children.includes('market.apps.title'))
+  const apps=nodes(tree).filter(node=>node.type==='button'&&node.children.includes('Applications'))
   assert.equal(apps.length,1,'应用是市场分类页签，高级菜单不重复')
   apps[0]!.props.onClick();tree=page.render('TestCatalog',props)
   // 1.0：进入应用后是统一应用目录，市场分类保留且「应用」页签选中（见 market-primary-navigation）
   assert.ok(nodes(tree).some(node=>node.type===appsDirectory),'应用入口到达统一应用目录')
-  assert.equal(nodes(tree).filter(node=>node.type==='button'&&node.children.includes('market.apps.title')).length,1,'应用内只有分类页签一处')
-  assert.equal(nodes(tree).find(node=>node.type==='button'&&node.children.includes('market.apps.title'))!.props['aria-current'],'page')
+  assert.equal(nodes(tree).filter(node=>node.type==='button'&&node.children.includes('Applications')).length,1,'应用内只有分类页签一处')
+  assert.equal(nodes(tree).find(node=>node.type==='button'&&node.children.includes('Applications'))!.props['aria-current'],'page')
   assert.equal(nodes(tree).some(node=>node.type==='nav'&&node.props['aria-label']==='market.category.aria'),true,'应用视图保留市场分类')
   tree=mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...props,navigationState:{category:'skill'}})
   assert.equal(tree.props['data-mobile-layer'],'list')
-  assert.deepEqual(nodes(tree).find(node=>node.type===section)!.props.kinds,['skill'],'技能到达同一官方目录区块且只列技能')
+  assert.deepEqual(nodes(tree).find(node=>node.type===section)!.props.kinds,['skill'],'补充官方来源只列技能')
+  assert.equal(nodes(tree).find(node=>node.type===moduleDirectory)!.props.type,'skill','技能有独立模块目录')
   assert.equal(nodes(tree).some(node=>node.type===catalogModule.MarketResourceCatalog),false,'不另挂本机技能块')
+  assert.match(navigationStyles,/\.desktop\{[^}]*display:flex[^}]*flex-wrap:wrap/)
+  assert.match(navigationStyles,/@media\(max-width:720px\)\{\.desktop\{display:none\}\.mobile\{display:flex/)
   assert.match(styles,/\.categories\{[^}]*display:flex[^}]*overflow-x:auto/)
   assert.match(styles,/\.primaryNavigation \.categories\{[^}]*flex-wrap:wrap/)
   assert.match(styles,/\.primaryNavigation \.categories\{[^}]*overflow:visible/)
@@ -106,7 +110,7 @@ test('三个目录页提供向后兼容的恢复初始值与导航变化回调',
 
   assert.match(market,/export type MarketPageNavigationState=/)
   assert.match(market,/navigationState\?:Partial<MarketPageNavigationState>/)
-  assert.match(market,/navigationState\?\.category\?\?'home'/)
+  assert.match(market,/navigationState\?\.category\?\?'teams'/)
   assert.match(market,/navigationState\?\.query\?\?''/)
   assert.match(market,/navigationState\?\.selectedId/)
   assert.match(market,/onNavigationChange\?\./)
@@ -175,30 +179,33 @@ test('Frame 在异步目录挂载和祖先滚动时重新解析当前可见滚�
   assert.doesNotMatch(frame,/directoryScrollerRef/)
 })
 
-test('纯引用选择与返回通过父页面导航回调保持原目录行',()=>{
-  const bundle=sandboxMarket().items.find(item=>item.id==='bundle-security')!,entry=marketResourceIndex([bundle]).find(row=>row.kind==='skill')!
-  const catalogModule=mount('MarketResourceCatalog.tsx').exported,page=mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule})
-  const props=marketProps({category:'skill'},[bundle]);let navigation:any
+test('包模块打开来源详情与返回保持当前类型、搜索和所选来源',()=>{
+  const bundle=sandboxMarket().items.find(item=>item.id==='bundle-security')!
+  const page=mount('MarketPage.tsx'),props=marketProps({category:'skill'},[bundle]);let navigation:any
   props.onNavigationChange=value=>{navigation=value}
+  props.open=id=>{props.itemId=id}
   let root=page.render('TestCatalog',props)
-  const childProps=()=>nodes(root).find(node=>node.type===catalogModule.MarketResourceCatalog)!.props
-  const child=mount('MarketResourceCatalog.tsx')
-  let tree=child.render('MarketResourceCatalog',childProps())
-  nodes(tree).find(node=>node.props['data-teloa-entry']===entry.key)!.props.onClick()
+  const directory=()=>nodes(root).find(node=>node.type===moduleDirectory)!
+  assert.equal(directory().props.type,'skill')
+  assert.deepEqual(directory().props.items,[bundle],'包内资源使用实际来源，不另造本机条目')
+  directory().props.onQueryChange('安全')
   root=page.render('TestCatalog',props)
-  assert.equal(navigation.selectedId,entry.key)
+  assert.equal(directory().props.query,'安全')
+  directory().props.open(bundle.id)
+  root=page.render('TestCatalog',props)
+  assert.equal(props.itemId,bundle.id)
+  assert.equal(navigation.selectedId,bundle.id)
   assert.equal(navigation.mobileLayer,'detail')
-  tree=child.render('MarketResourceCatalog',childProps())
-  const detail=nodes(tree).find(node=>node.props['data-teloa-pane']==='detail')!
-  nodes(detail).find(node=>node.type==='button'&&node.props['aria-label']==='market.back')!.props.onClick()
+  assert.equal(navigation.query,'安全')
+  const drawer=nodes(root).find(node=>typeof node.props.close==='function')!
+  assert.ok(drawer,'打开真实来源详情抽屉')
+  drawer.props.close()
   root=page.render('TestCatalog',props)
-  assert.equal(root.props['data-mobile-layer'],'list')
-  assert.equal(navigation.selectedId,entry.key)
+  assert.equal(props.itemId,undefined)
+  assert.equal(navigation.selectedId,bundle.id)
   assert.equal(navigation.mobileLayer,'list')
-  tree=child.render('MarketResourceCatalog',childProps())
-  const selected=nodes(tree).find(node=>node.props['aria-selected']===true)!
-  assert.equal(selected.props['data-teloa-entry'],entry.key)
-  assert.equal(selected.props.tabIndex,0)
+  assert.equal(directory().props.type,'skill')
+  assert.equal(directory().props.query,'安全')
 })
 
 test('市场资源子目录在 390px 的触控与摘要规则命中实际 ItemCard',async()=>{

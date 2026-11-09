@@ -130,7 +130,7 @@ const makeServices=owner=>{
  });
  const recordApi=createBusinessRecordApi(async(endpoint,input)=>{
   state.calls.push([owner,endpoint,input]);
-  if(endpoint.endsWith('/list'))return {schema:'teloa.business-data-page/v1',sourceId:'local',capturedAt:stamp,items:rows};
+  if(endpoint.endsWith('/list'))return {schema:'teloa.business-data-page/v1',sourceId:'local',capturedAt:stamp,items:rows,collection:{basis:hash,items:rows.map(row=>({id:row.id,status:'local'}))}};
   if(endpoint.endsWith('/get')&&state.recordReference)return {scope:input.scope,type:input.type,id:input.id,version:input.version,snapshotHash:state.recordReference.snapshotHash,title:'Source order',summary:'',source:'local',observedAt:stamp,receivedAt:stamp,quality:'complete',fields:[]};
   if(endpoint.endsWith('/get'))return input.version?versions.get(input.version):latest;
   if(endpoint.endsWith('/archive')){const result={...latest,version:input.expectedVersion+1,deletedAt:'2026-09-29T00:01:00.000Z'};rows=[];latest=result;versions.set(result.version,result);return result}

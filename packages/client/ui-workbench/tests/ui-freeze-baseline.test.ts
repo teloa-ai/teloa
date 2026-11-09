@@ -95,9 +95,9 @@ test('IndustryLoadForm 真实渲染的中文静态文案不含「工作空间/�
   assert.doesNotMatch(markup, /工作空间|范围|单空间/)
 })
 
-test('市场分类数组恒为 industry/dashboard/agent/skill/connector/model/knowledge/work-template/plugin，且「已添加」是独立页签', async () => {
+test('市场分类覆盖全部业务包模块且团队在前，旧「已添加」入口保留', async () => {
   const {MARKET_CATEGORIES} = await import('../lib/types/client/market-home-presentation.js')
-  assert.deepEqual(MARKET_CATEGORIES, ['industry', 'dashboard', 'agent', 'skill', 'connector', 'model', 'knowledge', 'work-template', 'plugin'])
+  assert.deepEqual(MARKET_CATEGORIES, ['industry', 'agent', 'connector', 'skill', 'knowledge', 'data-source', 'work-template', 'plan', 'object-type', 'business-view', 'business-action', 'dashboard', 'plugin', 'model'])
   const source = await read('MarketPage.tsx')
   assert.match(source, /t\('market\.solution\.addedTab'/, '「已添加」页签必须用 market.solution.addedTab 这个独立键')
   assert.doesNotMatch(source, /市场\.单项|market\.tab\.single|market\.solution\.single/, '不应该出现单项/single 这类页签键命名')

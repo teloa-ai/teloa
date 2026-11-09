@@ -232,7 +232,7 @@ test('真实Frame市场入口：应用并入市场分类，左栏只有市场，
  assert.equal(await p.getByRole('button',{name:/^(我的|发现)$/}).count(),0,'父层不再有我的／发现切换')
  assert.equal(await market.getAttribute('aria-current'),'page')
  let props=await p.evaluate(()=>{const v=(window as any).frameFixture.marketProps;return {category:v.navigationState.category,managed:!!v.managed,inCenter:v.inCenter}})
- assert.deepEqual(props,{category:'home',managed:true,inCenter:true},'默认进入 AI 员工目录，应用目录有受管连接')
+ assert.deepEqual(props,{category:'teams',managed:true,inCenter:true},'默认进入 AI 团队目录，应用目录有受管连接')
  const before=await p.evaluate(()=>(window as any).frameFixture.state().marketCategoryRequest.serial)
  await p.evaluate(()=>(window as any).frameFixture.openMarketCategory('apps'))
  await p.waitForFunction((serial:number)=>{const f=(window as any).frameFixture;return f.state().marketCategoryRequest.serial>serial&&f.marketProps.forceCategory?.category==='apps'},before)
@@ -258,9 +258,9 @@ test('真实Frame市场入口：应用并入市场分类，左栏只有市场，
  await p.waitForFunction(()=>(window as any).frameFixture.state().view==='market')
  const shot=process.env.TELOA_CENTER_EVIDENCE;if(shot)await p.screenshot({path:shot+'/真实Frame-市场入口.png'})
 })
-for(const [saved,entry] of [['industry','teams'],['skill','home'],['connector','apps'],['teams','teams']] as const)test('真实Frame启动恢复旧市场类别 '+saved+' 只落回方案 B 主目录 '+entry+'，并改写存下的类别',async t=>{
+for(const [saved,entry] of [['industry','teams'],['skill','skill'],['connector','apps'],['resources','apps'],['teams','teams']] as const)test('真实Frame启动恢复市场类别 '+saved+' 到对应资源类型 '+entry+'，并改写旧类别别名',async t=>{
  const p=await mount(t,'zh-CN',{formal:true,restoreRecord:true,marketCategory:saved})
- assert.equal(await p.evaluate(()=>(window as any).frameFixture.marketMountCategory),entry,'首次挂载即为方案 B 主目录')
+ assert.equal(await p.evaluate(()=>(window as any).frameFixture.marketMountCategory),entry,'首次挂载即为对应资源类型')
  await p.waitForFunction((entry:string)=>JSON.parse((window as any).frameFixture.state().navigationDirectories.market?.category??'{}').category===entry,entry)
 })
 

@@ -99,7 +99,8 @@ for(const theme of ['light','dark'])for(const font of [14,28]){
  test('市场应用：搜索与操作同排、容器回流、分类和菜单可达 '+theme+' '+font,{timeout:120000},async t=>{
   for(const size of sizes){
    const label=JSON.stringify({theme,font,...size}),page=await mount(t,'market',size,font,theme)
-   await page.getByRole('button',{name:'AI 员工',exact:true}).click()
+   const chooseType=async(value:string,label:string)=>{const navigation=page.getByRole('navigation',{name:'市场分类',exact:true});await navigation.waitFor();const picker=navigation.getByRole('combobox',{name:'资源类型'});if(await picker.isVisible()){await picker.selectOption(value);assert.equal(await picker.inputValue(),value)}else{const button=navigation.getByRole('button',{name:label,exact:true});await button.click();assert.equal(await button.getAttribute('aria-current'),'page')}}
+   await chooseType('employees','员工')
    const card=page.locator('button[class*="gridCard"]').first();await card.waitFor()
    const before=await card.boundingBox();await card.hover()
    const tile=await card.evaluate((node:Element)=>{const parent=node.parentElement!,box=node.getBoundingClientRect(),p=parent.getBoundingClientRect();return {bottom:box.bottom,parentBottom:p.bottom,empty:Array.from(parent.querySelectorAll(':scope>[class*="rowAfter"]:empty')).map(el=>el.getBoundingClientRect().height),radius:getComputedStyle(node).borderBottomLeftRadius}})
@@ -108,10 +109,10 @@ for(const theme of ['light','dark'])for(const font of [14,28]){
    assert.notEqual(tile.radius,'0px');const after=await card.boundingBox();assert.deepEqual({width:after.width,height:after.height},{width:before.width,height:before.height},'悬浮不能改变卡片尺寸')
    const actions=await page.getByRole('button',{name:'我的应用与技能',exact:true}).evaluate((node:Element)=>Array.from(node.parentElement!.children).map(el=>el.getBoundingClientRect().toJSON()))
    if(Math.abs(actions[1].y-actions[2].y)<10)assert.ok(actions[2].x-actions[1].right<=24,label+' 市场页头操作应成组靠右，不能被弹性空白拉散')
-   await page.getByRole('button',{name:'应用',exact:true}).click()
+   await chooseType('apps','应用')
    const apps=page.getByRole('region',{name:'应用',exact:true}),search=apps.getByRole('searchbox'),mine=apps.getByRole('button',{name:/^我的应用 \d+$/})
    await search.waitFor();await fits(page,label)
-   const categories=await page.getByRole('navigation',{name:'市场分类',exact:true}).getByRole('button').evaluateAll((nodes:Element[])=>nodes.map(node=>({width:node.clientWidth,text:node.scrollWidth})))
+   const categories=await page.getByRole('navigation',{name:'市场分类',exact:true}).getByRole('button').evaluateAll((nodes:Element[])=>nodes.filter(node=>node.getClientRects().length>0).map(node=>({width:node.clientWidth,text:node.scrollWidth})))
    assert.ok(categories.every((row:{width:number;text:number})=>row.text<=row.width+1),label+' 分类文字不能溢出被压缩的按钮')
    const field=await search.evaluate((node:Element)=>({height:node.parentElement!.getBoundingClientRect().height,line:Number.parseFloat(getComputedStyle(node).lineHeight)}))
    assert.ok(field.height<=field.line+22,label+' 应用搜索不应重复叠加内边距')

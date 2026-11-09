@@ -100,7 +100,7 @@ test('正式页复用同一绘图并按需传入导航/记录 flow；配置元�
  await page.evaluate(()=>(window as any).rendererFixture.render('saved'))
  await page.waitForFunction(()=>(window as any).rendererFixture.calls.length>0)
  assert.equal(await page.locator('[data-view-pie]').innerHTML(),preview)
- assert.deepEqual(await page.evaluate(()=>(window as any).rendererFixture.calls),[['list',{scope:'sales',type:'order',limit:20}]])
+ assert.deepEqual(await page.evaluate(()=>(window as any).rendererFixture.calls),[['list',{scope:'sales',type:'order',limit:20,collection:'all',archived:false}]])
  await page.locator('[data-widget=total]').locator('button').click()
  assert.deepEqual(await page.evaluate(()=>(window as any).rendererFixture.go),[{scope:'sales',section:'data',objectType:'order'}])
  await page.evaluate(()=>(window as any).rendererFixture.render('preview',true))

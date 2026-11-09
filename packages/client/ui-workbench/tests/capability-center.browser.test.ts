@@ -39,8 +39,8 @@ test('精简市场：员工／团队入口、应用连接往返、已添加无�
  await page.keyboard.press('Escape');await page.locator('details[open] > summary[aria-label="创建或导入"]').waitFor({state:'detached'})
  assert.equal(await page.getByRole('button',{name:/^已添加/}).count(),1)
  const categories=page.getByRole('navigation',{name:'市场分类',exact:true})
- assert.deepEqual(await categories.getByRole('button').allTextContents(),['全部','AI 员工','AI 团队','应用','技能'])
- // 发现首页是 AI 员工；2026-10-14 用户选 B：应用是主导航旁的快捷入口，进入统一应用目录——连接器应用与技能同列，但各守应用/技能身份与已装/已连接状态
+ assert.deepEqual(await categories.getByRole('button').allTextContents(),['AI 团队','员工','应用','技能','知识','数据源','任务模板','自动化','对象类型','业务视图','业务动作','业务页面／看板','平台扩展','模型','全部'])
+ // 市场默认进入 AI 团队；应用模块仍保留原配置目录，分别核对应用连接和技能安装事实。
  // 隔离目录没有员工或团队条目：官方目录读完后给出真实空态，而不是补示例或列出连接器；用途分类只在有可选用途时出现（见 market-primary.browser）
  await page.getByRole('status').filter({hasText:'这里还没有内容'}).waitFor()
  assert.equal(await page.getByRole('group',{name:'用途分类',exact:true}).count(),0,'没有可选用途时不渲染只剩「全部」的分类')
@@ -83,9 +83,9 @@ test('精简市场：员工／团队入口、应用连接往返、已添加无�
  assert.equal(await appsSearch.inputValue(),'Git','返回后保留应用搜索');assert.equal(await purposes.locator('[aria-pressed="true"]').innerText(),purpose,'返回后保留用途选择')
  assert.equal(await appsEntry.getAttribute('aria-current'),'page')
  await appsSearch.fill('');await github.waitFor()
- // 在应用里点左栏「市场」回到 AI 员工目录
+ // 在应用里点左栏「市场」回到 AI 团队目录
  await marketEntry.click();await appsSearch.waitFor({state:'detached'})
- assert.equal(await categories.getByRole('button',{name:'AI 员工',exact:true}).getAttribute('aria-current'),'page');assert.equal(await marketEntry.getAttribute('aria-current'),'page');assert.equal(await appsEntry.getAttribute('aria-current'),null)
+ assert.equal(await categories.getByRole('button',{name:'AI 团队',exact:true}).getAttribute('aria-current'),'page');assert.equal(await marketEntry.getAttribute('aria-current'),'page');assert.equal(await appsEntry.getAttribute('aria-current'),null)
  assert.equal(await page.getByText('高级资源',{exact:true}).count(),0)
  assert.equal(await page.getByText('更多筛选',{exact:true}).count(),0)
  const addedEntry=page.getByRole('button',{name:/^已添加/})
