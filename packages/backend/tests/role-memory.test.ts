@@ -14,6 +14,7 @@ import {initializeTaskRuns,roleMemoryNotice,TaskRunService} from '../src/work/ta
 import {TaskAttentionService} from '../src/work/task-attention.ts'
 import {initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
 import {ArtifactService,initializeArtifacts} from '../src/work/artifacts.ts'
+import {ArtifactAvailabilityService} from '../src/work/artifact-availability.ts'
 import {initializeRoleMemory,RoleMemoryService} from '../src/work/role-memory.ts'
 import {initializeRoleMemoryViews,RoleMemoryViewService} from '../src/work/role-memory-views.ts'
 import {initializeCollaboration} from '../src/work/collaboration.ts'
@@ -251,7 +252,9 @@ test('运行只读取当时已确认且来源、岗位范围仍相容的记忆',
  const confirmed=await f.service.confirm(f.human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:1}),refs=await f.service.confirmedForRun(pool,f.owner,{scope:'SOC'},f.role)
  assert.deepEqual(refs,[{id:confirmed.id,version:1,title:confirmed.title,contentHash:confirmed.content.contentHash,markdown:confirmed.content.markdown,source:confirmed.source,visibility:confirmed.visibility}])
  assert.deepEqual(await f.service.confirmedForRun(pool,f.owner,{scope:'general'},{...f.role,scopes:['SOC','general']}),[])
- await pool.query("update teloa_tasks set version=2 where id=$1",[f.task!.id])
+ await new TaskService(pool,identity).edit(f.owner,{taskId:f.task!.id,expectedVersion:1,fields:{title:'已更名的季度复盘'}})
+ assert.deepEqual(await f.service.confirmedForRun(pool,f.owner,{scope:'SOC'},f.role),refs,'普通更新保留原固定依据')
+ await pool.query("update teloa_tasks set version=version+1,state='cancelled' where id=$1",[f.task!.id])
  assert.deepEqual(await f.service.confirmedForRun(pool,f.owner,{scope:'SOC'},f.role),[])
  const listed=(await f.service.list(f.human,{roleId:f.role.id}))[0]!;assert.equal(listed.sourceAvailable,false);assert.equal(listed.content.markdown,confirmed.content.markdown)
 })
@@ -267,7 +270,7 @@ test('正文版本和状态回执不可删除或改写',async()=>{
  assert.equal((await f.service.list(f.human,{roleId:f.role.id}))[0]?.state,confirmed.state)
 })
 
-test('run、artifact、knowledge 来源逐类校验本人、当前版本和可见范围',async()=>{
+test('run、artifact、knowledge 来源逐类校验本人、固定依据和当前撤回范围',async()=>{
  const f=await fixture(),now=identity.now()
  const runId=randomUUID(),runSnapshot={task:{id:f.task!.id,version:1,title:'运行取证',goal:'复核',scope:'SOC'}}
  await pool.query(`insert into teloa_task_runs(id,owner_id,request_id,request_spec,task_id,role_id,task_version,role_version,link_version,session_id,native_request_id,state,input_text,created_at)
@@ -289,7 +292,7 @@ test('run、artifact、knowledge 来源逐类校验本人、当前版本和可�
  for(const memory of memories)await f.service.confirm(f.human,{requestId:randomUUID(),memoryId:memory.id,expectedStateVersion:1})
  const pendingKnowledge=await f.service.create(f.human,{requestId:randomUUID(),roleId:f.role.id,expectedRoleVersion:2,title:'待确认知识',markdown:'确认前再次核验来源。',source:sources[2]!,visibility:{kind:'role',scopeIds:['SOC']}})
  await pool.query("update teloa_task_runs set state='withdrawn' where id=$1",[runId])
- await pool.query('update teloa_artifacts set current_version=2 where id=$1',[artifactId])
+ await new ArtifactAvailabilityService(pool,identity.now).withdraw(f.owner,{requestId:randomUUID(),artifactId,expectedVersion:1,source:artifactSource})
  await pool.query("update teloa_knowledge_items set scope_ids='[\"general\"]' where owner_id=$1 and id=$2",[f.owner,knowledgeId])
  const listed=await f.service.list(f.human,{roleId:f.role.id})
  assert.deepEqual(listed.map(item=>item.sourceAvailable),[false,false,false,false])

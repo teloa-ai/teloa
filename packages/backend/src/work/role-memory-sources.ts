@@ -129,9 +129,11 @@ export async function resolveRoleMemorySources(db:Db,owner:string,source:Artifac
 /** 在候选去重和写入之前核验本次生成运行，旧候选不能成为独立新请求的授权。 */
 export async function authorizeRoleMemoryProposal(pool:Pool,db:PoolClient,owner:string,requestId:string,roleId:string,sessionId:string,source:ArtifactProvenance){
  projectRuntimeUuid(requestId);projectRuntimeUuid(roleId);projectRuntimeSession(sessionId)
+ const allowed=await resolveRoleMemorySources(db,owner,source)
+ if(!allowed.projects.length&&!allowed.publications.length&&!allowed.resources.length)return
  const authority=authorities.get(pool)?.get(owner)
- if(!authority)throw new WorkError('teloa/dependency-unavailable','员工经验的知识来源校验尚未就绪。')
- await authority(db,owner,{sessionId,roleId,reference:{kind:'memory-proposal',requestId},...await resolveRoleMemorySources(db,owner,source)})
+ if(!authority)throw new WorkError('teloa/dependency-unavailable','员工经验的来源校验尚未就绪。')
+ await authority(db,owner,{sessionId,roleId,reference:{kind:'memory-proposal',requestId},...allowed})
 }
 /** 选取可选记忆时排除当前工作无权使用的项；最终发送仍须在事务中重新准入。 */
 export async function roleMemoryUsable(pool:Pool,db:Db,owner:string,reference:RoleMemoryInputReference,roleId:string,target:{sessionId?:string;taskId?:string;knowledgeIds?:readonly string[]|null}):Promise<boolean>{

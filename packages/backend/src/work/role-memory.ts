@@ -201,9 +201,6 @@ export class RoleMemoryService{
   }
   if(source.kind==='artifact'){
    await assertArtifactAvailable(db,ownerId,source.id,source.version)
-   const head=(await db.query('select current_version from teloa_artifacts where owner_id=$1 and id=$2',[ownerId,source.id])).rows[0]
-   if(!head)throw new WorkError('teloa/forbidden','成果来源不存在或不属于当前本人。')
-   if(head.current_version!==source.version)throw new WorkError('teloa/version-conflict','成果来源版本已变化。')
    const row=(await db.query('select source,content from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[ownerId,source.id,source.version])).rows[0]
    if(!row)throw corrupt()
    try{const fixed=savedArtifactSource(row.source),content=artifactContent(row.content);return {source,title:content.title,scopeIds:[fixed.scope]}}catch{throw corrupt()}
@@ -220,6 +217,12 @@ export class RoleMemoryService{
   if(snapshot.source.kind==='self-feedback')return snapshot.title==='本人反馈'
   // 固定知识版本由不可变来源快照及当前消费授权检查；普通更名、更新不等同于撤回。
   if(snapshot.source.kind==='knowledge')return true
+  if(snapshot.source.kind==='task'){
+   const row=(await db.query('select definition,version,state from teloa_tasks where owner_id=$1 and id=$2 for share',[ownerId,snapshot.source.id])).rows[0]
+   if(!row||!positive(row.version)||row.version<snapshot.source.version||row.state==='cancelled')return false
+   // 候选已冻结当时的任务与实际输入；状态推进及普通改名不替换原依据，也不解除来源范围。
+   return snapshot.scopeIds.length===1&&snapshot.scopeIds[0]===taskDefinition(row.definition).scope
+  }
   try{const current=await this.resolveSource(db,ownerId,snapshot.source,roleId);return current.title===snapshot.title&&JSON.stringify(current.scopeIds)===JSON.stringify(snapshot.scopeIds)}
   catch(error){if(error instanceof WorkError&&['teloa/forbidden','teloa/version-conflict','teloa/not-found','teloa/source-unavailable'].includes(error.code))return false;throw error}
  }
@@ -301,7 +304,7 @@ export class RoleMemoryService{
    if(source.kind==='self-feedback')resolved={...resolved,scopeIds:visibility.scopeIds}
    if(visibility.kind==='role'&&(!visibility.scopeIds.every(scope=>role.scopes.includes(scope))||!visibility.scopeIds.every(scope=>resolved.scopeIds.includes(scope))))throw new WorkError('teloa/forbidden','记忆范围必须同时属于当前员工与来源可见范围。')
    const candidateAt=this.identity.now(),provenance=await captureRoleMemorySources(db,who.ownerId,source,resolved.scopeIds,new Date(candidateAt),producer,{title:resolved.title})
-   if(source.kind==='knowledge'&&producer)await authorizeRoleMemoryProposal(this.pool,db,who.ownerId,row.requestId,role.id,producer.sessionId,provenance)
+   if((source.kind==='knowledge'||source.kind==='artifact')&&producer)await authorizeRoleMemoryProposal(this.pool,db,who.ownerId,row.requestId,role.id,producer.sessionId,provenance)
    // 相容提出者与范围才复用原 candidate 快照，不能借去重改写原提出者或扩大可见范围。
    const slot={ownerId:who.ownerId,roleId:role.id,roleVersion:role.version,title,source}
    for(const existing of await this.slotEntries(db,slot,['candidate','confirmed'])){

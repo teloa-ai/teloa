@@ -23,7 +23,7 @@ import {registerRoleMemoryTools,roleMemoryProposalToolName} from '../src/role-me
 import {registerTaskToolGuard} from '../src/task-tool-guard.ts'
 
 // 显式知识依据须有真实采用与固定正文；对应执行用例在 derived-resource-provenance.pg.test.ts。
-for(const sourceKind of ['run','daily-digest','habit-digest','artifact','self-feedback'] as const)test('真实PG与ToolRuntime：'+sourceKind+'经验经实际Run准备与模型守卫确认固定来源和撤回',{timeout:60000},async t=>{
+for(const sourceKind of ['task','run','daily-digest','habit-digest','artifact','self-feedback'] as const)test('真实PG与ToolRuntime：'+sourceKind+'经验经实际Run准备与模型守卫确认固定来源和撤回',{timeout:60000},async t=>{
  const f=await setupRoleWork(),ctx=new Context();t.after(async()=>{await ctx.fiber.dispose();await f.close()})
  await initializeTeloaDatabase(f.pool)
  const {owner,role,taskId}=await roleFixture(f.pool,'employee'),sessionId=SessionId('memory-source-'+randomUUID())
@@ -52,8 +52,11 @@ for(const sourceKind of ['run','daily-digest','habit-digest','artifact','self-fe
  },scope:id=>runs.executionScope(owner,{runId:id}),create:(actor,input,producer)=>memory.createForRun(actor,input,producer)})
  registerTaskToolGuard(ctx,id=>runs.toolPolicy(owner,{sessionId:id}),[roleMemoryProposalToolName])
  const args={title:'保留修订和退款规则',markdown:'按订单号取最新修订，退款从销售额扣减。'}
- let explicit:undefined|{kind:'artifact';id:string;version:number}
- if(sourceKind==='artifact'){
+ let explicit:undefined|{kind:'task'|'artifact';id:string;version:number}
+ if(sourceKind==='task'){
+  const current=(await new TaskService(f.pool,identity).list(owner,{})).find(task=>task.id===taskId)!
+  explicit={kind:'task',id:taskId,version:current.version}
+ }else if(sourceKind==='artifact'){
   const fixed=await artifacts.create(owner,{requestId:randomUUID(),source:{...source,id:'explicit-'+randomUUID(),title:'显式独立依据'},content:{title:'显式独立依据',sections:[{id:'body',title:'正文',text:'这份引用没有本轮原资料限制'}],snapshotIds:[],note:'独立来源'}})
   explicit={kind:'artifact',id:fixed.artifactId,version:1}
  }
@@ -72,6 +75,11 @@ for(const sourceKind of ['run','daily-digest','habit-digest','artifact','self-fe
  assert.equal((await call('after-run-ended')).isError,true,'结束运行不得再写候选')
  let confirmed=await memory.confirm(human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:candidate.stateVersion})
  const cold=new RoleMemoryService(f.pool,identity)
+ if(sourceKind==='artifact'){
+  const original=(await artifacts.list(owner,{artifactId:explicit!.id}))[0]!
+  await artifacts.revise(owner,{artifactId:original.artifactId,expectedVersion:original.number,source:original.source,content:{...original.content,title:'更新后的成果名称',note:'保留第一版作为原经验依据'}})
+  assert.equal((await cold.list(human,{roleId:role.id}))[0]!.sourceTitle,original.content.title)
+ }
  if(sourceKind==='daily-digest'||sourceKind==='habit-digest'){
   const logId=randomUUID(),at=identity.now()
   // 日志写入是存储夹具；此处验证真实下一Run及SDK发送仅靠日志记忆仍受来源约束。
