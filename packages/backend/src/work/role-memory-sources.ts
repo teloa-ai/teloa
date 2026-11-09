@@ -7,6 +7,7 @@ import {readArtifactRunSources} from './artifact-run-sources.ts'
 import {saveRoleMemoryLogSources,readRoleMemoryLogSources} from './role-memory-log-sources.ts'
 import {uniqueDerivedResources,assertDerivedResourceSources,type DerivedResourceSource} from './derived-resource-sources.ts'
 import {captureRoleMemoryKnowledgeSource,migrateRoleMemoryKnowledgeSources,readRoleMemoryKnowledgeSources} from './role-memory-knowledge-sources.ts'
+import {initializeRoleMemoryInputBackfills,recordRoleMemoryInputCapture,migrateRoleMemoryInputBackfills,inheritRoleMemoryInputBackfill,type MemoryInputHistory} from './role-memory-input-backfill.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type RoleMemoryProducer={runId:string;sessionId:string}
@@ -58,6 +59,7 @@ export async function initializeRoleMemorySources(pool:Pool){
   drop trigger if exists teloa_role_memory_source_record on teloa_role_memories;
   create trigger teloa_role_memory_source_record before update of source_recorded on teloa_role_memories for each row execute function teloa_preserve_memory_source_record();
  `)
+ await initializeRoleMemoryInputBackfills(pool)
  // 旧候选只回溯形成时已有的工作、资料和版本，不把后来的输入附加到旧记忆。
  const db=await pool.connect()
  try{
@@ -69,10 +71,10 @@ export async function initializeRoleMemorySources(pool:Pool){
   // 为先前仅登记 Task/Run 来源的版本补充日志依据，不修改已冻结的基础快照。
   await db.query("declare teloa_memory_log_sources no scroll cursor for select m.* from teloa_role_memories m where m.source_snapshot->'source'->>'kind' in ('daily-digest','habit-digest') and not exists(select 1 from teloa_role_memory_log_sources s where s.owner_id=m.owner_id and s.memory_id=m.id) order by m.candidate_at,m.id")
   for(;;){const rows=(await db.query('fetch forward 100 from teloa_memory_log_sources')).rows;if(!rows.length)break;for(const row of rows)await saveRoleMemoryLogSources(db,row.owner_id,row.id,roleMemorySource(row.source_snapshot?.source),row.candidate_at,true)}
-  await db.query('close teloa_memory_log_sources');await db.query('commit')
+  await db.query('close teloa_memory_log_sources');await migrateRoleMemoryInputBackfills(db);await db.query('commit')
  }catch(error){await db.query('rollback');throw error}finally{db.release()}
 }
-export async function captureRoleMemorySources(db:Db,owner:string,source:RoleMemorySource,scopes:string[],at:Date,producer?:RoleMemoryProducer,options:{legacy?:boolean;title?:string}={}):Promise<ArtifactProvenance>{
+export async function captureRoleMemorySources(db:Db,owner:string,source:RoleMemorySource,scopes:string[],at:Date,producer?:RoleMemoryProducer,options:{legacy?:boolean;title?:string;history?:MemoryInputHistory}={}):Promise<ArtifactProvenance>{
  if(!(at instanceof Date)||!Number.isFinite(at.getTime())||!Array.isArray(scopes))throw corrupt()
  let provenance=empty()
  if(source.kind==='knowledge'){
@@ -81,7 +83,7 @@ export async function captureRoleMemorySources(db:Db,owner:string,source:RoleMem
  if(source.kind==='artifact')provenance.parents.push({artifactId:source.id,version:source.version})
  else if(source.kind==='task'||source.kind==='run'){
   if(!scopes[0])throw corrupt()
-  provenance=await captureWorkSourceProvenance(db,owner,{kind:source.kind,id:source.id,scope:scopes[0],title:'员工经验来源',version:source.kind==='task'?source.version+' · 工作':'运行'},[],at)
+  provenance=await captureWorkSourceProvenance(db,owner,{kind:source.kind,id:source.id,scope:scopes[0],title:'员工经验来源',version:source.kind==='task'?source.version+' · 工作':'运行'},[],at,options.history)
   // 记忆也可能直接总结当时已保存的工作成果；此后才保存的成果不成为旧记忆的新来源。
   const present=(await db.query("select to_regclass('teloa_artifact_versions') as present")).rows[0]?.present
   if(present){
@@ -94,7 +96,7 @@ export async function captureRoleMemorySources(db:Db,owner:string,source:RoleMem
  }
  // 模型填写的显式依据不能替代真正生成候选的运行；两者共同限制之后的消费。
  if(producer&&!(source.kind==='run'&&source.id===producer.runId)){
-  const origin=await captureWorkSourceProvenance(db,owner,{kind:'run',id:producer.runId,scope:scopes[0]??'general',title:'经验生成运行',version:'运行'},[producer.sessionId],at)
+  const origin=await captureWorkSourceProvenance(db,owner,{kind:'run',id:producer.runId,scope:scopes[0]??'general',title:'经验生成运行',version:'运行'},[producer.sessionId],at,options.history)
   provenance.projects.push(...origin.projects);provenance.parents.push(...origin.parents)
   if(origin.resources?.length)provenance.resources=uniqueDerivedResources([...provenance.resources??[],...origin.resources])
   for(const ref of await readArtifactRunSources(db,owner,[producer.runId],at)){if(ref.version===undefined)throw corrupt();provenance.parents.push({artifactId:ref.artifactId,version:ref.version})}
@@ -107,16 +109,19 @@ export async function saveRoleMemorySources(db:Db,owner:string,memoryId:string,s
  await db.query('insert into teloa_role_memory_source_snapshots values($1,$2,$3)',[owner,memoryId,provenance===null?null:JSON.stringify(provenance)])
  await saveRoleMemoryLogSources(db,owner,memoryId,source,at,options.legacy)
  await db.query('update teloa_role_memories set source_recorded=true where owner_id=$1 and id=$2',[owner,memoryId])
+ if(!options.legacy)await recordRoleMemoryInputCapture(db,owner,memoryId)
 }
 export async function readRoleMemorySources(db:Db,owner:string,memoryId:string):Promise<ArtifactProvenance>{
- const row=(await db.query('select m.source_recorded,m.source_snapshot,m.role_id,m.role_version,s.memory_id as recorded_memory_id,s.provenance from teloa_role_memories m left join teloa_role_memory_source_snapshots s on s.owner_id=m.owner_id and s.memory_id=m.id where m.owner_id=$1 and m.id=$2',[owner,memoryId])).rows[0]
+ const row=(await db.query(`select m.id memory_id,m.source_recorded,m.source_snapshot,m.role_id,m.role_version,m.proposed_by,m.candidate_at,s.memory_id as recorded_memory_id,s.provenance,s.provenance memory_provenance,b.origin input_origin,b.provenance input_provenance
+  from teloa_role_memories m left join teloa_role_memory_source_snapshots s on s.owner_id=m.owner_id and s.memory_id=m.id
+  left join teloa_role_memory_input_backfills b on b.owner_id=m.owner_id and b.memory_id=m.id and b.generation=1 where m.owner_id=$1 and m.id=$2`,[owner,memoryId])).rows[0]
  if(!row?.source_recorded||!row.recorded_memory_id)throw corrupt()
  if(row.provenance===null)throw new WorkError('teloa/source-unavailable','旧员工经验的固定依据无法核验。')
  if(row.source_snapshot?.producer!==undefined){
   const producer=readRoleMemoryProducer(row.source_snapshot.producer),run=(await db.query('select session_id,role_id,role_version,state from teloa_task_runs where owner_id=$1 and id=$2 for share',[owner,producer.runId])).rows[0]
   if(!run||run.session_id!==producer.sessionId||run.role_id!==row.role_id||run.role_version!==row.role_version||['withdrawn','configuration_failed'].includes(run.state))throw new WorkError('teloa/source-unavailable','经验的实际生成运行已不可用。')
  }
- const base=readDerivedSourceProvenance(row.provenance),source=roleMemorySource(row.source_snapshot?.source)
+ const base=await inheritRoleMemoryInputBackfill(db,owner,row,readDerivedSourceProvenance(row.provenance)),source=roleMemorySource(row.source_snapshot?.source)
  if(source.kind==='knowledge')return readRoleMemoryKnowledgeSources(db,owner,memoryId,{...row.source_snapshot,source},base)
  return source.kind==='daily-digest'||source.kind==='habit-digest'?readRoleMemoryLogSources(db,owner,memoryId,base):base
 }

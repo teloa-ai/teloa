@@ -44,6 +44,7 @@ const expectedTables=[
  "teloa_derived_resource_inputs",
  "teloa_derived_resource_receipts",
  "teloa_role_memory_input_sources",
+ "teloa_role_memory_input_backfills",
  "teloa_role_memory_knowledge_sources",
  "teloa_role_memory_log_sources",
  "teloa_role_memory_source_snapshots",

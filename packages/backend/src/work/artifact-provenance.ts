@@ -7,6 +7,7 @@ import {artifactContent} from '@teloa/contract'
 import {initializeDerivedResourceSources,readDerivedResourceInputs,uniqueDerivedResources,type DerivedResourceSource} from './derived-resource-sources.ts'
 import {mergeRoleMemoryKnowledgeSource} from './role-memory-knowledge-sources.ts'
 import {initializeArtifactInputBackfills,migrateArtifactInputBackfills,recordArtifactInputCapture,readArtifactInputBackfill} from './artifact-input-backfill.ts'
+import {inheritRoleMemoryInputBackfill,type MemoryInputHistory} from './role-memory-input-backfill.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type ArtifactSourceReference={artifactId:string;version:number}
@@ -68,7 +69,7 @@ export function readDerivedSourceProvenance(value:unknown):ArtifactProvenance{
 }
 const read=readDerivedSourceProvenance
 async function tables(db:Db){return new Set((await db.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[[
- 'teloa_task_runs','teloa_artifact_revision_producers','teloa_project_context_uses','teloa_project_knowledge_reads','teloa_project_work_contexts','teloa_role_memories','teloa_role_memory_input_sources','teloa_role_memory_knowledge_sources','teloa_knowledge_versions','teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_artifact_input_versions',
+ 'teloa_task_runs','teloa_artifact_revision_producers','teloa_project_context_uses','teloa_project_knowledge_reads','teloa_project_work_contexts','teloa_role_memories','teloa_role_memory_input_sources','teloa_role_memory_source_snapshots','teloa_role_memory_input_backfills','teloa_role_memory_knowledge_sources','teloa_knowledge_versions','teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_artifact_input_versions',
  ]])).rows.map(row=>row.name as string))}
 /** 旧的无版本绑定只回到首次登记时已存在的版本，不随后来成果修订漂移。 */
 export async function artifactSessionInputs(db:Db,owner:string,sessions:readonly string[],before?:Date):Promise<ArtifactSourceReference[]>{
@@ -90,10 +91,10 @@ export async function captureArtifactProvenance(db:Db,owner:string,reference:Art
  return captureSourceProvenance(db,owner,reference,source,sessions,before)
 }
 /** 工作写入其他目标前读取相同的来源链，不创建虚构成果或把普通保存当作发布。 */
-export async function captureWorkSourceProvenance(db:Db,owner:string,source:SavedArtifactSource,sessions:readonly string[],before?:Date):Promise<ArtifactProvenance>{
- return captureSourceProvenance(db,owner,null,source,sessions,before)
+export async function captureWorkSourceProvenance(db:Db,owner:string,source:SavedArtifactSource,sessions:readonly string[],before?:Date,history?:MemoryInputHistory):Promise<ArtifactProvenance>{
+ return captureSourceProvenance(db,owner,null,source,sessions,before,history)
 }
-async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSourceReference|null,source:SavedArtifactSource,sessions:readonly string[],before?:Date):Promise<ArtifactProvenance>{
+async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSourceReference|null,source:SavedArtifactSource,sessions:readonly string[],before?:Date,history:MemoryInputHistory={active:new Set(),sources:new Map()}):Promise<ArtifactProvenance>{
  const present=await tables(db),sessionIds=new Set(sessions),projects=new Map<string,ArtifactProjectSource>(),parents=new Map<string,ArtifactSourceReference>(),resources:DerivedResourceSource[]=[]
  const parent=(ref:ArtifactSourceReference)=>{if(reference&&ref.artifactId===reference.artifactId&&ref.version>=reference.version)return;parents.set(key(ref),ref)}
  if(source.kind==='session')sessionIds.add(source.id)
@@ -134,15 +135,20 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
  for(const table of ['teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_role_memory_input_sources'])if(present.has(table)&&sessionIds.size){
   const memory=table==='teloa_role_memory_input_sources'
   // 旧输入账本保持不可变。仅按原候选已有的知识版本补充元数据，不查询正文或采用最新知识头。
-  const recorded=present.has('teloa_role_memory_knowledge_sources'),versions=present.has('teloa_knowledge_versions')
+  const recorded=present.has('teloa_role_memory_knowledge_sources'),versions=present.has('teloa_knowledge_versions'),snapshots=present.has('teloa_role_memory_source_snapshots'),backfills=present.has('teloa_role_memory_input_backfills')
   const retained=versions?`case when v.knowledge_id is not null then jsonb_build_object('kind','knowledge','id',v.knowledge_id,'version',v.number,'sourceId','knowledge_'||v.knowledge_id,'sourceVersion',v.content_hash,'title',m.source_snapshot->>'title','scopeIds',m.source_snapshot->'scopeIds') end`:'null::jsonb'
-  const inputs=(await db.query(memory?`select i.provenance,m.source_snapshot,${recorded?`case when s.memory_id is not null then s.resource else ${retained} end`:retained} resource from teloa_role_memory_input_sources i
+  const inputs=(await db.query(memory?`select i.provenance,i.created_at input_at,i.content_hash input_hash,mv.content_hash version_hash,mv.created_at content_at,m.id memory_id,m.source_recorded,m.proposed_by,m.role_id,m.role_version,m.candidate_at,m.source_snapshot,${snapshots?'ms.provenance':'null::jsonb'} memory_provenance,
+   ${backfills?'b.origin':'null::text'} input_origin,${backfills?'b.provenance':'null::jsonb'} input_provenance,
+   ${recorded?`case when s.memory_id is not null then s.resource else ${retained} end`:retained} resource from teloa_role_memory_input_sources i
    join teloa_role_memories m on m.owner_id=i.owner_id and m.id=i.memory_id
+   join teloa_role_memory_versions mv on mv.owner_id=i.owner_id and mv.memory_id=i.memory_id and mv.number=i.memory_version
+   ${snapshots?'left join teloa_role_memory_source_snapshots ms on ms.owner_id=m.owner_id and ms.memory_id=m.id':''}
+   ${backfills?'left join teloa_role_memory_input_backfills b on b.owner_id=m.owner_id and b.memory_id=m.id and b.generation=1':''}
    ${recorded?'left join teloa_role_memory_knowledge_sources s on s.owner_id=m.owner_id and s.memory_id=m.id':''}
    ${versions?`left join teloa_knowledge_versions v on v.owner_id=m.owner_id and v.knowledge_id=case when m.source_snapshot->'source'->>'kind'='knowledge' then (m.source_snapshot->'source'->>'id')::uuid end and v.number=(m.source_snapshot->'source'->>'version')::integer and v.created_at<=m.candidate_at`:''}
    where i.owner_id=$1 and i.session_id=any($2::text[]) and ($3::timestamptz is null or i.created_at<=$3) limit 4097`:'select provenance from '+table+' where owner_id=$1 and session_id=any($2::text[]) and ($3::timestamptz is null or created_at<=$3) limit 4097',[owner,[...sessionIds],before??null])).rows
   if(inputs.length>4096)throw limit()
-  for(const input of inputs){const saved=read(input.provenance),origin=memory&&input.source_snapshot?.source?.kind==='knowledge'?mergeRoleMemoryKnowledgeSource(input.source_snapshot,saved,input.resource):saved;resources.push(...origin.resources??[]);for(const ref of origin.parents)parent(ref);for(const source of origin.projects){
+  for(const input of inputs){const saved=read(input.provenance),known=memory&&input.source_snapshot?.source?.kind==='knowledge'?mergeRoleMemoryKnowledgeSource(input.source_snapshot,saved,input.resource):saved,origin=memory?await inheritRoleMemoryInputBackfill(db,owner,input,known,history):known;resources.push(...origin.resources??[]);for(const ref of origin.parents)parent(ref);for(const source of origin.projects){
    const group=include(source.projectId,source.sessionId,source.generation)
    group.manifestIds=[...new Set([...group.manifestIds,...source.manifestIds])]
    group.sources=[...new Map([...group.sources,...source.sources].map(item=>[JSON.stringify(item),item])).values()]
@@ -181,7 +187,7 @@ export async function saveArtifactProvenance(db:Db,owner:string,reference:Artifa
 }
 export async function readArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference):Promise<ArtifactProvenance&{publication?:ArtifactPublishedSource}>{
  const row=(await db.query(`select p.provenance,v.source,b.origin as input_origin,b.provenance as input_provenance from teloa_artifact_versions v left join teloa_artifact_source_snapshots p using(owner_id,artifact_id,number)
-  left join teloa_artifact_input_backfills b on b.owner_id=v.owner_id and b.artifact_id=v.artifact_id and b.number=v.number and b.generation=1
+  left join teloa_artifact_input_backfills b on b.owner_id=v.owner_id and b.artifact_id=v.artifact_id and b.number=v.number and b.generation=2
   where v.owner_id=$1 and v.artifact_id=$2 and v.number=$3`,[owner,reference.artifactId,reference.version])).rows[0]
  if(row?.source?.kind==='publication'){
   const fixed=read(row.provenance),publication=await readArtifactPublicationSource(db,owner,reference.artifactId,reference.version)

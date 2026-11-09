@@ -14,12 +14,14 @@ import {setupDerivedResourceTest,derivedResourceFixture} from '../../backend/tes
 import {taskReferenceReadTool} from '../../backend/src/work/task-run-reference.ts'
 import {readDerivedResourceInputs} from '../../backend/src/work/derived-resource-sources.ts'
 import {initializeArtifactProvenance} from '../../backend/src/work/artifact-provenance.ts'
+import {initializeRoleMemorySources} from '../../backend/src/work/role-memory-sources.ts'
+import {legacyRoleMemoryInputs} from '../../backend/tests/role-memory-input-test-fixture.ts'
 import {installArtifactInputGuard} from '../src/artifact-input-guard.ts'
 import {registerTaskReferenceReader} from '../src/task-reference-reader.ts'
 import {registerTaskToolGuard} from '../src/task-tool-guard.ts'
 import {registerRoleMemoryTools,roleMemoryProposalToolName} from '../src/role-memory.ts'
 
-for(const kind of ['read','explicit','legacy'] as const)test('真实PG、TaskRun与ToolRuntime '+kind+'知识来源，SDK发送和无标记冷重放受同一撤回准入约束',{timeout:60000},async t=>{
+for(const kind of ['read','explicit','legacy','legacy-memory'] as const)test('真实PG、TaskRun与ToolRuntime '+kind+'知识来源，SDK发送和无标记冷重放受同一撤回准入约束',{timeout:60000},async t=>{
  const environment=await setupDerivedResourceTest(),ctx=new Context();t.after(async()=>{await ctx.fiber.dispose();await environment.close()})
  const f=await derivedResourceFixture(environment,t,{allowedTools:[roleMemoryProposalToolName]})
  for(const plugin of [LlmRuntime,SystemPrompt,ToolRuntime,SessionStore,SessionProjectionRegistry,AgentRegistry])await ctx.plugin(plugin)
@@ -42,7 +44,13 @@ for(const kind of ['read','explicit','legacy'] as const)test('真实PG、TaskRun
   assert.deepEqual(await readDerivedResourceInputs(f.pool,f.owner,[f.sessionId]),[])
  }
  await f.consume(f.sessionId,undefined,memory)
- const artifact=await f.save(),next=SessionId(f.session())
+ const next=SessionId(f.session())
+ if(kind==='legacy-memory'){
+  await f.consume(next,undefined,memory)
+  await legacyRoleMemoryInputs(f.pool,f.owner,[memory.id])
+  await initializeRoleMemorySources(f.pool)
+ }
+ const artifact=await f.save()
  if(kind==='legacy'){
   // 保留真实工具读取和保存回执，仅回退到升级前缺少资料来源的冻结快照。
   await f.pool.query('alter table teloa_artifact_source_snapshots disable trigger teloa_artifact_source_snapshots_immutable; alter table teloa_artifact_input_backfills disable trigger teloa_artifact_input_backfills_immutable')
@@ -53,7 +61,7 @@ for(const kind of ['read','explicit','legacy'] as const)test('真实PG、TaskRun
   await initializeArtifactProvenance(f.pool)
  }
  // 旧成果场景只向后续会话输入成果，不能借另行绑定的记忆掩盖成果来源缺口。
- await f.consume(next,artifact.artifactId,kind==='legacy'?undefined:memory)
+ if(kind!=='legacy-memory')await f.consume(next,artifact.artifactId,kind==='legacy'?undefined:memory)
  let calls=0,block=false,enter!:()=>void,release!:()=>void
  const entered=new Promise<void>(done=>{enter=done}),gate=new Promise<void>(done=>{release=done});t.after(release)
  ctx.llm.registerAdapter(['resource-fixture'],new class extends LlmAdapter{

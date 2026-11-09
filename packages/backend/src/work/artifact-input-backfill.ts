@@ -25,9 +25,9 @@ export async function initializeArtifactInputBackfills(pool:Pool){await pool.que
 `)}
 /** 新版本与原来源快照同事务登记；零资料输入是已记录的结果，不与旧缺失证据混淆。 */
 export async function recordArtifactInputCapture(db:Db,owner:string,ref:ArtifactSourceReference){
- await db.query("insert into teloa_artifact_input_backfills values($1,$2,$3,1,'captured',$4)",[owner,ref.artifactId,ref.version,JSON.stringify(empty())])
+ await db.query("insert into teloa_artifact_input_backfills values($1,$2,$3,2,'captured',$4)",[owner,ref.artifactId,ref.version,JSON.stringify(empty())])
 }
-async function captureHistoricalInputs(db:Db,owner:string,ref:ArtifactSourceReference,source:SavedArtifactSource,base:ArtifactProvenance,before:Date):Promise<ArtifactProvenance>{
+async function captureHistoricalInputs(db:Db,owner:string,ref:ArtifactSourceReference,source:SavedArtifactSource,base:ArtifactProvenance,before:Date,previousCaptured:boolean):Promise<ArtifactProvenance>{
  if(!(before instanceof Date)||!Number.isFinite(before.getTime()))throw unavailable()
  const sessions=new Set(base.projects.flatMap(project=>project.sessionId?[project.sessionId]:[]))
  const present=(await db.query("select to_regclass('teloa_artifact_revision_producers') is not null and to_regclass('teloa_task_runs') is not null present")).rows[0]?.present
@@ -36,24 +36,27 @@ async function captureHistoricalInputs(db:Db,owner:string,ref:ArtifactSourceRefe
  // 只补实际工作输入，不重新猜测文件的最早原件：已读发布版的普通副本不能重新挂上原始资料。
  const captured=await captureWorkSourceProvenance(db,owner,source,[...sessions],before)
  captured.parents=captured.parents.filter(parent=>parent.artifactId!==ref.artifactId||parent.version<ref.version)
- if(!hasSources(mergeArtifactInputProvenance(base,captured)))throw unavailable()
+ if(!hasSources(mergeArtifactInputProvenance(base,captured))&&!previousCaptured)throw unavailable()
  return captured
 }
 /** 分批补充已冻结的旧快照；原正文、版本、原来源、成员资格及发布记录一律不改写。 */
 export async function migrateArtifactInputBackfills(pool:Pool){
  const db=await pool.connect()
  try{
-  await db.query('begin');await db.query("select pg_advisory_xact_lock(hashtextextended('teloa/artifact-input-backfills/v1',0))")
+  await db.query('begin');await db.query("select pg_advisory_xact_lock(hashtextextended('teloa/artifact-input-backfills/v2',0))")
   await db.query(`declare teloa_artifact_inputs_history no scroll cursor for
-   select v.owner_id,v.artifact_id,v.number,v.source,v.created_at,s.provenance
+   select v.owner_id,v.artifact_id,v.number,v.source,v.created_at,s.provenance,prior.origin previous_origin
    from teloa_artifact_versions v join teloa_artifact_source_snapshots s using(owner_id,artifact_id,number)
-   where v.source->>'kind'<>'publication' and not exists(select 1 from teloa_artifact_input_backfills b where b.owner_id=v.owner_id and b.artifact_id=v.artifact_id and b.number=v.number and b.generation=1)
+   left join teloa_artifact_input_backfills prior on prior.owner_id=v.owner_id and prior.artifact_id=v.artifact_id and prior.number=v.number and prior.generation=1
+   where v.source->>'kind'<>'publication' and not exists(select 1 from teloa_artifact_input_backfills b where b.owner_id=v.owner_id and b.artifact_id=v.artifact_id and b.number=v.number and b.generation=2)
    order by v.created_at,v.owner_id,v.artifact_id,v.number`)
   for(;;){const rows=(await db.query('fetch forward 100 from teloa_artifact_inputs_history')).rows;if(!rows.length)break
    for(const row of rows){
     let provenance:ArtifactProvenance|null=null
-    try{provenance=await captureHistoricalInputs(db,row.owner_id,{artifactId:row.artifact_id,version:row.number},savedArtifactSource(row.source),readDerivedSourceProvenance(row.provenance),row.created_at)}catch(error){if(!(error instanceof WorkError&&['teloa/source-unavailable','teloa/storage-corrupt','teloa/invalid-input'].includes(error.code)))throw error}
-    await db.query("insert into teloa_artifact_input_backfills values($1,$2,$3,1,'historical',$4) on conflict do nothing",[row.owner_id,row.artifact_id,row.number,provenance===null?null:JSON.stringify(provenance)])
+    try{provenance=await captureHistoricalInputs(db,row.owner_id,{artifactId:row.artifact_id,version:row.number},savedArtifactSource(row.source),readDerivedSourceProvenance(row.provenance),row.created_at,row.previous_origin==='captured')}catch(error){if(!(error instanceof WorkError&&['teloa/source-unavailable','teloa/storage-corrupt','teloa/invalid-input'].includes(error.code)))throw error}
+    // 已记录的零输入沿旧捕获凭据保留；新补齐的非空来源仍作为独立历史追加记录。
+    const origin=provenance&&!hasSources(mergeArtifactInputProvenance(readDerivedSourceProvenance(row.provenance),provenance))&&row.previous_origin==='captured'?'captured':'historical'
+    await db.query('insert into teloa_artifact_input_backfills values($1,$2,$3,2,$4,$5) on conflict do nothing',[row.owner_id,row.artifact_id,row.number,origin,provenance===null?null:JSON.stringify(provenance)])
    }
   }
   await db.query('close teloa_artifact_inputs_history');await db.query('commit')
