@@ -17,7 +17,7 @@ const emptyTaxonomy=():MarketTaxonomy=>({functions:[],industries:[]})
 const contentHash=(item:MarketItem)=>item.packageContent?.hash??(item.contentStorage?.loaded===false?item.hash:undefined)
 
 /** 「全部」复用模块索引；包定义另有身份和真实采用记录，不把包文件变成安装回执。 */
-export function marketDirectoryIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[],catalog:readonly MarketCatalogItem[]=[],loads:readonly IndustryLoadRecord[]=[]):MarketDirectoryRow[]{
+export function marketDirectoryIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[],catalog:readonly MarketCatalogItem[]=[],loads:readonly IndustryLoadRecord[]=[],scopeNames:Readonly<Record<string,string>>={}):MarketDirectoryRow[]{
  const teams=new Map<string,MarketDirectoryRow>(),entries=catalog.filter(item=>item.entry.kind==='solution')
  const identityKey=(identity:MarketResourceIdentity)=>'identity:'+marketResourceIdentityKey(identity)
  const dashboardContents=new Set(catalog.flatMap(entry=>entry.entry.kind==='dashboard'&&entry.addedContentId?[entry.addedContentId]:[]))
@@ -35,7 +35,7 @@ export function marketDirectoryIndex(items:readonly MarketItem[],installed:reado
   let row=teams.get(key)
   if(!row){row={key,kind:'team',title,...(identity?{identity}:{}),taxonomy:emptyTaxonomy(),sources:[],conflict:false};teams.set(key,row)}
   for(const dimension of ['functions','industries'] as const)row.taxonomy[dimension]=[...new Set([...row.taxonomy[dimension],...(taxonomy?.[dimension]??[])])]
-  const adoptions=(contentId?loadsByContent.get(contentId)??[]:[]).filter(load=>load.templateVersion===source.version&&(!source.contentHash||load.contentHash===source.contentHash)).map(load=>{seenLoads.add(load.id);return {id:load.id,title:load.space.name,version:load.templateVersion}})
+  const adoptions=(contentId?loadsByContent.get(contentId)??[]:[]).filter(load=>load.templateVersion===source.version&&(!source.contentHash||load.contentHash===source.contentHash)).map(load=>{seenLoads.add(load.id);return {id:load.id,title:Object.hasOwn(scopeNames,load.scope)?scopeNames[load.scope]!:load.templateTitle,version:load.templateVersion}})
   row.sources.push({...source,...(adoptions.length?{adoptions}:{})})
  }
  for(const item of local){

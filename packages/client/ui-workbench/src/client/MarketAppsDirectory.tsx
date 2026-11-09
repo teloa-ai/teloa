@@ -12,6 +12,7 @@ import {type MarketCatalogApi,type MarketCatalogRanking} from './market-catalog-
 import {marketCatalogStore} from './market-catalog-store.js'
 import {hasCustomMcpAppApi,type ManagedMcpConnectionApi} from './mcp-connections-api.js'
 import type {SkillInstallApi,SkillInstallationRecord} from './skill-install-api.js'
+import {skillInstallationDirectory,type SkillInstallationDirectoryState} from './skill-installation-directory.js'
 import {installAppPack,type AppPackOutcome} from './market-app-pack-install.js'
 import {appsCategories,appsDirectoryRows,appsRowAction,appsRowShareSource,appsRowStatus,appsSections,skillAction,skillStatus,type AppsConnections,type AppsConnector,type AppsDeclaredPackage,type AppsStoredContent,type AppsRow,type AppsRowAction,type AppsSection,type AppsSkill,type AppsView} from './market-apps-presentation.js'
 import {CapabilityTemplateShare,ShareDraftDrawer,useTemplateShare} from './EmployeeTemplateShare.js'
@@ -319,6 +320,7 @@ export type MarketAppsDirectoryProps={
  * 添加沿用原目录端口：应用直接进入原连接设置（`openConnection`），技能添加后进入原内容页完成安装（`openContent`）。
  * 视图状态可由宿主受控保存，从连接页或内容页返回时恢复搜索、用途和详情。
  */
+const emptySkillDirectory:SkillInstallationDirectoryState={loading:false},noSkillSnapshot=()=>emptySkillDirectory,noSkillSubscription=()=>()=>{}
 export function MarketAppsDirectory(props:MarketAppsDirectoryProps){
  const {locale}=useAppsText(),{catalogApi,connectionApi,installationApi}=props
  const customApi=connectionApi&&hasCustomMcpAppApi(connectionApi)?connectionApi:undefined
@@ -326,9 +328,9 @@ export function MarketAppsDirectory(props:MarketAppsDirectoryProps){
  const items=snapshot.listing?.items??[],catalog:AppsCatalogState=snapshot.error?{status:'error',message:localizeWorkError(locale,snapshot.error)}:snapshot.listing?{status:'ready'}:{status:'loading'}
  const [ranking,setRanking]=useState<MarketCatalogRanking>(new Map())
  const [connections,setConnections]=useState<AppsConnections>({status:'loading'})
- const [installationState,setInstallationState]=useState<{api:typeof installationApi;items:readonly SkillInstallationRecord[];known:boolean}>({api:installationApi,items:[],known:false})
- const installations=installationState.api===installationApi?installationState.items:[],installationsKnown=installationState.api===installationApi&&installationState.known
- const setInstallations=(items:readonly SkillInstallationRecord[])=>setInstallationState({api:installationApi,items,known:true})
+ const skillDirectory=installationApi?skillInstallationDirectory(installationApi):undefined
+ const installationState=useSyncExternalStore(skillDirectory?.subscribe??noSkillSubscription,skillDirectory?.getSnapshot??noSkillSnapshot,skillDirectory?.getSnapshot??noSkillSnapshot)
+ const installations=installationState.items??[],installationsKnown=!!installationState.items
  const [ownView,setOwnView]=useState<AppsView>(initialAppsView),[busy,setBusy]=useState<string>(),[errors,setErrors]=useState<Record<string,string>>({}),[reload,setReload]=useState({catalog:0,connections:0})
  const view=props.view??ownView,onViewChange=(next:AppsView)=>{if(!props.view)setOwnView(next);props.onViewChange?.(next)}
  const installer=installationApi&&'preview' in installationApi&&'install' in installationApi&&'pending' in installationApi&&'recover' in installationApi?installationApi:undefined
@@ -342,7 +344,7 @@ export function MarketAppsDirectory(props:MarketAppsDirectoryProps){
   let active=true
   void store.refresh(reload.catalog>0).catch(()=>{})
   void catalogApi.ranking().then(value=>{if(active)setRanking(value)},()=>{})
-  void installationApi?.list().then(value=>{if(active)setInstallations(value.items)},()=>{if(active)setInstallationState(current=>({...current,known:false}))})
+  void skillDirectory?.refresh(reload.catalog>0).catch(()=>{})
   return ()=>{active=false}
  },[catalogApi,installationApi,reload.catalog])
  useEffect(()=>{
@@ -367,8 +369,7 @@ export function MarketAppsDirectory(props:MarketAppsDirectoryProps){
    setPackRuns(current=>({...current,[key]:{done:result.outcomes.filter(item=>item.state!=='not-started').length,total:action.members.length,running:false,outcomes:result.outcomes.map(view),stopped:result.stopped}}))
    void store.refresh(true,true).catch(()=>{})
    // 部分完成按原生安装记录重新显示
-   const listed=await installer.list()
-   if(isCurrent())setInstallations(listed.items)
+   await skillDirectory?.refresh(true)
   }catch(error){
    if(!isCurrent())return
    setPackRuns(current=>{const {[key]:_,...rest}=current;return rest})

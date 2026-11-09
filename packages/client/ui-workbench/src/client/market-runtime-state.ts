@@ -1,6 +1,7 @@
 import type {MarketItem} from './market-preview.js'
 import type {SkillAvailability,SkillAvailabilityApi} from './skill-availability-api.js'
-import type {SkillInstallApi,SkillInstallationRecord,SkillInstallObservation} from './skill-install-api.js'
+import type {SkillInstallApi,SkillInstallationRecord,SkillInstallObservation,SkillInstallUsage} from './skill-install-api.js'
+import type {SkillInstallationDirectoryState} from './skill-installation-directory.ts'
 
 export type MarketSkillRuntimeFact={
  record:SkillInstallationRecord
@@ -8,8 +9,13 @@ export type MarketSkillRuntimeFact={
  observation:SkillInstallObservation|null
  verificationError?:true
 }
-export type MarketSkillRuntime={state:'loading'|'ready'|'error';facts:MarketSkillRuntimeFact[]}
+export type MarketSkillRuntime={state:'loading'|'ready'|'error';facts:MarketSkillRuntimeFact[];usages?:readonly SkillInstallUsage[];directoryLoaded?:boolean;refreshing?:boolean}
 export type MarketRuntimePresentation={status:string;action:string;installationId?:string}
+
+/** 列表只投影持久安装与采用，不逐项探测运行环境或员工授权。 */
+export function marketSkillRuntimeFromDirectory(value:SkillInstallationDirectoryState):MarketSkillRuntime{
+ return {state:value.error?'error':value.items?'ready':'loading',facts:(value.items??[]).map(record=>({record,availability:null,observation:null})),...(value.usages?{usages:value.usages}:{}),directoryLoaded:!!value.items,refreshing:value.loading}
+}
 
 const fixedContentId=(record:SkillInstallationRecord)=>record.source.kind==='industry-public'?record.source.sourceContentId:record.source.contentId
 
@@ -44,7 +50,7 @@ export function marketRuntimeForItem(item:MarketItem,runtime:MarketSkillRuntime)
 /** 浏览目录只需安装记录；诊断按需核对。单条核对失败不丢掉已安装事实。 */
 export async function loadMarketSkillRuntime(api:Pick<SkillInstallApi,'list'|'observe'>,availabilityApi?:Pick<SkillAvailabilityApi,'get'>,options:{verify?:boolean}={}):Promise<MarketSkillRuntime>{
  try{
-  const {items}=await api.list()
+  const {items,usages}=await api.list()
   const facts=await Promise.all(items.map(async record=>{
    if(record.state!=='installed'||options.verify===false)return {record,availability:null,observation:null} satisfies MarketSkillRuntimeFact
    const [availability,observation]=await Promise.allSettled([
@@ -54,6 +60,6 @@ export async function loadMarketSkillRuntime(api:Pick<SkillInstallApi,'list'|'ob
    const failed=availability.status==='rejected'||observation.status==='rejected'
    return {record,availability:availability.status==='fulfilled'?availability.value:null,observation:observation.status==='fulfilled'?observation.value:null,...(failed?{verificationError:true as const}:{})}
   }))
-  return {state:'ready',facts}
+  return {state:'ready',facts,usages,directoryLoaded:true}
  }catch{return {state:'error',facts:[]}}
 }

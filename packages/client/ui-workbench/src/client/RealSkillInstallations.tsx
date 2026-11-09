@@ -6,7 +6,8 @@ import type {MarketContentApi} from './market-content-api.js'
 import {SkillAvailabilityPanel} from './SkillAvailabilityPanel.js'
 import {SkillDerivation} from './SkillDerivation.js'
 import type {SkillAvailabilityApi} from './skill-availability-api.js'
-import {useEffect,useReducer,useRef,useState} from 'react'
+import {useEffect,useReducer,useRef,useState,useSyncExternalStore} from 'react'
+import {skillInstallationDirectory} from './skill-installation-directory.js'
 import {ArrowLeft,ArrowUpRight,PackageOpen,RefreshCw,Search} from 'lucide-react'
 import {skillUninstallBlockers,type SkillInstallApi,type SkillInstallationRecord,type SkillInstallObservation,type SkillInstallSourceIdentity,type SkillInstallUsage,type SkillUninstallBlockerKind} from './skill-install-api.js'
 import {SkillInstallationStatus} from './SkillInstallationStatus.js'
@@ -24,12 +25,14 @@ const sourceLabel=(source:SkillInstallSourceIdentity,t:TeloaTranslate)=>t(source
 
 export function RealSkillInstallations({api,availabilityApi,upgradeApi,marketContentApi,selected,select,filters,onBrowse,onOpenSource,embedded=false}:RealSkillInstallationsProps){
   const {locale,t}=useI18n()
-  const [view,dispatch]=useReducer(reduceInstallationView,initialInstallationView),[localQuery,setLocalQuery]=useState(''),[localFilter,setLocalFilter]=useState<InstallationFilter>('all'),[revision,setRevision]=useState(0)
+  const [detailView,dispatch]=useReducer(reduceInstallationView,initialInstallationView),[localQuery,setLocalQuery]=useState(''),[localFilter,setLocalFilter]=useState<InstallationFilter>('all'),[revision,setRevision]=useState(0)
+  const directory=skillInstallationDirectory(api),state=useSyncExternalStore(directory.subscribe,directory.getSnapshot,directory.getSnapshot),detailOwner=useRef(api)
+  const view:InstallationView={...(detailOwner.current===api?detailView:initialInstallationView),items:state.items??[],usages:state.usages??[],directoryLoaded:!!state.items,loading:state.loading,error:state.error?localizeWorkError(locale,state.error):''}
   const query=filters?.query??localQuery,filter=filters?.filter??localFilter
   const setQuery=(value:string)=>filters?filters.change(value,filter):setLocalQuery(value),setFilter=(value:InstallationFilter)=>filters?filters.change(query,value):setLocalFilter(value)
   const sequence=useRef(0)
-  useEffect(()=>{let live=true;const token=++sequence.current;dispatch({type:'list-start',token});void api.list().then(result=>{if(live)dispatch({type:'list-ok',token,items:result.items,usages:result.usages})},cause=>{if(live)dispatch({type:'list-error',token,error:localizeWorkError(locale,cause)})});return()=>{live=false}},[api,revision,t,locale])
-  useEffect(()=>{if(!selected)return;let live=true;const token=++sequence.current;dispatch({type:'select',id:selected,token});void api.get(selected).then(record=>{if(live)dispatch({type:'detail-ok',token,record})},cause=>{if(live)dispatch({type:'detail-error',token,error:localizeWorkError(locale,cause)})});return()=>{live=false}},[api,selected,revision,t,locale])
+  useEffect(()=>{void directory.refresh(revision>0).catch(()=>{})},[directory,revision])
+  useEffect(()=>{if(detailOwner.current!==api){detailOwner.current=api;dispatch({type:'reset'})}if(!selected)return;let live=true;const token=++sequence.current;dispatch({type:'select',id:selected,token});void api.get(selected).then(record=>{if(live){detailOwner.current=api;dispatch({type:'detail-ok',token,record})}},cause=>{if(live)dispatch({type:'detail-error',token,error:localizeWorkError(locale,cause)})});return()=>{live=false}},[api,selected,revision,t,locale])
   const rows=filterSkillInstallations(view.items,query,filter),total=view.items.length
   const refreshButton=<ToolbarIconButton label={t('market.skill.list.refresh')} icon={RefreshCw} disabled={view.loading} onClick={()=>setRevision(value=>value+1)}/>
   return <section className={embedded?`${css.page} ${css.embeddedPage}`:css.page} aria-label={t('market.skill.installation.aria')}>

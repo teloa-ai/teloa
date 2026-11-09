@@ -8,13 +8,14 @@ const {createSkillAdoptionApi}=await import('../src/client/skill-adoption-api.ts
 const storage=()=>{const state={value:null as string|null,failWrite:false,failClear:false};return {state,journal:{read:()=>state.value,write:(value:string)=>{if(state.failWrite)throw Error('write failed');state.value=value},clear:()=>{if(state.failClear)throw Error('clear failed');state.value=null}}}}
 
 test('按已安装目标预览明确团队集合，批次回执可以从前后两侧读取并生成恢复预览',async()=>{
- const f=skillAdoptionFixture(),s=storage(),api=createSkillAdoptionApi(f.call,s.journal)
+ const f=skillAdoptionFixture(),s=storage(),api=createSkillAdoptionApi(f.call,s.journal);let changed=0
+ const stop=api.subscribeDirectory(()=>{changed++});api.subscribeDirectory(()=>{throw Error('观察器错误不影响回执')})
  assert.equal((await api.directory(f.target)).length,2);const preview=await api.preview(f.target,f.source);assert.equal(f.fixture.commands.length,0)
- const applied=await api.change(f.target,preview);assert.equal(applied.preview.changes.length,2);assert.equal(s.state.value,null)
+ const applied=await api.change(f.target,preview);assert.equal(applied.preview.changes.length,2);assert.equal(s.state.value,null);assert.equal(changed,1)
  assert.equal((await api.history(f.current))[0]?.requestId,applied.requestId)
  assert.equal((await api.history(f.target))[0]?.requestId,applied.requestId)
  const restore=await api.preview(f.target,{kind:'restore',requestId:applied.requestId});assert.equal(restore.changes[0]?.target.installationId,f.current.id)
- await api.change(f.target,restore);assert.equal((await api.directory(f.target))[0]?.current.installationId,f.current.id)
+ await api.change(f.target,restore);assert.equal((await api.directory(f.target))[0]?.current.installationId,f.current.id);assert.equal(changed,2);stop()
  assert.equal(f.fixture.calls.some(call=>call.endpoint==='skill-selections/change'||call.endpoint==='skill-installations/install'),false)
 })
 

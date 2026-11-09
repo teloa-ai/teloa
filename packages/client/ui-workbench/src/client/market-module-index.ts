@@ -1,5 +1,5 @@
 import {resolveMarketLocalizedMetadata} from './market-locale-metadata.ts'
-import {marketResourceIdentityKey,type MarketLibraryEntry,type MarketResourceIdentity,type MarketTaxonomy,type MarketCatalogModule,type MarketModuleCatalogUse} from '@teloa/contract'
+import {marketResourceIdentityKey,type MarketLibraryEntry,type MarketLibrarySource,type MarketResourceIdentity,type MarketTaxonomy,type MarketCatalogModule,type MarketModuleCatalogUse} from '@teloa/contract'
 import {isIndustryManifest,type IndustryResourceKind} from './industry-manifest.ts'
 import {localizedMarketItemCopy,marketEntryCategory,type MarketBrowseKind} from './market-home-presentation.ts'
 import {localizedIndustryResourceTitle} from './industry-template-presentation.ts'
@@ -11,7 +11,7 @@ export const marketModuleKinds={employees:['role'],apps:['application','mcp'],sk
 export type MarketModuleType=keyof typeof marketModuleKinds
 export const marketNavigation=['teams','employees','apps','skill','knowledge','data-source','work-template','plan','object-type','business-view','business-action','dashboard','plugin','model','all'] as const
 export function marketModuleType(kind:MarketBrowseKind):MarketModuleType|undefined{const key=marketEntryCategory(kind);return Object.hasOwn(marketModuleKinds,key)?key as MarketModuleType:undefined}
-export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};artifactHash?:string;installed?:MarketLibraryEntry;available:boolean;catalog?:{entryId:string;version:string;treeHash:string};catalogEntry?:{entryId:string;version:string;delivery:MarketCatalogItem['entry']['delivery']};via?:{key:string;title:string;version:string}[]}
+export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};resolvedSource?:MarketLibrarySource;artifactHash?:string;installed?:MarketLibraryEntry;available:boolean;catalog?:{entryId:string;version:string;treeHash:string};catalogEntry?:{entryId:string;version:string;delivery:MarketCatalogItem['entry']['delivery']};via?:{key:string;title:string;version:string}[]}
 export type MarketModuleRow={key:string;kind:IndustryResourceKind;identity?:MarketResourceIdentity;title:string;taxonomy:MarketTaxonomy;sources:MarketModuleSource[];conflict:boolean}
 const emptyTaxonomy=():MarketTaxonomy=>({functions:[],industries:[]})
 const keyFor=(identity:MarketResourceIdentity|undefined,source:string,resourceId:string)=>identity?'identity:'+marketResourceIdentityKey(identity):JSON.stringify(['source',source,resourceId])
@@ -39,7 +39,8 @@ export function marketModuleIndex(items:readonly MarketItem[],installed:readonly
     const resourceId=resource.source.kind==='public'&&reference?.sourceResourceId?reference.sourceResourceId:resource.id
     const localPath=resource.source.kind==='local'?resource.source.path:undefined
     const available=storage?.resourceIds?storage.resourceIds.includes(resource.id):resource.source.kind==='local'?!!item.packageContent?.files.some(file=>file.path===(item.packageContent!.manifestPath.includes('/')?item.packageContent!.manifestPath.slice(0,item.packageContent!.manifestPath.lastIndexOf('/')+1):'')+localPath):!!reference
-    add(keyFor(resource.identity,identitySource,resourceId),resource.kind,localizedIndustryResourceTitle(resource,locale),resource.identity,resource.taxonomy,{key:JSON.stringify([sourceId,resource.id]),itemId:item.id,title:copy.title,version:resource.version,resourceId:resource.id,...(target?{target}:{}),available})
+    const resolvedSource=resource.source.kind==='public'&&reference?.sourceContentId?{contentId:reference.sourceContentId,contentHash:reference.sourceHash,resourceId}:undefined
+    add(keyFor(resource.identity,identitySource,resourceId),resource.kind,localizedIndustryResourceTitle(resource,locale),resource.identity,resource.taxonomy,{key:JSON.stringify([sourceId,resource.id]),itemId:item.id,title:copy.title,version:resource.version,resourceId:resource.id,...(target?{target}:{}),...(resolvedSource?{resolvedSource}:{}),available})
    }
   }else{
    const kind=item.resourceKind??(item.kind==='skill'?'skill':item.kind==='role'?'role':item.kind==='template'?'work-template':undefined)
