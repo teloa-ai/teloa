@@ -38,7 +38,7 @@ export async function requireProjectEmployee(db:Pool|PoolClient,owner:string,pro
 }
 export type ProjectWorkSource={taskId?:string;groupId?:string|null;planId?:string;sessionId?:string}
 /** 只沿实际项目关联和宿主会话归属找工作范围，不按同业务或历史负责人推导成员。 */
-export async function projectWorkIds(db:Pool|PoolClient,owner:string,source:ProjectWorkSource):Promise<string[]>{
+export async function projectWorkIds(db:Pick<PoolClient,'query'>,owner:string,source:ProjectWorkSource):Promise<string[]>{
  ownerKey(owner)
  const tables=['teloa_projects','teloa_tasks','teloa_plan_task_links','teloa_plan_occurrences','teloa_project_conversation_memberships','teloa_conversation_work_requests','teloa_group_work_links','teloa_project_context_uses','teloa_group_task_sources','teloa_project_work_contexts']
  const available=new Set((await db.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[tables])).rows.map(row=>row.name as string))

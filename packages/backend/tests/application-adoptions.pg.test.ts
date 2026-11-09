@@ -88,6 +88,18 @@ test('实际采用决定必需应用就绪及新工作授权集合，已配置�
  }finally{db.release()}
 })
 
+test('必需应用的新工作按项目目标检查就绪，项目选择不能绕过实际采用版本',async()=>{
+ const f=await fixture(1),first=await f.connect(),second=await f.connect(),rules=[applicationGrantRule([...first,...second])];await f.grant(rules)
+ const db=await pool.connect(),targets=second.map(g=>({application:g.application,connectionId:g.connectionId}))
+ try{
+  await assert.rejects(prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market),{code:'teloa/dependency-unavailable'},'没有默认时两个合法目标不能猜测')
+  assert.ok(await prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market,targets))
+  await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:f.role.id},connectionId:first[0]!.connectionId})
+  assert.ok(await prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market,targets))
+  await assert.rejects(prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market,[{application:targets[0]!.application,connectionId:randomUUID()}]),{code:'teloa/dependency-unavailable'})
+  await f.change();await assert.rejects(prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market,targets),{code:'teloa/dependency-unavailable'},'旧版本项目目标不能冒充新依赖')
+ }finally{db.release()}
+})
 test('跨身份与越域拒绝；往返变更、权限变化使旧预览失效，最终撤权回滚整个批次',async()=>{
  const f=await fixture(),other=await f.importPackage('3.0.0','other.apps')
  await assert.rejects(f.service.preview(f.actor,{source:f.source(other)}),{code:'teloa/conflict'});await assert.rejects(f.service.directory({...f.actor,scopeIds:['general']},{loadId:f.load.id}),{code:'teloa/forbidden'})

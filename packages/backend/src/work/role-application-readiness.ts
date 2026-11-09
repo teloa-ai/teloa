@@ -2,13 +2,13 @@ import {selectApplicationRules} from './application-selections.ts'
 import {packageApplicationStates,roleApplicationDependencies,applicationAdoptionHash} from './application-adoption-state.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
-import {WorkError,applicationKey,applicationOperationGrants,applicationGrantRule,readApplicationConnection,applicationCallToolName,type TaskToolArgumentRule,type ApplicationDefinition,type ApplicationSubject} from '@teloa/contract'
+import {WorkError,applicationKey,applicationOperationGrants,applicationGrantRule,readApplicationConnection,applicationCallToolName,type TaskToolArgumentRule,type ApplicationDefinition,type ApplicationSubject,type ApplicationTarget} from '@teloa/contract'
 import type {MarketContentStore} from '../market/content-store.ts'
 import {validateApplicationGrants} from './application-access.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
 
 type Market=Pick<MarketContentStore,'getInTransaction'>
-export async function applicationDefinitionReadiness(db:PoolClient,owner:string,subject:ApplicationSubject,app:ApplicationDefinition):Promise<string|undefined>{
+export async function applicationDefinitionReadiness(db:PoolClient,owner:string,subject:ApplicationSubject,app:ApplicationDefinition,targets:readonly ApplicationTarget[]=[]):Promise<string|undefined>{
  if(!(await db.query("select to_regclass('teloa_application_connections') is not null present")).rows[0]?.present)return undefined
  let rules
  if(subject.kind==='employee'){
@@ -24,9 +24,10 @@ export async function applicationDefinitionReadiness(db:PoolClient,owner:string,
  }
  if(!valid.length)return undefined
  const key=subject.kind==='owner'?'owner':subject.kind+':'+subject.id,preferred=(await db.query('select value from teloa_application_defaults where owner_id=$1 and subject_key=$2 and application=$3',[owner,key,applicationKey(app)])).rows[0]?.value,ids=[...new Set(valid.map(value=>value.connectionId))]
- if(preferred?!ids.includes(preferred.connectionId):ids.length!==1)return undefined
- if(app.capabilities.kind==='mcp'&&app.capabilities.requiredTools.some(name=>!valid.some(grant=>grant.connectionId===(preferred?.connectionId??ids[0])&&grant.operation===name)))return undefined
- const selected=preferred?.connectionId??ids[0],facts=(await db.query('select c.value connection,b.value binding,k.value credential from teloa_application_connections c join teloa_application_bindings b on b.owner_id=c.owner_id and b.connection_id=c.id left join teloa_application_credentials k on k.owner_id=b.owner_id and k.id=(b.value->>\'credentialId\')::uuid where c.owner_id=$1 and c.id=$2 and b.subject_key=$3',[owner,selected,key])).rows
+ const target=targets.find(t=>t.application===applicationKey(app))?.connectionId??preferred?.connectionId
+ if(target?!ids.includes(target):ids.length!==1)return undefined
+ if(app.capabilities.kind==='mcp'&&app.capabilities.requiredTools.some(name=>!valid.some(grant=>grant.connectionId===(target??ids[0])&&grant.operation===name)))return undefined
+ const selected=target??ids[0],facts=(await db.query('select c.value connection,b.value binding,k.value credential from teloa_application_connections c join teloa_application_bindings b on b.owner_id=c.owner_id and b.connection_id=c.id left join teloa_application_credentials k on k.owner_id=b.owner_id and k.id=(b.value->>\'credentialId\')::uuid where c.owner_id=$1 and c.id=$2 and b.subject_key=$3',[owner,selected,key])).rows
  return createHash('sha256').update(JSON.stringify({subject,valid,preferred,facts})).digest('hex')
 }
 /** 必需应用使用真实固定版本、绑定及员工许可就绪；安装定义本身不代表可调用。 */
@@ -34,9 +35,9 @@ export async function assertRoleApplicationsReady(db:PoolClient,owner:string,rol
  for(const {required,state} of await roleApplicationDependencies(db,owner,[roleId],market))if(required&&!await applicationDefinitionReadiness(db,owner,{kind:'employee',id:roleId},state.current.definition))throw new WorkError('teloa/dependency-unavailable','请先完成员工必需应用的连接、身份绑定与工具授权：'+state.title,{reason:'application-access-unconfigured',roleId,itemInstanceId:state.itemInstanceId})
 }
 /** 新工作按实际采用的定义收窄已有许可；已准备运行不经过此步骤。 */
-export async function prepareRoleApplicationRules(db:PoolClient,owner:string,roleId:string,rules:TaskToolArgumentRule[],market:Market):Promise<TaskToolArgumentRule[]>{
+export async function prepareRoleApplicationRules(db:PoolClient,owner:string,roleId:string,rules:TaskToolArgumentRule[],market:Market,targets:readonly ApplicationTarget[]=[]):Promise<TaskToolArgumentRule[]>{
  const dependencies=await roleApplicationDependencies(db,owner,[roleId],market),wanted=new Map<string,string>()
- for(const {required,state} of dependencies){const key=applicationKey(state.current.definition),digest=applicationAdoptionHash(state.current.definition);if(wanted.has(key)&&wanted.get(key)!==digest)throw new WorkError('teloa/conflict','同一员工的应用依赖指向不同版本，请先明确采用。');wanted.set(key,digest);if(required&&!await applicationDefinitionReadiness(db,owner,{kind:'employee',id:roleId},state.current.definition))throw new WorkError('teloa/dependency-unavailable','员工必需应用尚未就绪：'+state.title,{reason:'application-access-unconfigured',roleId,itemInstanceId:state.itemInstanceId})}
+ for(const {required,state} of dependencies){const key=applicationKey(state.current.definition),digest=applicationAdoptionHash(state.current.definition);if(wanted.has(key)&&wanted.get(key)!==digest)throw new WorkError('teloa/conflict','同一员工的应用依赖指向不同版本，请先明确采用。');wanted.set(key,digest);if(required&&!await applicationDefinitionReadiness(db,owner,{kind:'employee',id:roleId},state.current.definition,targets))throw new WorkError('teloa/dependency-unavailable','员工必需应用尚未就绪：'+state.title,{reason:'application-access-unconfigured',roleId,itemInstanceId:state.itemInstanceId})}
  if(!wanted.size)return rules
  const grants=applicationOperationGrants(rules),connections=new Map((await db.query('select id,value from teloa_application_connections where owner_id=$1 and id=any($2::uuid[])',[owner,[...new Set(grants.map(g=>g.connectionId))]])).rows.map(r=>[r.id,readApplicationConnection(r.value)]))
  const selected=grants.filter(g=>!wanted.has(g.application)||connections.has(g.connectionId)&&applicationAdoptionHash(connections.get(g.connectionId)!.definition)===wanted.get(g.application))

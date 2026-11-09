@@ -271,6 +271,7 @@ export {runContextMode,runContextNotice,runContextToolNames} from './task-run-co
 export * from './project-knowledge.ts'
 export * from './application-definition.ts'
 export * from './application-access.ts'
+export * from './application-targets.ts'
 export * from './application-restricted-http.ts'
 export * from './application-skill-http.ts'
 export * from './application-mcp.ts'

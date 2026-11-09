@@ -1,0 +1,12 @@
+.panel{display:grid;gap:12px;min-width:0;border-top:1px solid var(--teloa-border);padding-top:16px}
+.panel header,.panel footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.panel h3{flex:1;margin:0;font-size:var(--teloa-font-control)}
+.panel p{margin:0;color:var(--teloa-muted);font-size:var(--teloa-font-caption);line-height:var(--teloa-leading-body);overflow-wrap:anywhere}
+.panel button,.panel select{font:inherit;color:var(--teloa-text);background:var(--teloa-surface);border:1px solid var(--teloa-border);border-radius:var(--teloa-design-r1);padding:7px 10px;min-height:36px;max-width:100%;box-sizing:border-box}
+.panel>button{justify-self:start}
+.panel button:disabled{opacity:.5}
+.panel form,.panel label{display:grid;gap:10px;min-width:0}
+.panel form{gap:16px}
+.panel select{width:100%;min-width:0}
+.panel strong{overflow-wrap:anywhere}
+.panel :is(button,select):focus-visible{outline:2px solid var(--teloa-focus);outline-offset:2px}

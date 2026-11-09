@@ -2,13 +2,14 @@ import {projectDefinition,projectInput,projectOverviewInput,projectUuid,readProj
 import {createProjectContextApi} from './project-context-api.ts'
 import {createProjectRuntimeApi} from './project-runtime-api.ts'
 import {createProjectEmployeeApi} from './project-employees-api.ts'
+import {createProjectApplicationTargetsApi} from './project-application-targets-api.ts'
 import {createResourceApi} from './resource-api.ts'
 import {readProjectCreationContext,type ProjectCreationContext,type ProjectCreationDrafts,type ProjectCreationTicket} from './project-creation-drafts.ts'
 type Journal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
 type Call=(endpoint:string,input:unknown)=>Promise<unknown>
 export type ProjectApi=ReturnType<typeof createProjectApi>
 const fieldsOf=(row:ProjectDefinition)=>projectDefinition({scope:row.scope,title:row.title,goal:row.goal,dueDate:row.dueDate,state:row.state,links:row.links,references:row.references})
-export function createProjectApi(call:Call,journal?:Journal,contextJournal?:Journal,runtimeJournal?:Journal,creationDrafts?:ProjectCreationDrafts,employeeJournal?:Journal){
+export function createProjectApi(call:Call,journal?:Journal,contextJournal?:Journal,runtimeJournal?:Journal,creationDrafts?:ProjectCreationDrafts,employeeJournal?:Journal,applicationTargetsJournal?:Journal){
  let pending:{requestId:string;fields:ProjectDefinition;draft?:ProjectCreationContext}|undefined,busy=false,recoveryError:Error|undefined
  try{
   const raw=journal?.read()
@@ -18,6 +19,7 @@ export function createProjectApi(call:Call,journal?:Journal,contextJournal?:Jour
  return {
   creationDrafts,
   employees:createProjectEmployeeApi(call,employeeJournal),
+  applicationTargets:createProjectApplicationTargetsApi(call,applicationTargetsJournal),
   context:createProjectContextApi(call,contextJournal),
   runtime:runtimeJournal?createProjectRuntimeApi(call,runtimeJournal):undefined,
   async materialMetadata(scope:string):Promise<Record<string,{sourceTitle?:string;updatedAt:string}>>{

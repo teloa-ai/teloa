@@ -1,4 +1,5 @@
-import {applicationCallToolName} from '@teloa/contract'
+import {projectApplicationTargetsForWork,projectApplicationRules} from './application-targets.ts'
+import {applicationCallToolName,applicationOperationGrants,type ApplicationTarget} from '@teloa/contract'
 import {selectApplicationRules} from './application-selections.ts'
 import {prepareRoleApplicationRules} from './role-application-readiness.ts'
 import {MarketContentStore} from '../market/content-store.ts'
@@ -1247,13 +1248,15 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   admission.assertCurrent();return admission
  }
  /** 预检与实际准备使用同一授权交集和空工具门槛。预检不创建会话/Run，不解析模型、不写配置。 */
- private async resolveExecutionTools(db:PoolClient,owner:string,task:WorkTask,role:DigitalRole,admission:RoleWorkAdmission,executionMode:RoleRunToolGate['executionMode'],knowledge?:RunKnowledge[]):Promise<{allowedTools:string[];argumentRules:TaskToolArgumentRule[]|undefined}>{
-  let argumentRules=this.argumentRules,allowedTools=[...this.allowedTools]
+ private async resolveExecutionTools(db:PoolClient,owner:string,task:WorkTask,role:DigitalRole,admission:RoleWorkAdmission,executionMode:RoleRunToolGate['executionMode'],knowledge?:RunKnowledge[],sessionId?:string):Promise<{allowedTools:string[];argumentRules:TaskToolArgumentRule[]|undefined;applicationTargets:ApplicationTarget[]}>{
+  let argumentRules=this.argumentRules,allowedTools=[...this.allowedTools],applicationTargets:ApplicationTarget[]=[]
+  const targets=async(rules:TaskToolArgumentRule[])=>{if(applicationOperationGrants(rules).length)applicationTargets=await projectApplicationTargetsForWork(db,owner,{taskId:task.id,...(sessionId?{sessionId}:{})});return rules}
   if(this.roleGrants){
    const grants=await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])
    const grant=grants.rows[0]?readRoleToolGrant(grants.rows[0]):null
    if(grant&&grant.roleVersion>role.version)throw new WorkError('teloa/storage-corrupt','授权版本高于员工版本。')
-   argumentRules=await prepareRoleApplicationRules(db,owner,role.id,await selectApplicationRules(db,owner,role.id,grant?.state==='active'?grant.rules:[]),new MarketContentStore(this.pool,this.identity))
+   argumentRules=await targets(await selectApplicationRules(db,owner,role.id,grant?.state==='active'?grant.rules:[]))
+   argumentRules=projectApplicationRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets),applicationTargets)
    if(knowledge!==undefined){
     if(this.roleGrants.narrow){
      const granted=argumentRules,narrowed=readTaskToolArgumentRules(await this.roleGrants.narrow(structuredClone(granted),knowledge,{db,owner,role}))
@@ -1270,7 +1273,8 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    }
    allowedTools=toolNames(argumentRules.map(rule=>rule.name))
   }else if(argumentRules!==undefined){
-   argumentRules=await prepareRoleApplicationRules(db,owner,role.id,await selectApplicationRules(db,owner,role.id,argumentRules),new MarketContentStore(this.pool,this.identity))
+   argumentRules=await targets(await selectApplicationRules(db,owner,role.id,argumentRules))
+   argumentRules=projectApplicationRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets),applicationTargets)
    if(!argumentRules.some(rule=>rule.name===applicationCallToolName))allowedTools=allowedTools.filter(name=>name!==applicationCallToolName)
   }
   if(admission.limits.allowedTools!==null){
@@ -1279,7 +1283,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(argumentRules!==undefined)argumentRules=argumentRules.filter(rule=>permitted.has(rule.name))
   }
   if(executionMode){const policy=resolveGroupExecutionPolicy({executionMode,roleAllowedTools:allowedTools,argumentRules:argumentRules??[]});allowedTools=policy.allowedTools;if(argumentRules!==undefined)argumentRules=policy.argumentRules}
-  return {allowedTools,argumentRules}
+  return {allowedTools,argumentRules,applicationTargets}
  }
  private async current(db:PoolClient,owner:string,row:Record<string,unknown>,stateVersion?:number,knownConversation?:Awaited<ReturnType<Inspect>>,fixedSnapshot?:RunRoleSnapshot,completionRun?:TaskRun,prepareContinuation=false){
    // 与岗位退役一致：先岗位，后任务；请求中的岗位还要与任务负责人交叉核验。
@@ -1435,7 +1439,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(roleAdmission.limits.knowledgeIds!==null&&taskKnowledge.some(item=>!roleAdmission.limits.knowledgeIds!.includes(item.id)))throw new WorkError('teloa/forbidden','任务资料超出本人确认的执行范围。')
    const knowledge=previousRun?structuredClone(previousRun.knowledge):mergeKnowledge(roleKnowledge,taskKnowledge)
    if(previousRun){const frozenTarget=await this.frozenKnowledgeTarget(db,owner,role,previousRun,target);await this.roleGrants?.recheck(previousRun,frozenTarget,{db,owner,role})}
-   let {allowedTools,argumentRules}=previousRun?{allowedTools:[...previousRun.allowedTools],argumentRules:previousRun.argumentRules===undefined?undefined:structuredClone(previousRun.argumentRules)}:await this.resolveExecutionTools(db,owner,task,role,roleAdmission,executionMode,knowledge)
+   let {allowedTools,argumentRules,applicationTargets}=previousRun?{applicationTargets:[],allowedTools:[...previousRun.allowedTools],argumentRules:previousRun.argumentRules===undefined?undefined:structuredClone(previousRun.argumentRules)}:await this.resolveExecutionTools(db,owner,task,role,roleAdmission,executionMode,knowledge,row.sessionId as string)
    let analysisScope:RunAnalysisScope|undefined=!previousRun&&!textCapability&&!sourceFollowup&&this.roleGrants&&executionMode==='work'&&!systemDigestTask&&allowedTools.length===0?await deriveRunAnalysisScope(db,this.pool,owner,task,role,groupContext,lineage,continuation):undefined
    if(analysisScope)continuation=await freezeAnalysisContinuation(db,this.pool,owner,task,role,analysisScope,continuation,String(row.requestId))
    if(!previousRun&&!textCapability&&!sourceFollowup&&!systemDigestTask&&this.roleGrants&&executionMode===null&&effectiveGroupId===null&&allowedTools.length===0)analysisScope=await deriveOwnerTaskAnalysisScope(db,this.pool,owner,task,role,lineage,knowledge)
@@ -1504,7 +1508,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    // 容量准入与 Run 写入同一事务：调用方在这里持预算锁计数，提交前其他准备看不到也越不过并发位；拒绝即整体回滚，不留半成品。
    await admit?.(db,lineage)
    const saved=await db.query("insert into teloa_task_runs(id,owner_id,request_id,request_spec,task_id,role_id,task_version,role_version,link_version,session_id,native_request_id,state,input_text,created_at,allowed_tools,role_skills,role_knowledge,role_memory,tool_argument_rules,plan_context_hash,industry_context_hash,business_context_hash,group_context_hash,agent_preset_id,configuration_error,permission_mode,model_policy,model_policy_override) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'prepared',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,null,$24,$25,$26) returning *",[this.identity.id(),owner,row.requestId,spec,task.id,role.id,task.version,role.version,link.version,row.sessionId,this.identity.id(),inputText,this.identity.now(),JSON.stringify(allowedTools),JSON.stringify(skills),JSON.stringify(knowledge),JSON.stringify(memory),argumentRules===undefined?null:JSON.stringify(argumentRules),planContext?runPlanContextHash(planContext):null,industryContext?runIndustryContextHash(industryContext):null,businessContext?runBusinessContextHash(businessContext):null,groupContext?runGroupContextHash(groupContext):null,agentPresetId??null,permissionMode??null,modelPolicy?JSON.stringify(modelPolicy):null,modelPolicyOverride])
-   const result=read(saved.rows[0]);await prepareApplicationRunBindings(db,owner,result,previousRun??undefined);await writeSourceFollowup(db,owner,result);await writeTaskRunSkillRefs(db,owner,result.id,skills);await verifyTaskRunSkillRefs(db,owner,result.id,skills);roleAdmission.assertCurrent();preparation.assertCurrent();await db.query('commit');return result
+   const result=read(saved.rows[0]);await prepareApplicationRunBindings(db,owner,result,previousRun??undefined,applicationTargets);await writeSourceFollowup(db,owner,result);await writeTaskRunSkillRefs(db,owner,result.id,skills);await verifyTaskRunSkillRefs(db,owner,result.id,skills);roleAdmission.assertCurrent();preparation.assertCurrent();await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
 }

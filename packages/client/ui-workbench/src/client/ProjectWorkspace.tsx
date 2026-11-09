@@ -12,6 +12,7 @@ import {ProjectRelations,type ProjectRelationsDraft} from './ProjectRelations.js
 import {ProjectReferences,type ProjectReferencesDraft} from './ProjectReferences.js'
 import {ProjectContextPanel} from './ProjectContextPanel.js'
 import {ProjectEmployees} from './ProjectEmployees.js'
+import {ProjectApplicationTargets} from './ProjectApplicationTargets.js'
 import {ProjectConversations,type ProjectConversationActions} from './ProjectRuntimePanel.js'
 import {projectContextCopy} from './project-context-copy.js'
 import {projectGoalText,projectCopy,filterProjects,projectFields,projectProgress,removeProjectLink,removeProjectReference,referenceScopeName,projectStateKeys,projectKindKeys,projectItemStateKeys} from './project-presentation.js'
@@ -118,6 +119,7 @@ export function ProjectWorkspace({api,conversationActions,scope,selectedId,typeN
     {!shown.length?<div className={css.directoryEmpty}><FolderKanban size={27}/><h3>{t(query||archived?'project.noMatch':'project.empty.title')}</h3></div>:<div className={css.projectList}>{shown.map(project=><ProjectCard key={project.id} project={project} api={api} open={()=>select(project.id)}/>)}</div>}
    </div>}
   {current&&api.employees&&<ProjectEmployees key={'members:'+current.project.id} project={current.project} api={api}/>}
+  {current&&api.applicationTargets&&<ProjectApplicationTargets key={'applications:'+current.project.id} project={current.project} api={api.applicationTargets}/>}
   {current&&<ProjectContextPanel key={'context:'+current.project.id} project={current.project} api={api} open={contextProject===current.project.id} close={()=>setContextProject(undefined)}/>}
   {form&&form.book===book&&form.key===origin&&!editRecovery&&<ProjectForm initial={form.draft.initial} draft={form.draft.value} changeDraft={value=>{form.draft.value=value;if(form.draft.ticket)api.creationDrafts!.write(form.draft.ticket,value);if(form.draft.editTicket)api.creationDrafts!.writeEdit(form.draft.editTicket,value)}} pending={form.draft.pending} editing={!!form.draft.project} scopeName={scopeName(form.draft.initial.scope)} openTasks={current?projectProgress(current.summary).total-current.summary.completedTasks:0} close={()=>closeForm(form)} save={async fields=>{
    const started=location.current

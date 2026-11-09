@@ -1,3 +1,5 @@
+import {initializeProjects,ProjectService} from '../src/work/projects.ts'
+import {ProjectEmployeeService} from '../src/work/project-employees.ts'
 import test,{before,after,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -28,7 +30,7 @@ type ToolExecution=Parameters<typeof executeApplicationCall>[1]
 const connectionChange=(connection:import('@teloa/contract').ApplicationConnection,name:string,state=connection.state)=>({requestId:randomUUID(),id:connection.id,expectedVersion:connection.version,libraryEntryId:connection.libraryEntryId,name,environment:connection.environment,baseUrl:connection.baseUrl,network:connection.network,state})
 let pool:Pool,container:StartedPostgreSqlContainer,remote:Awaited<ReturnType<typeof applicationMcpServer>>
 const identity={id:randomUUID,now:()=>new Date().toISOString()},parameters={tenant:'security',filter:{severity:'high'},ids:['one','two']}
-before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleLifecycle(pool);remote=await applicationMcpServer()},{timeout:180000})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleLifecycle(pool);await initializeProjects(pool);remote=await applicationMcpServer()},{timeout:180000})
 after(async()=>{await remote?.close();await pool?.end();await container?.stop()})
 async function fixture(t:TestContext){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),runtime=createApplicationMcpRuntime(owner,async()=>app),http=createApplicationHttpTransport();t.after(()=>{runtime.dispose();http.dispose()})
@@ -42,9 +44,10 @@ async function fixture(t:TestContext){
  type Employee=Awaited<ReturnType<typeof employee>>
  const discover=(worker:Employee)=>runtime.discover({requestId:randomUUID(),subject:worker.binding.subject,connectionId:connection.id})
  const enable=async(worker:Employee,names=['search_logs'])=>{const catalog=(await app.list(owner,{})).catalogs.find(row=>row.bindingId===worker.binding.id)!,selected:ApplicationOperationGrant[]=names.map(name=>{const tool=catalog.tools.find(row=>row.name===name&&row.available)!;return {application:'example.apps/remote',connectionId:connection.id,operation:name,parameterLimits:'{"tenant":["security"]}',confirmation:'never',toolHash:tool.hash,toolRevision:tool.revision}}),saved=await grants.change(owner,{roleId:worker.role.id,expectedRoleVersion:worker.role.version,action:'save',rules:[applicationGrantRule(selected)]});worker.role=(await lifecycle.change(owner,{roleId:worker.role.id,expectedVersion:saved.roleVersion,action:'resume',reason:'身份及工具已配置'})).role;return worker.role}
- const prepare=async(role:DigitalRole,executionRuntime=runtime)=>{
+ const prepare=async(role:DigitalRole,executionRuntime=runtime,projectId?:string)=>{
   const task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'MCP 执行验收',goal:'查询指定租户',scope:'general'},assignee:{roleId:role.id,expectedVersion:role.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:owner,sessionId,status:'ready'})
   await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+  if(projectId){const projects=new ProjectService(pool,identity),project=(await projects.list(owner,{scope:'general'})).find(p=>p.id===projectId)!;const {id,ownerId,version,createdAt,updatedAt,...fields}=project;await projects.edit(owner,{projectId,expectedVersion:version,fields:{...fields,links:[...fields.links,{kind:'task',id:task.id}]}})}
   const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:(rules,_knowledge,context)=>validateApplicationGrants(context.db,owner,{kind:'employee',id:role.id},rules),recheck:async()=>{}}}),run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1});await runs.claim(owner,{runId:run.id})
   const caller=async(_exec:ToolExecution,args:unknown)=>{const policy=await runs.toolPolicy(owner,{sessionId});if(!policy?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args))throw new WorkError('teloa/forbidden','当前工作未获准。');return {id:run.id,roleId:role.id,sessionId}}
   return {run,execute:(operation='search_logs',args:Record<string,unknown>=parameters,callId=randomUUID(),signal=AbortSignal.timeout(5000))=>executeApplicationCall({owner,service:async()=>app,caller,mcp:executionRuntime},{name:applicationCallToolName,callId,signal,arguments:{application:'example.apps/remote',operation,parameters:JSON.stringify(args)}} as ToolExecution,http)}
@@ -63,6 +66,23 @@ test('真实 MCP 分页发现按绑定身份隔离，发现不执行业务；运
  assert.equal(remote.counts.calls.length,beforeCalls+2);assert.ok(!(await f.app.hint(f.owner,work.run.id))!.includes('"id":"read_alert"'));assert.ok(!JSON.stringify(await f.app.list(f.owner,{})).includes(a.token))
 })
 
+test('项目默认 MCP 连接使用实际员工目录和账号，改默认不迁移旧协议身份',async t=>{
+ const f=await fixture(t),worker=await f.employee('项目 MCP 员工'),firstCatalog=await f.discover(worker),token='project-mcp-'+randomUUID()
+ remote.accounts.set(token,{tools:[applicationMcpTool()]})
+ const second=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:f.connection.libraryEntryId,name:'项目 MCP',environment:'项目生产',baseUrl:remote.url,network:'private',state:'active'}),credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:second.id,name:'项目账号',upstreamSubject:'project-mcp-account',action:'replace',accountConfirmed:true,material:{token}})
+ const binding=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:worker.binding.subject,connectionId:second.id,credentialId:credential.id,state:'active'}),secondCatalog=await f.runtime.discover({requestId:randomUUID(),subject:binding.subject,connectionId:second.id})
+ const grant=(catalog:ApplicationMcpCatalog,connectionId:string)=>{const tool=catalog.tools.find(t=>t.name==='search_logs')!;return {application:'example.apps/remote',connectionId,operation:tool.name,parameterLimits:'{}',confirmation:'never' as const,toolHash:tool.hash,toolRevision:tool.revision}}
+ const grants=new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules)),saved=await grants.change(f.owner,{roleId:worker.role.id,expectedRoleVersion:worker.role.version,action:'save',rules:[applicationGrantRule([grant(firstCatalog,f.connection.id),grant(secondCatalog,second.id)])]})
+ const role=(await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:worker.role.id,expectedVersion:saved.roleVersion,action:'resume',reason:'MCP 配置完成'})).role,projects=new ProjectService(pool,identity),project=await projects.create(f.owner,{requestId:randomUUID(),fields:{scope:'general',title:'MCP 项目',goal:'按项目选择账号',state:'planning',dueDate:null,links:[],references:[]}})
+ await new ProjectEmployeeService(pool).change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:role.id,state:'active'}]})
+ await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:binding.subject,connectionId:f.connection.id})
+ const select=(expectedVersion:number,connectionId:string)=>f.app.saveProjectTargets(f.owner,{requestId:randomUUID(),projectId:project.id,expectedVersion,targets:[{application:'example.apps/remote',connectionId}]})
+ const discovery=remote.counts.list;await select(0,second.id);const old=await f.prepare(role,f.runtime,project.id);await old.execute();assert.equal(remote.counts.calls.at(-1)?.token,token)
+ await select(1,f.connection.id);const fresh=await f.prepare(role,f.runtime,project.id);await fresh.execute();assert.equal(remote.counts.calls.at(-1)?.token,worker.token)
+ await old.execute();assert.equal(remote.counts.calls.at(-1)?.token,token);assert.equal(remote.counts.list,discovery,'目标配置与任务准备不重复发现 MCP 目录')
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject:binding.subject,connectionId:second.id,credentialId:credential.id,state:'revoked'})
+ await assert.rejects(old.execute(),{code:'teloa/forbidden'});await fresh.execute();assert.equal(remote.counts.calls.at(-1)?.token,worker.token)
+})
 test('连接改名不打断原 MCP 工作或重复握手，停用再启用仍拒绝原运行',async t=>{
  const f=await fixture(t),worker=await f.employee('固定账号');await f.discover(worker)
  const work=await f.prepare(await f.enable(worker));await work.execute()

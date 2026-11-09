@@ -1,3 +1,7 @@
+import {initializeProjects,ProjectService} from '../src/work/projects.ts'
+import {initializeProjectContext} from '../src/work/project-context.ts'
+import {initializeProjectRuntime,ProjectRuntimeService} from '../src/work/project-runtime.ts'
+import {ProjectEmployeeService} from '../src/work/project-employees.ts'
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -65,7 +69,7 @@ test('员工选用旧 HTTP 后须具备真实应用范围才可恢复；候选�
 before(async()=>{
  useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start();pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleLifecycle(pool)
- await initializeResources(pool)
+ await initializeResources(pool);await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool)
  server=createServer(async(req,res)=>{let body='';for await(const chunk of req)body+=chunk.toString();requests.push({authorization:req.headers.authorization??'',path:req.url??'',body});if(req.url==='/drop'){req.socket.destroy();return}res.setHeader('content-type','application/json');res.end(JSON.stringify({result:'ok',authorization:req.headers.authorization,body}))})
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+(server.address() as {port:number}).port
 },{timeout:180000})
@@ -84,11 +88,12 @@ async function fixture(options:{publicHttp?:boolean}={}){
  const bind=(role:DigitalRole)=>app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'})
  const grant=(operation='search',parameterLimits='{}',connectionId=connection.id):ApplicationOperationGrant=>({application:'example.apps/logs',connectionId,operation,parameterLimits,confirmation:'never'})
  const enable=async(role:DigitalRole,operations:ApplicationOperationGrant[])=>{const saved=await grants.change(owner,{roleId:role.id,expectedRoleVersion:role.version,action:'save',rules:[applicationGrantRule(operations)]});return (await lifecycle.change(owner,{roleId:role.id,expectedVersion:saved.roleVersion,action:'resume',reason:'配置完成'})).role}
- const prepare=async(role:DigitalRole)=>{
+ const prepare=async(role:DigitalRole,projectIds:string[]=[],claim=true,beforeValidate?:()=>Promise<void>)=>{
   const task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'应用验收',goal:'按许可查询日志',scope:'general'},assignee:{roleId:role.id,expectedVersion:role.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:owner,sessionId,status:'ready'})
   await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
-  const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:(rules,_knowledge,context)=>validateApplicationGrants(context.db,owner,{kind:'employee',id:role.id},rules),recheck:async()=>{}}})
-  const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1});await runs.claim(owner,{runId:run.id})
+  for(const projectId of projectIds){const projects=new ProjectService(pool,identity),project=(await projects.list(owner,{scope:'general'})).find(p=>p.id===projectId)!;const {id,ownerId,version,createdAt,updatedAt,...fields}=project;await projects.edit(owner,{projectId,expectedVersion:version,fields:{...fields,links:[...fields.links,{kind:'task',id:task.id}]}})}
+  const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:async(rules,_knowledge,context)=>{await beforeValidate?.();await validateApplicationGrants(context.db,owner,{kind:'employee',id:role.id},rules)},recheck:async()=>{}}})
+  const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1});if(claim)await runs.claim(owner,{runId:run.id})
   const caller=async(_exec:ToolExecution,args:unknown)=>{const policy=await runs.toolPolicy(owner,{sessionId});if(!policy?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args))throw Object.assign(Error('denied'),{code:'teloa/forbidden'});return {id:run.id,roleId:run.roleId,sessionId}}
   const execute=(operation='search',parameters:Record<string,unknown>={query:'allowed'},id=randomUUID())=>executeApplicationCall({owner,service:async()=>app,caller},{name:applicationCallToolName,callId:id,arguments:{application:'example.apps/logs',operation,parameters:JSON.stringify(parameters)},signal:new AbortController().signal} as ToolExecution,transport)
   return {run,runs,execute}
@@ -317,6 +322,80 @@ async function ownerFixture(options:{publicHttp?:boolean}={}){
  const execute=(caller:ApplicationCaller,callId=randomUUID(),params={query:'allowed'},beforeSend?:()=>Promise<void>)=>executeApplicationCall({owner:f.owner,service:async()=>f.app,caller:async()=>caller},{name:applicationCallToolName,callId,signal:AbortSignal.timeout(5000),arguments:{application:'example.apps/logs',operation:'search',parameters:JSON.stringify(params)}} as ToolExecution,beforeSend?{...transport,request:async(...args)=>{await beforeSend();return transport.request(...args)}}:transport)
  return {...f,ownerCredential:credential,ownerToken:token,ownerBinding:binding,input,execute}
 }
+
+async function projectTargetFixture(){
+ const f=await fixture(),employee=await f.employee('项目应用执行人');await f.bind(employee)
+ const second=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:f.entry.id,name:'项目生产连接',environment:'生产',baseUrl:origin,network:'private',state:'active'})
+ const credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:second.id,name:'项目生产身份',upstreamSubject:'project-prod',action:'replace',accountConfirmed:true,material:{token:'project-production-material'}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:employee.id},connectionId:second.id,credentialId:credential.id,state:'active'})
+ const active=await f.enable(employee,[f.grant(),f.grant('search','{}',second.id)]),projects=new ProjectService(pool,identity),members=new ProjectEmployeeService(pool)
+ const project=await projects.create(f.owner,{requestId:randomUUID(),fields:{scope:'general',title:'项目应用目标',goal:'固定本次工作环境',state:'planning',dueDate:null,links:[],references:[]}})
+ const change=(expectedVersion:number,connectionId:string|null)=>({requestId:randomUUID(),projectId:project.id,expectedVersion,targets:connectionId?[{application:'example.apps/logs',connectionId}]:[]})
+ return {...f,active,second,secondCredential:credential,projects,members,project,change}
+}
+test('项目默认配置只选择已授权目标：手动成员、本人隔离、版本冲突和原回执恢复',async()=>{
+ const f=await projectTargetFixture(),read=()=>f.app.projectTargets(f.owner,{projectId:f.project.id})
+ assert.equal((await read()).candidates.length,0,'相同业务和员工账号不等于项目成员')
+ await assert.rejects(f.app.saveProjectTargets(f.owner,f.change(0,f.second.id)),{code:'teloa/dependency-unavailable'})
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:0,changes:[{roleId:f.active.id,state:'active'}]})
+ assert.equal((await read()).candidates.length,2)
+ const facts=await f.app.list(f.owner,{}),role=await f.roles.get(f.owner,f.active.id),request=f.change(0,f.second.id)
+ const [first,retry]=await Promise.all([f.app.saveProjectTargets(f.owner,request),f.app.saveProjectTargets(f.owner,request)]);assert.deepEqual(first,retry)
+ assert.equal((await read()).configuration.version,1);assert.deepEqual(await f.app.list(f.owner,{}),facts);assert.deepEqual(await f.roles.get(f.owner,f.active.id),role)
+ await assert.rejects(f.app.saveProjectTargets(f.owner,{...request,targets:[]}),{code:'teloa/conflict'})
+ await assert.rejects(f.app.projectTargets(randomUUID(),{projectId:f.project.id}),{code:'teloa/not-found'})
+ await assert.rejects(f.app.saveProjectTargets(f.owner,{...f.change(1,f.connection.id),subject:{kind:'owner'}}),{code:'teloa/invalid-input'})
+ const race=await Promise.allSettled([f.app.saveProjectTargets(f.owner,f.change(1,f.connection.id)),f.app.saveProjectTargets(f.owner,f.change(1,null))]);assert.equal(race.filter(r=>r.status==='fulfilled').length,1);assert.equal((race.find(r=>r.status==='rejected') as PromiseRejectedResult).reason.code,'teloa/version-conflict')
+ const cleared=await f.app.saveProjectTargets(f.owner,f.change(2,null));assert.equal(cleared.version,3)
+ await initializeApplicationAccess(pool);assert.equal((await read()).configuration.version,3)
+ assert.deepEqual(await f.app.saveProjectTargets(f.owner,request),first);assert.equal((await read()).configuration.version,3,'迟到原回执不覆盖后续选择')
+ const {id,ownerId,version,createdAt,updatedAt,...fields}=f.project;await f.projects.edit(f.owner,{projectId:id,expectedVersion:version,fields:{...fields,state:'archived'}})
+ await assert.rejects(f.app.saveProjectTargets(f.owner,f.change(3,f.connection.id)),{code:'teloa/conflict'});assert.deepEqual(await f.app.saveProjectTargets(f.owner,request),first)
+})
+test('真实任务按项目默认固定账号：变更仅影响新运行、无权与失效目标不回退、成员撤回仍生效',async()=>{
+ const f=await projectTargetFixture()
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:0,changes:[{roleId:f.active.id,state:'active'}]})
+ await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:f.active.id},connectionId:f.connection.id})
+ await f.app.saveProjectTargets(f.owner,f.change(0,f.second.id))
+ const old=await f.prepare(f.active,[f.project.id],false)
+ assert.deepEqual(old.run.argumentRules?.find(r=>r.name===applicationCallToolName)?.allowed.map(g=>g.connectionId),[f.second.id])
+ await f.app.saveProjectTargets(f.owner,f.change(1,f.connection.id));await old.runs.claim(f.owner,{runId:old.run.id});await old.execute();assert.equal(requests.at(-1)!.authorization,'Bearer project-production-material')
+ const fresh=await f.prepare(f.active,[f.project.id]);await fresh.execute();assert.equal(requests.at(-1)!.authorization,'Bearer '+f.key)
+ const limited=await f.employee('只有基础连接的成员');await f.bind(limited);const limitedActive=await f.enable(limited,[f.grant()])
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:1,changes:[{roleId:limitedActive.id,state:'active'}]})
+ await f.app.saveProjectTargets(f.owner,f.change(2,f.second.id));await assert.rejects(f.prepare(limitedActive,[f.project.id]),{code:'teloa/dependency-unavailable'})
+ await f.app.saveConnection(f.owner,{requestId:randomUUID(),id:f.second.id,expectedVersion:f.second.version,libraryEntryId:f.second.libraryEntryId,name:f.second.name,environment:f.second.environment,baseUrl:f.second.baseUrl,network:f.second.network,state:'disabled'})
+ await assert.rejects(f.prepare(f.active,[f.project.id]),{code:'teloa/dependency-unavailable'});await fresh.execute();assert.equal(requests.at(-1)!.authorization,'Bearer '+f.key)
+ await assert.rejects(old.execute(),{code:'teloa/version-conflict'})
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:2,changes:[{roleId:f.active.id,state:'removed'}]})
+ await assert.rejects(fresh.execute(),{code:'teloa/forbidden'})
+})
+test('准备期间并发改项目默认，当前准备保持同一目标且配置保存不等待员工任务',{timeout:20000},async t=>{
+ const f=await projectTargetFixture();await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:0,changes:[{roleId:f.active.id,state:'active'}]})
+ await f.app.saveProjectTargets(f.owner,f.change(0,f.second.id))
+ let reached:()=>void=()=>{},release:()=>void=()=>{};const entered=new Promise<void>(resolve=>{reached=resolve}),hold=new Promise<void>(resolve=>{release=resolve});t.after(()=>release())
+ const preparing=f.prepare(f.active,[f.project.id],false,async()=>{reached();await hold})
+ await entered
+ try{await f.app.saveProjectTargets(f.owner,f.change(1,f.connection.id))}finally{release()}
+ const work=await preparing;await work.runs.claim(f.owner,{runId:work.run.id});await work.execute();assert.equal(requests.at(-1)!.authorization,'Bearer project-production-material')
+ const next=await f.prepare(f.active,[f.project.id]);await next.execute();assert.equal(requests.at(-1)!.authorization,'Bearer '+f.key)
+})
+test('本人项目会话使用本人的项目目标身份，改默认不使已准备项目上下文换代',async t=>{
+ const f=await ownerFixture(),projects=new ProjectService(pool,identity),project=await projects.create(f.owner,{requestId:randomUUID(),fields:{scope:'general',title:'本人项目',goal:'核对连接',state:'planning',dueDate:null,links:[],references:[]}})
+ const second=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:f.entry.id,name:'本人项目连接',environment:'生产',baseUrl:origin,network:'private',state:'active'}),credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:second.id,name:'本人项目账号',upstreamSubject:'owner-project',action:'replace',accountConfirmed:true,material:{token:'owner-project-material'}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:second.id,credentialId:credential.id,state:'active'});await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants:[f.grant(),f.grant('search','{}',second.id)]})
+ await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:f.connection.id})
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(_owner,sessionId)=>({sessionId,title:'本人会话',scope:'general',scopes:['general'],submitted:false,running:false,kind:'ordinary'})});t.after(()=>runtime.dispose())
+ const input=f.input();await runtime.bind(f.owner,{requestId:randomUUID(),sessionId:input.sessionId,projectId:project.id,expectedVersion:0,memoryMode:'off'})
+ const prepared=await runtime.prepare(f.owner,{sessionId:input.sessionId,messageId:input.conversation.messageId,query:'核对项目'});assert.ok(prepared)
+ const save=(expectedVersion:number,connectionId:string|null)=>f.app.saveProjectTargets(f.owner,{requestId:randomUUID(),projectId:project.id,expectedVersion,targets:connectionId?[{application:'example.apps/logs',connectionId}]:[]})
+ await save(0,second.id);const caller=await f.app.prepareConversation(f.owner,input)
+ await save(1,null);runtime.assertPreparedCurrentSync(f.owner,prepared);await runtime.assertCurrent(f.owner,{sessionId:prepared.binding.sessionId,projectId:prepared.binding.projectId,bindingVersion:prepared.binding.version,generation:prepared.binding.generation,contextVersion:prepared.binding.contextVersion,settingsVersion:prepared.binding.settingsVersion})
+ await f.execute(await f.app.prepareConversation(f.owner,input));assert.equal(requests.at(-1)!.authorization,'Bearer owner-project-material')
+ const next=await f.app.prepareConversation(f.owner,{...input,conversation:{...input.conversation,messageId:randomUUID(),seq:2}});await f.execute(next);assert.equal(requests.at(-1)!.authorization,'Bearer '+f.ownerToken)
+ await save(2,second.id);await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:credential.id,expectedVersion:credential.version,connectionId:second.id,name:credential.name,upstreamSubject:credential.upstreamSubject,action:'revoke'})
+ const unavailable=await f.app.prepareConversation(f.owner,{...input,conversation:{...input.conversation,messageId:randomUUID(),seq:3}});await assert.rejects(f.execute(unavailable),{code:'teloa/dependency-unavailable'});await assert.rejects(f.execute(caller),{code:'teloa/dependency-unavailable'})
+})
 
 test('本人普通对话有独立快照与账号，目录按需展开且不暴露密钥，重复调用沿原回执返回',async()=>{
  const f=await ownerFixture(),employee=await f.employee('不能借用的员工');await f.bind(employee)
