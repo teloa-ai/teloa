@@ -2,19 +2,21 @@ import type {Pool,PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
 import {WorkError,artifactInput,isResourceSpec,projectRuntimeUuid,projectRuntimeVersion,projectRuntimeSession,type ResourceSpec} from '@teloa/contract'
 import {assertFixedRunKnowledgeReadInTransaction,type FixedRunKnowledgeRead} from '../capabilities/fixed-run-knowledge-read.ts'
+import {assertDerivedKnowledgeSources} from './derived-knowledge-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
-export type DerivedResourceSource=ResourceSpec&{id:string;version:number}
+export type DerivedResourceSource=ResourceSpec&{id:string;version:number;kind?:'knowledge'}
 export type DerivedResourceTarget={scope:string;scopes?:readonly string[];ids?:readonly string[];fixedKnowledgeRead?:FixedRunKnowledgeRead}
 const corrupt=()=>new WorkError('teloa/storage-corrupt','派生内容的固定资料来源不完整。')
 const unavailable=()=>new WorkError('teloa/source-unavailable','派生内容使用的资料已不可用，请核对原资料。')
 const denied=()=>new WorkError('teloa/forbidden','当前工作未获准使用派生内容的原资料。')
 export function readDerivedResourceSource(value:unknown):DerivedResourceSource{
  try{
-  const row=artifactInput(value,['id','version','title','sourceId','sourceVersion','scopeIds'])
-  const id=projectRuntimeUuid(row.id),version=projectRuntimeVersion(row.version,1)
+  const row=artifactInput(value,['id','version','title','sourceId','sourceVersion','scopeIds','kind'])
+  const id=projectRuntimeUuid(row.id),version=projectRuntimeVersion(row.version,1),kind=row.kind
   if(!isResourceSpec(row))throw corrupt()
-  return {id,version,title:row.title,sourceId:row.sourceId,sourceVersion:row.sourceVersion,scopeIds:[...row.scopeIds].sort()}
+  if(kind!==undefined&&(kind!=='knowledge'||row.sourceId!=='knowledge_'+id||!/^[a-f0-9]{64}$/.test(row.sourceVersion)))throw corrupt()
+  return {id,version,title:row.title,sourceId:row.sourceId,sourceVersion:row.sourceVersion,scopeIds:[...row.scopeIds].sort(),...(kind==='knowledge'?{kind:'knowledge' as const}:{})}
  }catch{throw corrupt()}
 }
 export function uniqueDerivedResources(values:readonly DerivedResourceSource[]):DerivedResourceSource[]{
@@ -92,19 +94,22 @@ export async function readDerivedResourceInputs(db:Db,owner:string,sessions:read
 }
 /** 不重新加载正文；固定输入保留内容，当前资料行及知识状态决定是否仍允许消费。 */
 export async function assertDerivedResourceSources(db:Db,owner:string,references:readonly DerivedResourceSource[],target?:DerivedResourceTarget):Promise<void>{
- const refs=uniqueDerivedResources(references);if(!refs.length)return
+ const all=uniqueDerivedResources(references),refs=all.filter(ref=>ref.kind===undefined),direct=all.filter(ref=>ref.kind==='knowledge')
+ if(!all.length)return
  const scopes=target?.scopes??(target?[target.scope]:[])
- const ids=[...new Set(refs.map(ref=>ref.id))].sort()
- const rows=new Map((await db.query('select id,revision,status,spec from teloa_resources where owner_id=$1 and id=any($2::uuid[]) order by id for share',[owner,ids])).rows.map(row=>[row.id,row]))
+ const ids=[...new Set([...refs.map(ref=>ref.id),...direct.length?target?.ids??[]:[]])].sort()
+ const rows=new Map(ids.length?(await db.query('select id,revision,status,spec from teloa_resources where owner_id=$1 and id=any($2::uuid[]) order by id for share',[owner,ids])).rows.map(row=>[row.id,row]):[])
  const present=new Set((await db.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[['teloa_employee_knowledge_archives','teloa_employee_knowledge_source_retirements','teloa_knowledge_items']])).rows.map(row=>row.name))
  const knowledgeId=(sourceId:string)=>/^knowledge_([a-f0-9-]{36})$/i.exec(sourceId)?.[1]?.toLowerCase()
- const knowledgeIds=[...new Set(refs.flatMap(ref=>{const id=knowledgeId(ref.sourceId);return id?[id]:[]}))].sort()
+ const knowledgeIds=[...new Set(all.flatMap(ref=>{const id=knowledgeId(ref.sourceId);return id?[id]:[]}))].sort()
  if(knowledgeIds.length&&!present.has('teloa_knowledge_items'))throw unavailable()
  // 真正消费先由调用方锁定员工/运行，再锁知识；无目标的目录可用性不反向等待员工写锁。
- const knowledge=new Map(knowledgeIds.length?(await db.query('select id,status,scope_ids from teloa_knowledge_items where owner_id=$1 and id=any($2::uuid[]) order by id'+(target?' for share':''),[owner,knowledgeIds])).rows.map(row=>[row.id,row]):[])
- const versions=new Set(knowledgeIds.length?(await db.query('select knowledge_id,content_hash from teloa_knowledge_versions where owner_id=$1 and knowledge_id=any($2::uuid[]) and content_hash=any($3::text[])',[owner,knowledgeIds,refs.map(ref=>ref.sourceVersion)])).rows.map(row=>row.knowledge_id+':'+row.content_hash):[])
+ const knowledge=new Map(knowledgeIds.length?(await db.query('select id,status,current_version,scope_ids from teloa_knowledge_items where owner_id=$1 and id=any($2::uuid[]) order by id'+(target?' for share':''),[owner,knowledgeIds])).rows.map(row=>[row.id,row]):[])
+ const storedVersions=knowledgeIds.length?(await db.query('select knowledge_id,number,content_hash from teloa_knowledge_versions where owner_id=$1 and knowledge_id=any($2::uuid[]) and content_hash=any($3::text[])',[owner,knowledgeIds,all.map(ref=>ref.sourceVersion)])).rows:[]
+ const versions=new Set(storedVersions.map(row=>row.knowledge_id+':'+row.content_hash))
  const archives=new Set(target&&knowledgeIds.length&&present.has('teloa_employee_knowledge_archives')?(await db.query('select knowledge_id from teloa_employee_knowledge_archives where owner_id=$1 and knowledge_id=any($2::uuid[])',[owner,knowledgeIds])).rows.map(row=>row.knowledge_id):[])
- const retirements=new Set(target&&present.has('teloa_employee_knowledge_source_retirements')?(await db.query('select source_id,source_version from teloa_employee_knowledge_source_retirements where owner_id=$1 and source_id=any($2::text[]) and source_version=any($3::text[])',[owner,refs.map(ref=>ref.sourceId),refs.map(ref=>ref.sourceVersion)])).rows.map(row=>row.source_id+':'+row.source_version):[])
+ const retirements=new Set(target&&present.has('teloa_employee_knowledge_source_retirements')?(await db.query('select source_id,source_version from teloa_employee_knowledge_source_retirements where owner_id=$1 and source_id=any($2::text[]) and source_version=any($3::text[])',[owner,all.map(ref=>ref.sourceId),all.map(ref=>ref.sourceVersion)])).rows.map(row=>row.source_id+':'+row.source_version):[])
+ await assertDerivedKnowledgeSources(db,owner,direct,{items:knowledge,resources:[...rows.values()],versions:new Map(storedVersions.map(row=>[row.knowledge_id+':'+row.number,row.content_hash])),archives,retirements},target)
  for(const ref of refs){
   const row=rows.get(ref.id)
   if(!row||row.status!=='active'||!Number.isSafeInteger(row.revision)||row.revision<ref.version)throw unavailable()

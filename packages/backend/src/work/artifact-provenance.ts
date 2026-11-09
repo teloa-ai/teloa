@@ -5,6 +5,7 @@ import {readArtifactPublicationSource} from './artifact-publication-storage.ts'
 import {artifactSnapshotCoverage} from './artifact-snapshot-sources.ts'
 import {artifactContent} from '@teloa/contract'
 import {initializeDerivedResourceSources,readDerivedResourceInputs,uniqueDerivedResources,type DerivedResourceSource} from './derived-resource-sources.ts'
+import {mergeRoleMemoryKnowledgeSource} from './role-memory-knowledge-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type ArtifactSourceReference={artifactId:string;version:number}
@@ -66,7 +67,7 @@ export function readDerivedSourceProvenance(value:unknown):ArtifactProvenance{
 }
 const read=readDerivedSourceProvenance
 async function tables(db:Db){return new Set((await db.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[[
- 'teloa_task_runs','teloa_artifact_revision_producers','teloa_project_context_uses','teloa_project_knowledge_reads','teloa_project_work_contexts','teloa_role_memories','teloa_role_memory_input_sources','teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_artifact_input_versions',
+ 'teloa_task_runs','teloa_artifact_revision_producers','teloa_project_context_uses','teloa_project_knowledge_reads','teloa_project_work_contexts','teloa_role_memories','teloa_role_memory_input_sources','teloa_role_memory_knowledge_sources','teloa_knowledge_versions','teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_artifact_input_versions',
  ]])).rows.map(row=>row.name as string))}
 /** 旧的无版本绑定只回到首次登记时已存在的版本，不随后来成果修订漂移。 */
 export async function artifactSessionInputs(db:Db,owner:string,sessions:readonly string[],before?:Date):Promise<ArtifactSourceReference[]>{
@@ -130,9 +131,17 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
  if(present.has('teloa_artifact_input_versions'))for(const ref of await artifactSessionInputs(db,owner,[...sessionIds],before))parent(ref)
  // 记录被用于后续摘要或成果时，继承读取当时固定的来源，不随记录后来修改漂移。
  for(const table of ['teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_role_memory_input_sources'])if(present.has(table)&&sessionIds.size){
-  const inputs=(await db.query('select provenance from '+table+' where owner_id=$1 and session_id=any($2::text[]) and ($3::timestamptz is null or created_at<=$3) limit 4097',[owner,[...sessionIds],before??null])).rows
+  const memory=table==='teloa_role_memory_input_sources'
+  // 旧输入账本保持不可变。仅按原候选已有的知识版本补充元数据，不查询正文或采用最新知识头。
+  const recorded=present.has('teloa_role_memory_knowledge_sources'),versions=present.has('teloa_knowledge_versions')
+  const retained=versions?`case when v.knowledge_id is not null then jsonb_build_object('kind','knowledge','id',v.knowledge_id,'version',v.number,'sourceId','knowledge_'||v.knowledge_id,'sourceVersion',v.content_hash,'title',m.source_snapshot->>'title','scopeIds',m.source_snapshot->'scopeIds') end`:'null::jsonb'
+  const inputs=(await db.query(memory?`select i.provenance,m.source_snapshot,${recorded?`case when s.memory_id is not null then s.resource else ${retained} end`:retained} resource from teloa_role_memory_input_sources i
+   join teloa_role_memories m on m.owner_id=i.owner_id and m.id=i.memory_id
+   ${recorded?'left join teloa_role_memory_knowledge_sources s on s.owner_id=m.owner_id and s.memory_id=m.id':''}
+   ${versions?`left join teloa_knowledge_versions v on v.owner_id=m.owner_id and v.knowledge_id=case when m.source_snapshot->'source'->>'kind'='knowledge' then (m.source_snapshot->'source'->>'id')::uuid end and v.number=(m.source_snapshot->'source'->>'version')::integer and v.created_at<=m.candidate_at`:''}
+   where i.owner_id=$1 and i.session_id=any($2::text[]) and ($3::timestamptz is null or i.created_at<=$3) limit 4097`:'select provenance from '+table+' where owner_id=$1 and session_id=any($2::text[]) and ($3::timestamptz is null or created_at<=$3) limit 4097',[owner,[...sessionIds],before??null])).rows
   if(inputs.length>4096)throw limit()
-  for(const input of inputs){const origin=read(input.provenance);resources.push(...origin.resources??[]);for(const ref of origin.parents)parent(ref);for(const source of origin.projects){
+  for(const input of inputs){const saved=read(input.provenance),origin=memory&&input.source_snapshot?.source?.kind==='knowledge'?mergeRoleMemoryKnowledgeSource(input.source_snapshot,saved,input.resource):saved;resources.push(...origin.resources??[]);for(const ref of origin.parents)parent(ref);for(const source of origin.projects){
    const group=include(source.projectId,source.sessionId,source.generation)
    group.manifestIds=[...new Set([...group.manifestIds,...source.manifestIds])]
    group.sources=[...new Map([...group.sources,...source.sources].map(item=>[JSON.stringify(item),item])).values()]

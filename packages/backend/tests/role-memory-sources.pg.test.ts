@@ -1,6 +1,9 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {mkdtemp,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {initializeBusinessSpaces} from '../src/work/business-spaces.ts'
@@ -22,13 +25,15 @@ import {initializeRoleMemorySources,readRoleMemorySources} from '../src/work/rol
 import {RoleExperienceService} from '../src/work/role-experience.ts'
 import {initializeRoleDailyLogs,RoleDailyLogService} from '../src/work/role-daily-logs.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
-import {initializeMarkdownKnowledge} from '../src/capabilities/markdown-knowledge.ts'
+import {initializeMarkdownKnowledge,MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.ts'
+import {MarkdownKnowledgeCatalog} from '../src/capabilities/markdown-knowledge-catalog.ts'
+import {initializeResources} from '../src/capabilities/schema.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 before(async()=>{
  container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:6,statement_timeout:5000})
- await initializeBusinessSpaces(pool);await initializeRoles(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool)
+ await initializeResources(pool);await initializeBusinessSpaces(pool);await initializeRoles(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool)
  await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool);await initializeMarkdownKnowledge(pool);await initializeRoleMemory(pool);await initializeRoleDailyLogs(pool)
 })
 after(async()=>{await pool?.end();await stopTestContainer(container)})
@@ -237,12 +242,13 @@ for(const kind of ['artifact','knowledge'] as const)test('显式'+kind+'候选�
   const fixed=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:{kind:'session',id:'independent-'+randomUUID(),scope:'general',title:'独立公开依据',version:'1'},content:{title:'独立公开依据',sections:[{id:'body',title:'正文',text:'显式引用不代替本轮实际来源'}],snapshotIds:[],note:'独立来源'}})
   source={kind,id:fixed.artifactId,version:1}
  }else{
-  const id=randomUUID(),sourceId=randomUUID(),at=f.identity.now()
-  // 知识元数据夹具只验证候选的来源身份；不据此宣称读取过知识文件正文。
-  await pool.query("insert into teloa_knowledge_sources values($1,$2,'paste',$3)",[sourceId,f.owner,at])
-  await pool.query("insert into teloa_knowledge_items(id,owner_id,request_id,request_spec,source_id,workspace_id,title,category,topics,scope_ids,current_version,status,created_at,updated_at) values($1,$2,$3,'{}',$4,'default','独立手册','sop','[]','[\"general\"]',1,'active',$5,$5)",[id,f.owner,randomUUID(),sourceId,at])
-  await pool.query('insert into teloa_knowledge_versions(owner_id,knowledge_id,source_id,number,content_hash,bytes,markdown_path,created_at) values($1,$2,$3,1,$4,4,$5,$6)',[f.owner,id,sourceId,'a'.repeat(64),'fixture/manual/0001.md',at])
-  source={kind,id,version:1}
+  const root=await mkdtemp(join(tmpdir(),'teloa-memory-source-'));t.after(()=>rm(root,{recursive:true,force:true}))
+  const knowledge=new MarkdownKnowledgeService(pool,root,'default',f.identity),resources=new ResourceService(pool,new MarkdownKnowledgeCatalog(knowledge),f.identity),actor={...f.human,scopeIds:['general']}
+  const pasted=await knowledge.createPaste(actor,{requestId:randomUUID(),title:'独立手册',markdown:'显式引用不能解除实际工作来源。',category:'sop',topics:[],scopeIds:['general']})
+  const draft=await resources.create(actor,{requestId:randomUUID(),title:pasted.item.title,sourceId:'knowledge_'+pasted.item.id,sourceVersion:pasted.version.contentHash,scopeIds:['general']}),resource=await resources.apply(actor,{draftId:draft.id,expectedVersion:draft.version})
+  // 此用例的运行主体是存储夹具；真实知识文件与当前绑定仍需通过实际来源检查。
+  await pool.query("update teloa_roles set definition=jsonb_set(definition,'{knowledge}',$3::jsonb) where owner_id=$1 and id=$2",[f.owner,f.role.id,JSON.stringify([resource.id])])
+  source={kind,id:pasted.item.id,version:pasted.version.version}
  }
  const input={requestId:randomUUID(),roleId:f.role.id,expectedRoleVersion:f.role.version,title:'显式引用的经验',markdown:'结论仍来自本次读取的全部依据。',source,visibility:{kind:'role' as const,scopeIds:['general']}}
  await assert.rejects(f.memories.create(who,{...input,producer}),{code:'teloa/invalid-input'})

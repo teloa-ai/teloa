@@ -22,7 +22,8 @@ import {installArtifactInputGuard} from '../src/artifact-input-guard.ts'
 import {registerRoleMemoryTools,roleMemoryProposalToolName} from '../src/role-memory.ts'
 import {registerTaskToolGuard} from '../src/task-tool-guard.ts'
 
-for(const sourceKind of ['run','daily-digest','habit-digest','artifact','knowledge','self-feedback'] as const)test('真实PG与ToolRuntime：'+sourceKind+'经验经实际Run准备与模型守卫确认固定来源和撤回',{timeout:60000},async t=>{
+// 显式知识依据须有真实采用与固定正文；对应执行用例在 derived-resource-provenance.pg.test.ts。
+for(const sourceKind of ['run','daily-digest','habit-digest','artifact','self-feedback'] as const)test('真实PG与ToolRuntime：'+sourceKind+'经验经实际Run准备与模型守卫确认固定来源和撤回',{timeout:60000},async t=>{
  const f=await setupRoleWork(),ctx=new Context();t.after(async()=>{await ctx.fiber.dispose();await f.close()})
  await initializeTeloaDatabase(f.pool)
  const {owner,role,taskId}=await roleFixture(f.pool,'employee'),sessionId=SessionId('memory-source-'+randomUUID())
@@ -51,16 +52,10 @@ for(const sourceKind of ['run','daily-digest','habit-digest','artifact','knowled
  },scope:id=>runs.executionScope(owner,{runId:id}),create:(actor,input,producer)=>memory.createForRun(actor,input,producer)})
  registerTaskToolGuard(ctx,id=>runs.toolPolicy(owner,{sessionId:id}),[roleMemoryProposalToolName])
  const args={title:'保留修订和退款规则',markdown:'按订单号取最新修订，退款从销售额扣减。'}
- let explicit:undefined|{kind:'artifact'|'knowledge';id:string;version:number}
+ let explicit:undefined|{kind:'artifact';id:string;version:number}
  if(sourceKind==='artifact'){
   const fixed=await artifacts.create(owner,{requestId:randomUUID(),source:{...source,id:'explicit-'+randomUUID(),title:'显式独立依据'},content:{title:'显式独立依据',sections:[{id:'body',title:'正文',text:'这份引用没有本轮原资料限制'}],snapshotIds:[],note:'独立来源'}})
   explicit={kind:'artifact',id:fixed.artifactId,version:1}
- }else if(sourceKind==='knowledge'){
-  const id=randomUUID(),sourceId=randomUUID(),at=identity.now()
-  await f.pool.query("insert into teloa_knowledge_sources values($1,$2,'paste',$3)",[sourceId,owner,at])
-  await f.pool.query("insert into teloa_knowledge_items(id,owner_id,request_id,request_spec,source_id,workspace_id,title,category,topics,scope_ids,current_version,status,created_at,updated_at) values($1,$2,$3,'{}',$4,'default','独立知识依据','sop','[]','[\"general\"]',1,'active',$5,$5)",[id,owner,randomUUID(),sourceId,at])
-  await f.pool.query('insert into teloa_knowledge_versions(owner_id,knowledge_id,source_id,number,content_hash,bytes,markdown_path,created_at) values($1,$2,$3,1,$4,4,$5,$6)',[owner,id,sourceId,'a'.repeat(64),'fixture/manual/0001.md',at])
-  explicit={kind:'knowledge',id,version:1}
  }
  const call=(callId:string,source?:unknown)=>ctx.tools.execute({agent,name:roleMemoryProposalToolName,arguments:{...args,...(source===undefined?{}:{source})},callId:ToolCallId(callId),signal:AbortSignal.timeout(5000)})
  const stale=await call('stale-task-source',{kind:'task',id:taskId,version:run.taskVersion})

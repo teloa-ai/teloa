@@ -7,12 +7,17 @@ export type FixedRunKnowledgeRead={readonly [fixedRunKnowledgeRead]:true}
 type Reference={id:string;sourceId:string;sourceVersion:string}
 const issued=new WeakMap<object,{ownerId:string;runId:string;references:readonly Reference[]}>()
 const adopted=new WeakMap<object,{ownerId:string;roleId:string;selections:readonly {originResourceId:string;resourceId:string;revision:number}[]}>()
+/** 知识型派生内容只能匹配真实 Run 固定的资料，不能用当前同编号的新正文替换它。 */
+export function fixedRunKnowledgeReferences(capability:FixedRunKnowledgeRead|undefined,ownerId:string):readonly Reference[]|undefined{
+ const run=capability&&issued.get(capability)
+ return run?.ownerId===ownerId?run.references:undefined
+}
 /** 当前员工实际采用的归档正文；仍逐次复核原绑定、采用序号及当前撤权，不能作为通用归档读取许可。 */
 export function createEmployeeKnowledgeSelectionRead(ownerId:string,roleId:string,selections:readonly {originResourceId:string;resourceId:string;revision:number}[]):FixedRunKnowledgeRead{
  const capability=Object.freeze({}) as FixedRunKnowledgeRead
  adopted.set(capability,{ownerId,roleId,selections:Object.freeze(selections.map(value=>Object.freeze({...value})))});return capability
 }
-export const isEmployeeKnowledgeSelectionRead=(capability:FixedRunKnowledgeRead|undefined):boolean=>!!capability&&adopted.has(capability)
+export const isEmployeeKnowledgeSelectionRead=(capability:FixedRunKnowledgeRead|undefined,ownerId?:string):boolean=>!!capability&&adopted.has(capability)&&(ownerId===undefined||adopted.get(capability)?.ownerId===ownerId)
 export function fixedKnowledgeReadIncludes(capability:FixedRunKnowledgeRead,ownerId:string,resourceId:string):boolean{
  const current=adopted.get(capability),run=issued.get(capability)
  return !!(current?.ownerId===ownerId&&current.selections.some(s=>s.resourceId===resourceId)||run?.ownerId===ownerId&&run.references.some(r=>r.id===resourceId))

@@ -6,7 +6,7 @@ import {WorkError,artifactContent,isRoleMemory,roleMemorySource,roleMemoryVisibi
 import {readStoredRole} from './roles.ts'
 import {readStoredRoleMemoryView,roleMemoryViewEntries} from './role-memory-views.ts'
 import {initializeRoleExperience} from './role-experience.ts'
-import {initializeRoleMemorySources,saveRoleMemorySources,captureRoleMemorySources,readRoleMemorySources,resolveRoleMemorySources,roleMemoryUsable,readRoleMemoryProducer,type RoleMemoryProducer} from './role-memory-sources.ts'
+import {initializeRoleMemorySources,saveRoleMemorySources,captureRoleMemorySources,readRoleMemorySources,resolveRoleMemorySources,roleMemoryUsable,readRoleMemoryProducer,authorizeRoleMemoryProposal,type RoleMemoryProducer} from './role-memory-sources.ts'
 import {initializePreferenceMetadata,preferenceProposal,validatePreference,assertPreferenceRelationCurrent,preferenceBasisAvailable,readPreference,writePreference,readPreferenceContext,effectivePreferenceMemories,type PreferenceContext} from './role-memory-preferences.ts'
 
 export type RoleMemoryActor={ownerId:string;kind:'human'}|{ownerId:string;kind:'agent';roleId:string}
@@ -210,14 +210,16 @@ export class RoleMemoryService{
   }
   const row=(await db.query(`select i.title,i.scope_ids,i.current_version,i.status,v.source_id as version_source_id
    from teloa_knowledge_items i left join teloa_knowledge_versions v on v.owner_id=i.owner_id and v.knowledge_id=i.id and v.number=$3
-   where i.owner_id=$1 and i.id=$2 for share of i`,[ownerId,source.id,source.version])).rows[0]
+   where i.owner_id=$1 and i.id=$2`,[ownerId,source.id,source.version])).rows[0]
   if(!row)throw new WorkError('teloa/forbidden','知识来源不存在或不属于当前本人。')
-  if(row.current_version!==source.version||row.status!=='active'||!uuid(row.version_source_id))throw new WorkError('teloa/version-conflict','知识来源版本已变化或已撤回。')
+  if(row.status!=='active'||!uuid(row.version_source_id))throw new WorkError('teloa/version-conflict','知识来源版本不存在或已撤回。')
   if(typeof row.title!=='string'||!Array.isArray(row.scope_ids)||row.scope_ids.some((item:unknown)=>typeof item!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(item)))throw corrupt()
   return {source,title:row.title,scopeIds:[...row.scope_ids].sort()}
  }
  private async available(db:Pick<Pool,'query'>,ownerId:string,snapshot:SourceSnapshot,roleId:string):Promise<boolean>{
   if(snapshot.source.kind==='self-feedback')return snapshot.title==='本人反馈'
+  // 固定知识版本由不可变来源快照及当前消费授权检查；普通更名、更新不等同于撤回。
+  if(snapshot.source.kind==='knowledge')return true
   try{const current=await this.resolveSource(db,ownerId,snapshot.source,roleId);return current.title===snapshot.title&&JSON.stringify(current.scopeIds)===JSON.stringify(snapshot.scopeIds)}
   catch(error){if(error instanceof WorkError&&['teloa/forbidden','teloa/version-conflict','teloa/not-found','teloa/source-unavailable'].includes(error.code))return false;throw error}
  }
@@ -298,7 +300,8 @@ export class RoleMemoryService{
    const preference=proposal?await validatePreference(db,who,role,source,proposal,content.markdown):undefined
    if(source.kind==='self-feedback')resolved={...resolved,scopeIds:visibility.scopeIds}
    if(visibility.kind==='role'&&(!visibility.scopeIds.every(scope=>role.scopes.includes(scope))||!visibility.scopeIds.every(scope=>resolved.scopeIds.includes(scope))))throw new WorkError('teloa/forbidden','记忆范围必须同时属于当前员工与来源可见范围。')
-   const candidateAt=producer?this.identity.now():undefined,provenance=producer?await captureRoleMemorySources(db,who.ownerId,source,resolved.scopeIds,new Date(candidateAt!),producer):undefined
+   const candidateAt=this.identity.now(),provenance=await captureRoleMemorySources(db,who.ownerId,source,resolved.scopeIds,new Date(candidateAt),producer,{title:resolved.title})
+   if(source.kind==='knowledge'&&producer)await authorizeRoleMemoryProposal(this.pool,db,who.ownerId,row.requestId,role.id,producer.sessionId,provenance)
    // 相容提出者与范围才复用原 candidate 快照，不能借去重改写原提出者或扩大可见范围。
    const slot={ownerId:who.ownerId,roleId:role.id,roleVersion:role.version,title,source}
    for(const existing of await this.slotEntries(db,slot,['candidate','confirmed'])){

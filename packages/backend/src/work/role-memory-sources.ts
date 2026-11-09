@@ -6,12 +6,13 @@ import {RoleMemoryService} from './role-memory.ts'
 import {readArtifactRunSources} from './artifact-run-sources.ts'
 import {saveRoleMemoryLogSources,readRoleMemoryLogSources} from './role-memory-log-sources.ts'
 import {uniqueDerivedResources,assertDerivedResourceSources,type DerivedResourceSource} from './derived-resource-sources.ts'
+import {captureRoleMemoryKnowledgeSource,migrateRoleMemoryKnowledgeSources,readRoleMemoryKnowledgeSources} from './role-memory-knowledge-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type RoleMemoryProducer={runId:string;sessionId:string}
 export type RoleMemoryInputReference={memoryId:string;version:number;contentHash:string}
 export type RoleMemoryInputActor={roleId:string;scope:string}
-export type RoleMemorySourceAdmission={sessionId:string;taskId?:string;knowledgeIds?:readonly string[]|null;reference:RoleMemoryInputReference;roleId:string;projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}
+export type RoleMemorySourceAdmission={sessionId:string;taskId?:string;knowledgeIds?:readonly string[]|null;reference:RoleMemoryInputReference|{kind:'memory-proposal';requestId:string};roleId:string;projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}
 type Authority=(db:PoolClient,owner:string,input:RoleMemorySourceAdmission)=>Promise<void>
 const authorities=new WeakMap<Pool,Map<string,Authority>>()
 const corrupt=()=>new WorkError('teloa/storage-corrupt','员工记忆的固定来源记录不完整，不能继续使用。')
@@ -30,9 +31,10 @@ export async function initializeRoleMemorySources(pool:Pool){
  await pool.query(`
   alter table teloa_role_memories add column if not exists source_recorded boolean not null default false;
   create table if not exists teloa_role_memory_source_snapshots(
-   owner_id text not null,memory_id uuid not null,provenance jsonb not null,
+   owner_id text not null,memory_id uuid not null,provenance jsonb,
    primary key(owner_id,memory_id),foreign key(owner_id,memory_id) references teloa_role_memories(owner_id,id)
   );
+  alter table teloa_role_memory_source_snapshots alter column provenance drop not null;
   create table if not exists teloa_role_memory_input_sources(
    owner_id text not null,session_id text not null,memory_id uuid not null,memory_version integer not null,content_hash text not null,
    provenance jsonb not null,created_at timestamptz not null,primary key(owner_id,session_id,memory_id,memory_version),
@@ -60,8 +62,9 @@ export async function initializeRoleMemorySources(pool:Pool){
  const db=await pool.connect()
  try{
   await db.query('begin');await db.query("select pg_advisory_xact_lock(hashtextextended('teloa/role-memory-sources/v1',0))")
+  await migrateRoleMemoryKnowledgeSources(db)
   await db.query('declare teloa_memory_sources no scroll cursor for select * from teloa_role_memories where not source_recorded order by candidate_at,id')
-  for(;;){const rows=(await db.query('fetch forward 100 from teloa_memory_sources')).rows;if(!rows.length)break;for(const row of rows)await saveRoleMemorySources(db,row.owner_id,row.id,roleMemorySource(row.source_snapshot?.source),row.source_snapshot?.scopeIds,row.candidate_at,{legacy:true,...(row.source_snapshot?.producer?{producer:readRoleMemoryProducer(row.source_snapshot.producer)}:{})})}
+  for(;;){const rows=(await db.query('fetch forward 100 from teloa_memory_sources')).rows;if(!rows.length)break;for(const row of rows)await saveRoleMemorySources(db,row.owner_id,row.id,roleMemorySource(row.source_snapshot?.source),row.source_snapshot?.scopeIds,row.candidate_at,{legacy:true,title:row.source_snapshot?.title,...(row.source_snapshot?.producer?{producer:readRoleMemoryProducer(row.source_snapshot.producer)}:{})})}
   await db.query('close teloa_memory_sources')
   // 为先前仅登记 Task/Run 来源的版本补充日志依据，不修改已冻结的基础快照。
   await db.query("declare teloa_memory_log_sources no scroll cursor for select m.* from teloa_role_memories m where m.source_snapshot->'source'->>'kind' in ('daily-digest','habit-digest') and not exists(select 1 from teloa_role_memory_log_sources s where s.owner_id=m.owner_id and s.memory_id=m.id) order by m.candidate_at,m.id")
@@ -69,9 +72,12 @@ export async function initializeRoleMemorySources(pool:Pool){
   await db.query('close teloa_memory_log_sources');await db.query('commit')
  }catch(error){await db.query('rollback');throw error}finally{db.release()}
 }
-export async function captureRoleMemorySources(db:Db,owner:string,source:RoleMemorySource,scopes:string[],at:Date,producer?:RoleMemoryProducer):Promise<ArtifactProvenance>{
+export async function captureRoleMemorySources(db:Db,owner:string,source:RoleMemorySource,scopes:string[],at:Date,producer?:RoleMemoryProducer,options:{legacy?:boolean;title?:string}={}):Promise<ArtifactProvenance>{
  if(!(at instanceof Date)||!Number.isFinite(at.getTime())||!Array.isArray(scopes))throw corrupt()
  let provenance=empty()
+ if(source.kind==='knowledge'){
+  try{provenance.resources=[await captureRoleMemoryKnowledgeSource(db,owner,source,scopes,at,options.title)]}catch(error){if(!options.legacy||!(error instanceof WorkError&&error.code==='teloa/source-unavailable'))throw error}
+ }
  if(source.kind==='artifact')provenance.parents.push({artifactId:source.id,version:source.version})
  else if(source.kind==='task'||source.kind==='run'){
   if(!scopes[0])throw corrupt()
@@ -95,20 +101,23 @@ export async function captureRoleMemorySources(db:Db,owner:string,source:RoleMem
  }
  return readDerivedSourceProvenance({projects:[...new Map(provenance.projects.map(ref=>[JSON.stringify(ref),ref])).values()],parents:[...new Map(provenance.parents.map(ref=>[ref.artifactId+':'+ref.version,ref])).values()],resources:provenance.resources??[]})
 }
-export async function saveRoleMemorySources(db:Db,owner:string,memoryId:string,source:RoleMemorySource,scopes:string[],at:Date,options:{legacy?:boolean;producer?:RoleMemoryProducer;provenance?:ArtifactProvenance}={}){
- const provenance=options.provenance??await captureRoleMemorySources(db,owner,source,scopes,at,options.producer)
- await db.query('insert into teloa_role_memory_source_snapshots values($1,$2,$3)',[owner,memoryId,JSON.stringify(provenance)])
+export async function saveRoleMemorySources(db:Db,owner:string,memoryId:string,source:RoleMemorySource,scopes:string[],at:Date,options:{legacy?:boolean;producer?:RoleMemoryProducer;provenance?:ArtifactProvenance;title?:string}={}){
+ let provenance:ArtifactProvenance|null=null
+ try{provenance=options.provenance??await captureRoleMemorySources(db,owner,source,scopes,at,options.producer,options)}catch(error){if(!options.legacy||!(error instanceof WorkError&&error.code==='teloa/source-unavailable'))throw error}
+ await db.query('insert into teloa_role_memory_source_snapshots values($1,$2,$3)',[owner,memoryId,provenance===null?null:JSON.stringify(provenance)])
  await saveRoleMemoryLogSources(db,owner,memoryId,source,at,options.legacy)
  await db.query('update teloa_role_memories set source_recorded=true where owner_id=$1 and id=$2',[owner,memoryId])
 }
 export async function readRoleMemorySources(db:Db,owner:string,memoryId:string):Promise<ArtifactProvenance>{
- const row=(await db.query('select m.source_recorded,m.source_snapshot,m.role_id,m.role_version,s.provenance from teloa_role_memories m left join teloa_role_memory_source_snapshots s on s.owner_id=m.owner_id and s.memory_id=m.id where m.owner_id=$1 and m.id=$2',[owner,memoryId])).rows[0]
- if(!row?.source_recorded||row.provenance==null)throw corrupt()
+ const row=(await db.query('select m.source_recorded,m.source_snapshot,m.role_id,m.role_version,s.memory_id as recorded_memory_id,s.provenance from teloa_role_memories m left join teloa_role_memory_source_snapshots s on s.owner_id=m.owner_id and s.memory_id=m.id where m.owner_id=$1 and m.id=$2',[owner,memoryId])).rows[0]
+ if(!row?.source_recorded||!row.recorded_memory_id)throw corrupt()
+ if(row.provenance===null)throw new WorkError('teloa/source-unavailable','旧员工经验的固定依据无法核验。')
  if(row.source_snapshot?.producer!==undefined){
   const producer=readRoleMemoryProducer(row.source_snapshot.producer),run=(await db.query('select session_id,role_id,role_version,state from teloa_task_runs where owner_id=$1 and id=$2 for share',[owner,producer.runId])).rows[0]
   if(!run||run.session_id!==producer.sessionId||run.role_id!==row.role_id||run.role_version!==row.role_version||['withdrawn','configuration_failed'].includes(run.state))throw new WorkError('teloa/source-unavailable','经验的实际生成运行已不可用。')
  }
  const base=readDerivedSourceProvenance(row.provenance),source=roleMemorySource(row.source_snapshot?.source)
+ if(source.kind==='knowledge')return readRoleMemoryKnowledgeSources(db,owner,memoryId,{...row.source_snapshot,source},base)
  return source.kind==='daily-digest'||source.kind==='habit-digest'?readRoleMemoryLogSources(db,owner,memoryId,base):base
 }
 export async function resolveRoleMemorySources(db:Db,owner:string,source:ArtifactProvenance){
@@ -116,6 +125,13 @@ export async function resolveRoleMemorySources(db:Db,owner:string,source:Artifac
  for(const ref of source.parents){const allowed=await assertArtifactAvailable(db,owner,ref.artifactId,ref.version,cache);projects.push(...allowed.projects);publications.push(...allowed.publications??[]);resources.push(...allowed.resources??[])}
  await assertDerivedResourceSources(db,owner,resources)
  return {projects:[...new Map(projects.map(p=>[JSON.stringify(p),p])).values()],publications:[...new Map(publications.map(p=>[p.artifactId,p])).values()],resources:uniqueDerivedResources(resources)}
+}
+/** 在候选去重和写入之前核验本次生成运行，旧候选不能成为独立新请求的授权。 */
+export async function authorizeRoleMemoryProposal(pool:Pool,db:PoolClient,owner:string,requestId:string,roleId:string,sessionId:string,source:ArtifactProvenance){
+ projectRuntimeUuid(requestId);projectRuntimeUuid(roleId);projectRuntimeSession(sessionId)
+ const authority=authorities.get(pool)?.get(owner)
+ if(!authority)throw new WorkError('teloa/dependency-unavailable','员工经验的知识来源校验尚未就绪。')
+ await authority(db,owner,{sessionId,roleId,reference:{kind:'memory-proposal',requestId},...await resolveRoleMemorySources(db,owner,source)})
 }
 /** 选取可选记忆时排除当前工作无权使用的项；最终发送仍须在事务中重新准入。 */
 export async function roleMemoryUsable(pool:Pool,db:Db,owner:string,reference:RoleMemoryInputReference,roleId:string,target:{sessionId?:string;taskId?:string;knowledgeIds?:readonly string[]|null}):Promise<boolean>{
