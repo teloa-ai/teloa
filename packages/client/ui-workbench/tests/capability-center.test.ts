@@ -74,13 +74,18 @@ test('市场首页进入 AI 团队，各模块独立限定类型；全部页搜�
  const section=()=>null
  const marketCatalogApi={}
  const render=(navigation:Record<string,unknown>)=>nodes(mount('MarketPage.tsx',{'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...marketProps(navigation),inCapabilityCenter:true,marketCatalogApi,runtime:{state:'ready',facts:[]}}))
- for(const [category,kinds] of [['home',['solution']],['employees',['role']],['teams',['solution']],['skill',['skill']]] as const){
-  const tree=render({category}),catalog=tree.find(node=>node.type===section)!
+ for(const [category,type] of [['home','teams'],['employees','employees'],['teams','teams'],['skill','skill']] as const){
+  const tree=render({category}),catalog=tree.find(node=>node.type===(type==='teams'?section:moduleDirectory))!
   assert.ok(catalog)
-  assert.deepEqual(catalog.props.kinds,kinds)
-  assert.equal(catalog.props.cardLayout,true)
+  if(type==='teams'){
+   assert.deepEqual(catalog.props.kinds,['solution'])
+   assert.equal(catalog.props.cardLayout,true)
+  }else{
+   assert.equal(catalog.props.type,type)
+   assert.equal(catalog.props.catalogApi,marketCatalogApi,'远程来源接入同一模块目录')
+   assert.equal(tree.some(node=>node.type===section),false,'独立模块不另挂旧官方列表')
+  }
   assert.equal(tree.some(node=>node.type===appsDirectory),false,category)
-  if(category==='employees'||category==='skill')assert.equal(tree.find(node=>node.type===moduleDirectory)?.props.type,category,'独立模块接入资源库索引')
   assert.deepEqual(tree.filter(node=>node.type==='h1').map(node=>node.children.join('')),['market.title'],'方案 B 只有市场标题，不再套能力中心标题')
  }
  // 应用模块内保留原连接配置目录，安装记录与连接事实分别展示。
@@ -88,17 +93,21 @@ test('市场首页进入 AI 团队，各模块独立限定类型；全部页搜�
  const appsTree=render({category:'apps'})
  assert.equal(appsTree.some(node=>node.type===section),false)
  assert.equal(appsTree.find(node=>node.type===appsDirectory)!.props.catalogApi,marketCatalogApi)
+ assert.equal(appsTree.find(node=>node.type===appsDirectory)!.props.installedOnly,true,'原连接配置只展示已安装记录')
+ assert.equal(appsTree.find(node=>node.type===moduleDirectory)!.props.type,'apps')
  // 1.0：应用并入市场，进入应用仍保留市场标题与分类页签（应用页签选中）
  assert.deepEqual(appsTree.filter(node=>node.type==='h1').map(node=>node.children.join('')),['market.title'],'应用视图保留市场标题')
  assert.equal(appsTree.some(node=>node.type==='nav'&&node.props['aria-label']==='market.category.aria'),true,'应用视图保留市场分类')
  const searched=render({category:'all',query:'研究'})
- assert.equal(searched.find(node=>node.type===section)!.props.kinds,undefined,'全部页搜索不能丢失技能等类型')
+ assert.equal(searched.find(node=>node.type===moduleDirectory)!.props.type,'all','全部页搜索不能丢失技能等类型')
+ assert.equal(searched.find(node=>node.type===moduleDirectory)!.props.query,'研究')
  assert.equal(searched.some(node=>node.type===appsDirectory),false,'全部页搜索不切到应用目录')
- assert.deepEqual(render({category:'employees',query:'研究'}).find(node=>node.type===section)!.props.kinds,['role'],'员工页内搜索保持资源类型')
+ assert.equal(render({category:'employees',query:'研究'}).find(node=>node.type===moduleDirectory)!.props.type,'employees','员工页内搜索保持资源类型')
  assert.equal(render({category:'connector'}).find(node=>node.type===moduleDirectory)?.props.type,'apps','旧连接器别名进入应用模块')
  const appsSearched=render({category:'apps',query:'研究'})
  assert.equal(appsSearched.some(node=>node.type===section),false,'Apps 内搜索不回退到官方目录')
- assert.equal(appsSearched.find(node=>node.type===appsDirectory)!.props.view.query,'研究','Apps 内统一搜索应用与技能')
+ assert.equal(appsSearched.find(node=>node.type===moduleDirectory)!.props.query,'研究','应用模块内搜索保持类型')
+ assert.equal(appsSearched.find(node=>node.type===appsDirectory)!.props.view.query,'研究','原连接配置沿用应用搜索')
 })
 
 test('市场页头：独立「我的能力」入口退出、已添加进入原目录、创建或导入只有模板和技能导入',()=>{

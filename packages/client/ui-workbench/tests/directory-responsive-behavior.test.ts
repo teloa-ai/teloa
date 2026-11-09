@@ -43,7 +43,7 @@ test('资料目录以树和正文为主，筛选不再占据目录，390px 主�
 
 test('市场窄窗口保留可回流的分类入口，技能仍到达同一列表',async()=>{
   const styles=await read('MarketPage.module.css'),navigationStyles=await read('MarketModuleDirectory.module.css')
-  // 模块目录整合本机与资源库条目，官方目录作为同类型的补充来源。
+  // 同一模块目录整合本机、资源库和远程来源。
   const section=function MarketCatalogSection(){return null}
   const catalogModule=mount('MarketResourceCatalog.tsx').exported,page=mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}})
   const props={...marketProps({category:'home'}),marketCatalogApi:{list:async()=>({counts:{solution:0,dashboard:0,role:0,skill:0,connector:0,model:0}})}}
@@ -66,7 +66,7 @@ test('市场窄窗口保留可回流的分类入口，技能仍到达同一列�
   assert.equal(nodes(tree).some(node=>node.type==='nav'&&node.props['aria-label']==='market.category.aria'),true,'应用视图保留市场分类')
   tree=mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...props,navigationState:{category:'skill'}})
   assert.equal(tree.props['data-mobile-layer'],'list')
-  assert.deepEqual(nodes(tree).find(node=>node.type===section)!.props.kinds,['skill'],'补充官方来源只列技能')
+  assert.equal(nodes(tree).some(node=>node.type===section),false,'不另挂旧官方列表，来源在模块内展示')
   assert.equal(nodes(tree).find(node=>node.type===moduleDirectory)!.props.type,'skill','技能有独立模块目录')
   assert.equal(nodes(tree).some(node=>node.type===catalogModule.MarketResourceCatalog),false,'不另挂本机技能块')
   assert.match(navigationStyles,/\.desktop\{[^}]*display:flex[^}]*flex-wrap:wrap/)

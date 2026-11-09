@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mount,marketProps,nodes} from './market-component-harness.ts'
+import {mount,marketProps,moduleDirectory,nodes} from './market-component-harness.ts'
 
 function fixture(){
  const calls:string[]=[]
@@ -47,7 +47,7 @@ test('下一分类请求清除官方详情，旧serial不会复活',()=>{
  const patch={forceCategory:{category:'skill',serial:2}}
  const node=f.settle(patch)
  assert.equal(f.detail(node),undefined)
- assert.ok(nodes(node).some(row=>Array.isArray(row.props.kinds)&&row.props.kinds[0]==='skill'))
+ assert.equal(nodes(node).find(row=>row.type===moduleDirectory)?.props.type,'skill')
  assert.equal(f.detail(f.settle(patch)),undefined)
  assert.deepEqual(f.calls,[])
 })
@@ -59,7 +59,7 @@ test('类别请求同样清技能密钥详情，回到当前分类而不写密�
  const secret=f.render()
  assert.ok(nodes(secret).some(row=>row.props.skill==='example-skill'))
  const node=f.settle({forceCategory:{category:'skill',serial:2}})
- assert.ok(nodes(node).some(row=>Array.isArray(row.props.kinds)&&row.props.kinds[0]==='skill'))
+ assert.equal(nodes(node).find(row=>row.type===moduleDirectory)?.props.type,'skill')
  assert.equal(nodes(node).some(row=>row.props.skill==='example-skill'),false)
  assert.deepEqual(f.calls,[])
 })
