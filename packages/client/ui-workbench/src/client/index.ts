@@ -176,7 +176,7 @@ import { WorkbenchFrame, WorkbenchSidebar } from './WorkbenchFrame.js'
 import {AutoDreamSettingsPage,createAutoDreamSettingApi} from './AutoDreamSettingsPage.js'
 import {createAutoDreamRecentApi} from './auto-dream-recent-api.js'
 import { createJournalStorage } from './journal-storage.js'
-import {createArtifactSaveJournal,createArtifactPublicationJournal} from './artifact-save-journal.ts'
+import {createArtifactSaveJournal,createArtifactPublicationJournal,createArtifactPublicationRuleJournal} from './artifact-save-journal.ts'
 import { createWorkbenchStore, type WorkbenchActions } from './store.js'
 import { ThemePresenter } from './theme-presenter.js'
 import { createRoleApi } from './role-api.js'
@@ -393,7 +393,7 @@ export async function apply(ctx: Context): Promise<void> {
     const value=await call(method,payload)
     if(['artifacts/create','artifacts/revise'].includes(method))artifactChanges.set(artifactChanges.getSnapshot()+1)
     return value
-  },createArtifactSaveJournal(localStorage,navigator.locks),createArtifactPublicationJournal(localStorage,navigator.locks))
+  },createArtifactSaveJournal(localStorage,navigator.locks),createArtifactPublicationJournal(localStorage,navigator.locks),createArtifactPublicationRuleJournal(localStorage,navigator.locks))
   const taskTransitions=createTaskTransitionApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code,details:result.error.details});return result.value},journal('teloa.task-transition/v1'))
   const pendingRequestApi=createPendingRequestApi(async(endpoint,payload,signal)=>{const result=await callWithReceipt(endpoint,payload,signal);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value})
   receiptChanged=pendingRequestApi.notify

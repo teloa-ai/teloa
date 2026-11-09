@@ -10,6 +10,7 @@ import {useI18n} from './i18n/provider.tsx'
 import {localizeWorkError} from './i18n/errors.ts'
 import {MarkdownPreview} from './knowledge-markdown.tsx'
 import {ArtifactAssetDownload,ArtifactAssetPreview} from './ArtifactAssetPreview.tsx'
+import {ArtifactPublicationRules} from './ArtifactPublicationRules.tsx'
 import {artifactReaderCopy} from './artifact-reader-copy.ts'
 import css from './ArtifactPublicationPanel.module.css'
 
@@ -78,6 +79,7 @@ export function ArtifactPublicationPanel({port,artifact,version,blocked,identity
    {rows.slice(0,limit).map(row=><PublishedCopy key={row.artifactId} value={row} port={port} targetLabel={targetLabel(row.target)} current={live}/>)}
    {rows.length>limit&&<button type="button" onClick={()=>setLimit(value=>value+20)}>{t('artifact.publication.more')}</button>}
   </section>
+  <ArtifactPublicationRules port={port} scope={version.source.scope}/>
  </div>
 }
 

@@ -11,3 +11,4 @@ function artifactJournal(key:string,storage:Pick<Storage,'getItem'|'setItem'|'re
 }
 export const createArtifactSaveJournal=(storage:Pick<Storage,'getItem'|'setItem'|'removeItem'>,locks:Pick<LockManager,'request'>|undefined)=>artifactJournal('teloa.artifact-save/v1',storage,locks)
 export const createArtifactPublicationJournal=(storage:Pick<Storage,'getItem'|'setItem'|'removeItem'>,locks:Pick<LockManager,'request'>|undefined)=>artifactJournal('teloa.artifact-publication/v1',storage,locks)
+export const createArtifactPublicationRuleJournal=(storage:Pick<Storage,'getItem'|'setItem'|'removeItem'>,locks:Pick<LockManager,'request'>|undefined)=>artifactJournal('teloa.artifact-publication-rules/v1',storage,locks)

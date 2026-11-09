@@ -12,7 +12,7 @@ import {assertProjectNewWork} from './project-work-admission.ts'
 import {artifactPublicationHash,artifactPublishedVersion,readArtifactPublicationRow,readArtifactPublicationSource} from './artifact-publication-storage.ts'
 
 function ownerInput(owner:string){if(typeof owner!=='string'||!owner.trim()||owner!==owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')}
-async function targetCurrent(db:PoolClient,owner:string,target:ArtifactPublicationTarget){
+export async function assertArtifactPublicationTarget(db:PoolClient,owner:string,target:ArtifactPublicationTarget){
  if(!await BusinessScopeService.registered(db,owner,target.scope))throw new WorkError('teloa/forbidden','发布目标不属于本人的业务范围。')
  if(target.kind==='project'){
   await assertProjectNewWork(db,owner,[target.projectId])
@@ -34,9 +34,15 @@ export class ArtifactPublicationService{
  async publish(owner:string,input:unknown):Promise<ArtifactPublication>{
   ownerInput(owner);const request=readArtifactPublicationInput(input),db=await this.pool.connect()
   try{
-   await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['artifact-publication',owner,request.requestId])])
+   await db.query('begin');const publication=await this.publishInTransaction(db,owner,request);await db.query('commit');return publication
+  }catch(error){await db.query('rollback');throw error}finally{db.release()}
+ }
+ /** 调用方须持有本人显式命令或当前预设规则的授权；不单独提交事务。 */
+ async publishInTransaction(db:PoolClient,owner:string,input:unknown):Promise<ArtifactPublication>{
+   ownerInput(owner);const request=readArtifactPublicationInput(input)
+   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['artifact-publication',owner,request.requestId])])
    const previous=(await db.query('select * from teloa_artifact_publications where owner_id=$1 and request_id=$2',[owner,request.requestId])).rows[0]
-   if(previous){const saved=readArtifactPublicationRow(previous);if(!isDeepStrictEqual(readArtifactPublicationInput(previous.request_spec),request))throw new WorkError('teloa/conflict','原发布请求不能更换内容版本或发布目标。');await readArtifactPublicationSource(db,owner,saved.publication.artifactId,1);await db.query('commit');return saved.publication}
+   if(previous){const saved=readArtifactPublicationRow(previous);if(!isDeepStrictEqual(readArtifactPublicationInput(previous.request_spec),request))throw new WorkError('teloa/conflict','原发布请求不能更换内容版本或发布目标。');await readArtifactPublicationSource(db,owner,saved.publication.artifactId,1);return saved.publication}
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['artifact',owner,request.requestId])])
    if((await db.query('select 1 from teloa_artifacts where owner_id=$1 and request_id=$2',[owner,request.requestId])).rowCount)throw new WorkError('teloa/conflict','此请求已用于保存其他成果，请重新核对发布操作。')
    await assertArtifactAvailable(db,owner,request.source.artifactId,request.source.version)
@@ -49,7 +55,7 @@ export class ArtifactPublicationService{
    for(const id of artifactContentSnapshotIds(content)){const file=await new ArtifactSnapshotStore(db).read(owner,id);files.set(id,file);bytes+=file.bytes}
    if(bytes>artifactFileTotalBytes)throw new WorkError('teloa/invalid-input','成果图片或文件总量超过允许大小。',{reason:'publication-images-too-large'})
    validateArtifactMessageImages(content,messages,files,true)
-   await targetCurrent(db,owner,request.target)
+   await assertArtifactPublicationTarget(db,owner,request.target)
    const origin=await readArtifactProvenance(db,owner,request.source),provenance=readDerivedSourceProvenance({projects:origin.projects,parents:origin.parents}),publication:ArtifactPublication={...request,ownerId:owner,artifactId:this.identity.id(),publishedAt:this.identity.now()},copy=artifactPublishedVersion(original,publication)
    await db.query('insert into teloa_artifacts values($1,$2,$3,$4,$5,1)',[copy.artifactId,owner,request.requestId,JSON.stringify({source:copy.source,content:copy.content}),JSON.stringify([copy.source.kind,copy.source.id,copy.source.scope,''])])
    await db.query('insert into teloa_artifact_versions values($1,$2,1,$3,$4,$5)',[owner,copy.artifactId,JSON.stringify(copy.source),JSON.stringify(copy.content),copy.createdAt])
@@ -58,8 +64,7 @@ export class ArtifactPublicationService{
    // 独立副本不继承原访问条件；原条件留在不可变发布审计，普通原件与旧记忆不变。
    await db.query('insert into teloa_artifact_source_snapshots values($1,$2,1,$3)',[owner,copy.artifactId,JSON.stringify({projects:[],parents:[]})])
    await db.query('insert into teloa_artifact_publications values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[owner,copy.artifactId,request.requestId,JSON.stringify(request),original.artifactId,original.number,JSON.stringify(original),JSON.stringify(provenance),copy.createdAt])
-   await db.query('commit');return publication
-  }catch(error){await db.query('rollback');throw error}finally{db.release()}
+   return publication
  }
  async list(owner:string,input:unknown):Promise<ArtifactPublication[]>{
   ownerInput(owner);const r=artifactInput(input,['artifactId']),id=projectRuntimeUuid(r.artifactId)

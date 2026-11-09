@@ -14,6 +14,7 @@ import {taskArtifactSource} from './artifact-task-source.ts'
 import {ArtifactAvailabilityService,assertArtifactAvailable,initializeArtifactAvailability} from './artifact-availability.ts'
 import {saveArtifactProvenance,artifactSessionInputBindings,authorizeArtifactProjectSources,readDerivedSourceProvenance} from './artifact-provenance.ts'
 import {artifactSnapshotCoverage} from './artifact-snapshot-sources.ts'
+import {initializeArtifactPublicationRules,enqueueArtifactPublicationRules} from './artifact-publication-rule-storage.ts'
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
 const sourceKey=(source:SavedArtifactSource)=>JSON.stringify([source.kind,source.id,source.scope,source.objectType??''])
 const ownerInput=(owner:string)=>{if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')}
@@ -22,7 +23,7 @@ export async function initializeArtifacts(pool:Pool){await initializeArtifactMes
  create table if not exists teloa_artifact_versions (owner_id text not null,artifact_id uuid not null,number integer not null check(number>0),source jsonb not null,content jsonb not null,created_at timestamptz not null,primary key(owner_id,artifact_id,number),foreign key(owner_id,artifact_id) references teloa_artifacts(owner_id,id));
  create table if not exists teloa_artifact_files (owner_id text not null,artifact_id uuid not null,number integer not null,snapshot_id text not null,primary key(owner_id,artifact_id,number,snapshot_id),foreign key(owner_id,artifact_id,number) references teloa_artifact_versions(owner_id,artifact_id,number),foreign key(owner_id,snapshot_id) references teloa_artifact_snapshots(owner_id,snapshot_id));
  create table if not exists teloa_artifact_messages (owner_id text not null,artifact_id uuid not null,number integer not null,snapshot_id text not null,primary key(owner_id,artifact_id,number,snapshot_id),foreign key(owner_id,artifact_id,number) references teloa_artifact_versions(owner_id,artifact_id,number),foreign key(owner_id,snapshot_id) references teloa_artifact_message_snapshots(owner_id,snapshot_id));
-`);await initializeArtifactAvailability(pool);await initializeArtifactRevisionRequests(pool) }
+`);await initializeArtifactAvailability(pool);await initializeArtifactRevisionRequests(pool);await initializeArtifactPublicationRules(pool) }
 type SourceResolver=(owner:string,expected:SavedArtifactSource,client:PoolClient)=>Promise<{source:SavedArtifactSource;sessionIds:readonly string[]}>
 function read(row:Record<string,unknown>):SavedArtifactVersion{
  try{
@@ -101,6 +102,7 @@ export class ArtifactService{
   for(const snapshot of content.messageSnapshotIds??[])await client.query('insert into teloa_artifact_messages values($1,$2,$3,$4)',[owner,id,number,snapshot])
   await client.query('update teloa_artifacts set current_version=$3 where owner_id=$1 and id=$2',[owner,id,number])
   const provenance=await saveArtifactProvenance(client,owner,{artifactId:id,version:number},source,sessions),inherited=await artifactSnapshotCoverage(client,owner,provenance.parents,content)
+  await enqueueArtifactPublicationRules(client,owner,{artifactId:id,version:number},provenance,sessions,this.identity.now())
   return {...read(result.rows[0]),...(inherited.files.length||inherited.messages.length?{inheritedSnapshots:inherited}:{})}
  }
  private createInput(owner:string,input:unknown){

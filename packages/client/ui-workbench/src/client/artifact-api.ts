@@ -27,7 +27,7 @@ export function read(value:unknown):SavedArtifactVersion&{producer?:{taskId:stri
  return {...(producer?{producer:producer as {taskId:string;taskVersion:number;runId:string}}:{}),artifactId:row.artifactId,ownerId:row.ownerId,number:row.number as number,source:savedArtifactSource(row.source),content,createdAt:row.createdAt,...(row.inheritedSnapshots!==undefined?{inheritedSnapshots:artifactInheritedSnapshots(row.inheritedSnapshots,content)}:{})}
 }
 export type ArtifactApi=ReturnType<typeof createArtifactApi>
-export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publicationJournal?:ArtifactSaveJournal){
+export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publicationJournal?:ArtifactSaveJournal,ruleJournal?:ArtifactSaveJournal){
  const snapshotIdsByFile=new Map<string,string>(),snapshotIdsByMessage=new Map<string,string>()
  const pending=new Map<string,Pending>(),files=new Map<string,ArtifactFile>()
  let recoveryError:ReturnType<typeof recoveryStorageError>|undefined,busy=false
@@ -109,7 +109,7 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publica
   return receipt
  }
  return {
-  publications:createArtifactPublicationApi(call,publicationJournal),
+  publications:createArtifactPublicationApi(call,publicationJournal,ruleJournal),
   get:load,
   async availability(artifactId:string){const value=readArtifactAvailability(await call('artifacts/availability',{artifactId}));if(value.artifactId!==artifactId)throw Error('成果可用状态与请求对象不一致。');return value},
   withdrawalPending:(artifactId:string)=>pending.has('withdraw:'+artifactId),

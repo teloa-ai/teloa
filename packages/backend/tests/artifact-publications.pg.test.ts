@@ -8,6 +8,7 @@ import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import type {ArtifactPublicationTarget} from '@teloa/contract'
 import {ArtifactService,initializeArtifacts} from '../src/work/artifacts.ts'
 import {ArtifactPublicationService} from '../src/work/artifact-publications.ts'
+import {ArtifactPublicationRuleService} from '../src/work/artifact-publication-rules.ts'
 import {artifactPublicationHash} from '../src/work/artifact-publication-storage.ts'
 import {readRunGroupArtifactImageBytes} from '../src/work/task-run-group-context.ts'
 import {ArtifactSnapshotStore,initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
@@ -315,4 +316,112 @@ test('复制事务持有实际发布来源的锁，撤回等待保存提交并�
   assert.equal(waiting,true);assert.equal(finished,false);await db.query('commit');await pending
   await assert.rejects(f.consume(copy.artifactId),{code:'teloa/source-unavailable'})
  }finally{await db.query('rollback');db.release();await pending}
+})
+
+async function publicationRule(f:Awaited<ReturnType<typeof fixture>>,readImage?:()=>Promise<Uint8Array>){
+ const rules=new ArtifactPublicationRuleService(pool,identity,readImage),request={requestId:randomUUID(),ruleId:randomUUID(),expectedVersion:0,definition:{name:'项目成果发布到团队',enabled:true,source:{projectId:f.origin.id,scope:'SOC'},target:{kind:'team' as const,scope:'SOC'}}}
+ return {rules,request,rule:await rules.save(f.owner,request)}
+}
+test('预设规则只处理启用后新保存的固定版本，产生独立副本并保留历史规则与执行记录',async t=>{
+ const f=await fixture(t),{rules,request,rule}=await publicationRule(f)
+ assert.deepEqual(await rules.jobs(f.owner,{}),{items:[],nextCursor:null})
+ const created=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:{...f.content,title:'自动发布的第一版'}})
+ let jobs=await rules.jobs(f.owner,{artifactId:created.artifactId});assert.equal(jobs.items.length,1);assert.equal(jobs.items[0]!.state,'pending')
+ await rules.pump(f.owner);jobs=await rules.jobs(f.owner,{ruleId:rule.id});const job=jobs.items[0]!
+ assert.equal(job.state,'completed');assert.equal(job.attempts,1);assert.deepEqual(job.source,{artifactId:created.artifactId,version:1})
+ const published=(await f.artifacts.list(f.owner,{artifactId:job.publicationId}))[0]!;assert.deepEqual(published.content,created.content)
+ await rules.save(f.owner,{...request,requestId:randomUUID(),expectedVersion:1,definition:{...request.definition,enabled:false}})
+ assert.deepEqual(await rules.save(f.owner,request),rule,'恢复原配置回执不覆盖后续停用')
+ await f.withdraw(f.original.artifactId);await f.consume(job.publicationId!)
+ await f.withdraw(job.publicationId!);await assert.rejects(f.consume(job.publicationId!),{code:'teloa/source-unavailable'})
+ assert.equal((await rules.jobs(f.owner,{})).items[0]!.state,'completed','撤回发布副本不删除执行审计')
+})
+test('停用或修改规则取消旧待办，重新启用不自动恢复旧发布；新版本使用新修订',async t=>{
+ const f=await fixture(t),{rules,request}=await publicationRule(f)
+ const first=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:f.content})
+ await rules.save(f.owner,{...request,requestId:randomUUID(),expectedVersion:1,definition:{...request.definition,enabled:false}})
+ await rules.pump(f.owner);assert.equal((await rules.jobs(f.owner,{})).items[0]!.state,'cancelled');assert.equal((await f.publications.list(f.owner,{artifactId:first.artifactId})).length,0)
+ await rules.save(f.owner,{...request,requestId:randomUUID(),expectedVersion:2})
+ await initializeArtifacts(pool);await rules.pump(f.owner);assert.equal((await rules.jobs(f.owner,{})).items.length,1)
+ await f.artifacts.revise(f.owner,{artifactId:first.artifactId,expectedVersion:1,source:f.source,content:{...f.content,note:'第二版，独立发布'}})
+ await rules.pump(f.owner);const jobs=(await rules.jobs(f.owner,{})).items
+ assert.equal(jobs.find(job=>job.source.version===2)?.ruleVersion,3);assert.equal(jobs.find(job=>job.source.version===2)?.state,'completed')
+ assert.equal(jobs.find(job=>job.source.version===1)?.state,'cancelled')
+})
+test('规则保存与成果入队可恢复且原子；同目标重复规则、他人项目和陈旧修订被拒绝',async t=>{
+ const f=await fixture(t),{rules,request,rule}=await publicationRule(f)
+ await assert.rejects(rules.save(f.owner,{...request,requestId:randomUUID(),ruleId:randomUUID()}),{code:'teloa/conflict'})
+ await assert.rejects(rules.save(f.owner,{...request,requestId:randomUUID(),expectedVersion:0,definition:{...request.definition,name:'不能覆盖'}}),{code:'teloa/version-conflict'})
+ await assert.rejects(rules.save(randomUUID(),{...request,requestId:randomUUID(),ruleId:randomUUID()}))
+ await assert.rejects(rules.save(f.owner,{...request,definition:{...request.definition,name:'不能换原请求'}}),{code:'teloa/conflict'})
+ const db=await pool.connect()
+ try{await db.query('begin');await f.artifacts.createInTransaction(db,f.owner,{requestId:randomUUID(),source:f.source,content:f.content});assert.equal((await db.query('select 1 from teloa_artifact_publication_jobs where owner_id=$1',[f.owner])).rowCount,1)}finally{await db.query('rollback');db.release()}
+ assert.equal((await rules.jobs(f.owner,{})).items.length,0);assert.deepEqual(await rules.list(f.owner,{}),[rule])
+ await assert.rejects(pool.query("update teloa_artifact_publication_rule_versions set snapshot=jsonb_set(snapshot,'{enabled}','false') where owner_id=$1",[f.owner]),/immutable/)
+})
+test('实际来源包含其他项目时规则拒绝解限，不能按当前保存位置发布混合资料',async t=>{
+ const f=await fixture(t),{rules}=await publicationRule(f)
+ const prepared=await f.runtime.prepare(f.owner,{sessionId:'target',messageId:randomUUID(),query:'目标项目资料'});assert.ok(prepared)
+ await f.runtime.recordUsed(f.owner,{manifestId:prepared.manifestId,generation:prepared.binding.generation,promptHash:'d'.repeat(64),stage:'dispatched'})
+ const target=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:{...f.source,id:'target',version:'target-source'},content:{...f.content,snapshotIds:[],messageSnapshotIds:[],title:'另一项目成果'}})
+ await pool.query("update teloa_projects set definition=jsonb_set(definition,'{references}',$3::jsonb) where owner_id=$1 and id=$2",[f.owner,f.origin.id,JSON.stringify([{kind:'artifact',id:target.artifactId}])])
+ await f.consume(target.artifactId,'origin')
+ const mixed=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:{...f.content,title:'合并两个项目资料'}})
+ await rules.pump(f.owner);const job=(await rules.jobs(f.owner,{artifactId:mixed.artifactId})).items[0]!
+ assert.equal(job.state,'failed');assert.equal(job.error?.code,'teloa/forbidden');assert.equal((await f.publications.list(f.owner,{artifactId:mixed.artifactId})).length,0)
+})
+test('来源成员移出或目标项目归档后，已登记的规则待办不会继续发布或自动添加成员',async t=>{
+ const f=await fixture(t),{rules,request}=await publicationRule(f)
+ await rules.save(f.owner,{...request,requestId:randomUUID(),expectedVersion:1,definition:{...request.definition,target:{kind:'project',scope:'SOC',projectId:f.target.id}}})
+ f.actors.set('origin',{...f.actors.get('team')!,sessionId:'origin'})
+ const created=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:f.content})
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.origin.id,expectedRevision:1,changes:[{roleId:f.role.id,state:'removed'}]})
+ await rules.pump(f.owner);let job=(await rules.jobs(f.owner,{artifactId:created.artifactId})).items[0]!;assert.equal(job.state,'failed')
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.origin.id,expectedRevision:2,changes:[{roleId:f.role.id,state:'active'}]})
+ await pool.query("update teloa_projects set definition=jsonb_set(definition,'{state}','\"archived\"') where owner_id=$1 and id=$2",[f.owner,f.target.id])
+ await rules.retry(f.owner,{requestId:randomUUID(),jobId:job.id,expectedAttempts:1});await rules.pump(f.owner)
+ job=(await rules.jobs(f.owner,{artifactId:created.artifactId})).items[0]!;assert.equal(job.state,'failed');assert.equal(job.attempts,2);assert.equal((await f.publications.list(f.owner,{artifactId:created.artifactId})).length,0)
+})
+test('图片读取失败保留待处理记录；重试与并发执行仅发布一次，发布审计不可改写',async t=>{
+ const f=await fixture(t);let readable=false;const {rules}=await publicationRule(f,async()=>{if(!readable)throw Error('原附件暂不可用');return png}),created=await imageSource(f)
+ const before=(await pool.query('select count(*)::int n from teloa_artifact_snapshots where owner_id=$1',[f.owner])).rows[0].n
+ await rules.pump(f.owner);let job=(await rules.jobs(f.owner,{})).items[0]!;assert.equal(job.state,'failed');assert.equal(job.attempts,1)
+ assert.equal((await pool.query('select count(*)::int n from teloa_artifact_snapshots where owner_id=$1',[f.owner])).rows[0].n,before)
+ const retry={requestId:randomUUID(),jobId:job.id,expectedAttempts:1},receipt=await rules.retry(f.owner,retry);readable=true
+ await Promise.all(Array.from({length:4},()=>rules.executeNext(f.owner)))
+ job=(await rules.jobs(f.owner,{})).items[0]!;assert.equal(job.state,'completed');assert.equal(job.attempts,2)
+ assert.deepEqual(await rules.retry(f.owner,retry),receipt,'重试回执不重新入队已完成任务')
+ assert.equal((await f.publications.list(f.owner,{artifactId:created.artifactId})).length,1)
+ await assert.rejects(pool.query("update teloa_artifact_publication_jobs set state='pending',publication_id=null where owner_id=$1 and id=$2",[f.owner,job.id]),/immutable/)
+})
+test('自动发布取消或进程中断不留下半份发布；同一待办可恢复且分页固定身份',async t=>{
+ const f=await fixture(t),abort=new AbortController(),{rules}=await publicationRule(f,async()=>{abort.abort();return png});await imageSource(f)
+ await assert.rejects(rules.executeNext(f.owner,abort.signal),error=>error instanceof Error&&error.name==='AbortError')
+ assert.equal((await rules.jobs(f.owner,{})).items[0]!.state,'pending')
+ const resumed=new ArtifactPublicationRuleService(pool,identity,async()=>png);await resumed.pump(f.owner)
+ await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:f.content});await resumed.pump(f.owner)
+ const first=await rules.jobs(f.owner,{limit:1});assert.equal(first.items.length,1);assert.ok(first.nextCursor)
+ const second=await rules.jobs(f.owner,{limit:1,cursor:first.nextCursor});assert.equal(second.items.length,1);assert.notEqual(second.items[0]!.id,first.items[0]!.id);assert.equal(second.nextCursor,null)
+})
+test('离线原附件读取超过等待上限释放发布锁，迟到字节不形成副本或固化文件',async t=>{
+ const f=await fixture(t),{rules,request}=await publicationRule(f);await imageSource(f)
+ let release!:(value:Uint8Array)=>void;const bounded=new ArtifactPublicationRuleService(pool,identity,async()=>new Promise(resolve=>{release=resolve}),100)
+ const before=(await pool.query('select count(*)::int n from teloa_artifact_snapshots where owner_id=$1',[f.owner])).rows[0].n
+ await bounded.executeNext(f.owner);assert.equal((await rules.jobs(f.owner,{})).items[0]!.state,'failed')
+ await rules.save(f.owner,{...request,requestId:randomUUID(),expectedVersion:1,definition:{...request.definition,enabled:false}})
+ release(png);await new Promise(resolve=>setImmediate(resolve))
+ assert.equal((await pool.query('select count(*)::int n from teloa_artifact_snapshots where owner_id=$1',[f.owner])).rows[0].n,before)
+ assert.equal((await pool.query('select 1 from teloa_artifact_publications where owner_id=$1',[f.owner])).rowCount,0)
+})
+test('规则停用等待已准入发布结束，停用返回后不再自动发布新成果',async t=>{
+ const f=await fixture(t);let reading!:()=>void,release!:(value:Uint8Array)=>void;const started=new Promise<void>(resolve=>{reading=resolve}),{rules,request}=await publicationRule(f,async()=>{reading();return new Promise(resolve=>{release=resolve})})
+ await imageSource(f);const running=rules.executeNext(f.owner);await started
+ let disabled=false;const stopping=rules.save(f.owner,{...request,requestId:randomUUID(),expectedVersion:1,definition:{...request.definition,enabled:false}}).then(value=>{disabled=true;return value})
+ try{
+  const deadline=Date.now()+5000;let waiting=false
+  while(Date.now()<deadline){if((await pool.query("select 1 from pg_stat_activity where datname=current_database() and query like '%teloa_artifact_publication_rules%for update of h' and cardinality(pg_blocking_pids(pid))>0")).rowCount){waiting=true;break}await new Promise(resolve=>setTimeout(resolve,15))}
+  assert.equal(waiting,true);assert.equal(disabled,false)
+ }finally{release(png);await running;await stopping}
+ assert.equal((await rules.jobs(f.owner,{})).items[0]!.state,'completed')
+ await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:f.content});await rules.pump(f.owner);assert.equal((await rules.jobs(f.owner,{})).items.length,1)
 })

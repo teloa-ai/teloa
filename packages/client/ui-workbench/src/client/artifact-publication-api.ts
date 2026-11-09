@@ -1,6 +1,7 @@
 import {artifactInput,isArtifactFile,readArtifactMessageImageSnapshots,readArtifactPublication,readArtifactPublicationInput,readArtifactPublicationTarget,WorkError,type ArtifactFile,type ArtifactPublicationInput,type ArtifactPublicationTarget,type SavedArtifactVersion} from '@teloa/contract'
 import {read,type ArtifactSaveJournal} from './artifact-api.ts'
 import {recoveryStorageError} from './recovery-error.ts'
+import {createArtifactPublicationRuleApi} from './artifact-publication-rule-api.ts'
 
 export type ArtifactPublicationPreview={source:ArtifactPublicationInput['source'];contentHash:string;artifact:SavedArtifactVersion;messageImages?:ArtifactPublicationInput['messageImages'];imageFiles?:{snapshotId:string;file:ArtifactFile}[]}
 type Pending={input:ArtifactPublicationInput;ownerId:string;title:string}
@@ -24,7 +25,7 @@ function readPreview(value:unknown):ArtifactPublicationPreview{
 }
 
 /** 只有本人确认才发送；恢复直接重放持久化的版本、摘要和目标，不再次预览当前成果。 */
-export function createArtifactPublicationApi(call:Call,journal?:ArtifactSaveJournal){
+export function createArtifactPublicationApi(call:Call,journal?:ArtifactSaveJournal,ruleJournal?:ArtifactSaveJournal){
  let memory=new Map<string,Pending>(),failure:ReturnType<typeof recoveryStorageError>|undefined,corruptRaw:string|null|undefined
  const busy=new Set<string>()
  const stored=()=>{
@@ -53,6 +54,7 @@ export function createArtifactPublicationApi(call:Call,journal?:ArtifactSaveJour
  const pendingItems=()=>{try{return [...stored().values()].map(row=>structuredClone(row))}catch{return []}}
  pendingItems()
  return {
+  rules:createArtifactPublicationRuleApi(call,ruleJournal),
   pendingItems,
   pending:(artifactId:string)=>pendingItems().find(row=>row.input.source.artifactId===artifactId),
   recoveryError:()=>failure,
