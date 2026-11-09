@@ -44,7 +44,7 @@ async function fixture(){
  const history=new TeamConfigurationRevisionService(pool),current=()=>history.current(actor,{scope:'SOC'}),empty=(await current()).revision!,initialDefault=await app.saveDefault(owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:first.connection.id}),target=(await current()).revision!,latestDefault=await app.saveDefault(owner,{requestId:randomUUID(),expectedVersion:initialDefault.version,subject,connectionId:second.connection.id})
  const seal={assertCurrent:()=>{}},applicationRestore=new TeamApplicationConfigurationRestore(market),serviceFor=(db=pool)=>new TeamConfigurationRestoreService(db,identity,new RoleService(db,identity),new RoleLifecycleService(db,identity),{authorize:async()=>seal},undefined,undefined,undefined,undefined,applicationRestore),service=serviceFor()
  const preview=(version=target.version)=>service.preview(actor,{scope:'SOC',version}),command=async(version=target.version)=>({scope:'SOC',version,requestId:randomUUID(),previewHash:(await preview(version)).previewHash}),access=()=>app.list(owner,{})
- const rename=(c:ApplicationConnection,name:string)=>{const {definition:_,version,...configuration}=c;return app.saveConnection(owner,{requestId:randomUUID(),...configuration,expectedVersion:version,name})}
+ const rename=(c:ApplicationConnection,name:string)=>{const {definition:_,authorizationVersion:_authorizationVersion,version,...configuration}=c;return app.saveConnection(owner,{requestId:randomUUID(),...configuration,expectedVersion:version,name})}
  const prepare=async(targetRoleId=role.id)=>{
   const r=(await roles.get(owner,targetRoleId))!,task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'应用恢复真实任务',goal:'查询日志',scope:r.scopes[0]!},assignee:{roleId:r.id,expectedVersion:r.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:owner,sessionId,status:'ready'})
   await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
@@ -76,12 +76,12 @@ test('预览后撤权或默认选择往返变化，旧确认均被拒绝而不�
  const f=await fixture(),old=await f.command();await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:f.bindings[0]!.version,subject:f.subject,connectionId:f.first.connection.id,credentialId:f.first.credential.id,state:'revoked'});const before=await f.current();await assert.rejects(f.service.confirm(f.actor,old),{code:'teloa/version-conflict'});assert.deepEqual(await f.current(),before)
  const g=await fixture(),stale=await g.command(),a=await g.app.saveDefault(g.owner,{requestId:randomUUID(),expectedVersion:g.latestDefault.version,subject:g.subject,connectionId:g.first.connection.id});await g.app.saveDefault(g.owner,{requestId:randomUUID(),expectedVersion:a.version,subject:g.subject,connectionId:g.second.connection.id});await assert.rejects(g.service.confirm(g.actor,stale),{code:'teloa/version-conflict'})
 })
-test('恢复实际连接名称会暂停空闲员工，停用状态不被复活；与员工定义一起只追加一次修订',async()=>{
+test('恢复连接名称保留员工在岗及当前停用状态；与普通员工定义恢复一起只追加一次修订',async()=>{
  const f=await fixture();await f.service.confirm(f.actor,await f.command());const target=(await f.current()).revision!,current=await f.roles.get(f.owner,f.role.id),active=(await f.lifecycle.change(f.owner,{roleId:current!.id,expectedVersion:current!.version,action:'resume',reason:'开始工作'})).role
  const renamed=await f.rename(f.first.connection,'新的名称');await f.app.saveConnection(f.owner,{requestId:randomUUID(),id:renamed.id,expectedVersion:renamed.version,libraryEntryId:renamed.libraryEntryId,name:renamed.name,environment:renamed.environment,baseUrl:renamed.baseUrl,network:renamed.network,state:'disabled'})
  const {id:_,ownerId:__,version,state,createdAt,updatedAt,...fields}=active;await f.roles.edit(f.owner,{roleId:active.id,expectedVersion:version,expectedProfile:{name:active.name},fields:{...fields,duty:'更新职责'}})
- const p=await f.preview(target.version);assert.deepEqual(p.blockers,[]);assert.equal(p.applicationConfiguration?.employees[0]?.pause,true);const before=(await f.current()).revision!,result=await f.service.confirm(f.actor,await f.command(target.version))
- assert.equal(result.result.version,before.version+1);assert.deepEqual(result.result.snapshot,target.snapshot);assert.deepEqual(result.pausedRoleIds,[f.role.id]);assert.equal((await f.roles.get(f.owner,f.role.id))!.state,'paused');const c=(await f.access()).connections.find(c=>c.id===f.first.connection.id)!;assert.equal(c.name,f.first.connection.name);assert.equal(c.state,'disabled')
+ const p=await f.preview(target.version);assert.deepEqual(p.blockers,[]);assert.equal(p.applicationConfiguration?.employees[0]?.pause,false);const before=(await f.current()).revision!,authorization=(await f.access()).connections.find(c=>c.id===f.first.connection.id)!.authorizationVersion,result=await f.service.confirm(f.actor,await f.command(target.version))
+ assert.equal(result.result.version,before.version+1);assert.deepEqual(result.result.snapshot,target.snapshot);assert.deepEqual(result.pausedRoleIds,[]);assert.equal((await f.roles.get(f.owner,f.role.id))!.state,'active');const c=(await f.access()).connections.find(c=>c.id===f.first.connection.id)!;assert.equal(c.name,f.first.connection.name);assert.equal(c.state,'disabled');assert.equal(c.authorizationVersion,authorization)
 })
 test('连接还有其他团队使用时拒绝单团队改名恢复，不修改其他使用方或自己的默认选择',async()=>{
  const f=await fixture(),other=await f.employee('其他团队','AppSec');await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:other.id},connectionId:f.first.connection.id,credentialId:f.first.credential.id,state:'active'});await f.rename(f.first.connection,'跨团队共享')
@@ -93,10 +93,15 @@ test('其他团队只选用未绑定的连接也会阻止单团队改名恢复�
  await assert.rejects(f.service.confirm(f.actor,await f.command()),{code:'teloa/conflict'});assert.deepEqual(await f.access(),before);assert.deepEqual(await f.history.current(f.actor,{scope:'AppSec'}),otherBefore)
  await f.app.saveSelections(f.owner,{requestId:randomUUID(),changes:[{roleId:other.id,expectedVersion:1,connectionIds:[]}]});const detached=await f.history.current(f.actor,{scope:'AppSec'});await f.service.confirm(f.actor,await f.command());assert.equal((await f.access()).connections.find(c=>c.id===f.first.connection.id)!.name,f.first.connection.name);assert.deepEqual(await f.history.current(f.actor,{scope:'AppSec'}),detached)
 })
-test('实际在途任务保持原账号，默认恢复后新任务使用历史选择；有在途工作时拒绝改名恢复',async()=>{
+test('实际在途任务保持原账号，默认恢复影响新任务；改名与名称恢复不打断新旧工作',async()=>{
  const f=await fixture(),active=(await f.lifecycle.change(f.owner,{roleId:f.role.id,expectedVersion:f.role.version,action:'resume',reason:'开始工作'})).role,old=await f.prepare();await old.execute();assert.equal(calls.at(-1),'Bearer '+f.second.token)
  await f.service.confirm(f.actor,await f.command());await old.execute();assert.equal(calls.at(-1),'Bearer '+f.second.token);const next=await f.prepare();await next.execute();assert.equal(calls.at(-1),'Bearer '+f.first.token);assert.equal((await f.roles.get(f.owner,active.id))!.state,'active')
- await f.rename(f.first.connection,'运行中的连接');const p=await f.preview();assert.ok(p.blockers.some(b=>b.code==='application-work-outstanding'));await assert.rejects(f.service.confirm(f.actor,await f.command()),{code:'teloa/conflict'})
+ const snapshots=async()=>(await pool.query('select run_id,value from teloa_application_run_bindings where owner_id=$1 and run_id=any($2::uuid[]) order by run_id',[f.owner,[old.run.id,next.run.id]])).rows,fixed=await snapshots()
+ await f.rename(f.first.connection,'运行中的连接');await next.execute();assert.equal(calls.at(-1),'Bearer '+f.first.token)
+ const p=await f.preview();assert.deepEqual(p.blockers,[]);assert.equal(p.applicationConfiguration?.employees[0]?.pause,false)
+ const restored=await f.service.confirm(f.actor,await f.command());assert.deepEqual(restored.pausedRoleIds,[])
+ await old.execute();assert.equal(calls.at(-1),'Bearer '+f.second.token);await next.execute();assert.equal(calls.at(-1),'Bearer '+f.first.token)
+ assert.deepEqual(await snapshots(),fixed);assert.equal((await f.roles.get(f.owner,active.id))!.state,'active')
 })
 test('真实宿主及客户端在丢回包后核对原请求，后续修改不被旧恢复重新应用',async()=>{
  const f=await fixture(),handler=createTeamConfigurationRestoreHandler(f.owner,async()=>f.actor.scopeIds,async()=>f.service),journal={value:null as string|null,read(){return this.value},write(v:string){this.value=v},clear(){this.value=null}};let lost=true

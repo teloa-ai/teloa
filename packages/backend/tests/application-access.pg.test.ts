@@ -97,7 +97,20 @@ async function fixture(options:{publicHttp?:boolean}={}){
 }
 
 function configuration(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v4');if(revision.snapshot.format!=='teloa.team-configuration/v4')throw Error('missing application configuration');return revision.snapshot.applications}
-function connectionChange(f:Awaited<ReturnType<typeof fixture>>,patch:Record<string,unknown>={}){const {definition:_,version,...connection}=f.connection;return {requestId:randomUUID(),...connection,expectedVersion:version,...patch}}
+function connectionChange(f:Awaited<ReturnType<typeof fixture>>,patch:Record<string,unknown>={}){const {definition:_,authorizationVersion:_authorizationVersion,version,...connection}=f.connection;return {requestId:randomUUID(),...connection,expectedVersion:version,...patch}}
+test('旧连接版本作为授权起点：改名保留固定 HTTP 身份，启停断点不能被改名回放复活',async()=>{
+ const f=await fixture()
+ await pool.query("update teloa_application_connections set version=5,value=(value-'authorizationVersion')||'{\"version\":5}'::jsonb where owner_id=$1 and id=$2",[f.owner,f.connection.id])
+ const worker=await f.employee('旧连接员工');await f.bind(worker);const work=await f.prepare(await f.enable(worker,[f.grant()]));await work.execute()
+ const before=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,work.run.id])).rows[0].value
+ const command=connectionChange(f,{expectedVersion:5,name:'新显示名称'}),renamed=await f.app.saveConnection(f.owner,command)
+ assert.equal(renamed.version,6);assert.equal(renamed.authorizationVersion,5);await work.execute()
+ await assert.rejects(f.app.saveConnection(f.owner,{...connectionChange(f,{expectedVersion:6,state:'disabled'}),authorizationVersion:5}),{code:'teloa/invalid-input'})
+ const disabled=await f.app.saveConnection(f.owner,connectionChange(f,{expectedVersion:6,name:renamed.name,state:'disabled'})),enabled=await f.app.saveConnection(f.owner,connectionChange(f,{expectedVersion:disabled.version,name:renamed.name,state:'active'}))
+ assert.equal(enabled.authorizationVersion,7);await assert.rejects(work.execute(),{code:'teloa/version-conflict'})
+ assert.deepEqual(await f.app.saveConnection(f.owner,command),renamed);assert.equal((await f.app.list(f.owner,{})).connections[0]!.authorizationVersion,7)
+ assert.deepEqual((await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,work.run.id])).rows[0].value,before)
+})
 test('旧v3历史不被应用初始化或读取重写，首次真实变化追加v4观察基线及当前配置',async()=>{
  const f=await fixture(),history=new TeamConfigurationRevisionService(pool),actor={ownerId:f.owner,scopeIds:['SOC']},current=()=>history.current(actor,{scope:'SOC'})
  const snapshot={format:'teloa.team-configuration/v3' as const,packages:[],skills:[],businessConfiguration:null,employees:[],knowledge:{resources:[],packages:[],employees:[]}},body={ownerId:f.owner,scope:'SOC',version:1,parentHash:null,snapshot,snapshotHash:teamConfigurationHash(snapshot),change:{kind:'observed' as const,requestId:null},createdAt:identity.now()},original={...body,hash:teamConfigurationHash(body)}

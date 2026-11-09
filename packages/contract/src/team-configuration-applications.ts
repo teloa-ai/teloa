@@ -6,7 +6,7 @@ import type {TeamConfigurationEmployee} from './team-configuration.ts'
 
 /** 使用选择属于配置；凭据引用、当前授权、启停及探测结果由调用时另行核验。 */
 export type TeamConfigurationApplications={
- connections:Omit<ApplicationConnection,'version'|'state'>[]
+ connections:Omit<ApplicationConnection,'version'|'state'|'authorizationVersion'>[]
  employees:{roleId:string;connections:string[];defaults:{application:string;connectionId:string}[];skillHttpMappings:Omit<ApplicationSkillHttpMapping,'subject'|'version'|'state'>[]}[]
 }
 const bad=()=>new WorkError('teloa/invalid-input','团队应用连接配置不完整。')
@@ -20,7 +20,7 @@ export function readTeamConfigurationApplications(value:unknown,employees:TeamCo
  const connections=unique(rows(row.connections).map(value=>{
   const r=exact(value,['id','libraryEntryId','name','environment','baseUrl','network','definition'])
   id(r.id);id(r.libraryEntryId)
-  const {version:_,state:__,...configuration}=readApplicationConnection({...r,version:1,state:'active'})
+  const {version:_,state:__,authorizationVersion:___,...configuration}=readApplicationConnection({...r,version:1,state:'active'})
   return configuration
  }),connection=>connection.id),byId=new Map(connections.map(connection=>[connection.id,connection])),used=new Set<string>()
  const selections=unique(rows(row.employees,10000).map(value=>{

@@ -32,7 +32,7 @@ export function readTeamConfigurationApplicationsProjection(value:Record<string,
   const connections=value.connections.map((row:Record<string,any>)=>{
    const parsed=readApplicationConnection(row.value)
    if(parsed.id!==row.id||parsed.version!==row.version)throw corrupt()
-   const {version:_,state:__,...configuration}=parsed;return configuration
+   const {version:_,state:__,authorizationVersion:___,...configuration}=parsed;return configuration
   }),employees=new Map<string,TeamConfigurationApplications['employees'][number]>()
   function employee(id:string){let row=employees.get(id);if(!row){row={roleId:id,connections:[],defaults:[],skillHttpMappings:[]};employees.set(id,row)}return row}
   const selections=new Map((value.selections??[]).map((row:Record<string,any>)=>{const s=storedApplicationSelection(row);return [s.roleId,s]}))

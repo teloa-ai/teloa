@@ -25,6 +25,7 @@ import {createApplicationHttpTransport} from '../../harness-dsh/src/application-
 import {executeApplicationCall} from '../../harness-dsh/src/application-tool.ts'
 import {applicationMcpServer,applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
 type ToolExecution=Parameters<typeof executeApplicationCall>[1]
+const connectionChange=(connection:import('@teloa/contract').ApplicationConnection,name:string,state=connection.state)=>({requestId:randomUUID(),id:connection.id,expectedVersion:connection.version,libraryEntryId:connection.libraryEntryId,name,environment:connection.environment,baseUrl:connection.baseUrl,network:connection.network,state})
 let pool:Pool,container:StartedPostgreSqlContainer,remote:Awaited<ReturnType<typeof applicationMcpServer>>
 const identity={id:randomUUID,now:()=>new Date().toISOString()},parameters={tenant:'security',filter:{severity:'high'},ids:['one','two']}
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleLifecycle(pool);remote=await applicationMcpServer()},{timeout:180000})
@@ -60,6 +61,34 @@ test('真实 MCP 分页发现按绑定身份隔离，发现不执行业务；运
  const output=await work.execute();await work.execute();assert.equal(remote.counts.list,lists);assert.equal(remote.counts.initialize,initialized);assert.ok(!output.includes(a.token));assert.deepEqual(remote.counts.calls.at(-1)?.arguments,parameters)
  await assert.rejects(work.execute('read_alert'),{code:'teloa/forbidden'});await assert.rejects(work.execute('search_logs',{...parameters,tenant:'other'}),{code:'teloa/forbidden'});await assert.rejects(work.execute('search_logs',{...parameters,filter:{severity:'invalid'}}),{code:'teloa/invalid-input'})
  assert.equal(remote.counts.calls.length,beforeCalls+2);assert.ok(!(await f.app.hint(f.owner,work.run.id))!.includes('"id":"read_alert"'));assert.ok(!JSON.stringify(await f.app.list(f.owner,{})).includes(a.token))
+})
+
+test('连接改名不打断原 MCP 工作或重复握手，停用再启用仍拒绝原运行',async t=>{
+ const f=await fixture(t),worker=await f.employee('固定账号');await f.discover(worker)
+ const work=await f.prepare(await f.enable(worker));await work.execute()
+ const before={initialize:remote.counts.initialize,list:remote.counts.list},renamed=await f.app.saveConnection(f.owner,connectionChange(f.connection,'新的显示名称'))
+ await work.execute();assert.deepEqual({initialize:remote.counts.initialize,list:remote.counts.list},before)
+ assert.equal(renamed.version,f.connection.version+1);assert.equal(renamed.authorizationVersion,f.connection.authorizationVersion)
+ const disabled=await f.app.saveConnection(f.owner,connectionChange(renamed,renamed.name,'disabled'));await assert.rejects(work.execute())
+ const enabled=await f.app.saveConnection(f.owner,connectionChange(disabled,disabled.name,'active'));assert.ok(enabled.authorizationVersion!>renamed.authorizationVersion!)
+ const calls=remote.counts.calls.length;await assert.rejects(work.execute(),{code:'teloa/version-conflict'});assert.equal(remote.counts.calls.length,calls)
+ await f.discover(worker);await(await f.prepare(worker.role)).execute();assert.equal(remote.counts.calls.length,calls+1)
+})
+
+test('MCP 发现进行中及外部调用已发出时改名，仍完成原协议会话',async t=>{
+ const f=await fixture(t),worker=await f.employee('并发改名'),account=remote.accounts.get(worker.token)!
+ let entered!:()=>void,release!:()=>void
+ const enteredPromise=new Promise<void>(resolve=>{entered=resolve}),released=new Promise<void>(resolve=>{release=resolve})
+ account.beforeList=async()=>{entered();await released}
+ const discovery=f.discover(worker);await enteredPromise
+ try{await f.app.saveConnection(f.owner,connectionChange(f.connection,'发现期间改名'))}finally{release()}
+ const catalog=await discovery;assert.equal(catalog.state,'ready');assert.equal(catalog.connectionVersion,f.connection.authorizationVersion);delete account.beforeList
+ const work=await f.prepare(await f.enable(worker)),calls=remote.counts.calls.length,initialized=remote.counts.initialize;account.hangCalls=true
+ const pending=work.execute();let failure:unknown;void pending.catch(error=>{failure=error})
+ const deadline=Date.now()+3000;while(remote.counts.calls.length===calls&&Date.now()<deadline&&!failure)await delay(10)
+ assert.equal(remote.counts.calls.length,calls+1,'请求实际已进入外部服务')
+ const current=(await f.app.list(f.owner,{})).connections[0]!
+ await f.app.saveConnection(f.owner,connectionChange(current,'调用期间改名'));assert.ok(await pending);assert.equal(remote.counts.initialize,initialized)
 })
 
 test('成功空目录、发现失败与未发现分开；失败不能继续使用旧目录，重复分页被拒绝',async t=>{

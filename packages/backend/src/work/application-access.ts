@@ -15,6 +15,8 @@ import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finish
 import {applicationConfigurationRoleIds} from './team-configuration-applications.ts'
 import {nextApplicationDefaultVersion,advanceApplicationDefaultVersions} from './application-defaults.ts'
 export type {ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
+import {sameApplicationExecutionIdentity} from './application-mcp-catalog.ts'
+import {applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '@teloa/contract'
 
 type Db=Pick<PoolClient,'query'>
 type ApplicationConfigurationChange={scopes:(db:PoolClient)=>Promise<string[]>;outer?:TeamConfigurationChangeSet}
@@ -125,7 +127,7 @@ export function applicationExecutionSupported(c:ApplicationConnection):boolean{r
 const executionIdentity=(c:ApplicationConnection,i:{binding:ApplicationBinding;credential:StoredCredential|null}):ApplicationExecutionIdentity=>({connection:c,binding:i.binding,credential:i.credential?.credential??null,materialId:i.credential?.materialId??null})
 async function fixedApplicationIdentity(db:Db,owner:string,subject:ApplicationSubject,fixed:ApplicationRunBinding){
  const pinned=readApplicationConnection(fixed.connection),c=await connection(db,owner,pinned.id,true)
- if(!isDeepStrictEqual(c,pinned))throw new WorkError('teloa/version-conflict','本次运行的应用连接已变化，请重新准备。')
+ if(!isDeepStrictEqual(applicationConnectionExecutionIdentity(c),applicationConnectionExecutionIdentity(pinned)))throw new WorkError('teloa/version-conflict','本次运行的应用连接已变化，请重新准备。')
  const identity=await currentIdentity(db,owner,subject,c,true)
  if(identity.binding.id!==fixed.bindingId||identity.binding.version!==fixed.bindingVersion||identity.binding.credentialId!==fixed.credentialId||(identity.credential?.credential.authorizationVersion??null)!==fixed.credentialAuthorizationVersion||(identity.credential?.credential.upstreamSubject??null)!==fixed.upstreamSubject)throw new WorkError('teloa/version-conflict','本次运行的应用账号已变化，请重新准备。')
  return {c,identity}
@@ -253,9 +255,10 @@ export class ApplicationAccessService{
    if(!stored)throw unavailable();const entry=readMarketLibraryEntry(stored.entry);if(entry.id!==entryId||entry.kind!=='application')throw unavailable()
    const content=await this.market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:entry.source.contentId},true)
    if(content.hash!==entry.source.contentHash)throw corrupt()
-   const definition=readMarketApplicationResource(content,entry.source.resourceId),value=readApplicationConnection({id,version:version+1,libraryEntryId:entryId,name,environment,baseUrl,network,state,definition})
+   const previous=prior?json(prior,readApplicationConnection):undefined,authorizationVersion=previous?applicationConnectionAuthorizationVersion(previous)+(previous.state===state?0:1):1
+   const definition=readMarketApplicationResource(content,entry.source.resourceId),value=readApplicationConnection({id,version:version+1,authorizationVersion,libraryEntryId:entryId,name,environment,baseUrl,network,state,definition})
    if(!applicationExecutionSupported(value))throw new WorkError('teloa/unavailable','本地 MCP、OAuth 或自定义认证执行器尚未接入，不能标记为可调用。')
-   if(prior){const previous=json(prior,readApplicationConnection);if(previous.libraryEntryId!==entryId||previous.baseUrl!==baseUrl||previous.environment!==environment||previous.network!==network)throw new WorkError('teloa/conflict','更换应用版本、地址或环境请新建连接并重新绑定，避免旧任务切换目标。');if(!isDeepStrictEqual(previous.definition,definition))throw corrupt()}
+   if(previous){if(previous.libraryEntryId!==entryId||previous.baseUrl!==baseUrl||previous.environment!==environment||previous.network!==network)throw new WorkError('teloa/conflict','更换应用版本、地址或环境请新建连接并重新绑定，避免旧任务切换目标。');if(!isDeepStrictEqual(previous.definition,definition))throw corrupt()}
    await db.query('insert into teloa_application_connections values($1,$2,$3,$4) on conflict(owner_id,id) do update set version=excluded.version,value=excluded.value',[owner,id,value.version,JSON.stringify(value)]);return value
   },assertCurrent,undefined,undefined,{scopes:async db=>{
    // 现有连接只有名称属于可修改配置；纯启停不等待团队快照锁。应用锁后会重查，不能漏记并发改名。
@@ -422,16 +425,16 @@ export class ApplicationAccessService{
  })}
  async finishCall(owner:string,id:string,result:string|null,notSent=false):Promise<void>{await this.tx(owner,async db=>{await db.query("update teloa_application_call_audit set outcome=$3,result=$4 where owner_id=$1 and id=$2 and outcome='sending'",[owner,id,notSent?'not-sent':result===null?'unknown':'complete',result])})}
  async resolveIdentity(owner:string,subject:ApplicationSubject,connectionId:string):Promise<ApplicationExecutionIdentity>{return this.tx(owner,async db=>{await subjectExists(db,owner,subject);const c=await connection(db,owner,connectionId,true);return executionIdentity(c,await currentIdentity(db,owner,subject,c,true))})}
- async assertIdentity(owner:string,expected:ApplicationExecutionIdentity):Promise<void>{const current=await this.resolveIdentity(owner,expected.binding.subject,expected.connection.id);if(!isDeepStrictEqual(current,expected))throw new WorkError('teloa/version-conflict','MCP 连接或调用身份已变化。')}
+ async assertIdentity(owner:string,expected:ApplicationExecutionIdentity):Promise<void>{const current=await this.resolveIdentity(owner,expected.binding.subject,expected.connection.id);if(!sameApplicationExecutionIdentity(current,expected))throw new WorkError('teloa/version-conflict','MCP 连接或调用身份已变化。')}
  async beginMcpDiscovery(owner:string,expected:ApplicationExecutionIdentity,assertCurrent?:(db?:PoolClient)=>Promise<void>):Promise<ApplicationMcpCatalog>{return this.tx(owner,async db=>{
-  const c=await connection(db,owner,expected.connection.id,true),current=executionIdentity(c,await currentIdentity(db,owner,expected.binding.subject,c,true));if(!isDeepStrictEqual(current,expected)||c.definition.capabilities.kind!=='mcp')throw forbidden()
+  const c=await connection(db,owner,expected.connection.id,true),current=executionIdentity(c,await currentIdentity(db,owner,expected.binding.subject,c,true));if(!sameApplicationExecutionIdentity(current,expected)||c.definition.capabilities.kind!=='mcp')throw forbidden()
   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['application-mcp:'+owner+':'+current.binding.id])
   const previous=await applicationMcpCatalog(db,owner,current,false),value=readApplicationMcpCatalog({...applicationMcpContext(current),version:(previous?.version??0)+1,state:'refreshing',protocolVersion:null,checkedAt:this.identity.now(),tools:previous?.tools??[]})
   await assertCurrent?.(db)
   await db.query('insert into teloa_application_mcp_catalogs values($1,$2,$3) on conflict(owner_id,binding_id) do update set value=excluded.value',[owner,current.binding.id,JSON.stringify(value)]);await assertCurrent?.(db);return value
  })}
  async finishMcpDiscovery(owner:string,expected:ApplicationExecutionIdentity,version:number,result:{tools:ApplicationMcpToolDefinition[];protocolVersion:string}|null,assertCurrent?:(db?:PoolClient)=>Promise<void>):Promise<ApplicationMcpCatalog>{return this.tx(owner,async db=>{
-  const c=await connection(db,owner,expected.connection.id,true),current=executionIdentity(c,await currentIdentity(db,owner,expected.binding.subject,c,true));if(!isDeepStrictEqual(current,expected))throw new WorkError('teloa/version-conflict','MCP 发现期间调用身份已变化。')
+  const c=await connection(db,owner,expected.connection.id,true),current=executionIdentity(c,await currentIdentity(db,owner,expected.binding.subject,c,true));if(!sameApplicationExecutionIdentity(current,expected))throw new WorkError('teloa/version-conflict','MCP 发现期间调用身份已变化。')
   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['application-mcp:'+owner+':'+current.binding.id])
   const previous=await applicationMcpCatalog(db,owner,current,false);if(!previous||previous.version!==version||previous.state!=='refreshing'||!applicationMcpContextMatches(previous,current))throw new WorkError('teloa/version-conflict','MCP 目录已开始另一轮发现。')
   const value=readApplicationMcpCatalog({...previous,state:result?'ready':'error',protocolVersion:result?.protocolVersion??null,checkedAt:this.identity.now(),tools:result?nextApplicationMcpTools(previous.tools,result.tools):previous.tools})

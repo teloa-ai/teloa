@@ -65,6 +65,24 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  assert.equal((await app.list(owner,{})).credentials.length,1);assert.equal(responses.some(value=>value.includes(secret)),false)
  for(const employee of employees){await panel.getByLabel('使用主体',{exact:true}).selectOption(employee.id);await panel.getByLabel('采用账号',{exact:true}).selectOption({label:'团队共享身份 · team-account'});await panel.getByRole('button',{name:'保存身份绑定',exact:true}).click();if(mcp){await panel.getByText('尚未发现当前身份的工具目录。',{exact:true}).waitFor();await panel.getByRole('button',{name:'发现或刷新此身份的工具',exact:true}).click()}await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).waitFor()}
  const view=await app.list(owner,{});assert.equal(view.bindings.length,2);assert.equal(new Set(view.bindings.map(row=>row.credentialId)).size,1)
+ const discoveryBefore=remote?{initialize:remote.counts.initialize,list:remote.counts.list}:undefined
+ for(const name of ['生产日志（更名）','生产日志']){
+  await panel.getByLabel('显示名称',{exact:true}).fill(name);await panel.getByRole('button',{name:'保存名称',exact:true}).click();await panel.getByRole('button',{name:'保存名称',exact:true,disabled:true}).waitFor()
+  assert.equal((await app.list(owner,{})).connections[0]!.name,name)
+  await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).waitFor()
+ }
+ assert.equal((await app.list(owner,{})).connections[0]!.authorizationVersion,view.connections[0]!.authorizationVersion)
+ if(remote)assert.deepEqual({initialize:remote.counts.initialize,list:remote.counts.list},discoveryBefore)
+ const nameEditor=panel.getByRole('group',{name:'连接显示名称',exact:true})
+ await nameEditor.getByLabel('显示名称',{exact:true}).fill('尚未保存的名称')
+ const latest=(await app.list(owner,{})).connections[0]!
+ await app.saveConnection(owner,{requestId:randomUUID(),id:latest.id,expectedVersion:latest.version,libraryEntryId:latest.libraryEntryId,name:'其他页面已改名',environment:latest.environment,baseUrl:latest.baseUrl,network:latest.network,state:latest.state})
+ await panel.getByRole('button',{name:'刷新配置',exact:true}).click();await panel.getByRole('button',{name:'刷新配置',exact:true,disabled:false}).waitFor()
+ assert.equal(await nameEditor.getByLabel('显示名称',{exact:true}).inputValue(),'尚未保存的名称')
+ await nameEditor.getByRole('button',{name:'保存名称',exact:true}).click();await panel.getByRole('alert').waitFor();assert.equal((await app.list(owner,{})).connections[0]!.name,'其他页面已改名')
+ await nameEditor.getByRole('button',{name:'取消编辑',exact:true}).click();assert.equal(await nameEditor.getByLabel('显示名称',{exact:true}).inputValue(),'其他页面已改名')
+ await nameEditor.getByLabel('显示名称',{exact:true}).fill('生产日志');await nameEditor.getByRole('button',{name:'保存名称',exact:true}).click();await nameEditor.getByRole('button',{name:'保存名称',exact:true,disabled:true}).waitFor()
+ await nameEditor.scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-connection-name-mcp.png':'/tmp/teloa-connection-name-http.png'})
  assert.equal((await grants.get(owner,{roleId:employees[0]!.id})).grant,null);assert.equal((await grants.get(owner,{roleId:employees[1]!.id})).grant,null)
  await panel.getByLabel('使用主体',{exact:true}).selectOption(employees[0]!.id);await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).check();await panel.getByLabel('执行确认',{exact:true}).selectOption('never');await panel.getByLabel(/参数允许值/).fill(mcp?'{"tenant":["security"]}':'{"query":["index=security"]}');await panel.getByRole('button',{name:'保存操作授权',exact:true}).click()
  await panel.getByRole('button',{name:'核对原请求',exact:true}).click();await panel.getByRole('button',{name:'将此连接设为后续工作的默认目标'}).waitFor()
@@ -129,6 +147,9 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
   await page.reload();await page.getByRole('button',{name:'配置连接与调用身份'}).click();await panel.getByLabel('应用连接',{exact:true}).selectOption({label:'生产日志 · 生产'});await panel.getByRole('button',{name:'关联旧技能 HTTP 调用',exact:true}).click();await migration.getByLabel('旧技能名称',{exact:true}).fill(legacy.skill);await migration.getByRole('button',{name:'读取旧技能声明与关联',exact:true}).click();await migration.getByText('当前关联：',{exact:false}).waitFor();assert.equal(legacyReads,1)
  }
  for(const width of [320,390,1100]){await page.setViewportSize({width,height:1000});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'布局不横向溢出：'+width)}
+ const beforeDisable=(await app.list(owner,{})).connections[0]!
+ await panel.getByRole('button',{name:'停用连接（后续调用立即停止）',exact:true}).click();await panel.getByRole('button',{name:'重新启用连接',exact:true}).waitFor();assert.equal((await app.list(owner,{})).connections[0]!.state,'disabled')
+ await panel.getByRole('button',{name:'重新启用连接',exact:true}).click();await panel.getByRole('button',{name:'停用连接（后续调用立即停止）',exact:true}).waitFor();assert.equal((await app.list(owner,{})).connections[0]!.authorizationVersion,beforeDisable.authorizationVersion!+2)
  assert.ok(!await page.evaluate((secret:string)=>JSON.stringify(localStorage).includes(secret)||JSON.stringify(sessionStorage).includes(secret)||document.body.innerText.includes(secret),secret));assert.deepEqual(errors,[])
  await page.setViewportSize({width:390,height:1000});await panel.getByRole('group',{name:mcp?'身份绑定与操作授权':'旧技能 HTTP 迁移',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-skill-http-mcp-regression.png':'/tmp/teloa-skill-http-migration-acceptance.png'})
  if(!mcp){

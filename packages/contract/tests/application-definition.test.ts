@@ -1,8 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readApplicationDefinition,assertApplicationResource,type ApplicationDefinition} from '../src/application-definition.ts'
+import {randomUUID} from 'node:crypto'
+import {readApplicationConnection,applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '../src/application-access.ts'
 
 const definition=():ApplicationDefinition=>({format:'teloa.application/v1',identity:{namespace:'example.apps',name:'search'},version:'1.0.0',title:'日志搜索',description:'读取已有日志',authentication:{kind:'api-key',in:'header',name:'Authorization',scheme:'Bearer'},capabilities:{kind:'http',restrictedHttp:false,operations:[{id:'search',title:'搜索日志',description:'限定数据集内的搜索',effect:'read',method:'POST',path:'/datasets/{dataset}/search',parameters:[{name:'dataset',title:'数据集',in:'path',target:'dataset',type:'string',required:true},{name:'query',title:'搜索条件',in:'json',target:'query',type:'string',required:true}]}]},companionSkills:[]})
+
+test('连接旧格式固定在其当时版本，显示改名与执行授权代次分开且拒绝非法代次',()=>{
+ const legacy={id:randomUUID(),version:5,libraryEntryId:randomUUID(),name:'原名称',environment:'验收',baseUrl:'https://example.com',network:'public',state:'active',definition:definition()}
+ const original=readApplicationConnection(legacy);assert.deepEqual(original,legacy);assert.equal(applicationConnectionAuthorizationVersion(original),5)
+ const renamed=readApplicationConnection({...legacy,version:6,authorizationVersion:5,name:'新名称'})
+ assert.deepEqual(applicationConnectionExecutionIdentity(renamed),applicationConnectionExecutionIdentity(original))
+ assert.notDeepEqual(applicationConnectionExecutionIdentity(readApplicationConnection({...renamed,version:8,authorizationVersion:7})),applicationConnectionExecutionIdentity(original))
+ for(const authorizationVersion of [0,-1,6,1.5,'5',null])assert.throws(()=>readApplicationConnection({...legacy,authorizationVersion}),{code:'teloa/invalid-input'})
+})
 
 test('应用无需 Skill；POST 读取以操作语义声明，不隐式授予任意 HTTP',()=>{
  const value=readApplicationDefinition(definition());assert.deepEqual(value,definition())
