@@ -18,12 +18,14 @@ import {initializeRoleMemorySources} from '../../backend/src/work/role-memory-so
 import {legacyRoleMemoryInputs} from '../../backend/tests/role-memory-input-test-fixture.ts'
 import {localInputRecords,legacyBusinessRecordInputs} from '../../backend/tests/business-record-input-test-fixture.ts'
 import {initializeBusinessRecords} from '../../backend/src/work/business-records.ts'
+import {BusinessChangeSetService,initializeBusinessChangeSets} from '../../backend/src/work/business-change-sets.ts'
+import {legacyBusinessChangeInputs} from '../../backend/tests/business-change-input-test-fixture.ts'
 import {installArtifactInputGuard} from '../src/artifact-input-guard.ts'
 import {registerTaskReferenceReader} from '../src/task-reference-reader.ts'
 import {registerTaskToolGuard} from '../src/task-tool-guard.ts'
 import {registerRoleMemoryTools,roleMemoryProposalToolName} from '../src/role-memory.ts'
 
-for(const kind of ['read','explicit','legacy','legacy-memory','legacy-record'] as const)test('真实PG、TaskRun与ToolRuntime '+kind+'知识来源，SDK发送和无标记冷重放受同一撤回准入约束',{timeout:60000},async t=>{
+for(const kind of ['read','explicit','legacy','legacy-memory','legacy-record','legacy-change'] as const)test('真实PG、TaskRun与ToolRuntime '+kind+'知识来源，SDK发送和无标记冷重放受同一撤回准入约束',{timeout:60000},async t=>{
  const environment=await setupDerivedResourceTest(),ctx=new Context();t.after(async()=>{await ctx.fiber.dispose();await environment.close()})
  const f=await derivedResourceFixture(environment,t,{allowedTools:[roleMemoryProposalToolName]})
  for(const plugin of [LlmRuntime,SystemPrompt,ToolRuntime,SessionStore,SessionProjectionRegistry,AgentRegistry])await ctx.plugin(plugin)
@@ -58,6 +60,13 @@ for(const kind of ['read','explicit','legacy','legacy-memory','legacy-record'] a
   await r.records.get({...r.actor,sessionId:next},{scope:r.scope,type:'ticket',id:record.id})
   await legacyBusinessRecordInputs(f.pool,f.owner,[record.id]);await initializeBusinessRecords(f.pool)
  }
+ if(kind==='legacy-change'){
+  const r=await localInputRecords(f),origin=f.session(false,r.scope);await f.consume(origin,undefined,memory)
+  const changes=new BusinessChangeSetService(f.pool,{id:randomUUID,now:()=>new Date().toISOString()},r.records)
+  const draft=await changes.prepare({...r.actor,sessionId:origin},{requestId:randomUUID(),scope:r.scope,operations:[{operation:'create',type:'ticket',title:'旧资料草稿',summary:'固定资料来源',fields:[{name:'status',value:'待核对'}]}]},{sessionId:origin,messageId:randomUUID(),seq:1,fingerprint:randomUUID()})
+  await changes.get({...r.actor,sessionId:next},{changeSetId:draft.id})
+  await legacyBusinessChangeInputs(f.pool,f.owner,[draft.id]);await initializeBusinessChangeSets(f.pool)
+ }
  const artifact=await f.save()
  if(kind==='legacy'){
   // 保留真实工具读取和保存回执，仅回退到升级前缺少资料来源的冻结快照。
@@ -69,7 +78,7 @@ for(const kind of ['read','explicit','legacy','legacy-memory','legacy-record'] a
   await initializeArtifactProvenance(f.pool)
  }
  // 旧成果场景只向后续会话输入成果，不能借另行绑定的记忆掩盖成果来源缺口。
- if(kind!=='legacy-memory'&&kind!=='legacy-record')await f.consume(next,artifact.artifactId,kind==='legacy'?undefined:memory)
+ if(kind!=='legacy-memory'&&kind!=='legacy-record'&&kind!=='legacy-change')await f.consume(next,artifact.artifactId,kind==='legacy'?undefined:memory)
  let calls=0,block=false,enter!:()=>void,release!:()=>void
  const entered=new Promise<void>(done=>{enter=done}),gate=new Promise<void>(done=>{release=done});t.after(release)
  ctx.llm.registerAdapter(['resource-fixture'],new class extends LlmAdapter{

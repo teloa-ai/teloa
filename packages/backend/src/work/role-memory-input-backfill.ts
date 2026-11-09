@@ -7,8 +7,8 @@ import {captureRoleMemoryLogSources} from './role-memory-log-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type MemoryInputHistory={active:Set<string>;sources:Map<string,ArtifactProvenance|null>}
-export type MemoryInputOrigin={memory_id:string;source_snapshot:any;candidate_at:Date;role_id:string;role_version:number;proposed_by:any;source_recorded?:boolean;memory_provenance:unknown;input_origin?:unknown;input_provenance?:unknown;previous_origin?:unknown;previous_provenance?:unknown;input_at?:Date;content_at?:Date;input_hash?:string;version_hash?:string}
-export const roleMemoryInputGeneration=2
+export type MemoryInputOrigin={memory_id:string;source_snapshot:any;candidate_at:Date;role_id:string;role_version:number;proposed_by:any;source_recorded?:boolean;memory_provenance:unknown;input_origin?:unknown;input_provenance?:unknown;previous?:Array<{origin:string;provenance:unknown}>;input_at?:Date;content_at?:Date;input_hash?:string;version_hash?:string}
+export const roleMemoryInputGeneration=3
 const empty=():ArtifactProvenance=>({projects:[],parents:[]})
 const unavailable=()=>new WorkError('teloa/source-unavailable','旧员工经验的实际输入依据无法核验，历史仍保留。')
 const hasSources=(value:ArtifactProvenance)=>!!(value.projects.length||value.parents.length||value.resources?.length)
@@ -38,8 +38,9 @@ async function captureHistoricalMemory(db:Db,owner:string,row:MemoryInputOrigin,
  let result=await captureRoleMemorySources(db,owner,source,row.source_snapshot?.scopeIds,row.candidate_at,producer,{title:row.source_snapshot?.title,history})
  if(source.kind==='daily-digest'||source.kind==='habit-digest')result=mergeArtifactInputProvenance(result,(await captureRoleMemoryLogSources(db,owner,source,row.candidate_at,history)).provenance)
  if(row.memory_provenance!=null)result=mergeArtifactInputProvenance(readDerivedSourceProvenance(row.memory_provenance),result)
- if(row.previous_provenance!=null)result=mergeArtifactInputProvenance(readDerivedSourceProvenance(row.previous_provenance),result)
- if(!hasSources(result)&&source.kind!=='self-feedback'&&row.previous_origin!=='captured')throw unavailable()
+ const previous=row.previous??[],captured=previous.some(entry=>entry.origin==='captured')&&previous.at(-1)?.provenance!=null
+ for(const entry of previous)if(entry.provenance!=null)result=mergeArtifactInputProvenance(readDerivedSourceProvenance(entry.provenance),result)
+ if(!hasSources(result)&&source.kind!=='self-feedback'&&!captured)throw unavailable()
  return result
 }
 /** 同时用于旧经验读取和旧会话输入继承；补齐来源，不改写原输入账本。 */
@@ -64,9 +65,9 @@ export async function inheritRoleMemoryInputBackfill(db:Db,owner:string,row:Memo
 }
 export async function migrateRoleMemoryInputBackfills(db:Db){
  await db.query(`declare teloa_memory_input_history no scroll cursor for
-  select m.*,m.id memory_id,s.provenance memory_provenance,prior.origin previous_origin,prior.provenance previous_provenance from teloa_role_memories m
+  select m.*,m.id memory_id,s.provenance memory_provenance,prior.previous from teloa_role_memories m
   left join teloa_role_memory_source_snapshots s on s.owner_id=m.owner_id and s.memory_id=m.id
-  left join teloa_role_memory_input_backfills prior on prior.owner_id=m.owner_id and prior.memory_id=m.id and prior.generation=1
+  left join lateral(select jsonb_agg(jsonb_build_object('origin',b.origin,'provenance',b.provenance) order by b.generation) previous from teloa_role_memory_input_backfills b where b.owner_id=m.owner_id and b.memory_id=m.id and b.generation<${roleMemoryInputGeneration}) prior on true
   where not exists(select 1 from teloa_role_memory_input_backfills b where b.owner_id=m.owner_id and b.memory_id=m.id and b.generation=${roleMemoryInputGeneration})
   order by m.candidate_at,m.id`)
  for(;;){const rows=(await db.query('fetch forward 100 from teloa_memory_input_history')).rows;if(!rows.length)break

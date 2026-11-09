@@ -1,5 +1,6 @@
 import type {PoolClient} from 'pg'
 import {WorkError,type BusinessRecordCollection,type BusinessRecordList} from '@teloa/contract'
+import {recordInputGeneration} from './business-record-input-backfill.ts'
 
 const invalid=()=>new WorkError('teloa/invalid-input','记录分页与当前范围或筛选不一致，请重新读取。')
 export function businessRecordListPosition(input:BusinessRecordList,owner:string,basis:string|null):string{
@@ -28,7 +29,7 @@ export async function businessRecordListRows(db:PoolClient,owner:string,input:Bu
  left join teloa_business_record_heads h on h.owner_id=$1 and h.scope_id=$2 and h.object_type=$3 and h.object_id=k.object_id
  left join lateral(select * from teloa_business_object_snapshots s where s.owner_id=$1 and s.scope_id=$2 and s.object_type=$3 and s.object_id=k.object_id order by object_version desc limit 1) s on true
  left join teloa_business_record_source_snapshots p on p.owner_id=s.owner_id and p.scope_id=s.scope_id and p.object_type=s.object_type and p.object_id=s.object_id and p.object_version=s.object_version
- left join teloa_business_record_input_backfills b on b.owner_id=s.owner_id and b.scope_id=s.scope_id and b.object_type=s.object_type and b.object_id=s.object_id and b.object_version=s.object_version and b.generation=1
+ left join teloa_business_record_input_backfills b on b.owner_id=s.owner_id and b.scope_id=s.scope_id and b.object_type=s.object_type and b.object_id=s.object_id and b.object_version=s.object_version and b.generation=${recordInputGeneration}
  cross join lateral(select case when h.object_id is not null then 'local'
   when exists(select 1 from teloa_business_sync_baseline_objects o join current_baselines b on b."mappingId"=o.mapping_id and b.generation=o.generation
    where o.owner_id=$1 and o.scope_id=$2 and o.object_type=$3 and o.object_id=k.object_id) then 'current'

@@ -112,10 +112,10 @@ export async function saveRoleMemorySources(db:Db,owner:string,memoryId:string,s
  if(!options.legacy)await recordRoleMemoryInputCapture(db,owner,memoryId)
 }
 export async function readRoleMemorySources(db:Db,owner:string,memoryId:string):Promise<ArtifactProvenance>{
- const row=(await db.query(`select m.id memory_id,m.source_recorded,m.source_snapshot,m.role_id,m.role_version,m.proposed_by,m.candidate_at,s.memory_id as recorded_memory_id,s.provenance,s.provenance memory_provenance,b.origin input_origin,b.provenance input_provenance,prior.origin previous_origin,prior.provenance previous_provenance
+ const row=(await db.query(`select m.id memory_id,m.source_recorded,m.source_snapshot,m.role_id,m.role_version,m.proposed_by,m.candidate_at,s.memory_id as recorded_memory_id,s.provenance,s.provenance memory_provenance,b.origin input_origin,b.provenance input_provenance,prior.previous
   from teloa_role_memories m left join teloa_role_memory_source_snapshots s on s.owner_id=m.owner_id and s.memory_id=m.id
   left join teloa_role_memory_input_backfills b on b.owner_id=m.owner_id and b.memory_id=m.id and b.generation=${roleMemoryInputGeneration}
-  left join teloa_role_memory_input_backfills prior on prior.owner_id=m.owner_id and prior.memory_id=m.id and prior.generation=1 where m.owner_id=$1 and m.id=$2`,[owner,memoryId])).rows[0]
+  left join lateral(select jsonb_agg(jsonb_build_object('origin',p.origin,'provenance',p.provenance) order by p.generation) previous from teloa_role_memory_input_backfills p where p.owner_id=m.owner_id and p.memory_id=m.id and p.generation<${roleMemoryInputGeneration}) prior on true where m.owner_id=$1 and m.id=$2`,[owner,memoryId])).rows[0]
  if(!row?.source_recorded||!row.recorded_memory_id)throw corrupt()
  if(row.provenance===null)throw new WorkError('teloa/source-unavailable','旧员工经验的固定依据无法核验。')
  if(row.source_snapshot?.producer!==undefined){

@@ -5,6 +5,7 @@ import {assertArtifactAvailable} from './artifact-availability.ts'
 import {uniqueDerivedResources,type DerivedResourceSource} from './derived-resource-sources.ts'
 import {initializeBusinessRecordInputBackfills,recordBusinessRecordInputCapture,businessRecordInputOrigins,recordInputKey,inheritBusinessRecordInputBackfill} from './business-record-input-backfill.ts'
 import type {MemoryInputHistory} from './role-memory-input-backfill.ts'
+import {readBusinessChangeInputs,type ChangeInputExclusion} from './business-change-sources.ts'
 
 export type BusinessRecordSourceActor={ownerId:string;scopeIds:string[];sessionId?:string}
 export type BusinessRecordSourceAdmission={sessionId?:string;reference:BusinessObjectReference|{kind:'business-change';scope:string;id:string};projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}
@@ -58,12 +59,12 @@ export async function saveBusinessRecordSources(db:PoolClient,owner:string,ref:B
 export function mergeBusinessRecordSources(sources:ArtifactProvenance[]):ArtifactProvenance{
  return readDerivedSourceProvenance({projects:[...new Map(sources.flatMap(s=>s.projects).map(s=>[JSON.stringify(s),s])).values()],parents:[...new Map(sources.flatMap(s=>s.parents).map(s=>[s.artifactId+':'+s.version,s])).values()],resources:uniqueDerivedResources(sources.flatMap(s=>s.resources??[]))})
 }
-export async function captureBusinessRecordInputs(db:Pick<PoolClient,'query'>,owner:string,scope:string,sessionId?:string,before?:Date,history?:MemoryInputHistory):Promise<ArtifactProvenance>{
+export async function captureBusinessRecordInputs(db:Pick<PoolClient,'query'>,owner:string,scope:string,sessionId?:string,before?:Date,history?:MemoryInputHistory,excludeChange?:ChangeInputExclusion):Promise<ArtifactProvenance>{
  if(!sessionId)return empty()
  const hasRuns=(await db.query("select to_regclass('teloa_task_runs') as present")).rows[0]?.present
  const run=hasRuns?(await db.query('select task_id,task_version from teloa_task_runs where owner_id=$1 and session_id=$2 and ($3::timestamptz is null or created_at<=$3) order by created_at desc,id desc limit 1',[owner,sessionId,before??null])).rows[0]:undefined
  const source:SavedArtifactSource=run?{kind:'task',id:run.task_id,scope,title:'业务记录来源',version:run.task_version+' · 工作'}:{kind:'session',id:sessionId,scope,title:'业务记录来源',version:'会话'}
- return captureWorkSourceProvenance(db,owner,source,[sessionId],before,history)
+ return captureWorkSourceProvenance(db,owner,source,[sessionId],before,history,excludeChange)
 }
 /** 记录或草稿已进入旧上下文，即使后续没有成果标记，也必须在模型发送前重新准入。 */
 export async function authorizeBusinessRecordInputHistory(pool:Pool,db:PoolClient,owner:string,sessionId:string):Promise<number>{
@@ -80,10 +81,8 @@ export async function authorizeBusinessRecordInputHistory(pool:Pool,db:PoolClien
    if(businessRecordSourcesRestricted(source)){await service.authorizeInput(db,{ownerId:owner,scopeIds:[row.scope_id],sessionId},{...ref(row),snapshotHash:row.snapshot_hash},source,authorized);count++}
   }
  }
- if(tables.has('teloa_business_change_input_sources')){
-  const inputs=(await db.query('select i.change_id,i.provenance,c.scope_id from teloa_business_change_input_sources i join teloa_business_change_sets c on c.owner_id=i.owner_id and c.id=i.change_id where i.owner_id=$1 and i.session_id=$2 limit 4097',[owner,sessionId])).rows
-  if(inputs.length>4096)throw new WorkError('teloa/source-unavailable','会话修改草稿输入超过本次可核验范围。')
-  for(const input of inputs){const source=readDerivedSourceProvenance(input.provenance);if(businessRecordSourcesRestricted(source)){await service.authorize(db,{ownerId:owner,scopeIds:[input.scope_id],sessionId},{kind:'business-change',scope:input.scope_id,id:input.change_id},source);count++}}
+ for(const input of await readBusinessChangeInputs(db,owner,[sessionId],undefined,history))if(businessRecordSourcesRestricted(input.provenance)){
+  await service.authorize(db,{ownerId:owner,scopeIds:[input.scope],sessionId},{kind:'business-change',scope:input.scope,id:input.id},input.provenance);count++
  }
  return count
 }

@@ -9,6 +9,7 @@ import {mergeRoleMemoryKnowledgeSource} from './role-memory-knowledge-sources.ts
 import {initializeArtifactInputBackfills,migrateArtifactInputBackfills,recordArtifactInputCapture,readArtifactInputBackfill,artifactInputGeneration} from './artifact-input-backfill.ts'
 import {inheritRoleMemoryInputBackfill,roleMemoryInputGeneration,type MemoryInputHistory} from './role-memory-input-backfill.ts'
 import {businessRecordInputOrigins,recordInputKey,inheritBusinessRecordInputBackfill} from './business-record-input-backfill.ts'
+import {readBusinessChangeInputs,type ChangeInputExclusion} from './business-change-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type ArtifactSourceReference={artifactId:string;version:number}
@@ -92,10 +93,10 @@ export async function captureArtifactProvenance(db:Db,owner:string,reference:Art
  return captureSourceProvenance(db,owner,reference,source,sessions,before)
 }
 /** 工作写入其他目标前读取相同的来源链，不创建虚构成果或把普通保存当作发布。 */
-export async function captureWorkSourceProvenance(db:Db,owner:string,source:SavedArtifactSource,sessions:readonly string[],before?:Date,history?:MemoryInputHistory):Promise<ArtifactProvenance>{
- return captureSourceProvenance(db,owner,null,source,sessions,before,history)
+export async function captureWorkSourceProvenance(db:Db,owner:string,source:SavedArtifactSource,sessions:readonly string[],before?:Date,history?:MemoryInputHistory,excludeChange?:ChangeInputExclusion):Promise<ArtifactProvenance>{
+ return captureSourceProvenance(db,owner,null,source,sessions,before,history,excludeChange)
 }
-async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSourceReference|null,source:SavedArtifactSource,sessions:readonly string[],before?:Date,history:MemoryInputHistory={active:new Set(),sources:new Map()}):Promise<ArtifactProvenance>{
+async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSourceReference|null,source:SavedArtifactSource,sessions:readonly string[],before?:Date,history:MemoryInputHistory={active:new Set(),sources:new Map()},excludeChange?:ChangeInputExclusion):Promise<ArtifactProvenance>{
  const present=await tables(db),sessionIds=new Set(sessions),projects=new Map<string,ArtifactProjectSource>(),parents=new Map<string,ArtifactSourceReference>(),resources:DerivedResourceSource[]=[]
  const parent=(ref:ArtifactSourceReference)=>{if(reference&&ref.artifactId===reference.artifactId&&ref.version>=reference.version)return;parents.set(key(ref),ref)}
  if(source.kind==='session')sessionIds.add(source.id)
@@ -133,19 +134,19 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
  }
  if(present.has('teloa_artifact_input_versions'))for(const ref of await artifactSessionInputs(db,owner,[...sessionIds],before))parent(ref)
  // 记录被用于后续摘要或成果时，继承读取当时固定的来源，不随记录后来修改漂移。
- for(const table of ['teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_role_memory_input_sources'])if(present.has(table)&&sessionIds.size){
+ for(const table of ['teloa_business_record_input_sources','teloa_role_memory_input_sources'])if(present.has(table)&&sessionIds.size){
   const memory=table==='teloa_role_memory_input_sources',record=table==='teloa_business_record_input_sources'
   // 旧输入账本保持不可变。仅按原候选已有的知识版本补充元数据，不查询正文或采用最新知识头。
   const recorded=present.has('teloa_role_memory_knowledge_sources'),versions=present.has('teloa_knowledge_versions'),snapshots=present.has('teloa_role_memory_source_snapshots'),backfills=present.has('teloa_role_memory_input_backfills')
   const retained=versions?`case when v.knowledge_id is not null then jsonb_build_object('kind','knowledge','id',v.knowledge_id,'version',v.number,'sourceId','knowledge_'||v.knowledge_id,'sourceVersion',v.content_hash,'title',m.source_snapshot->>'title','scopeIds',m.source_snapshot->'scopeIds') end`:'null::jsonb'
   const inputs=(await db.query(memory?`select i.provenance,i.created_at input_at,i.content_hash input_hash,mv.content_hash version_hash,mv.created_at content_at,m.id memory_id,m.source_recorded,m.proposed_by,m.role_id,m.role_version,m.candidate_at,m.source_snapshot,${snapshots?'ms.provenance':'null::jsonb'} memory_provenance,
-   ${backfills?'b.origin':'null::text'} input_origin,${backfills?'b.provenance':'null::jsonb'} input_provenance,${backfills?'prior.origin':'null::text'} previous_origin,${backfills?'prior.provenance':'null::jsonb'} previous_provenance,
+   ${backfills?'b.origin':'null::text'} input_origin,${backfills?'b.provenance':'null::jsonb'} input_provenance,${backfills?'prior.previous':'null::jsonb'} previous,
    ${recorded?`case when s.memory_id is not null then s.resource else ${retained} end`:retained} resource from teloa_role_memory_input_sources i
    join teloa_role_memories m on m.owner_id=i.owner_id and m.id=i.memory_id
    join teloa_role_memory_versions mv on mv.owner_id=i.owner_id and mv.memory_id=i.memory_id and mv.number=i.memory_version
    ${snapshots?'left join teloa_role_memory_source_snapshots ms on ms.owner_id=m.owner_id and ms.memory_id=m.id':''}
    ${backfills?`left join teloa_role_memory_input_backfills b on b.owner_id=m.owner_id and b.memory_id=m.id and b.generation=${roleMemoryInputGeneration}
-    left join teloa_role_memory_input_backfills prior on prior.owner_id=m.owner_id and prior.memory_id=m.id and prior.generation=1`:''}
+    left join lateral(select jsonb_agg(jsonb_build_object('origin',p.origin,'provenance',p.provenance) order by p.generation) previous from teloa_role_memory_input_backfills p where p.owner_id=m.owner_id and p.memory_id=m.id and p.generation<${roleMemoryInputGeneration}) prior on true`:''}
    ${recorded?'left join teloa_role_memory_knowledge_sources s on s.owner_id=m.owner_id and s.memory_id=m.id':''}
    ${versions?`left join teloa_knowledge_versions v on v.owner_id=m.owner_id and v.knowledge_id=case when m.source_snapshot->'source'->>'kind'='knowledge' then (m.source_snapshot->'source'->>'id')::uuid end and v.number=(m.source_snapshot->'source'->>'version')::integer and v.created_at<=m.candidate_at`:''}
    where i.owner_id=$1 and i.session_id=any($2::text[]) and ($3::timestamptz is null or i.created_at<=$3) limit 4097`:'select '+(record?'scope_id,object_type,object_id,object_version,created_at,':'')+'provenance from '+table+' where owner_id=$1 and session_id=any($2::text[]) and ($3::timestamptz is null or created_at<=$3) limit 4097',[owner,[...sessionIds],before??null])).rows
@@ -161,6 +162,15 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
    group.sources=[...new Map([...group.sources,...source.sources].map(item=>[JSON.stringify(item),item])).values()]
    group.resources=[...new Map([...group.resources,...source.resources].map(item=>[JSON.stringify(item),item])).values()]
   }}
+ }
+ for(const input of await readBusinessChangeInputs(db,owner,[...sessionIds],before,history,excludeChange)){
+  resources.push(...input.provenance.resources??[]);for(const ref of input.provenance.parents)parent(ref)
+  for(const source of input.provenance.projects){
+   const group=include(source.projectId,source.sessionId,source.generation)
+   group.manifestIds=[...new Set([...group.manifestIds,...source.manifestIds])]
+   group.sources=[...new Map([...group.sources,...source.sources].map(item=>[JSON.stringify(item),item])).values()]
+   group.resources=[...new Map([...group.resources,...source.resources].map(item=>[JSON.stringify(item),item])).values()]
+  }
  }
  if(reference){
  if(reference.version>1)parent({artifactId:reference.artifactId,version:reference.version-1})

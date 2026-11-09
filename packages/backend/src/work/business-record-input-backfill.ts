@@ -7,7 +7,8 @@ import type {MemoryInputHistory} from './role-memory-input-backfill.ts'
 
 type Db=Pick<PoolClient,'query'>
 type Ref=Pick<BusinessObjectReference,'scope'|'type'|'id'|'version'>
-export type RecordInputOrigin={scope_id:string;object_type:string;object_id:string;object_version:number;snapshot_hash:string;first_seen_at:Date;source_restricted:boolean;provenance:unknown;local:boolean;input_origin?:unknown;input_provenance?:unknown;input_hash?:unknown}
+export type RecordInputOrigin={scope_id:string;object_type:string;object_id:string;object_version:number;snapshot_hash:string;first_seen_at:Date;source_restricted:boolean;provenance:unknown;local:boolean;input_origin?:unknown;input_provenance?:unknown;input_hash?:unknown;previous?:Array<{origin:string;provenance:unknown;snapshotHash:string}>}
+export const recordInputGeneration=2
 const empty=():ArtifactProvenance=>({projects:[],parents:[]})
 const restricted=(source:ArtifactProvenance)=>!!(source.projects.length||source.parents.length||source.resources?.length)
 const unavailable=()=>new WorkError('teloa/source-unavailable','旧业务记录的实际输入依据无法核验，历史仍保留。')
@@ -26,19 +27,20 @@ export async function initializeBusinessRecordInputBackfills(pool:Pool){await po
  create trigger teloa_business_record_input_backfills_immutable before update or delete on teloa_business_record_input_backfills for each row execute function teloa_reject_record_source_mutation();
 `)}
 export async function recordBusinessRecordInputCapture(db:Db,owner:string,ref:BusinessObjectReference){
- await db.query("insert into teloa_business_record_input_backfills values($1,$2,$3,$4,$5,1,'captured',$6,$7)",[owner,ref.scope,ref.type,ref.id,ref.version,ref.snapshotHash,JSON.stringify(empty())])
+ await db.query("insert into teloa_business_record_input_backfills values($1,$2,$3,$4,$5,$6,'captured',$7,$8)",[owner,ref.scope,ref.type,ref.id,ref.version,recordInputGeneration,ref.snapshotHash,JSON.stringify(empty())])
 }
 /** 一次取一组固定版本的来源元数据；初始化前的旧库允许尚无追加表。 */
 export async function businessRecordInputOrigins(db:Db,owner:string,refs:Ref[]):Promise<Map<string,RecordInputOrigin>>{
  if(!refs.length)return new Map()
  const tables=(await db.query("select to_regclass('teloa_business_record_input_backfills') is not null backfills,to_regclass('teloa_business_record_heads') is not null heads")).rows[0]
  const rows=(await db.query(`select s.scope_id,s.object_type,s.object_id,s.object_version,s.snapshot_hash,s.first_seen_at,s.source_restricted,p.provenance,
-  ${tables.heads?'h.object_id is not null':'false'} local,${tables.backfills?'b.origin':'null::text'} input_origin,${tables.backfills?'b.provenance':'null::jsonb'} input_provenance,${tables.backfills?'b.snapshot_hash':'null::text'} input_hash
+  ${tables.heads?'h.object_id is not null':'false'} local,${tables.backfills?'b.origin':'null::text'} input_origin,${tables.backfills?'b.provenance':'null::jsonb'} input_provenance,${tables.backfills?'b.snapshot_hash':'null::text'} input_hash,${tables.backfills?'prior.previous':'null::jsonb'} previous
   from jsonb_to_recordset($2::jsonb) as wanted(scope text,type text,id text,version integer)
   join teloa_business_object_snapshots s on s.owner_id=$1 and s.scope_id=wanted.scope and s.object_type=wanted.type and s.object_id=wanted.id and s.object_version=wanted.version
   left join teloa_business_record_source_snapshots p using(owner_id,scope_id,object_type,object_id,object_version)
   ${tables.heads?'left join teloa_business_record_heads h using(owner_id,scope_id,object_type,object_id)':''}
-  ${tables.backfills?'left join teloa_business_record_input_backfills b on b.owner_id=s.owner_id and b.scope_id=s.scope_id and b.object_type=s.object_type and b.object_id=s.object_id and b.object_version=s.object_version and b.generation=1':''}`,[owner,JSON.stringify(refs)])).rows as RecordInputOrigin[]
+  ${tables.backfills?`left join teloa_business_record_input_backfills b on b.owner_id=s.owner_id and b.scope_id=s.scope_id and b.object_type=s.object_type and b.object_id=s.object_id and b.object_version=s.object_version and b.generation=${recordInputGeneration}
+   left join lateral(select jsonb_agg(jsonb_build_object('origin',p.origin,'provenance',p.provenance,'snapshotHash',p.snapshot_hash) order by p.generation) previous from teloa_business_record_input_backfills p where p.owner_id=s.owner_id and p.scope_id=s.scope_id and p.object_type=s.object_type and p.object_id=s.object_id and p.object_version=s.object_version and p.generation<${recordInputGeneration}) prior on true`:''}`,[owner,JSON.stringify(refs)])).rows as RecordInputOrigin[]
  return new Map(rows.map(row=>[recordInputKey(reference(row)),row]))
 }
 /** 列表复用同一批查询的追加记录，不逐条重新扫描原工作。 */
@@ -56,6 +58,14 @@ export function readBusinessRecordInputBackfill(row:RecordInputOrigin):ArtifactP
  return result
 }
 async function captureHistoricalRecord(db:Db,owner:string,row:RecordInputOrigin,history:MemoryInputHistory):Promise<ArtifactProvenance>{
+ const previous=row.previous??[]
+ let retained=row.provenance==null?empty():readDerivedSourceProvenance(row.provenance)
+ for(const entry of previous){if(entry.snapshotHash!==row.snapshot_hash)throw unavailable();if(entry.provenance!=null)retained=mergeArtifactInputProvenance(retained,readDerivedSourceProvenance(entry.provenance))}
+ // 之前明确捕获且没有旧草稿输入的工作，保留其已记录的零输入；缺少生成身份时不猜测所属会话。
+ if(previous.some(entry=>entry.origin==='captured')&&previous.at(-1)?.provenance!=null){
+  const changes=(await db.query("select to_regclass('teloa_business_change_input_sources') is not null present")).rows[0]?.present
+  if(!changes||!(await db.query('select 1 from teloa_business_change_input_sources where owner_id=$1 and created_at<=$2 limit 1',[owner,row.first_seen_at])).rowCount){if(row.source_restricted&&!restricted(retained))throw unavailable();return retained}
+ }
  const present=(await db.query("select to_regclass('teloa_business_record_receipts') is not null and to_regclass('teloa_business_record_batches') is not null present")).rows[0]?.present
  if(!present||!(row.first_seen_at instanceof Date)||!Number.isFinite(row.first_seen_at.getTime()))throw unavailable()
  const rows=(await db.query(`select r.result_reference,r.previous_reference,r.operation,r.created_at receipt_at,b.source,b.created_at batch_at from teloa_business_record_receipts r
@@ -65,7 +75,7 @@ async function captureHistoricalRecord(db:Db,owner:string,row:RecordInputOrigin,
  const origin=rows[0],ref=businessObjectReference(origin.result_reference),source=origin.source
  if(recordInputKey(ref)!==recordInputKey(reference(row))||ref.snapshotHash!==row.snapshot_hash||!(origin.receipt_at instanceof Date)||origin.receipt_at.getTime()!==row.first_seen_at.getTime()||!(origin.batch_at instanceof Date)||origin.batch_at<origin.receipt_at)throw unavailable()
  if(!source||Object.keys(source).length!==3||typeof source.sessionId!=='string'||!source.sessionId.trim()||typeof source.messageId!=='string'||!source.messageId.trim()||!Number.isSafeInteger(source.seq)||source.seq<1)throw unavailable()
- let result=row.provenance==null?empty():readDerivedSourceProvenance(row.provenance)
+ let result=retained
  if(row.object_version>1){
   const prior=businessObjectReference(origin.previous_reference)
   if(!['edit','archive'].includes(origin.operation)||prior.scope!==ref.scope||prior.type!==ref.type||prior.id!==ref.id||prior.version!==ref.version-1)throw unavailable()
@@ -94,13 +104,14 @@ export async function inheritBusinessRecordInputBackfill(db:Db,owner:string,row:
 export async function migrateBusinessRecordInputBackfills(pool:Pool){
  const db=await pool.connect()
  try{
-  await db.query('begin');await db.query("select pg_advisory_xact_lock(hashtextextended('teloa/business-record-input-backfills/v1',0))")
+  await db.query('begin');await db.query("select pg_advisory_xact_lock(hashtextextended('teloa/business-record-input-backfills/v2',0))")
   await db.query(`declare teloa_record_input_history no scroll cursor for
-   select s.owner_id,s.scope_id,s.object_type,s.object_id,s.object_version,s.snapshot_hash,s.first_seen_at,s.source_restricted,p.provenance,h.object_id is not null local from teloa_business_object_snapshots s
+   select s.owner_id,s.scope_id,s.object_type,s.object_id,s.object_version,s.snapshot_hash,s.first_seen_at,s.source_restricted,p.provenance,h.object_id is not null local,prior.previous from teloa_business_object_snapshots s
    left join teloa_business_record_source_snapshots p using(owner_id,scope_id,object_type,object_id,object_version)
    left join teloa_business_record_heads h using(owner_id,scope_id,object_type,object_id)
+   left join lateral(select jsonb_agg(jsonb_build_object('origin',b.origin,'provenance',b.provenance,'snapshotHash',b.snapshot_hash) order by b.generation) previous from teloa_business_record_input_backfills b where b.owner_id=s.owner_id and b.scope_id=s.scope_id and b.object_type=s.object_type and b.object_id=s.object_id and b.object_version=s.object_version and b.generation<${recordInputGeneration}) prior on true
    where (s.source_restricted or h.object_id is not null)
-    and not exists(select 1 from teloa_business_record_input_backfills b where b.owner_id=s.owner_id and b.scope_id=s.scope_id and b.object_type=s.object_type and b.object_id=s.object_id and b.object_version=s.object_version and b.generation=1)
+    and not exists(select 1 from teloa_business_record_input_backfills b where b.owner_id=s.owner_id and b.scope_id=s.scope_id and b.object_type=s.object_type and b.object_id=s.object_id and b.object_version=s.object_version and b.generation=${recordInputGeneration})
    order by s.owner_id,s.scope_id,s.object_type,s.object_id,s.object_version for key share of s`)
   const scopes=new Set<string>()
   for(;;){const rows=(await db.query('fetch forward 100 from teloa_record_input_history')).rows;if(!rows.length)break
@@ -109,7 +120,8 @@ export async function migrateBusinessRecordInputBackfills(pool:Pool){
     let provenance:ArtifactProvenance|null=null
     try{provenance=await inheritBusinessRecordInputBackfill(db,row.owner_id,row,empty())}catch(error){if(!(error instanceof WorkError&&['teloa/source-unavailable','teloa/storage-corrupt','teloa/invalid-input'].includes(error.code)))throw error}
     if(!row.source_restricted&&(provenance===null||restricted(provenance)))await db.query('update teloa_business_object_snapshots set source_restricted=true where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5',[row.owner_id,ref.scope,ref.type,ref.id,ref.version])
-    await db.query("insert into teloa_business_record_input_backfills values($1,$2,$3,$4,$5,1,'historical',$6,$7) on conflict do nothing",[row.owner_id,ref.scope,ref.type,ref.id,ref.version,row.snapshot_hash,provenance===null?null:JSON.stringify(provenance)])
+    const origin=provenance&&!restricted(provenance)&&row.previous?.some((entry:any)=>entry.origin==='captured')?'captured':'historical'
+    await db.query('insert into teloa_business_record_input_backfills values($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict do nothing',[row.owner_id,ref.scope,ref.type,ref.id,ref.version,recordInputGeneration,origin,row.snapshot_hash,provenance===null?null:JSON.stringify(provenance)])
     scopes.add(JSON.stringify([row.owner_id,ref.scope]))
    }
   }

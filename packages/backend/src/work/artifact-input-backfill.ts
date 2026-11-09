@@ -7,7 +7,7 @@ type Db=Pick<PoolClient,'query'>
 const empty=():ArtifactProvenance=>({projects:[],parents:[]})
 const unavailable=()=>new WorkError('teloa/source-unavailable','旧成果的资料输入依据无法核验，不能用于新的工作；原件与历史仍可查看。')
 const hasSources=(source:ArtifactProvenance)=>!!(source.projects.length||source.parents.length||source.resources?.length)
-export const artifactInputGeneration=3
+export const artifactInputGeneration=4
 export function mergeArtifactInputProvenance(base:ArtifactProvenance,extra:ArtifactProvenance):ArtifactProvenance{
  return readDerivedSourceProvenance({projects:[...new Map([...base.projects,...extra.projects].map(item=>[JSON.stringify(item),item])).values()],parents:[...new Map([...base.parents,...extra.parents].map(item=>[item.artifactId+':'+item.version,item])).values()],resources:uniqueDerivedResources([...base.resources??[],...extra.resources??[]])})
 }
@@ -44,7 +44,7 @@ async function captureHistoricalInputs(db:Db,owner:string,ref:ArtifactSourceRefe
 export async function migrateArtifactInputBackfills(pool:Pool){
  const db=await pool.connect()
  try{
-  await db.query('begin');await db.query("select pg_advisory_xact_lock(hashtextextended('teloa/artifact-input-backfills/v3',0))")
+  await db.query('begin');await db.query("select pg_advisory_xact_lock(hashtextextended('teloa/artifact-input-backfills/v4',0))")
   await db.query(`declare teloa_artifact_inputs_history no scroll cursor for
    select v.owner_id,v.artifact_id,v.number,v.source,v.created_at,s.provenance,prior.previous
    from teloa_artifact_versions v join teloa_artifact_source_snapshots s using(owner_id,artifact_id,number)
