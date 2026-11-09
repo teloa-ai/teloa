@@ -1,3 +1,4 @@
+import {ValueChange} from './ValueChange.js'
 import {AutomationRestoration} from './PlanRestorationPanel.js'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import type {TeamConfigurationComparison,TeamConfigurationRestorePreview,TeamConfigurationRestoreReceipt} from '@teloa/contract'
@@ -14,7 +15,7 @@ import css from './TeamConfigurationHistory.module.css'
 
 export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfigurationRestoreApi;comparison:TeamConfigurationComparison;changed:()=>void}){
  const {t,locale}=useI18n(),origin=useMemo(()=>({}),[api,comparison.comparisonHash]),active=useRef<object>();active.current=origin
- const [value,setValue]=useState<{origin:object;preview?:TeamConfigurationRestorePreview|undefined;receipt?:TeamConfigurationRestoreReceipt|undefined;busy:boolean;error?:string|undefined;confirmed:boolean}>({origin,busy:false,confirmed:false}),inFlight=useRef(false)
+ const [value,setValue]=useState<{origin:object;preview?:TeamConfigurationRestorePreview|undefined;receipt?:TeamConfigurationRestoreReceipt|undefined;busy:boolean;error?:string|undefined;confirmed:boolean;discarded?:boolean}>({origin,busy:false,confirmed:false}),inFlight=useRef(false)
  const state:typeof value=value.origin===origin?value:{origin,busy:false,confirmed:false},pending=api.pending(),recoveryError=api.recoveryMessage(),scope=comparison.scope,version=comparison.target.version
  useEffect(()=>{active.current=origin;inFlight.current=false;return()=>{active.current=undefined}},[origin])
  const patch=(next:Partial<typeof value>)=>{if(active.current===origin)setValue(old=>({...old?.origin===origin?old:{origin,busy:false,confirmed:false},...next}))}
@@ -24,7 +25,7 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
   catch(error){patch({error:localizeWorkError(locale,error)})}finally{if(active.current===origin){inFlight.current=false;patch({busy:false})}}
  }
  const apply=async(recover=false)=>{
-  if(inFlight.current||!recover&&(!state.preview||!state.confirmed))return;inFlight.current=true;patch({busy:true,error:undefined})
+  if(inFlight.current||!recover&&(!state.preview||!state.confirmed))return;inFlight.current=true;patch({busy:true,error:undefined,discarded:false})
   try{const receipt=recover?await api.recover(scope,version):await api.confirm(state.preview!);if(active.current===origin){patch({receipt,preview:undefined,confirmed:false});changed()}}
   catch(error){patch({error:localizeWorkError(locale,error),confirmed:false})}finally{if(active.current===origin){inFlight.current=false;patch({busy:false})}}
  }
@@ -34,12 +35,14 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
   <h4>{t('teamConfiguration.restore.title')}</h4>
   {state.error&&<p role="alert">{state.error}</p>}
   {recoveryError&&<p role="alert">{t('teamConfiguration.restore.localError')}</p>}
+  {state.discarded&&<p role="status">{t('recovery.discarded')}</p>}
+  {recoveryError&&<p>{t('recovery.nextStep')}</p>}
   {state.receipt&&<p role="status">{t('teamConfiguration.restore.applied',{version:state.receipt.result.version})}</p>}
   {state.receipt&&comparison.differences.some(d=>d.layer==='application-connections')&&<p>{t('teamConfiguration.restore.applicationBoundary')}</p>}
   {(pending||recoveryError)?<>
    <p>{pending?t('teamConfiguration.restore.pending',{scope:pending.scope,version:pending.version}):t('teamConfiguration.restore.discardNote')}</p>
    {mine&&<button type="button" disabled={state.busy} onClick={()=>void apply(true)}>{t('teamConfiguration.restore.recover')}</button>}
-   <details><summary>{t('teamConfiguration.restore.discard')}</summary><p>{t('teamConfiguration.restore.discardNote')}</p><button type="button" disabled={state.busy} onClick={()=>{try{api.discard();setValue({origin,busy:false,confirmed:false})}catch(error){patch({error:localizeWorkError(locale,error)})}}}>{t('teamConfiguration.restore.discardConfirm')}</button></details>
+   <details><summary>{t('teamConfiguration.restore.discard')}</summary><p>{t('teamConfiguration.restore.discardNote')}</p><button type="button" disabled={state.busy} onClick={()=>{try{api.discard();setValue({origin,busy:false,confirmed:false,discarded:true})}catch(error){patch({error:localizeWorkError(locale,error)})}}}>{t('recovery.discard')}</button></details>
   </>:<>
    <button type="button" disabled={state.busy||!comparison.differences.length} onClick={()=>void prepare()}>{t('teamConfiguration.restore.prepare')}</button>
    {state.preview&&<>
@@ -89,7 +92,7 @@ function ApplicationRestoration({value,comparison}:{value:NonNullable<TeamConfig
  return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.applications')}>
   <h5>{t('teamConfiguration.restore.applications')}</h5><p>{t('teamConfiguration.restore.applicationBoundary')}</p>
   {(value.defaults.some(d=>!d.ready)||value.selections?.some(s=>!s.ready))&&<p role="status">{t('teamConfiguration.restore.applicationPending')}</p>}
-  <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.applicationChanges',{count:rows.length})}</summary>{open&&<><ul className={css.changes}>{rows.slice(0,limit).map(row=><li key={row.key}><strong>{row.title}</strong><p>{row.before} → {row.after}</p>{!row.ready&&<p>{t('teamConfiguration.restore.applicationPending')}</p>}</li>)}</ul>{limit<rows.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}</details>
+  <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.applicationChanges',{count:rows.length})}</summary>{open&&<><ul className={css.changes}>{rows.slice(0,limit).map(row=><li key={row.key}><strong>{row.title}</strong><p><ValueChange before={row.before} after={row.after}/></p>{!row.ready&&<p>{t('teamConfiguration.restore.applicationPending')}</p>}</li>)}</ul>{limit<rows.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}</details>
  </section>
 }
 
@@ -132,7 +135,7 @@ function SkillRestoration({value}:{value:NonNullable<TeamConfigurationRestorePre
   {changes.some(change=>change.target.availability==='disabled')&&<p>{t('teamConfiguration.restore.skillsDisabled')}</p>}
   <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.skillChanges')}</summary>
    {open&&<>
-    <ul className={css.changes}>{changes.slice(0,limit).map(change=><li key={change.loadId+':'+change.itemInstanceId}><strong>{change.title}</strong><p>{change.current.resourceVersion} → {change.target.resourceVersion}</p>{change.target.availability==='disabled'&&<p>{t('teamConfiguration.restore.skillDisabled')}</p>}</li>)}</ul>
+    <ul className={css.changes}>{changes.slice(0,limit).map(change=><li key={change.loadId+':'+change.itemInstanceId}><strong>{change.title}</strong><p><ValueChange before={change.current.resourceVersion} after={change.target.resourceVersion}/></p>{change.target.availability==='disabled'&&<p>{t('teamConfiguration.restore.skillDisabled')}</p>}</li>)}</ul>
     {limit<changes.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}
    </>}
   </details>
@@ -144,6 +147,6 @@ function PackageKnowledgeRestoration({value}:{value:NonNullable<TeamConfiguratio
  return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.packageKnowledge')}>
   <h5>{t('teamConfiguration.restore.packageKnowledge')}</h5><p>{t('teamConfiguration.restore.packageKnowledgeBoundary',{count:changes.length})}</p>
   {changes.some(c=>!c.available)&&<p role="status">{t('teamConfiguration.restore.knowledgeUnavailable')}</p>}
-  <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.knowledgeChanges')}</summary>{open&&<><ul className={css.changes}>{changes.slice(0,limit).map(c=><li key={c.loadId+':'+c.itemInstanceId}><strong>{c.title}</strong><p>{c.currentPublishedVersion} → {c.targetPublishedVersion}</p>{!c.available&&<p>{t('teamConfiguration.restore.knowledgeUnavailable')}</p>}</li>)}</ul>{limit<changes.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}</details>
+  <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.knowledgeChanges')}</summary>{open&&<><ul className={css.changes}>{changes.slice(0,limit).map(c=><li key={c.loadId+':'+c.itemInstanceId}><strong>{c.title}</strong><p><ValueChange before={c.currentPublishedVersion} after={c.targetPublishedVersion}/></p>{!c.available&&<p>{t('teamConfiguration.restore.knowledgeUnavailable')}</p>}</li>)}</ul>{limit<changes.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}</details>
  </section>
 }

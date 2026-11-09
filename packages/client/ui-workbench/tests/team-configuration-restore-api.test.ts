@@ -74,3 +74,20 @@ test('跨布局资料恢复保留撤回状态和实际版本，响应丢失后�
  lose=true;await assert.rejects(api.confirm(f.preview),/lost response/);result=f.receipt(f.request);assert.deepEqual(await api.recover('SOC',1),result);assert.equal(storage.read(),null)
  result=structuredClone(f.receipt(f.request));(result as ReturnType<typeof f.receipt>).packageLayout!.plan.knowledgeVersions!.after[0]!.resourceId=restoreId(999);await assert.rejects(api.confirm(f.preview),{code:'teloa/invalid-host-response'});assert.ok(storage.read())
 })
+
+test('团队恢复静默写入和清除失败保留原请求，不误报已清除也不重新保存配置',async()=>{
+ const f=restoreFixture(),storage=journal();let writable=false,clearable=false,calls=0
+ const api=createTeamConfigurationRestoreApi(async()=>{calls++;return f.receipt(f.request)},f.ownerId,{...storage,write:value=>{if(writable)storage.write(value)},clear:()=>{if(clearable)storage.clear()}},()=>f.request.requestId)
+ await assert.rejects(api.confirm(f.preview),{code:'teloa/recovery-write-failed'});assert.equal(calls,0);assert.ok(api.pending())
+ writable=true;await assert.rejects(api.recover(f.request.scope,f.request.version),{code:'teloa/recovery-clear-failed'});assert.equal(calls,1);assert.ok(api.pending());assert.ok(storage.read())
+ assert.throws(()=>api.discard(),{code:'teloa/recovery-clear-failed'});assert.ok(api.pending())
+ clearable=true;api.discard();assert.equal(storage.read(),null);assert.equal(api.pending(),undefined);assert.equal(calls,1)
+})
+test('另一页面改写团队恢复记录后，旧请求不得覆盖或清除它',async()=>{
+ const f=restoreFixture(),storage=journal();let resolve!:(value:unknown)=>void,calls=0
+ const api=createTeamConfigurationRestoreApi(async()=>{calls++;return new Promise(r=>{resolve=r})},f.ownerId,storage,()=>f.request.requestId)
+ const sending=api.confirm(f.preview),replacement=JSON.stringify({schema:'teloa.team-configuration-restore/v1',ownerId:f.ownerId,request:{...f.request,requestId:restoreId(99)}})
+ storage.write(replacement);resolve(f.receipt(f.request));await assert.rejects(sending,{code:'teloa/conflict'});assert.equal(storage.read(),replacement)
+ await assert.rejects(api.recover(f.request.scope,f.request.version),{code:'teloa/conflict'});assert.throws(()=>api.discard(),{code:'teloa/conflict'});assert.equal(storage.read(),replacement);assert.equal(calls,1)
+ storage.clear();api.discard();assert.equal(api.pending(),undefined);assert.equal(calls,1)
+})

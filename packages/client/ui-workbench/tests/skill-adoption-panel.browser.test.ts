@@ -40,7 +40,7 @@ function App(){const [epoch,setEpoch]=useState(0),[selected,setSelected]=useStat
    await page.evaluate(()=>(window as any).fixture.loseOnce=true);await chooseAll(panel);await panel.getByRole('button',{name:'应用这些变更',exact:true}).click();await panel.getByRole('button',{name:'核对原采用请求',exact:true}).waitFor()
    const original=await page.evaluate(()=>(window as any).fixture.commands[0]);await page.evaluate(()=>(window as any).fixture.remount());await panel.getByRole('button',{name:'核对原采用请求',exact:true}).click();await panel.getByText(/采用操作已完成/).waitFor()
    const commands=await page.evaluate(()=>(window as any).fixture.commands);assert.equal(commands.length,2);assert.deepEqual(commands[1],original);assert.equal(await page.evaluate(()=>localStorage.getItem('adoption-journal')),null)
-   await panel.getByRole('button',{name:'最近 20 次采用记录',exact:true}).click();await panel.getByRole('button',{name:'预览恢复此前版本',exact:true}).click();await panel.getByRole('region',{name:'采用变更预览',exact:true}).getByText('2.0.0 → 1.0.0',{exact:true}).first().waitFor()
+   await panel.getByRole('button',{name:'最近 20 次采用记录',exact:true}).click();await panel.getByRole('button',{name:'预览恢复此前版本',exact:true}).click();await panel.getByRole('region',{name:'采用变更预览',exact:true}).getByText('2.0.0 1.0.0',{exact:true}).first().getByRole('img',{name:'改为',exact:true}).waitFor()
    await panel.getByRole('button',{name:'应用这些变更',exact:true}).click();await page.waitForFunction(()=>(window as any).fixture.rows.every((r:any)=>r.current.resourceVersion==='1.0.0'))
    assert.equal(await page.evaluate(()=>(window as any).fixture.commands[2].source.kind),'restore');assert.deepEqual(errors,[])
   }finally{await page.close()}
@@ -49,7 +49,7 @@ function App(){const [epoch,setEpoch]=useState(0),[selected,setSelected]=useStat
   const {page,panel,errors}=await mount();try{
    await page.evaluate(()=>(window as any).fixture.holdPreview=true);await panel.getByRole('button',{name:'选择所有可切换项',exact:true}).click();await panel.getByRole('button',{name:'查看采用差异',exact:true}).click();await page.waitForFunction(()=>typeof (window as any).fixture.release==='function')
    await page.evaluate(()=>(window as any).fixture.switchTarget());await panel.getByRole('button',{name:'选择所有可切换项',exact:true}).waitFor();await page.evaluate(()=>(window as any).fixture.release())
-   await chooseAll(panel);await panel.getByText('1.0.0 → 3.0.0',{exact:true}).first().waitFor();assert.equal(await panel.getByText('1.0.0 → 2.0.0',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>(window as any).fixture.commands.length),0);assert.deepEqual(errors,[])
+   await chooseAll(panel);await panel.getByText('1.0.0 3.0.0',{exact:true}).first().getByRole('img',{name:'改为',exact:true}).waitFor();assert.equal(await panel.getByText('1.0.0 2.0.0',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>(window as any).fixture.commands.length),0);assert.deepEqual(errors,[])
   }finally{await page.close()}
  })
 })

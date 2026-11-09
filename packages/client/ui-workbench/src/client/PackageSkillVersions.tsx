@@ -1,3 +1,4 @@
+import {ValueChange} from './ValueChange.js'
 import {useMemo,useState} from 'react'
 import {skillAdoptionKey,type TeamPackageSkillVersions} from '@teloa/contract'
 import {useI18n} from './i18n/provider.js'
@@ -15,7 +16,7 @@ export function PackageSkillVersions({value}:{value:TeamPackageSkillVersions}){
   <h5>{t('teamConfiguration.packageSkills.impact')}</h5><p>{t('teamConfiguration.packageSkills.boundary')}</p>
   {value.after.some(v=>!v.ready)&&<p role="status">{t('teamConfiguration.packageSkills.unready')}</p>}
   <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.appAdoption.changes',{count})}</summary>{open&&<>
-   <ul className={css.list}>{rows.slice(0,limit).map(v=><li key={skillAdoptionKey(v)}><strong>{v.version.nativeName}</strong><p>{v.before?`${v.before.resourceVersion} → ${v.version.resourceVersion}`:t(v.after?'teamConfiguration.packageSkills.restore':'teamConfiguration.packageSkills.remove',{version:v.version.resourceVersion})}</p>{v.after&&!v.ready&&<p>{t('teamConfiguration.packageSkills.pending')}</p>}{!!v.employees.length&&<SkillEmployees employees={v.employees}/>}</li>)}</ul>
+   <ul className={css.list}>{rows.slice(0,limit).map(v=><li key={skillAdoptionKey(v)}><strong>{v.version.nativeName}</strong><p>{v.before?<ValueChange before={v.before.resourceVersion} after={v.version.resourceVersion}/>:t(v.after?'teamConfiguration.packageSkills.restore':'teamConfiguration.packageSkills.remove',{version:v.version.resourceVersion})}</p>{v.after&&!v.ready&&<p>{t('teamConfiguration.packageSkills.pending')}</p>}{!!v.employees.length&&<SkillEmployees employees={v.employees}/>}</li>)}</ul>
    {limit<rows.length&&<button type="button" onClick={()=>setLimit(v=>v+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}
   </>}</details>
  </section>

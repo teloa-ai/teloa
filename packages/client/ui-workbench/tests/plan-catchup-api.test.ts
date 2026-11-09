@@ -23,3 +23,25 @@ test('坏回包保留确认，确定性版本拒绝清除；不同范围不能�
  const rejected=createPlanCatchupApi(async()=>{throw Object.assign(Error('已改变'),{code:'teloa/version-conflict',rejected:true})})
  await assert.rejects(rejected.confirm(owner,preview,[preview.items[0]!.key]),/已改变/);assert.equal(rejected.pending(),undefined)
 })
+
+test('补跑恢复记录静默写入或清除失败不得发送或误报成功；明确清除只改本地',async()=>{
+ let saved:string|null=null,write=true,clear=false,calls=0
+ const journal={read:()=>saved,write:(value:string)=>{if(write)saved=value},clear:()=>{if(clear)saved=null}}
+ const call=async(_endpoint:string,payload:unknown)=>{calls++;return result(payload as PlanCatchupConfirm)}
+ write=false;const unpersisted=createPlanCatchupApi(call,journal)
+ await assert.rejects(unpersisted.confirm(owner,preview,[preview.items[0]!.key]),{code:'teloa/recovery-write-failed'});assert.equal(calls,0);assert.ok(unpersisted.pending())
+ write=true;const api=createPlanCatchupApi(call,journal)
+ await assert.rejects(api.confirm(owner,preview,[preview.items[0]!.key]),{code:'teloa/recovery-clear-failed'});assert.equal(calls,1);assert.ok(api.pending());assert.ok(saved)
+ assert.throws(()=>api.discard(),{code:'teloa/recovery-clear-failed'});assert.ok(api.pending());assert.equal(calls,1)
+ clear=true;api.discard();assert.equal(saved,null);assert.equal(api.pending(),undefined);assert.equal(calls,1,'清除不重发或取消已提交批次')
+ saved='{broken';const corrupt=createPlanCatchupApi(call,journal);assert.ok(corrupt.recoveryMessage());corrupt.discard();assert.equal(corrupt.recoveryMessage(),undefined);assert.equal(calls,1)
+})
+test('另一页面改写补跑记录后，旧恢复、清除和迟到成功均保留新记录',async()=>{
+ let saved:string|null=null,resolve!:(value:unknown)=>void,calls=0,request:PlanCatchupConfirm|undefined
+ const api=createPlanCatchupApi(async(_endpoint,payload)=>{calls++;request=payload as PlanCatchupConfirm;return new Promise(r=>{resolve=r})},{read:()=>saved,write:value=>{saved=value},clear:()=>{saved=null}})
+ const sending=api.confirm(owner,preview,[preview.items[0]!.key]);assert.ok(saved)
+ const replacement=JSON.stringify({schema:'teloa.plan-catchup-command/v1',command:{ownerId:owner,request:{...request,requestId:randomUUID()}}});saved=replacement
+ resolve(result(request!));await assert.rejects(sending,{code:'teloa/conflict'});assert.equal(saved,replacement)
+ await assert.rejects(api.recover(owner,planId),{code:'teloa/conflict'});assert.throws(()=>api.discard(),{code:'teloa/conflict'});assert.equal(saved,replacement);assert.equal(calls,1)
+ saved=null;api.discard();assert.equal(api.pending(),undefined);assert.equal(calls,1,'另一页面已清除后，本页可明确放弃旧内存记录')
+})

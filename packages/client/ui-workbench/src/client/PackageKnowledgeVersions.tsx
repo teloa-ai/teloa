@@ -1,3 +1,4 @@
+import {ValueChange} from './ValueChange.js'
 import {useMemo,useState} from 'react'
 import {knowledgeAdoptionKey,type TeamPackageKnowledgeVersions} from '@teloa/contract'
 import {useI18n} from './i18n/provider.js'
@@ -15,7 +16,7 @@ export function PackageKnowledgeVersions({value}:{value:TeamPackageKnowledgeVers
   <h5>{t('teamConfiguration.packageKnowledgeVersions.impact')}</h5><p>{t('teamConfiguration.packageKnowledgeVersions.boundary')}</p>
   {value.after.some(v=>!v.available)&&<p role="status">{t('teamConfiguration.packageKnowledgeVersions.unready')}</p>}
   <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.appAdoption.changes',{count})}</summary>{open&&<>
-   <ul className={css.list}>{rows.slice(0,limit).map(v=><li key={knowledgeAdoptionKey(v)}><strong>{v.title}</strong><p>{v.before?`${v.before.publishedVersion} → ${v.publishedVersion}`:t(v.after?'teamConfiguration.packageKnowledgeVersions.restore':'teamConfiguration.packageKnowledgeVersions.remove',{version:v.publishedVersion})}</p>{v.after&&!v.available&&<p>{t('teamConfiguration.packageKnowledgeVersions.pending')}</p>}{!!v.employees.length&&<KnowledgeEmployees employees={v.employees}/>}</li>)}</ul>
+   <ul className={css.list}>{rows.slice(0,limit).map(v=><li key={knowledgeAdoptionKey(v)}><strong>{v.title}</strong><p>{v.before?<ValueChange before={v.before.publishedVersion} after={v.publishedVersion}/>:t(v.after?'teamConfiguration.packageKnowledgeVersions.restore':'teamConfiguration.packageKnowledgeVersions.remove',{version:v.publishedVersion})}</p>{v.after&&!v.available&&<p>{t('teamConfiguration.packageKnowledgeVersions.pending')}</p>}{!!v.employees.length&&<KnowledgeEmployees employees={v.employees}/>}</li>)}</ul>
    {limit<rows.length&&<button type="button" onClick={()=>setLimit(v=>v+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}
   </>}</details>
  </section>

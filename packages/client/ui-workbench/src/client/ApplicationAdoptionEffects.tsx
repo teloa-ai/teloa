@@ -1,3 +1,4 @@
+import {ValueChange} from './ValueChange.js'
 import {useState} from 'react'
 import {applicationAdoptionKey,type ApplicationAdoptionEffect} from '@teloa/contract'
 import {useI18n} from './i18n/provider.js'
@@ -8,7 +9,7 @@ export function ApplicationAdoptionEffects({changes,showBoundary=true}:{changes:
   <h5>{t('teamConfiguration.appAdoption.impact')}</h5>{showBoundary&&<p>{t('teamConfiguration.appAdoption.boundary')}</p>}
   {changes.some(c=>c.employees.some(e=>!e.ready))&&<p role="status">{t('teamConfiguration.appAdoption.unready')}</p>}
   <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.appAdoption.changes',{count:changes.length})}</summary>{open&&<>
-   <ul className={css.list}>{changes.slice(0,limit).map(c=><li key={applicationAdoptionKey(c)}><strong>{c.title}</strong><p>{c.current.definition.version} → {c.target.definition.version}</p>{!!c.employees.length&&<ApplicationAdoptionEmployees employees={c.employees}/>}</li>)}</ul>
+   <ul className={css.list}>{changes.slice(0,limit).map(c=><li key={applicationAdoptionKey(c)}><strong>{c.title}</strong><p><ValueChange before={c.current.definition.version} after={c.target.definition.version}/></p>{!!c.employees.length&&<ApplicationAdoptionEmployees employees={c.employees}/>}</li>)}</ul>
    {limit<changes.length&&<button type="button" onClick={()=>setLimit(v=>v+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}
   </>}</details>
  </section>

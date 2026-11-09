@@ -1,4 +1,4 @@
-import {isRecord,readPlanCatchupRequest,readPlanCatchupPreview,readPlanCatchupConfirm,readPlanCatchupReceipt,readPlanCatchupLookup,readPlanCatchupProgress,readPlanCatchupHistoryInput,readPlanCatchupHistory,type PlanCatchupPreview,type PlanCatchupRequest,type PlanCatchupConfirm,type PlanCatchupHistoryCursor} from '@teloa/contract'
+import {WorkError,isRecord,readPlanCatchupRequest,readPlanCatchupPreview,readPlanCatchupConfirm,readPlanCatchupReceipt,readPlanCatchupLookup,readPlanCatchupProgress,readPlanCatchupHistoryInput,readPlanCatchupHistory,type PlanCatchupPreview,type PlanCatchupRequest,type PlanCatchupConfirm,type PlanCatchupHistoryCursor} from '@teloa/contract'
 import {recoveryStorageError} from './recovery-error.ts'
 type Journal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
 type Command={ownerId:string;request:PlanCatchupConfirm}
@@ -7,15 +7,17 @@ const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b)
 function command(value:unknown):Command{if(!isRecord(value)||Object.keys(value).length!==2||typeof value.ownerId!=='string'||!value.ownerId.trim()||value.ownerId.length>128)throw invalid();return {ownerId:value.ownerId,request:readPlanCatchupConfirm(value.request)}}
 
 export function createPlanCatchupApi(call:(method:string,payload:unknown)=>Promise<unknown>,journal?:Journal,newId=()=>crypto.randomUUID()){
- let pending:Command|undefined,error:Error|undefined,busy=false
- try{const raw=journal?.read();if(raw){if(raw.length>20000)throw Error();const stored=JSON.parse(raw);if(!isRecord(stored)||Object.keys(stored).length!==2||stored.schema!=='teloa.plan-catchup-command/v1')throw Error();pending=command(stored.command)}}catch{error=recoveryStorageError()}
- const clear=()=>{journal?.clear();pending=undefined}
+ let pending:Command|undefined,error:Error|undefined,busy=false,stored:string|null|undefined
+ try{const raw=stored=journal?.read();if(raw!==undefined&&raw!==null){if(raw.length>20000)throw Error();const stored=JSON.parse(raw);if(!isRecord(stored)||Object.keys(stored).length!==2||stored.schema!=='teloa.plan-catchup-command/v1')throw Error();pending=command(stored.command)}}catch{error=recoveryStorageError()}
+ const current=()=>{if(journal&&journal.read()!==stored)throw new WorkError('teloa/conflict','另一页面已更改补跑恢复记录，请重新读取。')}
+ const clear=()=>{if(journal&&journal.read()!==null)current();journal?.clear();if(journal&&journal.read()!==null)throw new WorkError('teloa/recovery-clear-failed','补跑恢复记录尚未清除。');stored=journal?null:undefined;pending=undefined}
+ const save=(fixed:Command)=>{const text=JSON.stringify({schema:'teloa.plan-catchup-command/v1',command:fixed});if(journal){if(journal.read()!==text)current();journal.write(text);if(journal.read()!==text)throw new WorkError('teloa/recovery-write-failed','补跑请求未可靠保存，尚未发送。');stored=text}}
  const send=async(ownerId:string,planId:string)=>{
   if(error)throw error
   if(!pending||busy||pending.ownerId!==ownerId||pending.request.request.planId!==planId)throw Error('请在原计划中核对补跑确认。')
   busy=true;const fixed=pending
   try{
-   journal?.write(JSON.stringify({schema:'teloa.plan-catchup-command/v1',command:fixed}))
+   save(fixed)
    const receipt=readPlanCatchupReceipt(await call('plans/catchup/confirm',fixed.request))
    if(receipt.ownerId!==fixed.ownerId||receipt.planId!==planId||receipt.requestId!==fixed.request.requestId||!equal(receipt.limits,fixed.request.request.limits)||!equal(receipt.items.map(i=>i.key).sort(),fixed.request.selectedKeys))throw invalid()
    clear();return receipt

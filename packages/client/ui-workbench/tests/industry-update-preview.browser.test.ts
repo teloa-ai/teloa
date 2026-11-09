@@ -52,7 +52,7 @@ test('行业更新真实React：摘要基线读取、重试、身份固定与候
  await t.test('应用升级先核对实际采用版本，必需项不能跳过，明确确认才提交固定应用摘要',async()=>{
   const {context,page,errors,blocked}=await setup(true);try{
    await selectLoad(page);await page.evaluate(()=>(window as any).updatePreviewFixture.resolvePending());const choice=page.getByLabel('处理：日志应用',{exact:true});await choice.waitFor();assert.equal(await choice.locator('option[value="skip"]').count(),0);await choice.selectOption('keep')
-   await page.getByRole('checkbox').check();await page.getByRole('button',{name:'确认应用更新',exact:true}).click();const review=page.getByRole('region',{name:'核对升级中的应用版本',exact:true});await review.getByText('2.0.0 → 2.0.0',{exact:true}).waitFor()
+   await page.getByRole('checkbox').check();await page.getByRole('button',{name:'确认应用更新',exact:true}).click();const review=page.getByRole('region',{name:'核对升级中的应用版本',exact:true}),versions=review.getByText('2.0.0 2.0.0',{exact:true});await versions.waitFor();assert.equal(await versions.getByRole('img',{name:'改为',exact:true}).count(),1)
    assert.equal(await page.evaluate(()=>(window as any).updatePreviewFixture.upgrades.length),1);await review.getByRole('button',{name:'确认应用版本并继续升级',exact:true}).click();await page.waitForFunction(()=>(window as any).updatePreviewFixture.upgrades.length===2)
    const sent=await page.evaluate(()=>(window as any).updatePreviewFixture.upgrades);assert.equal(sent[0].applicationAdoptionDigest,undefined);assert.equal(sent[1].applicationAdoptionDigest,'c'.repeat(64));assert.deepEqual(sent[1].choices,sent[0].choices);assert.equal(sent[1].requestId,sent[0].requestId);assert.deepEqual(errors,[]);assert.deepEqual(blocked,[])
   }finally{await context.close()}

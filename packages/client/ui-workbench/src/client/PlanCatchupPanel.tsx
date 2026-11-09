@@ -15,14 +15,14 @@ type Props={plan:SavedPlan;api:PlanCatchupApi;missed:PlanMissedWork|undefined;en
 /** 按需读取；改范围不重刷目录，确认保留原请求，进度只按实际任务状态展示。 */
 export function PlanCatchupPanel({plan,api,missed,enabled,changed,openTask,openPlan}:Props){
  const {locale,t,dateTime}=useI18n(),stamp=(s:string)=>dateTime(s,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
- const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[kind,setKind]=useState<'schedule'|'event'>(missed?.schedule?'schedule':'event')
+ const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[discarded,setDiscarded]=useState(false),[kind,setKind]=useState<'schedule'|'event'>(missed?.schedule?'schedule':'event')
  const initial=missed?.schedule??missed?.events
  const [from,setFrom]=useState(initial?local(initial.fromAt):''),[through,setThrough]=useState(initial?local(initial.throughAt):''),[limit,setLimit]=useState('20'),[tokens,setTokens]=useState('100000'),[rounds,setRounds]=useState('8'),[minutes,setMinutes]=useState('30'),[concurrent,setConcurrent]=useState('1')
  const [preview,setPreview]=useState<PlanCatchupPreview>(),[selected,setSelected]=useState<string[]>([]),[history,setHistory]=useState<PlanCatchupHistory>(),[progress,setProgress]=useState<PlanCatchupProgress>()
  const live=useRef(true),working=useRef(false),historyLoaded=useRef(false)
  useEffect(()=>{live.current=true;return()=>{live.current=false}},[])
  useEffect(()=>{const range=missed?.schedule??missed?.events;if(range&&!from&&!through){setKind(missed?.schedule?'schedule':'event');setFrom(local(range.fromAt));setThrough(local(range.throughAt))}},[missed?.schedule?.fromAt,missed?.schedule?.throughAt,missed?.events?.fromAt,missed?.events?.throughAt])
- const perform=async(operation:()=>Promise<void>)=>{if(working.current)return;working.current=true;setBusy(true);setError('');try{await operation()}catch(cause){if(live.current)setError(localizeWorkError(locale,cause))}finally{working.current=false;if(live.current)setBusy(false)}}
+ const perform=async(operation:()=>Promise<void>)=>{if(working.current)return;working.current=true;setBusy(true);setError('');setDiscarded(false);try{await operation()}catch(cause){if(live.current)setError(localizeWorkError(locale,cause))}finally{working.current=false;if(live.current)setBusy(false)}}
  const refreshHistory=async()=>{const result=await api.history(plan.id);if(live.current){setHistory(result);historyLoaded.current=true}}
  useEffect(()=>{if(open&&!historyLoaded.current)void perform(refreshHistory)},[open,api,plan.id])
  useEffect(()=>{setPreview(undefined);setSelected([])},[plan.version,plan.configVersion])
@@ -44,9 +44,11 @@ export function PlanCatchupPanel({plan,api,missed,enabled,changed,openTask,openP
   {open&&<div className={css.body}>
    <p>{t('plan.catchup.explanation')}</p>
    {(error||recovery)&&<p role="alert">{error||localizeWorkError(locale,recovery)}</p>}
+   {recovery&&<p>{t('recovery.nextStep')}</p>}
+   {discarded&&<p role="status">{t('recovery.discarded')}</p>}
    {pending&&<p role="alert">{t('plan.catchup.unknown')}{pending.request.request.planId===plan.id&&pending.ownerId===plan.ownerId&&<button type="button" disabled={busy} onClick={()=>void confirm(true)}>{t('plan.catchup.recover')}</button>}</p>}
    {pending&&pending.ownerId===plan.ownerId&&pending.request.request.planId!==plan.id&&openPlan&&<button type="button" disabled={busy} onClick={()=>openPlan(pending.request.request.planId)}>{t('plan.catchup.openOriginal')}</button>}
-   {(pending||recovery)&&<button type="button" disabled={busy} onClick={()=>void perform(async()=>{api.discard();invalidate()})}>{t('plan.catchup.discard')}</button>}
+   {(pending||recovery)&&<><p>{t('plan.catchup.discard')}</p><button type="button" disabled={busy} onClick={()=>void perform(async()=>{api.discard();invalidate();setDiscarded(true)})}>{t('recovery.discard')}</button></>}
    {plan.state!=='active'&&<p>{t('plan.catchup.inactive')}</p>}
    <form className={taskCss.form} onSubmit={event=>{event.preventDefault();void inspect()}} onChange={invalidate}>
     <fieldset disabled={locked} className={css.fields}>
