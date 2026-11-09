@@ -6,6 +6,7 @@ import {BusinessScopeService} from './business-scopes.ts'
 import {ProjectContextService,subscribeProjectContextChanges} from './project-context.ts'
 import {ProjectPersonalMemoryService,subscribePersonalMemoryChanges} from './project-personal-memory.ts'
 import {requireProjectEmployee,subscribeProjectEmployeeChanges,projectWorkIds} from './project-employees.ts'
+import {assertProjectNewWork} from './project-work-admission.ts'
 import {initializeProjectKnowledge} from './project-knowledge.ts'
 
 export type ProjectRuntimeActor={sessionId:string;title:string;scope:string;submitted:boolean;running:boolean;pending?:boolean;bindable?:boolean;kind:'ordinary'|'employee'|'task'|'subagent';taskId?:string;roleId?:string;roleKind?:'employee'|'twin';roleVersion?:number;roleAuthorizationVersion?:number;roleInputBoundary?:string;scopes?:string[];parentSessionId?:string;parentMessageId?:string;goal?:string}
@@ -185,8 +186,8 @@ export class ProjectRuntimeService{
    const sourceAllowed=(kind:ProjectContextUseSource['kind'],id:string,version:number,contentHash:string)=>actor.kind!=='subagent'||kind!=='personal'&&row!.inherited_sources?.some(s=>s.kind===kind&&s.id===id&&s.version===version&&s.hash===contentHash)===true
    const original=(await db.query("select project_id,binding_version from teloa_project_context_uses where owner_id=$1 and session_id=$2 and message_id=$3 and request_key<>'context-check' and request_key not like 'project-memory:%' order by created_at,id limit 1",[owner,input.sessionId,input.messageId])).rows[0]
    if(original&&(original.project_id!==row.project_id||original.binding_version!==row.version))throw new WorkError('teloa/conflict','原消息归属于此前的项目，请在当前项目重新提出任务。')
+   if(row.project_id&&input.purpose!=='check'&&input.purpose!=='extraction'&&!original&&(actor.kind==='ordinary'||actor.kind==='employee'))await assertProjectNewWork(db,owner,[row.project_id])
    const project=row.project_id?await this.project(db,owner,row.project_id):null
-   if(project?.definition.state==='archived'&&input.purpose!=='check'&&input.purpose!=='extraction'&&!original&&(actor.kind==='ordinary'||actor.kind==='employee'))throw new WorkError('teloa/conflict','项目已归档，请先恢复项目再开始新工作。')
    if(project&&!this.actorAllowed(actor,project.definition.scope))throw new WorkError('teloa/forbidden','当前执行者不能读取项目业务。')
    const memberVersion=project?await memberVersionIn(project.id):0
    if(project&&this.ports.knowledgeCurrent&&!await this.ports.knowledgeCurrent(db,owner,{projectId:project.id,sessionId:row.session_id,generation:row.generation})){

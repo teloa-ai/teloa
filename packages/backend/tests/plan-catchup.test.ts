@@ -15,6 +15,8 @@ import {ObjectConversationService} from '../src/work/object-conversations.ts'
 import {TaskRunService} from '../src/work/task-runs.ts'
 import {TaskRunSubagentService} from '../src/work/task-run-subagents.ts'
 import type {PlanCatchupLimits,PlanCatchupPreview} from '@teloa/contract'
+import {initializeProjects,ProjectService} from '../src/work/projects.ts'
+import {ProjectEmployeeService} from '../src/work/project-employees.ts'
 
 let env:Awaited<ReturnType<typeof setupRoleWork>>
 before(async()=>{env=await setupRoleWork();await initializePlans(env.pool);await initializePlanOccurrences(env.pool);await initializeWorkControl(env.pool);await initializeWorkBudgets(env.pool)},{timeout:180000})
@@ -32,6 +34,25 @@ async function fixture(){
  return {owner,role,plans,plan,occurrences,catchup,request,clock,setNow:(v:string)=>{now=v}}
 }
 const confirmation=(preview:PlanCatchupPreview)=>({requestId:randomUUID(),request:preview.request,previewHash:preview.previewHash,selectedKeys:preview.items.filter(i=>i.state==='available').map(i=>i.key)})
+
+test('项目归档阻止新的补跑预览及旧预览提交，恢复本身不创建补跑；已确认批次仍可派发原任务',async()=>{
+ const f=await fixture();await initializeProjects(env.pool)
+ const projects=new ProjectService(env.pool,f.clock),fields={scope:'general',title:'项目补跑',goal:'核对遗漏工作',state:'planning',dueDate:null,links:[{kind:'plan',id:f.plan.id}],references:[]}
+ const project=await projects.create(f.owner,{requestId:randomUUID(),fields})
+ await new ProjectEmployeeService(env.pool).change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:f.role.id,state:'active'}]})
+ const preview=await f.catchup.preview(f.owner,f.request),command=confirmation(preview),blocked=(error:unknown)=>!!error&&typeof error==='object'&&Reflect.get(error,'details')?.reason==='project-archived'
+ await projects.edit(f.owner,{projectId:project.id,expectedVersion:1,fields:{...fields,state:'archived'}})
+ await assert.rejects(f.catchup.preview(f.owner,f.request),blocked)
+ await assert.rejects(f.catchup.confirm(f.owner,command),blocked)
+ assert.equal((await env.pool.query('select count(*)::int n from teloa_plan_catchup_batches where owner_id=$1',[f.owner])).rows[0].n,0)
+ assert.equal((await f.occurrences.list(f.owner,{planId:f.plan.id})).length,0)
+ await projects.edit(f.owner,{projectId:project.id,expectedVersion:2,fields:{...fields,state:'running'}})
+ assert.equal((await f.occurrences.list(f.owner,{planId:f.plan.id})).length,0,'恢复只改变项目状态')
+ const batch=await f.catchup.confirm(f.owner,command)
+ await projects.edit(f.owner,{projectId:project.id,expectedVersion:3,fields:{...fields,state:'archived'}})
+ assert.deepEqual(await f.catchup.confirm(f.owner,command),batch,'原批次重放不重新接受新工作')
+ assert.equal((await dispatch(f,batch.items[0]!.claimId)).state,'ready')
+})
 async function dispatch(f:Awaited<ReturnType<typeof fixture>>,claimId:string){const claim=(await f.occurrences.list(f.owner,{planId:f.plan.id})).find(c=>c.id===claimId)!;return (await f.occurrences.dispatchTask(f.owner,{claimId,taskRequestId:claim.taskRequestId,now:f.clock.now()})).task}
 
 test('补跑预览只展开恢复遗漏；并发同确认仅创建原身份一次，游标和原额度不改写',async()=>{

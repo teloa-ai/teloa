@@ -29,6 +29,8 @@ import {WorkRecoveryService,initializeWorkRecovery} from '../src/work/work-recov
 import {WorkError} from '@teloa/contract'
 import {initializePlanRecoveryBoundaries,recordPlanRecovery,eventAfterPlanRecovery} from '../src/work/plan-recovery-boundary.ts'
 import {PlanCatchupService} from '../src/work/plan-catchup.ts'
+import {initializeProjects,ProjectService} from '../src/work/projects.ts'
+import {ProjectEmployeeService} from '../src/work/project-employees.ts'
 let env:Awaited<ReturnType<typeof setupRoleWork>>,dir:string
 before(async()=>{env=await setupRoleWork();dir=await mkdtemp(join(tmpdir(),'teloa-events-'));await initializeRoleLifecycle(env.pool);await initializeRoleToolGrants(env.pool);await initializeRoleDelegations(env.pool);await initializeTwinExecutionConsents(env.pool);await initializePlans(env.pool);await initializePlanOccurrences(env.pool);await initializeWorkBudgets(env.pool);await initializeWorkEvents(env.pool);await initializeWorkProgress(env.pool)},{timeout:180000})
 after(async()=>{await env?.close();if(dir)await rm(dir,{recursive:true,force:true})})
@@ -46,6 +48,26 @@ async function fixture(schedule=false){
  const events=new WorkEventService(env.pool,clock,{material:async(db,owner,resourceId)=>{const [value]=await resources.executionKnowledgeInTransaction(db,{ownerId:owner,kind:'human',scopeIds:['general']},['general'],[resourceId]);assert.ok(value);return {sourceVersion:value.sourceVersion,contentSha256:createHash('sha256').update(value.text).digest('hex')}}}),occurrences=new PlanOccurrenceService(env.pool,clock)
  return {owner,folder,actor,resources,role,delegation,plans,old,command,configuration,plan,configured,events,occurrences,clock,setNow:(value:string)=>{now=value},collect:()=>collectLocalMaterialEvents(env.pool,owner,resources,events,async()=>actor,new AbortController().signal)}
 }
+
+test('项目归档后新事件保留待处理且不领取，恢复后明确领取沿用原事件；再归档不取消已领取工作',async()=>{
+ const f=await fixture();await initializeProjects(env.pool)
+ const projects=new ProjectService(env.pool,f.clock),fields={scope:'general',title:'资料跟进项目',goal:'按原资料核验变化',dueDate:null,state:'planning',links:[{kind:'plan',id:f.plan.id}],references:[]}
+ const project=await projects.create(f.owner,{requestId:randomUUID(),fields})
+ await new ProjectEmployeeService(env.pool).change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:f.role.id,state:'active'}]})
+ await f.collect();const queued=(await f.events.pending(f.owner))[0]!
+ const request={planId:f.plan.id,definitionVersion:f.plan.configVersion,eventId:queued.event.id,controlGeneration:1}
+ await projects.edit(f.owner,{projectId:project.id,expectedVersion:1,fields:{...fields,state:'archived'}})
+ await assert.rejects(f.events.claim(f.owner,request),error=>error instanceof WorkError&&error.code==='teloa/conflict'&&error.details?.reason==='project-archived')
+ assert.equal((await f.occurrences.list(f.owner,{planId:f.plan.id})).length,0)
+ assert.equal((await env.pool.query('select state from teloa_plan_work_events where owner_id=$1 and event_id=$2',[f.owner,queued.event.id])).rows[0].state,'pending')
+ await projects.edit(f.owner,{projectId:project.id,expectedVersion:2,fields:{...fields,state:'running'}})
+ assert.equal((await f.occurrences.list(f.owner,{planId:f.plan.id})).length,0)
+ const claim=await f.events.claim(f.owner,request);assert.ok(claim)
+ await projects.edit(f.owner,{projectId:project.id,expectedVersion:3,fields:{...fields,state:'archived'}})
+ assert.equal((await f.events.claim(f.owner,request))!.id,claim.id)
+ const task=await f.occurrences.dispatchTask(f.owner,{claimId:claim.id,taskRequestId:claim.taskRequestId,now:f.clock.now()})
+ assert.equal(task.task.assigneeRoleId,f.role.id)
+})
 
 test('显式补跑复核原事件来源、沿用事件身份，不能通过普通事件领取越过恢复位置',async()=>{
  const f=await fixture();await f.collect()

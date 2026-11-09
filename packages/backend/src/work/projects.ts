@@ -4,6 +4,7 @@ import {BusinessScopeService,assertBusinessScopeRegistered} from './business-sco
 import {readProjectItems,readProjectReferenceItems,readProjectRelations,unavailableProjectReference,projectCandidates,projectDerivedItems,projectLinkedGroups} from './project-items.ts'
 import {TaskAttentionService} from './task-attention.ts'
 import {initializeProjectEmployees} from './project-employees.ts'
+import {lockProjectWorkLifecycle} from './project-work-admission.ts'
 
 /** references 回填是一次性迁移：迁移标记首次落下时才补齐存量缺键行，之后启动只剩一次主键插入尝试。 */
 export async function initializeProjects(pool:Pool){
@@ -126,7 +127,8 @@ export class ProjectService{
   ownerIdentity(owner);const row=projectInput(input,['projectId','expectedVersion','fields']),fields=projectDefinition(row.fields)
   if(!projectUuid(row.projectId)||!Number.isSafeInteger(row.expectedVersion)||Number(row.expectedVersion)<1)throw invalid()
   return this.transaction(async db=>{
-   const raw=(await db.query('select * from teloa_projects where owner_id=$1 and id=$2 for update',[owner,row.projectId])).rows[0]
+   // 身份不变，只锁非键字段；已受理工作保存项目来源时仍可取得外键的 key-share 锁。
+   const raw=(await db.query('select * from teloa_projects where owner_id=$1 and id=$2 for no key update',[owner,row.projectId])).rows[0]
    if(!raw)throw new WorkError('teloa/not-found','项目不存在或不可访问。')
    const previous=read(raw),receipt=(await db.query('select * from teloa_project_edits where project_id=$1 and base_version=$2',[row.projectId,row.expectedVersion])).rows[0]
    if(receipt){if(!same(projectDefinition(receipt.request_spec),fields))throw new WorkError('teloa/version-conflict','项目已更新，请刷新后再编辑。');return readProject(receipt.result)}
@@ -134,6 +136,8 @@ export class ProjectService{
    if(previous.scope!==fields.scope)throw new WorkError('teloa/invalid-input','项目创建后不能更改所属业务。')
    const previousFields=projectDefinition(raw.definition)
    if(previous.state==='archived'&&(fields.state==='archived'||!same({...previousFields,state:fields.state},fields)))throw new WorkError('teloa/conflict','请先恢复项目，再编辑内容或关联。')
+   if(fields.state==='archived'&&!same({...previousFields,state:'archived'},fields))throw new WorkError('teloa/conflict','请先保存项目内容和关联，再单独归档。')
+   if(previous.state==='archived'||fields.state==='archived')await lockProjectWorkLifecycle(db,owner,[previous.id],'exclusive')
    await this.validateRelations(db,owner,fields,previousFields)
    await assertMutationCurrent(signal,revalidate)
    const updated=read((await db.query('update teloa_projects set definition=$3,version=version+1,updated_at=$4 where owner_id=$1 and id=$2 returning *',[owner,row.projectId,JSON.stringify(fields),this.identity.now()])).rows[0])
