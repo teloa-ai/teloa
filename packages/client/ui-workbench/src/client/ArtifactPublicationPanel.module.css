@@ -11,3 +11,4 @@
 .actions{display:flex;gap:.5rem;flex-wrap:wrap}.content{display:grid;gap:.75rem;max-height:28rem;overflow:auto;border-block:1px solid var(--teloa-border);padding-block:.75rem}
 .check,.fields label.check{display:flex;align-items:flex-start;gap:.5rem}.check input{flex:none;margin:.4em 0 0}
 .content ul{padding-inline-start:1.25rem;margin:0}.content li{margin-block:.5rem}.content li span{display:block}.content pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.content dl{display:grid;gap:.75rem;margin:0}.content dt{font-weight:600}.content dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}

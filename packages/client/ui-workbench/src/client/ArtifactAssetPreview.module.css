@@ -5,3 +5,4 @@
 .fallback{padding:24px 16px;border:1px solid var(--teloa-border);border-radius:8px;color:var(--teloa-muted);line-height:1.7}.fallback p{margin:0}.fallback p+p{margin-top:8px}
 .download{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;text-decoration:none;color:var(--teloa-text);font-size:var(--teloa-font-caption);line-height:1.5}.download:hover{text-decoration:underline}.download:focus-visible{outline:2px solid var(--teloa-accent);outline-offset:4px;border-radius:3px}
 .notice{margin:0;color:var(--teloa-muted);font-size:var(--teloa-font-caption);line-height:1.6}
+.record{min-width:0;padding:16px;border:1px solid var(--teloa-border);border-radius:8px;line-height:1.7}.record h3,.record p{margin:0 0 12px}.record h3{font-size:var(--teloa-font-text)}.record p,.record dd{white-space:pre-wrap;overflow-wrap:anywhere}.record dl{margin:0}.record dl>div+div{margin-top:16px}.record dt{color:var(--teloa-muted)}.record dd{margin:4px 0 0}

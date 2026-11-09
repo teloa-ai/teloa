@@ -8,6 +8,7 @@ import {PostgreSqlContainer} from '@testcontainers/postgresql'
 import {ArtifactService,ArtifactSnapshotStore,openResourceDatabase} from '@teloa/backend'
 import {host,type RpcReply} from './fixtures/production-host.ts'
 import {apply} from '../src/index.ts'
+import {recordPublicationFixture,recordReference} from '../../backend/tests/record-publication-fixture.ts'
 
 test('真实/teloa RPC：成果审计与撤回仅可信browser peer，payload不能伪造；本人原件/历史导出保留',{timeout:180000},async t=>{
  const root=await mkdtemp(join(process.cwd(),'.tmp-artifact-owner-peer-')),runtime=host(),previousRoot=process.env.TELOA_PROJECT_ROOT,owner='local:teloa-owner'
@@ -26,7 +27,7 @@ test('真实/teloa RPC：成果审计与撤回仅可信browser peer，payload不
  const artifact=await artifacts.create(owner,{requestId:randomUUID(),source,content:{title:'本轮审计原件',sections:[{id:'body',title:'正文',text:'合成正文'}],snapshotIds:[snapshotId],note:'不可变原件'}}),withdraw={requestId:randomUUID(),artifactId:artifact.artifactId,expectedVersion:1,source}
  const preview=await rpc('artifacts/publication/preview',{artifactId:artifact.artifactId,version:1},AbortSignal.timeout(10000),browserPeer);assert.equal(preview.ok,true)
  const fixed=preview.value as {source:{artifactId:string;version:number};contentHash:string},publicationInput={requestId:randomUUID(),source:fixed.source,contentHash:fixed.contentHash,target:{kind:'team',scope:'general'}}
- for(const peer of [foreignPeer,{},undefined])for(const endpoint of ['artifacts/publication/publish','artifacts/publication/preview','artifacts/publication/list','artifacts/publication/rules/list','artifacts/publication/rules/save','artifacts/publication/rules/jobs','artifacts/publication/rules/retry'])assert.equal((await rpc(endpoint,{...publicationInput,browserOwner:true},AbortSignal.timeout(10000),peer)).error?.code,'teloa/forbidden')
+ for(const peer of [foreignPeer,{},undefined])for(const endpoint of ['artifacts/publication/publish','artifacts/publication/preview','artifacts/publication/record-preview','artifacts/publication/list','artifacts/publication/rules/list','artifacts/publication/rules/save','artifacts/publication/rules/jobs','artifacts/publication/rules/retry'])assert.equal((await rpc(endpoint,{...publicationInput,browserOwner:true},AbortSignal.timeout(10000),peer)).error?.code,'teloa/forbidden')
  assert.deepEqual(await rpc('artifacts/publication/rules/list',{},AbortSignal.timeout(10000),browserPeer),{ok:true,value:[]})
  for(const endpoint of ['artifacts/publication/rules/save','artifacts/publication/rules/retry'])await assert.rejects(runtime.ctx.teloaWork.invoke(endpoint,{},new AbortController().signal),{code:'teloa/forbidden'})
  await assert.rejects(runtime.ctx.teloaWork.invoke('artifacts/publication/publish',publicationInput,new AbortController().signal),{code:'teloa/forbidden'})
@@ -48,5 +49,13 @@ test('真实/teloa RPC：成果审计与撤回仅可信browser peer，payload不
  for(const endpoint of ['artifacts/versions','artifacts/snapshot','artifacts/availability'])assert.equal((await rpc(endpoint,endpoint==='artifacts/snapshot'?{snapshotId}:{artifactId:artifact.artifactId},AbortSignal.timeout(10000),foreignPeer)).error?.code,'teloa/forbidden')
  assert.deepEqual((await database.pool.query('select * from teloa_artifact_versions where owner_id=$1 order by artifact_id',[owner])).rows,before)
  await assert.rejects(runtime.ctx.teloaWork.invoke('artifacts/withdraw',withdraw,new AbortController().signal),{code:'teloa/forbidden'})
+ const records=await recordPublicationFixture(database.pool,t,owner),reference=recordReference(records.record)
+ await assert.rejects(runtime.ctx.teloaWork.invoke('artifacts/publication/record-preview',{reference},new AbortController().signal),{code:'teloa/forbidden'})
+ const recordPreview=await rpc('artifacts/publication/record-preview',{reference},AbortSignal.timeout(10000),browserPeer);assert.equal(recordPreview.ok,true,JSON.stringify(recordPreview.error))
+ const recordFixed=recordPreview.value as {source:unknown;record:unknown;contentHash:string};assert.deepEqual(recordFixed.record,records.record)
+ const recordInput={requestId:randomUUID(),source:recordFixed.source,contentHash:recordFixed.contentHash,target:{kind:'team',scope:records.scope}}
+ const recordPublished=await rpc('artifacts/publication/publish',recordInput,AbortSignal.timeout(10000),browserPeer);assert.equal(recordPublished.ok,true,JSON.stringify(recordPublished.error))
+ assert.deepEqual(await rpc('artifacts/publication/publish',recordInput,AbortSignal.timeout(10000),browserPeer),recordPublished)
+ assert.deepEqual(await rpc('artifacts/publication/list',{record:reference},AbortSignal.timeout(10000),browserPeer),{ok:true,value:[recordPublished.value]})
  assert.deepEqual(runtime.modelCalls,[])
 })

@@ -1,5 +1,9 @@
 const r=<K extends string>(key:K,zh:string,tw:string,en:string)=>[key,zh,tw,en,...Array(7).fill(en) as [string,string,string,string,string,string,string]] as const
 export const ARTIFACT_PUBLICATION_MESSAGE_ROWS=[
+ r('artifact.recordPublication.entry','发布这份记录','發布這份紀錄','Publish this record'),
+ r('artifact.recordPublication.sourceVersion','原记录 v{version}','原紀錄 v{version}','Original record v{version}'),
+ r('artifact.recordPublication.contents','记录 v{version} · {count} 个字段 · 完整快照文件','紀錄 v{version} · {count} 個欄位 · 完整快照檔案','Record v{version} · {count} fields · Complete snapshot file'),
+ r('artifact.recordPublication.references','发布包含所选记录本身的字段原值，不展开或公开关联记录。原记录后续修改不会改变此副本。','發布包含所選紀錄本身的欄位原值，不展開或公開關聯紀錄。原紀錄之後的修改不會改變此副本。','Publication includes this record’s own field values. It does not expand or publish linked records. Later edits to the original do not change this copy.'),
  r('artifact.rules.entry','发布规则','發布規則','Publication rules'),
  r('artifact.rules.description','规则由本人维护，允许将选定项目中新保存的成果自动发布到固定目标。','規則由本人維護，允許將所選專案中新儲存的成果自動發布至固定目標。','Owner-managed rules automatically publish newly saved results from a selected project to a fixed destination.'),
  r('artifact.rules.boundary','混入其他项目来源时停止自动发布，保留待处理记录。规则不会增加员工权限或项目成员。','混入其他專案來源時停止自動發布，保留待處理紀錄。規則不會新增員工權限或專案成員。','Results containing sources from other projects need review. Rules do not grant employee permissions or add project members.'),

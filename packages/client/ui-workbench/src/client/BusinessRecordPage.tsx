@@ -14,22 +14,23 @@ import type {BusinessTarget} from './business-preview.js'
 import css from './BusinessRecordPage.module.css'
 import {ContextDrawer} from './ContextDrawer.js'
 import {BusinessWorkResults} from './BusinessWorkResults.js'
+import {ArtifactPublicationPanel,type ArtifactPublicationPort} from './ArtifactPublicationPanel.tsx'
 type RecordField=BusinessObjectFieldDefinition|BusinessRichFieldDefinition
 type RecordPage=Extract<BusinessConfigurationPageContent|BusinessConfigurationPageContentV2,{kind:'records'}>
 export type BusinessRecordTaskList=Pick<BusinessTaskListProps,'api'|'roleName'|'openTask'|'openArtifact'|'openSource'>
-export type BusinessRecordPageProps={referenceOnly?:boolean|undefined;importFlow?:BusinessImportTargetFactory|undefined;go?:((target:BusinessTarget)=>void)|undefined;recordReference?:BusinessObjectReference|undefined;taskList?:BusinessRecordTaskList|undefined;projection:BusinessConfigurationPageProjection;flow?:BusinessRecordFlow;capabilities?:BusinessRecordCapabilities;onDispatch?:((reference:BusinessObjectReference)=>void)|undefined}
+export type BusinessRecordPageProps={publication?:ArtifactPublicationPort|undefined;referenceOnly?:boolean|undefined;importFlow?:BusinessImportTargetFactory|undefined;go?:((target:BusinessTarget)=>void)|undefined;recordReference?:BusinessObjectReference|undefined;taskList?:BusinessRecordTaskList|undefined;projection:BusinessConfigurationPageProjection;flow?:BusinessRecordFlow;capabilities?:BusinessRecordCapabilities;onDispatch?:((reference:BusinessObjectReference)=>void)|undefined}
 // flow 随本人或宿主变化；实例切换时连同详情、分页和在途回包一并隔离。
 const flowKeys=new WeakMap<BusinessRecordFlow,number>()
 let nextFlowKey=0
 function flowKey(flow:BusinessRecordFlow){let key=flowKeys.get(flow);if(key===undefined){key=++nextFlowKey;flowKeys.set(flow,key)}return key}
 const noCapabilities={create:false,edit:false,archive:false}
 /** 候选与正式页面共用展示；候选路径不挂载任何持有 records API 的组件。 */
-export function BusinessRecordPage({projection,flow,importFlow,capabilities=noCapabilities,onDispatch,taskList,recordReference,go,referenceOnly=false}:BusinessRecordPageProps){
+export function BusinessRecordPage({projection,flow,importFlow,capabilities=noCapabilities,onDispatch,taskList,recordReference,go,referenceOnly=false,publication}:BusinessRecordPageProps){
  const {t}=useI18n()
  if(projection.page.kind!=='records')return null
  if(projection.mode==='preview')return <section className={css.page}><RecordHeader page={projection.page}/><p className={css.badge}>{t('business.records.preview')}</p><EmptyRecordPage preview/></section>
  if(!flow)return <section className={css.page}><RecordHeader page={projection.page}/><p role="alert">{t('business.records.unavailable')}</p></section>
- return <SavedRecords key={JSON.stringify([flowKey(flow),projection.scope,projection.page.objectType.id,recordReference])} page={projection.page} scope={projection.scope} flow={flow} importFlow={importFlow} capabilities={capabilities} onDispatch={onDispatch} taskList={taskList} recordReference={recordReference} go={go} referenceOnly={referenceOnly}/>
+ return <SavedRecords key={JSON.stringify([flowKey(flow),projection.scope,projection.page.objectType.id,recordReference])} page={projection.page} scope={projection.scope} flow={flow} importFlow={importFlow} capabilities={capabilities} onDispatch={onDispatch} taskList={taskList} recordReference={recordReference} go={go} referenceOnly={referenceOnly} publication={publication}/>
 }
 function RecordHeader({page,children}:{page:RecordPage;children?:React.ReactNode}){
  const {locale}=useI18n()
@@ -39,7 +40,7 @@ function EmptyRecordPage({preview=false,filtered=false,onCreate}:{preview?:boole
  const {t}=useI18n()
  return <div className={css.empty}><FileText size={28} aria-hidden="true"/><h3>{t(preview?'business.records.previewTitle':filtered?'business.records.filterEmpty':'business.records.empty')}</h3>{(preview||onCreate)&&<p>{t(preview?'business.records.previewNote':'business.records.emptyNote')}</p>}{onCreate&&<button type="button" className={css.primary} onClick={onCreate}><Plus size={16} aria-hidden="true"/>{t('business.records.first')}</button>}</div>
 }
-function SavedRecords({page,scope,flow,importFlow,capabilities,onDispatch,taskList,recordReference,go,referenceOnly}:{referenceOnly:boolean;importFlow:BusinessRecordPageProps['importFlow'];go:BusinessRecordPageProps['go'];recordReference:BusinessRecordPageProps['recordReference'];taskList:BusinessRecordPageProps['taskList'];page:RecordPage;scope:string;flow:BusinessRecordFlow;capabilities:BusinessRecordCapabilities;onDispatch:BusinessRecordPageProps['onDispatch']}){
+function SavedRecords({page,scope,flow,importFlow,capabilities,onDispatch,taskList,recordReference,go,referenceOnly,publication}:{publication:BusinessRecordPageProps['publication'];referenceOnly:boolean;importFlow:BusinessRecordPageProps['importFlow'];go:BusinessRecordPageProps['go'];recordReference:BusinessRecordPageProps['recordReference'];taskList:BusinessRecordPageProps['taskList'];page:RecordPage;scope:string;flow:BusinessRecordFlow;capabilities:BusinessRecordCapabilities;onDispatch:BusinessRecordPageProps['onDispatch']}){
  const {t,locale,dateTime}=useI18n(),definition=page.objectType,session=flow.forTarget(scope,definition.id),state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot)
  const [items,setItems]=useState<BusinessObjectSnapshot[]>([]),[cursor,setCursor]=useState<string>(),[loading,setLoading]=useState(true),[readError,setReadError]=useState(false),[selected,setSelected]=useState<BusinessObjectSnapshot>(),[current,setCurrent]=useState<BusinessObjectSnapshot>(),[detailLoading,setDetailLoading]=useState(false),[detailError,setDetailError]=useState(false),[historyVersion,setHistoryVersion]=useState('1')
  const [fixedSelection,setFixedSelection]=useState(!!recordReference)
@@ -154,11 +155,16 @@ function SavedRecords({page,scope,flow,importFlow,capabilities,onDispatch,taskLi
     {!historical&&!selected.deletedAt&&selected.source==='本地记录'&&rights.archive&&<button type="button" disabled={busy||!!state.form||detailLoading||detailError} onClick={()=>start('archive')}><Archive size={16} aria-hidden="true"/>{t('business.records.archive')}</button>}
     {historical&&!referenceOnly&&<button type="button" disabled={detailLoading} onClick={()=>void read(selected)}><ArrowLeft size={16} aria-hidden="true"/>{t('business.records.current')}</button>}
    </div>
+   {publication&&!detailLoading&&!detailError&&<RecordPublication key={JSON.stringify([selected.scope,selected.type,selected.id,selected.version,selected.snapshotHash])} port={publication} record={selected}/>}
    {taskList&&!detailLoading&&!detailError&&<BusinessTaskList {...taskList} scope={scope} object={{type:selected.type,id:selected.id}}/>}
    {flow.api.work?.enabled&&!detailLoading&&!detailError&&!selected.deletedAt&&<BusinessWorkResults key={JSON.stringify([selected.id,selected.version])} reference={businessObjectReference({scope:selected.scope,type:selected.type,id:selected.id,version:selected.version,snapshotHash:selected.snapshotHash})} title={selected.title} api={flow.api.work} openTask={taskList?.openTask}/>}
    {current&&current.version>1&&<form className={css.history} onSubmit={event=>{event.preventDefault();const version=Number(historyVersion);if(Number.isSafeInteger(version)&&version>=1&&version<current.version)void read(current,version)}}><label>{t('business.records.historyVersion')}<input type="number" min={1} max={current.version-1} step={1} required value={historyVersion} onChange={event=>setHistoryVersion(event.target.value)}/></label><button type="submit" disabled={detailLoading}>{t('business.records.history')}</button></form>}
   </section></RecordDetailContainer>}
  </section>
+}
+function RecordPublication({port,record}:{port:ArtifactPublicationPort;record:BusinessObjectSnapshot}){
+ const {t}=useI18n(),[open,setOpen]=useState(false)
+ return <section><button type="button" aria-expanded={open} onClick={()=>setOpen(value=>!value)}>{t('artifact.recordPublication.entry')}</button>{open&&<ArtifactPublicationPanel port={port} record={record} blocked={false}/>}</section>
 }
 /** 看板已持有详情抽屉时复用同一固定记录内容，不再挂目录或嵌套第二层窗口。 */
 function RecordDetailContainer({inline,title,close,children}:{inline:boolean;title:string;close:()=>void;children:React.ReactNode}){

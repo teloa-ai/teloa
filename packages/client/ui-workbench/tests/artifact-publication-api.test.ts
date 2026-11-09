@@ -42,7 +42,7 @@ test('回包丢失后重建API，不重新预览、不换目标、不换版本�
  const call=async(method:string,input:unknown)=>{assert.equal(method,'artifacts/publication/publish');sent.push(structuredClone(input));if(sent.length===1)throw Error('回包丢失');return receipt(input)}
  await assert.rejects(createArtifactPublicationApi(call,storage).publish(preview,target),/回包丢失/)
  const api=createArtifactPublicationApi(call,storage)
- assert.equal(api.pending(id)?.input.source.version,2)
+ assert.deepEqual(api.pending(id)?.input.source,preview.source)
  await assert.rejects(api.publish({...preview,source:{artifactId:id,version:3},artifact:{...preview.artifact,number:3}},{kind:'team',scope:'general'}))
  assert.equal(sent.length,1);await api.recover(id);assert.deepEqual(sent[0],sent[1]);assert.equal(storage.read(),null)
 })
@@ -79,7 +79,7 @@ test('跨标签页同一成果不能另发nonce；迟到回执不清除后来的
 test('不同成果共享日志只结束本请求；列表拒绝无关身份和重复回执',async()=>{
  const storage=journal(),otherPreview={...preview,source:{artifactId:projectId,version:2},artifact:{...preview.artifact,artifactId:projectId}}
  for(const value of [preview,otherPreview])await assert.rejects(createArtifactPublicationApi(async()=>{throw Error('未知')},storage).publish(value,target))
- const api=createArtifactPublicationApi(async(_,input)=>receipt(input),storage);await api.recover(id);assert.equal(api.pendingItems().length,1);assert.equal(api.pendingItems()[0]!.input.source.artifactId,projectId)
+ const api=createArtifactPublicationApi(async(_,input)=>receipt(input),storage);await api.recover(id);assert.equal(api.pendingItems().length,1);assert.deepEqual(api.pendingItems()[0]!.input.source,otherPreview.source)
  const row=receipt({...preview.source,requestId:projectId,source:preview.source,contentHash:preview.contentHash,target})
  // 使用服务端严格形状，不允许原请求多出“授权”或未请求的来源。
  const {artifactId:ignored,version:ignoredVersion,...valid}=row as any

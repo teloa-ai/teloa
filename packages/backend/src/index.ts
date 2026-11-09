@@ -66,7 +66,7 @@ export { RoleLifecycleService,initializeRoleLifecycle } from './work/role-lifecy
 export { HandoffService,initializeHandoffs } from './work/handoffs.ts'
 export { ArtifactSnapshotStore,initializeArtifactSnapshots } from './work/artifact-snapshots.ts'
 export { ArtifactService,initializeArtifacts } from './work/artifacts.ts'
-export {ArtifactPublicationService} from './work/artifact-publications.ts'
+export {ArtifactPublicationService,type ArtifactPublicationRecordReader} from './work/artifact-publications.ts'
 export {ArtifactPublicationRuleService} from './work/artifact-publication-rules.ts'
 export {ArtifactAvailabilityService,assertArtifactAvailable} from './work/artifact-availability.ts'
 export { ArtifactFeedbackService,initializeArtifactFeedback } from './work/artifact-feedback.ts'

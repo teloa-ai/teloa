@@ -190,7 +190,9 @@ export class BusinessRecordService{
  }
  async get(actor:Actor,input:unknown):Promise<BusinessObjectSnapshot>{
   const target=readBusinessRecordGet(input);authorize(actor,target.scope)
-  return this.transaction(actor.sessionId?'consume':false,async db=>{
+  return this.transaction(actor.sessionId?'consume':false,db=>this.getInTransaction(db,actor,target))
+ }
+ private async getInTransaction(db:PoolClient,actor:Actor,target:ReturnType<typeof readBusinessRecordGet>):Promise<BusinessObjectSnapshot>{
    const definition=await this.definition(db,actor,target)
    const local=(await db.query('select 1 from teloa_business_record_heads where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 limit 1',[actor.ownerId,target.scope,target.type,target.id])).rowCount
    if(!local){
@@ -203,7 +205,19 @@ export class BusinessRecordService{
    const head=await this.head(db,actor,target,definition.sourceId)
    const current=await this.snapshot(db,actor,{...target,version:head.current_version},definition.sourceId,false,target.version===undefined||target.version===head.current_version)
    return target.version===undefined||target.version===head.current_version?current:this.snapshot(db,actor,{...target,version:target.version},definition.sourceId,true)
-  })
+ }
+ /** 本人明确发布只读所选固定记录；不采用模型自报正文，不改变原记录的来源限制。 */
+ async publicationSourceInTransaction(db:PoolClient,actor:Actor,input:unknown){
+  const ref=businessObjectReference(input);authorize(actor,ref.scope)
+  if(actor.sessionId)throw new WorkError('teloa/forbidden','业务记录发布需要本人明确操作。')
+  await lockBusinessConfiguration(db,actor.ownerId,ref.scope,'shared')
+  // 在已借用的事务连接中精确核验本人范围，避免并发发布再借连接读取整份目录。
+  if(!(await db.query('select 1 from teloa_business_scopes where owner_id=$1 and scope=$2',[actor.ownerId,ref.scope])).rowCount)throw new WorkError('teloa/forbidden','当前主体无权发布此业务范围的记录。')
+  const snapshot=await this.getInTransaction(db,actor,{scope:ref.scope,type:ref.type,id:ref.id,version:ref.version})
+  if(snapshot.snapshotHash!==ref.snapshotHash)throw new WorkError('teloa/version-conflict','业务记录与已选择的固定版本不一致。')
+  const provenance=await readBusinessRecordSources(db,actor.ownerId,ref)
+  await this.sources.resolve(db,actor.ownerId,provenance)
+  return {snapshot,provenance}
  }
  async list(actor:Actor,input:unknown):Promise<BusinessRecordListPage>{
   const target=readBusinessRecordList(input);authorize(actor,target.scope)
