@@ -12,3 +12,4 @@
 .check,.fields label.check{display:flex;align-items:flex-start;gap:.5rem}.check input{flex:none;margin:.4em 0 0}
 .content ul{padding-inline-start:1.25rem;margin:0}.content li{margin-block:.5rem}.content li span{display:block}.content pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .content dl{display:grid;gap:.75rem;margin:0}.content dt{font-weight:600}.content dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.directoryHeading{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap}.directoryHeading h2{margin:0 0 .5rem}.directoryHeading p{color:var(--teloa-muted)}.directoryFilters{grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr))}

@@ -1,5 +1,6 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
-import {artifactPublicationSourceKey,artifactPublicationSourceVersion,isArtifactPublicationRecordSource,businessObjectReference,type BusinessObjectSnapshot,type ArtifactPublication,type ArtifactPublicationTarget} from '@teloa/contract'
+import {artifactPublicationSourceKey,artifactPublicationSourceVersion,isArtifactPublicationRecordSource,businessObjectReference,type ArtifactAvailability,type BusinessObjectSnapshot,type ArtifactPublication,type ArtifactPublicationTarget} from '@teloa/contract'
+import type {ArtifactApi} from './artifact-api.ts'
 import type {Artifact,ArtifactVersion} from './artifact-preview.ts'
 import type {ArtifactPublicationApi,ArtifactPublicationPreview,RecordPublicationPreview} from './artifact-publication-api.ts'
 import type {ProjectApi} from './project-api.ts'
@@ -14,7 +15,7 @@ import {ArtifactPublicationRules} from './ArtifactPublicationRules.tsx'
 import {artifactReaderCopy} from './artifact-reader-copy.ts'
 import css from './ArtifactPublicationPanel.module.css'
 
-export type ArtifactPublicationPort={api:ArtifactPublicationApi;projects:Pick<ProjectApi,'list'>;scopes:readonly Pick<BusinessScopeLabel,'scope'|'title'>[];withdrawal:ArtifactWithdrawalApi;open:(id:string,current:()=>boolean)=>Promise<void>}
+export type ArtifactPublicationPort={api:ArtifactPublicationApi;projects:Pick<ProjectApi,'list'>;scopes:readonly Pick<BusinessScopeLabel,'scope'|'title'>[];withdrawal:ArtifactWithdrawalApi&Partial<Pick<ArtifactApi,'publicationWithdrawalRecoveries'|'recoveryMessage'>>;open:(id:string,current:()=>boolean)=>Promise<void>}
 type Props={port:ArtifactPublicationPort;blocked:boolean;identity?:object|undefined}&({artifact:Artifact;version:ArtifactVersion;record?:never}|{record:BusinessObjectSnapshot;artifact?:never;version?:never})
 type ProjectRow=Awaited<ReturnType<ProjectApi['list']>>[number]
 
@@ -85,13 +86,13 @@ export function ArtifactPublicationPanel({port,artifact,version,record,blocked,i
  </div>
 }
 
-function PublishedCopy({value,port,targetLabel,current}:{value:ArtifactPublication;port:ArtifactPublicationPort;targetLabel:string;current:()=>boolean}){
- const {t,locale,dateTime}=useI18n(),withdrawal=useArtifactWithdrawal(value.artifactId,port.withdrawal,1),reader=artifactReaderCopy(locale),[confirm,setConfirm]=useState(false),[opening,setOpening]=useState(false),[error,setError]=useState<unknown>(),active=useRef(false),openingRef=useRef(false)
+export function PublishedCopy({value,port,targetLabel,current,title,availability,updated}:{value:ArtifactPublication;port:ArtifactPublicationPort;targetLabel:string;current:()=>boolean;title?:string|undefined;availability?:ArtifactAvailability|undefined;updated?:((value:ArtifactAvailability)=>void)|undefined}){
+ const {t,locale,dateTime}=useI18n(),withdrawal=useArtifactWithdrawal(value.artifactId,port.withdrawal,1,availability?{initial:availability,refreshOnFocus:false,onChange:updated}:undefined),reader=artifactReaderCopy(locale),[confirm,setConfirm]=useState(false),[opening,setOpening]=useState(false),[error,setError]=useState<unknown>(),active=useRef(false),openingRef=useRef(false)
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[])
  const live=()=>active.current&&current()
  const open=async()=>{if(openingRef.current)return;openingRef.current=true;setOpening(true);setError(undefined);try{await port.open(value.artifactId,live)}catch(error){if(live())setError(error)}finally{openingRef.current=false;if(live())setOpening(false)}}
- return <article className={css.copy} aria-label={targetLabel}>
-  <h4>{targetLabel}</h4><p>{t(isArtifactPublicationRecordSource(value.source)?'artifact.recordPublication.sourceVersion':'artifact.publication.sourceVersion',{version:artifactPublicationSourceVersion(value.source)})} · <time dateTime={value.publishedAt}>{dateTime(value.publishedAt)}</time></p>
+ return <article className={css.copy} aria-label={title??targetLabel}>
+  <h4>{title??targetLabel}</h4>{title&&<p>{targetLabel}</p>}<p>{t(isArtifactPublicationRecordSource(value.source)?'artifact.recordPublication.sourceVersion':'artifact.publication.sourceVersion',{version:artifactPublicationSourceVersion(value.source)})} · <time dateTime={value.publishedAt}>{dateTime(value.publishedAt)}</time></p>
   {withdrawal.state==='withdrawn'&&<p role="status">{t('artifact.publication.withdrawn')}</p>}
   <div className={css.actions}><button type="button" disabled={opening} onClick={()=>void open()}>{t('artifact.publication.open')}</button>{withdrawal.state!=='withdrawn'&&!withdrawal.pending&&!confirm&&<button type="button" disabled={withdrawal.blocked} onClick={()=>setConfirm(true)}>{t('artifact.publication.withdraw')}</button>}</div>
   {confirm&&withdrawal.state!=='withdrawn'&&!withdrawal.pending&&<section className={css.notice}><p>{t('artifact.publication.withdrawInfo')}</p><div className={css.actions}><button type="button" onClick={()=>setConfirm(false)}>{t('market.common.cancel')}</button><button type="button" disabled={withdrawal.blocked} onClick={()=>{setConfirm(false);void withdrawal.withdraw()}}>{t('artifact.publication.withdrawConfirm')}</button></div></section>}

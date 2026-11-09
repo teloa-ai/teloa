@@ -1,3 +1,4 @@
+import {readArtifactPublicationDirectoryInput,readArtifactPublicationDirectoryPage,type ArtifactPublicationDirectoryInput} from '@teloa/contract'
 import {artifactInput,isArtifactFile,readArtifactMessageImageSnapshots,readArtifactPublication,readArtifactPublicationInput,readArtifactPublicationTarget,readArtifactPublicationSourceReference,isArtifactPublicationRecordSource,artifactPublicationSourceKey,businessObjectReference,readBusinessRecordSnapshot,WorkError,type ArtifactPublicationRecordSource,type BusinessObjectReference,type BusinessObjectSnapshot,type ArtifactFile,type ArtifactPublicationInput,type ArtifactPublicationTarget,type SavedArtifactVersion} from '@teloa/contract'
 import {read,type ArtifactSaveJournal} from './artifact-api.ts'
 import {recoveryStorageError} from './recovery-error.ts'
@@ -63,6 +64,7 @@ export function createArtifactPublicationApi(call:Call,journal?:ArtifactSaveJour
  return {
   rules:createArtifactPublicationRuleApi(call,ruleJournal),
   pendingItems,
+  async directory(input:Partial<ArtifactPublicationDirectoryInput>={}){const request=readArtifactPublicationDirectoryInput(input);return readArtifactPublicationDirectoryPage(await call('artifacts/publication/directory',request),request)},
   pending:(artifactId:string)=>pendingItems().find(row=>artifactPublicationSourceKey(row.input.source)===artifactId),
   recoveryError:()=>failure,
   /** 本人明确清理损坏的本机日志；不能清掉另一标签刚修复的有效请求，也不向服务端撤回或重发。 */

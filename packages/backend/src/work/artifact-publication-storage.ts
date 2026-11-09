@@ -61,6 +61,8 @@ export async function initializeArtifactPublications(pool:Pool){await pool.query
   end if;
  end $$;
  create index if not exists teloa_artifact_publications_original on teloa_artifact_publications(owner_id,source_artifact_id,published_at,artifact_id);
+ create index if not exists teloa_artifact_publications_directory on teloa_artifact_publications(owner_id,published_at desc,artifact_id desc);
+ create index if not exists teloa_artifact_publications_target_scope on teloa_artifact_publications(owner_id,(request_spec->'target'->>'scope'),published_at desc,artifact_id desc);
  create index if not exists teloa_artifact_publications_record on teloa_artifact_publications(owner_id,(source_record->>'scope'),(source_record->>'type'),(source_record->>'id'),published_at,artifact_id) where source_record is not null;
  create or replace function teloa_reject_artifact_publication_mutation() returns trigger language plpgsql as $$ begin raise exception 'published content and its audit are immutable'; end $$;
  drop trigger if exists teloa_artifact_publications_immutable on teloa_artifact_publications;

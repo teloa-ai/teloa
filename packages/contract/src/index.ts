@@ -108,6 +108,7 @@ export function isCapabilitySnapshot(value:unknown):value is CapabilitySnapshot 
 
 export * from './artifacts.ts'
 export * from './artifact-publication.ts'
+export * from './artifact-publication-directory.ts'
 export * from './artifact-publication-rules.ts'
 export * from './artifact-availability.ts'
 export function isSkillCatalog(value:unknown):value is CapabilitySnapshot['skills']{

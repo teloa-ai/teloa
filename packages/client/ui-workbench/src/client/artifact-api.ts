@@ -113,6 +113,18 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publica
   get:load,
   async availability(artifactId:string){const value=readArtifactAvailability(await call('artifacts/availability',{artifactId}));if(value.artifactId!==artifactId)throw Error('成果可用状态与请求对象不一致。');return value},
   withdrawalPending:(artifactId:string)=>pending.has('withdraw:'+artifactId),
+  /** 管理目录按需读取共享恢复记录；只投影明确发布副本的撤回，不加载成果正文。 */
+  publicationWithdrawalRecoveries:()=>{
+   try{const latest=journal?stored():new Map(pending)
+    // 已由其他标签核对完成的请求不继续显示；正在发送的内存请求仍由原调用收口。
+    if(!busy)for(const [key,request]of pending)if(key.startsWith('withdraw:')&&request.payload&&prepared(key,request.payload).source.kind==='publication'&&!latest.has(key))pending.delete(key)
+    return [...latest].flatMap(([key,request])=>{
+    if(!key.startsWith('withdraw:')||!request.payload)return []
+    const value=prepared(key,request.payload)
+    if(!busy&&value.withdrawing&&value.source.kind==='publication')pending.set(key,request)
+    return value.withdrawing&&value.source.kind==='publication'?[{artifactId:value.row.artifactId,title:value.source.title}]:[]
+   })}catch{return []}
+  },
   async withdraw(artifactId:string){
    if(recoveryError)throw recoveryError
    if(busy)throw Error('成果请求正在核对，请等待完成。')
@@ -135,7 +147,9 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publica
   async recoverWithdrawal(artifactId:string){
    if(recoveryError)throw recoveryError
    if(busy)throw Error('成果请求正在核对，请等待完成。')
-   const key='withdraw:'+artifactId,request=pending.get(key)
+   const key='withdraw:'+artifactId,shared=stored().get(key)
+   if(shared)pending.set(key,shared)
+   const request=pending.get(key)
    if(!request?.payload||!prepared(key,request.payload).withdrawing)throw Error('没有待核对的撤回请求。')
    busy=true
    try{await persist(key);return await sendWithdrawal(key,request)}catch(error){if(rejected(error))await finish(key);throw error}finally{busy=false}

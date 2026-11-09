@@ -1,6 +1,6 @@
 import type {KnowledgeTree,ResourceDirectory,ResourceDraft,SourceReference,WorkResource} from '@teloa/contract'
 import {isLocalMaterialSourceId} from './local-material-registration.ts'
-export type LibraryView='mine'|'recent'|'star'|'local'|'retrieval'|'space'
+export type LibraryView='mine'|'recent'|'star'|'local'|'retrieval'|'space'|'publications'
 export type LibraryPreferences={recent:{id:string;at:number}[];favorites:string[]}
 export type LibraryRow=((ResourceDraft|WorkResource)&{kind:'draft'|'resource';location:string;sourceUnavailable?:boolean;sourceVersionChanged?:boolean;knowledgeVersion?:number|undefined;visitedAt?:number|undefined})|{kind:'knowledge';id:string;title:string;sourceId:string;sourceVersion:string;version:number;knowledgeVersion:number;status:'saved';location:string;scopeIds?:readonly string[];visitedAt?:number|undefined}
 const empty=():LibraryPreferences=>({recent:[],favorites:[]})

@@ -11,6 +11,7 @@ import {BusinessScopeService} from './business-scopes.ts'
 import {assertProjectNewWork} from './project-work-admission.ts'
 import {artifactPublicationHash,artifactPublishedVersion,readArtifactPublicationRow,readArtifactPublicationSource} from './artifact-publication-storage.ts'
 import {readRecordPublicationSnapshot,recordPublicationHash,recordPublicationFile,recordPublishedVersion} from './record-publication-snapshot.ts'
+import {readPublicationDirectory} from './artifact-publication-directory.ts'
 
 export type ArtifactPublicationRecordReader=(db:PoolClient,owner:string,reference:BusinessObjectReference)=>Promise<{snapshot:BusinessObjectSnapshot;provenance:ArtifactProvenance}>
 
@@ -29,6 +30,7 @@ export class ArtifactPublicationService{
  readonly pool:Pool;readonly identity:{id:()=>string;now:()=>string};readonly readImage:ArtifactImageReader|undefined;readonly readRecord:ArtifactPublicationRecordReader|undefined
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},readImage?:ArtifactImageReader,readRecord?:ArtifactPublicationRecordReader){this.pool=pool;this.identity=identity;this.readImage=readImage;this.readRecord=readRecord}
  private artifacts(){return new ArtifactService(this.pool,this.identity,async()=>{throw new WorkError('teloa/forbidden','发布服务不修改原成果。')})}
+ async directory(owner:string,input:unknown){return readPublicationDirectory(this.pool,owner,input)}
  async preview(owner:string,input:unknown,signal?:AbortSignal){
   ownerInput(owner);const r=artifactInput(input,['artifactId','version']),artifactId=projectRuntimeUuid(r.artifactId),version=projectRuntimeVersion(r.version,1),db=await this.pool.connect()
   try{await db.query('begin');await assertArtifactAvailable(db,owner,artifactId,version);const original=await this.artifacts().readVersion(db,owner,artifactId,version),images=readArtifactMessageImageSnapshots(await prepareArtifactMessageImages(db,owner,original.content,this.readImage,signal));signal?.throwIfAborted();await db.query('commit');return {source:{artifactId,version},contentHash:artifactPublicationHash(original,images),artifact:original,...(images.length?{messageImages:images}:{})}}

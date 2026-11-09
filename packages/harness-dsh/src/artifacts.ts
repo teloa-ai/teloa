@@ -1,6 +1,6 @@
 import {ArtifactPublicationRuleService,ArtifactPublicationService,type ArtifactPublicationRecordReader,ArtifactRevisionRequestService,ArtifactService,ArtifactSnapshotStore,ArtifactFeedbackService,ArtifactMessageStore,taskArtifactSource,taskArtifactSessions,listConversationArtifacts} from '@teloa/backend'
 import {artifactInput,artifactFilePath,savedArtifactMessage,type SavedArtifactMessage,type SavedArtifactImage,WorkError,type Conversation,type ArtifactFile,type SavedArtifactSource} from '@teloa/contract'
-export const artifactEndpoints=['artifacts/publication/record-preview','artifacts/publication/rules/list','artifacts/publication/rules/save','artifacts/publication/rules/jobs','artifacts/publication/rules/retry','artifacts/publication/preview','artifacts/publication/publish','artifacts/publication/list','artifacts/conversation/list','artifacts/revision/request','artifacts/revision/list','artifacts/task/sessions','artifacts/task/source','artifacts/task/list','artifacts/role/list','artifacts/message/capture','artifacts/message/snapshot','artifacts/source','artifacts/capture','artifacts/create','artifacts/revise','artifacts/versions','artifacts/snapshot','artifacts/list','artifacts/feedback/add','artifacts/feedback/list','artifacts/availability','artifacts/withdraw']
+export const artifactEndpoints=['artifacts/publication/directory','artifacts/publication/record-preview','artifacts/publication/rules/list','artifacts/publication/rules/save','artifacts/publication/rules/jobs','artifacts/publication/rules/retry','artifacts/publication/preview','artifacts/publication/publish','artifacts/publication/list','artifacts/conversation/list','artifacts/revision/request','artifacts/revision/list','artifacts/task/sessions','artifacts/task/source','artifacts/task/list','artifacts/role/list','artifacts/message/capture','artifacts/message/snapshot','artifacts/source','artifacts/capture','artifacts/create','artifacts/revise','artifacts/versions','artifacts/snapshot','artifacts/list','artifacts/feedback/add','artifacts/feedback/list','artifacts/availability','artifacts/withdraw']
 /** 成果保存与方法复用共用真实来源读取，不按当前界面或模型文字猜归属。 */
 export function createArtifactSessionSource(owner:string,conversation:(sessionId:string)=>Promise<Conversation>){
  return async(sessionId:unknown):Promise<SavedArtifactSource>=>{
@@ -55,6 +55,7 @@ export function createArtifactHandler(owner:string,ports:{readRecord?:ArtifactPu
   }
   if(endpoint.startsWith('artifacts/publication/')){
    const publications=new ArtifactPublicationService(pool,{id:ports.id,now:ports.now},ports.readMessageImage,ports.readRecord);signal.throwIfAborted()
+   if(endpoint==='artifacts/publication/directory')return publications.directory(owner,payload)
    if(endpoint==='artifacts/publication/record-preview')return publications.previewRecord(owner,payload)
    if(endpoint==='artifacts/publication/preview')return publications.preview(owner,payload,signal)
    if(endpoint==='artifacts/publication/publish')return publications.publish(owner,payload)

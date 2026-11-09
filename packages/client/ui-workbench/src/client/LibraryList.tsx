@@ -1,15 +1,21 @@
 import {useCollectionWindow} from './collection-window.js'
+import {useEffect,useRef} from 'react'
 import {CollectionFooter} from './CollectionFooter.js'
-import {Clock3,FileText,Folder,Search,Star} from 'lucide-react'
+import {Clock3,FileText,Folder,Search,Share2,Star} from 'lucide-react'
 import {EmptyBlock} from './EmptyState.js'
 import type {LibraryPreferences,LibraryRow,LibraryView} from './library-views.js'
 import {useI18n} from './i18n/provider.js'
 import {businessLibraryText} from './business-library-presentation.js'
 import css from './ResourceManager.module.css'
 import {useBusinessScopes} from './business-scope-context.js'
-export function LibraryViews({view,onChange,retrieval=false}:{view:LibraryView;onChange:(view:LibraryView)=>void;retrieval?:boolean}){
- const {t}=useI18n()
- return <nav className={css.views} aria-label={t('library.views')}>{([['recent',Clock3],['star',Star],['mine',FileText],['local',Folder],...(retrieval?[['retrieval',Search] as const]:[])] as const).map(([key,Icon])=><button key={key} type="button" aria-current={view===key?'page':undefined} onClick={()=>onChange(key)}><Icon size={16}/>{t(`library.${key}`)}</button>)}</nav>
+export function LibraryViews({view,onChange,retrieval=false,publications=false}:{view:LibraryView;onChange:(view:LibraryView)=>void;retrieval?:boolean;publications?:boolean}){
+ const {t}=useI18n(),navigation=useRef<HTMLElement>(null)
+ useEffect(()=>{
+  const nav=navigation.current;if(!nav)return
+  const reveal=()=>{const current=nav.querySelector('[aria-current=page]');if(!current||!nav.clientWidth)return;const item=current.getBoundingClientRect(),bounds=nav.getBoundingClientRect();if(item.left<bounds.left)nav.scrollLeft+=item.left-bounds.left;else if(item.right>bounds.right)nav.scrollLeft+=item.right-bounds.right}
+  reveal();const observer=new ResizeObserver(reveal);observer.observe(nav);return()=>observer.disconnect()
+ },[view,publications,retrieval])
+ return <nav ref={navigation} className={css.views} aria-label={t('library.views')}>{([['recent',Clock3],['star',Star],['mine',FileText],['local',Folder],...(publications?[['publications',Share2] as const]:[]),...(retrieval?[['retrieval',Search] as const]:[])] as const).map(([key,Icon])=><button key={key} type="button" aria-current={view===key?'page':undefined} onClick={()=>onChange(key)}><Icon size={16}/>{t(`library.${key}`)}</button>)}</nav>
 }
 export function LibraryList({rows,view,query,preferences,open,favorite,clear,loading,browseAll,add}:{rows:LibraryRow[];view:LibraryView;query:string;preferences:LibraryPreferences;open:(row:LibraryRow)=>void;favorite:(id:string)=>void;clear:()=>void;loading:boolean;browseAll:()=>void;add:()=>void}){
  const {locale,t}=useI18n(),copy=businessLibraryText(locale),time=(at:number)=>new Intl.DateTimeFormat(locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(at)
