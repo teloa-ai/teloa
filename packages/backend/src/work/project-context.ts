@@ -126,6 +126,8 @@ export class ProjectContextService{
     const entry=(await db.query('select * from teloa_project_context_entries where id=$1 and project_id=$2',[change.entryId,projectId])).rows[0]
     if(!entry)throw missing()
     if(entry.state!=='active'||entry.kind!=='memory'||entry.version!==change.entryVersion)throw conflict('只能分享当前有效的记忆修订。')
+    const sourceAvailable=availability.get(this.pool)?.get(owner)
+    if(sourceAvailable&&!await sourceAvailable(db,owner,{entryId:entry.id,entryVersion:entry.version}))throw conflict('来源的原始依据已失效，不能分享。')
     if((await db.query('select 1 from teloa_project_context_shares where entry_id=$1 and entry_version=$2 and target_project_id=$3 and not revoked',[change.entryId,change.entryVersion,change.targetProjectId])).rowCount)throw conflict('此版本已分享至目标项目。')
     for(const id of [projectId,change.targetProjectId])if((await db.query("select count(*)::int n from teloa_project_context_shares s join teloa_project_context_entries e on e.id=s.entry_id where (s.source_project_id=$1 or s.target_project_id=$1) and not s.revoked and e.state='active'",[id])).rows[0].n>=1000)throw conflict('项目分享记录已达上限。')
     await db.query('insert into teloa_project_context_shares(id,source_project_id,target_project_id,entry_id,entry_version,request_id,created_at) values($1,$2,$3,$4,$5,$6,$7)',[this.identity.id(),projectId,change.targetProjectId,change.entryId,change.entryVersion,requestId,this.identity.now()]);affected.add(change.targetProjectId)
@@ -135,6 +137,8 @@ export class ProjectContextService{
     const source=await this.project(db,owner,previous.source_project_id,true)
     const current=(await db.query("select * from teloa_project_context_entries where id=$1 and project_id=$2 and state='active' and kind='memory'",[previous.entry_id,source.id])).rows[0]
     if(!current||current.version!==change.entryVersion||current.version<=previous.entry_version||source.definition.state==='archived')throw conflict('来源版本已变化，或没有可采用的新版本。')
+    const sourceAvailable=availability.get(this.pool)?.get(owner)
+    if(sourceAvailable&&!await sourceAvailable(db,owner,{entryId:current.id,entryVersion:current.version}))throw conflict('来源的原始依据已失效，不能采用。')
     await db.query('update teloa_project_context_shares set revoked=true where id=$1',[previous.id])
     await db.query('insert into teloa_project_context_shares(id,source_project_id,target_project_id,entry_id,entry_version,request_id,created_at) values($1,$2,$3,$4,$5,$6,$7)',[this.identity.id(),source.id,projectId,current.id,current.version,requestId,this.identity.now()])
     affected.add(source.id)

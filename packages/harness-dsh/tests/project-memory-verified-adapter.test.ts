@@ -10,6 +10,9 @@ import {initializeRoles} from '../../backend/src/work/roles.ts'
 import {initializeTasks,TaskService} from '../../backend/src/work/tasks.ts'
 import {initializeTaskTransitions,initializeTaskCompletions,TaskTransitions} from '../../backend/src/work/task-transitions.ts'
 import {initializeArtifacts,ArtifactService} from '../../backend/src/work/artifacts.ts'
+import {ArtifactAvailabilityService} from '../../backend/src/work/artifact-availability.ts'
+import {ArtifactPublicationService} from '../../backend/src/work/artifact-publications.ts'
+import {registerProjectArtifactAccess} from '../../backend/src/work/project-artifact-access.ts'
 import {initializeArtifactSnapshots} from '../../backend/src/work/artifact-snapshots.ts'
 import {taskArtifactSource} from '../../backend/src/work/artifact-task-source.ts'
 import {initializeConversationWork,workRequestChildId} from '../../backend/src/work/conversation-work.ts'
@@ -75,8 +78,21 @@ test('正式ResourceService持行锁读取派发资料回执，不被核验事�
  const hidden=await context.get(owner,{projectId:project.id});assert.equal(hidden.entries[0]?.state,'withdrawn');assert.equal(hidden.entries[0]?.markdown,null)
 })
 
-test('正式资料摘要验证回执回读原父消息与固定成果，资料改版和权限变化使证据失效',async()=>{
+for(const publishedAncestor of [false,true])test(publishedAncestor?'正式结项证据继承发布目标与撤回限制，原件撤回不影响显式发布的独立性':'正式资料摘要验证回执回读原父消息与固定成果，资料改版和权限变化使证据失效',async t=>{
  const owner=randomUUID(),parentRequest=randomUUID(),sessionId='original-'+randomUUID(),messageId=randomUUID(),requestId=randomUUID()
+ let ancestor:{artifacts:ArtifactService;runtime:ProjectRuntimeService;projectId:string;original:string;publication:string}|undefined
+ if(publishedAncestor){
+  const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(_actor,id)=>({sessionId:id,title:'原父会话',scope:'general',kind:'ordinary',submitted:true,running:false})})
+  const resources=new ResourceService(pool,{list:async()=>({schema:'teloa.reference-list/v1',references:[]}),current:async()=>{throw Error('无资料引用')},read:async()=>{throw Error('无资料引用')}},identity)
+  t.after(()=>runtime.dispose());t.after(registerProjectArtifactAccess(owner,runtime,resources))
+  const project=await new ProjectService(pool,identity).create(owner,{requestId:randomUUID(),fields:{scope:'general',title:'发布目标项目',goal:'核验当前消费范围',state:'planning',dueDate:null,links:[],references:[]}})
+  await runtime.bind(owner,{requestId:randomUUID(),sessionId,projectId:project.id,expectedVersion:0,memoryMode:'enabled'})
+  const originals=new ArtifactService(pool,identity,async(_actor,source)=>({source,sessionIds:[]})),publications=new ArtifactPublicationService(pool,identity)
+  const original=await originals.create(owner,{requestId:randomUUID(),source:{kind:'session',id:'source-'+randomUUID(),scope:'general',version:'fixed',title:'原始资料'},content:{title:'明确发布的依据',sections:[{id:'body',title:'依据',text:'独立发布的固定内容'}],snapshotIds:[],note:'固定发布'}})
+  const preview=await publications.preview(owner,{artifactId:original.artifactId,version:1}),publication=await publications.publish(owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'project',scope:'general',projectId:project.id}})
+  const input=await new ArtifactAvailabilityService(pool,identity.now).admitInput(owner,{sessionId,references:[{artifactId:publication.artifactId,version:1}]});await input.release()
+  ancestor={artifacts:originals,runtime,projectId:project.id,original:original.artifactId,publication:publication.artifactId}
+ }
  const policy={kind:'verified',verifier:'material-version-summary',verifierVersion:1,authorizationVersion:1} as const
  const tasks=new TaskService(pool,identity),states=new TaskTransitions(pool,identity)
  const initial=await tasks.create(owner,{requestId:workRequestChildId(parentRequest,'task'),fields:{title:'资料核对',goal:'核对固定版本',scope:'general'}})
@@ -88,7 +104,7 @@ test('正式资料摘要验证回执回读原父消息与固定成果，资料�
  const text='本轮核对的固定资料正文。',hash=createHash('sha256').update(text).digest('hex'),resourceId=randomUUID()
  const fixed={id:resourceId,version:1,title:'验收材料',sourceId:'controlled_source',sourceVersion:hash,text}
  const run={id:randomUUID(),taskId:task.id,state:'ended',evidence:{state:'ended',reason:'completed',endSeq:12},knowledge:[fixed]}
- const artifacts=new ArtifactService(pool,identity,async(actor,source,db)=>({source:await taskArtifactSource(db,actor,source.id,true),sessionIds:[]}))
+ const artifacts=new ArtifactService(pool,identity,async(actor,source,db)=>({source:await taskArtifactSource(db,actor,source.id,true),sessionIds:publishedAncestor?[sessionId]:[]}))
  const verifier=createTaskCompletionVerifiers({material:async()=>fixed,saveMaterialSummaryArtifact:async(input,delivery)=>({receiptId:delivery.requestId,artifact:await artifacts.createInTransaction(input.db,owner,{requestId:delivery.requestId,source:await taskArtifactSource(input.db,owner,task.id,true),content:delivery.content})})})
  const candidate={runId:run.id,terminalEventSeq:12,receiptIds:[],artifactIds:[]},db=await pool.connect()
  try{
@@ -112,6 +128,21 @@ test('正式资料摘要验证回执回读原父消息与固定成果，资料�
  scope='general'
  await assert.rejects(adapter.recover(new AbortController().signal,async()=>{throw Error('temporary downstream failure')}),/temporary downstream failure/)
  let recovered=0;await adapter.recover(new AbortController().signal,async()=>{recovered++});assert.equal(recovered,1)
+ const completion=(await pool.query('select artifact_id,artifact_version from teloa_task_completions where owner_id=$1 and task_id=$2',[owner,task.id])).rows[0]!,saved=await artifacts.list(owner,{artifactId:completion.artifact_id})
+ if(ancestor){
+  const withdraw=async(artifactId:string)=>{const rows=await ancestor!.artifacts.list(owner,{artifactId});await ancestor!.artifacts.withdraw(owner,{requestId:randomUUID(),artifactId,expectedVersion:1,source:rows[0]!.source})}
+  await withdraw(ancestor.original)
+  assert.ok(await adapter.loadVerifiedEvidence(owner,sourceId),'发布后的独立快照不因原件撤回而失效')
+  await ancestor.runtime.bind(owner,{requestId:randomUUID(),sessionId,projectId:null,expectedVersion:1,memoryMode:'enabled'})
+  assert.equal(await adapter.loadVerifiedEvidence(owner,sourceId),null,'脱离发布目标项目后不能再把回执用于派生记忆')
+  await ancestor.runtime.bind(owner,{requestId:randomUUID(),sessionId,projectId:ancestor.projectId,expectedVersion:2,memoryMode:'enabled'})
+  assert.ok(await adapter.loadVerifiedEvidence(owner,sourceId))
+  assert.deepEqual((await pool.query('select artifact_id,version from teloa_artifact_input_versions where owner_id=$1 and session_id=$2',[owner,sessionId])).rows,[{artifact_id:ancestor.publication,version:1}],'回执核验不把结项成果登记为新的会话输入')
+  await withdraw(ancestor.publication)
+ }else await artifacts.withdraw(owner,{requestId:randomUUID(),artifactId:completion.artifact_id,expectedVersion:completion.artifact_version,source:saved[0]!.source})
+ assert.equal(await adapter.loadVerifiedEvidence(owner,sourceId),null,'结项回执不能绕过成果撤回继续成为记忆证据')
+ assert.deepEqual(await adapter.verifiedSources(sessionId,messageId),[])
+ assert.deepEqual(await artifacts.list(owner,{artifactId:completion.artifact_id}),saved,'本人历史仍保留')
  await pool.query('update teloa_task_transitions set request_spec=request_spec-\'verifiedCompletion\' where owner_id=$1 and request_id=$2',[owner,requestId])
  assert.equal(await adapter.loadVerifiedEvidence(owner,sourceId),null)
 })

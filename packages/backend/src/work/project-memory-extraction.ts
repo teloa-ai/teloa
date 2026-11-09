@@ -115,6 +115,7 @@ export async function initializeProjectMemoryExtraction(pool:Pool){
    created_at timestamptz not null,primary key(owner_id,id),foreign key(owner_id,event_id) references teloa_project_extraction_events(owner_id,event_id),unique(owner_id,event_id,kind,topic_key)
   );
   create unique index if not exists teloa_project_extraction_resolution on teloa_project_extraction_candidates(owner_id,resolution_request_id) where resolution_request_id is not null;
+  create index if not exists teloa_project_extraction_entry_sources on teloa_project_extraction_candidates(owner_id,(saved->>'entryId'),((saved->>'entryVersion')::integer));
   create table if not exists teloa_project_extraction_forgotten_sources(owner_id text not null,source_id text not null,created_at timestamptz not null,primary key(owner_id,source_id));
   create table if not exists teloa_project_extraction_retries(owner_id text not null,request_id uuid not null,event_id uuid not null,project_id uuid not null,primary key(owner_id,request_id),foreign key(owner_id,event_id) references teloa_project_extraction_events(owner_id,event_id));
  `)
@@ -140,17 +141,23 @@ export class ProjectMemoryExtractionService{
  private async sourceAvailable(db:PoolClient,owner:string,event:ProjectExtractionEvent){
   return !(await db.query('select 1 from teloa_project_extraction_forgotten_sources where owner_id=$1 and source_id=any($2::text[])',[owner,sources(event)])).rowCount&&await this.ports.sourceAvailable(db,owner,event)
  }
- /** 自动保存与采纳候选的确切派生修订继承来源约束；本人独立编辑的新修订不继承旧来源。 */
+ /** 自动保存、采纳及其后续普通编辑都继承来源；新正文不能解除旧修订的来源限制。 */
  async entryAvailableInTransaction(db:PoolClient,owner:string,input:{entryId:string;entryVersion:number}):Promise<boolean>{
   this.owner(owner);if(!uuid(input.entryId)||!version(input.entryVersion))throw invalid()
   let checking=this.checkingEntries.get(db);if(!checking){checking=new Set();this.checkingEntries.set(db,checking)}
   const key=JSON.stringify([owner,input.entryId,input.entryVersion]);if(checking.has(key)||checking.size>=1024)return false
   checking.add(key)
   try{
-   const rows=(await db.query("select c.status,e.event from teloa_project_extraction_candidates c join teloa_project_extraction_events e on e.owner_id=c.owner_id and e.event_id=c.event_id where c.owner_id=$1 and c.saved->>'entryId'=$2 and (c.saved->>'entryVersion')::integer=$3",[owner,input.entryId,input.entryVersion])).rows as Array<{status:ProjectExtractionCandidate['status'];event:ProjectExtractionEvent}>
-   if(!rows.length)return true
-   for(const row of rows)if(row.status==='applied'&&await this.sourceAvailable(db,owner,row.event))return true
-   return false
+   const rows=(await db.query("select c.status,e.event,(c.saved->>'entryVersion')::integer as version from teloa_project_extraction_candidates c join teloa_project_extraction_events e on e.owner_id=c.owner_id and e.event_id=c.event_id where c.owner_id=$1 and c.saved->>'entryId'=$2 and (c.saved->>'entryVersion')::integer<=$3 order by (c.saved->>'entryVersion')::integer,c.id",[owner,input.entryId,input.entryVersion])).rows as Array<{status:ProjectExtractionCandidate['status'];event:ProjectExtractionEvent;version:number}>
+   const revisions=new Map<number,typeof rows>()
+   for(const row of rows){const group=revisions.get(row.version)??[];group.push(row);revisions.set(row.version,group)}
+   // 同一正文版本已有的独立完整证据可继续支持该版本；普通后续编辑还须满足每个历史派生修订。
+   for(const group of revisions.values()){
+    let supported=false
+    for(const row of group)if(row.status==='applied'&&await this.sourceAvailable(db,owner,row.event)){supported=true;break}
+    if(!supported)return false
+   }
+   return true
   }finally{checking.delete(key);if(!checking.size)this.checkingEntries.delete(db)}
  }
  private async eligible(db:PoolClient,owner:string,event:ProjectExtractionEvent,allowArchived=false){
@@ -307,11 +314,8 @@ export class ProjectMemoryExtractionService{
    let withdrawnEntries=0;const handled=new Set<string>()
    for(const row of rows){
     if(!row.saved||handled.has(row.saved.entryId))continue;handled.add(row.saved.entryId)
-    const other=(await db.query("select e.event from teloa_project_extraction_candidates c join teloa_project_extraction_events e on e.owner_id=c.owner_id and e.event_id=c.event_id where c.owner_id=$1 and c.status='applied' and c.saved->>'entryId'=$2 and (c.saved->>'entryVersion')::integer=$3",[owner,row.saved.entryId,row.saved.entryVersion])).rows as Array<{event:ProjectExtractionEvent}>
-    let supported=false;for(const value of other)if(await this.sourceAvailable(db,owner,value.event)){supported=true;break}
-    if(supported)continue
     const current=await this.ports.readCurrent(db,owner,{projectId:row.project_id,kind:row.proposal.kind,topic:row.proposal.topic})
-    if(current.entry?.id===row.saved.entryId&&current.entry.version===row.saved.entryVersion){await this.ports.withdraw(db,owner,{requestId:stableId(['teloa/project-extraction-forget',owner,input.sourceId,current.entry.id,current.entry.version]),projectId:row.project_id,entryId:current.entry.id,expectedEntryVersion:current.entry.version},signal);withdrawnEntries++}
+    if(current.entry?.id===row.saved.entryId&&current.entry.version>=row.saved.entryVersion&&!await this.entryAvailableInTransaction(db,owner,{entryId:current.entry.id,entryVersion:current.entry.version})){await this.ports.withdraw(db,owner,{requestId:stableId(['teloa/project-extraction-forget',owner,input.sourceId,current.entry.id,current.entry.version]),projectId:row.project_id,entryId:current.entry.id,expectedEntryVersion:current.entry.version},signal);withdrawnEntries++}
    }
    signal?.throwIfAborted();return {events:events.rowCount??0,candidates:rows.length,withdrawnEntries}
   })

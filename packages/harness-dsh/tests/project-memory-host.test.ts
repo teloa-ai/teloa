@@ -6,7 +6,7 @@ import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontaine
 import {WorkBudgetService,initializeWorkBudgets} from '../../backend/src/work/work-budget.ts'
 import {initializeBusinessSpaces} from '../../backend/src/work/business-spaces.ts'
 import {initializeProjects,ProjectService} from '../../backend/src/work/projects.ts'
-import {initializeProjectContext,ProjectContextService} from '../../backend/src/work/project-context.ts'
+import {initializeProjectContext,ProjectContextService,registerProjectMemoryAvailability} from '../../backend/src/work/project-context.ts'
 import {initializeProjectRuntime,ProjectRuntimeService} from '../../backend/src/work/project-runtime.ts'
 import {initializeProjectMemoryExtraction} from '../../backend/src/work/project-memory-extraction.ts'
 import {readProjectMemoryAssertion,withProjectMemoryBudget,createProjectMemoryHost,projectMemoryContextSourceId,refreshProjectMemorySources,type ProjectMemoryHostMessage,type ProjectMemoryVerifiedEvidence} from '../src/project-memory-host.ts'
@@ -20,6 +20,8 @@ const identity={id:randomUUID,now:()=>new Date().toISOString()}
 before(async()=>{
  container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:4,statement_timeout:4000})
  await pool.query('create table teloa_work_budget_accounts(id uuid not null,owner_id text not null,created_at timestamptz not null,primary key(owner_id,id))')
+ // 辅助记忆预算不创建任务或轮次；仅提供预算外键需要的空身份表。
+ await pool.query('create table teloa_work_controls(id uuid not null,owner_id text not null,primary key(owner_id,id))')
  await initializeWorkBudgets(pool)
  await initializeBusinessSpaces(pool);await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool);await initializeProjectMemoryExtraction(pool)
  await pool.query('create table test_project_verified_receipts(owner_id text not null,source_id text not null,receipt jsonb not null,primary key(owner_id,source_id))')
@@ -52,7 +54,9 @@ async function hostFixture(text='请记住：验收使用隔离目录。'){
  const inputs:Array<{owner:string;sessionId:string;messageId:string}>=[]
  const hostOptions:Parameters<typeof createProjectMemoryHost>[0]={owner,pool,identity,runtime,context,loadMessage:async(actor,sid,mid)=>{inputs.push({owner:actor,sessionId:sid,messageId:mid});return sid===sessionId&&mid===messageId?structuredClone(visible):null},generateAuthorized:async(event)=>generate(event),resultCurrent:()=>syncCurrent(),worker:{pollMs:60000}}
  const host=createProjectMemoryHost(hostOptions)
- return {owner,sessionId,messageId,project,context,runtime,original,host,hostOptions,inputs,setSource:(change:Partial<ProjectMemoryHostMessage>)=>{visible={...visible,...change}},setGenerate:(value:typeof generate)=>{generate=value},setCurrent:(value:()=>void)=>{syncCurrent=value},close:()=>{host.dispose();runtime.dispose()}}
+ runtime.ports.memoryAvailable=(db,actor,input)=>host.service.entryAvailableInTransaction(db,actor,input)
+ const releaseAvailability=registerProjectMemoryAvailability(pool,owner,runtime.ports.memoryAvailable)
+ return {owner,sessionId,messageId,project,context,runtime,original,host,hostOptions,inputs,setSource:(change:Partial<ProjectMemoryHostMessage>)=>{visible={...visible,...change}},setGenerate:(value:typeof generate)=>{generate=value},setCurrent:(value:()=>void)=>{syncCurrent=value},close:()=>{releaseAvailability();host.dispose();runtime.dispose()}}
 }
 test('真实宿主只读取本轮原消息，默认策略偏移初始0并通过B1同事务自动保存',async t=>{
  const f=await hostFixture();t.after(f.close)
@@ -106,7 +110,7 @@ test('最终固定许可失效使B1事务回滚，本人明确接受则按直接
  await explicit.host.service.resolveCandidate(explicit.owner,{candidateId:row.id,action:'accept',expectedContextVersion:0,requestId:randomUUID()})
  assert.equal((await explicit.context.get(explicit.owner,{projectId:explicit.project.id})).entries[0]?.markdown,'验收使用隔离目录。')
 })
-test('采纳候选的真实B1修订仍继承原证据，撤权未扫描即拒绝；本人直接编辑的新修订独立可读',async t=>{
+test('采纳候选及本人普通编辑都继承原证据，撤权未扫描即停止读取并保留历史',async t=>{
  const f=await hostFixture('有人说：验收使用隔离目录。');t.after(f.close)
  await f.host.ingest({sessionId:f.sessionId,messageId:f.messageId});await f.host.service.drain(f.owner)
  const row=(await f.host.service.listCandidates(f.owner,{projectId:f.project.id}))[0]!
@@ -117,9 +121,40 @@ test('采纳候选的真实B1修订仍继承原证据，撤权未扫描即拒绝
   f.setSource({available:false})
   assert.equal(await f.host.service.entryAvailableInTransaction(db,f.owner,{entryId:accepted.id,entryVersion:1}),false)
   await f.context.mutate(f.owner,{projectId:f.project.id,requestId:randomUUID(),expectedVersion:1,change:{kind:'save-entry',entryId:accepted.id,entryKind:'memory',topic:accepted.topic,markdown:'本人直接编辑：只使用本轮核实过的资料。'}})
-  assert.equal(await f.host.service.entryAvailableInTransaction(db,f.owner,{entryId:accepted.id,entryVersion:2}),true)
-  assert.equal((await f.context.get(f.owner,{projectId:f.project.id})).entries[0]?.version,2)
+  assert.equal(await f.host.service.entryAvailableInTransaction(db,f.owner,{entryId:accepted.id,entryVersion:2}),false)
+  const hidden=(await f.context.get(f.owner,{projectId:f.project.id})).entries[0]!;assert.equal(hidden.version,2);assert.equal(hidden.state,'withdrawn');assert.equal(hidden.markdown,null)
+  assert.equal((await pool.query('select markdown from teloa_project_context_revisions where entry_id=$1 and version=2',[accepted.id])).rows[0].markdown,'本人直接编辑：只使用本轮核实过的资料。')
+  const sourceId=(await pool.query('select event from teloa_project_extraction_events where owner_id=$1 and event_id=$2',[f.owner,row.eventId])).rows[0].event.sourceId
+  assert.equal((await f.host.service.forgetSource(f.owner,{sourceId})).withdrawnEntries,1)
  }finally{db.release()}
+})
+test('普通编辑后的派生记忆和已有分享即时失效，拒绝再分享及采用新版，冷恢复仍保留限制',async t=>{
+ const f=await hostFixture();t.after(f.close)
+ f.runtime.ports.memoryAvailable=(db,owner,input)=>f.host.service.entryAvailableInTransaction(db,owner,input)
+ await f.host.ingest({sessionId:f.sessionId,messageId:f.messageId});await f.host.service.drain(f.owner)
+ const entry=(await f.context.get(f.owner,{projectId:f.project.id})).entries[0]!
+ const projects=new ProjectService(pool,identity),create=(title:string)=>projects.create(f.owner,{requestId:randomUUID(),fields:{scope:'general',title,goal:'核对分享来源',dueDate:null,state:'planning',links:[],references:[]}})
+ const target=await create('已有分享'),other=await create('新的分享'),targetSession='target-'+randomUUID()
+ await f.context.mutate(f.owner,{projectId:f.project.id,requestId:randomUUID(),expectedVersion:1,change:{kind:'share',entryId:entry.id,entryVersion:1,targetProjectId:target.id}})
+ const shared=(await f.context.get(f.owner,{projectId:target.id})).shares[0]!
+ await f.context.mutate(f.owner,{projectId:f.project.id,requestId:randomUUID(),expectedVersion:2,change:{kind:'save-entry',entryId:entry.id,entryKind:'memory',topic:entry.topic,markdown:'修改过的验收目录仍来自原消息。'}})
+ await f.runtime.bind(f.owner,{requestId:randomUUID(),sessionId:targetSession,projectId:target.id,expectedVersion:0,memoryMode:'enabled'})
+ const prepare=(sessionId:string)=>f.runtime.prepare(f.owner,{sessionId,messageId:randomUUID(),query:'验收目录'})
+ assert.match((await prepare(targetSession))!.text,/验收使用隔离目录/)
+ assert.match((await prepare(f.sessionId))!.text,/修改过的验收目录/)
+ f.setSource({available:false})
+ // 不等待扫描器，直接消费、再分享以及已分享项目的采用新版都须重验来源。
+ await assert.rejects(f.context.mutate(f.owner,{projectId:f.project.id,requestId:randomUUID(),expectedVersion:3,change:{kind:'share',entryId:entry.id,entryVersion:2,targetProjectId:other.id}}),{code:'teloa/conflict',message:'来源的原始依据已失效，不能分享。'})
+ await assert.rejects(f.context.mutate(f.owner,{projectId:target.id,requestId:randomUUID(),expectedVersion:1,change:{kind:'update-share',shareId:shared.id,entryVersion:2}}),{code:'teloa/conflict',message:'来源的原始依据已失效，不能采用。'})
+ const hidden=await f.context.get(f.owner,{projectId:target.id});assert.equal(hidden.version,1);assert.equal(hidden.shares[0]!.status,'unavailable');assert.equal(hidden.shares[0]!.markdown,null)
+ assert.doesNotMatch((await prepare(targetSession))!.text,/验收使用隔离目录/)
+ assert.doesNotMatch((await prepare(f.sessionId))!.text,/修改过的验收目录/)
+ f.host.dispose();await initializeProjectMemoryExtraction(pool)
+ const recovered=createProjectMemoryHost(f.hostOptions);t.after(recovered.dispose)
+ t.after(registerProjectMemoryAvailability(pool,f.owner,(db,actor,input)=>recovered.service.entryAvailableInTransaction(db,actor,input)))
+ assert.equal((await f.context.get(f.owner,{projectId:f.project.id})).entries[0]!.markdown,null,'冷恢复不能使旧的普通编辑摆脱原来源')
+ assert.deepEqual((await pool.query('select version,markdown from teloa_project_context_revisions where entry_id=$1 order by version',[entry.id])).rows,[{version:1,markdown:'验收使用隔离目录。'},{version:2,markdown:'修改过的验收目录仍来自原消息。'}])
+ assert.equal((await pool.query('select count(*)::int n from teloa_project_context_shares where entry_id=$1',[entry.id])).rows[0].n,1,'拒绝的分享操作不能新增指针')
 })
 test('宿主忘记沿B1撤回真实当前条目，停止worker保留未处理持久事件',async t=>{
  const f=await hostFixture();t.after(f.close);const queued=await f.host.ingest({sessionId:f.sessionId,messageId:f.messageId});assert.ok(queued)
@@ -331,6 +366,7 @@ test('旧预算kind约束升级可重复执行，保留原routing回执并允许
  await pool.query('create schema "'+schema+'"')
  const legacy=new Pool({connectionString:container.getConnectionUri(),options:'-csearch_path='+schema});t.after(()=>legacy.end())
  await legacy.query('create table teloa_work_budget_accounts(id uuid not null,owner_id text not null,created_at timestamptz not null,primary key(owner_id,id))')
+ await legacy.query('create table teloa_work_controls(id uuid not null,owner_id text not null,primary key(owner_id,id))')
  await initializeWorkBudgets(legacy)
  const owner=randomUUID(),budgets=new WorkBudgetService(legacy,identity),routing=await budgets.reserveOwnerRouting(owner,{modelRequestId:'routing:'+randomUUID(),tokens:10})
  await legacy.query("alter table teloa_work_budget_reservations drop constraint teloa_work_budget_reservations_kind_check;alter table teloa_work_budget_reservations add constraint teloa_work_budget_reservations_kind_check check(kind in ('goal','team','routing','retry'))")

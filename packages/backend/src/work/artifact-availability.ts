@@ -64,6 +64,13 @@ export async function assertArtifactAvailable(db:Db,owner:string,artifactId:stri
 export class ArtifactAvailabilityService{
  readonly pool:Pool;readonly now:()=>string
  constructor(pool:Pool,now:()=>string){this.pool=pool;this.now=now}
+ /** 固定成果作为派生证据使用前复核当前来源权限；不登记新的会话输入，也不改写来源。 */
+ async assertSourceInTransaction(db:PoolClient,owner:string,input:{sessionId:string;artifactId:string;version:number}):Promise<void>{
+  const row=artifactInput(input,['sessionId','artifactId','version'])
+  if(typeof row.sessionId!=='string'||!/^[-\w]{1,128}$/.test(row.sessionId)||!Number.isSafeInteger(row.version)||Number(row.version)<1)throw new WorkError('teloa/invalid-input','成果证据需要真实会话身份和固定版本。')
+  const admitted=await assertArtifactAvailable(db,owner,row.artifactId as string,row.version as number)
+  await authorizeArtifactProjectSources(this.pool,db,owner,{...admitted,sessionId:row.sessionId})
+ }
  /** 最终发送持有此准入直到 provider 已开始返回或迭代结束；失败/取消也必须 release。
   * 来源绑定保守保留：未知外发不能因没有响应而被误当从未进入该会话。
   */

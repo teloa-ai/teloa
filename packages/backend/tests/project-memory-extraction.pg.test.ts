@@ -144,6 +144,16 @@ test('本人明确纠正只修订匹配真实条目版本，不产生另一同�
  const event={...f.event,eventId:randomUUID(),messageId:'correction',sourceId:'correction:'+randomUUID(),evidence:[{id:'correction',kind:'decision' as const,text:markdown,assertion:markdown,correction:{entryId:old.id,entryVersion:1}}]}
  f.setGenerate(async()=>[proposal]);await f.service.enqueue(f.owner,event);await f.service.drain(f.owner)
  const entries=await f.entries();assert.equal(entries.length,1);assert.equal(entries[0].version,2);assert.equal(entries[0].markdown,markdown)
+ const db=await pool.connect()
+ try{
+  await f.sourceUnavailable(event.sourceId)
+  assert.equal(await f.service.entryAvailableInTransaction(db,f.owner,{entryId:old.id,entryVersion:1}),true,'后续修订的来源失效不倒改旧版本依据')
+  assert.equal(await f.service.entryAvailableInTransaction(db,f.owner,{entryId:old.id,entryVersion:2}),false)
+  await pool.query('update test_extraction_sources set available=true where owner_id=$1 and source_id=$2',[f.owner,event.sourceId])
+  await f.sourceUnavailable()
+  assert.equal(await f.service.entryAvailableInTransaction(db,f.owner,{entryId:old.id,entryVersion:2}),false,'普通纠正未重新发布，仍须保留旧版本来源限制')
+ }finally{db.release()}
+ assert.equal((await f.service.forgetSource(f.owner,{sourceId:f.event.sourceId})).withdrawnEntries,1)
 })
 test('同事件同主题互斥提议只留一份带双方依据的冲突，不能最后写入胜出',async()=>{
  const f=await fixture(),alternative={...f.proposal,markdown:'另一种目录策略。'}
@@ -249,16 +259,25 @@ test('候选只在真实来源仍可读时展示原轮次和原证据，撤权�
  assert.deepEqual(row.evidence,[{kind:'decision',text:f.event.evidence[0]!.text}])
  await f.sourceUnavailable();assert.deepEqual(await f.service.listCandidates(f.owner,{projectId:f.event.projectId}),[])
 })
-test('上下文召回即时核自动修订真实来源，撤权未扫描也拒绝；本人新修订不继承旧许可',async()=>{
+test('上下文召回即时核自动修订真实来源，普通编辑保留旧来源，撤权未扫描也拒绝',async()=>{
  const f=await fixture();await f.service.enqueue(f.owner,f.event);await f.service.drain(f.owner)
  const entry=(await f.entries())[0]!,db=await pool.connect()
  try{
   assert.equal(await f.service.entryAvailableInTransaction(db,f.owner,{entryId:entry.id,entryVersion:1}),true)
   await f.sourceUnavailable()
   assert.equal(await f.service.entryAvailableInTransaction(db,f.owner,{entryId:entry.id,entryVersion:1}),false)
-  assert.equal(await f.service.entryAvailableInTransaction(db,f.owner,{entryId:entry.id,entryVersion:2}),true)
+  assert.equal(await f.service.entryAvailableInTransaction(db,f.owner,{entryId:entry.id,entryVersion:2}),false)
   assert.equal((await f.entries()).length,1,'只读核验不能改条目或重新拿本人事务锁')
  }finally{db.release()}
+})
+test('普通编辑后的当前记忆随旧来源撤回，独立新建条目及原历史保持',async()=>{
+ const f=await fixture();await f.service.enqueue(f.owner,f.event);await f.service.drain(f.owner)
+ const original=(await f.entries())[0]!
+ await pool.query('update test_extraction_entries set version=2,markdown=$3 where owner_id=$1 and id=$2',[f.owner,original.id,'手工补充后的正文'])
+ const independent=randomUUID();await pool.query('insert into test_extraction_entries values($1,$2,$3,$4,$5,$6,1,true)',[f.owner,f.event.projectId,independent,'memory','独立的新主题','本人另行输入'])
+ assert.equal((await f.service.forgetSource(f.owner,{sourceId:f.event.sourceId})).withdrawnEntries,1)
+ assert.deepEqual((await f.entries()).map(row=>row.id),[independent])
+ const saved=(await pool.query('select * from test_extraction_entries where owner_id=$1 and id=$2',[f.owner,original.id])).rows[0];assert.equal(saved.version,2);assert.equal(saved.markdown,'手工补充后的正文');assert.equal(saved.active,false)
 })
 test('候选明确接受失回包后原请求恢复；错项目在首次与重放写前拒绝',async()=>{
  const f=await fixture(),{assertion:_,...evidence}=f.event.evidence[0]!

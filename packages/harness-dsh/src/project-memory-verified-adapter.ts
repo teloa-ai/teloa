@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto'
-import {ArtifactService,readStoredTask,readStoredConversationWorkRequest,type ProjectRuntimeActor,type TaskRun,type TaskRunService} from '@teloa/backend'
+import {ArtifactAvailabilityService,ArtifactService,readStoredTask,readStoredConversationWorkRequest,type ProjectRuntimeActor,type TaskRun,type TaskRunService} from '@teloa/backend'
 import {WorkError,taskInput,readCompletionCandidate,readTaskCompletionPolicy,readContextUseManifest,readProjectRuntimeSettings} from '@teloa/contract'
 import type {ProjectMemoryVerifiedEvidence} from './project-memory-host.ts'
 
@@ -75,6 +75,9 @@ export function createProjectMemoryVerifiedAdapter(ports:Ports){
   if(original.sessionId!==parent.sessionId||original.requestId!==parent.requestId)return null
   const actor=await ports.inspect(owner,parent.sessionId)
   if(actor.scope!==task.scope&&!actor.scopes?.includes(task.scope))return null
+  // 结项回执保留历史事实，但派生记忆仍受该成果及其普通来源的当前撤回、项目和发布目标限制。
+  try{await new ArtifactAvailabilityService(ports.pool,()=>new Date().toISOString()).assertSourceInTransaction(db,owner,{sessionId:parent.sessionId,artifactId:completion.artifact_id,version:completion.artifact_version})}
+  catch(error){if(error instanceof WorkError&&['teloa/source-unavailable','teloa/forbidden'].includes(error.code))return null;throw error}
   const artifacts=new ArtifactService(ports.pool,{id:randomUUID,now:()=>new Date().toISOString()},async()=>{throw denied()})
   const saved=await artifacts.readVersion(db,owner,completion.artifact_id,completion.artifact_version)
   if(saved.ownerId!==owner||saved.source.kind!=='task'||saved.source.id!==task.id||saved.source.scope!==task.scope)return null
