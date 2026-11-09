@@ -1,3 +1,4 @@
+import {PlanRestorationPanel} from './PlanRestorationPanel.js'
 import {PlanCatchupPanel} from './PlanCatchupPanel.js'
 import {planSkipReasonKeys} from './plan-schedule-summary.js'
 import {useDialogDismiss} from './use-dialog-dismiss.js'
@@ -270,6 +271,7 @@ function PlanDetail({groups,openConversation,workChanged,resources,businessSourc
       {id:'archive',label:t('continuous.detail.archive'),onSelect:()=>openAnchor('archive'),disabled:plan.archived||saved?.source.kind==='system-digest'},
     ]}/>
     <p className={own.planGoal}>{plan.fields.goal}</p>
+    {saved?.configurationRestoration&&<PlanRestorationPanel value={saved.configurationRestoration} busy={busy} allowed={allowed&&!!scheduleApi} enable={()=>{setBusy(true);setTriggerError('');void scheduleApi!.activateRestored(saved).then(workChanged,cause=>setTriggerError(localizeWorkError(locale,cause))).finally(()=>setBusy(false))}}/>}
     {saved?.workDefinition&&<p role="status">{saved.triggerRetirement?t('plan.status.triggerRetired'):saved.state==='paused'?t('planWork.state.paused'):saved.state==='archived'?t('planWork.state.stopped'):control?t(`planWork.state.${control.state}`):t('roleDelegation.loading')}{!saved.triggerRetirement&&saved.state==='active'&&control?.state==='active'&&!saved.workDefinition.triggers.some(v=>v.kind==='schedule')?' · '+t('planWork.waitingEvent'):''}</p>}
     {controls?.pending()&&<p role="alert">{t('planWork.unknown')} <button type="button" onClick={()=>{void controls.recover().then(()=>setScheduleReload(v=>v+1),cause=>setTriggerError(localizeWorkError(locale,cause)))}}>{t('planWork.recover')}</button></p>}
     {/* 状态与下一步（恢复、触发、查看任务等原动作）在属性之前、全宽显示；属性在宽面板并栏，窄抽屉排在活动之前。 */}

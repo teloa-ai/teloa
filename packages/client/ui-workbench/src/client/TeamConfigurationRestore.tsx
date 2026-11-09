@@ -1,3 +1,4 @@
+import {AutomationRestoration} from './PlanRestorationPanel.js'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import type {TeamConfigurationComparison,TeamConfigurationRestorePreview,TeamConfigurationRestoreReceipt} from '@teloa/contract'
 import type {TeamConfigurationRestoreApi} from './team-configuration-restore-api.js'
@@ -49,6 +50,7 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
     {state.preview.packageLayout?.knowledgeVersions&&<PackageKnowledgeVersions key={state.preview.previewHash+':package-knowledge-versions'} value={state.preview.packageLayout.knowledgeVersions}/>}
     {state.preview.skillAdoptions&&<SkillRestoration key={state.preview.previewHash+':skills'} value={state.preview.skillAdoptions}/>}
     {state.preview.packageKnowledgeAdoptions&&<PackageKnowledgeRestoration key={state.preview.previewHash+':package-knowledge'} value={state.preview.packageKnowledgeAdoptions}/>}
+    {state.preview.automationConfiguration&&<AutomationRestoration key={state.preview.previewHash+':automations'} value={state.preview.automationConfiguration} comparison={comparison}/>}
     {state.preview.applicationConfiguration&&<ApplicationRestoration key={state.preview.previewHash+':applications'} value={state.preview.applicationConfiguration} comparison={comparison}/>}
     {state.preview.applicationAdoptions&&<ApplicationAdoptionEffects key={state.preview.previewHash+':application-adoptions'} changes={state.preview.applicationAdoptions}/>}
     {state.preview.knowledgeSelections&&<KnowledgeRestoration key={state.preview.previewHash+':knowledge'} value={state.preview.knowledgeSelections} comparison={comparison}/>}

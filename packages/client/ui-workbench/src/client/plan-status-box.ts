@@ -47,7 +47,7 @@ export function planStatusBox(input:PlanStatusInput):PlanStatusBoxModel{
  const trigger:PlanStatusButton={label:t('continuous.detail.triggerOnce'),action:{kind:'trigger'}}
  const pause:PlanStatusButton={label:t('continuous.detail.pause'),action:{kind:'pause'}}
  if(plan.state==='archived')return {tone:'muted',sentence:t('plan.status.archived'),detail:t('continuous.detail.status.archived')}
- if(plan.triggerRetirement){const taskId=latestExecution?.task?.id??schedule?.overview?.latest?.task?.id;return {tone:'muted',sentence:t('plan.status.triggerRetired'),detail:t('plan.status.triggerRetiredDetail'),...(taskId?{primary:{label:t('plan.status.action.openTask'),action:{kind:'open-task',taskId}}}:{})}}
+ if(plan.triggerRetirement){const taskId=latestExecution?.task?.id??schedule?.overview?.latest?.task?.id;return {tone:'muted',sentence:t('plan.status.triggerRetired'),detail:t(plan.triggerRetirement.reason==='configuration-restore'?'teamConfiguration.restore.automationBoundary':'plan.status.triggerRetiredDetail'),...(taskId?{primary:{label:t('plan.status.action.openTask'),action:{kind:'open-task',taskId}}}:{})}}
  if(schedule&&!schedule.available)return {tone:'warn',sentence:t('plan.status.unavailable'),detail:t('plan.schedule.unavailable'),...(scheduleTrigger?{primary:trigger}:{})}
  if(plan.state==='paused')return {tone:'muted',sentence:t('plan.status.paused',{trigger:effectivePlanTriggerLabel(plan,t)}),...(schedule?.available?{detail:t('continuous.detail.status.pausedConnected')}:{}),primary:{label:t('continuous.detail.resume'),action:{kind:'resume'}}}
  const overview=schedule?.overview

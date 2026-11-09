@@ -1781,7 +1781,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const planOperations:Parameters<typeof createPlanHandler>[1]=async()=>{
    const plans=await planService()
    return {
-    configureWorkConfirmed:(actor,input)=>plans.configureWorkConfirmed(actor,input),createConfirmed:(actor,input)=>plans.createConfirmed(actor,input),changeConfirmed:(actor,input)=>plans.changeConfirmed(actor,input),
+    activateRestoredConfirmed:(actor,input)=>plans.activateRestoredConfirmed(actor,input),configureWorkConfirmed:(actor,input)=>plans.configureWorkConfirmed(actor,input),createConfirmed:(actor,input)=>plans.createConfirmed(actor,input),changeConfirmed:(actor,input)=>plans.changeConfirmed(actor,input),
     list:(actor,input)=>plans.list(actor,input),get:(actor,input)=>plans.get(actor,input),create:(actor,input)=>plans.create(actor,input),change:(actor,input)=>plans.change(actor,input),
     trigger:async(actor,input,signal)=>{if(actor!==owner)throw new WorkError('teloa/forbidden','持续计划立即运行不属于当前本人。');return planRuntime.trigger(input,signal)},
    }

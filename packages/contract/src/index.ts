@@ -291,3 +291,6 @@ export * from './team-configuration-package-skills.ts'
 
 export * from './team-configuration-package-knowledge.ts'
 export * from './plan-trigger-retirement.ts'
+export * from './plan-configuration-restoration.ts'
+export * from './team-configuration-automation-restore.ts'
+export {readTeamConfigurationPlans} from './team-configuration-plans.ts'

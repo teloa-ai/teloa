@@ -16,7 +16,7 @@ export const teamConfigurationPlansProjection=`coalesce((select jsonb_agg(jsonb_
 
 export function readTeamConfigurationPlansProjection(value:unknown,owner:string,scope:string):TeamConfigurationPlan[]{
  if(!Array.isArray(value))throw new WorkError('teloa/storage-corrupt','团队自动化记录不完整。')
- return value.map(entry=>{
+ return value.flatMap(entry=>{
   const p=entry.plan,plan=readStoredPlan({...p,created_at:new Date(p.created_at),updated_at:new Date(p.updated_at),archived_at:p.archived_at===null?null:new Date(p.archived_at)})
   if(plan.ownerId!==owner||plan.scope!==scope||plan.roleId===null)throw new WorkError('teloa/storage-corrupt','团队自动化所属范围不一致。')
   const policy=plan.completionPolicy??{kind:'manual' as const},completion=policy.kind==='manual'?policy:{kind:policy.kind,verifier:policy.verifier,verifierVersion:policy.verifierVersion}
@@ -28,7 +28,8 @@ export function readTeamConfigurationPlansProjection(value:unknown,owner:string,
    if(l.id!==source.loadId||l.ownerId!==owner||l.scope!==scope||l.contentId!==source.contentId||l.contentHash!==source.contentHash||i.id!==source.itemInstanceId||i.loadId!==source.loadId||i.localId!==source.itemLocalId||i.version!==source.planVersion||i.kind!=='plan')throw new WorkError('teloa/storage-corrupt','团队自动化原包身份不一致。')
    packageSource={loadId:source.loadId,itemInstanceId:source.itemInstanceId,snapshotDigest:s.snapshot_digest}
   }
+  if(plan.configurationRestoration)return plan.configurationRestoration.configuration?[plan.configurationRestoration.configuration]:[]
   const w=plan.workDefinition
-  return {planId:plan.id,fields:{title:plan.title,goal:plan.goal,scope:plan.scope,dataScope:plan.dataScope,delivery:plan.delivery,roleId:plan.roleId,trigger:plan.trigger,notificationPolicy:plan.notificationPolicy??null,groupId:plan.groupId??null,completion},source:plan.source,work:w?{triggers:w.triggers,budget:w.budget,overlap:w.overlap,missed:w.missed,safeRecovery:w.safeRecovery}:null,packageSource}
+  return [{planId:plan.id,fields:{title:plan.title,goal:plan.goal,scope:plan.scope,dataScope:plan.dataScope,delivery:plan.delivery,roleId:plan.roleId,trigger:plan.trigger,notificationPolicy:plan.notificationPolicy??null,groupId:plan.groupId??null,completion},source:plan.source,work:w?{triggers:w.triggers,budget:w.budget,overlap:w.overlap,missed:w.missed,safeRecovery:w.safeRecovery}:null,packageSource}]
  })
 }

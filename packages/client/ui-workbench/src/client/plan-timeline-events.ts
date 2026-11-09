@@ -43,7 +43,7 @@ export function planTimelineEvents(input:PlanTimelineInput):TimelineEvent[]{
   })
  })
  if(plan.configVersion>1)events.push({id:'revision',kind:'revision',at:plan.updatedAt,title:t('plan.timeline.revision',{version:plan.configVersion,revision:plan.version})})
- if(plan.triggerRetirement)events.push({id:'retirement:'+plan.triggerRetirement.requestId,kind:'change',at:plan.triggerRetirement.at,title:t('plan.status.triggerRetired'),detail:t('plan.status.triggerRetiredDetail')})
+ if(plan.triggerRetirement)events.push({id:'retirement:'+plan.triggerRetirement.requestId,kind:'change',at:plan.triggerRetirement.at,title:t('plan.status.triggerRetired'),detail:t(plan.triggerRetirement.reason==='configuration-restore'?'teamConfiguration.restore.automationBoundary':'plan.status.triggerRetiredDetail')})
  events.push({id:'source',kind:'source',at:plan.createdAt,title:t('plan.timeline.source',{label:sourceLabel}),detail:faces.source})
  return sortTimeline(events)
 }

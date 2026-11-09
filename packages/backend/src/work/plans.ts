@@ -1,3 +1,4 @@
+import {activateRestoredPlan} from './plan-configuration-activation.ts'
 import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationPlanScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
 import {readOwnerPlanSource,readStoredOwnerPlan,createOwnerPlan,changeOwnerPlan,configureOwnerPlan} from './owner-plans.ts'
@@ -14,6 +15,7 @@ import {configurePlanWork} from './plan-work-configuration.ts'
 import {readPlanWorkDefinition,type PlanWorkDefinition} from '@teloa/contract'
 import {authorizePlanGroupReport} from './plan-group-report.ts'
 import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
+import {initializePlanConfigurationRestorations,readStoredPlanConfigurationRestoration,storedPlanConfigurationRestoration} from './plan-configuration-restoration.ts'
 import {initializePlanRecoveryBoundaries,recordPlanRecovery} from './plan-recovery-boundary.ts'
 import {initializePlanTriggerRetirements,readStoredPlanTriggerRetirement,storedPlanTriggerRetirement,assertPlanAcceptsNewTriggers} from './plan-trigger-retirement.ts'
 
@@ -24,7 +26,7 @@ export type PlanFields=PlanFieldValues&{notificationPolicy:PlanNotificationPolic
 export type PlanUpdateFields=Pick<PlanFields,'title'|'goal'|'dataScope'|'delivery'|'trigger'|'notificationPolicy'|'completionPolicy'|'groupId'>
 type StoredPlanFields=PlanFieldValues&{notificationPolicy?:PlanNotificationPolicy}
 export type PlanSource={kind:'method-reuse';artifactId:string;version:number;basisHash:string;taskId?:string;acceptedSource?:{sessionId:string;messageId:string;messageSeq:number;requestId:string}}|{kind:'manual';sessionId?:string}|{kind:'market-content';contentId:string;contentHash:string;resourceId:string;resourceVersion:string}|{kind:'system-digest';roleId:string}
-type PlanRecord={triggerRetirement?:import('@teloa/contract').PlanTriggerRetirement;workDefinition?:PlanWorkDefinition;id:string;ownerId:string;source:PlanSource;version:number;configVersion:number;state:'paused'|'active'|'archived';archivedReason:string|null;archivedAt:string|null;createdAt:string;updatedAt:string}
+type PlanRecord={configurationRestoration?:import('@teloa/contract').PlanConfigurationRestoration;triggerRetirement?:import('@teloa/contract').PlanTriggerRetirement;workDefinition?:PlanWorkDefinition;id:string;ownerId:string;source:PlanSource;version:number;configVersion:number;state:'paused'|'active'|'archived';archivedReason:string|null;archivedAt:string|null;createdAt:string;updatedAt:string}
 export type PersistentPlan=PlanRecord&((StoredPlanFields&{roleVersion:number;executor?:never;ownerGrant?:never})|(OwnerPlanFields&{roleVersion:null;executor:Extract<WorkExecutor,{kind:'owner'}>;ownerGrant:OwnerPlanGrant}))
 export type PlanMarketSources={get:(actor:{ownerId:string;kind:'human'},input:{contentId:string})=>Promise<MarketContent>;getInTransaction?:(client:PoolClient,actor:{ownerId:string;kind:'human'},input:{contentId:string})=>Promise<MarketContent>}
 
@@ -84,7 +86,7 @@ function createInput(input:unknown):{requestId:string;fields:PlanFields;expected
 }
 export function readStoredPlan(row:Record<string,unknown>):PersistentPlan{
  try{
-  const triggerRetirement=readStoredPlanTriggerRetirement(row)
+  const triggerRetirement=readStoredPlanTriggerRetirement(row),configurationRestoration=readStoredPlanConfigurationRestoration(row)
   if(row.owner_grant!=null)return readStoredOwnerPlan(row)
   if(row.role_id===null||row.role_version===null)throw corrupt()
   const fields=definition(row.definition),fixedSource=source(row.source),storedPolicy=row.notification_policy===null||row.notification_policy===undefined?undefined:policy(row.notification_policy)
@@ -102,18 +104,18 @@ export function readStoredPlan(row:Record<string,unknown>):PersistentPlan{
   if(archived?(typeof row.archived_reason!=='string'||!row.archived_reason.trim()||row.archived_reason.length>4000||row.archived_at===null):(row.archived_reason!==null||row.archived_at!==null))throw Error()
   const workDefinition=row.work_definition==null?undefined:readPlanWorkDefinition(row.work_definition)
   if(workDefinition&&(workDefinition.authorization.kind==='owner'||workDefinition.definitionVersion!==row.config_version||JSON.stringify(workDefinition.completion)!==JSON.stringify(fields.completionPolicy)))throw Error()
-  return {...fields,...(workDefinition?{workDefinition}:{}),...(triggerRetirement?{triggerRetirement}:{}),id:row.id,ownerId:row.owner_id,roleVersion:Number(row.role_version),source:fixedSource,version:Number(row.version),configVersion:Number(row.config_version),state:row.state as PersistentPlan['state'],archivedReason:archived?row.archived_reason as string:null,archivedAt:archived?stamp(row.archived_at):null,createdAt:stamp(row.created_at),updatedAt:stamp(row.updated_at)}
+  return {...fields,...(configurationRestoration?{configurationRestoration}:{}),...(workDefinition?{workDefinition}:{}),...(triggerRetirement?{triggerRetirement}:{}),id:row.id,ownerId:row.owner_id,roleVersion:Number(row.role_version),source:fixedSource,version:Number(row.version),configVersion:Number(row.config_version),state:row.state as PersistentPlan['state'],archivedReason:archived?row.archived_reason as string:null,archivedAt:archived?stamp(row.archived_at):null,createdAt:stamp(row.created_at),updatedAt:stamp(row.updated_at)}
  }catch(error){if(error instanceof WorkError&&error.code==='teloa/storage-corrupt')throw error;throw corrupt()}
 }
 export function receiptPlan(value:unknown):PersistentPlan{
  try{
-  const row=object(value,['id','ownerId','title','goal','scope','dataScope','delivery','roleId','roleVersion','trigger','notificationPolicy','completionPolicy','groupId','source','version','configVersion','state','archivedReason','archivedAt','createdAt','updatedAt','workDefinition','executor','ownerGrant','triggerRetirement'])
+  const row=object(value,['id','ownerId','title','goal','scope','dataScope','delivery','roleId','roleVersion','trigger','notificationPolicy','completionPolicy','groupId','source','version','configVersion','state','archivedReason','archivedAt','createdAt','updatedAt','workDefinition','executor','ownerGrant','triggerRetirement','configurationRestoration'])
   const date=(stampValue:unknown):Date=>{if(typeof stampValue!=='string')throw Error();const parsed=new Date(stampValue);if(!Number.isFinite(parsed.getTime())||parsed.toISOString()!==stampValue)throw Error();return parsed}
-  return readStoredPlan({trigger_retirement:row.triggerRetirement===undefined?null:storedPlanTriggerRetirement(String(row.ownerId),String(row.id),row.triggerRetirement as import('@teloa/contract').PlanTriggerRetirement),owner_grant:row.ownerGrant??null,work_definition:row.workDefinition??null,id:row.id,owner_id:row.ownerId,definition:{title:row.title,goal:row.goal,scope:row.scope,dataScope:row.dataScope,delivery:row.delivery,roleId:row.roleId,...(row.executor?{executor:{kind:'owner'}}:{}),trigger:row.trigger,...(Object.hasOwn(row,'notificationPolicy')?{notificationPolicy:row.notificationPolicy}:{}),...completionFields(row),...reportFields(row)},notification_policy:row.notificationPolicy??null,source:row.source,role_id:row.roleId,role_version:row.roleVersion,scope:row.scope,version:row.version,config_version:row.configVersion,state:row.state,archived_reason:row.archivedReason,archived_at:row.archivedAt===null?null:date(row.archivedAt),created_at:date(row.createdAt),updated_at:date(row.updatedAt)})
+  return readStoredPlan({configuration_restoration:row.configurationRestoration===undefined?null:storedPlanConfigurationRestoration(String(row.ownerId),String(row.id),row.configurationRestoration as import('@teloa/contract').PlanConfigurationRestoration),trigger_retirement:row.triggerRetirement===undefined?null:storedPlanTriggerRetirement(String(row.ownerId),String(row.id),row.triggerRetirement as import('@teloa/contract').PlanTriggerRetirement),owner_grant:row.ownerGrant??null,work_definition:row.workDefinition??null,id:row.id,owner_id:row.ownerId,definition:{title:row.title,goal:row.goal,scope:row.scope,dataScope:row.dataScope,delivery:row.delivery,roleId:row.roleId,...(row.executor?{executor:{kind:'owner'}}:{}),trigger:row.trigger,...(Object.hasOwn(row,'notificationPolicy')?{notificationPolicy:row.notificationPolicy}:{}),...completionFields(row),...reportFields(row)},notification_policy:row.notificationPolicy??null,source:row.source,role_id:row.roleId,role_version:row.roleVersion,scope:row.scope,version:row.version,config_version:row.configVersion,state:row.state,archived_reason:row.archivedReason,archived_at:row.archivedAt===null?null:date(row.archivedAt),created_at:date(row.createdAt),updated_at:date(row.updatedAt)})
  }catch{throw corrupt()}
 }
 function immutablePlan(plan:PersistentPlan):string{return JSON.stringify({title:plan.title,goal:plan.goal,scope:plan.scope,dataScope:plan.dataScope,delivery:plan.delivery,roleId:plan.roleId,roleVersion:plan.roleVersion,trigger:plan.trigger,...(plan.notificationPolicy?{notificationPolicy:plan.notificationPolicy}:{}),...(plan.completionPolicy?{completionPolicy:plan.completionPolicy}:{}),...(Object.hasOwn(plan,'groupId')?{groupId:plan.groupId}:{}),source:plan.source,...(plan.workDefinition?{workDefinition:plan.workDefinition}:{}),configVersion:plan.configVersion,createdAt:plan.createdAt})}
-async function validateRole(db:PoolClient,pool:Pool,ownerId:string,row:Record<string,unknown>,fields:PlanFieldValues,expectedVersion:number,source:PlanSource):Promise<WorkAccessLease>{
+export async function validateRole(db:PoolClient,pool:Pool,ownerId:string,row:Record<string,unknown>,fields:PlanFieldValues,expectedVersion:number,source:PlanSource):Promise<WorkAccessLease>{
  const role=readStoredRole(row)
  assertRoleWorkRole(role,expectedVersion)
  if(source.kind==='system-digest'&&role.kind!=='employee')throw new WorkError('teloa/conflict','Auto Dream 系统小结由在岗员工负责。')
@@ -139,6 +141,7 @@ export async function initializePlans(pool:Pool):Promise<void>{
   result jsonb not null check(jsonb_typeof(result)='object'),created_at timestamptz not null,primary key(owner_id,request_id),
   foreign key(plan_id,owner_id) references teloa_plans(id,owner_id)
  );
+ alter table teloa_plan_changes add column if not exists result_hash text;
  alter table teloa_plans add column if not exists notification_policy text;
  alter table teloa_plans add column if not exists work_definition jsonb;
  alter table teloa_plans add column if not exists owner_grant jsonb;
@@ -148,7 +151,7 @@ export async function initializePlans(pool:Pool):Promise<void>{
  do $$ begin if not exists(select 1 from pg_constraint where conrelid='teloa_plans'::regclass and conname='teloa_plans_executor_check') then alter table teloa_plans add constraint teloa_plans_executor_check check((owner_grant is null and role_id is not null and role_version is not null) or (owner_grant is not null and role_id is null and role_version is null and scope='general' and coalesce(definition->'executor'='{"kind":"owner"}'::jsonb and source->>'kind'='method-reuse',false))); end if; end $$;
  do $$ begin if not exists(select 1 from pg_constraint where conrelid='teloa_plans'::regclass and conname='teloa_plans_notification_policy_check') then alter table teloa_plans add constraint teloa_plans_notification_policy_check check(notification_policy in ('always','attention','failure','silent')); end if; end $$;
  create index if not exists teloa_plans_scheduler_order on teloa_plans(owner_id,id);
- create index if not exists teloa_plans_scope on teloa_plans(owner_id,scope) where role_id is not null`);await initializePlanTriggerRetirements(pool);await initializePlanRecoveryBoundaries(pool);await initializeTeamConfigurationRevisions(pool)
+ create index if not exists teloa_plans_scope on teloa_plans(owner_id,scope) where role_id is not null`);await initializePlanTriggerRetirements(pool);await initializePlanConfigurationRestorations(pool);await initializePlanRecoveryBoundaries(pool);await initializeTeamConfigurationRevisions(pool)
 }
 
 export async function verifyPlanSource(ownerId:string,value:PlanSource,marketSources?:PlanMarketSources,client?:PoolClient,ownerPlans?:OwnerPlanAuthority):Promise<void>{
@@ -174,6 +177,7 @@ export class PlanService{
  readonly businessSource:BusinessWorkSourceReader|undefined
  readonly inspectConversation:((owner:string,sessionId:string)=>Promise<{ownerId:string;sessionId:string;status:string}>)|undefined
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},marketSources?:PlanMarketSources,ownerAuthority?:OwnerWorkAuthority,inspectConversation?:(owner:string,sessionId:string)=>Promise<{ownerId:string;sessionId:string;status:string}>,businessSource?:BusinessWorkSourceReader,ownerPlans?:OwnerPlanAuthority){this.ownerPlans=ownerPlans;this.pool=pool;this.identity=identity;this.marketSources=marketSources;this.ownerAuthority=ownerAuthority;this.inspectConversation=inspectConversation;this.businessSource=businessSource}
+ async activateRestoredConfirmed(ownerId:string,input:unknown):Promise<PersistentPlan>{return activateRestoredPlan(this,ownerId,input)}
  async configureWorkConfirmed(ownerId:string,input:unknown):Promise<PersistentPlan>{
   if(isRecord(input)&&uuid(input.planId)&&(await this.get(ownerId,{planId:input.planId})).roleId===null)return configureOwnerPlan(this.pool,this.identity,this.ownerPlans,ownerId,input)
   return configurePlanWork(this.pool,this.identity,this.ownerAuthority,ownerId,input,this.businessSource)
@@ -183,7 +187,7 @@ export class PlanService{
   * 行业模板创建的计划只能在仍在生效的加载上重新启用：加载已卸载或已被升级替代时，卸载与升级都把它暂停过，
   * 再启用等于让失效血缘继续派工。缺表即视为该装配没有行业来源，判据无从成立，照常放行。
   */
- private async verifyIndustryLoad(client:PoolClient,ownerId:string,planId:string):Promise<void>{
+ async verifyIndustryLoad(client:PoolClient,ownerId:string,planId:string):Promise<void>{
   const names=['teloa_industry_plan_sources','teloa_industry_loads']
   const present=(await client.query('select name from unnest($1::text[]) as name where to_regclass(name) is not null',[names])).rows.length
   if(present!==names.length)return

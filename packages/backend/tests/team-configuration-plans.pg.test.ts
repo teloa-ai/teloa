@@ -20,6 +20,7 @@ import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
 import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
+import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
 import {lockBusinessConfiguration} from '../src/work/business-configuration-lock.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {ownerAuthority} from './role-work-test-fixture.ts'
@@ -118,22 +119,29 @@ test('配置写入先等团队锁，当前定义损坏不影响固定历史或�
 })
 
 test('包内计划保留原始工作来源，修改和卸载后历史与来源均可读',async()=>{
- const owner=randomUUID(),enc=new TextEncoder(),market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),history=new TeamConfigurationRevisionService(pool),actor={ownerId:owner,scopeIds:['SOC']}
+ const owner=randomUUID(),enc=new TextEncoder(),market=new MarketContentStore(pool,identity),plans=new PlanService(pool,identity,market),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),plans),history=new TeamConfigurationRevisionService(pool),actor={ownerId:owner,scopeIds:['SOC']}
  const manifest={format:'teloa.business-package/v2',id:'plan-history',title:'计划来源验收',version:'1.0.0',domain:'SOC',description:'核对计划',resources:['work','daily','role'].map((id,index)=>({id,kind:['work-template','plan','role'][index],title:id,version:'1.0.0',required:true,source:{kind:'local',path:id+'.json'}})),relations:[{kind:'role-work',from:'role',to:'work'},{kind:'role-work',from:'role',to:'daily'}],entrypoints:['work']}
  const definitions={'teloa.json':manifest,'work.json':{format:'teloa.work-template/v1',id:'work',title:'核对工作',version:'1.0.0',domain:'SOC',description:'逐项核对',requirements:['资料'],output:'简报',skills:[]},'daily.json':{format:'teloa.plan/v1',version:'1.0.0',title:'每日核对',workTemplate:'work',dataScope:'当天资料',trigger},'role.json':{format:'teloa.role/v1',name:'计划岗',kind:'employee',duty:'核对',dataScope:'资料',executionScope:'只读',runtimeConfig:{agentPresetId:'worker'}}}
  const imported=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'计划来源'},manifestPath:'teloa.json',files:Object.entries(definitions).map(([path,value])=>({path,bytes:enc.encode(JSON.stringify(value))})),references:[]}),load=await loads.create(owner,{requestId:randomUUID(),contentId:imported.content.id,contentHash:imported.content.hash,target:{kind:'new',spaceId:randomUUID(),name:'安全运营'}})
  const roles=new RoleService(pool,identity),instance=await new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('unexpected')}},roles).instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.kind==='role')!.instanceId}),role=(await new RoleLifecycleService(pool,identity).change(owner,{roleId:instance.role!.id,expectedVersion:instance.role!.version,action:'resume',reason:'就绪'})).role
- const plans=new PlanService(pool,identity,market),service=new IndustryPlanService(pool,identity,new IndustryPlanSource(market,loads,new IndustryWorkSource(market,loads)),plans),request={requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.kind==='plan')!.instanceId,goal:'核对资料',delivery:'带来源简报',notificationPolicy:'attention',trigger,roleId:role.id,expectedRoleVersion:role.version}
+ const service=new IndustryPlanService(pool,identity,new IndustryPlanSource(market,loads,new IndustryWorkSource(market,loads)),plans),request={requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.kind==='plan')!.instanceId,goal:'核对资料',delivery:'带来源简报',notificationPolicy:'attention',trigger,roleId:role.id,expectedRoleVersion:role.version}
  const previous=(await history.current(actor,{scope:'SOC'})).revision!,created=await service.create(owner,request),initial=(await history.current(actor,{scope:'SOC'})).revision!
  assert.equal(initial.version,previous.version+1);assert.equal(selected(initial)[0]!.packageSource!.loadId,load.id)
  const command=edit(created.plan);command.fields.notificationPolicy='silent';command.fields.trigger={...trigger,time:'10:00'}
  const changed=await plans.change(owner,command),current=(await history.current(actor,{scope:'SOC'})).revision!
  assert.equal(selected(current)[0]!.fields.title,changed.title);assert.deepEqual(selected(current)[0]!.packageSource,selected(initial)[0]!.packageSource)
  assert.deepEqual(await service.source(owner,{planId:changed.id}),created.source);assert.deepEqual((await service.create(owner,request)).plan,changed,'原创建请求恢复同一身份及其当前配置')
+ const restoration=new TeamConfigurationRestoreService(pool,identity,roles,new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})}),preview=await restoration.preview(actor,{scope:'SOC',version:initial.version})
+ assert.deepEqual(preview.blockers,[])
+ await restoration.confirm(actor,{requestId:randomUUID(),scope:'SOC',version:initial.version,previewHash:preview.previewHash})
+ const pending=await plans.get(owner,{planId:changed.id}),enabled=await new PlanService(pool,identity,market,ownerAuthority).activateRestoredConfirmed(owner,{requestId:randomUUID(),planId:changed.id,expectedVersion:pending.version,restorationRequestId:pending.configurationRestoration!.retirement.requestId})
+ assert.equal(enabled.id,created.plan.id);assert.equal(enabled.title,created.plan.title);assert.deepEqual(enabled.trigger,created.plan.trigger);assert.equal(enabled.state,'active')
+ assert.deepEqual(await service.source(owner,{planId:changed.id}),created.source,'恢复配置与启用不改写包内原始工作来源')
  const extra=await service.create(owner,{...request,requestId:randomUUID()}),both=(await history.current(actor,{scope:'SOC'})).revision!
  assert.equal(selected(both).length,2)
  assert.deepEqual((await pool.query('select plan_id from teloa_team_configuration_plan_source_refs where owner_id=$1 and scope=$2 and version=$3 order by plan_id',[owner,'SOC',both.version])).rows.map(row=>row.plan_id),[changed.id,extra.plan.id].sort())
  await loads.unload(owner,{requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash})
+ assert.equal((await plans.get(owner,{planId:changed.id})).state,'paused','卸载经正式计划服务暂停已重新启用的计划')
  assert.deepEqual(selected((await history.current(actor,{scope:'SOC'})).revision!),selected(both));assert.deepEqual(await service.source(owner,{planId:changed.id}),created.source)
  assert.deepEqual(await history.get(actor,{scope:'SOC',version:initial.version}),initial)
  await assert.rejects(pool.query('delete from teloa_industry_plan_sources where plan_id=$1',[changed.id]),{code:'23503',constraint:'teloa_team_configuration_plan_source'})

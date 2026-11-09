@@ -49,7 +49,7 @@ export function triggerLabel(trigger:PlanTrigger,t?:TeloaTranslate):string{
 }
 export function planBlock(plan:ContinuousPlan,roles:PreviewRole[],t?:TeloaTranslate):string{
   if(plan.archived)return t?t('continuous.block.archived'):'计划已归档，保留历史，不接受新触发。'
-  if(plan.triggerRetirement)return t?t('plan.status.triggerRetiredDetail'):'业务包已升级，此计划不再创建新任务，已有任务按原版本和当前授权继续执行。'
+  if(plan.triggerRetirement)return t?t(plan.triggerRetirement.reason==='configuration-restore'?'teamConfiguration.restore.automationBoundary':'plan.status.triggerRetiredDetail'):'业务包已升级，此计划不再创建新任务，已有任务按原版本和当前授权继续执行。'
   if(plan.handoff)return t?t('continuous.block.handoff'):'计划等待员工交接。'
   if(plan.executor)return plan.enabled?'':t?t('continuous.block.paused'):'计划已暂停；恢复后不补跑历史触发。'
   const role=roles.find(item=>item.id===plan.fields.roleId)

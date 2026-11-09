@@ -15,7 +15,7 @@ export function PlanScheduleSummary({value,loading=false,error,retry,openTask}:P
  const stamp=(value:string)=>dateTime(value,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
  const rangeStamp=(value:string)=>dateTime(value,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
  const overview=value?.available?value.overview:null,health=value?.available?value.health:null,latest=overview?.latest,skip=overview?.latestSkip
- const noNext=overview?.triggerRetirement?'plan.status.triggerRetiredDetail':overview?.state==='active'?'plan.schedule.activeNoNext':overview?.state==='paused'?'plan.schedule.pausedNoNext':'plan.schedule.archivedNoNext'
+ const noNext=overview?.triggerRetirement?overview.triggerRetirement.reason==='configuration-restore'?'teamConfiguration.restore.automationBoundary':'plan.status.triggerRetiredDetail':overview?.state==='active'?'plan.schedule.activeNoNext':overview?.state==='paused'?'plan.schedule.pausedNoNext':'plan.schedule.archivedNoNext'
  return <section className={css.block} aria-label={t('plan.schedule.aria')}>
   <h3>{t('plan.schedule.title')}</h3>
   {error&&<p className={`${css.error} ${summary.error}`} role="alert">{error}{retry&&<button type="button" disabled={loading} onClick={retry}>{t('plan.schedule.retry')}</button>}</p>}

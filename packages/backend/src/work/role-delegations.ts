@@ -98,12 +98,12 @@ export async function settledOwnerEffects(db:PoolClient,owner:string,taskId:stri
 /** 保守核验现有持久回执；整项谱系及控制驱动在 P2.2 接入，未知关联一律不算已收口。
  * 传入 scope.taskId 时只核验该任务名下的全部执行（不限岗位），且不对回执行加共享锁：
  * 调用方须已持有该 teloa_tasks 行的 for update 锁作为串行点，与 prepare/claim/record 的「run 锁 → task 锁」次序兼容，避免反向等待。 */
-export async function roleWorkOutstanding(db:PoolClient,owner:string,roleId:string,scope?:{taskId:string}):Promise<boolean>{
+export async function roleWorkOutstanding(db:PoolClient,owner:string,roleId:string,scope?:{taskId:string}|{taskIds:string[]}):Promise<boolean>{
  const required=['teloa_task_runs','teloa_task_run_subagents','teloa_task_run_runtime_links','teloa_task_run_flows']
  const present=(await db.query('select name,to_regclass(name) is not null as present from unnest($1::text[]) name',[required])).rows
  if(present.some(row=>!row.present))throw new WorkError('teloa/unavailable','执行与子工作回执尚未就绪，不能判定已暂停。')
  const share=scope?'':' for share'
- const runs=(await db.query(scope?'select id,state,evidence from teloa_task_runs where owner_id=$1 and task_id=$2':'select id,state,evidence from teloa_task_runs where owner_id=$1 and role_id=$2 for share',[owner,scope?scope.taskId:roleId])).rows
+ const runs=(await db.query(scope?'select id,state,evidence from teloa_task_runs where owner_id=$1 and task_id=any($2::uuid[])':'select id,state,evidence from teloa_task_runs where owner_id=$1 and role_id=$2 for share',[owner,scope?('taskIds'in scope?scope.taskIds:[scope.taskId]):roleId])).rows
  for(const run of runs){
   if(!taskRunTerminalStates.includes(run.state))return true
   if(run.state==='ended'){try{if(runEvidence(run.evidence).state!=='ended')return true}catch{return true}}

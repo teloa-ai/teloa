@@ -1,10 +1,10 @@
-import {readPlanWorkConfiguration,readPlanWorkDefinition,readOwnerPlanFields,readWorkExecutor,readMethodReuseSource,readMethodReuseAcceptedSource} from '@teloa/contract'
+import {readPlanConfigurationRestoration,readPlanTriggerRetirement,industryUpdateCanonical,readPlanWorkConfiguration,readPlanWorkDefinition,readOwnerPlanFields,readWorkExecutor,readMethodReuseSource,readMethodReuseAcceptedSource} from '@teloa/contract'
 import {readOwnerPlanGrant,type OwnerPlanSource} from '@teloa/backend'
 import {WorkError,isRecord,readScheduleTrigger,readTaskCompletionPolicy,taskDefinition} from '@teloa/contract'
 
 export const planEndpoints=['plans/list','plans/get','plans/create','plans/change','plans/trigger'] as const
 /** 只在本人确认 RPC 路由登记，不加入模型/IM 通用端点集合。 */
-export const confirmedPlanEndpoints=['plans/create-confirmed','plans/change-confirmed','plans/configure-work-confirmed'] as const
+export const confirmedPlanEndpoints=['plans/create-confirmed','plans/change-confirmed','plans/configure-work-confirmed','plans/activate-restored-confirmed'] as const
 export type PlanOperations={
  list:(owner:string,input:unknown)=>Promise<unknown>
  get:(owner:string,input:unknown)=>Promise<unknown>
@@ -12,6 +12,7 @@ export type PlanOperations={
  change:(owner:string,input:unknown)=>Promise<unknown>
  configureWorkConfirmed?:(owner:string,input:unknown)=>Promise<unknown>
  createConfirmed?:(owner:string,input:unknown)=>Promise<unknown>
+ activateRestoredConfirmed?:(owner:string,input:unknown)=>Promise<unknown>
  changeConfirmed?:(owner:string,input:unknown)=>Promise<unknown>
  trigger?:(owner:string,input:unknown,signal:AbortSignal)=>Promise<unknown>
 }
@@ -82,7 +83,7 @@ function triggerInput(value:unknown):void{
 }
 function plan(value:unknown,owner:string):Record<string,unknown>{
  try{
-  const row=object(value,['id','ownerId','title','goal','scope','dataScope','delivery','roleId','roleVersion','trigger','notificationPolicy','completionPolicy','groupId','source','version','configVersion','state','archivedReason','archivedAt','createdAt','updatedAt','workDefinition','executor','ownerGrant'])
+  const row=object(value,['id','ownerId','title','goal','scope','dataScope','delivery','roleId','roleVersion','trigger','notificationPolicy','completionPolicy','groupId','source','version','configVersion','state','archivedReason','archivedAt','createdAt','updatedAt','workDefinition','executor','ownerGrant','triggerRetirement','configurationRestoration'])
   const definition={title:row.title,goal:row.goal,scope:row.scope,dataScope:row.dataScope,delivery:row.delivery,roleId:row.roleId,trigger:row.trigger,...(Object.hasOwn(row,'groupId')?{groupId:row.groupId}:{}),...(Object.hasOwn(row,'notificationPolicy')?{notificationPolicy:row.notificationPolicy}:{}),...(Object.hasOwn(row,'completionPolicy')?{completionPolicy:row.completionPolicy}:{})}
   source(row.source,true)
   if(row.roleId===null){
@@ -99,6 +100,9 @@ function plan(value:unknown,owner:string):Record<string,unknown>{
   const archived=row.state==='archived'
   if(archived?(!text(row.archivedReason,4000)||!timestamp(row.archivedAt)):(row.archivedReason!==null||row.archivedAt!==null))throw Error()
   if(row.workDefinition!==undefined){const work=readPlanWorkDefinition(row.workDefinition);if(work.definitionVersion!==row.configVersion||JSON.stringify(work.completion)!==JSON.stringify(row.completionPolicy)||(row.roleId===null)!==(work.authorization.kind==='owner')||work.authorization.kind==='owner'&&work.authorization.grantId!==row.id)throw invalidResponse()}
+  const retirement=row.triggerRetirement===undefined?undefined:readPlanTriggerRetirement(row.triggerRetirement),restoration=row.configurationRestoration===undefined?undefined:readPlanConfigurationRestoration(row.configurationRestoration)
+  if(retirement&&(row.roleId===null||retirement.planVersion>Number(row.version)||retirement.configVersion!==row.configVersion||retirement.reason==='package-upgrade'&&(!isRecord(row.source)||row.source.kind!=='market-content')))throw Error()
+  if(restoration?row.roleId===null||industryUpdateCanonical(restoration.retirement)!==industryUpdateCanonical(retirement)||restoration.configuration&&(restoration.configuration.planId!==row.id||restoration.configuration.fields.roleId!==row.roleId||restoration.configuration.fields.scope!==row.scope||industryUpdateCanonical(restoration.configuration.source)!==industryUpdateCanonical(row.source)):retirement?.reason==='configuration-restore')throw Error()
   // 固定工具与模型策略只留在宿主内部，页面及模型只读公开计划身份与配置。
   const {ownerGrant:_ownerGrant,...publicPlan}=row
   return publicPlan
@@ -144,8 +148,8 @@ export function createConfirmedPlanHandler(owner:string,get:()=>Promise<PlanOper
  return async(endpoint:string,payload:unknown):Promise<unknown>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的宿主本人身份。')
   if(!confirmedPlanEndpoints.includes(endpoint as typeof confirmedPlanEndpoints[number]))throw new WorkError('teloa/not-found','未提供此本人确认接口。')
-  if(endpoint==='plans/configure-work-confirmed'){const row=object(payload,['requestId','planId','expectedVersion','expectedConfigVersion','configuration','fields']);if(!uuid(row.requestId)||!uuid(row.planId)||!positive(row.expectedVersion)||!positive(row.expectedConfigVersion))throw invalid();readPlanWorkConfiguration(row.configuration);if(row.fields!==undefined){const fields=object(row.fields,['title','goal','dataScope','delivery','groupId']);if(Object.hasOwn(fields,'groupId')&&fields.groupId!==null&&!uuid(fields.groupId))throw invalid();if(Object.keys(fields).length!==(Object.hasOwn(fields,'groupId')?5:4))throw invalid();taskDefinition({title:fields.title,goal:fields.goal,scope:'general'});if(!text(fields.dataScope,8000)||!text(fields.delivery,8000))throw invalid()}}else if(endpoint==='plans/create-confirmed')createInput(payload);else changeInput(payload)
-  const service=await get(),operation=endpoint==='plans/configure-work-confirmed'?service.configureWorkConfirmed:endpoint==='plans/create-confirmed'?service.createConfirmed:service.changeConfirmed
+  if(endpoint==='plans/activate-restored-confirmed'){const row=object(payload,['requestId','planId','expectedVersion','restorationRequestId']);if(!uuid(row.requestId)||!uuid(row.planId)||!uuid(row.restorationRequestId)||!positive(row.expectedVersion))throw invalid()}else if(endpoint==='plans/configure-work-confirmed'){const row=object(payload,['requestId','planId','expectedVersion','expectedConfigVersion','configuration','fields']);if(!uuid(row.requestId)||!uuid(row.planId)||!positive(row.expectedVersion)||!positive(row.expectedConfigVersion))throw invalid();readPlanWorkConfiguration(row.configuration);if(row.fields!==undefined){const fields=object(row.fields,['title','goal','dataScope','delivery','groupId']);if(Object.hasOwn(fields,'groupId')&&fields.groupId!==null&&!uuid(fields.groupId))throw invalid();if(Object.keys(fields).length!==(Object.hasOwn(fields,'groupId')?5:4))throw invalid();taskDefinition({title:fields.title,goal:fields.goal,scope:'general'});if(!text(fields.dataScope,8000)||!text(fields.delivery,8000))throw invalid()}}else if(endpoint==='plans/create-confirmed')createInput(payload);else changeInput(payload)
+  const service=await get(),operation=endpoint==='plans/activate-restored-confirmed'?service.activateRestoredConfirmed:endpoint==='plans/configure-work-confirmed'?service.configureWorkConfirmed:endpoint==='plans/create-confirmed'?service.createConfirmed:service.changeConfirmed
   if(!operation)throw new WorkError('teloa/dependency-unavailable','本人确认自动结项服务尚未接入。')
   return plan(await operation.call(service,owner,payload),owner)
  }

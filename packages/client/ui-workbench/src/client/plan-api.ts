@@ -1,4 +1,4 @@
-import {readPlanTriggerRetirement,type PlanTriggerRetirement,type TaskRunState} from '@teloa/contract'
+import {readTeamConfigurationPlans,type TeamConfigurationPlan,readPlanConfigurationRestoration,type PlanConfigurationRestoration,readPlanTriggerRetirement,type PlanTriggerRetirement,type TaskRunState} from '@teloa/contract'
 import {readOwnerPlanFields,readWorkExecutor,readMethodReuseSource,readMethodReuseAcceptedSource,type MethodReuseSource,type MethodReuseAcceptedSource,type OwnerPlanFields,type WorkExecutor,readPlanWorkConfiguration,readPlanWorkDefinition,type PlanWorkDefinition,type PlanWorkConfiguration} from '@teloa/contract'
 import {isScheduledOccurrenceId,isRecord,readScheduleTrigger,readTaskCompletionPolicy,taskDefinition,type ScheduleTrigger,type TaskCompletionPolicy} from '@teloa/contract'
 import type {ContinuousPlan} from './continuous-preview.ts'
@@ -16,12 +16,13 @@ export type PlanNotificationPolicy='always'|'attention'|'failure'|'silent'
 export type PlanFields={groupId?:string|null;title:string;goal:string;scope:string;dataScope:string;delivery:string;roleId:string;trigger:ScheduleTrigger;notificationPolicy?:PlanNotificationPolicy;completionPolicy?:TaskCompletionPolicy}
 export type PlanCreateFields=Omit<PlanFields,'notificationPolicy'>&{notificationPolicy:PlanNotificationPolicy;expectedRoleVersion:number}
 export type OwnerPlanExecutor=Extract<WorkExecutor,{kind:'owner'}>
-type SavedPlanRecord={triggerRetirement?:PlanTriggerRetirement;id:string;ownerId:string;source:PlanSource;version:number;configVersion:number;state:'paused'|'active'|'archived';archivedReason:string|null;archivedAt:string|null;createdAt:string;updatedAt:string}
+type SavedPlanRecord={configurationRestoration?:PlanConfigurationRestoration;triggerRetirement?:PlanTriggerRetirement;id:string;ownerId:string;source:PlanSource;version:number;configVersion:number;state:'paused'|'active'|'archived';archivedReason:string|null;archivedAt:string|null;createdAt:string;updatedAt:string}
 export type SavedPlan=SavedPlanRecord&((PlanFields&{roleVersion:number;executor?:never;workDefinition?:PlanWorkDefinition})|(Omit<OwnerPlanFields,'executor'>&{roleVersion:null;executor:OwnerPlanExecutor;source:Extract<PlanSource,{kind:'method-reuse'}>;workDefinition:PlanWorkDefinition}))
 /** 停止新触发不推进执行配置版本；同版本晚到的旧响应不能抹掉已观察到的停发事实。 */
 export function latestSavedPlan(current:SavedPlan|undefined,incoming:SavedPlan):SavedPlan{
  if(!current||current.version<incoming.version)return incoming
  if(current.version>incoming.version)return current
+ if((current.configurationRestoration?.revision??0)>(incoming.configurationRestoration?.revision??0))return current
  return current.triggerRetirement&&!incoming.triggerRetirement?current:incoming
 }
 export type PlanAction='enable'|'pause'|'archive'
@@ -30,7 +31,7 @@ export type PlanWorkEditFields=Pick<PlanFields,'title'|'goal'|'dataScope'|'deliv
 export type PlanExecutionRunState=TaskRunState|'not-started'
 export type PlanExecutionDirectoryInput={limit:number;cursor?:PlanExecutionHistoryCursor;scope?:string;roleId?:string;query?:string;runState?:PlanExecutionRunState}
 export type PlanTriggerResult={planId:string;claimId:string;taskId:string;runId:string}
-export type PlanCommand=({kind:'create';requestId:string;fields:PlanCreateFields;source:PlanSource}|{kind:'change';planId:string;requestId:string;expectedVersion:number;action:PlanAction;note?:string}|{kind:'update';planId:string;requestId:string;expectedVersion:number;expectedConfigVersion:number;expectedState:SavedPlan['state'];fields:PlanUpdateFields})&{confirmed?:true}|{kind:'configure-work';planId:string;requestId:string;expectedVersion:number;expectedConfigVersion:number;configuration:PlanWorkConfiguration;fields?:PlanWorkEditFields;confirmed:true}|{kind:'trigger';planId:string;requestId:string;expectedVersion:number;expectedConfigVersion:number;now:string}
+export type PlanCommand={kind:'activate-restored';planId:string;requestId:string;expectedVersion:number;expectedConfigVersion:number;restorationRequestId:string;configuration:TeamConfigurationPlan;confirmed:true}|({kind:'create';requestId:string;fields:PlanCreateFields;source:PlanSource}|{kind:'change';planId:string;requestId:string;expectedVersion:number;action:PlanAction;note?:string}|{kind:'update';planId:string;requestId:string;expectedVersion:number;expectedConfigVersion:number;expectedState:SavedPlan['state'];fields:PlanUpdateFields})&{confirmed?:true}|{kind:'configure-work';planId:string;requestId:string;expectedVersion:number;expectedConfigVersion:number;configuration:PlanWorkConfiguration;fields?:PlanWorkEditFields;confirmed:true}|{kind:'trigger';planId:string;requestId:string;expectedVersion:number;expectedConfigVersion:number;now:string}
 
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const positive=(value:unknown):value is number=>Number.isSafeInteger(value)&&Number(value)>0
@@ -84,7 +85,12 @@ function readTrigger(value:unknown):Extract<PlanCommand,{kind:'trigger'}>{
  return {kind:'trigger',planId:row.planId,requestId:row.requestId,expectedVersion:row.expectedVersion,expectedConfigVersion:row.expectedConfigVersion,now:row.now}
 }
 function readCommand(value:unknown):PlanCommand{
- const row=exact(value,['kind','requestId','fields','source','planId','expectedVersion','expectedConfigVersion','expectedState','action','note','now','confirmed','configuration'])
+ const row=exact(value,['kind','requestId','fields','source','planId','expectedVersion','expectedConfigVersion','expectedState','action','note','now','confirmed','configuration','restorationRequestId'])
+ if(row.kind==='activate-restored'){
+  const v=exact(row,['kind','planId','requestId','expectedVersion','expectedConfigVersion','restorationRequestId','configuration','confirmed']),configuration=readTeamConfigurationPlans([v.configuration])[0]!
+  if(!uuid(v.planId)||!uuid(v.requestId)||!uuid(v.restorationRequestId)||!positive(v.expectedVersion)||!positive(v.expectedConfigVersion)||v.confirmed!==true||configuration.planId!==v.planId)throw Error('恢复计划启用请求不正确。')
+  return {kind:'activate-restored',planId:v.planId,requestId:v.requestId,expectedVersion:v.expectedVersion,expectedConfigVersion:v.expectedConfigVersion,restorationRequestId:v.restorationRequestId,configuration,confirmed:true}
+ }
  if(row.kind==='configure-work'){const v=exact(row,['kind','planId','requestId','expectedVersion','expectedConfigVersion','configuration','confirmed','fields']);if(!uuid(v.planId)||!uuid(v.requestId)||!positive(v.expectedVersion)||!positive(v.expectedConfigVersion)||v.confirmed!==true)throw Error('长期工作确认请求格式不正确。');return {kind:'configure-work',planId:v.planId,requestId:v.requestId,expectedVersion:v.expectedVersion,expectedConfigVersion:v.expectedConfigVersion,configuration:readPlanWorkConfiguration(v.configuration),...(v.fields===undefined?{}:{fields:readWorkEdit(v.fields)}),confirmed:true}}
  if(row.kind==='change')return readChange(row)
  if(row.kind==='update')return readUpdate(row)
@@ -101,7 +107,7 @@ function readTriggerResult(value:unknown,command:Extract<PlanCommand,{kind:'trig
 }
 export function readSavedPlan(value:unknown):SavedPlan{
  try{
-  const row=exact(value,['id','ownerId','title','goal','scope','dataScope','delivery','roleId','roleVersion','trigger','notificationPolicy','completionPolicy','groupId','source','version','configVersion','state','archivedReason','archivedAt','createdAt','updatedAt','workDefinition','executor','triggerRetirement'])
+  const row=exact(value,['id','ownerId','title','goal','scope','dataScope','delivery','roleId','roleVersion','trigger','notificationPolicy','completionPolicy','groupId','source','version','configVersion','state','archivedReason','archivedAt','createdAt','updatedAt','workDefinition','executor','triggerRetirement','configurationRestoration'])
   const rawFields={title:row.title,goal:row.goal,scope:row.scope,dataScope:row.dataScope,delivery:row.delivery,roleId:row.roleId,trigger:row.trigger,...groupFields(row),...(Object.hasOwn(row,'notificationPolicy')?{notificationPolicy:row.notificationPolicy}:{}),...(Object.hasOwn(row,'completionPolicy')?{completionPolicy:row.completionPolicy}:{})}
   const executor=row.executor===undefined?undefined:readWorkExecutor(row.executor),fields=executor?.kind==='owner'?readOwnerPlanFields({...rawFields,executor:{kind:'owner'}}):readFields(rawFields,false) as PlanFields,source=readSource(row.source)
   if(executor&&(executor.kind!=='owner'||row.roleId!==null||row.roleVersion!==null||executor.grantId!==row.id||executor.grantVersion!==row.configVersion||source.kind!=='method-reuse'))throw Error()
@@ -111,8 +117,10 @@ export function readSavedPlan(value:unknown):SavedPlan{
   const workDefinition=row.workDefinition===undefined?undefined:readPlanWorkDefinition(row.workDefinition);if(workDefinition&&(workDefinition.definitionVersion!==row.configVersion||JSON.stringify(workDefinition.completion)!==JSON.stringify(fields.completionPolicy)))throw Error()
   if(executor?(!workDefinition||!same(workDefinition.authorization,executor)||workDefinition.budget.money!==null||workDefinition.triggers.length!==1||workDefinition.triggers[0]?.kind!=='schedule'||!same(workDefinition.triggers[0].schedule,fields.trigger)):workDefinition?.authorization.kind==='owner')throw Error()
   const triggerRetirement=row.triggerRetirement===undefined?undefined:readPlanTriggerRetirement(row.triggerRetirement)
-  if(triggerRetirement&&(executor||source.kind!=='market-content'||triggerRetirement.planVersion>row.version||triggerRetirement.configVersion!==row.configVersion))throw Error()
-  const record={...(triggerRetirement?{triggerRetirement}:{}),id:row.id,ownerId:row.ownerId,source,version:row.version,configVersion:row.configVersion,state:row.state as SavedPlan['state'],archivedReason:archived?row.archivedReason as string:null,archivedAt:archived?row.archivedAt as string:null,createdAt:row.createdAt,updatedAt:row.updatedAt}
+  if(triggerRetirement&&(executor||triggerRetirement.reason==='package-upgrade'&&source.kind!=='market-content'||triggerRetirement.planVersion>row.version||triggerRetirement.configVersion!==row.configVersion))throw Error()
+  const configurationRestoration=row.configurationRestoration===undefined?undefined:readPlanConfigurationRestoration(row.configurationRestoration)
+  if(configurationRestoration?executor||!same(configurationRestoration.retirement,triggerRetirement)||configurationRestoration.configuration&&(configurationRestoration.configuration.planId!==row.id||configurationRestoration.configuration.fields.roleId!==row.roleId||configurationRestoration.configuration.fields.scope!==row.scope||!same(configurationRestoration.configuration.source,source)):triggerRetirement?.reason==='configuration-restore')throw Error()
+  const record={...(configurationRestoration?{configurationRestoration}:{}),...(triggerRetirement?{triggerRetirement}:{}),id:row.id,ownerId:row.ownerId,source,version:row.version,configVersion:row.configVersion,state:row.state as SavedPlan['state'],archivedReason:archived?row.archivedReason as string:null,archivedAt:archived?row.archivedAt as string:null,createdAt:row.createdAt,updatedAt:row.updatedAt}
   return executor?{...record,...fields,executor,roleVersion:null,source,workDefinition} as SavedPlan:{...record,...fields,...(workDefinition?{workDefinition}:{}),roleVersion:row.roleVersion} as SavedPlan
  }catch{throw Error('持续计划服务返回的内容格式不正确。')}
 }
@@ -139,6 +147,14 @@ export function createPlanApi(call:Call,journal?:PlanRequestJournal,newId=()=>cr
     if(fixed(result)!==fixedCreation(command.fields,command.source,result.createdAt)||result.configVersion!==1)throw Error('计划创建响应与原请求不一致，已保留恢复请求。')
     owned([result])
     clear();return result as T
+   }
+   if(pending.kind==='activate-restored'){
+    const command=pending,receipt=readSavedPlan(await reject(()=>call('plans/activate-restored-confirmed',{planId:command.planId,requestId:command.requestId,expectedVersion:command.expectedVersion,restorationRequestId:command.restorationRequestId}))),target=command.configuration
+    const completion=receipt.completionPolicy?.kind==='verified'?{kind:receipt.completionPolicy.kind,verifier:receipt.completionPolicy.verifier,verifierVersion:receipt.completionPolicy.verifierVersion}:receipt.completionPolicy??{kind:'manual'}
+    const work=receipt.workDefinition?{triggers:receipt.workDefinition.triggers,budget:receipt.workDefinition.budget,overlap:receipt.workDefinition.overlap,missed:receipt.workDefinition.missed,safeRecovery:receipt.workDefinition.safeRecovery}:null
+    if(receipt.id!==command.planId||receipt.version!==command.expectedVersion+1||receipt.configVersion!==command.expectedConfigVersion+1||receipt.state!=='active'||receipt.triggerRetirement||receipt.configurationRestoration||!same(receipt.source,target.source)||receipt.roleId!==target.fields.roleId||['title','goal','scope','dataScope','delivery'].some(k=>receipt[k as 'title']!==target.fields[k as 'title'])||!same(receipt.trigger,target.fields.trigger)||(receipt.notificationPolicy??null)!==target.fields.notificationPolicy||(receipt.groupId??null)!==target.fields.groupId||!same(completion,target.fields.completion)||!same(work,target.work))throw Error('启用回执与恢复配置不一致，已保留原请求。')
+    const current=readSavedPlan(await call('plans/get',{planId:command.planId}));if(current.id!==receipt.id||current.version<receipt.version)throw Error('计划刷新结果与原请求不一致。')
+    owned([receipt,current]);clear();return current as T
    }
    if(pending.kind==='configure-work'){
     const command=pending,receipt=readSavedPlan(await reject(()=>call('plans/configure-work-confirmed',{planId:command.planId,requestId:command.requestId,expectedVersion:command.expectedVersion,expectedConfigVersion:command.expectedConfigVersion,configuration:command.configuration,...(command.fields?{fields:command.fields}:{})})))
@@ -216,6 +232,12 @@ export function createPlanApi(call:Call,journal?:PlanRequestJournal,newId=()=>cr
    if(!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('持续计划跳过记录分页参数不正确。')
    if(cursor&&(!date(cursor.skippedAt)||!positive(cursor.configVersion)||cursor.configVersion>2147483647||typeof cursor.occurrenceId!=='string'||cursor.occurrenceId.length>100||!isScheduledOccurrenceId(cursor.occurrenceId)))throw Error('持续计划跳过记录分页参数不正确。')
    return readPlanSkipHistoryPage(await call('plans/skips',{planId,limit,...(cursor?{cursor}:{})}),planId,{limit,...(cursor?{cursor}:{})})
+  },
+  async activateRestored(plan:SavedPlan):Promise<SavedPlan>{
+   if(recoveryError)throw recoveryError
+   const restoration=plan.configurationRestoration;if(!restoration?.configuration)throw Error('此计划没有可启用的恢复配置。')
+   const proposed=readCommand({kind:'activate-restored',planId:plan.id,requestId:pending?.kind==='activate-restored'?pending.requestId:newId(),expectedVersion:plan.version,expectedConfigVersion:plan.configVersion,restorationRequestId:restoration.retirement.requestId,configuration:restoration.configuration,confirmed:true})
+   if(pending&&!same(pending,proposed))throw Error('请先核对原计划启用请求。');pending??=proposed;return send()
   },
   async configureWorkConfirmed(plan:SavedPlan,configuration:PlanWorkConfiguration,fields?:PlanWorkEditFields):Promise<SavedPlan>{
    if(recoveryError)throw recoveryError
