@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {WorkError,isRecord,marketConnectorArtifactOptional,readMarketCatalogArtifact,readMarketCatalogEntry,readMarketCatalogListContents,readMarketCatalogListSecretGroup,marketCatalogSkillName,marketEntryKinds,type MarketCatalogListItem,type MarketCatalogListCounts,type MarketCatalogListSkipped} from '@teloa/contract'
+import {WorkError,isRecord,marketConnectorArtifactOptional,readMarketCatalogArtifact,readMarketCatalogEntry,readMarketCatalogListContents,readMarketCatalogListSecretGroup,readMarketCatalogPackageSummary,marketCatalogSkillName,marketEntryKinds,type MarketCatalogListItem,type MarketCatalogListCounts,type MarketCatalogListSkipped} from '@teloa/contract'
 
 export const marketCatalogEndpoints=['market-catalog/list','market-catalog/add','market-catalog/ranking','market-catalog/solution','market-catalog/role'] as const
 export type MarketCatalogOperations={
@@ -37,14 +37,15 @@ function encodeList(value:unknown):{catalogVersion:string;revision?:string;items
    // contents 可选（官方方案包内各类资源数量，存在才加入键集）；其余五键必须齐全
    const hasContents=isRecord(item)&&Object.hasOwn(item,'contents')
    const hasModuleKey=isRecord(item)&&Object.hasOwn(item,'moduleKey')
-   if(!isRecord(item)||Object.keys(item).length!==5+Number(hasContents)+Number(hasModuleKey)||!('secretGroup' in item)||!('entry' in item)||!('artifact' in item)||!(item.addedContentId===null||uuid(item.addedContentId))||!(item.addedRoleId===null||uuid(item.addedRoleId)))throw hostBad()
+   const hasPackageSummary=isRecord(item)&&Object.hasOwn(item,'packageSummary')
+   if(!isRecord(item)||Object.keys(item).length!==5+Number(hasContents)+Number(hasModuleKey)+Number(hasPackageSummary)||!('secretGroup' in item)||!('entry' in item)||!('artifact' in item)||!(item.addedContentId===null||uuid(item.addedContentId))||!(item.addedRoleId===null||uuid(item.addedRoleId)))throw hostBad()
    if(hasModuleKey&&(typeof item.moduleKey!=='string'||!/^[0-9a-f]{64}$/.test(item.moduleKey)))throw hostBad()
    const entry=readMarketCatalogEntry(item.entry)
    if(entry.kind!=='role'&&item.addedRoleId!==null)throw hostBad()
    // 上游条目：artifact 为 null，跳过工件校验；模型条目无工件，回包必须恰为 null；在线索引的非 stdio 连接器可为 null
    if(entry.kind==='model'&&item.artifact!==null)throw hostBad()
    const artifact=entry.delivery==='upstream'||entry.kind==='model'||item.artifact===null&&marketConnectorArtifactOptional(entry)?null:readMarketCatalogArtifact(item.artifact,entry,sha256)
-   return {entry,artifact,addedContentId:item.addedContentId as string|null,addedRoleId:item.addedRoleId as string|null,secretGroup:readMarketCatalogListSecretGroup(item.secretGroup,entry),...(hasContents?{contents:readMarketCatalogListContents(item.contents,entry)}:{}),...(hasModuleKey?{moduleKey:item.moduleKey as string}:{})}
+   return {entry,artifact,addedContentId:item.addedContentId as string|null,addedRoleId:item.addedRoleId as string|null,secretGroup:readMarketCatalogListSecretGroup(item.secretGroup,entry),...(hasContents?{contents:readMarketCatalogListContents(item.contents,entry)}:{}),...(hasModuleKey?{moduleKey:item.moduleKey as string}:{}),...(hasPackageSummary?{packageSummary:readMarketCatalogPackageSummary(item.packageSummary,entry)}:{})}
   })
   return {catalogVersion:value.catalogVersion,...(typeof value.revision==='string'?{revision:value.revision}:{}),items,nextCursor:value.nextCursor as string|null,counts:{...counts} as MarketCatalogListCounts,skipped:{unknownKind:skipped.unknownKind as number,newerApp:skipped.newerApp as number}}
  }catch(error){if(error instanceof WorkError&&error.code==='teloa/invalid-host-response')throw error;throw hostBad()}

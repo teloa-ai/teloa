@@ -1,10 +1,10 @@
-import {emptyMarketCatalogCounts,marketConnectorArtifactOptional,marketEntryKinds,readMarketCatalogEntry,readMarketCatalogListContents,readMarketCatalogListSecretGroup,type MarketCatalogArtifact,type MarketCatalogListContents,type MarketCatalogEntry,type MarketCatalogListSecretGroup,type MarketCatalogListCounts,type MarketCatalogListRequest,type MarketCatalogListSkipped} from '@teloa/contract'
+import {emptyMarketCatalogCounts,marketConnectorArtifactOptional,marketEntryKinds,readMarketCatalogEntry,readMarketCatalogListContents,readMarketCatalogListSecretGroup,readMarketCatalogPackageSummary,type MarketCatalogListItem,type MarketCatalogListCounts,type MarketCatalogListRequest,type MarketCatalogListSkipped,type MarketCatalogArtifact,type MarketCatalogEntry} from '@teloa/contract'
 
 import type {MarketReviewsApi} from './market-reviews-api.js'
 import {validateIndustryManifest,type IndustryManifest} from './industry-manifest.ts'
 
 type Call=(endpoint:string,payload:unknown)=>Promise<unknown>
-export type MarketCatalogItem={entry:MarketCatalogEntry;artifact:MarketCatalogArtifact|null;addedContentId:string|null;addedRoleId:string|null;secretGroup:MarketCatalogListSecretGroup|null;contents?:MarketCatalogListContents;moduleKey?:string}
+export type MarketCatalogItem=MarketCatalogListItem
 /** 官方方案产品页的数据：方案包清单（已按清单格式复核）与判定为只读的接入源资源标识。 */
 export type MarketCatalogSolutionPackage={manifest:IndustryManifest;readOnlyResources:string[]}
 /** 目录员工完整资源安装的单项状态：needs-user 只表示已登记、待本人授权的连接或模型设置。 */
@@ -90,7 +90,8 @@ function listing(value:unknown):MarketCatalogListing{
    // contents 可选：官方方案包内各类资源数量，存在才加入键集（旧宿主回包没有）
    const hasContents=record(input)&&Object.hasOwn(input,'contents')
    const hasModuleKey=record(input)&&Object.hasOwn(input,'moduleKey')
-   if(!record(input)||Object.keys(input).length!==5+Number(hasContents)+Number(hasModuleKey)||!('entry' in input&&'artifact' in input&&'addedContentId' in input&&'addedRoleId' in input&&'secretGroup' in input))throw Error()
+   const hasPackageSummary=record(input)&&Object.hasOwn(input,'packageSummary')
+   if(!record(input)||Object.keys(input).length!==5+Number(hasContents)+Number(hasModuleKey)+Number(hasPackageSummary)||!('entry' in input&&'artifact' in input&&'addedContentId' in input&&'addedRoleId' in input&&'secretGroup' in input))throw Error()
    if(hasModuleKey&&(typeof input.moduleKey!=='string'||!/^[0-9a-f]{64}$/.test(input.moduleKey)))throw Error()
    if(input.addedContentId!==null&&!uuid(input.addedContentId))throw Error()
    if(input.addedRoleId!==null&&!uuid(input.addedRoleId))throw Error()
@@ -99,7 +100,7 @@ function listing(value:unknown):MarketCatalogListing{
    // 上游条目 artifact 为 null；模型条目无工件，回包必须恰为 null；在线索引的非 stdio 连接器可为 null
    if(entry.kind==='model'&&input.artifact!==null)throw Error()
    const art=entry.delivery==='upstream'||entry.kind==='model'||input.artifact===null&&marketConnectorArtifactOptional(entry)?null:artifact(input.artifact)
-   return {entry,artifact:art,addedContentId:input.addedContentId as string|null,addedRoleId:input.addedRoleId as string|null,secretGroup:readMarketCatalogListSecretGroup(input.secretGroup,entry),...(hasContents?{contents:readMarketCatalogListContents(input.contents,entry)}:{}),...(hasModuleKey?{moduleKey:input.moduleKey as string}:{})}
+   return {entry,artifact:art,addedContentId:input.addedContentId as string|null,addedRoleId:input.addedRoleId as string|null,secretGroup:readMarketCatalogListSecretGroup(input.secretGroup,entry),...(hasContents?{contents:readMarketCatalogListContents(input.contents,entry)}:{}),...(hasModuleKey?{moduleKey:input.moduleKey as string}:{}),...(hasPackageSummary?{packageSummary:readMarketCatalogPackageSummary(input.packageSummary,entry)}:{})}
   })
   const count=(v:unknown)=>Number.isSafeInteger(v)&&(v as number)>=0
   const rawCounts=value.counts,skipped=value.skipped

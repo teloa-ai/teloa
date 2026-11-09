@@ -3,6 +3,7 @@ import {isRecord} from './resources.ts'
 import {type MarketTaxonomy,type MarketEntryKind,readMarketTaxonomy} from './market-taxonomy.ts'
 import {roleDefinition,isRoleAvatarCombination,type RoleResponsibility,type RoleAvatarKey} from './roles.ts'
 import {parseTeloaRange,teloaRangeHasLowerBound,teloaRangeSatisfies} from './semver-range.ts'
+import {readMarketResourceIdentity,type MarketResourceIdentity} from './market-resource-identity.ts'
 export type {MarketTaxonomy} from './market-taxonomy.ts'
 export {marketFunctionKeys,marketIndustryKeys,marketIndustryParent,isMarketIndustryRoot,readMarketTaxonomy,marketEntryKinds} from './market-taxonomy.ts'
 export type {MarketFunctionKey,MarketIndustryKey,MarketEntryKind} from './market-taxonomy.ts'
@@ -277,7 +278,9 @@ export type MarketCatalogIndexEntry=((MarketCatalogSkillEntry|MarketCatalogSolut
 export type MarketCatalogIndex={format:'teloa.market-catalog/v1';catalogVersion:string;entries:MarketCatalogIndexEntry[]}
 /** 宿主 `market-catalog/list` 回包条目；上游条目 artifact 为 null；`addedContentId` 未添加或内置条目为 null；`addedRoleId` 是本人按该 role 条目版本已建的岗位，非 role 条目恒为 null。 */
 /** moduleKey 由宿主按固定来源核验，关联同一资源在包模块目录中的条目；不是按标题推断的身份。 */
-export type MarketCatalogListItem={entry:MarketCatalogEntry;artifact:MarketCatalogArtifact|null;addedContentId:string|null;addedRoleId:string|null;secretGroup:MarketCatalogListSecretGroup|null;contents?:MarketCatalogListContents;moduleKey?:string}
+export type MarketCatalogListItem={entry:MarketCatalogEntry;artifact:MarketCatalogArtifact|null;addedContentId:string|null;addedRoleId:string|null;secretGroup:MarketCatalogListSecretGroup|null;contents?:MarketCatalogListContents;moduleKey?:string;packageSummary?:MarketCatalogPackageSummary}
+/** 固定业务包的只读身份摘要；内容摘要与正式导入共用公式，不表示安装或团队采用。 */
+export type MarketCatalogPackageSummary={contentHash:string;identity?:MarketResourceIdentity}
 /** 方案包资源类型（与行业清单的资源类型一致，顺序即界面「包含」摘要的取数顺序）。 */
 export const marketSolutionResourceKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type MarketSolutionResourceKind=typeof marketSolutionResourceKinds[number]
@@ -1379,6 +1382,12 @@ export function readMarketCatalogListContents(value:unknown,entry:MarketCatalogE
  }
  if(!Object.keys(contents).length)throw bad('包含资源计数至少一类。')
  return contents
+}
+
+export function readMarketCatalogPackageSummary(value:unknown,entry:MarketCatalogEntry):MarketCatalogPackageSummary{
+ if(entry.kind!=='solution'&&entry.kind!=='dashboard')throw bad('只有业务包条目可以带固定包身份。')
+ if(!isRecord(value)||Object.keys(value).some(key=>key!=='contentHash'&&key!=='identity')||typeof value.contentHash!=='string'||!/^[0-9a-f]{64}$/.test(value.contentHash))throw bad('固定包身份格式不正确。')
+ return {contentHash:value.contentHash,...(Object.hasOwn(value,'identity')?{identity:readMarketResourceIdentity(value.identity)}:{})}
 }
 
 /**

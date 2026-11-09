@@ -15,7 +15,9 @@ import type {MarketCatalogItem} from './market-catalog-api.ts'
 import type {MarketItem} from './market-preview.ts'
 import type {MarketResourceEntry} from './market-resource-index.ts'
 import {isIndustryManifest} from './industry-manifest.ts'
-import {builtinItemFunctions,builtinPackageFunctions} from './builtin-market-taxonomy.ts'
+import {builtinPackageFunctions} from './builtin-market-taxonomy.ts'
+import {industryKeyOf,marketItemFunctions,marketItemTaxonomy,type TaxonomyTags} from './market-taxonomy-metadata.ts'
+export {industryKeyOf,marketItemFunctions,marketItemTaxonomy,type TaxonomyTags} from './market-taxonomy-metadata.ts'
 import {MARKET_TAXONOMY_MESSAGE_ROWS} from './i18n/locales/market-taxonomy.ts'
 import {translateMessage,type MessageKey} from './i18n/messages.ts'
 
@@ -89,7 +91,6 @@ export function filterByTaxonomy(
 }
 
 /** 任何带行业 / 功能标签的行都能套同一套筛选：官方条目、本机条目、本机资源行共用一个判据。 */
-export type TaxonomyTags={industries:readonly string[];functions:readonly string[]}
 export function projectTaxonomyFilter(filter:TaxonomyFilter,configuration:MarketCategoryConfiguration):TaxonomyFilter{
  return {industry:filter.industry===null?null:projectMarketCategoryKeys([filter.industry],configuration.industries)[0]!,fn:filter.fn===null?null:projectMarketCategoryKeys([filter.fn==='unclassified'?'other':filter.fn],configuration.functions)[0]!}
 }
@@ -106,34 +107,7 @@ export function filterTaxonomyRows<T>(rows:readonly T[],tags:(row:T)=>TaxonomyTa
 
 // ── 本机条目的行业 / 功能 ─────────────────────────────────────────────────────
 
-/** 旧版方案清单与本机条目的业务范围写法（security、SOC、AppSec…）映射到行业词表键；其余不在词表的值原样保留，筛选时按「其他」处理。 */
-const legacyIndustry:Record<string,MarketIndustryKey>={
- security:'cyber-security',soc:'cyber-security/soc',appsec:'cyber-security/appsec',grc:'cyber-security/grc',detection:'cyber-security/detection',cloudsec:'cyber-security',datasec:'cyber-security',
-}
-export function industryKeyOf(value:string):string{
- if((marketIndustryKeys as readonly string[]).includes(value))return value
- return Object.hasOwn(legacyIndustry,value.toLowerCase())?legacyIndustry[value.toLowerCase()]!:value
-}
 const unique=<T>(values:readonly T[]):T[]=>[...new Set(values)]
-/**
- * 条目自身的功能分类，只取真实数据：本人创建时选的分类；Teloa 内置示例与内置行业模板查 `builtin-market-taxonomy.ts`。
- * 都没有就是空数组（界面上归「其它」），不按行业或引用方推断。
- */
-export function marketItemFunctions(item:Pick<MarketItem,'id'|'source'|'manifest'|'functions'|'taxonomy'>):MarketFunctionKey[]{
- if(item.taxonomy)return [...item.taxonomy.functions]
- if(isIndustryManifest(item.manifest)&&item.manifest.taxonomy)return [...item.manifest.taxonomy.functions]
- if(item.functions?.length)return [...item.functions]
- if(item.source.kind==='builtin'&&builtinItemFunctions[item.id])return [...builtinItemFunctions[item.id]!]
- const packageId=isIndustryManifest(item.manifest)?item.manifest.id:undefined
- return packageId&&builtinPackageFunctions[packageId]?[...builtinPackageFunctions[packageId]!.functions]:[]
-}
-/** 本机条目：行业取方案清单的 domain，没有清单时取业务范围（空则「通用」）；功能见 marketItemFunctions。 */
-export function marketItemTaxonomy(item:Pick<MarketItem,'id'|'source'|'scope'|'manifest'|'functions'|'taxonomy'>):TaxonomyTags{
- if(item.taxonomy)return item.taxonomy
- if(isIndustryManifest(item.manifest)&&item.manifest.taxonomy)return item.manifest.taxonomy
- const domain=isIndustryManifest(item.manifest)?item.manifest.domain:item.scope
- return {industries:[domain?industryKeyOf(domain):'general'],functions:marketItemFunctions(item)}
-}
 /**
  * 本机资源行。行业：被方案引用时只用引用方的行业，不再并上条目默认的「通用」；没有引用方时用条目自身的，再没有才落到「通用」。
  * 功能：条目自身的分类，加上它在 Teloa 内置包里登记的分类（按包编号 + 包内资源编号查）；不按引用方的功能推断。

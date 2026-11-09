@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readdirSync} from 'node:fs'
 import {marketAvatarCombinationMinimumTeloa,marketDerivativeMinimumTeloa,marketDerivativeChangeTypes,marketEntryUsesDerivativeFields} from '../src/market-catalog.ts'
+import {readMarketCatalogPackageSummary} from '../src/market-catalog.ts'
 import {isGithubRepositoryName,readMarketCatalogEntry,readMarketCatalogIndex,readMarketCatalogArtifact,marketCatalogTreeHash,marketCatalogCompatibility,skillFrontmatterName,marketEntryKinds,readSkillSecrets,skillSecretPathAllowed,skillSecretPathSafe,isForbiddenSecretHeader,marketAlternativesMinimumTeloa,catalogExtensionsLastUnsupportedTeloa,skillSecretLastUnsupportedTeloa,normalizedHeaderName,isForbiddenModelHeader,stdioArgEnvRefs,marketEntryNeedsV2,assertSecretGroupsConsistent,readMarketCatalogListSecretGroup,modelHeaderSegmentExceptions,isForbiddenConnectorHeader,type MarketCatalogSkillEntry} from '../src/market-catalog.ts'
 
 const solutionSample=():Record<string,any>=>({format:'teloa.market-catalog-entry/v1',id:'teloa.office',kind:'solution',delivery:'install',version:'1.0.0',upstream:null,
@@ -31,6 +32,14 @@ const sample=():Record<string,any>=>({format:'teloa.market-catalog-entry/v1',id:
 const artifact=(files=[{path:'LICENSE.txt',sha256:'a'.repeat(64),size:10},{path:'SKILL.md',sha256:'b'.repeat(64),size:20}])=>({files,treeHash:marketCatalogTreeHash(files,sha256)})
 const index=(entries:Record<string,any>[])=>({format:'teloa.market-catalog/v1',catalogVersion:'2026.9.25',entries})
 const rejects=(fn:()=>unknown)=>assert.throws(fn,(error:any)=>error?.code==='teloa/invalid-input')
+
+test('固定包摘要只接受业务包身份和内容指纹，不携带安装、授权或未知字段',()=>{
+ const entry=readMarketCatalogEntry(solutionSample()),summary={contentHash:'a'.repeat(64),identity:{namespace:'example',name:'office'}}
+ const parsed=readMarketCatalogPackageSummary(summary,entry);assert.deepEqual(parsed,summary);assert.notEqual(parsed.identity,summary.identity)
+ assert.deepEqual(readMarketCatalogPackageSummary({contentHash:summary.contentHash},entry),{contentHash:summary.contentHash})
+ for(const value of [null,{}, {...summary,contentHash:'unknown'},{...summary,installed:true},{...summary,identity:undefined},{...summary,identity:{namespace:'example',name:'office',grant:true}}])rejects(()=>readMarketCatalogPackageSummary(value,entry))
+ rejects(()=>readMarketCatalogPackageSummary(summary,readMarketCatalogEntry(sample())))
+})
 
 test('合法目录条目原样读出，返回的是副本',()=>{
  const input=sample(),entry=readMarketCatalogEntry(input)

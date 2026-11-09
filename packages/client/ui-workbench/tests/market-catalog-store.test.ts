@@ -2,13 +2,19 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {readMarketCatalogEntry,emptyMarketCatalogCounts} from '@teloa/contract'
-import {catalogEntry} from './market-catalog-fixture.ts'
+import {catalogEntry,solutionEntry} from './market-catalog-fixture.ts'
 import {marketCatalogStore} from '../src/client/market-catalog-store.ts'
 import {createMarketCatalogApi,loadCatalogListing,type MarketCatalogItem,type MarketCatalogListing} from '../src/client/market-catalog-api.ts'
 
 const item=(index=0):MarketCatalogItem=>({entry:readMarketCatalogEntry({...catalogEntry(),id:'example.skill-'+index}),artifact:{files:[{path:'SKILL.md',size:1,sha256:'a'.repeat(64)}],treeHash:'b'.repeat(64)},addedContentId:null,addedRoleId:null,secretGroup:null})
 const page=(items:MarketCatalogItem[]=[item()],extra:Partial<MarketCatalogListing>={}):MarketCatalogListing=>({catalogVersion:'test-1',revision:'c'.repeat(64),items,nextCursor:null,counts:{...emptyMarketCatalogCounts(),skill:items.length},skipped:{unknownKind:0,newerApp:0},...extra})
 const deferred=<T>()=>{let resolve!:(value:T)=>void,reject!:(error:unknown)=>void;const promise=new Promise<T>((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
+
+test('客户端读取固定包摘要，拒绝把身份摘要扩成安装或授权事实',async()=>{
+ const summary={contentHash:'e'.repeat(64),identity:{namespace:'example',name:'team'}},team={...item(),entry:readMarketCatalogEntry(solutionEntry()),packageSummary:summary}
+ assert.deepEqual((await createMarketCatalogApi(async()=>page([team])).list()).items[0]?.packageSummary,summary)
+ for(const invalid of [{...team,packageSummary:{...summary,installed:true}},{...team,packageSummary:{...summary,contentHash:'bad'}},{...team,entry:catalogEntry()}])await assert.rejects(createMarketCatalogApi(async()=>({...page(),items:[invalid]})).list(),/格式不正确/)
+})
 
 test('目录读取共享完整分页、详情返回复用；刷新失败保留旧内容，其他本人端口不共享',async()=>{
  const first=deferred<MarketCatalogListing>();let calls=0,fail=false

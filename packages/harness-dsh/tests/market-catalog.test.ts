@@ -198,3 +198,16 @@ test('目录列表：方案条目的包含计数可选、严格复核后透传�
   await assert.rejects(bad('market-catalog/list',{}),{code:'teloa/invalid-host-response'})
  }
 })
+
+test('目录列表固定包摘要通过真实后端与严格宿主，旧回包兼容，额外状态或错误类型拒绝',async()=>{
+ const original=await realList(undefined,{kind:'solution'}),handle=createMarketCatalogHandler('local:owner',async()=>({list:async()=>original,add:async()=>added,addRole:noRole}),encodeReceipt)
+ const listed=await handle('market-catalog/list',{}) as {items:{packageSummary?:{contentHash:string}}[]}
+ assert.ok(listed.items.some(item=>/^[0-9a-f]{64}$/.test(item.packageSummary?.contentHash??'')))
+ const legacy=createMarketCatalogHandler('local:owner',async()=>({list:async()=>({...original,items:original.items.map(({packageSummary:_,...rest})=>rest)}),add:async()=>added,addRole:noRole}),encodeReceipt)
+ assert.ok((await legacy('market-catalog/list',{}) as {items:object[]}).items.every(item=>!Object.hasOwn(item,'packageSummary')))
+ const skills=await realList(undefined,{kind:'skill'})
+ for(const broken of [{...original,items:original.items.map(item=>({...item,packageSummary:{contentHash:'a'.repeat(64),installed:true}}))},{...skills,items:skills.items.map(item=>({...item,packageSummary:{contentHash:'a'.repeat(64)}}))}]){
+  const bad=createMarketCatalogHandler('local:owner',async()=>({list:async()=>broken,add:async()=>added,addRole:noRole}),encodeReceipt)
+  await assert.rejects(bad('market-catalog/list',{}),{code:'teloa/invalid-host-response'})
+ }
+})

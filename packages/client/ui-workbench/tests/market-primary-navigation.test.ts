@@ -62,6 +62,9 @@ test('搜索保留当前类型；全部入口搜索全目录，应用连接搜�
   const props=directory(render(category,'报告')).props;assert.deepEqual(props.kinds,[kind]);assert.equal(props.query,'报告')
  }
  assert.equal(render('employees','报告').find(node=>node.type===moduleDirectory)?.props.query,'报告')
- assert.equal(directory(render('all','报告')).props.kinds,undefined)
+ const all=render('all','报告'),allDirectory=all.find(node=>node.type===moduleDirectory)!
+ assert.equal(all.some(node=>node.type===section),false)
+ assert.equal(allDirectory.props.type,'all');assert.equal(allDirectory.props.query,'报告')
+ assert.deepEqual(allDirectory.props.items,fixture);assert.equal(allDirectory.props.catalogApi,marketCatalogApi)
  assert.equal(apps(render('apps','报告')).props.view.query,'报告')
 })

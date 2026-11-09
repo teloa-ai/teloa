@@ -10,6 +10,9 @@ import {MarketLibraryService} from '../src/market/library.ts'
 import {createMarketModuleCatalogHandler} from '../../harness-dsh/src/market-module-catalog.ts'
 import {createMarketModuleCatalogApi} from '../../client/ui-workbench/src/client/market-module-catalog-api.ts'
 import {marketModuleIndex} from '../../client/ui-workbench/src/client/market-module-index.ts'
+import {marketDirectoryIndex} from '../../client/ui-workbench/src/client/market-directory-index.ts'
+import {createMarketContentApi} from '../../client/ui-workbench/src/client/market-content-api.ts'
+import {createMarketContentHandler} from '../../harness-dsh/src/market-content.ts'
 import {moduleCatalogSnapshot} from './fixtures/market-module-snapshot.ts'
 import {unifiedMarketSnapshot,unifiedUpstreamEntry} from './fixtures/unified-market-snapshot.ts'
 import {createMarketCatalogApi,loadCatalogListing} from '../../client/ui-workbench/src/client/market-catalog-api.ts'
@@ -19,6 +22,24 @@ let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeMarketContents(pool)})
 after(async()=>{await pool?.end();await container?.stop()})
+
+test('全部目录的团队身份来自固定包，真实导入前后计数与来源不变，浏览和导入不产生安装',async()=>{
+ adoptRemoteUpstreamEntries([])
+ const owner=randomUUID(),actor={ownerId:owner,kind:'human' as const},store=new MarketContentStore(pool,identity),catalog=new OfficialCatalogService(store,unifiedMarketSnapshot())
+ const api=createMarketCatalogApi(async(_endpoint,input)=>catalog.list(actor,input as any)),before=await loadCatalogListing(api),modules=await createMarketModuleCatalogApi(async(_endpoint,input)=>catalog.listModules(actor,input)).refresh()
+ const contentHandler=createMarketContentHandler(owner,async()=>({import:(actor,input)=>store.import(actor,input),get:(actor,input)=>store.get(actor,input),getImport:(actor,input)=>store.getImport(actor,input),list:(actor,input)=>store.list(actor,input),importGithub:async()=>assert.fail('不访问外网'),importGithubSkill:async()=>assert.fail('不访问外网')})),content=createMarketContentApi(contentHandler)
+ const rows=marketDirectoryIndex([],[],'zh-CN',modules,before.items);assert.equal(rows.length,167);assert.equal(rows.filter(row=>row.kind==='team').length,3)
+ for(const id of ['example.team-0','example.mixed-team']){
+  const entry=before.items.find(item=>item.entry.id===id)!,imported=await catalog.add(actor,{requestId:randomUUID(),entryId:id,expectedTreeHash:entry.artifact!.treeHash})
+  assert.equal(entry.packageSummary?.contentHash,imported.content.hash,'同一公式涵盖包内文件及公共固定引用')
+ }
+ const latest=await loadCatalogListing(api),items=await content.list(),after=marketDirectoryIndex(items,[],'zh-CN',modules,latest.items)
+ assert.equal(after.length,rows.length);assert.equal(after.filter(row=>row.kind==='team').length,3)
+ assert.ok(after.filter(row=>row.kind==='team').every(row=>!row.conflict&&row.sources.every(source=>!source.installed&&!source.adoptions?.length)))
+ assert.equal((await new MarketLibraryService(pool,store,identity).list(owner,{})).total,0)
+ const other=await loadCatalogListing(createMarketCatalogApi(async(_endpoint,input)=>catalog.list({ownerId:randomUUID(),kind:'human'},input as any)))
+ assert.ok(other.items.every(item=>item.addedContentId===null));assert.deepEqual(other.items.map(item=>item.packageSummary),latest.items.map(item=>item.packageSummary))
+})
 
 test('旧独立目录与包模块使用固定来源关联；完整分页批量查导入、不产生安装和员工',async()=>{
  adoptRemoteUpstreamEntries([])

@@ -1,5 +1,5 @@
 import {marketResourceArtifactHash} from './resource-releases.ts'
-import {readMarketModuleCatalogRequest,type MarketCatalogModule,type MarketModuleCatalogPage,marketResourceIdentityKey} from '@teloa/contract'
+import {readMarketModuleCatalogRequest,type MarketCatalogModule,type MarketModuleCatalogPage,marketResourceIdentityKey,type MarketCatalogPackageSummary} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,marketSolutionResourceKinds,mcpConnectionReadOnly,readIndustryMcpConnectionDefinition,type MarketCatalogListContents,readMarketCatalogIndex,emptyMarketCatalogCounts,type MarketCatalogModelEntry,type MarketCatalogEntry,type MarketCatalogSkillEntry,type MarketCatalogSkillSecret,type MarketCatalogText,type MarketCatalogUpstreamSkillEntry,type MarketCatalogConnectorEntry,type MarketCatalogRoleEntry,type MarketCatalogIndex,type MarketCatalogListItem,type MarketCatalogListSecretGroup,type MarketCatalogListRequest,type MarketCatalogListResponse,type MarketCatalogListCounts} from '@teloa/contract'
 import {atomicContentIdentity,industryContentIdentity,marketTrustHash,normalizeMarketSourceTrust,validateManifest,type MarketActor,type MarketContent,type MarketContentStore,type MarketContentReference,type MarketImportReceipt,type MarketSourceTrust} from './content-store.ts'
@@ -188,6 +188,7 @@ export class OfficialCatalogService{
  private readonly roleHashes=new Map<string,string|null>()
  private moduleIndex:{revision:string;items:{module:MarketCatalogModule;lookup:{key:string;logicalId:string;version:string;contentHash:string;trustHash:string}}[];issues:MarketModuleCatalogPage['issues']}|undefined
  private moduleAliases:Map<string,string>|undefined
+ private readonly packageSummaries=new Map<string,MarketCatalogPackageSummary>()
  constructor(store:CatalogStore,snapshot:OfficialCatalogSnapshot=defaultSnapshot(),roles?:CatalogRoles,githubHttp?:GithubHttpPort){
   this.store=store;this.roles=roles;this.githubHttp=githubHttp
   try{this.loaded=load(snapshot)}catch(error){this.loaded=error instanceof WorkError?error:corrupt()}
@@ -319,6 +320,7 @@ export class OfficialCatalogService{
   const lookups:{key:string;logicalId:string;version:string;contentHash:string;trustHash:string}[]=[]
   for(const {entry,files} of teloaPage){
    let addedContentId:string|null=upstreamAdded.get(entry.id)??null
+   let packageSummary:MarketCatalogPackageSummary|undefined
    if(entry.delivery==='install'&&(entry.kind==='skill'||entry.kind==='solution'||entry.kind==='dashboard')){
     const label='Teloa 官方目录 '+entry.id
     let identity
@@ -330,13 +332,15 @@ export class OfficialCatalogService{
      try{
       const references=this.referenceSources({entry,files}).map(({resource,identity})=>({resourceId:resource.id,sourceContentId:'00000000-0000-4000-8000-000000000000',sourceItemId:(resource.kind==='skill'?'atomic-':'directory-')+identity.contentHash,sourceResourceId:resource.source.kind==='public'?resource.source.id:'',sourceHash:identity.contentHash}))
       identity=industryContentIdentity({manifestPath:'teloa.json',trust:officialCatalogTrust(entry),files:files.map(f=>({path:f.path,bytes:f.bytes})),sourceLabel:label,references})
+      packageSummary=this.packageSummaries.get(entry.id)
+      if(!packageSummary){const manifest=validateManifest(this.solutionOf({entry,files}).manifest);packageSummary={contentHash:identity.contentHash,...(manifest.identity?{identity:manifest.identity}:{})};this.packageSummaries.set(entry.id,packageSummary)}
      }catch{identity=undefined}
     }
     if(identity)lookups.push({key:entry.id,...identity})
    }
    const addedRoleId=entry.kind==='role'?roleIds.get(entry.id)??null:null
    const moduleKey=catalog.entries.get(entry.id)?.entry===entry?aliases.get(entry.id):undefined
-   items.push({entry:publicEntry(entry),artifact:entry.artifact===null?null:structuredClone(entry.artifact),addedContentId,addedRoleId,secretGroup:groupOf(entry),...(entry.kind==='solution'?this.listContents({entry,files}):{}),...(moduleKey?{moduleKey}:{})})
+   items.push({entry:publicEntry(entry),artifact:entry.artifact===null?null:structuredClone(entry.artifact),addedContentId,addedRoleId,secretGroup:groupOf(entry),...(entry.kind==='solution'?this.listContents({entry,files}):{}),...(moduleKey?{moduleKey}:{}),...(packageSummary?{packageSummary:structuredClone(packageSummary)}:{})})
   }
   const added=this.store.findByIdentities?await this.store.findByIdentities(actor,lookups):new Map(await Promise.all(lookups.map(async({key,...identity})=>[key,await this.store.findByIdentity(actor,identity)] as const)))
   for(const item of items)if(added.get(item.entry.id))item.addedContentId=added.get(item.entry.id)!
