@@ -119,11 +119,12 @@ test('源成果旧记忆保持原限制，发布版记忆在源撤回后可用�
  const remember=async(artifactId:string,title:string)=>{const candidate=await memories.create(human,{requestId:randomUUID(),roleId:f.role.id,expectedRoleVersion:f.role.version,title,markdown:'从固定版本提取的结论',source:{kind:'artifact',id:artifactId,version:1},visibility:{kind:'role',scopeIds:['SOC']}});return memories.confirm(human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:1})}
  const old=await remember(f.original.artifactId,'原资料记忆'),published=await remember(publication.artifactId,'明确发布后的记忆')
  await f.withdraw(f.original.artifactId)
- const current=await memories.confirmedForExperience(pool,f.owner,'SOC',f.role)
+ assert.deepEqual(await memories.confirmedForExperience(pool,f.owner,'SOC',f.role),[],'受限记忆不能脱离真实工作上下文选取')
+ const current=await memories.confirmedForExperience(pool,f.owner,'SOC',f.role,'team')
  assert.deepEqual(current.map(m=>m.id),[published.id]);assert.equal((await memories.readVersion(human,{roleId:f.role.id,memoryId:old.id,version:1})).source.id,f.original.artifactId)
  await f.consume(publication.artifactId)
  await f.withdraw(publication.artifactId)
- assert.deepEqual(await memories.confirmedForExperience(pool,f.owner,'SOC',f.role),[])
+ assert.deepEqual(await memories.confirmedForExperience(pool,f.owner,'SOC',f.role,'team'),[])
  await assert.rejects(f.inputs.admitInput(f.owner,{sessionId:'team',references:[]}),{code:'teloa/source-unavailable'})
 })
 test('发布撤回等待已准入的模型输入释放；撤回前的旧数据库快照不能继续沿用',async t=>{

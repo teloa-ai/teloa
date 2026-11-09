@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {Context} from '@deepseek-ai/cordis'
 import {ToolRuntime} from '@deepseek-ai/dsh-tools'
 import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
-import {LlmRuntime,ToolCallId,createUserMessage} from '@deepseek-ai/dsh-llm'
+import {LlmRuntime,LlmAdapter,ToolCallId,createUserMessage,type GenerateOptions,type StreamChunk} from '@deepseek-ai/dsh-llm'
 import {SessionStore,SessionId} from '@deepseek-ai/dsh-session'
 import {AgentRegistry} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
@@ -15,6 +15,10 @@ import {TaskRunService} from '../../backend/src/work/task-runs.ts'
 import {WorkLineageService} from '../../backend/src/work/work-lineage.ts'
 import {ObjectConversationService} from '../../backend/src/work/object-conversations.ts'
 import {RoleMemoryService} from '../../backend/src/work/role-memory.ts'
+import {TaskService} from '../../backend/src/work/tasks.ts'
+import {ArtifactService} from '../../backend/src/work/artifacts.ts'
+import {ArtifactAvailabilityService} from '../../backend/src/work/artifact-availability.ts'
+import {installArtifactInputGuard} from '../src/artifact-input-guard.ts'
 import {registerRoleMemoryTools,roleMemoryProposalToolName} from '../src/role-memory.ts'
 import {registerTaskToolGuard} from '../src/task-tool-guard.ts'
 
@@ -29,6 +33,9 @@ test('真实PG与ToolRuntime：任务开始/结束递增状态版本，本轮经
  const links=new ObjectConversationService(f.pool,inspect,identity.now),link=await links.change(owner,{requestId:randomUUID(),kind:'task',objectId:taskId,expectedObjectVersion:1,sessionId,expectedLinkVersion:0,action:'link'})
  const runs=new TaskRunService(f.pool,identity,inspect),memory=new RoleMemoryService(f.pool,identity)
  const run=await runs.prepare(owner,{requestId:randomUUID(),taskId,expectedTaskVersion:1,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:link.version},undefined,undefined,undefined,async()=> 'ptc')
+ const artifacts=new ArtifactService(f.pool,identity,async(_owner,source)=>({source,sessionIds:[]})),source={kind:'session' as const,id:'evidence-'+randomUUID(),scope:'general',title:'本轮原依据',version:'fixed'}
+ const artifact=await artifacts.create(owner,{requestId:randomUUID(),source,content:{title:'固定原依据',sections:[{id:'body',title:'依据',text:'按订单修订核算退款'}],snapshotIds:[],note:'记忆来源'}})
+ const input=await new ArtifactAvailabilityService(f.pool,identity.now).admitInput(owner,{sessionId,references:[{artifactId:artifact.artifactId,version:1}]});await input.release()
  assert.equal((await runs.claim(owner,{runId:run.id})).dispatch,true)
  await runs.record(owner,{runId:run.id,sessionId,nativeRequestId:run.nativeRequestId,evidence:{state:'active',turn:0,messageSeq:1}})
  assert.equal((await f.pool.query('select version from teloa_tasks where id=$1',[taskId])).rows[0].version,2)
@@ -63,6 +70,29 @@ test('真实PG与ToolRuntime：任务开始/结束递增状态版本，本轮经
  assert.deepEqual((await cold.confirmedForRun(f.pool,owner,'general',role)).map(x=>x.id),[candidate.id])
  assert.deepEqual(await cold.confirmedForRun(f.pool,owner,'research',role),[],'同一员工获准的另一业务范围不能读取本条经验')
  await assert.rejects(cold.confirmedForRun(f.pool,owner,'SOC',role),{code:'teloa/forbidden'},'未授予员工的业务范围直接拒绝')
+ // 第二个真正准备的 Run 固定选中这条经验；发送只带普通消息，由守卫读取持久 Run 输入。
+ const next=await new TaskService(f.pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'使用已确认经验',goal:'核对结论',scope:'general'},assignee:{roleId:role.id,expectedVersion:role.version}})
+ const nextDb=await f.pool.connect();try{await nextDb.query('begin');await new WorkLineageService(f.pool,identity).bindTask(nextDb,owner,{taskId:next.id,source:{kind:'owner-task',taskId:next.id}});await nextDb.query('commit')}finally{nextDb.release()}
+ const nextSession=SessionId('memory-consumer-'+randomUUID()),nextInspect=async(actor:string,id:string)=>({id:'conversation-'+id,ownerId:actor,sessionId:id,status:'ready'})
+ const nextLink=await new ObjectConversationService(f.pool,nextInspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:next.id,expectedObjectVersion:1,sessionId:nextSession,expectedLinkVersion:0,action:'link'})
+ const consuming=new TaskRunService(f.pool,identity,nextInspect,{allowedTools:[],roleMemory:(db,actor,target,selectedRole)=>cold.confirmedForRun(db,actor,target,selectedRole)})
+ const fixed=await consuming.prepare(owner,{requestId:randomUUID(),taskId:next.id,expectedTaskVersion:1,roleId:role.id,expectedRoleVersion:role.version,sessionId:nextSession,expectedLinkVersion:nextLink.version},undefined,undefined,undefined,async()=> 'ptc')
+ assert.deepEqual(fixed.memory.map(row=>row.id),[candidate.id])
+ let providerCalls=0
+ const provider=new class extends LlmAdapter{
+  override async resolveModel(provider:string,model:string){return {provider,id:model,name:model,inputModalities:['text'] as const}}
+  async *stream(_request:GenerateOptions):AsyncIterable<StreamChunk>{providerCalls++;yield {type:'text-delta',index:0,text:'合成核对'};yield {type:'finish',reason:{kind:'stop'}}}
+ }()
+ ctx.llm.registerAdapter(['memory-source-fixture'],provider)
+ let coldReplay=false
+ installArtifactInputGuard(ctx,{owner,pool:f.pool,resolveRun:async id=>coldReplay?null:consuming.sessionRun(owner,{sessionId:id})})
+ const send=async()=>{for await(const _chunk of ctx.llm.stream({provider:'memory-source-fixture',model:'synthetic',sessionId:nextSession,messages:[{role:'user',content:[{type:'text',text:'继续核对'}]}]})){} }
+ await send();assert.equal(providerCalls,1)
+ await artifacts.withdraw(owner,{requestId:randomUUID(),artifactId:artifact.artifactId,expectedVersion:1,source})
+ await assert.rejects(send(),{code:'teloa/source-unavailable'});assert.equal(providerCalls,1)
+ coldReplay=true;await assert.rejects(send(),{code:'teloa/source-unavailable'});assert.equal(providerCalls,1,'没有当前Run和来源标记时，已登记记忆输入仍阻止压缩后的重放')
+ assert.equal((await cold.list(human,{roleId:role.id}))[0]!.sourceAvailable,false)
+ assert.equal((await cold.readVersion(human,{roleId:role.id,memoryId:candidate.id,version:1})).content.markdown,args.markdown)
  await cold.withdraw(human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:confirmed.stateVersion})
  assert.deepEqual(await new RoleMemoryService(f.pool,identity).confirmedForRun(f.pool,owner,'general',role),[])
  assert.equal((await f.pool.query('select count(*) from teloa_role_memories where owner_id=$1',[owner])).rows[0].count,'1')

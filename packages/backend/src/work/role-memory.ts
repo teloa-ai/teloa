@@ -6,11 +6,12 @@ import {WorkError,artifactContent,isRoleMemory,roleMemorySource,roleMemoryVisibi
 import {readStoredRole} from './roles.ts'
 import {readStoredRoleMemoryView,roleMemoryViewEntries} from './role-memory-views.ts'
 import {initializeRoleExperience} from './role-experience.ts'
+import {initializeRoleMemorySources,saveRoleMemorySources,readRoleMemorySources,resolveRoleMemorySources,roleMemoryUsable} from './role-memory-sources.ts'
 import {initializePreferenceMetadata,preferenceProposal,validatePreference,assertPreferenceRelationCurrent,preferenceBasisAvailable,readPreference,writePreference,readPreferenceContext,effectivePreferenceMemories,type PreferenceContext} from './role-memory-preferences.ts'
 
 export type RoleMemoryActor={ownerId:string;kind:'human'}|{ownerId:string;kind:'agent';roleId:string}
 export type RunRoleMemory={id:string;version:number;title:string;contentHash:string;markdown:string;source:RoleMemorySource;visibility:RoleMemoryVisibility;preference?:PreferenceContext}
-export type RoleMemoryRunTarget={scope:string;memoryViewId?:string|null;groupId?:string|null;taskId?:string}
+export type RoleMemoryRunTarget={scope:string;memoryViewId?:string|null;groupId?:string|null;taskId?:string;sessionId?:string}
 /** 每次运行读取的上下文窗口上限；Auto Dream 保存的历史条数不受此值限制。 */
 export const roleMemoryRunLimit=30
 
@@ -125,7 +126,7 @@ export async function initializeRoleMemory(pool:Pool):Promise<void>{await pool.q
  drop trigger if exists teloa_role_memory_edits_immutable on teloa_role_memory_edits;
  create trigger teloa_role_memory_edits_immutable before update or delete on teloa_role_memory_edits for each row execute function teloa_reject_role_memory_change_mutation();
  alter table teloa_task_runs add column if not exists role_memory jsonb not null default '[]'::jsonb;
-`);await initializePreferenceMetadata(pool);await initializeRoleExperience(pool)}
+`);await initializePreferenceMetadata(pool);await initializeRoleExperience(pool);await initializeRoleMemorySources(pool)}
 
 /** 同一可信来源与岗位版本内的标题槽；不推断跨来源的自然语言语义。 */
 const memorySlotKey=(memory:Pick<RoleMemory,'ownerId'|'roleId'|'roleVersion'|'title'|'source'>):string=>JSON.stringify([memory.ownerId,roleMemoryIdentityKey(memory.roleId),memory.roleVersion,roleMemorySourceKey(memory.source),roleMemoryTitleKey(memory.title)])
@@ -220,6 +221,10 @@ export class RoleMemoryService{
   try{const current=await this.resolveSource(db,ownerId,snapshot.source,roleId);return current.title===snapshot.title&&JSON.stringify(current.scopeIds)===JSON.stringify(snapshot.scopeIds)}
   catch(error){if(error instanceof WorkError&&['teloa/forbidden','teloa/version-conflict','teloa/not-found','teloa/source-unavailable'].includes(error.code))return false;throw error}
  }
+ private async lineageAvailable(db:Pick<Pool,'query'>,owner:string,id:string):Promise<boolean>{
+  try{await resolveRoleMemorySources(db,owner,await readRoleMemorySources(db,owner,id));return true}
+  catch(error){if(error instanceof WorkError&&['teloa/forbidden','teloa/source-unavailable'].includes(error.code))return false;throw error}
+ }
  private async read(db:Pick<Pool,'query'>,ownerId:string,row:Record<string,unknown>,sourceAvailable?:boolean):Promise<RoleMemory>{
   try{
    const snapshot=sourceSnapshot(row.source_snapshot),visibility=roleMemoryVisibility(row.visibility),proposedBy=proposer(row.proposed_by,row.role_id as string)
@@ -237,6 +242,7 @@ export class RoleMemoryService{
     if(!isRoleMemory(edit)||edit.ownerId!==ownerId||edit.id!==row.id||edit.roleId!==row.role_id||edit.roleVersion!==row.role_version||edit.title!==row.title||edit.content.version!==row.current_version||edit.content.contentHash!==version.content_hash||edit.content.markdown!==version.markdown||edit.content.createdAt!==stamp(version.created_at)||JSON.stringify(roleMemorySource(edit.source))!==JSON.stringify(snapshot.source)||JSON.stringify(roleMemoryVisibility(edit.visibility))!==JSON.stringify(visibility)||JSON.stringify(proposer(edit.proposedBy,row.role_id as string))!==JSON.stringify(proposedBy))throw Error()
    }
    const value:RoleMemory={id:row.id,ownerId:row.owner_id,roleId:row.role_id,roleVersion:row.role_version,title:row.title,state:row.state as RoleMemory['state'],stateVersion:row.state_version,source:snapshot.source,sourceTitle:snapshot.title,sourceAvailable:sourceAvailable??await this.available(db,ownerId,snapshot,row.role_id as string),visibility,proposedBy,content:{version:version.number,contentHash:version.content_hash,bytes:version.bytes,markdown:version.markdown,createdAt:stamp(version.created_at),...(row.current_version===1?{}:{editedBy:'self' as const})},candidateAt,confirmedAt,withdrawnAt}
+   if(sourceAvailable===undefined&&value.sourceAvailable)value.sourceAvailable=await this.lineageAvailable(db,ownerId,value.id)
    if(sourceAvailable===undefined&&value.sourceAvailable){const metadata=await readPreference(db,ownerId,value.id,value.content.version,value.content.contentHash);if(metadata)value.sourceAvailable=await preferenceBasisAvailable(db,ownerId,value.roleId,metadata)}
    if(!isRoleMemory(value))throw Error()
    return value
@@ -297,6 +303,8 @@ export class RoleMemoryService{
    const id=this.identity.id(),now=this.identity.now();if(!uuid(id)||!Number.isFinite(Date.parse(now)))throw corrupt()
    await db.query("insert into teloa_role_memories(id,owner_id,role_id,role_version,request_id,request_spec,title,current_version,state,state_version,source_snapshot,visibility,proposed_by,candidate_at,confirmed_at,withdrawn_at) values($1,$2,$3,$4,$5,$6,$7,1,'candidate',1,$8,$9,$10,$11,null,null)",[id,who.ownerId,role.id,role.version,row.requestId,JSON.stringify(spec),title,JSON.stringify(resolved),JSON.stringify(visibility),JSON.stringify(proposedBy),now])
    await db.query('insert into teloa_role_memory_versions(owner_id,memory_id,number,content_hash,bytes,markdown,created_at) values($1,$2,1,$3,$4,$5,$6)',[who.ownerId,id,content.contentHash,content.bytes,content.markdown,now])
+   await saveRoleMemorySources(db,who.ownerId,id,source,resolved.scopeIds,new Date(now))
+   await resolveRoleMemorySources(db,who.ownerId,await readRoleMemorySources(db,who.ownerId,id))
    if(preference)await writePreference(db,who.ownerId,id,1,content.contentHash,preference)
    const saved=(await db.query('select * from teloa_role_memories where owner_id=$1 and id=$2',[who.ownerId,id])).rows[0],result=await this.read(db,who.ownerId,saved,true)
    await db.query('insert into teloa_role_memory_creations(owner_id,request_id,request_spec,memory_id,result,created_at) values($1,$2,$3,$4,$5,$6)',[who.ownerId,row.requestId,JSON.stringify(spec),id,JSON.stringify(result),now])
@@ -360,7 +368,7 @@ export class RoleMemoryService{
    if(preference&&!role.scopes.includes(preference.scope))throw new WorkError('teloa/forbidden','偏好的业务范围不在当前分身授权内。')
    await db.query('insert into teloa_role_memory_versions(owner_id,memory_id,number,content_hash,bytes,markdown,created_at) values($1,$2,$3,$4,$5,$6,$7)',[who.ownerId,current.id,version,content.contentHash,content.bytes,content.markdown,now])
    if(preference)await writePreference(db,who.ownerId,current.id,version,content.contentHash,preference)
-   result.sourceAvailable=await this.available(db,who.ownerId,sourceSnapshot(stored.source_snapshot),role.id)&&(!preference||await preferenceBasisAvailable(db,who.ownerId,role.id,preference))
+   result.sourceAvailable=await this.available(db,who.ownerId,sourceSnapshot(stored.source_snapshot),role.id)&&await this.lineageAvailable(db,who.ownerId,current.id)&&(!preference||await preferenceBasisAvailable(db,who.ownerId,role.id,preference))
    if(current.state==='confirmed')await this.assertAdmission(db,result)
    await db.query('insert into teloa_role_memory_edits(owner_id,request_id,request_spec,memory_id,result_version,result,created_at) values($1,$2,$3,$4,$5,$6,$7)',[who.ownerId,row.requestId,JSON.stringify(spec),current.id,version,JSON.stringify(result),now])
    await db.query('update teloa_role_memories set current_version=$3,title=$4,state_version=state_version+1 where owner_id=$1 and id=$2',[who.ownerId,current.id,version,title])
@@ -432,7 +440,7 @@ export class RoleMemoryService{
   if(role.ownerId!==ownerId||typeof scope!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(scope)||!roleSupportsScope(role.scopes,scope))throw new WorkError('teloa/forbidden','运行岗位与记忆读取范围不一致。')
   if(role.kind==='twin'){
    // 历史调用没有群与共享视图选择，不能据此授予读取私有记忆的许可。
-   if(typeof target==='string'||Object.keys(selection).some(key=>!['scope','groupId','memoryViewId','taskId'].includes(key))||!Object.hasOwn(selection,'groupId')||!Object.hasOwn(selection,'memoryViewId')||selection.groupId!==null&&!uuid(selection.groupId)||selection.memoryViewId!==null&&!uuid(selection.memoryViewId)||selection.taskId!==undefined&&!uuid(selection.taskId))throw new WorkError('teloa/forbidden','分身记忆读取需要明确的群与视图选择。')
+   if(typeof target==='string'||Object.keys(selection).some(key=>!['scope','groupId','memoryViewId','taskId','sessionId'].includes(key))||!Object.hasOwn(selection,'groupId')||!Object.hasOwn(selection,'memoryViewId')||selection.groupId!==null&&!uuid(selection.groupId)||selection.memoryViewId!==null&&!uuid(selection.memoryViewId)||selection.taskId!==undefined&&!uuid(selection.taskId))throw new WorkError('teloa/forbidden','分身记忆读取需要明确的群与视图选择。')
    if(selection.groupId!==null&&selection.memoryViewId===null)return []
    if(selection.taskId!==undefined){
     const task=(await db.query("select assignee_role_id,definition->>'scope' as scope from teloa_tasks where owner_id=$1 and id=$2",[ownerId,selection.taskId])).rows[0]
@@ -451,16 +459,16 @@ export class RoleMemoryService{
   // 固定 Run 只复核原选项；后来新增的经验不会挤掉原快照，也不会被偷偷追加进旧输入。
   const rows=(await db.query("select * from teloa_role_memories where owner_id=$1 and role_id=$2 and state='confirmed' and visibility->>'kind'=$3 and ($3='private' or visibility->'scopeIds' ? $4) and ($5::uuid[] is null or id=any($5::uuid[])) order by confirmed_at desc,candidate_at desc,id",[ownerId,role.id,role.kind==='employee'?'role':'private',scope,selectedIds??null])).rows,result:RunRoleMemory[]=[]
   const available:RoleMemory[]=[]
-  for(const stored of rows){const memory=await this.read(db,ownerId,stored);if(memory.sourceAvailable)available.push(memory)}
+  for(const stored of rows){const memory=await this.read(db,ownerId,stored);if(memory.sourceAvailable&&await roleMemoryUsable(this.pool,db,ownerId,{memoryId:memory.id,version:memory.content.version,contentHash:memory.content.contentHash},role.id,selection))available.push(memory)}
   const effective=role.kind==='twin'?await effectivePreferenceMemories(db,ownerId,role.id,available,{scope,...(selection.taskId?{taskId:selection.taskId}:{})}):available
   assertDistinctMemoryTopics(effective);result.push(...await Promise.all(effective.slice(0,limit).map(memory=>this.runMemory(db,memory))))
   for(let offset=0;offset<result.length;offset+=roleMemoryRunLimit)readRunRoleMemories(result.slice(offset,offset+roleMemoryRunLimit))
   return result
  }
  /** 经验引擎读取员工范围内的完整确认历史；不扩展分身与共享视图权限。 */
- async confirmedForExperience(db:Pick<Pool,'query'>,ownerId:string,scope:string,role:DigitalRole):Promise<RunRoleMemory[]>{
+ async confirmedForExperience(db:Pick<Pool,'query'>,ownerId:string,scope:string,role:DigitalRole,sessionId?:string):Promise<RunRoleMemory[]>{
   if(role.kind!=='employee')throw new WorkError('teloa/forbidden','经验引擎当前仅接入员工记忆。')
-  return this.confirmedForRun(db,ownerId,scope,role,513)
+  return this.confirmedForRun(db,ownerId,{scope,...(sessionId?{sessionId}:{})},role,513)
  }
  /** 普通派生成果保留经验来源的读取范围；调用身份由宿主取得，不能用报告目标替代。 */
  async assertDerivedSource(db:PoolClient,ownerId:string,input:{roleId?:string;scope:string;id:string;version:number;hash:string}):Promise<void>{
@@ -486,6 +494,7 @@ export class RoleMemoryService{
    if(!row||row.current_version!==entry.memoryVersion)throw new WorkError('teloa/version-conflict','共享记忆固定版本已变化。')
    const memory=await this.read(db,ownerId,row)
    if(memory.content.contentHash!==entry.contentSha256||!memory.sourceAvailable||memory.visibility.kind!=='private')throw new WorkError('teloa/version-conflict','共享记忆摘要或来源已变化。')
+   if(!await roleMemoryUsable(this.pool,db,ownerId,{memoryId:memory.id,version:memory.content.version,contentHash:memory.content.contentHash},role.id,target??{}))throw new WorkError('teloa/forbidden','共享记忆的原资料不在当前工作范围内。')
    const preference=await readPreference(db,ownerId,memory.id,memory.content.version,memory.content.contentHash)
    if(preference?.taskId!==undefined)throw new WorkError('teloa/forbidden','一次性偏好不能作为群共享的长期规则。')
    if(preference&&target&&preference.scope!==target.scope)continue

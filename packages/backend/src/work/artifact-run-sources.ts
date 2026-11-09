@@ -19,9 +19,9 @@ function taskStateVersion(value:string):number|undefined{
  * 回溯实际历史输入，不把同Task所有未来Run视为同一成果来源。
  * 精确生产回执/原生来源/已登记输入优先；没有生产回执的旧Task来源只覆盖保存时已存在的历史。
  */
-export async function readArtifactRunSources(db:Db,owner:string,runIds:readonly string[]):Promise<ArtifactRunSource[]>{
+export async function readArtifactRunSources(db:Db,owner:string,runIds:readonly string[],before?:Date):Promise<ArtifactRunSource[]>{
  if(!runIds.length)return []
- const runs=(await db.query('select id,task_id,task_version,session_id,created_at from teloa_task_runs where owner_id=$1 and id=any($2::uuid[])',[owner,[...new Set(runIds)]])).rows as Run[]
+ const runs=(await db.query('select id,task_id,task_version,session_id,created_at from teloa_task_runs where owner_id=$1 and id=any($2::uuid[]) and ($3::timestamptz is null or created_at<=$3)',[owner,[...new Set(runIds)],before??null])).rows as Run[]
  const result=new Map<string,ArtifactRunSource>(),add=(run:Run,artifactId:string,version?:number)=>{
   const ref={runId:run.id,artifactId,...(version===undefined?{}:{version})};result.set(JSON.stringify([run.id,artifactId,version??null]),ref)
  }
@@ -31,7 +31,8 @@ export async function readArtifactRunSources(db:Db,owner:string,runIds:readonly 
   where v.owner_id=$1 and ((v.source->>'kind'='run' and v.source->>'id'=any($2::text[]))
    or (v.source->>'kind'='task' and v.source->>'id'=any($3::text[]))
    or (v.source->>'kind'='session' and v.source->>'id'=any($4::text[])) or p.run_id=any($2::uuid[]))
-  order by v.artifact_id,v.number`,[owner,runs.map(run=>run.id),tasks,sessions])).rows
+  and ($5::timestamptz is null or v.created_at<=$5)
+  order by v.artifact_id,v.number`,[owner,runs.map(run=>run.id),tasks,sessions,before??null])).rows
  for(const row of versions){
   let source:ReturnType<typeof savedArtifactSource>;try{source=savedArtifactSource(row.source)}catch{throw corrupt()}
   const savedAt=time(row.created_at),stateVersion=source.kind==='task'?taskStateVersion(source.version):undefined
@@ -43,7 +44,7 @@ export async function readArtifactRunSources(db:Db,owner:string,runIds:readonly 
    if(exact||historicalTask)add(run,row.artifact_id,row.number)
   }
  }
- const bindings=await artifactSessionInputBindings(db,owner,sessions)
+ const bindings=await artifactSessionInputBindings(db,owner,sessions,before)
  for(const binding of bindings)for(const run of runs)if(binding.sessionId===run.session_id)add(run,binding.artifactId,binding.version)
  return [...result.values()].sort((a,b)=>a.runId.localeCompare(b.runId)||a.artifactId.localeCompare(b.artifactId)||(a.version??0)-(b.version??0))
 }

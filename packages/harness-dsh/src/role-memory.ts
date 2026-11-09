@@ -10,9 +10,9 @@ export const roleMemoryViewEndpoints=['role-memory-views/create','role-memory-vi
 export const roleMemoryProposalToolName='teloa_role_memory_propose'
 /** 岗位记忆读口只接受已授权的范围选择，不把任务及原生会话载体作为读取权限。 */
 export function roleMemoryRunTarget(target:TaskExecutionScope,role:Pick<DigitalRole,'kind'>){
- if(role.kind==='employee')return target.scope
+ if(role.kind==='employee')return {scope:target.scope,taskId:target.taskId,sessionId:target.sessionId}
  if(target.groupId===undefined||target.memoryViewId===undefined)throw new WorkError('teloa/forbidden','分身记忆读取需要明确的群与视图选择。')
- return {scope:target.scope,taskId:target.taskId,groupId:target.groupId,memoryViewId:target.memoryViewId}
+ return {scope:target.scope,taskId:target.taskId,sessionId:target.sessionId,groupId:target.groupId,memoryViewId:target.memoryViewId}
 }
 type RoleMemoryOperations={
  list:(actor:RoleMemoryActor,input:unknown)=>Promise<unknown>

@@ -151,6 +151,10 @@ test('恢复错误有协议对应的下一步：普通记录可丢弃，分身�
   'SkillDerivation.tsx':[/pending\.derivation\.ownerId===binding\.ownerId/,/pending\.derivation\.sourceIdentity===binding\.sourceIdentity/,/contentApi\.recover\(\)/,/copy\.recover/,/if\(!value\|\|busy\|\|blocked\)return/],
   'TaskOwnerRework.tsx':[/pending\?\.action==='rework'&&pending\.taskId===task\.id&&pending\.expectedVersion===task\.version/,/await api\.recover\(\)/,/taskCompletion\.rework\.check/,/view\.kind!=='eligible'\|\|!!pending\|\|!!api\.recoveryMessage\(\)/],
   'TaskRunSourceFollowup.tsx':[/api\.sourceFollowup\.pending\(\)\?\.command\.runId===run\.id/,/await api\.sourceFollowup\.recover\(\)/,/text\.recover/,/!!api\.sourceFollowup\.pending\(\)\|\|!!api\.sourceFollowup\.recoveryError\(\)/],
+  // 发布入口同样保留未知原请求；专用清理只针对损坏日志，不能按普通单稿的“丢弃再建”处理。
+  'ArtifactPublicationPanel.tsx':[/pending=api\.pending\(sourceId\),recoveryError=api\.recoveryError\(\)/,/await api\.recover\(sourceId\)/,/artifact\.publication\.recover/,/if\(!reviewed\|\|cannotPublish\|\|pending\|\|recoveryError\)return/,/recoveryError&&<section/,/await api\.discardCorrupt\(\)/,/artifact\.publication\.clearCorruptHint/,/artifact\.publication\.confirmClear/],
+  'ArtifactPublicationDirectory.tsx':[/artifactPublicationSourceKey\(row\.input\.source\)/,/port\.api\.recover\(key\)/,/port\.withdrawal\.recoverWithdrawal\(row\.artifactId\)/,/artifact\.directory\.pendingHint/,/port\.api\.recoveryError\(\)&&<details/,/port\.api\.discardCorrupt\(\)/,/artifact\.publication\.clearCorruptHint/,/artifact\.publication\.confirmClear/],
+  'ArtifactPublicationRules.tsx':[/pending=recoveryError\?undefined:api\.pending\(\)/,/locked=busy\|\|!!pending\|\|!!recoveryError/,/api\.recover\(\)/,/artifact\.rules\.recover/,/recoveryError\?<div role="alert"/,/api\.clearCorrupt\(\)/,/artifact\.rules\.recoveryCorrupt/,/artifact\.publication\.confirmClear/],
  }
  for(const name of (await readdir(dir)).filter(file=>file.endsWith('.tsx'))){
   const text=await readFile(new URL(name,dir),'utf8')

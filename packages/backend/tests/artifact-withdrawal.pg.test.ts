@@ -229,8 +229,9 @@ test('P2-TASK-BOUNDARY 旧Task成果只约束原历史，新版本独立Run可�
  const saved=await artifacts.create(owner,{requestId:randomUUID(),source,content:{title:'原Task版本成果',sections:[{id:'body',title:'正文',text:'仅旧历史'}],snapshotIds:[],note:'固定来源'}})
  at='2026-10-29T01:04:00.000Z';task=await tasks.edit(owner,{taskId:task.id,expectedVersion:task.version,fields:{goal:'后来真正独立的新目标，不使用旧成果'}})
  const fresh=await historicalRun(task.version,'2026-10-29T01:05:00.000Z'),bound=await historicalRun(task.version,'2026-10-29T01:05:30.000Z')
+ at='2026-10-29T01:05:40.000Z'
  const memories=new RoleMemoryService(pool,clock),human={ownerId:owner,kind:'human' as const}
- for(const [kind,id,version,title]of [['task',task.id,task.version,'独立任务经验'],['run',old.id,1,'独立运行经验']] as const){const candidate=await memories.create(human,{requestId:randomUUID(),roleId:role.id,expectedRoleVersion:role.version,title,markdown:title,source:{kind,id,version},visibility:{kind:'role',scopeIds:['general']}});await memories.confirm(human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:1})}
+ for(const [kind,id,version,title]of [['task',task.id,task.version,'包含旧依据的任务经验'],['run',old.id,1,'原运行经验'],['run',fresh.id,1,'独立新运行经验']] as const){const candidate=await memories.create(human,{requestId:randomUUID(),roleId:role.id,expectedRoleVersion:role.version,title,markdown:title,source:{kind,id,version},visibility:{kind:'role',scopeIds:['general']}});await memories.confirm(human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:1})}
  const inputs=new ArtifactAvailabilityService(pool,clock.now),boundAdmission=await inputs.admitInput(owner,{sessionId:bound.sessionId,references:[{artifactId:saved.artifactId,version:1}]});await boundAdmission.release()
  const before=(await pool.query('select * from teloa_task_runs where owner_id=$1 order by id',[owner])).rows
  at='2026-10-29T01:06:00.000Z';await artifacts.withdraw(owner,{requestId:randomUUID(),artifactId:saved.artifactId,expectedVersion:1,source})
@@ -238,6 +239,6 @@ test('P2-TASK-BOUNDARY 旧Task成果只约束原历史，新版本独立Run可�
  await assert.rejects(inputs.admitInput(owner,{sessionId:bound.sessionId,references:[]}),{code:'teloa/source-unavailable'})
  const independent=await inputs.admitInput(owner,{sessionId:fresh.sessionId,references:[]});await independent.release()
  await assert.rejects(inputs.admitInput(owner,{sessionId:fresh.sessionId,references:[{artifactId:saved.artifactId,version:1}]}),{code:'teloa/source-unavailable'})
- assert.equal((await memories.confirmedForExperience(pool,owner,'general',role)).length,2,'独立Task/Run记忆不是artifact指针，不连带撤回')
+ assert.deepEqual((await memories.confirmedForExperience(pool,owner,'general',role)).map(row=>row.title),['独立新运行经验'],'Task/Run经验保留当时实际来源，未使用旧成果的后续独立Run不受影响')
  assert.deepEqual((await pool.query('select * from teloa_task_runs where owner_id=$1 order by id',[owner])).rows,before)
 })

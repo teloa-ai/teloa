@@ -5,7 +5,7 @@ import {readRunRoleMemories,type RunRoleMemory} from './role-memory.ts'
 import type {MemoryProvider} from './hindsight-memory.ts'
 import {ArtifactAvailabilityService} from './artifact-availability.ts'
 
-export type RoleExperienceInput={ownerId:string;roleId:string;roleVersion:number;scope:string;query:string;load:()=>Promise<RunRoleMemory[]>;signal?:AbortSignal}
+export type RoleExperienceInput={ownerId:string;roleId:string;roleVersion:number;scope:string;sessionId?:string;query:string;load:()=>Promise<RunRoleMemory[]>;signal?:AbortSignal}
 export type RoleExperienceContext={mode:'confirmed'|'recalled';text:string;sources:RunRoleMemory[]}
 const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const source=(memory:RunRoleMemory)=>({id:memory.id,version:memory.version,contentHash:memory.contentHash,source:memory.source,title:memory.title})
@@ -61,9 +61,10 @@ export class RoleExperienceService{
   try{
    const signal=AbortSignal.any([AbortSignal.timeout(this.options.timeoutMs??4000),...(input.signal?[input.signal]:[])])
    const references=initial.flatMap(memory=>memory.source.kind==='artifact'?[{artifactId:memory.source.id,version:memory.source.version}]:[])
+   const memoryReferences=initial.filter(memory=>memory.source.kind==='task'||memory.source.kind==='run').map(memory=>({memoryId:memory.id,version:memory.version,contentHash:memory.contentHash}))
    const withSources=async<T>(operation:()=>Promise<T>):Promise<T>=>{
-    // Task/Run 来源的独立确认经验不连带撤回；只有实际 artifact 固定来源进入此准入。
-    const admission=references.length?await new ArtifactAvailabilityService(this.pool,()=>new Date().toISOString()).admitInput(input.ownerId,{references}):undefined
+    // 确认不是发布；Task/Run 经验在外发和召回期间也持有原资料与发布目标准入。
+    const admission=references.length||memoryReferences.length?await new ArtifactAvailabilityService(this.pool,()=>new Date().toISOString()).admitInput(input.ownerId,{references,memoryReferences,...(input.sessionId?{sessionId:input.sessionId}:{})}):undefined
     try{signal.throwIfAborted();return await operation()}finally{await admission?.release()}
    }
    const retain=(operationId:string)=>withSources(()=>this.provider.retain(bankId,operationId,documents(initial),signal))

@@ -143,9 +143,9 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
   const scopes=[target.scope],memories=await ports.roleMemories(),result=new Map<string,Awaited<ReturnType<typeof optionalMemories>>[number]>()
   for(const scope of scopes){
    if(!roleSupportsScope(role.scopes,scope))continue
-   const selected=role.kind==='twin'?await memories.confirmedForRun(db,actor,{scope,groupId:null,memoryViewId:null},role):await memories.confirmedForExperience(db,actor,scope,role)
+   const selected=role.kind==='twin'?await memories.confirmedForRun(db,actor,{scope,sessionId:target.sessionId,groupId:null,memoryViewId:null},role):await memories.confirmedForExperience(db,actor,scope,role,target.sessionId)
    const sources=artifactInputSources(selected)
-   if(sources.references.length)await new ArtifactAvailabilityService(ports.pool,()=>new Date().toISOString()).bindInputInTransaction(db,actor,{sessionId:target.sessionId,...sources})
+   if(sources.references.length||sources.memoryReferences?.length)await new ArtifactAvailabilityService(ports.pool,()=>new Date().toISOString()).bindInputInTransaction(db,actor,{sessionId:target.sessionId,...sources})
    for(const memory of selected)result.set(memory.id,{kind:'role',id:memory.id,title:memory.title,version:memory.version,hash:memory.contentHash,markdown:memory.markdown,scopeIds:memory.visibility.kind==='role'?[...memory.visibility.scopeIds]:[scope]})
   }
   return [...result.values()]
@@ -164,9 +164,10 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
   }
   const load=async()=>{
    const role=await currentRole()
-   const memories=await (await ports.roleMemories()).confirmedForRun(ports.pool,ports.owner,{scope:expected.scope,groupId:null,memoryViewId:null},role)
+   const memories=await (await ports.roleMemories()).confirmedForRun(ports.pool,ports.owner,{scope:expected.scope,sessionId:input.sessionId,groupId:null,memoryViewId:null},role)
    if(memories.some(memory=>memory.visibility.kind!=='private'))throw denied()
-   if(artifactInputSources(memories).references.length)await bindArtifactInputSources(ports.owner,ports.pool,input.sessionId,memories)
+   const sources=artifactInputSources(memories)
+   if(sources.references.length||sources.memoryReferences?.length)await bindArtifactInputSources(ports.owner,ports.pool,input.sessionId,memories)
    // 来源服务完成后重新核对，不能让最后一次异步读取带出旧版本身份。
    await currentRole()
    input.signal?.throwIfAborted()

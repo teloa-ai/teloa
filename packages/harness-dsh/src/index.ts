@@ -2091,9 +2091,9 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     signal?.throwIfAborted();await authorize()
     const current=await new RoleService(pool,workIdentity).get(owner,role.id)
     if(!current||current.version!==role.version||current.ownerId!==owner||current.kind!=='employee'||current.state==='retired'||!roleSupportsScope(current.scopes,scope))throw new WorkError('teloa/version-conflict','员工记忆范围已变化，请核对后继续。')
-    return (await roleMemoryService()).confirmedForExperience(pool,owner,scope,current)
+    return (await roleMemoryService()).confirmedForExperience(pool,owner,scope,current,sessionId)
    }
-   const result=await new RoleExperienceService(pool,memoryProvider,{providerKey:new URL(memoryConfiguration.endpoint).href,timeoutMs:memoryConfiguration.timeoutMs??4000}).read({ownerId:owner,roleId:role.id,roleVersion:role.version,scope,query,...(signal?{signal}:{}),load})
+   const result=await new RoleExperienceService(pool,memoryProvider,{providerKey:new URL(memoryConfiguration.endpoint).href,timeoutMs:memoryConfiguration.timeoutMs??4000}).read({ownerId:owner,roleId:role.id,roleVersion:role.version,scope,sessionId,query,...(signal?{signal}:{}),load})
    await bindArtifactInputSources(owner,pool,sessionId,result.sources)
    return result.text
   }
@@ -2224,7 +2224,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     await db.query('commit')
    }catch(error){await db.query('rollback');throw error}finally{db.release()}
    // 仅员工同角色/同业务已确认经验；不会调用分身privateMemory或借用另一个角色。
-   const memories:RunRoleMemory[]=memoryEnabled?await(await roleMemoryService()).confirmedForExperience(runtime.pool,owner,selection.scopeId,role):[]
+   const memories:RunRoleMemory[]=memoryEnabled?await(await roleMemoryService()).confirmedForExperience(runtime.pool,owner,selection.scopeId,role,selection.sessionId):[]
    if(memories.some(memory=>memory.visibility.kind!=='role'||!memory.visibility.scopeIds.includes(selection.scopeId)))throw new WorkError('teloa/forbidden','员工经验范围不一致。')
    await selection.assertCurrent();await lease.assertCurrent();signal.throwIfAborted()
    const fingerprint=mentionFingerprint({role,grant:saved.grant,scope:selection.scopeId,lease:lease.fingerprint,contents,memoryEnabled,memories})

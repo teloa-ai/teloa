@@ -4,6 +4,7 @@ import {initializeArtifactPublications} from './artifact-publication-storage.ts'
 import {isDeepStrictEqual} from 'node:util'
 import {readArtifactRunSources} from './artifact-run-sources.ts'
 import {artifactSessionInputs,authorizeArtifactProjectSources,readArtifactProvenance,initializeArtifactProvenance,type ArtifactProjectSource,type ArtifactSourceReference} from './artifact-provenance.ts'
+import {bindRoleMemoryInputs,type RoleMemoryInputReference} from './role-memory-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
 type SourceReadCache={heads:Map<string,number>;provenance:Map<string,Awaited<ReturnType<typeof readArtifactProvenance>>>}
@@ -74,8 +75,8 @@ export class ArtifactAvailabilityService{
  /** 最终发送持有此准入直到 provider 已开始返回或迭代结束；失败/取消也必须 release。
   * 来源绑定保守保留：未知外发不能因没有响应而被误当从未进入该会话。
   */
- async bindInputInTransaction(db:PoolClient,owner:string,input:{sessionId?:string;references:readonly {artifactId:string;version:number}[];artifactIds?:readonly string[];groupMessageIds?:readonly string[];revisionRequestIds?:readonly string[]}):Promise<number>{
-  ownerInput(owner);const row=artifactInput(input,['sessionId','references','artifactIds','groupMessageIds','revisionRequestIds']),sessionId=row.sessionId
+ async bindInputInTransaction(db:PoolClient,owner:string,input:{sessionId?:string;references:readonly {artifactId:string;version:number}[];artifactIds?:readonly string[];groupMessageIds?:readonly string[];revisionRequestIds?:readonly string[];memoryReferences?:readonly RoleMemoryInputReference[]}):Promise<number>{
+  ownerInput(owner);const row=artifactInput(input,['sessionId','references','artifactIds','groupMessageIds','revisionRequestIds','memoryReferences']),sessionId=row.sessionId
   if(sessionId!==undefined&&(typeof sessionId!=='string'||!/^[-\w]{1,128}$/.test(sessionId))||!Array.isArray(row.references)||row.references.length>1024)throw new WorkError('teloa/invalid-input','成果输入的会话或固定来源不正确。')
   const ids=(value:unknown):string[]=>{if(value===undefined)return [];if(!Array.isArray(value)||value.length>1024||value.some(id=>!uuid(id)))throw new WorkError('teloa/invalid-input','成果输入的间接来源不正确。');return [...new Set(value.map(id=>(id as string).toLowerCase()))]}
   const groupMessageIds=ids(row.groupMessageIds),revisionRequestIds=ids(row.revisionRequestIds),artifactIds=ids(row.artifactIds)
@@ -123,9 +124,10 @@ export class ArtifactAvailabilityService{
      await db.query('insert into teloa_artifact_input_versions(owner_id,session_id,artifact_id,version,created_at) values($1,$2,$3,$4,$5) on conflict do nothing',[owner,sessionId,admitted.reference.artifactId,admitted.reference.version,this.now()])
     }
    }
-   return unique.length
+   if(row.memoryReferences!==undefined&&!Array.isArray(row.memoryReferences))throw new WorkError('teloa/invalid-input','员工经验输入来源不正确。')
+   return unique.length+await bindRoleMemoryInputs(this.pool,db,owner,typeof sessionId==='string'?sessionId:undefined,(row.memoryReferences??[]) as RoleMemoryInputReference[],this.now)
  }
- async admitInput(owner:string,input:{sessionId?:string;references:readonly {artifactId:string;version:number}[];artifactIds?:readonly string[];groupMessageIds?:readonly string[];revisionRequestIds?:readonly string[]}):Promise<{release:()=>Promise<void>}>{
+ async admitInput(owner:string,input:{sessionId?:string;references:readonly {artifactId:string;version:number}[];artifactIds?:readonly string[];groupMessageIds?:readonly string[];revisionRequestIds?:readonly string[];memoryReferences?:readonly RoleMemoryInputReference[]}):Promise<{release:()=>Promise<void>}>{
   ownerInput(owner);const db=await this.pool.connect()
   try{
    await db.query('begin')

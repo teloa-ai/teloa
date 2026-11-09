@@ -186,7 +186,7 @@ test('真实分身记忆读口：任务载体投影到明确的群和视图，�
  assert.equal(reads,0)
  const {groupId,...withoutGroup}=target
  assert.throws(()=>roleMemoryRunTarget(withoutGroup,role),{code:'teloa/forbidden'})
- assert.equal(roleMemoryRunTarget(target,{kind:'employee'}),'SOC')
+ assert.deepEqual(roleMemoryRunTarget(target,{kind:'employee'}),{scope:'SOC',taskId:sourceId,sessionId:'native-session'})
 })
 
 test('分身语义提议以显式工具参数透传，范围由 Run 固定；JSON 正文仍逐字保留',async t=>{

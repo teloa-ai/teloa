@@ -63,7 +63,7 @@ export function readDerivedSourceProvenance(value:unknown):ArtifactProvenance{
 }
 const read=readDerivedSourceProvenance
 async function tables(db:Db){return new Set((await db.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[[
- 'teloa_task_runs','teloa_artifact_revision_producers','teloa_project_context_uses','teloa_project_knowledge_reads','teloa_project_work_contexts','teloa_role_memories','teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_artifact_input_versions',
+ 'teloa_task_runs','teloa_artifact_revision_producers','teloa_project_context_uses','teloa_project_knowledge_reads','teloa_project_work_contexts','teloa_role_memories','teloa_role_memory_input_sources','teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_artifact_input_versions',
  ]])).rows.map(row=>row.name as string))}
 /** 旧的无版本绑定只回到首次登记时已存在的版本，不随后来成果修订漂移。 */
 export async function artifactSessionInputs(db:Db,owner:string,sessions:readonly string[],before?:Date):Promise<ArtifactSourceReference[]>{
@@ -126,7 +126,7 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
  }
  if(present.has('teloa_artifact_input_versions'))for(const ref of await artifactSessionInputs(db,owner,[...sessionIds],before))parent(ref)
  // 记录被用于后续摘要或成果时，继承读取当时固定的来源，不随记录后来修改漂移。
- for(const table of ['teloa_business_record_input_sources','teloa_business_change_input_sources'])if(present.has(table)&&sessionIds.size){
+ for(const table of ['teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_role_memory_input_sources'])if(present.has(table)&&sessionIds.size){
   const inputs=(await db.query('select provenance from '+table+' where owner_id=$1 and session_id=any($2::text[]) and ($3::timestamptz is null or created_at<=$3) limit 4097',[owner,[...sessionIds],before??null])).rows
   if(inputs.length>4096)throw limit()
   for(const input of inputs){const origin=read(input.provenance);for(const ref of origin.parents)parent(ref);for(const source of origin.projects){

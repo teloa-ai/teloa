@@ -53,6 +53,7 @@ export {ConversationWorkService,initializeConversationWork,readStoredConversatio
 export {BusinessReassignmentService,initializeBusinessReassignments,reserveInputFromReassignment,type ReassignmentRunIdentity,type ReassignmentRunTargets} from './work/business-reassignment.ts'
 export { ProjectService,initializeProjects } from './work/projects.ts'
 export {ProjectContextService,initializeProjectContext,subscribeProjectContextChanges,registerProjectMemoryAvailability} from './work/project-context.ts'
+export {readRoleMemorySources,bindRoleMemoryInputs,type RoleMemoryInputReference} from './work/role-memory-sources.ts'
 export {ProjectRuntimeService,initializeProjectRuntime} from './work/project-runtime.ts'
 export type {ProjectRuntimePrepared,ProjectRuntimeActor,ProjectRuntimePorts,ProjectRuntimeResourceContent} from './work/project-runtime.ts'
 export {ProjectPersonalMemoryService,initializeProjectPersonalMemory} from './work/project-personal-memory.ts'

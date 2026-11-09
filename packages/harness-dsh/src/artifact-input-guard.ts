@@ -1,13 +1,13 @@
 import type {Context} from '@deepseek-ai/cordis'
 import type {GenerateOptions,StreamChunk} from '@deepseek-ai/dsh-llm'
-import {ArtifactAvailabilityService,type TaskRun} from '@teloa/backend'
+import {ArtifactAvailabilityService,type TaskRun,type RoleMemoryInputReference} from '@teloa/backend'
 import {WorkError,groupRoutingInputSchema,readArtifactInputSourceMarker,type ArtifactInputSourceReference} from '@teloa/contract'
 
 export type ArtifactInputReference=ArtifactInputSourceReference
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
 /** 只认受管引用的结构/标记；识别本身不授予读取权限，裸 UUID 或相似正文不作为来源。 */
-export function artifactInputSources(value:unknown):{references:ArtifactInputReference[];groupMessageIds:string[];revisionRequestIds:string[]}{
- const references=new Map<string,ArtifactInputReference>(),visited=new WeakSet<object>(),groupMessageIds=new Set<string>(),revisionRequestIds=new Set<string>()
+export function artifactInputSources(value:unknown):{references:ArtifactInputReference[];groupMessageIds:string[];revisionRequestIds:string[];memoryReferences?:RoleMemoryInputReference[]}{
+ const references=new Map<string,ArtifactInputReference>(),visited=new WeakSet<object>(),groupMessageIds=new Set<string>(),revisionRequestIds=new Set<string>(),memories=new Map<string,RoleMemoryInputReference>()
  const add=(id:unknown,version:unknown)=>{if(uuid(id)&&Number.isSafeInteger(version)&&Number(version)>0){const reference={artifactId:id.toLowerCase(),version:Number(version)};references.set(reference.artifactId+':'+reference.version,reference)}}
  const visit=(input:unknown,depth:number,decode=true):void=>{
   if(depth>64)throw new WorkError('teloa/conflict','成果输入来源嵌套过深，请整理固定引用后再继续。')
@@ -26,6 +26,9 @@ export function artifactInputSources(value:unknown):{references:ArtifactInputRef
   visited.add(input)
   if(Array.isArray(input)){for(const item of input)visit(item,depth+1,decode);return}
   const row=input as Record<string,unknown>
+  if(uuid(row.id)&&Number.isSafeInteger(row.version)&&Number(row.version)>0&&typeof row.contentHash==='string'&&/^[a-f0-9]{64}$/.test(row.contentHash)&&row.source&&typeof row.source==='object'&&['task','run'].includes(String(Reflect.get(row.source,'kind')))){
+   const reference={memoryId:row.id.toLowerCase(),version:Number(row.version),contentHash:row.contentHash};memories.set(reference.memoryId+':'+reference.version,reference)
+  }
   if(row.kind==='artifact')add(row.id,row.version)
   if(uuid(row.messageId))groupMessageIds.add(row.messageId.toLowerCase())
   if(row.kind==='group-message'&&uuid(row.id))groupMessageIds.add(row.id.toLowerCase())
@@ -34,7 +37,7 @@ export function artifactInputSources(value:unknown):{references:ArtifactInputRef
   for(const [key,item] of Object.entries(row))if(!['origin','provenance','copyOrigin','localCopyOrigin'].includes(key))visit(item,depth+1,false)
  }
  visit(value,0)
- return {references:[...references.values()].sort((a,b)=>a.artifactId.localeCompare(b.artifactId)||a.version-b.version),groupMessageIds:[...groupMessageIds].sort(),revisionRequestIds:[...revisionRequestIds].sort()}
+ return {references:[...references.values()].sort((a,b)=>a.artifactId.localeCompare(b.artifactId)||a.version-b.version),groupMessageIds:[...groupMessageIds].sort(),revisionRequestIds:[...revisionRequestIds].sort(),...(memories.size?{memoryReferences:[...memories.values()].sort((a,b)=>a.memoryId.localeCompare(b.memoryId)||a.version-b.version)}:{})}
 }
 export function artifactInputReferences(value:unknown):ArtifactInputReference[]{return artifactInputSources(value).references}
 const textParts=(content:unknown):string[]=>typeof content==='string'?[content]:Array.isArray(content)?content.flatMap(block=>block?.type==='text'&&typeof block.text==='string'?[block.text]:[]):[]
@@ -101,7 +104,8 @@ export function installArtifactInputGuard(ctx:Context,options:{owner:string;pool
   request.signal?.throwIfAborted()
   const run=request.sessionId?await options.resolveRun(request.sessionId):null
   const current=requestSources(request,run),history=sessionSources(request.sessionId&&options.history?await options.history(request.sessionId):[])
-  const sources={references:[...current.references,...history.references],artifactIds:history.artifactIds,groupMessageIds:[...new Set([...current.groupMessageIds,...history.groupMessageIds])],revisionRequestIds:[...new Set([...current.revisionRequestIds,...history.revisionRequestIds])]}
+  const memoryReferences=[...(current.memoryReferences??[]),...(history.memoryReferences??[])]
+  const sources={references:[...current.references,...history.references],artifactIds:history.artifactIds,groupMessageIds:[...new Set([...current.groupMessageIds,...history.groupMessageIds])],revisionRequestIds:[...new Set([...current.revisionRequestIds,...history.revisionRequestIds])],...(memoryReferences.length?{memoryReferences}:{})}
   const admission=await availability.admitInput(options.owner,{...(request.sessionId?{sessionId:request.sessionId}:{}),...sources})
   try{
    request.signal?.throwIfAborted()

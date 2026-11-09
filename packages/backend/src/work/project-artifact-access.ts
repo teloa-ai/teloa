@@ -2,13 +2,14 @@ import type {PoolClient} from 'pg'
 import {WorkError,roleSupportsScope,type ProjectDefinition,type ProjectContextUseSource} from '@teloa/contract'
 import type {ResourceService} from '../capabilities/resources.ts'
 import {BusinessScopeService} from './business-scopes.ts'
-import {requireProjectEmployee} from './project-employees.ts'
+import {requireProjectEmployee,projectWorkIds} from './project-employees.ts'
 import {projectKnowledgePinsCurrent} from './project-knowledge.ts'
 import {RoleMemoryService} from './role-memory.ts'
 import type {ProjectRuntimeService,ProjectRuntimeActor} from './project-runtime.ts'
 import {registerArtifactSourceAuthority,type ArtifactSourceAdmission} from './artifact-provenance.ts'
 import {registerBusinessRecordSourceAuthority,type BusinessRecordSourceAdmission} from './business-record-provenance.ts'
 import {readStoredRole} from './roles.ts'
+import {registerRoleMemorySourceAuthority,type RoleMemorySourceAdmission} from './role-memory-sources.ts'
 
 const unavailable=()=>new WorkError('teloa/source-unavailable','内容的项目资料来源已失效，不能继续用于新的工作。')
 const denied=()=>new WorkError('teloa/forbidden','当前工作无权读取此内容，请核对项目成员和业务范围。')
@@ -16,18 +17,30 @@ const actorKey=(actor:ProjectRuntimeActor)=>JSON.stringify([actor.sessionId,acto
 /** 本人历史查看不经过此入口；模型工具、历史重放、员工经验和最终外发统一走新消费准入。 */
 export function registerProjectArtifactAccess(owner:string,runtime:ProjectRuntimeService,resources:ResourceService){
  const memories=new RoleMemoryService(runtime.pool,runtime.identity)
- const check=async(db:PoolClient,actor:string,input:ArtifactSourceAdmission|BusinessRecordSourceAdmission)=>{
+ const check=async(db:PoolClient,actor:string,input:ArtifactSourceAdmission|BusinessRecordSourceAdmission|RoleMemorySourceAdmission)=>{
   if(actor!==owner)throw denied()
   await authorize(db,owner,input,runtime,resources,memories)
  }
- const artifact=registerArtifactSourceAuthority(runtime.pool,owner,check),record=registerBusinessRecordSourceAuthority(runtime.pool,owner,check)
- return()=>{artifact();record()}
+ const artifact=registerArtifactSourceAuthority(runtime.pool,owner,check),record=registerBusinessRecordSourceAuthority(runtime.pool,owner,check),memory=registerRoleMemorySourceAuthority(runtime.pool,owner,check)
+ return()=>{artifact();record();memory()}
 }
-async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmission|BusinessRecordSourceAdmission,runtime:ProjectRuntimeService,resources:ResourceService,memories:RoleMemoryService){
+async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmission|BusinessRecordSourceAdmission|RoleMemorySourceAdmission,runtime:ProjectRuntimeService,resources:ResourceService,memories:RoleMemoryService){
  if(!input.sessionId)throw denied()
- const inspect=()=>runtime.ports.inspectInTransaction?runtime.ports.inspectInTransaction(db,owner,input.sessionId!):runtime.ports.inspect(owner,input.sessionId!)
+ let preparing:ProjectRuntimeActor|undefined,taskProjects:Set<string>|undefined
+ // Run 尚未落盘的准备阶段，用已授权任务读口给出的任务/会话，复核真实绑定和负责人；此参数不来自模型。
+ if('taskId' in input&&input.taskId){
+  const task=(await db.query("select t.assignee_role_id,t.definition,t.state from teloa_tasks t join teloa_object_conversations l on l.owner_id=t.owner_id and l.kind='task' and l.object_id=t.id and l.session_id=$3 and l.active and not l.source_only where t.owner_id=$1 and t.id=$2 for share of t,l",[owner,input.taskId,input.sessionId])).rows[0]
+  if(!task||task.state==='cancelled'||task.assignee_role_id!==input.roleId)throw denied()
+  const stored=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,input.roleId])).rows[0]
+  if(!stored)throw denied();const role=readStoredRole(stored),scope=task.definition.scope
+  if(role.state!=='active'||!roleSupportsScope(role.scopes,scope))throw denied()
+  preparing={sessionId:input.sessionId,title:task.definition.title,scope,kind:'task',taskId:input.taskId,roleId:role.id,roleKind:role.kind,roleVersion:role.version,running:false,submitted:false}
+  taskProjects=new Set(await projectWorkIds(db,owner,{taskId:input.taskId,sessionId:input.sessionId}))
+ }
+ const inspect=()=>preparing?Promise.resolve(preparing):runtime.ports.inspectInTransaction?runtime.ports.inspectInTransaction(db,owner,input.sessionId!):runtime.ports.inspect(owner,input.sessionId!)
  const actor=await inspect()
  if(actor.sessionId!==input.sessionId)throw denied()
+ if('roleId' in input&&actor.roleId&&actor.roleId!==input.roleId)throw denied()
  const binding=(await db.query('select project_id from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for share',[owner,input.sessionId])).rows[0]
  const projects=new Map<string,ProjectDefinition>(),members=new Set<string>()
  const project=async(id:string)=>{
@@ -50,16 +63,15 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
    if(role.state!=='active'||!roleSupportsScope(role.scopes,scope))throw denied()
   }else if(actor.kind==='employee'||actor.kind==='subagent')throw denied()
   const targetIds=new Set(publications.flatMap(publication=>publication.target.kind==='project'?[publication.target.projectId]:[]))
-  for(const id of targetIds)if(binding?.project_id!==id||(await project(id)).scope!==scope)throw denied()
+  for(const id of targetIds)if((taskProjects?!taskProjects.has(id):binding?.project_id!==id)||(await project(id)).scope!==scope)throw denied()
  }
  if(!input.projects.length){if(actorKey(await inspect())!==actorKey(actor))throw denied();return}
- if(!binding?.project_id)throw denied()
- const target=await project(binding.project_id)
- if(actor.scope!==target.scope)throw denied()
+ if(!taskProjects&&!binding?.project_id)throw denied()
  const originalProjects=new Set(input.projects.map(source=>source.projectId))
  // 跨项目读取必须是该项目中的明确成果关联，并仍满足所有来源项目的资格。
  const artifactId='artifactId' in input.reference?input.reference.artifactId:undefined
- if(!originalProjects.has(binding.project_id)&&(!artifactId||![...target.links,...target.references??[]].some(link=>link.kind==='artifact'&&link.id===artifactId)))throw denied()
+ if(taskProjects){if([...originalProjects].some(id=>!taskProjects!.has(id)))throw denied();for(const id of originalProjects)if((await project(id)).scope!==actor.scope)throw denied()}
+ else{const target=await project(binding.project_id);if(actor.scope!==target.scope||!originalProjects.has(binding.project_id)&&(!artifactId||![...target.links,...target.references??[]].some(link=>link.kind==='artifact'&&link.id===artifactId)))throw denied()}
  const checked=new Set<string>()
  const entry=async(projectId:string,source:ProjectContextUseSource)=>{
   const row=(await db.query('select e.kind,e.state,r.hash from teloa_project_context_entries e join teloa_project_context_revisions r on r.entry_id=e.id and r.version=$3 where e.project_id=$1 and e.id=$2 for share of e',[projectId,source.id,source.version])).rows[0]
@@ -92,7 +104,7 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
     await runtime.ports.resource(db,owner,source.id,[definition.scope])
    }else if(source.kind==='personal'){
     const current=(await db.query('select state,version from teloa_personal_memory_entries where owner_id=$1 and id=$2 for share',[owner,source.id])).rows[0]
-    const policy=(await db.query('select read_personal from teloa_project_runtime_settings where project_id=$1',[binding.project_id])).rows[0]
+    const policy=(await db.query('select read_personal from teloa_project_runtime_settings where project_id=$1',[binding?.project_id??(taskProjects?.has(origin.projectId)?origin.projectId:null)])).rows[0]
     if(!current||current.state!=='active'||current.version<source.version)throw unavailable()
     if(!policy?.read_personal)throw denied()
    }else if(source.kind==='role')await memories.assertDerivedSource(db,owner,{...actor.roleId?{roleId:actor.roleId}:{},scope:actor.scope,id:source.id,version:source.version,hash:source.hash})
