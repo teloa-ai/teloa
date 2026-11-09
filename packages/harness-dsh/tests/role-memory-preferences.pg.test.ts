@@ -53,7 +53,7 @@ async function world(t:{after:(fn:()=>Promise<unknown>)=>unknown}){
   const row=(await f.pool.query('select id from teloa_task_runs where owner_id=$1 and session_id=$2 order by created_at desc,id desc limit 1',[owner,sessionId])).rows[0]
   if(!row)return null
   const run=await runs.get(owner,{runId:row.id});assert.ok(run.roleId);assert.ok(run.roleVersion);return {...run,roleId:run.roleId,roleVersion:run.roleVersion}
- },scope:id=>runs.executionScope(owner,{runId:id}),create:(actor,input)=>memory.create(actor,input)})
+ },scope:id=>runs.executionScope(owner,{runId:id}),create:(actor,input,producer)=>memory.createForRun(actor,input,producer)})
  registerTaskToolGuard(ctx,id=>runs.toolPolicy(owner,{sessionId:id}),[roleMemoryProposalToolName])
  const human={ownerId:owner,kind:'human' as const},confirm=(m:{id:string;stateVersion:number})=>memory.confirm(human,{requestId:randomUUID(),memoryId:m.id,expectedStateVersion:m.stateVersion})
  async function activate(run:TaskRun){

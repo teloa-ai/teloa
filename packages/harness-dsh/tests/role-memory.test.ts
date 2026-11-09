@@ -68,7 +68,7 @@ async function setupTool(overrides:Partial<RoleMemoryToolPorts>={}){
  await ctx.plugin(LlmRuntime);await ctx.plugin(SystemPrompt);await ctx.plugin(ToolRuntime);await ctx.plugin(SessionStore);await ctx.plugin(SessionProjectionRegistry);await ctx.plugin(AgentRegistry);await ctx.plugin(AgentLoop,{agents:[]})
  const {agent}=await ctx.agents.create({sessionId:SessionId('role-memory-run'),agentOptions:{provider:'test',model:'test'}}),calls:unknown[][]=[]
  const candidate={id:'55555555-5555-4555-8555-555555555555',ownerId:owner,roleId,roleVersion:2,title:'复核证据',state:'candidate',stateVersion:1,source:{kind:'task',id:sourceId,version:1},sourceTitle:'调查任务',sourceAvailable:true,visibility:{kind:'role',scopeIds:['SOC']},proposedBy:{kind:'role',roleId,roleVersion:2},content:{version:1,contentHash:'410a138411ce7bf1449d287e63a9c4aee025f3b91815302e3a98059f88c896c2',bytes:24,markdown:'交付前复核证据。',createdAt:'2026-09-13T00:00:00.000Z'},candidateAt:'2026-09-13T00:00:00.000Z',confirmedAt:null,withdrawnAt:null}
- const ports:RoleMemoryToolPorts={owner,run:async sessionId=>({id:runId,roleId,roleVersion:2,sessionId,state:'active'}),scope:async()=>({taskId:sourceId,taskVersion:1,sessionId:agent.session.id,linkVersion:1,scope:'SOC'}),create:async(actor,input)=>{calls.push([actor,input]);return candidate},...overrides}
+ const ports:RoleMemoryToolPorts={owner,run:async sessionId=>({id:runId,roleId,roleVersion:2,sessionId,state:'active'}),scope:async()=>({taskId:sourceId,taskVersion:1,sessionId:agent.session.id,linkVersion:1,scope:'SOC'}),create:async(actor,input,producer)=>{calls.push([actor,input,producer]);return candidate},...overrides}
  registerRoleMemoryTools(ctx,ports)
  const nativeRequestId='66666666-6666-4666-8666-666666666666'
  registerTaskToolGuard(ctx,async()=>({allowedTools:[],nativeRequestId}),[roleMemoryProposalToolName])
@@ -91,6 +91,7 @@ for(const state of ['active','missing-run','ended','offline'] as const)test(`子
  if(state==='active'){
   assert.deepEqual(readIds,[env.agent.session.id,env.agent.session.id])
   assert.deepEqual(env.calls[0]![0],{ownerId:owner,kind:'agent',roleId})
+  assert.deepEqual(env.calls[0]![2],{runId,sessionId:env.agent.session.id},'子 Agent 只把经过谱系核验的根运行传给后端')
   const input=env.calls[0]![1] as {requestId:string;roleId:string;visibility:unknown}
   assert.equal(input.roleId,roleId);assert.deepEqual(input.visibility,{kind:'role',scopeIds:['SOC']})
   const content=result.content.find(item=>item.type==='text')
@@ -110,7 +111,7 @@ test('数字员工通过真实 ToolRuntime 为当前运行岗位提出候选，�
  assert.ok(env.ctx.tools.schemas(env.agent).some(tool=>tool.name===roleMemoryProposalToolName))
  const result=await env.call({title:'复核证据',markdown:'交付前复核证据。',source:{kind:'task',id:sourceId,version:1}})
  assert.equal(result.isError,false)
- assert.deepEqual(env.calls,[[{ownerId:owner,kind:'agent',roleId},{requestId:(env.calls[0]![1] as {requestId:string}).requestId,roleId,expectedRoleVersion:2,title:'复核证据',markdown:'交付前复核证据。',source:{kind:'task',id:sourceId,version:1},visibility:{kind:'role',scopeIds:['SOC']}}]])
+ assert.deepEqual(env.calls,[[{ownerId:owner,kind:'agent',roleId},{requestId:(env.calls[0]![1] as {requestId:string}).requestId,roleId,expectedRoleVersion:2,title:'复核证据',markdown:'交付前复核证据。',source:{kind:'task',id:sourceId,version:1},visibility:{kind:'role',scopeIds:['SOC']}},{runId,sessionId:env.agent.session.id}]])
  assert.match((env.calls[0]![1] as {requestId:string}).requestId,/^[a-f0-9-]{36}$/)
  assert.equal((await env.call({title:'伪造',markdown:'正文',source:{kind:'task',id:sourceId,version:1},roleId:'77777777-7777-4777-8777-777777777777'})).isError,true)
  assert.equal(env.calls.length,1)

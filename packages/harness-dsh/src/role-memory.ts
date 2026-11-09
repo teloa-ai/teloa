@@ -54,7 +54,7 @@ export type RoleMemoryToolPorts={
  owner:string
  run:(sessionId:string)=>Promise<RoleMemoryRunIdentity|null>
  scope:(runId:string)=>Promise<TaskExecutionScope>
- create:(actor:RoleMemoryActor,input:unknown)=>Promise<unknown>
+ create:(actor:RoleMemoryActor,input:unknown,producer:{runId:string;sessionId:string})=>Promise<unknown>
 }
 
 const exact=(value:unknown,keys:readonly string[]):Record<string,unknown>=>{
@@ -97,7 +97,7 @@ export function registerRoleMemoryTools(ctx:Context,ports:RoleMemoryToolPorts){
    if(row.preference!==undefined&&!twin)throw new WorkError('teloa/forbidden','个人偏好提议仅属于本人分身。')
    const preference=row.preference===undefined?undefined:roleMemoryPreference({...exact(row.preference,['kind','basis','against']),schema:'teloa.preference-candidate/v1',scope:scope.scope})
    const visibility=twin?{kind:'private' as const,scopeIds:[] as []}:{kind:'role' as const,scopeIds:[scope.scope]}
-   const memory=await ports.create({ownerId:ports.owner,kind:'agent',roleId:run.roleId},{requestId,roleId:run.roleId,expectedRoleVersion:run.roleVersion,title:row.title,markdown:row.markdown,source,visibility,...(preference?{preference}:{})})
+   const memory=await ports.create({ownerId:ports.owner,kind:'agent',roleId:run.roleId},{requestId,roleId:run.roleId,expectedRoleVersion:run.roleVersion,title:row.title,markdown:row.markdown,source,visibility,...(preference?{preference}:{})},{runId:run.id,sessionId:run.sessionId})
    if(!isRoleMemory(memory)||memory.ownerId!==ports.owner||memory.roleId!==run.roleId||memory.roleVersion!==run.roleVersion||memory.state!=='candidate'||memory.proposedBy.kind!=='role'||memory.proposedBy.roleId!==run.roleId||memory.proposedBy.roleVersion!==run.roleVersion||memory.visibility.kind!==visibility.kind||JSON.stringify(memory.visibility.scopeIds)!==JSON.stringify(visibility.scopeIds)||memory.source.kind!==source.kind||memory.source.id!==source.id||memory.source.version!==source.version)throw new WorkError('teloa/invalid-host-response','员工记忆服务返回了与当前运行身份不一致的候选。')
    return JSON.stringify({requestId,memory})
   },

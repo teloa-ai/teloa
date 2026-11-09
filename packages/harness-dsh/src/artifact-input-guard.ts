@@ -26,7 +26,7 @@ export function artifactInputSources(value:unknown):{references:ArtifactInputRef
   visited.add(input)
   if(Array.isArray(input)){for(const item of input)visit(item,depth+1,decode);return}
   const row=input as Record<string,unknown>
-  if(uuid(row.id)&&Number.isSafeInteger(row.version)&&Number(row.version)>0&&typeof row.contentHash==='string'&&/^[a-f0-9]{64}$/.test(row.contentHash)&&row.source&&typeof row.source==='object'&&['task','run','daily-digest','habit-digest'].includes(String(Reflect.get(row.source,'kind')))){
+  if(uuid(row.id)&&Number.isSafeInteger(row.version)&&Number(row.version)>0&&typeof row.contentHash==='string'&&/^[a-f0-9]{64}$/.test(row.contentHash)&&row.source&&typeof row.source==='object'&&['task','run','artifact','knowledge','daily-digest','habit-digest','self-feedback'].includes(String(Reflect.get(row.source,'kind')))){
    const reference={memoryId:row.id.toLowerCase(),version:Number(row.version),contentHash:row.contentHash};memories.set(reference.memoryId+':'+reference.version,reference)
   }
   if(row.kind==='artifact')add(row.id,row.version)
@@ -106,7 +106,12 @@ export function installArtifactInputGuard(ctx:Context,options:{owner:string;pool
   const current=requestSources(request,run),history=sessionSources(request.sessionId&&options.history?await options.history(request.sessionId):[])
   const memoryReferences=[...(current.memoryReferences??[]),...(history.memoryReferences??[])]
   const sources={references:[...current.references,...history.references],artifactIds:history.artifactIds,groupMessageIds:[...new Set([...current.groupMessageIds,...history.groupMessageIds])],revisionRequestIds:[...new Set([...current.revisionRequestIds,...history.revisionRequestIds])],...(memoryReferences.length?{memoryReferences}:{})}
-  const admission=await availability.admitInput(options.owner,{...(request.sessionId?{sessionId:request.sessionId}:{}),...sources})
+  let memoryActor:undefined|{roleId:string;scope:string}
+  if(run?.roleId){
+   try{const task=JSON.parse(run.inputText).task;if(task.id!==run.taskId||task.version!==run.taskVersion||typeof task.scope!=='string')throw Error();memoryActor={roleId:run.roleId,scope:task.scope}}
+   catch{throw new WorkError('teloa/storage-corrupt','运行的员工经验读取范围不完整。')}
+  }
+  const admission=await availability.admitInput(options.owner,{...(request.sessionId?{sessionId:request.sessionId}:{}),...sources},memoryActor)
   try{
    request.signal?.throwIfAborted()
    // SDK 公开 StreamChunk 是 adapter 的内容/用量/结束输出；首块前仍持有头锁。

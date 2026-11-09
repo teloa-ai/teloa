@@ -22,13 +22,14 @@ import {initializeRoleMemorySources,readRoleMemorySources} from '../src/work/rol
 import {RoleExperienceService} from '../src/work/role-experience.ts'
 import {initializeRoleDailyLogs,RoleDailyLogService} from '../src/work/role-daily-logs.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
+import {initializeMarkdownKnowledge} from '../src/capabilities/markdown-knowledge.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 before(async()=>{
  container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:6,statement_timeout:5000})
  await initializeBusinessSpaces(pool);await initializeRoles(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool)
- await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool);await initializeRoleMemory(pool);await initializeRoleDailyLogs(pool)
+ await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool);await initializeMarkdownKnowledge(pool);await initializeRoleMemory(pool);await initializeRoleDailyLogs(pool)
 })
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 async function fixture(t:{after:(callback:()=>unknown)=>void},kind:'task'|'run'='run',publish=false,inputMode:'artifact'|'project'='artifact'){
@@ -224,5 +225,46 @@ test('日志丢弃等待已准入的经验外发，随后旧索引不再可用�
   assert.equal(waiting,1);assert.equal(discarded,false)
  }finally{release();await reading;await discarding}
  await assert.rejects(service.read(input),{code:'teloa/source-unavailable'});assert.equal(calls,1)
+ assert.equal((await f.memories.readVersion(f.human,{roleId:f.role.id,memoryId:memory.id,version:1})).content.markdown,memory.content.markdown)
+})
+
+for(const kind of ['artifact','knowledge'] as const)test('显式'+kind+'候选仍继承实际生成运行；来源不同不合并，同一请求可恢复',async t=>{
+ const f=await fixture(t),producer={runId:f.runId,sessionId:f.producer},who={ownerId:f.owner,kind:'agent' as const,roleId:f.role.id}
+ // 已保存运行夹具切换为当前提议状态；原生状态流转由宿主 ToolRuntime 用例单独验证。
+ await pool.query("update teloa_task_runs set state='active' where owner_id=$1 and id=$2",[f.owner,f.runId])
+ let source:{kind:'artifact'|'knowledge';id:string;version:number}
+ if(kind==='artifact'){
+  const fixed=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:{kind:'session',id:'independent-'+randomUUID(),scope:'general',title:'独立公开依据',version:'1'},content:{title:'独立公开依据',sections:[{id:'body',title:'正文',text:'显式引用不代替本轮实际来源'}],snapshotIds:[],note:'独立来源'}})
+  source={kind,id:fixed.artifactId,version:1}
+ }else{
+  const id=randomUUID(),sourceId=randomUUID(),at=f.identity.now()
+  // 知识元数据夹具只验证候选的来源身份；不据此宣称读取过知识文件正文。
+  await pool.query("insert into teloa_knowledge_sources values($1,$2,'paste',$3)",[sourceId,f.owner,at])
+  await pool.query("insert into teloa_knowledge_items(id,owner_id,request_id,request_spec,source_id,workspace_id,title,category,topics,scope_ids,current_version,status,created_at,updated_at) values($1,$2,$3,'{}',$4,'default','独立手册','sop','[]','[\"general\"]',1,'active',$5,$5)",[id,f.owner,randomUUID(),sourceId,at])
+  await pool.query('insert into teloa_knowledge_versions(owner_id,knowledge_id,source_id,number,content_hash,bytes,markdown_path,created_at) values($1,$2,$3,1,$4,4,$5,$6)',[f.owner,id,sourceId,'a'.repeat(64),'fixture/manual/0001.md',at])
+  source={kind,id,version:1}
+ }
+ const input={requestId:randomUUID(),roleId:f.role.id,expectedRoleVersion:f.role.version,title:'显式引用的经验',markdown:'结论仍来自本次读取的全部依据。',source,visibility:{kind:'role' as const,scopeIds:['general']}}
+ await assert.rejects(f.memories.create(who,{...input,producer}),{code:'teloa/invalid-input'})
+ for(const invalid of [{...producer,runId:randomUUID()},{...producer,sessionId:'wrong-session'}])await assert.rejects(f.memories.createForRun(who,{...input,requestId:randomUUID()},invalid),{code:'teloa/forbidden'})
+ await assert.rejects(f.memories.createForRun(f.human,input,producer),{code:'teloa/forbidden'})
+ await pool.query("update teloa_roles set state='paused' where owner_id=$1 and id=$2",[f.owner,f.role.id])
+ await assert.rejects(f.memories.createForRun(who,{...input,requestId:randomUUID()},producer),{code:'teloa/forbidden'})
+ await pool.query("update teloa_roles set state='active' where owner_id=$1 and id=$2",[f.owner,f.role.id])
+ const candidate=await f.memories.createForRun(who,input,producer),sources=await readRoleMemorySources(pool,f.owner,candidate.id)
+ assert.ok(sources.parents.some(ref=>ref.artifactId===f.sourceArtifact&&ref.version===1))
+ if(kind==='artifact')assert.ok(sources.parents.some(ref=>ref.artifactId===source.id))
+ assert.equal((await f.memories.createForRun(who,input,producer)).id,candidate.id)
+ assert.equal((await f.memories.createForRun(who,{...input,requestId:randomUUID()},producer)).id,candidate.id,'相同实际来源仍复用原候选')
+ const later=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:{kind:'session',id:'later-source-'+randomUUID(),scope:'general',title:'之后读取',version:'1'},content:{title:'之后读取',sections:[{id:'body',title:'正文',text:'新的实际输入'}],snapshotIds:[],note:'新的实际输入'}})
+ const lease=await f.availability.admitInput(f.owner,{sessionId:f.producer,references:[{artifactId:later.artifactId,version:1}]});await lease.release()
+ const next=await f.memories.createForRun(who,{...input,requestId:randomUUID()},producer)
+ assert.notEqual(next.id,candidate.id,'相同正文不能借去重丢掉后来实际读取的来源')
+ assert.ok((await readRoleMemorySources(pool,f.owner,next.id)).parents.some(ref=>ref.artifactId===later.artifactId))
+ assert.deepEqual(await readRoleMemorySources(pool,f.owner,candidate.id),sources)
+ const memory=await f.memories.confirm(f.human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:1})
+ await f.consume(await f.session(f.target.id),memory);await assert.rejects(f.consume(await f.session(null),memory),{code:'teloa/forbidden'})
+ await f.withdraw(f.sourceArtifact)
+ assert.equal((await f.memories.list(f.human,{roleId:f.role.id})).find(row=>row.id===memory.id)?.sourceAvailable,false)
  assert.equal((await f.memories.readVersion(f.human,{roleId:f.role.id,memoryId:memory.id,version:1})).content.markdown,memory.content.markdown)
 })

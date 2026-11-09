@@ -6,7 +6,7 @@ import {WorkError,artifactContent,isRoleMemory,roleMemorySource,roleMemoryVisibi
 import {readStoredRole} from './roles.ts'
 import {readStoredRoleMemoryView,roleMemoryViewEntries} from './role-memory-views.ts'
 import {initializeRoleExperience} from './role-experience.ts'
-import {initializeRoleMemorySources,saveRoleMemorySources,readRoleMemorySources,resolveRoleMemorySources,roleMemoryUsable} from './role-memory-sources.ts'
+import {initializeRoleMemorySources,saveRoleMemorySources,captureRoleMemorySources,readRoleMemorySources,resolveRoleMemorySources,roleMemoryUsable,readRoleMemoryProducer,type RoleMemoryProducer} from './role-memory-sources.ts'
 import {initializePreferenceMetadata,preferenceProposal,validatePreference,assertPreferenceRelationCurrent,preferenceBasisAvailable,readPreference,writePreference,readPreferenceContext,effectivePreferenceMemories,type PreferenceContext} from './role-memory-preferences.ts'
 
 export type RoleMemoryActor={ownerId:string;kind:'human'}|{ownerId:string;kind:'agent';roleId:string}
@@ -33,12 +33,12 @@ const markdown=(value:unknown)=>{
  return {markdown:normalized,bytes:bytes.length,contentHash:hash(normalized)}
 }
 
-type SourceSnapshot={source:RoleMemorySource;title:string;scopeIds:string[]}
+type SourceSnapshot={source:RoleMemorySource;title:string;scopeIds:string[];producer?:RoleMemoryProducer}
 const sourceSnapshot=(value:unknown):SourceSnapshot=>{
  try{
-  const row=exact(value,['source','title','scopeIds']),source=roleMemorySource(row.source)
+  const row=exact(value,['source','title','scopeIds','producer']),source=roleMemorySource(row.source)
   if(typeof row.title!=='string'||!row.title.trim()||row.title.length>200||!Array.isArray(row.scopeIds)||row.scopeIds.length>30||row.scopeIds.some(item=>typeof item!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(item))||new Set(row.scopeIds).size!==row.scopeIds.length)throw Error()
-  return {source,title:row.title,scopeIds:[...row.scopeIds].sort()}
+  return {source,title:row.title,scopeIds:[...row.scopeIds].sort(),...(row.producer===undefined?{}:{producer:readRoleMemoryProducer(row.producer)})}
  }catch(error){if(error instanceof WorkError&&error.code==='teloa/storage-corrupt')throw error;throw corrupt()}
 }
 
@@ -187,14 +187,14 @@ export class RoleMemoryService{
    return {source,title:row.title,scopeIds:[...row.scope_ids as string[]].sort()}
   }
   if(source.kind==='task'){
-   const row=(await db.query('select * from teloa_tasks where owner_id=$1 and id=$2',[ownerId,source.id])).rows[0]
+   const row=(await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for share',[ownerId,source.id])).rows[0]
    if(!row)throw new WorkError('teloa/forbidden','任务来源不存在或不属于当前本人。')
    const definition=taskDefinition(row.definition)
    if(row.version!==source.version||row.state==='cancelled')throw new WorkError('teloa/version-conflict','任务来源版本已变化或已撤回。')
    return {source,title:definition.title,scopeIds:[definition.scope]}
   }
   if(source.kind==='run'){
-   const row=(await db.query('select task_version,state,input_text from teloa_task_runs where owner_id=$1 and id=$2',[ownerId,source.id])).rows[0]
+   const row=(await db.query('select task_version,state,input_text from teloa_task_runs where owner_id=$1 and id=$2 for share',[ownerId,source.id])).rows[0]
    if(!row)throw new WorkError('teloa/forbidden','运行来源不存在或不属于当前本人。')
    if(source.version!==1||['withdrawn','configuration_failed'].includes(String(row.state)))throw new WorkError('teloa/version-conflict','运行来源已撤回或版本不一致。')
    try{const snapshot=JSON.parse(row.input_text),task=exact(snapshot.task,['id','version','title','goal','scope']);if(!uuid(task.id)||task.version!==row.task_version||typeof task.title!=='string'||typeof task.scope!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(task.scope))throw Error();return {source,title:'运行：'+task.title,scopeIds:[task.scope]}}catch{throw corrupt()}
@@ -210,7 +210,7 @@ export class RoleMemoryService{
   }
   const row=(await db.query(`select i.title,i.scope_ids,i.current_version,i.status,v.source_id as version_source_id
    from teloa_knowledge_items i left join teloa_knowledge_versions v on v.owner_id=i.owner_id and v.knowledge_id=i.id and v.number=$3
-   where i.owner_id=$1 and i.id=$2`,[ownerId,source.id,source.version])).rows[0]
+   where i.owner_id=$1 and i.id=$2 for share of i`,[ownerId,source.id,source.version])).rows[0]
   if(!row)throw new WorkError('teloa/forbidden','知识来源不存在或不属于当前本人。')
   if(row.current_version!==source.version||row.status!=='active'||!uuid(row.version_source_id))throw new WorkError('teloa/version-conflict','知识来源版本已变化或已撤回。')
   if(typeof row.title!=='string'||!Array.isArray(row.scope_ids)||row.scope_ids.some((item:unknown)=>typeof item!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(item)))throw corrupt()
@@ -232,7 +232,8 @@ export class RoleMemoryService{
    const version=(await db.query('select * from teloa_role_memory_versions where owner_id=$1 and memory_id=$2 and number=$3',[ownerId,row.id,row.current_version])).rows[0]
    if(!version||typeof version.markdown!=='string'||hash(version.markdown)!==version.content_hash||Buffer.byteLength(version.markdown)!==version.bytes)throw Error()
    const candidateAt=stamp(row.candidate_at),confirmedAt=row.confirmed_at===null?null:stamp(row.confirmed_at),withdrawnAt=row.withdrawn_at===null?null:stamp(row.withdrawn_at)
-   const request=exact(row.request_spec,['roleId','expectedRoleVersion','title','contentHash','source','visibility','proposedBy','preference'])
+   const request=exact(row.request_spec,['roleId','expectedRoleVersion','title','contentHash','source','visibility','proposedBy','preference','producer'])
+   if(!isDeepStrictEqual(request.producer===undefined?undefined:readRoleMemoryProducer(request.producer),snapshot.producer))throw corrupt()
    const original=row.current_version===1?version:(await db.query('select * from teloa_role_memory_versions where owner_id=$1 and memory_id=$2 and number=1',[ownerId,row.id])).rows[0]
    if(!original||!uuid(request.roleId)||roleMemoryIdentityKey(request.roleId)!==roleMemoryIdentityKey(row.role_id as string)||request.expectedRoleVersion!==row.role_version||request.contentHash!==original.content_hash||hash(original.markdown)!==original.content_hash||JSON.stringify(roleMemorySource(request.source))!==JSON.stringify(snapshot.source)||JSON.stringify(roleMemoryVisibility(request.visibility))!==JSON.stringify(visibility)||JSON.stringify(proposer(request.proposedBy,row.role_id as string))!==JSON.stringify(proposedBy))throw Error()
    if(request.preference!==undefined){const proposed=preferenceProposal(request.preference)!,metadata=await readPreference(db,ownerId,row.id as string,1,original.content_hash);if(!metadata||metadata.kind!==proposed.kind||metadata.scope!==proposed.scope||!isDeepStrictEqual(metadata.against,proposed.against))throw Error()}
@@ -249,7 +250,13 @@ export class RoleMemoryService{
   }catch(error){if(error instanceof WorkError&&error.code!=='teloa/invalid-input')throw error;throw corrupt()}
  }
  /** 额外来源准入在写事务及旧回执恢复前执行；调用方复用该连接，锁保持到本次提交。 */
- async create(principal:RoleMemoryActor,input:unknown,admission?:(db:PoolClient)=>Promise<void>):Promise<RoleMemory>{
+ async create(principal:RoleMemoryActor,input:unknown,admission?:(db:PoolClient)=>Promise<void>):Promise<RoleMemory>{return this.createInContext(principal,input,admission)}
+ /** 仅宿主工具写口传入实际 Run，不接受模型或浏览器在候选参数中声明生成身份。 */
+ async createForRun(principal:RoleMemoryActor,input:unknown,producer:RoleMemoryProducer):Promise<RoleMemory>{
+  if(actor(principal).kind!=='agent')throw new WorkError('teloa/forbidden','运行候选需要真实员工身份。')
+  return this.createInContext(principal,input,undefined,readRoleMemoryProducer(producer))
+ }
+ private async createInContext(principal:RoleMemoryActor,input:unknown,admission?: (db:PoolClient)=>Promise<void>,producer?:RoleMemoryProducer):Promise<RoleMemory>{
   const who=actor(principal),row=exact(input,['requestId','roleId','expectedRoleVersion','title','markdown','source','visibility','preference'])
   if(!uuid(row.requestId)||!uuid(row.roleId)||!positive(row.expectedRoleVersion)||typeof row.title!=='string'||!row.title.trim()||row.title.length>120)throw bad()
   const proposal=preferenceProposal(row.preference),title=row.title.trim(),content=markdown(row.markdown),source=roleMemorySource(row.source),visibility=roleMemoryVisibility(row.visibility),db=await this.pool.connect()
@@ -257,7 +264,7 @@ export class RoleMemoryService{
    await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['role-memory-create',who.ownerId,roleMemoryIdentityKey(row.requestId)])])
    await admission?.(db)
    const proposedBy:RoleMemoryProposer=who.kind==='human'?{kind:'self'}:{kind:'role',roleId:row.roleId as string,roleVersion:row.expectedRoleVersion as number}
-   const spec={roleId:row.roleId,expectedRoleVersion:row.expectedRoleVersion,title,contentHash:content.contentHash,source,visibility,proposedBy,...(proposal?{preference:proposal}:{})}
+   const spec={roleId:row.roleId,expectedRoleVersion:row.expectedRoleVersion,title,contentHash:content.contentHash,source,visibility,proposedBy,...(proposal?{preference:proposal}:{}),...(producer?{producer}:{})}
    const receipt=(await db.query('select *,request_spec=$3::jsonb as same from teloa_role_memory_creations where owner_id=$1 and request_id=$2',[who.ownerId,row.requestId,JSON.stringify(spec)])).rows[0]
    if(receipt){if(!receipt.same)throw new WorkError('teloa/conflict','同一请求不能创建不同的记忆候选。');if(!isRoleMemory(receipt.result)||receipt.result.ownerId!==who.ownerId||receipt.result.id!==receipt.memory_id||receipt.result.state!=='candidate'||receipt.result.stateVersion!==1)throw corrupt();await db.query('commit');return receipt.result}
    const legacy=(await db.query('select *,request_spec=$3::jsonb as same from teloa_role_memories where owner_id=$1 and request_id=$2',[who.ownerId,row.requestId,JSON.stringify(spec)])).rows[0]
@@ -274,20 +281,30 @@ export class RoleMemoryService{
    if(role.state==='retired')throw new WorkError('teloa/conflict','已退役员工不能新增记忆候选。')
    if(role.kind==='employee'&&visibility.kind!=='role'||role.kind==='twin'&&visibility.kind!=='private')throw bad()
    if(who.kind==='agent'&&roleMemoryIdentityKey(who.roleId)!==roleMemoryIdentityKey(role.id))throw new WorkError('teloa/forbidden','只能为当前运行岗位提出候选。')
+   if(producer){
+    if(role.state!=='active')throw new WorkError('teloa/forbidden','当前员工已停用，不能继续提出运行经验。')
+    const run=(await db.query('select task_id,task_version,session_id,role_id,role_version,state,input_text from teloa_task_runs where owner_id=$1 and id=$2 for share',[who.ownerId,producer.runId])).rows[0]
+    if(!run||run.session_id!==producer.sessionId||run.role_id!==role.id||run.role_version!==role.version||!['accepted','active'].includes(run.state))throw new WorkError('teloa/forbidden','经验生成运行与当前员工、会话或状态不一致。')
+    let task:Record<string,unknown>;try{task=JSON.parse(run.input_text).task;if(task.id!==run.task_id||task.version!==run.task_version||typeof task.scope!=='string')throw Error()}catch{throw corrupt()}
+    if(visibility.kind==='role'&&(visibility.scopeIds.length!==1||visibility.scopeIds[0]!==task.scope))throw new WorkError('teloa/forbidden','候选范围必须与实际生成运行一致。')
+   }
    if(who.kind==='agent'&&role.kind==='twin'){
     if(source.kind!=='run')throw new WorkError('teloa/forbidden','分身候选必须引用自身的真实运行。')
     const run=(await db.query('select role_id,role_version,state from teloa_task_runs where owner_id=$1 and id=$2 for share',[who.ownerId,source.id])).rows[0]
     if(!run||run.role_id!==role.id||run.role_version!==role.version||!['accepted','active'].includes(run.state)||source.version!==1)throw new WorkError('teloa/forbidden','分身经验来源与当前运行岗位不一致。')
    }
    if(who.kind==='agent'&&source.kind==='self-feedback')throw new WorkError('teloa/forbidden','员工候选必须引用可核验的任务、运行、成果或知识来源。')
-   let resolved=await this.resolveSource(db,who.ownerId,source,role.id)
+   let resolved:SourceSnapshot={...await this.resolveSource(db,who.ownerId,source,role.id),...(producer?{producer}:{})}
    const preference=proposal?await validatePreference(db,who,role,source,proposal,content.markdown):undefined
    if(source.kind==='self-feedback')resolved={...resolved,scopeIds:visibility.scopeIds}
    if(visibility.kind==='role'&&(!visibility.scopeIds.every(scope=>role.scopes.includes(scope))||!visibility.scopeIds.every(scope=>resolved.scopeIds.includes(scope))))throw new WorkError('teloa/forbidden','记忆范围必须同时属于当前员工与来源可见范围。')
+   const candidateAt=producer?this.identity.now():undefined,provenance=producer?await captureRoleMemorySources(db,who.ownerId,source,resolved.scopeIds,new Date(candidateAt!),producer):undefined
    // 相容提出者与范围才复用原 candidate 快照，不能借去重改写原提出者或扩大可见范围。
    const slot={ownerId:who.ownerId,roleId:role.id,roleVersion:role.version,title,source}
    for(const existing of await this.slotEntries(db,slot,['candidate','confirmed'])){
     if(existing.content.version!==1||existing.content.contentHash!==content.contentHash||JSON.stringify(existing.visibility)!==JSON.stringify(visibility)||roleMemoryProposerKey(existing.proposedBy)!==roleMemoryProposerKey(proposedBy))continue
+    const priorProducer=(await db.query("select source_snapshot->'producer' as producer from teloa_role_memories where owner_id=$1 and id=$2",[who.ownerId,existing.id])).rows[0]?.producer
+    if(!isDeepStrictEqual(priorProducer??undefined,producer)||provenance&&!isDeepStrictEqual(await readRoleMemorySources(db,who.ownerId,existing.id),provenance))continue
     if(!isDeepStrictEqual(await readPreference(db,who.ownerId,existing.id,1,existing.content.contentHash),preference))continue
     const original=(await db.query('select result from teloa_role_memory_creations where owner_id=$1 and memory_id=$2 order by created_at limit 1',[who.ownerId,existing.id])).rows[0]?.result
     if(!isRoleMemory(original)||original.ownerId!==who.ownerId||original.roleId!==role.id||original.roleVersion!==role.version||original.state!=='candidate'||original.stateVersion!==1||original.id!==existing.id||original.content.version!==1||original.content.contentHash!==content.contentHash||memorySlotKey(original)!==memorySlotKey(slot)||roleMemoryProposerKey(original.proposedBy)!==roleMemoryProposerKey(proposedBy)||JSON.stringify(original.visibility)!==JSON.stringify(visibility))throw corrupt()
@@ -300,10 +317,10 @@ export class RoleMemoryService{
     if(!Number.isSafeInteger(promoted))throw corrupt()
     if(promoted>=3)throw new WorkError('teloa/conflict','一份观察最多记下 3 条。')
    }
-   const id=this.identity.id(),now=this.identity.now();if(!uuid(id)||!Number.isFinite(Date.parse(now)))throw corrupt()
+   const id=this.identity.id(),now=candidateAt??this.identity.now();if(!uuid(id)||!Number.isFinite(Date.parse(now)))throw corrupt()
    await db.query("insert into teloa_role_memories(id,owner_id,role_id,role_version,request_id,request_spec,title,current_version,state,state_version,source_snapshot,visibility,proposed_by,candidate_at,confirmed_at,withdrawn_at) values($1,$2,$3,$4,$5,$6,$7,1,'candidate',1,$8,$9,$10,$11,null,null)",[id,who.ownerId,role.id,role.version,row.requestId,JSON.stringify(spec),title,JSON.stringify(resolved),JSON.stringify(visibility),JSON.stringify(proposedBy),now])
    await db.query('insert into teloa_role_memory_versions(owner_id,memory_id,number,content_hash,bytes,markdown,created_at) values($1,$2,1,$3,$4,$5,$6)',[who.ownerId,id,content.contentHash,content.bytes,content.markdown,now])
-   await saveRoleMemorySources(db,who.ownerId,id,source,resolved.scopeIds,new Date(now))
+   await saveRoleMemorySources(db,who.ownerId,id,source,resolved.scopeIds,new Date(now),{...(producer?{producer}:{}),...(provenance?{provenance}:{})})
    await resolveRoleMemorySources(db,who.ownerId,await readRoleMemorySources(db,who.ownerId,id))
    if(preference)await writePreference(db,who.ownerId,id,1,content.contentHash,preference)
    const saved=(await db.query('select * from teloa_role_memories where owner_id=$1 and id=$2',[who.ownerId,id])).rows[0],result=await this.read(db,who.ownerId,saved,true)

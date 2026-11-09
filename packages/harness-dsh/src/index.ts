@@ -1156,7 +1156,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     owner,
     run:async sessionId=>{const run=await(await runService()).skillScope(owner,{sessionId});return run?.roleId==null||run.roleVersion===null?null:{...run,roleId:run.roleId,roleVersion:run.roleVersion}},
     scope:runId=>(runService()).then(service=>service.executionScope(owner,{runId})),
-    create:(actor,input)=>(roleMemoryService()).then(service=>service.create(actor,input)),
+    create:(actor,input,producer)=>(roleMemoryService()).then(service=>service.createForRun(actor,input,producer)),
   })
   // 两个每日小结工具与岗位记忆候选同属自授权集：每次运行都可见，能不能用由它们自己的闸判定。
   registerRoleDailyDigestTools(toolRegistrationContext,{
