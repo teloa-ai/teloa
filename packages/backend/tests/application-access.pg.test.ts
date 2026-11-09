@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {createServer,type Server} from 'node:http'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import {applicationCallToolName,applicationGrantRule,applicationCallAllowed,type ApplicationOperationGrant,type DigitalRole} from '@teloa/contract'
+import {applicationCallToolName,applicationGrantRule,applicationCallAllowed,type ApplicationOperationGrant,type DigitalRole,type WorkTask} from '@teloa/contract'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeMarketContents,MarketContentStore} from '../src/market/content-store.ts'
@@ -16,6 +16,7 @@ import {ApplicationAccessService,initializeApplicationAccess,validateApplication
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
 import {initializeTasks,TaskService} from '../src/work/tasks.ts'
 import {initializeObjectConversations,ObjectConversationService} from '../src/work/object-conversations.ts'
+import {initializeConversationWork,ConversationWorkService} from '../src/work/conversation-work.ts'
 import {initializeTaskRuns,TaskRunService} from '../src/work/task-runs.ts'
 import {initializeRoleLifecycle,RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {initializeCollaboration} from '../src/work/collaboration.ts'
@@ -88,15 +89,16 @@ async function fixture(options:{publicHttp?:boolean}={}){
  const bind=(role:DigitalRole)=>app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'})
  const grant=(operation='search',parameterLimits='{}',connectionId=connection.id):ApplicationOperationGrant=>({application:'example.apps/logs',connectionId,operation,parameterLimits,confirmation:'never'})
  const enable=async(role:DigitalRole,operations:ApplicationOperationGrant[])=>{const saved=await grants.change(owner,{roleId:role.id,expectedRoleVersion:role.version,action:'save',rules:[applicationGrantRule(operations)]});return (await lifecycle.change(owner,{roleId:role.id,expectedVersion:saved.roleVersion,action:'resume',reason:'配置完成'})).role}
- const prepare=async(role:DigitalRole,projectIds:string[]=[],claim=true,beforeValidate?:()=>Promise<void>)=>{
+ const prepare=async(role:DigitalRole,projectIds:string[]=[],claim=true,beforeValidate?:()=>Promise<void>,beforePrepare?:(task:WorkTask)=>Promise<void>)=>{
   const task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'应用验收',goal:'按许可查询日志',scope:'general'},assignee:{roleId:role.id,expectedVersion:role.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:owner,sessionId,status:'ready'})
   await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
   for(const projectId of projectIds){const projects=new ProjectService(pool,identity),project=(await projects.list(owner,{scope:'general'})).find(p=>p.id===projectId)!;const {id,ownerId,version,createdAt,updatedAt,...fields}=project;await projects.edit(owner,{projectId,expectedVersion:version,fields:{...fields,links:[...fields.links,{kind:'task',id:task.id}]}})}
+  await beforePrepare?.(task)
   const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:async(rules,_knowledge,context)=>{await beforeValidate?.();await validateApplicationGrants(context.db,owner,{kind:'employee',id:role.id},rules)},recheck:async()=>{}}})
   const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1});if(claim)await runs.claim(owner,{runId:run.id})
   const caller=async(_exec:ToolExecution,args:unknown)=>{const policy=await runs.toolPolicy(owner,{sessionId});if(!policy?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args))throw Object.assign(Error('denied'),{code:'teloa/forbidden'});return {id:run.id,roleId:run.roleId,sessionId}}
   const execute=(operation='search',parameters:Record<string,unknown>={query:'allowed'},id=randomUUID())=>executeApplicationCall({owner,service:async()=>app,caller},{name:applicationCallToolName,callId:id,arguments:{application:'example.apps/logs',operation,parameters:JSON.stringify(parameters)},signal:new AbortController().signal} as ToolExecution,transport)
-  return {run,runs,execute}
+  return {task,run,runs,execute}
  }
  return {owner,app,entry,connection,credential,key,employee,bind,grant,enable,prepare,lifecycle,roles,grants}
 }
@@ -369,6 +371,58 @@ test('真实任务按项目默认固定账号：变更仅影响新运行、无�
  await assert.rejects(old.execute(),{code:'teloa/version-conflict'})
  await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:2,changes:[{roleId:f.active.id,state:'removed'}]})
  await assert.rejects(fresh.execute(),{code:'teloa/forbidden'})
+})
+test('任务明确连接优先于项目默认；修改配置与原请求恢复不改已准备和续办账号',async()=>{
+ const f=await projectTargetFixture();await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:0,changes:[{roleId:f.active.id,state:'active'}]})
+ await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:f.active.id},connectionId:f.connection.id});await f.app.saveProjectTargets(f.owner,f.change(0,f.connection.id))
+ let request:Record<string,unknown>={}
+ const old=await f.prepare(f.active,[f.project.id],false,undefined,async task=>{request={requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,expectedVersion:0,targets:[{application:'example.apps/logs',connectionId:f.second.id}]};await f.app.saveTaskTargets(f.owner,request)})
+ const taskBefore=(await new TaskService(pool,identity).list(f.owner,{})).find(t=>t.id===old.task.id)!,accessBefore=await f.app.list(f.owner,{})
+ await f.app.saveTaskTargets(f.owner,{...request,requestId:randomUUID(),expectedVersion:1,targets:[{application:'example.apps/logs',connectionId:f.connection.id}]})
+ assert.deepEqual((await new TaskService(pool,identity).list(f.owner,{})).find(t=>t.id===old.task.id),taskBefore);assert.deepEqual(await f.app.list(f.owner,{}),accessBefore)
+ assert.equal((await f.app.saveTaskTargets(f.owner,request)).version,1);assert.equal((await f.app.taskTargets(f.owner,{taskId:old.task.id})).configuration.version,2)
+ await old.runs.claim(f.owner,{runId:old.run.id});await old.execute();assert.equal(requests.at(-1)!.authorization,'Bearer project-production-material')
+ const db=await pool.connect(),continuation={...old.run,id:randomUUID()}
+ try{await db.query('begin');await prepareApplicationRunBindings(db,f.owner,continuation,old.run);await db.query('commit')}catch(error){await db.query('rollback');throw error}finally{db.release()}
+ const fixed=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,continuation.id])).rows[0].value;assert.equal(fixed[0].connection.id,f.second.id)
+ await f.app.saveProjectTargets(f.owner,f.change(1,f.second.id))
+ const next=await f.prepare(f.active,[f.project.id],true,undefined,async task=>{await f.app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,expectedVersion:0,targets:[{application:'example.apps/logs',connectionId:f.connection.id}]})});await next.execute();assert.equal(requests.at(-1)!.authorization,'Bearer '+f.key)
+})
+test('任务目标仅使用当前负责人许可，过期任务页面及失效明确目标不能借默认连接执行',async()=>{
+ const f=await projectTargetFixture(),limited=await f.employee('仅基础连接');await f.bind(limited);const role=await f.enable(limited,[f.grant()]),tasks=new TaskService(pool,identity)
+ const task=await tasks.create(f.owner,{requestId:randomUUID(),fields:{title:'任务目标授权',goal:'读取获准日志',scope:'general'},assignee:{roleId:role.id,expectedVersion:role.version}}),view=await f.app.taskTargets(f.owner,{taskId:task.id})
+ assert.deepEqual(view.candidates.map(c=>c.id),[f.connection.id]);assert.equal(view.taskVersion,task.version)
+ const input={requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,expectedVersion:0,targets:[{application:'example.apps/logs',connectionId:f.second.id}]}
+ await assert.rejects(f.app.saveTaskTargets(f.owner,input),{code:'teloa/dependency-unavailable'});await assert.rejects(f.app.taskTargets(randomUUID(),{taskId:task.id}),{code:'teloa/not-found'})
+ await tasks.edit(f.owner,{taskId:task.id,expectedVersion:task.version,fields:{goal:'更新后的日志目标'}})
+ await assert.rejects(f.app.saveTaskTargets(f.owner,{...input,targets:[{application:'example.apps/logs',connectionId:f.connection.id}]}),{code:'teloa/version-conflict'})
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:0,changes:[{roleId:f.active.id,state:'active'}]});await f.app.saveProjectTargets(f.owner,f.change(0,f.connection.id))
+ await assert.rejects(f.prepare(f.active,[f.project.id],true,undefined,async task=>{
+  await f.app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,expectedVersion:0,targets:[{application:'example.apps/logs',connectionId:f.second.id}]})
+  await f.app.saveConnection(f.owner,{requestId:randomUUID(),id:f.second.id,expectedVersion:f.second.version,libraryEntryId:f.second.libraryEntryId,name:f.second.name,environment:f.second.environment,baseUrl:f.second.baseUrl,network:f.second.network,state:'disabled'})
+ }),{code:'teloa/dependency-unavailable'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_task_runs where owner_id=$1',[f.owner])).rows[0].n,0,'失效明确目标不能落成默认环境的 Run')
+})
+test('本人任务明确目标沿本人账号执行；并发保存仅一份成功，清空与旧回执不恢复历史目标',async()=>{
+ await initializeConversationWork(pool)
+ const f=await ownerFixture(),tasks=new TaskService(pool,identity),source={sessionId:randomUUID(),messageId:randomUUID(),messageSeq:1,requestId:randomUUID()},work=new ConversationWorkService(pool,identity.now,async()=>({ownerId:f.owner,sessionId:source.sessionId,status:'ready',submitted:true}))
+ await work.reserve(f.owner,{...source,sourceText:'查询本人获准的日志',kind:'task',executor:'general',scope:'general',title:'本人日志任务',goal:'核对指定环境'})
+ const task=await tasks.createForConversation(f.owner,{sessionId:source.sessionId,requestId:source.requestId,executor:'general'}),second=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:f.entry.id,name:'本人生产',environment:'生产',baseUrl:origin,network:'private',state:'active'})
+ const credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:second.id,name:'本人生产账号',upstreamSubject:'owner-production',action:'replace',accountConfirmed:true,material:{token:'owner-target-material'}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:second.id,credentialId:credential.id,state:'active'})
+ const grants=[f.grant(),f.grant('search','{}',second.id)];await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants});await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:f.connection.id})
+ assert.deepEqual(new Set((await f.app.taskTargets(f.owner,{taskId:task.id})).candidates.map(c=>c.id)),new Set([f.connection.id,second.id]))
+ const unassigned=await tasks.create(f.owner,{requestId:randomUUID(),fields:{title:'未交办任务',goal:'不借本人授权',scope:'general'}});assert.deepEqual((await f.app.taskTargets(f.owner,{taskId:unassigned.id})).candidates,[])
+ const input={requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,expectedVersion:0,targets:[{application:'example.apps/logs',connectionId:second.id}]},commands=[input,{...input,requestId:randomUUID()}],races=await Promise.allSettled(commands.map(command=>f.app.saveTaskTargets(f.owner,command)))
+ assert.equal(races.filter(r=>r.status==='fulfilled').length,1);const lost=races.find(r=>r.status==='rejected');assert.equal(lost?.status==='rejected'?lost.reason.code:undefined,'teloa/version-conflict')
+ const sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:f.owner,sessionId,status:'ready'})
+ await new ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+ const runs=new TaskRunService(pool,identity,inspect),run=await runs.prepareOwner(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,executor:task.executor,sessionId,expectedLinkVersion:1},{agentPresetId:'teloa-standard',allowedTools:[applicationCallToolName],argumentRules:[applicationGrantRule(grants)]})
+ const cleared=await f.app.saveTaskTargets(f.owner,{...input,requestId:randomUUID(),expectedVersion:1,targets:[]});assert.equal(cleared.version,2)
+ await runs.claim(f.owner,{runId:run.id});await f.execute({id:run.id,roleId:null,sessionId});assert.equal(requests.at(-1)!.authorization,'Bearer owner-target-material')
+ const winning=commands[races.findIndex(r=>r.status==='fulfilled')]!
+ assert.equal((await f.app.saveTaskTargets(f.owner,winning)).version,1);assert.deepEqual((await f.app.taskTargets(f.owner,{taskId:task.id})).configuration,cleared)
+ await assert.rejects(f.app.saveTaskTargets(f.owner,{...input,requestId:randomUUID()}),{code:'teloa/version-conflict'})
 })
 test('准备期间并发改项目默认，当前准备保持同一目标且配置保存不等待员工任务',{timeout:20000},async t=>{
  const f=await projectTargetFixture();await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:0,changes:[{roleId:f.active.id,state:'active'}]})

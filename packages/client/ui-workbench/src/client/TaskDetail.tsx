@@ -50,6 +50,7 @@ const foldKeys={run:'task.timeline.fold.run',change:'task.timeline.fold.change',
 const foldKey=(kind:TimelineEventKind)=>kind in foldKeys?foldKeys[kind as keyof typeof foldKeys]:'task.timeline.fold.change'
 
 export type TaskDetailProps={apiWork?:ReactNode;workProgress?:((runs:RunView[],exhaustion?:Partial<WorkBudgetExhaustion>,verified?:boolean)=>ReactNode)|undefined;
+ applicationTargets?:ReactNode
  roleDirectory?:RoleDirectoryState|undefined
  presentation?:{full:boolean;toggle:()=>void}|undefined
  groups?:readonly TaskGroupOption[]|undefined;openGroup?:((id:string)=>void)|undefined
@@ -256,6 +257,7 @@ export function TaskDetail(props:TaskDetailProps):JSX.Element{
         <EventTimeline ariaLabel={t('task.timeline.aria')} events={events} emptyText={t('task.timeline.empty')} foldLabel={(kind,count)=>t(foldKey(kind),{count})} expandLabel={t('task.timeline.expand')} collapseLabel={t('task.timeline.collapse')} stamp={stamp}/>
     </TaskDetailSection></div>
     <div className={detailCss.slotConfig}><TaskDetailSection title={t('task.detail.configuration')} anchor="evidence">
+      {props.applicationTargets}
       {knowledge&&<section className={detailCss.section} data-teloa-anchor="knowledge"><h3>{t('taskKnowledge.title')}</h3>{knowledge}</section>}
       <div data-teloa-anchor="conversations">{conversations(task.id)}</div>
       {task.skills&&task.skills.length>0&&<dl className={detailCss.facts}><TaskFact label={t('task.detail.skills')}>{list([...task.skills])}</TaskFact></dl>}

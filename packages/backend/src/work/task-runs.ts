@@ -1,4 +1,4 @@
-import {projectApplicationTargetsForWork,projectApplicationRules} from './application-targets.ts'
+import {applicationTargetsForWork,applicationTargetRules} from './application-targets.ts'
 import {applicationCallToolName,applicationOperationGrants,type ApplicationTarget} from '@teloa/contract'
 import {selectApplicationRules} from './application-selections.ts'
 import {prepareRoleApplicationRules} from './role-application-readiness.ts'
@@ -1250,13 +1250,13 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
  /** 预检与实际准备使用同一授权交集和空工具门槛。预检不创建会话/Run，不解析模型、不写配置。 */
  private async resolveExecutionTools(db:PoolClient,owner:string,task:WorkTask,role:DigitalRole,admission:RoleWorkAdmission,executionMode:RoleRunToolGate['executionMode'],knowledge?:RunKnowledge[],sessionId?:string):Promise<{allowedTools:string[];argumentRules:TaskToolArgumentRule[]|undefined;applicationTargets:ApplicationTarget[]}>{
   let argumentRules=this.argumentRules,allowedTools=[...this.allowedTools],applicationTargets:ApplicationTarget[]=[]
-  const targets=async(rules:TaskToolArgumentRule[])=>{if(applicationOperationGrants(rules).length)applicationTargets=await projectApplicationTargetsForWork(db,owner,{taskId:task.id,...(sessionId?{sessionId}:{})});return rules}
+  const targets=async(rules:TaskToolArgumentRule[])=>{if(applicationOperationGrants(rules).length)applicationTargets=await applicationTargetsForWork(db,owner,{taskId:task.id,...(sessionId?{sessionId}:{})});return rules}
   if(this.roleGrants){
    const grants=await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])
    const grant=grants.rows[0]?readRoleToolGrant(grants.rows[0]):null
    if(grant&&grant.roleVersion>role.version)throw new WorkError('teloa/storage-corrupt','授权版本高于员工版本。')
    argumentRules=await targets(await selectApplicationRules(db,owner,role.id,grant?.state==='active'?grant.rules:[]))
-   argumentRules=projectApplicationRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets),applicationTargets)
+   argumentRules=applicationTargetRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets),applicationTargets)
    if(knowledge!==undefined){
     if(this.roleGrants.narrow){
      const granted=argumentRules,narrowed=readTaskToolArgumentRules(await this.roleGrants.narrow(structuredClone(granted),knowledge,{db,owner,role}))
@@ -1274,7 +1274,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    allowedTools=toolNames(argumentRules.map(rule=>rule.name))
   }else if(argumentRules!==undefined){
    argumentRules=await targets(await selectApplicationRules(db,owner,role.id,argumentRules))
-   argumentRules=projectApplicationRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets),applicationTargets)
+   argumentRules=applicationTargetRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets),applicationTargets)
    if(!argumentRules.some(rule=>rule.name===applicationCallToolName))allowedTools=allowedTools.filter(name=>name!==applicationCallToolName)
   }
   if(admission.limits.allowedTools!==null){

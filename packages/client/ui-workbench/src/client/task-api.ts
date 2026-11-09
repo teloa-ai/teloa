@@ -1,6 +1,7 @@
 import type {PreviewTask} from './task-preview.ts'
 import {readWorkExecutor,taskDefinition,taskInput,type WorkTask,type TaskDefinition} from '@teloa/contract'
 import {recoveryStorageError} from './recovery-error.ts'
+import {createTaskApplicationTargetsApi} from './task-application-targets-api.ts'
 export type TaskCompletionRecord={taskId:string;taskVersion:number;artifactId:string;artifactVersion:number;note:string;completedAt:string}
 type Call=(endpoint:string,input:unknown)=>Promise<unknown>
 export type TaskApi=ReturnType<typeof createTaskApi>
@@ -27,7 +28,7 @@ function read(value:unknown):WorkTask{
  }catch{throw Error('任务服务返回的内容格式不正确。')}
 }
 export type TaskRequestJournal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
-export function createTaskApi(call:Call,journal?:TaskRequestJournal){
+export function createTaskApi(call:Call,journal?:TaskRequestJournal,applicationTargetsJournal?:TaskRequestJournal){
  let pending:{requestId:string;fields:TaskDefinition;assignee:TaskAssignee|undefined;key:string;ownerConfirmed?:boolean}|undefined
  let recoveryError:ReturnType<typeof recoveryStorageError>|undefined,creating=false
  try{
@@ -35,6 +36,7 @@ export function createTaskApi(call:Call,journal?:TaskRequestJournal){
   if(content){const row=taskInput(JSON.parse(content),['schema','requestId','fields','assignee','ownerConfirmed']);if((row.schema!=='teloa.task-create/v1'&&row.schema!=='teloa.task-create/v2')||row.schema==='teloa.task-create/v2'&&row.ownerConfirmed!==true||row.schema==='teloa.task-create/v1'&&row.ownerConfirmed!==undefined||typeof row.requestId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(row.requestId))throw Error();const fields=taskDefinition(row.fields),assignee=readAssignee(row.assignee);pending={requestId:row.requestId,fields,assignee,...(row.ownerConfirmed===true?{ownerConfirmed:true}:{}),key:JSON.stringify({fields,assignee,...(row.ownerConfirmed===true?{ownerConfirmed:true}:{})})}}
  }catch{recoveryError=recoveryStorageError()}
  return {
+  applicationTargets:createTaskApplicationTargetsApi(call,applicationTargetsJournal),
   recoveryMessage:()=>recoveryError,
   /** 丢弃只清本地恢复记录，不通知服务端（规格 §二 D4）。 */
   discard(){const had=pending!==undefined||recoveryError!==undefined;try{journal?.clear()}catch{/* 清不掉不该变成第二道墙 */}pending=undefined;recoveryError=undefined;return had},

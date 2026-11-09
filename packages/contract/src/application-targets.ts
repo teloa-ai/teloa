@@ -6,6 +6,9 @@ export type ApplicationTarget={application:string;connectionId:string}
 export type ProjectApplicationTargets={projectId:string;version:number;targets:ApplicationTarget[]}
 export type ProjectApplicationTargetChange={requestId:string;projectId:string;expectedVersion:number;targets:ApplicationTarget[]}
 export type ProjectApplicationTargetView={configuration:ProjectApplicationTargets;candidates:ApplicationConnection[]}
+export type TaskApplicationTargets={taskId:string;version:number;targets:ApplicationTarget[]}
+export type TaskApplicationTargetChange={requestId:string;taskId:string;expectedTaskVersion:number;expectedVersion:number;targets:ApplicationTarget[]}
+export type TaskApplicationTargetView={configuration:TaskApplicationTargets;taskVersion:number;candidates:ApplicationConnection[]}
 export function readApplicationTargets(value:unknown):ApplicationTarget[]{
  if(!Array.isArray(value)||value.length>128)throw new WorkError('teloa/invalid-input','应用目标数量不正确。')
  const targets=value.map(item=>{const row=applicationFields(item,['application','connectionId']),application=applicationText(row.application,260);if(!application.includes('/'))throw new WorkError('teloa/invalid-input','应用标识不正确。');return {application,connectionId:applicationId(row.connectionId)}}).sort((a,b)=>a.application<b.application?-1:a.application>b.application?1:0)
@@ -27,4 +30,16 @@ export function readProjectApplicationTargetView(value:unknown):ProjectApplicati
  const candidates=row.candidates.map(readApplicationConnection)
  if(new Set(candidates.map(c=>c.id)).size!==candidates.length||candidates.some(c=>c.state!=='active'))throw new WorkError('teloa/invalid-input','项目应用候选不一致。')
  return {configuration:readProjectApplicationTargets(row.configuration),candidates}
+}
+export function readTaskApplicationTargets(value:unknown):TaskApplicationTargets{
+ const row=applicationFields(value,['taskId','version','targets']),valueOf=readProjectApplicationTargets({projectId:row.taskId,version:row.version,targets:row.targets})
+ return {taskId:valueOf.projectId,version:valueOf.version,targets:valueOf.targets}
+}
+export function readTaskApplicationTargetChange(value:unknown):TaskApplicationTargetChange{
+ const row=applicationFields(value,['requestId','taskId','expectedTaskVersion','expectedVersion','targets']),valueOf=readProjectApplicationTargetChange({requestId:row.requestId,projectId:row.taskId,expectedVersion:row.expectedVersion,targets:row.targets})
+ return {requestId:valueOf.requestId,taskId:valueOf.projectId,expectedTaskVersion:applicationVersion(row.expectedTaskVersion),expectedVersion:valueOf.expectedVersion,targets:valueOf.targets}
+}
+export function readTaskApplicationTargetView(value:unknown):TaskApplicationTargetView{
+ const row=applicationFields(value,['configuration','taskVersion','candidates']),configuration=readTaskApplicationTargets(row.configuration),view=readProjectApplicationTargetView({configuration:{projectId:configuration.taskId,version:configuration.version,targets:configuration.targets},candidates:row.candidates})
+ return {configuration,taskVersion:applicationVersion(row.taskVersion),candidates:view.candidates}
 }

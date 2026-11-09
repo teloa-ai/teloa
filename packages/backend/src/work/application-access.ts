@@ -1,3 +1,5 @@
+import {readStoredTask} from './tasks.ts'
+import {roleSupportsScope,type WorkTask} from '@teloa/contract'
 import {readApplicationSelectionsRequest,type ApplicationSelection} from '@teloa/contract'
 import {applicationSelections,applyApplicationSelections,storedApplicationSelection,selectApplicationRules} from './application-selections.ts'
 import {queueApplicationTransaction} from './application-transactions.ts'
@@ -17,8 +19,8 @@ import {nextApplicationDefaultVersion,advanceApplicationDefaultVersions} from '.
 export type {ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {sameApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '@teloa/contract'
-import {readProjectApplicationTargetChange,type ApplicationTarget,type ProjectApplicationTargets,type ProjectApplicationTargetView} from '@teloa/contract'
-import {projectApplicationTargetsForWork,readProjectTargets} from './application-targets.ts'
+import {readProjectApplicationTargetChange,readTaskApplicationTargetChange,type TaskApplicationTargets,type TaskApplicationTargetView,type ApplicationTarget,type ProjectApplicationTargets,type ProjectApplicationTargetView} from '@teloa/contract'
+import {applicationTargetsForWork,readProjectTargets,readTaskTargets} from './application-targets.ts'
 import {BusinessScopeService} from './business-scopes.ts'
 
 type Db=Pick<PoolClient,'query'>
@@ -74,6 +76,7 @@ export async function initializeApplicationAccess(pool:Pool):Promise<void>{await
  create table if not exists teloa_application_defaults(owner_id text not null,subject_key text not null,application text not null,value jsonb not null,primary key(owner_id,subject_key,application));
  create table if not exists teloa_application_default_versions(owner_id text not null,subject_key text not null,application text not null,version integer not null check(version>0),primary key(owner_id,subject_key,application));
  create table if not exists teloa_project_application_targets(owner_id text not null,project_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,project_id));
+ create table if not exists teloa_task_application_targets(owner_id text not null,task_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,task_id));
  create table if not exists teloa_application_owner_permissions(owner_id text primary key,version integer not null check(version>0),value jsonb not null);
  create table if not exists teloa_application_changes(owner_id text not null,request_id uuid not null,spec_hash text not null,result jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
  create table if not exists teloa_application_management_changes(owner_id text not null,request_id uuid not null,scope text not null,role_id uuid not null,connection_id uuid not null,operation text not null,spec_hash text not null,source jsonb not null,result jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
@@ -177,9 +180,12 @@ export class ApplicationAccessService{
  /** 候选按本人和手动项目成员批量读取；只返回已获准的连接定义，不返回账号或密钥。 */
  private async projectTargetCandidates(db:Db,owner:string,projectId:string):Promise<ApplicationConnection[]>{
   const employees=(await db.query("select r.id from teloa_project_employees m join teloa_projects p on p.id=m.project_id join teloa_roles r on r.id=m.role_id and r.owner_id=p.owner_id where p.owner_id=$1 and p.id=$2 and m.state='active' and r.state<>'retired' and (p.definition->>'scope'='general' or r.definition->'scopes' ? (p.definition->>'scope'))",[owner,projectId])).rows.map(row=>row.id as string)
+  return this.targetCandidates(db,owner,employees,true)
+ }
+ private async targetCandidates(db:Db,owner:string,employees:string[],includeOwner:boolean):Promise<ApplicationConnection[]>{
   const selected=new Map((await applicationSelections(db,owner,employees)).map(s=>[s.roleId,new Set(s.connectionIds)])),allowed=new Map<string,ApplicationOperationGrant[]>()
-  const person=(await db.query('select value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]
-  if(person)allowed.set('owner',applicationOperationGrants(person.value.length?[applicationGrantRule(person.value)]:[]))
+  const person=includeOwner?(await db.query('select value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]:undefined
+  if(includeOwner&&person)allowed.set('owner',applicationOperationGrants(person.value.length?[applicationGrantRule(person.value)]:[]))
   for(const row of (await db.query('select distinct on(role_id) * from teloa_role_tool_grants where role_id=any($1::uuid[]) order by role_id,role_version desc',[employees])).rows){const grant=readRoleToolGrant(row);if(grant.state==='active')allowed.set('employee:'+row.role_id,applicationOperationGrants(grant.rules).filter(g=>selected.get(row.role_id)?.has(g.connectionId)))}
   const rows=(await db.query(`select c.value connection,b.value binding,k.value credential,m.value catalog from teloa_application_bindings b
    join teloa_application_connections c on c.owner_id=b.owner_id and c.id=b.connection_id
@@ -211,6 +217,40 @@ export class ApplicationAccessService{
     for(const target of request.targets)if(!candidates.some(c=>c.id===target.connectionId&&applicationKey(c.definition)===target.application))throw unavailable()
     const value={projectId:request.projectId,version:prior.version+1,targets:request.targets}
     await db.query('insert into teloa_project_application_targets values($1,$2,$3,$4) on conflict(owner_id,project_id) do update set version=excluded.version,value=excluded.value',[owner,request.projectId,value.version,JSON.stringify(value)])
+    return value
+   },assertCurrent,undefined,db)
+  })
+ }
+ private async targetTask(db:PoolClient,owner:string,taskId:string,lock=false){
+  const row=(await db.query('select * from teloa_tasks where owner_id=$1 and id=$2'+(lock?' for share':''),[owner,taskId])).rows[0]
+  if(!row)throw new WorkError('teloa/not-found','任务不存在或不可访问。')
+  const task=readStoredTask(row)
+  if(!await BusinessScopeService.registered(db,owner,task.scope))throw new WorkError('teloa/not-found','任务业务范围不可访问。')
+  return task
+ }
+ private async taskTargetCandidates(db:Db,owner:string,task:WorkTask){
+  if(!task.assigneeRoleId)return this.targetCandidates(db,owner,[],task.executor?.kind==='owner')
+  const role=(await db.query('select state,definition from teloa_roles where owner_id=$1 and id=$2',[owner,task.assigneeRoleId])).rows[0]
+  return role&&role.state!=='retired'&&roleSupportsScope(role.definition.scopes,task.scope)?this.targetCandidates(db,owner,[task.assigneeRoleId],false):[]
+ }
+ async taskTargets(owner:string,input:unknown):Promise<TaskApplicationTargetView>{
+  const row=applicationFields(input,['taskId']),taskId=applicationId(row.taskId)
+  return this.tx(owner,async db=>{const task=await this.targetTask(db,owner,taskId);return {configuration:await readTaskTargets(db,owner,taskId),taskVersion:task.version,candidates:await this.taskTargetCandidates(db,owner,task)}})
+ }
+ async saveTaskTargets(owner:string,input:unknown,assertCurrent=()=>{}):Promise<TaskApplicationTargets>{
+  const request=readTaskApplicationTargetChange(input)
+  return this.tx(owner,async db=>{
+   // 先固定真实任务及负责人，再核对应用配置；不改任务正文、执行授权或已准备 Run。
+   const task=await this.targetTask(db,owner,request.taskId,true)
+   return this.change(owner,'task-targets',request,async db=>{
+    if(task.version!==request.expectedTaskVersion)throw new WorkError('teloa/version-conflict','任务或负责人已变化，请刷新后重新选择应用目标。')
+    if(['completed','cancelled'].includes(task.state))throw new WorkError('teloa/conflict','已结束任务不能修改应用目标。')
+    const prior=await readTaskTargets(db,owner,task.id)
+    if(prior.version!==request.expectedVersion)throw new WorkError('teloa/version-conflict','任务应用目标已变化，请刷新后重新选择。')
+    const candidates=await this.taskTargetCandidates(db,owner,task)
+    for(const target of request.targets)if(!candidates.some(c=>c.id===target.connectionId&&applicationKey(c.definition)===target.application))throw unavailable()
+    const value={taskId:task.id,version:prior.version+1,targets:request.targets}
+    await db.query('insert into teloa_task_application_targets values($1,$2,$3,$4) on conflict(owner_id,task_id) do update set version=excluded.version,value=excluded.value',[owner,task.id,value.version,JSON.stringify(value)])
     return value
    },assertCurrent,undefined,db)
   })
@@ -409,7 +449,7 @@ export class ApplicationAccessService{
    if(permission&&(!Array.isArray(permission.value)||permission.value.length>128))throw corrupt()
    const grants:ApplicationOperationGrant[]=permission?.value?.length?applicationOperationGrants([applicationGrantRule(permission.value.map(readApplicationOperationGrant))]):[]
    const snapshots:ApplicationRunBinding[]=[],issues:{application:string;reason:string}[]=[]
-   const projectTargets=grants.length?await projectApplicationTargetsForWork(db,owner,{sessionId:caller.sessionId}):[]
+   const projectTargets=grants.length?await applicationTargetsForWork(db,owner,{sessionId:caller.sessionId}):[]
    for(const key of new Set(grants.map(row=>row.application))){
     try{snapshots.push(await prepareApplicationBinding(db,owner,{kind:'owner'},key,grants,version,projectTargets))}
     catch(error){if(!(error instanceof WorkError)||!['teloa/forbidden','teloa/dependency-unavailable','teloa/conflict','teloa/version-conflict'].includes(error.code))throw error;issues.push({application:key,reason:error.code==='teloa/conflict'?'请选择默认连接后重新发起工作。':'连接、账号或操作许可待配置，请配置后重新发起工作。'})}
@@ -560,7 +600,7 @@ export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:s
  }
  const ownerPermissionVersion=subject.kind==='owner'?(await db.query('select version from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]?.version:null
  if(subject.kind==='owner'&&!Number.isSafeInteger(ownerPermissionVersion))throw unavailable()
- const projectTargets=targets??await projectApplicationTargetsForWork(db,owner,{...(run.taskId?{taskId:run.taskId}:{}),...(run.sessionId?{sessionId:run.sessionId}:{})})
+ const projectTargets=targets??await applicationTargetsForWork(db,owner,{...(run.taskId?{taskId:run.taskId}:{}),...(run.sessionId?{sessionId:run.sessionId}:{})})
  for(const key of applications)snapshots.push(await prepareApplicationBinding(db,owner,subject,key,grants,ownerPermissionVersion,projectTargets))
  await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,now())',[owner,run.id,applicationSubjectKey(subject),JSON.stringify(snapshots)])
 }

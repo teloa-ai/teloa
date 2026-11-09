@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import ts from 'typescript'
+import {jsxAttributeExpressions} from './jsx-source-attributes.ts'
 
 const read=(name:string)=>readFile(new URL('../src/client/'+name,import.meta.url),'utf8')
 
@@ -71,7 +72,7 @@ test('主导航用单个紧凑新建按钮展开会话、工作与执行位置�
   assert.match(source,/fromNewWorkMenu\(createGroup\)/)
   const frame=await read('WorkbenchFrame.tsx')
   assert.match(frame,/createTask=\{\(\)=>requestTaskCreationConversation\(state\.view==='spaces'\?state\.businessTarget\.scope:'general'\)\}/)
-  assert.match(frame,/<TaskPage\b[^>]*\bcreateConversation=\{requestTaskCreationConversation\}/)
+  assert.deepEqual(jsxAttributeExpressions(frame,'TaskPage','createConversation'),['requestTaskCreationConversation'])
   assert.match(frame,/createGroup=\{createDirectoryGroup\}/)
   assert.match(frame,/homeCreation==='task'&&<TaskForm persistent/)
   assert.match(source,/actions\.openPlans\(\)/)

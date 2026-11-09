@@ -176,5 +176,7 @@ test('侧栏新建任务与任务页共用会话准备入口，不直接弹表�
  const helperJs=ts.transpileModule('exports.prepare='+callback.initializer.getText(file),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText
  new Function('exports','requestCreation','t',helperJs)(exports,(input:unknown)=>calls.push(input),()=> '本人待核对的任务目标')
  exports.prepare!();assert.deepEqual(calls,[{taskCreation:true,scope:'general',goal:'本人待核对的任务目标'}])
- assert.match(source,/<TaskPage\b[^>]*\bcreateConversation=\{requestTaskCreationConversation\}/,'任务页沿同一入口准备，不自动发送或执行')
+ const pageEntries:ts.Expression[]=[]
+ const findPage=(node:ts.Node)=>{if(ts.isJsxSelfClosingElement(node)&&node.tagName.getText(file)==='TaskPage'){const attribute=node.attributes.properties.find(value=>ts.isJsxAttribute(value)&&value.name.getText(file)==='createConversation');if(attribute&&ts.isJsxAttribute(attribute)&&attribute.initializer&&ts.isJsxExpression(attribute.initializer)&&attribute.initializer.expression)pageEntries.push(attribute.initializer.expression)}ts.forEachChild(node,findPage)}
+ findPage(file);assert.deepEqual(pageEntries.map(node=>node.getText(file)),['requestTaskCreationConversation'],'任务页沿同一入口准备，不自动发送或执行')
 })
