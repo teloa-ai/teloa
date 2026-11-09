@@ -33,7 +33,7 @@ async function fixture(t:TestContext,language:'typescript'|'python',mode:'load'|
  const body='本轮固定资料正文',knowledge=execution?.kind==='knowledge'?readRunKnowledge([{id:'22222222-2222-4222-8222-222222222222',version:1,title:'合成资料',sourceId:'fixture',sourceVersion:sha(body),scopeIds:['general'],text:body}]):[]
  const groupContext={taskId:'task',groupId:'group',groupVersion:1,roleId:'role',roleVersion:1,grantVersion:1,source:{messageId:'source',rootId:'source',createdAt:'2026-11-02T00:00:00.000Z',text:goal},messages:[],files:[]}
  const run={id:'run',taskId:'task',taskVersion:1,linkVersion:1,nativeRequestId:'rpc',sessionId:agent.id,contextMode:runContextMode,state:'active',stopRequestedAt:null,skills,knowledge,allowedTools:[],...(ownerRun?{executor:{kind:'owner'}}:{groupContext}),inputText:JSON.stringify({schema:ownerRun?'teloa.task-run-input/v3':'teloa.task-run-input/v2',contextMode:runContextMode,contextNotice:runContextNotice,task:{id:'task',version:1,goal},skills:runSkillCatalog(skills),knowledge:runKnowledgeCatalog(knowledge),...(ownerRun?{planContext:{occurrenceId:'11111111-1111-4111-8111-111111111111',goal,dataScope:'general',delivery:'正文'}}:{})})} as unknown as TaskRun
- registerTaskRunContextTools(ctx,async()=>run)
+ registerTaskRunContextTools(ctx,async()=>run,async()=>{})
  let ptcRuns=0
  // 使用真实官方PTC派发桥；运行器仅替代语言求值，不伪造子调用日志。
  ctx.provide('ptcRuntime',{language,isolation:'fixture',resolve:(request:unknown)=>request,run:async(spec:{bindings:Array<{functions:Record<string,(args:Record<string,unknown>)=>Promise<unknown>>}>})=>{

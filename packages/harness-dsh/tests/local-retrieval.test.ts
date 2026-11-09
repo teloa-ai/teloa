@@ -87,7 +87,7 @@ async function setup(overrides:Partial<LocalRetrievalPorts>={},options:{subagent
  const embedding=stubEmbedding(options.phase??'ready'),store=stubRetrieval({...(options.build?{build:options.build}:{})})
  const logs:string[]=[],taskAuthorizations:string[]=[]
  const ports:LocalRetrievalPorts={
-  owner,
+  owner,recordFixedInput:async()=>{},
   conversation:async id=>({ownerId:owner,sessionId:id,status:'ready',scopeIds:['general','design']}),requestedRoleId:async()=>null,role:async()=>null,
   readTaskPolicy:async()=>null,
   taskAuthorization:async id=>{taskAuthorizations.push(id);return {actor:{ownerId:owner,kind:'agent',scopeIds:['SOC']},targetScopes:['SOC']}},
@@ -577,7 +577,7 @@ test('真实 Cordis 兄弟服务：冷启动先通用对账，扩展出现补当
  const hostFiber=ctx.plugin({name:'retrieval-lifecycle-host',inject:['tools'],async apply(scope:Context){
   hostScope=scope
   host=registerLocalRetrieval(scope,{
-   owner,conversation:async id=>({ownerId:owner,sessionId:id,status:'ready',scopeIds:['general']}),requestedRoleId:async()=>null,role:async()=>null,readTaskPolicy:async()=>null,taskAuthorization:async()=>({actor:human,targetScopes:['general']}),humanActor:async()=>{if(delayActor){actorWaiting.resolve();await actorHeld.promise}return human},
+   owner,recordFixedInput:async()=>{},conversation:async id=>({ownerId:owner,sessionId:id,status:'ready',scopeIds:['general']}),requestedRoleId:async()=>null,role:async()=>null,readTaskPolicy:async()=>null,taskAuthorization:async()=>({actor:human,targetScopes:['general']}),humanActor:async()=>{if(delayActor){actorWaiting.resolve();await actorHeld.promise}return human},
    retrieval:async()=>{if(delayRead){waiting.resolve();await held.promise}return {...store.retrieval,async reconcile(actor:ResourceActor,value?:string){
     assert.deepEqual(actor,human)
     hashes.push(value)

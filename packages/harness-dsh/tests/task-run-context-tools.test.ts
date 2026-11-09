@@ -25,7 +25,7 @@ test('原生工具链按需读取一份固定方法和相邻资料，任意资�
  const skill={name:'identity',description:'身份调查',provider:'native',source:'project',content:'固定身份规则',sha256:sha('固定身份规则')},doc={id:randomUUID(),version:1,title:'身份资料',sourceId:'identity',sourceVersion:sha('第一节\nAAD PIM\n相邻章节'),scopeIds:['general'],text:'第一节\nAAD PIM\n相邻章节'}
  const run={id:randomUUID(),contextMode:runContextMode,sessionId:agent.id,state:'active',stopRequestedAt:null,skills:[skill],knowledge:[doc]} as unknown as TaskRun
  let denied=false
- registerTaskRunContextTools(ctx,async()=>{if(denied)throw new WorkError('teloa/forbidden','资料已撤回');return run})
+ registerTaskRunContextTools(ctx,async()=>{if(denied)throw new WorkError('teloa/forbidden','资料已撤回');return run},async()=>{})
  registerTaskToolGuard(ctx,async()=>({allowedTools:[],nativeRequestId:'request',...(run.stopRequestedAt?{stopRequested:true}:{})}),runContextToolNames)
  const call=(name:string,args:Record<string,unknown>,signal=AbortSignal.timeout(5000))=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(randomUUID()),signal})
  const loaded=await call('teloa_skill_load',{name:skill.name,sha256:skill.sha256});assert.equal(loaded.isError,false,text(loaded));assert.equal(JSON.parse(text(loaded)).content,skill.content)
@@ -56,7 +56,7 @@ test('按需读取的真实工具结果和下一次模型请求同时保留可�
  const doc={id:randomUUID(),version:2,title:'交接资料',sourceId:'handoff-notes',sourceVersion:sha('已读片段\n未读章节'),scopeIds:['general'],text:'已读片段\n未读章节'},unread={...doc,id:randomUUID(),title:'未读取的资料'}
  const args={resourceId:doc.id,resourceVersion:doc.version,sourceVersion:doc.sourceVersion,offset:0,length:4}
  const run={id:randomUUID(),contextMode:runContextMode,sessionId:agent.id,state:'active',stopRequestedAt:null,skills:[],knowledge:[doc,unread]} as unknown as TaskRun
- registerTaskRunContextTools(ctx,async()=>run)
+ registerTaskRunContextTools(ctx,async()=>run,async()=>{})
  registerTaskToolGuard(ctx,async()=>({allowedTools:[],nativeRequestId:'citation-request'}),runContextToolNames)
  const requests:GenerateOptions[]=[]
  class CitationCapture extends LlmAdapter{

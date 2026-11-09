@@ -636,7 +636,7 @@ test('NF01记忆关闭仍保留本轮员工来源及指定知识，下一轮撤�
  const runtime=registerProjectRuntimeContext(f.ctx,ports);t.after(()=>runtime.close())
  const role={id:'11111111-1111-4111-8111-111111111111',ownerId:'project-owner',version:1,name:'本轮研判员-NF01',kind:'employee',state:'active',scopes:['SOC'],duty:'核对本岗位证据-NF01',dataScope:'本岗位',executionScope:'仅沟通和派发',skills:[],knowledge:[]} as unknown as DigitalRole
  const marker=encodeEmployeeMention({roleId:role.id,roleVersion:1})
- const selected=registerEmployeeMentionContext(f.ctx,{applies:async()=>true,resolve:async(sessionId,text)=>text.includes(marker)?{reference:{roleId:role.id,roleVersion:1},role,sessionId,scopeId:'SOC',assertCurrent:async()=>{}}:null,material:async()=>({knowledge:'本轮明确指定资料-NF01',experience:'关闭记忆不得发送-NF01',allowedTools:[],argumentRules:[],assertCurrent:async()=>{}})})
+ const selected=registerEmployeeMentionContext(f.ctx,{applies:async()=>true,resolve:async(sessionId,text)=>text.includes(marker)?{reference:{roleId:role.id,roleVersion:1},role,sessionId,scopeId:'SOC',assertCurrent:async()=>{}}:null,material:async()=>({knowledge:'本轮明确指定资料-NF01',experience:'关闭记忆不得发送-NF01',allowedTools:[],argumentRules:[],recordInput:async()=>{},assertCurrent:async()=>{}})})
  t.after(()=>selected.dispose());f.adapter.scripts.push(textAnswer,textAnswer)
  await sendText(f,marker+' 请核对本岗位','off-selected-employee')
  const first=JSON.stringify(f.adapter.requests[0]?.messages)

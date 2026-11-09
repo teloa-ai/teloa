@@ -8,6 +8,7 @@ import {isResourceAdoptionInput,type ResourceAdoptionInput} from '@teloa/contrac
 import {assertFixedRunKnowledgeReadInTransaction,currentEmployeeKnowledgeSelectionRead,isEmployeeKnowledgeSelectionRead,fixedKnowledgeReadIncludes,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
 import {currentResourceManagement,verifyResourceManagement} from './resource-management.ts'
 import {bindDerivedResourceInputs,assertDerivedResourceSources} from '../work/derived-resource-sources.ts'
+import {readRunKnowledge} from '../work/task-run-knowledge.ts'
 export type ResourceActor={ownerId:string;kind:'human'|'agent';scopeIds:string[]}
 /** 来源适配器只接收服务端主体；事务内读取复用连接，避免嵌套借用耗尽连接池。 */
 export type ResourceSourceContext={actor:ResourceActor;client?:PoolClient;scopeIds?:string[];fixedKnowledgeRead?:FixedRunKnowledgeRead;resourceId?:string}
@@ -323,6 +324,19 @@ export class ResourceService {
     const result:ResourceContext['contents']=[]
     for(const content of contents){const text=await this.source(content,actor,client,capability,content.id);if(text!==content.text)throw corrupt();result.push({...content,text,scopeIds:[...content.scopeIds]})}
     return result
+  }
+  /** 宿主实际交付的正文登记为会话输入；不暴露为模型可指定会话或资料的 RPC。 */
+  async recordModelInputInTransaction(client:PoolClient,actor:ResourceActor,targetScopes:string[],sessionId:string,contents:readonly ResourceContext['contents'][number][],fixedKnowledgeRead?:FixedRunKnowledgeRead,signal?:AbortSignal):Promise<void>{
+    authorizeResourceActor(actor,actor.ownerId,targetScopes)
+    if(!resourceScopes(targetScopes))throw badInput()
+    const refs=readRunKnowledge(contents).map(({text:_text,...ref})=>ref)
+    signal?.throwIfAborted()
+    await assertDerivedResourceSources(client,actor.ownerId,refs,{scope:targetScopes[0]!,scopes:targetScopes,...(fixedKnowledgeRead?{fixedKnowledgeRead}:{})})
+    await bindDerivedResourceInputs(client,actor.ownerId,sessionId,refs,this.identity.now())
+    signal?.throwIfAborted()
+  }
+  async recordModelInput(actor:ResourceActor,targetScopes:string[],sessionId:string,contents:readonly ResourceContext['contents'][number][],fixedKnowledgeRead?:FixedRunKnowledgeRead,signal?:AbortSignal):Promise<void>{
+    await this.tx(client=>this.recordModelInputInTransaction(client,actor,targetScopes,sessionId,contents,fixedKnowledgeRead,signal))
   }
   async list(actor:ResourceActor):Promise<ResourceDirectory>{
     authorizeResourceActor(actor)

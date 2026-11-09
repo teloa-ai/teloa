@@ -5,7 +5,7 @@ import {assertFixedRunKnowledgeReadInTransaction,type FixedRunKnowledgeRead} fro
 
 type Db=Pick<PoolClient,'query'>
 export type DerivedResourceSource=ResourceSpec&{id:string;version:number}
-export type DerivedResourceTarget={scope:string;ids?:readonly string[];fixedKnowledgeRead?:FixedRunKnowledgeRead}
+export type DerivedResourceTarget={scope:string;scopes?:readonly string[];ids?:readonly string[];fixedKnowledgeRead?:FixedRunKnowledgeRead}
 const corrupt=()=>new WorkError('teloa/storage-corrupt','派生内容的固定资料来源不完整。')
 const unavailable=()=>new WorkError('teloa/source-unavailable','派生内容使用的资料已不可用，请核对原资料。')
 const denied=()=>new WorkError('teloa/forbidden','当前工作未获准使用派生内容的原资料。')
@@ -57,11 +57,18 @@ export async function initializeDerivedResourceSources(pool:Pool){await pool.que
 }
 export async function bindDerivedResourceInputs(db:Db,owner:string,sessionId:string,references:readonly DerivedResourceSource[],at:string):Promise<void>{
  projectRuntimeSession(sessionId)
- for(const ref of uniqueDerivedResources(references)){
-  await db.query('insert into teloa_derived_resource_inputs values($1,$2,$3,$4,$5,$6,$7) on conflict do nothing',[owner,sessionId,ref.id,ref.version,ref.sourceVersion,JSON.stringify(ref),at])
-  const row=(await db.query('select resource=$6::jsonb as same from teloa_derived_resource_inputs where owner_id=$1 and session_id=$2 and resource_id=$3 and resource_version=$4 and source_version=$5',[owner,sessionId,ref.id,ref.version,ref.sourceVersion,JSON.stringify(ref)])).rows[0]
-  if(!row?.same)throw corrupt()
- }
+ const refs=uniqueDerivedResources(references);if(!refs.length)return
+ const fixed=JSON.stringify(refs)
+ // 多份资料和重复组装固定为两次访问，不为每份正文单独往返数据库。
+ await db.query(`insert into teloa_derived_resource_inputs
+  select $1,$2,(value->>'id')::uuid,(value->>'version')::integer,value->>'sourceVersion',value,$4::timestamptz
+  from jsonb_array_elements($3::jsonb) item(value) on conflict do nothing`,[owner,sessionId,fixed,at])
+ // 独立语句能看见刚结束的并发冲突写入；不能在同一 CTE 的旧快照里漏掉它。
+ const row=(await db.query(`select count(*)::integer total,bool_and(stored.resource=expected.value) same
+  from jsonb_array_elements($3::jsonb) expected(value) join teloa_derived_resource_inputs stored
+  on stored.owner_id=$1 and stored.session_id=$2 and stored.resource_id=(expected.value->>'id')::uuid
+  and stored.resource_version=(expected.value->>'version')::integer and stored.source_version=expected.value->>'sourceVersion'`,[owner,sessionId,fixed])).rows[0]
+ if(row?.total!==refs.length||row.same!==true)throw corrupt()
 }
 export async function readDerivedResourceInputs(db:Db,owner:string,sessions:readonly string[],before?:Date):Promise<DerivedResourceSource[]>{
  if(!sessions.length)return []
@@ -86,6 +93,7 @@ export async function readDerivedResourceInputs(db:Db,owner:string,sessions:read
 /** 不重新加载正文；固定输入保留内容，当前资料行及知识状态决定是否仍允许消费。 */
 export async function assertDerivedResourceSources(db:Db,owner:string,references:readonly DerivedResourceSource[],target?:DerivedResourceTarget):Promise<void>{
  const refs=uniqueDerivedResources(references);if(!refs.length)return
+ const scopes=target?.scopes??(target?[target.scope]:[])
  const ids=[...new Set(refs.map(ref=>ref.id))].sort()
  const rows=new Map((await db.query('select id,revision,status,spec from teloa_resources where owner_id=$1 and id=any($2::uuid[]) order by id for share',[owner,ids])).rows.map(row=>[row.id,row]))
  const present=new Set((await db.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[['teloa_employee_knowledge_archives','teloa_employee_knowledge_source_retirements','teloa_knowledge_items']])).rows.map(row=>row.name))
@@ -101,7 +109,7 @@ export async function assertDerivedResourceSources(db:Db,owner:string,references
   const row=rows.get(ref.id)
   if(!row||row.status!=='active'||!Number.isSafeInteger(row.revision)||row.revision<ref.version)throw unavailable()
   if(!isResourceSpec(row.spec))throw corrupt()
-  if(target&&(target.ids&&!target.ids.includes(ref.id)||ref.scopeIds.some(scope=>scope!==target.scope)||row.spec.scopeIds.some((scope:string)=>scope!==target.scope)))throw denied()
+  if(target&&(target.ids&&!target.ids.includes(ref.id)||ref.scopeIds.some(scope=>!scopes.includes(scope))||row.spec.scopeIds.some((scope:string)=>!scopes.includes(scope))))throw denied()
   let checked=false
   const fixed=async()=>{if(checked)return;await assertFixedRunKnowledgeReadInTransaction(db,target?.fixedKnowledgeRead,owner,ref.id,ref.sourceId,ref.sourceVersion).catch(error=>{if(error instanceof WorkError&&error.code==='teloa/not-found')throw unavailable();throw error});checked=true}
   if(target&&(row.revision!==ref.version||row.spec.sourceId!==ref.sourceId||row.spec.sourceVersion!==ref.sourceVersion))await fixed()
@@ -111,7 +119,7 @@ export async function assertDerivedResourceSources(db:Db,owner:string,references
    const item=knowledge.get(id)
    if(!item||item.status!=='active')throw unavailable()
    if(!Array.isArray(item.scope_ids)||item.scope_ids.some((scope:unknown)=>typeof scope!=='string'))throw corrupt()
-   if(target&&item.scope_ids.some((scope:string)=>scope!==target.scope))throw denied()
+   if(target&&item.scope_ids.some((scope:string)=>!scopes.includes(scope)))throw denied()
    if(!versions.has(id+':'+ref.sourceVersion))throw unavailable()
    if(archives.has(id))await fixed()
   }

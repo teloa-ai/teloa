@@ -1,11 +1,12 @@
 import type {FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
 import {endianness} from 'node:os'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,isRecord,isResourceSpec,readRetrievalSearchResult,readRetrievalEnrollmentSources,resourceScopes,retrievalLimits,type RetrievalEnrollmentOutcome,type ResourceSpec,type RetrievalCoverage,type RetrievalSearchResult} from '@teloa/contract'
+import {WorkError,isRecord,isResourceSpec,readRetrievalSearchResult,readRetrievalEnrollmentSources,resourceScopes,retrievalLimits,projectRuntimeSession,type RetrievalEnrollmentOutcome,type ResourceSpec,type RetrievalCoverage,type RetrievalSearchResult} from '@teloa/contract'
 import {authorizeResourceActor,type ResourceActor,type ResourceService} from './resources.ts'
 import {chunkRetrievalText,retrievalChunker,type RetrievalChunk} from './retrieval-chunker.ts'
 import {rankRetrievalVectors,type RankedIndex} from './retrieval-ranking.ts'
 import {coalesceRetrievalEvidence} from './retrieval-evidence.ts'
+import {bindDerivedResourceInputs} from '../work/derived-resource-sources.ts'
 
 /**
  * 端侧中文检索索引（规格 §6）。
@@ -433,8 +434,9 @@ export class RetrievalIndexService{
   * 当前绑定下索引就绪的资料。暴力余弦取 top-K，再在同一事务内经 ResourceService 回读有界摘录。
   * 范围外资料既不进入 searched 也不进入 pending。
   */
- async search(actor:ResourceActor,targetScopes:string[],input:unknown,embedder:Embedder,signal:AbortSignal,knowledgeIds:readonly string[]|null=null,fixedKnowledgeRead?:FixedRunKnowledgeRead):Promise<RetrievalSearchResult>{
+ async search(actor:ResourceActor,targetScopes:string[],input:unknown,embedder:Embedder,signal:AbortSignal,knowledgeIds:readonly string[]|null=null,fixedKnowledgeRead?:FixedRunKnowledgeRead,inputSessionId?:string):Promise<RetrievalSearchResult>{
   authorizeResourceActor(actor)
+  if(inputSessionId!==undefined)projectRuntimeSession(inputSessionId)
   // limit 只认缺省（undefined）：null 不是缺省，按格式错误拒绝（审查 LOW-3）。
   const row=exact(input,['query','limit']),query=row.query,limit=row.limit===undefined?defaultLimit:row.limit
   if(!resourceScopes(targetScopes)||typeof query!=='string'||!query.trim()||[...query].length>retrievalLimits.maxQueryChars||typeof limit!=='number'||!Number.isSafeInteger(limit)||limit<1||limit>retrievalLimits.maxResults)throw bad()
@@ -516,7 +518,14 @@ export class RetrievalIndexService{
     // 最多 8 条 × 单条 2 KiB，保持原全局 16 KiB 摘录上限。
     // 合并不能掩盖某条原命中的错误版本、分值或限额；先按原合同逐条核验，再核最终投影。
     const verified=finish(coverage,top.filter(hit=>excerpts.has(hit)).map(hit=>({resourceId:hit.row.resourceId,resourceVersion:hit.row.version,title:hit.row.spec.title,sourceId:hit.row.spec.sourceId,sourceVersion:hit.row.spec.sourceVersion,lines:[hit.chunk.startLine,hit.chunk.endLine],chars:[hit.chunk.start,hit.chunk.end],heading:hit.chunk.heading,score:hit.score,excerpt:excerpts.get(hit)!})))
-    return readRetrievalSearchResult({...verified,results:coalesceRetrievalEvidence(verified.results,limit)})
+    const result=readRetrievalSearchResult({...verified,results:coalesceRetrievalEvidence(verified.results,limit)})
+    // 本人界面试搜没有执行会话；仅登记最终交付的摘录，不把搜索目录或被结果预算裁掉的候选算作输入。
+    if(inputSessionId!==undefined){
+     const delivered=new Set(result.results.map(hit=>hit.resourceId))
+     await bindDerivedResourceInputs(client,actor.ownerId,inputSessionId,checked.filter(row=>delivered.has(row.resourceId)).map(row=>({id:row.resourceId,version:row.version,...row.spec})),this.identity.now())
+    }
+    checkAbort(signal)
+    return result
    }
    return finish(coverage,[])
   })

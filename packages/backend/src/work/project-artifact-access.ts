@@ -53,10 +53,12 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
    if(!stored)throw denied();const role=readStoredRole(stored)
    if(role.state!=='active'||!roleSupportsScope(role.scopes,actor.scope))throw denied()
    const ids='knowledgeIds'in input&&input.knowledgeIds!==null&&input.knowledgeIds!==undefined?role.knowledge.filter(id=>input.knowledgeIds!.includes(id)):role.knowledge
-   const selected=await resolveRuntimeEmployeeKnowledge(db,owner,role,ids,{scopes:[actor.scope],omitOtherScopes:true})
-   target={scope:actor.scope,ids:selected.ids,...(selected.fixedKnowledgeRead?{fixedKnowledgeRead:selected.fixedKnowledgeRead}:{})}
+   // 普通会话保留通用资料；新任务的准备仍遵守该任务的资料范围，不预先扩大未来 Run。
+   const scopes=preparing?[actor.scope]:[...new Set(['general',actor.scope])]
+   const selected=await resolveRuntimeEmployeeKnowledge(db,owner,role,ids,{scopes,omitOtherScopes:true})
+   target={scope:actor.scope,scopes,ids:selected.ids,...(selected.fixedKnowledgeRead?{fixedKnowledgeRead:selected.fixedKnowledgeRead}:{})}
   }
-  await assertDerivedResourceSources(db,owner,input.resources,target??{scope:actor.scope})
+  await assertDerivedResourceSources(db,owner,input.resources,target??{scope:actor.scope,scopes:[...new Set(['general',actor.scope])]})
  }
  const binding=(await db.query('select project_id from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for share',[owner,input.sessionId])).rows[0]
  const projects=new Map<string,ProjectDefinition>(),members=new Set<string>()

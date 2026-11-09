@@ -65,7 +65,7 @@ test('原生检索工具与真库：本人加入、会话范围、岗位授权�
  let policy:TaskToolPolicy|null=null
  let ordinaryPorts:BusinessConversationAuthorizationPorts|undefined
  host=registerLocalRetrieval(ctx,{
-  owner,conversation:async id=>({ownerId:owner,sessionId:id,status:'ready',scopeIds:['general']}),requestedRoleId:async()=>null,role:async()=>null,
+  owner,recordFixedInput:async()=>{},conversation:async id=>({ownerId:owner,sessionId:id,status:'ready',scopeIds:['general']}),requestedRoleId:async()=>null,role:async()=>null,
   readTaskPolicy:async()=>policy,
   ordinaryAuthorization:(exec,fallback)=>ordinaryPorts?authorizeOrdinaryRetrievalContext(ordinaryPorts,exec,fallback):Promise.resolve(fallback),
   taskAuthorization:async()=>({actor:{ownerId:owner,kind:'agent',scopeIds:['soc']},targetScopes:['soc']}),

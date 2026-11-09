@@ -8,7 +8,7 @@ import {createUserMessage} from '@deepseek-ai/dsh-llm'
 import {readSessionEvents} from './session-events.ts'
 
 export type EmployeeMentionSelection={reference:EmployeeMentionReference;role:DigitalRole;sessionId:string;scopeId:string;assertCurrent:()=>Promise<void>}
-export type EmployeeMentionMaterial={knowledge:string;experience:string;allowedTools:readonly string[];argumentRules:readonly TaskToolArgumentRule[];assertCurrent:()=>Promise<void>}
+export type EmployeeMentionMaterial={knowledge:string;experience:string;allowedTools:readonly string[];argumentRules:readonly TaskToolArgumentRule[];assertCurrent:()=>Promise<void>;recordInput:()=>Promise<void>}
 export type EmployeeMentionContextPorts={
  /** 只认同父原生工作会话，排除Task/Run、subagent、岗位专属和builder会话。 */
  applies:(sessionId:string)=>Promise<boolean>
@@ -84,6 +84,8 @@ export function registerEmployeeMentionContext(ctx:Context,ports:EmployeeMention
   if(result.contexts.some(row=>['teloa/employee-mention','teloa/role-identity','teloa/role-knowledge','teloa/role-experience'].includes(row.name))||['teloa_employee_mention','teloa_employee_identity','teloa_employee_knowledge','teloa_employee_experience'].some(name=>Object.hasOwn(result.variables,name)))throw new WorkError('teloa/conflict','员工上下文来源重叠，请核对原会话，不能覆盖另一员工。')
   const methods=await roleAssignmentText(agent,role,scopeId,ports.scopeTitle,context.signal)
   const check=async()=>{await selection.assertCurrent();await material.assertCurrent()};await check();checks.set(agent,check)
+  // 仅实际进入本轮上下文的知识登记来源；工具发现时的材料预检不登记模型输入。
+  await material.recordInput();context.signal?.throwIfAborted()
   const selected=withEmployeeSystemPrompt(result,'employee')
   const identity=roleContextText(role)+(methods?'\n\n'+methods:'')
   return {...selected,tools:selected.tools.filter(tool=>parentToolVisible(selection,tool.name)),contexts:[...selected.contexts,

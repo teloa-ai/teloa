@@ -43,6 +43,8 @@ export type LocalRetrievalPorts={
  taskAuthorization:(sessionId:string,signal:AbortSignal)=>Promise<{actor:ResourceActor;targetScopes:string[];knowledgeIds?:readonly string[]|null;fixedKnowledgeRead?:FixedRunKnowledgeRead}>
  /** 新运行的固定资料；null 表示普通会话或旧运行，空数组绝不能回落到全部索引。每次读取均重新核验当前授权。 */
  fixedTaskKnowledge?:(sessionId:string,signal:AbortSignal)=>Promise<RunKnowledge[]|null>
+ /** 仅固定检索最终交付的资料进入实际输入；语义候选与词法未命中资料不能加入。 */
+ recordFixedInput:(sessionId:string,knowledge:readonly RunKnowledge[],signal:AbortSignal)=>Promise<void>
  /** 本人主体（含全部已登记范围）：只用于界面端点，模型工具永远拿不到它。 */
  humanActor:()=>Promise<ResourceActor>
  retrieval:()=>Promise<Pick<RetrievalIndexService,'search'|'enroll'|'remove'|'status'|'buildPending'|'reconcile'>>
@@ -348,6 +350,9 @@ export function registerLocalRetrieval(ctx:Context,ports:LocalRetrievalPorts){
     await assertCurrent?.()
     exec.signal.throwIfAborted()
     const result=searchRunKnowledge(current,input,semantic)
+    const delivered=current.filter(item=>result.results.some(hit=>hit.resourceId===item.id&&hit.resourceVersion===item.version&&hit.sourceId===item.sourceId&&hit.sourceVersion===item.sourceVersion))
+    if(delivered.length)await ports.recordFixedInput(exec.agent!.session.id,delivered,exec.signal)
+    exec.signal.throwIfAborted()
     return JSON.stringify({...result,results:result.results.map(hit=>({...hit,citationPath:retrievalCitationPath(exec.agent!.session.id,hit)}))})
    }
    await waitForSelection()
@@ -364,7 +369,7 @@ export function registerLocalRetrieval(ctx:Context,ports:LocalRetrievalPorts){
    }
    if(generation!==selectionGeneration)throw new WorkError('teloa/conflict','本地检索模型已变化，请重试。')
    await assertCurrent?.()
-   const result=await retrieval.search(actor,targetScopes,input,embedder,exec.signal,knowledgeIds,fixedKnowledgeRead)
+   const result=await retrieval.search(actor,targetScopes,input,embedder,exec.signal,knowledgeIds,fixedKnowledgeRead,exec.agent!.session.id)
    await assertCurrent?.()
    if(generation!==selectionGeneration)throw new WorkError('teloa/conflict','本地检索模型已变化，请重试。')
    exec.signal.throwIfAborted()

@@ -35,6 +35,8 @@ async function fixture(t:TestContext,count:number,materialized=count){
   // 当前完整schema含员工知识表；本夹具只登记本机原件，没有员工版本或退役记录。
   if(text==="select to_regclass('teloa_employee_knowledge_versions') as relation")return response([{relation:'teloa_employee_knowledge_versions'}])
   if(text==="select to_regclass('teloa_employee_knowledge_source_retirements') as present")return response([{present:'teloa_employee_knowledge_source_retirements'}])
+  if(text==="select to_regclass('teloa_employee_knowledge_selections') is not null and to_regclass('teloa_roles') is not null present")return response([{present:true}])
+  if(text.startsWith('select s.role_id,s.origin_resource_id,s.revision from teloa_employee_knowledge_selections s join teloa_roles role'))return response([])
   if(text==='select 1 from teloa_employee_knowledge_source_retirements where owner_id=$1 and source_id=$2 and source_version=$3')return response([])
   if(text.includes('from teloa_retrieval_enrollments e'))return response(docs.filter(doc=>doc.enrolled&&doc.owner===values?.[0]&&doc.status==='active'&&(values?.[3]==null||Array.isArray(values[3])&&values[3].includes(doc.id))).map(doc=>({id:doc.id,revision:1,spec:{...doc.spec,scopeIds:doc.scopes},index_id:doc.indexProfile===values?.[1]?doc.indexId:null,state:doc.ready?'ready':'building',chunk_count:doc.ready?1:0})))
   if(text.startsWith('select index_id,ordinal,'))return response(docs.filter(doc=>Array.isArray(values?.[0])&&values[0].includes(doc.indexId)).map(doc=>{
@@ -46,7 +48,7 @@ async function fixture(t:TestContext,count:number,materialized=count){
    sourceReads.set(doc.id,(sourceReads.get(doc.id)??0)+1)
    return {id:doc.materialId,owner_id:doc.owner,title:doc.spec.title,relative_path:doc.path.slice(root.length+1),scope_ids:doc.sourceScopes,workspace_root:root,workspace_key:rootKey}
   }))
-  throw Error('测试只允许具名只读 SQL：'+text)
+  throw new WorkError('teloa/storage-corrupt','测试只允许具名只读 SQL：'+text)
  })
  let permitted=true,protectFile:string|undefined,onGuard:((doc:typeof docs[number],count:number)=>void)|undefined,onEmbed:(()=>void)|undefined,embeddings=0
  const catalog=new AuthorizedLocalMaterialCatalog(pool,{id:randomUUID,now:()=>now.toISOString()},{authorize:async(principal,scopes)=>{
