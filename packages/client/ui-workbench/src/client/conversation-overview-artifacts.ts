@@ -1,5 +1,5 @@
 import {isArtifactFile} from '@teloa/contract'
-import {artifactMarkdown,artifactVersionFiles,createArtifact,type Artifact,type ArtifactSource,type ArtifactSourceRef} from './artifact-preview.ts'
+import {artifactMarkdown,artifactVersionFiles,artifactFileKey,createArtifact,type Artifact,type ArtifactSource,type ArtifactSourceRef} from './artifact-preview.ts'
 import {fileBytes,fileText,fileImageType,type ArtifactFile} from './artifact-files.ts'
 import type {ArtifactApi} from './artifact-api.ts'
 import type {ConversationOverviewArtifact} from './conversation-overview-model.js'
@@ -50,7 +50,7 @@ export function projectRegisteredArtifactVersions(expected:Extract<ArtifactSourc
    const fileIds=new Set<string>()
    for(const file of artifactVersionFiles(version)){
     if(!isArtifactFile(file))throw invalid('成果文件快照格式不正确。')
-    if(expected.kind==='session'&&file.sessionId!==sessionId)throw invalid('成果文件不属于来源会话。','teloa/forbidden')
+    if(expected.kind==='session'&&file.sessionId!==sessionId&&!version.inherited?.files.includes(artifactFileKey(file)))throw invalid('成果文件不属于来源会话。','teloa/forbidden')
     const id=JSON.stringify(['registered',sessionId,artifact.id,version.number,'file',file.id,file.sha256])
     if(fileIds.has(id))throw invalid('同一成果版本重复引用文件。')
     fileIds.add(id)

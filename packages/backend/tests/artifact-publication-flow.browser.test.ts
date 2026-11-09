@@ -13,6 +13,10 @@ import {ArtifactService} from '../src/work/artifacts.ts'
 import {ArtifactPublicationService} from '../src/work/artifact-publications.ts'
 import {ArtifactMessageStore} from '../src/work/artifact-messages.ts'
 import {ProjectService} from '../src/work/projects.ts'
+import {ProjectRuntimeService} from '../src/work/project-runtime.ts'
+import {registerProjectArtifactAccess} from '../src/work/project-artifact-access.ts'
+import {ResourceService} from '../src/capabilities/resources.ts'
+import {ArtifactAvailabilityService} from '../src/work/artifact-availability.ts'
 import {createArtifactHandler} from '../../harness-dsh/src/artifacts.ts'
 // @ts-expect-error 工作台浏览器加载器。
 import {launchOptions,loadPlaywright} from '../../client/ui-workbench/tests/fixtures/load-playwright.mjs'
@@ -80,8 +84,16 @@ test('真实发布页面：按需加载、固定版本核对、关闭迟到预�
  await drawer.getByRole('button',{name:'打开发布副本',exact:true}).click();await versionStarted;await page.evaluate((id:string)=>(window as any).__publication.show(id),other.artifactId);releaseVersion();versionGate=undefined
  await reader.getByRole('heading',{name:'另一个成果',exact:true}).waitFor();assert.equal(await page.getByRole('dialog',{name:'发布与发布记录',exact:true}).count(),0)
  await page.evaluate((id:string)=>(window as any).__publication.show(id),original.artifactId);await reader.getByRole('button',{name:'更多',exact:true}).click();await reader.getByRole('menuitem',{name:'发布与发布记录',exact:true}).click();drawer=page.getByRole('dialog',{name:'发布与发布记录',exact:true})
+ const copySession='copy-session',runtime=new ProjectRuntimeService(pool,identity,{inspect:async(_owner,id)=>{assert.equal(_owner,owner);assert.equal(id,copySession);return {sessionId:id,title:'后续分析',scope:'SOC',scopes:['SOC'],kind:'ordinary',submitted:false,running:false}}}),resources=new ResourceService(pool,{list:async()=>({schema:'teloa.reference-list/v1',references:[]}),current:forbidden,read:forbidden},identity)
+ cleanup.push(async()=>runtime.dispose());const disposeAuthority=registerProjectArtifactAccess(owner,runtime,resources);cleanup.push(async()=>disposeAuthority())
+ await runtime.bind(owner,{requestId:randomUUID(),sessionId:copySession,projectId:project.id,expectedVersion:0,memoryMode:'off'})
+ const inputs=new ArtifactAvailabilityService(pool,identity.now),lease=await inputs.admitInput(owner,{sessionId:copySession,references:[{artifactId:publication.artifactId,version:1}]});await lease.release()
+ const publishedVersion=(await artifacts.list(owner,{artifactId:publication.artifactId}))[0]!,copied=await artifacts.create(owner,{requestId:randomUUID(),source:{...source,id:copySession,version:'copy-v1',title:'后续分析'},content:{...publishedVersion.content,title:'后续分析保留的图片',note:'普通复制，保留发布来源'}})
+ await page.evaluate((id:string)=>(window as any).__publication.show(id),copied.artifactId);await reader.getByRole('heading',{name:'后续分析保留的图片',exact:true}).waitFor();await reader.locator('img').evaluate((image:HTMLImageElement)=>image.decode());assert.equal(imageReads,fixedImageReads)
+ await page.evaluate((id:string)=>(window as any).__publication.show(id),original.artifactId);await reader.getByRole('button',{name:'更多',exact:true}).click();await reader.getByRole('menuitem',{name:'发布与发布记录',exact:true}).click();drawer=page.getByRole('dialog',{name:'发布与发布记录',exact:true})
  const withdraw=drawer.getByRole('button',{name:'撤回这份发布副本',exact:true});await withdraw.click();await drawer.getByRole('button',{name:'取消',exact:true}).click();assert.equal(calls.filter(row=>row.endpoint==='artifacts/withdraw').length,0)
  await withdraw.click();await drawer.getByRole('button',{name:'确认撤回发布副本',exact:true}).click();await drawer.getByText('已撤回',{exact:true}).waitFor();assert.equal((await artifacts.availability(owner,{artifactId:publication.artifactId})).state,'withdrawn')
+ await assert.rejects(inputs.admitInput(owner,{sessionId:copySession,references:[{artifactId:copied.artifactId,version:1}]}),{code:'teloa/source-unavailable'})
  await drawer.getByRole('button',{name:'打开发布副本',exact:true}).click();await reader.getByText('这是已发布的副本。修改内容请返回原成果，修改后重新发布。',{exact:true}).waitFor();assert.equal(await reader.getByRole('button',{name:'修改',exact:true}).isDisabled(),true)
  await reader.locator('img').evaluate(async(image:HTMLImageElement)=>{await image.decode();if(image.naturalWidth!==320)throw Error('独立发布图未显示')});assert.equal(imageReads,fixedImageReads)
  const download=await reader.getByRole('link',{name:'下载原件',exact:true}).getAttribute('href');assert.ok(download);assert.deepEqual(await page.evaluate(async(url:string)=>Array.from(new Uint8Array(await(await fetch(url)).arrayBuffer())),download),Array.from(png))

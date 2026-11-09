@@ -1,5 +1,6 @@
 import {artifactMessageKey} from './artifact-native.ts'
-import {WorkError,artifactInput,artifactContent,savedArtifactMessage,savedArtifactSource,savedArtifactFeedback,isArtifactFile,roleArtifactSummary,readArtifactAvailability,readArtifactWithdrawalInput,readArtifactWithdrawal,type RoleArtifactSummary,type SavedArtifactVersion,type ArtifactFile} from '@teloa/contract'
+import {artifactFileKey as fileKey} from './artifact-files.ts'
+import {WorkError,artifactInput,artifactContent,artifactInheritedSnapshots,savedArtifactMessage,savedArtifactSource,savedArtifactFeedback,isArtifactFile,roleArtifactSummary,readArtifactAvailability,readArtifactWithdrawalInput,readArtifactWithdrawal,type RoleArtifactSummary,type SavedArtifactVersion,type ArtifactFile} from '@teloa/contract'
 import type {Artifact,ArtifactRevision,ArtifactMessageFile} from './artifact-preview.js'
 import {recoveryStorageError} from './recovery-error.ts'
 import {createArtifactPublicationApi} from './artifact-publication-api.ts'
@@ -18,15 +19,15 @@ function prepared(key:string,value:unknown){
 }
 /** 导出供 group-attachment-api.ts 复用：group 消息里 artifact 引用按 artifactId+version 读版本清单走同一条解析。 */
 export function read(value:unknown):SavedArtifactVersion&{producer?:{taskId:string;taskVersion:number;runId:string}}{
- const row=artifactInput(value,['artifactId','ownerId','number','source','content','createdAt','producer'])
+ const row=artifactInput(value,['artifactId','ownerId','number','source','content','createdAt','producer','inheritedSnapshots'])
  if(typeof row.artifactId!=='string'||!/^[a-f0-9-]{36}$/i.test(row.artifactId)||typeof row.ownerId!=='string'||!row.ownerId||!Number.isSafeInteger(row.number)||(row.number as number)<1||typeof row.createdAt!=='string'||!Number.isFinite(Date.parse(row.createdAt)))throw Error('成果响应格式不正确。')
  const producer=row.producer===undefined?undefined:artifactInput(row.producer,['taskId','taskVersion','runId'])
  if(producer&&(typeof producer.taskId!=='string'||!/^[-a-f0-9]{36}$/i.test(producer.taskId)||typeof producer.runId!=='string'||!/^[-a-f0-9]{36}$/i.test(producer.runId)||!Number.isSafeInteger(producer.taskVersion)||(producer.taskVersion as number)<1))throw Error('成果生产回执不正确。')
- return {...(producer?{producer:producer as {taskId:string;taskVersion:number;runId:string}}:{}),artifactId:row.artifactId,ownerId:row.ownerId,number:row.number as number,source:savedArtifactSource(row.source),content:artifactContent(row.content),createdAt:row.createdAt}
+ const content=artifactContent(row.content)
+ return {...(producer?{producer:producer as {taskId:string;taskVersion:number;runId:string}}:{}),artifactId:row.artifactId,ownerId:row.ownerId,number:row.number as number,source:savedArtifactSource(row.source),content,createdAt:row.createdAt,...(row.inheritedSnapshots!==undefined?{inheritedSnapshots:artifactInheritedSnapshots(row.inheritedSnapshots,content)}:{})}
 }
 export type ArtifactApi=ReturnType<typeof createArtifactApi>
 export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publicationJournal?:ArtifactSaveJournal){
- const fileKey=(file:ArtifactFile)=>JSON.stringify([file.sessionId,file.id,file.path,file.sha256,file.capturedAt])
  const snapshotIdsByFile=new Map<string,string>(),snapshotIdsByMessage=new Map<string,string>()
  const pending=new Map<string,Pending>(),files=new Map<string,ArtifactFile>()
  let recoveryError:ReturnType<typeof recoveryStorageError>|undefined,busy=false
@@ -67,10 +68,11 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publica
   for(const [index,row] of rows.entries()){
    if(row.number!==index+1||row.artifactId!==first.artifactId||row.ownerId!==first.ownerId||row.source.id!==first.source.id||row.source.kind!==first.source.kind||row.source.scope!==first.source.scope)throw Error('成果历史版本不连续或来源不一致。')
    const snapshots=[]
-   for(const id of row.content.snapshotIds){const file=files.get(id)??await snapshot(id);if(row.source.kind==='session'&&file.sessionId!==row.source.id)throw Error('文件与成果来源不一致。');files.set(id,file);snapshotIdsByFile.set(fileKey(file),id);snapshots.push(file)}
-   const messages=[],messageFiles:ArtifactMessageFile[]=[]
-   for(const id of row.content.messageSnapshotIds??[]){const message=savedArtifactMessage(await call('artifacts/message/snapshot',{snapshotId:id}));if(row.source.kind==='session'&&message.sessionId!==row.source.id)throw Error('消息快照与成果来源不一致。');snapshotIdsByMessage.set(JSON.stringify(message),id);messages.push(message);for(const image of row.content.messageImages?.filter(image=>image.messageSnapshotId===id)??[]){const file=files.get(image.snapshotId)??await snapshot(image.snapshotId);files.set(image.snapshotId,file);snapshotIdsByFile.set(fileKey(file),image.snapshotId);messageFiles.push({messageKey:artifactMessageKey(message),blockIndex:image.blockIndex,file})}}
-   versions.push({messages,...(messageFiles.length?{messageFiles}:{}),number:row.number,title:row.content.title,sections:row.content.sections.length?row.content.sections:[{id:'files-summary',title:'文件快照',text:[...snapshots,...messageFiles.map(row=>row.file)].map(file=>file.path).join('、')}],source:{ref:row.source.kind==='publication'?{kind:'publication' as const,id:row.source.id,scope:row.source.scope}:{kind:row.source.kind as 'session'|'task',id:row.source.id},title:row.source.title,scope:row.source.scope,version:row.source.version,author:'本人',evidence:[],private:row.source.kind==='session'},note:row.content.note,author:'本人',at:row.createdAt,files:snapshots,...(row.content.feedbackId?{feedbackId:row.content.feedbackId}:{})})
+   for(const id of row.content.snapshotIds){const file=files.get(id)??await snapshot(id);if(row.source.kind==='session'&&file.sessionId!==row.source.id&&!row.inheritedSnapshots?.files.includes(id))throw Error('文件与成果来源不一致。');files.set(id,file);snapshotIdsByFile.set(fileKey(file),id);snapshots.push(file)}
+   const messages:ReturnType<typeof savedArtifactMessage>[]=[],messageFiles:ArtifactMessageFile[]=[]
+   for(const id of row.content.messageSnapshotIds??[]){const message=savedArtifactMessage(await call('artifacts/message/snapshot',{snapshotId:id}));if(row.source.kind==='session'&&message.sessionId!==row.source.id&&!row.inheritedSnapshots?.messages.includes(id))throw Error('消息快照与成果来源不一致。');snapshotIdsByMessage.set(JSON.stringify(message),id);messages.push(message);for(const image of row.content.messageImages?.filter(image=>image.messageSnapshotId===id)??[]){const file=files.get(image.snapshotId)??await snapshot(image.snapshotId);if(row.source.kind==='session'&&file.sessionId!==row.source.id&&!row.inheritedSnapshots?.files.includes(image.snapshotId))throw Error('消息图片与成果来源不一致。');files.set(image.snapshotId,file);snapshotIdsByFile.set(fileKey(file),image.snapshotId);messageFiles.push({messageKey:artifactMessageKey(message),blockIndex:image.blockIndex,file})}}
+   const inherited=row.inheritedSnapshots?{files:row.inheritedSnapshots.files.map(id=>fileKey(files.get(id)!)),messages:row.inheritedSnapshots.messages.map(id=>artifactMessageKey(messages[row.content.messageSnapshotIds!.indexOf(id)]!))}:undefined
+   versions.push({messages,...(inherited?{inherited}:{}),...(messageFiles.length?{messageFiles}:{}),number:row.number,title:row.content.title,sections:row.content.sections.length?row.content.sections:[{id:'files-summary',title:'文件快照',text:[...snapshots,...messageFiles.map(row=>row.file)].map(file=>file.path).join('、')}],source:{ref:row.source.kind==='publication'?{kind:'publication' as const,id:row.source.id,scope:row.source.scope}:{kind:row.source.kind as 'session'|'task',id:row.source.id},title:row.source.title,scope:row.source.scope,version:row.source.version,author:'本人',evidence:[],private:row.source.kind==='session'},note:row.content.note,author:'本人',at:row.createdAt,files:snapshots,...(row.content.feedbackId?{feedbackId:row.content.feedbackId}:{})})
   }
   return {id:first.artifactId,source:first.source.kind==='publication'?{kind:'publication',id:first.source.id,scope:first.source.scope}:{kind:first.source.kind,id:first.source.id},primary:false,links:[],feedback:[],versions,storage:'persistent'}
  }
@@ -92,7 +94,7 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publica
   if((artifact.source.kind!=='session'&&artifact.source.kind!=='task')||artifact.links.length)throw Error('选定消息、图片引用或对象关联的真实保存尚未接入，请先保留原稿；不会丢弃这些内容保存。')
   const source=savedArtifactSource(await call(artifact.source.kind==='task'?'artifacts/task/source':'artifacts/source',artifact.source.kind==='task'?{taskId:artifact.source.id}:{sessionId:artifact.source.id}));if(source.id!==artifact.source.id||source.kind!==artifact.source.kind)throw Error('成果来源响应不一致。')
   if(artifact.source.kind==='task'&&(source.version!==version.source.version||source.scope!==version.source.scope||source.title!==version.source.title))throw Error('任务来源已变化，请刷新任务并核对草稿。')
-  if(artifact.source.kind==='task'&&(version.files?.length||version.messages?.length)){const ids=await taskSessions(artifact.source.id);if([...(version.files??[]),...(version.messages??[])].some(item=>!ids.includes(item.sessionId)))throw Error('引用会话未关联此任务，请核对当前关联。')}
+  if(artifact.source.kind==='task'&&(version.files?.length||version.messages?.length)){const ids=await taskSessions(artifact.source.id);if((version.files??[]).some(file=>!ids.includes(file.sessionId)&&!version.inherited?.files.includes(fileKey(file)))||(version.messages??[]).some(message=>!ids.includes(message.sessionId)&&!version.inherited?.messages.includes(artifactMessageKey(message))))throw Error('引用会话未关联此任务，请核对当前关联。')}
   const snapshotIds=[]
   for(const file of version.files||[]){const existing=snapshotIdsByFile.get(fileKey(file));if(existing){snapshotIds.push(existing);continue}const captured=artifactInput(await call('artifacts/capture',{sessionId:file.sessionId,path:file.path,expectedSha256:file.sha256}),['snapshotId','file']);if(typeof captured.snapshotId!=='string'||!/^[a-f0-9]{64}$/.test(captured.snapshotId)||!isArtifactFile(captured.file)||captured.file.sha256!==file.sha256||captured.file.path!==file.path||captured.file.sessionId!==file.sessionId)throw Error('文件捕获响应与选定文件不一致。');files.set(captured.snapshotId,captured.file);snapshotIdsByFile.set(fileKey(file),captured.snapshotId);snapshotIdsByFile.set(fileKey(captured.file),captured.snapshotId);snapshotIds.push(captured.snapshotId)}
   const messageSnapshotIds=[]

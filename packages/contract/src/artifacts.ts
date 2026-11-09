@@ -4,7 +4,14 @@ export type SavedArtifactSource={kind:'session'|'task'|'run'|'analysis'|'object'
 export type ArtifactContent={title:string;sections:{id:string;title:string;text:string}[];snapshotIds:string[];messageSnapshotIds?:string[];messageImages?:ArtifactMessageImageSnapshot[];note:string;feedbackId?:string}
 /** 所有固定文件字节，包括消息中的图片；同一字节引用只存一次关联。 */
 export const artifactContentSnapshotIds=(content:ArtifactContent)=>[...new Set([...content.snapshotIds,...(content.messageImages??[]).map(image=>image.snapshotId)])]
-export type SavedArtifactVersion={artifactId:string;ownerId:string;number:number;source:SavedArtifactSource;content:ArtifactContent;createdAt:string}
+/** 服务端固定谱系确认的复制引用，仅用于读取投影；普通保存不能自报此字段。 */
+export type ArtifactInheritedSnapshots={files:string[];messages:string[]}
+export type SavedArtifactVersion={artifactId:string;ownerId:string;number:number;source:SavedArtifactSource;content:ArtifactContent;createdAt:string;inheritedSnapshots?:ArtifactInheritedSnapshots}
+export function artifactInheritedSnapshots(value:unknown,content:ArtifactContent):ArtifactInheritedSnapshots{
+ const row=artifactInput(value,['files','messages']),files=artifactContentSnapshotIds(content),messages=content.messageSnapshotIds??[]
+ for(const [items,allowed]of [[row.files,files],[row.messages,messages]]as const)if(!Array.isArray(items)||new Set(items).size!==items.length||items.some(id=>!allowed.includes(id)))throw new WorkError('teloa/invalid-input','成果复制引用与固定内容不一致。')
+ return {files:[...row.files as string[]],messages:[...row.messages as string[]]}
+}
 export type SavedArtifactFeedback={id:string;artifactId:string;ownerId:string;version:number;sectionId:string;text:string;createdAt:string}
 /** 员工工作成果目录的一条只读引用：只带当前版本的元数据，正文按需再读。attribution 记录按哪条真实记录归给该员工。 */
 export type RoleArtifactSummary={artifactId:string;number:number;title:string;source:SavedArtifactSource;createdAt:string;updatedAt:string;attribution:'run'|'task'|'session'}

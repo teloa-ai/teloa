@@ -1,5 +1,5 @@
 import {sha256Digest,artifactContentSnapshotIds} from '@teloa/contract'
-import type {Artifact,ArtifactMessageFile} from './artifact-preview.js'
+import {artifactFileKey,type Artifact,type ArtifactMessageFile} from './artifact-preview.ts'
 import {artifactMessageKey} from './artifact-native.ts'
 import {savedArtifactMessage,isGroupAttachment,isGroupAttachmentBytes,isArtifactFile,isGroupResourceVersion,groupAttachmentUploadRoutePath,groupAttachmentImageMediaTypes,groupAttachmentFileMediaTypes,type GroupAttachment,type GroupAttachmentBytes,type GroupAttachmentKind,type ArtifactFile,type MessageReference} from '@teloa/contract'
 import {fileBytes,fileImageType} from './artifact-files.ts'
@@ -162,27 +162,29 @@ export function createGroupAttachmentApi(call:Call,newId:()=>string=()=>crypto.r
    signal.throwIfAborted()
    const row=await artifactVersion(reference);signal.throwIfAborted()
    if(row.ownerId!==ownerId||(row.source.kind!=='session'&&row.source.kind!=='task'&&row.source.kind!=='publication'))throw Error('成果固定版本身份不正确。')
-   const files:ArtifactFile[]=[]
+   const files:ArtifactFile[]=[],inherited={files:[] as string[],messages:[] as string[]}
    for(const id of row.content.snapshotIds){
     const file=await readArtifactSnapshot(id);signal.throwIfAborted()
-    if(row.source.kind==='session'&&file.sessionId!==row.source.id)throw Error('成果文件与来源不一致。')
-    files.push(file)
+    if(row.source.kind==='session'&&file.sessionId!==row.source.id&&!row.inheritedSnapshots?.files.includes(id))throw Error('成果文件与来源不一致。')
+    files.push(file);if(row.inheritedSnapshots?.files.includes(id))inherited.files.push(artifactFileKey(file))
    }
    const messages=[],messageFiles:ArtifactMessageFile[]=[]
    for(const snapshotId of row.content.messageSnapshotIds??[]){
     signal.throwIfAborted()
     const message=savedArtifactMessage(await call('artifacts/message/snapshot',{snapshotId}));signal.throwIfAborted()
-    if(row.source.kind==='session'&&message.sessionId!==row.source.id)throw Error('消息快照与成果来源不一致。')
-    messages.push(message)
+    if(row.source.kind==='session'&&message.sessionId!==row.source.id&&!row.inheritedSnapshots?.messages.includes(snapshotId))throw Error('消息快照与成果来源不一致。')
+    messages.push(message);if(row.inheritedSnapshots?.messages.includes(snapshotId))inherited.messages.push(artifactMessageKey(message))
     for(const image of row.content.messageImages?.filter(image=>image.messageSnapshotId===snapshotId)??[]){
      if(!message.images.some(value=>value.blockIndex===image.blockIndex))throw Error('成果图片与所选消息不一致。')
      const file=await readArtifactSnapshot(image.snapshotId);signal.throwIfAborted()
+     if(row.source.kind==='session'&&file.sessionId!==row.source.id&&!row.inheritedSnapshots?.files.includes(image.snapshotId))throw Error('消息图片与成果来源不一致。')
+     if(row.inheritedSnapshots?.files.includes(image.snapshotId))inherited.files.push(artifactFileKey(file))
      messageFiles.push({messageKey:artifactMessageKey(message),blockIndex:image.blockIndex,file})
     }
    }
    const ref=row.source.kind==='publication'?{kind:'publication' as const,id:row.source.id,scope:row.source.scope}:{kind:row.source.kind,id:row.source.id}
    return {id:row.artifactId,source:ref,storage:'persistent',primary:false,links:[],feedback:[],versions:[{
-    number:row.number,title:row.content.title,sections:row.content.sections,source:{ref,title:row.source.title,scope:row.source.scope,version:row.source.version,author:'本人',evidence:[],private:row.source.kind==='session'},note:row.content.note,author:'本人',at:row.createdAt,files,messages,...(messageFiles.length?{messageFiles}:{}),
+    number:row.number,title:row.content.title,sections:row.content.sections,source:{ref,title:row.source.title,scope:row.source.scope,version:row.source.version,author:'本人',evidence:[],private:row.source.kind==='session'},note:row.content.note,author:'本人',at:row.createdAt,files,messages,...(row.inheritedSnapshots?{inherited}:{}),...(messageFiles.length?{messageFiles}:{}),
    }]}
   },
   /** 成果卡元数据只取引用版本的标题和文件清单。 */

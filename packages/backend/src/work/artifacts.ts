@@ -12,7 +12,8 @@ import {ArtifactMessageStore,initializeArtifactMessages} from './artifact-messag
 import {ArtifactSnapshotStore} from './artifact-snapshots.ts'
 import {taskArtifactSource} from './artifact-task-source.ts'
 import {ArtifactAvailabilityService,assertArtifactAvailable,initializeArtifactAvailability} from './artifact-availability.ts'
-import {saveArtifactProvenance} from './artifact-provenance.ts'
+import {saveArtifactProvenance,artifactSessionInputBindings,authorizeArtifactProjectSources,readDerivedSourceProvenance} from './artifact-provenance.ts'
+import {artifactSnapshotCoverage} from './artifact-snapshot-sources.ts'
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
 const sourceKey=(source:SavedArtifactSource)=>JSON.stringify([source.kind,source.id,source.scope,source.objectType??''])
 const ownerInput=(owner:string)=>{if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')}
@@ -68,23 +69,30 @@ export class ArtifactService{
   const origins=(await client.query(`select 'file' as kind,snapshot_id,artifact_id from teloa_artifact_files where owner_id=$1 and snapshot_id=any($2::text[])
    union select 'message' as kind,snapshot_id,artifact_id from teloa_artifact_messages where owner_id=$1 and snapshot_id=any($3::text[])
    order by kind,snapshot_id,artifact_id`,[owner,artifactContentSnapshotIds(content),content.messageSnapshotIds??[]])).rows
-  const snapshots=new Map<string,string[]>()
+  const snapshots=new Map<string,string[]>(),cache={heads:new Map(),provenance:new Map()}
   for(const row of origins){const key=row.kind+':'+row.snapshot_id;snapshots.set(key,[...snapshots.get(key)??[],row.artifact_id])}
   for(const candidates of snapshots.values()){
    let accepted=false,rejected:unknown
-   for(const artifactId of candidates)try{await assertArtifactAvailable(client,owner,artifactId);accepted=true;break}catch(error){
+   for(const artifactId of candidates)try{await assertArtifactAvailable(client,owner,artifactId,undefined,cache);accepted=true;break}catch(error){
     if(!(error instanceof WorkError)||error.code!=='teloa/source-unavailable'||error.details?.reason!=='artifact-withdrawn')throw error
     rejected=error
    }
    if(!accepted)throw rejected
   }
-  let textLength=0;const messages=new Set<string>(),messageRows=new Map<string,SavedArtifactMessage>(),fileRows=new Map<string,ArtifactFile>()
-  for(const id of content.messageSnapshotIds??[]){const message=await new ArtifactMessageStore(client).read(owner,id);if(!resolved.sessionIds.includes(message.sessionId))throw new WorkError('teloa/forbidden','原消息不属于成果来源会话。');const key=JSON.stringify([message.sessionId,message.messageId,message.seq]);if(messages.has(key))throw new WorkError('teloa/invalid-input','同一原消息不能重复引用。');messages.add(key);messageRows.set(id,message);textLength+=message.text.length}
+  let textLength=0;const messages=new Set<string>(),messageRows=new Map<string,SavedArtifactMessage>(),fileRows=new Map<string,ArtifactFile>(),foreignFiles:string[]=[],foreignMessages:string[]=[]
+  for(const id of content.messageSnapshotIds??[]){const message=await new ArtifactMessageStore(client).read(owner,id);if(!resolved.sessionIds.includes(message.sessionId))foreignMessages.push(id);const key=JSON.stringify([message.sessionId,message.messageId,message.seq]);if(messages.has(key))throw new WorkError('teloa/invalid-input','同一原消息不能重复引用。');messages.add(key);messageRows.set(id,message);textLength+=message.text.length}
   if(textLength>64000)throw new WorkError('teloa/invalid-input','原消息正文总量超过限制。')
   let bytes=0;const files=new Set<string>()
-  for(const id of artifactContentSnapshotIds(content)){const file=await new ArtifactSnapshotStore(client).read(owner,id);if(!resolved.sessionIds.includes(file.sessionId))throw new WorkError('teloa/forbidden','文件不属于该成果允许的来源会话。');const key=JSON.stringify([file.sessionId,file.id]);if(files.has(key))throw new WorkError('teloa/invalid-input','同一成果版本不能重复引用同一文件。');files.add(key);fileRows.set(id,file);bytes+=file.bytes}
+  for(const id of artifactContentSnapshotIds(content)){const file=await new ArtifactSnapshotStore(client).read(owner,id);if(!resolved.sessionIds.includes(file.sessionId))foreignFiles.push(id);const key=JSON.stringify([file.sessionId,file.id]);if(files.has(key))throw new WorkError('teloa/invalid-input','同一成果版本不能重复引用同一文件。');files.add(key);fileRows.set(id,file);bytes+=file.bytes}
   if(bytes>artifactFileTotalBytes)throw new WorkError('teloa/invalid-input','成果文件总量超过32 MiB。')
   validateArtifactMessageImages(content,messageRows,fileRows)
+  if(foreignFiles.length||foreignMessages.length){
+   const inputs=await artifactSessionInputBindings(client,owner,resolved.sessionIds),references=[...new Map(inputs.map(ref=>[ref.artifactId+':'+ref.version,{artifactId:ref.artifactId,version:ref.version}])).values()].sort((a,b)=>a.artifactId.localeCompare(b.artifactId)||a.version-b.version)
+   // 全部真实输入都复核，不能挑一个宽松发布版来掩盖同时读过的原件或已撤回输入。
+   for(const reference of references){const admitted=await assertArtifactAvailable(client,owner,reference.artifactId,reference.version,cache);for(const sessionId of new Set(inputs.filter(ref=>ref.artifactId===reference.artifactId&&ref.version===reference.version).map(ref=>ref.sessionId)))await authorizeArtifactProjectSources(this.pool,client,owner,{...admitted,sessionId})}
+   const inherited=await artifactSnapshotCoverage(client,owner,references,content)
+   if(foreignFiles.some(id=>!inherited.files.includes(id))||foreignMessages.some(id=>!inherited.messages.includes(id)))throw new WorkError('teloa/forbidden','文件或消息不是此工作已读入的固定成果内容。')
+  }
   return resolved.sessionIds
  }
  private async append(client:PoolClient,owner:string,id:string,number:number,source:SavedArtifactSource,content:ArtifactContent,sessions:readonly string[]){
@@ -92,8 +100,8 @@ export class ArtifactService{
   for(const snapshot of artifactContentSnapshotIds(content))await client.query('insert into teloa_artifact_files values($1,$2,$3,$4)',[owner,id,number,snapshot])
   for(const snapshot of content.messageSnapshotIds??[])await client.query('insert into teloa_artifact_messages values($1,$2,$3,$4)',[owner,id,number,snapshot])
   await client.query('update teloa_artifacts set current_version=$3 where owner_id=$1 and id=$2',[owner,id,number])
-  await saveArtifactProvenance(client,owner,{artifactId:id,version:number},source,sessions)
-  return read(result.rows[0])
+  const provenance=await saveArtifactProvenance(client,owner,{artifactId:id,version:number},source,sessions),inherited=await artifactSnapshotCoverage(client,owner,provenance.parents,content)
+  return {...read(result.rows[0]),...(inherited.files.length||inherited.messages.length?{inheritedSnapshots:inherited}:{})}
  }
  private createInput(owner:string,input:unknown){
   ownerInput(owner);const row=artifactInput(input,['requestId','source','content']),source=savedArtifactSource(row.source),content=artifactContent(row.content)
@@ -195,6 +203,13 @@ export class ArtifactService{
   for(const snapshot of version.content.messageSnapshotIds??[])imageMessages.set(snapshot,await new ArtifactMessageStore(db).read(owner,snapshot))
   validateArtifactMessageImages(version.content,imageMessages,imageFiles,version.source.kind==='publication')
   if(version.content.feedbackId){const feedback=await db.query('select artifact_id,version,section_id from teloa_artifact_feedback where owner_id=$1 and id=$2',[owner,version.content.feedbackId]),ref=feedback.rows[0];if(!ref||ref.artifact_id!==id||ref.version!==number-1||!version.content.sections.some(section=>section.id===ref.section_id))throw new WorkError('teloa/storage-corrupt','成果修订的反馈关联损坏。')}
+  if(version.source.kind!=='publication'&&(imageMessages.size||imageFiles.size)){
+   // 只把创建当时已保存的谱系投影给客户端，不用后来新增的发布或输入改写历史来源。
+   const frozen=(await db.query('select provenance from teloa_artifact_source_snapshots where owner_id=$1 and artifact_id=$2 and number=$3',[owner,id,number])).rows[0]
+   const inherited=await artifactSnapshotCoverage(db,owner,frozen?readDerivedSourceProvenance(frozen.provenance).parents:[],version.content)
+   if(version.source.kind==='session'&&([...imageFiles].some(([id,file])=>file.sessionId!==version.source.id&&!inherited.files.includes(id))||[...imageMessages].some(([id,message])=>message.sessionId!==version.source.id&&!inherited.messages.includes(id))))throw new WorkError('teloa/storage-corrupt','跨来源的成果文件或消息缺少固定复制记录。')
+   if(inherited.files.length||inherited.messages.length)return {...version,inheritedSnapshots:inherited}
+  }
   return version
  }
  async list(owner:string,input:unknown):Promise<SavedArtifactVersion[]>{

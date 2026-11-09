@@ -1,5 +1,6 @@
 import { copyArtifactMessages,artifactMessagesMarkdown,type ArtifactMessage } from './artifact-native.ts'
 import { copyArtifactFiles,artifactFilesMarkdown,fileSetKey,type ArtifactFile } from './artifact-files.ts'
+export {artifactFileKey} from './artifact-files.ts'
 import type {TeloaTranslate} from './i18n/index.ts'
 export type ArtifactSourceRef=
   |{kind:'task';id:string}|{kind:'run';id:string}|{kind:'session';id:string}|{kind:'publication';id:string;scope:string}
@@ -8,7 +9,7 @@ export type ArtifactSourceRef=
 export type ArtifactSource={ref:ArtifactSourceRef;title:string;scope:string;version:string;author:string;evidence:string[];private:boolean}
 export type ArtifactRef={id:string;version:number}
 export type ArtifactSection={id:string;title:string;text:string}
-export type ArtifactVersion={number:number;title:string;sections:ArtifactSection[];source:ArtifactSource;note:string;author:string;at:string;feedbackId?:string;messages?:ArtifactMessage[];files?:ArtifactFile[];messageFiles?:ArtifactMessageFile[]}
+export type ArtifactVersion={number:number;title:string;sections:ArtifactSection[];source:ArtifactSource;note:string;author:string;at:string;feedbackId?:string;messages?:ArtifactMessage[];files?:ArtifactFile[];messageFiles?:ArtifactMessageFile[];inherited?:{files:string[];messages:string[]}}
 export type ArtifactMessageFile={messageKey:string;blockIndex:number;file:ArtifactFile}
 export const artifactVersionFiles=(version:ArtifactVersion)=>[...new Map([...(version.files??[]),...(version.messageFiles??[]).map(row=>row.file)].map(file=>[JSON.stringify([file.sessionId,file.id,file.sha256,file.path]),file])).values()]
 export type ArtifactFeedback={id:string;version:number;sectionId:string;text:string;author:string;at:string}
@@ -47,7 +48,7 @@ export function changeArtifact(artifact:Artifact,change:ArtifactChange,source:Ar
   const latest=artifact.versions.at(-1)!
   if(latest.number!==change.expectedVersion)throw Error('产物版本已变化，请从最新版重新核对草稿。')
   if(change.type==='files'){
-    const files=copyArtifactFiles(change.files,source.ref)
+    const files=copyArtifactFiles(change.files,source.ref,latest.inherited?.files)
     if(fileSetKey(files)===fileSetKey(latest.files||[]))throw Error('文件内容与引用未变化，无需生成新版本。')
     const next:ArtifactVersion={...structuredClone(latest),number:latest.number+1,source:structuredClone(source),files,note:text(change.note,'文件修改说明',4000),at:change.now,author:'本人'}
     delete next.feedbackId
@@ -58,9 +59,10 @@ export function changeArtifact(artifact:Artifact,change:ArtifactChange,source:Ar
   const body=text(change.text,'段落正文'),note=text(change.note,'修改说明',4000)
   if(latest.sections.find(section=>section.id===change.sectionId)!.text===body)throw Error('正文未变化，无需产生新版本。')
   const next:ArtifactVersion={number:latest.number+1,title:latest.title,sections:latest.sections.map(section=>({...section,...(section.id===change.sectionId?{text:body}:{})})),source:structuredClone(source),note,author:'本人',at:change.now,...(change.feedbackId?{feedbackId:change.feedbackId}:{})}
-  if(latest.messages)next.messages=copyArtifactMessages(latest.messages,source.ref)
-  if(latest.files)next.files=copyArtifactFiles(latest.files,source.ref)
+  if(latest.messages)next.messages=copyArtifactMessages(latest.messages,source.ref,latest.inherited?.messages)
+  if(latest.files)next.files=copyArtifactFiles(latest.files,source.ref,latest.inherited?.files)
   if(latest.messageFiles)next.messageFiles=structuredClone(latest.messageFiles)
+  if(latest.inherited)next.inherited=structuredClone(latest.inherited)
   return {...artifact,versions:[...artifact.versions,next]}
 }
 export function artifactMarkdown(artifact:Artifact,number:number,t:TeloaTranslate):string{

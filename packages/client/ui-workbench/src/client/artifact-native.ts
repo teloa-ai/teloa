@@ -14,10 +14,10 @@ export function nativeImagePreviewControl(decoded:boolean,expanded:boolean):{lab
 }
 
 // 产物只保存持久身份与选定正文，浏览器 URL 由 DSH 按会话生命周期管理。
-export function copyArtifactMessages(messages:ArtifactMessage[],source:ArtifactSourceRef):ArtifactMessage[]{
+export function copyArtifactMessages(messages:ArtifactMessage[],source:ArtifactSourceRef,inherited:readonly string[]=[]):ArtifactMessage[]{
   if(!messages.length)return []
   if(messages.length>20)throw Error('一份工作成果最多选取 20 条原消息。')
-  if(source.kind!=='task'&&(source.kind!=='session'||messages.some(item=>item.sessionId!==source.id)))throw Error('原消息与工作成果的来源会话不一致。')
+  if(source.kind!=='task'&&(source.kind!=='session'||messages.some(item=>item.sessionId!==source.id&&!inherited.includes(artifactMessageKey(item)))))throw Error('原消息与工作成果的来源会话不一致。')
   if(new Set(messages.map(artifactMessageKey)).size!==messages.length)throw Error('不能重复选取同一条原消息。')
   const checked=messages.map(savedArtifactMessage)
   if(messages.reduce((sum,item)=>sum+item.text.length,0)>64000)throw Error('选取的原消息正文总量不能超过 64000 字。')

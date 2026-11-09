@@ -222,3 +222,97 @@ test('预览读图失败、取消或超限整体回滚，不留下半份可发�
  await assert.rejects(new ArtifactPublicationService(pool,identity,async()=>{throw Error('不应读取已知超限图片')}).preview(f.owner,{artifactId:oversized.artifactId,version:1}),{code:'teloa/invalid-input',details:{reason:'publication-images-too-large'}})
  assert.equal(await count(),before)
 })
+
+test('实际读入发布版后普通复制文件和消息，继承发布来源而不重新附加原件限制',async t=>{
+ const f=await fixture(t),source=await imageSource(f,2),publications=new ArtifactPublicationService(pool,identity,async()=>png),preview=await publications.preview(f.owner,{artifactId:source.artifactId,version:1})
+ const published=await publications.publish(f.owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,messageImages:preview.messageImages,target:{kind:'team',scope:'SOC'}}),fixed=(await f.artifacts.list(f.owner,{artifactId:published.artifactId}))[0]!
+ await f.consume(published.artifactId)
+ await f.withdraw(source.artifactId);await f.withdraw(f.original.artifactId)
+ const copySource={...f.source,id:'team',version:'copy-v1',title:'读入发布成果后的工作'},input={requestId:randomUUID(),source:copySource,content:{...fixed.content,note:'普通复制，不改变共享范围'}}
+ const copy=await f.artifacts.create(f.owner,input),provenance=await readArtifactProvenance(pool,f.owner,{artifactId:copy.artifactId,version:1})
+ assert.equal(copy.source.kind,'session');assert.deepEqual(provenance.parents,[{artifactId:published.artifactId,version:1}]);assert.deepEqual(provenance.projects,[])
+ await f.consume(copy.artifactId);await assert.rejects(f.consume(copy.artifactId,'outside'),{code:'teloa/forbidden'})
+ assert.deepEqual((await f.artifacts.list(f.owner,{artifactId:copy.artifactId}))[0]!.content,input.content)
+ const revised=await f.artifacts.revise(f.owner,{artifactId:copy.artifactId,expectedVersion:1,source:copySource,content:{...input.content,note:'仅修改说明'}})
+ assert.equal(revised.number,2);await f.consume(copy.artifactId)
+ await f.withdraw(published.artifactId)
+ await assert.rejects(f.consume(copy.artifactId),{code:'teloa/source-unavailable'})
+ await assert.rejects(f.artifacts.create(f.owner,{...input,requestId:randomUUID()}),{code:'teloa/source-unavailable'})
+ assert.deepEqual(await f.artifacts.create(f.owner,input),copy,'历史原请求只能恢复原回执，不能重新授权')
+})
+
+test('未读入的发布版、其他发布目标及自报复制元数据都不能授予复制权限',async t=>{
+ const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request()),source={...f.source,id:'team',version:'copy-v1'},input={requestId:randomUUID(),source,content:f.content}
+ await assert.rejects(f.artifacts.create(f.owner,input),{code:'teloa/forbidden'})
+ await assert.rejects(f.artifacts.create(f.owner,{...input,inheritedSnapshots:{files:[f.snapshot],messages:f.content.messageSnapshotIds}}),{code:'teloa/invalid-input'})
+ await f.consume(publication.artifactId)
+ await pool.query("update teloa_roles set definition=jsonb_set(definition,'{scopes}','[\"AppSec\"]') where owner_id=$1 and id=$2",[f.owner,f.role.id])
+ await assert.rejects(f.artifacts.create(f.owner,input),{code:'teloa/forbidden'})
+ assert.equal((await pool.query('select 1 from teloa_artifacts where owner_id=$1 and request_id=$2',[f.owner,input.requestId])).rowCount,0)
+})
+test('实际读入的项目发布版撤回后，另一份同字节团队发布版不能替代原来源',async t=>{
+ const f=await fixture(t),project=await f.publications.publish(f.owner,await f.request({kind:'project',scope:'SOC',projectId:f.target.id})),team=await f.publications.publish(f.owner,await f.request())
+ await f.consume(project.artifactId,'target');await f.withdraw(project.artifactId)
+ await assert.rejects(f.artifacts.create(f.owner,{requestId:randomUUID(),source:{...f.source,id:'target',version:'copy-v1'},content:f.content}),{code:'teloa/source-unavailable'})
+ await f.consume(team.artifactId)
+ await f.withdraw(f.original.artifactId);await assert.rejects(f.consume(f.ordinary.artifactId),{code:'teloa/source-unavailable'})
+})
+test('同时读过原件与发布版的工作仍继承原件限制，不挑宽松来源解除已有范围',async t=>{
+ const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request()),actor={...f.actors.get('origin')!,sessionId:'both'};f.actors.set('both',actor)
+ await f.runtime.bind(f.owner,{requestId:randomUUID(),sessionId:'both',projectId:f.origin.id,expectedVersion:0,memoryMode:'off'})
+ await f.consume(f.original.artifactId,'both');await f.consume(publication.artifactId,'both')
+ const copy=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:{...f.source,id:'both',version:'copy-v1'},content:f.content}),provenance=await readArtifactProvenance(pool,f.owner,{artifactId:copy.artifactId,version:1})
+ assert.deepEqual(new Set(provenance.parents.map(ref=>ref.artifactId)),new Set([f.original.artifactId,publication.artifactId]))
+ await assert.rejects(f.consume(copy.artifactId),{code:'teloa/forbidden'})
+ await f.withdraw(f.original.artifactId);await assert.rejects(f.consume(copy.artifactId,'both'),{code:'teloa/source-unavailable'})
+ await assert.rejects(f.artifacts.create(f.owner,{requestId:randomUUID(),source:{...f.source,id:'both',version:'copy-v2'},content:f.content}),{code:'teloa/source-unavailable'})
+})
+test('普通复制继续被下一轮复制时保存直接父版本；撤回中间副本不撤回发布版',async t=>{
+ const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request());await f.consume(publication.artifactId);await f.withdraw(f.original.artifactId)
+ const first=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:{...f.source,id:'team',version:'copy-v1'},content:f.content})
+ f.actors.set('next',{...f.actors.get('team')!,sessionId:'next'});await f.consume(first.artifactId,'next')
+ const second=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:{...f.source,id:'next',version:'copy-v1'},content:f.content})
+ assert.deepEqual((await readArtifactProvenance(pool,f.owner,{artifactId:second.artifactId,version:1})).parents,[{artifactId:first.artifactId,version:1}])
+ await f.consume(second.artifactId,'next');await f.withdraw(first.artifactId)
+ await assert.rejects(f.consume(second.artifactId,'next'),{code:'teloa/source-unavailable'})
+ f.actors.set('fresh',{...f.actors.get('team')!,sessionId:'fresh'});await f.consume(publication.artifactId,'fresh')
+})
+test('缺失历史谱系不能因后来读入发布版本而补成已解限副本',async t=>{
+ const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request());await f.consume(publication.artifactId,'origin')
+ await f.withdraw(f.original.artifactId)
+ const db=await pool.connect()
+ try{await db.query('begin');await db.query('alter table teloa_artifact_source_snapshots disable trigger teloa_artifact_source_snapshots_immutable');await db.query('delete from teloa_artifact_source_snapshots where owner_id=$1 and artifact_id=$2',[f.owner,f.ordinary.artifactId]);await assert.rejects(assertArtifactAvailable(db,f.owner,f.ordinary.artifactId,1),{code:'teloa/source-unavailable'})}finally{await db.query('rollback');db.release()}
+})
+test('读入旧版本不包含后来追加的文件，读取新版后才可继续复制这些字节',async t=>{
+ const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request());await f.consume(publication.artifactId)
+ const source={...f.source,id:'team',version:'copy-v1'},first=await f.artifacts.create(f.owner,{requestId:randomUUID(),source,content:f.content}),bytes=Buffer.from('第二版追加文件')
+ const extra=await new ArtifactSnapshotStore(pool).save(f.owner,{schema:'teloa.file-snapshot/v1',sessionId:'team',id:'c'.repeat(64),path:'additional.txt',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),capturedAt:identity.now(),contentBase64:bytes.toString('base64')})
+ const revised=await f.artifacts.revise(f.owner,{artifactId:first.artifactId,expectedVersion:1,source,content:{...f.content,snapshotIds:[...f.content.snapshotIds,extra],note:'追加文件'}})
+ f.actors.set('next',{...f.actors.get('team')!,sessionId:'next'});await f.consume(first.artifactId,'next')
+ const request={requestId:randomUUID(),source:{...source,id:'next'},content:revised.content}
+ await assert.rejects(f.artifacts.create(f.owner,request),{code:'teloa/forbidden'})
+ const admission=await f.inputs.admitInput(f.owner,{sessionId:'next',references:[{artifactId:first.artifactId,version:2}]});await admission.release()
+ const copy=await f.artifacts.create(f.owner,request);assert.deepEqual(copy.content.snapshotIds,[...f.content.snapshotIds,extra])
+ await f.consume(copy.artifactId,'next')
+})
+test('多余的快照反向关联不等于发布版实际包含该文件，不能授予复制权限',async t=>{
+ const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request());await f.consume(publication.artifactId)
+ const bytes=Buffer.from('从未发布的另一份文件'),extra=await new ArtifactSnapshotStore(pool).save(f.owner,{schema:'teloa.file-snapshot/v1',sessionId:'unrelated',id:'d'.repeat(64),path:'private.txt',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),capturedAt:identity.now(),contentBase64:bytes.toString('base64')})
+ const db=await pool.connect()
+ try{
+  await db.query('begin');await db.query('insert into teloa_artifact_files values($1,$2,1,$3)',[f.owner,publication.artifactId,extra])
+  await assert.rejects(f.artifacts.createInTransaction(db,f.owner,{requestId:randomUUID(),source:{...f.source,id:'team',version:'copy-v1'},content:{...f.content,snapshotIds:[extra]}}),{code:'teloa/forbidden'})
+ }finally{await db.query('rollback');db.release()}
+})
+test('复制事务持有实际发布来源的锁，撤回等待保存提交并阻止后续使用',async t=>{
+ const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request());await f.consume(publication.artifactId)
+ const db=await pool.connect();let pending:Promise<unknown>|undefined
+ try{
+  await db.query('begin');const copy=await f.artifacts.createInTransaction(db,f.owner,{requestId:randomUUID(),source:{...f.source,id:'team',version:'copy-v1'},content:f.content})
+  let finished=false;pending=f.withdraw(publication.artifactId).then(()=>{finished=true})
+  const deadline=Date.now()+5000;let waiting=false
+  while(Date.now()<deadline){if((await pool.query("select 1 from pg_stat_activity where datname=current_database() and query like 'select current_version from teloa_artifacts%for update' and cardinality(pg_blocking_pids(pid))>0")).rowCount){waiting=true;break}await new Promise(resolve=>setTimeout(resolve,15))}
+  assert.equal(waiting,true);assert.equal(finished,false);await db.query('commit');await pending
+  await assert.rejects(f.consume(copy.artifactId),{code:'teloa/source-unavailable'})
+ }finally{await db.query('rollback');db.release();await pending}
+})

@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
-import {artifactContent,artifactInput,savedArtifactSource,readArtifactPublication,readArtifactPublicationInput,WorkError,type ArtifactPublication,type ArtifactMessageImageSnapshot,type SavedArtifactVersion} from '@teloa/contract'
+import {artifactContent,artifactInput,artifactInheritedSnapshots,savedArtifactSource,readArtifactPublication,readArtifactPublicationInput,WorkError,type ArtifactPublication,type ArtifactMessageImageSnapshot,type SavedArtifactVersion} from '@teloa/contract'
 
 type Db=Pick<PoolClient,'query'>
 const corrupt=()=>new WorkError('teloa/storage-corrupt','成果发布记录或固定内容不一致，已停止使用。')
@@ -12,9 +12,10 @@ export function artifactPublishedVersion(original:SavedArtifactVersion,publicati
  return {artifactId:publication.artifactId,ownerId:publication.ownerId,number:1,source:{kind:'publication',id:publication.artifactId,scope:publication.target.scope,version:publication.contentHash,title:original.content.title},content:artifactContent({...content,...(publication.messageImages?.length?{messageImages:publication.messageImages}:{})}),createdAt:publication.publishedAt}
 }
 function originalVersion(value:unknown):SavedArtifactVersion{
- const r=artifactInput(value,['artifactId','ownerId','number','source','content','createdAt'])
+ const r=artifactInput(value,['artifactId','ownerId','number','source','content','createdAt','inheritedSnapshots'])
  if(typeof r.artifactId!=='string'||typeof r.ownerId!=='string'||!Number.isSafeInteger(r.number)||(r.number as number)<1||typeof r.createdAt!=='string'||!Number.isFinite(Date.parse(r.createdAt)))throw corrupt()
- return {artifactId:r.artifactId,ownerId:r.ownerId,number:r.number as number,source:savedArtifactSource(r.source),content:artifactContent(r.content),createdAt:r.createdAt}
+ const content=artifactContent(r.content)
+ return {artifactId:r.artifactId,ownerId:r.ownerId,number:r.number as number,source:savedArtifactSource(r.source),content,createdAt:r.createdAt,...(r.inheritedSnapshots!==undefined?{inheritedSnapshots:artifactInheritedSnapshots(r.inheritedSnapshots,content)}:{})}
 }
 export function readArtifactPublicationRow(row:Record<string,unknown>):{publication:ArtifactPublication;original:SavedArtifactVersion;version:SavedArtifactVersion;provenance:unknown}{
  try{

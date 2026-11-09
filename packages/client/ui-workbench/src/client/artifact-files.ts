@@ -7,10 +7,11 @@ export type ArtifactFileApi={write?:(file:ArtifactFile,text:string,signal:AbortS
 export type ArtifactFileForm={query:string;candidate:ArtifactFile|null;edit?:{file:ArtifactFile;text:string}|undefined}
 export type ArtifactFileDraft={files:ArtifactFile[];form:ArtifactFileForm;note:string;stamp:string}
 export const fileSetKey=(files:ArtifactFile[])=>JSON.stringify(files.map(file=>[file.sessionId,file.id,file.path,file.sha256]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))))
-export function copyArtifactFiles(files:ArtifactFile[],source:ArtifactSourceRef):ArtifactFile[]{
+export const artifactFileKey=(file:ArtifactFile)=>JSON.stringify([file.sessionId,file.id,file.path,file.sha256,file.capturedAt])
+export function copyArtifactFiles(files:ArtifactFile[],source:ArtifactSourceRef,inherited:readonly string[]=[]):ArtifactFile[]{
   if(files.length>10||files.reduce((sum,file)=>sum+file.bytes,0)>artifactFileTotalBytes)throw Error('每份工作成果最多 10 个文件，总计不能超过 32 MiB。')
   if(files.some(file=>!isArtifactFile(file)))throw Error('文件快照格式不正确。')
-  if(files.length&&source.kind!=='task'&&(source.kind!=='session'||files.some(file=>file.sessionId!==source.id)))throw Error('文件与产物来源会话不一致。')
+  if(files.length&&source.kind!=='task'&&(source.kind!=='session'||files.some(file=>file.sessionId!==source.id&&!inherited.includes(artifactFileKey(file)))))throw Error('文件与产物来源会话不一致。')
   if(new Set(files.map(file=>JSON.stringify([file.sessionId,file.id]))).size!==files.length||new Set(files.map(file=>JSON.stringify([file.sessionId,file.path]))).size!==files.length)throw Error('同一文件不能重复引用。')
   return structuredClone(files)
 }

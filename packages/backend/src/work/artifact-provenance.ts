@@ -2,6 +2,8 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,artifactInput,savedArtifactSource,projectRuntimeUuid,projectRuntimeSession,projectRuntimeVersion,readProjectContextUseSource,isResourceSpec,resourceVersion,type SavedArtifactSource,type ProjectContextUseSource,type ArtifactPublishedSource} from '@teloa/contract'
 import type {ProjectKnowledgePin} from './project-knowledge.ts'
 import {readArtifactPublicationSource} from './artifact-publication-storage.ts'
+import {artifactSnapshotCoverage} from './artifact-snapshot-sources.ts'
+import {artifactContent} from '@teloa/contract'
 
 type Db=Pick<PoolClient,'query'>
 export type ArtifactSourceReference={artifactId:string;version:number}
@@ -143,13 +145,16 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
   order by created_at,artifact_id,number limit 1`,[owner,source.kind,source.id,source.scope,source.version,source.objectType??'',reference.artifactId,before??null])).rows[0]
  if(origin)parent({artifactId:origin.artifact_id,version:origin.number})
  // 受管文件/消息的普通复制保留原件身份；不把后来产生的副本反向算成原件来源。
- const copies=(await db.query(`select distinct on (kind,snapshot_id) origin_id,origin_version from (
+ const copies=(await db.query(`select distinct on (kind,snapshot_id) kind,snapshot_id,origin_id,origin_version from (
   select 'file' as kind,f.snapshot_id,v.artifact_id origin_id,v.number origin_version,v.created_at from teloa_artifact_files f join teloa_artifact_versions v on v.owner_id=f.owner_id and v.artifact_id=f.artifact_id and v.number=f.number
    where f.owner_id=$1 and f.snapshot_id in(select snapshot_id from teloa_artifact_files where owner_id=$1 and artifact_id=$2 and number=$3)
   union all select 'message',m.snapshot_id,v.artifact_id,v.number,v.created_at from teloa_artifact_messages m join teloa_artifact_versions v on v.owner_id=m.owner_id and v.artifact_id=m.artifact_id and v.number=m.number
    where m.owner_id=$1 and m.snapshot_id in(select snapshot_id from teloa_artifact_messages where owner_id=$1 and artifact_id=$2 and number=$3)
  ) candidates where (origin_id<>$2 or origin_version<$3) and ($4::timestamptz is null or created_at<$4) order by kind,snapshot_id,created_at,origin_id,origin_version`,[owner,reference.artifactId,reference.version,before??null])).rows
- for(const row of copies)parent({artifactId:row.origin_id,version:row.origin_version})
+ // 新版本沿已记录的实际输入保留完整来源链。历史缺失谱系仍按原件保守回溯，不能被后来发布解限。
+ let inherited={files:[] as string[],messages:[] as string[]}
+ if(!before&&parents.size&&copies.length){const saved=(await db.query('select content from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[owner,reference.artifactId,reference.version])).rows[0];if(!saved)throw corrupt();inherited=await artifactSnapshotCoverage(db,owner,[...parents.values()],artifactContent(saved.content))}
+ for(const row of copies)if(!(row.kind==='file'?inherited.files:inherited.messages).includes(row.snapshot_id))parent({artifactId:row.origin_id,version:row.origin_version})
  }
  if(projects.size>1024||parents.size>4096)throw limit()
  return read({projects:[...projects.values()],parents:[...parents.values()].sort((a,b)=>key(a).localeCompare(key(b)))})
@@ -157,6 +162,7 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
 export async function saveArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference,source:SavedArtifactSource,sessions:readonly string[]){
  const provenance=await captureArtifactProvenance(db,owner,reference,source,sessions)
  await db.query('insert into teloa_artifact_source_snapshots values($1,$2,$3,$4)',[owner,reference.artifactId,reference.version,JSON.stringify(provenance)])
+ return provenance
 }
 export async function readArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference):Promise<ArtifactProvenance&{publication?:ArtifactPublishedSource}>{
  const row=(await db.query(`select p.provenance,v.source from teloa_artifact_versions v left join teloa_artifact_source_snapshots p using(owner_id,artifact_id,number)
