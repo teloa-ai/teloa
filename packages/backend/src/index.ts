@@ -215,6 +215,7 @@ export {businessConfigurationDependencyHash,issueBusinessConfigurationPreviewRec
 export {BusinessConfigurationService,type BusinessConfigurationResult} from './work/business-configuration.ts'
 export {assertBusinessRecordFieldValue} from './work/business-record-values.ts'
 export {BusinessRecordService,initializeBusinessRecords} from './work/business-records.ts'
+export {BusinessRecordTaskAccess,type BusinessRecordTaskGrant} from './work/business-record-task-access.ts'
 export {parseBusinessImportCsv} from './work/business-import-csv.ts'
 export {BusinessRecordImportService,initializeBusinessRecordImports} from './work/business-record-imports.ts'
 export {businessRecordSchemaFingerprint,businessRecordImportWriteSchemaFingerprint,type BusinessRecordBatchDefinitionGuard} from './work/business-record-schema.ts'

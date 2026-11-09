@@ -3,7 +3,7 @@ import type {Context} from '@deepseek-ai/cordis'
 import {createUserMessage,type ContextFormed} from '@deepseek-ai/dsh-llm'
 import {defineTool,type ToolExecution,type ParameterSchemaSpec} from '@deepseek-ai/dsh-tools'
 import {WorkError,taskInput,readBusinessRecordBatch,readBusinessRecordGet,readBusinessRecordList,readBusinessRecordReceipt,readBusinessRecordSnapshot,readBusinessRecordPage,readBusinessObjectTypeDefinitionVersioned,readBusinessRichFieldValue,businessObjectReference,type BusinessRecordBatch,type BusinessRecordBatchResult,type BusinessObjectSnapshot,type BusinessObjectTypeDefinition,type BusinessObjectTypeDefinitionV2} from '@teloa/contract'
-import {assertBusinessRecordFieldValue,type BusinessDefinitionBundleVersioned,type BusinessRecordService} from '@teloa/backend'
+import {assertBusinessRecordFieldValue,type BusinessDefinitionBundleVersioned,type BusinessRecordService,type BusinessRecordTaskGrant} from '@teloa/backend'
 import {authorizeBusinessConversation,type BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
 import {readConversationInstructionIdentity,type ConversationInstructionIdentity} from './conversation-instruction-identity.ts'
 import {businessRecordBatchProtocol,businessRecordFieldValueProtocol,businessRecordOperationsParameter} from './business-record-batch-schema.ts'
@@ -12,6 +12,8 @@ import {authorizeGroupBusinessTask,readGroupBusinessTaskInstruction,type GroupBu
 export const businessRecordToolNames=['teloa_business_records_read','teloa_business_records_write'] as const
 type Actor={ownerId:string;scopeIds:string[]}
 export type BusinessRecordToolsPorts=BusinessConversationAuthorizationPorts&GroupBusinessTaskAuthorizationPorts&{
+ readTaskPolicyInTransaction?:(db:unknown,sessionId:string,signal:AbortSignal)=>ReturnType<BusinessConversationAuthorizationPorts['readTaskPolicy']>
+ recordTask?:(db:unknown,sessionId:string,name:string,args:unknown)=>Promise<BusinessRecordTaskGrant>
  /** 只读当前已采用来源；生产装配在自己的只读事务中调用 forScopeVersioned。 */
  definitions:(actor:Actor,scope:string)=>Promise<BusinessDefinitionBundleVersioned[]>
  records:Pick<BusinessRecordService,'list'|'get'|'batch'|'batchReceipt'|'recentBatches'>
@@ -72,14 +74,22 @@ function uniqueValueRules(definitions:readonly (BusinessObjectTypeDefinition|Bus
 }
 /** 复用官方 exec 冻结参数与确认生命周期；WeakMap 只保存本次审批的身份和只读核验摘要。 */
 export function registerBusinessRecordTools(ctx:Context,ports:BusinessRecordToolsPorts){
- const authorizeScope=async(exec:Pick<ToolExecution,'agent'|'signal'>&Partial<Pick<ToolExecution,'name'>>)=>{
-  const policy=exec.agent?await ports.readTaskPolicy(exec.agent.session.id,exec.signal):null
+ const authorizeScope=async(exec:Pick<ToolExecution,'agent'|'signal'>&Partial<Pick<ToolExecution,'name'|'arguments'>>,db:unknown=null)=>{
+  const policy=exec.agent?await (db&&ports.readTaskPolicyInTransaction?ports.readTaskPolicyInTransaction(db,exec.agent.session.id,exec.signal):ports.readTaskPolicy(exec.agent.session.id,exec.signal)):null
   if(policy===null)return {...await authorizeBusinessConversation(ports,exec,'本地业务记录'),task:undefined}
+  if(ports.recordTask){
+   const sessionId=exec.agent!.session.id,name=exec.name??read
+   if(exec.agent!.session.header.origin==='subagent'||policy.stopRequested||!policy.allowedTools.includes(name))throw new WorkError('teloa/forbidden','本次工作没有当前业务记录操作权限。')
+   const task=await ports.recordTask(db,sessionId,name,exec.arguments??{})
+   if(task.ownerId!==ports.owner||task.sessionId!==sessionId||task.nativeRequestId!==policy.nativeRequestId||!task.title.trim())throw new WorkError('teloa/forbidden','本次工作或业务范围已变化。')
+   task.assertCurrent();exec.signal.throwIfAborted()
+   return {scope:task.scope,title:task.title,actor:{ownerId:ports.owner,scopeIds:[task.scope]},fingerprint:task.fingerprint,task}
+  }
   if(exec.name!==undefined&&exec.name!==read)throw new WorkError('teloa/forbidden','群工作只能准备业务修改草稿，并由本人采用；不能直接写入记录。')
   return authorizeGroupBusinessTask(ports,{...exec,name:read},policy)
  }
- const authorize=async(exec:Pick<ToolExecution,'agent'|'signal'|'name'>)=>{
-  const current=await authorizeScope(exec)
+ const authorize=async(exec:Pick<ToolExecution,'agent'|'signal'|'name'>&Partial<Pick<ToolExecution,'arguments'>>,db:unknown=null)=>{
+  const current=await authorizeScope(exec,db)
   return {...current,instruction:current.task?readGroupBusinessTaskInstruction(exec,current.task):readConversationInstructionIdentity(exec.agent!)}
  }
  type Authorized=Awaited<ReturnType<typeof authorize>>
@@ -193,19 +203,25 @@ export function registerBusinessRecordTools(ctx:Context,ports:BusinessRecordTool
  }
  const definitions:ReadonlyArray<{name:typeof businessRecordToolNames[number];description:string;parameters:ParameterSchemaSpec}>=[
   {name:read,description:'读取当前本人业务的本地记录。mode互斥：directory（默认，cursor整数，每页32类型）；type+type读字段、关联与uniqueFields规则；list+type+limit(默认20，最多100)+cursor，可按collection(all/current/previous/unclassified/local)筛选采集归属，archived=true只读归档记录（默认未归档）；旧采集记录不表示已关闭，unclassified不代表当前来源；get+type+id+可选version读完整snapshot和按字段name映射的values；reference 值为原ID，multi-reference 值为规范原ID数组字符串，每个目标名称与状态须按声明 referenceType 另行 list/get 读取；receipt+requestId读原批次回执；recent-writes+可选cursor发现当前会话已提交的原批次，不接受owner/scope/sessionId。'+businessRecordFieldValueProtocol+'list预查不能保证唯一；空结果不证明没有在途或失败，不得自动用新轮身份重写。',parameters:{mode:{type:'string',enum:['directory','type','list','get','receipt','recent-writes']},type:{type:'string'},id:{type:'string'},version:{type:'integer'},requestId:{type:'string'},cursor:{oneOf:[{type:'string'},{type:'integer'}]},limit:{type:'integer'},collection:{type:'string',enum:['all','current','previous','unclassified','local']},archived:{type:'boolean'}}},
-  {name:write,description:'一次原生确认后原子保存当前业务1–50个本地记录操作，最多128KiB。'+businessRecordBatchProtocol+'，先get完整记录，保留未改字段，空字符串明确清空。reference 单选保存真实原始目标ID；v2 multi-reference 保存按ID字典序的1–32个真实原ID规范JSON数组字符串，≤2000字符。先按 referenceType list/get 读取每个真实目标标题和状态，仅支持当前本人同业务有效本地目标，失效成员须移除、清空或改绑。constraints.uniqueFields逐字段独立唯一，多关联每个成员独占；后端事务最终核验，list预查不能保证唯一。跨业务及外部来源写入尚不支持。一次本人指令只对应一个固定批次；回包未知先read receipt或recent-writes。真实回执才表示保存，不会派任务或修改外部来源。',parameters:{operations:businessRecordOperationsParameter}},
+  {name:write,description:'按当前工作授权与原生审批策略，原子保存当前业务1–50个本地记录操作，最多128KiB。'+businessRecordBatchProtocol+'，先get完整记录，保留未改字段，空字符串明确清空。reference 单选保存真实原始目标ID；v2 multi-reference 保存按ID字典序的1–32个真实原ID规范JSON数组字符串，≤2000字符。先按 referenceType list/get 读取每个真实目标标题和状态，仅支持当前本人同业务有效本地目标，失效成员须移除、清空或改绑。constraints.uniqueFields逐字段独立唯一，多关联每个成员独占；后端事务最终核验，list预查不能保证唯一。跨业务及外部来源写入尚不支持。一次本人指令只对应一个固定批次；回包未知先read receipt或recent-writes。真实回执才表示保存，不会派任务或修改外部来源。',parameters:{operations:businessRecordOperationsParameter}},
  ]
  for(const definition of definitions)ctx.tools.register(defineTool({...definition,output:{schema:{type:'string'} as const,render:(_args:unknown,value:string)=>[{type:'text' as const,text:value}]},execute:async(args,exec)=>{
   try{
    const fixed=authorized.get(exec),current=await authorize(exec)
    if(!fixed||fixed.current.fingerprint!==current.fingerprint||JSON.stringify(fixed.current.instruction)!==JSON.stringify(current.instruction))throw new WorkError('teloa/conflict','确认期间本人指令或业务归属已变化，本次未执行。')
-   if(definition.name===read)return query(current,args)
+   if(definition.name===read){const result=await query(current,args),latest=await authorize(exec);if(latest.fingerprint!==current.fingerprint||JSON.stringify(latest.instruction)!==JSON.stringify(current.instruction))throw new WorkError('teloa/forbidden','读取期间工作或业务权限已变化。');return result}
    const input=writeInput(args,current.scope,requestId(ports.owner,current.instruction)),prepared=await prepare(current,input)
    if(!fixed.prepared||!prepared.replay&&fixed.prepared.fingerprint!==prepared.fingerprint)throw new WorkError('teloa/conflict','确认期间记录或类型已变化，本次未执行。')
    const latest=await authorize(exec)
    if(latest.fingerprint!==fixed.current.fingerprint||JSON.stringify(latest.instruction)!==JSON.stringify(fixed.current.instruction))throw new WorkError('teloa/conflict','执行前本人指令或业务归属已变化，本次未执行。')
    exec.signal.throwIfAborted()
-   const result=await ports.records.batch(current.actor,input,current.instruction)
+   const admissions:Array<()=>void>=[]
+   const result=await ports.records.batch(current.actor,input,current.instruction,async db=>{
+    const latest=await authorize(exec,db)
+    if(latest.fingerprint!==current.fingerprint||JSON.stringify(latest.instruction)!==JSON.stringify(current.instruction))throw new WorkError('teloa/forbidden','提交前工作或业务权限已变化。')
+    if(latest.task&&'assertCurrent'in latest.task)admissions.push(latest.task.assertCurrent)
+    admissions.forEach(check=>check());exec.signal.throwIfAborted()
+   })
    return json(receipt(result,current.scope,input.requestId,input))
   }catch(error){if(error instanceof WorkError||exec.signal.aborted)throw error;throw new WorkError('teloa/host-unavailable','本地记录结果暂不可确认，请使用原回执或当前会话recent-writes核对，不要换指令重复写入。')}
  }}))
@@ -215,6 +231,8 @@ export function registerBusinessRecordTools(ctx:Context,ports:BusinessRecordTool
   try{const current=await authorize(exec);if(exec.name===read){readQuery(exec.arguments,current.scope);fixed={current}}else{const input=writeInput(exec.arguments,current.scope,requestId(ports.owner,current.instruction));fixed={current,prepared:await prepare(current,input)}}authorized.set(exec,fixed)}catch(error){return {kind:'deny' as const,reason:error instanceof WorkError?error.message:'无法核对当前本人业务记录。'}}
   const decision=await next()
   if(decision.kind==='deny'||decision.kind==='cancel'||!fixed.prepared)return decision
+  // 员工使用既有运行授权及原生审批策略；工具本身不额外重复索取同义授权。
+  if(fixed.current.task&&ports.recordTask)return decision
   const reason=(decision.kind==='ask'&&decision.reason?decision.reason+'\n':'')+'确认保存业务“'+fixed.current.title+'”的整批本地记录？以下内容完整展示，不会操作外部来源：'+JSON.stringify(fixed.prepared.summary)
   // 原字段值和下游策略理由不计入模型请求大小，确认全文仍须单独限额，不能截断后批准。
   if(Buffer.byteLength(reason,'utf8')>requestBytes)return {kind:'deny' as const,reason:'确认内容超过 128 KiB，请缩小批次后重试；尚未保存任何变更。'}
@@ -226,7 +244,7 @@ export function registerBusinessRecordTools(ctx:Context,ports:BusinessRecordTool
   let current:Awaited<ReturnType<typeof authorizeScope>>
   try{current=await authorizeScope({agent,signal})}catch(error){if(error instanceof WorkError&&['teloa/not-bound','teloa/not-found','teloa/forbidden'].includes(error.code))return decision;throw error}
   if(!(await types(current)).some(row=>row.local))return decision
-  const notice=createUserMessage({source:{kind:source,form:'notice',summary:'当前业务本地记录'},content:[{type:'text',text:'当前本人业务为“'+current.title+'”。需要维护本地记录时，先用 teloa_business_records_read 读取已采用类型和完整记录；本工具不代表所有类型都支持写入。新增、修改、归档先整理完整批次，再用 teloa_business_change_prepare 保存可恢复的修改草稿。用户要求采用时，用 teloa_business_change_apply 经原生一次审批采用固定版本；结果未知用 teloa_business_change_read 核对。teloa_business_records_write 保留兼容直接写入路径。fields 是完整替换，保留未改字段，空值须明确清空。reference 保存真实原ID，v2 multi-reference 保存按ID字典序的规范原ID数组字符串；先按声明 referenceType list/get 读取每个目标名称和状态，仅支持本人同业务有效本地目标，失效成员须移除、清空或改绑。constraints.uniqueFields逐字段独立唯一，由后端事务最终核验，list预查不能保证唯一。一条本人指令只对应一个写入意图；结果未知先查原 receipt 或 recent-writes，空结果不能证明未提交，不要用新指令身份重复写入。外部数据继续使用该来源的读取能力；自然语言回答不表示记录已保存。'}]})
+  const notice=createUserMessage({source:{kind:source,form:'notice',summary:'当前业务本地记录'},content:[{type:'text',text:current.task?'当前员工工作属于业务“'+current.title+'”。只能使用本次工作已授予的业务记录工具。用 teloa_business_records_read 按需读取类型、字段和完整记录；具备 teloa_business_records_write 权限时可整理一个完整批次，按原生审批策略保存。该权限不包括业务定义、员工能力或授权管理。编辑 fields 须保留未改字段，结果未知先读取原回执，不能通过新请求重复写入。受项目来源限制的内容先保存为项目成果；普通保存不代表发布。':'当前本人业务为“'+current.title+'”。需要维护本地记录时，先用 teloa_business_records_read 读取已采用类型和完整记录；本工具不代表所有类型都支持写入。新增、修改、归档先整理完整批次，再用 teloa_business_change_prepare 保存可恢复的修改草稿。用户要求采用时，用 teloa_business_change_apply 经原生一次审批采用固定版本；结果未知用 teloa_business_change_read 核对。teloa_business_records_write 保留兼容直接写入路径。fields 是完整替换，保留未改字段，空值须明确清空。reference 保存真实原ID，v2 multi-reference 保存按ID字典序的规范原ID数组字符串；先按声明 referenceType list/get 读取每个目标名称和状态，仅支持本人同业务有效本地目标，失效成员须移除、清空或改绑。constraints.uniqueFields逐字段独立唯一，由后端事务最终核验，list预查不能保证唯一。一条本人指令只对应一个写入意图；结果未知先查原 receipt 或 recent-writes，空结果不能证明未提交，不要用新指令身份重复写入。外部数据继续使用该来源的读取能力；自然语言回答不表示记录已保存。'}]})
   return {...decision,messages:[...decision.messages,notice]}
  })
  return ()=>{removeGuard();removeContext()}

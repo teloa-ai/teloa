@@ -61,7 +61,7 @@ import {readAssistantVoiceContext} from './voice-assistant-context.ts'
 import {installMiniMaxModelHttp} from './minimax-model-http.ts'
 import {installModelSendAudit} from './model-send-audit.ts'
 import type {SessionPromptRequest} from '@deepseek-ai/dsh-api-session-controller'
-import {BusinessDashboardResourceService,BusinessConfigurationStore,BusinessConfigurationDraftService,BusinessConfigurationService,BusinessConfigurationPreviewService,BusinessConfigurationPageService,BusinessConversationBindingService,BusinessResponsibilityService,BusinessRecordService,BusinessRecordImportService,parseBusinessImportCsv,BusinessRuntimeService,BusinessSnapshotReferenceService} from '@teloa/backend'
+import {BusinessDashboardResourceService,BusinessConfigurationStore,BusinessConfigurationDraftService,BusinessConfigurationService,BusinessConfigurationPreviewService,BusinessConfigurationPageService,BusinessConversationBindingService,BusinessResponsibilityService,BusinessRecordService,BusinessRecordTaskAccess,BusinessRecordImportService,parseBusinessImportCsv,BusinessRuntimeService,BusinessSnapshotReferenceService} from '@teloa/backend'
 import {HindsightMemoryProvider,RoleExperienceService,type MemoryProvider} from '@teloa/backend'
 import {readMemoryConfiguration} from './memory-configuration.ts'
 import {businessDashboardResourceEndpoints,createBusinessDashboardResourceHandler} from './business-dashboard-resource.ts'
@@ -2353,6 +2353,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   resources.beforeDatabaseClose(()=>{stopBusinessResponsibilityTools()})
   resources.beforeDatabaseClose(registerBusinessRecordTools(toolRegistrationContext,{
    ...businessConversationAuthorization,
+   readTaskPolicyInTransaction:async(db,id,signal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id},db as Parameters<TaskRunService['executionAdmissionInTransaction']>[0])},
+   recordTask:async(db,sessionId,name,args)=>new BusinessRecordTaskAccess((await resources.database()).pool,await runService()).authorize(owner,sessionId,name,args,db?db as Parameters<TaskRunService['executionAdmissionInTransaction']>[0]:undefined),
    groupTask:async(_db,sessionId)=>readGroupTaskBusinessGrant((await resources.database()).pool,owner,sessionId),
    definitions:async(actor,scope)=>{
     // 即时授权在checkout前完成；审批不持连接，定义只从已采用来源读取。
@@ -2364,7 +2366,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    records:{
     list:async(actor,input)=>(await businessDefinitionServices()).records.list(actor,input),
     get:async(actor,input)=>(await businessDefinitionServices()).records.get(actor,input),
-    batch:async(actor,input,source)=>(await businessDefinitionServices()).records.batch(actor,input,source),
+    batch:async(actor,input,source,assertCurrent)=>(await businessDefinitionServices()).records.batch(actor,input,source,assertCurrent),
     batchReceipt:async(actor,input)=>(await businessDefinitionServices()).records.batchReceipt(actor,input),
     recentBatches:async(actor,input)=>(await businessDefinitionServices()).records.recentBatches(actor,input),
    },

@@ -86,7 +86,7 @@ export async function initializeBusinessRecords(pool:Pool):Promise<void>{
  primary key(owner_id,request_id))`)
  await pool.query("create index if not exists teloa_business_record_batches_recent on teloa_business_record_batches(owner_id,scope_id,(source->>'sessionId'),created_at desc,request_id desc) where source is not null")
 }
-/** 本人手动记录统一入口；快照是唯一字段真源，元数据及回执只保留身份与固定版本。 */
+/** 本地记录统一入口；调用方核验本人或员工身份，快照是唯一字段真源，元数据及回执只保留身份与固定版本。 */
 export class BusinessRecordService{
  private readonly pool:Pool
  private readonly identity:{now:()=>string}
@@ -361,8 +361,8 @@ export class BusinessRecordService{
   for(const receipt of receipts)items.push(await this.replay(db,actor,receipt))
   return {result:{requestId:row.request_id,scope:row.scope_id,items},operations,source}
  }
- async batch(actor:Actor,value:unknown,sourceValue?:BusinessRecordBatchSource):Promise<BusinessRecordBatchResult>{
-  return this.transaction(true,db=>this.batchInTransaction(db,actor,value,sourceValue))
+ async batch(actor:Actor,value:unknown,sourceValue?:BusinessRecordBatchSource,assertCurrent?:(db:PoolClient)=>Promise<void>):Promise<BusinessRecordBatchResult>{
+  return this.transaction(true,async db=>{await assertCurrent?.(db);const result=await this.batchInTransaction(db,actor,value,sourceValue);await assertCurrent?.(db);return result})
  }
  /** 新修改草稿先按当前真实定义规范化；同事务共享配置锁覆盖随后的预览和草稿保存。 */
  async normalizeBatchInTransaction(db:PoolClient,actor:Actor,value:unknown){

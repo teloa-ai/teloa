@@ -78,15 +78,22 @@ export async function artifactSessionInputBindings(db:Db,owner:string,sessions:r
 }
 /** 不接收模型自报来源。sessions 来自正式成果解析器，补充来源仅沿实际 Run 和固定快照。 */
 export async function captureArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference,source:SavedArtifactSource,sessions:readonly string[],before?:Date):Promise<ArtifactProvenance>{
+ return captureSourceProvenance(db,owner,reference,source,sessions,before)
+}
+/** 工作写入其他目标前读取相同的来源链，不创建虚构成果或把普通保存当作发布。 */
+export async function captureWorkSourceProvenance(db:Db,owner:string,source:SavedArtifactSource,sessions:readonly string[]):Promise<ArtifactProvenance>{
+ return captureSourceProvenance(db,owner,null,source,sessions)
+}
+async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSourceReference|null,source:SavedArtifactSource,sessions:readonly string[],before?:Date):Promise<ArtifactProvenance>{
  const present=await tables(db),sessionIds=new Set(sessions),projects=new Map<string,ArtifactProjectSource>(),parents=new Map<string,ArtifactSourceReference>()
- const parent=(ref:ArtifactSourceReference)=>{if(ref.artifactId===reference.artifactId&&ref.version>=reference.version)return;parents.set(key(ref),ref)}
+ const parent=(ref:ArtifactSourceReference)=>{if(reference&&ref.artifactId===reference.artifactId&&ref.version>=reference.version)return;parents.set(key(ref),ref)}
  if(source.kind==='session')sessionIds.add(source.id)
  if(present.has('teloa_task_runs')&&(source.kind==='task'||source.kind==='run')){
   const state=/^([1-9][0-9]*) · /.exec(source.version)
   const rows=(await db.query(`select session_id from teloa_task_runs where owner_id=$1 and ${source.kind==='task'?'task_id':'id'}::text=$2 and ($3::timestamptz is null or created_at<=$3) and ($4::integer is null or task_version<=$4)`,[owner,source.id,before??null,source.kind==='task'&&state?Number(state[1]):null])).rows
   for(const row of rows)sessionIds.add(row.session_id)
  }
- if(present.has('teloa_artifact_revision_producers')&&present.has('teloa_task_runs'))for(const row of (await db.query(`select r.session_id from teloa_artifact_revision_producers p join teloa_task_runs r on r.owner_id=p.owner_id and r.id=p.run_id where p.owner_id=$1 and p.artifact_id=$2 and p.number=$3`,[owner,reference.artifactId,reference.version])).rows)sessionIds.add(row.session_id)
+ if(reference&&present.has('teloa_artifact_revision_producers')&&present.has('teloa_task_runs'))for(const row of (await db.query(`select r.session_id from teloa_artifact_revision_producers p join teloa_task_runs r on r.owner_id=p.owner_id and r.id=p.run_id where p.owner_id=$1 and p.artifact_id=$2 and p.number=$3`,[owner,reference.artifactId,reference.version])).rows)sessionIds.add(row.session_id)
  const include=(projectId:string,sessionId:string|null,generation:number|null)=>{
   const id=JSON.stringify([projectId,sessionId,generation]);let group=projects.get(id)
   if(!group){group={projectId,sessionId,generation,manifestIds:[],sources:[],resources:[]};projects.set(id,group)}return group
@@ -114,6 +121,7 @@ export async function captureArtifactProvenance(db:Db,owner:string,reference:Art
   if(ids.length)for(const row of (await db.query('select source_snapshot from teloa_role_memories where owner_id=$1 and id=any($2::uuid[])',[owner,ids])).rows){const ref=row.source_snapshot?.source;if(ref?.kind==='artifact')parent({artifactId:projectRuntimeUuid(ref.id),version:projectRuntimeVersion(ref.version,1)})}
  }
  for(const ref of await artifactSessionInputs(db,owner,[...sessionIds],before))parent(ref)
+ if(reference){
  if(reference.version>1)parent({artifactId:reference.artifactId,version:reference.version-1})
  // 同一固定来源的普通副本沿最早已保存的原件；名称、备注及相同字节不是发布授权。
  const origin=(await db.query(`select artifact_id,number from teloa_artifact_versions where owner_id=$1
@@ -129,6 +137,7 @@ export async function captureArtifactProvenance(db:Db,owner:string,reference:Art
    where m.owner_id=$1 and m.snapshot_id in(select snapshot_id from teloa_artifact_messages where owner_id=$1 and artifact_id=$2 and number=$3)
  ) candidates where (origin_id<>$2 or origin_version<$3) and ($4::timestamptz is null or created_at<$4) order by kind,snapshot_id,created_at,origin_id,origin_version`,[owner,reference.artifactId,reference.version,before??null])).rows
  for(const row of copies)parent({artifactId:row.origin_id,version:row.origin_version})
+ }
  if(projects.size>1024||parents.size>4096)throw limit()
  return read({projects:[...projects.values()],parents:[...parents.values()].sort((a,b)=>key(a).localeCompare(key(b)))})
 }

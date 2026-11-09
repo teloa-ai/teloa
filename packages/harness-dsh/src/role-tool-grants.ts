@@ -5,6 +5,7 @@ import type {RoleToolGrantService} from '@teloa/backend'
 import {isNativeToolName,nativeGrantToolNames} from './native-tool-access.ts'
 import {businessResultToolNames} from './business-result-tools.ts'
 import {businessChangeSetToolNames} from './business-change-set-tools.ts'
+import {businessRecordToolNames} from './business-record-tools.ts'
 import {knowledgeSearchToolName} from './local-retrieval.ts'
 import {skillHttpGrantedSkills,skillHttpToolName} from './skill-http-tool.ts'
 import {isPublicReferenceSourceId} from '@teloa/backend'
@@ -34,7 +35,7 @@ export const subagentTaskToolRule:TaskToolArgumentRule={name:subagentTaskToolNam
  * `orchestration` 缺省为全部编排名（运行准备只做形状复核）；授权页传岗位预设实际提供的编排工具（`presetOrchestrationToolNames`）。
  */
 export function taskRunToolRules(available:readonly TaskToolArgumentRule[],orchestration:readonly string[]=orchestrationTools):TaskToolArgumentRule[]{
- return [...available,subagentTaskToolRule,...[...teamDelegationTools,...orchestration.filter(name=>(orchestrationTools as readonly string[]).includes(name)),...businessResultToolNames,...businessChangeSetToolNames,knowledgeSearchToolName,skillHttpToolName].map(name=>({name,anyArguments:true as const,allowed:[]}))]
+ return [...available,subagentTaskToolRule,...[...teamDelegationTools,...orchestration.filter(name=>(orchestrationTools as readonly string[]).includes(name)),...businessResultToolNames,...businessChangeSetToolNames,...businessRecordToolNames,knowledgeSearchToolName,skillHttpToolName].map(name=>({name,anyArguments:true as const,allowed:[]}))]
 }
 /** 仅校验员工已保存的操作授权；这条形状规则不能作为本人任务或页面的实际授权。 */
 export function employeeTaskRunToolRules(available:readonly TaskToolArgumentRule[]):TaskToolArgumentRule[]{return [...taskRunToolRules(available),{name:applicationCallToolName,anyArguments:true,allowed:[]}]}
@@ -51,7 +52,7 @@ export function employeeTaskRunToolRules(available:readonly TaskToolArgumentRule
  */
 export const externalEgressTools=['web_fetch','web_search'] as const
 /** 岗位授权规则的静态基线；行业 MCP 另由服务端的逐角色活动连接候选补充。 */
-export const roleGrantToolNames=[referenceReadTool,...mcpResourceTools,subagentTaskToolName,...teamDelegationTools,...orchestrationTools,...externalEgressTools,...nativeGrantToolNames,...workspaceFileToolNames,...businessResultToolNames,...businessChangeSetToolNames,knowledgeSearchToolName,skillHttpToolName,applicationCallToolName] as readonly string[]
+export const roleGrantToolNames=[referenceReadTool,...mcpResourceTools,subagentTaskToolName,...teamDelegationTools,...orchestrationTools,...externalEgressTools,...nativeGrantToolNames,...workspaceFileToolNames,...businessResultToolNames,...businessChangeSetToolNames,...businessRecordToolNames,knowledgeSearchToolName,skillHttpToolName,applicationCallToolName] as readonly string[]
 // 技能代发只能按岗位授予（规格 2026-09-27 §5.1）：不进外发类工具（那会被上网闸按 web_fetch 口径改判），自授权集由任务守卫装配期拒绝。
 if((externalEgressTools as readonly string[]).includes(skillHttpToolName))throw Error('技能代发工具不能列入外发类工具。')
 /** 授权页上技能代发候选：技能名、来源、声明目标，以及此员工是否已有可用的应用关联、身份和 HTTP 范围。 */
@@ -196,4 +197,4 @@ export function delegationToolAllowed(allowedTools:readonly string[]|null,name:s
  return allowedTools===null
 }
 /** 静态允许带 `anyArguments` 的工具名；行业 MCP 仅在服务端给出逐工具候选时允许该形式。 */
-export const unconstrainedGrantToolNames=[subagentTaskToolName,...teamDelegationTools,...orchestrationTools,...externalEgressTools,...nativeGrantToolNames,...businessResultToolNames,...businessChangeSetToolNames,knowledgeSearchToolName] as readonly string[]
+export const unconstrainedGrantToolNames=[subagentTaskToolName,...teamDelegationTools,...orchestrationTools,...externalEgressTools,...nativeGrantToolNames,...businessResultToolNames,...businessChangeSetToolNames,...businessRecordToolNames,knowledgeSearchToolName] as readonly string[]

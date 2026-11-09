@@ -45,6 +45,8 @@ const rows=[
  ['tool.batchResult','批量记录业务成果','批次記錄業務成果','Record business results in batches'],
  ['tool.dashboardRead','读取业务看板','讀取業務看板','Read business dashboards'],
  ['tool.sqlTrial','试算业务统计','試算業務統計','Preview business statistics'],
+ ['tool.recordsRead','读取当前业务记录','讀取目前業務記錄','Read records in the current business'],
+ ['tool.recordsWrite','创建、修改和归档业务记录','建立、修改和封存業務記錄','Create, edit and archive business records'],
  ['tool.changePrepare','准备业务修改草稿（群明确工作）','準備業務修改草稿（群組明確工作）','Prepare business change drafts (group work)'],
  ['tool.changeRead','读取业务修改草稿','讀取業務修改草稿','Read business change drafts'],
  ['tool.changeApply','请求采用业务修改（每次需你确认）','請求採用業務修改（每次需你確認）','Request to apply business changes (you confirm each time)'],

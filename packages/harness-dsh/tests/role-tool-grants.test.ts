@@ -19,6 +19,7 @@ import {knowledgeSearchToolName} from '../src/local-retrieval.ts'
 import {readFileSync} from 'node:fs'
 import {parse} from 'yaml'
 import {businessChangeSetToolNames} from '../src/business-change-set-tools.ts'
+import {businessRecordToolNames} from '../src/business-record-tools.ts'
 import {createPublicReferenceCatalog} from '../../mcp-reference/src/local.ts'
 import {applicationCallToolName,applicationGrantRule} from '@teloa/contract'
 import {randomUUID} from 'node:crypto'
@@ -99,7 +100,7 @@ test('执行态委派工具固定为前台一次性，并给普通会话委派�
 })
 test('整工具授权允许明确列出的委派与外发工具，资料规则仍逐对校验来源版本',()=>{
  // 委派描述、团队消息和外发查询参数不可枚举；默认仍不授予任何岗位。
- assert.ok(roleGrantToolNames.includes(subagentTaskToolName));assert.deepEqual(unconstrainedGrantToolNames,[subagentTaskToolName,...teamDelegationTools,...orchestrationTools,...externalEgressTools,...nativeGrantToolNames,...businessResultToolNames,...businessChangeSetToolNames,knowledgeSearchToolName])
+ assert.ok(roleGrantToolNames.includes(subagentTaskToolName));assert.deepEqual(unconstrainedGrantToolNames,[subagentTaskToolName,...teamDelegationTools,...orchestrationTools,...externalEgressTools,...nativeGrantToolNames,...businessResultToolNames,...businessChangeSetToolNames,...businessRecordToolNames,knowledgeSearchToolName])
  const available=referenceToolRules([{sourceId:'workbench',sourceVersion:'v1'}] as ResourceContext['contents'])
  const delegation={name:subagentTaskToolName,anyArguments:true as const,allowed:[]}
  validateReferenceToolRules([delegation],taskRunToolRules([]))

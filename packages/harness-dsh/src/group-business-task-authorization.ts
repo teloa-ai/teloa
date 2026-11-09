@@ -21,7 +21,7 @@ export async function authorizeGroupBusinessTask(ports:GroupBusinessTaskAuthoriz
  return {scope:grant.scope,title:selected[0]!.title,actor:{ownerId:ports.owner,scopeIds:[grant.scope]},fingerprint:grant.fingerprint,task:grant}
 }
 /** 活动追加不替换原 Run 的指令身份。 */
-export function readGroupBusinessTaskInstruction(exec:Pick<ToolExecution,'agent'>,grant:GroupTaskBusinessGrant):ConversationInstructionIdentity{
+export function readGroupBusinessTaskInstruction(exec:Pick<ToolExecution,'agent'>,grant:Pick<GroupTaskBusinessGrant,'nativeRequestId'>):ConversationInstructionIdentity{
  const session=exec.agent!.session,event=readSessionEvents(session).find(row=>row.type==='user/message'&&row.surfaceOp==='append'&&(row.data as {source?:{rpcId?:string}}).source?.rpcId===grant.nativeRequestId)
  if(!event||event.type!=='user/message')throw new WorkError('teloa/forbidden','原工作输入不可核对。')
  return {sessionId:session.id,messageId:event.data.id,seq:event.seq}
