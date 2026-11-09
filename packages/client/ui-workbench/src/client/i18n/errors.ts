@@ -69,6 +69,7 @@ export const isContextGoalRequiredError=(error:unknown):boolean=>contextGoalKey(
 
 /** 服务端 message 仅供日志；用户提示只由稳定 code 和当前产品词典决定。 */
 export function localizeWorkError(locale: string, error: unknown): string {
+  if(codeOf(error)==='teloa/invalid-input'&&detailsFieldOf(error,'reason')==='business-export-sensitive')return translateMessage(locale,'market.industry.export.sensitive')
   if(detailsFieldOf(error,'effectApplied')===true)return translateMessage(locale,'create.app.errorPartiallyApplied')
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='project-archived')return translateMessage(locale,'project.newWorkArchived')
   if(codeOf(error)==='teloa/forbidden'&&detailsFieldOf(error,'reason')==='project-member-required')return translateMessage(locale,'error.projectMemberRequired')

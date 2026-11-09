@@ -35,10 +35,7 @@ export function createBusinessShareApi(source:BusinessShareSource,market:MarketC
    if(inspection.findings.length)throw Error('业务包包含疑似凭据，请修改来源后重新生成预览。')
    return {...result,inspection}
   },async download(item:MarketItem,expectedDigest:string,purpose:string){
-   const fixed=structuredClone(item)
-   if(!fixed.packageContent)throw Error('请先读取完整业务包。')
-   await assertBusinessShareInspection({files:fixed.packageContent.files,purpose},expectedDigest,{allowBinaryAssets:true})
-   return exportIndustryArchive(fixed)
+   return exportIndustryArchive(item,{digest:expectedDigest,purpose})
   }}}:{}),
   source,
   async plan(input){
@@ -50,10 +47,7 @@ export function createBusinessShareApi(source:BusinessShareSource,market:MarketC
   },
   inspect:(item,purpose)=>{if(!item.packageContent)throw Error('请先读取分享内容。');return inspectBusinessShareContent({files:item.packageContent.files,purpose})},
   async download(item,expectedDigest,purpose){
-   const fixed=structuredClone(item)
-   if(!fixed.packageContent)throw Error('请先读取分享内容。')
-   await assertBusinessShareInspection({files:fixed.packageContent.files,purpose},expectedDigest)
-   return exportIndustryArchive(fixed)
+   return exportIndustryArchive(item,{digest:expectedDigest,purpose})
   },
   async fix(item,expectedDigest,purpose){
    const fixed=structuredClone(item)

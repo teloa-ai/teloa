@@ -60,6 +60,14 @@ test('手动员工与各自知识进入包，原共享知识保留且绑定互�
  const result=await buildCompleteBusinessPackage({...input,roles:[original,{role,documents:[document],skills:[]}]});assert.equal(result.counts.role,2);assert.equal(result.counts.knowledge,3)
  assert.ok(isIndustryManifest(result.item.manifest));const links=result.item.manifest.relations.filter(row=>row.kind==='role-knowledge');assert.equal(links.length,2);assert.notEqual(links[0]!.to,links[1]!.to)
 })
+test('完整组合只重建静态资源，运行记录、私有业务行、身份凭据与当前模型账号不随员工导出',async()=>{
+ const input=await fixture(),employee=input.roles[0]!.role,privateValues=['private-run-output','private-business-row','private-employee-memory','private-project-members','private-account-binding','private-model-provider','private-model-choice']
+ Object.assign(input,{runs:[{output:privateValues[0]}],records:[{summary:privateValues[1]}],projects:[{members:privateValues[3]}],credentials:{value:'gh'+'p_'+'Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2'}})
+ Object.assign(employee,{memory:privateValues[2],bindings:[{credentialId:privateValues[4]}],runtimeConfig:{agentPresetId:'employee',model:{provider:privateValues[5],model:privateValues[6]}}})
+ const result=await buildCompleteBusinessPackage(input),archive=await exportIndustryArchive(result.item),restored=(await readIndustryArchive(archive.bytes,archive.name))[0]!.item!,texts=restored.packageContent!.files.map(row=>decode(row.bytes)).join('\n')
+ for(const value of privateValues)assert.ok(!texts.includes(value!),value+'不能混入静态资源文件')
+ assert.ok(texts.includes(employee.duty));assert.ok(texts.includes('employee'));assert.equal(restored.packageContent!.hash,result.item.packageContent!.hash)
+})
 test('原SOC模板加载到新业务实例后，完整ZIP按可信loadScope重定向静态业务域并保持内部引用',async()=>{
  const input=await fixture(),scope='business_50000000-0000-4000-8000-000000000001',source=input.roles[0]!,local=input.declarations.objectTypes[0]!
  const current={...input,scope,packages:input.packages.map(row=>({...row,loadScope:scope})),roles:[{...source,role:{...source.role,scopes:[scope]},documents:source.documents.map(row=>({...row,resource:{...row.resource,scopeIds:[scope]}}))}],declarations:{...input.declarations,objectTypes:[{...local,body:{...(local.body as object),domain:scope}}]}}
