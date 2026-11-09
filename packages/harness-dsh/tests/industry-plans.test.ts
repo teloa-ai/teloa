@@ -48,3 +48,10 @@ test('旧行业计划来源可按缺失通知策略的原形读取，但不能�
  assert.deepEqual(await handler('industry-plans/list',{loadId}),{items:[legacy]})
  await assert.rejects(handler('industry-plans/create',input),{code:'teloa/invalid-host-response'})
 })
+
+test('恢复目录校验当前采用与本人，原创建来源保持不变',async()=>{
+ const selection={loadId:'92345678-1234-4234-8234-123456789012',itemInstanceId:'a2345678-1234-4234-8234-123456789012'},make=(item:unknown)=>createIndustryPlansHandler('owner',async()=>({preview:async()=>null,create:async()=>null,source:async()=>source,list:async()=>({items:[item]})})),handler=make({...source,selection})
+ assert.deepEqual(await handler('industry-plans/list',{loadId:selection.loadId}),{items:[{...source,selection}]});assert.deepEqual(await handler('industry-plans/source',{planId:source.planId}),source)
+ await assert.rejects(handler('industry-plans/list',{loadId}),{code:'teloa/invalid-host-response'})
+ for(const item of [{...source,ownerId:'other',selection},{...source,selection:{...selection,grant:true}},{...source,selection:{...selection,itemInstanceId:'bad'}}])await assert.rejects(make(item)('industry-plans/list',{loadId:selection.loadId}),{code:'teloa/invalid-host-response'})
+})

@@ -29,8 +29,15 @@ import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
 import {RoleDelegationService} from '../src/work/role-delegations.ts'
 import {ownerAuthority} from './role-work-test-fixture.ts'
 import {PlanCatchupService} from '../src/work/plan-catchup.ts'
+import {createIndustryPlansHandler} from '../../harness-dsh/src/industry-plans.ts'
+import {createIndustryPlanApi} from '../../client/ui-workbench/src/client/industry-plan-api.ts'
 import {readSavedPlan} from '../../client/ui-workbench/src/client/plan-api.ts'
 import {readPlanScheduleSummary} from '../../client/ui-workbench/src/client/plan-schedule-summary.ts'
+import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
+import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
+import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
+import {readTeamConfigurationRestorePreview} from '@teloa/contract'
+import {storedPlanIndustrySelection} from '../src/work/plan-industry-selection.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>'2030-01-02T01:00:00.000Z'},now='2030-01-03T02:00:00.000Z'
@@ -90,8 +97,77 @@ async function fixture(withReport=false,eventPlan=false){
   const command={requestId:occurrence.id,taskId:task.id,expectedTaskVersion:1,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1},run=await runs.prepare(owner,command)
   return {runs,run,occurrence,task,command}
  }
- return {owner,market,loads,load,plans,plan,industryPlans,lifecycle,role,occurrences,upgrade,claim,prepare,groups,grants,group,events,append}
+ return {content,owner,market,loads,load,plans,plan,industryPlans,lifecycle,role,occurrences,upgrade,claim,prepare,groups,grants,group,events,append}
 }
+
+async function restoration(f:Awaited<ReturnType<typeof fixture>>,connection=pool){
+ const actor={ownerId:f.owner,scopeIds:[f.load.scope]},history=new TeamConfigurationRevisionService(connection),roles=new RoleService(connection,identity),planner=new TeamPackageRestorationPlanner(f.loads,f.market),service=new TeamConfigurationRestoreService(connection,identity,roles,f.lifecycle,{authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,planner)
+ const restore=async(version:number)=>{const preview=await service.preview(actor,{scope:f.load.scope,version});assert.deepEqual(preview.blockers,[]);const request={requestId:randomUUID(),scope:f.load.scope,version,previewHash:preview.previewHash},receipt=await service.confirm(actor,request);return {preview,receipt,request}}
+ const enable=async()=>{const p=await f.plans.get(f.owner,{planId:f.plan.id});return f.plans.activateRestoredConfirmed(f.owner,{requestId:randomUUID(),planId:p.id,expectedVersion:p.version,restorationRequestId:p.configurationRestoration!.retirement.requestId})}
+ return {actor,history,service,restore,enable,current:()=>history.current(actor,{scope:f.load.scope})}
+}
+
+test('跨包恢复映射同一计划，原来源保留且新任务通过恢复后的采用派发',async()=>{
+ const f=await fixture(),r=await restoration(f),target=(await r.current()).revision!,source=await f.industryPlans.source(f.owner,{planId:f.plan.id})
+ await f.loads.upgrade(f.owner,f.upgrade);const {preview,receipt,request}=await r.restore(target.version),currentLoad=receipt.result.snapshot.packages[0]!.loadId
+ assert.equal(preview.comparison.differences.some(d=>d.layer==='automation-definitions'),false,'布局切换本身也必须准备自动化采用')
+ assert.deepEqual(preview.automationConfiguration!.plans.map(p=>p.planId),[f.plan.id]);const {automationConfiguration:_,...missing}=preview;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
+ const pending=await f.plans.get(f.owner,{planId:f.plan.id});assert.equal(pending.configurationRestoration!.configuration!.packageSource!.loadId,currentLoad);assert.equal(pending.version,f.plan.version)
+ const enabled=await r.enable();assert.equal(enabled.id,f.plan.id);assert.equal(enabled.state,'active');assert.equal((await r.current()).revision!.version,receipt.result.version)
+ assert.deepEqual(await f.industryPlans.source(f.owner,{planId:f.plan.id}),source);const host=createIndustryPlansHandler(f.owner,async()=>f.industryPlans),api=createIndustryPlanApi(host,undefined,readSavedPlan),items=await api.list(currentLoad);assert.equal(items.length,1);assert.deepEqual(items[0],{...source,selection:{loadId:currentLoad,itemInstanceId:pending.configurationRestoration!.configuration!.packageSource!.itemInstanceId}})
+ const work=await f.prepare();assert.equal(JSON.parse(work.run.inputText!).planContext.work.sourceDigest,receipt.result.snapshot.format==='teloa.team-configuration/v7'?receipt.result.snapshot.plans[0]!.packageSource!.snapshotDigest:assert.fail())
+ await work.runs.claim(f.owner,{runId:work.run.id});assert.equal((await work.runs.get(f.owner,{runId:work.run.id})).inputText,work.run.inputText)
+ assert.deepEqual(await r.service.confirm(r.actor,request),receipt,'旧确认只返回原结果，不改写在途任务')
+})
+
+test('连续升级恢复沿用计划采用链，升级停发与卸载暂停均定位当前包而非原包',async()=>{
+ const f=await fixture(),r=await restoration(f),target=(await r.current()).revision!,source=await f.industryPlans.source(f.owner,{planId:f.plan.id})
+ await f.loads.upgrade(f.owner,f.upgrade);const first=await r.restore(target.version);await r.enable()
+ const firstLoad=await f.loads.get(f.owner,{loadId:first.receipt.result.snapshot.packages[0]!.loadId})
+ await f.loads.upgrade(f.owner,{...f.upgrade,requestId:randomUUID(),loadId:firstLoad.id,expectedMappingHash:firstLoad.mappingHash,candidateContentId:(await f.content('3.0.0')).id})
+ assert.equal((await f.plans.get(f.owner,{planId:f.plan.id})).triggerRetirement!.loadId,firstLoad.id)
+ const second=await r.restore(first.receipt.result.version);await r.enable();const secondLoad=await f.loads.get(f.owner,{loadId:second.receipt.result.snapshot.packages[0]!.loadId})
+ assert.notEqual(secondLoad.id,firstLoad.id);assert.equal(secondLoad.restoration!.loadId,firstLoad.id);assert.deepEqual(await f.industryPlans.source(f.owner,{planId:f.plan.id}),source)
+ await f.loads.unload(f.owner,{requestId:randomUUID(),loadId:secondLoad.id,expectedMappingHash:secondLoad.mappingHash})
+ assert.equal((await f.plans.get(f.owner,{planId:f.plan.id})).state,'paused');assert.deepEqual(await r.history.get(r.actor,{scope:f.load.scope,version:target.version}),target)
+})
+
+test('恢复未启用的计划可再次升级，当前失效采用不能借旧恢复请求启用',async()=>{
+ const f=await fixture(),r=await restoration(f),target=(await r.current()).revision!
+ await f.loads.upgrade(f.owner,f.upgrade);const first=await r.restore(target.version),load=await f.loads.get(f.owner,{loadId:first.receipt.result.snapshot.packages[0]!.loadId})
+ await f.loads.upgrade(f.owner,{...f.upgrade,requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash,candidateContentId:(await f.content('3.0.0')).id})
+ await assert.rejects(r.enable(),{code:'teloa/conflict'});await r.restore(first.receipt.result.version);await r.enable()
+})
+
+test('当前采用损坏或指向不同发行版拒绝启用，固定历史仍可读取',async()=>{
+ const f=await fixture(),r=await restoration(f),target=(await r.current()).revision!,upgraded=await f.loads.upgrade(f.owner,f.upgrade)
+ await r.restore(target.version);const row=(await pool.query('select * from teloa_plans where id=$1',[f.plan.id])).rows[0],selected=row.industry_selection
+ await pool.query('update teloa_plans set industry_selection=$2 where id=$1',[row.id,JSON.stringify(storedPlanIndustrySelection(row,{snapshotDigest:selected.snapshotDigest,loadId:upgraded.successor.id,itemInstanceId:upgraded.successor.items.find(i=>i.kind==='plan')!.instanceId}))])
+ await assert.rejects(r.enable(),{code:'teloa/storage-corrupt'});assert.deepEqual(await r.history.get(r.actor,{scope:f.load.scope,version:target.version}),target)
+ await pool.query("update teloa_plans set industry_selection=jsonb_set(industry_selection,'{digest}',to_jsonb($2::text)) where id=$1",[row.id,'0'.repeat(64)])
+ await assert.rejects(f.plans.get(f.owner,{planId:row.id}),{code:'teloa/storage-corrupt'})
+})
+
+test('跨包恢复保留原固定运行，原任务结束前不启用新的计划配置',async()=>{
+ const f=await fixture(),r=await restoration(f),target=(await r.current()).revision!,work=await f.prepare()
+ await f.loads.upgrade(f.owner,f.upgrade);await r.restore(target.version)
+ assert.equal((await work.runs.get(f.owner,{runId:work.run.id})).inputText,work.run.inputText);await work.runs.claim(f.owner,{runId:work.run.id})
+ await assert.rejects(r.enable(),{code:'teloa/conflict'});await assert.rejects(f.claim(),{code:'teloa/conflict'})
+})
+
+test('再次切换采用前等待尚未固定配置的领取，阻塞恢复不改变当前组合',async()=>{
+ const f=await fixture(),r=await restoration(f),target=(await r.current()).revision!
+ await f.loads.upgrade(f.owner,f.upgrade);await r.restore(target.version);await r.enable();const claim=await f.claim();assert.ok(claim.occurrence)
+ const before=await r.current(),preview=await r.service.preview(r.actor,{scope:f.load.scope,version:target.version})
+ assert.ok(preview.blockers.some(b=>b.code==='package-unavailable'));await assert.rejects(r.service.confirm(r.actor,{requestId:randomUUID(),scope:f.load.scope,version:target.version,previewHash:preview.previewHash}),{code:'teloa/conflict'});assert.deepEqual(await r.current(),before)
+})
+
+test('跨包恢复写入计划采用后失败撤销布局、采用、修订及回执',async()=>{
+ const f=await fixture(),r=await restoration(f),target=(await r.current()).revision!;await f.loads.upgrade(f.owner,f.upgrade)
+ const before=await r.current(),plan=await f.plans.get(f.owner,{planId:f.plan.id}),loads=(await pool.query('select id,status from teloa_industry_loads where owner_id=$1 order by id',[f.owner])).rows;let reached=false
+ const wrapped=new Proxy(pool,{get(target,key){if(key==='connect')return async()=>{const db=await target.connect();return new Proxy(db,{get(client,key){if(key==='query')return async(...args:unknown[])=>{const result=await Reflect.apply(client.query,client,args);if(String(args[0]).startsWith('update teloa_plans set trigger_retirement=')){reached=true;throw Error('injected plan selection failure')}return result};const value=Reflect.get(client,key);return typeof value==='function'?value.bind(client):value}})};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})
+ await assert.rejects((await restoration(f,wrapped)).restore(target.version),/injected plan selection failure/);assert.equal(reached,true);assert.deepEqual(await r.current(),before);assert.deepEqual(await f.plans.get(f.owner,{planId:f.plan.id}),plan);assert.deepEqual((await pool.query('select id,status from teloa_industry_loads where owner_id=$1 order by id',[f.owner])).rows,loads)
+})
 
 for(const state of ['prepared','submitting','accepted','active'] as const)test('真实计划升级保留 '+state+' 的固定运行，关闭后续触发而不改变配置版本',async()=>{
  const f=await fixture(),work=await f.prepare()

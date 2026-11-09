@@ -13,6 +13,7 @@ export type TeamConfigurationPlan={
  fields:Omit<PlanDraftCommon,'completionPolicy'|'notificationPolicy'|'groupId'>&{roleId:string;notificationPolicy:PlanDraftCommon['notificationPolicy']|null;groupId:string|null;completion:Completion}
  source:TeamConfigurationPlanSource
  work:Omit<PlanWorkConfiguration,'completion'>|null
+ /** 当前采用的包位置；snapshotDigest 始终指向不可变的原始创建来源。 */
  packageSource:{loadId:string;itemInstanceId:string;snapshotDigest:string}|null
 }
 const bad=()=>new WorkError('teloa/invalid-input','团队自动化定义不完整。')

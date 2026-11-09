@@ -1,4 +1,6 @@
 import {WorkError,type TeamConfigurationPlan} from '@teloa/contract'
+import {readPlanIndustrySelection} from './plan-industry-selection.ts'
+import {isDeepStrictEqual as same} from 'node:util'
 import {readStoredPlan} from './plans.ts'
 import {readIndustryPlanRecord} from './industry-plans.ts'
 
@@ -28,7 +30,9 @@ export function readTeamConfigurationPlansProjection(value:unknown,owner:string,
    if(l.id!==source.loadId||l.ownerId!==owner||l.scope!==scope||l.contentId!==source.contentId||l.contentHash!==source.contentHash||i.id!==source.itemInstanceId||i.loadId!==source.loadId||i.localId!==source.itemLocalId||i.version!==source.planVersion||i.kind!=='plan')throw new WorkError('teloa/storage-corrupt','团队自动化原包身份不一致。')
    packageSource={loadId:source.loadId,itemInstanceId:source.itemInstanceId,snapshotDigest:s.snapshot_digest}
   }
-  if(plan.configurationRestoration)return plan.configurationRestoration.configuration?[plan.configurationRestoration.configuration]:[]
+  const selection=readPlanIndustrySelection(p)
+  if(selection){if(!packageSource||selection.snapshotDigest!==packageSource.snapshotDigest)throw new WorkError('teloa/storage-corrupt','计划采用与原来源摘要不一致。');packageSource=selection}
+  if(plan.configurationRestoration){const target=plan.configurationRestoration.configuration;if(target&&!same(target.packageSource,packageSource))throw new WorkError('teloa/storage-corrupt','恢复配置与计划当前采用不一致。');return target?[target]:[]}
   const w=plan.workDefinition
   return [{planId:plan.id,fields:{title:plan.title,goal:plan.goal,scope:plan.scope,dataScope:plan.dataScope,delivery:plan.delivery,roleId:plan.roleId,trigger:plan.trigger,notificationPolicy:plan.notificationPolicy??null,groupId:plan.groupId??null,completion},source:plan.source,work:w?{triggers:w.triggers,budget:w.budget,overlap:w.overlap,missed:w.missed,safeRecovery:w.safeRecovery}:null,packageSource}]
  })

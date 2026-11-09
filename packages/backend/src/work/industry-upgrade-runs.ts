@@ -1,3 +1,4 @@
+import {planSelectedLoad} from './plan-industry-selection.ts'
 import type {PoolClient} from 'pg'
 import {WorkError,type IndustryUpdateChoices,type IndustrySkillUpgradePreview} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadUnloadBlocker} from './industry-loads.ts'
@@ -14,13 +15,13 @@ export async function lockIndustryUpgradeEmployees(db:PoolClient,owner:string,lo
  if(!has(tables,'teloa_roles'))return []
  const matches:string[]=[]
  if(has(tables,'teloa_industry_role_instances'))matches.push(`exists(select 1 from teloa_industry_load_items i join teloa_industry_role_instances r on r.owner_id=$1 and r.item_instance_id=coalesce(i.carried_from,i.instance_id) where i.load_id in (select id from predecessors) and i.kind='role' and r.role_id=p.id)`)
- if(has(tables,'teloa_plans','teloa_industry_plan_sources'))matches.push(`exists(select 1 from teloa_plans n join teloa_industry_plan_sources s on s.plan_id=n.id and s.owner_id=n.owner_id where n.owner_id=$1 and n.role_id=p.id and s.source_snapshot->>'loadId' in (select id::text from predecessors))`)
+ if(has(tables,'teloa_plans','teloa_industry_plan_sources'))matches.push(`exists(select 1 from teloa_plans n join teloa_industry_plan_sources s on s.plan_id=n.id and s.owner_id=n.owner_id where n.owner_id=$1 and n.role_id=p.id and ${planSelectedLoad('n')} in (select id::text from predecessors))`)
  if(has(tables,'teloa_task_runs','teloa_task_run_skill_refs','teloa_skill_install_usages'))matches.push(`exists(select 1 from teloa_task_runs r join teloa_task_run_skill_refs f on f.run_id=r.id and f.owner_id=r.owner_id join teloa_skill_install_usages u on u.owner_id=f.owner_id and u.installation_id=f.installation_id where r.owner_id=$1 and r.role_id=p.id and u.load_id=$2 and r.state in ${states})`)
  if(!matches.length)return []
  // 连续升级时，新包可能已不再沿用某位员工；那位员工的旧任务仍须参与下一次兼容性核对。
  const rows=(await db.query(`with recursive predecessors as (
-  select id,supersedes from teloa_industry_loads where owner_id=$1 and id=$2
-  union select l.id,l.supersedes from teloa_industry_loads l join predecessors p on l.id=p.supersedes where l.owner_id=$1
+  select id,supersedes,restores from teloa_industry_loads where owner_id=$1 and id=$2
+  union select l.id,l.supersedes,l.restores from teloa_industry_loads l join predecessors p on l.id in (p.supersedes,p.restores) where l.owner_id=$1
  ) select p.id from teloa_roles p where p.owner_id=$1 and (${matches.join(' or ')}) order by p.id for update of p`,[owner,load.id])).rows
  if(rows.some(row=>!uuid(row.id)))throw corrupt()
  return rows.map(row=>row.id)

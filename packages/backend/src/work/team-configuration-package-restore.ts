@@ -1,6 +1,8 @@
+import {TeamAutomationConfigurationRestore,type PreparedTeamAutomationRestoration} from './team-configuration-automation-restore.ts'
+import {industryUpgradePlanBlockers} from './industry-upgrade-plans.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
-import {WorkError,readTeamConfigurationComparison,readTeamConfigurationComposition,readTeamPackageRestoration,materializeTeamPackageRestoration,restorableInstanceKinds,teamPackageRestorationNeedsResourceWrites,teamPackageKnowledgeResetLoads,type TeamConfigurationComparison,type TeamConfigurationPackage,type TeamPackageRestoration,type TeamConfigurationRevision} from '@teloa/contract'
+import {WorkError,automationRestorationDifferences,readTeamConfigurationComparison,readTeamConfigurationComposition,readTeamPackageRestoration,materializeTeamPackageRestoration,restorableInstanceKinds,teamPackageRestorationNeedsResourceWrites,teamPackageKnowledgeResetLoads,type TeamConfigurationComparison,type TeamConfigurationPackage,type TeamPackageRestoration,type TeamConfigurationRevision} from '@teloa/contract'
 import type {MarketContentStore} from '../market/content-store.ts'
 import type {IndustryLoadService,IndustryLoadRecord} from './industry-loads.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
@@ -23,11 +25,12 @@ const holders=[{kind:'role',table:'teloa_industry_role_instances'},{kind:'knowle
 // UUID v5 的 URL 命名空间；现有资源接口可直接接收，重复准备仍得到同一身份。
 const derivedId=(seed:unknown)=>{const bytes=createHash('sha1').update(Buffer.from('6ba7b8119dad11d180b400c04fd430c8','hex')).update('https://teloa.ai/team-restoration/'+JSON.stringify(seed)).digest();bytes[6]=(bytes[6]!&15)|80;bytes[8]=(bytes[8]!&63)|128;const h=bytes.subarray(0,16).toString('hex');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}
 const mappingHash=(items:readonly {localId:string;instanceId:string}[])=>createHash('sha256').update(JSON.stringify(items.map(i=>[i.localId,i.instanceId]).sort(([a],[b])=>a!<b!?-1:a!>b!?1:0))).digest('hex')
-export type PreparedTeamPackageRestoration={plan:TeamPackageRestoration;target:ReturnType<typeof materializeTeamPackageRestoration>;sources:IndustryLoadRecord[];base:TeamConfigurationRevision;applicable:boolean;applications?:PreparedPackageApplications;skills?:PreparedPackageSkills;knowledge?:PreparedPackageKnowledge}
+export type PreparedTeamPackageRestoration={plan:TeamPackageRestoration;target:ReturnType<typeof materializeTeamPackageRestoration>;sources:IndustryLoadRecord[];base:TeamConfigurationRevision;applicable:boolean;automations?:PreparedTeamAutomationRestoration;applications?:PreparedPackageApplications;skills?:PreparedPackageSkills;knowledge?:PreparedPackageKnowledge}
 
 /** 历史布局准备：新采用身份与原运行实例分离。资源写口接入前不单独提交布局。 */
 export class TeamPackageRestorationPlanner{
  private readonly proofs=new WeakMap<PreparedTeamPackageRestoration,{db:PoolClient;tx:string;digest:string;comparison:TeamConfigurationComparison}>()
+ readonly automations=new TeamAutomationConfigurationRestore()
  readonly loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>;readonly market:Pick<MarketContentStore,'getInTransaction'>;readonly skills:SkillAdoptionService|undefined;readonly knowledge:KnowledgeAdoptionService|undefined
  constructor(loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>,market:Pick<MarketContentStore,'getInTransaction'>,skills?:SkillAdoptionService,knowledge?:KnowledgeAdoptionService){this.loads=loads;this.market=market;this.skills=skills;this.knowledge=knowledge}
  async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,input:TeamConfigurationComparison,options:{lock?:boolean;outer?:TeamConfigurationChangeSet}={}):Promise<PreparedTeamPackageRestoration|undefined>{
@@ -36,7 +39,7 @@ export class TeamPackageRestorationPlanner{
   const resetKnowledge=new Set(teamPackageKnowledgeResetLoads(current,target.snapshot))
   if(!comparison.differences.some(d=>d.layer==='package-layout')&&!resetKnowledge.size)return
   if(!comparison.matchesCurrentRevision)throw stale()
-  if(options.lock){if(!options.outer)throw new WorkError('teloa/forbidden','包布局恢复必须加入团队配置事务。');await assertTeamConfigurationChangeScopes(db,actor.ownerId,[comparison.scope],options.outer);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+actor.ownerId])}
+  if(options.lock){if(!options.outer)throw new WorkError('teloa/forbidden','包布局恢复必须加入团队配置事务。');await assertTeamConfigurationChangeScopes(db,actor.ownerId,[comparison.scope],options.outer);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+actor.ownerId]);const employees=[...new Set([current,target.snapshot].flatMap(s=>'employees'in s?s.employees.map(e=>e.roleId):[]))].sort();if(employees.length)await db.query('select id from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,employees])}
   const ids=[...new Set([...current.packages,...target.snapshot.packages].map(p=>p.loadId))].sort()
   if(options.lock)await db.query('select id from teloa_industry_loads where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,ids])
   if(!same(await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,comparison.scope),current))throw stale()
@@ -66,7 +69,10 @@ export class TeamPackageRestorationPlanner{
   if(!baseRow)throw stale()
   const base=await new TeamConfigurationRevisionService(this.loads.pool).getInTransaction(db,actor,{scope:comparison.scope,version:baseRow.version})
   if(!same(base.snapshot,current))throw stale()
-  const prepared={plan,target:materializeTeamPackageRestoration(current,target.snapshot,plan),sources:sources.map(p=>records.get(p.loadId)!),base,applicable:!teamPackageRestorationNeedsResourceWrites(current,target.snapshot,plan),...applications?{applications}:{},...skills?{skills}:{},...knowledge?{knowledge}:{}}
+  const planTables=await presentTables(db,['teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_plan_task_links'])
+  for(const id of plan.removedLoadIds)if((await industryUpgradePlanBlockers(db,actor.ownerId,id,planTables)).length)throw new WorkError('teloa/conflict','原计划仍有未固定执行配置或结果未知的工作，请先处理原执行。')
+  const automations=automationRestorationDifferences(comparison,plan).length?await this.automations.prepareInTransaction(db,actor,comparison,!!options.lock,options.outer,plan):undefined
+  const prepared={...automations?{automations}:{},plan,target:materializeTeamPackageRestoration(current,target.snapshot,plan),sources:sources.map(p=>records.get(p.loadId)!),base,applicable:!teamPackageRestorationNeedsResourceWrites(current,target.snapshot,plan)&&!automations?.blockers.length,...applications?{applications}:{},...skills?{skills}:{},...knowledge?{knowledge}:{}}
   if(options.lock)this.proofs.set(prepared,{db,tx:(await db.query('select txid_current()::text id')).rows[0].id,digest:teamConfigurationHash(prepared),comparison})
   return prepared
  }
@@ -98,5 +104,6 @@ export class TeamPackageRestorationPlanner{
   }
   if(prepared.skills)await applyPackageSkills(db,owner,plan,prepared.skills)
   if(prepared.knowledge)await applyPackageKnowledge(db,owner,plan,prepared.knowledge,now)
+  if(prepared.automations)await this.automations.applyInTransaction(db,owner,prepared.automations,requestId,now)
  }
 }

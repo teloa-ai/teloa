@@ -1,3 +1,4 @@
+import {planSelectedLoad,readPlanIndustrySelection} from './plan-industry-selection.ts'
 import type {PoolClient} from 'pg'
 import {isDeepStrictEqual} from 'node:util'
 import {WorkError,isRecord,taskDefinition} from '@teloa/contract'
@@ -22,7 +23,7 @@ export async function industryUpgradePlanBlockers(db:PoolClient,owner:string,loa
   join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id
   left join teloa_tasks t on t.owner_id=o.owner_id and t.request_id=o.task_request_id
   ${withRuns?'left join teloa_plan_task_links l on l.claim_id=o.id left join teloa_task_runs r on r.owner_id=o.owner_id and r.request_id=o.id':''}
-  where o.owner_id=$1 and s.source_snapshot->>'loadId'=$2 and (
+  where o.owner_id=$1 and ${planSelectedLoad()}=$2 and (
    (t.id is not null and t.state not in ('completed','cancelled')) or
    (t.id is null and p.state='active' and o.plan_version=p.version and o.config_version=p.config_version)
   ) order by o.id limit 1001`,[owner,loadId])).rows
@@ -48,10 +49,11 @@ export async function retireIndustryUpgradePlanTriggers(db:PoolClient,owner:stri
  if(!has(tables,'teloa_plans','teloa_industry_plan_sources'))return
  const rows=(await db.query(`select p.*,s.plan_id source_plan_id,s.request_id source_request_id,s.request_spec source_request_spec,s.source_snapshot,s.snapshot_digest,s.created_at source_created_at
   from teloa_plans p join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id
-  where p.owner_id=$1 and s.source_snapshot->>'loadId'=$2 and p.state<>'archived' order by p.id for update of p`,[owner,input.loadId])).rows
+  where p.owner_id=$1 and ${planSelectedLoad()}=$2 and p.state<>'archived' order by p.id for update of p`,[owner,input.loadId])).rows
  for(const row of rows){
   const plan=readStoredPlan(row),source=readIndustryPlanRecord({...row,plan_id:row.source_plan_id,request_id:row.source_request_id,request_spec:row.source_request_spec,created_at:row.source_created_at,plan_request_id:row.request_id,plan_request_spec:row.request_spec,plan_source:row.source,plan_current_definition:row.definition,plan_notification_policy:row.notification_policy,plan_config_version:row.config_version})
-  if(source.loadId!==input.loadId||source.planId!==plan.id||source.ownerId!==owner||source.createdRole.roleId!==plan.roleId||plan.triggerRetirement)throw corrupt()
+  const selected=readPlanIndustrySelection(row);if((selected?.loadId??source.loadId)!==input.loadId||selected&&selected.snapshotDigest!==row.snapshot_digest||source.planId!==plan.id||source.ownerId!==owner||source.createdRole.roleId!==plan.roleId)throw corrupt()
+  if(plan.triggerRetirement)continue
   const value=storedPlanTriggerRetirement(owner,plan.id,{reason:'package-upgrade',...input,planVersion:plan.version,configVersion:plan.configVersion})
   await db.query('update teloa_plans set trigger_retirement=$3 where id=$1 and owner_id=$2',[plan.id,owner,JSON.stringify(value)])
  }

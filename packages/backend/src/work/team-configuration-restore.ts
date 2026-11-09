@@ -72,7 +72,7 @@ export class TeamConfigurationRestoreService{
   const adoptionRoleIds=lock&&adoptionLoadIds.length?(await db.query(`select distinct r.role_id from teloa_industry_role_instances r join teloa_industry_load_items i on coalesce(i.carried_from,i.instance_id)=r.item_instance_id join teloa_industry_loads l on l.id=i.load_id and l.owner_id=r.owner_id where r.owner_id=$1 and l.id=any($2::uuid[]) and l.status='active' and i.kind='role' and r.role_id is not null`,[actor.ownerId,adoptionLoadIds])).rows.map(r=>String(r.role_id)):[]
   const lockedIds=[...new Set([...ids,...adoptionRoleIds,...applicationRoles.map(r=>r.roleId),...knowledgeChanges.map(d=>d.key.split(':')[2]!)])].sort()
   if(lock&&lockedIds.length)await db.query('select id from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,lockedIds])
-  const automations=comparison.differences.some(d=>d.layer==='automation-definitions')?await this.automations.prepareInTransaction(db,actor,comparison,lock,outer):undefined
+  const automations=packages?.automations??(comparison.differences.some(d=>d.layer==='automation-definitions')?await this.automations.prepareInTransaction(db,actor,comparison,lock,outer):undefined)
   if(automations)blockers.push(...automations.blockers)
   const applications=applicationKeys.length?await this.applications!.prepareInTransaction(db,actor,comparison,lock,outer):undefined
   if(applications)blockers.push(...applications.blockers)
@@ -144,8 +144,9 @@ export class TeamConfigurationRestoreService{
    if(!preview.comparison.differences.length)throw new WorkError('teloa/conflict','当前配置内容已相同，无需再次恢复。')
    const leases:WorkAccessLease[]=[seal],pausedRoleIds:string[]=[]
    for(const edit of edits){leases.push(await workAccess.authorize({kind:'capability',capability:'people',ownerId:actor.ownerId,sessionId:null,objectId:edit.role.id,operation:'edit'}));seal.assertCurrent()}
+   if(automations)for(const plan of automations.preview.plans)leases.push(await workAccess.authorize({kind:'capability',capability:'automation',ownerId:actor.ownerId,sessionId:null,objectId:plan.planId,operation:'edit'}))
    if(packages){for(const lease of leases)lease.assertCurrent();await this.packages!.applyInTransaction(db,actor,packages,request.requestId,outer,this.identity.now())}
-   if(automations){for(const plan of automations.preview.plans)leases.push(await workAccess.authorize({kind:'capability',capability:'automation',ownerId:actor.ownerId,sessionId:null,objectId:plan.planId,operation:'edit'}));for(const lease of leases)lease.assertCurrent();await this.automations.applyInTransaction(db,actor.ownerId,automations,request.requestId,this.identity.now())}
+   if(automations&&!packages?.automations){for(const lease of leases)lease.assertCurrent();await this.automations.applyInTransaction(db,actor.ownerId,automations,request.requestId,this.identity.now())}
    const applicationPauses=applications?.preview.employees.filter(e=>e.pause)??[]
    for(const role of applicationPauses){leases.push(await workAccess.authorize({kind:'capability',capability:'people',ownerId:actor.ownerId,sessionId:null,objectId:role.roleId,operation:'edit'}));for(const lease of leases)lease.assertCurrent();await this.lifecycle.changeInTransaction(db,actor.ownerId,{roleId:role.roleId,expectedVersion:role.version,action:'pause',reason:'恢复应用连接配置'});pausedRoleIds.push(role.roleId)}
    if(applications){for(const lease of leases)lease.assertCurrent();await this.applications!.applyInTransaction(db,actor.ownerId,applications)}

@@ -8,3 +8,9 @@ test('预览严格核父子来源，目录拒重复和错load',async()=>{assert.
 test('明确未提交拒绝释放，存储错误与并发核对保留',async()=>{const clear=createIndustryPlanApi(async()=>{throw Object.assign(Error(),{rejected:true,code:'teloa/version-conflict'})},undefined,read);await assert.rejects(clear.create(q));assert.equal(clear.pending(),undefined);let release!:()=>void;const wait=new Promise<void>(r=>release=r),keep=createIndustryPlanApi(async()=>{await wait;throw Error('断线')},undefined,read),first=keep.create(q);await assert.rejects(keep.recover(),/正在核对/);release();await assert.rejects(first);assert.deepEqual(keep.pending(),q)})
 
 test('本地journal写入失败释放busy并保留原请求供恢复',async()=>{let writes=0;const api=createIndustryPlanApi(async()=>({plan,source:src}),{read:()=>null,write:()=>{if(!writes++)throw Error('本地写入失败')},clear:()=>{}},read);await assert.rejects(api.create(q),/本地写入失败/);assert.deepEqual(api.pending(),q);assert.equal((await api.recover()).plan.id,plan.id)})
+
+test('恢复后的目录按当前采用定位，固定来源不改写且其他采用响应被拒绝',async()=>{
+ const selection={loadId:crypto.randomUUID(),itemInstanceId:crypto.randomUUID()},api=createIndustryPlanApi(async()=>({items:[{...src,selection}]}),undefined,read)
+ assert.deepEqual(await api.list(selection.loadId),[{...src,selection}]);await assert.rejects(api.list(q.loadId),/身份不一致/)
+ for(const invalid of [{...selection,grant:true},{...selection,itemInstanceId:'bad'},null])await assert.rejects(createIndustryPlanApi(async()=>({items:[{...src,selection:invalid}]}),undefined,read).list(selection.loadId))
+})

@@ -1,4 +1,4 @@
-import {WorkError,isRecord,readScheduleTrigger,taskInput} from '@teloa/contract'
+import {WorkError,isRecord,readScheduleTrigger,taskInput,readIndustryPlanSelection,type IndustryPlanSelection} from '@teloa/contract'
 import type {IndustryPlanSnapshot,IndustryPlanRecord} from '@teloa/backend'
 import {readIndustryWorkSnapshot} from './industry-tasks.ts'
 import {readPlanResponse} from './plans.ts'
@@ -29,13 +29,17 @@ function record(v:unknown,owner:string,requirePolicy=false):IndustryPlanRecord{
  if(!uuid(row.planId)||row.ownerId!==owner||!uuid(row.requestId)||!text(row.goal,8000)||!text(row.delivery,8000)||(hasPolicy?!notificationPolicy(row.notificationPolicy):requirePolicy)||!stamp(row.createdAt))throw invalid()
  const role=exact(row.createdRole,['roleId','roleVersion']);if(!uuid(role.roleId)||!integer(role.roleVersion))throw invalid();schedule(row.selectedTrigger);return row
 }
+function listedRecord(value:unknown,owner:string):IndustryPlanRecord&{selection?:IndustryPlanSelection}{
+ if(!isRecord(value))throw invalid();const {selection,...fixed}=value
+ try{return {...record(fixed,owner),...selection===undefined?{}:{selection:readIndustryPlanSelection(selection)}}}catch{throw invalid()}
+}
 export function createIndustryPlansHandler(owner:string,get:()=>Promise<Ports>){
  return async(method:string,payload:unknown):Promise<unknown>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   if(method==='industry-plans/list'){
    const input=taskInput(payload,['loadId']);if(input.loadId!==undefined&&!uuid(input.loadId))throw new WorkError('teloa/invalid-input','加载身份不正确。')
-   const response=exact(await(await get()).list(owner,payload),['items']);if(!Array.isArray(response.items))throw invalid();const items=response.items.map(item=>record(item,owner)),ids=new Set<string>(),requests=new Set<string>()
-   for(const item of items){if(input.loadId!==undefined&&item.loadId.toLowerCase()!==(input.loadId as string).toLowerCase()||ids.has(item.planId.toLowerCase())||requests.has(item.requestId.toLowerCase()))throw invalid();ids.add(item.planId.toLowerCase());requests.add(item.requestId.toLowerCase())}return {items}
+   const response=exact(await(await get()).list(owner,payload),['items']);if(!Array.isArray(response.items))throw invalid();const items=response.items.map(item=>listedRecord(item,owner)),ids=new Set<string>(),requests=new Set<string>()
+   for(const item of items){if(input.loadId!==undefined&&(item.selection?.loadId??item.loadId).toLowerCase()!==(input.loadId as string).toLowerCase()||ids.has(item.planId.toLowerCase())||requests.has(item.requestId.toLowerCase()))throw invalid();ids.add(item.planId.toLowerCase());requests.add(item.requestId.toLowerCase())}return {items}
   }
   if(method==='industry-plans/source'){
    const input=taskInput(payload,['planId']);if(!uuid(input.planId))throw new WorkError('teloa/invalid-input','需要真实计划身份。')

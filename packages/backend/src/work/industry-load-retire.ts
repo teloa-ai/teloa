@@ -1,3 +1,4 @@
+import {planSelectedLoad} from './plan-industry-selection.ts'
 import type {PoolClient} from 'pg'
 import {WorkError} from '@teloa/contract'
 import {detachIndustryInstanceByItem,detachIndustryInstances,industryDetachedState} from './industry-instance-kit.ts'
@@ -52,7 +53,7 @@ export async function carriedInstanceHolders(db:PoolClient,loadId:string):Promis
  */
 export async function pauseLoadPlans(db:PoolClient,ownerId:string,loadId:string,present:Set<string>,options:{note:string;dependency:string;plans:IndustryLoadPlanPort|undefined;identity:{id:()=>string}}):Promise<void>{
  if(!['teloa_plans','teloa_industry_plan_sources'].every(name=>present.has(name)))return
- const rows=(await db.query(`select p.id,p.version from teloa_plans p join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id where p.owner_id=$1 and s.source_snapshot->>'loadId'=$2 and p.state='active' order by p.id`,[ownerId,loadId])).rows
+ const rows=(await db.query(`select p.id,p.version from teloa_plans p join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id where p.owner_id=$1 and ${planSelectedLoad()}=$2 and p.state='active' order by p.id`,[ownerId,loadId])).rows
  if(!rows.length)return
  if(!options.plans)throw new WorkError('teloa/dependency-unavailable',options.dependency)
  for(const row of rows){

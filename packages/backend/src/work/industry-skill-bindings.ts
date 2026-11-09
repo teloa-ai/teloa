@@ -1,3 +1,4 @@
+import {readPlanIndustrySelection,PlanIndustrySelectionVerifier,planIndustrySource} from './plan-industry-selection.ts'
 import type {PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,isBusinessScopeKey,industryResourceModelDependencies,assertIndustryModelsReady,type IndustryModelProbe} from '@teloa/contract'
@@ -123,10 +124,11 @@ function relation(value:unknown):Relation{
 export async function resolveIndustryRunSkillBindings(db:PoolClient,ownerId:string,taskId:string,roleId:string,models?:IndustryModelProbe):Promise<IndustryRunSkillBindings|undefined>{
  if(typeof ownerId!=='string'||!ownerId||!uuid(taskId)||!uuid(roleId))throw corrupt()
  const direct=(await db.query('select source_snapshot from teloa_industry_task_sources where owner_id=$1 and task_id=$2 for share',[ownerId,taskId])).rows[0]
- const planned=(await db.query(`select s.source_snapshot from teloa_tasks t join teloa_plan_occurrences o on o.owner_id=t.owner_id and o.task_request_id=t.request_id join teloa_industry_plan_sources s on s.owner_id=o.owner_id and s.plan_id=o.plan_id where t.owner_id=$1 and t.id=$2 for share of s`,[ownerId,taskId])).rows[0]
+ const planned=(await db.query(`select s.source_snapshot,to_jsonb(s) source,to_jsonb(p) plan from teloa_tasks t join teloa_plan_occurrences o on o.owner_id=t.owner_id and o.task_request_id=t.request_id join teloa_industry_plan_sources s on s.owner_id=o.owner_id and s.plan_id=o.plan_id join teloa_plans p on p.owner_id=o.owner_id and p.id=o.plan_id where t.owner_id=$1 and t.id=$2 for share of s`,[ownerId,taskId])).rows[0]
  if(direct&&planned)throw corrupt()
  if(!direct&&!planned)return undefined
  const fixed=direct?origin(direct.source_snapshot,'task'):origin(planned.source_snapshot,'plan')
+ if(planned){const selection=readPlanIndustrySelection(planned.plan);if(selection){const source=planIndustrySource(planned.plan,{...planned.source,created_at:new Date(planned.source.created_at)});await new PlanIndustrySelectionVerifier(db,ownerId).verify(source,planned.source.snapshot_digest,selection,true);fixed.loadId=selection.loadId;fixed.workItemInstanceId=selection.itemInstanceId}}
  const loadRow=(await db.query('select relations,status,source_snapshot from teloa_industry_loads where owner_id=$1 and id=$2 for share',[ownerId,fixed.loadId])).rows[0]
  if(!loadRow||!Array.isArray(loadRow.relations))throw corrupt()
  // 已卸载或已被升级替代的加载不再提供可执行血缘：固定来源仍在，但本轮不能再据它准备执行。

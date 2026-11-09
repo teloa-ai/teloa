@@ -17,6 +17,7 @@ import {authorizePlanGroupReport} from './plan-group-report.ts'
 import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
 import {initializePlanConfigurationRestorations,readStoredPlanConfigurationRestoration,storedPlanConfigurationRestoration} from './plan-configuration-restoration.ts'
 import {initializePlanRecoveryBoundaries,recordPlanRecovery} from './plan-recovery-boundary.ts'
+import {readPlanIndustrySelection,PlanIndustrySelectionVerifier,planIndustrySource} from './plan-industry-selection.ts'
 import {initializePlanTriggerRetirements,readStoredPlanTriggerRetirement,storedPlanTriggerRetirement,assertPlanAcceptsNewTriggers} from './plan-trigger-retirement.ts'
 
 export const planNotificationPolicies=['always','attention','failure','silent'] as const
@@ -86,6 +87,7 @@ function createInput(input:unknown):{requestId:string;fields:PlanFields;expected
 }
 export function readStoredPlan(row:Record<string,unknown>):PersistentPlan{
  try{
+  readPlanIndustrySelection(row)
   const triggerRetirement=readStoredPlanTriggerRetirement(row),configurationRestoration=readStoredPlanConfigurationRestoration(row)
   if(row.owner_grant!=null)return readStoredOwnerPlan(row)
   if(row.role_id===null||row.role_version===null)throw corrupt()
@@ -144,6 +146,7 @@ export async function initializePlans(pool:Pool):Promise<void>{
  alter table teloa_plan_changes add column if not exists result_hash text;
  alter table teloa_plans add column if not exists notification_policy text;
  alter table teloa_plans add column if not exists work_definition jsonb;
+ alter table teloa_plans add column if not exists industry_selection jsonb check(industry_selection is null or jsonb_typeof(industry_selection)='object');
  alter table teloa_plans add column if not exists owner_grant jsonb;
  alter table teloa_plans add column if not exists owner_create_result jsonb;
  alter table teloa_plans alter column role_id drop not null;
@@ -191,8 +194,10 @@ export class PlanService{
   const names=['teloa_industry_plan_sources','teloa_industry_loads']
   const present=(await client.query('select name from unnest($1::text[]) as name where to_regclass(name) is not null',[names])).rows.length
   if(present!==names.length)return
-  const row=(await client.query(`select l.status from teloa_industry_plan_sources s join teloa_industry_loads l on l.id::text=s.source_snapshot->>'loadId' and l.owner_id=s.owner_id where s.plan_id=$1 and s.owner_id=$2`,[planId,ownerId])).rows[0]
-  if(row&&row.status!=='active')throw new WorkError('teloa/conflict','行业模板已卸载或已被升级替代，不能重新启用该持续计划。')
+  const row=(await client.query('select to_jsonb(p) plan,to_jsonb(s) source from teloa_plans p join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id where p.id=$1 and p.owner_id=$2',[planId,ownerId])).rows[0]
+  if(!row)return
+  const source=planIndustrySource(row.plan,{...row.source,created_at:new Date(row.source.created_at)}),selected=readPlanIndustrySelection(row.plan)??{loadId:source.loadId,itemInstanceId:source.itemInstanceId,snapshotDigest:row.source.snapshot_digest}
+  await new PlanIndustrySelectionVerifier(client,ownerId).verify(source,row.source.snapshot_digest,selected,true)
  }
  async list(ownerId:string,input:unknown):Promise<PersistentPlan[]>{owner(ownerId);object(input,[]);return (await this.pool.query('select * from teloa_plans where owner_id=$1 order by created_at,id',[ownerId])).rows.map(readStoredPlan)}
  /** 宿主调度目录逐行报告坏记录，不改变客户端 list 的完整读取约束。 */

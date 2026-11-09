@@ -1,3 +1,4 @@
+import {planSelectedLoad} from './plan-industry-selection.ts'
 import {initializeIndustryLoadRestorations,readIndustryLoadRestorationInTransaction} from './industry-load-restorations.ts'
 import type {IndustryLoadRestoration} from '@teloa/contract'
 import {previewEmployeeKnowledgeImportResetInTransaction,confirmEmployeeKnowledgeImportResetInTransaction,stageEmployeeKnowledgeImportBaselinesInTransaction,cancelEmployeeKnowledgeImportBaselinesInTransaction,retireEmployeeKnowledgeImportDocumentsInTransaction} from '../capabilities/employee-knowledge.ts'
@@ -554,7 +555,7 @@ export class IndustryLoadService{
     join teloa_plans p on p.id=o.plan_id and p.owner_id=o.owner_id
     join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id
     left join teloa_tasks t on t.owner_id=o.owner_id and t.request_id=o.task_request_id
-    where o.owner_id=$1 and s.source_snapshot->>'loadId'=$2 and (
+    where o.owner_id=$1 and ${planSelectedLoad()}=$2 and (
      (t.id is not null and t.state not in ('completed','cancelled')) or
      (t.id is null and p.state='active' and o.plan_version=p.version and o.config_version=p.config_version)
     ) order by o.id limit ${blockerLimit}`,[ownerId,loadId])).rows
