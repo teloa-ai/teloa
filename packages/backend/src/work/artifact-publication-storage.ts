@@ -1,0 +1,57 @@
+import {createHash} from 'node:crypto'
+import {isDeepStrictEqual} from 'node:util'
+import type {Pool,PoolClient} from 'pg'
+import {artifactContent,artifactInput,savedArtifactSource,readArtifactPublication,readArtifactPublicationInput,WorkError,type ArtifactPublication,type SavedArtifactVersion} from '@teloa/contract'
+
+type Db=Pick<PoolClient,'query'>
+const corrupt=()=>new WorkError('teloa/storage-corrupt','成果发布记录或固定内容不一致，已停止使用。')
+const canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,canonical(item)])):value
+export const artifactPublicationHash=(value:SavedArtifactVersion)=>createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
+export function artifactPublishedVersion(original:SavedArtifactVersion,publication:ArtifactPublication):SavedArtifactVersion{
+ const {feedbackId:_,...content}=original.content
+ return {artifactId:publication.artifactId,ownerId:publication.ownerId,number:1,source:{kind:'publication',id:publication.artifactId,scope:publication.target.scope,version:publication.contentHash,title:original.content.title},content,createdAt:publication.publishedAt}
+}
+function originalVersion(value:unknown):SavedArtifactVersion{
+ const r=artifactInput(value,['artifactId','ownerId','number','source','content','createdAt'])
+ if(typeof r.artifactId!=='string'||typeof r.ownerId!=='string'||!Number.isSafeInteger(r.number)||(r.number as number)<1||typeof r.createdAt!=='string'||!Number.isFinite(Date.parse(r.createdAt)))throw corrupt()
+ return {artifactId:r.artifactId,ownerId:r.ownerId,number:r.number as number,source:savedArtifactSource(r.source),content:artifactContent(r.content),createdAt:r.createdAt}
+}
+export function readArtifactPublicationRow(row:Record<string,unknown>):{publication:ArtifactPublication;original:SavedArtifactVersion;version:SavedArtifactVersion;provenance:unknown}{
+ try{
+  if(!(row.published_at instanceof Date))throw corrupt()
+  const request=readArtifactPublicationInput(row.request_spec),publication=readArtifactPublication({...request,artifactId:row.artifact_id,ownerId:row.owner_id,publishedAt:row.published_at.toISOString()}),original=originalVersion(row.original_snapshot)
+  if(publication.requestId!==row.request_id||publication.source.artifactId!==row.source_artifact_id||publication.source.version!==row.source_version||original.artifactId!==publication.source.artifactId||original.number!==publication.source.version||original.ownerId!==publication.ownerId||artifactPublicationHash(original)!==publication.contentHash)throw corrupt()
+  return {publication,original,version:artifactPublishedVersion(original,publication),provenance:row.original_provenance}
+ }catch{throw corrupt()}
+}
+/** 只校验发布凭据及固定副本，不沿原项目执行访问检查。来源审计仍完整保留。 */
+export async function readArtifactPublicationSource(db:Db,owner:string,artifactId:string,version:number):Promise<ArtifactPublication>{
+ const row=(await db.query(`select p.*,v.source as saved_source,v.content as saved_content,v.created_at as saved_at
+  from teloa_artifact_publications p join teloa_artifact_versions v on v.owner_id=p.owner_id and v.artifact_id=p.artifact_id and v.number=1
+  where p.owner_id=$1 and p.artifact_id=$2`,[owner,artifactId])).rows[0]
+ if(!row||version!==1)throw corrupt()
+ const fixed=readArtifactPublicationRow(row)
+ if(!isDeepStrictEqual(fixed.version.source,row.saved_source)||!isDeepStrictEqual(fixed.version.content,row.saved_content)||!(row.saved_at instanceof Date)||row.saved_at.toISOString()!==fixed.version.createdAt)throw corrupt()
+ return fixed.publication
+}
+export async function initializeArtifactPublications(pool:Pool){await pool.query(`
+ create table if not exists teloa_artifact_publications(
+  owner_id text not null,artifact_id uuid not null,request_id uuid not null,request_spec jsonb not null,
+  source_artifact_id uuid not null,source_version integer not null check(source_version>0),
+  original_snapshot jsonb not null,original_provenance jsonb not null,published_at timestamptz not null,
+  primary key(owner_id,artifact_id),unique(owner_id,request_id),
+  foreign key(owner_id,artifact_id) references teloa_artifacts(owner_id,id),
+  foreign key(owner_id,source_artifact_id,source_version) references teloa_artifact_versions(owner_id,artifact_id,number)
+ );
+ create index if not exists teloa_artifact_publications_original on teloa_artifact_publications(owner_id,source_artifact_id,published_at,artifact_id);
+ create or replace function teloa_reject_artifact_publication_mutation() returns trigger language plpgsql as $$ begin raise exception 'published content and its audit are immutable'; end $$;
+ drop trigger if exists teloa_artifact_publications_immutable on teloa_artifact_publications;
+ create trigger teloa_artifact_publications_immutable before update or delete on teloa_artifact_publications for each row execute function teloa_reject_artifact_publication_mutation();
+ create or replace function teloa_protect_published_artifact_version() returns trigger language plpgsql as $$ begin
+  if TG_OP<>'INSERT' and old.source->>'kind'='publication' then raise exception 'published content is immutable'; end if;
+  if TG_OP='INSERT' and (new.source->>'kind'='publication' and new.number<>1 or exists(select 1 from teloa_artifact_publications p where p.owner_id=new.owner_id and p.artifact_id=new.artifact_id)) then raise exception 'published content cannot be revised'; end if;
+  if TG_OP='DELETE' then return old; end if;return new;
+ end $$;
+ drop trigger if exists teloa_published_artifact_version_immutable on teloa_artifact_versions;
+ create trigger teloa_published_artifact_version_immutable before insert or update or delete on teloa_artifact_versions for each row execute function teloa_protect_published_artifact_version();
+`)}

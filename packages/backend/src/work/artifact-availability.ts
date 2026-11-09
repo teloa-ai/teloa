@@ -1,5 +1,6 @@
 import type {Pool,PoolClient} from 'pg'
-import {artifactInput,readArtifactWithdrawalInput,readArtifactWithdrawal,savedArtifactSource,WorkError,type ArtifactAvailability,type ArtifactWithdrawal} from '@teloa/contract'
+import {artifactInput,readArtifactWithdrawalInput,readArtifactWithdrawal,savedArtifactSource,WorkError,type ArtifactAvailability,type ArtifactWithdrawal,type ArtifactPublishedSource} from '@teloa/contract'
+import {initializeArtifactPublications} from './artifact-publication-storage.ts'
 import {isDeepStrictEqual} from 'node:util'
 import {readArtifactRunSources} from './artifact-run-sources.ts'
 import {artifactSessionInputs,authorizeArtifactProjectSources,readArtifactProvenance,initializeArtifactProvenance,type ArtifactProjectSource,type ArtifactSourceReference} from './artifact-provenance.ts'
@@ -28,13 +29,13 @@ export async function initializeArtifactAvailability(pool:Pool):Promise<void>{
   owner_id text not null,session_id text not null,artifact_id uuid not null,
   created_at timestamptz not null,primary key(owner_id,session_id,artifact_id),
   foreign key(owner_id,artifact_id) references teloa_artifacts(owner_id,id)
- )`);await initializeArtifactProvenance(pool)
+ )`);await initializeArtifactProvenance(pool);await initializeArtifactPublications(pool)
 }
 /** 新消费必须在调用方事务内持有头行共享锁；本人历史原件/回执读取不走此准入。 */
-export async function assertArtifactAvailable(db:Db,owner:string,artifactId:string,version?:number,cache:SourceReadCache={heads:new Map(),provenance:new Map()}):Promise<{reference:ArtifactSourceReference;projects:ArtifactProjectSource[]}>{
+export async function assertArtifactAvailable(db:Db,owner:string,artifactId:string,version?:number,cache:SourceReadCache={heads:new Map(),provenance:new Map()}):Promise<{reference:ArtifactSourceReference;projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[]}>{
  ownerInput(owner)
  if(!uuid(artifactId)||version!==undefined&&(!Number.isSafeInteger(version)||version<1))throw new WorkError('teloa/invalid-input','成果引用身份或版本不正确。')
- const projects:ArtifactProjectSource[]=[],seen=new Set<string>(),active=new Set<string>()
+ const projects:ArtifactProjectSource[]=[],publications:ArtifactPublishedSource[]=[],seen=new Set<string>(),active=new Set<string>()
  const visit=async(id:string,number?:number):Promise<ArtifactSourceReference>=>{
   const headKey=owner+':'+id;let current=cache.heads.get(headKey)
   if(current===undefined){
@@ -53,11 +54,12 @@ export async function assertArtifactAvailable(db:Db,owner:string,artifactId:stri
   }
   active.add(key)
   projects.push(...provenance.projects)
+  if(provenance.publication)publications.push(provenance.publication)
   for(const parent of provenance.parents)await visit(parent.artifactId,parent.version)
   active.delete(key);seen.add(key);return reference
  }
  const reference=await visit(artifactId,version)
- return {reference,projects:[...new Map(projects.map(source=>[JSON.stringify(source),source])).values()]}
+ return {reference,projects:[...new Map(projects.map(source=>[JSON.stringify(source),source])).values()],...(publications.length?{publications:[...new Map(publications.map(source=>[source.artifactId,source])).values()]}:{})}
 }
 export class ArtifactAvailabilityService{
  readonly pool:Pool;readonly now:()=>string

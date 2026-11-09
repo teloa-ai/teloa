@@ -1365,7 +1365,7 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
       if(artifactApi!==artifactSaveOrigin.current.api)throw Object.assign(Error(),{code:'teloa/source-unavailable'})
       mergeArtifacts([saved]);return saved.id
     }
-    if(candidate&&(candidate.source.kind==='session'||candidate.source.kind==='task'&&tasks.tasks.some(task=>task.id===candidate.source.id&&task.storage==='persistent'))){
+    if(candidate&&(candidate.source.kind==='publication'||candidate.source.kind==='session'||candidate.source.kind==='task'&&tasks.tasks.some(task=>task.id===candidate.source.id&&task.storage==='persistent'))){
       if(command.type==='change'&&command.change.type==='feedback')return acceptArtifact(await artifactApi.feedback(candidate,command.change.version,command.change.sectionId,command.change.text))
       if(command.type!=='create'&&command.type!=='change')throw Error(t('frame.p5.artifactSaveUnsupported'))
       return acceptArtifact(await artifactApi.save(candidate,command.type==='create'))
@@ -1454,7 +1454,7 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
     sendConversationMessage(sessionId,t('frame.p5.artifactRevisionPrompt',{revision:'[teloa-revision:'+result.id+']'}))
     closeArtifacts();actions.openMessages('native')
   }
-  const openArtifactSource=async(ref:ArtifactSourceRef)=>{if(ref.kind==='task')actions.openTask(ref.id);else if(ref.kind==='run')actions.openPlans({kind:'run',id:ref.id});else if(ref.kind==='session'){await work.openSession(ref.id);actions.openMessages('native')}else enterBusiness({scope:ref.scope as CollaborationScope,section:ref.kind==='object'?'data':'analysis',id:ref.id,...(ref.kind==='object'?{objectType:ref.objectType}:{})})}
+  const openArtifactSource=async(ref:ArtifactSourceRef)=>{if(ref.kind==='task')actions.openTask(ref.id);else if(ref.kind==='run')actions.openPlans({kind:'run',id:ref.id});else if(ref.kind==='session'){await work.openSession(ref.id);actions.openMessages('native')}else enterBusiness({scope:ref.scope as CollaborationScope,section:ref.kind==='publication'?'overview':ref.kind==='object'?'data':'analysis',...(ref.kind==='publication'?{}:{id:ref.id}),...(ref.kind==='object'?{objectType:ref.objectType}:{})})}
   const [market,setMarket]=useState(emptyMarket),marketRef=useRef(market),preparing=useRef(new Map<string,Promise<void>>())
   const targets=marketTargets(tasks.roles.filter(role=>role.storage==='persistent'),collaboration,scopeLabels),targetsRef=useRef(targets)
   targetsRef.current=targets
@@ -1642,7 +1642,7 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
   }
   const [recoveryArtifacts,setRecoveryArtifacts]=useState<import('./artifact-preview.js').Artifact[]>([])
   const recoveryArtifactKey=artifactRecoveries.map(item=>item.key).join('\0')
-  useEffect(()=>{let active=true;const sources=[...new Map(artifactRecoveries.map(item=>[item.source.kind+':'+item.source.id,item.source])).values()];if(!sources.length){setRecoveryArtifacts([]);return}void Promise.all(sources.map(source=>artifactApi.list(source.id,source.kind))).then(rows=>{if(active)setRecoveryArtifacts(rows.flat())},()=>{if(active)setRecoveryArtifacts([])});return()=>{active=false}},[artifactApi,recoveryArtifactKey])
+  useEffect(()=>{let active=true;const sources=[...new Map(artifactRecoveries.map(item=>[item.source.kind+':'+item.source.id,item.source])).values()];if(!sources.length){setRecoveryArtifacts([]);return}void Promise.all(sources.map(source=>source.kind==='publication'?artifactApi.get(source.id).then(artifact=>[artifact]):artifactApi.list(source.id,source.kind))).then(rows=>{if(active)setRecoveryArtifacts(rows.flat())},()=>{if(active)setRecoveryArtifacts([])});return()=>{active=false}},[artifactApi,recoveryArtifactKey])
   const materialRequest=taskMaterialApi.pending(),materialTask=materialRequest&&tasks.tasks.find(task=>task.id===materialRequest.taskId&&task.storage==='persistent')
   const groupRequest=groupApi.pending(),groupRecoveryKey=groupRequest&&groupRequest.kind!=='create'?groupRequest.request.requestId:undefined,groupRecoveryGeneration=useRef(0),[recoveryGroupDirectory,setRecoveryGroupDirectory]=useState<RecoveryGroupDirectory>()
   useEffect(()=>{const generation=++groupRecoveryGeneration.current;setRecoveryGroupDirectory(undefined);if(!groupRequest||groupRequest.kind==='create')return;void readRecoveryGroupDirectory(groupApi,groupRequest).then(directory=>{const current=groupApi.pending();if(generation!==groupRecoveryGeneration.current||!directory||!current||current.kind==='create'||current.request.requestId!==directory.requestId)return;if(directory.status==='missing')groupApi.discardInaccessibleRecovery(directory.items);else setRecoveryGroupDirectory(directory)},()=>{if(generation===groupRecoveryGeneration.current)setRecoveryGroupDirectory(undefined)})},[groupApi,groupRecoveryKey])

@@ -11,6 +11,22 @@ const journal=()=>{
  return {read:()=>record,write:(value:string)=>{record=value},clear:()=>{record=null}}
 }
 
+test('已发布版本沿发布身份读取并恢复独立撤回，不取原会话或原任务来源',async()=>{
+ const publicationSource={kind:'publication',id,scope:'SOC',version:'a'.repeat(64),title:'发布报告'},published={...rows[0]!,number:1,source:publicationSource},storage=journal(),sent:unknown[]=[]
+ const call=async(method:string,payload:unknown)=>{
+  if(method==='artifacts/versions')return [published]
+  if(method==='artifacts/feedback/list')return []
+  if(method==='artifacts/withdraw'){sent.push(payload);if(sent.length===1)throw Error('回包丢失');return {...payload as object,withdrawnAt:at}}
+  throw Error('发布版不访问旧来源：'+method)
+ }
+ const api=createArtifactApi(call,storage),copy=await api.get(id)
+ assert.deepEqual(copy.source,{kind:'publication',id,scope:'SOC'});assert.equal(copy.versions[0]!.source.version,publicationSource.version)
+ await assert.rejects(api.withdraw(id),/回包丢失/)
+ const restored=createArtifactApi(call,storage)
+ assert.deepEqual(restored.recoveryItems()[0]!.source,copy.source)
+ assert.equal((await restored.recoverWithdrawal(id)).source.kind,'publication');assert.deepEqual(sent[0],sent[1])
+})
+
 test('整对象撤回固定最新已保存版本的来源，不从已完成Task重新取来源',async()=>{
  const storage=journal(),writes:any[]=[]
  const api=createArtifactApi(async(method,payload:any)=>{

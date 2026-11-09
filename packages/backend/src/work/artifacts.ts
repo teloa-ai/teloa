@@ -95,6 +95,7 @@ export class ArtifactService{
  }
  private createInput(owner:string,input:unknown){
   ownerInput(owner);const row=artifactInput(input,['requestId','source','content']),source=savedArtifactSource(row.source),content=artifactContent(row.content)
+  if(source.kind==='publication')throw new WorkError('teloa/forbidden','请通过明确发布生成固定副本，普通保存不能声明发布。')
   if(!uuid(row.requestId))throw new WorkError('teloa/invalid-input','成果创建请求身份不正确。')
   if(content.feedbackId)throw new WorkError('teloa/invalid-input','成果初版不能引用其他版本的反馈。')
   return {requestId:row.requestId as string,source,content,spec:JSON.stringify({source,content})}
@@ -127,6 +128,7 @@ export class ArtifactService{
  }
  async revise(owner:string,input:unknown):Promise<SavedArtifactVersion>{
   ownerInput(owner);const row=artifactInput(input,['artifactId','expectedVersion','source','content']),source=savedArtifactSource(row.source),content=artifactContent(row.content)
+  if(source.kind==='publication')throw new WorkError('teloa/conflict','发布版本不能原地修改，请修改原成果后重新发布。')
   if(!uuid(row.artifactId)||!Number.isSafeInteger(row.expectedVersion)||(row.expectedVersion as number)<1)throw new WorkError('teloa/invalid-input','成果身份或修改版本不正确。')
   const base=row.expectedVersion as number,client=await this.pool.connect()
   try{await client.query('begin');const heads=await client.query('select * from teloa_artifacts where owner_id=$1 and id=$2 for update',[owner,row.artifactId]),head=heads.rows[0]

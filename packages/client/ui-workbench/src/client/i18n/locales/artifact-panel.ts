@@ -1,6 +1,7 @@
 type T=readonly[string,string,string,string,string,string,string,string,string,string]
 const r=<K extends string>(key:K,...x:T)=>[key,...x] as const
 export const ARTIFACT_PANEL_MESSAGE_ROWS=[
+ r('artifact.publication.fixed','这是已发布的固定版本。修改内容请返回原成果，修改后重新发布。','這是已發布的固定版本。修改內容請返回原成果，修改後重新發布。','This published version is fixed. Edit the original result, then publish a new version.','公開済みの固定バージョンです。元の成果を編集し、新しいバージョンを公開してください。','게시된 고정 버전입니다. 원본 결과를 수정한 다음 새 버전을 게시하세요.','Đây là phiên bản đã xuất bản cố định. Hãy sửa kết quả gốc rồi xuất bản phiên bản mới.','Esta versión publicada es fija. Edita el resultado original y publica una nueva versión.','Cette version publiée est figée. Modifiez le résultat original, puis publiez une nouvelle version.','Diese veröffentlichte Version ist fest. Bearbeiten Sie das Original und veröffentlichen Sie eine neue Version.','Esta versão publicada é fixa. Edite o resultado original e publique uma nova versão.'),
  r('artifact.panel.allResults','全部成果','所有成果','All results',...Array(7).fill('All results') as [string,string,string,string,string,string,string]),
  r('artifact.panel.listHelp','选择一份成果查看正文、文件和修订记录。','選擇一份成果查看內文、檔案及修訂記錄。','Choose a result to read it, view files and review revisions.',...Array(7).fill('Choose a result to read it, view files and review revisions.') as [string,string,string,string,string,string,string]),
  r("artifact.method.skill","保存为方法","儲存為方法","Save as a method",...Array(7).fill("Save as a method") as [string,string,string,string,string,string,string]),

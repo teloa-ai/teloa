@@ -2,7 +2,7 @@ import { copyArtifactMessages,artifactMessagesMarkdown,type ArtifactMessage } fr
 import { copyArtifactFiles,artifactFilesMarkdown,fileSetKey,type ArtifactFile } from './artifact-files.ts'
 import type {TeloaTranslate} from './i18n/index.ts'
 export type ArtifactSourceRef=
-  |{kind:'task';id:string}|{kind:'run';id:string}|{kind:'session';id:string}
+  |{kind:'task';id:string}|{kind:'run';id:string}|{kind:'session';id:string}|{kind:'publication';id:string;scope:string}
   |{kind:'analysis';id:string;scope:string}
   |{kind:'object';id:string;scope:string;objectType:string}
 export type ArtifactSource={ref:ArtifactSourceRef;title:string;scope:string;version:string;author:string;evidence:string[];private:boolean}

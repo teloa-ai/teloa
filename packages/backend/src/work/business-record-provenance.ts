@@ -1,10 +1,10 @@
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,type BusinessObjectReference,type SavedArtifactSource} from '@teloa/contract'
+import {WorkError,type BusinessObjectReference,type SavedArtifactSource,type ArtifactPublishedSource} from '@teloa/contract'
 import {captureWorkSourceProvenance,readDerivedSourceProvenance,type ArtifactProvenance,type ArtifactProjectSource} from './artifact-provenance.ts'
 import {assertArtifactAvailable} from './artifact-availability.ts'
 
 export type BusinessRecordSourceActor={ownerId:string;scopeIds:string[];sessionId?:string}
-export type BusinessRecordSourceAdmission={sessionId?:string;reference:BusinessObjectReference|{kind:'business-change';scope:string;id:string};projects:ArtifactProjectSource[]}
+export type BusinessRecordSourceAdmission={sessionId?:string;reference:BusinessObjectReference|{kind:'business-change';scope:string;id:string};projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[]}
 type Authority=(db:PoolClient,owner:string,input:BusinessRecordSourceAdmission)=>Promise<void>
 const authorities=new WeakMap<Pool,Map<string,Authority>>()
 const corrupt=()=>new WorkError('teloa/storage-corrupt','业务记录的固定来源信息不完整，不能继续使用。')
@@ -122,18 +122,22 @@ export class BusinessRecordSourceService{
   return captureWorkSourceProvenance(db,actor.ownerId,source,[sessionId],before)
  }
  async authorize(db:PoolClient,actor:BusinessRecordSourceActor,reference:BusinessRecordSourceAdmission['reference'],source:ArtifactProvenance):Promise<void>{
-  const provenance=await this.resolve(db,actor.ownerId,source)
-  const projects=provenance.projects
-  if(!projects.length)return
+  const provenance=await this.resolveAccess(db,actor.ownerId,source)
+  const {projects,publications}=provenance
+  if(!projects.length&&!publications?.length)return
   const authority=authorities.get(this.pool)?.get(actor.ownerId)
   if(!authority)throw new WorkError('teloa/dependency-unavailable','业务记录的项目来源校验尚未就绪。')
-  await authority(db,actor.ownerId,{...(actor.sessionId?{sessionId:actor.sessionId}:{}),reference,projects})
+  await authority(db,actor.ownerId,{...(actor.sessionId?{sessionId:actor.sessionId}:{}),reference,projects,...(publications?.length?{publications}:{})})
  }
  async resolve(db:PoolClient,owner:string,source:ArtifactProvenance):Promise<ArtifactProvenance>{
+  const {projects,parents}=await this.resolveAccess(db,owner,source)
+  return {projects,parents}
+ }
+ private async resolveAccess(db:PoolClient,owner:string,source:ArtifactProvenance):Promise<ArtifactProvenance&{publications?:ArtifactPublishedSource[]}>{
   const cache:NonNullable<Parameters<typeof assertArtifactAvailable>[4]>={heads:new Map(),provenance:new Map()}
-  const projects=[...source.projects]
-  for(const parent of source.parents)projects.push(...(await assertArtifactAvailable(db,owner,parent.artifactId,parent.version,cache)).projects)
-  return readDerivedSourceProvenance({parents:source.parents,projects:[...new Map(projects.map(p=>[JSON.stringify(p),p])).values()]})
+  const projects=[...source.projects],publications:ArtifactPublishedSource[]=[]
+  for(const parent of source.parents){const allowed=await assertArtifactAvailable(db,owner,parent.artifactId,parent.version,cache);projects.push(...allowed.projects);publications.push(...allowed.publications??[])}
+  return {...readDerivedSourceProvenance({parents:source.parents,projects:[...new Map(projects.map(p=>[JSON.stringify(p),p])).values()]}),...(publications.length?{publications:[...new Map(publications.map(p=>[p.artifactId,p])).values()]}:{})}
  }
  async consume(db:PoolClient,actor:BusinessRecordSourceActor,reference:BusinessObjectReference,authorized?:Map<string,WorkError|null>):Promise<ArtifactProvenance>{
   const source=await readBusinessRecordSources(db,actor.ownerId,reference)

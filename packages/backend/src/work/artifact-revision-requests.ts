@@ -66,6 +66,7 @@ export class ArtifactRevisionRequestService{
    if(prior.length){if(prior.length!==1||!isDeepStrictEqual(prior[0].request_spec,value))throw new WorkError('teloa/conflict','原反馈已有修订请求，请核对原工作。');await db.query('commit');return view(prior[0])}
    await assertArtifactAvailable(db,owner,value.artifactId as string,value.baseVersion as number)
    const row=(await db.query('select v.*,a.current_version,f.section_id,f.body as feedback from teloa_artifact_versions v join teloa_artifacts a on a.owner_id=v.owner_id and a.id=v.artifact_id join teloa_artifact_feedback f on f.owner_id=v.owner_id and f.artifact_id=v.artifact_id and f.version=v.number where v.owner_id=$1 and v.artifact_id=$2 and v.number=$3 and f.id=$4 for share of a,v,f',[owner,value.artifactId,value.baseVersion,value.feedbackId])).rows[0]
+   if(row?.source.kind==='publication')throw new WorkError('teloa/conflict','发布版本不能原地续改，请修改原成果后重新发布。')
    if(!row||row.current_version!==value.baseVersion||row.source.scope!=='general'||!row.content.sections.some((section:{id:string})=>section.id===row.section_id))throw new WorkError('teloa/version-conflict','反馈不属于当前通用成果版本，请先核对新版本。')
    const saved=(await db.query("insert into teloa_artifact_revision_requests(owner_id,id,request_spec,artifact_id,base_version,feedback_id,section_id,session_id,state,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,'requested',$9) returning *",[owner,value.requestId,spec,value.artifactId,value.baseVersion,value.feedbackId,row.section_id,value.sessionId,this.now()])).rows[0]
    await db.query('commit');return view(saved)

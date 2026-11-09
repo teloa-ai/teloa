@@ -210,6 +210,27 @@ test('分页只登记实际返回的受限记录，复制及成果摘要继承�
  await assert.rejects(pool.query('delete from teloa_business_record_source_snapshots where owner_id=$1 and object_id=$2',[f.owner,first.id]),/immutable/)
 })
 
+test('员工从明确发布版保存业务记录沿发布目标授权，源撤回不影响，单独撤回发布后记录与再次复制失效',async t=>{
+ const f=await fixture(),a=await f.work();t.after(()=>a.ctx.fiber.dispose());const p=await projectWork(f,a,t)
+ const source={kind:'session' as const,id:a.sessionId,scope:f.scope,title:'项目成果',version:'固定版本'},artifacts=new api.ArtifactService(pool,identity,async()=>({source,sessionIds:[a.sessionId]}))
+ const original=await artifacts.create(f.owner,{requestId:randomUUID(),source,content:{title:'项目调查结论',sections:[{id:'body',title:'结论',text:'只发布这一版核对结论'}],snapshotIds:[],note:'原成果'}})
+ const publications=new api.ArtifactPublicationService(pool,identity),preview=await publications.preview(f.owner,{artifactId:original.artifactId,version:1})
+ const publication=await publications.publish(f.owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'team',scope:f.scope}})
+ await artifacts.withdraw(f.owner,{requestId:randomUUID(),artifactId:original.artifactId,expectedVersion:1,source})
+ await p.members.change(f.owner,{requestId:randomUUID(),projectId:p.project.id,expectedRevision:1,changes:[{roleId:f.role.id,state:'removed'}]})
+ const b=await f.work();t.after(()=>b.ctx.fiber.dispose())
+ const admission=await new api.ArtifactAvailabilityService(pool,identity.now).admitInput(f.owner,{sessionId:b.sessionId,references:[{artifactId:publication.artifactId,version:1}]});await admission.release()
+ const created=await b.call(write,{operations:[{...f.operation,title:'发布版生成的工单'}]});assert.equal(created.isError,false,JSON.stringify(created));const id=body(created).items[0].id
+ const stored=(await pool.query('select provenance from teloa_business_record_source_snapshots where owner_id=$1 and object_id=$2',[f.owner,id])).rows[0].provenance
+ assert.deepEqual(stored,{projects:[],parents:[{artifactId:publication.artifactId,version:1}]})
+ const c=await f.work();t.after(()=>c.ctx.fiber.dispose());assert.equal((await c.call(read,{mode:'get',type:'ticket',id})).isError,false)
+ const published=(await artifacts.list(f.owner,{artifactId:publication.artifactId}))[0]!
+ await artifacts.withdraw(f.owner,{requestId:randomUUID(),artifactId:publication.artifactId,expectedVersion:1,source:published.source})
+ assert.equal((await c.call(read,{mode:'get',type:'ticket',id})).isError,true)
+ assert.equal((await c.call(write,{operations:[{...f.operation,title:'撤回后的再次摘要'}]})).isError,true)
+ assert.equal((await f.records.get(f.actor,{scope:f.scope,type:'ticket',id})).title,'发布版生成的工单','本人历史查看保留')
+})
+
 test('公共记录变为受限版本后 SQL 和台账不会退回旧版本，修改草稿同样校验实际项目上下文',async t=>{
  const f=await fixture(),a=await f.work();t.after(()=>a.ctx.fiber.dispose());const p=await projectWork(f,a,t)
  const {operation:_,...input}=f.operation,first=await f.records.create(f.actor,{...input,scope:f.scope,requestId:randomUUID()})

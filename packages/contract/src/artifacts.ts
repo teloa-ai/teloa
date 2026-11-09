@@ -1,5 +1,5 @@
 import {isRecord,WorkError} from './index.ts'
-export type SavedArtifactSource={kind:'session'|'task'|'run'|'analysis'|'object';id:string;scope:string;version:string;title:string;objectType?:string}
+export type SavedArtifactSource={kind:'session'|'task'|'run'|'analysis'|'object'|'publication';id:string;scope:string;version:string;title:string;objectType?:string}
 export type ArtifactContent={title:string;sections:{id:string;title:string;text:string}[];snapshotIds:string[];messageSnapshotIds?:string[];note:string;feedbackId?:string}
 export type SavedArtifactVersion={artifactId:string;ownerId:string;number:number;source:SavedArtifactSource;content:ArtifactContent;createdAt:string}
 export type SavedArtifactFeedback={id:string;artifactId:string;ownerId:string;version:number;sectionId:string;text:string;createdAt:string}
@@ -22,8 +22,9 @@ export function artifactInput(value:unknown,keys:readonly string[]):Record<strin
 function text(value:unknown,max:number):string{if(typeof value!=='string'||!value.trim()||value.length>max)throw new WorkError('teloa/invalid-input','成果字段为空或超过长度限制。');return value.trim()}
 export function savedArtifactSource(value:unknown):SavedArtifactSource{
  const row=artifactInput(value,['kind','id','scope','version','title','objectType'])
- if(typeof row.kind!=='string'||!['session','task','run','analysis','object'].includes(row.kind))throw new WorkError('teloa/invalid-input','成果来源类型不正确。')
+ if(typeof row.kind!=='string'||!['session','task','run','analysis','object','publication'].includes(row.kind))throw new WorkError('teloa/invalid-input','成果来源类型不正确。')
  if(row.kind!=='object'&&row.objectType!==undefined)throw new WorkError('teloa/invalid-input','此来源不能包含对象类型。')
+ if(row.kind==='publication'&&(typeof row.id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(row.id)||typeof row.version!=='string'||!/^[a-f0-9]{64}$/.test(row.version)))throw new WorkError('teloa/invalid-input','发布来源的身份或内容摘要不正确。')
  return {kind:row.kind as SavedArtifactSource['kind'],id:text(row.id,128),scope:text(row.scope,128),version:text(row.version,2000),title:text(row.title,200),...(row.kind==='object'?{objectType:text(row.objectType,128)}:{})}
 }
 export function artifactContent(value:unknown):ArtifactContent{

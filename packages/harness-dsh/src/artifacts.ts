@@ -1,6 +1,6 @@
-import {ArtifactRevisionRequestService,ArtifactService,ArtifactSnapshotStore,ArtifactFeedbackService,ArtifactMessageStore,taskArtifactSource,taskArtifactSessions,listConversationArtifacts} from '@teloa/backend'
+import {ArtifactPublicationService,ArtifactRevisionRequestService,ArtifactService,ArtifactSnapshotStore,ArtifactFeedbackService,ArtifactMessageStore,taskArtifactSource,taskArtifactSessions,listConversationArtifacts} from '@teloa/backend'
 import {artifactInput,artifactFilePath,savedArtifactMessage,type SavedArtifactMessage,WorkError,type Conversation,type ArtifactFile,type SavedArtifactSource} from '@teloa/contract'
-export const artifactEndpoints=['artifacts/conversation/list','artifacts/revision/request','artifacts/revision/list','artifacts/task/sessions','artifacts/task/source','artifacts/task/list','artifacts/role/list','artifacts/message/capture','artifacts/message/snapshot','artifacts/source','artifacts/capture','artifacts/create','artifacts/revise','artifacts/versions','artifacts/snapshot','artifacts/list','artifacts/feedback/add','artifacts/feedback/list','artifacts/availability','artifacts/withdraw']
+export const artifactEndpoints=['artifacts/publication/preview','artifacts/publication/publish','artifacts/publication/list','artifacts/conversation/list','artifacts/revision/request','artifacts/revision/list','artifacts/task/sessions','artifacts/task/source','artifacts/task/list','artifacts/role/list','artifacts/message/capture','artifacts/message/snapshot','artifacts/source','artifacts/capture','artifacts/create','artifacts/revise','artifacts/versions','artifacts/snapshot','artifacts/list','artifacts/feedback/add','artifacts/feedback/list','artifacts/availability','artifacts/withdraw']
 /** 成果保存与方法复用共用真实来源读取，不按当前界面或模型文字猜归属。 */
 export function createArtifactSessionSource(owner:string,conversation:(sessionId:string)=>Promise<Conversation>){
  return async(sessionId:unknown):Promise<SavedArtifactSource>=>{
@@ -46,6 +46,12 @@ export function createArtifactHandler(owner:string,ports:{pool:()=>Promise<Artif
    return {snapshotId,file}
   }
   const pool=await ports.pool()
+  if(endpoint.startsWith('artifacts/publication/')){
+   const publications=new ArtifactPublicationService(pool,{id:ports.id,now:ports.now});signal.throwIfAborted()
+   if(endpoint==='artifacts/publication/preview')return publications.preview(owner,payload)
+   if(endpoint==='artifacts/publication/publish')return publications.publish(owner,payload)
+   return publications.list(owner,payload)
+  }
   if(endpoint==='artifacts/revision/request'){const row=artifactInput(payload,['requestId','artifactId','baseVersion','feedbackId','sessionId']);const binding=await ports.conversation(String(row.sessionId));if(binding.ownerId!==owner||binding.status!=='ready'||binding.purpose==='task-run'||binding.scopeIds[0]!=='general')throw new WorkError('teloa/forbidden','请从本人的通用会话或小松鼠交回成果修改。');return new ArtifactRevisionRequestService(pool,ports.now).request(owner,payload)}
   if(endpoint==='artifacts/revision/list'){const row=artifactInput(payload,['artifactId']);return new ArtifactRevisionRequestService(pool,ports.now).list(owner,String(row.artifactId))}
   if(endpoint==='artifacts/feedback/add'||endpoint==='artifacts/feedback/list'){const feedback=new ArtifactFeedbackService(pool,{id:ports.id,now:ports.now});return endpoint==='artifacts/feedback/add'?feedback.add(owner,payload):feedback.list(owner,payload)}

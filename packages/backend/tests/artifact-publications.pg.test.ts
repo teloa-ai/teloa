@@ -1,0 +1,164 @@
+import test,{before,after} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID,createHash} from 'node:crypto'
+import {homedir} from 'node:os'
+import {join} from 'node:path'
+import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
+import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import type {ArtifactPublicationTarget} from '@teloa/contract'
+import {ArtifactService,initializeArtifacts} from '../src/work/artifacts.ts'
+import {ArtifactPublicationService} from '../src/work/artifact-publications.ts'
+import {ArtifactSnapshotStore,initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
+import {ArtifactMessageStore} from '../src/work/artifact-messages.ts'
+import {ArtifactAvailabilityService,assertArtifactAvailable} from '../src/work/artifact-availability.ts'
+import {readArtifactProvenance,readDerivedSourceProvenance} from '../src/work/artifact-provenance.ts'
+import {initializeBusinessSpaces} from '../src/work/business-spaces.ts'
+import {initializeRoles,RoleService} from '../src/work/roles.ts'
+import {initializeProjects,ProjectService} from '../src/work/projects.ts'
+import {initializeProjectContext} from '../src/work/project-context.ts'
+import {initializeProjectRuntime,ProjectRuntimeService,type ProjectRuntimeActor} from '../src/work/project-runtime.ts'
+import {ProjectEmployeeService} from '../src/work/project-employees.ts'
+import {registerProjectArtifactAccess} from '../src/work/project-artifact-access.ts'
+import {ResourceService} from '../src/capabilities/resources.ts'
+import {initializeResources} from '../src/capabilities/schema.ts'
+import {BusinessRecordSourceService} from '../src/work/business-record-provenance.ts'
+import {initializeRoleMemory,RoleMemoryService} from '../src/work/role-memory.ts'
+import {initializeTasks} from '../src/work/tasks.ts'
+import {initializeTaskRuns} from '../src/work/task-runs.ts'
+import {initializeObjectConversations} from '../src/work/object-conversations.ts'
+import {testRoleResponsibility} from './role-test-fixture.ts'
+
+let container:StartedPostgreSqlContainer,pool:Pool
+const identity={id:randomUUID,now:()=>new Date().toISOString()}
+before(async()=>{
+ process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()})
+ await initializeBusinessSpaces(pool);await initializeRoles(pool);await initializeResources(pool);await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleMemory(pool)
+},{timeout:120000})
+after(async()=>{await pool?.end();await stopTestContainer(container)})
+async function fixture(t:{after:(fn:()=>unknown)=>void}){
+ const owner=randomUUID(),roles=new RoleService(pool,identity),role=await roles.create(owner,{requestId:randomUUID(),fields:{name:'发布目标员工',kind:'employee',scopes:['SOC'],duty:'读取授权成果',dataScope:'已授权资料',executionScope:'已授权工具',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
+ const projects=new ProjectService(pool,identity),members=new ProjectEmployeeService(pool)
+ const project=async(title:string)=>projects.create(owner,{requestId:randomUUID(),fields:{scope:'SOC',title,goal:'核对来源',state:'planning',dueDate:null,links:[],references:[]}})
+ const origin=await project('原项目'),target=await project('发布目标项目')
+ await members.change(owner,{requestId:randomUUID(),projectId:origin.id,expectedRevision:0,changes:[{roleId:role.id,state:'active'}]})
+ await members.change(owner,{requestId:randomUUID(),projectId:target.id,expectedRevision:0,changes:[{roleId:role.id,state:'active'}]})
+ const actors=new Map<string,ProjectRuntimeActor>(),actor=(id:string,employee=false,scope='SOC')=>{actors.set(id,{sessionId:id,title:id,scope,scopes:[scope],kind:employee?'employee':'ordinary',submitted:false,running:false,...(employee?{roleId:role.id,roleKind:'employee' as const,roleVersion:role.version}:{})})}
+ actor('origin');actor('target');actor('team',true);actor('outside',true,'AppSec')
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(_owner,id)=>{assert.equal(_owner,owner);const actor=actors.get(id);assert.ok(actor);return actor}})
+ const resources=new ResourceService(pool,{list:async()=>({schema:'teloa.reference-list/v1',references:[]}),current:async()=>{throw Error('无资料引用')},read:async()=>{throw Error('无资料引用')}},identity)
+ t.after(()=>runtime.dispose());t.after(registerProjectArtifactAccess(owner,runtime,resources))
+ for(const [sessionId,p]of [['origin',origin],['target',target]] as const)await runtime.bind(owner,{requestId:randomUUID(),sessionId,projectId:p.id,expectedVersion:0,memoryMode:'off'})
+ actor('target',true)
+ const prepared=await runtime.prepare(owner,{sessionId:'origin',messageId:'message',query:'生成成果'});assert.ok(prepared)
+ await runtime.recordUsed(owner,{manifestId:prepared.manifestId,generation:prepared.binding.generation,promptHash:'a'.repeat(64),stage:'dispatched'})
+ const artifacts=new ArtifactService(pool,identity,async(_owner,source)=>({source,sessionIds:[source.id]})),publications=new ArtifactPublicationService(pool,identity),inputs=new ArtifactAvailabilityService(pool,identity.now)
+ const source={kind:'session' as const,id:'origin',scope:'SOC',version:'fixed-origin',title:'来源项目会话'},bytes=Buffer.from('发布固定文件字节')
+ const snapshot=await new ArtifactSnapshotStore(pool).save(owner,{schema:'teloa.file-snapshot/v1',sessionId:'origin',id:'b'.repeat(64),path:'report.txt',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),capturedAt:identity.now(),contentBase64:bytes.toString('base64')})
+ const message=await new ArtifactMessageStore(pool).save(owner,{sessionId:'origin',messageId:randomUUID(),seq:1,role:'assistant',at:identity.now(),text:'原消息固定内容',interrupted:false,omittedBlocks:0,images:[]})
+ const content={title:'成果',sections:[{id:'body',title:'结论',text:'原项目的固定结论'}],snapshotIds:[snapshot],messageSnapshotIds:[message],note:'第一版'}
+ const original=await artifacts.create(owner,{requestId:randomUUID(),source,content}),ordinary=await artifacts.create(owner,{requestId:randomUUID(),source,content:{...content,note:'普通复制'}})
+ const request=async(target:ArtifactPublicationTarget={kind:'team',scope:'SOC'},version=1)=>{const preview=await publications.preview(owner,{artifactId:original.artifactId,version});return {requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target}}
+ const consume=async(id:string,sessionId='team')=>{const input=await inputs.admitInput(owner,{sessionId,references:[{artifactId:id,version:1}]});await input.release()}
+ const withdraw=async(id:string)=>{const rows=await artifacts.list(owner,{artifactId:id}),last=rows.at(-1)!;return artifacts.withdraw(owner,{requestId:randomUUID(),artifactId:id,expectedVersion:last.number,source:last.source})}
+ return {owner,role,roles,projects,members,origin,target,actors,runtime,artifacts,publications,inputs,source,content,snapshot,original,ordinary,request,consume,withdraw}
+}
+test('显式发布固定正文与文件；原件改版、撤回和源项目成员退出不改变发布版，普通副本仍受限',async t=>{
+ const f=await fixture(t),input=await f.request(),published=await f.publications.publish(f.owner,input),copy=(await f.artifacts.list(f.owner,{artifactId:published.artifactId}))[0]!
+ assert.equal(copy.source.kind,'publication');assert.equal(copy.source.scope,'SOC');assert.deepEqual(copy.content,f.content)
+ await f.consume(published.artifactId);await assert.rejects(f.consume(f.ordinary.artifactId),{code:'teloa/forbidden'})
+ await f.artifacts.revise(f.owner,{artifactId:f.original.artifactId,expectedVersion:1,source:f.source,content:{...f.content,sections:[{id:'body',title:'结论',text:'新版结论'}]}})
+ await f.withdraw(f.original.artifactId)
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.origin.id,expectedRevision:1,changes:[{roleId:f.role.id,state:'removed'}]})
+ await f.consume(published.artifactId)
+ assert.deepEqual(await f.artifacts.list(f.owner,{artifactId:published.artifactId}),[copy])
+ assert.equal((await new ArtifactSnapshotStore(pool).read(f.owner,f.snapshot)).contentBase64,Buffer.from('发布固定文件字节').toString('base64'))
+ assert.equal((await new ArtifactMessageStore(pool).read(f.owner,copy.content.messageSnapshotIds![0]!)).text,'原消息固定内容')
+ await assert.rejects(f.consume(f.ordinary.artifactId),{code:'teloa/source-unavailable'})
+ assert.deepEqual(await f.publications.publish(f.owner,input),published,'原请求回执不重新发布或复活任何来源')
+ const audit=(await pool.query('select original_snapshot,original_provenance from teloa_artifact_publications where owner_id=$1 and artifact_id=$2',[f.owner,published.artifactId])).rows[0]
+ assert.equal(audit.original_snapshot.number,1);assert.equal(audit.original_provenance.projects[0].projectId,f.origin.id)
+})
+test('团队目标复核当前员工业务权限；项目目标复核目标成员，不能因发布自动加入或继承源成员资格',async t=>{
+ const f=await fixture(t),team=await f.publications.publish(f.owner,await f.request()),project=await f.publications.publish(f.owner,await f.request({kind:'project',scope:'SOC',projectId:f.target.id}))
+ await f.consume(team.artifactId);await f.consume(project.artifactId,'target')
+ await assert.rejects(f.consume(team.artifactId,'outside'),{code:'teloa/forbidden'})
+ await assert.rejects(f.consume(project.artifactId,'team'),{code:'teloa/forbidden'})
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.target.id,expectedRevision:1,changes:[{roleId:f.role.id,state:'removed'}]})
+ await assert.rejects(f.consume(project.artifactId,'target'),{code:'teloa/forbidden'})
+ await f.consume(team.artifactId)
+ await pool.query("update teloa_roles set definition=jsonb_set(definition,'{scopes}','[\"AppSec\"]') where owner_id=$1 and id=$2",[f.owner,f.role.id])
+ await assert.rejects(f.consume(team.artifactId),{code:'teloa/forbidden'})
+ assert.equal((await f.members.list(f.owner,{projectId:f.target.id})).rows.filter(m=>m.state==='active').length,0)
+})
+test('独立撤回阻止发布版、普通摘要、业务记录来源及历史输入重放；原件和发布审计保留',async t=>{
+ const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request())
+ await f.consume(publication.artifactId)
+ const summary=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:{...f.source,id:'team'},content:{...f.content,snapshotIds:[],messageSnapshotIds:[],note:'从已读取发布版生成的摘要'}})
+ const provenance=await readArtifactProvenance(pool,f.owner,{artifactId:summary.artifactId,version:1})
+ assert.deepEqual(provenance.parents,[{artifactId:publication.artifactId,version:1}]);assert.equal(provenance.projects.length,0)
+ const records=new BusinessRecordSourceService(pool,identity.now),db=await pool.connect()
+ try{
+  await db.query('begin');await records.authorize(db,{ownerId:f.owner,sessionId:'team',scopeIds:['SOC']},{kind:'business-change',scope:'SOC',id:randomUUID()},provenance);await db.query('commit')
+  await db.query('begin');assert.deepEqual(readDerivedSourceProvenance(await records.resolve(db,f.owner,provenance)),provenance,'持久化的是固定来源，不把一次目标授权结果保存成永久授权');await db.query('commit')
+  await db.query('begin');await assert.rejects(records.authorize(db,{ownerId:f.owner,sessionId:'outside',scopeIds:['SOC']},{kind:'business-change',scope:'SOC',id:randomUUID()},provenance),{code:'teloa/forbidden'});await db.query('rollback')
+  await f.withdraw(publication.artifactId)
+  await assert.rejects(f.consume(summary.artifactId),{code:'teloa/source-unavailable'})
+  await assert.rejects(f.inputs.admitInput(f.owner,{sessionId:'team',references:[]}),{code:'teloa/source-unavailable'})
+  await db.query('begin');await assert.rejects(records.authorize(db,{ownerId:f.owner,sessionId:'team',scopeIds:['SOC']},{kind:'business-change',scope:'SOC',id:randomUUID()},provenance),{code:'teloa/source-unavailable'});await db.query('rollback')
+  await db.query('begin');await assertArtifactAvailable(db,f.owner,f.original.artifactId,1);await db.query('commit')
+ }finally{await db.query('rollback');db.release()}
+ assert.equal((await f.publications.list(f.owner,{artifactId:f.original.artifactId})).length,1)
+ assert.equal((await f.artifacts.list(f.owner,{artifactId:publication.artifactId}))[0]!.content.sections[0]!.text,f.content.sections[0]!.text)
+})
+test('源成果旧记忆保持原限制，发布版记忆在源撤回后可用、在单独撤回发布后失效',async t=>{
+ const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request()),memories=new RoleMemoryService(pool,identity),human={ownerId:f.owner,kind:'human' as const}
+ const remember=async(artifactId:string,title:string)=>{const candidate=await memories.create(human,{requestId:randomUUID(),roleId:f.role.id,expectedRoleVersion:f.role.version,title,markdown:'从固定版本提取的结论',source:{kind:'artifact',id:artifactId,version:1},visibility:{kind:'role',scopeIds:['SOC']}});return memories.confirm(human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:1})}
+ const old=await remember(f.original.artifactId,'原资料记忆'),published=await remember(publication.artifactId,'明确发布后的记忆')
+ await f.withdraw(f.original.artifactId)
+ const current=await memories.confirmedForExperience(pool,f.owner,'SOC',f.role)
+ assert.deepEqual(current.map(m=>m.id),[published.id]);assert.equal((await memories.readVersion(human,{roleId:f.role.id,memoryId:old.id,version:1})).source.id,f.original.artifactId)
+ await f.consume(publication.artifactId)
+ await f.withdraw(publication.artifactId)
+ assert.deepEqual(await memories.confirmedForExperience(pool,f.owner,'SOC',f.role),[])
+ await assert.rejects(f.inputs.admitInput(f.owner,{sessionId:'team',references:[]}),{code:'teloa/source-unavailable'})
+})
+test('发布撤回等待已准入的模型输入释放；撤回前的旧数据库快照不能继续沿用',async t=>{
+ const f=await fixture(t),publication=await f.publications.publish(f.owner,await f.request()),lease=await f.inputs.admitInput(f.owner,{sessionId:'team',references:[{artifactId:publication.artifactId,version:1}]})
+ const db=await pool.connect();let pending:Promise<unknown>|undefined
+ try{
+  await db.query('begin isolation level repeatable read');await db.query('select * from teloa_artifacts where owner_id=$1',[f.owner])
+  let finished=false;pending=f.withdraw(publication.artifactId).then(value=>{finished=true;return value})
+  const deadline=Date.now()+5000;let waiting=false
+  while(Date.now()<deadline){const rows=await pool.query("select 1 from pg_stat_activity where datname=current_database() and query like 'select current_version from teloa_artifacts%for update' and cardinality(pg_blocking_pids(pid))>0");if(rows.rowCount){waiting=true;break}await new Promise(resolve=>setTimeout(resolve,15))}
+  assert.equal(waiting,true,'实际观察到撤回在成果头锁等待');assert.equal(finished,false)
+  await lease.release();await pending
+  await assert.rejects(assertArtifactAvailable(db,f.owner,publication.artifactId,1),error=>typeof error==='object'&&error!==null&&['40001','teloa/source-unavailable'].includes(String(Reflect.get(error,'code'))))
+ }finally{await lease.release();await pending;await db.query('rollback');db.release()}
+})
+test('同请求并发及回包丢失仅产生一份发布记录；请求不能换目标或版本，失败不留副本',async t=>{
+ const f=await fixture(t),input=await f.request(),before=(await pool.query('select count(*)::int n from teloa_artifacts where owner_id=$1',[f.owner])).rows[0].n
+ await assert.rejects(f.publications.publish(f.owner,{...input,contentHash:'0'.repeat(64)}),{code:'teloa/version-conflict'})
+ await assert.rejects(f.publications.publish('foreign',input),{code:'teloa/forbidden'})
+ const [a,b]=await Promise.all([f.publications.publish(f.owner,input),f.publications.publish(f.owner,input)]);assert.deepEqual(a,b)
+ await assert.rejects(f.publications.publish(f.owner,{...input,target:{kind:'team',scope:'AppSec'}}),{code:'teloa/conflict'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_artifacts where owner_id=$1',[f.owner])).rows[0].n,before+1)
+ const withdrawn=await f.withdraw(a.artifactId);assert.deepEqual(await f.publications.publish(f.owner,input),a)
+ assert.equal((await f.artifacts.availability(f.owner,{artifactId:a.artifactId})).withdrawal?.requestId,withdrawn.requestId)
+})
+test('普通保存不能伪造发布；发布内容与审计不可原地修改，缺失或损坏发布凭据不能降级为普通成果',async t=>{
+ const f=await fixture(t),published=await f.publications.publish(f.owner,await f.request()),copy=(await f.artifacts.list(f.owner,{artifactId:published.artifactId}))[0]!
+ await assert.rejects(f.artifacts.create(f.owner,{requestId:randomUUID(),source:copy.source,content:copy.content}),{code:'teloa/forbidden'})
+ await assert.rejects(f.artifacts.revise(f.owner,{artifactId:copy.artifactId,expectedVersion:1,source:copy.source,content:{...copy.content,note:'偷偷修改'}}),{code:'teloa/conflict'})
+ await assert.rejects(pool.query('update teloa_artifact_versions set content=$3 where owner_id=$1 and artifact_id=$2',[f.owner,copy.artifactId,JSON.stringify({...copy.content,note:'改写'})]),/immutable/)
+ await assert.rejects(pool.query('delete from teloa_artifact_publications where owner_id=$1 and artifact_id=$2',[f.owner,copy.artifactId]),/immutable/)
+ const db=await pool.connect()
+ try{await db.query('begin');await db.query('alter table teloa_artifact_publications disable trigger teloa_artifact_publications_immutable');await db.query("update teloa_artifact_publications set original_snapshot=jsonb_set(original_snapshot,'{content,note}','\"损坏副本\"') where owner_id=$1 and artifact_id=$2",[f.owner,copy.artifactId]);await assert.rejects(assertArtifactAvailable(db,f.owner,copy.artifactId,1),{code:'teloa/storage-corrupt'})}finally{await db.query('rollback');db.release()}
+})
+test('尚未保存独立字节的原消息图片不能仅复制附件身份就标记为发布成功',async t=>{
+ const f=await fixture(t),message=await new ArtifactMessageStore(pool).save(f.owner,{sessionId:'origin',messageId:randomUUID(),seq:2,role:'assistant',at:identity.now(),text:'带图报告',interrupted:false,omittedBlocks:0,images:[{blockIndex:0,attachment:{attachmentId:'source-image',mediaType:'image/png',bytes:10,width:1,height:1}}]})
+ const source=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:{...f.content,messageSnapshotIds:[message]}}),preview=await f.publications.preview(f.owner,{artifactId:source.artifactId,version:1})
+ await assert.rejects(f.publications.publish(f.owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'team',scope:'SOC'}}),{code:'teloa/dependency-unavailable',details:{reason:'publication-image-not-ready'}})
+ assert.deepEqual(await f.publications.list(f.owner,{artifactId:source.artifactId}),[])
+ assert.equal((await f.artifacts.list(f.owner,{artifactId:source.artifactId}))[0]!.content.messageSnapshotIds?.[0],message)
+})

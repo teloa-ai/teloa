@@ -1,5 +1,5 @@
 import type {PoolClient} from 'pg'
-import {WorkError,type ProjectDefinition,type ProjectContextUseSource} from '@teloa/contract'
+import {WorkError,roleSupportsScope,type ProjectDefinition,type ProjectContextUseSource} from '@teloa/contract'
 import type {ResourceService} from '../capabilities/resources.ts'
 import {BusinessScopeService} from './business-scopes.ts'
 import {requireProjectEmployee} from './project-employees.ts'
@@ -8,9 +8,10 @@ import {RoleMemoryService} from './role-memory.ts'
 import type {ProjectRuntimeService,ProjectRuntimeActor} from './project-runtime.ts'
 import {registerArtifactSourceAuthority,type ArtifactSourceAdmission} from './artifact-provenance.ts'
 import {registerBusinessRecordSourceAuthority,type BusinessRecordSourceAdmission} from './business-record-provenance.ts'
+import {readStoredRole} from './roles.ts'
 
 const unavailable=()=>new WorkError('teloa/source-unavailable','内容的项目资料来源已失效，不能继续用于新的工作。')
-const denied=()=>new WorkError('teloa/forbidden','此内容保留来源项目限制，请在有权读取的项目上下文中使用。')
+const denied=()=>new WorkError('teloa/forbidden','当前工作无权读取此内容，请核对项目成员和业务范围。')
 const actorKey=(actor:ProjectRuntimeActor)=>JSON.stringify([actor.sessionId,actor.kind,actor.roleId??null,actor.roleKind??null,actor.scope,[...(actor.scopes??[])].sort(),actor.taskId??null])
 /** 本人历史查看不经过此入口；模型工具、历史重放、员工经验和最终外发统一走新消费准入。 */
 export function registerProjectArtifactAccess(owner:string,runtime:ProjectRuntimeService,resources:ResourceService){
@@ -28,7 +29,6 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
  const actor=await inspect()
  if(actor.sessionId!==input.sessionId)throw denied()
  const binding=(await db.query('select project_id from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for share',[owner,input.sessionId])).rows[0]
- if(!binding?.project_id)throw denied()
  const projects=new Map<string,ProjectDefinition>(),members=new Set<string>()
  const project=async(id:string)=>{
   let definition=projects.get(id)
@@ -40,6 +40,20 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
   if(actor.roleId&&!members.has(id)){await requireProjectEmployee(db,owner,id,actor.roleId);members.add(id)}
   return definition
  }
+ const publications=input.publications??[]
+ if(publications.length){
+  const scope=actor.scope
+  if(publications.some(publication=>publication.target.scope!==scope)||!await BusinessScopeService.registered(db,owner,scope))throw denied()
+  if(actor.roleId){
+   const stored=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,actor.roleId])).rows[0]
+   if(!stored)throw denied();const role=readStoredRole(stored)
+   if(role.state!=='active'||!roleSupportsScope(role.scopes,scope))throw denied()
+  }else if(actor.kind==='employee'||actor.kind==='subagent')throw denied()
+  const targetIds=new Set(publications.flatMap(publication=>publication.target.kind==='project'?[publication.target.projectId]:[]))
+  for(const id of targetIds)if(binding?.project_id!==id||(await project(id)).scope!==scope)throw denied()
+ }
+ if(!input.projects.length){if(actorKey(await inspect())!==actorKey(actor))throw denied();return}
+ if(!binding?.project_id)throw denied()
  const target=await project(binding.project_id)
  if(actor.scope!==target.scope)throw denied()
  const originalProjects=new Set(input.projects.map(source=>source.projectId))

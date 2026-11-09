@@ -1,3 +1,4 @@
+import type {ArtifactSourceRef} from './artifact-preview.ts'
 import type {SecurityActionAttention} from './security-action-api.js'
 import type {BusinessPreview,BusinessTarget} from './business-preview.js'
 import type {BindingFailure} from './capability-work.js'
@@ -35,7 +36,7 @@ export type AttentionTarget=
   |{kind:'security-action';taskId:string;actionId:string}
   |{kind:'native-approval';taskId:string;runId:string;sessionId:string}
   |{kind:'task';id:string}
-  |{kind:'artifact';source:{kind:'session'|'task';id:string};artifactId:string;version:number}
+  |{kind:'artifact';source:Extract<ArtifactSourceRef,{kind:'session'|'task'|'publication'}>;artifactId:string;version:number}
   |{kind:'group';id:string}
   |{kind:'market';itemId:string}
   |{kind:'industry-skill';loadId:string;itemInstanceId:string}
@@ -80,7 +81,7 @@ export type AttentionActions={
   openSecurityAction?:(taskId:string,actionId:string)=>void
   openNativeApproval?:(target:Extract<AttentionTarget,{kind:'native-approval'}>)=>void
   openTask:(id:string)=>void
-  openArtifact:(source:{kind:'session'|'task';id:string},artifactId:string,version:number)=>void
+  openArtifact:(source:Extract<ArtifactSourceRef,{kind:'session'|'task'|'publication'}>,artifactId:string,version:number)=>void
   openGroup:(id:string)=>void
   openMarket:(itemId:string)=>void
   openIndustrySkill:(loadId:string,itemInstanceId:string)=>void

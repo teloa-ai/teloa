@@ -24,7 +24,15 @@ test('真实/teloa RPC：成果审计与撤回仅可信browser peer，payload不
  const source={kind:'session' as const,id:randomUUID(),scope:'general',version:'synthetic-fixed-source',title:'本轮合成来源'},identity={id:randomUUID,now:()=>new Date().toISOString()},artifacts=new ArtifactService(database.pool,identity,async()=>({source,sessionIds:[source.id]})),bytes=Buffer.from('synthetic-owner-audit-original')
  const snapshotId=await new ArtifactSnapshotStore(database.pool).save(owner,{schema:'teloa.file-snapshot/v1',sessionId:source.id,id:'a'.repeat(64),path:'synthetic.txt',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),capturedAt:identity.now(),contentBase64:bytes.toString('base64')})
  const artifact=await artifacts.create(owner,{requestId:randomUUID(),source,content:{title:'本轮审计原件',sections:[{id:'body',title:'正文',text:'合成正文'}],snapshotIds:[snapshotId],note:'不可变原件'}}),withdraw={requestId:randomUUID(),artifactId:artifact.artifactId,expectedVersion:1,source}
- const before=(await database.pool.query('select * from teloa_artifact_versions where owner_id=$1',[owner])).rows
+ const preview=await rpc('artifacts/publication/preview',{artifactId:artifact.artifactId,version:1},AbortSignal.timeout(10000),browserPeer);assert.equal(preview.ok,true)
+ const fixed=preview.value as {source:{artifactId:string;version:number};contentHash:string},publicationInput={requestId:randomUUID(),source:fixed.source,contentHash:fixed.contentHash,target:{kind:'team',scope:'general'}}
+ for(const peer of [foreignPeer,{},undefined])for(const endpoint of ['artifacts/publication/publish','artifacts/publication/preview','artifacts/publication/list'])assert.equal((await rpc(endpoint,{...publicationInput,browserOwner:true},AbortSignal.timeout(10000),peer)).error?.code,'teloa/forbidden')
+ await assert.rejects(runtime.ctx.teloaWork.invoke('artifacts/publication/publish',publicationInput,new AbortController().signal),{code:'teloa/forbidden'})
+ const published=await rpc('artifacts/publication/publish',publicationInput,AbortSignal.timeout(10000),browserPeer);assert.equal(published.ok,true)
+ assert.deepEqual(await rpc('artifacts/publication/publish',publicationInput,AbortSignal.timeout(10000),browserPeer),published)
+ const publishedId=(published.value as {artifactId:string}).artifactId,publishedVersion=(await artifacts.list(owner,{artifactId:publishedId}))[0]!
+ assert.equal(publishedVersion.source.kind,'publication')
+ const before=(await database.pool.query('select * from teloa_artifact_versions where owner_id=$1 order by artifact_id',[owner])).rows
  const active=await rpc('artifacts/versions',{artifactId:artifact.artifactId},AbortSignal.timeout(10000),browserPeer);assert.equal(active.ok,true)
  for(const peer of [foreignPeer,{},undefined]){
   const read=await rpc('artifacts/versions',{artifactId:artifact.artifactId},AbortSignal.timeout(10000),peer);assert.equal(read.error?.code,'teloa/forbidden','active个人审计RPC不属于公开App/Agent接口')
@@ -36,7 +44,7 @@ test('真实/teloa RPC：成果审计与撤回仅可信browser peer，payload不
  const versions=await rpc('artifacts/versions',{artifactId:artifact.artifactId},AbortSignal.timeout(10000),browserPeer),file=await rpc('artifacts/snapshot',{snapshotId},AbortSignal.timeout(10000),browserPeer)
  assert.equal(versions.ok,true);assert.deepEqual(versions.value,[artifact]);assert.equal(file.ok,true);assert.equal(Reflect.get(file.value as object,'contentBase64'),bytes.toString('base64'))
  for(const endpoint of ['artifacts/versions','artifacts/snapshot','artifacts/availability'])assert.equal((await rpc(endpoint,endpoint==='artifacts/snapshot'?{snapshotId}:{artifactId:artifact.artifactId},AbortSignal.timeout(10000),foreignPeer)).error?.code,'teloa/forbidden')
- assert.deepEqual((await database.pool.query('select * from teloa_artifact_versions where owner_id=$1',[owner])).rows,before)
+ assert.deepEqual((await database.pool.query('select * from teloa_artifact_versions where owner_id=$1 order by artifact_id',[owner])).rows,before)
  await assert.rejects(runtime.ctx.teloaWork.invoke('artifacts/withdraw',withdraw,new AbortController().signal),{code:'teloa/forbidden'})
  assert.deepEqual(runtime.modelCalls,[])
 })

@@ -1,12 +1,13 @@
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,artifactInput,savedArtifactSource,projectRuntimeUuid,projectRuntimeSession,projectRuntimeVersion,readProjectContextUseSource,isResourceSpec,resourceVersion,type SavedArtifactSource,type ProjectContextUseSource} from '@teloa/contract'
+import {WorkError,artifactInput,savedArtifactSource,projectRuntimeUuid,projectRuntimeSession,projectRuntimeVersion,readProjectContextUseSource,isResourceSpec,resourceVersion,type SavedArtifactSource,type ProjectContextUseSource,type ArtifactPublishedSource} from '@teloa/contract'
 import type {ProjectKnowledgePin} from './project-knowledge.ts'
+import {readArtifactPublicationSource} from './artifact-publication-storage.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type ArtifactSourceReference={artifactId:string;version:number}
 export type ArtifactProjectSource={projectId:string;sessionId:string|null;generation:number|null;manifestIds:string[];sources:ProjectContextUseSource[];resources:ProjectKnowledgePin[]}
 export type ArtifactProvenance={projects:ArtifactProjectSource[];parents:ArtifactSourceReference[]}
-export type ArtifactSourceAdmission={sessionId?:string;reference:ArtifactSourceReference;projects:ArtifactProjectSource[]}
+export type ArtifactSourceAdmission={sessionId?:string;reference:ArtifactSourceReference;projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[]}
 type Authorize=(db:PoolClient,owner:string,input:ArtifactSourceAdmission)=>Promise<void>
 const authorities=new WeakMap<Pool,Map<string,Authorize>>()
 const corrupt=()=>new WorkError('teloa/storage-corrupt','成果的固定来源记录不完整，已停止新的引用。')
@@ -18,7 +19,7 @@ export function registerArtifactSourceAuthority(pool:Pool,owner:string,authorize
  return()=>{if(authorities.get(pool)?.get(owner)===authorize)authorities.get(pool)?.delete(owner)}
 }
 export async function authorizeArtifactProjectSources(pool:Pool,db:PoolClient,owner:string,input:ArtifactSourceAdmission){
- if(!input.projects.length)return
+ if(!input.projects.length&&!input.publications?.length)return
  const authorize=authorities.get(pool)?.get(owner)
  if(!authorize)throw new WorkError('teloa/dependency-unavailable','项目成果来源校验尚未就绪，不能将其用于新的工作。')
  await authorize(db,owner,input)
@@ -157,9 +158,15 @@ export async function saveArtifactProvenance(db:Db,owner:string,reference:Artifa
  const provenance=await captureArtifactProvenance(db,owner,reference,source,sessions)
  await db.query('insert into teloa_artifact_source_snapshots values($1,$2,$3,$4)',[owner,reference.artifactId,reference.version,JSON.stringify(provenance)])
 }
-export async function readArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference):Promise<ArtifactProvenance>{
- const row=(await db.query('select provenance from teloa_artifact_source_snapshots where owner_id=$1 and artifact_id=$2 and number=$3',[owner,reference.artifactId,reference.version])).rows[0]
- if(row)return read(row.provenance)
+export async function readArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference):Promise<ArtifactProvenance&{publication?:ArtifactPublishedSource}>{
+ const row=(await db.query(`select p.provenance,v.source from teloa_artifact_versions v left join teloa_artifact_source_snapshots p using(owner_id,artifact_id,number)
+  where v.owner_id=$1 and v.artifact_id=$2 and v.number=$3`,[owner,reference.artifactId,reference.version])).rows[0]
+ if(row?.source?.kind==='publication'){
+  const fixed=read(row.provenance),publication=await readArtifactPublicationSource(db,owner,reference.artifactId,reference.version)
+  if(fixed.projects.length||fixed.parents.length)throw corrupt()
+  return {...fixed,publication:{artifactId:publication.artifactId,target:publication.target}}
+ }
+ if(row?.provenance)return read(row.provenance)
  // 迁移前的版本只沿保存时间之前的真实来源回溯；不补造成员，也不将缺记录解释成公开发布。
  const version=(await db.query('select source,created_at from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[owner,reference.artifactId,reference.version])).rows[0]
  if(!version||!(version.created_at instanceof Date))throw corrupt()
