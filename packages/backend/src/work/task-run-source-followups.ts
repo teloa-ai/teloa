@@ -179,8 +179,8 @@ export async function sourceFollowupCandidate(db:PoolClient,owner:string,run:Tas
  return candidate
 }
 export async function exactSourceFollowupSnapshot(db:PoolClient,owner:string,f:TaskRunSourceFollowup){
- const rows=(await db.query(`select u.*,s.snapshot from teloa_business_task_source_updates u join teloa_business_object_snapshots s on s.owner_id=u.owner_id and s.scope_id=u.scope_id and s.object_type=u.object_type and s.object_id=u.object_id and s.object_version=u.object_version where u.owner_id=$1 and u.id=$2 for share of u,s`,[owner,f.sourceUpdateId])).rows
- if(rows.length!==1)throw denied();const row=rows[0]!,snapshot=readBusinessObjectSnapshot(row.snapshot,f.reference.scope)
+ const rows=(await db.query(`select u.*,s.snapshot,s.source_restricted from teloa_business_task_source_updates u join teloa_business_object_snapshots s on s.owner_id=u.owner_id and s.scope_id=u.scope_id and s.object_type=u.object_type and s.object_id=u.object_id and s.object_version=u.object_version where u.owner_id=$1 and u.id=$2 for share of u,s`,[owner,f.sourceUpdateId])).rows
+ if(rows.length!==1||rows[0]?.source_restricted)throw denied();const row=rows[0]!,snapshot=readBusinessObjectSnapshot(row.snapshot,f.reference.scope)
  const root=(await sourceFollowupOriginal(db,owner,f)).root
  if(!sourceUpdateEligible(row,f.kind==='unknown-verification',root.state==='withdrawn')||row.task_id!==f.taskId||row.run_id!==root.id||row.task_version!==f.sourceTaskVersion||row.event_id!==f.sourceEventId||!isDeepStrictEqual(businessObjectReference({scope:row.scope_id,type:row.object_type,id:row.object_id,version:row.object_version,snapshotHash:row.snapshot_hash}),f.reference)||businessObjectSnapshotHash(snapshot)!==f.reference.snapshotHash)throw denied()
  return {...snapshot,snapshotHash:f.reference.snapshotHash}

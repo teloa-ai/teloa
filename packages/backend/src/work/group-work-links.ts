@@ -47,8 +47,8 @@ export class GroupWorkLinkService{
  private async resolve(db:PoolClient,owner:string,link:GroupWorkLink):Promise<GroupWorkLinkItem>{
   if(!await BusinessScopeService.registered(db,owner,link.scope))return unavailable(link)
   if(link.kind==='business'){
-   const row=(await db.query('select object_version,snapshot_hash,snapshot from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 order by object_version desc limit 1',[owner,link.scope,link.type,link.id])).rows[0]
-   if(!row)return unavailable(link)
+   const row=(await db.query('select object_version,snapshot_hash,snapshot,source_restricted from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 order by object_version desc limit 1',[owner,link.scope,link.type,link.id])).rows[0]
+   if(!row||row.source_restricted)return unavailable(link)
    let snapshot:ReturnType<typeof readBusinessObjectSnapshot>
    try{snapshot=readBusinessObjectSnapshot(row.snapshot,link.scope)}catch{throw corrupt()}
    if(snapshot.id!==link.id||snapshot.type!==link.type||snapshot.version!==row.object_version||businessObjectSnapshotHash(snapshot)!==row.snapshot_hash)throw corrupt()
@@ -118,7 +118,7 @@ export class GroupWorkLinkService{
    let links:GroupWorkLink[]
    const needle='%'+query.query.replace(/[\\%_]/g,value=>'\\'+value)+'%'
    if(query.kind==='business'){
-    const rows=(await db.query(`select * from (select distinct on (object_type,object_id) object_type,object_id,snapshot from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 order by object_type,object_id,object_version desc) latest where snapshot->>'deletedAt' is null and (snapshot->>'title' ilike $3 or object_id ilike $3) order by object_id limit 100`,[owner,query.scope,needle])).rows
+    const rows=(await db.query(`select * from (select distinct on (object_type,object_id) object_type,object_id,snapshot,source_restricted from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 order by object_type,object_id,object_version desc) latest where not source_restricted and snapshot->>'deletedAt' is null and (snapshot->>'title' ilike $3 or object_id ilike $3) order by object_id limit 100`,[owner,query.scope,needle])).rows
     links=rows.map(row=>({kind:'business',scope:query.scope,type:row.object_type,id:row.object_id}))
    }else{
     const table=query.kind==='task'?'teloa_tasks':'teloa_projects',state=query.kind==='task'?'state':"definition->>'state'"

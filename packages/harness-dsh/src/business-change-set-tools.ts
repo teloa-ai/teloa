@@ -30,7 +30,7 @@ function renderBusinessChangeSet(_args:unknown,value:string){
 
 /** 官方 ToolRuntime 管理批准；只有它随后调用 execute 时才构造后台授权回调。 */
 export function registerBusinessChangeSetTools(ctx:Context,ports:BusinessChangeSetToolsPorts){
- type Current={scope:string;title:string;actor:{ownerId:string;scopeIds:string[]};fingerprint:string;task?:GroupTaskBusinessGrant}
+ type Current={scope:string;title:string;actor:{ownerId:string;scopeIds:string[];sessionId:string};fingerprint:string;task?:GroupTaskBusinessGrant}
  /**
   * 本人普通业务会话沿原授权闸（不放宽）。任务会话只走群明确工作的受限授权：这三项工具须在 Run 冻结的 allowed_tools 中由本人明确授予，
   * 原 Run 未要求停止，宿主事实（群来源 v2 work、摘要、原消息、群许可、同一业务范围、原工作控制）全部成立；子 Agent 不可用。
@@ -39,8 +39,9 @@ export function registerBusinessChangeSetTools(ctx:Context,ports:BusinessChangeS
   const sessionId=exec.agent?.session.id
   if(db&&sessionId&&!ports.readTaskPolicyInTransaction&&await ports.isTaskConversation(sessionId))throw new WorkError('teloa/forbidden','当前宿主未接入事务内工作权限复核，不能采用业务修改。')
   const policy=sessionId?await (db&&ports.readTaskPolicyInTransaction?ports.readTaskPolicyInTransaction(db,sessionId,exec.signal):ports.readTaskPolicy(sessionId,exec.signal)):null
-  if(policy===null)return authorizeBusinessConversation(ports,exec,'业务修改草稿')
-  return authorizeGroupBusinessTask(ports,exec,policy,db)
+  if(policy===null){const current=await authorizeBusinessConversation(ports,exec,'业务修改草稿');return {...current,actor:{...current.actor,sessionId:current.sessionId}}}
+  const current=await authorizeGroupBusinessTask(ports,exec,policy,db)
+  return {...current,actor:{...current.actor,sessionId:current.task.sessionId}}
  }
  /** 任务 Run 的指令身份是宿主提交的那条原 Run 输入（按原生请求身份定位），活动追加不改变它。 */
  const instructionOf=(exec:Pick<ToolExecution,'agent'>,current:Current):ConversationInstructionIdentity=>{

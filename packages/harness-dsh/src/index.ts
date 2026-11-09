@@ -1016,7 +1016,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   let invalidateVoiceContext:(sessionId:string)=>void=()=>{}
   let voiceTaskIdentityChanged:(sessionId:string)=>Promise<boolean>=async()=>true
   const guardedObjectConversations=(links:ObjectConversationService)=>({
-   taskContext:links.taskContext.bind(links),list:links.list.bind(links),bySession:links.bySession.bind(links),
+   taskContext:links.taskContext.bind(links),list:links.list.bind(links),bySession:links.bySession.bind(links),manualBySessionInTransaction:links.manualBySessionInTransaction.bind(links),
    change:async(actor:string,input:unknown,signal?:AbortSignal,revalidate?:()=>Promise<void>)=>{
     const row=taskInput(input,['requestId','kind','objectId','expectedObjectVersion','sessionId','expectedLinkVersion','action','scopeId','sourceOnly'])
     if(typeof row.sessionId==='string'){resident.invalidateOrdinaryRestore(row.sessionId);if(actor===owner&&row.kind==='role')invalidateVoiceContext(row.sessionId)}
@@ -2169,7 +2169,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    return {...binding,submitted:readSessionEvents(resolved.agent.session).some(event=>event.type==='user/message'&&event.surfaceOp==='append'&&event.data.source.kind==='user')}
   },async(actor,sessionId)=>{const guard=await businessBindings.prepareWorkGuard(actor,sessionId);return async(db,input)=>{if(input.kind==='set'&&(await service.snapshotBySession(actor,sessionId)).purpose==='assistant'&&(input.scopeId!=='general'||input.roleId!==null))throw new WorkError('teloa/forbidden','小松鼠主聊保留通用身份，请在独立工作中指定业务与员工。');if(input.kind==='set'||input.kind==='reserve')resident.invalidateOrdinaryRestore(sessionId);if(input.kind==='set')invalidateVoiceContext(sessionId);return guard(db,input)}},async(db,actor)=>['general',...(await new BusinessScopeService(db).list(actor)).map(item=>item.scope).filter(scope=>scope!=='general')],database.dispatchLocks)
   const businessBindings:BusinessConversationBindingService=new BusinessConversationBindingService(database.pool,{id:randomUUID,now:()=>new Date().toISOString()},{drafts:new BusinessConfigurationDraftService(database.pool,{id:randomUUID,now:()=>new Date().toISOString()}),conversations:service,contexts:conversationWork,visibleSessions:async signal=>{const {items}=await ctx.sessionController.list({},signal??new AbortController().signal),archived=new Set(ctx.workspaceRegistry.archivedSessionIds);return items.filter(item=>!archived.has(item.sessionId))}})
-  const projectAdapters=createProjectRuntimeAdapters(ctx,{owner,pool:database.pool,conversations:service,links:workLinks,runs:runService,resources:database.service,roleMemories:roleMemoryService,ownerExecution:new OwnerExecutionAuthority(database.pool,ownerPlans),isBuilder:sessionId=>businessBindings.isBuilder(owner,sessionId)})
+  const projectAdapters=createProjectRuntimeAdapters(ctx,{owner,pool:database.pool,conversations:service,links:workLinks,runs:runService,resources:database.service,roleMemories:roleMemoryService,ownerExecution:new OwnerExecutionAuthority(database.pool,ownerPlans),isBuilder:(sessionId,db)=>businessBindings.isBuilder(owner,sessionId,db)})
   projectVerified=createProjectMemoryVerifiedAdapter({owner,pool:database.pool,runs:runService,inspect:projectAdapters.inspect,resource:projectAdapters.resource})
   projectRuntimeHost=createProjectRuntimeHost(ctx,{
    owner,pool:database.pool,budgets:resident.budgets,

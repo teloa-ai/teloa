@@ -3,6 +3,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,isRecord,businessFieldValueText,type BusinessFieldValue,type BusinessObjectSnapshot,type BusinessDataPage} from '@teloa/contract'
 // 与 business-warehouse.ts 互相引用：两边都只在函数体与构造函数里用到对方，模块求值期不触碰，ESM 循环安全。
 import {BusinessWarehouseService} from './business-warehouse.ts'
+import {initializeBusinessRecordProvenance} from './business-record-provenance.ts'
 
 export type {BusinessObjectSnapshot,BusinessDataPage} from '@teloa/contract'
 
@@ -77,6 +78,7 @@ export async function initializeBusinessData(pool:Pool):Promise<void>{
   owner_id text not null,scope_id text not null,dashboard_id text not null,widget_id text not null,time_range text not null,revision bigint not null check(revision>=0),retry_after timestamptz,
   primary key(owner_id,scope_id,dashboard_id,widget_id,time_range));
  alter table teloa_business_dashboard_data_revisions add column if not exists retry_after timestamptz;`)
+ await initializeBusinessRecordProvenance(pool)
 }
 
 /** 与来源写入同事务登记；计数持久化，重启和刷新失败不会丢掉待更新信号。 */

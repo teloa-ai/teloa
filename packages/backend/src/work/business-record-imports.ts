@@ -5,7 +5,7 @@ import {
  readBusinessImportAnyStageInput,readBusinessImportStageReceiptInput,readBusinessImportGetInput,readBusinessImportAnyInspectInput,
  readBusinessImportAnyPreviewInput,readBusinessImportApplyInput,readBusinessImportRevisionInput,readBusinessImportReceiptInput,
  readBusinessImportAnyDraft,readBusinessImportAnyReceipt,readBusinessImportFileRef,readBusinessImportTable,
- type BusinessImportActor,type BusinessImportAnyDraft,type BusinessImportAnyReceipt,type BusinessImportFileRef,type BusinessImportTable,
+ type BusinessImportActor as ContractBusinessImportActor,type BusinessImportAnyDraft,type BusinessImportAnyReceipt,type BusinessImportFileRef,type BusinessImportTable,
  type BusinessImportFilePort,type BusinessImportTablePort,type BusinessImportIssue,type BusinessImportInspection,type BusinessImportAnyInspection,type BusinessObjectReference,
  readBusinessImportWorkbookInputV2,readBusinessImportWorkbookV2,readBusinessImportTableV2,
  type BusinessImportXlsxPort,type BusinessImportSourceV2,type BusinessImportTableV2,type BusinessImportDraftV2,type BusinessImportWorkbookV2,
@@ -13,6 +13,8 @@ import {
 import type {BusinessDefinitionSourceReader} from './business-definition-source.ts'
 import type {BusinessConfigurationStore} from './business-configuration-store.ts'
 import type {BusinessRecordService} from './business-records.ts'
+import {BusinessRecordSourceService} from './business-record-provenance.ts'
+type BusinessImportActor=ContractBusinessImportActor&{sessionId?:string}
 import type {BusinessSnapshotReferenceService} from './business-snapshot-references.ts'
 import {readBusinessObjectSnapshot,businessObjectSnapshotHash} from './business-data.ts'
 import {businessRecordSchemaFingerprint} from './business-record-schema.ts'
@@ -68,9 +70,9 @@ export class BusinessRecordImportService{
  private readonly identity:{id:()=>string;now:()=>string}
  private readonly dependencies:Dependencies
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},dependencies:Dependencies){this.pool=pool;this.identity=identity;this.dependencies=dependencies}
- private async transaction<T>(write:boolean,run:(db:PoolClient)=>Promise<T>,signal?:AbortSignal):Promise<T>{
+ private async transaction<T>(write:boolean|'consume',run:(db:PoolClient)=>Promise<T>,signal?:AbortSignal):Promise<T>{
   const db=await this.pool.connect()
-  try{await db.query(write?'begin':'begin isolation level repeatable read read only');const result=await run(db);if(write)checkBusinessImportSignal(signal);await db.query('commit');return result}
+  try{await db.query(write===true?'begin':'begin isolation level repeatable read'+(write==='consume'?'':' read only'));const result=await run(db);if(write)checkBusinessImportSignal(signal);await db.query('commit');return result}
   catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  private async lockRequest(db:PoolClient,owner:string,requestId:string){await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['teloa.business-import-request',owner,requestId])])}
@@ -125,11 +127,12 @@ export class BusinessRecordImportService{
   const keys=(await db.query('select source_policy_digest,content_key,canonical_request_id,key_hash,object_id from teloa_business_record_import_source_keys where owner_id=$1 and scope_id=$2 and object_type=$3 and source_identity=$4',[actor.ownerId,receipt.scope,receipt.type,receipt.sourceIdentity])).rows
   if(keys.length!==receipt.created||keys.some(key=>key.source_policy_digest!==receipt.sourcePolicyDigest||key.content_key!==receipt.contentKey||key.canonical_request_id!==receipt.canonicalRequestId||!hashPattern.test(key.key_hash))||!same(keys.map(key=>key.object_id).sort(),receipt.references.map(ref=>ref.id).sort()))throw corrupt()
   for(const ref of receipt.references){
-   const snapshot=(await db.query('select snapshot_hash,snapshot from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5',[actor.ownerId,ref.scope,ref.type,ref.id,ref.version])).rows[0]
+   const snapshot=(await db.query('select snapshot_hash,snapshot,source_restricted from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5',[actor.ownerId,ref.scope,ref.type,ref.id,ref.version])).rows[0]
    if(!snapshot)throw corrupt()
    let stored:ReturnType<typeof readBusinessObjectSnapshot>
    try{stored=readBusinessObjectSnapshot(snapshot.snapshot,ref.scope)}catch{throw corrupt()}
    if(stored.type!==ref.type||stored.id!==ref.id||stored.version!==ref.version||stored.source!=='本地记录'||stored.deletedAt||snapshot.snapshot_hash!==ref.snapshotHash||businessObjectSnapshotHash(stored)!==ref.snapshotHash)throw corrupt()
+   if(snapshot.source_restricted)await new BusinessRecordSourceService(this.pool,this.identity.now).consume(db,actor,ref)
    if(!(await db.query("select 1 from teloa_business_snapshot_references where owner_id=$1 and scope_id=$2 and kind='import' and reference_id=$3 and object_type=$4 and object_id=$5 and object_version=$6",[actor.ownerId,ref.scope,receipt.canonicalRequestId,ref.type,ref.id,ref.version])).rowCount)throw corrupt()
   }
   return readBusinessImportAnyReceipt(receipt)
@@ -178,9 +181,9 @@ export class BusinessRecordImportService{
  }
  async inspectWorkbook(actor:BusinessImportActor,value:unknown,signal?:AbortSignal):Promise<BusinessImportWorkbookV2>{
   const input=readBusinessImportWorkbookInputV2(value);authorize(actor,input.scope);checkBusinessImportSignal(signal);this.xlsx()
-  const initial=await this.transaction(false,db=>this.definition(db,actor,input)),raw=Buffer.from(input.dataBase64,'base64')
+  const initial=await this.transaction(actor.sessionId?'consume':false,db=>this.definition(db,actor,input)),raw=Buffer.from(input.dataBase64,'base64')
   const workbook=await this.workbook(raw,signal);authorize(actor,input.scope);checkBusinessImportSignal(signal)
-  const current=await this.transaction(false,db=>this.definition(db,actor,input))
+  const current=await this.transaction(actor.sessionId?'consume':false,db=>this.definition(db,actor,input))
   if(current.configurationVersion!==initial.configurationVersion||businessRecordSchemaFingerprint(current.definition)!==businessRecordSchemaFingerprint(initial.definition))throw versionConflict()
   return workbook
  }
@@ -196,7 +199,7 @@ export class BusinessRecordImportService{
   const input=readBusinessImportAnyStageInput(value);authorize(actor,input.scope);checkBusinessImportSignal(signal)
   const v2='format' in input;if(v2)this.xlsx()
   const {requestId,...body}=input,stageHash=businessImportHash([v2?'teloa.business-import-stage/v2':'teloa.business-import-stage/v1',body])
-  const prior=await this.transaction(false,async db=>{const row=await this.stageRow(db,actor,requestId);if(!row)return undefined;const draft=await this.draftFact(db,actor,row);if(row.stage_hash!==stageHash)throw conflict();return draft})
+  const prior=await this.transaction(actor.sessionId?'consume':false,async db=>{const row=await this.stageRow(db,actor,requestId);if(!row)return undefined;const draft=await this.draftFact(db,actor,row);if(row.stage_hash!==stageHash)throw conflict();return draft})
   if(prior)return prior
   checkBusinessImportSignal(signal)
   const rawInput=Buffer.from(input.dataBase64,'base64'),workbook=v2?await this.workbook(rawInput,signal):undefined
@@ -223,11 +226,11 @@ export class BusinessRecordImportService{
  }
  async stageReceipt(actor:BusinessImportActor,value:unknown):Promise<BusinessImportAnyDraft|undefined>{
   const input=readBusinessImportStageReceiptInput(value);authorize(actor,input.scope)
-  return this.transaction(false,async db=>{const row=await this.stageRow(db,actor,input.requestId);if(!row)return undefined;const draft=await this.draftFact(db,actor,row);if(draft.scope!==input.scope||draft.type!==input.type)throw forbidden();return draft})
+  return this.transaction(actor.sessionId?'consume':false,async db=>{const row=await this.stageRow(db,actor,input.requestId);if(!row)return undefined;const draft=await this.draftFact(db,actor,row);if(draft.scope!==input.scope||draft.type!==input.type)throw forbidden();return draft})
  }
  async get(actor:BusinessImportActor,value:unknown):Promise<BusinessImportAnyDraft>{
   const input=readBusinessImportGetInput(value);authorize(actor)
-  return this.transaction(false,async db=>this.draftFact(db,actor,await this.draftRow(db,actor,input.draftId)))
+  return this.transaction(actor.sessionId?'consume':false,async db=>this.draftFact(db,actor,await this.draftRow(db,actor,input.draftId)))
  }
  async inspect(actor:BusinessImportActor,value:unknown,signal?:AbortSignal):Promise<BusinessImportAnyInspection>{
   const input=readBusinessImportAnyInspectInput(value),draft=await this.get(actor,{draftId:input.draftId})
@@ -240,7 +243,7 @@ export class BusinessRecordImportService{
  }
  async preview(actor:BusinessImportActor,value:unknown,signal?:AbortSignal):Promise<BusinessImportAnyDraft>{
   const input=readBusinessImportAnyPreviewInput(value);authorize(actor);checkBusinessImportSignal(signal)
-  const initial=await this.transaction(false,async db=>{
+  const initial=await this.transaction(actor.sessionId?'consume':false,async db=>{
    const draft=this.draftOf(actor,await this.draftRow(db,actor,input.draftId));sameFormat(input,draft)
    if(draft.status==='previewed'&&draft.revision===input.expectedRevision+1&&same(draft.mapping,input.mapping))return {kind:'replay' as const,draft}
    if(draft.revision!==input.expectedRevision)throw versionConflict()
@@ -301,7 +304,7 @@ export class BusinessRecordImportService{
  async apply(actor:BusinessImportActor,value:unknown,signal?:AbortSignal):Promise<BusinessImportAnyReceipt>{
   const input=readBusinessImportApplyInput(value);authorize(actor)
   const requestHash=businessImportHash(['teloa.business-import-apply/v1',input])
-  const prior=await this.transaction(false,async db=>{const row=await this.receiptRow(db,actor.ownerId,input.requestId);if(!row)return undefined;if(row.kind!=='apply'||row.request_hash!==requestHash)throw conflict();return this.fixedReceipt(db,actor,row)})
+  const prior=await this.transaction(actor.sessionId?'consume':false,async db=>{const row=await this.receiptRow(db,actor.ownerId,input.requestId);if(!row)return undefined;if(row.kind!=='apply'||row.request_hash!==requestHash)throw conflict();return this.fixedReceipt(db,actor,row)})
   if(prior)return prior
   checkBusinessImportSignal(signal)
   const before=await this.get(actor,{draftId:input.draftId}),reparsed=xlsxDraft(before)?await this.parseXlsx(before,signal):undefined
@@ -386,6 +389,6 @@ export class BusinessRecordImportService{
  async resume(actor:BusinessImportActor,value:unknown):Promise<BusinessImportAnyDraft>{return this.revise(actor,'resume',value)}
  async receipt(actor:BusinessImportActor,value:unknown):Promise<BusinessImportAnyReceipt|undefined>{
   const input=readBusinessImportReceiptInput(value);authorize(actor,input.scope)
-  return this.transaction(false,async db=>{const row=await this.receiptRow(db,actor.ownerId,input.requestId);if(!row||row.kind!=='apply')return undefined;const receipt=await this.fixedReceipt(db,actor,row);if(receipt.scope!==input.scope)throw forbidden();return receipt})
+  return this.transaction(actor.sessionId?'consume':false,async db=>{const row=await this.receiptRow(db,actor.ownerId,input.requestId);if(!row||row.kind!=='apply')return undefined;const receipt=await this.fixedReceipt(db,actor,row);if(receipt.scope!==input.scope)throw forbidden();return receipt})
  }
 }

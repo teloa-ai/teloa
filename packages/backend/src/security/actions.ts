@@ -88,6 +88,7 @@ export async function readSecurityBusinessChain(db:PoolClient,principal:Security
  if(!sourceRow)throw new WorkError('teloa/forbidden','任务没有固定业务来源。')
  const snapshotRow=(await db.query('select * from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5'+suffix,[principal.ownerId,sourceRow.scope_id,sourceRow.object_type,sourceRow.object_id,sourceRow.object_version])).rows[0]
  if(!snapshotRow)throw securityStorageError()
+ if(snapshotRow.source_restricted)throw new WorkError('teloa/forbidden','受项目来源限制的记录不能通过此安全动作执行。')
  const source=readBusinessTaskSource({...sourceRow,task_request_id:taskRow.request_id,task_request_spec:taskRow.request_spec,business_snapshot:snapshotRow.snapshot,business_snapshot_hash:snapshotRow.snapshot_hash,business_source_id:snapshotRow.source_id})
  if(source.reference.scope!==task.scope||source.sourceId!=='security-alert-http')throw new WorkError('teloa/forbidden','安全动作必须来自固定的 HTTP 安全告警。')
  return {task,source,snapshot:{...readBusinessObjectSnapshot(snapshotRow.snapshot,'SOC'),snapshotHash:source.reference.snapshotHash}}

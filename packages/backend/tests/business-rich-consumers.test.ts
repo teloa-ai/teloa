@@ -125,7 +125,7 @@ test('完整v2视图看板页面预览与正式读口计算固定快照，绕过
  const snapshot={scope,type:'customer',id:'one',version:1,title:'客户',source:'本地记录',observedAt:stamp,receivedAt:stamp,quality:'complete' as const,summary:'',fields:[{label:'阶段',value:'新客'},{label:'金额',value:'{"currency":"CNY","decimal":"12.0000"}'}]}
  const queries:string[]=[],db={query:async(sql:string,params:unknown[]=[])=>{
   queries.push(sql)
-  if(sql.startsWith('with ids as (')){assert.deepEqual(params.slice(0,3),['owner',scope,'customer']);return {rows:[{object_id:'one',object_version:1,source_id:'records',snapshot,snapshot_hash:businessObjectSnapshotHash(snapshot)}]}}
+  if(sql.startsWith('with current as (')){assert.deepEqual(params.slice(0,3),['owner',scope,'customer']);assert.match(sql,/from current where not source_restricted/);return {rows:[{object_id:'one',object_version:1,source_id:'records',snapshot,snapshot_hash:businessObjectSnapshotHash(snapshot)}]}}
   return {rows:[{managed:false}]}
  },release:()=>{}}
  const pool={connect:async()=>db} as unknown as Pool,definitions=candidateReader()
@@ -177,11 +177,11 @@ test('同一记录读取器使用版本化固定定义保留金额规范串，�
   if(sql.startsWith('select 1 from teloa_business_record_heads'))return {rows:[{one:1}],rowCount:1}
   if(sql.startsWith('select source_id,current_version'))return {rows:[{source_id:'records',current_version:1,created_at:new Date(stamp)}]}
   if(sql.startsWith('select max(object_version)'))return {rows:[{v:1}]}
-  if(sql.startsWith('select object_version,source_id'))return {rows:[{object_version:1,source_id:'records',snapshot_hash:snapshotHash,snapshot}]}
+  if(sql.startsWith('select object_version,source_id'))return {rows:[{object_version:1,source_id:'records',snapshot_hash:snapshotHash,snapshot,source_restricted:false}]}
   return {rows:[]}
  },release:()=>{}}
  const unavailable=async():Promise<never>=>{throw Error('不得使用旧读取器')}
- const definitions={forScope:unavailable,forScopeVersioned:async()=>[{origin:{kind:'local-configuration',configurationVersion:1,configurationHash:'0'.repeat(64)},objectTypes:[{definition:{...type,domain:scope}}],sources:new Map([['records',{connected:true}]])}]}
+ const definitions={forScope:unavailable,forScopeVersioned:async()=>[{origin:{kind:'local-configuration',configurationVersion:1,configurationHash:'0'.repeat(64)},objectTypes:[{definition:{...type,domain:scope}}],mappings:[],sources:new Map([['records',{connected:true}]])}]}
  const records=new BusinessRecordService({connect:async()=>db} as unknown as Pool,{now:()=>stamp},{definitions,warehouse:{},references:{}} as never)
  assert.deepEqual(await records.get({ownerId:'owner',scopeIds:[scope]},{scope,type:'customer',id:'one'}),{...snapshot,snapshotHash})
 })

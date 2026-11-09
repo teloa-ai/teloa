@@ -14,7 +14,7 @@ function fixture(){
  const pool={query:async(text:string)=>({rows:text.includes('teloa_conversation_work_contexts')?[{session_id:session.id,scope_id:state.scope,role_id:null,version:1,locked:false}]:[]})}
  const ports={owner:'owner',pool,conversations:{snapshotBySession:async()=>binding,repository:{read:async()=>[binding]}},links:{bySession:async()=>[]},runs:async()=>({sessionRun:async()=>null}),resources:{readForIndexInTransaction:async()=>{throw Error('not configured')}}}
  const adapters=createProjectRuntimeAdapters(ctx as never,ports as never)
- return {session,state,adapters,pool}
+ return {session,state,adapters,pool,ports,ctx}
 }
 
 test('普通冷会话采用真实交办范围和官方待办投影，不激活原Agent',async()=>{
@@ -23,6 +23,24 @@ test('普通冷会话采用真实交办范围和官方待办投影，不激活�
  const actor=await f.adapters.inspect('owner','ordinary')
  assert.equal(actor.scope,'sales');assert.equal(actor.kind,'ordinary');assert.equal(actor.submitted,true);assert.equal(actor.pending,true);assert.equal(actor.running,false);assert.equal(f.state.activation,0)
  await assert.rejects(f.adapters.inspect('other','ordinary'),error=>error instanceof WorkError&&error.code==='teloa/forbidden')
+})
+
+test('事务中的普通会话沿同一连接核对人工关联与搭建身份，缺少适配时拒绝',async()=>{
+ const f=fixture(),query=f.pool.query,db={query},state={builder:false,links:0,checked:0}
+ const noConnection=()=>{throw Error('不得在身份事务内额外借连接')}
+ const ports={...f.ports,pool:{query:noConnection,connect:noConnection},
+  runs:async()=>({sessionRun:async(_owner:string,_input:unknown,transaction:unknown)=>{assert.equal(transaction,db);return null}}),
+  links:{bySession:noConnection,manualBySessionInTransaction:async(transaction:unknown,owner:string,input:unknown)=>{assert.equal(transaction,db);assert.equal(owner,'owner');assert.deepEqual(input,{sessionId:'ordinary'});state.links++;return []}},
+  isBuilder:async(sessionId:string,transaction:unknown)=>{assert.equal(sessionId,'ordinary');assert.equal(transaction,db);state.checked++;return state.builder},
+ }
+ const adapters=createProjectRuntimeAdapters(f.ctx as never,ports as never)
+ const ordinary=await adapters.inspectInTransaction(db as never,'owner','ordinary')
+ assert.equal(ordinary.kind,'ordinary');assert.equal(ordinary.scope,'sales');assert.equal(ordinary.bindable,true)
+ state.builder=true
+ assert.equal((await adapters.inspectInTransaction(db as never,'owner','ordinary')).bindable,false)
+ assert.equal(state.links,2);assert.equal(state.checked,2);assert.equal(f.state.activation,0)
+ const missing=createProjectRuntimeAdapters(f.ctx as never,{...ports,links:{bySession:noConnection}} as never)
+ await assert.rejects(missing.inspectInTransaction(db as never,'owner','ordinary'),{code:'teloa/dependency-unavailable'})
 })
 
 test('没有真实已配置模型时等待，不偷偷改用宿主默认模型',async()=>{
@@ -88,8 +106,8 @@ test('本人计划背景沿固定计划授权，人工认可不伪造父会话�
   owner:'owner',pool:{query:async()=>({rows:[{id:run.id}]}),connect:async()=>db},
   conversations:{snapshotBySession:async()=>({id:'conversation',ownerId:'owner',sessionId:session.id,title:'计划工作',purpose:'task-run'})},
   runs:async()=>({sessionRun:async()=>run,conversationParent:async()=>{throw Error('计划不得猜普通会话父请求')}}),
-  ownerExecution:{current:async(_db:unknown,actor:string,value:unknown)=>{
-   assert.equal(actor,'owner');assert.deepEqual(value,executor)
+  ownerExecution:{current:async(transaction:unknown,actor:string,value:unknown)=>{
+   assert.equal(transaction,db);assert.equal(actor,'owner');assert.deepEqual(value,executor)
    if(state.revoked)throw new WorkError('teloa/forbidden','已撤回')
    return {executor,scope:'general',plan:{planId,configVersion:state.configVersion},...(state.source?{source:state.source}:{}),admission:{assertCurrent:()=>{}}}
   }},
@@ -104,6 +122,11 @@ test('本人计划背景沿固定计划授权，人工认可不伪造父会话�
  state.configVersion=3;await assert.rejects(adapters.inspect('owner',session.id),{code:'teloa/forbidden'})
  state.configVersion=2;state.revoked=true;await assert.rejects(adapters.inspect('owner',session.id),{code:'teloa/forbidden'})
  assert.deepEqual(transactions.slice(-3),['begin','rollback','release'])
+ const external=createProjectRuntimeAdapters(ctx as never,{...ports,pool:{connect:async()=>{throw Error('不得另借计划身份连接')}}} as never),before=[...transactions]
+ await assert.rejects(external.inspectInTransaction(db as never,'owner',session.id),{code:'teloa/forbidden'})
+ state.revoked=false
+ assert.equal((await external.inspectInTransaction(db as never,'owner',session.id)).parentSessionId,'fixed-source')
+ assert.deepEqual(transactions,before,'调用方负责原事务的提交或回滚')
 })
 
 test('项目optionalMemories仅普通分身私聊复用原private读取选择，Task/群和员工不冒私有口',async()=>{

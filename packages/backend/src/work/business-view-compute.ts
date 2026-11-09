@@ -181,15 +181,12 @@ function aggregate(measure:BusinessViewMeasure,fields:Map<string,BusinessObjectF
 
 /** owner/scope/type 内取最大版本后再排除 tombstone，硬截 5000；可选 sourceId 进一步核对真实来源归属。 */
 export async function loadBusinessViewSnapshots(db:PoolClient,ownerId:string,scope:string,objectType:string,sourceId?:string):Promise<Array<{snapshot:BusinessObjectSnapshot}>&{truncated:boolean}>{
-  const sql=`with ids as (
-   select distinct object_id from teloa_business_object_snapshots
-   where owner_id=$1 and scope_id=$2 and object_type=$3 order by object_id limit $4
-  ), current as (
-   select distinct on (s.object_id) s.object_id,s.object_version,s.source_id,s.snapshot,s.snapshot_hash
-   from teloa_business_object_snapshots s join ids on ids.object_id=s.object_id
+  const sql=`with current as (
+   select distinct on (s.object_id) s.object_id,s.object_version,s.source_id,s.snapshot,s.snapshot_hash,s.source_restricted
+   from teloa_business_object_snapshots s
    where s.owner_id=$1 and s.scope_id=$2 and s.object_type=$3
    order by s.object_id,s.object_version desc
-  ) select object_id,object_version,source_id,snapshot,snapshot_hash from current order by object_id`
+  ) select object_id,object_version,source_id,snapshot,snapshot_hash from current where not source_restricted order by object_id limit $4`
   const rows=(await db.query(sql,[ownerId,scope,objectType,SCAN_LIMIT])).rows as Array<{object_id:string;object_version:number;source_id:string;snapshot:unknown;snapshot_hash:string}>
   const truncated=rows.length>businessLedgerLimits.scanRows
   const kept=truncated?rows.slice(0,businessLedgerLimits.scanRows):rows
@@ -238,9 +235,9 @@ export class BusinessLedgerService{
   */
  private async loadIds(db:PoolClient,ownerId:string,scope:string,objectType:string):Promise<Set<string>>{
   // 被 tombstone 的对象不算引用目标：先取每个对象的最大版本，再滤掉其中的 tombstone。
-  const rows=(await db.query(`select object_id from (select distinct on (object_id) object_id,snapshot from teloa_business_object_snapshots
+  const rows=(await db.query(`select object_id from (select distinct on (object_id) object_id,snapshot,source_restricted from teloa_business_object_snapshots
    where owner_id=$1 and scope_id=$2 and object_type=$3 order by object_id,object_version desc) as latest
-   where latest.snapshot->>'deletedAt' is null order by object_id limit $4`,[ownerId,scope,objectType,SCAN_LIMIT])).rows as Array<{object_id:string}>
+   where not latest.source_restricted and latest.snapshot->>'deletedAt' is null order by object_id limit $4`,[ownerId,scope,objectType,SCAN_LIMIT])).rows as Array<{object_id:string}>
   if(rows.length>businessLedgerLimits.scanRows)throw unavailable('业务范围 '+scope+' 的对象类型 '+objectType+' 引用目标超过 '+businessLedgerLimits.scanRows+' 个，台账不予截断计算。')
   return new Set(rows.map(row=>row.object_id))
  }

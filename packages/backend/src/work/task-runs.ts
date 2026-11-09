@@ -456,17 +456,18 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    admission.assertCurrent();return admission
   }})
  }
- async conversationParent(owner:string,input:unknown):Promise<ConversationTaskIdentity|null>{
+ async conversationParent(owner:string,input:unknown,transaction?:PoolClient):Promise<ConversationTaskIdentity|null>{
+  const db=transaction??this.pool
   actor(owner);const value=taskInput(input,['taskId','runId'])
   if((value.taskId===undefined)===(value.runId===undefined)||value.taskId!==undefined&&!uuid(value.taskId)||value.runId!==undefined&&!uuid(value.runId))throw new WorkError('teloa/invalid-input','任务或执行身份不正确。')
-  if((await this.pool.query("select to_regclass('teloa_conversation_work_requests') as relation")).rows[0]?.relation===null){
-   const known=await this.pool.query(value.taskId===undefined
+  if((await db.query("select to_regclass('teloa_conversation_work_requests') as relation")).rows[0]?.relation===null){
+   const known=await db.query(value.taskId===undefined
     ?'select 1 from teloa_task_runs run join teloa_tasks task on task.id=run.task_id and task.owner_id=run.owner_id where run.owner_id=$1 and run.id=$2'
     :'select 1 from teloa_tasks where owner_id=$1 and id=$2',[owner,value.taskId??value.runId])
    if(!known.rowCount)throw new WorkError('teloa/forbidden','任务或执行不属于本人。')
    return null
   }
-  const row=(await this.pool.query(value.taskId===undefined
+  const row=(await db.query(value.taskId===undefined
    ?'select task.request_id as child_request_id,parent.* from teloa_task_runs run join teloa_tasks task on task.id=run.task_id and task.owner_id=run.owner_id left join teloa_conversation_work_requests parent on parent.owner_id=task.owner_id and parent.task_child_request_id=task.request_id where run.owner_id=$1 and run.id=$2'
    :'select task.request_id as child_request_id,parent.* from teloa_tasks task left join teloa_conversation_work_requests parent on parent.owner_id=task.owner_id and parent.task_child_request_id=task.request_id where task.owner_id=$1 and task.id=$2',[owner,value.taskId??value.runId])).rows[0]
   if(!row)throw new WorkError('teloa/forbidden','任务或执行不属于本人。')
@@ -753,8 +754,9 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    return {run:await this.readVerified(db,owner,row),row,retained:retained.length>0}
  }
  /** 只读选择有持久同源链证明的当前或最近执行；不授予已结束 Run 新输入或模型许可。 */
- async sessionRun(owner:string,input:unknown):Promise<TaskRun|null>{
+ async sessionRun(owner:string,input:unknown,transaction?:PoolClient):Promise<TaskRun|null>{
   actor(owner);const value=taskInput(input,['sessionId']);if(!session(value.sessionId))throw new WorkError('teloa/invalid-input','会话身份无效。')
+  if(transaction)return (await this.sessionRunInTransaction(transaction,owner,value.sessionId as string))?.run??null
   const db=await this.pool.connect()
   try{await db.query('begin');const selected=await this.sessionRunInTransaction(db,owner,value.sessionId as string);await db.query('commit');return selected?.run??null}
   catch(error){await db.query('rollback');throw error}finally{db.release()}

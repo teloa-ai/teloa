@@ -1,6 +1,8 @@
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,businessDashboardLimits} from '@teloa/contract'
 import {businessObjectSnapshotHash,readBusinessObjectSnapshot} from './business-data.ts'
+import {readBusinessRecordSources,saveBusinessRecordSources,mergeBusinessRecordSources,businessRecordSourcesRestricted} from './business-record-provenance.ts'
+import type {ArtifactProvenance} from './artifact-provenance.ts'
 
 /**
  * 快照数据仓语义（规格 §4.2）：唯一真源仍是 `teloa_business_object_snapshots`，这里只补「当前版本」「tombstone」
@@ -73,14 +75,14 @@ export function currentVersionSubquery(includeDeleted:boolean,objectTypeParam:nu
  if(!Number.isSafeInteger(objectTypeParam)||objectTypeParam<3)throw Error('对象类型参数序号不合法。')
  if(schema!==undefined&&!/^[a-z_][a-z0-9_]{0,62}$/.test(schema))throw Error('快照表模式名不合法。')
  const latest='select distinct on (object_id) * from '+(schema===undefined?'':schema+'.')+'teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$'+objectTypeParam+' order by object_id,object_version desc'
- return includeDeleted?'('+latest+')':"(select * from ("+latest+") as latest where latest.snapshot->>'deletedAt' is null)"
+ return '(select * from ('+latest+') as latest where not latest.source_restricted'+(includeDeleted?'':" and latest.snapshot->>'deletedAt' is null")+')'
 }
 
 /**
  * 以外键钉住某个对象版本的表：清理若删到它们引用的历史版本会整批 23503 失败，因此逐表排除。
  * 表名只取这里的常量；不存在的表（只装了业务数据那几张的库）直接跳过。
  */
-const referencingTables=['teloa_business_task_sources','teloa_security_actions','teloa_business_snapshot_references','teloa_business_object_work_links','teloa_business_task_result_references'] as const
+const referencingTables=['teloa_business_task_sources','teloa_security_actions','teloa_business_snapshot_references','teloa_business_object_work_links','teloa_business_task_result_references','teloa_business_record_source_snapshots','teloa_business_record_input_sources'] as const
 
 export class BusinessWarehouseService{
  private readonly pool:Pool
@@ -108,19 +110,21 @@ export class BusinessWarehouseService{
   * 写 tombstone：复制当前版本（fields 等一并沿用），version+1，snapshot.deletedAt=now。
   * 对象不存在或当前版本已是 tombstone 则不写，返回 false；并发两次写同一版本号时后到的一方同样返回 false。
   */
- async tombstone(db:PoolClient,ownerId:string,scope:string,objectType:string,objectId:string,sourceId:string):Promise<boolean>{
-  const row=(await db.query(`select object_version,snapshot_hash,snapshot from teloa_business_object_snapshots
-    where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 order by object_version desc limit 1 for update`,[ownerId,scope,objectType,objectId])).rows[0] as {object_version:number;snapshot_hash:string;snapshot:unknown}|undefined
+ async tombstone(db:PoolClient,ownerId:string,scope:string,objectType:string,objectId:string,sourceId:string,source?:ArtifactProvenance):Promise<boolean>{
+  const row=(await db.query(`select object_version,snapshot_hash,snapshot,source_restricted from teloa_business_object_snapshots
+    where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 order by object_version desc limit 1 for update`,[ownerId,scope,objectType,objectId])).rows[0] as {object_version:number;snapshot_hash:string;snapshot:unknown;source_restricted:boolean}|undefined
   if(!row)return false
   let stored
   try{stored=readBusinessObjectSnapshot(row.snapshot,scope)}catch{throw corrupt('固定业务对象快照格式不正确。')}
   if(businessObjectSnapshotHash(stored)!==row.snapshot_hash||stored.type!==objectType||stored.id!==objectId||stored.version!==row.object_version)throw corrupt('固定业务对象快照与摘要不一致。')
   if(stored.deletedAt!==undefined)return false
+  const provenance=mergeBusinessRecordSources([...(source?[source]:[]),...(source||row.source_restricted?[await readBusinessRecordSources(db,ownerId,{scope,type:objectType,id:objectId,version:row.object_version,snapshotHash:row.snapshot_hash})]:[])])
   const now=this.identity.now()
   // 再过一遍读取器：键序与校验与读回时逐字相同，摘要因此可重算。
   const item=readBusinessObjectSnapshot({...stored,version:stored.version+1,deletedAt:now},scope)
-  const inserted=await db.query(`insert into teloa_business_object_snapshots(owner_id,scope_id,object_type,object_id,object_version,snapshot_hash,snapshot,source_id,first_seen_at)
-    values($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict do nothing`,[ownerId,scope,objectType,objectId,item.version,businessObjectSnapshotHash(item),JSON.stringify(item),sourceId,now])
+  const inserted=await db.query(`insert into teloa_business_object_snapshots(owner_id,scope_id,object_type,object_id,object_version,snapshot_hash,snapshot,source_id,first_seen_at,source_restricted)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict do nothing`,[ownerId,scope,objectType,objectId,item.version,businessObjectSnapshotHash(item),JSON.stringify(item),sourceId,now,businessRecordSourcesRestricted(provenance)])
+  if(inserted.rowCount)await saveBusinessRecordSources(db,ownerId,{scope,type:objectType,id:objectId,version:item.version,snapshotHash:businessObjectSnapshotHash(item)},provenance)
   return inserted.rowCount===1
  }
 

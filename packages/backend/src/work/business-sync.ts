@@ -456,8 +456,8 @@ export class BusinessSyncService{
     if(prior.request_hash!==requestHash||['scope','type','id','version','snapshotHash'].some(key=>(prior.execution.reference as Record<string,unknown>)[key]!==reference[key as keyof BusinessObjectReference]))throw new WorkError('teloa/conflict','本轮已经记录其他成果。')
     await db.query('commit');return prior.result
    }
-   const source=(await db.query('select object_version,snapshot_hash,snapshot from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 order by object_version desc limit 1 for share',[owner,scope,reference.type,reference.id])).rows[0]
-   if(!source)throw forbidden()
+   const source=(await db.query('select object_version,snapshot_hash,snapshot,source_restricted from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 order by object_version desc limit 1 for share',[owner,scope,reference.type,reference.id])).rows[0]
+   if(!source||source.source_restricted)throw forbidden()
    if(source.object_version!==reference.version||source.snapshot_hash!==reference.snapshotHash||source.snapshot.deletedAt!==undefined)throw new WorkError('teloa/version-conflict','业务对象已更新，请基于当前版本重新处理。')
    const original=readBusinessObjectSnapshot(source.snapshot,scope)
    if(businessObjectSnapshotHash(original)!==reference.snapshotHash)throw corrupt('原始业务快照与摘要不一致。')

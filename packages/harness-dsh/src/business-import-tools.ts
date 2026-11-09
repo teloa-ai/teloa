@@ -31,7 +31,7 @@ function readQuery(args:unknown,scope:string){
 
 /** 仅用公开工具审批；字段、关联及固定来源的最终判断仍在同一apply事务内完成。 */
 export function registerBusinessImportTools(ctx:Context,ports:BusinessImportToolsPorts):()=>void{
- const authorize=async(exec:Pick<ToolExecution,'agent'|'signal'>)=>({...await authorizeBusinessConversation(ports,exec,'业务表格导入'),instruction:readConversationInstructionIdentity(exec.agent!)})
+ const authorize=async(exec:Pick<ToolExecution,'agent'|'signal'>)=>{const current=await authorizeBusinessConversation(ports,exec,'业务表格导入');return {...current,actor:{...current.actor,sessionId:current.sessionId},instruction:readConversationInstructionIdentity(exec.agent!)}}
  type Authorized=Awaited<ReturnType<typeof authorize>>
  const same=(before:Authorized,after:Authorized)=>{if(before.fingerprint!==after.fingerprint||industryUpdateCanonical(before.instruction)!==industryUpdateCanonical(after.instruction))throw conflict()}
  const get=async(current:Authorized,input:{draftId:string})=>{

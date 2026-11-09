@@ -10,12 +10,13 @@ import type {ProjectRuntimeHostPorts} from './project-runtime-host.ts'
 import {readSessionEvents} from './session-events.ts'
 import {artifactInputSources,bindArtifactInputSources} from './artifact-input-guard.ts'
 
+type Db=Parameters<TaskRunService['executionAdmissionInTransaction']>[0]
 type Ports={
  owner:string;pool:TaskRunService['pool'];conversations:Pick<ConversationService,'snapshotBySession'|'repository'>
- links:Pick<ObjectConversationService,'bySession'>;runs:()=>Promise<Pick<TaskRunService,'sessionRun'|'conversationParent'>>
+ links:Pick<ObjectConversationService,'bySession'>&Partial<Pick<ObjectConversationService,'manualBySessionInTransaction'>>;runs:()=>Promise<Pick<TaskRunService,'sessionRun'|'conversationParent'>>
  resources:Pick<ResourceService,'readForIndexInTransaction'>;roleMemories:()=>Promise<Pick<RoleMemoryService,'confirmedForExperience'|'confirmedForRun'>>
  ownerExecution?:Pick<OwnerExecutionAuthority,'current'>
- isBuilder?:(sessionId:string)=>Promise<boolean>
+ isBuilder?:(sessionId:string,db?:Db)=>Promise<boolean>
 }
 const denied=()=>new WorkError('teloa/forbidden','项目执行者的真实归属或业务范围已不可核验。')
 const unavailable=()=>new WorkError('teloa/dependency-unavailable','原会话模型配置尚不可读取，请稍后继续。')
@@ -33,7 +34,8 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
   const session=Session.create(SessionId(sessionId),cold.events,cold.meta,SessionLogOffset(cold.inheritedEventCount))
   return {session,live:undefined,events:cold.events}
  }
- const inspect=async(actor:string,sessionId:string,ancestors=new Set<string>()):Promise<ProjectRuntimeActor>=>{
+ const inspect=async(actor:string,sessionId:string,ancestors=new Set<string>(),transaction?:Db):Promise<ProjectRuntimeActor>=>{
+  const reader=transaction??ports.pool
   owner(actor);if(ancestors.has(sessionId)||ancestors.size>=32)throw denied();ancestors.add(sessionId)
   const {session,live,events}=await snapshot(sessionId),coldInbox=live?undefined:ctx.sessionProjections.stateOf(session,'inbox')
   if(!live&&!coldInbox)throw denied()
@@ -42,13 +44,13 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
   const state={sessionId,submitted,running:live?.status==='running',pending}
   if(session.header.origin==='subagent'){
    const parentSessionId=session.header.parentSession;if(!parentSessionId)throw denied()
-   const parent=await inspect(actor,parentSessionId,ancestors)
+   const parent=await inspect(actor,parentSessionId,ancestors,transaction)
    const {parentMessageId:_originalParentMessage,...inherited}=parent
    return {...inherited,...state,title:parent.title,kind:'subagent',parentSessionId}
   }
   const binding=await ports.conversations.snapshotBySession(actor,sessionId)
   if(binding.sessionId!==sessionId||binding.ownerId!==actor)throw denied()
-  const runs=await ports.runs(),run=await runs.sessionRun(actor,{sessionId})
+  const runs=await ports.runs(),run=await runs.sessionRun(actor,{sessionId},transaction)
   if(run){
    if(run.sessionId!==sessionId)throw denied()
    // 后端已核对固定输入、归属与多轮同源链；这里不从消息文本猜测 task 身份。
@@ -57,48 +59,49 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
     if(input.task?.scope!=='general'||typeof input.task.goal!=='string'||run.roleId!==null)throw denied()
     if(run.lineage?.definition?.planId===run.executor.grantId){
      if(!ports.ownerExecution||run.lineage.definition.definitionVersion!==run.executor.grantVersion)throw denied()
-     const db=await ports.pool.connect()
+     const db=transaction??await ports.pool.connect()
      try{
-      await db.query('begin')
+      if(!transaction)await db.query('begin')
       const grant=await ports.ownerExecution.current(db,actor,run.executor)
       if(!grant.plan||grant.plan.planId!==run.executor.grantId||grant.plan.configVersion!==run.executor.grantVersion)throw denied()
       grant.admission.assertCurrent()
-      await db.query('commit')
+      if(!transaction)await db.query('commit')
       return {...state,title:binding.title,kind:'task',taskId:run.taskId,scope:'general',scopes:['general'],goal:input.task.goal,...(grant.source?{parentSessionId:grant.source.sessionId,parentMessageId:grant.source.messageId}:{})}
-     }catch(error){await db.query('rollback');throw error}finally{db.release()}
+     }catch(error){if(!transaction)await db.query('rollback');throw error}finally{if(!transaction)db.release()}
     }
-    const parent=await runs.conversationParent(actor,{runId:run.id})
+    const parent=await runs.conversationParent(actor,{runId:run.id},transaction)
     if(parent?.executor!=='general')throw denied()
-    const row=(await ports.pool.query('select * from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[actor,parent.requestId])).rows[0]
+    const row=(await reader.query('select * from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[actor,parent.requestId])).rows[0]
     if(!row)throw denied();const original=readStoredConversationWorkRequest(row)
     if(original.sessionId!==parent.sessionId||original.requestId!==run.executor.grantId||original.executor!=='general')throw denied()
     return {...state,title:binding.title,kind:'task',taskId:run.taskId,scope:'general',scopes:['general'],goal:input.task.goal,parentSessionId:parent.sessionId,parentMessageId:original.messageId}
    }
    if(!input.task?.scope||typeof input.task.goal!=='string'||input.role?.id!==run.roleId)throw denied()
-   const roleRow=(await ports.pool.query('select * from teloa_roles where owner_id=$1 and id=$2',[actor,run.roleId])).rows[0]
-   if(!roleRow)throw denied();const currentRole=readStoredRole(roleRow),role=run.roleSnapshot?await fixedRoleConfiguration(ports.pool,currentRole,run.roleSnapshot.version):currentRole
-   const authorizationVersion=await roleAuthorizationVersion(ports.pool,currentRole)
+   const roleRow=(await reader.query('select * from teloa_roles where owner_id=$1 and id=$2',[actor,run.roleId])).rows[0]
+   if(!roleRow)throw denied();const currentRole=readStoredRole(roleRow),role=run.roleSnapshot?await fixedRoleConfiguration(reader,currentRole,run.roleSnapshot.version):currentRole
+   const authorizationVersion=await roleAuthorizationVersion(reader,currentRole)
    if(role.ownerId!==actor||role.state==='retired'||input.task.scope!=='general'&&!roleSupportsScope(role.scopes,input.task.scope))throw denied()
-   const parent=await runs.conversationParent(actor,{runId:run.id})
+   const parent=await runs.conversationParent(actor,{runId:run.id},transaction)
    let parentMessageId:string|undefined
-   if(parent){const row=(await ports.pool.query('select * from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[actor,parent.requestId])).rows[0];if(!row)throw denied();const original=readStoredConversationWorkRequest(row);if(original.sessionId!==parent.sessionId||original.requestId!==parent.requestId)throw denied();parentMessageId=original.messageId}
+   if(parent){const row=(await reader.query('select * from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[actor,parent.requestId])).rows[0];if(!row)throw denied();const original=readStoredConversationWorkRequest(row);if(original.sessionId!==parent.sessionId||original.requestId!==parent.requestId)throw denied();parentMessageId=original.messageId}
    return {...state,title:binding.title,kind:'task',taskId:run.taskId,scope:input.task.scope,scopes:[...new Set([input.task.scope,...role.scopes])],roleId:role.id,roleKind:role.kind,roleVersion:role.version,roleAuthorizationVersion:authorizationVersion,goal:input.task.goal,...parent?{parentSessionId:parent.sessionId,parentMessageId:parentMessageId!}:{}}
   }
   if(binding.purpose==='task-run')throw denied()
-  const links=(await ports.links.bySession(actor,{sessionId})).filter(link=>link.kind==='role'&&link.active)
+  if(transaction&&!ports.links.manualBySessionInTransaction)throw new WorkError('teloa/dependency-unavailable','项目身份的事务内读取尚未就绪。')
+  const links=(transaction?await ports.links.manualBySessionInTransaction!(transaction,actor,{sessionId}):await ports.links.bySession(actor,{sessionId})).filter(link=>link.kind==='role'&&link.active)
   if(links.length>1)throw denied()
   const link=links[0],stored=(await ports.conversations.repository.read()).find(row=>row.sessionId===sessionId)
   if(link){
    if(link.conversationId!==binding.id||link.sessionId!==sessionId||stored?.requestedRoleId&&stored.requestedRoleId!==link.objectId)throw denied()
-   const roleRow=(await ports.pool.query('select * from teloa_roles where owner_id=$1 and id=$2',[actor,link.objectId])).rows[0]
+   const roleRow=(await reader.query('select * from teloa_roles where owner_id=$1 and id=$2',[actor,link.objectId])).rows[0]
    if(!roleRow)throw denied();const role=readStoredRole(roleRow),scope=link.scopeId??(role.scopes.length===1?role.scopes[0]:undefined)
    if(role.ownerId!==actor||role.state==='retired'||!scope||!roleSupportsScope(role.scopes,scope))throw denied()
-   return {...state,title:binding.title,kind:'employee',scope,scopes:[...role.scopes],roleId:role.id,roleKind:role.kind,roleVersion:role.version,roleAuthorizationVersion:await roleAuthorizationVersion(ports.pool,role),roleInputBoundary:roleInputBoundary(role)}
+   return {...state,title:binding.title,kind:'employee',scope,scopes:[...role.scopes],roleId:role.id,roleKind:role.kind,roleVersion:role.version,roleAuthorizationVersion:await roleAuthorizationVersion(reader,role),roleInputBoundary:roleInputBoundary(role)}
   }
   if(stored?.requestedRoleId)throw denied()
-  const context=(await ports.pool.query('select * from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2',[actor,sessionId])).rows[0]
+  const context=(await reader.query('select * from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2',[actor,sessionId])).rows[0]
   const scope=context?readStoredConversationWorkContext(context).scopeId:'general'
-  const bindable=binding.purpose!=='assistant'&&!await ports.isBuilder?.(sessionId)
+  const bindable=binding.purpose!=='assistant'&&!await ports.isBuilder?.(sessionId,transaction)
   return {...state,title:binding.title,kind:'ordinary',scope,bindable}
  }
  const sessions:ProjectRuntimeHostPorts['sessions']=async actor=>{
@@ -187,5 +190,5 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
   await inspect(ports.owner,sessionId)
   return combineWorkAccessLeases([await workAccess.authorizeSessionCapabilities(sessionId,'prompt'),await workAccess.authorize({kind:'capability',capability:'general-agent',ownerId:ports.owner,sessionId,objectId:sessionId,operation:'run'})])
  }
- return {inspect:(actor:string,id:string)=>inspect(actor,id),sessions,resource,optionalMemories,privateMemory,model,authorize,conversation:(actor:string,id:string)=>{owner(actor);return ports.conversations.snapshotBySession(actor,id)}}
+ return {inspect:(actor:string,id:string)=>inspect(actor,id),inspectInTransaction:(db:Db,actor:string,id:string)=>inspect(actor,id,new Set(),db),sessions,resource,optionalMemories,privateMemory,model,authorize,conversation:(actor:string,id:string)=>{owner(actor);return ports.conversations.snapshotBySession(actor,id)}}
 }

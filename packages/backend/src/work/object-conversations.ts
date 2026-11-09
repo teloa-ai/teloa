@@ -93,6 +93,12 @@ export class ObjectConversationService{
   // 运行身份来自规范Run，不允许手工关联把该会话改挂到另一个员工；普通手工会话不变。
   return derived.length?[...manual.filter(link=>link.kind!=='role'),...derived.map(entry=>entry.link)]:manual
  }
+ /** 调用方已经在同一事务核对 Run 不存在后，读取人工员工关联，避免再借连接查询派生目录。 */
+ async manualBySessionInTransaction(db:PoolClient,owner:string,input:unknown):Promise<ObjectConversation[]>{
+  const row=taskInput(input,['sessionId'])
+  if(typeof owner!=='string'||!owner.trim()||owner.length>128||!session(row.sessionId))throw new WorkError('teloa/invalid-input','需要有效的本人及会话身份。')
+  return (await db.query("select * from teloa_object_conversations where owner_id=$1 and session_id=$2 and active=true and source_only=false order by case when kind='role' then 0 else 1 end,updated_at desc,object_id for share",[owner,row.sessionId])).rows.map(read)
+ }
  async change(owner:string,input:unknown,signal?:AbortSignal,revalidate?:()=>Promise<void>):Promise<ObjectConversation>{
   const row=taskInput(input,['requestId','kind','objectId','expectedObjectVersion','sessionId','expectedLinkVersion','action','scopeId','sourceOnly']);target(owner,row)
   if(!uuid(row.requestId)||!session(row.sessionId)||!positive(row.expectedObjectVersion)||!Number.isSafeInteger(row.expectedLinkVersion)||(row.expectedLinkVersion as number)<0||!['link','unlink'].includes(String(row.action))||(row.scopeId!==undefined&&!session(row.scopeId)))throw new WorkError('teloa/invalid-input','关联动作、业务范围或版本不合法。')

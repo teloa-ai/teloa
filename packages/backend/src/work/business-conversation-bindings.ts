@@ -166,12 +166,12 @@ export class BusinessConversationBindingService{
   await this.native(a.ownerId,r,sessionId)
   return this.authorize(a,r)
  }
- async isBuilder(owner:string,sessionId:string):Promise<boolean>{
+ async isBuilder(owner:string,sessionId:string,transaction?:PoolClient):Promise<boolean>{
   actorValid({ownerId:owner,scopeIds:[]});readBusinessConversationSession({sessionId})
   // 不调用 contexts 或 drafts：交办上下文 inspect 也会使用此守卫，必须保持单向依赖。
   const n=await this.ports.conversations.bySession(owner,sessionId)
   if(n.ownerId!==owner||n.status!=='ready')throw forbidden()
-  const r=await this.forNative(owner,n)
+  const r=await this.forNative(owner,n,transaction??this.pool)
   if(!r)return false
   this.matches(owner,r,n,sessionId)
   return r.kind==='builder'

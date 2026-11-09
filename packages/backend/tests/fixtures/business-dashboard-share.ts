@@ -30,7 +30,7 @@ export function fixture(objects:BusinessObjectSnapshot[],options:{legacySql?:boo
  const db={query:async(sql:string,values:unknown[]=[])=>{
   commands.push({sql,values})
   if(sql.startsWith('begin')||sql==='commit'||sql==='rollback')return {rows:[]}
-  if(sql.startsWith('with ids as')){assert.deepEqual(values.slice(0,3),[ownerId,scope,'customer']);return {rows:objects.map(snapshot=>({object_id:snapshot.id,object_version:snapshot.version,source_id:'records',snapshot_hash:snapshot.snapshotHash,snapshot:(()=>{const {snapshotHash:_,...body}=snapshot;return body})()}))}}
+  if(sql.startsWith('with current as')){assert.deepEqual(values.slice(0,3),[ownerId,scope,'customer']);assert.match(sql,/from current where not source_restricted/);return {rows:objects.map(snapshot=>({object_id:snapshot.id,object_version:snapshot.version,source_id:'records',snapshot_hash:snapshot.snapshotHash,snapshot:(()=>{const {snapshotHash:_,...body}=snapshot;return body})()}))}}
   if(sql.startsWith('select distinct on(object_id)'))return {rows:objects.map(snapshot=>({object_id:snapshot.id,first_seen_at:new Date(snapshot.observedAt)}))}
   if(sql.includes('teloa_business_data_changes')||sql.includes('teloa_business_dashboard_data_revisions'))return {rows:[]}
   if(sql.includes('pg_locks'))return {rows:[{held:false}]}

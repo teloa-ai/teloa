@@ -27,5 +27,5 @@ export async function authorizeBusinessConversation(ports:BusinessConversationAu
  if(selected.length!==1||typeof selected[0]!.title!=='string'||!selected[0]!.title.trim())throw new WorkError('teloa/forbidden','当前本人已无权访问该业务。')
  exec.signal.throwIfAborted()
  const actor={ownerId:ports.owner,scopeIds:[scope]}
- return {scope,title:selected[0]!.title,actor,fingerprint:JSON.stringify([ports.owner,auth.sessionId,context.scopeId,context.roleId,context.version,binding??null])}
+ return {scope,title:selected[0]!.title,actor,sessionId:auth.sessionId,fingerprint:JSON.stringify([ports.owner,auth.sessionId,context.scopeId,context.roleId,context.version,binding??null])}
 }

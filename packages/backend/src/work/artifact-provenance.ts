@@ -39,7 +39,7 @@ export async function initializeArtifactProvenance(pool:Pool){await pool.query(`
  drop trigger if exists teloa_artifact_source_snapshots_immutable on teloa_artifact_source_snapshots;
  create trigger teloa_artifact_source_snapshots_immutable before update or delete on teloa_artifact_source_snapshots for each row execute function teloa_reject_artifact_source_mutation();
 `)}
-function read(value:unknown):ArtifactProvenance{
+export function readDerivedSourceProvenance(value:unknown):ArtifactProvenance{
  try{
   const row=artifactInput(value,['projects','parents'])
   if(!Array.isArray(row.projects)||!Array.isArray(row.parents)||row.projects.length>1024||row.parents.length>4096)throw corrupt()
@@ -58,8 +58,9 @@ function read(value:unknown):ArtifactProvenance{
   return {projects,parents}
  }catch{throw corrupt()}
 }
+const read=readDerivedSourceProvenance
 async function tables(db:Db){return new Set((await db.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[[
- 'teloa_task_runs','teloa_artifact_revision_producers','teloa_project_context_uses','teloa_project_knowledge_reads','teloa_project_work_contexts','teloa_role_memories',
+ 'teloa_task_runs','teloa_artifact_revision_producers','teloa_project_context_uses','teloa_project_knowledge_reads','teloa_project_work_contexts','teloa_role_memories','teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_artifact_input_versions',
  ]])).rows.map(row=>row.name as string))}
 /** 旧的无版本绑定只回到首次登记时已存在的版本，不随后来成果修订漂移。 */
 export async function artifactSessionInputs(db:Db,owner:string,sessions:readonly string[],before?:Date):Promise<ArtifactSourceReference[]>{
@@ -81,8 +82,8 @@ export async function captureArtifactProvenance(db:Db,owner:string,reference:Art
  return captureSourceProvenance(db,owner,reference,source,sessions,before)
 }
 /** 工作写入其他目标前读取相同的来源链，不创建虚构成果或把普通保存当作发布。 */
-export async function captureWorkSourceProvenance(db:Db,owner:string,source:SavedArtifactSource,sessions:readonly string[]):Promise<ArtifactProvenance>{
- return captureSourceProvenance(db,owner,null,source,sessions)
+export async function captureWorkSourceProvenance(db:Db,owner:string,source:SavedArtifactSource,sessions:readonly string[],before?:Date):Promise<ArtifactProvenance>{
+ return captureSourceProvenance(db,owner,null,source,sessions,before)
 }
 async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSourceReference|null,source:SavedArtifactSource,sessions:readonly string[],before?:Date):Promise<ArtifactProvenance>{
  const present=await tables(db),sessionIds=new Set(sessions),projects=new Map<string,ArtifactProjectSource>(),parents=new Map<string,ArtifactSourceReference>()
@@ -120,7 +121,18 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
   const ids=[...new Set([...projects.values()].flatMap(p=>p.sources.filter(s=>s.kind==='role').map(s=>s.id)))]
   if(ids.length)for(const row of (await db.query('select source_snapshot from teloa_role_memories where owner_id=$1 and id=any($2::uuid[])',[owner,ids])).rows){const ref=row.source_snapshot?.source;if(ref?.kind==='artifact')parent({artifactId:projectRuntimeUuid(ref.id),version:projectRuntimeVersion(ref.version,1)})}
  }
- for(const ref of await artifactSessionInputs(db,owner,[...sessionIds],before))parent(ref)
+ if(present.has('teloa_artifact_input_versions'))for(const ref of await artifactSessionInputs(db,owner,[...sessionIds],before))parent(ref)
+ // 记录被用于后续摘要或成果时，继承读取当时固定的来源，不随记录后来修改漂移。
+ for(const table of ['teloa_business_record_input_sources','teloa_business_change_input_sources'])if(present.has(table)&&sessionIds.size){
+  const inputs=(await db.query('select provenance from '+table+' where owner_id=$1 and session_id=any($2::text[]) and ($3::timestamptz is null or created_at<=$3) limit 4097',[owner,[...sessionIds],before??null])).rows
+  if(inputs.length>4096)throw limit()
+  for(const input of inputs){const origin=read(input.provenance);for(const ref of origin.parents)parent(ref);for(const source of origin.projects){
+   const group=include(source.projectId,source.sessionId,source.generation)
+   group.manifestIds=[...new Set([...group.manifestIds,...source.manifestIds])]
+   group.sources=[...new Map([...group.sources,...source.sources].map(item=>[JSON.stringify(item),item])).values()]
+   group.resources=[...new Map([...group.resources,...source.resources].map(item=>[JSON.stringify(item),item])).values()]
+  }}
+ }
  if(reference){
  if(reference.version>1)parent({artifactId:reference.artifactId,version:reference.version-1})
  // 同一固定来源的普通副本沿最早已保存的原件；名称、备注及相同字节不是发布授权。

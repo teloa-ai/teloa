@@ -12,6 +12,7 @@ export type ProjectRuntimeActor={sessionId:string;title:string;scope:string;subm
 export type ProjectRuntimeResourceContent={id:string;title:string;version:number;hash:string;markdown:string;scopeIds:string[];sourceId?:string}
 export type ProjectRuntimePorts={
  inspect(owner:string,sessionId:string):Promise<ProjectRuntimeActor>
+ inspectInTransaction?(db:PoolClient,owner:string,sessionId:string):Promise<ProjectRuntimeActor>
  sessions?(owner:string):Promise<Array<{sessionId:string;title:string}>>
  resource?(db:PoolClient,owner:string,id:string,scopes:string[]):Promise<ProjectRuntimeResourceContent>
  /** 岗位记忆只返回当前已确认、来源有效且范围获准的内容；候选与撤回记录不进入投影。 */

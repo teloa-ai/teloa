@@ -105,8 +105,9 @@ function mappedActionInput(input:BusinessActionInput,snapshot:Omit<BusinessObjec
 
 /** 群任务与对象交办共用固定版本读取，不接受调用方提供正文或 sourceId。调用方先核验目标业务权限。 */
 export async function readFixedBusinessTaskReference(db:PoolClient,owner:string,reference:BusinessObjectReference,lock:boolean):Promise<BusinessTaskReferenceSnapshot>{
- const found=(await db.query(`select snapshot_hash,snapshot,source_id from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5${lock?' for share':''}`,[owner,reference.scope,reference.type,reference.id,reference.version])).rows[0]
+ const found=(await db.query(`select snapshot_hash,snapshot,source_id,source_restricted from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5${lock?' for share':''}`,[owner,reference.scope,reference.type,reference.id,reference.version])).rows[0]
  if(!found){const other=(await db.query('select 1 from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 limit 1',[owner,reference.scope,reference.type,reference.id])).rows[0];throw new WorkError(other?'teloa/version-conflict':'teloa/forbidden',other?'业务对象版本已变化，请重新选择固定快照。':'业务对象不存在或不属于本人。')}
+ if(found.source_restricted)throw new WorkError('teloa/forbidden','此记录保留来源限制，请在原项目中使用记录工具；当前交办入口不能传递这些限制。')
  let snapshot:ReturnType<typeof readBusinessObjectSnapshot>;try{snapshot=readBusinessObjectSnapshot(found.snapshot,reference.scope)}catch{throw new WorkError('teloa/storage-corrupt','固定业务对象快照格式不正确。')}
  if(snapshot.type!==reference.type||snapshot.id!==reference.id||snapshot.version!==reference.version||businessObjectSnapshotHash(snapshot)!==found.snapshot_hash||!text(found.source_id,businessMcpSourceIdMaxLength))throw new WorkError('teloa/storage-corrupt','固定业务对象快照与摘要不一致。')
  if(found.snapshot_hash!==reference.snapshotHash)throw new WorkError('teloa/version-conflict','业务对象固定快照已变化，请重新核对。')
@@ -195,13 +196,14 @@ export class BusinessTaskService{
 
 
  private async row(db:Pool|PoolClient,owner:string,taskId:string):Promise<BusinessTaskContext|null>{
-  const row=(await db.query(`select s.*,t.request_id task_request_id,t.request_spec task_request_spec,b.snapshot business_snapshot,b.snapshot_hash business_snapshot_hash,b.source_id business_source_id,
+  const row=(await db.query(`select s.*,t.request_id task_request_id,t.request_spec task_request_spec,b.source_restricted,b.snapshot business_snapshot,b.snapshot_hash business_snapshot_hash,b.source_id business_source_id,
    a.source_snapshot action_source_snapshot,a.snapshot_digest action_snapshot_digest,a.created_at action_created_at
    from teloa_business_task_sources s join teloa_tasks t on t.id=s.task_id and t.owner_id=s.owner_id
    join teloa_business_object_snapshots b on b.owner_id=s.owner_id and b.scope_id=s.scope_id and b.object_type=s.object_type and b.object_id=s.object_id and b.object_version=s.object_version
    left join teloa_business_task_action_sources a on a.task_id=s.task_id and a.owner_id=s.owner_id
    where s.task_id=$1 and s.owner_id=$2`,[taskId,owner])).rows[0]
   if(!row)return null
+  if(row.source_restricted)throw new WorkError('teloa/forbidden','此记录保留项目来源限制，当前交办入口不可读取。')
   const action=readBusinessTaskActionSource(row)
   const source=readBusinessTaskSource(row,action),object=readBusinessObjectSnapshot(row.business_snapshot,source.reference.scope)
   return {source,object:{...object,snapshotHash:row.business_snapshot_hash},...(action?{action}: {})}

@@ -17,13 +17,15 @@ import type {BusinessRecordBatchPreview,BusinessRecordBatchDefinitionGuardSet} f
 import {markBusinessDataChanged} from './business-data.ts'
 import type {BusinessWorkEventFacts,BusinessWorkEventProducers} from './business-work-event-source.ts'
 import type {BusinessWorkSourceRef} from '@teloa/contract'
-type Actor={ownerId:string;scopeIds:string[]}
+import {BusinessRecordSourceService,businessRecordSourcesRestricted,readBusinessRecordSources,saveBusinessRecordSources,mergeBusinessRecordSources,migrateBusinessRecordSources,type BusinessRecordSourceActor} from './business-record-provenance.ts'
+import {readDerivedSourceProvenance,type ArtifactProvenance} from './artifact-provenance.ts'
+type Actor=BusinessRecordSourceActor
 type Dependencies={definitions:Pick<BusinessDefinitionSourceReader,'forScope'>&Partial<Pick<BusinessDefinitionSourceReader,'forScopeVersioned'>>;warehouse:Pick<BusinessWarehouseService,'assertQuota'|'tombstone'>;references:Pick<BusinessSnapshotReferenceService,'pinInTransaction'>;events?:Pick<BusinessWorkEventProducers,'object'>}
 type Head={source_id:string;current_version:number;created_at:Date}
-type SnapshotRow={object_version:number;source_id:string;snapshot_hash:string;snapshot:unknown}
+type SnapshotRow={object_version:number;source_id:string;snapshot_hash:string;snapshot:unknown;source_restricted?:boolean}
 type Operation='create'|'edit'|'archive'
 type WriteInput=BusinessRecordCreate|BusinessRecordEdit|BusinessRecordArchive
-type Prepared={operation:Operation;input:WriteInput;requestHash:string;definition:BusinessObjectTypeDefinition|BusinessObjectTypeDefinitionV2;before:BusinessObjectSnapshot|undefined;snapshot:ReturnType<typeof readBusinessObjectSnapshot>|undefined;now:string}
+type Prepared={operation:Operation;input:WriteInput;requestHash:string;definition:BusinessObjectTypeDefinition|BusinessObjectTypeDefinitionV2;before:BusinessObjectSnapshot|undefined;snapshot:ReturnType<typeof readBusinessObjectSnapshot>|undefined;now:string;sources:ArtifactProvenance[]}
 export type BusinessRecordBatchSource={sessionId:string;messageId:string;seq:number}
 type BatchRow={request_id:string;request_hash:string;scope_id:string;child_request_ids:string[];source:unknown;created_at:Date}
 export type BusinessRecordRecentBatch={requestId:string;scope:string;source:BusinessRecordBatchSource;createdAt:string;operations:Array<{requestId:string;operation:Operation;reference:BusinessObjectReference}>}
@@ -85,13 +87,15 @@ export async function initializeBusinessRecords(pool:Pool):Promise<void>{
  child_request_ids uuid[] not null check(cardinality(child_request_ids) between 1 and 50),source jsonb,created_at timestamptz not null,
  primary key(owner_id,request_id))`)
  await pool.query("create index if not exists teloa_business_record_batches_recent on teloa_business_record_batches(owner_id,scope_id,(source->>'sessionId'),created_at desc,request_id desc) where source is not null")
+ await migrateBusinessRecordSources(pool)
 }
 /** 本地记录统一入口；调用方核验本人或员工身份，快照是唯一字段真源，元数据及回执只保留身份与固定版本。 */
 export class BusinessRecordService{
  private readonly pool:Pool
  private readonly identity:{now:()=>string}
  private readonly dependencies:Dependencies
- constructor(pool:Pool,identity:{now:()=>string},dependencies:Dependencies){this.pool=pool;this.identity=identity;this.dependencies=dependencies}
+ private readonly sources:BusinessRecordSourceService
+ constructor(pool:Pool,identity:{now:()=>string},dependencies:Dependencies){this.pool=pool;this.identity=identity;this.dependencies=dependencies;this.sources=new BusinessRecordSourceService(pool,identity.now)}
  async workEventSourceInTransaction(db:PoolClient,owner:string,source:Extract<BusinessWorkSourceRef,{kind:'business-object'}>,version?:string):Promise<BusinessWorkEventFacts>{
   const actor={ownerId:owner,scopeIds:[source.scope]};authorize(actor,source.scope)
   await lockBusinessConfiguration(db,owner,source.scope,'shared')
@@ -99,16 +103,17 @@ export class BusinessRecordService{
   const fixed=version===undefined?head.current_version:Number(version)
   if(!Number.isSafeInteger(fixed)||fixed<1||String(fixed)!==(version??String(fixed))||fixed>head.current_version)throw new WorkError('teloa/version-conflict','业务记录版本不匹配。')
   if(head.current_version-fixed>maxEventNoopVersions)throw new WorkError('teloa/source-unavailable','业务事件连续版本超过可核对范围，请重新准备。')
-  const rows=(await db.query('select object_version,source_id,snapshot_hash,snapshot from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version between $5 and $6 order by object_version',[owner,source.scope,source.type,source.id,fixed,head.current_version])).rows as SnapshotRow[]
+  const rows=(await db.query('select object_version,source_id,snapshot_hash,snapshot,source_restricted from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version between $5 and $6 order by object_version',[owner,source.scope,source.type,source.id,fixed,head.current_version])).rows as SnapshotRow[]
+  if(rows.some(row=>row.source_restricted))throw new WorkError('teloa/forbidden','此记录保留来源限制，不能作为公共业务事件来源。')
   if(rows.length!==head.current_version-fixed+1)throw new WorkError('teloa/source-unavailable','业务事件连续历史已不可用。')
   const snapshots=rows.map((row,index)=>this.readSnapshot(row,{...source,version:fixed+index},definition.sourceId)),object=snapshots[0]!
   if(snapshots.some(value=>!isDeepStrictEqual(eventContent(value),eventContent(object))))throw new WorkError('teloa/version-conflict','业务记录中间已有实质变更，本次未按原版本继续处理。')
   return {sourceVersion:String(object.version),basisHash:object.snapshotHash,active:object.deletedAt===undefined,data:{object,definitionHash:businessRecordSchemaFingerprint(definition),configuration:basis.configuration}}
  }
 
- private async transaction<T>(write:boolean,run:(db:PoolClient)=>Promise<T>):Promise<T>{
+ private async transaction<T>(write:boolean|'consume',run:(db:PoolClient)=>Promise<T>):Promise<T>{
   const db=await this.pool.connect()
-  try{await db.query(write?'begin':'begin isolation level repeatable read read only');const result=await run(db);await db.query('commit');return result}
+  try{await db.query(write===true?'begin':'begin isolation level repeatable read'+(write==='consume'?'':' read only'));const result=await run(db);await db.query('commit');return result}
   catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  private async definitionBasis(db:PoolClient,actor:Actor,target:BusinessRecordTarget){
@@ -131,10 +136,12 @@ export class BusinessRecordService{
   if(!Number.isSafeInteger(row.current_version)||row.current_version<1||row.current_version!==latest||row.source_id!==sourceId||!(row.created_at instanceof Date))throw corrupt()
   return row
  }
- private async snapshot(db:PoolClient,actor:Actor,target:BusinessRecordTarget&{id:string;version:number},sourceId:string,requestedHistory=false):Promise<BusinessObjectSnapshot>{
-  const row=(await db.query('select object_version,source_id,snapshot_hash,snapshot from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5',[actor.ownerId,target.scope,target.type,target.id,target.version])).rows[0] as SnapshotRow|undefined
+ private async snapshot(db:PoolClient,actor:Actor,target:BusinessRecordTarget&{id:string;version:number},sourceId:string,requestedHistory=false,consume=true):Promise<BusinessObjectSnapshot>{
+  const row=(await db.query('select object_version,source_id,snapshot_hash,snapshot,source_restricted from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 and object_version=$5',[actor.ownerId,target.scope,target.type,target.id,target.version])).rows[0] as SnapshotRow|undefined
   if(!row)throw requestedHistory?new WorkError('teloa/not-found','指定的历史记录版本不存在或已按保留规则清理。'):corrupt()
-  return this.readSnapshot(row,target,sourceId)
+  const snapshot=this.readSnapshot(row,target,sourceId)
+  if(consume&&row.source_restricted)await this.sources.consume(db,actor,reference(snapshot))
+  return snapshot
  }
  private readSnapshot(row:SnapshotRow,target:BusinessRecordTarget&{id:string;version:number},sourceId:string):BusinessObjectSnapshot{
   let stored:ReturnType<typeof readBusinessObjectSnapshot>
@@ -171,19 +178,19 @@ export class BusinessRecordService{
   const definition=await this.definition(db,actor,result)
   // 只核对 head 自洽；原回执的版本无需等于当前 head。
   const head=await this.head(db,actor,result,definition.sourceId,lock)
-  await this.snapshot(db,actor,{...result,version:head.current_version},definition.sourceId)
+  await this.snapshot(db,actor,{...result,version:head.current_version},definition.sourceId,false,false)
   const stored=await this.snapshot(db,actor,result,definition.sourceId)
   if(stored.snapshotHash!==result.snapshotHash||(row.operation==='archive')!==(stored.deletedAt!==undefined))throw corrupt()
-  if(previous){const before=await this.snapshot(db,actor,previous,definition.sourceId);if(before.snapshotHash!==previous.snapshotHash||before.deletedAt!==undefined)throw corrupt()}
+  if(previous){const before=await this.snapshot(db,actor,previous,definition.sourceId,false,false);if(before.snapshotHash!==previous.snapshotHash||before.deletedAt!==undefined)throw corrupt()}
   return stored
  }
  async receipt(actor:Actor,input:unknown):Promise<BusinessObjectSnapshot|undefined>{
   authorize(actor);const {requestId}=readBusinessRecordReceipt(input)
-  return this.transaction(false,async db=>{const row=await this.receiptRow(db,actor.ownerId,requestId);return row?this.replay(db,actor,row):undefined})
+  return this.transaction(actor.sessionId?'consume':false,async db=>{const row=await this.receiptRow(db,actor.ownerId,requestId);return row?this.replay(db,actor,row):undefined})
  }
  async get(actor:Actor,input:unknown):Promise<BusinessObjectSnapshot>{
   const target=readBusinessRecordGet(input);authorize(actor,target.scope)
-  return this.transaction(false,async db=>{
+  return this.transaction(actor.sessionId?'consume':false,async db=>{
    const definition=await this.definition(db,actor,target)
    const local=(await db.query('select 1 from teloa_business_record_heads where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 limit 1',[actor.ownerId,target.scope,target.type,target.id])).rowCount
    if(!local){
@@ -194,7 +201,7 @@ export class BusinessRecordService{
     throw invalid()
    }
    const head=await this.head(db,actor,target,definition.sourceId)
-   const current=await this.snapshot(db,actor,{...target,version:head.current_version},definition.sourceId)
+   const current=await this.snapshot(db,actor,{...target,version:head.current_version},definition.sourceId,false,target.version===undefined||target.version===head.current_version)
    return target.version===undefined||target.version===head.current_version?current:this.snapshot(db,actor,{...target,version:target.version},definition.sourceId,true)
   })
  }
@@ -202,13 +209,29 @@ export class BusinessRecordService{
   const target=readBusinessRecordList(input);authorize(actor,target.scope)
   // 先拒绝跨主体/范围游标；来源修订在同一 repeatable-read 视图内再次核对。
   if(target.cursor){let cursor:unknown;try{cursor=JSON.parse(Buffer.from(target.cursor,'base64url').toString('utf8'))}catch{throw invalid()};if(!Array.isArray(cursor)||cursor[1]!==actor.ownerId||cursor[2]!==target.scope||cursor[3]!==target.type)throw invalid()}
-  return this.transaction(false,async db=>{
+  return this.transaction(actor.sessionId?'consume':false,async db=>{
    const {definition,mappings}=await this.definitionBasis(db,actor,target)
    const collection=target.collection===undefined?undefined:await businessSyncCollectionBasis(db,actor.ownerId,target.scope,mappings)
    const basis=collection?.basis??null,after=businessRecordListPosition(target,actor.ownerId,basis)
    const orphan=await db.query("select 1 from teloa_business_object_snapshots s where s.owner_id=$1 and s.scope_id=$2 and s.object_type=$3 and (s.source_id=$4 or s.snapshot->>'source'='本地记录') and not exists(select 1 from teloa_business_record_heads h where h.owner_id=s.owner_id and h.scope_id=s.scope_id and h.object_type=s.object_type and h.object_id=s.object_id) limit 1",[actor.ownerId,target.scope,target.type,definition.sourceId])
    if(orphan.rowCount)throw corrupt()
-   const rows=await businessRecordListRows(db,actor.ownerId,target,after,collection?.current??[])
+   const rows:Awaited<ReturnType<typeof businessRecordListRows>>=[],authorized=new Map<string,WorkError|null>(),projectId=await this.sources.project(db,actor)
+   let position=after,scanned=0
+   for(;;){
+    const candidates=await businessRecordListRows(db,actor.ownerId,target,position,collection?.current??[],projectId)
+    for(const row of candidates){
+     if(row.source_restricted!==(row.provenance!=null&&businessRecordSourcesRestricted(readDerivedSourceProvenance(row.provenance))))throw corrupt()
+     if(actor.sessionId&&row.source_restricted){
+      try{await this.sources.authorizeInput(db,actor,{scope:target.scope,type:target.type,id:row.object_id,version:row.object_version,snapshotHash:row.snapshot_hash},readDerivedSourceProvenance(row.provenance),authorized)}
+      catch(error){if(error instanceof WorkError&&['teloa/forbidden','teloa/source-unavailable'].includes(error.code))continue;throw error}
+     }
+     rows.push(row);if(rows.length>target.limit)break
+    }
+    if(rows.length>target.limit||candidates.length<=target.limit)break
+    scanned+=candidates.length
+    if(scanned>4096)throw new WorkError('teloa/conflict','当前记录中不可用来源过多，请稍后重试或缩小查询范围。')
+    position=candidates.at(-1)!.object_id
+   }
    const sources=await registeredBusinessSnapshotSources(db,actor.ownerId,target.scope,target.type,rows.filter(row=>row.head_version===null).map(row=>row.object_id))
    const items=rows.map(row=>{
     const key={...target,id:row.object_id,version:row.object_version}
@@ -223,6 +246,7 @@ export class BusinessRecordService{
     return {...stored,snapshotHash:row.snapshot_hash}
    })
    const more=items.length>target.limit,shown=items.slice(0,target.limit)
+   if(actor.sessionId)await this.sources.bindInputs(db,actor,rows.slice(0,target.limit).flatMap(row=>row.source_restricted?[{reference:{scope:target.scope,type:target.type,id:row.object_id,version:row.object_version,snapshotHash:row.snapshot_hash},source:readDerivedSourceProvenance(row.provenance)}]:[]))
    return {schema:'teloa.business-data-page/v1',sourceId:definition.sourceId,capturedAt:this.identity.now(),items:shown,
     ...(collection?{collection:{basis:collection.basis,items:rows.slice(0,target.limit).map(row=>({id:row.object_id,status:row.collection}))}}:{}),
     ...(more?{nextCursor:businessRecordListCursor(target,actor.ownerId,basis,shown.at(-1)!.id)}:{})}
@@ -258,10 +282,12 @@ export class BusinessRecordService{
  }
  private async prepare(db:PoolClient,actor:Actor,operation:Operation,input:WriteInput,archivingTargets:ReadonlySet<string>=new Set()):Promise<Prepared>{
    const definition=await this.definition(db,actor,input)
+   const sources:ArtifactProvenance[]=[]
    let before:BusinessObjectSnapshot|undefined
    if('id' in input){
     const head=await this.head(db,actor,input,definition.sourceId)
     before=await this.snapshot(db,actor,{...input,version:head.current_version},definition.sourceId)
+    sources.push(await readBusinessRecordSources(db,actor.ownerId,reference(before)))
     if(before.version!==input.expectedVersion)throw new WorkError('teloa/version-conflict','记录版本已变化，本次未更新。')
     if(before.deletedAt||before.version>=2147483647)throw new WorkError('teloa/conflict','记录已归档或版本数已达上限。')
    }
@@ -279,6 +305,7 @@ export class BusinessRecordService{
       if(archivingTargets.has(JSON.stringify([target.type,target.id])))throw invalid()
       const targetDefinition=await this.definition(db,actor,target),head=await this.head(db,actor,target,targetDefinition.sourceId)
       const current=await this.snapshot(db,actor,{...target,version:head.current_version},targetDefinition.sourceId)
+      sources.push(await readBusinessRecordSources(db,actor.ownerId,reference(current)))
       if(current.deletedAt)throw invalid()
      }
      if(value!==undefined&&value!=='')fields.push({label:field.from,value})
@@ -286,7 +313,7 @@ export class BusinessRecordService{
 
     try{snapshot=readBusinessObjectSnapshot({scope:input.scope,type:input.type,id:before?.id??randomUUID(),version:(before?.version??0)+1,title:input.title??before?.title,source:'本地记录',observedAt:before?.observedAt??now,receivedAt:now,quality:'complete',summary:input.summary??before?.summary,fields},input.scope)}catch{throw invalid()}
    }
-   return {operation,input,requestHash:hash({operation,...input}),definition,before,snapshot,now}
+   return {operation,input,requestHash:hash({operation,...input}),definition,before,snapshot,now,sources}
  }
  private async assertUniqueWrites(db:PoolClient,actor:Actor,prepared:Prepared[]):Promise<void>{
   const definitions=new Map(prepared.map(row=>[row.definition.id,row.definition]))
@@ -304,24 +331,28 @@ export class BusinessRecordService{
   }
  }
  /** 已取得全部head锁并一次性通过配额后写入；单条和批次唯一的快照/引用/回执原语。 */
- private async persist(db:PoolClient,actor:Actor,prepared:Prepared,origin?:BusinessRecordBatchSource):Promise<BusinessObjectSnapshot>{
+ private async persist(db:PoolClient,actor:Actor,prepared:Prepared,origin?:BusinessRecordBatchSource,captured?:ArtifactProvenance):Promise<BusinessObjectSnapshot>{
    const {operation,input,requestHash,definition,before,snapshot,now}=prepared
+   const provenance=await this.sources.resolve(db,actor.ownerId,mergeBusinessRecordSources([...prepared.sources,...(captured?[captured]:[])])),restricted=businessRecordSourcesRestricted(provenance)
    let item:BusinessObjectSnapshot
    if(operation==='archive'){
     if(!before)throw invalid()
-    if(!await this.dependencies.warehouse.tombstone(db,actor.ownerId,input.scope,input.type,before.id,definition.sourceId))throw corrupt()
+    if(actor.sessionId&&restricted)await this.sources.authorize(db,actor,reference(before),provenance)
+    if(!await this.dependencies.warehouse.tombstone(db,actor.ownerId,input.scope,input.type,before.id,definition.sourceId,provenance))throw corrupt()
     item=await this.snapshot(db,actor,{...input,id:before.id,version:before.version+1},definition.sourceId)
    }else{
     const snapshotHash=businessObjectSnapshotHash(snapshot!)
-    await db.query('insert into teloa_business_object_snapshots(owner_id,scope_id,object_type,object_id,object_version,snapshot_hash,snapshot,source_id,first_seen_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[actor.ownerId,input.scope,input.type,snapshot!.id,snapshot!.version,snapshotHash,JSON.stringify(snapshot),definition.sourceId,now])
+    if(actor.sessionId&&restricted)await this.sources.authorize(db,actor,reference({...snapshot!,snapshotHash}),provenance)
+    await db.query('insert into teloa_business_object_snapshots(owner_id,scope_id,object_type,object_id,object_version,snapshot_hash,snapshot,source_id,first_seen_at,source_restricted) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[actor.ownerId,input.scope,input.type,snapshot!.id,snapshot!.version,snapshotHash,JSON.stringify(snapshot),definition.sourceId,now,restricted])
     item={...snapshot!,snapshotHash}
+    await saveBusinessRecordSources(db,actor.ownerId,reference(item),provenance)
    }
    if(before)await db.query('update teloa_business_record_heads set current_version=$5 where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4',[actor.ownerId,input.scope,input.type,item.id,item.version])
    else await db.query('insert into teloa_business_record_heads(owner_id,scope_id,object_type,object_id,current_version,source_id,created_at) values($1,$2,$3,$4,$5,$6,$7)',[actor.ownerId,input.scope,input.type,item.id,item.version,definition.sourceId,now])
    for(const snapshot of before?[before,item]:[item])await this.dependencies.references.pinInTransaction(db,actor,{reference:reference(snapshot),kind:'record-operation',referenceId:input.requestId})
    await db.query('insert into teloa_business_record_receipts(owner_id,request_id,request_hash,operation,scope_id,result_reference,previous_reference,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)',[actor.ownerId,input.requestId,requestHash,operation,input.scope,JSON.stringify(reference(item)),before?JSON.stringify(reference(before)):null,now])
    await markBusinessDataChanged(db,actor.ownerId,input.scope)
-   if(!before||!isDeepStrictEqual(eventContent(before),eventContent(item)))await this.dependencies.events?.object(db,actor.ownerId,{kind:'business-object',scope:input.scope,type:input.type,id:item.id},String(item.version),origin)
+   if(!restricted&&(!before||!isDeepStrictEqual(eventContent(before),eventContent(item))))await this.dependencies.events?.object(db,actor.ownerId,{kind:'business-object',scope:input.scope,type:input.type,id:item.id},String(item.version),origin)
    return item
  }
  private async write(actor:Actor,operation:Operation,input:WriteInput):Promise<BusinessObjectSnapshot>{
@@ -337,7 +368,7 @@ export class BusinessRecordService{
    const prepared=await this.prepare(db,actor,operation,input)
    await this.assertUniqueWrites(db,actor,[prepared])
    await this.dependencies.warehouse.assertQuota(db,actor.ownerId,input.scope,1)
-   return this.persist(db,actor,prepared)
+   return this.persist(db,actor,prepared,undefined,await this.sources.capture(db,actor,input.scope,actor.sessionId))
   })
  }
  private async batchRow(db:PoolClient,owner:string,requestId:string):Promise<BatchRow|undefined>{
@@ -397,7 +428,7 @@ export class BusinessRecordService{
   const operations=prepared.map(row=>({operation:row.operation,type:row.input.type,title:row.snapshot?.title??row.before!.title,...(row.before?{before:row.before}:{}),...('fields' in row.input?{fields:row.input.fields.map(field=>({...field,label:row.definition.fields.find(defined=>defined.name===field.name)!.label})),summary:row.snapshot!.summary}:{})}))
   return {fingerprint:hash({scope:input.scope,operations:input.operations,definitions:guards,targets}),definitions:guards,targets,operations}
  }
- async batchInTransaction(db:PoolClient,actor:Actor,value:unknown,sourceValue?:BusinessRecordBatchSource,expected?:BusinessRecordBatchDefinitionGuard|BusinessRecordBatchDefinitionGuardSet):Promise<BusinessRecordBatchResult>{
+ async batchInTransaction(db:PoolClient,actor:Actor,value:unknown,sourceValue?:BusinessRecordBatchSource,expected?:BusinessRecordBatchDefinitionGuard|BusinessRecordBatchDefinitionGuardSet,inheritedSources?:ArtifactProvenance):Promise<BusinessRecordBatchResult>{
   const input=readBusinessRecordBatch(value),source=sourceIdentity(sourceValue);authorize(actor,input.scope)
   // 守卫来自调用方的不可信输入：null、数组或非对象先按无效输入拒绝，不能让 `in` 运算先抛 TypeError。
   if(expected!==undefined&&expected!==null&&typeof expected==='object'&&!Array.isArray(expected)&&'guards' in expected){
@@ -424,13 +455,15 @@ export class BusinessRecordService{
   await this.assertUniqueWrites(db,actor,prepared)
   await this.dependencies.warehouse.assertQuota(db,actor.ownerId,input.scope,prepared.length)
   const items:BusinessObjectSnapshot[]=[]
-  for(const row of prepared)items.push(await this.persist(db,actor,row,source))
+  const originals=mergeBusinessRecordSources([...(inheritedSources?[inheritedSources]:[]),await this.sources.capture(db,actor,input.scope,source?.sessionId??actor.sessionId)])
+  const captured=actor.sessionId&&source&&actor.sessionId!==source.sessionId?mergeBusinessRecordSources([originals,await this.sources.capture(db,actor,input.scope,actor.sessionId)]):originals
+  for(const row of prepared)items.push(await this.persist(db,actor,row,source,captured))
   await db.query('insert into teloa_business_record_batches(owner_id,request_id,request_hash,scope_id,child_request_ids,source,created_at) values($1,$2,$3,$4,$5,$6,$7)',[actor.ownerId,input.requestId,requestHash,input.scope,children,source?JSON.stringify(source):null,this.identity.now()])
   return {requestId:input.requestId,scope:input.scope,items}
  }
  async batchReceipt(actor:Actor,input:unknown):Promise<BusinessRecordBatchResult|undefined>{
   authorize(actor);const {requestId}=readBusinessRecordReceipt(input)
-  return this.transaction(false,async db=>{const row=await this.batchRow(db,actor.ownerId,requestId);return row?(await this.replayBatch(db,actor,row)).result:undefined})
+  return this.transaction(actor.sessionId?'consume':false,async db=>{const row=await this.batchRow(db,actor.ownerId,requestId);return row?(await this.replayBatch(db,actor,row)).result:undefined})
  }
  /** 宿主内部按已授权当前会话发现已提交批次；空结果不证明没有在途或失败请求。 */
  async recentBatches(actor:Actor,input:{scope:string;sessionId:string;limit?:number;cursor?:string}):Promise<{items:BusinessRecordRecentBatch[];nextCursor?:string}>{
@@ -447,7 +480,7 @@ export class BusinessRecordService{
     after={time:cursor[4],requestId:readBusinessRecordReceipt({requestId:cursor[5]}).requestId}
    }catch{throw invalid()}
   }
-  return this.transaction(false,async db=>{
+  return this.transaction(actor.sessionId?'consume':false,async db=>{
    const rows=(await db.query(`select request_id,request_hash,scope_id,child_request_ids,source,created_at from teloa_business_record_batches
     where owner_id=$1 and scope_id=$2 and source is not null and source->>'sessionId'=$3 ${after?'and (created_at,request_id)<($5::timestamptz,$6::uuid)':''}
     order by created_at desc,request_id desc limit $4`,[actor.ownerId,input.scope,input.sessionId,limit+1,...(after?[after.time,after.requestId]:[])])).rows as BatchRow[]

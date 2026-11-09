@@ -96,10 +96,11 @@ export async function hasBusinessTaskSourceUpdates(db:Database,owner:string,task
 /** 新 Run 输入里的 updates：只给已续办到该任务版本（含）的更新，按对象版本升序；每条都重新核对快照摘要。 */
 export async function readBusinessTaskSourceUpdatesForRun(db:Database,owner:string,taskId:string,taskVersion:number):Promise<BusinessObjectSnapshot[]>{
  if(!(await db.query("select to_regclass('teloa_business_task_source_updates') as relation")).rows[0]?.relation)return []
- const rows=(await db.query(`select u.scope_id,u.object_type,u.object_id,u.object_version,u.snapshot_hash,s.snapshot from teloa_business_task_source_updates u
+ const rows=(await db.query(`select u.scope_id,u.object_type,u.object_id,u.object_version,u.snapshot_hash,s.snapshot,s.source_restricted from teloa_business_task_source_updates u
   join teloa_business_object_snapshots s on s.owner_id=u.owner_id and s.scope_id=u.scope_id and s.object_type=u.object_type and s.object_id=u.object_id and s.object_version=u.object_version
   where u.owner_id=$1 and u.task_id=$2 and u.state in ('continued','accepted') and u.task_version is not null and u.task_version<=$3 order by u.object_version`,[owner,taskId,taskVersion])).rows
  return rows.map(row=>{
+  if(row.source_restricted)throw new WorkError('teloa/forbidden','来源更新保留项目限制，当前交办入口不可读取。')
   let snapshot:Omit<BusinessObjectSnapshot,'snapshotHash'>
   try{snapshot=readBusinessObjectSnapshot(row.snapshot,String(row.scope_id))}catch{throw corrupt()}
   if(snapshot.type!==row.object_type||snapshot.id!==row.object_id||snapshot.version!==Number(row.object_version)||businessObjectSnapshotHash(snapshot)!==row.snapshot_hash)throw corrupt()

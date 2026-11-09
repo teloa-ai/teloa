@@ -3,13 +3,10 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,isBusinessScopeKey,taskToolArgumentsAllowed} from '@teloa/contract'
 import type {TaskRunService} from './task-runs.ts'
 import {readGroupTaskBusinessGrant} from './group-task-business-grant.ts'
-import {captureWorkSourceProvenance} from './artifact-provenance.ts'
-import {assertArtifactAvailable} from './artifact-availability.ts'
 
 export type BusinessRecordTaskGrant={ownerId:string;sessionId:string;runId:string;nativeRequestId:string;taskId:string;taskVersion:number;scope:string;title:string;roleId:string;fingerprint:string;assertCurrent:()=>void}
 type Runs=Pick<TaskRunService,'executionAdmissionInTransaction'|'readVerifiedInTransaction'|'toolPolicy'>
 const deny=()=>new WorkError('teloa/forbidden','本次工作没有当前业务记录操作权限。')
-const restrictedSource=()=>new WorkError('teloa/forbidden','当前工作包含受项目限制的资料，业务记录尚不能保留这些限制。请先保存为项目成果。')
 /** 记录读写使用执行主体的固定任务及当前授权；不能由工具参数指定业务或借用本人会话。 */
 export class BusinessRecordTaskAccess{
  private readonly pool:Pool
@@ -33,13 +30,6 @@ export class BusinessRecordTaskAccess{
    if(!label||typeof label.title!=='string'||!label.title.trim())throw deny()
    const group=run.groupContext?await readGroupTaskBusinessGrant(db,owner,sessionId):undefined
    if(group&&group.scope!==scope)throw deny()
-   if(name==='teloa_business_records_write'){
-    const provenance=await captureWorkSourceProvenance(db,owner,{kind:'task',id:run.taskId,scope,title:task.title,version:run.taskVersion+' · 工作'},[sessionId])
-    // 业务记录还未保存来源限制时不能把项目内容写为团队通用记录。保留原成果保存路径。
-    if(provenance.projects.length)throw restrictedSource()
-    const cache:NonNullable<Parameters<typeof assertArtifactAvailable>[4]>={heads:new Map(),provenance:new Map()}
-    for(const parent of provenance.parents)if((await assertArtifactAvailable(db,owner,parent.artifactId,parent.version,cache)).projects.length)throw restrictedSource()
-   }
    const facts={ownerId:owner,sessionId,runId:run.id,nativeRequestId:run.nativeRequestId,taskId:run.taskId,taskVersion:task.version as number,scope,roleId:run.roleId}
    const fingerprint=createHash('sha256').update(JSON.stringify(['teloa.business-record-task/v1',facts,group?.fingerprint??null,run.roleSnapshot])).digest('hex')
    lease.assertCurrent();if(!transaction)await db.query('commit');lease.assertCurrent()

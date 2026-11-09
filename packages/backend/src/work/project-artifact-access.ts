@@ -7,21 +7,25 @@ import {projectKnowledgePinsCurrent} from './project-knowledge.ts'
 import {RoleMemoryService} from './role-memory.ts'
 import type {ProjectRuntimeService,ProjectRuntimeActor} from './project-runtime.ts'
 import {registerArtifactSourceAuthority,type ArtifactSourceAdmission} from './artifact-provenance.ts'
+import {registerBusinessRecordSourceAuthority,type BusinessRecordSourceAdmission} from './business-record-provenance.ts'
 
-const unavailable=()=>new WorkError('teloa/source-unavailable','成果的项目资料来源已失效，不能继续用于新的工作。')
-const denied=()=>new WorkError('teloa/forbidden','此成果保留来源项目限制，请在有权读取的项目上下文中使用。')
+const unavailable=()=>new WorkError('teloa/source-unavailable','内容的项目资料来源已失效，不能继续用于新的工作。')
+const denied=()=>new WorkError('teloa/forbidden','此内容保留来源项目限制，请在有权读取的项目上下文中使用。')
 const actorKey=(actor:ProjectRuntimeActor)=>JSON.stringify([actor.sessionId,actor.kind,actor.roleId??null,actor.roleKind??null,actor.scope,[...(actor.scopes??[])].sort(),actor.taskId??null])
 /** 本人历史查看不经过此入口；模型工具、历史重放、员工经验和最终外发统一走新消费准入。 */
 export function registerProjectArtifactAccess(owner:string,runtime:ProjectRuntimeService,resources:ResourceService){
  const memories=new RoleMemoryService(runtime.pool,runtime.identity)
- return registerArtifactSourceAuthority(runtime.pool,owner,async(db,actor,input)=>{
+ const check=async(db:PoolClient,actor:string,input:ArtifactSourceAdmission|BusinessRecordSourceAdmission)=>{
   if(actor!==owner)throw denied()
   await authorize(db,owner,input,runtime,resources,memories)
- })
+ }
+ const artifact=registerArtifactSourceAuthority(runtime.pool,owner,check),record=registerBusinessRecordSourceAuthority(runtime.pool,owner,check)
+ return()=>{artifact();record()}
 }
-async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmission,runtime:ProjectRuntimeService,resources:ResourceService,memories:RoleMemoryService){
+async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmission|BusinessRecordSourceAdmission,runtime:ProjectRuntimeService,resources:ResourceService,memories:RoleMemoryService){
  if(!input.sessionId)throw denied()
- const actor=await runtime.ports.inspect(owner,input.sessionId)
+ const inspect=()=>runtime.ports.inspectInTransaction?runtime.ports.inspectInTransaction(db,owner,input.sessionId!):runtime.ports.inspect(owner,input.sessionId!)
+ const actor=await inspect()
  if(actor.sessionId!==input.sessionId)throw denied()
  const binding=(await db.query('select project_id from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for share',[owner,input.sessionId])).rows[0]
  if(!binding?.project_id)throw denied()
@@ -40,7 +44,8 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
  if(actor.scope!==target.scope)throw denied()
  const originalProjects=new Set(input.projects.map(source=>source.projectId))
  // 跨项目读取必须是该项目中的明确成果关联，并仍满足所有来源项目的资格。
- if(!originalProjects.has(binding.project_id)&&![...target.links,...target.references??[]].some(link=>link.kind==='artifact'&&link.id===input.reference.artifactId))throw denied()
+ const artifactId='artifactId' in input.reference?input.reference.artifactId:undefined
+ if(!originalProjects.has(binding.project_id)&&(!artifactId||![...target.links,...target.references??[]].some(link=>link.kind==='artifact'&&link.id===artifactId)))throw denied()
  const checked=new Set<string>()
  const entry=async(projectId:string,source:ProjectContextUseSource)=>{
   const row=(await db.query('select e.kind,e.state,r.hash from teloa_project_context_entries e join teloa_project_context_revisions r on r.entry_id=e.id and r.version=$3 where e.project_id=$1 and e.id=$2 for share of e',[projectId,source.id,source.version])).rows[0]
@@ -79,5 +84,5 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
    }else if(source.kind==='role')await memories.assertDerivedSource(db,owner,{...actor.roleId?{roleId:actor.roleId}:{},scope:actor.scope,id:source.id,version:source.version,hash:source.hash})
   }
  }
- if(actorKey(await runtime.ports.inspect(owner,input.sessionId))!==actorKey(actor))throw denied()
+ if(actorKey(await inspect())!==actorKey(actor))throw denied()
 }
