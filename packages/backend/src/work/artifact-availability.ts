@@ -5,6 +5,7 @@ import {isDeepStrictEqual} from 'node:util'
 import {readArtifactRunSources} from './artifact-run-sources.ts'
 import {artifactSessionInputs,authorizeArtifactProjectSources,readArtifactProvenance,initializeArtifactProvenance,type ArtifactProjectSource,type ArtifactSourceReference} from './artifact-provenance.ts'
 import {bindRoleMemoryInputs,type RoleMemoryInputReference,type RoleMemoryInputActor} from './role-memory-sources.ts'
+import {uniqueDerivedResources,readDerivedResourceInputs,assertDerivedResourceSources,type DerivedResourceSource} from './derived-resource-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
 type SourceReadCache={heads:Map<string,number>;provenance:Map<string,Awaited<ReturnType<typeof readArtifactProvenance>>>}
@@ -33,10 +34,10 @@ export async function initializeArtifactAvailability(pool:Pool):Promise<void>{
  )`);await initializeArtifactProvenance(pool);await initializeArtifactPublications(pool)
 }
 /** 新消费必须在调用方事务内持有头行共享锁；本人历史原件/回执读取不走此准入。 */
-export async function assertArtifactAvailable(db:Db,owner:string,artifactId:string,version?:number,cache:SourceReadCache={heads:new Map(),provenance:new Map()}):Promise<{reference:ArtifactSourceReference;projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[]}>{
+export async function assertArtifactAvailable(db:Db,owner:string,artifactId:string,version?:number,cache:SourceReadCache={heads:new Map(),provenance:new Map()}):Promise<{reference:ArtifactSourceReference;projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}>{
  ownerInput(owner)
  if(!uuid(artifactId)||version!==undefined&&(!Number.isSafeInteger(version)||version<1))throw new WorkError('teloa/invalid-input','成果引用身份或版本不正确。')
- const projects:ArtifactProjectSource[]=[],publications:ArtifactPublishedSource[]=[],seen=new Set<string>(),active=new Set<string>()
+ const projects:ArtifactProjectSource[]=[],publications:ArtifactPublishedSource[]=[],resources:DerivedResourceSource[]=[],seen=new Set<string>(),active=new Set<string>()
  const visit=async(id:string,number?:number):Promise<ArtifactSourceReference>=>{
   const headKey=owner+':'+id;let current=cache.heads.get(headKey)
   if(current===undefined){
@@ -55,12 +56,14 @@ export async function assertArtifactAvailable(db:Db,owner:string,artifactId:stri
   }
   active.add(key)
   projects.push(...provenance.projects)
+  resources.push(...provenance.resources??[])
   if(provenance.publication)publications.push(provenance.publication)
   for(const parent of provenance.parents)await visit(parent.artifactId,parent.version)
   active.delete(key);seen.add(key);return reference
  }
  const reference=await visit(artifactId,version)
- return {reference,projects:[...new Map(projects.map(source=>[JSON.stringify(source),source])).values()],...(publications.length?{publications:[...new Map(publications.map(source=>[source.artifactId,source])).values()]}:{})}
+ await assertDerivedResourceSources(db,owner,resources)
+ return {reference,projects:[...new Map(projects.map(source=>[JSON.stringify(source),source])).values()],...(resources.length?{resources:uniqueDerivedResources(resources)}:{}),...(publications.length?{publications:[...new Map(publications.map(source=>[source.artifactId,source])).values()]}:{})}
 }
 export class ArtifactAvailabilityService{
  readonly pool:Pool;readonly now:()=>string
@@ -125,7 +128,9 @@ export class ArtifactAvailabilityService{
     }
    }
    if(row.memoryReferences!==undefined&&!Array.isArray(row.memoryReferences))throw new WorkError('teloa/invalid-input','员工经验输入来源不正确。')
-   return unique.length+await bindRoleMemoryInputs(this.pool,db,owner,typeof sessionId==='string'?sessionId:undefined,(row.memoryReferences??[]) as RoleMemoryInputReference[],this.now,memoryActor)
+   const resourceInputs=typeof sessionId==='string'?await readDerivedResourceInputs(db,owner,[sessionId]):[]
+   if(resourceInputs.length&&typeof sessionId==='string')await authorizeArtifactProjectSources(this.pool,db,owner,{sessionId,reference:{kind:'resource-input',sessionId},projects:[],resources:resourceInputs})
+   return unique.length+resourceInputs.length+await bindRoleMemoryInputs(this.pool,db,owner,typeof sessionId==='string'?sessionId:undefined,(row.memoryReferences??[]) as RoleMemoryInputReference[],this.now,memoryActor)
  }
  async admitInput(owner:string,input:{sessionId?:string;references:readonly {artifactId:string;version:number}[];artifactIds?:readonly string[];groupMessageIds?:readonly string[];revisionRequestIds?:readonly string[];memoryReferences?:readonly RoleMemoryInputReference[]},memoryActor?:RoleMemoryInputActor):Promise<{release:()=>Promise<void>}>{
   ownerInput(owner);const db=await this.pool.connect()

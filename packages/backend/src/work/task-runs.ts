@@ -56,6 +56,7 @@ import {readRunPlanContext,readStoredRunPlanReport,runPlanContextHash,planContex
 import {initializeRoleToolGrants,readRoleToolGrant} from './role-tool-grants.ts'
 import {isMessageReference,readTaskToolArgumentRules,taskToolArgumentsAllowed,type TaskToolArgumentRule,type MessageReference} from '@teloa/contract'
 import {assertRunKnowledgeCurrent,readRunKnowledge,readRunKnowledgeInput,taskRunKnowledgeInput,type RunKnowledge} from './task-run-knowledge.ts'
+import {initializeDerivedResourceSources} from './derived-resource-sources.ts'
 import {resolveRuntimeEmployeeKnowledge,employeeKnowledgeReferenceOrigins} from '../capabilities/employee-knowledge.ts'
 import {readRunSkills,type RunSkill,type TaskRunSkillDatabase} from './task-run-skills.ts'
 import {initializeTaskRunSkillRefs,verifyTaskRunSkillRefs,writeTaskRunSkillRefs} from './task-run-skill-refs.ts'
@@ -223,7 +224,7 @@ export async function initializeTaskRuns(pool:Pool){await initializeRoleToolGran
  create unique index if not exists teloa_task_run_active_session_v4 on teloa_task_runs(owner_id,session_id) where state not in ('ended','withdrawn','configuration_failed','submission_unknown');
  drop index if exists teloa_task_run_active_task;
  drop index if exists teloa_task_run_active_session;
-`);await initializeTaskRunFlows(pool);await initializeTaskRunSubagents(pool);await initializeTaskRunRuntimeLinks(pool);await initializeTaskRunSkillRefs(pool);await initializeTaskRunWebAccess(pool)}
+`);await initializeTaskRunFlows(pool);await initializeTaskRunSubagents(pool);await initializeTaskRunRuntimeLinks(pool);await initializeTaskRunSkillRefs(pool);await initializeTaskRunWebAccess(pool);await initializeDerivedResourceSources(pool)}
 function read(row:Record<string,unknown>):TaskRun{
  if(row.owner_executor!=null)return readOwnerTaskRun(row)
  const skills=readRunSkills(row.role_skills??[]),knowledge=readRunKnowledge(row.role_knowledge??[]),memory=readRunRoleMemories(row.role_memory??[])

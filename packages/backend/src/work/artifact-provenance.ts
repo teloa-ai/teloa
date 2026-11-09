@@ -4,12 +4,13 @@ import type {ProjectKnowledgePin} from './project-knowledge.ts'
 import {readArtifactPublicationSource} from './artifact-publication-storage.ts'
 import {artifactSnapshotCoverage} from './artifact-snapshot-sources.ts'
 import {artifactContent} from '@teloa/contract'
+import {initializeDerivedResourceSources,readDerivedResourceInputs,uniqueDerivedResources,type DerivedResourceSource} from './derived-resource-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type ArtifactSourceReference={artifactId:string;version:number}
 export type ArtifactProjectSource={projectId:string;sessionId:string|null;generation:number|null;manifestIds:string[];sources:ProjectContextUseSource[];resources:ProjectKnowledgePin[]}
-export type ArtifactProvenance={projects:ArtifactProjectSource[];parents:ArtifactSourceReference[]}
-export type ArtifactSourceAdmission={sessionId?:string;reference:ArtifactSourceReference;projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[]}
+export type ArtifactProvenance={projects:ArtifactProjectSource[];parents:ArtifactSourceReference[];resources?:DerivedResourceSource[]}
+export type ArtifactSourceAdmission={sessionId?:string;reference:ArtifactSourceReference|{kind:'resource-input';sessionId:string};projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}
 type Authorize=(db:PoolClient,owner:string,input:ArtifactSourceAdmission)=>Promise<void>
 const authorities=new WeakMap<Pool,Map<string,Authorize>>()
 const corrupt=()=>new WorkError('teloa/storage-corrupt','成果的固定来源记录不完整，已停止新的引用。')
@@ -21,7 +22,7 @@ export function registerArtifactSourceAuthority(pool:Pool,owner:string,authorize
  return()=>{if(authorities.get(pool)?.get(owner)===authorize)authorities.get(pool)?.delete(owner)}
 }
 export async function authorizeArtifactProjectSources(pool:Pool,db:PoolClient,owner:string,input:ArtifactSourceAdmission){
- if(!input.projects.length&&!input.publications?.length)return
+ if(!input.projects.length&&!input.publications?.length&&!input.resources?.length)return
  const authorize=authorities.get(pool)?.get(owner)
  if(!authorize)throw new WorkError('teloa/dependency-unavailable','项目成果来源校验尚未就绪，不能将其用于新的工作。')
  await authorize(db,owner,input)
@@ -41,10 +42,10 @@ export async function initializeArtifactProvenance(pool:Pool){await pool.query(`
  create or replace function teloa_reject_artifact_source_mutation() returns trigger language plpgsql as $$ begin raise exception 'artifact sources are immutable'; end $$;
  drop trigger if exists teloa_artifact_source_snapshots_immutable on teloa_artifact_source_snapshots;
  create trigger teloa_artifact_source_snapshots_immutable before update or delete on teloa_artifact_source_snapshots for each row execute function teloa_reject_artifact_source_mutation();
-`)}
+`);await initializeDerivedResourceSources(pool)}
 export function readDerivedSourceProvenance(value:unknown):ArtifactProvenance{
  try{
-  const row=artifactInput(value,['projects','parents'])
+  const row=artifactInput(value,['projects','parents','resources'])
   if(!Array.isArray(row.projects)||!Array.isArray(row.parents)||row.projects.length>1024||row.parents.length>4096)throw corrupt()
   const parents=row.parents.map(value=>{const ref=artifactInput(value,['artifactId','version']);return {artifactId:projectRuntimeUuid(ref.artifactId),version:projectRuntimeVersion(ref.version,1)}})
   const projects=row.projects.map(value=>{
@@ -58,7 +59,9 @@ export function readDerivedSourceProvenance(value:unknown):ArtifactProvenance{
    })
    return {projectId:projectRuntimeUuid(item.projectId),sessionId:item.sessionId===null?null:projectRuntimeSession(item.sessionId),generation:item.generation===null?null:projectRuntimeVersion(item.generation,1),manifestIds:item.manifestIds.map(projectRuntimeUuid),sources:item.sources.map(readProjectContextUseSource),resources}
   })
-  return {projects,parents}
+  if(row.resources!==undefined&&(!Array.isArray(row.resources)||row.resources.length>4096))throw corrupt()
+  const resources=uniqueDerivedResources((row.resources??[]) as DerivedResourceSource[])
+  return {projects,parents,...(resources.length?{resources}:{})}
  }catch{throw corrupt()}
 }
 const read=readDerivedSourceProvenance
@@ -89,7 +92,7 @@ export async function captureWorkSourceProvenance(db:Db,owner:string,source:Save
  return captureSourceProvenance(db,owner,null,source,sessions,before)
 }
 async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSourceReference|null,source:SavedArtifactSource,sessions:readonly string[],before?:Date):Promise<ArtifactProvenance>{
- const present=await tables(db),sessionIds=new Set(sessions),projects=new Map<string,ArtifactProjectSource>(),parents=new Map<string,ArtifactSourceReference>()
+ const present=await tables(db),sessionIds=new Set(sessions),projects=new Map<string,ArtifactProjectSource>(),parents=new Map<string,ArtifactSourceReference>(),resources:DerivedResourceSource[]=[]
  const parent=(ref:ArtifactSourceReference)=>{if(reference&&ref.artifactId===reference.artifactId&&ref.version>=reference.version)return;parents.set(key(ref),ref)}
  if(source.kind==='session')sessionIds.add(source.id)
  if(present.has('teloa_task_runs')&&(source.kind==='task'||source.kind==='run')){
@@ -129,7 +132,7 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
  for(const table of ['teloa_business_record_input_sources','teloa_business_change_input_sources','teloa_role_memory_input_sources'])if(present.has(table)&&sessionIds.size){
   const inputs=(await db.query('select provenance from '+table+' where owner_id=$1 and session_id=any($2::text[]) and ($3::timestamptz is null or created_at<=$3) limit 4097',[owner,[...sessionIds],before??null])).rows
   if(inputs.length>4096)throw limit()
-  for(const input of inputs){const origin=read(input.provenance);for(const ref of origin.parents)parent(ref);for(const source of origin.projects){
+  for(const input of inputs){const origin=read(input.provenance);resources.push(...origin.resources??[]);for(const ref of origin.parents)parent(ref);for(const source of origin.projects){
    const group=include(source.projectId,source.sessionId,source.generation)
    group.manifestIds=[...new Set([...group.manifestIds,...source.manifestIds])]
    group.sources=[...new Map([...group.sources,...source.sources].map(item=>[JSON.stringify(item),item])).values()]
@@ -157,7 +160,8 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
  for(const row of copies)if(!(row.kind==='file'?inherited.files:inherited.messages).includes(row.snapshot_id))parent({artifactId:row.origin_id,version:row.origin_version})
  }
  if(projects.size>1024||parents.size>4096)throw limit()
- return read({projects:[...projects.values()],parents:[...parents.values()].sort((a,b)=>key(a).localeCompare(key(b)))})
+ resources.push(...await readDerivedResourceInputs(db,owner,[...sessionIds],before))
+ return read({projects:[...projects.values()],parents:[...parents.values()].sort((a,b)=>key(a).localeCompare(key(b))),resources:uniqueDerivedResources(resources)})
 }
 export async function saveArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference,source:SavedArtifactSource,sessions:readonly string[]){
  const provenance=await captureArtifactProvenance(db,owner,reference,source,sessions)
@@ -169,7 +173,7 @@ export async function readArtifactProvenance(db:Db,owner:string,reference:Artifa
   where v.owner_id=$1 and v.artifact_id=$2 and v.number=$3`,[owner,reference.artifactId,reference.version])).rows[0]
  if(row?.source?.kind==='publication'){
   const fixed=read(row.provenance),publication=await readArtifactPublicationSource(db,owner,reference.artifactId,reference.version)
-  if(fixed.projects.length||fixed.parents.length)throw corrupt()
+  if(fixed.projects.length||fixed.parents.length||fixed.resources?.length)throw corrupt()
   return {...fixed,publication:{artifactId:publication.artifactId,target:publication.target}}
  }
  if(row?.provenance)return read(row.provenance)

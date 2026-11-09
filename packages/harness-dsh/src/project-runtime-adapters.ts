@@ -13,7 +13,7 @@ import {artifactInputSources,bindArtifactInputSources} from './artifact-input-gu
 type Db=Parameters<TaskRunService['executionAdmissionInTransaction']>[0]
 type Ports={
  owner:string;pool:TaskRunService['pool'];conversations:Pick<ConversationService,'snapshotBySession'|'repository'>
- links:Pick<ObjectConversationService,'bySession'>&Partial<Pick<ObjectConversationService,'manualBySessionInTransaction'>>;runs:()=>Promise<Pick<TaskRunService,'sessionRun'|'conversationParent'>>
+ links:Pick<ObjectConversationService,'bySession'>&Partial<Pick<ObjectConversationService,'manualBySessionInTransaction'>>;runs:()=>Promise<Pick<TaskRunService,'sessionRun'|'conversationParent'>&Partial<Pick<TaskRunService,'executionScopeInTransaction'>>>
  resources:Pick<ResourceService,'readForIndexInTransaction'>;roleMemories:()=>Promise<Pick<RoleMemoryService,'confirmedForExperience'|'confirmedForRun'>>
  ownerExecution?:Pick<OwnerExecutionAuthority,'current'>
  isBuilder?:(sessionId:string,db?:Db)=>Promise<boolean>
@@ -191,5 +191,18 @@ export function createProjectRuntimeAdapters(ctx:Context,ports:Ports){
   await inspect(ports.owner,sessionId)
   return combineWorkAccessLeases([await workAccess.authorizeSessionCapabilities(sessionId,'prompt'),await workAccess.authorize({kind:'capability',capability:'general-agent',ownerId:ports.owner,sessionId,objectId:sessionId,operation:'run'})])
  }
- return {inspect:(actor:string,id:string)=>inspect(actor,id),inspectInTransaction:(db:Db,actor:string,id:string)=>inspect(actor,id,new Set(),db),sessions,resource,optionalMemories,privateMemory,model,authorize,conversation:(actor:string,id:string)=>{owner(actor);return ports.conversations.snapshotBySession(actor,id)}}
+ const derivedResourceTarget=async(db:Db,actor:ProjectRuntimeActor)=>{
+  let root=actor;const seen=new Set<string>()
+  while(root.kind==='subagent'){
+   if(!root.parentSessionId||seen.has(root.sessionId)||seen.size>=32)throw denied()
+   seen.add(root.sessionId);root=await inspect(ports.owner,root.parentSessionId,new Set(),db)
+  }
+  const runs=await ports.runs(),run=await runs.sessionRun(ports.owner,{sessionId:root.sessionId},db)
+  if(!run)return undefined
+  if(!runs.executionScopeInTransaction)throw new WorkError('teloa/dependency-unavailable','固定资料的当前执行授权尚未就绪。')
+  const target=await runs.executionScopeInTransaction(db,ports.owner,{runId:run.id})
+  if(target.scope!==actor.scope||run.roleId!==(actor.roleId??null))throw denied()
+  return {scope:target.scope,ids:target.knowledgeIds??[],...(target.fixedKnowledgeRead?{fixedKnowledgeRead:target.fixedKnowledgeRead}:{})}
+ }
+ return {inspect:(actor:string,id:string)=>inspect(actor,id),inspectInTransaction:(db:Db,actor:string,id:string)=>inspect(actor,id,new Set(),db),sessions,resource,optionalMemories,privateMemory,model,authorize,derivedResourceTarget,conversation:(actor:string,id:string)=>{owner(actor);return ports.conversations.snapshotBySession(actor,id)}}
 }

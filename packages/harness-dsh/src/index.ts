@@ -1147,7 +1147,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const runtime=await resources.database()
     return readTaskRunReference({pool:runtime.pool,runs:await runService(),read:(db,run,target,references,readSignal)=>{
       const authorization=taskKnowledgeAuthorization(owner,target,run.roleSnapshot?.scopes)
-      return runtime.service.executionKnowledgeReferencesInTransaction(db,authorization.actor,authorization.targetScopes,references,readSignal)
+      readSignal.throwIfAborted()
+      return runtime.service.readRunKnowledgeInTransaction(db,authorization.actor,target.scope,run.knowledge.filter(item=>references.some(ref=>ref.id===item.id&&ref.version===item.version)),target.fixedKnowledgeRead)
     }},owner,sessionId,args,signal)
   }))
   assertRoutingGuardRegisteredFirst(ctx)
@@ -2181,7 +2182,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    report:code=>ctx.logger.warn('Teloa 项目上下文待核对：%s',code),
   })
   projectKnowledge=new ProjectKnowledgeService(projectRuntimeHost.runtime,database.service)
-  const stopArtifactAuthority=registerProjectArtifactAccess(owner,projectRuntimeHost.runtime,database.service)
+  const stopArtifactAuthority=registerProjectArtifactAccess(owner,projectRuntimeHost.runtime,database.service,projectAdapters.derivedResourceTarget)
   const publicationRules=new ArtifactPublicationRuleService(database.pool,workIdentity,(image,signal)=>attachmentPorts.readImageBytes(image,signal))
   const stopPublicationRules=startPlanScheduler({recover:async()=>{},tick:(_now,signal)=>publicationRules.pump(owner,signal),report:(_phase,code)=>ctx.logger.warn('Teloa 自动发布待核对：%s',code)})
   resources.beforeDatabaseClose(async()=>{await stopPublicationRules();stopArtifactAuthority()})
@@ -3274,7 +3275,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
        const runtime=await resources.database()
        const value=await readTaskRunReferenceCitation({pool:runtime.pool,runs:await runService(),read:(db,run,target,references,readSignal)=>{
         const authorization=taskKnowledgeAuthorization(owner,target,run.roleSnapshot?.scopes)
-        return runtime.service.executionKnowledgeReferencesInTransaction(db,authorization.actor,authorization.targetScopes,references,readSignal)
+        readSignal.throwIfAborted()
+        return runtime.service.readRunKnowledgeInTransaction(db,authorization.actor,target.scope,run.knowledge.filter(item=>references.some(ref=>ref.id===item.id&&ref.version===item.version)),target.fixedKnowledgeRead)
        }},owner,payload,signal)
        signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','本人连接已变化。')
        return {ok:true,value}

@@ -10,21 +10,24 @@ import {registerArtifactSourceAuthority,type ArtifactSourceAdmission} from './ar
 import {registerBusinessRecordSourceAuthority,type BusinessRecordSourceAdmission} from './business-record-provenance.ts'
 import {readStoredRole} from './roles.ts'
 import {registerRoleMemorySourceAuthority,type RoleMemorySourceAdmission} from './role-memory-sources.ts'
+import {assertDerivedResourceSources,type DerivedResourceTarget} from './derived-resource-sources.ts'
+import {resolveRuntimeEmployeeKnowledge} from '../capabilities/employee-knowledge.ts'
 
 const unavailable=()=>new WorkError('teloa/source-unavailable','内容的项目资料来源已失效，不能继续用于新的工作。')
 const denied=()=>new WorkError('teloa/forbidden','当前工作无权读取此内容，请核对项目成员和业务范围。')
 const actorKey=(actor:ProjectRuntimeActor)=>JSON.stringify([actor.sessionId,actor.kind,actor.roleId??null,actor.roleKind??null,actor.scope,[...(actor.scopes??[])].sort(),actor.taskId??null])
 /** 本人历史查看不经过此入口；模型工具、历史重放、员工经验和最终外发统一走新消费准入。 */
-export function registerProjectArtifactAccess(owner:string,runtime:ProjectRuntimeService,resources:ResourceService){
+type ResourceTarget=(db:PoolClient,actor:ProjectRuntimeActor)=>Promise<DerivedResourceTarget|undefined>
+export function registerProjectArtifactAccess(owner:string,runtime:ProjectRuntimeService,resources:ResourceService,resourceTarget?:ResourceTarget){
  const memories=new RoleMemoryService(runtime.pool,runtime.identity)
  const check=async(db:PoolClient,actor:string,input:ArtifactSourceAdmission|BusinessRecordSourceAdmission|RoleMemorySourceAdmission)=>{
   if(actor!==owner)throw denied()
-  await authorize(db,owner,input,runtime,resources,memories)
+  await authorize(db,owner,input,runtime,resources,memories,resourceTarget)
  }
  const artifact=registerArtifactSourceAuthority(runtime.pool,owner,check),record=registerBusinessRecordSourceAuthority(runtime.pool,owner,check),memory=registerRoleMemorySourceAuthority(runtime.pool,owner,check)
  return()=>{artifact();record();memory()}
 }
-async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmission|BusinessRecordSourceAdmission|RoleMemorySourceAdmission,runtime:ProjectRuntimeService,resources:ResourceService,memories:RoleMemoryService){
+async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmission|BusinessRecordSourceAdmission|RoleMemorySourceAdmission,runtime:ProjectRuntimeService,resources:ResourceService,memories:RoleMemoryService,resourceTarget?:ResourceTarget){
  if(!input.sessionId)throw denied()
  let preparing:ProjectRuntimeActor|undefined,taskProjects:Set<string>|undefined
  // Run 尚未落盘的准备阶段，用已授权任务读口给出的任务/会话，复核真实绑定和负责人；此参数不来自模型。
@@ -41,6 +44,20 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
  const actor=await inspect()
  if(actor.sessionId!==input.sessionId)throw denied()
  if('roleId' in input&&actor.roleId&&actor.roleId!==input.roleId)throw denied()
+ if(input.resources?.length){
+  let target=await resourceTarget?.(db,actor)
+  if(target&&target.scope!==actor.scope)throw denied()
+  if(!target&&!preparing&&actor.taskId)throw new WorkError('teloa/dependency-unavailable','固定资料的当前执行授权尚未就绪。')
+  if(!target&&actor.roleId){
+   const stored=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,actor.roleId])).rows[0]
+   if(!stored)throw denied();const role=readStoredRole(stored)
+   if(role.state!=='active'||!roleSupportsScope(role.scopes,actor.scope))throw denied()
+   const ids='knowledgeIds'in input&&input.knowledgeIds!==null&&input.knowledgeIds!==undefined?role.knowledge.filter(id=>input.knowledgeIds!.includes(id)):role.knowledge
+   const selected=await resolveRuntimeEmployeeKnowledge(db,owner,role,ids,{scopes:[actor.scope],omitOtherScopes:true})
+   target={scope:actor.scope,ids:selected.ids,...(selected.fixedKnowledgeRead?{fixedKnowledgeRead:selected.fixedKnowledgeRead}:{})}
+  }
+  await assertDerivedResourceSources(db,owner,input.resources,target??{scope:actor.scope})
+ }
  const binding=(await db.query('select project_id from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for share',[owner,input.sessionId])).rows[0]
  const projects=new Map<string,ProjectDefinition>(),members=new Set<string>()
  const project=async(id:string)=>{

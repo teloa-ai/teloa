@@ -25,6 +25,24 @@ test('普通冷会话采用真实交办范围和官方待办投影，不激活�
  await assert.rejects(f.adapters.inspect('other','ordinary'),error=>error instanceof WorkError&&error.code==='teloa/forbidden')
 })
 
+test('派生知识授权复用真实Run与同一事务，保留固定许可，不回退当前员工或其他身份',async()=>{
+ const f=fixture(),db=f.pool,capability=Object.freeze({}),actor={sessionId:'original-run',title:'固定工作',scope:'general',roleId:'employee',kind:'task' as const,running:true,submitted:true}
+ const state={exists:true,scope:'general',roleId:'employee',available:true},calls:unknown[]=[]
+ const ports={...f.ports,runs:async()=>({
+  sessionRun:async(owner:string,input:unknown,transaction:unknown)=>{assert.equal(owner,'owner');assert.deepEqual(input,{sessionId:actor.sessionId});assert.equal(transaction,db);return state.exists?{id:'fixed-run',roleId:state.roleId}:null},
+  ...(state.available?{executionScopeInTransaction:async(transaction:unknown,owner:string,input:unknown)=>{
+   assert.equal(transaction,db);assert.equal(owner,'owner');calls.push(input)
+   return {scope:state.scope,knowledgeIds:['old-fixed-resource'],fixedKnowledgeRead:capability}
+  }}:{}),
+ })}
+ const adapters=createProjectRuntimeAdapters(f.ctx as never,ports as never)
+ assert.deepEqual(await adapters.derivedResourceTarget(db as never,actor),{scope:'general',ids:['old-fixed-resource'],fixedKnowledgeRead:capability});assert.deepEqual(calls,[{runId:'fixed-run'}])
+ state.scope='research';await assert.rejects(adapters.derivedResourceTarget(db as never,actor),{code:'teloa/forbidden'})
+ state.scope='general';state.roleId='other';await assert.rejects(adapters.derivedResourceTarget(db as never,actor),{code:'teloa/forbidden'})
+ state.roleId='employee';state.available=false;await assert.rejects(adapters.derivedResourceTarget(db as never,actor),{code:'teloa/dependency-unavailable'})
+ state.exists=false;assert.equal(await adapters.derivedResourceTarget(db as never,actor),undefined)
+})
+
 test('事务中的普通会话沿同一连接核对人工关联与搭建身份，缺少适配时拒绝',async()=>{
  const f=fixture(),query=f.pool.query,db={query},state={builder:false,links:0,checked:0}
  const noConnection=()=>{throw Error('不得在身份事务内额外借连接')}

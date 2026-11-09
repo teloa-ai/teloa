@@ -81,7 +81,7 @@ export class ArtifactPublicationService{
    if(bytes>artifactFileTotalBytes)throw new WorkError('teloa/invalid-input','成果图片或文件总量超过允许大小。',{reason:'publication-images-too-large'})
    validateArtifactMessageImages(content,messages,files,true)
    await assertArtifactPublicationTarget(db,owner,request.target)
-   const origin=await readArtifactProvenance(db,owner,request.source),provenance=readDerivedSourceProvenance({projects:origin.projects,parents:origin.parents}),publication:ArtifactPublication={...request,ownerId:owner,artifactId:this.identity.id(),publishedAt:this.identity.now()},copy=artifactPublishedVersion(original,publication)
+   const origin=await readArtifactProvenance(db,owner,request.source),provenance=readDerivedSourceProvenance({projects:origin.projects,parents:origin.parents,...(origin.resources?{resources:origin.resources}:{})}),publication:ArtifactPublication={...request,ownerId:owner,artifactId:this.identity.id(),publishedAt:this.identity.now()},copy=artifactPublishedVersion(original,publication)
    await this.persist(db,owner,publication,copy,original,provenance)
    return publication
  }

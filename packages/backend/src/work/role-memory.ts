@@ -11,7 +11,7 @@ import {initializePreferenceMetadata,preferenceProposal,validatePreference,asser
 
 export type RoleMemoryActor={ownerId:string;kind:'human'}|{ownerId:string;kind:'agent';roleId:string}
 export type RunRoleMemory={id:string;version:number;title:string;contentHash:string;markdown:string;source:RoleMemorySource;visibility:RoleMemoryVisibility;preference?:PreferenceContext}
-export type RoleMemoryRunTarget={scope:string;memoryViewId?:string|null;groupId?:string|null;taskId?:string;sessionId?:string}
+export type RoleMemoryRunTarget={scope:string;memoryViewId?:string|null;groupId?:string|null;taskId?:string;sessionId?:string;knowledgeIds?:readonly string[]|null}
 /** 每次运行读取的上下文窗口上限；Auto Dream 保存的历史条数不受此值限制。 */
 export const roleMemoryRunLimit=30
 
@@ -457,7 +457,7 @@ export class RoleMemoryService{
   if(role.ownerId!==ownerId||typeof scope!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(scope)||!roleSupportsScope(role.scopes,scope))throw new WorkError('teloa/forbidden','运行岗位与记忆读取范围不一致。')
   if(role.kind==='twin'){
    // 历史调用没有群与共享视图选择，不能据此授予读取私有记忆的许可。
-   if(typeof target==='string'||Object.keys(selection).some(key=>!['scope','groupId','memoryViewId','taskId','sessionId'].includes(key))||!Object.hasOwn(selection,'groupId')||!Object.hasOwn(selection,'memoryViewId')||selection.groupId!==null&&!uuid(selection.groupId)||selection.memoryViewId!==null&&!uuid(selection.memoryViewId)||selection.taskId!==undefined&&!uuid(selection.taskId))throw new WorkError('teloa/forbidden','分身记忆读取需要明确的群与视图选择。')
+   if(typeof target==='string'||Object.keys(selection).some(key=>!['scope','groupId','memoryViewId','taskId','sessionId','knowledgeIds'].includes(key))||!Object.hasOwn(selection,'groupId')||!Object.hasOwn(selection,'memoryViewId')||selection.groupId!==null&&!uuid(selection.groupId)||selection.memoryViewId!==null&&!uuid(selection.memoryViewId)||selection.taskId!==undefined&&!uuid(selection.taskId))throw new WorkError('teloa/forbidden','分身记忆读取需要明确的群与视图选择。')
    if(selection.groupId!==null&&selection.memoryViewId===null)return []
    if(selection.taskId!==undefined){
     const task=(await db.query("select assignee_role_id,definition->>'scope' as scope from teloa_tasks where owner_id=$1 and id=$2",[ownerId,selection.taskId])).rows[0]

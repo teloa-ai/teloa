@@ -5,12 +5,13 @@ import {assertArtifactAvailable} from './artifact-availability.ts'
 import {RoleMemoryService} from './role-memory.ts'
 import {readArtifactRunSources} from './artifact-run-sources.ts'
 import {saveRoleMemoryLogSources,readRoleMemoryLogSources} from './role-memory-log-sources.ts'
+import {uniqueDerivedResources,assertDerivedResourceSources,type DerivedResourceSource} from './derived-resource-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type RoleMemoryProducer={runId:string;sessionId:string}
 export type RoleMemoryInputReference={memoryId:string;version:number;contentHash:string}
 export type RoleMemoryInputActor={roleId:string;scope:string}
-export type RoleMemorySourceAdmission={sessionId:string;taskId?:string;reference:RoleMemoryInputReference;roleId:string;projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[]}
+export type RoleMemorySourceAdmission={sessionId:string;taskId?:string;knowledgeIds?:readonly string[]|null;reference:RoleMemoryInputReference;roleId:string;projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}
 type Authority=(db:PoolClient,owner:string,input:RoleMemorySourceAdmission)=>Promise<void>
 const authorities=new WeakMap<Pool,Map<string,Authority>>()
 const corrupt=()=>new WorkError('teloa/storage-corrupt','员工记忆的固定来源记录不完整，不能继续使用。')
@@ -89,9 +90,10 @@ export async function captureRoleMemorySources(db:Db,owner:string,source:RoleMem
  if(producer&&!(source.kind==='run'&&source.id===producer.runId)){
   const origin=await captureWorkSourceProvenance(db,owner,{kind:'run',id:producer.runId,scope:scopes[0]??'general',title:'经验生成运行',version:'运行'},[producer.sessionId],at)
   provenance.projects.push(...origin.projects);provenance.parents.push(...origin.parents)
+  if(origin.resources?.length)provenance.resources=uniqueDerivedResources([...provenance.resources??[],...origin.resources])
   for(const ref of await readArtifactRunSources(db,owner,[producer.runId],at)){if(ref.version===undefined)throw corrupt();provenance.parents.push({artifactId:ref.artifactId,version:ref.version})}
  }
- return readDerivedSourceProvenance({projects:[...new Map(provenance.projects.map(ref=>[JSON.stringify(ref),ref])).values()],parents:[...new Map(provenance.parents.map(ref=>[ref.artifactId+':'+ref.version,ref])).values()]})
+ return readDerivedSourceProvenance({projects:[...new Map(provenance.projects.map(ref=>[JSON.stringify(ref),ref])).values()],parents:[...new Map(provenance.parents.map(ref=>[ref.artifactId+':'+ref.version,ref])).values()],resources:provenance.resources??[]})
 }
 export async function saveRoleMemorySources(db:Db,owner:string,memoryId:string,source:RoleMemorySource,scopes:string[],at:Date,options:{legacy?:boolean;producer?:RoleMemoryProducer;provenance?:ArtifactProvenance}={}){
  const provenance=options.provenance??await captureRoleMemorySources(db,owner,source,scopes,at,options.producer)
@@ -110,20 +112,22 @@ export async function readRoleMemorySources(db:Db,owner:string,memoryId:string):
  return source.kind==='daily-digest'||source.kind==='habit-digest'?readRoleMemoryLogSources(db,owner,memoryId,base):base
 }
 export async function resolveRoleMemorySources(db:Db,owner:string,source:ArtifactProvenance){
- const projects=[...source.projects],publications:ArtifactPublishedSource[]=[],cache:NonNullable<Parameters<typeof assertArtifactAvailable>[4]>={heads:new Map(),provenance:new Map()}
- for(const ref of source.parents){const allowed=await assertArtifactAvailable(db,owner,ref.artifactId,ref.version,cache);projects.push(...allowed.projects);publications.push(...allowed.publications??[])}
- return {projects:[...new Map(projects.map(p=>[JSON.stringify(p),p])).values()],publications:[...new Map(publications.map(p=>[p.artifactId,p])).values()]}
+ const projects=[...source.projects],resources=[...source.resources??[]],publications:ArtifactPublishedSource[]=[],cache:NonNullable<Parameters<typeof assertArtifactAvailable>[4]>={heads:new Map(),provenance:new Map()}
+ for(const ref of source.parents){const allowed=await assertArtifactAvailable(db,owner,ref.artifactId,ref.version,cache);projects.push(...allowed.projects);publications.push(...allowed.publications??[]);resources.push(...allowed.resources??[])}
+ await assertDerivedResourceSources(db,owner,resources)
+ return {projects:[...new Map(projects.map(p=>[JSON.stringify(p),p])).values()],publications:[...new Map(publications.map(p=>[p.artifactId,p])).values()],resources:uniqueDerivedResources(resources)}
 }
 /** 选取可选记忆时排除当前工作无权使用的项；最终发送仍须在事务中重新准入。 */
-export async function roleMemoryUsable(pool:Pool,db:Db,owner:string,reference:RoleMemoryInputReference,roleId:string,target:{sessionId?:string;taskId?:string}):Promise<boolean>{
+export async function roleMemoryUsable(pool:Pool,db:Db,owner:string,reference:RoleMemoryInputReference,roleId:string,target:{sessionId?:string;taskId?:string;knowledgeIds?:readonly string[]|null}):Promise<boolean>{
  try{
+  if(target.knowledgeIds!==undefined&&target.knowledgeIds!==null){if(!Array.isArray(target.knowledgeIds)||target.knowledgeIds.length>128)throw new WorkError('teloa/forbidden','员工经验的当前资料范围不正确。');for(const id of target.knowledgeIds)projectRuntimeUuid(id)}
   const allowed=await resolveRoleMemorySources(db,owner,await readRoleMemorySources(db,owner,reference.memoryId))
-  if(!allowed.projects.length&&!allowed.publications.length)return true
+  if(!allowed.projects.length&&!allowed.publications.length&&!allowed.resources.length)return true
   if(!target.sessionId)return false
   projectRuntimeSession(target.sessionId);if(target.taskId)projectRuntimeUuid(target.taskId)
   const authority=authorities.get(pool)?.get(owner)
   if(!authority)throw new WorkError('teloa/dependency-unavailable','员工经验的项目来源校验尚未就绪。')
-  await authority(db as PoolClient,owner,{sessionId:target.sessionId,...(target.taskId?{taskId:target.taskId}:{}),reference,roleId,...allowed});return true
+  await authority(db as PoolClient,owner,{sessionId:target.sessionId,...(target.taskId?{taskId:target.taskId}:{}),...(target.knowledgeIds!==undefined?{knowledgeIds:target.knowledgeIds}:{}),reference,roleId,...allowed});return true
  }catch(error){if(error instanceof WorkError&&['teloa/forbidden','teloa/source-unavailable'].includes(error.code))return false;throw error}
 }
 /** 可信实际读口及最终模型入口共用；会话绑定持久化，压缩历史不会丢失限制。 */
@@ -145,7 +149,7 @@ export async function bindRoleMemoryInputs(pool:Pool,db:PoolClient,owner:string,
  for(const ref of [...inputs.values()].sort((a,b)=>a.memoryId.localeCompare(b.memoryId)||a.version-b.version)){
   await memories.assertDerivedSource(db,owner,{id:ref.memoryId,version:ref.version,hash:ref.contentHash,scope:'general',...actor})
   const provenance=await readRoleMemorySources(db,owner,ref.memoryId),allowed=await resolveRoleMemorySources(db,owner,provenance)
-  if(allowed.projects.length||allowed.publications.length){
+  if(allowed.projects.length||allowed.publications.length||allowed.resources.length){
    if(!sessionId)throw new WorkError('teloa/forbidden','受限员工经验需要当前工作的真实会话。')
    const authority=authorities.get(pool)?.get(owner)
    if(!authority)throw new WorkError('teloa/dependency-unavailable','员工经验的项目来源校验尚未就绪。')

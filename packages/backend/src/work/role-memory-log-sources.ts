@@ -2,6 +2,7 @@ import type {PoolClient} from 'pg'
 import {WorkError,roleDailyLogEvidence,projectRuntimeUuid,type RoleMemorySource} from '@teloa/contract'
 import {captureWorkSourceProvenance,readDerivedSourceProvenance,type ArtifactProvenance} from './artifact-provenance.ts'
 import {readArtifactRunSources} from './artifact-run-sources.ts'
+import {uniqueDerivedResources} from './derived-resource-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
 const unavailable=()=>new WorkError('teloa/source-unavailable','员工经验引用的日志依据已失效。')
@@ -17,7 +18,7 @@ function merge(values:ArtifactProvenance[]):ArtifactProvenance{
    projects.set(key,{...source,manifestIds:[...new Set([...prior.manifestIds,...source.manifestIds])],sources:[...new Map([...prior.sources,...source.sources].map(item=>[JSON.stringify(item),item])).values()],resources:[...new Map([...prior.resources,...source.resources].map(item=>[JSON.stringify(item),item])).values()]})
   }
  }
- return readDerivedSourceProvenance({projects:[...projects.values()],parents:[...parents.values()]})
+ return readDerivedSourceProvenance({projects:[...projects.values()],parents:[...parents.values()],resources:uniqueDerivedResources(values.flatMap(value=>value.resources??[]))})
 }
 /** 日志已经固定了证据集合；以日志形成时间回溯，不按后来确认或编辑记忆的时间扩大来源。 */
 export async function saveRoleMemoryLogSources(db:Db,owner:string,memoryId:string,source:RoleMemorySource,candidateAt:Date,legacy=false):Promise<void>{

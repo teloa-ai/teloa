@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto'
 import {isResourceAdoptionInput,type ResourceAdoptionInput} from '@teloa/contract'
 import {assertFixedRunKnowledgeReadInTransaction,currentEmployeeKnowledgeSelectionRead,isEmployeeKnowledgeSelectionRead,fixedKnowledgeReadIncludes,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
 import {currentResourceManagement,verifyResourceManagement} from './resource-management.ts'
+import {bindDerivedResourceInputs,assertDerivedResourceSources} from '../work/derived-resource-sources.ts'
 export type ResourceActor={ownerId:string;kind:'human'|'agent';scopeIds:string[]}
 /** 来源适配器只接收服务端主体；事务内读取复用连接，避免嵌套借用耗尽连接池。 */
 export type ResourceSourceContext={actor:ResourceActor;client?:PoolClient;scopeIds?:string[];fixedKnowledgeRead?:FixedRunKnowledgeRead;resourceId?:string}
@@ -307,6 +308,22 @@ export class ResourceService {
     if(resource.status!=='active')throw new WorkError('teloa/resource-withdrawn','资料已撤回。')
     return resource
   }
+  /** 只读宿主已验证 Run 的固定正文；普通更新不替换原输入，仍核验固定文件和当前撤权。 */
+  async readRunKnowledgeInTransaction(client:PoolClient,actor:ResourceActor,scope:string,contents:readonly ResourceContext['contents'][number][],capability:FixedRunKnowledgeRead|undefined):Promise<ResourceContext['contents']>{
+    authorizeResourceActor(actor,actor.ownerId,[scope])
+    if(!capability||!Array.isArray(contents)||contents.length>roleKnowledgeMaxReferences)throw badInput()
+    let bytes=0
+    const refs=contents.map(({text,...ref})=>{
+      if(typeof text!=='string'||createHash('sha256').update(text).digest('hex')!==ref.sourceVersion)throw corrupt()
+      bytes+=Buffer.byteLength(text);if(bytes>fullTextMaxBytes)throw badInput()
+      return ref
+    })
+    for(const ref of refs)await assertFixedRunKnowledgeReadInTransaction(client,capability,actor.ownerId,ref.id,ref.sourceId,ref.sourceVersion)
+    await assertDerivedResourceSources(client,actor.ownerId,refs,{scope,fixedKnowledgeRead:capability})
+    const result:ResourceContext['contents']=[]
+    for(const content of contents){const text=await this.source(content,actor,client,capability,content.id);if(text!==content.text)throw corrupt();result.push({...content,text,scopeIds:[...content.scopeIds]})}
+    return result
+  }
   async list(actor:ResourceActor):Promise<ResourceDirectory>{
     authorizeResourceActor(actor)
     return this.tx(async client=>{const rolesPresent=(await client.query("select to_regclass('teloa_roles') as present")).rows[0]?.present!=null;return {
@@ -558,6 +575,7 @@ export class ResourceService {
         signal?.throwIfAborted()
       }catch(cause){error=cause instanceof WorkError?cause:new WorkError('teloa/cancelled','资料读取已中止。')}
       await client.query('insert into teloa_resource_reads(id,snapshot_id,outcome,result,created_at) values($1,$2,$3,$4,$5)',[this.identity.id(),snapshot.id,error?'failed':'provided',JSON.stringify(error?{code:error.code,message:error.message}:{contents}),this.identity.now()])
+      if(!error)await bindDerivedResourceInputs(client,actor.ownerId,target.sessionId,contents.map(({text:_text,...ref})=>ref),this.identity.now())
       return error?{error}:{value:{snapshot,contents}}
     })
     if(outcome.error)throw outcome.error

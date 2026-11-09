@@ -3,6 +3,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,isRecord,readTaskReferenceCitationPath,taskReferenceCitationPath,type TaskReferenceCitation,type ResourceReference} from '@teloa/contract'
 import type {TaskRunService,TaskRun,TaskExecutionScope} from './task-runs.ts'
 import type {RunKnowledge} from './task-run-knowledge.ts'
+import {bindDerivedResourceInputs} from './derived-resource-sources.ts'
 
 export const taskReferenceReadTool='mcp__teloa_reference__read_reference'
 /** 与组合资料目录相同的私有来源命名空间；公共资料仍由原stdio MCP读取。 */
@@ -32,6 +33,7 @@ export async function readTaskRunReference(ports:Ports,owner:string,sessionId:st
   const current=await ports.read(db,run,target,references,signal)
   if(current.length!==selected.length||current.some((item,index)=>item.id!==selected[index]!.id||item.version!==selected[index]!.version||item.sourceId!==input.id||item.sourceVersion!==input.version||createHash('sha256').update(item.text).digest('hex')!==input.version))throw new WorkError('teloa/version-conflict','资料固定来源已变化，请核对原版本后重新准备。')
   signal.throwIfAborted();const content=current[0]!
+  await bindDerivedResourceInputs(db,owner,sessionId,current.map(({text:_text,...ref})=>ref),new Date().toISOString())
   await db.query('commit');signal.throwIfAborted()
   // 仅返回已选来源的opaque ID，不把本人本机路径交给公共MCP或模型。
   return {schema:'teloa.reference/v1',id:content.sourceId,title:content.title,version:content.sourceVersion,source:content.sourceId,bytes:Buffer.byteLength(content.text),text:content.text,references,citationPath:taskReferenceCitationPath({taskId:run.taskId,resourceId:content.id,resourceVersion:content.version,sourceVersion:content.sourceVersion})}

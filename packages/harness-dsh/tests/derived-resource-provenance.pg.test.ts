@@ -1,0 +1,53 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Context} from '@deepseek-ai/cordis'
+import {ToolRuntime} from '@deepseek-ai/dsh-tools'
+import {createMcpToolDefinition} from '@deepseek-ai/dsh-mcp-client'
+import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
+import {LlmRuntime,LlmAdapter,ToolCallId,createUserMessage,type GenerateOptions,type StreamChunk} from '@deepseek-ai/dsh-llm'
+import {SessionStore,SessionId} from '@deepseek-ai/dsh-session'
+import {AgentRegistry} from '@deepseek-ai/dsh-agent'
+import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
+import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
+import {setupDerivedResourceTest,derivedResourceFixture} from '../../backend/tests/derived-resource-test-fixture.ts'
+import {taskReferenceReadTool} from '../../backend/src/work/task-run-reference.ts'
+import {readDerivedResourceInputs} from '../../backend/src/work/derived-resource-sources.ts'
+import {installArtifactInputGuard} from '../src/artifact-input-guard.ts'
+import {registerTaskReferenceReader} from '../src/task-reference-reader.ts'
+import {registerTaskToolGuard} from '../src/task-tool-guard.ts'
+
+test('真实PG、TaskRun与ToolRuntime读取知识，SDK发送和无标记冷重放受同一撤回准入约束',{timeout:60000},async t=>{
+ const environment=await setupDerivedResourceTest(),ctx=new Context();t.after(async()=>{await ctx.fiber.dispose();await environment.close()})
+ const f=await derivedResourceFixture(environment,t)
+ for(const plugin of [LlmRuntime,SystemPrompt,ToolRuntime,SessionStore,SessionProjectionRegistry,AgentRegistry])await ctx.plugin(plugin)
+ await ctx.plugin(AgentLoop,{agents:[]})
+ const sessionId=SessionId(f.sessionId),{agent}=await ctx.agents.create({sessionId,agentOptions:{provider:'resource-fixture',model:'fixture'}})
+ agent.session.append('turn/start',{turn:0});agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId:f.run.nativeRequestId},content:[]}),{surfaceOp:'append'})
+ ctx.tools.register(createMcpToolDefinition(ctx,{name:taskReferenceReadTool,rawName:'read_reference',description:'资料读取',inputSchema:{type:'object',properties:{id:{type:'string'},version:{type:'string'}},required:['id','version'],additionalProperties:false},call:async()=>{throw Error('私有资料不能退回公共目录')}}))
+ registerTaskToolGuard(ctx,id=>f.runs.toolPolicy(f.owner,{sessionId:id}))
+ t.after(registerTaskReferenceReader(ctx,f.readReference))
+ const result=await ctx.tools.execute({agent,name:taskReferenceReadTool,arguments:{id:f.copy.document.resource.sourceId,version:f.copy.document.contentHash},callId:ToolCallId('read-fixed-knowledge'),signal:AbortSignal.timeout(5000)})
+ assert.equal(result.isError,false,JSON.stringify(result));assert.equal((await readDerivedResourceInputs(f.pool,f.owner,[f.sessionId])).length,1)
+ const memory=await f.propose(),artifact=await f.save(),next=SessionId(f.session())
+ await f.consume(next,artifact.artifactId,memory)
+ let calls=0,block=false,enter!:()=>void,release!:()=>void
+ const entered=new Promise<void>(done=>{enter=done}),gate=new Promise<void>(done=>{release=done});t.after(release)
+ ctx.llm.registerAdapter(['resource-fixture'],new class extends LlmAdapter{
+  override async resolveModel(provider:string,model:string){return {provider,id:model,name:model,inputModalities:['text'] as const}}
+  async *stream(_request:GenerateOptions):AsyncIterable<StreamChunk>{calls++;if(block){enter();await gate}yield {type:'text-delta',index:0,text:'固定资料核验'};yield {type:'finish',reason:{kind:'stop'}}}
+ }())
+ // 生成适配器是合成的；准入、工具、数据库与持久来源使用真实实现，不声称外部模型完整执行。
+ installArtifactInputGuard(ctx,{owner:f.owner,pool:f.pool,resolveRun:async()=>null})
+ const send=async()=>{for await(const _chunk of ctx.llm.stream({provider:'resource-fixture',model:'fixture',sessionId:next,messages:[{role:'user',content:[{type:'text',text:'继续处理此前读取的结论'}]}]})){} }
+ await send();assert.equal(calls,1)
+ block=true;const pending=send();await Promise.race([entered,pending.then(()=>{throw Error('未进入provider')})])
+ let withdrawn=false;const withdrawal=f.resources.withdraw(f.human,{resourceId:f.copy.document.resource.id,expectedVersion:1}).then(()=>{withdrawn=true})
+ try{
+  let waiting=0;const deadline=Date.now()+3000
+  while(Date.now()<deadline){waiting=(await f.pool.query("select count(*)::int n from pg_stat_activity where wait_event_type='Lock' and query like '%from teloa_resources%for update%' and cardinality(pg_blocking_pids(pid))>0")).rows[0].n;if(waiting)break;await new Promise<void>(done=>setImmediate(done))}
+  assert.equal(waiting,1,'观察实际数据库锁等待');assert.equal(withdrawn,false)
+ }finally{release();await pending;await withdrawal}
+ assert.equal(calls,2)
+ await assert.rejects(send(),{code:'teloa/source-unavailable'});assert.equal(calls,2,'压缩后没有标记和当前Run，也不能重新发送旧知识派生内容')
+ assert.equal((await f.memories.readVersion(f.human,{roleId:f.role.id,memoryId:memory.id,version:1})).content.markdown,memory.content.markdown)
+})
