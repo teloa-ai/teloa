@@ -28,6 +28,7 @@ import {taskRunOriginInput,readTaskRunOrigin,type TaskRunOrigin} from '@teloa/co
 import {readGroupTaskSource} from './group-tasks.ts'
 import {readGroupTaskExecutionMode,resolveGroupExecutionPolicy} from './group-execution-policy.ts'
 import {readGroupWorkContinuation,type GroupWorkContinuation} from './group-work-inputs.ts'
+import {readGroupContinuationSource} from './group-run-continuation.ts'
 import {businessTaskSourceUpdateRunRequestId} from './business-task-source-updates.ts'
 import {resumePausedSourceTask} from './source-task-resume.ts'
 import type {WorkSourceTaskResume,WorkControl} from '@teloa/contract'
@@ -581,6 +582,12 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
  }
  /** 同源续报只认持久账本的派生请求；不能凭员工或最近会话猜测工作归属。 */
  private async sourceContinuationInTransaction(db:PoolClient,owner:string,command:Record<string,unknown>,history=false):Promise<TaskRun|null>{
+  const groupSource=await readGroupContinuationSource(db,owner,command,history)
+  if(groupSource){
+   const run=await this.readVerified(db,owner,groupSource)
+   if(command.sessionId!==undefined&&command.sessionId!==run.sessionId||command.roleId!==undefined&&command.roleId!==run.roleId||command.expectedRoleVersion!==undefined&&command.expectedRoleVersion!==run.roleVersion)throw new WorkError('teloa/forbidden','群续办不能换用其他任务会话或员工身份。')
+   return run
+  }
   if(!(await db.query("select to_regclass('teloa_business_task_source_updates') as relation")).rows[0]?.relation)return null
   const updates=(await db.query('select * from teloa_business_task_source_updates where owner_id=$1 and task_id=$2 and task_version=$3',[owner,command.taskId,command.expectedTaskVersion])).rows
   const matches=updates.filter(row=>businessTaskSourceUpdateRunRequestId(owner,row.id)===command.requestId)

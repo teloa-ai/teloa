@@ -1,6 +1,11 @@
 import type {RunTextQuotedDraft} from './run-text-continuation.ts'
 import {taskRunTerminalStates} from '@teloa/contract'
 import {createHash} from 'node:crypto'
+import {readStoredRole} from './roles.ts'
+import {readStoredTask} from './tasks.ts'
+import {readStoredTaskRun} from './task-runs.ts'
+import {compatibleRoleVersion} from './role-configuration-revisions.ts'
+import {groupRunContinuationEligible,groupContinuationTaskMatches} from './group-run-continuation.ts'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,groupWorkInput,groupWorkInputTransitions,isGroupWorkInputReceipt,isMessageReference,normalizeReferences,type MessageReference,type GroupWorkInputReceipt,type GroupWorkInputState} from '@teloa/contract'
 
@@ -37,6 +42,7 @@ export async function initializeGroupWorkInputs(pool:Pool):Promise<void>{await p
  end $$;
  drop index if exists teloa_group_work_inputs_open;
  create index if not exists teloa_group_work_inputs_open_v2 on teloa_group_work_inputs(owner_id,created_at) where state in ('reserved','continued','unknown');
+ create index if not exists teloa_group_work_inputs_task_version on teloa_group_work_inputs(owner_id,task_id,task_version) where task_version is not null;
  create or replace function teloa_group_work_inputs_guard() returns trigger language plpgsql as $$ begin
   if tg_op='DELETE' or (new.owner_id,new.request_id,new.group_id,new.message_id,new.task_id,new.operation,new.expected_task_version,new.payload_sha256,new.observed_run_id,new.created_at)
    is distinct from (old.owner_id,old.request_id,old.group_id,old.message_id,old.task_id,old.operation,old.expected_task_version,old.payload_sha256,old.observed_run_id,old.created_at)
@@ -124,12 +130,18 @@ export class GroupWorkInputService{
  async continueTask(owner:string,requestId:string):Promise<GroupWorkInputReceipt>{
   ownerId(owner)
   return this.transaction(async db=>{
+   const observed=(await db.query('select * from teloa_group_work_inputs where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0]
+   if(!observed)throw new WorkError('teloa/forbidden','群工作追加回执不属于当前本人。')
+   if(observed.operation!=='continue'||!(observed.state==='reserved'||observed.state==='unknown'&&observed.task_version===null))return receipt(observed)
+   // 和运行准备、员工退役保持同序：员工 → 任务 → 追加账本。
+   const hint=(await db.query('select assignee_role_id from teloa_tasks where owner_id=$1 and id=$2',[owner,observed.task_id])).rows[0]
+   const roleRow=hint?.assignee_role_id?(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,hint.assignee_role_id])).rows[0]:undefined
+   const task=(await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for update',[owner,observed.task_id])).rows[0]
    const row=(await db.query('select * from teloa_group_work_inputs where owner_id=$1 and request_id=$2 for update',[owner,requestId])).rows[0]
    if(!row)throw new WorkError('teloa/forbidden','群工作追加回执不属于当前本人。')
    // 只有尚未升版本的回执（已保存，或升版本前结果未知）走续办；已续办的只按原 Run 身份推进，不再升版本。
    if(row.operation!=='continue'||!(row.state==='reserved'||row.state==='unknown'&&row.task_version===null))return receipt(row)
-   const task=(await db.query(`select t.version,t.state,t.content_version,t.assignee_role_version,r.version as role_version from teloa_tasks t
-    left join teloa_roles r on r.owner_id=t.owner_id and r.id=t.assignee_role_id where t.owner_id=$1 and t.id=$2 for update of t`,[owner,row.task_id])).rows[0]
+   if(row.task_id!==observed.task_id)throw corrupt()
    const latest=(await db.query('select id,state from teloa_task_runs where owner_id=$1 and task_id=$2 order by created_at desc,id desc limit 1',[owner,row.task_id])).rows[0]
    const reject=async(reason:string)=>receipt((await db.query("update teloa_group_work_inputs set state='rejected',reason=$3,updated_at=$4 where owner_id=$1 and request_id=$2 returning *",[owner,requestId,reason,this.identity.now()])).rows[0]!)
    // 同样核对旧版本已登记但尚未派发的回执；升级不能继续消费历史误选的另一个任务。
@@ -151,9 +163,13 @@ export class GroupWorkInputService{
    const control=typeof lineage?.roundControlId==='string'?(await db.query('select state from teloa_work_controls where owner_id=$1 and id=$2',[owner,lineage.roundControlId])).rows[0]:undefined
    if(control&&control.state!=='active'){if(['ending','ended','stopping','stopped'].includes(String(control.state)))return reject('teloa/conflict');return receipt(row)}
    if(!['waiting','completed','blocked','paused','ready'].includes(String(task.state)))return receipt(row)
-   // 员工版本已高于任务固定的负责人版本（例如本人新增工具授权）时，一键准备必然判 version-conflict「请重新交接后再执行」。
-   // 这里在升版本之前就按同一结论拒绝：不自动续签到新版本，也不让每条「继续」把原任务空升一版。
-   if(task.assignee_role_version!==null&&task.role_version!==null&&task.assignee_role_version!==task.role_version)return reject('teloa/version-conflict')
+   if(task.assignee_role_id&&(roleRow?.id!==task.assignee_role_id||roleRow.state!=='active'))return reject('teloa/version-conflict')
+   // 普通配置换版只在真实原 Run 可续办时兼容；撤权、暂停/恢复或没有完整快照仍在升版本前拒绝。
+   if(task.assignee_role_version!==null&&roleRow&&task.assignee_role_version!==roleRow.version){
+    if(!latest||!await compatibleRoleVersion(db,readStoredRole(roleRow),task.assignee_role_version))return reject('teloa/version-conflict')
+    const fixed=readStoredTaskRun((await db.query('select * from teloa_task_runs where owner_id=$1 and id=$2',[owner,latest.id])).rows[0])
+    if(!groupRunContinuationEligible(fixed)||fixed.groupContext!.groupId!==row.group_id||!groupContinuationTaskMatches(fixed,readStoredTask(task)))return reject('teloa/version-conflict')
+   }
    const now=this.identity.now(),updated=(await db.query("update teloa_tasks set state='ready',version=version+1,updated_at=$3 where owner_id=$1 and id=$2 returning version",[owner,row.task_id,now])).rows[0]
    // 即时追加没被原 Run 受理（原 Run 已结束且原生日志里没有它）时转为续办：清掉原 Run 绑定，新 Run 另行记录。
    return receipt((await db.query("update teloa_group_work_inputs set state='continued',task_version=$3,run_id=null,native_request_id=null,accepted_seq=null,updated_at=$4 where owner_id=$1 and request_id=$2 returning *",[owner,requestId,updated!.version,now])).rows[0]!)

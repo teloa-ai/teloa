@@ -5,7 +5,8 @@ import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontaine
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import * as api from '../src/index.ts'
-import {readBusinessObjectTypeDefinition,readBusinessSourceMappingDefinition,type IndustrySkillUpgradePreview,type WorkResource} from '@teloa/contract'
+import {readBusinessObjectTypeDefinition,readBusinessSourceMappingDefinition,groupWorkContinuationRunRequestId,type IndustrySkillUpgradePreview,type WorkResource} from '@teloa/contract'
+import {readRunGroupContext} from '../src/work/task-run-group-context.ts'
 import type {BusinessDefinitionSourceReader} from '../src/work/business-definition-source.ts'
 import {WorkEventService} from '../src/work/work-events.ts'
 import {businessWorkSourceReader} from '../src/work/business-work-event-source.ts'
@@ -20,7 +21,7 @@ before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContai
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 
 /** 包、员工、技能安装、计划、源事件和续办均使用正式服务；数据读取与技能发布端口使用固定边界响应。 */
-async function fixture(withKnowledge=false){
+async function fixture(withKnowledge=false,withSkillDeclaration=false){
  const owner=randomUUID(),actor={ownerId:owner,scopeIds:[scope]},market=new api.MarketContentStore(pool,identity),roles=new api.RoleService(pool,identity)
  const type=readBusinessObjectTypeDefinition({format:'teloa.business-object-type/v1',id:'alert',version:'1.0.0',domain:scope,title:'告警',unit:'条',lead:'待核对',sourceId:'alerts',fields:[{name:'id',label:'编号',type:'text',required:true,from:'编号'},{name:'state',label:'状态',type:'text',required:true,from:'状态'}]})
  const mapping=readBusinessSourceMappingDefinition({format:'teloa.business-source-mapping/v1',id:'alert-sync',version:'1.0.0',domain:scope,title:'同步',objectType:'alert',source:{kind:'mcp-tool',serverName:'fixture',tool:'read',arguments:{},itemsPath:'$.items[*]'},mapping:[{path:'$.id',field:'id'},{path:'$.state',field:'state'}],primaryKey:['id'],deletionSemantics:'compare',schedule:{kind:'every',seconds:60},acknowledgeShortInterval:false})
@@ -49,6 +50,7 @@ async function fixture(withKnowledge=false){
  const evidence='原任务已固定的依据',reference={id:'fixture-evidence',title:'原依据',source:'fixture',version:sha(evidence),bytes:Buffer.byteLength(evidence)},resourceActor={...actor,kind:'human' as const}
  const resources=new api.ResourceService(pool,{list:async()=>({schema:'teloa.reference-list/v1',references:[reference]}),read:async()=>({...reference,schema:'teloa.reference/v1',text:evidence})},identity)
  let configuredRole=instance.role!,knowledgeResource:WorkResource|undefined
+ if(withSkillDeclaration){const {id,ownerId,version,state,createdAt,updatedAt,...fields}=configuredRole;configuredRole=await roles.edit(owner,{roleId:id,expectedVersion:version,fields:{...fields,skills:['alert-method']}})}
  if(withKnowledge){const draft=await resources.create(resourceActor,{requestId:randomUUID(),title:reference.title,sourceId:reference.id,sourceVersion:reference.version,scopeIds:[scope]});knowledgeResource=await resources.apply(resourceActor,{draftId:draft.id,expectedVersion:draft.version});const {id,ownerId,version,state,createdAt,updatedAt,...fields}=configuredRole;configuredRole=await roles.edit(owner,{roleId:id,expectedVersion:version,fields:{...fields,knowledge:[knowledgeResource.id]}})}
  const grant=await new api.RoleToolGrantService(pool,identity.now,async()=>{}).change(owner,{roleId:configuredRole.id,expectedRoleVersion:configuredRole.version,action:'save',rules:[{name:'get_goal',allowed:[{}]}]})
  const role=(await new api.RoleLifecycleService(pool,identity).change(owner,{roleId:configuredRole.id,expectedVersion:grant.roleVersion,action:'resume',reason:'已确认工具'})).role
@@ -140,4 +142,33 @@ test('来源续办等待员工锁时不占任务和来源行，释放后仅推�
   await probe.query('begin');await probe.query('select id from teloa_tasks where owner_id=$1 and id=$2 for update nowait',[f.owner,f.task.id]);await probe.query('select id from teloa_business_task_source_updates where owner_id=$1 and id=$2 for update nowait',[f.owner,pending.id]);await probe.query('commit')
   await db.query('commit');const result=await work;assert.equal(result.state,'continued');assert.deepEqual(await f.updates.continueTask(f.owner,pending.id),result)
  }finally{await probe.query('rollback');await db.query('rollback');await work?.catch(()=>{});probe.release();db.release();await waitingPool.end()}
+})
+
+test('整包升级后的群原任务续办固定原 Skill 安装，当前采用供新工作；禁用原安装仍即时拒绝',async()=>{
+ const f=await fixture(false,true);await f.finish(f.firstRun)
+ const groups=new api.CollaborationService(pool,identity),grants=new api.GroupAgentGrantService(pool,identity.now),inputs=new api.GroupWorkInputService(pool,identity)
+ const group=await groups.create(f.owner,{requestId:randomUUID(),expectedVersion:0,fields:{name:'包内员工群',scope,announcement:'',rules:{historyVisibleToNewMembers:true,draftsVisibleInGroup:true,mentionAllAllowed:true},memberRoleIds:[f.role.id]}})
+ await grants.change(f.owner,{requestId:randomUUID(),groupId:group.id,roleId:f.role.id,expectedGroupVersion:group.version,expectedRoleVersion:f.role.version,action:'save',resources:[],canPost:true,canAutoRun:true})
+ const send=(text:string)=>groups.send(f.owner,{requestId:randomUUID(),groupId:group.id,expectedVersion:group.version,text})
+ const task=(await new api.GroupTaskService(pool,identity,new api.TaskService(pool,identity)).create(f.owner,{requestId:randomUUID(),groupId:group.id,messageId:(await send('调查本群记录')).id,expectedGroupVersion:group.version,goal:'调查本群记录',assignee:{roleId:f.role.id,expectedVersion:f.role.version},trigger:'routed',executionMode:'work',routingAttemptVersion:1})).task
+ const sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:f.owner,sessionId,status:'ready'})
+ await new api.ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+ const runs=new api.TaskRunService(pool,identity,inspect,{allowedTools:['get_goal'],roleSkillBindings:api.resolveRoleIndustryRunSkillBindings,groupContext:(db,owner,task,role,references,selection)=>readRunGroupContext(db,owner,task,role,undefined,pool,references,selection)})
+ const command={requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:f.role.id,expectedRoleVersion:f.role.version,sessionId,expectedLinkVersion:1}
+ const original=await runs.prepare(f.owner,command,async()=>[f.originalSkill.skill]);assert.equal(original.skills[0]?.managed?.installationId,f.originalSkill.installation.id)
+ await runs.claim(f.owner,{runId:original.id});await runs.record(f.owner,{runId:original.id,sessionId,nativeRequestId:original.nativeRequestId,evidence:{state:'ended',turn:1,messageSeq:1,endSeq:2,reason:'completed'}})
+ const result=await f.upgrade(),replacement=await f.install(result.successor),current=(await f.roles.get(f.owner,f.role.id))!
+ const {id,ownerId,version,state,createdAt,updatedAt,...fields}=current
+ await f.roles.edit(f.owner,{roleId:id,expectedVersion:version,fields:{...fields,duty:'新版群调查方法',runtimeConfig:{agentPresetId:'new-worker'}}})
+ const message=await send('继续调查原记录，补充结论'),taskVersion=(await pool.query('select version from teloa_tasks where owner_id=$1 and id=$2',[f.owner,task.id])).rows[0].version,db=await pool.connect()
+ let reserved
+ try{reserved=await inputs.reserveInTransaction(db,f.owner,{requestId:randomUUID(),groupId:group.id,messageId:message.id,taskId:task.id,expectedTaskVersion:taskVersion,operation:'continue'})}finally{db.release()}
+ const receipt=await inputs.continueTask(f.owner,reserved.requestId);assert.equal(receipt.state,'continued')
+ const next=await runs.prepare(f.owner,{...command,requestId:groupWorkContinuationRunRequestId(f.owner,receipt.requestId),expectedTaskVersion:receipt.taskVersion},async(_session,_role,_db,_ids,previous)=>structuredClone(previous!.skills),unavailable,unavailable,async(_session,preset)=>preset!,unavailable)
+ assert.equal(next.agentPresetId,'worker');assert.deepEqual(next.skills,original.skills);assert.notEqual(next.skills[0]!.managed!.installationId,replacement.installation.id)
+ assert.equal(JSON.parse(next.inputText).groupContinuation.text,message.text);assert.equal((await runs.get(f.owner,{runId:original.id})).inputText,original.inputText)
+ assert.equal((await runs.claim(f.owner,{runId:next.id})).dispatch,true,'原安装在整包升级后仍能实际领取续办')
+ const availability=new SkillAvailabilityService(pool,identity),preview=await availability.preview(f.owner,{installationId:f.originalSkill.installation.id})
+ await availability.change(f.owner,{requestId:randomUUID(),installationId:f.originalSkill.installation.id,expectedVersion:preview.availability.version,expectedBundleHash:f.originalSkill.installation.bundleHash,expectedImpactDigest:preview.impactDigest,action:'disable'})
+ await assert.rejects(runs.executionAdmission(f.owner,next.id))
 })
