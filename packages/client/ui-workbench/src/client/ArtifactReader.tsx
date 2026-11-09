@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {ChevronDown,Download,History,Info,MoreHorizontal,Paperclip,Pencil,X} from 'lucide-react'
-import type {Artifact,ArtifactVersion} from './artifact-preview.js'
+import {artifactVersionFiles,type Artifact,type ArtifactVersion} from './artifact-preview.js'
 import type {ArtifactFile} from './artifact-files.js'
 import {ArtifactAssetDownload,ArtifactAssetPreview,artifactAssetName} from './ArtifactAssetPreview.js'
 import {DetailsMenu} from './DetailsMenu.js'
@@ -14,13 +14,13 @@ export type ArtifactReaderDrawer='history'|'details'|'files'|'advanced'|'withdra
 export const artifactReaderFileKey=(file:ArtifactFile)=>JSON.stringify([file.sessionId,file.id,file.path,file.sha256,file.capturedAt])
 export function artifactReaderFile(version:ArtifactVersion,selection:string|undefined):ArtifactFile|null|undefined{
  if(selection==='description')return null
- return selection===undefined?version.files?.[0]??null:version.files?.find(file=>artifactReaderFileKey(file)===selection)
+ return selection===undefined?artifactVersionFiles(version)[0]??null:artifactVersionFiles(version).find(file=>artifactReaderFileKey(file)===selection)
 }
 /** hydrate 的文件目录占位只说明快照，不是可按段落续改的正文。 */
-export const artifactReaderTextSections=(version:ArtifactVersion)=>version.sections.filter(section=>!(version.files?.length&&section.id==='files-summary'&&section.title==='文件快照'&&section.text===version.files.map(file=>file.path).join('、')))
+export const artifactReaderTextSections=(version:ArtifactVersion)=>version.sections.filter(section=>!(artifactVersionFiles(version).length&&section.id==='files-summary'&&section.title==='文件快照'&&section.text===artifactVersionFiles(version).map(file=>file.path).join('、')))
 type Props={artifact:Artifact;version:ArtifactVersion;selection:string|undefined;select:(key:string)=>void;instruction:string;patchInstruction:(value:string)=>void;prepare?:((instruction:string,file?:{id:string;sha256:string;path:string})=>Promise<void>)|undefined;sourceUnavailable:boolean;busy:boolean;markdown:string;body:ReactNode;drawer:(view:ArtifactReaderDrawer)=>void;chooseVersion:(number:number)=>void;newResult?:{label:string;disabled:boolean;run:()=>void}|undefined;withdrawal?:ArtifactWithdrawalControl|undefined;publication?:{pending:boolean}|undefined}
 export function ArtifactReader({artifact,version,selection,select,instruction,patchInstruction,prepare,sourceUnavailable,busy,markdown,body,drawer,chooseVersion,newResult,withdrawal,publication}:Props){
- const {locale,t}=useI18n(),copy=artifactReaderCopy(locale),file=artifactReaderFile(version,selection),files=version.files??[],latest=artifact.versions.at(-1)!,old=version.number!==latest.number,sections=artifactReaderTextSections(version),missing=file===undefined
+ const {locale,t}=useI18n(),copy=artifactReaderCopy(locale),file=artifactReaderFile(version,selection),files=artifactVersionFiles(version),latest=artifact.versions.at(-1)!,old=version.number!==latest.number,sections=artifactReaderTextSections(version),missing=file===undefined
  const identity=JSON.stringify([artifact.id,version.number,file?artifactReaderFileKey(file):selection??'description']),[composing,setComposing]=useState(false),input=useRef<HTMLTextAreaElement>(null),modify=useRef<HTMLButtonElement>(null)
  useEffect(()=>setComposing(false),[identity])
  const canPrepare=!!prepare&&!old&&!sourceUnavailable&&!missing&&!withdrawal?.blocked

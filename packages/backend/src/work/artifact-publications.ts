@@ -1,8 +1,10 @@
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
-import {artifactInput,projectRuntimeUuid,projectRuntimeVersion,readArtifactPublicationInput,WorkError,type ArtifactPublication,type ArtifactPublicationTarget} from '@teloa/contract'
+import {artifactInput,artifactContent,artifactContentSnapshotIds,artifactFileTotalBytes,readArtifactMessageImageSnapshots,projectRuntimeUuid,projectRuntimeVersion,readArtifactPublicationInput,WorkError,type ArtifactFile,type SavedArtifactMessage,type ArtifactPublication,type ArtifactPublicationTarget} from '@teloa/contract'
 import {ArtifactService} from './artifacts.ts'
 import {ArtifactMessageStore} from './artifact-messages.ts'
+import {ArtifactSnapshotStore} from './artifact-snapshots.ts'
+import {prepareArtifactMessageImages,validateArtifactMessageImages,type ArtifactImageReader} from './artifact-message-images.ts'
 import {assertArtifactAvailable} from './artifact-availability.ts'
 import {readArtifactProvenance,readDerivedSourceProvenance} from './artifact-provenance.ts'
 import {BusinessScopeService} from './business-scopes.ts'
@@ -21,12 +23,12 @@ async function targetCurrent(db:PoolClient,owner:string,target:ArtifactPublicati
 }
 /** 宿主本人的显式命令。模型不能经普通成果保存或正文声明获得发布能力。 */
 export class ArtifactPublicationService{
- readonly pool:Pool;readonly identity:{id:()=>string;now:()=>string}
- constructor(pool:Pool,identity:{id:()=>string;now:()=>string}){this.pool=pool;this.identity=identity}
+ readonly pool:Pool;readonly identity:{id:()=>string;now:()=>string};readonly readImage:ArtifactImageReader|undefined
+ constructor(pool:Pool,identity:{id:()=>string;now:()=>string},readImage?:ArtifactImageReader){this.pool=pool;this.identity=identity;this.readImage=readImage}
  private artifacts(){return new ArtifactService(this.pool,this.identity,async()=>{throw new WorkError('teloa/forbidden','发布服务不修改原成果。')})}
- async preview(owner:string,input:unknown){
+ async preview(owner:string,input:unknown,signal?:AbortSignal){
   ownerInput(owner);const r=artifactInput(input,['artifactId','version']),artifactId=projectRuntimeUuid(r.artifactId),version=projectRuntimeVersion(r.version,1),db=await this.pool.connect()
-  try{await db.query('begin');await assertArtifactAvailable(db,owner,artifactId,version);const original=await this.artifacts().readVersion(db,owner,artifactId,version);await db.query('commit');return {source:{artifactId,version},contentHash:artifactPublicationHash(original),artifact:original}}
+  try{await db.query('begin');await assertArtifactAvailable(db,owner,artifactId,version);const original=await this.artifacts().readVersion(db,owner,artifactId,version),images=readArtifactMessageImageSnapshots(await prepareArtifactMessageImages(db,owner,original.content,this.readImage,signal));signal?.throwIfAborted();await db.query('commit');return {source:{artifactId,version},contentHash:artifactPublicationHash(original,images),artifact:original,...(images.length?{messageImages:images}:{})}}
   catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async publish(owner:string,input:unknown):Promise<ArtifactPublication>{
@@ -39,13 +41,19 @@ export class ArtifactPublicationService{
    if((await db.query('select 1 from teloa_artifacts where owner_id=$1 and request_id=$2',[owner,request.requestId])).rowCount)throw new WorkError('teloa/conflict','此请求已用于保存其他成果，请重新核对发布操作。')
    await assertArtifactAvailable(db,owner,request.source.artifactId,request.source.version)
    const original=await this.artifacts().readVersion(db,owner,request.source.artifactId,request.source.version)
-   if(artifactPublicationHash(original)!==request.contentHash)throw new WorkError('teloa/version-conflict','发布内容与已核对的固定版本不一致，请重新预览。')
-   for(const id of original.content.messageSnapshotIds??[])if((await new ArtifactMessageStore(db).read(owner,id)).images.length)throw new WorkError('teloa/dependency-unavailable','原消息图片尚未保存为独立发布文件，请先保留原成果。',{reason:'publication-image-not-ready'})
+   if(artifactPublicationHash(original,request.messageImages)!==request.contentHash)throw new WorkError('teloa/version-conflict','发布内容与已核对的固定版本不一致，请重新预览。')
+   const content=artifactContent({...original.content,...(request.messageImages?{messageImages:request.messageImages}:{})})
+   if((original.content.messageImages??[]).some(image=>!content.messageImages?.some(candidate=>isDeepStrictEqual(candidate,image))))throw new WorkError('teloa/version-conflict','已保存的图片不能在发布时换成其他内容。')
+   const messages=new Map<string,SavedArtifactMessage>(),files=new Map<string,ArtifactFile>();let bytes=0
+   for(const id of content.messageSnapshotIds??[])messages.set(id,await new ArtifactMessageStore(db).read(owner,id))
+   for(const id of artifactContentSnapshotIds(content)){const file=await new ArtifactSnapshotStore(db).read(owner,id);files.set(id,file);bytes+=file.bytes}
+   if(bytes>artifactFileTotalBytes)throw new WorkError('teloa/invalid-input','成果图片或文件总量超过允许大小。',{reason:'publication-images-too-large'})
+   validateArtifactMessageImages(content,messages,files,true)
    await targetCurrent(db,owner,request.target)
    const origin=await readArtifactProvenance(db,owner,request.source),provenance=readDerivedSourceProvenance({projects:origin.projects,parents:origin.parents}),publication:ArtifactPublication={...request,ownerId:owner,artifactId:this.identity.id(),publishedAt:this.identity.now()},copy=artifactPublishedVersion(original,publication)
    await db.query('insert into teloa_artifacts values($1,$2,$3,$4,$5,1)',[copy.artifactId,owner,request.requestId,JSON.stringify({source:copy.source,content:copy.content}),JSON.stringify([copy.source.kind,copy.source.id,copy.source.scope,''])])
    await db.query('insert into teloa_artifact_versions values($1,$2,1,$3,$4,$5)',[owner,copy.artifactId,JSON.stringify(copy.source),JSON.stringify(copy.content),copy.createdAt])
-   for(const snapshot of copy.content.snapshotIds)await db.query('insert into teloa_artifact_files values($1,$2,1,$3)',[owner,copy.artifactId,snapshot])
+   for(const snapshot of artifactContentSnapshotIds(copy.content))await db.query('insert into teloa_artifact_files values($1,$2,1,$3)',[owner,copy.artifactId,snapshot])
    for(const snapshot of copy.content.messageSnapshotIds??[])await db.query('insert into teloa_artifact_messages values($1,$2,1,$3)',[owner,copy.artifactId,snapshot])
    // 独立副本不继承原访问条件；原条件留在不可变发布审计，普通原件与旧记忆不变。
    await db.query('insert into teloa_artifact_source_snapshots values($1,$2,1,$3)',[owner,copy.artifactId,JSON.stringify({projects:[],parents:[]})])

@@ -8,7 +8,9 @@ export type ArtifactSourceRef=
 export type ArtifactSource={ref:ArtifactSourceRef;title:string;scope:string;version:string;author:string;evidence:string[];private:boolean}
 export type ArtifactRef={id:string;version:number}
 export type ArtifactSection={id:string;title:string;text:string}
-export type ArtifactVersion={number:number;title:string;sections:ArtifactSection[];source:ArtifactSource;note:string;author:string;at:string;feedbackId?:string;messages?:ArtifactMessage[];files?:ArtifactFile[]}
+export type ArtifactVersion={number:number;title:string;sections:ArtifactSection[];source:ArtifactSource;note:string;author:string;at:string;feedbackId?:string;messages?:ArtifactMessage[];files?:ArtifactFile[];messageFiles?:ArtifactMessageFile[]}
+export type ArtifactMessageFile={messageKey:string;blockIndex:number;file:ArtifactFile}
+export const artifactVersionFiles=(version:ArtifactVersion)=>[...new Map([...(version.files??[]),...(version.messageFiles??[]).map(row=>row.file)].map(file=>[JSON.stringify([file.sessionId,file.id,file.sha256,file.path]),file])).values()]
 export type ArtifactFeedback={id:string;version:number;sectionId:string;text:string;author:string;at:string}
 export type ArtifactRevision={id:string;feedbackId:string;baseVersion:number;sectionId:string;state:'requested'|'bound'|'completed'|'conflict';taskId:string|null;producedVersion:number|null}
 export type Artifact={produced?:{taskId:string;taskVersion:number;runId:string;version:number}[];revisions?:ArtifactRevision[];storage?:'persistent';links:{object:Extract<ArtifactSourceRef,{kind:'object'}>;objectVersion:string;artifactVersion:number;at:string}[];id:string;source:ArtifactSourceRef;primary:boolean;versions:ArtifactVersion[];feedback:ArtifactFeedback[]}
@@ -58,12 +60,13 @@ export function changeArtifact(artifact:Artifact,change:ArtifactChange,source:Ar
   const next:ArtifactVersion={number:latest.number+1,title:latest.title,sections:latest.sections.map(section=>({...section,...(section.id===change.sectionId?{text:body}:{})})),source:structuredClone(source),note,author:'本人',at:change.now,...(change.feedbackId?{feedbackId:change.feedbackId}:{})}
   if(latest.messages)next.messages=copyArtifactMessages(latest.messages,source.ref)
   if(latest.files)next.files=copyArtifactFiles(latest.files,source.ref)
+  if(latest.messageFiles)next.messageFiles=structuredClone(latest.messageFiles)
   return {...artifact,versions:[...artifact.versions,next]}
 }
 export function artifactMarkdown(artifact:Artifact,number:number,t:TeloaTranslate):string{
   const version=artifact.versions.find(version=>version.number===number)
   if(!version)throw Error('导出版本不存在。')
   const source=version.source
-  const native=[...artifactMessagesMarkdown(version.messages||[],t),...artifactFilesMarkdown(version.files||[],t)]
+  const native=[...artifactMessagesMarkdown(version.messages||[],t),...artifactFilesMarkdown(artifactVersionFiles(version),t)]
   return ['# '+version.title,'','> '+t(artifact.storage==='persistent'?'artifact.export.status.persistent':'artifact.export.status.preview'),'',t('artifact.export.version',{version:number,author:version.author,at:version.at}),'',...version.sections.flatMap(section=>['## '+section.title,'',section.text,'']),`## ${t('artifact.export.source.heading')}`,'',t('artifact.export.source.identity',{title:source.title,kind:source.ref.kind,id:source.ref.id,version:source.version}),t('artifact.export.source.meta',{scope:source.scope,author:source.author}),t(source.private?'artifact.export.source.private':'artifact.export.source.shared'),...source.evidence.map(value=>'- '+value),...native,'',`## ${t('artifact.export.revision.heading')}`,'',version.note,'',...(version.feedbackId?[t('artifact.export.feedback',{id:version.feedbackId}),'']:[])].join('\n')
 }

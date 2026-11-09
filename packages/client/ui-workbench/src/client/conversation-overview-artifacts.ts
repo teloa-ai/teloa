@@ -1,5 +1,5 @@
 import {isArtifactFile} from '@teloa/contract'
-import {artifactMarkdown,createArtifact,type Artifact,type ArtifactSource,type ArtifactSourceRef} from './artifact-preview.ts'
+import {artifactMarkdown,artifactVersionFiles,createArtifact,type Artifact,type ArtifactSource,type ArtifactSourceRef} from './artifact-preview.ts'
 import {fileBytes,fileText,fileImageType,type ArtifactFile} from './artifact-files.ts'
 import type {ArtifactApi} from './artifact-api.ts'
 import type {ConversationOverviewArtifact} from './conversation-overview-model.js'
@@ -27,13 +27,14 @@ export function projectConversationOverviewArtifacts(sessionId:string,artifacts:
 }
 
 /** 共享固定版本复用同一快照投影；task 来源仍保留原任务身份，不借作原生会话。 */
-export function projectRegisteredArtifactVersions(expected:Extract<ArtifactSourceRef,{kind:'session'|'task'}>,artifacts:readonly Artifact[],t:TeloaTranslate):ConversationOverviewRegisteredArtifacts{
+export function projectRegisteredArtifactVersions(expected:Extract<ArtifactSourceRef,{kind:'session'|'task'|'publication'}>,artifacts:readonly Artifact[],t:TeloaTranslate):ConversationOverviewRegisteredArtifacts{
  // 兼容概况模型的来源键字段；任务预览不使用此键绑定原生输入或导航。
  const sessionId=expected.id
  const rows:ConversationOverviewArtifact[]=[],references=new Map<string,ConversationOverviewRegisteredArtifactRef>(),seen=new Set<string>()
  for(const input of artifacts){
   if(input.storage!=='persistent')continue
   if(input.source.kind!==expected.kind||input.source.id!==expected.id)throw invalid('成果不属于来源会话。','teloa/forbidden')
+  if(expected.kind==='publication'&&(input.source.kind!=='publication'||input.source.scope!==expected.scope))throw invalid('发布成果不属于所选范围。','teloa/forbidden')
   if(seen.has(input.id)||!input.versions.length)throw invalid('成果身份或版本目录不正确。')
   seen.add(input.id)
   const artifact=structuredClone(input),numbers=artifact.versions.map(version=>version.number)
@@ -41,12 +42,13 @@ export function projectRegisteredArtifactVersions(expected:Extract<ArtifactSourc
   const latest=Math.max(...numbers)
   for(const version of [...artifact.versions].sort((left,right)=>right.number-left.number)){
    if(version.source.ref.kind!==expected.kind||version.source.ref.id!==expected.id)throw invalid('成果版本不属于来源会话。','teloa/forbidden')
+   if(expected.kind==='publication'&&(version.source.ref.kind!=='publication'||version.source.ref.scope!==expected.scope||version.source.scope!==expected.scope))throw invalid('发布版本不属于所选范围。','teloa/forbidden')
    const isHistorical=version.number!==latest,source=Object.freeze({...version.source.ref}),markdown=artifactMarkdown(artifact,version.number,t)
    const exportName=downloadName('teloa-'+artifact.id+'-v'+version.number+'.md')
    const row:ConversationOverviewArtifact=Object.freeze({id:JSON.stringify(['registered',sessionId,artifact.id,version.number,'markdown']),sessionId,path:exportName,label:/\.(?:md|markdown|mdown)$/i.test(version.title)?version.title:version.title+'.md',kind:'Markdown',status:'unknown',version:'v'+version.number,isHistorical})
    rows.push(row);references.set(row.id,Object.freeze({kind:'markdown',row,artifactId:artifact.id,version:version.number,sessionId,source,markdown,text:markdown,previewKind:'markdown',imageType:null,bytes:new TextEncoder().encode(markdown),downloadName:exportName,mimeType:'text/markdown;charset=utf-8'}))
    const fileIds=new Set<string>()
-   for(const file of version.files??[]){
+   for(const file of artifactVersionFiles(version)){
     if(!isArtifactFile(file))throw invalid('成果文件快照格式不正确。')
     if(expected.kind==='session'&&file.sessionId!==sessionId)throw invalid('成果文件不属于来源会话。','teloa/forbidden')
     const id=JSON.stringify(['registered',sessionId,artifact.id,version.number,'file',file.id,file.sha256])

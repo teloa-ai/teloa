@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,artifactContent,isRecord,readScheduleTrigger,roleDefinition,savedArtifactSource,type RoleDailyLogEvidence,type ScheduleTrigger} from '@teloa/contract'
+import {WorkError,artifactContent,artifactContentSnapshotIds,isRecord,readScheduleTrigger,roleDefinition,savedArtifactSource,type RoleDailyLogEvidence,type ScheduleTrigger} from '@teloa/contract'
 import {BusinessScopeService} from './business-scopes.ts'
 import {ArtifactMessageStore} from './artifact-messages.ts'
 import {GroupAgentGrantService} from './group-agent-grants.ts'
@@ -195,7 +195,7 @@ export async function readRoleDayEvidence(pool:Pool,db:PoolClient,ownerId:string
      const message=await new ArtifactMessageStore(db).read(ownerId,snapshotId)
      historicalMessages.set(snapshotId,{snapshotId,sha256:createHash('sha256').update(message.text).digest('hex'),text:message.text})
     }
-    return {sections:content.sections,note:content.note,attachmentSnapshotIds:content.snapshotIds,historicalMessageSnapshotIds:content.messageSnapshotIds??[]}
+    return {sections:content.sections,note:content.note,attachmentSnapshotIds:artifactContentSnapshotIds(content),historicalMessageSnapshotIds:content.messageSnapshotIds??[]}
    }
    for(const row of artifactRows){
     const content=artifactContent(row.content),source=savedArtifactSource(row.source)

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {mkdtemp,writeFile,rm} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
@@ -10,6 +11,7 @@ import {launchOptions,loadPlaywright} from './fixtures/load-playwright.mjs'
 test('实际群消息和概况共用C右栏，固定版本与迟到切群保留原边界',{timeout:60000},async t=>{
  const root=fileURLToPath(new URL('../../../../',import.meta.url)),client=fileURLToPath(new URL('../src/client/',import.meta.url)),temp=await mkdtemp(join(root,'.runtime-group-fixed-preview-'))
  t.after(()=>rm(temp,{recursive:true,force:true}))
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1N8AAAAASUVORK5CYII=','base64'),image={schema:'teloa.file-snapshot/v1',sessionId:'removed-source',id:'f'.repeat(64),path:'message-images/0-证据.png',sha256:createHash('sha256').update(png).digest('hex'),bytes:png.length,capturedAt:'2026-10-12T02:00:00Z',contentBase64:png.toString('base64')}
  await writeFile(join(temp,'fixture.tsx'),`import tokens from '${client}theme-tokens.module.css';import {prototypeThemes} from '${client}../brand/prototype-theme.ts';import React from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';import {SavedCollaborationPage} from '${client}SavedCollaborationPage.tsx';import {createGroupAttachmentApi} from '${client}group-attachment-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';
  for(const [key,value] of Object.entries(prototypeThemes.light))document.body.style.setProperty(key,value);document.body.className=tokens.tokens;document.body.style.margin='0';document.getElementById('root').style.height='100dvh';
  const view=createRoot(document.getElementById('root')),locale='zh-CN',snapshot={locale,dshLocale:locale,revision:1},runtime={t:(key,params)=>translateMessage(locale,key,params),subscribe:()=>()=>{},getSnapshot:()=>snapshot},at='2026-10-12T02:00:00Z';
@@ -21,9 +23,13 @@ test('实际群消息和概况共用C右栏，固定版本与迟到切群保留�
  const rows=[msg('old',1),msg('current',2),{...msg('duplicate',2),text:'原始来源消息 duplicate '+('长讨论记录，保留原阅读位置。'.repeat(150))}],reply=msg('reply',2,'current');
  const api={list:async()=>({items:[group(groupId),group(otherId)]}),get:async(id)=>({group:group(id),members:members(id)}),agentGrant:async(id,worker)=>({groupId:id,roleId:worker,status:'not-granted'}),messages:async(id,rootId)=>({items:id===groupId?(rootId?[rows.find(row=>row.id===rootId),reply].filter(Boolean):rows):[]}),resources:async(id)=>({items:id===groupId?[resource]:[]}),change:async(id,version,fields)=>{f.writes.push(['change',id,version,fields]);groupName=fields.name;groupVersion++;return {group:group(id),members:members(id)}},send:async(id,version,text,rootId,references,mentions)=>{f.writes.push(['send',id,version,text,rootId??null,references??[],mentions??[]]);const saved={id:'sent',groupId:id,rootId:rootId??null,authorId:'self',text,references:references??[],mentions:mentions??[],createdAt:at};rows.push(saved);return saved},pending:()=>undefined,recoveryMessage:()=>undefined};
  const f=window.fixedPreviewFixture={calls:[],writes:[],uploads:[],openedTasks:[],groupId,otherId,report,roleId,resourceId,attachmentId,target:{groupId,rootId:''},hold:false,release:null,visible:true,render:()=>render()};
+ const publishedId='88888888-8888-4888-8888-888888888888',publishedImage=${JSON.stringify(image)};f.sharePublication=()=>rows.push({...msg('published',1),references:[{kind:'artifact',id:publishedId,version:1}]});
  const work={tasks:[{id:'original-task',storage:'persistent',groupId,title:'原群核对任务',state:'ready',assigneeId:'self',need:null},{id:'other-task',storage:'persistent',groupId:otherId,title:'另一群任务',state:'ready',assigneeId:'self',need:null}],openTask:id=>f.openedTasks.push(id),openRole:()=>{}};
  const previews=createGroupAttachmentApi(async(endpoint,payload)=>{f.calls.push([endpoint,payload]);
  if(endpoint==='groups/attachments/list')return {items:[]};
+ if(endpoint==='artifacts/versions'&&payload.artifactId===publishedId)return [{artifactId:publishedId,ownerId:'self',number:1,source:{kind:'publication',id:publishedId,scope:'general',version:'b'.repeat(64),title:'已核对的发布副本'},content:{title:'独立发布图片',sections:[{id:'body',title:'结论',text:'发布后保留的固定结论'}],snapshotIds:[],messageSnapshotIds:['e'.repeat(64)],messageImages:[{messageSnapshotId:'e'.repeat(64),blockIndex:0,snapshotId:'f'.repeat(64)}],note:'独立副本'},createdAt:at}];
+ if(endpoint==='artifacts/message/snapshot'&&payload.snapshotId==='e'.repeat(64))return {sessionId:'removed-source',messageId:'published-image',seq:1,role:'assistant',at,text:'原图说明',images:[{blockIndex:0,attachment:{attachmentId:'deleted-native-image',mediaType:'image/png',bytes:publishedImage.bytes,width:1,height:1}}],interrupted:false,omittedBlocks:0};
+ if(endpoint==='artifacts/snapshot'&&payload.snapshotId==='f'.repeat(64))return publishedImage;
  if(endpoint==='artifacts/versions'){if(f.hold)await new Promise(resolve=>{f.release=resolve});return [1,2,3].map(number=>({artifactId:report,ownerId:'self',number,source:{kind:'session',id:'original-session',scope:'general',version:'v1',title:'原会话'},content:{title:number===3?'未共享私人v3':'调查报告',sections:[{id:'body',title:'摘要',text:number===3?'私人草稿 A3':'固定正文 v'+number}],snapshotIds:[],messageSnapshotIds:number===2?['a'.repeat(64)]:[],note:'固定版本'},createdAt:at}))}
  if(endpoint==='artifacts/message/snapshot')return {sessionId:'original-session',messageId:'original-message',seq:1,role:'assistant',at,text:'已共享原消息快照',interrupted:false,omittedBlocks:0,images:[]};
  throw Error('不得读取来源全目录/私人草稿/反馈');
@@ -122,6 +128,11 @@ test('实际群消息和概况共用C右栏，固定版本与迟到切群保留�
  assert.deepEqual(sent[5],[{kind:'group-resource',id:'44444444-4444-4444-8444-444444444444',version:2},{kind:'attachment',id:'55555555-5555-4555-8555-555555555555',version:1}],'发送锁定所选资料和附件版本')
  assert.deepEqual(sent[6],[{roleId:'33333333-3333-4333-8333-333333333333',expectedVersion:3}],'提及仍核对原成员版本，不由 UI 简化增加授权')
  assert.equal(await draft.inputValue(),'','核对发送回执后清空已发送草稿')
+ await page.getByRole('dialog',{name:'创建任务',exact:true}).getByRole('button',{name:'取消',exact:true}).click()
+ await page.evaluate(()=>{const f=(window as any).fixedPreviewFixture;f.sharePublication();f.target={groupId:f.otherId,rootId:''};f.render()});await page.getByRole('heading',{name:'另一群',exact:true}).waitFor()
+ await page.evaluate(()=>{const f=(window as any).fixedPreviewFixture;f.target={groupId:f.groupId,rootId:''};f.render()});await overview.getByRole('button',{name:'预览独立发布图片',exact:true}).click();await dialog.waitFor()
+ await dialog.getByText('发布后保留的固定结论',{exact:true}).waitFor();await dialog.getByRole('button',{name:'文件与来源',exact:true}).click();await dialog.getByRole('button',{name:'0-证据.png',exact:true}).click()
+ await dialog.locator('img').evaluate(async(image:HTMLImageElement)=>{await image.decode();if(image.naturalWidth!==1)throw Error('发布图片未显示')});assert.doesNotMatch(await dialog.innerText(),/操作未完成|原图不可用/);await page.screenshot({path:'/tmp/teloa-group-publication-images.png'})
  assert.deepEqual(errors,[])
  assert.ok((await page.evaluate(()=>(window as any).fixedPreviewFixture.calls)).every(([endpoint]:[string])=>!['artifacts/list','artifacts/feedback'].includes(endpoint)))
 })

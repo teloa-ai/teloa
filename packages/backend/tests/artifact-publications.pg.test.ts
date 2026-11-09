@@ -8,6 +8,8 @@ import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import type {ArtifactPublicationTarget} from '@teloa/contract'
 import {ArtifactService,initializeArtifacts} from '../src/work/artifacts.ts'
 import {ArtifactPublicationService} from '../src/work/artifact-publications.ts'
+import {artifactPublicationHash} from '../src/work/artifact-publication-storage.ts'
+import {readRunGroupArtifactImageBytes} from '../src/work/task-run-group-context.ts'
 import {ArtifactSnapshotStore,initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
 import {ArtifactMessageStore} from '../src/work/artifact-messages.ts'
 import {ArtifactAvailabilityService,assertArtifactAvailable} from '../src/work/artifact-availability.ts'
@@ -157,8 +159,66 @@ test('普通保存不能伪造发布；发布内容与审计不可原地修改�
 })
 test('尚未保存独立字节的原消息图片不能仅复制附件身份就标记为发布成功',async t=>{
  const f=await fixture(t),message=await new ArtifactMessageStore(pool).save(f.owner,{sessionId:'origin',messageId:randomUUID(),seq:2,role:'assistant',at:identity.now(),text:'带图报告',interrupted:false,omittedBlocks:0,images:[{blockIndex:0,attachment:{attachmentId:'source-image',mediaType:'image/png',bytes:10,width:1,height:1}}]})
- const source=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:{...f.content,messageSnapshotIds:[message]}}),preview=await f.publications.preview(f.owner,{artifactId:source.artifactId,version:1})
- await assert.rejects(f.publications.publish(f.owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'team',scope:'SOC'}}),{code:'teloa/dependency-unavailable',details:{reason:'publication-image-not-ready'}})
+ const source=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:{...f.content,messageSnapshotIds:[message]}})
+ await assert.rejects(f.publications.preview(f.owner,{artifactId:source.artifactId,version:1}),{code:'teloa/dependency-unavailable',details:{reason:'publication-image-not-ready'}})
+ await assert.rejects(f.publications.publish(f.owner,{requestId:randomUUID(),source:{artifactId:source.artifactId,version:1},contentHash:artifactPublicationHash(source),target:{kind:'team',scope:'SOC'}}),{code:'teloa/dependency-unavailable',details:{reason:'publication-image-not-ready'}})
  assert.deepEqual(await f.publications.list(f.owner,{artifactId:source.artifactId}),[])
  assert.equal((await f.artifacts.list(f.owner,{artifactId:source.artifactId}))[0]!.content.messageSnapshotIds?.[0],message)
+})
+
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1N8AAAAASUVORK5CYII=','base64')
+async function imageSource(f:Awaited<ReturnType<typeof fixture>>,count=1,bytes=png.length){
+ const images=Array.from({length:count},(_,blockIndex)=>({blockIndex,attachment:{attachmentId:'native-image-'+blockIndex,mediaType:'image/png' as const,bytes,width:1,height:1,name:'../../report.svg'}}))
+ const message=await new ArtifactMessageStore(pool).save(f.owner,{sessionId:'origin',messageId:randomUUID(),seq:2,role:'assistant',at:identity.now(),text:'原消息中的证据图片',interrupted:false,omittedBlocks:0,images})
+ return f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:{...f.content,messageSnapshotIds:[message]}})
+}
+test('预览固化全部原消息图片，确认无需原附件；发布图可经实际运行读取并独立撤回',async t=>{
+ const f=await fixture(t),source=await imageSource(f,12);let reads=0
+ const service=new ArtifactPublicationService(pool,identity,async image=>{reads++;assert.ok(image.attachmentId.startsWith('native-image-'));return png})
+ const preview=await service.preview(f.owner,{artifactId:source.artifactId,version:1})
+ assert.equal(reads,12);assert.equal(preview.messageImages?.length,12)
+ const input={requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,messageImages:preview.messageImages,target:{kind:'team',scope:'SOC'}}
+ const publication=await f.publications.publish(f.owner,input),copy=(await f.artifacts.list(f.owner,{artifactId:publication.artifactId}))[0]!
+ assert.equal(copy.content.snapshotIds.length,1,'原消息图片不挤占十个普通文件名额');assert.deepEqual(copy.content.messageImages,preview.messageImages)
+ await f.withdraw(source.artifactId);await f.consume(publication.artifactId)
+ const snapshots=new ArtifactSnapshotStore(pool)
+ for(const image of preview.messageImages!){const file=await snapshots.read(f.owner,image.snapshotId);assert.equal(file.contentBase64,png.toString('base64'));assert.ok(file.path.endsWith('.png'));assert.equal(file.path.includes('../'),false)}
+ const file=await snapshots.read(f.owner,preview.messageImages![0]!.snapshotId),reference={kind:'artifact' as const,id:publication.artifactId,version:1,sha256:file.sha256,mime:'image/png',bytes:file.bytes,name:file.path.split('/').at(-1)!}
+ assert.deepEqual(await readRunGroupArtifactImageBytes(pool,f.owner,reference),png)
+ assert.deepEqual(await f.publications.publish(f.owner,input),publication,'原请求恢复不读取原附件或复活原件')
+ const repreview=await f.publications.preview(f.owner,{artifactId:publication.artifactId,version:1});assert.deepEqual(repreview.messageImages,preview.messageImages)
+ await f.withdraw(publication.artifactId)
+ await assert.rejects(f.consume(publication.artifactId),{code:'teloa/source-unavailable'})
+ await assert.rejects(readRunGroupArtifactImageBytes(pool,f.owner,reference),{code:'teloa/source-unavailable'})
+ assert.deepEqual((await f.artifacts.list(f.owner,{artifactId:publication.artifactId}))[0]!.content.messageImages,preview.messageImages,'本人历史副本仍可核对')
+})
+test('图片清单不能省略、换图、换消息块；失败不产生发布记录',async t=>{
+ const f=await fixture(t),source=await imageSource(f,2),service=new ArtifactPublicationService(pool,identity,async()=>png),preview=await service.preview(f.owner,{artifactId:source.artifactId,version:1})
+ const input={requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,messageImages:preview.messageImages,target:{kind:'team',scope:'SOC'}}
+ await assert.rejects(service.publish(f.owner,{...input,messageImages:preview.messageImages!.slice(1)}),{code:'teloa/version-conflict'})
+ const incomplete=preview.messageImages!.slice(1)
+ await assert.rejects(service.publish(f.owner,{...input,messageImages:incomplete,contentHash:artifactPublicationHash(source,incomplete)}),{code:'teloa/dependency-unavailable'})
+ const forged=preview.messageImages!.map(image=>({...image,snapshotId:f.snapshot}))
+ await assert.rejects(service.publish(f.owner,{...input,messageImages:forged,contentHash:artifactPublicationHash(source,forged)}),{code:'teloa/storage-corrupt'})
+ const switched=preview.messageImages!.map(image=>({...image,blockIndex:image.blockIndex+10}))
+ await assert.rejects(service.publish(f.owner,{...input,messageImages:switched,contentHash:artifactPublicationHash(source,switched)}),{code:'teloa/storage-corrupt'})
+ assert.deepEqual(await service.list(f.owner,{artifactId:source.artifactId}),[])
+ const publication=await service.publish(f.owner,input)
+ const db=await pool.connect()
+ try{
+  await db.query('begin');await db.query("update teloa_artifact_snapshots set content=jsonb_set(content,'{contentBase64}','\"dGFtcGVyZWQ=\"') where owner_id=$1 and snapshot_id=$2",[f.owner,preview.messageImages![0]!.snapshotId])
+  await assert.rejects(f.artifacts.readVersion(db,f.owner,publication.artifactId,1),{code:'teloa/storage-corrupt'})
+ }finally{await db.query('rollback');db.release()}
+})
+test('预览读图失败、取消或超限整体回滚，不留下半份可发布图片',async t=>{
+ const f=await fixture(t),source=await imageSource(f,2),count=async()=>Number((await pool.query('select count(*) n from teloa_artifact_snapshots where owner_id=$1',[f.owner])).rows[0].n),before=await count()
+ let reads=0
+ await assert.rejects(new ArtifactPublicationService(pool,identity,async()=>{if(++reads===2)throw Error('原附件不可用');return png}).preview(f.owner,{artifactId:source.artifactId,version:1}),/原附件不可用/)
+ assert.equal(reads,2);assert.equal(await count(),before)
+ const controller=new AbortController()
+ await assert.rejects(new ArtifactPublicationService(pool,identity,async()=>{controller.abort();return png}).preview(f.owner,{artifactId:source.artifactId,version:1},controller.signal),{name:'AbortError'})
+ assert.equal(await count(),before)
+ const oversized=await imageSource(f,1,8*1024*1024+1)
+ await assert.rejects(new ArtifactPublicationService(pool,identity,async()=>{throw Error('不应读取已知超限图片')}).preview(f.owner,{artifactId:oversized.artifactId,version:1}),{code:'teloa/invalid-input',details:{reason:'publication-images-too-large'}})
+ assert.equal(await count(),before)
 })

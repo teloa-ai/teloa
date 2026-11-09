@@ -1,5 +1,5 @@
 import {ArtifactPublicationService,ArtifactRevisionRequestService,ArtifactService,ArtifactSnapshotStore,ArtifactFeedbackService,ArtifactMessageStore,taskArtifactSource,taskArtifactSessions,listConversationArtifacts} from '@teloa/backend'
-import {artifactInput,artifactFilePath,savedArtifactMessage,type SavedArtifactMessage,WorkError,type Conversation,type ArtifactFile,type SavedArtifactSource} from '@teloa/contract'
+import {artifactInput,artifactFilePath,savedArtifactMessage,type SavedArtifactMessage,type SavedArtifactImage,WorkError,type Conversation,type ArtifactFile,type SavedArtifactSource} from '@teloa/contract'
 export const artifactEndpoints=['artifacts/publication/preview','artifacts/publication/publish','artifacts/publication/list','artifacts/conversation/list','artifacts/revision/request','artifacts/revision/list','artifacts/task/sessions','artifacts/task/source','artifacts/task/list','artifacts/role/list','artifacts/message/capture','artifacts/message/snapshot','artifacts/source','artifacts/capture','artifacts/create','artifacts/revise','artifacts/versions','artifacts/snapshot','artifacts/list','artifacts/feedback/add','artifacts/feedback/list','artifacts/availability','artifacts/withdraw']
 /** 成果保存与方法复用共用真实来源读取，不按当前界面或模型文字猜归属。 */
 export function createArtifactSessionSource(owner:string,conversation:(sessionId:string)=>Promise<Conversation>){
@@ -17,7 +17,7 @@ export function createArtifactSourceResolver(owner:string,source:ReturnType<type
   return {source:await source(expected.id),sessionIds:[expected.id]}
  }
 }
-export function createArtifactHandler(owner:string,ports:{pool:()=>Promise<ArtifactService['pool']>;conversation:(sessionId:string)=>Promise<Conversation>;readFile:(sessionId:string,path:string,signal:AbortSignal)=>Promise<ArtifactFile>;readMessage?:(message:SavedArtifactMessage)=>Promise<SavedArtifactMessage>;id:()=>string;now:()=>string}){
+export function createArtifactHandler(owner:string,ports:{pool:()=>Promise<ArtifactService['pool']>;conversation:(sessionId:string)=>Promise<Conversation>;readFile:(sessionId:string,path:string,signal:AbortSignal)=>Promise<ArtifactFile>;readMessage?:(message:SavedArtifactMessage)=>Promise<SavedArtifactMessage>;readMessageImage?:(image:SavedArtifactImage['attachment'],signal?:AbortSignal)=>Promise<Uint8Array>;id:()=>string;now:()=>string}){
  const source=createArtifactSessionSource(owner,ports.conversation)
  return async(endpoint:string,payload:unknown,signal:AbortSignal):Promise<unknown>=>{
   if(!artifactEndpoints.includes(endpoint))throw new WorkError('teloa/invalid-input','未知成果接口。')
@@ -47,8 +47,8 @@ export function createArtifactHandler(owner:string,ports:{pool:()=>Promise<Artif
   }
   const pool=await ports.pool()
   if(endpoint.startsWith('artifacts/publication/')){
-   const publications=new ArtifactPublicationService(pool,{id:ports.id,now:ports.now});signal.throwIfAborted()
-   if(endpoint==='artifacts/publication/preview')return publications.preview(owner,payload)
+   const publications=new ArtifactPublicationService(pool,{id:ports.id,now:ports.now},ports.readMessageImage);signal.throwIfAborted()
+   if(endpoint==='artifacts/publication/preview')return publications.preview(owner,payload,signal)
    if(endpoint==='artifacts/publication/publish')return publications.publish(owner,payload)
    return publications.list(owner,payload)
   }

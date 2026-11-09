@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
 import {readGroupRunOwnerRequest} from './group-owner-request.ts'
-import {WorkError,isResourceSpec,promptFullTextMaxBytes,type ResourceContext,type ResourceReference,isGroupOwnerRequest,type GroupOwnerRequest,artifactContent,groupAttachmentExtensions,groupAttachmentImageMediaTypes,groupAttachmentTextMediaTypes,groupDefinition,groupReferenceMaxFiles,isMessageReference,isGroupAgentGrant,isGroupResourceVersion,roleSupportsScope,type DigitalRole,type GroupAgentGrant,type GroupAttachmentKind,type GroupResourceVersion,type GroupTaskSource,type MessageReference,type WorkTask} from '@teloa/contract'
+import {WorkError,isResourceSpec,promptFullTextMaxBytes,type ResourceContext,type ResourceReference,isGroupOwnerRequest,type GroupOwnerRequest,artifactContent,artifactContentSnapshotIds,groupAttachmentExtensions,groupAttachmentImageMediaTypes,groupAttachmentTextMediaTypes,groupDefinition,groupReferenceMaxFiles,isMessageReference,isGroupAgentGrant,isGroupResourceVersion,roleSupportsScope,type DigitalRole,type GroupAgentGrant,type GroupAttachmentKind,type GroupResourceVersion,type GroupTaskSource,type MessageReference,type WorkTask} from '@teloa/contract'
 import {ArtifactSnapshotStore} from './artifact-snapshots.ts'
 import {assertArtifactAvailable} from './artifact-availability.ts'
 import {readGroupAgentGrant} from './group-agent-grants.ts'
@@ -107,7 +107,7 @@ async function readArtifactFiles(db:PoolClient,owner:string,reference:MessageRef
  const found=(await db.query('select content from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3 for share',[owner,reference.id,reference.version])).rows[0]
  if(!found)throw new WorkError('teloa/forbidden','群消息引用的成果版本不存在或不属于当前本人。')
  let snapshotIds:readonly string[]
- try{snapshotIds=artifactContent(found.content).snapshotIds}catch{throw new WorkError('teloa/storage-corrupt','成果版本记录损坏，已停止准备执行。')}
+ try{snapshotIds=artifactContentSnapshotIds(artifactContent(found.content))}catch{throw new WorkError('teloa/storage-corrupt','成果版本记录损坏，已停止准备执行。')}
  const store=new ArtifactSnapshotStore(db),files:RunGroupFile[]=[]
  for(const id of snapshotIds){
   if(accumulated+files.length>=groupReferenceMaxFiles)throw new WorkError('teloa/conflict','本条消息引用展开后的文件数超过上限。')
@@ -133,7 +133,7 @@ export async function readRunGroupArtifactImageBytes(db:Pick<PoolClient,'query'>
  const found=(await db.query('select content from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[owner,file.id,file.version])).rows[0]
  if(!found)throw new WorkError('teloa/forbidden','成果固定版本不存在或不属于当前本人。')
  let snapshotIds:readonly string[]
- try{snapshotIds=artifactContent(found.content).snapshotIds}catch{throw new WorkError('teloa/storage-corrupt','成果版本记录损坏，已停止读取图片。')}
+ try{snapshotIds=artifactContentSnapshotIds(artifactContent(found.content))}catch{throw new WorkError('teloa/storage-corrupt','成果版本记录损坏，已停止读取图片。')}
  const links=await db.query('select snapshot_id from teloa_artifact_files where owner_id=$1 and artifact_id=$2 and number=$3 order by snapshot_id',[owner,file.id,file.version])
  if(JSON.stringify(links.rows.map(row=>row.snapshot_id))!==JSON.stringify([...snapshotIds].sort()))throw new WorkError('teloa/storage-corrupt','成果文件引用与版本记录不一致。')
  const store=new ArtifactSnapshotStore(db)

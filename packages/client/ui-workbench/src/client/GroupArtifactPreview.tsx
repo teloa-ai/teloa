@@ -26,7 +26,7 @@ export function GroupArtifactPreview({api,reference,isCurrent,close,...rail}:Rai
   if(!current.current())return()=>abort.abort()
   void api.readArtifactVersion(reference,abort.signal).then(artifact=>{
    if(abort.signal.aborted||!current.current())return
-   if(artifact.id!==reference.id||artifact.versions.length!==1||artifact.versions[0]?.number!==reference.version||(artifact.source.kind!=='session'&&artifact.source.kind!=='task'))throw Error()
+   if(artifact.id!==reference.id||artifact.versions.length!==1||artifact.versions[0]?.number!==reference.version||(artifact.source.kind!=='session'&&artifact.source.kind!=='task'&&artifact.source.kind!=='publication'))throw Error()
    const projected=projectRegisteredArtifactVersions(artifact.source,[artifact],t)
    setReferences([...projected.references.values()]);setArtifact(artifact)
   }).catch(cause=>{if(!abort.signal.aborted&&current.current())setError(localizeWorkError(locale,cause))})

@@ -1,15 +1,15 @@
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
-import {artifactContent,artifactInput,savedArtifactSource,readArtifactPublication,readArtifactPublicationInput,WorkError,type ArtifactPublication,type SavedArtifactVersion} from '@teloa/contract'
+import {artifactContent,artifactInput,savedArtifactSource,readArtifactPublication,readArtifactPublicationInput,WorkError,type ArtifactPublication,type ArtifactMessageImageSnapshot,type SavedArtifactVersion} from '@teloa/contract'
 
 type Db=Pick<PoolClient,'query'>
 const corrupt=()=>new WorkError('teloa/storage-corrupt','成果发布记录或固定内容不一致，已停止使用。')
 const canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,canonical(item)])):value
-export const artifactPublicationHash=(value:SavedArtifactVersion)=>createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
+export const artifactPublicationHash=(value:SavedArtifactVersion,messageImages?:ArtifactMessageImageSnapshot[])=>createHash('sha256').update(JSON.stringify(canonical(messageImages?.length?{original:value,messageImages}:value))).digest('hex')
 export function artifactPublishedVersion(original:SavedArtifactVersion,publication:ArtifactPublication):SavedArtifactVersion{
  const {feedbackId:_,...content}=original.content
- return {artifactId:publication.artifactId,ownerId:publication.ownerId,number:1,source:{kind:'publication',id:publication.artifactId,scope:publication.target.scope,version:publication.contentHash,title:original.content.title},content,createdAt:publication.publishedAt}
+ return {artifactId:publication.artifactId,ownerId:publication.ownerId,number:1,source:{kind:'publication',id:publication.artifactId,scope:publication.target.scope,version:publication.contentHash,title:original.content.title},content:artifactContent({...content,...(publication.messageImages?.length?{messageImages:publication.messageImages}:{})}),createdAt:publication.publishedAt}
 }
 function originalVersion(value:unknown):SavedArtifactVersion{
  const r=artifactInput(value,['artifactId','ownerId','number','source','content','createdAt'])
@@ -20,7 +20,7 @@ export function readArtifactPublicationRow(row:Record<string,unknown>):{publicat
  try{
   if(!(row.published_at instanceof Date))throw corrupt()
   const request=readArtifactPublicationInput(row.request_spec),publication=readArtifactPublication({...request,artifactId:row.artifact_id,ownerId:row.owner_id,publishedAt:row.published_at.toISOString()}),original=originalVersion(row.original_snapshot)
-  if(publication.requestId!==row.request_id||publication.source.artifactId!==row.source_artifact_id||publication.source.version!==row.source_version||original.artifactId!==publication.source.artifactId||original.number!==publication.source.version||original.ownerId!==publication.ownerId||artifactPublicationHash(original)!==publication.contentHash)throw corrupt()
+  if(publication.requestId!==row.request_id||publication.source.artifactId!==row.source_artifact_id||publication.source.version!==row.source_version||original.artifactId!==publication.source.artifactId||original.number!==publication.source.version||original.ownerId!==publication.ownerId||artifactPublicationHash(original,publication.messageImages)!==publication.contentHash)throw corrupt()
   return {publication,original,version:artifactPublishedVersion(original,publication),provenance:row.original_provenance}
  }catch{throw corrupt()}
 }

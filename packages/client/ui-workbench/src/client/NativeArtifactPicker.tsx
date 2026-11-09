@@ -1,3 +1,5 @@
+import {ArtifactAssetPreview,ArtifactAssetDownload} from './ArtifactAssetPreview.tsx'
+import type {ArtifactMessageFile} from './artifact-preview.ts'
 import {ToolbarIconButton} from './ToolbarIconButton.js'
 import {RefreshCw} from 'lucide-react'
 import { useEffect,useRef,useState } from 'react'
@@ -39,17 +41,17 @@ export function NativeArtifactPicker({sessionId,api,selected,select,assistantNam
   </section>
 }
 
-export function ArtifactMessages({messages,api,enabled,remove,append}:{messages:ArtifactMessage[];api:NativeArtifactApi;enabled:boolean;remove?:(message:ArtifactMessage)=>void;append?:(text:string)=>void}){
+export function ArtifactMessages({messages,api,enabled,remove,append,messageFiles}:{messageFiles?:ArtifactMessageFile[]|undefined;messages:ArtifactMessage[];api:NativeArtifactApi;enabled:boolean;remove?:(message:ArtifactMessage)=>void;append?:(text:string)=>void}){
   const {t,dateTime}=useI18n()
   if(!messages.length)return null
   return <section className={css.references} aria-label={t('nativeArtifact.referencesAria')}><h3>{t('nativeArtifact.referencesCount',{count:messages.length})}</h3>
     <p>{t('nativeArtifact.referencesDescription')}</p>
-    {!enabled&&<p role="status">{t('nativeArtifact.imageSourceUnavailable')}</p>}
+    {!enabled&&messages.some(message=>message.images.some(image=>!messageFiles?.some(file=>file.messageKey===artifactMessageKey(message)&&file.blockIndex===image.blockIndex)))&&<p role="status">{t('nativeArtifact.imageSourceUnavailable')}</p>}
     {messages.map(message=><section key={artifactMessageKey(message)} className={css.choice}>
       <strong>{t(message.role==='user'?'nativeArtifact.userMessage':'nativeArtifact.modelReply')} · {dateTime(message.at)}</strong>
       {message.interrupted&&<p>{t('nativeArtifact.interrupted')}</p>}
       <details><summary>{t('nativeArtifact.identity')}</summary><p className={css.identity}>{t('nativeArtifact.identityMeta',{session:message.sessionId,message:message.messageId,seq:message.seq})}</p><p className={css.original}>{message.text||t('nativeArtifact.noText')}</p>{message.omittedBlocks>0&&<p>{t('nativeArtifact.omitted',{count:message.omittedBlocks})}</p>}</details>
-      {message.images.map(image=><NativeImage key={image.blockIndex} message={message} image={image} api={api} enabled={enabled}/>)}
+      {message.images.map(image=>{const saved=messageFiles?.find(file=>file.messageKey===artifactMessageKey(message)&&file.blockIndex===image.blockIndex);return saved?<div key={image.blockIndex} className={css.image}><ArtifactAssetPreview file={saved.file}/><ArtifactAssetDownload file={saved.file}/></div>:<NativeImage key={image.blockIndex} message={message} image={image} api={api} enabled={enabled}/>})}
       <div className={base.buttons}>{append&&message.text.trim()&&<button type="button" onClick={()=>append(message.text)}>{t('nativeArtifact.append')}</button>}{remove&&<button type="button" onClick={()=>remove(message)}>{t('nativeArtifact.remove')}</button>}</div>
     </section>)}
   </section>

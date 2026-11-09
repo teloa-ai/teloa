@@ -1,6 +1,9 @@
 import {isRecord,WorkError} from './index.ts'
+import {readArtifactMessageImageSnapshots,type ArtifactMessageImageSnapshot} from './artifact-message-images.ts'
 export type SavedArtifactSource={kind:'session'|'task'|'run'|'analysis'|'object'|'publication';id:string;scope:string;version:string;title:string;objectType?:string}
-export type ArtifactContent={title:string;sections:{id:string;title:string;text:string}[];snapshotIds:string[];messageSnapshotIds?:string[];note:string;feedbackId?:string}
+export type ArtifactContent={title:string;sections:{id:string;title:string;text:string}[];snapshotIds:string[];messageSnapshotIds?:string[];messageImages?:ArtifactMessageImageSnapshot[];note:string;feedbackId?:string}
+/** 所有固定文件字节，包括消息中的图片；同一字节引用只存一次关联。 */
+export const artifactContentSnapshotIds=(content:ArtifactContent)=>[...new Set([...content.snapshotIds,...(content.messageImages??[]).map(image=>image.snapshotId)])]
 export type SavedArtifactVersion={artifactId:string;ownerId:string;number:number;source:SavedArtifactSource;content:ArtifactContent;createdAt:string}
 export type SavedArtifactFeedback={id:string;artifactId:string;ownerId:string;version:number;sectionId:string;text:string;createdAt:string}
 /** 员工工作成果目录的一条只读引用：只带当前版本的元数据，正文按需再读。attribution 记录按哪条真实记录归给该员工。 */
@@ -28,12 +31,14 @@ export function savedArtifactSource(value:unknown):SavedArtifactSource{
  return {kind:row.kind as SavedArtifactSource['kind'],id:text(row.id,128),scope:text(row.scope,128),version:text(row.version,2000),title:text(row.title,200),...(row.kind==='object'?{objectType:text(row.objectType,128)}:{})}
 }
 export function artifactContent(value:unknown):ArtifactContent{
- const row=artifactInput(value,['title','sections','snapshotIds','note','feedbackId','messageSnapshotIds'])
+ const row=artifactInput(value,['title','sections','snapshotIds','note','feedbackId','messageSnapshotIds','messageImages'])
  const messages=row.messageSnapshotIds??[]
  if(!Array.isArray(messages)||messages.length>20||messages.some(id=>typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))||new Set(messages).size!==messages.length)throw new WorkError('teloa/invalid-input','成果消息引用不正确。')
+ const images=row.messageImages===undefined?[]:readArtifactMessageImageSnapshots(row.messageImages)
+ if(images.some(image=>!messages.includes(image.messageSnapshotId)))throw new WorkError('teloa/invalid-input','图片不属于此成果的原消息。')
  if(row.feedbackId!==undefined&&(typeof row.feedbackId!=='string'||!/^[a-f0-9-]{36}$/i.test(row.feedbackId)))throw new WorkError('teloa/invalid-input','反馈关联身份不正确。')
  if(!Array.isArray(row.sections)||row.sections.length>40||!Array.isArray(row.snapshotIds)||row.snapshotIds.length>10||row.snapshotIds.some(id=>typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)))throw new WorkError('teloa/invalid-input','成果段落或文件引用不正确。')
  const sections=row.sections.map(value=>{const section=artifactInput(value,['id','title','text']);return {id:text(section.id,240),title:text(section.title,200),text:text(section.text,16000)}})
  if((!sections.length&&!row.snapshotIds.length&&!messages.length)||new Set(sections.map(s=>s.id)).size!==sections.length||new Set(row.snapshotIds).size!==row.snapshotIds.length||sections.reduce((total,s)=>total+s.text.length,0)>64000)throw new WorkError('teloa/invalid-input','成果为空、包含重复引用或正文总量超过限制。')
- return {title:text(row.title,200),sections,snapshotIds:[...row.snapshotIds] as string[],note:text(row.note,4000),...(messages.length?{messageSnapshotIds:[...messages] as string[]} : {}),...(typeof row.feedbackId==='string'?{feedbackId:row.feedbackId}:{})}
+ return {title:text(row.title,200),sections,snapshotIds:[...row.snapshotIds] as string[],note:text(row.note,4000),...(messages.length?{messageSnapshotIds:[...messages] as string[]} : {}),...(images.length?{messageImages:images}:{}),...(typeof row.feedbackId==='string'?{feedbackId:row.feedbackId}:{})}
 }

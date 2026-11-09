@@ -114,6 +114,7 @@ export function isSkillCatalog(value:unknown):value is CapabilitySnapshot['skill
 }
 
 export * from './artifact-messages.ts'
+export * from './artifact-message-images.ts'
 
 export {readTaskToolArgumentRules,readTaskToolArgumentCandidates,taskToolArgumentsAllowed,isWorkspaceFileRule,workspaceFileToolNames,readWorkspacePaths,workspacePathAllowed,workspacePathSchema,hasWorkspacePaths,workspacePathsUnsafeTool,type WorkspacePaths,type TaskToolArgumentRule} from './task-tool-arguments.ts'
 

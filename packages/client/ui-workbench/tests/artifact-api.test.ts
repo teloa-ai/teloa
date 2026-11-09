@@ -56,6 +56,33 @@ test('纯文件成果可读取，正文修订继续引用旧快照而不重新�
  const revised=structuredClone(loaded!);revised.versions.push({...revised.versions[0]!,number:2,sections:[{id:'files-summary',title:'说明',text:'补充交付说明'}],note:'修改正文'})
  const result=await api.save(revised,false);assert.equal(result.versions.length,2);assert.equal(result.versions[1]!.files![0]!.contentBase64,'eA==')
 })
+test('保存过的消息图片读取和修订保留字节清单，不重新捕获原消息或文件',async()=>{
+ const snapshotId='a'.repeat(64),messageId='c'.repeat(64),file={schema:'teloa.file-snapshot/v1',sessionId:'s1',id:'b'.repeat(64),path:'message-images/证据.png',sha256:createHash('sha256').update('x').digest('hex'),bytes:1,capturedAt:at,contentBase64:'eA=='}
+ const message={sessionId:'s1',messageId:'m1',seq:1,role:'assistant',at,text:'原消息',images:[{blockIndex:0,attachment:{attachmentId:'gone',mediaType:'image/png',bytes:1,width:1,height:1}}],interrupted:false,omittedBlocks:0},messageImages=[{messageSnapshotId:messageId,blockIndex:0,snapshotId}]
+ const rows:any[]=[{artifactId:id,ownerId:'owner',number:1,source,content:{title:'图片成果',sections:[],snapshotIds:[],messageSnapshotIds:[messageId],messageImages,note:'保存'},createdAt:at}],calls:string[]=[]
+ const api=createArtifactApi(async(method,payload:any)=>{calls.push(method);if(method==='artifacts/versions')return rows;if(method==='artifacts/feedback/list')return [];if(method==='artifacts/snapshot')return file;if(method==='artifacts/message/snapshot')return message;if(method==='artifacts/source')return source;if(method==='artifacts/revise'){assert.deepEqual(payload.content.messageImages,messageImages);const row={...rows[0],number:2,content:payload.content};rows.push(row);return row}throw Error('原会话已不存在：'+method)})
+ const loaded=await api.get(id),version=loaded.versions[0]!;assert.equal(version.files?.length,0);assert.deepEqual(version.messageFiles?.map(row=>row.file),[file])
+ const revised=structuredClone(loaded);revised.versions.push({...version,number:2,sections:[{id:'body',title:'说明',text:'补充图片说明'}],note:'补充说明'})
+ const result=await api.save(revised,false);assert.deepEqual(result.versions[1]?.messageFiles,version.messageFiles);assert.equal(calls.filter(method=>method==='artifacts/snapshot').length,1)
+})
+test('满额原消息图片的保存恢复不会写出自己无法读取的日志，仍只持久化引用',async()=>{
+ const hash=(value:string)=>createHash('sha256').update(value).digest('hex'),messages=new Map(),files=new Map(),messageImages:Array<{messageSnapshotId:string;blockIndex:number;snapshotId:string}>=[]
+ for(let i=0;i<20;i++){
+  const messageSnapshotId=hash('message-'+i),images=[]
+  for(let blockIndex=0;blockIndex<20;blockIndex++){
+   const snapshotId=hash('file-'+i+'-'+blockIndex),file={schema:'teloa.file-snapshot/v1',sessionId:'s1',id:snapshotId,path:'message-images/'+snapshotId+'-证据.png',sha256:hash('x'),bytes:1,capturedAt:at,contentBase64:'eA=='}
+   files.set(snapshotId,file);messageImages.push({messageSnapshotId,blockIndex,snapshotId});images.push({blockIndex,attachment:{attachmentId:'image-'+snapshotId,mediaType:'image/png',bytes:1,width:1,height:1,name:'证'.repeat(100)+'.png'}})
+  }
+  messages.set(messageSnapshotId,{sessionId:'s1',messageId:'message-'+i,seq:i,role:'assistant',at,text:'证'.repeat(3200),images,interrupted:false,omittedBlocks:0})
+ }
+ const rows:any[]=[{artifactId:id,ownerId:'owner',number:1,source,content:{title:'图片成果',sections:[],snapshotIds:[],messageSnapshotIds:[...messages.keys()],messageImages,note:'保存'},createdAt:at}],requests:any[]=[]
+ let raw:string|null=null;const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}},call=async(method:string,payload:any)=>{if(method==='artifacts/versions')return rows;if(method==='artifacts/feedback/list')return [];if(method==='artifacts/source')return source;if(method==='artifacts/snapshot')return files.get(payload.snapshotId);if(method==='artifacts/message/snapshot')return messages.get(payload.snapshotId);if(method==='artifacts/revise'){requests.push(payload);if(requests.length===1){rows.push({...rows[0],number:2,content:payload.content});throw Error('回包丢失')}return rows[1]}throw Error(method)}
+ const api=createArtifactApi(call,journal),loaded=await api.get(id);loaded.versions.push({...loaded.versions[0]!,number:2,sections:[{id:'body',title:'说明',text:'图片说明'}],note:'补充'})
+ await assert.rejects(api.save(loaded,false),/回包丢失/)
+ const stored=JSON.parse(journal.read()!);assert.ok(stored.requests[0].intent.length>150000);assert.equal(journal.read()!.includes('contentBase64'),false)
+ const recovered=createArtifactApi(call,journal);assert.equal(recovered.recoveryMessage(),undefined);const result=await recovered.recover('revise:'+id+':1')
+ assert.equal(result.versions[1]?.messageFiles?.length,400);assert.deepEqual(requests[0],requests[1]);assert.equal(raw,null)
+})
 test('丢回包后重建客户端仍用原请求恢复，日志写入失败不能发送保存',async()=>{
  let record:string|null=null,saved:any,first=true;const requests:unknown[]=[]
  const journal={read:()=>record,write:(value:string)=>{record=value},clear:()=>{record=null}}

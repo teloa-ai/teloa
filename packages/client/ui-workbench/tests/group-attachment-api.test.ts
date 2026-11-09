@@ -344,3 +344,14 @@ test('群固定版本读取包含该版原消息快照，校验owner与原会话
   await assert.rejects(bad.readArtifactVersion({kind:'artifact',id:artifactId,version:2},new AbortController().signal))
  }
 })
+test('群成果引用包含独立发布图片，可列出、阅读与下载，完全不回取原附件',async()=>{
+ const messageSnapshotId='e'.repeat(64),bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1N8AAAAASUVORK5CYII=','base64')
+ const file={schema:'teloa.file-snapshot/v1',sessionId:'original-session',id:'a'.repeat(64),path:'message-images/0-证据.png',sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length,capturedAt:at,contentBase64:bytes.toString('base64')},savedId=createHash('sha256').update(JSON.stringify(file)).digest('hex')
+ const message={sessionId:'original-session',messageId:'message',seq:1,role:'assistant',at,text:'核对后发布的图片',images:[{blockIndex:0,attachment:{attachmentId:'gone',mediaType:'image/png',bytes:bytes.length,width:1,height:1}}],interrupted:false,omittedBlocks:0}
+ const version=artifactVersion(1,[],{source:{kind:'publication',id:artifactId,scope:'general',version:'f'.repeat(64),title:'发布副本'},content:{title:'发布图片',sections:[],snapshotIds:[],messageSnapshotIds:[messageSnapshotId],messageImages:[{messageSnapshotId,blockIndex:0,snapshotId:savedId}],note:'独立副本'}})
+ const api=createGroupAttachmentApi(async(endpoint,payload)=>{if(endpoint==='artifacts/versions')return [version];if(endpoint==='artifacts/message/snapshot')return message;assert.equal(endpoint,'artifacts/snapshot');assert.deepEqual(payload,{snapshotId:savedId});return file}),reference={kind:'artifact' as const,id:artifactId,version:1}
+ assert.deepEqual((await api.describeArtifact(reference)).files,[{snapshotId:savedId}])
+ const result=await api.readArtifactVersion(reference,new AbortController().signal)
+ assert.deepEqual(result.source,{kind:'publication',id:artifactId,scope:'general'});assert.deepEqual(result.versions[0]?.messageFiles?.map(row=>row.file),[file])
+ for(const opened of [await api.openReference(reference),await api.openArtifactFile(reference,savedId)]){assert.ok('blobUrl'in opened);try{assert.deepEqual(Buffer.from(await resolveObjectURL(opened.blobUrl)!.arrayBuffer()),bytes)}finally{opened.revoke()}}
+})

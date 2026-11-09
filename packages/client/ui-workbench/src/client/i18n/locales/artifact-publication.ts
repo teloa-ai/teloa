@@ -1,5 +1,7 @@
 const r=<K extends string>(key:K,zh:string,tw:string,en:string)=>[key,zh,tw,en,...Array(7).fill(en) as [string,string,string,string,string,string,string]] as const
 export const ARTIFACT_PUBLICATION_MESSAGE_ROWS=[
+ r('artifact.publication.images','发布图片','發布圖片','Images to publish'),
+ r('artifact.publication.imagesTooLarge','单张图片不能超过 8 MiB，图片和文件合计不能超过 32 MiB。请减少本次发布的内容。','單張圖片不可超過 8 MiB，圖片與檔案合計不可超過 32 MiB。請減少本次發布的內容。','Each image must be at most 8 MiB; images and files together must be at most 32 MiB. Reduce the content in this publication.'),
  r('artifact.publication.clearCorrupt','清理损坏的发布恢复记录','清理損壞的發布恢復記錄','Clear damaged publication recovery records'),
  r('artifact.publication.clearCorruptHint','先到各成果的发布记录核对上次发布是否生效。清理只移除本机损坏的恢复记录，不会撤回或重新发送任何发布。','請先至各成果的發布記錄核對上次發布是否生效。清理僅移除本機損壞的恢復記錄，不會撤回或重新傳送任何發布。','First check each result’s publication history for completed requests. This only removes damaged local recovery records. It does not withdraw or resend publications.'),
  r('artifact.publication.confirmClear','已核对，清理本机记录','已核對，清理本機記錄','I have checked; clear local records'),
@@ -35,5 +37,5 @@ export const ARTIFACT_PUBLICATION_MESSAGE_ROWS=[
  r('artifact.publication.files','发布文件','發布檔案','Files to publish'),
  r('artifact.publication.messages','选定消息','選定訊息','Selected messages'),
  r('artifact.publication.unavailable','原成果暂不可用，仍可查看发布记录或核对已提交的发布请求。','原成果暫時無法使用，仍可查看發布記錄或核對已提交的發布請求。','The original is unavailable. You can still view publications or check a previously submitted request.'),
- r('artifact.publication.imagePending','所选消息的图片尚未保存为独立副本，这份成果暂不能发布。原成果已保留。','所選訊息的圖片尚未儲存為獨立副本，此成果暫時無法發布。原成果已保留。','Images in the selected messages are not yet available as independent copies. This result cannot be published yet. The original is retained.'),
+ r('artifact.publication.imagePending','暂时无法读取所选消息的图片，请稍后重新核对发布内容。原成果已保留。','暫時無法讀取所選訊息的圖片，請稍後重新核對發布內容。原成果已保留。','Images in the selected messages cannot be read right now. Review the publication again later. The original is retained.'),
 ] as const

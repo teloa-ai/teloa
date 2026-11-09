@@ -1,10 +1,12 @@
+import {artifactMessageKey} from './artifact-native.ts'
 import {WorkError,artifactInput,artifactContent,savedArtifactMessage,savedArtifactSource,savedArtifactFeedback,isArtifactFile,roleArtifactSummary,readArtifactAvailability,readArtifactWithdrawalInput,readArtifactWithdrawal,type RoleArtifactSummary,type SavedArtifactVersion,type ArtifactFile} from '@teloa/contract'
-import type {Artifact,ArtifactRevision} from './artifact-preview.js'
+import type {Artifact,ArtifactRevision,ArtifactMessageFile} from './artifact-preview.js'
 import {recoveryStorageError} from './recovery-error.ts'
 import {createArtifactPublicationApi} from './artifact-publication-api.ts'
 type Call=(method:string,payload:unknown)=>Promise<unknown>
 export type ArtifactSaveJournal={read:()=>string|null;write:(value:string)=>void;clear?:()=>void;exclusive?:<T>(update:()=>T)=>Promise<T>}
 type Pending={intent:string;requestId:string;payload?:unknown}
+const artifactJournalMaxLength=2000000
 const rejected=(error:unknown)=>!!error&&typeof error==='object'&&'rejected' in error&&(error as {rejected?:unknown}).rejected===true&&'code' in error&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/source-unavailable'].includes(String((error as {code?:unknown}).code))
 function prepared(key:string,value:unknown){
  if(key.startsWith('withdraw:')){const row=readArtifactWithdrawalInput(value);if(key!=='withdraw:'+row.artifactId||!['session','task','publication'].includes(row.source.kind))throw Error('待核对撤回身份不正确。');return {creating:false,feedback:false,withdrawing:true,row,source:row.source,content:{title:'撤回成果 · '+row.source.title}} as const}
@@ -33,8 +35,8 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publica
   const loaded=new Map<string,Pending>()
   try{
    const raw=journal?.read()
-   if(raw){if(raw.length>2000000)throw Error();const value=artifactInput(JSON.parse(raw),['schema','requests']);if(value.schema!=='teloa.artifact-save/v1'||!Array.isArray(value.requests)||value.requests.length>100)throw Error()
-    for(const entry of value.requests){const row=artifactInput(entry,['key','intent','requestId','payload']);if(typeof row.key!=='string'||typeof row.intent!=='string'||row.intent.length>150000||typeof row.requestId!=='string'||loaded.has(row.key))throw Error();const request=prepared(row.key,row.payload);if((request.creating||request.feedback||request.withdrawing)&&request.row.requestId!==row.requestId)throw Error();loaded.set(row.key,{intent:row.intent,requestId:row.requestId,payload:row.payload})}
+   if(raw){if(raw.length>artifactJournalMaxLength)throw Error();const value=artifactInput(JSON.parse(raw),['schema','requests']);if(value.schema!=='teloa.artifact-save/v1'||!Array.isArray(value.requests)||value.requests.length>100)throw Error()
+    for(const entry of value.requests){const row=artifactInput(entry,['key','intent','requestId','payload']);if(typeof row.key!=='string'||typeof row.intent!=='string'||row.intent.length>artifactJournalMaxLength||typeof row.requestId!=='string'||loaded.has(row.key))throw Error();const request=prepared(row.key,row.payload);if((request.creating||request.feedback||request.withdrawing)&&request.row.requestId!==row.requestId)throw Error();loaded.set(row.key,{intent:row.intent,requestId:row.requestId,payload:row.payload})}
    }
    return loaded
   }catch{recoveryError=recoveryStorageError();throw recoveryError}
@@ -48,7 +50,8 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publica
   const latest=stored(),existing=latest.get(key)
   if(existing&&!same(existing,request)){pending.set(key,existing);throw new WorkError('teloa/conflict','已有待核对的成果请求，请先核对原请求。')}
   latest.set(key,request);if(latest.size>100)throw recoveryStorageError()
-  journal.write(envelope(latest))
+  const value=envelope(latest);if(value.length>artifactJournalMaxLength)throw recoveryStorageError()
+  journal.write(value)
  })
  const finish=(key:string)=>exclusive(()=>{
   const request=pending.get(key)
@@ -65,9 +68,9 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publica
    if(row.number!==index+1||row.artifactId!==first.artifactId||row.ownerId!==first.ownerId||row.source.id!==first.source.id||row.source.kind!==first.source.kind||row.source.scope!==first.source.scope)throw Error('成果历史版本不连续或来源不一致。')
    const snapshots=[]
    for(const id of row.content.snapshotIds){const file=files.get(id)??await snapshot(id);if(row.source.kind==='session'&&file.sessionId!==row.source.id)throw Error('文件与成果来源不一致。');files.set(id,file);snapshotIdsByFile.set(fileKey(file),id);snapshots.push(file)}
-   const messages=[]
-   for(const id of row.content.messageSnapshotIds??[]){const message=savedArtifactMessage(await call('artifacts/message/snapshot',{snapshotId:id}));if(row.source.kind==='session'&&message.sessionId!==row.source.id)throw Error('消息快照与成果来源不一致。');snapshotIdsByMessage.set(JSON.stringify(message),id);messages.push(message)}
-   versions.push({messages,number:row.number,title:row.content.title,sections:row.content.sections.length?row.content.sections:[{id:'files-summary',title:'文件快照',text:snapshots.map(file=>file.path).join('、')}],source:{ref:row.source.kind==='publication'?{kind:'publication' as const,id:row.source.id,scope:row.source.scope}:{kind:row.source.kind as 'session'|'task',id:row.source.id},title:row.source.title,scope:row.source.scope,version:row.source.version,author:'本人',evidence:[],private:row.source.kind==='session'},note:row.content.note,author:'本人',at:row.createdAt,files:snapshots,...(row.content.feedbackId?{feedbackId:row.content.feedbackId}:{})})
+   const messages=[],messageFiles:ArtifactMessageFile[]=[]
+   for(const id of row.content.messageSnapshotIds??[]){const message=savedArtifactMessage(await call('artifacts/message/snapshot',{snapshotId:id}));if(row.source.kind==='session'&&message.sessionId!==row.source.id)throw Error('消息快照与成果来源不一致。');snapshotIdsByMessage.set(JSON.stringify(message),id);messages.push(message);for(const image of row.content.messageImages?.filter(image=>image.messageSnapshotId===id)??[]){const file=files.get(image.snapshotId)??await snapshot(image.snapshotId);files.set(image.snapshotId,file);snapshotIdsByFile.set(fileKey(file),image.snapshotId);messageFiles.push({messageKey:artifactMessageKey(message),blockIndex:image.blockIndex,file})}}
+   versions.push({messages,...(messageFiles.length?{messageFiles}:{}),number:row.number,title:row.content.title,sections:row.content.sections.length?row.content.sections:[{id:'files-summary',title:'文件快照',text:[...snapshots,...messageFiles.map(row=>row.file)].map(file=>file.path).join('、')}],source:{ref:row.source.kind==='publication'?{kind:'publication' as const,id:row.source.id,scope:row.source.scope}:{kind:row.source.kind as 'session'|'task',id:row.source.id},title:row.source.title,scope:row.source.scope,version:row.source.version,author:'本人',evidence:[],private:row.source.kind==='session'},note:row.content.note,author:'本人',at:row.createdAt,files:snapshots,...(row.content.feedbackId?{feedbackId:row.content.feedbackId}:{})})
   }
   return {id:first.artifactId,source:first.source.kind==='publication'?{kind:'publication',id:first.source.id,scope:first.source.scope}:{kind:first.source.kind,id:first.source.id},primary:false,links:[],feedback:[],versions,storage:'persistent'}
  }
@@ -94,7 +97,8 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publica
   for(const file of version.files||[]){const existing=snapshotIdsByFile.get(fileKey(file));if(existing){snapshotIds.push(existing);continue}const captured=artifactInput(await call('artifacts/capture',{sessionId:file.sessionId,path:file.path,expectedSha256:file.sha256}),['snapshotId','file']);if(typeof captured.snapshotId!=='string'||!/^[a-f0-9]{64}$/.test(captured.snapshotId)||!isArtifactFile(captured.file)||captured.file.sha256!==file.sha256||captured.file.path!==file.path||captured.file.sessionId!==file.sessionId)throw Error('文件捕获响应与选定文件不一致。');files.set(captured.snapshotId,captured.file);snapshotIdsByFile.set(fileKey(file),captured.snapshotId);snapshotIdsByFile.set(fileKey(captured.file),captured.snapshotId);snapshotIds.push(captured.snapshotId)}
   const messageSnapshotIds=[]
   for(const selected of version.messages??[]){const message=savedArtifactMessage(selected),key=JSON.stringify(message),existing=snapshotIdsByMessage.get(key);if(existing){messageSnapshotIds.push(existing);continue}const captured=artifactInput(await call('artifacts/message/capture',{message}),['snapshotId','message']);if(typeof captured.snapshotId!=='string'||!/^[a-f0-9]{64}$/.test(captured.snapshotId)||JSON.stringify(savedArtifactMessage(captured.message))!==key)throw Error('捕获内容与选定原消息不一致。');snapshotIdsByMessage.set(key,captured.snapshotId);messageSnapshotIds.push(captured.snapshotId)}
-  return {source,content:artifactContent({...(messageSnapshotIds.length?{messageSnapshotIds}:{}),title:version.title,sections:version.sections,snapshotIds,note:version.note,...(version.feedbackId?{feedbackId:version.feedbackId}:{})})}
+  const messageImages=(version.messageFiles??[]).map(row=>{const message=version.messages?.find(message=>artifactMessageKey(message)===row.messageKey),messageSnapshotId=message&&snapshotIdsByMessage.get(JSON.stringify(message)),snapshotId=snapshotIdsByFile.get(fileKey(row.file));if(!messageSnapshotId||!snapshotId||!message?.images.some(image=>image.blockIndex===row.blockIndex))throw Error('已保存的消息图片来源不一致。');return {messageSnapshotId,blockIndex:row.blockIndex,snapshotId}})
+  return {source,content:artifactContent({...(messageImages.length?{messageImages}:{}),...(messageSnapshotIds.length?{messageSnapshotIds}:{}),title:version.title,sections:version.sections,snapshotIds,note:version.note,...(version.feedbackId?{feedbackId:version.feedbackId}:{})})}
  }
  async function sendWithdrawal(key:string,request:Pending){
   const input=readArtifactWithdrawalInput(request.payload),receipt=readArtifactWithdrawal(await call('artifacts/withdraw',input))
@@ -193,7 +197,7 @@ export function createArtifactApi(call:Call,journal?:ArtifactSaveJournal,publica
    busy=true
    try{
    const version=artifact.versions.at(-1)!,key=creating?'create:'+(artifact.source.kind==='task'?'task:':'')+artifact.source.id:'revise:'+artifact.id+':'+(version.number-1)
-   const intent=JSON.stringify({source:artifact.source,title:version.title,sections:version.sections,note:version.note,feedbackId:version.feedbackId,messages:version.messages,files:version.files?.map(file=>[file.id,file.path,file.sha256])})
+   const intent=JSON.stringify({source:artifact.source,title:version.title,sections:version.sections,note:version.note,feedbackId:version.feedbackId,messages:version.messages,messageFiles:version.messageFiles?.map(row=>[row.messageKey,row.blockIndex,fileKey(row.file)]),files:version.files?.map(file=>[file.id,file.path,file.sha256])})
    let request=pending.get(key)
    if(request&&request.intent!==intent)throw Error('上次成果保存结果尚待核对，请先用原内容重试。')
    if(!request){request={intent,requestId:crypto.randomUUID()};pending.set(key,request)}

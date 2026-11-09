@@ -1,8 +1,8 @@
-import {artifactInput,readArtifactPublication,readArtifactPublicationInput,readArtifactPublicationTarget,WorkError,type ArtifactPublicationInput,type ArtifactPublicationTarget,type SavedArtifactVersion} from '@teloa/contract'
+import {artifactInput,isArtifactFile,readArtifactMessageImageSnapshots,readArtifactPublication,readArtifactPublicationInput,readArtifactPublicationTarget,WorkError,type ArtifactFile,type ArtifactPublicationInput,type ArtifactPublicationTarget,type SavedArtifactVersion} from '@teloa/contract'
 import {read,type ArtifactSaveJournal} from './artifact-api.ts'
 import {recoveryStorageError} from './recovery-error.ts'
 
-export type ArtifactPublicationPreview={source:ArtifactPublicationInput['source'];contentHash:string;artifact:SavedArtifactVersion}
+export type ArtifactPublicationPreview={source:ArtifactPublicationInput['source'];contentHash:string;artifact:SavedArtifactVersion;messageImages?:ArtifactPublicationInput['messageImages'];imageFiles?:{snapshotId:string;file:ArtifactFile}[]}
 type Pending={input:ArtifactPublicationInput;ownerId:string;title:string}
 type Call=(method:string,payload:unknown)=>Promise<unknown>
 const schema='teloa.artifact-publication/v1'
@@ -14,9 +14,13 @@ function readPending(value:unknown):Pending{
  return {input:readArtifactPublicationInput(row.input),ownerId:row.ownerId,title:row.title}
 }
 function readPreview(value:unknown):ArtifactPublicationPreview{
- const row=artifactInput(value,['source','contentHash','artifact']),source=artifactInput(row.source,['artifactId','version']),artifact=read(row.artifact)
+ const row=artifactInput(value,['source','contentHash','artifact','messageImages','imageFiles']),source=artifactInput(row.source,['artifactId','version']),artifact=read(row.artifact)
  if(source.artifactId!==artifact.artifactId||source.version!==artifact.number||typeof row.contentHash!=='string'||!/^[a-f0-9]{64}$/.test(row.contentHash))throw new WorkError('teloa/conflict','发布预览与固定成果版本不一致。')
- return {source:{artifactId:artifact.artifactId,version:artifact.number},contentHash:row.contentHash,artifact}
+ const images=row.messageImages===undefined?[]:readArtifactMessageImageSnapshots(row.messageImages)
+ if(images.some(image=>!artifact.content.messageSnapshotIds?.includes(image.messageSnapshotId)))throw new WorkError('teloa/conflict','发布图片不属于所选原消息。')
+ let imageFiles:ArtifactPublicationPreview['imageFiles']
+ if(row.imageFiles!==undefined){if(!Array.isArray(row.imageFiles)||row.imageFiles.length>400)throw new WorkError('teloa/conflict','发布图片目录不正确。');imageFiles=row.imageFiles.map(value=>{const item=artifactInput(value,['snapshotId','file']);if(typeof item.snapshotId!=='string'||!images.some(image=>image.snapshotId===item.snapshotId)||!isArtifactFile(item.file))throw new WorkError('teloa/conflict','发布图片与已核对内容不一致。');return {snapshotId:item.snapshotId,file:item.file}});if(new Set(imageFiles.map(row=>row.snapshotId)).size!==imageFiles.length||images.some(image=>!imageFiles?.some(file=>file.snapshotId===image.snapshotId)))throw new WorkError('teloa/conflict','发布图片不完整。')}
+ return {source:{artifactId:artifact.artifactId,version:artifact.number},contentHash:row.contentHash,artifact,...(images.length?{messageImages:images}:{}),...(imageFiles?{imageFiles}:{})}
 }
 
 /** 只有本人确认才发送；恢复直接重放持久化的版本、摘要和目标，不再次预览当前成果。 */
@@ -28,14 +32,14 @@ export function createArtifactPublicationApi(call:Call,journal?:ArtifactSaveJour
   let raw:string|null|undefined
   try{
    raw=journal.read();const rows=new Map<string,Pending>()
-   if(raw){if(raw.length>200000)throw Error();const data=artifactInput(JSON.parse(raw),['schema','requests']);if(data.schema!==schema||!Array.isArray(data.requests)||data.requests.length>100)throw Error()
+   if(raw){if(raw.length>2000000)throw Error();const data=artifactInput(JSON.parse(raw),['schema','requests']);if(data.schema!==schema||!Array.isArray(data.requests)||data.requests.length>100)throw Error()
     const requests=new Set<string>()
     for(const value of data.requests){const row=readPending(value),id=row.input.source.artifactId;if(rows.has(id)||requests.has(row.input.requestId))throw Error();rows.set(id,row);requests.add(row.input.requestId)}
    }
    failure=undefined;corruptRaw=undefined;return rows
   }catch{corruptRaw=raw;failure=recoveryStorageError();throw failure}
  }
- const write=(rows:Map<string,Pending>)=>{if(journal){if(!rows.size&&journal.clear)journal.clear();else journal.write(JSON.stringify({schema,requests:[...rows.values()]}))}memory=rows}
+ const write=(rows:Map<string,Pending>)=>{if(journal){if(!rows.size&&journal.clear)journal.clear();else{const value=JSON.stringify({schema,requests:[...rows.values()]});if(value.length>2000000)throw recoveryStorageError();journal.write(value)}}memory=rows}
  const exclusive=<T>(update:()=>T):Promise<T>=>journal?.exclusive?journal.exclusive(update):Promise.resolve().then(update)
  const finish=(request:Pending)=>exclusive(()=>{const rows=stored(),id=request.input.source.artifactId;if(same(rows.get(id),request)){rows.delete(id);write(rows)}})
  const send=async(request:Pending)=>{
@@ -57,13 +61,13 @@ export function createArtifactPublicationApi(call:Call,journal?:ArtifactSaveJour
    if(busy.size)throw new WorkError('teloa/conflict','发布请求正在核对，请等待完成。')
    await exclusive(()=>{if(!journal||!failure||corruptRaw===undefined||journal.read()!==corruptRaw){stored();throw new WorkError('teloa/conflict','发布恢复记录已变化，请重新核对。')}write(new Map());failure=undefined;corruptRaw=undefined})
   },
-  async preview(artifactId:string,version:number){const value=readPreview(await call('artifacts/publication/preview',{artifactId,version}));if(value.source.artifactId!==artifactId||value.source.version!==version)throw new WorkError('teloa/conflict','发布预览与所选版本不一致。');return value},
+  async preview(artifactId:string,version:number){const value=readPreview(await call('artifacts/publication/preview',{artifactId,version}));if(value.source.artifactId!==artifactId||value.source.version!==version)throw new WorkError('teloa/conflict','发布预览与所选版本不一致。');if(!value.messageImages?.length)return value;const imageFiles=[];for(const snapshotId of new Set(value.messageImages.map(image=>image.snapshotId)))imageFiles.push({snapshotId,file:await call('artifacts/snapshot',{snapshotId})});return readPreview({...value,imageFiles})},
   async list(artifactId:string){const value=await call('artifacts/publication/list',{artifactId});if(!Array.isArray(value)||value.length>500)throw new WorkError('teloa/conflict','发布目录格式不正确。');const rows=value.map(readArtifactPublication);if(rows.some(row=>row.source.artifactId!==artifactId&&row.artifactId!==artifactId)||new Set(rows.map(row=>row.artifactId)).size!==rows.length||new Set(rows.map(row=>row.requestId)).size!==rows.length)throw new WorkError('teloa/conflict','发布目录与成果不一致。');return rows},
   async publish(preview:ArtifactPublicationPreview,target:ArtifactPublicationTarget){
    if(!journal)throw new WorkError('teloa/dependency-unavailable','发布恢复记录尚未就绪，请保留原成果。')
    const fixed=readPreview(preview),id=fixed.source.artifactId
    if(busy.has(id))throw new WorkError('teloa/conflict','发布请求正在核对，请等待完成。')
-   const request=readPending({input:{requestId:crypto.randomUUID(),source:fixed.source,contentHash:fixed.contentHash,target:readArtifactPublicationTarget(target)},ownerId:fixed.artifact.ownerId,title:fixed.artifact.content.title})
+   const request=readPending({input:{requestId:crypto.randomUUID(),source:fixed.source,contentHash:fixed.contentHash,target:readArtifactPublicationTarget(target),...(fixed.messageImages?.length?{messageImages:fixed.messageImages}:{})},ownerId:fixed.artifact.ownerId,title:fixed.artifact.content.title})
    busy.add(id)
    try{
     await exclusive(()=>{const rows=stored();if(rows.has(id))throw new WorkError('teloa/conflict','请先核对原发布请求，再开始新的发布。');if(rows.size>=100)throw recoveryStorageError();rows.set(id,request);write(rows)})

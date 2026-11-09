@@ -28,6 +28,8 @@ import {initializeTaskRunFlows} from '../src/work/task-run-flows.ts'
 import {GroupAttachmentService,initializeGroupAttachments,type GroupAttachmentBytePorts} from '../src/work/group-attachments.ts'
 import {ArtifactSnapshotStore,initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
 import {ArtifactService,initializeArtifacts} from '../src/work/artifacts.ts'
+import {ArtifactMessageStore} from '../src/work/artifact-messages.ts'
+import {ArtifactPublicationService} from '../src/work/artifact-publications.ts'
 import {groupTaskSourceDigest} from '../src/work/group-task-source-digest.ts'
 import {groupFileHandleLine,groupFileTextMaxBytes,groupModelNoVisionNotice,groupPartialAttachFailedNotice,readRunGroupArtifactImageBytes,readRunGroupContext,readStoredRunGroupContext,runGroupContextHash,type RunGroupContext,type RunGroupFile,type RunGroupFilePorts} from '../src/work/task-run-group-context.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
@@ -330,6 +332,23 @@ test('成果图片窄读口只按本人固定版本与快照事实读取，版�
  await assert.rejects(readRunGroupArtifactImageBytes(pool,f.owner,{...file,sha256:'0'.repeat(64)}),{code:'teloa/storage-corrupt'})
  await assert.rejects(readRunGroupArtifactImageBytes(pool,f.owner,{...file,name:'别的图.png'}),{code:'teloa/storage-corrupt'})
  await assert.rejects(readRunGroupArtifactImageBytes(pool,f.owner,{...file,mime:'image/jpeg'}),{code:'teloa/storage-corrupt'})
+})
+
+test('群任务展开发布成果的原消息图片，原件撤回不影响副本，副本撤回阻止再取图',async()=>{
+ const f=await fixture(),png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1N8AAAAASUVORK5CYII=','base64'),sessionId=randomUUID()
+ const source={kind:'session' as const,id:sessionId,scope:'SOC',version:'images-v1',title:'含原图的会话'},artifacts=new ArtifactService(pool,identity,async()=>({source,sessionIds:[sessionId]}))
+ const message=await new ArtifactMessageStore(pool).save(f.owner,{sessionId,messageId:randomUUID(),seq:1,role:'assistant',at:identity.now(),text:'证据图片',images:[{blockIndex:0,attachment:{attachmentId:'original-image',mediaType:'image/png',bytes:png.length,width:1,height:1,name:'证据.png'}}],interrupted:false,omittedBlocks:0})
+ const original=await artifacts.create(f.owner,{requestId:randomUUID(),source,content:{title:'证据',sections:[],snapshotIds:[],messageSnapshotIds:[message],note:'本人核对后发布'}})
+ let reads=0;const publications=new ArtifactPublicationService(pool,identity,async()=>{reads++;return png}),preview=await publications.preview(f.owner,{artifactId:original.artifactId,version:1})
+ const publication=await publications.publish(f.owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,messageImages:preview.messageImages,target:{kind:'team',scope:'SOC'}})
+ await artifacts.withdraw(f.owner,{requestId:randomUUID(),artifactId:original.artifactId,expectedVersion:1,source})
+ await wire(f,[{kind:'artifact',id:publication.artifactId,version:1}])
+ const files=(await context(f))!.files;assert.equal(files.length,1);const image=at(files,0)
+ assert.equal(image.mime,'image/png');assert.equal(image.id,publication.artifactId);assert.deepEqual(await readRunGroupArtifactImageBytes(pool,f.owner,image),png);assert.equal(reads,1)
+ const copy=(await artifacts.list(f.owner,{artifactId:publication.artifactId}))[0]!
+ await artifacts.withdraw(f.owner,{requestId:randomUUID(),artifactId:publication.artifactId,expectedVersion:1,source:copy.source})
+ await assert.rejects(context(f),{code:'teloa/source-unavailable'})
+ await assert.rejects(readRunGroupArtifactImageBytes(pool,f.owner,image),{code:'teloa/source-unavailable'})
 })
 
 test('成果里的 .svg 只给句柄行，既没有正文也不落在图片白名单里',async()=>{

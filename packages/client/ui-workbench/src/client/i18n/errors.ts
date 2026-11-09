@@ -84,6 +84,7 @@ export function localizeWorkError(locale: string, error: unknown): string {
   const contextGoal=contextGoalKey(error)
   if(contextGoal)return translateMessage(locale,contextGoal)
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='role-memory-slot-conflict')return roleMemoryConflictCopy(locale)
+  if(codeOf(error)==='teloa/invalid-input'&&detailsFieldOf(error,'reason')==='publication-images-too-large')return translateMessage(locale,'artifact.publication.imagesTooLarge')
   if(codeOf(error)==='teloa/invalid-input'){
     const reason=detailsFieldOf(error,'reason'),copy=personalProfileValidationCopy(locale)
     if(reason==='profile-name-empty')return copy.empty

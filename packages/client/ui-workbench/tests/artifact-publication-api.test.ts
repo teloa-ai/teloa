@@ -2,12 +2,27 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createArtifactPublicationApi,type ArtifactPublicationPreview} from '../src/client/artifact-publication-api.ts'
 import {createArtifactPublicationJournal} from '../src/client/artifact-save-journal.ts'
+import type {ArtifactFile} from '@teloa/contract'
 
 const id='11111111-1111-4111-8111-111111111111',copyId='22222222-2222-4222-8222-222222222222',projectId='33333333-3333-4333-8333-333333333333',at='2026-11-09T00:00:00.000Z'
 const preview:ArtifactPublicationPreview={source:{artifactId:id,version:2},contentHash:'a'.repeat(64),artifact:{artifactId:id,ownerId:'owner',number:2,source:{kind:'session',id:'original-session',scope:'SOC',version:'source-v1',title:'原会话'},content:{title:'固定报告',sections:[{id:'body',title:'结论',text:'不能变成下一版内容'}],snapshotIds:[],note:'待发布'},createdAt:at}}
 const target={kind:'project' as const,scope:'SOC',projectId}
 const journal=()=>{let data:string|null=null;return {read:()=>data,write:(value:string)=>{data=value},clear:()=>{data=null}}}
 const receipt=(input:unknown)=>({...input as object,artifactId:copyId,ownerId:'owner',publishedAt:at})
+
+test('图片预览读取固化文件；回包丢失只保存清单并恢复同一份字节摘要',async()=>{
+ const messageSnapshotId='b'.repeat(64),snapshotId='c'.repeat(64),image:ArtifactFile={schema:'teloa.file-snapshot/v1',sessionId:'original-session',id:'d'.repeat(64),path:'image.png',sha256:'e'.repeat(64),bytes:3,capturedAt:at,contentBase64:'YWJj'},messageImages=[{messageSnapshotId,blockIndex:0,snapshotId}]
+ const wire={...preview,artifact:{...preview.artifact,content:{...preview.artifact.content,messageSnapshotIds:[messageSnapshotId]}},messageImages},storage=journal(),calls:{method:string;input:unknown}[]=[]
+ let lost=true
+ const call=async(method:string,input:unknown)=>{calls.push({method,input:structuredClone(input)});if(method==='artifacts/publication/preview')return wire;if(method==='artifacts/snapshot')return image;assert.equal(method,'artifacts/publication/publish');if(lost){lost=false;throw Error('回包丢失')}return receipt(input)}
+ const api=createArtifactPublicationApi(call,storage),fixed=await api.preview(id,2)
+ assert.deepEqual(fixed.imageFiles,[{snapshotId,file:image}]);await assert.rejects(api.publish(fixed,target),/回包丢失/)
+ assert.ok(storage.read()?.includes(snapshotId));assert.equal(storage.read()?.includes('contentBase64'),false);assert.equal(storage.read()?.includes(image.contentBase64),false)
+ await createArtifactPublicationApi(call,storage).recover(id)
+ const requests=calls.filter(row=>row.method==='artifacts/publication/publish');assert.deepEqual(requests[0],requests[1]);assert.equal(calls.filter(row=>row.method==='artifacts/snapshot').length,1)
+ const broken=createArtifactPublicationApi(async method=>method==='artifacts/publication/preview'?wire:{...image,contentBase64:null},journal())
+ await assert.rejects(broken.preview(id,2));assert.equal(storage.read(),null)
+})
 
 test('预览只读固定版本，拒绝错成果、错版本和多余授权字段',async()=>{
  const api=createArtifactPublicationApi(async(method,input)=>{assert.equal(method,'artifacts/publication/preview');assert.deepEqual(input,{artifactId:id,version:2});return preview})

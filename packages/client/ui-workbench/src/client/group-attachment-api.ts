@@ -1,5 +1,6 @@
-import {sha256Digest} from '@teloa/contract'
-import type {Artifact} from './artifact-preview.js'
+import {sha256Digest,artifactContentSnapshotIds} from '@teloa/contract'
+import type {Artifact,ArtifactMessageFile} from './artifact-preview.js'
+import {artifactMessageKey} from './artifact-native.ts'
 import {savedArtifactMessage,isGroupAttachment,isGroupAttachmentBytes,isArtifactFile,isGroupResourceVersion,groupAttachmentUploadRoutePath,groupAttachmentImageMediaTypes,groupAttachmentFileMediaTypes,type GroupAttachment,type GroupAttachmentBytes,type GroupAttachmentKind,type ArtifactFile,type MessageReference} from '@teloa/contract'
 import {fileBytes,fileImageType} from './artifact-files.ts'
 import {read as savedArtifactVersion} from './artifact-api.ts'
@@ -124,7 +125,7 @@ export function createGroupAttachmentApi(call:Call,newId:()=>string=()=>crypto.r
    *
    * artifact 引用的 id 是成果 artifactId（uuid）+ version 是该成果的版本号，**不是**文件快照 snapshotId
    * （sha256）；不存在「按 artifactId+version 直接读文件」的单一端点，只能走既有两步：先 artifacts/versions
-   * 按 artifactId 取全部版本清单、挑出 number===version 的那一版，再用该版 content.snapshotIds 里的
+   * 按 artifactId 取全部版本清单、挑出 number===version 的那一版，再用该版全部固定文件（含消息图片）的
    * 快照身份去 artifacts/snapshot 读实际文件（与 artifact-api.ts 的 hydrate() 同一条既有读法）。单文件时
    * 这里的结果与 openArtifactFile(reference,snapshotIds[0]) 等价，只是省了调用方自己拆 describeArtifact
    * 两步；零个（纯文字成果）或多个文件都无法在此消歧，暂不支持，改用 describeArtifact+openArtifactFile。
@@ -145,7 +146,7 @@ export function createGroupAttachmentApi(call:Call,newId:()=>string=()=>crypto.r
    }
    if(reference.kind==='artifact'){
     const version=await artifactVersion({kind:'artifact',id:reference.id,version:reference.version})
-    const snapshotIds=version.content.snapshotIds
+    const snapshotIds=artifactContentSnapshotIds(version.content)
     if(snapshotIds.length!==1)throw Error('成果引用未关联恰好一个可打开的文件。')
     const file=await readArtifactSnapshot(snapshotIds[0]!)
     return openedArtifactFile(file)
@@ -160,33 +161,39 @@ export function createGroupAttachmentApi(call:Call,newId:()=>string=()=>crypto.r
   async readArtifactVersion(reference:ArtifactReference,signal:AbortSignal):Promise<Artifact>{
    signal.throwIfAborted()
    const row=await artifactVersion(reference);signal.throwIfAborted()
-   if(row.ownerId!==ownerId||(row.source.kind!=='session'&&row.source.kind!=='task'))throw Error('成果固定版本身份不正确。')
+   if(row.ownerId!==ownerId||(row.source.kind!=='session'&&row.source.kind!=='task'&&row.source.kind!=='publication'))throw Error('成果固定版本身份不正确。')
    const files:ArtifactFile[]=[]
    for(const id of row.content.snapshotIds){
     const file=await readArtifactSnapshot(id);signal.throwIfAborted()
     if(row.source.kind==='session'&&file.sessionId!==row.source.id)throw Error('成果文件与来源不一致。')
     files.push(file)
    }
-   const messages=[]
+   const messages=[],messageFiles:ArtifactMessageFile[]=[]
    for(const snapshotId of row.content.messageSnapshotIds??[]){
     signal.throwIfAborted()
     const message=savedArtifactMessage(await call('artifacts/message/snapshot',{snapshotId}));signal.throwIfAborted()
     if(row.source.kind==='session'&&message.sessionId!==row.source.id)throw Error('消息快照与成果来源不一致。')
     messages.push(message)
+    for(const image of row.content.messageImages?.filter(image=>image.messageSnapshotId===snapshotId)??[]){
+     if(!message.images.some(value=>value.blockIndex===image.blockIndex))throw Error('成果图片与所选消息不一致。')
+     const file=await readArtifactSnapshot(image.snapshotId);signal.throwIfAborted()
+     messageFiles.push({messageKey:artifactMessageKey(message),blockIndex:image.blockIndex,file})
+    }
    }
-   return {id:row.artifactId,source:{kind:row.source.kind,id:row.source.id},storage:'persistent',primary:false,links:[],feedback:[],versions:[{
-    number:row.number,title:row.content.title,sections:row.content.sections,source:{ref:{kind:row.source.kind,id:row.source.id},title:row.source.title,scope:row.source.scope,version:row.source.version,author:'本人',evidence:[],private:row.source.kind==='session'},note:row.content.note,author:'本人',at:row.createdAt,files,messages,
+   const ref=row.source.kind==='publication'?{kind:'publication' as const,id:row.source.id,scope:row.source.scope}:{kind:row.source.kind,id:row.source.id}
+   return {id:row.artifactId,source:ref,storage:'persistent',primary:false,links:[],feedback:[],versions:[{
+    number:row.number,title:row.content.title,sections:row.content.sections,source:{ref,title:row.source.title,scope:row.source.scope,version:row.source.version,author:'本人',evidence:[],private:row.source.kind==='session'},note:row.content.note,author:'本人',at:row.createdAt,files,messages,...(messageFiles.length?{messageFiles}:{}),
    }]}
   },
   /** 成果卡元数据只取引用版本的标题和文件清单。 */
   async describeArtifact(reference:ArtifactReference):Promise<ArtifactSummary>{
    const version=await artifactVersion(reference)
-   return {title:version.content.title,version:version.number,files:version.content.snapshotIds.map(snapshotId=>({snapshotId}))}
+   return {title:version.content.title,version:version.number,files:artifactContentSnapshotIds(version.content).map(snapshotId=>({snapshotId}))}
   },
   /** 成果卡展开后逐个文件懒取字节；snapshotId 必须属于该版本的 snapshotIds，否则拒绝（不信任调用方缓存）。 */
   async openArtifactFile(reference:ArtifactReference,snapshotId:string):Promise<OpenedAttachment>{
    const version=await artifactVersion(reference)
-   if(!version.content.snapshotIds.includes(snapshotId))throw Error('成果文件快照不属于该版本。')
+   if(!artifactContentSnapshotIds(version.content).includes(snapshotId))throw Error('成果文件快照不属于该版本。')
    const file=await readArtifactSnapshot(snapshotId)
    return openedArtifactFile(file)
   },
