@@ -17,6 +17,7 @@ import {ArtifactMessageStore} from '../src/work/artifact-messages.ts'
 import {taskArtifactSource} from '../src/work/artifact-task-source.ts'
 import {initializeMarkdownKnowledge} from '../src/capabilities/markdown-knowledge.ts'
 import {initializeRoleMemory,RoleMemoryService} from '../src/work/role-memory.ts'
+import {readRoleMemorySources} from '../src/work/role-memory-sources.ts'
 import {CollaborationService,initializeCollaboration} from '../src/work/collaboration.ts'
 import {initializeGroupAgentGrants} from '../src/work/group-agent-grants.ts'
 import {groupMessageBodySnapshot} from '../src/work/group-message-body.ts'
@@ -37,7 +38,8 @@ import {testRoleResponsibility} from './role-test-fixture.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const now='2026-09-13T01:00:00.000Z'
-const identity={id:randomUUID,now:()=>now}
+let clock=now
+const identity={id:randomUUID,now:()=>clock}
 const day='2026-09-13'
 const occurrenceId='2026-09-13T09:00[Asia/Singapore]'
 const trigger={kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}
@@ -63,6 +65,7 @@ before(async()=>{
 after(async()=>{await pool?.end();await container?.stop()})
 
 async function world(options:{source?:'system-digest'|'manual';historicalRole?:boolean}={}){
+ clock=now
  const owner=randomUUID(),roles=new RoleService(pool,identity)
  const created=await roles.create(owner,{requestId:randomUUID(),fields:{name:'调查岗',kind:'employee',scopes:['SOC'],duty:'核对来源',dataScope:'已授权资料',executionScope:'代拟',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'standard'}}})
  // 与正式安装一致：本人业务范围先登记，不能把旧内置命名当作读取授权。
@@ -86,6 +89,8 @@ async function world(options:{source?:'system-digest'|'manual';historicalRole?:b
   values($1,$2,$3,1,1,$4,$5,$5,$6,$7,$8)`,[claimId,owner,planId,occurrenceId,now,taskRequestId,JSON.stringify({fields:definition,source,roleVersion}),digest(claimId)])
  await pool.query('insert into teloa_plan_task_links(claim_id,owner_id,task_request_id,task_id) values($1,$2,$3,$4)',[claimId,owner,taskRequestId,digestTask.id])
  const workRunId=options.historicalRole?await endedRun(owner,task.id,created.id,workRoleVersion,'completed'):await run(owner,task.id,created.id,workRoleVersion),runId=await run(owner,digestTask.id,created.id,roleVersion)
+ // 当日工作发生在 02:00；小结及其经验必须晚于实际证据，不能读取未来才产生的来源。
+ clock='2026-09-13T03:00:00.000Z'
  const memory=new RoleMemoryService(pool,identity)
  return {owner,roleId:created.id,roleVersion,workRoleVersion,task,digestTask,planId,runId,workRunId,historicalApproval,memory,service:new RoleDailyLogService(pool,identity,memory),human:{ownerId:owner,kind:'human' as const}}
 }
@@ -112,10 +117,10 @@ async function artifact(owner:string,source:Record<string,unknown>,title:string,
  return artifactId
 }
 
-async function groupMessage(owner:string,roleId:string,taskId:string,runId:string,createdAt=inDay,text='已按处置手册隔离。'){
+async function groupMessage(owner:string,roleId:string,taskId:string,runId:string,createdAt=inDay,text='已按处置手册隔离。',references:Array<{kind:'artifact';id:string;version:number}>=[]){
  const groups=new CollaborationService(pool,{id:randomUUID,now:()=>createdAt})
  const group=await groups.create(owner,{requestId:randomUUID(),expectedVersion:0,fields:{name:'处置组',scope:'SOC',announcement:'',rules:{historyVisibleToNewMembers:true,draftsVisibleInGroup:true,mentionAllAllowed:true},memberRoleIds:[roleId]}})
- const root=await groups.send(owner,{requestId:randomUUID(),groupId:group.id,expectedVersion:group.version,text:'今天的异常怎么处置？'})
+ const root=await groups.send(owner,{requestId:randomUUID(),groupId:group.id,expectedVersion:group.version,text:'今天的异常怎么处置？',references})
  const id=randomUUID(),body=groupMessageBodySnapshot(text)
  await pool.query(`insert into teloa_group_messages(id,owner_id,group_id,request_id,request_spec,root_id,author_id,text,reference_snapshot,created_at,task_id,run_id,full_text,full_text_meta)
   values($1,$2,$3,$4,'{}'::jsonb,$5,$6,$7,'[]'::jsonb,$8,$9,$10,$11,$12)`,[id,owner,group.id,randomUUID(),root.id,roleId,body.preview,createdAt,taskId,runId,body.body,body.summary])
@@ -142,6 +147,29 @@ const submission=(scopeIds=['SOC'],candidates=1,pruneHints:Array<{memoryId:strin
  title:'今天的小结',markdown:'核对了处置记录，形成了两条结论。',
  candidates:Array.from({length:candidates},(_,index)=>({title:'交付前核对来源 '+index,markdown:'交付前必须核对来源版本 '+index+'。',scopeIds})),
  pruneHints
+})
+
+for(const kind of ['group-message','approval'] as const)test(kind+'单独作为日志依据时继承话题或审批工作来源，撤回后经验停止使用',async()=>{
+ const f=await world(),source={kind:'session' as const,id:'log-origin-'+randomUUID(),scope:'SOC',version:'1',title:'受来源约束的依据'}
+ const artifactId=await artifact(f.owner,source,source.title)
+ let evidenceId:string
+ if(kind==='group-message')evidenceId=(await groupMessage(f.owner,f.roleId,f.task.id,f.workRunId,inDay,'按原话题资料核对。',[{kind:'artifact',id:artifactId,version:1}])).id
+ else{
+  const decided=await approval(f.owner),runId=await run(f.owner,decided.task.id,f.roleId,f.roleVersion)
+  // 固定审批任务的已读取资料；日志本身只引用审批，不直接引用这个成果或运行。
+  await pool.query('insert into teloa_artifact_input_sources(owner_id,session_id,artifact_id,created_at) values($1,$2,$3,$4)',[f.owner,'session-'+runId,artifactId,'2026-09-13T02:30:00.000Z'])
+  evidenceId=decided.approval.id
+ }
+ const logId=randomUUID()
+ // 已保存日志夹具让两种证据各自成为唯一入口，避免同时列出的 Run 掩盖继承缺口。
+ await pool.query(`insert into teloa_role_daily_logs(id,owner_id,role_id,role_version,kind,day,state,run_id,title,markdown,scope_ids,evidence,prune_hints,request_id,request_spec,created_at,discarded_at)
+  values($1,$2,$3,$4,'habit-digest',$5::date,'kept',null,'固定日志依据','日志正文','["SOC"]',$6,'[]',$7,'{}',$8,null)`,[logId,f.owner,f.roleId,f.roleVersion,day,JSON.stringify([{kind,id:evidenceId,version:1,title:'唯一证据'}]),randomUUID(),clock])
+ const memory=await f.memory.remember(f.human,{requestId:randomUUID(),roleId:f.roleId,expectedRoleVersion:f.roleVersion,title:'日志派生结论',markdown:'继续保留原资料依据。',source:{kind:'habit-digest',id:logId,version:1},visibility:{kind:'role',scopeIds:['SOC']}})
+ assert.deepEqual((await readRoleMemorySources(pool,f.owner,memory.id)).parents,[{artifactId,version:1}])
+ assert.equal(memory.sourceAvailable,true)
+ await new ArtifactService(pool,identity,async()=>{throw Error('撤回不重建来源')}).withdraw(f.owner,{requestId:randomUUID(),artifactId,expectedVersion:1,source})
+ assert.equal((await f.memory.list(f.human,{roleId:f.roleId}))[0]!.sourceAvailable,false)
+ assert.equal((await f.memory.readVersion(f.human,{roleId:f.roleId,memoryId:memory.id,version:1})).content.markdown,memory.content.markdown)
 })
 
 test('AD05 选中审批的本人绑定损坏：读取和首次提交拒绝，日志记忆零写入',async()=>{
@@ -683,7 +711,7 @@ test('保留 60 个自然日：日期缺口不延长历史，其派生记忆不�
  const oldest=randomUUID()
  for(let index=0;index<60;index++)await pool.query(`insert into teloa_role_daily_logs(id,owner_id,role_id,role_version,kind,day,state,run_id,title,markdown,scope_ids,evidence,prune_hints,request_id,request_spec,created_at,discarded_at)
   values($1,$2,$3,$4,'daily-digest',$5::date,'kept',$6,'历史小结','历史正文。',$7,'[]'::jsonb,'[]'::jsonb,$8,'{}'::jsonb,$9,null)`,
-  [index===0?oldest:randomUUID(),f.owner,f.roleId,f.roleVersion,'2026-0'+(index<31?'7-'+String(index+1).padStart(2,'0'):'8-'+String(index-30).padStart(2,'0')),f.runId,JSON.stringify(['SOC']),randomUUID(),now])
+  [index===0?oldest:randomUUID(),f.owner,f.roleId,f.roleVersion,'2026-0'+(index<31?'7-'+String(index+1).padStart(2,'0'):'8-'+String(index-30).padStart(2,'0')),f.runId,JSON.stringify(['SOC']),randomUUID(),clock])
  const legacy=await f.memory.create({ownerId:f.owner,kind:'agent',roleId:f.roleId},{requestId:randomUUID(),roleId:f.roleId,expectedRoleVersion:f.roleVersion,title:'历史结论',markdown:'历史结论正文。',source:{kind:'daily-digest',id:oldest,version:1},visibility:{kind:'role',scopeIds:['SOC']}})
  assert.equal(legacy.sourceAvailable,true)
  await f.service.submitDigest(f.owner,who,randomUUID(),submission(['SOC'],0))
@@ -739,7 +767,7 @@ for(const kind of ['daily-digest','habit-digest'] as const)test(`AD11 闲置 ${k
   const id=randomUUID()
   await pool.query(`insert into teloa_role_daily_logs(id,owner_id,role_id,role_version,kind,day,state,run_id,title,markdown,scope_ids,evidence,prune_hints,request_id,request_spec,created_at,discarded_at)
    values($1,$2,$3,$4,$5,$6::date,'kept',$7,'闲置历史','原日志正文。',$8,'[]'::jsonb,'[]'::jsonb,$9,'{}'::jsonb,$10,null)`,
-   [id,owner,roleId,roleVersion,kind,date,kind==='daily-digest'?f.runId:null,JSON.stringify(kind==='daily-digest'?['SOC']:[]),randomUUID(),now])
+   [id,owner,roleId,roleVersion,kind,date,kind==='daily-digest'?f.runId:null,JSON.stringify(kind==='daily-digest'?['SOC']:[]),randomUUID(),clock])
   return id
  }
  const expired=await insert(f.owner,f.roleId,f.roleVersion,'2026-07-15'),boundary=await insert(f.owner,f.roleId,f.roleVersion,'2026-07-16'),receiptId=await insert(f.owner,f.roleId,f.roleVersion,'2026-01-01'),isolated=await insert(other.owner,other.roleId,other.roleVersion,'2026-01-01')
@@ -1078,7 +1106,7 @@ test('P2-TASK-BOUNDARY 日结保留同Task后来独立Run回帖，旧来源及�
  const boundRun=await endedRun(f.owner,f.task.id,f.roleId,f.roleVersion,'completed','2026-09-13T02:04:30.000Z',later.version)
  const freshMessage=await groupMessage(f.owner,f.roleId,f.task.id,freshRun,'2026-09-13T02:05:00.000Z','后来独立新来源正文')
  const boundMessage=await groupMessage(f.owner,f.roleId,f.task.id,boundRun,'2026-09-13T02:05:30.000Z','实际读过旧成果的正文')
- await pool.query('insert into teloa_artifact_input_sources(owner_id,session_id,artifact_id,created_at) values($1,$2,$3,$4)',[f.owner,'session-'+boundRun,id,inDay])
+ await pool.query('insert into teloa_artifact_input_sources(owner_id,session_id,artifact_id,created_at) values($1,$2,$3,$4)',[f.owner,'session-'+boundRun,id,'2026-09-13T02:05:45.000Z'])
  const service=new ArtifactService(pool,identity,async()=>{throw Error('撤回不重建来源')})
  await service.withdraw(f.owner,{requestId:randomUUID(),artifactId:id,expectedVersion:1,source})
  const evidence=await f.service.dayEvidence(f.owner,who)

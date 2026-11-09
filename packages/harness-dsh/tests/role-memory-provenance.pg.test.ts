@@ -22,7 +22,7 @@ import {installArtifactInputGuard} from '../src/artifact-input-guard.ts'
 import {registerRoleMemoryTools,roleMemoryProposalToolName} from '../src/role-memory.ts'
 import {registerTaskToolGuard} from '../src/task-tool-guard.ts'
 
-test('真实PG与ToolRuntime：任务开始/结束递增状态版本，本轮经验仍固定到获准Run并经历确认与撤回',{timeout:60000},async t=>{
+for(const sourceKind of ['run','daily-digest','habit-digest'] as const)test('真实PG与ToolRuntime：'+sourceKind+'经验经实际Run准备与模型守卫确认固定来源和撤回',{timeout:60000},async t=>{
  const f=await setupRoleWork(),ctx=new Context();t.after(async()=>{await ctx.fiber.dispose();await f.close()})
  await initializeTeloaDatabase(f.pool)
  const {owner,role,taskId}=await roleFixture(f.pool,'employee'),sessionId=SessionId('memory-source-'+randomUUID())
@@ -57,15 +57,24 @@ test('真实PG与ToolRuntime：任务开始/结束递增状态版本，本轮经
  const human={ownerId:owner,kind:'human' as const};assert.deepEqual(await memory.list(human,{roleId:role.id}),[])
  const result=await call('current-run-source')
  assert.equal(result.isError,false,JSON.stringify(result.content))
- const candidate=(await memory.list(human,{roleId:role.id}))[0]!
+ let candidate=(await memory.list(human,{roleId:role.id}))[0]!
  assert.equal(candidate.state,'candidate');assert.deepEqual(candidate.source,{kind:'run',id:run.id,version:1})
  assert.deepEqual(await memory.confirmedForRun(f.pool,owner,'general',role),[],'候选不注入下一任务')
  const replay=await call('current-run-source');assert.equal(replay.isError,false,JSON.stringify(replay.content));assert.equal((await memory.list(human,{roleId:role.id})).length,1,'同一真实工具调用回执幂等')
  await runs.record(owner,{runId:run.id,sessionId,nativeRequestId:run.nativeRequestId,evidence:{state:'ended',turn:0,messageSeq:1,endSeq:2,reason:'completed'}})
  assert.equal((await f.pool.query('select version from teloa_tasks where id=$1',[taskId])).rows[0].version,3)
  assert.equal((await call('after-run-ended')).isError,true,'结束运行不得再写候选')
- const confirmed=await memory.confirm(human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:candidate.stateVersion})
+ let confirmed=await memory.confirm(human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:candidate.stateVersion})
  const cold=new RoleMemoryService(f.pool,identity)
+ if(sourceKind!=='run'){
+  const logId=randomUUID(),at=identity.now()
+  // 日志写入是存储夹具；此处验证真实下一Run及SDK发送仅靠日志记忆仍受来源约束。
+  await f.pool.query(`insert into teloa_role_daily_logs(id,owner_id,role_id,role_version,kind,day,state,run_id,title,markdown,scope_ids,evidence,prune_hints,request_id,request_spec,created_at,discarded_at)
+   values($1,$2,$3,$4,$5,$6::date,'kept',$7,'固定日志','已保存日志正文','["general"]',$8,'[]',$9,'{}',$10,null)`,[logId,owner,role.id,role.version,sourceKind,at.slice(0,10),sourceKind==='daily-digest'?run.id:null,JSON.stringify([{kind:'run',id:run.id,version:1,title:'原运行'}]),randomUUID(),at])
+  const derived=await cold.remember(human,{requestId:randomUUID(),roleId:role.id,expectedRoleVersion:role.version,title:'日志派生经验',markdown:args.markdown,source:{kind:sourceKind,id:logId,version:1},visibility:{kind:'role',scopeIds:['general']}})
+  await cold.withdraw(human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:confirmed.stateVersion})
+  candidate=derived;confirmed=derived
+ }
  assert.equal((await cold.list(human,{roleId:role.id}))[0]!.sourceAvailable,true)
  assert.deepEqual((await cold.confirmedForRun(f.pool,owner,'general',role)).map(x=>x.id),[candidate.id])
  assert.deepEqual(await cold.confirmedForRun(f.pool,owner,'research',role),[],'同一员工获准的另一业务范围不能读取本条经验')
@@ -95,5 +104,5 @@ test('真实PG与ToolRuntime：任务开始/结束递增状态版本，本轮经
  assert.equal((await cold.readVersion(human,{roleId:role.id,memoryId:candidate.id,version:1})).content.markdown,args.markdown)
  await cold.withdraw(human,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:confirmed.stateVersion})
  assert.deepEqual(await new RoleMemoryService(f.pool,identity).confirmedForRun(f.pool,owner,'general',role),[])
- assert.equal((await f.pool.query('select count(*) from teloa_role_memories where owner_id=$1',[owner])).rows[0].count,'1')
+ assert.equal((await f.pool.query('select count(*) from teloa_role_memories where owner_id=$1',[owner])).rows[0].count,sourceKind==='run'?'1':'2')
 })

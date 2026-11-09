@@ -26,7 +26,7 @@ export function artifactInputSources(value:unknown):{references:ArtifactInputRef
   visited.add(input)
   if(Array.isArray(input)){for(const item of input)visit(item,depth+1,decode);return}
   const row=input as Record<string,unknown>
-  if(uuid(row.id)&&Number.isSafeInteger(row.version)&&Number(row.version)>0&&typeof row.contentHash==='string'&&/^[a-f0-9]{64}$/.test(row.contentHash)&&row.source&&typeof row.source==='object'&&['task','run'].includes(String(Reflect.get(row.source,'kind')))){
+  if(uuid(row.id)&&Number.isSafeInteger(row.version)&&Number(row.version)>0&&typeof row.contentHash==='string'&&/^[a-f0-9]{64}$/.test(row.contentHash)&&row.source&&typeof row.source==='object'&&['task','run','daily-digest','habit-digest'].includes(String(Reflect.get(row.source,'kind')))){
    const reference={memoryId:row.id.toLowerCase(),version:Number(row.version),contentHash:row.contentHash};memories.set(reference.memoryId+':'+reference.version,reference)
   }
   if(row.kind==='artifact')add(row.id,row.version)

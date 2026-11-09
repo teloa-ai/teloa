@@ -58,8 +58,9 @@ async function world(){
  const employee=await roles.create(owner,{requestId:randomUUID(),fields:{name:'调查岗',kind:'employee',scopes:['SOC'],duty:'核对来源',dataScope:'已授权资料',executionScope:'代拟',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'standard'}}})
  const employeeVersion=Number((await pool.query('select version from teloa_roles where id=$1',[employee.id])).rows[0].version)
  const twin=await roles.create(owner,{requestId:randomUUID(),fields:{name:'我的分身',kind:'twin',scopes:['general'],duty:'代拟',dataScope:'个人工作资料',executionScope:'仅代拟，不执行',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
- const memory=new RoleMemoryService(pool,identity)
- const logs=new RoleDailyLogService(pool,identity,memory)
+ const observedIdentity={id:randomUUID,now:()=>nowIso}
+ const memory=new RoleMemoryService(pool,observedIdentity)
+ const logs=new RoleDailyLogService(pool,observedIdentity,memory)
  const habits=new AutoDreamHabitService(pool,identity,logs,readAutoDreamSetting)
  return {owner,employee,employeeVersion,twin,memory,logs,habits,human:{ownerId:owner,kind:'human' as const}}
 }

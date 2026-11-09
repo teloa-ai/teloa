@@ -4,6 +4,7 @@ import {captureWorkSourceProvenance,readDerivedSourceProvenance,type ArtifactPro
 import {assertArtifactAvailable} from './artifact-availability.ts'
 import {RoleMemoryService} from './role-memory.ts'
 import {readArtifactRunSources} from './artifact-run-sources.ts'
+import {saveRoleMemoryLogSources,readRoleMemoryLogSources} from './role-memory-log-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type RoleMemoryInputReference={memoryId:string;version:number;contentHash:string}
@@ -29,11 +30,18 @@ export async function initializeRoleMemorySources(pool:Pool){
    provenance jsonb not null,created_at timestamptz not null,primary key(owner_id,session_id,memory_id,memory_version),
    foreign key(owner_id,memory_id,memory_version) references teloa_role_memory_versions(owner_id,memory_id,number)
   );
+  create table if not exists teloa_role_memory_log_sources(
+   owner_id text not null,memory_id uuid not null,provenance jsonb,
+   run_ids uuid[] not null,message_ids uuid[] not null,approval_ids uuid[] not null,
+   primary key(owner_id,memory_id),foreign key(owner_id,memory_id) references teloa_role_memories(owner_id,id)
+  );
   create or replace function teloa_reject_memory_source_mutation() returns trigger language plpgsql as $$ begin raise exception 'memory sources are immutable'; end $$;
   drop trigger if exists teloa_role_memory_sources_immutable on teloa_role_memory_source_snapshots;
   create trigger teloa_role_memory_sources_immutable before update or delete on teloa_role_memory_source_snapshots for each row execute function teloa_reject_memory_source_mutation();
   drop trigger if exists teloa_role_memory_inputs_immutable on teloa_role_memory_input_sources;
   create trigger teloa_role_memory_inputs_immutable before update or delete on teloa_role_memory_input_sources for each row execute function teloa_reject_memory_source_mutation();
+  drop trigger if exists teloa_role_memory_log_sources_immutable on teloa_role_memory_log_sources;
+  create trigger teloa_role_memory_log_sources_immutable before update or delete on teloa_role_memory_log_sources for each row execute function teloa_reject_memory_source_mutation();
   create or replace function teloa_preserve_memory_source_record() returns trigger language plpgsql as $$ begin
    if old.source_recorded and not new.source_recorded then raise exception 'memory sources cannot be erased'; end if;return new;
   end $$;
@@ -45,11 +53,15 @@ export async function initializeRoleMemorySources(pool:Pool){
  try{
   await db.query('begin');await db.query("select pg_advisory_xact_lock(hashtextextended('teloa/role-memory-sources/v1',0))")
   await db.query('declare teloa_memory_sources no scroll cursor for select * from teloa_role_memories where not source_recorded order by candidate_at,id')
-  for(;;){const rows=(await db.query('fetch forward 100 from teloa_memory_sources')).rows;if(!rows.length)break;for(const row of rows)await saveRoleMemorySources(db,row.owner_id,row.id,roleMemorySource(row.source_snapshot?.source),row.source_snapshot?.scopeIds,row.candidate_at)}
-  await db.query('close teloa_memory_sources');await db.query('commit')
+  for(;;){const rows=(await db.query('fetch forward 100 from teloa_memory_sources')).rows;if(!rows.length)break;for(const row of rows)await saveRoleMemorySources(db,row.owner_id,row.id,roleMemorySource(row.source_snapshot?.source),row.source_snapshot?.scopeIds,row.candidate_at,true)}
+  await db.query('close teloa_memory_sources')
+  // 为先前仅登记 Task/Run 来源的版本补充日志依据，不修改已冻结的基础快照。
+  await db.query("declare teloa_memory_log_sources no scroll cursor for select m.* from teloa_role_memories m where m.source_snapshot->'source'->>'kind' in ('daily-digest','habit-digest') and not exists(select 1 from teloa_role_memory_log_sources s where s.owner_id=m.owner_id and s.memory_id=m.id) order by m.candidate_at,m.id")
+  for(;;){const rows=(await db.query('fetch forward 100 from teloa_memory_log_sources')).rows;if(!rows.length)break;for(const row of rows)await saveRoleMemoryLogSources(db,row.owner_id,row.id,roleMemorySource(row.source_snapshot?.source),row.candidate_at,true)}
+  await db.query('close teloa_memory_log_sources');await db.query('commit')
  }catch(error){await db.query('rollback');throw error}finally{db.release()}
 }
-export async function saveRoleMemorySources(db:Db,owner:string,memoryId:string,source:RoleMemorySource,scopes:string[],at:Date){
+export async function saveRoleMemorySources(db:Db,owner:string,memoryId:string,source:RoleMemorySource,scopes:string[],at:Date,legacy=false){
  if(!(at instanceof Date)||!Number.isFinite(at.getTime())||!Array.isArray(scopes))throw corrupt()
  let provenance=empty()
  if(source.kind==='artifact')provenance.parents.push({artifactId:source.id,version:source.version})
@@ -68,12 +80,14 @@ export async function saveRoleMemorySources(db:Db,owner:string,memoryId:string,s
  }
  provenance=readDerivedSourceProvenance({...provenance,parents:[...new Map(provenance.parents.map(ref=>[ref.artifactId+':'+ref.version,ref])).values()]})
  await db.query('insert into teloa_role_memory_source_snapshots values($1,$2,$3)',[owner,memoryId,JSON.stringify(provenance)])
+ await saveRoleMemoryLogSources(db,owner,memoryId,source,at,legacy)
  await db.query('update teloa_role_memories set source_recorded=true where owner_id=$1 and id=$2',[owner,memoryId])
 }
 export async function readRoleMemorySources(db:Db,owner:string,memoryId:string):Promise<ArtifactProvenance>{
- const row=(await db.query('select m.source_recorded,s.provenance from teloa_role_memories m left join teloa_role_memory_source_snapshots s on s.owner_id=m.owner_id and s.memory_id=m.id where m.owner_id=$1 and m.id=$2',[owner,memoryId])).rows[0]
+ const row=(await db.query('select m.source_recorded,m.source_snapshot,s.provenance from teloa_role_memories m left join teloa_role_memory_source_snapshots s on s.owner_id=m.owner_id and s.memory_id=m.id where m.owner_id=$1 and m.id=$2',[owner,memoryId])).rows[0]
  if(!row?.source_recorded||row.provenance==null)throw corrupt()
- return readDerivedSourceProvenance(row.provenance)
+ const base=readDerivedSourceProvenance(row.provenance),source=roleMemorySource(row.source_snapshot?.source)
+ return source.kind==='daily-digest'||source.kind==='habit-digest'?readRoleMemoryLogSources(db,owner,memoryId,base):base
 }
 export async function resolveRoleMemorySources(db:Db,owner:string,source:ArtifactProvenance){
  const projects=[...source.projects],publications:ArtifactPublishedSource[]=[],cache:NonNullable<Parameters<typeof assertArtifactAvailable>[4]>={heads:new Map(),provenance:new Map()}

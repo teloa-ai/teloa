@@ -20,6 +20,7 @@ import {registerProjectArtifactAccess} from '../src/work/project-artifact-access
 import {initializeRoleMemory,RoleMemoryService} from '../src/work/role-memory.ts'
 import {initializeRoleMemorySources,readRoleMemorySources} from '../src/work/role-memory-sources.ts'
 import {RoleExperienceService} from '../src/work/role-experience.ts'
+import {initializeRoleDailyLogs,RoleDailyLogService} from '../src/work/role-daily-logs.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 
@@ -27,7 +28,7 @@ let pool:Pool,container:StartedPostgreSqlContainer
 before(async()=>{
  container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:6,statement_timeout:5000})
  await initializeBusinessSpaces(pool);await initializeRoles(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool)
- await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool);await initializeRoleMemory(pool)
+ await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool);await initializeRoleMemory(pool);await initializeRoleDailyLogs(pool)
 })
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 async function fixture(t:{after:(callback:()=>unknown)=>void},kind:'task'|'run'='run',publish=false,inputMode:'artifact'|'project'='artifact'){
@@ -154,4 +155,74 @@ test('Run经验外发期间持有真实来源锁，撤回等在途调用结束�
   assert.equal(waiting,1,'观察真实PostgreSQL等待，不能仅凭固定延迟推断撤回受阻');assert.equal(finished,false)
  }finally{release();await reading;await withdrawing}
  assert.equal((await service.read(input)).text,'');assert.equal(calls,1)
+})
+
+async function savedLog(f:Awaited<ReturnType<typeof fixture>>,kind:'daily-digest'|'habit-digest'){
+ const id=randomUUID(),at=f.identity.now(),evidence=[{kind:'run',id:f.runId,version:1,title:'已保存的运行依据'},{kind:'artifact',id:f.sourceArtifact,version:1,title:'固定成果依据'}]
+ // 固定日志存储夹具；真实日结提交和习惯观察流程另由各自服务回归验证。
+ await pool.query(`insert into teloa_role_daily_logs(id,owner_id,role_id,role_version,kind,day,state,run_id,title,markdown,scope_ids,evidence,prune_hints,request_id,request_spec,created_at,discarded_at)
+  values($1,$2,$3,$4,$5,$6::date,'kept',$7,'日志依据','已固定的日志正文',$8,$9,'[]',$10,'{}',$11,null)`,[id,f.owner,f.role.id,f.role.version,kind,at.slice(0,10),kind==='daily-digest'?f.runId:null,JSON.stringify(['general']),JSON.stringify(evidence),randomUUID(),at])
+ const remember=()=>f.memories.remember(f.human,{requestId:randomUUID(),roleId:f.role.id,expectedRoleVersion:f.role.version,title:'日志派生经验',markdown:'从当时固定依据形成的经验。',source:{kind,id,version:1},visibility:{kind:'role',scopeIds:['general']}})
+ return {id,at,remember}
+}
+for(const kind of ['daily-digest','habit-digest'] as const)test(kind+'经验冻结日志形成时来源，普通编辑和历史重放不能绕过项目或撤回',async t=>{
+ const f=await fixture(t),log=await savedLog(f,kind)
+ const later=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:{kind:'session',id:'after-log-'+randomUUID(),scope:'general',title:'日志后才读取',version:'later'},content:{title:'后来的资料',sections:[{id:'body',title:'正文',text:'不属于旧日志'}],snapshotIds:[],note:'后来输入'}})
+ const input=await f.availability.admitInput(f.owner,{sessionId:f.producer,references:[{artifactId:later.artifactId,version:1}]});await input.release()
+ const memory=await log.remember(),inside=await f.session(f.target.id),outside=await f.session(null)
+ assert.deepEqual((await readRoleMemorySources(pool,f.owner,memory.id)).parents,[{artifactId:f.sourceArtifact,version:1}])
+ await f.withdraw(later.artifactId)
+ assert.equal((await f.memories.list(f.human,{roleId:f.role.id})).find(row=>row.id===memory.id)?.sourceAvailable,true)
+ await assert.rejects(f.consume(outside,memory),{code:'teloa/forbidden'});await f.consume(inside,memory)
+ const edited=await f.memories.edit(f.human,{requestId:randomUUID(),roleId:f.role.id,memoryId:memory.id,expectedContentVersion:1,expectedContentHash:memory.content.contentHash,expectedStateVersion:memory.stateVersion,title:'修订日志经验',markdown:'补充说明但保留原日志依据。'})
+ const fresh=await f.session(f.target.id);await f.consume(fresh,edited)
+ await f.withdraw(f.sourceArtifact)
+ assert.equal((await f.memories.list(f.human,{roleId:f.role.id})).find(row=>row.id===memory.id)?.sourceAvailable,false)
+ await assert.rejects(f.availability.admitInput(f.owner,{sessionId:fresh,references:[]}),{code:'teloa/source-unavailable'})
+ assert.equal((await f.memories.readVersion(f.human,{roleId:f.role.id,memoryId:memory.id,version:2})).content.markdown,edited.content.markdown)
+})
+test('日志经验沿明确发布版本独立于原件，外发复核当前发布目标与撤回',async t=>{
+ const f=await fixture(t,'run',true),log=await savedLog(f,'daily-digest'),memory=await log.remember(),inside=await f.session(f.target.id)
+ await f.withdraw(f.original.artifactId)
+ let calls=0
+ const experience=new RoleExperienceService(pool,{retain:async()=>{calls++},operation:async()=> 'completed' as const,recall:async()=>{calls++;return []}},{providerKey:'log-source-test'})
+ const input={ownerId:f.owner,roleId:f.role.id,roleVersion:f.role.version,scope:'general',sessionId:inside,query:'核对日志经验',load:async()=>[{id:memory.id,version:1,title:memory.title,contentHash:memory.content.contentHash,markdown:memory.content.markdown,source:memory.source,visibility:memory.visibility}]}
+ await experience.read(input);assert.equal(calls,1)
+ await f.withdraw(f.sourceArtifact)
+ await assert.rejects(experience.read(input),{code:'teloa/source-unavailable'});assert.equal(calls,1)
+})
+test('已登记基础快照的旧日志记忆可补迁来源，缺失日志保持不可用且不阻断其他记录',async t=>{
+ const f=await fixture(t),log=await savedLog(f,'habit-digest'),memory=await log.remember(),old=randomUUID(),missing=randomUUID()
+ for(const [id,source]of [[old,memory.source],[missing,{...memory.source,id:randomUUID()}]] as const){
+  await pool.query(`insert into teloa_role_memories(id,owner_id,role_id,role_version,request_id,request_spec,title,current_version,state,state_version,source_snapshot,visibility,proposed_by,candidate_at,confirmed_at,withdrawn_at,source_recorded)
+   select $3,owner_id,role_id,role_version,$4,jsonb_set(request_spec,'{source}',$5),title,current_version,state,state_version,jsonb_set(source_snapshot,'{source}',$5),visibility,proposed_by,candidate_at,confirmed_at,withdrawn_at,true from teloa_role_memories where owner_id=$1 and id=$2`,[f.owner,memory.id,id,randomUUID(),JSON.stringify(source)])
+  await pool.query('insert into teloa_role_memory_versions select owner_id,$3,number,content_hash,bytes,markdown,created_at from teloa_role_memory_versions where owner_id=$1 and memory_id=$2',[f.owner,memory.id,id])
+  await pool.query('insert into teloa_role_memory_source_snapshots values($1,$2,$3)',[f.owner,id,JSON.stringify({projects:[],parents:[]})])
+ }
+ await assert.rejects(readRoleMemorySources(pool,f.owner,old),{code:'teloa/storage-corrupt'})
+ await initializeRoleMemorySources(pool);await initializeRoleMemorySources(pool)
+ assert.deepEqual(await readRoleMemorySources(pool,f.owner,old),await readRoleMemorySources(pool,f.owner,memory.id))
+ await assert.rejects(readRoleMemorySources(pool,f.owner,missing),{code:'teloa/source-unavailable'})
+ assert.equal((await f.memories.list(f.human,{roleId:f.role.id})).find(row=>row.id===missing)?.sourceAvailable,false)
+ await assert.rejects(pool.query('delete from teloa_role_memory_log_sources where owner_id=$1 and memory_id=$2',[f.owner,old]),/immutable/)
+ await f.withdraw(f.sourceArtifact)
+ assert.equal((await f.memories.list(f.human,{roleId:f.role.id})).find(row=>row.id===old)?.sourceAvailable,false)
+})
+test('日志丢弃等待已准入的经验外发，随后旧索引不再可用且正文历史仍保留',{timeout:15000},async t=>{
+ const f=await fixture(t),log=await savedLog(f,'daily-digest'),memory=await log.remember(),inside=await f.session(f.target.id)
+ let enter!:()=>void,release!:()=>void,calls=0
+ const entered=new Promise<void>(done=>{enter=done}),gate=new Promise<void>(done=>{release=done});t.after(release)
+ const service=new RoleExperienceService(pool,{retain:async()=>{calls++;enter();await gate},operation:async()=> 'completed' as const,recall:async()=>{calls++;return []}},{providerKey:'log-discard-lock',timeoutMs:10000})
+ const input={ownerId:f.owner,roleId:f.role.id,roleVersion:f.role.version,scope:'general',sessionId:inside,query:'核对经验',load:async()=>[{id:memory.id,version:1,title:memory.title,contentHash:memory.content.contentHash,markdown:memory.content.markdown,source:memory.source,visibility:memory.visibility}]}
+ const reading=service.read(input)
+ await Promise.race([entered,reading.then(()=>{throw Error('尚未进入外发就已返回')})])
+ let discarded=false
+ const discarding=new RoleDailyLogService(pool,f.identity,f.memories).discard(f.human,{requestId:randomUUID(),logId:log.id,expectedState:'kept'}).then(()=>{discarded=true})
+ try{
+  let waiting=0;const deadline=Date.now()+2500
+  while(Date.now()<deadline){waiting=(await pool.query("select count(*)::int n from pg_stat_activity where wait_event_type='Lock' and query like '%teloa_role_daily_logs%for update%' and cardinality(pg_blocking_pids(pid))>0")).rows[0].n;if(waiting)break;await new Promise<void>(done=>setImmediate(done))}
+  assert.equal(waiting,1);assert.equal(discarded,false)
+ }finally{release();await reading;await discarding}
+ await assert.rejects(service.read(input),{code:'teloa/source-unavailable'});assert.equal(calls,1)
+ assert.equal((await f.memories.readVersion(f.human,{roleId:f.role.id,memoryId:memory.id,version:1})).content.markdown,memory.content.markdown)
 })

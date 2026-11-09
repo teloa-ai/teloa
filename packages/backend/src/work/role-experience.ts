@@ -61,9 +61,9 @@ export class RoleExperienceService{
   try{
    const signal=AbortSignal.any([AbortSignal.timeout(this.options.timeoutMs??4000),...(input.signal?[input.signal]:[])])
    const references=initial.flatMap(memory=>memory.source.kind==='artifact'?[{artifactId:memory.source.id,version:memory.source.version}]:[])
-   const memoryReferences=initial.filter(memory=>memory.source.kind==='task'||memory.source.kind==='run').map(memory=>({memoryId:memory.id,version:memory.version,contentHash:memory.contentHash}))
+   const memoryReferences=initial.filter(memory=>['task','run','daily-digest','habit-digest'].includes(memory.source.kind)).map(memory=>({memoryId:memory.id,version:memory.version,contentHash:memory.contentHash}))
    const withSources=async<T>(operation:()=>Promise<T>):Promise<T>=>{
-    // 确认不是发布；Task/Run 经验在外发和召回期间也持有原资料与发布目标准入。
+    // 确认不是发布；工作及日志经验在外发和召回期间也持有原资料与发布目标准入。
     const admission=references.length||memoryReferences.length?await new ArtifactAvailabilityService(this.pool,()=>new Date().toISOString()).admitInput(input.ownerId,{references,memoryReferences,...(input.sessionId?{sessionId:input.sessionId}:{})}):undefined
     try{signal.throwIfAborted();return await operation()}finally{await admission?.release()}
    }

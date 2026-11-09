@@ -178,7 +178,7 @@ export class RoleMemoryService{
  private async resolveSource(db:Pick<Pool,'query'>,ownerId:string,source:RoleMemorySource,roleId:string):Promise<SourceSnapshot>{
   if(source.kind==='self-feedback')return {source,title:'本人反馈',scopeIds:[]}
   if(source.kind==='daily-digest'||source.kind==='habit-digest'){
-   const row=(await db.query('select role_id,kind,day,title,scope_ids,state from teloa_role_daily_logs where owner_id=$1 and id=$2',[ownerId,source.id])).rows[0]
+   const row=(await db.query('select role_id,kind,day,title,scope_ids,state from teloa_role_daily_logs where owner_id=$1 and id=$2 for share',[ownerId,source.id])).rows[0]
    if(!row)throw new WorkError('teloa/forbidden','每日日志来源不存在或不属于当前本人。')
    // 日志所属岗位必须与记忆所属岗位一致：跨岗位引用同一份日志等于把别人的范围搬进来。
    if(row.role_id!==roleId)throw new WorkError('teloa/forbidden','每日日志来源不属于该员工。')
