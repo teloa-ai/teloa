@@ -5,18 +5,19 @@ import {localizedMarketItemCopy,marketEntryCategory,type MarketBrowseKind} from 
 import {localizedIndustryResourceTitle} from './industry-template-presentation.ts'
 import {marketItemId} from './market-item-identity.ts'
 import type {MarketItem} from './market-preview.ts'
+import {catalogEntryTitle,catalogText,type MarketCatalogItem} from './market-catalog-api.ts'
 
 export const marketModuleKinds={employees:['role'],apps:['application','mcp'],skill:['skill'],knowledge:['knowledge'],'data-source':['data-source'],'work-template':['work-template'],plan:['plan'],'object-type':['object-type'],'business-view':['business-view'],'business-action':['business-action'],dashboard:['business-configuration'],plugin:['plugin']} as const satisfies Record<string,readonly IndustryResourceKind[]>
 export type MarketModuleType=keyof typeof marketModuleKinds
 export const marketNavigation=['teams','employees','apps','skill','knowledge','data-source','work-template','plan','object-type','business-view','business-action','dashboard','plugin','model','all'] as const
 export function marketModuleType(kind:MarketBrowseKind):MarketModuleType|undefined{const key=marketEntryCategory(kind);return Object.hasOwn(marketModuleKinds,key)?key as MarketModuleType:undefined}
-export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};artifactHash?:string;installed?:MarketLibraryEntry;available:boolean;catalog?:{entryId:string;version:string;treeHash:string};via?:{key:string;title:string;version:string}[]}
+export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};artifactHash?:string;installed?:MarketLibraryEntry;available:boolean;catalog?:{entryId:string;version:string;treeHash:string};catalogEntry?:{entryId:string;version:string;delivery:MarketCatalogItem['entry']['delivery']};via?:{key:string;title:string;version:string}[]}
 export type MarketModuleRow={key:string;kind:IndustryResourceKind;identity?:MarketResourceIdentity;title:string;taxonomy:MarketTaxonomy;sources:MarketModuleSource[];conflict:boolean}
 const emptyTaxonomy=():MarketTaxonomy=>({functions:[],industries:[]})
 const keyFor=(identity:MarketResourceIdentity|undefined,source:string,resourceId:string)=>identity?'identity:'+marketResourceIdentityKey(identity):JSON.stringify(['source',source,resourceId])
 
 /** 仅索引可见摘要和本人安装记录。身份合并不挑选来源、不合并信任声明，也不赋予执行权限。 */
-export function marketModuleIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[]):MarketModuleRow[]{
+export function marketModuleIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[],catalog:readonly MarketCatalogItem[]=[]):MarketModuleRow[]{
  const rows=new Map<string,MarketModuleRow>()
  const add=(key:string,kind:IndustryResourceKind,title:string,identity:MarketResourceIdentity|undefined,taxonomy:MarketTaxonomy|undefined,source:MarketModuleSource)=>{
   let row=rows.get(key)
@@ -48,10 +49,30 @@ export function marketModuleIndex(items:readonly MarketItem[],installed:readonly
   }
  }
  const remoteTitle=(row:Pick<MarketModuleCatalogUse,'title'|'localizedTitle'>)=>row.localizedTitle?resolveMarketLocalizedMetadata(row.localizedTitle,locale).value:row.title
+ const moduleRows=new Map<string,string>(),modules=new Map(remote.map(module=>[module.key,module]))
+ const entries=new Map(catalog.map(item=>[item.entry.id,item]))
  for(const module of remote){
   if(module.kind==='execution-tool')continue
-  const source=module.source,sourceId=source.contentId??JSON.stringify(['catalog',source.entryId,source.version,source.treeHash]),target=source.contentId?{contentId:source.contentId,contentHash:source.contentHash}:undefined
-  add(keyFor(module.identity,sourceId,source.resourceId),module.kind,remoteTitle(module),module.identity,module.taxonomy,{key:JSON.stringify([sourceId,source.resourceId]),title:remoteTitle(source),version:module.version,resourceId:source.resourceId,...(target?{target}:{}),available:module.available,...(module.artifactHash?{artifactHash:module.artifactHash}:{}),catalog:{entryId:source.entryId,version:source.version,treeHash:source.treeHash},via:[{key:JSON.stringify([module.via.entryId,module.via.version,module.via.resourceId]),title:remoteTitle(module.via),version:module.via.version}]})
+  const source=module.source,entry=entries.get(source.entryId),verifiedContent=entry?.entry.version===source.version&&entry.artifact?.treeHash===source.treeHash?entry.addedContentId:null
+  const contentId=source.contentId??verifiedContent,sourceId=contentId??JSON.stringify(['catalog',source.entryId,source.version,source.treeHash]),target=contentId?{contentId,contentHash:source.contentHash}:undefined
+  const key=keyFor(module.identity,sourceId,source.resourceId);moduleRows.set(module.key,key)
+  add(key,module.kind,remoteTitle(module),module.identity,module.taxonomy,{key:JSON.stringify([sourceId,source.resourceId]),title:remoteTitle(source),version:module.version,resourceId:source.resourceId,...(target?{target}:{}),available:module.available,...(module.artifactHash?{artifactHash:module.artifactHash}:{}),catalog:{entryId:source.entryId,version:source.version,treeHash:source.treeHash},via:[{key:JSON.stringify([module.via.entryId,module.via.version,module.via.resourceId]),title:remoteTitle(module.via),version:module.via.version}]})
+ }
+ // 内容关联由宿主对实际工件核验而来；没有稳定身份的旧资源也能与其确切导入合并。
+ const contentRows=new Map<string,string|null>()
+ const remember=(contentId:string,resourceId:string,rowKey:string)=>{const key=JSON.stringify([contentId,resourceId]),prior=contentRows.get(key);contentRows.set(key,prior===undefined||prior===rowKey?rowKey:null)}
+ for(const row of rows.values())for(const source of row.sources)if(source.target)remember(source.target.contentId,source.resourceId,row.key)
+ for(const entry of installed)remember(entry.source.contentId,entry.source.resourceId,keyFor(entry.identity,entry.source.contentId,entry.source.resourceId))
+ for(const item of catalog){
+  const entry=item.entry,kind=entry.kind==='skill'?'skill':entry.kind==='role'?'role':entry.kind==='connector'?'mcp':entry.kind==='dashboard'?'business-configuration':undefined
+  if(!kind)continue // 团队/看板包装不重复计为其内部模块；模型保留专用目录。
+  if(entry.kind==='dashboard'&&!item.moduleKey&&remote.some(module=>module.via.entryId===entry.id&&module.kind==='business-configuration'))continue
+  const module=item.moduleKey?modules.get(item.moduleKey):undefined,verified=entry.kind!=='skill'||module?.source.entryId===entry.id&&module.source.version===entry.version&&module.source.treeHash===item.artifact?.treeHash
+  const alias=verified&&module?.kind===kind?moduleRows.get(module.key):undefined
+  const resourceId=entry.kind==='skill'?entry.skill.name:module?.source.resourceId??entry.id
+  const imported=item.addedContentId&&entry.kind==='skill'?contentRows.get(JSON.stringify([item.addedContentId,resourceId])):undefined
+  const key=alias??imported??JSON.stringify(['catalog-entry',entry.id]),row=rows.get(key),title=catalogText(catalogEntryTitle(entry),locale)
+  add(key,kind,title,row?.identity??(alias?module?.identity:undefined),entry.taxonomy,{key:JSON.stringify(['catalog-entry',entry.id,entry.version,item.artifact?.treeHash]),title,version:alias?module!.version:entry.version,resourceId,available:entry.compatibility.status!=='unsupported',catalogEntry:{entryId:entry.id,version:entry.version,delivery:entry.delivery},...(alias&&module?.artifactHash?{artifactHash:module.artifactHash}:{})})
  }
  for(const entry of installed){
   const key=keyFor(entry.identity,entry.source.contentId,entry.source.resourceId)

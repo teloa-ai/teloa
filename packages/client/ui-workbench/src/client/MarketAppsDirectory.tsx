@@ -1,5 +1,5 @@
 import {useMarketCategories} from './market-category-context.js'
-import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
+import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
 import {ChevronRight,Plus,Search} from 'lucide-react'
 import {projectMarketCategoryKeys,type MarketCategoryConfiguration,type MarketCatalogConnectorEntry} from '@teloa/contract'
 import {ContextDrawer} from './ContextDrawer.js'
@@ -8,7 +8,8 @@ import {AppResourceIcon} from './AppResourceIcon.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import {getTaxonomyLabel} from './market-taxonomy-filter.js'
-import {loadCatalogListing,type MarketCatalogApi,type MarketCatalogItem,type MarketCatalogRanking} from './market-catalog-api.js'
+import {type MarketCatalogApi,type MarketCatalogRanking} from './market-catalog-api.js'
+import {marketCatalogStore} from './market-catalog-store.js'
 import {hasCustomMcpAppApi,type ManagedMcpConnectionApi} from './mcp-connections-api.js'
 import type {SkillInstallApi,SkillInstallationRecord} from './skill-install-api.js'
 import {installAppPack,type AppPackOutcome} from './market-app-pack-install.js'
@@ -60,6 +61,7 @@ export type AppsPackRun={done:number;total:number;running:boolean;outcomes:{entr
 export const initialAppsView:AppsView={query:'',category:'all',mine:false}
 
 export type MarketAppsDirectoryViewProps={
+ installedOnly?:boolean|undefined
  rows:readonly AppsRow[]
  ranking:MarketCatalogRanking
  catalog:AppsCatalogState
@@ -130,7 +132,7 @@ function sectionTitle(text:Text,locale:string,section:AppsSection,configuration:
 export function MarketAppsDirectoryView(props:MarketAppsDirectoryViewProps){
  const {text,locale}=useAppsText(),{rows,view:requestedView,onViewChange,catalog,connections}=props
  const configuration=useMarketCategories()
- const view={...requestedView,category:requestedView.category==='all'?'all':projectMarketCategoryKeys([requestedView.category],configuration.functions)[0]!}
+ const view={...requestedView,mine:props.installedOnly||requestedView.mine,category:requestedView.category==='all'?'all':projectMarketCategoryKeys([requestedView.category],configuration.functions)[0]!}
  const categories=appsCategories(rows,configuration),sections=appsSections(rows,view,props.ranking,configuration),mineCount=rows.filter(row=>row.mine).length
  const [addOpen,setAddOpen]=useState(false),addMenu=useRef<HTMLDetailsElement>(null)
  useDismissible(addMenu,addOpen,()=>setAddOpen(false))
@@ -139,9 +141,9 @@ export function MarketAppsDirectoryView(props:MarketAppsDirectoryViewProps){
  const detail=view.detail?rows.find(row=>row.key===view.detail):undefined
  return <section className={css.directory} aria-labelledby="market-apps-title">
   <div className={css.title}>
-   <h2 id="market-apps-title">{text('market.apps.title')}</h2>
+   <h2 id="market-apps-title">{props.installedOnly?(locale.startsWith('zh')?'现有连接与原生安装':'Existing connections and native installations'):text('market.apps.title')}</h2>
    <label data-teloa-field-shell className={css.search}><Search size={16} aria-hidden="true"/><input type="search" value={view.query} placeholder={text('market.apps.search')} aria-label={text('market.apps.search')} onChange={event=>set({query:event.currentTarget.value})}/></label>
-   <div className={css.titleActions}><button type="button" aria-pressed={view.mine} onClick={()=>set({mine:!view.mine})}>{text('market.apps.mine',{count:mineCount})}</button>
+   <div className={css.titleActions}>{!props.installedOnly&&<button type="button" aria-pressed={view.mine} onClick={()=>set({mine:!view.mine})}>{text('market.apps.mine',{count:mineCount})}</button>}
     {props.onOpenTemplates&&<button type="button" className={css.link} onClick={props.onOpenTemplates}>{text('market.apps.templates')}</button>}
     {(props.onCreateSkill||props.onCreateApp||props.onImportSkill)&&<details ref={addMenu} className={css.addMenu} open={addOpen} onToggle={event=>setAddOpen(event.currentTarget.open)}><summary onClick={event=>{event.preventDefault();setAddOpen(value=>!value)}} aria-label={text('market.apps.add')} title={text('market.apps.add')}><Plus size={16}/></summary><div>{props.onCreateSkill&&<button type="button" onClick={()=>choose(props.onCreateSkill!)}>{text('market.apps.createSkill')}</button>}{props.onCreateApp&&<button type="button" onClick={()=>choose(props.onCreateApp!)}>{text('market.apps.createApp')}</button>}{props.onImportSkill&&<button type="button" onClick={()=>choose(props.onImportSkill!)}>{text('market.apps.importSkill')}</button>}</div></details>}
    </div>
@@ -156,7 +158,7 @@ export function MarketAppsDirectoryView(props:MarketAppsDirectoryViewProps){
    <div className={css.groupHead}><h3>{sectionTitle(text,locale,section,configuration)}</h3>{section.more&&section.categoryKey&&<button type="button" onClick={()=>set({category:section.id as AppsView['category']})}>{text('market.apps.seeAll')}</button>}</div>
    <ul className={css.grid}>{section.rows.map(row=><AppRow key={row.key} row={row} view={view} onViewChange={onViewChange} runAction={props.runAction} busy={props.busy} errors={props.errors} run={props.packRuns?.[row.key]}/>)}</ul>
   </section>)
-  :props.nativeApps?null:view.mine&&!view.query.trim()?<div className={css.empty}><h3>{text('market.apps.mineEmpty')}</h3><button type="button" onClick={()=>set({mine:false,category:'all'})}>{text('market.apps.seeAll')}</button></div>
+  :props.nativeApps?null:view.mine&&!view.query.trim()?<div className={css.empty}><h3>{text('market.apps.mineEmpty')}</h3>{!props.installedOnly&&<button type="button" onClick={()=>set({mine:false,category:'all'})}>{text('market.apps.seeAll')}</button>}</div>
   :<div className={css.empty}><h3>{text('market.apps.noMatch')}</h3><div className={css.emptyActions}>
    {props.onDescribe&&<button type="button" className={css.primary} onClick={()=>props.onDescribe?.(view.query)}>{text('market.apps.describe')}</button>}
    {props.onImportSkill&&<button type="button" onClick={props.onImportSkill}>{text('market.apps.importSkill')}</button>}
@@ -310,7 +312,7 @@ export type MarketAppsDirectoryProps={
  openPackage?:(packageId:string)=>void
  openSource?:((request:InstalledSkillSource)=>void)|undefined
  detailSuspended?:boolean|undefined
-}&Pick<MarketAppsDirectoryViewProps,'onDescribe'|'onImportSkill'|'onCreateSkill'|'onCreateApp'|'nativeApps'|'onManagePlugins'|'onOpenTemplates'|'skillSecrets'>
+}&Pick<MarketAppsDirectoryViewProps,'installedOnly'|'onDescribe'|'onImportSkill'|'onCreateSkill'|'onCreateApp'|'nativeApps'|'onManagePlugins'|'onOpenTemplates'|'skillSecrets'>
 
 /**
  * 连接应用目录的数据装配：官方目录（连接器与技能）、安装量榜单、受管连接记录、技能安装记录。
@@ -320,9 +322,13 @@ export type MarketAppsDirectoryProps={
 export function MarketAppsDirectory(props:MarketAppsDirectoryProps){
  const {locale}=useAppsText(),{catalogApi,connectionApi,installationApi}=props
  const customApi=connectionApi&&hasCustomMcpAppApi(connectionApi)?connectionApi:undefined
- const [items,setItems]=useState<MarketCatalogItem[]>([]),[catalog,setCatalog]=useState<AppsCatalogState>({status:'loading'}),[ranking,setRanking]=useState<MarketCatalogRanking>(new Map())
- const [connections,setConnections]=useState<AppsConnections>({status:'loading'}),[installations,setInstallations]=useState<readonly SkillInstallationRecord[]>([])
- const [installationsKnown,setInstallationsKnown]=useState(false)
+ const store=marketCatalogStore(catalogApi),snapshot=useSyncExternalStore(store.subscribe,store.getSnapshot,store.getSnapshot)
+ const items=snapshot.listing?.items??[],catalog:AppsCatalogState=snapshot.error?{status:'error',message:localizeWorkError(locale,snapshot.error)}:snapshot.listing?{status:'ready'}:{status:'loading'}
+ const [ranking,setRanking]=useState<MarketCatalogRanking>(new Map())
+ const [connections,setConnections]=useState<AppsConnections>({status:'loading'})
+ const [installationState,setInstallationState]=useState<{api:typeof installationApi;items:readonly SkillInstallationRecord[];known:boolean}>({api:installationApi,items:[],known:false})
+ const installations=installationState.api===installationApi?installationState.items:[],installationsKnown=installationState.api===installationApi&&installationState.known
+ const setInstallations=(items:readonly SkillInstallationRecord[])=>setInstallationState({api:installationApi,items,known:true})
  const [ownView,setOwnView]=useState<AppsView>(initialAppsView),[busy,setBusy]=useState<string>(),[errors,setErrors]=useState<Record<string,string>>({}),[reload,setReload]=useState({catalog:0,connections:0})
  const view=props.view??ownView,onViewChange=(next:AppsView)=>{if(!props.view)setOwnView(next);props.onViewChange?.(next)}
  const installer=installationApi&&'preview' in installationApi&&'install' in installationApi&&'pending' in installationApi&&'recover' in installationApi?installationApi:undefined
@@ -334,11 +340,9 @@ export function MarketAppsDirectory(props:MarketAppsDirectoryProps){
  useEffect(()=>{generation.current+=1;setPackRuns({});return ()=>{generation.current+=1}},[catalogApi,installationApi])
  useEffect(()=>{
   let active=true
-  setCatalog({status:'loading'})
-  setInstallations([]);setInstallationsKnown(false)
-  void loadCatalogListing(catalogApi).then(listing=>{if(!active)return;setItems(listing.items);setCatalog({status:'ready'})},error=>{if(active)setCatalog({status:'error',message:localizeWorkError(locale,error)})})
+  void store.refresh(reload.catalog>0).catch(()=>{})
   void catalogApi.ranking().then(value=>{if(active)setRanking(value)},()=>{})
-  void installationApi?.list().then(value=>{if(active){setInstallations(value.items);setInstallationsKnown(true)}},()=>{})
+  void installationApi?.list().then(value=>{if(active)setInstallations(value.items)},()=>{if(active)setInstallationState(current=>({...current,known:false}))})
   return ()=>{active=false}
  },[catalogApi,installationApi,reload.catalog])
  useEffect(()=>{
@@ -361,8 +365,7 @@ export function MarketAppsDirectory(props:MarketAppsDirectoryProps){
    const result=await installAppPack(action.members,{catalog:catalogApi,skills:installer},{isCurrent,onProgress:(outcome,done,total)=>{if(isCurrent())setPackRuns(current=>({...current,[key]:{...current[key]!,done,total,outcomes:[...(current[key]?.outcomes??[]).filter(item=>item.entryId!==outcome.entryId),view(outcome)]}}))}})
    if(!isCurrent())return
    setPackRuns(current=>({...current,[key]:{done:result.outcomes.filter(item=>item.state!=='not-started').length,total:action.members.length,running:false,outcomes:result.outcomes.map(view),stopped:result.stopped}}))
-   const added=new Map(result.outcomes.flatMap(item=>item.contentId?[[item.entryId,item.contentId] as const]:[]))
-   setItems(current=>current.map(row=>!row.addedContentId&&added.has(row.entry.id)?{...row,addedContentId:added.get(row.entry.id)!}:row))
+   void store.refresh(true,true).catch(()=>{})
    // 部分完成按原生安装记录重新显示
    const listed=await installer.list()
    if(isCurrent())setInstallations(listed.items)
@@ -379,11 +382,11 @@ export function MarketAppsDirectory(props:MarketAppsDirectoryProps){
   if(adding)setBusy(key)
   try{
    const {addedContentId}=await performAppsAction(action,{catalogApi,openConnection:props.openConnection,openContent:props.openContent,openPackage:props.openPackage,openSource:props.openSource})
-   if(key&&addedContentId)setItems(current=>current.map(row=>row.entry.id===key?{...row,addedContentId}:row))
+   if(key&&addedContentId)void store.refresh(true,true).catch(()=>{})
   }catch(error){if(key)fail(key,error)}
   finally{if(adding)setBusy(undefined)}
  }
- return <MarketAppsDirectoryView detailSuspended={props.detailSuspended} rows={rows} ranking={ranking} catalog={catalog} connections={connections} view={view} onViewChange={onViewChange} runAction={(row,action)=>void runAction(row,action)} busy={busy} errors={errors} packRuns={packRuns}
+ return <MarketAppsDirectoryView installedOnly={props.installedOnly} detailSuspended={props.detailSuspended} rows={rows} ranking={ranking} catalog={catalog} connections={connections} view={view} onViewChange={onViewChange} runAction={(row,action)=>void runAction(row,action)} busy={busy} errors={errors} packRuns={packRuns}
   {...(customApi?{renderCustomConnection:(record:NonNullable<AppsRow['customConnection']>,close:()=>void)=><CustomMcpAppManager key={record.id} api={customApi} id={record.id} title={record.custom?.title??record.serverName} close={close}/>}:{})}
   connectionServiceUnavailable={!connectionApi} retryCatalog={()=>setReload(current=>({...current,catalog:current.catalog+1}))} {...(connectionApi?{retryConnections:()=>setReload(current=>({...current,connections:current.connections+1}))}:{})} skillSecrets={props.skillSecrets}
   {...(props.onDescribe?{onDescribe:props.onDescribe}:{})} {...(props.onImportSkill?{onImportSkill:props.onImportSkill}:{})} {...(props.onCreateSkill?{onCreateSkill:props.onCreateSkill}:{})} {...(props.onCreateApp?{onCreateApp:props.onCreateApp}:{})} {...(props.nativeApps?{nativeApps:props.nativeApps}:{})} {...(props.onManagePlugins?{onManagePlugins:props.onManagePlugins}:{})} {...(props.onOpenTemplates?{onOpenTemplates:props.onOpenTemplates}:{})}/>

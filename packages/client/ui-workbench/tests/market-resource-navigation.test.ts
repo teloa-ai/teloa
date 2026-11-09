@@ -89,16 +89,16 @@ test('同事页顶部接官方 AI 同事区块（kind=role、带 openRole）；�
  // 每个类别单独挂载：桩 React 的 useState 只在首渲染读 navigationState
  const render=(category:string)=>mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...marketProps({category},[item('skill-a')]),marketCatalogApi,openRole,nativeModels})
  const agent=nodes(render('agent'))
- const agentSection=agent.find(node=>node.type===section)!
- assert.deepEqual(agentSection.props.kinds,['role']);assert.equal(agentSection.props.openRole,openRole)
+ const agentSection=agent.find(node=>node.type===moduleDirectory)!
+ assert.equal(agentSection.props.type,'employees');assert.equal(agentSection.props.catalogApi,marketCatalogApi)
  // 与官方目录合成一个列表：本机同事作为 localRows 交给目录区块，不另挂本机目录
  assert.equal(agent.some(node=>node.type===catalogModule.MarketResourceCatalog),false)
- assert.deepEqual(agentSection.props.localRows,[])
+ assert.equal(agent.some(node=>node.type===section),false)
  const role={...item('role-a'),kind:'role' as const}
  const withRole=nodes(mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...marketProps({category:'agent'},[role]),marketCatalogApi,openRole,nativeModels}))
  assert.equal(withRole.some(node=>node.type===catalogModule.MarketResourceCatalog),false)
  // 2026-10-14 来源收口：本人同事留在「已添加 → 我的资源」，不并进官方同事目录；原身份仍经深链打开
- assert.deepEqual(withRole.find(node=>node.type===section)!.props.localRows,[])
+ assert.ok(withRole.find(node=>node.type===moduleDirectory)!.props.items.some((item:any)=>item.id==='role-a'))
  const direct=nodes(mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...marketProps({category:'agent'},[role]),itemId:'role-a',marketCatalogApi,openRole,nativeModels}))
  assert.ok(direct.some(node=>node.props.item?.id==='role-a'),'本人同事仍按原身份打开详情')
  const model=nodes(render('model'))

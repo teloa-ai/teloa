@@ -187,6 +187,7 @@ export class OfficialCatalogService{
  /** 派生员工包内容摘要按 entryId@代次 缓存（快照随发行固定）；父包不可解析时缓存 null。 */
  private readonly roleHashes=new Map<string,string|null>()
  private moduleIndex:{revision:string;items:{module:MarketCatalogModule;lookup:{key:string;logicalId:string;version:string;contentHash:string;trustHash:string}}[];issues:MarketModuleCatalogPage['issues']}|undefined
+ private moduleAliases:Map<string,string>|undefined
  constructor(store:CatalogStore,snapshot:OfficialCatalogSnapshot=defaultSnapshot(),roles?:CatalogRoles,githubHttp?:GithubHttpPort){
   this.store=store;this.roles=roles;this.githubHttp=githubHttp
   try{this.loaded=load(snapshot)}catch(error){this.loaded=error instanceof WorkError?error:corrupt()}
@@ -243,6 +244,31 @@ export class OfficialCatalogService{
   this.moduleIndex={revision:sha256(JSON.stringify({catalogVersion:catalog.catalogVersion,items:items.map(row=>row.module),issues})),items,issues}
   return this.moduleIndex
  }
+ /** 旧独立目录与包内模块的对应关系只能从固定文件和派生定义得出。失败的条目保持独立。 */
+ private catalogModuleAliases():Map<string,string>{
+  if(this.moduleAliases)return this.moduleAliases
+  const aliases=new Map<string,string>(),modules=this.moduleCatalog().items.map(row=>row.module)
+  const sources=new Map<string,MarketCatalogModule>(),uses=new Map<string,MarketCatalogModule>()
+  for(const module of modules){
+   const source=module.source
+   sources.set(JSON.stringify([source.entryId,source.version,source.treeHash,source.resourceId]),module)
+   uses.set(JSON.stringify([module.via.entryId,module.via.version,module.id]),module)
+  }
+  for(const {entry} of this.catalog().entries.values()){
+   let module:MarketCatalogModule|undefined
+   if(entry.kind==='skill')module=sources.get(JSON.stringify([entry.id,entry.version,entry.artifact.treeHash,entry.skill.name]))
+   else if(entry.kind==='dashboard'){
+    const roots=modules.filter(row=>row.via.entryId===entry.id&&row.via.version===entry.version&&row.kind==='business-configuration')
+    if(roots.length===1)module=roots[0]
+   }
+   else if(entry.kind==='role')try{
+    const value=this.roleDerivation(entry.id,1),manifest=validateManifest(value.manifest),root=manifest.resources.find(resource=>resource.kind==='role')
+    if(root)module=uses.get(JSON.stringify([value.parent.entry.id,value.parent.entry.version,root.id]))
+   }catch{/* 无法验证的员工条目不能与包内员工合并。 */}
+   if(module)aliases.set(entry.id,module.key)
+  }
+  this.moduleAliases=aliases;return aliases
+ }
  async list(actor:MarketActor,request?:MarketCatalogListRequest):Promise<MarketCatalogListResponse>{
   const catalog=this.catalog()
   const mp=request?.marketplace
@@ -261,10 +287,10 @@ export class OfficialCatalogService{
    const nextCursor=cursorIdx+limit<sorted.length?page.at(-1)?.id??null:null
    const sources=page.map(e=>({entryId:e.id,entryVersion:e.version,treeHash:upstreamTreeHash(e.upstream),logicalId:e.skill.name,trustHash:marketTrustHash(normalizeMarketSourceTrust(officialCatalogTrust(e)))}))
    // 组成员在 await 之前取：在线索引可能在查询内容仓期间整份替换，之后重读会与本页条目不同源
-   const groupOf=this.secretGroupsForList()
+   const groupOf=this.secretGroupsForList(),skipped=remoteIndexSkipped(),revision=sha256(JSON.stringify([catalog.catalogVersion,sorted,skipped]))
    const added=sources.length?await this.store.findByCatalogSources(actor,sources):new Map<string,string>()
    const items:MarketCatalogListItem[]=page.map(e=>({entry:structuredClone(e),artifact:null,addedContentId:added.get(e.id)??null,addedRoleId:null,secretGroup:groupOf(e)}))
-   return {catalogVersion:catalog.catalogVersion,items,nextCursor,counts:countCatalogEntries(all),skipped:remoteIndexSkipped()}
+   return {catalogVersion:catalog.catalogVersion,revision,items,nextCursor,counts:countCatalogEntries(all),skipped}
   }
   // Teloa 官方条目（向后兼容：不传 marketplace 或 marketplace='teloa'）；过滤排序后再分页
   // 在线连接器与快照条目同页列出；在 await 之前取，避免查询期间在线索引整份替换造成同页不同源
@@ -283,13 +309,14 @@ export class OfficialCatalogService{
    teloaCursorIdx=idx+1
   }
   const teloaPage=allEntries.slice(teloaCursorIdx,teloaCursorIdx+teloaLimit)
+  const skipped=remoteIndexSkipped(),revision=sha256(JSON.stringify([catalog.catalogVersion,allEntries.map(row=>row.entry),skipped])),aliases=this.catalogModuleAliases(),groupOf=this.secretGroupsForList()
   const teloaNextCursor=teloaCursorIdx+teloaLimit<allEntries.length?teloaPage.at(-1)?.entry.id??null:null
   const items:MarketCatalogListItem[]=[]
   const pageRoles=teloaPage.flatMap(({entry})=>entry.kind==='role'?[entry]:[])
   const roleIds=this.roles&&pageRoles.length?await this.roles.catalogRoleIds(actor.ownerId,pageRoles,(id,generation)=>this.roleContentHash(id,generation)):new Map<string,string>()
-  const groupOf=this.secretGroupsForList()
   const upstreamSources=teloaPage.flatMap(({entry})=>entry.delivery==='upstream'?[{entryId:entry.id,entryVersion:entry.version,treeHash:upstreamTreeHash(entry.upstream),logicalId:entry.skill.name,trustHash:marketTrustHash(normalizeMarketSourceTrust(officialCatalogTrust(entry)))}]:[])
   const upstreamAdded=upstreamSources.length?await this.store.findByCatalogSources(actor,upstreamSources):new Map<string,string>()
+  const lookups:{key:string;logicalId:string;version:string;contentHash:string;trustHash:string}[]=[]
   for(const {entry,files} of teloaPage){
    let addedContentId:string|null=upstreamAdded.get(entry.id)??null
    if(entry.delivery==='install'&&(entry.kind==='skill'||entry.kind==='solution'||entry.kind==='dashboard')){
@@ -305,12 +332,15 @@ export class OfficialCatalogService{
       identity=industryContentIdentity({manifestPath:'teloa.json',trust:officialCatalogTrust(entry),files:files.map(f=>({path:f.path,bytes:f.bytes})),sourceLabel:label,references})
      }catch{identity=undefined}
     }
-    addedContentId=identity?await this.store.findByIdentity(actor,identity):null
+    if(identity)lookups.push({key:entry.id,...identity})
    }
    const addedRoleId=entry.kind==='role'?roleIds.get(entry.id)??null:null
-   items.push({entry:publicEntry(entry),artifact:entry.artifact===null?null:structuredClone(entry.artifact),addedContentId,addedRoleId,secretGroup:groupOf(entry),...(entry.kind==='solution'?this.listContents({entry,files}):{})})
+   const moduleKey=catalog.entries.get(entry.id)?.entry===entry?aliases.get(entry.id):undefined
+   items.push({entry:publicEntry(entry),artifact:entry.artifact===null?null:structuredClone(entry.artifact),addedContentId,addedRoleId,secretGroup:groupOf(entry),...(entry.kind==='solution'?this.listContents({entry,files}):{}),...(moduleKey?{moduleKey}:{})})
   }
-  return {catalogVersion:catalog.catalogVersion,items,nextCursor:teloaNextCursor,counts:countCatalogEntries(everything),skipped:remoteIndexSkipped()}
+  const added=this.store.findByIdentities?await this.store.findByIdentities(actor,lookups):new Map(await Promise.all(lookups.map(async({key,...identity})=>[key,await this.store.findByIdentity(actor,identity)] as const)))
+  for(const item of items)if(added.get(item.entry.id))item.addedContentId=added.get(item.entry.id)!
+  return {catalogVersion:catalog.catalogVersion,revision,items,nextCursor:teloaNextCursor,counts:countCatalogEntries(everything),skipped}
  }
  async add(actor:MarketActor,input:unknown):Promise<{receipt:MarketImportReceipt;content:MarketContent}>{
   if(!actor||typeof actor.ownerId!=='string'||!actor.ownerId||actor.kind!=='human')throw new WorkError('teloa/forbidden','当前主体无权添加官方目录资源。')

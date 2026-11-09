@@ -1,7 +1,8 @@
 import {useMarketCategories} from './market-category-context.js'
 import {defaultMarketCategoryConfiguration,projectMarketTaxonomy,type MarketCategoryConfiguration} from '@teloa/contract'
 import {ToolbarIconButton} from './ToolbarIconButton.js'
-import {catalogAlternatives,catalogEntryTitle,catalogText,loadCatalogListing} from './market-catalog-api.js'
+import {catalogAlternatives,catalogEntryTitle,catalogText} from './market-catalog-api.js'
+import {marketCatalogStore} from './market-catalog-store.js'
 import {formatBytes} from './local-models-api.js'
 import {Children,Fragment,cloneElement,useEffect,useMemo,useRef,useState,type ReactElement,type ReactNode} from 'react'
 import {type MarketCatalogCompatibility,type MarketCatalogListCounts,type MarketEntryKind} from '@teloa/contract'
@@ -143,8 +144,11 @@ export const reviewsEnabled=(api:Pick<MarketCatalogApi,'reviews'>,ratings:Market
 export function MarketCatalogSection({search,sidebar=false,presentation,cardLayout,initialEntryId,onBack,api,query,openContent,openConnection,openSkillSecrets,describeSkillSecrets,openRole,openModels,openLocalModels,openLocalModel,openRetrievalModel,onCounts,kinds,onDetailChange,localRows,label,onResetQuery,solutionTeam}:MarketCatalogSectionProps){
  const {t,locale,number}=useI18n()
  const configuration=useMarketCategories()
- const [listing,setListing]=useState<MarketCatalogListing>()
+ const catalogStore=marketCatalogStore(api)
+ const [readView,setReadView]=useState<{api:MarketCatalogApi;listing:MarketCatalogListing|undefined}>({api,listing:catalogStore.getSnapshot().listing})
+ const listing=readView.api===api?readView.listing:undefined
  const [readError,setReadError]=useState<string>()
+ const [stopped,setStopped]=useState<'cancelled'|'timeout'>()
  const [entryHistory,setEntryHistory]=useState<Array<{entryId:string;fromId?:string}>>(()=>initialEntryId?[{entryId:initialEntryId}]:[])
  const selectedEntryId=entryHistory.at(-1)?.entryId
  const sectionRef=useRef<HTMLElement>(null)
@@ -195,16 +199,16 @@ export function MarketCatalogSection({search,sidebar=false,presentation,cardLayo
   void api.ranking().then(value=>{if(active)setRanking(value)})
   return()=>{active=false}
  },[api])
- // 读取三态（B8）：本人取消或 30 秒超时即停止等待，迟到的回包按代次丢弃；重试从新的一代重新读取。
- const [stopped,setStopped]=useState<'cancelled'|'timeout'>()
+ // 取消只停止当前视图等待；共享读取可供其他页面使用，当前视图须重试才重新采用结果。
  const readGeneration=useRef(0)
  useEffect(()=>{
   const generation=++readGeneration.current
-  setListing(undefined);setReadError(undefined);setStopped(undefined)
-  // 一个 Teloa 官方目录：分类只筛选已读结果，不按分类另读来源
-  void loadCatalogListing(api).then(value=>{if(readGeneration.current===generation){setListing(value);onCounts?.(value.counts)}},error=>{if(readGeneration.current===generation)setReadError(localizeWorkError(locale,error))})
-  return()=>{if(readGeneration.current===generation)readGeneration.current++}
- },[api,revision])
+  setStopped(undefined);setReadError(undefined)
+  const unsubscribe=catalogStore.subscribe(()=>{const current=catalogStore.getSnapshot();if(readGeneration.current===generation&&!current.loading){if(current.error)setReadError(localizeWorkError(locale,current.error));else if(current.listing){setReadError(undefined);setReadView({api,listing:current.listing})}}})
+  void catalogStore.refresh(revision>0,revision>0).then(listing=>{if(readGeneration.current===generation)setReadView({api,listing})},error=>{if(readGeneration.current===generation)setReadError(localizeWorkError(locale,error))})
+  return()=>{unsubscribe();if(readGeneration.current===generation)readGeneration.current++}
+ },[catalogStore,revision])
+ useEffect(()=>{if(listing)onCounts?.(listing.counts)},[listing,onCounts])
  const stopRead=(kind:'cancelled'|'timeout')=>{readGeneration.current++;setStopped(kind)}
  const readStatus=listing?undefined:stopped??(readError?'failed':'pending')
  // 停在官方方案详情时读方案包清单，产品页据此列「添加后你会得到」；换条目或重试时重读
@@ -228,9 +232,10 @@ export function MarketCatalogSection({search,sidebar=false,presentation,cardLayo
   let contentId=item.addedContentId
   try{
    if(!contentId){
-    const added=(await api.add(id)).contentId
+    const added=(await api.add(id,item.artifact?{version:item.entry.version,treeHash:item.artifact.treeHash}:undefined)).contentId
     contentId=added
-    setListing(current=>current&&{...current,items:current.items.map(row=>row.entry.id===id?{...row,addedContentId:added}:row)})
+    catalogStore.recordContent(item,added)
+    if(!item.artifact)void catalogStore.refresh(true,true).catch(()=>{})
    }
   }catch(error){setAddErrors(current=>({...current,[id]:t('market.catalog.official.addFailed',{reason:localizeWorkError(locale,error)})}));setBusy(undefined);return}
   try{
@@ -262,8 +267,9 @@ export function MarketCatalogSection({search,sidebar=false,presentation,cardLayo
   setBusy(id)
   let contentId:string
   try{
-   contentId=(await api.add(id)).contentId
-   setListing(current=>current&&{...current,items:current.items.map(row=>row.entry.id===id?{...row,addedContentId:contentId}:row)})
+   contentId=(await api.add(id,item.artifact?{version:item.entry.version,treeHash:item.artifact.treeHash}:undefined)).contentId
+   catalogStore.recordContent(item,contentId)
+   if(!item.artifact)void catalogStore.refresh(true,true).catch(()=>{})
   }catch(error){setAddErrors(current=>({...current,[id]:t('market.catalog.official.addFailed',{reason:localizeWorkError(locale,error)})}));setBusy(undefined);return}
   try{await openContent(contentId)}catch(error){setAddErrors(current=>({...current,[id]:t('market.catalog.official.openFailed',{reason:localizeWorkError(locale,error)})}))}
   finally{setBusy(undefined)}
@@ -284,6 +290,7 @@ export function MarketCatalogSection({search,sidebar=false,presentation,cardLayo
   setBusy(id);setAddErrors(current=>{const {[id]:_,...rest}=current;return rest})
   try{
    const receipt=await api.addRole(id,item.entry.version)
+   void catalogStore.refresh(true,true).catch(()=>{})
    setRoleReceipts(current=>({...current,[id]:receipt}))
    cancelRole(id)
    // 完整就绪（或旧 v1 已有）即跳转到该员工；资源未完成时留在卡片上如实列出并可继续
@@ -339,6 +346,7 @@ export function MarketCatalogSection({search,sidebar=false,presentation,cardLayo
  const toolRow=search&&!sidebar?<div className={css.toolRow}>{search}{filterBar}</div>:null
  const body=<>
   {sidebar?search:null}
+  {listing&&readError&&<p className={css.error} role="alert">{readError}<button type="button" onClick={()=>setRevision(value=>value+1)}>{t('market.catalog.official.retry')}</button></p>}
   {readStatus&&<ReadState key={revision} status={readStatus} subject={t('market.catalog.official.readSubject')} loadingLabel={t('market.catalog.official.loading')} reason={readError} skeleton={<MarketCatalogSkeleton layout={sidebar||search?'cards':layout} grouped={!!search&&!sidebar&&!query.trim()}/>} cancel={()=>stopRead('cancelled')} retry={()=>setRevision(value=>value+1)} onTimeout={()=>stopRead('timeout')} {...(onBack?{back:onBack}:{})}/>}
   {(listing||local.length>0)&&<>
    {(!search||filtered)&&<MarketResultLine count={rows.length}/>}

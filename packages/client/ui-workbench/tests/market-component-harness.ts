@@ -1,4 +1,5 @@
 import * as moduleIndex from '../src/client/market-module-index.ts'
+import * as catalogStore from '../src/client/market-catalog-store.ts'
 import {readFileSync} from 'node:fs'
 import ts from 'typescript'
 import {toolbarIconComponent} from './toolbar-icon-component-fixture.ts'
@@ -49,6 +50,7 @@ export function mount(file:string,additional:Record<string,unknown>={},expose:re
  // 分类使用真实默认配置及 hook，未提供 provider 时仍走产品默认投影。
  Object.assign(React,{createContext:(value:unknown)=>({value}),useContext:(context:{value:unknown})=>context.value})
  modules['@teloa/contract']??=contract
+ modules['./market-catalog-store.js']??=catalogStore
  // 真钩子按实际依赖加载；普通会话测试自己的 React/契约替身不必实现无关的市场 Provider。
  const code=ts.transpileModule(readFileSync(new URL('../src/client/'+file,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText
  const exported:Record<string,any>={}

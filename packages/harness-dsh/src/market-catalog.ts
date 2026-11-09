@@ -22,12 +22,13 @@ const sha256=(text:string)=>createHash('sha256').update(text).digest('hex')
 const LIST_REQUEST_KEYS=['cursor','limit','query','kind','marketplace','sort'] as const
 const VALID_LIST_KEYS=new Set<string>(LIST_REQUEST_KEYS)
 
-const VALID_RESPONSE_KEYS=new Set(['catalogVersion','items','nextCursor','counts','skipped'])
+const VALID_RESPONSE_KEYS=new Set(['catalogVersion','revision','items','nextCursor','counts','skipped'])
 /** 目录回包逐条复核：条目、工件清单（上游与模型条目为 null）、已添加内容 id、已建岗位 id（仅 role 条目）、共享密钥组（仅分组技能）、五类计数与跳过计数；不透传额外字段。 */
-function encodeList(value:unknown):{catalogVersion:string;items:MarketCatalogListItem[];nextCursor:string|null;counts:MarketCatalogListCounts;skipped:MarketCatalogListSkipped}{
+function encodeList(value:unknown):{catalogVersion:string;revision?:string;items:MarketCatalogListItem[];nextCursor:string|null;counts:MarketCatalogListCounts;skipped:MarketCatalogListSkipped}{
  try{
   if(!isRecord(value)||typeof value.catalogVersion!=='string'||!/^[0-9A-Za-z][0-9A-Za-z.-]{0,39}$/.test(value.catalogVersion)||!Array.isArray(value.items)||value.items.length>500)throw hostBad()
   if(Object.keys(value).some(k=>!VALID_RESPONSE_KEYS.has(k)))throw hostBad()
+  if(Object.hasOwn(value,'revision')&&(typeof value.revision!=='string'||!/^[0-9a-f]{64}$/.test(value.revision)))throw hostBad()
   if(!('nextCursor' in value)||(value.nextCursor!==null&&typeof value.nextCursor!=='string'))throw hostBad()
   const counts=value.counts,skipped=value.skipped
   if(!isRecord(counts)||Object.keys(counts).length!==marketEntryKinds.length||marketEntryKinds.some(kind=>!Number.isSafeInteger(counts[kind])||(counts[kind] as number)<0))throw hostBad()
@@ -35,15 +36,17 @@ function encodeList(value:unknown):{catalogVersion:string;items:MarketCatalogLis
   const items=value.items.map(item=>{
    // contents 可选（官方方案包内各类资源数量，存在才加入键集）；其余五键必须齐全
    const hasContents=isRecord(item)&&Object.hasOwn(item,'contents')
-   if(!isRecord(item)||Object.keys(item).length!==(hasContents?6:5)||!('secretGroup' in item)||!('entry' in item)||!('artifact' in item)||!(item.addedContentId===null||uuid(item.addedContentId))||!(item.addedRoleId===null||uuid(item.addedRoleId)))throw hostBad()
+   const hasModuleKey=isRecord(item)&&Object.hasOwn(item,'moduleKey')
+   if(!isRecord(item)||Object.keys(item).length!==5+Number(hasContents)+Number(hasModuleKey)||!('secretGroup' in item)||!('entry' in item)||!('artifact' in item)||!(item.addedContentId===null||uuid(item.addedContentId))||!(item.addedRoleId===null||uuid(item.addedRoleId)))throw hostBad()
+   if(hasModuleKey&&(typeof item.moduleKey!=='string'||!/^[0-9a-f]{64}$/.test(item.moduleKey)))throw hostBad()
    const entry=readMarketCatalogEntry(item.entry)
    if(entry.kind!=='role'&&item.addedRoleId!==null)throw hostBad()
    // 上游条目：artifact 为 null，跳过工件校验；模型条目无工件，回包必须恰为 null；在线索引的非 stdio 连接器可为 null
    if(entry.kind==='model'&&item.artifact!==null)throw hostBad()
    const artifact=entry.delivery==='upstream'||entry.kind==='model'||item.artifact===null&&marketConnectorArtifactOptional(entry)?null:readMarketCatalogArtifact(item.artifact,entry,sha256)
-   return {entry,artifact,addedContentId:item.addedContentId as string|null,addedRoleId:item.addedRoleId as string|null,secretGroup:readMarketCatalogListSecretGroup(item.secretGroup,entry),...(hasContents?{contents:readMarketCatalogListContents(item.contents,entry)}:{})}
+   return {entry,artifact,addedContentId:item.addedContentId as string|null,addedRoleId:item.addedRoleId as string|null,secretGroup:readMarketCatalogListSecretGroup(item.secretGroup,entry),...(hasContents?{contents:readMarketCatalogListContents(item.contents,entry)}:{}),...(hasModuleKey?{moduleKey:item.moduleKey as string}:{})}
   })
-  return {catalogVersion:value.catalogVersion,items,nextCursor:value.nextCursor as string|null,counts:{...counts} as MarketCatalogListCounts,skipped:{unknownKind:skipped.unknownKind as number,newerApp:skipped.newerApp as number}}
+  return {catalogVersion:value.catalogVersion,...(typeof value.revision==='string'?{revision:value.revision}:{}),items,nextCursor:value.nextCursor as string|null,counts:{...counts} as MarketCatalogListCounts,skipped:{unknownKind:skipped.unknownKind as number,newerApp:skipped.newerApp as number}}
  }catch(error){if(error instanceof WorkError&&error.code==='teloa/invalid-host-response')throw error;throw hostBad()}
 }
 

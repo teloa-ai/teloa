@@ -48,12 +48,17 @@ function App(){const [state,change]=React.useState({items:[],intents:[]}),[selec
  const bundle=Array.isArray(built)?built[0]:built;assert.ok(bundle&&'output'in bundle);const script=bundle.output.find(row=>row.type==='chunk')!.code
  const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close());const errors:string[]=[]
  const open=async()=>{const context=await browser.newContext({viewport:{width:1280,height:1000}});t.after(()=>context.close());const page=await context.newPage();page.setDefaultTimeout(3000);page.on('pageerror',(error:Error)=>errors.push(error.message));await page.route('**/*',(route:any)=>{const url=route.request().url();return url==='http://127.0.0.1/'?route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset=utf-8><div id="root"></div><script src="/fixture.js"></script>'}):url==='http://127.0.0.1/fixture.js'?route.fulfill({contentType:'text/javascript; charset=utf-8',body:script}):route.abort()});await page.goto('http://127.0.0.1/');return page}
- const page=await open();await page.getByRole('heading',{name:'应用',exact:true}).waitFor().catch(async (error:Error)=>{throw Error(error.message+'\n'+JSON.stringify({errors,body:await page.locator('body').innerText()}))});const mine=page.getByRole('button',{name:'我的应用 1',exact:true}),query=page.getByRole('searchbox',{name:'在应用和技能中搜索',exact:true})
- await mine.click();await query.fill('internal-comms');await page.getByRole('button',{name:/^internal-comms/}).click();await page.getByRole('dialog',{name:'internal-comms',exact:true}).getByText('原个人技能正文',{exact:true}).waitFor()
+ const page=await open(),panel=page.getByRole('region',{name:'应用模块',exact:true});await panel.waitFor()
+ await panel.getByRole('button',{name:'已安装',exact:true}).click()
+ const query=page.getByRole('searchbox',{name:'在应用和技能中搜索',exact:true})
+ await query.fill('internal-comms');await page.getByRole('button',{name:/^internal-comms/}).click();await page.getByRole('dialog',{name:'internal-comms',exact:true}).getByText('原个人技能正文',{exact:true}).waitFor()
  await page.reload();await page.getByRole('dialog',{name:'internal-comms',exact:true}).getByText('原个人技能正文',{exact:true}).waitFor();await page.keyboard.press('Escape')
- assert.equal(await mine.getAttribute('aria-pressed'),'true');assert.equal(await query.inputValue(),'internal-comms');await page.getByRole('button',{name:/^internal-comms/}).waitFor()
- await query.fill('');await mine.click();const category=await page.evaluate(()=>(window as any).appsNavigation.categoryTitle);await page.getByRole('button',{name:category,exact:true}).click();await query.fill('官方远程');await page.getByRole('button',{name:/^官方远程连接器/}).waitFor()
- await page.reload();assert.equal(await page.getByRole('button',{name:category,exact:true}).getAttribute('aria-pressed'),'true');assert.equal(await mine.getAttribute('aria-pressed'),'false');assert.equal(await query.inputValue(),'官方远程');await page.getByRole('button',{name:/^官方远程连接器/}).waitFor()
+ assert.equal(await panel.getByRole('button',{name:'已安装',exact:true}).getAttribute('aria-pressed'),'true');assert.equal(await query.inputValue(),'internal-comms')
+ await query.fill('');await panel.getByRole('button',{name:'目录',exact:true}).click()
+ const category=await page.evaluate(()=>(window as any).appsNavigation.categoryTitle),categoryButton=panel.getByRole('button',{name:new RegExp('^'+category)})
+ await categoryButton.click();const search=panel.getByRole('textbox',{name:'搜索模块',exact:true});await search.fill('官方远程');await panel.locator('[data-module]').filter({hasText:'官方远程连接器'}).waitFor()
+ await page.reload();await categoryButton.waitFor();assert.equal(await categoryButton.getAttribute('aria-pressed'),'true');assert.equal(await search.inputValue(),'官方远程')
+ assert.equal(await panel.getByRole('button',{name:'目录',exact:true}).getAttribute('aria-pressed'),'true')
  assert.deepEqual(await page.evaluate(()=>(window as any).appsNavigation.writes),[])
- const isolated=await open();await isolated.getByRole('heading',{name:'应用',exact:true}).waitFor();assert.equal(await isolated.getByRole('button',{name:'我的应用 1',exact:true}).getAttribute('aria-pressed'),'false');assert.equal(await isolated.getByRole('searchbox').inputValue(),'');assert.deepEqual(errors,[])
+ const isolated=await open();const isolatedPanel=isolated.getByRole('region',{name:'应用模块',exact:true});await isolatedPanel.waitFor();assert.equal(await isolatedPanel.getByRole('button',{name:'目录',exact:true}).getAttribute('aria-pressed'),'true');assert.equal(await isolatedPanel.getByRole('textbox',{name:'搜索模块'}).inputValue(),'');assert.deepEqual(errors,[])
 })

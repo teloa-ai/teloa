@@ -16,6 +16,14 @@ const added={receipt:{requestId:'11111111-1111-4111-8111-111111111111',contentId
 const realList=(_actor?:unknown,request?:Record<string,unknown>)=>new OfficialCatalogService({import:async()=>{throw Error('unused')},findByIdentity:async()=>null,findByCatalogSources:async()=>new Map<string,string>()}).list({ownerId:'local:owner',kind:'human'},request as never)
 const noRole=async()=>{throw Error('unused')}
 
+test('完整目录修订与固定模块关联经宿主严格转发；非法新增字段仍拒绝',async()=>{
+ const listed=await realList(),value={...listed,revision:'c'.repeat(64),items:listed.items.map((item,index)=>index===0?{...item,moduleKey:'d'.repeat(64)}:item)}
+ const handle=(response:unknown)=>createMarketCatalogHandler('local:owner',async()=>({list:async()=>response,add:noRole,addRole:noRole}),encodeReceipt)('market-catalog/list',{})
+ const result=await handle(value) as typeof value
+ assert.equal(result.revision,value.revision);assert.equal(result.items[0]?.moduleKey,'d'.repeat(64))
+ for(const invalid of [{...value,revision:'name'},{...value,items:[{...value.items[0],moduleKey:'title'}]},{...value,items:[{...value.items[0],extra:true}]}])await assert.rejects(handle(invalid),{code:'teloa/invalid-host-response'})
+})
+
 test('目录列表逐条复核后返回，添加只收请求身份与条目标识',async()=>{
  const calls:unknown[]=[]
  const handle=createMarketCatalogHandler('local:owner',async()=>({list:realList,add:async(actor,input)=>{calls.push([actor,input]);return added},addRole:noRole}),encodeReceipt)

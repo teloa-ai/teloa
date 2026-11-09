@@ -164,7 +164,7 @@ test('目录区块不再出现来源筛选或来源并列导航；分类切换�
   for(const effect of app.effects)effect()
   await new Promise(resolve=>setTimeout(resolve,0))
  }
- assert.deepEqual(seen,['teloa','teloa','teloa'],'任何分类都只读一次 Teloa 官方目录')
+ assert.deepEqual(seen,['teloa'],'不同分类和详情共用同一份完整目录')
 })
 
 test('上游 GitHub 来源链接逐段编码，空格与非 ASCII 路径生成规范链接',async()=>{
@@ -181,7 +181,7 @@ test('目录重复游标或超过分页上限时不把截断目录当作完整�
  let page=0
  const huge={list:async()=>({catalogVersion:'test',items:[],nextCursor:String(++page)})}
  await assert.rejects(loadCatalogListing(huge as never))
- assert.equal(page,20)
+ assert.equal(page,100)
 })
 
 test('跨页目录版本变化或重复资源时拒绝读取；完整 20 页允许读取',async()=>{

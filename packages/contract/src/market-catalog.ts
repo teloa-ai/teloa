@@ -276,7 +276,8 @@ export type MarketCatalogArtifact={files:MarketCatalogArtifactFile[];treeHash:st
 export type MarketCatalogIndexEntry=((MarketCatalogSkillEntry|MarketCatalogSolutionEntry|MarketCatalogDashboardEntry|MarketCatalogConnectorEntry|MarketCatalogRoleEntry)&{artifact:MarketCatalogArtifact})|(MarketCatalogModelEntry&{artifact:null})
 export type MarketCatalogIndex={format:'teloa.market-catalog/v1';catalogVersion:string;entries:MarketCatalogIndexEntry[]}
 /** 宿主 `market-catalog/list` 回包条目；上游条目 artifact 为 null；`addedContentId` 未添加或内置条目为 null；`addedRoleId` 是本人按该 role 条目版本已建的岗位，非 role 条目恒为 null。 */
-export type MarketCatalogListItem={entry:MarketCatalogEntry;artifact:MarketCatalogArtifact|null;addedContentId:string|null;addedRoleId:string|null;secretGroup:MarketCatalogListSecretGroup|null;contents?:MarketCatalogListContents}
+/** moduleKey 由宿主按固定来源核验，关联同一资源在包模块目录中的条目；不是按标题推断的身份。 */
+export type MarketCatalogListItem={entry:MarketCatalogEntry;artifact:MarketCatalogArtifact|null;addedContentId:string|null;addedRoleId:string|null;secretGroup:MarketCatalogListSecretGroup|null;contents?:MarketCatalogListContents;moduleKey?:string}
 /** 方案包资源类型（与行业清单的资源类型一致，顺序即界面「包含」摘要的取数顺序）。 */
 export const marketSolutionResourceKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type MarketSolutionResourceKind=typeof marketSolutionResourceKinds[number]
@@ -295,7 +296,7 @@ export type MarketCatalogListRequest={cursor?:string;limit?:number;query?:string
 /** counts 在过滤前对全量条目一次算出；skipped 来自最近一次采用的 v2 在线索引（无在线索引时全 0）。 */
 export type MarketCatalogListCounts=Record<MarketEntryKind,number>
 export type MarketCatalogListSkipped={unknownKind:number;newerApp:number}
-export type MarketCatalogListResponse={catalogVersion:string;items:MarketCatalogListItem[];nextCursor:string|null;counts:MarketCatalogListCounts;skipped:MarketCatalogListSkipped}
+export type MarketCatalogListResponse={catalogVersion:string;revision?:string;items:MarketCatalogListItem[];nextCursor:string|null;counts:MarketCatalogListCounts;skipped:MarketCatalogListSkipped}
 export const emptyMarketCatalogCounts=():MarketCatalogListCounts=>({solution:0,dashboard:0,role:0,skill:0,connector:0,model:0})
 
 const bad=(message:string)=>new WorkError('teloa/invalid-input',message)

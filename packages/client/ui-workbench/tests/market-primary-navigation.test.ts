@@ -25,7 +25,7 @@ test('市场默认进入首位团队；全部模块和模型有可访问入口�
 
 test('团队目录包含本人可见业务包，员工目录索引完整包内模块，官方区不重复补入这些模块',()=>{
  const employees=render('employees'),teams=directory(render('teams')).props
- assert.deepEqual(directory(employees).props.kinds,['role']);assert.deepEqual(directory(employees).props.localRows,[])
+ assert.equal(employees.some(node=>node.type===section),false);assert.equal(employees.find(node=>node.type===moduleDirectory)?.props.catalogApi,marketCatalogApi)
  assert.ok(teams.localRows.some((row:any)=>row.key==='bundle-general'),'单员工业务方案仍是团队')
  assert.ok(teams.localRows.some((row:any)=>row.key==='bundle-security'))
  assert.deepEqual(employees.find(node=>node.type===moduleDirectory)?.props.items,fixture)
@@ -54,13 +54,14 @@ test('团队分类只看明确用途，目录组成计数不改变类别；看�
   assert.equal(presentation.marketPrimaryCatalogItem(entry,'employees'),false)
  }
  assert.equal(presentation.marketPrimaryCatalogItem({entry:{kind:'dashboard'}} as any,'teams'),false)
- assert.equal(directory(render('dashboard')).props.kinds[0],'dashboard')
+ assert.equal(render('dashboard').find(node=>node.type===moduleDirectory)?.props.type,'dashboard')
 })
 
 test('搜索保留当前类型；全部入口搜索全目录，应用连接搜索仍交给实际目录',()=>{
- for(const [category,kind] of [['home','solution'],['teams','solution'],['employees','role']] as const){
+ for(const [category,kind] of [['home','solution'],['teams','solution']] as const){
   const props=directory(render(category,'报告')).props;assert.deepEqual(props.kinds,[kind]);assert.equal(props.query,'报告')
  }
+ assert.equal(render('employees','报告').find(node=>node.type===moduleDirectory)?.props.query,'报告')
  assert.equal(directory(render('all','报告')).props.kinds,undefined)
  assert.equal(apps(render('apps','报告')).props.view.query,'报告')
 })

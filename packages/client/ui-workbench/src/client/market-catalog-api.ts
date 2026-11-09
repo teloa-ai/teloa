@@ -4,7 +4,7 @@ import type {MarketReviewsApi} from './market-reviews-api.js'
 import {validateIndustryManifest,type IndustryManifest} from './industry-manifest.ts'
 
 type Call=(endpoint:string,payload:unknown)=>Promise<unknown>
-export type MarketCatalogItem={entry:MarketCatalogEntry;artifact:MarketCatalogArtifact|null;addedContentId:string|null;addedRoleId:string|null;secretGroup:MarketCatalogListSecretGroup|null;contents?:MarketCatalogListContents}
+export type MarketCatalogItem={entry:MarketCatalogEntry;artifact:MarketCatalogArtifact|null;addedContentId:string|null;addedRoleId:string|null;secretGroup:MarketCatalogListSecretGroup|null;contents?:MarketCatalogListContents;moduleKey?:string}
 /** 官方方案产品页的数据：方案包清单（已按清单格式复核）与判定为只读的接入源资源标识。 */
 export type MarketCatalogSolutionPackage={manifest:IndustryManifest;readOnlyResources:string[]}
 /** 目录员工完整资源安装的单项状态：needs-user 只表示已登记、待本人授权的连接或模型设置。 */
@@ -13,7 +13,7 @@ export type CatalogRoleResource={kind:string;title:string;state:'done'|'pending'
 export type CatalogRoleInstall={complete:boolean;loadId:string;roleState:string|null;next:'resume'|'connect'|'retry'|'review'|null;resources:CatalogRoleResource[]}
 /** 目录员工添加回执：旧 v1 无 install；skills 在完整资源安装中为员工实际绑定的原生名。 */
 export type CatalogRoleReceipt={roleId:string|null;status:'created'|'existing'|'pending';skills:string[];install?:CatalogRoleInstall}
-export type MarketCatalogListing={catalogVersion:string;items:MarketCatalogItem[];nextCursor:string|null;counts:MarketCatalogListCounts;skipped:MarketCatalogListSkipped}
+export type MarketCatalogListing={catalogVersion:string;revision?:string;items:MarketCatalogItem[];nextCursor:string|null;counts:MarketCatalogListCounts;skipped:MarketCatalogListSkipped}
 /** reviews 缺省时（旧宿主、测试替身）应用不显示评价。 */
 export type MarketCatalogApi=ReturnType<typeof createMarketCatalogApi>&{reviews?:MarketReviewsApi}
 /** 市场二期安装量榜单：条目 ID → 累计安装量与近 7 日安装量。 */
@@ -42,16 +42,16 @@ export function catalogAlternatives(entry:MarketCatalogEntry,items:readonly Mark
 export async function loadCatalogListing(api:Pick<MarketCatalogApi,'list'>,marketplace:'teloa'='teloa'):Promise<MarketCatalogListing>{
  const items:MarketCatalogItem[]=[],seenIds=new Set<string>(),seenCursors=new Set<string>()
  let cursor:string|null=null,first:MarketCatalogListing|undefined
- for(let page=0;page<20;page++){
+ for(let page=0;page<100;page++){
   const value=await api.list({marketplace,limit:50,...(cursor?{cursor}:{})})
   first??=value
-  if(value.catalogVersion!==first.catalogVersion)throw Error('teloa/source-unavailable')
+  if(value.catalogVersion!==first.catalogVersion||value.revision!==first.revision||marketEntryKinds.some(kind=>value.counts?.[kind]!==first!.counts?.[kind])||value.skipped?.unknownKind!==first.skipped?.unknownKind||value.skipped?.newerApp!==first.skipped?.newerApp)throw Error('teloa/source-unavailable')
   for(const item of value.items){
    if(seenIds.has(item.entry.id))throw Error('teloa/source-unavailable')
    seenIds.add(item.entry.id);items.push(item)
   }
   cursor=value.nextCursor
-  if(!cursor)return {catalogVersion:first.catalogVersion,items,nextCursor:null,counts:first.counts??emptyMarketCatalogCounts(),skipped:first.skipped??{unknownKind:0,newerApp:0}}
+  if(!cursor)return {...first,items,nextCursor:null,counts:first.counts??emptyMarketCatalogCounts(),skipped:first.skipped??{unknownKind:0,newerApp:0}}
   if(seenCursors.has(cursor))throw Error('teloa/source-unavailable')
   seenCursors.add(cursor)
  }
@@ -62,7 +62,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const uuid=(value:unknown):value is string=>typeof value==='string'&&UUID.test(value)
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
 
-const VALID_LIST_KEYS=new Set(['catalogVersion','items','nextCursor','counts','skipped'])
+const VALID_LIST_KEYS=new Set(['catalogVersion','revision','items','nextCursor','counts','skipped'])
 
 /** 浏览器端只做结构复核：宿主已按固定快照核验字节与树摘要，这里防止把异常回包当目录展示。 */
 function artifact(value:unknown):MarketCatalogArtifact{
@@ -83,12 +83,15 @@ function listing(value:unknown):MarketCatalogListing{
   const keys=Object.keys(value)
   if(keys.some(k=>!VALID_LIST_KEYS.has(k)))throw Error()
   if(typeof value.catalogVersion!=='string'||!/^[0-9A-Za-z][0-9A-Za-z.-]{0,39}$/.test(value.catalogVersion)||!Array.isArray(value.items)||value.items.length>500)throw Error()
+  if(Object.hasOwn(value,'revision')&&(typeof value.revision!=='string'||!/^[0-9a-f]{64}$/.test(value.revision)))throw Error()
   if('nextCursor' in value&&value.nextCursor!==null&&(typeof value.nextCursor!=='string'||!value.nextCursor||value.nextCursor.length>120))throw Error()
   const nextCursor=typeof value.nextCursor==='string'?value.nextCursor:null
   const items=value.items.map((input:unknown)=>{
    // contents 可选：官方方案包内各类资源数量，存在才加入键集（旧宿主回包没有）
    const hasContents=record(input)&&Object.hasOwn(input,'contents')
-   if(!record(input)||Object.keys(input).length!==(hasContents?6:5)||!('entry' in input&&'artifact' in input&&'addedContentId' in input&&'addedRoleId' in input&&'secretGroup' in input))throw Error()
+   const hasModuleKey=record(input)&&Object.hasOwn(input,'moduleKey')
+   if(!record(input)||Object.keys(input).length!==5+Number(hasContents)+Number(hasModuleKey)||!('entry' in input&&'artifact' in input&&'addedContentId' in input&&'addedRoleId' in input&&'secretGroup' in input))throw Error()
+   if(hasModuleKey&&(typeof input.moduleKey!=='string'||!/^[0-9a-f]{64}$/.test(input.moduleKey)))throw Error()
    if(input.addedContentId!==null&&!uuid(input.addedContentId))throw Error()
    if(input.addedRoleId!==null&&!uuid(input.addedRoleId))throw Error()
    const entry=readMarketCatalogEntry(input.entry)
@@ -96,14 +99,14 @@ function listing(value:unknown):MarketCatalogListing{
    // 上游条目 artifact 为 null；模型条目无工件，回包必须恰为 null；在线索引的非 stdio 连接器可为 null
    if(entry.kind==='model'&&input.artifact!==null)throw Error()
    const art=entry.delivery==='upstream'||entry.kind==='model'||input.artifact===null&&marketConnectorArtifactOptional(entry)?null:artifact(input.artifact)
-   return {entry,artifact:art,addedContentId:input.addedContentId as string|null,addedRoleId:input.addedRoleId as string|null,secretGroup:readMarketCatalogListSecretGroup(input.secretGroup,entry),...(hasContents?{contents:readMarketCatalogListContents(input.contents,entry)}:{})}
+   return {entry,artifact:art,addedContentId:input.addedContentId as string|null,addedRoleId:input.addedRoleId as string|null,secretGroup:readMarketCatalogListSecretGroup(input.secretGroup,entry),...(hasContents?{contents:readMarketCatalogListContents(input.contents,entry)}:{}),...(hasModuleKey?{moduleKey:input.moduleKey as string}:{})}
   })
   const count=(v:unknown)=>Number.isSafeInteger(v)&&(v as number)>=0
   const rawCounts=value.counts,skipped=value.skipped
   const counts=record(rawCounts)&&!Object.hasOwn(rawCounts,'dashboard')&&Object.keys(rawCounts).length===marketEntryKinds.length-1?{...rawCounts,dashboard:0}:rawCounts
   if(!record(counts)||Object.keys(counts).length!==marketEntryKinds.length||marketEntryKinds.some(kind=>!count(counts[kind])))throw Error()
   if(!record(skipped)||Object.keys(skipped).length!==2||!count(skipped.unknownKind)||!count(skipped.newerApp))throw Error()
-  return {catalogVersion:value.catalogVersion,items,nextCursor,counts:{...counts} as MarketCatalogListCounts,skipped:{unknownKind:skipped.unknownKind as number,newerApp:skipped.newerApp as number}}
+  return {catalogVersion:value.catalogVersion,...(typeof value.revision==='string'?{revision:value.revision}:{}),items,nextCursor,counts:{...counts} as MarketCatalogListCounts,skipped:{unknownKind:skipped.unknownKind as number,newerApp:skipped.newerApp as number}}
  }catch{throw Error('官方目录回包格式不正确。')}
 }
 const cleared=['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/source-unavailable','teloa/storage-corrupt']

@@ -16,7 +16,7 @@ const item=(id:string,kind:preview.MarketItem['kind'],patch:Partial<preview.Mark
 const render=(category:string,items:readonly preview.MarketItem[]=[])=>nodes(mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...marketProps({category},items),marketCatalogApi}))
 
 test('每个类型页签只接对应类型的官方目录：方案页不再混入技能、连接、模型；Apps 页改接统一应用目录',()=>{
- const expected:Record<string,string[]|null>={home:['solution'],employees:['role'],teams:['solution'],apps:null,industry:['solution'],agent:['role'],skill:['skill'],connector:null,model:['model'],knowledge:null,'work-template':null,plugin:null,intents:null}
+ const expected:Record<string,string[]|null>={home:['solution'],employees:null,teams:['solution'],apps:null,industry:['solution'],agent:null,skill:null,connector:null,model:['model'],knowledge:null,'work-template':null,plugin:null,intents:null}
  for(const [category,kinds] of Object.entries(expected)){
   const tree=render(category),sections=tree.filter(node=>node.type===section)
   // 841731c：旧扩展（plugin）分类归一到统一应用目录，与 Apps 页是同一入口。
@@ -36,12 +36,13 @@ test('每个类型页签只接对应类型的官方目录：方案页不再混�
 // 2026-10-14 来源收口（unify curated Teloa market）：官方推荐只读 Teloa 目录，本人导入与历史内容留在「已添加」及原深链，不再并进官方列表。
 const openDirect=(category:string,items:readonly preview.MarketItem[],itemId:string)=>nodes(mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...marketProps({category},items),itemId,marketCatalogApi}))
 
-test('模块目录与官方发现分区展示，固定来源详情继续可达',()=>{
+test('包内与旧独立目录共用模块列表，固定来源详情继续可达',()=>{
  const local=(tree:ReturnType<typeof render>)=>tree.some(node=>node.type===catalogModule.MarketResourceCatalog)
- const rowsOf=(tree:ReturnType<typeof render>)=>tree.find(node=>node.type===section)!.props.localRows as {key:string;tag:string}[]
  const skill=render('skill',[item('skill-a','skill')])
  assert.equal(local(skill),false)
- assert.deepEqual(rowsOf(skill),[],'本人技能不混进官方技能目录')
+ assert.equal(skill.some(node=>node.type===section),false,'不再挂第二个独立目录')
+ assert.equal(skill.find(node=>node.type===moduleDirectory)?.props.catalogApi,marketCatalogApi)
+ assert.equal(skill.find(node=>node.type===moduleDirectory)?.props.items[0].id,'skill-a')
  assert.ok(render('connector').some(node=>node.type===appsDirectory))
  assert.equal(render('knowledge').find(node=>node.type===moduleDirectory)?.props.type,'knowledge')
  assert.ok(openDirect('skill',[item('skill-a','skill')],'skill-a').some(node=>node.props.item?.id==='skill-a'),'本人技能仍按原身份打开详情')
