@@ -178,9 +178,11 @@ async function setup(t:TestContext,opts:{requiresUserClientId?:boolean;host?:'12
  const env=await makeCtx(t,opts.host,portOf(root))
  const entry=oauthEntry(fake.serverUrl,opts)
  const captured:Partial<OAuthFlowManagerOptions>[]=[]
- const managed=createManagedMcpConnectionHandler(env.ctx,root,()=>entry,undefined,testManager(captured),opts.usages?{list:async()=>opts.usages!}:undefined)
+ let manager!:OAuthFlowManager
+ const createManager=testManager(captured)
+ const managed=createManagedMcpConnectionHandler(env.ctx,root,()=>entry,undefined,options=>manager=createManager(options),opts.usages?{list:async()=>opts.usages!}:undefined)
  t.after(()=>managed.dispose())
- return {root,fake,entry,captured,...env,...managed}
+ return {root,fake,entry,captured,manager,...env,...managed}
 }
 
 async function addAndStart(s:Awaited<ReturnType<typeof setup>>){
@@ -551,13 +553,19 @@ test('并发：刷新进行中删除连接 → 最终无客户端、无工具注
  assert.deepEqual(await s.handler('mcp-connections/list',{}),{items:[]})
 })
 
-test('并发：回调换取进行中删除连接 → 不重连、令牌已吊销、不留凭据文件',async t=>{
+test('并发：回调换取进行中删除连接 → 不重连、令牌已吊销、不留凭据文件',{timeout:5000},async t=>{
  const s=await setup(t)
  const {rec,state}=await addAndStart(s)
  const gate=gateTokens(s.fake,'authorization_code')
  const pending=callback(s,{state,code:'good-code'})
  await gate.arrived
+ t.after(()=>gate.release())
+ // 删除完成配置与凭据预检，排入连接锁后才结束令牌换取，避免依赖磁盘读取和网络回包的偶然顺序。
+ let queued!:()=>void
+ const deletionQueued=new Promise<void>(resolve=>{queued=resolve}),exclusive=s.manager.exclusive.bind(s.manager)
+ t.mock.method(s.manager,'exclusive',<T>(serverName:string,task:()=>Promise<T>)=>{const result=exclusive(serverName,task);queued();return result})
  const deleting=s.handler('mcp-connections/delete',{id:rec.id})
+ await deletionQueued
  gate.release()
  const [res]=await Promise.all([pending,deleting])
  await res.text()
@@ -855,14 +863,14 @@ test('安全自查：RPC 回包白名单——add / oauth-start / oauth-status /
  }
 })
 
-test('安全自查：代理无法触发 OAuth——会话工具端口只含 add/connect/list，任务工具候选只有 mcp__ 工具名，oauth 端点不在任何工具注册面',async t=>{
+test('安全自查：代理无法触发 OAuth——会话工具端口只含 add/connect/list/program，任务工具候选只有 mcp__ 工具名，oauth 端点不在任何工具注册面',async t=>{
  const {readFile:read}=await import('node:fs/promises')
  const srcDir=fileURLToPath(new URL('../src/',import.meta.url))
  const sessionTools=await read(join(srcDir,'market-session-tools.ts'),'utf8')
- assert.match(sessionTools,/mcp:\(endpoint:'mcp-connections\/add'\|'mcp-connections\/connect'\|'mcp-connections\/list',payload:unknown(?:,signal\?:AbortSignal,management\?:ResourceManagementAuthorization)?\)=>Promise<unknown>/)
+ assert.match(sessionTools,/mcp:\(endpoint:'mcp-connections\/add'\|'mcp-connections\/connect'\|'mcp-connections\/list'\|'mcp-connections\/program',payload:unknown(?:,signal\?:AbortSignal,management\?:ResourceManagementAuthorization)?\)=>Promise<unknown>/)
  const called=[...sessionTools.matchAll(/ports\.mcp\('([^']+)'/g)].map(match=>match[1])
  assert.ok(called.length>0)
- assert.deepEqual([...new Set(called)].sort(),['mcp-connections/add','mcp-connections/connect','mcp-connections/list'])
+ assert.deepEqual([...new Set(called)].sort(),['mcp-connections/add','mcp-connections/connect','mcp-connections/list','mcp-connections/program'])
  // oauth-start / oauth-status 只出现在受管连接模块的端点表里，由本人 RPC 分派
  const offenders:string[]=[]
  for(const item of await readdir(srcDir,{withFileTypes:true})){

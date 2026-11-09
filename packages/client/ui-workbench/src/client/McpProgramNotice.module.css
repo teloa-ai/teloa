@@ -1,0 +1,5 @@
+.notice{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere;padding:12px;border:1px solid var(--teloa-border);border-radius:10px;background:var(--teloa-surface)}
+.notice h3,.notice p{margin:0}
+.notice h3{font-size:var(--teloa-font-control);font-weight:var(--teloa-weight-heading)}
+.notice button{justify-self:start}
+.notice code{white-space:pre-wrap}

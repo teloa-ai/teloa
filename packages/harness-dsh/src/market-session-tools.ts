@@ -1,4 +1,4 @@
-import {readIndustryModelObservations,type IndustryModelObservation} from '@teloa/contract'
+import {readManagedMcpProgram,type ManagedMcpProgram,readIndustryModelObservations,type IndustryModelObservation} from '@teloa/contract'
 import {isGithubRepositoryName,marketCatalogUpstreamTreeHash,marketConnectorArtifactOptional,MARKET_CATALOG_MAX_FILES,MARKET_CATALOG_MAX_FILE_SIZE,MARKET_CATALOG_MAX_TOTAL_SIZE} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import type {Context} from '@deepseek-ai/cordis'
@@ -35,7 +35,7 @@ export type MarketSessionToolsPorts=Pick<PlanToolsPorts,'owner'|'conversation'|'
  github:(endpoint:'market/github/resolve',payload:unknown)=>Promise<unknown>
  content:(endpoint:'market-content/import-github-skill'|'market-content/get',payload:unknown)=>Promise<unknown>
  skills:(endpoint:'skill-installations/preview'|'skill-installations/install',payload:unknown)=>Promise<unknown>
- mcp:(endpoint:'mcp-connections/add'|'mcp-connections/connect'|'mcp-connections/list',payload:unknown,signal?:AbortSignal,management?:ResourceManagementAuthorization)=>Promise<unknown>
+ mcp:(endpoint:'mcp-connections/add'|'mcp-connections/connect'|'mcp-connections/list'|'mcp-connections/program',payload:unknown,signal?:AbortSignal,management?:ResourceManagementAuthorization)=>Promise<unknown>
  connectorEntry:(catalogId:string)=>MarketCatalogConnectorEntry|undefined
  /** 技能条目声明的密钥，按条目 id 取；与 teloa_skill_http、密钥页、加载提示同一来源函数（审查 R1 M-1）。 */
  skillSecrets:(entryId:string)=>MarketCatalogSkillSecret[]
@@ -583,10 +583,10 @@ export function containsSecretLike(value:unknown,structured=false):boolean{
 }
 
 // ---- teloa_mcp_connect ----
-type ConnectionRecord={id:string;catalogId:string;serverName:string;status:string;errorMessage?:string;tools?:unknown[];createdAt:string;updatedAt:string}
+type ConnectionRecord={program?:ManagedMcpProgram;id:string;catalogId:string;serverName:string;status:string;errorMessage?:string;tools?:unknown[];createdAt:string;updatedAt:string}
 function connectionRecord(value:unknown):ConnectionRecord{
  if(!isRecord(value)||typeof value.id!=='string'||!UUID.test(value.id)||typeof value.catalogId!=='string'||typeof value.serverName!=='string'||typeof value.status!=='string'||typeof value.createdAt!=='string'||typeof value.updatedAt!=='string')throw hostBad('受管 MCP 连接服务')
- return {id:value.id,catalogId:value.catalogId,serverName:value.serverName,status:value.status,...(typeof value.errorMessage==='string'?{errorMessage:value.errorMessage}:{}),...(Array.isArray(value.tools)?{tools:value.tools}:{}),createdAt:value.createdAt,updatedAt:value.updatedAt}
+ return {...value.program===undefined?{}:{program:readManagedMcpProgram(value.program)},id:value.id,catalogId:value.catalogId,serverName:value.serverName,status:value.status,...(typeof value.errorMessage==='string'?{errorMessage:value.errorMessage}:{}),...(Array.isArray(value.tools)?{tools:value.tools}:{}),createdAt:value.createdAt,updatedAt:value.updatedAt}
 }
 const hostnameOf=(url:string)=>{try{return new URL(url).hostname}catch{return '（地址无效）'}}
 const secretNames=(entry:MarketCatalogConnectorEntry)=>entry.connector.auth.kind==='secret'?entry.connector.auth.vars.map(v=>v.target==='env'?v.envVarName:v.target==='bearer'?'Bearer Token':'URL 路径令牌'):[]
@@ -604,13 +604,14 @@ async function connectorFor(ports:MarketSessionToolsPorts,args:unknown,checkExis
  }
  return entry
 }
-/** 确认卡：全部字段来自目录条目配方；stdio 配方明说会安装 npm 包并在本机启动进程（授权分级表「执行代码」档）。 */
-function connectReason(entry:MarketCatalogConnectorEntry,prior:string):string{
+/** 确认卡：stdio 程序以运行端口核对的快照为准，目录更新不能让卡片与已批准的程序不一致。 */
+function connectReason(entry:MarketCatalogConnectorEntry,prior:string,program?:ManagedMcpProgram):string{
  const c=entry.connector,title=c.title['zh-CN'],tools=c.tools.length?c.tools.map(tool=>`${tool.name}（${tool.readOnly?'只读':'写'}）`).join('、'):'无'
  const secrets=c.auth.kind==='secret'?`需要密钥 ${secretNames(entry).join('、')}；本次只登记连接，密钥请到连接设置页填写后再连接。`
   :c.auth.kind==='oauth'?'需要 OAuth 授权；本次只登记连接，请到 市场 > 连接 页由本人在浏览器中完成授权后再使用。'+(c.auth.supported&&c.auth.scopes.length===0?'注意：该连接授权不限定权限范围，令牌为全权限，只读仅依赖服务端参数（如 read_only=true）。':''):''
  if(c.recipe.transport==='stdio'){
-  return `${prior}确认添加 MCP 连接“${title}”？将安装 npm 包 ${c.recipe.package}@${c.recipe.version}（忽略安装脚本，核对 integrity）并在本机启动进程 ${c.recipe.bin}；原始来源 ${c.upstreamUrl}，许可 ${entry.license.spdx}。提供工具：${tools}；数据出境：按安装方式说明为无。${secrets}`
+  if(!program)throw hostBad('本地程序说明')
+  return `${prior}确认添加 MCP 连接“${title}”？将安装 npm 包 ${program.package}@${program.version}（忽略安装脚本，核对 integrity）并在本机启动进程 ${program.bin}${program.args.length?`，参数 ${JSON.stringify(program.args)}`:''}；原始来源 ${c.upstreamUrl}，许可 ${entry.license.spdx}。提供工具：${tools}；程序使用运行 Teloa 的系统账号，未提供员工独立执行隔离，网络与文件访问取决于程序及系统权限。运行许可不授予员工工具权限。${secrets}`
  }
  const host=hostnameOf(c.recipe.transport==='streamable-http'?c.recipe.url:c.recipe.urlTemplate.split('{secret}')[0]!)
  return `${prior}确认添加 MCP 连接“${title}”（HTTP：${host}，原始来源 ${c.upstreamUrl}，许可 ${entry.license.spdx}）？提供工具：${tools}；数据出境：${host}。${secrets}`
@@ -619,14 +620,15 @@ function connectReason(entry:MarketCatalogConnectorEntry,prior:string):string{
  * execute：add 不传 credentials；无凭据配方接着 connect（stdio 此刻安装并启动），需凭据的只登记并引导到连接设置页。
  * OAuth 配方同样只登记：授权必须由本人在连接页发起并在浏览器中完成，会话侧不发起授权流程。
  */
-async function executeConnect(ports:MarketSessionToolsPorts,args:unknown,signal:AbortSignal,management:ResourceManagementAuthorization){
+async function executeConnect(ports:MarketSessionToolsPorts,args:unknown,signal:AbortSignal,management:ResourceManagementAuthorization,approvedProgram?:ManagedMcpProgram){
  // 同 serverName 的重复添加由 add handler 自己按 conflict 拒绝，execute 不再多查一次列表
  const entry=await connectorFor(ports,args,false)
- const raw=await ports.mcp('mcp-connections/add',{catalogId:entry.id},signal,management),impact=isRecord(raw)&&raw.impact!==undefined?readManagedMcpImpact(raw.impact):undefined
+ if(entry.connector.recipe.transport==='stdio'&&!approvedProgram)throw new WorkError('teloa/forbidden','本次调用尚未核对本地程序运行许可。')
+ const raw=await ports.mcp('mcp-connections/add',{catalogId:entry.id,...approvedProgram?{expectedProgramDigest:approvedProgram.digest}:{}},signal,management),impact=isRecord(raw)&&raw.impact!==undefined?readManagedMcpImpact(raw.impact):undefined
  let connection=connectionRecord(raw)
  const secret=entry.connector.auth.kind==='secret',oauth=entry.connector.auth.kind==='oauth'
  const requiresReview=impact?.usages.some(use=>use.scope!==management.scope)??false
- if(!secret&&!oauth&&!requiresReview)connection=connectionRecord(await ports.mcp('mcp-connections/connect',{id:connection.id,...(impact?{expectedImpactDigest:impact.digest}:{})},signal,management))
+ if(!secret&&!oauth&&!requiresReview)connection=connectionRecord(await ports.mcp('mcp-connections/connect',{id:connection.id,...(impact?{expectedImpactDigest:impact.digest}:{}),...(approvedProgram?{expectedProgramDigest:approvedProgram.digest}:{})},signal,management))
  await management.assertCurrent()
  const next=requiresReview?{page:'market/connections',connectionId:connection.id,action:'review-shared-impact'}
   :secret?{page:'market/connections',connectionId:connection.id,action:'fill-credentials-and-connect',secrets:secretNames(entry)}
@@ -792,6 +794,7 @@ export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsP
  const mcpManagement=async(exec:Exec,initial=false)=>{if(!mcpGate)throw new WorkError('teloa/forbidden','请在已选择业务的平台会话中管理应用连接。');return mcpGate(exec,initial)}
  // 原生审批前固定事实；执行只使用本次调用的批准快照，下载服务在写锁内再核对目标。
  const approvedModels=new WeakMap<Exec,PullFacts>()
+ const approvedPrograms=new WeakMap<Exec,ManagedMcpProgram>()
  const definitions=[
   {name:'teloa_model_prepare' as const,description:'将官方市场中的本机模型下载到已配置的 Ollama；本人确认后才开始，进度与取消入口在 设置 · 本地模型。仅接受本机模型资源，不能传地址或密钥；云端模型请到 设置 · 模型 配置。',parameters:modelPrepareParameters},
   {name:'teloa_market_search' as const,description:'按自然语言关键词、资源类型、行业或功能检索 Teloa 官方市场目录（含 Claude Code、Codex、DSH、OpenClaw、ClawHub、Hermes 等外部来源的资源）。只读；结果标明是否可添加（unsupported / 内置不可添加，连接请用 teloa_mcp_connect）。',parameters:searchParameters},
@@ -817,7 +820,7 @@ export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsP
    if(name==='teloa_market_search')return JSON.stringify(await search(ports,searchInput(args)))
    if(name==='teloa_market_resolve'){const reference=resolveInput(args);return JSON.stringify(await resolve(githubContext(sessionId,exec),reference))}
    if(name==='teloa_market_add'){const bundled=bundledAddInput(args);if(bundled)return JSON.stringify(await executeBundledAdd(ports,bundled));const input=addInput(args);return JSON.stringify(await executeAdd(githubContext(sessionId,exec),input,planRequestIdentity(ports.owner,sessionId,name,String(exec.callId))))}
-   if(name==='teloa_mcp_connect')return JSON.stringify(await executeConnect(ports,args,exec.signal,await mcpManagement(exec)))
+   if(name==='teloa_mcp_connect')return JSON.stringify(await executeConnect(ports,args,exec.signal,await mcpManagement(exec),approvedPrograms.get(exec)))
    if(name==='teloa_industry_readiness')return JSON.stringify(await readinessLookup(ports,readinessLoadInput(args)))
    if(name==='teloa_industry_prepare')return JSON.stringify(await executePrepare(ports,prepareInput(args)))
    return JSON.stringify(await executeLoad(ports,loadInput(args),planRequestIdentity(ports.owner,sessionId,name,String(exec.callId))))
@@ -865,7 +868,14 @@ export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsP
    try{
     const management=await mcpManagement(exec,true)
     const entry=await safePlanOperation(()=>connectorFor(ports,exec.arguments,true,exec.signal,management),label)
-    return {kind:'ask',reason:connectReason(entry,decision.kind==='ask'?`原生规则同时要求确认：${decision.reason} `:'')}
+    if(entry.connector.recipe.transport==='stdio'){
+     const preview=await ports.mcp('mcp-connections/program',{catalogId:entry.id},exec.signal,management)
+     if(!isRecord(preview))throw hostBad('本地程序说明')
+     const program=readManagedMcpProgram(preview.program),recipe=entry.connector.recipe,variables=entry.connector.auth.kind==='secret'?entry.connector.auth.vars.flatMap(v=>v.target==='env'?[v.envVarName]:[]):[]
+     if(program.package!==recipe.package||program.version!==recipe.version||program.bin!==recipe.bin||JSON.stringify(program.args)!==JSON.stringify(recipe.args)||JSON.stringify([...program.environmentVariables].sort())!==JSON.stringify(variables.sort()))throw new WorkError('teloa/version-conflict','本地程序说明已变化，请重新读取目录后核对运行许可。')
+     approvedPrograms.set(exec,program)
+    }
+    return {kind:'ask',reason:connectReason(entry,decision.kind==='ask'?`原生规则同时要求确认：${decision.reason} `:'',approvedPrograms.get(exec))}
    }catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法读取连接配方，已拒绝添加。'}}
   }
   if(exec.name==='teloa_industry_prepare'){

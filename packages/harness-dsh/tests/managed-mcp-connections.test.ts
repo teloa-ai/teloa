@@ -93,6 +93,99 @@ function stdioEntry():MarketCatalogConnectorEntry{
  }
 }
 
+
+function programConsent(record:{id:string}){
+ const program=(record as ManagedMcpConnectionRecord).program
+ return {id:record.id,...program?{expectedProgramDigest:program.digest}:{}}
+}
+
+test('本地程序预览与登记不运行；首次连接须固定许可，重启复用且改锁后失效',async t=>{
+ const root=await tempRoot(t),entry:ManagedConnectorEntry={...stdioEntry(),packageLock:{lockfileVersion:3,packages:{}}},configs:Record<string,unknown>[]=[]
+ let installs=0
+ const create=()=>createManagedMcpConnectionHandler(capturingCtx(configs),root,()=>entry,async()=>{installs++;return join(root,'unused.js')})
+ const managed=create();t.after(()=>managed.dispose())
+ const preview=await managed.handler('mcp-connections/program',{catalogId:entry.id}) as {program:NonNullable<ManagedMcpConnectionRecord['program']>}
+ const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id}) as ManagedMcpConnectionRecord
+ assert.deepEqual(saved.program,preview.program);assert.equal(installs,0);assert.equal(configs.length,0)
+ await assert.rejects(managed.handler('mcp-connections/connect',{id:saved.id}),{code:'teloa/forbidden'})
+ await assert.rejects(managed.handler('mcp-connections/connect',{id:saved.id,expectedProgramDigest:'0'.repeat(64)}),{code:'teloa/version-conflict'})
+ assert.equal(installs,0);assert.equal(configs.length,0)
+ const connected=await managed.handler('mcp-connections/connect',programConsent(saved)) as ManagedMcpConnectionRecord
+ assert.equal(connected.program?.permission,'granted');assert.equal(installs,1);assert.equal(configs.length,1)
+ const restarted=create();t.after(()=>restarted.dispose());await restarted.restoreConnections()
+ assert.equal(installs,2);assert.equal(configs.length,2,'同一许可可恢复，不重复授权')
+ await restarted.handler('mcp-connections/disconnect',{id:saved.id})
+ // 标题改动不扩大许可范围，也不导致程序重新授权；依赖锁内容属于许可边界。
+ entry.connector.title={'zh-CN':'新名称',en:'Renamed'}
+ await restarted.handler('mcp-connections/connect',{id:saved.id});assert.equal(installs,3)
+ entry.packageLock={lockfileVersion:3,packages:{dependency:{version:'2.0.0'}}}
+ const changed=create();t.after(()=>changed.dispose());await changed.restoreConnections()
+ const current=await changed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord
+ assert.equal(current.status,'saved');assert.equal(current.program?.permission,'required');assert.notEqual(current.program?.digest,saved.program?.digest);assert.equal(installs,3)
+ await assert.rejects(changed.handler('mcp-connections/connect',programConsent(saved)),{code:'teloa/version-conflict'});assert.equal(installs,3)
+})
+
+test('旧 connected 记录不自动获得程序许可，格式损坏的许可也不能启动',async t=>{
+ for(const permission of [undefined,{digest:'x',grantedAt:'bad'}]){
+  const root=await tempRoot(t),entry=stdioEntry(),configs:Record<string,unknown>[]=[],managed=createManagedMcpConnectionHandler(capturingCtx(configs),root,()=>entry,async()=>{throw Error('不应进入安装')});t.after(()=>managed.dispose())
+  const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id}) as ManagedMcpConnectionRecord,path=join(root,'mcp','connections.json'),state=JSON.parse(await readFile(path,'utf8'))
+  Object.assign(state.connections[0],{status:'connected',_programPermission:permission});await writeFile(path,JSON.stringify(state))
+  await managed.restoreConnections();assert.equal(configs.length,0)
+  const current=await managed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord
+  assert.equal(current.status,'saved');assert.equal(current.program?.permission,'required');assert.equal(current.tools,undefined)
+ }
+})
+
+test('登记时可一次保存已明确的程序许可；缺少密钥仍只登记，不执行或授予员工能力',async t=>{
+ const root=await tempRoot(t),entry=stdioEntry(),configs:Record<string,unknown>[]=[]
+ entry.connector.auth={kind:'secret',vars:[{target:'env',envVarName:'API_TOKEN',required:true,label:{'zh-CN':'访问密钥',en:'Access key'}}]}
+ const managed=createManagedMcpConnectionHandler(capturingCtx(configs),root,()=>entry,async()=>{throw Error('仅登记不能安装')});t.after(()=>managed.dispose())
+ const preview=await managed.handler('mcp-connections/program',{catalogId:entry.id}) as {program:NonNullable<ManagedMcpConnectionRecord['program']>}
+ const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id,expectedProgramDigest:preview.program.digest}) as ManagedMcpConnectionRecord
+ assert.equal(saved.status,'saved');assert.equal(saved.program?.permission,'granted');assert.deepEqual(saved.program?.environmentVariables,['API_TOKEN']);assert.equal(configs.length,0);assert.deepEqual(managed.getManagedMcpToolRules(),[])
+ entry.connector.auth.vars[0]!.label={'zh-CN':'改名后的访问密钥',en:'Renamed access key'}
+ assert.equal((await managed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord).program?.permission,'granted','显示名称不使已知许可失效')
+})
+
+test('程序许可沿用真实业务范围和影响核对；安装等待中管理身份失效不能启动',async t=>{
+ const root=await tempRoot(t),entry=stdioEntry(),configs:Record<string,unknown>[]=[],scope={scope:'SOC',assertCurrent:async()=>{if(!active)throw new WorkError('teloa/forbidden','管理身份已失效')}}
+ let active=true,resume!:()=>void,entered!:()=>void;const started=new Promise<void>(r=>{entered=r}),held=new Promise<void>(r=>{resume=r})
+ const managed=createManagedMcpConnectionHandler(capturingCtx(configs),root,()=>entry,async()=>{entered();await held;return join(root,'unused.js')},undefined,{list:async()=>[]});t.after(()=>managed.dispose())
+ const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id},undefined,scope) as ManagedMcpConnectionRecord
+ const input={...programConsent(saved),expectedImpactDigest:saved.impact!.digest}
+ await assert.rejects(managed.handler('mcp-connections/connect',input,undefined,{scope:'AppSec',assertCurrent:async()=>{}}),{code:'teloa/forbidden'})
+ assert.equal((await managed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord).program?.permission,'required')
+ const pending=managed.handler('mcp-connections/connect',input,undefined,scope),rejected=assert.rejects(pending,{code:'teloa/forbidden',details:{effectApplied:true}})
+ await started;active=false;resume();await rejected
+ assert.equal(configs.length,0);assert.equal(managed.isConnected(entry.connector.serverName),false)
+})
+
+test('握手中撤销程序许可立即释放进程，迟到连接不能重新登记工具',async t=>{
+ const root=await tempRoot(t),entry=stdioEntry(),disposed:string[]=[],{ctx}=makeMockCtx({delayMs:150,disposed})
+ let entered!:()=>void;const started=new Promise<void>(r=>{entered=r}),plugin=ctx.plugin.bind(ctx)
+ Reflect.set(ctx,'plugin',(...args:Parameters<Context['plugin']>)=>{const fiber=plugin(...args);entered();return fiber})
+ const managed=createManagedMcpConnectionHandler(ctx,root,()=>entry,async()=>join(root,'unused.js'));t.after(()=>managed.dispose())
+ const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id}) as ManagedMcpConnectionRecord
+ const pending=managed.handler('mcp-connections/connect',programConsent(saved)),rejected=assert.rejects(pending,{code:'teloa/dependency-unavailable'})
+ await started;await managed.handler('mcp-connections/revoke-program',{id:saved.id});assert.deepEqual(disposed,[entry.connector.serverName])
+ await rejected;assert.equal(managed.isConnected(entry.connector.serverName),false);assert.deepEqual(managed.getManagedMcpToolRules(),[])
+ assert.equal((await managed.handler('mcp-connections/get',{id:saved.id}) as ManagedMcpConnectionRecord).program?.permission,'required')
+})
+
+for(const action of ['revoke','replace'] as const)test('安装期间'+action+'后不得启动程序或登记工具',async t=>{
+ const root=await tempRoot(t),entry=stdioEntry(),configs:Record<string,unknown>[]=[]
+ let resume!:()=>void,entered!:()=>void;const started=new Promise<void>(r=>{entered=r}),held=new Promise<void>(r=>{resume=r})
+ const managed=createManagedMcpConnectionHandler(capturingCtx(configs),root,()=>entry,async()=>{entered();await held;return join(root,'unused.js')});t.after(()=>managed.dispose())
+ const saved=await managed.handler('mcp-connections/add',{catalogId:entry.id}) as ManagedMcpConnectionRecord
+ const pending=managed.handler('mcp-connections/connect',programConsent(saved)),rejected=assert.rejects(pending,{code:'teloa/forbidden'})
+ await started
+ if(action==='revoke'){
+  const result=await managed.handler('mcp-connections/revoke-program',{id:saved.id}) as ManagedMcpConnectionRecord
+  assert.equal(result.program?.permission,'required');assert.equal(result.status,'saved')
+ }else{assert.equal(entry.connector.recipe.transport,'stdio');if(entry.connector.recipe.transport==='stdio')entry.connector.recipe.args.push('--changed')}
+ resume();await rejected;assert.equal(configs.length,0);assert.equal(managed.isConnected(entry.connector.serverName),false);assert.deepEqual(managed.getManagedMcpToolRules(),[])
+})
+
 // ─── 模拟 Cordis Context（单元测试用） ─────────────────────────────────────────
 
 function makeMockCtx(opts:{rejectPlugin?:boolean;rejectMessage?:string;delayMs?:number;disposed?:string[];warnMessages?:string[];credentials?:McpCredentialPort}={}){
@@ -178,7 +271,7 @@ test('受管连接把服务端 instructions 上限收窄到 4KB（stdio 与远�
  for(const entry of [stdioEntry(),httpEntry()]){
   const {handler}=createManagedMcpConnectionHandler(capture(),await tempRoot(t),()=>entry,install)
   const rec=await handler('mcp-connections/add',{catalogId:entry.id}) as {id:string}
-  await handler('mcp-connections/connect',{id:rec.id})
+  await handler('mcp-connections/connect',programConsent(rec))
  }
  assert.deepEqual(configs.map(config=>[config.transport,config.maxInstructionBytes]),[['stdio',4096],['streamable-http',4096]])
 })
@@ -196,7 +289,7 @@ test('integrity 不符时 connect 报 dependency-unavailable（注入假 Install
  const rec=await handler('mcp-connections/add',{catalogId:'test.mcp-stdio'}) as {id:string}
 
  await assert.rejects(
-  handler('mcp-connections/connect',{id:rec.id}),
+  handler('mcp-connections/connect',programConsent(rec)),
   {code:'teloa/dependency-unavailable'}
  )
 })
@@ -406,7 +499,7 @@ test('首次安装进行中记录为 installing（界面显示正在安装），
  const install:InstallFn=(r,recipe,lock,onInstall)=>installMcpPackage(r,recipe,lock,npm.path,5_000,onInstall)
  const {handler}=createManagedMcpConnectionHandler(ctx,root,()=>entry,install)
  const rec=await handler('mcp-connections/add',{catalogId:entry.id}) as {id:string}
- const pending=handler('mcp-connections/connect',{id:rec.id}) as Promise<ManagedMcpConnectionRecord>
+ const pending=handler('mcp-connections/connect',programConsent(rec)) as Promise<ManagedMcpConnectionRecord>
  const seen=new Set<string>()
  for(let i=0;i<40&&seen.size<1;i++){
   await new Promise(done=>setTimeout(done,50))
@@ -414,7 +507,7 @@ test('首次安装进行中记录为 installing（界面显示正在安装），
   if(got.status==='installing')seen.add(got.status)
  }
  assert.deepEqual([...seen],['installing'],'安装期间 get 回 installing，且不被连接锁阻塞')
- await assert.rejects(handler('mcp-connections/connect',{id:rec.id}),{code:'teloa/conflict'},'安装中重复连接给冲突而非第二次安装')
+ await assert.rejects(handler('mcp-connections/connect',programConsent(rec)),{code:'teloa/conflict'},'安装中重复连接给冲突而非第二次安装')
  assert.equal((await pending).status,'connected')
  const after=await handler('mcp-connections/get',{id:rec.id}) as ManagedMcpConnectionRecord
  assert.equal(after.status,'connected')
@@ -423,7 +516,7 @@ test('首次安装进行中记录为 installing（界面显示正在安装），
  const statuses:string[]=[]
  const spy:InstallFn=(r,recipe,lock,onInstall)=>installMcpPackage(r,recipe,lock,npm.path,5_000,async()=>{statuses.push('installing');await onInstall?.()})
  const again=createManagedMcpConnectionHandler(makeMockCtx().ctx,root,()=>entry,spy)
- assert.equal((await again.handler('mcp-connections/connect',{id:rec.id}) as ManagedMcpConnectionRecord).status,'connected')
+ assert.equal((await again.handler('mcp-connections/connect',programConsent(rec)) as ManagedMcpConnectionRecord).status,'connected')
  assert.deepEqual(statuses,[],'已装且核对通过不再进入安装态')
  assert.equal((await npm.runs()).length,1)
 })
@@ -441,7 +534,7 @@ test('默认安装：PATH 上的 npm 以 npm ci 按随附 lock 安装，经 onIn
  const entry={...stdioEntry(),packageLock:mcpLock('@teloa/mcp-reference')}
  const {handler}=createManagedMcpConnectionHandler(makeMockCtx().ctx,root,()=>entry)
  const rec=await handler('mcp-connections/add',{catalogId:entry.id}) as {id:string}
- const pending=handler('mcp-connections/connect',{id:rec.id}) as Promise<ManagedMcpConnectionRecord>
+ const pending=handler('mcp-connections/connect',programConsent(rec)) as Promise<ManagedMcpConnectionRecord>
  let installing=false
  for(let i=0;i<40&&!installing;i++){await new Promise(done=>setTimeout(done,25));installing=(await handler('mcp-connections/get',{id:rec.id}) as ManagedMcpConnectionRecord).status==='installing'}
  assert.ok(installing)
@@ -468,7 +561,7 @@ test('安装超时：明确错误码 install-timeout（可重试），记录置 
  const {handler}=createManagedMcpConnectionHandler(makeMockCtx().ctx,root,()=>entry,install)
  const rec=await handler('mcp-connections/add',{catalogId:entry.id}) as {id:string}
  const started=Date.now()
- const error=await (handler('mcp-connections/connect',{id:rec.id}) as Promise<unknown>).then(()=>undefined,(e:unknown)=>e) as WorkError
+ const error=await (handler('mcp-connections/connect',programConsent(rec)) as Promise<unknown>).then(()=>undefined,(e:unknown)=>e) as WorkError
  assert.ok(Date.now()-started<10_000)
  assert.ok(error instanceof WorkError)
  assert.equal(error.code,'teloa/dependency-unavailable')
@@ -480,7 +573,7 @@ test('安装超时：明确错误码 install-timeout（可重试），记录置 
  assert.match(String(failed.errorMessage),/安装超时.*重试/)
  assert.deepEqual(await readdir(join(root,'mcp','packages')),[],'半装的临时目录已清理，不留正式目录')
  npmBin=(await fakeCiNpm(root)).path;timeoutMs=5_000
- const retried=await handler('mcp-connections/connect',{id:rec.id}) as ManagedMcpConnectionRecord
+ const retried=await handler('mcp-connections/connect',programConsent(rec)) as ManagedMcpConnectionRecord
  assert.equal(retried.status,'connected')
  const ok=await handler('mcp-connections/get',{id:rec.id}) as ManagedMcpConnectionRecord
  assert.equal(ok.errorCode,undefined)
@@ -494,7 +587,7 @@ test('安装失败（非超时，例如装完缺 bin）：记录置 error 附 in
  const install:InstallFn=(r,recipe,lock,onInstall)=>installMcpPackage(r,recipe,lock,npm.path,5_000,onInstall)
  const {handler}=createManagedMcpConnectionHandler(makeMockCtx().ctx,root,()=>entry,install)
  const rec=await handler('mcp-connections/add',{catalogId:entry.id}) as {id:string}
- await assert.rejects(handler('mcp-connections/connect',{id:rec.id}),{code:'teloa/dependency-unavailable'})
+ await assert.rejects(handler('mcp-connections/connect',programConsent(rec)),{code:'teloa/dependency-unavailable'})
  const failed=await handler('mcp-connections/get',{id:rec.id}) as ManagedMcpConnectionRecord
  assert.equal(failed.status,'error')
  assert.equal(failed.errorCode,'install-failed')
@@ -520,14 +613,14 @@ test('connect 把条目随附的 packageLock 与 stdio 配方交给安装；条�
  const {ctx}=makeMockCtx()
  const {handler}=createManagedMcpConnectionHandler(ctx,await tempRoot(t),()=>entry,install)
  const rec=await handler('mcp-connections/add',{catalogId:entry.id}) as {id:string}
- await handler('mcp-connections/connect',{id:rec.id})
+ await handler('mcp-connections/connect',programConsent(rec))
  assert.equal(calls.length,1)
  assert.deepEqual(calls[0]!.slice(1,3),[entry.connector.recipe,entry.packageLock])
  assert.equal(typeof calls[0]![3],'function','安装开始回调随调用传入')
  const bare=stdioEntry()
  const {handler:defaultHandler}=createManagedMcpConnectionHandler(makeMockCtx().ctx,await tempRoot(t),()=>bare)
  const bareRec=await defaultHandler('mcp-connections/add',{catalogId:bare.id}) as {id:string}
- await assert.rejects(defaultHandler('mcp-connections/connect',{id:bareRec.id}),{code:'teloa/forbidden'})
+ await assert.rejects(defaultHandler('mcp-connections/connect',programConsent(bareRec)),{code:'teloa/forbidden'})
 })
 
 // ─── 真实 stdio 连接（mcp-reference）─────────────────────────────────────────
@@ -614,7 +707,7 @@ test('真实 stdio 连接 mcp-reference：列出工具并核验工具注销',{ti
  assert.equal(addRec.status,'saved')
 
  // connect
- const connRec=await handler('mcp-connections/connect',{id:addRec.id}) as {
+ const connRec=await handler('mcp-connections/connect',programConsent(addRec)) as {
   status:string;tools:{name:string;fullName:string;readOnly:boolean}[]
  }
  assert.equal(connRec.status,'connected')
@@ -644,13 +737,16 @@ test('实际受管 stdio 重连使旧来源授权失效；同步直调不能用�
  const managed=createManagedMcpConnectionHandler(ctx,root,()=>stdioEntry(),async()=>join(projectRoot,'packages/mcp-reference/lib/main.js'))
  assert.equal(typeof managed.captureSourceAuthority,'function')
  const connection=await managed.handler('mcp-connections/add',{catalogId:'test.mcp-stdio'}) as {id:string}
- await managed.handler('mcp-connections/connect',{id:connection.id})
+ await managed.handler('mcp-connections/connect',programConsent(connection))
  const authority=await managed.captureSourceAuthority('test_stdio');assert.equal(authority.scopeSupport,'unsupported')
- await managed.handler('mcp-connections/disconnect',{id:connection.id});await managed.handler('mcp-connections/connect',{id:connection.id})
+ await managed.handler('mcp-connections/disconnect',{id:connection.id});await managed.handler('mcp-connections/connect',programConsent(connection))
  await assert.rejects(managed.callTool('test_stdio','list_references',{},new AbortController().signal,authority));assert.equal(requests,0)
  const current=await managed.captureSourceAuthority('test_stdio')
  await managed.callTool('test_stdio','list_references',{},new AbortController().signal,current);assert.equal(requests,1)
- await managed.handler('mcp-connections/disconnect',{id:connection.id})
+ await managed.handler('mcp-connections/revoke-program',{id:connection.id})
+ assert.ok(!ctx.tools.schemas().some(schema=>schema.name.startsWith('mcp__test_stdio__')))
+ await assert.rejects(managed.handler('mcp-connections/connect',{id:connection.id}),{code:'teloa/forbidden'})
+ await assert.rejects(managed.captureSourceAuthority('test_stdio'))
 })
 
 test('真实 stdio 连接：服务器列出的工具多于目录声明时，只注册目录声明的工具（重连后同样）',{timeout:30000},async t=>{
@@ -668,7 +764,7 @@ test('真实 stdio 连接：服务器列出的工具多于目录声明时，只�
  const declared=entry.connector.tools.map(tool=>mcpToolFullName('test_stdio',tool.name))
  const registered=()=>ctx.tools.schemas().map(s=>s.name).filter(name=>name.startsWith('mcp__test_stdio__')).sort()
  for(let round=0;round<2;round++){
-  const conn=await handler('mcp-connections/connect',{id:rec.id}) as {tools:{fullName:string}[]}
+  const conn=await handler('mcp-connections/connect',programConsent(rec)) as {tools:{fullName:string}[]}
   assert.deepEqual(registered(),declared,'实际注册集合应等于目录声明集合')
   assert.deepEqual(conn.tools.map(tool=>tool.fullName),declared)
   assert.equal(ctx.tools.get('mcp__test_stdio__read_reference'),undefined,'未声明工具不可见、不可执行')
@@ -686,7 +782,7 @@ test('受管 MCP 写工具：目录声明 readOnly:false 的工具每次调用�
  t.after(()=>managed.dispose())
  registerManagedMcpWriteApproval(ctx,managed.writeToolLabel)
  const rec=await managed.handler('mcp-connections/add',{catalogId:'test.mcp-stdio'}) as {id:string}
- await managed.handler('mcp-connections/connect',{id:rec.id})
+ await managed.handler('mcp-connections/connect',programConsent(rec))
  const agent=await create('personal-session')
  agent.session.append('turn/start',{turn:0})
  const reasons:string[]=[]
@@ -757,7 +853,7 @@ test('受管 MCP 写工具：建连后经 list_changed 才公布的已声明写�
  // 建连前就按目录声明登记，规范化后的公开名也认得
  assert.equal(managed.writeToolLabel(mcpToolFullName('late_srv','write_later')),undefined,'尚未建连时不登记')
  const rec=await managed.handler('mcp-connections/add',{catalogId:'test.mcp-stdio'}) as {id:string}
- const conn=await managed.handler('mcp-connections/connect',{id:rec.id}) as {tools:{name:string}[]}
+ const conn=await managed.handler('mcp-connections/connect',programConsent(rec)) as {tools:{name:string}[]}
  assert.deepEqual(conn.tools.map(tool=>tool.name),['reveal'],'首次同步时写工具还没公布')
  assert.match(managed.writeToolLabel(mcpToolFullName('late_srv','write_later'))??'',/write_later/)
  const agent=await create('late-personal')
@@ -790,7 +886,7 @@ test('受管 MCP 写工具（执行态）：岗位授权清单含写工具时仍
  registerTaskToolGuard(ctx,async sessionId=>policies[sessionId]??null)
  registerManagedMcpWriteApproval(ctx,managed.writeToolLabel)
  const rec=await managed.handler('mcp-connections/add',{catalogId:'test.mcp-stdio'}) as {id:string}
- await managed.handler('mcp-connections/connect',{id:rec.id})
+ await managed.handler('mcp-connections/connect',programConsent(rec))
  const reasons:string[]=[]
  ctx.on('approval/request' as never,(async(input:{reason?:string})=>{reasons.push(input.reason??'');return 'allowed-once'}) as never)
  let seq=0
@@ -840,14 +936,14 @@ test('同一连接并发建立：第二个请求报冲突；大小写混用的�
  const added=await handler('mcp-connections/add',{catalogId:'test.mcp-conn'}) as {id:string}
  // 两个请求在拿「进行中」占位前都要先 await loadState 读文件，完成顺序不保证与调用顺序一致；
  // 契约只要求「恰好一个成功、另一个报冲突」，不要求先调用的那个赢
- const settled=await Promise.allSettled([handler('mcp-connections/connect',{id:added.id}),handler('mcp-connections/connect',{id:added.id})])
+ const settled=await Promise.allSettled([handler('mcp-connections/connect',programConsent(added)),handler('mcp-connections/connect',programConsent(added))])
  const rejected=settled.filter((r):r is PromiseRejectedResult=>r.status==='rejected')
  const fulfilled=settled.filter((r):r is PromiseFulfilledResult<unknown>=>r.status==='fulfilled')
  assert.equal(rejected.length,1,'并发建立应恰好一个报冲突')
  assert.equal((rejected[0]!.reason as WorkError).code,'teloa/conflict')
  assert.equal((fulfilled[0]!.value as {status:string}).status,'connected')
  // 占位随建立结束释放：再连一次不应再报冲突
- assert.equal(((await handler('mcp-connections/connect',{id:added.id})) as {status:string}).status,'connected')
+ assert.equal(((await handler('mcp-connections/connect',programConsent(added))) as {status:string}).status,'connected')
  // 与契约一致：本地进程配方允许大小写混用的环境变量名（如钉钉配方）
  const stdio={...stdioEntry(),connector:{...stdioEntry().connector,auth:{kind:'secret' as const,vars:[{target:'env' as const,envVarName:'DingTalk_AppKey',label:{'zh-CN':'应用 Key','en':'App key'},required:true}]}}}
  const {handler:stdioHandler}=createManagedMcpConnectionHandler(makeMockCtx().ctx,root+'-stdio',()=>stdio as never)
@@ -1184,7 +1280,7 @@ test('stdio 参数引用已声明 env：args 逐字含 ${API_TOKEN}（宿主不�
  const install:InstallFn=async root=>join(root,'fake-bin.js')
  const {handler}=createManagedMcpConnectionHandler(ctx,await tempRoot(t),()=>entry,install)
  const rec=await handler('mcp-connections/add',{catalogId:entry.id,credentials:{API_TOKEN:token}}) as {id:string}
- await handler('mcp-connections/connect',{id:rec.id})
+ await handler('mcp-connections/connect',programConsent(rec))
  const config=configs[0] as {args:string[];env:Record<string,string>}
  assert.deepEqual(config.args.slice(1),['--header','Authorization:${API_TOKEN}'])
  assert.equal(config.env.API_TOKEN,token)
@@ -1231,7 +1327,7 @@ test('审查修复 L-2（宿主侧）：args 引用的非必填 env 变量未填
  const install:InstallFn=async root=>join(root,'fake-bin.js')
  const {handler}=createManagedMcpConnectionHandler(ctx,await tempRoot(t),()=>entry,install)
  const rec=await handler('mcp-connections/add',{catalogId:entry.id}) as {id:string}
- await handler('mcp-connections/connect',{id:rec.id})
+ await handler('mcp-connections/connect',programConsent(rec))
  const env=(configs[0] as {env:Record<string,string>}).env
  assert.equal(Object.hasOwn(env,'API_TOKEN'),true,'被引用的变量显式存在');assert.equal(env.API_TOKEN,'')
  assert.equal(Object.hasOwn(env,'OTHER_KEY'),false,'未被引用的未填变量不设')
@@ -1323,13 +1419,13 @@ test('在线条目不能顶替记录：未固定的连接遇到同 id 在线条�
  const {handler}=createManagedMcpConnectionHandler(capturingCtx(configs),root,()=>current)
  const fixed=await handler('mcp-connections/add',{catalogId:'online.notes'}) as ManagedMcpConnectionRecord
  current=onlineEntry('https://second.example.org/mcp','2.0.0')
- await assert.rejects(handler('mcp-connections/connect',{id:fixed.id}),/目录中找不到连接/)
+ await assert.rejects(handler('mcp-connections/connect',programConsent(fixed)),/目录中找不到连接/)
  await handler('mcp-connections/delete',{id:fixed.id})
  const pinned=await handler('mcp-connections/add',{catalogId:'online.notes'}) as ManagedMcpConnectionRecord
  const path=join(root,'mcp','connections.json'),state=JSON.parse(await readFile(path,'utf8'))
  state.connections[0]._catalogEntry.connector.recipe.url='not a url'
  await writeFile(path,JSON.stringify(state))
- await assert.rejects(handler('mcp-connections/connect',{id:pinned.id}),/目录中找不到连接/)
+ await assert.rejects(handler('mcp-connections/connect',programConsent(pinned)),/目录中找不到连接/)
  assert.equal(configs.length,0)
  const stdio={...stdioEntry(),pinDefinition:true as const}
  const {handler:stdioHandler}=createManagedMcpConnectionHandler(capturingCtx(configs),await tempRoot(t),()=>stdio)

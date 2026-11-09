@@ -1,4 +1,4 @@
-import {WorkError,isRecord,taskInput,mcpToolFullName,readMarketCatalogEntry,connectorHeaderName,connectorHeaderScheme,isForbiddenConnectorHeader,stdioArgEnvRefs,type MarketCatalogConnectorEntry,type MarketCatalogConnectorRecipe,type ConnectorAuth,type TaskToolArgumentRule} from '@teloa/contract'
+import {WorkError,isRecord,taskInput,mcpToolFullName,readMarketCatalogEntry,connectorHeaderName,connectorHeaderScheme,isForbiddenConnectorHeader,stdioArgEnvRefs,industryUpdateCanonical,type ManagedMcpProgram,type MarketCatalogConnectorEntry,type MarketCatalogConnectorRecipe,type ConnectorAuth,type TaskToolArgumentRule} from '@teloa/contract'
 import type {Context} from '@deepseek-ai/cordis'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
 import type {Fiber} from '@deepseek-ai/cordis'
@@ -25,7 +25,7 @@ import {readManagedMcpImpact,type ManagedMcpImpact,type ManagedMcpUsage} from '@
 export type ManagedMcpManagement={scope:string;assertCurrent:()=>Promise<void>}
 export type ManagedMcpUsagePort={list:(serverNames:readonly string[])=>Promise<ManagedMcpUsage[]>}
 
-export const managedMcpConnectionEndpoints=['mcp-connections/add','mcp-connections/preview-custom','mcp-connections/save-custom','mcp-connections/get-custom','mcp-connections/update-custom','mcp-connections/connect','mcp-connections/authorize-custom','mcp-connections/disconnect','mcp-connections/delete','mcp-connections/list','mcp-connections/get','mcp-connections/oauth-start','mcp-connections/oauth-status'] as const
+export const managedMcpConnectionEndpoints=['mcp-connections/add','mcp-connections/program','mcp-connections/revoke-program','mcp-connections/preview-custom','mcp-connections/save-custom','mcp-connections/get-custom','mcp-connections/update-custom','mcp-connections/connect','mcp-connections/authorize-custom','mcp-connections/disconnect','mcp-connections/delete','mcp-connections/list','mcp-connections/get','mcp-connections/oauth-start','mcp-connections/oauth-status'] as const
 
 const uuidPat=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const uuid=(v:unknown):v is string=>typeof v==='string'&&uuidPat.test(v)
@@ -52,12 +52,13 @@ export type ManagedMcpConnectionRecord={
  sourceScopeSupport?:'unsupported'
  custom?:{title:string}
  impact?:ManagedMcpImpact
+ program?:ManagedMcpProgram
  createdAt:string
  updatedAt:string
 }
 
 /** 持久化存储条目（内部，不外露） */
-type PersistedConnection=ManagedMcpConnectionRecord&{_managementScopes?:string[];_credentialsStored:boolean;_catalogEntry?:MarketCatalogConnectorEntry;_customDefinition?:CustomMcpDefinition;_customRequestId?:string;_customAuthorization?:{kind:'none'|'bearer'|'headers';readOnlyTools:string[];definitionHash:string;generation:string};_customUpdate?:{requestId:string;previousHash:string}}
+type PersistedConnection=ManagedMcpConnectionRecord&{_programPermission?:{digest:string;grantedAt:string};_managementScopes?:string[];_credentialsStored:boolean;_catalogEntry?:MarketCatalogConnectorEntry;_customDefinition?:CustomMcpDefinition;_customRequestId?:string;_customAuthorization?:{kind:'none'|'bearer'|'headers';readOnlyTools:string[];definitionHash:string;generation:string};_customUpdate?:{requestId:string;previousHash:string}}
 type StateFile={connections:PersistedConnection[]}
 
 // ──────────── 路径 ────────────
@@ -170,6 +171,15 @@ type StdioRecipe=Extract<MarketCatalogConnectorRecipe,{transport:'stdio'}>
  * pinDefinition：条目来自在线索引，没有随发行固定的含义；添加时把条目定义存进连接记录，之后建连、授权与删除都按记录里的定义，不随目录更新、移除或替换改变。
  */
 export type ManagedConnectorEntry=MarketCatalogConnectorEntry&{packageLock?:unknown;pinDefinition?:true}
+
+function localProgram(entry:ManagedConnectorEntry|undefined,permission?:PersistedConnection['_programPermission']):ManagedMcpProgram|undefined{
+ const recipe=entry?.connector.recipe;if(!entry||recipe?.transport!=='stdio')return undefined
+ const authentication=entry.connector.auth.kind==='secret'?{kind:'secret',variables:entry.connector.auth.vars.map(v=>v.target==='env'?{name:v.envVarName,required:v.required}:v)}:entry.connector.auth
+ const digest=createHash('sha256').update(industryUpdateCanonical({schema:'teloa.mcp-program/v1',recipe,authentication,packageLock:entry.packageLock??null})).digest('hex')
+ const permitted=permission?.digest===digest&&typeof permission.grantedAt==='string'&&Number.isFinite(Date.parse(permission.grantedAt))&&new Date(permission.grantedAt).toISOString()===permission.grantedAt
+ return {digest,package:recipe.package,version:recipe.version,bin:recipe.bin,args:[...recipe.args],environmentVariables:entry.connector.auth.kind==='secret'?entry.connector.auth.vars.flatMap(v=>v.target==='env'?[v.envVarName]:[]):[],permission:permitted?'granted':'required'}
+}
+const programPermissionRequired=()=>new WorkError('teloa/forbidden','请先核对本地 MCP 程序，再明确允许安装和运行。',{reason:'mcp-program-permission'})
 
 /** 连接记录保存的在线条目定义：重读时复核结构、id 与远端配方；不合格按不可用处理，不退回当前目录（否则会悄悄换成别的地址或工具）。 */
 function pinnedEntry(conn:PersistedConnection):ManagedConnectorEntry|undefined{
@@ -473,6 +483,7 @@ export function createManagedMcpConnectionHandler(
  const oauth=createOAuthManager(publicCallbackUrl?{runtimeRoot,slots,publicCallbackUrl}:{runtimeRoot,slots})
  /** serverName -> live Fiber；Fiber.dispose() 自动断开并注销工具 */
  const liveConnections=new Map<string,Fiber>()
+ const startingConnections=new Map<string,Fiber>()
  /** serverName -> 已注册工具列表；与 liveConnections 同进退 */
  const connectedToolsMap=new Map<string,{name:string;fullName:string;readOnly:boolean}[]>()
  /**
@@ -496,6 +507,10 @@ export function createManagedMcpConnectionHandler(
  const prepared=new WeakMap<ToolExecution,BusinessSourceAuthority>()
  const fingerprint=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
  const readState=()=>loadState(runtimeRoot,!!usagePort)
+ const checkProgram=async(conn:PersistedConnection,digest:string)=>{
+  const current=(await readState()).connections.find(row=>row.id===conn.id),program=current?localProgram(entryOf(current),current._programPermission):undefined
+  if(!program||program.digest!==digest||program.permission!=='granted')throw programPermissionRequired()
+ }
  const requests=new AsyncLocalStorage<{signal:AbortSignal|undefined;management:ManagedMcpManagement|undefined;target:string|undefined;serverName:string|undefined;baseline:string;uses:string;write:boolean;irreversible?:true;effectApplied?:true}>()
  const oauthReviews=new Map<string,{config:string;uses:string}>()
  const scopedUsages=(conn:PersistedConnection,usages:ManagedMcpUsage[])=>{
@@ -547,7 +562,9 @@ export function createManagedMcpConnectionHandler(
   const credentials=await credentialBasis(serverName,entry)
   if(credentials!==credentialBases.get(serverName))throw new WorkError('teloa/source-unavailable','来源授权已变化，需重新连接。',{sourceState:'changed'})
   const schemas=ctx.tools.schemas().filter(schema=>toolName===undefined?declaredToolsMap.get(serverName)!.some(tool=>tool.fullName===schema.name):schema.name===toolName)
-  const definitionHash=fingerprint({definition:conn._customDefinition??entry?.connector,schemas})
+  const program=localProgram(entry,conn._programPermission)
+  if(program?.permission==='required')throw programPermissionRequired()
+  const definitionHash=fingerprint({definition:conn._customDefinition??entry?.connector,schemas,...program?{program:program.digest}:{}})
   const key=serverName+'\0'+(toolName??''),basis=fingerprint({id:conn.id,credentials,definitionHash,epoch:epochs.get(serverName)}),prior=revisions.get(key)
   if(prior?.basis!==basis)revisions.set(key,{basis,revision:(prior?.revision??0)+1})
   return {bindingId:conn.id,bindingKey:fingerprint({id:conn.id,credentials}),bindingRevision:revisions.get(key)!.revision,definitionHash,resourceScopeHash:fingerprint({scopeSupport:'unsupported',definitionHash}),connectionEpoch:epochs.get(serverName)!,scopeSupport:'unsupported'}
@@ -569,23 +586,32 @@ export function createManagedMcpConnectionHandler(
  async function releaseClient(serverName:string,preserveEpoch=false):Promise<void>{
   credentialBases.delete(serverName);if(!preserveEpoch)epochs.delete(serverName)
   declaredToolsMap.delete(serverName)
-  const fiber=liveConnections.get(serverName)
-  if(!fiber)return
-  liveConnections.delete(serverName);connectedToolsMap.delete(serverName)
-  await Promise.resolve(fiber.dispose()).catch(()=>{})
+  const fibers=new Set([liveConnections.get(serverName),startingConnections.get(serverName)])
+  liveConnections.delete(serverName);startingConnections.delete(serverName);connectedToolsMap.delete(serverName)
+  for(const fiber of fibers)if(fiber)await Promise.resolve(fiber.dispose()).catch(()=>{})
  }
 
  // 同一连接同时只允许一个建立过程，避免重复安装与重复拉起进程
  const connecting=new Set<string>()
- async function connectOnce(id:string,serverName:string,entry:ManagedConnectorEntry|undefined):Promise<ManagedMcpConnectionRecord>{
+ async function connectOnce(id:string,serverName:string,entry:ManagedConnectorEntry|undefined,expectedProgramDigest?:string):Promise<ManagedMcpConnectionRecord>{
   if(connecting.has(serverName))throw conflict('该连接正在建立中，请稍后再试。')
   connecting.add(serverName)
   try{
    return await locked(serverName,async()=>{
     const conn=(await readState()).connections.find(c=>c.id===id)
     if(!conn)throw invalid('受管 MCP 连接不存在。')
-    if(conn._customDefinition)return doConnectCustom(conn,readCustomMcpDefinition(conn._customDefinition))
+    if(conn._customDefinition){if(expectedProgramDigest!==undefined)throw invalid('远程连接不接受本地程序运行许可。');return doConnectCustom(conn,readCustomMcpDefinition(conn._customDefinition))}
+    if(entry?.connector.recipe.transport==='stdio')entry=entryOf(conn)
     if(!entry)throw invalid(`目录中找不到连接 ${conn.catalogId}。`)
+    const program=localProgram(entry,conn._programPermission)
+    if(expectedProgramDigest!==undefined&&program?.digest!==expectedProgramDigest)throw new WorkError('teloa/version-conflict','本地程序内容已变化，请重新核对运行许可。')
+    if(program?.permission==='required'){
+     if(expectedProgramDigest!==program.digest)throw programPermissionRequired()
+     await checkManagement();await releaseClient(conn.serverName)
+     const permission={digest:program.digest,grantedAt:new Date().toISOString()}
+     await writeState(state=>{const current=state.connections.find(row=>row.id===conn.id);if(!current)throw invalid('受管 MCP 连接不存在。');current._programPermission=permission;current.status='saved';current.updatedAt=permission.grantedAt;delete current.tools})
+     conn._programPermission=permission;conn.status='saved'
+    }
     return doConnect(conn,entry)
    })
   }finally{connecting.delete(serverName)}
@@ -593,6 +619,9 @@ export function createManagedMcpConnectionHandler(
 
  /** 须在连接锁内调用；状态写入只改本连接记录 */
  async function doConnect(conn:PersistedConnection,entry:ManagedConnectorEntry):Promise<ManagedMcpConnectionRecord>{
+  const program=localProgram(entry,conn._programPermission)
+  const check=async()=>{if(program)await checkProgram(conn,program.digest)}
+  await check()
   const patch=(apply:(c:PersistedConnection)=>void)=>writeState(state=>{
    const c=state.connections.find(c=>c.id===conn.id)
    if(c){apply(c);c.updatedAt=new Date().toISOString()}
@@ -613,7 +642,8 @@ export function createManagedMcpConnectionHandler(
   }
   const config={...built,maxInstructionBytes:Math.min(entry.connector.instructionsMaxBytes??managedMcpMaxInstructionBytes,managedMcpInstructionBytesCeiling)}
   const declared=entry.connector.tools.map(t=>({name:t.name,fullName:mcpToolFullName(conn.serverName,t.name),readOnly:t.readOnly}))
-  return activateConnection(conn,config,declared,{kind:'mcp',providerId:conn.serverName,name:entry.connector.title['zh-CN']})
+  await check()
+  return activateConnection(conn,config,declared,{kind:'mcp',providerId:conn.serverName,name:entry.connector.title['zh-CN']},false,check)
  }
 
  /** 自定义 HTTP 复用原生客户端；真实凭据仅从绑定当前定义的加密槽读取。 */
@@ -644,18 +674,21 @@ export function createManagedMcpConnectionHandler(
   return activateConnection(conn,config,tools,{kind:'mcp',providerId:conn.serverName,name:definition.title})
  }
 
- async function activateConnection(conn:PersistedConnection,config:McpClient.Config,declared:CustomMcpToolReview[],source:ToolResourceSource,discover=false):Promise<ManagedMcpConnectionRecord>{
+ async function activateConnection(conn:PersistedConnection,config:McpClient.Config,declared:CustomMcpToolReview[],source:ToolResourceSource,discover=false,checkProgramCurrent?:()=>Promise<void>):Promise<ManagedMcpConnectionRecord>{
   const patch=(apply:(c:PersistedConnection)=>void)=>writeState(state=>{const c=state.connections.find(c=>c.id===conn.id);if(c){apply(c);c.updatedAt=new Date().toISOString()}})
   // 先登记再建连：首次同步到写入快照之间、以及之后重同步新增的已声明写工具，都已在审批闸的名单里
   declaredToolsMap.set(conn.serverName,declared)
   const usedCredentialBasis=await credentialBasis(conn.serverName,entryOf(conn))
   await checkManagement()
+  await checkProgramCurrent?.()
   const discovered=(name:string,fullName:string)=>{if(!declared.some(tool=>tool.fullName===fullName))declared.push({name,fullName,readOnly:conn._customAuthorization?.readOnlyTools.includes(name)??false})}
   const fiber=ctx.plugin(declaredToolsOnly(discover?null:new Map(declared.map(t=>[t.fullName,t.name])),source,()=>getToolResourceProvenance(ctx),discover?discovered:undefined,definition=>guardDefinition(conn.serverName,definition)),config)
+  startingConnections.set(conn.serverName,fiber)
   let timer:ReturnType<typeof setTimeout>|undefined
   try{
    await Promise.race([fiber,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('MCP connect timed out')),connectTimeoutMs)})])
    await checkManagement()
+   await checkProgramCurrent?.()
   }catch(err){
    // 失败或超时的客户端实例立即释放，避免在后台继续重连；原始报错不落盘、不回传
    await Promise.resolve(fiber.dispose()).catch(()=>{})
@@ -663,7 +696,7 @@ export function createManagedMcpConnectionHandler(
    const msg=connectFailureReason(err)
    await patch(c=>{c.status='error';c.errorMessage=msg;delete c.errorCode})
    throw new WorkError('teloa/dependency-unavailable',`MCP 连接 ${conn.serverName} 启动失败。`,{reason:connectFailureKind(err)})
-  }finally{clearTimeout(timer)}
+  }finally{clearTimeout(timer);if(startingConnections.get(conn.serverName)===fiber)startingConnections.delete(conn.serverName)}
   liveConnections.set(conn.serverName,fiber)
   if(!epochs.has(conn.serverName))epochs.set(conn.serverName,randomUUID())
   credentialBases.set(conn.serverName,usedCredentialBasis)
@@ -680,7 +713,7 @@ export function createManagedMcpConnectionHandler(
    return [current]
   })
   connectedToolsMap.set(conn.serverName,tools)
-  try{await patch(c=>{c.status='connected';c.tools=tools;delete c.errorMessage;delete c.errorCode})}
+  try{await patch(c=>{c.status='connected';c.tools=tools;delete c.errorMessage;delete c.errorCode});await checkProgramCurrent?.()}
   catch(error){
    await releaseClient(conn.serverName)
    await updateState(runtimeRoot,state=>{const current=state.connections.find(row=>row.id===conn.id);if(current){current.status='saved';delete current.tools;current.updatedAt=new Date().toISOString()}})
@@ -836,10 +869,13 @@ export function createManagedMcpConnectionHandler(
   // 绝不含凭据字段；_credentialsStored 是内部标记，不外露
   const {id,catalogId,serverName,status,createdAt,updatedAt}=conn
   const rec:ManagedMcpConnectionRecord={id,catalogId,serverName,status,createdAt,updatedAt}
+  const saved=conn as PersistedConnection,program=localProgram(entryOf(saved),saved._programPermission)
+  if(program)rec.program=program
   rec.sourceScopeSupport='unsupported'
   if('errorMessage' in conn&&conn.errorMessage)rec.errorMessage=conn.errorMessage
   if('errorCode' in conn&&conn.errorCode)rec.errorCode=conn.errorCode
   if('tools' in conn&&conn.tools)rec.tools=conn.tools
+  if(program?.permission==='required'&&status==='connected'){rec.status='error';delete rec.tools}
   if('_customDefinition' in conn&&conn._customDefinition)rec.custom={title:readCustomMcpDefinition(conn._customDefinition).title}
   return rec
  }
@@ -849,7 +885,7 @@ export function createManagedMcpConnectionHandler(
   try{
    if(!usagePort){if(management)throw new WorkError('teloa/unavailable','连接使用范围尚未接入，不能进行业务管理。');return await dispatch(endpoint,payload)}
    signal?.throwIfAborted();await management?.assertCurrent()
-   const writes=new Set(['mcp-connections/update-custom','mcp-connections/connect','mcp-connections/disconnect','mcp-connections/delete','mcp-connections/authorize-custom','mcp-connections/oauth-start'])
+   const writes=new Set(['mcp-connections/update-custom','mcp-connections/connect','mcp-connections/revoke-program','mcp-connections/disconnect','mcp-connections/delete','mcp-connections/authorize-custom','mcp-connections/oauth-start'])
    const input=isRecord(payload)?{...payload}:payload,expected=isRecord(input)?input.expectedImpactDigest:undefined
    if(expected!==undefined){if(!writes.has(endpoint)||typeof expected!=='string'||!/^[a-f0-9]{64}$/.test(expected))throw invalid('连接影响摘要不正确。');delete (input as Record<string,unknown>).expectedImpactDigest}
    const state=await readState(),definition=isRecord(input)&&isRecord(input.definition)?input.definition:undefined
@@ -892,6 +928,14 @@ export function createManagedMcpConnectionHandler(
   if(endpoint==='mcp-connections/list'){
    taskInput(payload,[])
    return {items:(snapshot??await readState()).connections.map(toRecord)}
+  }
+
+  if(endpoint==='mcp-connections/program'){
+   const input=taskInput(payload,['catalogId'])
+   if(typeof input.catalogId!=='string'||input.catalogId.length>120)throw invalid('连接目录身份不正确。')
+   const entry=getConnectorEntry(input.catalogId)
+   if(!entry)throw invalid('目录中找不到连接。')
+   return {program:localProgram(entry)??null}
   }
 
   if(endpoint==='mcp-connections/get'){
@@ -975,12 +1019,14 @@ export function createManagedMcpConnectionHandler(
   }
 
   if(endpoint==='mcp-connections/add'){
-   // 严格白名单：只接受 catalogId 和可选的 credentials 两个字段
-   const input=taskInput(payload,['catalogId','credentials'])
+   const input=taskInput(payload,['catalogId','credentials','expectedProgramDigest'])
    if(typeof input.catalogId!=='string'||!catalogIdPat.test(input.catalogId))throw invalid('catalogId 格式不正确。')
    if(input.credentials!==undefined&&!isRecord(input.credentials))throw invalid('credentials 必须是键值对象。')
    const entry=getConnectorEntry(input.catalogId)
    if(!entry)throw invalid(`目录中找不到连接 ${input.catalogId}。`)
+   if(input.expectedProgramDigest!==undefined&&(typeof input.expectedProgramDigest!=='string'||!/^[a-f0-9]{64}$/.test(input.expectedProgramDigest)))throw invalid('程序运行许可摘要不正确。')
+   const program=localProgram(entry)
+   if(input.expectedProgramDigest!==undefined&&program?.digest!==input.expectedProgramDigest)throw new WorkError('teloa/version-conflict','本地程序内容已变化，请重新核对运行许可。')
    if(entry.pinDefinition&&entry.connector.recipe.transport==='stdio')throw new WorkError('teloa/dependency-unavailable',`连接 ${input.catalogId} 需要随应用发行的安装包，暂不能从在线目录添加。`)
    if(entry.compatibility.status==='unsupported'){
     const reason=entry.connector.auth.kind==='oauth'&&!entry.connector.auth.supported?entry.connector.auth.reason:entry.compatibility.conditions.map(c=>c['zh-CN']).join('；')
@@ -1036,6 +1082,7 @@ export function createManagedMcpConnectionHandler(
     // OAuth 连接登记后等待负责人在浏览器中完成授权
     const scope=requests.getStore()?.management?.scope
     const conn:PersistedConnection={id,catalogId:input.catalogId as string,serverName,status:isSupportedOAuth(entry)?'pending-oauth':'saved',createdAt:now,updatedAt:now,_credentialsStored:false,...(scope?{_managementScopes:[scope]}:{})}
+    if(program&&input.expectedProgramDigest===program.digest)conn._programPermission={digest:program.digest,grantedAt:now}
     if(entry.pinDefinition){const {packageLock:_lock,pinDefinition:_pin,...definition}=entry;conn._catalogEntry=structuredClone(definition)}
     if(Object.keys(submitted).length>0){
      await checkManagement()
@@ -1081,14 +1128,26 @@ export function createManagedMcpConnectionHandler(
   }
 
   if(endpoint==='mcp-connections/connect'){
-   const input=taskInput(payload,['id'])
+   const input=taskInput(payload,['id','expectedProgramDigest'])
    if(!uuid(input.id))throw invalid('受管 MCP 连接身份必须是 UUID。')
+   if(input.expectedProgramDigest!==undefined&&(typeof input.expectedProgramDigest!=='string'||!/^[a-f0-9]{64}$/.test(input.expectedProgramDigest)))throw invalid('程序运行许可摘要不正确。')
    const state=await readState()
    const conn=state.connections.find(c=>c.id===input.id)
    if(!conn)throw invalid('受管 MCP 连接不存在。')
    const entry=entryOf(conn)
    if(!entry&&!conn._customDefinition)throw invalid(`目录中找不到连接 ${conn.catalogId}。`)
-   return connectOnce(conn.id,conn.serverName,entry)
+   return connectOnce(conn.id,conn.serverName,entry,input.expectedProgramDigest as string|undefined)
+  }
+
+  if(endpoint==='mcp-connections/revoke-program'){
+   const input=taskInput(payload,['id'])
+   if(!uuid(input.id))throw invalid('受管 MCP 连接身份必须是 UUID。')
+   const conn=(await readState()).connections.find(c=>c.id===input.id)
+   if(!conn)throw invalid('受管 MCP 连接不存在。')
+   if(!localProgram(entryOf(conn)))throw invalid('该连接没有本地程序运行许可。')
+   // 先持久撤权，不等待连接锁：正在安装的请求必须在启动前看到撤销，握手中的进程立即释放。
+   const record=await writeState(state=>{const current=state.connections.find(c=>c.id===conn.id);if(!current)throw invalid('受管 MCP 连接不存在。');delete current._programPermission;current.status='saved';delete current.tools;delete current.errorMessage;delete current.errorCode;current.updatedAt=new Date().toISOString();return toRecord(current)})
+   await releaseClient(conn.serverName);committedEffect();return record
   }
 
   if(endpoint==='mcp-connections/disconnect'){
@@ -1206,6 +1265,10 @@ export function createManagedMcpConnectionHandler(
     await connectOnce(conn.id,conn.serverName,entry)
    }
    catch(err){
+    if(err instanceof WorkError&&err.details?.reason==='mcp-program-permission'){
+     await locked(conn.serverName,()=>writeState(state=>{const current=state.connections.find(c=>c.id===conn.id);if(current){current.status='saved';delete current.tools;delete current.errorMessage;delete current.errorCode;current.updatedAt=new Date().toISOString()}}))
+     continue
+    }
     if(isCredentialStoreLocked(err)){
      if(!lockWarned){lockWarned=true;ctx.logger?.warn?.('凭据存储锁定，受管 MCP 连接暂不恢复（%s）',err.reason)}
      continue

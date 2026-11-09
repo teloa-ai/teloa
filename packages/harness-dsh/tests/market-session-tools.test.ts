@@ -630,11 +630,13 @@ const connectors:Record<string,unknown>={
  'teloa.mcp-figma':{...connectorBase,id:'teloa.mcp-figma',compatibility:{status:'unsupported',teloa:'>=0.2.0',dsh:'0.1.7-rc.1',conditions:[{'zh-CN':'需要 OAuth。',en:'OAuth.'}]},connector:{serverName:'figma',title:{'zh-CN':'Figma',en:'Figma'},summary:text,auth:{kind:'oauth',reason:'Figma 远程 MCP 只支持 OAuth 授权，Teloa 下一版本支持。'},recipe:{transport:'streamable-http',url:'https://mcp.figma.com/mcp'},tools:[],upstreamUrl:'https://www.figma.com/'}},
 }
 function mcpPorts(existing:{serverName:string}[]=[]):Partial<MarketSessionToolsPorts>{
+ const program=(catalogId:string)=>{const entry=connectors[catalogId] as MarketCatalogConnectorEntry,recipe=entry.connector.recipe;return recipe.transport==='stdio'?{digest:'c'.repeat(64),package:recipe.package,version:recipe.version,bin:recipe.bin,args:recipe.args,environmentVariables:entry.connector.auth.kind==='secret'?entry.connector.auth.vars.flatMap(v=>v.target==='env'?[v.envVarName]:[]):[],permission:'required'}:null}
  const record=(catalogId:string,status:string)=>({id:connId,catalogId,serverName:(connectors[catalogId] as {connector:{serverName:string}}).connector.serverName,status,createdAt:'2026-09-25T00:00:00.000Z',updatedAt:'2026-09-25T00:00:00.000Z'})
  let last=''
  return {
   connectorEntry:id=>connectors[id] as MarketCatalogConnectorEntry|undefined,
   mcp:async(endpoint,payload)=>{
+   if(endpoint==='mcp-connections/program')return {program:program((payload as {catalogId:string}).catalogId)}
    if(endpoint==='mcp-connections/list')return {items:existing.map(item=>({id:connId,catalogId:'x.y',serverName:item.serverName,status:'saved',createdAt:'2026-09-25T00:00:00.000Z',updatedAt:'2026-09-25T00:00:00.000Z'}))}
    if(endpoint==='mcp-connections/add'){last=(payload as {catalogId:string}).catalogId;return record(last,'saved')}
    return {...record(last,'connected'),tools:[{name:'x',fullName:'mcp__x',readOnly:true}]}
@@ -675,19 +677,40 @@ test('mcp_connect：登记时发现其他团队已有引用，保留已保存记
 test('mcp_connect：stdio 配方卡片写明 npm 包版本、忽略安装脚本与本机进程；需凭据配方只登记并引导到连接设置页',async t=>{
  const stdio=await setup(mcpPorts());t.after(()=>stdio.ctx.fiber.dispose());const stdioReasons=approve(stdio)
  assert.equal((await stdio.call('teloa_mcp_connect',{catalogId:'teloa.mcp-playwright'})).isError,false)
- assert.match(stdioReasons[0]!,/@playwright\/mcp@0\.0\.40/);assert.match(stdioReasons[0]!,/忽略安装脚本/);assert.match(stdioReasons[0]!,/核对 integrity/);assert.match(stdioReasons[0]!,/在本机启动进程 cli\.js/);assert.match(stdioReasons[0]!,/按安装方式说明为无/)
- assert.deepEqual(mcpCalls(stdio).map(([endpoint])=>endpoint),['mcp-connections/list','mcp-connections/add','mcp-connections/connect'])
+ assert.match(stdioReasons[0]!,/@playwright\/mcp@0\.0\.40/);assert.match(stdioReasons[0]!,/忽略安装脚本/);assert.match(stdioReasons[0]!,/核对 integrity/);assert.match(stdioReasons[0]!,/在本机启动进程 cli\.js/);assert.match(stdioReasons[0]!,/未提供员工独立执行隔离/);assert.doesNotMatch(stdioReasons[0]!,/数据出境.*为无/)
+ assert.deepEqual(mcpCalls(stdio).map(([endpoint])=>endpoint),['mcp-connections/list','mcp-connections/program','mcp-connections/add','mcp-connections/connect'])
+ assert.deepEqual(mcpCalls(stdio).slice(-2).map(([,payload])=>(payload as {expectedProgramDigest:string}).expectedProgramDigest),['c'.repeat(64),'c'.repeat(64)])
  const secret=await setup(mcpPorts());t.after(()=>secret.ctx.fiber.dispose());const secretReasons=approve(secret)
  const result=await secret.call('teloa_mcp_connect',{catalogId:'teloa.mcp-amap'})
  assert.equal(result.isError,false,textOf(result))
  assert.match(secretReasons[0]!,/需要密钥 AMAP_MAPS_API_KEY/);assert.match(secretReasons[0]!,/只登记连接/);assert.match(secretReasons[0]!,/连接设置页/)
- assert.deepEqual(mcpCalls(secret).map(([endpoint])=>endpoint),['mcp-connections/list','mcp-connections/add'])
+ assert.deepEqual(mcpCalls(secret).map(([endpoint])=>endpoint),['mcp-connections/list','mcp-connections/program','mcp-connections/add'])
  const body=json(result)
  assert.deepEqual(body.next,{page:'market/connections',connectionId:connId,action:'fill-credentials-and-connect',secrets:['AMAP_MAPS_API_KEY']});assert.equal(body.connection.status,'saved')
  assert.doesNotMatch(textOf(result),/sk-|Bearer /)
  const bearer=await setup(mcpPorts());t.after(()=>bearer.ctx.fiber.dispose());const bearerReasons=approve(bearer)
  const gh=json(await bearer.call('teloa_mcp_connect',{catalogId:'teloa.mcp-github'}))
  assert.deepEqual(gh.next.secrets,['Bearer Token']);assert.match(bearerReasons[0]!,/需要密钥 Bearer Token/)
+})
+
+test('mcp_connect：确认卡与执行固定同一份实际程序快照，旧目录配方不能代替运行预览',async t=>{
+ const ports=mcpPorts(),mcp=ports.mcp!
+ const program={digest:'d'.repeat(64),package:'@playwright/mcp',version:'0.0.40',bin:'cli.js',args:['--headless'],environmentVariables:[],permission:'required'}
+ ports.mcp=(endpoint,payload,signal,management)=>endpoint==='mcp-connections/program'?Promise.resolve({program}):mcp(endpoint,payload,signal,management)
+ const s=await setup(ports);t.after(()=>s.ctx.fiber.dispose());const reasons=approve(s)
+ assert.equal((await s.call('teloa_mcp_connect',{catalogId:'teloa.mcp-playwright'})).isError,false)
+ assert.match(reasons[0]!,/@playwright\/mcp@0\.0\.40/);assert.match(reasons[0]!,/cli\.js/);assert.match(reasons[0]!,/--headless/)
+ assert.deepEqual(mcpCalls(s).slice(-2).map(([,payload])=>(payload as {expectedProgramDigest:string}).expectedProgramDigest),[program.digest,program.digest])
+ for(const preview of [{...program,version:'0.0.41'},{...program,bin:'other.js'},{...program,args:['--read-only']},{...program,environmentVariables:['NEW_TOKEN']}]){
+  const changed=mcpPorts();changed.mcp=(endpoint,payload,signal,management)=>endpoint==='mcp-connections/program'?Promise.resolve({program:preview}):mcp(endpoint,payload,signal,management)
+  const rejected=await setup(changed);t.after(()=>rejected.ctx.fiber.dispose());const asks=approve(rejected)
+  assert.equal((await rejected.call('teloa_mcp_connect',{catalogId:'teloa.mcp-playwright'})).isError,true);assert.deepEqual(asks,[])
+  assert.deepEqual(mcpCalls(rejected).map(([endpoint])=>endpoint),['mcp-connections/list','mcp-connections/program'])
+ }
+ const unavailable=mcpPorts();unavailable.mcp=(endpoint,payload,signal,management)=>endpoint==='mcp-connections/program'?Promise.resolve({program:null}):mcp(endpoint,payload,signal,management)
+ const blocked=await setup(unavailable);t.after(()=>blocked.ctx.fiber.dispose());approve(blocked)
+ assert.equal((await blocked.call('teloa_mcp_connect',{catalogId:'teloa.mcp-playwright'})).isError,true)
+ assert.deepEqual(mcpCalls(blocked).map(([endpoint])=>endpoint),['mcp-connections/list','mcp-connections/program'])
 })
 
 test('mcp_connect：可用 OAuth 配方只登记不自动连接，卡片与回包引导到连接页发起授权',async t=>{

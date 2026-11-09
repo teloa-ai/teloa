@@ -4,6 +4,15 @@ import {createManagedMcpConnectionApi,readManagedMcpConnectionRecord} from '../s
 
 const id='12345678-1234-4234-8234-123456789012',stamp='2026-09-25T00:00:00.000Z'
 const record=(status:string)=>({id,catalogId:'teloa.mcp-test',serverName:'test_conn',status,createdAt:stamp,updatedAt:stamp})
+test('程序说明严格解析；登记与连接传递已查看的摘要，撤销沿用当前影响范围',async()=>{
+ const program={digest:'b'.repeat(64),package:'@example/mcp',version:'1.0.0',bin:'main.js',args:['--mode','local'],environmentVariables:['TOKEN'],permission:'required'},calls:{method:string;payload:unknown}[]=[]
+ const api=createManagedMcpConnectionApi(async(method,payload)=>{calls.push({method,payload});return method==='mcp-connections/program'?{program}:{...record('saved'),program}})
+ assert.deepEqual(await api.program('teloa.mcp-test'),program)
+ await api.add('teloa.mcp-test',undefined,program.digest);await api.connect(id,'a'.repeat(64),program.digest);await api.revokeProgram(id,'a'.repeat(64))
+ assert.deepEqual(calls.map(c=>c.payload),[{catalogId:'teloa.mcp-test'},{catalogId:'teloa.mcp-test',expectedProgramDigest:program.digest},{id,expectedImpactDigest:'a'.repeat(64),expectedProgramDigest:program.digest},{id,expectedImpactDigest:'a'.repeat(64)}])
+ for(const changed of [{...program,permission:'isolated'},{...program,permission:['granted']},{...program,digest:'bad'},{...program,credentials:{TOKEN:'hidden'}},{...program,environmentVariables:['TOKEN','TOKEN']}])assert.throws(()=>readManagedMcpConnectionRecord({...record('saved'),program:changed}))
+ await assert.rejects(api.connect(id,undefined,'bad'));await assert.rejects(api.add('teloa.mcp-test',undefined,'bad'));assert.equal(calls.length,4)
+})
 test('共享连接影响严格解析，提交用户看到的摘要，不自行刷新或省略使用方',async()=>{
  const impact={digest:'a'.repeat(64),usages:[{serverName:'test_conn',kind:'employee',id,scope:'SOC',title:'日志员工',state:'paused',revision:'2'}]},calls:{method:string;payload:unknown}[]=[]
  const api=createManagedMcpConnectionApi(async(method,payload)=>{calls.push({method,payload});return {...record('saved'),impact}})

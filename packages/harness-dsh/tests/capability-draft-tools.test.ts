@@ -73,6 +73,22 @@ async function runtime(ports:Record<string,unknown>={},subagent=false,beforeTool
  return {ctx,agent,calls,call:(name:string,args:unknown,callId='call')=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(callId),signal:AbortSignal.timeout(5000)})}
 }
 
+test('业务会话首次运行本地程序固定已核对内容；有效许可复用，明确撤销走停止程序入口',async t=>{
+ const calls:{endpoint:string;payload:unknown}[]=[],program={digest:'b'.repeat(64),package:'@example/mcp',version:'1.0.0',bin:'main.js',args:[],environmentVariables:[],permission:'required'},reasons:string[]=[]
+ const e=await runtime({},false,undefined,async(endpoint,payload)=>{calls.push({endpoint,payload});if(endpoint==='mcp-connections/connect')program.permission='granted';if(endpoint==='mcp-connections/revoke-program')program.permission='required';return {id:installationId,catalogId:'test.local',serverName:'test',status:'saved',program:{...program},impact:{digest:bodyHash,usages:[]},createdAt:draft.createdAt,updatedAt:draft.updatedAt}})
+ t.after(()=>e.ctx.fiber.dispose());e.ctx.provide('approval',{request:async(request:{reason:string})=>{reasons.push(request.reason);return 'allowed-once'}})
+ const input={id:installationId,expectedImpactDigest:bodyHash}
+ assert.equal((await e.call('teloa_mcp_connection_connect',input,'missing-program')).isError,true)
+ assert.equal((await e.call('teloa_mcp_connection_connect',{...input,expectedProgramDigest:'c'.repeat(64)},'changed-program')).isError,true)
+ assert.equal(calls.some(call=>call.endpoint==='mcp-connections/connect'),false)
+ assert.equal((await e.call('teloa_mcp_connection_connect',{...input,expectedProgramDigest:program.digest},'allow-program')).isError,false)
+ assert.equal(reasons.length,1);assert.match(reasons[0]!,/@example\/mcp@1.0.0/);assert.match(reasons[0]!,/尚无员工独立执行隔离/)
+ assert.deepEqual(calls.at(-1),{endpoint:'mcp-connections/connect',payload:{...input,expectedProgramDigest:program.digest}})
+ assert.equal((await e.call('teloa_mcp_connection_connect',input,'reuse-program')).isError,false);assert.equal(reasons.length,1,'有效许可不重复询问')
+ assert.equal((await e.call('teloa_mcp_disconnect',{...input,revokeProgram:true},'revoke-program')).isError,false)
+ assert.deepEqual(calls.at(-1),{endpoint:'mcp-connections/revoke-program',payload:input});assert.equal(program.permission,'required')
+})
+
 test('预览与应用只接受草案身份，保留原生允许/询问/拒绝判断',async t=>{
  const e=await runtime();t.after(()=>e.ctx.fiber.dispose());let approvals=0
  e.ctx.provide('approval',{request:async()=>{approvals++;return 'allowed-once'}})
