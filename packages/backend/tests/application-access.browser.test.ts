@@ -25,10 +25,12 @@ import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credential
 import {applicationPackage} from './fixtures/application-package.ts'
 import {createApplicationMcpRuntime} from '../../harness-dsh/src/application-mcp.ts'
 import {applicationMcpServer,applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
+import {applicationTestCertificate} from '../../harness-dsh/tests/fixtures/application-tls-certificate.ts'
 // @ts-expect-error 本工作树的真实浏览器驱动。
 import {loadPlaywright,launchOptions} from '../../client/ui-workbench/tests/fixtures/load-playwright.mjs'
 
 for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 浏览器配置共享身份与独立授权，回执恢复、动态目录及窄屏交互',{timeout:90000},async t=>{
+ const certificate=mcp?undefined:await applicationTestCertificate(t)
  useLocalContainerRuntime();const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url)),temp=await mkdtemp(join(root,'.runtime-application-access-'));t.after(()=>rm(temp,{recursive:true,force:true}))
  let closeMcp=async()=>{}
  const container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start(),pool=new Pool({connectionString:container.getConnectionUri()});t.after(async()=>{await closeMcp();await pool.end();await container.stop()})
@@ -47,6 +49,7 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close());const page=await browser.newPage({viewport:{width:390,height:1000}});page.setDefaultTimeout(10000)
  const errors:string[]=[],calls:string[]=[],responses:string[]=[];let dropCredential=true,dropPermissions=true,dropSelection=true
  page.on('pageerror',(error:Error)=>errors.push(error.message))
+ page.on('console',(message:{type:()=>string;text:()=>string})=>{if(message.type()==='error'&&message.text().includes('same key'))errors.push(message.text())})
  await page.route('**/*',async(route:any)=>{const url=new URL(route.request().url());if(url.pathname==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><style>:root{font-size:20px}body{margin:12px;background:#222;color:#ddd;font-family:system-ui}'+styles+'</style><div id="root"></div><script src="/fixture.js"></script>'});if(url.pathname==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:script});if(url.pathname!=='/rpc')return route.abort()
   const {endpoint,payload}=route.request().postDataJSON();calls.push(endpoint)
   try{const value=endpoint.startsWith('applications/skill-http/')?await legacyHandler(endpoint,payload,()=>{}):endpoint.startsWith('applications/')?await handler(endpoint,payload,()=>{}):endpoint==='market-library/list'?await library.list(owner,payload):endpoint==='roles/list'?await roles.list(owner,{}):endpoint==='role-tools/get'?await grants.get(owner,payload):endpoint==='role-tools/change'?await grants.change(owner,payload):assert.fail(endpoint)
@@ -59,7 +62,16 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  })
  await page.goto('http://127.0.0.1/');assert.equal(calls.length,0)
  await page.getByRole('button',{name:'配置连接与调用身份'}).click();const panel=page.getByRole('region',{name:'应用连接与身份'});await panel.getByLabel('连接名称',{exact:true}).fill('生产日志');await panel.getByLabel('环境名称（例如生产、测试）').fill('生产');await panel.getByLabel('服务基础地址').fill(remote?.url??'https://logs.example.com');if(mcp)await panel.getByLabel('网络范围',{exact:false}).selectOption('private')
+ if(certificate){
+  await panel.getByText('自定义 HTTPS 信任证书（可选）',{exact:true}).click()
+  await panel.getByLabel('附加信任证书（PEM）',{exact:true}).fill('-----BEGIN PRIVATE KEY-----\nYWJjZA==\n-----END PRIVATE KEY-----')
+  await panel.getByRole('button',{name:'保存连接',exact:true}).click();await panel.getByRole('alert').waitFor()
+  assert.equal(calls.filter(endpoint=>endpoint==='applications/connection').length,0,'私钥不能提交到连接配置')
+  await panel.getByLabel('附加信任证书（PEM）',{exact:true}).fill(certificate.cert)
+  await page.screenshot({path:'/tmp/teloa-application-certificate-form.png'})
+ }
  await panel.getByRole('button',{name:'保存连接',exact:true}).click();await panel.getByRole('group',{name:'账号与密钥'}).waitFor()
+ if(certificate){assert.equal((await app.list(owner,{})).connections[0]!.tls?.caBundle,certificate.cert.trim());await panel.getByText('已添加 1 张信任证书，仅对此连接生效。',{exact:true}).waitFor()}
  const secret='browser-private-'+randomUUID();remote?.accounts.set(secret,{tools:[applicationMcpTool(),applicationMcpTool('read_alert')]});await panel.getByLabel('身份名称',{exact:true}).fill('团队共享身份');await panel.getByLabel('上游账号标识').fill('team-account');await panel.getByLabel('新密钥',{exact:true}).fill(secret);await panel.getByRole('checkbox',{name:/我已核对/}).check();await panel.getByRole('button',{name:'保存调用身份',exact:true}).click()
  await panel.getByRole('button',{name:'核对原请求',exact:true}).waitFor();assert.equal(await panel.getByLabel('新密钥',{exact:true}).inputValue(),'');await panel.getByRole('button',{name:'核对原请求',exact:true}).click();await panel.getByText('密钥不回显。下方填写新密钥会替换当前材料。',{exact:true}).waitFor()
  assert.equal((await app.list(owner,{})).credentials.length,1);assert.equal(responses.some(value=>value.includes(secret)),false)
@@ -76,7 +88,7 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  const nameEditor=panel.getByRole('group',{name:'连接显示名称',exact:true})
  await nameEditor.getByLabel('显示名称',{exact:true}).fill('尚未保存的名称')
  const latest=(await app.list(owner,{})).connections[0]!
- await app.saveConnection(owner,{requestId:randomUUID(),id:latest.id,expectedVersion:latest.version,libraryEntryId:latest.libraryEntryId,name:'其他页面已改名',environment:latest.environment,baseUrl:latest.baseUrl,network:latest.network,state:latest.state})
+ await app.saveConnection(owner,{requestId:randomUUID(),id:latest.id,expectedVersion:latest.version,libraryEntryId:latest.libraryEntryId,name:'其他页面已改名',environment:latest.environment,baseUrl:latest.baseUrl,network:latest.network,...(latest.tls?{tls:latest.tls}:{}),state:latest.state})
  await panel.getByRole('button',{name:'刷新配置',exact:true}).click();await panel.getByRole('button',{name:'刷新配置',exact:true,disabled:false}).waitFor()
  assert.equal(await nameEditor.getByLabel('显示名称',{exact:true}).inputValue(),'尚未保存的名称')
  await nameEditor.getByRole('button',{name:'保存名称',exact:true}).click();await panel.getByRole('alert').waitFor();assert.equal((await app.list(owner,{})).connections[0]!.name,'其他页面已改名')

@@ -6,6 +6,9 @@ import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {createServer,type Server} from 'node:http'
+import {createServer as createHttpsServer} from 'node:https'
+import {applicationTestCertificate} from '../../harness-dsh/tests/fixtures/application-tls-certificate.ts'
+import {readApplicationTls,type ApplicationTls} from '@teloa/contract'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {applicationCallToolName,applicationGrantRule,applicationCallAllowed,encodeApplicationTargetReference,encodeEmployeeMention,type EmployeeMentionReference,type ApplicationOperationGrant,type DigitalRole,type WorkTask} from '@teloa/contract'
 import {resolveConversationEmployeeMention,bindEmployeeMentionDispatch} from '../src/work/conversation-work-employee-mention.ts'
@@ -87,14 +90,14 @@ before(async()=>{
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+(server.address() as {port:number}).port
 },{timeout:180000})
 after(async()=>{transport.dispose();server?.closeAllConnections();await new Promise<void>(resolve=>server?server.close(()=>resolve()):resolve());await pool?.end();await container?.stop()})
-async function fixture(options:{publicHttp?:boolean}={}){
+async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:ApplicationTls}={}){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),materials=applicationMaterialStore(memoryCredentialPort()),app=new ApplicationAccessService(pool,market,materials,identity),pack=applicationPackage({skill:false})
  assert.equal(pack.definition.capabilities.kind,'http');if(pack.definition.capabilities.kind!=='http')throw Error()
  pack.definition.capabilities.operations.push({id:'remove',title:'删除记录',description:'删除指定记录',effect:'write',method:'DELETE',path:'/records/{record}',parameters:[{name:'record',title:'记录编号',type:'string',required:true,in:'path',target:'record'}]},{id:'uncertain',title:'模拟不确定写入',description:'返回前连接中断',effect:'write',method:'POST',path:'/drop',parameters:[]})
  pack.files.find(row=>row.path==='app.json')!.bytes=new TextEncoder().encode(JSON.stringify(pack.definition))
  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'应用验收'},manifestPath:'teloa.json',files:pack.files,references:[]})
  const entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
- const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志服务',environment:'验收',baseUrl:options.publicHttp?'https://logs.example.com':origin,network:options.publicHttp?'public':'private',state:'active'})
+ const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志服务',environment:'验收',baseUrl:options.baseUrl??(options.publicHttp?'https://logs.example.com':origin),network:options.publicHttp?'public':'private',...(options.tls?{tls:options.tls}:{}),state:'active'})
  const key='teloa-test-'+randomUUID(),credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'共享只读账号',upstreamSubject:'team-account',action:'replace',accountConfirmed:true,material:{token:key}})
  const roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules))
  const employee=async(name:string,scopes=['general'])=>{const created=await roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes,duty:'核对日志',dataScope:'已授权日志',executionScope:'明确操作',skills:[],knowledge:[],runtimeConfig:{agentPresetId:'security-analyst'},responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}}});return (await lifecycle.change(owner,{roleId:created.id,expectedVersion:created.version,action:'pause',reason:'配置应用身份'})).role}
@@ -117,6 +120,24 @@ async function fixture(options:{publicHttp?:boolean}={}){
 
 function configuration(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v4');if(revision.snapshot.format!=='teloa.team-configuration/v4')throw Error('missing application configuration');return revision.snapshot.applications}
 function connectionChange(f:Awaited<ReturnType<typeof fixture>>,patch:Record<string,unknown>={}){const {definition:_,authorizationVersion:_authorizationVersion,version,...connection}=f.connection;return {requestId:randomUUID(),...connection,expectedVersion:version,...patch}}
+test('内网 HTTPS 证书经保存、历史和真实员工运行保留；改名不更换信任，替换须新建连接',async t=>{
+ const certificate=await applicationTestCertificate(t),received:string[]=[],secure=createHttpsServer(certificate,(req,res)=>{received.push(req.headers.authorization??'');req.resume();res.setHeader('content-type','application/json');res.end(JSON.stringify({ok:true,authorization:req.headers.authorization}))})
+ await new Promise<void>(resolve=>secure.listen(0,'127.0.0.1',resolve));t.after(async()=>{secure.closeAllConnections();await new Promise<void>(resolve=>secure.close(()=>resolve()))})
+ const tls=readApplicationTls({caBundle:certificate.cert}),f=await fixture({baseUrl:'https://127.0.0.1:'+(secure.address() as {port:number}).port,tls}),worker=await f.employee('证书员工')
+ await f.bind(worker);const work=await f.prepare(await f.enable(worker,[f.grant()])),out=await work.execute()
+ assert.equal(out.includes(f.key),false);assert.deepEqual(received,['Bearer '+f.key]);assert.deepEqual((await f.app.list(f.owner,{})).connections[0]!.tls,tls)
+ const history=await new TeamConfigurationRevisionService(pool).current({ownerId:f.owner,scopeIds:['general']},{scope:'general'})
+ assert.ok(history?.revision&&'applications'in history.revision.snapshot);assert.deepEqual(history.revision.snapshot.applications.connections[0]!.tls,tls)
+ const pinned=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,work.run.id])).rows[0].value
+ assert.ok(JSON.stringify(pinned).includes(JSON.stringify(tls.caBundle)))
+ const changed=await f.app.saveConnection(f.owner,connectionChange(f,{name:'HTTPS 新名称'}));await work.execute();assert.equal(changed.authorizationVersion,f.connection.authorizationVersion)
+ await assert.rejects(f.app.saveConnection(f.owner,connectionChange(f,{expectedVersion:changed.version,tls:undefined})),{code:'teloa/conflict'})
+ const other=await applicationTestCertificate(t)
+ await assert.rejects(f.app.saveConnection(f.owner,connectionChange(f,{expectedVersion:changed.version,tls:{caBundle:other.cert}})),{code:'teloa/conflict'})
+ await assert.rejects(f.app.saveConnection(f.owner,connectionChange(f,{expectedVersion:changed.version,tls:{caBundle:'-----BEGIN CERTIFICATE-----\nYWJjZA==\n-----END CERTIFICATE-----'}})),{code:'teloa/invalid-input'})
+ assert.deepEqual((await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,work.run.id])).rows[0].value,pinned)
+ await f.app.saveConnection(f.owner,connectionChange(f,{expectedVersion:changed.version,state:'disabled'}));await assert.rejects(work.execute(),{code:'teloa/version-conflict'});assert.equal(received.length,2)
+})
 test('旧连接版本作为授权起点：改名保留固定 HTTP 身份，启停断点不能被改名回放复活',async()=>{
  const f=await fixture()
  await pool.query("update teloa_application_connections set version=5,value=(value-'authorizationVersion')||'{\"version\":5}'::jsonb where owner_id=$1 and id=$2",[f.owner,f.connection.id])

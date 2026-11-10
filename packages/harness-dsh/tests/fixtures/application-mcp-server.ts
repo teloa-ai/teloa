@@ -1,4 +1,5 @@
-import {createServer} from 'node:http'
+import {createServer,type RequestListener} from 'node:http'
+import {createServer as createHttpsServer} from 'node:https'
 import {randomUUID} from 'node:crypto'
 import {Server} from '@modelcontextprotocol/sdk/server/index.js'
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -7,9 +8,9 @@ import type {ApplicationMcpToolDefinition} from '@teloa/contract'
 
 export type McpTestAccount={tools:ApplicationMcpToolDefinition[];failList?:boolean;repeatCursor?:boolean;hangCalls?:boolean;pageSize?:number;beforeList?:()=>Promise<void>;structuredContent?:Record<string,unknown>}
 /** 使用实际 SDK 协商和 Streamable HTTP；每个账号有自己的目录及协议会话。 */
-export async function applicationMcpServer(){
+export async function applicationMcpServer(tls?:{key:string;cert:string}){
  const accounts=new Map<string,McpTestAccount>(),sessions=new Map<string,{server:Server;transport:StreamableHTTPServerTransport;token:string}>(),all:Server[]=[],counts={initialize:0,list:0,calls:[] as {token:string;name:string;arguments:unknown}[],sse:0}
- const http=createServer(async(req,res)=>{
+ const handle:RequestListener=async(req,res)=>{
   const token=(req.headers.authorization??'').replace(/^Bearer /,''),account=accounts.get(token)
   if(!account){res.writeHead(401);res.end('authentication rejected');return}
   let body:unknown
@@ -25,9 +26,10 @@ export async function applicationMcpServer(){
   if(!session||session.token!==token){res.writeHead(404);res.end();return}
   if(req.method==='GET')counts.sse++
   try{await session.transport.handleRequest(req,res,body)}catch{if(!res.headersSent)res.writeHead(500);res.end()}
- })
+ }
+ const http=tls?createHttpsServer(tls,handle):createServer(handle)
  await new Promise<void>(resolve=>http.listen(0,'127.0.0.1',resolve))
- return {url:'http://127.0.0.1:'+(http.address() as {port:number}).port+'/mcp',accounts,counts,
+ return {url:(tls?'https':'http')+'://127.0.0.1:'+(http.address() as {port:number}).port+'/mcp',accounts,counts,
   async notify(token:string){await Promise.all([...sessions.values()].filter(value=>value.token===token).map(value=>value.server.sendToolListChanged()))},
   async close(){await Promise.all(all.map(server=>server.close()));http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()))},
  }

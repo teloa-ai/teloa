@@ -18,7 +18,7 @@ function id(value:unknown){const normalized=applicationId(value);if(value!==norm
 export function readTeamConfigurationApplications(value:unknown,employees:TeamConfigurationEmployee[]):TeamConfigurationApplications{
  const row=exact(value,['connections','employees']),roles=new Set(employees.map(employee=>employee.roleId))
  const connections=unique(rows(row.connections).map(value=>{
-  const r=exact(value,['id','libraryEntryId','name','environment','baseUrl','network','definition'])
+  const r=exact(value,['id','libraryEntryId','name','environment','baseUrl','network','definition',...(isRecord(value)&&Object.hasOwn(value,'tls')?['tls']:[])])
   id(r.id);id(r.libraryEntryId)
   const {version:_,state:__,authorizationVersion:___,...configuration}=readApplicationConnection({...r,version:1,state:'active'})
   return configuration

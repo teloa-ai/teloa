@@ -5,6 +5,7 @@ import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import css from './ApplicationAccessPanel.module.css'
 import {applicationRestrictedHttpOperation,readApplicationOperationGrant} from '@teloa/contract'
+import {readApplicationTls,applicationTlsCertificates} from '@teloa/contract'
 import {ApplicationHttpScopeEditor,emptyApplicationHttpScope,applicationHttpScopeReady} from './ApplicationHttpScopeEditor.js'
 import {ApplicationSkillHttpPanel} from './ApplicationSkillHttpPanel.js'
 
@@ -19,13 +20,14 @@ function ConnectionNameEditor({api,connection,disabled,run}:{api:ApplicationAcce
  const {locale}=useI18n(),zh=locale.startsWith('zh'),[draft,setDraft]=useState<{name:string;version:number}|null>(null)
  return <fieldset disabled={disabled}><legend>{zh?'连接显示名称':'Connection display name'}</legend><label>{zh?'显示名称':'Display name'}<input value={draft?.name??connection.name} onChange={event=>{const name=event.target.value;setDraft(previous=>({name,version:previous?.version??connection.version}))}}/></label><button type="button" disabled={!draft?.name.trim()||draft.name.trim()===connection.name} onClick={()=>void run(async()=>{
   if(!draft)return
-  await api.change('applications/connection',{id:connection.id,expectedVersion:draft.version,libraryEntryId:connection.libraryEntryId,name:draft.name.trim(),environment:connection.environment,baseUrl:connection.baseUrl,network:connection.network,state:connection.state})
+  await api.change('applications/connection',{id:connection.id,expectedVersion:draft.version,libraryEntryId:connection.libraryEntryId,name:draft.name.trim(),environment:connection.environment,baseUrl:connection.baseUrl,network:connection.network,...(connection.tls?{tls:connection.tls}:{}),state:connection.state})
   setDraft(null)
  })}>{zh?'保存名称':'Save name'}</button>{draft&&<button type="button" onClick={()=>setDraft(null)}>{zh?'取消编辑':'Cancel edit'}</button>}</fieldset>
 }
 function Panel({api,definition}:{api:ApplicationAccessApi;definition:ApplicationDefinition}){
  const {locale}=useI18n(),c=(zh:string,en:string)=>locale.startsWith('zh')?zh:en,state=useSyncExternalStore(api.subscribe,api.getSnapshot,api.getSnapshot)
  const [connectionId,setConnectionId]=useState(''),[name,setName]=useState(''),[environment,setEnvironment]=useState(''),[baseUrl,setBaseUrl]=useState(''),[network,setNetwork]=useState<'public'|'private'>('public'),[error,setError]=useState<unknown>(),[notice,setNotice]=useState('')
+ const [caBundle,setCaBundle]=useState('')
  useEffect(()=>{void api.refresh().catch(()=>{})},[api])
  const entry=state.installed?.find(row=>row.identity&&row.identity.namespace===definition.identity.namespace&&row.identity.name===definition.identity.name&&row.version===definition.version),connections=state.value?.connections.filter(row=>row.libraryEntryId===entry?.id)??[],connection=connections.find(row=>row.id===connectionId),supported=(definition.capabilities.kind==='http'||definition.capabilities.transport==='http')&&['none','bearer','basic','api-key'].includes(definition.authentication.kind),disabled=state.saving||state.pending||state.loading||!state.value
  useEffect(()=>{if(state.lastChange?.endpoint==='applications/connection'){const row=state.lastChange.value as ApplicationConnection;if(row.libraryEntryId===entry?.id)setConnectionId(row.id)}},[state.lastChange,entry?.id])
@@ -40,11 +42,23 @@ function Panel({api,definition}:{api:ApplicationAccessApi;definition:Application
   {!supported&&<p>{c('此接入方式的运行适配仍未完成，当前可以查看和安装定义。','Runtime support for this connection type is not available yet. The definition can be viewed and installed.')}</p>}
   {entry&&supported&&<>
    <label>{c('应用连接','Application connection')}<select aria-label={c('应用连接','Application connection')} value={connectionId} disabled={disabled} onChange={event=>setConnectionId(event.target.value)}><option value="">{c('新建连接','New connection')}</option>{connections.map(row=><option key={row.id} value={row.id}>{row.name} · {row.environment}{row.state==='disabled'?c('（已停用）',' (disabled)'):''}</option>)}</select></label>
-   {!connection?<fieldset disabled={disabled}><legend>{c('新建连接','New connection')}</legend><label>{c('连接名称','Connection name')}<input value={name} onChange={event=>setName(event.target.value)}/></label><label>{c('环境名称（例如生产、测试）','Environment (for example production or test)')}<input value={environment} onChange={event=>setEnvironment(event.target.value)}/></label><label>{c('服务基础地址','Service base URL')}<input type="url" placeholder="https://logs.example.com:8089" value={baseUrl} onChange={event=>setBaseUrl(event.target.value)}/></label><label>{c('网络范围','Network scope')}<select value={network} onChange={event=>setNetwork(event.target.value as 'public'|'private')}><option value="public">{c('公网 HTTPS','Public HTTPS')}</option><option value="private">{c('指定内网服务（HTTP / HTTPS）','Specified private service (HTTP / HTTPS)')}</option></select></label><button type="button" disabled={!name.trim()||!environment.trim()||!baseUrl.trim()} onClick={()=>void run(async()=>{const result=await api.change('applications/connection',{expectedVersion:0,libraryEntryId:entry.id,name:name.trim(),environment:environment.trim(),baseUrl:baseUrl.trim(),network,state:'active'}) as ApplicationConnection;setConnectionId(result.id);setName('');setEnvironment('');setBaseUrl('')})}>{c('保存连接','Save connection')}</button></fieldset>:<>
-    <p>{connection.baseUrl} · {connection.environment}</p><p className={css.muted}>{c('这是已配置的连接；保存配置不代表已经通过上游认证。更换地址或环境需要新建连接。','This connection is configured; saving it does not verify upstream authentication. Create a new connection to change its address or environment.')}</p>
-    <ConnectionNameEditor key={connection.id} api={api} connection={connection} disabled={disabled} run={run}/>
+   {!connection?<fieldset disabled={disabled}>
+    <legend>{c('新建连接','New connection')}</legend>
+    <label>{c('连接名称','Connection name')}<input value={name} onChange={event=>setName(event.target.value)}/></label>
+    <label>{c('环境名称（例如生产、测试）','Environment (for example production or test)')}<input value={environment} onChange={event=>setEnvironment(event.target.value)}/></label>
+    <label>{c('服务基础地址','Service base URL')}<input type="url" placeholder="https://logs.example.com:8089" value={baseUrl} onChange={event=>setBaseUrl(event.target.value)}/></label>
+    <label>{c('网络范围','Network scope')}<select value={network} onChange={event=>setNetwork(event.target.value as 'public'|'private')}><option value="public">{c('公网 HTTPS','Public HTTPS')}</option><option value="private">{c('指定内网服务（HTTP / HTTPS）','Specified private service (HTTP / HTTPS)')}</option></select></label>
+    <details><summary>{c('自定义 HTTPS 信任证书（可选）','Custom HTTPS trust certificates (optional)')}</summary>
+     <p className={css.muted}>{c('企业内网或自签名服务可添加公开证书，仅对此连接生效。仍检查主机名和有效期。留空使用默认信任证书；请勿粘贴私钥。','Add public certificates for internal or self-signed services. They apply only to this connection; hostname and expiry checks remain enabled. Leave blank to use default trust. Do not paste private keys.')}</p>
+     <label>{c('附加信任证书（PEM）','Additional trust certificates (PEM)')}<textarea aria-label={c('附加信任证书（PEM）','Additional trust certificates (PEM)')} rows={5} spellCheck={false} value={caBundle} onChange={event=>setCaBundle(event.target.value)}/></label>
+    </details>
+    <button type="button" disabled={!name.trim()||!environment.trim()||!baseUrl.trim()} onClick={()=>void run(async()=>{const result=await api.change('applications/connection',{expectedVersion:0,libraryEntryId:entry.id,name:name.trim(),environment:environment.trim(),baseUrl:baseUrl.trim(),network,...(caBundle.trim()?{tls:readApplicationTls({caBundle})}:{}),state:'active'}) as ApplicationConnection;setConnectionId(result.id);setName('');setEnvironment('');setBaseUrl('');setCaBundle('')})}>{c('保存连接','Save connection')}</button>
+   </fieldset>:<>
+    <p>{connection.baseUrl} · {connection.environment}</p><p className={css.muted}>{c('这是已配置的连接；保存配置不代表已经通过上游认证。更换地址、环境或信任证书需要新建连接。','This connection is configured; saving it does not verify upstream authentication. Create a new connection to change its address, environment or trust certificates.')}</p>
+    {connection.tls&&<p>{c(`已添加 ${applicationTlsCertificates(connection.tls).length} 张信任证书，仅对此连接生效。`,`Added ${applicationTlsCertificates(connection.tls).length} trust certificates for this connection only.`)}</p>}
+    <ConnectionNameEditor key={connection.id+':name'} api={api} connection={connection} disabled={disabled} run={run}/>
     <button type="button" disabled={disabled} onClick={()=>void run(()=>{const {definition:_definition,authorizationVersion:_authorizationVersion,version,id,...rest}=connection;return api.change('applications/connection',{...rest,id,expectedVersion:version,state:connection.state==='active'?'disabled':'active'})})}>{connection.state==='active'?c('停用连接（后续调用立即停止）','Disable connection (stop further calls)'):c('重新启用连接','Enable connection')}</button>
-    <CredentialPanel key={connection.id} api={api} connection={connection} run={run}/>
+    <CredentialPanel key={connection.id+':credentials'} api={api} connection={connection} run={run}/>
     <BindingPanel key={connection.id+':bindings'} api={api} connection={connection} run={run}/>
    </>}
   </>}

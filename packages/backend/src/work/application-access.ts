@@ -1,4 +1,6 @@
 import {readStoredTask} from './tasks.ts'
+import {readApplicationTls} from '@teloa/contract'
+import {validateApplicationTls} from './application-tls.ts'
 import {assertTaskApplicationBasis} from './task-application-basis.ts'
 import {roleSupportsScope,type WorkTask} from '@teloa/contract'
 import {readApplicationSelectionsRequest,type ApplicationSelection} from '@teloa/contract'
@@ -352,9 +354,11 @@ export class ApplicationAccessService{
   })
  }
  async saveConnection(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationConnection>{
-  const row=applicationFields(input,['requestId','id','expectedVersion','libraryEntryId','name','environment','baseUrl','network','state']),id=row.id===undefined?this.identity.id():applicationId(row.id),version=applicationVersion(row.expectedVersion,true),entryId=applicationId(row.libraryEntryId)
+  const row=applicationFields(input,['requestId','id','expectedVersion','libraryEntryId','name','environment','baseUrl','network','tls','state']),id=row.id===undefined?this.identity.id():applicationId(row.id),version=applicationVersion(row.expectedVersion,true),entryId=applicationId(row.libraryEntryId)
   if(row.network!=='public'&&row.network!=='private'||row.state!=='active'&&row.state!=='disabled')throw new WorkError('teloa/invalid-input','连接网络和状态不正确。')
   const name=applicationText(row.name),environment=applicationText(row.environment),baseUrl=applicationBaseUrl(row.baseUrl,row.network),network=row.network,state=row.state
+  const tls=row.tls===undefined?undefined:readApplicationTls(row.tls);validateApplicationTls(tls)
+  if(tls&&!baseUrl.startsWith('https:'))throw new WorkError('teloa/invalid-input','自定义信任证书只能用于 HTTPS 连接。')
   return this.change(owner,'connection',row,async db=>{
    const prior=(await db.query('select * from teloa_application_connections where owner_id=$1 and id=$2 for update',[owner,id])).rows[0]
    if((prior?.version??0)!==version||!prior&&version!==0)throw new WorkError('teloa/version-conflict','连接已变化，请重新读取。')
@@ -363,9 +367,9 @@ export class ApplicationAccessService{
    const content=await this.market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:entry.source.contentId},true)
    if(content.hash!==entry.source.contentHash)throw corrupt()
    const previous=prior?json(prior,readApplicationConnection):undefined,authorizationVersion=previous?applicationConnectionAuthorizationVersion(previous)+(previous.state===state?0:1):1
-   const definition=readMarketApplicationResource(content,entry.source.resourceId),value=readApplicationConnection({id,version:version+1,authorizationVersion,libraryEntryId:entryId,name,environment,baseUrl,network,state,definition})
+   const definition=readMarketApplicationResource(content,entry.source.resourceId),value=readApplicationConnection({id,version:version+1,authorizationVersion,libraryEntryId:entryId,name,environment,baseUrl,network,...(tls?{tls}:{}),state,definition})
    if(!applicationExecutionSupported(value))throw new WorkError('teloa/unavailable','本地 MCP、OAuth 或自定义认证执行器尚未接入，不能标记为可调用。')
-   if(previous){if(previous.libraryEntryId!==entryId||previous.baseUrl!==baseUrl||previous.environment!==environment||previous.network!==network)throw new WorkError('teloa/conflict','更换应用版本、地址或环境请新建连接并重新绑定，避免旧任务切换目标。');if(!isDeepStrictEqual(previous.definition,definition))throw corrupt()}
+   if(previous){if(previous.libraryEntryId!==entryId||previous.baseUrl!==baseUrl||previous.environment!==environment||previous.network!==network||!isDeepStrictEqual(previous.tls,tls))throw new WorkError('teloa/conflict','更换应用版本、地址、环境或信任证书请新建连接并重新绑定，避免旧任务切换目标。');if(!isDeepStrictEqual(previous.definition,definition))throw corrupt()}
    await db.query('insert into teloa_application_connections values($1,$2,$3,$4) on conflict(owner_id,id) do update set version=excluded.version,value=excluded.value',[owner,id,value.version,JSON.stringify(value)]);return value
   },assertCurrent,undefined,undefined,{scopes:async db=>{
    // 现有连接只有名称属于可修改配置；纯启停不等待团队快照锁。应用锁后会重查，不能漏记并发改名。

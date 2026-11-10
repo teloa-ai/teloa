@@ -3,8 +3,9 @@ import {Agent as HttpsAgent,request as httpsRequest} from 'node:https'
 import {Agent as HttpAgent,request as httpRequest} from 'node:http'
 import {isIP,type LookupFunction} from 'node:net'
 import {Readable} from 'node:stream'
+import {getCACertificates} from 'node:tls'
 import {WorkError,assertApplicationParameters,readApplicationParameterLimits,type ApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
-import {validateApplicationMaterial,type ApplicationMaterial} from '@teloa/backend'
+import {validateApplicationMaterial,validateApplicationTls,type ApplicationMaterial} from '@teloa/backend'
 import {resolvePublicAddresses,type PublicAddress} from './public-address.ts'
 import {readCapped,decodeBody,redactThenCut} from './skill-http-tool.ts'
 import {readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
@@ -67,6 +68,7 @@ export function createApplicationHttpTransport():ApplicationHttpTransport{
   request:async(c,request,signal,identityKey,beforeSend)=>{
    if(!identityKey)throw new WorkError('teloa/forbidden','应用连接池缺少固定调用身份。')
    signal.throwIfAborted();if(request.url.origin!==new URL(c.baseUrl).origin)throw new WorkError('teloa/forbidden','应用请求不能扩大固定连接目标。');const host=request.url.hostname.replace(/^\[|\]$/g,'');let addresses:PublicAddress[]
+   if(c.tls&&request.url.protocol!=='https:')throw new WorkError('teloa/invalid-input','自定义信任证书只能用于 HTTPS 连接。')
    if(c.network==='public')addresses=await resolvePublicAddresses(host,signal)
    else{
     const family=isIP(host);let abort=()=>{}
@@ -74,7 +76,12 @@ export function createApplicationHttpTransport():ApplicationHttpTransport{
    }
    signal.throwIfAborted();if(!addresses.length||addresses.some(row=>!isIP(row.address)||![4,6].includes(row.family)))throw new WorkError('teloa/dependency-unavailable','无法解析固定应用连接。')
    const secure=request.url.protocol==='https:',key=c.id+':'+c.version+':'+identityKey;let agent=agents.get(key)
-   if(!agent){if(agents.size>=64){const first=agents.keys().next().value!;agents.get(first)!.destroy();agents.delete(first)}agent=secure?new HttpsAgent({keepAlive:true,maxSockets:4,maxFreeSockets:1,timeout:30000}):new HttpAgent({keepAlive:true,maxSockets:4,maxFreeSockets:1,timeout:30000});agents.set(key,agent)}
+   if(!agent){
+    validateApplicationTls(c.tls)
+    if(agents.size>=64){const first=agents.keys().next().value!;agents.get(first)!.destroy();agents.delete(first)}
+    const options={keepAlive:true,maxSockets:4,maxFreeSockets:1,timeout:30000}
+    agent=secure?new HttpsAgent({...options,rejectUnauthorized:true,...(c.tls?{ca:[...getCACertificates('default'),c.tls.caBundle]}:{})}):new HttpAgent(options);agents.set(key,agent)
+   }
    const pinned=((_hostname:string,options:{all?:boolean},callback:(error:Error|null,...rest:unknown[])=>void)=>options.all?callback(null,addresses):callback(null,addresses[0]!.address,addresses[0]!.family)) as LookupFunction
    signal.throwIfAborted()
    return new Promise<Response>((resolve,reject)=>{
