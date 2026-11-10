@@ -13,8 +13,11 @@ export type BusinessReassignmentInstruction={
  selection:BusinessReassignmentSelection
 }
 export type BusinessReassignmentApplicationTargets={
+ /** 正常改派为原任务；旧记录恢复时为明确展示、重新确认的来源任务。 */
  originalTask:{taskId:string;targetVersion:number}|null;
- inherited:ApplicationTarget[];requested:ApplicationTarget[]
+ inherited:ApplicationTarget[];requested:ApplicationTarget[];
+ /** 只为新后继确认当前可核验的来源，不补写旧批准。 */
+ reconfirmation?:{sourceRequestId:string;legacySteps:number;chainHash:string}
 }
 export type BusinessReassignmentSnapshot={
  instruction:BusinessReassignmentInstruction;
@@ -97,12 +100,14 @@ export function readBusinessReassignmentInstruction(input:unknown):BusinessReass
 
 const snapshotKeys=['instruction','oldSessionId','scope','oldContext','newContext','oldTarget','oldRoleCurrent','newTarget','responsibility','title','goal','sourceText','reference','applicationTargets'] as const
 function applicationTargets(value:unknown):BusinessReassignmentApplicationTargets{
- const row=taskInput(value,['originalTask','inherited','requested'])
+ const row=taskInput(value,['originalTask','inherited','requested','reconfirmation'])
  let originalTask:BusinessReassignmentApplicationTargets['originalTask']=null
  if(row.originalTask!==null){const task=taskInput(row.originalTask,['taskId','targetVersion']);if(!version(task.targetVersion,0))return invalid();originalTask={taskId:uuid(task.taskId),targetVersion:task.targetVersion}}
  const inherited=readApplicationTargets(row.inherited),requested=readApplicationTargets(row.requested)
  if(new Set([...inherited,...requested].map(target=>target.application)).size>128)return invalid()
- return {originalTask,inherited,requested}
+ let reconfirmation:BusinessReassignmentApplicationTargets['reconfirmation']
+ if(row.reconfirmation!==undefined){const source=taskInput(row.reconfirmation,['sourceRequestId','legacySteps','chainHash']);if(!version(source.legacySteps))return invalid();reconfirmation={sourceRequestId:uuid(source.sourceRequestId),legacySteps:source.legacySteps,chainHash:hash(source.chainHash)}}
+ return {originalTask,inherited,requested,...(reconfirmation?{reconfirmation}:{})}
 }
 /** 本次本人明确选择覆盖同一应用的旧任务选择；其它应用继续沿用，均不授予权限。 */
 export function businessReassignmentApplicationTargets(value:BusinessReassignmentApplicationTargets):ApplicationTarget[]{

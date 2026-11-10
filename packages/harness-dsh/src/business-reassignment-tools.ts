@@ -27,7 +27,7 @@ export function registerBusinessReassignmentTools(ctx:Context,ports:BusinessReas
   await revalidateInstruction()
   return snapshot
  }
- const removeTool=ctx.tools.register(defineTool({name:businessReassignmentToolName,description:'本人明确要求把同一业务的原单人交办改派给另一真实员工时使用。仅支持双方完整日常业务会话；原目标、材料与固定引用由服务端保留。先本人批准，再核对全部旧运行实际收敛；结果未知或缺原生取消证明不能创建后继。不会修改持久业务负责人；同一真实本人消息重试只继续原后继链。',parameters:{oldRequestId:{type:'string',required:true},newRoleId:{type:'string',required:true},expectedNewRoleVersion:{type:'integer',required:true}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text' as const,text:value}]},execute:async(args,exec)=>{
+ const removeTool=ctx.tools.register(defineTool({name:businessReassignmentToolName,description:'本人明确要求改派同一业务的原单人交办时使用；旧改派缺少应用目标依据时，也可用新的本人消息确认目标，保留同一接手员工重新准备。仅支持双方完整日常业务会话；原目标、材料与固定引用由服务端保留。先本人批准，再核对全部旧运行实际收敛；结果未知或缺原生取消证明不能创建后继。不会修改持久业务负责人；同一真实本人消息重试只继续原后继链，不能补足旧批准。',parameters:{oldRequestId:{type:'string',required:true},newRoleId:{type:'string',required:true},expectedNewRoleVersion:{type:'integer',required:true}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text' as const,text:value}]},execute:async(args,exec)=>{
   readBusinessReassignmentSelection(args)
   const fixed=prepared.get(exec)
   if(!fixed)throw new WorkError('teloa/conflict','改派尚未完成本人原生确认。')
@@ -45,7 +45,8 @@ export function registerBusinessReassignmentTools(ctx:Context,ports:BusinessReas
   try{fixed=await read(exec);prepared.set(exec,fixed)}catch(error){return {kind:'deny' as const,reason:error instanceof WorkError?error.message:'暂时无法核对改派身份与授权。'}}
   const decision=await next()
   if(decision.kind==='deny'||decision.kind==='cancel')return decision
-  const reason=(decision.kind==='ask'&&decision.reason?decision.reason+'\n':'')+'确认将原交办安全改派（不修改持久业务负责人；原任务、运行和成果保留；收到回复仍待本人核对）：'+JSON.stringify(fixed)
+  const recovery=fixed.applicationTargets?.reconfirmation?'旧改派未保存应用目标依据；以下来源与目标是本次重新核验的当前配置，只用于新后继，不代表旧批准当时的选择，也不修改旧回执。\n':''
+  const reason=(decision.kind==='ask'&&decision.reason?decision.reason+'\n':'')+recovery+'确认将原交办安全改派（不修改持久业务负责人；原任务、运行和成果保留；收到回复仍待本人核对）：'+JSON.stringify(fixed)
   if(Buffer.byteLength(reason,'utf8')>131072)return {kind:'deny' as const,reason:'完整改派确认内容超过 128 KiB，请缩小内容后重试；尚未停止或创建任务。'}
   return {kind:'ask' as const,reason}
  })

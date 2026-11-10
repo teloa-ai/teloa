@@ -7,6 +7,8 @@ import {Pool,type PoolClient,type QueryResult,stopTestContainer} from './postgre
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import type {Conversation,BusinessReassignmentInstruction} from '@teloa/contract'
 import {readTaskTargets} from '../src/work/application-targets.ts'
+import {ApplicationAccessService,initializeApplicationAccess} from '../src/work/application-access.ts'
+import {initializeRoleToolGrants} from '../src/work/role-tool-grants.ts'
 import {fixedReassignmentSnapshot} from '../src/work/business-reassignment-snapshot.ts'
 import {BusinessReassignmentService,initializeBusinessReassignments} from '../src/work/business-reassignment.ts'
 import {ConversationWorkService,initializeConversationWork,workRequestChildId} from '../src/work/conversation-work.ts'
@@ -155,6 +157,81 @@ test('旧改派缺少应用目标快照时保留回执，不能按当前旧任�
  assert.ok(await f.service.readReceiptForRequest(f.owner,receipt.newRequestId))
  await assert.rejects(f.tasks.createForConversation(f.owner,{sessionId:f.newSessionId,requestId:receipt.newRequestId,roleId:f.newRole.id}),{code:'teloa/dependency-unavailable'})
  assert.equal((await f.tasks.list(f.owner,{})).length,1)
+})
+async function legacyTargetFixture(steps=1){
+ const f=await fixture(),a=await taskWithTargets(f);let requestId:string=f.oldRequestId,sessionId=f.oldSessionId
+ for(let i=0;i<steps;i++){
+  const input={oldRequestId:requestId,instruction:{...f.instruction(),selection:{oldRequestId:requestId,newRoleId:f.newRole.id,expectedNewRoleVersion:f.newRole.version}}},approved=await f.service.prepare(f.owner,input,async()=>{})
+  await f.work.stop(f.owner,{sessionId,requestId});const receipt=await f.service.commit(f.owner,input,approved,async()=>{})
+  const {applicationTargets,snapshotHash,...body}=approved,legacy=fixedReassignmentSnapshot(body)
+  await pool.query('update teloa_conversation_work_successors set snapshot=$3,snapshot_hash=$4 where owner_id=$1 and new_request_id=$2',[f.owner,receipt.newRequestId,JSON.stringify(legacy),legacy.snapshotHash])
+  requestId=receipt.newRequestId;sessionId=f.newSessionId
+ }
+ const input={oldRequestId:requestId,instruction:{...f.instruction(),selection:{oldRequestId:requestId,newRoleId:f.newRole.id,expectedNewRoleVersion:f.newRole.version}}},snapshots=async()=>(await pool.query('select * from teloa_conversation_work_successors where owner_id=$1 and new_request_id<>$2 order by old_request_id',[f.owner,input.instruction.requestId])).rows
+ return {f,a,input,snapshots,stop:()=>f.work.stop(f.owner,{sessionId,requestId})}
+}
+for(const steps of [1,3])test('新本人确认恢复旧改派目标且保留同一员工及全部旧回执：'+steps,async()=>{
+ const {f,a,input,snapshots,stop}=await legacyTargetFixture(steps),before=await snapshots(),approved=await f.service.prepare(f.owner,input,async()=>{})
+ assert.deepEqual(approved.applicationTargets?.originalTask,{taskId:a.task.id,targetVersion:1});assert.deepEqual(approved.applicationTargets?.inherited,[a.target])
+ assert.equal(approved.applicationTargets?.reconfirmation?.sourceRequestId,f.oldRequestId);assert.equal(approved.applicationTargets?.reconfirmation?.legacySteps,steps)
+ await assert.rejects(f.tasks.createForConversation(f.owner,{sessionId:f.newSessionId,requestId:input.oldRequestId,roleId:f.newRole.id}),{code:'teloa/dependency-unavailable'})
+ await stop();const receipt=await deadline(f.service.commit(f.owner,input,approved,async()=>{})),parent={sessionId:f.newSessionId,requestId:receipt.newRequestId,roleId:f.newRole.id}
+ const task=await f.tasks.createForConversation(f.owner,parent);assert.deepEqual((await readTaskTargets(pool,f.owner,task.id)).targets,[a.target])
+ assert.deepEqual(await snapshots(),before);assert.deepEqual(await f.service.commit(f.owner,input,approved,async()=>{}),receipt);assert.equal((await f.tasks.createForConversation(f.owner,parent)).id,task.id)
+ assert.equal((await f.tasks.list(f.owner,{})).length,2);assert.equal(pool.waitingCount,0)
+})
+test('旧改派恢复在确认后来源目标变化时拒绝；新确认尊重明确清空，不重新取旧引用',async()=>{
+ const {f,a,input,stop}=await legacyTargetFixture(2),approved=await f.service.prepare(f.owner,input,async()=>{})
+ await pool.query('update teloa_task_application_targets set version=2,value=$3 where owner_id=$1 and task_id=$2',[f.owner,a.task.id,JSON.stringify({taskId:a.task.id,version:2,targets:[]})])
+ await stop();await assert.rejects(f.service.commit(f.owner,input,approved,async()=>{}),{code:'teloa/version-conflict'});assert.deepEqual(await counts(f.owner),{mappings:2,requests:3})
+ const refreshed=await f.service.prepare(f.owner,input,async()=>{});assert.notEqual(refreshed.snapshotHash,approved.snapshotHash);assert.deepEqual(refreshed.applicationTargets?.inherited,[])
+ const receipt=await f.service.commit(f.owner,input,refreshed,async()=>{}),task=await f.tasks.createForConversation(f.owner,{sessionId:f.newSessionId,requestId:receipt.newRequestId,roleId:f.newRole.id})
+ assert.deepEqual(await readTaskTargets(pool,f.owner,task.id),{taskId:task.id,version:1,targets:[]})
+})
+test('旧改派恢复提交保护祖先目标；真实配置写口等待提交后才修改，不改写新批准',async()=>{
+ await initializeApplicationAccess(pool);await initializeRoleToolGrants(pool)
+ const {f,a,input,stop}=await legacyTargetFixture(2),approved=await f.service.prepare(f.owner,input,async()=>{}),entered=gate(),release=gate();await stop()
+ let commitPid=0
+ const guarded=interceptConnections(pool,async(db,sql)=>{if(sql.startsWith('insert into teloa_conversation_work_successors')){commitPid=await backendPid(db);entered.open();await release.promise}})
+ const service=new BusinessReassignmentService(guarded,identity.now,f.work,f.bindings),committed=service.commit(f.owner,input,approved,async()=>{});void committed.catch(()=>{})
+ const unused=async():Promise<never>=>assert.fail('目标配置修改不读取资源或凭据'),app=new ApplicationAccessService(observer,{getInTransaction:unused},{put:unused,read:unused},identity)
+ let write:ReturnType<ApplicationAccessService['saveTaskTargets']>|undefined
+ try{
+  await deadline(entered.promise)
+  write=app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:a.task.id,expectedTaskVersion:a.task.version,expectedVersion:1,targets:[]});void write.catch(()=>{})
+  await waitForLock('select pg_advisory_xact_lock%')
+  const waiting=(await locks.query('select pid from pg_stat_activity where $1=any(pg_blocking_pids(pid))',[commitPid])).rows;assert.equal(waiting.length,1)
+  release.open();const receipt=await deadline(committed);assert.equal((await deadline(write)).version,2)
+  const task=await f.tasks.createForConversation(f.owner,{sessionId:f.newSessionId,requestId:receipt.newRequestId,roleId:f.newRole.id});assert.deepEqual((await readTaskTargets(pool,f.owner,task.id)).targets,[a.target]);assert.deepEqual((await readTaskTargets(pool,f.owner,a.task.id)).targets,[])
+ }finally{release.open();await committed.catch(()=>{});await write?.catch(()=>{})}
+})
+test('旧改派等待结清期间祖先目标已被真实写口修改，最终复核拒绝旧确认',async()=>{
+ await initializeApplicationAccess(pool);await initializeRoleToolGrants(pool)
+ const {f,a,input,stop}=await legacyTargetFixture(2),approved=await f.service.prepare(f.owner,input,async()=>{}),entered=gate(),release=gate();await stop()
+ const guarded=interceptConnections(pool,async(_db,sql)=>{if(sql.startsWith('select * from teloa_task_runs')&&sql.endsWith('for update')){entered.open();await release.promise}})
+ const service=new BusinessReassignmentService(guarded,identity.now,f.work,f.bindings),committed=service.commit(f.owner,input,approved,async()=>{});void committed.catch(()=>{})
+ const unused=async():Promise<never>=>assert.fail('不应读取资源或凭据'),app=new ApplicationAccessService(observer,{getInTransaction:unused},{put:unused,read:unused},identity)
+ try{await deadline(entered.promise);await deadline(app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:a.task.id,expectedTaskVersion:a.task.version,expectedVersion:1,targets:[]}))}finally{release.open()}
+ await assert.rejects(deadline(committed),{code:'teloa/version-conflict'});assert.deepEqual(await counts(f.owner),{mappings:2,requests:3})
+})
+test('旧改派链摘要损坏时不能建立恢复提案，也不能创建旧后继任务',async()=>{
+ const {f,input}=await legacyTargetFixture(3)
+ await pool.query("update teloa_conversation_work_successors set snapshot_hash=repeat('0',64) where owner_id=$1 and old_request_id=$2",[f.owner,f.oldRequestId])
+ await assert.rejects(f.service.prepare(f.owner,input,async()=>{}),{code:'teloa/storage-corrupt'})
+ await assert.rejects(f.tasks.createForConversation(f.owner,{sessionId:f.newSessionId,requestId:input.oldRequestId,roleId:f.newRole.id}),{code:'teloa/storage-corrupt'})
+ assert.equal((await f.tasks.list(f.owner,{})).length,1)
+})
+test('旧改派链出现循环时明确拒绝，不无限追溯或猜测默认连接',async()=>{
+ const f=await fixture();await f.stop();const receipt=await f.service.commit(f.owner,f.input,f.snapshot,async()=>{})
+ const {applicationTargets,snapshotHash,...body}=f.snapshot,legacy=fixedReassignmentSnapshot(body)
+ await pool.query('update teloa_conversation_work_successors set snapshot=$3,snapshot_hash=$4 where owner_id=$1 and new_request_id=$2',[f.owner,receipt.newRequestId,JSON.stringify(legacy),legacy.snapshotHash])
+ const input={oldRequestId:receipt.newRequestId,instruction:{...f.instruction(),selection:{oldRequestId:receipt.newRequestId,newRoleId:f.oldRole.id,expectedNewRoleVersion:f.oldRole.version}}},prepared=await f.service.prepare(f.owner,input,async()=>{})
+ const {applicationTargets:unused,snapshotHash:ignored,...cycleBody}=prepared,cycle=fixedReassignmentSnapshot({...cycleBody,instruction:{...input.instruction,requestId:f.oldRequestId,sessionId:f.oldSessionId,messageId:f.original.messageId,messageSeq:f.original.messageSeq,sourceText:f.original.sourceText!}})
+ await pool.query('insert into teloa_conversation_work_successors values($1,$2,$3,$4,$5,$6)',[f.owner,receipt.newRequestId,f.oldRequestId,JSON.stringify(cycle),cycle.snapshotHash,identity.now()])
+ await assert.rejects(deadline(f.service.prepare(f.owner,input,async()=>{})),{code:'teloa/conflict'})
+ // 原服务在新后继冲突检查处已拒绝；直接真实 Task 来源读取同样检测循环。
+ await assert.rejects(deadline(f.tasks.createForConversation(f.owner,{sessionId:f.newSessionId,requestId:receipt.newRequestId,roleId:f.newRole.id})),{code:'teloa/storage-corrupt'})
+ assert.equal((await f.tasks.list(f.owner,{})).length,0)
 })
 test('two_successors_exactly_one_wins',{timeout:20000},async()=>{
  const f=await fixture(),second={oldRequestId:f.oldRequestId,instruction:f.instruction()},approved=await f.service.prepare(f.owner,second,async()=>{});await f.stop();const history=await f.history()

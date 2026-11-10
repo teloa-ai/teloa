@@ -54,6 +54,14 @@ test('模型不能注入旧session或改写固定目标材料引用',async t=>{
  for(const key of ['oldSessionId','sessionId','requestId','messageId','goal','sourceText','reference','ownerId','scope','applicationTargets'])assert.equal((await f.call({...args,[key]:'forged'})).isError,true,key)
  assert.equal(f.dispatched.length,0);assert.equal(f.approvals.length,0)
 })
+test('旧改派恢复明确展示当前来源只用于新后继，确认期间来源变化不得提交',async t=>{
+ const f=await setup();t.after(()=>f.ctx.fiber.dispose())
+ const applicationTargets={originalTask:{taskId:oldRequestId,targetVersion:3},inherited:[{application:'example/logs',connectionId:oldRole}],requested:[],reconfirmation:{sourceRequestId:oldRequestId,legacySteps:2,chainHash:'b'.repeat(64)}}
+ f.mutate({applicationTargets});assert.equal((await f.call()).isError,false)
+ for(const text of ['旧改派未保存应用目标依据','只用于新后继','不修改旧回执',oldRequestId,'reconfirmation'])assert.ok(f.approvals[0]!.includes(text),text)
+ f.approve(async()=>{f.mutate({applicationTargets:{...applicationTargets,reconfirmation:{...applicationTargets.reconfirmation,chainHash:'c'.repeat(64)}}});return 'allowed-once'})
+ assert.equal((await f.call()).isError,true);assert.equal(f.dispatched.length,1)
+})
 test('拒绝、下游cancel与信号取消均零改派副作用',async t=>{
  const f=await setup();t.after(()=>f.ctx.fiber.dispose())
  f.approve(async()=>'rejected');assert.equal((await f.call()).isError,true)

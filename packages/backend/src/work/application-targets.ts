@@ -7,6 +7,10 @@ type Db=Pick<PoolClient,'query'>
 export async function initializeTaskApplicationTargets(pool:Pool):Promise<void>{
  await pool.query('create table if not exists teloa_task_application_targets(owner_id text not null,task_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,task_id))')
 }
+/** 在 Task 锁之后获取；改派可保护祖先配置，不额外锁住祖先的运行历史。 */
+export async function lockTaskApplicationTargets(db:Db,owner:string,taskId:string,mode:'shared'|'exclusive'):Promise<void>{
+ await db.query('select '+(mode==='shared'?'pg_advisory_xact_lock_shared':'pg_advisory_xact_lock')+'(hashtextextended($1,0))',[JSON.stringify(['teloa/task-application-targets',owner,taskId])])
+}
 /** 明确任务目标不可因执行人完全没有此应用权限而被忽略。项目默认仍只影响适用应用。 */
 export function assertTaskApplicationTargets(rules:readonly TaskToolArgumentRule[]|undefined,targets:readonly ApplicationTarget[]):void{
  const grants=applicationOperationGrants(rules)

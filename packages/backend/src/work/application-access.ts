@@ -20,7 +20,7 @@ export type {ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {sameApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '@teloa/contract'
 import {readProjectApplicationTargetChange,readTaskApplicationTargetChange,type TaskApplicationTargets,type TaskApplicationTargetView,type ApplicationTarget,type ProjectApplicationTargets,type ProjectApplicationTargetView} from '@teloa/contract'
-import {applicationTargetsForWork,applicationWorkTargets,readProjectTargets,readTaskTargets,initializeTaskApplicationTargets,assertTaskApplicationTargets,type ApplicationWorkTargets} from './application-targets.ts'
+import {applicationTargetsForWork,applicationWorkTargets,readProjectTargets,readTaskTargets,initializeTaskApplicationTargets,lockTaskApplicationTargets,assertTaskApplicationTargets,type ApplicationWorkTargets} from './application-targets.ts'
 import {applicationInstructionId,conversationApplicationTargets} from './application-instruction-targets.ts'
 import {BusinessScopeService} from './business-scopes.ts'
 import {readApplicationTargetReferenceRequest,readApplicationTargetReferenceIds,readApplicationTargetContext,type ApplicationTargetContext,type EmployeeMentionReference,type ApplicationTargetReferenceRequest,type ApplicationTargetCandidates} from '@teloa/contract'
@@ -278,6 +278,7 @@ export class ApplicationAccessService{
    // 先固定真实任务及负责人，再核对应用配置；不改任务正文、执行授权或已准备 Run。
    const task=await this.targetTask(db,owner,request.taskId,true)
    return this.change(owner,'task-targets',request,async db=>{
+    await lockTaskApplicationTargets(db,owner,task.id,'exclusive')
     if(task.version!==request.expectedTaskVersion)throw new WorkError('teloa/version-conflict','任务或负责人已变化，请刷新后重新选择应用目标。')
     if(['completed','cancelled'].includes(task.state))throw new WorkError('teloa/conflict','已结束任务不能修改应用目标。')
     const prior=await readTaskTargets(db,owner,task.id)

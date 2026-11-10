@@ -27,6 +27,14 @@ const snapshot={
 const receipt={oldRequestId,newRequestId:requestId,oldSessionId:'daily-old',newSessionId:'daily-new',scope:'crm',snapshotHash:hash,createdAt:'2026-09-30T00:00:00.000Z'}
 const invalid={code:'teloa/invalid-input'}
 
+test('旧改派重新确认固定来源及历史链摘要，缺失字段仍保持原协议',()=>{
+ const reconfirmation={sourceRequestId:oldRequestId,legacySteps:2,chainHash:'c'.repeat(64)},applicationTargets={originalTask:null,inherited:[],requested:[],reconfirmation}
+ const value={...snapshot,applicationTargets};assert.deepEqual(readBusinessReassignmentSnapshot(value),value)
+ const {snapshotHash,...body}=value,canonical=canonicalBusinessReassignmentSnapshot(body)
+ for(const change of [{sourceRequestId:requestId},{legacySteps:3},{chainHash:'d'.repeat(64)}])assert.notEqual(canonicalBusinessReassignmentSnapshot({...body,applicationTargets:{...applicationTargets,reconfirmation:{...reconfirmation,...change}}}),canonical)
+ for(const bad of [null,{}, {...reconfirmation,sourceRequestId:'bad'},{...reconfirmation,legacySteps:0},{...reconfirmation,legacySteps:1.5},{...reconfirmation,chainHash:'invalid'},{...reconfirmation,credentialId:oldRoleId}])assert.throws(()=>readBusinessReassignmentSnapshot({...snapshot,applicationTargets:{...applicationTargets,reconfirmation:bad}}),invalid)
+})
+
 test('改派应用目标分别固定原任务修订和新指令选择，合并只选择连接并保留旧协议摘要',()=>{
  const inherited=[{application:'example/apps',connectionId:oldRoleId},{application:'example/logs',connectionId:oldRequestId}],requested=[{application:'example/apps',connectionId:newRoleId}]
  const applicationTargets={originalTask:{taskId:requestId,targetVersion:2},inherited,requested},value={...snapshot,applicationTargets}
