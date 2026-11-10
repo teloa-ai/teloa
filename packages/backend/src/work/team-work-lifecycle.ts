@@ -22,6 +22,14 @@ export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await
   owner_id text not null,request_id uuid not null,next_check_at timestamptz not null,
   primary key(owner_id,request_id)
  );
+ create table if not exists teloa_team_work_resumptions(
+  owner_id text not null,request_id uuid not null,scope text not null,archive_request_id uuid not null,
+  request_spec jsonb not null,receipt jsonb not null,receipt_hash text not null check(receipt_hash ~ '^[a-f0-9]{64}$'),created_at timestamptz not null,
+  primary key(owner_id,request_id),unique(owner_id,archive_request_id)
+ );
+ create or replace function teloa_keep_team_work_resumption() returns trigger language plpgsql as $$ begin raise exception 'team work resumptions are immutable';end $$;
+ drop trigger if exists teloa_team_work_resumption_immutable on teloa_team_work_resumptions;
+ create trigger teloa_team_work_resumption_immutable before update or delete on teloa_team_work_resumptions for each row execute function teloa_keep_team_work_resumption();
  `)}
 const key=(owner:string,scope:string)=>JSON.stringify(['teloa/team-work-lifecycle',owner,scope])
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队接收工作状态损坏。')

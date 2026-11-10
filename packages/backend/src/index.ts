@@ -64,6 +64,8 @@ export {WorkFactsService,type WorkFactsActor} from './work/work-facts.ts'
 
 export { RoleLifecycleService,initializeRoleLifecycle } from './work/role-lifecycle.ts'
 export { RoleReadinessService,type RoleReadinessPorts } from './work/role-readiness.ts'
+export {TeamWorkResumeService,type TeamWorkResumeAuthority} from './work/team-work-resume.ts'
+export type {TeamWorkReadinessPorts} from './work/team-work-readiness.ts'
 
 export { HandoffService,initializeHandoffs } from './work/handoffs.ts'
 export { ArtifactSnapshotStore,initializeArtifactSnapshots } from './work/artifact-snapshots.ts'

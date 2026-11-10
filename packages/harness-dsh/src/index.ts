@@ -12,6 +12,8 @@ import {createSkillProgramPermissionHandler,skillProgramEndpoints} from './skill
 import {createApplicationAdoptionHandler,applicationAdoptionOwnerEndpoints} from './application-adoptions.ts'
 import {createKnowledgeAdoptionHandler,knowledgeAdoptionOwnerEndpoints} from './knowledge-adoptions.ts'
 import {createTeamConfigurationRestoreHandler,teamConfigurationRestoreOwnerEndpoints} from './team-configuration-restore.ts'
+import {createTeamWorkResumeHandler,teamWorkResumeOwnerEndpoints} from './team-work-resume.ts'
+import {TeamWorkResumeService,RoleReadinessService} from '@teloa/backend'
 import {TeamConfigurationRestoreService,TeamBusinessConfigurationRestore,TeamApplicationConfigurationRestore,TeamPackageRestorationPlanner} from '@teloa/backend'
 import {PlanCatchupService,PlanOccurrenceService as CatchupOccurrences} from '@teloa/backend'
 import {createPlanCatchupHandler,planCatchupOwnerEndpoints} from './plan-catchup.ts'
@@ -1941,6 +1943,21 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),skills=await skillAdoptionService(),knowledgeAdoptions=new KnowledgeAdoptionService(pool,(await resources.database()).service,identity)
    return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}},new TeamBusinessConfigurationRestore(store,definitions,identity),skills,new TeamKnowledgeConfigurationRestore((await resources.database()).employeeKnowledge,identity),knowledgeAdoptions,new TeamApplicationConfigurationRestore(market),new ApplicationAdoptionService(pool,market,identity),new TeamPackageRestorationPlanner(loads,market,skills,knowledgeAdoptions))
   })
+  const teamWorkResumeHandler=createTeamWorkResumeHandler(owner,businessScopeIds,async seal=>{
+   const {pool,identity}=await autoDreamPlans(),knowledge=(await resources.database()).service,{definitions}=await businessDefinitionServices()
+   const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
+   const readiness=new RoleReadinessService(pool,identity,{
+    skillHttpSource:(db,_owner,skill)=>applicationSkillSource(skill,db),
+    skills:{models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)},
+    knowledge:{verify:async(db,actor,role,ids,selection)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:role.scopes},id,selection?.ids.includes(id)?selection.capability:undefined)}},
+    executor:()=>applicationExecutorStatus(runtimeRoot),
+   })
+   return new TeamWorkResumeService(pool,identity,loads,readiness,{
+    models:industryModelProbe,
+    knowledge:async(db,actor,scope,ids)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'human',scopeIds:[scope]},id)},
+    definitions:async(db,actor,scope)=>{await definitions.forScopeVersioned(db,actor,scope)},
+   },{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队。');seal.assertCurrent();return seal}})
+  })
   const roleHandler=createRoleHandler(owner,async beforeCommit=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit)},async ids=>(await resources.database()).service.checkFullTextBudget(await resources.human(),ids,'role'))
   // 群聊提交前密钥闸（规格 §6）：只拒不改，检测出错按拒收；消息不落库、不派发。缺凭据提供方只跳过已存值比对。
   // 群处理器内一道（IM 经 teloaWork.invoke 直达）；浏览器经 /teloa 的写命令在待恢复登记之前再过一道（invokeTeloaEndpoint）。
@@ -3318,6 +3335,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if((teamConfigurationRestoreOwnerEndpoints as readonly string[]).includes(endpoint)){
        const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','团队配置恢复仅供本人浏览器连接使用。')}}
        seal.assertCurrent();return {ok:true,value:await teamConfigurationRestoreHandler(endpoint,payload,seal)}
+      }
+      if((teamWorkResumeOwnerEndpoints as readonly string[]).includes(endpoint)){
+       const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','恢复接单仅供本人浏览器连接使用。')}}
+       seal.assertCurrent();return {ok:true,value:await teamWorkResumeHandler(endpoint,payload,seal)}
       }
       if((planCatchupOwnerEndpoints as readonly string[]).includes(endpoint)){
        const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','补跑仅供本人浏览器连接使用。')}}
