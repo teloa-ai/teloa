@@ -40,6 +40,9 @@ import {groupTaskCreateInput,taskDefinition,type GroupMessage,type GroupRoutingD
 import {groupTaskTitle} from '../src/work/task-title.ts'
 import {GroupRunMessageService} from '../src/work/group-run-messages.ts'
 import {readRunGroupContext} from '../src/work/task-run-group-context.ts'
+import {BusinessSyncService} from '../src/work/business-sync.ts'
+import {BusinessWarehouseService} from '../src/work/business-warehouse.ts'
+import {readBusinessSourceMappingDefinition} from '@teloa/contract'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=> '2026-11-11T00:00:00.000Z'}
@@ -86,6 +89,53 @@ async function fixture(withPlan=false,options:{owner?:string;id?:string;scope?:s
 
 const employee=(f:Awaited<ReturnType<typeof fixture>>)=>new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:[f.load.scope],duty:'核对资料',dataScope:'已授权资料',executionScope:'已授权能力',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}})
 const drainError=(error:unknown)=>Reflect.get(error as object,'details')?.reason==='team-draining'
+
+function dataFixture(f:Awaited<ReturnType<typeof fixture>>,database=pool){
+ const type={format:'teloa.business-object-type/v2',id:'inventory',version:'1.0.0',domain:f.load.scope,title:'盘点记录',unit:'条',lead:'盘点',sourceId:'inventory-source',fields:[{name:'id',label:'编号',type:'text',required:true,from:'id'}]}
+ const mapping=readBusinessSourceMappingDefinition({format:'teloa.business-source-mapping/v1',id:'inventory-sync',version:'1.0.0',domain:f.load.scope,title:'盘点同步',objectType:'inventory',source:{kind:'mcp-tool',serverName:'inventory',tool:'list',arguments:{},itemsPath:'$.items[*]'},mapping:[{path:'$.id',field:'id'}],primaryKey:['id'],deletionSemantics:'compare',schedule:{kind:'every',seconds:60},acknowledgeShortInterval:false})
+ const record=(definition:unknown)=>({source:{loadId:f.load.id,scope:f.load.scope,localId:(definition as {id:string}).id,version:'1.0.0',contentHash:'a'.repeat(64),fileHash:'b'.repeat(64),definitionHash:'c'.repeat(64),origin:'local'},definition})
+ const definitions={forScope:async()=>[{origin:{kind:'market',loadId:f.load.id},scope:f.load.scope,domain:f.load.scope,objectTypes:[record(type)],views:[],actions:[],mappings:[record(mapping)],widgets:[],dashboards:[],sources:new Map()}] as never}
+ let fetches=0,fetch=async()=>({items:[{id:'one'}],capturedAt:identity.now()})
+ const sync=new BusinessSyncService(database,identity,definitions,new BusinessWarehouseService(database,identity),async()=>({key:'inventory/list',fetch:async()=>{fetches++;return fetch()}})),actor={ownerId:f.owner,scopeIds:[f.load.scope]}
+ const run=(trigger:'manual'|'schedule'='manual',signal?:AbortSignal)=>sync.run(actor,{scope:f.load.scope,mappingId:mapping.id,trigger},signal)
+ const rows=async()=>(await pool.query('select * from teloa_team_data_work where owner_id=$1 order by started_at,id',[f.owner])).rows
+ return {sync,actor,run,rows,fetches:()=>fetches,setFetch:(fn:typeof fetch)=>{fetch=fn}}
+}
+
+test('数据同步先登记再跨事务拉取：等待归档阻止新同步，原分页完成后才解除阻塞',async()=>{
+ const f=await fixture(),data=dataFixture(f);await data.run()
+ let entered!:()=>void,release!:()=>void
+ const waiting=new Promise<void>(done=>{entered=done}),gate=new Promise<void>(done=>{release=done})
+ data.setFetch(async()=>{entered();await gate;return {items:[{id:'one'}],capturedAt:identity.now()}})
+ const running=data.run();await waiting
+ try{
+  const active=(await data.rows()).filter(row=>row.finished_at===null);assert.equal(active.length,1)
+  await f.blocked([{kind:'data-sync',id:active[0].id}])
+  assert.equal((await new IndustryLoadService(pool,identity,createIndustryLoadSource(f.market),f.plans).unload(f.owner,f.command)).pendingUnload?.blockers[0]?.id,active[0].id)
+  for(const trigger of ['manual','schedule'] as const)await assert.rejects(data.run(trigger),drainError)
+  assert.deepEqual(await data.sync.due(f.owner,'2026-11-11T01:00:00.000Z'),[])
+  assert.equal(data.fetches(),2,'拒绝和核对都不再次请求来源')
+ }finally{release()}
+ assert.equal((await running).status,'ok');assert.ok((await data.rows()).every(row=>row.finished_at!==null))
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ await assert.rejects(data.run(),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
+ assert.ok((await pool.query('select 1 from teloa_business_object_snapshots where owner_id=$1',[f.owner])).rowCount,'归档不删除已同步记录')
+})
+
+test('来源失败或本地取消按真实返回结束同步；收尾持久化失败则保留待核对且不重放来源',async()=>{
+ for(const cancelled of [false,true]){
+  const f=await fixture(),data=dataFixture(f),controller=new AbortController()
+  data.setFetch(async()=>{if(cancelled){controller.abort();controller.signal.throwIfAborted()}throw Error('来源返回失败')})
+  if(cancelled)await assert.rejects(data.run('manual',controller.signal))
+  else assert.equal((await data.run()).status,'failed')
+  assert.ok((await data.rows()).every(row=>row.finished_at!==null));assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ }
+ const f=await fixture(),failed=new Proxy(pool,{get(target,key){if(key==='query')return async(...args:any[])=>{if(String(args[0]).startsWith('update teloa_team_data_work'))throw Error('收尾数据库不可用');return (target.query as any)(...args)};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}}),data=dataFixture(f,failed)
+ await assert.rejects(data.run(),/收尾数据库不可用/)
+ const [active]=await data.rows();assert.equal(active.finished_at,null);await f.blocked([{kind:'data-sync',id:active.id}]);assert.equal(data.fetches(),1)
+ const later=new IndustryLoadService(pool,{...identity,now:()=> '2027-11-11T00:00:00.000Z'},createIndustryLoadSource(f.market),f.plans)
+ assert.deepEqual((await later.unload(f.owner,f.command)).pendingUnload?.blockers,[{kind:'data-sync',id:active.id}])
+})
 
 async function groupFixture(f:Awaited<ReturnType<typeof fixture>>,scope=f.load.scope){
  const role=await employee(f),outbox=new GroupRoutingOutboxService(pool,identity),groups=new CollaborationService(pool,identity,outbox)
@@ -517,6 +567,25 @@ test('真实并发：群消息先受理就进入阻塞；归档先取得团队�
  try{await assert.rejects(other.send(),error=>Reflect.get(error as object,'details')?.reason==='team-lifecycle-changing')}finally{archiveGate.release()}
  assert.equal((await archiving).status,'unloaded')
  assert.equal((await pool.query('select count(*)::int n from teloa_group_messages where owner_id=$1',[second.owner])).rows[0].n,0)
+})
+
+test('真实并发：数据拉取受理与归档互斥，等待拉取不长期占用团队锁',{timeout:30000},async()=>{
+ const f=await fixture(),accepting=delayed(/^insert into teloa_team_data_work/),data=dataFixture(f,accepting.pool)
+ let releaseFetch!:()=>void;const fetchGate=new Promise<void>(done=>{releaseFetch=done})
+ data.setFetch(async()=>{await fetchGate;return {items:[{id:'one'}],capturedAt:identity.now()}})
+ const running=data.run(),senderPid=await accepting.waiting,observer=delayed(/^select pg_advisory_xact_lock\(/,true)
+ const unloading=new IndustryLoadService(observer.pool,identity,createIndustryLoadSource(f.market),f.plans).unload(f.owner,f.command)
+ try{await waitingOn(await observer.waiting,senderPid)}finally{accepting.release()}
+ try{
+  const result=await unloading,active=(await data.rows()).find(row=>row.finished_at===null)
+  assert.ok(active);assert.deepEqual(result.pendingUnload?.blockers,[{kind:'data-sync',id:active.id}])
+ }finally{releaseFetch()}
+ await running;assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ const second=await fixture(),other=dataFixture(second),archivingGate=delayed(/^insert into teloa_team_work_gates/)
+ const archiving=new IndustryLoadService(archivingGate.pool,identity,createIndustryLoadSource(second.market),second.plans).unload(second.owner,second.command)
+ await archivingGate.waiting
+ try{await assert.rejects(other.run(),error=>Reflect.get(error as object,'details')?.reason==='team-lifecycle-changing');assert.equal(other.fetches(),0);assert.deepEqual(await other.rows(),[])}finally{archivingGate.release()}
+ assert.equal((await archiving).status,'unloaded')
 })
 
 test('群路由阻塞列表有界；已经受理的显式重试保留原尝试，重复请求不增加工作',async()=>{

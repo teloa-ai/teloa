@@ -1,4 +1,6 @@
 import type {Pool,PoolClient} from 'pg'
+import {initializeTeamWorkLifecycle,assertTeamNewWork} from './team-work-lifecycle.ts'
+import {teamAcceptingDataWork} from './team-data-work.ts'
 import {createHash} from 'node:crypto'
 import {
  WorkError,businessScopeKeyRule,businessTimeRanges,isBusinessScopeKey,nextBusinessSyncOccurrence,taskInput,readBusinessDashboardShareTarget,businessDashboardShareDefinitionText,
@@ -33,6 +35,7 @@ type Batch=Array<{widgetId:string;computedAt:string;timeRange?:BusinessTimeRange
  * `time_range text not null default 'all'`（check 为五个键）、结果表主键换成含 `time_range` 的六列。一期旧行落 `all`，语义正确（一期没有范围）。
  */
 export async function initializeBusinessDashboards(pool:Pool):Promise<void>{
+ await initializeTeamWorkLifecycle(pool)
  const ranges=businessTimeRanges.map(range=>`'${range}'`).join(',')
  const db=await pool.connect()
  try{
@@ -202,6 +205,7 @@ export class BusinessDashboardService{
     if(recorded.time_range!==selected&&!(requested===undefined&&legacyBatch(recorded.results)))throw new WorkError('teloa/conflict','同一刷新请求标识已用于另一个时间范围。')
     page=await this.page(db,owner,scope,located,await this.resultsAt(db,owner,scope,located,selected,recorded.results),selected)
    }else{
+    await assertTeamNewWork(db,owner,[scope])
     // 到期枚举不授予执行：暂停与实际定时刷新共享运行锁，暂停返回后旧任务不能再开始计算。
     if(options.trigger==='schedule'){
      await lockBusinessRuntime(db,owner,scope,'shared')
@@ -259,7 +263,7 @@ export class BusinessDashboardService{
   for(const scope of scopes){
    try{
     await this.readOnly(async db=>{
-     if(!await scheduledSyncAllowed(db,ownerId,scope))return
+     if(!await teamAcceptingDataWork(db,ownerId,scope)||!await scheduledSyncAllowed(db,ownerId,scope))return
      const bundles=await this.definitions.forScope(db,ownerId,scope)
      const latest=await this.latestStamps(db,ownerId,scope)
      const revision=await businessDataRevision(db,ownerId,scope)

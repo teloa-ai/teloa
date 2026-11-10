@@ -20,6 +20,7 @@ import {prepareBusinessSyncBaselines,applyBusinessSyncBaselines} from '../src/wo
 import {businessDataPortSyncSource,type BusinessSyncFetchInput,type BusinessSyncFetchPage,type BusinessSyncSourcePort} from '../src/work/business-sync-sources.ts'
 import {BusinessViewV2Computer} from '../src/work/business-view-compute-v2.ts'
 import {fixedBusinessTaskResultMapping,objectResultTool} from '../../harness-dsh/src/business-task-result-context.ts'
+import {lockTeamWorkLifecycle,beginTeamUnload} from '../src/work/team-work-lifecycle.ts'
 
 /** 同步器真库验收：映射、游标、tombstone、退避、并发锁、配额、原样路径版本规则、到期判定、权限。 */
 
@@ -101,6 +102,18 @@ function harness(mappings:BusinessSourceMappingDefinition[],sources:Record<strin
 
 const item=(id:string,updated:string,extra:Record<string,unknown>={})=>({alert_id:id,sev:'高',meta:{host:'h-'+id},updated_at:updated,...extra})
 
+test('无原任务凭据的直接成果导入遵守团队准入，等待及归档后不再写入新记录',async()=>{
+ const mapping=mappingOf({id:'direct-result',source:{kind:'role-result'}}),f=harness([mapping],{})
+ const input={scope:'SOC',mappingId:mapping.id,sourceId:'employee-report',items:[item('one',CAPTURED)]}
+ assert.equal((await f.service.ingest(f.actor,input)).upserted,1)
+ const before=await f.current(),db=await pool.connect()
+ try{await db.query('begin');await lockTeamWorkLifecycle(db,f.owner,'SOC');await beginTeamUnload(db,f.owner,{scope:'SOC',loadId:randomUUID(),requestId:randomUUID(),mappingHash:'a'.repeat(64),now:f.clock.now});await db.query('commit')}finally{db.release()}
+ await assert.rejects(f.service.ingest(f.actor,{...input,items:[item('two',CAPTURED)]}),error=>Reflect.get(error as object,'details')?.reason==='team-draining')
+ await pool.query("update teloa_team_work_gates set state='archived' where owner_id=$1",[f.owner])
+ await assert.rejects(f.service.ingest(f.actor,{...input,items:[item('three',CAPTURED)]}),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
+ assert.deepEqual(await f.current(),before)
+})
+
 test('固定业务对象成果：同对象重研判不重复、回放幂等、旧轮次不能覆盖，原始对象不改写',async()=>{
  const mapped=mappingOf({id:'triage-result',source:{kind:'role-result',roleId:randomUUID()},mapping:[{path:'$.object.id',field:'id'},{path:'$.result.severity',field:'severity'},{path:'$.result.title',field:'title'}],primaryKey:['id']})
  const h=harness([mapped],{}),reference={scope:'SOC',type:'raw-alert',id:'ALT-1',version:1,snapshotHash:''}
@@ -158,12 +171,17 @@ test('固定业务对象成果：同对象重研判不重复、回放幂等、�
  assert.equal(fixed.context.object.version,1,'任务原固定来源仍是v1')
  assert.equal(fixed.reference.version,2,'实际成果引用本轮冻结的v2续报')
  const continuation={...newer,runId:randomUUID(),createdAt:'2026-09-25T11:11:00.000Z',reference:fixed.reference,resultMappings:fixed.context.resultMappings}
+ const draining=await pool.connect()
+ try{await draining.query('begin');await lockTeamWorkLifecycle(draining,h.owner,'SOC');await beginTeamUnload(draining,h.owner,{scope:'SOC',loadId:randomUUID(),requestId:randomUUID(),mappingHash:'a'.repeat(64),now:h.clock.now});await draining.query('commit')}finally{draining.release()}
  const updated=await h.service.ingestTaskResult(h.actor,input,async()=>continuation)
- assert.equal(updated.upserted,1)
+ assert.equal(updated.upserted,1,'待归档仍允许宿主重新核验过的原任务成果收尾')
  assert.deepEqual(await h.service.ingestTaskResult(h.actor,input,async()=>continuation),updated,'同轮回包重放不新增成果')
  assert.deepEqual((await readCount()).rows[0]!.values,[1],'续报成果仍属于原对象，不重复计数')
  assert.equal((await pool.query('select source_version from teloa_business_task_result_heads where owner_id=$1 and run_id=$2',[h.owner,continuation.runId])).rows[0].source_version,2)
  assert.deepEqual((await pool.query('select snapshot from teloa_business_object_snapshots where owner_id=$1 and object_type=$2 and object_version=1',[h.owner,'raw-alert'])).rows[0].snapshot,original,'旧原件版本不改写')
+ await pool.query("update teloa_team_work_gates set state='archived' where owner_id=$1",[h.owner])
+ assert.deepEqual(await h.service.ingestTaskResult(h.actor,input,async()=>continuation),updated,'归档后可读原回执')
+ await assert.rejects(h.service.ingestTaskResult(h.actor,input,async()=>({...continuation,runId:randomUUID(),createdAt:'2026-09-25T11:12:00.000Z'})),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
 })
 
 test('固定对象成果目录携带真实映射与字段约束；角色/范围及旧定义拒绝',async()=>{

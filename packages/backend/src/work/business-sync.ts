@@ -3,6 +3,8 @@ import {createHash,randomUUID} from 'node:crypto'
 import type {BusinessWorkEventFacts,BusinessWorkEventProducers} from './business-work-event-source.ts'
 import type {BusinessWorkSourceRef} from '@teloa/contract'
 import type {Pool,PoolClient} from 'pg'
+import {beginTeamDataWork,finishTeamDataWork,initializeTeamDataWork,teamAcceptingDataWork} from './team-data-work.ts'
+import {assertTeamExistingWork,assertTeamNewWork} from './team-work-lifecycle.ts'
 import {
  WorkError,businessScopeKeyRule,isBusinessScopeKey,isRecord,evaluateJsonPath,usesBusinessTaskResultContext,nextBusinessSyncOccurrence,readBusinessSyncRun,
  businessDashboardLimits,businessSourceMappingLimits,businessSyncTriggers,businessRecordValueLimits,
@@ -114,6 +116,7 @@ export function mapSourceItem(mapping:BusinessSourceMappingDefinition,objectType
 
 /** 来源记录身份、同步记录与游标；追加写，同步记录不改写。 */
 export async function initializeBusinessSync(pool:Pool):Promise<void>{
+ await initializeTeamDataWork(pool)
  await pool.query(`create table if not exists teloa_business_sync_object_ids (
    owner_id text not null,scope_id text not null,object_type text not null,source_key text not null,external_key text not null,object_id text not null,source_id text,
    primary key(owner_id,scope_id,object_type,source_key,external_key),
@@ -308,17 +311,19 @@ export class BusinessSyncService{
   signal?.throwIfAborted()
   const runId=this.identity.id(),startedAt=this.identity.now()
   const db=await this.pool.connect()
-  let locked=false,broken:unknown
+  let locked=false,broken:unknown,teamWork=false
   try{
    locked=await this.tryLock(db,owner,scope,mappingId,'session')
    if(!locked){
     await db.query('begin')
+    await assertTeamNewWork(db,owner,[scope])
     const run=await this.record(db,owner,scope,mappingId,{runId,trigger,startedAt,status:'throttled',outcome:{fetched:0,upserted:0,tombstoned:0},error:{code:'teloa/conflict',reason:'同一数据源映射正在同步，本次跳过。'}})
     await db.query('commit')
     await this.settle(owner,scope,mappingId)
     return run
    }
    await db.query('begin')
+   await assertTeamNewWork(db,owner,[scope])
    await lockBusinessConfiguration(db,owner,scope,'shared')
    const resolved=await this.resolveMapping(db,owner,scope,mappingId)
    if(resolved.mapping.source.kind==='role-result')throw invalidInput('AI 员工成果映射只由成果工具写入，不参与同步。')
@@ -334,6 +339,8 @@ export class BusinessSyncService{
     await this.settle(owner,scope,mappingId)
     return run
    }
+   teamWork=true
+   await beginTeamDataWork(db,owner,{id:runId,scope,mappingId,now:startedAt})
    await db.query('commit')
    // 只沿用同一口径下算出的水位（见 `cursorBasis`）；口径变了或映射不再增量即从头拉，失败也不会反复带着旧值重试。
    // 失败只记录与退避：锁仍在本会话手里，记录与退避不会被另一次同步插队。
@@ -398,6 +405,7 @@ export class BusinessSyncService{
    // 会话级锁不随事务结束释放：解锁失败的连接直接销毁（连接关闭即释放锁），不带着锁回池。
    if(locked&&!broken)await db.query('select pg_advisory_unlock(hashtext($1),hashtext($2))',[owner,scope+'\u001f'+mappingId]).catch((error:unknown)=>{broken=error instanceof Error?error:Error('解锁失败')})
    db.release(broken as Error|undefined)
+   if(teamWork)await finishTeamDataWork(this.pool,owner,runId,this.identity.now())
   }
  }
 
@@ -414,6 +422,7 @@ export class BusinessSyncService{
   const db=await this.pool.connect()
   try{
    await db.query('begin')
+   await assertTeamNewWork(db,owner,[scope])
    await lockBusinessConfiguration(db,owner,scope,'shared')
    if(!await this.tryLock(db,owner,scope,mappingId))throw new WorkError('teloa/conflict','同一数据源映射正在写入，请稍后再记录。')
    const resolved=await this.resolveMapping(db,owner,scope,mappingId)
@@ -456,6 +465,7 @@ export class BusinessSyncService{
     if(prior.request_hash!==requestHash||['scope','type','id','version','snapshotHash'].some(key=>(prior.execution.reference as Record<string,unknown>)[key]!==reference[key as keyof BusinessObjectReference]))throw new WorkError('teloa/conflict','本轮已经记录其他成果。')
     await db.query('commit');return prior.result
    }
+   await assertTeamExistingWork(db,owner,[scope])
    const source=(await db.query('select object_version,snapshot_hash,snapshot,source_restricted from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4 order by object_version desc limit 1 for share',[owner,scope,reference.type,reference.id])).rows[0]
    if(!source||source.source_restricted)throw forbidden()
    if(source.object_version!==reference.version||source.snapshot_hash!==reference.snapshotHash||source.snapshot.deletedAt!==undefined)throw new WorkError('teloa/version-conflict','业务对象已更新，请基于当前版本重新处理。')
@@ -550,7 +560,7 @@ export class BusinessSyncService{
    let rows:Array<{mappingId:string;due:boolean}>
    try{
     rows=await this.readOnly(async db=>{
-     if(!await scheduledSyncAllowed(db,ownerId,scope))return []
+     if(!await teamAcceptingDataWork(db,ownerId,scope)||!await scheduledSyncAllowed(db,ownerId,scope))return []
      const mappings=await this.scopeMappings(db,ownerId,scope),states=new Map<string,CursorState>()
      for(const row of (await db.query('select * from teloa_business_sync_cursors where owner_id=$1 and scope_id=$2',[ownerId,scope])).rows as Array<Record<string,unknown>>)states.set(String(row.mapping_id),cursorOf(row))
      const due:Array<{mappingId:string;due:boolean}>=[]

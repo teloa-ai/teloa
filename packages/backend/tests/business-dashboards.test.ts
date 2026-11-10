@@ -16,6 +16,7 @@ import {BusinessWidgetService,initializeBusinessWidgets} from '../src/work/busin
 import {BusinessDashboardService,initializeBusinessDashboards} from '../src/work/business-dashboards.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {BusinessRuntimeService} from '../src/work/business-runtime.ts'
+import {lockTeamWorkLifecycle,beginTeamUnload} from '../src/work/team-work-lifecycle.ts'
 import {dashboardOf,definitionsOf,riskView,startDatabase,widget} from './business-widget-fixture.ts'
 
 /** 看板服务真库验收（计划 功能验证 第 5–7、10 条）：只读快照、刷新互斥与幂等、到期判定、权限。 */
@@ -53,6 +54,36 @@ function harness(widgets:BusinessWidgetDefinition[]=[count,table],options:{hangF
  return {owner,actor,state,executor,widgetService,service}
 }
 const rows=async(owner:string)=>(await pool.query('select count(*)::int as n from teloa_business_widget_results where owner_id=$1',[owner])).rows[0].n as number
+
+test('团队等待和归档停止看板新计算，历史读取和原刷新回执不重新计算',async()=>{
+ const f=harness([count]),input={requestId:randomUUID(),scope:'SOC',dashboardId:'soc-overview'},original=await f.service.refresh(f.actor,input)
+ const db=await pool.connect()
+ try{await db.query('begin');await lockTeamWorkLifecycle(db,f.owner,'SOC');await beginTeamUnload(db,f.owner,{scope:'SOC',loadId:randomUUID(),requestId:randomUUID(),mappingHash:'a'.repeat(64),now:new Date().toISOString()});await db.query('commit')}finally{db.release()}
+ assert.deepEqual(await f.service.due(f.owner,'2027-01-01T00:00:00.000Z'),[])
+ for(const trigger of ['manual','schedule'] as const)await assert.rejects(f.service.refresh(f.actor,{...input,requestId:randomUUID()},undefined,{trigger}),error=>Reflect.get(error as object,'details')?.reason==='team-draining')
+ assert.deepEqual((await f.service.refresh(f.actor,input)).results,original.results)
+ assert.deepEqual((await f.service.read(f.actor,{scope:'SOC',dashboardId:'soc-overview'})).results,original.results)
+ await pool.query("update teloa_team_work_gates set state='archived' where owner_id=$1",[f.owner])
+ await assert.rejects(f.service.refresh(f.actor,{...input,requestId:randomUUID()}),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
+ assert.equal(f.executor.calls,1)
+ const other=harness([count]);assert.equal((await other.service.refresh(other.actor,{...input,requestId:randomUUID()})).results[0]?.status,'ok')
+})
+
+test('看板刷新先持生命周期共享锁至提交，归档先持锁则刷新不开始计算',{timeout:20000},async()=>{
+ const f=harness([count]),execute=f.executor.execute.bind(f.executor)
+ let entered!:()=>void,release!:()=>void
+ const waiting=new Promise<void>(done=>{entered=done}),gate=new Promise<void>(done=>{release=done})
+ f.executor.execute=async()=>{entered();await gate;return execute()}
+ const refresh=f.service.refresh(f.actor,{requestId:randomUUID(),scope:'SOC',dashboardId:'soc-overview'});await waiting
+ const db=await pool.connect();let locked=false
+ try{
+  await db.query('begin');const archive=lockTeamWorkLifecycle(db,f.owner,'SOC').then(()=>{locked=true})
+  for(let i=0;i<100;i++){if((await pool.query('select cardinality(pg_blocking_pids($1)) n',[Reflect.get(db,'processID')])).rows[0].n>0)break;if(i===99)assert.fail('归档应等待原刷新事务');await delay(5)}
+  assert.equal(locked,false);release();await refresh;await archive
+  await assert.rejects(f.service.refresh(f.actor,{requestId:randomUUID(),scope:'SOC',dashboardId:'soc-overview'}),error=>Reflect.get(error as object,'details')?.reason==='team-lifecycle-changing')
+  assert.equal(f.executor.calls,1)
+ }finally{release();await db.query('rollback');db.release()}
+})
 
 test('数据变化持久唤醒看板，刷新后消费该变化；自动运行暂停不提前刷新',async()=>{
  const f=harness([count]),now=new Date().toISOString()

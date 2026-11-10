@@ -5,6 +5,7 @@ import {WorkError,readIndustryUnloadProgress,readIndustryUnloadCancellation,type
 
 /** 生命周期不进入团队配置回滚；归档不撤销员工、凭据或已受理工作的授权。 */
 export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await pool.query(`
+ select pg_advisory_xact_lock(hashtextextended('teloa/team-work-lifecycle-schema',0));
  create table if not exists teloa_team_work_gates(
   owner_id text not null,scope text not null,state text not null check(state in ('draining','archived')),
   load_id uuid not null,request_id uuid not null,mapping_hash text not null check(mapping_hash ~ '^[a-f0-9]{64}$'),
