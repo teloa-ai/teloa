@@ -36,9 +36,16 @@ import {lockBusinessConfiguration} from '../src/work/business-configuration-lock
 import type {TeamConfigurationRevision} from '@teloa/contract'
 import {createTeamConfigurationHandler} from '../../harness-dsh/src/team-configuration.ts'
 import {createTeamConfigurationApi} from '../../client/ui-workbench/src/client/team-configuration-api.ts'
-import {ConversationWorkDispatch,type ConversationWorkStatus} from '../../harness-dsh/src/conversation-work-dispatch.ts'
+import type {ConversationWorkStatus} from '../../harness-dsh/src/conversation-work-dispatch.ts'
+import {applicationNativeDispatch} from './fixtures/application-native-dispatch.ts'
 import {registerConversationWorkTools,type ConversationWorkToolsPorts} from '../../harness-dsh/src/conversation-work-tools.ts'
 import {loopWorkFixture} from '../../harness-dsh/tests/fixtures/native-loop-work-admission.ts'
+import type {Conversation} from '@teloa/contract'
+import {BusinessSpaceService,initializeBusinessSpaces} from '../src/work/business-spaces.ts'
+import {BusinessConversationBindingService,initializeBusinessConversationBindings} from '../src/work/business-conversation-bindings.ts'
+import {BusinessReassignmentService,initializeBusinessReassignments} from '../src/work/business-reassignment.ts'
+import {BusinessReassignmentDispatch} from '../../harness-dsh/src/business-reassignment-dispatch.ts'
+import {registerBusinessReassignmentTools,businessReassignmentToolName} from '../../harness-dsh/src/business-reassignment-tools.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer,server:Server,origin:string
 const identity={id:randomUUID,now:()=>new Date().toISOString()},requests:{authorization:string;path:string;body:string}[]=[],transport=createApplicationHttpTransport()
@@ -705,21 +712,7 @@ test('原生批量汇报携带同一明确目标，各员工使用专属账号�
  const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:(rules,_knowledge,context)=>validateApplicationGrants(context.db,f.owner,{kind:'employee',id:context.role.id},rules),recheck:async()=>{}}})
  let allowed=false,claims=0;const approvals:string[]=[]
  native.ctx.provide('approval',{request:async(input:{reason:string})=>{approvals.push(input.reason);return allowed?'allowed-once':'rejected'}})
- const dispatch=new ConversationWorkDispatch({owner:f.owner,requests:work,tasks:{request:async()=>assert.fail('汇报不能使用无来源任务读口'),create:async()=>assert.fail('汇报不能使用无来源任务写口')},boundTasks:{request:parent=>tasks.requestForConversation(f.owner,parent),create:parent=>tasks.createForConversation(f.owner,parent)},
-  link:input=>links.change(f.owner,{requestId:input.requestId,kind:'task',objectId:input.taskId,expectedObjectVersion:input.expectedTaskVersion,sessionId:input.sessionId,expectedLinkVersion:0,action:'link',sourceOnly:true}),runs:taskId=>runs.list(f.owner,{taskId}),
-  run:async(endpoint,payload,_signal,parent)=>{
-   if(endpoint==='task-runs/reconcile')return runs.get(f.owner,{runId:(payload as {runId:string}).runId})
-   assert.ok(parent)
-   if(endpoint==='task-runs/prepare'){
-    const input=payload as {requestId:string;taskId:string;expectedTaskVersion:number},task=(await tasks.list(f.owner,{})).find(task=>task.id===input.taskId)!,sessionId='task-run-'+input.requestId
-    assert.deepEqual(await runs.conversationParent(f.owner,{taskId:task.id}),parent)
-    await links.change(f.owner,{requestId:input.requestId,kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
-    return runs.prepare(f.owner,{...input,roleId:task.assigneeRoleId,expectedRoleVersion:task.assigneeRoleVersion,sessionId,expectedLinkVersion:1})
-   }
-   const {runId}=payload as {runId:string};assert.deepEqual(await runs.conversationParent(f.owner,{runId}),parent)
-   if(endpoint==='task-runs/start'&&(await runs.claim(f.owner,{runId})).dispatch)claims++
-   return runs.get(f.owner,{runId})
-  },result:async()=>undefined,publish:async()=>{},now:identity.now})
+ const dispatch=applicationNativeDispatch({owner:f.owner,work,tasks,runs,links,now:identity.now,onClaim:()=>claims++})
  const ports:ConversationWorkToolsPorts={owner:f.owner,conversation:async sessionId=>({ownerId:f.owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,isRoleConversation:async()=>false,context:async()=>null,freeze:async()=>null,scopes:async()=>['general'],roles:()=>f.roles.list(f.owner,{}),dispatch:(input,signal,revalidate)=>dispatch.dispatch(input,signal,revalidate),status:(sessionId,requestId)=>requestId?dispatch.status(sessionId,requestId):dispatch.list(sessionId),stop:(sessionId,requestId,signal)=>dispatch.stop(sessionId,requestId,signal),facts:async()=>({}),data:async()=>({}),now:identity.now}
  registerConversationWorkTools(native.ctx,ports)
  const call=()=>native.callTool('teloa_work_collect_reports',{scope:'general',title:'核对指定生产连接',goal:'每位员工核对并给出依据'},AbortSignal.timeout(20000))
@@ -749,6 +742,60 @@ test('原生批量汇报携带同一明确目标，各员工使用专属账号�
  await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:revoked.binding.version,subject:revoked.binding.subject,connectionId:f.second.id,credentialId:revoked.credentialId,state:'revoked'})
  await assert.rejects(f.execute({id:member.run!.id,roleId:member.roleId,sessionId:member.run!.sessionId}),{code:'teloa/forbidden'});assert.equal(requests.length,before+2,'已准备的汇报也必须遵守当前撤权，不切回默认连接')
  assert.equal(native.adapter.requests.length,0,'只验证原生交办、实际准备领取和HTTP身份，不声称模型已完成汇报')
+})
+for(const mode of ['inherit','select','cleared','not-created','missing-binding','missing-permission'] as const)test('原生改派应用目标和实际员工HTTP身份：'+mode,{timeout:60000},async t=>{
+ const f=await instructionTargetFixture(),native=await loopWorkFixture(t,true),scope='SOC',newSessionId=native.agent.id,oldSessionId='original-'+randomUUID()
+ await initializeBusinessSpaces(pool);await new BusinessSpaceService(pool,identity).ensurePersonal(f.owner);await initializeBusinessConversationBindings(pool);await initializeBusinessReassignments(pool)
+ const people:Array<{role:DigitalRole;production:Awaited<ReturnType<typeof f.bind>>;tokens:Map<string,string>}>=[]
+ for(const name of ['原目标员工','改派接手员工']){
+  const employee=await f.employee(name,[scope]),tokens=new Map<string,string>();let production:Awaited<ReturnType<typeof f.bind>>|undefined
+  for(const connection of [f.connection,f.second]){
+   const token='reassignment-'+employee.id+'-'+connection.id,credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name,upstreamSubject:employee.id+'-account',action:'replace',accountConfirmed:true,material:{token}})
+   const binding=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:employee.id},connectionId:connection.id,credentialId:credential.id,state:'active'});tokens.set(connection.id,token)
+   if(connection.id===f.second.id)production=binding
+  }
+  const role=await f.enable(employee,mode==='missing-permission'&&name==='改派接手员工'?[f.grant()]:[f.grant(),f.grant('search','{}',f.second.id)])
+  await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:f.connection.id})
+  people.push({role,production:production!,tokens})
+ }
+ const old=people[0]!,next=people[1]!,sessions=new Map<string,Conversation>(),locks=new Pool({connectionString:pool.options.connectionString,max:1});t.after(()=>locks.end())
+ const runIds=new Map<string,string>(),inspect=async(actor:string,sessionId:string)=>{if(!runIds.has(sessionId))runIds.set(sessionId,randomUUID());return {ownerId:actor,sessionId,id:runIds.get(sessionId)!,status:'ready'}}
+ for(const sessionId of [oldSessionId,newSessionId]){
+  const requestId=randomUUID(),now=identity.now(),conversation:Conversation={id:randomUUID(),ownerId:f.owner,title:'日常核对',scopeIds:['general'],version:1,status:'ready',sessionId,requestedSessionId:sessionId,requestId,createdAt:now};sessions.set(sessionId,conversation);runIds.set(sessionId,conversation.id)
+  await pool.query('insert into teloa_conversation_work_contexts values($1,$2,$3,null,1,true)',[f.owner,sessionId,scope])
+  await pool.query("insert into teloa_business_conversation_bindings(owner_id,request_id,kind,title,scope_id,session_id,created_at,updated_at) values($1,$2,'daily',$3,$4,$5,$6,$6)",[f.owner,requestId,conversation.title,scope,sessionId,now])
+ }
+ const work=new ConversationWorkService(pool,identity.now,async(actor,sessionId)=>({...await inspect(actor,sessionId),submitted:true}),undefined,async()=>[scope],locks),tasks=new TaskService(pool,identity)
+ const bindings=new BusinessConversationBindingService(pool,identity,{drafts:{begin:async()=>assert.fail('日常会话不创建搭建草稿'),get:async()=>assert.fail('日常会话不读取搭建草稿')},conversations:{bySession:async(actor,id)=>{assert.equal(actor,f.owner);const current=sessions.get(id);assert.equal(current?.status,'ready');return {...current!,status:'ready' as const}}},contexts:work})
+ const service=new BusinessReassignmentService(pool,identity.now,work,bindings),oldEmployee={roleId:old.role.id,roleVersion:old.role.version},selected=await f.select(oldSessionId,f.second.id,oldEmployee),oldRequestId=randomUUID()
+ const original=await work.reserve(f.owner,{requestId:oldRequestId,sessionId:oldSessionId,messageId:randomUUID(),messageSeq:1,kind:'task',scope,title:'核对指定日志',goal:'保留依据',sourceText:encodeEmployeeMention(oldEmployee)+' 请核对 '+encodeApplicationTargetReference(selected.requestId),roleId:old.role.id,expectedRoleVersion:old.role.version})
+ const oldTask=mode==='not-created'?undefined:await tasks.createForConversation(f.owner,{sessionId:oldSessionId,requestId:oldRequestId,roleId:old.role.id})
+ if(mode==='cleared')await f.app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:oldTask!.id,expectedTaskVersion:oldTask!.version,expectedVersion:1,targets:[]})
+ const override=mode==='select'?await f.select(newSessionId,f.connection.id):undefined
+ native.stageUserInstruction('请把原任务改派给改派接手员工'+(override?'，改用本次选择的连接 '+encodeApplicationTargetReference(override.requestId):'，保留原任务的连接配置'))
+ if(mode==='missing-binding')await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:next.production.version,subject:next.production.subject,connectionId:f.second.id,credentialId:next.production.credentialId,state:'revoked'})
+ const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:(rules,_knowledge,context)=>validateApplicationGrants(context.db,f.owner,{kind:'employee',id:context.role.id},rules),recheck:async()=>{}}}),links=new ObjectConversationService(pool,inspect,identity.now)
+ let claims=0,allowed=false;const approvals:string[]=[]
+ const dispatch=applicationNativeDispatch({owner:f.owner,work,tasks,runs,links,now:identity.now,onClaim:()=>claims++}),reassignment=new BusinessReassignmentDispatch({owner:f.owner,reassignments:service,work:dispatch,attestReassignmentRuns:async(_owner,targets)=>{assert.equal(targets.targets[0]!.runs.length,0)},dispatch:(...args)=>dispatch.dispatch(...args)})
+ native.ctx.provide('approval',{request:async(input:{reason:string})=>{approvals.push(input.reason);return allowed?'allowed-once':'rejected'}})
+ registerBusinessReassignmentTools(native.ctx,{owner:f.owner,conversation:async sessionId=>({ownerId:f.owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,isRoleConversation:async()=>false,isTaskConversation:async()=>false,isBuilder:async()=>false,isPendingDaily:async()=>false,prepare:(input,revalidate)=>service.prepare(f.owner,input,revalidate),supersede:(...args)=>reassignment.supersede(...args)})
+ const call=()=>native.callTool(businessReassignmentToolName,{oldRequestId,newRoleId:next.role.id,expectedNewRoleVersion:next.role.version},AbortSignal.timeout(20000)),before=requests.length
+ assert.equal((await call()).isError,true);assert.equal((await tasks.list(f.owner,{})).length,oldTask?1:0);assert.equal((await work.get(f.owner,{sessionId:oldSessionId,requestId:oldRequestId}))!.stoppedAt,null)
+ assert.ok(approvals[0]!.includes('applicationTargets'));if(mode!=='cleared')assert.ok(approvals[0]!.includes(f.second.id));if(override){assert.ok(approvals[0]!.includes(f.connection.id));assert.equal((await pool.query('select conversation_id from teloa_application_conversation_target_references where owner_id=$1 and id=$2',[f.owner,override.requestId])).rows[0].conversation_id,null)}
+ if(!oldTask)assert.equal((await pool.query('select conversation_id from teloa_application_conversation_target_references where owner_id=$1 and id=$2',[f.owner,selected.requestId])).rows[0].conversation_id,null)
+ allowed=true;const response=await call();assert.equal(response.isError,false,JSON.stringify(response))
+ const status=JSON.parse(response.value as string) as ConversationWorkStatus,member=status.members[0]!,target=override?.target??selected.target,expectedTargets=mode==='cleared'?[]:[target],connectionId=mode==='cleared'?f.connection.id:target.connectionId
+ assert.ok(member.task);assert.equal(member.roleId,next.role.id);assert.deepEqual((await f.app.taskTargets(f.owner,{taskId:member.task.id})).configuration.targets,expectedTargets)
+ if(oldTask)assert.deepEqual((await f.app.taskTargets(f.owner,{taskId:oldTask.id})).configuration.targets,mode==='cleared'?[]:[selected.target]);assert.equal((await work.get(f.owner,{sessionId:oldSessionId,requestId:oldRequestId}))!.sourceText,original.sourceText)
+ assert.equal(requests.length,before)
+ if(mode.startsWith('missing')){assert.equal(member.status,'failed');assert.equal(member.run,undefined);assert.equal(claims,0)}
+ else{
+  assert.ok(member.run);assert.equal(claims,1)
+  await f.execute({id:member.run.id,roleId:next.role.id,sessionId:member.run.sessionId});assert.equal(requests.at(-1)!.authorization,'Bearer '+next.tokens.get(connectionId))
+  const fixed=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,member.run.id])).rows[0].value[0];assert.equal(fixed.connection.id,connectionId)
+ }
+ const saved=await tasks.list(f.owner,{}),replay=await call();assert.equal(replay.isError,false,JSON.stringify(replay));assert.deepEqual(await tasks.list(f.owner,{}),saved);assert.equal(saved.length,oldTask?2:1);assert.equal(claims,mode.startsWith('missing')?0:1)
+ assert.equal(native.adapter.requests.length,0)
 })
 test('同一汇报的并发子任务共享原指令目标；重试不覆盖后来选择，另一条消息不能复用引用',async()=>{
  const f=await instructionTargetFixture(),roles:DigitalRole[]=[]

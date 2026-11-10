@@ -2,6 +2,7 @@ import {WorkError} from './work-error.ts'
 import {taskInput} from './tasks.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 import {businessObjectReference,type BusinessObjectReference} from './business-data.ts'
+import {readApplicationTargets,type ApplicationTarget} from './application-targets.ts'
 
 export type BusinessReassignmentSelection={
  oldRequestId:string;newRoleId:string;expectedNewRoleVersion:number
@@ -10,6 +11,10 @@ export type BusinessReassignmentInstruction={
  requestId:string;sessionId:string;messageId:string;
  messageSeq:number;sourceText:string;
  selection:BusinessReassignmentSelection
+}
+export type BusinessReassignmentApplicationTargets={
+ originalTask:{taskId:string;targetVersion:number}|null;
+ inherited:ApplicationTarget[];requested:ApplicationTarget[]
 }
 export type BusinessReassignmentSnapshot={
  instruction:BusinessReassignmentInstruction;
@@ -23,6 +28,8 @@ export type BusinessReassignmentSnapshot={
  responsibility:{version:number;roleId:string|null}|null;
  title:string;goal:string;sourceText?:string;
  reference?:BusinessObjectReference;
+ /** 缺失仅兼容旧回执；新改派由后端固定原任务目标和本次明确选择，不包含凭据。 */
+ applicationTargets?:BusinessReassignmentApplicationTargets;
  snapshotHash:string
 }
 export type BusinessReassignmentReceipt={
@@ -88,7 +95,20 @@ export function readBusinessReassignmentInstruction(input:unknown):BusinessReass
  return {requestId,sessionId:session(row.sessionId),messageId:text(row.messageId,200),messageSeq:Number(row.messageSeq),sourceText:text(row.sourceText,7400),selection}
 }
 
-const snapshotKeys=['instruction','oldSessionId','scope','oldContext','newContext','oldTarget','oldRoleCurrent','newTarget','responsibility','title','goal','sourceText','reference'] as const
+const snapshotKeys=['instruction','oldSessionId','scope','oldContext','newContext','oldTarget','oldRoleCurrent','newTarget','responsibility','title','goal','sourceText','reference','applicationTargets'] as const
+function applicationTargets(value:unknown):BusinessReassignmentApplicationTargets{
+ const row=taskInput(value,['originalTask','inherited','requested'])
+ let originalTask:BusinessReassignmentApplicationTargets['originalTask']=null
+ if(row.originalTask!==null){const task=taskInput(row.originalTask,['taskId','targetVersion']);if(!version(task.targetVersion,0))return invalid();originalTask={taskId:uuid(task.taskId),targetVersion:task.targetVersion}}
+ const inherited=readApplicationTargets(row.inherited),requested=readApplicationTargets(row.requested)
+ if(new Set([...inherited,...requested].map(target=>target.application)).size>128)return invalid()
+ return {originalTask,inherited,requested}
+}
+/** 本次本人明确选择覆盖同一应用的旧任务选择；其它应用继续沿用，均不授予权限。 */
+export function businessReassignmentApplicationTargets(value:BusinessReassignmentApplicationTargets):ApplicationTarget[]{
+ const fixed=applicationTargets(value),overrides=new Set(fixed.requested.map(target=>target.application))
+ return readApplicationTargets([...fixed.inherited.filter(target=>!overrides.has(target.application)),...fixed.requested])
+}
 /** 审批身份与原请求材料分别保留；这里仅校验协议，当前授权和角色可用性由服务端核对。 */
 function snapshotBody(input:unknown):Omit<BusinessReassignmentSnapshot,'snapshotHash'>{
  const row=taskInput(input,snapshotKeys)
@@ -106,6 +126,7 @@ function snapshotBody(input:unknown):Omit<BusinessReassignmentSnapshot,'snapshot
   oldTarget,oldRoleCurrent:currentRole(row.oldRoleCurrent),newTarget,
   responsibility:responsibility(row.responsibility),title,goal,
   ...(sourceText===undefined?{}:{sourceText}),...(reference===undefined?{}:{reference}),
+  ...(row.applicationTargets===undefined?{}:{applicationTargets:applicationTargets(row.applicationTargets)}),
  }
 }
 export function readBusinessReassignmentSnapshot(input:unknown):BusinessReassignmentSnapshot{

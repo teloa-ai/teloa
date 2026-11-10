@@ -9,7 +9,7 @@ import {SessionStore,SessionId} from '@deepseek-ai/dsh-session'
 import {AgentRegistry} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
 import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
-import {WorkError,canonicalBusinessReassignmentSnapshot,type BusinessReassignmentSnapshot,type BusinessReassignmentInstruction} from '@teloa/contract'
+import {WorkError,encodeApplicationTargetReference,canonicalBusinessReassignmentSnapshot,type BusinessReassignmentSnapshot,type BusinessReassignmentInstruction} from '@teloa/contract'
 import {registerBusinessReassignmentTools,businessReassignmentToolName,type BusinessReassignmentToolsPorts} from '../src/business-reassignment-tools.ts'
 import {sourceInstruction} from '../src/conversation-work-instruction.ts'
 const owner='owner',oldRequestId='11111111-1111-4111-8111-111111111111',oldRole='22222222-2222-4222-8222-222222222222',newRoleId='33333333-3333-4333-8333-333333333333'
@@ -38,9 +38,20 @@ test('真实本人rpc固定新request，同消息不同callId重试不重建且�
  assert.equal(fixed.sourceText,'旧服务端原材料');assert.equal(fixed.instruction.sourceText,'请将原调查交给另一同事')
  for(const text of ['old-daily','new-daily','原调查员','另一同事','原任务标题','原目标及验收标准','fixed-alert','旧服务端原材料','responsibility','retired'])assert.ok(f.approvals[0]!.includes(text),text)
 })
+test('改派接受本条真实消息的连接选择，批准展示固定目标且不接受上下文替换',async t=>{
+ const f=await setup();t.after(()=>f.ctx.fiber.dispose())
+ const chosen=encodeApplicationTargetReference(oldRequestId),injected=encodeApplicationTargetReference(oldRole),text='改派并使用所选连接 '+chosen
+ f.agent.session.append('turn/start',{turn:1} as never)
+ f.agent.session.append('user/message',createUserMessage({source:{kind:'user'},content:[{type:'text',text}]}),{surfaceOp:'append'})
+ f.agent.session.append('user/message',createUserMessage({source:{kind:'runtime-context',form:'snapshot',sections:[]},content:[{type:'text',text:injected}]}),{surfaceOp:'append'})
+ const applicationTargets={originalTask:{taskId:oldRequestId,targetVersion:3},inherited:[{application:'example/logs',connectionId:oldRole}],requested:[{application:'example/logs',connectionId:newRoleId}]}
+ f.mutate({applicationTargets});const result=await f.call();assert.equal(result.isError,false,JSON.stringify(result))
+ assert.equal(f.dispatched[0]!.instruction.sourceText,text);assert.deepEqual(f.dispatched[0]!.applicationTargets,applicationTargets)
+ assert.ok(f.approvals[0]!.includes('applicationTargets'));assert.ok(f.approvals[0]!.includes(chosen));assert.ok(!f.approvals[0]!.includes(injected))
+})
 test('模型不能注入旧session或改写固定目标材料引用',async t=>{
  const f=await setup();t.after(()=>f.ctx.fiber.dispose())
- for(const key of ['oldSessionId','sessionId','requestId','messageId','goal','sourceText','reference','ownerId','scope'])assert.equal((await f.call({...args,[key]:'forged'})).isError,true,key)
+ for(const key of ['oldSessionId','sessionId','requestId','messageId','goal','sourceText','reference','ownerId','scope','applicationTargets'])assert.equal((await f.call({...args,[key]:'forged'})).isError,true,key)
  assert.equal(f.dispatched.length,0);assert.equal(f.approvals.length,0)
 })
 test('拒绝、下游cancel与信号取消均零改派副作用',async t=>{
@@ -51,7 +62,7 @@ test('拒绝、下游cancel与信号取消均零改派副作用',async t=>{
  assert.equal(f.dispatched.length,0)
 })
 test('审批后真实消息身份或快照字段任一变化均零改派',async t=>{
- for(const change of ['message','oldSessionId','oldContext','newContext','oldTarget','oldRoleCurrent','newTarget','responsibility','goal','reference']){
+ for(const change of ['message','oldSessionId','oldContext','newContext','oldTarget','oldRoleCurrent','newTarget','responsibility','goal','reference','applicationTargets']){
   const f=await setup();t.after(()=>f.ctx.fiber.dispose())
   f.approve(async()=>{
    if(change==='message'){f.agent.session.append('turn/start',{turn:1} as never);f.agent.session.append('user/message',createUserMessage({source:{kind:'user'},content:[{type:'text',text:'新的本人指令'}]}),{surfaceOp:'append'})}
@@ -62,6 +73,7 @@ test('审批后真实消息身份或快照字段任一变化均零改派',async 
    else if(change==='newTarget')f.mutate({newTarget:{roleId:newRoleId,roleVersion:3,name:'另一同事'}})
    else if(change==='responsibility')f.mutate({responsibility:{version:4,roleId:null}})
    else if(change==='goal')f.mutate({goal:'改变目标'})
+   else if(change==='applicationTargets')f.mutate({applicationTargets:{originalTask:null,inherited:[],requested:[{application:'example/logs',connectionId:oldRole}]}})
    else f.mutate({reference:{scope:'SOC',type:'alert',id:'fixed-alert',version:3,snapshotHash:'b'.repeat(64)}})
    return 'allowed-once'
   })

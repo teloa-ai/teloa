@@ -9,10 +9,10 @@ export function applicationInstructionId(owner:string,sessionId:string,messageId
  return h.slice(0,8)+'-'+h.slice(8,12)+'-5'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32)
 }
 /** claim 与调用者同事务提交；行锁使普通对话准备和任务创建也不能跨指令复用引用。 */
-export async function conversationApplicationTargets(db:Db,owner:string,sessionId:string,references:string[],context:{instructionId?:string;employee?:EmployeeMentionReference}={}):Promise<ApplicationTarget[]>{
+export async function conversationApplicationTargets(db:Db,owner:string,sessionId:string,references:string[],context:{instructionId?:string;employee?:EmployeeMentionReference;claim?:false}={}):Promise<ApplicationTarget[]>{
  const ids=readApplicationTargetReferenceIds(references)
  if(!ids.length)return []
- const conversationId=context.instructionId,claim=conversationId!==undefined
+ const conversationId=context.instructionId,claim=conversationId!==undefined&&context.claim!==false
  const rows=(await db.query('select * from teloa_application_conversation_target_references where owner_id=$1 and id=any($2::uuid[]) order by id'+(claim?' for update':''),[owner,ids])).rows
  if(rows.length!==ids.length)throw new WorkError('teloa/forbidden','应用目标引用不可用，请在当前消息中重新选择连接。')
  const targets=new Map<string,ApplicationTarget>()

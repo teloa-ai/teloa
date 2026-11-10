@@ -14,6 +14,8 @@ import {conversationTaskRequest,type ConversationTaskIdentity} from './conversat
 import {readStoredConversationWorkRequest} from './conversation-work.ts'
 import {initializeTaskApplicationTargets} from './application-targets.ts'
 import {seedConversationTaskTargets} from './application-instruction-targets.ts'
+import {initializeBusinessReassignmentStore} from './business-reassignment-snapshot.ts'
+import {seedReassignmentTaskTargets} from './business-reassignment-applications.ts'
 import {initializeConversationWorkRequests,lockConversationTaskParent,assertConversationTaskOpen} from './conversation-work-task-protection.ts'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,readWorkExecutor,roleSupportsScope,taskInput,taskDefinition,taskConfigurationFields,roleDefinition,workTaskStates,type WorkTask,type TaskDraftCreateInput,type TaskDraftCreateReceipt} from '@teloa/contract'
@@ -23,6 +25,7 @@ export {taskRequestSpec} from './task-request-spec.ts'
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 export async function initializeTasks(pool:Pool):Promise<void>{
  await initializeConversationWorkRequests(pool)
+ await initializeBusinessReassignmentStore(pool)
  await initializeTaskApplicationTargets(pool)
  await pool.query(`create unique index if not exists teloa_roles_identity_owner on teloa_roles(id,owner_id);
  create table if not exists teloa_tasks (
@@ -344,7 +347,7 @@ export class TaskService{
    }
    if(ownerPlanExecutor)await client.query('update teloa_tasks set owner_executor=$3 where owner_id=$1 and id=$2 returning *',[owner,taskId,JSON.stringify(ownerPlanExecutor)]).then(updated=>{result.rows[0]=updated.rows[0]})
    const task=readStoredTask(result.rows[0])
-   if(parent)await seedConversationTaskTargets(client,owner,task.id,readStoredConversationWorkRequest(parent.row),{roleId:task.assigneeRoleId,roleVersion:task.assigneeRoleVersion})
+   if(parent){const request=readStoredConversationWorkRequest(parent.row);if(!await seedReassignmentTaskTargets(client,owner,task.id,request))await seedConversationTaskTargets(client,owner,task.id,request,{roleId:task.assigneeRoleId,roleVersion:task.assigneeRoleVersion})}
    await retainProjectWorkContext(client,owner,task.id,projectIds)
    if(assigned&&(assigned.kind==='twin'||authorization)){
     if(confirmed){authorization={kind:'task',taskId:task.id,taskContentVersion:task.contentVersion??1};await new TwinExecutionConsentService(this.pool,this.identity,this.ownerAuthority).confirmInTransaction(client,owner,{requestId,roleId:assigned.id,expectedRoleVersion:assigned.version,authorization})}

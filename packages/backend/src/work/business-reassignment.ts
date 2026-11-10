@@ -1,7 +1,7 @@
-import {createHash,randomUUID} from 'node:crypto'
+import {randomUUID} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,taskInput,roleDefinition,roleSupportsScope,readBusinessReassignmentInstruction,readBusinessReassignmentSnapshot,readBusinessReassignmentReceipt,canonicalBusinessReassignmentSnapshot,type BusinessReassignmentInstruction,type BusinessReassignmentSnapshot,type BusinessReassignmentReceipt} from '@teloa/contract'
-import {ConversationWorkService,initializeConversationWork,readStoredConversationWorkRequest,readStoredConversationWorkContext,reserveConversationWorkInTransaction,type ConversationWorkRequest,type ConversationWorkReserveInput} from './conversation-work.ts'
+import {WorkError,taskInput,roleDefinition,roleSupportsScope,readBusinessReassignmentInstruction,readBusinessReassignmentSnapshot,readBusinessReassignmentReceipt,type BusinessReassignmentInstruction,type BusinessReassignmentSnapshot,type BusinessReassignmentReceipt} from '@teloa/contract'
+import {ConversationWorkService,initializeConversationWork,readStoredConversationWorkRequest,readStoredConversationWorkContext,reserveConversationWorkInTransaction,type ConversationWorkRequest} from './conversation-work.ts'
 import {workRequestChildId,lockConversationTaskChild} from './conversation-work-task-protection.ts'
 import type {BusinessConversationBindingService} from './business-conversation-bindings.ts'
 import {readStoredRole} from './roles.ts'
@@ -14,12 +14,15 @@ import {TaskService} from './tasks.ts'
 import {initializeTaskRunAbortProofs} from './task-run-abort-proof.ts'
 import {assertReassignmentRunsSettled,readReassignmentRunTargets,type ReassignmentRunTargets} from './business-reassignment-store.ts'
 import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
+import {reserveInputFromReassignment,fixedReassignmentSnapshot as fixedSnapshot,readStoredReassignmentSnapshot,initializeBusinessReassignmentStore} from './business-reassignment-snapshot.ts'
+import {readReassignmentApplicationTargets} from './business-reassignment-applications.ts'
+export {reserveInputFromReassignment} from './business-reassignment-snapshot.ts'
 export type {ReassignmentRunIdentity,ReassignmentRunTargets} from './business-reassignment-store.ts'
 
 type Input={oldRequestId:string;instruction:BusinessReassignmentInstruction}
 const conflict=()=>new WorkError('teloa/conflict','原交办或改派指令已有不同安排，请重新核对并确认。')
 const forbidden=()=>new WorkError('teloa/forbidden','当前本人未获准在这两个日常业务会话之间改派。')
-const changed=()=>new WorkError('teloa/version-conflict','改派审批期间业务、员工或固定依据已变化，请重新确认。')
+const changed=()=>new WorkError('teloa/version-conflict','改派审批期间业务、员工、应用目标或固定依据已变化，请重新确认。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','改派后继记录与固定快照不一致，请核对原请求。')
 const byteSorted=(values:readonly string[])=>[...new Set(values)].sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b)))
 function ownerValid(owner:string):void{
@@ -31,25 +34,9 @@ function inputValue(owner:string,value:unknown):Input{
  if(typeof row.oldRequestId!=='string'||row.oldRequestId.toLowerCase()!==instruction.selection.oldRequestId||instruction.requestId===instruction.selection.oldRequestId)throw new WorkError('teloa/invalid-input','改派来源或新本人消息身份不正确。')
  return {oldRequestId:instruction.selection.oldRequestId,instruction}
 }
-/** 改派指令只负责新消息身份；材料/目标/引用全部来自服务端原交办快照。 */
-export function reserveInputFromReassignment(value:BusinessReassignmentSnapshot):ConversationWorkReserveInput{
- const snapshot=readBusinessReassignmentSnapshot(value),{instruction,newTarget}=snapshot
- return {requestId:instruction.requestId,sessionId:instruction.sessionId,messageId:instruction.messageId,messageSeq:instruction.messageSeq,kind:'task',scope:snapshot.scope,title:snapshot.title,goal:snapshot.goal,roleId:newTarget.roleId,expectedRoleVersion:newTarget.roleVersion,...(snapshot.sourceText===undefined?{}:{sourceText:snapshot.sourceText}),...(snapshot.reference===undefined?{}:{reference:{...snapshot.reference}}),...(snapshot.responsibility===null?{}:{responsibility:{...snapshot.responsibility}})}
-}
-function fixedSnapshot(value:Omit<BusinessReassignmentSnapshot,'snapshotHash'>):BusinessReassignmentSnapshot{
- const snapshotHash=createHash('sha256').update(canonicalBusinessReassignmentSnapshot(value)).digest('hex')
- return readBusinessReassignmentSnapshot({...value,snapshotHash})
-}
 export async function initializeBusinessReassignments(pool:Pool):Promise<void>{
  await initializeConversationWork(pool);await initializeTaskRunAbortProofs(pool)
- await pool.query(`create table if not exists teloa_conversation_work_successors(
-  owner_id text not null,old_request_id uuid not null,new_request_id uuid not null,
-  snapshot jsonb not null check(jsonb_typeof(snapshot)='object'),snapshot_hash text not null check(snapshot_hash~'^[a-f0-9]{64}$'),
-  created_at timestamptz not null,primary key(owner_id,old_request_id),unique(owner_id,new_request_id),
-  check(old_request_id<>new_request_id),
-  foreign key(owner_id,old_request_id) references teloa_conversation_work_requests(owner_id,request_id),
-  foreign key(owner_id,new_request_id) references teloa_conversation_work_requests(owner_id,request_id)
- )`)
+ await initializeBusinessReassignmentStore(pool)
 }
 type Preparation={input:Input;old:ConversationWorkRequest;guard:(db:PoolClient)=>Promise<void>}
 export class BusinessReassignmentService{
@@ -101,8 +88,7 @@ export class BusinessReassignmentService{
   const rows=(await db.query('select * from teloa_conversation_work_successors where owner_id=$1 and (old_request_id=$2 or new_request_id=$3)',[owner,input.oldRequestId,input.instruction.requestId])).rows
   if(!rows.length){if((await db.query('select 1 from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[owner,input.instruction.requestId])).rowCount)throw conflict();return null}
   if(rows.length!==1||rows[0].old_request_id!==input.oldRequestId||rows[0].new_request_id!==input.instruction.requestId)throw conflict()
-  const row=rows[0],snapshot=readBusinessReassignmentSnapshot(row.snapshot),{snapshotHash,...fixed}=snapshot
-  if(row.snapshot_hash!==snapshotHash||fixedSnapshot(fixed).snapshotHash!==snapshotHash||snapshot.instruction.requestId!==row.new_request_id||snapshot.instruction.selection.oldRequestId!==row.old_request_id||!(row.created_at instanceof Date))throw corrupt()
+  const row=rows[0],snapshot=readStoredReassignmentSnapshot(row),{snapshotHash}=snapshot
   if(JSON.stringify(snapshot.instruction)!==JSON.stringify(input.instruction))throw conflict()
   const reserve=reserveInputFromReassignment(snapshot),newRow=(await db.query('select *,request_spec=$3::jsonb same from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[owner,row.new_request_id,JSON.stringify(reserve)])).rows[0]
   if(!newRow?.same)throw corrupt()
@@ -131,7 +117,7 @@ export class BusinessReassignmentService{
    await db.query('commit');return saved.receipt
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
- private async snapshot(db:PoolClient,owner:string,input:Input,old:ConversationWorkRequest):Promise<BusinessReassignmentSnapshot>{
+ private async snapshot(db:PoolClient,owner:string,input:Input,old:ConversationWorkRequest,claimTargets=false):Promise<BusinessReassignmentSnapshot>{
   const oldRow=(await db.query('select * from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2',[owner,old.sessionId])).rows[0],newRow=(await db.query('select * from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2',[owner,input.instruction.sessionId])).rows[0]
   if(!oldRow||!newRow)throw forbidden()
   const oldContext=readStoredConversationWorkContext(oldRow),newContext=readStoredConversationWorkContext(newRow)
@@ -147,7 +133,8 @@ export class BusinessReassignmentService{
   const execution=await authorizeRoleTaskAssignment(db,this.pool,owner,newRole,old.scope)
   if(old.reference)await new BusinessTaskService(this.pool,{now:this.now},new TaskService(this.pool,{id:randomUUID,now:this.now})).referenceInTransaction(db,{ownerId:owner,scopeIds:[old.scope]},old.reference)
   const target=old.targets[0]!
-  execution.assertCurrent();return fixedSnapshot({instruction:input.instruction,oldSessionId:old.sessionId,scope:old.scope,oldContext:{version:oldContext.version,roleId:oldContext.roleId},newContext:{version:newContext.version,roleId:newContext.roleId},oldTarget:{roleId:target.roleId,roleVersion:target.roleVersion,name:target.name},oldRoleCurrent:oldRole?{version:oldRole.version,state:oldRole.state}:null,newTarget:{roleId:newRole.id,roleVersion:newRole.version,name:newRole.name},responsibility,title:old.title,goal:old.goal,...(old.sourceText===undefined?{}:{sourceText:old.sourceText}),...(old.reference===undefined?{}:{reference:old.reference})})
+  const applicationTargets=await readReassignmentApplicationTargets(db,owner,old,input.instruction,claimTargets)
+  execution.assertCurrent();return fixedSnapshot({instruction:input.instruction,oldSessionId:old.sessionId,scope:old.scope,oldContext:{version:oldContext.version,roleId:oldContext.roleId},newContext:{version:newContext.version,roleId:newContext.roleId},oldTarget:{roleId:target.roleId,roleVersion:target.roleVersion,name:target.name},oldRoleCurrent:oldRole?{version:oldRole.version,state:oldRole.state}:null,newTarget:{roleId:newRole.id,roleVersion:newRole.version,name:newRole.name},responsibility,title:old.title,goal:old.goal,...(old.sourceText===undefined?{}:{sourceText:old.sourceText}),...(old.reference===undefined?{}:{reference:old.reference}),applicationTargets})
  }
  async prepare(owner:string,value:Input,revalidateInstruction:()=>Promise<void>):Promise<BusinessReassignmentSnapshot>{
   const prepared=await this.preflight(owner,value,revalidateInstruction)
@@ -168,6 +155,8 @@ export class BusinessReassignmentService{
    if(current.snapshotHash!==snapshotHash)throw changed()
    if(old.stoppedAt===null)throw conflict()
    await assertReassignmentRunsSettled(db,owner,old)
+   // 应用目标写口持 Task 共享锁；结清核验取得排他锁后再读，关闭确认后的并发修改窗口。
+   if((await this.snapshot(db,owner,prepared.input,old,true)).snapshotHash!==snapshotHash)throw changed()
    await reserveConversationWorkInTransaction(db,owner,reserveInputFromReassignment(current),{pool:this.pool,onAdmission:lease=>{admission=lease},guard:async connection=>{await prepared.guard(connection);if(!this.work.scopes||!(await this.work.scopes(connection,owner)).includes(old.scope))throw forbidden()},now:this.now,...(this.work.scopes?{scopes:this.work.scopes}:{}),responsibility:new BusinessResponsibilityService(this.pool)})
    admission?.assertCurrent()
    const createdAt=this.now()

@@ -4,6 +4,7 @@ import {
  readBusinessReassignmentSelection,readBusinessReassignmentInstruction,
  readBusinessReassignmentSnapshot,readBusinessReassignmentReceipt,
  canonicalBusinessReassignmentSnapshot,
+ businessReassignmentApplicationTargets,
 } from '../src/index.ts'
 
 const oldRequestId='abcdefab-1234-4123-8123-abcdefabcdef'
@@ -26,6 +27,20 @@ const snapshot={
 const receipt={oldRequestId,newRequestId:requestId,oldSessionId:'daily-old',newSessionId:'daily-new',scope:'crm',snapshotHash:hash,createdAt:'2026-09-30T00:00:00.000Z'}
 const invalid={code:'teloa/invalid-input'}
 
+test('改派应用目标分别固定原任务修订和新指令选择，合并只选择连接并保留旧协议摘要',()=>{
+ const inherited=[{application:'example/apps',connectionId:oldRoleId},{application:'example/logs',connectionId:oldRequestId}],requested=[{application:'example/apps',connectionId:newRoleId}]
+ const applicationTargets={originalTask:{taskId:requestId,targetVersion:2},inherited,requested},value={...snapshot,applicationTargets}
+ assert.deepEqual(readBusinessReassignmentSnapshot(value),value)
+ assert.deepEqual(businessReassignmentApplicationTargets(applicationTargets),[requested[0],inherited[1]])
+ const {snapshotHash,...body}=value
+ assert.notEqual(canonicalBusinessReassignmentSnapshot(body),canonicalBusinessReassignmentSnapshot({...body,applicationTargets:{...applicationTargets,originalTask:{taskId:requestId,targetVersion:3}}}))
+ assert.deepEqual(readBusinessReassignmentSnapshot({...snapshot,applicationTargets:{originalTask:null,inherited:[],requested:[]}}).applicationTargets,{originalTask:null,inherited:[],requested:[]})
+ for(const bad of [null,{}, {...applicationTargets,credentialId:oldRoleId},{...applicationTargets,originalTask:{taskId:requestId,targetVersion:-1}},{...applicationTargets,requested:[requested[0],requested[0]]},{...applicationTargets,requested:[{...requested[0],credentialId:oldRoleId}]}])assert.throws(()=>readBusinessReassignmentSnapshot({...snapshot,applicationTargets:bad}),invalid)
+ assert.equal(Object.hasOwn(readBusinessReassignmentSnapshot(snapshot),'applicationTargets'),false)
+ const many=Array.from({length:128},(_,i)=>({application:'example/app-'+i,connectionId:oldRoleId}))
+ assert.throws(()=>readBusinessReassignmentSnapshot({...snapshot,applicationTargets:{originalTask:null,inherited:many,requested:[{application:'example/additional',connectionId:newRoleId}]}}),invalid)
+ assert.equal(businessReassignmentApplicationTargets({originalTask:null,inherited:many,requested:[{application:many[0]!.application,connectionId:newRoleId}]}).length,128)
+})
 test('readers_reject_malformed_roots_missing_required_fields_and_invalid_responsibility',()=>{
  for(const reader of [readBusinessReassignmentSelection,readBusinessReassignmentInstruction,readBusinessReassignmentSnapshot,readBusinessReassignmentReceipt]){
   for(const value of [null,undefined,[],true,'input',{}])assert.throws(()=>reader(value),invalid)

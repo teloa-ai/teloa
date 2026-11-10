@@ -13,7 +13,7 @@ export const businessReassignmentToolName='teloa_work_supersede' as const
 /** 只有真实日常会话的本人新消息可以申请；旧正文、目标和固定引用由后端推导。 */
 export function registerBusinessReassignmentTools(ctx:Context,ports:BusinessReassignmentToolsPorts):()=>void{
  const prepared=new WeakMap<ToolExecution,BusinessReassignmentSnapshot>()
- const instruction=(exec:ToolExecution)=>readBusinessReassignmentInstruction({...sourceInstruction(ports.owner,exec),selection:readBusinessReassignmentSelection(exec.arguments)})
+ const instruction=(exec:ToolExecution)=>readBusinessReassignmentInstruction({...sourceInstruction(ports.owner,exec,{applicationTargets:true}),selection:readBusinessReassignmentSelection(exec.arguments)})
  const read=async(exec:ToolExecution)=>{
   await authorizeConversationWorkMutation(ports,exec)
   const fixed=instruction(exec)
@@ -33,7 +33,7 @@ export function registerBusinessReassignmentTools(ctx:Context,ports:BusinessReas
   if(!fixed)throw new WorkError('teloa/conflict','改派尚未完成本人原生确认。')
   const revalidate=async()=>{
    const current=await read(exec)
-   if(current.snapshotHash!==fixed.snapshotHash||JSON.stringify(current)!==JSON.stringify(fixed))throw new WorkError('teloa/conflict','确认期间指令、会话、负责人、岗位或固定资料已变化，请重新确认。')
+   if(current.snapshotHash!==fixed.snapshotHash||JSON.stringify(current)!==JSON.stringify(fixed))throw new WorkError('teloa/conflict','确认期间指令、会话、负责人、岗位、应用目标或固定资料已变化，请重新确认。')
    exec.signal.throwIfAborted()
   }
   try{await revalidate();const value=await ports.supersede(fixed,exec.signal,revalidate);exec.signal.throwIfAborted();return JSON.stringify(value)}
