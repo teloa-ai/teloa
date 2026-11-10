@@ -1,3 +1,5 @@
+import {applicationOAuthServer} from '../../harness-dsh/tests/fixtures/application-oauth-server.ts'
+import type {ApplicationOAuth} from '@teloa/contract'
 import {initializeProjects,ProjectService} from '../src/work/projects.ts'
 import {ProjectEmployeeService} from '../src/work/project-employees.ts'
 import test,{before,after,type TestContext} from 'node:test'
@@ -30,18 +32,18 @@ import {applicationTestCertificate} from '../../harness-dsh/tests/fixtures/appli
 import {applicationProxyServer} from '../../harness-dsh/tests/fixtures/application-proxy-server.ts'
 import {readApplicationTls,type ApplicationTls,type ApplicationProxy} from '@teloa/contract'
 type ToolExecution=Parameters<typeof executeApplicationCall>[1]
-const connectionChange=(connection:import('@teloa/contract').ApplicationConnection,name:string,state=connection.state)=>({requestId:randomUUID(),id:connection.id,expectedVersion:connection.version,libraryEntryId:connection.libraryEntryId,name,environment:connection.environment,baseUrl:connection.baseUrl,network:connection.network,...(connection.tls?{tls:connection.tls}:{}),...(connection.proxy?{proxy:connection.proxy}:{}),state})
+const connectionChange=(connection:import('@teloa/contract').ApplicationConnection,name:string,state=connection.state)=>({requestId:randomUUID(),id:connection.id,expectedVersion:connection.version,libraryEntryId:connection.libraryEntryId,name,environment:connection.environment,baseUrl:connection.baseUrl,network:connection.network,...(connection.tls?{tls:connection.tls}:{}),...(connection.proxy?{proxy:connection.proxy}:{}),...(connection.oauth?{oauth:connection.oauth}:{}),state})
 let pool:Pool,container:StartedPostgreSqlContainer,remote:Awaited<ReturnType<typeof applicationMcpServer>>
 const identity={id:randomUUID,now:()=>new Date().toISOString()},parameters={tenant:'security',filter:{severity:'high'},ids:['one','two']}
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleLifecycle(pool);await initializeProjects(pool);remote=await applicationMcpServer()},{timeout:180000})
 after(async()=>{await remote?.close();await pool?.end();await container?.stop()})
-async function fixture(t:TestContext,options:{remote?:Awaited<ReturnType<typeof applicationMcpServer>>;baseUrl?:string;tls?:ApplicationTls;proxy?:ApplicationProxy}={}){
+async function fixture(t:TestContext,options:{remote?:Awaited<ReturnType<typeof applicationMcpServer>>;baseUrl?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;oauth?:ApplicationOAuth}={}){
  const target=options.remote??remote
- const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),runtime=createApplicationMcpRuntime(owner,async()=>app),http=createApplicationHttpTransport();t.after(()=>{runtime.dispose();http.dispose()})
- const pack=applicationPackage({mcp:true,skill:false}),content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'MCP 验收'},manifestPath:'teloa.json',files:pack.files,references:[]})).content,entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
- const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'远程目录',environment:'验收',baseUrl:options.baseUrl??target.url,network:'private',...(options.tls?{tls:options.tls}:{}),...(options.proxy?{proxy:options.proxy}:{}),state:'active'}),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,actor,role,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:role.id},rules))
+ const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),http=createApplicationHttpTransport(),runtime=createApplicationMcpRuntime(owner,async()=>app,http);t.after(()=>{runtime.dispose();http.dispose()})
+ const pack=applicationPackage({mcp:true,skill:false,oauth:!!options.oauth}),content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'MCP 验收'},manifestPath:'teloa.json',files:pack.files,references:[]})).content,entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
+ const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'远程目录',environment:'验收',baseUrl:options.baseUrl??target.url,network:'private',...(options.tls?{tls:options.tls}:{}),...(options.proxy?{proxy:options.proxy}:{}),...(options.oauth?{oauth:options.oauth}:{}),state:'active'}),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,actor,role,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:role.id},rules))
  const employee=async(name:string,tools=[applicationMcpTool()],token='mcp-test-'+randomUUID())=>{
-  target.accounts.set(token,{tools});const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name,upstreamSubject:name,action:'replace',accountConfirmed:true,material:{token}})
+  target.accounts.set(token,{tools});const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name,upstreamSubject:name,action:'replace',accountConfirmed:true,material:options.oauth?{clientSecret:token}:{token}})
   const created=await roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes:['general'],duty:'查询日志',dataScope:'获准范围',executionScope:'指定工具',skills:[],knowledge:[],runtimeConfig:{agentPresetId:'security-analyst'},responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}}}),role=(await lifecycle.change(owner,{roleId:created.id,expectedVersion:created.version,action:'pause',reason:'配置 MCP'})).role
   const binding=await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'});return {role,binding,credential,token}
  }
@@ -58,9 +60,25 @@ async function fixture(t:TestContext,options:{remote?:Awaited<ReturnType<typeof 
   return {run,execute:(operation='search_logs',args:Record<string,unknown>=parameters,callId=randomUUID(),signal=AbortSignal.timeout(5000))=>executeApplicationCall({owner,service:async()=>app,caller,mcp:executionRuntime},{name:applicationCallToolName,callId,signal,arguments:{application:'example.apps/remote',operation,parameters:JSON.stringify(args)}} as ToolExecution,http)}
  }
  const waitCatalog=async(worker:Employee,predicate:(catalog:ApplicationMcpCatalog)=>boolean)=>{const end=Date.now()+5000;while(Date.now()<end){const catalog=(await app.list(owner,{})).catalogs.find(row=>row.bindingId===worker.binding.id);if(catalog&&predicate(catalog))return catalog;await delay(20)}throw Error('目录未按协议通知更新')}
- return {owner,app,runtime,connection,employee,discover,enable,prepare,waitCatalog}
+ return {owner,app,runtime,http,connection,employee,discover,enable,prepare,waitCatalog}
 }
 
+test('OAuth MCP 按客户端身份取令牌并复用目录，轮换重新握手，令牌不进入目录和业务回包',async t=>{
+ const certificate=await applicationTestCertificate(t),oauth=await applicationOAuthServer(certificate);t.after(()=>oauth.close())
+ const f=await fixture(t,{oauth:{grant:'client_credentials',tokenEndpoint:oauth.url,network:'private',clientAuthentication:'client_secret_post',tls:readApplicationTls({caBundle:certificate.cert})}}),a=await f.employee('oauth-client-a'),b=await f.employee('oauth-client-b')
+ for(const worker of [a,b])oauth.accounts.set(worker.credential.upstreamSubject,{secret:worker.token,scopes:['logs.read']})
+ oauth.control.onToken=(clientId,token)=>{const secret=oauth.accounts.get(clientId)!.secret,account=remote.accounts.get(secret)!;account.identity=clientId;remote.accounts.set(token,account)}
+ const initialized=remote.counts.initialize;await f.discover(a);await f.discover(b);assert.equal(oauth.requests.length,2)
+ const role=await f.enable(a),work=await f.prepare(role),out=await work.execute();await work.execute();assert.equal(oauth.requests.length,2);assert.equal(remote.counts.initialize,initialized+2)
+ for(const secret of [a.token,b.token,...oauth.issued.map(row=>row.token)])assert.equal(out.includes(secret),false)
+ const active=oauth.issued.find(row=>row.clientId===a.credential.upstreamSubject)!.token;f.http.oauth!.invalidate(active);await work.execute();assert.equal(oauth.requests.length,3);assert.equal(remote.counts.initialize,initialized+2);assert.equal(remote.counts.authorization.at(-1),oauth.issued.at(-1)!.token);remote.accounts.get(active)!.tools=[{...applicationMcpTool(),description:'token accidentally echoed '+active}]
+ await assert.rejects(f.discover(a),{code:'teloa/dependency-unavailable'});assert.equal(JSON.stringify(await f.app.list(f.owner,{})).includes(active),false)
+ remote.accounts.get(active)!.tools=[applicationMcpTool()];await f.discover(a)
+ const secret='oauth-mcp-rotated-'+randomUUID();remote.accounts.set(secret,{tools:[applicationMcpTool()]});oauth.accounts.get(a.credential.upstreamSubject)!.secret=secret
+ const next=await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:a.credential.id,expectedVersion:a.credential.version,connectionId:f.connection.id,name:a.credential.name,upstreamSubject:a.credential.upstreamSubject,action:'replace',accountConfirmed:true,material:{clientSecret:secret}})
+ await work.execute();assert.equal(oauth.requests.length,4);assert.equal(remote.counts.initialize,initialized+3)
+ await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:a.credential.id,expectedVersion:next.version,connectionId:f.connection.id,name:a.credential.name,upstreamSubject:a.credential.upstreamSubject,action:'revoke'});const calls=remote.counts.calls.length;await assert.rejects(work.execute(),{code:'teloa/dependency-unavailable'});assert.equal(remote.counts.calls.length,calls)
+})
 test('远端 MCP 经指定代理发现和执行；改名保留会话，停用阻止后续调用',async t=>{
  const certificate=await applicationTestCertificate(t,'DNS:proxy-only.invalid'),secure=await applicationMcpServer(certificate),proxy=await applicationProxyServer();t.after(async()=>{await proxy.close();await secure.close()})
  proxy.targets.set('proxy-only.invalid:443',{host:'127.0.0.1',port:Number(new URL(secure.url).port)})
@@ -87,6 +105,22 @@ test('MCP 代理密码按独立材料轮换并重建会话，撤销后旧运行�
  await save(revoked.version,'proxy-mcp-three');proxy.requireAuthorization(basic('proxy-mcp-three'));await assert.rejects(work.execute(),{code:'teloa/version-conflict'})
  await f.discover(worker);await(await f.prepare(role)).execute();assert.equal(remote.counts.calls.length,before.calls+4)
  const view=await f.app.list(f.owner,{});assert.equal(JSON.stringify(view).includes('proxy-mcp-three'),false);assert.ok(proxy.requests.every(row=>!row.headers.authorization))
+})
+test('MCP 目录拒绝代理密码及认证头回显，不保存污染的说明或 Schema',async t=>{
+ const proxy=await applicationProxyServer();t.after(()=>proxy.close());proxy.targets.set(new URL(remote.url).host,{host:'127.0.0.1',port:Number(new URL(remote.url).port)})
+ const username='catalog-proxy-user',password='proxy-catalog/"secret+value',encoded=Buffer.from(username+':'+password).toString('base64'),authorization='Basic '+encoded
+ const f=await fixture(t,{proxy:{url:proxy.url,network:'private',authentication:{kind:'basic',username}}}),worker=await f.employee('目录保密验收')
+ await f.app.saveProxyCredential(f.owner,{requestId:randomUUID(),connectionId:f.connection.id,expectedVersion:0,action:'replace',accountConfirmed:true,material:{username,password}});proxy.requireAuthorization(authorization)
+ await f.discover(worker);const calls=remote.counts.calls.length,forms=[password,encodeURIComponent(password),encoded,authorization]
+ for(const [index,secret] of forms.entries()){
+  const tool=applicationMcpTool();remote.accounts.get(worker.token)!.tools=[index%2?{...tool,inputSchema:{...tool.inputSchema,properties:{...(tool.inputSchema.properties as Record<string,unknown>),[secret]:{type:'string'}}}}:{...tool,description:'unexpected '+secret}]
+  await assert.rejects(f.discover(worker),{code:'teloa/dependency-unavailable'})
+  const view=await f.app.list(f.owner,{}),stored=(await pool.query('select value from teloa_application_mcp_catalogs where owner_id=$1',[f.owner])).rows
+  assert.equal(view.catalogs[0]!.state,'error')
+  for(const value of forms)for(const form of [value,...encodedForms(value)])assert.equal(JSON.stringify({view,stored}).includes(form),false)
+ }
+ remote.accounts.get(worker.token)!.tools=[applicationMcpTool()];assert.equal((await f.discover(worker)).state,'ready');assert.equal(remote.counts.calls.length,calls)
+ await(await f.prepare(await f.enable(worker))).execute();assert.equal(remote.counts.calls.length,calls+1)
 })
 test('远端 MCP 使用连接独立 CA 完成真实握手和员工调用，其他连接不继承信任',async t=>{
  const certificate=await applicationTestCertificate(t),secure=await applicationMcpServer(certificate);t.after(()=>secure.close())

@@ -1,3 +1,4 @@
+import {applicationOAuthServer} from '../../harness-dsh/tests/fixtures/application-oauth-server.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -30,15 +31,17 @@ import {applicationProxyServer} from '../../harness-dsh/tests/fixtures/applicati
 // @ts-expect-error 本工作树的真实浏览器驱动。
 import {loadPlaywright,launchOptions} from '../../client/ui-workbench/tests/fixtures/load-playwright.mjs'
 
-for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 浏览器配置共享身份与独立授权，回执恢复、动态目录及窄屏交互',{timeout:90000},async t=>{
- const certificate=mcp?undefined:await applicationTestCertificate(t)
+for(const {mcp,oauth} of [{mcp:false,oauth:false},{mcp:true,oauth:false},{mcp:true,oauth:true}])test((oauth?'OAuth MCP':mcp?'MCP':'HTTP')+' 浏览器配置共享身份与独立授权，回执恢复、动态目录及窄屏交互',{timeout:90000},async t=>{
+ const certificate=mcp&&!oauth?undefined:await applicationTestCertificate(t)
  useLocalContainerRuntime();const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url)),temp=await mkdtemp(join(root,'.runtime-application-access-'));t.after(()=>rm(temp,{recursive:true,force:true}))
  let closeMcp=async()=>{}
  const container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start(),pool=new Pool({connectionString:container.getConnectionUri()});t.after(async()=>{await closeMcp();await pool.end();await container.stop()})
  await initializeMarketContents(pool);await initializeApplicationAccess(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeRoleToolGrants(pool);await initializeRoleLifecycle(pool)
- const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),mcpRuntime=createApplicationMcpRuntime(owner,async()=>app),handler=createApplicationAccessHandler(owner,async()=>app,(input,current)=>mcpRuntime.discover(input,current)),grants=new RoleToolGrantService(pool,identity.now,(db,actor,role,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:role.id},rules)),pack=applicationPackage({skill:false,mcp})
+ const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),mcpRuntime=createApplicationMcpRuntime(owner,async()=>app),handler=createApplicationAccessHandler(owner,async()=>app,(input,current)=>mcpRuntime.discover(input,current)),grants=new RoleToolGrantService(pool,identity.now,(db,actor,role,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:role.id},rules)),pack=applicationPackage({skill:false,mcp,oauth})
+ const tokenServer=oauth?await applicationOAuthServer(certificate!):undefined;t.after(()=>tokenServer?.close())
  const remote=mcp?await applicationMcpServer():undefined;closeMcp=async()=>{mcpRuntime.dispose();await remote?.close()}
  const proxy=await applicationProxyServer(certificate);t.after(()=>proxy.close());if(remote){const upstream=new URL(remote.url);proxy.targets.set(upstream.host,{host:'127.0.0.1',port:Number(upstream.port)})}
+ if(tokenServer){const target=new URL(tokenServer.url);proxy.targets.set(target.host,{host:'127.0.0.1',port:Number(target.port)})}
  const legacy=legacyHttpSource(),legacySecret='legacy-only-private-key';let legacyReads=0,dropLegacyImport=true,legacyAvailable=true
  const legacyHandler=createApplicationSkillHttpHandler(owner,async()=>app,{source:async name=>legacyAvailable&&name===legacy.skill?legacy:undefined,readLegacy:async()=>{legacyReads++;return {values:{LEGACY_TOKEN:legacySecret},stale:false}}})
  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'浏览器验收'},manifestPath:'teloa.json',files:pack.files,references:[]})
@@ -65,6 +68,7 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  })
  await page.goto('http://127.0.0.1/');assert.equal(calls.length,0)
  await page.getByRole('button',{name:'配置连接与调用身份'}).click();const panel=page.getByRole('region',{name:'应用连接与身份'});await panel.getByLabel('连接名称',{exact:true}).fill('生产日志');await panel.getByLabel('环境名称（例如生产、测试）').fill('生产');await panel.getByLabel('服务基础地址').fill(remote?.url??'https://logs.example.com');if(mcp)await panel.getByLabel('网络范围',{exact:true}).selectOption('private')
+ if(tokenServer){await panel.getByLabel('OAuth 令牌地址',{exact:true}).fill('http://identity.example/token');await panel.getByRole('button',{name:'保存连接',exact:true}).click();await panel.getByRole('alert').waitFor();assert.equal(calls.filter(endpoint=>endpoint==='applications/connection').length,0);await panel.getByLabel('OAuth 令牌地址',{exact:true}).fill(tokenServer.url);await panel.getByLabel('令牌服务网络范围',{exact:true}).selectOption('private');await panel.getByText('令牌服务信任证书（可选）',{exact:true}).click();await panel.getByLabel('令牌服务附加信任证书（PEM）',{exact:true}).fill(certificate!.cert);await panel.getByLabel('OAuth 令牌地址',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/teloa-oauth-configuration.png'})}
  await panel.getByText('代理（可选）',{exact:true}).click();await panel.getByRole('checkbox',{name:'通过代理连接',exact:true}).check()
  await panel.getByLabel('代理地址',{exact:true}).fill('https://user:secret@proxy.example');await panel.getByRole('button',{name:'保存连接',exact:true}).click();await panel.getByRole('alert').waitFor()
  assert.equal(calls.filter(endpoint=>endpoint==='applications/connection').length,0,'代理账号不能写入连接定义')
@@ -72,7 +76,7 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  await panel.getByRole('checkbox',{name:'代理需要用户名和密码',exact:true}).check();await panel.getByLabel('代理用户名',{exact:true}).fill('browser-proxy-user')
  if(certificate)await panel.getByLabel('代理附加信任证书（PEM，可选）',{exact:true}).fill(certificate.cert)
  await panel.getByLabel('代理地址',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-application-proxy-mcp.png':'/tmp/teloa-application-proxy-http.png'})
- if(certificate){
+ if(certificate&&!mcp){
   await panel.getByText('自定义 HTTPS 信任证书（可选）',{exact:true}).click()
   await panel.getByLabel('附加信任证书（PEM）',{exact:true}).fill('-----BEGIN PRIVATE KEY-----\nYWJjZA==\n-----END PRIVATE KEY-----')
   await panel.getByRole('button',{name:'保存连接',exact:true}).click();await panel.getByRole('alert').waitFor()
@@ -91,9 +95,9 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  assert.equal(calls.filter(endpoint=>endpoint==='roles/list'||endpoint==='market-library/list').length,directoryReads,'代理密码保存和恢复仅刷新连接配置')
  proxy.requireAuthorization('Basic '+Buffer.from('browser-proxy-user:'+proxySecret).toString('base64'))
  await proxyEditor.scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-proxy-password-mcp.png':'/tmp/teloa-proxy-password-http.png'})
- if(certificate){assert.equal((await app.list(owner,{})).connections[0]!.tls?.caBundle,certificate.cert.trim());await panel.getByText('已添加 1 张信任证书，仅对此连接生效。',{exact:true}).waitFor()}
- const secret='browser-private-'+randomUUID();remote?.accounts.set(secret,{tools:[applicationMcpTool(),applicationMcpTool('read_alert')]});await panel.getByLabel('身份名称',{exact:true}).fill('团队共享身份');await panel.getByLabel('上游账号标识').fill('team-account');await panel.getByLabel('新密钥',{exact:true}).fill(secret);await panel.getByRole('checkbox',{name:/我已核对，新密钥/}).check();await panel.getByRole('button',{name:'保存调用身份',exact:true}).click()
- await panel.getByRole('button',{name:'核对原请求',exact:true}).waitFor();assert.equal(await panel.getByLabel('新密钥',{exact:true}).inputValue(),'');await panel.getByRole('button',{name:'核对原请求',exact:true}).click();await panel.getByText('密钥不回显。下方填写新密钥会替换当前材料。',{exact:true}).waitFor()
+ if(certificate&&!mcp){assert.equal((await app.list(owner,{})).connections[0]!.tls?.caBundle,certificate.cert.trim());await panel.getByText('已添加 1 张信任证书，仅对此连接生效。',{exact:true}).waitFor()}
+ const secret='browser-private-'+randomUUID();remote?.accounts.set(secret,{tools:[applicationMcpTool(),applicationMcpTool('read_alert')]});if(tokenServer){tokenServer.accounts.set('team-account',{secret,scopes:['logs.read']});tokenServer.control.onToken=(_clientId,token)=>remote!.accounts.set(token,remote!.accounts.get(secret)!)}await panel.getByLabel('身份名称',{exact:true}).fill('团队共享身份');await panel.getByLabel(oauth?'OAuth Client ID':'上游账号标识').fill('team-account');await panel.getByLabel(oauth?'客户端密钥':'新密钥',{exact:true}).fill(secret);await panel.getByRole('checkbox',{name:/我已核对，新密钥/}).check();await panel.getByRole('button',{name:'保存调用身份',exact:true}).click()
+ await panel.getByRole('button',{name:'核对原请求',exact:true}).waitFor();assert.equal(await panel.getByLabel(oauth?'客户端密钥':'新密钥',{exact:true}).inputValue(),'');await panel.getByRole('button',{name:'核对原请求',exact:true}).click();await panel.getByText('密钥不回显。下方填写新密钥会替换当前材料。',{exact:true}).waitFor()
  assert.equal((await app.list(owner,{})).credentials.length,1);assert.equal(responses.some(value=>value.includes(secret)),false)
  for(const employee of employees){await panel.getByLabel('使用主体',{exact:true}).selectOption(employee.id);await panel.getByLabel('采用账号',{exact:true}).selectOption({label:'团队共享身份 · team-account'});await panel.getByRole('button',{name:'保存身份绑定',exact:true}).click();if(mcp){await panel.getByText('尚未发现当前身份的工具目录。',{exact:true}).waitFor();await panel.getByRole('button',{name:'发现或刷新此身份的工具',exact:true}).click()}await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).waitFor()}
  if(mcp){
@@ -111,10 +115,11 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  }
  assert.equal((await app.list(owner,{})).connections[0]!.authorizationVersion,view.connections[0]!.authorizationVersion)
  if(remote)assert.deepEqual({initialize:remote.counts.initialize,list:remote.counts.list},discoveryBefore)
+ if(tokenServer){assert.ok(tokenServer.requests.length>0);assert.equal(JSON.stringify(await app.list(owner,{})).includes(secret),false);assert.equal((await app.list(owner,{})).connections[0]!.oauth?.tokenEndpoint,tokenServer.url);for(const issued of tokenServer.issued)assert.equal(responses.some(value=>value.includes(issued.token)),false)}
  const nameEditor=panel.getByRole('group',{name:'连接显示名称',exact:true})
  await nameEditor.getByLabel('显示名称',{exact:true}).fill('尚未保存的名称')
  const latest=(await app.list(owner,{})).connections[0]!
- await app.saveConnection(owner,{requestId:randomUUID(),id:latest.id,expectedVersion:latest.version,libraryEntryId:latest.libraryEntryId,name:'其他页面已改名',environment:latest.environment,baseUrl:latest.baseUrl,network:latest.network,...(latest.tls?{tls:latest.tls}:{}),...(latest.proxy?{proxy:latest.proxy}:{}),state:latest.state})
+ await app.saveConnection(owner,{requestId:randomUUID(),id:latest.id,expectedVersion:latest.version,libraryEntryId:latest.libraryEntryId,name:'其他页面已改名',environment:latest.environment,baseUrl:latest.baseUrl,network:latest.network,...(latest.tls?{tls:latest.tls}:{}),...(latest.proxy?{proxy:latest.proxy}:{}),...(latest.oauth?{oauth:latest.oauth}:{}),state:latest.state})
  await panel.getByRole('button',{name:'刷新配置',exact:true}).click();await panel.getByRole('button',{name:'刷新配置',exact:true,disabled:false}).waitFor()
  assert.equal(await nameEditor.getByLabel('显示名称',{exact:true}).inputValue(),'尚未保存的名称')
  await nameEditor.getByRole('button',{name:'保存名称',exact:true}).click();await panel.getByRole('alert').waitFor();assert.equal((await app.list(owner,{})).connections[0]!.name,'其他页面已改名')
@@ -141,7 +146,7 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
   const oldHash=allowed!.rules[0]!.allowed[0]!.toolHash;await panel.getByRole('checkbox',{name:/search_logs/}).check();await Promise.all([page.waitForResponse((response:any)=>response.url().endsWith('/rpc')&&response.request().postDataJSON()?.endpoint==='role-tools/change'),panel.getByRole('button',{name:'保存操作授权',exact:true}).click()]);assert.notEqual((await grants.get(owner,{roleId:employees[0]!.id})).grant!.rules[0]!.allowed[0]!.toolHash,oldHash)
   await panel.getByLabel('使用主体',{exact:true}).selectOption(employees[1]!.id);remote.accounts.get(secret)!.tools=[];await refresh();await panel.getByText('发现成功：该身份没有可见工具。',{exact:true}).waitFor()
   remote.accounts.get(secret)!.failList=true;await refresh();await panel.getByText('工具发现失败；旧目录暂不可调用。',{exact:true}).waitFor()
-  remote.accounts.set(secret,{tools:[applicationMcpTool()]});await refresh();await panel.getByRole('checkbox',{name:/search_logs/}).waitFor();assert.equal((await grants.get(owner,{roleId:employees[1]!.id})).grant,null)
+  remote.accounts.set(secret,{tools:[applicationMcpTool()]});for(const issued of tokenServer?.issued??[])remote.accounts.set(issued.token,remote.accounts.get(secret)!);await refresh();await panel.getByRole('checkbox',{name:/search_logs/}).waitFor();assert.equal((await grants.get(owner,{roleId:employees[1]!.id})).grant,null)
  }
  await panel.getByLabel('使用主体',{exact:true}).selectOption(employees[1]!.id);assert.equal(await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).isChecked(),false)
  await panel.getByLabel('使用主体',{exact:true}).selectOption('owner');await panel.getByText('本人普通对话使用这里绑定的账号和已选操作。',{exact:false}).waitFor()

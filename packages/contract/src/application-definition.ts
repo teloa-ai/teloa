@@ -48,7 +48,7 @@ function authentication(value:unknown):ApplicationAuthentication{
  }
  if(row.kind==='oauth2'){
   object(row,['kind','scopes']);const scopes=array(row.scopes).map(value=>text(value,200))
-  if(scopes.some(scope=>/\s/.test(scope))||new Set(scopes).size!==scopes.length)throw bad()
+  if(scopes.some(scope=>!/^[-!#$%&'()*+,./0-9:;<=>?@A-Z\[\]^_`a-z{|}~]+$/.test(scope))||new Set(scopes).size!==scopes.length)throw bad()
   return {kind:'oauth2',scopes}
  }
  if(row.kind==='adapter'){object(row,['kind','adapter']);return {kind:'adapter',adapter:reference(row.adapter)}}

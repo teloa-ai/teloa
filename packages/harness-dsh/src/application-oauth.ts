@@ -1,0 +1,65 @@
+import {createHash} from 'node:crypto'
+import {WorkError,applicationConnectionExecutionIdentity,type ApplicationConnection} from '@teloa/contract'
+import type {ApplicationHttpTransport} from './application-http.ts'
+import type {ApplicationProxyPermit} from './application-proxy.ts'
+
+export type ApplicationOAuthPermit={clientId:string;clientSecret:string;materialId:string;credentialId:string;recheck:()=>Promise<void>}
+type Token={accessToken:string;secrets:string[];expiresAt:number}
+type Entry={stop:AbortController;pending?:Promise<Token>;token?:Token;waiters:number}
+const unavailable=()=>new WorkError('teloa/dependency-unavailable','未取得可用的 OAuth 令牌，请核对客户端账号、密钥、scope 和令牌连接配置；未自动重试业务操作。',{reason:'application-oauth-unavailable'})
+const formValue=(value:string)=>new URLSearchParams({v:value}).toString().slice(2)
+export const applicationOAuthBasic=(clientId:string,secret:string)=>Buffer.from(formValue(clientId)+':'+formValue(secret)).toString('base64')
+export const applicationOAuthTokenValid=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=8192&&/^[A-Za-z0-9._~+/-]+=*$/.test(value)
+async function tokenBody(response:Response):Promise<Record<string,unknown>>{
+ if(response.status!==200||!/^application\/json(?:;|$)/i.test(response.headers.get('content-type')??'')||response.headers.get('content-encoding')&&response.headers.get('content-encoding')!=='identity'||!response.body){await response.body?.cancel();throw unavailable()}
+ const reader=response.body.getReader(),chunks:Uint8Array[]=[];let size=0
+ try{while(true){const chunk=await reader.read();if(chunk.done)break;if((size+=chunk.value.length)>65536)throw unavailable();chunks.push(chunk.value)}const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!value||typeof value!=='object'||Array.isArray(value))throw unavailable();return value}
+ finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+}
+/** 只在宿主内缓存令牌；每位等待者仍单独核验当前授权，取消不借另一位调用者继续发送业务请求。 */
+export function createApplicationOAuthRuntime(send:ApplicationHttpTransport['request']){
+ const entries=new Map<string,Entry>();let disposed=false
+ const remove=(key:string,entry:Entry)=>{if(entries.get(key)===entry)entries.delete(key);entry.stop.abort()}
+ return {
+  async resolve(c:ApplicationConnection,permit:ApplicationOAuthPermit,signal:AbortSignal,proxyPermit?:ApplicationProxyPermit):Promise<Token>{
+   if(disposed||c.definition.authentication.kind!=='oauth2'||!c.oauth||!permit.clientId||!permit.clientSecret||!permit.materialId||!permit.credentialId)throw unavailable()
+   signal.throwIfAborted();await permit.recheck();signal.throwIfAborted();if(disposed)throw unavailable()
+   const scopes=c.definition.authentication.scopes,config=c.oauth,key=createHash('sha256').update(JSON.stringify([applicationConnectionExecutionIdentity(c),permit.clientId,permit.credentialId,permit.materialId,proxyPermit?.materialId])).digest('hex')
+   let entry=entries.get(key)
+   if(entry?.token&&entry.token.expiresAt>Date.now())return entry.token
+   if(entry&&!entry.pending){remove(key,entry);entry=undefined}
+   if(!entry){
+    if(entries.size>=64){const old=[...entries].find(([,item])=>!item.pending);if(!old)throw unavailable();remove(...old)}
+    entry={stop:new AbortController(),waiters:0};entries.set(key,entry);const current=entry
+    const stop=AbortSignal.any([current.stop.signal,AbortSignal.timeout(15000)])
+    current.pending=(async()=>{
+     let guardError:unknown
+     const guard=async()=>{try{await permit.recheck()}catch(error){guardError=error;throw error}}
+     try{
+      const basic=applicationOAuthBasic(permit.clientId,permit.clientSecret),headers:Record<string,string>={accept:'application/json','accept-encoding':'identity','content-type':'application/x-www-form-urlencoded'},form=new URLSearchParams({grant_type:'client_credentials'})
+      if(scopes.length)form.set('scope',scopes.join(' '))
+      if(config.clientAuthentication==='client_secret_basic')headers.authorization='Basic '+basic
+      else{form.set('client_id',permit.clientId);form.set('client_secret',permit.clientSecret)}
+      const {tls:_tls,...base}=c,target:ApplicationConnection={...base,baseUrl:config.tokenEndpoint,network:config.network,...(config.tls?{tls:config.tls}:{})},started=Date.now()
+      const response=await send(target,{url:new URL(config.tokenEndpoint),method:'POST',headers,body:form.toString()},stop,'oauth:'+key,guard,proxyPermit),raw=await tokenBody(response)
+      if(!applicationOAuthTokenValid(raw.access_token)||typeof raw.token_type!=='string'||raw.token_type.toLowerCase()!=='bearer'||raw.expires_in!==undefined&&(!Number.isSafeInteger(raw.expires_in)||(raw.expires_in as number)<=0))throw unavailable()
+      if(raw.scope!==undefined){if(typeof raw.scope!=='string')throw unavailable();const granted=raw.scope?raw.scope.split(' '):[];if(granted.length!==scopes.length||new Set(granted).size!==granted.length||granted.some(value=>!scopes.includes(value)))throw unavailable()}
+      const ttl=raw.expires_in===undefined?0:Math.min((raw.expires_in as number)*1000,3600000),expiresAt=ttl?started+ttl-Math.min(30000,ttl/10):0
+      if(ttl&&expiresAt<=Date.now())throw unavailable()
+      await guard();stop.throwIfAborted()
+      const token={accessToken:raw.access_token,secrets:[permit.clientSecret,basic,'Basic '+basic,raw.access_token],expiresAt};current.token=token;return token
+     }catch(error){remove(key,current);if(error===guardError)throw error;throw unavailable()}
+     finally{delete current.pending}
+    })()
+   }
+   const current=entry;current.waiters++;let abort=()=>{}
+   try{
+    const token=await Promise.race([current.pending!,new Promise<never>((_,reject)=>{abort=()=>reject(signal.reason);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort()})])
+    await permit.recheck();signal.throwIfAborted();if(disposed||current.stop.signal.aborted)throw unavailable();return token
+   }finally{signal.removeEventListener('abort',abort);current.waiters--;if(!current.waiters&&(current.pending||current.token?.expiresAt===0))remove(key,current)}
+  },
+  invalidate(accessToken:string){for(const [key,entry] of entries)if(entry.token?.accessToken===accessToken)remove(key,entry)},
+  dispose(){disposed=true;for(const [key,entry] of entries)remove(key,entry)},
+ }
+}
+export type ApplicationOAuthRuntime=ReturnType<typeof createApplicationOAuthRuntime>

@@ -6,14 +6,14 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {ToolListChangedNotificationSchema,CallToolResultSchema} from '@modelcontextprotocol/sdk/types.js'
 import {AjvJsonSchemaValidator} from '@modelcontextprotocol/sdk/validation/ajv'
 import {WorkError,applicationFields,applicationId,encodedForms,redactSecrets,readApplicationSubject,readApplicationMcpToolDefinition,type ApplicationMcpCatalog,type ApplicationMcpTool,type ApplicationMcpToolDefinition} from '@teloa/contract'
-import {applicationMcpContext,applicationMcpHash,type ApplicationAccessService,type ApplicationExecutionIdentity,type ApplicationMaterial} from '@teloa/backend'
+import {applicationMcpContext,applicationMcpHash,validateApplicationMaterial,type ApplicationAccessService,type ApplicationExecutionIdentity,type ApplicationMaterial} from '@teloa/backend'
 import {applicationAuthentication,applicationHttpResponse,createApplicationHttpTransport,type ApplicationHttpTransport} from './application-http.ts'
 import type {ApplicationCaller} from './application-tool.ts'
 
 type DiscoveryCheck=NonNullable<Parameters<ApplicationAccessService['beginMcpDiscovery']>[2]>
 type Call={application:string;operation:string;parameters:Record<string,unknown>}
-type Entry={discoveryCheck?:DiscoveryCheck|undefined;identity:ApplicationExecutionIdentity;client:Client;transport:StreamableHTTPClientTransport;stop:AbortController;material:ApplicationMaterial;proxySecrets:string[];catalog?:ApplicationMcpCatalog|undefined;pending?:Promise<ApplicationMcpCatalog>|undefined;dirty:number;validated:number;broken:boolean;closed:boolean;timer?:ReturnType<typeof setTimeout>|undefined}
-type ActiveCall={entry:Entry;call:Call;signal:AbortSignal;beforeSend:()=>Promise<void>}
+type Entry={discoveryCheck?:DiscoveryCheck|undefined;identity:ApplicationExecutionIdentity;client:Client;transport:StreamableHTTPClientTransport;stop:AbortController;material:ApplicationMaterial;proxySecrets:string[];oauthSecrets:Set<string>;catalog?:ApplicationMcpCatalog|undefined;pending?:Promise<ApplicationMcpCatalog>|undefined;dirty:number;validated:number;broken:boolean;closed:boolean;timer?:ReturnType<typeof setTimeout>|undefined}
+type ActiveCall={entry:Entry;call:Call;signal:AbortSignal;beforeSend:()=>Promise<void>;recheck?:()=>Promise<void>}
 const unavailable=()=>new WorkError('teloa/dependency-unavailable','MCP 目录未就绪或连接已失效，请核对应用连接并重新发现工具。',{reason:'application-mcp-unavailable'})
 /** 按完整 Schema 有界复用，独立编译避免不同身份的同名 $id 命中旧规则。 */
 const validators=new Map<string,ReturnType<AjvJsonSchemaValidator['getValidator']>>()
@@ -60,7 +60,7 @@ export function createApplicationMcpRuntime(owner:string,service:()=>Promise<App
      }while(cursor)
     }
     // 不把上游意外回显的凭据保存成目录或模型提示。
-    const secrets=Object.entries(entry.material).filter(([key])=>key!=='username').map(([,value])=>value)
+    const secrets=[...Object.entries(entry.material).filter(([key])=>key!=='username').map(([,value])=>value),...entry.proxySecrets,...entry.oauthSecrets]
     if(entry.material.username!==undefined&&entry.material.password!==undefined)secrets.push(Buffer.from(entry.material.username+':'+entry.material.password).toString('base64'))
     const forms=secrets.flatMap(value=>[value,...encodedForms(value)])
     const exposed=(value:unknown):boolean=>typeof value==='string'?forms.some(form=>value.includes(form)):Array.isArray(value)?value.some(exposed):!!value&&typeof value==='object'&&Object.entries(value).some(([key,item])=>exposed(key)||exposed(item))
@@ -86,16 +86,26 @@ export function createApplicationMcpRuntime(owner:string,service:()=>Promise<App
     const call=active.getStore(),message=typeof init?.body==='string'?JSON.parse(init.body):undefined,invocation=message?.method==='tools/call'
     if(invocation&&(!call||call.entry!==current||message.params?.name!==call.call.operation||!isDeepStrictEqual(message.params.arguments??{},call.call.parameters)))throw unavailable()
     if(message?.method&&!['initialize','notifications/initialized','notifications/cancelled','tools/list','tools/call','ping'].includes(message.method))throw unavailable()
-    applicationAuthentication(identity.connection,material,url,headers);headers['accept-encoding']='identity'
     const requestSignal=AbortSignal.any([stop.signal,...(init?.signal?[init.signal]:[]),...(invocation&&call?[call.signal]:method==='GET'?[]:[AbortSignal.timeout(30000)])])
-    const response=await http.request(identity.connection,{url,method,headers,...(typeof init?.body==='string'?{body:init.body}:{})},requestSignal,key,async()=>{await check(current);if(!invocation)await current.discoveryCheck?.();if(invocation){if(current.dirty!==current.validated||current.pending)throw unavailable();await call!.beforeSend()}},proxyMaterial?{authorization:proxyMaterial.authorization,materialId:proxyMaterial.materialId,recheck:()=>check(current)}:undefined)
+    const recheck=async()=>{await check(current);if(!invocation)await current.discoveryCheck?.();else await call?.recheck?.()},proxyPermit=proxyMaterial?{authorization:proxyMaterial.authorization,materialId:proxyMaterial.materialId,recheck}:undefined
+    let accessToken:string|undefined
+    if(identity.connection.definition.authentication.kind==='oauth2'){
+     validateApplicationMaterial(identity.connection,material);if(!http.oauth||!identity.credential||!identity.materialId)throw unavailable()
+     const token=await http.oauth.resolve(identity.connection,{clientId:identity.credential.upstreamSubject,clientSecret:material.clientSecret!,credentialId:owner+':'+identity.credential.id,materialId:identity.materialId,recheck},requestSignal,proxyPermit)
+     for(const secret of token.secrets)current.oauthSecrets.add(secret)
+     if(current.oauthSecrets.size>128){current.broken=true;throw unavailable()}
+     accessToken=token.accessToken
+    }
+    applicationAuthentication(identity.connection,material,url,headers,accessToken);headers['accept-encoding']='identity'
+    const response=await http.request(identity.connection,{url,method,headers,...(typeof init?.body==='string'?{body:init.body}:{})},requestSignal,key,async()=>{await recheck();if(invocation){if(current.dirty!==current.validated||current.pending)throw unavailable();await call!.beforeSend()}},proxyPermit)
+    if(response.status===401&&accessToken)http.oauth?.invalidate(accessToken)
     if(response.status>=300&&response.status<400||response.headers.get('content-encoding')&&response.headers.get('content-encoding')!=='identity'){await response.body?.cancel();throw unavailable()}
     return boundedApplicationMcpResponse(response,response.ok&&(response.headers.get('content-type')??'').startsWith('text/event-stream'))
    }})
    // 材料读取后再原子替换，避免并发创建不同身份时绕过容量或留下同绑定的旧会话。
    for(const [oldKey,old] of entries)if(old.identity.binding.id===identity.binding.id){close(old);entries.delete(oldKey)}
    if(entries.size>=32){const first=entries.keys().next().value!;close(entries.get(first)!);entries.delete(first)}
-   Object.assign(current,{identity,material,proxySecrets:proxyMaterial?.secrets??[],stop,client,transport,dirty:0,validated:-1,broken:false,closed:false});entry=current;entries.set(key,entry)
+   Object.assign(current,{identity,material,proxySecrets:proxyMaterial?.secrets??[],oauthSecrets:new Set<string>(),stop,client,transport,dirty:0,validated:-1,broken:false,closed:false});entry=current;entries.set(key,entry)
    const broken=()=>{if(current.closed)return;current.broken=true;current.catalog=undefined;void service().then(async api=>{const begun=await api.beginMcpDiscovery(owner,identity);await api.finishMcpDiscovery(owner,identity,begun.version,null)}).catch(()=>{})}
    client.onerror=broken;client.onclose=broken
    client.setNotificationHandler(ToolListChangedNotificationSchema,async()=>{
@@ -114,12 +124,12 @@ export function createApplicationMcpRuntime(owner:string,service:()=>Promise<App
  return {
   async discover(input:unknown,assertCurrent:(...args:Parameters<DiscoveryCheck>)=>void|Promise<void>=()=>{},signal=AbortSignal.timeout(30000)){const row=applicationFields(input,['requestId','subject','connectionId']);applicationId(row.requestId);await assertCurrent();const identity=await(await service()).resolveIdentity(owner,readApplicationSubject(row.subject),applicationId(row.connectionId));if(identity.connection.definition.capabilities.kind!=='mcp'||identity.connection.definition.capabilities.transport!=='http')throw unavailable();const entry=await ensure(identity,signal,true,async db=>{await assertCurrent(db)});await assertCurrent();return entry.catalog!},
   async prepare(run:ApplicationCaller,call:Call,signal:AbortSignal){const identity=await(await service()).mcpIdentityForRun(owner,run,call);if(identity)await ensure(identity,signal)},
-  async call(run:ApplicationCaller,call:Call,tool:ApplicationMcpTool,signal:AbortSignal,beforeSend:()=>Promise<void>):Promise<string>{
+  async call(run:ApplicationCaller,call:Call,tool:ApplicationMcpTool,signal:AbortSignal,beforeSend:()=>Promise<void>,recheck?:()=>Promise<void>):Promise<string>{
    const identity=await(await service()).mcpIdentityForRun(owner,run,call);if(!identity)throw unavailable();const entry=await ensure(identity,signal),current=entry.catalog?.tools.find(value=>value.name===tool.name&&value.available)
    if(!current||current.hash!==tool.hash||current.revision!==tool.revision||applicationMcpHash(current)!==tool.hash)throw unavailable();validateApplicationMcpArguments(current,call.parameters)
-   const result=await active.run({entry,call,signal,beforeSend},()=>entry.client.request({method:'tools/call',params:{name:tool.name,arguments:call.parameters}},CallToolResultSchema,{signal,timeout:30000}))
+   const result=await active.run({entry,call,signal,beforeSend,...(recheck?{recheck}:{})},()=>entry.client.request({method:'tools/call',params:{name:tool.name,arguments:call.parameters}},CallToolResultSchema,{signal,timeout:30000}))
    if(current.outputSchema&&!result.isError&&(!result.structuredContent||!validator(current.outputSchema)(result.structuredContent).valid))throw unavailable()
-   const known=[...Object.values(entry.material),...entry.proxySecrets];if(entry.material.username!==undefined&&entry.material.password!==undefined)known.push(Buffer.from(entry.material.username+':'+entry.material.password).toString('base64'))
+   const known=[...Object.values(entry.material),...entry.proxySecrets,...entry.oauthSecrets];if(entry.material.username!==undefined&&entry.material.password!==undefined)known.push(Buffer.from(entry.material.username+':'+entry.material.password).toString('base64'))
    // content.text 可再包一层 JSON；先处理协议字符串，避免序列化叠加转义后遗漏已知密钥。
    const scrub=(value:unknown):unknown=>typeof value==='string'?redactSecrets(value,known):Array.isArray(value)?value.map(scrub):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,item])=>[redactSecrets(key,known),scrub(item)])):value
    return applicationHttpResponse(new Response(JSON.stringify(scrub(result)),{headers:{'content-type':'application/json'}}),entry.material)

@@ -9,11 +9,16 @@ import {applicationAddresses,applicationPinnedLookup} from './application-networ
 import {createApplicationProxyAgent,applicationTunnelContext,type ApplicationTunnelContext,type ApplicationProxyPermit} from './application-proxy.ts'
 import {readCapped,decodeBody,redactThenCut} from './skill-http-tool.ts'
 import {readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
+import {createApplicationOAuthRuntime,applicationOAuthTokenValid,type ApplicationOAuthRuntime} from './application-oauth.ts'
 
 export type ApplicationHttpRequest={url:URL;method:string;headers:Record<string,string>;body?:string}
-export type ApplicationHttpTransport={request:(connection:ApplicationConnection,request:ApplicationHttpRequest,signal:AbortSignal,identityKey:string,beforeSend?:()=>Promise<void>,proxyPermit?:ApplicationProxyPermit)=>Promise<Response>;dispose:()=>void}
+export type ApplicationHttpTransport={oauth?:ApplicationOAuthRuntime;request:(connection:ApplicationConnection,request:ApplicationHttpRequest,signal:AbortSignal,identityKey:string,beforeSend?:()=>Promise<void>,proxyPermit?:ApplicationProxyPermit)=>Promise<Response>;dispose:()=>void}
 /** 按固定命名操作或单独授权的 HTTP 范围构造请求；身份与连接均由宿主提供。 */
-export function applicationHttpRequest(c:ApplicationConnection,grant:ApplicationOperationGrant,parameters:Record<string,unknown>,material:ApplicationMaterial):ApplicationHttpRequest{
+export function applicationHttpRequest(c:ApplicationConnection,grant:ApplicationOperationGrant,parameters:Record<string,unknown>,material:ApplicationMaterial,accessToken?:string):ApplicationHttpRequest{
+ const request=applicationBusinessHttpRequest(c,grant,parameters);applicationAuthentication(c,material,request.url,request.headers,accessToken);return request
+}
+/** 先核验业务参数并登记原请求；仅确实需要发送的新请求才取得和注入令牌。 */
+export function applicationBusinessHttpRequest(c:ApplicationConnection,grant:ApplicationOperationGrant,parameters:Record<string,unknown>):ApplicationHttpRequest{
  if(c.definition.capabilities.kind!=='http')throw new WorkError('teloa/unavailable','此应用尚未接入 HTTP 执行器。')
  if(grant.httpScope!==undefined){
   const scope=readApplicationHttpScopeText(grant.httpScope),input=readApplicationHttpInput(parameters)
@@ -25,7 +30,6 @@ export function applicationHttpRequest(c:ApplicationConnection,grant:Application
   if(rule.body.kind==='json'){body=JSON.stringify(input.body);headers['content-type']='application/json'}
   else if(rule.body.kind==='form'){body=new URLSearchParams(input.body as Record<string,string>).toString();headers['content-type']='application/x-www-form-urlencoded'}
   else if(rule.body.kind==='text'){body=input.body as string;headers['content-type']=rule.body.contentType}
-  applicationAuthentication(c,material,url,headers)
   return {url,method:input.method,headers,...(body===undefined?{}:{body})}
  }
  const operation=c.definition.capabilities.operations.find(row=>row.id===grant.operation)
@@ -48,10 +52,9 @@ export function applicationHttpRequest(c:ApplicationConnection,grant:Application
  for(const [key,value] of query)url.searchParams.set(key,value)
  if(operation.parameters.some(row=>row.in==='form')){body=form.toString();headers['content-type']='application/x-www-form-urlencoded'}
  else if(operation.parameters.some(row=>row.in==='json')){body=JSON.stringify(json);headers['content-type']='application/json'}
- applicationAuthentication(c,material,url,headers)
  return {url,method:operation.method,headers,...(body===undefined?{}:{body})}
 }
-export function applicationAuthentication(c:ApplicationConnection,material:ApplicationMaterial,url:URL,headers:Record<string,string>):void{
+export function applicationAuthentication(c:ApplicationConnection,material:ApplicationMaterial,url:URL,headers:Record<string,string>,accessToken?:string):void{
  const auth=c.definition.authentication
  if(auth.kind==='none'){if(Object.keys(material).length)throw new WorkError('teloa/forbidden','无认证应用不能注入凭据。')}
  else{
@@ -59,12 +62,15 @@ export function applicationAuthentication(c:ApplicationConnection,material:Appli
   if(auth.kind==='bearer')headers.authorization='Bearer '+material.token
   else if(auth.kind==='basic')headers.authorization='Basic '+Buffer.from(material.username+':'+material.password).toString('base64')
   else if(auth.kind==='api-key'){const value=(auth.scheme?auth.scheme+' ':'')+material.key;if(auth.in==='header')headers[auth.name.toLowerCase()]=value;else url.searchParams.set(auth.name,value)}
+  else if(auth.kind==='oauth2'){if(!applicationOAuthTokenValid(accessToken))throw new WorkError('teloa/dependency-unavailable','OAuth 令牌尚未取得。');headers.authorization='Bearer '+accessToken}
  }
 }
 /** 连接、绑定和材料版本分别隔离套接字；DNS 在每次请求前核验并钉住，不重定向或重试。 */
 export function createApplicationHttpTransport():ApplicationHttpTransport{
  const agents=new Map<string,HttpAgent|HttpsAgent>()
- return {
+ const oauth=createApplicationOAuthRuntime((...args)=>transport.request(...args))
+ const transport:ApplicationHttpTransport={
+  oauth,
   request:async(c,request,signal,identityKey,beforeSend,proxyPermit)=>{
    if(!identityKey)throw new WorkError('teloa/forbidden','应用连接池缺少固定调用身份。')
    if(c.proxy?.authentication?!proxyPermit||!proxyPermit.materialId||!/^Basic [A-Za-z0-9+/]+=*$/.test(proxyPermit.authorization)||proxyPermit.authorization.length>32768:proxyPermit!==undefined)throw new WorkError('teloa/forbidden','代理认证必须来自此连接的固定调用材料。')
@@ -93,8 +99,9 @@ export function createApplicationHttpTransport():ApplicationHttpTransport{
     req.once('socket',()=>{void(async()=>{await proxyPermit?.recheck();await beforeSend?.();signal.throwIfAborted();if(request.body!==undefined)req.write(request.body);req.end()})().catch(error=>{req.destroy();reject(error)})})
    })
   },
-  dispose:()=>{for(const agent of agents.values())agent.destroy();agents.clear()},
+  dispose:()=>{oauth.dispose();for(const agent of agents.values())agent.destroy();agents.clear()},
  }
+ return transport
 }
 export async function applicationHttpResponse(response:Response,material:ApplicationMaterial,additionalSecrets:string[]=[]):Promise<string>{
  if(response.status>=300&&response.status<400){await response.body?.cancel();throw new WorkError('teloa/forbidden','应用返回重定向，已停止；请在连接配置中核对最终地址。')}

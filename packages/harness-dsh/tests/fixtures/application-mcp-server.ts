@@ -6,13 +6,14 @@ import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/st
 import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js'
 import type {ApplicationMcpToolDefinition} from '@teloa/contract'
 
-export type McpTestAccount={tools:ApplicationMcpToolDefinition[];failList?:boolean;repeatCursor?:boolean;hangCalls?:boolean;pageSize?:number;beforeList?:()=>Promise<void>;structuredContent?:Record<string,unknown>}
+export type McpTestAccount={identity?:string;tools:ApplicationMcpToolDefinition[];failList?:boolean;repeatCursor?:boolean;hangCalls?:boolean;pageSize?:number;beforeList?:()=>Promise<void>;structuredContent?:Record<string,unknown>}
 /** 使用实际 SDK 协商和 Streamable HTTP；每个账号有自己的目录及协议会话。 */
 export async function applicationMcpServer(tls?:{key:string;cert:string}){
- const accounts=new Map<string,McpTestAccount>(),sessions=new Map<string,{server:Server;transport:StreamableHTTPServerTransport;token:string}>(),all:Server[]=[],counts={initialize:0,list:0,calls:[] as {token:string;name:string;arguments:unknown}[],sse:0}
+ const accounts=new Map<string,McpTestAccount>(),sessions=new Map<string,{server:Server;transport:StreamableHTTPServerTransport;token:string}>(),all:Server[]=[],counts={authorization:[] as string[],initialize:0,list:0,calls:[] as {token:string;name:string;arguments:unknown}[],sse:0}
  const handle:RequestListener=async(req,res)=>{
   const token=(req.headers.authorization??'').replace(/^Bearer /,''),account=accounts.get(token)
   if(!account){res.writeHead(401);res.end('authentication rejected');return}
+  counts.authorization.push(token)
   let body:unknown
   if(req.method==='POST'){let text='';for await(const chunk of req)text+=chunk.toString();try{body=JSON.parse(text)}catch{res.writeHead(400);res.end();return}}
   let session=sessions.get(String(req.headers['mcp-session-id']??''))
@@ -23,7 +24,7 @@ export async function applicationMcpServer(tls?:{key:string;cert:string}){
    server.setRequestHandler(CallToolRequestSchema,async request=>{counts.calls.push({token,name:request.params.name,arguments:request.params.arguments});if(accounts.get(token)?.hangCalls)await new Promise<void>(resolve=>setTimeout(resolve,1500));return {content:[{type:'text' as const,text:JSON.stringify({ok:true,token,arguments:request.params.arguments})}],structuredContent:accounts.get(token)?.structuredContent??{ok:true}}})
    await server.connect(transport as Parameters<Server['connect']>[0]);all.push(server);session={server,transport,token}
   }
-  if(!session||session.token!==token){res.writeHead(404);res.end();return}
+  if(!session||(accounts.get(session.token)?.identity??session.token)!==(account.identity??token)){res.writeHead(404);res.end();return}
   if(req.method==='GET')counts.sse++
   try{await session.transport.handleRequest(req,res,body)}catch{if(!res.headersSent)res.writeHead(500);res.end()}
  }

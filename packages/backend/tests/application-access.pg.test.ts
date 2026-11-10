@@ -1,3 +1,5 @@
+import {applicationOAuthServer} from '../../harness-dsh/tests/fixtures/application-oauth-server.ts'
+import type {ApplicationOAuth} from '@teloa/contract'
 import {initializeProjects,ProjectService} from '../src/work/projects.ts'
 import {initializeProjectContext} from '../src/work/project-context.ts'
 import {initializeProjectRuntime,ProjectRuntimeService} from '../src/work/project-runtime.ts'
@@ -92,15 +94,15 @@ before(async()=>{
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+(server.address() as {port:number}).port
 },{timeout:180000})
 after(async()=>{transport.dispose();server?.closeAllConnections();await new Promise<void>(resolve=>server?server.close(()=>resolve()):resolve());await pool?.end();await container?.stop()})
-async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:ApplicationTls;proxy?:ApplicationProxy}={}){
- const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),materials=applicationMaterialStore(memoryCredentialPort()),app=new ApplicationAccessService(pool,market,materials,identity),pack=applicationPackage({skill:false})
+async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;oauth?:ApplicationOAuth}={}){
+ const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),materials=applicationMaterialStore(memoryCredentialPort()),app=new ApplicationAccessService(pool,market,materials,identity),pack=applicationPackage({skill:false,oauth:!!options.oauth})
  assert.equal(pack.definition.capabilities.kind,'http');if(pack.definition.capabilities.kind!=='http')throw Error()
  pack.definition.capabilities.operations.push({id:'remove',title:'删除记录',description:'删除指定记录',effect:'write',method:'DELETE',path:'/records/{record}',parameters:[{name:'record',title:'记录编号',type:'string',required:true,in:'path',target:'record'}]},{id:'uncertain',title:'模拟不确定写入',description:'返回前连接中断',effect:'write',method:'POST',path:'/drop',parameters:[]})
  pack.files.find(row=>row.path==='app.json')!.bytes=new TextEncoder().encode(JSON.stringify(pack.definition))
  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'应用验收'},manifestPath:'teloa.json',files:pack.files,references:[]})
  const entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
- const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志服务',environment:'验收',baseUrl:options.baseUrl??(options.publicHttp?'https://logs.example.com':origin),network:options.publicHttp?'public':'private',...(options.tls?{tls:options.tls}:{}),...(options.proxy?{proxy:options.proxy}:{}),state:'active'})
- const key='teloa-test-'+randomUUID(),credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'共享只读账号',upstreamSubject:'team-account',action:'replace',accountConfirmed:true,material:{token:key}})
+ const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志服务',environment:'验收',baseUrl:options.baseUrl??(options.publicHttp?'https://logs.example.com':origin),network:options.publicHttp?'public':'private',...(options.tls?{tls:options.tls}:{}),...(options.proxy?{proxy:options.proxy}:{}),...(options.oauth?{oauth:options.oauth}:{}),state:'active'})
+ const key='teloa-test-'+randomUUID(),credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'共享只读账号',upstreamSubject:'team-account',action:'replace',accountConfirmed:true,material:options.oauth?{clientSecret:key}:{token:key}})
  const roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules))
  const employee=async(name:string,scopes=['general'])=>{const created=await roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes,duty:'核对日志',dataScope:'已授权日志',executionScope:'明确操作',skills:[],knowledge:[],runtimeConfig:{agentPresetId:'security-analyst'},responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}}});return (await lifecycle.change(owner,{roleId:created.id,expectedVersion:created.version,action:'pause',reason:'配置应用身份'})).role}
  const bind=(role:DigitalRole)=>app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'})
@@ -122,6 +124,28 @@ async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:Applica
 
 function configuration(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v4');if(revision.snapshot.format!=='teloa.team-configuration/v4')throw Error('missing application configuration');return revision.snapshot.applications}
 function connectionChange(f:Awaited<ReturnType<typeof fixture>>,patch:Record<string,unknown>={}){const {definition:_,authorizationVersion:_authorizationVersion,version,...connection}=f.connection;return {requestId:randomUUID(),...connection,expectedVersion:version,...patch}}
+test('OAuth 客户端凭据贯通真实员工工作，缓存、轮换、撤销和固定账号均由平台执行',async t=>{
+ const certificate=await applicationTestCertificate(t),oauth=await applicationOAuthServer(certificate);t.after(()=>oauth.close())
+ const config:ApplicationOAuth={grant:'client_credentials',tokenEndpoint:oauth.url,network:'private',clientAuthentication:'client_secret_basic',tls:readApplicationTls({caBundle:certificate.cert})},f=await fixture({oauth:config}),worker=await f.employee('OAuth 员工'),binding=await f.bind(worker)
+ oauth.accounts.set('team-account',{secret:f.key,scopes:['logs.read']});assert.equal(oauth.requests.length,0)
+ const role=await f.enable(worker,[f.grant(),f.grant('uncertain')]),work=await f.prepare(role),out=await Promise.all([work.execute(),work.execute()]);assert.equal(oauth.requests.length,1)
+ assert.ok(out.every(value=>!value.includes(oauth.issued[0]!.token)&&!value.includes(f.key)))
+ const history=await new TeamConfigurationRevisionService(pool).current({ownerId:f.owner,scopeIds:['general']},{scope:'general'});assert.deepEqual(configuration(history!.revision!).connections[0]!.oauth,config)
+ const snapshots=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1',[f.owner])).rows;assert.ok(JSON.stringify(snapshots).includes(oauth.url));assert.equal(JSON.stringify(snapshots).includes(f.key),false)
+ const changed=await f.app.saveConnection(f.owner,connectionChange(f,{name:'OAuth 改名'}));await work.execute();assert.equal(oauth.requests.length,1)
+ await assert.rejects(f.app.saveConnection(f.owner,connectionChange(f,{expectedVersion:changed.version,oauth:{...config,tokenEndpoint:oauth.url+'/other'}})),{code:'teloa/conflict'})
+ await assert.rejects(f.app.saveCredential(f.owner,{requestId:randomUUID(),id:f.credential.id,expectedVersion:f.credential.version,connectionId:f.connection.id,name:f.credential.name,upstreamSubject:'different-client',action:'replace',accountConfirmed:true,material:{clientSecret:f.key}}),{code:'teloa/conflict'})
+ const rotate=(version:number,secret:string)=>f.app.saveCredential(f.owner,{requestId:randomUUID(),id:f.credential.id,expectedVersion:version,connectionId:f.connection.id,name:f.credential.name,upstreamSubject:'team-account',action:'replace',accountConfirmed:true,material:{clientSecret:secret}})
+ const rotatedSecret='oauth-rotated-'+randomUUID(),rotated=await rotate(f.credential.version,rotatedSecret);oauth.accounts.get('team-account')!.secret=rotatedSecret;await work.execute();assert.equal(oauth.requests.length,2)
+ const callId=randomUUID(),beforeUnknown=requests.length;await assert.rejects(work.execute('uncertain',{},callId));transport.oauth!.invalidate(oauth.issued.at(-1)!.token);const tokenRequests=oauth.requests.length;assert.equal(JSON.parse(await work.execute('uncertain',{},callId)).outcome,'unknown');assert.equal(oauth.requests.length,tokenRequests,'原调用回执不能重新交换令牌');assert.equal(requests.length,beforeUnknown+1,'未知业务结果不能因 OAuth 自动重试')
+ const revoked=await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:f.credential.id,expectedVersion:rotated.version,connectionId:f.connection.id,name:f.credential.name,upstreamSubject:'team-account',action:'revoke'});await assert.rejects(work.execute(),{code:'teloa/dependency-unavailable'})
+ const restored=await rotate(revoked.version,rotatedSecret);await assert.rejects(work.execute(),{code:'teloa/version-conflict'});const next=await f.prepare(role);await next.execute();assert.equal(oauth.requests.length,3)
+ const beforeRevoke=requests.length;await rotate(restored.version,rotatedSecret);oauth.control.beforeReply=async()=>{delete oauth.control.beforeReply;await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject:binding.subject,connectionId:f.connection.id,credentialId:f.credential.id,state:'revoked'})}
+ await assert.rejects(next.execute());assert.equal(requests.length,beforeRevoke,'令牌等待期间撤权不向业务服务发请求')
+ const audits=(await pool.query('select * from teloa_application_call_audit where owner_id=$1',[f.owner])).rows,stored=JSON.stringify({view:await f.app.list(f.owner,{}),audits,snapshots})
+ for(const secret of [f.key,rotatedSecret,...oauth.issued.map(row=>row.token)])assert.equal(stored.includes(secret),false)
+ assert.ok(oauth.requests.every(row=>row.clientId==='team-account'))
+})
 test('内网 HTTPS 证书经保存、历史和真实员工运行保留；改名不更换信任，替换须新建连接',async t=>{
  const certificate=await applicationTestCertificate(t),received:string[]=[],secure=createHttpsServer(certificate,(req,res)=>{received.push(req.headers.authorization??'');req.resume();res.setHeader('content-type','application/json');res.end(JSON.stringify({ok:true,authorization:req.headers.authorization}))})
  await new Promise<void>(resolve=>secure.listen(0,'127.0.0.1',resolve));t.after(async()=>{secure.closeAllConnections();await new Promise<void>(resolve=>secure.close(()=>resolve()))})

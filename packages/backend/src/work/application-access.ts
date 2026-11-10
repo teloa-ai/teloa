@@ -1,6 +1,6 @@
 import {storedApplicationProxyCredential,currentApplicationProxyIdentity,assertApplicationProxyCredential,validateApplicationProxyMaterial,applicationProxyCredentialFacts,type ApplicationProxyIdentity} from './application-proxy-credentials.ts'
 import {readStoredTask} from './tasks.ts'
-import {readApplicationTls,readApplicationProxy,readApplicationProxyCredential,type ApplicationProxyCredential} from '@teloa/contract'
+import {readApplicationTls,readApplicationProxy,readApplicationProxyCredential,readApplicationOAuth,type ApplicationProxyCredential} from '@teloa/contract'
 import {validateApplicationTls} from './application-tls.ts'
 import {assertTaskApplicationBasis} from './task-application-basis.ts'
 import {roleSupportsScope,type WorkTask} from '@teloa/contract'
@@ -122,7 +122,7 @@ function validateHttpGrant(c:ApplicationConnection,grant:ApplicationOperationGra
  if(grant.httpScope!==undefined){if(applicationKey(c.definition)!==grant.application||grant.operation!==applicationRestrictedHttpOperation||grant.toolHash!==undefined)throw forbidden();assertApplicationHttpScopeConnection(c,readApplicationHttpScopeText(grant.httpScope))}
  else operation(c,grant)
 }
-export function applicationExecutionSupported(c:ApplicationConnection):boolean{return (c.definition.capabilities.kind==='http'||c.definition.capabilities.transport==='http')&&['none','bearer','basic','api-key'].includes(c.definition.authentication.kind)}
+export function applicationExecutionSupported(c:ApplicationConnection):boolean{return (c.definition.capabilities.kind==='http'||c.definition.capabilities.transport==='http')&&(['none','bearer','basic','api-key'].includes(c.definition.authentication.kind)||c.definition.authentication.kind==='oauth2'&&c.oauth?.grant==='client_credentials')}
 const executionIdentity=(c:ApplicationConnection,i:{binding:ApplicationBinding;credential:StoredCredential|null;proxy?:ApplicationProxyIdentity}):ApplicationExecutionIdentity=>({connection:c,binding:i.binding,credential:i.credential?.credential??null,materialId:i.credential?.materialId??null,...(i.proxy?{proxy:i.proxy}:{})})
 async function fixedApplicationIdentity(db:Db,owner:string,subject:ApplicationSubject,fixed:ApplicationRunBinding){
  const pinned=readApplicationConnection(fixed.connection),c=await connection(db,owner,pinned.id,true)
@@ -360,11 +360,12 @@ export class ApplicationAccessService{
   })
  }
  async saveConnection(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationConnection>{
-  const row=applicationFields(input,['requestId','id','expectedVersion','libraryEntryId','name','environment','baseUrl','network','tls','proxy','state']),id=row.id===undefined?this.identity.id():applicationId(row.id),version=applicationVersion(row.expectedVersion,true),entryId=applicationId(row.libraryEntryId)
+  const row=applicationFields(input,['requestId','id','expectedVersion','libraryEntryId','name','environment','baseUrl','network','tls','proxy','oauth','state']),id=row.id===undefined?this.identity.id():applicationId(row.id),version=applicationVersion(row.expectedVersion,true),entryId=applicationId(row.libraryEntryId)
   if(row.network!=='public'&&row.network!=='private'||row.state!=='active'&&row.state!=='disabled')throw new WorkError('teloa/invalid-input','连接网络和状态不正确。')
   const name=applicationText(row.name),environment=applicationText(row.environment),baseUrl=applicationBaseUrl(row.baseUrl,row.network),network=row.network,state=row.state
   const tls=row.tls===undefined?undefined:readApplicationTls(row.tls);validateApplicationTls(tls)
   const proxy=row.proxy===undefined?undefined:readApplicationProxy(row.proxy);validateApplicationTls(proxy?.tls)
+  const oauth=row.oauth===undefined?undefined:readApplicationOAuth(row.oauth);validateApplicationTls(oauth?.tls)
   if(tls&&!baseUrl.startsWith('https:'))throw new WorkError('teloa/invalid-input','自定义信任证书只能用于 HTTPS 连接。')
   return this.change(owner,'connection',row,async db=>{
    const prior=(await db.query('select * from teloa_application_connections where owner_id=$1 and id=$2 for update',[owner,id])).rows[0]
@@ -374,9 +375,9 @@ export class ApplicationAccessService{
    const content=await this.market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:entry.source.contentId},true)
    if(content.hash!==entry.source.contentHash)throw corrupt()
    const previous=prior?json(prior,readApplicationConnection):undefined,authorizationVersion=previous?applicationConnectionAuthorizationVersion(previous)+(previous.state===state?0:1):1
-   const definition=readMarketApplicationResource(content,entry.source.resourceId),value=readApplicationConnection({id,version:version+1,authorizationVersion,libraryEntryId:entryId,name,environment,baseUrl,network,...(tls?{tls}:{}),...(proxy?{proxy}:{}),state,definition})
-   if(!applicationExecutionSupported(value))throw new WorkError('teloa/unavailable','本地 MCP、OAuth 或自定义认证执行器尚未接入，不能标记为可调用。')
-   if(previous){if(previous.libraryEntryId!==entryId||previous.baseUrl!==baseUrl||previous.environment!==environment||previous.network!==network||!isDeepStrictEqual(previous.tls,tls)||!isDeepStrictEqual(previous.proxy,proxy))throw new WorkError('teloa/conflict','更换应用版本、地址、环境、代理或信任证书请新建连接并重新绑定，避免旧任务切换目标。');if(!isDeepStrictEqual(previous.definition,definition))throw corrupt()}
+   const definition=readMarketApplicationResource(content,entry.source.resourceId),value=readApplicationConnection({id,version:version+1,authorizationVersion,libraryEntryId:entryId,name,environment,baseUrl,network,...(tls?{tls}:{}),...(proxy?{proxy}:{}),...(oauth?{oauth}:{}),state,definition})
+   if(!applicationExecutionSupported(value))throw new WorkError('teloa/unavailable','此认证或程序执行方式尚未接入；OAuth 连接须配置客户端凭据令牌端点。')
+   if(previous){if(previous.libraryEntryId!==entryId||previous.baseUrl!==baseUrl||previous.environment!==environment||previous.network!==network||!isDeepStrictEqual(previous.tls,tls)||!isDeepStrictEqual(previous.proxy,proxy)||!isDeepStrictEqual(previous.oauth,oauth))throw new WorkError('teloa/conflict','更换应用版本、地址、环境、代理、OAuth 配置或信任证书请新建连接并重新绑定，避免旧任务切换目标。');if(!isDeepStrictEqual(previous.definition,definition))throw corrupt()}
    await db.query('insert into teloa_application_connections values($1,$2,$3,$4) on conflict(owner_id,id) do update set version=excluded.version,value=excluded.value',[owner,id,value.version,JSON.stringify(value)]);return value
   },assertCurrent,undefined,undefined,{scopes:async db=>{
    // 现有连接只有名称属于可修改配置；纯启停不等待团队快照锁。应用锁后会重查，不能漏记并发改名。
@@ -620,13 +621,13 @@ export class ApplicationAccessService{
  }
 }
 export function readApplicationMaterial(value:unknown):ApplicationMaterial{
- const row=applicationFields(value,['token','username','password','key']);if(!Object.keys(row).length)throw new WorkError('teloa/invalid-input','请在专用配置页填写凭据。')
+ const row=applicationFields(value,['token','username','password','key','clientSecret']);if(!Object.keys(row).length)throw new WorkError('teloa/invalid-input','请在专用配置页填写凭据。')
  for(const value of Object.values(row))if(typeof value!=='string'||!value.length||value.length>8192||/[\x00-\x1f\x7f]/.test(value))throw new WorkError('teloa/invalid-input','凭据格式不正确。')
  return {...row} as ApplicationMaterial
 }
 export function validateApplicationMaterial(c:ApplicationConnection,material:ApplicationMaterial):void{
- const kind=c.definition.authentication.kind,keys=Object.keys(material).sort(),expected=kind==='bearer'?['token']:kind==='basic'?['password','username']:kind==='api-key'?['key']:[]
- if(!expected.length||JSON.stringify(keys)!==JSON.stringify(expected)||kind==='basic'&&material.username!.includes(':')||kind!=='basic'&&Object.values(material).some(value=>/[^\x20-\x7e]/.test(value)))throw new WorkError('teloa/invalid-input','凭据字段与应用认证方式不一致。')
+ const kind=c.definition.authentication.kind,keys=Object.keys(material).sort(),expected=kind==='bearer'?['token']:kind==='basic'?['password','username']:kind==='api-key'?['key']:kind==='oauth2'&&c.oauth?.grant==='client_credentials'?['clientSecret']:[]
+ if(!expected.length||JSON.stringify(keys)!==JSON.stringify(expected)||kind==='basic'&&material.username!.includes(':')||!['basic','oauth2'].includes(kind)&&Object.values(material).some(value=>/[^\x20-\x7e]/.test(value)))throw new WorkError('teloa/invalid-input','凭据字段与应用认证方式不一致。')
 }
 /** 与真实任务准备同一事务保存，不在第一次调用时猜账号或借用全局身份。 */
 export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId?:string;sessionId?:string},previous?:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId:string;sessionId:string},targets?:ApplicationWorkTargets):Promise<void>{
