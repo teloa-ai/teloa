@@ -1,3 +1,5 @@
+import {createApplicationAccessHandler} from '../src/application-access.ts'
+import {sourceInstruction} from '../src/conversation-work-instruction.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -10,7 +12,7 @@ import {AgentRegistry} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
 import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
 import type {ApplicationAccessService,ApplicationCaller} from '@teloa/backend'
-import {applicationCallToolName,readApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
+import {applicationCallToolName,readApplicationConnection,encodeApplicationTargetReference,type ApplicationOperationGrant} from '@teloa/contract'
 import {registerApplicationTool} from '../src/application-tool.ts'
 import type {TaskToolPolicy} from '../src/task-tool-guard.ts'
 import {createOwnerApplicationCaller,registerApplicationConversationTools,applicationDescribeToolName,type OwnerApplicationPorts} from '../src/application-conversation.ts'
@@ -18,7 +20,7 @@ import {createOwnerApplicationCaller,registerApplicationConversationTools,applic
 async function setup(){
  const ctx=new Context();await ctx.plugin(LlmRuntime);await ctx.plugin(SystemPrompt);await ctx.plugin(ToolRuntime);await ctx.plugin(SessionStore);await ctx.plugin(SessionProjectionRegistry);await ctx.plugin(AgentRegistry);await ctx.plugin(AgentLoop,{agents:[]})
  const {agent}=await ctx.agents.create({sessionId:SessionId('owner-application-'+randomUUID()),agentOptions:{provider:'test',model:'test'}})
- const instruction=()=>{agent.session.append('turn/start',{turn:1});agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId:randomUUID()},content:[{type:'text',text:'用已配置的应用查询数据'}]}),{surfaceOp:'append'})};instruction()
+ const instruction=(text='用已配置的应用查询数据')=>{agent.session.append('turn/start',{turn:1});agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId:randomUUID()},content:[{type:'text',text}]}),{surfaceOp:'append'})};instruction()
  const prepared:ApplicationCaller[]=[],described:unknown[]=[],state:{eligible:boolean;role:boolean;task:boolean;mention:unknown;policy:TaskToolPolicy|null;project:{projectId:string|null;version:number}|null}={eligible:true,role:false,task:false,mention:null,policy:null,project:null}
  let duringPrepare=()=>{},duringRead=()=>{}
  const service={prepareConversation:async(_owner:string,input:Parameters<ApplicationAccessService['prepareConversation']>[1])=>{const caller={id:randomUUID(),roleId:null,sessionId:input.sessionId,conversation:input.conversation};const existing=prepared.find(row=>JSON.stringify(row.conversation)===JSON.stringify(caller.conversation));if(existing)return existing;prepared.push(caller);duringPrepare();return caller},describeConversation:async(_owner:string,caller:ApplicationCaller,input:unknown)=>{described.push({caller,input});duringRead();return {applications:[{application:'example.apps/logs',state:'ready'}]}}} as unknown as ApplicationAccessService
@@ -73,4 +75,25 @@ test('准备及目录读取期间切换真实指令、项目或业务上下文�
  const business=await setup();t.after(()=>business.ctx.fiber.dispose());let version=1
  business.ports.authorization.context=async sessionId=>({sessionId,scopeId:'general',roleId:null,version,locked:false})
  business.onPrepare(()=>{version++});await assert.rejects(business.caller(business.exec()),{code:'teloa/version-conflict'})
+})
+
+
+test('单次应用目标只读取本轮真实本人消息，运行上下文和下一轮不继承选择',async t=>{
+ const e=await setup();t.after(()=>e.ctx.fiber.dispose());const selected=randomUUID(),injected=randomUUID()
+ e.instruction('查询生产 '+encodeApplicationTargetReference(selected))
+ e.agent.session.append('user/message',createUserMessage({source:{kind:'runtime-context',form:'snapshot',sections:[]},content:[{type:'text',text:encodeApplicationTargetReference(injected)}]}),{surfaceOp:'append'})
+ const caller=await e.caller(e.exec());assert.deepEqual(caller.conversation?.targetReferences,[selected]);assert.throws(()=>sourceInstruction('owner',e.exec()),{code:'teloa/forbidden'})
+ e.instruction();assert.equal((await e.caller(e.exec())).conversation?.targetReferences,undefined)
+ e.instruction('[[teloa-application-target:invalid]]');const before=e.prepared.length;await assert.rejects(e.caller(e.exec()),{code:'teloa/invalid-input'});assert.equal(e.prepared.length,before)
+})
+
+
+test('输入目标接口须有本人会话边界，读取期间业务变化不把旧候选交回新会话',async t=>{
+ const e=await setup();t.after(()=>e.ctx.fiber.dispose());let reads=0,version='original'
+ Object.assign(e.service,{conversationTargetCandidates:async(_owner:string,input:{sessionId:string})=>{reads++;version='changed';return {sessionId:input.sessionId,candidates:[]}}})
+ const endpoint='applications/conversation-targets/list',input={sessionId:e.agent.session.id}
+ await assert.rejects(createApplicationAccessHandler('owner',async()=>e.service)(endpoint,input,()=>{}),{code:'teloa/forbidden'});assert.equal(reads,0)
+ const handler=createApplicationAccessHandler('owner',async()=>e.service,undefined,async sessionId=>{assert.equal(sessionId,input.sessionId);return version})
+ await assert.rejects(handler(endpoint,input,()=>{}),{code:'teloa/version-conflict'});assert.equal(reads,1)
+ await assert.rejects(handler(endpoint,{...input,subject:'employee'},()=>{}),{code:'teloa/invalid-input'});assert.equal(reads,1)
 })

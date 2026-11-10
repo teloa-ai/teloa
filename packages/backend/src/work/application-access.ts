@@ -22,6 +22,7 @@ import {applicationConnectionAuthorizationVersion,applicationConnectionExecution
 import {readProjectApplicationTargetChange,readTaskApplicationTargetChange,type TaskApplicationTargets,type TaskApplicationTargetView,type ApplicationTarget,type ProjectApplicationTargets,type ProjectApplicationTargetView} from '@teloa/contract'
 import {applicationTargetsForWork,readProjectTargets,readTaskTargets} from './application-targets.ts'
 import {BusinessScopeService} from './business-scopes.ts'
+import {readApplicationTargetReferenceRequest,readApplicationTargetReferenceIds,type ApplicationTargetReferenceRequest,type ApplicationTargetCandidates} from '@teloa/contract'
 
 type Db=Pick<PoolClient,'query'>
 type ApplicationConfigurationChange={scopes:(db:PoolClient)=>Promise<string[]>;outer?:TeamConfigurationChangeSet}
@@ -30,7 +31,7 @@ export type ApplicationMaterial=Record<string,string>
 export type ApplicationMaterialStore={put:(owner:string,id:string,value:ApplicationMaterial)=>Promise<void>;read:(owner:string,id:string)=>Promise<ApplicationMaterial>}
 type StoredCredential={credential:ApplicationCredential;materialId:string}
 export type ApplicationRunBinding={connection:ApplicationConnection;bindingId:string;bindingVersion:number;credentialId:string|null;credentialAuthorizationVersion:number|null;upstreamSubject:string|null;ownerPermissionVersion:number|null;grants:ApplicationOperationGrant[];mcpTools?:ApplicationMcpTool[];skillHttpMappings?:ApplicationSkillHttpMapping[]}
-export type ApplicationConversationIdentity={messageId:string;seq:number;contextFingerprint:string}
+export type ApplicationConversationIdentity={messageId:string;seq:number;contextFingerprint:string;targetReferences?:string[]}
 /** conversation 只由真实本人会话宿主构造，不能由工具参数或浏览器请求提供。 */
 export type ApplicationCaller={id:string;roleId:string|null;sessionId:string;conversation?:ApplicationConversationIdentity}
 const unavailable=()=>new WorkError('teloa/dependency-unavailable','应用连接、身份或操作许可尚未配置完成。',{reason:'application-access-unconfigured'})
@@ -40,6 +41,9 @@ const hash=(value:unknown)=>createHash('sha256').update(industryUpdateCanonical(
 const actor=(owner:string)=>{if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw forbidden()}
 function conversationCaller(owner:string,sessionId:string,conversation:ApplicationConversationIdentity):ApplicationCaller{
  actor(owner);applicationText(sessionId,512);applicationText(conversation.messageId,512)
+ applicationFields(conversation,['messageId','seq','contextFingerprint','targetReferences'])
+ const references=readApplicationTargetReferenceIds(conversation.targetReferences??[])
+ conversation={messageId:conversation.messageId,seq:conversation.seq,contextFingerprint:conversation.contextFingerprint,...(references.length?{targetReferences:references}:{})}
  if(!Number.isSafeInteger(conversation.seq)||conversation.seq<0||!/^[a-f0-9]{64}$/.test(conversation.contextFingerprint))throw forbidden()
  const h=hash(['application-conversation/v1',owner,sessionId,conversation.messageId,conversation.seq])
  return {id:h.slice(0,8)+'-'+h.slice(8,12)+'-5'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32),roleId:null,sessionId,conversation:{...conversation}}
@@ -82,6 +86,7 @@ export async function initializeApplicationAccess(pool:Pool):Promise<void>{await
  create table if not exists teloa_application_management_changes(owner_id text not null,request_id uuid not null,scope text not null,role_id uuid not null,connection_id uuid not null,operation text not null,spec_hash text not null,source jsonb not null,result jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
  create table if not exists teloa_application_run_bindings(owner_id text not null,run_id uuid not null,subject_key text not null,value jsonb not null,created_at timestamptz not null,primary key(owner_id,run_id));
  create table if not exists teloa_application_conversation_contexts(owner_id text not null,id uuid not null,session_id text not null,conversation jsonb not null,permission_version integer not null,permissions jsonb not null,issues jsonb not null,created_at timestamptz not null,primary key(owner_id,id));
+ create table if not exists teloa_application_conversation_target_references(owner_id text not null,id uuid not null,session_id text not null,value jsonb not null,conversation_id uuid,created_at timestamptz not null,primary key(owner_id,id));
  create table if not exists teloa_application_mcp_catalogs(owner_id text not null,binding_id uuid not null,value jsonb not null,primary key(owner_id,binding_id));
  create table if not exists teloa_application_call_audit(owner_id text not null,id uuid not null,run_id uuid not null,connection_id uuid not null,credential_id uuid,material_revision integer,operation text not null,outcome text not null,created_at timestamptz not null,request_hash text not null,result text,primary key(owner_id,id));
  alter table teloa_application_call_audit add column if not exists request_metadata jsonb;
@@ -199,6 +204,43 @@ export class ApplicationAccessService{
    for(const grant of grants)try{assertApplicationGrantFacts(c,b.subject,b,credential,[grant],catalog);candidates.set(c.id,c);break}catch(error){if(!(error instanceof WorkError)||!['teloa/forbidden','teloa/dependency-unavailable'].includes(error.code))throw error}
   }
   return [...candidates.values()]
+ }
+ /** 普通本人指令的候选复用当前许可检查，不发现 MCP 目录或读取密钥。 */
+ async conversationTargetCandidates(owner:string,input:unknown):Promise<ApplicationTargetCandidates>{
+  const row=applicationFields(input,['sessionId']),sessionId=applicationText(row.sessionId,512)
+  return this.tx(owner,async db=>({sessionId,candidates:await this.targetCandidates(db,owner,[],true)}))
+ }
+ async selectConversationTarget(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationTargetReferenceRequest>{
+  const request=readApplicationTargetReferenceRequest(input)
+  return this.change(owner,'conversation-target',request,async db=>{
+   const candidates=await this.targetCandidates(db,owner,[],true)
+   if(!candidates.some(c=>c.id===request.target.connectionId&&applicationKey(c.definition)===request.target.application))throw unavailable()
+   await db.query('insert into teloa_application_conversation_target_references values($1,$2,$3,$4,null,$5)',[owner,request.requestId,request.sessionId,JSON.stringify(request),this.identity.now()])
+   return request
+  },assertCurrent)
+ }
+ async validateConversationTargetInput(owner:string,sessionId:string,references:string[]):Promise<void>{
+  applicationText(sessionId,512);const ids=readApplicationTargetReferenceIds(references)
+  await this.tx(owner,async db=>{
+   const targets=await this.conversationTargets(db,owner,sessionId,ids),candidates=await this.targetCandidates(db,owner,[],true)
+   if(targets.some(target=>!candidates.some(c=>c.id===target.connectionId&&applicationKey(c.definition)===target.application)))throw unavailable()
+  })
+ }
+ private async conversationTargets(db:Db,owner:string,sessionId:string,ids:string[],conversationId?:string):Promise<ApplicationTarget[]>{
+  if(!ids.length)return []
+  const rows=(await db.query('select * from teloa_application_conversation_target_references where owner_id=$1 and id=any($2::uuid[])',[owner,ids])).rows
+  if(rows.length!==ids.length)throw new WorkError('teloa/forbidden','应用目标引用不可用，请在当前消息中重新选择连接。')
+  const targets=new Map<string,ApplicationTarget>()
+  for(const row of rows){
+   const request=json(row,readApplicationTargetReferenceRequest)
+   if(request.requestId!==row.id||request.sessionId!==row.session_id)throw corrupt()
+   if(row.session_id!==sessionId)throw new WorkError('teloa/forbidden','应用目标属于其他会话，请重新选择连接。')
+   if(row.conversation_id!==null&&row.conversation_id!==conversationId)throw new WorkError('teloa/conflict','应用目标已用于另一条指令，请为本条消息重新选择连接。')
+   const previous=targets.get(request.target.application)
+   if(previous&&previous.connectionId!==request.target.connectionId)throw new WorkError('teloa/conflict','同一应用选择了不同连接，请明确本条消息的目标。')
+   targets.set(request.target.application,request.target)
+  }
+  return [...targets.values()]
  }
  async projectTargets(owner:string,input:unknown):Promise<ProjectApplicationTargetView>{
   const row=applicationFields(input,['projectId']),projectId=applicationId(row.projectId)
@@ -448,14 +490,18 @@ export class ApplicationAccessService{
    const permission=(await db.query('select version,value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0],version=applicationVersion(permission?.version??0,true)
    if(permission&&(!Array.isArray(permission.value)||permission.value.length>128))throw corrupt()
    const grants:ApplicationOperationGrant[]=permission?.value?.length?applicationOperationGrants([applicationGrantRule(permission.value.map(readApplicationOperationGrant))]):[]
+   const targets=await this.conversationTargets(db,owner,caller.sessionId,caller.conversation?.targetReferences??[],caller.id)
+   if(targets.some(target=>!grants.some(grant=>grant.application===target.application)))throw forbidden()
    const snapshots:ApplicationRunBinding[]=[],issues:{application:string;reason:string}[]=[]
    const projectTargets=grants.length?await applicationTargetsForWork(db,owner,{sessionId:caller.sessionId}):[]
+   const effectiveTargets=[...targets,...projectTargets.filter(target=>!targets.some(explicit=>explicit.application===target.application))]
    for(const key of new Set(grants.map(row=>row.application))){
-    try{snapshots.push(await prepareApplicationBinding(db,owner,{kind:'owner'},key,grants,version,projectTargets))}
-    catch(error){if(!(error instanceof WorkError)||!['teloa/forbidden','teloa/dependency-unavailable','teloa/conflict','teloa/version-conflict'].includes(error.code))throw error;issues.push({application:key,reason:error.code==='teloa/conflict'?'请选择默认连接后重新发起工作。':'连接、账号或操作许可待配置，请配置后重新发起工作。'})}
+    try{snapshots.push(await prepareApplicationBinding(db,owner,{kind:'owner'},key,grants,version,effectiveTargets))}
+    catch(error){if(!(error instanceof WorkError)||!['teloa/forbidden','teloa/dependency-unavailable','teloa/conflict','teloa/version-conflict'].includes(error.code))throw error;issues.push({application:key,reason:error.code==='teloa/conflict'?'请在新消息中选择应用目标，或设置默认连接后重新发起工作。':'连接、账号或操作许可待配置，请配置后重新发起工作。'})}
    }
    await db.query('insert into teloa_application_conversation_contexts values($1,$2,$3,$4,$5,$6,$7,$8)',[owner,caller.id,caller.sessionId,JSON.stringify(caller.conversation),version,JSON.stringify(grants),JSON.stringify(issues),this.identity.now()])
    if(snapshots.length)await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,$5)',[owner,caller.id,'owner',JSON.stringify(snapshots),this.identity.now()])
+   if(caller.conversation?.targetReferences?.length)await db.query('update teloa_application_conversation_target_references set conversation_id=$3 where owner_id=$1 and id=any($2::uuid[])',[owner,caller.conversation.targetReferences,caller.id])
    return caller
   })
  }

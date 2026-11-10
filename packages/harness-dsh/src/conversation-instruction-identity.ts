@@ -13,3 +13,10 @@ export function readConversationInstructionIdentity(agent:{session:Session}):Con
  if(event.type!=='user/message'||event.seq<session.inheritedEventCount||![...session.surface.nodes].includes(event.seq))throw new WorkError('teloa/forbidden','原本人指令已被替换或继承，请重新发起修改。')
  return {sessionId:session.id,messageId:event.data.id,seq:event.seq}
 }
+
+/** 只读取本轮真实用户消息的文字；运行上下文、历史消息和附件正文均不参与控制选择。 */
+export function readConversationInstructionText(agent:{session:Session}):string{
+ const identity=readConversationInstructionIdentity(agent),event=readSessionEvents(agent.session).find(event=>event.seq===identity.seq)
+ if(event?.type!=='user/message')throw new WorkError('teloa/forbidden','原本人指令不可读取。')
+ return event.data.content.filter(part=>part.type==='text').map(part=>part.text).join('\n')
+}

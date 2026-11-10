@@ -3,8 +3,8 @@ import {isDeepStrictEqual} from 'node:util'
 import type {Context} from '@deepseek-ai/cordis'
 import {defineTool,type ToolExecution} from '@deepseek-ai/dsh-tools'
 import type {ApplicationAccessService,ApplicationCaller} from '@teloa/backend'
-import {WorkError,applicationFields,applicationText} from '@teloa/contract'
-import {readConversationInstructionIdentity} from './conversation-instruction-identity.ts'
+import {WorkError,applicationFields,applicationText,parseApplicationTargetReferences} from '@teloa/contract'
+import {readConversationInstructionIdentity,readConversationInstructionText} from './conversation-instruction-identity.ts'
 import {authorizeConversationBusinessScope} from './business-scope-context.ts'
 import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
 
@@ -16,20 +16,23 @@ export type OwnerApplicationPorts={
  employeeMention:(sessionId:string)=>Promise<unknown>
  project:(sessionId:string)=>Promise<{projectId:string|null;version:number}|null>
 }
+/** 输入选择和工具执行共用普通本人会话边界；这里不要求已存在本轮消息。 */
+export async function ownerApplicationBoundary(ports:OwnerApplicationPorts,exec:Execution):Promise<string>{
+ const sessionId=exec.agent?.session.id
+ if(!sessionId||!await ports.eligible(exec)||await ports.authorization.isRoleConversation(sessionId)||await ports.authorization.isTaskConversation(sessionId)||await ports.employeeMention(sessionId))throw new WorkError('teloa/forbidden','此会话不能使用本人应用身份；员工执行请通过独立工作。')
+ const scope=await authorizeConversationBusinessScope(ports.authorization,exec),project=await ports.project(sessionId)
+ exec.signal.throwIfAborted()
+ return createHash('sha256').update(JSON.stringify([scope.fingerprint,project])).digest('hex')
+}
 /** 普通对话执行始终使用本人绑定；员工父会话、任务、子代理和搭建会话不能进入此路径。 */
 export function createOwnerApplicationCaller(ports:OwnerApplicationPorts){
  return async(exec:Execution):Promise<ApplicationCaller>=>{
   if(!exec.agent)throw new WorkError('teloa/forbidden','应用调用需要真实本人会话。')
-  const instruction=readConversationInstructionIdentity(exec.agent),sessionId=instruction.sessionId
-  const boundary=async()=>{
-   if(!await ports.eligible(exec)||await ports.authorization.isRoleConversation(sessionId)||await ports.authorization.isTaskConversation(sessionId)||await ports.employeeMention(sessionId))throw new WorkError('teloa/forbidden','此会话不能使用本人应用身份；员工执行请通过独立工作。')
-   const scope=await authorizeConversationBusinessScope(ports.authorization,exec),project=await ports.project(sessionId)
-   exec.signal.throwIfAborted()
-   return createHash('sha256').update(JSON.stringify([scope.fingerprint,project])).digest('hex')
-  }
+  const instruction=readConversationInstructionIdentity(exec.agent),sessionId=instruction.sessionId,targetReferences=parseApplicationTargetReferences(readConversationInstructionText(exec.agent))
+  const boundary=()=>ownerApplicationBoundary(ports,exec)
   const contextFingerprint=await boundary()
   if(!isDeepStrictEqual(instruction,readConversationInstructionIdentity(exec.agent)))throw new WorkError('teloa/version-conflict','准备期间本人指令已变化，请重新发起工作。')
-  const caller=await(await ports.service()).prepareConversation(ports.authorization.owner,{sessionId,conversation:{messageId:instruction.messageId,seq:instruction.seq,contextFingerprint}})
+  const caller=await(await ports.service()).prepareConversation(ports.authorization.owner,{sessionId,conversation:{messageId:instruction.messageId,seq:instruction.seq,contextFingerprint,...(targetReferences.length?{targetReferences}:{})}})
   if(await boundary()!==contextFingerprint||!isDeepStrictEqual(instruction,readConversationInstructionIdentity(exec.agent)))throw new WorkError('teloa/version-conflict','准备期间本人指令、业务或项目已变化，请重新发起工作。')
   return caller
  }

@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {RemoteError,remoteErrorOf} from '@deepseek-ai/dsh-typert-protocol'
 import {createUserMessage} from '@deepseek-ai/dsh-llm'
-import {WorkError} from '@teloa/contract'
+import {WorkError,encodeApplicationTargetReference,encodeEmployeeMention} from '@teloa/contract'
+import {randomUUID} from 'node:crypto'
 import {WorkAccess,type WorkAccessRequest} from '../../backend/src/work/work-access.ts'
 import {createNativeWorkInput} from '../src/native-work-input.ts'
 import {createNativeProducerAdmissions} from '../src/native-producer-admission.ts'
@@ -116,4 +117,24 @@ test('统一 Schedule policy 在初始due扫描前装配；真实发生项批次
  const request=seen[0]!;assert.equal(request.kind,'native-input');if(request.kind==='native-input'){assert.equal(request.producer,'schedule');assert.match(request.contextSha256,/^[a-f0-9]{64}$/)}
  for(const row of await f.catalog())assert.equal(row.lastDelivery.messageId,f.inbox()[0]!.id)
  assert.ok(!JSON.stringify(seen).includes('正式计划输入'))
+})
+
+
+test('真实 Controller 在接收和编辑队列前检查单次应用目标，拒绝时保留原消息及队列',async t=>{
+ const f=await controllerAdmissionFixture(t),access=new WorkAccess(),work=createNativeWorkInput(f.ctx,access),policies=createNativeProducerAdmissions(work);t.after(()=>work.close())
+ let allowed=true;access.requirePolicy();access.installPolicy(async()=>({assertCurrent(){if(!allowed)throw Error('工作准入已撤销')}}))
+ f.controller.requireInputAdmission();f.controller.installInputAdmission(policies.controller)
+ const reference=encodeApplicationTargetReference(randomUUID()),seen:string[][]=[];let deny=false
+ await assert.rejects(f.controller.prompt(promptRequest(f.agent,'application-unready',reference),signal),{code:'teloa/unavailable'})
+ f.ctx.provide('teloaApplicationTargetInput',{prepare:async(agent,ids)=>{assert.equal(agent,f.agent);seen.push(ids);if(deny)throw new WorkError('teloa/dependency-unavailable','连接已停用')}})
+ await f.controller.prompt(promptRequest(f.agent,'application-ready',reference),signal);assert.equal(seen.length,1)
+ const original=f.agent.inbox.nextTurn[0]!,before=f.agent.session.snapshotEvents();deny=true
+ for(const invoke of [()=>f.controller.prompt(promptRequest(f.agent,'application-invalid',reference),signal),()=>f.controller.updateQueue(queueRequest(f.agent,original.id,reference))]){
+  await assert.rejects(invoke(),error=>{const remote=remoteErrorOf(error);assert.equal(remote?.code,'teloa/forbidden');assert.match(remote!.message,/原文已保留/);return true})
+  assert.deepEqual(f.agent.session.snapshotEvents(),before);assert.equal(f.agent.inbox.nextTurn[0],original)
+ }
+ await assert.rejects(f.controller.prompt(promptRequest(f.agent,'application-malformed','[[teloa-application-target:invalid]]'),signal),{code:'teloa/forbidden'})
+ await assert.rejects(f.controller.prompt(promptRequest(f.agent,'application-employee',reference+' '+encodeEmployeeMention({roleId:randomUUID(),roleVersion:1})),signal),{code:'teloa/forbidden'})
+ assert.equal(seen.length,3,'格式损坏的引用不能进入宿主准备口')
+ deny=false;allowed=false;await assert.rejects(f.controller.prompt(promptRequest(f.agent,'application-work-revoked',reference),signal),{code:'teloa/forbidden'});assert.equal(f.agent.inbox.nextTurn[0],original,'有效目标仍须经过原生工作准入')
 })

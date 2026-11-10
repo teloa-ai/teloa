@@ -1,3 +1,4 @@
+import {parseApplicationTargetReferences} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import type {ToolExecution} from '@deepseek-ai/dsh-tools'
 import {WorkError,parseResourceReferences,parseBusinessRecordReferences} from '@teloa/contract'
@@ -38,6 +39,7 @@ export function sourceInstruction(owner:string,exec:Pick<ToolExecution,'agent'>)
  if(!event||event.type!=='user/message')throw new WorkError('teloa/forbidden','交办来源不是本人消息。')
  if(event.data.content.some(block=>block.type!=='text'))throw new WorkError('teloa/invalid-input','本次输入含尚未接入员工交办的附件或结构化内容，请先把所需内容保存为已授权资料再交办；原会话内容仍保留。')
  const sourceText=event.data.content.map(block=>block.type==='text'?block.text:'').join('\n')
+ if(parseApplicationTargetReferences(sourceText).length)throw new WorkError('teloa/forbidden','本条消息的本人应用目标尚不能转为独立任务；请在任务详情选择执行人的应用目标，不能忽略原选择继续交办。')
  try{parseResourceReferences(sourceText);parseBusinessRecordReferences(sourceText)}catch{throw new WorkError('teloa/invalid-reference','原指令中的资料或记录引用损坏，请重新选择；未创建任务。')}
  return {...identity,sourceText}
 }

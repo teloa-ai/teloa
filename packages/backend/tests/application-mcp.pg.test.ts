@@ -184,3 +184,24 @@ test('本人普通会话 MCP 按本人绑定发现和执行，目录按操作读
  await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:1,grants:[]})
  await assert.rejects(executeApplicationCall(ports,{...exec,callId:randomUUID() as ToolExecution['callId']},http),{code:'teloa/version-conflict'});assert.equal(remote.counts.calls.length,before+1)
 })
+
+
+test('单次本人 MCP 指令明确选择连接，不重复发现目录且撤权不回退默认账号',async t=>{
+ const f=await fixture(t),second=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:f.connection.libraryEntryId,name:'本人生产 MCP',environment:'生产',baseUrl:f.connection.baseUrl,network:f.connection.network,state:'active'}),accounts=[],grants:ApplicationOperationGrant[]=[]
+ for(const connection of [f.connection,second]){
+  const token='explicit-mcp-'+randomUUID();remote.accounts.set(token,{tools:[applicationMcpTool()]})
+  const credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:connection.name,upstreamSubject:connection.id,action:'replace',accountConfirmed:true,material:{token}}),binding=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:connection.id,credentialId:credential.id,state:'active'})
+  const catalog=await f.runtime.discover({requestId:randomUUID(),subject:{kind:'owner'},connectionId:connection.id}),tool=catalog.tools.find(row=>row.name==='search_logs')!
+  grants.push({application:'example.apps/remote',connectionId:connection.id,operation:tool.name,parameterLimits:'{"tenant":["security"]}',confirmation:'never',toolHash:tool.hash,toolRevision:tool.revision});accounts.push({connection,credential,binding,token})
+ }
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:0,grants});await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:f.connection.id})
+ const sessionId=randomUUID(),beforeDiscovery=remote.counts.list,candidates=await f.app.conversationTargetCandidates(f.owner,{sessionId});assert.equal(candidates.candidates.length,2)
+ const selection=await f.app.selectConversationTarget(f.owner,{requestId:randomUUID(),sessionId,target:{application:'example.apps/remote',connectionId:second.id}})
+ await f.app.validateConversationTargetInput(f.owner,sessionId,[selection.requestId])
+ const caller=await f.app.prepareConversation(f.owner,{sessionId,conversation:{messageId:randomUUID(),seq:1,contextFingerprint:'a'.repeat(64),targetReferences:[selection.requestId]}})
+ assert.equal(remote.counts.list,beforeDiscovery,'选择和准备复用当前身份的已发现目录')
+ const http=createApplicationHttpTransport();t.after(()=>http.dispose());const exec=()=>({name:applicationCallToolName,callId:randomUUID(),signal:AbortSignal.timeout(5000),arguments:{application:'example.apps/remote',operation:'search_logs',parameters:JSON.stringify(parameters)}} as ToolExecution),ports={owner:f.owner,service:async()=>f.app,caller:async()=>caller,mcp:f.runtime}
+ await executeApplicationCall(ports,exec(),http);assert.equal(remote.counts.calls.at(-1)!.token,accounts[1]!.token)
+ const binding=accounts[1]!.binding;await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject:binding.subject,connectionId:binding.connectionId,credentialId:binding.credentialId,state:'revoked'})
+ const before=remote.counts.calls.length;await assert.rejects(executeApplicationCall(ports,exec(),http),{code:'teloa/forbidden'});assert.equal(remote.counts.calls.length,before)
+})

@@ -1,3 +1,4 @@
+import {applicationTargetSource} from './application-target-source.js'
 import {createApplicationAdoptionApi} from './application-adoption-api.js'
 import {createKnowledgeAdoptionApi} from './knowledge-adoption-api.js'
 import {createTeamConfigurationRestoreApi} from './team-configuration-restore-api.js'
@@ -1248,6 +1249,7 @@ export async function apply(ctx: Context): Promise<void> {
       },
     })),'teloa: 原生员工引用来源')
     child.effect(()=>triggers.registerSource(resourceSource(resourceApi)),'teloa: 原生知识库引用来源')
+    child.effect(()=>triggers.registerSource(applicationTargetSource({call,currentSession:()=>mainSession.getSnapshot(),generation:()=>String(connection.generation.getSnapshot())+':'+connection.state.getSnapshot()})),'teloa: 本条消息的应用目标')
     child.effect(()=>triggers.registerSource(businessRecordReferenceSource()),'teloa: 原生业务记录引用来源')
   })
 }
