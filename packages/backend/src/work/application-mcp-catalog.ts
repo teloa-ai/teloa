@@ -1,14 +1,15 @@
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import {applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '@teloa/contract'
+import type {ApplicationProxyIdentity} from './application-proxy-credentials.ts'
 import type {PoolClient} from 'pg'
 import {WorkError,industryUpdateCanonical,readApplicationMcpCatalog,readApplicationMcpToolDefinition,readApplicationParameterLimits,type ApplicationBinding,type ApplicationConnection,type ApplicationCredential,type ApplicationMcpCatalog,type ApplicationMcpTool,type ApplicationMcpToolDefinition,type ApplicationOperationGrant} from '@teloa/contract'
 
-export type ApplicationExecutionIdentity={connection:ApplicationConnection;binding:ApplicationBinding;credential:ApplicationCredential|null;materialId:string|null}
+export type ApplicationExecutionIdentity={connection:ApplicationConnection;binding:ApplicationBinding;credential:ApplicationCredential|null;materialId:string|null;proxy?:ApplicationProxyIdentity}
 type Db=Pick<PoolClient,'query'>
 export const applicationMcpHash=(definition:ApplicationMcpToolDefinition)=>createHash('sha256').update(industryUpdateCanonical(readApplicationMcpToolDefinition(definition))).digest('hex')
 /** 目录沿用 connectionVersion 字段承载连接授权代次；普通改名不触发重新发现。 */
-export function applicationMcpContext(identity:ApplicationExecutionIdentity){return {connectionId:identity.connection.id,connectionVersion:applicationConnectionAuthorizationVersion(identity.connection),bindingId:identity.binding.id,bindingVersion:identity.binding.version,credentialId:identity.credential?.id??null,materialRevision:identity.credential?.materialRevision??null,authorizationVersion:identity.credential?.authorizationVersion??null}}
+export function applicationMcpContext(identity:ApplicationExecutionIdentity){return {connectionId:identity.connection.id,connectionVersion:applicationConnectionAuthorizationVersion(identity.connection),bindingId:identity.binding.id,bindingVersion:identity.binding.version,credentialId:identity.credential?.id??null,materialRevision:identity.credential?.materialRevision??null,authorizationVersion:identity.credential?.authorizationVersion??null,...(identity.proxy?{proxyMaterialRevision:identity.proxy.credential.materialRevision}:{})}}
 export function sameApplicationExecutionIdentity(left:ApplicationExecutionIdentity,right:ApplicationExecutionIdentity):boolean{
  const fixed=(identity:ApplicationExecutionIdentity)=>({...identity,connection:applicationConnectionExecutionIdentity(identity.connection)})
  return isDeepStrictEqual(fixed(left),fixed(right))

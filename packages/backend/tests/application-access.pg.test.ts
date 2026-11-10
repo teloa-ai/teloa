@@ -159,6 +159,38 @@ test('代理随连接保存到团队历史与运行快照；真实员工经 HTTP
  assert.deepEqual((await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,work.run.id])).rows[0].value,pinned)
  await f.app.saveConnection(f.owner,connectionChange(f,{expectedVersion:changed.version,state:'disabled'}));await assert.rejects(work.execute(),{code:'teloa/version-conflict'});assert.equal(received.length,2)
 })
+test('代理密码独立保存、确认和同账号轮换；撤销后旧运行不能复活，代理身份不混入业务认证',async t=>{
+ let echo='proxy-password-one'
+ const proxy=await applicationProxyServer(),received:{auth:string;proxy:unknown}[]=[],server=createServer((req,res)=>{received.push({auth:req.headers.authorization??'',proxy:req.headers['proxy-authorization']});req.resume();res.setHeader('content-type','application/json');res.end(JSON.stringify({auth:req.headers.authorization,echo}))})
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(async()=>{await proxy.close();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))});proxy.targets.set('proxy-only.invalid:8089',{host:'127.0.0.1',port:(server.address() as {port:number}).port})
+ const f=await fixture({baseUrl:'http://proxy-only.invalid:8089',proxy:{url:proxy.url,network:'private',authentication:{kind:'basic',username:'proxy-user'}}}),worker=await f.employee('代理认证员工')
+ await f.bind(worker)
+ await assert.rejects(f.enable(worker,[f.grant()]),{code:'teloa/dependency-unavailable'})
+ const save=(expectedVersion:number,password:string,accountConfirmed=true)=>({requestId:randomUUID(),connectionId:f.connection.id,expectedVersion,action:'replace',accountConfirmed,material:{username:'proxy-user',password}})
+ const first=save(0,'proxy-password-one',false);let currentChecks=0
+ await assert.rejects(f.app.saveProxyCredential(f.owner,first,()=>{if(++currentChecks===2)throw Error('验收：提交前页面已失效')}),{code:'teloa/storage-unavailable'})
+ assert.equal((await f.app.list(f.owner,{})).proxyCredentials,undefined,'材料写入后事务失败不留下已配置状态')
+ const pending=await f.app.saveProxyCredential(f.owner,first)
+ assert.equal(pending.state,'pending');assert.deepEqual(await f.app.saveProxyCredential(f.owner,first),pending)
+ await assert.rejects(f.app.saveProxyCredential(f.owner,{...first,material:{username:'proxy-user',password:'different'}}),{code:'teloa/conflict'})
+ await assert.rejects(f.enable(worker,[f.grant()]),{code:'teloa/dependency-unavailable'})
+ const confirmed=await f.app.saveProxyCredential(f.owner,{requestId:randomUUID(),connectionId:f.connection.id,expectedVersion:pending.version,action:'confirm'})
+ const basic=(password:string)=>'Basic '+Buffer.from('proxy-user:'+password).toString('base64');proxy.requireAuthorization(basic(first.material.password))
+ const role=await f.enable(worker,[f.grant()]),work=await f.prepare(role),out=await work.execute()
+ assert.equal(out.includes(first.material.password),false);assert.equal(proxy.requests[0]!.headers['proxy-authorization'],basic(first.material.password));assert.equal(proxy.requests[0]!.headers.authorization,undefined)
+ const next=await f.app.saveProxyCredential(f.owner,save(confirmed.version,'proxy-password-two'));proxy.requireAuthorization(basic('proxy-password-two'));echo='proxy-password-two';await work.execute()
+ assert.equal(proxy.requests.length,2);assert.equal(proxy.requests[1]!.headers['proxy-authorization'],basic('proxy-password-two'))
+ const view=await f.app.list(f.owner,{});assert.equal(view.connections[0]!.authorizationVersion,f.connection.authorizationVersion);assert.equal(view.credentials[0]!.materialRevision,1)
+ const snapshots=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,work.run.id])).rows[0].value
+ const stored=(await pool.query('select value from teloa_application_proxy_credentials where owner_id=$1',[f.owner])).rows,changes=(await pool.query('select * from teloa_application_changes where owner_id=$1',[f.owner])).rows,audit=(await pool.query('select * from teloa_application_call_audit where owner_id=$1 order by created_at',[f.owner])).rows
+ assert.deepEqual(audit.map(row=>row.proxy_material_revision),[1,2])
+ for(const data of [view,snapshots,stored,changes,audit])for(const secret of ['proxy-password-one','proxy-password-two',basic('proxy-password-one')])assert.equal(JSON.stringify(data).includes(secret),false)
+ const revoked=await f.app.saveProxyCredential(f.owner,{requestId:randomUUID(),connectionId:f.connection.id,expectedVersion:next.version,action:'revoke'})
+ await assert.rejects(work.execute(),{code:'teloa/version-conflict'});await f.app.saveProxyCredential(f.owner,save(revoked.version,'proxy-password-three'));proxy.requireAuthorization(basic('proxy-password-three'));echo='proxy-password-three'
+ await assert.rejects(work.execute(),{code:'teloa/version-conflict'});await(await f.prepare(role)).execute();assert.equal(proxy.requests.at(-1)!.headers['proxy-authorization'],basic('proxy-password-three'))
+ await assert.rejects(f.app.saveProxyCredential(f.owner,{...save(revoked.version+1,'bad'),material:{username:'different-user',password:'bad'}}),{code:'teloa/invalid-input'})
+ assert.equal(received.length,3);assert.ok(received.every(row=>row.auth==='Bearer '+f.key&&row.proxy===undefined))
+})
 test('旧连接版本作为授权起点：改名保留固定 HTTP 身份，启停断点不能被改名回放复活',async()=>{
  const f=await fixture()
  await pool.query("update teloa_application_connections set version=5,value=(value-'authorizationVersion')||'{\"version\":5}'::jsonb where owner_id=$1 and id=$2",[f.owner,f.connection.id])

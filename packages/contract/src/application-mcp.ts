@@ -3,7 +3,7 @@ import {WorkError} from './work-error.ts'
 
 export type ApplicationMcpToolDefinition={name:string;title?:string;description?:string;inputSchema:Record<string,unknown>;outputSchema?:Record<string,unknown>;annotations?:Record<string,unknown>;execution?:Record<string,unknown>}
 export type ApplicationMcpTool=ApplicationMcpToolDefinition&{hash:string;revision:number;available:boolean}
-export type ApplicationMcpCatalog={connectionId:string;connectionVersion:number;bindingId:string;bindingVersion:number;credentialId:string|null;materialRevision:number|null;authorizationVersion:number|null;version:number;state:'ready'|'refreshing'|'error';protocolVersion:string|null;checkedAt:string;tools:ApplicationMcpTool[]}
+export type ApplicationMcpCatalog={proxyMaterialRevision?:number;connectionId:string;connectionVersion:number;bindingId:string;bindingVersion:number;credentialId:string|null;materialRevision:number|null;authorizationVersion:number|null;version:number;state:'ready'|'refreshing'|'error';protocolVersion:string|null;checkedAt:string;tools:ApplicationMcpTool[]}
 const bad=()=>new WorkError('teloa/invalid-input','MCP 工具目录或参数格式不正确。')
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
 const positive=(value:unknown):value is number=>Number.isSafeInteger(value)&&(value as number)>0
@@ -27,7 +27,8 @@ export function readApplicationMcpTool(value:unknown):ApplicationMcpTool{
  return {...readApplicationMcpToolDefinition(value),hash:value.hash,revision:value.revision,available:value.available}
 }
 export function readApplicationMcpCatalog(value:unknown):ApplicationMcpCatalog{
- if(!isRecord(value)||Object.keys(value).some(key=>!['connectionId','connectionVersion','bindingId','bindingVersion','credentialId','materialRevision','authorizationVersion','version','state','protocolVersion','checkedAt','tools'].includes(key)))throw bad()
+ if(!isRecord(value)||Object.keys(value).some(key=>!['connectionId','connectionVersion','bindingId','bindingVersion','credentialId','materialRevision','authorizationVersion','version','state','protocolVersion','checkedAt','tools','proxyMaterialRevision'].includes(key)))throw bad()
+ if(value.proxyMaterialRevision!==undefined&&!positive(value.proxyMaterialRevision))throw bad()
  if(!uuid(value.connectionId)||!uuid(value.bindingId)||!positive(value.connectionVersion)||!positive(value.bindingVersion)||!positive(value.version)||!['ready','refreshing','error'].includes(String(value.state))||value.protocolVersion!==null&&(typeof value.protocolVersion!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value.protocolVersion))||typeof value.checkedAt!=='string'||!Number.isFinite(Date.parse(value.checkedAt))||!Array.isArray(value.tools)||value.tools.length>512)throw bad()
  if(value.credentialId===null?value.materialRevision!==null||value.authorizationVersion!==null:!uuid(value.credentialId)||!positive(value.materialRevision)||!positive(value.authorizationVersion))throw bad()
  const tools=value.tools.map(readApplicationMcpTool);if(new Set(tools.map(tool=>tool.name)).size!==tools.length)throw bad()

@@ -289,3 +289,5 @@ export {BusinessSkillEditService,type BusinessSkillEditSnapshot,type SkillMarkdo
 
 export {ApplicationManagementService,type ApplicationManagement} from './work/application-management.ts'
 export {ManagedMcpUsageService} from './work/managed-mcp-usage.ts'
+
+export * from './work/application-proxy-credentials.ts'

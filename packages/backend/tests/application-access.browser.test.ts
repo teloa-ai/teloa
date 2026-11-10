@@ -49,7 +49,7 @@ for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 浏览器配置共享身
 const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint,payload})})).json();if(!result.ok)throw Object.assign(Error(result.message),{code:result.code,rejected:true});return result.value};let saved=null;const grantApi=createRoleToolGrantApi(call,{read:()=>saved,write:value=>{saved=value},clear:()=>{saved=null}});const api=createApplicationAccessApi(call,createRoleApi(call),grantApi,()=>crypto.randomUUID(),{owner:'browser-owner',journal:{read:()=>localStorage.getItem('application-selection'),write:v=>localStorage.setItem('application-selection',v),clear:()=>localStorage.removeItem('application-selection')}});const snapshot={locale:'zh-CN',dshLocale:'zh',revision:1},runtime={t:(key,params)=>translateMessage('zh-CN',key,params),subscribe:()=>()=>{},getSnapshot:()=>snapshot};createRoot(document.getElementById('root')).render(<I18nProvider runtime={runtime}><ApplicationAccessProvider api={api}><ApplicationAccessPanel definition={${JSON.stringify(pack.definition)}}/></ApplicationAccessProvider></I18nProvider>);`)
  const built=await build({configFile:false,root,logLevel:'silent',define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:join(temp,'fixture.tsx'),name:'ApplicationAccessFixture',formats:['iife']}}}),chunks=(Array.isArray(built)?built:[built]).flatMap(bundle=>'output'in bundle?bundle.output:[]),script=chunks.flatMap(file=>file.type==='chunk'?[file.code]:[]).join('\n'),styles=chunks.flatMap(file=>file.type==='asset'&&file.fileName.endsWith('.css')?[file.source]:[]).join('\n')
  const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close());const page=await browser.newPage({viewport:{width:390,height:1000}});page.setDefaultTimeout(10000)
- const errors:string[]=[],calls:string[]=[],responses:string[]=[];let dropCredential=true,dropPermissions=true,dropSelection=true
+ const errors:string[]=[],calls:string[]=[],responses:string[]=[];let dropCredential=true,dropProxyCredential=true,dropPermissions=true,dropSelection=true
  page.on('pageerror',(error:Error)=>errors.push(error.message))
  page.on('console',(message:{type:()=>string;text:()=>string})=>{if(message.type()==='error'&&message.text().includes('same key'))errors.push(message.text())})
  await page.route('**/*',async(route:any)=>{const url=new URL(route.request().url());if(url.pathname==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><style>:root{font-size:20px}body{margin:12px;background:#222;color:#ddd;font-family:system-ui}'+styles+'</style><div id="root"></div><script src="/fixture.js"></script>'});if(url.pathname==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:script});if(url.pathname!=='/rpc')return route.abort()
@@ -57,6 +57,7 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
   try{const value=endpoint.startsWith('applications/skill-http/')?await legacyHandler(endpoint,payload,()=>{}):endpoint.startsWith('applications/')?await handler(endpoint,payload,()=>{}):endpoint==='market-library/list'?await library.list(owner,payload):endpoint==='roles/list'?await roles.list(owner,{}):endpoint==='role-tools/get'?await grants.get(owner,payload):endpoint==='role-tools/change'?await grants.change(owner,payload):assert.fail(endpoint)
    if(endpoint==='applications/selections'&&dropSelection){dropSelection=false;return route.abort('failed')}
    if(endpoint==='applications/credential'&&dropCredential){dropCredential=false;return route.abort('failed')}
+   if(endpoint==='applications/proxy-credential'&&dropProxyCredential){dropProxyCredential=false;return route.abort('failed')}
    if(endpoint==='role-tools/change'&&dropPermissions){dropPermissions=false;return route.abort('failed')}
    if(endpoint==='applications/skill-http/import-key'&&dropLegacyImport){dropLegacyImport=false;return route.abort('failed')}
    responses.push(JSON.stringify(value));return route.fulfill({json:{ok:true,value}})
@@ -68,6 +69,7 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  await panel.getByLabel('代理地址',{exact:true}).fill('https://user:secret@proxy.example');await panel.getByRole('button',{name:'保存连接',exact:true}).click();await panel.getByRole('alert').waitFor()
  assert.equal(calls.filter(endpoint=>endpoint==='applications/connection').length,0,'代理账号不能写入连接定义')
  await panel.getByLabel('代理地址',{exact:true}).fill(proxy.url)
+ await panel.getByRole('checkbox',{name:'代理需要用户名和密码',exact:true}).check();await panel.getByLabel('代理用户名',{exact:true}).fill('browser-proxy-user')
  if(certificate)await panel.getByLabel('代理附加信任证书（PEM，可选）',{exact:true}).fill(certificate.cert)
  await panel.getByLabel('代理地址',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-application-proxy-mcp.png':'/tmp/teloa-application-proxy-http.png'})
  if(certificate){
@@ -79,12 +81,27 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
   await page.screenshot({path:'/tmp/teloa-application-certificate-form.png'})
  }
  await panel.getByRole('button',{name:'保存连接',exact:true}).click();await panel.getByRole('group',{name:'账号与密钥'}).waitFor()
- assert.deepEqual((await app.list(owner,{})).connections[0]!.proxy,{url:proxy.url,network:'private',...(certificate?{tls:{caBundle:certificate.cert.trim()}}:{})});await panel.getByText('指定代理：'+proxy.url,{exact:!certificate}).waitFor()
+ assert.deepEqual((await app.list(owner,{})).connections[0]!.proxy,{url:proxy.url,network:'private',authentication:{kind:'basic',username:'browser-proxy-user'},...(certificate?{tls:{caBundle:certificate.cert.trim()}}:{})});await panel.getByText('指定代理：'+proxy.url,{exact:!certificate}).waitFor()
+ let proxySecret='browser-proxy-secret-'+randomUUID();const firstProxySecret=proxySecret,proxyEditor=panel.getByRole('group',{name:'代理账号与密码',exact:true}),directoryReads=calls.filter(endpoint=>endpoint==='roles/list'||endpoint==='market-library/list').length
+ await proxyEditor.getByLabel('代理新密码',{exact:true}).fill(proxySecret);await proxyEditor.getByRole('checkbox',{name:'我已核对这是上述代理账号的密码',exact:true}).check();await proxyEditor.getByRole('button',{name:'保存代理密码',exact:true}).click()
+ await panel.getByRole('button',{name:'核对原请求',exact:true}).waitFor();assert.equal(await proxyEditor.getByLabel('代理新密码',{exact:true}).inputValue(),'');await panel.getByRole('button',{name:'核对原请求',exact:true}).click();await proxyEditor.getByText('固定账号：browser-proxy-user · 已配置',{exact:true}).waitFor()
+ assert.equal((await app.list(owner,{})).proxyCredentials?.[0]?.version,1);assert.ok(!responses.some(value=>value.includes(proxySecret)))
+ proxySecret='browser-proxy-rotated-'+randomUUID();await proxyEditor.getByLabel('代理新密码',{exact:true}).fill(proxySecret);await proxyEditor.getByRole('checkbox',{name:'我已核对这是上述代理账号的密码',exact:true}).check();await proxyEditor.getByRole('button',{name:'放弃代理密码编辑',exact:true}).waitFor()
+ await proxyEditor.getByRole('button',{name:'保存代理密码',exact:true}).click();await proxyEditor.getByRole('button',{name:'放弃代理密码编辑',exact:true}).waitFor({state:'detached'});assert.equal((await app.list(owner,{})).proxyCredentials?.[0]?.version,2)
+ assert.equal(calls.filter(endpoint=>endpoint==='roles/list'||endpoint==='market-library/list').length,directoryReads,'代理密码保存和恢复仅刷新连接配置')
+ proxy.requireAuthorization('Basic '+Buffer.from('browser-proxy-user:'+proxySecret).toString('base64'))
+ await proxyEditor.scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-proxy-password-mcp.png':'/tmp/teloa-proxy-password-http.png'})
  if(certificate){assert.equal((await app.list(owner,{})).connections[0]!.tls?.caBundle,certificate.cert.trim());await panel.getByText('已添加 1 张信任证书，仅对此连接生效。',{exact:true}).waitFor()}
- const secret='browser-private-'+randomUUID();remote?.accounts.set(secret,{tools:[applicationMcpTool(),applicationMcpTool('read_alert')]});await panel.getByLabel('身份名称',{exact:true}).fill('团队共享身份');await panel.getByLabel('上游账号标识').fill('team-account');await panel.getByLabel('新密钥',{exact:true}).fill(secret);await panel.getByRole('checkbox',{name:/我已核对/}).check();await panel.getByRole('button',{name:'保存调用身份',exact:true}).click()
+ const secret='browser-private-'+randomUUID();remote?.accounts.set(secret,{tools:[applicationMcpTool(),applicationMcpTool('read_alert')]});await panel.getByLabel('身份名称',{exact:true}).fill('团队共享身份');await panel.getByLabel('上游账号标识').fill('team-account');await panel.getByLabel('新密钥',{exact:true}).fill(secret);await panel.getByRole('checkbox',{name:/我已核对，新密钥/}).check();await panel.getByRole('button',{name:'保存调用身份',exact:true}).click()
  await panel.getByRole('button',{name:'核对原请求',exact:true}).waitFor();assert.equal(await panel.getByLabel('新密钥',{exact:true}).inputValue(),'');await panel.getByRole('button',{name:'核对原请求',exact:true}).click();await panel.getByText('密钥不回显。下方填写新密钥会替换当前材料。',{exact:true}).waitFor()
  assert.equal((await app.list(owner,{})).credentials.length,1);assert.equal(responses.some(value=>value.includes(secret)),false)
  for(const employee of employees){await panel.getByLabel('使用主体',{exact:true}).selectOption(employee.id);await panel.getByLabel('采用账号',{exact:true}).selectOption({label:'团队共享身份 · team-account'});await panel.getByRole('button',{name:'保存身份绑定',exact:true}).click();if(mcp){await panel.getByText('尚未发现当前身份的工具目录。',{exact:true}).waitFor();await panel.getByRole('button',{name:'发现或刷新此身份的工具',exact:true}).click()}await panel.getByRole('checkbox',{name:mcp?/search_logs/:/读取（作者标注）/}).waitFor()}
+ if(mcp){
+  await proxyEditor.getByLabel('代理新密码',{exact:true}).fill(proxySecret);await proxyEditor.getByRole('checkbox',{name:'我已核对这是上述代理账号的密码',exact:true}).check();await proxyEditor.getByRole('button',{name:'放弃代理密码编辑',exact:true}).waitFor()
+  await proxyEditor.getByRole('button',{name:'保存代理密码',exact:true}).click();await proxyEditor.getByRole('button',{name:'放弃代理密码编辑',exact:true}).waitFor({state:'detached'});await panel.getByText('尚未发现当前身份的工具目录。',{exact:true}).waitFor()
+  for(const employee of employees){await panel.getByLabel('使用主体',{exact:true}).selectOption(employee.id);await panel.getByRole('button',{name:'发现或刷新此身份的工具',exact:true}).click();await panel.getByRole('checkbox',{name:/search_logs/}).waitFor()}
+  assert.equal((await app.list(owner,{})).proxyCredentials?.[0]?.materialRevision,3)
+ }
  const view=await app.list(owner,{});assert.equal(view.bindings.length,2);assert.equal(new Set(view.bindings.map(row=>row.credentialId)).size,1)
  const discoveryBefore=remote?{initialize:remote.counts.initialize,list:remote.counts.list}:undefined
  for(const name of ['生产日志（更名）','生产日志']){
@@ -173,7 +190,8 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  await panel.getByRole('button',{name:'重新启用连接',exact:true}).click();await panel.getByRole('button',{name:'停用连接（后续调用立即停止）',exact:true}).waitFor();assert.equal((await app.list(owner,{})).connections[0]!.authorizationVersion,beforeDisable.authorizationVersion!+2)
  assert.ok(!await page.evaluate((secret:string)=>JSON.stringify(localStorage).includes(secret)||JSON.stringify(sessionStorage).includes(secret)||document.body.innerText.includes(secret),secret));assert.deepEqual(errors,[])
  assert.equal((await app.list(owner,{})).connections.find(row=>row.id===view.connections[0]!.id)!.proxy!.url,proxy.url)
- if(remote){assert.ok(proxy.requests.length>0);assert.ok(proxy.requests.every(row=>!row.headers.authorization&&!row.headers['proxy-authorization']))}
+ if(remote){assert.ok(proxy.requests.length>0);assert.ok(proxy.requests.every(row=>!row.headers.authorization&&row.headers['proxy-authorization']==='Basic '+Buffer.from('browser-proxy-user:'+proxySecret).toString('base64')))}
+ for(const value of [firstProxySecret,proxySecret])assert.ok(!await page.evaluate((secret:string)=>JSON.stringify(localStorage).includes(secret)||JSON.stringify(sessionStorage).includes(secret)||document.body.innerText.includes(secret),value))
  await page.setViewportSize({width:390,height:1000});await panel.getByRole('group',{name:mcp?'身份绑定与操作授权':'旧技能 HTTP 迁移',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:mcp?'/tmp/teloa-skill-http-mcp-regression.png':'/tmp/teloa-skill-http-migration-acceptance.png'})
  if(!mcp){
   legacyAvailable=false;const migration=panel.getByRole('group',{name:'旧技能 HTTP 迁移',exact:true});await migration.getByRole('button',{name:'读取旧技能声明与关联',exact:true}).click();await migration.getByRole('button',{name:'撤销此旧技能关联',exact:true}).waitFor();await migration.getByRole('button',{name:'撤销此旧技能关联',exact:true}).click();await migration.getByText('旧技能关联已撤销，后续调用停止。',{exact:true}).waitFor()

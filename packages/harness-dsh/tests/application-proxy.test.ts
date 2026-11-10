@@ -84,3 +84,23 @@ test('公网目标通过代理连接固定 IP，TLS 主机名仍按原目标验�
  assert.equal(await(await transport.request(c,{url:new URL(c.baseUrl),method:'GET',headers:{}},AbortSignal.timeout(5000),'employee-a')).text(),'ok')
  assert.equal(proxy.requests[0]!.authority,'8.8.8.8:443')
 })
+
+test('代理认证在 CONNECT 前和业务发送前复核；不把密码带给源站或无认证连接',async t=>{
+ const proxy=await applicationProxyServer(),transport=createApplicationHttpTransport();let received=0
+ const server=httpServer((req,res)=>{received++;assert.equal(req.headers['proxy-authorization'],undefined);res.end('ok')})
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));proxy.targets.set('proxy-only.invalid:8089',{host:'127.0.0.1',port:(server.address() as {port:number}).port})
+ t.after(async()=>{transport.dispose();await proxy.close();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))})
+ const c=connection('http://proxy-only.invalid:8089',{url:proxy.url,network:'private',authentication:{kind:'basic',username:'proxy-user'}}),authorization='Basic '+Buffer.from('proxy-user:proxy-secret').toString('base64'),request={url:new URL(c.baseUrl),method:'GET',headers:{authorization:'Bearer business-secret'}},signal=AbortSignal.timeout(5000)
+ proxy.requireAuthorization(authorization)
+ await assert.rejects(transport.request(c,request,signal,'employee-a'),{code:'teloa/forbidden'})
+ await assert.rejects(transport.request(c,request,signal,'employee-a',undefined,{authorization,materialId:'proxy-material-1',recheck:async()=>{throw new WorkError('teloa/forbidden','代理已撤销')}}),{code:'teloa/forbidden'});assert.equal(proxy.requests.length,0)
+ const cancel=new AbortController();let started!:()=>void;const checking=new Promise<void>(resolve=>{started=resolve})
+ const pending=transport.request(c,request,cancel.signal,'cancelled-guard',undefined,{authorization,materialId:'proxy-material-1',recheck:async()=>{started();await new Promise(()=>{})}});void pending.catch(()=>{})
+ await checking;cancel.abort();await assert.rejects(pending);assert.equal(proxy.requests.length,0,'复核等待中取消不发送代理密码')
+ let checks=0
+ await assert.rejects(transport.request(c,request,signal,'employee-b',undefined,{authorization,materialId:'proxy-material-1',recheck:async()=>{if(++checks===2)throw new WorkError('teloa/forbidden','握手后撤销')}}),{code:'teloa/forbidden'})
+ assert.equal(checks,2);assert.equal(proxy.requests.length,1);assert.equal(received,0)
+ const result=await transport.request(c,request,signal,'employee-c',undefined,{authorization,materialId:'proxy-material-1',recheck:async()=>{}});assert.equal(await result.text(),'ok');assert.equal(received,1)
+ const {authentication:_,...withoutAuthentication}=c.proxy!
+ await assert.rejects(transport.request({...c,id:randomUUID(),proxy:withoutAuthentication},request,signal,'employee-a',undefined,{authorization,materialId:'proxy-material-1',recheck:async()=>{}}),{code:'teloa/forbidden'})
+})

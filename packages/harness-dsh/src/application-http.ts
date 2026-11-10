@@ -1,16 +1,17 @@
 import {Agent as HttpsAgent,request as httpsRequest} from 'node:https'
 import {Agent as HttpAgent,request as httpRequest} from 'node:http'
 import {Readable} from 'node:stream'
+import {createHash} from 'node:crypto'
 import {getCACertificates} from 'node:tls'
 import {WorkError,assertApplicationParameters,readApplicationParameterLimits,type ApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
 import {validateApplicationMaterial,validateApplicationTls,type ApplicationMaterial} from '@teloa/backend'
 import {applicationAddresses,applicationPinnedLookup} from './application-network.ts'
-import {createApplicationProxyAgent,applicationTunnelContext,type ApplicationTunnelContext} from './application-proxy.ts'
+import {createApplicationProxyAgent,applicationTunnelContext,type ApplicationTunnelContext,type ApplicationProxyPermit} from './application-proxy.ts'
 import {readCapped,decodeBody,redactThenCut} from './skill-http-tool.ts'
 import {readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
 
 export type ApplicationHttpRequest={url:URL;method:string;headers:Record<string,string>;body?:string}
-export type ApplicationHttpTransport={request:(connection:ApplicationConnection,request:ApplicationHttpRequest,signal:AbortSignal,identityKey:string,beforeSend?:()=>Promise<void>)=>Promise<Response>;dispose:()=>void}
+export type ApplicationHttpTransport={request:(connection:ApplicationConnection,request:ApplicationHttpRequest,signal:AbortSignal,identityKey:string,beforeSend?:()=>Promise<void>,proxyPermit?:ApplicationProxyPermit)=>Promise<Response>;dispose:()=>void}
 /** 按固定命名操作或单独授权的 HTTP 范围构造请求；身份与连接均由宿主提供。 */
 export function applicationHttpRequest(c:ApplicationConnection,grant:ApplicationOperationGrant,parameters:Record<string,unknown>,material:ApplicationMaterial):ApplicationHttpRequest{
  if(c.definition.capabilities.kind!=='http')throw new WorkError('teloa/unavailable','此应用尚未接入 HTTP 执行器。')
@@ -64,14 +65,15 @@ export function applicationAuthentication(c:ApplicationConnection,material:Appli
 export function createApplicationHttpTransport():ApplicationHttpTransport{
  const agents=new Map<string,HttpAgent|HttpsAgent>()
  return {
-  request:async(c,request,signal,identityKey,beforeSend)=>{
+  request:async(c,request,signal,identityKey,beforeSend,proxyPermit)=>{
    if(!identityKey)throw new WorkError('teloa/forbidden','应用连接池缺少固定调用身份。')
+   if(c.proxy?.authentication?!proxyPermit||!proxyPermit.materialId||!/^Basic [A-Za-z0-9+/]+=*$/.test(proxyPermit.authorization)||proxyPermit.authorization.length>32768:proxyPermit!==undefined)throw new WorkError('teloa/forbidden','代理认证必须来自此连接的固定调用材料。')
    signal.throwIfAborted();if(request.url.origin!==new URL(c.baseUrl).origin)throw new WorkError('teloa/forbidden','应用请求不能扩大固定连接目标。');const host=request.url.hostname.replace(/^\[|\]$/g,'')
    if(c.tls&&request.url.protocol!=='https:')throw new WorkError('teloa/invalid-input','自定义信任证书只能用于 HTTPS 连接。')
    // 私网目标可由显式配置的代理解析；公网仍在本地核验并向代理传递固定 IP。
    const addresses=c.proxy&&c.network==='private'?undefined:await applicationAddresses(host,c.network,signal)
-   const tunnel:ApplicationTunnelContext|undefined=c.proxy?{signal,proxyAddresses:await applicationAddresses(new URL(c.proxy.url).hostname.replace(/^\[|\]$/g,''),c.proxy.network,signal),targetHost:addresses?.[0]?.address??host}:undefined
-   const secure=request.url.protocol==='https:',key=c.id+':'+c.version+':'+identityKey;let agent=agents.get(key)
+   const tunnel:ApplicationTunnelContext|undefined=c.proxy?{signal,proxyAddresses:await applicationAddresses(new URL(c.proxy.url).hostname.replace(/^\[|\]$/g,''),c.proxy.network,signal),targetHost:addresses?.[0]?.address??host,...(proxyPermit?{permit:proxyPermit}:{})}:undefined
+   const secure=request.url.protocol==='https:',key=c.id+':'+c.version+':'+identityKey+(proxyPermit?':'+createHash('sha256').update(proxyPermit.materialId+'\0'+proxyPermit.authorization).digest('hex'):'');let agent=agents.get(key)
    if(!agent){
     validateApplicationTls(c.tls)
     if(agents.size>=64){const first=agents.keys().next().value!;agents.get(first)!.destroy();agents.delete(first)}
@@ -88,17 +90,17 @@ export function createApplicationHttpTransport():ApplicationHttpTransport{
      resolve(new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>,{status,headers}))
     });req.on('error',reject)
     // 等待连接池排队后再核验。请求头和正文在此之前都不交给套接字。
-    req.once('socket',()=>{void(async()=>{await beforeSend?.();signal.throwIfAborted();if(request.body!==undefined)req.write(request.body);req.end()})().catch(error=>{req.destroy();reject(error)})})
+    req.once('socket',()=>{void(async()=>{await proxyPermit?.recheck();await beforeSend?.();signal.throwIfAborted();if(request.body!==undefined)req.write(request.body);req.end()})().catch(error=>{req.destroy();reject(error)})})
    })
   },
   dispose:()=>{for(const agent of agents.values())agent.destroy();agents.clear()},
  }
 }
-export async function applicationHttpResponse(response:Response,material:ApplicationMaterial):Promise<string>{
+export async function applicationHttpResponse(response:Response,material:ApplicationMaterial,additionalSecrets:string[]=[]):Promise<string>{
  if(response.status>=300&&response.status<400){await response.body?.cancel();throw new WorkError('teloa/forbidden','应用返回重定向，已停止；请在连接配置中核对最终地址。')}
  const type=response.headers.get('content-type')??'',encoding=response.headers.get('content-encoding'),textual=/^(?:application\/(?:json|[a-z0-9.+-]+\+json|xml|x-ndjson)|text\/(?:plain|csv|html|markdown|xml))(?:;|$)/i.test(type)
  if(!textual||encoding&&encoding.toLowerCase()!=='identity'){await response.body?.cancel();return JSON.stringify({status:response.status,body:null,message:'应用返回了不支持的内容类型或压缩响应。'})}
  const raw=await readCapped(response),decoded=decodeBody(raw.data,raw.over,type)
- const known=Object.values(material);if(material.username!==undefined&&material.password!==undefined)known.push(Buffer.from(material.username+':'+material.password).toString('base64'))
+ const known=[...Object.values(material),...additionalSecrets];if(material.username!==undefined&&material.password!==undefined)known.push(Buffer.from(material.username+':'+material.password).toString('base64'))
  return JSON.stringify({status:response.status,truncated:raw.over,body:decoded?redactThenCut(decoded.text,decoded.cut,known):null})
 }
