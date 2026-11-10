@@ -18,6 +18,9 @@ import {TeamConfigurationRestoreService} from '../src/work/team-configuration-re
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {WorkError} from '@teloa/contract'
 import {applicationDefinition} from './fixtures/application-package.ts'
+import {TaskService} from '../src/work/tasks.ts'
+import {TaskTransitions} from '../src/work/task-transitions.ts'
+import {BusinessScopeService} from '../src/work/business-scopes.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
@@ -98,4 +101,45 @@ test('只读准备、被修改的准备和跨事务复用不能提交布局',asy
   const digest=prepared.plan.stateHash;prepared.plan.stateHash='0'.repeat(64);await assert.rejects(f.planner.applyInTransaction(db,f.actor,prepared,randomUUID(),outer,identity.now()),{code:'teloa/forbidden'});prepared.plan.stateHash=digest
   await db.query('rollback');await db.query('begin');await assert.rejects(f.planner.applyInTransaction(db,f.actor,prepared,randomUUID(),outer,identity.now()),{code:'teloa/forbidden'})
  }finally{await db.query('rollback');db.release()}
+})
+
+test('归档后恢复配置沿用原团队和员工，保留任务及卸载回执，接单仍需另行检查',async()=>{
+ const f=await fixture(),tasks=new TaskService(pool,identity),transitions=new TaskTransitions(pool,identity)
+ const task=await tasks.create(f.owner,{requestId:randomUUID(),fields:{title:'归档前工作',goal:'保留原记录',scope:f.scope}})
+ await transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ const history=await tasks.list(f.owner,{}),employee=(await f.roles.get(f.owner,f.employee.role!.id))!
+ const command={requestId:randomUUID(),loadId:f.successor.id,expectedMappingHash:f.successor.mappingHash}
+ const unloaded=await f.loads.unload(f.owner,command);assert.equal(unloaded.status,'unloaded')
+ const gate=(await pool.query('select * from teloa_team_work_gates where owner_id=$1 and scope=$2',[f.owner,f.scope])).rows[0]
+ const restore=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,f.planner)
+ const preview=await restore.preview(f.actor,{scope:f.scope,version:f.target.version});assert.deepEqual(preview.blockers,[])
+ const request={requestId:randomUUID(),scope:f.scope,version:f.target.version,previewHash:preview.previewHash},receipt=await restore.confirm(f.actor,request)
+ const restored=await f.loads.get(f.owner,{loadId:receipt.result.snapshot.packages[0]!.loadId})
+ assert.equal(restored.scope,f.scope);assert.equal(restored.space.id,f.load.space.id);assert.equal(restored.status,'active')
+ assert.equal(restored.items.find(i=>i.kind==='role')!.carriedFrom,f.load.items.find(i=>i.kind==='role')!.instanceId)
+ assert.deepEqual(await f.roles.get(f.owner,employee.id),employee)
+ assert.equal((await pool.query('select count(*)::int n from teloa_roles where owner_id=$1',[f.owner])).rows[0].n,1)
+ assert.deepEqual(await tasks.list(f.owner,{}),history)
+ assert.deepEqual(await restore.confirm(f.actor,request),receipt)
+ const replay=await f.loads.unload(f.owner,command)
+ assert.deepEqual({...replay,space:unloaded.space},unloaded,'原卸载重试返回原加载，只更新所在空间的当前版本')
+ assert.deepEqual(await f.loads.get(f.owner,{loadId:restored.id}),restored,'原卸载重试不能再移除恢复后的采用')
+ assert.deepEqual((await pool.query('select * from teloa_team_work_gates where owner_id=$1 and scope=$2',[f.owner,f.scope])).rows[0],gate)
+ assert.equal((await new BusinessScopeService(pool).list(f.owner)).find(s=>s.scope===f.scope)?.workState,'archived')
+ await assert.rejects(tasks.create(f.owner,{requestId:randomUUID(),fields:{title:'提前接单',goal:'尚未就绪',scope:f.scope}}),(e:unknown)=>e instanceof WorkError&&e.details?.reason==='team-archived')
+})
+
+test('等待归档不能恢复另一份配置，取消等待后可按原预览恢复',async()=>{
+ const f=await fixture(),tasks=new TaskService(pool,identity)
+ await tasks.create(f.owner,{requestId:randomUUID(),fields:{title:'在途工作',goal:'等待处理',scope:f.scope}})
+ const service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,f.planner)
+ const preview=await service.preview(f.actor,{scope:f.scope,version:f.target.version}),request={requestId:randomUUID(),scope:f.scope,version:f.target.version,previewHash:preview.previewHash}
+ const command={requestId:randomUUID(),loadId:f.successor.id,expectedMappingHash:f.successor.mappingHash}
+ assert.ok((await f.loads.unload(f.owner,command)).pendingUnload)
+ const before=await f.revisions.current(f.actor,{scope:f.scope})
+ await assert.rejects(service.confirm(f.actor,request),(e:unknown)=>e instanceof WorkError&&e.details?.reason==='team-draining')
+ assert.deepEqual(await f.revisions.current(f.actor,{scope:f.scope}),before)
+ assert.equal((await pool.query('select 1 from teloa_team_configuration_restores where owner_id=$1 and request_id=$2',[f.owner,request.requestId])).rowCount,0)
+ await f.loads.cancelUnload(f.owner,command)
+ const receipt=await service.confirm(f.actor,request);assert.equal(receipt.result.snapshot.packages[0]!.templateVersion,'1.0.0')
 })

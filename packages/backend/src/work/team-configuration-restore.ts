@@ -13,6 +13,7 @@ import {KnowledgeAdoptionService,type PreparedKnowledgeAdoption} from './knowled
 import {TeamApplicationConfigurationRestore,type PreparedTeamApplicationRestoration} from './team-configuration-application-restore.ts'
 import {ApplicationAdoptionService,type PreparedApplicationAdoption} from './application-adoptions.ts'
 import {TeamPackageRestorationPlanner,type PreparedTeamPackageRestoration} from './team-configuration-package-restore.ts'
+import {assertTeamLoadChange} from './team-work-lifecycle.ts'
 
 export type TeamConfigurationRestoreAuthority={authorize:(actor:TeamConfigurationActor,request:Readonly<TeamConfigurationRestoreConfirm>)=>Promise<WorkAccessLease>}
 export async function initializeTeamConfigurationRestores(pool:Pool):Promise<void>{await pool.query(`
@@ -138,6 +139,9 @@ export class TeamConfigurationRestoreService{
    await db.query('begin')
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['team-configuration-restore',actor.ownerId,request.requestId])])
    const previous=await this.receipt(db,actor,request);if(previous){seal.assertCurrent();await db.query('commit');return previous}
+   // 完整配置恢复与直接采用共用生命周期准入：等待归档时不能更换卸载目标，
+   // 已归档时允许准备配置，但此操作不恢复接单。先于配置、加载和员工锁取得。
+   await assertTeamLoadChange(db,actor.ownerId,request.scope)
    const outer=await beginTeamConfigurationChange(db,actor.ownerId,[request.scope]),{preview,edits,business,skills,knowledge,packageKnowledge,applications,adoptions,packages,automations}=await this.prepare(db,actor,{scope:request.scope,version:request.version},true,outer)
    if(preview.previewHash!==request.previewHash)throw stale()
    if(preview.blockers.length)throw new WorkError('teloa/conflict','恢复计划仍有未解决项，当前配置保持不变。')
