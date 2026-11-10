@@ -17,6 +17,7 @@ import base from './TaskPage.module.css';
 import css from './BusinessHome.module.css';
 import {ToolbarIconButton} from './ToolbarIconButton.js';
 import {businessWorkspaceText} from './business-workspace-copy.js';
+import {TeamWorkState} from './TeamWorkState.js';
 
 export type BusinessHomeProps = {
     labels: readonly BusinessScopeLabel[];
@@ -70,7 +71,7 @@ function SpaceCard({ card, tone, open, openStaff, connect, goComposition }: { ca
                 <span className={css.spaceName}>{card.title}</span>
                 <span className={css.spaceSituation}>{card.scope==='general'?businessWorkspaceText(locale,card.staff.length?'generalStaff':'generalNoStaff').replace('{count}',number(card.staff.length)):t(card.situationKey, { sources: number(card.sources), staff: number(card.staff.length), noun })}</span>
             </span>
-            <span className={css.spaceWork}>{card.working ? t('business.home.working', { count: number(card.working) }) : t('business.home.quiet')}</span>
+            <span className={css.spaceWork}>{card.workState?<TeamWorkState state={card.workState}/>:card.working ? t('business.home.working', { count: number(card.working) }) : t('business.home.quiet')}</span>
             {card.scope === 'general' && <span className={css.defaultBadge} title={businessWorkspaceText(locale, 'defaultBusinessHint')}>{businessWorkspaceText(locale, 'defaultBusiness')}</span>}
         </button>
         {summary.length > 0 && <div className={css.spaceComposition}>

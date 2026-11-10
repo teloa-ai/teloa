@@ -1,4 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
+import {initializeTeamWorkLifecycle} from './team-work-lifecycle.ts'
 import {WorkError,isBusinessScopeKey,builtinBusinessScopes,businessScopeKinds,isBuiltinBusinessScope,legacyBusinessScope,type BusinessScopeKind,type BusinessScopeLabel} from '@teloa/contract'
 
 type Db=Pool|PoolClient
@@ -97,7 +98,7 @@ function scopeSourceNouns(rows:readonly Record<string,unknown>[]):Map<string,str
  * 业务范围标签表：`scope` 是空间内的标签，主键按 (本人,标签) ——个人版一人一空间，标签在本人名下唯一。
  * 由 `initializeBusinessSpaces` 在建好空间表之后调用（外键依赖顺序），语句幂等可重跑。
  */
-export async function initializeBusinessScopes(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeBusinessScopes(pool:Pool):Promise<void>{await initializeTeamWorkLifecycle(pool);await pool.query(`
  create table if not exists teloa_business_scopes(owner_id text not null,space_id uuid not null,scope text not null,title text not null,kind text not null check(kind in ('builtin','domain','legacy')),created_at timestamptz not null,primary key(owner_id,scope),foreign key(space_id,owner_id) references teloa_business_spaces(id,owner_id));
  alter table teloa_business_scopes add column if not exists configuration_managed boolean not null default false;
  alter table teloa_business_scopes add column if not exists runtime_managed boolean not null default false;
@@ -166,7 +167,7 @@ export class BusinessScopeService{
   if(!(await present(this.pool,['teloa_business_scopes'])).has('teloa_business_scopes'))return []
   // 排序与上限都与 harness 的严格回包对齐：内置范围按声明次序排在最前，其余按登记先后；一次最多 500 条。
   const builtinOrder=new Map(builtinBusinessScopes.map((item,index)=>[item.scope,index]))
-  const rows=(await this.pool.query('select scope,title,kind from teloa_business_scopes where owner_id=$1 order by created_at,scope limit 500',[ownerId])).rows
+  const rows=(await this.pool.query('select s.scope,s.title,s.kind,g.state as work_state from teloa_business_scopes s left join teloa_team_work_gates g on g.owner_id=s.owner_id and g.scope=s.scope where s.owner_id=$1 order by s.created_at,s.scope limit 500',[ownerId])).rows
    .sort((a,b)=>{
     const left=builtinOrder.has(a.scope)?builtinOrder.get(a.scope)!:Number.MAX_SAFE_INTEGER,right=builtinOrder.has(b.scope)?builtinOrder.get(b.scope)!:Number.MAX_SAFE_INTEGER
     return left-right
@@ -187,9 +188,10 @@ export class BusinessScopeService{
   const groups=await tally('teloa_groups',"select definition->>'scope' as scope,count(*)::int total,0 as active from teloa_groups where owner_id=$1 and definition->>'scope' is not null group by definition->>'scope'")
   return rows.map(row=>{
    if(!label(row.scope)||!label(row.title)||!businessScopeKinds.some(kind=>kind===row.kind))throw corrupt()
+   if(row.work_state!==null&&row.work_state!=='draining'&&row.work_state!=='archived')throw corrupt()
    const load=loads.get(row.scope)
    const sourceNoun=nouns.get(row.scope as string)
-   return {scope:row.scope as string,title:row.title as string,kind:row.kind as BusinessScopeKind,loads:load?.total??0,activeLoads:load?.active??0,tasks:tasks.get(row.scope)?.total??0,groups:groups.get(row.scope)?.total??0,...(sourceNoun===undefined?{}:{sourceNoun})}
+   return {scope:row.scope as string,title:row.title as string,kind:row.kind as BusinessScopeKind,loads:load?.total??0,activeLoads:load?.active??0,tasks:tasks.get(row.scope)?.total??0,groups:groups.get(row.scope)?.total??0,...(sourceNoun===undefined?{}:{sourceNoun}),...(row.work_state===null?{}:{workState:row.work_state as 'draining'|'archived'})}
   })
  }
 }

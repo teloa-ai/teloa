@@ -18,7 +18,9 @@ export type BusinessScopeKind='builtin'|'domain'|'legacy'
 export const businessScopeKinds=['builtin','domain','legacy'] as const
 /** 标签及其只读汇总：`loads` 是该范围下的全部加载数，`activeLoads` 只数仍在生效的。 */
 /** `sourceNoun` 仅在当前业务范围的有效模板来源说法唯一时出现；缺省即让界面回落通用名词。 */
-export type BusinessScopeLabel={scope:string;title:string;kind:BusinessScopeKind;loads:number;activeLoads:number;tasks:number;groups:number;sourceNoun?:string}
+/** 停止接单是独立生命周期，不从加载数、员工状态或配置修订推断。 */
+export type BusinessScopeWorkState='draining'|'archived'
+export type BusinessScopeLabel={scope:string;title:string;kind:BusinessScopeKind;loads:number;activeLoads:number;tasks:number;groups:number;sourceNoun?:string;workState?:BusinessScopeWorkState}
 
 /**
  * 内置范围（用户 2026-09-15 决定 `Design` 不再内置）。写入校验对这三个取值恒放行：
@@ -40,6 +42,7 @@ export const isBusinessScopeLabel=(value:unknown):value is BusinessScopeLabel=>{
  if(!isRecord(value))return false
  const keys=['scope','title','kind','loads','activeLoads','tasks','groups']
  const hasSourceNoun='sourceNoun' in value
- if(Object.keys(value).length!==keys.length+(hasSourceNoun?1:0)||keys.some(key=>!(key in value)))return false
- return label(value.scope)&&label(value.title)&&businessScopeKinds.some(kind=>kind===value.kind)&&count(value.loads)&&count(value.activeLoads)&&count(value.tasks)&&count(value.groups)&&Number(value.activeLoads)<=Number(value.loads)&&(!hasSourceNoun||sourceNoun(value.sourceNoun))
+ const hasWorkState='workState' in value
+ if(Object.keys(value).length!==keys.length+(hasSourceNoun?1:0)+(hasWorkState?1:0)||keys.some(key=>!(key in value)))return false
+ return label(value.scope)&&label(value.title)&&businessScopeKinds.some(kind=>kind===value.kind)&&count(value.loads)&&count(value.activeLoads)&&count(value.tasks)&&count(value.groups)&&Number(value.activeLoads)<=Number(value.loads)&&(!hasSourceNoun||sourceNoun(value.sourceNoun))&&(!hasWorkState||value.workState==='draining'||value.workState==='archived')
 }

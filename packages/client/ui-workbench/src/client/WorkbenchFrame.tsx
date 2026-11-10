@@ -672,6 +672,12 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
       throw error
     }
   }
+  // 生命周期改变时只更新空间与业务标签元数据，保留现有页面，不进入整页 loading。
+  const refreshBusinessScopeStates=async()=>{
+    const generation=++businessDirectoryGeneration.current
+    try{const [space,labels]=await Promise.all([businessSpaceApi.current(),businessScopeApi.list()]);if(generation===businessDirectoryGeneration.current){setBusinessSpace(space);setBusinessScopeLabels(labels);setBusinessDirectoryStatus('ready');setBusinessDirectoryError(undefined)}}
+    catch(error){if(generation===businessDirectoryGeneration.current){setBusinessDirectoryError(localizeWorkError(locale,error));setBusinessDirectoryStatus(current=>current==='loading'?'failed':current)}throw error}
+  }
   businessBuilder?.configure({location:()=>homeCreationLocation(latestState.current),nativeLocation:()=>homeCreationLocation({...latestState.current,view:'messages',messageMode:'native'}),refreshScopes:loadBusinessDirectory})
   const configurationRecords=useMemo(()=>builderFlow&&createBusinessRecordFlow?createBusinessRecordFlow():undefined,[builderFlow,createBusinessRecordFlow])
   const configurationResponsibility=useMemo(()=>builderState.api&&builderState.namespace&&createBusinessResponsibility?{api:createBusinessResponsibility(builderState.namespace,builderState.api),roles:roleWorkDirectory}:undefined,[builderState.api,builderState.namespace,createBusinessResponsibility,roleWorkDirectory])
@@ -750,7 +756,15 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
     const complete=createCompleteBusinessSource({declarations:source,readDeclarations:(scope,loads)=>createBusinessShareSource({customization:businessCustomizationApi,market:marketContentApi,loads:()=>loads,includeTemplates:false}).read(scope),loads:industryLoadApi,roles:roleApi,industryRoles:industryRoleApi,industryKnowledge:industryKnowledgeApi,market:marketContentApi,resources:resourceApi,...(dashboardResources?{readConfiguration:async(scope:string)=>{const current=await dashboardResources.current({scope});if(!current)return null;const exported=await dashboardResources.export({scope,id:'current-business-configuration',version:'1.0.0'});if(current.hash!==exported.configurationHash)throw Object.assign(Error(),{code:'teloa/version-conflict'});return {resource:exported.resource,configurationHash:exported.configurationHash}}}:{}),skills:names=>resolveTemplateShareSkills(names,{skills:skillInstallApi,contents:marketContentApi,loads:industryLoadApi})})
     return createBusinessShareApi(source,marketContentApi,complete)
   },[businessCustomizationApi,marketContentApi,industryLoadApi,roleApi,industryRoleApi,industryKnowledgeApi,resourceApi,skillInstallApi,dashboardResources])
-  const mergeIndustryLoads=(loads:IndustryLoadRecord[])=>{savedIndustryLoadsRef.current=loads;setSavedIndustryLoads(loads);const labels=industryLoadScopeLabels(loads);setTasks(current=>({...current,business:{...current.business,spaces:[...current.business.spaces.filter(label=>!labels.some(saved=>saved.scope===label.scope)),...labels]}}))}
+  const mergeIndustryLoads=(loads:IndustryLoadRecord[])=>{
+    const newWaiting=loads.some(load=>load.pendingUnload&&savedIndustryLoadsRef.current.find(previous=>previous.id===load.id)?.pendingUnload?.requestId!==load.pendingUnload.requestId)
+    savedIndustryLoadsRef.current=loads;setSavedIndustryLoads(loads)
+    const draining=new Set(loads.filter(load=>load.pendingUnload).map(load=>load.scope))
+    setBusinessScopeLabels(current=>current.some(label=>draining.has(label.scope)&&label.workState!=='draining')?current.map(label=>draining.has(label.scope)?{...label,workState:'draining' as const}:label):current)
+    // 新接受的归档使更早的业务目录读取失效；原请求的普通进度更新不再读取目录。
+    if(newWaiting)void refreshBusinessScopeStates().catch(()=>{})
+    const labels=industryLoadScopeLabels(loads);setTasks(current=>({...current,business:{...current.business,spaces:[...current.business.spaces.filter(label=>!labels.some(saved=>saved.scope===label.scope)),...labels]}}))
+  }
   const mergeIndustryLoad=(row:IndustryLoadRecord)=>mergeIndustryLoads(mergeSavedIndustryLoad(savedIndustryLoadsRef.current,row))
   const loadIndustryLoads=async()=>{const generation=++industryLoadGeneration.current;industryLoadRequests.current++;setIndustryLoadError(undefined);setIndustryLoadDirectory('loading');try{const rows=await industryLoadApi.list();if(generation===industryLoadGeneration.current){mergeIndustryLoads(rows);setIndustryLoadDirectory('ready')}}catch(error){if(generation===industryLoadGeneration.current){setIndustryLoadError(localizeWorkError(locale,error));setIndustryLoadDirectory('failed')}throw error}finally{industryLoadRequests.current--}}
   useEffect(()=>{if(['home','market','spaces','team'].includes(state.view))void loadIndustryLoads().catch(()=>{})},[state.view,industryLoadApi])
@@ -807,10 +821,10 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
   const changeIndustryUnload=async(work:()=>Promise<void>)=>{industryLoadGeneration.current++;industryLoadRequests.current++;try{await work()}finally{industryLoadRequests.current--;refreshIndustryLoadState(value=>value+1)}}
   const unloadIndustryLoad=(input:IndustryLoadUnloadInput)=>changeIndustryUnload(async()=>{await acceptUnloadResult(await industryLoadApi.unload(input))})
   const recoverIndustryLoadUnload=()=>changeIndustryUnload(async()=>{await acceptUnloadResult(await industryLoadApi.recoverUnload())})
-  const cancelIndustryLoadUnload=(input:IndustryLoadUnloadInput)=>changeIndustryUnload(async()=>{try{await industryLoadApi.cancelUnload(input)}finally{await loadIndustryLoads().catch(()=>{})}})
-  const recoverIndustryLoadCancellation=()=>changeIndustryUnload(async()=>{try{await industryLoadApi.recoverUnloadCancellation()}finally{await loadIndustryLoads().catch(()=>{})}})
+  const cancelIndustryLoadUnload=(input:IndustryLoadUnloadInput)=>changeIndustryUnload(async()=>{try{await industryLoadApi.cancelUnload(input)}finally{await Promise.allSettled([loadIndustryLoads(),refreshBusinessScopeStates()])}})
+  const recoverIndustryLoadCancellation=()=>changeIndustryUnload(async()=>{try{await industryLoadApi.recoverUnloadCancellation()}finally{await Promise.allSettled([loadIndustryLoads(),refreshBusinessScopeStates()])}})
   const unloadMonitorPorts=useRef({current:()=>savedIndustryLoadsRef.current,revision:()=>industryLoadGeneration.current,visible:()=>industryLoadRequests.current===0&&document.visibilityState!=='hidden',read:industryLoadApi.get,apply:(row:IndustryLoadRecord)=>{industryLoadGeneration.current++;mergeIndustryLoad(row)},completed:async(rows:IndustryLoadRecord[])=>{},report:(error:unknown)=>setIndustryLoadError(localizeWorkError(locale,error))})
-  unloadMonitorPorts.current={...unloadMonitorPorts.current,read:industryLoadApi.get,apply:row=>{industryLoadGeneration.current++;mergeIndustryLoad(row)},report:error=>setIndustryLoadError(localizeWorkError(locale,error)),completed:async rows=>{
+  unloadMonitorPorts.current={...unloadMonitorPorts.current,read:industryLoadApi.get,apply:row=>{const previous=savedIndustryLoadsRef.current.find(load=>load.id===row.id);industryLoadGeneration.current++;mergeIndustryLoad(row);if(row.status==='active'&&!row.pendingUnload&&previous?.pendingUnload)void refreshBusinessScopeStates().catch(()=>{})},report:error=>setIndustryLoadError(localizeWorkError(locale,error)),completed:async rows=>{
     // 结束状态可显示；只有原请求成功回执才能清除本地未知结果日志。
     const pending=industryLoadApi.unloadPending();let recoveryFailure:unknown
     if(pending&&rows.some(row=>row.id===pending.loadId)&&!industryLoadApi.cancelUnloadPending())try{await industryLoadApi.recoverUnload()}catch(error){recoveryFailure=error}

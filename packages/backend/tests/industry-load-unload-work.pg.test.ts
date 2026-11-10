@@ -44,6 +44,9 @@ import {BusinessSyncService} from '../src/work/business-sync.ts'
 import {BusinessWarehouseService} from '../src/work/business-warehouse.ts'
 import {readBusinessSourceMappingDefinition} from '@teloa/contract'
 import {lockTeamWorkLifecycle,lockTeamUnloadRequest} from '../src/work/team-work-lifecycle.ts'
+import {BusinessScopeService} from '../src/work/business-scopes.ts'
+import {createBusinessScopeHandler} from '../../harness-dsh/src/business-scopes.ts'
+import {createBusinessScopeApi} from '../../client/ui-workbench/src/client/business-scope-api.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=> '2026-11-11T00:00:00.000Z'}
@@ -90,6 +93,24 @@ async function fixture(withPlan=false,options:{owner?:string;id?:string;scope?:s
 
 const employee=(f:Awaited<ReturnType<typeof fixture>>)=>new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:[f.load.scope],duty:'核对资料',dataScope:'已授权资料',executionScope:'已授权能力',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}})
 const drainError=(error:unknown)=>Reflect.get(error as object,'details')?.reason==='team-draining'
+
+test('业务目录经真实宿主呈现生命周期：归档保留身份和计数，准备新资源不恢复接单状态',async()=>{
+ const f=await fixture(),other=await fixture(),task=await f.create()
+ const api=createBusinessScopeApi(createBusinessScopeHandler(f.owner,async()=>new BusinessScopeService(pool)))
+ const read=async()=>(await api.list()).find(label=>label.scope===f.load.scope)!
+ const before=await read();assert.equal(before.workState,undefined);assert.equal(before.tasks,1)
+ await f.blocked([{kind:'task',id:task.id}]);assert.deepEqual(await read(),{...before,workState:'draining'})
+ assert.equal((await new BusinessScopeService(pool).list(other.owner)).find(label=>label.scope===f.load.scope)?.workState,undefined)
+ await f.loads.cancelUnload(f.owner,f.command);assert.deepEqual(await read(),before)
+ const command={...f.command,requestId:randomUUID()};await f.loads.unload(f.owner,command)
+ await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ await f.loads.unload(f.owner,command)
+ assert.deepEqual(await read(),{...before,activeLoads:0,workState:'archived'})
+ await fixture(false,{owner:f.owner,id:'prepared-after-archive'})
+ const prepared=await read();assert.equal(prepared.workState,'archived');assert.equal(prepared.activeLoads,1);assert.equal(prepared.tasks,1)
+ assert.equal(prepared.scope,before.scope);assert.equal(prepared.title,before.title)
+ assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'unloaded','原加载与历史保持可读')
+})
 
 test('后台沿原请求自动归档：在途工作保留、重建后继续、完成回执可供原客户端核对',async()=>{
  const f=await fixture(),task=await f.create(),signal=new AbortController().signal

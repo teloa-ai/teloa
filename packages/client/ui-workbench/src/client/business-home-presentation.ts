@@ -14,6 +14,7 @@ export type BusinessHomeCard = {
     scope: string;
     title: string;
     kind: BusinessScopeKind;
+    workState?: BusinessScopeLabel['workState'];
     sources: number;
     staff: readonly PreviewRole[];
     attention: number;
@@ -116,7 +117,7 @@ export function businessHomeCards(
     return labels
         // 删除配置后，迁移为历史可读性重新登记的自动范围不再是一项当前业务。
         // 有在岗/暂停员工、当前任务、资料源、加载或例行工作时继续保留；标签仍供历史深链使用。
-        .filter(label => label.kind !== 'legacy' || !label.scope.startsWith('business_') || label.activeLoads > 0
+        .filter(label => label.workState!==undefined || label.kind !== 'legacy' || !label.scope.startsWith('business_') || label.activeLoads > 0
             || businessHomeSources(snapshot.dataSources, label.scope) > 0 || businessHomeWorking(snapshot.tasks, label.scope) > 0 || businessHomeAttention(snapshot.attention, label.scope) > 0
             || snapshot.roles.some(role => role.kind === 'employee' && role.state !== 'retired' && roleSupportsScope(role.scopes, label.scope))
             || (snapshot.plans ?? []).some(plan => plan.scope === label.scope && plan.state !== 'archived'))
@@ -130,6 +131,7 @@ export function businessHomeCards(
                 composition: composeFromWorkspace({ scope: label.scope, loads: snapshot.loads ?? [], roles: snapshot.roles.filter(role => role.state !== 'retired'), ...(snapshot.plans ? { plans: snapshot.plans } : {}) }).map(section => section.count),
                 title: label.title,
                 kind: label.kind,
+                ...(label.workState?{workState:label.workState}:{}),
                 sources,
                 sourcesUnknown,
                 staff,

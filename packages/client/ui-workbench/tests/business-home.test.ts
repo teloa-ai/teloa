@@ -55,6 +55,16 @@ function mount(file:string,props:Record<string,unknown>,modules:Record<string,un
 
 const label=(scope:string,title:string,kind:BusinessScopeLabel['kind'],activeLoads=0):BusinessScopeLabel=>({scope,title,kind,loads:0,activeLoads,tasks:0,groups:0})
 
+test('归档状态保留首页和历史入口，不显示为空闲；待归档与已归档分别呈现',()=>{
+ const TeamWorkState=(props:Record<string,unknown>)=>mount('TeamWorkState.tsx',props)()
+ for(const workState of ['draining','archived'] as const)for(const scope of ['review','business_review']){
+  const opened:string[]=[],render=mount('BusinessHome.tsx',{labels:[{...label(scope,'核对团队',scope==='review'?'domain':'legacy'),workState}],directory:{status:'ready',retry:()=>{}},roles:[],dataSources:[],attention:[],tasks:[],open:(scope:string)=>opened.push(scope),openStaff:()=>{},connect:()=>{},addBusiness:()=>{}},{'business-home-presentation.js':{businessHomeCards,businessHomeSummaryParts},'TeamWorkState.js':{TeamWorkState}})
+  const view=render();assert.ok(nodes(view).some(node=>node.props.role==='status'&&text(node)==='teamWork.'+workState))
+  assert.ok(!text(view).includes('business.home.quiet'))
+  nodes(view).find(node=>node.type==='button'&&text(node).includes('核对团队'))!.props.onClick();assert.deepEqual(opened,[scope])
+ }
+})
+
 const role=(id:string,name:string,scope:string,patch:Partial<PreviewRole>={}):PreviewRole=>({
  id,name,kind:'employee',scopes:[scope],state:'active',version:1,duty:'',dataScope:'',executionScope:'',skills:[],knowledge:[],memories:[],history:[],...patch,
 })

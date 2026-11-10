@@ -6,7 +6,7 @@ export type BusinessScope=string
 export type BusinessScopeKind='builtin'|'domain'|'legacy'
 /** 与 `business-scopes/list` 的回包一一对应；计数为只读汇总，不参与任何写入。 */
 /** `sourceNoun` 由宿主从当前有效行业模板汇总；缺省时界面使用通用来源名词。 */
-export type BusinessScopeLabel={scope:string;title:string;kind:BusinessScopeKind;loads:number;activeLoads:number;tasks:number;groups:number;sourceNoun?:string}
+export type BusinessScopeLabel={scope:string;title:string;kind:BusinessScopeKind;loads:number;activeLoads:number;tasks:number;groups:number;sourceNoun?:string;workState?:'draining'|'archived'}
 /** 与 `business-spaces/current` 的回包一一对应；个人版 `kind` 恒为 `'personal'`。 */
 export type BusinessSpaceRecord={id:string;name:string;description:string;version:number;kind:'personal';createdAt:string;updatedAt:string}
 export type BusinessDirectory={space:BusinessSpaceRecord;labels:BusinessScopeLabel[]}

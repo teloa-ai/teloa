@@ -6,6 +6,8 @@ const label={scope:'SOC',title:'安全运营',kind:'builtin',loads:2,activeLoads
 
 test('业务范围标签严格读取：完整回包通过，多余键、未知 kind 与负数计数一律拒绝',()=>{
  assert.deepEqual(readBusinessScopeLabel({...label}),label)
+ for(const workState of ['draining','archived'])assert.equal(readBusinessScopeLabel({...label,workState}).workState,workState)
+ for(const workState of [undefined,null,'active','deleted'])assert.throws(()=>readBusinessScopeLabel({...label,workState}),/格式不正确/)
  assert.throws(()=>readBusinessScopeLabel({...label,spaceId:'x'}),/格式不正确/)
  assert.throws(()=>readBusinessScopeLabel({...label,kind:'team'}),/格式不正确/)
  assert.throws(()=>readBusinessScopeLabel({...label,tasks:-1}),/格式不正确/)
