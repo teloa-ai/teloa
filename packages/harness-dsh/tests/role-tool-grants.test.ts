@@ -211,7 +211,7 @@ test('本地检索工具进岗位授权候选（规格 §7.2）：只能整工�
 })
 
 test('技能代发进岗位授权基线（规格 2026-09-27 §5.1，审查修复 R1 M-1）：按「岗位 × 技能」逐项授予；不进整工具授权、外发类与自授权集',async()=>{
- const {skillHttpToolName}=await import('../src/skill-http-tool.ts')
+ const {skillHttpToolName}=await import('../src/skill-http-authorization.ts')
  const {selfAuthorizedToolNames}=await import('../src/self-authorized-tools.ts')
  const {roleGrantPageRules}=await import('../src/role-tool-grants.ts')
  assert.equal(roleGrantToolNames.includes(skillHttpToolName),true)
@@ -224,7 +224,7 @@ test('技能代发进岗位授权基线（规格 2026-09-27 §5.1，审查修复
  for(const bad of [{name:skillHttpToolName,anyArguments:true as const,allowed:[]},{name:skillHttpToolName,allowed:[]},{name:skillHttpToolName,allowed:[{skill:'x-search',method:'GET'}]},{name:skillHttpToolName,allowed:[{skill:'Bad Name'}]},{name:skillHttpToolName,allowed:[{url:'https://api.x.ai'}]}])
   assert.throws(()=>validateReferenceToolRules([bad],taskRunToolRules([])),{code:'teloa/forbidden'},JSON.stringify(bad))
  // 授权页：候选按技能枚举；只收候选里有的技能，新增技能默认不授予
- const page=roleGrantPageRules(taskRunToolRules([]),[{skill:'x-search',origins:['https://api.x.ai'],source:'role'},{skill:'brief',origins:['https://api.brief.test'],source:'industry'}])
+ const page=roleGrantPageRules(taskRunToolRules([]),[{skill:'x-search',source:'role'},{skill:'brief',source:'industry'}])
  assert.deepEqual(page.filter(rule=>rule.name===skillHttpToolName),[{name:skillHttpToolName,allowed:[{skill:'x-search'},{skill:'brief'}]}])
  validateReferenceToolRules([granted],page)
  validateReferenceToolRules([{name:skillHttpToolName,allowed:[{skill:'brief'}]}],page)
@@ -236,19 +236,18 @@ test('技能代发进岗位授权基线（规格 2026-09-27 §5.1，审查修复
  assert.equal(none.length,taskRunToolRules([]).filter(rule=>!['teloa_skill_http','teloa_application_call'].includes(rule.name)).length,'其余候选不受影响')
 })
 
-test('技能代发候选列出岗位技能与行业职责技能（标来源）：只在「目录声明密钥、受管选定且启用」时产出，展示技能名、origin 与应用范围就绪状态',async()=>{
+test('技能代发候选列出岗位技能与行业职责技能（标来源）：只在受管选定且启用时产出，技能无需声明密钥',async()=>{
  const {skillHttpGrantCandidates}=await import('../src/role-tool-grants.ts')
- const secret=(origin:string)=>({envVarName:'API_KEY',label:{'zh-CN':'密钥',en:'Key'},required:true,target:'bearer' as const,endpoints:[{origin,pathPrefixes:['/v1/']},{origin:origin+'.cn',pathPrefixes:['/v1/']}],methods:['GET' as const]})
  const ports={
   selected:async(name:string)=>({'x-search':{availability:'enabled'},'off-skill':{availability:'disabled'},'plain':{availability:'enabled'},'brief':{availability:'enabled'}} as Record<string,{availability:string}>)[name],
-  declared:async(name:string)=>['x-search','off-skill','github-skill','brief'].includes(name)?{secrets:[secret(name==='brief'?'https://api.brief.test':'https://api.x.ai')]}:undefined,
   configured:async(name:string)=>name==='x-search'?true:undefined,
  }
  const role=(name:string)=>({name,source:'role' as const}),industry=(name:string)=>({name,source:'industry' as const})
- assert.deepEqual(await skillHttpGrantCandidates([role('plain'),role('off-skill'),role('github-skill'),role('missing')],ports),[],'无声明密钥 / 停用 / 非受管 / 未安装都不产出')
+ assert.deepEqual(await skillHttpGrantCandidates([role('off-skill'),role('github-skill'),role('missing')],ports),[],'停用 / 非受管 / 未安装都不产出')
  assert.deepEqual(await skillHttpGrantCandidates([role('plain'),role('x-search'),industry('brief'),industry('x-search')],ports),[
-  {skill:'x-search',origins:['https://api.x.ai','https://api.x.ai.cn'],configured:true,source:'role'},
-  {skill:'brief',origins:['https://api.brief.test','https://api.brief.test.cn'],source:'industry'},
+  {skill:'plain',source:'role'},
+  {skill:'x-search',configured:true,source:'role'},
+  {skill:'brief',source:'industry'},
  ],'同名技能以岗位来源为准，只列一次')
 })
 

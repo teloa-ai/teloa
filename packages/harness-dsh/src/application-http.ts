@@ -7,7 +7,7 @@ import {WorkError,assertApplicationParameters,readApplicationParameterLimits,typ
 import {validateApplicationMaterial,validateApplicationTls,type ApplicationMaterial} from '@teloa/backend'
 import {applicationAddresses,applicationPinnedLookup} from './application-network.ts'
 import {createApplicationProxyAgent,applicationTunnelContext,type ApplicationTunnelContext,type ApplicationProxyPermit} from './application-proxy.ts'
-import {readCapped,decodeBody,redactThenCut} from './skill-http-tool.ts'
+import {readCapped,decodeBody,redactThenCut} from './application-response.ts'
 import {readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
 import {createApplicationOAuthRuntime,applicationOAuthTokenValid,type ApplicationOAuthRuntime} from './application-oauth.ts'
 

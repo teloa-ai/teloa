@@ -9,7 +9,7 @@ import {refineWorkBehavior} from './work-behavior.ts'
 import {readSessionEvents} from './session-events.ts'
 import {hasTaskModelRouting} from './task-model-routing.ts'
 import {knowledgeSearchToolName} from './local-retrieval.ts'
-import {skillHttpToolName} from './skill-http-tool.ts'
+import {skillHttpToolName} from './skill-http-authorization.ts'
 import {selfAuthorizedToolNames} from './self-authorized-tools.ts'
 import {projectKnowledgeToolNames} from '@teloa/contract'
 

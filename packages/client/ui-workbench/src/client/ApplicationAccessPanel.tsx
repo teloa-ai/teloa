@@ -7,7 +7,6 @@ import css from './ApplicationAccessPanel.module.css'
 import {applicationRestrictedHttpOperation,readApplicationOperationGrant} from '@teloa/contract'
 import {readApplicationTls,applicationTlsCertificates,readApplicationProxy} from '@teloa/contract'
 import {ApplicationHttpScopeEditor,emptyApplicationHttpScope,applicationHttpScopeReady} from './ApplicationHttpScopeEditor.js'
-import {ApplicationSkillHttpPanel} from './ApplicationSkillHttpPanel.js'
 import {ApplicationProgramPanel} from './ApplicationProgramPanel.js'
 import {ApplicationProxyCredentialEditor} from './ApplicationProxyCredentialEditor.js'
 import {ApplicationOAuthEditor,applicationOAuthConfiguration,emptyApplicationOAuthDraft} from './ApplicationOAuthEditor.js'
@@ -121,7 +120,6 @@ function BindingPanel({api,connection,run}:{api:ApplicationAccessApi;connection:
   <div className={css.actions}><button type="button" disabled={!canBind||connection.definition.authentication.kind!=='none'&&!credentialId||binding?.state==='active'&&binding.credentialId===(credentialId||null)} onClick={()=>void save('active')}>{c('保存身份绑定','Save identity binding')}</button>{binding?.state==='active'&&<button type="button" onClick={()=>void save('revoked')}>{c('撤销此主体的绑定','Revoke this subject’s binding')}</button>}</div>
   <p>{c('保存绑定不会授予任何操作。','Saving a binding does not grant any operation.')}</p>
   {binding?.state==='active'&&<Permissions key={key} api={api} connection={connection} subject={subject} editable={canBind} run={run}/>}
-  {connection.definition.capabilities.kind==='http'&&connection.definition.capabilities.restrictedHttp&&<ApplicationSkillHttpPanel key={key+':legacy'} api={api} connection={connection} subject={subject} editable={canBind}/>}
  </fieldset>
 }
 function Permissions({api,connection,subject,editable,run}:{api:ApplicationAccessApi;connection:ApplicationConnection;subject:ApplicationSubject;editable:boolean;run:Runner}){

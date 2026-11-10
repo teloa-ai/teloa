@@ -91,7 +91,7 @@ test('知识组合必须闭合到实际包项和员工定义，拒绝缺失引�
 const applicationComposition=()=>{
  const definition:ApplicationDefinition={format:'teloa.application/v1',identity:{namespace:'example.apps',name:'logs'},version:'1.0.0',title:'日志',description:'日志核对',authentication:{kind:'bearer'},capabilities:{kind:'mcp',transport:'http',discovery:'per-identity',requiredTools:[]},companionSkills:[]}
  const connection={id:id(50),libraryEntryId:id(51),name:'日志连接',environment:'测试',baseUrl:'https://logs.example.com',network:'public' as const,definition}
- return {...knowledgeComposition(),format:'teloa.team-configuration/v4' as const,applications:{connections:[connection,{...connection,id:id(52),name:'另一个连接'}],employees:[{roleId:id(20),connections:[id(50),id(52)],defaults:[{application:'example.apps/logs',connectionId:id(50)}],skillHttpMappings:[{id:id(53),skill:'legacy-search',installationId:id(54),bundleHash:'b'.repeat(64),declarationHash:'d'.repeat(64),origin:'https://logs.example.com',connectionId:id(50),application:'example.apps/logs'}]}]}}
+ return {...knowledgeComposition(),format:'teloa.team-configuration/v4' as const,applications:{connections:[connection,{...connection,id:id(52),name:'另一个连接'}],employees:[{roleId:id(20),connections:[id(50),id(52)],defaults:[{application:'example.apps/logs',connectionId:id(50)}]}]}}
 }
 test('v4固定员工应用选择及原定义，混合历史保留各版本真实覆盖范围',()=>{
  const value=applicationComposition(),expected=readTeamConfigurationComposition(value);value.applications.connections.reverse();value.applications.employees[0]!.connections.reverse()
@@ -110,7 +110,6 @@ test('应用配置拒绝凭据及当前授权，不能用错误员工、连接�
   (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.connections[0]!,{version:1}),
   (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.employees[0]!,{credentialId:id(99)}),
   (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.employees[0]!,{permissions:[]}),
-  (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.employees[0]!.skillHttpMappings[0]!,{state:'active'}),
   (v:ReturnType<typeof applicationComposition>)=>Object.assign(v.applications.employees[0]!.defaults[0]!,{version:1}),
   (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.roleId=id(99),
   (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.connections.push(id(99)),
@@ -118,10 +117,8 @@ test('应用配置拒绝凭据及当前授权，不能用错误员工、连接�
   (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.connections.splice(0),
   (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.defaults[0]!.connectionId=id(99),
   (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.defaults[0]!.application='other.apps/logs',
-  (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.skillHttpMappings[0]!.application='other.apps/logs',
   (v:ReturnType<typeof applicationComposition>)=>v.applications.connections.push({...v.applications.connections[0]!,id:id(99)}),
   (v:ReturnType<typeof applicationComposition>)=>v.applications.connections.pop(),
-  (v:ReturnType<typeof applicationComposition>)=>v.applications.employees[0]!.skillHttpMappings.push({...v.applications.employees[0]!.skillHttpMappings[0]!,id:id(99)}),
   (v:ReturnType<typeof applicationComposition>)=>{v.employees.push({...v.employees[0]!,roleId:id(99)});v.applications.employees.push({...v.applications.employees[0]!,roleId:id(99)})},
  ]){const value=applicationComposition();mutate(value);assert.throws(()=>readTeamConfigurationComposition(value))}
 })

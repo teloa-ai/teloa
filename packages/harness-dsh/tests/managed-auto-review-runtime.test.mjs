@@ -4,7 +4,12 @@ import {createRuntime,autoReview,defineTool,createUserMessage,toolResponse,textR
 import {registerNativeAutoReviewGuard} from '../src/native-auto-review-guard.ts'
 import {registerTaskToolGuard} from '../src/task-tool-guard.ts'
 import {registerManagedMcpWriteApproval} from '../src/managed-mcp-connections.ts'
-import {registerSkillHttpTool,skillHttpToolName} from '../src/skill-http-tool.ts'
+import {createSkillHttpAuthorizer,skillHttpToolName} from '../src/skill-http-authorization.ts'
+import {registerSkillHttpApplicationTool} from '../src/application-skill-http.ts'
+import {randomUUID} from 'node:crypto'
+import {WorkError,applicationCallAllowed,applicationGrantRule,readApplicationConnection} from '@teloa/contract'
+import {applicationDefinition} from '../../backend/tests/fixtures/application-package.ts'
+import {skillHttpSource} from '../../contract/tests/fixtures/application-skill-http.ts'
 
 for(const mode of ['danger-full-access','workspace-write'])test(`生产守卫顺序：最后授权读期间切换 ${mode} 不能沿用 Auto 结果`,async t=>{
  const {ctx,adapter,create}=await createRuntime(t),agent=await create('late-permission-change-'+mode)
@@ -59,24 +64,28 @@ for(const scenario of ['allow','confirm','reject','review-failed','scope-denied'
  assert.ok(ids.length>0);assert.ok(ids.every(id=>id===root.session.id))
 })
 
-for(const review of ['allow','reject'])test(`受管 Auto 的技能写请求遵循原生 ${review} 审核，凭据与地址检查仍执行`,async t=>{
+for(const review of ['read','allow','reject','revoked','source-changed'])test(`受管 Auto 的 Skill 应用操作遵循原生 ${review} 审核和独立权限`,async t=>{
  const {ctx,adapter,create}=await createRuntime(t),agent=await create('managed-auto-skill-'+review)
  await ctx.plugin(autoReview);ctx.permissionPresets.set(agent.session,'auto')
- let bodies=0,asks=0
- const audit=[]
- registerSkillHttpTool(ctx,{
-  skillVisible:async()=>true,readForUse:async()=>({secrets:[{envVarName:'SYNTHETIC_API_KEY',label:{'zh-CN':'合成密钥',en:'Synthetic key'},required:true,target:'bearer',endpoints:[{origin:'https://fixture.example',pathPrefixes:['/v1/']}],methods:['POST']}],values:{SYNTHETIC_API_KEY:'synthetic-key'},stale:false}),
-  allow:()=>true,webPolicy:async()=>({version:1,enabled:true,blocked:[]}),audit:event=>audit.push(event),authorize:async exec=>({sessionId:exec.agent.session.id,runId:'synthetic-run',roleId:'synthetic-role'}),approvalPolicy:exec=>ctx.approval.overrideOf(exec.agent.session),
-  resolve:async()=>[{address:'104.18.32.1',family:4}],request:async(_url,init)=>{assert.equal(init.headers.authorization,'Bearer synthetic-key');bodies++;return new Response('{"synthetic":true}',{status:200,headers:{'content-type':'application/json'}})},
+ let bodies=0,asks=0,active=true,source=skillHttpSource()
+ const definition=applicationDefinition(),connection=readApplicationConnection({id:randomUUID(),version:1,libraryEntryId:randomUUID(),name:'日志',environment:'验收',baseUrl:'https://fixture.example',network:'public',state:'active',definition}),run={id:randomUUID(),roleId:randomUUID(),sessionId:agent.session.id}
+ const permission={application:'example.apps/logs',connectionId:connection.id,operation:'search',parameterLimits:'{}',confirmation:review==='read'?'never':'always'},audit=[]
+ const read=async()=>({nativeRequestId:'review-request',allowedTools:[skillHttpToolName,'teloa_application_call'],argumentRules:[{name:skillHttpToolName,allowed:[{skill:source.skill}]},applicationGrantRule([permission])]})
+ const service={materials:{read:async()=>({token:'synthetic-key'})},authorize:async()=>{if(!active)throw new WorkError('teloa/forbidden','应用权限已撤销');return {fixed:{connection,bindingId:randomUUID()},credential:null,materialId:'material',grant:permission}},beginCall:async(_owner,event)=>{audit.push(event);return {send:true}},finishCall:async(_owner,_id,value)=>{audit.push({value})}}
+ registerSkillHttpApplicationTool(ctx,{
+  owner:'synthetic-owner',service:async()=>service,source:async()=>source,visible:async()=>true,
+  skillCaller:createSkillHttpAuthorizer({agents:ctx.agents,isRouting:()=>false,policy:read,run:async()=>({...run,skills:[{name:source.skill,provider:'teloa-market',managed:{installationId:source.installationId}}]}),selectedInstallation:async()=>source.installationId,ordinary:async()=>{throw Error('not an owner chat')}}),
+  caller:async(_exec,args)=>{if(!applicationCallAllowed((await read()).argumentRules,args))throw new WorkError('teloa/forbidden','应用操作未授权');return run},approvalPolicy:exec=>ctx.approval.overrideOf(exec.agent.session),
+  transport:{request:async(_connection,request,_signal,_identity,beforeSend)=>{await beforeSend();assert.equal(request.headers.authorization,'Bearer synthetic-key');assert.equal(request.url.pathname,'/search');bodies++;return new Response('{"synthetic":true}',{status:200,headers:{'content-type':'application/json'}})},dispose:()=>{}},
  })
- const read=async()=>({nativeRequestId:'review-request',allowedTools:[skillHttpToolName],argumentRules:[{name:skillHttpToolName,allowed:[{skill:'synthetic-skill'}]}]})
  registerTaskToolGuard(ctx,read);registerNativeAutoReviewGuard(ctx,read)
- ctx.on('approval/request',async()=>{asks++;return 'rejected'})
- const response=toolResponse(skillHttpToolName,'skill-call'),args=JSON.stringify({skill:'synthetic-skill',method:'POST',url:'https://fixture.example/v1/result',body:'{}'})
+ ctx.on('approval/request',async()=>{asks++;if(review==='revoked')active=false;if(review==='source-changed')source={...source,bundleHash:'d'.repeat(64)};return review==='reject'?'rejected':'allowed-once'})
+ const response=toolResponse(skillHttpToolName,'skill-call'),args=JSON.stringify({skill:source.skill,application:'example.apps/logs',operation:'search',parameters:'{"query":"error"}'})
  response[1].argumentsDelta=args;response[2].block.arguments=args
- adapter.script.push(response,textResponse(JSON.stringify({risk:review==='allow'?'low':'medium',decision:review==='allow'?'allow':'deny'})),textResponse('done'))
- agent.followup(createUserMessage({source:{kind:'user',rpcId:'review-request'},content:[{type:'text',text:'Write the synthetic result through the declared fixture endpoint.'}]}));await agent.whenIdle()
- assert.equal(bodies,review==='allow'?1:0);assert.equal(asks,review==='allow'?0:1)
- assert.ok(audit.some(event=>event.event===(review==='allow'?'skill-secret.use':'skill-secret.deny')))
+ adapter.script.push(response,textResponse(JSON.stringify({risk:['allow','read'].includes(review)?'low':'medium',decision:['allow','read'].includes(review)?'allow':'deny'})),textResponse('done'))
+ agent.followup(createUserMessage({source:{kind:'user',rpcId:'review-request'},content:[{type:'text',text:'Search the authorized fixture application.'}]}));await agent.whenIdle()
+ assert.equal(bodies,['allow','read'].includes(review)?1:0);assert.equal(asks,review==='read'?0:1,'显式单次确认不能由 Auto 结果替代')
+ const results=agent.session.snapshotEvents().filter(event=>event.type==='tool/result');assert.equal(results.length,1);assert.equal(results[0].data.message.isError,!['allow','read'].includes(review))
+ if(['allow','read'].includes(review))assert.deepEqual(audit[0].requestMetadata.source,source)
  assert.doesNotMatch(JSON.stringify(audit),/synthetic-key/)
 })

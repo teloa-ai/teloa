@@ -1,23 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {WorkError,type MarketCatalogSkillSecret} from '@teloa/contract'
+import {WorkError,type ApplicationSkillHttpSource} from '@teloa/contract'
 import type {Context} from '@deepseek-ai/cordis'
-import type {PreToolDecision,ToolExecution} from '@deepseek-ai/dsh-tools'
+import type {ToolExecution} from '@deepseek-ai/dsh-tools'
 import type {TaskExecutionScope,TaskRun} from '@teloa/backend'
-import {createSkillHttpAuthorizer,registerSkillHttpTool,runSkillHttp,skillHttpToolName,type SkillHttpAuthorizePorts,type SkillHttpRunSnapshot} from '../src/skill-http-tool.ts'
+import {createSkillHttpAuthorizer,skillHttpToolName,type SkillHttpAuthorizePorts,type SkillHttpRunSnapshot} from '../src/skill-http-authorization.ts'
 import {dshTaskRunPorts,runDateLine,skillHttpRunHint} from '../src/task-run-dsh.ts'
 import {createHash} from 'node:crypto'
-import {skillSecretHint} from '../src/skill-secret-hint.ts'
-import type {ResolvedSkillSecrets} from '../src/skill-secrets.ts'
+import {skillApplicationHint} from '../src/skill-application-hint.ts'
 
 // 规格 2026-09-27 §5（C2）：技能代发按岗位授权给任务执行会话。运行策略与运行快照一律桩出，不连库。
-const secret:MarketCatalogSkillSecret={envVarName:'XAI_API_KEY',label:{'zh-CN':'xAI API 密钥',en:'xAI API key'},required:true,target:'bearer',endpoints:[{origin:'https://api.x.ai',pathPrefixes:['/v1/']}],methods:['GET','POST']}
 const installationId='a1234567-1234-4123-8123-123456789abc'
 const managedSkill={name:'x-search',provider:'teloa-market',managed:{installationId}}
 type Session={id:string;header:{origin?:string;parentSession?:string}}
 const own:Session={id:'s-own',header:{}},task:Session={id:'s-task',header:{}},child:Session={id:'s-child',header:{origin:'subagent',parentSession:'s-task'}},routing:Session={id:'s-routing',header:{}}
 const sessions=new Map([own,task,child,routing].map(session=>[session.id,{session}]))
-type Over={allowedTools?:string[];granted?:string[];skills?:SkillHttpRunSnapshot['skills'];selected?:string|undefined;run?:SkillHttpRunSnapshot|null}
+type Over={allowedTools?:string[];granted?:string[];current?:string[];skills?:SkillHttpRunSnapshot['skills'];selected?:string|undefined;run?:SkillHttpRunSnapshot|null}
 /** 本人在授权页逐项勾选的技能（审查修复 R1 M-1）：授权记录即 `{name:'teloa_skill_http',allowed:[{skill}]}`。 */
 const grantRule=(skills:string[])=>({name:skillHttpToolName,allowed:skills.map(skill=>({skill}))})
 function authorizer(over:Over={}){
@@ -26,14 +24,14 @@ function authorizer(over:Over={}){
  const ports:SkillHttpAuthorizePorts={
   agents:{get:id=>sessions.get(id)},
   isRouting:id=>id==='s-routing',
-  policy:async id=>{calls.policy++;return id==='s-task'?{allowedTools:over.allowedTools??[skillHttpToolName],argumentRules:[grantRule(over.granted??['x-search'])]}:null},
+  policy:async id=>{calls.policy++;return id==='s-task'?{allowedTools:over.allowedTools??[skillHttpToolName],argumentRules:[grantRule(over.granted??['x-search'])],...(over.current?{currentArgumentRules:[grantRule(over.current)]}:{})}:null},
   run:async id=>id==='s-task'?run:null,
   selectedInstallation:async()=>'selected' in over?over.selected:installationId,
   ordinary:async exec=>{calls.ordinary++;return exec.agent!.session.id},
   audit:event=>audit.push(event as Record<string,unknown>),
  }
  const authorize=createSkillHttpAuthorizer(ports)
- const as=(session:Session,args:unknown={skill:'x-search',method:'GET',url:'https://api.x.ai/v1/x'})=>authorize({agent:{session},signal:AbortSignal.timeout(5000)} as unknown as ToolExecution,args)
+ const as=(session:Session,args:unknown={skill:'x-search',application:'example.apps/logs',operation:'search',parameters:'{"query":"error"}'})=>authorize({agent:{session},signal:AbortSignal.timeout(5000)} as unknown as ToolExecution,args)
  return {as,authorize,calls,audit}
 }
 // 发送路径会按安装身份复核完整技能快照（task-run-dsh reloadSkills），这里给一份形状完整的受管快照与精确版本读口。
@@ -81,43 +79,10 @@ test('运行策略读口抛非 WorkError 时回 host-unavailable，不泄露原�
  await assert.rejects(authorize({agent:{session:task},signal:AbortSignal.timeout(5000)} as unknown as ToolExecution,{skill:'x-search'}),(error:unknown)=>error instanceof WorkError&&error.code==='teloa/host-unavailable'&&!/5432/.test(error.message))
 })
 
-test('审计 use/deny 在任务会话带 runId、roleId；普通会话省略；字段不含值',async()=>{
- const key='xai-'+'k'.repeat(24),audit:Record<string,unknown>[]=[]
- const ports={skillVisible:async()=>true,readForUse:async()=>({secrets:[secret],values:{XAI_API_KEY:key},stale:false}),allow:()=>true,webPolicy:async()=>({version:1 as const,enabled:true,blocked:[]}),resolve:async()=>[{address:'104.18.32.1',family:4 as const}],request:async()=>new Response('{}',{status:200,headers:{'content-type':'application/json'}}),audit:(event:object)=>audit.push(event as Record<string,unknown>)}
- await runSkillHttp(ports,{skill:'x-search',method:'GET',url:'https://api.x.ai/v1/x'},AbortSignal.timeout(5000),{sessionId:'s-task',runId:'run-1',roleId:'role-1'})
- assert.deepEqual(Object.keys(audit[0]!).sort(),['bytes','envVarNames','event','method','origin','pathPrefix','redacted','roleId','runId','sessionId','skill','status'])
- assert.deepEqual([audit[0]!.runId,audit[0]!.roleId],['run-1','role-1'])
- await assert.rejects(runSkillHttp(ports,{skill:'x-search',method:'DELETE',url:'https://api.x.ai/v1/x'},AbortSignal.timeout(5000),{sessionId:'s-task',runId:'run-1',roleId:'role-1'}))
- assert.deepEqual(audit[1],{event:'skill-secret.deny',skill:'x-search',reason:'method',origin:'https://api.x.ai',method:'DELETE',sessionId:'s-task',runId:'run-1',roleId:'role-1'})
- await runSkillHttp(ports,{skill:'x-search',method:'GET',url:'https://api.x.ai/v1/x'},AbortSignal.timeout(5000),{sessionId:'s-own'})
- assert.equal('runId' in audit[2]!||'roleId' in audit[2]!,false)
- assert.doesNotMatch(JSON.stringify(audit),/kkkkkkkk/)
-})
-
-test('任务会话 POST 同样出 ask 确认卡；权限模式 never 时 deny；授权失败先 deny；确认阶段拒绝的审计带 runId/roleId',async()=>{
- const handlers=new Map<string,(...args:any[])=>Promise<unknown>>(),audit:unknown[]=[]
- const ctx={get:()=>undefined,tools:{register:()=>()=>{}},on:(name:string,h:(...args:any[])=>Promise<unknown>)=>{handlers.set(name,h);return ()=>{}}} as unknown as Context
- let policy='ask'
- const {authorize}=authorizer()
- registerSkillHttpTool(ctx,{readForUse:async()=>({secrets:[secret],values:{},stale:false}),allow:()=>true,webPolicy:async()=>({version:1,enabled:true,blocked:[]}),audit:event=>audit.push(event),skillVisible:async()=>true,
-  authorize,approvalPolicy:()=>policy})
- const pre=(session:Session,args:unknown,callId:string)=>handlers.get('tools/pre-execute')!({name:skillHttpToolName,arguments:args,callId,agent:{session},signal:AbortSignal.timeout(5000)} as unknown as ToolExecution,async()=>({kind:'allow'})) as Promise<PreToolDecision>
- const post={skill:'x-search',method:'POST',url:'https://api.x.ai/v1/x',body:'{}'}
- const decision=await pre(task,post,'c-1')
- assert.equal(decision.kind,'ask');assert.match((decision as {reason:string}).reason,/员工授权不会代替逐次确认/)
- assert.deepEqual(await pre(task,{...post,method:'GET'},'c-2'),{kind:'allow'},'GET 不出卡')
- assert.equal(await handlers.get('approval/request')!({toolName:skillHttpToolName,callId:'c-1'},async()=>'unavailable'),'unavailable','无人值守（无答复者）按 DSH 拒绝处理')
- assert.deepEqual(audit.at(-1),{event:'skill-secret.deny',skill:'x-search',reason:'approval',origin:'https://api.x.ai',method:'POST',sessionId:'s-task',runId:'run-1',roleId:'role-1'})
- policy='never'
- assert.equal((await pre(task,post,'c-3')).kind,'deny')
- assert.deepEqual(await pre(child,post,'c-4'),{kind:'deny',reason:'子 Agent 会话不能调用技能接口。'})
-})
-
-test('提示部件：授予且有声明密钥的受管技能时为 [inputText, 技能约定, 代发提示, 日期行]；未授予时为 [inputText, 技能约定, 日期行]；inputText 逐字不变',async()=>{
- const guide={'zh-CN':'先 GET /v1/models',en:'GET /v1/models first'}
- const declared=async(name:string):Promise<ResolvedSkillSecrets|undefined>=>name==='x-search'?{secrets:[secret],httpGuide:guide}:undefined
+test('提示部件：授予且安装一致的受管技能时为 [inputText, 技能约定, 代发提示, 日期行]；未授予时为 [inputText, 技能约定, 日期行]；inputText 逐字不变',async()=>{
+ const declared=async(name:string):Promise<ApplicationSkillHttpSource|undefined>=>name==='x-search'?{skill:name,installationId,bundleHash:'b'.repeat(64)}:undefined
  const skills=[{...managedSkill},{name:'plain',provider:'teloa-market',managed:{installationId:'c1234567-1234-4123-8123-123456789abc'}},{name:'x-search-copy',provider:'github'}] as unknown as TaskRun['skills']
- const expected=skillSecretHint('x-search',[secret],guide)
+ const expected=skillApplicationHint('x-search')
  assert.equal(await skillHttpRunHint({allowedTools:[skillHttpToolName],argumentRules:[grantRule(['x-search','plain','x-search-copy'])],skills},declared),expected)
  assert.equal(await skillHttpRunHint({allowedTools:['web_fetch'],skills},declared),undefined)
  assert.equal(await skillHttpRunHint({allowedTools:[skillHttpToolName],argumentRules:[grantRule(['x-search'])],skills:[{name:'x-search',provider:'github'}] as unknown as TaskRun['skills']},declared),undefined,'非受管技能不给提示')
@@ -151,12 +116,12 @@ test('审查修复 R1 M-1：授权显式到技能——运行授予了工具、�
  await assert.rejects(as(task,{skill:'brief',method:'GET',url:'https://api.x.ai/v1/x'}),forbidden(/未勾选/))
  assert.deepEqual(await as(task),{sessionId:'s-task',runId:'run-1',roleId:'role-1'},'已勾选的技能照常放行')
  await assert.rejects(authorizer({granted:[]}).as(task),forbidden(/未勾选/),'授权记录里没有任何技能')
- const legacy=createSkillHttpAuthorizer({agents:{get:id=>sessions.get(id)},isRouting:()=>false,policy:async()=>({allowedTools:[skillHttpToolName]}),run:async()=>({id:'run-1',roleId:'role-1',sessionId:'s-task',skills:[managedSkill]}),selectedInstallation:async()=>installationId,ordinary:async()=>'x'})
- await assert.rejects(legacy({agent:{session:task},signal:AbortSignal.timeout(5000)} as unknown as ToolExecution,{skill:'x-search'}),forbidden(/未勾选/),'没有逐项授权记录（旧形状）一律拒')
+ const unscoped=createSkillHttpAuthorizer({agents:{get:id=>sessions.get(id)},isRouting:()=>false,policy:async()=>({allowedTools:[skillHttpToolName]}),run:async()=>({id:'run-1',roleId:'role-1',sessionId:'s-task',skills:[managedSkill]}),selectedInstallation:async()=>installationId,ordinary:async()=>'x'})
+ await assert.rejects(unscoped({agent:{session:task},signal:AbortSignal.timeout(5000)} as unknown as ToolExecution,{skill:'x-search'}),forbidden(/未勾选/),'没有逐项授权记录（旧形状）一律拒')
 })
 
-test('审查修复 R1 L-2：调用时授权被拒记 skill-secret.deny reason caller，带会话、运行、岗位标识（已知时），不含请求内容',async()=>{
- const args={skill:'x-search',method:'POST',url:'https://api.x.ai/v1/x?q=secret-ish',body:'body-text'}
+test('审查修复 R1 L-2：调用时授权被拒记 skill-application.deny reason caller，带会话、运行、岗位标识（已知时），不含请求内容',async()=>{
+ const args={skill:'x-search',application:'example.apps/logs',operation:'search',parameters:'{"query":"secret-ish body-text"}'}
  const cases:[Over,Session,Record<string,unknown>][]=[
   [{allowedTools:[]},task,{sessionId:'s-task'}],
   [{granted:['other']},task,{sessionId:'s-task'}],
@@ -168,31 +133,15 @@ test('审查修复 R1 L-2：调用时授权被拒记 skill-secret.deny reason ca
  for(const [over,session,ids] of cases){
   const {as,audit}=authorizer(over)
   await assert.rejects(as(session,args),forbidden())
-  assert.deepEqual(audit,[{event:'skill-secret.deny',skill:'x-search',reason:'caller',origin:'https://api.x.ai',method:'POST',...ids}],JSON.stringify(over)+session.id)
+  assert.deepEqual(audit,[{event:'skill-application.deny',skill:'x-search',reason:'caller',...ids}],JSON.stringify(over)+session.id)
   assert.doesNotMatch(JSON.stringify(audit),/secret-ish|body-text/)
  }
  const ok=authorizer();await ok.as(task,args);assert.deepEqual(ok.audit,[],'放行不记 deny')
- const bad=authorizer({allowedTools:[]});await assert.rejects(bad.as(task,{skill:'Bad Name',method:'NOPE',url:'not a url'}));assert.deepEqual(bad.audit,[{event:'skill-secret.deny',skill:'(invalid)',reason:'caller',origin:'',method:'(invalid)',sessionId:'s-task'}])
-})
-
-test('审查修复 R1 L-3：确认期间撤销授权（或取消勾选），执行阶段二次授权即拒，不发请求',async()=>{
- let tool:{execute:(args:unknown,exec:unknown)=>Promise<unknown>}|undefined,granted=['x-search'],requests=0
- const ctx={tools:{register:(definition:typeof tool)=>{tool=definition;return ()=>{}}},on:()=>()=>{}} as unknown as Context
- const authorize=createSkillHttpAuthorizer({agents:{get:id=>sessions.get(id)},isRouting:()=>false,policy:async()=>({allowedTools:granted.length?[skillHttpToolName]:[],argumentRules:[grantRule(granted)]}),run:async()=>({id:'run-1',roleId:'role-1',sessionId:'s-task',skills:[managedSkill]}),selectedInstallation:async()=>installationId,ordinary:async()=>'x'})
- registerSkillHttpTool(ctx,{readForUse:async()=>({secrets:[secret],values:{XAI_API_KEY:'xai-'+'k'.repeat(24)},stale:false}),allow:()=>true,webPolicy:async()=>({version:1,enabled:true,blocked:[]}),audit:()=>{},skillVisible:async()=>true,authorize,approvalPolicy:()=>'ask',
-  resolve:async()=>[{address:'104.18.32.1',family:4}],request:async()=>{requests++;return new Response('{}',{status:200,headers:{'content-type':'application/json'}})}})
- const exec={agent:{session:task},signal:AbortSignal.timeout(5000)}
- const post={skill:'x-search',method:'POST',url:'https://api.x.ai/v1/x',body:'{}'}
- assert.match(String(await tool!.execute(post,exec)),/"status":200/)
- granted=[]
- await assert.rejects(tool!.execute(post,exec),forbidden(/未获授权/))
- granted=['other']
- await assert.rejects(tool!.execute(post,exec),forbidden(/未勾选/))
- assert.equal(requests,1,'被拒的执行不发请求')
+ const bad=authorizer({allowedTools:[]});await assert.rejects(bad.as(task,{skill:'Bad Name',application:'bad'}));assert.deepEqual(bad.audit,[{event:'skill-application.deny',skill:'(invalid)',reason:'caller',sessionId:'s-task'}])
 })
 
 test('审查修复 R1：提示部件只列本人已勾选的技能；带图片发送时同样位于 inputText 之后、日期行之前',async()=>{
- const declared=async(name:string):Promise<ResolvedSkillSecrets|undefined>=>({secrets:[{...secret,envVarName:name.toUpperCase().replace(/-/g,'_')+'_KEY'}]})
+ const declared=async(name:string):Promise<ApplicationSkillHttpSource|undefined>=>({skill:name,installationId,bundleHash:'b'.repeat(64)})
  const two=[{...managedSkill},{name:'brief',provider:'teloa-market',managed:{installationId:'c1234567-1234-4123-8123-123456789abc'}}] as unknown as TaskRun['skills']
  const hint=await skillHttpRunHint({allowedTools:[skillHttpToolName],argumentRules:[grantRule(['x-search'])],skills:two},declared)
  assert.ok(hint?.includes('x-search')&&!hint.includes('brief'),hint)
@@ -214,4 +163,9 @@ test('审查修复 R1：提示部件只列本人已勾选的技能；带图片�
  const withApplication=sent[1]!.content
  assert.deepEqual(withApplication.map(part=>part.type),['text','text','text','text','image'])
  assert.equal(withApplication[0]!.text,'固定目标');assert.equal(withApplication[1]!.text,await skillHttpRunHint(run,declared));assert.equal(withApplication[2]!.text,catalog);assert.equal(withApplication[3]!.text,runDateLine())
+})
+
+test('固定运行仍列出 Skill 时，员工当前撤权在调用方解析阶段即拒绝',async()=>{
+ const denied=authorizer({current:[]});await assert.rejects(denied.as(task),forbidden(/已撤销/))
+ const allowed=authorizer({current:['x-search']});assert.equal((await allowed.as(task)).runId,'run-1')
 })

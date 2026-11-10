@@ -19,7 +19,7 @@ export function isSubagentDelegationRule(rule:TaskToolArgumentRule):boolean{
  * 展示信息（技能名、来源、目标 origin、应用身份与 HTTP 范围就绪状态）随候选逐项到达。
  */
 export const skillHttpToolName='teloa_skill_http'
-export type SkillHttpGrantCandidate={skill:string;origins:string[];configured?:boolean;source:'role'|'industry'}
+export type SkillHttpGrantCandidate={skill:string;configured?:boolean;source:'role'|'industry'}
 /** 有限参数不是都指向正文版本；目录工具只接受服务端约定的固定参考服务。 */
 export function roleToolGrantArgumentKind(rule:TaskToolArgumentRule,args:Record<string,string|number|boolean|null>):'resource'|'catalog'|'templates'|'application'|undefined{
  if(rule.name===applicationCallToolName){try{readApplicationOperationGrant(args);return 'application'}catch{return undefined}}

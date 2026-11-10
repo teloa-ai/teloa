@@ -12,7 +12,7 @@ registerHooks({
 const {RoleToolGrantOptions}=await import('../lib/types/client/RoleToolGrants.js')
 const {translateMessage}=await import('../lib/types/client/i18n/messages.js')
 
-const skillHttp=[{skill:'x-search',origins:['https://api.x.ai'],configured:true,source:'role' as const},{skill:'mx-finance-search',origins:['https://api.example.com'],configured:false,source:'industry' as const}]
+const skillHttp=[{skill:'x-search',configured:true,source:'role' as const},{skill:'mx-finance-search',configured:false,source:'industry' as const}]
 const webAndSkillHttp={roleVersion:3,rules:[{name:'web_search',allowed:[],anyArguments:true},{name:'teloa_skill_http',allowed:[{skill:'x-search'},{skill:'mx-finance-search'}]}],skillHttp}
 const render=(candidates:unknown,locale='en')=>renderToStaticMarkup(createElement(RoleToolGrantOptions as never,{candidates,names:{},selected:[],toggle:()=>{},disabled:false,locale,t:(key:string,params?:Record<string,string|number>)=>translateMessage(locale as never,key as never,params)}))
 const labels=(html:string)=>[...html.matchAll(/<label[^>]*>.*?<\/label>/g)].map(match=>match[0])
@@ -49,14 +49,14 @@ test('后台工作、协作与检索授权使用三种定稿语言的动作名�
  }
 })
 
-test('技能接口代发候选逐项成行：每项一个带分隔样式的 label，名称与来源、密钥状态分开，英文不连成一串',()=>{
+test('技能接口代发候选逐项成行：每项一个带分隔样式的 label，名称与来源、应用就绪状态分开，英文不连成一串',()=>{
  const html=render(webAndSkillHttp)
  const rows=labels(html)
  assert.ok(rows.length>=3,html)
  for(const row of rows)assert.match(row,/^<label class="grantOption">/,row)
  const skillRows=rows.filter(row=>row.includes('x-search')||row.includes('mx-finance-search'))
  assert.equal(skillRows.length,2)
- assert.match(skillRows[0]!,/<span>x-search \(calls https:\/\/api\.x\.ai\)<\/span><small>[^<]+<\/small><small>[^<]+<\/small><\/label>$/)
+ assert.match(skillRows[0]!,/<span>x-search<\/span><small>[^<]+<\/small><small>[^<]+<\/small><\/label>$/)
  assert.ok(!/<small> /.test(html),'small 不再靠前导空格与前文隔开')
 })
 

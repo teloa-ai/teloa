@@ -3,7 +3,7 @@ import {readApplicationProgramPermission,applicationProgramDigest,readApplicatio
 import {readApplicationSelectionsRequest,readApplicationSelection,applicationCallToolName,applicationGrantRule,applicationOperationGrants,readApplicationAccessView,readApplicationConnection,readApplicationCredential,readApplicationProxyCredential,readApplicationBinding,readApplicationMcpCatalog,readMarketLibraryPage,type ApplicationAccessView,type ApplicationOperationGrant,type ApplicationSubject,type MarketLibraryEntry} from '@teloa/contract'
 import type {RoleToolGrantApi} from './role-tool-grant-api.js'
 import type {createRoleApi} from './role-api.js'
-import {applicationFields,readApplicationSkillHttpSource,readApplicationSkillHttpMapping} from '@teloa/contract'
+import {applicationFields} from '@teloa/contract'
 
 export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=>Promise<unknown>,roles:ReturnType<typeof createRoleApi>,grants:RoleToolGrantApi,newId=()=>crypto.randomUUID(),recovery?:{owner:string;journal:RecoveryJournal}){
  type Snapshot={value?:ApplicationAccessView;installed?:MarketLibraryEntry[];roles?:Awaited<ReturnType<typeof roles.list>>;loading:boolean;saving:boolean;error?:unknown;pending:boolean;lastChange?:{endpoint:string;value:unknown};executor?:ApplicationExecutorStatus|undefined;executorLoading:boolean;executorError?:unknown}
@@ -55,7 +55,6 @@ export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=
   },
   discard(){if(state.saving)return;if(pending?.endpoint==='applications/selections'||recoveryError)recovery?.journal.clear();recoveryError=undefined;pending=undefined;if(permissionPending)grants.discard();permissionPending=false;state={...state,pending:false,error:undefined};emit()},
   rolePermissions:(id:string)=>grants.get(id),
-  async describeSkillHttp(skill:string,subject:ApplicationSubject){const row=applicationFields(await call('applications/skill-http/describe',{skill,subject}),['source','mappings']);if(!Array.isArray(row.mappings))throw Error('旧技能关联信息不完整。');return {source:row.source===null?null:readApplicationSkillHttpSource(row.source),mappings:row.mappings.map(readApplicationSkillHttpMapping)}},
   async permissions(subject:ApplicationSubject,connectionId:string,selected:ApplicationOperationGrant[],baseline:{roleVersion:number;grant:Awaited<ReturnType<RoleToolGrantApi['get']>>['grant']}|undefined,ownerPermissionVersion?:number){
    readPending();if(!state.value||state.saving||pending||permissionPending)throw Error('请先读取并核对当前配置。')
    if(subject.kind==='owner'){pending={endpoint:'applications/permissions',input:{requestId:newId(),expectedVersion:ownerPermissionVersion??state.value.ownerPermissionVersion,grants:[...state.value.ownerPermissions.filter(row=>row.connectionId!==connectionId),...selected]}};return send()}

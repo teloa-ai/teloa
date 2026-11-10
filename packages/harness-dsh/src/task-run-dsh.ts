@@ -39,9 +39,9 @@ import {readSessionEvents} from './session-events.ts'
 import {readModelVision,visionAllowsImages,type ModelVision} from './model-vision.ts'
 import {teamDelegationTools} from './role-tool-grants.ts'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import {skillHttpGrantedSkills,skillHttpToolName} from './skill-http-tool.ts'
-import {skillSecretHint} from './skill-secret-hint.ts'
-import type {ResolvedSkillSecrets} from './skill-secrets.ts'
+import {skillHttpGrantedSkills,skillHttpToolName} from './skill-http-authorization.ts'
+import {skillApplicationHint} from './skill-application-hint.ts'
+import type {ApplicationSkillHttpSource} from '@teloa/contract'
 import type {Agent} from '@deepseek-ai/dsh-agent'
 import type {createNativeWorkInput} from './native-work-input.ts'
 import {createUserMessage} from '@deepseek-ai/dsh-llm'
@@ -305,16 +305,16 @@ export function leaseTaskRunMethods(agent:Pick<Agent,'ctx'>,skills:TaskRun['skil
 
 /**
  * 任务会话的代发调用提示（规格 2026-09-27 §5.3）：任务会话不开放 `skill` 工具，加载提示不会出现，改由发送时追加一个 text 部件。
- * 只在本次运行授权了 teloa_skill_http 时，对运行快照里「本人已勾选、受管安装且目录声明了密钥」的技能逐条输出 `skillSecretHint`；
+ * 只在本次运行授权了 teloa_skill_http 时，对运行快照里「本人已勾选、当前启用且与快照一致的受管安装」的技能逐条输出 `skillApplicationHint`；
  * 部件不进 `inputText`，历史运行输入的逐字核对不受影响。
  */
-export async function skillHttpRunHint(run:Pick<TaskRun,'allowedTools'|'skills'|'argumentRules'>,declared:(skill:string)=>Promise<ResolvedSkillSecrets|undefined>):Promise<string|undefined>{
+export async function skillHttpRunHint(run:Pick<TaskRun,'allowedTools'|'skills'|'argumentRules'>,source:(skill:string)=>Promise<ApplicationSkillHttpSource|undefined>):Promise<string|undefined>{
  if(!run.allowedTools?.includes(skillHttpToolName))return undefined
  const granted=skillHttpGrantedSkills(run.argumentRules),hints:string[]=[]
  for(const skill of run.skills??[]){
   if(skill.provider!=='teloa-market'||!skill.managed||!granted.includes(skill.name))continue
-  const resolved=await declared(skill.name)
-  if(resolved?.secrets.length)hints.push(skillSecretHint(skill.name,resolved.secrets,resolved.httpGuide))
+  const resolved=await source(skill.name)
+  if(resolved?.skill===skill.name&&resolved.installationId===skill.managed.installationId)hints.push(skillApplicationHint(skill.name))
  }
  return hints.length?hints.join('\n'):undefined
 }
@@ -397,7 +397,7 @@ export async function prepareDshTaskSession(ctx:Context,sessionId:string,agentPr
 }
 
 /** 公开 SessionController 解析身份；有固定模型时经附件准入 + Agent 队列发送，SessionStore 落盘。 */
-export function dshTaskRunPorts(ctx:Context,owner:string,inspect:(sessionId:string)=>Promise<{ownerId:string;sessionId:string;status:string}>,loadKnowledge?:TaskRunPorts['loadKnowledge'],resolveManaged?:ManagedRunSkillResolver,readManagedAvailability?:ReadManagedSkillAvailability,ensureRunSkills?:(run:TaskRun,signal:AbortSignal)=>Promise<void>,loadExactManaged?:ExactManagedSkillLoader,readRoleScopes?:ReadRoleScopes,runtimeLinks?:TaskRunRuntimeLinks,prepareModel?:Parameters<typeof createTaskModelRouting>[1],declaredSkillSecrets?:(skill:string)=>Promise<ResolvedSkillSecrets|undefined>,nativeInput?:DshTaskNativeInput,goal?:Pick<TaskRunPorts,'goalObservation'|'stopGoal'>,runtimeId:string=taskRunRuntimeId):DshTaskRunPorts{
+export function dshTaskRunPorts(ctx:Context,owner:string,inspect:(sessionId:string)=>Promise<{ownerId:string;sessionId:string;status:string}>,loadKnowledge?:TaskRunPorts['loadKnowledge'],resolveManaged?:ManagedRunSkillResolver,readManagedAvailability?:ReadManagedSkillAvailability,ensureRunSkills?:(run:TaskRun,signal:AbortSignal)=>Promise<void>,loadExactManaged?:ExactManagedSkillLoader,readRoleScopes?:ReadRoleScopes,runtimeLinks?:TaskRunRuntimeLinks,prepareModel?:Parameters<typeof createTaskModelRouting>[1],applicationSkillSource?:(skill:string)=>Promise<ApplicationSkillHttpSource|undefined>,nativeInput?:DshTaskNativeInput,goal?:Pick<TaskRunPorts,'goalObservation'|'stopGoal'>,runtimeId:string=taskRunRuntimeId):DshTaskRunPorts{
  const store=Reflect.get(ctx,'sessions') as unknown as SessionStore
  const ensureModels=createTaskModelRouting(ctx,prepareModel)
  type ContinuationProof={unknown?:true;errorRecovery?:true;stoppedContinuation?:true;previous:TaskRun;team:ReadonlySet<string>|undefined;goal:Parameters<typeof observeTaskRun>[3]}
@@ -708,7 +708,7 @@ export function dshTaskRunPorts(ctx:Context,owner:string,inspect:(sessionId:stri
      // 日期单独一个 text 部件：固定输入是后端冻结的 JSON 快照，往正文里追加会让它不再可整段解析。
      const dateLine:PromptTextPart={type:'text',text:runDateLine()}
      // 代发提示读取失败只降级为不带提示（与技能加载提示同一口径），不阻断本次发送；警告只记错误类别。
-     const hint=declaredSkillSecrets?await skillHttpRunHint(run,declaredSkillSecrets).catch((error:unknown)=>{ctx.logger.warn(JSON.stringify({event:'skill-secret.hint-skipped',runId:run.id,error:error instanceof Error?error.name:'Error'}));return undefined}):undefined
+     const hint=applicationSkillSource?await skillHttpRunHint(run,applicationSkillSource).catch((error:unknown)=>{ctx.logger.warn(JSON.stringify({event:'skill-application.hint-skipped',runId:run.id,error:error instanceof Error?error.name:'Error'}));return undefined}):undefined
      signal.throwIfAborted()
      const applicationHint=await ports.applicationHint?.(run)
      const hintParts:PromptTextPart[]=[...(hint?[{type:'text' as const,text:hint}]:[]),...(applicationHint?[{type:'text' as const,text:applicationHint}]:[])]

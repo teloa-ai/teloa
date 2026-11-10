@@ -7,7 +7,7 @@ import {businessResultToolNames} from './business-result-tools.ts'
 import {businessChangeSetToolNames} from './business-change-set-tools.ts'
 import {businessRecordToolNames} from './business-record-tools.ts'
 import {knowledgeSearchToolName} from './local-retrieval.ts'
-import {skillHttpGrantedSkills,skillHttpToolName} from './skill-http-tool.ts'
+import {skillHttpGrantedSkills,skillHttpToolName} from './skill-http-authorization.ts'
 import {isPublicReferenceSourceId} from '@teloa/backend'
 export const roleToolGrantEndpoints=['role-tools/get','role-tools/change','role-tools/candidates']
 /** 公共参考资料 MCP 的 server 名；资源工具的 server 参数只认这一个值。 */
@@ -31,7 +31,7 @@ export const subagentTaskToolRule:TaskToolArgumentRule={name:subagentTaskToolNam
  * 本地检索 `teloa_knowledge_search` 同理（规格 §7.2）：查询词是自由文本，范围由工具按任务目标范围核对（`local-retrieval.ts`）。
  * 技能代发 `teloa_skill_http` 例外（规格 2026-09-27 §5.1 审查修复 R1 M-1）：授权按「岗位 × 技能」逐项保存为 `{name,allowed:[{skill}]}`，
  * 这里给的整工具形状只作运行准备复核时的**形状候选**——保存时已按授权页枚举候选逐项核对，运行准备只校验形状，
- * 调用时再按已勾选技能、运行技能快照与当前受管选定安装三重核对（`skill-http-tool.ts`）。授权页候选由 `roleGrantPageRules` 换成逐技能枚举。
+ * 调用时再按已勾选技能、运行技能快照与当前受管选定安装三重核对（`skill-http-authorization.ts`）。授权页候选由 `roleGrantPageRules` 换成逐技能枚举。
  * `orchestration` 缺省为全部编排名（运行准备只做形状复核）；授权页传岗位预设实际提供的编排工具（`presetOrchestrationToolNames`）。
  */
 export function taskRunToolRules(available:readonly TaskToolArgumentRule[],orchestration:readonly string[]=orchestrationTools):TaskToolArgumentRule[]{
@@ -55,23 +55,21 @@ export const externalEgressTools=['web_fetch','web_search'] as const
 export const roleGrantToolNames=[referenceReadTool,...mcpResourceTools,subagentTaskToolName,...teamDelegationTools,...orchestrationTools,...externalEgressTools,...nativeGrantToolNames,...workspaceFileToolNames,...businessResultToolNames,...businessChangeSetToolNames,...businessRecordToolNames,knowledgeSearchToolName,skillHttpToolName,applicationCallToolName] as readonly string[]
 // 技能代发只能按岗位授予（规格 2026-09-27 §5.1）：不进外发类工具（那会被上网闸按 web_fetch 口径改判），自授权集由任务守卫装配期拒绝。
 if((externalEgressTools as readonly string[]).includes(skillHttpToolName))throw Error('技能代发工具不能列入外发类工具。')
-/** 授权页上技能代发候选：技能名、来源、声明目标，以及此员工是否已有可用的应用关联、身份和 HTTP 范围。 */
-export type SkillHttpGrantCandidate={skill:string;origins:string[];configured?:boolean;source:'role'|'industry'}
+/** 授权页上技能代发候选：技能名、来源，以及此员工是否已有可用的应用身份和 HTTP 操作。 */
+export type SkillHttpGrantCandidate={skill:string;configured?:boolean;source:'role'|'industry'}
 /**
  * 候选（规格 2026-09-27 §5.1 审查修复 R1 M-1）：岗位本身绑定的技能与岗位在行业加载里的职责技能都列出并标来源，
- * 只收「目录声明了密钥、当前为受管选定安装且启用」的技能；同名以岗位来源为准只列一次。
- * `declared` 已按安装绑定与胜出者核对目录来源（`declaredSkillSecretsResolver`）；`selected` 只认受管选定安装。
+ * 只收「当前为受管选定安装且启用」的技能；同名以岗位来源为准只列一次。
+ * `selected` 只认受管选定安装；选用 Skill 不会产生应用操作权限。
  */
-export async function skillHttpGrantCandidates(skills:readonly {name:string;source:'role'|'industry'}[],ports:{selected:(skill:string)=>Promise<{availability:string}|undefined>;declared:(skill:string)=>Promise<{secrets:readonly {endpoints:readonly {origin:string}[]}[]}|undefined>;configured:(skill:string)=>Promise<boolean|undefined>}):Promise<SkillHttpGrantCandidate[]>{
+export async function skillHttpGrantCandidates(skills:readonly {name:string;source:'role'|'industry'}[],ports:{selected:(skill:string)=>Promise<{availability:string}|undefined>;configured:(skill:string)=>Promise<boolean|undefined>}):Promise<SkillHttpGrantCandidate[]>{
  const result:SkillHttpGrantCandidate[]=[],seen=new Set<string>()
  for(const {name:skill,source} of skills){
   if(seen.has(skill))continue
   seen.add(skill)
   if((await ports.selected(skill))?.availability!=='enabled')continue
-  const declared=await ports.declared(skill)
-  if(!declared?.secrets.length)continue
   const configured=await ports.configured(skill)
-  result.push({skill,origins:[...new Set(declared.secrets.flatMap(secret=>secret.endpoints.map(endpoint=>endpoint.origin)))],...(configured===undefined?{}:{configured}),source})
+  result.push({skill,...(configured===undefined?{}:{configured}),source})
  }
  return result
 }

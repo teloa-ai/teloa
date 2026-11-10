@@ -460,7 +460,7 @@ test('未授权的执行态会话在写记录之前就被拒：记录写口一�
 
 test('teloa_skill_http 不是外发类基线成员，也不自授权（它自己判上网策略与身份）',async()=>{
  const {externalEgressTools}=await import('../src/role-tool-grants.ts')
- const {skillHttpToolName}=await import('../src/skill-http-tool.ts')
+ const {skillHttpToolName}=await import('../src/skill-http-authorization.ts')
  assert.ok(!(externalEgressTools as readonly string[]).includes(skillHttpToolName))
  const source=await import('node:fs').then(fs=>fs.readFileSync(new URL('../src/index.ts',import.meta.url),'utf8'))
  assert.ok(!/selfAuthorizedToolNames=\[[^\]]*teloa_skill_http/.test(source))

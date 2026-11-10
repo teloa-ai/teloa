@@ -19,7 +19,7 @@ export function applicationRestoreState(comparison:TeamConfigurationComparison):
  if(!('applications'in comparison.current)||!('applications'in comparison.target.snapshot))throw bad()
  return {current:comparison.current.applications,target:comparison.target.snapshot.applications}
 }
-/** 恢复连接选择不增删真实账号或权限；旧 HTTP 映射变化另由相应采用层处理。 */
+/** 恢复连接选择不增删真实账号或权限。 */
 export function supportsApplicationRestoration(comparison:TeamConfigurationComparison,difference:TeamConfigurationDifference):boolean{
  if(difference.layer!=='application-connections')return false
  const {current,target}=applicationRestoreState(comparison)
@@ -27,8 +27,8 @@ export function supportsApplicationRestoration(comparison:TeamConfigurationCompa
   const id=difference.key.slice((prefix+'connection:').length),a=current.connections.find(c=>c.id===id),b=target.connections.find(c=>c.id===id)
   return difference.action!=='replace'||!!a&&!!b&&canonical({...a,name:''})===canonical({...b,name:''})
  }
- const id=difference.key.slice((prefix+'employee:').length),a=current.employees.find(e=>e.roleId===id),b=target.employees.find(e=>e.roleId===id)
- return 'employees'in comparison.current&&comparison.current.employees.some(e=>e.roleId===id)&&'employees'in comparison.target.snapshot&&comparison.target.snapshot.employees.some(e=>e.roleId===id)&&canonical(a?.skillHttpMappings??[])===canonical(b?.skillHttpMappings??[])
+ const id=difference.key.slice((prefix+'employee:').length)
+ return 'employees'in comparison.current&&comparison.current.employees.some(e=>e.roleId===id)&&'employees'in comparison.target.snapshot&&comparison.target.snapshot.employees.some(e=>e.roleId===id)
 }
 export function applicationRestoreDefaults(comparison:TeamConfigurationComparison,keys:readonly string[]):Omit<TeamConfigurationRestoreApplications['defaults'][number],'ready'>[]{
  const {current,target}=applicationRestoreState(comparison),rows:ReturnType<typeof applicationRestoreDefaults>=[]

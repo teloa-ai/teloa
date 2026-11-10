@@ -37,7 +37,7 @@ export type MarketSessionToolsPorts=Pick<PlanToolsPorts,'owner'|'conversation'|'
  skills:(endpoint:'skill-installations/preview'|'skill-installations/install',payload:unknown)=>Promise<unknown>
  mcp:(endpoint:'mcp-connections/add'|'mcp-connections/connect'|'mcp-connections/list'|'mcp-connections/program',payload:unknown,signal?:AbortSignal,management?:ResourceManagementAuthorization)=>Promise<unknown>
  connectorEntry:(catalogId:string)=>MarketCatalogConnectorEntry|undefined
- /** 技能条目声明的密钥，按条目 id 取；与 teloa_skill_http、密钥页、加载提示同一来源函数（审查 R1 M-1）。 */
+ /** 技能条目声明的密钥，按条目 id 取；由目录声明与密钥页共用来源函数（审查 R1 M-1）。 */
  skillSecrets:(entryId:string)=>MarketCatalogSkillSecret[]
  /** 条目的调用指引与共享密钥组、组内全部目录条目（同上来源）：安装确认卡指纹与存储指纹同源（审查修复 R1 裁定 4）。 */
  skillSecretMeta:(entryId:string)=>{httpGuide?:MarketCatalogText;secretGroup?:string}

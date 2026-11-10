@@ -7,7 +7,8 @@ import {ToolRuntime} from '@deepseek-ai/dsh-tools'
 import {parse} from 'yaml'
 import ts from 'typescript'
 import {registerLocalRetrieval,knowledgeSearchToolName} from '../src/local-retrieval.ts'
-import {registerSkillHttpTool,skillHttpToolName} from '../src/skill-http-tool.ts'
+import {registerSkillHttpApplicationTool} from '../src/application-skill-http.ts'
+import {skillApplicationHttpToolName as skillHttpToolName} from '@teloa/contract'
 import {presetBodyDigest,presetBodyNormalizedDigest,readPresetBodyFacts} from '../src/composition-safety.ts'
 
 const han=/\p{Script=Han}/u
@@ -21,22 +22,20 @@ test('默认检索与技能HTTP工具发送英文说明，注册不执行，参�
   humanActor:unexpected,retrieval:unexpected,embedding:()=>undefined,admit:work=>work(),log:()=>{},
  })
  t.after(()=>retrieval.dispose())
- registerSkillHttpTool(ctx,{
-  skillVisible:unexpected,readForUse:unexpected,allow:()=>false,webPolicy:unexpected,audit:()=>{},
-  authorize:unexpected,approvalPolicy:()=>undefined,
- })
+ registerSkillHttpApplicationTool(ctx,{owner:'copy-test-owner',service:unexpected,source:unexpected,visible:unexpected,skillCaller:unexpected,caller:unexpected,approvalPolicy:()=>undefined})
+
  const search=ctx.tools.get(knowledgeSearchToolName)!,http=ctx.tools.get(skillHttpToolName)!
  assert.deepEqual(search.parameters,{type:'object',properties:{query:{type:'string'},limit:{type:'integer'}},required:['query']})
- assert.deepEqual(http.parameters,{type:'object',properties:{skill:{type:'string'},method:{type:'string',enum:['GET','POST','PUT','PATCH','DELETE']},url:{type:'string'},headers:{type:'string'},body:{type:'string'}},required:['skill','method','url']})
+ assert.deepEqual(http.parameters,{type:'object',properties:{skill:{type:'string'},application:{type:'string'},operation:{type:'string'},parameters:{type:'string'}},required:['skill','application','operation','parameters']})
  const schemas=ctx.tools.schemas().filter(row=>[knowledgeSearchToolName,skillHttpToolName].includes(row.name))
  assert.equal(schemas.length,2)
  assert.doesNotMatch(JSON.stringify(schemas),han,'真实原生工具目录的模型说明与参数不混入中文静态文案')
  assert.match(search.description,/authorized.*enrolled|enrolled.*authorized/i)
  for(const field of ['citationPath','sourceId','resourceId','coverage.searched','coverage.pending','1–500','1–8','default 5'])assert.ok(search.description.includes(field),field)
  assert.match(search.description,/unsearched.*verified/)
- assert.match(http.description,/Teloa injects.*secrets/)
- for(const header of ['Accept','Accept-Language','Content-Type','User-Agent','Idempotency-Key'])assert.ok(http.description.includes(header),header)
- assert.match(http.description,/POST.*PUT.*PATCH.*DELETE.*approval/)
+ assert.match(http.description,/platform resolves.*credentials/)
+ for(const field of ['application','operation','parameters','@http'])assert.ok(http.description.includes(field),field)
+ assert.match(http.description,/Approval follows the application operation policy/)
 })
 
 test('默认能力目录说明为英文且仍只读；设备语音继续委托可信原provider',async()=>{

@@ -15,11 +15,11 @@ const userFacingSources=[
   // 会话确认卡、拒绝理由与工具说明（模型会原样复述给用户）
   'packages/harness-dsh/src/market-session-tools.ts',
   'packages/harness-dsh/src/skill-install-tools.ts',
-  'packages/harness-dsh/src/skill-http-tool.ts',
+  'packages/harness-dsh/src/application-response.ts',
   'packages/harness-dsh/src/skill-secrets.ts',
   'packages/harness-dsh/src/business-definition-tools.ts',
   'packages/harness-dsh/src/credential-guards.ts',
-  'packages/harness-dsh/src/skill-secret-hint.ts',
+  'packages/harness-dsh/src/skill-application-hint.ts',
   'packages/harness-dsh/src/task-tool-guard.ts',
   // IM 渠道状态与报错（设置页直接显示）
   'packages/im-gateway/src/channels/feishu-sdk.ts',

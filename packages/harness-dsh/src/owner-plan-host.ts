@@ -13,7 +13,7 @@ import {resolveTaskModelPolicy} from './task-model-dsh.ts'
 import {resolveDshTaskPreset} from './task-run-dsh.ts'
 import {readSessionEvents} from './session-events.ts'
 import {ownerExternalHarnessToolRules} from './external-harness-policy.ts'
-import {skillHttpGrantedSkills,skillHttpToolName} from './skill-http-tool.ts'
+import {skillHttpGrantedSkills,skillHttpToolName} from './skill-http-authorization.ts'
 import {captureOwnerRunOrchestration} from './owner-run-orchestration.ts'
 type PoolClient=Parameters<OwnerPlanAuthority['verifySource']>[0]
 

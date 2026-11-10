@@ -18,6 +18,16 @@ after(async()=>{await pool?.end();await container?.stop()})
 
 /** 2026-11-10核对统一初始化链与静态DDL的完整表清单；期待不在测试运行时从被测实现推导。 */
 const expectedTables=[
+ // 当前应用目标、程序许可、代理身份及交办父子关系；核对正式 DDL 后固定清单。
+ "teloa_application_conversation_target_references",
+ "teloa_application_program_permissions",
+ "teloa_application_proxy_credentials",
+ "teloa_conversation_report_tasks",
+ "teloa_conversation_work_successors",
+ "teloa_conversation_work_task_parents",
+ "teloa_project_application_targets",
+ "teloa_task_application_targets",
+ "teloa_task_run_application_targets",
  // 应用与知识采用、员工选择及实际连接默认版本。
  "teloa_application_adoption_history",
  "teloa_application_adoption_lineage",
@@ -83,7 +93,6 @@ const expectedTables=[
  "teloa_application_mcp_catalogs",
  "teloa_application_owner_permissions",
  "teloa_application_run_bindings",
- "teloa_application_skill_http_mappings",
  "teloa_artifact_input_versions",
  "teloa_artifact_source_snapshots",
  "teloa_business_configuration_restorations",

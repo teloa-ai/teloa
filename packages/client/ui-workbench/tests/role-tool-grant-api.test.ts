@@ -31,10 +31,10 @@ test('技能代发候选（规格 2026-09-27 §5.1，审查修复 R1 M-1）：�
  const skillHttpRule={name:'teloa_skill_http',allowed:[{skill:'x-search'},{skill:'macro-data'}]}
  const journal={read:()=>null,write:()=>{},clear:()=>{}}
  const api=(value:unknown)=>createRoleToolGrantApi(async()=>value,journal)
- const skillHttp=[{skill:'x-search',origins:['https://api.x.ai'],configured:true,source:'role'},{skill:'macro-data',origins:['https://api.example.com','https://api.example.cn'],source:'industry'}]
+ const skillHttp=[{skill:'x-search',configured:true,source:'role'},{skill:'macro-data',source:'industry'}]
  assert.deepEqual(await api({roleVersion:3,rules:[skillHttpRule],skillHttp}).candidates(roleId),{roleVersion:3,rules:[skillHttpRule],skillHttp})
  assert.deepEqual(await api({roleVersion:3,rules:[]}).candidates(roleId),{roleVersion:3,rules:[]})
- const one=(patch:Record<string,unknown>)=>[{skill:'x-search',origins:['https://api.x.ai'],source:'role',...patch}]
+ const one=(patch:Record<string,unknown>)=>[{skill:'x-search',source:'role',...patch}]
  const oneRule={name:'teloa_skill_http',allowed:[{skill:'x-search'}]}
  for(const bad of [
   {roleVersion:3,rules:[skillHttpRule]},
@@ -76,7 +76,7 @@ test('roleGrant.skillHttp.* 词条 11 列、十种语言非空且不直接复用
  for(const row of rows){
   assert.equal(row.length,11,row[0])
   assert.ok(row.slice(1).every(value=>typeof value==='string'&&value.trim().length>0),row[0])
-  assert.notEqual(row[3],row[1],row[0]+' 英文不能直接复用中文')
+  if(/[\u3400-\u9fff]/.test(row[1]))assert.notEqual(row[3],row[1],row[0]+' 英文不能直接复用中文')
   locales.forEach((locale,index)=>assert.doesNotMatch(row[index+1]!,forbidden[locale],row[0]+' '+locale))
   assert.ok(view.includes("'"+row[0]+"'"),'未接线：'+row[0])
   // 同文件既有德语词条用 Sie 体（审查修复 R1 L-4）

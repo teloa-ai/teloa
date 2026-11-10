@@ -11,7 +11,6 @@ export async function applicationSelections(db:Db,owner:string,roleIds:readonly 
  const rows=(await db.query(`select r.role_id,s.version,s.value,coalesce((select jsonb_agg(distinct connection_id order by connection_id) from (
   select connection_id::text from teloa_application_bindings where owner_id=$1 and subject_key='employee:'||r.role_id::text
   union select value->>'connectionId' from teloa_application_defaults where owner_id=$1 and subject_key='employee:'||r.role_id::text
-  union select connection_id::text from teloa_application_skill_http_mappings where owner_id=$1 and subject_key='employee:'||r.role_id::text
  ) legacy where s.role_id is null),'[]'::jsonb) legacy from unnest($2::uuid[]) r(role_id) left join teloa_application_selections s on s.owner_id=$1 and s.role_id=r.role_id order by r.role_id`,[owner,[...new Set(roleIds)]])).rows
  return rows.map(row=>row.value?storedApplicationSelection(row):readApplicationSelection({roleId:row.role_id,version:0,connectionIds:row.legacy}))
 }
@@ -22,7 +21,7 @@ export async function selectApplicationRules(db:Db,owner:string,roleId:string,ru
  const row=(await db.query('select * from teloa_application_selections where owner_id=$1 and role_id=$2',[owner,roleId])).rows[0]
  return selectedApplicationRules(rules,row?storedApplicationSelection(row):undefined)
 }
-/** 调用者持有团队、应用和员工锁，准备阶段负责验证连接来源、默认选择及旧映射依赖。 */
+/** 调用者持有团队、应用和员工锁，准备阶段负责验证连接来源、默认选择。 */
 export async function applyApplicationSelections(db:Db,owner:string,changes:ApplicationSelection[]):Promise<ApplicationSelection[]>{
  if(!changes.length)return []
  if(changes.some(c=>c.version>=2147483647))throw new WorkError('teloa/conflict','员工应用选择版本已达上限。')

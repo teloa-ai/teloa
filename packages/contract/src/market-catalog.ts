@@ -399,7 +399,7 @@ const forbiddenModelHeaders=new Set([...forbiddenSecretHeaders,...routingSpoofHe
 const forbiddenModelHeaderSegments=new Set(['auth','authorization','token','secret','session','cookie','password','passwd','credential','credentials','signature','apikey'])
 /** 分段模式的显式例外（归一名）：命中分段规则但语义不是凭据的头。 */
 export const modelHeaderSegmentExceptions:readonly string[]=Object.freeze(['idempotency-key'])
-// 宿主基础白名单（skill-http-tool.ts allowedHeader）：allowHeaders 再列出即为冗余，读取期拒绝。
+// 目录声明基础请求头白名单：allowHeaders 再列出即为冗余，读取期拒绝。
 const skillHttpBaseHeaders=new Set(['accept','accept-language','content-type','user-agent','idempotency-key'])
 /**
  * 头名归一：小写并把 `_` 换成 `-`。CGI / WSGI / PHP 类后端把 `-` 与 `_` 映射成同一个环境变量（含 httpoxy 的 `Proxy`→`HTTP_PROXY`），

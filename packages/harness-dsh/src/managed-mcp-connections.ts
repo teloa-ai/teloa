@@ -16,7 +16,7 @@ import {credentialSlotStore,migrateLegacyMcpCredentials,type McpCredentialPort,t
 import {isCredentialStoreLocked} from './credentials/store-state.ts'
 import {getToolResourceProvenance,type ToolResourceProvenance,type ToolResourceSource} from './tool-resource-provenance.ts'
 import {readCustomMcpDefinition,customMcpDefinitionHash,type CustomMcpDefinition} from './custom-mcp-definition.ts'
-import {bodyPreview} from './skill-http-tool.ts'
+import {bodyPreview} from './application-response.ts'
 import {isExplicitNativeFullAccess} from './native-auto-review-guard.ts'
 import {readCustomMcpToolReview,type CustomMcpToolReview} from './custom-mcp-tool-review.ts'
 import {AsyncLocalStorage} from 'node:async_hooks'

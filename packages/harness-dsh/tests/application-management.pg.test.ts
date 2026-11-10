@@ -114,7 +114,7 @@ test('真实工具复用页面绑定、授权和默认记录，账号绑定不�
  const defaulted=await f.change('default'),configured=await f.configuration()
  assert.equal(configured.revision!.version,bound.revision!.version+1);assert.equal(configured.revision!.change.requestId,defaulted.value.requestId)
  const snapshot=configured.revision!.snapshot;assert.equal(snapshot.format,'teloa.team-configuration/v4');if(snapshot.format!=='teloa.team-configuration/v4')throw Error('missing applications')
- assert.deepEqual(snapshot.applications.employees,[{roleId:f.role.id,connections:[f.connection.id],defaults:[{application:'example.apps/logs',connectionId:f.connection.id}],skillHttpMappings:[]}])
+ assert.deepEqual(snapshot.applications.employees,[{roleId:f.role.id,connections:[f.connection.id],defaults:[{application:'example.apps/logs',connectionId:f.connection.id}]}])
  assert.deepEqual(await f.configuration('AppSec'),other);assert.ok(!JSON.stringify(configured).includes(f.credential.id))
  const view=await f.app.list(f.owner,{}),current=await f.read(),stored=await f.saved()
  assert.deepEqual(view.bindings,[current.binding]);assert.deepEqual(view.defaults,[current.default]);assert.deepEqual(applicationOperationGrants(stored.grant!.rules),current.permissions)

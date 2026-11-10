@@ -94,7 +94,7 @@ const skillReferences=`coalesce((select jsonb_agg(x.plan_id order by x.plan_id) 
  (select coalesce(jsonb_agg(ref order by ref),'[]'::jsonb) from (${teamConfigurationInstanceTables.map(({kind,refs})=>`select '${kind}:'||x.instance_id ref from ${refs} x where x.owner_id=r.owner_id and x.scope=r.scope and x.version=r.version`).join(' union all ')}) actual_refs) as instance_refs`
 const knowledgeReferences=(snapshot:TeamConfigurationComposition)=>'knowledge'in snapshot?snapshot.knowledge.resources.map(resource=>resource.resourceId).sort():[]
 const connectionReferences=(snapshot:TeamConfigurationComposition)=>'applications'in snapshot?snapshot.applications.connections.map(connection=>connection.id).sort():[]
-const installationReferences=(snapshot:TeamConfigurationComposition)=>[...new Set([...snapshot.skills.map(skill=>skill.installationId),...('applications'in snapshot?snapshot.applications.employees.flatMap(employee=>employee.skillHttpMappings.map(mapping=>mapping.installationId)):[])])].sort()
+const installationReferences=(snapshot:TeamConfigurationComposition)=>[...new Set(snapshot.skills.map(skill=>skill.installationId))].sort()
 const instanceReferences=(snapshot:TeamConfigurationComposition)=>'packageInstances'in snapshot?[...new Set(snapshot.packageInstances.map(instance=>instance.kind+':'+instance.instanceId))].sort():[]
 
 const planReferences=(snapshot:TeamConfigurationComposition)=>'plans'in snapshot?snapshot.plans.map(plan=>plan.planId).sort():[]
