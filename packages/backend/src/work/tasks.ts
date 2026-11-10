@@ -354,7 +354,7 @@ export class TaskService{
    }
    if(ownerPlanExecutor)await client.query('update teloa_tasks set owner_executor=$3 where owner_id=$1 and id=$2 returning *',[owner,taskId,JSON.stringify(ownerPlanExecutor)]).then(updated=>{result.rows[0]=updated.rows[0]})
    const task=readStoredTask(result.rows[0])
-   if(parent)await seedConversationTaskTargets(client,owner,task.id,readStoredConversationWorkRequest(parent.row))
+   if(parent)await seedConversationTaskTargets(client,owner,task.id,readStoredConversationWorkRequest(parent.row),{roleId:task.assigneeRoleId,roleVersion:task.assigneeRoleVersion})
    await retainProjectWorkContext(client,owner,task.id,projectIds)
    if(assigned&&(assigned.kind==='twin'||authorization)){
     if(confirmed){authorization={kind:'task',taskId:task.id,taskContentVersion:task.contentVersion??1};await new TwinExecutionConsentService(this.pool,this.identity,this.ownerAuthority).confirmInTransaction(client,owner,{requestId,roleId:assigned.id,expectedRoleVersion:assigned.version,authorization})}

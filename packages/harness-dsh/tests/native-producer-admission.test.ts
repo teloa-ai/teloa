@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {RemoteError,remoteErrorOf} from '@deepseek-ai/dsh-typert-protocol'
 import {createUserMessage} from '@deepseek-ai/dsh-llm'
-import {WorkError,encodeApplicationTargetReference,encodeEmployeeMention} from '@teloa/contract'
+import {WorkError,encodeApplicationTargetReference,encodeEmployeeMention,type EmployeeMentionReference,type DigitalRole} from '@teloa/contract'
+import {resolveConversationEmployeeMention} from '@teloa/backend'
+import {createEmployeeMentionInputPreflight} from '../src/employee-mention-input.ts'
 import {randomUUID} from 'node:crypto'
 import {WorkAccess,type WorkAccessRequest} from '../../backend/src/work/work-access.ts'
 import {createNativeWorkInput} from '../src/native-work-input.ts'
@@ -134,7 +136,25 @@ test('真实 Controller 在接收和编辑队列前检查单次应用目标，�
   assert.deepEqual(f.agent.session.snapshotEvents(),before);assert.equal(f.agent.inbox.nextTurn[0],original)
  }
  await assert.rejects(f.controller.prompt(promptRequest(f.agent,'application-malformed','[[teloa-application-target:invalid]]'),signal),{code:'teloa/forbidden'})
- await assert.rejects(f.controller.prompt(promptRequest(f.agent,'application-employee',reference+' '+encodeEmployeeMention({roleId:randomUUID(),roleVersion:1})),signal),{code:'teloa/forbidden'})
  assert.equal(seen.length,3,'格式损坏的引用不能进入宿主准备口')
  deny=false;allowed=false;await assert.rejects(f.controller.prompt(promptRequest(f.agent,'application-work-revoked',reference),signal),{code:'teloa/forbidden'});assert.equal(f.agent.inbox.nextTurn[0],original,'有效目标仍须经过原生工作准入')
+})
+
+test('真实 Controller 同时核验员工与应用目标，换员工或工作准入撤销均保留原队列',async t=>{
+ const f=await controllerAdmissionFixture(t),access=new WorkAccess(),work=createNativeWorkInput(f.ctx,access);t.after(()=>work.close())
+ let allowed=true;access.requirePolicy();access.installPolicy(async()=>({assertCurrent(){if(!allowed)throw Error('工作准入已撤销')}}))
+ f.controller.requireInputAdmission();f.controller.installInputAdmission(createNativeProducerAdmissions(work).controller)
+ const employee={roleId:randomUUID(),roleVersion:1},reference=encodeApplicationTargetReference(randomUUID()),seen:(EmployeeMentionReference|undefined)[]=[]
+ const role={id:employee.roleId,ownerId:'owner',version:1,kind:'employee',state:'active',scopes:['general'],skills:[],knowledge:[]} as unknown as DigitalRole
+ f.ctx.provide('teloaEmployeeMentionInput',createEmployeeMentionInputPreflight({applies:async()=>true,resolve:(sessionId,text)=>resolveConversationEmployeeMention({owner:'owner',role:async()=>role,context:async id=>({sessionId:id,scopeId:'general',eligible:true,fingerprint:'fixed'})},sessionId,text)}))
+ f.ctx.provide('teloaApplicationTargetInput',{prepare:async(agent,ids,selected)=>{assert.equal(agent,f.agent);assert.equal(ids.length,1);seen.push(selected);if(JSON.stringify(selected)!==JSON.stringify(employee))throw new WorkError('teloa/conflict','接手员工已变化，请重新选择；原文已保留。')}})
+ const text=encodeEmployeeMention(employee)+' 查询 '+reference
+ await f.controller.prompt(promptRequest(f.agent,'combined-ready',text),signal);assert.deepEqual(seen,[employee])
+ const original=f.agent.inbox.nextTurn[0]!,before=f.agent.session.snapshotEvents()
+ for(const changed of [reference,encodeEmployeeMention({...employee,roleVersion:2})+' '+reference]){
+  await assert.rejects(f.controller.updateQueue(queueRequest(f.agent,original.id,changed)),{code:'teloa/conflict'})
+  assert.deepEqual(f.agent.session.snapshotEvents(),before);assert.equal(f.agent.inbox.nextTurn[0],original)
+ }
+ const count=seen.length;await assert.rejects(f.controller.prompt(promptRequest(f.agent,'multiple-employees',text+' '+encodeEmployeeMention({roleId:randomUUID(),roleVersion:1})),signal),{code:'teloa/forbidden'});assert.equal(seen.length,count)
+ allowed=false;await assert.rejects(f.controller.prompt(promptRequest(f.agent,'combined-work-revoked',text),signal),{code:'teloa/forbidden'});assert.equal(f.agent.inbox.nextTurn[0],original)
 })

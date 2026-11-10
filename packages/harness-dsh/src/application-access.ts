@@ -1,16 +1,16 @@
-import {applicationAccessEndpoints,applicationFields,applicationText,readApplicationTargetReferenceRequest,WorkError} from '@teloa/contract'
+import {applicationAccessEndpoints,readApplicationTargetContext,readApplicationTargetReferenceRequest,WorkError,type ApplicationTargetContext} from '@teloa/contract'
 import type {ApplicationAccessService} from '@teloa/backend'
 
 /** 仅当前本人浏览器装配。模型工具和员工会话没有配置、取密钥或代授入口。 */
-export function createApplicationAccessHandler(owner:string,get:()=>Promise<ApplicationAccessService>,discover?:(input:unknown,assertCurrent:()=>void)=>Promise<unknown>,conversation?:(sessionId:string)=>Promise<string>){return async(endpoint:string,input:unknown,assertCurrent:()=>void)=>{
+export function createApplicationAccessHandler(owner:string,get:()=>Promise<ApplicationAccessService>,discover?:(input:unknown,assertCurrent:()=>void)=>Promise<unknown>,conversation?:(context:ApplicationTargetContext)=>Promise<string>){return async(endpoint:string,input:unknown,assertCurrent:()=>void)=>{
  if(!(applicationAccessEndpoints as readonly string[]).includes(endpoint))throw new WorkError('teloa/not-found','未提供此应用配置接口。')
  assertCurrent();const service=await get();assertCurrent()
  if(endpoint==='applications/conversation-targets/list'||endpoint==='applications/conversation-targets/select'){
-  const selection=endpoint.endsWith('/select'),request=selection?readApplicationTargetReferenceRequest(input):{sessionId:applicationText(applicationFields(input,['sessionId']).sessionId,512)}
-  if(!conversation)throw new WorkError('teloa/forbidden','当前会话不能选择本人应用目标。')
-  const boundary=await conversation(request.sessionId);assertCurrent()
+  const selection=endpoint.endsWith('/select'),request=selection?readApplicationTargetReferenceRequest(input):readApplicationTargetContext(input)
+  if(!conversation)throw new WorkError('teloa/forbidden','当前会话不能选择应用目标。')
+  const boundary=await conversation(request);assertCurrent()
   const result=selection?await service.selectConversationTarget(owner,request,assertCurrent):await service.conversationTargetCandidates(owner,request)
-  if(await conversation(request.sessionId)!==boundary)throw new WorkError('teloa/version-conflict','选择期间会话上下文已变化，请重新选择连接。')
+  if(await conversation(request)!==boundary)throw new WorkError('teloa/version-conflict','选择期间会话上下文已变化，请重新选择连接。')
   assertCurrent();return result
  }
  if(endpoint==='applications/discover'){if(!discover)throw new WorkError('teloa/unavailable','MCP 发现执行器尚未接入。');const result=await discover(input,assertCurrent);assertCurrent();return result}

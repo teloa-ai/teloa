@@ -166,7 +166,7 @@ import {applicationMaterialStore} from './application-credentials.ts'
 import {createApplicationAccessHandler} from './application-access.ts'
 import {registerApplicationTool} from './application-tool.ts'
 import type {ToolExecution} from '@deepseek-ai/dsh-tools'
-import {createOwnerApplicationCaller,registerApplicationConversationTools,ownerApplicationBoundary,type OwnerApplicationPorts} from './application-conversation.ts'
+import {createOwnerApplicationCaller,registerApplicationConversationTools,applicationTargetInputBoundary,type OwnerApplicationPorts} from './application-conversation.ts'
 import {createApplicationMcpRuntime} from './application-mcp.ts'
 import {createApplicationSkillHttpHandler,registerSkillHttpApplicationTool} from './application-skill-http.ts'
 import {applicationSkillHttpEndpoints,readApplicationSkillHttpSource,industryUpdateCanonical} from '@teloa/contract'
@@ -1679,10 +1679,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const applicationService=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new ApplicationAccessService(pool,new MarketContentStore(pool,identity),applicationMaterials,identity)}
   const applicationMcp=createApplicationMcpRuntime(owner,applicationService)
   ctx.effect(()=>()=>applicationMcp.dispose())
-  const applicationHandler=createApplicationAccessHandler(owner,applicationService,(input,current)=>applicationMcp.discover(input,current),async sessionId=>{
+  const applicationHandler=createApplicationAccessHandler(owner,applicationService,(input,current)=>applicationMcp.discover(input,current),async({sessionId,employee})=>{
     const resolved=await ctx.sessionController.resolveAgent(brandString<SessionId>(sessionId))
     if('error' in resolved)throw new WorkError('teloa/session-unavailable','当前会话尚不可读取。')
-    return ownerApplicationBoundary(ownerApplicationPorts,{agent:resolved.agent,signal:new AbortController().signal})
+    return applicationTargetInputBoundary(ownerApplicationPorts,{agent:resolved.agent,signal:new AbortController().signal},employee,resolveEmployeeMention)
   })
   const legacySkillSource=async(name:string,transaction?:Parameters<typeof readInstalledSkillBinding>[0])=>{
     const selected=await selectedManagedSkill(name,transaction),declaration=await skillSecretsFor(transaction)(name)
@@ -2647,10 +2647,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       return binding?{projectId:binding.projectId,version:binding.version}:null
     },
   }
-  ctx.provide('teloaApplicationTargetInput',{prepare:async(agent,references)=>{
-    const exec={agent,signal:new AbortController().signal},boundary=await ownerApplicationBoundary(ownerApplicationPorts,exec)
-    await(await applicationService()).validateConversationTargetInput(owner,agent.session.id,references)
-    if(await ownerApplicationBoundary(ownerApplicationPorts,exec)!==boundary)throw new WorkError('teloa/version-conflict','提交期间会话上下文已变化，请重新选择应用目标。')
+  ctx.provide('teloaApplicationTargetInput',{prepare:async(agent,references,employee)=>{
+    const exec={agent,signal:new AbortController().signal},boundary=await applicationTargetInputBoundary(ownerApplicationPorts,exec,employee,resolveEmployeeMention)
+    await(await applicationService()).validateConversationTargetInput(owner,agent.session.id,references,employee)
+    if(await applicationTargetInputBoundary(ownerApplicationPorts,exec,employee,resolveEmployeeMention)!==boundary)throw new WorkError('teloa/version-conflict','提交期间会话上下文已变化，请重新选择应用目标。')
   }})
   const ownerApplicationCaller=createOwnerApplicationCaller(ownerApplicationPorts)
   registerApplicationConversationTools(toolRegistrationContext,{owner,service:applicationService,caller:ownerApplicationCaller})

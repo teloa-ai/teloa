@@ -3,7 +3,8 @@ import {isDeepStrictEqual} from 'node:util'
 import type {Context} from '@deepseek-ai/cordis'
 import {defineTool,type ToolExecution} from '@deepseek-ai/dsh-tools'
 import type {ApplicationAccessService,ApplicationCaller} from '@teloa/backend'
-import {WorkError,applicationFields,applicationText,parseApplicationTargetReferences} from '@teloa/contract'
+import {WorkError,applicationFields,applicationText,parseApplicationTargetReferences,singleEmployeeMention,encodeEmployeeMention,type EmployeeMentionReference} from '@teloa/contract'
+import type {EmployeeMentionSelection} from './employee-mention-context.ts'
 import {readConversationInstructionIdentity,readConversationInstructionText} from './conversation-instruction-identity.ts'
 import {authorizeConversationBusinessScope} from './business-scope-context.ts'
 import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
@@ -16,19 +17,32 @@ export type OwnerApplicationPorts={
  employeeMention:(sessionId:string)=>Promise<unknown>
  project:(sessionId:string)=>Promise<{projectId:string|null;version:number}|null>
 }
-/** 输入选择和工具执行共用普通本人会话边界；这里不要求已存在本轮消息。 */
-export async function ownerApplicationBoundary(ports:OwnerApplicationPorts,exec:Execution):Promise<string>{
+/** 输入选择与工具执行共用会话资格；候选依据新草稿，不继承上一轮员工选择。 */
+async function applicationSessionBoundary(ports:OwnerApplicationPorts,exec:Execution):Promise<string>{
  const sessionId=exec.agent?.session.id
- if(!sessionId||!await ports.eligible(exec)||await ports.authorization.isRoleConversation(sessionId)||await ports.authorization.isTaskConversation(sessionId)||await ports.employeeMention(sessionId))throw new WorkError('teloa/forbidden','此会话不能使用本人应用身份；员工执行请通过独立工作。')
+ if(!sessionId||!await ports.eligible(exec)||await ports.authorization.isRoleConversation(sessionId)||await ports.authorization.isTaskConversation(sessionId))throw new WorkError('teloa/forbidden','此会话不能选择新的应用身份；员工执行请通过独立工作。')
  const scope=await authorizeConversationBusinessScope(ports.authorization,exec),project=await ports.project(sessionId)
  exec.signal.throwIfAborted()
  return createHash('sha256').update(JSON.stringify([scope.fingerprint,project])).digest('hex')
+}
+export async function ownerApplicationBoundary(ports:OwnerApplicationPorts,exec:Execution):Promise<string>{
+ if(exec.agent&&await ports.employeeMention(exec.agent.session.id))throw new WorkError('teloa/forbidden','员工沟通不能使用本人应用身份，请通过员工独立工作执行。')
+ return applicationSessionBoundary(ports,exec)
+}
+/** 只读核验草稿员工；不使用员工知识、密钥，也不建立员工执行授权。 */
+export async function applicationTargetInputBoundary(ports:OwnerApplicationPorts,exec:Execution,employee:EmployeeMentionReference|undefined,resolve:(sessionId:string,text:string)=>Promise<EmployeeMentionSelection|null>):Promise<string>{
+ const boundary=await applicationSessionBoundary(ports,exec),selection=employee?await resolve(exec.agent!.session.id,encodeEmployeeMention(employee)):null
+ if(employee&&(!selection||encodeEmployeeMention(selection.reference)!==encodeEmployeeMention(employee)))throw new WorkError('teloa/forbidden','应用目标的接手员工无法核对，请重新选择员工。')
+ await selection?.assertCurrent();exec.signal.throwIfAborted()
+ return createHash('sha256').update(JSON.stringify([boundary,selection?{reference:selection.reference,scopeId:selection.scopeId}:null])).digest('hex')
 }
 /** 普通对话执行始终使用本人绑定；员工父会话、任务、子代理和搭建会话不能进入此路径。 */
 export function createOwnerApplicationCaller(ports:OwnerApplicationPorts){
  return async(exec:Execution):Promise<ApplicationCaller>=>{
   if(!exec.agent)throw new WorkError('teloa/forbidden','应用调用需要真实本人会话。')
-  const instruction=readConversationInstructionIdentity(exec.agent),sessionId=instruction.sessionId,targetReferences=parseApplicationTargetReferences(readConversationInstructionText(exec.agent))
+  const instruction=readConversationInstructionIdentity(exec.agent),sessionId=instruction.sessionId,text=readConversationInstructionText(exec.agent)
+  if(singleEmployeeMention(text))throw new WorkError('teloa/forbidden','本条消息已选择员工，不能使用本人应用账号；请通过该员工的独立工作执行。')
+  const targetReferences=parseApplicationTargetReferences(text)
   const boundary=()=>ownerApplicationBoundary(ports,exec)
   const contextFingerprint=await boundary()
   if(!isDeepStrictEqual(instruction,readConversationInstructionIdentity(exec.agent)))throw new WorkError('teloa/version-conflict','准备期间本人指令已变化，请重新发起工作。')

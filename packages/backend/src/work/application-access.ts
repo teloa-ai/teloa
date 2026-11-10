@@ -23,7 +23,8 @@ import {readProjectApplicationTargetChange,readTaskApplicationTargetChange,type 
 import {applicationTargetsForWork,applicationWorkTargets,readProjectTargets,readTaskTargets,initializeTaskApplicationTargets,assertTaskApplicationTargets,type ApplicationWorkTargets} from './application-targets.ts'
 import {applicationInstructionId,conversationApplicationTargets} from './application-instruction-targets.ts'
 import {BusinessScopeService} from './business-scopes.ts'
-import {readApplicationTargetReferenceRequest,readApplicationTargetReferenceIds,type ApplicationTargetReferenceRequest,type ApplicationTargetCandidates} from '@teloa/contract'
+import {readApplicationTargetReferenceRequest,readApplicationTargetReferenceIds,readApplicationTargetContext,type ApplicationTargetContext,type EmployeeMentionReference,type ApplicationTargetReferenceRequest,type ApplicationTargetCandidates} from '@teloa/contract'
+import {readStoredRole} from './roles.ts'
 
 type Db=Pick<PoolClient,'query'>
 type ApplicationConfigurationChange={scopes:(db:PoolClient)=>Promise<string[]>;outer?:TeamConfigurationChangeSet}
@@ -204,24 +205,33 @@ export class ApplicationAccessService{
   }
   return [...candidates.values()]
  }
- /** 普通本人指令的候选复用当前许可检查，不发现 MCP 目录或读取密钥。 */
+ private async conversationCandidates(db:Db,owner:string,context:ApplicationTargetContext):Promise<ApplicationConnection[]>{
+  if(!context.employee)return this.targetCandidates(db,owner,[],true)
+  const row=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2',[owner,context.employee.roleId])).rows[0]
+  if(!row)throw forbidden()
+  const role=readStoredRole(row)
+  if(role.kind!=='employee'||role.state==='retired')throw forbidden()
+  if(role.version!==context.employee.roleVersion)throw new WorkError('teloa/version-conflict','所选员工的配置已变化，请重新选择员工和应用目标。')
+  return this.targetCandidates(db,owner,[role.id],false)
+ }
+ /** 本条输入按实际选择的本人或员工读取候选，不发现 MCP 目录或读取密钥。 */
  async conversationTargetCandidates(owner:string,input:unknown):Promise<ApplicationTargetCandidates>{
-  const row=applicationFields(input,['sessionId']),sessionId=applicationText(row.sessionId,512)
-  return this.tx(owner,async db=>({sessionId,candidates:await this.targetCandidates(db,owner,[],true)}))
+  const context=readApplicationTargetContext(input)
+  return this.tx(owner,async db=>({...context,candidates:await this.conversationCandidates(db,owner,context)}))
  }
  async selectConversationTarget(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationTargetReferenceRequest>{
   const request=readApplicationTargetReferenceRequest(input)
   return this.change(owner,'conversation-target',request,async db=>{
-   const candidates=await this.targetCandidates(db,owner,[],true)
+   const candidates=await this.conversationCandidates(db,owner,request)
    if(!candidates.some(c=>c.id===request.target.connectionId&&applicationKey(c.definition)===request.target.application))throw unavailable()
    await db.query('insert into teloa_application_conversation_target_references values($1,$2,$3,$4,null,$5)',[owner,request.requestId,request.sessionId,JSON.stringify(request),this.identity.now()])
    return request
   },assertCurrent)
  }
- async validateConversationTargetInput(owner:string,sessionId:string,references:string[]):Promise<void>{
-  applicationText(sessionId,512);const ids=readApplicationTargetReferenceIds(references)
+ async validateConversationTargetInput(owner:string,sessionId:string,references:string[],employee?:EmployeeMentionReference):Promise<void>{
+  const context=readApplicationTargetContext({sessionId,...(employee?{employee}:{})}),ids=readApplicationTargetReferenceIds(references)
   await this.tx(owner,async db=>{
-   const targets=await conversationApplicationTargets(db,owner,sessionId,ids),candidates=await this.targetCandidates(db,owner,[],true)
+   const targets=await conversationApplicationTargets(db,owner,sessionId,ids,context),candidates=await this.conversationCandidates(db,owner,context)
    if(targets.some(target=>!candidates.some(c=>c.id===target.connectionId&&applicationKey(c.definition)===target.application)))throw unavailable()
   })
  }
@@ -473,7 +483,7 @@ export class ApplicationAccessService{
    const permission=(await db.query('select version,value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0],version=applicationVersion(permission?.version??0,true)
    if(permission&&(!Array.isArray(permission.value)||permission.value.length>128))throw corrupt()
    const grants:ApplicationOperationGrant[]=permission?.value?.length?applicationOperationGrants([applicationGrantRule(permission.value.map(readApplicationOperationGrant))]):[]
-   const targets=await conversationApplicationTargets(db,owner,caller.sessionId,caller.conversation?.targetReferences??[],caller.id,true)
+   const targets=await conversationApplicationTargets(db,owner,caller.sessionId,caller.conversation?.targetReferences??[],{instructionId:caller.id})
    if(targets.some(target=>!grants.some(grant=>grant.application===target.application)))throw forbidden()
    const snapshots:ApplicationRunBinding[]=[],issues:{application:string;reason:string}[]=[]
    const projectTargets=grants.length?await applicationTargetsForWork(db,owner,{sessionId:caller.sessionId}):[]

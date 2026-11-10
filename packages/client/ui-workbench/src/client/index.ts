@@ -1249,7 +1249,11 @@ export async function apply(ctx: Context): Promise<void> {
       },
     })),'teloa: 原生员工引用来源')
     child.effect(()=>triggers.registerSource(resourceSource(resourceApi)),'teloa: 原生知识库引用来源')
-    child.effect(()=>triggers.registerSource(applicationTargetSource({call,currentSession:()=>mainSession.getSnapshot(),generation:()=>String(connection.generation.getSnapshot())+':'+connection.state.getSnapshot()})),'teloa: 本条消息的应用目标')
+    child.effect(()=>triggers.registerSource(applicationTargetSource({call,currentSession:()=>mainSession.getSnapshot(),generation:()=>String(connection.generation.getSnapshot())+':'+connection.state.getSnapshot(),draft:sessionId=>{
+      const input=conversationDraftInput(sessionId)
+      if(!input)throw Error('原消息输入尚未准备，请重新选择应用目标。')
+      return input.state.getSnapshot().draft
+    }})),'teloa: 本条消息的应用目标')
     child.effect(()=>triggers.registerSource(businessRecordReferenceSource()),'teloa: 原生业务记录引用来源')
   })
 }
