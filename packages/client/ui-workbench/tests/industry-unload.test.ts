@@ -54,6 +54,28 @@ const props=(rows:unknown[],unload:Record<string,unknown>)=>({
  skillInstallApi:{},
 })
 
+test('待归档取消按钮提交固定原请求；取消未核对时只提供取消恢复并封闭卸载重试',async()=>{
+ const requestId='62345678-1234-4234-8234-123456789012',pendingUnload={requestId,startedAt:'2026-09-13T00:00:00.000Z',checkedAt:'2026-09-13T00:00:00.000Z',blockers:[{kind:'task',id:itemId}]}
+ const calls:unknown[]=[],cancel={pending:false,recoveryError:undefined,run:async(input:unknown)=>{calls.push(input)},recover:async()=>{calls.push('recover')}}
+ const properties=props([{...load,pendingUnload}],{pending:true,recoveryError:undefined,recover:async()=>{},run:async()=>{},cancellation:cancel}),render=mount(properties)
+ buttons(render(),'market.industry.saved.draining.cancel')[0]!.props.onClick();await new Promise(resolve=>setTimeout(resolve,0))
+ assert.deepEqual(calls,[{requestId,loadId,expectedMappingHash:mappingHash}])
+ cancel.pending=true;const view=render()
+ assert.equal(buttons(view,'market.industry.saved.recover.unload').length,0)
+ assert.equal(buttons(view,'market.industry.saved.draining.check')[0]!.props.disabled,true)
+ assert.equal(buttons(view,'market.industry.saved.draining.cancel')[0]!.props.disabled,true)
+ buttons(view,'market.industry.saved.draining.recoverCancellation')[0]!.props.onClick();await new Promise(resolve=>setTimeout(resolve,0))
+ assert.equal(calls[1],'recover')
+})
+
+test('取消结果未知且加载已不在当前目录时，仍保留原取消恢复入口和失败原因',async()=>{
+ const cancel={pending:true,recoveryError:undefined,run:async()=>{},recover:async()=>{throw Error('归档已完成，请核对')}}
+ const render=mount(props([],{pending:false,recoveryError:undefined,run:async()=>{},recover:async()=>{},cancellation:cancel}))
+ buttons(render(),'market.industry.saved.draining.recoverCancellation')[0]!.props.onClick();await new Promise(resolve=>setTimeout(resolve,0))
+ assert.ok(nodes(render()).some(node=>node.props.role==='alert'&&text(node).includes('归档已完成')))
+ assert.equal(buttons(render(),'market.industry.saved.draining.recoverCancellation').length,1)
+})
+
 test('卸载入口先确认再提交，只带请求身份、加载与映射指纹',async()=>{
  const calls:unknown[]=[]
  const render=mount(props([load],{pending:false,recoveryError:undefined,recover:async()=>{},run:async(input:unknown)=>{calls.push(input)}}))

@@ -49,7 +49,7 @@ type PluginProps={items:readonly IndustryPluginInstance[];error:string|undefined
 type RoleProps={items:readonly IndustryRoleInstance[];error:string|undefined;refresh:()=>Promise<void>;pending:IndustryRoleRequest|undefined;recoveryError:WorkError|undefined;instantiate:(input:IndustryRoleRequest)=>Promise<IndustryRoleInstance>;recover:()=>Promise<IndustryRoleInstance>;open:(roleId:string)=>Promise<void>}
 type PlanProps={api:IndustryPlanApi;pending:boolean;recoveryError:WorkError|undefined;create:(x:IndustryPlanRequest)=>Promise<void>;recover:()=>Promise<void>;openRole:(id:string)=>Promise<void>}
 type TaskProps={api:IndustryTaskApi;pending:boolean;recoveryError:WorkError|undefined;create:Parameters<typeof SavedIndustryTaskForm>[0]['create'];recover:()=>Promise<void>}
-type UnloadProps={pending:boolean;recoveryError:WorkError|undefined;run:(input:IndustryLoadUnloadInput)=>Promise<void>;recover:()=>Promise<void>}
+type UnloadProps={cancellation?:{pending:boolean;recoveryError:WorkError|undefined;run:(input:IndustryLoadUnloadInput)=>Promise<void>;recover:()=>Promise<void>};pending:boolean;recoveryError:WorkError|undefined;run:(input:IndustryLoadUnloadInput)=>Promise<void>;recover:()=>Promise<void>}
 /** 「测试连接」只读探一次：宿主未接线时省去这个可选属性，目录照常渲染，只是没有测试连接入口。 */
 type ConnectorsProps={probe:(input:{kind:ConnectorKind;instanceId:string})=>Promise<ConnectorProbeResult>}
 /**
@@ -134,11 +134,11 @@ export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoption
  const readinessKey=(load:IndustryLoadRecord)=>[...load.items.map(item=>item.instanceId+':'+item.status),...[knowledge.items,roles.items,dataSources.items,executionTools.items,mcpConnections.items,plugins.items].flatMap(list=>(list as readonly {loadId:string;itemInstanceId:string;state:string;revision:number}[]).filter(row=>row.loadId===load.id).map(row=>row.itemInstanceId+':'+row.state+':'+row.revision)),categoryByLoad[load.id]??'',skillRevision,adoptionRevisions[load.id]??0].join('|')
  const [directoryOpen,setDirectoryOpen]=useState(false)
  const rows=loads.filter(load=>(!loadId||load.id===loadId)&&(!scope||load.space.scope===scope)&&(!templateId||load.templateId===templateId)&&(!roleId||roles.items.some(instance=>instance.loadId===load.id&&instance.role?.id===roleId))&&(!target||load.id===target.loadId&&load.items.some(item=>item.instanceId===target.itemInstanceId)))
- const recoveryError=knowledge.recoveryError??dataSources.recoveryError??executionTools.recoveryError??mcpConnections.recoveryError??plugins.recoveryError??roles.recoveryError??tasks.recoveryError??plans.recoveryError??unload.recoveryError??skillInstallApi.recoveryMessage?.()
+ const recoveryError=knowledge.recoveryError??dataSources.recoveryError??executionTools.recoveryError??mcpConnections.recoveryError??plugins.recoveryError??roles.recoveryError??tasks.recoveryError??plans.recoveryError??unload.cancellation?.recoveryError??unload.recoveryError??skillInstallApi.recoveryMessage?.()
  const readError=error??knowledge.error??dataSources.error??executionTools.error??mcpConnections.error??plugins.error
  const partial=dataSources.partial||executionTools.partial||mcpConnections.partial||plugins.partial
  const summaryError=actionError??(recoveryError||readError?localizeWorkError(locale,recoveryError??readError):roles.error)??(partial?t('market.industry.saved.listPartial'):undefined)
- const pending=busy||knowledge.pending||dataSources.pending||executionTools.pending||mcpConnections.pending||plugins.pending||roles.pending||tasks.pending||plans.pending||unload.pending||skillInstallApi.pending?.()
+ const pending=busy||knowledge.pending||dataSources.pending||executionTools.pending||mcpConnections.pending||plugins.pending||roles.pending||tasks.pending||plans.pending||unload.pending||unload.cancellation?.pending||skillInstallApi.pending?.()
  // 员工详情只列来源事实；目录保持挂载，关闭不丢失筛选、预览选择、表单草稿或待核对请求。
  const present=(content:ReactNode)=>roleId?<>
   <section className={ui.roleSummary} aria-label={t('market.industry.saved.working.environment')}>
@@ -152,10 +152,13 @@ export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoption
   </section>
   <ContextDrawer open={directoryOpen} title={t('market.industry.saved.working.environment')} close={()=>setDirectoryOpen(false)} className={ui.roleDrawer??''}>{content}</ContextDrawer>
  </>:content
+ const act=async(run:()=>Promise<unknown>)=>{setBusy(true);setActionError(undefined);try{await run()}catch(reason){setActionError(localizeWorkError(locale,reason))}finally{setBusy(false)}}
+ const cancellationRecovery=unload.cancellation?.pending&&<p role="status"><button type="button" disabled={busy||!!unload.cancellation.recoveryError} onClick={()=>void act(unload.cancellation!.recover)}>{t('market.industry.saved.draining.recoverCancellation')}</button></p>
  if(roleId&&!rows.length&&!summaryError&&!pending)return null
  if(!roleId&&!rows.length){
-  if(!templateId&&!scope&&!error)return null
+  if(!templateId&&!scope&&!error&&!unload.cancellation?.pending&&!unload.cancellation?.recoveryError&&!actionError)return null
   return <section className={css.sheet+' '+css.savedDirectory+' '+ui.page+' '+ui.emptyState} aria-label={t(templateId?'market.industry.saved.industry.template.loading.state':'market.industry.saved.working.environment')}>
+   {summaryError&&<p role="alert">{summaryError}</p>}{cancellationRecovery}
    <p className={ui.emptyDescription} role={error?'alert':undefined}>{error?<>{t('market.industry.saved.work.environment.reading.failed')} {localizeWorkError(locale,error)}</>:t(templateId?'market.industry.saved.the.current.template.only.contains.resource.statements.in':'market.industry.saved.scopeEmpty')}</p>
    <button type="button" className={ui.secondaryButton} onClick={()=>error?void refresh().catch(()=>{}):openMarket(templateId)}>{t(error?'market.industry.saved.retry.reading':templateId?'market.industry.saved.view.templates.and.start.loading':'market.industry.saved.load.industry.templates.from.market')}</button>
   </section>
@@ -173,7 +176,6 @@ export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoption
   setSkillRevision(value=>value+1)
   await Promise.all([refresh(),knowledge.refresh(),roles.refresh(),dataSources.refresh(),executionTools.refresh(),mcpConnections.refresh(),plugins.refresh()])
  }
- const act=async(run:()=>Promise<unknown>)=>{setBusy(true);setActionError(undefined);try{await run()}catch(reason){setActionError(localizeWorkError(locale,reason))}finally{setBusy(false)}}
  // 卸载被在途执行阻断时列出阻塞项而不是只报一句错，其余拒绝仍走统一的错误提示。
  const runUnload=async(load:IndustryLoadRecord)=>{
   setBusy(true);setActionError(undefined);setBlockers([])
@@ -207,7 +209,9 @@ export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoption
   {plans.pending&&<p role="status">{t("market.industry.saved.there.is.an.unreconciled.business.continuity.plan.creation")} <button type="button" disabled={busy||!!plans.recoveryError} onClick={()=>void act(plans.recover)}>{t("market.industry.saved.check.uncompleted.plan.creation")}</button></p>}
   {tasks.recoveryError&&<p role="alert">{localizeWorkError(locale,tasks.recoveryError)}</p>}
   {unload.recoveryError&&<p role="alert">{localizeWorkError(locale,unload.recoveryError)}</p>}
-  {unload.pending&&<p role="status"><button type="button" disabled={busy||!!unload.recoveryError} onClick={()=>void act(unload.recover)}>{t('market.industry.saved.recover.unload')}</button></p>}
+  {unload.cancellation?.recoveryError&&<p role="alert">{localizeWorkError(locale,unload.cancellation.recoveryError)}</p>}
+  {cancellationRecovery}
+  {unload.pending&&!unload.cancellation?.pending&&<p role="status"><button type="button" disabled={busy||!!unload.recoveryError||!!unload.cancellation?.pending||!!unload.cancellation?.recoveryError} onClick={()=>void act(unload.recover)}>{t('market.industry.saved.recover.unload')}</button></p>}
   {tasks.pending&&<p role="status">{t("market.industry.saved.there.are.industry.job.creation.requests.whose.results")} <button type="button" disabled={busy||!!tasks.recoveryError} onClick={()=>void act(tasks.recover)}>{t("market.industry.saved.check.unfinished.create")}</button></p>}
   {scopeGroups.map(group=><section className={css.environmentScope+' '+ui.scopeGroup} key={group.scope} aria-label={group.title}>
   {multiple&&<h2 className={css.environmentScopeTitle+' '+ui.scopeTitle}>{group.title}</h2>}
@@ -220,9 +224,9 @@ export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoption
     <div className={ui.actions}>
      {active&&createTeam&&industryTeamSeed(load,roles.items.map(row=>({loadId:row.loadId,itemInstanceId:row.itemInstanceId,state:row.state,...(row.role?{roleId:row.role.id}:{})})))&&<button type="button" className={ui.secondaryButton} disabled={busy} onClick={()=>void act(()=>createTeam(load.id))}>{t('templateShare.createTeam')}</button>}
      <button type="button" className={ui.textButton} onClick={()=>openMarket(fixedMarketItemId(load.contentId))}>{t("market.industry.saved.view.regular.template.sources")}</button>
-     {active&&!load.pendingUnload&&<button type="button" className={ui.dangerButton} disabled={busy||unload.pending||!!unload.recoveryError} onClick={()=>{setUnloadTarget(load.id);setBlockers([])}}>{t('market.industry.saved.unload')}</button>}
+     {active&&!load.pendingUnload&&<button type="button" className={ui.dangerButton} disabled={busy||unload.pending||!!unload.recoveryError||!!unload.cancellation?.pending||!!unload.cancellation?.recoveryError} onClick={()=>{setUnloadTarget(load.id);setBlockers([])}}>{t('market.industry.saved.unload')}</button>}
     </div>
-    {load.pendingUnload&&<div className={ui.confirm} role="group" aria-label={t('market.industry.saved.status.draining')}><p>{t('market.industry.saved.draining.description')}</p><ul>{industryUnloadBlockerKinds.map(kind=>({kind,count:load.pendingUnload!.blockers.filter(blocker=>blocker.kind===kind).length})).filter(row=>row.count>0).map(row=><li key={row.kind}>{t(blockerKey[row.kind])} · {t('market.industry.saved.blocker.count',{count:row.count})}</li>)}</ul><button type="button" className={ui.secondaryButton} disabled={busy||!!unload.recoveryError} onClick={()=>void runUnload(load)}>{t('market.industry.saved.draining.check')}</button><details className={ui.techDetails}><summary>{t('market.industry.saved.techDetails')}</summary><ul>{load.pendingUnload.blockers.map(blocker=><li key={blocker.kind+':'+blocker.id}>{t(blockerKey[blocker.kind])} · {blocker.id}</li>)}</ul></details></div>}
+    {load.pendingUnload&&<div className={ui.confirm} role="group" aria-label={t('market.industry.saved.status.draining')}><p>{t('market.industry.saved.draining.description')}</p><ul>{industryUnloadBlockerKinds.map(kind=>({kind,count:load.pendingUnload!.blockers.filter(blocker=>blocker.kind===kind).length})).filter(row=>row.count>0).map(row=><li key={row.kind}>{t(blockerKey[row.kind])} · {t('market.industry.saved.blocker.count',{count:row.count})}</li>)}</ul><button type="button" className={ui.secondaryButton} disabled={busy||!!unload.recoveryError||!!unload.cancellation?.pending||!!unload.cancellation?.recoveryError} onClick={()=>void runUnload(load)}>{t('market.industry.saved.draining.check')}</button>{unload.cancellation&&<button type="button" className={ui.secondaryButton} disabled={busy||unload.cancellation.pending||!!unload.cancellation.recoveryError} onClick={()=>void act(()=>unload.cancellation!.run({requestId:load.pendingUnload!.requestId,loadId:load.id,expectedMappingHash:load.mappingHash}))}>{t('market.industry.saved.draining.cancel')}</button>}<details className={ui.techDetails}><summary>{t('market.industry.saved.techDetails')}</summary><ul>{load.pendingUnload.blockers.map(blocker=><li key={blocker.kind+':'+blocker.id}>{t(blockerKey[blocker.kind])} · {blocker.id}</li>)}</ul></details></div>}
     {unloadTarget===load.id&&<div className={ui.confirm} role="group" aria-label={t('market.industry.saved.unload')}><p>{t('market.industry.saved.unloadConfirm')}</p><div className={ui.actions}><button type="button" className={ui.dangerSolid} disabled={busy} onClick={()=>void runUnload(load)}>{t('market.industry.saved.unload')}</button><button type="button" className={ui.secondaryButton} onClick={()=>{setUnloadTarget(undefined);setBlockers([])}}>{t('market.industry.saved.unloadCancel')}</button></div></div>}
     {unloadTarget===load.id&&blockers.length>0&&<div role="alert" className={ui.confirm}><p>{t('market.industry.saved.unloadBlocked')}</p><ul>{industryUnloadBlockerKinds.map(kind=>({kind,count:blockers.filter(blocker=>blocker.kind===kind).length})).filter(row=>row.count>0).map(row=><li key={row.kind}>{t(blockerKey[row.kind])} · {t('market.industry.saved.blocker.count',{count:row.count})}</li>)}</ul><details className={ui.techDetails}><summary>{t('market.industry.saved.techDetails')}</summary><ul>{blockers.map(blocker=><li key={blocker.kind+':'+blocker.id}>{t(blockerKey[blocker.kind])} · {t('market.industry.saved.load.numbering')} {blocker.id}</li>)}</ul></details></div>}
     <details className={ui.diagnostics}><summary>{t('market.industry.saved.techDetails')}</summary><dl><dt>{t('market.industry.saved.template.source.and.version')}</dt><dd>{load.templateTitle} · {load.templateVersion}</dd><dt>{t('market.industry.saved.load.numbering')}</dt><dd><code>{load.id}</code></dd></dl></details>

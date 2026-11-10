@@ -1,10 +1,10 @@
-import {readIndustryUnloadProgress} from '@teloa/contract'
+import {readIndustryUnloadProgress,readIndustryUnloadRequest,readIndustryUnloadCancellation,type IndustryUnloadCancellation} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
 import {WorkError,isRecord,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,taskInput} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadPage} from '@teloa/backend'
 
-type Ports={previewKnowledgeReset?:(owner:string,input:unknown)=>Promise<unknown>;create:(owner:string,input:unknown)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>;unload:(owner:string,input:unknown)=>Promise<unknown>;upgrade:(owner:string,input:unknown)=>Promise<unknown>}
-export const industryLoadEndpoints=['industry-loads/create','industry-loads/get','industry-loads/list','industry-loads/unload','industry-loads/upgrade','industry-loads/knowledge-reset-preview'] as const
+type Ports={cancelUnload?:(owner:string,input:unknown)=>Promise<unknown>;previewKnowledgeReset?:(owner:string,input:unknown)=>Promise<unknown>;create:(owner:string,input:unknown)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>;unload:(owner:string,input:unknown)=>Promise<unknown>;upgrade:(owner:string,input:unknown)=>Promise<unknown>}
+export const industryLoadEndpoints=['industry-loads/create','industry-loads/get','industry-loads/list','industry-loads/unload','industry-loads/cancel-unload','industry-loads/upgrade','industry-loads/knowledge-reset-preview'] as const
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const text=(value:unknown,max:number):value is string=>typeof value==='string'&&!!value.trim()&&value.length<=max
 const positive=(value:unknown):value is number=>Number.isSafeInteger(value)&&Number(value)>0&&Number(value)<=2147483647
@@ -64,8 +64,14 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
 
 export type IndustryLoadUpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
 export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
- return async(method:string,payload:unknown):Promise<IndustryLoadRecord|IndustryLoadPage|IndustryLoadUpgradeResult|{digest:string;documents:unknown[]}>=>{
+ return async(method:string,payload:unknown):Promise<IndustryLoadRecord|IndustryLoadPage|IndustryLoadUpgradeResult|IndustryUnloadCancellation|{digest:string;documents:unknown[]}>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
+  if(method==='industry-loads/cancel-unload'){
+   const input=readIndustryUnloadRequest(payload),service=await get()
+   if(!service.cancelUnload)throw new WorkError('teloa/dependency-unavailable','取消归档服务尚未接入。')
+   const response=await service.cancelUnload(owner,input)
+   try{const result=readIndustryUnloadCancellation(response);if(result.requestId!==input.requestId||result.loadId!==input.loadId||result.expectedMappingHash!==input.expectedMappingHash)throw invalid();return result}catch{throw invalid()}
+  }
   if(method==='industry-loads/knowledge-reset-preview'){
    const input=taskInput(payload,['loadId','expectedMappingHash','candidateContentId','candidateContentHash','choices'])
    if(!uuid(input.loadId)||!hash(input.expectedMappingHash)||(input.candidateContentId===undefined)!==(input.candidateContentHash===undefined)||input.candidateContentId!==undefined&&(!uuid(input.candidateContentId)||!hash(input.candidateContentHash)))throw new WorkError('teloa/invalid-input','知识覆盖预览的包身份或摘要不正确。')

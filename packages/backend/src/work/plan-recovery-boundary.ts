@@ -2,7 +2,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,nextScheduleOccurrence,isScheduledOccurrenceId,readPlanMissedWork,type PlanMissedWork,type ScheduleTrigger,type PlanWorkDefinition} from '@teloa/contract'
 
 type RecoveryPlan={id:string;ownerId:string;version:number;configVersion:number;trigger:ScheduleTrigger;updatedAt:string;workDefinition?:Pick<PlanWorkDefinition,'triggers'>}
-export type PlanRecoveryReason='plan-enable'|'host-recovery'|'control-resume'|'configuration-change'
+export type PlanRecoveryReason='plan-enable'|'host-recovery'|'control-resume'|'configuration-change'|'team-resume'
 const corrupt=()=>new WorkError('teloa/storage-corrupt','计划恢复位置或遗漏范围损坏，已停止处理。')
 const stamp=(value:unknown):string=>{if(!(value instanceof Date)||!Number.isFinite(value.getTime()))throw corrupt();return value.toISOString()}
 
@@ -17,7 +17,7 @@ export async function initializePlanRecoveryBoundaries(pool:Pool):Promise<void>{
  create table if not exists teloa_plan_recovery_boundaries(
   id uuid primary key default gen_random_uuid(),owner_id text not null,plan_id uuid not null,
   plan_version integer not null check(plan_version>0),config_version integer not null check(config_version>0),
-  reason text not null check(reason in ('plan-enable','host-recovery','control-resume','configuration-change')),
+  reason text not null check(reason in ('plan-enable','host-recovery','control-resume','configuration-change','team-resume')),
   recovered_at timestamptz not null,event_sequence bigint not null unique check(event_sequence>0),
   schedule_from timestamptz,schedule_trigger jsonb,
   check((schedule_from is null and schedule_trigger is null) or (schedule_from is not null and schedule_trigger is not null and schedule_from<=recovered_at and jsonb_typeof(schedule_trigger)='object')),

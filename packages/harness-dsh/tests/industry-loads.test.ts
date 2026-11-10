@@ -7,6 +7,15 @@ const record={id,ownerId:'owner',contentId:id,contentHash:hash,templateId:'secur
 const unloaded={...record,status:'unloaded',unloadedAt:'2026-09-13T00:00:00.000Z'}
 const input={requestId:id,contentId:id,contentHash:hash,target:{kind:'new',spaceId:space,name:'安全空间'}}
 const noUpgrade=async()=>{throw Error('不应升级')}
+test('取消待归档仅走本人宿主入口，严格核对原请求回执，不能将加载状态当成取消成功',async()=>{
+ const input={requestId:id,loadId:id,expectedMappingHash:hash},receipt={...input,cancelledAt:'2026-11-11T00:00:00.000Z'},calls:unknown[]=[]
+ const handler=(result:unknown)=>createIndustryLoadsHandler('owner',async()=>({create:async()=>record,get:async()=>record,list:async()=>({items:[record]}),unload:async()=>unloaded,upgrade:noUpgrade,cancelUnload:async(...args)=>{calls.push(args);return result}}))
+ assert.deepEqual(await handler(receipt)('industry-loads/cancel-unload',input),receipt)
+ assert.deepEqual(calls,[['owner',input]])
+ await assert.rejects(handler(receipt)('industry-loads/cancel-unload',{...input,ownerId:'other'}),{code:'teloa/invalid-input'})
+ assert.equal(calls.length,1)
+ for(const value of [record,unloaded,{...receipt,requestId:space},{...receipt,loadId:space},{...receipt,expectedMappingHash:'b'.repeat(64)},{...receipt,cancelledAt:'2026-11-11'},{...receipt,state:'active'}])await assert.rejects(handler(value)('industry-loads/cancel-unload',input),{code:'teloa/invalid-host-response'})
+})
 test('宿主保留恢复加载的团队修订来源，拒绝自引用、未知字段及非法沿用类型',async()=>{
  const row={...record,restoration:{loadId:space,configurationVersion:2,configurationHash:hash,requestId:id},items:[{...record.items[0],kind:'role',carriedFrom:space}],entrypoints:[]},handler=(value:unknown)=>createIndustryLoadsHandler('owner',async()=>({upgrade:noUpgrade,create:async()=>value,get:async()=>value,list:async()=>({items:[value]}),unload:async()=>unloaded}))
  assert.deepEqual(await handler(row)('industry-loads/get',{loadId:id}),row)

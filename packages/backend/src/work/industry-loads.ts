@@ -1,5 +1,6 @@
 import {industryUnloadBlockers} from './industry-unload-blockers.ts'
-import {initializeTeamWorkLifecycle,lockTeamWorkLifecycle,beginTeamUnload,recordTeamUnloadBlockers,finishTeamUnload,readTeamUnloadProgress,assertTeamNewWork,assertTeamLoadChange} from './team-work-lifecycle.ts'
+import {initializeTeamWorkLifecycle,lockTeamWorkLifecycle,lockTeamUnloadRequest,assertTeamUnloadNotCancelled,cancelTeamUnload,beginTeamUnload,recordTeamUnloadBlockers,finishTeamUnload,readTeamUnloadProgress,assertTeamNewWork,assertTeamLoadChange} from './team-work-lifecycle.ts'
+import {readIndustryUnloadRequest,type IndustryUnloadCancellation} from '@teloa/contract'
 import type {IndustryUnloadProgress,IndustryUnloadBlocker} from '@teloa/contract'
 import {initializeIndustryLoadRestorations,readIndustryLoadRestorationInTransaction} from './industry-load-restorations.ts'
 import type {IndustryLoadRestoration} from '@teloa/contract'
@@ -552,6 +553,13 @@ export class IndustryLoadService{
   * 只取四类 kit 实例：知识与岗位的沿用项同样不改下游对象状态，与卸载"本地对象一律保留"的取舍一致。
   */
  private async carriedHolders(db:PoolClient,loadId:string):Promise<{table:string;itemInstanceId:string}[]>{return carriedInstanceHolders(db,loadId)}
+ async cancelUnload(ownerId:string,value:unknown):Promise<IndustryUnloadCancellation>{
+  owner(ownerId);const input=readIndustryUnloadRequest(value),now=this.identity.now()
+  if(!Number.isFinite(Date.parse(now)))throw invalid()
+  const db=await this.pool.connect()
+  try{await db.query('begin');const result=await cancelTeamUnload(db,ownerId,input,now);await db.query('commit');return result}
+  catch(error){await db.query('rollback');throw error}finally{db.release()}
+ }
  /**
   * 卸载已加载模板：先按 (本人,请求) 复放回执，再在同一事务里 `for update` 锁住加载行核对状态、映射与阻塞项；
   * 通过后一次性解除四类实例（含沿用来的持有实例）、删除该加载的 Skill 使用关系、暂停该加载创建的计划，
@@ -577,7 +585,8 @@ export class IndustryLoadService{
   const now=this.identity.now();if(!Number.isFinite(Date.parse(now)))throw invalid()
   const db=await this.pool.connect()
   try{
-   await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-unload-request',ownerId,requestId])])
+   await db.query('begin');await lockTeamUnloadRequest(db,ownerId,requestId)
+   await assertTeamUnloadNotCancelled(db,ownerId,requestId)
    const receipt=(await db.query(query,[ownerId,requestId,JSON.stringify(spec)])).rows[0]
    if(receipt){const result=await replay(db,receipt);await db.query('commit');return result}
    const initialScope=(await db.query('select scope from teloa_industry_loads where id=$1 and owner_id=$2',[loadId,ownerId])).rows[0]?.scope

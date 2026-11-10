@@ -164,6 +164,54 @@ test('记录解析接受实例化后的投影状态并拒绝其它状态',async(
 
 const unloaded={...record,status:'unloaded',unloadedAt:'2026-09-13T00:00:00.000Z'}
 const unloadInput={requestId,loadId,expectedMappingHash:'b'.repeat(64)}
+const cancellation={...unloadInput,cancelledAt:'2026-11-11T00:00:00.000Z'}
+const memoryJournal=()=>{let raw:string|null=null;return {read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}}}
+
+test('取消归档回包丢失后重建恢复原请求，取消未核对前不能重新发送卸载',async()=>{
+ const unloadJournal=memoryJournal(),cancelJournal=memoryJournal(),calls:unknown[]=[]
+ unloadJournal.write(JSON.stringify({schema:'teloa.industry-load-unload/v1',request:unloadInput}))
+ const api=createIndustryLoadApi(async(method,payload)=>{calls.push([method,payload]);throw Error('断线')},undefined,unloadJournal,undefined,cancelJournal)
+ await assert.rejects(api.cancelUnload(unloadInput),/断线/)
+ assert.deepEqual(api.cancelUnloadPending(),unloadInput)
+ await assert.rejects(api.recoverUnload(),/取消归档/)
+ await assert.rejects(api.unload({...unloadInput,requestId:spaceId}),/取消归档/)
+ await assert.rejects(api.cancelUnload({...unloadInput,loadId:spaceId}),/原取消归档请求/)
+ assert.equal(calls.length,1)
+ const restarted=createIndustryLoadApi(async(method,payload)=>{calls.push([method,payload]);return cancellation},undefined,unloadJournal,undefined,cancelJournal)
+ assert.deepEqual(await restarted.recoverUnloadCancellation(),cancellation)
+ assert.deepEqual(calls,[['industry-loads/cancel-unload',unloadInput],['industry-loads/cancel-unload',unloadInput]])
+ assert.equal(unloadJournal.read(),null);assert.equal(cancelJournal.read(),null)
+ assert.equal(restarted.unloadPending(),undefined);assert.equal(restarted.cancelUnloadPending(),undefined)
+})
+
+test('取消回执不能释放另一卸载请求，坏回包保留取消记录，明确拒绝仅清本次取消',async()=>{
+ const original={...unloadInput,requestId:spaceId},journal=memoryJournal()
+ journal.write(JSON.stringify({schema:'teloa.industry-load-unload/v1',request:original}))
+ const api=createIndustryLoadApi(async()=>cancellation,undefined,journal)
+ await api.cancelUnload(unloadInput);assert.deepEqual(api.unloadPending(),original);assert.ok(journal.read())
+ for(const result of [record,unloaded,{...cancellation,requestId:spaceId},{...cancellation,loadId:spaceId},{...cancellation,expectedMappingHash:hash},{...cancellation,cancelledAt:'bad'}]){
+  const saved=memoryJournal(),bad=createIndustryLoadApi(async()=>result,undefined,undefined,undefined,saved)
+  await assert.rejects(bad.cancelUnload(unloadInput));assert.ok(saved.read());assert.deepEqual(bad.cancelUnloadPending(),unloadInput)
+ }
+ const saved=memoryJournal(),failed=createIndustryLoadApi(async()=>{throw Object.assign(Error('已完成'),{rejected:true,code:'teloa/conflict'})},undefined,journal,undefined,saved)
+ await assert.rejects(failed.cancelUnload(unloadInput));assert.equal(saved.read(),null);assert.equal(failed.cancelUnloadPending(),undefined)
+ assert.deepEqual(failed.unloadPending(),original)
+})
+
+test('取消与卸载共用发送屏障，存储失败不发送，损坏的取消日志不允许重放卸载',async()=>{
+ let resolve!:(value:unknown)=>void,calls=0
+ const api=createIndustryLoadApi(async()=>{calls++;return new Promise(done=>{resolve=done})})
+ const sending=api.unload(unloadInput)
+ await assert.rejects(api.cancelUnload(unloadInput),/正在核对/)
+ assert.equal(api.cancelUnloadPending(),undefined);resolve(unloaded);await sending;assert.equal(calls,1)
+ const broken=createIndustryLoadApi(async()=>{assert.fail('存储失败不得发送')},undefined,undefined,undefined,{read:()=>null,write:()=>{throw Error('保存失败')},clear:()=>{}})
+ await assert.rejects(broken.cancelUnload(unloadInput),/保存失败/)
+ assert.deepEqual(broken.cancelUnloadPending(),unloadInput)
+ const damaged=createIndustryLoadApi(async()=>assert.fail('损坏记录不得发送'),undefined,undefined,undefined,{read:()=>'{broken',write:()=>{},clear:()=>{}})
+ assert.equal(damaged.cancelUnloadRecoveryMessage()?.code,'teloa/storage-corrupt')
+ await assert.rejects(damaged.unload(unloadInput),{code:'teloa/storage-corrupt'})
+ await assert.rejects(damaged.cancelUnload(unloadInput),{code:'teloa/storage-corrupt'})
+})
 
 test('待归档保留原请求日志，页面重建后复核同一请求，真正卸载后才清理',async()=>{
  const progress={requestId,startedAt:'2026-09-13T00:00:00.000Z',checkedAt:'2026-09-13T00:00:00.000Z',blockers:[{kind:'conversation-work',id:roleId},{kind:'native-input',id:loadId}]}

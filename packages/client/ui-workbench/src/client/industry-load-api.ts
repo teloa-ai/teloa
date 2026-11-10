@@ -1,5 +1,5 @@
 import {readApplicationPreparation,type ApplicationPreparation} from '@teloa/contract'
-import {readIndustryUnloadProgress,industryUnloadBlockerKinds,type IndustryUnloadBlocker,type IndustryUnloadProgress} from '@teloa/contract'
+import {readIndustryUnloadProgress,readIndustryUnloadCancellation,industryUnloadBlockerKinds,type IndustryUnloadBlocker,type IndustryUnloadProgress} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
 import {readSkillProgramSummary,readApplicationExecutorStatus,type SkillProgramSummary,type ApplicationExecutorStatus} from '@teloa/contract'
 import {industryResourceModelDependencies,readIndustryModelObservations,type IndustryModelObservation,type IndustryModelDependency,readIndustryUpdateChoices,type IndustryUpdateChoices} from '@teloa/contract'
@@ -46,7 +46,7 @@ function unloadRequest(value:unknown):IndustryLoadUnloadInput{
  try{
   const row=exact(value,['requestId','loadId','expectedMappingHash'])
   if(!uuid(row.requestId)||!uuid(row.loadId)||!hash(row.expectedMappingHash))throw Error()
-  return {requestId:row.requestId,loadId:row.loadId,expectedMappingHash:row.expectedMappingHash}
+  return {requestId:row.requestId.toLowerCase(),loadId:row.loadId.toLowerCase(),expectedMappingHash:row.expectedMappingHash}
  }catch{throw Error('行业模板卸载请求格式不正确。')}
 }
 
@@ -142,14 +142,32 @@ function prepareReceipt(value:unknown):IndustryPrepareReceipt{
 }
 
 export type IndustryLoadApi=ReturnType<typeof createIndustryLoadApi>
-export function createIndustryLoadApi(call:Call,journal?:IndustryLoadJournal,unloadJournal?:IndustryLoadJournal,upgradeJournal?:IndustryLoadJournal){
+export function createIndustryLoadApi(call:Call,journal?:IndustryLoadJournal,unloadJournal?:IndustryLoadJournal,upgradeJournal?:IndustryLoadJournal,cancelUnloadJournal?:IndustryLoadJournal){
  let pending:IndustryLoadCreateInput|undefined,recoveryError:ReturnType<typeof recoveryStorageError>|undefined,busy=false
  let unloadPending:IndustryLoadUnloadInput|undefined,unloadRecoveryError:ReturnType<typeof recoveryStorageError>|undefined,unloadBusy=false
+ let cancelUnloadPending:IndustryLoadUnloadInput|undefined,cancelUnloadRecoveryError:ReturnType<typeof recoveryStorageError>|undefined
  let upgradePending:IndustryLoadUpgradeInput|undefined,upgradeRecoveryError:ReturnType<typeof recoveryStorageError>|undefined,upgradeBusy=false
  try{const raw=journal?.read();if(raw){if(raw.length>3000)throw Error();const saved=exact(JSON.parse(raw),['schema','request']);if(saved.schema!=='teloa.industry-load-create/v1')throw Error();pending=request(saved.request)}}catch{recoveryError=recoveryStorageError()}
  const send=async()=>{if(recoveryError)throw recoveryError;if(!pending)throw Error('没有待核对的行业模板加载请求。');if(busy)throw Error('行业模板加载正在核对。');busy=true;try{journal?.write(JSON.stringify({schema:'teloa.industry-load-create/v1',request:pending}));const result=record(await call('industry-loads/create',pending));if(result.contentId!==pending.contentId||result.contentHash!==pending.contentHash||result.space.id!==pending.target.spaceId)throw Error('行业模板加载响应与原请求不一致。');journal?.clear();pending=undefined;return result}catch(error){if(error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/source-unavailable'].includes(String(error.code))){journal?.clear();pending=undefined}throw error}finally{busy=false}}
  try{const raw=unloadJournal?.read();if(raw){if(raw.length>500)throw Error();const saved=exact(JSON.parse(raw),['schema','request']);if(saved.schema!=='teloa.industry-load-unload/v1')throw Error();unloadPending=unloadRequest(saved.request)}}catch{unloadRecoveryError=recoveryStorageError()}
- const sendUnload=async()=>{if(unloadRecoveryError)throw unloadRecoveryError;if(!unloadPending)throw Error('没有待核对的行业模板卸载请求。');if(unloadBusy)throw Error('行业模板卸载正在核对。');const input=unloadPending;unloadBusy=true;try{unloadJournal?.write(JSON.stringify({schema:'teloa.industry-load-unload/v1',request:input}));const result=record(await call('industry-loads/unload',input));if(result.id!==input.loadId||result.status!=='unloaded'&&(!result.pendingUnload||result.pendingUnload.requestId!==input.requestId))throw Error('行业模板卸载响应与原请求不一致。');if(result.status==='unloaded'){unloadJournal?.clear();unloadPending=undefined}return result}catch(error){if(error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/source-unavailable'].includes(String(error.code))){unloadJournal?.clear();unloadPending=undefined}throw error}finally{unloadBusy=false}}
+ const sendUnload=async()=>{if(cancelUnloadRecoveryError)throw cancelUnloadRecoveryError;if(cancelUnloadPending)throw Error('请先核对取消归档的结果。');if(unloadRecoveryError)throw unloadRecoveryError;if(!unloadPending)throw Error('没有待核对的行业模板卸载请求。');if(unloadBusy)throw Error('行业模板卸载正在核对。');const input=unloadPending;unloadBusy=true;try{unloadJournal?.write(JSON.stringify({schema:'teloa.industry-load-unload/v1',request:input}));const result=record(await call('industry-loads/unload',input));if(result.id!==input.loadId||result.status!=='unloaded'&&(!result.pendingUnload||result.pendingUnload.requestId!==input.requestId))throw Error('行业模板卸载响应与原请求不一致。');if(result.status==='unloaded'){unloadJournal?.clear();unloadPending=undefined}return result}catch(error){if(error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/source-unavailable'].includes(String(error.code))){unloadJournal?.clear();unloadPending=undefined}throw error}finally{unloadBusy=false}}
+ try{const raw=cancelUnloadJournal?.read();if(raw){if(raw.length>500)throw Error();const saved=exact(JSON.parse(raw),['schema','request']);if(saved.schema!=='teloa.industry-load-cancel-unload/v1')throw Error();cancelUnloadPending=unloadRequest(saved.request)}}catch{cancelUnloadRecoveryError=recoveryStorageError()}
+ const sendCancelUnload=async()=>{
+  if(cancelUnloadRecoveryError)throw cancelUnloadRecoveryError
+  if(!cancelUnloadPending)throw Error('没有待核对的取消归档请求。')
+  if(unloadBusy)throw Error('归档操作正在核对。')
+  const input=cancelUnloadPending;unloadBusy=true
+  try{
+   cancelUnloadJournal?.write(JSON.stringify({schema:'teloa.industry-load-cancel-unload/v1',request:input}))
+   const result=readIndustryUnloadCancellation(await call('industry-loads/cancel-unload',input))
+   if(result.requestId!==input.requestId||result.loadId!==input.loadId||result.expectedMappingHash!==input.expectedMappingHash)throw Error('取消归档回执与原请求不一致。')
+   if(unloadPending&&JSON.stringify(unloadPending)===JSON.stringify(input)){unloadJournal?.clear();unloadPending=undefined}
+   cancelUnloadJournal?.clear();cancelUnloadPending=undefined;return result
+  }catch(error){
+   if(error&&typeof error==='object'&&'rejected'in error&&error.rejected===true&&'code'in error&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict'].includes(String(error.code))){cancelUnloadJournal?.clear();cancelUnloadPending=undefined}
+   throw error
+  }finally{unloadBusy=false}
+ }
  try{const raw=upgradeJournal?.read();if(raw){if(raw.length>3000)throw Error();const saved=exact(JSON.parse(raw),['schema','request']);if(saved.schema!=='teloa.industry-load-upgrade/v1')throw Error();upgradePending=upgradeRequest(saved.request)}}catch{upgradeRecoveryError=recoveryStorageError()}
  const sendUpgrade=async()=>{if(upgradeRecoveryError)throw upgradeRecoveryError;if(!upgradePending)throw Error('没有待核对的行业模板升级请求。');if(upgradeBusy)throw Error('行业模板升级正在核对。');const input=upgradePending;upgradeBusy=true;try{upgradeJournal?.write(JSON.stringify({schema:'teloa.industry-load-upgrade/v1',request:input}));const response=exact(await call('industry-loads/upgrade',input),['superseded','successor']);const result={superseded:record(response.superseded),successor:record(response.successor)};if(result.superseded.id!==input.loadId||result.superseded.status!=='superseded'||result.successor.status!=='active'||result.successor.contentId!==input.candidateContentId||result.successor.upgrade?.loadId!==input.loadId)throw Error('行业模板升级响应与原请求不一致。');upgradeJournal?.clear();upgradePending=undefined;return result}catch(error){if(error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/source-unavailable','teloa/dependency-unavailable'].includes(String(error.code))){upgradeJournal?.clear();upgradePending=undefined}throw error}finally{upgradeBusy=false}}
  return {
@@ -160,13 +178,23 @@ export function createIndustryLoadApi(call:Call,journal?:IndustryLoadJournal,unl
   discard(){const had=pending!==undefined||recoveryError!==undefined;try{journal?.clear()}catch{/* 清不掉不该变成第二道墙 */}pending=undefined;recoveryError=undefined;return had},
   recover:send,
   async create(value:IndustryLoadCreateInput){if(recoveryError)throw recoveryError;const normalized=request(value);if(pending&&JSON.stringify(pending)!==JSON.stringify(normalized))throw Error('请先核对原请求，再更换行业模板或目标空间。');pending??=normalized;return send()},
+  cancelUnloadPending:()=>cancelUnloadPending?structuredClone(cancelUnloadPending):undefined,
+  cancelUnloadRecoveryMessage:()=>cancelUnloadRecoveryError,
+  recoverUnloadCancellation:sendCancelUnload,
+  async cancelUnload(value:IndustryLoadUnloadInput){
+   if(cancelUnloadRecoveryError)throw cancelUnloadRecoveryError
+   if(unloadBusy)throw Error('归档操作正在核对。')
+   const normalized=unloadRequest(value)
+   if(cancelUnloadPending&&JSON.stringify(cancelUnloadPending)!==JSON.stringify(normalized))throw Error('请先核对原取消归档请求。')
+   cancelUnloadPending??=normalized;return sendCancelUnload()
+  },
   unloadPending:()=>unloadPending?structuredClone(unloadPending):undefined,
   unloadRecoveryMessage:()=>unloadRecoveryError,
   /** 丢弃卸载的本地恢复记录，不通知服务端（规格 §二 D4）。 */
   discardUnload(){const had=unloadPending!==undefined||unloadRecoveryError!==undefined;try{unloadJournal?.clear()}catch{/* 清不掉不该变成第二道墙 */}unloadPending=undefined;unloadRecoveryError=undefined;return had},
   recoverUnload:sendUnload,
   /** 卸载只提交请求身份、目标加载与映射指纹；解除范围与阻塞项一律由宿主判定。 */
-  async unload(value:IndustryLoadUnloadInput){if(unloadRecoveryError)throw unloadRecoveryError;const normalized=unloadRequest(value);if(unloadPending&&JSON.stringify(unloadPending)!==JSON.stringify(normalized))throw Error('请先核对原请求，再卸载其他行业模板。');unloadPending??=normalized;return sendUnload()},
+  async unload(value:IndustryLoadUnloadInput){if(cancelUnloadRecoveryError)throw cancelUnloadRecoveryError;if(cancelUnloadPending)throw Error('请先核对取消归档的结果。');if(unloadRecoveryError)throw unloadRecoveryError;const normalized=unloadRequest(value);if(unloadPending&&JSON.stringify(unloadPending)!==JSON.stringify(normalized))throw Error('请先核对原请求，再卸载其他行业模板。');unloadPending??=normalized;return sendUnload()},
   upgradePending:()=>upgradePending?structuredClone(upgradePending):undefined,
   upgradeRecoveryMessage:()=>upgradeRecoveryError,
   /** 丢弃升级的本地恢复记录，不通知服务端（规格 §二 D4）。 */

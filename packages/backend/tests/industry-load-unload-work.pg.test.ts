@@ -25,6 +25,8 @@ import {ConversationWorkService} from '../src/work/conversation-work.ts'
 import {TeamNativeWorkService,type TeamNativeInput} from '../src/work/team-native-work.ts'
 import {applicationPackage} from './fixtures/application-package.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
+import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
+import {createIndustryLoadApi} from '../../client/ui-workbench/src/client/industry-load-api.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=> '2026-11-11T00:00:00.000Z'}
@@ -325,6 +327,103 @@ async function waitingOn(pid:number,blocker:number){
  }
  assert.fail('应观察到待归档在等待新工作受理事务')
 }
+
+test('真实客户端经宿主取消待归档：保留工作和配置，原请求永久封闭，重建与迟到回执不取消新请求',async()=>{
+ const f=await fixture(),task=await f.create();await f.blocked([{kind:'task',id:task.id}])
+ const before=await f.loads.get(f.owner,{loadId:f.load.id}),handler=createIndustryLoadsHandler(f.owner,async()=>f.loads)
+ let lost=true,cancelRaw:string|null=null
+ const journal={read:()=>cancelRaw,write:(s:string)=>{cancelRaw=s},clear:()=>{cancelRaw=null}}
+ const call=async(endpoint:string,payload:unknown)=>{const result=await handler(endpoint,payload);if(endpoint==='industry-loads/cancel-unload'&&lost){lost=false;throw Error('已提交后回包丢失')}return result}
+ await assert.rejects(createIndustryLoadApi(call,undefined,undefined,undefined,journal).cancelUnload(f.command),/回包丢失/)
+ const restarted=new IndustryLoadService(pool,identity,createIndustryLoadSource(f.market),f.plans)
+ const api=createIndustryLoadApi(call,undefined,undefined,undefined,journal),receipt=await api.recoverUnloadCancellation()
+ assert.equal(cancelRaw,null);assert.equal(receipt.requestId,f.command.requestId)
+ assert.deepEqual(await restarted.cancelUnload(f.owner,f.command),receipt)
+ const {pendingUnload,...prior}=before
+ assert.deepEqual(await restarted.get(f.owner,{loadId:f.load.id}),prior)
+ assert.deepEqual(await f.tasks.list(f.owner,{}),[task])
+ assert.equal((await f.create()).state,'ready')
+ await assert.rejects(restarted.unload(f.owner,f.command),error=>Reflect.get(error as object,'details')?.reason==='team-unload-cancelled')
+ const again={...f.command,requestId:randomUUID()},second=await restarted.unload(f.owner,again)
+ assert.equal(second.pendingUnload?.requestId,again.requestId)
+ assert.deepEqual(await restarted.cancelUnload(f.owner,f.command),receipt)
+ assert.equal((await restarted.get(f.owner,{loadId:f.load.id})).pendingUnload?.requestId,again.requestId)
+ await assert.rejects(f.create(),drainError)
+})
+
+test('取消仅限本人和原固定请求；未等待、已结束、错误映射及更换目标均不产生取消事实',async()=>{
+ const f=await fixture(),other=await fixture(),task=await f.create()
+ await assert.rejects(f.loads.cancelUnload(f.owner,f.command),{code:'teloa/conflict'})
+ await f.blocked([{kind:'task',id:task.id}])
+ for(const input of [{...f.command,requestId:randomUUID()},{...f.command,expectedMappingHash:'f'.repeat(64)},{...f.command,loadId:other.load.id},{...f.command,ownerId:other.owner}])await assert.rejects(f.loads.cancelUnload(f.owner,input))
+ await assert.rejects(f.loads.cancelUnload(other.owner,f.command),{code:'teloa/forbidden'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_team_unload_cancellations where owner_id=$1',[f.owner])).rows[0].n,0)
+ assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).pendingUnload?.requestId,f.command.requestId)
+ await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ await f.loads.unload(f.owner,f.command)
+ await assert.rejects(f.loads.cancelUnload(f.owner,f.command),error=>Reflect.get(error as object,'details')?.reason==='team-unload-finished')
+ assert.equal((await pool.query('select count(*)::int n from teloa_team_unload_cancellations where owner_id=$1',[f.owner])).rows[0].n,0)
+})
+
+test('取消等待从后续日程恢复，遗漏与事件边界持久保留，原领取可继续且其他业务不推进',async()=>{
+ const f=await fixture(),role=await employee(f),occurrences=new PlanOccurrenceService(pool,identity)
+ const createPlan=async(scope:string,title:string)=>{const created=await f.plans.create(f.owner,{requestId:randomUUID(),source:{kind:'manual'},fields:{title,goal:'核对资料',scope,dataScope:'获准资料',delivery:'结果',roleId:role.id,expectedRoleVersion:role.version,trigger,notificationPolicy:'attention'}});return f.plans.change(f.owner,{requestId:randomUUID(),planId:created.id,expectedVersion:created.version,action:'enable'})}
+ const plan=await createPlan(f.load.scope,'团队计划'),independent=await createPlan('general','个人计划')
+ const original={planId:plan.id,requestId:randomUUID(),expectedVersion:plan.version,expectedConfigVersion:plan.configVersion,now:'2026-11-11T00:30:00.000Z'},claimed=await occurrences.trigger(f.owner,original)
+ const before=await f.plans.list(f.owner,{}),other=(await pool.query('select * from teloa_plan_schedule_state where plan_id=$1',[independent.id])).rows
+ await f.loads.unload(f.owner,f.command)
+ const sequence=(await pool.query("select nextval('teloa_work_event_sequence') value")).rows[0].value
+ const resumed=new IndustryLoadService(pool,{...identity,now:()=> '2026-11-13T00:00:00.000Z'},createIndustryLoadSource(f.market),f.plans)
+ await resumed.cancelUnload(f.owner,f.command)
+ const boundary=(await pool.query("select * from teloa_plan_recovery_boundaries where owner_id=$1 and reason='team-resume'",[f.owner])).rows
+ assert.equal(boundary.length,1);assert.equal(boundary[0].plan_id,plan.id)
+ assert.ok(BigInt(boundary[0].event_sequence)>BigInt(sequence),'恢复边界排除此前已接收、尚未领取的事件')
+ assert.equal(boundary[0].schedule_from.toISOString(),'2026-11-11T01:00:00.000Z')
+ assert.equal(boundary[0].recovered_at.toISOString(),'2026-11-13T00:00:00.000Z')
+ assert.deepEqual(await f.plans.list(f.owner,{}),before,'不改计划状态、配置或授权')
+ assert.deepEqual((await pool.query('select * from teloa_plan_schedule_state where plan_id=$1',[independent.id])).rows,other)
+ assert.equal((await occurrences.claim(f.owner,{planId:plan.id,now:'2026-11-13T00:30:00.000Z'})).occurrence,null)
+ assert.equal((await occurrences.trigger(f.owner,original)).occurrence.id,claimed.occurrence.id)
+ assert.equal((await occurrences.dispatchTask(f.owner,{claimId:claimed.occurrence.id,taskRequestId:claimed.occurrence.taskRequestId,now:'2026-11-13T00:30:00.000Z'})).task.state,'ready')
+ await resumed.cancelUnload(f.owner,f.command)
+ assert.equal((await pool.query("select count(*)::int n from teloa_plan_recovery_boundaries where owner_id=$1 and reason='team-resume'",[f.owner])).rows[0].n,1)
+})
+
+test('真实并发：取消先提交封闭迟到卸载，卸载先提交则取消明确失败',{timeout:30000},async()=>{
+ const f=await fixture(),task=await f.create();await f.blocked([{kind:'task',id:task.id}])
+ await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ const cancelDelay=delayed(/^insert into teloa_team_unload_cancellations/),cancelling=new IndustryLoadService(cancelDelay.pool,identity,createIndustryLoadSource(f.market),f.plans).cancelUnload(f.owner,f.command)
+ const pid=await cancelDelay.waiting,observer=delayed(/^select pg_advisory_xact_lock\(/,true)
+ const rejected=assert.rejects(new IndustryLoadService(observer.pool,identity,createIndustryLoadSource(f.market),f.plans).unload(f.owner,f.command),error=>Reflect.get(error as object,'details')?.reason==='team-unload-cancelled')
+ try{await waitingOn(await observer.waiting,pid)}finally{cancelDelay.release()}
+ await cancelling;await rejected
+ assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'active')
+ const second=await fixture(),archiveDelay=delayed(/^update teloa_industry_loads set status='unloaded'/)
+ const archiving=new IndustryLoadService(archiveDelay.pool,identity,createIndustryLoadSource(second.market),second.plans).unload(second.owner,second.command)
+ const archivePid=await archiveDelay.waiting,cancelObserver=delayed(/^select pg_advisory_xact_lock\(/,true)
+ const failed=assert.rejects(new IndustryLoadService(cancelObserver.pool,identity,createIndustryLoadSource(second.market),second.plans).cancelUnload(second.owner,second.command),error=>Reflect.get(error as object,'details')?.reason==='team-unload-finished')
+ try{await waitingOn(await cancelObserver.waiting,archivePid)}finally{archiveDelay.release()}
+ assert.equal((await archiving).status,'unloaded');await failed
+})
+
+test('取消在提交前失败保留原待归档；归档团队的准备清理取消也不会恢复接单',async()=>{
+ const f=await fixture(),task=await f.create();await f.blocked([{kind:'task',id:task.id}])
+ const db=await pool.connect()
+ try{
+  // 仅注入归档前接单状态，以独立核对清理取消的分支；不冒充完整归档恢复流程。
+  await db.query('update teloa_team_work_gates set resume_after_unload=false where owner_id=$1',[f.owner])
+ }finally{db.release()}
+ await f.loads.cancelUnload(f.owner,f.command)
+ await assert.rejects(f.create(),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
+ assert.deepEqual(await f.tasks.list(f.owner,{}),[task])
+ const second=await fixture(),pending=await second.create();await second.blocked([{kind:'task',id:pending.id}])
+ const broken=new Proxy(pool,{get(target,key){if(key==='connect')return async()=>{const client=await target.connect();return new Proxy(client,{get(c,k){if(k==='query')return async(...args:any[])=>{if(String(args[0]).startsWith('delete from teloa_team_work_gates'))throw Error('提交前失败');return (c.query as any)(...args)};const value=Reflect.get(c,k);return typeof value==='function'?value.bind(c):value}})};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})
+ await assert.rejects(new IndustryLoadService(broken,identity,createIndustryLoadSource(second.market),second.plans).cancelUnload(second.owner,second.command),/提交前失败/)
+ assert.equal((await second.loads.get(second.owner,{loadId:second.load.id})).pendingUnload?.requestId,second.command.requestId)
+ assert.equal((await pool.query('select count(*)::int n from teloa_team_unload_cancellations where owner_id=$1',[second.owner])).rows[0].n,0)
+ await second.loads.cancelUnload(second.owner,second.command)
+ assert.equal((await second.create()).state,'ready')
+})
 
 test('真实并发：先受理任务会进入归档清单，先开始归档则拒绝新任务且不会死锁',{timeout:30000},async()=>{
  const f=await fixture(),delay=delayed(/^insert into teloa_tasks\(/),tasks=new TaskService(delay.pool,identity)
