@@ -7,15 +7,15 @@
     {
       "path": "lib/index.js",
       "beforeSha256": "cf57e3ecd487ac5c2553455aaa5cef2c6fb41e6bd61be5aa455675d1d7193033",
-      "afterSha256": "ea8ee83280123ce7b99fc477e01017ab0ed527d1b23c399e355850d63b1f0b1b"
+      "afterSha256": "b1c092f7c91a5b39e80194725aceae0e12b60e8455777faaba179255c98aa436"
     },
     {
       "path": "lib/types/index.d.ts",
       "beforeSha256": "906f202b859b11f7b0a399d8c4921c47384dd6177c990d59b8a93026a9875e8e",
-      "afterSha256": "41c6e541a5c3d7714ab75de0074fd396be83252ea9cb2a170508f4ffb8c2cdb3"
+      "afterSha256": "991b7e397d7131cafbf6a976f815d48eb2021913a373e34cba0c7f047c4a7ea2"
     }
   ],
-  "patchSha256": "c1fe257b2aff626c076398124a7379fe66b1b8e7c6814cef1d77538fa35b270d",
+  "patchSha256": "837324ce1f84d9aeb640587db89c60935257d0835ff239c17e19a552edf5a48b",
   "api": [
     "AgentLoop.requireWorkAdmission",
     "AgentLoop.installWorkAdmission",
@@ -40,7 +40,11 @@
     "AgentLoopWorkAdmissionInput.restore-publish",
     "inboxProjectionDefinition",
     "AgentLoop.wakePending",
-    "AgentLoopRestoreAdmissionInput.liveAgent"
+    "AgentLoopRestoreAdmissionInput.liveAgent",
+    "AgentLoop.withSessionQuiescence",
+    "AgentLoopSessionQuiescence",
+    "AgentLoopSessionQuiescenceLease",
+    "AgentLoopSessionQuiescenceError"
   ],
   "scope": {
     "admission": "Exact driver-owned turn/claim/step/request/planned tool input/context and cleanup phases, module-private dispatch through actual Agent constructor binding",
@@ -54,7 +58,8 @@
       "A context policy that throws/returns Promise after sync publication cannot roll back that accepted write",
       "Public events remain observation-only and cannot call private policy; this is not protection against arbitrary mutation of SDK private internals",
       "Rejection before migration admission leaves every historical log byte unchanged; revocation after an authorized migration or append cannot roll back committed generations, closers or later setup/publication writes, but prevents restored work from reaching the model.",
-      "Input checkpoint attests the persisted pre-claim prefix only. Provider must durably commit its acceptance ledger and govern cold recovery; in-flight tool side effects and reentrant failure after a committed partial Inbox splice need separate reconciliation."
+      "Input checkpoint attests the persisted pre-claim prefix only. Provider must durably commit its acceptance ledger and govern cold recovery; in-flight tool side effects and reentrant failure after a committed partial Inbox splice need separate reconciliation.",
+      "Session quiescence fences only this factory and rejects in-flight starts rather than force-cancelling them. It neither expands descendants nor purges data. The host must own current business authorization, durable command recovery and final storage writer/OS exclusion across factories or processes; a factory remount is not fenced by an old factory."
     ],
     "restore": "SessionPersistence.openWithAdmission read-only preparation under retained writer/OS ownership before migration; exact frozen validated header/events, inherited count and official fused signal; abortable async policy returning a frozen synchronous assertCurrent lease; checked before first closer write, construction, setup/commit/publication awaits and final pending wake",
     "restoreCleanup": "Private pending-restore state preserves the durable Inbox on failed or cancelled admission-enabled restoration, including owner/factory disposal; successful activation removes that state, so subsequent user disposal and unguarded Free cleanup retain original cancellation semantics.",
@@ -66,6 +71,7 @@
     "restoreBinding": "Module-private restore-publish descriptor after actual Session/Agent enter and before either public creation notification; deployment binds verified cold roots once here. Public events cannot invoke this descriptor or consume the proof.",
     "inboxProjection": "The root package exports the original standard Inbox projection object already registered by AgentLoop; maintenance can register and cold-fold it without Agent, Loop, model, tool or work-admission construction. No duplicate fold, mutation command or execution authority is introduced.",
     "liveRestore": "Explicit wakePending on the exact published idle Agent enters official maintenance, flushes and rereads the retained owned writer, privately re-admits the unchanged complete Inbox, and wakes that driver without appending input. Missing policy, cancellation, changed prefix or ownership rejects. Public events grant no authority.",
-    "hostFold": "An admitted pre-step returning no messages may continue to a real pending next-step input without inventing step/model events; an empty queue keeps the original completion behavior."
+    "hostFold": "An admitted pre-step returning no messages may continue to a real pending next-step input without inventing step/model events; an empty queue keeps the original completion behavior.",
+    "quiescence": "Factory-owned exact-identity fences plus real ordered AgentHandle disposal; current create/resume rejects before partial shutdown; configuration, registry and subagent paths share tracking. Frozen host lease, no inferred permission or work-completion evidence. Joins all disposal and callback work even after cancellation; unknown ownership and cleanup failure do not invoke the callback."
   }
 }

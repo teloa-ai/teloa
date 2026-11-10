@@ -7,10 +7,122 @@
  import z from "@deepseek-ai/schemastery";
  import { z as z$1 } from "zod";
  import { brandString } from "@deepseek-ai/dsh-brand";
-@@ -11,6 +12,158 @@
+@@ -11,6 +12,270 @@
  import { createScope } from "@deepseek-ai/dsh-scope";
  import { joinContextSections, renderContextSections, renderPrompt } from "@deepseek-ai/dsh-system-prompt";
  import { TOOL_ABORTED_BEFORE_DISPATCH, TOOL_RUNTIME_SCHEDULER } from "@deepseek-ai/dsh-tools";
++// Factory-owned shutdown, separate from business authorization and storage purge.
++const loopSessionLifecycles = new WeakMap();
++class AgentLoopSessionQuiescenceError extends Error {
++ constructor(code) {
++  super(`Agent loop session quiescence refused: ${code}`);
++  this.name = "AgentLoopSessionQuiescenceError";
++  this.code = code;
++ }
++}
++function beginSessionStart(holder, id) {
++ const state = loopSessionLifecycles.get(holder);
++ if (state === void 0) throw new AgentLoopSessionQuiescenceError("inactive");
++ if (state.blocked.has(id)) throw new AgentLoopSessionQuiescenceError("busy");
++ state.starting.set(id, (state.starting.get(id) ?? 0) + 1);
++ let active = true;
++ return (failed = false) => {
++  if (!active) return;
++  active = false;
++  if (failed) state.uncertain.add(id);
++  const remaining = state.starting.get(id) - 1;
++  if (remaining === 0) state.starting.delete(id);
++  else state.starting.set(id, remaining);
++ };
++}
++// Caller cancellation may return early, but a late storage handle remains an
++// actual startup owner until its close settles. Factory shutdown joins it too.
++async function callOwnedSessionStart(holder, ownership, id, operation, signal, releaseAbandoned) {
++ signal.throwIfAborted();
++ const endStart = beginSessionStart(holder, id), finished = Promise.withResolvers();
++ ownership.trackWrapper(finished.promise);
++ const pending = Promise.resolve().then(operation);
++ let abandoned = false;
++ const finish = (failed = false) => { endStart(failed); finished.resolve(); };
++ try {
++  return await raceAbort(pending, signal, id);
++ } catch (error) {
++  if (signal.aborted) {
++   abandoned = true;
++   pending.then(releaseAbandoned, () => {}).then(() => finish(), () => finish(true));
++  }
++  throw error;
++ } finally { if (!abandoned) finish(); }
++}
++function trackSessionLifecycle(holder, id, lifecycle, untrackFactory) {
++ const state = loopSessionLifecycles.get(holder);
++ const entries = state.owned.get(id) ?? new Set();
++ state.owned.set(id, entries);
++ entries.add(lifecycle);
++ return () => {
++  untrackFactory();
++  entries.delete(lifecycle);
++  if (entries.size === 0 && state.owned.get(id) === entries) state.owned.delete(id);
++ };
++}
++async function withSessionQuiescence(holder, ownership, ids, lease, operation, callerSignal) {
++ const fail = code => { throw new AgentLoopSessionQuiescenceError(code); };
++ if (!Array.isArray(ids) || ids.length === 0 || ids.length > 10000 || [...ids].some(id => typeof id !== "string" || id.length === 0 || id.length > 1024 || id.includes("\0")) || new Set(ids).size !== ids.length || typeof operation !== "function") fail("invalid-request");
++ const assertion = lease && Object.isFrozen(lease) && Object.getOwnPropertyDescriptor(lease, "assertCurrent")?.value;
++ if (typeof assertion !== "function") fail("invalid-request");
++ const sessionIds = Object.freeze([...ids].sort());
++ const state = loopSessionLifecycles.get(holder), token = Object.freeze({});
++ const signal = AbortSignal.any([ownership.signal, ...callerSignal === void 0 ? [] : [callerSignal]]);
++ signal.throwIfAborted();
++ if (state === void 0 || !ownership.isActive()) fail("inactive");
++ // Acquire the whole exact set synchronously. Overlap never partially closes a batch.
++ if (sessionIds.some(id => state.blocked.has(id))) fail("busy");
++ for (const id of sessionIds) state.blocked.set(id, token);
++ let active = true, closed = false;
++ const assertOwned = () => {
++  signal.throwIfAborted();
++  if (!active || !ownership.isActive() || sessionIds.some(id => state.blocked.get(id) !== token)) fail("inactive");
++  if (sessionIds.some(id => state.starting.has(id))) fail("starting");
++  if (sessionIds.some(id => state.uncertain.has(id))) fail("not-owned");
++  if (closed && sessionIds.some(id => state.owned.has(id) || holder.ctx.agents.get(id) !== void 0 || holder.ctx.sessions.get(id) !== void 0)) fail("not-owned");
++ };
++ const assertCurrent = () => {
++  assertOwned();
++  const returned = Reflect.apply(assertion, lease, []);
++  if (returned !== void 0) { Promise.resolve(returned).catch(() => {}); fail("invalid-request"); }
++  assertOwned();
++ };
++ try {
++  assertCurrent();
++  const lifecycles = [];
++  for (const id of sessionIds) {
++   const entries = state.owned.get(id), agent = holder.ctx.agents.get(id), session = holder.ctx.sessions.get(id);
++   if (entries === void 0) {
++    if (agent !== void 0 || session !== void 0) fail("not-owned");
++    continue;
++   }
++   if (entries.size !== 1) fail("not-owned");
++   const lifecycle = [...entries][0];
++   if (agent !== lifecycle.agent || session !== lifecycle.session) fail("not-owned");
++   lifecycles.push(lifecycle);
++  }
++  // No await separates authorization from the real ordered teardown. Once it
++  // starts, cancellation cannot release these fences before all owners settle.
++  const settled = await Promise.allSettled(lifecycles.map(lifecycle => lifecycle.dispose()));
++  const failures = settled.filter(result => result.status === "rejected").map(result => result.reason);
++  for (let index = 0; index < settled.length; index++) if (settled[index].status === "rejected") state.uncertain.add(lifecycles[index].session.id);
++  throwCollectedFailures(failures, "agent loop session quiescence failed");
++  closed = true;
++  assertCurrent();
++  // Join the callback even after cancellation. It owns its irreversible boundary
++  // and must recheck this lease before effects; the factory must not un-fence it.
++  return await operation(Object.freeze({ sessionIds, signal, assertCurrent }));
++ } finally {
++  active = false;
++  for (const id of sessionIds) if (state.blocked.get(id) === token) state.blocked.delete(id);
++ }
++}
++
 +// Deployment-owned callbacks are module-private; public events and service properties cannot invoke them.
 +const loopWorkAdmissions = new WeakMap();
 +const agentWorkAdmissions = new WeakMap();
@@ -166,7 +278,7 @@
  //#region lib/types/inbox.js
  /**
  * Driver-owned durable agent inbox projection and command facade.
-@@ -100,9 +253,14 @@
+@@ -100,9 +365,14 @@
  	* @param turn - turn that will own the claimed batch.
  	* @returns next-step input followed by the queued turn, when requested.
  	*/
@@ -184,7 +296,7 @@
  		for (const message of claimed) this.dispatch.emit("agent/inbox/claimed", {
  			message,
  			turn
-@@ -569,7 +727,7 @@
+@@ -569,7 +839,7 @@
  			const call = group[committed];
  			const result = slot.needsPost ? await ctx.tools[TOOL_RUNTIME_SCHEDULER].finalize(slot.exec, slot.result) : ctx.tools[TOOL_RUNTIME_SCHEDULER].finish(slot.exec, slot.result);
  			appendToolResult(session, turn, step, call.block, result, callSeqs[committed]);
@@ -193,7 +305,7 @@
  			concluded ||= result.concludesTurn === true;
  			committed++;
  		}
-@@ -579,6 +737,7 @@
+@@ -579,6 +849,7 @@
  		const call = group[index];
  		callSeqs[index] = appendToolCall(session, turn, step, call.block);
  		started++;
@@ -201,7 +313,7 @@
  		const prepared = await ctx.tools[TOOL_RUNTIME_SCHEDULER].prepare(call.exec);
  		throwSchedulerFailure();
  		switch (prepared.kind) {
-@@ -768,7 +927,11 @@
+@@ -768,7 +1039,11 @@
  	systemPrompt;
  	/** Identities fully frozen by this loop; weak references do not retain replaced history. */
  	frozenMessages = /* @__PURE__ */ new WeakSet();
@@ -214,7 +326,7 @@
  		this.loopCtx = loopCtx;
  		this.id = id;
  		this.options = options;
-@@ -832,13 +995,26 @@
+@@ -832,13 +1107,26 @@
  		this.activityDone = done.promise;
  		return (async () => {
  			try {
@@ -243,7 +355,7 @@
  				done.resolve();
  			}
  		})();
-@@ -852,6 +1028,11 @@
+@@ -852,6 +1140,11 @@
  	*   the inbox insertion so a reentrant cancel cannot reclassify it.
  	*/
  	wakeDriver(wakeAfterAbort = false) {
@@ -255,7 +367,7 @@
  		if (this.phase.kind !== "idle") {
  			if (abortedCancelCause(this.phase.abort.signal)?.kind !== "disposed" && (this.phase.kind === "maintenance" || wakeAfterAbort)) this.phase.wakeRequested = true;
  			return;
-@@ -903,7 +1084,13 @@
+@@ -903,7 +1196,13 @@
  		/* v8 ignore next -- private callers establish the running phase before proposing a step */
  		if (this.phase.kind !== "running") throw new Error(`agent "${this.id}": pre-step outside running phase`);
  		const signal = this.phase.abort.signal;
@@ -270,7 +382,7 @@
  		const assembly = await this.loopCtx.systemPrompt.assemble(assembleContextFor(this, signal));
  		signal.throwIfAborted();
  		const decision = await this.dispatch.waterfall("agent/pre-step", {
-@@ -941,8 +1128,9 @@
+@@ -941,8 +1240,9 @@
  		const { signal } = phase.abort;
  		signal.throwIfAborted();
  		const turn = phase.turn + 1;
@@ -281,7 +393,7 @@
  		} catch (error) {
  			this.throwError(error);
  		}
-@@ -950,6 +1138,7 @@
+@@ -950,6 +1250,7 @@
  		let turnEnds = null;
  		let target = "next-turn";
  		try {
@@ -289,7 +401,7 @@
  			while (true) {
  				signal.throwIfAborted();
  				const step = phase.step + 1;
-@@ -961,13 +1150,15 @@
+@@ -961,13 +1262,15 @@
  					turnEnds = { kind: "blocked" };
  					return false;
  				}
@@ -306,7 +418,7 @@
  					turn,
  					step
  				});
-@@ -977,6 +1168,7 @@
+@@ -977,6 +1280,7 @@
  					if (session === this.session) toolRecovery.observe(event);
  				});
  				try {
@@ -314,7 +426,7 @@
  					const stepEnd = await this.step(decision);
  					if (turnEnds === null || turnEnds.kind !== "max-tokens") turnEnds = stepEnd;
  				} catch (error) {
-@@ -991,10 +1183,13 @@
+@@ -991,10 +1295,13 @@
  					throw error;
  				} finally {
  					stopRecovery();
@@ -329,7 +441,7 @@
  				}
  				signal.throwIfAborted();
  				if (turnEnds && this.inbox.nextStep.length === 0) {
-@@ -1026,10 +1221,13 @@
+@@ -1026,10 +1333,13 @@
  			this.throwError(error);
  		} finally {
  			try {
@@ -344,7 +456,7 @@
  			} catch (error) {
  				this.throwError(error);
  			}
-@@ -1081,6 +1279,9 @@
+@@ -1081,6 +1391,9 @@
  			});
  			let started = false;
  			try {
@@ -354,7 +466,7 @@
  				const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request);
  				signal.throwIfAborted();
  				live.start();
-@@ -1163,7 +1364,9 @@
+@@ -1163,7 +1476,9 @@
  				if (finish.kind === "max-tokens") return { kind: "max-tokens" };
  				const toolCalls = message.content.filter((block) => block.type === "tool-call");
  				if (toolCalls.length === 0) return { kind: "completed" };
@@ -365,7 +477,7 @@
  				return concluded ? { kind: "completed" } : null;
  			} catch (error) {
  				if (!live.ended) live.abandon();
-@@ -1551,6 +1754,7 @@
+@@ -1551,6 +1866,7 @@
  	];
  	/** Runtime schema for declarative agents. */
  	static Config = z.object({
@@ -373,7 +485,7 @@
  		maxParallelToolCalls: z.number().step(1).min(1).default(10).volatile(),
  		agents: z.array(z.object({
  			id: z.string().required(),
-@@ -1571,12 +1775,17 @@
+@@ -1571,12 +1887,18 @@
  	constructor(ctx, config) {
  		super(ctx, "agentLoop");
  		this.config = {
@@ -385,6 +497,7 @@
  		const ownership = this.ownership = new FactoryOwnership(ctx.fiber);
 -		this.runtime = { ctx };
 +		Object.defineProperty(this, "runtime", { value: Object.freeze({ ctx }), writable: false, configurable: false });
++		loopSessionLifecycles.set(this.runtime, { blocked: new Map(), starting: new Map(), owned: new Map(), uncertain: new Set() });
 +		loopWorkAdmissions.set(this.runtime, { required: false, policy: void 0 });
 +		loopInputCheckpoints.set(this.runtime, { required: false, policy: void 0 });
 +		loopProgressCheckpoints.set(this.runtime, { required: false, policy: void 0 });
@@ -392,17 +505,22 @@
  		ctx.effect(function* () {
  			const unregisterTurnBoundary = ctx.sessionProjections.register(turnBoundaryProjectionDefinition);
  			yield unregisterTurnBoundary;
-@@ -1619,7 +1828,61 @@
- 				}).dispose;
+@@ -1620,6 +1942,66 @@
  			}, `agentLoop.resume(${id})`);
  		}
+ 	}
++	/** Close exact factory-owned lifecycles while fencing replacement starts. */
++	withSessionQuiescence(sessionIds, lease, operation, signal) {
++		const pending = withSessionQuiescence(this.runtime, this.ownership, sessionIds, lease, operation, signal);
++		this.ownership.trackWrapper(pending);
++		return pending;
 +	}
-+	/** Require durable progress at driver-owned effect and completion boundaries. */
++	/** Re-admit the exact published idle Agent. */
 +	async wakePending(agent, signal) {
 +		const live = livePendingRestores.get(agent);
 +		if (live === void 0 || live.runtime !== this.runtime) throw restoreAdmissionFailure();
 +		return live.wake(signal);
- 	}
++	}
 +	/** Require durable progress at driver-owned effect and completion boundaries. */
 +	requireProgressCheckpoint() {
 +		const state = loopProgressCheckpoints.get(this.runtime);
@@ -454,7 +572,7 @@
  	/** Report a contained declarative-start failure to identity-bound consumers. */
  	reportConfiguredStartupFailure(configId, action, sessionId, error) {
  		if (!this.ownership.isActive()) return;
-@@ -1678,13 +1941,15 @@
+@@ -1678,13 +2060,15 @@
  	* BEFORE publication, so a mid-setup unload rolls everything back; `signal`
  	* fuses caller cancellation with lifecycle teardown for setup awaits.
  	*/
@@ -472,7 +590,7 @@
  		const abort = new AbortController();
  		const onCallerAbort = () => {
  			abort.abort(callerSignal?.reason instanceof Error ? callerSignal.reason : new Error(`agent "${id}" creation aborted`, { cause: callerSignal?.reason }));
-@@ -1711,7 +1976,12 @@
+@@ -1711,7 +2095,12 @@
  				if (machine === void 0) await machineReady.promise;
  				/* v8 ignore next -- setup failure untracks this disposer before resolving without a machine. */
  				if (machine !== void 0) {
@@ -486,8 +604,12 @@
  					await machine.whenIdle();
  				}
  			} catch (error) {
-@@ -1747,7 +2017,7 @@
- 		const untrack = this.ownership.track(dispose);
+@@ -1744,10 +2133,10 @@
+ 				await Promise.all([unfollowOwner(), unfollowScope?.()]);
+ 			}
+ 		};
+-		const untrack = this.ownership.track(dispose);
++		const untrack = trackSessionLifecycle(workRuntime, id, { get agent() { return machine; }, session, dispose }, this.ownership.track(dispose));
  		try {
  			unfollowOwner = ownerCtx.effect(function* () {
 -				const created = machine = new ReactLoopAgent(loopCtx, id, options, session);
@@ -495,7 +617,7 @@
  				machineReady.resolve();
  				if (!INACTIVE_STATES.has(loopCtx.fiber.state)) unfollowScope = loopCtx.effect(function* () {
  					yield created.scope.rawDispose;
-@@ -1771,6 +2041,7 @@
+@@ -1771,6 +2160,7 @@
  		}
  		/* v8 ignore stop */
  		const assertLive = () => {
@@ -503,7 +625,7 @@
  			if (!abort.signal.aborted) return;
  			/* v8 ignore next -- unreachable String() arm, see above */
  			throw abort.signal.reason instanceof Error ? abort.signal.reason : new Error(String(abort.signal.reason));
-@@ -1780,6 +2051,42 @@
+@@ -1780,6 +2170,42 @@
  			if (machine === void 0) throw new Error(`agent "${id}" lifecycle did not construct its driver`);
  			const agent = machine;
  			assertLive();
@@ -546,7 +668,7 @@
  			return {
  				agent,
  				signal: abort.signal,
-@@ -1789,9 +2096,12 @@
+@@ -1789,9 +2215,12 @@
  						assertLive();
  						detachSession = agent.ctx.sessions.enter(session);
  						detachAgent = loopCtx.agents.enter(agent, parentAgent);
@@ -560,7 +682,24 @@
  						assertLive();
  						return {
  							agent,
-@@ -1878,10 +2188,14 @@
+@@ -1821,6 +2250,7 @@
+ 	* @returns the published running agent.
+ 	*/
+ 	async create(id, options = {}, meta = {}) {
++		const endStart = beginSessionStart(this.runtime, id);
+ 		const env_1 = {
+ 			stack: [],
+ 			error: void 0,
+@@ -1844,7 +2274,7 @@
+ 			env_1.error = e_1;
+ 			env_1.hasError = true;
+ 		} finally {
+-			__disposeResources(env_1);
++			try { __disposeResources(env_1); } finally { endStart(); }
+ 		}
+ 	}
+ 	/**
+@@ -1878,10 +2308,14 @@
  	* @param stored - the session's owned handle and stored cursor, if any.
  	* @param session - the unpublished session whose suffix is stored.
  	*/
@@ -577,8 +716,33 @@
  		stored.storedCount += suffix.length;
  	}
  	/**
-@@ -1912,7 +2226,7 @@
- 		return published;
+@@ -1891,6 +2325,8 @@
+ 	* @returns the published handle.
+ 	*/
+ 	async createAgent(ownerCtx, options) {
++		const endStart = beginSessionStart(this.runtime, options.sessionId);
++		try {
+ 		const preparation = SessionPreparation.create(this.runtime.ctx.sessions.prepare(options.sessionId, {
+ 			...options.seed === void 0 ? {} : { seed: options.seed },
+ 			...options.meta === void 0 ? {} : { meta: options.meta },
+@@ -1899,9 +2335,7 @@
+ 		const published = (async () => {
+ 			let stored;
+ 			try {
+-				stored = options.signal === void 0 ? await this.createStoredSession(preparation.session) : await raceAbortCall(() => this.createStoredSession(preparation.session, options.signal), options.signal, options.sessionId, (abandoned) => {
+-					abandoned?.handle.close().catch(() => {});
+-				});
++				stored = options.signal === void 0 ? await this.createStoredSession(preparation.session) : await callOwnedSessionStart(this.runtime, this.ownership, options.sessionId, () => this.createStoredSession(preparation.session, options.signal), options.signal, abandoned => abandoned?.handle.close());
+ 			} catch (error) {
+ 				preparation[Symbol.dispose]();
+ 				throw error;
+@@ -1909,10 +2343,11 @@
+ 			return this.setupAndPublish(ownerCtx, options.sessionId, preparation, options.agentOptions ?? {}, options.setup, options.signal, "startup", stored, options.parentAgent);
+ 		})();
+ 		this.ownership.trackWrapper(published);
+-		return published;
++		return await published;
++		} finally { endStart(); }
  	}
  	/** Prepare one Agent around an acquired Session, run setup, and publish it. */
 -	async setupAndPublish(ownerCtx, id, preparation, agentOptions, setup, signal, source, stored, parentAgent) {
@@ -586,7 +750,7 @@
  		const env_2 = {
  			stack: [],
  			error: void 0,
-@@ -1922,15 +2236,22 @@
+@@ -1922,15 +2357,22 @@
  			const session = __addDisposableResource(env_2, preparation, false).session;
  			let prepared;
  			try {
@@ -613,7 +777,7 @@
  			});
  		} catch (e_2) {
  			env_2.error = e_2;
-@@ -1941,14 +2262,18 @@
+@@ -1941,14 +2383,18 @@
  	}
  	async initializeAgent(prepared, initialize) {
  		try {
@@ -634,8 +798,11 @@
  		} catch (error) {
  			await prepared.dispose().catch(() => {});
  			throw error;
-@@ -1970,8 +2295,9 @@
+@@ -1968,10 +2414,12 @@
+ 	/** Resume through an explicit persistence handle used by the deferred config path. */
+ 	resumeWith(ownerCtx, persistence, options) {
  		const id = options.resumeSessionId;
++		const endStart = beginSessionStart(this.runtime, id);
  		const published = (async () => {
  			const ownerAbort = new AbortController();
 +			let followingOwner = true;
@@ -645,7 +812,7 @@
  			}, `agentLoop.resume-load(${id})`);
  			const fused = AbortSignal.any([
  				...options.signal === void 0 ? [] : [options.signal],
-@@ -1979,40 +2305,76 @@
+@@ -1979,45 +2427,79 @@
  				this.ownership.signal
  			]);
  			let handle;
@@ -674,7 +841,6 @@
 -					};
 -					await this.appendUnstoredSuffix(stored, preparation.session);
 -				} finally {
--					await unfollowOwner();
 +    const restoreState = loopRestoreAdmissions.get(this.runtime);
 +    const guarded = restoreState.required || restoreState.policy !== void 0;
 +    let assertLease, admittedCandidate;
@@ -695,9 +861,7 @@
 +      return Object.freeze({ assertCurrent });
 +     }, { signal: fused });
 +    } else {
-+     handle = await raceAbortCall(() => persistence.open(id, "write", { signal: fused }), fused, id, (abandoned) => {
-+      abandoned.close().catch(() => {});
-+     });
++     handle = await callOwnedSessionStart(this.runtime, this.ownership, id, () => persistence.open(id, "write", { signal: fused }), fused, abandoned => abandoned.close());
 +    }
 +    const coldRead = guarded ? { events: admittedCandidate.events, eventState: "shared-frozen" } : await raceAbortCall(() => handle.read(0, void 0, { signal: fused }), fused, id);
 +    fused.throwIfAborted();
@@ -711,10 +875,7 @@
 +				if (closers.length > 0) {
 +					if (restoreWrite === void 0) await handle.append(closers);
 +					else await appendRestoreEvents(handle, closers, restoreWrite);
- 				}
--				ownerCtx.fiber.assertActive();
--				if (!this.ownership.isActive()) throw new Error("agent loop is not active");
--				const owned = stored;
++				}
 +				assertCurrent();
 +				preparation = SessionPreparation.create(this.runtime.ctx.sessions.prepare(id, {
 +					seed: [...persisted, ...closers],
@@ -725,8 +886,7 @@
 +				const stored = { handle, storedCount: persisted.length + closers.length };
 +				await this.appendUnstoredSuffix(stored, preparation.session, restoreWrite);
 +				assertCurrent();
- 				handle = void 0;
--				return await this.setupAndPublish(ownerCtx, id, preparation, options.agentOptions ?? {}, options.setup, options.signal, "resume", owned, options.parentAgent);
++				handle = void 0;
 +				restored = await this.setupAndPublish(ownerCtx, id, preparation, options.agentOptions ?? {}, options.setup, options.signal, "resume", stored, options.parentAgent, assertCurrent, restoreWrite);
 +				assertCurrent();
 +				followingOwner = false;
@@ -739,23 +899,31 @@
 +			} catch (error) {
 +				await restored?.dispose().catch(() => {});
 +				throw error;
- 			} finally {
- 				preparation?.[Symbol.dispose]();
--				await handle?.close().catch(() => {});
++			} finally {
++				preparation?.[Symbol.dispose]();
 +				if (handle !== void 0) await handle.close().catch(() => {});
 +				if (followingOwner) {
 +					followingOwner = false;
-+					await unfollowOwner();
-+				}
+ 					await unfollowOwner();
+ 				}
+-				ownerCtx.fiber.assertActive();
+-				if (!this.ownership.isActive()) throw new Error("agent loop is not active");
+-				const owned = stored;
+-				handle = void 0;
+-				return await this.setupAndPublish(ownerCtx, id, preparation, options.agentOptions ?? {}, options.setup, options.signal, "resume", owned, options.parentAgent);
+-			} finally {
+-				preparation?.[Symbol.dispose]();
+-				await handle?.close().catch(() => {});
  			}
  		})();
  		this.ownership.trackWrapper(published);
-@@ -2020,4 +2382,4 @@
+-		return published;
++		return published.finally(endStart);
  	}
  };
  //#endregion
 -export { AgentLoop, AgentLoop as default, CONFIGURED_AGENT_IDENTITIES_KEY, DEFAULT_MAX_PARALLEL_TOOL_CALLS, turnBoundaryProjectionDefinition };
-+export { AgentLoop, AgentLoop as default, CONFIGURED_AGENT_IDENTITIES_KEY, DEFAULT_MAX_PARALLEL_TOOL_CALLS, inboxProjectionDefinition, turnBoundaryProjectionDefinition };
++export { AgentLoop, AgentLoop as default, AgentLoopSessionQuiescenceError, CONFIGURED_AGENT_IDENTITIES_KEY, DEFAULT_MAX_PARALLEL_TOOL_CALLS, inboxProjectionDefinition, turnBoundaryProjectionDefinition };
 --- a/lib/types/index.d.ts
 +++ b/lib/types/index.d.ts
 @@ -4,13 +4,19 @@
@@ -788,7 +956,7 @@
      /**
       * Maximum parallel-safe calls in flight per agent step. `1` is serial;
       * omission defaults to {@link DEFAULT_MAX_PARALLEL_TOOL_CALLS}.
-@@ -95,12 +103,55 @@
+@@ -95,12 +103,68 @@
          resumeSessionId?: SessionId;
      })[];
  }
@@ -834,6 +1002,19 @@
 +);
 +/** Context policies must call their active once-only publish synchronously; all returns must be undefined. */
 +export type AgentLoopWorkAdmission = (input: AgentLoopWorkAdmissionInput) => void;
++/** Exact identities in this factory only; no implicit descendants or business permission. */
++export type AgentLoopSessionQuiescence = Readonly<{
++    sessionIds: readonly SessionId[];
++    signal: AbortSignal;
++    /** Must be rechecked before external effects; expires when the callback settles. */
++    assertCurrent(): undefined;
++}>;
++/** Host-owned, frozen, own synchronous assertion. It must return undefined. */
++export type AgentLoopSessionQuiescenceLease = Readonly<{assertCurrent(): undefined}>;
++export declare class AgentLoopSessionQuiescenceError extends Error {
++    readonly code: 'invalid-request' | 'inactive' | 'busy' | 'starting' | 'not-owned';
++    constructor(code: AgentLoopSessionQuiescenceError['code']);
++}
  /** Concrete agent factory and driver service. */
  export declare class AgentLoop extends Service implements AgentFactory {
      static inject: string[];
@@ -844,10 +1025,20 @@
          maxParallelToolCalls?: number;
      }, Config>;
      /** Validated configuration owned by the agent-loop service. */
-@@ -109,6 +160,22 @@
+@@ -109,6 +173,32 @@
      /** Plain holder prevents Cordis from re-tracing the factory's dependency context through a caller shadow. */
      private readonly runtime;
      constructor(ctx: Context, config: Config);
++    /**
++     * Fence all exact identities, dispose their factory-owned lifecycles in native
++     * order, then join the host callback before releasing fences. Overlap, active
++     * creation/resume, or a foreign/unowned registry entry rejects before shutdown.
++     * Once shutdown starts, cancellation joins cleanup; it cannot undo shutdown.
++     * The callback must govern storage locking, durable recovery and authorization.
++     * Fences are local to this factory; they are not a cross-process purge lock.
++     * Not a Remote API and never proof that any business work has completed.
++     */
++    withSessionQuiescence<T>(sessionIds: readonly SessionId[], lease: AgentLoopSessionQuiescenceLease, operation: (input: AgentLoopSessionQuiescence) => T | PromiseLike<T>, signal?: AbortSignal): Promise<T>;
 +    /** Re-admit only the exact current persisted Inbox of this Loop's live idle Agent. */
 +    wakePending(agent: Agent, signal?: AbortSignal): Promise<boolean>;
 +    /** Monotonic opt-in; deny claim when the provider or owned persistence is absent. */
