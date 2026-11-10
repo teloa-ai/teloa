@@ -1,6 +1,6 @@
 --- a/lib/index.js
 +++ b/lib/index.js
-@@ -258,12 +258,24 @@
+@@ -258,12 +258,31 @@
  * Freshness: once an `append` or `flush` resolves, reads started afterwards
  * on this backend instance observe at least that prefix.
  */
@@ -11,24 +11,33 @@
 +		this.name = "SessionAdmissionUnsupportedError";
 +	}
 +};
++var SessionPurgeUnsupportedError = class extends Error {
++ constructor() { super("session persistence purgeWithAdmission is unsupported by this backend"); this.name = "SessionPurgeUnsupportedError"; }
++};
  var SessionPersistence = class extends Service {
  	/** Process-local instance identity, stable through Context proxies and distinct after service replacement. */
  	identity = Symbol("sessionPersistence");
  	constructor(ctx) {
  		super(ctx, "sessionPersistence");
  	}
+-};
+-//#endregion
+-export { SessionAlreadyExistsError, SessionAlreadyOwnedError, SessionFormatUnsupportedError, SessionHandleClosedError, SessionOwnershipLostError, SessionPersistence, SessionPersistence as default, SessionPersistenceCorruptionError, SessionPersistenceNotFoundError, SessionPersistenceRevision, SessionReadOnlyError, assertContiguous, assertStoredId, assertVersion, materializeAppendBatch, materializeCreateHeader, sessionFormatVersionRefusal, validateStoredEvents };
++ async purgeWithAdmission(id, request, admission, options) {
++  options?.signal?.throwIfAborted();
++  throw new SessionPurgeUnsupportedError();
++ }
 +	/** Never emulate admission by releasing a read handle and reopening for write. */
 +	async openWithAdmission(id, admission, options) {
 +		options?.signal?.throwIfAborted();
 +		throw new SessionAdmissionUnsupportedError();
 +	}
- };
- //#endregion
--export { SessionAlreadyExistsError, SessionAlreadyOwnedError, SessionFormatUnsupportedError, SessionHandleClosedError, SessionOwnershipLostError, SessionPersistence, SessionPersistence as default, SessionPersistenceCorruptionError, SessionPersistenceNotFoundError, SessionPersistenceRevision, SessionReadOnlyError, assertContiguous, assertStoredId, assertVersion, materializeAppendBatch, materializeCreateHeader, sessionFormatVersionRefusal, validateStoredEvents };
-+export { SessionAdmissionUnsupportedError, SessionAlreadyExistsError, SessionAlreadyOwnedError, SessionFormatUnsupportedError, SessionHandleClosedError, SessionOwnershipLostError, SessionPersistence, SessionPersistence as default, SessionPersistenceCorruptionError, SessionPersistenceNotFoundError, SessionPersistenceRevision, SessionReadOnlyError, assertContiguous, assertStoredId, assertVersion, materializeAppendBatch, materializeCreateHeader, sessionFormatVersionRefusal, validateStoredEvents };
++};
++//#endregion
++export { SessionPurgeUnsupportedError, SessionAdmissionUnsupportedError, SessionAlreadyExistsError, SessionAlreadyOwnedError, SessionFormatUnsupportedError, SessionHandleClosedError, SessionOwnershipLostError, SessionPersistence, SessionPersistence as default, SessionPersistenceCorruptionError, SessionPersistenceNotFoundError, SessionPersistenceRevision, SessionReadOnlyError, assertContiguous, assertStoredId, assertVersion, materializeAppendBatch, materializeCreateHeader, sessionFormatVersionRefusal, validateStoredEvents };
 --- a/lib/types/index.d.ts
 +++ b/lib/types/index.d.ts
-@@ -63,6 +63,25 @@
+@@ -63,6 +63,37 @@
      /** Optional cancellation observed before backend work starts. */
      readonly signal?: AbortSignal;
  }
@@ -51,13 +60,44 @@
 +export declare class SessionAdmissionUnsupportedError extends Error {
 +    constructor();
 +}
++/** Explicit immutable purge command. snapshotHash is SHA256 of canonical JSON
++ * {header, events, inheritedEventCount}, with object keys sorted recursively. */
++export type SessionPurgeRequest = Readonly<{requestId: string; snapshotHash: string}>;
++export type SessionPurgeAdmissionInput = SessionOpenAdmissionInput & SessionPurgeRequest;
++export type SessionPurgeAdmission = (input: SessionPurgeAdmissionInput) => SessionOpenAdmissionLease | PromiseLike<SessionOpenAdmissionLease>;
++/** No conversation body, header, credential or absolute path is retained. */
++export type SessionPurgeReceipt = Readonly<{
++    schema: 'teloa.native-session-purge/v1'; sessionId: SessionId;
++    requestId: string; snapshotHash: string; acceptedAt: string; completedAt: string;
++    files: readonly Readonly<{name: string; bytes: number; sha256: string}>[];
++}>;
++export declare class SessionPurgeUnsupportedError extends Error { constructor(); }
  /** Options for {@link SessionPersistence.stat}. */
  export interface SessionPersistenceStatOptions {
      /** Optional cancellation for backend metadata reads. */
-@@ -125,6 +144,17 @@
+@@ -111,6 +142,17 @@
+      */
+     abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>;
+     /**
++     * Purge a current-format session under continuous writer ownership.
++     * The backend freezes the exact candidate and checks caller admission before
++     * publishing an immutable intent. Once accepted, cancellation cannot undo
++     * deletion; the same request resumes cleanup after failure or restart.
++     * A different command cannot reuse the identity or its receipt. This method
++     * requires the caller to verify inactivity and business references. It does
++     * not dispose live Agents or remove media.
++     * Unsupported backends reject before opening or changing a session.
++     */
++    purgeWithAdmission(id: SessionId, request: SessionPurgeRequest, admission: SessionPurgeAdmission, options?: SessionPersistenceOpenOptions): Promise<SessionPurgeReceipt>;
++    /**
+      * Open an existing stored session.
+      *
+      * `read` never takes ownership and works while another handle (or process)
+@@ -124,6 +166,17 @@
+      * @throws {SessionAlreadyOwnedError} for `write` when ownership is taken.
       */
      abstract open(id: SessionId, access: SessionAccess, options?: SessionPersistenceOpenOptions): Promise<SessionHandle>;
-     /**
++    /**
 +     * Acquire one writer (including its cross-process lease), prepare a frozen
 +     * validated candidate without changing log bytes, and await admission while
 +     * retaining ownership. Check its synchronous lease before migration/repair
@@ -68,7 +108,6 @@
 +     * Default implementation throws SessionAdmissionUnsupportedError.
 +     */
 +    openWithAdmission(id: SessionId, admission: SessionOpenAdmission, options?: SessionPersistenceOpenOptions): Promise<SessionHandle>;
-+    /**
+     /**
       * Flush every active write handle owned by this service instance in one
       * durability barrier: each handle's routed live events drain durably and
-      * its session materializes, exactly as that handle's own
