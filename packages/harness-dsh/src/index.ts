@@ -1,8 +1,10 @@
 import {SkillProgramPermissionService,roleSkillProgramCandidates} from '@teloa/backend'
 import {skillProgramToolName} from '@teloa/contract'
+import {isDeepStrictEqual} from 'node:util'
 import {assertCurrentSkillProgramRun} from '@teloa/backend'
 import {registerSkillProgramTool} from './skill-program-tool.ts'
 import {createTaskSkillProgramAuthorizer} from './skill-program-authorization.ts'
+import {registerOwnerSkillProgramContext} from './skill-program-conversation.ts'
 import {createSkillProgramApplicationBridge} from './skill-program-applications.ts'
 import {loadSkillProgram} from './skill-program-source.ts'
 import {readApplicationExecutor} from './application-program-provider.ts'
@@ -175,7 +177,7 @@ import {applicationMaterialStore} from './application-credentials.ts'
 import {createApplicationAccessHandler} from './application-access.ts'
 import {registerApplicationTool} from './application-tool.ts'
 import type {ToolExecution} from '@deepseek-ai/dsh-tools'
-import {createOwnerApplicationCaller,registerApplicationConversationTools,applicationTargetInputBoundary,type OwnerApplicationPorts} from './application-conversation.ts'
+import {createOwnerApplicationCaller,registerApplicationConversationTools,applicationTargetInputBoundary,ownerApplicationBoundary,type OwnerApplicationPorts} from './application-conversation.ts'
 import {createApplicationMcpRuntime} from './application-mcp.ts'
 import {createApplicationLocalMcpRuntime} from './application-mcp-local.ts'
 import {createApplicationProgramProvider,applicationExecutorStatus} from './application-program-provider.ts'
@@ -2699,9 +2701,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const applicationApprovalPolicy=(exec:ToolExecution)=>{const approval=ctx.get('approval');return approval&&exec.agent?approval.overrideOf(exec.agent.session)??approval.config.policy??'ask':undefined}
   const skillProgramApplications=createSkillProgramApplicationBridge(toolRegistrationContext,applicationCaller)
   registerApplicationTool(toolRegistrationContext,{owner,service:applicationService,mcp:applicationMcp,caller:applicationCaller,prepare:skillProgramApplications.prepare,approvalPolicy:applicationApprovalPolicy})
-  registerSkillProgramTool(toolRegistrationContext,{
-    executor:()=>readApplicationExecutor(runtimeRoot),
-    authorize:createTaskSkillProgramAuthorizer({owner,
+  const taskSkillProgramAuthorizer=createTaskSkillProgramAuthorizer({owner,
       eligible:exec=>!!exec.agent&&ctx.agents.get(exec.agent.session.id)===exec.agent&&resolveSessionLineage({agents:ctx.agents},exec.agent.session).root.id===exec.agent.session.id&&!isRoutingSession(exec.agent.session.id),
       policy:readTaskToolPolicy,
       run:async(sessionId,signal)=>{signal.throwIfAborted();return (await runService()).skillScope(owner,{sessionId})},
@@ -2709,7 +2709,17 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
         const db=await(await resources.database()).pool.connect()
         try{await db.query('begin');signal.throwIfAborted();const result=await assertCurrentSkillProgramRun(db,owner,run);signal.throwIfAborted();await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}
       },
-    }),
+    })
+  const ownerSkillProgramAuthorizer=registerOwnerSkillProgramContext(toolRegistrationContext,{owner,policy:readTaskToolPolicy,boundary:exec=>ownerApplicationBoundary(ownerApplicationPorts,exec),caller:ownerApplicationCaller,service:applicationService,visible:async(exec,source)=>{
+    const selected=await applicationSkillSource(source.skill)
+    return isDeepStrictEqual(selected,source)&&await applicationSkillVisible(exec,source.skill)
+  }})
+  registerSkillProgramTool(toolRegistrationContext,{
+    executor:()=>readApplicationExecutor(runtimeRoot),
+    authorize:async(exec,call)=>{
+      if(!exec.agent)throw new WorkError('teloa/forbidden','技能执行需要真实会话。')
+      return await readTaskToolPolicy(exec.agent.session.id,exec.signal)===null?ownerSkillProgramAuthorizer(exec,call):taskSkillProgramAuthorizer(exec,call)
+    },
     program:(source,script,signal)=>loadSkillProgram(owner,source,script,managedRunSkillPorts,signal),
     application:(exec,request)=>skillProgramApplications.invoke(exec,request),
   })

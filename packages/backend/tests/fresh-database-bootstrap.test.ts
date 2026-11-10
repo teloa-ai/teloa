@@ -373,6 +373,7 @@ const expectedTables=[
  "teloa_skill_selection_migrations",
  "teloa_skill_selection_requests",
  "teloa_skill_program_definitions",
+ "teloa_skill_program_conversation_permits",
  "teloa_skill_program_permission_requests",
  "teloa_skill_program_permissions",
  "teloa_skill_program_run_permits",

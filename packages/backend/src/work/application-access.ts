@@ -31,6 +31,9 @@ import {BusinessScopeService} from './business-scopes.ts'
 import {readApplicationTargetReferenceRequest,readApplicationTargetReferenceIds,readApplicationTargetContext,type ApplicationTargetContext,type EmployeeMentionReference,type ApplicationTargetReferenceRequest,type ApplicationTargetCandidates} from '@teloa/contract'
 import {readStoredRole} from './roles.ts'
 import type {SkillProgramOperation} from '@teloa/contract'
+import {readSkillProgramCall} from '@teloa/contract'
+import {initializeSkillInstallations} from '../market/skill-installations.ts'
+import {initializeSkillProgramConversations,prepareSkillProgramConversation,readSkillProgramConversation,authorizeSkillProgramConversation} from './skill-program-conversations.ts'
 
 type Db=Pick<PoolClient,'query'>
 type ApplicationConfigurationChange={scopes:(db:PoolClient)=>Promise<string[]>;outer?:TeamConfigurationChangeSet}
@@ -59,7 +62,7 @@ function conversationCaller(owner:string,sessionId:string,conversation:Applicati
 const json=<T>(row:Record<string,unknown>|undefined,read:(value:unknown)=>T):T=>{if(!row)throw unavailable();try{return read(row.value)}catch{throw corrupt()}}
 function storedCredential(value:unknown):StoredCredential{const row=applicationFields(value,['credential','materialId']);return {credential:readApplicationCredential(row.credential),materialId:applicationId(row.materialId)}}
 const readDefault=readApplicationDefault
-export async function initializeApplicationAccess(pool:Pool):Promise<void>{await initializeTaskApplicationTargets(pool);await pool.query(`
+export async function initializeApplicationAccess(pool:Pool):Promise<void>{await initializeTaskApplicationTargets(pool);await initializeSkillInstallations(pool);await pool.query(`
  create table if not exists teloa_application_connections(owner_id text not null,id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,id));
  create table if not exists teloa_application_program_permissions(owner_id text not null,connection_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,connection_id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
  create table if not exists teloa_application_proxy_credentials(owner_id text not null,connection_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,connection_id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
@@ -79,7 +82,7 @@ export async function initializeApplicationAccess(pool:Pool):Promise<void>{await
  create table if not exists teloa_application_call_audit(owner_id text not null,id uuid not null,run_id uuid not null,connection_id uuid not null,credential_id uuid,material_revision integer,operation text not null,outcome text not null,created_at timestamptz not null,request_hash text not null,result text,primary key(owner_id,id));
  alter table teloa_application_call_audit add column if not exists request_metadata jsonb;
  alter table teloa_application_call_audit add column if not exists proxy_material_revision integer;
- `);await initializeTeamConfigurationRevisions(pool)}
+ `);await initializeSkillProgramConversations(pool);await initializeTeamConfigurationRevisions(pool)}
 
 async function connection(db:Db,owner:string,id:string,lock=false):Promise<ApplicationConnection>{
  const row=(await db.query(`select * from teloa_application_connections where owner_id=$1 and id=$2${lock?' for share':''}`,[owner,id])).rows[0]
@@ -462,7 +465,7 @@ export class ApplicationAccessService{
   return this.tx(owner,async db=>{
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+owner])
    const prior=(await db.query('select * from teloa_application_conversation_contexts where owner_id=$1 and id=$2',[owner,caller.id])).rows[0]
-   if(prior){if(prior.session_id!==caller.sessionId||!isDeepStrictEqual(prior.conversation,caller.conversation))throw new WorkError('teloa/version-conflict','本轮应用调用的业务或项目已变化，请重新发起工作。');await this.conversationContext(db,owner,caller);return caller}
+   if(prior){if(prior.session_id!==caller.sessionId||!isDeepStrictEqual(prior.conversation,caller.conversation))throw new WorkError('teloa/version-conflict','本轮应用调用的业务或项目已变化，请重新发起工作。');await this.conversationContext(db,owner,caller);await readSkillProgramConversation(db,owner,caller);return caller}
    const permission=(await db.query('select version,value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0],version=applicationVersion(permission?.version??0,true)
    if(permission&&(!Array.isArray(permission.value)||permission.value.length>128))throw corrupt()
    const grants:ApplicationOperationGrant[]=permission?.value?.length?applicationOperationGrants([applicationGrantRule(permission.value.map(readApplicationOperationGrant))]):[]
@@ -477,7 +480,17 @@ export class ApplicationAccessService{
    }
    await db.query('insert into teloa_application_conversation_contexts values($1,$2,$3,$4,$5,$6,$7,$8)',[owner,caller.id,caller.sessionId,JSON.stringify(caller.conversation),version,JSON.stringify(grants),JSON.stringify(issues),this.identity.now()])
    if(snapshots.length)await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,$5)',[owner,caller.id,'owner',JSON.stringify(snapshots),this.identity.now()])
+   await prepareSkillProgramConversation(db,owner,caller)
    return caller
+  })
+ }
+ /** 代码许可和应用许可分别核验；程序声明不能为本人补充操作或改选连接。 */
+ async authorizeSkillProgram(owner:string,caller:ApplicationCaller,input:unknown){
+  const call=readSkillProgramCall(input)
+  return this.tx(owner,async db=>{
+   const context=await this.conversationContext(db,owner,caller),result=await authorizeSkillProgramConversation(db,owner,caller,call)
+   await assertRunApplicationOperations(db,owner,{id:caller.id,roleId:null,argumentRules:context.tool_argument_rules},result.applications)
+   return result.permit
   })
  }
  private async conversationContext(db:Db,owner:string,caller:ApplicationCaller){

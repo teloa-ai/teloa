@@ -7,10 +7,10 @@ import {readStoredSkillProgramDefinition,skillProgramRecordHash,corruptSkillProg
 
 type Db=PoolClient
 const unavailable=()=>new WorkError('teloa/dependency-unavailable','请先核对并允许此技能的固定程序运行。',{reason:'skill-program-permission-required'})
-function permission(row:Record<string,unknown>,owner:string):SkillProgramPermission{
+export function readStoredSkillProgramPermission(row:Record<string,unknown>,owner:string):SkillProgramPermission{
  try{const value=readSkillProgramPermission(row.value);if(row.owner_id!==owner||row.installation_id!==value.installationId||row.version!==value.version||row.record_hash!==skillProgramRecordHash([owner,value]))throw Error();return value}catch{throw corruptSkillProgram()}
 }
-async function currentPermission(db:Db,owner:string,id:string,lock:boolean|'share'=false){const row=(await db.query('select * from teloa_skill_program_permissions where owner_id=$1 and installation_id=$2'+(lock?(lock==='share'?' for share':' for update'):''),[owner,id])).rows[0];return row?permission(row,owner):null}
+async function currentPermission(db:Db,owner:string,id:string,lock:boolean|'share'=false){const row=(await db.query('select * from teloa_skill_program_permissions where owner_id=$1 and installation_id=$2'+(lock?(lock==='share'?' for share':' for update'):''),[owner,id])).rows[0];return row?readStoredSkillProgramPermission(row,owner):null}
 export async function readSkillProgramViewInTransaction(db:Db,owner:string,id:string,lock:boolean|'share'=false):Promise<SkillProgramView>{
  applicationText(owner,128);id=applicationId(id)
  const row=(await db.query('select * from teloa_skill_installations where id=$1 and owner_id=$2'+(lock?(lock==='share'?' for share':' for update'):''),[id,owner])).rows[0]
