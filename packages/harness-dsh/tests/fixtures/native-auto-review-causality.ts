@@ -19,7 +19,7 @@ import type {TaskToolPolicyReader} from '../../src/task-tool-guard.ts'
 export const isReviewRequest=(request:GenerateOptions)=>request.system?.startsWith('REVIEW_POLICY\n')===true
 
 /** 真实产品守卫和固定审核包引用同一私有副本，既不改依赖，也不绕过最终模型派发点。 */
-export async function autoReviewCausalityFixture(t:TestContext,policy?:TaskToolPolicyReader){
+export async function autoReviewCausalityFixture(t:TestContext,policy?:TaskToolPolicyReader,options:{sessionIdPrefix?:string}={}){
  const pkg=await patchedNativePackage<typeof import('@deepseek-ai/dsh-experimental-auto-review')>(t,{packageName:'@deepseek-ai/dsh-experimental-auto-review',compatBasename:'dsh-experimental-auto-review-0.2.1-rc.2-request-owner'})
  const review=pathToFileURL(join(pkg.root,'lib/index.js')).href
  const copy=async(relative:string,name:string,replacements:Record<string,string>={})=>{
@@ -35,7 +35,7 @@ export async function autoReviewCausalityFixture(t:TestContext,policy?:TaskToolP
  const input=await copy('../../src/native-work-input.ts','native-work-input.ts',{'./native-work-causality.ts':causality})
  const kernel=await copy('./native-hot-causality.ts','native-hot-causality.ts',{'../../src/native-work-input.ts':input})
  const module=await import(kernel) as {nativeHotCausalityFixture:typeof nativeHotCausalityFixture}
- const f=await module.nativeHotCausalityFixture(t),{ctx,agent}=f
+ const f=await module.nativeHotCausalityFixture(t,options),{ctx,agent}=f
  await ctx.plugin(ApprovalService,{policy:'ask'})
  await ctx.plugin(SandboxPolicyService,{mode:'workspace-write'})
  ctx.provide('shell',{sandboxMode:'workspace-write'})

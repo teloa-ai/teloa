@@ -108,7 +108,7 @@ export class HotAdapter extends LlmAdapter{
 }
 
 /** 独立双断言只模拟业务许可；受理因果必须来自真实最终 Session 受理回执。 */
-export async function nativeHotCausalityFixture(t:TestContext,options:{checkpoint?:NativeInputCheckpoint;progress?:NativeProgressCheckpoint;restore?:NativeInputRestore;persistenceRoot?:string;capabilityPolicy?:WorkAccessPolicy;resident?:import('../../src/native-work-input.ts').ResidentInputAdmission}={}){
+export async function nativeHotCausalityFixture(t:TestContext,options:{sessionIdPrefix?:string;checkpoint?:NativeInputCheckpoint;progress?:NativeProgressCheckpoint;restore?:NativeInputRestore;persistenceRoot?:string;capabilityPolicy?:WorkAccessPolicy;resident?:import('../../src/native-work-input.ts').ResidentInputAdmission}={}){
  const f=await nativeHotKernel(t),{ctx}=f
  if(options.persistenceRoot)await ctx.plugin(Persistence,{root:options.persistenceRoot,compression:'none'})
  const observed=new Map<Session,SessionEvent[]>()
@@ -142,8 +142,8 @@ export async function nativeHotCausalityFixture(t:TestContext,options:{checkpoin
  const installPolicy=Reflect.get(Object.getPrototypeOf(loop) as object,'installWorkAdmission') as unknown
  assert.equal(typeof installPolicy,'function')
  assert.throws(()=>Reflect.apply(installPolicy as (...args:unknown[])=>unknown,loop,[()=>{}]),{message:'Agent loop work admission is unavailable or invalid'})
- const {agent}=await ctx.agents.create({sessionId:f.sessionPackage.SessionId('hot-a'),agentOptions:{provider:'hot-test',model:'hot-model'}})
- const {agent:other}=await ctx.agents.create({sessionId:f.sessionPackage.SessionId('hot-b'),agentOptions:{provider:'hot-test',model:'hot-model'}})
+ const {agent}=await ctx.agents.create({sessionId:f.sessionPackage.SessionId((options.sessionIdPrefix??'hot')+'-a'),agentOptions:{provider:'hot-test',model:'hot-model'}})
+ const {agent:other}=await ctx.agents.create({sessionId:f.sessionPackage.SessionId((options.sessionIdPrefix??'hot')+'-b'),agentOptions:{provider:'hot-test',model:'hot-model'}})
  assert.equal(f.sessions.get(agent.id),agent.session);assert.equal(ctx.agents.get(agent.id),agent)
  return {
   ...f,agent,other,rights,counters,authorizations,adapter,work,access,toolExecutions,
