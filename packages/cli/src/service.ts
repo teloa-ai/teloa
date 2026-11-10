@@ -7,6 +7,7 @@ import type {InstallState,ProcessIdentity,Status} from './contracts.ts'
 import {readPrivateJson,writeInstall} from './state.ts'
 import {inspectDatabase,stopDatabase} from './database.ts'
 import {command} from './process.ts'
+import {finishInstallExecutor} from './executor.ts'
 
 export type ControlRecord=ProcessIdentity&{port:number;secret:string}
 export const controlPath=(state:InstallState)=>join(state.layout.instanceRoot,'control.json')
@@ -108,6 +109,7 @@ export async function stopService(state:InstallState):Promise<void>{
  // 工作读口超时不等于控制身份失联；只请求正常认证停止，不直接向记录的 PID 发信号。
  if(current.app==='unknown')await controlRequest(state,'stop')
  else if(current.app!=='stopped')await controlRequest(state,'stop')
+ await finishInstallExecutor(state)
  await stopDatabase(state)
  await writeInstall({...state,phase:state.phase==='maintenance'?'maintenance':'stopped'})
 }

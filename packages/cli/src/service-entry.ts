@@ -92,7 +92,7 @@ export async function runSupervisor(home:string):Promise<void>{
     }catch(error){await rpc('/teloa-local-runtime','resume').catch(()=>{});stopping=false;throw error}
     try{await endChild();await endExecutor()}catch(error){app='failed';await writeInstall({...state!,phase:'failed'});process.exitCode=1;server.close();throw error}
     app='stopped'
-    await writeInstall({...state!,phase:'stopped'})
+    // 只有 CLI 完成安装级残留核对及数据库停止后，才持久写入 stopped；回包丢失仍可重试证明。
     reply(200,{ok:true,value:null});server.close();await logQueue
    }else reply(404,{ok:false,error:'不支持的控制命令。'})
   }catch(error){reply(409,{ok:false,error:redactLog((error as Error).message)})}
