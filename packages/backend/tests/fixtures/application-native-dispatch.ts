@@ -11,6 +11,7 @@ export function applicationNativeDispatch({owner,work,tasks,runs,links,now,onCla
   link:input=>links.change(owner,{requestId:input.requestId,kind:'task',objectId:input.taskId,expectedObjectVersion:input.expectedTaskVersion,sessionId:input.sessionId,expectedLinkVersion:0,action:'link',sourceOnly:true}),runs:taskId=>runs.list(owner,{taskId}),
   run:async(endpoint,payload,_signal,parent)=>{
    if(endpoint==='task-runs/reconcile')return runs.get(owner,{runId:(payload as {runId:string}).runId})
+   if(endpoint==='task-runs/withdraw')return runs.withdraw(owner,{runId:(payload as {runId:string}).runId})
    assert.ok(parent)
    if(endpoint==='task-runs/prepare'){
     const input=payload as {requestId:string;taskId:string;expectedTaskVersion:number},task=(await tasks.list(owner,{})).find(task=>task.id===input.taskId)!,sessionId='task-run-'+input.requestId

@@ -1,4 +1,5 @@
 import {readStoredTask} from './tasks.ts'
+import {assertReassignmentTaskApplicationBasis} from './business-reassignment-applications.ts'
 import {roleSupportsScope,type WorkTask} from '@teloa/contract'
 import {readApplicationSelectionsRequest,type ApplicationSelection} from '@teloa/contract'
 import {applicationSelections,applyApplicationSelections,storedApplicationSelection,selectApplicationRules} from './application-selections.ts'
@@ -20,7 +21,7 @@ export type {ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {sameApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '@teloa/contract'
 import {readProjectApplicationTargetChange,readTaskApplicationTargetChange,type TaskApplicationTargets,type TaskApplicationTargetView,type ApplicationTarget,type ProjectApplicationTargets,type ProjectApplicationTargetView} from '@teloa/contract'
-import {applicationTargetsForWork,applicationWorkTargets,readProjectTargets,readTaskTargets,initializeTaskApplicationTargets,lockTaskApplicationTargets,assertTaskApplicationTargets,type ApplicationWorkTargets} from './application-targets.ts'
+import {applicationTargetsForWork,applicationWorkTargets,readProjectTargets,readTaskTargets,readRunTaskTargets,saveRunTaskTargets,initializeTaskApplicationTargets,lockTaskApplicationTargets,assertTaskApplicationTargets,type ApplicationWorkTargets} from './application-targets.ts'
 import {applicationInstructionId,conversationApplicationTargets} from './application-instruction-targets.ts'
 import {BusinessScopeService} from './business-scopes.ts'
 import {readApplicationTargetReferenceRequest,readApplicationTargetReferenceIds,readApplicationTargetContext,type ApplicationTargetContext,type EmployeeMentionReference,type ApplicationTargetReferenceRequest,type ApplicationTargetCandidates} from '@teloa/contract'
@@ -572,8 +573,9 @@ export class ApplicationAccessService{
   await db.query('update teloa_application_mcp_catalogs set value=$3 where owner_id=$1 and binding_id=$2',[owner,current.binding.id,JSON.stringify(value)]);await assertCurrent?.(db);return value
  })}
  private async runIdentity(db:PoolClient,owner:string,run:ApplicationCaller,application:string){
-   const row=run.conversation?await this.conversationContext(db,owner,run):(await db.query('select owner_id,role_id,session_id,tool_argument_rules from teloa_task_runs where owner_id=$1 and id=$2',[owner,run.id])).rows[0]
+   const row=run.conversation?await this.conversationContext(db,owner,run):(await db.query('select owner_id,role_id,task_id,session_id,tool_argument_rules from teloa_task_runs where owner_id=$1 and id=$2',[owner,run.id])).rows[0]
    if(!row||(!run.conversation&&row.role_id!==run.roleId)||row.session_id!==run.sessionId)throw forbidden()
+   if(!run.conversation)await assertReassignmentTaskApplicationBasis(db,owner,row.task_id,{runId:run.id})
    const subject:ApplicationSubject=run.roleId?{kind:'employee',id:run.roleId}:{kind:'owner'}
    const saved=(await db.query('select * from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[owner,run.id])).rows[0]
    if(!saved||saved.subject_key!==applicationSubjectKey(subject)||!Array.isArray(saved.value))throw unavailable()
@@ -617,15 +619,19 @@ export function validateApplicationMaterial(c:ApplicationConnection,material:App
 }
 /** 与真实任务准备同一事务保存，不在第一次调用时猜账号或借用全局身份。 */
 export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId?:string;sessionId?:string},previous?:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId:string;sessionId:string},targets?:ApplicationWorkTargets):Promise<void>{
+ if(run.taskId)await assertReassignmentTaskApplicationBasis(db,owner,run.taskId,previous?{runId:previous.id}:{fresh:true})
+ if(previous&&(!run.roleId||run.roleId!==previous.roleId||run.taskId!==previous.taskId||run.sessionId!==previous.sessionId||!isDeepStrictEqual(run.argumentRules,previous.argumentRules)))throw corrupt()
+ const taskTargets=run.taskId?(previous?await readRunTaskTargets(db,owner,previous.id,run.taskId):await readTaskTargets(db,owner,run.taskId)):undefined
+ const saveTargets=async()=>{if(taskTargets)await saveRunTaskTargets(db,owner,run.id,taskTargets)}
  const grants=applicationOperationGrants(run.argumentRules)
  if(!previous){
   targets??=grants.length?await applicationWorkTargets(db,owner,{...(run.taskId?{taskId:run.taskId}:{}),...(run.sessionId?{sessionId:run.sessionId}:{})}):{targets:[],explicit:run.taskId?(await readTaskTargets(db,owner,run.taskId)).targets:[]}
   assertTaskApplicationTargets(run.argumentRules,targets.explicit)
+  if(taskTargets&&!isDeepStrictEqual(taskTargets.targets,targets.explicit))throw new WorkError('teloa/version-conflict','准备期间任务应用目标已变化，请重新准备。')
  }
- if(!grants.length)return
+ if(!grants.length){await saveTargets();return}
  const subject:ApplicationSubject=run.roleId?{kind:'employee',id:run.roleId}:{kind:'owner'},applications=[...new Set(grants.map(row=>row.application))],snapshots:ApplicationRunBinding[]=[]
  if(previous){
-  if(!run.roleId||run.roleId!==previous.roleId||run.taskId!==previous.taskId||run.sessionId!==previous.sessionId||!isDeepStrictEqual(run.argumentRules,previous.argumentRules))throw corrupt()
   const original=(await db.query('select role_id,task_id,session_id,tool_argument_rules from teloa_task_runs where owner_id=$1 and id=$2 for share',[owner,previous.id])).rows[0]
   const saved=(await db.query('select * from teloa_application_run_bindings where owner_id=$1 and run_id=$2 for share',[owner,previous.id])).rows[0]
   if(!original||original.role_id!==run.roleId||original.task_id!==run.taskId||original.session_id!==run.sessionId||!isDeepStrictEqual(original.tool_argument_rules,run.argumentRules)||!saved||saved.subject_key!==applicationSubjectKey(subject))throw corrupt()
@@ -640,12 +646,14 @@ export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:s
   }
   // 原会话固定目标不因默认连接或新授权改变；同账号的密钥材料轮换由实时身份检查处理。
   await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,now())',[owner,run.id,applicationSubjectKey(subject),JSON.stringify(fixed)])
+  await saveTargets()
   return
  }
  const ownerPermissionVersion=subject.kind==='owner'?(await db.query('select version from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]?.version:null
  if(subject.kind==='owner'&&!Number.isSafeInteger(ownerPermissionVersion))throw unavailable()
  for(const key of applications)snapshots.push(await prepareApplicationBinding(db,owner,subject,key,grants,ownerPermissionVersion,targets!.targets))
  await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,now())',[owner,run.id,applicationSubjectKey(subject),JSON.stringify(snapshots)])
+ await saveTargets()
 }
 /** 只读取配置，不读取任何密钥。候选页与员工恢复共用实际目标选择、绑定及 HTTP 范围检查。 */
 export async function applicationSkillHttpReady(db:Db,owner:string,subject:ApplicationSubject,source:ApplicationSkillHttpSource|undefined,rules:readonly TaskToolArgumentRule[]):Promise<boolean>{

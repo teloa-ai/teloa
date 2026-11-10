@@ -5,7 +5,7 @@ import {WorkError,readApplicationTargets,parseApplicationTargetReferences,single
 import {readStoredConversationWorkRequest,type ConversationWorkRequest} from './conversation-work.ts'
 import {workRequestChildId} from './conversation-work-task-protection.ts'
 import {readStoredTask} from './tasks.ts'
-import {readTaskTargets,lockTaskApplicationTargets} from './application-targets.ts'
+import {readTaskTargets,readRunTaskTargets,lockTaskApplicationTargets} from './application-targets.ts'
 import {applicationInstructionId,conversationApplicationTargets} from './application-instruction-targets.ts'
 import {readStoredReassignmentSnapshot,reserveInputFromReassignment} from './business-reassignment-snapshot.ts'
 
@@ -53,14 +53,31 @@ async function applicationTargetSource(db:Db,owner:string,request:ConversationWo
   request=incoming.predecessor
  }
 }
-async function successorTargets(db:Db,owner:string,request:ConversationWorkRequest){
+async function successorTargets(db:Db,owner:string,request:ConversationWorkRequest,protectSource=true){
  const incoming=await incomingReassignment(db,owner,request)
  if(!incoming)return undefined
  if(incoming.snapshot.applicationTargets)return businessReassignmentApplicationTargets(incoming.snapshot.applicationTargets)
- const source=await applicationTargetSource(db,owner,request,true)
+ const source=await applicationTargetSource(db,owner,request,protectSource)
  // 同一旧消息重试只恢复原回执，不把后来配置追认为当时批准；明确清空同样是一种选择。
- if(source.targets!==undefined||parseApplicationTargetReferences(source.request.sourceText??'').length)throw new WorkError('teloa/dependency-unavailable','旧改派回执未固定应用目标。请在业务日常会话中用一条新的本人消息，确认当前交办的应用目标并重新准备；可保留同一接手员工，旧回执不变。')
+ if(source.targets!==undefined||parseApplicationTargetReferences(source.request.sourceText??'').length)throw new WorkError('teloa/dependency-unavailable','旧改派回执未固定应用目标。已有任务可在详情明确配置后准备新运行；也可在业务日常会话中用新的本人消息确认目标并重新准备，保留同一接手员工。旧回执和旧运行不会因此取得新权限。')
  return undefined
+}
+/** 历史 Task 回执不等于执行许可。只查旧改派；普通任务和已固定依据的改派不追溯历史。 */
+export async function assertReassignmentTaskApplicationBasis(db:Db,owner:string,taskId:string,mode:{runId?:string;fresh?:true}={}):Promise<void>{
+ if(mode.runId&&await readRunTaskTargets(db,owner,mode.runId,taskId))return
+ // 兼容尚无会话交办存储的旧普通任务；已有父表却缺索引/快照表仍按损坏处理。
+ if((await db.query("select to_regclass('teloa_conversation_work_requests') as relation")).rows[0]?.relation===null)return
+ const row=(await db.query(`select p.* from teloa_tasks t
+  join teloa_conversation_work_task_parents c on c.owner_id=t.owner_id and c.child_request_id=t.request_id
+  join teloa_conversation_work_requests p on p.owner_id=c.owner_id and p.request_id=c.request_id
+  join teloa_conversation_work_successors s on s.owner_id=p.owner_id and s.new_request_id=p.request_id
+  where t.owner_id=$1 and t.id=$2 and not (s.snapshot ? 'applicationTargets')`,[owner,taskId])).rows[0]
+ // 运行只核验当前依据，不补配置、不占用引用，也不在角色/任务锁之前取得配置锁。
+ if(!row)return
+ const request=readStoredConversationWorkRequest(row)
+ // 明确配置后的新准备可以使用该目标；旧 Run 只能沿自己已保存的依据，不能被后来配置复活。
+ if(mode.fresh&&(await readTaskTargets(db,owner,taskId)).version>0){await incomingReassignment(db,owner,request);return}
+ await successorTargets(db,owner,request,false)
 }
 /** C/P 已由改派服务持有；提交阶段先锁定全部旧 Task，再占用原生引用。 */
 export async function readReassignmentApplicationTargets(db:Db,owner:string,old:ConversationWorkRequest,instruction:BusinessReassignmentInstruction,claim=false):Promise<BusinessReassignmentApplicationTargets>{

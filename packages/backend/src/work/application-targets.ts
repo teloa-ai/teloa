@@ -6,6 +6,17 @@ type Db=Pick<PoolClient,'query'>
 /** Task 可独立初始化；未安装应用时仍能核验任务是否明确指定了目标。 */
 export async function initializeTaskApplicationTargets(pool:Pool):Promise<void>{
  await pool.query('create table if not exists teloa_task_application_targets(owner_id text not null,task_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,task_id))')
+ await pool.query('create table if not exists teloa_task_run_application_targets(owner_id text not null,run_id uuid not null,task_id uuid not null,value jsonb not null,created_at timestamptz not null default now(),primary key(owner_id,run_id))')
+}
+/** 新准备与 Run 同事务保存；缺失代表旧记录未知，不从当前配置回填。 */
+export async function readRunTaskTargets(db:Db,owner:string,runId:string,taskId:string):Promise<TaskApplicationTargets|undefined>{
+ const row=(await db.query('select task_id,value from teloa_task_run_application_targets where owner_id=$1 and run_id=$2',[owner,runId])).rows[0]
+ if(!row)return undefined
+ try{const value=readTaskApplicationTargets(row.value);if(row.task_id!==taskId||value.taskId!==taskId)throw Error();return value}catch{throw new WorkError('teloa/storage-corrupt','运行的应用目标依据不完整，请核对原工作。')}
+}
+export async function saveRunTaskTargets(db:Db,owner:string,runId:string,value:TaskApplicationTargets):Promise<void>{
+ const fixed=readTaskApplicationTargets(value)
+ await db.query('insert into teloa_task_run_application_targets(owner_id,run_id,task_id,value) values($1,$2,$3,$4)',[owner,runId,fixed.taskId,JSON.stringify(fixed)])
 }
 /** 在 Task 锁之后获取；改派可保护祖先配置，不额外锁住祖先的运行历史。 */
 export async function lockTaskApplicationTargets(db:Db,owner:string,taskId:string,mode:'shared'|'exclusive'):Promise<void>{

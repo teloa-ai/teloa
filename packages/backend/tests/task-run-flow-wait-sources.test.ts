@@ -135,7 +135,7 @@ test('真实 PG：材料只能来自 Run 已固定选择，越界和撤回后不
  const calls={...f.calls},directory=await f.flows.waitSources(f.owner,{runId:f.run.id})
  t.diagnostic(JSON.stringify({withdrawnMaterialStillListed:directory.materials.some((row:{id:string})=>row.id===f.selected.id),frozenDirectoryIsNotNewGrant:true}))
  assert.deepEqual(f.calls,calls);assert.deepEqual(await f.writes(),before)
- await assert.rejects(f.flows.createConfirmed(f.owner,f.definition(f.selected.id,'material-version')),{code:'teloa/forbidden'})
+ await assert.rejects(f.flows.createConfirmed(f.owner,f.definition(f.selected.id,'material-version')),{code:'teloa/resource-withdrawn'})
  assert.deepEqual(await f.writes(),before);assert.equal(await f.flows.get(f.owner,{runId:f.run.id}),null)
  assert.equal((await f.resources.getResource(actor,{resourceId:f.selected.id})).status,'withdrawn')
 })
