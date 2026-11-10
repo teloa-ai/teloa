@@ -18,7 +18,7 @@ export type ApplicationOperation={id:string;title:string;description:string;effe
 export type ApplicationMcpProgram={
  runtime:'node';package:string;version:string;integrity:string;bin:string;args:string[]
  dependencyLock:{path:string;sha256:string}
- credentials:{field:'token'|'username'|'password';variable:string}[]
+ credentials:{field:'token'|'key'|'username'|'password';variable:string}[]
  baseUrlVariable?:string
 }
 export type ApplicationCapabilities=
@@ -61,7 +61,7 @@ function mcpProgram(value:unknown,auth:ApplicationAuthentication):ApplicationMcp
  const relativePath=(value:unknown)=>{const path=text(value,240);if(!/^[A-Za-z0-9@._/-]+$/.test(path)||path.split('/').some(part=>!part||part==='.'||part==='..'))throw bad('程序入口与依赖锁必须使用安全的相对路径。');return path}
  const args=array(row.args,50).map(value=>text(value,1000))
  if(args.some(value=>value.includes('${')))throw bad('程序参数只能是固定文本；凭据与连接地址通过声明的环境变量提供。')
- const fields=auth.kind==='none'?[]:auth.kind==='bearer'||auth.kind==='api-key'?['token']:auth.kind==='basic'?['username','password']:null
+ const fields=auth.kind==='none'?[]:auth.kind==='bearer'?['token']:auth.kind==='api-key'?['key']:auth.kind==='basic'?['username','password']:null
  if(!fields)throw bad('本地 MCP 程序目前只接受无认证、Token 或用户名与密码的字段映射。')
  const credentials=array(row.credentials,3).map(value=>{
   const mapping=object(value,['field','variable']);if(typeof mapping.field!=='string'||!fields.includes(mapping.field))throw bad('程序凭据映射必须匹配应用认证方式。')

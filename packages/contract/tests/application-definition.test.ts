@@ -54,7 +54,7 @@ const localMcp=(overrides:Record<string,unknown>={})=>({...definition(),authenti
 test('本地 MCP 固定程序及依赖摘要，凭据字段只映射变量，旧未配置定义继续可读',()=>{
  const value=readApplicationDefinition(localMcp());assert.deepEqual(value,localMcp())
  for(const authentication of [{kind:'none'},{kind:'basic'},{kind:'api-key',in:'header',name:'X-Api-Key'}]){
-  const credentials=authentication.kind==='none'?[]:authentication.kind==='basic'?[{field:'username',variable:'LOGS_USER'},{field:'password',variable:'LOGS_PASSWORD'}]:program().credentials
+  const credentials=authentication.kind==='none'?[]:authentication.kind==='basic'?[{field:'username',variable:'LOGS_USER'},{field:'password',variable:'LOGS_PASSWORD'}]:[{field:'key',variable:'LOGS_KEY'}]
   assert.doesNotThrow(()=>readApplicationDefinition(localMcp({authentication,capabilities:{...value.capabilities,program:{...program(),credentials}}})))
  }
  const legacy={kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[]}
@@ -76,6 +76,7 @@ test('程序凭据映射完整匹配认证方式，不能碰宿主保留变量�
  }
  for(const credentials of [[],[{field:'password',variable:'PASSWORD'}],[{field:'token',variable:'TOKEN',value:'secret'}],[{field:'token',variable:'ONE'},{field:'token',variable:'TWO'}]])assert.throws(()=>check({credentials}),{code:'teloa/invalid-input'})
  assert.throws(()=>check({baseUrlVariable:'logs_token'}),{code:'teloa/invalid-input'})
+ assert.throws(()=>check({},{kind:'api-key',in:'header',name:'X-Api-Key'}),{code:'teloa/invalid-input'})
  assert.throws(()=>check({credentials:[{field:'username',variable:'ACCOUNT'},{field:'password',variable:'account'}]},{kind:'basic'}),{code:'teloa/invalid-input'})
  for(const auth of [{kind:'none'},{kind:'basic'},{kind:'oauth2',scopes:[]}])assert.throws(()=>check({},auth),{code:'teloa/invalid-input'})
 })

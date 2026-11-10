@@ -19,9 +19,9 @@ import {initializeCollaboration} from '../src/work/collaboration.ts'
 import {initializeGroupAgentGrants} from '../src/work/group-agent-grants.ts'
 import {initializeRoleToolGrants} from '../src/work/role-tool-grants.ts'
 import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
-import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants} from '../src/work/application-access.ts'
+import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,validateApplicationMaterial} from '../src/work/application-access.ts'
 import {applicationReadinessForLoad} from '../src/work/role-application-readiness.ts'
-import {applicationGrantRule,type ApplicationOperationGrant} from '@teloa/contract'
+import {applicationGrantRule,readApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
 import {applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
 import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
 import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
@@ -130,6 +130,18 @@ test('本地 MCP 缺失或替换依赖锁时整体导入失败，读取固定定
  const {content}=await importPackage(owner,pack)
  const changed=file('package-lock.json','{}')
  for(const updateHash of [false,true])assert.throws(()=>readMarketApplicationResource({...content,files:content.files.map(row=>row.path===lock.path?{...row,bytes:changed.bytes,...(updateHash?{hash:createHash('sha256').update(changed.bytes).digest('hex')}:{})}:row)},'app'),{code:'teloa/source-unavailable'})
+})
+
+test('本地程序 API Key 映射与平台真实凭据材料使用同一字段',async()=>{
+ const owner=randomUUID(),pack=applicationPackage({stdio:true,skill:false}),capabilities=pack.definition.capabilities
+ assert.ok(capabilities.kind==='mcp'&&capabilities.transport==='stdio'&&capabilities.program)
+ pack.definition.authentication={kind:'api-key',in:'header',name:'X-Api-Key'}
+ capabilities.program.credentials=[{field:'key',variable:'LOGS_KEY'}]
+ pack.files=pack.files.map(row=>row.path==='app.json'?file(row.path,pack.definition):row)
+ const {content}=await importPackage(owner,pack),definition=readMarketApplicationResource(content,'app')
+ const connection=readApplicationConnection({id:randomUUID(),version:1,libraryEntryId:randomUUID(),name:'本地',environment:'验收',baseUrl:'https://logs.example.com',network:'public',state:'active',definition})
+ assert.doesNotThrow(()=>validateApplicationMaterial(connection,{key:'test-api-key'}))
+ assert.throws(()=>validateApplicationMaterial(connection,{token:'test-api-key'}),{code:'teloa/invalid-input'})
 })
 
 test('本地 MCP 锁文件即使摘要吻合，仍拒绝版本替换、目录逃逸、链接和第三方下载源',async()=>{
