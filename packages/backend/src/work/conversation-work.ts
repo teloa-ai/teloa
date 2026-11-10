@@ -1,5 +1,6 @@
 import {requireProjectWorkEmployee} from './project-employees.ts'
 import {requireProjectNewWork} from './project-work-admission.ts'
+import {assertTeamNewWork} from './team-work-lifecycle.ts'
 import {revokeOwnerWorkLeases} from './owner-work-epochs.ts'
 import {employeeMentionOverridesPreference} from './conversation-work-employee-mention.ts'
 import {initializeConversationWorkRequests,workRequestChildId,lockConversationTaskChild,assertConversationTaskChildUnoccupied,insertConversationReportChildren} from './conversation-work-task-protection.ts'
@@ -162,6 +163,7 @@ export async function reserveConversationWorkInTransaction(db:PoolClient,owner:s
    if(eligible.length>1000)throw new WorkError('teloa/invalid-input','本次员工范围过大，请缩小业务范围。')
    const targets:WorkRequestTarget[]=eligible.map(role=>({roleId:role.id,roleVersion:role.version,name:role.name,scope:input.allBusinesses===true?role.scopes.find(scope=>allowed!.includes(scope))!:input.scope,unavailable:role.state==='active'?null:role.state}))
    if(input.expectedReportTargets&&JSON.stringify(targets)!==JSON.stringify(input.expectedReportTargets))throw new WorkError('teloa/version-conflict','汇报员工名单、版本、状态或授权范围已变化，请重新确认。')
+   await assertTeamNewWork(db,owner,[input.scope,...targets.map(target=>target.scope)])
    await requireProjectNewWork(db,owner,{sessionId:input.sessionId})
    const admission=combineWorkAccessLeases([
     ...(assignment?[assignment]:[]),

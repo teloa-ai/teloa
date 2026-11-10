@@ -33,6 +33,7 @@ import {RoleWorkEligibilityService} from './role-work-eligibility.ts'
 import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
 import {requireProjectWorkEmployee} from './project-employees.ts'
 import {requireProjectNewWork} from './project-work-admission.ts'
+import {assertTeamNewWork} from './team-work-lifecycle.ts'
 import {bindBusinessTaskSourceInTransaction} from './business-tasks.ts'
 import {routeBusinessObjectEventToExistingTask,hasBusinessTaskSourceUpdates,businessObjectReferenceOf} from './business-task-source-updates.ts'
 import {workEventDigest} from './work-event-digest.ts'
@@ -373,7 +374,7 @@ export class PlanOccurrenceService{
      plan.assertCurrent();await db.query('commit');return {occurrence:null,dispatch:false,skip}
     }
    }
-   await requireProjectNewWork(db,owner,{planId:plan.id,groupId:plan.fields.groupId??null})
+   await assertTeamNewWork(db,owner,[plan.fields.scope]);await requireProjectNewWork(db,owner,{planId:plan.id,groupId:plan.fields.groupId??null})
    const admission=combineWorkAccessLeases([
     plan,
     await workAccess.authorize({kind:'capability',capability:'automation',ownerId:owner,sessionId:null,objectId:plan.id,operation:'run'}),
@@ -411,6 +412,8 @@ export class PlanOccurrenceService{
   if(queued.state==='superseded')return null
   if(queued.state==='claimed'){const prior=(await db.query('select * from teloa_plan_occurrences where id=$1 and owner_id=$2',[queued.claim_id,owner])).rows[0];if(!prior)throw corrupt();return readOccurrence(prior)}
   if(!catchup&&!await eventAfterPlanRecovery(db,owner,plan.id,input.definitionVersion,event.id)){plan.assertCurrent();return null}
+  // 新事件即使只续办已有任务，也属于新的自动触发；原已领取事件在上方按原回执返回。
+  await assertTeamNewWork(db,owner,[plan.fields.scope])
   const blocking=(await db.query(occurrenceOverview+` where o.owner_id=$1 and o.plan_id=$2 and ((t.id is not null and t.state not in ('completed','cancelled')) or(t.id is null and o.plan_version=p.version and o.config_version=p.config_version))
    and not exists(select 1 from teloa_plan_catchup_claims c where c.owner_id=o.owner_id and c.claim_id=o.id and c.batch_id=$3::uuid) order by o.scheduled_at,o.id limit 1`,[owner,plan.id,catchup?.batchId??null])).rows
   if(definition.overlap==='forbid'&&blocking.length)return null
@@ -446,7 +449,7 @@ export class PlanOccurrenceService{
   plan.assertCurrent();admission.assertCurrent();return readOccurrence(saved)
  }
  /** 本人补跑预览沿用真实领取准入与锁序，不创建成员、任务或授权。 */
- async inspectCatchupInTransaction(db:PoolClient,owner:string,planId:string){const plan=await this.current(db,owner,planId,true);await requireProjectNewWork(db,owner,{planId,groupId:plan.fields.groupId??null});return plan}
+ async inspectCatchupInTransaction(db:PoolClient,owner:string,planId:string){const plan=await this.current(db,owner,planId,true);await assertTeamNewWork(db,owner,[plan.fields.scope]);await requireProjectNewWork(db,owner,{planId,groupId:plan.fields.groupId??null});return plan}
  async catchupSourceAvailable(db:PoolClient,owner:string,plan:CurrentPlan,candidate:PlanCatchupCandidate,now:string):Promise<boolean>{
   if(candidate.eventId){
    if(!this.verifyEvent)throw new WorkError('teloa/source-unavailable','事件来源核验服务尚未接入。')
@@ -494,7 +497,7 @@ export class PlanOccurrenceService{
    if(!occurrence)throw new WorkError('teloa/conflict','原事件当前无法新建任务，请重新核对。')
    return {occurrence,...combineWorkAccessLeases(leases)}
   }
-  await requireProjectNewWork(db,owner,{planId:plan.id,groupId:plan.fields.groupId??null})
+  await assertTeamNewWork(db,owner,[plan.fields.scope]);await requireProjectNewWork(db,owner,{planId:plan.id,groupId:plan.fields.groupId??null})
   leases.push(await workAccess.authorize({kind:'capability',capability:'automation',ownerId:owner,sessionId:null,objectId:plan.id,operation:'run'}),await workAccess.authorize({kind:'plan-occurrence',ownerId:owner,planId:plan.id,occurrenceId:candidate.occurrenceId,source:'schedule'}))
   const lease=combineWorkAccessLeases(leases),snapshot={fields:plan.fields,source:plan.source,roleVersion:plan.roleVersion,...(plan.reportGroup?{reportGroup:plan.reportGroup}:{}),...(plan.workDefinition?{workDefinition:plan.workDefinition}:{})}
   lease.assertCurrent()
@@ -538,7 +541,7 @@ export class PlanOccurrenceService{
     (t.id is null and p.state='active' and o.plan_version=p.version and o.config_version=p.config_version)
    ) order by o.claimed_at,o.id limit 1`,[owner,plan.id])).rows.map(observedOccurrence)
    if(history.find(({occurrence,task})=>task?!['completed','cancelled'].includes(task.state):!occurrence.invalidated))throw new WorkError('teloa/conflict','当前计划已有未结束执行，不能再次立即运行。')
-   await requireProjectNewWork(db,owner,{planId:plan.id,groupId:plan.fields.groupId??null})
+   await assertTeamNewWork(db,owner,[plan.fields.scope]);await requireProjectNewWork(db,owner,{planId:plan.id,groupId:plan.fields.groupId??null})
    const admission=combineWorkAccessLeases([
     plan,
     await workAccess.authorize({kind:'capability',capability:'automation',ownerId:owner,sessionId:null,objectId:plan.id,operation:'run'}),

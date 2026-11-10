@@ -20,11 +20,13 @@ import {IndustryPlanService} from '../src/work/industry-plans.ts'
 import {IndustryPlanSource} from '../src/work/industry-plan-source.ts'
 import {IndustryWorkSource} from '../src/work/industry-work-source.ts'
 import {PlanService} from '../src/work/plans.ts'
+import {PlanOccurrenceService} from '../src/work/plan-occurrences.ts'
+import {ConversationWorkService} from '../src/work/conversation-work.ts'
 import {applicationPackage} from './fixtures/application-package.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
-const identity={id:randomUUID,now:()=>new Date().toISOString()}
+const identity={id:randomUUID,now:()=> '2026-11-11T00:00:00.000Z'}
 const trigger={kind:'schedule' as const,cadence:'daily' as const,weekday:1,time:'09:00',timezone:'Asia/Singapore' as const}
 const file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
 before(async()=>{
@@ -33,14 +35,14 @@ before(async()=>{
 },{timeout:180000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 
-async function fixture(withPlan=false){
- const owner=randomUUID(),market=new MarketContentStore(pool,identity),pack=applicationPackage({skill:false})
- const scope='unload-work',resources=withPlan?[
+async function fixture(withPlan=false,options:{owner?:string;id?:string;scope?:string}={}){
+ const owner=options.owner??randomUUID(),market=new MarketContentStore(pool,identity),pack=applicationPackage({skill:false,...(options.id?{packageId:options.id}:{})})
+ const scope=options.scope??'unload-work',resources=withPlan?[
   {id:'work',kind:'work-template',title:'核对方法',version:'1.0.0',required:true,source:{kind:'local',path:'work.json'},identity:{namespace:'example.work',name:'check'}},
   {id:'daily',kind:'plan',title:'每日核对',version:'1.0.0',required:true,source:{kind:'local',path:'plan.json'},identity:{namespace:'example.plans',name:'check'}},
   {id:'role',kind:'role',title:'核对岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'},identity:{namespace:'example.roles',name:'check'}},
  ]:[]
- const manifest={...pack.manifest,purpose:'team',scope,resources:[...pack.manifest.resources,...resources],relations:withPlan?[{kind:'role-work',from:'role',to:'work'},{kind:'role-work',from:'role',to:'daily'}]:[],entrypoints:withPlan?['work']:[]}
+ const manifest={...pack.manifest,...(options.id?{id:options.id}:{}),purpose:'team',scope,resources:[...pack.manifest.resources,...resources],relations:withPlan?[{kind:'role-work',from:'role',to:'work'},{kind:'role-work',from:'role',to:'daily'}]:[],entrypoints:withPlan?['work']:[]}
  const files=withPlan?[
   file('work.json',{format:'teloa.work-template/v1',id:'work',title:'核对方法',version:'1.0.0',domain:'general',description:'逐项核对',requirements:['资料'],output:'核对结果',skills:[]}),
   file('plan.json',{format:'teloa.plan/v1',version:'1.0.0',title:'每日核对',workTemplate:'work',dataScope:'当天资料',trigger}),
@@ -54,16 +56,20 @@ async function fixture(withPlan=false){
  const create=(scope=load.scope)=>tasks.create(owner,{requestId:randomUUID(),fields:{title:'普通工作',goal:'核对团队资料',scope}})
  const blocked=async(expected:IndustryLoadUnloadBlocker[])=>{
   const before=await tasks.list(owner,{})
-  await assert.rejects(loads.unload(owner,command),error=>{
-   assert.equal(Reflect.get(error as object,'code'),'teloa/conflict')
-   assert.deepEqual(Reflect.get(error as object,'details'),{blockers:expected});return true
-  })
-  assert.deepEqual(await loads.get(owner,{loadId:load.id}),load)
+  const {pendingUnload:priorProgress,...beforeLoad}=await loads.get(owner,{loadId:load.id})
+  const result=await loads.unload(owner,command)
+  assert.equal(result.status,'active');assert.equal(result.pendingUnload?.requestId,command.requestId)
+  assert.deepEqual(result.pendingUnload?.blockers,expected)
+  const {pendingUnload,...current}=await loads.get(owner,{loadId:load.id})
+  assert.deepEqual(current,beforeLoad);assert.deepEqual(pendingUnload,result.pendingUnload)
   assert.deepEqual(await tasks.list(owner,{}),before,'检查卸载不能取消或改写原任务')
   assert.equal((await pool.query('select count(*)::int n from teloa_industry_load_unload_requests where owner_id=$1',[owner])).rows[0].n,0)
  }
  return {owner,market,loads,load,plans,tasks,transitions,command,create,blocked}
 }
+
+const employee=(f:Awaited<ReturnType<typeof fixture>>)=>new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:[f.load.scope],duty:'核对资料',dataScope:'已授权资料',executionScope:'已授权能力',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}})
+const drainError=(error:unknown)=>Reflect.get(error as object,'details')?.reason==='team-draining'
 
 test('没有 Skill 的普通任务阻止卸载，暂停不等于完成；明确取消后保留历史并可卸载',async()=>{
  const f=await fixture();let task=await f.create()
@@ -71,8 +77,10 @@ test('没有 Skill 的普通任务阻止卸载，暂停不等于完成；明确�
   if(action)task=await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action})
   await f.blocked([{kind:'task',id:task.id}])
  }
+ await assert.rejects(f.create(),error=>Reflect.get(error as object,'details')?.reason==='team-draining')
  task=await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
  assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ await assert.rejects(f.create(),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
  assert.deepEqual(await f.tasks.list(f.owner,{}),[task])
  assert.equal((await f.loads.unload(f.owner,f.command)).id,f.load.id,'已提交请求恢复不重复卸载')
 })
@@ -135,6 +143,123 @@ test('新格式团队的真实自动化在卸载后保持暂停，不能重新�
  assert.equal(paused.id,enabled.id);assert.equal(paused.state,'paused')
  await assert.rejects(f.plans.change(f.owner,{requestId:randomUUID(),planId:paused.id,expectedVersion:paused.version,action:'enable'}),{code:'teloa/conflict'})
  assert.deepEqual((await f.plans.list(f.owner,{}))[0],paused)
- const independent=await f.plans.create(f.owner,{requestId:randomUUID(),source:{kind:'manual'},fields:{title:'独立核对',goal:'核对本人资料',scope:f.load.scope,dataScope:'获准资料',delivery:'结果',roleId:role.id,expectedRoleVersion:role.version,trigger,notificationPolicy:'attention'}})
+ const independent=await f.plans.create(f.owner,{requestId:randomUUID(),source:{kind:'manual'},fields:{title:'独立核对',goal:'核对本人资料',scope:'general',dataScope:'获准资料',delivery:'结果',roleId:role.id,expectedRoleVersion:role.version,trigger,notificationPolicy:'attention'}})
  assert.equal((await f.plans.change(f.owner,{requestId:randomUUID(),planId:independent.id,expectedVersion:independent.version,action:'enable'})).state,'active')
+})
+
+test('待归档保存尚未派发的会话交办，允许恢复原任务；显式停止才能放弃未派发工作',async t=>{
+ const f=await fixture(),role=await employee(f),sessionId=randomUUID()
+ const dispatchPool=new Pool({connectionString:container.getConnectionUri(),max:2});t.after(()=>dispatchPool.end())
+ const work=new ConversationWorkService(pool,identity.now,async()=>({ownerId:f.owner,sessionId,status:'ready',submitted:false}),undefined,undefined,dispatchPool)
+ const input={requestId:randomUUID(),sessionId,messageId:'original',messageSeq:1,kind:'task' as const,scope:f.load.scope,title:'已受理交办',goal:'继续核对',roleId:role.id,expectedRoleVersion:role.version}
+ const accepted=await work.reserve(f.owner,input),stopInput={...input,requestId:randomUUID(),messageId:'stop-original',messageSeq:2}
+ await work.reserve(f.owner,stopInput)
+ await f.blocked([input.requestId,stopInput.requestId].sort().map(id=>({kind:'conversation-work',id})))
+ await assert.rejects(work.reserve(f.owner,{...input,requestId:randomUUID(),messageId:'after-draining',messageSeq:3}),drainError)
+ assert.deepEqual(await work.reserve(f.owner,input),accepted)
+ const task=await f.tasks.createForConversation(f.owner,{sessionId,requestId:input.requestId,roleId:role.id})
+ assert.equal(task.assigneeRoleId,role.id)
+ await f.blocked([{kind:'task',id:task.id},{kind:'conversation-work',id:stopInput.requestId}])
+ await work.stop(f.owner,{sessionId,requestId:stopInput.requestId})
+ await assert.rejects(f.tasks.createForConversation(f.owner,{sessionId,requestId:stopInput.requestId,roleId:role.id}),{code:'teloa/conflict'})
+ await f.blocked([{kind:'task',id:task.id}])
+ await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ assert.equal((await work.get(f.owner,{sessionId,requestId:stopInput.requestId}))?.stoppedAt!==null,true)
+ assert.equal((await f.tasks.list(f.owner,{})).length,1)
+})
+
+test('同业务的手建自动化也参与待归档，旧领取可以派发；新的手动与定时领取被拒绝',async()=>{
+ const f=await fixture(),role=await employee(f),occurrences=new PlanOccurrenceService(pool,identity)
+ const created=await f.plans.create(f.owner,{requestId:randomUUID(),source:{kind:'manual'},fields:{title:'独立核对',goal:'核对团队资料',scope:f.load.scope,dataScope:'获准资料',delivery:'结果',roleId:role.id,expectedRoleVersion:role.version,trigger,notificationPolicy:'attention'}})
+ const plan=await f.plans.change(f.owner,{requestId:randomUUID(),planId:created.id,expectedVersion:created.version,action:'enable'})
+ const request={planId:plan.id,requestId:randomUUID(),expectedVersion:plan.version,expectedConfigVersion:plan.configVersion,now:'2026-11-11T00:30:00.000Z'}
+ const claimed=await occurrences.trigger(f.owner,request)
+ await f.blocked([{kind:'plan-occurrence',id:claimed.occurrence.id}])
+ assert.deepEqual((await occurrences.trigger(f.owner,request)).occurrence,claimed.occurrence)
+ await assert.rejects(occurrences.trigger(f.owner,{...request,requestId:randomUUID()}),{code:'teloa/conflict'})
+ const input={claimId:claimed.occurrence.id,taskRequestId:claimed.occurrence.taskRequestId,now:'2026-11-11T00:35:00.000Z'}
+ const dispatched=await occurrences.dispatchTask(f.owner,input)
+ assert.equal(dispatched.task.state,'ready')
+ assert.equal((await occurrences.dispatchTask(f.owner,input)).task.id,dispatched.task.id)
+ await new TaskTransitions(pool,{...identity,now:()=> '2026-11-11T00:40:00.000Z'}).change(f.owner,{requestId:randomUUID(),taskId:dispatched.task.id,expectedVersion:dispatched.task.version,action:'cancel'})
+ await assert.rejects(occurrences.trigger(f.owner,{...request,requestId:randomUUID()}),drainError)
+ await assert.rejects(occurrences.claim(f.owner,{planId:plan.id,now:'2026-11-11T01:00:00.000Z'}),drainError)
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ await assert.rejects(occurrences.trigger(f.owner,{...request,requestId:randomUUID()}),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
+})
+
+test('跨业务汇报按已确认目标检查待归档，原汇报仍可派发，其他业务交办不受影响',async()=>{
+ const f=await fixture(),other=await fixture(false,{owner:f.owner,id:'other-scope-content',scope:'other-work'})
+ const role=await employee(f),otherRole=await employee(other),sessionId=randomUUID()
+ const work=new ConversationWorkService(pool,identity.now,async()=>({ownerId:f.owner,sessionId,status:'ready',submitted:false}),undefined,async()=>['general',f.load.scope,other.load.scope])
+ const input={requestId:randomUUID(),sessionId,messageId:'report',messageSeq:1,kind:'report' as const,scope:'general',allBusinesses:true,title:'跨业务汇报',goal:'汇报进展',expectedReportTargets:[role,otherRole].map(r=>({roleId:r.id,roleVersion:r.version,name:r.name,scope:r.scopes[0],unavailable:null}))}
+ await work.reserve(f.owner,input)
+ await f.blocked([{kind:'conversation-work',id:input.requestId}])
+ await assert.rejects(work.reserve(f.owner,{...input,requestId:randomUUID(),messageId:'new-report',messageSeq:2}),drainError)
+ const task=await f.tasks.createForConversation(f.owner,{sessionId,requestId:input.requestId,roleId:role.id})
+ await f.blocked([{kind:'task',id:task.id}])
+ await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded','其他业务的未派发汇报不属于本次归档')
+ assert.equal((await f.tasks.createForConversation(f.owner,{sessionId,requestId:input.requestId,roleId:otherRole.id})).assigneeRoleId,otherRole.id)
+ assert.equal((await other.create()).state,'ready')
+})
+
+test('待归档重建服务仍保留同一请求，不能更换请求或并行加载；同业务剩余包继续可用',async()=>{
+ const f=await fixture(),other=await fixture(false,{owner:f.owner,id:'other-team-content'}),task=await f.create()
+ await f.blocked([{kind:'task',id:task.id}])
+ const restarted=new IndustryLoadService(pool,identity,createIndustryLoadSource(f.market),f.plans)
+ assert.equal((await restarted.get(f.owner,{loadId:f.load.id})).pendingUnload?.requestId,f.command.requestId)
+ await assert.rejects(restarted.unload(f.owner,{...f.command,requestId:randomUUID()}),error=>Reflect.get(error as object,'details')?.reason==='team-unload-pending')
+ await assert.rejects(restarted.unload(f.owner,{...f.command,loadId:other.load.id,expectedMappingHash:other.load.mappingHash}),{code:'teloa/conflict'})
+ await assert.rejects(restarted.create(f.owner,{requestId:randomUUID(),contentId:other.load.contentId,contentHash:other.load.contentHash,target:{kind:'existing',spaceId:other.load.space.id,expectedVersion:other.load.space.version}}),drainError)
+ await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ assert.equal((await restarted.unload(f.owner,f.command)).status,'unloaded')
+ assert.equal((await other.loads.get(f.owner,{loadId:other.load.id})).status,'active')
+ assert.equal((await f.create()).state,'ready','仍有生效包时恢复该业务的新交办')
+})
+
+test('归档后的资源准备与清理不恢复接收工作，移除通用包不归档个人通用入口',async()=>{
+ const f=await fixture();await f.loads.unload(f.owner,f.command)
+ const prepared=await fixture(false,{owner:f.owner,id:'prepared-content'}),remaining=await fixture(false,{owner:f.owner,id:'remaining-content'})
+ const archived=(error:unknown)=>Reflect.get(error as object,'details')?.reason==='team-archived'
+ await assert.rejects(prepared.create(),archived)
+ assert.equal((await prepared.loads.unload(f.owner,prepared.command)).status,'unloaded')
+ await assert.rejects(remaining.create(),archived)
+ assert.equal((await remaining.loads.unload(f.owner,remaining.command)).status,'unloaded')
+ await assert.rejects(f.create(),archived)
+ assert.equal((await f.loads.unload(f.owner,f.command)).id,f.load.id,'历史卸载回执不因后续清理被改写')
+ const general=await fixture(false,{scope:'general'})
+ assert.equal((await general.loads.unload(general.owner,general.command)).status,'unloaded')
+ assert.equal((await general.create()).state,'ready')
+})
+
+function delayed(pattern:RegExp,observeBefore=false){
+ let entered!:(pid:number)=>void,release!:()=>void
+ const waiting=new Promise<number>(resolve=>{entered=resolve}),released=new Promise<void>(resolve=>{release=resolve})
+ const wrapped=new Proxy(pool,{get(target,key){if(key==='connect')return async()=>{const db=await target.connect();return new Proxy(db,{get(client,key){if(key==='query')return async(...args:any[])=>{const matches=pattern.test(String(args[0])),pid=Reflect.get(client,'processID') as number;if(matches&&observeBefore)entered(pid);const result=await (client.query as any)(...args);if(matches&&!observeBefore){entered(pid);await released}return result};const value=Reflect.get(client,key);return typeof value==='function'?value.bind(client):value}})};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})
+ return {pool:wrapped,waiting,release}
+}
+async function waitingOn(pid:number,blocker:number){
+ for(let attempt=0;attempt<100;attempt++){
+  if((await pool.query('select pg_blocking_pids($1) pids',[pid])).rows[0].pids.includes(blocker))return
+  await new Promise(resolve=>setTimeout(resolve,10))
+ }
+ assert.fail('应观察到待归档在等待新工作受理事务')
+}
+
+test('真实并发：先受理任务会进入归档清单，先开始归档则拒绝新任务且不会死锁',{timeout:30000},async()=>{
+ const f=await fixture(),delay=delayed(/^insert into teloa_tasks\(/),tasks=new TaskService(delay.pool,identity)
+ const creating=tasks.create(f.owner,{requestId:randomUUID(),fields:{title:'并发交办',goal:'核对资料',scope:f.load.scope}})
+ const taskPid=await delay.waiting,observer=delayed(/^select pg_advisory_xact_lock\(/,true)
+ const archiving=new IndustryLoadService(observer.pool,identity,createIndustryLoadSource(f.market),f.plans).unload(f.owner,f.command)
+ try{await waitingOn(await observer.waiting,taskPid)}finally{delay.release()}
+ const [task,pending]=await Promise.all([creating,archiving])
+ assert.deepEqual(pending.pendingUnload?.blockers,[{kind:'task',id:task.id}])
+ const second=await fixture(),archiveDelay=delayed(/^insert into teloa_team_work_gates/)
+ const finishing=new IndustryLoadService(archiveDelay.pool,identity,createIndustryLoadSource(second.market),second.plans).unload(second.owner,second.command)
+ await archiveDelay.waiting
+ try{await assert.rejects(second.create(),error=>Reflect.get(error as object,'details')?.reason==='team-lifecycle-changing')}finally{archiveDelay.release()}
+ assert.equal((await finishing).status,'unloaded')
+ assert.deepEqual(await second.tasks.list(second.owner,{}),[])
 })

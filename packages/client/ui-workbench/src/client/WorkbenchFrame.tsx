@@ -802,8 +802,8 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
   const recoverIndustryRole=async()=>{try{const row=await industryRoleApi.recover();industryRoleGeneration.current++;mergeIndustryRoles([row]);return row}finally{refreshIndustryRoleState(value=>value+1)}}
   // 卸载是一笔跨六类实例的批量写：成功后加载目录与所有实例目录一起重读，任何一处旧数据都会误导后续操作。
   const refreshIndustryDirectories=async()=>{await Promise.all([loadBusinessDirectory(),loadIndustryLoads(),loadIndustryKnowledge(),loadIndustryDataSources(),loadIndustryExecutionTools(),loadIndustryMcpConnections(),loadIndustryPlugins(),loadIndustryRoles(),loadSavedPlans()].map(pending=>pending.catch(()=>{})))}
-  const unloadIndustryLoad=async(input:IndustryLoadUnloadInput)=>{try{await industryLoadApi.unload(input);await refreshIndustryDirectories()}finally{refreshIndustryLoadState(value=>value+1)}}
-  const recoverIndustryLoadUnload=async()=>{try{await industryLoadApi.recoverUnload();await refreshIndustryDirectories()}finally{refreshIndustryLoadState(value=>value+1)}}
+  const unloadIndustryLoad=async(input:IndustryLoadUnloadInput)=>{try{const result=await industryLoadApi.unload(input);if(result.pendingUnload)await loadIndustryLoads();else await refreshIndustryDirectories()}finally{refreshIndustryLoadState(value=>value+1)}}
+  const recoverIndustryLoadUnload=async()=>{try{const result=await industryLoadApi.recoverUnload();if(result.pendingUnload)await loadIndustryLoads();else await refreshIndustryDirectories()}finally{refreshIndustryLoadState(value=>value+1)}}
   // 升级成功后重读全部行业目录，并直接定位到继任加载的资源视图。
   const upgradeIndustryLoad=async(input:IndustryLoadUpgradeInput)=>{try{const result=await industryLoadApi.upgrade(input);await refreshIndustryDirectories();if(result.successor.upgrade?.skillAdoptions?.preview.roleChanges?.length)await loadRoles();actions.openIndustryResources({loadId:result.successor.id})}finally{refreshIndustryLoadState(value=>value+1)}}
   const [savedPlans,setSavedPlans]=useState<SavedPlan[]>([]),savedPlansRef=useRef<SavedPlan[]>([]),[savedPlanDirectory,setSavedPlanDirectory]=useState<'loading'|'ready'|'failed'>('loading'),savedPlanLoadGeneration=useRef(0)

@@ -165,6 +165,30 @@ test('记录解析接受实例化后的投影状态并拒绝其它状态',async(
 const unloaded={...record,status:'unloaded',unloadedAt:'2026-09-13T00:00:00.000Z'}
 const unloadInput={requestId,loadId,expectedMappingHash:'b'.repeat(64)}
 
+test('待归档保留原请求日志，页面重建后复核同一请求，真正卸载后才清理',async()=>{
+ const progress={requestId,startedAt:'2026-09-13T00:00:00.000Z',checkedAt:'2026-09-13T00:00:00.000Z',blockers:[{kind:'conversation-work',id:roleId}]}
+ const draining={...record,pendingUnload:progress},calls:unknown[]=[]
+ let raw:string|null=null
+ const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}}
+ const first=createIndustryLoadApi(async(method,input)=>{calls.push([method,input]);return draining},undefined,journal)
+ assert.deepEqual(await first.unload(unloadInput),draining)
+ assert.deepEqual(first.unloadPending(),unloadInput);assert.ok(raw)
+ const restarted=createIndustryLoadApi(async(method,input)=>{calls.push([method,input]);return unloaded},undefined,journal)
+ assert.deepEqual(restarted.unloadPending(),unloadInput)
+ assert.deepEqual(await restarted.recoverUnload(),unloaded)
+ assert.deepEqual(calls,[['industry-loads/unload',unloadInput],['industry-loads/unload',unloadInput]])
+ assert.equal(raw,null);assert.equal(restarted.unloadPending(),undefined)
+ for(const bad of [
+  {...draining,pendingUnload:{...progress,requestId:roleId}},
+  {...unloaded,pendingUnload:progress},
+  {...draining,pendingUnload:{...progress,startedAt:'2026-09-11T00:00:00.000Z'}},
+ ]){
+  const api=createIndustryLoadApi(async()=>bad,undefined,journal)
+  await assert.rejects(api.unload(unloadInput))
+  assert.deepEqual(api.unloadPending(),unloadInput);assert.ok(raw,'不明或坏回包不能丢失原请求')
+ }
+})
+
 test('卸载写入独立日志，成功清理且只提交请求身份、加载与映射指纹',async()=>{
  let raw:string|null=null;const calls:unknown[]=[]
  const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}}

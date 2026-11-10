@@ -1,5 +1,6 @@
 import {projectWorkIds,requireProjectWorkEmployee,retainProjectWorkContext} from './project-employees.ts'
 import {assertProjectNewWork} from './project-work-admission.ts'
+import {assertTeamNewWork} from './team-work-lifecycle.ts'
 import {bindArtifactRevisionTask} from './artifact-revision-requests.ts'
 import {isDeepStrictEqual} from 'node:util'
 import {initializeWorkLineage,WorkLineageService} from './work-lineage.ts'
@@ -295,6 +296,7 @@ export class TaskService{
    assertConversationTaskOpen(parent)
    // 业务范围必须已登记在标签表（规格 §3.2）；判据在任何写之前，未登记时整笔事务不留痕迹。
    await assertBusinessScopeRegistered(client,owner,fields.scope)
+   if(!parent&&source?.kind!=='plan-occurrence')await assertTeamNewWork(client,owner,[fields.scope])
    let assigned:DigitalRole|undefined,authorization:RoleWorkAuthorization|undefined,ownerPlanExecutor:Extract<WorkExecutor,{kind:'owner'}>|undefined,projectIds:string[]=[],planId:string|undefined
    if(source?.kind==='plan-occurrence'){
     const row=(await client.query('select o.*,p.work_definition as current_work_definition from teloa_plan_occurrences o join teloa_plans p on p.owner_id=o.owner_id and p.id=o.plan_id where o.owner_id=$1 and o.id=$2 for share of o,p',[owner,source.claimId])).rows[0]

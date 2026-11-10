@@ -68,6 +68,16 @@ test('卸载入口固定目标身份与卸载状态，拒绝未卸载或缺卸�
   await assert.rejects(rejected('industry-loads/unload',request),{code:'teloa/invalid-host-response'})
  }
 })
+
+test('宿主接受同请求的待归档进度，拒绝冒充完成或其他请求的进度',async()=>{
+ const request={requestId:id,loadId:id,expectedMappingHash:hash}
+ const progress={requestId:id,startedAt:'2026-09-13T00:00:00.000Z',checkedAt:'2026-09-13T00:00:00.000Z',blockers:[{kind:'conversation-work',id:item}]}
+ const draining={...record,pendingUnload:progress}
+ const handler=(value:unknown)=>createIndustryLoadsHandler('owner',async()=>({upgrade:noUpgrade,create:async()=>record,get:async()=>value,list:async()=>({items:[value]}),unload:async()=>value}))
+ assert.deepEqual(await handler(draining)('industry-loads/unload',request),draining)
+ assert.deepEqual(await handler(draining)('industry-loads/list',{}),{items:[draining]})
+ for(const bad of [{...draining,pendingUnload:{...progress,requestId:space}},{...unloaded,pendingUnload:progress},{...draining,pendingUnload:{...progress,blockers:[{kind:'unknown',id:item}]}}])await assert.rejects(handler(bad)('industry-loads/unload',request),{code:'teloa/invalid-host-response'})
+})
 test('目录默认不接受已卸载加载，显式索取时接受',async()=>{
  const other={...unloaded,id:'42345678-1234-4234-8234-123456789012'}
  const handler=createIndustryLoadsHandler('owner',async()=>({upgrade:noUpgrade,create:async()=>record,get:async()=>unloaded,list:async()=>({items:[record,other]}),unload:async()=>unloaded}))

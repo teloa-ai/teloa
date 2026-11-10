@@ -21,12 +21,14 @@ export async function industryUnloadBlockers(db:PoolClient,owner:string,loadId:s
    found.push({kind,id:row.id})
   }
  }
- if(has(tables,'teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks')){
+ if(has(tables,'teloa_plan_occurrences','teloa_plans','teloa_tasks')){
+  const sources=has(tables,'teloa_industry_plan_sources')
   append('plan-occurrence',(await db.query(`select o.id from teloa_plan_occurrences o
    join teloa_plans p on p.id=o.plan_id and p.owner_id=o.owner_id
-   join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id
+   join teloa_industry_loads l on l.owner_id=p.owner_id and l.id=$2
+   ${sources?'left join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id':''}
    left join teloa_tasks t on t.owner_id=o.owner_id and t.request_id=o.task_request_id
-   where o.owner_id=$1 and ${planSelectedLoad()}=$2 and (
+   where o.owner_id=$1 and (p.scope=l.scope ${sources?'or '+planSelectedLoad()+'=$2::text':''}) and (
     (t.id is not null and t.state not in ('completed','cancelled')) or
     (t.id is null and p.state='active' and o.plan_version=p.version and o.config_version=p.config_version)
    ) order by o.id limit ${limit}`,[owner,loadId])).rows)
@@ -42,6 +44,19 @@ export async function industryUnloadBlockers(db:PoolClient,owner:string,loadId:s
   append('task',(await db.query(`select t.id from teloa_tasks t join teloa_industry_loads l on l.owner_id=t.owner_id and l.id=$2
    where t.owner_id=$1 and t.definition->>'scope'=l.scope and t.state not in ('completed','cancelled') ${withoutRun}
    order by t.id limit ${limit}`,[owner,loadId])).rows)
+ }
+ if(has(tables,'teloa_tasks','teloa_conversation_work_requests')){
+  const reports=has(tables,'teloa_conversation_report_tasks')?`or (w.request_spec->>'kind'='report' and exists(
+   select 1 from teloa_conversation_report_tasks c join lateral jsonb_array_elements(w.targets) target on target->>'roleId'=c.role_id::text
+   where c.owner_id=w.owner_id and c.request_id=w.request_id and target->>'scope'=l.scope
+    and not exists(select 1 from teloa_tasks t where t.owner_id=c.owner_id and t.request_id=c.child_request_id)
+  ))`:''
+  append('conversation-work',(await db.query(`select w.request_id id from teloa_conversation_work_requests w
+   join teloa_industry_loads l on l.owner_id=w.owner_id and l.id=$2
+   where w.owner_id=$1 and w.stopped_at is null and (
+    (w.request_spec->>'kind'='task' and w.request_spec->>'scope'=l.scope
+     and not exists(select 1 from teloa_tasks t where t.owner_id=w.owner_id and t.request_id=w.task_child_request_id)) ${reports}
+   ) order by w.request_id limit ${limit}`,[owner,loadId])).rows)
  }
  return found.slice(0,limit)
 }

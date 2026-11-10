@@ -1,0 +1,71 @@
+import type {Pool,PoolClient} from 'pg'
+import {WorkError,readIndustryUnloadProgress,type IndustryUnloadBlocker,type IndustryUnloadProgress} from '@teloa/contract'
+
+/** 生命周期不进入团队配置回滚；归档不撤销员工、凭据或已受理工作的授权。 */
+export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await pool.query(`
+ create table if not exists teloa_team_work_gates(
+  owner_id text not null,scope text not null,state text not null check(state in ('draining','archived')),
+  load_id uuid not null,request_id uuid not null,mapping_hash text not null check(mapping_hash ~ '^[a-f0-9]{64}$'),
+  started_at timestamptz not null,checked_at timestamptz not null,blockers jsonb not null check(jsonb_typeof(blockers)='array'),
+  resume_after_unload boolean not null,
+  primary key(owner_id,scope),unique(owner_id,request_id),unique(owner_id,load_id),check(checked_at>=started_at)
+ );
+ `)}
+const key=(owner:string,scope:string)=>JSON.stringify(['teloa/team-work-lifecycle',owner,scope])
+const corrupt=()=>new WorkError('teloa/storage-corrupt','团队接收工作状态损坏。')
+
+/** 新工作常已持有员工或计划锁，使用 try-lock 避免与持有生命周期锁的归档形成反向等待。 */
+async function assertTeamGate(db:PoolClient,owner:string,scopes:readonly string[],allowArchived=false):Promise<void>{
+ const unique=[...new Set(scopes)].sort();if(!unique.length)return
+ const locks=(await db.query('select scope,pg_try_advisory_xact_lock_shared(hashtextextended(lock_key,0)) as locked from unnest($1::text[],$2::text[]) as gates(scope,lock_key)',[unique,unique.map(scope=>key(owner,scope))])).rows
+ if(locks.length!==unique.length)throw corrupt()
+ for(const row of locks)if(row.locked!==true)throw new WorkError('teloa/conflict','团队状态正在切换，请稍后重试。',{reason:'team-lifecycle-changing',scope:row.scope})
+ const rows=(await db.query('select scope,state from teloa_team_work_gates where owner_id=$1 and scope=any($2::text[]) order by scope',[owner,unique])).rows
+ for(const row of rows){
+  if(!['draining','archived'].includes(row.state))throw corrupt()
+  if(allowArchived&&row.state==='archived')continue
+  throw new WorkError('teloa/conflict',row.state==='draining'?'团队正在等待归档，已停止接收新工作。':'团队已归档，请先恢复并核对就绪状态。',{reason:'team-'+row.state,scope:row.scope})
+ }
+}
+
+export async function assertTeamNewWork(db:PoolClient,owner:string,scopes:readonly string[]):Promise<void>{await assertTeamGate(db,owner,scopes)}
+/** 归档后的资源准备不等于恢复接收工作；待归档时不能再改变待移除的包组合。 */
+export async function assertTeamLoadChange(db:PoolClient,owner:string,scope:string):Promise<void>{await assertTeamGate(db,owner,[scope],true)}
+
+/** 必须先于加载、配置、员工和计划的行锁取得；新工作持共享锁到其受理事务提交。 */
+export async function lockTeamWorkLifecycle(db:PoolClient,owner:string,scope:string):Promise<void>{
+ await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[key(owner,scope)])
+}
+
+export async function beginTeamUnload(db:PoolClient,owner:string,input:{scope:string;loadId:string;requestId:string;mappingHash:string;now:string}):Promise<void>{
+ const prior=(await db.query('select * from teloa_team_work_gates where owner_id=$1 and (scope=$2 or request_id=$3)',[owner,input.scope,input.requestId])).rows
+ if(prior.length){
+  // 已归档业务可以准备资源，再移除准备项；该清理不能顺带恢复业务接收工作。
+  if(prior.length===1&&prior[0].scope===input.scope&&prior[0].state==='archived'){
+   await db.query("update teloa_team_work_gates set state='draining',load_id=$3,request_id=$4,mapping_hash=$5,started_at=$6,checked_at=$6,blockers='[]'::jsonb,resume_after_unload=false where owner_id=$1 and scope=$2",[owner,input.scope,input.loadId,input.requestId,input.mappingHash,input.now]);return
+  }
+  if(prior.length!==1||prior[0].scope!==input.scope||prior[0].state!=='draining'||prior[0].load_id!==input.loadId||prior[0].request_id!==input.requestId||prior[0].mapping_hash!==input.mappingHash)throw new WorkError('teloa/conflict','团队已有不同的归档请求，请核对当前进度。',{reason:'team-unload-pending',scope:input.scope})
+  return
+ }
+ await db.query("insert into teloa_team_work_gates values($1,$2,'draining',$3,$4,$5,$6,$6,'[]'::jsonb,true)",[owner,input.scope,input.loadId,input.requestId,input.mappingHash,input.now])
+}
+
+export async function recordTeamUnloadBlockers(db:PoolClient,owner:string,scope:string,now:string,blockers:IndustryUnloadBlocker[]):Promise<void>{
+ await db.query("update teloa_team_work_gates set blockers=$3,checked_at=greatest(checked_at,$4) where owner_id=$1 and scope=$2 and state='draining'",[owner,scope,JSON.stringify(blockers),now])
+}
+
+export async function finishTeamUnload(db:PoolClient,owner:string,scope:string,now:string):Promise<void>{
+ // 一个业务可采用多份资源包；移除其中一份后，仍有生效包的业务继续保有独立入口。
+ const remaining=(await db.query("select 1 from teloa_industry_loads where owner_id=$1 and scope=$2 and status='active' limit 1",[owner,scope])).rowCount
+ const gate=(await db.query('select resume_after_unload from teloa_team_work_gates where owner_id=$1 and scope=$2',[owner,scope])).rows[0]
+ if(!gate||typeof gate.resume_after_unload!=='boolean')throw corrupt()
+ // 通用是个人工作范围，不因移除通用范围的资源包而归档整个个人入口。
+ if(scope==='general'||remaining&&gate.resume_after_unload)await db.query('delete from teloa_team_work_gates where owner_id=$1 and scope=$2',[owner,scope])
+ else await db.query("update teloa_team_work_gates set state='archived',blockers='[]'::jsonb,resume_after_unload=false,checked_at=greatest(checked_at,$3) where owner_id=$1 and scope=$2",[owner,scope,now])
+}
+
+/** 与加载记录一并读取，列表不为每份加载增加一次进度查询。 */
+export function readTeamUnloadProgress(row:Record<string,unknown>):IndustryUnloadProgress|undefined{
+ if(row.unload_request_id===null)return
+ try{return readIndustryUnloadProgress({requestId:row.unload_request_id,startedAt:(row.unload_started_at as Date).toISOString(),checkedAt:(row.unload_checked_at as Date).toISOString(),blockers:row.unload_blockers})}catch{throw corrupt()}
+}

@@ -11,6 +11,7 @@ import {WorkEventService} from '../src/work/work-events.ts'
 import {businessWorkSourceReader} from '../src/work/business-work-event-source.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {workRequestChildId} from '../src/work/conversation-work-task-protection.ts'
+import {lockTeamWorkLifecycle,beginTeamUnload} from '../src/work/team-work-lifecycle.ts'
 import {drainBusinessTaskSourceUpdates} from '../../harness-dsh/src/business-source-update-driver.ts'
 import {createTaskRunHandler} from '../../harness-dsh/src/task-runs.ts'
 import type {StoredConversation} from '../src/work/conversations.ts'
@@ -43,13 +44,13 @@ const type='soc-source-alert',mappingId='soc-alert-sync'
  * 真实链：配置草案（源告警对象类型 + 只读 MCP 映射）→ 本人确认员工委托 → 原已确认 Plan 类型级订阅 → 同步 → 逐对象事件 → 领取 → 任务（原生业务来源）→ Run。
  * 模型端口不装配；来源用固定夹具代替只读 MCP。
  */
-async function fixture(options:{group?:boolean;now?:()=>string}={}){
+async function fixture(options:{group?:boolean;now?:()=>string;owner?:string}={}){
  const clock={id:randomUUID,now:options.now??identity.now}
  const drafts=new api.BusinessConfigurationDraftService(pool,clock),store=new api.BusinessConfigurationStore(pool)
  const definitions=new BusinessDefinitionSourceReader({get:unavailable,getInTransaction:unavailable},{get:unavailable,getInTransaction:unavailable,listInTransaction:async()=>({items:[],hasMore:false})},{activeSourceIds:unavailable},undefined,store)
  const runtime=new api.BusinessRuntimeService(pool,clock),spaces=new api.BusinessSpaceService(pool,clock)
  const apply=new api.BusinessConfigurationService(pool,clock,{drafts,store,definitions,runtime,spaces}),preview=new api.BusinessConfigurationPreviewService(pool,drafts,definitions,clock)
- const actor={ownerId:randomUUID(),scopeIds:[] as string[]}
+ const actor={ownerId:options.owner??randomUUID(),scopeIds:[] as string[]}
  let draft=await drafts.begin(actor,{requestId:randomUUID(),title:'源告警逐条跟进'})
  const scope=draft.scope
  const definition={format:'teloa.business-object-type/v1',id:type,version:'1.0.0',domain:scope,title:'源告警',unit:'条',lead:'源告警',sourceId:draft.candidate.sources[0]!.sourceId,fields:[{name:'alert_id',label:'告警身份',type:'text',required:true,from:'告警身份'},{name:'state',label:'状态',type:'text',required:true,from:'状态'}]}
@@ -100,6 +101,31 @@ async function fixture(options:{group?:boolean;now?:()=>string}={}){
  }
  return {clock,group,groups,grants,owner,actor,scope,state,sync,syncOnce,events,records,plans,plan,createPlan,role,occurrences,updates,businessTasks,claimAll,taskCount,sourceOf,updateRows,runner}
 }
+
+test('持久待归档闸拦截同对象后续事件，已领取事件回读及原任务准备仍可继续',async()=>{
+ const f=await fixture();await f.syncOnce()
+ const before=await f.events.pending(f.owner),tasks=await f.claimAll(),item=before[0]!
+ const request={planId:item.planId,definitionVersion:item.definitionVersion,eventId:item.event.id,controlGeneration:item.controlGeneration}
+ const original=await f.events.claim(f.owner,request),db=await pool.connect()
+ try{
+  await db.query('begin');await lockTeamWorkLifecycle(db,f.owner,f.scope)
+  // 只验证事件链与正式持久闸的组合；整包卸载另由 industry-load-unload-work.pg 覆盖。
+  await beginTeamUnload(db,f.owner,{scope:f.scope,loadId:randomUUID(),requestId:randomUUID(),mappingHash:'a'.repeat(64),now:identity.now()})
+  await db.query('commit')
+ }catch(error){await db.query('rollback');throw error}finally{db.release()}
+ assert.deepEqual(await f.events.claim(f.owner,request),original)
+ const run=await (await f.runner(tasks[0]!.task.id)).prepare(1)
+ assert.equal(run.state,'prepared')
+ f.state.items=f.state.items.map(row=>({...row,state:'changed-during-drain'}));await f.syncOnce()
+ assert.deepEqual(await f.events.pending(f.owner),[],'待归档业务不能占住常驻事件泵的候选名额')
+ const queued=(await pool.query("select event_id from teloa_plan_work_events where owner_id=$1 and plan_id=$2 and state='pending'",[f.owner,f.plan.id])).rows
+ assert.ok(queued.length>0,'原事件仍保留，筛选不清空待处理事实')
+ await assert.rejects(f.events.claim(f.owner,{...request,eventId:queued[0].event_id}),error=>Reflect.get(error as object,'details')?.reason==='team-draining')
+ assert.equal(await f.taskCount(),tasks.length);assert.deepEqual(await f.updateRows(),[])
+ const independent=await fixture({owner:f.owner});await independent.syncOnce()
+ assert.ok((await independent.events.pending(f.owner)).every(row=>row.planId===independent.plan.id))
+ assert.equal((await independent.claimAll()).length,2,'同本人的其他业务仍可自动领取')
+})
 
 test('本人真实 goal-only 编辑回执允许同告警续办，保留冻结计划目标并拒绝篡改或错配回执',async()=>{
  const f=await fixture();await f.syncOnce();const [target]=await f.claimAll();assert.ok(target)

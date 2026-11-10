@@ -1,3 +1,4 @@
+import {readIndustryUnloadProgress} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
 import {WorkError,isRecord,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,taskInput} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadPage} from '@teloa/backend'
@@ -19,10 +20,11 @@ const relationTargets:Record<string,string[]>={'role-knowledge':['knowledge'],'r
 
 function read(value:unknown,owner:string):IndustryLoadRecord{
  try{
-  const row=exact(value,['id','ownerId','contentId','contentHash','templateId','templateVersion','templateTitle','domain','scope','description','targetVersion','space','items','relations','entrypoints','createdAt','mappingHash','status','unloadedAt','upgrade','restoration'])
+  const row=exact(value,['id','ownerId','contentId','contentHash','templateId','templateVersion','templateTitle','domain','scope','description','targetVersion','space','items','relations','entrypoints','createdAt','mappingHash','status','unloadedAt','upgrade','restoration','pendingUnload'])
   if(!uuid(row.id)||row.ownerId!==owner||!uuid(row.contentId)||!hash(row.contentHash)||!stable(row.templateId)||!version(row.templateVersion)||!text(row.templateTitle,120)||!text(row.domain,80)||!text(row.scope,80)||!text(row.description,2000)||typeof row.createdAt!=='string'||!Number.isFinite(Date.parse(row.createdAt))||new Date(row.createdAt).toISOString()!==row.createdAt)throw invalid()
   // 卸载时刻只在已卸载的加载上出现，且不能早于加载时刻。
   if(!hash(row.mappingHash)||!statuses.some(status=>status===row.status))throw invalid()
+  if(row.pendingUnload!==undefined){const progress=readIndustryUnloadProgress(row.pendingUnload);if(row.status!=='active'||progress.startedAt<row.createdAt)throw invalid()}
   if(row.status==='unloaded'){if(!stamp(row.unloadedAt)||(row.unloadedAt as string)<row.createdAt)throw invalid()}else if(row.unloadedAt!==undefined)throw invalid()
   // 升级血缘只出现在继任加载上：被替代的加载身份、它的模板版本、当时固定的选择与差异摘要缺一不可。
   const upgrade=row.upgrade===undefined?undefined:exact(row.upgrade,['loadId','templateVersion','choices','diffDigest','createdAt','skillAdoptions','applicationAdoptions'])
@@ -100,7 +102,7 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
    const input=taskInput(payload,['requestId','loadId','expectedMappingHash'])
    if(!uuid(input.requestId)||!uuid(input.loadId)||!hash(input.expectedMappingHash))throw new WorkError('teloa/invalid-input','卸载请求身份或映射指纹无效。')
    const result=read(await (await get()).unload(owner,payload),owner)
-   if(result.id.toLowerCase()!==input.loadId.toLowerCase()||result.status!=='unloaded')throw invalid()
+   if(result.id.toLowerCase()!==input.loadId.toLowerCase()||result.status!=='unloaded'&&(!result.pendingUnload||readIndustryUnloadProgress(result.pendingUnload).requestId!==input.requestId.toLowerCase()))throw invalid()
    return result
   }
   if(method==='industry-loads/upgrade'){

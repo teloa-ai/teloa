@@ -1,4 +1,6 @@
 import {industryUnloadBlockers} from './industry-unload-blockers.ts'
+import {initializeTeamWorkLifecycle,lockTeamWorkLifecycle,beginTeamUnload,recordTeamUnloadBlockers,finishTeamUnload,readTeamUnloadProgress,assertTeamNewWork,assertTeamLoadChange} from './team-work-lifecycle.ts'
+import type {IndustryUnloadProgress,IndustryUnloadBlocker} from '@teloa/contract'
 import {initializeIndustryLoadRestorations,readIndustryLoadRestorationInTransaction} from './industry-load-restorations.ts'
 import type {IndustryLoadRestoration} from '@teloa/contract'
 import {previewEmployeeKnowledgeImportResetInTransaction,confirmEmployeeKnowledgeImportResetInTransaction,stageEmployeeKnowledgeImportBaselinesInTransaction,cancelEmployeeKnowledgeImportBaselinesInTransaction,retireEmployeeKnowledgeImportDocumentsInTransaction} from '../capabilities/employee-knowledge.ts'
@@ -38,10 +40,10 @@ export type IndustryLoadStatus='active'|'unloaded'|'superseded'
 /** 继任加载的升级血缘：被替代的加载、它的模板版本，以及当时固定下来的升级计划。非继任加载没有这一段。 */
 export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:IndustryUpdateChoices;diffDigest:string;createdAt:string;skillAdoptions?:IndustrySkillUpgradeSnapshot;applicationAdoptions?:IndustryApplicationUpgradePreview}
 /** `domain` 是市场行业归类；`scope`/`space.scope` 是这次加载所属的业务范围标签，不再是 `space-<id>`。 */
-export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:IndustryLoadItem[];relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;unloadedAt?:string;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
+export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:IndustryLoadItem[];relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
 export type IndustryLoadPage={items:IndustryLoadRecord[]}
-/** 卸载被拒绝时回报的在途事实：本人据此先收尾，再重新发起卸载。 */
-export type IndustryLoadUnloadBlocker={kind:'plan-occurrence'|'task-run'|'task';id:string}
+/** 待归档回报的在途事实：本人据此收尾，再沿原请求核对并完成卸载。 */
+export type IndustryLoadUnloadBlocker=IndustryUnloadBlocker
 /** 升级按 `use-template` 重放岗位模板字段所需的最小端口，由 `IndustryRoleService.applyTemplateInTransaction` 满足。 */
 export type IndustryLoadRolePort={applyTemplateInTransaction:(db:PoolClient,ownerId:string,input:unknown,outer:TeamConfigurationChangeSet)=>Promise<unknown>;applySkillBindingsInTransaction?:(db:PoolClient,ownerId:string,change:import('@teloa/contract').IndustrySkillUpgradeRoleChange,outer:TeamConfigurationChangeSet)=>Promise<unknown>}
 
@@ -157,6 +159,7 @@ function sourceSnapshot(value:unknown):ResolvedIndustryLoadSourceSnapshot{
 export async function initializeIndustryLoads(pool:Pool):Promise<void>{
  // 加载表的外键指向业务空间表；空间表连同 `kind` 列与唯一索引统一由业务空间模块定义，这里先建好再建加载表。
  await initializeBusinessSpaces(pool)
+ await initializeTeamWorkLifecycle(pool)
  await pool.query(`
  select pg_advisory_xact_lock(hashtextextended('teloa-industry-loads-schema:'||current_schema(),0));
  create table if not exists teloa_industry_loads(id uuid primary key,owner_id text not null,content_id uuid not null,content_hash text not null check(content_hash ~ '^[0-9a-f]{64}$'),template_id text not null,template_version text not null,template_title text not null,domain text not null,scope text not null,description text not null,source_snapshot jsonb not null check(jsonb_typeof(source_snapshot)='object'),space_id uuid not null,space_version integer not null check(space_version>0),mapping_hash text check(mapping_hash ~ '^[0-9a-f]{64}$'),relations jsonb not null check(jsonb_typeof(relations)='array'),entrypoints jsonb not null check(jsonb_typeof(entrypoints)='array'),created_at timestamptz not null,foreign key(space_id,owner_id) references teloa_business_spaces(id,owner_id));
@@ -234,7 +237,7 @@ export class IndustryLoadService{
   if(target.spaceId!==String(personal.id).toLowerCase())throw new WorkError('teloa/forbidden','个人版只能加载到本人工作空间。')
  }
  private async read(db:PoolClient,ownerId:string,loadId:string):Promise<IndustryLoadRecord>{
-  const row=(await db.query('select l.*,s.name as space_name,s.version as current_space_version,old.template_version as superseded_version,exists(select 1 from teloa_industry_load_restorations proof where proof.load_id=l.id) as has_restoration from teloa_industry_loads l join teloa_business_spaces s on s.id=l.space_id and s.owner_id=l.owner_id left join teloa_industry_loads old on old.id=l.supersedes and old.owner_id=l.owner_id where l.id=$1',[loadId])).rows[0]
+  const row=(await db.query("select l.*,s.name as space_name,s.version as current_space_version,old.template_version as superseded_version,exists(select 1 from teloa_industry_load_restorations proof where proof.load_id=l.id) as has_restoration,g.request_id as unload_request_id,g.started_at as unload_started_at,g.checked_at as unload_checked_at,g.blockers as unload_blockers from teloa_industry_loads l join teloa_business_spaces s on s.id=l.space_id and s.owner_id=l.owner_id left join teloa_industry_loads old on old.id=l.supersedes and old.owner_id=l.owner_id left join teloa_team_work_gates g on g.owner_id=l.owner_id and g.load_id=l.id and g.state='draining' where l.id=$1",[loadId])).rows[0]
   if(!row)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
   if(row.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
   const itemRows=(await db.query('select * from teloa_industry_load_items where load_id=$1 order by local_id',[loadId])).rows
@@ -276,7 +279,9 @@ export class IndustryLoadService{
    // 看板随完整业务配置采用，不走资源实例表；按同一加载的采用回执核对，不能仅因业务内存在其他看板就判已准备。
    const configurationPrepared=row.status==='active'&&items.some(item=>item.kind==='business-configuration'&&item.status!=='skipped')?await this.configurationPrepared(db,ownerId,row):new Set<string>()
    const projected=items.map(item=>{const state=item.kind==='business-configuration'&&item.status!=='skipped'&&configurationPrepared.has(item.localId)?'active':instanceStates.get(item.instanceId.toLowerCase())??(item.carriedFrom?instanceStates.get(item.carriedFrom.toLowerCase()):undefined);return state?{...item,status:state as IndustryLoadItemStatus}:item})
-   return {id:row.id,ownerId:row.owner_id,contentId:row.content_id,contentHash:row.content_hash,templateId:row.template_id,templateVersion:row.template_version,templateTitle:row.template_title,domain:row.domain,scope:row.scope,description:row.description,targetVersion:row.space_version,space:{id:row.space_id,name:row.space_name,version:row.current_space_version,scope:row.scope},items:projected.map(item=>({...item,...industryResourceModelDependencies(item.kind,snapshot.resources.find(resource=>resource.localId===item.localId)?.modelDependencies)})),relations,entrypoints,createdAt:stamp(row.created_at),mappingHash:row.mapping_hash as string,status:row.status as IndustryLoadStatus,...(row.unloaded_at===null?{}:{unloadedAt:stamp(row.unloaded_at)}),...(upgrade?{upgrade}:{}),...(restoration?{restoration}:{})}
+   const pendingUnload=readTeamUnloadProgress(row)
+   if(pendingUnload&&row.status!=='active')throw corrupt()
+   return {...(pendingUnload?{pendingUnload}:{}),id:row.id,ownerId:row.owner_id,contentId:row.content_id,contentHash:row.content_hash,templateId:row.template_id,templateVersion:row.template_version,templateTitle:row.template_title,domain:row.domain,scope:row.scope,description:row.description,targetVersion:row.space_version,space:{id:row.space_id,name:row.space_name,version:row.current_space_version,scope:row.scope},items:projected.map(item=>({...item,...industryResourceModelDependencies(item.kind,snapshot.resources.find(resource=>resource.localId===item.localId)?.modelDependencies)})),relations,entrypoints,createdAt:stamp(row.created_at),mappingHash:row.mapping_hash as string,status:row.status as IndustryLoadStatus,...(row.unloaded_at===null?{}:{unloadedAt:stamp(row.unloaded_at)}),...(upgrade?{upgrade}:{}),...(restoration?{restoration}:{})}
   }catch(error){if(error instanceof WorkError&&error.code==='teloa/forbidden')throw error;throw corrupt()}
  }
  /** 配置采用的持久回执与加载身份、固定内容、业务及版本一致时，资源目录显示已采用。 */
@@ -349,6 +354,7 @@ export class IndustryLoadService{
     if(result.contentId!==data.contentId)result=await this.repairReceipt(db,ownerId,data,snapshot,now,result,configuration)
     await db.query('commit');return result
    }
+   await assertTeamLoadChange(db,ownerId,snapshot.scope)
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[snapshot.scope])
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
    const loadId=await this.insert(db,ownerId,data,snapshot,now,{duplicate:'reuse',...(configuration?{configuration}:{})})
@@ -364,6 +370,7 @@ export class IndustryLoadService{
  }
  /** 只纠正旧 hash 去重造成的 contentId 误绑定：原请求、旧加载及其成果保留，写入仍走原配置锁、权限和空间版本闸。 */
  private async repairReceipt(db:PoolClient,ownerId:string,data:Input,snapshot:ResolvedIndustryLoadSourceSnapshot,now:string,previous:IndustryLoadRecord,configuration?:{scope:string;version:number;hash:string}):Promise<IndustryLoadRecord>{
+  await assertTeamLoadChange(db,ownerId,snapshot.scope)
   if(configuration)await lockBusinessConfiguration(db,ownerId,snapshot.scope);else await this.lockConfiguration(db,ownerId,snapshot.scope)
   const configurationChange=await beginTeamConfigurationChange(db,ownerId,[snapshot.scope])
   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
@@ -575,6 +582,7 @@ export class IndustryLoadService{
    if(receipt){const result=await replay(db,receipt);await db.query('commit');return result}
    const initialScope=(await db.query('select scope from teloa_industry_loads where id=$1 and owner_id=$2',[loadId,ownerId])).rows[0]?.scope
    if(typeof initialScope!=='string')throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
+   await lockTeamWorkLifecycle(db,ownerId,initialScope)
    await this.lockConfiguration(db,ownerId,initialScope)
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[initialScope])
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
@@ -582,12 +590,15 @@ export class IndustryLoadService{
    if(!locked||locked.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
    if(locked.mapping_hash!==spec.expectedMappingHash)throw new WorkError('teloa/version-conflict','行业模板加载的资源映射已变化，请重新核对。')
-   const present=await this.present(db,[...detachTables,'teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs'])
+   await beginTeamUnload(db,ownerId,{scope:initialScope,loadId,requestId,mappingHash:spec.expectedMappingHash,now})
+   const present=await this.present(db,[...detachTables,'teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs','teloa_conversation_work_requests','teloa_conversation_report_tasks'])
    const blocked=await industryUnloadBlockers(db,ownerId,loadId,present)
-   if(blocked.length)throw new WorkError('teloa/conflict','存在未完成任务或进行中的执行，暂不能卸载。',{blockers:blocked})
+   await recordTeamUnloadBlockers(db,ownerId,initialScope,now,blocked)
+   if(blocked.length){const result=await this.read(db,ownerId,loadId);await db.query('commit');return result}
    await retireIndustryLoadInTransaction(db,ownerId,loadId,now,{present,plans:this.plans,identity:this.identity,note:'模板已卸载',dependency:'持续计划服务尚未接入，不能卸载仍在生效的行业计划。'})
    await cancelEmployeeKnowledgeImportBaselinesInTransaction(db,ownerId,loadId,now)
    await db.query("update teloa_industry_loads set status='unloaded',unloaded_at=$3 where id=$1 and owner_id=$2",[loadId,ownerId,now])
+   await finishTeamUnload(db,ownerId,initialScope,now)
    await db.query('insert into teloa_industry_load_unload_requests values($1,$2,$3,$4)',[ownerId,requestId,JSON.stringify(spec),loadId])
    await finishTeamConfigurationChange(db,configurationChange,{kind:'package-unload',requestId},now)
    const result=await this.read(db,ownerId,loadId);await db.query('commit');return result
@@ -688,6 +699,7 @@ export class IndustryLoadService{
    await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-upgrade-request',ownerId,requestId])])
    const receipt=(await db.query(query,[ownerId,requestId,JSON.stringify(spec)])).rows[0]
    if(receipt){const result=await replay(db,receipt);await db.query('commit');return result}
+   await assertTeamNewWork(db,ownerId,[current.scope])
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[current.scope,...await teamConfigurationLoadEmployeeScopes(db,ownerId,loadId)])
    await this.lockConfiguration(db,ownerId,current.scope)
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])

@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import {initializeTeamWorkLifecycle} from './team-work-lifecycle.ts'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,isRecord,taskDefinition} from '@teloa/contract'
@@ -60,6 +61,7 @@ export async function insertConversationReportChildren(db:PoolClient,row:Record<
 }
 /** Tasks 可独立初始化；共享请求表不依赖会话/角色/原生服务，也不另建执行状态。 */
 export async function initializeConversationWorkRequests(pool:Pool):Promise<void>{
+ await initializeTeamWorkLifecycle(pool)
  const db=await pool.connect()
  try{
   await db.query('begin')

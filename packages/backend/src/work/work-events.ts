@@ -10,13 +10,14 @@ import {readStoredSecurityApproval} from '../security/approvals.ts'
 import type {BusinessWorkSourceReader,BusinessEventOrigin,BusinessEventOriginProof} from './business-work-event-source.ts'
 import {routeBusinessObjectEventToExistingTask,businessObjectReferenceOf} from './business-task-source-updates.ts'
 import {workEventDigest} from './work-event-digest.ts'
+import {initializeTeamWorkLifecycle} from './team-work-lifecycle.ts'
 
 export type TrustedMaterialVersion={sourceVersion:string;contentSha256:string}
 export type WorkEventPorts={business?:BusinessWorkSourceReader;businessOrigin?:(db:PoolClient,owner:string,origin:BusinessEventOrigin)=>Promise<BusinessEventOriginProof|undefined>;material:(db:PoolClient,owner:string,resourceId:string)=>Promise<TrustedMaterialVersion>;approval?:(db:PoolClient,owner:string,actionId:string,actionVersion:number,approvalId:string)=>Promise<void>}
 const denied=()=>new WorkError('teloa/forbidden','工作事件缺少当前真实来源或执行边界。')
 const digest=workEventDigest
 const date=(v:Date)=>v.toISOString()
-export async function initializeWorkEvents(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeWorkEvents(pool:Pool):Promise<void>{await initializeTeamWorkLifecycle(pool);await pool.query(`
  create sequence if not exists teloa_work_event_sequence as bigint;
  create table if not exists teloa_work_events(id uuid not null,owner_id text not null,source_event_id text not null,event jsonb not null,payload jsonb not null,payload_hash text not null,created_at timestamptz not null,primary key(owner_id,id),unique(owner_id,source_event_id));
  alter table teloa_work_events add column if not exists event_sequence bigint not null default nextval('teloa_work_event_sequence');
@@ -125,7 +126,8 @@ export class WorkEventService{
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async pending(owner:string):Promise<{event:WorkEvent;planId:string;definitionVersion:number;controlGeneration:number}[]>{
-  const rows=(await this.pool.query("select e.*,q.plan_id,q.definition_version,c.generation as control_generation from teloa_plan_work_events q join teloa_work_events e on e.owner_id=q.owner_id and e.id=q.event_id join teloa_plans p on p.id=q.plan_id and p.owner_id=q.owner_id and p.config_version=q.definition_version join teloa_work_controls c on c.id=(p.work_definition->>'definitionControlId')::uuid and c.owner_id=p.owner_id where q.owner_id=$1 and q.state='pending' and p.state='active' and p.trigger_retirement is null and c.state='active' and e.event_sequence>(select max(b.event_sequence) from teloa_plan_recovery_boundaries b where b.owner_id=q.owner_id and b.plan_id=q.plan_id and b.config_version=q.definition_version) order by q.created_at,q.event_id limit 100",[owner])).rows
+  // 在 LIMIT 前排除暂停接单的业务；保存事件历史，但不让其占住常驻泵的全部候选名额。
+  const rows=(await this.pool.query("select e.*,q.plan_id,q.definition_version,c.generation as control_generation from teloa_plan_work_events q join teloa_work_events e on e.owner_id=q.owner_id and e.id=q.event_id join teloa_plans p on p.id=q.plan_id and p.owner_id=q.owner_id and p.config_version=q.definition_version join teloa_work_controls c on c.id=(p.work_definition->>'definitionControlId')::uuid and c.owner_id=p.owner_id where q.owner_id=$1 and q.state='pending' and p.state='active' and p.trigger_retirement is null and c.state='active' and not exists(select 1 from teloa_team_work_gates g where g.owner_id=p.owner_id and g.scope=p.scope) and e.event_sequence>(select max(b.event_sequence) from teloa_plan_recovery_boundaries b where b.owner_id=q.owner_id and b.plan_id=q.plan_id and b.config_version=q.definition_version) order by q.created_at,q.event_id limit 100",[owner])).rows
   return rows.map(row=>({event:this.read(row),planId:row.plan_id,definitionVersion:row.definition_version,controlGeneration:row.control_generation}))
  }
 }

@@ -110,15 +110,12 @@ async function preparedRun(owner:string,roleId:string,installationId:string){
  return runId
 }
 
-test('占用中的计划日程阻断卸载并逐条列出阻塞项，任何写都不发生',async()=>{
+test('占用中的计划日程进入待归档并列出阻塞项，不改原实例及计划',async()=>{
  const owner=randomUUID(),{loads,load}=await prepare(owner),{plan}=await activePlan(owner,load.id)
  const occurrenceId=await claimedOccurrence(owner,plan)
  const before=await states(owner,load.id)
- await assert.rejects(loads.unload(owner,{requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash}),error=>{
-  assert.equal((error as {code:string}).code,'teloa/conflict')
-  assert.deepEqual((error as {details:{blockers:unknown[]}}).details,{blockers:[{kind:'plan-occurrence',id:occurrenceId}]})
-  return true
- })
+ const waiting=await loads.unload(owner,{requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash})
+ assert.deepEqual(waiting.pendingUnload?.blockers,[{kind:'plan-occurrence',id:occurrenceId}])
  assert.deepEqual(await states(owner,load.id),before)
  assert.equal((await loads.get(owner,{loadId:load.id})).status,'active')
  assert.equal((await pool.query("select state from teloa_plans where id=$1",[plan.id])).rows[0].state,'active')
@@ -129,12 +126,10 @@ test('占用中的计划日程阻断卸载并逐条列出阻塞项，任何写�
 test('引用本加载 Skill 的在途运行阻断卸载',async()=>{
  const owner=randomUUID(),{loads,load,installationId}=await prepare(owner),{roleId}=await activePlan(owner,load.id)
  const runId=await preparedRun(owner,roleId,installationId)
- await assert.rejects(loads.unload(owner,{requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash}),error=>{
-  assert.deepEqual((error as {details:{blockers:unknown[]}}).details,{blockers:[{kind:'task-run',id:runId}]})
-  return (error as {code:string}).code==='teloa/conflict'
- })
+ const input={requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash}
+ assert.deepEqual((await loads.unload(owner,input)).pendingUnload?.blockers,[{kind:'task-run',id:runId}])
  await pool.query("update teloa_task_runs set state='ended' where id=$1",[runId])
- const unloaded=await loads.unload(owner,{requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash})
+ const unloaded=await loads.unload(owner,input)
  assert.equal(unloaded.status,'unloaded')
 })
 
