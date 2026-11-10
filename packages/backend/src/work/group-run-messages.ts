@@ -1,5 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
+import {assertTeamExistingWork} from './team-work-lifecycle.ts'
+import {groupDefinition} from '@teloa/contract'
 import {WorkError,artifactContent,artifactFileTotalBytes,groupReferenceMaxFiles,groupRunMessageInput,groupRunResultManifest,isGroupMessage,normalizeReferences,type ArtifactFile,type GroupMessage,type GroupRunFileClaim,type MessageReference} from '@teloa/contract'
 import {ArtifactSnapshotStore} from './artifact-snapshots.ts'
 import {taskArtifactSessions,taskArtifactSource} from './artifact-task-source.ts'
@@ -211,6 +213,9 @@ export class GroupRunMessageService{
    const roleRow=(await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for share',[context.roleId,owner])).rows[0]
    if(!taskRow||!roleRow)throw new WorkError('teloa/forbidden','任务或员工已不存在，不能回传群消息。')
    const task=readStoredTask(taskRow),role=readStoredRole(roleRow)
+   const group=(await client.query('select definition from teloa_groups where owner_id=$1 and id=$2 for share',[owner,context.groupId])).rows[0]
+   if(!group)throw new WorkError('teloa/forbidden','原群不存在或不属于当前本人。')
+   await assertTeamExistingWork(client,owner,[task.scope,groupDefinition(group.definition).scope])
    if('planOccurrenceId' in context){
     const occurrence=await new PlanOccurrenceService(this.pool,{id:this.identity.id}).executionContext(client,owner,task.id,undefined,false,'stored')
     // executionContext 已锁定并复核原计划：业务事件仅接受对应版本的恢复授权，其他计划仍严格核对原版本。

@@ -7,6 +7,8 @@ import {readStoredTaskRun} from './task-runs.ts'
 import {compatibleRoleVersion} from './role-configuration-revisions.ts'
 import {groupRunContinuationEligible,groupContinuationTaskMatches} from './group-run-continuation.ts'
 import type {Pool,PoolClient} from 'pg'
+import {assertTeamExistingWork,assertTeamNewWork} from './team-work-lifecycle.ts'
+import {groupDefinition,taskDefinition} from '@teloa/contract'
 import {WorkError,groupWorkInput,groupWorkInputTransitions,isGroupWorkInputReceipt,isMessageReference,normalizeReferences,type MessageReference,type GroupWorkInputReceipt,type GroupWorkInputState} from '@teloa/contract'
 
 type Database=Pick<PoolClient,'query'>
@@ -94,12 +96,18 @@ export class GroupWorkInputService{
   if(!message||message.author_id!=='self')throw new WorkError('teloa/forbidden','只能由本人在本群的消息追加或停止原工作。')
   // 「属于本群」与路由候选读口同一套三条持久关联：群交办来源、任务定义关联群、本条本人消息实际引用的员工回帖所属任务
   // （quoted_task_id 已按同本人、同群读出：员工回帖所属任务，或本人交办消息唯一派生的任务）。缺任一条都会让模型正确选中的原任务在登记处被误拒。
-  const task=(await db.query(`select t.version,t.state,t.content_version from teloa_tasks t
+  const task=(await db.query(`select t.version,t.state,t.content_version,t.definition from teloa_tasks t
    where t.owner_id=$1 and t.id=$2 and (
     exists(select 1 from teloa_group_task_sources s where s.owner_id=t.owner_id and s.task_id=t.id and s.group_id=$3)
     or lower(t.definition->>'groupId')=lower($4)
     or t.id=$5::uuid) for share`,[owner,request.taskId,request.groupId,request.groupId,message.quoted_task_id??null])).rows[0]
   if(!task)throw new WorkError('teloa/forbidden','原工作不属于本群。')
+  if(request.operation==='continue'){
+   const scope=taskDefinition(task.definition).scope,group=(await db.query('select definition from teloa_groups where owner_id=$1 and id=$2',[owner,request.groupId])).rows[0]
+   if(!group)throw corrupt()
+   if(scope===groupDefinition(group.definition).scope)await assertTeamExistingWork(db as PoolClient,owner,[scope])
+   else await assertTeamNewWork(db as PoolClient,owner,[scope])
+  }
   // 登记本身总是持久化：原工作已取消，或追加时原工作已被改过（停止不受版本推进影响），记为拒绝并给出原因，
   // 不能让路由定案成「无需处理」而本人的追加或停止无声丢失（规格 §5）。
   const reason=message.quoted_task_id&&message.quoted_task_id!==request.taskId?'teloa/forbidden':task.state==='cancelled'?'teloa/conflict':request.operation==='continue'&&task.version!==request.expectedTaskVersion?'teloa/version-conflict':null

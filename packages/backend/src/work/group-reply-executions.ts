@@ -1,3 +1,4 @@
+import {assertTeamExistingWork} from './team-work-lifecycle.ts'
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
@@ -12,7 +13,8 @@ import {readGroupOwnerRequest} from './group-owner-request.ts'
 import {groupMessageBodySnapshot,groupMessageTextHash} from './group-message-body.ts'
 
 export type GroupReplySnapshot={schema:'teloa.group-reply-input/v1';ownerId:string;groupId:string;groupVersion:number;grantVersion:number;messageId:string;rootId:string;contextMode:'main'|'thread';role:DigitalRole;references:MessageReference[];context:Awaited<ReturnType<typeof readGroupAuthorizedReferences>>;topic:RunGroupTopic|undefined;source:{text:string;createdAt:string;authorId:string};ownerRequest:GroupOwnerRequest;lineage:WorkLineage|null}
-export type GroupReplyExecution={id:string;sessionId:string;nativeRequestId:string;state:'prepared'|'submitting'|'accepted'|'active'|'ended'|'unknown'|'withdrawn'|'configuration_failed';snapshot:GroupReplySnapshot;inputSha256:string;nativeInputSha256?:string;nativeMessageId?:string;noVision?:true;evidence?:{turn:number;messageSeq:number;endSeq:number;reason:string};text?:string;resultMessageId?:string;stopRequestId?:string;reason?:string}
+export type GroupReplyTerminal={kind:'turn-end'|'queue-discard';nativeMessageId:string;contentSha256:string;seq:number;sha256:string}
+export type GroupReplyExecution={id:string;sessionId:string;nativeRequestId:string;state:'prepared'|'submitting'|'accepted'|'active'|'ended'|'unknown'|'withdrawn'|'configuration_failed';snapshot:GroupReplySnapshot;inputSha256:string;nativeInputSha256?:string;nativeMessageId?:string;noVision?:true;evidence?:{turn:number;messageSeq:number;endSeq:number;reason:string};nativeTerminal?:GroupReplyTerminal;text?:string;resultMessageId?:string;stopRequestId?:string;reason?:string}
 export const groupReplySessionId=(id:string):string=>'group-reply-'+id
 export const isGroupReplySession=(id:string):boolean=>/^group-reply-[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id)
 /** jsonb 会重排键；输入和摘要采用同一规范序列化，冷读不改变原请求内容。 */
@@ -24,6 +26,7 @@ const hash=(v:unknown)=>createHash('sha256').update(groupReplyCanonical(v)).dige
 export const groupReplyContentHash=hash
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 const fail=()=>new WorkError('teloa/storage-corrupt','群回复执行来源不完整，不能继续或发布。')
+const terminalMatches=(proof:GroupReplyTerminal,fixed:GroupReplyExecution):boolean=>!!proof&&Object.keys(proof).length===5&&['turn-end','queue-discard'].includes(proof.kind)&&typeof proof.nativeMessageId==='string'&&proof.nativeMessageId===fixed.nativeMessageId&&proof.contentSha256===fixed.nativeInputSha256&&/^[a-f0-9]{64}$/.test(proof.contentSha256)&&Number.isSafeInteger(proof.seq)&&proof.seq>=0&&/^[a-f0-9]{64}$/.test(proof.sha256)
 
 /** 回复执行保存在原 outbox；业务 Task/Run 与个人会话目录都不写入。 */
 export class GroupReplyExecutionService{
@@ -42,10 +45,30 @@ export class GroupReplyExecutionService{
   if(value.id!==row.id||value.sessionId!==groupReplySessionId(String(row.id))||value.nativeRequestId!==row.request_id||!s||s.schema!=='teloa.group-reply-input/v1'||s.ownerId!==row.owner_id||s.groupId!==row.group_id||s.groupVersion!==row.group_version||s.messageId!==row.message_id||s.role?.id!==row.role_id||s.role.version!==row.role_version||value.inputSha256!==hash(s)||!['prepared','submitting','accepted','active','ended','unknown','withdrawn','configuration_failed'].includes(value.state))throw fail()
   if(value.evidence&&(!Number.isSafeInteger(value.evidence.turn)||!Number.isSafeInteger(value.evidence.messageSeq)||!Number.isSafeInteger(value.evidence.endSeq)||value.evidence.endSeq<=value.evidence.messageSeq))throw fail()
   if(value.state==='ended'&&(!value.evidence||typeof value.text!=='string'||!value.text.trim()))throw fail()
+  if(value.nativeTerminal&&!terminalMatches(value.nativeTerminal,value))throw fail()
   return value
  }
  async get(owner:string,id:string):Promise<GroupReplyExecution|null>{return this.read(await this.row(this.pool,owner,id))}
  async handles(owner:string,id:string):Promise<boolean>{const row=(await this.pool.query('select execution_mode,task_id,run_id from teloa_group_routing_outbox where owner_id=$1 and id=$2',[owner,id])).rows[0];return row?.execution_mode==='reply'&&row.task_id===null&&row.run_id===null}
+ /** 停止不等于原生结束；这里只调度原日志核对，永不重发输入或恢复执行权。 */
+ async pendingTerminations(owner:string):Promise<GroupReplyExecution[]>{
+  if(!owner?.trim()||owner.length>128)throw new WorkError('teloa/invalid-input','需要有效的本人身份。')
+  const rows=(await this.pool.query(`update teloa_group_routing_outbox set next_attempt_at=$2::timestamptz+interval '5 seconds'
+   where id in (select id from teloa_group_routing_outbox where owner_id=$1
+    and reply_execution->>'state' in ('withdrawn','configuration_failed') and reply_execution ? 'nativeMessageId'
+    and not (reply_execution ? 'evidence' or reply_execution ? 'nativeTerminal')
+    and (next_attempt_at is null or next_attempt_at<=$2) order by next_attempt_at nulls first,created_at,id for update skip locked limit 100)
+   returning *`,[owner,this.identity.now()])).rows
+  return rows.map(row=>{const fixed=this.read(row);if(!fixed)throw fail();return fixed})
+ }
+ /** 仅由宿主按完整持久日志固定；完成事实不受后续撤权影响，也不产生发布许可。 */
+ async recordTerminal(owner:string,id:string,proof:GroupReplyTerminal):Promise<void>{await this.transaction(async db=>{
+  const row=await this.row(db,owner,id,true),fixed=this.read(row)
+  if(!fixed||!terminalMatches(proof,fixed))throw fail()
+  if(fixed.nativeTerminal){if(!isDeepStrictEqual(fixed.nativeTerminal,proof))throw fail();return}
+  if(!['withdrawn','configuration_failed'].includes(fixed.state)||fixed.evidence)return
+  await db.query('update teloa_group_routing_outbox set reply_execution=$3,next_attempt_at=null where owner_id=$1 and id=$2',[owner,id,JSON.stringify({...fixed,nativeTerminal:proof})])
+ })}
  async block(owner:string,id:string,reason:string):Promise<void>{await this.transaction(async db=>{const row=await this.row(db,owner,id,true),fixed=this.read(row);if(!fixed||fixed.resultMessageId)return;const next={...fixed,...(fixed.state==='ended'?{}:{state:'withdrawn'}),reason};await db.query("update teloa_group_routing_outbox set reply_execution=$3,state='blocked',reason=$4,next_attempt_at=null where owner_id=$1 and id=$2",[owner,id,JSON.stringify(next),reason])})}
  private async current(db:PoolClient,owner:string,row:Record<string,unknown>,fixed?:GroupReplyExecution){
   const generation=this.hostGeneration?.()
@@ -54,6 +77,7 @@ export class GroupReplyExecutionService{
   const group=(await db.query('select * from teloa_groups where owner_id=$1 and id=$2 for share',[owner,row.group_id])).rows[0]
   if(!group||group.archived||group.version!==row.group_version)throw new WorkError('teloa/version-conflict','群设置已变化，原回复不能扩大范围。')
   const scope=groupDefinition(group.definition).scope,grant=await readRoleWorkGroupGrant(db,owner,role,String(row.group_id),scope,true)
+  await assertTeamExistingWork(db,owner,[scope])
   if(!grant.canPost)throw new WorkError('teloa/forbidden','员工没有当前群发言授权。')
   const permission=await authorizeRoleTaskAssignment(db,this.pool,owner,role,scope,String(row.group_id))
   const source=(await db.query('select * from teloa_group_messages where owner_id=$1 and group_id=$2 and id=$3 for share',[owner,row.group_id,row.message_id])).rows[0]

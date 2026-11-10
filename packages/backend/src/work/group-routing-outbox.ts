@@ -1,3 +1,4 @@
+import {assertTeamExistingWork,assertTeamNewWork} from './team-work-lifecycle.ts'
 import {createHash} from 'node:crypto'
 import {readTrustedGroupReplySource} from './group-reply-executions.ts'
 import {preparedMaintenanceHash} from './prepared-maintenance.ts'
@@ -94,6 +95,8 @@ export async function initializeGroupRoutingOutbox(pool:Pool):Promise<void>{awai
   end if;
  end $$;
  create index if not exists teloa_group_routing_outbox_due on teloa_group_routing_outbox(owner_id,next_attempt_at) where state in ('pending','leased','unknown','submitted');
+ create index if not exists teloa_group_reply_termination_due on teloa_group_routing_outbox(owner_id,next_attempt_at,created_at,id)
+  where reply_execution->>'state' in ('withdrawn','configuration_failed') and reply_execution ? 'nativeMessageId' and not (reply_execution ? 'evidence' or reply_execution ? 'nativeTerminal');
  create unique index if not exists teloa_group_reply_owner_group on teloa_group_routing_outbox(id,owner_id,group_id);
  do $$ begin
   if not exists(select 1 from pg_constraint where conrelid='teloa_group_messages'::regclass and conname='teloa_group_message_reply_execution_v1') then
@@ -103,12 +106,13 @@ export async function initializeGroupRoutingOutbox(pool:Pool):Promise<void>{awai
  create or replace function teloa_protect_group_reply_execution() returns trigger language plpgsql as $$ begin
   if new.reply_execution is not null and (new.execution_mode<>'reply' or new.task_id is not null or new.run_id is not null) then raise exception 'group reply cannot become a business task'; end if;
   if old.reply_execution is not null and (new.reply_execution is null or
-   (old.reply_execution-'state'-'reason'-'evidence'-'text'-'resultMessageId'-'stopRequestId'-'nativeInputSha256'-'noVision'-'nativeMessageId') is distinct from (new.reply_execution-'state'-'reason'-'evidence'-'text'-'resultMessageId'-'stopRequestId'-'nativeInputSha256'-'noVision'-'nativeMessageId') or
+   (old.reply_execution-'state'-'reason'-'evidence'-'text'-'resultMessageId'-'stopRequestId'-'nativeInputSha256'-'noVision'-'nativeMessageId'-'nativeTerminal') is distinct from (new.reply_execution-'state'-'reason'-'evidence'-'text'-'resultMessageId'-'stopRequestId'-'nativeInputSha256'-'noVision'-'nativeMessageId'-'nativeTerminal') or
    (old.reply_execution->>'state'<>'prepared' and new.reply_execution->>'state'='prepared') or
    (old.reply_execution ? 'nativeInputSha256' and old.reply_execution->'nativeInputSha256' is distinct from new.reply_execution->'nativeInputSha256') or
    (old.reply_execution ? 'nativeMessageId' and old.reply_execution->'nativeMessageId' is distinct from new.reply_execution->'nativeMessageId') or
    (old.reply_execution ? 'noVision' and old.reply_execution->'noVision' is distinct from new.reply_execution->'noVision') or
    (old.reply_execution ? 'evidence' and old.reply_execution->'evidence' is distinct from new.reply_execution->'evidence') or
+   (old.reply_execution ? 'nativeTerminal' and old.reply_execution->'nativeTerminal' is distinct from new.reply_execution->'nativeTerminal') or
    (old.reply_execution ? 'text' and old.reply_execution->'text' is distinct from new.reply_execution->'text') or
    (old.reply_execution ? 'resultMessageId' and old.reply_execution->'resultMessageId' is distinct from new.reply_execution->'resultMessageId')) then raise exception 'group reply proof is immutable'; end if;
   return new;
@@ -121,6 +125,13 @@ export async function initializeGroupRoutingOutbox(pool:Pool):Promise<void>{awai
 `)}
 
 function item(row:Record<string,unknown>):GroupDispatchItem{return readGroupDispatchItem({id:row.id,ownerId:row.owner_id,groupId:row.group_id,messageId:row.message_id,decisionVersion:row.decision_version,roleId:row.role_id,roleVersion:row.role_version,requestId:row.request_id,state:row.state,taskId:row.task_id,runId:row.run_id,lineage:row.lineage,attempts:row.attempts,nextAttemptAt:row.next_attempt_at===null?null:stamp(row.next_attempt_at),leaseGeneration:row.lease_generation})}
+export async function readGroupDispatchTaskInput(db:Database,owner:string,row:Record<string,unknown>):Promise<GroupTaskCreateInput>{
+ const fixed=item(row),work=row.execution_mode==='work'
+  // 工作目标只由宿主固定说明与本人原文范围构成；范围在决策入库时已按原文校验，这里再按原文切取，不读路由模型的任何生成文本。
+  let goal=groupRoutedTaskGoal
+  if(work){const message=(await db.query('select text,author_id from teloa_group_messages where owner_id=$1 and group_id=$2 and id=$3',[owner,fixed.groupId,fixed.messageId])).rows[0],text=message?.text,range=row.instruction_range as {start?:unknown;end?:unknown}|null;if(typeof text!=='string'||!range||!Number.isSafeInteger(range.start)||!Number.isSafeInteger(range.end)||(range.end as number)>text.length||(range.start as number)>=(range.end as number))throw corrupt();goal=(message.author_id==='self'?groupRoutedWorkGoal:groupRoutedHandoffWorkGoal)(text.slice(range.start as number,range.end as number))}
+  return {requestId:fixed.requestId,groupId:fixed.groupId,messageId:fixed.messageId,expectedGroupVersion:row.group_version as number,goal,assignee:{roleId:fixed.roleId,expectedVersion:fixed.roleVersion},trigger:'routed',executionMode:work?'work':'reply',routingAttemptVersion:fixed.decisionVersion,...(row.handoff_message_id?{handoffMessageId:String(row.handoff_message_id)}:{}),...(Array.isArray(row.handoff_message_ids)?{handoffMessageIds:(row.handoff_message_ids as unknown[]).map(String)}:{}),...(row.business_target?{businessTarget:groupTaskBusinessTarget(row.business_target)}:{})}
+}
 export class GroupRoutingOutboxService{
  readonly pool:Pool;readonly identity:{id:()=>string;now:()=>string}
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string}){this.pool=pool;this.identity=identity}
@@ -187,6 +198,9 @@ export class GroupRoutingOutboxService{
   const group=(await db.query('select * from teloa_groups where owner_id=$1 and id=$2 for share',[owner,input.groupId])).rows[0]
   if(!group||!positive(group.version))throw corrupt()
   const assigned=input.decision.intent==='work'?input.decision.assignments??[]:[]
+  const scope=groupDefinition(group.definition).scope
+  await assertTeamExistingWork(db,owner,[scope])
+  await assertTeamNewWork(db,owner,assigned.flatMap(assignment=>assignment.businessTarget&&assignment.businessTarget.scope!==scope?[assignment.businessTarget.scope]:[]))
   const saved:GroupDispatchItem[]=[],work=new Map(assigned.map(item=>[item.roleId,item.instructionRange])),stages=new Map(assigned.map(item=>[item.roleId,item.stage??1]))
   for(const role of roles){
    const businessTarget=assigned.find(assignment=>assignment.roleId===role.id)?.businessTarget
@@ -262,11 +276,7 @@ export class GroupRoutingOutboxService{
   exact(input,['itemId','leaseGeneration']);await this.transaction(async db=>{await db.query('select id from teloa_group_routing_outbox where owner_id=$1 and id=$2 for update',[owner,input.itemId]);const row=await this.stored(db,owner,input.itemId);if(row.lease_generation!==input.leaseGeneration||!row.next_attempt_at||stamp(row.next_attempt_at)<=this.identity.now()||!['leased','unknown'].includes(String(row.state)))throw new WorkError('teloa/version-conflict','群投递租约已变化，不能继续派发。');await this.authorize(db,owner,row,true)})
  }
  async taskInput(owner:string,input:{itemId:string}):Promise<GroupTaskCreateInput>{
-  exact(input,['itemId']);const row=await this.stored(this.pool,owner,input.itemId),fixed=item(row),work=row.execution_mode==='work'
-  // 工作目标只由宿主固定说明与本人原文范围构成；范围在决策入库时已按原文校验，这里再按原文切取，不读路由模型的任何生成文本。
-  let goal=groupRoutedTaskGoal
-  if(work){const message=(await this.pool.query('select text,author_id from teloa_group_messages where owner_id=$1 and group_id=$2 and id=$3',[owner,fixed.groupId,fixed.messageId])).rows[0],text=message?.text,range=row.instruction_range as {start?:unknown;end?:unknown}|null;if(typeof text!=='string'||!range||!Number.isSafeInteger(range.start)||!Number.isSafeInteger(range.end)||(range.end as number)>text.length||(range.start as number)>=(range.end as number))throw corrupt();goal=(message.author_id==='self'?groupRoutedWorkGoal:groupRoutedHandoffWorkGoal)(text.slice(range.start as number,range.end as number))}
-  return {requestId:fixed.requestId,groupId:fixed.groupId,messageId:fixed.messageId,expectedGroupVersion:row.group_version as number,goal,assignee:{roleId:fixed.roleId,expectedVersion:fixed.roleVersion},trigger:'routed',executionMode:work?'work':'reply',routingAttemptVersion:fixed.decisionVersion,...(row.handoff_message_id?{handoffMessageId:String(row.handoff_message_id)}:{}),...(Array.isArray(row.handoff_message_ids)?{handoffMessageIds:(row.handoff_message_ids as unknown[]).map(String)}:{}),...(row.business_target?{businessTarget:groupTaskBusinessTarget(row.business_target)}:{})}
+  exact(input,['itemId']);return readGroupDispatchTaskInput(this.pool,owner,await this.stored(this.pool,owner,input.itemId))
  }
  async receipt(owner:string,input:{itemId:string}):Promise<GroupDispatchReceipt>{exact(input,['itemId']);return this.transaction(db=>this.receiptInTransaction(db,owner,input.itemId))}
  private async receiptInTransaction(db:PoolClient,owner:string,itemId:string):Promise<GroupDispatchReceipt>{

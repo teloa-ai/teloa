@@ -27,6 +27,19 @@ import {applicationPackage} from './fixtures/application-package.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
 import {createIndustryLoadApi} from '../../client/ui-workbench/src/client/industry-load-api.ts'
+import {CollaborationService} from '../src/work/collaboration.ts'
+import {GroupAgentGrantService} from '../src/work/group-agent-grants.ts'
+import {GroupRoutingDecisionService} from '../src/work/group-routing-decisions.ts'
+import {GroupRoutingAttemptService} from '../src/work/group-routing-attempts.ts'
+import {GroupRoutingOutboxService} from '../src/work/group-routing-outbox.ts'
+import {GroupReplyExecutionService,groupReplyContentHash} from '../src/work/group-reply-executions.ts'
+import {GroupTaskService} from '../src/work/group-tasks.ts'
+import {GroupWorkInputService} from '../src/work/group-work-inputs.ts'
+import {groupTaskAdmission,assertGroupTaskAdmission} from '../src/work/team-group-task.ts'
+import {groupTaskCreateInput,taskDefinition,type GroupMessage,type GroupRoutingDecision} from '@teloa/contract'
+import {groupTaskTitle} from '../src/work/task-title.ts'
+import {GroupRunMessageService} from '../src/work/group-run-messages.ts'
+import {readRunGroupContext} from '../src/work/task-run-group-context.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=> '2026-11-11T00:00:00.000Z'}
@@ -73,6 +86,169 @@ async function fixture(withPlan=false,options:{owner?:string;id?:string;scope?:s
 
 const employee=(f:Awaited<ReturnType<typeof fixture>>)=>new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:[f.load.scope],duty:'核对资料',dataScope:'已授权资料',executionScope:'已授权能力',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}})
 const drainError=(error:unknown)=>Reflect.get(error as object,'details')?.reason==='team-draining'
+
+async function groupFixture(f:Awaited<ReturnType<typeof fixture>>,scope=f.load.scope){
+ const role=await employee(f),outbox=new GroupRoutingOutboxService(pool,identity),groups=new CollaborationService(pool,identity,outbox)
+ const group=await groups.create(f.owner,{requestId:randomUUID(),expectedVersion:0,fields:{name:'归档群工作',scope,announcement:'',rules:{historyVisibleToNewMembers:true,draftsVisibleInGroup:true,mentionAllAllowed:true},memberRoleIds:[role.id]}})
+ await new GroupAgentGrantService(pool,identity.now).change(f.owner,{requestId:randomUUID(),groupId:group.id,roleId:role.id,expectedGroupVersion:group.version,expectedRoleVersion:role.version,action:'save',canPost:true,canAutoRun:true,resources:[]})
+ const decisions=new GroupRoutingDecisionService(pool,identity),attempts=new GroupRoutingAttemptService(pool,identity),replies=new GroupReplyExecutionService(pool,identity)
+ const sendInput=(text='请核对这项工作')=>({requestId:randomUUID(),groupId:group.id,expectedVersion:group.version,text})
+ const send=(text?:string)=>groups.send(f.owner,sendInput(text))
+ const route=async(message:GroupMessage,mode:'none'|'reply'|'work'='none',businessTarget?:{scope:string})=>{
+  const decision:GroupRoutingDecision={kind:mode==='none'?'no-candidate':'direct',respond:mode==='none'?[]:[role.id],reactions:[],hops:0,candidateIds:[role.id],truncatedCandidates:false,stopMessageId:null,at:identity.now(),intent:mode==='work'?'work':'reply',assignments:mode==='work'?[{roleId:role.id,instructionRange:{start:0,end:message.text.length},...(businessTarget?{businessTarget}: {})}]:[],workTarget:null}
+  return decisions.withTopicLock(f.owner,group.id,message.rootId??message.id,async db=>{const saved=await decisions.record(db,f.owner,{groupId:group.id,messageId:message.id,decision});assert.ok(saved);return outbox.recordRecipients(db,f.owner,{groupId:group.id,messageId:message.id,decision:saved,decisionVersion:1})})
+ }
+ const settleWake=async(message:GroupMessage)=>{const wake=await outbox.claimWake(f.owner);assert.ok(wake);assert.equal(wake.messageId,message.id);await outbox.settleWake(f.owner,{messageId:message.id,leaseGeneration:wake.leaseGeneration,settled:true})}
+ return {role,outbox,groups,group,decisions,attempts,replies,sendInput,send,route,settleWake}
+}
+
+test('群消息在路由前阻止归档；等待时拒绝新消息与显式重试，原发送回执可重放',async()=>{
+ const f=await fixture(),g=await groupFixture(f),input=g.sendInput(),message=await g.groups.send(f.owner,input)
+ await f.blocked([{kind:'group-routing',id:message.id}])
+ assert.deepEqual(await g.groups.send(f.owner,input),message)
+ await assert.rejects(g.send(),drainError)
+ await g.route(message)
+ await f.blocked([{kind:'group-routing',id:message.id}])
+ await g.settleWake(message)
+ await assert.rejects(g.attempts.retry(f.owner,{requestId:randomUUID(),groupId:g.group.id,messageId:message.id,expectedGroupVersion:g.group.version,expectedAttempt:1}),drainError)
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ await assert.rejects(g.send(),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
+ assert.equal((await g.groups.list(f.owner,{})).length,1,'原群与历史仍可读')
+})
+
+test('已受理群回复在待归档期间继续，结果发布后的新路由仍阻止提前归档',async()=>{
+ const f=await fixture(),g=await groupFixture(f),message=await g.send()
+ await f.blocked([{kind:'group-routing',id:message.id}])
+ const [item]=await g.route(message,'reply');assert.ok(item);await g.settleWake(message)
+ await f.blocked([{kind:'group-dispatch',id:item.id}])
+ const claimed=await g.outbox.claim(f.owner,{itemId:item.id,expectedLeaseGeneration:0});assert.ok(claimed)
+ const prepared=await g.replies.prepare(f.owner,item.id),sha=groupReplyContentHash([{type:'text',text:message.text}])
+ assert.equal(await g.replies.submitting(f.owner,item.id,claimed.leaseGeneration,{nativeInputSha256:sha}),true)
+ await g.replies.admitNativeInput(f.owner,item.id,randomUUID(),sha)
+ await f.blocked([{kind:'group-dispatch',id:item.id}])
+ // 显式合成的原生完成输入，只验证真实PG收尾／发布事务，不代表模型端到端验收。
+ await g.replies.observe(f.owner,item.id,{state:'ended',evidence:{turn:0,messageSeq:1,endSeq:3,reason:'completed'},text:'核对完成'})
+ await f.blocked([{kind:'group-dispatch',id:item.id}])
+ const reply=await g.replies.publish(f.owner,item.id)
+ await f.blocked([{kind:'group-routing',id:reply.id}])
+ await g.route(reply);await g.settleWake(reply)
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ assert.equal((await g.replies.get(f.owner,prepared.id))?.resultMessageId,reply.id)
+})
+
+test('停止或失败的群回复仍等待原生终态；终态核对不恢复执行，也不能改写原证据',async()=>{
+ for(const kind of ['withdrawn','configuration_failed'] as const){
+  const f=await fixture(),g=await groupFixture(f),message=await g.send(),[item]=await g.route(message,'reply');assert.ok(item);await g.settleWake(message)
+  const claimed=await g.outbox.claim(f.owner,{itemId:item.id,expectedLeaseGeneration:0});assert.ok(claimed)
+  await g.replies.prepare(f.owner,item.id)
+  const sha=groupReplyContentHash([{type:'text',text:'固定原生输入'}]),nativeMessageId=randomUUID()
+  await g.replies.submitting(f.owner,item.id,claimed.leaseGeneration,{nativeInputSha256:sha});await g.replies.admitNativeInput(f.owner,item.id,nativeMessageId,sha)
+  if(kind==='withdrawn')await g.replies.stop(f.owner,{requestId:randomUUID(),groupId:g.group.id,replyExecutionId:item.id})
+  else await g.replies.observe(f.owner,item.id,{state:kind,reason:'teloa/execution-failed'})
+  await f.blocked([{kind:'group-dispatch',id:item.id}])
+  const later=new GroupReplyExecutionService(pool,{...identity,now:()=> '2026-11-11T00:01:00.000Z'})
+  assert.deepEqual((await later.pendingTerminations(f.owner)).map(row=>row.id),[item.id]);assert.deepEqual(await later.pendingTerminations(f.owner),[],'有界核对不会每次重扫同一未知结果')
+  // 合成终态证明验证SQL接缝；真实SDK取消/队列删除及冷日志在宿主测试中验证。
+  const terminal={kind:'turn-end' as const,nativeMessageId,contentSha256:sha,seq:8,sha256:'a'.repeat(64)}
+  await assert.rejects(later.recordTerminal(f.owner,item.id,{...terminal,nativeMessageId:randomUUID()}),{code:'teloa/storage-corrupt'})
+  await assert.rejects(later.recordTerminal(randomUUID(),item.id,terminal),{code:'teloa/forbidden'})
+  await later.recordTerminal(f.owner,item.id,terminal);await later.recordTerminal(f.owner,item.id,terminal)
+  assert.deepEqual(await later.pendingTerminations(f.owner),[])
+  await assert.rejects(later.authorize(f.owner,item.id),{code:'teloa/forbidden'})
+  await assert.rejects(later.publish(f.owner,item.id),{code:'teloa/storage-corrupt'})
+  await assert.rejects(pool.query("update teloa_group_routing_outbox set reply_execution=jsonb_set(reply_execution,'{nativeTerminal,seq}','9') where owner_id=$1 and id=$2",[f.owner,item.id]),/group reply proof is immutable/)
+  assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ }
+})
+
+test('群回复尚未发送即可停止；进入原生提交后即使租约到期、进程重建仍保留阻塞',async()=>{
+ for(const submitted of [false,true]){
+  const f=await fixture(),g=await groupFixture(f),message=await g.send(),[item]=await g.route(message,'reply');assert.ok(item);await g.settleWake(message)
+  const claimed=await g.outbox.claim(f.owner,{itemId:item.id,expectedLeaseGeneration:0});assert.ok(claimed);await g.replies.prepare(f.owner,item.id)
+  if(submitted){const sha='a'.repeat(64);await g.replies.submitting(f.owner,item.id,claimed.leaseGeneration,{nativeInputSha256:sha});await g.replies.admitNativeInput(f.owner,item.id,randomUUID(),sha)}
+  await g.replies.stop(f.owner,{requestId:randomUUID(),groupId:g.group.id,replyExecutionId:item.id})
+  if(submitted){await f.blocked([{kind:'group-dispatch',id:item.id}]);const restarted=new IndustryLoadService(pool,{...identity,now:()=> '2027-11-11T00:00:00.000Z'},createIndustryLoadSource(f.market),f.plans);assert.deepEqual((await restarted.unload(f.owner,f.command)).pendingUnload?.blockers,[{kind:'group-dispatch',id:item.id}])}
+  else assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ }
+})
+
+test('原群派工只按持久原请求继续；改目标、借用许可或手工新派工均不能穿过待归档',async()=>{
+ const f=await fixture(),g=await groupFixture(f),message=await g.send(),[item]=await g.route(message,'work');assert.ok(item);await g.settleWake(message)
+ await f.blocked([{kind:'group-dispatch',id:item.id}])
+ const tasks=new GroupTaskService(pool,identity,f.tasks),input=await g.outbox.taskInput(f.owner,{itemId:item.id})
+ await assert.rejects(tasks.create(f.owner,{...input,goal:'换个目标'}),{code:'teloa/conflict'})
+ const {executionMode,routingAttemptVersion,...manual}=input
+ await assert.rejects(tasks.create(f.owner,{...manual,requestId:randomUUID(),trigger:'manual'}),drainError)
+ const created=await tasks.create(f.owner,input)
+ assert.equal(created.task.scope,f.load.scope);assert.deepEqual(await tasks.create(f.owner,input),created)
+ await f.blocked([{kind:'task',id:created.task.id},{kind:'group-dispatch',id:item.id}])
+ const db=await pool.connect()
+ try{
+  await db.query('begin');const permit=await groupTaskAdmission(db,f.owner,groupTaskCreateInput(input));assert.ok(permit)
+  const fields=taskDefinition({title:groupTaskTitle(message.text),goal:input.goal,scope:f.load.scope,groupId:g.group.id}),check={requestId:input.requestId,fields,assignee:input.assignee}
+  await assertGroupTaskAdmission(permit,db,f.owner,check)
+  await assert.rejects(assertGroupTaskAdmission({...permit},db,f.owner,check),{code:'teloa/conflict'})
+  await assert.rejects(assertGroupTaskAdmission(permit,db,f.owner,{...check,fields:{...fields,scope:'general'}}),{code:'teloa/conflict'})
+  await db.query('rollback');await db.query('begin')
+  await assert.rejects(assertGroupTaskAdmission(permit,db,f.owner,check),{code:'teloa/conflict'})
+ }finally{await db.query('rollback');db.release()}
+})
+
+test('群任务已结束但结果尚未贴回仍阻止归档，贴回与新路由之间没有空档',async()=>{
+ const f=await fixture(),g=await groupFixture(f),source=await g.send(),[item]=await g.route(source,'work');assert.ok(item);await g.settleWake(source)
+ const task=(await new GroupTaskService(pool,identity,f.tasks).create(f.owner,await g.outbox.taskInput(f.owner,{itemId:item.id}))).task
+ const sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:f.owner,sessionId,status:'ready' as const})
+ await new ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+ const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],groupContext:(db,owner,current,role)=>readRunGroupContext(db,owner,current,role,undefined,pool)})
+ const run=await runs.prepare(f.owner,{requestId:item.requestId,taskId:task.id,expectedTaskVersion:task.version,roleId:g.role.id,expectedRoleVersion:g.role.version,sessionId,expectedLinkVersion:1})
+ const claimed=await g.outbox.claim(f.owner,{itemId:item.id,expectedLeaseGeneration:0});assert.ok(claimed)
+ await g.outbox.reserveSubmission(f.owner,{itemId:item.id,leaseGeneration:claimed.leaseGeneration,taskId:task.id,runId:run.id})
+ await runs.claim(f.owner,{runId:run.id})
+ // 显式合成模型结束，以下验收真实持久发布接缝，不宣称模型端到端。
+ await runs.record(f.owner,{runId:run.id,sessionId:run.sessionId,nativeRequestId:run.nativeRequestId,evidence:{state:'ended',turn:0,messageSeq:1,endSeq:3,reason:'completed'}})
+ await g.outbox.settle(f.owner,{itemId:item.id,leaseGeneration:claimed.leaseGeneration,taskId:task.id,runId:run.id,state:'settled',reason:null})
+ await pool.query("update teloa_tasks set state='completed' where owner_id=$1 and id=$2",[f.owner,task.id])
+ await f.blocked([{kind:'group-dispatch',id:run.id}])
+ const publication=new GroupRunMessageService(pool,identity,undefined,undefined,g.outbox)
+ await publication.failure(f.owner,{runId:run.id,nativeRequestId:run.nativeRequestId,code:'teloa/dependency-unavailable'})
+ await f.blocked([{kind:'group-dispatch',id:run.id}])
+ const reply=await publication.post(f.owner,{requestId:randomUUID(),runId:run.id,text:'原任务完成'})
+ await f.blocked([{kind:'group-routing',id:reply.id}])
+ await g.route(reply);await g.settleWake(reply)
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ await assert.rejects(publication.post(f.owner,{requestId:randomUUID(),runId:run.id,text:'新的迟到发布'}),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
+})
+
+test('群工作归档按本人和业务隔离，通用群不能给待归档业务新派工',async()=>{
+ const f=await fixture(),g=await groupFixture(f,'general'),source=await g.send(),other=await fixture(),foreign=await groupFixture(other)
+ await foreign.send()
+ const task=await f.create();await f.blocked([{kind:'task',id:task.id}])
+ await assert.rejects(g.route(source,'work',{scope:f.load.scope}),drainError)
+ assert.equal((await pool.query('select count(*)::int n from teloa_group_routing_decisions where owner_id=$1 and message_id=$2',[f.owner,source.id])).rows[0].n,0,'跨业务准入失败必须回滚整个决策')
+ await g.send('通用范围仍接收工作')
+ await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+})
+
+test('已登记的群追加在原任务完成后仍阻止归档；同业务原消息可登记，通用群不能新续办已停止接单的业务',async()=>{
+ const f=await fixture(),g=await groupFixture(f),source=await g.send(),task=await f.tasks.create(f.owner,{requestId:randomUUID(),fields:{title:'待追加工作',goal:'核对',scope:f.load.scope,groupId:g.group.id}})
+ const inputs=new GroupWorkInputService(pool,identity),request={requestId:randomUUID(),groupId:g.group.id,messageId:source.id,taskId:task.id,expectedTaskVersion:task.version,operation:'continue' as const}
+ await g.route(source);await g.settleWake(source)
+ await f.blocked([{kind:'task',id:task.id}])
+ const db=await pool.connect()
+ try{await db.query('begin');assert.equal((await inputs.reserveInTransaction(db,f.owner,request)).state,'reserved');await db.query('commit')}finally{db.release()}
+ // 仅置入终态夹具，验证追加账本独立于任务终态；不冒充真实执行完成。
+ await pool.query("update teloa_tasks set state='completed' where owner_id=$1 and id=$2",[f.owner,task.id])
+ await f.blocked([{kind:'group-input',id:request.requestId}])
+ assert.equal((await inputs.continueTask(f.owner,request.requestId)).state,'continued')
+ const general=await groupFixture(f,'general'),cross=await general.send()
+ const bound=await pool.connect()
+ try{
+  await bound.query('begin')
+  await bound.query('update teloa_tasks set definition=jsonb_set(definition,\'{groupId}\',to_jsonb($3::text)) where owner_id=$1 and id=$2',[f.owner,task.id,general.group.id])
+  await assert.rejects(inputs.reserveInTransaction(bound,f.owner,{...request,requestId:randomUUID(),groupId:general.group.id,messageId:cross.id}),drainError)
+ }finally{await bound.query('rollback');bound.release()}
+})
 
 const nativeInput=():TeamNativeInput=>({sessionId:randomUUID(),messageId:randomUUID(),nativeRequestId:randomUUID(),payloadSha256:'a'.repeat(64),runtimeId:randomUUID()})
 const evidence={seq:10,sha256:'b'.repeat(64)}
@@ -327,6 +503,31 @@ async function waitingOn(pid:number,blocker:number){
  }
  assert.fail('应观察到待归档在等待新工作受理事务')
 }
+
+test('真实并发：群消息先受理就进入阻塞；归档先取得团队锁则新消息不落库',{timeout:30000},async()=>{
+ const f=await fixture(),g=await groupFixture(f),sendingGate=delayed(/^insert into teloa_group_messages/)
+ const sending=new CollaborationService(sendingGate.pool,identity,g.outbox).send(f.owner,g.sendInput())
+ const senderPid=await sendingGate.waiting,observer=delayed(/^select pg_advisory_xact_lock\(/,true)
+ const unloading=new IndustryLoadService(observer.pool,identity,createIndustryLoadSource(f.market),f.plans).unload(f.owner,f.command)
+ try{await waitingOn(await observer.waiting,senderPid)}finally{sendingGate.release()}
+ const message=await sending;assert.deepEqual((await unloading).pendingUnload?.blockers,[{kind:'group-routing',id:message.id}])
+ const second=await fixture(),other=await groupFixture(second),archiveGate=delayed(/^insert into teloa_team_work_gates/)
+ const archiving=new IndustryLoadService(archiveGate.pool,identity,createIndustryLoadSource(second.market),second.plans).unload(second.owner,second.command)
+ await archiveGate.waiting
+ try{await assert.rejects(other.send(),error=>Reflect.get(error as object,'details')?.reason==='team-lifecycle-changing')}finally{archiveGate.release()}
+ assert.equal((await archiving).status,'unloaded')
+ assert.equal((await pool.query('select count(*)::int n from teloa_group_messages where owner_id=$1',[second.owner])).rows[0].n,0)
+})
+
+test('群路由阻塞列表有界；已经受理的显式重试保留原尝试，重复请求不增加工作',async()=>{
+ const f=await fixture(),g=await groupFixture(f),message=await g.send();await g.route(message);await g.settleWake(message)
+ const request={requestId:randomUUID(),groupId:g.group.id,messageId:message.id,expectedGroupVersion:g.group.version,expectedAttempt:1},retried=await g.attempts.retry(f.owner,request)
+ await f.blocked([{kind:'group-routing',id:message.id}]);assert.deepEqual(await g.attempts.retry(f.owner,request),retried)
+ const many=await fixture(),list=await groupFixture(many),ids:string[]=[]
+ for(let i=0;i<103;i++)ids.push((await list.send('待路由 '+i)).id)
+ const result=await many.loads.unload(many.owner,many.command)
+ assert.equal(result.status,'active');assert.deepEqual(result.pendingUnload?.blockers,ids.sort().slice(0,100).map(id=>({kind:'group-routing',id})))
+})
 
 test('真实客户端经宿主取消待归档：保留工作和配置，原请求永久封闭，重建与迟到回执不取消新请求',async()=>{
  const f=await fixture(),task=await f.create();await f.blocked([{kind:'task',id:task.id}])

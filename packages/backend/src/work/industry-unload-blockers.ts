@@ -1,4 +1,5 @@
 import type {PoolClient} from 'pg'
+import {industryUnloadGroupBlockers} from './industry-unload-group-blockers.ts'
 import {WorkError} from '@teloa/contract'
 import {planSelectedLoad} from './plan-industry-selection.ts'
 import type {IndustryLoadUnloadBlocker} from './industry-loads.ts'
@@ -64,5 +65,6 @@ export async function industryUnloadBlockers(db:PoolClient,owner:string,loadId:s
    where w.owner_id=$1 and w.state in ('reserved','accepted') and l.scope=any(w.scopes)
    order by w.id limit ${limit}`,[owner,loadId])).rows)
  }
+ if(found.length<limit)for(const blocker of await industryUnloadGroupBlockers(db,owner,loadId,tables))append(blocker.kind,[{id:blocker.id}])
  return found.slice(0,limit)
 }

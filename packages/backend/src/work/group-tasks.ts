@@ -3,6 +3,7 @@ import {groupTaskTitle} from './task-title.ts'
 import {readGroupOwnerRequest} from './group-owner-request.ts'
 import {lockConversationTaskParent,assertConversationTaskOpen} from './conversation-work-task-protection.ts'
 import type {Pool,PoolClient} from 'pg'
+import {groupTaskAdmission} from './team-group-task.ts'
 import {WorkError,groupDefinition,groupTaskCreateInput,isGroupMessage,isGroupTaskSource,normalizeReferences,groupMessageRelationFields,isMessageReference,ungrantedGroupReferences,roleSupportsScope,type GroupMessage,type GroupTaskCreateInput,type GroupTaskSource,type MessageReference,type WorkTask} from '@teloa/contract'
 import {groupTaskSourceDigest} from './group-task-source-digest.ts'
 import {readStoredTask,type TaskService} from './tasks.ts'
@@ -120,6 +121,7 @@ export class GroupTaskService{
    }
    if((await client.query('select 1 from teloa_tasks where owner_id=$1 and request_id=$2',[owner,request.requestId])).rows[0])throw new WorkError('teloa/conflict','该请求已被其他任务使用。')
    assertConversationTaskOpen(parent)
+   const admission=await groupTaskAdmission(client,owner,request)
    // Task 创建会写负责人；在读取群前先锁角色，保持 role→group→Task 顺序。
    const role=request.assignee?await lockRoleWorkRole(client,owner,request.assignee.roleId):null
    const groupRow=(await client.query('select * from teloa_groups where id=$1 and owner_id=$2 for share',[request.groupId,owner])).rows[0]
@@ -166,7 +168,7 @@ export class GroupTaskService{
    if(request.handoffMessageId&&!workSource)throw new WorkError('teloa/forbidden','交接依据不是本群可信的前序阶段成果。')
    if(handoffs.length&&(!role||!request.assignee))throw new WorkError('teloa/forbidden','交接工作必须有明确负责人。')
    const object=request.businessTarget?.object?await readFixedBusinessTaskReference(client,owner,request.businessTarget.object,true):undefined
-   const task=await this.tasks.createInTransaction(client,owner,{requestId:request.requestId,fields:{title:groupTaskTitle(message.text),goal:request.goal,scope,groupId:request.groupId},...(request.assignee?{assignee:request.assignee}:{})},workSource??undefined)
+   const task=await this.tasks.createInTransaction(client,owner,{requestId:request.requestId,fields:{title:groupTaskTitle(message.text),goal:request.goal,scope,groupId:request.groupId},...(request.assignee?{assignee:request.assignee}:{})},workSource??undefined,admission)
    const createdAt=this.identity.now(),base={taskId:task.id,ownerId:owner,groupId:request.groupId,groupVersion:groupRow.version as number,messageId:message.id,rootId,messageCreatedAt:message.createdAt,messageText:message.text,references:message.references.map(reference=>({...reference})),createdAssignee:request.assignee?{roleId:request.assignee.roleId,roleVersion:request.assignee.expectedVersion}:null,trigger:request.trigger??'manual',createdAt}
    let contextMode:'main'|'thread'=message.rootId===null?'main':'thread'
    // 员工接力仍带原话题根，显示位置须继承服务端原来源，不能把非空 rootId 一律当成话题。

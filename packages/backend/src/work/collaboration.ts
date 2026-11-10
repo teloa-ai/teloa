@@ -11,6 +11,7 @@ import {groupMessageBodyInput,type GroupMessageBody} from '@teloa/contract'
 import {groupMessageListColumns,readGroupMessageBody} from './group-message-body.ts'
 import {workAccess} from './work-access.ts'
 import {assertBusinessScopeRegistered} from './business-scopes.ts'
+import {initializeTeamWorkLifecycle,assertTeamNewWork} from './team-work-lifecycle.ts'
 import {WorkError,roleSupportsScope,groupChangeInput,groupCreateInput,groupDefinition,groupListInput,groupMessageListInput,groupResourceGetInput,groupResourceListInput,groupResourceSaveInput,groupResourceWithdrawInput,groupSendInput,isGroup,isGroupMember,isGroupResource,isGroupResourceVersion,roleDefinition,type Group,type GroupChangeInput,type GroupDefinition,type GroupMember,type GroupMention,type GroupMessage,type GroupResource,type GroupResourceSaveInput,type GroupResourceVersion,type GroupResourceWithdrawInput,type DigitalRole,type GroupSendInput,type MessageReference} from '@teloa/contract'
 import {readActiveAttachment} from './group-attachments.ts'
 import {readGroupAgentGrant} from './group-agent-grants.ts'
@@ -124,6 +125,7 @@ function resourceSaveSpec(input:GroupResourceSaveInput):string{return JSON.strin
 function resourceWithdrawSpec(input:GroupResourceWithdrawInput):string{return JSON.stringify(input)}
 
 export async function initializeCollaboration(pool:Pool):Promise<void>{
+  await initializeTeamWorkLifecycle(pool)
   await pool.query(`
     create unique index if not exists teloa_roles_identity_owner on teloa_roles(id,owner_id);
     create table if not exists teloa_groups (
@@ -369,6 +371,7 @@ export class CollaborationService{
       const group=readGroup(found.rows[0])
       if(group.version!==request.expectedVersion)throw new WorkError('teloa/version-conflict','群设置已变化，请刷新后再发送。')
       if(group.archived)throw new WorkError('teloa/conflict','已归档群不能发送新消息。')
+      await assertTeamNewWork(client,owner,[group.scope])
       if(request.rootId!==undefined)await this.assertRoot(client,owner,group.id,request.rootId)
       // 引用回复只认同一本人、同一群的已存消息；原作者由宿主读取，请求里没有作者字段可冒充。
       if(request.replyToMessageId!==undefined&&!(await client.query('select 1 from teloa_group_messages where id=$1 and owner_id=$2 and group_id=$3 for share',[request.replyToMessageId,owner,group.id])).rowCount)throw new WorkError('teloa/forbidden','引用的消息不属于当前本人群。')

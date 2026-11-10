@@ -1,6 +1,7 @@
 import {projectWorkIds,requireProjectWorkEmployee,retainProjectWorkContext} from './project-employees.ts'
 import {assertProjectNewWork} from './project-work-admission.ts'
 import {assertTeamNewWork} from './team-work-lifecycle.ts'
+import {assertGroupTaskAdmission,type GroupTaskAdmission} from './team-group-task.ts'
 import {bindArtifactRevisionTask} from './artifact-revision-requests.ts'
 import {isDeepStrictEqual} from 'node:util'
 import {initializeWorkLineage,WorkLineageService} from './work-lineage.ts'
@@ -278,16 +279,16 @@ export class TaskService{
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
  /** 调用者须已开启事务，并负责提交、回滚和释放连接；若先取 task-create/来源/角色锁，须先取得父请求保护，内部重入不能纠正反序锁。 */
- async createInTransaction(client:PoolClient,owner:string,input:unknown,source?:WorkSource):Promise<WorkTask>{
+ async createInTransaction(client:PoolClient,owner:string,input:unknown,source?:WorkSource,groupAdmission?:GroupTaskAdmission):Promise<WorkTask>{
   const request=readCreate(owner,input)
   if(request.fields.completionPolicy?.kind==='verified'){
    if(source?.kind!=='plan-occurrence')throw new WorkError('teloa/forbidden','自动结项必须来自已确认的持久计划。')
    const plan=(await client.query('select p.definition from teloa_plan_occurrences o join teloa_plans p on p.owner_id=o.owner_id and p.id=o.plan_id where o.owner_id=$1 and o.id=$2 for share of o,p',[owner,source.claimId])).rows[0]
    if(!plan||!isDeepStrictEqual(plan.definition.completionPolicy,request.fields.completionPolicy))throw new WorkError('teloa/forbidden','本轮自动结项策略与已确认计划不一致。')
   }
-  return this.createPrepared(client,owner,request,undefined,undefined,source)
+  return this.createPrepared(client,owner,request,undefined,undefined,source,groupAdmission)
  }
- private async createPrepared(client:PoolClient,owner:string,{requestId,fields,assignee,spec}:ReturnType<typeof readCreate>,identity?:ConversationTaskIdentity,confirmed?:WorkAccessLease,source?:WorkSource):Promise<WorkTask>{
+ private async createPrepared(client:PoolClient,owner:string,{requestId,fields,assignee,spec}:ReturnType<typeof readCreate>,identity?:ConversationTaskIdentity,confirmed?:WorkAccessLease,source?:WorkSource,groupAdmission?:GroupTaskAdmission):Promise<WorkTask>{
    const parent=await lockConversationTaskParent(client,owner,requestId,identity)
    // 先按本人请求串行，再锁负责人；重试已成功请求不重新检查岗位当前可接任务状态。
    await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['teloa/task-create',owner,requestId])])
@@ -296,7 +297,8 @@ export class TaskService{
    assertConversationTaskOpen(parent)
    // 业务范围必须已登记在标签表（规格 §3.2）；判据在任何写之前，未登记时整笔事务不留痕迹。
    await assertBusinessScopeRegistered(client,owner,fields.scope)
-   if(!parent&&source?.kind!=='plan-occurrence')await assertTeamNewWork(client,owner,[fields.scope])
+   if(groupAdmission)await assertGroupTaskAdmission(groupAdmission,client,owner,{requestId,fields,assignee})
+   else if(!parent&&source?.kind!=='plan-occurrence')await assertTeamNewWork(client,owner,[fields.scope])
    let assigned:DigitalRole|undefined,authorization:RoleWorkAuthorization|undefined,ownerPlanExecutor:Extract<WorkExecutor,{kind:'owner'}>|undefined,projectIds:string[]=[],planId:string|undefined
    if(source?.kind==='plan-occurrence'){
     const row=(await client.query('select o.*,p.work_definition as current_work_definition from teloa_plan_occurrences o join teloa_plans p on p.owner_id=o.owner_id and p.id=o.plan_id where o.owner_id=$1 and o.id=$2 for share of o,p',[owner,source.claimId])).rows[0]

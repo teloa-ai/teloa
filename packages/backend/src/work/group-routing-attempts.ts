@@ -1,5 +1,7 @@
 import {readTrustedGroupReplySource} from './group-reply-executions.ts'
 import type {Pool,PoolClient} from 'pg'
+import {assertTeamNewWork} from './team-work-lifecycle.ts'
+import {groupDefinition} from '@teloa/contract'
 import {WorkError,groupRoutingRetryInput,isGroupMention,isGroupRoutingDecision,type GroupMention,type GroupRoutingDecision} from '@teloa/contract'
 import {workAccess} from './work-access.ts'
 import {readTrustedGroupMessageRunSource} from './group-routing-outbox.ts'
@@ -108,9 +110,10 @@ export class GroupRoutingAttemptService{
     await client.query('commit')
     return {messageId:request.messageId,attemptVersion:prior.attempt_version as number}
    }
-   const group=(await client.query('select version,archived from teloa_groups where owner_id=$1 and id=$2 for share',[owner,request.groupId])).rows[0]
+   const group=(await client.query('select version,archived,definition from teloa_groups where owner_id=$1 and id=$2 for share',[owner,request.groupId])).rows[0]
    if(!group)throw new WorkError('teloa/forbidden','群不存在或不属于当前本人。')
    if(group.archived)throw new WorkError('teloa/conflict','已归档群不能重新安排回应。')
+   await assertTeamNewWork(client,owner,[groupDefinition(group.definition).scope])
    if(group.version!==request.expectedGroupVersion)throw new WorkError('teloa/version-conflict','群设置已变化，请刷新后再重新安排。')
    const current=await readCurrentGroupRoutingAttempt(client,owner,request.messageId)
    if(current.decision===null)throw new WorkError('teloa/conflict','原消息仍在安排中，请稍后查看。')
