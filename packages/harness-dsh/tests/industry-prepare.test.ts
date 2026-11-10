@@ -800,3 +800,12 @@ test('应用真实身份及操作许可就绪后进入准备摘要，身份变�
  await assert.rejects(w.handler('industry-loads/prepare',{loadId,expectedDigest:first.digest}),{code:'teloa/version-conflict'})
  const receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:next.digest});assert.equal(w.record()!.state,'active');assert.equal(byId(receipt.readiness,D).state,'ready')
 })
+
+test('应用一直未就绪时，配置变化也使旧准备确认失效，不借用同一个未就绪标记继续写入',async()=>{
+ const w=world(),read=w.ports.loads;let fingerprint='1'.repeat(64)
+ w.ports.loads=async(endpoint,payload)=>{const load=structuredClone(await read(endpoint,payload)) as any;load.items.push({instanceId:D,kind:'application',title:'日志应用',version:'1.0.0',required:true,status:'pending-adapter'});return load}
+ w.ports.applicationReadiness=async()=>({[D]:{ready:false,fingerprint}})
+ const first:any=await w.handler('industry-loads/readiness',{loadId});fingerprint='2'.repeat(64)
+ const next:any=await w.handler('industry-loads/readiness',{loadId});assert.equal(byId(first,D).state,'needs-user');assert.equal(byId(next,D).state,'needs-user');assert.notEqual(first.digest,next.digest)
+ await assert.rejects(w.handler('industry-loads/prepare',{loadId,expectedDigest:first.digest}),{code:'teloa/version-conflict'});assert.equal(w.writes().length,0)
+})

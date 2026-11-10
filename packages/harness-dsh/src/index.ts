@@ -2637,7 +2637,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     skillPrograms:async installationIds=>new SkillProgramPermissionService((await resources.database()).pool,()=>new Date().toISOString()).list(owner,installationIds),
     executor:()=>applicationExecutorStatus(runtimeRoot),
     knowledgeAdoptions:async loadId=>{const db=await(await resources.database()).pool.connect();try{await db.query('begin isolation level repeatable read');const result=await packageKnowledgeReadiness(db,owner,loadId);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}},
-    applicationReadiness:async loadId=>{const app=await applicationService(),db=await app.pool.connect();try{await db.query('begin');const result=await applicationReadinessForLoad(db,owner,loadId,app.market);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}},
+    applicationReadiness:async loadId=>{const app=await applicationService(),db=await app.pool.connect();try{await db.query('begin isolation level repeatable read');const result=await applicationReadinessForLoad(db,owner,loadId,app.market);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}},
     models:industryModelProbe,
     modelTitle:id=>officialCatalogModelEntry(id)?.model.title['zh-CN']??id,
     loads:(endpoint,payload)=>industryLoadsHandler(endpoint,payload),

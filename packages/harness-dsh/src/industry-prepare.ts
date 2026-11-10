@@ -224,7 +224,7 @@ function classify(s:Snapshot,item:LoadItem):Classified|null{
    return v.confirm?row('needs-user',v.raw,v.revision,null,v.link?'skill-link':'skill-confirm'):{...row('auto',v.raw,v.revision,'skill'),...(v.trust?{trust:v.trust}:{})}
   }
   // 保存应用定义不代表已建立连接、身份绑定或工具授权。缺少可核验的运行配置时保持未就绪。
-  case 'application':{const fact=s.applications[id];return fact?.ready?row('ready','application-ready/'+fact.fingerprint,null):row('needs-user','application-access-unconfigured',null)}
+  case 'application':{const fact=s.applications[id];return fact?.ready?row('ready','application-ready/'+fact.fingerprint,null):row('needs-user','application-access-unconfigured/'+(fact?.fingerprint??'none'),null)}
   case 'mcp':case 'data-source':case 'execution-tool':{
    const v=s.connectors.get(id)
    // 列表里没有、但加载条目已不是 pending-adapter：已登记而读不出（列表 errors），归需要你操作，绝不重复登记

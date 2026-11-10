@@ -11,6 +11,7 @@ import {MarketLibraryService} from '../src/market/library.ts'
 import {ApplicationAccessService,validateApplicationGrants,applicationGrantCandidates} from '../src/work/application-access.ts'
 import {applicationReadinessFacts} from '../src/work/application-readiness-facts.ts'
 import {applicationDefinitionReadiness} from '../src/work/role-application-readiness.ts'
+import {applicationPreparationFingerprints} from '../src/work/application-preparation-fingerprint.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
@@ -49,6 +50,25 @@ async function fixture(stdio=true){
  const rename=async(name:string)=>{const {definition:_,authorizationVersion:__,version,...input}=await current();return app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:version,...input,name})}
  return {owner,app,pack,content,entry,connection,roles,role,lifecycle,subject,change,bind,discover,grant,prepare,facts,current,rename,market}
 }
+
+test('未就绪的本地程序在许可与发现推进后改变团队摘要，多应用元数据共用单次查询',async()=>{
+ const f=await fixture(),db=await pool.connect();let queries=0
+ const counted=new Proxy(db,{get(target,key){if(key==='query')return async(...args:unknown[])=>{queries++;return(target.query as(...values:unknown[])=>Promise<unknown>).apply(target,args)};const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value}})
+ const wanted=new Map([[call.application,['employee:'+f.role.id]],['unconfigured.apps/other',['owner']]])
+ const read=async()=>{const before=queries,values=await applicationPreparationFingerprints(counted,f.owner,wanted);assert.equal(queries-before,1);assert.equal(values.size,2);return values.get(call.application)!}
+ f.app.materials.read=async()=>assert.fail('准备摘要不读密钥')
+ try{
+  let previous=await read();assert.equal(await read(),previous)
+  const changed=async()=>{const next=await read();assert.notEqual(next,previous);previous=next;assert.equal((await f.facts()).ready,false)}
+  await db.query('begin isolation level repeatable read');assert.equal(await read(),previous)
+  await f.bind();assert.equal(await read(),previous,'同份准备事务不混入后来绑定的身份');await db.query('commit');await changed()
+  await f.app.saveProgramPermission(f.owner,f.change('grant',0));await changed()
+  const expected=await f.app.resolveIdentity(f.owner,f.subject,f.connection.id),pending=await f.app.beginMcpDiscovery(f.owner,expected);await changed()
+  await f.app.finishMcpDiscovery(f.owner,expected,pending.version,{protocolVersion:'2025-11-25',tools:[]});await changed()
+  await f.app.saveProgramPermission(f.owner,f.change('revoke',1));await changed();await f.app.saveProgramPermission(f.owner,f.change('grant',2));await changed()
+  assert.match(previous,/^[a-f0-9]{64}$/)
+ }finally{await db.query('rollback');db.release()}
+})
 
 test('安装和绑定不授予程序运行权；允许程序仍不自动授予员工操作或读取密钥',async()=>{
  const f=await fixture();await f.bind();let materialReads=0;f.app.materials.read=async()=>{materialReads++;throw Error('不应读取密钥')}

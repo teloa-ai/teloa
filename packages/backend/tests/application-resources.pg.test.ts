@@ -247,6 +247,24 @@ async function connectEmployeeApplication(f:Awaited<ReturnType<typeof employeeAp
  if(roleId){const role=(await f.roles.get(f.owner,roleId))!;await new RoleToolGrantService(pool,identity.now,(db,actor,employee,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:employee.id},rules)).change(f.owner,{roleId,expectedRoleVersion:role.version,action:'save',rules:[applicationGrantRule(operations)]})}
  else await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:0,grants:operations})
 }
+
+test('本人和员工应用尚未就绪时，连接、账号与身份变更仍推进准备摘要且不读取密钥',async()=>{
+ for(const linked of [false,true]){
+  const f=await employeeApplicationTeam(linked),role=linked?await f.createEmployee():undefined,item=f.load.items.find(row=>row.kind==='application')!,subject=role?{kind:'employee' as const,id:role.id}:{kind:'owner' as const}
+  f.app.materials.read=async()=>assert.fail('准备清单不读取密钥材料')
+  let previous=(await f.facts())[item.instanceId]!.fingerprint
+  const changed=async()=>{const value=(await f.facts())[item.instanceId]!;assert.equal(value.ready,false);assert.notEqual(value.fingerprint,previous);previous=value.fingerprint;assert.deepEqual((await f.facts())[item.instanceId],value)}
+  const entry=(await install(f.owner,f.content,['app'])).resources[0]!.entry
+  const connection=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'未完成配置',environment:'测试',baseUrl:'https://logs.example.com',network:'public',state:'active'});await changed()
+  let credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'待确认账号',upstreamSubject:'analyst',action:'replace',accountConfirmed:false,material:{token:'synthetic-secret'}});await changed()
+  credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:credential.id,expectedVersion:credential.version,connectionId:connection.id,name:credential.name,upstreamSubject:credential.upstreamSubject,action:'replace',accountConfirmed:true,material:{token:'synthetic-confirmed-secret'}});await changed()
+  const binding=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:connection.id,credentialId:credential.id,state:'active'});await changed()
+  await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject,connectionId:connection.id,credentialId:credential.id,state:'revoked'});await changed()
+  const current=(await f.facts())[item.instanceId]!,other=await employeeApplicationTeam(false);await connectEmployeeApplication(other)
+  assert.deepEqual((await f.facts())[item.instanceId],current,'其他本人的配置不影响当前团队摘要')
+  assert.deepEqual(Object.keys(current).sort(),['fingerprint','ready']);assert.ok(!JSON.stringify(current).includes('synthetic'))
+ }
+})
 async function upgradeEmployeeApplication(f:Awaited<ReturnType<typeof employeeApplicationTeam>>,mode:'version'|'remove'|'unlink'|'add-link'|'unchanged'){
  const definition={...f.pack.definition,version:mode==='version'?'1.1.0':f.pack.definition.version},manifest={...f.manifest,version:'2.1.0',resources:f.manifest.resources.flatMap(item=>item.kind!=='application'?[item]:mode==='remove'?[]:[{...item,version:definition.version}]),relations:mode==='remove'||mode==='unlink'?[]:[{kind:'role-connection',from:'analyst',to:'app'}]}
  const content=(await importPackage(f.owner,{manifest,files:f.files.filter(row=>mode!=='remove'||row.path!=='app.json').map(row=>row.path==='app.json'?file('app.json',definition):row)})).content

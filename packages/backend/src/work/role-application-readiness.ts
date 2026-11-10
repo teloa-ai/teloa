@@ -6,6 +6,7 @@ import {WorkError,applicationKey,applicationOperationGrants,applicationGrantRule
 import type {MarketContentStore} from '../market/content-store.ts'
 import {validateApplicationGrants} from './application-access.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
+import {applicationPreparationFingerprints} from './application-preparation-fingerprint.ts'
 
 type Market=Pick<MarketContentStore,'getInTransaction'>
 export async function applicationDefinitionReadiness(db:PoolClient,owner:string,subject:ApplicationSubject,app:ApplicationDefinition,targets:readonly ApplicationTarget[]=[]):Promise<string|undefined>{
@@ -46,16 +47,24 @@ export async function prepareRoleApplicationRules(db:PoolClient,owner:string,rol
 export async function applicationReadinessForLoad(db:PoolClient,owner:string,loadId:string,market:Market):Promise<Record<string,{ready:boolean;fingerprint:string}>>{
  const items=(await db.query("select i.*,l.content_id,l.content_hash,l.status load_status from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id where l.owner_id=$1 and l.id=$2 and i.kind='application'",[owner,loadId])).rows,result:Record<string,{ready:boolean;fingerprint:string}>={}
  const adopted=new Map((await packageApplicationStates(db,owner,[loadId],market)).map(s=>[s.itemInstanceId,s]))
+ const related=(await db.query(`select link->>'to' item_instance_id,ri.instance_id,r.role_id,r.phase from teloa_industry_loads l
+  cross join lateral jsonb_array_elements(l.relations) link
+  join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role' and ri.instance_id::text=link->>'from'
+  left join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
+  where l.owner_id=$1 and l.id=$2 and link->>'kind'='role-connection' and link->>'to'=any($3::text[]) order by ri.instance_id`,[owner,loadId,items.map(item=>item.instance_id)])).rows
+ const rolesByItem=new Map<string,typeof related>(items.map(item=>[item.instance_id,[]]))
+ for(const row of related)rolesByItem.get(row.item_instance_id)!.push(row)
+ const wanted=new Map<string,string[]>()
+ for(const [id,state] of adopted){const key=applicationKey(state.current.definition),roles=rolesByItem.get(id)??[],subjects=roles.length?roles.filter(row=>row.role_id).map(row=>'employee:'+row.role_id):['owner'];wanted.set(key,[...(wanted.get(key)??[]),...subjects])}
+ const fingerprints=await applicationPreparationFingerprints(db,owner,wanted)
  for(const item of items){
-  const roles=(await db.query(`select ri.instance_id,r.role_id,r.phase from teloa_industry_loads l
-   join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role'
-   left join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
-   where l.owner_id=$1 and l.id=$2 and l.relations @> jsonb_build_array(jsonb_build_object('kind','role-connection','from',ri.instance_id::text,'to',$3::text)) order by ri.instance_id`,[owner,loadId,item.instance_id])).rows
-  if(item.load_status!=='active'||roles.some(row=>!row.role_id||!['prepared','needs-recovery'].includes(row.phase))){result[item.instance_id]={ready:false,fingerprint:createHash('sha256').update(JSON.stringify({status:item.load_status,roles})).digest('hex')};continue}
-  const selected=adopted.get(item.instance_id);if(!selected){result[item.instance_id]={ready:false,fingerprint:createHash('sha256').update(JSON.stringify([item.instance_id,item.status])).digest('hex')};continue}const app=selected.current.definition
+  const roles=rolesByItem.get(item.instance_id)!,selected=adopted.get(item.instance_id),metadata=selected?fingerprints.get(applicationKey(selected.current.definition)):undefined
+  const fingerprint=(hashes:unknown[]=[])=>applicationAdoptionHash([item.instance_id,item.status,item.load_status,roles,selected?.revision,selected?.current,metadata,hashes])
+  if(item.load_status!=='active'||roles.some(row=>!row.role_id||!['prepared','needs-recovery'].includes(row.phase))){result[item.instance_id]={ready:false,fingerprint:fingerprint()};continue}
+  if(!selected){result[item.instance_id]={ready:false,fingerprint:fingerprint()};continue}const app=selected.current.definition
   const subjects:ApplicationSubject[]=roles.length?roles.map(row=>({kind:'employee',id:row.role_id})):[{kind:'owner'}],hashes=[]
   for(const subject of subjects)hashes.push(await applicationDefinitionReadiness(db,owner,subject,app))
-  result[item.instance_id]={ready:hashes.every(Boolean),fingerprint:createHash('sha256').update(JSON.stringify([selected.revision,selected.current,hashes])).digest('hex')}
+  result[item.instance_id]={ready:hashes.every(Boolean),fingerprint:fingerprint(hashes)}
  }
  return result
 }
