@@ -6,12 +6,13 @@ import type {TaskToolArgumentRule} from './task-tool-arguments.ts'
 import {applicationJson,readApplicationMcpCatalog,type ApplicationMcpCatalog} from './application-mcp.ts'
 import {applicationRestrictedHttpOperation,applicationHttpMaxArgumentLength,readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpRequest} from './application-restricted-http.ts'
 import {readApplicationTls,type ApplicationTls} from './application-tls.ts'
+import {readApplicationProxy,type ApplicationProxy} from './application-proxy.ts'
 
 export const applicationCallToolName='teloa_application_call'
 export const applicationManagementToolNames=['teloa_employee_application_connections','teloa_employee_application_get','teloa_employee_application_binding','teloa_employee_application_permissions','teloa_employee_application_default','teloa_employee_application_selection','teloa_employee_application_discover'] as const
 export const applicationAccessEndpoints=['applications/list','applications/connection','applications/credential','applications/binding','applications/default','applications/permissions','applications/discover','applications/selections','applications/project-targets/get','applications/project-targets/save','applications/task-targets/get','applications/task-targets/save','applications/conversation-targets/list','applications/conversation-targets/select'] as const
 export type ApplicationSubject={kind:'owner'}|{kind:'employee';id:string}|{kind:'service';id:string}
-export type ApplicationConnection={id:string;version:number;authorizationVersion?:number;libraryEntryId:string;name:string;environment:string;baseUrl:string;network:'public'|'private';tls?:ApplicationTls;state:'active'|'disabled';definition:ApplicationDefinition}
+export type ApplicationConnection={id:string;version:number;authorizationVersion?:number;libraryEntryId:string;name:string;environment:string;baseUrl:string;network:'public'|'private';tls?:ApplicationTls;proxy?:ApplicationProxy;state:'active'|'disabled';definition:ApplicationDefinition}
 /** 旧连接无独立授权代次时以当时版本为边界，不能推测更早的启停历史。 */
 export const applicationConnectionAuthorizationVersion=(connection:ApplicationConnection):number=>connection.authorizationVersion??connection.version
 export function applicationConnectionExecutionIdentity(connection:ApplicationConnection){
@@ -40,14 +41,14 @@ export function applicationBaseUrl(value:unknown,network:'public'|'private'):str
  return url.href.replace(/\/$/,'')
 }
 export function readApplicationConnection(value:unknown):ApplicationConnection{
- const row=applicationFields(value,['id','version','authorizationVersion','libraryEntryId','name','environment','baseUrl','network','tls','state','definition'])
+ const row=applicationFields(value,['id','version','authorizationVersion','libraryEntryId','name','environment','baseUrl','network','tls','proxy','state','definition'])
  if(!['public','private'].includes(String(row.network))||!['active','disabled'].includes(String(row.state)))throw fail()
  const network=row.network as ApplicationConnection['network']
  const version=applicationVersion(row.version),authorizationVersion=row.authorizationVersion===undefined?undefined:applicationVersion(row.authorizationVersion)
  if(authorizationVersion!==undefined&&authorizationVersion>version)throw fail()
- const baseUrl=applicationBaseUrl(row.baseUrl,network),tls=row.tls===undefined?undefined:readApplicationTls(row.tls)
+ const baseUrl=applicationBaseUrl(row.baseUrl,network),tls=row.tls===undefined?undefined:readApplicationTls(row.tls),proxy=row.proxy===undefined?undefined:readApplicationProxy(row.proxy)
  if(tls&&!baseUrl.startsWith('https:'))throw fail()
- return {id:applicationId(row.id),version,...authorizationVersion===undefined?{}:{authorizationVersion},libraryEntryId:applicationId(row.libraryEntryId),name:applicationText(row.name),environment:applicationText(row.environment),baseUrl,network,...(tls?{tls}:{}),state:row.state as ApplicationConnection['state'],definition:readApplicationDefinition(row.definition)}
+ return {id:applicationId(row.id),version,...authorizationVersion===undefined?{}:{authorizationVersion},libraryEntryId:applicationId(row.libraryEntryId),name:applicationText(row.name),environment:applicationText(row.environment),baseUrl,network,...(tls?{tls}:{}),...(proxy?{proxy}:{}),state:row.state as ApplicationConnection['state'],definition:readApplicationDefinition(row.definition)}
 }
 export function readApplicationCredential(value:unknown):ApplicationCredential{const row=applicationFields(value,['id','version','connectionId','name','upstreamSubject','state','materialRevision','authorizationVersion']);if(!['confirmed','pending','revoked'].includes(String(row.state)))throw fail();return {id:applicationId(row.id),version:applicationVersion(row.version),connectionId:applicationId(row.connectionId),name:applicationText(row.name),upstreamSubject:applicationText(row.upstreamSubject),state:row.state as ApplicationCredential['state'],materialRevision:applicationVersion(row.materialRevision),authorizationVersion:applicationVersion(row.authorizationVersion)}}
 export function readApplicationBinding(value:unknown):ApplicationBinding{const row=applicationFields(value,['id','version','subject','connectionId','credentialId','state']);if(!['active','revoked'].includes(String(row.state)))throw fail();return {id:applicationId(row.id),version:applicationVersion(row.version),subject:readApplicationSubject(row.subject),connectionId:applicationId(row.connectionId),credentialId:row.credentialId===null?null:applicationId(row.credentialId),state:row.state as ApplicationBinding['state']}}

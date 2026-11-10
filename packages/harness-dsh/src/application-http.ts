@@ -1,12 +1,11 @@
-import {lookup} from 'node:dns/promises'
 import {Agent as HttpsAgent,request as httpsRequest} from 'node:https'
 import {Agent as HttpAgent,request as httpRequest} from 'node:http'
-import {isIP,type LookupFunction} from 'node:net'
 import {Readable} from 'node:stream'
 import {getCACertificates} from 'node:tls'
 import {WorkError,assertApplicationParameters,readApplicationParameterLimits,type ApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
 import {validateApplicationMaterial,validateApplicationTls,type ApplicationMaterial} from '@teloa/backend'
-import {resolvePublicAddresses,type PublicAddress} from './public-address.ts'
+import {applicationAddresses,applicationPinnedLookup} from './application-network.ts'
+import {createApplicationProxyAgent,applicationTunnelContext,type ApplicationTunnelContext} from './application-proxy.ts'
 import {readCapped,decodeBody,redactThenCut} from './skill-http-tool.ts'
 import {readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
 
@@ -67,25 +66,22 @@ export function createApplicationHttpTransport():ApplicationHttpTransport{
  return {
   request:async(c,request,signal,identityKey,beforeSend)=>{
    if(!identityKey)throw new WorkError('teloa/forbidden','应用连接池缺少固定调用身份。')
-   signal.throwIfAborted();if(request.url.origin!==new URL(c.baseUrl).origin)throw new WorkError('teloa/forbidden','应用请求不能扩大固定连接目标。');const host=request.url.hostname.replace(/^\[|\]$/g,'');let addresses:PublicAddress[]
+   signal.throwIfAborted();if(request.url.origin!==new URL(c.baseUrl).origin)throw new WorkError('teloa/forbidden','应用请求不能扩大固定连接目标。');const host=request.url.hostname.replace(/^\[|\]$/g,'')
    if(c.tls&&request.url.protocol!=='https:')throw new WorkError('teloa/invalid-input','自定义信任证书只能用于 HTTPS 连接。')
-   if(c.network==='public')addresses=await resolvePublicAddresses(host,signal)
-   else{
-    const family=isIP(host);let abort=()=>{}
-    try{const cancelled=new Promise<never>((_,reject)=>{abort=()=>reject(signal.reason);signal.addEventListener('abort',abort,{once:true})});addresses=family?[{address:host,family:family as 4|6}]:(await Promise.race([lookup(host,{all:true}),cancelled])).map(row=>({address:row.address,family:row.family as 4|6}))}finally{signal.removeEventListener('abort',abort)}
-   }
-   signal.throwIfAborted();if(!addresses.length||addresses.some(row=>!isIP(row.address)||![4,6].includes(row.family)))throw new WorkError('teloa/dependency-unavailable','无法解析固定应用连接。')
+   // 私网目标可由显式配置的代理解析；公网仍在本地核验并向代理传递固定 IP。
+   const addresses=c.proxy&&c.network==='private'?undefined:await applicationAddresses(host,c.network,signal)
+   const tunnel:ApplicationTunnelContext|undefined=c.proxy?{signal,proxyAddresses:await applicationAddresses(new URL(c.proxy.url).hostname.replace(/^\[|\]$/g,''),c.proxy.network,signal),targetHost:addresses?.[0]?.address??host}:undefined
    const secure=request.url.protocol==='https:',key=c.id+':'+c.version+':'+identityKey;let agent=agents.get(key)
    if(!agent){
     validateApplicationTls(c.tls)
     if(agents.size>=64){const first=agents.keys().next().value!;agents.get(first)!.destroy();agents.delete(first)}
     const options={keepAlive:true,maxSockets:4,maxFreeSockets:1,timeout:30000}
-    agent=secure?new HttpsAgent({...options,rejectUnauthorized:true,...(c.tls?{ca:[...getCACertificates('default'),c.tls.caBundle]}:{})}):new HttpAgent(options);agents.set(key,agent)
+    agent=c.proxy?createApplicationProxyAgent(c,options):secure?new HttpsAgent({...options,rejectUnauthorized:true,...(c.tls?{ca:[...getCACertificates('default'),c.tls.caBundle]}:{})}):new HttpAgent(options);agents.set(key,agent)
    }
-   const pinned=((_hostname:string,options:{all?:boolean},callback:(error:Error|null,...rest:unknown[])=>void)=>options.all?callback(null,addresses):callback(null,addresses[0]!.address,addresses[0]!.family)) as LookupFunction
+   const connectionOptions=tunnel?{[applicationTunnelContext]:tunnel}:{lookup:applicationPinnedLookup(addresses!)}
    signal.throwIfAborted()
    return new Promise<Response>((resolve,reject)=>{
-    const req=(secure?httpsRequest:httpRequest)(request.url,{method:request.method,headers:request.headers,signal,agent,lookup:pinned},res=>{
+    const req=(secure?httpsRequest:httpRequest)(request.url,{method:request.method,headers:request.headers,signal,agent,...connectionOptions},res=>{
      const status=res.statusCode??0;if(status<200||status>599){res.destroy();reject(new WorkError('teloa/invalid-host-response','应用返回了无效状态码。'));return}
      const headers=new Headers();for(const [key,value] of Object.entries(res.headers)){if(typeof value==='string')headers.set(key,value);else if(Array.isArray(value))for(const part of value)headers.append(key,part)}
      if(status===204||status===304){res.resume();resolve(new Response(null,{status,headers}));return}
