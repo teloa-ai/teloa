@@ -205,7 +205,7 @@ test('目录默认不带过滤，显式索取已卸载加载时提交标记并�
 })
 
 test('阻塞项只从冲突拒绝的既定形状读出，其它一律视为没有阻塞项',()=>{
- const blockers=[{kind:'plan-occurrence',id:roleId},{kind:'task-run',id:skillId}]
+ const blockers=[{kind:'plan-occurrence',id:roleId},{kind:'task-run',id:skillId},{kind:'task',id:loadId}]
  assert.deepEqual(readUnloadBlockers(Object.assign(Error('阻塞'),{rejected:true,code:'teloa/conflict',details:{blockers}})),blockers)
  for(const reason of [
   Object.assign(Error('阻塞'),{code:'teloa/version-conflict',details:{blockers}}),

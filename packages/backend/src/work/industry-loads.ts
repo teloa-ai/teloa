@@ -1,4 +1,4 @@
-import {planSelectedLoad} from './plan-industry-selection.ts'
+import {industryUnloadBlockers} from './industry-unload-blockers.ts'
 import {initializeIndustryLoadRestorations,readIndustryLoadRestorationInTransaction} from './industry-load-restorations.ts'
 import type {IndustryLoadRestoration} from '@teloa/contract'
 import {previewEmployeeKnowledgeImportResetInTransaction,confirmEmployeeKnowledgeImportResetInTransaction,stageEmployeeKnowledgeImportBaselinesInTransaction,cancelEmployeeKnowledgeImportBaselinesInTransaction,retireEmployeeKnowledgeImportDocumentsInTransaction} from '../capabilities/employee-knowledge.ts'
@@ -41,7 +41,7 @@ export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:In
 export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:IndustryLoadItem[];relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;unloadedAt?:string;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
 export type IndustryLoadPage={items:IndustryLoadRecord[]}
 /** 卸载被拒绝时回报的在途事实：本人据此先收尾，再重新发起卸载。 */
-export type IndustryLoadUnloadBlocker={kind:'plan-occurrence'|'task-run';id:string}
+export type IndustryLoadUnloadBlocker={kind:'plan-occurrence'|'task-run'|'task';id:string}
 /** 升级按 `use-template` 重放岗位模板字段所需的最小端口，由 `IndustryRoleService.applyTemplateInTransaction` 满足。 */
 export type IndustryLoadRolePort={applyTemplateInTransaction:(db:PoolClient,ownerId:string,input:unknown,outer:TeamConfigurationChangeSet)=>Promise<unknown>;applySkillBindingsInTransaction?:(db:PoolClient,ownerId:string,change:import('@teloa/contract').IndustrySkillUpgradeRoleChange,outer:TeamConfigurationChangeSet)=>Promise<unknown>}
 
@@ -88,8 +88,6 @@ const detachTableByKind=retireDetachTableByKind satisfies Partial<Record<Industr
  * 三类业务定制声明（对象类型、业务视图、业务动作）同理：声明没有实例投影，继任加载上一律是全新的待接入项。
  */
 const carryKinds:readonly IndustryLoadResourceKind[]=['data-source','execution-tool','mcp','plugin','knowledge','role']
-/** 阻塞项回报上限：与客户端 `readUnloadBlockers` 的同一上限对齐，两类阻塞项合并后一并截断；拒绝本身不受截断影响。 */
-const blockerLimit=100
 const projectStatus=(state:unknown):IndustryLoadItemStatus=>['active','paused','restart-required'].includes(String(state))?'active':['withdrawn','retired','detached'].includes(String(state))?'detached':'instantiated'
 /** 版本按 semver 拆成三段数字与预发布标识；构建元数据（`+`）不参与比较。 */
 const parseVersion=(value:string)=>{
@@ -542,35 +540,6 @@ export class IndustryLoadService{
  /** 缺表即视为该类下游尚未接入：卸载不因未初始化的表而失败，也不会遗漏已存在表上的解除。 */
  private async present(db:PoolClient,names:readonly string[]):Promise<Set<string>>{return presentTables(db,names)}
  /**
-  * 卸载前置阻断：该加载的计划还有领取后未结束的日程，或还有 `prepared`/`submitting` 的运行引用该加载的 Skill。
-  * 两个查询都在锁住加载行的同一事务内执行，非空即整笔拒绝，任何写都不发生。
-  * 两条判据按当前 `load_id` 的计划与 Skill 使用关系成立；升级只使用计划部分，
-  * 普通运行与历史加载的兼容性另由 industryUpgradeRunBlockers 核对，不在这里套用卸载规则。
-  * 每条判据的缺表门槛就是它自己联接的全部表：少一张表这条判据无从成立，跳过它不会漏判其余判据。
-  */
- private async blockers(db:PoolClient,ownerId:string,loadId:string,present:Set<string>,plansOnly=false):Promise<IndustryLoadUnloadBlocker[]>{
-  const found:IndustryLoadUnloadBlocker[]=[]
-  if(['teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks'].every(name=>present.has(name))){
-   const rows=(await db.query(`select o.id from teloa_plan_occurrences o
-    join teloa_plans p on p.id=o.plan_id and p.owner_id=o.owner_id
-    join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id
-    left join teloa_tasks t on t.owner_id=o.owner_id and t.request_id=o.task_request_id
-    where o.owner_id=$1 and ${planSelectedLoad()}=$2 and (
-     (t.id is not null and t.state not in ('completed','cancelled')) or
-     (t.id is null and p.state='active' and o.plan_version=p.version and o.config_version=p.config_version)
-    ) order by o.id limit ${blockerLimit}`,[ownerId,loadId])).rows
-   for(const row of rows){if(!uuid(row.id))throw corrupt();found.push({kind:'plan-occurrence',id:row.id})}
-  }
-  if(!plansOnly&&['teloa_task_runs','teloa_task_run_skill_refs','teloa_skill_install_usages'].every(name=>present.has(name))){
-   const rows=(await db.query(`select distinct r.id from teloa_task_runs r
-    join teloa_task_run_skill_refs f on f.run_id=r.id and f.owner_id=r.owner_id
-    join teloa_skill_install_usages u on u.owner_id=r.owner_id and u.installation_id=f.installation_id
-    where r.owner_id=$1 and u.load_id=$2 and r.state in ('prepared','submitting') order by r.id limit ${blockerLimit}`,[ownerId,loadId])).rows
-   for(const row of rows){if(!uuid(row.id))throw corrupt();found.push({kind:'task-run',id:row.id})}
-  }
-  return found.slice(0,blockerLimit)
- }
- /**
   * 本加载沿用来的持有实例：继任加载上的沿用项自己没有实例行，实例仍挂在被替代（或更早）的加载上，
   * 因此按 `load_id` 一行都找不到。卸载继任加载要连它们一起解除，否则升级过的模板卸载后仍留着一批可写实例。
   * 只取四类 kit 实例：知识与岗位的沿用项同样不改下游对象状态，与卸载"本地对象一律保留"的取舍一致。
@@ -614,8 +583,8 @@ export class IndustryLoadService{
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
    if(locked.mapping_hash!==spec.expectedMappingHash)throw new WorkError('teloa/version-conflict','行业模板加载的资源映射已变化，请重新核对。')
    const present=await this.present(db,[...detachTables,'teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs'])
-   const blocked=await this.blockers(db,ownerId,loadId,present)
-   if(blocked.length)throw new WorkError('teloa/conflict','存在进行中的计划执行或运行，暂不能卸载。',{blockers:blocked})
+   const blocked=await industryUnloadBlockers(db,ownerId,loadId,present)
+   if(blocked.length)throw new WorkError('teloa/conflict','存在未完成任务或进行中的执行，暂不能卸载。',{blockers:blocked})
    await retireIndustryLoadInTransaction(db,ownerId,loadId,now,{present,plans:this.plans,identity:this.identity,note:'模板已卸载',dependency:'持续计划服务尚未接入，不能卸载仍在生效的行业计划。'})
    await cancelEmployeeKnowledgeImportBaselinesInTransaction(db,ownerId,loadId,now)
    await db.query("update teloa_industry_loads set status='unloaded',unloaded_at=$3 where id=$1 and owner_id=$2",[loadId,ownerId,now])

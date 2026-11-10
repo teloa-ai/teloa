@@ -112,7 +112,7 @@ export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoption
   </p>
  }
  // 卸载阻塞项只有类型与编号：主区按类型报数量，编号收进技术详情。
- const blockerKey={'plan-occurrence':'market.industry.saved.blocker.planOccurrence','task-run':'market.industry.saved.blocker.taskRun'} as const
+ const blockerKey={'plan-occurrence':'market.industry.saved.blocker.planOccurrence','task-run':'market.industry.saved.blocker.taskRun',task:'market.industry.saved.blocker.task'} as const
  const [busy,setBusy]=useState(false),[actionError,setActionError]=useState<string>()
  // 技能安装不在上面这些实例列表里；装完后经 SkillInstallControl.changed 递增，让准备就绪面板重读
  const [skillRevision,setSkillRevision]=useState(0)
@@ -222,7 +222,7 @@ export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoption
      {active&&<button type="button" className={ui.dangerButton} disabled={busy||unload.pending||!!unload.recoveryError} onClick={()=>{setUnloadTarget(load.id);setBlockers([])}}>{t('market.industry.saved.unload')}</button>}
     </div>
     {unloadTarget===load.id&&<div className={ui.confirm} role="group" aria-label={t('market.industry.saved.unload')}><p>{t('market.industry.saved.unloadConfirm')}</p><div className={ui.actions}><button type="button" className={ui.dangerSolid} disabled={busy} onClick={()=>void runUnload(load)}>{t('market.industry.saved.unload')}</button><button type="button" className={ui.secondaryButton} onClick={()=>{setUnloadTarget(undefined);setBlockers([])}}>{t('market.industry.saved.unloadCancel')}</button></div></div>}
-    {unloadTarget===load.id&&blockers.length>0&&<div role="alert" className={ui.confirm}><p>{t('market.industry.saved.unloadBlocked')}</p><ul>{(['plan-occurrence','task-run'] as const).map(kind=>({kind,count:blockers.filter(blocker=>blocker.kind===kind).length})).filter(row=>row.count>0).map(row=><li key={row.kind}>{t(blockerKey[row.kind])} · {t('market.industry.saved.blocker.count',{count:row.count})}</li>)}</ul><details className={ui.techDetails}><summary>{t('market.industry.saved.techDetails')}</summary><ul>{blockers.map(blocker=><li key={blocker.kind+':'+blocker.id}>{t(blockerKey[blocker.kind])} · {t('market.industry.saved.load.numbering')} {blocker.id}</li>)}</ul></details></div>}
+    {unloadTarget===load.id&&blockers.length>0&&<div role="alert" className={ui.confirm}><p>{t('market.industry.saved.unloadBlocked')}</p><ul>{(['plan-occurrence','task-run','task'] as const).map(kind=>({kind,count:blockers.filter(blocker=>blocker.kind===kind).length})).filter(row=>row.count>0).map(row=><li key={row.kind}>{t(blockerKey[row.kind])} · {t('market.industry.saved.blocker.count',{count:row.count})}</li>)}</ul><details className={ui.techDetails}><summary>{t('market.industry.saved.techDetails')}</summary><ul>{blockers.map(blocker=><li key={blocker.kind+':'+blocker.id}>{t(blockerKey[blocker.kind])} · {t('market.industry.saved.load.numbering')} {blocker.id}</li>)}</ul></details></div>}
     <details className={ui.diagnostics}><summary>{t('market.industry.saved.techDetails')}</summary><dl><dt>{t('market.industry.saved.template.source.and.version')}</dt><dd>{load.templateTitle} · {load.templateVersion}</dd><dt>{t('market.industry.saved.load.numbering')}</dt><dd><code>{load.id}</code></dd></dl></details>
    </header>
    {applicationAdoptionApi&&load.status==='active'&&load.items.some(item=>item.kind==='application')&&<ApplicationAdoptionPanel api={applicationAdoptionApi} loadId={load.id} onChanged={()=>setAdoptionRevisions(value=>({...value,[load.id]:(value[load.id]??0)+1}))}/>}

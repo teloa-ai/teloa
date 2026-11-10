@@ -74,7 +74,7 @@ test('卸载入口先确认再提交，只带请求身份、加载与映射指�
 })
 
 test('卸载被在途执行阻断时提示原因并逐条列出阻塞项',async()=>{
- const blockers=[{kind:'plan-occurrence',id:occurrenceId},{kind:'task-run',id:runId}]
+ const blockers=[{kind:'plan-occurrence',id:occurrenceId},{kind:'task-run',id:runId},{kind:'task',id:itemId}]
  const render=mount(props([load],{pending:false,recoveryError:undefined,recover:async()=>{},run:async()=>{throw Object.assign(Error('阻塞'),{rejected:true,code:'teloa/conflict',details:{blockers}})}}))
  buttons(render(),'market.industry.saved.unload')[0]!.props.onClick()
  buttons(render(),'market.industry.saved.unload')[1]!.props.onClick()
@@ -86,9 +86,9 @@ test('卸载被在途执行阻断时提示原因并逐条列出阻塞项',async(
  assert.ok(tech&&!tech.props.open)
  const inTech=new Set(nodes(tech))
  const listed=nodes(alert).filter(node=>node.type==='li'&&!inTech.has(node)).map(text)
- assert.deepEqual(listed,['market.industry.saved.blocker.planOccurrence · market.industry.saved.blocker.count','market.industry.saved.blocker.taskRun · market.industry.saved.blocker.count'])
+ assert.deepEqual(listed,['market.industry.saved.blocker.planOccurrence · market.industry.saved.blocker.count','market.industry.saved.blocker.taskRun · market.industry.saved.blocker.count','market.industry.saved.blocker.task · market.industry.saved.blocker.count'])
  assert.ok(!listed.some(value=>value.includes(occurrenceId)||value.includes(runId)))
- assert.deepEqual(nodes(tech).filter(node=>node.type==='li').map(text),['market.industry.saved.blocker.planOccurrence · market.industry.saved.load.numbering '+occurrenceId,'market.industry.saved.blocker.taskRun · market.industry.saved.load.numbering '+runId])
+ assert.deepEqual(nodes(tech).filter(node=>node.type==='li').map(text),['market.industry.saved.blocker.planOccurrence · market.industry.saved.load.numbering '+occurrenceId,'market.industry.saved.blocker.taskRun · market.industry.saved.load.numbering '+runId,'market.industry.saved.blocker.task · market.industry.saved.load.numbering '+itemId])
  assert.ok(nodes(blocked).some(node=>text(node).includes('market.industry.saved.unloadConfirm')))
 })
 

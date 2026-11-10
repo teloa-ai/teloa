@@ -1,0 +1,140 @@
+import test,{before,after} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
+import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
+import {MarketContentStore} from '../src/market/content-store.ts'
+import {IndustryLoadService,type IndustryLoadUnloadBlocker} from '../src/work/industry-loads.ts'
+import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
+import {TaskService} from '../src/work/tasks.ts'
+import {TaskTransitions} from '../src/work/task-transitions.ts'
+import {RoleService} from '../src/work/roles.ts'
+import {TaskRunService} from '../src/work/task-runs.ts'
+import {ObjectConversationService} from '../src/work/object-conversations.ts'
+import {BusinessSpaceService} from '../src/work/business-spaces.ts'
+import {IndustryRoleService} from '../src/work/industry-roles.ts'
+import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
+import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
+import {IndustryPlanService} from '../src/work/industry-plans.ts'
+import {IndustryPlanSource} from '../src/work/industry-plan-source.ts'
+import {IndustryWorkSource} from '../src/work/industry-work-source.ts'
+import {PlanService} from '../src/work/plans.ts'
+import {applicationPackage} from './fixtures/application-package.ts'
+import {testRoleResponsibility} from './role-test-fixture.ts'
+
+let container:StartedPostgreSqlContainer,pool:Pool
+const identity={id:randomUUID,now:()=>new Date().toISOString()}
+const trigger={kind:'schedule' as const,cadence:'daily' as const,weekday:1,time:'09:00',timezone:'Asia/Singapore' as const}
+const file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
+before(async()=>{
+ container=await new PostgreSqlContainer('postgres:17-alpine').start()
+ pool=new Pool({connectionString:container.getConnectionUri()});await initializeTeloaDatabase(pool)
+},{timeout:180000})
+after(async()=>{await pool?.end();await stopTestContainer(container)})
+
+async function fixture(withPlan=false){
+ const owner=randomUUID(),market=new MarketContentStore(pool,identity),pack=applicationPackage({skill:false})
+ const scope='unload-work',resources=withPlan?[
+  {id:'work',kind:'work-template',title:'核对方法',version:'1.0.0',required:true,source:{kind:'local',path:'work.json'},identity:{namespace:'example.work',name:'check'}},
+  {id:'daily',kind:'plan',title:'每日核对',version:'1.0.0',required:true,source:{kind:'local',path:'plan.json'},identity:{namespace:'example.plans',name:'check'}},
+  {id:'role',kind:'role',title:'核对岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'},identity:{namespace:'example.roles',name:'check'}},
+ ]:[]
+ const manifest={...pack.manifest,purpose:'team',scope,resources:[...pack.manifest.resources,...resources],relations:withPlan?[{kind:'role-work',from:'role',to:'work'},{kind:'role-work',from:'role',to:'daily'}]:[],entrypoints:withPlan?['work']:[]}
+ const files=withPlan?[
+  file('work.json',{format:'teloa.work-template/v1',id:'work',title:'核对方法',version:'1.0.0',domain:'general',description:'逐项核对',requirements:['资料'],output:'核对结果',skills:[]}),
+  file('plan.json',{format:'teloa.plan/v1',version:'1.0.0',title:'每日核对',workTemplate:'work',dataScope:'当天资料',trigger}),
+  file('role.json',{format:'teloa.role/v1',kind:'employee',name:'核对岗',duty:'核对资料',dataScope:'已授权资料',executionScope:'只读整理',runtimeConfig:{agentPresetId:'reviewer'}}),
+ ]:[]
+ const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'团队卸载验收'},manifestPath:'teloa.json',files:[file('teloa.json',manifest),...pack.files.filter(file=>file.path!=='teloa.json'),...files]})
+ const plans=new PlanService(pool,identity,market),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),plans),space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
+ const load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ const tasks=new TaskService(pool,identity),transitions=new TaskTransitions(pool,identity)
+ const command={requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash}
+ const create=(scope=load.scope)=>tasks.create(owner,{requestId:randomUUID(),fields:{title:'普通工作',goal:'核对团队资料',scope}})
+ const blocked=async(expected:IndustryLoadUnloadBlocker[])=>{
+  const before=await tasks.list(owner,{})
+  await assert.rejects(loads.unload(owner,command),error=>{
+   assert.equal(Reflect.get(error as object,'code'),'teloa/conflict')
+   assert.deepEqual(Reflect.get(error as object,'details'),{blockers:expected});return true
+  })
+  assert.deepEqual(await loads.get(owner,{loadId:load.id}),load)
+  assert.deepEqual(await tasks.list(owner,{}),before,'检查卸载不能取消或改写原任务')
+  assert.equal((await pool.query('select count(*)::int n from teloa_industry_load_unload_requests where owner_id=$1',[owner])).rows[0].n,0)
+ }
+ return {owner,market,loads,load,plans,tasks,transitions,command,create,blocked}
+}
+
+test('没有 Skill 的普通任务阻止卸载，暂停不等于完成；明确取消后保留历史并可卸载',async()=>{
+ const f=await fixture();let task=await f.create()
+ for(const action of [undefined,'start','pause'] as const){
+  if(action)task=await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action})
+  await f.blocked([{kind:'task',id:task.id}])
+ }
+ task=await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ assert.deepEqual(await f.tasks.list(f.owner,{}),[task])
+ assert.equal((await f.loads.unload(f.owner,f.command)).id,f.load.id,'已提交请求恢复不重复卸载')
+})
+
+test('待核对或被阻塞的普通任务仍须处理，未完成状态不能被当作无在途工作',async()=>{
+ const f=await fixture(),task=await f.create()
+ // 重建两种由运行服务投影的任务状态，仅用于核对卸载读取；不伪造外部完成证据。
+ for(const state of ['waiting','blocked']){
+  await pool.query('update teloa_tasks set state=$3 where owner_id=$1 and id=$2',[f.owner,task.id,state])
+  await f.blocked([{kind:'task',id:task.id}])
+ }
+})
+
+test('卸载按真实团队和本人隔离，不阻止其他业务或其他本人的未完成工作',async()=>{
+ const f=await fixture(),other=await fixture(),independent=await f.create('general'),foreign=await other.create()
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ assert.deepEqual(await f.tasks.list(f.owner,{}),[independent])
+ assert.deepEqual(await other.tasks.list(other.owner,{}),[foreign])
+ assert.equal((await other.loads.get(other.owner,{loadId:other.load.id})).status,'active')
+})
+
+test('无 Skill 的真实运行从准备到执行均阻止卸载，运行结束后仍须处理原任务',async()=>{
+ const f=await fixture(),role=await new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:[f.load.scope],duty:'核对资料',dataScope:'已授权资料',executionScope:'已授权能力',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}})
+ const task=await f.tasks.create(f.owner,{requestId:randomUUID(),fields:{title:'核对工作',goal:'核对团队资料',scope:f.load.scope},assignee:{roleId:role.id,expectedVersion:role.version}})
+ const sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,sessionId,ownerId:f.owner,status:'ready'})
+ await new ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+ const runs=new TaskRunService(pool,identity,inspect),run=await runs.prepare(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1})
+ const fixed={runId:run.id,sessionId,nativeRequestId:run.nativeRequestId}
+ await f.blocked([{kind:'task-run',id:run.id}])
+ await runs.claim(f.owner,{runId:run.id});await f.blocked([{kind:'task-run',id:run.id}])
+ await runs.record(f.owner,{...fixed,evidence:{state:'accepted'}});await f.blocked([{kind:'task-run',id:run.id}])
+ await runs.record(f.owner,{...fixed,evidence:{state:'active',turn:0,messageSeq:1}});await f.blocked([{kind:'task-run',id:run.id}])
+ const before=await runs.get(f.owner,{runId:run.id})
+ assert.equal(before.state,'active');assert.equal(before.inputText,run.inputText)
+ await runs.record(f.owner,{...fixed,evidence:{state:'ended',turn:0,messageSeq:1,endSeq:2,reason:'completed'}})
+ await f.blocked([{kind:'task',id:task.id}])
+ const current=(await f.tasks.list(f.owner,{}))[0]!
+ await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:current.version,action:'cancel'})
+ const completed=await runs.get(f.owner,{runId:run.id})
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ assert.deepEqual(await runs.get(f.owner,{runId:run.id}),completed,'卸载保留原运行和完成证据')
+})
+
+test('卸载清单有界且按稳定任务身份排序，不把截断当作全部已结束',async()=>{
+ const f=await fixture(),tasks=[]
+ for(let i=0;i<102;i++)tasks.push(await f.create())
+ await f.blocked(tasks.map(task=>task.id).sort().slice(0,100).map(id=>({kind:'task' as const,id})))
+ assert.equal((await f.tasks.list(f.owner,{})).length,102)
+})
+
+test('新格式团队的真实自动化在卸载后保持暂停，不能重新触发；独立计划不受影响',async()=>{
+ const f=await fixture(true),roles=new RoleService(pool,identity)
+ const instance=await new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),{get:async()=>assert.fail('无外部员工')},roles).instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:f.load.items.find(item=>item.kind==='role')!.instanceId})
+ const role=(await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:instance.role!.id,expectedVersion:instance.role!.version,action:'resume',reason:'已核对职责'})).role
+ const industryPlans=new IndustryPlanService(pool,identity,new IndustryPlanSource(f.market,f.loads,new IndustryWorkSource(f.market,f.loads)),f.plans)
+ const {plan:created}=await industryPlans.create(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:f.load.items.find(item=>item.kind==='plan')!.instanceId,goal:'核对当天资料',delivery:'核对结果',trigger,roleId:role.id,expectedRoleVersion:role.version,notificationPolicy:'attention'})
+ const enabled=await f.plans.change(f.owner,{requestId:randomUUID(),planId:created.id,expectedVersion:created.version,action:'enable'})
+ await f.loads.unload(f.owner,f.command)
+ const paused=(await f.plans.list(f.owner,{}))[0]!
+ assert.equal(paused.id,enabled.id);assert.equal(paused.state,'paused')
+ await assert.rejects(f.plans.change(f.owner,{requestId:randomUUID(),planId:paused.id,expectedVersion:paused.version,action:'enable'}),{code:'teloa/conflict'})
+ assert.deepEqual((await f.plans.list(f.owner,{}))[0],paused)
+ const independent=await f.plans.create(f.owner,{requestId:randomUUID(),source:{kind:'manual'},fields:{title:'独立核对',goal:'核对本人资料',scope:f.load.scope,dataScope:'获准资料',delivery:'结果',roleId:role.id,expectedRoleVersion:role.version,trigger,notificationPolicy:'attention'}})
+ assert.equal((await f.plans.change(f.owner,{requestId:randomUUID(),planId:independent.id,expectedVersion:independent.version,action:'enable'})).state,'active')
+})

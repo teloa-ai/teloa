@@ -16,7 +16,7 @@ export type IndustryLoadUnloadInput={requestId:string;loadId:string;expectedMapp
 export type IndustryLoadUpgradeInput={requestId:string;loadId:string;candidateContentId:string;expectedMappingHash:string;choices:IndustryUpdateChoices;knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string}
 export type IndustryLoadUpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
 /** 卸载被拒绝时宿主回报的在途事实，界面据此列出先要收尾的执行。 */
-export type IndustryLoadUnloadBlocker={kind:'plan-occurrence'|'task-run';id:string}
+export type IndustryLoadUnloadBlocker={kind:'plan-occurrence'|'task-run'|'task';id:string}
 export type IndustryLoadJournal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
 const kinds=industryResourceKinds
 const statuses=['pending-adapter','skipped','instantiated','active','detached'] as const
@@ -95,7 +95,7 @@ function record(value:unknown):IndustryLoadRecord{
 }
 
 /**
- * 从宿主拒绝里读出卸载阻塞项：只接受 `teloa/conflict` 的既定两类在途事实，其余一律当作没有阻塞项。
+ * 从宿主拒绝里读出卸载阻塞项：只接受 `teloa/conflict` 的既定工作事实，其余一律当作没有阻塞项。
  * 读不出的形状不报错——界面回退到普通错误提示，不因附加事实格式不对而遮蔽原始拒绝原因。
  */
 export function readUnloadBlockers(reason:unknown):IndustryLoadUnloadBlocker[]{
@@ -108,7 +108,7 @@ export function readUnloadBlockers(reason:unknown):IndustryLoadUnloadBlocker[]{
  for(const item of blockers){
   if(!item||typeof item!=='object'||!('kind' in item)||!('id' in item))return []
   const {kind,id:value}=item as {kind:unknown;id:unknown}
-  if(kind!=='plan-occurrence'&&kind!=='task-run'||!uuid(value))return []
+  if(kind!=='plan-occurrence'&&kind!=='task-run'&&kind!=='task'||!uuid(value))return []
   found.push({kind,id:value})
  }
  return found

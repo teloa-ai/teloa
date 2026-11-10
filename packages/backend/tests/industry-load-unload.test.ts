@@ -173,12 +173,12 @@ test('卸载解除四类实例、删除使用关系、暂停本加载计划并�
  assert.equal((await pool.query('select count(*)::int count from teloa_plan_changes where plan_id=$1',[plan.id])).rows[0].count,2)
 })
 
-test('已卸载加载创建的计划不能重新启用：启用判据先核对来源加载仍在生效',async()=>{
+test('不完整的计划来源夹具在重新启用前被拒绝，独立计划仍可启用',async()=>{
  const owner=randomUUID(),{loads,load}=await prepare(owner),{plan}=await activePlan(owner,load.id)
  await loads.unload(owner,{requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash})
  const plans=new PlanService(pool,identity),paused=(await pool.query('select version from teloa_plans where id=$1',[plan.id])).rows[0]
  await assert.rejects(plans.change(owner,{planId:plan.id,requestId:randomUUID(),expectedVersion:Number(paused.version),action:'enable'}),
-  {code:'teloa/conflict',message:'行业模板已卸载或已被升级替代，不能重新启用该持续计划。'})
+  {code:'teloa/storage-corrupt',message:'行业持续计划来源记录损坏，已停止读取。'})
  assert.deepEqual((await pool.query('select state,version from teloa_plans where id=$1',[plan.id])).rows[0],{state:'paused',version:Number(paused.version)})
  // 没有行业来源的计划不受这条判据影响。
  const plain=await plans.create(owner,{requestId:randomUUID(),fields:{title:'自建计划',goal:'核对当日资料。',scope:'general',dataScope:'已授权资料。',delivery:'结论。',roleId:(await pool.query('select role_id from teloa_plans where id=$1',[plan.id])).rows[0].role_id,expectedRoleVersion:1,trigger:schedule,notificationPolicy:'attention'},source:{kind:'manual'}})

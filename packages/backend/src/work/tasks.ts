@@ -37,6 +37,7 @@ export async function initializeTasks(pool:Pool):Promise<void>{
   foreign key(assignee_role_id,owner_id) references teloa_roles(id,owner_id),
   check((assignee_role_id is null)=(assignee_role_version is null))
  );
+ create index if not exists teloa_tasks_unfinished_scope on teloa_tasks(owner_id,(definition->>'scope'),id) where state not in ('completed','cancelled');
  alter table teloa_tasks add column if not exists execution_authorization jsonb;
  alter table teloa_tasks add column if not exists owner_executor jsonb check(owner_executor is null or (jsonb_typeof(owner_executor)='object' and assignee_role_id is null and assignee_role_version is null));
  alter table teloa_tasks add column if not exists content_version integer not null default 1 check(content_version>0);
