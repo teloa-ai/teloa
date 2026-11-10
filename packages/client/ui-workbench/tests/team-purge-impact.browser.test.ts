@@ -1,0 +1,47 @@
+import test,{before,after} from 'node:test'
+import assert from 'node:assert/strict'
+import {fileURLToPath} from 'node:url'
+import {build} from 'vite'
+import {purgeImpactFixture} from '../../../contract/tests/fixtures/team-purge-impact.ts'
+// @ts-expect-error 复用当前工作树浏览器加载器。
+import {loadPlaywright,launchOptions} from './fixtures/load-playwright.mjs'
+let browser:any,script:string,styles:string
+before(async()=>{
+ const root=fileURLToPath(new URL('../../../../',import.meta.url)),client=fileURLToPath(new URL('../src/client/',import.meta.url)),entryId=root+'__team_purge_impact.tsx',data=Object.fromEntries(['SOC','AppSec'].map(scope=>[scope,purgeImpactFixture(scope)]))
+ const entry=`import React,{useMemo,useState} from 'react';import {createRoot} from 'react-dom/client';import {TeamPurgeImpactPanel} from '${client}TeamPurgeImpact.tsx';import {createTeamPurgeImpactApi} from '${client}team-purge-impact-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';import {ThemePresenter} from '${client}theme-presenter.ts';import tokens from '${client}theme-tokens.module.css';document.body.classList.add(tokens.tokens);new ThemePresenter().apply({active:{colorScheme:'dark',tokens:{}},fontSizes:{text:20,code:18,terminal:18}});
+ const data=${JSON.stringify(data)},locale={locale:'zh-CN',dshLocale:'zh-CN',revision:1},runtime={getSnapshot:()=>locale,subscribe:()=>()=>{},t:(k,p)=>translateMessage('zh-CN',k,p)},f=window.purgeFixture={calls:[],pending:[],history:[],delay:false,fail:false};
+ const call=async(e,p)=>{f.calls.push({e,p});if(f.fail)throw Error('核对服务暂时不可用');const result=data[p.scope];if(f.delay)return new Promise(resolve=>f.pending.push(()=>resolve(result)));return result};
+ function App(){const [scope,setScope]=useState('SOC'),[host,setHost]=useState(0),[n,setN]=useState(0);f.scope=setScope;f.rebuild=()=>setHost(x=>x+1);f.rerender=()=>setN(x=>x+1);const api=useMemo(()=>createTeamPurgeImpactApi(call,'owner'),[host]);return <I18nProvider runtime={runtime}><TeamPurgeImpactPanel scope={scope} api={api} history={()=>f.history.push(scope)}/></I18nProvider>}createRoot(document.getElementById('root')).render(<App/>);`
+ const result=await build({configFile:false,root,logLevel:'error',resolve:{alias:{'@teloa/contract':root+'packages/contract/src/index.ts'}},plugins:[{name:'team-purge-impact',enforce:'pre',resolveId:id=>id.endsWith('team-purge-impact')?entryId:null,load:id=>id===entryId?entry:null}],define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:'team-purge-impact',name:'TeamPurgeImpactFixture',formats:['iife']}}})
+ const bundle=Array.isArray(result)?result[0]:result;assert.ok(bundle&&'output'in bundle);script=bundle.output.find(item=>item.type==='chunk')!.code;styles=bundle.output.flatMap(item=>item.type==='asset'&&item.fileName.endsWith('.css')?[String(item.source)]:[]).join('\n');browser=await loadPlaywright().chromium.launch(launchOptions())
+},{timeout:60000})
+after(async()=>{await browser?.close()})
+async function open(t:any){
+ const page=await browser.newPage({viewport:{width:390,height:844}});t.after(()=>page.close());page.setDefaultTimeout(5000);const errors:string[]=[];page.on('pageerror',(e:Error)=>errors.push(e.message))
+ await page.route('**/*',(route:any)=>route.request().url()==='http://127.0.0.1/purge'?route.fulfill({contentType:'text/html',body:'<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="root"></div></body></html>'}):route.abort());await page.goto('http://127.0.0.1/purge');await page.addStyleTag({content:styles+'body{margin:16px;background:var(--teloa-main);color:var(--teloa-text)}'});await page.addScriptTag({content:script});await page.locator('summary').first().waitFor();return {page,errors}
+}
+test('展开与重绘不读取；主动盘点分列记录和共享资源，恢复点最多显示二十条且不重新请求',async t=>{
+ const {page,errors}=await open(t);await page.locator('summary').first().click();assert.equal(await page.evaluate(()=>(window as any).purgeFixture.calls.length),0)
+ await page.getByRole('button',{name:'核对清除影响',exact:true}).click();await page.getByText('永久清除将使本团队的 23 个配置恢复点不可用。',{exact:true}).waitFor()
+ await page.getByRole('region',{name:'独立资源与共享身份'}).getByText('应用连接：1',{exact:true}).waitFor();await page.getByText(/会话内容与文件仍需单独核对/).waitFor()
+ await page.getByText('查看最近 20 个恢复点',{exact:true}).click();const recoveries=page.getByRole('region',{name:'会失效的团队恢复点'});assert.equal(await recoveries.getByRole('listitem').count(),20)
+ await page.evaluate(()=>(window as any).purgeFixture.rerender());await page.locator('summary').first().click();await page.locator('summary').first().click();assert.equal(await page.evaluate(()=>(window as any).purgeFixture.calls.length),1)
+ await recoveries.getByRole('button').click();assert.deepEqual(await page.evaluate(()=>(window as any).purgeFixture.history),['SOC'])
+ assert.equal(await page.getByRole('button',{name:/确认清除|永久删除/}).count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+ if(process.env.TELOA_TEAM_PURGE_SCREENSHOT){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:process.env.TELOA_TEAM_PURGE_SCREENSHOT,fullPage:false})}
+ assert.deepEqual(errors,[])
+})
+test('跨业务或更换连接后丢弃迟到结果，不能将旧团队影响显示在当前团队',async t=>{
+ const {page,errors}=await open(t);await page.locator('summary').first().click();await page.evaluate(()=>(window as any).purgeFixture.delay=true);await page.getByRole('button',{name:'核对清除影响',exact:true}).click();await page.waitForFunction(()=>(window as any).purgeFixture.pending.length===1)
+ await page.evaluate(()=>(window as any).purgeFixture.scope('AppSec'));await page.waitForFunction(()=>!document.querySelector('button')!.disabled)
+ await page.getByRole('button',{name:'核对清除影响',exact:true}).click();await page.waitForFunction(()=>(window as any).purgeFixture.pending.length===2)
+ await page.evaluate(()=>(window as any).purgeFixture.rebuild());await page.waitForFunction(()=>!document.querySelector('button')!.disabled)
+ await page.evaluate(async()=>{const f=(window as any).purgeFixture;f.pending.forEach((done:any)=>done());f.delay=false;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))});assert.equal(await page.getByRole('region').count(),0)
+ await page.getByRole('button',{name:'核对清除影响',exact:true}).click();await page.getByText(/永久清除将使本团队的 23 个/).waitFor()
+ assert.deepEqual(await page.evaluate(()=>(window as any).purgeFixture.calls.map((c:any)=>c.p.scope)),['SOC','AppSec','AppSec']);assert.deepEqual(errors,[])
+})
+test('重新核对失败即隐藏过期结果，不自动重试或显示删除成功',async t=>{
+ const {page,errors}=await open(t);await page.locator('summary').first().click();await page.getByRole('button',{name:'核对清除影响',exact:true}).click();await page.getByText(/永久清除将使本团队的 23 个/).waitFor()
+ await page.evaluate(()=>(window as any).purgeFixture.fail=true);await page.getByRole('button',{name:'核对清除影响',exact:true}).click();await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('region').count(),0)
+ await page.evaluate(()=>(window as any).purgeFixture.rerender());assert.equal(await page.evaluate(()=>(window as any).purgeFixture.calls.length),2);assert.equal(await page.getByRole('status').count(),0);assert.deepEqual(errors,[])
+})
