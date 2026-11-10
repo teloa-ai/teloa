@@ -93,6 +93,45 @@ test('daily_requires_current_context 与跨本人、撤权、未登记范围',as
  await f.contexts.setContext(f.a.ownerId,{requestId:randomUUID(),sessionId:n.sessionId,scopeId:'general',roleId:null,expectedVersion:1})
  await assert.rejects(f.make().byRequest(f.a,{requestId:input.requestId}),{code:'teloa/conflict'})
 })
+test('单连接事务复核本人日常绑定，锁住当前范围和上下文，保留pending并拒绝搭建身份',async()=>{
+ const f=await fixture();await withLegacySecurityScopes(pool,f.a.ownerId,new api.BusinessSpaceService(pool,identity).ensurePersonal(f.a.ownerId));f.a.scopeIds=['SOC']
+ const input={requestId:randomUUID(),kind:'daily',title:'事务工作',scope:'SOC'}
+ await f.make().reserve(f.a,input)
+ const native=await f.conversations.create(f.a.ownerId,{requestId:input.requestId,title:input.title})
+ const unavailable=async():Promise<never>=>{throw Error('事务复核不能另读宿主或借用连接')}
+ const isolated=f.make({drafts:{begin:unavailable,get:unavailable},conversations:{bySession:unavailable},contexts:{context:unavailable}})
+ let db=await pool.connect()
+ try{
+  await db.query('begin')
+  const pending=await isolated.ordinaryBindingInTransaction(db,f.a,native)
+  assert.equal(pending?.requestId,input.requestId);assert.equal(pending?.sessionId,undefined,'未绑定预约不能降级为普通会话')
+  await assert.rejects(isolated.ordinaryBindingInTransaction(db,{...f.a,scopeIds:[]},native),{code:'teloa/forbidden'})
+ }finally{await db.query('rollback');db.release()}
+ await f.contexts.setContext(f.a.ownerId,{requestId:randomUUID(),sessionId:native.sessionId,scopeId:'SOC',roleId:null,expectedVersion:0})
+ const bound=await f.make().bind(f.a,{requestId:input.requestId,sessionId:native.sessionId})
+ const observer=new Pool({connectionString:container.getConnectionUri(),max:1})
+ db=await pool.connect()
+ try{
+  await db.query('begin')
+  const context=await f.contexts.contextInTransaction(db,f.a.ownerId,{sessionId:native.sessionId})
+  assert.equal(context?.scopeId,'SOC')
+  const labels=await new api.BusinessScopeService(db).authorizationLabels(f.a.ownerId,true)
+  assert.ok(labels.some(item=>item.scope==='SOC'&&item.title));assert.ok(labels.every(item=>Object.keys(item).length===2))
+  assert.deepEqual(await isolated.ordinaryBindingInTransaction(db,{...f.a,scopeIds:labels.map(item=>item.scope)},native),bound)
+  for(const [table,key,value] of [['teloa_conversation_work_contexts','session_id',native.sessionId],['teloa_business_conversation_bindings','request_id',input.requestId],['teloa_business_scopes','scope','SOC']]){
+   await assert.rejects(observer.query(`select 1 from ${table} where owner_id=$1 and ${key}=$2 for update nowait`,[f.a.ownerId,value]),{code:'55P03'})
+  }
+  await db.query("update teloa_conversation_work_contexts set scope_id='general' where owner_id=$1 and session_id=$2",[f.a.ownerId,native.sessionId])
+  await assert.rejects(isolated.ordinaryBindingInTransaction(db,f.a,native),{code:'teloa/conflict'})
+ }finally{await db.query('rollback');db.release();await observer.end()}
+ assert.equal((await f.contexts.context(f.a.ownerId,{sessionId:native.sessionId}))?.scopeId,'SOC')
+ const builderInput={requestId:randomUUID(),kind:'builder',title:'搭建'}
+ await f.make().reserve(f.a,builderInput)
+ const builder=await f.conversations.create(f.a.ownerId,{requestId:builderInput.requestId,title:builderInput.title})
+ db=await pool.connect()
+ try{await db.query('begin');await assert.rejects(isolated.ordinaryBindingInTransaction(db,f.a,builder),{code:'teloa/forbidden'})}
+ finally{await db.query('rollback');db.release()}
+})
 test('builder_pending_bind_is_not_ordinary；固定会话不可换绑；判定失败显式抛出',async()=>{
  const f=await fixture(),input={requestId:randomUUID(),kind:'builder',title:'搭建'}
  await f.make().reserve(f.a,input)

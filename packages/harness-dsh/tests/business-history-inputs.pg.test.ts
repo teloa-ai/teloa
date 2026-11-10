@@ -26,8 +26,8 @@ for(const kind of ['get','list','change'] as const)test('真实业务工具 '+ki
  await ctx.plugin(AgentLoop,{agents:[]})
  const session=SessionId(f.session(false,r.scope)),{agent}=await ctx.agents.create({sessionId:session,agentOptions:{provider:'history-fixture',model:'fixture'}})
  const ports={owner:f.owner,conversation:async(sessionId:string)=>({ownerId:f.owner,sessionId,status:'ready' as const}),readTaskPolicy:async()=>null,isRoleConversation:async()=>false,isTaskConversation:async()=>false,binding:async()=>undefined,context:async(sessionId:string)=>({sessionId,scopeId:r.scope,roleId:null,version:1,locked:true}),scopes:async()=>[{scope:r.scope,title:'历史工具业务'}]}
- registerBusinessRecordTools(ctx,{...ports,records:r.records,definitions:async()=>{const db=await f.pool.connect();try{return await r.definitions.forScopeVersioned(db,f.owner,r.scope)}finally{db.release()}}})
- const changes=new BusinessChangeSetService(f.pool,{id:randomUUID,now:()=>new Date().toISOString()},r.records);registerBusinessChangeSetTools(ctx,{...ports,changes})
+ registerBusinessRecordTools(ctx,{...ports,inTransaction:async()=>ports,records:r.records,definitions:async()=>{const db=await f.pool.connect();try{return await r.definitions.forScopeVersioned(db,f.owner,r.scope)}finally{db.release()}}})
+ const changes=new BusinessChangeSetService(f.pool,{id:randomUUID,now:()=>new Date().toISOString()},r.records);registerBusinessChangeSetTools(ctx,{...ports,inTransaction:async()=>ports,changes})
  let name='teloa_business_records_read',args:Record<string,unknown>={mode:kind,type:'ticket',...(kind==='get'?{id:snapshot.id}:{limit:20})}
  if(kind==='change'){
   const draft=await changes.prepare({...r.actor,sessionId:session},{requestId:randomUUID(),scope:r.scope,operations:[{operation:'edit',type:'ticket',id:snapshot.id,expectedVersion:1,fields:[{name:'status',value:'完成'},{name:'related',value:''}]}]},{sessionId:session,messageId:randomUUID(),seq:1,fingerprint:'fixture'})

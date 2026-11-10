@@ -5,6 +5,8 @@ import {authorizeOrdinaryConversationMutation} from './conversation-mutation.ts'
 import type {TaskToolPolicyReader} from './task-tool-guard.ts'
 export type BusinessConversationAuthorizationPorts={
  owner:string
+ /** 本人业务写入复核必须绑定已有事务；缺失时不能退回会另借连接的普通读口。 */
+ inTransaction?:(db:unknown)=>Promise<BusinessConversationAuthorizationPorts>
  conversation:(sessionId:string)=>Promise<{ownerId:string;sessionId:string;status:'pending'|'ready'}>
  readTaskPolicy:TaskToolPolicyReader
  isRoleConversation:(sessionId:string)=>Promise<boolean>
@@ -17,7 +19,8 @@ export type BusinessConversationAuthorizationPorts={
  scopes:()=>Promise<Array<{scope:string;title:string}>>
 }
 /** 业务读写共用真实本人会话闸；roleId仅为接手偏好，不能代替真实role link。 */
-export async function authorizeBusinessConversation(ports:BusinessConversationAuthorizationPorts,exec:Pick<ToolExecution,'agent'|'signal'>,label:string){
+export async function authorizeBusinessConversation(ports:BusinessConversationAuthorizationPorts,exec:Pick<ToolExecution,'agent'|'signal'>,label:string,db?:unknown){
+ if(db){if(!ports.inTransaction)throw new WorkError('teloa/host-unavailable','当前宿主未接入事务内本人业务权限复核，尚未提交修改。');ports=await ports.inTransaction(db)}
  const auth=await authorizeOrdinaryConversationMutation({...ports,...(exec.agent?{agent:exec.agent}:{}),signal:exec.signal},label)
  if(await ports.isRoleConversation(auth.sessionId)||(await ports.requestedRoleId?.(auth.sessionId))!=null||await ports.isTaskConversation(auth.sessionId))throw new WorkError('teloa/forbidden','员工或任务会话不能使用本人业务权限。')
  const binding=await ports.binding(auth.sessionId),context=await ports.context(auth.sessionId)

@@ -14,6 +14,7 @@ import * as api from '@teloa/backend'
 import {BusinessDefinitionSourceReader} from '../../backend/src/work/business-definition-source.ts'
 import {registerBusinessChangeSetTools} from '../src/business-change-set-tools.ts'
 import type {BusinessChangeSet,BusinessObjectTypeDefinitionV2} from '@teloa/contract'
+import type {BusinessConversationAuthorizationPorts} from '../src/business-conversation-authorization.ts'
 
 const connectionString=process.env.TELOA_TYPED_RECORD_TEST_PG_URL
 test('真实PG和官方工具：typed采购准备零写、本人拒绝/批准、JSONB原类型、旧串摘要与CAS', {skip:!connectionString},async t=>{
@@ -47,7 +48,8 @@ test('真实PG和官方工具：typed采购准备零写、本人拒绝/批准、
  const {agent}=await ctx.agents.create({sessionId:SessionId('typed-'+randomUUID()),agentOptions:{provider:'test',model:'test'}})
  const turn=(text:string)=>{agent.session.append('turn/start',{turn:0} as never);agent.session.append('user/message',createUserMessage({source:{kind:'user'},content:[{type:'text',text}]}),{surfaceOp:'append'})}
  turn('保存本条合成采购P-17，数量0，单价12.50，已验收=false，不增设未知供应商。')
- registerBusinessChangeSetTools(ctx,{owner:actor.ownerId,conversation:async sessionId=>({ownerId:actor.ownerId,sessionId,status:'ready'}),readTaskPolicy:async()=>null,isRoleConversation:async()=>false,isTaskConversation:async()=>false,binding:async()=>undefined,context:async sessionId=>({sessionId,scopeId:setup.scope,roleId:null,version:1,locked:false}),scopes:async()=>[{scope:setup.scope,title:'合成采购'}],changes})
+ const authorization:BusinessConversationAuthorizationPorts={owner:actor.ownerId,conversation:async sessionId=>({ownerId:actor.ownerId,sessionId,status:'ready'}),readTaskPolicy:async()=>null,isRoleConversation:async()=>false,isTaskConversation:async()=>false,binding:async()=>undefined,context:async sessionId=>({sessionId,scopeId:setup.scope,roleId:null,version:1,locked:false}),scopes:async()=>[{scope:setup.scope,title:'合成采购'}]}
+ registerBusinessChangeSetTools(ctx,{...authorization,inTransaction:async()=>authorization,changes})
  // 合成 owner 只通过官方 ToolRuntime 的批准接口回答；后台 apply 与授权复核不替换。
  let approve=false;const reasons:string[]=[]
  ctx.provide('approval',{request:async(request:{reason:string})=>{reasons.push(request.reason);return approve?'allowed-once':'rejected'}})

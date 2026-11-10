@@ -38,6 +38,7 @@ async function fixture(overrides:Partial<BusinessRecordToolsPorts>={},origin?:'s
  const existing:BusinessObjectSnapshot={scope:'sales',type:'customer',id:'one',version:1,snapshotHash:hash,title:'旧客户',source:'本地记录',observedAt:stamp,receivedAt:stamp,quality:'complete',summary:'完整记录',fields:[{label:'姓名',value:'旧姓名'},{label:'阶段',value:'待联系'},{label:'备注',value:'必须保留'}]}
  const saved=new Map<string,{input:BusinessRecordBatch;source:BusinessRecordBatchSource|undefined;result:BusinessRecordBatchResult}>(),requests:Array<{actor:{ownerId:string;scopeIds:string[]};input:BusinessRecordBatch;source:BusinessRecordBatchSource|undefined}>=[],reads:string[]=[]
  const ports:BusinessRecordToolsPorts={owner:'self',conversation:async sessionId=>({ownerId:'self',sessionId,status:'ready'}),readTaskPolicy:async()=>null,isRoleConversation:async()=>false,isTaskConversation:async()=>false,binding:async()=>undefined,context:async sessionId=>({sessionId,scopeId:'sales',roleId:null,version:1,locked:true}),scopes:async()=>[{scope:'sales',title:'销售'}],definitions:async()=>[bundle],records:{list:async(actor,input)=>{reads.push('list');assert.deepEqual(actor,{ownerId:'self',scopeIds:['sales'],sessionId:agent.session.id});return {schema:'teloa.business-data-page/v1',sourceId:'local',capturedAt:stamp,items:[existing]}},get:async(actor,input)=>{reads.push('get');assert.deepEqual(actor,{ownerId:'self',scopeIds:['sales'],sessionId:agent.session.id});return structuredClone(existing)},batchReceipt:async(actor,input)=>{reads.push('receipt');return saved.get((input as {requestId:string}).requestId)?.result},recentBatches:async(actor,input)=>{reads.push('recent');assert.deepEqual(actor,{ownerId:'self',scopeIds:['sales'],sessionId:agent.session.id});assert.equal(input.sessionId,agent.session.id);return {items:[...saved.entries()].map(([requestId,row]):BusinessRecordRecentBatch=>({requestId,scope:'sales',source:row.source!,createdAt:stamp,operations:row.result.items.map((item,i)=>({requestId:randomUUID(),operation:row.input.operations[i]!.operation,reference:{scope:item.scope,type:item.type,id:item.id,version:item.version,snapshotHash:item.snapshotHash}}))}))}},batch:async(actor,input,source)=>{const value=input as BusinessRecordBatch;requests.push({actor,input:value,source});const prior=saved.get(value.requestId);if(prior){if(JSON.stringify(prior.input)!==JSON.stringify(value)||JSON.stringify(prior.source)!==JSON.stringify(source))throw new WorkError('teloa/conflict','同请求内容不同');return prior.result}const result={requestId:value.requestId,scope:value.scope,items:value.operations.map((op,i)=>({...existing,type:op.type,id:op.operation==='create'?'new-'+i:op.id,version:op.operation==='create'?1:op.expectedVersion+1,title:'title'in op&&op.title!==undefined?op.title:existing.title,fields:[] as BusinessObjectSnapshot['fields'],...(op.operation==='archive'?{deletedAt:stamp}:{})}))};saved.set(value.requestId,{input:value,source,result});return result}},...overrides}
+ ports.inTransaction??=async()=>ports
  module.registerBusinessRecordTools(ctx,ports)
  let approve:()=>Promise<string>=async()=> 'allowed-once';const approvals:string[]=[]
  ctx.provide('approval',{request:async(input:{reason:string})=>{approvals.push(input.reason);return approve()}})
@@ -180,6 +181,40 @@ test('共享业务身份授权保持本人普通偏好、bound daily及即时sco
  const value=await shared.authorizeBusinessConversation(f.ports,{agent:f.agent,signal:new AbortController().signal},'业务负责人')
  assert.deepEqual(value.actor,{ownerId:'self',scopeIds:['sales']});assert.equal(value.sessionId,f.agent.session.id);assert.equal(value.scope,'sales');assert.match(value.fingerprint,/preference/)
  f.ports.scopes=async()=>[];await assert.rejects(shared.authorizeBusinessConversation(f.ports,{agent:f.agent,signal:new AbortController().signal},'业务负责人'),{code:'teloa/forbidden'})
+})
+test('事务授权只读绑定端口，缺失事务读口与员工、任务、pending和撤权均拒绝',async t=>{
+ const {authorizeBusinessConversation}=await import('../src/business-conversation-authorization.ts')
+ const f=await fixture();t.after(()=>f.ctx.fiber.dispose())
+ const db={},exec={agent:f.agent,signal:new AbortController().signal},bound={...f.ports}
+ let factories=0
+ const denied=async():Promise<never>=>{throw Error('不能在事务内借用普通读口')}
+ for(const key of ['conversation','readTaskPolicy','isRoleConversation','requestedRoleId','isTaskConversation','binding','context','scopes'] as const)f.ports[key]=denied
+ f.ports.inTransaction=async value=>{assert.equal(value,db);factories++;return bound}
+ assert.equal((await authorizeBusinessConversation(f.ports,exec,'业务记录',db)).scope,'sales')
+ assert.equal(factories,1)
+ const factory=f.ports.inTransaction;delete f.ports.inTransaction
+ await assert.rejects(authorizeBusinessConversation(f.ports,exec,'业务记录',db),{code:'teloa/host-unavailable'});f.ports.inTransaction=factory
+ for(const changed of [
+  {requestedRoleId:async()=>randomUUID()},
+  {isRoleConversation:async()=>true},
+  {isTaskConversation:async()=>true},
+  {scopes:async()=>[]},
+  {binding:async()=>({requestId:randomUUID(),kind:'daily',scope:'sales',title:'待绑定',createdAt:stamp,updatedAt:stamp})},
+ ] as Partial<typeof bound>[]){
+  f.ports.inTransaction=async()=>({...bound,...changed})
+  await assert.rejects(authorizeBusinessConversation(f.ports,exec,'业务记录',db),{code:'teloa/forbidden'})
+ }
+})
+test('记录工具在batch事务回调再次复核当前权限，撤权后不提交任何记录',async t=>{
+ for(const revoke of [false,true]){
+  const f=await fixture();t.after(()=>f.ctx.fiber.dispose())
+  const db={},batch=f.ports.records.batch;let checks=0
+  f.ports.readTaskPolicyInTransaction=async(value)=>{assert.equal(value,db);return null}
+  f.ports.inTransaction=async value=>{assert.equal(value,db);checks++;return {...f.ports,scopes:async()=>revoke?[]:[{scope:'sales',title:'销售'}]}}
+  f.ports.records.batch=async(actor,input,source,assertCurrent)=>{assert.ok(assertCurrent);await assertCurrent(db as never);return batch(actor,input,source)}
+  const result=await f.call(write,{operations:[operation]})
+  assert.equal(result.isError,revoke,JSON.stringify(result));assert.equal(checks,1);assert.equal(f.requests.length,revoke?0:1)
+ }
 })
 
 async function referenceFixture(format:'teloa.business-object-type/v1'|'teloa.business-object-type/v2'='teloa.business-object-type/v1'){

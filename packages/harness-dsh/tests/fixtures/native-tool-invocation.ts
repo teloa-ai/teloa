@@ -21,6 +21,10 @@ export function nativeToolInvocation(ctx:Context,route?:{providers:string[];adap
    if(title){yield* title;return}
    const state=states.get(String(options.sessionId))
    if(!state){assert.ok(route,'脚本只能服务显式选择的本人 Agent');yield* route.adapter.stream(options);return}
+   const units=(value:unknown)=>Math.ceil(Buffer.byteLength(JSON.stringify(value),'utf8')/4)
+   // 模型已接收本次输入，先回传真实脚本计量；等测试安排下一块时仍是已开始响应的流。
+   // 最终 usage 会覆盖这份累计值，输入准入也可在首块后释放持锁连接。
+   yield {type:'usage',usage:{inputTokens:units({messages:options.messages,system:options.system,tools:options.tools,toolHistory:options.toolHistory}),outputTokens:0}}
    while(!state.queue.length){
     await new Promise<void>((resolve,reject)=>{
      const abort=()=>{delete state.wake;reject(options.signal?.reason??Error('模型请求取消'))}
@@ -30,7 +34,6 @@ export function nativeToolInvocation(ctx:Context,route?:{providers:string[];adap
     })
    }
    const call=state.queue.shift()!
-   const units=(value:unknown)=>Math.ceil(Buffer.byteLength(JSON.stringify(value),'utf8')/4)
    if(call.kind==='answer'){
     yield {type:'block-start',index:0,blockType:'text'}
     yield {type:'text-delta',index:0,text:call.text}

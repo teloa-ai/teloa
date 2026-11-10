@@ -76,7 +76,7 @@ function uniqueValueRules(definitions:readonly (BusinessObjectTypeDefinition|Bus
 export function registerBusinessRecordTools(ctx:Context,ports:BusinessRecordToolsPorts){
  const authorizeScope=async(exec:Pick<ToolExecution,'agent'|'signal'>&Partial<Pick<ToolExecution,'name'|'arguments'>>,db:unknown=null)=>{
   const policy=exec.agent?await (db&&ports.readTaskPolicyInTransaction?ports.readTaskPolicyInTransaction(db,exec.agent.session.id,exec.signal):ports.readTaskPolicy(exec.agent.session.id,exec.signal)):null
-  if(policy===null){const current=await authorizeBusinessConversation(ports,exec,'本地业务记录');return {...current,actor:{...current.actor,sessionId:exec.agent!.session.id},task:undefined}}
+  if(policy===null){const current=await authorizeBusinessConversation(ports,exec,'本地业务记录',db);return {...current,actor:{...current.actor,sessionId:exec.agent!.session.id},task:undefined}}
   if(ports.recordTask){
    const sessionId=exec.agent!.session.id,name=exec.name??read
    if(exec.agent!.session.header.origin==='subagent'||policy.stopRequested||!policy.allowedTools.includes(name))throw new WorkError('teloa/forbidden','本次工作没有当前业务记录操作权限。')

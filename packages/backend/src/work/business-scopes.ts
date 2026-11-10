@@ -116,6 +116,13 @@ export async function initializeBusinessScopes(pool:Pool):Promise<void>{await po
 export class BusinessScopeService{
  readonly pool:Db
  constructor(pool:Db){this.pool=pool}
+ /** 权限复核只读已登记标签，不加载包快照或统计全部任务／群；事务内可锁住当前范围。 */
+ async authorizationLabels(ownerId:string,lock=false):Promise<Array<Pick<BusinessScopeLabel,'scope'|'title'>>>{
+  owner(ownerId)
+  if(!(await present(this.pool,['teloa_business_scopes'])).has('teloa_business_scopes'))return []
+  const rows=(await this.pool.query('select scope,title,kind from teloa_business_scopes where owner_id=$1 order by created_at,scope limit 500'+(lock?' for share':''),[ownerId])).rows
+  return rows.map(row=>{if(!label(row.scope)||!label(row.title)||!businessScopeKinds.some(kind=>kind===row.kind))throw corrupt();return {scope:row.scope as string,title:row.title as string}})
+ }
  /** 幂等登记：已存在的行不改 `kind` 与 `title`——先到的来源（内置/加载/迁移）说了算，重复登记只是无操作。 */
  static async ensure(db:Db,ownerId:string,input:BusinessScopeInput):Promise<{created:boolean}>{
   owner(ownerId)

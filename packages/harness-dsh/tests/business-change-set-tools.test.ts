@@ -21,7 +21,7 @@ test('准备工具不审批也不采用；真实 ToolRuntime 只在具体批准�
  const id=randomUUID(),digest='a'.repeat(64),draft={id,scope:'sales',revision:1,digest,state:'draft',sessionId:agent.session.id,preview:{targets:[],operations:[{operation:'edit',type:'customer',title:'客户甲',before:{fields:[{label:'状态',value:'待联系'}]},fields:[{name:'state',value:'已联系'}]}]}}
  let adopted=0,prepared=0,approve=true,unavailable=false,cancel:AbortController|undefined;const approvals:string[]=[]
  const ports={owner:'owner',conversation:async (sessionId:string)=>({ownerId:'owner',sessionId,status:'ready'}),readTaskPolicy:async()=>null,isRoleConversation:async()=>false,isTaskConversation:async()=>false,binding:async()=>undefined,context:async (sessionId:string)=>({sessionId,scopeId:'sales',roleId:null,version:1,locked:false}),scopes:async()=>[{scope:'sales',title:'销售'}],changes:{prepare:async()=>{prepared++;return draft},get:async()=>draft,awaiting:async()=>{draft.state='awaiting-approval';return draft},apply:async(_actor:unknown,_input:unknown,authorize:(db:PoolClient,origin:BusinessChangeSetOrigin)=>Promise<string>)=>{await authorize({} as PoolClient,{sessionId:agent.session.id,messageId:'instruction',seq:1,fingerprint:'test-context'});adopted++;draft.state='applied';return draft}}}
- module.registerBusinessChangeSetTools(ctx,ports as unknown as BusinessChangeSetToolsPorts)
+ module.registerBusinessChangeSetTools(ctx,Object.assign(ports,{inTransaction:async()=>ports}) as unknown as BusinessChangeSetToolsPorts)
  const applySchema=(await ctx.systemPrompt.assemble({agent,scope:agent})).tools.find(tool=>tool.name==='teloa_business_change_apply');assert.ok(applySchema)
  assert.match(applySchema.description,/是否重读、准备或重试由本人原指令与当前授权决定/);assert.doesNotMatch(applySchema.description,/过期时重新准备/)
  ctx.provide('approval',{request:async (request:{reason:string})=>{approvals.push(request.reason);if(unavailable)throw Error('审批服务暂时不可用');if(cancel){cancel.abort();return 'rejected'}return approve?'allowed-once':'rejected'}})
@@ -52,7 +52,7 @@ test('群明确工作受限授权：只认 Run 冻结授予与宿主事实，原
   readTaskPolicyInTransaction:async(db:unknown)=>{reads.push(db);return {allowedTools:allowed,nativeRequestId:'native-1'}},
   groupTask:async(db:unknown,sessionId:string)=>{reads.push(db);if(grant instanceof Error)throw grant;return {ownerId:'owner',sessionId,runId:'r',taskId:'t',taskVersion:2,scope:'sales',groupId:'g',roleId:'role',...grant}},
   changes:{prepare:async(_actor:unknown,_input:unknown,value:BusinessChangeSetOrigin)=>{origin=value;return draft},get:async()=>draft,apply:async(_actor:unknown,_input:unknown,authorize:(db:PoolClient,origin:BusinessChangeSetOrigin)=>Promise<string>)=>{if(await authorize({tx:1} as unknown as PoolClient,origin!)!==origin!.fingerprint)throw Error('fingerprint');adopted++;draft.state='applied';return draft}}}
- module.registerBusinessChangeSetTools(ctx,ports as unknown as BusinessChangeSetToolsPorts)
+ module.registerBusinessChangeSetTools(ctx,Object.assign(ports,{inTransaction:async()=>ports}) as unknown as BusinessChangeSetToolsPorts)
  ctx.provide('approval',{request:async (request:{reason:string})=>{approvals.push(request.reason);return approve?'allowed-once':'rejected'}})
  const call=async(name:string,args:Record<string,unknown>)=>ctx.tools.execute({name,arguments:args,callId:ToolCallId(randomUUID()),agent,signal:new AbortController().signal})
  const prepare={operations:[{operation:'create',type:'customer',title:'客户乙',summary:'',fields:[{name:'stage',value:'待联系'}]}]}
@@ -92,7 +92,7 @@ test('准备工具的模型可见参数即本地记录批次协议：真实失�
  const seen:unknown[]=[]
  const ports={owner:'owner',conversation:async (sessionId:string)=>({ownerId:'owner',sessionId,status:'ready'}),readTaskPolicy:async()=>null,isRoleConversation:async()=>false,isTaskConversation:async()=>false,binding:async()=>undefined,context:async (sessionId:string)=>({sessionId,scopeId:'sales',roleId:null,version:1,locked:false}),scopes:async()=>[{scope:'sales',title:'销售'}],
   changes:{prepare:async(_actor:unknown,input:unknown)=>{seen.push(input);return {id:randomUUID(),revision:1,digest:'c'.repeat(64)}},get:async()=>{throw Error('unused')},apply:async()=>{throw Error('unused')}}}
- module.registerBusinessChangeSetTools(ctx,ports as unknown as BusinessChangeSetToolsPorts)
+ module.registerBusinessChangeSetTools(ctx,Object.assign(ports,{inTransaction:async()=>ports}) as unknown as BusinessChangeSetToolsPorts)
  const schema=ctx.tools.schemas(agent).find(item=>item.name==='teloa_business_change_prepare')!
  const spec={operations:businessRecordOperationsParameter}
  assert.deepEqual(JSON.parse(JSON.stringify((schema as {parameters?:{properties?:Record<string,unknown>}}).parameters?.properties?.operations)),JSON.parse(JSON.stringify((await import('@deepseek-ai/dsh-tools')).parameterSchemaSpecToJsonSchema(spec).properties.operations)),'广告的就是共享批次协议')

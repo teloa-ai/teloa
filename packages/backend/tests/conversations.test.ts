@@ -44,6 +44,27 @@ test('并发双击只创建一个工作会话，使用宿主返回的权威身�
   assert.equal(a.status,'ready');assert.equal(a.sessionId,'host-'+a.requestedSessionId)
   assert.notEqual(a.id,a.sessionId);assert.deepEqual(a.scopeIds,['general'])
 })
+test('事务身份快照不等待创建队列，保留员工预约与尚未完成的运行用途',async()=>{
+ const f=await fixture(),ready=await f.service.create(owner,request),roleId='12345678-1234-4234-8234-123456789013'
+ await f.repository.write((await f.repository.read()).map(row=>({...row,requestedRoleId:roleId})))
+ let atCreate!:()=>void,release!:()=>void
+ const entered=new Promise<void>(resolve=>atCreate=resolve),gate=new Promise<void>(resolve=>release=resolve)
+ f.host.create=async id=>{atCreate();await gate;f.existing.add(id);return id}
+ const sessionId='task-run-32345678-1234-4234-8234-123456789012',pending=f.service.createRun(owner,{...request,requestId:'22345678-1234-4234-8234-123456789012'},{sessionId,taskId:'42345678-1234-4234-8234-123456789012',taskVersion:1,roleId,roleVersion:1,agentPresetId:'teloa-standard'})
+ let timer:ReturnType<typeof setTimeout>|undefined
+ try{
+  await Promise.race([entered,pending.then(()=>{throw Error('创建未进入宿主')})])
+  await Promise.race([(async()=>{
+   assert.equal(await f.service.requestedRoleIdSnapshot(owner,ready.sessionId),roleId)
+   assert.equal(await f.service.isTaskRunReservedSnapshot(owner,ready.sessionId),false)
+   assert.equal(await f.service.isTaskRunReservedSnapshot(owner,sessionId),true)
+   await assert.rejects(f.service.requestedRoleIdSnapshot(owner,sessionId),{code:'teloa/binding-pending'})
+   await assert.rejects(f.service.isTaskRunReservedSnapshot('other',sessionId),{code:'teloa/forbidden'})
+   await assert.rejects(f.service.requestedRoleIdSnapshot('other',ready.sessionId),{code:'teloa/forbidden'})
+  })(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('身份快照等待了会话创建队列')),1000)})])
+ }finally{clearTimeout(timer);release();await pending}
+ assert.equal(await f.service.isTaskRunReserved(owner,sessionId),true)
+})
 test('宿主失败后重启沿用预约，不制造第二条会话',async()=>{
   const f=await fixture();f.failOnce()
   await assert.rejects(f.service.create(owner,request),/DSH 暂不可用/)

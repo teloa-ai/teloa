@@ -46,8 +46,8 @@ export class BusinessConversationBindingService{
   const row=(await this.pool.query('select * from teloa_business_conversation_bindings where owner_id=$1 and request_id=$2',[owner,request])).rows[0]
   return row?decode(row):undefined
  }
- private async forNative(owner:string,n:Conversation,db:Pick<PoolClient,'query'>=this.pool):Promise<BusinessConversationBinding|undefined>{
-  const rows=(await db.query('select * from teloa_business_conversation_bindings where owner_id=$1 and (session_id=$2 or request_id=$3)',[owner,n.sessionId,n.requestId??null])).rows
+ private async forNative(owner:string,n:Conversation,db:Pick<PoolClient,'query'>=this.pool,lock=false):Promise<BusinessConversationBinding|undefined>{
+  const rows=(await db.query('select * from teloa_business_conversation_bindings where owner_id=$1 and (session_id=$2 or request_id=$3)'+(lock?' for share':''),[owner,n.sessionId,n.requestId??null])).rows
   if(rows.length>1)throw conflict()
   return rows[0]?decode(rows[0]):undefined
  }
@@ -165,6 +165,18 @@ export class BusinessConversationBindingService{
   if(r.kind==='daily'&&r.sessionId===undefined){await this.scope(a,r);return r}
   await this.native(a.ownerId,r,sessionId)
   return this.authorize(a,r)
+ }
+ /** 本人普通业务写入的事务复核。n 必须来自宿主当前只读会话快照；不读取搭建草稿或另借池。 */
+ async ordinaryBindingInTransaction(db:PoolClient,a:BusinessConfigurationActor,n:Conversation):Promise<BusinessConversationBinding|undefined>{
+  actorValid(a);readBusinessConversationSession({sessionId:n.sessionId})
+  if(n.ownerId!==a.ownerId||n.status!=='ready'||n.purpose==='task-run')throw forbidden()
+  const r=await this.forNative(a.ownerId,n,db,true)
+  if(!r)return undefined
+  this.matches(a.ownerId,r,n,n.sessionId)
+  if(r.kind!=='daily'||r.draftId!==undefined)throw forbidden()
+  await this.scope(a,r,db)
+  if(r.sessionId!==undefined){const context=(await db.query('select scope_id from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2 for share',[a.ownerId,n.sessionId])).rows[0];if(!context||context.scope_id!==r.scope)throw conflict()}
+  return r
  }
  async isBuilder(owner:string,sessionId:string,transaction?:PoolClient):Promise<boolean>{
   actorValid({ownerId:owner,scopeIds:[]});readBusinessConversationSession({sessionId})

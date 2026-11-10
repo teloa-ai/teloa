@@ -227,7 +227,13 @@ export class ConversationService {
   }
   /** 只回答服务端用途，不要求原生会话已经创建完成。 */
   isTaskRunReserved(owner:string,sessionId:string):Promise<boolean>{
-    return this.serial(async()=>{if(!owner||!validId(sessionId))throw new WorkError('teloa/invalid-input','运行预约会话身份不合法。');const row=(await this.repository.read()).find(item=>item.sessionId===sessionId);if(!row)return false;this.authorize(owner,row);return row.purpose==='task-run'})
+    return this.serial(()=>this.isTaskRunReservedSnapshot(owner,sessionId))
+  }
+  /** 数据库事务内只读原子文件快照，不等待可能正在借池的会话创建队列。 */
+  async isTaskRunReservedSnapshot(owner:string,sessionId:string):Promise<boolean>{
+    if(!owner||!validId(sessionId))throw new WorkError('teloa/invalid-input','运行预约会话身份不合法。')
+    const row=(await this.repository.read()).find(item=>item.sessionId===sessionId)
+    if(!row)return false;this.authorize(owner,row);return row.purpose==='task-run'
   }
   ensure(owner:string,input:unknown):Promise<Conversation> {
     return this.serial(async()=>{
@@ -295,13 +301,15 @@ export class ConversationService {
   }
   /** 仅供宿主拼装岗位上下文；公共会话回包继续剥掉这个创建请求指纹。 */
   requestedRoleId(owner:string,sessionId:string):Promise<string|null> {
-    return this.serial(async()=>{
+    return this.serial(()=>this.requestedRoleIdSnapshot(owner,sessionId))
+  }
+  /** 与 snapshotBySession 一样仅供宿主事务复核，公共会话回包不增加创建指纹。 */
+  async requestedRoleIdSnapshot(owner:string,sessionId:string):Promise<string|null> {
       if(!owner||!validId(sessionId))throw new WorkError('teloa/invalid-input','工作会话身份不合法。')
       const row=(await this.repository.read()).find(item=>item.sessionId===sessionId)
       if(!row)throw new WorkError('teloa/not-bound','当前原生会话尚未建立 Teloa 工作绑定。')
       this.authorize(owner,row)
       if(row.status!=='ready')throw new WorkError('teloa/binding-pending','工作会话绑定尚未就绪。')
       return row.requestedRoleId??null
-    })
   }
 }

@@ -213,6 +213,12 @@ export class ConversationWorkService{
   const row=(await this.pool.query('select * from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2',[owner,sessionId])).rows[0]
   return row?{...readContext(row),locked:row.locked||observed.submitted}:null
  }
+ /** 宿主已核对真实会话；这里只锁定并读取当前上下文，不回调外部 inspect 或另借连接。 */
+ async contextInTransaction(db:PoolClient,owner:string,input:unknown):Promise<ConversationWorkContext|null>{
+  const {sessionId}=location(owner,input)
+  const row=(await db.query('select * from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2 for share',[owner,sessionId])).rows[0]
+  return row?readContext(row):null
+ }
  /** 原生 pre-step 消费本人消息之前，与设置共用同一事务锁固定上下文。 */
  async freeze(owner:string,input:unknown):Promise<ConversationWorkContext|null>{
   const {sessionId}=location(owner,input);await this.inspectSession(owner,sessionId);const guard=await this.guard?.(owner,sessionId),db=await this.pool.connect()

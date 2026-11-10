@@ -61,6 +61,8 @@ class WorkAnswerModel extends ControlledPromptModel{
 }
 test('负责人生产装配：真实RPC、原生审批、单连接池和任务目录',{timeout:180000},async t=>{
  const root=await mkdtemp(join(process.cwd(),'.tmp-business-work-production-')),ctx=new Context(),priorRoot=process.env.TELOA_PROJECT_ROOT
+ const warnings:string[]=[]
+ ctx.logger.exporter({levels:{default:2},export:message=>{if(message.type==='warn')warnings.push(message.args.map(String).join(' '))}})
  let container:StartedPostgreSqlContainer|undefined,database:Awaited<ReturnType<typeof openResourceDatabase>>|undefined
  t.after(async()=>{await ctx.fiber.dispose();await database?.pool.end();await container?.stop();if(priorRoot===undefined)delete process.env.TELOA_PROJECT_ROOT;else process.env.TELOA_PROJECT_ROOT=priorRoot;await rm(root,{recursive:true,force:true})})
  process.env.TELOA_PROJECT_ROOT=resolve(process.cwd());process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
@@ -90,7 +92,7 @@ test('负责人生产装配：真实RPC、原生审批、单连接池和任务�
  let rpc:RpcHandler|undefined;ctx.provide('connection',{fetch:{register:()=>async()=>{}},rpc:{handle:(_path:string,handler:RpcHandler)=>{rpc=handler;return ()=>{}}}})
  await apply(ctx,{projectRoot:root});database=await openResourceDatabase(config,{id:randomUUID,now:()=>new Date().toISOString()});const pool=database.pool
  const raw=(endpoint:string,payload:unknown)=>rpc!(endpoint,payload,AbortSignal.timeout(15000))
- const call=async<T>(endpoint:string,payload:unknown):Promise<T>=>{const reply=await raw(endpoint,payload);assert.equal(reply.ok,true,endpoint+': '+JSON.stringify(reply.error));return reply.value as T}
+ const call=async<T>(endpoint:string,payload:unknown):Promise<T>=>{const reply=await raw(endpoint,payload);assert.equal(reply.ok,true,endpoint+': '+JSON.stringify(reply.error)+'\n'+warnings.slice(-3).join('\n'));return reply.value as T}
  const userTurn=(sessionId:string)=>invocation.instruction(ctx.agents.get(SessionId(sessionId))!)
  const tool=async(sessionId:string,name:string,args:Record<string,unknown>={},callId?:ToolCallId)=>{
   try{return await invocation.invoke(ctx.agents.get(SessionId(sessionId))!,{name,arguments:args,...(callId?{callId}:{}),signal:AbortSignal.timeout(15000)})}
@@ -184,6 +186,18 @@ test('负责人生产装配：真实RPC、原生审批、单连接池和任务�
  assert.equal((await pool.query("select count(*)::int n from teloa_tasks where owner_id=$1 and definition->>'scope'=$2",[owner,scope])).rows[0].n,0,'选负责人不生成任务')
  const record=await tool(ordinary.sessionId,'teloa_business_records_write',{operations:[{operation:'create',type:'customer',title:'测试客户',summary:'',fields:[{name:'name',value:'测试客户'}]}]});assert.equal(record.isError,false,JSON.stringify(record))
  const saved=JSON.parse(record.value as string).items[0],reference={scope,type:'customer',id:saved.id,version:saved.version,snapshotHash:saved.snapshotHash}
+ await t.test('单连接生产采用草稿沿当前事务复核本人身份，原回执重读不重复写入',async()=>{
+  await userTurn(ordinary.sessionId)
+  const prepared=await tool(ordinary.sessionId,'teloa_business_change_prepare',{operations:[{operation:'create',type:'customer',title:'草稿事务客户',summary:'',fields:[{name:'name',value:'草稿事务客户'}]}]})
+  assert.equal(prepared.isError,false,JSON.stringify(prepared))
+  const draft=JSON.parse(prepared.value as string),input={changeSetId:draft.id,expectedRevision:draft.revision,expectedDigest:draft.digest}
+  const applied=await tool(ordinary.sessionId,'teloa_business_change_apply',input)
+  assert.equal(applied.isError,false,JSON.stringify(applied))
+  const result=JSON.parse(applied.value as string);assert.equal(result.state,'applied');assert.equal(result.receipt.items.length,1)
+  const repeated=await tool(ordinary.sessionId,'teloa_business_change_read',{changeSetId:draft.id})
+  assert.equal(repeated.isError,false,JSON.stringify(repeated));assert.deepEqual(JSON.parse(repeated.value as string).receipt,result.receipt)
+  assert.equal((await pool.query('select count(*)::int n from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id=$4',[owner,scope,'customer',result.receipt.items[0].id])).rows[0].n,1)
+ })
  await userTurn(ordinary.sessionId)
  const dispatch={scope,title:'核对客户资料',goal:'核对真实客户资料并列出依据',roleId:role.id,expectedRoleVersion:role.version,reference},beforeDispatch=approvals
  assert.equal((await tool(ordinary.sessionId,'teloa_work_dispatch',{...dispatch,reference:{...reference,snapshotHash:'0'.repeat(64)}})).isError,true,'坏hash必须经统一历史核验拒绝')

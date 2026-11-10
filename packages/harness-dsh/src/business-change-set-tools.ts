@@ -39,7 +39,7 @@ export function registerBusinessChangeSetTools(ctx:Context,ports:BusinessChangeS
   const sessionId=exec.agent?.session.id
   if(db&&sessionId&&!ports.readTaskPolicyInTransaction&&await ports.isTaskConversation(sessionId))throw new WorkError('teloa/forbidden','当前宿主未接入事务内工作权限复核，不能采用业务修改。')
   const policy=sessionId?await (db&&ports.readTaskPolicyInTransaction?ports.readTaskPolicyInTransaction(db,sessionId,exec.signal):ports.readTaskPolicy(sessionId,exec.signal)):null
-  if(policy===null){const current=await authorizeBusinessConversation(ports,exec,'业务修改草稿');return {...current,actor:{...current.actor,sessionId:current.sessionId}}}
+  if(policy===null){const current=await authorizeBusinessConversation(ports,exec,'业务修改草稿',db);return {...current,actor:{...current.actor,sessionId:current.sessionId}}}
   const current=await authorizeGroupBusinessTask(ports,exec,policy,db)
   return {...current,actor:{...current.actor,sessionId:current.task.sessionId}}
  }
