@@ -42,6 +42,7 @@ export function createContainerExecutor(options:ContainerExecutorOptions){
   await bundle.pending;return bundle
  }
  return {
+  instanceId:instance,
   async open(value:ContainerProgram,ports:ExecutionPorts,signal:AbortSignal):Promise<RunningProgram>{
    fields(value,['isolationKey','files','entry','args','environment','baseUrlVariable']);programPath(value.entry)
    if(typeof value.isolationKey!=='string'||!/^[a-f0-9]{64}$/.test(value.isolationKey)||!Array.isArray(value.args)||value.args.length>50||value.args.some(v=>typeof v!=='string'||v.length>1000||v.includes('\0')))throw invalid()
@@ -68,7 +69,7 @@ export function createContainerExecutor(options:ContainerExecutorOptions){
     if(cleanup)return cleanup
     closed=true;clearTimeout(idle);clearInterval(checkTimer);cancel.removeEventListener('abort',onAbort);control.abort();socket?.destroy();for(const item of networks.values())item.abort();networks.clear();readyReject(unavailable())
     if(!notified){notified=true;try{ports.closed()}catch{}}
-    cleanup=Promise.resolve(creating).catch(()=>{}).then(()=>remove(name)).then(removed=>{if(creating&&creationFailed&&!removed)throw new ExecutorError('executor/cleanup-unverified');runs.delete(name)}).catch(error=>{cleanup=undefined;throw error});return cleanup
+    cleanup=Promise.resolve(creating).catch(()=>{}).then(()=>remove(name)).then(removed=>{if(creating&&creationFailed&&!removed)throw new ExecutorError('executor/cleanup-unverified');runs.delete(name)}).catch(()=>{cleanup=undefined;throw new ExecutorError('executor/cleanup-unverified')});return cleanup
    }
    const onAbort=()=>{void close().catch(()=>{})}
    const activity=()=>{clearTimeout(idle);idle=setTimeout(onAbort,5*60*1000);idle.unref()}
