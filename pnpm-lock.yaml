@@ -618,6 +618,8 @@ importers:
         specifier: 8.18.1
         version: 8.18.1
 
+  packages/executor: {}
+
   packages/harness-dsh:
     dependencies:
       '@deepseek-ai/cordis':

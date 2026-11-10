@@ -1,0 +1,8 @@
+{
+  "name": "@teloa/executor",
+  "version": "0.2.4",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "build": "tsc -b", "test": "node --test tests/*.test.ts" }
+}
