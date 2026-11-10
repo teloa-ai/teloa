@@ -2,11 +2,12 @@ import {selectApplicationRules} from './application-selections.ts'
 import {packageApplicationStates,roleApplicationDependencies,applicationAdoptionHash} from './application-adoption-state.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
-import {WorkError,applicationKey,applicationOperationGrants,applicationGrantRule,readApplicationConnection,applicationCallToolName,type TaskToolArgumentRule,type ApplicationDefinition,type ApplicationSubject,type ApplicationTarget} from '@teloa/contract'
+import {WorkError,applicationKey,applicationOperationGrants,applicationGrantRule,readApplicationConnection,applicationCallToolName,readApplicationPreparation,type ApplicationPreparation,type ApplicationPreparationCheck,type TaskToolArgumentRule,type ApplicationDefinition,type ApplicationSubject,type ApplicationTarget} from '@teloa/contract'
 import type {MarketContentStore} from '../market/content-store.ts'
 import {validateApplicationGrants} from './application-access.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
-import {applicationPreparationFingerprints} from './application-preparation-fingerprint.ts'
+import {readApplicationPreparationFacts} from './application-preparation-fingerprint.ts'
+import {applicationPreparationChecks} from './application-preparation.ts'
 
 type Market=Pick<MarketContentStore,'getInTransaction'>
 export async function applicationDefinitionReadiness(db:PoolClient,owner:string,subject:ApplicationSubject,app:ApplicationDefinition,targets:readonly ApplicationTarget[]=[]):Promise<string|undefined>{
@@ -44,8 +45,8 @@ export async function prepareRoleApplicationRules(db:PoolClient,owner:string,rol
  const selected=grants.filter(g=>!wanted.has(g.application)||connections.has(g.connectionId)&&applicationAdoptionHash(connections.get(g.connectionId)!.definition)===wanted.get(g.application))
  return rules.flatMap(r=>r.name!==applicationCallToolName?[r]:selected.length?[applicationGrantRule(selected)]:[])
 }
-export async function applicationReadinessForLoad(db:PoolClient,owner:string,loadId:string,market:Market):Promise<Record<string,{ready:boolean;fingerprint:string}>>{
- const items=(await db.query("select i.*,l.content_id,l.content_hash,l.status load_status from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id where l.owner_id=$1 and l.id=$2 and i.kind='application'",[owner,loadId])).rows,result:Record<string,{ready:boolean;fingerprint:string}>={}
+export async function applicationReadinessForLoad(db:PoolClient,owner:string,loadId:string,market:Market):Promise<Record<string,{ready:boolean;fingerprint:string;preparation?:ApplicationPreparation}>>{
+ const items=(await db.query("select i.*,l.content_id,l.content_hash,l.status load_status from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id where l.owner_id=$1 and l.id=$2 and i.kind='application'",[owner,loadId])).rows,result:Record<string,{ready:boolean;fingerprint:string;preparation?:ApplicationPreparation}>={}
  const adopted=new Map((await packageApplicationStates(db,owner,[loadId],market)).map(s=>[s.itemInstanceId,s]))
  const related=(await db.query(`select link->>'to' item_instance_id,ri.instance_id,r.role_id,r.phase from teloa_industry_loads l
   cross join lateral jsonb_array_elements(l.relations) link
@@ -56,15 +57,19 @@ export async function applicationReadinessForLoad(db:PoolClient,owner:string,loa
  for(const row of related)rolesByItem.get(row.item_instance_id)!.push(row)
  const wanted=new Map<string,string[]>()
  for(const [id,state] of adopted){const key=applicationKey(state.current.definition),roles=rolesByItem.get(id)??[],subjects=roles.length?roles.filter(row=>row.role_id).map(row=>'employee:'+row.role_id):['owner'];wanted.set(key,[...(wanted.get(key)??[]),...subjects])}
- const fingerprints=await applicationPreparationFingerprints(db,owner,wanted)
+ const facts=await readApplicationPreparationFacts(db,owner,wanted),inspect=new Map([...facts].map(([key,value])=>[key,applicationPreparationChecks(value.facts)]))
  for(const item of items){
-  const roles=rolesByItem.get(item.instance_id)!,selected=adopted.get(item.instance_id),metadata=selected?fingerprints.get(applicationKey(selected.current.definition)):undefined
+  const roles=rolesByItem.get(item.instance_id)!,selected=adopted.get(item.instance_id),metadata=selected?facts.get(applicationKey(selected.current.definition))?.fingerprint:undefined
   const fingerprint=(hashes:unknown[]=[])=>applicationAdoptionHash([item.instance_id,item.status,item.load_status,roles,selected?.revision,selected?.current,metadata,hashes])
-  if(item.load_status!=='active'||roles.some(row=>!row.role_id||!['prepared','needs-recovery'].includes(row.phase))){result[item.instance_id]={ready:false,fingerprint:fingerprint()};continue}
   if(!selected){result[item.instance_id]={ready:false,fingerprint:fingerprint()};continue}const app=selected.current.definition
-  const subjects:ApplicationSubject[]=roles.length?roles.map(row=>({kind:'employee',id:row.role_id})):[{kind:'owner'}],hashes=[]
-  for(const subject of subjects)hashes.push(await applicationDefinitionReadiness(db,owner,subject,app))
-  result[item.instance_id]={ready:hashes.every(Boolean),fingerprint:fingerprint(hashes)}
+  const hashes:Array<string|undefined>=[],checks:ApplicationPreparationCheck[]=[],describe=inspect.get(applicationKey(app))!
+  for(const role of roles.length?roles:[null]){
+   if(role&&(!role.role_id||!['prepared','needs-recovery'].includes(role.phase))){hashes.push(undefined);checks.push({subject:null,roleItemId:role.instance_id,state:'employee',connections:[]});continue}
+   const subject:ApplicationSubject=role?{kind:'employee',id:role.role_id}:{kind:'owner'},hash=item.load_status==='active'?await applicationDefinitionReadiness(db,owner,subject,app):undefined
+   hashes.push(hash);checks.push(describe(app,subject,role?.instance_id??null,!!hash))
+  }
+  const preparation=readApplicationPreparation({application:applicationKey(app),version:app.version,definitionHash:applicationAdoptionHash(app),local:app.capabilities.kind==='mcp'&&app.capabilities.transport==='stdio',checks})
+  result[item.instance_id]={ready:hashes.every(Boolean),fingerprint:fingerprint(hashes),preparation}
  }
  return result
 }

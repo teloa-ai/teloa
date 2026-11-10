@@ -11,7 +11,8 @@ import {MarketLibraryService} from '../src/market/library.ts'
 import {ApplicationAccessService,validateApplicationGrants,applicationGrantCandidates} from '../src/work/application-access.ts'
 import {applicationReadinessFacts} from '../src/work/application-readiness-facts.ts'
 import {applicationDefinitionReadiness} from '../src/work/role-application-readiness.ts'
-import {applicationPreparationFingerprints} from '../src/work/application-preparation-fingerprint.ts'
+import {applicationPreparationFingerprints,readApplicationPreparationFacts} from '../src/work/application-preparation-fingerprint.ts'
+import {applicationPreparationChecks} from '../src/work/application-preparation.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
@@ -50,6 +51,19 @@ async function fixture(stdio=true){
  const rename=async(name:string)=>{const {definition:_,authorizationVersion:__,version,...input}=await current();return app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:version,...input,name})}
  return {owner,app,pack,content,entry,connection,roles,role,lifecycle,subject,change,bind,discover,grant,prepare,facts,current,rename,market}
 }
+
+test('本地应用准备按员工身份区分代码许可、发现、成功空目录与操作授权',async()=>{
+ const f=await fixture(),db=await pool.connect();await f.bind();f.app.materials.read=async()=>assert.fail('缺项检查不读密钥')
+ const read=async()=>{const value=(await readApplicationPreparationFacts(db,f.owner,new Map([[call.application,['employee:'+f.role.id]]]))).get(call.application)!;return applicationPreparationChecks(value.facts)(f.connection.definition,f.subject,randomUUID(),!!(await f.facts()).single)}
+ try{
+  assert.equal((await read()).connections[0]!.state,'program-permission')
+  await f.app.saveProgramPermission(f.owner,f.change('grant',0));assert.equal((await read()).connections[0]!.state,'discovery')
+  const identity=await f.app.resolveIdentity(f.owner,f.subject,f.connection.id),pending=await f.app.beginMcpDiscovery(f.owner,identity)
+  await f.app.finishMcpDiscovery(f.owner,identity,pending.version,{protocolVersion:'2025-11-25',tools:[]});assert.equal((await read()).connections[0]!.state,'no-tools')
+  await f.discover();assert.equal((await read()).connections[0]!.state,'operations');await f.grant();assert.equal((await read()).state,'ready')
+  await f.app.saveProgramPermission(f.owner,f.change('revoke',1));assert.equal((await read()).connections[0]!.state,'program-permission')
+ }finally{db.release()}
+})
 
 test('未就绪的本地程序在许可与发现推进后改变团队摘要，多应用元数据共用单次查询',async()=>{
  const f=await fixture(),db=await pool.connect();let queries=0

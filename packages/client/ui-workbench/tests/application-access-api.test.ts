@@ -80,3 +80,19 @@ test('选用提交期间较早的刷新迟到不能覆盖已确认结果，也�
  const api=createApplicationAccessApi(async(endpoint)=>{if(endpoint==='market-library/list')return {items:[],total:0,nextCursor:null};if(endpoint==='applications/list'){reads++;if(reads===2)return new Promise(resolve=>{release=resolve});return view()}assert.equal(endpoint,'applications/selections');version=1;return view().selections},{list:async()=>[]} as never,{} as never,randomUUID)
  await api.refresh();const old=view(),late=api.refresh(true);await api.change('applications/selections',{changes:[{roleId,expectedVersion:0,connectionIds:[connectionId]}]});assert.equal(api.getSnapshot().value!.selections![0]!.version,1);release(old);await late;assert.equal(api.getSnapshot().value!.selections![0]!.version,1);await api.refresh(true);assert.equal(reads,4)
 })
+
+
+test('绑定和本人授权的写后刷新不重新读取资源库或员工目录，刷新失败仍发布确认事实',async()=>{
+ const connectionId=randomUUID(),subject={kind:'owner'},binding={id:randomUUID(),version:1,connectionId,subject,credentialId:null,state:'active'};let roles=0,library=0,fail=false
+ const api=createApplicationAccessApi(async(endpoint)=>{
+  if(endpoint==='market-library/list'){library++;return {items:[],total:0,nextCursor:null}}
+  if(endpoint==='applications/list'){if(fail)throw Error('refresh failed');return {connections:[],credentials:[],bindings:[],defaults:[],ownerPermissions:[],ownerPermissionVersion:0,catalogs:[]}}
+  if(endpoint==='applications/binding')return binding
+  if(endpoint==='applications/permissions')return {version:1,grants:[]}
+  throw Error(endpoint)
+ },{list:async()=>{roles++;return []}} as never,{} as never,randomUUID)
+ await api.refresh();await api.change('applications/binding',{})
+ assert.deepEqual({roles,library},{roles:1,library:1});assert.equal(api.getSnapshot().lastChange?.endpoint,'applications/binding')
+ fail=true;await assert.rejects(api.permissions({kind:'owner'},connectionId,[],undefined,0),/refresh failed/)
+ assert.equal(api.getSnapshot().lastChange?.endpoint,'applications/permissions');assert.equal(api.getSnapshot().pending,false);assert.deepEqual({roles,library},{roles:1,library:1})
+})

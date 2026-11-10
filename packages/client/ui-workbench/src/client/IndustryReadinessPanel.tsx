@@ -1,3 +1,4 @@
+import {ApplicationReadinessDetails} from './ApplicationReadinessDetails.js'
 // 方案「准备就绪」面板：只展示宿主算好的清单；一键准备走页内二次确认；密钥与授权只给跳转，不在此处填写。
 import {useEffect,useRef,useState} from 'react'
 import css from './IndustryReadinessPanel.module.css'
@@ -7,11 +8,11 @@ import type {IndustryPrepareReceipt,IndustryReadiness,IndustryReadinessRow} from
 import type {SkillInstallApi,SkillInstallRequest} from './skill-install-api.js'
 import {industryBatchSkillRows,previewIndustrySkills,prepareIndustrySkills,type IndustrySkillBatch} from './industry-skill-batch.js'
 
-export type ReadinessGroupId='models'|'roles'|'knowledge'|'capabilities'|'extensions'|'tasks'|'plans'|'connectors'|'business'
+export type ReadinessGroupId='models'|'applications'|'roles'|'knowledge'|'capabilities'|'extensions'|'tasks'|'plans'|'connectors'|'business'
 export type ReadinessPort={read:(loadId:string)=>Promise<IndustryReadiness>;prepare:(loadId:string,expectedDigest:string)=>Promise<IndustryPrepareReceipt>}
 type T=(key:string,params?:Record<string,string|number>)=>string
 type Entry=NonNullable<IndustryReadinessRow['entry']>
-const entryGroup:Record<Entry,ReadinessGroupId>={'model-settings':'models','connector-settings':'connectors','skill-confirm':'capabilities','skill-link':'capabilities','skill-program':'capabilities',plugin:'extensions','knowledge-retry':'knowledge','role-retry':'roles','role-resume':'roles','task-form':'tasks','plan-form':'plans','business-settings':'business'}
+const entryGroup:Record<Entry,ReadinessGroupId>={'model-settings':'models','connector-settings':'connectors','skill-confirm':'capabilities','skill-link':'capabilities','skill-program':'capabilities','application-preparation':'applications',plugin:'extensions','knowledge-retry':'knowledge','role-retry':'roles','role-resume':'roles','task-form':'tasks','plan-form':'plans','business-settings':'business'}
 const entryKey={'model-settings':'market.industry.prepare.entry.models','connector-settings':'market.industry.prepare.entry.connector-settings','skill-confirm':'market.industry.prepare.entry.skill-confirm','skill-link':'market.industry.prepare.entry.skill-link',plugin:'market.industry.prepare.entry.plugin','knowledge-retry':'market.industry.prepare.entry.knowledge-retry','role-retry':'market.industry.prepare.entry.role-retry','role-resume':'market.industry.prepare.entry.role-resume','task-form':'market.industry.prepare.entry.task-form','plan-form':'market.industry.prepare.entry.plan-form','business-settings':'market.industry.prepare.entry.business-settings'} as const
 const stepKey={knowledge:'market.industry.prepare.step.knowledge',skill:'market.industry.prepare.step.skill',connector:'market.industry.prepare.step.connector',role:'market.industry.prepare.step.role'} as const
 const stepOf=(step:string):keyof typeof stepKey|null=>step==='mcp'||step==='data-source'||step==='execution-tool'?'connector':step in stepKey?step as keyof typeof stepKey:null
@@ -54,7 +55,7 @@ export function IndustryReadinessPresentation({readiness,receipt,confirming,busy
  const auto=grouped(rows,'auto',row=>row.step?stepOf(row.step):null)
  // 随一键安装启用的应用逐项列出名称、包名与固定版本，不并入按组截断
  const apps=rows.filter(row=>row.state==='auto'&&row.step==='plugin')
- const actionEntry=(row:IndustryReadinessRow)=>row.entry==='skill-program'||row.entry==='model-settings'&&row.models?.length?null:row.entry
+ const actionEntry=(row:IndustryReadinessRow)=>row.entry==='application-preparation'||row.entry==='skill-program'||row.entry==='model-settings'&&row.models?.length?null:row.entry
  // 员工依赖的应用需要你处理时逐项写明原因（会改动现有配置、不能安装、待重启、失败等）；未被员工依赖的应用条目没有原因，照旧并入「确认扩展安装」
  const pluginHolds=rows.filter(row=>row.state==='needs-user'&&row.entry==='plugin'&&row.reason)
  const todo=[...grouped(rows.filter(row=>!batchIds.has(row.itemInstanceId)),'needs-user',row=>row.entry==='plugin'&&row.reason?null:actionEntry(row)),...grouped(rows,'optional',actionEntry)]
@@ -82,6 +83,7 @@ export function IndustryReadinessPresentation({readiness,receipt,confirming,busy
    <p>{c('安装、程序运行许可和员工使用权限分别配置。允许程序后，仍需在员工详情中选择脚本并配置应用授权。','Installation, program permission and employee access are configured separately. After allowing a program, select its scripts and configure application access in employee details.')}</p>
    <ul className={css.rows}>{rows.filter(row=>row.program).map(row=><li key={row.itemInstanceId}><span><strong>{plain(row.title)}</strong> · {c('已安装','Installed')} · {row.program!.scripts} {c('个脚本','scripts')} · {row.program!.availability==='disabled'?c('技能已停用','Skill disabled'):row.program!.permission?.state==='granted'?c('程序运行已允许','Program allowed'):row.program!.permission?.state==='revoked'?c('程序许可已撤销','Program permission revoked'):c('程序运行尚未允许','Program not allowed')}</span><button type="button" className={css.textButton} onClick={()=>onOpen('capabilities',row.itemInstanceId)}>{c('核对程序许可','Review program permission')}</button></li>)}</ul>
   </div>}
+  <ApplicationReadinessDetails rows={rows} executor={readiness.executor} locale={locale} onOpen={onOpen}/>
   {modelRows.length>0&&<div className={css.models}>
    <div className={css.modelHeader}><span>{t(entryKey['model-settings'],{titles:names(modelRows.map(row=>plain(row.title)),t)})}</span><button type="button" className={css.textButton} onClick={()=>onOpen('models')}>{t('market.industry.prepare.open')}</button></div>
    <ul className={css.rows}>{modelRows.flatMap(row=>row.models!.map(model=><li key={row.itemInstanceId+':'+model.catalogId+':'+model.usage}><span>{plain(row.title)} · {plain(model.title)} · v{model.version} · {t(model.required?'market.trust.required':'market.trust.optional')} · {t('market.industry.model.phase.'+model.phase)}</span></li>))}</ul>
@@ -102,7 +104,7 @@ export function IndustryReadinessPresentation({readiness,receipt,confirming,busy
   {receipt&&<p role="status">{t('market.industry.prepare.result',{done:itemCount('done'),pending:itemCount('pending'),needsUser:itemCount('needsUser'),failed:itemCount('failed')})}</p>}
   {receipt&&tally('failed')>0&&<ul className={css.rows}>{receipt.results.filter(row=>row.outcome==='failed').map(row=><li key={row.itemInstanceId+':'+row.step} role="alert">{plain(row.title)} · {localize({code:row.code??'teloa/dependency-unavailable',message:row.message??''})}</li>)}</ul>}
   {error&&<p role="alert">{error}</p>}
-  {rows.some(row=>row.kind==='application'&&row.state==='needs-user')&&<p role="status">{t('market.application.notReady',{titles:names(rows.filter(row=>row.kind==='application'&&row.state==='needs-user').map(row=>row.title),t)})}</p>}
+  {rows.some(row=>row.kind==='application'&&row.state==='needs-user'&&!row.application)&&<p role="status">{t('market.application.notReady',{titles:names(rows.filter(row=>row.kind==='application'&&row.state==='needs-user'&&!row.application).map(row=>row.title),t)})}</p>}
   {pluginHolds.length>0&&<ul className={css.rows}>{pluginHolds.map(row=><li key={row.itemInstanceId}><span>{t('market.industry.prepare.pluginReason.'+row.reason,{title:plain(row.title)})}</span><button type="button" className={css.textButton} onClick={()=>onOpen('extensions')}>{t('market.industry.prepare.open')}</button></li>)}</ul>}
   {todo.length>0&&<ul className={css.rows}>{todo.map(([entry,titles])=><li key={entry}><span>{t(entryKey[entry],{titles:names(titles,t)})}</span><button type="button" className={css.textButton} onClick={()=>onOpen(entryGroup[entry])}>{t('market.industry.prepare.open')}</button></li>)}</ul>}
  </section>

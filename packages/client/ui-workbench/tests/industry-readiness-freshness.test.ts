@@ -32,7 +32,7 @@ function mount(initial:Record<string,unknown>){
   useRef:(value:unknown)=>{const index=cursor++;return slots[index]??(slots[index]={current:value})},
   useEffect:(run:()=>void|(()=>void),deps:readonly unknown[])=>{const index=cursor++,previous=effects.get(index);if(previous&&deps.every((value,i)=>Object.is(value,previous.deps[i])))return;pending.push(()=>{previous?.cleanup?.();const cleanup=run();effects.set(index,{deps,cleanup:typeof cleanup==='function'?cleanup:undefined})})},
  }
- const require=(id:string)=>id.endsWith('industry-skill-batch.js')?skillBatch:id==='react'?React:id.endsWith('.css')?{default:new Proxy({},{get:(_,key)=>String(key)})}:id.endsWith('provider.js')?{useI18n:()=>({locale:'zh-CN',t})}:id.endsWith('errors.js')?{localizeWorkError:(_:string,value:unknown)=>value instanceof Error?value.message:String(value)}:assert.fail('未声明的依赖：'+id)
+ const require=(id:string)=>id.endsWith('ApplicationReadinessDetails.js')?{ApplicationReadinessDetails:()=>null}:id.endsWith('industry-skill-batch.js')?skillBatch:id==='react'?React:id.endsWith('.css')?{default:new Proxy({},{get:(_,key)=>String(key)})}:id.endsWith('provider.js')?{useI18n:()=>({locale:'zh-CN',t})}:id.endsWith('errors.js')?{localizeWorkError:(_:string,value:unknown)=>value instanceof Error?value.message:String(value)}:assert.fail('未声明的依赖：'+id)
  const exports:Record<string,any>={}
  new Function('require','exports','React',js)(require,exports,React)
  let props=initial

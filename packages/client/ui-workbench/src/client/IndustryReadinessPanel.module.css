@@ -9,6 +9,11 @@
 .panel .programs>h4{margin:0;font-size:var(--teloa-font-control);font-weight:var(--teloa-weight-heading)}
 .panel .programs>p{margin:0;color:var(--teloa-muted);font-weight:var(--teloa-weight-regular)}
 .programs .rows strong{font-weight:var(--teloa-weight-medium)}
+.applicationRows{display:grid;gap:12px;margin:0;padding:0;list-style:none;overflow-wrap:anywhere}
+.applicationRows>li{display:grid;gap:6px}
+.applicationRows ul{margin:0;padding-inline-start:18px;color:var(--teloa-muted)}
+.applicationRows strong{min-width:0;font-weight:var(--teloa-weight-medium)}
+.applicationRows .modelHeader{flex-wrap:wrap}
 .modelHeader{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .head h3{margin:0;font-size:var(--teloa-font-section);font-weight:var(--teloa-weight-heading);line-height:var(--teloa-leading-heading)}

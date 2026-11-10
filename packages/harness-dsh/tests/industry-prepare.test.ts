@@ -809,3 +809,25 @@ test('应用一直未就绪时，配置变化也使旧准备确认失效，不�
  const next:any=await w.handler('industry-loads/readiness',{loadId});assert.equal(byId(first,D).state,'needs-user');assert.equal(byId(next,D).state,'needs-user');assert.notEqual(first.digest,next.digest)
  await assert.rejects(w.handler('industry-loads/prepare',{loadId,expectedDigest:first.digest}),{code:'teloa/version-conflict'});assert.equal(w.writes().length,0)
 })
+
+
+test('本地应用和 Skill 共用一次节点核对；节点未就绪不能准备员工，恢复后旧确认失效',async()=>{
+ const w=world({skillPreinstalled:true}),read=w.ports.loads;let nodes=0,node:'ready'|'unavailable'='unavailable'
+ w.ports.loads=async(endpoint,payload)=>{const load=structuredClone(await read(endpoint,payload)) as any;load.items.push({instanceId:D,kind:'application',title:'日志应用',version:'1.0.0',required:true,status:'pending-adapter'});load.relations.push({kind:'role-connection',from:R,to:D});return load}
+ w.ports.skillPrograms=async()=>[programView()]
+ w.ports.applicationReadiness=async()=>({[D]:{ready:true,fingerprint:hex('a'),preparation:{application:'example.apps/logs',version:'1.0.0',definitionHash:hex('c'),local:true,checks:[{subject:{kind:'employee',id:ROLE},roleItemId:R,state:'ready',connections:[{id:M,name:'生产',selected:true,state:'ready'}]}]}}})
+ w.ports.executor=async()=>{nodes++;return {state:node}}
+ const first:any=await w.handler('industry-loads/readiness',{loadId});assert.equal(nodes,1);assert.equal(byId(first,D).state,'needs-user');assert.equal(byId(first,D).entry,'application-preparation');assert.equal(w.writes().length,0)
+ node='ready';const next:any=await w.handler('industry-loads/readiness',{loadId});assert.equal(nodes,2);assert.equal(byId(next,D).state,'ready');assert.notEqual(first.digest,next.digest)
+ await assert.rejects(w.handler('industry-loads/prepare',{loadId,expectedDigest:first.digest}),{code:'teloa/version-conflict'});assert.equal(w.writes().length,0)
+})
+test('只有远程应用不探测执行器；宿主摘要不能把缺少员工绑定的应用标为就绪',async()=>{
+ const w=world(),read=w.ports.loads
+ w.ports.loads=async(endpoint,payload)=>{const load=structuredClone(await read(endpoint,payload)) as any;load.items.push({instanceId:D,kind:'application',title:'日志应用',version:'1.0.0',required:true,status:'pending-adapter'});return load}
+ w.ports.executor=async()=>{throw Error('远程应用不得探测执行器')}
+ const preparation={application:'example.apps/logs',version:'1.0.0',definitionHash:hex('c'),local:false,checks:[{subject:{kind:'owner' as const},roleItemId:null,state:'connection' as const,connections:[]}]}
+ w.ports.applicationReadiness=async()=>({[D]:{ready:false,fingerprint:hex('a'),preparation}})
+ const value:any=await w.handler('industry-loads/readiness',{loadId});assert.ok(!('executor'in value));assert.deepEqual(byId(value,D).application,preparation)
+ w.ports.applicationReadiness=async()=>({[D]:{ready:true,fingerprint:hex('a'),preparation}})
+ await assert.rejects(w.handler('industry-loads/readiness',{loadId}));assert.equal(w.writes().length,0)
+})

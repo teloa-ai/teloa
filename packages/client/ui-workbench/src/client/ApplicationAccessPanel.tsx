@@ -1,5 +1,5 @@
-import {createContext,useContext,useEffect,useState,useSyncExternalStore,type ReactNode} from 'react'
-import {applicationProgramDigest,applicationConnectionAuthorizationVersion,applicationKey,applicationSubjectKey,applicationOperationGrants,type ApplicationConnection,type ApplicationCredential,type ApplicationDefinition,type ApplicationSubject,type ApplicationOperationGrant} from '@teloa/contract'
+import {createContext,useContext,useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
+import {applicationProgramDigest,applicationConnectionAuthorizationVersion,applicationKey,applicationSubjectKey,applicationOperationGrants,type ApplicationConnection,type ApplicationCredential,type ApplicationDefinition,type ApplicationSubject,type ApplicationOperationGrant,type ApplicationAdoptionResource} from '@teloa/contract'
 import type {ApplicationAccessApi} from './application-access-api.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
@@ -10,13 +10,19 @@ import {ApplicationHttpScopeEditor,emptyApplicationHttpScope,applicationHttpScop
 import {ApplicationProgramPanel} from './ApplicationProgramPanel.js'
 import {ApplicationProxyCredentialEditor} from './ApplicationProxyCredentialEditor.js'
 import {ApplicationOAuthEditor,applicationOAuthConfiguration,emptyApplicationOAuthDraft} from './ApplicationOAuthEditor.js'
+import {ApplicationSourceInstall} from './ApplicationSourceInstall.js'
 
 const Context=createContext<ApplicationAccessApi|undefined>(undefined)
 export function ApplicationAccessProvider({api,children}:{api:ApplicationAccessApi;children?:ReactNode}){return <Context.Provider value={api}>{children}</Context.Provider>}
-export function ApplicationAccessPanel({definition}:{definition:ApplicationDefinition}){
- const api=useContext(Context),[open,setOpen]=useState(false),{locale}=useI18n(),zh=locale.startsWith('zh')
+/** 已确认的写入先通知清单；其后的配置刷新失败也不丢掉变更通知。订阅本身不读取目录。 */
+export function useApplicationConfigurationChanges(onChanged:()=>void){
+ const api=useContext(Context),current=useRef(onChanged);current.current=onChanged
+ useEffect(()=>{if(!api)return;let last=api.getSnapshot().lastChange;return api.subscribe(()=>{const next=api.getSnapshot().lastChange;if(next!==last){last=next;if(next)current.current()}})},[api])
+}
+export function ApplicationAccessPanel({definition,source,initialOpen=false}:{definition:ApplicationDefinition;source?:ApplicationAdoptionResource;initialOpen?:boolean}){
+ const api=useContext(Context),[open,setOpen]=useState(initialOpen),{locale}=useI18n(),zh=locale.startsWith('zh')
  if(!api)return null
- return <div>{!open?<button type="button" onClick={()=>setOpen(true)}>{zh?'配置连接与调用身份':'Configure connections and identities'}</button>:<Panel api={api} definition={definition}/>}</div>
+ return <div>{!open?<button type="button" onClick={()=>setOpen(true)}>{zh?'配置连接与调用身份':'Configure connections and identities'}</button>:source?<ApplicationSourceInstall source={source}>{libraryEntryId=><Panel api={api} definition={definition} libraryEntryId={libraryEntryId}/>}</ApplicationSourceInstall>:<Panel api={api} definition={definition}/>}</div>
 }
 function ConnectionNameEditor({api,connection,disabled,run}:{api:ApplicationAccessApi;connection:ApplicationConnection;disabled:boolean;run:(action:()=>Promise<unknown>)=>Promise<void>}){
  const {locale}=useI18n(),zh=locale.startsWith('zh'),[draft,setDraft]=useState<{name:string;version:number}|null>(null)
@@ -26,7 +32,7 @@ function ConnectionNameEditor({api,connection,disabled,run}:{api:ApplicationAcce
   setDraft(null)
  })}>{zh?'保存名称':'Save name'}</button>{draft&&<button type="button" onClick={()=>setDraft(null)}>{zh?'取消编辑':'Cancel edit'}</button>}</fieldset>
 }
-function Panel({api,definition}:{api:ApplicationAccessApi;definition:ApplicationDefinition}){
+function Panel({api,definition,libraryEntryId}:{api:ApplicationAccessApi;definition:ApplicationDefinition;libraryEntryId?:string}){
  const {locale}=useI18n(),c=(zh:string,en:string)=>locale.startsWith('zh')?zh:en,state=useSyncExternalStore(api.subscribe,api.getSnapshot,api.getSnapshot)
  const [connectionId,setConnectionId]=useState(''),[name,setName]=useState(''),[environment,setEnvironment]=useState(''),[baseUrl,setBaseUrl]=useState(''),[network,setNetwork]=useState<'public'|'private'>('public'),[error,setError]=useState<unknown>(),[notice,setNotice]=useState('')
  const [caBundle,setCaBundle]=useState('')
@@ -34,7 +40,8 @@ function Panel({api,definition}:{api:ApplicationAccessApi;definition:Application
  const [proxyAuthentication,setProxyAuthentication]=useState(false),[proxyUsername,setProxyUsername]=useState('')
  const [oauth,setOAuth]=useState(emptyApplicationOAuthDraft)
  useEffect(()=>{void api.refresh().catch(()=>{})},[api])
- const entry=state.installed?.find(row=>row.identity&&row.identity.namespace===definition.identity.namespace&&row.identity.name===definition.identity.name&&row.version===definition.version),connections=state.value?.connections.filter(row=>row.libraryEntryId===entry?.id)??[],connection=connections.find(row=>row.id===connectionId),local=definition.capabilities.kind==='mcp'&&definition.capabilities.transport==='stdio',supported=['none','bearer','basic','api-key','oauth2'].includes(definition.authentication.kind),disabled=state.saving||state.pending||state.loading||!state.value||local&&state.executorLoading
+ const entry=libraryEntryId?{id:libraryEntryId}:state.installed?.find(row=>row.identity?.namespace===definition.identity.namespace&&row.identity.name===definition.identity.name&&row.version===definition.version)
+ const connections=state.value?.connections.filter(row=>row.libraryEntryId===entry?.id)??[],connection=connections.find(row=>row.id===connectionId),local=definition.capabilities.kind==='mcp'&&definition.capabilities.transport==='stdio',supported=['none','bearer','basic','api-key','oauth2'].includes(definition.authentication.kind),disabled=state.saving||state.pending||state.loading||!state.value||local&&state.executorLoading
  useEffect(()=>{if(state.lastChange?.endpoint==='applications/connection'){const row=state.lastChange.value as ApplicationConnection;if(row.libraryEntryId===entry?.id)setConnectionId(row.id)}},[state.lastChange,entry?.id])
  const run=async(action:()=>Promise<unknown>)=>{setError(undefined);setNotice('');try{await action();setNotice(c('配置已保存。','Configuration saved.'))}catch(error){setError(error)}}
  return <section className={css.panel} aria-label={c('应用连接与身份','Application connections and identities')}>

@@ -1,10 +1,10 @@
-import type {ApplicationDefinition} from '@teloa/contract'
+import type {ApplicationDefinition,ApplicationAdoptionResource} from '@teloa/contract'
 import {marketResourceIdentityKey} from '@teloa/contract'
 import {useI18n} from './i18n/provider.js'
 import {ApplicationAccessPanel} from './ApplicationAccessPanel.js'
 
 /** 预览固定的应用契约；连接、账号和授权状态由运行配置另行提供。 */
-export function ApplicationDefinitionPreview({definition}:{definition:ApplicationDefinition}){
+export function ApplicationDefinitionPreview({definition,source,configure=false}:{definition:ApplicationDefinition;source?:ApplicationAdoptionResource;configure?:boolean}){
  const {t}=useI18n(),auth=definition.authentication,capabilities=definition.capabilities
  const authentication=auth.kind==='api-key'?t('market.application.auth.apiKey',{location:auth.in,name:auth.name}):auth.kind==='adapter'?t('market.application.auth.adapter',{identity:marketResourceIdentityKey(auth.adapter.identity),version:auth.adapter.version}):t(`market.application.auth.${auth.kind}`)
  return <section aria-label={t('market.application.definition')}>
@@ -29,6 +29,6 @@ export function ApplicationDefinitionPreview({definition}:{definition:Applicatio
   </>}
   {definition.companionSkills.length>0&&<><h4>{t('market.application.companionSkills')}</h4><p>{t('market.application.companionHint')}</p><ul>{definition.companionSkills.map(skill=><li key={marketResourceIdentityKey(skill.identity)}>{marketResourceIdentityKey(skill.identity)} · v{skill.version}</li>)}</ul></>}
   <p>{t('market.application.installBoundary')}</p>
-  <ApplicationAccessPanel definition={definition}/>
+  <ApplicationAccessPanel definition={definition} initialOpen={configure} {...(source?{source}:{})}/>
  </section>
 }

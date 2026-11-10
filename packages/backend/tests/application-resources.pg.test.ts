@@ -256,14 +256,38 @@ test('本人和员工应用尚未就绪时，连接、账号与身份变更仍�
   const changed=async()=>{const value=(await f.facts())[item.instanceId]!;assert.equal(value.ready,false);assert.notEqual(value.fingerprint,previous);previous=value.fingerprint;assert.deepEqual((await f.facts())[item.instanceId],value)}
   const entry=(await install(f.owner,f.content,['app'])).resources[0]!.entry
   const connection=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'未完成配置',environment:'测试',baseUrl:'https://logs.example.com',network:'public',state:'active'});await changed()
+  assert.equal((await f.facts())[item.instanceId]!.preparation!.checks[0]!.connections[0]!.state,'binding')
   let credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'待确认账号',upstreamSubject:'analyst',action:'replace',accountConfirmed:false,material:{token:'synthetic-secret'}});await changed()
   credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:credential.id,expectedVersion:credential.version,connectionId:connection.id,name:credential.name,upstreamSubject:credential.upstreamSubject,action:'replace',accountConfirmed:true,material:{token:'synthetic-confirmed-secret'}});await changed()
   const binding=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:connection.id,credentialId:credential.id,state:'active'});await changed()
+  const configured=(await f.facts())[item.instanceId]!.preparation!;assert.deepEqual(configured.checks[0]!.subject,subject);assert.equal(configured.checks[0]!.connections[0]!.state,'operations')
   await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject,connectionId:connection.id,credentialId:credential.id,state:'revoked'});await changed()
   const current=(await f.facts())[item.instanceId]!,other=await employeeApplicationTeam(false);await connectEmployeeApplication(other)
   assert.deepEqual((await f.facts())[item.instanceId],current,'其他本人的配置不影响当前团队摘要')
-  assert.deepEqual(Object.keys(current).sort(),['fingerprint','ready']);assert.ok(!JSON.stringify(current).includes('synthetic'))
+  assert.deepEqual(Object.keys(current).sort(),['fingerprint','preparation','ready']);assert.equal(current.preparation!.checks[0]!.connections[0]!.state,'binding');assert.ok(!JSON.stringify(current).includes('synthetic'))
  }
+})
+test('准备缺项区分员工未选用与账号失效，已存在的操作授权不能掩盖它们',async()=>{
+ const f=await employeeApplicationTeam(),role=await f.createEmployee();await connectEmployeeApplication(f,f.content,role.id)
+ const item=f.load.items.find(row=>row.kind==='application')!,view=await f.app.list(f.owner,{}),connection=view.connections[0]!,credential=view.credentials[0]!,read=async()=>(await f.facts())[item.instanceId]!
+ assert.equal((await read()).ready,true)
+ const selections=await f.app.saveSelections(f.owner,{requestId:randomUUID(),changes:[{roleId:role.id,expectedVersion:0,connectionIds:[]}]})
+ const unselected=await read();assert.equal(unselected.ready,false);assert.equal(unselected.preparation!.checks[0]!.state,'selection');assert.deepEqual(unselected.preparation!.checks[0]!.connections.map(c=>[c.selected,c.state]),[[false,'ready']])
+ await f.app.saveSelections(f.owner,{requestId:randomUUID(),changes:[{roleId:role.id,expectedVersion:selections[0]!.version,connectionIds:[connection.id]}]})
+ assert.equal((await read()).ready,true)
+ await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:credential.id,expectedVersion:credential.version,connectionId:connection.id,name:credential.name,upstreamSubject:credential.upstreamSubject,action:'replace',accountConfirmed:false,material:{token:'new-unconfirmed-material'}})
+ const pending=await read();assert.equal(pending.ready,false);assert.equal(pending.preparation!.checks[0]!.connections[0]!.state,'credential');assert.ok(!JSON.stringify(pending).includes('material'))
+})
+test('多个可用连接要求明确目标，默认连接就绪后准备清单才标记就绪',async()=>{
+ const f=await employeeApplicationTeam(false);await connectEmployeeApplication(f)
+ const item=f.load.items.find(row=>row.kind==='application')!,view=await f.app.list(f.owner,{}),original=view.connections[0]!
+ const connection=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:original.libraryEntryId,name:'测试日志',environment:'测试',baseUrl:'https://test-logs.example.com',network:'public',state:'active'})
+ const credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'测试账号',upstreamSubject:'tester',action:'replace',accountConfirmed:true,material:{token:'synthetic-test'}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:connection.id,credentialId:credential.id,state:'active'})
+ await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:view.ownerPermissionVersion,grants:[...view.ownerPermissions,{...view.ownerPermissions[0],connectionId:connection.id}]})
+ const unresolved=(await f.facts())[item.instanceId]!;assert.equal(unresolved.ready,false);assert.equal(unresolved.preparation!.checks[0]!.state,'target');assert.equal(unresolved.preparation!.checks[0]!.connections.filter(c=>c.state==='ready').length,2)
+ await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:connection.id})
+ const resolved=(await f.facts())[item.instanceId]!;assert.equal(resolved.ready,true);assert.equal(resolved.preparation!.checks[0]!.state,'ready')
 })
 async function upgradeEmployeeApplication(f:Awaited<ReturnType<typeof employeeApplicationTeam>>,mode:'version'|'remove'|'unlink'|'add-link'|'unchanged'){
  const definition={...f.pack.definition,version:mode==='version'?'1.1.0':f.pack.definition.version},manifest={...f.manifest,version:'2.1.0',resources:f.manifest.resources.flatMap(item=>item.kind!=='application'?[item]:mode==='remove'?[]:[{...item,version:definition.version}]),relations:mode==='remove'||mode==='unlink'?[]:[{kind:'role-connection',from:'analyst',to:'app'}]}
@@ -276,6 +300,7 @@ test('尚未创建员工时，本人已配置的应用不冒充员工就绪；�
  const f=await employeeApplicationTeam();await connectEmployeeApplication(f)
  const item=f.load.items.find(row=>row.kind==='application')!
  assert.equal((await f.facts())[item.instanceId]!.ready,false)
+ assert.deepEqual((await f.facts())[item.instanceId]!.preparation!.checks.map(c=>[c.subject,c.state,c.connections]),[[null,'employee',[]]])
  const role=await f.createEmployee();assert.equal((await f.facts())[item.instanceId]!.ready,false)
  const next=await upgradeEmployeeApplication(f,'unchanged'),nextItem=next.load.items.find(row=>row.kind==='application')!
  assert.equal((await f.facts(next.load.id))[nextItem.instanceId]!.ready,false)
