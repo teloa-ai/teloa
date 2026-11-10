@@ -9,7 +9,7 @@ import {SessionStore,SessionId} from '@deepseek-ai/dsh-session'
 import {AgentRegistry} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
 import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
-import {WorkError,encodeBusinessRecordReference,encodeEmployeeMention} from '@teloa/contract'
+import {WorkError,encodeBusinessRecordReference,encodeEmployeeMention,encodeApplicationTargetReference} from '@teloa/contract'
 import {ArtifactRevisionRequestService} from '@teloa/backend'
 import {registerConversationWorkTools,conversationWorkToolNames,type ConversationWorkToolsPorts} from '../src/conversation-work-tools.ts'
 import {loopWorkFixture,loopText,loopTool} from './fixtures/native-loop-work-admission.ts'
@@ -72,6 +72,22 @@ async function setup(overrides:Partial<ConversationWorkToolsPorts>={},origin?:'s
  const call=(name:string,args:Record<string,unknown>={},id='call')=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(id),signal:AbortSignal.timeout(5000)})
  return {ctx,agent,dispatched,call,ports,approvals,approve:(fn:typeof approve)=>approve=fn}
 }
+test('原生交办确认携带本人原指令的应用目标，模型不能另传目标或从运行上下文替换',async t=>{
+ const f=await setup();t.after(()=>f.ctx.fiber.dispose())
+ const reference=encodeApplicationTargetReference('33333333-3333-4333-8333-333333333333'),injected=encodeApplicationTargetReference('44444444-4444-4444-8444-444444444444'),sourceText='请调查员查询 '+reference
+ f.agent.session.append('turn/start',{turn:1} as never)
+ const message=createUserMessage({source:{kind:'user'},content:[{type:'text',text:sourceText}]})
+ f.agent.session.append('user/message',message,{surfaceOp:'append'})
+ f.agent.session.append('user/message',createUserMessage({source:{kind:'runtime-context',form:'snapshot',sections:[]},content:[{type:'text',text:injected}]}),{surfaceOp:'append'})
+ const args={scope:'SOC',title:'查询指定环境',goal:'核对日志',roleId,expectedRoleVersion:1}
+ const result=await f.call('teloa_work_dispatch',args);assert.equal(result.isError,false,JSON.stringify(result))
+ assert.equal(f.approvals.length,1);assert.equal(f.dispatched.length,1)
+ const request=f.dispatched[0] as {sourceText:string;messageId:string;roleId:string};assert.equal(request.sourceText,sourceText);assert.equal(request.messageId,message.id);assert.equal(request.roleId,roleId)
+ assert.equal((await f.call('teloa_work_dispatch',{...args,applicationTargets:[injected]},'extra-target')).isError,true)
+ assert.equal(f.dispatched.length,1,'工具参数不能代替原指令选择')
+ assert.equal((await f.call('teloa_work_collect_reports',{scope:'SOC',title:'汇总',goal:'核对'},'reports')).isError,true)
+ assert.equal(f.dispatched.length,1,'尚未接入的汇报不能丢弃选择后执行')
+})
 test('正式工作回包后提供当前可读执行与验收状态，原始回包保持不变',async t=>{
  const receipt={requestId:'internal-request',sessionId:'work-origin',kind:'task',title:'核对续约资料',scope:'CRM',observedAt:'2026-10-12T00:00:00Z',stoppedAt:null,counts:{received:1,waiting:0,unavailable:0,failed:0,stopped:0},members:[{roleId,name:'调查员',scope:'CRM',status:'received',task:{id:'internal-task',title:'核对续约资料',version:3,state:'waiting'},result:'收到完整材料'}]}
  const f=await setup({status:async()=>receipt});t.after(()=>f.ctx.fiber.dispose())

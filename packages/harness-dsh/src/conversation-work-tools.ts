@@ -119,7 +119,7 @@ async function currentArtifactRevision(ports:ConversationWorkToolsPorts,exec:Pic
  }
  const sessionId=exec.agent.session.id,users=()=>claimed?.filter(message=>message.source.kind==='user')
  const currentSource=()=>{
-  if(!claimed)return sourceInstruction(ports.owner,exec)
+  if(!claimed)return sourceInstruction(ports.owner,exec,{applicationTargets:true})
   const messages=users()!,events=readSessionEvents(exec.agent!.session),start=events.filter(event=>event.type==='turn/start').at(-1)?.seq
   const persisted=events.filter(event=>start!==undefined&&event.seq>start&&event.type==='user/message'&&event.surfaceOp==='append'&&event.data.source.kind==='user')
   if(start===undefined||start<exec.agent!.session.inheritedEventCount||persisted.length+messages.length!==1||messages.length!==1||messages[0]!.content.some(block=>block.type!=='text'))throw new WorkError('teloa/forbidden','成果修订投影需要本轮唯一本人纯文本输入。')
@@ -136,7 +136,7 @@ async function currentArtifactRevision(ports:ConversationWorkToolsPorts,exec:Pic
  return {executor:'general' as const,scope:'general',goal:taskDefinition({scope:'general',title:'成果修订',goal}).goal,receiptNotice:revisionDispatchGuide}
 }
 async function prepareDispatch(ports:ConversationWorkToolsPorts,exec:ToolExecution,input:Record<string,unknown>){
- const auth=await authorizeConversationWorkMutation(ports,exec),identity=sourceInstruction(ports.owner,exec),kind=exec.name==='teloa_work_dispatch'?'task':'report'
+ const auth=await authorizeConversationWorkMutation(ports,exec),kind=exec.name==='teloa_work_dispatch'?'task':'report',identity=sourceInstruction(ports.owner,exec,kind==='task'?{applicationTargets:true}:undefined)
  const mentioned=await ports.employeeDispatch?.(auth.sessionId,identity.sourceText??'',input,exec.signal)
  if(mentioned){
   if(kind!=='task')throw new WorkError('teloa/invalid-input','本轮只指定一位员工；汇报名单不能用@隐式扩大。')
@@ -250,7 +250,7 @@ export function registerConversationWorkTools(ctx:Context,ports:ConversationWork
      if(current.fingerprint!==fixed.fingerprint)throw new WorkError('teloa/conflict','确认期间指令、业务负责人、对象或岗位已变化，请核对原请求。')
      await authorizeConversationWorkMutation(ports,exec)
      const {requestId,sessionId,messageId,messageSeq,sourceText}=fixed.request
-     if(JSON.stringify(sourceInstruction(ports.owner,exec))!==JSON.stringify({requestId,sessionId,messageId,messageSeq,sourceText}))throw new WorkError('teloa/conflict','本人原指令已变化。')
+     if(JSON.stringify(sourceInstruction(ports.owner,exec,fixed.request.kind==='task'?{applicationTargets:true}:undefined))!==JSON.stringify({requestId,sessionId,messageId,messageSeq,sourceText}))throw new WorkError('teloa/conflict','本人原指令已变化。')
      exec.signal.throwIfAborted()
     }
     await revalidate()

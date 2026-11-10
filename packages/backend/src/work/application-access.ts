@@ -20,7 +20,8 @@ export type {ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {sameApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '@teloa/contract'
 import {readProjectApplicationTargetChange,readTaskApplicationTargetChange,type TaskApplicationTargets,type TaskApplicationTargetView,type ApplicationTarget,type ProjectApplicationTargets,type ProjectApplicationTargetView} from '@teloa/contract'
-import {applicationTargetsForWork,readProjectTargets,readTaskTargets} from './application-targets.ts'
+import {applicationTargetsForWork,applicationWorkTargets,readProjectTargets,readTaskTargets,initializeTaskApplicationTargets,assertTaskApplicationTargets,type ApplicationWorkTargets} from './application-targets.ts'
+import {applicationInstructionId,conversationApplicationTargets} from './application-instruction-targets.ts'
 import {BusinessScopeService} from './business-scopes.ts'
 import {readApplicationTargetReferenceRequest,readApplicationTargetReferenceIds,type ApplicationTargetReferenceRequest,type ApplicationTargetCandidates} from '@teloa/contract'
 
@@ -45,8 +46,7 @@ function conversationCaller(owner:string,sessionId:string,conversation:Applicati
  const references=readApplicationTargetReferenceIds(conversation.targetReferences??[])
  conversation={messageId:conversation.messageId,seq:conversation.seq,contextFingerprint:conversation.contextFingerprint,...(references.length?{targetReferences:references}:{})}
  if(!Number.isSafeInteger(conversation.seq)||conversation.seq<0||!/^[a-f0-9]{64}$/.test(conversation.contextFingerprint))throw forbidden()
- const h=hash(['application-conversation/v1',owner,sessionId,conversation.messageId,conversation.seq])
- return {id:h.slice(0,8)+'-'+h.slice(8,12)+'-5'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32),roleId:null,sessionId,conversation:{...conversation}}
+ return {id:applicationInstructionId(owner,sessionId,conversation.messageId,conversation.seq),roleId:null,sessionId,conversation:{...conversation}}
 }
 const json=<T>(row:Record<string,unknown>|undefined,read:(value:unknown)=>T):T=>{if(!row)throw unavailable();try{return read(row.value)}catch{throw corrupt()}}
 function storedCredential(value:unknown):StoredCredential{const row=applicationFields(value,['credential','materialId']);return {credential:readApplicationCredential(row.credential),materialId:applicationId(row.materialId)}}
@@ -72,7 +72,7 @@ function readRunBindings(value:unknown):ApplicationRunBinding[]{
   return rows
  }catch{throw corrupt()}
 }
-export async function initializeApplicationAccess(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeApplicationAccess(pool:Pool):Promise<void>{await initializeTaskApplicationTargets(pool);await pool.query(`
  create table if not exists teloa_application_connections(owner_id text not null,id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,id));
  create table if not exists teloa_application_credentials(owner_id text not null,id uuid not null,version integer not null check(version>0),connection_id uuid not null,value jsonb not null,primary key(owner_id,id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
  create table if not exists teloa_application_bindings(owner_id text not null,id uuid not null,version integer not null check(version>0),subject_key text not null,connection_id uuid not null,value jsonb not null,primary key(owner_id,id),unique(owner_id,subject_key,connection_id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
@@ -80,7 +80,6 @@ export async function initializeApplicationAccess(pool:Pool):Promise<void>{await
  create table if not exists teloa_application_defaults(owner_id text not null,subject_key text not null,application text not null,value jsonb not null,primary key(owner_id,subject_key,application));
  create table if not exists teloa_application_default_versions(owner_id text not null,subject_key text not null,application text not null,version integer not null check(version>0),primary key(owner_id,subject_key,application));
  create table if not exists teloa_project_application_targets(owner_id text not null,project_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,project_id));
- create table if not exists teloa_task_application_targets(owner_id text not null,task_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,task_id));
  create table if not exists teloa_application_owner_permissions(owner_id text primary key,version integer not null check(version>0),value jsonb not null);
  create table if not exists teloa_application_changes(owner_id text not null,request_id uuid not null,spec_hash text not null,result jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
  create table if not exists teloa_application_management_changes(owner_id text not null,request_id uuid not null,scope text not null,role_id uuid not null,connection_id uuid not null,operation text not null,spec_hash text not null,source jsonb not null,result jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
@@ -222,25 +221,9 @@ export class ApplicationAccessService{
  async validateConversationTargetInput(owner:string,sessionId:string,references:string[]):Promise<void>{
   applicationText(sessionId,512);const ids=readApplicationTargetReferenceIds(references)
   await this.tx(owner,async db=>{
-   const targets=await this.conversationTargets(db,owner,sessionId,ids),candidates=await this.targetCandidates(db,owner,[],true)
+   const targets=await conversationApplicationTargets(db,owner,sessionId,ids),candidates=await this.targetCandidates(db,owner,[],true)
    if(targets.some(target=>!candidates.some(c=>c.id===target.connectionId&&applicationKey(c.definition)===target.application)))throw unavailable()
   })
- }
- private async conversationTargets(db:Db,owner:string,sessionId:string,ids:string[],conversationId?:string):Promise<ApplicationTarget[]>{
-  if(!ids.length)return []
-  const rows=(await db.query('select * from teloa_application_conversation_target_references where owner_id=$1 and id=any($2::uuid[])',[owner,ids])).rows
-  if(rows.length!==ids.length)throw new WorkError('teloa/forbidden','应用目标引用不可用，请在当前消息中重新选择连接。')
-  const targets=new Map<string,ApplicationTarget>()
-  for(const row of rows){
-   const request=json(row,readApplicationTargetReferenceRequest)
-   if(request.requestId!==row.id||request.sessionId!==row.session_id)throw corrupt()
-   if(row.session_id!==sessionId)throw new WorkError('teloa/forbidden','应用目标属于其他会话，请重新选择连接。')
-   if(row.conversation_id!==null&&row.conversation_id!==conversationId)throw new WorkError('teloa/conflict','应用目标已用于另一条指令，请为本条消息重新选择连接。')
-   const previous=targets.get(request.target.application)
-   if(previous&&previous.connectionId!==request.target.connectionId)throw new WorkError('teloa/conflict','同一应用选择了不同连接，请明确本条消息的目标。')
-   targets.set(request.target.application,request.target)
-  }
-  return [...targets.values()]
  }
  async projectTargets(owner:string,input:unknown):Promise<ProjectApplicationTargetView>{
   const row=applicationFields(input,['projectId']),projectId=applicationId(row.projectId)
@@ -490,7 +473,7 @@ export class ApplicationAccessService{
    const permission=(await db.query('select version,value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0],version=applicationVersion(permission?.version??0,true)
    if(permission&&(!Array.isArray(permission.value)||permission.value.length>128))throw corrupt()
    const grants:ApplicationOperationGrant[]=permission?.value?.length?applicationOperationGrants([applicationGrantRule(permission.value.map(readApplicationOperationGrant))]):[]
-   const targets=await this.conversationTargets(db,owner,caller.sessionId,caller.conversation?.targetReferences??[],caller.id)
+   const targets=await conversationApplicationTargets(db,owner,caller.sessionId,caller.conversation?.targetReferences??[],caller.id,true)
    if(targets.some(target=>!grants.some(grant=>grant.application===target.application)))throw forbidden()
    const snapshots:ApplicationRunBinding[]=[],issues:{application:string;reason:string}[]=[]
    const projectTargets=grants.length?await applicationTargetsForWork(db,owner,{sessionId:caller.sessionId}):[]
@@ -501,7 +484,6 @@ export class ApplicationAccessService{
    }
    await db.query('insert into teloa_application_conversation_contexts values($1,$2,$3,$4,$5,$6,$7,$8)',[owner,caller.id,caller.sessionId,JSON.stringify(caller.conversation),version,JSON.stringify(grants),JSON.stringify(issues),this.identity.now()])
    if(snapshots.length)await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,$5)',[owner,caller.id,'owner',JSON.stringify(snapshots),this.identity.now()])
-   if(caller.conversation?.targetReferences?.length)await db.query('update teloa_application_conversation_target_references set conversation_id=$3 where owner_id=$1 and id=any($2::uuid[])',[owner,caller.conversation.targetReferences,caller.id])
    return caller
   })
  }
@@ -623,8 +605,13 @@ export function validateApplicationMaterial(c:ApplicationConnection,material:App
  if(!expected.length||JSON.stringify(keys)!==JSON.stringify(expected)||kind==='basic'&&material.username!.includes(':')||kind!=='basic'&&Object.values(material).some(value=>/[^\x20-\x7e]/.test(value)))throw new WorkError('teloa/invalid-input','凭据字段与应用认证方式不一致。')
 }
 /** 与真实任务准备同一事务保存，不在第一次调用时猜账号或借用全局身份。 */
-export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId?:string;sessionId?:string},previous?:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId:string;sessionId:string},targets?:ApplicationTarget[]):Promise<void>{
- const grants=applicationOperationGrants(run.argumentRules);if(!grants.length)return
+export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId?:string;sessionId?:string},previous?:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId:string;sessionId:string},targets?:ApplicationWorkTargets):Promise<void>{
+ const grants=applicationOperationGrants(run.argumentRules)
+ if(!previous){
+  targets??=grants.length?await applicationWorkTargets(db,owner,{...(run.taskId?{taskId:run.taskId}:{}),...(run.sessionId?{sessionId:run.sessionId}:{})}):{targets:[],explicit:run.taskId?(await readTaskTargets(db,owner,run.taskId)).targets:[]}
+  assertTaskApplicationTargets(run.argumentRules,targets.explicit)
+ }
+ if(!grants.length)return
  const subject:ApplicationSubject=run.roleId?{kind:'employee',id:run.roleId}:{kind:'owner'},applications=[...new Set(grants.map(row=>row.application))],snapshots:ApplicationRunBinding[]=[]
  if(previous){
   if(!run.roleId||run.roleId!==previous.roleId||run.taskId!==previous.taskId||run.sessionId!==previous.sessionId||!isDeepStrictEqual(run.argumentRules,previous.argumentRules))throw corrupt()
@@ -646,8 +633,7 @@ export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:s
  }
  const ownerPermissionVersion=subject.kind==='owner'?(await db.query('select version from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]?.version:null
  if(subject.kind==='owner'&&!Number.isSafeInteger(ownerPermissionVersion))throw unavailable()
- const projectTargets=targets??await applicationTargetsForWork(db,owner,{...(run.taskId?{taskId:run.taskId}:{}),...(run.sessionId?{sessionId:run.sessionId}:{})})
- for(const key of applications)snapshots.push(await prepareApplicationBinding(db,owner,subject,key,grants,ownerPermissionVersion,projectTargets))
+ for(const key of applications)snapshots.push(await prepareApplicationBinding(db,owner,subject,key,grants,ownerPermissionVersion,targets!.targets))
  await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,now())',[owner,run.id,applicationSubjectKey(subject),JSON.stringify(snapshots)])
 }
 /** 只读取配置，不读取任何密钥。候选页与员工恢复共用实际目标选择、绑定及 HTTP 范围检查。 */

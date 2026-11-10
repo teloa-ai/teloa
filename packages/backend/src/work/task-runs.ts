@@ -1,5 +1,5 @@
-import {applicationTargetsForWork,applicationTargetRules} from './application-targets.ts'
-import {applicationCallToolName,applicationOperationGrants,type ApplicationTarget} from '@teloa/contract'
+import {applicationWorkTargets,applicationTargetRules,readTaskTargets,assertTaskApplicationTargets,type ApplicationWorkTargets} from './application-targets.ts'
+import {applicationCallToolName,applicationOperationGrants} from '@teloa/contract'
 import {selectApplicationRules} from './application-selections.ts'
 import {prepareRoleApplicationRules} from './role-application-readiness.ts'
 import {MarketContentStore} from '../market/content-store.ts'
@@ -1248,15 +1248,15 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   admission.assertCurrent();return admission
  }
  /** 预检与实际准备使用同一授权交集和空工具门槛。预检不创建会话/Run，不解析模型、不写配置。 */
- private async resolveExecutionTools(db:PoolClient,owner:string,task:WorkTask,role:DigitalRole,admission:RoleWorkAdmission,executionMode:RoleRunToolGate['executionMode'],knowledge?:RunKnowledge[],sessionId?:string):Promise<{allowedTools:string[];argumentRules:TaskToolArgumentRule[]|undefined;applicationTargets:ApplicationTarget[]}>{
-  let argumentRules=this.argumentRules,allowedTools=[...this.allowedTools],applicationTargets:ApplicationTarget[]=[]
-  const targets=async(rules:TaskToolArgumentRule[])=>{if(applicationOperationGrants(rules).length)applicationTargets=await applicationTargetsForWork(db,owner,{taskId:task.id,...(sessionId?{sessionId}:{})});return rules}
+ private async resolveExecutionTools(db:PoolClient,owner:string,task:WorkTask,role:DigitalRole,admission:RoleWorkAdmission,executionMode:RoleRunToolGate['executionMode'],knowledge?:RunKnowledge[],sessionId?:string):Promise<{allowedTools:string[];argumentRules:TaskToolArgumentRule[]|undefined;applicationTargets:ApplicationWorkTargets}>{
+  let argumentRules=this.argumentRules,allowedTools=[...this.allowedTools],applicationTargets:ApplicationWorkTargets|undefined
+  const targets=async(rules:TaskToolArgumentRule[])=>{if(applicationOperationGrants(rules).length)applicationTargets=await applicationWorkTargets(db,owner,{taskId:task.id,...(sessionId?{sessionId}:{})});return rules}
   if(this.roleGrants){
    const grants=await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])
    const grant=grants.rows[0]?readRoleToolGrant(grants.rows[0]):null
    if(grant&&grant.roleVersion>role.version)throw new WorkError('teloa/storage-corrupt','授权版本高于员工版本。')
    argumentRules=await targets(await selectApplicationRules(db,owner,role.id,grant?.state==='active'?grant.rules:[]))
-   argumentRules=applicationTargetRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets),applicationTargets)
+   argumentRules=applicationTargetRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets?.targets??[]),applicationTargets?.targets??[])
    if(knowledge!==undefined){
     if(this.roleGrants.narrow){
      const granted=argumentRules,narrowed=readTaskToolArgumentRules(await this.roleGrants.narrow(structuredClone(granted),knowledge,{db,owner,role}))
@@ -1274,7 +1274,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    allowedTools=toolNames(argumentRules.map(rule=>rule.name))
   }else if(argumentRules!==undefined){
    argumentRules=await targets(await selectApplicationRules(db,owner,role.id,argumentRules))
-   argumentRules=applicationTargetRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets),applicationTargets)
+   argumentRules=applicationTargetRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets?.targets??[]),applicationTargets?.targets??[])
    if(!argumentRules.some(rule=>rule.name===applicationCallToolName))allowedTools=allowedTools.filter(name=>name!==applicationCallToolName)
   }
   if(admission.limits.allowedTools!==null){
@@ -1283,6 +1283,8 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(argumentRules!==undefined)argumentRules=argumentRules.filter(rule=>permitted.has(rule.name))
   }
   if(executionMode){const policy=resolveGroupExecutionPolicy({executionMode,roleAllowedTools:allowedTools,argumentRules:argumentRules??[]});allowedTools=policy.allowedTools;if(argumentRules!==undefined)argumentRules=policy.argumentRules}
+  applicationTargets??={targets:[],explicit:(await readTaskTargets(db,owner,task.id)).targets}
+  assertTaskApplicationTargets(argumentRules,applicationTargets.explicit)
   return {allowedTools,argumentRules,applicationTargets}
  }
  private async current(db:PoolClient,owner:string,row:Record<string,unknown>,stateVersion?:number,knownConversation?:Awaited<ReturnType<Inspect>>,fixedSnapshot?:RunRoleSnapshot,completionRun?:TaskRun,prepareContinuation=false){
@@ -1439,12 +1441,13 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(roleAdmission.limits.knowledgeIds!==null&&taskKnowledge.some(item=>!roleAdmission.limits.knowledgeIds!.includes(item.id)))throw new WorkError('teloa/forbidden','任务资料超出本人确认的执行范围。')
    const knowledge=previousRun?structuredClone(previousRun.knowledge):mergeKnowledge(roleKnowledge,taskKnowledge)
    if(previousRun){const frozenTarget=await this.frozenKnowledgeTarget(db,owner,role,previousRun,target);await this.roleGrants?.recheck(previousRun,frozenTarget,{db,owner,role})}
-   let {allowedTools,argumentRules,applicationTargets}=previousRun?{applicationTargets:[],allowedTools:[...previousRun.allowedTools],argumentRules:previousRun.argumentRules===undefined?undefined:structuredClone(previousRun.argumentRules)}:await this.resolveExecutionTools(db,owner,task,role,roleAdmission,executionMode,knowledge,row.sessionId as string)
+   let {allowedTools,argumentRules,applicationTargets}=previousRun?{applicationTargets:undefined,allowedTools:[...previousRun.allowedTools],argumentRules:previousRun.argumentRules===undefined?undefined:structuredClone(previousRun.argumentRules)}:await this.resolveExecutionTools(db,owner,task,role,roleAdmission,executionMode,knowledge,row.sessionId as string)
    let analysisScope:RunAnalysisScope|undefined=!previousRun&&!textCapability&&!sourceFollowup&&this.roleGrants&&executionMode==='work'&&!systemDigestTask&&allowedTools.length===0?await deriveRunAnalysisScope(db,this.pool,owner,task,role,groupContext,lineage,continuation):undefined
    if(analysisScope)continuation=await freezeAnalysisContinuation(db,this.pool,owner,task,role,analysisScope,continuation,String(row.requestId))
    if(!previousRun&&!textCapability&&!sourceFollowup&&!systemDigestTask&&this.roleGrants&&executionMode===null&&effectiveGroupId===null&&allowedTools.length===0)analysisScope=await deriveOwnerTaskAnalysisScope(db,this.pool,owner,task,role,lineage,knowledge)
    const textOnly=textCapability!==undefined||analysisScope!==undefined
    if(textOnly){allowedTools=[];argumentRules=[]}
+   if(!previousRun)assertTaskApplicationTargets(argumentRules,applicationTargets!.explicit)
    const toolGate=roleRunToolGateFailure({executionMode,allowedTools,grantsWired:!!this.roleGrants,systemDigest:systemDigestTask,textCapability:textCapability!==undefined,analysisScope:analysisScope!==undefined})
    if(toolGate)throw new WorkError('teloa/conflict','负责人还没有可用的执行工具或可信分析范围，已阻止准备执行。请核对本人原请求、来源授权或需要的执行工具。',{reason:toolGate})
    const planContext=textOnly?undefined:readRunPlanContext(await this.planContext?.(db,owner,task.id,undefined,undefined,planAdmission))

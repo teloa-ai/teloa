@@ -1,8 +1,17 @@
-import type {PoolClient} from 'pg'
+import type {Pool,PoolClient} from 'pg'
 import {WorkError,readProjectApplicationTargets,applicationOperationGrants,applicationGrantRule,applicationCallToolName,type ProjectApplicationTargets,type ApplicationTarget,type TaskToolArgumentRule} from '@teloa/contract'
 import {projectWorkIds,type ProjectWorkSource} from './project-employees.ts'
 import {readTaskApplicationTargets,type TaskApplicationTargets} from '@teloa/contract'
 type Db=Pick<PoolClient,'query'>
+/** Task 可独立初始化；未安装应用时仍能核验任务是否明确指定了目标。 */
+export async function initializeTaskApplicationTargets(pool:Pool):Promise<void>{
+ await pool.query('create table if not exists teloa_task_application_targets(owner_id text not null,task_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,task_id))')
+}
+/** 明确任务目标不可因执行人完全没有此应用权限而被忽略。项目默认仍只影响适用应用。 */
+export function assertTaskApplicationTargets(rules:readonly TaskToolArgumentRule[]|undefined,targets:readonly ApplicationTarget[]):void{
+ const grants=applicationOperationGrants(rules)
+ if(targets.some(target=>!grants.some(grant=>grant.application===target.application&&grant.connectionId===target.connectionId)))throw new WorkError('teloa/dependency-unavailable','任务指定的应用连接不在当前执行主体的许可中，请为该执行人配置后再继续。',{reason:'application-access-unconfigured'})
+}
 export async function readProjectTargets(db:Db,owner:string,projectId:string):Promise<ProjectApplicationTargets>{
  const row=(await db.query('select version,value from teloa_project_application_targets where owner_id=$1 and project_id=$2',[owner,projectId])).rows[0]
  if(!row)return {projectId,version:0,targets:[]}
@@ -21,8 +30,12 @@ export async function projectApplicationTargetsForWork(db:Db,owner:string,source
 }
 /** 同一准备只读取一次目标配置。任务明确选择优先于项目默认，空选择仅表示沿用默认。 */
 export async function applicationTargetsForWork(db:Db,owner:string,source:ProjectWorkSource):Promise<ApplicationTarget[]>{
+ return (await applicationWorkTargets(db,owner,source)).targets
+}
+export type ApplicationWorkTargets={targets:ApplicationTarget[];explicit:ApplicationTarget[]}
+export async function applicationWorkTargets(db:Db,owner:string,source:ProjectWorkSource):Promise<ApplicationWorkTargets>{
  const project=await projectApplicationTargetsForWork(db,owner,source),task=source.taskId?(await readTaskTargets(db,owner,source.taskId)).targets:[],explicit=new Map(task.map(t=>[t.application,t]))
- return [...project.filter(t=>!explicit.has(t.application)),...task]
+ return {targets:[...project.filter(t=>!explicit.has(t.application)),...task],explicit:task}
 }
 /** 工作目标只收窄已有授权；不适用的应用不引入目录，缺失许可的指定目标明确失败。 */
 export function applicationTargetRules(rules:readonly TaskToolArgumentRule[],targets:readonly ApplicationTarget[]):TaskToolArgumentRule[]{

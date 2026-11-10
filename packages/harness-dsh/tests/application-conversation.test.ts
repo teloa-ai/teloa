@@ -83,6 +83,7 @@ test('单次应用目标只读取本轮真实本人消息，运行上下文和�
  e.instruction('查询生产 '+encodeApplicationTargetReference(selected))
  e.agent.session.append('user/message',createUserMessage({source:{kind:'runtime-context',form:'snapshot',sections:[]},content:[{type:'text',text:encodeApplicationTargetReference(injected)}]}),{surfaceOp:'append'})
  const caller=await e.caller(e.exec());assert.deepEqual(caller.conversation?.targetReferences,[selected]);assert.throws(()=>sourceInstruction('owner',e.exec()),{code:'teloa/forbidden'})
+ assert.equal(sourceInstruction('owner',e.exec(),{applicationTargets:true}).sourceText,'查询生产 '+encodeApplicationTargetReference(selected),'任务交办只接收原本人消息，不能携带运行时注入的目标')
  e.instruction();assert.equal((await e.caller(e.exec())).conversation?.targetReferences,undefined)
  e.instruction('[[teloa-application-target:invalid]]');const before=e.prepared.length;await assert.rejects(e.caller(e.exec()),{code:'teloa/invalid-input'});assert.equal(e.prepared.length,before)
 })

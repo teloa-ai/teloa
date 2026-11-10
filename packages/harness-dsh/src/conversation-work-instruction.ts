@@ -33,13 +33,13 @@ export function sourceInstructionKey(owner:string,exec:Pick<ToolExecution,'agent
  const source=event.data.source,nativeIdentity='rpcId' in source&&typeof source.rpcId==='string'?source.rpcId:event.data.id
  return {requestId:conversationWorkRequestId(owner,session.id,nativeIdentity),sessionId:session.id,messageId:event.data.id,messageSeq:event.seq}
 }
-export function sourceInstruction(owner:string,exec:Pick<ToolExecution,'agent'>):Pick<ConversationWorkReserveInput,'requestId'|'sessionId'|'messageId'|'messageSeq'|'sourceText'>{
+export function sourceInstruction(owner:string,exec:Pick<ToolExecution,'agent'>,options?:{applicationTargets:true}):Pick<ConversationWorkReserveInput,'requestId'|'sessionId'|'messageId'|'messageSeq'|'sourceText'>{
  const identity=sourceInstructionKey(owner,exec)
  const event=readSessionEvents(exec.agent!.session).find(event=>event.seq===identity.messageSeq)
  if(!event||event.type!=='user/message')throw new WorkError('teloa/forbidden','交办来源不是本人消息。')
  if(event.data.content.some(block=>block.type!=='text'))throw new WorkError('teloa/invalid-input','本次输入含尚未接入员工交办的附件或结构化内容，请先把所需内容保存为已授权资料再交办；原会话内容仍保留。')
  const sourceText=event.data.content.map(block=>block.type==='text'?block.text:'').join('\n')
- if(parseApplicationTargetReferences(sourceText).length)throw new WorkError('teloa/forbidden','本条消息的本人应用目标尚不能转为独立任务；请在任务详情选择执行人的应用目标，不能忽略原选择继续交办。')
+ if(parseApplicationTargetReferences(sourceText).length&&!options?.applicationTargets)throw new WorkError('teloa/forbidden','此操作尚不能携带本条消息的应用目标；请在任务详情核对执行人的应用目标，不能忽略原选择继续执行。')
  try{parseResourceReferences(sourceText);parseBusinessRecordReferences(sourceText)}catch{throw new WorkError('teloa/invalid-reference','原指令中的资料或记录引用损坏，请重新选择；未创建任务。')}
  return {...identity,sourceText}
 }

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {createServer,type Server} from 'node:http'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import {applicationCallToolName,applicationGrantRule,applicationCallAllowed,type ApplicationOperationGrant,type DigitalRole,type WorkTask} from '@teloa/contract'
+import {applicationCallToolName,applicationGrantRule,applicationCallAllowed,encodeApplicationTargetReference,type ApplicationOperationGrant,type DigitalRole,type WorkTask} from '@teloa/contract'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeMarketContents,MarketContentStore} from '../src/market/content-store.ts'
@@ -16,7 +16,7 @@ import {ApplicationAccessService,initializeApplicationAccess,validateApplication
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
 import {initializeTasks,TaskService} from '../src/work/tasks.ts'
 import {initializeObjectConversations,ObjectConversationService} from '../src/work/object-conversations.ts'
-import {initializeConversationWork,ConversationWorkService} from '../src/work/conversation-work.ts'
+import {initializeConversationWork,ConversationWorkService,type ConversationWorkReserveInput} from '../src/work/conversation-work.ts'
 import {initializeTaskRuns,TaskRunService} from '../src/work/task-runs.ts'
 import {initializeRoleLifecycle,RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {initializeCollaboration} from '../src/work/collaboration.ts'
@@ -611,6 +611,89 @@ async function instructionTargetFixture(){
  const select=(sessionId:string,connectionId:string)=>f.app.selectConversationTarget(f.owner,{requestId:randomUUID(),sessionId,target:{application:'example.apps/logs',connectionId}})
  return {...f,second,secondCredential:credential,secondBinding:binding,select}
 }
+async function instructionTask(f:Awaited<ReturnType<typeof instructionTargetFixture>>,source:ReturnType<typeof f.input>,refs:string[],role?:DigitalRole){
+ await initializeConversationWork(pool)
+ const request:ConversationWorkReserveInput={requestId:randomUUID(),sessionId:source.sessionId,messageId:source.conversation.messageId,messageSeq:source.conversation.seq,sourceText:'请按所选连接核对日志 '+refs.map(encodeApplicationTargetReference).join(' '),kind:'task',scope:'general',title:'原指令应用目标',goal:'查询指定环境',...(role?{roleId:role.id,expectedRoleVersion:role.version}:{executor:'general'})}
+ const work=new ConversationWorkService(pool,identity.now,async()=>({ownerId:f.owner,sessionId:source.sessionId,status:'ready',submitted:true})),tasks=new TaskService(pool,identity)
+ await work.reserve(f.owner,request)
+ const parent={sessionId:source.sessionId,requestId:request.requestId,...(role?{roleId:role.id}:{executor:'general' as const})}
+ return {work,tasks,request,parent,create:()=>tasks.createForConversation(f.owner,parent)}
+}
+async function prepareInstructionTask(f:Awaited<ReturnType<typeof instructionTargetFixture>>,task:WorkTask,role?:DigitalRole){
+ const sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:f.owner,sessionId,status:'ready'})
+ await new ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+ const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:async(rules,_knowledge,context)=>validateApplicationGrants(context.db,f.owner,{kind:'employee',id:role!.id},rules),recheck:async()=>{}}})
+ const request={requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,sessionId,expectedLinkVersion:1}
+ const prepare=async()=>role?runs.prepare(f.owner,{...request,roleId:role.id,expectedRoleVersion:role.version}):runs.prepareOwner(f.owner,{...request,executor:task.executor},{agentPresetId:'teloa-standard',allowedTools:[applicationCallToolName],argumentRules:[applicationGrantRule((await f.app.list(f.owner,{})).ownerPermissions)]})
+ return {runs,prepare,sessionId,request}
+}
+test('原指令转员工任务只传连接：与本人共用目标，实际 HTTP 使用员工专属账号',async()=>{
+ const f=await instructionTargetFixture(),source=f.input(),selected=await f.select(source.sessionId,f.second.id),employee=await f.employee('接收指令目标员工');await f.bind(employee)
+ const credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:f.second.id,name:'执行员工专属',upstreamSubject:'employee-target-account',action:'replace',accountConfirmed:true,material:{token:'employee-target-material'}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:employee.id},connectionId:f.second.id,credentialId:credential.id,state:'active'})
+ const active=await f.enable(employee,[f.grant(),f.grant('search','{}',f.second.id)])
+ await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:active.id},connectionId:f.connection.id})
+ const caller=await f.app.prepareConversation(f.owner,{...source,conversation:{...source.conversation,targetReferences:[selected.requestId]}});await f.execute(caller);assert.equal(requests.at(-1)!.authorization,'Bearer instruction-production-material')
+ const work=await instructionTask(f,source,[selected.requestId],active),task=await work.create(),configuration=(await f.app.taskTargets(f.owner,{taskId:task.id})).configuration
+ assert.deepEqual(configuration,{taskId:task.id,version:1,targets:[selected.target]})
+ const prepared=await prepareInstructionTask(f,task,active),run=await prepared.prepare();await prepared.runs.claim(f.owner,{runId:run.id});await f.execute({id:run.id,roleId:active.id,sessionId:prepared.sessionId})
+ assert.equal(requests.at(-1)!.authorization,'Bearer employee-target-material')
+ const fixed=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,run.id])).rows[0].value
+ assert.equal(fixed[0].credentialId,credential.id);assert.equal(fixed[0].connection.id,f.second.id)
+ assert.ok(!JSON.stringify(configuration).includes('credential'),'目标配置不携带账号或凭据')
+})
+test('原指令本人任务并发创建只保存一次；修改目标和丢回包重试不覆盖当前配置或已准备运行',async()=>{
+ const f=await instructionTargetFixture(),source=f.input(),selected=await f.select(source.sessionId,f.second.id),work=await instructionTask(f,source,[selected.requestId])
+ const [task,replay]=await Promise.all([work.create(),work.create()]);assert.equal(task.id,replay.id)
+ const prepared=await prepareInstructionTask(f,task),run=await prepared.prepare()
+ const next=await f.app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,expectedVersion:1,targets:[{application:'example.apps/logs',connectionId:f.connection.id}]})
+ assert.equal((await work.create()).id,task.id);assert.deepEqual((await f.app.taskTargets(f.owner,{taskId:task.id})).configuration,next)
+ await prepared.runs.claim(f.owner,{runId:run.id});await f.execute({id:run.id,roleId:null,sessionId:prepared.sessionId});assert.equal(requests.at(-1)!.authorization,'Bearer instruction-production-material')
+ assert.equal((await prepared.prepare()).id,run.id)
+ const caller=await f.app.prepareConversation(f.owner,{...source,conversation:{...source.conversation,targetReferences:[selected.requestId]}});await f.execute(caller);assert.equal(requests.at(-1)!.authorization,'Bearer instruction-production-material','任务先创建，原指令随后准备也使用同一引用身份')
+})
+test('明确任务目标缺少员工许可或绑定时保留待配置任务，不忽略目标也不借本人默认账号',async()=>{
+ for(const missing of ['permission','binding'] as const){
+  const f=await instructionTargetFixture(),source=f.input(),selected=await f.select(source.sessionId,f.second.id),employee=await f.employee('尚待配置目标员工');await f.bind(employee)
+  const binding=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:employee.id},connectionId:f.second.id,credentialId:f.secondCredential.id,state:'active'})
+  // 无应用权限仍可就绪；有其他连接权限不能把本条明确目标改成该连接。
+  const active=missing==='permission'?(await f.lifecycle.change(f.owner,{roleId:employee.id,expectedVersion:employee.version,action:'resume',reason:'只执行已有能力'})).role:await f.enable(employee,[f.grant(),f.grant('search','{}',f.second.id)])
+  if(missing==='binding')await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject:binding.subject,connectionId:binding.connectionId,credentialId:binding.credentialId,state:'revoked'})
+  const work=await instructionTask(f,source,[selected.requestId],active),task=await work.create(),before=requests.length,prepared=await prepareInstructionTask(f,task,active)
+  if(missing==='permission')await assert.rejects(prepared.runs.preparationTarget(f.owner,{taskId:task.id,expectedTaskVersion:task.version}),{code:'teloa/dependency-unavailable'})
+  await assert.rejects(prepared.prepare(),{code:missing==='permission'?'teloa/dependency-unavailable':'teloa/forbidden'});assert.equal(requests.length,before)
+  assert.deepEqual((await f.app.taskTargets(f.owner,{taskId:task.id})).configuration.targets,[selected.target]);assert.equal((await work.create()).id,task.id)
+  assert.equal((await pool.query('select count(*)::int n from teloa_task_runs where owner_id=$1',[f.owner])).rows[0].n,0)
+ }
+})
+test('本人任务的明确目标不能在执行工具清单为空时被忽略；批量汇报尚不接收应用目标',async()=>{
+ const f=await instructionTargetFixture(),source=f.input(),selected=await f.select(source.sessionId,f.second.id),work=await instructionTask(f,source,[selected.requestId]),task=await work.create(),prepared=await prepareInstructionTask(f,task)
+ await assert.rejects(prepared.runs.prepareOwner(f.owner,{...prepared.request,executor:task.executor},{allowedTools:[],argumentRules:[]}),{code:'teloa/dependency-unavailable'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_task_runs where owner_id=$1',[f.owner])).rows[0].n,0)
+ const {executor:_executor,...input}=work.request
+ await assert.rejects(work.work.reserve(f.owner,{...input,requestId:randomUUID(),kind:'report',expectedReportTargets:[]}),{code:'teloa/invalid-input'})
+})
+test('跨消息竞争同一引用只允许一个来源；冲突引用与任务创建在同一事务回滚',async()=>{
+ const f=await instructionTargetFixture(),source=f.input(),selected=await f.select(source.sessionId,f.second.id),a=await instructionTask(f,source,[selected.requestId]),other={...source,conversation:{...source.conversation,messageId:randomUUID(),seq:2}},b=await instructionTask(f,other,[selected.requestId])
+ const results=await Promise.allSettled([a.create(),b.create()]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
+ const rejected=results.find(r=>r.status==='rejected');assert.equal(rejected?.status==='rejected'?rejected.reason.code:null,'teloa/conflict')
+ assert.equal((await pool.query('select count(*)::int n from teloa_tasks where owner_id=$1',[f.owner])).rows[0].n,1)
+ const fresh=f.input(),one=await f.select(fresh.sessionId,f.connection.id),two=await f.select(fresh.sessionId,f.second.id),conflict=await instructionTask(f,fresh,[one.requestId,two.requestId])
+ await assert.rejects(conflict.create(),{code:'teloa/conflict'})
+ assert.ok((await pool.query('select conversation_id from teloa_application_conversation_target_references where owner_id=$1 and id=any($2::uuid[])',[f.owner,[one.requestId,two.requestId]])).rows.every(r=>r.conversation_id===null))
+ assert.equal((await pool.query('select count(*)::int n from teloa_tasks where owner_id=$1',[f.owner])).rows[0].n,1)
+ const cross=await instructionTask(f,f.input(),[one.requestId]);await assert.rejects(cross.create(),{code:'teloa/forbidden'})
+ const missing=await instructionTask(f,f.input(),[randomUUID()]);await assert.rejects(missing.create(),{code:'teloa/forbidden'})
+})
+test('本人对话准备与另一条指令的任务创建竞争引用，只有一条指令成功且不会覆盖归属',async()=>{
+ const f=await instructionTargetFixture(),source=f.input(),selected=await f.select(source.sessionId,f.second.id),work=await instructionTask(f,{...source,conversation:{...source.conversation,messageId:randomUUID(),seq:2}},[selected.requestId])
+ const [conversation,task]=await Promise.allSettled([f.app.prepareConversation(f.owner,{...source,conversation:{...source.conversation,targetReferences:[selected.requestId]}}),work.create()])
+ assert.equal([conversation,task].filter(r=>r.status==='fulfilled').length,1)
+ const failed=[conversation,task].find(r=>r.status==='rejected');assert.equal(failed?.status==='rejected'?failed.reason.code:null,'teloa/conflict')
+ const claim=(await pool.query('select conversation_id from teloa_application_conversation_target_references where owner_id=$1 and id=$2',[f.owner,selected.requestId])).rows[0].conversation_id
+ if(conversation.status==='fulfilled')assert.equal(claim,conversation.value.id)
+ else{assert.equal(task.status,'fulfilled');assert.deepEqual((await work.create()).id,task.status==='fulfilled'?task.value.id:null)}
+})
 test('单条指令目标优先于项目和本人默认；排队、并发重试及更改默认不串账号',async t=>{
  const f=await instructionTargetFixture(),input=f.input(),projects=new ProjectService(pool,identity),project=await projects.create(f.owner,{requestId:randomUUID(),fields:{scope:'general',title:'指令目标项目',goal:'验证实际调用身份',state:'planning',dueDate:null,links:[],references:[]}})
  const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(_owner,sessionId)=>({sessionId,title:'本人会话',scope:'general',scopes:['general'],submitted:false,running:false,kind:'ordinary'})});t.after(()=>runtime.dispose())
@@ -654,7 +737,7 @@ test('明确目标只能选当前本人获准连接；冲突不部分固定，�
 })
 
 
-test('浏览器原生输入控制器选择应用目标，真实宿主、数据库和 HTTP 沿同一指令执行',{timeout:90000},async t=>{
+test('浏览器原生输入选择目标，经真实工具交办与任务准备后，HTTP 使用实际执行人账号',{timeout:90000},async t=>{
  const [{build},{fileURLToPath},{controllerAdmissionFixture,promptRequest},{createNativeProducerAdmissions},{createApplicationAccessHandler},{createOwnerApplicationCaller,ownerApplicationBoundary}]=await Promise.all([import('vite'),import('node:url'),import('../../harness-dsh/tests/fixtures/native-controller-admission.ts'),import('../../harness-dsh/src/native-producer-admission.ts'),import('../../harness-dsh/src/application-access.ts'),import('../../harness-dsh/src/application-conversation.ts')])
  // @ts-expect-error 使用仓库已配置的浏览器驱动。
  const {loadPlaywright,launchOptions}=await import('../../client/ui-workbench/tests/fixtures/load-playwright.mjs')
@@ -696,6 +779,38 @@ test('浏览器原生输入控制器选择应用目标，真实宿主、数据�
  await native.controller.prompt(promptRequest(native.agent,'browser-instruction-target','查询生产 '+text),exec.signal)
  const instruction=native.agent.inbox.nextTurn[0]!;native.agent.session.append('turn/start',{turn:1});native.agent.session.append('user/message',instruction,{surfaceOp:'append'})
  const fixed=await caller(exec);await f.execute(fixed);assert.equal(requests.at(-1)!.authorization,'Bearer instruction-production-material')
+ const [{registerConversationWorkTools},{ConversationWorkDispatch}]=await Promise.all([import('../../harness-dsh/src/conversation-work-tools.ts'),import('../../harness-dsh/src/conversation-work-dispatch.ts')])
+ const employee=await f.employee('浏览器指令接手人'),credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:f.second.id,name:'浏览器接手人账号',upstreamSubject:'browser-dispatch-employee',action:'replace',accountConfirmed:true,material:{token:'browser-employee-material'}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:employee.id},connectionId:f.second.id,credentialId:credential.id,state:'active'})
+ const active=await f.enable(employee,[f.grant('search','{}',f.second.id)]),tasks=new TaskService(pool,identity),ids=new Map<string,string>()
+ const inspect=async(_owner:string,id:string)=>{if(!ids.has(id))ids.set(id,randomUUID());return {id:ids.get(id)!,ownerId:f.owner,sessionId:id,status:'ready'}}
+ await initializeConversationWork(pool)
+ const locks=new Pool({connectionString:container.getConnectionUri()});t.after(()=>locks.end())
+ const work=new ConversationWorkService(pool,identity.now,async(owner,id)=>({...await inspect(owner,id),submitted:true}),undefined,undefined,locks),links=new ObjectConversationService(pool,inspect,identity.now),runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:async(rules,_knowledge,context)=>validateApplicationGrants(context.db,f.owner,{kind:'employee',id:active.id},rules),recheck:async()=>{}}})
+ const dispatch=new ConversationWorkDispatch({owner:f.owner,requests:work,tasks,boundTasks:{request:input=>tasks.requestForConversation(f.owner,input),create:input=>tasks.createForConversation(f.owner,input)},now:identity.now,
+  link:input=>links.change(f.owner,{requestId:input.requestId,kind:'task',objectId:input.taskId,expectedObjectVersion:input.expectedTaskVersion,sessionId:input.sessionId,expectedLinkVersion:0,action:'link',sourceOnly:true}),runs:taskId=>runs.list(f.owner,{taskId}),result:async()=>undefined,publish:async()=>{},
+  run:async(endpoint,input,signal)=>{
+   signal.throwIfAborted()
+   if(endpoint==='task-runs/prepare'){
+    const request=input as {requestId:string;taskId:string;expectedTaskVersion:number},sessionId='task-run-'+request.requestId
+    await links.change(f.owner,{requestId:randomUUID(),kind:'task',objectId:request.taskId,expectedObjectVersion:request.expectedTaskVersion,sessionId,expectedLinkVersion:0,action:'link'})
+    return runs.prepare(f.owner,{...request,roleId:active.id,expectedRoleVersion:active.version,sessionId,expectedLinkVersion:1})
+   }
+   if(endpoint==='task-runs/start'){
+    const claimed=await runs.claim(f.owner,input);if(claimed.dispatch)await f.execute({id:claimed.run.id,roleId:active.id,sessionId:claimed.run.sessionId})
+    return claimed.run
+   }
+   assert.equal(endpoint,'task-runs/reconcile');return runs.get(f.owner,input)
+  },
+ })
+ let approvals=0
+ native.ctx.provide('approval',{request:async()=>{approvals++;return 'allowed-once'}})
+ registerConversationWorkTools(native.ctx,{owner:f.owner,conversation:async()=>({ownerId:f.owner,sessionId,status:'ready'}),readTaskPolicy:async()=>null,isRoleConversation:async()=>false,isTaskConversation:async()=>false,context:async()=>null,freeze:async()=>null,scopes:async()=>['general'],roles:async()=>[active],now:identity.now,dispatch:(input,signal,verify)=>dispatch.dispatch(input,signal,verify),status:(id,requestId)=>requestId?dispatch.status(id,requestId):dispatch.list(id),stop:(id,requestId,signal)=>dispatch.stop(id,requestId,signal),facts:async()=>({}),data:async()=>({})})
+ const delegate=()=>native.ctx.tools.execute({...exec,name:'teloa_work_dispatch',arguments:{scope:'general',title:'由指定员工查询生产',goal:'核对所选连接日志',roleId:active.id,expectedRoleVersion:active.version},callId:randomUUID() as never})
+ const accepted=await delegate();assert.equal(accepted.isError,false,JSON.stringify(accepted));const receipt=JSON.parse(accepted.value as string)
+ assert.equal(approvals,1);assert.equal(receipt.counts.failed,0,JSON.stringify(receipt));assert.equal(receipt.members.length,1);assert.equal(requests.at(-1)!.authorization,'Bearer browser-employee-material')
+ const taskId=receipt.members[0].task.id;assert.deepEqual((await f.app.taskTargets(f.owner,{taskId})).configuration.targets,[{application:'example.apps/logs',connectionId:f.second.id}])
+ const beforeRetry=requests.length;assert.equal((await delegate()).isError,false);assert.equal(requests.length,beforeRetry);assert.equal((await runs.list(f.owner,{taskId})).length,1)
  assert.ok(!replies.some(reply=>reply.includes('instruction-production-material')||reply.includes(f.ownerToken)))
  await page.evaluate(()=>{(window as any).nativeTargets.change()});await assert.rejects(page.evaluate(()=>(window as any).nativeTargets.serialize()),/会话或连接已变化/)
  assert.deepEqual(errors,[])

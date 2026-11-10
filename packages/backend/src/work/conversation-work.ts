@@ -14,6 +14,7 @@ import {readBusinessConfigurationManagement} from './business-configuration-stor
 import {workAccess,combineWorkAccessLeases,type WorkAccessLease} from './work-access.ts'
 import {assertRoleWorkRole} from './twin-execution-consents.ts'
 import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
+import {parseApplicationTargetReferences} from '@teloa/contract'
 
 export type ConversationWorkContext={sessionId:string;scopeId:string;roleId:string|null;version:number;locked:boolean}
 export type WorkRequestTarget={roleId:string;roleVersion:number;name:string;scope:string;unavailable:null|'paused'|'retired'}
@@ -80,6 +81,7 @@ function reserveInput(input:unknown):ConversationWorkReserveInput{
  if(!general&&(row.kind==='task'? !uuid(row.roleId)||!positive(row.expectedRoleVersion):row.roleId!==undefined||row.expectedRoleVersion!==undefined||row.reference!==undefined))throw new WorkError('teloa/invalid-input','明确交办需要真实负责人及版本，汇报集合由服务端固定。')
  if(row.allBusinesses!==undefined&&(row.allBusinesses!==true||row.kind!=='report'||fields.scope!=='general'))throw new WorkError('teloa/invalid-input','跨业务汇报必须明确选择全部业务，并由通用工作承载协调。')
  assertConversationWorkInstruction(row.sourceText,fields.goal)
+ if(parseApplicationTargetReferences((row.sourceText as string|undefined)??'').length&&row.kind!=='task')throw new WorkError('teloa/invalid-input','应用目标尚未接入批量汇报，请通过独立任务交办，不能忽略原选择。')
  let responsibility:WorkResponsibilitySnapshot|undefined
  if(row.responsibility!==undefined){
   const selected=taskInput(row.responsibility,['version','roleId'])
