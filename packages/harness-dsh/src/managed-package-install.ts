@@ -89,6 +89,7 @@ export const managedInstallTimeoutMs=180_000
 /** 安装失败的明确错误码（随 WorkError.details 与连接记录下发）：超时与其他失败都可重试。 */
 export type ManagedInstallErrorCode='install-timeout'|'install-failed'
 const installError=(errorCode:ManagedInstallErrorCode,message:string)=>new WorkError('teloa/dependency-unavailable',message,{errorCode,retryable:true})
+export type ManagedContainerPackageTarget={platform:'linux';architecture:'x64'|'arm64';signal:AbortSignal}
 export function managedInstallErrorCode(error:unknown):ManagedInstallErrorCode|undefined{
  const code=error instanceof WorkError?error.details?.errorCode:undefined
  return code==='install-timeout'||code==='install-failed'?code:undefined
@@ -99,7 +100,7 @@ function lockEntries(lock:ManagedPackageLock){
 }
 
 /** 装好的 node_modules/.package-lock.json 与随附 lock 条目集合一致，且逐条 name/version/integrity 相同。 */
-async function installedMatchesLock(dir:string,lock:ManagedPackageLock):Promise<boolean>{
+async function installedMatchesLock(dir:string,lock:ManagedPackageLock,target?:ManagedContainerPackageTarget):Promise<boolean>{
  const lockPath=resolve(dir,'node_modules','.package-lock.json')
  if(!existsSync(lockPath))return false
  try{
@@ -111,7 +112,8 @@ async function installedMatchesLock(dir:string,lock:ManagedPackageLock):Promise<
   if(Object.keys(installedPackages).some(key=>key!==''&&!Object.hasOwn(lock.packages,key)))return false
   return expected.every(([key,entry])=>{
    const got=installedPackages[key]
-   if(got===undefined&&entry.optional===true)return true
+   if(target){const raw=entry as Record<string,unknown>,matches=(key:string,current:string)=>{const list=raw[key];if(list===undefined)return true;if(!Array.isArray(list)||list.some(item=>typeof item!=='string'))throw Error('invalid platform');return !list.includes('!'+current)&&(list.every(item=>(item as string).startsWith('!'))||list.includes(current)||list.includes('any'))};if(!matches('os','linux')||!matches('cpu',target.architecture)||!matches('libc','glibc'))return entry.optional===true&&got===undefined}
+   if(got===undefined&&entry.optional===true&&!target)return true
    return isRecord(got)&&got.name===entry.name&&got.version===entry.version&&got.integrity===entry.integrity
   })
  }catch{
@@ -143,11 +145,12 @@ async function treeDigest(root:string):Promise<string>{
  await walk('')
  return hash.digest('hex')
 }
-async function installVerified(dir:string,lock:ManagedPackageLock):Promise<boolean>{
+async function installVerified(dir:string,lock:ManagedPackageLock,target?:ManagedContainerPackageTarget):Promise<boolean>{
  try{
   const record=JSON.parse(await readFile(resolve(dir,installRecordName),'utf8'))
   if(!isRecord(record)||record.lock!==lockDigest(lock)||typeof record.tree!=='string')return false
-  if(!(await installedMatchesLock(dir,lock)))return false
+  if(target&&record.platform!==target.platform||target&&record.architecture!==target.architecture)return false
+  if(!(await installedMatchesLock(dir,lock,target)))return false
   return await treeDigest(resolve(dir,'node_modules'))===record.tree
  }catch{return false}
 }
@@ -176,9 +179,11 @@ export async function installManagedPackage(root:string,recipe:ManagedPackageRec
  * 逐条核对全部依赖（含传递依赖）的 name/version/integrity 后才改名为 dir；失败删除临时目录，不留半成品。
  * timeoutMs 到时以 SIGKILL 终止 npm，抛 teloa/dependency-unavailable（details.errorCode=install-timeout，可重试），不无限占住串行安装队列。
  */
-export async function installLockedPackage(dir:string,recipe:ManagedPackageRecipe,lock:unknown,npmBin='npm',timeoutMs=managedInstallTimeoutMs,onInstall?:()=>unknown):Promise<string>{
+export async function installLockedPackage(dir:string,recipe:ManagedPackageRecipe,lock:unknown,npmBin='npm',timeoutMs=managedInstallTimeoutMs,onInstall?:()=>unknown,target?:ManagedContainerPackageTarget):Promise<string>{
+ if(target&&(target.platform!=='linux'||!['x64','arm64'].includes(target.architecture)))throw new WorkError('teloa/invalid-input','容器依赖目标平台不正确。')
+ target?.signal.throwIfAborted()
  const verifiedLock=readManagedPackageLock(lock,recipe)
- if(await installVerified(dir,verifiedLock))return dir
+ if(await installVerified(dir,verifiedLock,target)){target?.signal.throwIfAborted();return dir}
  // 真正要跑 npm 之前通知调用方（受管 MCP 据此把连接记为「正在安装」）；复核通过的快路径不通知。
  await onInstall?.()
  await mkdir(dirname(dir),{recursive:true,mode:0o700})
@@ -188,13 +193,18 @@ export async function installLockedPackage(dir:string,recipe:ManagedPackageRecip
   const manifest={name:verifiedLock.name,version:verifiedLock.version,private:true,dependencies:verifiedLock.packages['']?.dependencies??{}}
   await writeFile(resolve(staging,'package.json'),JSON.stringify(manifest),'utf8')
   await writeFile(resolve(staging,'package-lock.json'),JSON.stringify(verifiedLock),'utf8')
+  const isolated=target?['--os=linux','--cpu='+target.architecture,'--libc=glibc','--userconfig='+resolve(staging,'.npmrc-user'),'--globalconfig='+resolve(staging,'.npmrc-global'),'--cache='+resolve(staging,'.npm-cache'),'--registry=https://registry.npmjs.org/']:[]
+  if(target){await writeFile(resolve(staging,'.npmrc-user'),'');await writeFile(resolve(staging,'.npmrc-global'),'');target.signal.throwIfAborted()}
   // 安全必须项：--ignore-scripts 阻止 postinstall（protobufjs 等带有）执行任意命令；npm ci 只按 lock 取包并校验 integrity。
-  await execFileAsync(npmBin,['ci','--ignore-scripts','--no-audit','--no-fund'],{cwd:staging,env:npmEnvironment(),timeout:timeoutMs,killSignal:'SIGKILL'}).catch((error:unknown)=>{
+  await execFileAsync(npmBin,['ci','--ignore-scripts','--no-audit','--no-fund',...isolated],{cwd:staging,env:target?{PATH:process.env.PATH}:npmEnvironment(),timeout:timeoutMs,killSignal:'SIGKILL',...(target?{signal:target.signal}:{})}).catch((error:unknown)=>{
+   target?.signal.throwIfAborted()
    if((error as {killed?:unknown}).killed)throw installError('install-timeout',`安装包 ${recipe.package}@${recipe.version} 超过 ${Math.ceil(timeoutMs/1000)} 秒未装完，已中止并清理未装完的文件；请检查网络后重试。`)
    throw installError('install-failed',`安装包 ${recipe.package}@${recipe.version} 安装失败，已清理未装完的文件；请稍后重试。`)
   })
-  if(!(await installedMatchesLock(staging,verifiedLock)))throw installError('install-failed',`安装包 ${recipe.package}@${recipe.version} 依赖核对失败，已清理未装完的文件；请稍后重试。`)
-  await writeFile(resolve(staging,installRecordName),JSON.stringify({lock:lockDigest(verifiedLock),tree:await treeDigest(resolve(staging,'node_modules'))}),{encoding:'utf8',mode:0o600})
+  target?.signal.throwIfAborted()
+  if(!(await installedMatchesLock(staging,verifiedLock,target)))throw installError('install-failed',`安装包 ${recipe.package}@${recipe.version} 依赖核对失败，已清理未装完的文件；请稍后重试。`)
+  await writeFile(resolve(staging,installRecordName),JSON.stringify({lock:lockDigest(verifiedLock),tree:await treeDigest(resolve(staging,'node_modules')),...(target?{platform:target.platform,architecture:target.architecture}:{})}),{encoding:'utf8',mode:0o600})
+  if(target){await rm(resolve(staging,'.npm-cache'),{recursive:true,force:true});await rm(resolve(staging,'.npmrc-user'));await rm(resolve(staging,'.npmrc-global'));target.signal.throwIfAborted()}
   await rm(dir,{recursive:true,force:true})
   await rename(staging,dir)
   return dir

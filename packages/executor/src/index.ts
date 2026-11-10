@@ -6,8 +6,10 @@ import {programArchive} from './archive.ts'
 import {containerBootstrap} from './bootstrap.ts'
 import {ExecutorError,invalid,unavailable,programPath,environmentName,networkRequest,maxMessageBytes,maxNetworkBodyBytes,type ContainerProgram,type ExecutionPorts} from './protocol.ts'
 export {ExecutorError,type ContainerProgram,type ExecutionPorts,type ProgramFile,type NetworkRequest} from './protocol.ts'
+export {programPath} from './protocol.ts'
 
 export type ContainerExecutorOptions={socketPath:string;image:string;installationId:string}
+export type ContainerRuntime={kind:'node';platform:'linux';architecture:'x64'|'arm64';image:string}
 export type RunningProgram={send:(message:unknown)=>Promise<void>;close:()=>Promise<void>;readonly containerId:string;readonly closed:boolean}
 type Bundle={volume:string;pending:Promise<void>}
 const label='ai.teloa.executor'
@@ -21,8 +23,8 @@ export function createContainerExecutor(options:ContainerExecutorOptions){
  const image=options.image,installationId=options.installationId
  const engine=new DockerEngine(options.socketPath),instance=randomUUID(),stop=new AbortController(),bundles=new Map<string,Bundle>(),runs=new Map<string,()=>Promise<void>>()
  const labels={[label]:instance,[label+'.installation']:installationId}
- let disposed=false,opening=0,engineCheck:Promise<void>|undefined
- const checkEngine=()=>engineCheck??=(async()=>{const info=await engine.request('GET','/info');if(info.OSType!=='linux'||!info.MemoryLimit||!info.CpuCfsQuota||!info.PidsLimit)throw unavailable();const infoImage=await engine.request('GET','/images/'+encodeURIComponent(image)+'/json');if(Object.keys(infoImage.Config?.Volumes??{}).length)throw unavailable()})().catch(error=>{engineCheck=undefined;throw error})
+ let disposed=false,opening=0,engineCheck:Promise<ContainerRuntime>|undefined
+ const checkEngine=()=>engineCheck??=(async():Promise<ContainerRuntime>=>{const info=await engine.request('GET','/info');if(info.OSType!=='linux'||!info.MemoryLimit||!info.CpuCfsQuota||!info.PidsLimit)throw unavailable();const infoImage=await engine.request('GET','/images/'+encodeURIComponent(image)+'/json');if(infoImage.Os!=='linux'||!['amd64','arm64'].includes(infoImage.Architecture)||Object.keys(infoImage.Config?.Volumes??{}).length)throw unavailable();return {kind:'node',platform:'linux',architecture:infoImage.Architecture==='amd64'?'x64':'arm64',image}})().catch(error=>{engineCheck=undefined;throw error})
  const remove=async(name:string)=>{const value=await engine.request('GET','/containers/'+name+'/json',undefined,AbortSignal.timeout(10000),true);if(!value)return false;if(value.Config?.Labels?.[label]!==instance)throw unavailable();await engine.request('DELETE','/containers/'+name+'?force=1&v=1');return true}
  const bundleFor=async(data:Buffer,digest:string):Promise<Bundle>=>{
   let bundle=bundles.get(digest)
@@ -43,6 +45,7 @@ export function createContainerExecutor(options:ContainerExecutorOptions){
  }
  return {
   instanceId:instance,
+  runtime:checkEngine,
   async open(value:ContainerProgram,ports:ExecutionPorts,signal:AbortSignal):Promise<RunningProgram>{
    fields(value,['isolationKey','files','entry','args','environment','baseUrlVariable']);programPath(value.entry)
    if(typeof value.isolationKey!=='string'||!/^[a-f0-9]{64}$/.test(value.isolationKey)||!Array.isArray(value.args)||value.args.length>50||value.args.some(v=>typeof v!=='string'||v.length>1000||v.includes('\0')))throw invalid()

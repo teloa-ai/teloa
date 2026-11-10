@@ -1,10 +1,24 @@
 import {WebSocket} from 'ws'
-import type {ContainerProgram,ExecutionPorts,RunningProgram} from './index.ts'
+import {request} from 'node:http'
+import type {ContainerProgram,ExecutionPorts,RunningProgram,ContainerRuntime} from './index.ts'
 import {ExecutorError,unavailable,maxMessageBytes,networkRequest} from './protocol.ts'
 import {controlPath,controlToken,executorRoute,maxProgramFrame,programToWire,record,responseToWire} from './wire.ts'
 
+export type ExecutorClientOptions={controlSocket:string;token:string}
+/** 只返回平台执行环境；依赖准备使用容器平台，不能猜宿主操作系统。 */
+export async function executorRuntime(options:ExecutorClientOptions,signal:AbortSignal):Promise<ContainerRuntime>{
+ record(options,['controlSocket','token']);const socketPath=controlPath(options.controlSocket),token=controlToken(options.token)
+ return new Promise((resolve,reject)=>{
+  const req=request({socketPath,path:'/v1/health',headers:{authorization:'Bearer '+token},signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])},res=>{
+   const chunks:Buffer[]=[];let size=0
+   res.on('data',(chunk:Buffer)=>{if((size+=chunk.length)>4096){res.destroy();reject(unavailable())}else chunks.push(chunk)});res.on('error',()=>reject(unavailable()))
+   res.on('end',()=>{try{if(res.statusCode!==200)throw unavailable();const row=record(JSON.parse(Buffer.concat(chunks).toString()),['ready','protocol','runtime']),runtime=record(row.runtime,['kind','platform','architecture','image']);if(row.ready!==true||row.protocol!=='teloa.execution/v1'||runtime.kind!=='node'||runtime.platform!=='linux'||!['x64','arm64'].includes(runtime.architecture as string)||typeof runtime.image!=='string'||!/@sha256:[a-f0-9]{64}$/.test(runtime.image))throw unavailable();resolve(runtime as ContainerRuntime)}catch{reject(unavailable())}})
+  });req.on('error',()=>reject(unavailable()));req.end()
+ })
+}
+
 /** 应用宿主只使用本客户端，不持有 Docker socket；每条连接固定一个真实执行上下文，不自动重连或重放。 */
-export async function openExecutorProgram(options:{controlSocket:string;token:string},program:ContainerProgram,ports:ExecutionPorts,signal:AbortSignal):Promise<RunningProgram>{
+export async function openExecutorProgram(options:ExecutorClientOptions,program:ContainerProgram,ports:ExecutionPorts,signal:AbortSignal):Promise<RunningProgram>{
  record(options,['controlSocket','token']);const path=controlPath(options.controlSocket),token=controlToken(options.token);signal.throwIfAborted()
  const ws=new WebSocket('ws+unix:'+path+':'+executorRoute,{headers:{authorization:'Bearer '+token},perMessageDeflate:false,maxPayload:maxMessageBytes,handshakeTimeout:10000}),requests=new Map<string,AbortController>()
  let id='',ended=false,submitted=false,acknowledged=false,notified=false,closePromise:Promise<void>|undefined,resolveReady=()=>{},rejectReady=(_e:unknown)=>{},resolveClosed=()=>{},rejectClosed=(_e:unknown)=>{}

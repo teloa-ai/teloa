@@ -795,6 +795,9 @@ importers:
       '@teloa/device-gateway':
         specifier: workspace:*
         version: link:../device-gateway
+      '@teloa/executor':
+        specifier: workspace:*
+        version: link:../executor
       '@zip.js/zip.js':
         specifier: 2.14.0
         version: 2.14.0

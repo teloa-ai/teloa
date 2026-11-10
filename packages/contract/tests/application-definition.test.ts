@@ -51,14 +51,13 @@ test('MCP 允许未知工具目录，必须按身份发现；配套 Skill 为固
 const program=():ApplicationMcpProgram=>({runtime:'node',package:'@example/logs-mcp',version:'1.2.3',integrity:'sha512-'+Buffer.alloc(64).toString('base64'),bin:'dist/server.js',args:['--stdio'],dependencyLock:{path:'deps/package-lock.json',sha256:'a'.repeat(64)},credentials:[{field:'token',variable:'LOGS_TOKEN'}],baseUrlVariable:'LOGS_URL'})
 const localMcp=(overrides:Record<string,unknown>={})=>({...definition(),authentication:{kind:'bearer'},capabilities:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:program()},...overrides})
 
-test('本地 MCP 固定程序及依赖摘要，凭据字段只映射变量，旧未配置定义继续可读',()=>{
+test('本地 MCP 必须提供固定程序及依赖摘要，凭据字段只映射变量',()=>{
  const value=readApplicationDefinition(localMcp());assert.deepEqual(value,localMcp())
  for(const authentication of [{kind:'none'},{kind:'basic'},{kind:'api-key',in:'header',name:'X-Api-Key'}]){
   const credentials=authentication.kind==='none'?[]:authentication.kind==='basic'?[{field:'username',variable:'LOGS_USER'},{field:'password',variable:'LOGS_PASSWORD'}]:[{field:'key',variable:'LOGS_KEY'}]
   assert.doesNotThrow(()=>readApplicationDefinition(localMcp({authentication,capabilities:{...value.capabilities,program:{...program(),credentials}}})))
  }
- const legacy={kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[]}
- assert.deepEqual(readApplicationDefinition(localMcp({capabilities:legacy})).capabilities,legacy)
+ assert.throws(()=>readApplicationDefinition(localMcp({capabilities:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[]}})),{code:'teloa/invalid-input'})
  assert.throws(()=>readApplicationDefinition(localMcp({capabilities:{...value.capabilities,transport:'http'}})),{code:'teloa/invalid-input'})
 })
 

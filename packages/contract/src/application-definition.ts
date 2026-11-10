@@ -24,7 +24,7 @@ export type ApplicationMcpProgram={
 export type ApplicationCapabilities=
  |{kind:'http';operations:ApplicationOperation[];restrictedHttp:boolean}
  |{kind:'mcp';transport:'http';discovery:'per-identity';requiredTools:string[]}
- |{kind:'mcp';transport:'stdio';discovery:'per-identity';requiredTools:string[];program?:ApplicationMcpProgram}
+ |{kind:'mcp';transport:'stdio';discovery:'per-identity';requiredTools:string[];program:ApplicationMcpProgram}
 export type ApplicationDefinition={format:'teloa.application/v1';identity:MarketResourceIdentity;version:string;title:string;description:string;authentication:ApplicationAuthentication;capabilities:ApplicationCapabilities;companionSkills:ApplicationResourceReference[]}
 
 const bad=(message='应用定义格式不正确或包含运行配置。')=>new WorkError('teloa/invalid-input',message)
@@ -108,7 +108,7 @@ export function readApplicationDefinition(value:unknown):ApplicationDefinition{
   const requiredTools=array(raw.requiredTools).map(value=>text(value,64))
   if(requiredTools.some(name=>!/^[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?$/.test(name)||name.includes('..'))||new Set(requiredTools).size!==requiredTools.length)throw bad()
   capabilities=raw.transport==='stdio'
-   ?{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools,...(raw.program===undefined?{}:{program:mcpProgram(raw.program,auth)})}
+   ?{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools,program:mcpProgram(raw.program,auth)}
    :{kind:'mcp',transport:'http',discovery:'per-identity',requiredTools}
  }else throw bad()
  const companionSkills=array(row.companionSkills).map(reference),identity=readMarketResourceIdentity(row.identity)

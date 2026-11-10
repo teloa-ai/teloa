@@ -92,6 +92,7 @@
     "@teloa/backend": "workspace:*",
     "@teloa/contract": "workspace:*",
     "@teloa/device-gateway": "workspace:*",
+    "@teloa/executor": "workspace:*",
     "@zip.js/zip.js": "2.14.0",
     "undici": "8.11.2",
     "ws": "8.21.3",

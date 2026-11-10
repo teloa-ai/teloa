@@ -8,7 +8,7 @@ import {spawn,execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {createServer,request} from 'node:http'
 import {WebSocket} from 'ws'
-import {openExecutorProgram} from '../src/client.ts'
+import {executorRuntime,openExecutorProgram} from '../src/client.ts'
 import {startExecutorService} from '../src/service.ts'
 import {DockerEngine} from '../src/docker.ts'
 import type {ContainerProgram,ExecutionPorts,RunningProgram} from '../src/index.ts'
@@ -79,7 +79,7 @@ async function raw(config:Awaited<ReturnType<typeof configuration>>,headers:Reco
 test('独立服务仅接受安装令牌和新协议，浏览器 Origin、无凭据和旧格式均不能创建工作容器',{timeout:240000},async()=>{
  const config=await configuration(),service=launch(config.file)
  try{
-  await service.ready;assert.deepEqual(await health(config),{status:200,body:'{"ready":true,"protocol":"teloa.execution/v1"}'});assert.equal((await lstat(config.controlSocket)).mode&0o777,0o600)
+  await service.ready;const runtime=await executorRuntime(config.client,new AbortController().signal);assert.equal(runtime.platform,'linux');assert.ok(['x64','arm64'].includes(runtime.architecture));assert.equal(runtime.image,image);assert.deepEqual(await health(config),{status:200,body:JSON.stringify({ready:true,protocol:'teloa.execution/v1',runtime})});assert.equal((await lstat(config.controlSocket)).mode&0o777,0o600)
   assert.equal((await health(config,{})).status,401);assert.equal((await health(config,{authorization:'Bearer '+config.token,origin:'https://example.test'})).status,401)
   assert.equal(await raw(config,{}),401);assert.equal(await raw(config,{authorization:'Bearer '+config.token,origin:'https://example.test'}),401)
   assert.equal(await raw(config,{authorization:'Bearer '+config.token},{type:'open',program:{command:'node',args:['arbitrary.js']}}),101)

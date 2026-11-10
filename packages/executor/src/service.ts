@@ -17,12 +17,13 @@ export async function startExecutorService(options:ExecutorServiceOptions){
  const path=controlPath(options.controlSocket),token=Buffer.from(controlToken(options.token)),sharedGroup=options.sharedGroup??false
  if(typeof sharedGroup!=='boolean')throw unavailable()
  const driver=createContainerExecutor({socketPath:options.socketPath,image:options.image,installationId:options.installationId}),engine=new DockerEngine(options.socketPath)
+ const runtime=await driver.runtime()
  const wss=new WebSocketServer({noServer:true,perMessageDeflate:false,maxPayload:maxProgramFrame}),peers=new Set<()=>Promise<void>>()
  let ready=false,starting=true,closing:Promise<void>|undefined,lease:Awaited<ReturnType<typeof acquireExecutorLease>>|undefined,reaper:ReturnType<typeof setInterval>|undefined,sweeping=false,bound=false
  let resolveClosed=()=>{},rejectClosed=(_error:unknown)=>{}
  const closed=new Promise<void>((resolve,reject)=>{resolveClosed=resolve;rejectClosed=reject});void closed.catch(()=>{})
  const authorized=(request:IncomingMessage)=>{const value=request.headers.authorization;if(typeof value!=='string'||!value.startsWith('Bearer ')||request.headers.origin!==undefined)return false;const actual=Buffer.from(value.slice(7));return actual.length===token.length&&timingSafeEqual(actual,token)}
- const server=createServer({maxHeaderSize:8192,requestTimeout:10000,headersTimeout:10000},(req,res)=>{res.setHeader('cache-control','no-store');if(!authorized(req)){res.writeHead(401).end();return}if(ready&&req.method==='GET'&&req.url==='/v1/health'){res.writeHead(200,{'content-type':'application/json'}).end('{"ready":true,"protocol":"teloa.execution/v1"}');return}res.writeHead(404).end()})
+ const server=createServer({maxHeaderSize:8192,requestTimeout:10000,headersTimeout:10000},(req,res)=>{res.setHeader('cache-control','no-store');if(!authorized(req)){res.writeHead(401).end();return}if(ready&&req.method==='GET'&&req.url==='/v1/health'){res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({ready:true,protocol:'teloa.execution/v1',runtime}));return}res.writeHead(404).end()})
  const close=():Promise<void>=>{if(closing)return closing;closing=Promise.resolve().then(async()=>{
   ready=false;clearInterval(reaper)
   try{await Promise.allSettled([...peers].map(finish=>finish()));await driver.dispose()}
