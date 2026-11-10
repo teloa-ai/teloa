@@ -635,16 +635,45 @@ export class ApplicationAccessService{
    return {row,subject,fixed,c,identity}
  }
  async mcpIdentityForRun(owner:string,run:ApplicationCaller,call:{application:string;operation:string}):Promise<ApplicationExecutionIdentity|null>{return this.tx(owner,async db=>{const {row,fixed,c,identity}=await this.runIdentity(db,owner,run,call.application);if(!fixed.grants.some(grant=>grant.operation===call.operation&&applicationOperationGrants(row.tool_argument_rules).some(value=>isDeepStrictEqual(value,grant))))throw forbidden();return c.definition.capabilities.kind==='mcp'?executionIdentity(c,identity):null})}
+ private async currentCallGrants(db:PoolClient,owner:string,subject:ApplicationSubject,fixed:ApplicationRunBinding):Promise<ApplicationOperationGrant[]>{
+  if(subject.kind==='employee'){
+   const role=(await db.query('select state from teloa_roles where owner_id=$1 and id=$2 for share',[owner,subject.id])).rows[0];if(role?.state!=='active')throw forbidden()
+   const latest=(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[subject.id])).rows[0],grant=latest?readRoleToolGrant(latest):undefined
+   return grant?.state==='active'?applicationOperationGrants(grant.rules):[]
+  }
+  const permissions=(await db.query('select version,value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0];if(permissions?.version!==fixed.ownerPermissionVersion)throw forbidden()
+  return permissions?.value?.map(readApplicationOperationGrant)??[]
+ }
+ /** 程序启动前核对固定 Run 与当前操作交集；不要求新进程已完成目录握手。 */
+ async mcpProgramScope(owner:string,run:ApplicationCaller,call:{application:string;operation:string;parameters:Record<string,unknown>}):Promise<{key:string;identity:ApplicationExecutionIdentity}>{return this.tx(owner,async db=>{
+  const {row,subject,fixed,c,identity}=await this.runIdentity(db,owner,run,call.application)
+  if(c.definition.capabilities.kind!=='mcp'||c.definition.capabilities.transport!=='stdio')throw forbidden()
+  const current=await this.currentCallGrants(db,owner,subject,fixed),allowed=applicationOperationGrants(row.tool_argument_rules)
+  const permitted=fixed.grants.flatMap(grant=>{
+   const live=current.find(value=>value.application===grant.application&&value.connectionId===c.id&&value.operation===grant.operation&&value.toolHash===grant.toolHash&&value.toolRevision===grant.toolRevision)
+   return live&&grant.httpScope===undefined&&allowed.some(value=>isDeepStrictEqual(value,grant))?[{fixed:grant,current:live}]:[]
+  }).sort((a,b)=>a.fixed.operation.localeCompare(b.fixed.operation)),selected=permitted.find(p=>p.fixed.operation===call.operation)
+  if(!selected)throw forbidden()
+  for(const rule of [selected.fixed,selected.current])for(const [key,values] of Object.entries(readApplicationParameterLimits(JSON.parse(rule.parameterLimits))))if(!Object.hasOwn(call.parameters,key)||!values.some(value=>value===call.parameters[key]))throw forbidden()
+  return {key:hash({owner,run,permitted}),identity:executionIdentity(c,identity)}
+ })}
+ /** 本地实例各自握手，但相同目录不反复令其他实例的目录进入 refreshing。 */
+ async publishLocalMcpCatalog(owner:string,expected:ApplicationExecutionIdentity,result:{tools:ApplicationMcpToolDefinition[];protocolVersion:string},assertCurrent?:(db?:PoolClient)=>Promise<void>):Promise<ApplicationMcpCatalog>{return this.tx(owner,async db=>{
+  const c=await connection(db,owner,expected.connection.id,true),current=executionIdentity(c,await currentIdentity(db,owner,expected.binding.subject,c,true))
+  if(!sameApplicationExecutionIdentity(current,expected)||c.definition.capabilities.kind!=='mcp'||c.definition.capabilities.transport!=='stdio')throw forbidden()
+  await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['application-mcp:'+owner+':'+current.binding.id])
+  const prior=await applicationMcpCatalog(db,owner,current,false),tools=nextApplicationMcpTools(prior?.tools??[],result.tools)
+  await assertCurrent?.(db)
+  if(prior?.state==='ready'&&applicationMcpContextMatches(prior,current)&&isDeepStrictEqual(prior.tools,tools)&&prior.protocolVersion===result.protocolVersion)return prior
+  const value=readApplicationMcpCatalog({...applicationMcpContext(current),version:(prior?.version??0)+1,state:'ready',protocolVersion:result.protocolVersion,checkedAt:this.identity.now(),tools})
+  await db.query('insert into teloa_application_mcp_catalogs values($1,$2,$3) on conflict(owner_id,binding_id) do update set value=excluded.value',[owner,current.binding.id,JSON.stringify(value)]);await assertCurrent?.(db);return value
+ })}
  async authorize(owner:string,run:ApplicationCaller,call:{application:string;operation:string;parameters:Record<string,unknown>}):Promise<{fixed:ApplicationRunBinding;grant:ApplicationOperationGrant;credential:ApplicationCredential|null;materialId:string|null;proxy?:ApplicationProxyIdentity;mcpTool?:ApplicationMcpTool}>{
   return this.tx(owner,async db=>{
    const {row,subject,fixed,c,identity}=await this.runIdentity(db,owner,run,call.application)
    const grant=fixed.grants.map(readApplicationOperationGrant).find(value=>value.operation===call.operation&&value.connectionId===c.id)
    if(!grant||!applicationOperationGrants(row.tool_argument_rules).some(value=>isDeepStrictEqual(value,grant)))throw forbidden()
-   let current:ApplicationOperationGrant[]
-   if(subject.kind==='employee'){
-    const role=(await db.query('select state from teloa_roles where owner_id=$1 and id=$2 for share',[owner,subject.id])).rows[0];if(role?.state!=='active')throw forbidden()
-    const latest=(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[subject.id])).rows[0];const g=latest?readRoleToolGrant(latest):undefined;current=g?.state==='active'?applicationOperationGrants(g.rules):[]
-   }else{const permissions=(await db.query('select version,value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0];if(permissions?.version!==fixed.ownerPermissionVersion)throw forbidden();current=permissions?.value?.map(readApplicationOperationGrant)??[]}
+   const current=await this.currentCallGrants(db,owner,subject,fixed)
    // 继续运行可以收窄权限，新增授权不会扩大原准备范围。
    const live=current.find(value=>value.application===call.application&&value.connectionId===c.id&&value.operation===call.operation);if(!live)throw forbidden()
    let mcpTool:ApplicationMcpTool|undefined

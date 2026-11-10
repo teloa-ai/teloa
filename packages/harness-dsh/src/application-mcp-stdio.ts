@@ -21,13 +21,14 @@ export class ContainerMcpTransport implements Transport{
  private run?:RunningProgram
  private closing?:Promise<void>
  private notified=false
+ private pending=new Set<string|number>()
  constructor(options:ExecutorClientOptions,program:ContainerProgram,ports:ContainerMcpPorts,signal:AbortSignal){this.options={...options};this.program=program;this.ports=ports;this.signal=signal}
- private ended(){if(this.notified)return;this.notified=true;this.stop.abort();this.onclose?.()}
+ private ended(){if(this.notified)return;this.notified=true;this.pending.clear();this.stop.abort();this.onclose?.()}
  async start(){
   if(this.opening||this.stop.signal.aborted)throw unavailable()
   this.opening=openExecutorProgram(this.options,this.program,{assertCurrent:this.ports.assertCurrent,...(this.ports.request?{request:this.ports.request}:{}),closed:()=>this.ended(),message:value=>{
    if(this.stop.signal.aborted)return
-   try{this.onmessage?.(JSONRPCMessageSchema.parse(value))}catch{try{this.onerror?.(unavailable())}finally{void this.close().catch(()=>{})}}
+   try{const message=JSONRPCMessageSchema.parse(value);if(!('method'in message)&&message.id!==undefined)this.pending.delete(message.id);this.onmessage?.(message)}catch{try{this.onerror?.(unavailable())}finally{void this.close().catch(()=>{})}}
   }},AbortSignal.any([this.stop.signal,this.signal]))
   try{this.run=await this.opening;if(this.stop.signal.aborted)throw unavailable()}catch(error){this.ended();throw error}
  }
@@ -35,9 +36,11 @@ export class ContainerMcpTransport implements Transport{
  async send(message:JSONRPCMessage){
   if(this.stop.signal.aborted||!this.run)throw unavailable()
   const fixed=JSONRPCMessageSchema.parse(message)
-  // 协议取消不能保证第三方停止后台网络；终止该隔离实例，不将其他身份放在同一实例中。
-  if('method' in fixed&&fixed.method==='notifications/cancelled'){await this.close();return}
-  await this.ports.beforeSend(fixed);if(this.stop.signal.aborted)throw unavailable();await this.run.send(fixed)
+  // SDK 也可能在已完成请求的 signal 后来结束时发出取消；只终止仍在途的请求所属实例。
+  if('method' in fixed&&fixed.method==='notifications/cancelled'){const id=fixed.params?.requestId;if((typeof id==='string'||typeof id==='number')&&this.pending.has(id))await this.close();return}
+  const id='method'in fixed&&'id'in fixed?fixed.id:undefined
+  if(id!==undefined){if(this.pending.has(id)||this.pending.size>=256)throw unavailable();this.pending.add(id)}
+  try{await this.ports.beforeSend(fixed);if(this.stop.signal.aborted)throw unavailable();await this.run.send(fixed)}catch(error){if(id!==undefined)this.pending.delete(id);throw error}
  }
  close():Promise<void>{
   if(this.closing)return this.closing

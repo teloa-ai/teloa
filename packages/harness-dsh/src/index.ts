@@ -168,6 +168,8 @@ import {registerApplicationTool} from './application-tool.ts'
 import type {ToolExecution} from '@deepseek-ai/dsh-tools'
 import {createOwnerApplicationCaller,registerApplicationConversationTools,applicationTargetInputBoundary,type OwnerApplicationPorts} from './application-conversation.ts'
 import {createApplicationMcpRuntime} from './application-mcp.ts'
+import {createApplicationLocalMcpRuntime} from './application-mcp-local.ts'
+import {createApplicationProgramProvider} from './application-program-provider.ts'
 import {createApplicationSkillHttpHandler,registerSkillHttpApplicationTool} from './application-skill-http.ts'
 import {applicationSkillHttpEndpoints,readApplicationSkillHttpSource,industryUpdateCanonical} from '@teloa/contract'
 import {createMarketContentHandler,marketContentEndpoints,encodeReceipt as encodeMarketReceipt} from './market-content.ts'
@@ -1677,7 +1679,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const marketCategoryHandler=createMarketCategoryHandler(owner,async()=>new MarketCategoryConfigurationService((await resources.database()).pool))
   const applicationMaterials=applicationMaterialStore(ctx.credentials)
   const applicationService=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new ApplicationAccessService(pool,new MarketContentStore(pool,identity),applicationMaterials,identity)}
-  const applicationMcp=createApplicationMcpRuntime(owner,applicationService)
+  const applicationMcp=createApplicationMcpRuntime(owner,applicationService,undefined,createApplicationLocalMcpRuntime(owner,applicationService,createApplicationProgramProvider(owner,applicationService,runtimeRoot)))
   ctx.effect(()=>()=>applicationMcp.dispose())
   const applicationHandler=createApplicationAccessHandler(owner,applicationService,(input,current)=>applicationMcp.discover(input,current),async({sessionId,employee})=>{
     const resolved=await ctx.sessionController.resolveAgent(brandString<SessionId>(sessionId))

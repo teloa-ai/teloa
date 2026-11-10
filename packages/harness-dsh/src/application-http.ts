@@ -11,7 +11,7 @@ import {readCapped,decodeBody,redactThenCut} from './skill-http-tool.ts'
 import {readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
 import {createApplicationOAuthRuntime,applicationOAuthTokenValid,type ApplicationOAuthRuntime} from './application-oauth.ts'
 
-export type ApplicationHttpRequest={url:URL;method:string;headers:Record<string,string>;body?:string}
+export type ApplicationHttpRequest={url:URL;method:string;headers:Record<string,string>;body?:string|Uint8Array}
 export type ApplicationHttpTransport={oauth?:ApplicationOAuthRuntime;request:(connection:ApplicationConnection,request:ApplicationHttpRequest,signal:AbortSignal,identityKey:string,beforeSend?:()=>Promise<void>,proxyPermit?:ApplicationProxyPermit)=>Promise<Response>;dispose:()=>void}
 /** 按固定命名操作或单独授权的 HTTP 范围构造请求；身份与连接均由宿主提供。 */
 export function applicationHttpRequest(c:ApplicationConnection,grant:ApplicationOperationGrant,parameters:Record<string,unknown>,material:ApplicationMaterial,accessToken?:string):ApplicationHttpRequest{

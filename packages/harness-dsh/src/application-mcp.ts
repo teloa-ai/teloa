@@ -3,12 +3,13 @@ import {AsyncLocalStorage} from 'node:async_hooks'
 import {isDeepStrictEqual} from 'node:util'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import {ToolListChangedNotificationSchema,CallToolResultSchema} from '@modelcontextprotocol/sdk/types.js'
+import {ToolListChangedNotificationSchema,CallToolResultSchema,type CallToolResult} from '@modelcontextprotocol/sdk/types.js'
 import {AjvJsonSchemaValidator} from '@modelcontextprotocol/sdk/validation/ajv'
 import {WorkError,applicationFields,applicationId,encodedForms,redactSecrets,readApplicationSubject,readApplicationMcpToolDefinition,type ApplicationMcpCatalog,type ApplicationMcpTool,type ApplicationMcpToolDefinition} from '@teloa/contract'
 import {applicationMcpContext,applicationMcpHash,validateApplicationMaterial,type ApplicationAccessService,type ApplicationExecutionIdentity,type ApplicationMaterial} from '@teloa/backend'
 import {applicationAuthentication,applicationHttpResponse,createApplicationHttpTransport,type ApplicationHttpTransport} from './application-http.ts'
 import type {ApplicationCaller} from './application-tool.ts'
+import type {ApplicationLocalMcpRuntime,ApplicationBoundaryCheck} from './application-mcp-local.ts'
 
 type DiscoveryCheck=NonNullable<Parameters<ApplicationAccessService['beginMcpDiscovery']>[2]>
 type Call={application:string;operation:string;parameters:Record<string,unknown>}
@@ -25,6 +26,12 @@ const validator=(schema:Record<string,unknown>)=>{
  validators.set(key,compiled);return compiled
 }
 export function validateApplicationMcpArguments(tool:ApplicationMcpTool,parameters:Record<string,unknown>):void{try{if(!validator(tool.inputSchema)(parameters).valid)throw Error()}catch{throw new WorkError('teloa/invalid-input','参数不符合已授权 MCP 工具的输入结构。')}}
+export function applicationMcpResult(result:CallToolResult,tool:ApplicationMcpTool,material:ApplicationMaterial,additionalSecrets:string[]=[]):Promise<string>{
+ if(tool.outputSchema&&!result.isError&&(!result.structuredContent||!validator(tool.outputSchema)(result.structuredContent).valid))throw unavailable()
+ const known=[...Object.values(material),...additionalSecrets];if(material.username!==undefined&&material.password!==undefined)known.push(Buffer.from(material.username+':'+material.password).toString('base64'))
+ const scrub=(value:unknown):unknown=>typeof value==='string'?redactSecrets(value,known):Array.isArray(value)?value.map(scrub):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,item])=>[redactSecrets(key,known),scrub(item)])):value
+ return applicationHttpResponse(new Response(JSON.stringify(scrub(result)),{headers:{'content-type':'application/json'}}),material)
+}
 export function boundedApplicationMcpResponse(response:Response,stream:boolean):Response{
  if(!response.body)return response
  let size=0,frame=0,line=0,cr=false
@@ -41,7 +48,7 @@ export function boundedApplicationMcpResponse(response:Response,stream:boolean):
  return new Response(body,{status:response.status,headers:response.headers})
 }
 /** 每个真实绑定和材料版本独立握手；不向全局原生工具表注册远端工具。 */
-export function createApplicationMcpRuntime(owner:string,service:()=>Promise<ApplicationAccessService>,http:ApplicationHttpTransport=createApplicationHttpTransport()){
+export function createApplicationMcpRuntime(owner:string,service:()=>Promise<ApplicationAccessService>,http:ApplicationHttpTransport=createApplicationHttpTransport(),local?:ApplicationLocalMcpRuntime){
  const entries=new Map<string,Entry>(),active=new AsyncLocalStorage<ActiveCall>();let disposed=false
  const close=(entry:Entry)=>{entry.closed=true;clearTimeout(entry.timer);entry.stop.abort();void entry.client.close().catch(()=>{})}
  const check=async(entry:Entry)=>{if(disposed||entry.closed||entry.broken)throw unavailable();await(await service()).assertIdentity(owner,entry.identity)}
@@ -122,19 +129,15 @@ export function createApplicationMcpRuntime(owner:string,service:()=>Promise<App
  const ensureLocks=new Map<string,Promise<void>>()
  const ensure=(identity:ApplicationExecutionIdentity,signal:AbortSignal,force=false,guard?:DiscoveryCheck):Promise<Entry>=>{const key=JSON.stringify(applicationMcpContext(identity)),result=(ensureLocks.get(key)??Promise.resolve()).then(()=>ensureInternal(identity,signal,force,guard)),tail=result.then(()=>{},()=>{});ensureLocks.set(key,tail);void tail.then(()=>{if(ensureLocks.get(key)===tail)ensureLocks.delete(key)});return result}
  return {
-  async discover(input:unknown,assertCurrent:(...args:Parameters<DiscoveryCheck>)=>void|Promise<void>=()=>{},signal=AbortSignal.timeout(30000)){const row=applicationFields(input,['requestId','subject','connectionId']);applicationId(row.requestId);await assertCurrent();const identity=await(await service()).resolveIdentity(owner,readApplicationSubject(row.subject),applicationId(row.connectionId));if(identity.connection.definition.capabilities.kind!=='mcp'||identity.connection.definition.capabilities.transport!=='http')throw unavailable();const entry=await ensure(identity,signal,true,async db=>{await assertCurrent(db)});await assertCurrent();return entry.catalog!},
-  async prepare(run:ApplicationCaller,call:Call,signal:AbortSignal){const identity=await(await service()).mcpIdentityForRun(owner,run,call);if(identity)await ensure(identity,signal)},
+  async discover(input:unknown,assertCurrent:(...args:Parameters<DiscoveryCheck>)=>void|Promise<void>=()=>{},signal=AbortSignal.timeout(30000)){const row=applicationFields(input,['requestId','subject','connectionId']);applicationId(row.requestId);await assertCurrent();const identity=await(await service()).resolveIdentity(owner,readApplicationSubject(row.subject),applicationId(row.connectionId));if(identity.connection.definition.capabilities.kind!=='mcp')throw unavailable();if(identity.connection.definition.capabilities.transport==='stdio'){if(!local)throw unavailable();return local.discover(identity,async db=>{await assertCurrent(db)},signal)}const entry=await ensure(identity,signal,true,async db=>{await assertCurrent(db)});await assertCurrent();return entry.catalog!},
+  async prepare(run:ApplicationCaller,call:Call,signal:AbortSignal,boundary?:ApplicationBoundaryCheck){const identity=await(await service()).mcpIdentityForRun(owner,run,call);if(identity?.connection.definition.capabilities.kind==='mcp'&&identity.connection.definition.capabilities.transport==='stdio'){if(!local||!boundary)throw unavailable();await local.prepare(run,call,signal,boundary)}else if(identity)await ensure(identity,signal)},
   async call(run:ApplicationCaller,call:Call,tool:ApplicationMcpTool,signal:AbortSignal,beforeSend:()=>Promise<void>,recheck?:()=>Promise<void>):Promise<string>{
-   const identity=await(await service()).mcpIdentityForRun(owner,run,call);if(!identity)throw unavailable();const entry=await ensure(identity,signal),current=entry.catalog?.tools.find(value=>value.name===tool.name&&value.available)
+   const identity=await(await service()).mcpIdentityForRun(owner,run,call);if(!identity)throw unavailable();if(identity.connection.definition.capabilities.kind==='mcp'&&identity.connection.definition.capabilities.transport==='stdio'){if(!local||!recheck)throw unavailable();return local.call(run,call,tool,signal,beforeSend,recheck)}const entry=await ensure(identity,signal),current=entry.catalog?.tools.find(value=>value.name===tool.name&&value.available)
    if(!current||current.hash!==tool.hash||current.revision!==tool.revision||applicationMcpHash(current)!==tool.hash)throw unavailable();validateApplicationMcpArguments(current,call.parameters)
    const result=await active.run({entry,call,signal,beforeSend,...(recheck?{recheck}:{})},()=>entry.client.request({method:'tools/call',params:{name:tool.name,arguments:call.parameters}},CallToolResultSchema,{signal,timeout:30000}))
-   if(current.outputSchema&&!result.isError&&(!result.structuredContent||!validator(current.outputSchema)(result.structuredContent).valid))throw unavailable()
-   const known=[...Object.values(entry.material),...entry.proxySecrets,...entry.oauthSecrets];if(entry.material.username!==undefined&&entry.material.password!==undefined)known.push(Buffer.from(entry.material.username+':'+entry.material.password).toString('base64'))
-   // content.text 可再包一层 JSON；先处理协议字符串，避免序列化叠加转义后遗漏已知密钥。
-   const scrub=(value:unknown):unknown=>typeof value==='string'?redactSecrets(value,known):Array.isArray(value)?value.map(scrub):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,item])=>[redactSecrets(key,known),scrub(item)])):value
-   return applicationHttpResponse(new Response(JSON.stringify(scrub(result)),{headers:{'content-type':'application/json'}}),entry.material)
+   return applicationMcpResult(result,current,entry.material,[...entry.proxySecrets,...entry.oauthSecrets])
   },
-  dispose(){disposed=true;for(const entry of entries.values())close(entry);entries.clear();http.dispose()},
+  dispose(){disposed=true;for(const entry of entries.values())close(entry);entries.clear();http.dispose();return local?.dispose()},
  }
 }
 export type ApplicationMcpRuntime=ReturnType<typeof createApplicationMcpRuntime>

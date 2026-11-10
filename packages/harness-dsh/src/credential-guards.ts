@@ -47,7 +47,7 @@ function canonicalPath(path:string,resolvedAncestors?:Map<string,string>):string
  * 不含整个 DSH_HOME：`$DSH_HOME/skills` 等合法读取照常；`.credentials.*.bak-*` 这类同目录副本由文件名标记词拦截。
  */
 export function protectedRootsFor(input:{providerPaths:readonly string[];runtimeRoot:string;projectRoot?:string;env:Readonly<Record<string,string|undefined>>}):string[]{
- const roots=[...input.providerPaths,join(input.runtimeRoot,'database.json'),join(input.runtimeRoot,'postgres.env'),join(input.runtimeRoot,'direct-device.json'),join(input.runtimeRoot,'device-pairing.key'),join(input.runtimeRoot,'device-pairing'),join(input.runtimeRoot,'mcp','credentials'),join(input.runtimeRoot,'platform-model-auth'),join(input.runtimeRoot,'backups'),'/run/secrets','/run/teloa-secrets','/run/teloa-credentials']
+ const roots=[...input.providerPaths,join(input.runtimeRoot,'database.json'),join(input.runtimeRoot,'postgres.env'),join(input.runtimeRoot,'direct-device.json'),join(input.runtimeRoot,'device-pairing.key'),join(input.runtimeRoot,'device-pairing'),join(input.runtimeRoot,'mcp','credentials'),join(input.runtimeRoot,'executor'),join(input.runtimeRoot,'application-programs'),join(input.runtimeRoot,'platform-model-auth'),join(input.runtimeRoot,'backups'),'/run/secrets','/run/teloa-secrets','/run/teloa-credentials']
  for(const [name,value] of Object.entries(input.env))if((/_FILE$/.test(name)||name==='CREDENTIALS_DIRECTORY')&&value&&isAbsolute(value))roots.push(value)
  if(input.projectRoot){
   roots.push(join(input.projectRoot,'密钥'))
