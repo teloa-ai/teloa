@@ -14,7 +14,8 @@ import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
 import {ToolRuntime,defineTool} from '@deepseek-ai/dsh-tools'
 import {ApprovalService} from '@deepseek-ai/dsh-user-approval'
 import {WorkError,type DigitalRole} from '@teloa/contract'
-import {registerRoleConversationContext,type RoleContextPorts} from '../src/role-conversation-context.ts'
+import {ConversationService,FileConversationRepository} from '@teloa/backend'
+import {registerRoleConversationContext,readRoleConversationIdentity,type RoleContextPorts} from '../src/role-conversation-context.ts'
 import {roleToolApprovalFacts} from '../src/role-tool-approval-context.ts'
 
 // rc.1 的 agent-loop 公开入口未引入其 runtime-context 声明；按官方来源类型注册，不导入私有路径。
@@ -50,6 +51,23 @@ async function fixture(t:TestContext,persistence?:{root:string;resume?:boolean})
  return {ctx,agent,adapter,state,ports,send,toolExecutions:()=>toolExecutions}
 }
 const snapshots=(agent:Agent)=>agent.session.snapshotEvents().filter((event):event is SessionEvent<'user/message'>=>event.type==='user/message'&&event.data.source.kind==='runtime-context')
+
+test('真实未绑定会话不接管员工身份，孤立关联、出现的新预约和读取故障仍拒绝',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'teloa-role-missing-'));t.after(()=>rm(root,{recursive:true,force:true}))
+ const service=new ConversationService(new FileConversationRepository(join(root,'conversations.json')),{create:async()=>{throw Error('身份读取不能创建会话')},inspect:async()=>{throw Error('身份读取不能激活会话')}},{id:()=>roleId,now:()=>new Date().toISOString()})
+ let roleReads=0
+ const ports:Pick<RoleContextPorts,'owner'|'conversation'|'requestedRoleId'|'links'|'role'>={owner,conversation:id=>service.bySession(owner,id),requestedRoleId:id=>service.requestedRoleId(owner,id),links:async()=>[],role:async()=>{roleReads++;return role()}}
+ for(const sessionId of ['unbound-native','group-reply-unbound'])assert.equal(await readRoleConversationIdentity(ports,sessionId),null)
+ const link={kind:'role' as const,objectId:roleId,conversationId:'missing',sessionId:'unbound-native',scopeId:'general',active:true}
+ await assert.rejects(readRoleConversationIdentity({...ports,links:async()=>[link]},link.sessionId),{code:'teloa/forbidden'})
+ assert.equal(await readRoleConversationIdentity({...ports,links:async()=>[{...link,active:false}]},link.sessionId),null)
+ await assert.rejects(readRoleConversationIdentity({...ports,requestedRoleId:async()=>roleId},link.sessionId),{code:'teloa/forbidden'},'绑定读取后出现的员工预约仍不能降级为普通身份')
+ for(const failure of [new WorkError('teloa/binding-pending','pending'),new WorkError('teloa/forbidden','foreign'),new WorkError('teloa/storage-corrupt','broken'),Error('offline')]){
+  await assert.rejects(readRoleConversationIdentity({...ports,requestedRoleId:async()=>{throw failure}},link.sessionId),error=>error===failure)
+  await assert.rejects(readRoleConversationIdentity({...ports,conversation:async()=>{throw failure}},link.sessionId),error=>error===failure)
+ }
+ assert.equal(roleReads,0,'不读取或授予任何员工资料')
+})
 
 test('普通员工会话实际请求包含通用回值一致性规则，保留本人禁代码与网络限制及工具范围',async t=>{
  const f=await fixture(t)

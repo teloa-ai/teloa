@@ -117,7 +117,8 @@ export function nativeToolInvocation(ctx:Context,route?:{providers:string[];adap
  }
  const finish=async(agent:Agent,text:string)=>{
   const state=stateFor(agent)
-  assert.equal(agent.status,'running','模型回复必须结束真实在途原轮次')
+  const previousEnd=readSessionEvents(agent.session).filter(event=>event.type==='turn/end').at(-1)
+  assert.equal(agent.status,'running','模型回复必须结束真实在途原轮次：'+JSON.stringify(previousEnd?.data.reason))
   state.queue.push({kind:'answer',text});state.wake?.()
   await agent.whenIdle()
   const last=readSessionEvents(agent.session).filter(event=>event.type==='turn/end').at(-1)

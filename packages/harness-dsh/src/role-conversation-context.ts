@@ -36,7 +36,11 @@ export async function readRoleConversationIdentity(ports:Pick<RoleContextPorts,'
  let binding:Binding
  try{binding=await ports.conversation(sessionId)}catch(error){
   if(!(error instanceof WorkError)||error.code!=='teloa/not-bound')throw error
-  if(await ports.requestedRoleId(sessionId)!==null||(await ports.links(sessionId)).some(link=>link.kind==='role'&&link.active))throw new WorkError('teloa/forbidden','岗位会话缺少本人绑定。')
+  // 两个读口来自同一本人绑定；真实未绑定会话（包括群回复）没有员工预约。
+  // 仅缺失可判为不适用，待就绪、他人归属或存储故障仍原样拒绝。
+  let requested:string|null=null
+  try{requested=await ports.requestedRoleId(sessionId)}catch(cause){if(!(cause instanceof WorkError)||cause.code!=='teloa/not-bound')throw cause}
+  if(requested!==null||(await ports.links(sessionId)).some(link=>link.kind==='role'&&link.active))throw new WorkError('teloa/forbidden','岗位会话缺少本人绑定。')
   return null
  }
  if(binding.ownerId!==ports.owner||binding.sessionId!==sessionId||binding.status!=='ready')throw new WorkError('teloa/forbidden','岗位会话归属无法核对。')

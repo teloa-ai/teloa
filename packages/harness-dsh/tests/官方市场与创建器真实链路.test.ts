@@ -15,6 +15,7 @@ import type {FileSystem} from '@deepseek-ai/dsh-fs'
 import {brandString} from '@deepseek-ai/dsh-brand'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {readMarketCatalogEntry,type MarketCatalogUpstreamSkillEntry} from '@teloa/contract'
+import type {BusinessConfigurationDraft} from '@teloa/backend'
 import {adoptRemoteUpstreamEntries,listUpstreamEntries} from '../../backend/src/market/official-upstream.ts'
 import {apply} from '../src/index.ts'
 import {compositionEntries} from './fixtures/production-host.ts'
@@ -438,9 +439,31 @@ test('真实资源验收：未审 GitHub 子目录导入按 commit 对象的根�
 })
 const skillBody=JSON.stringify({id:'weekly-report-check',title:'周报核对',version:'1.0.0',categories:[],files:[{path:'SKILL.md',base64:Buffer.from('---\nname: weekly-report-check\ndescription: Check weekly reports against sources.\n---\nCompare each claim with the cited source.\n').toString('base64')}]})
 
-test('第 5–6 步：创建器只进本人普通会话；正文可见后保存草案，预览应用才确认安装技能',{timeout:180000},async t=>{
+test('第 5–6 步：创建器只进本人普通会话；选定业务且正文可见后保存草案，预览应用才确认安装技能',{timeout:180000},async t=>{
+ const unscoped=await call('conversations/create',{requestId:randomUUID(),title:'尚未选择业务'}) as {sessionId:string}
+ await invocation.instruction(agents.get(unscoped.sessionId)!.agent,'帮我做一个周报核对技能')
+ const outside=await invocation.invoke(agents.get(unscoped.sessionId)!.agent,{name:'teloa_create_draft',arguments:{entity:'skill',body:skillBody},signal:AbortSignal.timeout(20000)})
+ assert.equal(outside.isError,true);assert.match(JSON.stringify(outside.content),/已确定业务范围/)
+ assert.equal(await ctx.skills.get('weekly-report-check'),undefined)
+ // 用实际搭建、预览和采用建立本人业务，不为测试绕过已确认的业务域管理边界。
+ const request={requestId:randomUUID(),kind:'builder',title:'周报管理业务'}
+ const reservation=await call('business-conversations/reserve',request) as {draftId:string}
+ const builder=await call('conversations/create',{requestId:request.requestId,title:request.title}) as {sessionId:string}
+ await call('business-conversations/bind',{requestId:request.requestId,sessionId:builder.sessionId})
+ const draft=await call('business-configuration/draft',{sessionId:builder.sessionId,draftId:reservation.draftId}) as BusinessConfigurationDraft
+ const definition={format:'teloa.business-object-type/v1',id:'report',version:'1.0.0',domain:draft.scope,title:'周报',unit:'份',lead:'核对周报',sourceId:draft.candidate.sources[0]!.sourceId,fields:[{name:'name',label:'名称',from:'名称',type:'text',required:true}]}
+ const page={id:'reports',title:'周报',kind:'records',objectType:'report',fields:['name'],allowCreate:true,allowEdit:true,allowArchive:true}
+ const stopApproval=ctx.on('approval/request',async()=> 'allowed-once')
+ try{
+  await invocation.instruction(agents.get(builder.sessionId)!.agent,'保存周报记录页面')
+  const revised=await invocation.invoke(agents.get(builder.sessionId)!.agent,{name:'teloa_business_builder_revise',arguments:{draftId:draft.id,expectedRevision:draft.revision,patchJson:JSON.stringify({upsertDefinitions:[{kind:'object-type',definition}],upsertPages:[page],homePageId:page.id})},signal:AbortSignal.timeout(20000)})
+  assert.equal(revised.isError,false,JSON.stringify(revised))
+ }finally{stopApproval()}
+ const businessPreview=await call('business-configuration/preview',{sessionId:builder.sessionId,draftId:draft.id,expectedRevision:draft.revision+1}) as {receipt:string}
+ await call('business-configuration/apply',{sessionId:builder.sessionId,draftId:draft.id,expectedRevision:draft.revision+1,expectedBaseVersion:0,requestId:randomUUID(),previewReceipt:businessPreview.receipt})
  const conversation=await call('conversations/create',{requestId:randomUUID(),title:'新建技能'}) as {sessionId:string;status:string}
  assert.equal(conversation.status,'ready')
+ await call('work-context/set',{requestId:randomUUID(),sessionId:conversation.sessionId,scopeId:draft.scope,roleId:null,expectedVersion:0})
  const handle=agents.get(conversation.sessionId)!
  const decision=await step(handle,'/teloa-skill-creator\n帮我做一个周报核对技能')
  assert.equal(decision.kind,'enter')
@@ -465,11 +488,11 @@ test('第 5–6 步：创建器只进本人普通会话；正文可见后保存�
  assert.equal(accepted.isError,false,JSON.stringify(accepted.content));assert.equal(asks,0,'可逆草案保存不制造审批')
  assert.match(JSON.stringify(accepted.content),/weekly-report-check/,'草案已保存并回显技能标识')
  assert.equal(await ctx.skills.get('weekly-report-check'),undefined,'草案保存尚未安装技能')
- const draft=JSON.parse(accepted.value as string) as {id:string;bodyHash:string}
- const preview=await invocation.invoke(handle.agent,{name:'teloa_create_preview',arguments:{draftId:draft.id},callId:ToolCallId('creator-preview'),signal:AbortSignal.timeout(20000)})
+ const skillDraft=JSON.parse(accepted.value as string) as {id:string;bodyHash:string}
+ const preview=await invocation.invoke(handle.agent,{name:'teloa_create_preview',arguments:{draftId:skillDraft.id},callId:ToolCallId('creator-preview'),signal:AbortSignal.timeout(20000)})
  assert.equal(preview.isError,false,JSON.stringify(preview.content));assert.equal(asks,0,'只读预览不制造审批')
- assert.equal(JSON.parse(preview.value as string).draft.bodyHash,draft.bodyHash)
- const applied=await invocation.invoke(handle.agent,{name:'teloa_create_apply',arguments:{draftId:draft.id,expectedBodyHash:draft.bodyHash},callId:ToolCallId('creator-apply'),signal:AbortSignal.timeout(20000)})
+ assert.equal(JSON.parse(preview.value as string).draft.bodyHash,skillDraft.bodyHash)
+ const applied=await invocation.invoke(handle.agent,{name:'teloa_create_apply',arguments:{draftId:skillDraft.id,expectedBodyHash:skillDraft.bodyHash},callId:ToolCallId('creator-apply'),signal:AbortSignal.timeout(20000)})
  assert.equal(applied.isError,false,JSON.stringify(applied.content));assert.equal(asks,1)
  assert.equal((await ctx.skills.get('weekly-report-check'))?.provider,'teloa-market','同一会话原生确认后技能已实际安装')
 })
