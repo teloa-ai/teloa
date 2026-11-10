@@ -1,13 +1,16 @@
 import {recoveryStorageError,type RecoveryJournal} from './recovery-error.ts'
-import {readApplicationProgramPermission,applicationProgramDigest,readApplicationExecutorStatus,WorkError,type ApplicationExecutorStatus} from '@teloa/contract'
+import {readApplicationProgramPermission,applicationProgramDigest,WorkError} from '@teloa/contract'
+import {createExecutionNodeApi} from './execution-node-api.ts'
 import {readApplicationSelectionsRequest,readApplicationSelection,applicationCallToolName,applicationGrantRule,applicationOperationGrants,readApplicationAccessView,readApplicationConnection,readApplicationCredential,readApplicationProxyCredential,readApplicationBinding,readApplicationMcpCatalog,readMarketLibraryPage,type ApplicationAccessView,type ApplicationOperationGrant,type ApplicationSubject,type MarketLibraryEntry} from '@teloa/contract'
 import type {RoleToolGrantApi} from './role-tool-grant-api.js'
 import type {createRoleApi} from './role-api.js'
 import {applicationFields} from '@teloa/contract'
 
-export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=>Promise<unknown>,roles:ReturnType<typeof createRoleApi>,grants:RoleToolGrantApi,newId=()=>crypto.randomUUID(),recovery?:{owner:string;journal:RecoveryJournal}){
- type Snapshot={value?:ApplicationAccessView;installed?:MarketLibraryEntry[];roles?:Awaited<ReturnType<typeof roles.list>>;loading:boolean;saving:boolean;error?:unknown;pending:boolean;lastChange?:{endpoint:string;value:unknown};executor?:ApplicationExecutorStatus|undefined;executorLoading:boolean;executorError?:unknown}
- let state:Snapshot={loading:false,saving:false,pending:false,executorLoading:false},inflight:Promise<void>|undefined,pending:{endpoint:string;input:Record<string,unknown>}|undefined,permissionPending=false,recoveryError:Error|undefined,readRevision=0,executorChecked=0,executorInflight:Promise<ApplicationExecutorStatus>|undefined
+export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=>Promise<unknown>,roles:ReturnType<typeof createRoleApi>,grants:RoleToolGrantApi,newId=()=>crypto.randomUUID(),recovery?:{owner:string;journal:RecoveryJournal},executionNode=createExecutionNodeApi(call)){
+ type Snapshot={value?:ApplicationAccessView;installed?:MarketLibraryEntry[];roles?:Awaited<ReturnType<typeof roles.list>>;loading:boolean;saving:boolean;error?:unknown;pending:boolean;lastChange?:{endpoint:string;value:unknown}}
+ let state:Snapshot={loading:false,saving:false,pending:false},inflight:Promise<void>|undefined,pending:{endpoint:string;input:Record<string,unknown>}|undefined,permissionPending=false,recoveryError:Error|undefined,readRevision=0
+ let published:Snapshot&ReturnType<typeof executionNode.getSnapshot>,publishedBase:Snapshot|undefined,publishedNode:ReturnType<typeof executionNode.getSnapshot>|undefined
+ const getSnapshot=()=>{const node=executionNode.getSnapshot();if(publishedBase!==state||publishedNode!==node){publishedBase=state;publishedNode=node;published={...state,...node}}return published}
  const decode=(raw:string)=>{if(raw.length>1000000)throw recoveryStorageError();const stored=applicationFields(JSON.parse(raw),['schema','ownerId','request']);if(stored.schema!=='teloa.application-selections/v1'||stored.ownerId!==recovery?.owner)throw recoveryStorageError();return {endpoint:'applications/selections',input:readApplicationSelectionsRequest(stored.request)}}
  try{const raw=recovery?.journal.read();if(raw){pending=decode(raw);state={...state,pending:true}}}catch{recoveryError=recoveryStorageError();state={...state,pending:true,error:recoveryError}}
  const listeners=new Set<()=>void>(),emit=()=>{for(const listener of listeners)listener()}
@@ -17,13 +20,7 @@ export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=
   if(rows.length!==total||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('应用安装目录不完整。');return rows
  }
  const refresh=(force=false,accessOnly=false):Promise<void>=>{if(inflight)return inflight;if(!force&&state.value&&!state.error)return Promise.resolve();const revision=readRevision;state={...state,loading:true,error:recoveryError};emit();const fetching=Promise.all([call('applications/list',{}).then(readApplicationAccessView),accessOnly&&state.installed?Promise.resolve(state.installed):installed(),accessOnly&&state.roles?Promise.resolve(state.roles):roles.list()]).then(([value,installed,roles])=>{if(revision!==readRevision)return;state={...state,value,installed,roles,loading:false,error:recoveryError};emit()}).catch(error=>{if(revision!==readRevision)return;state={...state,loading:false,error};emit();throw error}).finally(()=>{if(inflight===fetching)inflight=undefined});inflight=fetching;return fetching}
- const executorStatus=(force=false):Promise<ApplicationExecutorStatus>=>{
-  if(executorInflight)return executorInflight
-  if(!force&&state.executor&&Date.now()-executorChecked<30000)return Promise.resolve(state.executor)
-  state={...state,executorLoading:true,executorError:undefined};emit()
-  const fetching=call('applications/executor',{}).then(readApplicationExecutorStatus).then(executor=>{executorChecked=Date.now();state={...state,executor,executorLoading:false};emit();return executor}).catch(error=>{state={...state,executor:undefined,executorLoading:false,executorError:error};emit();throw error}).finally(()=>{executorInflight=undefined})
-  executorInflight=fetching;return fetching
- }
+ const executorStatus=executionNode.refresh
  const send=async()=>{if(recoveryError)throw recoveryError;if(!pending||state.saving)throw Error('没有待核对的应用配置，或正在保存。');state={...state,saving:true,error:undefined,pending:true};emit()
   const selection=pending.endpoint==='applications/selections',request=pending
   const saved=selection&&recovery?JSON.stringify({schema:'teloa.application-selections/v1',ownerId:recovery.owner,request:readApplicationSelectionsRequest(request.input)}):undefined
@@ -39,7 +36,7 @@ export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=
  const retryPermissions=async()=>{if(state.saving||!permissionPending)throw Error('没有待核对的员工应用授权。');state={...state,saving:true};emit();try{const result=await grants.recover();readRevision++;inflight=undefined;permissionPending=false;state={...state,pending:false,lastChange:{endpoint:'role-tools/change',value:result}};await refresh(true);return result}catch(error){permissionPending=!!grants.pending();state={...state,pending:permissionPending,error};throw error}finally{state={...state,saving:false};emit()}}
  /** 凭据仅在内存中等候回执，不写 localStorage、草稿或错误日志。 */
  const change=async(endpoint:string,input:Record<string,unknown>)=>{readPending();if(pending||permissionPending||state.saving)throw Error('请先核对上一条应用配置请求。');const row={...input,requestId:newId()};pending={endpoint,input:endpoint==='applications/selections'?readApplicationSelectionsRequest(row):row};return send()}
- return {subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>listeners.delete(listener)},getSnapshot:()=>state,refresh,executorStatus,change,retry:()=>permissionPending?retryPermissions():send(),
+ return {subscribe:(listener:()=>void)=>{listeners.add(listener);const stop=executionNode.subscribe(listener);return()=>{listeners.delete(listener);stop()}},getSnapshot,refresh,executionNode,executorStatus,change,retry:()=>permissionPending?retryPermissions():send(),
   async discover(subject:ApplicationSubject,connectionId:string,allowProgram=false){
    readPending();if(pending||permissionPending||state.saving)throw Error('请先核对上一条应用配置请求。')
    const connection=state.value?.connections.find(row=>row.id===connectionId);if(!connection)throw Error('请先读取连接配置。')

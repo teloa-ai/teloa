@@ -4,6 +4,7 @@ import {WorkError,type SkillProgramView,type SkillProgramPermissionChange} from 
 import type {SkillProgramPermissionApi} from './skill-program-permission-api.js'
 import type {SkillInstallationRecord} from './skill-install-api.js'
 import {ToolbarIconButton} from './ToolbarIconButton.js'
+import {ExecutionNodeStatus} from './ExecutionNodeStatus.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import css from './RealSkillInstallations.module.css'
@@ -45,7 +46,8 @@ export function SkillProgramPermissionPanel({api,record,revision}:Props){
   {current&&!definition&&<p>{c('此技能没有声明受管脚本。','This skill does not declare managed scripts.')}</p>}
   {definition&&<>
    <p role="status">{current?.permission?.state==='granted'?c('已允许此版本的程序运行。','Program execution is allowed for this version.'):current?.permission?.state==='revoked'?c('已撤销此版本的程序运行许可。','Program permission is revoked for this version.'):c('尚未允许此版本的程序运行。','Program execution has not been allowed for this version.')}</p>
-   <p>{c('允许后，以下脚本可在平台隔离环境中运行。员工使用权限和应用授权需分别配置。','Allowing permits these scripts to run in the platform’s isolated environment. Employee access and application authorization are configured separately.')}</p>
+   <p>{c('允许后，以下脚本获得此固定版本的运行许可。实际执行还需要运行节点就绪，以及员工使用权限和应用授权。','Allowing grants program permission for this fixed version. Execution also requires a ready execution node, employee access and application authorization.')}</p>
+   <ExecutionNodeStatus api={api.executionNode}/>
    <ul aria-label={c('声明的脚本和应用操作','Declared scripts and application operations')}>{definition.manifest.scripts.map(script=><li key={script.id}><strong style={{overflowWrap:'anywhere'}}>{script.id}</strong><small>{script.entry}</small>{script.applications.length?script.applications.map(app=><span key={app.application+':'+app.operation}>{app.application} · {app.operation}</span>):<span>{c('未声明应用操作','No application operations declared')}</span>}</li>)}</ul>
    <p>{c('撤销后，正在运行的脚本不能继续调用应用或提交结果；已发送的外部操作不会撤回。','Revoking prevents running scripts from making further application calls or delivering results; external operations already sent are not undone.')}</p>
    {current?.availability==='disabled'&&<p>{c('技能已停用。启用后才能允许程序运行。','The skill is disabled. Enable it before allowing program execution.')}</p>}

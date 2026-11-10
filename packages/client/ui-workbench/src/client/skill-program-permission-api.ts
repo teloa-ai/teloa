@@ -1,10 +1,11 @@
 import {WorkError,applicationFields,applicationId,readSkillProgramPermissionRequest,readSkillProgramPermissionResponse,readSkillProgramView,type SkillProgramPermissionRequest} from '@teloa/contract'
 import {createRecoveryGate,type RecoveryJournal} from './recovery-error.ts'
+import {createExecutionNodeApi} from './execution-node-api.ts'
 
 export type SkillProgramPermissionApi=ReturnType<typeof createSkillProgramPermissionApi>
 
 /** 运行许可恢复只重送原请求，不连带启动程序或补授员工权限。 */
-export function createSkillProgramPermissionApi(call:(endpoint:string,input:unknown)=>Promise<unknown>,owner:string,journal?:RecoveryJournal){
+export function createSkillProgramPermissionApi(call:(endpoint:string,input:unknown)=>Promise<unknown>,owner:string,journal?:RecoveryJournal,executionNode=createExecutionNodeApi(call)){
  const gate=createRecoveryGate(journal,raw=>{const row=applicationFields(JSON.parse(raw),['format','owner','request']);if(row.format!=='teloa.skill-program-permission/v1'||row.owner!==owner)throw Error();return readSkillProgramPermissionRequest(row.request)},4096)
  let busy=false,revision=0
  const listeners=new Set<()=>void>(),changed=()=>{revision++;for(const listener of listeners)try{listener()}catch{/* 界面通知不改变许可结果。 */}}
@@ -23,6 +24,7 @@ export function createSkillProgramPermissionApi(call:(endpoint:string,input:unkn
   }finally{busy=false;changed()}
  }
  return {
+  executionNode,
   pending:()=>gate.pending()?structuredClone(gate.pending()):undefined,recoveryMessage:gate.recoveryMessage,isBusy:()=>busy,getSnapshot:()=>revision,
   subscribe(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener)}},
   discard(){if(busy)throw new WorkError('teloa/conflict','程序许可请求正在处理。');const value=gate.discard();changed();return value},

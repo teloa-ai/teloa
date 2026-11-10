@@ -19,9 +19,10 @@ import {I18nProvider} from ${JSON.stringify(join(client,'i18n/provider.tsx'))};i
 const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222',owner='local:teloa-owner',at='2026-11-10T08:00:00.000Z',hash='a'.repeat(64);
 const records=[a,b].map((id,index)=>({id,ownerId:owner,source:{kind:'atomic',contentId:id,contentHash:hash,resourceId:index?'plain-skill':'log-search',resourceVersion:'1.0.0'},bundleHash:hash,native:{name:index?'plain-skill':'log-search',description:'测试技能',modelInvocable:true,userInvocable:true,bodyHash:hash},state:'installed',version:2,createdAt:at,updatedAt:at}));
 const source={skill:'log-search',installationId:a,bundleHash:hash},digest=skillProgramDigest(source),definition={source,digest,manifest:{format:'teloa.skill-program/v1',runtime:'node',scripts:[{id:'main',entry:'scripts/main.mjs',applications:[{application:'example.apps/logs',operation:'search'}]},{id:'long-'+ 's'.repeat(59),entry:'scripts/main.mjs',applications:[]}]}},views=new Map([[a,{installationId:a,availability:'enabled',availabilityVersion:1,definition,permission:null}],[b,{installationId:b,availability:'enabled',availabilityVersion:1,definition:null,permission:null}]]),receipts=new Map();
-const fixture=window.fixture={a,b,calls:[],commands:[],lose:false,holdGet:window.testMode==='hold-get',holdChange:false,release:undefined,failGet:false,revoke:()=>{const view=views.get(a);view.permission={...view.permission,version:view.permission.version+1,state:'revoked'}},disable:()=>{views.get(a).availability='disabled';views.get(a).availabilityVersion++},uninstall:()=>{records.splice(0,1);views.delete(a)}};
+const fixture=window.fixture={a,b,calls:[],commands:[],nodeState:'unconfigured',nodeMalformed:false,lose:false,holdGet:window.testMode==='hold-get',holdChange:false,release:undefined,failGet:false,revoke:()=>{const view=views.get(a);view.permission={...view.permission,version:view.permission.version+1,state:'revoked'}},disable:()=>{views.get(a).availability='disabled';views.get(a).availabilityVersion++},uninstall:()=>{records.splice(0,1);views.delete(a)}};
 const call=async(endpoint,payload)=>{
  fixture.calls.push({endpoint,payload:structuredClone(payload)});
+ if(endpoint==='applications/executor')return {state:fixture.nodeState,...(fixture.nodeMalformed?{token:'synthetic-private-token'}:{})};
  if(endpoint==='skill-installations/get')return records.find(row=>row.id===payload.installationId);
  if(endpoint==='skill-installations/list')return {items:records,usages:[]};
  if(endpoint==='skill-programs/get'){
@@ -36,7 +37,7 @@ const call=async(endpoint,payload)=>{
  throw Error('unexpected endpoint '+endpoint);
 };
 const journal={read:()=>localStorage.getItem('skill-program-journal'),write:value=>localStorage.setItem('skill-program-journal',value),clear:()=>localStorage.removeItem('skill-program-journal')},snapshot={locale:'zh-CN',dshLocale:'zh-CN',revision:1},i18n={t:(key,params)=>translateMessage('zh-CN',key,params),getSnapshot:()=>snapshot,subscribe:()=>()=>{}};
-function App(){const [epoch,setEpoch]=useState(0),[selected,setSelected]=useState(a),api=useMemo(()=>createSkillInstallApi(call),[]),program=useMemo(()=>createSkillProgramPermissionApi(call,owner,journal),[epoch]);fixture.remount=()=>setEpoch(value=>value+1);fixture.select=setSelected;return <I18nProvider runtime={i18n}><RealSkillInstallations key={epoch} api={api} programPermissionApi={program} selected={selected} select={setSelected}/></I18nProvider>};createRoot(document.getElementById('root')).render(<App/>);
+function App(){const [epoch,setEpoch]=useState(0),[selected,setSelected]=useState(window.testMode==='plain'?b:a),api=useMemo(()=>createSkillInstallApi(call),[]),program=useMemo(()=>createSkillProgramPermissionApi(call,owner,journal),[epoch]);fixture.remount=()=>setEpoch(value=>value+1);fixture.select=setSelected;return <I18nProvider runtime={i18n}><RealSkillInstallations key={epoch} api={api} programPermissionApi={program} selected={selected} select={setSelected}/></I18nProvider>};createRoot(document.getElementById('root')).render(<App/>);
 `)
  const built=await build({configFile:false,root,logLevel:'error',define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:')},lib:{entry:join(temp,'fixture.tsx'),name:'SkillProgramPermissionFixture',formats:['iife']}}})
  const bundle=Array.isArray(built)?built[0]:built;assert.ok(bundle&&'output'in bundle)
@@ -57,8 +58,25 @@ function App(){const [epoch,setEpoch]=useState(0),[selected,setSelected]=useStat
    const commands=await page.evaluate(()=>(window as any).fixture.commands);assert.equal(commands.length,2);assert.deepEqual(commands.map((row:any)=>row.action),['grant','revoke']);assert.deepEqual(commands.map((row:any)=>row.expectedVersion),[0,1])
    assert.deepEqual(Object.keys(commands[0]).sort(),['action','digest','expectedVersion','installationId','requestId'])
    assert.equal(await page.evaluate(()=>(window as any).fixture.calls.filter((row:any)=>row.endpoint==='skill-installations/list').length),before)
-   assert.ok((await page.evaluate(()=>(window as any).fixture.calls)).every((row:any)=>['skill-installations/get','skill-installations/list','skill-programs/get','skill-programs/change'].includes(row.endpoint)))
+   assert.ok((await page.evaluate(()=>(window as any).fixture.calls)).every((row:any)=>['skill-installations/get','skill-installations/list','skill-programs/get','skill-programs/change','applications/executor'].includes(row.endpoint)))
+   assert.equal(await page.evaluate(()=>(window as any).fixture.calls.filter((row:any)=>row.endpoint==='applications/executor').length),1,'许可刷新复用运行节点状态')
    await page.setViewportSize({width:390,height:844});await panel.getByText('查看固定版本',{exact:true}).click();assert.ok(await panel.evaluate((element:HTMLElement)=>element.scrollWidth<=element.clientWidth+1));assert.deepEqual(errors,[])
+  }finally{await page.close()}
+ })
+ await t.test('运行节点与程序许可分别展示，只对声明程序的详情检查，重查不改授权',async()=>{
+  const {page,panel,errors}=await mount('plain');try{
+   await panel.getByText('此技能没有声明受管脚本。',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>(window as any).fixture.calls.some((row:any)=>row.endpoint==='applications/executor')),false)
+   await page.evaluate(()=>(window as any).fixture.select((window as any).fixture.a));await panel.getByText('运行节点尚未配置，请联系管理员完成隔离执行器准备。',{exact:true}).waitFor()
+   await panel.getByRole('button',{name:'允许此版本的程序运行',exact:true}).click();await panel.getByText('已允许此版本的程序运行。',{exact:true}).waitFor()
+   await panel.getByText('运行节点尚未配置，请联系管理员完成隔离执行器准备。',{exact:true}).waitFor()
+   await page.evaluate(()=>(window as any).fixture.nodeState='unavailable');await panel.getByRole('button',{name:'重新检查运行节点',exact:true}).click();await panel.getByText('运行节点暂不可用，请联系管理员检查执行器后重试。',{exact:true}).waitFor()
+   await page.evaluate(()=>(window as any).fixture.nodeState='ready');await panel.getByRole('button',{name:'重新检查运行节点',exact:true}).click();await panel.getByText('运行节点已就绪。',{exact:true}).waitFor()
+   for(const width of [320,390,1100]){await page.setViewportSize({width,height:900});assert.ok(await panel.evaluate((element:HTMLElement)=>element.scrollWidth<=element.clientWidth+1))}
+   await panel.evaluate((element:HTMLElement)=>element.scrollIntoView({block:'start'}));await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await page.screenshot({path:'/tmp/teloa-skill-execution-node.png'})
+   await page.evaluate(()=>(window as any).fixture.nodeMalformed=true);await panel.getByRole('button',{name:'重新检查运行节点',exact:true}).click();await panel.getByText('未能读取运行节点状态，请重新检查。',{exact:true}).waitFor()
+   assert.equal((await panel.innerText()).includes('synthetic-private-token'),false);assert.equal(await panel.getByText('运行节点已就绪。',{exact:true}).count(),0)
+   assert.equal(await page.evaluate(()=>(window as any).fixture.commands.length),1)
+   await panel.getByRole('button',{name:'撤销程序运行许可',exact:true}).click();await panel.getByText('已撤销此版本的程序运行许可。',{exact:true}).waitFor();assert.deepEqual(errors,[])
   }finally{await page.close()}
  })
  await t.test('丢回包后重建 API 恢复同一请求，历史允许回执不能覆盖后来撤销',async()=>{

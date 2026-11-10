@@ -80,6 +80,7 @@ import {createPendingReceiptRpc} from './pending-receipt-rpc.js'
 import {createSecurityActionApi,securityActionCommands} from './security-action-api.js'
 import {createSkillUpgradeApi} from './skill-upgrade-api.js'
 import {createSkillProgramPermissionApi} from './skill-program-permission-api.js'
+import {createExecutionNodeApi} from './execution-node-api.js'
 import {createSkillAvailabilityApi} from './skill-availability-api.js'
 import {createPlanApi} from './plan-api.js'
 import {createMarketContentApi} from './market-content-api.js'
@@ -439,7 +440,9 @@ export async function apply(ctx: Context): Promise<void> {
   const skillInstallApi=createSkillInstallApi(skillInstallCall,journal('teloa.skill-install/v1'),createSkillSelectionApi(skillInstallCall,journal('teloa.skill-selection/v1')),createSkillAdoptionApi(skillInstallCall,journal('teloa.skill-adoption/v1')))
   const marketPluginInstallApi=createMarketPluginInstallApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.market-plugin-install/v1'))
   const skillUpgradeApi=createSkillUpgradeApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.skill-upgrade/v1'))
-  const skillProgramPermissionApi=createSkillProgramPermissionApi(skillInstallCall,'local:teloa-owner',journal('teloa.skill-program-permission/v1'))
+  const executionNodeApi=createExecutionNodeApi(skillInstallCall)
+  ctx.effect(()=>{const off=[connection.state.subscribe(executionNodeApi.invalidate),connection.generation.subscribe(executionNodeApi.invalidate)];return()=>{for(const stop of off)stop();executionNodeApi.invalidate()}},'teloa: 运行节点状态随连接失效')
+  const skillProgramPermissionApi=createSkillProgramPermissionApi(skillInstallCall,'local:teloa-owner',journal('teloa.skill-program-permission/v1'),executionNodeApi)
   const skillAvailabilityApi=createSkillAvailabilityApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.skill-availability/v1'))
   const roleToolGrantApi=createRoleToolGrantApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.role-tools/v1'))
   const roleDelegationApi=createRoleDelegationApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.role-delegation/v1'))
@@ -463,7 +466,7 @@ export async function apply(ctx: Context): Promise<void> {
   })
   const projectApi=createProjectApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code,details:result.error.details});return result.value},journal('teloa.project-create/v1'),journal('teloa.project-context/v1'),journal('teloa.project-runtime/v1'),createProjectCreationDrafts({storage:navigationStorage,identity:async()=>(await businessSpaceApi.current()).id,generation:()=>connection.state.getSnapshot()==='connected'?connection.generation.getSnapshot():undefined}),journal('teloa.project-employees/v1'),journal('teloa.project-application-targets/v1'))
   const roleApi=createRoleApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code,details:result.error.details});return result.value},journal('teloa.role-create/v1'))
-  const applicationAccessApi=createApplicationAccessApi(marketCatalogCall,roleApi,roleToolGrantApi,()=>crypto.randomUUID(),{owner:'local:teloa-owner',journal:journal('teloa.application-selections/v1')})
+  const applicationAccessApi=createApplicationAccessApi(marketCatalogCall,roleApi,roleToolGrantApi,()=>crypto.randomUUID(),{owner:'local:teloa-owner',journal:journal('teloa.application-selections/v1')},executionNodeApi)
   const roleWorkDirectory=createRoleWorkDirectory(roleApi,roleDelegationApi)
   const autoDreamRecentApi=createAutoDreamRecentApi({roles:()=>roleApi.list(),dailyLogs:id=>dailyLogApi.list(id)})
   const runtimeConfigApi=createRoleRuntimeConfigApi(async()=>{
