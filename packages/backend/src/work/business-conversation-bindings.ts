@@ -178,6 +178,21 @@ export class BusinessConversationBindingService{
   if(r.sessionId!==undefined){const context=(await db.query('select scope_id from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2 for share',[a.ownerId,n.sessionId])).rows[0];if(!context||context.scope_id!==r.scope)throw conflict()}
   return r
  }
+ /** 原生输入归属核对：搭建会话取固定草案范围，日常会话取已经绑定的业务；不授予修改权。 */
+ async nativeScopeInTransaction(db:PoolClient,owner:string,n:Conversation):Promise<string|undefined>{
+  actorValid({ownerId:owner,scopeIds:[]})
+  if(n.ownerId!==owner||n.status!=='ready'||n.purpose==='task-run')throw forbidden()
+  const context=(await db.query('select scope_id from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2 for share',[owner,n.sessionId])).rows[0]
+  const r=await this.forNative(owner,n,db,true);if(!r)return undefined
+  this.matches(owner,r,n,n.sessionId)
+  if(r.kind==='daily'){
+   if(!context||context.scope_id!==r.scope)throw conflict()
+   return r.scope
+  }
+  const draft=(await db.query('select scope_id from teloa_business_configuration_drafts where owner_id=$1 and id=$2 for share',[owner,r.draftId])).rows[0]
+  if(!draft||!isBusinessScopeKey(draft.scope_id)||r.scope!==undefined&&draft.scope_id!==r.scope)throw corrupt()
+  return draft.scope_id
+ }
  async isBuilder(owner:string,sessionId:string,transaction?:PoolClient):Promise<boolean>{
   actorValid({ownerId:owner,scopeIds:[]});readBusinessConversationSession({sessionId})
   // 不调用 contexts 或 drafts：交办上下文 inspect 也会使用此守卫，必须保持单向依赖。

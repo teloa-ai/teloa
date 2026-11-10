@@ -276,6 +276,10 @@ import {createMarketLibraryHandler} from './market-library.ts'
 import {MarketCategoryConfigurationService} from '@teloa/backend'
 import {createProjectRuntimeHost} from './project-runtime-host.ts'
 import {createProjectRuntimeAdapters} from './project-runtime-adapters.ts'
+import {TeamNativeWorkService} from '@teloa/backend'
+import {createTeamNativeWorkHost} from './team-native-work.ts'
+import {createTeamNativeScopeInspector} from './team-native-work-scope.ts'
+import {nativeWorkOutstanding} from './team-native-work-outstanding.ts'
 import {createProjectMemoryVerifiedAdapter} from './project-memory-verified-adapter.ts'
 import {createProjectRuntimeHandler,projectRuntimeEndpoints} from './project-runtime.ts'
 import {ProjectService} from '@teloa/backend'
@@ -2283,6 +2287,17 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   currentEmployeeMention=stopEmployeeMention.current
   ctx.provide('teloaEmployeeMentionInput',createEmployeeMentionInputPreflight({applies:employeeMentionApplies,resolve:resolveEmployeeMention}))
   resources.beforeDatabaseClose(()=>stopEmployeeMention.dispose())
+  const teamNativeWork=createTeamNativeWorkHost(ctx,{owner,runtimeId:taskRunRuntimeId,service:new TeamNativeWorkService(database.pool,workIdentity),
+   report:()=>ctx.logger.warn('Teloa 会话取消登记待核对；保留归档阻塞。'),
+   inspect:createTeamNativeScopeInspector({owner,excluded:id=>isRoutingSession(id)||isGroupExecutionSession(id),
+    inspect:(db,id)=>projectAdapters.inspectInTransaction(db,owner,id),
+    ordinaryScope:async(db,id)=>businessBindings.nativeScopeInTransaction(db,owner,await service.snapshotBySession(owner,id)),
+    runState:async(db,id)=>(await(await runService()).sessionRun(owner,{sessionId:id},db))?.state,
+   }),
+   outstanding:async agent=>await nativeWorkOutstanding(ctx,agent,id=>requireNativeInputProvider(ctx).input.hasPendingJobCompletion(id)||requireNativeInputProvider(ctx).input.hasCancelledJobCompletion(id),(parent,id)=>externalStatus?.list(parent,taskRunRuntimeId).some(row=>row.activationId===id&&['completed','failed','aborted'].includes(row.status))===true)||!!externalStatus?.list(agent.id,taskRunRuntimeId).some(row=>!['completed','failed','aborted'].includes(row.status)),
+  })
+  ctx.provide('teloaTeamNativeWork' as never,teamNativeWork as never)
+  resources.beforeDatabaseClose(()=>teamNativeWork.close())
   const businessBuilderServices=async()=>{
    const business=await businessDefinitionServices(),runtime=await resources.database(),pool=business.pool,identity=workIdentity
    if(runtime.pool!==pool)throw new WorkError('teloa/unavailable','业务连接已变化，请保留原方案后重试。')

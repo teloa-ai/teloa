@@ -14,13 +14,15 @@ export type NativeInputGuard={
  close:()=>void
 }
 export type NativeInputAcceptance=Readonly<{session:Session;event:Readonly<SessionEvent>;assertContinuationCurrent:()=>void}>
-export type NativeInputGuardOptions=Readonly<{final?:boolean;onAccepted?:(acceptance:NativeInputAcceptance)=>void}>
+export type NativeInputDiscard=Readonly<{session:Session;event:Readonly<SessionEvent>;removed:readonly UserMessage[]}>
+export type NativeInputGuardOptions=Readonly<{final?:boolean;onAccepted?:(acceptance:NativeInputAcceptance)=>void;onDiscarded?:(discard:NativeInputDiscard)=>void}>
 type AppendAdmissionStore={
  requireAppendAdmission:()=>void
  installAppendAdmission:(policy:(session:Session,event:Readonly<SessionEvent>)=>void)=>void
 }
 type Ticket={session:Session;identity:NativeInputIdentity;assertCurrent:()=>void;assertContinuationCurrent:()=>void;releaseUnaccepted?:()=>void;active:boolean;consumed:boolean;published:boolean;pendingEvent?:Readonly<SessionEvent>}
 const installed=new WeakSet<Context>(),acceptances=new WeakMap<NativeInputAcceptance,()=>void>()
+const discards=new WeakMap<NativeInputDiscard,()=>void>()
 const denied=()=>new WorkError('teloa/forbidden','当前暂不能提交新输入，请核对运行许可后重试。')
 
 /** 只核对本模块真实发布的回执；不读取结构相同对象上的公共字段。 */
@@ -31,6 +33,9 @@ export function assertNativeInputAcceptanceCurrent(acceptance:NativeInputAccepta
   const returned:unknown=Reflect.apply(assertion,undefined,[])
   if(returned!==undefined){void Promise.resolve(returned).catch(()=>{});throw denied()}
  }catch{throw denied()}
+}
+export function assertNativeInputDiscardCurrent(discard:NativeInputDiscard):void{
+ const assertion=discards.get(discard);if(!assertion)throw denied();assertion();discards.delete(discard)
 }
 
 /** 只处理已经通过官方 lossless-JSON 快照校验的值；键顺序不影响载荷身份。 */
@@ -99,15 +104,16 @@ function fixedAssertions(lease:WorkAccessLease,withContinuation:boolean):Pick<Ti
  */
 export function createNativeInputGuard(ctx:Context,options:NativeInputGuardOptions={}):NativeInputGuard{
  if(installed.has(ctx))throw denied()
- let final:boolean,onAccepted:NativeInputGuardOptions['onAccepted']
+ let final:boolean,onAccepted:NativeInputGuardOptions['onAccepted'],onDiscarded:NativeInputGuardOptions['onDiscarded']
  try{
   if(!options||typeof options!=='object')throw denied()
-  const value=options.final;onAccepted=options.onAccepted
-  if(value!==undefined&&typeof value!=='boolean'||onAccepted!==undefined&&typeof onAccepted!=='function')throw denied()
+  const value=options.final;onAccepted=options.onAccepted;onDiscarded=options.onDiscarded
+  if(value!==undefined&&typeof value!=='boolean'||onAccepted!==undefined&&typeof onAccepted!=='function'||onDiscarded!==undefined&&typeof onDiscarded!=='function')throw denied()
   final=value??false
-  if(onAccepted&&!final)throw denied()
+  if((onAccepted||onDiscarded)&&!final)throw denied()
  }catch{throw denied()}
  const scope=new AsyncLocalStorage<Ticket>(),pending=new WeakMap<Readonly<SessionEvent>,Ticket>()
+ const discarded=new WeakMap<Readonly<SessionEvent>,{session:Session;removed:readonly UserMessage[]}>()
  let closed=false
  const quiescent=new WeakSet<Session>()
  const assertSession=(ticket:Ticket):void=>{
@@ -155,6 +161,15 @@ export function createNativeInputGuard(ctx:Context,options:NativeInputGuardOptio
  }
  const assertFinalInput=(session:Session,event:Readonly<SessionEvent>):void=>{
   const ticket=checkInput(session,event)
+  if(onDiscarded&&event.type==='agent/inbox/spliced'&&event.data.outcome==='canceled'&&event.data.inserted.length===0){
+   if(closed)return
+   const agent=ctx.get('agents')?.get(session.id)
+   if(agent?.session!==session)return
+   const messages=event.data.target==='next-turn'?agent.inbox.nextTurn:agent.inbox.nextStep
+   const start=event.data.start<0?Math.max(0,messages.length+event.data.start):Math.min(event.data.start,messages.length),count=event.data.removedCount??messages.length-start
+   const removed=messages.slice(start,start+count);if(!removed.length)return
+   discarded.set(event,{session,removed:Object.freeze(removed)})
+  }
   // 所有 dispatch/filter/bind 与 proof 校验已完成；此后紧接官方 log.push。
   if(ticket){
    ticket.consumed=true
@@ -169,6 +184,13 @@ export function createNativeInputGuard(ctx:Context,options:NativeInputGuardOptio
    if(Reflect.apply(requireAdmission,store,[])!==undefined||Reflect.apply(installAdmission,store,[assertFinalInput])!==undefined)throw denied()
   }catch{throw denied()}
  }
+ if(onDiscarded)ctx.on('session/event',(session,event)=>{
+  const fixed=discarded.get(event);if(!fixed||fixed.session!==session)return
+  discarded.delete(event)
+  const receipt=Object.freeze({session,event,removed:fixed.removed})
+  discards.set(receipt,()=>{if(closed||ctx.sessions.get(session.id)!==session)throw denied()})
+  const result:unknown=Reflect.apply(onDiscarded,options,[receipt]);if(result!==undefined)void Promise.resolve(result).catch(()=>{})
+ },{global:true,prepend:true})
  if(onAccepted)ctx.on('session/event',(session,event)=>{
   const ticket=pending.get(event)
   // 官方 append 在 final 校验之后 log.push，再直调预收集的 contained observers。

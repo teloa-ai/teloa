@@ -10,6 +10,7 @@ type Cleanup={after:(action:()=>unknown)=>void}
 /** 本夹具没有常驻员工工作；仍装配必需的归属服务，不绕过生产 requireResident。 */
 export function installStandaloneResidentAdmission(ctx:Context){
  ctx.provide('teloaResidentInputAdmission' as never,{acquire:async()=>null,restore:(input:unknown,base:(input:unknown)=>unknown)=>base(input)} as never)
+ ctx.provide('teloaTeamNativeWork' as never,{acquire:async()=>null,checkpoint:async()=>{},restore:async()=>null,discard(){},flush:async()=>{},close(){}} as never)
 }
 
 /** 真 Session/Registry/Loop；仅对官方 Controller 未用到的外部 IO 提供 inert ports。 */

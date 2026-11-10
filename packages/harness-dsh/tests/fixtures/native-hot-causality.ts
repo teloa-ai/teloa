@@ -16,6 +16,7 @@ import {patchedSessionPackage,type FinalSessionStore} from './native-final-sessi
 import {patchedNativePackage} from './native-patched-package.ts'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import type {NativeInputCheckpoint,NativeProgressCheckpoint,NativeInputRestore} from '../../src/native-input-checkpoint.ts'
+import type {TeamNativeWorkHost} from '../../src/team-native-work.ts'
 
 const denied=()=>new WorkError('teloa/forbidden','热运行工作因果已失效。')
 export type StreamAdmissionRuntime=LlmRuntime&{
@@ -108,9 +109,9 @@ export class HotAdapter extends LlmAdapter{
 }
 
 /** 独立双断言只模拟业务许可；受理因果必须来自真实最终 Session 受理回执。 */
-export async function nativeHotCausalityFixture(t:TestContext,options:{sessionIdPrefix?:string;checkpoint?:NativeInputCheckpoint;progress?:NativeProgressCheckpoint;restore?:NativeInputRestore;persistenceRoot?:string;capabilityPolicy?:WorkAccessPolicy;resident?:import('../../src/native-work-input.ts').ResidentInputAdmission}={}){
- const f=await nativeHotKernel(t),{ctx}=f
- if(options.persistenceRoot)await ctx.plugin(Persistence,{root:options.persistenceRoot,compression:'none'})
+export async function nativeHotCausalityFixture(t:TestContext,options:{sessionIdPrefix?:string;checkpoint?:NativeInputCheckpoint;progress?:NativeProgressCheckpoint;restore?:NativeInputRestore;persistenceRoot?:string;capabilityPolicy?:WorkAccessPolicy;resident?:import('../../src/native-work-input.ts').ResidentInputAdmission;team?:(ctx:Context)=>TeamNativeWorkHost}={}){
+ const f=await nativeHotKernel(t,options.restore!==undefined),{ctx}=f
+ if(options.persistenceRoot)await ctx.plugin(f.persistencePackage??Persistence,{root:options.persistenceRoot,compression:'none'})
  const observed=new Map<Session,SessionEvent[]>()
  ctx.on('session/event',(session,event)=>{const rows=observed.get(session)??[];rows.push(event);observed.set(session,rows)},{global:true})
  const rights={valid:true,revoked:false,generation:0}
@@ -127,6 +128,8 @@ export async function nativeHotCausalityFixture(t:TestContext,options:{sessionId
   })
  })
  if(options.resident)ctx.provide('teloaResidentInputAdmission' as never,options.resident as never)
+ // 此夹具默认只模拟 resident 身份许可；生命周期集成测试显式传入真实 PG host。
+ if(options.team||options.resident)ctx.provide('teloaTeamNativeWork' as never,(options.team?.(ctx)??{acquire:async()=>null,checkpoint:async()=>{},restore:async()=>null,discard(){},flush:async()=>{},close(){}}) as never)
  const work=createNativeWorkInput(ctx,access,options.checkpoint,options.progress,options.restore,options.resident!==undefined);t.after(()=>work.close())
  const adapter=new HotAdapter();ctx.llm.registerAdapter(['hot-test'],adapter)
  const toolExecutions:ToolRunContext[]=[]

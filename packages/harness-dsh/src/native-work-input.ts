@@ -9,6 +9,7 @@ import {createNativeWorkCausality,type NativeJobCompletion} from './native-work-
 import {isNativeResourceCleanupScope} from './native-resource-cleanup.ts'
 import type {NativeCheckpointSnapshot,NativeInputRoot,NativeInputCheckpoint,NativeProgressCheckpoint,NativeInputRestore,NativeInputRestoreInput} from './native-input-checkpoint.ts'
 import {projectRuntimeInputHooks} from './project-runtime-context.ts'
+import {teamNativeWorkHost,type TeamNativeAdmission} from './team-native-work.ts'
 import {ownsDeliveryReviewInput} from './task-delivery-review.ts'
 
 export type NativeInputProducer=Extract<WorkAccessRequest,{kind:'native-input'}>['producer']
@@ -26,7 +27,8 @@ export function createNativeWorkInput(ctx:Context,access:WorkAccess=workAccess,c
  if(typeof requireResident!=='boolean')throw denied()
  if(checkpoint!==undefined&&typeof checkpoint!=='function'||progress!==undefined&&typeof progress!=='function'||restore!==undefined&&typeof restore!=='function')throw denied()
  let ordinaryPublication=false
- const guard=createNativeInputGuard(ctx,{final:true,onAccepted:receipt=>causality.accept(receipt,ordinaryPublication)})
+ let teamPublication:TeamNativeAdmission|undefined
+ const guard=createNativeInputGuard(ctx,{final:true,onAccepted:receipt=>{teamPublication?.accepted(receipt);causality.accept(receipt,ordinaryPublication)},onDiscarded:receipt=>team()?.discard(receipt)})
  const prepare=(agent:Agent,message:UserMessage,submit:()=>void,signal?:AbortSignal)=>{
   let snapshot:UserMessage
   try{
@@ -40,7 +42,7 @@ export function createNativeWorkInput(ctx:Context,access:WorkAccess=workAccess,c
   assertTarget()
   return {session,identity,rpcId,message:snapshot,sourceKind:snapshot.source.kind,assertTarget:()=>{causality.assertReady();assertTarget()}}
  }
- const publish=(prepared:ReturnType<typeof prepare>,lease:WorkAccessLease,submit:()=>void,ordinary=false)=>{
+ const publish=(prepared:ReturnType<typeof prepare>,lease:WorkAccessLease,submit:()=>void,ordinary=false,team?:TeamNativeAdmission)=>{
   const assertLease=lease.assertCurrent,assertContinuation=lease.assertContinuationCurrent??assertLease
   if(typeof assertLease!=='function'||typeof assertContinuation!=='function')throw denied()
   const invoke=(assertion:()=>void)=>{
@@ -50,14 +52,15 @@ export function createNativeWorkInput(ctx:Context,access:WorkAccess=workAccess,c
   const fixed=Object.freeze({assertCurrent:()=>invoke(assertLease),assertContinuationCurrent:()=>invoke(assertContinuation),...(lease.releaseUnaccepted?{releaseUnaccepted:()=>lease.releaseUnaccepted!()}: {})})
   guard.withSyncLease(prepared.session,prepared.identity,fixed,()=>{
    prepared.assertTarget()
-   const previous=ordinaryPublication;ordinaryPublication=ordinary
+   const previous=ordinaryPublication,previousTeam=teamPublication;ordinaryPublication=ordinary;teamPublication=team
    try{
     const returned:unknown=submit()
     if(returned!==undefined){void Promise.resolve(returned).catch(()=>{});throw denied()}
-   }finally{ordinaryPublication=previous}
+   }finally{ordinaryPublication=previous;teamPublication=previousTeam}
   })
  }
  const resident=()=>ctx.get('teloaResidentInputAdmission' as never) as ResidentInputAdmission|undefined
+ const team=()=>{const host=teamNativeWorkHost(ctx);if(requireResident&&!host)throw new WorkError('teloa/unavailable','团队工作登记正在准备，请稍后继续。');return host}
  const residentLease=async(sessionId:string,producer:NativeInputProducer,sourceKind?:string,nativeRequestId?:string,message?:UserMessage)=>{
   const provider=resident()
   if(provider===undefined){if(requireResident)throw new WorkError('teloa/unavailable','工作服务正在准备，请稍后继续。');return null}
@@ -73,14 +76,20 @@ export function createNativeWorkInput(ctx:Context,access:WorkAccess=workAccess,c
   const provider=resident();if(requireResident&&!provider?.restore)throw denied()
   const project=await projectRuntimeInputHooks(ctx)?.restore?.(input)
   const proof=await(provider?.restore?provider.restore(input,baseRestore):baseRestore(input))
-  if(!project)return proof
-  return Object.freeze({...proof,assertCurrent(){proof.assertCurrent();project.assertCurrent()}})
+  const assertion=proof&&Object.getOwnPropertyDescriptor(proof,'assertCurrent')?.value,roots=proof&&Object.getOwnPropertyDescriptor(proof,'roots')?.value
+  if(!proof||!Object.isFrozen(proof)||typeof assertion!=='function'||!Array.isArray(roots)||!Object.isFrozen(roots)||roots.some(root=>!root||!Object.isFrozen(root)))throw denied()
+  const assertProof=()=>{const result:unknown=Reflect.apply(assertion,proof,[]);if(result!==undefined){void Promise.resolve(result).catch(()=>{});throw denied()}}
+  assertProof()
+  const lifecycle=await team()?.restore(roots)
+  assertProof()
+  if(!project&&!lifecycle)return proof
+  return Object.freeze({...proof,assertCurrent(){assertProof();project?.assertCurrent();lifecycle?.assertCurrent()}})
  }:undefined
  // 固定宿主在同一私有检查点保存账本；额外部署检查器仍先执行，不以公开观察事件补写受理事实。
- const durableCheckpoint:NativeInputCheckpoint|undefined=requireResident?async input=>{await checkpoint?.(input);await resident()?.nativeCheckpoint?.(input)}:checkpoint
- const durableProgress:NativeProgressCheckpoint|undefined=requireResident?async input=>{await progress?.(input);await resident()?.nativeProgress?.(input)}:progress
+ const durableCheckpoint:NativeInputCheckpoint|undefined=requireResident||checkpoint||teamNativeWorkHost(ctx)?async input=>{await checkpoint?.(input);await team()?.checkpoint(input);if(requireResident)await resident()?.nativeCheckpoint?.(input)}:undefined
+ const durableProgress:NativeProgressCheckpoint|undefined=requireResident||progress||teamNativeWorkHost(ctx)?async input=>{await progress?.(input);if(requireResident)await resident()?.nativeProgress?.(input);await team()?.checkpoint(input)}:undefined
  const causality=createNativeWorkCausality(ctx,(agent,message,lease,submit)=>publish(prepare(agent,message,submit),lease,submit),durableCheckpoint,durableProgress,controlledRestore,sessionId=>access.authorizeSessionCapabilities(sessionId,'restore'))
- const withNewInput=async(agent:Agent,message:UserMessage,context:NativeInputContext,submit:()=>void,signal?:AbortSignal,additionalLease?:WorkAccessLease):Promise<void>=>{
+ const withNewInput=async(agent:Agent,message:UserMessage,context:NativeInputContext,submit:()=>void,signal?:AbortSignal,additionalLease?:WorkAccessLease,capture?:(admission:TeamNativeAdmission|null)=>void):Promise<void>=>{
   if(isNativeResourceCleanupScope())throw denied()
   let producer:NativeInputProducer,contextIdentity:string
   try{
@@ -96,8 +105,10 @@ export function createNativeWorkInput(ctx:Context,access:WorkAccess=workAccess,c
   const roleLease=await residentLease(agent.id,producer,prepared.sourceKind,prepared.rpcId,prepared.message)
   const projectLease=await projectRuntimeInputHooks(ctx)?.acquire(agent,message,signal)
   const lease=await access.authorize(request)
+  const admission=await team()?.acquire(agent,prepared.message,producer,signal)
   const publishInput=prepared.sourceKind==='plugin:teloa.delivery-review'?()=>{if(producer!=='task-run'||!ownsDeliveryReviewInput(agent,message))throw denied();causality.publishActiveContinuation(agent,message,submit)}:submit
-  publish(prepared,combineWorkAccessLeases([capabilities,lease,...extra?[extra]:[],...roleLease?[roleLease]:[],...projectLease?[projectLease]:[]]),publishInput,(producer==='prompt'||producer==='queue')&&roleLease===null)
+  try{capture?.(admission??null);publish(prepared,combineWorkAccessLeases([capabilities,lease,...extra?[extra]:[],...roleLease?[roleLease]:[],...projectLease?[projectLease]:[],...admission?[admission]:[]]),publishInput,(producer==='prompt'||producer==='queue')&&roleLease===null,admission??undefined)}
+  finally{await admission?.finish()}
  }
  return Object.freeze({
   withNewInput,
@@ -105,7 +116,9 @@ export function createNativeWorkInput(ctx:Context,access:WorkAccess=workAccess,c
    const provider=resident();if(!provider?.continuation)throw denied()
    const proof=await provider.continuation(agent,message,ticketId)
    signal.throwIfAborted();proof.lease.assertCurrent()
-   await withNewInput(agent,message,{producer:'task-run',identity:'native-continuation:'+ticketId},()=>causality.publishPersistedContinuation(agent,message,proof,()=>agent.followup(message)),signal,proof.lease)
+   let lifecycle:TeamNativeAdmission|null=null,published=false
+   const inherited={...proof,lease:{assertCurrent(){proof.lease.assertCurrent();if(lifecycle)(published?lifecycle.assertContinuationCurrent??lifecycle.assertCurrent:lifecycle.assertCurrent)()}}}
+   await withNewInput(agent,message,{producer:'task-run',identity:'native-continuation:'+ticketId},()=>{try{causality.publishPersistedContinuation(agent,message,inherited,()=>agent.followup(message))}finally{published=true}},signal,proof.lease,admission=>{lifecycle=admission})
   },
   /** 唤醒方法自身不授予许可；SDK以所属writer重新核验原Inbox与部署恢复票据。 */
   async wakePending(agent:Agent,signal?:AbortSignal):Promise<boolean>{

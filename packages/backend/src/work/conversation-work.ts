@@ -1,6 +1,7 @@
 import {requireProjectWorkEmployee} from './project-employees.ts'
 import {requireProjectNewWork} from './project-work-admission.ts'
 import {assertTeamNewWork} from './team-work-lifecycle.ts'
+import {initializeTeamNativeWork} from './team-native-work.ts'
 import {revokeOwnerWorkLeases} from './owner-work-epochs.ts'
 import {employeeMentionOverridesPreference} from './conversation-work-employee-mention.ts'
 import {initializeConversationWorkRequests,workRequestChildId,lockConversationTaskChild,assertConversationTaskChildUnoccupied,insertConversationReportChildren} from './conversation-work-task-protection.ts'
@@ -41,7 +42,7 @@ export function assertConversationWorkInstruction(sourceText:unknown,goal:string
 const corrupt=()=>new WorkError('teloa/storage-corrupt','会话交办记录损坏，请先核对原请求。')
 function actor(owner:string){if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')}
 function location(owner:string,input:unknown,request=false){actor(owner);const row=taskInput(input,request?['sessionId','requestId']:['sessionId']);if(!session(row.sessionId)||request&&!uuid(row.requestId))throw new WorkError('teloa/invalid-input','会话或交办请求身份不正确。');return {sessionId:row.sessionId,requestId:typeof row.requestId==='string'?row.requestId.toLowerCase():row.requestId as string}}
-export async function initializeConversationWork(pool:Pool):Promise<void>{await initializeConversationWorkRequests(pool);await pool.query(`
+export async function initializeConversationWork(pool:Pool):Promise<void>{await initializeConversationWorkRequests(pool);await initializeTeamNativeWork(pool);await pool.query(`
  create table if not exists teloa_conversation_work_contexts(
   owner_id text not null,session_id text not null,scope_id text not null,role_id uuid,
   version integer not null check(version>0),locked boolean not null default false,
@@ -240,6 +241,7 @@ export class ConversationWorkService{
    if(receipt){if(!receipt.same)throw new WorkError('teloa/conflict','同一请求不能修改会话归属。');if(!current)throw corrupt();await db.query('commit');return {...readContext(current),locked:current.locked||observed.submitted}}
    const frozen=(await db.query('select 1 from teloa_conversation_work_frozen_sessions where owner_id=$1 and session_id=$2',[owner,row.sessionId])).rowCount
    if(observed.submitted||current?.locked||frozen)throw new WorkError('teloa/conflict','已发送的工作不能改变业务或指定负责人，请开始新工作。')
+   if((await db.query("select 1 from teloa_team_native_work where owner_id=$1 and session_id=$2 and state in ('reserved','accepted','ended') limit 1",[owner,row.sessionId])).rowCount)throw new WorkError('teloa/conflict','已有待受理或已发送的工作，不能改变业务或指定负责人，请开始新工作。')
    if((current?.version??0)!==row.expectedVersion)throw new WorkError('teloa/version-conflict','会话业务设置已变化，请先核对。')
    await assertBusinessScopeRegistered(db,owner,row.scopeId)
    let assignment:WorkAccessLease|undefined

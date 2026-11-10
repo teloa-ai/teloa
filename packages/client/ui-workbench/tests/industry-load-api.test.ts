@@ -166,7 +166,7 @@ const unloaded={...record,status:'unloaded',unloadedAt:'2026-09-13T00:00:00.000Z
 const unloadInput={requestId,loadId,expectedMappingHash:'b'.repeat(64)}
 
 test('待归档保留原请求日志，页面重建后复核同一请求，真正卸载后才清理',async()=>{
- const progress={requestId,startedAt:'2026-09-13T00:00:00.000Z',checkedAt:'2026-09-13T00:00:00.000Z',blockers:[{kind:'conversation-work',id:roleId}]}
+ const progress={requestId,startedAt:'2026-09-13T00:00:00.000Z',checkedAt:'2026-09-13T00:00:00.000Z',blockers:[{kind:'conversation-work',id:roleId},{kind:'native-input',id:loadId}]}
  const draining={...record,pendingUnload:progress},calls:unknown[]=[]
  let raw:string|null=null
  const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}}

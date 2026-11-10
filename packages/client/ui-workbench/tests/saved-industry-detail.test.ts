@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import ts from 'typescript'
-import {marketSolutionResourceKinds} from '@teloa/contract'
+import {marketSolutionResourceKinds,industryUnloadBlockerKinds} from '@teloa/contract'
 import {createIndustryLoadApi} from '../src/client/industry-load-api.ts'
 import {industryResourceDestinationGroups} from '../src/client/industry-template-presentation.ts'
 
@@ -32,7 +32,7 @@ function mount(props:Record<string,unknown>){
   const details=reason&&typeof reason==='object'&&'details' in reason?(reason as {details?:{blockers?:unknown[]}}).details:undefined
   return Array.isArray(details?.blockers)?details.blockers:[]
  }
- const require=(id:string)=>id.endsWith('market-item-identity.js')?marketIdentity:id==='react'?React:id.endsWith('provider.js')?{useI18n:()=>({locale:'zh-CN',t:(key:string)=>key,dateTime:(value:string)=>value})}:id.endsWith('errors.js')?{localizeWorkError:(_:string,value:unknown)=>String(value)}:id.endsWith('industry-load-api.js')?{readUnloadBlockers:readBlockers}:new Proxy({default:new Proxy({},{get:(_,key)=>String(key)})},{get:(_,key)=>key==='default'?new Proxy({},{get:(_inner,name)=>String(name)}):()=>'none'})
+ const require=(id:string)=>id==='@teloa/contract'?{industryUnloadBlockerKinds}:id.endsWith('market-item-identity.js')?marketIdentity:id==='react'?React:id.endsWith('provider.js')?{useI18n:()=>({locale:'zh-CN',t:(key:string)=>key,dateTime:(value:string)=>value})}:id.endsWith('errors.js')?{localizeWorkError:(_:string,value:unknown)=>String(value)}:id.endsWith('industry-load-api.js')?{readUnloadBlockers:readBlockers}:new Proxy({default:new Proxy({},{get:(_,key)=>String(key)})},{get:(_,key)=>key==='default'?new Proxy({},{get:(_inner,name)=>String(name)}):()=>'none'})
  new Function('require','exports','React',js)(require,exports,React)
  return ()=>{cursor=0;return exports.SavedIndustryDirectory(props) as Node}
 }

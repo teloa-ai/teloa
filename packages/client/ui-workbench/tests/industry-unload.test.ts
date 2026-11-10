@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import ts from 'typescript'
+import {industryUnloadBlockerKinds} from '@teloa/contract'
 
 type Node={type:unknown;props:Record<string,any>;children:Node[]}
 const loadId='12345678-1234-4234-8234-123456789012',spaceId='22345678-1234-4234-8234-123456789012',itemId='32345678-1234-4234-8234-123456789012'
@@ -31,7 +32,7 @@ function mount(props:Record<string,unknown>){
   const details=reason&&typeof reason==='object'&&'details' in reason?(reason as {details?:{blockers?:unknown[]}}).details:undefined
   return Array.isArray(details?.blockers)?details.blockers:[]
  }
- const require=(id:string)=>id==='react'?React:id.endsWith('provider.js')?{useI18n:()=>({locale:'zh-CN',t:(key:string)=>key,dateTime:(value:string)=>value})}:id.endsWith('errors.js')?{localizeWorkError:(_:string,value:unknown)=>String(value)}:id.endsWith('industry-load-api.js')?{readUnloadBlockers:readBlockers}:new Proxy({default:new Proxy({},{get:(_,key)=>String(key)})},{get:(_,key)=>key==='default'?new Proxy({},{get:(_inner,name)=>String(name)}):()=>'none'})
+ const require=(id:string)=>id==='@teloa/contract'?{industryUnloadBlockerKinds}:id==='react'?React:id.endsWith('provider.js')?{useI18n:()=>({locale:'zh-CN',t:(key:string)=>key,dateTime:(value:string)=>value})}:id.endsWith('errors.js')?{localizeWorkError:(_:string,value:unknown)=>String(value)}:id.endsWith('industry-load-api.js')?{readUnloadBlockers:readBlockers}:new Proxy({default:new Proxy({},{get:(_,key)=>String(key)})},{get:(_,key)=>key==='default'?new Proxy({},{get:(_inner,name)=>String(name)}):()=>'none'})
  new Function('require','exports','React',js)(require,exports,React)
  return ()=>{cursor=0;return exports.SavedIndustryDirectory(props) as Node}
 }
@@ -101,7 +102,7 @@ test('已卸载的加载只显示保留本地对象的徽标，不再提供卸�
 
 test('待归档重开页面仍展示工作分类并沿用原请求核对，不显示已卸载',async()=>{
  const calls:unknown[]=[],requestId='62345678-1234-4234-8234-123456789012'
- const pendingUnload={requestId,startedAt:'2026-09-13T00:00:00.000Z',checkedAt:'2026-09-13T00:00:00.000Z',blockers:[{kind:'conversation-work',id:itemId},{kind:'task-run',id:runId}]}
+ const pendingUnload={requestId,startedAt:'2026-09-13T00:00:00.000Z',checkedAt:'2026-09-13T00:00:00.000Z',blockers:[{kind:'conversation-work',id:itemId},{kind:'task-run',id:runId},{kind:'native-input',id:occurrenceId}]}
  const properties=props([{...load,pendingUnload}],{pending:false,recoveryError:undefined,recover:async()=>{},run:async(input:unknown)=>{calls.push(input)}})
  for(let index=0;index<2;index++){
   const render=mount(properties),view=render()
@@ -109,6 +110,7 @@ test('待归档重开页面仍展示工作分类并沿用原请求核对，不�
   assert.ok(nodes(view).some(node=>node.props.role==='status'&&text(node)==='market.industry.saved.status.draining'))
   assert.ok(!nodes(view).some(node=>node.props.role==='status'&&text(node)==='market.industry.saved.status.unloaded'))
   assert.ok(text(view).includes('market.industry.saved.blocker.conversation'))
+  assert.ok(text(view).includes('market.industry.saved.blocker.nativeInput'))
   assert.ok(nodes(view).some(node=>node.type==='details'&&!node.props.open&&text(node).includes(itemId)))
   buttons(view,'market.industry.saved.draining.check')[0]!.props.onClick()
   await new Promise(resolve=>setTimeout(resolve,0))

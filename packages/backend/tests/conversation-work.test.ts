@@ -12,7 +12,7 @@ import {WorkError} from '@teloa/contract'
 
 let container:StartedPostgreSqlContainer,pool:Pool,dispatchLocks:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});dispatchLocks=new Pool({connectionString:container.getConnectionUri(),max:2,connectionTimeoutMillis:1000,statement_timeout:3000});await initializeRoles(pool);await initializeConversationWork(pool)})
+before(async()=>{process.env.DOCKER_HOST??='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});dispatchLocks=new Pool({connectionString:container.getConnectionUri(),max:2,connectionTimeoutMillis:1000,statement_timeout:3000});await initializeRoles(pool);await initializeConversationWork(pool)})
 after(async()=>{await dispatchLocks?.end();await pool?.end();await container?.stop()})
 async function fixture(){
  const owner=randomUUID(),sessionId='work-'+randomUUID(),submitted=new Set<string>()

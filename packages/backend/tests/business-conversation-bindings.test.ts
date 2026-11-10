@@ -16,7 +16,7 @@ import {testRoleResponsibility} from './role-test-fixture.ts'
 let pool:Pool,container:StartedPostgreSqlContainer
 const paths:string[]=[]
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
+ process.env.DOCKER_HOST??='unix://'+join(homedir(),'.orbstack/run/docker.sock')
  process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri(),max:1,connectionTimeoutMillis:3000})

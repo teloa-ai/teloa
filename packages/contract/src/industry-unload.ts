@@ -1,7 +1,7 @@
 import {WorkError} from './work-error.ts'
 import {isRecord,resourceId} from './resources.ts'
 
-export const industryUnloadBlockerKinds=['plan-occurrence','task-run','task','conversation-work'] as const
+export const industryUnloadBlockerKinds=['plan-occurrence','task-run','task','conversation-work','native-input'] as const
 export type IndustryUnloadBlocker={kind:typeof industryUnloadBlockerKinds[number];id:string}
 export type IndustryUnloadProgress={requestId:string;startedAt:string;checkedAt:string;blockers:IndustryUnloadBlocker[]}
 const stamp=(value:unknown):value is string=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value

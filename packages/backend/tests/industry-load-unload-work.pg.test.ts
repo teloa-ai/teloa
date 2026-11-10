@@ -22,6 +22,7 @@ import {IndustryWorkSource} from '../src/work/industry-work-source.ts'
 import {PlanService} from '../src/work/plans.ts'
 import {PlanOccurrenceService} from '../src/work/plan-occurrences.ts'
 import {ConversationWorkService} from '../src/work/conversation-work.ts'
+import {TeamNativeWorkService,type TeamNativeInput} from '../src/work/team-native-work.ts'
 import {applicationPackage} from './fixtures/application-package.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 
@@ -70,6 +71,83 @@ async function fixture(withPlan=false,options:{owner?:string;id?:string;scope?:s
 
 const employee=(f:Awaited<ReturnType<typeof fixture>>)=>new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:[f.load.scope],duty:'核对资料',dataScope:'已授权资料',executionScope:'已授权能力',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}})
 const drainError=(error:unknown)=>Reflect.get(error as object,'details')?.reason==='team-draining'
+
+const nativeInput=():TeamNativeInput=>({sessionId:randomUUID(),messageId:randomUUID(),nativeRequestId:randomUUID(),payloadSha256:'a'.repeat(64),runtimeId:randomUUID()})
+const evidence={seq:10,sha256:'b'.repeat(64)}
+const assertCurrent=()=>{}
+test('原生输入在发布前即阻止卸载，真实终态后收尾；归档不丢失原受理证据',async()=>{
+ const f=await fixture(),service=new TeamNativeWorkService(pool,identity),input=nativeInput(),inspect=async()=>({scopes:[f.load.scope],binding:'c'.repeat(64)})
+ const receipt=await service.reserve(f.owner,input,inspect,assertCurrent);assert.ok(receipt)
+ await f.blocked([{kind:'native-input',id:receipt.id}])
+ await assert.rejects(service.reserve(f.owner,nativeInput(),inspect,assertCurrent),drainError)
+ await service.published(receipt,evidence)
+ const restarted=new TeamNativeWorkService(pool,identity)
+ await restarted.checkpoint(f.owner,[input],{required:true},assertCurrent)
+ await f.blocked([{kind:'native-input',id:receipt.id}])
+ await assert.rejects(restarted.checkpoint(f.owner,[{...input,payloadSha256:'d'.repeat(64)}],{required:true,terminal:evidence},assertCurrent),{code:'teloa/conflict'})
+ await restarted.checkpoint(f.owner,[input],{required:true,terminal:{...evidence,seq:20}},assertCurrent)
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ const row=(await pool.query('select * from teloa_team_native_work where id=$1',[receipt.id])).rows[0]
+ assert.equal(row.state,'ended');assert.deepEqual(row.accepted_evidence,evidence);assert.equal(row.terminal_evidence.seq,20)
+ await assert.rejects(service.reserve(f.owner,nativeInput(),inspect,assertCurrent),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
+})
+
+test('发布失败可释放；结果不明、旧进程消失或序列化回执均不能自动解除阻塞',async()=>{
+ const f=await fixture(),service=new TeamNativeWorkService(pool,identity),input=nativeInput(),inspect=async()=>({scopes:[f.load.scope],binding:'c'.repeat(64)})
+ const receipt=await service.reserve(f.owner,input,inspect,assertCurrent);assert.ok(receipt)
+ await assert.rejects(service.published({...receipt},null),{code:'teloa/invalid-input'})
+ await assert.rejects(new TeamNativeWorkService(pool,identity).published(receipt,null),{code:'teloa/invalid-input'})
+ await service.published(receipt,null)
+ const retried=await service.reserve(f.owner,input,inspect,assertCurrent);assert.ok(retried);assert.equal(retried.id,receipt.id)
+ await f.blocked([{kind:'native-input',id:receipt.id}])
+ await service.published(retried,null)
+ await assert.rejects(service.reserve(f.owner,input,inspect,assertCurrent),drainError)
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+})
+
+test('归档只读取本人实际业务的原生输入，多业务受理会阻止相应团队归档',async()=>{
+ const f=await fixture(),other=await fixture(),service=new TeamNativeWorkService(pool,identity)
+ const independent=await service.reserve(f.owner,nativeInput(),async()=>({scopes:['general'],binding:'c'.repeat(64)}),assertCurrent)
+ const foreign=await service.reserve(other.owner,nativeInput(),async()=>({scopes:[f.load.scope],binding:'c'.repeat(64)}),assertCurrent)
+ const input=nativeInput(),receipt=await service.reserve(f.owner,input,async()=>({scopes:['general',f.load.scope],binding:'c'.repeat(64)}),assertCurrent);assert.ok(receipt&&independent&&foreign)
+ await f.blocked([{kind:'native-input',id:receipt.id}])
+ await service.published(receipt,null)
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ assert.deepEqual((await pool.query('select state from teloa_team_native_work where id=any($1::uuid[])',[ [independent.id,foreign.id] ])).rows.map(r=>r.state),['reserved','reserved'])
+})
+
+test('已登记的首条原生输入阻止业务切换，确定未发布后允许继续设置',async()=>{
+ const f=await fixture(),service=new TeamNativeWorkService(pool,identity),input=nativeInput(),work=new ConversationWorkService(pool,identity.now,async()=>({ownerId:f.owner,sessionId:input.sessionId,status:'ready',submitted:false}))
+ const receipt=await service.reserve(f.owner,input,async()=>({scopes:['general'],binding:'c'.repeat(64)}),assertCurrent);assert.ok(receipt)
+ const change={requestId:randomUUID(),sessionId:input.sessionId,scopeId:f.load.scope,roleId:null,expectedVersion:0}
+ await assert.rejects(work.setContext(f.owner,change),{code:'teloa/conflict'})
+ await service.published(receipt,null)
+ assert.equal((await work.setContext(f.owner,change)).scopeId,f.load.scope)
+})
+
+test('原生预约和业务切换共用事务锁，不存在先读旧业务再切换后发布的间隙',async()=>{
+ const f=await fixture(),service=new TeamNativeWorkService(pool,identity),input=nativeInput(),work=new ConversationWorkService(pool,identity.now,async()=>({ownerId:f.owner,sessionId:input.sessionId,status:'ready',submitted:false}))
+ let entered!:()=>void,release!:()=>void
+ const arrived=new Promise<void>(done=>{entered=done}),resume=new Promise<void>(done=>{release=done})
+ const reservation=service.reserve(f.owner,input,async()=>{entered();await resume;return {scopes:['general'],binding:'c'.repeat(64)}},assertCurrent)
+ await arrived
+ const changing=assert.rejects(work.setContext(f.owner,{requestId:randomUUID(),sessionId:input.sessionId,scopeId:f.load.scope,roleId:null,expectedVersion:0}),{code:'teloa/conflict'})
+ release();const receipt=await reservation;assert.ok(receipt);await changing
+ assert.equal((await pool.query('select count(*)::int n from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2',[f.owner,input.sessionId])).rows[0].n,0)
+ await service.published(receipt,null)
+})
+
+test('归档先完成时，尚未提交的原生登记回滚，不残留可执行输入',async()=>{
+ const f=await fixture(),service=new TeamNativeWorkService(pool,identity)
+ let entered!:()=>void,release!:()=>void
+ const arrived=new Promise<void>(done=>{entered=done}),resume=new Promise<void>(done=>{release=done})
+ const reservation=service.reserve(f.owner,nativeInput(),async()=>{entered();await resume;return {scopes:[f.load.scope],binding:'c'.repeat(64)}},assertCurrent)
+ const rejected=assert.rejects(reservation,error=>Reflect.get(error as object,'details')?.reason==='team-archived')
+ await arrived
+ try{assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')}finally{release()}
+ await rejected
+ assert.equal((await pool.query('select count(*)::int n from teloa_team_native_work where owner_id=$1',[f.owner])).rows[0].n,0)
+})
 
 test('没有 Skill 的普通任务阻止卸载，暂停不等于完成；明确取消后保留历史并可卸载',async()=>{
  const f=await fixture();let task=await f.create()

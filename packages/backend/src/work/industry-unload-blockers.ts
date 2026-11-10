@@ -58,5 +58,11 @@ export async function industryUnloadBlockers(db:PoolClient,owner:string,loadId:s
      and not exists(select 1 from teloa_tasks t where t.owner_id=w.owner_id and t.request_id=w.task_child_request_id)) ${reports}
    ) order by w.request_id limit ${limit}`,[owner,loadId])).rows)
  }
+ if(has(tables,'teloa_team_native_work')){
+  append('native-input',(await db.query(`select w.id from teloa_team_native_work w
+   join teloa_industry_loads l on l.owner_id=w.owner_id and l.id=$2
+   where w.owner_id=$1 and w.state in ('reserved','accepted') and l.scope=any(w.scopes)
+   order by w.id limit ${limit}`,[owner,loadId])).rows)
+ }
  return found.slice(0,limit)
 }
