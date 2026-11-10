@@ -3,6 +3,36 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {createApplicationAccessApi} from '../src/client/application-access-api.ts'
 import {httpScope} from '../../../contract/tests/fixtures/application-http-scope.ts'
+import {applicationPackage} from '../../../backend/tests/fixtures/application-package.ts'
+import {applicationProgramDigest,type ApplicationProgramPermission} from '@teloa/contract'
+
+test('运行节点检查合并并发读取并缓存，失败不保留旧就绪状态，不重读应用或市场',async()=>{
+ let reads=0,release:(value:unknown)=>void=()=>{}
+ const api=createApplicationAccessApi(async(endpoint,input)=>{assert.equal(endpoint,'applications/executor');assert.deepEqual(input,{});reads++;return new Promise(resolve=>{release=resolve})},{} as never,{} as never)
+ const first=api.executorStatus(),second=api.executorStatus(true);assert.equal(reads,1);assert.equal(api.getSnapshot().executorLoading,true)
+ release({state:'ready'});await Promise.all([first,second]);await api.executorStatus();assert.equal(reads,1)
+ const failed=api.executorStatus(true);release({state:'ready',token:'must-not-reach-view'});await assert.rejects(failed);assert.equal(api.getSnapshot().executor,undefined);assert.equal(api.getSnapshot().executorLoading,false)
+ const retry=api.executorStatus();release({state:'unavailable'});assert.deepEqual(await retry,{state:'unavailable'});assert.equal(reads,3)
+})
+
+test('允许程序的回包丢失不开始发现；核对后须明确再发现，撤销后普通刷新不重新授予许可',async()=>{
+ const connection={id:randomUUID(),version:1,libraryEntryId:randomUUID(),name:'local',environment:'test',baseUrl:'https://example.test',network:'public' as const,state:'active' as const,definition:applicationPackage({stdio:true,skill:false}).definition},digest=applicationProgramDigest(connection)!
+ let permission:ApplicationProgramPermission|undefined,drop=true,ready=false,roleReads=0,libraryReads=0;const requests:{endpoint:string;input:any}[]=[]
+ const api=createApplicationAccessApi(async(endpoint,input)=>{
+  if(endpoint==='applications/list')return {connections:[connection],credentials:[],bindings:[],defaults:[],ownerPermissions:[],ownerPermissionVersion:0,catalogs:[],programPermissions:permission?[permission]:[]}
+  if(endpoint==='market-library/list'){libraryReads++;return {items:[],total:0,nextCursor:null}}
+  if(endpoint==='applications/executor')return {state:ready?'ready':'unconfigured'}
+  requests.push({endpoint,input});const row=input as any
+  if(endpoint==='applications/program-permission'){permission??={connectionId:connection.id,digest,version:1,state:'granted'};if(drop){drop=false;throw Error('response lost')}return permission}
+  assert.equal(endpoint,'applications/discover');throw Object.assign(Error('discovery failed'),{code:'teloa/dependency-unavailable',rejected:true})
+ },{list:async()=>{roleReads++;return []}} as never,{} as never,randomUUID)
+ await api.refresh();await assert.rejects(api.discover({kind:'owner'},connection.id,true),{code:'teloa/dependency-unavailable'});assert.equal(requests.length,0)
+ ready=true;await assert.rejects(api.discover({kind:'owner'},connection.id,true),/response lost/);assert.equal(api.getSnapshot().pending,true);assert.deepEqual(requests.map(r=>r.endpoint),['applications/program-permission'])
+ await api.retry();assert.deepEqual(requests[0],requests[1]);assert.equal(api.getSnapshot().pending,false)
+ await assert.rejects(api.discover({kind:'owner'},connection.id),/discovery failed/);assert.equal(requests.filter(r=>r.endpoint==='applications/program-permission').length,2);assert.equal(api.getSnapshot().value!.programPermissions![0]!.state,'granted')
+ permission={...permission!,state:'revoked',version:2};await api.refresh(true,true)
+ await assert.rejects(api.discover({kind:'owner'},connection.id),{code:'teloa/dependency-unavailable'});assert.equal(requests.length,3);assert.equal(roleReads,1);assert.equal(libraryReads,1)
+})
 
 test('程序运行许可回执必须对应原连接、摘要、动作和版本，不匹配时保留请求供核对',async()=>{
  const connectionId=randomUUID(),digest='b'.repeat(64),input={connectionId,digest,expectedVersion:0,action:'grant'},valid={connectionId,digest,version:1,state:'granted'},requests:unknown[]=[]

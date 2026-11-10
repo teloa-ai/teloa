@@ -169,7 +169,7 @@ import type {ToolExecution} from '@deepseek-ai/dsh-tools'
 import {createOwnerApplicationCaller,registerApplicationConversationTools,applicationTargetInputBoundary,type OwnerApplicationPorts} from './application-conversation.ts'
 import {createApplicationMcpRuntime} from './application-mcp.ts'
 import {createApplicationLocalMcpRuntime} from './application-mcp-local.ts'
-import {createApplicationProgramProvider} from './application-program-provider.ts'
+import {createApplicationProgramProvider,applicationExecutorStatus} from './application-program-provider.ts'
 import {createApplicationSkillHttpHandler,registerSkillHttpApplicationTool} from './application-skill-http.ts'
 import {applicationSkillHttpEndpoints,readApplicationSkillHttpSource,industryUpdateCanonical} from '@teloa/contract'
 import {createMarketContentHandler,marketContentEndpoints,encodeReceipt as encodeMarketReceipt} from './market-content.ts'
@@ -1685,7 +1685,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const resolved=await ctx.sessionController.resolveAgent(brandString<SessionId>(sessionId))
     if('error' in resolved)throw new WorkError('teloa/session-unavailable','当前会话尚不可读取。')
     return applicationTargetInputBoundary(ownerApplicationPorts,{agent:resolved.agent,signal:new AbortController().signal},employee,resolveEmployeeMention)
-  })
+  },()=>applicationExecutorStatus(runtimeRoot))
   const legacySkillSource=async(name:string,transaction?:Parameters<typeof readInstalledSkillBinding>[0])=>{
     const selected=await selectedManagedSkill(name,transaction),declaration=await skillSecretsFor(transaction)(name)
     if(!selected||selected.availability!=='enabled'||!declaration)return undefined

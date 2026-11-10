@@ -81,6 +81,7 @@ test('发行启动保持回环监听，无需额外的访问地址配置',async 
  await writeFile(join(root,'scripts/runtime/native-runtime-entry.mjs'),'console.log(JSON.stringify(process.argv.slice(2)))')
  const layout={programRoot:root,workspaceRoot:root,dshHome:join(root,'dsh'),runtimeRoot:join(root,'runtime'),profileName:'teloa-test'}
  const child=launchRuntime(layout,{port:3100});let output='';child.stdout.on('data',chunk=>{output+=chunk})
- assert.equal(await new Promise((done,fail)=>{child.once('error',fail);child.once('exit',done)}),0)
+ // exit 先于 stdout 排空；等 close 再断言完整输出，避免并行验收时读到空串。
+ assert.equal(await new Promise((done,fail)=>{child.once('error',fail);child.once('close',done)}),0)
  assert.deepEqual(JSON.parse(output),['--profile','teloa-test','--no-open','--host','127.0.0.1','--port','3100'])
 })

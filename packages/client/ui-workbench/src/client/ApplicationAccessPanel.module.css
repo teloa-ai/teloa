@@ -12,4 +12,6 @@
 .panel .check{display:flex;align-items:flex-start;gap:.5rem}
 .muted{font-size:.9em;opacity:.75}
 .operation{display:grid;gap:.5rem;border-top:1px solid var(--border-color, #45433f);padding-top:.7rem}
+.program{display:grid;gap:.75rem;border:1px solid var(--border-color,#45433f);border-radius:8px;padding:.8rem;min-width:0}
+.program button{justify-self:start}
 .schema{white-space:pre-wrap;overflow-wrap:anywhere;max-height:18rem;overflow:auto;font-size:.8rem}
