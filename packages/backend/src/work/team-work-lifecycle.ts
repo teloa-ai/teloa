@@ -18,12 +18,17 @@ export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await
   mapping_hash text not null check(mapping_hash ~ '^[a-f0-9]{64}$'),cancelled_at timestamptz not null,
   primary key(owner_id,request_id)
  );
+ create table if not exists teloa_team_unload_checks(
+  owner_id text not null,request_id uuid not null,next_check_at timestamptz not null,
+  primary key(owner_id,request_id)
+ );
  `)}
 const key=(owner:string,scope:string)=>JSON.stringify(['teloa/team-work-lifecycle',owner,scope])
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队接收工作状态损坏。')
 
-export async function lockTeamUnloadRequest(db:PoolClient,owner:string,requestId:string):Promise<void>{
- await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-unload-request',owner,requestId])])
+export async function lockTeamUnloadRequest(db:PoolClient,owner:string,requestId:string,wait=true):Promise<void>{
+ const row=(await db.query(`select ${wait?'pg_advisory_xact_lock':'pg_try_advisory_xact_lock'}(hashtextextended($1,0)) as locked`,[JSON.stringify(['industry-load-unload-request',owner,requestId])])).rows[0]
+ if(!wait&&row?.locked!==true)throw new WorkError('teloa/conflict','归档请求正在处理，请稍后核对。',{reason:'team-lifecycle-changing'})
 }
 export async function assertTeamUnloadNotCancelled(db:PoolClient,owner:string,requestId:string):Promise<void>{
  if((await db.query('select 1 from teloa_team_unload_cancellations where owner_id=$1 and request_id=$2',[owner,requestId])).rowCount)throw new WorkError('teloa/conflict','本次归档已经取消。如需归档，请重新发起。',{reason:'team-unload-cancelled'})
@@ -54,6 +59,7 @@ export async function cancelTeamUnload(db:PoolClient,owner:string,input:Industry
   await db.query('delete from teloa_team_work_gates where owner_id=$1 and scope=$2',[owner,scope])
  }
  else await db.query("update teloa_team_work_gates set state='archived',blockers='[]'::jsonb,checked_at=$3 where owner_id=$1 and scope=$2",[owner,scope,row.cancelled_at])
+ await db.query('delete from teloa_team_unload_checks where owner_id=$1 and request_id=$2',[owner,input.requestId])
  return receipt(row)
 }
 
@@ -78,8 +84,9 @@ export async function assertTeamExistingWork(db:PoolClient,owner:string,scopes:r
 export async function assertTeamLoadChange(db:PoolClient,owner:string,scope:string):Promise<void>{await assertTeamGate(db,owner,[scope],'archived')}
 
 /** 必须先于加载、配置、员工和计划的行锁取得；新工作持共享锁到其受理事务提交。 */
-export async function lockTeamWorkLifecycle(db:PoolClient,owner:string,scope:string):Promise<void>{
- await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[key(owner,scope)])
+export async function lockTeamWorkLifecycle(db:PoolClient,owner:string,scope:string,wait=true):Promise<void>{
+ const row=(await db.query(`select ${wait?'pg_advisory_xact_lock':'pg_try_advisory_xact_lock'}(hashtextextended($1,0)) as locked`,[key(owner,scope)])).rows[0]
+ if(!wait&&row?.locked!==true)throw new WorkError('teloa/conflict','团队状态正在切换，请稍后核对。',{reason:'team-lifecycle-changing',scope})
 }
 
 export async function beginTeamUnload(db:PoolClient,owner:string,input:{scope:string;loadId:string;requestId:string;mappingHash:string;now:string}):Promise<void>{
@@ -97,12 +104,29 @@ export async function beginTeamUnload(db:PoolClient,owner:string,input:{scope:st
 
 export async function recordTeamUnloadBlockers(db:PoolClient,owner:string,scope:string,now:string,blockers:IndustryUnloadBlocker[]):Promise<void>{
  await db.query("update teloa_team_work_gates set blockers=$3,checked_at=greatest(checked_at,$4) where owner_id=$1 and scope=$2 and state='draining'",[owner,scope,JSON.stringify(blockers),now])
+ await db.query(`insert into teloa_team_unload_checks select owner_id,request_id,checked_at+interval '5 seconds' from teloa_team_work_gates where owner_id=$1 and scope=$2 and state='draining'
+  on conflict(owner_id,request_id) do update set next_check_at=greatest(teloa_team_unload_checks.next_check_at,excluded.next_check_at)`,[owner,scope])
+}
+
+/** 只领取已受理的归档请求；领取是核对节流，不是工作结束证据或卸载授权。 */
+export async function claimTeamUnloadChecks(pool:Pool,owner:string,now:string):Promise<IndustryUnloadRequest[]>{
+ const rows=(await pool.query(`with candidates as (
+  select g.owner_id,g.request_id,g.load_id,g.mapping_hash from teloa_team_work_gates g
+  left join teloa_team_unload_checks c on c.owner_id=g.owner_id and c.request_id=g.request_id
+  where g.owner_id=$1 and g.state='draining' and (c.next_check_at is null or c.next_check_at<=$2::timestamptz)
+  order by coalesce(c.next_check_at,g.checked_at),g.request_id limit 16 for update of g skip locked
+ ), claimed as (
+  insert into teloa_team_unload_checks select owner_id,request_id,$2::timestamptz+interval '5 seconds' from candidates
+  on conflict(owner_id,request_id) do update set next_check_at=excluded.next_check_at where teloa_team_unload_checks.next_check_at<=$2::timestamptz
+  returning owner_id,request_id
+ ) select c.* from candidates c join claimed using(owner_id,request_id)`,[owner,now])).rows
+ return rows.map(row=>({requestId:row.request_id,loadId:row.load_id,expectedMappingHash:row.mapping_hash}))
 }
 
 export async function finishTeamUnload(db:PoolClient,owner:string,scope:string,now:string):Promise<void>{
  // 一个业务可采用多份资源包；移除其中一份后，仍有生效包的业务继续保有独立入口。
  const remaining=(await db.query("select 1 from teloa_industry_loads where owner_id=$1 and scope=$2 and status='active' limit 1",[owner,scope])).rowCount
- const gate=(await db.query('select resume_after_unload from teloa_team_work_gates where owner_id=$1 and scope=$2',[owner,scope])).rows[0]
+ const gate=(await db.query('select request_id,resume_after_unload from teloa_team_work_gates where owner_id=$1 and scope=$2',[owner,scope])).rows[0]
  if(!gate||typeof gate.resume_after_unload!=='boolean')throw corrupt()
  // 通用是个人工作范围，不因移除通用范围的资源包而归档整个个人入口。
  if(scope==='general'||remaining&&gate.resume_after_unload){
@@ -110,6 +134,7 @@ export async function finishTeamUnload(db:PoolClient,owner:string,scope:string,n
   await db.query('delete from teloa_team_work_gates where owner_id=$1 and scope=$2',[owner,scope])
  }
  else await db.query("update teloa_team_work_gates set state='archived',blockers='[]'::jsonb,resume_after_unload=false,checked_at=greatest(checked_at,$3) where owner_id=$1 and scope=$2",[owner,scope,now])
+ await db.query('delete from teloa_team_unload_checks where owner_id=$1 and request_id=$2',[owner,gate.request_id])
 }
 
 /** 与加载记录一并读取，列表不为每份加载增加一次进度查询。 */

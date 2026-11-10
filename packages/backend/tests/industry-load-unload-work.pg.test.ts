@@ -43,6 +43,7 @@ import {readRunGroupContext} from '../src/work/task-run-group-context.ts'
 import {BusinessSyncService} from '../src/work/business-sync.ts'
 import {BusinessWarehouseService} from '../src/work/business-warehouse.ts'
 import {readBusinessSourceMappingDefinition} from '@teloa/contract'
+import {lockTeamWorkLifecycle,lockTeamUnloadRequest} from '../src/work/team-work-lifecycle.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=> '2026-11-11T00:00:00.000Z'}
@@ -89,6 +90,92 @@ async function fixture(withPlan=false,options:{owner?:string;id?:string;scope?:s
 
 const employee=(f:Awaited<ReturnType<typeof fixture>>)=>new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:[f.load.scope],duty:'核对资料',dataScope:'已授权资料',executionScope:'已授权能力',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}})
 const drainError=(error:unknown)=>Reflect.get(error as object,'details')?.reason==='team-draining'
+
+test('后台沿原请求自动归档：在途工作保留、重建后继续、完成回执可供原客户端核对',async()=>{
+ const f=await fixture(),task=await f.create(),signal=new AbortController().signal
+ let now=identity.now(),raw:string|null=null
+ const restarted=()=>new IndustryLoadService(pool,{...identity,now:()=>now},createIndustryLoadSource(f.market),f.plans)
+ assert.deepEqual(await restarted().advancePendingUnloads(f.owner,signal),{checked:0,completed:0},'未申请归档不能由后台发起')
+ const handler=createIndustryLoadsHandler(f.owner,async()=>f.loads),journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}}
+ const api=createIndustryLoadApi(handler,undefined,journal)
+ assert.equal((await api.unload(f.command)).pendingUnload?.requestId,f.command.requestId)
+ assert.deepEqual(await restarted().advancePendingUnloads(f.owner,signal),{checked:0,completed:0})
+ now='2026-11-11T00:00:05.000Z'
+ assert.deepEqual(await restarted().advancePendingUnloads(f.owner,signal),{checked:1,completed:0})
+ assert.deepEqual(await f.tasks.list(f.owner,{}),[task]);assert.ok(raw)
+ assert.deepEqual(await restarted().advancePendingUnloads(f.owner,signal),{checked:0,completed:0},'重建仍遵守持久核对间隔')
+ await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ now='2026-11-11T00:00:10.000Z'
+ assert.deepEqual(await restarted().advancePendingUnloads(f.owner,signal),{checked:1,completed:1})
+ assert.equal((await api.get(f.load.id)).status,'unloaded');assert.ok(raw,'只读状态不冒充原请求成功回执')
+ const restoredApi=createIndustryLoadApi(handler,undefined,journal)
+ assert.equal((await restoredApi.recoverUnload()).status,'unloaded');assert.equal(raw,null)
+ assert.equal((await pool.query('select count(*)::int n from teloa_industry_load_unload_requests where owner_id=$1',[f.owner])).rows[0].n,1)
+ assert.equal((await pool.query('select count(*)::int n from teloa_team_unload_checks where owner_id=$1',[f.owner])).rows[0].n,0)
+ assert.deepEqual(await restarted().advancePendingUnloads(f.owner,signal),{checked:0,completed:0})
+})
+
+test('后台核对有界且并发服务实例去重；其他本人不被领取，待办多于批次也不会饥饿',{timeout:90000},async()=>{
+ const owner=randomUUID(),signal=new AbortController().signal,items=[]
+ for(let index=0;index<17;index++){
+  const f=await fixture(false,{owner,id:'batch-'+index,scope:'batch-'+index}),task=await f.create();await f.blocked([{kind:'task',id:task.id}]);items.push(f)
+ }
+ const other=await fixture(),task=await other.create();await other.blocked([{kind:'task',id:task.id}])
+ const f=items[0]!,create=()=>new IndustryLoadService(pool,{...identity,now:()=> '2026-11-11T00:00:05.000Z'},createIndustryLoadSource(f.market),f.plans)
+ const results=await Promise.all([create().advancePendingUnloads(owner,signal),create().advancePendingUnloads(owner,signal)])
+ assert.ok(results.every(row=>row.checked<=16&&row.completed===0));assert.equal(results.reduce((n,row)=>n+row.checked,0),17)
+ assert.deepEqual(await create().advancePendingUnloads(owner,signal),{checked:0,completed:0})
+ const checks=(await pool.query('select owner_id,checked_at from teloa_team_work_gates where owner_id=any($1::text[])',[ [owner,other.owner] ])).rows
+ assert.equal(checks.filter(row=>row.owner_id===owner&&(row.checked_at as Date).toISOString()==='2026-11-11T00:00:05.000Z').length,17)
+ assert.equal((await other.loads.get(other.owner,{loadId:other.load.id})).pendingUnload!.checkedAt,identity.now())
+})
+
+test('后台单项提交失败退避并保留待归档，其他团队仍可完成；重建后原请求重试',async()=>{
+ const f=await fixture(),other=await fixture(false,{owner:f.owner,id:'other-auto',scope:'other-auto'}),signal=new AbortController().signal
+ for(const item of [f,other]){const task=await item.create();await item.blocked([{kind:'task',id:task.id}]);await item.transitions.change(item.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})}
+ const broken=new Proxy(pool,{get(target,key){if(key==='connect')return async()=>{const db=await target.connect();return new Proxy(db,{get(client,key){if(key==='query')return async(...args:any[])=>{if(String(args[0]).startsWith("update teloa_industry_loads set status='unloaded'")&&args[1]?.[0]===f.load.id)throw Error('提交前失败');return (client.query as any)(...args)};const value=Reflect.get(client,key);return typeof value==='function'?value.bind(client):value}})};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})
+ let now='2026-11-11T00:00:05.000Z';const errors:unknown[]=[],create=(db=pool)=>new IndustryLoadService(db,{...identity,now:()=>now},createIndustryLoadSource(f.market),f.plans)
+ assert.deepEqual(await create(broken).advancePendingUnloads(f.owner,signal,(id,code)=>{errors.push({id,code})}),{checked:2,completed:1})
+ assert.deepEqual(errors,[{id:f.load.id,code:'teloa/host-unavailable'}]);assert.ok((await f.loads.get(f.owner,{loadId:f.load.id})).pendingUnload)
+ assert.equal((await other.loads.get(f.owner,{loadId:other.load.id})).status,'unloaded')
+ assert.deepEqual(await create().advancePendingUnloads(f.owner,signal),{checked:0,completed:0})
+ now='2026-11-11T00:00:10.000Z';assert.deepEqual(await create().advancePendingUnloads(f.owner,signal),{checked:1,completed:1})
+})
+
+test('领取后取消再发起归档：迟到后台只核对旧请求；停机不继续处理已领取批次',async()=>{
+ for(const cancel of [true,false]){
+  const f=await fixture(),task=await f.create();await f.blocked([{kind:'task',id:task.id}])
+  let entered!:()=>void,release!:()=>void
+  const waiting=new Promise<void>(done=>{entered=done}),gate=new Promise<void>(done=>{release=done}),controller=new AbortController()
+  const delayed=new Proxy(pool,{get(target,key){if(key==='query')return async(...args:any[])=>{const result=await (target.query as any)(...args);if(String(args[0]).startsWith('with candidates as (')){entered();await gate}return result};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value}})
+  const service=new IndustryLoadService(delayed,{...identity,now:()=> '2026-11-11T00:00:05.000Z'},createIndustryLoadSource(f.market),f.plans),checking=service.advancePendingUnloads(f.owner,controller.signal)
+  await waiting;let request=f.command
+  if(cancel){await f.loads.cancelUnload(f.owner,f.command);request={...f.command,requestId:randomUUID()};await f.loads.unload(f.owner,request)}else controller.abort()
+  const outcome=cancel?checking:assert.rejects(checking,{name:'AbortError'})
+  release();await outcome
+  assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).pendingUnload?.requestId,request.requestId)
+  assert.deepEqual(await f.tasks.list(f.owner,{}),[task]);assert.equal((await pool.query('select count(*)::int n from teloa_industry_load_unload_requests where owner_id=$1',[f.owner])).rows[0].n,0)
+ }
+})
+
+test('后台遇到正在使用的请求或团队锁立即延期，不占住常驻调度等待',{timeout:30000},async()=>{
+ for(const target of ['request','team']){
+  const f=await fixture(),task=await f.create();await f.blocked([{kind:'task',id:task.id}])
+  await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+  const db=await pool.connect(),signal=new AbortController().signal
+  let now='2026-11-11T00:00:05.000Z'
+  const service=new IndustryLoadService(pool,{...identity,now:()=>now},createIndustryLoadSource(f.market),f.plans)
+  try{
+   await db.query('begin')
+   if(target==='request')await lockTeamUnloadRequest(db,f.owner,f.command.requestId)
+   else await lockTeamWorkLifecycle(db,f.owner,f.load.scope)
+   assert.deepEqual(await service.advancePendingUnloads(f.owner,signal),{checked:1,completed:0})
+   assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'active')
+  }finally{await db.query('rollback');db.release()}
+  now='2026-11-11T00:00:10.000Z'
+  assert.deepEqual(await service.advancePendingUnloads(f.owner,signal),{checked:1,completed:1})
+ }
+})
 
 function dataFixture(f:Awaited<ReturnType<typeof fixture>>,database=pool){
  const type={format:'teloa.business-object-type/v2',id:'inventory',version:'1.0.0',domain:f.load.scope,title:'盘点记录',unit:'条',lead:'盘点',sourceId:'inventory-source',fields:[{name:'id',label:'编号',type:'text',required:true,from:'id'}]}

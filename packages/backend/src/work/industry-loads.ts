@@ -1,5 +1,5 @@
 import {industryUnloadBlockers} from './industry-unload-blockers.ts'
-import {initializeTeamWorkLifecycle,lockTeamWorkLifecycle,lockTeamUnloadRequest,assertTeamUnloadNotCancelled,cancelTeamUnload,beginTeamUnload,recordTeamUnloadBlockers,finishTeamUnload,readTeamUnloadProgress,assertTeamNewWork,assertTeamLoadChange} from './team-work-lifecycle.ts'
+import {initializeTeamWorkLifecycle,lockTeamWorkLifecycle,lockTeamUnloadRequest,assertTeamUnloadNotCancelled,cancelTeamUnload,beginTeamUnload,recordTeamUnloadBlockers,finishTeamUnload,readTeamUnloadProgress,assertTeamNewWork,assertTeamLoadChange,claimTeamUnloadChecks} from './team-work-lifecycle.ts'
 import {readIndustryUnloadRequest,type IndustryUnloadCancellation} from '@teloa/contract'
 import type {IndustryUnloadProgress,IndustryUnloadBlocker} from '@teloa/contract'
 import {initializeIndustryLoadRestorations,readIndustryLoadRestorationInTransaction} from './industry-load-restorations.ts'
@@ -566,7 +566,23 @@ export class IndustryLoadService{
   * 最后落卸载状态与回执。岗位、知识与任务不改状态：模板只失去活跃血缘，本地对象一律保留。
   * 任一核对不通过都不落任何写。
   */
- async unload(ownerId:string,value:unknown):Promise<IndustryLoadRecord>{
+ async unload(ownerId:string,value:unknown):Promise<IndustryLoadRecord>{return this.applyUnload(ownerId,value)}
+ /** 后台仅推进用户已受理的固定请求；不创建新请求、不停止工作、不重放外部调用。 */
+ async advancePendingUnloads(ownerId:string,signal:AbortSignal,report:(loadId:string,code:string)=>void=()=>{}):Promise<{checked:number;completed:number}>{
+  owner(ownerId);signal.throwIfAborted()
+  const now=this.identity.now();if(!Number.isFinite(Date.parse(now)))throw invalid()
+  const requests=await claimTeamUnloadChecks(this.pool,ownerId,now),result={checked:0,completed:0}
+  for(const request of requests){
+   signal.throwIfAborted();result.checked++
+   try{if((await this.applyUnload(ownerId,request,true)).status==='unloaded')result.completed++}
+   catch(error){
+    if(error instanceof WorkError&&['team-unload-cancelled','team-unload-finished','team-lifecycle-changing'].includes(String(error.details?.reason)))continue
+    try{report(request.loadId,error instanceof WorkError?error.code:'teloa/host-unavailable')}catch{/* 观察端口不影响其他团队的核对。 */}
+   }
+  }
+  return result
+ }
+ private async applyUnload(ownerId:string,value:unknown,pendingOnly=false):Promise<IndustryLoadRecord>{
   owner(ownerId);const row=exact(value,['requestId','loadId','expectedMappingHash'])
   if(!uuid(row.requestId)||!uuid(row.loadId)||!hash(row.expectedMappingHash))throw invalid()
   const requestId=row.requestId.toLowerCase(),loadId=row.loadId.toLowerCase(),spec={loadId,expectedMappingHash:row.expectedMappingHash}
@@ -585,13 +601,14 @@ export class IndustryLoadService{
   const now=this.identity.now();if(!Number.isFinite(Date.parse(now)))throw invalid()
   const db=await this.pool.connect()
   try{
-   await db.query('begin');await lockTeamUnloadRequest(db,ownerId,requestId)
+   await db.query('begin');await lockTeamUnloadRequest(db,ownerId,requestId,!pendingOnly)
    await assertTeamUnloadNotCancelled(db,ownerId,requestId)
    const receipt=(await db.query(query,[ownerId,requestId,JSON.stringify(spec)])).rows[0]
    if(receipt){const result=await replay(db,receipt);await db.query('commit');return result}
    const initialScope=(await db.query('select scope from teloa_industry_loads where id=$1 and owner_id=$2',[loadId,ownerId])).rows[0]?.scope
    if(typeof initialScope!=='string')throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
-   await lockTeamWorkLifecycle(db,ownerId,initialScope)
+   await lockTeamWorkLifecycle(db,ownerId,initialScope,!pendingOnly)
+   if(pendingOnly&&!(await db.query("select 1 from teloa_team_work_gates where owner_id=$1 and scope=$2 and state='draining' and request_id=$3 and load_id=$4 and mapping_hash=$5",[ownerId,initialScope,requestId,loadId,spec.expectedMappingHash])).rowCount)throw new WorkError('teloa/conflict','原归档请求已不再等待。',{reason:'team-unload-finished'})
    await this.lockConfiguration(db,ownerId,initialScope)
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[initialScope])
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
