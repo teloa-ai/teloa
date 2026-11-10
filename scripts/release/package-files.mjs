@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url'
 import ts from 'typescript'
 
 // 发行范围固定；新增包必须明确选择运行资产，不能遍历整个仓库随意带出文件。
-export const releasePackageDirectories=['contract','backend','mcp-reference','device-gateway','harness-dsh','realtime-voice','im-gateway','local-embedding','bundle','client/ui-kit','client/ui-workbench','cli','native-browser','native-computer','native-remote','sdk','xiaozhi-mcp']
+export const releasePackageDirectories=['contract','backend','mcp-reference','device-gateway','executor','harness-dsh','realtime-voice','im-gateway','local-embedding','bundle','client/ui-kit','client/ui-workbench','cli','native-browser','native-computer','native-remote','sdk','xiaozhi-mcp']
 const staticPackages=new Set(['native-browser','native-computer','native-remote','sdk'])
 export const writeJson=(path,value)=>writeFile(path,JSON.stringify(value,null,2)+'\n')
 export const json=async path=>JSON.parse(await readFile(path,'utf8'))

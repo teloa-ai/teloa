@@ -16,6 +16,7 @@ ENV TELOA_DEPLOYMENT=compose \
     TELOA_DSH_PROFILE=teloa \
     TELOA_DSH_PORT=3100
 RUN pnpm setup:dsh && mkdir -p /data/teloa /data/secrets /data/credentials-secret && chown -R node:node /data && chmod 750 /data/secrets /data/credentials-secret
+RUN mkdir -p /run/teloa-executor && chown root:node /run/teloa-executor && chmod 750 /run/teloa-executor
 USER node
 EXPOSE 8080
 CMD ["node", "scripts/启动容器.mjs"]

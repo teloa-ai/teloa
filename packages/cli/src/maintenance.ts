@@ -154,6 +154,7 @@ export const dshEnvBackupNotice='DSH 目录下的 .env 可能含明文密钥，�
 export const dshEnvRestoreNotice=(dshHome:string)=>'DSH 目录下的 .env 不随备份恢复；如原安装有需要的设置，请自行放回 '+join(dshHome,'.env')+'（仅本人可读，0600）。'
 /** 调用方须核验旧安装归属及生成来源；默认仍拒绝所有缺失链接。 */
 export interface BackupCopyOptions{
+ runtimeExecution?:true
  allowMissingGeneratedLink?:(input:Readonly<{source:string,path:string,target:string}>)=>boolean|Promise<boolean>
  /** 仅由已核验发行的受管配方生成；验证失败或目录有额外内容时仍按普通数据备份。 */
  managedRuntimePackages?:ReadonlyMap<string,()=>Promise<boolean>>
@@ -248,7 +249,7 @@ export async function copyBackupData(source:string,target:string,releaseRoot:str
    // 原子写崩溃残留的明文 `.credentials.yaml.<hex>.tmp`，以及本就不该复制的锁与接管互斥文件；受管 MCP 旧凭据目录同样跳过。
    // 根目录下的 `.env`（DSH 的用户环境层，可能含明文密钥）同样跳过，备份与恢复输出提示本人自行保存。
    const rel=relative(source,src).split(sep).join('/')
-   if(!isBackupCopyPath(rel))continue
+   if(!isBackupCopyPath(rel)||options.runtimeExecution&&/^(?:executor|application-programs)(?:\/|$)/.test(rel))continue
    if(entry.isSymbolicLink()){
     // 当前发行链接按原规则重建；历史原生组合仅在同安装、声明与完整发行/包核验后省略。
     if(skip){
@@ -368,7 +369,7 @@ export async function createBackup(state:InstallState,output:string,options?:{or
   await mkdir(staging,{mode:0o700})
   await transferDatabase(state,join(staging,'database.dump'),'dump')
   await copyBackupData(state.layout.dshHome,join(staging,'dsh'),state.layout.releaseRoot,true)
-  await copyBackupData(state.layout.runtimeRoot,join(staging,'runtime'),state.layout.releaseRoot,false,{managedRuntimePackages:await managedRuntimePackageChecks(state.layout.runtimeRoot,state.layout.releaseRoot)})
+  await copyBackupData(state.layout.runtimeRoot,join(staging,'runtime'),state.layout.releaseRoot,false,{runtimeExecution:true,managedRuntimePackages:await managedRuntimePackageChecks(state.layout.runtimeRoot,state.layout.releaseRoot)})
   await writePrivateJson(join(staging,'installation.json'),{workspaceRoot:state.layout.workspaceRoot,port:state.port})
   const manifest:BackupManifest={schema:'teloa.backup/v1',id:randomUUID(),createdAt:new Date().toISOString(),installId:state.id,version:state.version,dataVersion:release.dataVersion,files:await backupFileRecords(staging),externalWorkspaceIncluded:false}
   await writePrivateJson(join(staging,'backup-manifest.json'),manifest);await verifyBackup(staging)
@@ -395,7 +396,7 @@ export async function readLegacyBackupCredentials(backupRoot:string,manifest:Bac
 }
 /** 恢复时按清单放回运行目录的文件：不含旧数据库身份，也不含旧的受管 MCP 明文凭据（含崩溃残留的 .tmp）。 */
 export function restorableRuntimeFiles(manifest:Pick<BackupManifest,'files'>):BackupManifest['files']{
- return manifest.files.filter(row=>row.path.startsWith('runtime/')&&!['runtime/database.json','runtime/postgres.env'].includes(row.path)&&!row.path.startsWith('runtime/mcp/credentials/'))
+ return manifest.files.filter(row=>row.path.startsWith('runtime/')&&!['runtime/database.json','runtime/postgres.env'].includes(row.path)&&!row.path.startsWith('runtime/mcp/credentials/')&&!/^runtime\/(?:executor|application-programs)(?:\/|$)/.test(row.path))
 }
 export async function assertRestoreWorkspace(path:string):Promise<void>{
  try{if(!(await lstat(path)).isDirectory())throw Error();await access(path,constants.R_OK|constants.W_OK|constants.X_OK)}catch{throw Error('原工作目录不存在或不可读写；请先还原工作文件到原路径，再恢复安装。')}
@@ -467,7 +468,7 @@ async function createBoundMaintenanceBackup(state:InstallState,output:string,pro
  await mkdir(dirname(destination),{recursive:true,mode:0o700});await mkdir(staging,{mode:0o700})
  await transferDatabase(state,join(staging,'database.dump'),'dump')
  await copyBackupData(state.layout.dshHome,join(staging,'dsh'),state.layout.releaseRoot,true)
- await copyBackupData(state.layout.runtimeRoot,join(staging,'runtime'),state.layout.releaseRoot,false,{managedRuntimePackages:await managedRuntimePackageChecks(state.layout.runtimeRoot,state.layout.releaseRoot)})
+ await copyBackupData(state.layout.runtimeRoot,join(staging,'runtime'),state.layout.releaseRoot,false,{runtimeExecution:true,managedRuntimePackages:await managedRuntimePackageChecks(state.layout.runtimeRoot,state.layout.releaseRoot)})
  await writePrivateJson(join(staging,'installation.json'),{workspaceRoot:state.layout.workspaceRoot,port:state.port})
  await writePrivateJson(join(staging,'maintenance-receipt.json'),{...proof.receipt,bindingSha256:proof.bindingSha256})
  const files=await backupFileRecords(staging),names=files.map(row=>row.path),manifest:SubmissionMaintenanceBackup={schema:'teloa.maintenance-backup/v1',id:randomUUID(),createdAt:new Date().toISOString(),installId:state.id,home:state.layout.home,bindingSha256:proof.bindingSha256,version:state.version,dataVersion:release.dataVersion,externalWorkspaceIncluded:false,files}

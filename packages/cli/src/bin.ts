@@ -18,6 +18,7 @@ import {authorizeCompletedPreparedUpgradeSource} from './upgrade-intent.ts'
 import type {InstallState} from './contracts.ts'
 import {resolveSubmissionMaintenance,finishSubmissionMaintenance,submissionMaintenanceNotice,unpublishedMaintenanceNotice} from './maintenance-submission.ts'
 import {maintainPreparedRun,preparedMaintenanceNotice} from './maintenance-prepared.ts'
+import {installExecutorStatus} from './executor.ts'
 
 const optionsByCommand:Record<string,string[]>={up:['workspace','port','no-open','database-config'],status:['json'],open:['print-url'],stop:[],restart:['no-open'],logs:['follow'],doctor:['json'],backup:['output'],restore:['from','database-config','source-release'],upgrade:['to','resume','source-release'],'resolve-submission':['run','acknowledge-unknown','cancel-not-published','to','finish','source-release'],'maintain-prepared':['run','to','finish','confirm','source-release'],uninstall:[],credentials:['action','confirm']}
 const booleanOptions=new Set(['no-open','json','print-url','follow','help','confirm','acknowledge-unknown','cancel-not-published','finish','resume'])
@@ -67,6 +68,8 @@ export async function collectDiagnostics(state:InstallState|null){
  }catch{add('运行依赖',false,'发行文件或依赖核对失败；请核对已安装版本。','使用完整且经过核对的发行包，不要手动替换运行依赖。')}
  if(state.database.kind==='docker')try{await assertLocalDocker();add('Docker',true,'本机 Docker 可连接','')}catch(error){add('Docker',false,(error as Error).message,'启动本机 Docker 引擎并检查当前 context；不要切换为远程 Docker。')}
  add('数据库',status.database==='ready',status.database,'检查本机专用数据库及受保护的连接配置，不要删除数据卷或重建原库。')
+ const executor=await installExecutorStatus(state)
+ add('本地程序执行器',executor==='ready',executor==='ready'?'隔离执行器可用':executor==='unconfigured'?'尚未配置':'当前不可用','启动本机 Docker 后重新启动本安装；仅本地 MCP 和 Skill 脚本依赖此执行器，不会退回宿主执行。')
  add('应用',status.app==='ready',status.app,state.phase==='maintenance'?'安装处于维护状态，请继续原维护命令；提交维护备份不能普通restore或自动回滚。':'确认无需恢复后运行 teloa up；启动失败时查看脱敏日志 teloa logs。')
  if(status.app==='ready')add('运行中工作检查',status.activeWork>=0,status.activeWork<0?'无法读取；停止、升级和备份会拒绝执行':String(status.activeWork)+' 项','先排查服务日志并确认活动任务状态，不要绕过停止保护。')
  for(const tool of ['git','sh'])try{const result=await command(tool,tool==='sh'?['-c','exit 0']:['--version']);add(tool,result.code===0,result.code===0?'PATH 中可用':'不可运行','安装或修复 '+tool+' 并检查 PATH 后重试。')}catch{add(tool,false,'PATH 中缺少此工具','安装或修复 '+tool+' 并检查 PATH 后重试。')}

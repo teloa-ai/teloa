@@ -351,6 +351,8 @@ docker compose logs --tail=50 app
 
 先安装带 Compose 的 Docker，并启动 Docker 引擎。此方式将 Teloa 与 PostgreSQL 一起运行在容器中，本机不需要安装 Node.js 或 pnpm。
 
+当前源码还包含独立的本地程序执行器。本地 Node MCP 在执行节点的隔离容器中运行，浏览器用户无需安装 Docker；节点准备、权限边界与运维方法见[本地程序执行器](docs/本地程序执行器.md)。
+
 ```sh
 git clone https://github.com/teloa-ai/teloa.git
 cd teloa

@@ -69,7 +69,10 @@ export async function startService(state:InstallState,{timeoutMs=75_000,plannedR
  // Node 会解析主模块的符号链接；argv 也使用物理入口，保持 supervisor 的直接执行判定一致。
  const entry=await realpath(join(state.layout.releaseRoot,'packages/cli/lib/service-entry.js'))
  await writeInstall({...state,phase:'prepared'})
- const child=spawn(process.execPath,[entry,state.layout.home],{cwd:state.layout.workspaceRoot,env:serviceEnvironment(runtimeEnvironment({...state.layout,programRoot:state.layout.releaseRoot,profileName:'teloa'}),plannedRestartId),detached:true,stdio:'ignore'})
+ const environment=serviceEnvironment(runtimeEnvironment({...state.layout,programRoot:state.layout.releaseRoot,profileName:'teloa'}),plannedRestartId)
+ // 只交给可信 supervisor 选择本机引擎；launchRuntime 的白名单不会把 Docker 控制配置传给模型宿主。
+ for(const key of ['DOCKER_HOST','DOCKER_CONTEXT'])if(process.env[key])environment[key]=process.env[key]
+ const child=spawn(process.execPath,[entry,state.layout.home],{cwd:state.layout.workspaceRoot,env:environment,detached:true,stdio:'ignore'})
  let spawnError=false
  child.once('error',()=>{spawnError=true})
  child.unref()

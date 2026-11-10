@@ -11,6 +11,7 @@ import {controlPath,sleep} from './service.ts'
 import {databasePool,inspectDatabase} from './database.ts'
 import {RuntimeOutput,redactLog} from './diagnostics.ts'
 import type {InstallState,Status} from './contracts.ts'
+import {startInstallExecutor} from './executor.ts'
 
 export async function runSupervisor(home:string):Promise<void>{
  process.umask(0o077)
@@ -26,6 +27,9 @@ export async function runSupervisor(home:string):Promise<void>{
   await appendFile(logPath,redactLog(text),{mode:0o600})
  }).catch(()=>{})}
  let app:Status['app']='starting',startupUrl:string|undefined,cookie:string|undefined,child:ReturnType<typeof import('node:child_process').spawn>|undefined,stopping=false
+ const executorStop=new AbortController()
+ let executor:ReturnType<typeof startInstallExecutor>|undefined
+ const endExecutor=async()=>{executorStop.abort();await (await executor?.catch(()=>undefined))?.stop()}
  const origin='http://127.0.0.1:'+state.port
  const readiness=await import(pathToFileURL(join(programRoot,'scripts/核对宿主就绪.mjs')).href)
  async function rpc(channel:string,method:string):Promise<any>{
@@ -86,14 +90,15 @@ export async function runSupervisor(home:string):Promise<void>{
       await rpc('/teloa-local-runtime','sealed')
      }
     }catch(error){await rpc('/teloa-local-runtime','resume').catch(()=>{});stopping=false;throw error}
-    await endChild();app='stopped'
+    try{await endChild();await endExecutor()}catch(error){app='failed';await writeInstall({...state!,phase:'failed'});process.exitCode=1;server.close();throw error}
+    app='stopped'
     await writeInstall({...state!,phase:'stopped'})
     reply(200,{ok:true,value:null});server.close();await logQueue
    }else reply(404,{ok:false,error:'不支持的控制命令。'})
   }catch(error){reply(409,{ok:false,error:redactLog((error as Error).message)})}
  })
  // 在任何宿主启动动作之前注册；取消后退出 supervisor，不让异步准备继续启动宿主。
- const terminate=()=>{stopping=true;void endChild().finally(async()=>{server.close();await logQueue;process.exit(0)})}
+ const terminate=()=>{stopping=true;void (async()=>{let code=0;try{await endChild();await endExecutor()}catch{code=1;log('服务停止时执行器清理未确认；请检查本安装的容器状态。\n')}server.close();await logQueue;process.exit(code)})()}
  process.once('SIGTERM',terminate);process.once('SIGINT',terminate)
  async function assertStartupCurrent(){
   const current=await readInstall(layout)
@@ -102,7 +107,7 @@ export async function runSupervisor(home:string):Promise<void>{
  await new Promise<void>(done=>server.listen(0,'127.0.0.1',done))
  await writePrivateJson(controlPath(state),{...identity,port:(server.address() as any).port,secret})
  const fail=async(message:string)=>{
-  app='failed';log('启动失败：'+message+'\n');await endChild()
+  app='failed';log('启动失败：'+message+'\n');await endChild();await endExecutor().catch(()=>{})
   if(!stopping){const current=await readInstall(layout);if(current?.id===state!.id&&current.version===state!.version&&current.phase==='prepared')await writeInstall({...state!,phase:'failed'})}
  }
  try{
@@ -113,6 +118,9 @@ export async function runSupervisor(home:string):Promise<void>{
   const runtimeLayout={...state.layout,programRoot,profileName:'teloa'}
   await runtime.prepareRuntimeProfile(runtimeLayout)
   await assertStartupCurrent()
+  // 镜像准备可能较慢；Web 可先就绪，页面以执行器的认证健康检查决定是否允许本地程序。
+  executor=startInstallExecutor(state,executorStop.signal,log)
+  void executor.then(value=>value.ready).catch(()=>{if(!stopping&&!executorStop.signal.aborted)log('本地程序执行器尚未就绪；请用 teloa doctor 检查。\n')})
   child=runtime.launchRuntime(runtimeLayout,{port:state.port})
   let resolveUrl:(url:string)=>void,rejectUrl:(error:Error)=>void
   const urlReady=new Promise<string>((resolve,reject)=>{resolveUrl=resolve;rejectUrl=reject})
@@ -120,7 +128,7 @@ export async function runSupervisor(home:string):Promise<void>{
   const lines=new RuntimeOutput(log,line=>{const url=readiness.findStartupUrl(line,'127.0.0.1:'+state.port);if(url&&!startupUrl){startupUrl=url;resolveUrl(url)}})
   child!.stdout!.on('data',chunk=>lines.write('stdout',chunk));child!.stderr!.on('data',chunk=>lines.write('stderr',chunk))
   child!.once('error',()=>rejectUrl(Error('宿主进程无法启动。')))
-  child!.once('exit',()=>{lines.end();if(!stopping){app='failed';rejectUrl(Error('宿主进程提前退出。'));log('宿主已退出，请检查日志后重新启动。\n')}})
+  child!.once('exit',()=>{lines.end();if(!stopping){app='failed';void endExecutor().catch(()=>{});rejectUrl(Error('宿主进程提前退出。'));log('宿主已退出，请检查日志后重新启动。\n')}})
   const timer=setTimeout(()=>rejectUrl(Error('宿主未在时限内提供启动地址。')),45_000)
   try{
    const url=await urlReady

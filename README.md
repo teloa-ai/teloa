@@ -353,6 +353,8 @@ Container tools run inside the container; mounting a folder does not give contro
 
 Install Docker with Compose and start the engine. This route runs Teloa and PostgreSQL in containers; host Node.js and pnpm are not required.
 
+The current source also includes a dedicated executor for local Node MCP programs. It runs isolated containers on the execution node; browser users do not need Docker. See the [executor deployment guide (Chinese)](docs/本地程序执行器.md) for setup, permissions, and lifecycle details.
+
 ```sh
 git clone https://github.com/teloa-ai/teloa.git
 cd teloa

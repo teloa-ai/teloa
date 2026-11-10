@@ -1,9 +1,9 @@
 import {spawn} from 'node:child_process'
 
 /** 不使用 shell；失败信息不回显可能含凭据的参数或子进程输出。 */
-export function command(executable:string,args:string[],options:{env?:NodeJS.ProcessEnv;cwd?:string;input?:string;timeout?:number}={}):Promise<{code:number;stdout:string;stderr:string}>{
+export function command(executable:string,args:string[],options:{env?:NodeJS.ProcessEnv;cwd?:string;input?:string;timeout?:number;signal?:AbortSignal}={}):Promise<{code:number;stdout:string;stderr:string}>{
  return new Promise((resolve,reject)=>{
-  const child=spawn(executable,args,{env:options.env,cwd:options.cwd,stdio:['pipe','pipe','pipe']})
+  const child=spawn(executable,args,{env:options.env,cwd:options.cwd,signal:options.signal,stdio:['pipe','pipe','pipe']})
   let stdout='',stderr='',overflow=false
   const timer=setTimeout(()=>{child.kill('SIGKILL')},options.timeout??30_000)
   child.stdout.on('data',chunk=>{stdout+=chunk;if(stdout.length>16*1024*1024){overflow=true;child.kill('SIGKILL')}})

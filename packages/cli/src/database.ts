@@ -18,18 +18,20 @@ export function localConnection(value:string):URL{
  if(!['postgres:','postgresql:'].includes(url.protocol)||!['localhost','127.0.0.1'].includes(url.hostname)||url.pathname!=='/teloa'||url.search||url.hash)throw Error('仅接受本机的独立 teloa 数据库；不能附加连接覆盖参数。')
  return url
 }
-export async function docker(args:string[],timeout=30_000):Promise<string>{
- const result=await command('docker',args,{timeout})
+export async function docker(args:string[],timeout=30_000,signal?:AbortSignal):Promise<string>{
+ const result=await command('docker',args,{timeout,...(signal?{signal}:{})})
  if(result.code!==0)throw Error('Docker 操作失败；请检查 docker info、镜像访问和本机容器状态。')
  return result.stdout.trim()
 }
-export async function assertLocalDocker():Promise<void>{
+export async function localDockerSocket(signal?:AbortSignal):Promise<string>{
  const context=process.env.DOCKER_CONTEXT
  const host=context?undefined:process.env.DOCKER_HOST
- const endpoint=host??JSON.parse(await docker(['context','inspect',...(context?[context]:[])]))[0]?.Endpoints?.docker?.Host
+ const endpoint=host??JSON.parse(await docker(['context','inspect',...(context?[context]:[])],30_000,signal))[0]?.Endpoints?.docker?.Host
  if(typeof endpoint!=='string'||!endpoint.startsWith('unix://'))throw Error('需要本机 Docker；当前连接为远程或不支持的 Docker context。')
- await docker(['info','--format','{{.OSType}}'])
+ await docker(['info','--format','{{.OSType}}'],30_000,signal)
+ return endpoint.slice('unix://'.length)
 }
+export async function assertLocalDocker():Promise<void>{await localDockerSocket()}
 export const dockerResourceAbsent=(message:string)=>/no such (?:object|container|volume)(?:[:\s]|$)/i.test(message)
 async function inspect(kind:'container'|'volume',name:string):Promise<any|null>{
  const result=await command('docker',[kind,'inspect',name])

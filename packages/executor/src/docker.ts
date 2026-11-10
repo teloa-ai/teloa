@@ -7,6 +7,16 @@ import {unavailable} from './protocol.ts'
 export class DockerEngine{
  readonly socketPath:string
  constructor(socketPath:string){if(!isAbsolute(socketPath)||socketPath.includes('\0'))throw unavailable();this.socketPath=socketPath}
+ async pull(image:string,signal:AbortSignal):Promise<void>{
+  return new Promise((resolve,reject)=>{
+   const req=httpRequest({socketPath:this.socketPath,path:'/v1.45/images/create?fromImage='+encodeURIComponent(image),method:'POST',signal},res=>{
+    let pending='',size=0
+    const accept=(line:string)=>{if(!line.trim())return;const row=JSON.parse(line);if(!row||typeof row!=='object'||row.error||row.errorDetail)throw unavailable()}
+    res.on('data',(chunk:Buffer)=>{try{if((size+=chunk.length)>64*1024*1024)throw unavailable();pending+=chunk.toString('utf8');if(pending.length>1024*1024)throw unavailable();let end;while((end=pending.indexOf('\n'))>=0){accept(pending.slice(0,end));pending=pending.slice(end+1)}}catch{res.destroy();reject(unavailable())}})
+    res.on('error',()=>reject(unavailable()));res.on('end',()=>{try{if(res.statusCode!==200)throw unavailable();accept(pending);resolve()}catch{reject(unavailable())}})
+   });req.on('error',()=>reject(unavailable()));req.end()
+  })
+ }
  async request(method:string,path:string,body?:unknown,signal=AbortSignal.timeout(30000),allowMissing=false):Promise<any>{
   const bytes=body===undefined?undefined:Buffer.isBuffer(body)?body:Buffer.from(JSON.stringify(body))
   return new Promise((resolve,reject)=>{

@@ -1,5 +1,33 @@
 name: teloa
 services:
+  executor:
+    image: teloa-local:alpha
+    build: .
+    init: true
+    user: "0:1000"
+    command: ["node", "packages/executor/lib/managed-main.js", "/run/teloa-executor", "/run/docker.sock", "shared-group"]
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    volumes:
+      - type: bind
+        source: ${TELOA_DOCKER_SOCKET:-/var/run/docker.sock}
+        target: /run/docker.sock
+        read_only: true
+        bind:
+          create_host_path: false
+      - executor-control:/run/teloa-executor
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 128
+    stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD", "node", "packages/executor/lib/managed-main.js", "--health", "/run/teloa-executor"]
+      interval: 15s
+      timeout: 10s
+      start_period: 300s
+      retries: 5
   init:
     image: teloa-local:alpha
     build: .
@@ -41,9 +69,13 @@ services:
       - database-secret:/run/teloa-secrets:ro
       # 凭据主密钥卷只挂给 app（只读），db 不挂；与 DSH_HOME 所在的 app-data 分卷存放。
       - credentials-secret:/run/teloa-credentials:ro
+      # 仅内部控制通道；主应用与工作容器均不挂 Docker socket。
+      - executor-control:/data/teloa/executor:ro
     environment:
       TELOA_CREDENTIALS_KEY_FILE: /run/teloa-credentials/key
     depends_on:
+      executor:
+        condition: service_started
       db:
         condition: service_healthy
     cap_drop: [ALL]
@@ -60,3 +92,4 @@ volumes:
   app-data:
   database-secret:
   credentials-secret:
+  executor-control:
