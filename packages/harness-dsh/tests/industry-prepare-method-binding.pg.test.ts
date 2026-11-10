@@ -36,6 +36,7 @@ function host(options:{userEdits?:boolean}={}){
   items:[{instanceId:R,kind:'role',title:'写作伙伴',required:true,status:'pending-adapter'},{instanceId:S1,kind:'skill',title:'Writing revision',required:true,status:'pending-adapter'}]}
  const installation={id:INST,ownerId:owner,source:{kind:'industry-local',loadId,itemInstanceId:S1,contentId:'c0000000-0000-4000-8000-000000000000',contentHash:hex('e'),resourceId:'skill-0001',resourceVersion:'1.0.0'},bundleHash:hex('d'),native:{name:NATIVE,description:'Writing revision',modelInvocable:true,userInvocable:true,bodyHash:BODY},state:'installed',version:1,createdAt:'2026-10-14T00:00:00.000Z',updatedAt:'2026-10-14T00:00:00.000Z'}
  const ports:IndustryPreparePorts={
+  skillPrograms:async ids=>ids.map(installationId=>({installationId,availability:'enabled' as const,availabilityVersion:1,definition:null,permission:null})),executor:async()=>({state:'ready'}),
   loads:async()=>load,knowledge:async()=>({items:[]}),mcp:async()=>({items:[]}),dataSources:async()=>({items:[]}),executionTools:async()=>({items:[]}),plugins:async()=>({items:[]}),
   roles:async(endpoint)=>{
    if(endpoint==='industry-roles/instantiate'){

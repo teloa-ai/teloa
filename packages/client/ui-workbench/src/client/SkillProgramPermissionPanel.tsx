@@ -9,9 +9,9 @@ import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import css from './RealSkillInstallations.module.css'
 
-type Props={api:SkillProgramPermissionApi;record:SkillInstallationRecord;revision:number}
+type Props={api:SkillProgramPermissionApi;record:SkillInstallationRecord;revision:number;onChanged?:()=>void}
 /** 详情页按需读声明与许可；不为安装目录逐行发请求，不在授权后启动代码。 */
-export function SkillProgramPermissionPanel({api,record,revision}:Props){
+export function SkillProgramPermissionPanel({api,record,revision,onChanged}:Props){
  useSyncExternalStore(api.subscribe,api.getSnapshot,api.getSnapshot)
  const {locale,t,dateTime}=useI18n(),c=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
  const [view,setView]=useState<SkillProgramView>(),[receipt,setReceipt]=useState<SkillProgramPermissionChange['receipt']>(),[error,setError]=useState<unknown>(),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0),[discarded,setDiscarded]=useState(false)
@@ -34,6 +34,7 @@ export function SkillProgramPermissionPanel({api,record,revision}:Props){
    const result=recover?await api.recover(record.id):await api.change(request!)
    if(scope.current!==here||sequence.current!==token)return
    setReceipt(result.receipt)
+   onChanged?.()
    // 重新读取启停与声明；历史回执不能当作当前运行许可。
    loaded.current=undefined;setView(undefined);setLoading(true)
    const value=await checked();if(scope.current===here&&sequence.current===token){loaded.current=here;setView(value)}

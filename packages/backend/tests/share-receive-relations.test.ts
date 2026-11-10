@@ -25,6 +25,7 @@ import {initializeGroupAgentGrants} from '../src/work/group-agent-grants.ts'
 import {createPublicReferenceCatalog} from '@teloa/mcp-reference/local'
 import {readTemplateSharePackageV2} from '@teloa/contract'
 import {createIndustryPrepareHandler} from '../../harness-dsh/src/industry-prepare.ts'
+import {SkillProgramPermissionService} from '../src/market/skill-program-permissions.ts'
 import {createRoleHandler} from '../../harness-dsh/src/roles.ts'
 import {ManagedSkillFiles} from '../../harness-dsh/src/managed-skill-files.ts'
 import {buildSharePlan} from '../../client/ui-workbench/src/client/share-package-plan.ts'
@@ -54,6 +55,7 @@ function services(owner:string){
  const roleHandler=createRoleHandler(owner,async()=>roles)
  const lifecycle=new RoleLifecycleService(pool,identity)
  const prepare=createIndustryPrepareHandler(owner,async()=>({
+  skillPrograms:ids=>new SkillProgramPermissionService(pool,()=>new Date().toISOString()).list(owner,ids),executor:async()=>{throw Error('纯方法团队不应查询执行器')},
   loads:async(endpoint,payload)=>{if(endpoint!=='industry-loads/get')throw Error(endpoint);return loads.get(owner,payload)},
   knowledge:async(endpoint,payload)=>endpoint==='industry-knowledge/list'?knowledge.list(owner,payload):knowledge.instantiate(owner,payload),
   roles:async(endpoint,payload)=>endpoint==='industry-roles/list'?industryRoles.list(owner,payload):industryRoles.instantiate(owner,payload),

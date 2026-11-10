@@ -29,6 +29,34 @@ function fixture(options:{program?:boolean;manifest?:unknown;publishFails?:boole
 const request=(view:Awaited<ReturnType<SkillProgramPermissionService['get']>>,action:'grant'|'revoke'='grant'):SkillProgramPermissionRequest=>({requestId:randomUUID(),installationId:view.installationId,expectedVersion:view.permission?.version??0,digest:view.definition!.digest,action})
 async function prepared(){const fixtureValue=fixture(),installed=await fixtureValue.install(),view=await fixtureValue.service.get(owner,{installationId:installed.id});return {...fixtureValue,installed,view}}
 
+test('团队批量目录一次查询读取去重安装，普通方法不伪造程序且不读取代码',async()=>{
+ const f=await prepared(),plain=await fixture({program:false}).install();await f.service.change(owner,request(f.view))
+ const statements:string[]=[]
+ const observed={connect:async()=>{const db=await pool.connect();return new Proxy(db,{get(target,key){if(key==='query')return async(sql:string,...args:unknown[])=>{statements.push(sql);return(target.query as(...values:unknown[])=>Promise<unknown>).call(target,sql,...args)};const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value}})}} as unknown as Pool
+ const rows=await new SkillProgramPermissionService(observed,()=>now).list(owner,[plain.id,f.installed.id,plain.id])
+ assert.deepEqual(rows.map(row=>row.installationId),[plain.id,f.installed.id].sort());assert.equal(rows.find(row=>row.installationId===plain.id)!.definition,null)
+ assert.deepEqual(rows.find(row=>row.installationId===f.installed.id),await f.service.get(owner,{installationId:f.installed.id}))
+ assert.equal(statements.filter(sql=>/^select /i.test(sql)).length,1);assert.equal(statements[0],'begin isolation level repeatable read read only')
+ assert.ok(!JSON.stringify(rows).includes('must never execute'));assert.equal(f.published,1)
+ await f.service.change(owner,request(await f.service.get(owner,{installationId:f.installed.id}),'revoke'))
+ assert.equal((await f.service.list(owner,[f.installed.id]))[0]!.permission!.state,'revoked');assert.deepEqual(await f.service.list(owner,[]),[])
+})
+test('批量目录不跨本人、不漏掉未知安装、不把未发布完成的程序当作已安装',async()=>{
+ const f=await prepared()
+ for(const [actor,ids] of [[randomUUID(),[f.installed.id]],[owner,[f.installed.id,randomUUID()]]] as const)await assert.rejects(f.service.list(actor,ids),{code:'teloa/forbidden'})
+ await assert.rejects(f.service.list(owner,['bad']),{code:'teloa/invalid-input'});await assert.rejects(f.service.list(owner,Array(1001).fill(f.installed.id)),{code:'teloa/invalid-input'})
+ const incomplete=fixture({publishFails:true});await assert.rejects(incomplete.install())
+ const id=(await pool.query('select id from teloa_skill_installations where id<>$1',[f.installed.id])).rows[0].id
+ await assert.rejects(f.service.list(owner,[id]),{code:'teloa/dependency-unavailable'})
+})
+test('批量目录发现许可损坏或启停状态缺失时整批拒绝，不返回部分就绪',async()=>{
+ const f=await prepared();await f.service.change(owner,request(f.view));const plain=await fixture({program:false}).install()
+ await pool.query('update teloa_skill_program_permissions set record_hash=$1',['0'.repeat(64)])
+ await assert.rejects(f.service.list(owner,[plain.id,f.installed.id]),{code:'teloa/storage-corrupt'})
+ await pool.query('delete from teloa_skill_install_availability where installation_id=$1',[plain.id])
+ await assert.rejects(f.service.list(owner,[plain.id]),{code:'teloa/storage-corrupt'})
+})
+
 test('安装只登记已核验声明，没有自动许可；目录读取不包含代码、凭据或宿主路径',async()=>{
  const f=await prepared();assert.equal(f.view.permission,null);assert.equal(f.view.definition!.source.bundleHash,f.bundle.bundleHash);assert.equal(f.view.definition!.manifest.scripts[0]!.id,'main')
  assert.ok(!JSON.stringify(f.view).includes('must never execute'));assert.equal(f.published,1)

@@ -1,10 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createIndustryLoadApi,readUnloadBlockers} from '../src/client/industry-load-api.ts'
+import {skillProgramDigest} from '@teloa/contract'
 
 const requestId='12345678-1234-4234-8234-123456789012',contentId='22345678-1234-4234-8234-123456789012',spaceId='32345678-1234-4234-8234-123456789012',loadId='42345678-1234-4234-8234-123456789012',roleId='52345678-1234-4234-8234-123456789012',skillId='62345678-1234-4234-8234-123456789012',hash='a'.repeat(64)
 const input={requestId,contentId,contentHash:hash,target:{kind:'new' as const,spaceId,name:' 安全运营 '}}
 const record={id:loadId,ownerId:'owner',contentId,contentHash:hash,templateId:'security-template',templateVersion:'1.2.0',templateTitle:'安全模板',domain:'security',scope:'SOC',description:'安全工作资源',targetVersion:1,space:{id:spaceId,name:'安全运营',version:1,scope:'SOC'},items:[{localId:'analyst',instanceId:roleId,kind:'role',title:'分析岗位',version:'1.0.0',required:true,status:'pending-adapter'},{localId:'optional-skill',instanceId:skillId,kind:'skill',title:'可选 Skill',version:'1.0.0',required:false,status:'skipped'}],relations:[],entrypoints:[roleId],createdAt:'2026-09-12T00:00:00.000Z',mappingHash:'b'.repeat(64),status:'active'}
+test('程序准备只接受一致的安装摘要和节点状态，未许可或节点未就绪不能显示就绪',async()=>{
+ const source={skill:'logs',installationId:contentId,bundleHash:hash},digest=skillProgramDigest(source),program={source,digest,availability:'enabled',availabilityVersion:1,permission:null,scripts:2}
+ const row={itemInstanceId:skillId,kind:'skill',title:'日志查询',state:'needs-user',step:null,entry:'skill-program',program}
+ const readiness={loadId,status:'active',title:'调查',version:'1.0.0',digest:hash,counts:{ready:0,auto:0,needsUser:1,optional:0,pending:0},rows:[row],executor:{state:'unconfigured'}}
+ assert.deepEqual(await createIndustryLoadApi(async()=>readiness).readiness(loadId),readiness)
+ const granted={...program,permission:{installationId:contentId,digest,version:1,state:'granted'}},ready={...readiness,executor:{state:'ready'},counts:{...readiness.counts,ready:1,needsUser:0},rows:[{...row,state:'ready',entry:null,program:granted}]}
+ assert.deepEqual(await createIndustryLoadApi(async()=>ready).readiness(loadId),ready)
+ for(const invalid of [
+  {...readiness,executor:undefined},{...readiness,executor:{state:'ready',token:'private'}},
+  ...[{program:undefined},{program:{...program,scripts:0}},{kind:'role'},{step:'skill'}].map(change=>({...readiness,rows:[{...row,...change}]})),
+  {...ready,executor:{state:'unavailable'}},{...ready,rows:[{...ready.rows[0],program}]},{...ready,rows:[{...ready.rows[0],program:{...granted,availability:'disabled'}}]}
+ ])await assert.rejects(createIndustryLoadApi(async()=>invalid).readiness(loadId),/格式/)
+})
 test('恢复加载保留历史修订来源和原员工引用，缺少血缘或夹带未知字段不能读取',async()=>{
  const row={...record,restoration:{loadId:contentId,configurationVersion:3,configurationHash:hash,requestId},items:[{...record.items[0],carriedFrom:requestId}],entrypoints:[]}
  assert.deepEqual(await createIndustryLoadApi(async()=>row).get(loadId),row)

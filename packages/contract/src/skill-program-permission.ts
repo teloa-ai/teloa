@@ -10,8 +10,19 @@ export type SkillProgramView={installationId:string;availability:'enabled'|'disa
 export type SkillProgramPermissionRequest={requestId:string;installationId:string;expectedVersion:number;digest:string;action:'grant'|'revoke'}
 export type SkillProgramPermissionChange={receipt:{requestId:string;permission:SkillProgramPermission;createdAt:string};current:SkillProgramPermission|null}
 export type SkillProgramExecutionPermit={source:ApplicationSkillHttpSource;digest:string;permissionVersion:number;availabilityVersion:number}
+export type SkillProgramSummary={source:ApplicationSkillHttpSource;digest:string;availability:'enabled'|'disabled';availabilityVersion:number;permission:SkillProgramPermission|null;scripts:number}
 const invalid=()=>new WorkError('teloa/invalid-input','技能程序许可格式不正确。')
 const digest=(value:unknown):string=>{if(typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value))throw invalid();return value}
+/** 准备清单只投影状态和入口数量；完整声明在用户打开对应安装时读取。 */
+export function readSkillProgramSummary(input:unknown):SkillProgramSummary{
+ const row=applicationFields(input,['source','digest','availability','availabilityVersion','permission','scripts']),source=readApplicationSkillHttpSource(row.source),permission=row.permission===null?null:readSkillProgramPermission(row.permission)
+ if(digest(row.digest)!==skillProgramDigest(source)||row.availability!=='enabled'&&row.availability!=='disabled'||!Number.isSafeInteger(row.scripts)||Number(row.scripts)<1||Number(row.scripts)>32||permission&&(permission.installationId!==source.installationId||permission.digest!==row.digest))throw invalid()
+ return {source,digest:row.digest as string,availability:row.availability,availabilityVersion:applicationVersion(row.availabilityVersion),permission,scripts:Number(row.scripts)}
+}
+export function skillProgramSummary(view:SkillProgramView):SkillProgramSummary|undefined{
+ if(!view.definition)return undefined
+ return readSkillProgramSummary({source:view.definition.source,digest:view.definition.digest,availability:view.availability,availabilityVersion:view.availabilityVersion,permission:view.permission,scripts:view.definition.manifest.scripts.length})
+}
 export function readSkillProgramExecutionPermit(input:unknown):SkillProgramExecutionPermit{
  const row=applicationFields(input,['source','digest','permissionVersion','availabilityVersion']),source=readApplicationSkillHttpSource(row.source)
  if(digest(row.digest)!==skillProgramDigest(source))throw invalid()

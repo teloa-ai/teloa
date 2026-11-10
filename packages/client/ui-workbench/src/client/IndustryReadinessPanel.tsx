@@ -11,7 +11,7 @@ export type ReadinessGroupId='models'|'roles'|'knowledge'|'capabilities'|'extens
 export type ReadinessPort={read:(loadId:string)=>Promise<IndustryReadiness>;prepare:(loadId:string,expectedDigest:string)=>Promise<IndustryPrepareReceipt>}
 type T=(key:string,params?:Record<string,string|number>)=>string
 type Entry=NonNullable<IndustryReadinessRow['entry']>
-const entryGroup:Record<Entry,ReadinessGroupId>={'model-settings':'models','connector-settings':'connectors','skill-confirm':'capabilities','skill-link':'capabilities',plugin:'extensions','knowledge-retry':'knowledge','role-retry':'roles','role-resume':'roles','task-form':'tasks','plan-form':'plans','business-settings':'business'}
+const entryGroup:Record<Entry,ReadinessGroupId>={'model-settings':'models','connector-settings':'connectors','skill-confirm':'capabilities','skill-link':'capabilities','skill-program':'capabilities',plugin:'extensions','knowledge-retry':'knowledge','role-retry':'roles','role-resume':'roles','task-form':'tasks','plan-form':'plans','business-settings':'business'}
 const entryKey={'model-settings':'market.industry.prepare.entry.models','connector-settings':'market.industry.prepare.entry.connector-settings','skill-confirm':'market.industry.prepare.entry.skill-confirm','skill-link':'market.industry.prepare.entry.skill-link',plugin:'market.industry.prepare.entry.plugin','knowledge-retry':'market.industry.prepare.entry.knowledge-retry','role-retry':'market.industry.prepare.entry.role-retry','role-resume':'market.industry.prepare.entry.role-resume','task-form':'market.industry.prepare.entry.task-form','plan-form':'market.industry.prepare.entry.plan-form','business-settings':'market.industry.prepare.entry.business-settings'} as const
 const stepKey={knowledge:'market.industry.prepare.step.knowledge',skill:'market.industry.prepare.step.skill',connector:'market.industry.prepare.step.connector',role:'market.industry.prepare.step.role'} as const
 const stepOf=(step:string):keyof typeof stepKey|null=>step==='mcp'||step==='data-source'||step==='execution-tool'?'connector':step in stepKey?step as keyof typeof stepKey:null
@@ -31,8 +31,9 @@ const names=(titles:string[],t:T)=>titles.slice(0,10).join(t('market.industry.pr
 export type ReadinessRelation={kind:string;from:string;to:string}
 // 依赖未就绪时说明后续操作；新包留下且尚未改动的暂停员工由宿主继续准备。
 const roleNeeds=['role-skill','role-connection']
-export type ReadinessPresentationProps={readiness:IndustryReadiness|undefined;receipt:IndustryPrepareReceipt|undefined;confirming:boolean;busy:boolean;error:string;t:T;localize:(value:{code:string;message:string})=>string;onAsk:()=>void;onCancel:()=>void;onConfirm:()=>void;onOpen:(group:ReadinessGroupId)=>void;relations?:readonly ReadinessRelation[]|undefined;stale?:boolean|undefined;batchSkills?:boolean|undefined;pendingSkill?:SkillInstallRequest|undefined;skillBatch?:IndustrySkillBatch|undefined;onRetry?:(()=>void)|undefined}
-export function IndustryReadinessPresentation({readiness,receipt,confirming,busy,error,t,localize,onAsk,onCancel,onConfirm,onOpen,relations,stale,onRetry,batchSkills,pendingSkill,skillBatch}:ReadinessPresentationProps){
+export type ReadinessPresentationProps={locale?:string;readiness:IndustryReadiness|undefined;receipt:IndustryPrepareReceipt|undefined;confirming:boolean;busy:boolean;error:string;t:T;localize:(value:{code:string;message:string})=>string;onAsk:()=>void;onCancel:()=>void;onConfirm:()=>void;onOpen:(group:ReadinessGroupId,itemInstanceId?:string)=>void;relations?:readonly ReadinessRelation[]|undefined;stale?:boolean|undefined;batchSkills?:boolean|undefined;pendingSkill?:SkillInstallRequest|undefined;skillBatch?:IndustrySkillBatch|undefined;onRetry?:(()=>void)|undefined}
+export function IndustryReadinessPresentation({readiness,receipt,confirming,busy,error,t,localize,onAsk,onCancel,onConfirm,onOpen,relations,stale,onRetry,batchSkills,pendingSkill,skillBatch,locale='zh-CN'}:ReadinessPresentationProps){
+ const c=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
  const retry=onRetry&&<button type="button" className={css.textButton} onClick={onRetry}>{t('market.industry.prepare.retry')}</button>
  if(!readiness)return error?<p role="alert">{error} {retry}</p>:null
  // 分母不含按需使用的任务模板与周期计划
@@ -53,7 +54,7 @@ export function IndustryReadinessPresentation({readiness,receipt,confirming,busy
  const auto=grouped(rows,'auto',row=>row.step?stepOf(row.step):null)
  // 随一键安装启用的应用逐项列出名称、包名与固定版本，不并入按组截断
  const apps=rows.filter(row=>row.state==='auto'&&row.step==='plugin')
- const actionEntry=(row:IndustryReadinessRow)=>row.entry==='model-settings'&&row.models?.length?null:row.entry
+ const actionEntry=(row:IndustryReadinessRow)=>row.entry==='skill-program'||row.entry==='model-settings'&&row.models?.length?null:row.entry
  // 员工依赖的应用需要你处理时逐项写明原因（会改动现有配置、不能安装、待重启、失败等）；未被员工依赖的应用条目没有原因，照旧并入「确认扩展安装」
  const pluginHolds=rows.filter(row=>row.state==='needs-user'&&row.entry==='plugin'&&row.reason)
  const todo=[...grouped(rows.filter(row=>!batchIds.has(row.itemInstanceId)),'needs-user',row=>row.entry==='plugin'&&row.reason?null:actionEntry(row)),...grouped(rows,'optional',actionEntry)]
@@ -75,6 +76,12 @@ export function IndustryReadinessPresentation({readiness,receipt,confirming,busy
    <li>{t('market.industry.prepare.optional',{count:counts.optional})}</li>
    {counts.pending>0&&<li>{t('market.industry.prepare.pending',{count:counts.pending})}</li>}
   </ul>
+  {rows.some(row=>row.program)&&<div className={css.programs} aria-label={c('技能程序准备','Skill program preparation')}>
+   <h4>{c('技能程序准备','Skill program preparation')}</h4>
+   <p role="status">{readiness.executor?.state==='ready'?c('运行节点已就绪。','Execution node is ready.'):readiness.executor?.state==='unconfigured'?c('运行节点尚未配置，请联系管理员完成隔离执行器准备。','The execution node is not configured. Ask an administrator to prepare the isolated executor.'):c('运行节点暂不可用，请检查执行器后重新核对。','The execution node is unavailable. Check the executor, then refresh readiness.')}</p>
+   <p>{c('安装、程序运行许可和员工使用权限分别配置。允许程序后，仍需在员工详情中选择脚本并配置应用授权。','Installation, program permission and employee access are configured separately. After allowing a program, select its scripts and configure application access in employee details.')}</p>
+   <ul className={css.rows}>{rows.filter(row=>row.program).map(row=><li key={row.itemInstanceId}><span><strong>{plain(row.title)}</strong> · {c('已安装','Installed')} · {row.program!.scripts} {c('个脚本','scripts')} · {row.program!.availability==='disabled'?c('技能已停用','Skill disabled'):row.program!.permission?.state==='granted'?c('程序运行已允许','Program allowed'):row.program!.permission?.state==='revoked'?c('程序许可已撤销','Program permission revoked'):c('程序运行尚未允许','Program not allowed')}</span><button type="button" className={css.textButton} onClick={()=>onOpen('capabilities',row.itemInstanceId)}>{c('核对程序许可','Review program permission')}</button></li>)}</ul>
+  </div>}
   {modelRows.length>0&&<div className={css.models}>
    <div className={css.modelHeader}><span>{t(entryKey['model-settings'],{titles:names(modelRows.map(row=>plain(row.title)),t)})}</span><button type="button" className={css.textButton} onClick={()=>onOpen('models')}>{t('market.industry.prepare.open')}</button></div>
    <ul className={css.rows}>{modelRows.flatMap(row=>row.models!.map(model=><li key={row.itemInstanceId+':'+model.catalogId+':'+model.usage}><span>{plain(row.title)} · {plain(model.title)} · v{model.version} · {t(model.required?'market.trust.required':'market.trust.optional')} · {t('market.industry.model.phase.'+model.phase)}</span></li>))}</ul>
@@ -116,7 +123,7 @@ function IndustrySkillBatchReview({batch,t}:{batch:IndustrySkillBatch;t:T}){
  </div>
 }
 
-export function IndustryReadinessPanel({loadId,port,refreshKey,relations,onOpen,onRead,skills,onPrepared}:{loadId:string;port:ReadinessPort;refreshKey:string;relations?:readonly ReadinessRelation[];onOpen:(group:ReadinessGroupId)=>void;onRead?:(value:IndustryReadiness|undefined)=>void;skills?:SkillInstallApi;onPrepared?:()=>Promise<void>}){
+export function IndustryReadinessPanel({loadId,port,refreshKey,relations,onOpen,onRead,skills,onPrepared}:{loadId:string;port:ReadinessPort;refreshKey:string;relations?:readonly ReadinessRelation[];onOpen:(group:ReadinessGroupId,itemInstanceId?:string)=>void;onRead?:(value:IndustryReadiness|undefined)=>void;skills?:SkillInstallApi;onPrepared?:()=>Promise<void>}){
  const {locale,t}=useI18n()
  // port 由父组件每次渲染新建；放进 ref 避免 effect 反复读取
  const portRef=useRef(port);portRef.current=port
@@ -167,5 +174,5 @@ export function IndustryReadinessPanel({loadId,port,refreshKey,relations,onOpen,
    setBusy(false);setConfirming(false);setSkillBatch(undefined)
   }
  }
- return <IndustryReadinessPresentation readiness={readiness} receipt={receipt} confirming={confirming} busy={busy} error={error} stale={!fresh&&!!error} onRetry={()=>setAttempt(value=>value+1)} t={t as T} localize={value=>localizeWorkError(locale,value)} batchSkills={!!skills} pendingSkill={skills?.pending()} skillBatch={skillBatch} onAsk={()=>void ask()} onCancel={()=>{setConfirming(false);setSkillBatch(undefined)}} onConfirm={()=>void confirm()} onOpen={onOpen} relations={relations}/>
+ return <IndustryReadinessPresentation locale={locale} readiness={readiness} receipt={receipt} confirming={confirming} busy={busy} error={error} stale={!fresh&&!!error} onRetry={()=>setAttempt(value=>value+1)} t={t as T} localize={value=>localizeWorkError(locale,value)} batchSkills={!!skills} pendingSkill={skills?.pending()} skillBatch={skillBatch} onAsk={()=>void ask()} onCancel={()=>{setConfirming(false);setSkillBatch(undefined)}} onConfirm={()=>void confirm()} onOpen={onOpen} relations={relations}/>
 }

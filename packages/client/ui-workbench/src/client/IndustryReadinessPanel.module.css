@@ -5,6 +5,10 @@
 .rows li>span,.modelHeader>span{min-width:0;overflow-wrap:anywhere}
 .rows button,.modelHeader button{flex-shrink:0;white-space:nowrap}
 .models{display:grid;gap:6px;font:var(--teloa-font-caption)}
+.programs{display:grid;gap:8px;min-width:0;font-size:var(--teloa-font-caption);line-height:var(--teloa-leading-body)}
+.panel .programs>h4{margin:0;font-size:var(--teloa-font-control);font-weight:var(--teloa-weight-heading)}
+.panel .programs>p{margin:0;color:var(--teloa-muted);font-weight:var(--teloa-weight-regular)}
+.programs .rows strong{font-weight:var(--teloa-weight-medium)}
 .modelHeader{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .head h3{margin:0;font-size:var(--teloa-font-section);font-weight:var(--teloa-weight-heading);line-height:var(--teloa-leading-heading)}

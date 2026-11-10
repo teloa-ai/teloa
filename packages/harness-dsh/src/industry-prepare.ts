@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,taskInput,industryResourceModelDependencies,industryModelReady,type IndustryModelDependency,type IndustryModelProbe,type IndustryModelObservation} from '@teloa/contract'
+import {readSkillProgramView,skillProgramSummary,readApplicationExecutorStatus,type SkillProgramView,type SkillProgramSummary,type ApplicationExecutorStatus} from '@teloa/contract'
 
 /**
  * 方案一键准备（规格 design specification）。
@@ -13,21 +14,21 @@ import {WorkError,isRecord,taskInput,industryResourceModelDependencies,industryM
 export const industryPrepareEndpoints=['industry-loads/readiness','industry-loads/prepare'] as const
 type Call=(endpoint:string,payload:unknown,signal?:AbortSignal)=>Promise<unknown>
 /** `roleRecords` 是原员工 handler 的 roles/list 与 roles/edit：新员工上岗前经它把本加载已装且可用的方法写回同一员工（CAS），未接入时不上岗。 */
-export type IndustryPreparePorts={knowledgeAdoptions?:(loadId:string)=>Promise<Record<string,{state:string;revision:number;fingerprint:string}>>;applicationReadiness?:(loadId:string)=>Promise<Record<string,{ready:boolean;fingerprint:string}>>;loads:Call;models?:IndustryModelProbe;modelTitle?:(id:string)=>string;knowledge:Call;roles:Call;roleRecords?:Call;skills:Call;mcp:Call;dataSources:Call;executionTools:Call;plugins:Call;lifecycle:(payload:unknown)=>Promise<unknown>;audit?:(entry:PrepareAudit)=>void;sleep?:(ms:number)=>Promise<void>;now?:()=>number;waitMs?:number}
+export type IndustryPreparePorts={skillPrograms:(installationIds:string[])=>Promise<SkillProgramView[]>;executor:()=>Promise<ApplicationExecutorStatus>;knowledgeAdoptions?:(loadId:string)=>Promise<Record<string,{state:string;revision:number;fingerprint:string}>>;applicationReadiness?:(loadId:string)=>Promise<Record<string,{ready:boolean;fingerprint:string}>>;loads:Call;models?:IndustryModelProbe;modelTitle?:(id:string)=>string;knowledge:Call;roles:Call;roleRecords?:Call;skills:Call;mcp:Call;dataSources:Call;executionTools:Call;plugins:Call;lifecycle:(payload:unknown)=>Promise<unknown>;audit?:(entry:PrepareAudit)=>void;sleep?:(ms:number)=>Promise<void>;now?:()=>number;waitMs?:number}
 export type PrepareStep='knowledge'|'skill'|'mcp'|'data-source'|'execution-tool'|'plugin'|'role'|'role-resume'
 /**
  * 依赖应用归需要你操作的原因：unverified 会改动 DSH 现有配置、须本人查看权限后安装；rejected 无法核验或命中禁止项、不能安装；
  * restart-required 已启用、重启后生效；failed 安装失败；drift 固定来源已变化；unreadable 已登记而读不出。
  */
 export type PluginHoldReason='unverified'|'rejected'|'restart-required'|'failed'|'drift'|'unreadable'
-export type ReadinessEntry='model-settings'|'connector-settings'|'skill-confirm'|'skill-link'|'plugin'|'knowledge-retry'|'role-retry'|'role-resume'|'task-form'|'plan-form'|'business-settings'
+export type ReadinessEntry='model-settings'|'connector-settings'|'skill-confirm'|'skill-link'|'skill-program'|'plugin'|'knowledge-retry'|'role-retry'|'role-resume'|'task-form'|'plan-form'|'business-settings'
 export type ReadinessState='ready'|'auto'|'needs-user'|'optional'|'pending'
 /** trust 只出现在随一键安装、带信任声明的技能行上：确认卡与面板据此逐项列出名称与信任摘要，不静默安装。 */
 export type SkillTrustSummary={publisher:string;license:string|null}
 /** app 只出现在应用行上：方案声明的固定版本与（已登记时）npm 包名，确认卡与面板据此逐项列出将安装启用的应用。 */
 export type PluginSummary={version:string;packageName:string|null}
-export type ReadinessRow={itemInstanceId:string;kind:string;title:string;state:ReadinessState;step:Exclude<PrepareStep,'role-resume'>|null;entry:ReadinessEntry|null;trust?:SkillTrustSummary;models?:IndustryModelObservation[];reason?:PluginHoldReason;app?:PluginSummary}
-export type IndustryReadiness={loadId:string;status:string;title:string;version:string;digest:string;counts:{ready:number;auto:number;needsUser:number;optional:number;pending:number};rows:ReadinessRow[]}
+export type ReadinessRow={itemInstanceId:string;kind:string;title:string;state:ReadinessState;step:Exclude<PrepareStep,'role-resume'>|null;entry:ReadinessEntry|null;trust?:SkillTrustSummary;models?:IndustryModelObservation[];reason?:PluginHoldReason;app?:PluginSummary;program?:SkillProgramSummary}
+export type IndustryReadiness={loadId:string;status:string;title:string;version:string;digest:string;counts:{ready:number;auto:number;needsUser:number;optional:number;pending:number};rows:ReadinessRow[];executor?:ApplicationExecutorStatus}
 export type PrepareResult={itemInstanceId:string;title:string;step:PrepareStep;outcome:'done'|'pending'|'failed'|'skipped';code:string|null;message:string|null}
 /** readiness 为 null 表示执行后读取最终清单失败、待刷新；results 照常返回。 */
 export type PrepareReceipt={loadId:string;digest:string;results:PrepareResult[];readiness:IndustryReadiness|null}
@@ -77,7 +78,7 @@ type SkillFact={raw:string;revision:number|null;installed:boolean;preparing:bool
 type PluginFact=Fact&{id:string;drift:boolean;packageName:string|null}
 /** 一键准备时预览得出的不可自动安装结论：按（加载, 条目）记在本人的准备 handler 里，只对同一实例修订有效；实例一推进（本人自行安装等）即失效。 */
 type PluginHolds=Map<string,{revision:number|null;reason:PluginHoldReason}>
-type Snapshot={applications:Record<string,{ready:boolean;fingerprint:string}>;load:Load;models:Map<string,IndustryModelObservation[]>;knowledge:Map<string,Fact>;roles:Map<string,RoleFact>;skills:Map<string,SkillFact>;connectors:Map<string,Fact>;plugins:Map<string,PluginFact>;holds:PluginHolds}
+type Snapshot={programs:Map<string,SkillProgramSummary>;executor?:ApplicationExecutorStatus;applications:Record<string,{ready:boolean;fingerprint:string}>;load:Load;models:Map<string,IndustryModelObservation[]>;knowledge:Map<string,Fact>;roles:Map<string,RoleFact>;skills:Map<string,SkillFact>;connectors:Map<string,Fact>;plugins:Map<string,PluginFact>;holds:PluginHolds}
 
 function readLoad(value:unknown):Load{
  if(!isRecord(value)||typeof value.id!=='string'||typeof value.status!=='string'||typeof value.templateTitle!=='string'||typeof value.templateVersion!=='string'||typeof value.mappingHash!=='string'||!Array.isArray(value.items)||!Array.isArray(value.relations))throw hostBad()
@@ -174,8 +175,21 @@ async function snapshot(ports:IndustryPreparePorts,loadId:string,holds:PluginHol
   }
   models.set(item.instanceId,observations)
  }
+ const programs=new Map<string,SkillProgramSummary>(),ids=[...new Set([...skills.values()].filter(skill=>skill.installed).map(skill=>skill.installation!.id))].sort()
+ if(ids.length){
+  const views=(await ports.skillPrograms(ids)).map(readSkillProgramView)
+  const byInstallation=new Map(views.map(view=>[view.installationId,view])),requested=new Set(ids)
+  if(views.length!==ids.length||byInstallation.size!==ids.length||views.some(view=>!requested.has(view.installationId)))throw hostBad()
+  for(const [itemId,skill] of skills){
+   if(!skill.installed)continue
+   const view=byInstallation.get(skill.installation!.id)!,summary=skillProgramSummary(view)
+   if(summary){if(summary.source.skill!==skill.installation!.name||summary.source.bundleHash!==skill.installation!.bundleHash)throw hostBad();programs.set(itemId,summary)}
+  }
+ }
+ // 只有实际安装了程序的团队才探测执行器；同份清单多项程序共用一次只读检查。
+ const executor=programs.size?readApplicationExecutorStatus(await ports.executor()):undefined
  const applications=load.items.some(item=>item.kind==='application')?await ports.applicationReadiness?.(loadId)??{}:{}
- return {applications,load,knowledge,roles,skills,connectors,plugins,models,holds}
+ return {programs,...(executor?{executor}:{}),applications,load,knowledge,roles,skills,connectors,plugins,models,holds}
 }
 
 type Classified=Pick<ReadinessRow,'state'|'step'|'entry'|'trust'|'reason'|'app'>&{raw:string;revision:number|null}
@@ -205,7 +219,7 @@ function classify(s:Snapshot,item:LoadItem):Classified|null{
   }
   case 'skill':{
    const v=s.skills.get(id);if(!v)return null
-   if(v.installed)return row('ready',v.raw,v.revision)
+   if(v.installed){const program=s.programs.get(id);return program&&(program.permission?.state!=='granted'||program.availability!=='enabled'||s.executor?.state!=='ready')?row('needs-user',v.raw+'/program',v.revision,null,'skill-program'):row('ready',v.raw,v.revision)}
    if(v.preparing)return row('pending',v.raw,v.revision)
    return v.confirm?row('needs-user',v.raw,v.revision,null,v.link?'skill-link':'skill-confirm'):{...row('auto',v.raw,v.revision,'skill'),...(v.trust?{trust:v.trust}:{})}
   }
@@ -246,7 +260,7 @@ function buildReadiness(s:Snapshot):IndustryReadiness{
  const rows:ReadinessRow[]=[],facts:unknown[]=[]
  for(const item of s.load.items){
   const c=classify(s,item);if(!c)continue
-  rows.push({itemInstanceId:item.instanceId,kind:item.kind,title:item.title,state:c.state,step:c.step,entry:c.entry,...(c.trust?{trust:c.trust}:{}),...(s.models.has(item.instanceId)?{models:s.models.get(item.instanceId)!}:{}),...(c.reason?{reason:c.reason}:{}),...(c.app?{app:c.app}:{})})
+  rows.push({itemInstanceId:item.instanceId,kind:item.kind,title:item.title,state:c.state,step:c.step,entry:c.entry,...(c.trust?{trust:c.trust}:{}),...(s.models.has(item.instanceId)?{models:s.models.get(item.instanceId)!}:{}),...(c.reason?{reason:c.reason}:{}),...(c.app?{app:c.app}:{}),...(s.programs.has(item.instanceId)?{program:s.programs.get(item.instanceId)!}:{})})
   facts.push([item.instanceId,item.status,c.state,c.step,c.entry,c.raw,c.revision,s.models.get(item.instanceId)??null,...(s.knowledge.get(item.instanceId)?.fingerprint?[s.knowledge.get(item.instanceId)!.fingerprint]:[])])
  }
  const count=(state:ReadinessState)=>rows.filter(row=>row.state===state).length
@@ -254,8 +268,8 @@ function buildReadiness(s:Snapshot):IndustryReadiness{
  // 已登记安装按完整身份固定：usage 迁到另一份安装（即便版本相同）都会改变摘要
  const installations=[...s.skills].filter(([,v])=>v.installation).map(([id,v])=>stable([id,v.installation])).sort()
  // 摘要纳入原始状态与 revision：同一分类下底层状态有任何推进，摘要都会变
- const digest=createHash('sha256').update(JSON.stringify(['teloa-industry-readiness/v3',s.load.id,s.load.mappingHash,facts,hashes,installations])).digest('hex')
- return {loadId:s.load.id,status:s.load.status,title:s.load.title,version:s.load.version,digest,counts:{ready:count('ready'),auto:count('auto'),needsUser:count('needs-user'),optional:count('optional'),pending:count('pending')},rows}
+ const digest=createHash('sha256').update(JSON.stringify(['teloa-industry-readiness/v4',s.load.id,s.load.mappingHash,facts,hashes,installations,[...s.programs],s.executor??null])).digest('hex')
+ return {loadId:s.load.id,status:s.load.status,title:s.load.title,version:s.load.version,digest,counts:{ready:count('ready'),auto:count('auto'),needsUser:count('needs-user'),optional:count('optional'),pending:count('pending')},rows,...(s.executor?{executor:s.executor}:{})}
 }
 
 /** `plugin-install` 是依赖应用登记之后的安装请求：与登记（`plugin`）各用一份 id。 */

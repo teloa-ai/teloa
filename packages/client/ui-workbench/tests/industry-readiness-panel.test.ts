@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises'
 import {registerHooks} from 'node:module'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
+import {skillProgramDigest} from '@teloa/contract'
 
 registerHooks({
  resolve:(specifier,context,next)=>specifier.endsWith('.module.css')?{url:new URL(specifier,context.parentURL).href,shortCircuit:true}:next(specifier,context),
@@ -21,6 +22,19 @@ const readiness={loadId,status:'active',title:'安全运营 SOC',version:'1.2.0'
  {itemInstanceId:M,kind:'mcp',title:'SIEM 连接',state:'needs-user',step:null,entry:'connector-settings'},
  {itemInstanceId:T,kind:'work-template',title:'告警研判',state:'optional',step:null,entry:'task-form'}]}
 const render=(props:Record<string,unknown>)=>renderToStaticMarkup(createElement(IndustryReadinessPresentation as never,{readiness,receipt:undefined,confirming:false,busy:false,error:'',t,localize:(value:{message:string})=>value.message,onAsk:()=>{},onCancel:()=>{},onConfirm:()=>{},onOpen:()=>{},...props} as never))
+
+test('程序准备区分安装、代码许可和员工权限，入口定位具体 Skill，不自动授权',()=>{
+ const source={skill:'logs',installationId:K,bundleHash:'a'.repeat(64)},digest=skillProgramDigest(source),program={source,digest,availability:'enabled',availabilityVersion:1,permission:null,scripts:2}
+ const value={...readiness,counts:{ready:0,auto:0,needsUser:1,optional:0,pending:0},executor:{state:'unavailable'},rows:[{itemInstanceId:K,kind:'skill',title:'日志查询',state:'needs-user',step:null,entry:'skill-program',program}]}
+ const html=render({readiness:value,batchSkills:true})
+ assert.match(html,/技能程序准备/);assert.match(html,/运行节点暂不可用/);assert.match(html,/已安装.*2.*个脚本.*程序运行尚未允许/)
+ assert.match(html,/仍需在员工详情中选择脚本并配置应用授权/);assert.doesNotMatch(html,/一键准备|逐个确认技能|安装技能：/)
+ const opened:unknown[]=[];const view=tree({readiness:value,onOpen:(...args:unknown[])=>opened.push(args)})
+ view.button('核对程序许可')!.props.onClick();assert.deepEqual(opened,[['capabilities',K]]);assert.equal(view.calls.asked+view.calls.confirmed,0)
+ const granted={...value,executor:{state:'ready'},rows:[{...value.rows[0],program:{...program,permission:{installationId:K,digest,version:3,state:'granted'}}}]}
+ assert.match(render({readiness:granted}),/程序运行已允许/)
+ assert.match(render({readiness:granted,locale:'en'}),/Program allowed/)
+})
 
 test('面板：进度不计按需项、三类计数、按组列标题与去处理入口；不含禁词',()=>{
  const html=render({})

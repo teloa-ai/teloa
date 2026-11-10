@@ -59,6 +59,7 @@ async function localHarness(t:any,pool:Pool,html:string,loss:'load'|'prepare'|'k
  const roleHandler=createRoleHandler(owner,async()=>roles),lifecycle=new RoleLifecycleService(pool,identity)
  // v2 接收的一键准备走宿主真实处理器；分享员工不带技能、连接或插件，对应目录为空，除读取空技能目录外的技能调用即越界。
  const prepare=createIndustryPrepareHandler(owner,async()=>({
+  skillPrograms:async()=>{throw Error('无技能团队不应查询程序')},executor:async()=>{throw Error('无程序团队不应查询执行器')},
   loads:async(endpoint,payload)=>{if(endpoint!=='industry-loads/get')throw Error(endpoint);return loads.get(owner,payload as any)},
   knowledge:async(endpoint,payload)=>endpoint==='industry-knowledge/list'?knowledge.list(owner,payload as any):knowledge.instantiate(owner,payload as any),
   roles:async(endpoint,payload)=>endpoint==='industry-roles/list'?employees.list(owner,payload as any):employees.instantiate(owner,payload as any),

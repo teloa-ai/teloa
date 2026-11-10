@@ -27,6 +27,7 @@ import {initializeGroupAgentGrants} from '../src/work/group-agent-grants.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {createPublicReferenceCatalog} from '@teloa/mcp-reference/local'
 import {createIndustryPrepareHandler} from '../../harness-dsh/src/industry-prepare.ts'
+import {SkillProgramPermissionService} from '../src/market/skill-program-permissions.ts'
 import {createRoleHandler} from '../../harness-dsh/src/roles.ts'
 import {ManagedSkillFiles} from '../../harness-dsh/src/managed-skill-files.ts'
 import {createCatalogEmployeeInstaller,type CatalogEmployeePorts,type CatalogEmployeeReceipt} from '../../harness-dsh/src/catalog-employee-install.ts'
@@ -128,6 +129,7 @@ function services(owner:string,snap:OfficialCatalogSnapshot=snapshot(),hooks:Hoo
  const industryRoleCall=async(endpoint:string,payload:unknown)=>endpoint==='industry-roles/list'?industryRoles.list(owner,payload):industryRoles.instantiate(owner,payload)
  const loadCall=async(endpoint:string,payload:unknown)=>endpoint==='industry-loads/create'?loads.create(owner,payload):endpoint==='industry-loads/get'?loads.get(owner,payload):Promise.reject(Error(endpoint))
  const prepare=createIndustryPrepareHandler(owner,async()=>({
+  skillPrograms:ids=>new SkillProgramPermissionService(pool,()=>new Date().toISOString()).list(owner,ids),executor:async()=>{throw Error('纯方法团队不应查询执行器')},
   loads:loadCall,knowledge:async(endpoint,payload)=>endpoint==='industry-knowledge/list'?knowledge.list(owner,payload):knowledge.instantiate(owner,payload),
   roles:industryRoleCall,roleRecords:(endpoint,payload)=>roleHandler(endpoint,payload),skills:skillCall,
   mcp:async()=>({items:[]}),dataSources:async()=>({items:[]}),executionTools:async()=>({items:[]}),plugins:async()=>({items:[]}),

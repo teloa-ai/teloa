@@ -2634,6 +2634,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   // 会话内安装：八个工具全部经既有 handler，不新增端点；连接器条目读口与受管 MCP 同一份目录。
   // 方案一键准备：只经既有 handler 读写；子请求 requestId 由宿主派生（规格 2026-09-26-方案一键准备 §4）。
   const industryPrepareHandler=createIndustryPrepareHandler(owner,async()=>({
+    skillPrograms:async installationIds=>new SkillProgramPermissionService((await resources.database()).pool,()=>new Date().toISOString()).list(owner,installationIds),
+    executor:()=>applicationExecutorStatus(runtimeRoot),
     knowledgeAdoptions:async loadId=>{const db=await(await resources.database()).pool.connect();try{await db.query('begin isolation level repeatable read');const result=await packageKnowledgeReadiness(db,owner,loadId);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}},
     applicationReadiness:async loadId=>{const app=await applicationService(),db=await app.pool.connect();try{await db.query('begin');const result=await applicationReadinessForLoad(db,owner,loadId,app.market);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}},
     models:industryModelProbe,

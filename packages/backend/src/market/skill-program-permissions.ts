@@ -10,6 +10,12 @@ const unavailable=()=>new WorkError('teloa/dependency-unavailable','请先核对
 export function readStoredSkillProgramPermission(row:Record<string,unknown>,owner:string):SkillProgramPermission{
  try{const value=readSkillProgramPermission(row.value);if(row.owner_id!==owner||row.installation_id!==value.installationId||row.version!==value.version||row.record_hash!==skillProgramRecordHash([owner,value]))throw Error();return value}catch{throw corruptSkillProgram()}
 }
+/** 批量就绪读取与本人指令快照共用完整记录验证，不读取任何附件或密钥。 */
+export function readJoinedSkillProgramView(row:Record<string,unknown>,owner:string){
+ const installation=readStoredSkillInstallation(row,owner),definition=row.definition===null?null:readStoredSkillProgramDefinition({owner_id:owner,installation_id:installation.id,definition:row.definition,record_hash:row.definition_hash},installation)
+ const permission=row.permission===null?null:readStoredSkillProgramPermission({owner_id:owner,installation_id:installation.id,version:row.permission_version,value:row.permission,record_hash:row.permission_hash},owner)
+ try{return {installation,view:readSkillProgramView({installationId:installation.id,availability:row.availability,availabilityVersion:row.availability_version,definition,permission})}}catch{throw corruptSkillProgram()}
+}
 async function currentPermission(db:Db,owner:string,id:string,lock:boolean|'share'=false){const row=(await db.query('select * from teloa_skill_program_permissions where owner_id=$1 and installation_id=$2'+(lock?(lock==='share'?' for share':' for update'):''),[owner,id])).rows[0];return row?readStoredSkillProgramPermission(row,owner):null}
 export async function readSkillProgramViewInTransaction(db:Db,owner:string,id:string,lock:boolean|'share'=false):Promise<SkillProgramView>{
  applicationText(owner,128);id=applicationId(id)
@@ -41,6 +47,22 @@ export class SkillProgramPermissionService{
   return readSkillProgramViewInTransaction(db,owner,id,lock)
  }
  async get(owner:string,input:unknown):Promise<SkillProgramView>{const row=applicationFields(input,['installationId']),id=applicationId(row.installationId);return this.tx(owner,true,db=>this.readInTransaction(db,owner,id))}
+ /** 宿主准备清单使用一次元数据查询；不为每个团队资源另借连接或重读程序内容。 */
+ async list(owner:string,installationIds:readonly string[]):Promise<SkillProgramView[]>{
+  if(!Array.isArray(installationIds)||installationIds.length>1000)throw new WorkError('teloa/invalid-input','技能程序检查范围不正确。')
+  const ids=[...new Set(installationIds.map(applicationId))].sort()
+  return this.tx(owner,true,async db=>{
+   if(!ids.length)return []
+   const rows=(await db.query(`select i.*,d.definition,d.record_hash as definition_hash,
+    a.availability,a.version as availability_version,p.value as permission,p.version as permission_version,p.record_hash as permission_hash
+    from teloa_skill_installations i left join teloa_skill_program_definitions d on d.owner_id=i.owner_id and d.installation_id=i.id
+    left join teloa_skill_install_availability a on a.owner_id=i.owner_id and a.installation_id=i.id
+    left join teloa_skill_program_permissions p on p.owner_id=i.owner_id and p.installation_id=i.id
+    where i.owner_id=$1 and i.id=any($2::uuid[]) order by i.id`,[owner,ids])).rows
+   if(rows.length!==ids.length)throw new WorkError('teloa/forbidden','部分技能安装不存在或不属于当前本人。')
+   return rows.map(row=>{const {installation,view}=readJoinedSkillProgramView(row,owner);if(installation.state!=='installed')throw new WorkError('teloa/dependency-unavailable','技能安装尚未完成。');return view})
+  })
+ }
  async current(owner:string,installationId:string):Promise<SkillProgramExecutionPermit>{
   return skillProgramPermitFromView(await this.get(owner,{installationId}))
  }

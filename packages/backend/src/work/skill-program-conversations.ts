@@ -1,11 +1,11 @@
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,applicationFields,applicationVersion,readSkillProgramExecutionPermit,readSkillProgramView,type SkillProgramExecutionPermit,type readSkillProgramCall} from '@teloa/contract'
+import {WorkError,applicationFields,applicationVersion,readSkillProgramExecutionPermit,type SkillProgramExecutionPermit,type readSkillProgramCall} from '@teloa/contract'
 import type {ApplicationCaller} from './application-access.ts'
-import {readStoredSkillInstallation,readInstalledSkillInstallation} from '../market/skill-installations.ts'
+import {readInstalledSkillInstallation} from '../market/skill-installations.ts'
 import {readSkillSelection} from '../market/skill-selections.ts'
-import {readStoredSkillProgramDefinition,skillProgramRecordHash} from '../market/skill-program-definitions.ts'
-import {readStoredSkillProgramPermission,readSkillProgramViewInTransaction,skillProgramPermitFromView} from '../market/skill-program-permissions.ts'
+import {skillProgramRecordHash} from '../market/skill-program-definitions.ts'
+import {readJoinedSkillProgramView,readSkillProgramViewInTransaction,skillProgramPermitFromView} from '../market/skill-program-permissions.ts'
 
 type FixedProgram={permit:SkillProgramExecutionPermit;selectionVersion:number}
 const corrupt=()=>new WorkError('teloa/storage-corrupt','本人指令固定的技能程序许可损坏或缺失。')
@@ -33,11 +33,8 @@ export async function prepareSkillProgramConversation(db:PoolClient,owner:string
   where s.owner_id=$1 order by s.native_name`,[owner])).rows
  const programs:FixedProgram[]=[]
  for(const row of rows){
-  const installed=readStoredSkillInstallation(row,owner),definition=readStoredSkillProgramDefinition({owner_id:owner,installation_id:installed.id,definition:row.definition,record_hash:row.definition_hash},installed)
-  const permission=row.permission===null?null:readStoredSkillProgramPermission({owner_id:owner,installation_id:installed.id,version:row.permission_version,value:row.permission,record_hash:row.permission_hash},owner)
-  let view
-  try{view=readSkillProgramView({installationId:installed.id,availability:row.availability,availabilityVersion:row.availability_version,definition,permission})}catch{throw corrupt()}
-  if(installed.state!=='installed'||!installed.native.modelInvocable||view.availability!=='enabled'||permission?.state!=='granted')continue
+  const {installation:installed,view}=readJoinedSkillProgramView(row,owner)
+  if(installed.state!=='installed'||!installed.native.modelInvocable||view.availability!=='enabled'||view.permission?.state!=='granted')continue
   programs.push({permit:skillProgramPermitFromView(view),selectionVersion:applicationVersion(row.selection_version)})
  }
  const saved=value(caller,programs)

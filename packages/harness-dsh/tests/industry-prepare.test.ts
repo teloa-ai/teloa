@@ -1,5 +1,5 @@
 import test from 'node:test'
-import {WorkError,type IndustryModelDependency,type IndustryModelProbe} from '@teloa/contract'
+import {WorkError,skillProgramDigest,type SkillProgramView,type IndustryModelDependency,type IndustryModelProbe} from '@teloa/contract'
 import assert from 'node:assert/strict'
 import {createIndustryPrepareHandler,prepareRequestId,type IndustryPreparePorts} from '../src/industry-prepare.ts'
 
@@ -45,6 +45,7 @@ function world(options:Options={}){
  const rec=(fn:(endpoint:string,payload:any)=>unknown)=>async(endpoint:string,payload:unknown)=>{calls.push([endpoint,payload]);return fn(endpoint,payload)}
  let clock=0,loadReads=0
  const ports:IndustryPreparePorts={
+  skillPrograms:async ids=>ids.map(installationId=>({installationId,availability:'enabled' as const,availabilityVersion:1,definition:null,permission:null})),executor:async()=>({state:'ready'}),
   ...(options.models?{models:options.models}:{}),modelTitle:()=>'本地语音',
   loads:rec(()=>{if(++loadReads===options.failLoadsAt)throw new Error('宿主暂不可用');return options.mappingDrift&&state.binding?{...load,mappingHash:hex('b')}:load}),
   knowledge:rec(endpoint=>{
@@ -112,6 +113,55 @@ function world(options:Options={}){
  return {ports,calls,release,sleeping,handler:createIndustryPrepareHandler(owner,async()=>ports),writes:()=>calls.filter(([endpoint])=>mutating.has(endpoint)),record:()=>state.record,connect:()=>{state.mcp='active'},migrate:()=>{state.migrated=true}}
 }
 const byId=(r:any,id:string)=>r.rows.find((row:any)=>row.itemInstanceId===id)
+const programView=():SkillProgramView=>{
+ const source={skill:NATIVE,installationId:INST,bundleHash:hex('d')}
+ return {installationId:INST,availability:'enabled',availabilityVersion:1,definition:{source,digest:skillProgramDigest(source),manifest:{format:'teloa.skill-program/v1',runtime:'node',scripts:[{id:'main',entry:'scripts/main.mjs',applications:[]}]}},permission:null}
+}
+test('团队脚本准备一次批量读取和一次节点检查，同一安装共享摘要；不授予代码或员工权限',async()=>{
+ const w=world({skillPreinstalled:true}),view=programView(),batch:string[][]=[];let nodes=0
+ const original=w.ports.skills
+ w.ports.skills=async(method,payload,signal)=>{const result:any=await original(method,payload,signal);return method==='skill-installations/list'?{...result,usages:[...result.usages,{loadId,itemInstanceId:S2,installationId:INST}]}:result}
+ w.ports.skillPrograms=async ids=>{batch.push(ids);return [view]};w.ports.executor=async()=>{nodes++;return {state:'ready'}}
+ const r:any=await w.handler('industry-loads/readiness',{loadId})
+ assert.deepEqual(batch,[[INST]]);assert.equal(nodes,1)
+ for(const id of [S1,S2]){const row=byId(r,id);assert.equal(row.state,'needs-user');assert.equal(row.entry,'skill-program');assert.equal(row.step,null);assert.equal(row.program.scripts,1);assert.equal(row.program.permission,null);assert.ok(!('manifest' in row.program))}
+ assert.equal(w.writes().length,0)
+ const receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:r.digest})
+ assert.equal(w.record()?.state,'paused');assert.deepEqual(w.record()?.skills,[])
+ assert.ok(!w.writes().some(([method])=>method==='roles/lifecycle'||method==='skill-installations/install'))
+ assert.equal(byId(receipt.readiness,S1).entry,'skill-program');assert.equal(view.permission,null)
+})
+test('普通方法和未安装的程序不触发运行节点探测；元数据只读已关联安装',async()=>{
+ for(const installed of [false,true]){
+  const w=world({skillPreinstalled:installed}),batches:string[][]=[]
+  w.ports.skillPrograms=async ids=>{batches.push(ids);return ids.map(installationId=>({installationId,availability:'enabled',availabilityVersion:1,definition:null,permission:null}))}
+  w.ports.executor=async()=>{throw Error('普通方法不检查运行节点')}
+  const r:any=await w.handler('industry-loads/readiness',{loadId});assert.deepEqual(batches,installed?[[INST]]:[]);assert.ok(!('executor' in r));assert.ok(!('program' in byId(r,S1)))
+ }
+})
+test('有许可仍需节点就绪和安装启用；运行节点、许可代次和启停代次变化使旧确认失效',async()=>{
+ const w=world({skillPreinstalled:true}),view=programView();let node:'ready'|'unavailable'|'unconfigured'='ready'
+ view.permission={installationId:INST,digest:view.definition!.digest,version:1,state:'granted'}
+ w.ports.skillPrograms=async()=>[view];w.ports.executor=async()=>({state:node})
+ const first:any=await w.handler('industry-loads/readiness',{loadId});assert.equal(byId(first,S1).state,'ready')
+ const changes=[()=>{node='unconfigured'},()=>{node='unavailable'},()=>{node='ready';view.permission!.version=3},()=>{view.availabilityVersion++},()=>{view.availability='disabled'},()=>{view.permission!.state='revoked'}]
+ let previous=first
+ for(const change of changes){
+  change();const next:any=await w.handler('industry-loads/readiness',{loadId});assert.notEqual(next.digest,previous.digest)
+  const blocked:boolean=node!=='ready'||view.availability!=='enabled'||view.permission!.state!=='granted'
+  assert.equal(byId(next,S1).state,blocked?'needs-user':'ready');assert.equal(byId(next,S1).entry,blocked?'skill-program':null)
+  await assert.rejects(w.handler('industry-loads/prepare',{loadId,expectedDigest:previous.digest}),{code:'teloa/version-conflict'});previous=next
+ }
+ assert.equal(w.writes().length,0)
+})
+test('缺漏、重复或不属于该安装的程序目录不能给出就绪，错误节点状态也拒绝',async()=>{
+ for(const rows of [[],[programView(),programView()],[{...programView(),installationId:INST2}],(()=>{const view=programView(),source={...view.definition!.source,bundleHash:hex('e')};return [{...view,definition:{...view.definition!,source,digest:skillProgramDigest(source)}}]})()]){
+  const w=world({skillPreinstalled:true});w.ports.skillPrograms=async()=>rows as SkillProgramView[]
+  await assert.rejects(w.handler('industry-loads/readiness',{loadId}));assert.equal(w.writes().length,0)
+ }
+ const w=world({skillPreinstalled:true});w.ports.skillPrograms=async()=>[programView()];w.ports.executor=async()=>({state:'ready',token:'must-not-escape'} as never)
+ await assert.rejects(w.handler('industry-loads/readiness',{loadId}));assert.equal(w.writes().length,0)
+})
 // 官方目录出品的纯内容技能信任声明（official-catalog.ts officialCatalogTrust 的形状）
 // 行业扩展安装预览（market-plugin-installation.ts 的形状）
 const PI='9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a'
