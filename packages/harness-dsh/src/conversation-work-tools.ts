@@ -3,7 +3,7 @@ import type {Agent} from '@deepseek-ai/dsh-agent'
 import {isDeepStrictEqual} from 'node:util'
 import {createUserMessage,type ContextFormed} from '@deepseek-ai/dsh-llm'
 import {defineTool,type ToolExecution} from '@deepseek-ai/dsh-tools'
-import {WorkError,readWorkTokenLimit,readWorkBudgetPolicy,businessObjectReference,parseBusinessRecordReferences,encodeBusinessRecordReference,encodeEmployeeMention,taskInput,taskDefinition,roleSupportsScope,readBusinessResponsibility,type BusinessResponsibility,type BusinessObjectReference,type DigitalRole,type BusinessReassignmentReceipt,type WorkBudgetPolicy} from '@teloa/contract'
+import {WorkError,readWorkTokenLimit,readWorkBudgetPolicy,businessObjectReference,parseBusinessRecordReferences,encodeBusinessRecordReference,encodeEmployeeMention,singleEmployeeMention,taskInput,taskDefinition,roleSupportsScope,readBusinessResponsibility,type BusinessResponsibility,type BusinessObjectReference,type DigitalRole,type BusinessReassignmentReceipt,type WorkBudgetPolicy} from '@teloa/contract'
 import {defaultWorkBudgetPolicy,conversationWorkInstructionLimit,assertConversationWorkInstruction,type ConversationWorkContext,type ConversationWorkReserveInput} from '@teloa/backend'
 import {authorizeOrdinaryConversationMutation} from './conversation-mutation.ts'
 import type {TaskToolPolicyReader} from './task-tool-guard.ts'
@@ -136,7 +136,8 @@ async function currentArtifactRevision(ports:ConversationWorkToolsPorts,exec:Pic
  return {executor:'general' as const,scope:'general',goal:taskDefinition({scope:'general',title:'成果修订',goal}).goal,receiptNotice:revisionDispatchGuide}
 }
 async function prepareDispatch(ports:ConversationWorkToolsPorts,exec:ToolExecution,input:Record<string,unknown>){
- const auth=await authorizeConversationWorkMutation(ports,exec),kind=exec.name==='teloa_work_dispatch'?'task':'report',identity=sourceInstruction(ports.owner,exec,kind==='task'?{applicationTargets:true}:undefined)
+ const auth=await authorizeConversationWorkMutation(ports,exec),kind=exec.name==='teloa_work_dispatch'?'task':'report',identity=sourceInstruction(ports.owner,exec,{applicationTargets:true})
+ if(kind==='report'&&singleEmployeeMention(identity.sourceText??''))throw new WorkError('teloa/invalid-input','本轮只指定一位员工；汇报名单不能用@隐式扩大。')
  const mentioned=await ports.employeeDispatch?.(auth.sessionId,identity.sourceText??'',input,exec.signal)
  if(mentioned){
   if(kind!=='task')throw new WorkError('teloa/invalid-input','本轮只指定一位员工；汇报名单不能用@隐式扩大。')
@@ -250,7 +251,7 @@ export function registerConversationWorkTools(ctx:Context,ports:ConversationWork
      if(current.fingerprint!==fixed.fingerprint)throw new WorkError('teloa/conflict','确认期间指令、业务负责人、对象或岗位已变化，请核对原请求。')
      await authorizeConversationWorkMutation(ports,exec)
      const {requestId,sessionId,messageId,messageSeq,sourceText}=fixed.request
-     if(JSON.stringify(sourceInstruction(ports.owner,exec,fixed.request.kind==='task'?{applicationTargets:true}:undefined))!==JSON.stringify({requestId,sessionId,messageId,messageSeq,sourceText}))throw new WorkError('teloa/conflict','本人原指令已变化。')
+     if(JSON.stringify(sourceInstruction(ports.owner,exec,{applicationTargets:true}))!==JSON.stringify({requestId,sessionId,messageId,messageSeq,sourceText}))throw new WorkError('teloa/conflict','本人原指令已变化。')
      exec.signal.throwIfAborted()
     }
     await revalidate()

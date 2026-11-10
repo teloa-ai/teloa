@@ -85,8 +85,19 @@ test('原生交办确认携带本人原指令的应用目标，模型不能另�
  const request=f.dispatched[0] as {sourceText:string;messageId:string;roleId:string};assert.equal(request.sourceText,sourceText);assert.equal(request.messageId,message.id);assert.equal(request.roleId,roleId)
  assert.equal((await f.call('teloa_work_dispatch',{...args,applicationTargets:[injected]},'extra-target')).isError,true)
  assert.equal(f.dispatched.length,1,'工具参数不能代替原指令选择')
- assert.equal((await f.call('teloa_work_collect_reports',{scope:'SOC',title:'汇总',goal:'核对'},'reports')).isError,true)
- assert.equal(f.dispatched.length,1,'尚未接入的汇报不能丢弃选择后执行')
+ const reports=await f.call('teloa_work_collect_reports',{scope:'SOC',title:'汇总',goal:'核对'},'reports')
+ assert.equal(reports.isError,false,JSON.stringify(reports));assert.equal(f.dispatched.length,2)
+ assert.equal((f.dispatched[1] as {sourceText:string}).sourceText,sourceText,'汇报同样保留原消息目标，不采用运行上下文的另一个引用')
+ assert.match(f.approvals.at(-1)!,new RegExp(reference));assert.ok(!f.approvals.at(-1)!.includes(injected))
+ assert.equal((await f.call('teloa_work_collect_reports',{scope:'SOC',title:'汇总',goal:'核对',applicationTargets:[injected]},'reports-injected')).isError,true)
+ assert.equal(f.dispatched.length,2,'汇报工具也不能由模型追加目标')
+})
+test('批量汇报不能把原消息的单员工及连接选择扩大为全员，也不请求批准',async t=>{
+ const f=await setup();t.after(()=>f.ctx.fiber.dispose())
+ f.agent.session.append('turn/start',{turn:1} as never)
+ f.agent.session.append('user/message',createUserMessage({source:{kind:'user'},content:[{type:'text',text:encodeEmployeeMention({roleId,roleVersion:1})+' 请核对 '+encodeApplicationTargetReference('33333333-3333-4333-8333-333333333333')}]}),{surfaceOp:'append'})
+ const result=await f.call('teloa_work_collect_reports',{scope:'SOC',title:'汇总',goal:'核对'})
+ assert.equal(result.isError,true);assert.match(JSON.stringify(result),/本轮只指定一位员工/);assert.equal(f.dispatched.length,0);assert.equal(f.approvals.length,0)
 })
 test('正式工作回包后提供当前可读执行与验收状态，原始回包保持不变',async t=>{
  const receipt={requestId:'internal-request',sessionId:'work-origin',kind:'task',title:'核对续约资料',scope:'CRM',observedAt:'2026-10-12T00:00:00Z',stoppedAt:null,counts:{received:1,waiting:0,unavailable:0,failed:0,stopped:0},members:[{roleId,name:'调查员',scope:'CRM',status:'received',task:{id:'internal-task',title:'核对续约资料',version:3,state:'waiting'},result:'收到完整材料'}]}

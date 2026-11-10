@@ -14,7 +14,7 @@ import {readBusinessConfigurationManagement} from './business-configuration-stor
 import {workAccess,combineWorkAccessLeases,type WorkAccessLease} from './work-access.ts'
 import {assertRoleWorkRole} from './twin-execution-consents.ts'
 import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
-import {parseApplicationTargetReferences} from '@teloa/contract'
+import {parseApplicationTargetReferences,singleEmployeeMention} from '@teloa/contract'
 
 export type ConversationWorkContext={sessionId:string;scopeId:string;roleId:string|null;version:number;locked:boolean}
 export type WorkRequestTarget={roleId:string;roleVersion:number;name:string;scope:string;unavailable:null|'paused'|'retired'}
@@ -81,7 +81,7 @@ function reserveInput(input:unknown):ConversationWorkReserveInput{
  if(!general&&(row.kind==='task'? !uuid(row.roleId)||!positive(row.expectedRoleVersion):row.roleId!==undefined||row.expectedRoleVersion!==undefined||row.reference!==undefined))throw new WorkError('teloa/invalid-input','明确交办需要真实负责人及版本，汇报集合由服务端固定。')
  if(row.allBusinesses!==undefined&&(row.allBusinesses!==true||row.kind!=='report'||fields.scope!=='general'))throw new WorkError('teloa/invalid-input','跨业务汇报必须明确选择全部业务，并由通用工作承载协调。')
  assertConversationWorkInstruction(row.sourceText,fields.goal)
- if(parseApplicationTargetReferences((row.sourceText as string|undefined)??'').length&&row.kind!=='task')throw new WorkError('teloa/invalid-input','应用目标尚未接入批量汇报，请通过独立任务交办，不能忽略原选择。')
+ parseApplicationTargetReferences((row.sourceText as string|undefined)??'')
  let responsibility:WorkResponsibilitySnapshot|undefined
  if(row.responsibility!==undefined){
   const selected=taskInput(row.responsibility,['version','roleId'])
@@ -128,6 +128,7 @@ export async function reserveConversationWorkInTransaction(db:PoolClient,owner:s
    if(children.length)await assertConversationTaskChildUnoccupied(db,owner,children)
    const context=(await db.query('select * from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2',[owner,input.sessionId])).rows[0]
    if(input.kind==='report'&&!input.expectedReportTargets)throw new WorkError('teloa/invalid-input','新汇报必须提供本人确认的完整员工名单。')
+   if(input.kind==='report'&&singleEmployeeMention(input.sourceText??''))throw new WorkError('teloa/invalid-input','本轮只指定一位员工；汇报名单不能用@隐式扩大。')
    // 新交办的业务负责人只在同事务内核对；旧回执已在上方返回，不重新挑选执行人。
    if(input.kind==='task'&&input.scope!=='general'){
     await lockBusinessConfiguration(db,owner,input.scope,'shared')

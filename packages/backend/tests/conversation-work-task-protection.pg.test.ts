@@ -15,6 +15,7 @@ import {initializeGroupWorkInputs} from '../src/work/group-work-inputs.ts'
 import {groupTaskSourceDigest} from '../src/work/group-task-source-digest.ts'
 import {readRunGroupContext} from '../src/work/task-run-group-context.ts'
 import type {GroupTaskSource} from '@teloa/contract'
+import {encodeEmployeeMention} from '@teloa/contract'
 import {IndustryTaskService,initializeIndustryTasks} from '../src/work/industry-tasks.ts'
 import {PlanService} from '../src/work/plans.ts'
 import {PlanOccurrenceService,initializePlanOccurrences} from '../src/work/plan-occurrences.ts'
@@ -49,6 +50,14 @@ async function reportFixture(reserve=true){
  const identities=targets.map(target=>({sessionId:f.sessionId,requestId:request.requestId,roleId:target.roleId}))
  return {...f,service,request,targets,identities}
 }
+test('新汇报不能把单员工原指令扩为全员；拒绝后没有父请求或子归属',async()=>{
+ const f=await reportFixture(false)
+ await assert.rejects(f.service.reserve(f.owner,{...f.request,sourceText:encodeEmployeeMention({roleId:f.role.id,roleVersion:f.role.version})+' 请核对日志'}),{code:'teloa/invalid-input'})
+ assert.equal(await f.service.get(f.owner,{sessionId:f.sessionId,requestId:f.request.requestId}),null)
+ assert.equal((await pool.query('select count(*)::int n from teloa_conversation_report_tasks where owner_id=$1',[f.owner])).rows[0].n,0)
+ await f.service.reserve(f.owner,f.request)
+ assert.equal((await f.tasks.createForConversation(f.owner,f.identities[0])).assigneeRoleId,f.targets[0]!.roleId,'原请求拒绝不占用子键')
+})
 test('批量汇报每位员工的子键均受原请求保护；不能由公开Task入口冒用、换会话或换人',async()=>{
  const f=await reportFixture()
  for(const [i,target] of f.targets.entries()){
