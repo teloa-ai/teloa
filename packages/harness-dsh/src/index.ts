@@ -15,6 +15,7 @@ import {createTeamConfigurationRestoreHandler,teamConfigurationRestoreOwnerEndpo
 import {createTeamWorkResumeHandler,teamWorkResumeOwnerEndpoints} from './team-work-resume.ts'
 import {TeamWorkResumeService,RoleReadinessService,TeamPurgeImpactService} from '@teloa/backend'
 import {createTeamPurgeImpactHandler,teamPurgeImpactOwnerEndpoint} from './team-purge-impact.ts'
+import {inspectTeamPurgeNativeInventory,readTeamPurgeRetainedSessions} from './team-purge-native-inventory.ts'
 import {TeamConfigurationRestoreService,TeamBusinessConfigurationRestore,TeamApplicationConfigurationRestore,TeamPackageRestorationPlanner} from '@teloa/backend'
 import {PlanCatchupService,PlanOccurrenceService as CatchupOccurrences} from '@teloa/backend'
 import {createPlanCatchupHandler,planCatchupOwnerEndpoints} from './plan-catchup.ts'
@@ -1944,7 +1945,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),skills=await skillAdoptionService(),knowledgeAdoptions=new KnowledgeAdoptionService(pool,(await resources.database()).service,identity)
    return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}},new TeamBusinessConfigurationRestore(store,definitions,identity),skills,new TeamKnowledgeConfigurationRestore((await resources.database()).employeeKnowledge,identity),knowledgeAdoptions,new TeamApplicationConfigurationRestore(market),new ApplicationAdoptionService(pool,market,identity),new TeamPackageRestorationPlanner(loads,market,skills,knowledgeAdoptions))
   })
-  const teamPurgeImpactHandler=createTeamPurgeImpactHandler(owner,businessScopeIds,async()=>new TeamPurgeImpactService((await autoDreamPlans()).pool))
+  const teamPurgeImpactHandler=createTeamPurgeImpactHandler(owner,businessScopeIds,async()=>new TeamPurgeImpactService((await autoDreamPlans()).pool,input=>inspectTeamPurgeNativeInventory(input,{list:signal=>ctx.sessionPersistence.list({signal}),attached:()=>sessionStore.list(),retained:()=>readTeamPurgeRetainedSessions(owner,service.repository)},AbortSignal.timeout(30000))))
   const teamWorkResumeHandler=createTeamWorkResumeHandler(owner,businessScopeIds,async seal=>{
    const {pool,identity}=await autoDreamPlans(),knowledge=(await resources.database()).service,{definitions}=await businessDefinitionServices()
    const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))

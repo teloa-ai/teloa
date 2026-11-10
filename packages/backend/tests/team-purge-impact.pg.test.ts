@@ -35,6 +35,8 @@ import {MarkdownKnowledgeCatalog} from '../src/capabilities/markdown-knowledge-c
 import {ResourceService} from '../src/capabilities/resources.ts'
 import {createTeamPurgeImpactHandler} from '../../harness-dsh/src/team-purge-impact.ts'
 import {createTeamPurgeImpactApi} from '../../client/ui-workbench/src/client/team-purge-impact-api.ts'
+import {inspectTeamPurgeNativeInventory} from '../../harness-dsh/src/team-purge-native-inventory.ts'
+import {nativeInventoryStore} from '../../harness-dsh/tests/fixtures/native-inventory-store.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=> '2030-01-01T00:00:00.000Z'},file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
@@ -56,6 +58,36 @@ async function fixture(){
  return {owner,scope,actor,market,loads,load,roles,exclusive,shared,tasks,task,projects,project,outside,context,entry,archive,service,inspect}
 }
 const affected=(r:TeamPurgeImpact,k:string)=>r.affected.find(row=>row.kind===k)!.count,retained=(r:TeamPurgeImpact,k:string)=>r.retained.find(row=>row.kind===k)!.count
+test('真实数据库到原生目录、本人宿主与客户端：补齐上下文和项目会话，跨范围子链保留且正文不外发',async t=>{
+ const f=await fixture(),native=await nativeInventoryStore(t),root=await native.seed('root'),child=await native.seed('child',{origin:'subagent',parentSession:root.id,delegationDepth:1})
+ await native.seed('nested',{origin:'subagent',parentSession:child.id,delegationDepth:2});await native.seed('fork',{parentSession:root.id});await native.seed('project-only')
+ await pool.query('insert into teloa_conversation_work_contexts(owner_id,session_id,scope_id,role_id,version,locked) values($1,\'root\',$2,null,1,true),($1,\'missing\',$2,null,1,true),($1,\'nested\',\'general\',null,1,true)',[f.owner,f.scope])
+ await pool.query('insert into teloa_project_conversation_memberships(owner_id,session_id,project_id,version,memory_mode,generation,scope,title) values($1,\'project-only\',$2,1,\'enabled\',1,$3,\'项目会话\')',[f.owner,f.project.id,f.scope])
+ // 他人相同会话名称不构成本人的共享关系。
+ await pool.query('insert into teloa_conversation_work_contexts(owner_id,session_id,scope_id,role_id,version,locked) values($1,\'project-only\',\'general\',null,1,true)',[randomUUID()])
+ await f.archive();let scans=0
+ const single=new Pool({connectionString:container.getConnectionUri(),max:1});t.after(()=>single.end())
+ const service=new TeamPurgeImpactService(single,async input=>{await single.query('select 1');return inspectTeamPurgeNativeInventory(input,{list:async signal=>{scans++;return native.store.list({signal})},retained:async()=>[],attached:()=>[root]},new AbortController().signal)}),seal={assertCurrent(){}},handler=createTeamPurgeImpactHandler(f.owner,async()=>[f.scope],async()=>service),api=createTeamPurgeImpactApi((_endpoint,payload)=>handler(payload,seal),f.owner)
+ const impact=await api.inspect(f.scope);assert.equal(scans,1);assert.equal(affected(impact,'native-links'),3);assert.equal(impact.native.state,'observed');if(impact.native.state!=='observed')return
+ assert.equal(impact.native.direct,3);assert.equal(impact.native.descendants,2);assert.equal(impact.native.shared,3);assert.equal(impact.native.missing,1);assert.equal(impact.native.attached,1);assert.equal(impact.native.stored,3);assert.equal(impact.native.independentForks,1)
+ assert.ok(!JSON.stringify(impact).includes('不可泄漏')&&!JSON.stringify(impact).includes(native.root));assert.equal((await native.store.list()).length,5)
+ // 同样计数、同样范围的关系修订也改变证据；不能只摘要会话 ID。
+ await pool.query('update teloa_conversation_work_contexts set version=version+1 where owner_id=$1 and session_id=\'root\'',[f.owner])
+ const revised=await api.inspect(f.scope);assert.deepEqual(revised.affected,impact.affected);assert.notEqual(revised.evidenceHash,impact.evidenceHash);assert.notEqual(revised.native.state==='observed'?revised.native.evidenceHash:null,impact.native.evidenceHash)
+ await pool.query('update teloa_conversation_work_contexts set scope_id=$2,version=version+1 where owner_id=$1 and session_id=\'nested\'',[f.owner,f.scope])
+ const changed=await api.inspect(f.scope);assert.notEqual(changed.impactHash,impact.impactHash);assert.equal(changed.native.state,'observed');if(changed.native.state==='observed'){assert.equal(changed.native.direct,4);assert.equal(changed.native.shared,0)}
+})
+test('仅员工关联、跨范围汇报及业务预约均进入直接盘点；解绑历史和未知原生存储不丢弃',async()=>{
+ const f=await fixture(),request=randomUUID(),report={requestId:request,sessionId:'report-only',messageId:'message',messageSeq:0,kind:'report',scope:'general',title:'汇报',goal:'不可泄漏的汇报',allBusinesses:true,expectedReportTargets:[{roleId:f.exclusive.id,roleVersion:f.exclusive.version,name:f.exclusive.name,scope:f.scope,unavailable:'paused'}]}
+ await pool.query('insert into teloa_object_conversations(owner_id,kind,object_id,object_version,conversation_id,session_id,version,active,updated_at,scope_id) values($1,\'role\',$2,$3,\'role-only\',\'role-only\',1,false,$4,null)',[f.owner,f.exclusive.id,f.exclusive.version,identity.now()])
+ await pool.query('insert into teloa_conversation_work_requests(owner_id,request_id,session_id,request_spec,targets,created_at,stopped_at) values($1,$2,\'report-only\',$3,$4,$5,$5)',[f.owner,request,report,JSON.stringify(report.expectedReportTargets),identity.now()])
+ await pool.query('insert into teloa_business_conversation_bindings(owner_id,request_id,kind,title,scope_id,session_id,created_at,updated_at) values($1,$2,\'daily\',\'预约\',$3,\'daily-only\',$4,$4)',[f.owner,randomUUID(),f.scope,identity.now()])
+ await f.archive();let facts:unknown
+ const service=new TeamPurgeImpactService(pool,async input=>{facts=input;return {state:'unavailable',reason:'read-failed'}}),result=await service.inspect(f.actor,{scope:f.scope})
+ assert.equal(affected(result,'native-links'),3);assert.deepEqual(result.native,{state:'unavailable',reason:'read-failed'});const refs=(facts as {references:Array<{sessionId:string;scopes:string[]}>}).references
+ assert.deepEqual(refs.find(r=>r.sessionId==='report-only')?.scopes,['general',f.scope]);assert.deepEqual(refs.find(r=>r.sessionId==='role-only')?.scopes,[f.scope]);assert.ok(!JSON.stringify(facts).includes('不可泄漏'))
+ assert.equal((await pool.query('select active from teloa_object_conversations where owner_id=$1',[f.owner])).rows[0].active,false)
+})
 test('真实归档团队盘点区分独占员工与共享身份，列出项目分享及恢复点，重复读取不修改历史',async()=>{
  const f=await fixture();await assert.rejects(f.inspect(),{code:'teloa/conflict'});await f.archive()
  const revisions=new TeamConfigurationRevisionService(pool),before=await revisions.current(f.actor,{scope:f.scope}),first=await f.inspect(),again=await f.inspect()

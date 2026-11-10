@@ -2,12 +2,13 @@ import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {fileURLToPath} from 'node:url'
 import {build} from 'vite'
-import {purgeImpactFixture} from '../../../contract/tests/fixtures/team-purge-impact.ts'
+import {purgeImpactFixture,purgeHash} from '../../../contract/tests/fixtures/team-purge-impact.ts'
 // @ts-expect-error 复用当前工作树浏览器加载器。
 import {loadPlaywright,launchOptions} from './fixtures/load-playwright.mjs'
 let browser:any,script:string,styles:string
 before(async()=>{
  const root=fileURLToPath(new URL('../../../../',import.meta.url)),client=fileURLToPath(new URL('../src/client/',import.meta.url)),entryId=root+'__team_purge_impact.tsx',data=Object.fromEntries(['SOC','AppSec'].map(scope=>[scope,purgeImpactFixture(scope)]))
+ const {impactHash,...body}=data.SOC!;body.native={state:'observed',direct:1,descendants:2,shared:2,unresolved:0,stored:1,attached:1,missing:1,unsupported:0,bytes:2048,unknownBytes:1,independentForks:1,evidenceHash:'c'.repeat(64)};data.SOC={...body,impactHash:purgeHash(body)}
  const entry=`import React,{useMemo,useState} from 'react';import {createRoot} from 'react-dom/client';import {TeamPurgeImpactPanel} from '${client}TeamPurgeImpact.tsx';import {createTeamPurgeImpactApi} from '${client}team-purge-impact-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';import {ThemePresenter} from '${client}theme-presenter.ts';import tokens from '${client}theme-tokens.module.css';document.body.classList.add(tokens.tokens);new ThemePresenter().apply({active:{colorScheme:'dark',tokens:{}},fontSizes:{text:20,code:18,terminal:18}});
  const data=${JSON.stringify(data)},locale={locale:'zh-CN',dshLocale:'zh-CN',revision:1},runtime={getSnapshot:()=>locale,subscribe:()=>()=>{},t:(k,p)=>translateMessage('zh-CN',k,p)},f=window.purgeFixture={calls:[],pending:[],history:[],delay:false,fail:false};
  const call=async(e,p)=>{f.calls.push({e,p});if(f.fail)throw Error('核对服务暂时不可用');const result=data[p.scope];if(f.delay)return new Promise(resolve=>f.pending.push(()=>resolve(result)));return result};
@@ -24,11 +25,12 @@ test('展开与重绘不读取；主动盘点分列记录和共享资源，恢�
  const {page,errors}=await open(t);await page.locator('summary').first().click();assert.equal(await page.evaluate(()=>(window as any).purgeFixture.calls.length),0)
  await page.getByRole('button',{name:'核对清除影响',exact:true}).click();await page.getByText('永久清除将使本团队的 23 个配置恢复点不可用。',{exact:true}).waitFor()
  await page.getByRole('region',{name:'独立资源与共享身份'}).getByText('应用连接：1',{exact:true}).waitFor();await page.getByText(/会话内容与文件仍需单独核对/).waitFor()
+ const native=page.getByRole('region',{name:'原生会话核对'});await native.getByText('跨范围共享或其父会话：2',{exact:true}).waitFor();await native.getByText('仍在内存中装载：1',{exact:true}).waitFor();await native.getByText('未在存储或内存中发现：1',{exact:true}).waitFor()
  await page.getByText('查看最近 20 个恢复点',{exact:true}).click();const recoveries=page.getByRole('region',{name:'会失效的团队恢复点'});assert.equal(await recoveries.getByRole('listitem').count(),20)
  await page.evaluate(()=>(window as any).purgeFixture.rerender());await page.locator('summary').first().click();await page.locator('summary').first().click();assert.equal(await page.evaluate(()=>(window as any).purgeFixture.calls.length),1)
  await recoveries.getByRole('button').click();assert.deepEqual(await page.evaluate(()=>(window as any).purgeFixture.history),['SOC'])
  assert.equal(await page.getByRole('button',{name:/确认清除|永久删除/}).count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
- if(process.env.TELOA_TEAM_PURGE_SCREENSHOT){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:process.env.TELOA_TEAM_PURGE_SCREENSHOT,fullPage:false})}
+ if(process.env.TELOA_TEAM_PURGE_SCREENSHOT){await native.scrollIntoViewIfNeeded();await page.screenshot({path:process.env.TELOA_TEAM_PURGE_SCREENSHOT,fullPage:false})}
  assert.deepEqual(errors,[])
 })
 test('跨业务或更换连接后丢弃迟到结果，不能将旧团队影响显示在当前团队',async t=>{
@@ -38,6 +40,7 @@ test('跨业务或更换连接后丢弃迟到结果，不能将旧团队影响�
  await page.evaluate(()=>(window as any).purgeFixture.rebuild());await page.waitForFunction(()=>!document.querySelector('button')!.disabled)
  await page.evaluate(async()=>{const f=(window as any).purgeFixture;f.pending.forEach((done:any)=>done());f.delay=false;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))});assert.equal(await page.getByRole('region').count(),0)
  await page.getByRole('button',{name:'核对清除影响',exact:true}).click();await page.getByText(/永久清除将使本团队的 23 个/).waitFor()
+ await page.getByText('原生存储核对尚未接通，不能据此判断会话可以清除。',{exact:true}).waitFor();assert.equal(await page.getByText('跨范围共享或其父会话：2',{exact:true}).count(),0)
  assert.deepEqual(await page.evaluate(()=>(window as any).purgeFixture.calls.map((c:any)=>c.p.scope)),['SOC','AppSec','AppSec']);assert.deepEqual(errors,[])
 })
 test('重新核对失败即隐藏过期结果，不自动重试或显示删除成功',async t=>{
