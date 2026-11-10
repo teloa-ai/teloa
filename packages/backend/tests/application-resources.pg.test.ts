@@ -13,6 +13,7 @@ import {IndustryRoleService,initializeIndustryRoles} from '../src/work/industry-
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {RoleService,initializeRoles} from '../src/work/roles.ts'
 import {RoleLifecycleService,initializeRoleLifecycle} from '../src/work/role-lifecycle.ts'
+import {RoleReadinessService} from '../src/work/role-readiness.ts'
 import {initializeTasks} from '../src/work/tasks.ts'
 import {initializeResources} from '../src/capabilities/schema.ts'
 import {initializeCollaboration} from '../src/work/collaboration.ts'
@@ -251,6 +252,43 @@ async function connectEmployeeApplication(f:Awaited<ReturnType<typeof employeeAp
  if(roleId){const role=(await f.roles.get(f.owner,roleId))!;await new RoleToolGrantService(pool,identity.now,(db,actor,employee,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:employee.id},rules)).change(f.owner,{roleId,expectedRoleVersion:role.version,action:'save',rules:[applicationGrantRule(operations)]})}
  else await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:0,grants:operations})
 }
+
+async function checkEmployee(owner:string,roleId:string,version:number){
+ const db=await pool.connect()
+ try{
+  await db.query('begin')
+  const role=await new RoleReadinessService(pool,identity,{executor:async()=>assert.fail('远程应用不检查本地运行节点')}).checkInTransaction(db,owner,roleId,version)
+  await db.query('commit');return role
+ }catch(error){await db.query('rollback');throw error}finally{db.release()}
+}
+
+test('当前员工就绪核对不恢复暂停状态或续签权限，失效凭据仍被拒绝',async()=>{
+ const f=await employeeApplicationTeam(),initial=await f.createEmployee()
+ await assert.rejects(checkEmployee(f.owner,initial.id,initial.version),{code:'teloa/dependency-unavailable'})
+ await connectEmployeeApplication(f,f.content,initial.id)
+ const role=(await f.roles.get(f.owner,initial.id))!,access=await f.app.list(f.owner,{})
+ f.app.materials.read=async()=>assert.fail('就绪核对不读取凭据明文')
+ const transitions=await pool.query('select * from teloa_role_transitions where role_id=$1',[role.id])
+ assert.equal(role.state,'paused');assert.deepEqual(await checkEmployee(f.owner,role.id,role.version),role)
+ assert.deepEqual(await f.roles.get(f.owner,role.id),role);assert.deepEqual(await f.app.list(f.owner,{}),access)
+ assert.deepEqual((await pool.query('select * from teloa_role_transitions where role_id=$1',[role.id])).rows,transitions.rows)
+ const credential=access.credentials[0]!
+ await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:credential.id,connectionId:credential.connectionId,expectedVersion:credential.version,name:credential.name,upstreamSubject:credential.upstreamSubject,action:'revoke'})
+ const revoked=await f.app.list(f.owner,{})
+ await assert.rejects(checkEmployee(f.owner,role.id,role.version),{code:'teloa/dependency-unavailable'})
+ assert.deepEqual(await f.app.list(f.owner,{}),revoked);assert.deepEqual(await f.roles.get(f.owner,role.id),role)
+})
+
+test('当前员工核对接受原在岗身份；过期版本、他人身份和已退休员工不能当作恢复依据',async()=>{
+ const f=await employeeApplicationTeam(false),role=await f.createEmployee(),lifecycle=new RoleLifecycleService(pool,identity)
+ const active=(await lifecycle.change(f.owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'无需应用依赖'})).role
+ assert.deepEqual(await checkEmployee(f.owner,active.id,active.version),active)
+ await assert.rejects(checkEmployee(f.owner,active.id,role.version),{code:'teloa/version-conflict'})
+ await assert.rejects(checkEmployee(randomUUID(),active.id,active.version),{code:'teloa/forbidden'})
+ const retired=(await lifecycle.change(f.owner,{roleId:active.id,expectedVersion:active.version,action:'retire',reason:'保留历史'})).role
+ await assert.rejects(checkEmployee(f.owner,retired.id,retired.version),{code:'teloa/conflict'})
+ assert.deepEqual(await f.roles.get(f.owner,retired.id),retired)
+})
 
 test('本人和员工应用尚未就绪时，连接、账号与身份变更仍推进准备摘要且不读取密钥',async()=>{
  for(const linked of [false,true]){

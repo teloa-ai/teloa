@@ -1,17 +1,15 @@
 import {beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes} from './team-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,roleInput,readApplicationExecutorStatus,type ApplicationExecutorStatus,type DigitalRole} from '@teloa/contract'
+import {WorkError,roleInput,type ApplicationExecutorStatus,type DigitalRole} from '@teloa/contract'
 import {readStoredRole} from './roles.ts'
 import {ensureAutoDreamPlan,pauseAutoDreamPlan,autoDreamRequestId,type AutoDreamPorts} from './auto-dream-plans.ts'
 import {renewRoleGrants} from './collaboration.ts'
 import {workAccess,type WorkAccessLease} from './work-access.ts'
 import {invalidateRoleWorkEligibility} from './twin-execution-consents.ts'
-import {assertRoleApplicationsReady} from './role-application-readiness.ts'
-import {MarketContentStore} from '../market/content-store.ts'
-import {assertRoleSkillHttpReady,type RoleSkillHttpSource} from './role-skill-http-readiness.ts'
-import {prepareRoleIndustrySkills,assertRoleIndustrySkillsReady,type RoleIndustrySkillReadinessPorts} from './role-industry-skill-readiness.ts'
-import {assertRoleKnowledgeReady,type RoleKnowledgeReadinessPorts} from './role-knowledge-readiness.ts'
-import {prepareRoleSkillPrograms,assertRoleSkillProgramsReady} from './role-skill-programs.ts'
+import type {RoleSkillHttpSource} from './role-skill-http-readiness.ts'
+import type {RoleIndustrySkillReadinessPorts} from './role-industry-skill-readiness.ts'
+import type {RoleKnowledgeReadinessPorts} from './role-knowledge-readiness.ts'
+import {RoleReadinessService} from './role-readiness.ts'
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 export type RoleLifecycleResult={role:DigitalRole;appliedVersion:number;handoffTaskIds:string[]}
 export async function initializeRoleLifecycle(pool:Pool):Promise<void>{
@@ -60,8 +58,8 @@ export class RoleLifecycleService{
    const replay=row.action==='resume'&&(await client.query('select 1 from teloa_role_transitions where role_id=$1 and base_version=$2',[row.roleId,row.expectedVersion])).rows.length>0
    const needsPlan=row.action==='resume'&&!replay&&this.autoDream&&!(await client.query("select 1 from teloa_plans where owner_id=$1 and source->>'kind'='system-digest' and source->>'roleId'=$2",[owner,row.roleId])).rowCount
    const configurationChange=needsPlan?await beginTeamConfigurationChange(client,owner,await teamConfigurationEmployeeScopes(client,owner,[row.roleId])):[]
-   const programs=row.action==='resume'&&!replay?await prepareRoleSkillPrograms(client,owner,row.roleId):undefined
-   const skills=programs?await prepareRoleIndustrySkills(client,owner,row.roleId,programs.installationIds):undefined
+   const readiness=new RoleReadinessService(this.pool,this.identity,{skillHttpSource:this.skillHttpSource,skills:this.skillReadiness,knowledge:this.knowledgeReadiness,executor:this.executionReadiness})
+   const prepared=row.action==='resume'&&!replay?await readiness.prepareInTransaction(client,owner,row.roleId):undefined
    const found=await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for update',[row.roleId,owner])
    if(!found.rows[0])throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
    const role=readStoredRole(found.rows[0])
@@ -77,11 +75,8 @@ export class RoleLifecycleService{
    if(role.state==='retired'||row.action==='pause'&&role.state!=='active'||row.action==='resume'&&role.state!=='paused')throw new WorkError('teloa/conflict','当前员工状态不能执行此操作。')
    let needsExecutor=false
    if(row.action==='resume'){
-    needsExecutor=await assertRoleApplicationsReady(client,owner,role.id,new MarketContentStore(this.pool,this.identity))
-    await assertRoleSkillHttpReady(client,owner,role.id,this.skillHttpSource)
-    if(!programs)throw new WorkError('teloa/storage-corrupt','员工启用缺少脚本授权依据。')
-    await assertRoleSkillProgramsReady(client,owner,role,programs,this.skillReadiness?.models)
-    needsExecutor ||= programs.uses.length>0
+    if(!prepared)throw new WorkError('teloa/storage-corrupt','员工启用缺少当前就绪依据。')
+    needsExecutor=await readiness.assertAccessInTransaction(client,owner,role,prepared)
    }
    const now=this.identity.now(),handoffTaskIds:string[]=[]
    // 与新交办共用岗位行锁；以后任务接任/结束也须按岗位→任务的次序加锁。
@@ -109,15 +104,8 @@ export class RoleLifecycleService{
    }
    await client.query('insert into teloa_role_transitions(role_id,base_version,request_spec,handoff_task_ids,created_at) values($1,$2,$3,$4,$5)',[role.id,role.version,spec,JSON.stringify(handoffTaskIds),now])
    if(row.action==='resume'){
-    if(!skills)throw new WorkError('teloa/storage-corrupt','员工启用检查缺少当前技能依据。')
-    await assertRoleIndustrySkillsReady(client,owner,current,skills,this.skillReadiness)
-    await assertRoleKnowledgeReady(client,owner,current,this.knowledgeReadiness)
-    // 文件核对可能等待外部服务；最终检查节点，失败连同状态、计划和回执一起回滚。
-    // 只针对必需本地应用或已明确选用的脚本。普通方法和远程应用不探测执行器。
-    if(needsExecutor){
-     const node=readApplicationExecutorStatus(await this.executionReadiness?.()??{state:'unconfigured'})
-     if(node.state!=='ready')throw new WorkError('teloa/dependency-unavailable',node.state==='unconfigured'?'员工所需运行节点尚未配置，请先完成隔离执行器准备。':'员工所需运行节点暂不可用，请恢复执行器后再启用。',{reason:'role-execution-node-'+node.state,roleId:role.id})
-    }
+    if(!prepared)throw new WorkError('teloa/storage-corrupt','员工启用检查缺少当前就绪依据。')
+    await readiness.assertResourcesInTransaction(client,owner,current,prepared,needsExecutor)
    }
    // 来源及文件核验可能等待宿主；最终会话授权必须在这些等待之后再核对。
    await finishTeamConfigurationChange(client,configurationChange,{kind:'plan-create',requestId:autoDreamRequestId(owner,current.id,'create')},now)

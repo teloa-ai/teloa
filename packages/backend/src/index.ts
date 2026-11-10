@@ -63,6 +63,7 @@ export { TaskAttentionService,type TaskAttention,type TaskAttentionItem,type Tas
 export {WorkFactsService,type WorkFactsActor} from './work/work-facts.ts'
 
 export { RoleLifecycleService,initializeRoleLifecycle } from './work/role-lifecycle.ts'
+export { RoleReadinessService,type RoleReadinessPorts } from './work/role-readiness.ts'
 
 export { HandoffService,initializeHandoffs } from './work/handoffs.ts'
 export { ArtifactSnapshotStore,initializeArtifactSnapshots } from './work/artifact-snapshots.ts'
