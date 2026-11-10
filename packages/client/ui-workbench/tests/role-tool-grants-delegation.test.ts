@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createRoleToolGrantApi} from '../src/client/role-tool-grant-api.ts'
-import {isSubagentDelegationRule,roleToolGrantArgumentKind,selectableRoleToolGrantRules,roleToolGrantSelectionKey,selectedRoleToolGrantRules} from '../src/client/role-tool-grant-presentation.ts'
+import {isSubagentDelegationRule,roleToolGrantArgumentKind,selectableRoleToolGrantRules,roleToolGrantSelectionKey,selectedRoleToolGrantRules,nextRoleToolGrantSelection,skillProgramGrantLabel} from '../src/client/role-tool-grant-presentation.ts'
 
 const roleId='11111111-1111-4111-8111-111111111111'
 const delegation={maxDepth:2,maxPerRun:8}
@@ -59,4 +59,16 @@ test('本人文件范围经权限选择、恢复日志与正式授权API保持�
  assert.deepEqual(api.pending()?.rules,rules);assert.deepEqual(JSON.parse(stored!).request.rules,rules)
  const resumed=createRoleToolGrantApi(async(_endpoint,payload)=>{assert.deepEqual(payload,seen);return{roleId,roleVersion:3,state:'active',rules,createdAt:'2026-11-04T00:00:00Z'}},{read:()=>stored,write:value=>{stored=value},clear:()=>{stored=null}})
  await resumed.recover();assert.equal(stored,null)
+})
+
+test('脚本逐项回显固定版本，切换同名入口只保留一个安装，不影响其他工具选择',async()=>{
+ const {randomUUID}=await import('node:crypto'),{skillProgramToolName,skillProgramGrantRule,readTaskToolArgumentCandidates,readTaskToolArgumentRules}=await import('@teloa/contract')
+ const first={skill:'report',script:'daily',installationId:randomUUID(),bundleHash:'a'.repeat(64)},second={...first,installationId:randomUUID(),bundleHash:'b'.repeat(64)},rule={name:skillProgramToolName,allowed:[first,second]}
+ const rules=readTaskToolArgumentCandidates([rule]),a=roleToolGrantSelectionKey(rule,first),b=roleToolGrantSelectionKey(rule,second)
+ assert.equal(roleToolGrantArgumentKind(rule,first),'skill-program');assert.deepEqual(selectableRoleToolGrantRules(rules),rules)
+ assert.match(skillProgramGrantLabel(first,'zh-CN'),/report.*daily.*aaaaaaaa/)
+ assert.deepEqual(nextRoleToolGrantSelection(rules,['other',a],b,true),['other',b])
+ assert.deepEqual(selectedRoleToolGrantRules(rules,new Set([b])),[skillProgramGrantRule([second])])
+ assert.throws(()=>readTaskToolArgumentRules([rule]),'实际保存不能同时授权同名入口的两个安装')
+ const foreign={...first,employeeId:randomUUID()};assert.equal(roleToolGrantArgumentKind(rule,foreign),undefined)
 })

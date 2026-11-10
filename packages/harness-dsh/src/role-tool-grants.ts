@@ -1,5 +1,5 @@
 import {taskReferenceReadTool} from '@teloa/backend'
-import {applicationCallToolName,applicationOperationGrants,skillProgramToolName,skillProgramUseGrants} from '@teloa/contract'
+import {applicationCallToolName,applicationOperationGrants,skillProgramToolName,skillProgramUseGrants,readSkillProgramUseGrant} from '@teloa/contract'
 import {WorkError,taskInput,taskToolArgumentsAllowed,readTaskToolArgumentRules,isWorkspaceFileRule,workspaceFileToolNames,hasWorkspacePaths,workspacePathsUnsafeTool,type TaskToolArgumentRule,type ResourceContext,type DigitalRole} from '@teloa/contract'
 import type {RoleToolGrantService} from '@teloa/backend'
 import {isNativeToolName,nativeGrantToolNames} from './native-tool-access.ts'
@@ -75,7 +75,7 @@ export async function skillHttpGrantCandidates(skills:readonly {name:string;sour
 }
 /** 授权页候选：把运行准备用的技能代发形状候选换成逐技能枚举；没有可代发技能时不出这条，保存校验同源拒绝。 */
 export function roleGrantPageRules(base:readonly TaskToolArgumentRule[],skillHttp:readonly SkillHttpGrantCandidate[]):TaskToolArgumentRule[]{
- return [...base.filter(rule=>rule.name!==skillHttpToolName&&rule.name!==applicationCallToolName),...(skillHttp.length?[{name:skillHttpToolName,allowed:skillHttp.map(candidate=>({skill:candidate.skill}))}]:[])]
+ return [...base.filter(rule=>rule.name!==skillHttpToolName&&rule.name!==applicationCallToolName&&rule.name!==skillProgramToolName),...(skillHttp.length?[{name:skillHttpToolName,allowed:skillHttp.map(candidate=>({skill:candidate.skill}))}]:[])]
 }
 /** allowedTools 为 null 表示普通会话（不受任务执行管理）；对资源工具而言普通会话同样不授权。 */
 export function mcpResourceToolAllowed(allowedTools:readonly string[]|null,name:string):boolean{
@@ -142,7 +142,7 @@ export function validateReferenceToolRules(rules:TaskToolArgumentRule[],availabl
   if(rule.name===skillProgramToolName){
    const grants=skillProgramUseGrants([rule])
    if(!candidate||!grants.length)throw new WorkError('teloa/forbidden','只能授予员工已绑定的固定技能脚本。')
-   if(candidate.anyArguments!==true){const offered=skillProgramUseGrants([candidate]);if(grants.some(grant=>!offered.some(value=>value.skill===grant.skill&&value.script===grant.script&&value.installationId===grant.installationId&&value.bundleHash===grant.bundleHash)))throw new WorkError('teloa/forbidden','技能脚本安装或入口不在当前可授权范围内。')}
+   if(candidate.anyArguments!==true){const offered=candidate.allowed.map(readSkillProgramUseGrant);if(grants.some(grant=>!offered.some(value=>value.skill===grant.skill&&value.script===grant.script&&value.installationId===grant.installationId&&value.bundleHash===grant.bundleHash)))throw new WorkError('teloa/forbidden','技能脚本安装或入口不在当前可授权范围内。')}
    continue
   }
   if(rule.name===skillHttpToolName){

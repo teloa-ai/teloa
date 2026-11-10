@@ -10,10 +10,10 @@ const unavailable=()=>new WorkError('teloa/dependency-unavailable','请先核对
 function permission(row:Record<string,unknown>,owner:string):SkillProgramPermission{
  try{const value=readSkillProgramPermission(row.value);if(row.owner_id!==owner||row.installation_id!==value.installationId||row.version!==value.version||row.record_hash!==skillProgramRecordHash([owner,value]))throw Error();return value}catch{throw corruptSkillProgram()}
 }
-async function currentPermission(db:Db,owner:string,id:string,lock=false){const row=(await db.query('select * from teloa_skill_program_permissions where owner_id=$1 and installation_id=$2'+(lock?' for update':''),[owner,id])).rows[0];return row?permission(row,owner):null}
-export async function readSkillProgramViewInTransaction(db:Db,owner:string,id:string,lock=false):Promise<SkillProgramView>{
+async function currentPermission(db:Db,owner:string,id:string,lock:boolean|'share'=false){const row=(await db.query('select * from teloa_skill_program_permissions where owner_id=$1 and installation_id=$2'+(lock?(lock==='share'?' for share':' for update'):''),[owner,id])).rows[0];return row?permission(row,owner):null}
+export async function readSkillProgramViewInTransaction(db:Db,owner:string,id:string,lock:boolean|'share'=false):Promise<SkillProgramView>{
  applicationText(owner,128);id=applicationId(id)
- const row=(await db.query('select * from teloa_skill_installations where id=$1 and owner_id=$2'+(lock?' for update':''),[id,owner])).rows[0]
+ const row=(await db.query('select * from teloa_skill_installations where id=$1 and owner_id=$2'+(lock?(lock==='share'?' for share':' for update'):''),[id,owner])).rows[0]
  if(!row)throw new WorkError('teloa/forbidden','技能安装不存在或不属于当前本人。')
  const installed=readStoredSkillInstallation(row,owner);if(installed.state!=='installed')throw new WorkError('teloa/dependency-unavailable','技能安装尚未完成。')
  const availabilityRow=(await db.query('select * from teloa_skill_install_availability where installation_id=$1 and owner_id=$2'+(lock?' for share':''),[id,owner])).rows[0]

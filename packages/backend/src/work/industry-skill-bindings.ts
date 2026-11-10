@@ -16,7 +16,7 @@ export async function resolveRoleIndustryRunSkillBindings(db:PoolClient,ownerId:
 }
 
 /** 普通员工会话也固定采用修订；A→B→A 不能使等待中的旧读取重新有效。 */
-export async function readRoleIndustrySkillSelection(db:PoolClient,ownerId:string,scope:string,roleId:string,names:readonly string[],models?:IndustryModelProbe,requireEnabled=true,verifyRequired?:(installation:SkillInstallation)=>Promise<void>):Promise<RoleRunSkillSelection&{revision:string;complete:boolean}>{
+export async function readRoleIndustrySkillSelection(db:PoolClient,ownerId:string,scope:string,roleId:string,names:readonly string[],models?:IndustryModelProbe,requireEnabled=true,verifyRequired?:(installation:SkillInstallation)=>Promise<void>,lock=true):Promise<RoleRunSkillSelection&{revision:string;complete:boolean}>{
  if(!ownerId||!isBusinessScopeKey(scope)||!uuid(roleId)||names.length>30||new Set(names).size!==names.length||names.some(name=>!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)))throw corrupt()
  const digest=(rows:unknown[])=>createHash('sha256').update(JSON.stringify(rows)).digest('hex')
  const rows=(await db.query(`select l.id as load_id,l.content_id,l.content_hash,l.relations,l.source_snapshot,ri.instance_id as role_item,
@@ -29,7 +29,7 @@ export async function readRoleIndustrySkillSelection(db:PoolClient,ownerId:strin
   left join teloa_skill_installations s on s.owner_id=u.owner_id and s.id=u.installation_id
   left join teloa_skill_install_availability a on a.owner_id=s.owner_id and a.installation_id=s.id
   where r.owner_id=$1 and r.role_id=$2 and l.scope=$3 and l.status='active' and r.phase in ('prepared','needs-recovery')
-  order by l.id,i.instance_id limit 1001 for share of l,ri,r,i`,[ownerId,roleId,scope])).rows
+  order by l.id,i.instance_id limit 1001 ${lock?'for share of l,ri,r,i':''}`,[ownerId,roleId,scope])).rows
  if(rows.length>1000)throw new WorkError('teloa/conflict','员工技能采用关系超过本次核对上限。')
  const selected=new Map<string,string>(),unavailable=new Set<string>(),revisions:unknown[]=[]
  let complete=true,unknown=false

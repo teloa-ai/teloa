@@ -1,6 +1,6 @@
 import {applicationCallToolName,applicationCallAllowed,readApplicationOperationGrant} from './application-access.ts'
 import {skillProgramToolName} from './skill-program.ts'
-import {readSkillProgramUseGrant,skillProgramCallAllowed} from './skill-program-grants.ts'
+import {readSkillProgramUseGrant,skillProgramUseGrants,skillProgramCallAllowed} from './skill-program-grants.ts'
 /**
  * 服务端固定的精确参数组合；不接受通配符或模型提供的授权规则。
  *
@@ -83,10 +83,11 @@ function readRules(rules:unknown,appCandidates:boolean):TaskToolArgumentRule[]{
  if(!Array.isArray(rules)||rules.length>128)throw Error('工具参数授权格式不正确。')
  const names=new Set<string>()
  for(const rule of rules){
-  if(typeof rule!=='object'||rule===null||Object.keys(rule).some(key=>!['name','allowed','anyArguments','workspaceFiles','workspacePaths','externalHarness','workspaceRoot'].includes(key))||typeof rule.name!=='string'||!rule.name.trim()||names.has(rule.name)||!Array.isArray(rule.allowed)||rule.allowed.length>(appCandidates&&rule.name===applicationCallToolName?4096:128)||!rule.allowed.every(fields)||'anyArguments'in rule&&(rule.anyArguments!==true||rule.allowed.length>0)||('workspaceFiles'in rule||'workspacePaths'in rule)&&(!isWorkspaceFileRule(rule)||'anyArguments'in rule)||('externalHarness'in rule||'workspaceRoot'in rule)&&!isOwnerExternalHarnessRule(rule))throw Error('工具参数授权格式不正确。')
+  if(typeof rule!=='object'||rule===null||Object.keys(rule).some(key=>!['name','allowed','anyArguments','workspaceFiles','workspacePaths','externalHarness','workspaceRoot'].includes(key))||typeof rule.name!=='string'||!rule.name.trim()||names.has(rule.name)||!Array.isArray(rule.allowed)||rule.allowed.length>(appCandidates&&(rule.name===applicationCallToolName||rule.name===skillProgramToolName)?4096:128)||!rule.allowed.every(fields)||'anyArguments'in rule&&(rule.anyArguments!==true||rule.allowed.length>0)||('workspaceFiles'in rule||'workspacePaths'in rule)&&(!isWorkspaceFileRule(rule)||'anyArguments'in rule)||('externalHarness'in rule||'workspaceRoot'in rule)&&!isOwnerExternalHarnessRule(rule))throw Error('工具参数授权格式不正确。')
   names.add(rule.name)
  }
  const normalized=rules.map(rule=>rule.anyArguments===true?rule:rule.name===applicationCallToolName?{...rule,allowed:rule.allowed.map(readApplicationOperationGrant)}:rule.name===skillProgramToolName?{...rule,allowed:rule.allowed.map(readSkillProgramUseGrant)}:rule)
+ if(!appCandidates)for(const rule of normalized)if(rule.name===skillProgramToolName&&rule.anyArguments!==true)skillProgramUseGrants([rule])
  // 缺省时不写出 anyArguments：既有调用方用 JSON.stringify 逐字串比规则，多一个 undefined 键都会不一致。
  return normalized.map(rule=>({name:rule.name,allowed:rule.allowed.map((args:Record<string,string|number|boolean|null>)=>Object.fromEntries(Object.keys(args).sort().map(key=>[key,args[key]!]))),...(rule.anyArguments===true?{anyArguments:true as const}:{}),...(rule.workspaceFiles==='default-workspace'?{workspaceFiles:'default-workspace' as const}:{}),...(rule.workspacePaths===undefined?{}:{workspacePaths:readWorkspacePaths(rule.workspacePaths)}),...(rule.externalHarness==='owner-general'?{externalHarness:'owner-general' as const,workspaceRoot:rule.workspaceRoot!}:{})}))
 }

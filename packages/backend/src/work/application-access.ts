@@ -30,6 +30,7 @@ import {applicationInstructionId,conversationApplicationTargets} from './applica
 import {BusinessScopeService} from './business-scopes.ts'
 import {readApplicationTargetReferenceRequest,readApplicationTargetReferenceIds,readApplicationTargetContext,type ApplicationTargetContext,type EmployeeMentionReference,type ApplicationTargetReferenceRequest,type ApplicationTargetCandidates} from '@teloa/contract'
 import {readStoredRole} from './roles.ts'
+import type {SkillProgramOperation} from '@teloa/contract'
 
 type Db=Pick<PoolClient,'query'>
 type ApplicationConfigurationChange={scopes:(db:PoolClient)=>Promise<string[]>;outer?:TeamConfigurationChangeSet}
@@ -688,6 +689,33 @@ export async function applicationSkillHttpReady(db:Db,owner:string,subject:Appli
   }catch(error){if(!(error instanceof WorkError)||!['teloa/dependency-unavailable','teloa/forbidden','teloa/conflict','teloa/version-conflict'].includes(error.code))throw error}
  }
  return false
+}
+/** 授权页和启用检查共用实际选定连接的操作目录；只读身份元数据，不取密钥材料。 */
+export async function readReadyApplicationOperations(db:Db,owner:string,subject:ApplicationSubject,rules:readonly TaskToolArgumentRule[]):Promise<SkillProgramOperation[]>{
+ const grants=applicationOperationGrants(subject.kind==='employee'?await selectApplicationRules(db,owner,subject.id,rules):rules),result:SkillProgramOperation[]=[]
+ for(const key of [...new Set(grants.map(grant=>grant.application))].sort()){
+  try{
+   const fixed=await prepareApplicationBinding(db,owner,subject,key,grants,null)
+   result.push(...fixed.grants.map(grant=>({application:key,operation:grant.operation})))
+  }catch(error){if(!(error instanceof WorkError)||!['teloa/dependency-unavailable','teloa/forbidden','teloa/conflict','teloa/version-conflict'].includes(error.code))throw error}
+ }
+ return result
+}
+/** 固定工作只检查自己的连接；后来修改默认连接不能把另一套操作带进原工作。 */
+export async function assertRunApplicationOperations(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[]},required:readonly SkillProgramOperation[]):Promise<void>{
+ if(!required.length)return
+ const subject:ApplicationSubject=run.roleId?{kind:'employee',id:run.roleId}:{kind:'owner'},row=(await db.query('select * from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[owner,run.id])).rows[0]
+ const missing=()=>new WorkError('teloa/dependency-unavailable','技能脚本所需操作未在本次工作选定的应用连接上授权。',{reason:'skill-program-application-required'})
+ if(!row)throw missing()
+ if(row.subject_key!==applicationSubjectKey(subject))throw corrupt()
+ const fixed=readRunBindings(row.value),grants=applicationOperationGrants(run.argumentRules)
+ for(const key of [...new Set(required.map(item=>item.application))].sort()){
+  const binding=fixed.find(item=>applicationKey(item.connection.definition)===key)
+  if(!binding||required.some(item=>item.application===key&&!binding.grants.some(grant=>grant.operation===item.operation)))throw missing()
+  if(binding.grants.some(grant=>!grants.some(value=>isDeepStrictEqual(value,grant))))throw corrupt()
+  const {c,identity}=await fixedApplicationIdentity(db,owner,subject,binding)
+  assertApplicationGrantFacts(c,subject,identity.binding,identity.credential?.credential??null,binding.grants,c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,executionIdentity(c,identity)):null,identity.proxy?.credential,identity.program)
+ }
 }
 async function prepareApplicationBinding(db:Db,owner:string,subject:ApplicationSubject,key:string,grants:ApplicationOperationGrant[],ownerPermissionVersion:number|null,targets:readonly ApplicationTarget[]=[]):Promise<ApplicationRunBinding>{
   const scoped=grants.filter(row=>row.application===key),ids=[...new Set(scoped.map(row=>row.connectionId))],preferred=(await db.query('select value from teloa_application_defaults where owner_id=$1 and subject_key=$2 and application=$3',[owner,applicationSubjectKey(subject),key])).rows[0],choice=targets.find(t=>t.application===key)?.connectionId??(preferred?json(preferred,readDefault).connectionId:ids.length===1?ids[0]:undefined)

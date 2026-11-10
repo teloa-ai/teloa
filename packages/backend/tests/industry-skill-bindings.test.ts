@@ -35,6 +35,7 @@ import {SkillInstallationService,type NativeSkillMetadata,type SkillInstallation
 import {SkillInstallSource,type SkillInstallSourceBundle,type SkillInstallSourceIdentity,type SkillInstallSourceInput} from '../src/market/skill-install-source.ts'
 import {SkillSelectionService} from '../src/market/skill-selection-changes.ts'
 import {SkillAvailabilityService} from '../src/market/skill-availability.ts'
+import {roleSkillProgramCandidates} from '../src/work/role-skill-programs.ts'
 import {SkillAdoptionService} from '../src/market/skill-adoptions.ts'
 import {initializeSkillAdoptions} from '../src/market/skill-adoption-schema.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
@@ -174,7 +175,7 @@ before(async()=>{
 after(async()=>{await pool?.end();await container?.stop()})
 
 type Fixture=Awaited<ReturnType<typeof fixture>>
-async function fixture(options:{paused?:boolean;publicSkill?:boolean;duplicatePublicSkill?:boolean;modelDependencies?:IndustryModelDependency[];owner?:string;domain?:string;roleSkills?:string[];optionalSkill?:boolean;skillText?:string}={}){
+async function fixture(options:{paused?:boolean;publicSkill?:boolean;duplicatePublicSkill?:boolean;modelDependencies?:IndustryModelDependency[];owner?:string;domain?:string;roleSkills?:string[];optionalSkill?:boolean;skillText?:string;program?:boolean}={}){
  const owner=options.owner??randomUUID(),domain=options.domain??'general',market=new MarketContentStore(pool,identity)
  const atomic=options.publicSkill?await market.import({ownerId:owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'公共研究简报'},metadata:{id:'research-brief',title:'研究简报',version:'1.0.0',categories:[]},files:[{path:'SKILL.md',bytes:encoder.encode('---\nname: research-brief\ndescription: 形成研究简报\n---\n固定方法')}]}):undefined
  const manifest={format:options.modelDependencies?'teloa.business-package/v3':'teloa.business-package/v2',id:'research-'+domain,title:'研究工作',version:'1.0.0',domain,description:'研究工作',resources:[
@@ -196,6 +197,7 @@ async function fixture(options:{paused?:boolean;publicSkill?:boolean;duplicatePu
   {path:'plan.json',bytes:encoder.encode(JSON.stringify({format:'teloa.plan/v1',version:'1.0.0',title:'每日核对',workTemplate:'work',dataScope:'当天资料',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}}))},
   {path:'role.json',bytes:encoder.encode(JSON.stringify({format:'teloa.role/v1',name:'分析岗',kind:'employee',duty:'核对',dataScope:'资料',executionScope:'代拟'}))},
   {path:'skills/brief/SKILL.md',bytes:encoder.encode(options.skillText??'---\nname: research-brief\ndescription: 形成研究简报\n---\n固定方法')},
+  ...(options.program?[{path:'skills/brief/teloa.skill-program.json',bytes:encoder.encode(JSON.stringify({format:'teloa.skill-program/v1',runtime:'node',scripts:[{id:'main',entry:'main.mjs',applications:[]}]}))},{path:'skills/brief/main.mjs',bytes:encoder.encode('export default input=>input')}]:[]),
  ]
  const saved=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'研究工作'},manifestPath:'teloa.json',files:options.publicSkill?files.filter(file=>!file.path.startsWith('skills/')):files,references:atomic?['brief',...(options.duplicatePublicSkill?['brief-copy']:[])].map(resourceId=>({resourceId,sourceContentId:atomic.content.id,sourceItemId:'atomic-'+atomic.content.hash,sourceResourceId:'research-brief',sourceHash:atomic.content.hash})):[]})
  const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner),loads:IndustryLoadService=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),undefined,{applyTemplateInTransaction:(db,owner,input,outer)=>industryRoles.applyTemplateInTransaction(db,owner,input,outer),applySkillBindingsInTransaction:(db,owner,change,outer)=>industryRoles.applySkillBindingsInTransaction(db,owner,change,new RoleLifecycleService(pool,identity),outer)}),load=await loads.create(owner,{requestId:randomUUID(),contentId:saved.content.id,contentHash:saved.content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
@@ -1033,4 +1035,19 @@ test('准备请求读取来源后遇到整包升级，不得在旧加载上补�
  try{await f.loads.upgrade(f.owner,await upgradeCommand(f))}finally{release()}
  await denied
  assert.equal((await pool.query('select count(*)::int n from teloa_skill_install_usages where owner_id=$1',[f.owner])).rows[0].n,0)
+})
+
+test('脚本候选沿真实团队采用，全局改选不替换团队程序；团队程序停用不退回同名版本',async t=>{
+ const f=await fixture({paused:true,roleSkills:['research-brief'],program:true}),actual=await actualSkill(t,f),db=await pool.connect()
+ try{
+  const atomicFiles=f.files.filter(file=>file.path.startsWith('skills/brief/')).map(file=>({path:file.path.slice('skills/brief/'.length),bytes:file.path.endsWith('main.mjs')?encoder.encode('export default input=>({global:input})'):file.bytes}))
+  const imported=await f.market.import({ownerId:f.owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'独立全局版本'},metadata:{id:'research-brief',title:'独立研究方法',version:'2.0.0',categories:[]},files:atomicFiles}),input={kind:'atomic' as const,contentId:imported.content.id},bundle=await actual.source.read(f.owner,input)
+  const target=(await actual.service.install(f.owner,{requestId:randomUUID(),source:input,expectedBundleHash:bundle.bundleHash,expectedTrustHash:bundle.trustHash})).installation
+  await switchVersion(f.owner,actual.installation,target,[])
+  assert.deepEqual(await roleSkillProgramCandidates(db,f.owner,f.role),[{skill:'research-brief',script:'main',installationId:actual.installation.id,bundleHash:actual.installation.bundleHash}])
+  const availability=new SkillAvailabilityService(pool,identity),preview=await availability.preview(f.owner,{installationId:actual.installation.id})
+  await availability.change(f.owner,{requestId:randomUUID(),installationId:actual.installation.id,expectedVersion:preview.availability.version,expectedBundleHash:actual.installation.bundleHash,expectedImpactDigest:preview.impactDigest,action:'disable'})
+  assert.deepEqual(await roleSkillProgramCandidates(db,f.owner,f.role),[])
+  assert.equal((await new SkillSelectionService(pool,identity).get(f.owner,{nativeName:'research-brief'})).installationId,target.id)
+ }finally{db.release()}
 })

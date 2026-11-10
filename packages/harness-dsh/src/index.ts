@@ -1,4 +1,11 @@
-import {SkillProgramPermissionService} from '@teloa/backend'
+import {SkillProgramPermissionService,roleSkillProgramCandidates} from '@teloa/backend'
+import {skillProgramToolName} from '@teloa/contract'
+import {assertCurrentSkillProgramRun} from '@teloa/backend'
+import {registerSkillProgramTool} from './skill-program-tool.ts'
+import {createTaskSkillProgramAuthorizer} from './skill-program-authorization.ts'
+import {createSkillProgramApplicationBridge} from './skill-program-applications.ts'
+import {loadSkillProgram} from './skill-program-source.ts'
+import {readApplicationExecutor} from './application-program-provider.ts'
 import {createSkillProgramPermissionHandler,skillProgramEndpoints} from './skill-program-permissions.ts'
 import {createApplicationAdoptionHandler,applicationAdoptionOwnerEndpoints} from './application-adoptions.ts'
 import {createKnowledgeAdoptionHandler,knowledgeAdoptionOwnerEndpoints} from './knowledge-adoptions.ts'
@@ -1754,7 +1761,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const previousApps=appCandidates.length?(await db.query('select state,rules from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])).rows[0]:undefined
     const savedApps=previousApps?.state==='active'?applicationOperationGrants(previousApps.rules):[]
     const apps=appCandidates.map(candidate=>savedApps.find(saved=>saved.application===candidate.application&&saved.connectionId===candidate.connectionId&&saved.operation===candidate.operation&&saved.toolHash===candidate.toolHash&&saved.toolRevision===candidate.toolRevision)??candidate)
-    const rules=[...(apps.length?[applicationGrantRule(apps)]:[]),
+    const programs=configurable?await roleSkillProgramCandidates(db,owner,role,industryModelProbe):[]
+    const rules=[...(apps.length?[applicationGrantRule(apps)]:[]),...(programs.length?[{name:skillProgramToolName,allowed:programs.map(program=>({...program}))}]:[]),
       // 只读资料的来源与版本，不读正文：超大资料不应让整个授权页读不出来。
       ...referenceToolRules(await database.service.executionKnowledgeRoleReferencesInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:role.scopes},role.scopes,role.knowledge)),
       ...await industryMcpToolRules(db,owner,role.id),
@@ -2689,7 +2697,22 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       return {id:run.id,roleId:run.roleId,sessionId:run.sessionId}
     }
   const applicationApprovalPolicy=(exec:ToolExecution)=>{const approval=ctx.get('approval');return approval&&exec.agent?approval.overrideOf(exec.agent.session)??approval.config.policy??'ask':undefined}
-  registerApplicationTool(toolRegistrationContext,{owner,service:applicationService,mcp:applicationMcp,caller:applicationCaller,approvalPolicy:applicationApprovalPolicy})
+  const skillProgramApplications=createSkillProgramApplicationBridge(toolRegistrationContext,applicationCaller)
+  registerApplicationTool(toolRegistrationContext,{owner,service:applicationService,mcp:applicationMcp,caller:applicationCaller,prepare:skillProgramApplications.prepare,approvalPolicy:applicationApprovalPolicy})
+  registerSkillProgramTool(toolRegistrationContext,{
+    executor:()=>readApplicationExecutor(runtimeRoot),
+    authorize:createTaskSkillProgramAuthorizer({owner,
+      eligible:exec=>!!exec.agent&&ctx.agents.get(exec.agent.session.id)===exec.agent&&resolveSessionLineage({agents:ctx.agents},exec.agent.session).root.id===exec.agent.session.id&&!isRoutingSession(exec.agent.session.id),
+      policy:readTaskToolPolicy,
+      run:async(sessionId,signal)=>{signal.throwIfAborted();return (await runService()).skillScope(owner,{sessionId})},
+      permits:async(run,signal)=>{
+        const db=await(await resources.database()).pool.connect()
+        try{await db.query('begin');signal.throwIfAborted();const result=await assertCurrentSkillProgramRun(db,owner,run);signal.throwIfAborted();await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}
+      },
+    }),
+    program:(source,script,signal)=>loadSkillProgram(owner,source,script,managedRunSkillPorts,signal),
+    application:(exec,request)=>skillProgramApplications.invoke(exec,request),
+  })
   const skillHttpAuthPorts={owner,conversation:(id:string)=>service.bySession(owner,id),readTaskPolicy:async(id:string,signal:AbortSignal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})}}
   // 技能使用被拒时记录不含参数或凭据的身份审计。
   const skillHttpAudit=(event:SkillHttpAuditEvent)=>ctx.logger.info(JSON.stringify(event))

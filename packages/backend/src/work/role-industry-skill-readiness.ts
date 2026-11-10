@@ -26,19 +26,19 @@ async function usages(db:PoolClient,owner:string,roleId:string,loadIds:string[],
 }
 
 /** 在员工写锁之前固定加载、安装、采用和启停，遵循升级及技能维护的锁序。 */
-export async function prepareRoleIndustrySkills(db:PoolClient,owner:string,roleId:string):Promise<Prepared>{
+export async function prepareRoleIndustrySkills(db:PoolClient,owner:string,roleId:string,programInstallationIds:readonly string[]=[]):Promise<Prepared>{
  const present=(await db.query(`select to_regclass('teloa_industry_role_instances') is not null roles,
   to_regclass('teloa_skill_installations') is not null and to_regclass('teloa_skill_install_usages') is not null and to_regclass('teloa_skill_install_availability') is not null skills`)).rows[0]
- if(!present.roles)return {loadIds:[],storageReady:false}
- const loadIds=(await loads(db,owner,roleId,true)).map(row=>row.id),prepared:Prepared={loadIds,storageReady:!!present.skills}
- if(!loadIds.length||!prepared.storageReady)return prepared
- const before=await usages(db,owner,roleId,loadIds),ids=[...new Set(before.map(row=>row.installation_id))].sort()
+ const loadIds=present.roles?(await loads(db,owner,roleId,true)).map(row=>row.id):[],prepared:Prepared={loadIds,storageReady:!!present.skills}
+ if(!prepared.storageReady){if(programInstallationIds.length)throw new WorkError('teloa/dependency-unavailable','员工脚本安装尚未就绪。');return prepared}
+ if(!loadIds.length&&!programInstallationIds.length)return prepared
+ const before=loadIds.length?await usages(db,owner,roleId,loadIds):[],ids=[...new Set([...before.map(row=>row.installation_id),...programInstallationIds])].sort()
  if(ids.length){
   const installed=(await db.query('select id from teloa_skill_installations where owner_id=$1 and id=any($2::uuid[]) order by id for share',[owner,ids])).rows
   if(installed.length!==ids.length)throw corrupt()
  }
  // 先读到的采用可能在安装锁等待期间改变；不能在员工锁之后再追加另一套安装锁。
- if(JSON.stringify(await usages(db,owner,roleId,loadIds,true))!==JSON.stringify(before))throw changed()
+ if(loadIds.length&&JSON.stringify(await usages(db,owner,roleId,loadIds,true))!==JSON.stringify(before))throw changed()
  prepared.usages=JSON.stringify(before)
  if(ids.length&&(await db.query('select installation_id from teloa_skill_install_availability where owner_id=$1 and installation_id=any($2::uuid[]) order by installation_id for share',[owner,ids])).rows.length!==ids.length)throw corrupt()
  return prepared

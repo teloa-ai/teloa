@@ -1,4 +1,4 @@
-import {isWorkspaceFileRule,applicationCallToolName,readApplicationOperationGrant,readApplicationHttpScopeText,type TaskToolArgumentRule} from '@teloa/contract'
+import {isWorkspaceFileRule,applicationCallToolName,readApplicationOperationGrant,readApplicationHttpScopeText,skillProgramToolName,readSkillProgramUseGrant,type TaskToolArgumentRule} from '@teloa/contract'
 
 export const subagentTaskToolName='subagent_task'
 export type SubagentDelegationLimits={maxDepth:number;maxPerRun:number}
@@ -21,8 +21,9 @@ export function isSubagentDelegationRule(rule:TaskToolArgumentRule):boolean{
 export const skillHttpToolName='teloa_skill_http'
 export type SkillHttpGrantCandidate={skill:string;configured?:boolean;source:'role'|'industry'}
 /** 有限参数不是都指向正文版本；目录工具只接受服务端约定的固定参考服务。 */
-export function roleToolGrantArgumentKind(rule:TaskToolArgumentRule,args:Record<string,string|number|boolean|null>):'resource'|'catalog'|'templates'|'application'|undefined{
+export function roleToolGrantArgumentKind(rule:TaskToolArgumentRule,args:Record<string,string|number|boolean|null>):'resource'|'catalog'|'templates'|'application'|'skill-program'|undefined{
  if(rule.name===applicationCallToolName){try{readApplicationOperationGrant(args);return 'application'}catch{return undefined}}
+ if(rule.name===skillProgramToolName){try{readSkillProgramUseGrant(args);return 'skill-program'}catch{return undefined}}
  if(rule.name==='mcp__teloa_reference__read_reference'&&Object.keys(args).length===2&&typeof args.id==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(args.id)&&typeof args.version==='string'&&/^[a-f0-9]{64}$/.test(args.version))return 'resource'
  if(Object.keys(args).length===1&&args.server==='teloa_reference'){
   if(rule.name==='list_mcp_resources')return 'catalog'
@@ -32,6 +33,13 @@ export function roleToolGrantArgumentKind(rule:TaskToolArgumentRule,args:Record<
 }
 export function applicationGrantReady(args:Record<string,string|number|boolean|null>):boolean{if(args.httpScope===undefined)return true;try{return readApplicationHttpScopeText(args.httpScope).rules.length>0}catch{return false}}
 export function applicationGrantLabel(args:Record<string,string|number|boolean|null>,locale:string):string{return String(args.application)+' / '+(args.httpScope===undefined?String(args.operation):locale.startsWith('zh')?'受限 HTTP':'Restricted HTTP')+' ('+String(args.connectionId).slice(0,8)+')'}
+export function skillProgramGrantLabel(args:Record<string,string|number|boolean|null>,locale:string):string{return (locale.startsWith('zh')?'技能脚本：':'Skill script: ')+String(args.skill)+' / '+String(args.script)+' ('+String(args.bundleHash).slice(0,8)+' · '+String(args.installationId).slice(0,8)+')'}
+export function nextRoleToolGrantSelection(rules:readonly TaskToolArgumentRule[],selected:readonly string[],key:string,checked:boolean):string[]{
+ if(!checked)return selected.filter(value=>value!==key)
+ const rule=rules.find(rule=>rule.name===skillProgramToolName),entry=rule?.allowed.find(args=>roleToolGrantSelectionKey(rule,args)===key)
+ const alternatives=new Set(entry&&rule?rule.allowed.filter(args=>args.skill===entry.skill&&args.script===entry.script).map(args=>roleToolGrantSelectionKey(rule,args)):[])
+ return [...new Set([...selected.filter(value=>!alternatives.has(value)),key])]
+}
 /** 无法解释的有限参数留在界面供核对，但不能新增或随旧勾选静默保存。 */
 export function selectableRoleToolGrantRules(rules:readonly TaskToolArgumentRule[]):TaskToolArgumentRule[]{
  return rules.flatMap(rule=>{

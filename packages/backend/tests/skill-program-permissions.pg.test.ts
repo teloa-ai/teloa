@@ -6,7 +6,7 @@ import {Pool} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {WorkError,type SkillProgramPermissionRequest} from '@teloa/contract'
 import {SkillInstallationService,initializeSkillInstallations,type SkillInstallationFilesPort} from '../src/market/skill-installations.ts'
-import {SkillProgramPermissionService} from '../src/market/skill-program-permissions.ts'
+import {SkillProgramPermissionService,readSkillProgramViewInTransaction} from '../src/market/skill-program-permissions.ts'
 import type {SkillInstallSourceBundle} from '../src/market/skill-install-source.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
@@ -109,4 +109,18 @@ test('声明和回执不可改写，当前许可内容损坏时拒绝读取',asy
  await assert.rejects(pool.query("update teloa_skill_program_permission_requests set record_hash=$1",['0'.repeat(64)]),/immutable/)
  await pool.query('update teloa_skill_program_permissions set record_hash=$1',['0'.repeat(64)])
  await assert.rejects(f.service.get(owner,{installationId:f.installed.id}),{code:'teloa/storage-corrupt'})
+})
+
+test('同一程序的准备事务可并发读取，许可写入仍等待准备事务释放',async()=>{
+ const f=await prepared();await f.service.change(owner,request(f.view))
+ const first=await pool.connect(),second=await pool.connect(),writer=await pool.connect()
+ try{
+  await first.query('begin');const fixed=await readSkillProgramViewInTransaction(first,owner,f.installed.id,'share')
+  await second.query('begin');await second.query("set local lock_timeout='200ms'")
+  assert.deepEqual(await readSkillProgramViewInTransaction(second,owner,f.installed.id,'share'),fixed)
+  await writer.query('begin');await writer.query("set local lock_timeout='200ms'")
+  await assert.rejects(readSkillProgramViewInTransaction(writer,owner,f.installed.id,true),{code:'55P03'})
+  await writer.query('rollback');await first.query('commit');await second.query('commit')
+  await f.service.change(owner,request(fixed,'revoke'));await assert.rejects(f.service.current(owner,f.installed.id),{code:'teloa/dependency-unavailable'})
+ }finally{await first.query('rollback');await second.query('rollback');await writer.query('rollback');first.release();second.release();writer.release()}
 })

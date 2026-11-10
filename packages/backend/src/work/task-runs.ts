@@ -6,6 +6,7 @@ import {MarketContentStore} from '../market/content-store.ts'
 import {readRoleRunSkillSelection,type RoleRunSkillBinding,type RoleRunSkillSelection} from './task-run-skills.ts'
 import {prepareApplicationRunBindings} from './application-access.ts'
 import {initializeSkillProgramRuns,prepareSkillProgramRun,readSkillProgramRunPermits,assertCurrentSkillProgramRun} from './skill-program-runs.ts'
+import {skillProgramToolName} from '@teloa/contract'
 import {assertTaskApplicationBasis} from './task-application-basis.ts'
 import {fixedRoleConfiguration,compatibleRoleVersion} from './role-configuration-revisions.ts'
 import {readGroupRunPublication} from './group-run-publication.ts'
@@ -1265,6 +1266,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
      const expanded=narrowed.some(rule=>{
       const original=granted.find(item=>item.name===rule.name)
       if(!original)return true
+      if(rule.name===skillProgramToolName)return rule.anyArguments===true||rule.allowed.some(args=>!original.allowed.some(value=>isDeepStrictEqual(value,args)))
       if(rule.workspaceFiles!==undefined||rule.externalHarness!==undefined)return JSON.stringify(rule)!==JSON.stringify(original)
       return rule.anyArguments===true?original.anyArguments!==true:rule.allowed.some(args=>!taskToolArgumentsAllowed(granted,rule.name,args))
      })

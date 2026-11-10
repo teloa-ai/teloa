@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,applicationFields,applicationOperationGrants,readSkillProgramExecutionPermit,skillProgramUseGrants,type SkillProgramExecutionPermit,type TaskToolArgumentRule} from '@teloa/contract'
+import {WorkError,applicationFields,readSkillProgramExecutionPermit,skillProgramUseGrants,type SkillProgramOperation,type SkillProgramExecutionPermit,type TaskToolArgumentRule} from '@teloa/contract'
+import {assertRunApplicationOperations} from './application-access.ts'
 import {readSkillProgramViewInTransaction,skillProgramPermitFromView} from '../market/skill-program-permissions.ts'
 import {skillProgramRecordHash} from '../market/skill-program-definitions.ts'
 import type {RunSkill} from './task-run-skills.ts'
@@ -40,16 +41,17 @@ export async function readSkillProgramRunPermits(db:PoolClient,owner:string,run:
 }
 /** 就绪检查只读声明，不读取代码或应用凭据。 */
 async function current(db:PoolClient,owner:string,run:SkillProgramRun,lock=false):Promise<SkillProgramExecutionPermit[]>{
- const grants=uses(run),result:SkillProgramExecutionPermit[]=[],applications=grants.length?applicationOperationGrants(run.argumentRules):[]
+ const grants=uses(run),result:SkillProgramExecutionPermit[]=[],applications:SkillProgramOperation[]=[]
  for(const id of new Set(grants.map(grant=>grant.installationId))){
-  const view=await readSkillProgramViewInTransaction(db,owner,id,lock),permit=skillProgramPermitFromView(view)
+  const view=await readSkillProgramViewInTransaction(db,owner,id,lock?'share':false),permit=skillProgramPermitFromView(view)
   for(const grant of grants.filter(grant=>grant.installationId===id)){
    const script=view.definition!.manifest.scripts.find(script=>script.id===grant.script)
    if(grant.skill!==permit.source.skill||grant.bundleHash!==permit.source.bundleHash||!script)throw unavailable()
-   if(script.applications.some(required=>!applications.some(grant=>grant.application===required.application&&grant.operation===required.operation)))throw new WorkError('teloa/dependency-unavailable','技能脚本所需的应用操作尚未逐项授权。',{reason:'skill-program-application-required',skill:grant.skill,script:grant.script})
+   applications.push(...script.applications)
   }
   result.push(permit)
  }
+ await assertRunApplicationOperations(db,owner,run,applications)
  return result
 }
 export async function assertCurrentSkillProgramRun(db:PoolClient,owner:string,run:SkillProgramRun):Promise<SkillProgramExecutionPermit[]>{

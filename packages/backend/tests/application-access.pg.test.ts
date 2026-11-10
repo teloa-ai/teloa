@@ -20,7 +20,7 @@ import {Pool} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeMarketContents,MarketContentStore} from '../src/market/content-store.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
-import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,applicationSkillHttpReady,prepareApplicationRunBindings,type ApplicationCaller} from '../src/work/application-access.ts'
+import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,applicationSkillHttpReady,prepareApplicationRunBindings,readReadyApplicationOperations,assertRunApplicationOperations,type ApplicationCaller} from '../src/work/application-access.ts'
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
 import {initializeTasks,TaskService} from '../src/work/tasks.ts'
 import {initializeObjectConversations,ObjectConversationService} from '../src/work/object-conversations.ts'
@@ -403,6 +403,39 @@ test('多连接没有默认值就不猜测；更改默认值不改已准备的�
  await assert.rejects(f.prepare(active),{code:'teloa/dependency-unavailable'});await old.execute();assert.equal(requests.at(-1)!.authorization,'Bearer '+f.key)
 })
 
+test('脚本需求逐项核对实际选定连接；其他连接同名授权及后来默认值不补齐旧工作',async()=>{
+ const f=await fixture(),role=await f.employee('脚本依赖员工'),binding=await f.bind(role),subject=binding.subject
+ const second=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:f.entry.id,name:'另一个环境',environment:'另一环境',baseUrl:origin,network:'private',state:'active'}),credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:second.id,name:'另一账号',upstreamSubject:'other-account',action:'replace',accountConfirmed:true,material:{token:'synthetic-other-account'}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:second.id,credentialId:credential.id,state:'active'})
+ const grants=[f.grant(),f.grant('remove','{}',second.id)],active=await f.enable(role,grants),initial=await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:f.connection.id}),original=(await f.prepare(active)).run
+ f.app.materials.read=async()=>{throw Error('就绪核对不得读取密钥')}
+ const application='example.apps/logs',search={application,operation:'search'},remove={application,operation:'remove'},db=await pool.connect()
+ try{
+  assert.deepEqual(await readReadyApplicationOperations(db,f.owner,subject,[applicationGrantRule(grants)]),[search])
+  await assertRunApplicationOperations(db,f.owner,original,[search])
+  await assert.rejects(assertRunApplicationOperations(db,f.owner,original,[remove]),{code:'teloa/dependency-unavailable'})
+  await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:initial.version,subject,connectionId:second.id})
+  assert.deepEqual(await readReadyApplicationOperations(db,f.owner,subject,[applicationGrantRule(grants)]),[remove])
+  await assertRunApplicationOperations(db,f.owner,original,[search]);await assert.rejects(assertRunApplicationOperations(db,f.owner,original,[remove]),{code:'teloa/dependency-unavailable'})
+  const fresh=(await f.prepare(active)).run;await assertRunApplicationOperations(db,f.owner,fresh,[remove])
+  await assert.rejects(assertRunApplicationOperations(db,randomUUID(),fresh,[remove]),{code:'teloa/dependency-unavailable'})
+  await assert.rejects(assertRunApplicationOperations(db,f.owner,{...fresh,roleId:randomUUID()},[remove]),{code:'teloa/storage-corrupt'})
+ }finally{db.release()}
+})
+test('脚本固定应用需求在身份撤销后失效，重新绑定不能复活旧工作',async()=>{
+ const f=await fixture(),role=await f.employee('脚本撤权员工'),binding=await f.bind(role),active=await f.enable(role,[f.grant()]),run=(await f.prepare(active)).run,required=[{application:'example.apps/logs',operation:'search'}],db=await pool.connect()
+ try{
+  await assertRunApplicationOperations(db,f.owner,run,required)
+  const revoke=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject:binding.subject,connectionId:binding.connectionId,credentialId:binding.credentialId,state:'revoked'})
+  assert.deepEqual(await readReadyApplicationOperations(db,f.owner,binding.subject,run.argumentRules??[]),[])
+  await assert.rejects(assertRunApplicationOperations(db,f.owner,run,required))
+  const paused=(await f.lifecycle.change(f.owner,{roleId:active.id,expectedVersion:active.version,action:'pause',reason:'重新绑定应用身份'})).role
+  await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:revoke.version,subject:binding.subject,connectionId:binding.connectionId,credentialId:binding.credentialId,state:'active'})
+  await assert.rejects(assertRunApplicationOperations(db,f.owner,run,required),{code:'teloa/version-conflict'})
+  const resumed=(await f.lifecycle.change(f.owner,{roleId:paused.id,expectedVersion:paused.version,action:'resume',reason:'应用身份已就绪'})).role
+  await assertRunApplicationOperations(db,f.owner,(await f.prepare(resumed)).run,required)
+ }finally{db.release()}
+})
 test('续办应用绑定沿原账号和目标，默认连接改变及同账号材料轮换不重选；撤销或跨任务拒绝',async()=>{
  const f=await fixture(),role=await f.employee('续办账号'),binding=await f.bind(role)
  const second=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:f.entry.id,name:'另一环境',environment:'另一环境',baseUrl:origin,network:'private',state:'active'}),credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:second.id,name:'另一账号',upstreamSubject:'other-account',action:'replace',accountConfirmed:true,material:{token:'other-account-material'}})

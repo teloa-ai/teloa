@@ -12,6 +12,8 @@ import {WorkError,applicationCallAllowed,applicationGrantRule,readApplicationCon
 import {registerApplicationTool} from '../src/application-tool.ts'
 import {createSkillProgramApplicationBridge} from '../src/skill-program-applications.ts'
 import {registerSkillProgramTool} from '../src/skill-program-tool.ts'
+import {createTaskSkillProgramAuthorizer} from '../src/skill-program-authorization.ts'
+import {loadSkillProgram} from '../src/skill-program-source.ts'
 import {scriptFixture} from './fixtures/skill-program.ts'
 import {autoReviewCausalityFixture} from './fixtures/native-auto-review-causality.ts'
 import {applicationDefinition} from '../../backend/tests/fixtures/application-package.ts'
@@ -43,11 +45,11 @@ for(const scenario of ['allow','read','parallel','reject','revoked','cancel','co
  const caller=async(exec,args)=>{if(!applicationCallAllowed((await policy()).argumentRules,args))throw new WorkError('teloa/forbidden','应用操作未授权');return actualRun(exec)},bridge=createSkillProgramApplicationBridge(ctx,caller)
  const service={materials:{read:async()=>({token:'synthetic-script-key'})},authorize:async()=>({fixed:{connection,bindingId:'binding'},credential:null,materialId:'material',grant:permission}),beginCall:async(_owner,event)=>{audit.push(event);return scenario.endsWith('-replay')?{send:false,outcome:scenario==='complete-replay'?'complete':scenario==='unknown-replay'?'unknown':'not-sent',result:scenario==='complete-replay'?'{"value":"approved-result"}':'{"outcome":"unknown"}'}:{send:true}},finishCall:async(_owner,id,value)=>{audit.push({id,value})}}
  registerApplicationTool(ctx,{owner:fixture.bundle.ownerId,service:async()=>service,caller,prepare:bridge.prepare,approvalPolicy:exec=>ctx.approval.overrideOf(exec.agent.session),transport:{request:async(_connection,request,signal,_identity,beforeSend)=>{if(scenario==='changed-before-send')current=false;await beforeSend();sends++;return fetch(base+request.url.pathname,{method:request.method,headers:request.headers,...request.body!==undefined?{body:request.body}:{},signal})},dispose(){}}})
- registerSkillProgramTool(ctx,{executor:async()=>({controlSocket:join(dir,'control.sock'),token}),authorize:async(exec,call)=>{
-  const currentRun=actualRun(exec);assert.equal(call.skill,fixture.source.skill);assert.equal(call.script,'main')
-  if(!current||scenario==='not-granted')throw new WorkError('teloa/forbidden','固定脚本许可已失效')
-  return {source:fixture.source,authorization:{...fixture.authority,runId:currentRun.id,subject:{kind:'employee',id:currentRun.roleId},invocationId:exec.callId}}
- },program:async(source,script)=>{files++;assert.deepEqual(source,fixture.source);assert.equal(script,'main');return fixture.prepared},application:(exec,request)=>bridge.invoke(exec,request)})
+ registerSkillProgramTool(ctx,{executor:async()=>({controlSocket:join(dir,'control.sock'),token}),authorize:createTaskSkillProgramAuthorizer({owner:fixture.bundle.ownerId,
+  eligible:exec=>exec.agent===agent||scenario==='parallel'&&exec.agent===f.other,policy,
+  run:async sessionId=>{const fixed=sessionId===run.sessionId?run:sessionId===otherRun.sessionId?otherRun:null;return fixed?{...fixed,nativeRequestId:'program-request',state:'active',stopRequestedAt:null,argumentRules:rules,skills:[{name:fixture.source.skill,provider:'teloa-market',managed:{installationId:fixture.source.installationId,bundleHash:fixture.source.bundleHash}}]}:null},
+  permits:async()=>{if(!current||scenario==='not-granted')throw new WorkError('teloa/forbidden','固定脚本许可已失效');return [{source:fixture.source,digest:fixture.prepared.digest,permissionVersion:1,availabilityVersion:1}]},
+ }),program:async(source,script,signal)=>{files++;return loadSkillProgram(fixture.bundle.ownerId,source,script,{getInstallation:async()=>({id:fixture.source.installationId,ownerId:fixture.bundle.ownerId,state:'installed',bundleHash:fixture.bundle.bundleHash,source:fixture.bundle.source,native:{name:source.skill,modelInvocable:true}}),readSource:async()=>fixture.bundle},signal)},application:(exec,request)=>bridge.invoke(exec,request)})
  ctx.on('tools/pre-execute',async(exec,next)=>{if(exec.name==='teloa_application_call')nested.push({parent:exec.parent,callId:exec.callId,rootCallId:exec.rootCallId});return next()})
  const entered=Promise.withResolvers(),release=Promise.withResolvers();t.after(()=>release.resolve())
  ctx.on('approval/request',async()=>{asks++;if(scenario==='parallel'&&asks===1){entered.resolve();await release.promise}if(scenario==='revoked')current=false;if(scenario==='cancel')agent.cancel();return scenario==='reject'?'rejected':'allowed-once'})

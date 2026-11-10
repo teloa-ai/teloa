@@ -199,6 +199,7 @@ test('自授权工具集不得含技能代发工具，装配期即拒绝（只�
  await ctx.plugin(LlmRuntime);await ctx.plugin(SessionStore);await ctx.plugin(SessionProjectionRegistry);await ctx.plugin(SystemPrompt);await ctx.plugin(ToolRuntime);await ctx.plugin(AgentRegistry);await ctx.plugin(AgentLoop,{agents:[]})
  assert.throws(()=>registerTaskToolGuard(ctx,async()=>null,['teloa_skill_http']),/自授权工具不能包含技能代发工具/)
  assert.throws(()=>registerTaskToolGuard(ctx,async()=>null,['teloa_application_call']),/自授权工具不能包含应用操作工具/)
+ assert.throws(()=>registerTaskToolGuard(ctx,async()=>null,['teloa_skill_run']),/自授权工具不能包含技能脚本工具/)
  registerTaskToolGuard(ctx,async()=>null,['role_memory_proposal'])
 })
 
