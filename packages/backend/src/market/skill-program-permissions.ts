@@ -11,6 +11,21 @@ function permission(row:Record<string,unknown>,owner:string):SkillProgramPermiss
  try{const value=readSkillProgramPermission(row.value);if(row.owner_id!==owner||row.installation_id!==value.installationId||row.version!==value.version||row.record_hash!==skillProgramRecordHash([owner,value]))throw Error();return value}catch{throw corruptSkillProgram()}
 }
 async function currentPermission(db:Db,owner:string,id:string,lock=false){const row=(await db.query('select * from teloa_skill_program_permissions where owner_id=$1 and installation_id=$2'+(lock?' for update':''),[owner,id])).rows[0];return row?permission(row,owner):null}
+export async function readSkillProgramViewInTransaction(db:Db,owner:string,id:string,lock=false):Promise<SkillProgramView>{
+ applicationText(owner,128);id=applicationId(id)
+ const row=(await db.query('select * from teloa_skill_installations where id=$1 and owner_id=$2'+(lock?' for update':''),[id,owner])).rows[0]
+ if(!row)throw new WorkError('teloa/forbidden','技能安装不存在或不属于当前本人。')
+ const installed=readStoredSkillInstallation(row,owner);if(installed.state!=='installed')throw new WorkError('teloa/dependency-unavailable','技能安装尚未完成。')
+ const availabilityRow=(await db.query('select * from teloa_skill_install_availability where installation_id=$1 and owner_id=$2'+(lock?' for share':''),[id,owner])).rows[0]
+ if(!availabilityRow)throw corruptSkillProgram();const availability=readStoredSkillAvailability(availabilityRow,owner)
+ const definitionRow=(await db.query('select * from teloa_skill_program_definitions where owner_id=$1 and installation_id=$2',[owner,id])).rows[0]
+ const definition=definitionRow?readStoredSkillProgramDefinition(definitionRow,installed):null,current=await currentPermission(db,owner,id,lock)
+ try{return readSkillProgramView({installationId:id,availability:availability.availability,availabilityVersion:availability.version,definition,permission:current})}catch{throw corruptSkillProgram()}
+}
+export function skillProgramPermitFromView(view:SkillProgramView):SkillProgramExecutionPermit{
+ if(view.availability!=='enabled'||!view.definition||view.permission?.state!=='granted')throw unavailable()
+ return {source:view.definition.source,digest:view.definition.digest,permissionVersion:view.permission.version,availabilityVersion:view.availabilityVersion}
+}
 /** 此服务只授予安装级代码运行许可；不修改员工权限、应用身份、当前采用或团队历史。 */
 export class SkillProgramPermissionService{
  readonly pool:Pool
@@ -23,21 +38,11 @@ export class SkillProgramPermissionService{
   finally{db.release()}
  }
  async readInTransaction(db:Db,owner:string,id:string,lock=false):Promise<SkillProgramView>{
-  applicationText(owner,128);id=applicationId(id)
-  const row=(await db.query('select * from teloa_skill_installations where id=$1 and owner_id=$2'+(lock?' for update':''),[id,owner])).rows[0]
-  if(!row)throw new WorkError('teloa/forbidden','技能安装不存在或不属于当前本人。')
-  const installed=readStoredSkillInstallation(row,owner);if(installed.state!=='installed')throw new WorkError('teloa/dependency-unavailable','技能安装尚未完成。')
-  const availabilityRow=(await db.query('select * from teloa_skill_install_availability where installation_id=$1 and owner_id=$2'+(lock?' for share':''),[id,owner])).rows[0]
-  if(!availabilityRow)throw corruptSkillProgram();const availability=readStoredSkillAvailability(availabilityRow,owner)
-  const definitionRow=(await db.query('select * from teloa_skill_program_definitions where owner_id=$1 and installation_id=$2',[owner,id])).rows[0]
-  const definition=definitionRow?readStoredSkillProgramDefinition(definitionRow,installed):null,current=await currentPermission(db,owner,id,lock)
-  try{return readSkillProgramView({installationId:id,availability:availability.availability,availabilityVersion:availability.version,definition,permission:current})}catch{throw corruptSkillProgram()}
+  return readSkillProgramViewInTransaction(db,owner,id,lock)
  }
  async get(owner:string,input:unknown):Promise<SkillProgramView>{const row=applicationFields(input,['installationId']),id=applicationId(row.installationId);return this.tx(owner,true,db=>this.readInTransaction(db,owner,id))}
  async current(owner:string,installationId:string):Promise<SkillProgramExecutionPermit>{
-  const view=await this.get(owner,{installationId})
-  if(view.availability!=='enabled'||!view.definition||view.permission?.state!=='granted')throw unavailable()
-  return {source:view.definition.source,digest:view.definition.digest,permissionVersion:view.permission.version,availabilityVersion:view.availabilityVersion}
+  return skillProgramPermitFromView(await this.get(owner,{installationId}))
  }
  async assertCurrent(owner:string,expected:SkillProgramExecutionPermit):Promise<void>{
   const current=await this.current(owner,expected.source.installationId)

@@ -12,6 +12,11 @@ export type SkillProgramPermissionChange={receipt:{requestId:string;permission:S
 export type SkillProgramExecutionPermit={source:ApplicationSkillHttpSource;digest:string;permissionVersion:number;availabilityVersion:number}
 const invalid=()=>new WorkError('teloa/invalid-input','技能程序许可格式不正确。')
 const digest=(value:unknown):string=>{if(typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value))throw invalid();return value}
+export function readSkillProgramExecutionPermit(input:unknown):SkillProgramExecutionPermit{
+ const row=applicationFields(input,['source','digest','permissionVersion','availabilityVersion']),source=readApplicationSkillHttpSource(row.source)
+ if(digest(row.digest)!==skillProgramDigest(source))throw invalid()
+ return {source,digest:row.digest as string,permissionVersion:applicationVersion(row.permissionVersion),availabilityVersion:applicationVersion(row.availabilityVersion)}
+}
 export function readSkillProgramDefinition(input:unknown):SkillProgramDefinition{
  const row=applicationFields(input,['source','digest','manifest']),source=readApplicationSkillHttpSource(row.source),manifest=readSkillProgramManifest(row.manifest)
  if(digest(row.digest)!==skillProgramDigest(source))throw invalid()

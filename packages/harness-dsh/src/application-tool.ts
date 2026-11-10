@@ -11,7 +11,7 @@ import {bodyPreview,redactThenCut} from './application-response.ts'
 import {validateApplicationMcpArguments,type ApplicationMcpRuntime} from './application-mcp.ts'
 
 export type {ApplicationCaller} from '@teloa/backend'
-export type PreparedApplicationCall={call:ReturnType<typeof readApplicationCall>;run:ApplicationCaller;source?:{skill:string;installationId:string;bundleHash:string}}
+export type PreparedApplicationCall={call:ReturnType<typeof readApplicationCall>;run:ApplicationCaller;source?:{skill:string;installationId:string;bundleHash:string};requireConfirmed?:true}
 type Ports={owner:string;service:()=>Promise<ApplicationAccessService>;caller:(exec:ToolExecution,args:unknown)=>Promise<ApplicationCaller>;approvalPolicy:(exec:ToolExecution)=>string|undefined;transport?:ApplicationHttpTransport;mcp?:ApplicationMcpRuntime;prepare?:(exec:ToolExecution)=>Promise<PreparedApplicationCall>;tool?:{name:string;description:string;parameters:Record<string,{type:'string';required?:true}>}}
 const prepare=async(ports:Pick<Ports,'caller'|'prepare'>,exec:ToolExecution):Promise<PreparedApplicationCall>=>ports.prepare?ports.prepare(exec):{call:readApplicationCall(exec.arguments),run:await ports.caller(exec,exec.arguments)}
 const callId=(runId:string,id:string)=>{const hash=createHash('sha256').update(runId+'\0'+id).digest('hex');return hash.slice(0,8)+'-'+hash.slice(8,12)+'-4'+hash.slice(13,16)+'-8'+hash.slice(17,20)+'-'+hash.slice(20,32)}
@@ -32,9 +32,9 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
  const request=authorization.mcpTool?undefined:applicationBusinessHttpRequest(c,authorization.grant,call.parameters)
  if(authorization.mcpTool){if(!ports.mcp)throw new WorkError('teloa/unavailable','MCP 执行器尚未接入。');validateApplicationMcpArguments(authorization.mcpTool,call.parameters)}
  const requestSecrets=[...Object.values(material),...(proxyMaterial?.secrets??[])];if(material.username!==undefined&&material.password!==undefined)requestSecrets.push(Buffer.from(material.username+':'+material.password).toString('base64'))
- const requestMetadata=request?{method:request.method,path:redactThenCut(request.url.pathname,request.url.pathname.length,requestSecrets),...(prepared.source?{source:prepared.source}:{})}:undefined
+ const requestMetadata=request?{method:request.method,path:redactThenCut(request.url.pathname,request.url.pathname.length,requestSecrets),...(prepared.source?{source:prepared.source}:{})}:prepared.source?{source:prepared.source}:undefined
  exec.signal.throwIfAborted();const id=callId(run.id,exec.callId),attempt=await service.beginCall(ports.owner,{id,runId:run.id,connectionId:c.id,credentialId:authorization.credential?.id??null,materialRevision:authorization.credential?.materialRevision??null,...(authorization.proxy?{proxyMaterialRevision:authorization.proxy.credential.materialRevision}:{}),operation:call.operation,request:call,...(requestMetadata?{requestMetadata}:{})})
- if(!attempt.send)return attempt.result
+ if(!attempt.send){if(prepared.requireConfirmed&&attempt.outcome!=='complete')throw new WorkError('teloa/dependency-unavailable','原应用操作未取得可确认结果；脚本不能继续或自动重放。',{reason:'application-outcome-unknown'});return attempt.result}
  let sent=false
  try{
   if(!authorization.mcpTool&&c.definition.authentication.kind==='oauth2'){
@@ -56,10 +56,10 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
  }
 }
 export function registerApplicationTool(ctx:Context,ports:Ports):void{
- const name=ports.tool?.name??applicationCallToolName,transport=ports.transport??createApplicationHttpTransport(),checked=new Map<string,{prepared:PreparedApplicationCall;args:unknown;confirmation:'always'|'never'}>()
+ const name=ports.tool?.name??applicationCallToolName,transport=ports.transport??createApplicationHttpTransport(),checked=new Map<ToolExecution,{prepared:PreparedApplicationCall;args:unknown;confirmation:'always'|'never'}>()
  const authorize=async(exec:ToolExecution)=>{const prepared=await prepare(ports,exec),{call,run}=prepared;await ports.mcp?.prepare(run,call,exec.signal,async signal=>{signal.throwIfAborted();if(!isDeepStrictEqual(prepared,await prepare(ports,{...exec,signal})))throw new WorkError('teloa/version-conflict','本地程序所属工作、来源或参数已变化。')});const authorization=await(await ports.service()).authorize(ports.owner,run,call);if(authorization.mcpTool){if(!ports.mcp)throw new WorkError('teloa/forbidden','此入口仅支持 HTTP 应用操作。');validateApplicationMcpArguments(authorization.mcpTool,call.parameters)}return {run,authorization,call,prepared}}
  ctx.tools.register(defineTool({name,description:ports.tool?.description??'Call an explicitly granted operation on the application connection fixed for this task or current owner instruction. Use the prepared task catalog, or teloa_application_describe in an ordinary owner chat. parameters is a JSON object encoded as a string. Named operations accept declared business parameters. The separate @http operation is available only with an explicit restricted HTTP grant; it takes method, path relative to the connection base address, optional query and headers string maps, and body in the granted format. Never provide credentials, employee IDs, connection IDs or URLs. An unknown result must be checked before any repeat.',parameters:ports.tool?.parameters??{application:{type:'string',required:true},operation:{type:'string',required:true},parameters:{type:'string',required:true}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},execute:async(_args,exec)=>{
-  const prior=checked.get(exec.callId);checked.delete(exec.callId)
+  const prior=checked.get(exec);checked.delete(exec)
   if(!prior||!isDeepStrictEqual(prior.args,exec.arguments))throw new WorkError('teloa/forbidden','应用调用缺少已核对的操作许可。')
   const current=await authorize(exec)
   if(!isDeepStrictEqual(prior.prepared,current.prepared)||prior.confirmation!==current.authorization.grant.confirmation)throw new WorkError('teloa/version-conflict','确认期间应用操作权限已变化，请重新核对。')
@@ -67,17 +67,18 @@ export function registerApplicationTool(ctx:Context,ports:Ports):void{
  }}))
  const pre=ctx.on('tools/pre-execute',async(exec,next):Promise<PreToolDecision>=>{
   if(exec.name!==name)return next()
-  checked.delete(exec.callId)
+  checked.delete(exec)
   try{
    const {prepared,authorization,call}=await authorize(exec),decision=await next()
    if(decision.kind!=='allow'&&decision.kind!=='ask')return decision
    const confirmation=authorization.grant.confirmation
    if(confirmation==='always'&&ports.approvalPolicy(exec)==='never')return {kind:'deny',reason:'此应用操作需单次确认；当前会话不允许请求确认。'}
-   if(checked.size>=256)checked.delete(checked.keys().next().value!);checked.set(exec.callId,{prepared,args:structuredClone(exec.arguments),confirmation})
+   if(checked.size>=256)checked.delete(checked.keys().next().value!);checked.set(exec,{prepared,args:structuredClone(exec.arguments),confirmation})
    if(confirmation==='never')return decision
    const c=authorization.fixed.connection
    return {kind:'ask',reason:(decision.kind==='ask'?decision.reason+' ':'')+'确认在 '+bodyPreview(c.name)+'（'+bodyPreview(c.environment)+'）执行 '+bodyPreview(call.application+'/'+call.operation)+'？本次使用已绑定账号；业务参数：'+bodyPreview(JSON.stringify(call.parameters))}
   }catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法核对应用调用身份。'}}
  },{prepend:true})
- ctx.effect(()=>()=>{pre();transport.dispose();checked.clear()})
+ const settled=ctx.on('tools/result',exec=>{if(exec.name===name)checked.delete(exec)})
+ ctx.effect(()=>()=>{pre();settled();transport.dispose();checked.clear()})
 }

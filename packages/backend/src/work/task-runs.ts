@@ -5,6 +5,7 @@ import {prepareRoleApplicationRules} from './role-application-readiness.ts'
 import {MarketContentStore} from '../market/content-store.ts'
 import {readRoleRunSkillSelection,type RoleRunSkillBinding,type RoleRunSkillSelection} from './task-run-skills.ts'
 import {prepareApplicationRunBindings} from './application-access.ts'
+import {initializeSkillProgramRuns,prepareSkillProgramRun,readSkillProgramRunPermits,assertCurrentSkillProgramRun} from './skill-program-runs.ts'
 import {assertTaskApplicationBasis} from './task-application-basis.ts'
 import {fixedRoleConfiguration,compatibleRoleVersion} from './role-configuration-revisions.ts'
 import {readGroupRunPublication} from './group-run-publication.ts'
@@ -226,7 +227,7 @@ export async function initializeTaskRuns(pool:Pool){await initializeRoleToolGran
  create unique index if not exists teloa_task_run_active_session_v4 on teloa_task_runs(owner_id,session_id) where state not in ('ended','withdrawn','configuration_failed','submission_unknown');
  drop index if exists teloa_task_run_active_task;
  drop index if exists teloa_task_run_active_session;
-`);await initializeTaskRunFlows(pool);await initializeTaskRunSubagents(pool);await initializeTaskRunRuntimeLinks(pool);await initializeTaskRunSkillRefs(pool);await initializeTaskRunWebAccess(pool);await initializeDerivedResourceSources(pool)}
+`);await initializeTaskRunFlows(pool);await initializeTaskRunSubagents(pool);await initializeTaskRunRuntimeLinks(pool);await initializeTaskRunSkillRefs(pool);await initializeSkillProgramRuns(pool);await initializeTaskRunWebAccess(pool);await initializeDerivedResourceSources(pool)}
 function read(row:Record<string,unknown>):TaskRun{
  if(row.owner_executor!=null)return readOwnerTaskRun(row)
  const skills=readRunSkills(row.role_skills??[]),knowledge=readRunKnowledge(row.role_knowledge??[]),memory=readRunRoleMemories(row.role_memory??[])
@@ -349,7 +350,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    const lineage=await new WorkLineageService(this.pool,this.identity).readInTransaction(db,owner,{taskId:run.taskId})
    if(!run.lineage||!lineage||!isDeepStrictEqual(lineage,run.lineage))throw new WorkError('teloa/storage-corrupt','执行谱系与原工作归属不一致。')
   }
-  await verifyTaskRunSkillRefs(db,owner,run.id,run.skills);await verifySourceFollowup(db,owner,run)
+  await verifyTaskRunSkillRefs(db,owner,run.id,run.skills);await readSkillProgramRunPermits(db,owner,run);await verifySourceFollowup(db,owner,run)
   if(row.request_spec&&typeof row.request_spec==='object')this.sourcePlanRuns.set(row.request_spec,run)
   return run
  }
@@ -413,7 +414,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(run.analysisScope)await assertRunAnalysisControls(db,owner,run.analysisScope,run.id)
    if(run.analysisScope){const fixed=await this.current(db,owner,row.request_spec,row.task_state_version??undefined,undefined,run.roleSnapshot),context=readStoredRunGroupContext(await this.groupContext?.(db,owner,fixed.task,fixed.role,JSON.parse(run.inputText).groupContinuation?.references,{kind:'frozen',taskVersion:run.taskVersion,ownerRequest:run.groupContext?.ownerRequest}));assertRunAnalysisContext(run.analysisScope,owner,{id:run.taskId,version:run.taskVersion},fixed.role,context,run.lineage);await this.recheckAnalysisInputs(db,owner,run,fixed.task,fixed.role,fixed.roleAdmission)}
    const task=readStoredTask(taskRow),role=readStoredRole(roleRow),lease=await this.authorizeRole(db,owner,task,role,run.roleSnapshot,false,sourceFollowupPlanAdmission(run))
-   if(!run.analysisScope)await assertRunSkillsEnabled(db,owner,run.skills)
+   if(!run.analysisScope){await assertRunSkillsEnabled(db,owner,run.skills);await assertCurrentSkillProgramRun(db,owner,run)}
    if(!run.analysisScope&&readTaskRunMemorySelection(row.request_spec.selectedMemoryIds)!==undefined)await this.recheckMemoryInputs(db,owner,run,await this.withExecutionLimits(db,owner,task,role,lease,executionTarget(task,run.sessionId,run.linkVersion,run.taskVersion)),role)
    await this.frozenKnowledgeTarget(db,owner,role,run,await this.withExecutionLimits(db,owner,task,role,lease,executionTarget(task,run.sessionId,run.linkVersion,run.taskVersion)))
    const current=()=>{if(stopEpoch(owner,runId)!==capturedStop)throw new WorkError('teloa/forbidden','本人已停止本次执行，不能提交后续输入。')}
@@ -817,7 +818,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(JSON.stringify(groupContext)!==JSON.stringify(run.groupContext)){await manage('rollback');return denied}
    if(run.analysisScope)await this.recheckAnalysisInputs(db,owner,run,verified.task,verified.role,verified.roleAdmission)
    else {
-    await assertRunSkillsEnabled(db,owner,run.skills)
+    await assertRunSkillsEnabled(db,owner,run.skills);await assertCurrentSkillProgramRun(db,owner,run)
     const fixedTarget=await this.frozenKnowledgeTarget(db,owner,verified.role,run,await this.withExecutionLimits(db,owner,verified.task,verified.role,verified.roleAdmission,executionTarget(verified.task,run.sessionId,run.linkVersion,run.taskVersion)))
     if(run.allowedTools.length)await this.roleGrants?.recheck(run,fixedTarget,{db,owner,role:verified.role})
    }
@@ -1065,7 +1066,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   const groupContext=readStoredRunGroupContext(await this.groupContext?.(db,owner,task,role,JSON.parse(run.inputText).groupContinuation?.references,{kind:'frozen',taskVersion:run.taskVersion,ownerRequest:run.groupContext?.ownerRequest}))
   if(JSON.stringify(groupContext)!==JSON.stringify(run.groupContext))throw new WorkError('teloa/version-conflict','群任务授权或资料已变化，不能继续使用执行范围。')
   const target=await this.withExecutionLimits(db,owner,task,role,roleAdmission,executionTarget(task,run.sessionId,run.linkVersion,run.taskVersion))
-  await assertRunSkillsEnabled(db,owner,run.skills)
+  await assertRunSkillsEnabled(db,owner,run.skills);await assertCurrentSkillProgramRun(db,owner,run)
   const frozen=await this.frozenKnowledgeTarget(db,owner,role,run,target)
   roleAdmission?.assertCurrent();return frozen
  }
@@ -1157,7 +1158,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
     const updated=(await db.query("update teloa_task_runs set state='submitting',task_state_version=$3 where owner_id=$1 and id=$2 returning *",[owner,run.id,task.version+1])).rows[0]
     const saved=await this.readVerified(db,owner,updated);grant.admission.assertCurrent();admission.assertCurrent();await db.query('commit');return {run:saved,dispatch:true,target:{...executionTarget(task,saved.sessionId,saved.linkVersion,saved.taskVersion),knowledgeIds:saved.knowledge.map(item=>item.id),fixedKnowledgeRead:createFixedRunKnowledgeRead(owner,saved.id,saved.knowledge)}}
    }
-   await assertRunSkillsEnabled(db,owner,run.skills)
+   await assertRunSkillsEnabled(db,owner,run.skills);await assertCurrentSkillProgramRun(db,owner,run)
    const {task,role,roleAdmission}=await this.current(db,owner,rows.rows[0].request_spec,undefined,undefined,run.roleSnapshot)
    const sendingRoleAdmission=roleAdmission??await this.authorizeRole(db,owner,task,role,run.roleSnapshot,false,sourceFollowupPlanAdmission(run))
    if(run.analysisScope)await this.recheckAnalysisInputs(db,owner,run,task,role,sendingRoleAdmission)
@@ -1211,7 +1212,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   if(runAnalysisSelfAuthorizedTools(run.analysisScope).length&&(role.kind!=='twin'||role.version!==run.roleVersion))throw new WorkError('teloa/forbidden','原本人分身候选范围已变化。')
   if(run.analysisScope?.kind==='owner-task-derived')assertOwnerTaskAnalysisInput(run.analysisScope,{...task,version:run.taskVersion},run.knowledge)
   const target=await this.withExecutionLimits(db,owner,task,role,admission,executionTarget(task,run.sessionId,run.linkVersion,run.taskVersion))
-  await assertRunSkillsEnabled(db,owner,run.skills)
+  await assertRunSkillsEnabled(db,owner,run.skills);await assertCurrentSkillProgramRun(db,owner,run)
   if(!this.roleGrants)throw new WorkError('teloa/forbidden','分析资料的当前授权读口未接入。')
   await this.roleGrants.recheck(run,target,{db,owner,role})
   await this.recheckMemoryInputs(db,owner,run,target,role)
@@ -1418,7 +1419,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(previousRun){
     if(permissionMode!==undefined&&permissionMode!==previousRun.permissionMode||requestedModel!==undefined&&!isDeepStrictEqual(requestedModel,previousRun.modelPolicy)||selectedMemoryIds!==undefined&&!isDeepStrictEqual([...selectedMemoryIds].sort(),previousRun.memory.map(item=>item.id).sort()))throw new WorkError('teloa/conflict','原会话续办不能更换已固定的权限模式、模型或经验选择。')
     permissionMode=previousRun.permissionMode
-    await assertRunSkillsEnabled(db,owner,previousRun.skills)
+    await assertRunSkillsEnabled(db,owner,previousRun.skills);await assertCurrentSkillProgramRun(db,owner,previousRun)
    }
    const lineage=await new WorkLineageService(this.pool,this.identity).readInTransaction(db,owner,{taskId:task.id})
    if(!lineage)throw new WorkError('teloa/conflict','请先核对任务的执行归属。')
@@ -1516,7 +1517,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    // 容量准入与 Run 写入同一事务：调用方在这里持预算锁计数，提交前其他准备看不到也越不过并发位；拒绝即整体回滚，不留半成品。
    await admit?.(db,lineage)
    const saved=await db.query("insert into teloa_task_runs(id,owner_id,request_id,request_spec,task_id,role_id,task_version,role_version,link_version,session_id,native_request_id,state,input_text,created_at,allowed_tools,role_skills,role_knowledge,role_memory,tool_argument_rules,plan_context_hash,industry_context_hash,business_context_hash,group_context_hash,agent_preset_id,configuration_error,permission_mode,model_policy,model_policy_override) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'prepared',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,null,$24,$25,$26) returning *",[this.identity.id(),owner,row.requestId,spec,task.id,role.id,task.version,role.version,link.version,row.sessionId,this.identity.id(),inputText,this.identity.now(),JSON.stringify(allowedTools),JSON.stringify(skills),JSON.stringify(knowledge),JSON.stringify(memory),argumentRules===undefined?null:JSON.stringify(argumentRules),planContext?runPlanContextHash(planContext):null,industryContext?runIndustryContextHash(industryContext):null,businessContext?runBusinessContextHash(businessContext):null,groupContext?runGroupContextHash(groupContext):null,agentPresetId??null,permissionMode??null,modelPolicy?JSON.stringify(modelPolicy):null,modelPolicyOverride])
-   const result=read(saved.rows[0]);await prepareApplicationRunBindings(db,owner,result,previousRun??undefined,applicationTargets);await writeSourceFollowup(db,owner,result);await writeTaskRunSkillRefs(db,owner,result.id,skills);await verifyTaskRunSkillRefs(db,owner,result.id,skills);roleAdmission.assertCurrent();preparation.assertCurrent();await db.query('commit');return result
+   const result=read(saved.rows[0]);await prepareApplicationRunBindings(db,owner,result,previousRun??undefined,applicationTargets);await prepareSkillProgramRun(db,owner,result,previousRun??undefined);await writeSourceFollowup(db,owner,result);await writeTaskRunSkillRefs(db,owner,result.id,skills);await verifyTaskRunSkillRefs(db,owner,result.id,skills);roleAdmission.assertCurrent();preparation.assertCurrent();await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
 }

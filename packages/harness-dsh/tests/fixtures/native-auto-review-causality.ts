@@ -13,12 +13,13 @@ import {registerTaskToolGuard} from '../../src/task-tool-guard.ts'
 import {patchedNativePackage} from './native-patched-package.ts'
 import type {nativeHotCausalityFixture} from './native-hot-causality.ts'
 import type {GenerateOptions} from '@deepseek-ai/dsh-llm'
+import type {TaskToolPolicyReader} from '../../src/task-tool-guard.ts'
 
 // 只供测试观察审核流，文本标记不参与产品准入或产生权限证明。
 export const isReviewRequest=(request:GenerateOptions)=>request.system?.startsWith('REVIEW_POLICY\n')===true
 
 /** 真实产品守卫和固定审核包引用同一私有副本，既不改依赖，也不绕过最终模型派发点。 */
-export async function autoReviewCausalityFixture(t:TestContext){
+export async function autoReviewCausalityFixture(t:TestContext,policy?:TaskToolPolicyReader){
  const pkg=await patchedNativePackage<typeof import('@deepseek-ai/dsh-experimental-auto-review')>(t,{packageName:'@deepseek-ai/dsh-experimental-auto-review',compatBasename:'dsh-experimental-auto-review-0.2.1-rc.2-request-owner'})
  const review=pathToFileURL(join(pkg.root,'lib/index.js')).href
  const copy=async(relative:string,name:string,replacements:Record<string,string>={})=>{
@@ -44,7 +45,7 @@ export async function autoReviewCausalityFixture(t:TestContext){
  await ctx.plugin(pkg.namespace)
  ctx.permissionPresets.set(agent.session,'auto')
  agent.ctx.on('agent/request',async(_payload,next)=>({...await next(),maxTokens:64}))
- const read=async()=>({allowedTools:['hot_result']})
+ const read=policy??(async()=>({allowedTools:['hot_result']}))
  registerTaskToolGuard(ctx,read);registerNativeAutoReviewGuard(ctx,read)
  return f
 }

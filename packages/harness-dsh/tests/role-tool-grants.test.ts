@@ -12,6 +12,18 @@ test('官方 Team 工具逐项显式授权，不因可发现就默认放行',asy
 import assert from 'node:assert/strict'
 import {createRoleToolGrantHandler,referenceToolRules,taskRunToolRules,validateReferenceToolRules,referenceReadTool,referenceServerName,mcpResourceTools,mcpResourceListTools,mcpResourceToolAllowed} from '../src/role-tool-grants.ts'
 import type {ResourceContext} from '@teloa/contract'
+import {randomUUID} from 'node:crypto'
+import {skillProgramGrantRule,skillProgramToolName} from '@teloa/contract'
+
+test('员工脚本逐项许可只能来自候选中的固定安装和入口，运行形状不授予整工具',async()=>{
+ const grant={skill:'log-report',script:'daily',installationId:randomUUID(),bundleHash:'a'.repeat(64)},rule=skillProgramGrantRule([grant])
+ assert.doesNotThrow(()=>validateReferenceToolRules([rule],[rule]))
+ for(const change of [{installationId:randomUUID()},{bundleHash:'b'.repeat(64)},{script:'cleanup'}])assert.throws(()=>validateReferenceToolRules([skillProgramGrantRule([{...grant,...change}])],[rule]))
+ assert.throws(()=>validateReferenceToolRules([rule],[]))
+ const {employeeTaskRunToolRules}=await import('../src/role-tool-grants.ts'),shape=employeeTaskRunToolRules([])
+ assert.doesNotThrow(()=>validateReferenceToolRules([rule],shape))
+ assert.throws(()=>validateReferenceToolRules([{name:skillProgramToolName,anyArguments:true,allowed:[]}],shape))
+})
 import {orchestrationTools,teamDelegationTools,conversationDelegationTools,delegationTools,delegationToolAllowed,externalEgressTools,subagentTaskToolName,roleGrantToolNames,unconstrainedGrantToolNames} from '../src/role-tool-grants.ts'
 import {nativeGrantToolNames} from '../src/native-tool-access.ts'
 import {businessResultToolNames} from '../src/business-result-tools.ts'
@@ -22,7 +34,6 @@ import {businessChangeSetToolNames} from '../src/business-change-set-tools.ts'
 import {businessRecordToolNames} from '../src/business-record-tools.ts'
 import {createPublicReferenceCatalog} from '../../mcp-reference/src/local.ts'
 import {applicationCallToolName,applicationGrantRule} from '@teloa/contract'
-import {randomUUID} from 'node:crypto'
 
 test('应用只授权已绑定连接中的具体操作，不能用整工具许可或换连接扩大范围',()=>{
  const grant={application:'example.apps/logs',connectionId:randomUUID(),operation:'search',parameterLimits:'{}',confirmation:'always' as const},candidate=applicationGrantRule([grant])

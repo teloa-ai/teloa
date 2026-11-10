@@ -1,5 +1,5 @@
 import {taskReferenceReadTool} from '@teloa/backend'
-import {applicationCallToolName,applicationOperationGrants} from '@teloa/contract'
+import {applicationCallToolName,applicationOperationGrants,skillProgramToolName,skillProgramUseGrants} from '@teloa/contract'
 import {WorkError,taskInput,taskToolArgumentsAllowed,readTaskToolArgumentRules,isWorkspaceFileRule,workspaceFileToolNames,hasWorkspacePaths,workspacePathsUnsafeTool,type TaskToolArgumentRule,type ResourceContext,type DigitalRole} from '@teloa/contract'
 import type {RoleToolGrantService} from '@teloa/backend'
 import {isNativeToolName,nativeGrantToolNames} from './native-tool-access.ts'
@@ -38,7 +38,7 @@ export function taskRunToolRules(available:readonly TaskToolArgumentRule[],orche
  return [...available,subagentTaskToolRule,...[...teamDelegationTools,...orchestration.filter(name=>(orchestrationTools as readonly string[]).includes(name)),...businessResultToolNames,...businessChangeSetToolNames,...businessRecordToolNames,knowledgeSearchToolName,skillHttpToolName].map(name=>({name,anyArguments:true as const,allowed:[]}))]
 }
 /** 仅校验员工已保存的操作授权；这条形状规则不能作为本人任务或页面的实际授权。 */
-export function employeeTaskRunToolRules(available:readonly TaskToolArgumentRule[]):TaskToolArgumentRule[]{return [...taskRunToolRules(available),{name:applicationCallToolName,anyArguments:true,allowed:[]}]}
+export function employeeTaskRunToolRules(available:readonly TaskToolArgumentRule[]):TaskToolArgumentRule[]{return [...taskRunToolRules(available),{name:applicationCallToolName,anyArguments:true,allowed:[]},{name:skillProgramToolName,anyArguments:true,allowed:[]}]}
 /**
  * 外发类工具：`@deepseek-ai/dsh-tool-web` 注册的两个模型可见工具名
  * （该包 `defineTool` 的 `name` 逐字为 `web_search` 与 `web_fetch`）。
@@ -52,7 +52,7 @@ export function employeeTaskRunToolRules(available:readonly TaskToolArgumentRule
  */
 export const externalEgressTools=['web_fetch','web_search'] as const
 /** 岗位授权规则的静态基线；行业 MCP 另由服务端的逐角色活动连接候选补充。 */
-export const roleGrantToolNames=[referenceReadTool,...mcpResourceTools,subagentTaskToolName,...teamDelegationTools,...orchestrationTools,...externalEgressTools,...nativeGrantToolNames,...workspaceFileToolNames,...businessResultToolNames,...businessChangeSetToolNames,...businessRecordToolNames,knowledgeSearchToolName,skillHttpToolName,applicationCallToolName] as readonly string[]
+export const roleGrantToolNames=[referenceReadTool,...mcpResourceTools,subagentTaskToolName,...teamDelegationTools,...orchestrationTools,...externalEgressTools,...nativeGrantToolNames,...workspaceFileToolNames,...businessResultToolNames,...businessChangeSetToolNames,...businessRecordToolNames,knowledgeSearchToolName,skillHttpToolName,applicationCallToolName,skillProgramToolName] as readonly string[]
 // 技能代发只能按岗位授予（规格 2026-09-27 §5.1）：不进外发类工具（那会被上网闸按 web_fetch 口径改判），自授权集由任务守卫装配期拒绝。
 if((externalEgressTools as readonly string[]).includes(skillHttpToolName))throw Error('技能代发工具不能列入外发类工具。')
 /** 授权页上技能代发候选：技能名、来源，以及此员工是否已有可用的应用身份和 HTTP 操作。 */
@@ -137,6 +137,12 @@ export function validateReferenceToolRules(rules:TaskToolArgumentRule[],availabl
   if(rule.name===applicationCallToolName){
    const grants=applicationOperationGrants([rule]);if(!candidate||!grants.length)throw new WorkError('teloa/forbidden','只能授予已绑定应用的明确操作。')
    if(candidate.anyArguments!==true){const offered=applicationOperationGrants([candidate]);if(grants.some(grant=>!offered.some(value=>value.application===grant.application&&value.connectionId===grant.connectionId&&value.operation===grant.operation&&value.toolHash===grant.toolHash&&value.toolRevision===grant.toolRevision)))throw new WorkError('teloa/forbidden','应用操作不在当前可授权范围内。')}
+   continue
+  }
+  if(rule.name===skillProgramToolName){
+   const grants=skillProgramUseGrants([rule])
+   if(!candidate||!grants.length)throw new WorkError('teloa/forbidden','只能授予员工已绑定的固定技能脚本。')
+   if(candidate.anyArguments!==true){const offered=skillProgramUseGrants([candidate]);if(grants.some(grant=>!offered.some(value=>value.skill===grant.skill&&value.script===grant.script&&value.installationId===grant.installationId&&value.bundleHash===grant.bundleHash)))throw new WorkError('teloa/forbidden','技能脚本安装或入口不在当前可授权范围内。')}
    continue
   }
   if(rule.name===skillHttpToolName){

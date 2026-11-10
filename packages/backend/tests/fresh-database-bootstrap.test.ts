@@ -16,7 +16,7 @@ before(async()=>{
 },{timeout:120000})
 after(async()=>{await pool?.end();await container?.stop()})
 
-/** 2026-11-10核对统一初始化链与静态DDL的完整表清单；期待不在测试运行时从被测实现推导。 */
+/** 2026-11-11核对统一初始化链与静态DDL的完整表清单；期待不在测试运行时从被测实现推导。 */
 const expectedTables=[
  // 当前应用目标、程序许可、代理身份及交办父子关系；核对正式 DDL 后固定清单。
  "teloa_application_conversation_target_references",
@@ -375,6 +375,7 @@ const expectedTables=[
  "teloa_skill_program_definitions",
  "teloa_skill_program_permission_requests",
  "teloa_skill_program_permissions",
+ "teloa_skill_program_run_permits",
  "teloa_skill_selections",
  "teloa_task_completions",
  "teloa_task_edits",
