@@ -649,6 +649,97 @@ async function prepareInstructionTask(f:Awaited<ReturnType<typeof instructionTar
  const prepare=async()=>role?runs.prepare(f.owner,{...request,roleId:role.id,expectedRoleVersion:role.version}):runs.prepareOwner(f.owner,{...request,executor:task.executor},{agentPresetId:'teloa-standard',allowedTools:[applicationCallToolName],argumentRules:[applicationGrantRule((await f.app.list(f.owner,{})).ownerPermissions)]})
  return {runs,prepare,sessionId,request}
 }
+async function legacyInstructionFixture(kind:'owner'|'employee'|'report',references=true){
+ const f=await instructionTargetFixture(),source=f.input(),selected=await f.select(source.sessionId,f.second.id)
+ let role:DigitalRole|undefined,targetToken='instruction-production-material',targetBinding=f.secondBinding
+ if(kind!=='owner'){
+  const employee=await f.employee('旧交办执行员工');await f.bind(employee)
+  targetToken='legacy-employee-'+employee.id
+  const credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:f.second.id,name:'旧交办员工账号',upstreamSubject:'legacy-employee-'+employee.id,action:'replace',accountConfirmed:true,material:{token:targetToken}})
+  targetBinding=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:employee.id},connectionId:f.second.id,credentialId:credential.id,state:'active'})
+  role=await f.enable(employee,[f.grant(),f.grant('search','{}',f.second.id)])
+ }
+ await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:role?{kind:'employee',id:role.id}:{kind:'owner'},connectionId:f.connection.id})
+ const work=kind==='report'?await instructionReport(f,source,references?[selected.requestId]:[],[role!]):await instructionTask(f,source,references?[selected.requestId]:[],role)
+ const create=()=>work.create(0),task=await create()
+ return {...f,source,selected,role,work,create,task,targetToken,targetBinding}
+}
+for(const kind of ['owner','employee','report'] as const)test('旧原交办缺少目标依据不得默认准备，手动确认后只对新运行生效：'+kind,async()=>{
+ const f=await legacyInstructionFixture(kind),{task}=f,before=requests.length
+ await pool.query('delete from teloa_task_application_targets where owner_id=$1 and task_id=$2',[f.owner,task.id])
+ assert.equal((await f.create()).id,task.id)
+ const prepared=await prepareInstructionTask(f,task,f.role)
+ await assert.rejects(prepared.runs.preparationTarget(f.owner,{taskId:task.id,expectedTaskVersion:task.version}),{code:'teloa/dependency-unavailable'})
+ await assert.rejects(prepared.prepare(),{code:'teloa/dependency-unavailable'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_task_runs where owner_id=$1',[f.owner])).rows[0].n,0);assert.equal(requests.length,before)
+ await f.app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,expectedVersion:0,targets:[f.selected.target]})
+ await prepared.runs.preparationTarget(f.owner,{taskId:task.id,expectedTaskVersion:task.version})
+ const run=await prepared.prepare();await prepared.runs.claim(f.owner,{runId:run.id});await f.execute({id:run.id,roleId:f.role?.id??null,sessionId:run.sessionId})
+ assert.equal(requests.at(-1)!.authorization,'Bearer '+f.targetToken);assert.equal(requests.length,before+1)
+})
+for(const kind of ['owner','employee','report'] as const)for(const state of ['prepared','claimed','empty-proof'] as const)test('旧原交办错误固定账号不能执行或被后来配置复活：'+kind+'/'+state,async()=>{
+ const f=await legacyInstructionFixture(kind),{task}=f
+ // 用真实准备获得固定默认账号，再去掉当年未保存的目标依据，保留原指令、Run 输入与账号绑定。
+ await f.app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,expectedVersion:1,targets:[]})
+ const prepared=await prepareInstructionTask(f,task,f.role);let run=await prepared.prepare()
+ if(state==='claimed')run=(await prepared.runs.claim(f.owner,{runId:run.id})).run
+ await pool.query('delete from teloa_task_application_targets where owner_id=$1 and task_id=$2',[f.owner,task.id])
+ if(state==='empty-proof')await pool.query('update teloa_task_run_application_targets set value=$3 where owner_id=$1 and run_id=$2',[f.owner,run.id,JSON.stringify({taskId:task.id,version:0,targets:[]})])
+ else await pool.query('delete from teloa_task_run_application_targets where owner_id=$1 and run_id=$2',[f.owner,run.id])
+ const original=(await pool.query('select * from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,run.id])).rows,before=requests.length,caller={id:run.id,roleId:f.role?.id??null,sessionId:run.sessionId}
+ assert.equal(original[0].value[0].connection.id,f.connection.id)
+ assert.deepEqual(await prepared.prepare(),run);assert.deepEqual(await prepared.runs.get(f.owner,{runId:run.id}),run)
+ await assert.rejects(prepared.runs.executionAdmission(f.owner,run.id),{code:'teloa/dependency-unavailable'})
+ if(state==='claimed')await assert.rejects(prepared.runs.toolPolicy(f.owner,{sessionId:run.sessionId}),{code:'teloa/dependency-unavailable'})
+ else await assert.rejects(prepared.runs.claim(f.owner,{runId:run.id}),{code:'teloa/dependency-unavailable'})
+ await assert.rejects(f.execute(caller),{code:'teloa/dependency-unavailable'});assert.equal(requests.length,before)
+ const current=await f.create()
+ await f.app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:current.version,expectedVersion:0,targets:[f.selected.target]})
+ await assert.rejects(f.execute(caller),{code:'teloa/dependency-unavailable'})
+ await assert.rejects(prepared.runs.executionAdmission(f.owner,run.id),{code:'teloa/dependency-unavailable'})
+ assert.deepEqual((await pool.query('select * from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,run.id])).rows,original)
+ if(state==='claimed'){
+  const stopped=await prepared.runs.requestStop(f.owner,{runId:run.id});assert.ok(stopped.stopRequestedAt);assert.equal(stopped.inputText,run.inputText);return
+ }
+ await prepared.runs.withdraw(f.owner,{runId:run.id})
+ const fresh=await prepareInstructionTask(f,current,f.role),next=await fresh.prepare()
+ await f.app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:current.version,expectedVersion:1,targets:[]})
+ assert.equal((await fresh.runs.claim(f.owner,{runId:next.id})).dispatch,true)
+ await f.execute({id:next.id,roleId:f.role?.id??null,sessionId:next.sessionId});assert.equal(requests.at(-1)!.authorization,'Bearer '+f.targetToken);assert.equal(requests.length,before+1)
+ assert.equal((await prepared.runs.get(f.owner,{runId:run.id})).inputText,run.inputText)
+})
+for(const kind of ['owner','employee','report'] as const)test('旧原交办固定账号与原指令吻合时继续使用原身份，仍服从撤权：'+kind,async()=>{
+ const f=await legacyInstructionFixture(kind),{task}=f,prepared=await prepareInstructionTask(f,task,f.role),run=await prepared.prepare(),before=requests.length
+ await pool.query('delete from teloa_task_run_application_targets where owner_id=$1 and run_id=$2',[f.owner,run.id])
+ await f.app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,expectedVersion:1,targets:[]})
+ const claimed=(await pool.query('select conversation_id from teloa_application_conversation_target_references where owner_id=$1 and id=$2',[f.owner,f.selected.requestId])).rows[0].conversation_id
+ await prepared.runs.executionAdmission(f.owner,run.id);assert.equal((await prepared.runs.claim(f.owner,{runId:run.id})).dispatch,true)
+ const caller={id:run.id,roleId:f.role?.id??null,sessionId:run.sessionId};await f.execute(caller);assert.equal(requests.at(-1)!.authorization,'Bearer '+f.targetToken)
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:f.targetBinding.version,subject:f.targetBinding.subject,connectionId:f.targetBinding.connectionId,credentialId:f.targetBinding.credentialId,state:'revoked'})
+ await assert.rejects(f.execute(caller),{code:'teloa/forbidden'});assert.equal(requests.length,before+1)
+ assert.equal((await pool.query('select 1 from teloa_task_run_application_targets where owner_id=$1 and run_id=$2',[f.owner,run.id])).rowCount,0)
+ assert.equal((await pool.query('select conversation_id from teloa_application_conversation_target_references where owner_id=$1 and id=$2',[f.owner,f.selected.requestId])).rows[0].conversation_id,claimed)
+ assert.equal((await prepared.runs.get(f.owner,{runId:run.id})).inputText,run.inputText)
+})
+for(const kind of ['owner','employee','report'] as const)test('旧原交办没有明确目标时保留固定默认账号，不回填或按新选择切换：'+kind,async()=>{
+ const f=await legacyInstructionFixture(kind,false),{task}=f,prepared=await prepareInstructionTask(f,task,f.role),run=await prepared.prepare(),before=requests.length
+ await pool.query('delete from teloa_task_run_application_targets where owner_id=$1 and run_id=$2',[f.owner,run.id])
+ await f.app.saveTaskTargets(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,expectedVersion:0,targets:[f.selected.target]})
+ await prepared.runs.claim(f.owner,{runId:run.id});await f.execute({id:run.id,roleId:f.role?.id??null,sessionId:run.sessionId})
+ assert.equal(requests.at(-1)!.authorization,'Bearer '+(f.role?f.key:f.ownerToken));assert.equal(requests.length,before+1)
+ assert.equal((await pool.query('select 1 from teloa_task_run_application_targets where owner_id=$1 and run_id=$2',[f.owner,run.id])).rowCount,0)
+})
+for(const invalid of ['missing','unclaimed','foreign-instruction','corrupt'] as const)test('旧原交办目标引用无法核验时拒绝原账号，不改占用：'+invalid,async()=>{
+ const f=await legacyInstructionFixture('owner'),{task}=f,prepared=await prepareInstructionTask(f,task),run=await prepared.prepare(),before=requests.length
+ await pool.query('delete from teloa_task_run_application_targets where owner_id=$1 and run_id=$2',[f.owner,run.id])
+ if(invalid==='missing')await pool.query('delete from teloa_application_conversation_target_references where owner_id=$1 and id=$2',[f.owner,f.selected.requestId])
+ else if(invalid==='unclaimed')await pool.query('update teloa_application_conversation_target_references set conversation_id=null where owner_id=$1 and id=$2',[f.owner,f.selected.requestId])
+ else if(invalid==='foreign-instruction')await pool.query('update teloa_application_conversation_target_references set conversation_id=$3 where owner_id=$1 and id=$2',[f.owner,f.selected.requestId,randomUUID()])
+ else await pool.query('update teloa_application_conversation_target_references set value=jsonb_set(value,\'{sessionId}\',\'"wrong-session"\') where owner_id=$1 and id=$2',[f.owner,f.selected.requestId])
+ const refs=(await pool.query('select * from teloa_application_conversation_target_references where owner_id=$1 and id=$2',[f.owner,f.selected.requestId])).rows,code=invalid==='missing'?'teloa/forbidden':invalid==='unclaimed'?'teloa/dependency-unavailable':invalid==='foreign-instruction'?'teloa/conflict':'teloa/storage-corrupt'
+ await assert.rejects(prepared.runs.executionAdmission(f.owner,run.id),{code});await assert.rejects(f.execute({id:run.id,roleId:null,sessionId:run.sessionId}),{code});assert.equal(requests.length,before)
+ assert.deepEqual((await pool.query('select * from teloa_application_conversation_target_references where owner_id=$1 and id=$2',[f.owner,f.selected.requestId])).rows,refs)
+})
 test('原指令转员工任务只传连接：与本人共用目标，实际 HTTP 使用员工专属账号',async()=>{
  const f=await instructionTargetFixture(),source=f.input(),selected=await f.select(source.sessionId,f.second.id),employee=await f.employee('接收指令目标员工');await f.bind(employee)
  const credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:f.second.id,name:'执行员工专属',upstreamSubject:'employee-target-account',action:'replace',accountConfirmed:true,material:{token:'employee-target-material'}})

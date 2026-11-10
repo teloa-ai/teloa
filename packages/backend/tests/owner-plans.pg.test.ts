@@ -30,7 +30,7 @@ async function sourceBackedInput(owner:string){
 test('本人自动化保留独立执行身份，不进入通用团队的自动化配置或历史',async()=>{
  sourceActive=true;confirmed=true
  const owner=randomUUID(),service=new PlanService(pool,clock,undefined,undefined,undefined,undefined,authority),request=input(),plan=await service.createConfirmed(owner,request),db=await pool.connect()
- try{const snapshot=await readTeamConfigurationCompositionInTransaction(db,owner,'general');assert.equal(snapshot.format,'teloa.team-configuration/v6');if(snapshot.format==='teloa.team-configuration/v6')assert.deepEqual(snapshot.plans,[])}finally{db.release()}
+ try{const snapshot=await readTeamConfigurationCompositionInTransaction(db,owner,'general');assert.ok('plans' in snapshot);assert.deepEqual(snapshot.plans,[])}finally{db.release()}
  assert.equal(plan.roleId,null);assert.deepEqual(await new TeamConfigurationRevisionService(pool).current({ownerId:owner,scopeIds:['general']},{scope:'general'}),{revision:null,matchesCurrent:false})
  assert.equal((await pool.query('select count(*)::int n from teloa_team_configuration_plan_refs where owner_id=$1',[owner])).rows[0].n,0)
 })

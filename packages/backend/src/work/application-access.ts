@@ -1,5 +1,5 @@
 import {readStoredTask} from './tasks.ts'
-import {assertReassignmentTaskApplicationBasis} from './business-reassignment-applications.ts'
+import {assertTaskApplicationBasis} from './task-application-basis.ts'
 import {roleSupportsScope,type WorkTask} from '@teloa/contract'
 import {readApplicationSelectionsRequest,type ApplicationSelection} from '@teloa/contract'
 import {applicationSelections,applyApplicationSelections,storedApplicationSelection,selectApplicationRules} from './application-selections.ts'
@@ -10,7 +10,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,applicationBaseUrl,applicationFields,applicationId,applicationKey,applicationSubjectKey,applicationText,applicationVersion,applicationOperationGrants,applicationGrantRule,applicationCallToolName,assertApplicationParameters,readApplicationConnection,readApplicationCredential,readApplicationBinding,readApplicationDefault,readApplicationSubject,readApplicationOperationGrant,readApplicationParameterLimits,readMarketLibraryEntry,industryUpdateCanonical,type ApplicationConnection,type ApplicationCredential,type ApplicationBinding,type ApplicationSubject,type ApplicationOperationGrant,type ApplicationAccessView,type ApplicationDefault,type TaskToolArgumentRule} from '@teloa/contract'
 import {readMarketApplicationResource,type MarketContentStore} from '../market/content-store.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
-import {readApplicationMcpCatalog,readApplicationMcpTool,type ApplicationMcpTool,type ApplicationMcpCatalog,type ApplicationMcpToolDefinition} from '@teloa/contract'
+import {readApplicationMcpCatalog,type ApplicationMcpTool,type ApplicationMcpCatalog,type ApplicationMcpToolDefinition} from '@teloa/contract'
 import {applicationMcpCatalog,applicationMcpContext,applicationMcpContextMatches,applicationMcpGrantedTool,applicationMcpHash,nextApplicationMcpTools,type ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {applicationRestrictedHttpOperation,readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
 import {applicationSkillName,applicationSkillHttpOrigin,applicationSkillHttpSecret,applicationSkillHttpMappingMatches,applicationSkillHttpScopeUsable,readApplicationSkillHttpSource,readApplicationSkillHttpMapping,type ApplicationSkillHttpSource,type ApplicationSkillHttpMapping} from '@teloa/contract'
@@ -33,7 +33,8 @@ export type ApplicationMaterial=Record<string,string>
 /** 材料只进宿主安全存储；数据库、审计及浏览器读接口只保存不可变引用。 */
 export type ApplicationMaterialStore={put:(owner:string,id:string,value:ApplicationMaterial)=>Promise<void>;read:(owner:string,id:string)=>Promise<ApplicationMaterial>}
 type StoredCredential={credential:ApplicationCredential;materialId:string}
-export type ApplicationRunBinding={connection:ApplicationConnection;bindingId:string;bindingVersion:number;credentialId:string|null;credentialAuthorizationVersion:number|null;upstreamSubject:string|null;ownerPermissionVersion:number|null;grants:ApplicationOperationGrant[];mcpTools?:ApplicationMcpTool[];skillHttpMappings?:ApplicationSkillHttpMapping[]}
+export type {ApplicationRunBinding} from './application-run-bindings.ts'
+import {readRunBindings,type ApplicationRunBinding} from './application-run-bindings.ts'
 export type ApplicationConversationIdentity={messageId:string;seq:number;contextFingerprint:string;targetReferences?:string[]}
 /** conversation 只由真实本人会话宿主构造，不能由工具参数或浏览器请求提供。 */
 export type ApplicationCaller={id:string;roleId:string|null;sessionId:string;conversation?:ApplicationConversationIdentity}
@@ -53,27 +54,6 @@ function conversationCaller(owner:string,sessionId:string,conversation:Applicati
 const json=<T>(row:Record<string,unknown>|undefined,read:(value:unknown)=>T):T=>{if(!row)throw unavailable();try{return read(row.value)}catch{throw corrupt()}}
 function storedCredential(value:unknown):StoredCredential{const row=applicationFields(value,['credential','materialId']);return {credential:readApplicationCredential(row.credential),materialId:applicationId(row.materialId)}}
 const readDefault=readApplicationDefault
-function readRunBindings(value:unknown):ApplicationRunBinding[]{
- try{
-  if(!Array.isArray(value)||!value.length||value.length>128)throw corrupt()
-  const rows=value.map(raw=>{
-   const row=applicationFields(raw,['connection','bindingId','bindingVersion','credentialId','credentialAuthorizationVersion','upstreamSubject','ownerPermissionVersion','grants','mcpTools','skillHttpMappings']),c=readApplicationConnection(row.connection)
-   if(!Array.isArray(row.grants)||!row.grants.length||row.grants.length>128)throw corrupt()
-   const grants=applicationOperationGrants([applicationGrantRule(row.grants.map(readApplicationOperationGrant))])
-   if(grants.some(grant=>grant.connectionId!==c.id||grant.application!==applicationKey(c.definition)))throw corrupt()
-   const credentialId=row.credentialId===null?null:applicationId(row.credentialId),credentialAuthorizationVersion=row.credentialAuthorizationVersion===null?null:applicationVersion(row.credentialAuthorizationVersion),upstreamSubject=row.upstreamSubject===null?null:applicationText(row.upstreamSubject)
-   if(c.definition.authentication.kind==='none'?credentialId!==null||credentialAuthorizationVersion!==null||upstreamSubject!==null:credentialId===null||credentialAuthorizationVersion===null||upstreamSubject===null)throw corrupt()
-   const mcpTools=row.mcpTools===undefined?undefined:Array.isArray(row.mcpTools)?row.mcpTools.map(readApplicationMcpTool):undefined
-   if(c.definition.capabilities.kind==='mcp'&&(!mcpTools||mcpTools.length!==grants.length||grants.some(grant=>!mcpTools.some(tool=>tool.name===grant.operation&&tool.hash===grant.toolHash&&tool.revision===grant.toolRevision))))throw corrupt()
-   if(row.skillHttpMappings!==undefined&&(!Array.isArray(row.skillHttpMappings)||row.skillHttpMappings.length>128))throw corrupt()
-   const skillHttpMappings=(row.skillHttpMappings as unknown[]|undefined)?.map(readApplicationSkillHttpMapping)
-   if(skillHttpMappings?.some(mapping=>mapping.connectionId!==c.id||mapping.application!==applicationKey(c.definition)))throw corrupt()
-   return {...(mcpTools?{mcpTools}:{}),...(skillHttpMappings?{skillHttpMappings}:{}),connection:c,bindingId:applicationId(row.bindingId),bindingVersion:applicationVersion(row.bindingVersion),credentialId,credentialAuthorizationVersion,upstreamSubject,ownerPermissionVersion:row.ownerPermissionVersion===null?null:applicationVersion(row.ownerPermissionVersion),grants}
-  })
-  if(new Set(rows.map(row=>applicationKey(row.connection.definition))).size!==rows.length)throw corrupt()
-  return rows
- }catch{throw corrupt()}
-}
 export async function initializeApplicationAccess(pool:Pool):Promise<void>{await initializeTaskApplicationTargets(pool);await pool.query(`
  create table if not exists teloa_application_connections(owner_id text not null,id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,id));
  create table if not exists teloa_application_credentials(owner_id text not null,id uuid not null,version integer not null check(version>0),connection_id uuid not null,value jsonb not null,primary key(owner_id,id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
@@ -575,7 +555,7 @@ export class ApplicationAccessService{
  private async runIdentity(db:PoolClient,owner:string,run:ApplicationCaller,application:string){
    const row=run.conversation?await this.conversationContext(db,owner,run):(await db.query('select owner_id,role_id,task_id,session_id,tool_argument_rules from teloa_task_runs where owner_id=$1 and id=$2',[owner,run.id])).rows[0]
    if(!row||(!run.conversation&&row.role_id!==run.roleId)||row.session_id!==run.sessionId)throw forbidden()
-   if(!run.conversation)await assertReassignmentTaskApplicationBasis(db,owner,row.task_id,{runId:run.id})
+   if(!run.conversation)await assertTaskApplicationBasis(db,owner,row.task_id,{runId:run.id})
    const subject:ApplicationSubject=run.roleId?{kind:'employee',id:run.roleId}:{kind:'owner'}
    const saved=(await db.query('select * from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[owner,run.id])).rows[0]
    if(!saved||saved.subject_key!==applicationSubjectKey(subject)||!Array.isArray(saved.value))throw unavailable()
@@ -619,7 +599,7 @@ export function validateApplicationMaterial(c:ApplicationConnection,material:App
 }
 /** 与真实任务准备同一事务保存，不在第一次调用时猜账号或借用全局身份。 */
 export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId?:string;sessionId?:string},previous?:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId:string;sessionId:string},targets?:ApplicationWorkTargets):Promise<void>{
- if(run.taskId)await assertReassignmentTaskApplicationBasis(db,owner,run.taskId,previous?{runId:previous.id}:{fresh:true})
+ if(run.taskId)await assertTaskApplicationBasis(db,owner,run.taskId,previous?{runId:previous.id}:{fresh:true})
  if(previous&&(!run.roleId||run.roleId!==previous.roleId||run.taskId!==previous.taskId||run.sessionId!==previous.sessionId||!isDeepStrictEqual(run.argumentRules,previous.argumentRules)))throw corrupt()
  const taskTargets=run.taskId?(previous?await readRunTaskTargets(db,owner,previous.id,run.taskId):await readTaskTargets(db,owner,run.taskId)):undefined
  const saveTargets=async()=>{if(taskTargets)await saveRunTaskTargets(db,owner,run.id,taskTargets)}

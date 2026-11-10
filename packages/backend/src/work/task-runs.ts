@@ -5,7 +5,7 @@ import {prepareRoleApplicationRules} from './role-application-readiness.ts'
 import {MarketContentStore} from '../market/content-store.ts'
 import {readRoleRunSkillSelection,type RoleRunSkillBinding,type RoleRunSkillSelection} from './task-run-skills.ts'
 import {prepareApplicationRunBindings} from './application-access.ts'
-import {assertReassignmentTaskApplicationBasis} from './business-reassignment-applications.ts'
+import {assertTaskApplicationBasis} from './task-application-basis.ts'
 import {fixedRoleConfiguration,compatibleRoleVersion} from './role-configuration-revisions.ts'
 import {readGroupRunPublication} from './group-run-publication.ts'
 import {requireProjectWorkEmployee} from './project-employees.ts'
@@ -408,7 +408,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(run.executor?.kind==='owner'){const current=await this.currentOwner(db,owner,row.request_spec,row.task_state_version??undefined);await assertRunKnowledgeCurrent(db,owner,current.task.scope,run.knowledge);return combineWorkAccessLeases([current.grant.admission,{assertCurrent:()=>{if(stopEpoch(owner,runId)!==capturedStop)throw new WorkError('teloa/forbidden','本人已停止本次执行。')}}])}
    const taskRow=(await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for share',[owner,run.taskId])).rows[0]
    if(!taskRow||!roleRow)throw new WorkError('teloa/forbidden','工作角色或任务已不可用。')
-   await assertReassignmentTaskApplicationBasis(db,owner,run.taskId,{runId})
+   await assertTaskApplicationBasis(db,owner,run.taskId,{runId})
    if(run.textCapability)await assertRunTextControlsCurrent(db,owner,run.textCapability,run.lineage,run.id)
    if(run.analysisScope)await assertRunAnalysisControls(db,owner,run.analysisScope,run.id)
    if(run.analysisScope){const fixed=await this.current(db,owner,row.request_spec,row.task_state_version??undefined,undefined,run.roleSnapshot),context=readStoredRunGroupContext(await this.groupContext?.(db,owner,fixed.task,fixed.role,JSON.parse(run.inputText).groupContinuation?.references,{kind:'frozen',taskVersion:run.taskVersion,ownerRequest:run.groupContext?.ownerRequest}));assertRunAnalysisContext(run.analysisScope,owner,{id:run.taskId,version:run.taskVersion},fixed.role,context,run.lineage);await this.recheckAnalysisInputs(db,owner,run,fixed.task,fixed.role,fixed.roleAdmission)}
@@ -428,6 +428,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   if(run.state!=='ended'||run.evidence?.state!=='ended'||run.evidence.reason!=='error'&&!(run.evidence.reason==='completed'&&run.executor?.kind==='owner')||run.stopRequestedAt!==null||!run.lineage)throw new WorkError('teloa/conflict','原执行不接受失败重试。')
   if(run.executor?.kind==='owner'){
    await this.retryTaskVersionInTransaction(db,owner,run)
+   await assertTaskApplicationBasis(db,owner,run.taskId,{fresh:true})
    return (await new OwnerWorkAuthority(this.pool,this.ownerPlans).current(db,owner,run.executor)).admission
   }
   if(!run.roleSnapshot)throw new WorkError('teloa/conflict','原员工执行快照不可核对。')
@@ -435,7 +436,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   const taskRow=(await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for share',[owner,run.taskId])).rows[0]
   if(!roleRow||!taskRow)throw new WorkError('teloa/forbidden','原任务或角色不可用。')
   const task=readStoredTask(taskRow),fixed=JSON.parse(run.inputText) as {task?:{id?:unknown;scope?:unknown;goal?:unknown}}
-  await assertReassignmentTaskApplicationBasis(db,owner,task.id,{fresh:true})
+  await assertTaskApplicationBasis(db,owner,task.id,{fresh:true})
   if(fixed.task?.id!==task.id||fixed.task.scope!==task.scope||fixed.task.goal!==task.goal||task.assigneeRoleId!==run.roleId||!await compatibleRoleVersion(db,readStoredRole(roleRow),task.assigneeRoleVersion!))throw new WorkError('teloa/conflict','原任务目标或负责人已变化，请核对原交办。')
   return this.authorizeRole(db,owner,task,readStoredRole(roleRow),run.roleSnapshot,false,sourceFollowupPlanAdmission(run))
  }
@@ -550,6 +551,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
     const task=readStoredTask((await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for share',[owner,row.taskId])).rows[0])
     if(task.version!==row.expectedTaskVersion)throw new WorkError('teloa/version-conflict','任务已变化，请刷新核对。')
     if(!['ready','paused','blocked'].includes(task.state)||!isDeepStrictEqual(task.executor,grant.executor))throw new WorkError('teloa/conflict','当前任务不能开启新执行。')
+    await assertTaskApplicationBasis(db,owner,task.id,{fresh:true})
     if(grant.plan){const context=readRunPlanContext(await this.planContext?.(db,owner,task.id)),lineage=await new WorkLineageService(this.pool,this.identity).readInTransaction(db,owner,{taskId:task.id});if(!context||lineage?.definition?.planId!==grant.plan.planId||lineage.definition.definitionVersion!==grant.plan.configVersion)throw new WorkError('teloa/forbidden','本人计划领取来源无法核对。')}
     grant.admission.assertCurrent();await db.query('commit');return {taskId:task.id,taskVersion:task.version,title:task.title,roleId:null,roleVersion:null,executor:grant.executor,...(grant.plan?{ownerPlanPolicy:grant.plan.policy,...(grant.plan.policy.agentPresetId?{agentPresetId:grant.plan.policy.agentPresetId}:{})}:{})}
    }
@@ -561,7 +563,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(task.version!==row.expectedTaskVersion||task.assigneeRoleId!==role.id)throw new WorkError('teloa/version-conflict','任务已变化，请刷新核对。')
    if(!['ready','paused','blocked'].includes(task.state))throw new WorkError('teloa/conflict','任务当前不能开启新执行。')
    await assertAssignedRoleVersion(db,task,role)
-   await assertReassignmentTaskApplicationBasis(db,owner,task.id,{fresh:true})
+   await assertTaskApplicationBasis(db,owner,task.id,{fresh:true})
    const admission=await this.authorizeRole(db,owner,task,role)
    const groupContext=readStoredRunGroupContext(await this.groupContext?.(db,owner,task,role))
    const executionMode=groupContext?await readGroupTaskExecutionMode(db,owner,task.id):null
@@ -1295,7 +1297,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    // 只有真实来源账本或明确续办回执能选择原版本；先持员工/任务锁，再核验原 Run。
    const previousRun=prepareContinuation?(row.sourceFollowup?await this.readVerified(db,owner,(await db.query('select * from teloa_task_runs where owner_id=$1 and id=$2 for share',[owner,readTaskRunSourceFollowup(row.sourceFollowup).originalRunId])).rows[0]):await this.sourceContinuationInTransaction(db,owner,row)):null
    const applicationRun=completionRun??previousRun??this.sourcePlanRuns.get(row)
-   await assertReassignmentTaskApplicationBasis(db,owner,task.id,applicationRun?{runId:applicationRun.id}:fixedSnapshot?{}:{fresh:true})
+   await assertTaskApplicationBasis(db,owner,task.id,applicationRun?{runId:applicationRun.id}:fixedSnapshot?{}:{fresh:true})
    if(previousRun&&(!previousRun.roleSnapshot||!previousRun.lineage||!previousRun.agentPresetId||previousRun.executor||previousRun.taskId!==task.id||previousRun.roleId!==currentRole.id||previousRun.sessionId!==row.sessionId||previousRun.linkVersion!==row.expectedLinkVersion||previousRun.textCapability||previousRun.analysisScope))throw new WorkError('teloa/conflict','原执行缺少可核验的续办配置。')
    const fixed=fixedSnapshot??previousRun?.roleSnapshot,role=fixed?await fixedRoleConfiguration(db,currentRole,fixed.version):currentRole
    await requireProjectWorkEmployee(db,owner,role.id,{taskId:task.id,groupId:task.groupId})
@@ -1321,6 +1323,8 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   const stored=(await db.query('select * from teloa_tasks where owner_id=$1 and id=$2 for update',[owner,row.taskId])).rows[0]
   if(!stored)throw new WorkError('teloa/forbidden','任务不属于本人。')
   const task=readStoredTask(stored)
+  const applicationRun=completionRun??this.sourcePlanRuns.get(row)
+  await assertTaskApplicationBasis(db,owner,task.id,applicationRun?{runId:applicationRun.id}:{fresh:true})
   if(!isDeepStrictEqual(task.executor,grant.executor)||!grant.plan&&stored.request_id!==workRequestChildId(grant.source.requestId,'task'))throw new WorkError('teloa/forbidden','任务与本人原交办不一致。')
   if(task.version!==(stateVersion??row.expectedTaskVersion))throw new WorkError('teloa/version-conflict','任务已变化，请核对原工作。')
   if(completionRun?task.state!=='waiting':stateVersion?task.state!=='running':!['ready','paused','blocked'].includes(task.state))throw new WorkError('teloa/conflict','本次工作不能继续执行。')

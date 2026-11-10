@@ -9,7 +9,7 @@ export function applicationInstructionId(owner:string,sessionId:string,messageId
  return h.slice(0,8)+'-'+h.slice(8,12)+'-5'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32)
 }
 /** claim 与调用者同事务提交；行锁使普通对话准备和任务创建也不能跨指令复用引用。 */
-export async function conversationApplicationTargets(db:Db,owner:string,sessionId:string,references:string[],context:{instructionId?:string;employee?:EmployeeMentionReference;claim?:false}={}):Promise<ApplicationTarget[]>{
+export async function conversationApplicationTargets(db:Db,owner:string,sessionId:string,references:string[],context:{instructionId?:string;employee?:EmployeeMentionReference;claim?:false;requireClaim?:true}={}):Promise<ApplicationTarget[]>{
  const ids=readApplicationTargetReferenceIds(references)
  if(!ids.length)return []
  const conversationId=context.instructionId,claim=conversationId!==undefined&&context.claim!==false
@@ -21,6 +21,7 @@ export async function conversationApplicationTargets(db:Db,owner:string,sessionI
   try{request=readApplicationTargetReferenceRequest(row.value);if(request.requestId!==row.id||request.sessionId!==row.session_id)throw Error()}catch{throw new WorkError('teloa/storage-corrupt','应用目标引用记录不完整。')}
   if(row.session_id!==sessionId)throw new WorkError('teloa/forbidden','应用目标属于其他会话，请重新选择连接。')
   if((request.employee?encodeEmployeeMention(request.employee):null)!==(context.employee?encodeEmployeeMention(context.employee):null))throw new WorkError('teloa/conflict','应用目标的接手员工已变化，请为本条消息重新选择连接；原文已保留。')
+  if(context.requireClaim&&row.conversation_id===null)throw new WorkError('teloa/dependency-unavailable','旧应用目标未记录原指令归属，请在任务详情确认目标后准备新的运行。')
   if(row.conversation_id!==null&&row.conversation_id!==conversationId)throw new WorkError('teloa/conflict','应用目标已用于另一条指令，请为本条消息重新选择连接。')
   const previous=targets.get(request.target.application)
   if(previous&&previous.connectionId!==request.target.connectionId)throw new WorkError('teloa/conflict','同一应用选择了不同连接，请明确本条消息的目标。')
