@@ -109,7 +109,7 @@ export {runContextMode,runContextNotice,runContextToolNames,runKnowledgeCatalog,
 export {readRunKnowledge,type RunKnowledge} from './work/task-run-knowledge.ts'
 export {RoleToolGrantService,initializeRoleToolGrants,readRoleToolGrant,type RoleToolGrant} from './work/role-tool-grants.ts'
 export {WebAccessPolicyService,TaskRunWebAccessService,initializeWebAccessPolicy,initializeTaskRunWebAccess,readWebAccessPolicyRow,webAccessPolicyDefaults} from './work/web-access.ts'
-export {MarketContentStore,readMarketApplicationResource,atomicContentIdentity,initializeMarketContents,normalizeMarketSourceTrust,marketTrustHash,marketPublicationMetadata,marketPublicationRequiredLocales} from './market/content-store.ts'
+export {MarketContentStore,readMarketApplicationResource,readMarketApplicationProgram,atomicContentIdentity,initializeMarketContents,normalizeMarketSourceTrust,marketTrustHash,marketPublicationMetadata,marketPublicationRequiredLocales} from './market/content-store.ts'
 export {MarketLibraryService,initializeMarketLibrary} from './market/library.ts'
 export {GithubSourceService,initializeGithubSources,type GithubHttpPort,type GithubHttpRequest,type GithubHttpResponse,type GithubSourceReceipt} from './market/github-source.ts'
 export {GithubImportService,type GithubImportSource} from './market/github-import.ts'

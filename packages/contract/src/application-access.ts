@@ -8,10 +8,11 @@ import {applicationRestrictedHttpOperation,applicationHttpMaxArgumentLength,read
 import {readApplicationTls,type ApplicationTls} from './application-tls.ts'
 import {readApplicationProxy,readApplicationProxyCredential,type ApplicationProxy,type ApplicationProxyCredential} from './application-proxy.ts'
 import {readApplicationOAuth,type ApplicationOAuth} from './application-oauth.ts'
+import {readApplicationProgramPermission,type ApplicationProgramPermission} from './application-program-permission.ts'
 
 export const applicationCallToolName='teloa_application_call'
 export const applicationManagementToolNames=['teloa_employee_application_connections','teloa_employee_application_get','teloa_employee_application_binding','teloa_employee_application_permissions','teloa_employee_application_default','teloa_employee_application_selection','teloa_employee_application_discover'] as const
-export const applicationAccessEndpoints=['applications/list','applications/connection','applications/credential','applications/proxy-credential','applications/binding','applications/default','applications/permissions','applications/discover','applications/selections','applications/project-targets/get','applications/project-targets/save','applications/task-targets/get','applications/task-targets/save','applications/conversation-targets/list','applications/conversation-targets/select'] as const
+export const applicationAccessEndpoints=['applications/list','applications/connection','applications/credential','applications/proxy-credential','applications/program-permission','applications/binding','applications/default','applications/permissions','applications/discover','applications/selections','applications/project-targets/get','applications/project-targets/save','applications/task-targets/get','applications/task-targets/save','applications/conversation-targets/list','applications/conversation-targets/select'] as const
 export type ApplicationSubject={kind:'owner'}|{kind:'employee';id:string}|{kind:'service';id:string}
 export type ApplicationConnection={id:string;version:number;authorizationVersion?:number;libraryEntryId:string;name:string;environment:string;baseUrl:string;network:'public'|'private';tls?:ApplicationTls;proxy?:ApplicationProxy;oauth?:ApplicationOAuth;state:'active'|'disabled';definition:ApplicationDefinition}
 /** 旧连接无独立授权代次时以当时版本为边界，不能推测更早的启停历史。 */
@@ -26,7 +27,7 @@ export type ApplicationDefault={subject:ApplicationSubject;application:string;co
 export type ApplicationParameterLimits=Record<string,(string|number|boolean)[]>
 /** 与既有员工工具授权共用记录。这里只描述操作许可，绑定密钥不会生成此记录。 */
 export type ApplicationOperationGrant={application:string;connectionId:string;operation:string;parameterLimits:string;confirmation:'always'|'never';toolHash?:string;toolRevision?:number;httpScope?:string}
-export type ApplicationAccessView={proxyCredentials?:ApplicationProxyCredential[];selections?:ApplicationSelection[];connections:ApplicationConnection[];credentials:ApplicationCredential[];bindings:ApplicationBinding[];defaults:ApplicationDefault[];ownerPermissions:ApplicationOperationGrant[];ownerPermissionVersion:number;catalogs:ApplicationMcpCatalog[]}
+export type ApplicationAccessView={programPermissions?:ApplicationProgramPermission[];proxyCredentials?:ApplicationProxyCredential[];selections?:ApplicationSelection[];connections:ApplicationConnection[];credentials:ApplicationCredential[];bindings:ApplicationBinding[];defaults:ApplicationDefault[];ownerPermissions:ApplicationOperationGrant[];ownerPermissionVersion:number;catalogs:ApplicationMcpCatalog[]}
 const fail=()=>new WorkError('teloa/invalid-input','应用连接、身份或操作范围格式不正确。')
 export const applicationUuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 export function applicationFields(value:unknown,keys:readonly string[]):Record<string,unknown>{if(!isRecord(value)||Object.keys(value).some(key=>!keys.includes(key)))throw fail();return value}
@@ -57,7 +58,7 @@ export function readApplicationCredential(value:unknown):ApplicationCredential{c
 export function readApplicationBinding(value:unknown):ApplicationBinding{const row=applicationFields(value,['id','version','subject','connectionId','credentialId','state']);if(!['active','revoked'].includes(String(row.state)))throw fail();return {id:applicationId(row.id),version:applicationVersion(row.version),subject:readApplicationSubject(row.subject),connectionId:applicationId(row.connectionId),credentialId:row.credentialId===null?null:applicationId(row.credentialId),state:row.state as ApplicationBinding['state']}}
 export function readApplicationDefault(value:unknown):ApplicationDefault{const row=applicationFields(value,['subject','application','connectionId','version']);return {subject:readApplicationSubject(row.subject),application:applicationText(row.application,260),connectionId:applicationId(row.connectionId),version:applicationVersion(row.version)}}
 export function readApplicationAccessView(value:unknown):ApplicationAccessView{
- const row=applicationFields(value,['connections','credentials','bindings','defaults','ownerPermissions','ownerPermissionVersion','catalogs','selections','proxyCredentials'])
+ const row=applicationFields(value,['connections','credentials','bindings','defaults','ownerPermissions','ownerPermissionVersion','catalogs','selections','proxyCredentials','programPermissions'])
  for(const key of ['connections','credentials','bindings','defaults','ownerPermissions'])if(!Array.isArray(row[key]))throw fail()
  const connections=(row.connections as unknown[]).map(readApplicationConnection),credentials=(row.credentials as unknown[]).map(readApplicationCredential),bindings=(row.bindings as unknown[]).map(readApplicationBinding)
  for(const list of [connections,credentials,bindings])if(new Set(list.map(value=>value.id)).size!==list.length)throw fail()
@@ -70,7 +71,9 @@ export function readApplicationAccessView(value:unknown):ApplicationAccessView{
  if(selections&&new Set(selections.map(s=>s.roleId)).size!==selections.length)throw fail()
  const proxyCredentials=row.proxyCredentials===undefined?undefined:Array.isArray(row.proxyCredentials)?row.proxyCredentials.map(readApplicationProxyCredential):(()=>{throw fail()})()
  if(proxyCredentials&&new Set(proxyCredentials.map(c=>c.connectionId)).size!==proxyCredentials.length)throw fail()
- return {...proxyCredentials?{proxyCredentials}:{},...selections?{selections}:{},connections,credentials,bindings,defaults,ownerPermissions,ownerPermissionVersion:applicationVersion(row.ownerPermissionVersion,true),catalogs}
+ const programPermissions=row.programPermissions===undefined?undefined:Array.isArray(row.programPermissions)?row.programPermissions.map(readApplicationProgramPermission):(()=>{throw fail()})()
+ if(programPermissions&&new Set(programPermissions.map(p=>p.connectionId)).size!==programPermissions.length)throw fail()
+ return {...programPermissions?{programPermissions}:{},...proxyCredentials?{proxyCredentials}:{},...selections?{selections}:{},connections,credentials,bindings,defaults,ownerPermissions,ownerPermissionVersion:applicationVersion(row.ownerPermissionVersion,true),catalogs}
 }
 export function readApplicationParameterLimits(value:unknown):ApplicationParameterLimits{
  if(!isRecord(value)||Object.keys(value).length>100)throw fail()

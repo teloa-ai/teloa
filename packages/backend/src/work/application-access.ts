@@ -1,4 +1,6 @@
 import {storedApplicationProxyCredential,currentApplicationProxyIdentity,assertApplicationProxyCredential,validateApplicationProxyMaterial,applicationProxyCredentialFacts,type ApplicationProxyIdentity} from './application-proxy-credentials.ts'
+import {storedApplicationProgramPermission,currentApplicationProgramPermission,assertApplicationProgramPermission,applicationProgramPermissionFacts} from './application-program-permissions.ts'
+import {applicationProgramDigest,readApplicationProgramPermission,type ApplicationProgramPermission} from '@teloa/contract'
 import {readStoredTask} from './tasks.ts'
 import {readApplicationTls,readApplicationProxy,readApplicationProxyCredential,readApplicationOAuth,type ApplicationProxyCredential} from '@teloa/contract'
 import {validateApplicationTls} from './application-tls.ts'
@@ -11,7 +13,7 @@ import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,applicationBaseUrl,applicationFields,applicationId,applicationKey,applicationSubjectKey,applicationText,applicationVersion,applicationOperationGrants,applicationGrantRule,applicationCallToolName,assertApplicationParameters,readApplicationConnection,readApplicationCredential,readApplicationBinding,readApplicationDefault,readApplicationSubject,readApplicationOperationGrant,readApplicationParameterLimits,readMarketLibraryEntry,industryUpdateCanonical,type ApplicationConnection,type ApplicationCredential,type ApplicationBinding,type ApplicationSubject,type ApplicationOperationGrant,type ApplicationAccessView,type ApplicationDefault,type TaskToolArgumentRule} from '@teloa/contract'
-import {readMarketApplicationResource,type MarketContentStore} from '../market/content-store.ts'
+import {readMarketApplicationResource,readMarketApplicationProgram,type MarketContentStore} from '../market/content-store.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
 import {readApplicationMcpCatalog,type ApplicationMcpTool,type ApplicationMcpCatalog,type ApplicationMcpToolDefinition} from '@teloa/contract'
 import {applicationMcpCatalog,applicationMcpContext,applicationMcpContextMatches,applicationMcpGrantedTool,applicationMcpHash,nextApplicationMcpTools,type ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
@@ -59,6 +61,7 @@ function storedCredential(value:unknown):StoredCredential{const row=applicationF
 const readDefault=readApplicationDefault
 export async function initializeApplicationAccess(pool:Pool):Promise<void>{await initializeTaskApplicationTargets(pool);await pool.query(`
  create table if not exists teloa_application_connections(owner_id text not null,id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,id));
+ create table if not exists teloa_application_program_permissions(owner_id text not null,connection_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,connection_id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
  create table if not exists teloa_application_proxy_credentials(owner_id text not null,connection_id uuid not null,version integer not null check(version>0),value jsonb not null,primary key(owner_id,connection_id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
  create table if not exists teloa_application_credentials(owner_id text not null,id uuid not null,version integer not null check(version>0),connection_id uuid not null,value jsonb not null,primary key(owner_id,id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
  create table if not exists teloa_application_bindings(owner_id text not null,id uuid not null,version integer not null check(version>0),subject_key text not null,connection_id uuid not null,value jsonb not null,primary key(owner_id,id),unique(owner_id,subject_key,connection_id),foreign key(owner_id,connection_id) references teloa_application_connections(owner_id,id));
@@ -91,15 +94,16 @@ async function binding(db:Db,owner:string,subject:ApplicationSubject,connectionI
  const row=(await db.query(`select * from teloa_application_bindings where owner_id=$1 and subject_key=$2 and connection_id=$3${lock?' for share':''}`,[owner,applicationSubjectKey(subject),connectionId])).rows[0],value=json(row,readApplicationBinding)
  if(value.id!==row.id||value.version!==row.version||value.connectionId!==connectionId||applicationSubjectKey(value.subject)!==applicationSubjectKey(subject))throw corrupt();return value
 }
-async function currentIdentity(db:Db,owner:string,subject:ApplicationSubject,c:ApplicationConnection,lock=false):Promise<{binding:ApplicationBinding;credential:StoredCredential|null;proxy?:ApplicationProxyIdentity}>{
+async function currentIdentity(db:Db,owner:string,subject:ApplicationSubject,c:ApplicationConnection,lock=false):Promise<{binding:ApplicationBinding;credential:StoredCredential|null;proxy?:ApplicationProxyIdentity;program?:ApplicationProgramPermission}>{
  if(c.state!=='active')throw unavailable()
+ const program=await currentApplicationProgramPermission(db,owner,c,lock)
  const proxy=await currentApplicationProxyIdentity(db,owner,c,lock)
  const b=await binding(db,owner,subject,c.id,lock);if(b.state!=='active')throw forbidden()
- if(c.definition.authentication.kind==='none'){if(b.credentialId!==null)throw corrupt();return {binding:b,credential:null,...(proxy?{proxy}:{})}}
+ if(c.definition.authentication.kind==='none'){if(b.credentialId!==null)throw corrupt();return {binding:b,credential:null,...(proxy?{proxy}:{}),...(program?{program}:{})}}
  if(!b.credentialId)throw unavailable()
  const cred=await credential(db,owner,b.credentialId,lock)
  if(cred.credential.connectionId!==c.id||cred.credential.state!=='confirmed')throw unavailable()
- return {binding:b,credential:cred,...(proxy?{proxy}:{})}
+ return {binding:b,credential:cred,...(proxy?{proxy}:{}),...(program?{program}:{})}
 }
 async function subjectExists(db:Db,owner:string,subject:ApplicationSubject,editing=false):Promise<void>{
  if(subject.kind==='owner')return
@@ -122,8 +126,8 @@ function validateHttpGrant(c:ApplicationConnection,grant:ApplicationOperationGra
  if(grant.httpScope!==undefined){if(applicationKey(c.definition)!==grant.application||grant.operation!==applicationRestrictedHttpOperation||grant.toolHash!==undefined)throw forbidden();assertApplicationHttpScopeConnection(c,readApplicationHttpScopeText(grant.httpScope))}
  else operation(c,grant)
 }
-export function applicationExecutionSupported(c:ApplicationConnection):boolean{return (c.definition.capabilities.kind==='http'||c.definition.capabilities.transport==='http')&&(['none','bearer','basic','api-key'].includes(c.definition.authentication.kind)||c.definition.authentication.kind==='oauth2'&&c.oauth?.grant==='client_credentials')}
-const executionIdentity=(c:ApplicationConnection,i:{binding:ApplicationBinding;credential:StoredCredential|null;proxy?:ApplicationProxyIdentity}):ApplicationExecutionIdentity=>({connection:c,binding:i.binding,credential:i.credential?.credential??null,materialId:i.credential?.materialId??null,...(i.proxy?{proxy:i.proxy}:{})})
+export function applicationExecutionSupported(c:ApplicationConnection):boolean{return (c.definition.capabilities.kind==='http'||c.definition.capabilities.transport==='http'||c.definition.capabilities.program.runtime==='node')&&(['none','bearer','basic','api-key'].includes(c.definition.authentication.kind)||c.definition.authentication.kind==='oauth2'&&c.oauth?.grant==='client_credentials')}
+const executionIdentity=(c:ApplicationConnection,i:{binding:ApplicationBinding;credential:StoredCredential|null;proxy?:ApplicationProxyIdentity;program?:ApplicationProgramPermission}):ApplicationExecutionIdentity=>({connection:c,binding:i.binding,credential:i.credential?.credential??null,materialId:i.credential?.materialId??null,...(i.proxy?{proxy:i.proxy}:{}),...(i.program?{program:i.program}:{})})
 async function fixedApplicationIdentity(db:Db,owner:string,subject:ApplicationSubject,fixed:ApplicationRunBinding){
  const pinned=readApplicationConnection(fixed.connection),c=await connection(db,owner,pinned.id,true)
  if(!isDeepStrictEqual(applicationConnectionExecutionIdentity(c),applicationConnectionExecutionIdentity(pinned)))throw new WorkError('teloa/version-conflict','本次运行的应用连接已变化，请重新准备。')
@@ -132,11 +136,12 @@ async function fixedApplicationIdentity(db:Db,owner:string,subject:ApplicationSu
  return {c,identity}
 }
 export async function validateApplicationGrants(db:Db,owner:string,subject:ApplicationSubject,rules:readonly TaskToolArgumentRule[]):Promise<void>{
- for(const grant of applicationOperationGrants(rules)){const c=await connection(db,owner,grant.connectionId,true);if(!applicationExecutionSupported(c)||applicationKey(c.definition)!==grant.application)throw unavailable();const identity=executionIdentity(c,await currentIdentity(db,owner,subject,c,true));assertApplicationGrantFacts(c,subject,identity.binding,identity.credential,[grant],c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,identity):null,identity.proxy?.credential)}
+ for(const grant of applicationOperationGrants(rules)){const c=await connection(db,owner,grant.connectionId,true);if(!applicationExecutionSupported(c)||applicationKey(c.definition)!==grant.application)throw unavailable();const identity=executionIdentity(c,await currentIdentity(db,owner,subject,c,true));assertApplicationGrantFacts(c,subject,identity.binding,identity.credential,[grant],c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,identity):null,identity.proxy?.credential,identity.program)}
 }
 /** 批量恢复和单项配置共用同一能力检查；只需要元数据，不访问凭据材料或外部服务。 */
-export function assertApplicationGrantFacts(c:ApplicationConnection,subject:ApplicationSubject,currentBinding:ApplicationBinding|undefined,currentCredential:ApplicationCredential|null,grants:readonly ApplicationOperationGrant[],catalog:ApplicationMcpCatalog|null,proxyCredential?:ApplicationProxyCredential):void{
+export function assertApplicationGrantFacts(c:ApplicationConnection,subject:ApplicationSubject,currentBinding:ApplicationBinding|undefined,currentCredential:ApplicationCredential|null,grants:readonly ApplicationOperationGrant[],catalog:ApplicationMcpCatalog|null,proxyCredential?:ApplicationProxyCredential,programPermission?:ApplicationProgramPermission):void{
  if(!applicationExecutionSupported(c)||c.state!=='active'||!grants.length)throw unavailable()
+ assertApplicationProgramPermission(c,programPermission)
  assertApplicationProxyCredential(c,proxyCredential)
  if(!currentBinding||currentBinding.state!=='active')throw forbidden()
  if(currentBinding.connectionId!==c.id||applicationSubjectKey(currentBinding.subject)!==applicationSubjectKey(subject))throw corrupt()
@@ -180,17 +185,18 @@ export class ApplicationAccessService{
   const person=includeOwner?(await db.query('select value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]:undefined
   if(includeOwner&&person)allowed.set('owner',applicationOperationGrants(person.value.length?[applicationGrantRule(person.value)]:[]))
   for(const row of (await db.query('select distinct on(role_id) * from teloa_role_tool_grants where role_id=any($1::uuid[]) order by role_id,role_version desc',[employees])).rows){const grant=readRoleToolGrant(row);if(grant.state==='active')allowed.set('employee:'+row.role_id,applicationOperationGrants(grant.rules).filter(g=>selected.get(row.role_id)?.has(g.connectionId)))}
-  const rows=(await db.query(`select c.value connection,b.value binding,k.value credential,m.value catalog,to_jsonb(p) proxy_credential from teloa_application_bindings b
+  const rows=(await db.query(`select c.value connection,b.value binding,k.value credential,m.value catalog,to_jsonb(p) proxy_credential,to_jsonb(r) program_permission from teloa_application_bindings b
    join teloa_application_connections c on c.owner_id=b.owner_id and c.id=b.connection_id
    left join teloa_application_credentials k on k.owner_id=b.owner_id and k.id=(b.value->>'credentialId')::uuid
    left join teloa_application_mcp_catalogs m on m.owner_id=b.owner_id and m.binding_id=b.id
    left join teloa_application_proxy_credentials p on p.owner_id=b.owner_id and p.connection_id=b.connection_id
+   left join teloa_application_program_permissions r on r.owner_id=b.owner_id and r.connection_id=b.connection_id
    where b.owner_id=$1 and b.subject_key=any($2::text[]) order by c.id,b.id`,[owner,[...allowed.keys()]])).rows,candidates=new Map<string,ApplicationConnection>()
   for(const row of rows){
    const c=readApplicationConnection(row.connection),b=readApplicationBinding(row.binding),grants=allowed.get(applicationSubjectKey(b.subject))?.filter(g=>g.connectionId===c.id)??[]
    if(candidates.has(c.id))continue
    const credential=row.credential?storedCredential(row.credential).credential:null,catalog=row.catalog?readApplicationMcpCatalog(row.catalog):null
-   for(const grant of grants)try{assertApplicationGrantFacts(c,b.subject,b,credential,[grant],catalog,row.proxy_credential?storedApplicationProxyCredential(row.proxy_credential).credential:undefined);candidates.set(c.id,c);break}catch(error){if(!(error instanceof WorkError)||!['teloa/forbidden','teloa/dependency-unavailable'].includes(error.code))throw error}
+   for(const grant of grants)try{assertApplicationGrantFacts(c,b.subject,b,credential,[grant],catalog,row.proxy_credential?storedApplicationProxyCredential(row.proxy_credential).credential:undefined,row.program_permission?storedApplicationProgramPermission(row.program_permission):undefined);candidates.set(c.id,c);break}catch(error){if(!(error instanceof WorkError)||!['teloa/forbidden','teloa/dependency-unavailable'].includes(error.code))throw error}
   }
   return [...candidates.values()]
  }
@@ -303,8 +309,28 @@ export class ApplicationAccessService{
   const ownerPermissions=permissions?.value?.length?applicationOperationGrants([applicationGrantRule(permissions.value.map(readApplicationOperationGrant))]):[]
   const catalogs=(await db.query('select value from teloa_application_mcp_catalogs where owner_id=$1 order by binding_id',[owner])).rows.map(row=>json(row,readApplicationMcpCatalog))
   const selections=(await db.query('select * from teloa_application_selections where owner_id=$1 order by role_id',[owner])).rows.map(storedApplicationSelection),proxyCredentials=[...(await applicationProxyCredentialFacts(db,owner,connections)).values()]
-  return {...(proxyCredentials.length?{proxyCredentials}:{}),selections,connections,credentials,bindings,defaults,catalogs,ownerPermissions,ownerPermissionVersion:permissions?applicationVersion(permissions.version):0}
+  const programPermissions=[...(await applicationProgramPermissionFacts(db,owner,connections)).values()]
+  return {...(programPermissions.length?{programPermissions}:{}),...(proxyCredentials.length?{proxyCredentials}:{}),selections,connections,credentials,bindings,defaults,catalogs,ownerPermissions,ownerPermissionVersion:permissions?applicationVersion(permissions.version):0}
  })}
+ async saveProgramPermission(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationProgramPermission>{
+  const row=applicationFields(input,['requestId','connectionId','expectedVersion','digest','action']),connectionId=applicationId(row.connectionId),version=applicationVersion(row.expectedVersion,true)
+  if(!['grant','revoke'].includes(String(row.action))||typeof row.digest!=='string'||!/^[a-f0-9]{64}$/.test(row.digest))throw new WorkError('teloa/invalid-input','请明确需要允许或撤销的固定程序。')
+  return this.change(owner,'program-permission',row,async db=>{
+   const storedConnection=(await db.query('select * from teloa_application_connections where owner_id=$1 and id=$2 for update',[owner,connectionId])).rows[0],c=json(storedConnection,readApplicationConnection),digest=applicationProgramDigest(c)
+   if(c.id!==storedConnection.id||c.version!==storedConnection.version)throw corrupt()
+   if(!digest||digest!==row.digest)throw new WorkError('teloa/version-conflict','本地程序说明已变化，请重新核对。')
+   if(c.state!=='active'&&row.action==='grant')throw unavailable()
+   const stored=(await db.query('select * from teloa_application_program_permissions where owner_id=$1 and connection_id=$2 for update',[owner,connectionId])).rows[0],prior=stored?storedApplicationProgramPermission(stored):undefined
+   if((prior?.version??0)!==version||!prior&&row.action==='revoke')throw new WorkError('teloa/version-conflict','程序运行许可已变化，请重新读取。')
+   if(prior?.digest!==undefined&&prior.digest!==digest)throw corrupt()
+   const state=row.action==='grant'?'granted':'revoked';if(prior?.state===state)return prior
+   const value=readApplicationProgramPermission({connectionId,version:version+1,digest,state})
+   await db.query('insert into teloa_application_program_permissions values($1,$2,$3,$4) on conflict(owner_id,connection_id) do update set version=excluded.version,value=excluded.value',[owner,connectionId,value.version,JSON.stringify(value)])
+   // 许可不属于配置回滚；撤销同时推进连接授权代次，随后重新允许也不能复活原 Run。
+   if(state==='revoked'){const next={...c,version:c.version+1,authorizationVersion:applicationConnectionAuthorizationVersion(c)+1};await db.query('update teloa_application_connections set version=$3,value=$4 where owner_id=$1 and id=$2',[owner,connectionId,next.version,JSON.stringify(next)])}
+   return value
+  },assertCurrent)
+ }
  async skillHttpMappings(owner:string,subject:ApplicationSubject,skill:string):Promise<ApplicationSkillHttpMapping[]>{
   subject=readApplicationSubject(subject);skill=applicationSkillName(skill)
   return this.tx(owner,async db=>{await subjectExists(db,owner,subject);return (await db.query('select value from teloa_application_skill_http_mappings where owner_id=$1 and subject_key=$2 and skill=$3 order by origin',[owner,applicationSubjectKey(subject),skill])).rows.map(row=>json(row,readApplicationSkillHttpMapping))})
@@ -569,6 +595,19 @@ export class ApplicationAccessService{
  async finishCall(owner:string,id:string,result:string|null,notSent=false):Promise<void>{await this.tx(owner,async db=>{await db.query("update teloa_application_call_audit set outcome=$3,result=$4 where owner_id=$1 and id=$2 and outcome='sending'",[owner,id,notSent?'not-sent':result===null?'unknown':'complete',result])})}
  async resolveIdentity(owner:string,subject:ApplicationSubject,connectionId:string):Promise<ApplicationExecutionIdentity>{return this.tx(owner,async db=>{await subjectExists(db,owner,subject);const c=await connection(db,owner,connectionId,true);return executionIdentity(c,await currentIdentity(db,owner,subject,c,true))})}
  async assertIdentity(owner:string,expected:ApplicationExecutionIdentity):Promise<void>{const current=await this.resolveIdentity(owner,expected.binding.subject,expected.connection.id);if(!sameApplicationExecutionIdentity(current,expected))throw new WorkError('teloa/version-conflict','MCP 连接或调用身份已变化。')}
+ /** 仅供受信任的程序准备器调用；每次从安装记录重验固定来源和当前运行许可。 */
+ async programSource(owner:string,expected:ApplicationExecutionIdentity):Promise<ReturnType<typeof readMarketApplicationProgram>>{return this.tx(owner,async db=>{
+  const c=await connection(db,owner,expected.connection.id,true),current=executionIdentity(c,await currentIdentity(db,owner,expected.binding.subject,c,true))
+  if(!sameApplicationExecutionIdentity(current,expected))throw new WorkError('teloa/version-conflict','程序准备期间调用身份已变化。')
+  const stored=(await db.query('select entry from teloa_market_library_entries where owner_id=$1 and id=$2 for share',[owner,c.libraryEntryId])).rows[0]
+  if(!stored)throw unavailable();const entry=readMarketLibraryEntry(stored.entry)
+  if(entry.kind!=='application'||entry.id!==c.libraryEntryId)throw corrupt()
+  const content=await this.market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:entry.source.contentId},true)
+  if(content.hash!==entry.source.contentHash)throw corrupt()
+  const source=readMarketApplicationProgram(content,entry.source.resourceId)
+  if(!isDeepStrictEqual(source.definition,c.definition))throw corrupt()
+  return source
+ })}
  async beginMcpDiscovery(owner:string,expected:ApplicationExecutionIdentity,assertCurrent?:(db?:PoolClient)=>Promise<void>):Promise<ApplicationMcpCatalog>{return this.tx(owner,async db=>{
   const c=await connection(db,owner,expected.connection.id,true),current=executionIdentity(c,await currentIdentity(db,owner,expected.binding.subject,c,true));if(!sameApplicationExecutionIdentity(current,expected)||c.definition.capabilities.kind!=='mcp')throw forbidden()
   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['application-mcp:'+owner+':'+current.binding.id])
@@ -654,7 +693,7 @@ export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:s
   for(const item of fixed){
    const {c,identity}=await fixedApplicationIdentity(db,owner,subject,item)
    if(item.grants.some(grant=>!allowed.some(value=>isDeepStrictEqual(value,grant))))throw forbidden()
-   assertApplicationGrantFacts(c,subject,identity.binding,identity.credential?.credential??null,item.grants,c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,executionIdentity(c,identity)):null,identity.proxy?.credential)
+   assertApplicationGrantFacts(c,subject,identity.binding,identity.credential?.credential??null,item.grants,c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,executionIdentity(c,identity)):null,identity.proxy?.credential,identity.program)
   }
   // 原会话固定目标不因默认连接或新授权改变；同账号的密钥材料轮换由实时身份检查处理。
   await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,now())',[owner,run.id,applicationSubjectKey(subject),JSON.stringify(fixed)])

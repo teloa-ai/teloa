@@ -1,4 +1,5 @@
 import {applicationProxyCredentialFacts} from './application-proxy-credentials.ts'
+import {applicationProgramPermissionFacts} from './application-program-permissions.ts'
 import {applicationSelections,applyApplicationSelections} from './application-selections.ts'
 import type {PoolClient} from 'pg'
 import {WorkError,applicationRestoreSelections,applicationRestoreDefaults,applicationRestoreRoles,applicationRestoreState,supportsApplicationRestoration,readTeamConfigurationRestoreApplications,readApplicationConnection,readApplicationDefault,readApplicationCredential,readApplicationBinding,readApplicationMcpCatalog,readMarketLibraryEntry,applicationOperationGrants,applicationSubjectKey,type TeamConfigurationComparison,type TeamConfigurationRestoreApplications,type TeamConfigurationRestoreBlocker,type ApplicationConnection} from '@teloa/contract'
@@ -58,9 +59,10 @@ export class TeamApplicationConfigurationRestore{
    if(role.state==='retired'||role.kind!=='employee'||role.scopes.length!==1||role.scopes[0]!==comparison.scope){for(const key of affected)block(key,'application-unavailable');continue}
   }
   const proxyCredentials=await applicationProxyCredentialFacts(db,actor.ownerId,connections.values(),lock)
+  const programPermissions=await applicationProgramPermissionFacts(db,actor.ownerId,connections.values(),lock)
   const ready=(roleId:string,connectionId:string)=>{
    const c=connections.get(connectionId)!,binding=byBinding.get('employee:'+roleId+':'+connectionId),credential=binding?.credentialId?byCredential.get(binding.credentialId)??null:null,grant=byGrant.get(roleId),allowed=applicationOperationGrants(grant?.state==='active'?grant.rules:[]).filter(g=>g.connectionId===connectionId)
-   try{assertApplicationGrantFacts({...c,version:c.version+(renamed.includes(c.id)?1:0),authorizationVersion:applicationConnectionAuthorizationVersion(c)},{kind:'employee',id:roleId},binding,credential,allowed,binding?byCatalog.get(binding.id)??null:null,proxyCredentials.get(c.id));return true}catch(error){if(!(error instanceof WorkError)||!['teloa/dependency-unavailable','teloa/forbidden','teloa/unavailable','teloa/invalid-input'].includes(error.code))throw error;return false}
+   try{assertApplicationGrantFacts({...c,version:c.version+(renamed.includes(c.id)?1:0),authorizationVersion:applicationConnectionAuthorizationVersion(c)},{kind:'employee',id:roleId},binding,credential,allowed,binding?byCatalog.get(binding.id)??null:null,proxyCredentials.get(c.id),programPermissions.get(c.id));return true}catch(error){if(!(error instanceof WorkError)||!['teloa/dependency-unavailable','teloa/forbidden','teloa/unavailable','teloa/invalid-input'].includes(error.code))throw error;return false}
   }
   const selectionPreviews=selectionChanges.map(change=>{const plan=selectionPlans.find(p=>p.roleId===change.roleId)!;if(plan.version>=2147483647)block(prefix+'employee:'+change.roleId,'application-unavailable');return {...change,version:plan.version,ready:change.after.every(id=>ready(change.roleId,id))}})
   const defaultPlans:NonNullable<ReturnType<typeof this.prepared.get>>['defaults']=[],readiness:TeamConfigurationRestoreApplications['defaults']=[]
@@ -70,7 +72,7 @@ export class TeamApplicationConfigurationRestore{
    if((before?.version??0)>=2147483647||counters.some(c=>c.subject_key==='employee:'+d.roleId&&c.application===d.application&&c.version>=2147483647))block(prefix+'employee:'+d.roleId,'application-unavailable')
    readiness.push({...d,ready:available});defaultPlans.push({roleId:d.roleId,application:d.application,connectionId:d.after,version:before?.version??0})
   }
-  const preview=readTeamConfigurationRestoreApplications({keys,stateHash:hash({rows,roles,defaultRows,counters,bindings,credentials,grants,catalogs,outside,selectionRows,...(proxyCredentials.size?{proxyCredentials:[...proxyCredentials]}:{})}),connections:renamed.map(id=>({id,version:connections.get(id)!.version})),defaults:readiness,...selectionPreviews.length?{selections:selectionPreviews}:{},employees:roleEffects.map(e=>{const r=byRole.get(e.roleId)!;return {roleId:r.id,version:r.version,state:r.state,pause:false}})},comparison)
+  const preview=readTeamConfigurationRestoreApplications({keys,stateHash:hash({rows,roles,defaultRows,counters,bindings,credentials,grants,catalogs,outside,selectionRows,...(proxyCredentials.size?{proxyCredentials:[...proxyCredentials]}:{}),...(programPermissions.size?{programPermissions:[...programPermissions]}:{})}),connections:renamed.map(id=>({id,version:connections.get(id)!.version})),defaults:readiness,...selectionPreviews.length?{selections:selectionPreviews}:{},employees:roleEffects.map(e=>{const r=byRole.get(e.roleId)!;return {roleId:r.id,version:r.version,state:r.state,pause:false}})},comparison)
   const value={preview,blockers},tx=String((await db.query('select txid_current()::text id')).rows[0].id)
   this.prepared.set(value,{db,tx,owner:actor.ownerId,hash:hash(value),writable:lock&&!!outer,connections:renamed.map(id=>({...connections.get(id)!,name:target.connections.find(c=>c.id===id)!.name})),defaults:defaultPlans,selections:selectionPlans});return value
  }

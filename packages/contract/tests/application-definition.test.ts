@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {readApplicationDefinition,assertApplicationResource,type ApplicationDefinition,type ApplicationMcpProgram} from '../src/application-definition.ts'
 import {randomUUID} from 'node:crypto'
 import {readApplicationConnection,applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '../src/application-access.ts'
+import {applicationProgramDigest,readApplicationProgramPermission} from '../src/application-program-permission.ts'
 
 const definition=():ApplicationDefinition=>({format:'teloa.application/v1',identity:{namespace:'example.apps',name:'search'},version:'1.0.0',title:'日志搜索',description:'读取已有日志',authentication:{kind:'api-key',in:'header',name:'Authorization',scheme:'Bearer'},capabilities:{kind:'http',restrictedHttp:false,operations:[{id:'search',title:'搜索日志',description:'限定数据集内的搜索',effect:'read',method:'POST',path:'/datasets/{dataset}/search',parameters:[{name:'dataset',title:'数据集',in:'path',target:'dataset',type:'string',required:true},{name:'query',title:'搜索条件',in:'json',target:'query',type:'string',required:true}]}]},companionSkills:[]})
 
@@ -50,6 +51,15 @@ test('MCP 允许未知工具目录，必须按身份发现；配套 Skill 为固
 
 const program=():ApplicationMcpProgram=>({runtime:'node',package:'@example/logs-mcp',version:'1.2.3',integrity:'sha512-'+Buffer.alloc(64).toString('base64'),bin:'dist/server.js',args:['--stdio'],dependencyLock:{path:'deps/package-lock.json',sha256:'a'.repeat(64)},credentials:[{field:'token',variable:'LOGS_TOKEN'}],baseUrlVariable:'LOGS_URL'})
 const localMcp=(overrides:Record<string,unknown>={})=>({...definition(),authentication:{kind:'bearer'},capabilities:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:program()},...overrides})
+
+test('程序许可绑定规范化固定定义；显示配置不改许可，许可不能携带密钥或员工授权',()=>{
+ const c=readApplicationConnection({id:randomUUID(),version:1,authorizationVersion:1,libraryEntryId:randomUUID(),name:'本地程序',environment:'验收',baseUrl:'https://example.com',network:'public',state:'active',definition:localMcp()}),digest=applicationProgramDigest(c)!
+ assert.match(digest,/^[a-f0-9]{64}$/);assert.equal(applicationProgramDigest({...c,name:'更名',version:2}),digest)
+ assert.equal(applicationProgramDigest({...c,definition:{...c.definition,identity:{name:c.definition.identity.name,namespace:c.definition.identity.namespace}}}),digest)
+ assert.equal(applicationProgramDigest({...c,definition:definition()}),undefined)
+ const permission={connectionId:c.id,version:1,digest,state:'granted'};assert.deepEqual(readApplicationProgramPermission(permission),permission)
+ for(const patch of [{version:0},{digest:digest.toUpperCase()},{state:'active'},{material:{token:'secret'}},{roleId:randomUUID()},{operations:['*']}])assert.throws(()=>readApplicationProgramPermission({...permission,...patch}),{code:'teloa/invalid-input'})
+})
 
 test('本地 MCP 必须提供固定程序及依赖摘要，凭据字段只映射变量',()=>{
  const value=readApplicationDefinition(localMcp());assert.deepEqual(value,localMcp())

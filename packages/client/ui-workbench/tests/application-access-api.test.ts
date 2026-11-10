@@ -4,6 +4,16 @@ import {randomUUID} from 'node:crypto'
 import {createApplicationAccessApi} from '../src/client/application-access-api.ts'
 import {httpScope} from '../../../contract/tests/fixtures/application-http-scope.ts'
 
+test('程序运行许可回执必须对应原连接、摘要、动作和版本，不匹配时保留请求供核对',async()=>{
+ const connectionId=randomUUID(),digest='b'.repeat(64),input={connectionId,digest,expectedVersion:0,action:'grant'},valid={connectionId,digest,version:1,state:'granted'},requests:unknown[]=[]
+ for(const mismatch of [{connectionId:randomUUID()},{digest:'a'.repeat(64)},{state:'revoked'},{version:2},{material:{token:'no-key-in-receipt'}}]){
+  let response:unknown={...valid,...mismatch}
+  const api=createApplicationAccessApi(async(endpoint,input)=>{if(endpoint==='applications/list')return {connections:[],credentials:[],bindings:[],defaults:[],ownerPermissions:[],ownerPermissionVersion:0,catalogs:[],programPermissions:[valid]};if(endpoint==='market-library/list')return {items:[],total:0,nextCursor:null};requests.push(input);return response},{list:async()=>[]} as never,{} as never,randomUUID)
+  await api.refresh();await assert.rejects(api.change('applications/program-permission',input));assert.equal(api.getSnapshot().pending,true)
+  response=valid;await api.retry();assert.equal(api.getSnapshot().pending,false);assert.deepEqual(requests.at(-2),requests.at(-1))
+ }
+})
+
 test('本人授权草稿保留开始编辑的版本，后台刷新不会让旧范围覆盖新授权',async()=>{
  const connectionId=randomUUID(),grant={application:'example.apps/logs',connectionId,operation:'@http',parameterLimits:'{}',confirmation:'always' as const,httpScope:JSON.stringify(httpScope())}
  let version=1

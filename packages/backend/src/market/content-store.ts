@@ -299,6 +299,15 @@ export function readMarketApplicationResource(content:MarketContent,resourceId:s
  if(!provided||provided.kind!==resource.kind||provided.version!==resource.version||provided.path!==path||!file||sha(file.bytes)!==file.hash)throw new WorkError('teloa/source-unavailable','固定应用定义的文件、身份或摘要不一致。')
  return applicationBody(file,resource,content.files)
 }
+/** 执行器只领取已安装应用随附的固定锁；不接受运行参数中的文件路径或远程地址。 */
+export function readMarketApplicationProgram(content:MarketContent,resourceId:string):{definition:ApplicationDefinition;lockBytes:Uint8Array}{
+ const definition=readMarketApplicationResource(content,resourceId),caps=definition.capabilities
+ if(caps.kind!=='mcp'||caps.transport!=='stdio')throw bad('此应用没有本地程序。')
+ const path=content.provides.find(row=>row.resourceId===resourceId)!.path,directory=path.slice(0,path.lastIndexOf('/')+1)
+ // readMarketApplicationResource 已核对锁的路径、文件摘要和完整依赖图；返回副本避免调用方改动固定内容。
+ const lock=content.files.find(row=>row.path===directory+caps.program.dependencyLock.path)!
+ return {definition,lockBytes:Uint8Array.from(lock.bytes)}
+}
 function applicationBody(file:MarketContent['files'][number],resource:ManifestResource,files:MarketContent['files']):ApplicationDefinition{
  let body:unknown;try{body=JSON.parse(utf8(file,'应用定义'))}catch{throw bad('应用定义不是有效 JSON。')}
  const definition=readApplicationDefinition(body);assertApplicationResource(definition,resource)

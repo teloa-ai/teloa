@@ -21,7 +21,7 @@ import {initializeRoleToolGrants} from '../src/work/role-tool-grants.ts'
 import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
 import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,validateApplicationMaterial} from '../src/work/application-access.ts'
 import {applicationReadinessForLoad} from '../src/work/role-application-readiness.ts'
-import {applicationGrantRule,readApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
+import {WorkError,applicationGrantRule,readApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
 import {applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
 import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
 import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
@@ -120,7 +120,9 @@ test('本地 MCP 程序及依赖锁随应用安装，移动定义目录仍复用
  assert.equal((await install(owner,copied,['app'])).resources[0]!.entry.id,first.id)
  await initializeApplicationAccess(pool)
  const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity)
- await assert.rejects(app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:first.id,name:'本地日志',environment:'验收',baseUrl:'https://logs.example.com',network:'public',state:'active'}),{code:'teloa/unavailable'})
+ const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:first.id,name:'本地日志',environment:'验收',baseUrl:'https://logs.example.com',network:'public',state:'active'})
+ assert.equal((await app.list(owner,{})).programPermissions,undefined)
+ await assert.rejects(app.resolveIdentity(owner,{kind:'owner'},connection.id),error=>error instanceof WorkError&&error.details?.reason==='application-program-permission-required')
 })
 
 test('本地 MCP 缺失或替换依赖锁时整体导入失败，读取固定定义仍核对实际字节',async()=>{
