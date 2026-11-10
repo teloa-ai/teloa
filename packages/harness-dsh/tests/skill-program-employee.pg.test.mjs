@@ -10,6 +10,7 @@ import {PostgreSqlContainer} from '@testcontainers/postgresql'
 import {SkillRegistry} from '@deepseek-ai/dsh-skill'
 import {createUserMessage} from '@deepseek-ai/dsh-llm'
 import {startExecutorService} from '@teloa/executor/service'
+import {executorRuntime} from '@teloa/executor/client'
 import {DockerEngine} from '../../executor/src/docker.ts'
 import {WorkError,applicationCallToolName,applicationCallAllowed,applicationGrantRule,skillProgramToolName,skillProgramGrantRule} from '@teloa/contract'
 import {Pool,stopTestContainer} from '../../backend/tests/postgres-test-lifecycle.ts'
@@ -84,7 +85,7 @@ async function fixture(t,scenario){
  const entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0].entry
  const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志',environment:'集成验收',baseUrl:'http://127.0.0.1:'+upstream.address().port,network:'private',state:'active'})
  const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'测试账号',upstreamSubject:'employee-account',action:'replace',accountConfirmed:true,material:{token:key}})
- const roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity)
+ const roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,undefined,undefined,async()=>{await executorRuntime({controlSocket:join(dir,'control.sock'),token},AbortSignal.timeout(5000));return {state:'ready'}})
  let role=await roles.create(owner,{requestId:randomUUID(),fields:{name:'受管脚本员工',kind:'employee',scopes:['general'],duty:'核对日志',dataScope:'授权日志',executionScope:'main 脚本',skills:['employee-check'],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'security-analyst'}}})
  role=(await lifecycle.change(owner,{roleId:role.id,expectedVersion:role.version,action:'pause',reason:'配置能力'})).role
  const binding=await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'})

@@ -21,7 +21,7 @@ import {initializeRoleToolGrants} from '../src/work/role-tool-grants.ts'
 import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
 import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,validateApplicationMaterial} from '../src/work/application-access.ts'
 import {applicationReadinessForLoad} from '../src/work/role-application-readiness.ts'
-import {WorkError,applicationGrantRule,readApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
+import {WorkError,applicationGrantRule,applicationProgramDigest,readApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
 import {applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
 import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
 import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
@@ -196,9 +196,10 @@ test('远程目录及公共引用保留本地程序与完整依赖锁，独立�
  assert.ok(definition?.kind==='application');assert.deepEqual(definition.definition,applicationPackage({stdio:true}).definition)
 })
 
-for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 必需应用缺少身份或授权时拒绝恢复，配置完整才就绪；可选缺项不阻止其余能力',async()=>{
+for(const kind of ['http','remote','local'])test(kind+' 必需应用缺少身份或授权时拒绝恢复，配置完整才就绪；可选缺项不阻止其余能力',async()=>{
  for(const required of [true,false]){
-  const owner=randomUUID(),pack=applicationPackage({skill:false,mcp}),manifest={...pack.manifest,purpose:'team',resources:[{...pack.manifest.resources[0]!,required},{id:'analyst',kind:'role',identity:{namespace:'example.roles',name:'analyst'},title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:[{kind:'role-connection',from:'analyst',to:'app'}]}
+  const mcp=kind!=='http',stdio=kind==='local'
+  const owner=randomUUID(),pack=applicationPackage({skill:false,mcp,stdio}),manifest={...pack.manifest,purpose:'team',resources:[{...pack.manifest.resources[0]!,required},{id:'analyst',kind:'role',identity:{namespace:'example.roles',name:'analyst'},title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:[{kind:'role-connection',from:'analyst',to:'app'}]}
   if(pack.definition.capabilities.kind==='mcp'){pack.definition.capabilities.requiredTools=['search_logs','read_alert'];pack.files=pack.files.map(row=>row.path==='app.json'?file('app.json',pack.definition):row)}
   const {content}=await importPackage(owner,{manifest,files:[...pack.files,file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'检查日志',dataScope:'获准数据',executionScope:'执行已授权操作'})]})
   const entry=(await install(owner,content,['app'])).resources[0]!.entry
@@ -206,7 +207,8 @@ for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 必需应用缺少身份
   const roles=new RoleService(pool,identity),service=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail('未声明知识依赖')},roles)
   const instance=await service.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(row=>row.kind==='role')!.instanceId})
   assert.equal(instance.state,'paused');assert.equal(instance.declarations[0]!.kind,'application')
-  const role=instance.role!,lifecycle=new RoleLifecycleService(pool,identity),input={roleId:role.id,expectedVersion:role.version,action:'resume',reason:'核对后启用'}
+  let probes=0,node:'ready'|'unavailable'|'unconfigured'='ready'
+  const role=instance.role!,lifecycle=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,undefined,undefined,async()=>{probes++;assert.ok(stdio&&required,'只有必需本地能力检查运行节点');return {state:node}}),input={roleId:role.id,expectedVersion:role.version,action:'resume',reason:'核对后启用'}
   if(required){
    await assert.rejects(lifecycle.change(owner,input),{code:'teloa/dependency-unavailable',details:{reason:'application-access-unconfigured',roleId:role.id,itemInstanceId:load.items.find(row=>row.kind==='application')!.instanceId}});assert.equal((await roles.get(owner,role.id))?.state,'paused')
    await initializeApplicationAccess(pool)
@@ -214,7 +216,8 @@ for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 必需应用缺少身份
    await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'})
    await assert.rejects(lifecycle.change(owner,input),{code:'teloa/dependency-unavailable'})
    let operations:ApplicationOperationGrant[]=[{application:'example.apps/logs',connectionId:connection.id,operation:'search',parameterLimits:'{}',confirmation:'never'}]
-   if(mcp){const context=await app.resolveIdentity(owner,{kind:'employee',id:role.id},connection.id),pending=await app.beginMcpDiscovery(owner,context),catalog=await app.finishMcpDiscovery(owner,context,pending.version,{tools:[applicationMcpTool(),applicationMcpTool('read_alert')],protocolVersion:'2025-11-25'});operations=catalog.tools.map(tool=>({application:'example.apps/remote',connectionId:connection.id,operation:tool.name,parameterLimits:'{}',confirmation:'never',toolHash:tool.hash,toolRevision:tool.revision}))}
+   if(stdio)await app.saveProgramPermission(owner,{requestId:randomUUID(),connectionId:connection.id,expectedVersion:0,digest:applicationProgramDigest(connection)!,action:'grant'})
+   if(mcp){const context=await app.resolveIdentity(owner,{kind:'employee',id:role.id},connection.id),pending=await app.beginMcpDiscovery(owner,context),catalog=await app.finishMcpDiscovery(owner,context,pending.version,{tools:[applicationMcpTool(),applicationMcpTool('read_alert')],protocolVersion:'2025-11-25'});operations=catalog.tools.map(tool=>({application:stdio?'example.apps/local':'example.apps/remote',connectionId:connection.id,operation:tool.name,parameterLimits:'{}',confirmation:'never',toolHash:tool.hash,toolRevision:tool.revision}))}
    const grants=new RoleToolGrantService(pool,identity.now,(db,actor,employee,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:employee.id},rules));let expectedVersion=role.version
    if(mcp){const partial=await grants.change(owner,{roleId:role.id,expectedRoleVersion:expectedVersion,action:'save',rules:[applicationGrantRule(operations.slice(0,1))]});expectedVersion=partial.roleVersion;await assert.rejects(lifecycle.change(owner,{...input,expectedVersion}),{code:'teloa/dependency-unavailable'})}
    const grant=await grants.change(owner,{roleId:role.id,expectedRoleVersion:expectedVersion,action:'save',rules:[applicationGrantRule(operations)]})
@@ -222,9 +225,10 @@ for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 必需应用缺少身份
    const selection=await app.saveSelections(owner,{requestId:randomUUID(),changes:[{roleId:role.id,expectedVersion:0,connectionIds:[]}]})
    await assert.rejects(lifecycle.change(owner,{...input,expectedVersion:grant.roleVersion}),{code:'teloa/dependency-unavailable'})
    await app.saveSelections(owner,{requestId:randomUUID(),changes:[{roleId:role.id,expectedVersion:selection[0]!.version,connectionIds:[connection.id]}]})
-   assert.equal((await lifecycle.change(owner,{...input,expectedVersion:grant.roleVersion})).role.state,'active')
+   if(stdio){for(const state of ['unconfigured','unavailable'] as const){node=state;await assert.rejects(lifecycle.change(owner,{...input,expectedVersion:grant.roleVersion}),{code:'teloa/dependency-unavailable',details:{reason:'role-execution-node-'+state,roleId:role.id}});assert.equal((await roles.get(owner,role.id))?.state,'paused');assert.equal((await roles.get(owner,role.id))?.version,grant.roleVersion)}}
+   node='ready';assert.equal((await lifecycle.change(owner,{...input,expectedVersion:grant.roleVersion})).role.state,'active');assert.equal(probes,stdio?3:0)
   }
-  else assert.equal((await lifecycle.change(owner,input)).role.state,'active')
+  else{assert.equal((await lifecycle.change(owner,input)).role.state,'active');assert.equal(probes,0)}
  }
 })
 

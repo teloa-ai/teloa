@@ -24,3 +24,11 @@ test('日志损坏或写入失败阻止发送，明确拒绝释放请求',async(
  await assert.rejects(unwritable.change(id,1,'resume','恢复'),/不可写/);assert.equal(calls,0)
  const api=createRoleLifecycleApi(call);await assert.rejects(api.change(id,1,'resume','恢复'),/版本变化/);assert.equal(api.pending(),undefined)
 })
+test('明确拒绝启用因依赖未就绪时释放请求；未知传输结果继续保留原请求',async()=>{
+ let raw:string|null=null,ready=false,calls=0
+ const api=createRoleLifecycleApi(async()=>{calls++;if(!ready)throw Object.assign(Error('运行节点尚未配置'),{rejected:true,code:'teloa/dependency-unavailable'});return {role,appliedVersion:2,handoffTaskIds:[]}},{read:()=>raw,write:value=>{raw=value},clear:()=>{raw=null}})
+ await assert.rejects(api.change(id,1,'resume','检查程序'),/运行节点/);assert.equal(raw,null);assert.equal(api.pending(),undefined)
+ ready=true;assert.equal((await api.change(id,1,'resume','节点已准备')).role.state,'active');assert.equal(calls,2)
+ const unknown=createRoleLifecycleApi(async()=>{throw Object.assign(Error('连接中断'),{code:'teloa/dependency-unavailable'})})
+ await assert.rejects(unknown.change(id,1,'resume','检查程序'));assert.ok(unknown.pending())
+})

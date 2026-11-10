@@ -1,6 +1,6 @@
 import {beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes} from './team-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,roleInput,type DigitalRole} from '@teloa/contract'
+import {WorkError,roleInput,readApplicationExecutorStatus,type ApplicationExecutorStatus,type DigitalRole} from '@teloa/contract'
 import {readStoredRole} from './roles.ts'
 import {ensureAutoDreamPlan,pauseAutoDreamPlan,autoDreamRequestId,type AutoDreamPorts} from './auto-dream-plans.ts'
 import {renewRoleGrants} from './collaboration.ts'
@@ -45,7 +45,8 @@ export class RoleLifecycleService{
  readonly beforeCommit:((role?:DigitalRole)=>Promise<void>)|undefined
  readonly skillReadiness:RoleIndustrySkillReadinessPorts|undefined
  readonly knowledgeReadiness:RoleKnowledgeReadinessPorts|undefined
- constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource,beforeCommit?:(role?:DigitalRole)=>Promise<void>,skillReadiness?:RoleIndustrySkillReadinessPorts,knowledgeReadiness?:RoleKnowledgeReadinessPorts){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource;this.beforeCommit=beforeCommit;this.skillReadiness=skillReadiness;this.knowledgeReadiness=knowledgeReadiness}
+ readonly executionReadiness:(()=>Promise<ApplicationExecutorStatus>)|undefined
+ constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource,beforeCommit?:(role?:DigitalRole)=>Promise<void>,skillReadiness?:RoleIndustrySkillReadinessPorts,knowledgeReadiness?:RoleKnowledgeReadinessPorts,executionReadiness?:()=>Promise<ApplicationExecutorStatus>){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource;this.beforeCommit=beforeCommit;this.skillReadiness=skillReadiness;this.knowledgeReadiness=knowledgeReadiness;this.executionReadiness=executionReadiness}
  async change(owner:string,input:unknown):Promise<RoleLifecycleResult>{
   transitionInput(owner,input)
   const client=await this.pool.connect()
@@ -74,11 +75,13 @@ export class RoleLifecycleService{
    if(role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已变化，请读取新版本后复核。')
    if(role.kind==='twin')throw new WorkError('teloa/conflict','分身身份不能暂停或退役，请单独停用执行委托。')
    if(role.state==='retired'||row.action==='pause'&&role.state!=='active'||row.action==='resume'&&role.state!=='paused')throw new WorkError('teloa/conflict','当前员工状态不能执行此操作。')
+   let needsExecutor=false
    if(row.action==='resume'){
-    await assertRoleApplicationsReady(client,owner,role.id,new MarketContentStore(this.pool,this.identity))
+    needsExecutor=await assertRoleApplicationsReady(client,owner,role.id,new MarketContentStore(this.pool,this.identity))
     await assertRoleSkillHttpReady(client,owner,role.id,this.skillHttpSource)
     if(!programs)throw new WorkError('teloa/storage-corrupt','员工启用缺少脚本授权依据。')
     await assertRoleSkillProgramsReady(client,owner,role,programs,this.skillReadiness?.models)
+    needsExecutor ||= programs.uses.length>0
    }
    const now=this.identity.now(),handoffTaskIds:string[]=[]
    // 与新交办共用岗位行锁；以后任务接任/结束也须按岗位→任务的次序加锁。
@@ -109,6 +112,12 @@ export class RoleLifecycleService{
     if(!skills)throw new WorkError('teloa/storage-corrupt','员工启用检查缺少当前技能依据。')
     await assertRoleIndustrySkillsReady(client,owner,current,skills,this.skillReadiness)
     await assertRoleKnowledgeReady(client,owner,current,this.knowledgeReadiness)
+    // 文件核对可能等待外部服务；最终检查节点，失败连同状态、计划和回执一起回滚。
+    // 只针对必需本地应用或已明确选用的脚本。普通方法和远程应用不探测执行器。
+    if(needsExecutor){
+     const node=readApplicationExecutorStatus(await this.executionReadiness?.()??{state:'unconfigured'})
+     if(node.state!=='ready')throw new WorkError('teloa/dependency-unavailable',node.state==='unconfigured'?'员工所需运行节点尚未配置，请先完成隔离执行器准备。':'员工所需运行节点暂不可用，请恢复执行器后再启用。',{reason:'role-execution-node-'+node.state,roleId:role.id})
+    }
    }
    // 来源及文件核验可能等待宿主；最终会话授权必须在这些等待之后再核对。
    await finishTeamConfigurationChange(client,configurationChange,{kind:'plan-create',requestId:autoDreamRequestId(owner,current.id,'create')},now)

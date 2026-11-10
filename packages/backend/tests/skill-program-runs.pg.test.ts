@@ -37,7 +37,7 @@ async function employeeFixture(options:FixtureOptions={}){
  const installs=new SkillInstallationService(pool,identity,{read:async()=>bundle},port),installed=(await installs.install(owner,{requestId:randomUUID(),source:{kind:'atomic',contentId},expectedBundleHash:bundle.bundleHash})).installation,permissions=new SkillProgramPermissionService(pool,identity.now)
  const change=async(action:'grant'|'revoke')=>{const view=await permissions.get(owner,{installationId:installed.id});return permissions.change(owner,{requestId:randomUUID(),installationId:installed.id,digest:view.definition!.digest,expectedVersion:view.permission?.version??0,action})}
  if(options.permission!==false)await change('grant')
- const source={skill:'run-check',installationId:installed.id,bundleHash:bundle.bundleHash},rule=skillProgramGrantRule([{...source,script:'main'}]),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity)
+ const source={skill:'run-check',installationId:installed.id,bundleHash:bundle.bundleHash},rule=skillProgramGrantRule([{...source,script:'main'}]),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,undefined,undefined,async()=>({state:'ready'}))
  const created=await roles.create(owner,{requestId:randomUUID(),fields:{name:'脚本员工',kind:'employee',scopes:['general'],duty:'运行指定程序',dataScope:'固定输入',executionScope:'明确脚本',skills:['run-check'],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'security-analyst'}}})
  let role=(await lifecycle.change(owner,{roleId:created.id,expectedVersion:created.version,action:'pause',reason:'配置脚本'})).role
  if(options.granted!==false){const saved=await new RoleToolGrantService(pool,identity.now,async(_db,_owner,_role,rules)=>validateReferenceToolRules(rules,[rule])).change(owner,{roleId:role.id,expectedRoleVersion:role.version,action:'save',rules:[rule]});const current=await roles.get(owner,role.id);assert.ok(current);role=current;assert.equal(role.version,saved.roleVersion)}
@@ -122,6 +122,26 @@ test('脚本候选不自动运行代码；员工启用前必须另行允许程�
   await f.change('revoke');assert.equal((await f.lifecycle.change(f.owner,command)).appliedVersion,enabled.appliedVersion)
   assert.equal((await f.permissions.get(f.owner,{installationId:f.installed.id})).permission!.state,'revoked')
  }finally{db.release()}
+})
+test('直接启用已选脚本必须检查运行节点；失败不改变员工、许可或启用回执',async()=>{
+ const f=await employeeFixture(),input={roleId:f.role.id,expectedVersion:f.role.version,action:'resume',reason:'准备完成'},permission=await f.permissions.get(f.owner,{installationId:f.installed.id})
+ const missing=new RoleLifecycleService(pool,identity)
+ await assert.rejects(missing.change(f.owner,input),{code:'teloa/dependency-unavailable',details:{reason:'role-execution-node-unconfigured',roleId:f.role.id}})
+ let state:'unconfigured'|'unavailable'|'ready'='unconfigured',probes=0
+ const service=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,undefined,undefined,async()=>{probes++;return {state}})
+ for(const next of ['unconfigured','unavailable'] as const){
+  state=next;await assert.rejects(service.change(f.owner,input),{code:'teloa/dependency-unavailable',details:{reason:'role-execution-node-'+next,roleId:f.role.id}})
+  assert.deepEqual(await f.roles.get(f.owner,f.role.id),f.role)
+  assert.equal((await pool.query('select 1 from teloa_role_transitions where role_id=$1 and base_version=$2',[f.role.id,f.role.version])).rowCount,0)
+  assert.deepEqual(await f.permissions.get(f.owner,{installationId:f.installed.id}),permission)
+ }
+ state='ready';const enabled=await service.change(f.owner,input);assert.equal(enabled.role.state,'active');assert.equal(probes,3)
+ const paused=await service.change(f.owner,{roleId:f.role.id,expectedVersion:enabled.role.version,action:'pause',reason:'暂停后核对历史'})
+ state='unavailable';const replay=await service.change(f.owner,input);assert.equal(replay.role.state,'paused');assert.equal(replay.role.version,paused.role.version);assert.equal(probes,3,'旧回执只返回实际状态，不重新执行健康检查或启用员工')
+})
+test('未选用脚本的员工不因安装了程序而依赖容器节点',async()=>{
+ const f=await employeeFixture({granted:false,permission:false}),service=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,undefined,undefined,async()=>assert.fail('没有脚本使用许可，不应探测节点'))
+ assert.equal((await service.change(f.owner,{roleId:f.role.id,expectedVersion:f.role.version,action:'resume',reason:'仅使用方法说明'})).role.state,'active')
 })
 test('只提供员工实际选定的安装，改选后旧脚本授权不能启用员工',async()=>{
  const f=await employeeFixture(),other=await employeeFixture({owner:f.owner}),db=await pool.connect(),selections=new SkillSelectionService(pool,identity)

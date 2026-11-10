@@ -1737,7 +1737,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const {pool,identity,plans}=await autoDreamPlans(),knowledge=(await resources.database()).service
     return new RoleLifecycleService(pool,identity,{plans},(db,_owner,skill)=>applicationSkillSource(skill,db),beforeCommit,
       {models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)},
-      {verify:async(db,actor,role,ids,selection)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:role.scopes},id,selection?.ids.includes(id)?selection.capability:undefined)}}
+      {verify:async(db,actor,role,ids,selection)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:role.scopes},id,selection?.ids.includes(id)?selection.capability:undefined)}},
+      ()=>applicationExecutorStatus(runtimeRoot)
     ).change(owner,payload)
   }
   // 技能代发候选沿用保存端的执行配置资格：暂停员工，或在岗且委托与运行已收口的分身。

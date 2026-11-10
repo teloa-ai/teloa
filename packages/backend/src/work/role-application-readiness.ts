@@ -33,8 +33,14 @@ export async function applicationDefinitionReadiness(db:PoolClient,owner:string,
  return createHash('sha256').update(JSON.stringify({subject,valid,preferred,facts})).digest('hex')
 }
 /** 必需应用使用真实固定版本、绑定及员工许可就绪；安装定义本身不代表可调用。 */
-export async function assertRoleApplicationsReady(db:PoolClient,owner:string,roleId:string,market:Market):Promise<void>{
- for(const {required,state} of await roleApplicationDependencies(db,owner,[roleId],market))if(required&&!await applicationDefinitionReadiness(db,owner,{kind:'employee',id:roleId},state.current.definition))throw new WorkError('teloa/dependency-unavailable','请先完成员工必需应用的连接、身份绑定与工具授权：'+state.title,{reason:'application-access-unconfigured',roleId,itemInstanceId:state.itemInstanceId})
+export async function assertRoleApplicationsReady(db:PoolClient,owner:string,roleId:string,market:Market):Promise<boolean>{
+ let local=false
+ for(const {required,state} of await roleApplicationDependencies(db,owner,[roleId],market))if(required){
+  const app=state.current.definition
+  if(!await applicationDefinitionReadiness(db,owner,{kind:'employee',id:roleId},app))throw new WorkError('teloa/dependency-unavailable','请先完成员工必需应用的连接、身份绑定与工具授权：'+state.title,{reason:'application-access-unconfigured',roleId,itemInstanceId:state.itemInstanceId})
+  local ||= app.capabilities.kind==='mcp'&&app.capabilities.transport==='stdio'
+ }
+ return local
 }
 /** 新工作按实际采用的定义收窄已有许可；已准备运行不经过此步骤。 */
 export async function prepareRoleApplicationRules(db:PoolClient,owner:string,roleId:string,rules:TaskToolArgumentRule[],market:Market,targets:readonly ApplicationTarget[]=[]):Promise<TaskToolArgumentRule[]>{

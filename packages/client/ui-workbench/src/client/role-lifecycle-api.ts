@@ -24,7 +24,7 @@ export function createRoleLifecycleApi(call:(method:string,payload:unknown)=>Pro
    // 回执同时返回当前岗位；旧请求核对可能已晚于后续暂停或退役，不能把当前状态回退。
    if(role.id!==request.roleId||result.appliedVersion!==appliedVersion||role.version<appliedVersion||role.version===appliedVersion&&role.state!==states[request.action]||!Array.isArray(ids)||!ids.every(uuid)||new Set(ids).size!==ids.length||request.action!=='retire'&&ids.length>0)throw Error('员工状态响应不一致，请核对原请求。')
    journal?.clear();request=undefined;return {role,appliedVersion,handoffTaskIds:ids as string[]}
-  }catch(cause){if(cause&&typeof cause==='object'&&'rejected' in cause&&cause.rejected===true&&'code' in cause&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict'].includes(String(cause.code))){journal?.clear();request=undefined}throw cause}finally{busy=false}
+  }catch(cause){if(cause&&typeof cause==='object'&&'rejected' in cause&&cause.rejected===true&&'code' in cause&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/dependency-unavailable'].includes(String(cause.code))){journal?.clear();request=undefined}throw cause}finally{busy=false}
  }
  return {pending:()=>request?{...request}:undefined,recoveryMessage:()=>error,
   /** 丢弃只清本地恢复记录，不通知服务端（规格 §二 D4）。 */
