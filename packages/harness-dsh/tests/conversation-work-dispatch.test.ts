@@ -15,7 +15,8 @@ function fixture(){
   run:async(endpoint)=>{calls.push(endpoint);if(endpoint==='task-runs/prepare')return run={id:runId,taskId,roleId,taskVersion:1,roleVersion:1,linkVersion:1,sessionId:'task-run-'+workRequestChildId(stored.requestId,'run',roleId),nativeRequestId:stored.requestId,state:'prepared',evidence:null,stopRequestedAt:null,allowedTools:[],skills:[],knowledge:[],memory:[],inputText:'private',createdAt:request.createdAt};if(endpoint==='task-runs/start'){run={...run!,state:'accepted'};if(sendFailure)throw new WorkError('teloa/execution-pending','需要核对');return run}if(endpoint==='task-runs/withdraw')return run={...run!,state:'withdrawn'};if(endpoint==='task-runs/stop')return run={...run!,stopRequestedAt:stored.stoppedAt};return run!},
   result:async()=> '真实最终回复',delivery:async()=>({state:'saved'}),publish:async()=>{calls.push('publish')},now:()=>request.createdAt,
  }
- ports.boundTasks={request:async identity=>{assert.deepEqual(identity,{sessionId:stored.sessionId,requestId:stored.requestId,roleId:stored.targets[0]!.roleId});return task},create:async identity=>{assert.deepEqual(identity,{sessionId:stored.sessionId,requestId:stored.requestId,roleId:stored.targets[0]!.roleId});calls.push('create');return task={title:stored.title,goal:stored.goal,scope:stored.scope,groupId:null,skills:[],id:taskId,ownerId:'owner',version:1,state:'ready',assigneeRoleId:roleId,assigneeRoleVersion:1,createdAt:request.createdAt,updatedAt:request.createdAt}}}
+ const targetFor=(identity:{sessionId:string;requestId:string;roleId?:string})=>{assert.equal(identity.sessionId,stored.sessionId);assert.equal(identity.requestId,stored.requestId);const target=stored.targets.find(target=>target.roleId===identity.roleId);assert.ok(target);return target}
+ ports.boundTasks={request:async identity=>{const target=targetFor(identity);return task?.assigneeRoleId===target.roleId?task:null},create:async identity=>{const target=targetFor(identity);calls.push('create');return task={title:stored.title,goal:stored.goal,scope:target.scope,groupId:null,skills:[],id:taskId,ownerId:'owner',version:1,state:'ready',assigneeRoleId:target.roleId,assigneeRoleVersion:target.roleVersion,createdAt:request.createdAt,updatedAt:request.createdAt}}}
  const dispatch=new ConversationWorkDispatch(ports)
  return {dispatch,calls,ports,get stored(){return stored},setRequest:(value:ConversationWorkRequest)=>{stored=value},setRun:(value:TaskRun)=>{run=value},get run(){return run},failSend:()=>{sendFailure=true}}
 }
@@ -70,6 +71,33 @@ test('父交办准备与启动仅向内部 Run 端口传固定父身份',async()
  f.ports.run=async(endpoint,payload,signal,identity)=>{if(endpoint==='task-runs/prepare'||endpoint==='task-runs/start')seen.push(identity);return original(endpoint,payload,signal,identity)}
  await f.dispatch.dispatch({...request,roleId,expectedRoleVersion:1},new AbortController().signal)
  assert.deepEqual(seen,[{sessionId:'origin',requestId,roleId},{sessionId:'origin',requestId,roleId}])
+})
+for(const scenario of ['member-denied','stop-after-first'] as const)test('批量汇报使用各成员固定父身份：'+scenario,async()=>{
+ const f=fixture(),second='55555555-5555-4555-8555-555555555555',tasks=new Map<string,WorkTask>(),runs=new Map<string,TaskRun>(),creates:string[]=[],starts:string[]=[]
+ const targets=[...request.targets,{roleId:second,roleVersion:2,name:'第二位同事',scope:'SOC',unavailable:null}]
+ f.setRequest({...request,kind:'report',targets,expectedReportTargets:targets})
+ f.ports.tasks={request:async()=>assert.fail('不能从普通Task入口读取汇报'),create:async()=>assert.fail('不能从普通Task入口创建汇报')}
+ f.ports.boundTasks={request:async parent=>tasks.get(parent.roleId!)??null,create:async parent=>{
+  assert.equal(parent.requestId,requestId);assert.equal(parent.sessionId,'origin')
+  const target=targets.find(target=>target.roleId===parent.roleId);assert.ok(target)
+  if(scenario==='member-denied'&&parent.roleId===roleId)throw new WorkError('teloa/forbidden','该成员没有所需权限')
+  creates.push(parent.roleId!);const task:WorkTask={id:workRequestChildId(requestId,'task',parent.roleId),ownerId:'owner',title:target.name,goal:request.goal,scope:target.scope,skills:[],groupId:null,version:1,state:'ready',assigneeRoleId:target.roleId,assigneeRoleVersion:target.roleVersion,createdAt:request.createdAt,updatedAt:request.createdAt};tasks.set(parent.roleId!,task);return task
+ }}
+ f.ports.runs=async id=>[...runs.values()].filter(run=>run.taskId===id)
+ f.ports.run=async(endpoint,payload,_signal,parent)=>{
+  assert.ok(parent);assert.equal(parent.requestId,requestId);assert.equal(parent.sessionId,'origin')
+  const target=targets.find(target=>target.roleId===parent.roleId);assert.ok(target)
+  if(endpoint==='task-runs/prepare'){
+   const input=payload as {taskId:string};assert.equal(tasks.get(target.roleId)?.id,input.taskId)
+   const run:TaskRun={id:workRequestChildId(requestId,'run',target.roleId),taskId:input.taskId,roleId:target.roleId,roleVersion:target.roleVersion,taskVersion:1,linkVersion:1,sessionId:'task-run-'+workRequestChildId(requestId,'run',target.roleId),nativeRequestId:requestId,state:'prepared',evidence:null,stopRequestedAt:null,allowedTools:[],skills:[],knowledge:[],memory:[],inputText:'private',createdAt:request.createdAt};runs.set(run.id,run);return run
+  }
+  const run=runs.get((payload as {runId:string}).runId);assert.ok(run);assert.equal(run.roleId,target.roleId)
+  if(endpoint==='task-runs/start'){starts.push(target.roleId);run.state='accepted';if(scenario==='stop-after-first')await f.ports.requests.stop('owner',{sessionId:'origin',requestId})}
+  return run
+ }
+ const status=await f.dispatch.dispatch({...request,kind:'report',expectedReportTargets:targets},new AbortController().signal)
+ assert.deepEqual(creates,[scenario==='member-denied'?second:roleId]);assert.deepEqual(starts,creates)
+ assert.equal(status.counts.waiting,1);assert.equal(status.counts[scenario==='member-denied'?'failed':'stopped'],1)
 })
 test('同请求三种terminal恢复保留固定子Run，不另准备或切到同Task后续Run',async()=>{
  for(const state of ['ended','withdrawn','configuration_failed']){

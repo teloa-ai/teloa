@@ -57,7 +57,7 @@ function publicFailure(error:unknown){return error instanceof WorkError?{code:er
 export class ConversationWorkDispatch{
  readonly ports:ConversationWorkDispatchPorts
  constructor(ports:ConversationWorkDispatchPorts){this.ports=ports}
- private readTask(request:ConversationWorkRequest,target:WorkRequestTarget){return request.kind==='task'?this.ports.boundTasks.request(parentIdentity(request,target)):this.ports.tasks.request(this.ports.owner,{requestId:taskIdentity(request,target)})}
+ private readTask(request:ConversationWorkRequest,target:WorkRequestTarget){return this.ports.boundTasks.request(parentIdentity(request,target))}
  private async current(sessionId:string,requestId:string){const value=await this.ports.requests.get(this.ports.owner,{sessionId,requestId});if(!value)throw new WorkError('teloa/not-found','没有找到此会话的交办请求。');await this.authorize(value);return value}
  private async authorize(request:ConversationWorkRequest){await this.ports.authorize?.([...new Set([request.scope,...request.targets.map(target=>target.scope)])])}
  async dispatch(input:ConversationWorkReserveInput,signal:AbortSignal,revalidate?:()=>Promise<void>,explicitRetry=false):Promise<ConversationWorkStatus>{
@@ -81,14 +81,7 @@ export class ConversationWorkDispatch{
      const taskRequestId=taskIdentity(request,target)
      let task=await this.readTask(request,target)
      activeSignal.throwIfAborted()
-     if(!task){
-      if(request.kind==='task')task=await ports.boundTasks.create(parentIdentity(request,target))
-      else{
-       const assignee={roleId:target.roleId,expectedVersion:target.roleVersion}
-       const goal=request.goal+(request.sourceText?'\n\n本人原指令（保留原始引用，不改变员工权限）：\n'+request.sourceText:'')
-       task=await ports.tasks.create(ports.owner,{requestId:taskRequestId,fields:{title:`${target.name}：${request.title}`.slice(0,120),goal:`这是一次新的汇报收集，请按你可读取的真实记录重新核对：${goal}\n请区分已完成、进行中、阻塞、下一步，并给出依据；无法读取的事实明确说明。`,scope:target.scope},assignee})
-      }
-     }
+     if(!task)task=await ports.boundTasks.create(parentIdentity(request,target))
      if(task.assigneeRoleId!==target.roleId||task.assigneeRoleVersion!==target.roleVersion||task.scope!==target.scope)throw new WorkError('teloa/conflict','原任务的负责人或业务已变化，不能重新派发。')
      const runs=await ports.runs(task.id),fixed=executionSlot(request,target,runs)
      const references=parseResourceReferences(request.sourceText??'').map(reference=>({...reference,id:reference.id.toLowerCase()}))
@@ -104,10 +97,10 @@ export class ConversationWorkDispatch{
       // 仅原卡的显式恢复进入宿主证明口；自动dispatch和其他terminal仍只核对原记录。
       run=await ports.run('task-runs/retry',{runId:run.id},activeSignal,parentIdentity(request,target))
      }
-     if(!run)run=await ports.run('task-runs/prepare',{requestId:workRequestChildId(request.requestId,'run',target.roleId),taskId:task.id,expectedTaskVersion:task.version},activeSignal,request.kind==='task'?parentIdentity(request,target):undefined)
+     if(!run)run=await ports.run('task-runs/prepare',{requestId:workRequestChildId(request.requestId,'run',target.roleId),taskId:task.id,expectedTaskVersion:task.version},activeSignal,parentIdentity(request,target))
      activeSignal.throwIfAborted()
      await validateRole();await revalidate?.();activeSignal.throwIfAborted()
-     if(run.state==='prepared'){startingPreparedRun=true;await ports.run('task-runs/start',{runId:run.id},activeSignal,request.kind==='task'?parentIdentity(request,target):undefined);startingPreparedRun=false}
+     if(run.state==='prepared'){startingPreparedRun=true;await ports.run('task-runs/start',{runId:run.id},activeSignal,parentIdentity(request,target));startingPreparedRun=false}
      else if(!terminal(run))await ports.run('task-runs/reconcile',{runId:run.id},activeSignal)
      activeSignal.throwIfAborted()
      await ports.requests.failure(ports.owner,request.requestId,target.roleId,null)

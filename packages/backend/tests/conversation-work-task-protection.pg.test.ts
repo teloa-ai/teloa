@@ -40,6 +40,113 @@ async function parentRunFixture(runPool:Pool=pool){
  const runs=new TaskRunService(runPool,identity,inspect),input={requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:f.role.id,expectedRoleVersion:f.role.version,sessionId,expectedLinkVersion:1}
  return {...f,task,runs,input,inspect}
 }
+async function reportFixture(reserve=true){
+ const f=await fixture(false),other=await new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'第二位同事',kind:'employee',scopes:['SOC'],duty:'汇报',dataScope:'资料',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
+ const service=new ConversationWorkService(pool,identity.now,async()=>({ownerId:f.owner,sessionId:f.sessionId,status:'ready',submitted:false}),undefined,async()=>['SOC'],locks)
+ const targets=[f.role,other].map(role=>({roleId:role.id,roleVersion:role.version,name:role.name,scope:'SOC',unavailable:null})).sort((a,b)=>a.roleId.localeCompare(b.roleId))
+ const request={requestId:randomUUID(),sessionId:f.sessionId,messageId:'report-original',messageSeq:3,kind:'report' as const,scope:'SOC',title:'本周进展',goal:'核对真实进展',sourceText:'请按原始记录重新汇报。',expectedReportTargets:targets}
+ if(reserve)await service.reserve(f.owner,request)
+ const identities=targets.map(target=>({sessionId:f.sessionId,requestId:request.requestId,roleId:target.roleId}))
+ return {...f,service,request,targets,identities}
+}
+test('批量汇报每位员工的子键均受原请求保护；不能由公开Task入口冒用、换会话或换人',async()=>{
+ const f=await reportFixture()
+ for(const [i,target] of f.targets.entries()){
+  const child=workRequestChildId(f.request.requestId,'task',target.roleId)
+  await assert.rejects(f.tasks.request(f.owner,{requestId:child}),{code:'teloa/conflict'})
+  await assert.rejects(f.tasks.create(f.owner,{requestId:child,fields:{title:'绕过汇报',goal:'任意目标',scope:'SOC'}}),{code:'teloa/conflict'})
+  await assert.rejects(f.tasks.createForConversation(f.owner,{...f.identities[i],sessionId:'other-session'}),{code:'teloa/forbidden'})
+  const task=await f.tasks.createForConversation(f.owner,f.identities[i])
+  assert.equal(task.title,target.name+'：本周进展');assert.equal(task.assigneeRoleId,target.roleId)
+  assert.equal(task.goal,'这是一次新的汇报收集，请按你可读取的真实记录重新核对：核对真实进展\n\n本人原指令（保留原始引用，不改变员工权限）：\n请按原始记录重新汇报。\n请区分已完成、进行中、阻塞、下一步，并给出依据；无法读取的事实明确说明。')
+  assert.deepEqual(await f.tasks.createForConversation(f.owner,f.identities[i]),task)
+  await assert.rejects(f.tasks.request(f.owner,{requestId:child.toUpperCase()}),{code:'teloa/conflict'})
+ }
+ await assert.rejects(f.tasks.createForConversation(f.owner,{...f.identities[0],roleId:randomUUID()}),{code:'teloa/conflict'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_conversation_report_tasks where owner_id=$1',[f.owner])).rows[0].n,2)
+ assert.equal((await pool.query('select count(*)::int n from teloa_tasks where owner_id=$1',[f.owner])).rows[0].n,2)
+})
+test('汇报停止后保留已创建回执，未创建的其他成员不能迟到创建',async()=>{
+ const f=await reportFixture(),first=await f.tasks.createForConversation(f.owner,f.identities[0])
+ await f.service.stop(f.owner,{sessionId:f.sessionId,requestId:f.request.requestId})
+ assert.deepEqual(await f.tasks.createForConversation(f.owner,f.identities[0]),first)
+ await assert.rejects(f.tasks.createForConversation(f.owner,f.identities[1]),{code:'teloa/conflict'})
+ assert.equal(await f.tasks.requestForConversation(f.owner,f.identities[1]),null)
+ assert.equal(pool.waitingCount,0)
+})
+for(const operation of ['prepare','claim'] as const)test('汇报第二位成员的 Run '+operation+' 受同一父停止保护并返回真实来源',async()=>{
+ const f=await reportFixture(),target=f.targets[1]!,parent=f.identities[1]!,task=await f.tasks.createForConversation(f.owner,parent),sessionId='task-run-'+workRequestChildId(f.request.requestId,'run',target.roleId)
+ const conversationId=randomUUID(),inspect=async(owner:string,id:string)=>({ownerId:owner,sessionId:id,id:conversationId,status:'ready'})
+ await new ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+ const runs=new TaskRunService(pool,identity,inspect),input={requestId:workRequestChildId(f.request.requestId,'run',target.roleId),taskId:task.id,expectedTaskVersion:task.version,roleId:target.roleId,expectedRoleVersion:target.roleVersion,sessionId,expectedLinkVersion:1}
+ assert.deepEqual(await runs.conversationParent(f.owner,{taskId:task.id}),parent)
+ assert.equal((await runs.origin(f.owner,{taskId:task.id})).source?.messageId,'report-original')
+ const prepared=operation==='claim'?await runs.prepare(f.owner,input,undefined,undefined,undefined,async()=> 'fixed-preset'):null
+ await f.service.stop(f.owner,{sessionId:f.sessionId,requestId:f.request.requestId})
+ if(prepared){assert.deepEqual(await runs.conversationParent(f.owner,{runId:prepared.id}),parent);await assert.rejects(runs.claim(f.owner,{runId:prepared.id}),{code:'teloa/conflict'});assert.equal((await runs.get(f.owner,{runId:prepared.id})).state,'prepared')}
+ else await assert.rejects(runs.prepare(f.owner,input,undefined,undefined,undefined,async()=> 'fixed-preset'),{code:'teloa/conflict'})
+ assert.equal((await runs.origin(f.owner,{taskId:task.id})).source?.stopped,true)
+})
+test('汇报与公开Task并发争用第二位成员子键，失败方不留下父请求或半份名单',async()=>{
+ const f=await reportFixture(false),target=f.targets[1]!,child=workRequestChildId(f.request.requestId,'task',target.roleId)
+ const [parent,standalone]=await Promise.allSettled([f.service.reserve(f.owner,f.request),f.tasks.create(f.owner,{requestId:child.toUpperCase(),fields:{title:'独立任务',goal:'自己的目标',scope:'SOC'}})])
+ assert.notEqual(parent.status,standalone.status)
+ if(parent.status==='fulfilled'){
+  assert.ok(standalone.status==='rejected');assert.equal(standalone.reason.code,'teloa/conflict')
+  assert.equal((await pool.query('select count(*)::int n from teloa_conversation_report_tasks where owner_id=$1',[f.owner])).rows[0].n,2)
+ }else{
+  assert.equal(parent.reason.code,'teloa/conflict')
+  assert.equal(await f.service.get(f.owner,{sessionId:f.sessionId,requestId:f.request.requestId}),null)
+  assert.equal((await pool.query('select count(*)::int n from teloa_conversation_report_tasks where owner_id=$1',[f.owner])).rows[0].n,0)
+ }
+})
+test('新汇报不能收养先存在且内容完全相同的独立Task',async()=>{
+ const f=await reportFixture(false),target=f.targets[1]!,child=workRequestChildId(f.request.requestId,'task',target.roleId)
+ const task=await f.tasks.create(f.owner,{requestId:child,fields:{title:target.name+'：本周进展',goal:'这是一次新的汇报收集，请按你可读取的真实记录重新核对：核对真实进展\n\n本人原指令（保留原始引用，不改变员工权限）：\n请按原始记录重新汇报。\n请区分已完成、进行中、阻塞、下一步，并给出依据；无法读取的事实明确说明。',scope:'SOC'},assignee:{roleId:target.roleId,expectedVersion:target.roleVersion}})
+ await assert.rejects(f.service.reserve(f.owner,f.request),{code:'teloa/conflict'})
+ assert.equal(await f.service.get(f.owner,{sessionId:f.sessionId,requestId:f.request.requestId}),null)
+ assert.equal((await pool.query('select count(*)::int n from teloa_conversation_report_tasks where owner_id=$1',[f.owner])).rows[0].n,0)
+ assert.deepEqual(await f.tasks.request(f.owner,{requestId:child}),task)
+})
+test('汇报创建事务持父锁时停止等待提交；稳定初始化只读、不阻塞更新中的汇报',async()=>{
+ const f=await reportFixture(),creator=await observer.connect()
+ await creator.query('begin');const task=await f.tasks.createForConversationInTransaction(creator,f.owner,f.identities[1])
+ const pending=f.service.stop(f.owner,{sessionId:f.sessionId,requestId:f.request.requestId})
+ try{
+  const deadline=Date.now()+3000
+  while(!(await observer.query("select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like 'select pg_advisory_xact_lock%'" )).rowCount){assert.ok(Date.now()<deadline);await new Promise(r=>setTimeout(r,10))}
+  await creator.query('commit');assert.ok((await pending).stoppedAt)
+  assert.deepEqual(await f.tasks.createForConversation(f.owner,f.identities[1]),task)
+  await creator.query('begin');await creator.query('update teloa_conversation_work_requests set notified_at=now() where owner_id=$1 and request_id=$2',[f.owner,f.request.requestId])
+  await initializeConversationWork(pool)
+ }finally{await creator.query('rollback');creator.release();await pending}
+})
+for(const mismatch of [false,true])test('旧汇报迁移'+(mismatch?'拒绝同子键但不同创建回执，不留下半份迁移':'保留真实Task和原请求；缺失或篡改映射不能被重启悄悄修复'),async()=>{
+ const schema='report_legacy_'+randomUUID().replaceAll('-',''),legacy=new Pool({connectionString:container.getConnectionUri(),max:1,options:`-c search_path=${schema}`}),owner=randomUUID()
+ await pool.query(`create schema "${schema}"`)
+ try{
+  await initializeRoles(legacy);await initializeTasks(legacy);await initializeConversationWork(legacy)
+  const role=await new RoleService(legacy,identity).create(owner,{requestId:randomUUID(),fields:{name:'旧同事',kind:'employee',scopes:['general'],duty:'汇报',dataScope:'资料',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
+  const request={requestId:randomUUID(),sessionId:'original-report',messageId:'old-message',messageSeq:1,kind:'report',scope:'general',title:'旧汇报',goal:'旧目标'},target={roleId:role.id,roleVersion:role.version,name:role.name,scope:'general',unavailable:null},child=workRequestChildId(request.requestId,'task',role.id),tasks=new TaskService(legacy,identity)
+  const task=await tasks.create(owner,{requestId:child,fields:{title:mismatch?'其他任务':'旧同事：旧汇报',goal:'这是一次新的汇报收集，请按你可读取的真实记录重新核对：旧目标\n请区分已完成、进行中、阻塞、下一步，并给出依据；无法读取的事实明确说明。',scope:'general'},assignee:{roleId:role.id,expectedVersion:role.version}})
+  const before=(await legacy.query('select * from teloa_tasks where id=$1',[task.id])).rows[0]
+  await legacy.query('insert into teloa_conversation_work_requests(owner_id,request_id,session_id,request_spec,targets,created_at) values($1,$2,$3,$4,$5,now())',[owner,request.requestId,request.sessionId,JSON.stringify(request),JSON.stringify([target])])
+  await legacy.query('drop view teloa_conversation_work_task_parents;drop table teloa_conversation_report_tasks')
+  if(mismatch){await assert.rejects(initializeConversationWork(legacy),{code:'teloa/storage-corrupt'});assert.equal((await legacy.query("select to_regclass('teloa_conversation_report_tasks') as name")).rows[0].name,null)}
+  else{
+   await initializeConversationWork(legacy)
+   const parent={sessionId:request.sessionId,requestId:request.requestId,roleId:role.id}
+   assert.deepEqual(await tasks.requestForConversation(owner,parent),task)
+   assert.deepEqual(await tasks.createForConversation(owner,parent),task)
+   await initializeTasks(legacy)
+   await legacy.query('delete from teloa_conversation_report_tasks where owner_id=$1',[owner])
+   await assert.rejects(initializeConversationWork(legacy),{code:'teloa/storage-corrupt'})
+   await legacy.query('insert into teloa_conversation_report_tasks(owner_id,request_id,role_id,child_request_id) values($1,$2,$3,$4)',[owner,request.requestId,role.id,randomUUID()])
+   await assert.rejects(initializeConversationWork(legacy),{code:'teloa/storage-corrupt'})
+  }
+  assert.deepEqual((await legacy.query('select * from teloa_tasks where id=$1',[task.id])).rows[0],before)
+ }finally{await legacy.end();await pool.query(`drop schema "${schema}" cascade`)}
+})
 /** 已有 Task 的两种固定来源并存夹具；群读取、授权和资源锁仍走生产 reader。 */
 async function parentRunGroupFixture(){
  const f=await parentRunFixture(),groups=new CollaborationService(pool,identity),group=await groups.create(f.owner,{requestId:randomUUID(),expectedVersion:0,fields:{name:'固定来源群',scope:'SOC',announcement:'资料只读',rules:{historyVisibleToNewMembers:true,draftsVisibleInGroup:true,mentionAllAllowed:true},memberRoleIds:[f.role.id]}})
@@ -187,7 +294,7 @@ test('旧普通 Run 存储无父表时 prepare、failPreparation 与 claim 保�
   const task=await new TaskService(legacy,identity).create(owner,{requestId:randomUUID(),fields:{title:'普通任务',goal:'无父请求',scope:'general'},assignee:{roleId:role.id,expectedVersion:role.version}}),sessionId='legacy-'+randomUUID(),inspect=async(actor:string,id:string)=>({ownerId:actor,sessionId:id,id:'legacy-conversation',status:'ready'})
   await new ObjectConversationService(legacy,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
   // 只在隔离旧存储夹具撤去后加的父表，验证真实 Run 写入口的兼容性。
-  await legacy.query('drop table teloa_conversation_work_requests')
+  await legacy.query('drop table teloa_conversation_work_requests cascade')
   const runs=new TaskRunService(legacy,identity,inspect),input={requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1}
   const failed=await runs.failPreparation(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId:'unavailable-'+randomUUID()},Error('preset unavailable'),'fixed-preset')
   assert.equal(failed.state,'configuration_failed')

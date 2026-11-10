@@ -68,7 +68,7 @@ import {assertRoleModelPolicy,readRoleRuntimeConfig,readTaskRunModelPolicy,type 
 import {readStoredRole} from './roles.ts'
 import {readStoredTask} from './tasks.ts'
 import {readStoredConversationWorkRequest} from './conversation-work.ts'
-import {lockConversationTaskParent,workRequestChildId,type ConversationTaskIdentity} from './conversation-work-task-protection.ts'
+import {lockConversationTaskParent,workRequestChildId,conversationTaskChildRole,type ConversationTaskIdentity} from './conversation-work-task-protection.ts'
 import {assertAcceptedInboxErrorFence,type AcceptedInboxErrorFence} from './task-run-inbox-error.ts'
 import {runEvidence,mergeRunEvidence,taskRunEvidenceProofEnd,type TaskRunEvidence} from './task-run-evidence.ts'
 import {assertRunSkillsEnabled} from '../market/skill-availability.ts'
@@ -470,17 +470,12 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    return null
   }
   const row=(await db.query(value.taskId===undefined
-   ?'select task.request_id as child_request_id,parent.* from teloa_task_runs run join teloa_tasks task on task.id=run.task_id and task.owner_id=run.owner_id left join teloa_conversation_work_requests parent on parent.owner_id=task.owner_id and parent.task_child_request_id=task.request_id where run.owner_id=$1 and run.id=$2'
-   :'select task.request_id as child_request_id,parent.* from teloa_tasks task left join teloa_conversation_work_requests parent on parent.owner_id=task.owner_id and parent.task_child_request_id=task.request_id where task.owner_id=$1 and task.id=$2',[owner,value.taskId??value.runId])).rows[0]
+   ?'select task.request_id as child_request_id,parent.* from teloa_task_runs run join teloa_tasks task on task.id=run.task_id and task.owner_id=run.owner_id left join teloa_conversation_work_task_parents child on child.owner_id=task.owner_id and child.child_request_id=task.request_id left join teloa_conversation_work_requests parent on parent.owner_id=child.owner_id and parent.request_id=child.request_id where run.owner_id=$1 and run.id=$2'
+   :'select task.request_id as child_request_id,parent.* from teloa_tasks task left join teloa_conversation_work_task_parents child on child.owner_id=task.owner_id and child.child_request_id=task.request_id left join teloa_conversation_work_requests parent on parent.owner_id=child.owner_id and parent.request_id=child.request_id where task.owner_id=$1 and task.id=$2',[owner,value.taskId??value.runId])).rows[0]
   if(!row)throw new WorkError('teloa/forbidden','任务或执行不属于本人。')
   if(row.request_id===null)return null
-  const parent=readStoredConversationWorkRequest(row),target=parent.targets[0]
-  if(parent.executor==='general'){
-   if(parent.kind!=='task'||parent.targets.length!==0||row.child_request_id!==workRequestChildId(parent.requestId,'task')||row.task_child_request_id!==row.child_request_id)throw new WorkError('teloa/storage-corrupt','通用交办的任务归属索引损坏，请先核对原请求。')
-   return {sessionId:parent.sessionId,requestId:parent.requestId,executor:'general'}
-  }
-  if(parent.kind!=='task'||!target||parent.targets.length!==1||row.child_request_id!==workRequestChildId(parent.requestId,'task',target.roleId)||row.task_child_request_id!==row.child_request_id)throw new WorkError('teloa/storage-corrupt','交办的任务归属索引损坏，请先核对原请求。')
-  return {sessionId:parent.sessionId,requestId:parent.requestId,roleId:target.roleId}
+  const parent=readStoredConversationWorkRequest(row),roleId=conversationTaskChildRole(row,row.child_request_id)
+  return {sessionId:parent.sessionId,requestId:parent.requestId,...(roleId===null?{executor:'general' as const}:{roleId})}
  }
  /** 重试仍是原任务目标；当前目标或固定负责人改变时，必须另行核对原交办。 */
  async retryTaskVersion(owner:string,run:TaskRun):Promise<number>{
@@ -517,8 +512,8 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   if(!parent)return {taskId,runId:target.runId??null,source:null}
   const row=(await this.pool.query('select * from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[owner,parent.requestId])).rows[0]
   if(!row)throw new WorkError('teloa/storage-corrupt','原交办来源记录缺失。')
-  const request=readStoredConversationWorkRequest(row),member=request.targets[0]
-  if(request.kind!=='task'||request.sessionId!==parent.sessionId||request.requestId!==parent.requestId||(parent.executor==='general'?request.executor!=='general'||request.targets.length!==0:request.targets.length!==1||member?.roleId!==parent.roleId))throw new WorkError('teloa/storage-corrupt','原交办来源与固定任务不一致。')
+  const request=readStoredConversationWorkRequest(row),member=request.targets.find(target=>target.roleId===parent.roleId)
+  if(request.sessionId!==parent.sessionId||request.requestId!==parent.requestId||(parent.executor==='general'?request.kind!=='task'||request.executor!=='general'||request.targets.length!==0:!member||request.kind==='task'&&request.targets.length!==1))throw new WorkError('teloa/storage-corrupt','原交办来源与固定任务不一致。')
   const conversation=await this.inspect(owner,request.sessionId)
   if(conversation.ownerId!==owner||conversation.sessionId!==request.sessionId||conversation.status!=='ready'||!uuid(conversation.id))throw new WorkError('teloa/forbidden','原交办会话不存在或不属于本人。')
   try{return readTaskRunOrigin({taskId,runId:target.runId??null,source:{kind:'conversation-work',sessionId:request.sessionId,requestId:request.requestId,messageId:request.messageId,messageSeq:request.messageSeq,title:request.title,stopped:request.stoppedAt!==null}})}catch{throw new WorkError('teloa/storage-corrupt','原交办来源记录损坏。')}
@@ -532,8 +527,8 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
     if((await db.query('select pg_try_advisory_xact_lock(hashtextextended($1,0)) as locked',[key])).rows[0]?.locked!==true)throw new WorkError('teloa/conflict','原交办正在核对或停止，请核对原请求后重试。')
    }
    // 损坏索引也不得让下面的共享 reader 改锁另一个 P，从无等待路径变成反向阻塞。
-   const hint=(await db.query('select request_id from teloa_conversation_work_requests where owner_id=$1 and task_child_request_id=$2',[owner,childRequestId])).rows[0]
-   if(hint?.request_id!==identity.requestId)throw new WorkError('teloa/storage-corrupt','交办的任务归属索引损坏，请先核对原请求。')
+   const hints=(await db.query('select request_id from teloa_conversation_work_task_parents where owner_id=$1 and child_request_id=$2',[owner,childRequestId])).rows
+   if(hints.length!==1||hints[0]?.request_id!==identity.requestId)throw new WorkError('teloa/storage-corrupt','交办的任务归属索引损坏，请先核对原请求。')
   }
   const parent=await lockConversationTaskParent(db,owner,childRequestId,identity)
   if(!parent)throw new WorkError('teloa/storage-corrupt','交办的任务归属索引损坏，请先核对原请求。')
@@ -1109,7 +1104,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    const identity=(value:TaskRun)=>[value.id,value.taskId,value.taskVersion,value.roleId,value.roleVersion,value.sessionId,value.nativeRequestId,value.inputText,value.executor]
    if(!isDeepStrictEqual(identity(run),identity(expected)))throw new WorkError('teloa/forbidden','本人复核来源与固定执行不一致。')
    if(JSON.parse(run.inputText).planContext||JSON.parse(run.inputText).artifactRevision)throw new WorkError('teloa/forbidden','本次执行应使用原冻结计划或修订依据。')
-   const parent=(await db.query('select task.request_id as child_request_id,parent.* from teloa_tasks task left join teloa_conversation_work_requests parent on parent.owner_id=task.owner_id and parent.task_child_request_id=task.request_id where task.owner_id=$1 and task.id=$2',[owner,run.taskId])).rows[0]
+   const parent=(await db.query('select task.request_id as child_request_id,parent.* from teloa_tasks task left join teloa_conversation_work_task_parents child on child.owner_id=task.owner_id and child.child_request_id=task.request_id left join teloa_conversation_work_requests parent on parent.owner_id=child.owner_id and parent.request_id=child.request_id where task.owner_id=$1 and task.id=$2',[owner,run.taskId])).rows[0]
    if(!parent)throw new WorkError('teloa/forbidden','原任务不属于本人。')
    if(parent.request_id===null){if(run.executor?.kind==='owner')throw new WorkError('teloa/forbidden','本人复核来源不存在。');await db.query('commit');return null}
    const request=readStoredConversationWorkRequest(parent)
@@ -1119,7 +1114,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    const current=run.executor?.kind==='owner'?await this.currentOwner(db,owner,raw.request_spec,raw.task_state_version??undefined):await this.current(db,owner,raw.request_spec,raw.task_state_version??undefined,undefined,run.roleSnapshot)
    const {task}=current
    const source={sessionId:request.sessionId,messageId:request.messageId,messageSeq:request.messageSeq,requestId:request.requestId}
-   if('grant'in current&&(current.grant.plan||!isDeepStrictEqual(current.grant.source,source))||'role'in current&&(fixed.identity.roleId!==run.roleId||fixed.request.targets[0]?.roleVersion!==run.roleVersion)||fixed.task.fields.goal!==task.goal||!isDeepStrictEqual(JSON.parse(run.inputText).task,{id:task.id,version:run.taskVersion,title:task.title,goal:task.goal,scope:task.scope}))throw new WorkError('teloa/version-conflict','本人复核来源与原工作内容不一致。')
+   if('grant'in current&&(current.grant.plan||!isDeepStrictEqual(current.grant.source,source))||'role'in current&&(fixed.identity.roleId!==run.roleId||fixed.request.targets.find(target=>target.roleId===run.roleId)?.roleVersion!==run.roleVersion)||fixed.task.fields.goal!==task.goal||!isDeepStrictEqual(JSON.parse(run.inputText).task,{id:task.id,version:run.taskVersion,title:task.title,goal:task.goal,scope:task.scope}))throw new WorkError('teloa/version-conflict','本人复核来源与原工作内容不一致。')
    // 老交办没有复制原文时，只允许宿主从这一条固定本人消息补读；不改历史、不退回模型概述。
    const sourceText=request.sourceText??await readOriginalText?.(source)
    if(typeof sourceText!=='string'||!sourceText.trim()||sourceText.length+request.goal.length>7400)throw new WorkError('teloa/source-unavailable','原消息暂不可读取，请回到原会话重新交办；原任务与记录仍保留。',{reason:'conversation-source-unavailable',sessionId:source.sessionId,messageId:source.messageId})

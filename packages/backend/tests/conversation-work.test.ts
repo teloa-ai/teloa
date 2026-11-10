@@ -219,6 +219,8 @@ test('新报告不能缺固定名单；旧无字段回执仍优先重放且不�
  await assert.rejects(f.service.reserve(f.owner,input),{code:'teloa/invalid-input'})
  const targets=[{roleId:f.role.id,roleVersion:1,name:f.role.name,scope:'SOC',unavailable:null}]
  await pool.query('insert into teloa_conversation_work_requests(owner_id,request_id,session_id,request_spec,targets,created_at) values($1,$2,$3,$4,$5,now())',[f.owner,input.requestId,f.sessionId,JSON.stringify(input),JSON.stringify(targets)])
+ // 模拟已完成启动迁移的旧回执；无 expectedReportTargets 字段不代表没有确定子归属。
+ await pool.query('insert into teloa_conversation_report_tasks(owner_id,request_id,role_id,child_request_id) values($1,$2,$3,$4)',[f.owner,input.requestId,f.role.id,workRequestChildId(input.requestId,'task',f.role.id)])
  await pool.query("update teloa_roles set version=2,definition=jsonb_set(definition,'{name}','\"新名称\"'::jsonb) where id=$1",[f.role.id])
  assert.deepEqual((await f.service.reserve(f.owner,input)).targets,targets)
 })

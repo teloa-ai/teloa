@@ -9,7 +9,7 @@ import {Context} from '@deepseek-ai/cordis'
 import {ToolCallId,type StreamChunk,type GenerateOptions} from '@deepseek-ai/dsh-llm'
 import {SessionId} from '@deepseek-ai/dsh-session'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import {openResourceDatabase,type BusinessConfigurationDraft} from '@teloa/backend'
+import {openResourceDatabase,workRequestChildId,type BusinessConfigurationDraft} from '@teloa/backend'
 import type {BusinessConversationBinding} from '@teloa/contract'
 import {readRunBusinessContext,type RunBusinessContext} from '@teloa/backend'
 import {apply} from '../src/index.ts'
@@ -203,6 +203,7 @@ test('负责人生产装配：真实RPC、原生审批、单连接池和任务�
  const crossSpec={requestId:crossId,sessionId:cross.sessionId,messageId:'historical-approved',messageSeq:1,kind:'report',scope:'general',allBusinesses:true,title:'跨业务汇报',goal:'核对成员进展'}
  const crossTargets=[{roleId:role.id,roleVersion:role.version,name:'已撤权成员业务私有名称',scope:hiddenScope,unavailable:'paused'}]
  await pool.query('insert into teloa_conversation_work_requests(owner_id,request_id,session_id,request_spec,targets,created_at) values($1,$2,$3,$4,$5,now())',[owner,crossId,cross.sessionId,JSON.stringify(crossSpec),JSON.stringify(crossTargets)])
+ await pool.query('insert into teloa_conversation_report_tasks(owner_id,request_id,role_id,child_request_id) values($1,$2,$3,$4)',[owner,crossId,role.id,workRequestChildId(crossId,'task',role.id)])
  const hidden=await raw('work-requests/status',{sessionId:cross.sessionId,requestId:crossId})
  assert.equal(hidden.ok,false,'general协调权限不能使不可访问的成员业务结果可见')
  assert.equal(hidden.error?.code,'teloa/forbidden');assert.ok(!JSON.stringify(hidden).includes('已撤权成员业务私有名称'))

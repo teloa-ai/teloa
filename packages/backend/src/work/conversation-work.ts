@@ -2,7 +2,7 @@ import {requireProjectWorkEmployee} from './project-employees.ts'
 import {requireProjectNewWork} from './project-work-admission.ts'
 import {revokeOwnerWorkLeases} from './owner-work-epochs.ts'
 import {employeeMentionOverridesPreference} from './conversation-work-employee-mention.ts'
-import {initializeConversationWorkRequests,workRequestChildId,lockConversationTaskChild,assertConversationTaskChildUnoccupied} from './conversation-work-task-protection.ts'
+import {initializeConversationWorkRequests,workRequestChildId,lockConversationTaskChild,assertConversationTaskChildUnoccupied,insertConversationReportChildren} from './conversation-work-task-protection.ts'
 export {workRequestChildId} from './conversation-work-task-protection.ts'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,readWorkTokenLimit,readWorkBudgetPolicy,businessObjectReference,roleSupportsScope,taskDefinition,taskInput,type BusinessObjectReference,type WorkBudgetPolicy} from '@teloa/contract'
@@ -124,7 +124,8 @@ export async function reserveConversationWorkInTransaction(db:PoolClient,owner:s
    await guard?.(db,{kind:'reserve'})
    const previous=(await db.query('select *,request_spec=$3::jsonb as same from teloa_conversation_work_requests where owner_id=$1 and request_id=$2',[owner,input.requestId,spec])).rows[0]
    if(previous){if(!previous.same)throw new WorkError('teloa/conflict','同一用户消息已有不同交办，请先核对原请求。');return readStoredConversationWorkRequest(previous)}
-   if(taskChild)await assertConversationTaskChildUnoccupied(db,owner,taskChild)
+   const children=taskChild?[taskChild]:(input.expectedReportTargets??[]).map(target=>workRequestChildId(input.requestId,'task',target.roleId))
+   if(children.length)await assertConversationTaskChildUnoccupied(db,owner,children)
    const context=(await db.query('select * from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2',[owner,input.sessionId])).rows[0]
    if(input.kind==='report'&&!input.expectedReportTargets)throw new WorkError('teloa/invalid-input','新汇报必须提供本人确认的完整员工名单。')
    // 新交办的业务负责人只在同事务内核对；旧回执已在上方返回，不重新挑选执行人。
@@ -168,6 +169,7 @@ export async function reserveConversationWorkInTransaction(db:PoolClient,owner:s
    ])
    preparedGuard.onAdmission(admission);admission.assertCurrent()
    const saved=(await db.query('insert into teloa_conversation_work_requests(owner_id,request_id,session_id,request_spec,targets,created_at,task_child_request_id) values($1,$2,$3,$4,$5,$6,$7) returning *',[owner,input.requestId,input.sessionId,spec,JSON.stringify(targets),preparedGuard.now(),taskChild])).rows[0]
+   if(input.kind==='report')await insertConversationReportChildren(db,saved)
    admission.assertCurrent()
    await db.query('update teloa_conversation_work_contexts set locked=true where owner_id=$1 and session_id=$2',[owner,input.sessionId]);admission.assertCurrent();return readStoredConversationWorkRequest(saved)
 }
@@ -247,11 +249,11 @@ export class ConversationWorkService{
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async reserve(owner:string,value:unknown):Promise<ConversationWorkRequest>{
-  actor(owner);const input=reserveInput(value),taskChild=input.kind==='task'?workRequestChildId(input.requestId,'task',input.roleId):null
+  actor(owner);const input=reserveInput(value),children=input.kind==='task'?[workRequestChildId(input.requestId,'task',input.roleId)]:(input.expectedReportTargets??[]).map(target=>workRequestChildId(input.requestId,'task',target.roleId)).sort()
   await this.inspectSession(owner,input.sessionId);const guard=await this.guard?.(owner,input.sessionId),db=await this.pool.connect()
   let admission:WorkAccessLease|undefined
   try{
-   await db.query('begin');if(taskChild)await lockConversationTaskChild(db,owner,taskChild);await this.lock(db,owner,'request:'+input.requestId);await this.lock(db,owner,'context:'+input.sessionId)
+   await db.query('begin');for(const child of children)await lockConversationTaskChild(db,owner,child);await this.lock(db,owner,'request:'+input.requestId);await this.lock(db,owner,'context:'+input.sessionId)
    const result=await reserveConversationWorkInTransaction(db,owner,input,{pool:this.pool,onAdmission:lease=>{admission=lease},...(guard?{guard}:{}),now:this.now,...(this.scopes?{scopes:this.scopes}:{}),responsibility:new BusinessResponsibilityService(this.pool)})
    admission?.assertCurrent();await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}

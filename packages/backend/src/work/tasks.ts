@@ -18,6 +18,8 @@ import {initializeConversationWorkRequests,lockConversationTaskParent,assertConv
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,readWorkExecutor,roleSupportsScope,taskInput,taskDefinition,taskConfigurationFields,roleDefinition,workTaskStates,type WorkTask,type TaskDraftCreateInput,type TaskDraftCreateReceipt} from '@teloa/contract'
 import {assertBusinessScopeRegistered} from './business-scopes.ts'
+import {taskRequestFields as requestFields,taskRequestSpec} from './task-request-spec.ts'
+export {taskRequestSpec} from './task-request-spec.ts'
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 export async function initializeTasks(pool:Pool):Promise<void>{
  await initializeConversationWorkRequests(pool)
@@ -40,18 +42,6 @@ export async function initializeTasks(pool:Pool):Promise<void>{
  create table if not exists teloa_task_draft_requests(owner_id text not null,request_id uuid not null,task_id uuid not null references teloa_tasks(id),request_spec jsonb not null,result jsonb not null,primary key(owner_id,request_id))`)
  await initializeRoleDelegations(pool)
  await initializeWorkLineage(pool)
-}
-/**
- * 请求指纹：关联协作群与使用技能取默认值时不写进 request_spec。
- * 已存行（本字段上线前只有三键）与同一笔重试因此仍然判为同一请求，
- * 计划领取那侧只造三键 fields 也不会被判成「换了请求」。定义列仍写完整定义。
- */
-function requestFields({groupId,skills,...base}:ReturnType<typeof taskDefinition>){
- return {...base,...(groupId===null?{}:{groupId}),...(skills.length?{skills}:{})}
-}
-/** 创建请求指纹的唯一规范形：创建重试与计划领取核对共用，默认 groupId/skills 显式或省略视为同一请求。 */
-export function taskRequestSpec(definition:ReturnType<typeof taskDefinition>,assignee:unknown){
- return {fields:requestFields(definition),assignee}
 }
 function configurationGroupName(fields:ReturnType<typeof taskConfigurationFields>,value:unknown):string|null|undefined{
  if(value===undefined)return undefined

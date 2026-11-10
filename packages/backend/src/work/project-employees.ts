@@ -55,7 +55,7 @@ export async function projectWorkIds(db:Pick<PoolClient,'query'>,owner:string,so
    if(available.has('teloa_group_task_sources'))for(const row of (await db.query('select group_id from teloa_group_task_sources where owner_id=$1 and task_id=$2',[owner,source.taskId])).rows)add('group',row.group_id)
    if(available.has('teloa_plan_task_links')&&available.has('teloa_plan_occurrences'))for(const row of (await db.query('select o.plan_id from teloa_plan_task_links l join teloa_plan_occurrences o on o.id=l.claim_id and o.owner_id=l.owner_id where l.owner_id=$1 and l.task_id=$2',[owner,source.taskId])).rows)add('plan',row.plan_id)
    if(available.has('teloa_conversation_work_requests')){
-    const parent=(await db.query('select session_id,request_spec from teloa_conversation_work_requests where owner_id=$1 and task_child_request_id=$2',[owner,task.request_id])).rows[0]
+    const parent=(await db.query('select parent.session_id,parent.request_spec from teloa_conversation_work_task_parents child join teloa_conversation_work_requests parent using(owner_id,request_id) where child.owner_id=$1 and child.child_request_id=$2',[owner,task.request_id])).rows[0]
     if(parent){
      const fixed=available.has('teloa_project_context_uses')?(await db.query("select distinct project_id from teloa_project_context_uses where owner_id=$1 and session_id=$2 and message_id=$3 and stage='dispatched' and request_key<>'context-check' and request_key not like 'project-memory:%'",[owner,parent.session_id,parent.request_spec.messageId])).rows:[]
      if(fixed.length){for(const row of fixed)if(row.project_id)projectIds.add(row.project_id)}else sessionIds.add(parent.session_id)

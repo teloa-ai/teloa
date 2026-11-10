@@ -192,3 +192,24 @@ test('真实自动化领取与对话交办：非成员不领取、恢复与重�
  assert.equal((await f.members.list(f.owner,{projectId:f.project.id})).rows[0]!.state,'removed')
  assert.deepEqual(await new TaskService(pool,identity).list(f.owner,{}),[])
 })
+test('批量汇报沿原项目对话核验手动成员；确认名单不自动加人，原回执不消除成员撤回',async t=>{
+ const f=await fixture(),sessionId='project-report-'+randomUUID(),tasks=new TaskService(pool,identity)
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:async()=>({sessionId,title:'项目汇报',scope:'general',scopes:['general'],submitted:false,running:false,kind:'ordinary'})});t.after(()=>runtime.dispose())
+ await runtime.bind(f.owner,{requestId:randomUUID(),sessionId,projectId:f.project.id,expectedVersion:0,memoryMode:'off'})
+ const service=new ConversationWorkService(pool,identity.now,async()=>({ownerId:f.owner,sessionId,status:'ready',submitted:false}),undefined,async()=>['general'])
+ const request={requestId:randomUUID(),sessionId,messageId:'fixed-report',messageSeq:1,kind:'report',scope:'general',title:'项目汇报',goal:'核对真实资料',expectedReportTargets:[{roleId:f.employee.id,roleVersion:f.employee.version,name:f.employee.name,scope:'general',unavailable:null}]}
+ await service.reserve(f.owner,request)
+ const parent={sessionId,requestId:request.requestId,roleId:f.employee.id}
+ await assert.rejects(tasks.createForConversation(f.owner,parent),{code:'teloa/forbidden'})
+ assert.equal((await f.members.list(f.owner,{projectId:f.project.id})).rows.length,0)
+ assert.deepEqual(await tasks.list(f.owner,{}),[])
+ await f.members.change(f.owner,f.request(0))
+ const task=await tasks.createForConversation(f.owner,parent)
+ const eligibility=new RoleWorkEligibilityService(pool),input={roleId:f.employee.id,expectedRoleVersion:f.employee.version,scope:'general',inputSchema:'teloa.task-run-input/v2' as const,authorization:{kind:'task' as const,taskId:task.id,taskContentVersion:1},groupId:null}
+ const admission=await eligibility.authorize(f.owner,input);admission.assertCurrent()
+ await f.members.change(f.owner,f.request(1,'removed'))
+ assert.throws(admission.assertCurrent,{code:'teloa/forbidden'})
+ assert.deepEqual(await tasks.createForConversation(f.owner,parent),task)
+ await assert.rejects(eligibility.authorize(f.owner,input),{code:'teloa/forbidden'})
+ assert.equal((await f.members.list(f.owner,{projectId:f.project.id})).rows[0]!.state,'removed')
+})
