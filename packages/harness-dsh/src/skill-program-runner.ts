@@ -7,7 +7,7 @@ import type {PreparedSkillProgram} from './skill-program-source.ts'
 import {skillProgramBootstrap} from './skill-program-bootstrap.ts'
 
 /** 只能由宿主权限服务生成：同时核对安装运行许可、本人／员工使用许可及当前工作归属。 */
-export type SkillProgramAuthorization={ownerId:string;subject:ApplicationSubject;runId:string;invocationId:string;programDigest:string;permissionVersion:number;state:'granted'}
+export type SkillProgramAuthorization={ownerId:string;subject:ApplicationSubject;runId:string;invocationId:string;programDigest:string;permissionVersion:number;availabilityVersion:number;state:'granted'}
 export type SkillProgramApplicationRequest={callId:string;call:ReturnType<typeof readApplicationCall>;source:ApplicationSkillHttpSource;signal:AbortSignal;assertCurrent:()=>Promise<void>}
 export type SkillProgramPorts={
  executor:ExecutorClientOptions
@@ -18,9 +18,9 @@ export type SkillProgramPorts={
 const denied=()=>new WorkError('teloa/forbidden','技能脚本的运行许可、安装来源或执行身份已变化。')
 const failed=()=>new WorkError('teloa/dependency-unavailable','技能脚本未取得可确认结果；请核对已发出的应用操作，不要自动重跑。',{reason:'skill-program-incomplete'})
 function authorization(input:SkillProgramAuthorization,program:PreparedSkillProgram):SkillProgramAuthorization{
- const row=applicationFields(input,['ownerId','subject','runId','invocationId','programDigest','permissionVersion','state'])
+ const row=applicationFields(input,['ownerId','subject','runId','invocationId','programDigest','permissionVersion','availabilityVersion','state'])
  if(row.ownerId!==program.ownerId||row.programDigest!==program.digest||row.state!=='granted')throw denied()
- return {ownerId:applicationText(row.ownerId,128),subject:readApplicationSubject(row.subject),runId:applicationId(row.runId),invocationId:applicationText(row.invocationId,160),programDigest:program.digest,permissionVersion:applicationVersion(row.permissionVersion),state:'granted'}
+ return {ownerId:applicationText(row.ownerId,128),subject:readApplicationSubject(row.subject),runId:applicationId(row.runId),invocationId:applicationText(row.invocationId,160),programDigest:program.digest,permissionVersion:applicationVersion(row.permissionVersion),availabilityVersion:applicationVersion(row.availabilityVersion),state:'granted'}
 }
 /** 一次调用一个工作容器，固定文件可以缓存；程序不接收密钥、连接地址、宿主路径或任意环境变量。 */
 export async function runSkillProgram(prepared:PreparedSkillProgram,input:Record<string,unknown>,ports:SkillProgramPorts,signal:AbortSignal):Promise<string>{
