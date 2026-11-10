@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readApplicationDefinition,assertApplicationResource,type ApplicationDefinition} from '../src/application-definition.ts'
+import {readApplicationDefinition,assertApplicationResource,type ApplicationDefinition,type ApplicationMcpProgram} from '../src/application-definition.ts'
 import {randomUUID} from 'node:crypto'
 import {readApplicationConnection,applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '../src/application-access.ts'
 
@@ -46,4 +46,36 @@ test('MCP 允许未知工具目录，必须按身份发现；配套 Skill 为固
  assert.deepEqual(value.capabilities,capabilities);assert.deepEqual(value.companionSkills,[companion])
  for(const patch of [{discovery:'global'},{requiredTools:['*']},{requiredTools:['search','search']},{transport:'shell'},{tools:[{name:'search'}]}])assert.throws(()=>readApplicationDefinition({...definition(),capabilities:{...capabilities,...patch}}),{code:'teloa/invalid-input'})
  for(const companionSkills of [[companion,companion],[{...companion,version:'^2.0.0'}],[{identity:definition().identity,version:'1.0.0'}],[{...companion,text:'# embedded skill'}]])assert.throws(()=>readApplicationDefinition({...definition(),companionSkills}),{code:'teloa/invalid-input'})
+})
+
+const program=():ApplicationMcpProgram=>({runtime:'node',package:'@example/logs-mcp',version:'1.2.3',integrity:'sha512-'+Buffer.alloc(64).toString('base64'),bin:'dist/server.js',args:['--stdio'],dependencyLock:{path:'deps/package-lock.json',sha256:'a'.repeat(64)},credentials:[{field:'token',variable:'LOGS_TOKEN'}],baseUrlVariable:'LOGS_URL'})
+const localMcp=(overrides:Record<string,unknown>={})=>({...definition(),authentication:{kind:'bearer'},capabilities:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:program()},...overrides})
+
+test('本地 MCP 固定程序及依赖摘要，凭据字段只映射变量，旧未配置定义继续可读',()=>{
+ const value=readApplicationDefinition(localMcp());assert.deepEqual(value,localMcp())
+ for(const authentication of [{kind:'none'},{kind:'basic'},{kind:'api-key',in:'header',name:'X-Api-Key'}]){
+  const credentials=authentication.kind==='none'?[]:authentication.kind==='basic'?[{field:'username',variable:'LOGS_USER'},{field:'password',variable:'LOGS_PASSWORD'}]:program().credentials
+  assert.doesNotThrow(()=>readApplicationDefinition(localMcp({authentication,capabilities:{...value.capabilities,program:{...program(),credentials}}})))
+ }
+ const legacy={kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[]}
+ assert.deepEqual(readApplicationDefinition(localMcp({capabilities:legacy})).capabilities,legacy)
+ assert.throws(()=>readApplicationDefinition(localMcp({capabilities:{...value.capabilities,transport:'http'}})),{code:'teloa/invalid-input'})
+})
+
+test('本地 MCP 拒绝可变程序、任意执行配置、路径越界及凭据经参数展开',()=>{
+ const invalid:Record<string,unknown>[]=[{runtime:'shell'},{package:'../other'},{version:'latest'},{version:'^1.2.3'},{integrity:'sha512-short'},{command:'sh'},{env:{TOKEN:'secret'}},{cwd:'/tmp'},{permission:'granted'},{args:['${HOME}']},{args:['--token=${LOGS_TOKEN}']},{args:['bad\nargument']}]
+ for(const path of ['../outside','/absolute','C:/host','dir//file','dir/./file','dir/../file','dir\\file','%2e%2e/file'])invalid.push({bin:path},{dependencyLock:{path,sha256:'a'.repeat(64)}})
+ for(const patch of [...invalid,{dependencyLock:{path:'package-lock.json',sha256:'a'.repeat(63)}},{dependencyLock:{path:'package-lock.json',sha256:'a'.repeat(64),url:'https://other.example/lock'}}])assert.throws(()=>readApplicationDefinition(localMcp({capabilities:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:{...program(),...patch}}})),{code:'teloa/invalid-input'})
+})
+
+test('程序凭据映射完整匹配认证方式，不能碰宿主保留变量或与地址变量重名',()=>{
+ const check=(patch:Record<string,unknown>,authentication:unknown={kind:'bearer'})=>readApplicationDefinition(localMcp({authentication,capabilities:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:{...program(),...patch}}}))
+ for(const variable of ['PATH','path','Home','NODE_OPTIONS','DYLD_INSERT_LIBRARIES','LD_PRELOAD','HTTP_PROXY','NPM_CONFIG_REGISTRY','TELOA_OWNER','DSH_TOKEN','oauth_access_token','bad-name']){
+  assert.throws(()=>check({credentials:[{field:'token',variable}]}),{code:'teloa/invalid-input'})
+  assert.throws(()=>check({baseUrlVariable:variable}),{code:'teloa/invalid-input'})
+ }
+ for(const credentials of [[],[{field:'password',variable:'PASSWORD'}],[{field:'token',variable:'TOKEN',value:'secret'}],[{field:'token',variable:'ONE'},{field:'token',variable:'TWO'}]])assert.throws(()=>check({credentials}),{code:'teloa/invalid-input'})
+ assert.throws(()=>check({baseUrlVariable:'logs_token'}),{code:'teloa/invalid-input'})
+ assert.throws(()=>check({credentials:[{field:'username',variable:'ACCOUNT'},{field:'password',variable:'account'}]},{kind:'basic'}),{code:'teloa/invalid-input'})
+ for(const auth of [{kind:'none'},{kind:'basic'},{kind:'oauth2',scopes:[]}])assert.throws(()=>check({},auth),{code:'teloa/invalid-input'})
 })

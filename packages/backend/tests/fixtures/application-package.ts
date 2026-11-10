@@ -7,22 +7,29 @@ export const applicationDefinition=(kind:'http'|'mcp'='http'):ApplicationDefinit
  capabilities:kind==='mcp'?{kind:'mcp',transport:'http',discovery:'per-identity',requiredTools:[]}:{kind:'http',restrictedHttp:true,operations:[{id:'search',title:'搜索日志',description:'在授权范围内搜索已有记录',effect:'read',method:'POST',path:'/search',parameters:[{name:'query',title:'搜索条件',type:'string',required:true,in:'json',target:'query'}]}]},
  companionSkills:kind==='http'?[{identity:{namespace:'example.skills',name:'investigate'},version:'2.0.0'}]:[],
 })
-export function applicationPackage(options:{mcp?:boolean;namespace?:string;packageId?:string;packageVersion?:string;skill?:boolean}={}){
- const definition=applicationDefinition(options.mcp?'mcp':'http');if(options.namespace)definition.identity.namespace=options.namespace
+export function applicationPackage(options:{mcp?:boolean;stdio?:boolean;namespace?:string;packageId?:string;packageVersion?:string;skill?:boolean}={}){
+ const definition=applicationDefinition(options.mcp||options.stdio?'mcp':'http');if(options.namespace)definition.identity.namespace=options.namespace
+ let packageLock:string|undefined
+ if(options.stdio){
+  const integrity='sha512-'+Buffer.alloc(64).toString('base64'),pkg='@example/logs-mcp',version='1.2.3'
+  packageLock=JSON.stringify({name:'teloa-application',version:'1.0.0',lockfileVersion:3,packages:{'':{name:'teloa-application',version:'1.0.0',dependencies:{[pkg]:version}},['node_modules/'+pkg]:{version,integrity,resolved:'https://registry.npmjs.org/@example/logs-mcp/-/logs-mcp-1.2.3.tgz'}}})
+  definition.identity.name='local';definition.title='本地日志工具'
+  definition.capabilities={kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:{runtime:'node',package:pkg,version,integrity,bin:'dist/server.js',args:['--stdio'],dependencyLock:{path:'package-lock.json',sha256:createHash('sha256').update(packageLock).digest('hex')},credentials:[{field:'token',variable:'LOGS_TOKEN'}],baseUrlVariable:'LOGS_URL'}}
+ }
  const packageId=options.packageId??'app-kit',manifest={format:'teloa.business-package/v5',id:packageId,identity:{namespace:'example.kits',name:packageId},purpose:'application',title:definition.title+'配套包',version:options.packageVersion??'2.0.0',domain:'general',scope:'general',description:'独立应用定义与选装技能',resources:[
   {id:'app',identity:definition.identity,kind:'application',title:definition.title,version:definition.version,required:true,source:{kind:'local',path:'app.json'}},
   ...(options.skill===false?[]:[{id:'method',identity:{namespace:'example.skills',name:'investigate'},kind:'skill',title:'调查方法',version:'2.0.0',required:false,source:{kind:'local',path:'method/SKILL.md'}}]),
  ],relations:[] as {kind:string;from:string;to:string}[],entrypoints:[] as string[]}
- const texts:Record<string,string>={'teloa.json':JSON.stringify(manifest),'app.json':JSON.stringify(definition),LICENSE:'MIT License',...(options.skill===false?{}:{'method/SKILL.md':'# 调查方法\n使用已授权的应用搜索日志。'})}
+ const texts:Record<string,string>={'teloa.json':JSON.stringify(manifest),'app.json':JSON.stringify(definition),LICENSE:'MIT License',...(packageLock?{'package-lock.json':packageLock}:{}),...(options.skill===false?{}:{'method/SKILL.md':'# 调查方法\n使用已授权的应用搜索日志。'})}
  return {definition,manifest,files:Object.entries(texts).map(([path,text])=>({path,bytes:new TextEncoder().encode(text)}))}
 }
 /** 同名局部资源与不同包版本用于验证按稳定身份、资源版本解析。 */
-export function applicationCatalogSnapshot(options:{duplicate?:'same'|'conflict'}={}):OfficialCatalogSnapshot{
- const source=applicationPackage(),other=applicationPackage({namespace:'another.apps',packageId:'other-kit',skill:false}),parent=applicationPackage({packageId:'team',packageVersion:'3.0.0',skill:false})
+export function applicationCatalogSnapshot(options:{duplicate?:'same'|'conflict';stdio?:boolean}={}):OfficialCatalogSnapshot{
+ const source=applicationPackage({stdio:options.stdio===true}),other=applicationPackage({namespace:'another.apps',packageId:'other-kit',skill:false}),parent=applicationPackage({packageId:'team',packageVersion:'3.0.0',skill:false})
  const parentManifest={...parent.manifest,purpose:'team',scope:'soc',resources:[{...source.manifest.resources[0]!,id:'logs',source:{kind:'public',id:'app',version:'1.0.0'}}]}
  const packages=[source,other,{manifest:parentManifest,files:[{path:'teloa.json',bytes:new TextEncoder().encode(JSON.stringify(parentManifest))},{path:'LICENSE',bytes:new TextEncoder().encode('MIT License')}]}]
  if(options.duplicate){
-  const duplicate=applicationPackage({packageId:'duplicate-kit',skill:false})
+  const duplicate=applicationPackage({packageId:'duplicate-kit',skill:false,stdio:options.stdio===true})
   if(options.duplicate==='conflict')duplicate.files.find(file=>file.path==='app.json')!.bytes=new TextEncoder().encode(JSON.stringify({...duplicate.definition,title:'同版本被修改'}))
   packages.push(duplicate)
  }

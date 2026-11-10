@@ -1,4 +1,4 @@
-import {readApplicationDefinition,assertApplicationResource,type ApplicationDefinition} from '@teloa/contract'
+import {readApplicationDefinition,assertApplicationResource,readManagedPackageLock,type ApplicationDefinition} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {industryPackagePurpose,type MarketPackagePurpose,industryResourceIdentity,readMarketResourceIdentity,marketResourceIdentityKey,type MarketResourceIdentity} from '@teloa/contract'
@@ -297,11 +297,19 @@ export function readMarketApplicationResource(content:MarketContent,resourceId:s
  const root=content.manifestPath.includes('/')?content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1):'',path=root+resource.source.path,file=content.files.find(file=>file.path===path)
  const provided=content.provides.find(row=>row.resourceId===resourceId)
  if(!provided||provided.kind!==resource.kind||provided.version!==resource.version||provided.path!==path||!file||sha(file.bytes)!==file.hash)throw new WorkError('teloa/source-unavailable','固定应用定义的文件、身份或摘要不一致。')
- return applicationBody(file,resource)
+ return applicationBody(file,resource,content.files)
 }
-function applicationBody(file:MarketContent['files'][number],resource:ManifestResource):ApplicationDefinition{
+function applicationBody(file:MarketContent['files'][number],resource:ManifestResource,files:MarketContent['files']):ApplicationDefinition{
  let body:unknown;try{body=JSON.parse(utf8(file,'应用定义'))}catch{throw bad('应用定义不是有效 JSON。')}
- const definition=readApplicationDefinition(body);assertApplicationResource(definition,resource);return definition
+ const definition=readApplicationDefinition(body);assertApplicationResource(definition,resource)
+ const program=definition.capabilities.kind==='mcp'&&definition.capabilities.transport==='stdio'?definition.capabilities.program:undefined
+ if(program){
+  const directory=file.path.slice(0,file.path.lastIndexOf('/')+1),lock=files.find(row=>row.path===directory+program.dependencyLock.path)
+  if(!lock||sha(lock.bytes)!==lock.hash||lock.hash!==program.dependencyLock.sha256)throw new WorkError('teloa/source-unavailable','本地 MCP 程序的随附依赖锁缺失或与固定摘要不一致。')
+  let value:unknown;try{value=JSON.parse(utf8(lock,'程序依赖锁'))}catch{throw bad('本地 MCP 程序的随附依赖锁不是有效 JSON。')}
+  readManagedPackageLock(value,program)
+ }
+ return definition
 }
 function normalizeReference(input:unknown):MarketContentReference{
  const value=exact(input,['resourceId','sourceContentId','sourceItemId','sourceResourceId','sourceHash'])
@@ -321,7 +329,7 @@ function normalizeIndustry(input:IndustryInput):Omit<Normalized,'requestSpec'|'s
   if(resource.kind==='business-configuration'){
    try{configurationBody(contentFiles.find(file=>file.path===path)!,resource,manifest.scope)}catch(error){if(error instanceof WorkError)throw error;throw bad('业务配置资源不是有效的固定正文。')}
   }
-  if(resource.kind==='application')applicationBody(contentFiles.find(file=>file.path===path)!,resource)
+  if(resource.kind==='application')applicationBody(contentFiles.find(file=>file.path===path)!,resource,contentFiles)
   provides.push({resourceId:resource.id,kind:resource.kind,version:resource.version,path})
  }
  const references=(Array.isArray(input.references)?input.references:[]).map(normalizeReference).sort((a,b)=>a.resourceId<b.resourceId?-1:a.resourceId>b.resourceId?1:0)

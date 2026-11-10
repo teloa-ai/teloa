@@ -1,6 +1,6 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
-import {randomUUID} from 'node:crypto'
+import {randomUUID,createHash} from 'node:crypto'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
@@ -108,6 +108,78 @@ test('远程应用引用按资源版本和稳定身份解析，分发包版本�
  const conflicting=new OfficialCatalogService(market,applicationCatalogSnapshot({duplicate:'conflict'})),conflicted=await conflicting.listModules(actor(owner),{})
  assert.equal(conflicted.issues.length,1);assert.equal(conflicted.issues[0]!.entryId,'example.team')
  await assert.rejects(conflicting.add(actor(owner),{entryId:'example.team',requestId:randomUUID()}),{code:'teloa/source-unavailable'})
+})
+
+test('本地 MCP 程序及依赖锁随应用安装，移动定义目录仍复用发行；安装不代表可以执行',async()=>{
+ const owner=randomUUID(),pack=applicationPackage({stdio:true,skill:false}),{content}=await importPackage(owner,pack)
+ assert.deepEqual(readMarketApplicationResource(content,'app'),pack.definition)
+ const first=(await install(owner,content,['app'])).resources[0]!.entry
+ const moved={...pack,manifest:{...pack.manifest,id:'moved-kit',identity:{namespace:'example.kits',name:'moved-kit'},resources:pack.manifest.resources.map(row=>({...row,source:{...row.source,path:'apps/logs/app.json'}}))},files:pack.files.map(row=>row.path==='app.json'||row.path==='package-lock.json'?{...row,path:'apps/logs/'+row.path}:row)}
+ const copied=(await importPackage(owner,moved)).content
+ assert.deepEqual(readMarketApplicationResource(copied,'app'),pack.definition)
+ assert.equal((await install(owner,copied,['app'])).resources[0]!.entry.id,first.id)
+ await initializeApplicationAccess(pool)
+ const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity)
+ await assert.rejects(app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:first.id,name:'本地日志',environment:'验收',baseUrl:'https://logs.example.com',network:'public',state:'active'}),{code:'teloa/unavailable'})
+})
+
+test('本地 MCP 缺失或替换依赖锁时整体导入失败，读取固定定义仍核对实际字节',async()=>{
+ const owner=randomUUID(),pack=applicationPackage({stdio:true,skill:false}),lock=pack.files.find(row=>row.path==='package-lock.json')!
+ for(const files of [pack.files.filter(row=>row!==lock),pack.files.map(row=>row===lock?file(row.path,'{}'):row)])await assert.rejects(importPackage(owner,{...pack,files}),{code:'teloa/source-unavailable'})
+ assert.equal((await pool.query('select count(*)::int n from teloa_market_contents where owner_id=$1',[owner])).rows[0].n,0)
+ const {content}=await importPackage(owner,pack)
+ const changed=file('package-lock.json','{}')
+ for(const updateHash of [false,true])assert.throws(()=>readMarketApplicationResource({...content,files:content.files.map(row=>row.path===lock.path?{...row,bytes:changed.bytes,...(updateHash?{hash:createHash('sha256').update(changed.bytes).digest('hex')}:{})}:row)},'app'),{code:'teloa/source-unavailable'})
+})
+
+test('本地 MCP 锁文件即使摘要吻合，仍拒绝版本替换、目录逃逸、链接和第三方下载源',async()=>{
+ const pack=applicationPackage({stdio:true,skill:false}),capabilities=pack.definition.capabilities
+ assert.ok(capabilities.kind==='mcp'&&capabilities.transport==='stdio'&&capabilities.program)
+ const program=capabilities.program,original=pack.files.find(row=>row.path==='package-lock.json')!
+ const mutations:((lock:{lockfileVersion:number;packages:Record<string,Record<string,unknown>>})=>void)[]=[
+  lock=>{lock.lockfileVersion=2},
+  lock=>{lock.packages['']!.dependencies={[program.package]:'latest'}},
+  lock=>{lock.packages['node_modules/'+program.package]!.version='9.9.9'},
+  lock=>{lock.packages['node_modules/'+program.package]!.integrity='sha512-'+Buffer.alloc(64,1).toString('base64')},
+  lock=>{lock.packages['node_modules/'+program.package]!.resolved='https://other.example/pkg.tgz'},
+  lock=>{lock.packages['node_modules/'+program.package]!.link=true},
+  lock=>{lock.packages['node_modules/../escape']={...lock.packages['node_modules/'+program.package]}},
+ ]
+ for(const mutate of mutations){
+  const owner=randomUUID(),lock=JSON.parse(new TextDecoder().decode(original.bytes));mutate(lock)
+  const replacement=file(original.path,lock),definition={...pack.definition,capabilities:{...capabilities,program:{...program,dependencyLock:{...program.dependencyLock,sha256:createHash('sha256').update(replacement.bytes).digest('hex')}}}}
+  await assert.rejects(importPackage(owner,{...pack,files:pack.files.map(row=>row.path===original.path?replacement:row.path==='app.json'?file(row.path,definition):row)}),{code:'teloa/forbidden'})
+  assert.equal((await pool.query('select count(*)::int n from teloa_market_contents where owner_id=$1',[owner])).rows[0].n,0)
+ }
+})
+
+test('更换合法依赖锁必须发行新的应用版本，不能借分发包升级覆盖旧程序',async()=>{
+ const owner=randomUUID(),pack=applicationPackage({stdio:true,skill:false}),{content}=await importPackage(owner,pack),first=(await install(owner,content,['app'])).resources[0]!.entry
+ const capabilities=pack.definition.capabilities;assert.ok(capabilities.kind==='mcp'&&capabilities.transport==='stdio'&&capabilities.program)
+ const lock=JSON.parse(new TextDecoder().decode(pack.files.find(row=>row.path==='package-lock.json')!.bytes));lock.name='renamed-wrapper'
+ const replacement=file('package-lock.json',lock),definition={...pack.definition,capabilities:{...capabilities,program:{...capabilities.program,dependencyLock:{path:'package-lock.json',sha256:createHash('sha256').update(replacement.bytes).digest('hex')}}}}
+ const files=()=>pack.files.map(row=>row.path===replacement.path?replacement:row.path==='app.json'?file(row.path,definition):row)
+ await assert.rejects(importPackage(owner,{...pack,manifest:{...pack.manifest,version:'2.1.0'},files:files()}),{code:'teloa/conflict'})
+ assert.deepEqual(readMarketApplicationResource(content,'app'),pack.definition)
+ definition.version='1.1.0'
+ const next=(await importPackage(owner,{...pack,manifest:{...pack.manifest,version:'2.1.0',resources:pack.manifest.resources.map(row=>({...row,version:'1.1.0'}))},files:files()})).content
+ assert.notEqual((await install(owner,next,['app'])).resources[0]!.entry.id,first.id)
+ assert.equal((await library.list(owner,{kind:'application'})).total,2)
+})
+
+test('远程目录及公共引用保留本地程序与完整依赖锁，独立安装与随包安装共用身份',async()=>{
+ const owner=randomUUID(),catalog=new OfficialCatalogService(market,applicationCatalogSnapshot({stdio:true})),page=await catalog.listModules(actor(owner),{})
+ assert.deepEqual(page.issues,[]);assert.ok(page.items.some(row=>row.via.entryId==='example.team'&&row.kind==='application'))
+ assert.equal((await library.list(owner,{})).total,0)
+ const referenced=await catalog.add(actor(owner),{entryId:'example.team',requestId:randomUUID()}),direct=await catalog.add(actor(owner),{entryId:'example.app-kit',requestId:randomUUID()})
+ assert.deepEqual(readMarketApplicationResource(direct.content,'app'),applicationPackage({stdio:true}).definition)
+ assert.ok(direct.content.files.some(row=>row.path==='package-lock.json'))
+ const standalone=await install(owner,direct.content,['app']),team=await install(owner,referenced.content,['logs'])
+ assert.equal(standalone.resources[0]!.entry.id,team.resources[0]!.entry.id)
+ const client=api(owner),hydrated=await client.hydrate((await client.list()).find(item=>item.contentStorage?.contentId===referenced.content.id)!)
+ assert.ok(isIndustryManifest(hydrated.manifest)&&hydrated.packageContent)
+ const definition=inspectIndustryContent(hydrated.manifest,hydrated.packageContent)[0]!.definition
+ assert.ok(definition?.kind==='application');assert.deepEqual(definition.definition,applicationPackage({stdio:true}).definition)
 })
 
 for(const mcp of [false,true])test((mcp?'MCP':'HTTP')+' 必需应用缺少身份或授权时拒绝恢复，配置完整才就绪；可选缺项不阻止其余能力',async()=>{

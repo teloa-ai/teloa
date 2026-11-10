@@ -805,6 +805,11 @@ function unreservedEnvVarName(name:string):string{
  return name
 }
 
+/** 本地连接程序只能声明普通凭据变量，不能覆盖宿主、加载器或传输配置。 */
+export function readConnectorEnvironmentVariable(value:unknown):string{
+ return unreservedEnvVarName(pattern(value,envVarName,'环境变量名'))
+}
+
 // clientIdPattern 的原子：字面字符、`.`、\d \w \s 及大写、转义的语法字符，或不嵌套的字符类
 const clientIdPatternAtom=/^(?:[^\\^$.|?*+()[\]{}]|\.|\\[dDwWsS]|\\[-\\^$.|?*+()[\]{}/]|\[\^?(?:[^\\[\]]|\\[dDwWsS]|\\[-\\^$.|?*+()[\]{}/])+\])/
 // 单层贪婪量词：* + ? {n} {n,} {n,m}（n、m 至多三位）
@@ -849,7 +854,7 @@ function readConnectorEntry(row:Record<string,unknown>):MarketCatalogConnectorEn
    if(typeof vRow.required!=='boolean')throw bad('凭据 required 必须是布尔值。')
    if(vRow.target==='env'){
     const vr=exact(v,['target','envVarName','label','required'],'env 凭据变量')
-    return {target:'env' as const,envVarName:unreservedEnvVarName(pattern(vr.envVarName,envVarName,'环境变量名')),label:localized(vr.label,'凭据说明'),required:vr.required as boolean}
+    return {target:'env' as const,envVarName:readConnectorEnvironmentVariable(vr.envVarName),label:localized(vr.label,'凭据说明'),required:vr.required as boolean}
    }else if(vRow.target==='bearer'){
     const vr=exact(v,['target','label','required'],'bearer 凭据变量')
     return {target:'bearer' as const,label:localized(vr.label,'凭据说明'),required:vr.required as boolean}
