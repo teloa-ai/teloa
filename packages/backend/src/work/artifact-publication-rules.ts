@@ -27,7 +27,7 @@ export class ArtifactPublicationRuleService{
    const result=await write(db)
    await db.query('insert into teloa_artifact_publication_rule_commands values($1,$2,$3,$4)',[owner,requestId,JSON.stringify(input),JSON.stringify(result)])
    await db.query('commit');return result
-  }catch(error){await db.query('rollback');throw error}finally{db.release()}
+  }catch(error){await db.query('rollback');if(error&&typeof error==='object'&&'constraint'in error&&error.constraint==='teloa_artifact_publication_rule_purged')throw new WorkError('teloa/conflict','该发布规则已永久清除，请使用新的规则身份。',{reason:'publication-rule-purged'});throw error}finally{db.release()}
  }
  async list(owner:string,input:unknown):Promise<ArtifactPublicationRule[]>{
   ownerInput(owner);artifactInput(input,[])

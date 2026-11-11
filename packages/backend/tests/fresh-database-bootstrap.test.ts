@@ -31,6 +31,7 @@ const expectedTables=[
  "teloa_team_purge_manifests",
  "teloa_team_purge_step_receipts",
  "teloa_artifact_snapshot_lifecycle",
+ "teloa_artifact_publication_rule_lifecycle",
  "teloa_artifact_message_lifecycle",
  // 当前应用目标、程序许可、代理身份及交办父子关系；核对正式 DDL 后固定清单。
  "teloa_application_conversation_target_references",

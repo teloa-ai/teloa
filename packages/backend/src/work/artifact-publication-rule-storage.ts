@@ -4,6 +4,7 @@ import {readArtifactPublicationRule,readArtifactPublicationJob,type ArtifactPubl
 import {teamNewWorkRejections} from './team-work-lifecycle.ts'
 import type {ArtifactProvenance,ArtifactSourceReference} from './artifact-provenance.ts'
 import {workRequestChildId} from './conversation-work-task-protection.ts'
+import {initializeArtifactPublicationRuleLifecycle} from './artifact-publication-rule-lifecycle.ts'
 
 export function publicationRuleRow(row:Record<string,any>):ArtifactPublicationRule{return readArtifactPublicationRule(row.snapshot)}
 export function publicationJobRow(row:Record<string,any>):ArtifactPublicationJob{return readArtifactPublicationJob({id:row.id,ruleId:row.rule_id,ruleVersion:row.rule_version,ruleName:publicationRuleRow(row).name,source:{artifactId:row.artifact_id,version:row.artifact_version},state:row.state,attempts:row.attempts,publicationId:row.publication_id,error:row.error,createdAt:row.created_at.toISOString(),updatedAt:row.updated_at.toISOString()})}
@@ -32,7 +33,14 @@ export async function initializeArtifactPublicationRules(pool:Pool){await initia
  create index if not exists teloa_artifact_publication_jobs_owner_history on teloa_artifact_publication_jobs(owner_id,created_at desc,id desc);
  create index if not exists teloa_artifact_publication_jobs_history on teloa_artifact_publication_jobs(owner_id,rule_id,created_at desc,id desc);
  create index if not exists teloa_artifact_publication_jobs_artifact_history on teloa_artifact_publication_jobs(owner_id,artifact_id,created_at desc,id desc);
- create or replace function teloa_protect_artifact_publication_rule_history() returns trigger language plpgsql as $$ begin raise exception 'publication rule history is immutable'; end $$;
+ create or replace function teloa_protect_artifact_publication_rule_history() returns trigger language plpgsql as $$ begin
+  if TG_OP='DELETE' and teloa_team_purge_row_admitted(TG_TABLE_NAME,to_jsonb(old),
+   case TG_TABLE_NAME when 'teloa_artifact_publication_rules' then jsonb_build_object('owner_id',old.owner_id,'rule_id',to_jsonb(old)->'rule_id')
+    when 'teloa_artifact_publication_rule_versions' then jsonb_build_object('owner_id',old.owner_id,'rule_id',to_jsonb(old)->'rule_id','version',to_jsonb(old)->'version')
+    when 'teloa_artifact_publication_rule_commands' then jsonb_build_object('owner_id',old.owner_id,'request_id',to_jsonb(old)->'request_id') end) then return old;end if;
+  raise exception 'publication rule history is immutable'; end $$;
+ drop trigger if exists teloa_artifact_publication_rule_head_delete on teloa_artifact_publication_rules;
+ create trigger teloa_artifact_publication_rule_head_delete before delete on teloa_artifact_publication_rules for each row execute function teloa_protect_artifact_publication_rule_history();
  drop trigger if exists teloa_artifact_publication_rule_history_immutable on teloa_artifact_publication_rule_versions;
  create trigger teloa_artifact_publication_rule_history_immutable before update or delete on teloa_artifact_publication_rule_versions for each row execute function teloa_protect_artifact_publication_rule_history();
  drop trigger if exists teloa_artifact_publication_rule_commands_immutable on teloa_artifact_publication_rule_commands;
@@ -43,4 +51,4 @@ export async function initializeArtifactPublicationRules(pool:Pool){await initia
  end $$;
  drop trigger if exists teloa_artifact_publication_job_identity on teloa_artifact_publication_jobs;
  create trigger teloa_artifact_publication_job_identity before update or delete on teloa_artifact_publication_jobs for each row execute function teloa_protect_artifact_publication_job();
-`)}
+`);await initializeArtifactPublicationRuleLifecycle(pool)}
