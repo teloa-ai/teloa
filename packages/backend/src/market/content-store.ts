@@ -6,6 +6,7 @@ import {initializeMarketResourceReleases,recordMarketResourceReleases,verifyMark
 import {initializeMarketLibrary} from './library.ts'
 import {readMarketTaxonomy,type MarketTaxonomy,WorkError,isRecord,isGithubRepositoryName,localizedMetadata,isIndustryPackageFormat,industryResourceModelDependencies,assertIndustryConfigurationResourceFormat,readBusinessDashboardResource,type BusinessDashboardResourceDefinition,type IndustryPackageFormat,type IndustryModelDependency,type LocalizedMetadata} from '@teloa/contract'
 import {industryUpdateCanonical,type MarketConfigurationModule} from '@teloa/contract'
+import {readPackageApplicationPresets,type PackageApplicationPreset} from '@teloa/contract'
 
 export type MarketActor={ownerId:string;kind:'human'|'agent'}
 export type MarketFileInput={path:string;bytes:Uint8Array}
@@ -209,11 +210,11 @@ export function industryContentSummary(input:{manifestPath:string;trust?:MarketS
 }
 
 type ManifestResource={identity?:MarketResourceIdentity;taxonomy?:MarketTaxonomy;modelDependencies?:IndustryModelDependency[];id:string;kind:MarketResourceKind;title:string;localized?:Pick<LocalizedFields,'title'>;version:string;required:boolean;source:{kind:'local';path:string}|{kind:'public';id:string;version:string}}
-type IndustryManifest={purpose?:MarketPackagePurpose;identity?:MarketResourceIdentity;taxonomy?:MarketTaxonomy;format:IndustryPackageFormat;id:string;title:string;version:string;domain:string;scope:string;description:string;localized?:LocalizedFields;resources:ManifestResource[];relations:{kind:string;from:string;to:string}[];entrypoints:string[]}
+type IndustryManifest={purpose?:MarketPackagePurpose;identity?:MarketResourceIdentity;taxonomy?:MarketTaxonomy;format:IndustryPackageFormat;id:string;title:string;version:string;domain:string;scope:string;description:string;localized?:LocalizedFields;resources:ManifestResource[];relations:{kind:string;from:string;to:string}[];entrypoints:string[];applicationPresets?:PackageApplicationPreset[]}
 function id(value:unknown,label='资源标识'):string{if(!stableId(value))throw bad(label+'仅允许字母、数字和连字符。');return value}
 export function validateManifest(input:unknown):IndustryManifest{
  const hasScope=isRecord(input)&&Object.hasOwn(input,'scope')
- const row=exact(input,['format','id','title','version','domain','scope','description','taxonomy','localized','resources','relations','entrypoints','identity','purpose'])
+ const row=exact(input,['format','id','title','version','domain','scope','description','taxonomy','localized','resources','relations','entrypoints','identity','purpose','applicationPresets'])
  if(!isIndustryPackageFormat(row.format))throw bad('只支持 teloa.business-package/v2、v3、v4 或 v5 行业模板。')
  const packageIdentity=industryResourceIdentity(row.format,row.identity)
  if(!semver(row.version))throw bad('行业模板版本必须是固定的三段版本号。')
@@ -253,7 +254,8 @@ export function validateManifest(input:unknown):IndustryManifest{
  for(const entry of entrypoints)if(!['skill','work-template'].includes(byId.get(entry)?.kind??''))throw bad('业务入口必须引用存在的技能或工作模板。')
  const title=requiredText(row.title,'行业名称',120),description=requiredText(row.description,'行业定位',2000),domain=requiredText(row.domain,'行业分类',80),scope=hasScope?requiredText(row.scope,'业务范围',80):domain
  if(!/^[a-zA-Z0-9_-]{1,64}$/.test(scope))throw bad('业务范围只能是 1–64 位字母、数字、下划线或连字符。')
- return {format:row.format,id:id(row.id,'行业标识'),title,version:row.version,domain,scope,description,...packageIdentity,...industryPackagePurpose(row.format,row.purpose),...(row.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(row.taxonomy)}),...(row.localized===undefined?{}:{localized:localizedFields(row.localized,{title,description})}),resources,relations,entrypoints}
+ const applicationPresets=row.applicationPresets===undefined?undefined:readPackageApplicationPresets(row.applicationPresets,row.format,resources,relations)
+ return {format:row.format,id:id(row.id,'行业标识'),title,version:row.version,domain,scope,description,...packageIdentity,...industryPackagePurpose(row.format,row.purpose),...(row.taxonomy===undefined?{}:{taxonomy:readMarketTaxonomy(row.taxonomy)}),...(row.localized===undefined?{}:{localized:localizedFields(row.localized,{title,description})}),resources,relations,entrypoints,...(applicationPresets?{applicationPresets}:{})}
 }
 function configurationBody(file:MarketContent['files'][number],resource:ManifestResource,scope:string):BusinessDashboardResourceDefinition{
  const value=readBusinessDashboardResource(JSON.parse(utf8(file,'业务配置资源')))

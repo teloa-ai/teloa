@@ -14,7 +14,9 @@ import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,applicationBaseUrl,applicationFields,applicationId,applicationKey,applicationSubjectKey,applicationText,applicationVersion,applicationOperationGrants,applicationGrantRule,applicationCallToolName,assertApplicationParameters,readApplicationConnection,readApplicationCredential,readApplicationBinding,readApplicationDefault,readApplicationSubject,readApplicationOperationGrant,readApplicationParameterLimits,readMarketLibraryEntry,industryUpdateCanonical,type ApplicationConnection,type ApplicationCredential,type ApplicationBinding,type ApplicationSubject,type ApplicationOperationGrant,type ApplicationAccessView,type ApplicationDefault,type TaskToolArgumentRule} from '@teloa/contract'
 import {readMarketApplicationResource,readMarketApplicationProgram,type MarketContentStore} from '../market/content-store.ts'
-import {readRoleToolGrant} from './role-tool-grants.ts'
+import {readRoleToolGrant,type RoleToolGrantService} from './role-tool-grants.ts'
+import {applicationAdoptionHash,packageApplicationPresets} from './application-adoption-state.ts'
+import {applicationPresetOperationGrant,applicationPresetReviewHash,readApplicationPresetAdoption} from '@teloa/contract'
 import {readApplicationMcpCatalog,type ApplicationMcpTool,type ApplicationMcpCatalog,type ApplicationMcpToolDefinition} from '@teloa/contract'
 import {applicationMcpCatalog,applicationMcpContext,applicationMcpContextMatches,applicationMcpGrantedTool,applicationMcpHash,nextApplicationMcpTools,type ApplicationExecutionIdentity} from './application-mcp-catalog.ts'
 import {applicationRestrictedHttpOperation,readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
@@ -305,6 +307,41 @@ export class ApplicationAccessService{
    assertCurrent();return result
   }
   return transaction?apply(transaction):this.tx(owner,apply)
+ }
+ async packagePresets(owner:string,input:unknown){
+  const row=applicationFields(input,['loadId','itemInstanceId']),key={loadId:applicationId(row.loadId),itemInstanceId:applicationId(row.itemInstanceId)}
+  return this.tx(owner,async db=>(await packageApplicationPresets(db,owner,key,this.market)).directory)
+ }
+ async adoptPackagePreset(owner:string,input:unknown,grants:RoleToolGrantService,assertCurrent:()=>void){
+  const row=readApplicationPresetAdoption(input),subject={kind:'employee' as const,id:row.roleId}
+  const changed=()=>new WorkError('teloa/version-conflict','团队预设、员工授权或调用身份已变化，请刷新后重新核对。')
+  return this.change(owner,'applications/presets/adopt',row,async db=>{
+   const source=await packageApplicationPresets(db,owner,row,this.market),preset=source.directory.items.find(item=>item.roleId===row.roleId)
+   if(source.directory.contentHash!==row.contentHash||!preset)throw changed()
+   const stored=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for update',[owner,row.roleId])).rows[0]
+   if(!stored)throw forbidden()
+   const role=readStoredRole(stored)
+   if(role.version!==row.expectedRoleVersion)throw changed()
+   if(role.kind!=='employee'||!roleSupportsScope(role.scopes,source.scope))throw forbidden()
+   const c=await connection(db,owner,row.connectionId,true)
+   if(applicationAdoptionHash(c.definition)!==source.directory.definitionHash)throw changed()
+   const identity=await currentIdentity(db,owner,subject,c,true)
+   const candidates=new Map((await applicationGrantCandidates(db,owner,subject,c.id)).map(op=>[op.operation,op]))
+   const saved=(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])).rows[0]
+   const previous=saved?readRoleToolGrant(saved):null,rules=previous?.state==='active'?previous.rules:[],operations=applicationOperationGrants(rules)
+   const existing=new Set(operations.filter(op=>op.connectionId===c.id).map(op=>op.operation))
+   const additions=preset.operations.filter(op=>!existing.has(op.operation)).map(op=>{
+    const candidate=candidates.get(op.operation)
+    if(!candidate)throw unavailable()
+    return applicationPresetOperationGrant(op,candidate)
+   })
+   if(!additions.length||row.reviewHash!==applicationPresetReviewHash(c,identity.binding,identity.credential?.credential??null,identity.proxy?.credential??null,additions))throw changed()
+   const result=await grants.changeInTransaction(db,owner,{roleId:role.id,expectedRoleVersion:role.version,action:'save',rules:[...rules.filter(rule=>rule.name!==applicationCallToolName),applicationGrantRule([...operations,...additions])]})
+   return {roleId:result.roleId,roleVersion:result.roleVersion,connectionId:c.id,operations:additions.map(op=>op.operation),source:{loadId:row.loadId,itemInstanceId:row.itemInstanceId,contentId:source.contentId,contentHash:row.contentHash,resourceId:source.resourceId,...(preset.credentialSlot?{credentialSlot:preset.credentialSlot}:{})}}
+  },assertCurrent,undefined,undefined,{scopes:async db=>{
+   const load=(await db.query('select scope from teloa_industry_loads where owner_id=$1 and id=$2',[owner,row.loadId])).rows[0]
+   return [...(load?[load.scope]:[]),...await teamConfigurationEmployeeScopes(db,owner,[row.roleId])]
+  }})
  }
  async list(owner:string,input:unknown):Promise<ApplicationAccessView>{applicationFields(input,[]);return this.tx(owner,async db=>{
   const connections=(await db.query('select * from teloa_application_connections where owner_id=$1 order by id',[owner])).rows.map(row=>json(row,readApplicationConnection)),credentials=(await db.query('select * from teloa_application_credentials where owner_id=$1 order by id',[owner])).rows.map(row=>json(row,storedCredential).credential),bindings=(await db.query('select * from teloa_application_bindings where owner_id=$1 order by id',[owner])).rows.map(row=>json(row,readApplicationBinding)),defaults=(await db.query('select * from teloa_application_defaults where owner_id=$1 order by subject_key,application',[owner])).rows.map(row=>json(row,readDefault)),permissions=(await db.query('select * from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]

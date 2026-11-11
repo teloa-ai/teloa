@@ -27,6 +27,6 @@ export function TeamApplicationDetail({api,loadId,itemInstanceId,expected}:{api:
  return <section aria-label={c('团队应用配置','Team application configuration')}>
   {error?<p role="alert">{localizeWorkError(locale,error)}</p>:!current&&<p role="status">{c('正在核对当前采用的应用…','Checking the adopted application…')}</p>}
   {!!error&&<button type="button" onClick={()=>setRevision(v=>v+1)}>{c('重新读取应用','Reload application')}</button>}
-  {current&&<ApplicationDefinitionPreview key={identity} definition={current.definition} source={current} configure/>}
+  {current&&<ApplicationDefinitionPreview key={identity} definition={current.definition} source={current} configure presetSource={{loadId,itemInstanceId,rolesKey:fixed?.checks.flatMap(check=>check.subject?.kind==='employee'?[check.subject.id]:[]).sort().join(',')??''}}/>}
  </section>
 }

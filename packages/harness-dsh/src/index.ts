@@ -1707,7 +1707,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const resolved=await ctx.sessionController.resolveAgent(brandString<SessionId>(sessionId))
     if('error' in resolved)throw new WorkError('teloa/session-unavailable','当前会话尚不可读取。')
     return applicationTargetInputBoundary(ownerApplicationPorts,{agent:resolved.agent,signal:new AbortController().signal},employee,resolveEmployeeMention)
-  },()=>applicationExecutorStatus(runtimeRoot))
+  },()=>applicationExecutorStatus(runtimeRoot),app=>new RoleToolGrantService(app.pool,app.identity.now,validateRoleToolPermissions))
   const applicationSkillSource=async(name:string,installationId?:string)=>{
     const db=await(await resources.database()).pool.connect()
     try{

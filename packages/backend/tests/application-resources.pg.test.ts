@@ -23,6 +23,8 @@ import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
 import {ApplicationAccessService,initializeApplicationAccess,validateApplicationGrants,validateApplicationMaterial} from '../src/work/application-access.ts'
 import {applicationReadinessForLoad} from '../src/work/role-application-readiness.ts'
 import {WorkError,applicationGrantRule,applicationProgramDigest,readApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
+import {applicationOperationGrants,applicationPresetOperationGrant,applicationPresetReviewHash,type PackageApplicationPreset} from '@teloa/contract'
+import {httpScope} from '../../contract/tests/fixtures/application-http-scope.ts'
 import {applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
 import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
 import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
@@ -233,8 +235,8 @@ for(const kind of ['http','remote','local'])test(kind+' 必需应用缺少身份
  }
 })
 
-async function employeeApplicationTeam(linked=true){
- const owner=randomUUID(),pack=applicationPackage({skill:false}),manifest={...pack.manifest,purpose:'team',resources:[...pack.manifest.resources,{id:'analyst',kind:'role',identity:{namespace:'example.roles',name:'analyst'},title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:linked?[{kind:'role-connection',from:'analyst',to:'app'}]:[]}
+async function employeeApplicationTeam(linked=true,applicationPresets?:PackageApplicationPreset[]){
+ const owner=randomUUID(),pack=applicationPackage({skill:false}),manifest={...pack.manifest,purpose:'team',resources:[...pack.manifest.resources,{id:'analyst',kind:'role',identity:{namespace:'example.roles',name:'analyst'},title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:linked?[{kind:'role-connection',from:'analyst',to:'app'}]:[],...(applicationPresets?{applicationPresets}:{})}
  const files=[...pack.files,file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'检查日志',dataScope:'获准数据',executionScope:'执行已授权操作'})],content=(await importPackage(owner,{manifest,files})).content
  const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),load=await loads.create(owner,{...target(content),requestId:randomUUID(),target:{kind:'new',spaceId:randomUUID(),name:'应用团队'}}),roles=new RoleService(pool,identity)
  const employees=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail('没有知识依赖')},roles)
@@ -252,6 +254,23 @@ async function connectEmployeeApplication(f:Awaited<ReturnType<typeof employeeAp
  if(roleId){const role=(await f.roles.get(f.owner,roleId))!;await new RoleToolGrantService(pool,identity.now,(db,actor,employee,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:employee.id},rules)).change(f.owner,{roleId,expectedRoleVersion:role.version,action:'save',rules:[applicationGrantRule(operations)]})}
  else await f.app.saveOwnerPermissions(f.owner,{requestId:randomUUID(),expectedVersion:0,grants:operations})
 }
+
+test('HTTP 预设采用核对实际账号与请求范围，保留同名的手动授权',async()=>{
+ const f=await employeeApplicationTeam(true,[{role:'analyst',application:'app',credentialSlot:'logs',operations:[{operation:'search',parameterLimits:{query:['index=security']}},{operation:'@http',httpScope:httpScope()}]}])
+ const role=await f.createEmployee()
+ await connectEmployeeApplication(f,f.content,role.id)
+ const access=await f.app.list(f.owner,{}),connection=access.connections[0]!,binding=access.bindings[0]!,credential=access.credentials[0]!
+ const grants=new RoleToolGrantService(pool,identity.now,(db,actor,employee,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:employee.id},rules))
+ const previous=await grants.get(f.owner,{roleId:role.id}),key={loadId:f.load.id,itemInstanceId:f.load.items.find(item=>item.kind==='application')!.instanceId}
+ const preset=(await f.app.packagePresets(f.owner,key)).items[0]!,offered=applicationPresetOperationGrant(preset.operations[1]!,{application:'example.apps/logs',connectionId:connection.id,operation:'@http',confirmation:'always',parameterLimits:'{}',httpScope:'{"rules":[]}'})
+ const command={...key,requestId:randomUUID(),contentHash:f.content.hash,roleId:role.id,expectedRoleVersion:previous.roleVersion,connectionId:connection.id,reviewHash:applicationPresetReviewHash(connection,binding,credential,null,[offered])}
+ await assert.rejects(f.app.adoptPackagePreset(f.owner,{...command,reviewHash:'0'.repeat(64)},grants,()=>{}),{code:'teloa/version-conflict'})
+ assert.deepEqual(await grants.get(f.owner,{roleId:role.id}),previous)
+ const receipt=await f.app.adoptPackagePreset(f.owner,command,grants,()=>{})
+ assert.deepEqual(receipt.operations,['@http'])
+ assert.deepEqual(applicationOperationGrants((await grants.get(f.owner,{roleId:role.id})).grant!.rules),[...applicationOperationGrants(previous.grant!.rules),offered])
+ assert.deepEqual(await f.app.list(f.owner,{}),access)
+})
 
 async function checkEmployee(owner:string,roleId:string,version:number){
  const db=await pool.connect()

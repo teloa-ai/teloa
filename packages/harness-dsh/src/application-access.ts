@@ -1,12 +1,17 @@
 import {applicationAccessEndpoints,applicationFields,readApplicationExecutorStatus,readApplicationTargetContext,readApplicationTargetReferenceRequest,WorkError,type ApplicationTargetContext,type ApplicationExecutorStatus} from '@teloa/contract'
-import type {ApplicationAccessService} from '@teloa/backend'
+import type {ApplicationAccessService,RoleToolGrantService} from '@teloa/backend'
 
 /** 仅当前本人浏览器装配。模型工具和员工会话没有配置、取密钥或代授入口。 */
-export function createApplicationAccessHandler(owner:string,get:()=>Promise<ApplicationAccessService>,discover?:(input:unknown,assertCurrent:()=>void)=>Promise<unknown>,conversation?:(context:ApplicationTargetContext)=>Promise<string>,executor?:()=>Promise<ApplicationExecutorStatus>){return async(endpoint:string,input:unknown,assertCurrent:()=>void)=>{
+export function createApplicationAccessHandler(owner:string,get:()=>Promise<ApplicationAccessService>,discover?:(input:unknown,assertCurrent:()=>void)=>Promise<unknown>,conversation?:(context:ApplicationTargetContext)=>Promise<string>,executor?:()=>Promise<ApplicationExecutorStatus>,roleGrants?:(service:ApplicationAccessService)=>RoleToolGrantService){return async(endpoint:string,input:unknown,assertCurrent:()=>void)=>{
  if(!(applicationAccessEndpoints as readonly string[]).includes(endpoint))throw new WorkError('teloa/not-found','未提供此应用配置接口。')
  assertCurrent()
  if(endpoint==='applications/executor'){applicationFields(input,[]);const result=readApplicationExecutorStatus(executor?await executor():{state:'unconfigured'});assertCurrent();return result}
  const service=await get();assertCurrent()
+ if(endpoint==='applications/presets/list'){const result=await service.packagePresets(owner,input);assertCurrent();return result}
+ if(endpoint==='applications/presets/adopt'){
+  if(!roleGrants)throw new WorkError('teloa/unavailable','当前宿主没有接入员工工具授权。')
+  const result=await service.adoptPackagePreset(owner,input,roleGrants(service),assertCurrent);assertCurrent();return result
+ }
  if(endpoint==='applications/conversation-targets/list'||endpoint==='applications/conversation-targets/select'){
   const selection=endpoint.endsWith('/select'),request=selection?readApplicationTargetReferenceRequest(input):readApplicationTargetContext(input)
   if(!conversation)throw new WorkError('teloa/forbidden','当前会话不能选择应用目标。')

@@ -5,13 +5,21 @@ import {readApplicationSelectionsRequest,readApplicationSelection,applicationCal
 import type {RoleToolGrantApi} from './role-tool-grant-api.js'
 import type {createRoleApi} from './role-api.js'
 import {applicationFields} from '@teloa/contract'
+import {readApplicationPresetAdoption,readApplicationPresetDirectory,readApplicationPresetReceipt} from '@teloa/contract'
 
 export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=>Promise<unknown>,roles:ReturnType<typeof createRoleApi>,grants:RoleToolGrantApi,newId=()=>crypto.randomUUID(),recovery?:{owner:string;journal:RecoveryJournal},executionNode=createExecutionNodeApi(call)){
  type Snapshot={value?:ApplicationAccessView;installed?:MarketLibraryEntry[];roles?:Awaited<ReturnType<typeof roles.list>>;loading:boolean;saving:boolean;error?:unknown;pending:boolean;lastChange?:{endpoint:string;value:unknown}}
  let state:Snapshot={loading:false,saving:false,pending:false},inflight:Promise<void>|undefined,pending:{endpoint:string;input:Record<string,unknown>}|undefined,permissionPending=false,recoveryError:Error|undefined,readRevision=0
  let published:Snapshot&ReturnType<typeof executionNode.getSnapshot>,publishedBase:Snapshot|undefined,publishedNode:ReturnType<typeof executionNode.getSnapshot>|undefined
  const getSnapshot=()=>{const node=executionNode.getSnapshot();if(publishedBase!==state||publishedNode!==node){publishedBase=state;publishedNode=node;published={...state,...node}}return published}
- const decode=(raw:string)=>{if(raw.length>1000000)throw recoveryStorageError();const stored=applicationFields(JSON.parse(raw),['schema','ownerId','request']);if(stored.schema!=='teloa.application-selections/v1'||stored.ownerId!==recovery?.owner)throw recoveryStorageError();return {endpoint:'applications/selections',input:readApplicationSelectionsRequest(stored.request)}}
+ const decode=(raw:string)=>{
+  if(raw.length>1000000)throw recoveryStorageError()
+  const stored=applicationFields(JSON.parse(raw),['schema','ownerId','request'])
+  if(stored.ownerId!==recovery?.owner)throw recoveryStorageError()
+  if(stored.schema==='teloa.application-selections/v1')return {endpoint:'applications/selections',input:readApplicationSelectionsRequest(stored.request)}
+  if(stored.schema==='teloa.application-preset/v1')return {endpoint:'applications/presets/adopt',input:readApplicationPresetAdoption(stored.request)}
+  throw recoveryStorageError()
+ }
  try{const raw=recovery?.journal.read();if(raw){pending=decode(raw);state={...state,pending:true}}}catch{recoveryError=recoveryStorageError();state={...state,pending:true,error:recoveryError}}
  const listeners=new Set<()=>void>(),emit=()=>{for(const listener of listeners)listener()}
  const readPending=()=>{if(recoveryError)throw recoveryError;if(!pending&&recovery)try{const raw=recovery.journal.read();if(raw){pending=decode(raw);state={...state,pending:true};emit()}}catch{recoveryError=recoveryStorageError();state={...state,pending:true,error:recoveryError};emit();throw recoveryError}}
@@ -22,21 +30,30 @@ export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=
  const refresh=(force=false,accessOnly=false):Promise<void>=>{if(inflight)return inflight;if(!force&&state.value&&!state.error)return Promise.resolve();const revision=readRevision;state={...state,loading:true,error:recoveryError};emit();const fetching=Promise.all([call('applications/list',{}).then(readApplicationAccessView),accessOnly&&state.installed?Promise.resolve(state.installed):installed(),accessOnly&&state.roles?Promise.resolve(state.roles):roles.list()]).then(([value,installed,roles])=>{if(revision!==readRevision)return;state={...state,value,installed,roles,loading:false,error:recoveryError};emit()}).catch(error=>{if(revision!==readRevision)return;state={...state,loading:false,error};emit();throw error}).finally(()=>{if(inflight===fetching)inflight=undefined});inflight=fetching;return fetching}
  const executorStatus=executionNode.refresh
  const send=async()=>{if(recoveryError)throw recoveryError;if(!pending||state.saving)throw Error('没有待核对的应用配置，或正在保存。');state={...state,saving:true,error:undefined,pending:true};emit()
-  const selection=pending.endpoint==='applications/selections',request=pending
-  const saved=selection&&recovery?JSON.stringify({schema:'teloa.application-selections/v1',ownerId:recovery.owner,request:readApplicationSelectionsRequest(request.input)}):undefined
+  const request=pending,selection=request.endpoint==='applications/selections',preset=request.endpoint==='applications/presets/adopt'?readApplicationPresetAdoption(request.input):undefined
+  const saved=recovery&&(selection||preset)?JSON.stringify({schema:selection?'teloa.application-selections/v1':'teloa.application-preset/v1',ownerId:recovery.owner,request:preset??readApplicationSelectionsRequest(request.input)}):undefined
   try{
    if(saved&&recovery){const old=recovery.journal.read();if(old&&old!==saved)throw recoveryStorageError();recovery.journal.write(saved);if(recovery.journal.read()!==saved)throw recoveryStorageError()}
-   const endpoint=request.endpoint,raw=await call(endpoint,request.input),result=selection?(Array.isArray(raw)?raw.map(readApplicationSelection):(()=>{throw Error('应用选择结果不完整。')})()):endpoint==='applications/connection'?readApplicationConnection(raw):endpoint==='applications/credential'?readApplicationCredential(raw):endpoint==='applications/proxy-credential'?readApplicationProxyCredential(raw):endpoint==='applications/program-permission'?readApplicationProgramPermission(raw):endpoint==='applications/binding'?readApplicationBinding(raw):endpoint==='applications/discover'?readApplicationMcpCatalog(raw):raw
+   const endpoint=request.endpoint,raw=await call(endpoint,request.input),result=selection?(Array.isArray(raw)?raw.map(readApplicationSelection):(()=>{throw Error('应用选择结果不完整。')})()):preset?readApplicationPresetReceipt(raw):endpoint==='applications/connection'?readApplicationConnection(raw):endpoint==='applications/credential'?readApplicationCredential(raw):endpoint==='applications/proxy-credential'?readApplicationProxyCredential(raw):endpoint==='applications/program-permission'?readApplicationProgramPermission(raw):endpoint==='applications/binding'?readApplicationBinding(raw):endpoint==='applications/discover'?readApplicationMcpCatalog(raw):raw
    if(endpoint==='applications/program-permission'){const permission=readApplicationProgramPermission(result),version=request.input.expectedVersion;if(permission.connectionId!==request.input.connectionId||permission.digest!==request.input.digest||permission.state!==(request.input.action==='grant'?'granted':'revoked')||typeof version!=='number'||![version,version+1].includes(permission.version))throw Error('程序运行许可回执与原请求不一致。')}
-   if(selection){const expected=readApplicationSelectionsRequest(request.input).changes,actual=result as ReturnType<typeof readApplicationSelection>[];if(actual.length!==expected.length||actual.some((s,i)=>s.roleId!==expected[i]!.roleId||s.version!==expected[i]!.expectedVersion+1||JSON.stringify(s.connectionIds)!==JSON.stringify(expected[i]!.connectionIds)))throw Error('应用选择结果与原请求不一致。');if(saved&&recovery){if(recovery.journal.read()!==saved)throw recoveryStorageError();recovery.journal.clear()}}
+   if(selection){const expected=readApplicationSelectionsRequest(request.input).changes,actual=result as ReturnType<typeof readApplicationSelection>[];if(actual.length!==expected.length||actual.some((s,i)=>s.roleId!==expected[i]!.roleId||s.version!==expected[i]!.expectedVersion+1||JSON.stringify(s.connectionIds)!==JSON.stringify(expected[i]!.connectionIds)))throw Error('应用选择结果与原请求不一致。')}
+   if(preset){const actual=readApplicationPresetReceipt(result);if(actual.roleId!==preset.roleId||actual.roleVersion!==preset.expectedRoleVersion+1||actual.connectionId!==preset.connectionId||actual.source.loadId!==preset.loadId||actual.source.itemInstanceId!==preset.itemInstanceId||actual.source.contentHash!==preset.contentHash)throw Error('预设采用结果与原请求不一致。')}
+   if(saved&&recovery){if(recovery.journal.read()!==saved)throw recoveryStorageError();recovery.journal.clear()}
    readRevision++;inflight=undefined;pending=undefined;state={...state,pending:false,lastChange:{endpoint,value:result}};emit();await refresh(true,true);state={...state,saving:false};emit();return result
   }
-  catch(error){if(!selection&&error&&typeof error==='object'&&'rejected'in error&&error.rejected===true&&'code'in error&&['teloa/invalid-input','teloa/forbidden','teloa/version-conflict','teloa/conflict','teloa/dependency-unavailable','teloa/unavailable'].includes(String(error.code)))pending=undefined;state={...state,saving:false,pending:!!pending,error};emit();throw error}
+  catch(error){
+   let failure=error
+   if(!selection&&error&&typeof error==='object'&&'rejected'in error&&error.rejected===true&&'code'in error&&['teloa/invalid-input','teloa/forbidden','teloa/version-conflict','teloa/conflict','teloa/dependency-unavailable','teloa/unavailable','teloa/not-found'].includes(String(error.code))){
+    try{if(preset&&saved&&recovery?.journal.read()===saved)recovery.journal.clear();pending=undefined}catch{failure=recoveryError=recoveryStorageError()}
+   }
+   state={...state,saving:false,pending:!!pending,error:failure};emit();throw failure
+  }
  }
  const retryPermissions=async()=>{if(state.saving||!permissionPending)throw Error('没有待核对的员工应用授权。');state={...state,saving:true};emit();try{const result=await grants.recover();readRevision++;inflight=undefined;permissionPending=false;state={...state,pending:false,lastChange:{endpoint:'role-tools/change',value:result}};await refresh(true);return result}catch(error){permissionPending=!!grants.pending();state={...state,pending:permissionPending,error};throw error}finally{state={...state,saving:false};emit()}}
  /** 凭据仅在内存中等候回执，不写 localStorage、草稿或错误日志。 */
- const change=async(endpoint:string,input:Record<string,unknown>)=>{readPending();if(pending||permissionPending||state.saving)throw Error('请先核对上一条应用配置请求。');const row={...input,requestId:newId()};pending={endpoint,input:endpoint==='applications/selections'?readApplicationSelectionsRequest(row):row};return send()}
+ const change=async(endpoint:string,input:Record<string,unknown>)=>{readPending();if(pending||permissionPending||state.saving)throw Error('请先核对上一条应用配置请求。');const row={...input,requestId:newId()};pending={endpoint,input:endpoint==='applications/selections'?readApplicationSelectionsRequest(row):endpoint==='applications/presets/adopt'?readApplicationPresetAdoption(row):row};return send()}
  return {subscribe:(listener:()=>void)=>{listeners.add(listener);const stop=executionNode.subscribe(listener);return()=>{listeners.delete(listener);stop()}},getSnapshot,refresh,executionNode,executorStatus,change,retry:()=>permissionPending?retryPermissions():send(),
+  async packagePresets(loadId:string,itemInstanceId:string){return readApplicationPresetDirectory(await call('applications/presets/list',{loadId,itemInstanceId}))},
   async discover(subject:ApplicationSubject,connectionId:string,allowProgram=false){
    readPending();if(pending||permissionPending||state.saving)throw Error('请先核对上一条应用配置请求。')
    const connection=state.value?.connections.find(row=>row.id===connectionId);if(!connection)throw Error('请先读取连接配置。')
@@ -50,7 +67,7 @@ export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=
    // 运行许可回执确认后才发现；失败或丢回包不自动继续，也不重建原请求。
    try{return await change('applications/discover',{subject,connectionId})}catch(error){await refresh(true,true).catch(()=>{});throw error}
   },
-  discard(){if(state.saving)return;if(pending?.endpoint==='applications/selections'||recoveryError)recovery?.journal.clear();recoveryError=undefined;pending=undefined;if(permissionPending)grants.discard();permissionPending=false;state={...state,pending:false,error:undefined};emit()},
+  discard(){if(state.saving)return;if(pending?.endpoint==='applications/selections'||pending?.endpoint==='applications/presets/adopt'||recoveryError)recovery?.journal.clear();recoveryError=undefined;pending=undefined;if(permissionPending)grants.discard();permissionPending=false;state={...state,pending:false,error:undefined};emit()},
   rolePermissions:(id:string)=>grants.get(id),
   async permissions(subject:ApplicationSubject,connectionId:string,selected:ApplicationOperationGrant[],baseline:{roleVersion:number;grant:Awaited<ReturnType<RoleToolGrantApi['get']>>['grant']}|undefined,ownerPermissionVersion?:number){
    readPending();if(!state.value||state.saving||pending||permissionPending)throw Error('请先读取并核对当前配置。')

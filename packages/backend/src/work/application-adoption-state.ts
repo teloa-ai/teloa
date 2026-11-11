@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,applicationKey,applicationAdoptionKey,readApplicationAdoptionResource,readApplicationAdoptionState,readMarketLibraryEntry,industryUpdateCanonical,type ApplicationAdoptionResource,type ApplicationAdoptionState,type ApplicationAdoptionItem,type TeamConfigurationApplicationAdoption,type IndustryUpdateChoices} from '@teloa/contract'
-import {readMarketApplicationResource,type MarketContentStore,type MarketContent} from '../market/content-store.ts'
+import {readApplicationPresetDirectory} from '@teloa/contract'
+import {readMarketApplicationResource,validateManifest,type MarketContentStore,type MarketContent} from '../market/content-store.ts'
 export type ApplicationAdoptionMarket=Pick<MarketContentStore,'getInTransaction'>
 export const applicationAdoptionHash=(v:unknown)=>createHash('sha256').update(industryUpdateCanonical(v)).digest('hex')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','应用采用与固定来源记录不一致。')
@@ -78,6 +79,28 @@ export async function packageApplicationStates(db:PoolClient,owner:string,loadId
   result.push(readApplicationAdoptionState({...key,scope:row.scope,teamTitle:row.template_title,title:row.title,revision:saved.revision,original,current}))
  }
  return result
+}
+/** 预设来自团队的固定清单，按实际准备的员工匹配。单独切换应用契约后需重新核对授权。 */
+export async function packageApplicationPresets(db:PoolClient,owner:string,key:ApplicationAdoptionItem,market:ApplicationAdoptionMarket){
+ const item=(await db.query(`select l.content_id,l.content_hash,i.local_id from teloa_industry_loads l
+  join teloa_industry_load_items i on i.load_id=l.id and i.kind='application' and i.status<>'skipped'
+  where l.owner_id=$1 and l.id=$2 and l.status='active' and i.instance_id=$3 for share of l,i`,[owner,key.loadId,key.itemInstanceId])).rows[0]
+ if(!item)throw new WorkError('teloa/not-found','当前团队应用不可用。')
+ const sources=new ApplicationAdoptionSources(db,owner,market)
+ const content=await sources.content(item.content_id,item.content_hash)
+ const [app]=await packageApplicationStates(db,owner,[key.loadId],market,{itemInstanceIds:[key.itemInstanceId],sources})
+ if(!app)throw corrupt()
+ const definitionHash=applicationAdoptionHash(app.current.definition)
+ const presets=definitionHash===applicationAdoptionHash(app.original.definition)?validateManifest(content.metadata).applicationPresets?.filter(preset=>preset.application===item.local_id)??[]:[]
+ const roles=presets.length?(await db.query(`select i.local_id,r.role_id from teloa_industry_loads l
+  join teloa_industry_load_items i on i.load_id=l.id and i.kind='role' and i.status<>'skipped'
+  join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(i.carried_from,i.instance_id)
+  where l.owner_id=$1 and l.id=$2 and i.local_id=any($3::text[]) and r.phase in ('prepared','needs-recovery') and r.role_id is not null
+  and l.relations @> jsonb_build_array(jsonb_build_object('kind','role-connection','from',i.instance_id::text,'to',$4::text))`,[owner,key.loadId,presets.map(p=>p.role),key.itemInstanceId])).rows:[]
+ const ids=new Map(roles.map(role=>[role.local_id,role.role_id])),items=presets.flatMap(({role,credentialSlot,operations})=>{
+  const roleId=ids.get(role);return roleId?[{roleId,credentialSlot,operations}]:[]
+ })
+ return {directory:readApplicationPresetDirectory({contentHash:content.hash,definitionHash,items}),contentId:content.id,resourceId:item.local_id,scope:app.scope}
 }
 export async function writeApplicationAdoptions(db:PoolClient,owner:string,changes:(ApplicationAdoptionItem&{revision:number;target:ApplicationAdoptionResource|null})[],now:string){
  if(!changes.length)return

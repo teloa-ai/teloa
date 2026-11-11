@@ -58,7 +58,7 @@ export async function buildCompleteBusinessPackage(input:CompleteBusinessPackage
    const relative=file.path.slice(root.length)
    if(excludedEntries.has(file.path)&&!includedEntries.has(file.path))continue
    // 出处清单也只保留实际带出的资源，不能从侧车恢复被排除员工或计划的定义与关系。
-   const bytes=file.path===content.manifestPath?json({...manifest,resources:manifest.resources.filter(resource=>included.has(resource.id)),relations:manifest.relations.filter(link=>included.has(link.from)&&included.has(link.to)),entrypoints:manifest.entrypoints.filter(id=>included.has(id))}):file.bytes
+   const bytes=file.path===content.manifestPath?json({...manifest,resources:manifest.resources.filter(resource=>included.has(resource.id)),relations:manifest.relations.filter(link=>included.has(link.from)&&included.has(link.to)),entrypoints:manifest.entrypoints.filter(id=>included.has(id)),...(manifest.applicationPresets?{applicationPresets:manifest.applicationPresets.filter(preset=>included.has(preset.role)&&included.has(preset.application))}:{})}):file.bytes
    addFile(prefix+(file.path===content.manifestPath?'source-manifest.json.txt':relative),bytes)
   }
   for(const resource of manifest.resources.filter(row=>included.has(row.id))){
