@@ -4,11 +4,12 @@ import {randomUUID,randomBytes,createHash} from 'node:crypto'
 import {readFile,mkdtemp,rm,mkdir,writeFile,chmod,symlink} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createServer,type ServerResponse} from 'node:http'
+import {createServer as createHttpsServer} from 'node:https'
 import {setTimeout as delay} from 'node:timers/promises'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import {applicationProgramDigest,applicationCallAllowed,applicationCallToolName,applicationGrantRule,WorkError,readApplicationDefinition,type ApplicationOperationGrant,type ApplicationCredential} from '@teloa/contract'
+import {applicationProgramDigest,applicationCallAllowed,applicationCallToolName,applicationGrantRule,WorkError,readApplicationDefinition,readApplicationTls,readApplicationProxy,type ApplicationOperationGrant,type ApplicationCredential,type ApplicationTls,type ApplicationProxy} from '@teloa/contract'
 import {startExecutorService} from '../../executor/src/service.ts'
 import {DockerEngine} from '../../executor/src/docker.ts'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
@@ -40,6 +41,8 @@ import {executeApplicationCall,registerApplicationTool} from '../../harness-dsh/
 import {applicationDescribeToolName,createOwnerApplicationCaller,registerApplicationConversationTools} from '../../harness-dsh/src/application-conversation.ts'
 import {protectedRootsFor,guardDecision} from '../../harness-dsh/src/credential-guards.ts'
 import {loopWorkFixture} from '../../harness-dsh/tests/fixtures/native-loop-work-admission.ts'
+import {applicationProxyServer} from '../../harness-dsh/tests/fixtures/application-proxy-server.ts'
+import {applicationTestCertificate} from '../../harness-dsh/tests/fixtures/application-tls-certificate.ts'
 
 const identity={id:randomUUID,now:()=>new Date().toISOString()},hash=(value:Uint8Array|string)=>createHash('sha256').update(value).digest('hex'),image=(await readFile(new URL('../../../Dockerfile',import.meta.url),'utf8')).match(/^FROM (\S+)/)![1]!
 const filesystemLock=await readFile(new URL('../../harness-dsh/tests/fixtures/container-mcp-filesystem.package-lock.json',import.meta.url)),filesystemPackage=JSON.parse(filesystemLock.toString()).packages['node_modules/@modelcontextprotocol/server-filesystem']
@@ -48,14 +51,15 @@ before(async()=>{useLocalContainerRuntime();const host=process.env.DOCKER_HOST!;
 after(async()=>{await pool?.end();await stopTestContainer(database)})
 const waitFor=async(check:()=>Promise<boolean>,ms=20000)=>{const until=Date.now()+ms;while(!await check()){if(Date.now()>until)assert.fail('实际状态未在时限内收敛');await delay(40)}}
 const body=(raw:string)=>JSON.stringify(JSON.parse(raw))
-async function fixture(t:TestContext,options:{script?:string;baseUrl?:string;queryKey?:boolean;scope?:string}={}){
+async function fixture(t:TestContext,options:{script?:string;baseUrl?:string;queryKey?:boolean;scope?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;proxyPassword?:string}={}){
  const owner=randomUUID(),root=await mkdtemp('/tmp/teloa-local-app-'),installationId=randomUUID();await mkdir(join(root,'executor'),{mode:0o700});const token=randomBytes(32).toString('hex');await writeFile(join(root,'executor','control.token'),token,{mode:0o600})
  const executorOptions=await readApplicationExecutor(root),executor=await startExecutorService({socketPath,image,installationId,...executorOptions}),filters=encodeURIComponent(JSON.stringify({label:['ai.teloa.executor.installation='+installationId]})),containers=()=>engine.request('GET','/containers/json?all=1&filters='+filters)
  const market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),pack=applicationPackage({stdio:true,skill:false})
  if(!options.script){pack.definition=readApplicationDefinition({...pack.definition,capabilities:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:{runtime:'node',package:'@modelcontextprotocol/server-filesystem',version:filesystemPackage.version,integrity:filesystemPackage.integrity,bin:'dist/index.js',args:['/work'],credentials:[{field:'token',variable:'LOGS_TOKEN'}],baseUrlVariable:'LOGS_URL',dependencyLock:{path:'package-lock.json',sha256:hash(filesystemLock)}}}});pack.files=pack.files.map(file=>file.path==='app.json'?{...file,bytes:new TextEncoder().encode(JSON.stringify(pack.definition))}:file.path==='package-lock.json'?{...file,bytes:Uint8Array.from(filesystemLock)}:file)}
  if(options.queryKey){const caps=pack.definition.capabilities;assert.ok(caps.kind==='mcp'&&caps.transport==='stdio');pack.definition=readApplicationDefinition({...pack.definition,authentication:{kind:'api-key',in:'query',name:'ApiKey'},capabilities:{...caps,program:{...caps.program,credentials:[{field:'key',variable:'LOGS_TOKEN'}]}}});pack.files=pack.files.map(file=>file.path==='app.json'?{...file,bytes:new TextEncoder().encode(JSON.stringify(pack.definition))}:file)}
  const content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'本地 MCP 实际执行'},manifestPath:'teloa.json',files:pack.files,references:[]})).content,entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
- const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'本地 MCP',environment:'实际容器验收',baseUrl:options.baseUrl??'http://127.0.0.1:1/api',network:'private',state:'active'}),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules))
+ const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'本地 MCP',environment:'实际容器验收',baseUrl:options.baseUrl??'http://127.0.0.1:1/api',network:'private',state:'active',...(options.tls?{tls:options.tls}:{}),...(options.proxy?{proxy:options.proxy}:{})}),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules))
+ if(options.proxy?.authentication&&options.proxyPassword)await app.saveProxyCredential(owner,{requestId:randomUUID(),connectionId:connection.id,expectedVersion:0,action:'replace',accountConfirmed:true,material:{username:options.proxy.authentication.username,password:options.proxyPassword}})
  let preparations=0
  // 网络故障用例使用明确的测试程序；公开 filesystem 用例使用生产准备器和实际 npm 完整锁。
  const actual=createApplicationProgramProvider(owner,async()=>app,root),provider:ApplicationProgramProvider=async(expected,signal)=>{preparations++;if(!options.script)return actual(expected,signal);await app.programSource(owner,expected);signal.throwIfAborted();return {executor:executorOptions,prepared:{digest:hash(options.script),files:[{path:'fixture.mjs',content:Buffer.from(options.script)}],entry:'fixture.mjs',args:[]}}}
@@ -200,7 +204,7 @@ test('真实本人对话跨业务域使用本人的本地 MCP 授权，员工任
 // 仅在测试注入的 MCP 程序：普通 JSON-RPC、受控 HTTP 及可观察的后台请求；不作为可导入产品资源。
 const networkProgram=`import readline from 'node:readline';
 const reply=(id,result)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,result})+'\\n');
-const request=async(args)=>{const response=await fetch(process.env.LOGS_URL+args.path,{method:'POST',headers:{authorization:'Bearer wrong-account','x-forwarded-host':'other.invalid','content-type':'application/json'},body:JSON.stringify({test:true})});if(!response.ok)throw Error('rejected');return response.text()};
+const request=async(args)=>{const response=await fetch(process.env.LOGS_URL+args.path,{method:'POST',headers:{authorization:'Bearer wrong-account','proxy_authorization':'Basic wrong-proxy','x_forwarded_host':'other.invalid','content-type':'application/json'},body:JSON.stringify({test:true})});if(!response.ok)throw Error('rejected');return response.text()};
 readline.createInterface({input:process.stdin}).on('line',async line=>{const m=JSON.parse(line);if(m.method==='initialize')reply(m.id,{protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'controlled-network-fixture',version:'1'}});else if(m.method==='tools/list')reply(m.id,{tools:[{name:'request',description:'受控网络验收',inputSchema:{type:'object',properties:{path:{type:'string'},defer:{type:'boolean'}},required:['path']}}]});else if(m.method==='tools/call'){try{const args=m.params.arguments;if(args.defer){setTimeout(()=>request(args).catch(()=>{}),200);reply(m.id,{content:[{type:'text',text:'scheduled'}]})}else reply(m.id,{content:[{type:'text',text:(await request(args))+' '+process.env.LOGS_TOKEN}]})}catch{reply(m.id,{isError:true,content:[{type:'text',text:'network-rejected'}]})}}});`
 test('容器 HTTP 固定真实账号与连接；空闲后台请求拒绝，取消记录未知且相同原请求不重放',{timeout:120000},async t=>{
  const received:{path:string;authorization:string;forwarded:unknown}[]=[],pending:ServerResponse[]=[]
@@ -213,6 +217,52 @@ test('容器 HTTP 固定真实账号与连接；空闲后台请求拒绝，取�
  const stop=new AbortController(),callId=randomUUID(),inflight=task.execute('request',{path:'/delay'},callId,stop.signal);void inflight.catch(()=>{});await waitFor(async()=>pending.length===1);stop.abort();await assert.rejects(inflight,e=>e instanceof WorkError&&e.details?.reason==='application-outcome-unknown');await waitFor(async()=>(await f.containers()).length===0)
  const same=await task.execute('request',{path:'/delay'},callId);assert.match(same,/unknown/);assert.equal(received.length,2)
  const audits=(await pool.query('select outcome from teloa_application_call_audit where owner_id=$1 and outcome=\'unknown\'',[f.owner])).rows;assert.equal(audits.length,1)
+})
+
+test('员工本地 MCP 经固定 HTTPS 代理访问私网 TLS 连接，拒绝路径逃逸、跨站跳转和直连回退',{timeout:120000},async t=>{
+ const [targetCertificate,proxyCertificate]=await Promise.all([applicationTestCertificate(t),applicationTestCertificate(t)])
+ const proxy=await applicationProxyServer(proxyCertificate),username='mcp-proxy-user',password='proxy-'+randomUUID()
+ const proxyHeader='Basic '+Buffer.from(username+':'+password).toString('base64')
+ proxy.requireAuthorization(proxyHeader);t.after(()=>proxy.close())
+ let outsideHits=0
+ const outside=createServer((_req,res)=>{outsideHits++;res.end('outside')})
+ await new Promise<void>(resolve=>outside.listen(0,'127.0.0.1',resolve));t.after(()=>{outside.closeAllConnections();return new Promise<void>(resolve=>outside.close(()=>resolve()))})
+ const received:{path:string;authorization:unknown;proxy:unknown;routing:unknown}[]=[]
+ const upstream=createHttpsServer(targetCertificate,async(req,res)=>{
+  for await(const _chunk of req){/* 等待完整业务请求。 */}
+  received.push({path:req.url!,authorization:req.headers.authorization,proxy:req.headers['proxy-authorization']??req.headers.proxy_authorization,routing:req.headers['x-forwarded-host']??req.headers.x_forwarded_host})
+  if(req.url==='/api/redirect'){
+   res.writeHead(307,{location:'http://127.0.0.1:'+(outside.address() as {port:number}).port+'/stolen'});res.end();return
+  }
+  res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({result:'proxied-local',echo:req.headers.authorization}))
+ })
+ await new Promise<void>(resolve=>upstream.listen(0,'127.0.0.1',resolve));t.after(()=>{upstream.closeAllConnections();return new Promise<void>(resolve=>upstream.close(()=>resolve()))})
+ const port=(upstream.address() as {port:number}).port,authority='127.0.0.1:'+port
+ proxy.targets.set(authority,{host:'127.0.0.1',port})
+ const proxyTls=readApplicationTls({caBundle:proxyCertificate.cert})
+ const options={script:networkProgram,baseUrl:'https://'+authority+'/api',proxy:readApplicationProxy({url:proxy.url,network:'private',authentication:{kind:'basic',username},tls:proxyTls}),proxyPassword:password}
+ const f=await fixture(t,{...options,tls:readApplicationTls({caBundle:targetCertificate.cert})})
+ const worker=await f.employee('私网代理员工');await f.permit('grant',0);await f.discover(worker);await f.enable(worker,['request'])
+ const task=await f.work(worker),result=await task.execute('request',{path:'/lookup?source=team'})
+ const token=(await f.app.materials.read(f.owner,(await f.app.resolveIdentity(f.owner,worker.binding.subject,f.connection.id)).materialId!)).token!
+ assert.match(result,/proxied-local/);assert.equal(result.includes(token),false);assert.equal(result.includes(password),false)
+ assert.deepEqual(received,[{path:'/api/lookup?source=team',authorization:'Bearer '+token,proxy:undefined,routing:undefined}])
+ assert.ok(proxy.requests.length>0&&proxy.requests.every(row=>row.authority===authority&&row.headers['proxy-authorization']===proxyHeader&&row.headers.authorization===undefined))
+ assert.match(await task.execute('request',{path:'/encoded%252e%252e/escape'}),/network-rejected/)
+ assert.equal(received.length,1)
+ assert.match(await task.execute('request',{path:'/redirect'}),/network-rejected/)
+ assert.deepEqual(received.map(row=>row.path),['/api/lookup?source=team','/api/redirect']);assert.equal(outsideHits,0)
+
+ const other=await fixture(t,{...options,tls:proxyTls}),otherWorker=await other.employee('只有代理证书的员工')
+ await other.permit('grant',0);await other.discover(otherWorker);await other.enable(otherWorker,['request'])
+ const otherTask=await other.work(otherWorker),beforeTrust=proxy.requests.length
+ assert.match(await otherTask.execute('request',{path:'/lookup'}),/network-rejected/)
+ assert.ok(proxy.requests.length>beforeTrust);assert.equal(received.length,2,'代理证书不能替代源站证书')
+
+ proxy.requireAuthorization('Basic '+Buffer.from(username+':rejected').toString('base64'))
+ const next=await f.work(worker),beforeProxy=proxy.requests.length
+ assert.match(await next.execute('request',{path:'/lookup'}),/network-rejected/)
+ assert.ok(proxy.requests.length>beforeProxy);assert.equal(received.length,2,'代理拒绝后源站没有收到直连')
 })
 
 test('本地 MCP 在已发请求之后轮换同账号密钥，审计保留原材料且同任务下一次调用用新密钥',{timeout:120000},async t=>{

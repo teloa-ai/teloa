@@ -61,10 +61,6 @@ export async function applicationUserOAuthServer(tls:{key:string;cert:string},cl
    json(res,200,{token_type:'Bearer',access_token:accessToken,refresh_token:refreshToken,expires_in:1800,scope});return
   }
   const token=authorization.startsWith('Bearer ')?authorization.slice(7):'',subject=accessTokens.get(token)
-  if(req.method==='GET'&&url.pathname==='/account'){
-   if(!subject){json(res,401,{error:'invalid_token'});return}
-   accountReads.push(subject);json(res,200,{sub:subject});return
-  }
   if(req.method==='POST'&&url.pathname==='/search'){
    for await(const _part of req){/* 消费业务正文，便于验证同一连接复用。 */}
    business.push(token)
@@ -74,5 +70,13 @@ export async function applicationUserOAuthServer(tls:{key:string;cert:string},cl
   json(res,404,{error:'not_found'})
  })
  origin='https://'+host+':'+await start(server)
- return {origin,clientId,control,grants,authorized,accountReads,business,issued,close:()=>close(server)}
+ // 账号查询有独立端口，令牌服务本身不处理 /account。
+ const accounts=createServer(tls,(req,res)=>{
+  if(req.method!=='GET'||req.url!=='/account'){json(res,404,{error:'not_found'});return}
+  const subject=accessTokens.get((req.headers.authorization??'').replace(/^Bearer /,''))
+  if(!subject){json(res,401,{error:'invalid_token'});return}
+  accountReads.push(subject);json(res,200,{sub:subject})
+ })
+ const accountEndpoint='https://'+host+':'+await start(accounts)+'/account'
+ return {origin,accountEndpoint,clientId,control,grants,authorized,accountReads,business,issued,async close(){await Promise.all([close(server),close(accounts)])}}
 }

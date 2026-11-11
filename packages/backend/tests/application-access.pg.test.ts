@@ -129,7 +129,7 @@ test('OAuth 用户登录贯通真实回调、账号绑定、员工执行与刷�
  const provider=await applicationUserOAuthServer(certificate,clientSecret),callback=await applicationOAuthCallbackServer()
  t.after(async()=>{await provider.close();await callback.close()})
  const tls=readApplicationTls({caBundle:certificate.cert})
- const oauth:ApplicationOAuth={grant:'authorization_code',issuer:provider.origin,authorizationEndpoint:provider.origin+'/authorize',tokenEndpoint:provider.origin+'/token',accountEndpoint:provider.origin+'/account',clientId:provider.clientId,subjectField:'sub',network:'private',clientAuthentication:'client_secret_basic',tls}
+ const oauth:ApplicationOAuth={grant:'authorization_code',issuer:provider.origin,authorizationEndpoint:provider.origin+'/authorize',tokenEndpoint:provider.origin+'/token',accountEndpoint:provider.accountEndpoint,clientId:provider.clientId,subjectField:'sub',network:'private',clientAuthentication:'client_secret_basic',tls}
  let login:ReturnType<typeof createApplicationOAuthLogin>,current=true
  const assertBrowser=()=>{if(!current)throw new WorkError('teloa/forbidden','浏览器授权已失效。')}
  const begin=async(c:ApplicationConnection,credential?:ApplicationCredential)=>{

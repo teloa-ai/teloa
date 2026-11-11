@@ -47,7 +47,9 @@ for(const mode of ['HTTP','签名 HTTP','MCP','OAuth MCP','OAuth 用户登录','
  const remote=mcp?await applicationMcpServer(userLogin?certificate:undefined):undefined;closeMcp=async()=>{mcpRuntime.dispose();await remote?.close()}
  const proxy=await applicationProxyServer(certificate);t.after(()=>proxy.close());if(remote){const upstream=new URL(remote.url);proxy.targets.set(upstream.host,{host:'127.0.0.1',port:Number(upstream.port)})}
  if(tokenServer){const target=new URL(tokenServer.url);proxy.targets.set(target.host,{host:'127.0.0.1',port:Number(target.port)})}
- if(userProvider){const target=new URL(userProvider.origin);proxy.targets.set(target.host,{host:'127.0.0.1',port:Number(target.port)})}
+ if(userProvider)for(const endpoint of [userProvider.origin,userProvider.accountEndpoint]){
+  const target=new URL(endpoint);proxy.targets.set(target.host,{host:'127.0.0.1',port:Number(target.port)})
+ }
  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'浏览器验收'},manifestPath:'teloa.json',files:pack.files,references:[]})
  await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})
  const employees=[]
@@ -80,7 +82,7 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
   const redirect=panel.getByLabel('在授权服务中登记此回调地址',{exact:true});await redirect.waitFor();userProvider.control.redirectUri=await redirect.inputValue()
   await panel.getByLabel('OAuth Client ID',{exact:true}).fill(userProvider.clientId)
   await panel.getByLabel('OAuth 登录地址',{exact:true}).fill(userProvider.origin+'/authorize')
-  await panel.getByLabel('OAuth 账号查询地址',{exact:true}).fill(userProvider.origin+'/account')
+  await panel.getByLabel('OAuth 账号查询地址',{exact:true}).fill(userProvider.accountEndpoint)
   await panel.getByLabel('OAuth 令牌地址',{exact:true}).fill(userProvider.origin+'/token')
   await panel.getByLabel('令牌服务网络范围',{exact:true}).selectOption('private')
   await panel.getByText('令牌服务信任证书（可选）',{exact:true}).click()
@@ -120,7 +122,10 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
   await panel.getByLabel('身份名称',{exact:true}).fill('团队共享身份')
   const before=calls.filter(endpoint=>endpoint==='applications/list').length
   const [popup]=await Promise.all([page.waitForEvent('popup'),panel.getByRole('button',{name:'登录并保存调用身份',exact:true}).click()])
-  await popup.getByText('授权已保存，可返回 Teloa 工作台。',{exact:true}).waitFor()
+  await popup.getByText(/授权已保存|OAuth 授权未保存/).waitFor()
+  const accountHost=new URL(userProvider.accountEndpoint).host
+  assert.ok(proxy.requests.some(row=>row.authority===accountHost),`账号端点 ${accountHost} 未经代理收到请求，实际 CONNECT ${proxy.requests.map(row=>row.authority).join(', ')}`)
+  assert.match(await popup.locator('body').innerText(),/授权已保存/)
   await panel.getByText('调用身份已保存。',{exact:true}).waitFor();await popup.close()
   assert.equal(calls.filter(endpoint=>endpoint==='applications/list').length,before+1)
   assert.equal((await app.list(owner,{})).bindings.length,0)

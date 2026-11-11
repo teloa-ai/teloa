@@ -49,8 +49,12 @@ export function createApplicationLocalMcpRuntime(owner:string,service:()=>Promis
   applicationAuthentication(entry.identity.connection,entry.material,url,headers)
   const bounded=AbortSignal.any([signal,entry.stop.signal,current.stop.signal,AbortSignal.timeout(15000)]),proxyPermit=entry.proxy?{authorization:entry.proxy.authorization,materialId:entry.proxy.materialId,recheck}:undefined
   const response=await http.request(entry.identity.connection,{url,method:request.method,headers,...(request.body.length?{body:request.body}:{})},bounded,entry.key,recheck,proxyPermit)
-  await recheck();if(response.status>=300&&response.status<400||response.headers.get('content-encoding')&&response.headers.get('content-encoding')!=='identity'){await response.body?.cancel();throw unavailable()}
-  return response
+  try{
+   await recheck()
+   const encoding=response.headers.get('content-encoding')
+   if(response.status>=300&&response.status<400||encoding&&encoding!=='identity')throw unavailable()
+   return response
+  }catch(error){await response.body?.cancel().catch(()=>{});throw error}
  }
  const send=async(entry:Entry,message:JSONRPCMessage)=>{
   await check(entry);if(!('method'in message))return

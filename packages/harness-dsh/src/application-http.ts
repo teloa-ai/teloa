@@ -75,12 +75,17 @@ export function createApplicationHttpTransport():ApplicationHttpTransport{
   request:async(c,request,signal,identityKey,beforeSend,proxyPermit)=>{
    if(!identityKey)throw new WorkError('teloa/forbidden','应用连接池缺少固定调用身份。')
    if(c.proxy?.authentication?!proxyPermit||!proxyPermit.materialId||!/^Basic [A-Za-z0-9+/]+=*$/.test(proxyPermit.authorization)||proxyPermit.authorization.length>32768:proxyPermit!==undefined)throw new WorkError('teloa/forbidden','代理认证必须来自此连接的固定调用材料。')
-   signal.throwIfAborted();if(request.url.origin!==new URL(c.baseUrl).origin)throw new WorkError('teloa/forbidden','应用请求不能扩大固定连接目标。');const host=request.url.hostname.replace(/^\[|\]$/g,'')
+   signal.throwIfAborted()
+   const origin=new URL(c.baseUrl).origin
+   if(request.url.origin!==origin)throw new WorkError('teloa/forbidden','应用请求不能扩大固定连接目标。')
+   const host=request.url.hostname.replace(/^\[|\]$/g,'')
    if(c.tls&&request.url.protocol!=='https:')throw new WorkError('teloa/invalid-input','自定义信任证书只能用于 HTTPS 连接。')
    // 私网目标可由显式配置的代理解析；公网仍在本地核验并向代理传递固定 IP。
    const addresses=c.proxy&&c.network==='private'?undefined:await applicationAddresses(host,c.network,signal)
    const tunnel:ApplicationTunnelContext|undefined=c.proxy?{signal,proxyAddresses:await applicationAddresses(new URL(c.proxy.url).hostname.replace(/^\[|\]$/g,''),c.proxy.network,signal),targetHost:addresses?.[0]?.address??host,...(proxyPermit?{permit:proxyPermit}:{})}:undefined
-   const secure=request.url.protocol==='https:',key=c.id+':'+c.version+':'+identityKey+(proxyPermit?':'+createHash('sha256').update(proxyPermit.materialId+'\0'+proxyPermit.authorization).digest('hex'):'');let agent=agents.get(key)
+   // 同一调用身份的 OAuth 端点可能位于不同主机或端口，代理 Agent 固定该目标及 TLS 主机名。
+   const proxyKey=proxyPermit?createHash('sha256').update(proxyPermit.materialId+'\0'+proxyPermit.authorization).digest('hex'):null
+   const secure=request.url.protocol==='https:',key=JSON.stringify([c.id,c.version,identityKey,origin,proxyKey]);let agent=agents.get(key)
    if(!agent){
     validateApplicationTls(c.tls)
     if(agents.size>=64){const first=agents.keys().next().value!;agents.get(first)!.destroy();agents.delete(first)}
