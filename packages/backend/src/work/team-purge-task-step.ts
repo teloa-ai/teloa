@@ -12,6 +12,7 @@ import {taskPurgeSchema} from './team-purge-task-schema.ts'
 import {teamPurgeArtifactRows} from './team-purge-artifact-adapters.ts'
 import {lockTeamPurgeArtifactRecords} from './team-purge-artifact-transaction.ts'
 import {readTeamPurgeStepReceipt,writeTeamPurgeStepReceipt,type TeamPurgeStepReceipt} from './team-purge-step-receipts.ts'
+import {lockTeamPurgeWorkRecords,teamPurgeWorkReceiptSelection} from './team-purge-work-transaction.ts'
 
 const step='task-records/v1' as const
 export type TeamPurgeTaskReceipt=TeamPurgeStepReceipt<typeof step>
@@ -23,7 +24,7 @@ function current(lease:WorkAccessLease){
  const value:unknown=lease.assertCurrent();if(value!==undefined){void Promise.resolve(value).catch(()=>{});throw new WorkError('teloa/forbidden','任务清除许可必须同步核验。')}
 }
 
-/** 只接受同事务将删除的成果引用；运行、工作控制、方法草稿等必须已经完成所属步骤的处置。 */
+/** 只接受同事务明确删除的成果和工作台账；运行、计划、方法草稿等须先完成所属步骤的处置。 */
 async function verifyReferences(db:PoolClient,manifest:TeamPurgeManifest,taskIds:readonly string[],allowed:readonly TeamPurgeDatabaseRow[],check:()=>void){
  if(!taskIds.length)return
  const {ownerId,scope}=manifest.body,references=(await db.query(teamPurgeTaskFactsSql(teamPurgeTaskDependencies,true),[ownerId,taskIds,scope])).rows
@@ -32,7 +33,7 @@ async function verifyReferences(db:PoolClient,manifest:TeamPurgeManifest,taskIds
  if(blocked.length)throw new WorkError('teloa/conflict','任务仍被运行、方法草稿或原清单之外的工作引用，请先完成对应处置。',{reason:'task-purge-dependencies',count:blocked.length,tables:[...new Set(blocked.map(row=>row.table_name))].sort()})
 }
 
-/** 只清除原清单的任务台账及成果。完整协调器仍须提供全局引用许可并先处理外部工作；不代表整个团队清除完成。 */
+/** 原清单中的任务、工作台账与成果同事务清除。完整协调器仍须提供全局引用许可并处理外部依赖。 */
 export class TeamPurgeTaskStepService{
  readonly pool:Pool;readonly identity:{now:()=>string};readonly ports:TeamPurgeArtifactStepPorts|undefined
  constructor(pool:Pool,identity:{now:()=>string},ports?:TeamPurgeArtifactStepPorts){this.pool=pool;this.identity=identity;this.ports=ports}
@@ -53,7 +54,7 @@ export class TeamPurgeTaskStepService{
    const manifest=await requireTeamPurgeManifest(db,actor,command.request),rows=teamPurgeTaskRows(manifest),artifacts=teamPurgeArtifactRows(manifest)
    const expected={ownerId,requestId,step,manifestHash,selectionHash:hash(rows),deletedCount:rows.length},prior=await readTeamPurgeStepReceipt(db,expected)
    const artifactReceipt=await readTeamPurgeStepReceipt(db,{ownerId,requestId,step:'artifact-records/v1',manifestHash,selectionHash:hash(artifacts),deletedCount:artifacts.length})
-   if(prior){if(!artifactReceipt)throw new WorkError('teloa/storage-corrupt','任务清除回执缺少同事务成果步骤。');check();await db.query('commit');check();return prior}
+   if(prior){const work=teamPurgeWorkReceiptSelection(manifest);if(!artifactReceipt||work.deletedCount>0&&!await readTeamPurgeStepReceipt(db,work))throw new WorkError('teloa/storage-corrupt','任务清除回执缺少同事务成果或工作步骤。');check();await db.query('commit');check();return prior}
    if(artifactReceipt&&artifacts.length&&rows.length)throw new WorkError('teloa/storage-corrupt','任务与成果清除回执未原子保存。')
    const roots=rows.filter(row=>row.table==='teloa_tasks'),taskIds=roots.map(row=>row.key.id)
    if(taskIds.some(id=>!uuid(id)))throw new WorkError('teloa/invalid-input','任务清除身份不正确。')
@@ -78,8 +79,8 @@ export class TeamPurgeTaskStepService{
     if(locked!==rows.length)throw conflict()
    }
    // 正常结项也是先锁任务再读取成果，沿同一方向；在任何删除之前取得完整成果集合锁和全局许可。
-   const recordStep=await lockTeamPurgeArtifactRecords(db,manifest,check)
-   await verifyReferences(db,manifest,ids,artifacts,check)
+   const workStep=await lockTeamPurgeWorkRecords(db,manifest,ids,check),recordStep=await lockTeamPurgeArtifactRecords(db,manifest,check)
+   await verifyReferences(db,manifest,ids,[...artifacts,...workStep.rows],check)
    const verified=await this.ports.verifyReferences(db,actor,manifest),validate=()=>{check();current(verified);check()};validate()
    const remove=async(adapter:typeof adapters[number])=>{
     const selected=byTable.get(adapter.table)!;if(!selected.length)return
@@ -94,11 +95,12 @@ export class TeamPurgeTaskStepService{
    }
    // 结项外键先解除；仍在同一事务内，外部读者不会看到“任务已结项但成果已丢失”的中间态。
    for(const adapter of adapters.slice(0,-1))await remove(adapter)
+   await workStep.remove(validate,this.identity.now(),command.phaseAt!)
    const completed=recordStep.prior??await recordStep.remove!(validate,this.identity.now(),command.phaseAt!)
    await verifyReferences(db,manifest,ids,[],validate)
    await remove(adapters.at(-1)!)
    const receipt=await writeTeamPurgeStepReceipt(db,expected,this.identity.now(),completed.completedAt)
    validate();await db.query('commit');check();return receipt
-  }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
+  }catch(error){await db.query('rollback').catch(()=>{});if((error as {code?:unknown})?.code==='55P03')throw new WorkError('teloa/conflict','工作记录正在变化，请沿原清除请求重试。',{reason:'work-records-changing'});throw error}finally{db.release()}
  }
 }

@@ -4,6 +4,7 @@ import {WorkError,readWorkControl,readWorkControlChange,type WorkLineage,type Wo
 import {WorkLineageService} from './work-lineage.ts'
 import {roleWorkOwner,roleWorkTransaction} from './twin-execution-consents.ts'
 import {combineWorkAccessLeases,workAccess,type WorkAccessLease} from './work-access.ts'
+import {assertTeamWorkRecordChange} from './team-work-record-admission.ts'
 
 export type WorkControlOwnerAuthority={authorize:(owner:string,request:Readonly<WorkControlChange>)=>Promise<WorkAccessLease>}
 export type WorkRunSettlement={settled:boolean;unknownOperationIds:string[]}
@@ -77,6 +78,7 @@ export class WorkControlService{
  async resumeInTransaction(db:PoolClient,owner:string,value:{controlId:string;expectedVersion:number},seal:WorkAccessLease):Promise<WorkControl>{
   roleWorkOwner(owner);const a=input(value,['controlId','expectedVersion']);if(!uuid(a.controlId)||!positive(a.expectedVersion)||typeof seal?.assertCurrent!=='function')throw forbidden()
   const current=await this.read(db,owner,a.controlId,true);if(current.version!==a.expectedVersion)throw version()
+  await assertTeamWorkRecordChange(db,owner,{controlIds:[current.id]},true)
   if(current.state!=='paused'||current.pendingRunIds.length||current.unknownOperationIds.length)throw new WorkError('teloa/conflict','工作尚未安全暂停，不能恢复。')
   combineWorkAccessLeases([seal]).assertCurrent();invalidate(owner,current.id)
   await db.query("update teloa_work_controls set state='active',pause_origin=null,generation=generation+1,version=version+1,updated_at=$3 where owner_id=$1 and id=$2",[owner,current.id,this.identity.now()])
@@ -97,6 +99,7 @@ export class WorkControlService{
    const ids=(await db.query("select c.id from teloa_work_controls c where c.owner_id=$1 and c.state='active' and (c.kind='definition' or not exists(select 1 from teloa_task_work_lineage l where l.owner_id=c.owner_id and l.round_control_id=c.id and l.definition_control_id is not null)) order by c.id for update",[owner])).rows
    const result:WorkControl[]=[]
    for(const {id} of ids){
+    try{await assertTeamWorkRecordChange(db,owner,{controlIds:[id]})}catch(error){if(error instanceof WorkError&&['team-purge-reserved','team-purge-started'].includes(String(error.details?.reason)))continue;throw error}
     const current=await this.read(db,owner,id),runs=(await db.query(`select r.id from teloa_task_runs r join teloa_task_work_lineage l on l.owner_id=r.owner_id and l.task_id=r.task_id where r.owner_id=$1 and ${current.scope==='definition'?'l.definition_control_id':'l.round_control_id'}=$2 order by r.id`,[owner,id])).rows.map(r=>r.id)
     if(this.ports.hostGeneration!()!==a.hostGeneration)throw forbidden();invalidate(owner,id)
     await db.query("update teloa_work_controls set state='pausing',pause_origin='restart',generation=generation+1,version=version+1,updated_at=$3 where owner_id=$1 and id=$2",[owner,id,this.identity.now()])
@@ -113,8 +116,13 @@ export class WorkControlService{
   roleWorkOwner(owner);const a=input(value,['restartId','hostGeneration','controlIds']);if(!uuid(a.restartId)||!positive(a.hostGeneration)||!Array.isArray(a.controlIds)||a.controlIds.some(id=>!uuid(id)))throw invalid()
   if(this.ports.hostGeneration?.()!==a.hostGeneration)throw forbidden()
   const results=Object.fromEntries((a.controlIds as string[]).map(id=>[id,'pending']))
-  const result=await this.pool.query('insert into teloa_work_control_planned_restarts(owner_id,restart_id,host_generation,results,created_at) select $1,$2,$3,$4,$5 from teloa_work_control_hosts where owner_id=$1 and generation=$3 on conflict(owner_id,restart_id) do nothing',[owner,a.restartId,a.hostGeneration,JSON.stringify(results),this.identity.now()])
-  return result.rowCount===1
+  return roleWorkTransaction(this.pool,async db=>{
+   const prior=(await db.query('select 1 from teloa_work_control_planned_restarts where owner_id=$1 and restart_id=$2',[owner,a.restartId])).rowCount
+   if(prior)return false
+   await assertTeamWorkRecordChange(db,owner,{controlIds:a.controlIds as string[]})
+   const result=await db.query('insert into teloa_work_control_planned_restarts(owner_id,restart_id,host_generation,results,created_at) select $1,$2,$3,$4,$5 from teloa_work_control_hosts where owner_id=$1 and generation=$3 on conflict(owner_id,restart_id) do nothing',[owner,a.restartId,a.hostGeneration,JSON.stringify(results),this.identity.now()])
+   return result.rowCount===1
+  })
  }
  /** 只改已登记的待恢复项；结果为 resumed 或 held:<原因>。 */
  async recordPlannedRestart(owner:string,value:{restartId:string;controlId:string;outcome:string}):Promise<void>{
@@ -167,6 +175,7 @@ export class WorkControlService{
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['teloa/work-control-request',owner,request.requestId])])
    const prior=(await db.query('select spec,result from teloa_work_control_requests where owner_id=$1 and request_id=$2',[owner,request.requestId])).rows[0]
    if(prior){if(!isDeepStrictEqual(prior.spec,request))throw new WorkError('teloa/conflict','该工作控制请求已用于不同操作。');try{return {control:readWorkControl(prior.result),changed:false}}catch{throw corrupt()}}
+   await assertTeamWorkRecordChange(db,owner,{controlIds:[effectiveId]})
    const current=await this.read(db,owner,effectiveId,true)
    if(current.version!==request.expectedVersion)throw version()
    if(current.scope!==request.scope)throw invalid()
@@ -234,6 +243,7 @@ export class WorkControlService{
   return roleWorkTransaction(this.pool,async db=>{
    const latest=await this.read(db,owner,current.id,true);if(latest.generation!==current.generation)throw version()
    if(latest.state!==current.state)return latest
+   await assertTeamWorkRecordChange(db,owner,{controlIds:[current.id]})
    await db.query('update teloa_work_control_progress set pending_run_ids=$4,unknown_operation_ids=$5 where owner_id=$1 and control_id=$2 and generation=$3',[owner,current.id,current.generation,pending,[...new Set(unknown)].sort()])
    if(!pending.length&&!unknown.length)await db.query('update teloa_work_controls set state=$3,version=version+1,updated_at=$4 where owner_id=$1 and id=$2',[owner,current.id,current.state==='pausing'?'paused':'ended',this.identity.now()])
    return this.read(db,owner,current.id)

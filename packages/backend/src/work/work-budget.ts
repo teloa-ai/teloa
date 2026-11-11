@@ -1,5 +1,6 @@
 import {assertTeamExistingWork} from './team-work-lifecycle.ts'
 import {initializeWorkBudgetRecordLifecycle,workBudgetRecordError} from './work-budget-record-lifecycle.ts'
+import {assertTeamWorkRecordChange} from './team-work-record-admission.ts'
 import {isDeepStrictEqual} from 'node:util'
 import {readCatchupBudget,assertCatchupCapacity} from './plan-catchup-budget.ts'
 import type {Pool,PoolClient} from 'pg'
@@ -95,6 +96,7 @@ export class WorkBudgetService{
   const db=await this.pool.connect();try{await db.query('begin');const {row,policy:previousPolicy}=await this.lock(db,owner,a.budgetAccountId)
    const prior=(await db.query('select * from teloa_work_budget_changes where owner_id=$1 and request_id=$2',[owner,a.requestId])).rows[0]
    if(prior){if(!isDeepStrictEqual(prior.request,a))throw new WorkError('teloa/conflict','原额度请求已保存其他设置。');await db.query('commit');return prior.result}
+   await assertTeamWorkRecordChange(db,owner,{budgetAccountId:a.budgetAccountId})
    if(row.version!==a.expectedVersion)throw new WorkError('teloa/version-conflict','工作额度已变化，请核对新版本。')
    const lease=await authorizeOwnerWork(this.authority,owner,{requestId:a.requestId,roleId:a.budgetAccountId,operation:'confirm'});lease.assertCurrent()
    const result={budgetAccountId:a.budgetAccountId,version:row.version+1,policy}

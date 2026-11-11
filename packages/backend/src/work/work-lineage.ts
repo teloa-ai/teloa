@@ -6,6 +6,7 @@ import {WorkError,readWorkLineage,readWorkSource,type WorkLineage,type WorkSourc
 import {readStoredTask} from './tasks.ts'
 import {conversationTaskRequest,type ConversationTaskIdentity} from './conversation-task-request.ts'
 import {defaultWorkBudgetPolicy} from './work-budget.ts'
+import {initializeTeamPurgeDatabaseAdmission} from './team-purge-database-admission.ts'
 export {readWorkLineage,readWorkSource} from '@teloa/contract'
 
 type Database=Pick<Pool,'query'>
@@ -24,7 +25,7 @@ const hash=(lineage:WorkLineage)=>createHash('sha256').update(JSON.stringify(lin
 async function present(db:Database,table:string):Promise<boolean>{return (await db.query('select to_regclass($1)::text as relation',[table])).rows[0]?.relation!==null}
 
 /** 只要求 tasks 已建表；这里不调用 initializeTasks，也不预设计划/Run 子表存在。 */
-export async function initializeWorkLineage(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeWorkLineage(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create unique index if not exists teloa_tasks_work_identity_owner on teloa_tasks(id,owner_id);
  -- 持久预算身份与已批准的初始策略；累计记账和常驻准入由预算服务实现。
  create table if not exists teloa_work_budget_accounts(
@@ -55,7 +56,11 @@ export async function initializeWorkLineage(pool:Pool):Promise<void>{await pool.
  );
  create index if not exists teloa_task_work_lineage_round on teloa_task_work_lineage(owner_id,round_control_id,task_id);
  create index if not exists teloa_task_work_lineage_definition on teloa_task_work_lineage(owner_id,definition_control_id,task_id) where definition_control_id is not null;
- create or replace function teloa_reject_work_lineage_mutation() returns trigger language plpgsql as $$ begin raise exception 'work lineage bindings are immutable'; end $$;
+ create or replace function teloa_reject_work_lineage_mutation() returns trigger language plpgsql as $$ begin
+  if TG_TABLE_NAME='teloa_task_work_lineage' and TG_OP='DELETE' then
+   if teloa_team_purge_row_admitted(TG_TABLE_NAME,to_jsonb(old),jsonb_build_object('owner_id',old.owner_id,'task_id',old.task_id)) then return old;end if;
+  end if;
+  raise exception 'work lineage bindings are immutable';end $$;
  drop trigger if exists teloa_task_work_lineage_immutable on teloa_task_work_lineage;
  create trigger teloa_task_work_lineage_immutable before update or delete on teloa_task_work_lineage for each row execute function teloa_reject_work_lineage_mutation();
  drop trigger if exists teloa_work_plan_bindings_immutable on teloa_work_plan_bindings;

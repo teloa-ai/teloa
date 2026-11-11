@@ -7,6 +7,7 @@ import {workObject,workUuid} from '@teloa/contract'
 import {WorkLineageService} from './work-lineage.ts'
 import {readStoredTaskRunFlow} from './task-run-flows.ts'
 import {readStoredTaskRun} from './task-runs.ts'
+import {assertTeamWorkRecordChange} from './team-work-record-admission.ts'
 export async function initializeWorkProgress(pool:Pool):Promise<void>{await pool.query(`
  create table if not exists teloa_work_progress(owner_id text not null,root_task_id uuid not null,version integer not null check(version>0),progress jsonb not null,primary key(owner_id,root_task_id),foreign key(root_task_id,owner_id) references teloa_tasks(id,owner_id));
  create table if not exists teloa_work_progress_receipts(owner_id text not null,request_id uuid not null,request jsonb not null,result jsonb not null,primary key(owner_id,request_id));
@@ -56,6 +57,7 @@ export class WorkProgressService{
   const prior=(await db.query('select * from teloa_work_progress_receipts where owner_id=$1 and request_id=$2',[owner,v.requestId])).rows[0]
   if(prior){if(!isDeepStrictEqual(prior.request,v.request))throw new WorkError('teloa/conflict','原进展请求已经保存其他内容。');const result=readWorkProgress(prior.result);if(result.rootTaskId!==v.rootTaskId||result.version!==v.expectedVersion+1)throw new WorkError('teloa/storage-corrupt','工作进展回执不匹配。');return result}
   const lineage=await new WorkLineageService(this.pool,this.clock).readInTransaction(db,owner,{taskId:v.rootTaskId});if(!lineage||lineage.rootTaskId!==v.rootTaskId)throw new WorkError('teloa/forbidden','只能修改根工作的进展。')
+  await assertTeamWorkRecordChange(db,owner,{controlIds:[lineage.roundControlId]})
   const row=(await db.query('select * from teloa_work_progress where owner_id=$1 and root_task_id=$2 for update',[owner,v.rootTaskId])).rows[0];if((row?.version??0)!==v.expectedVersion)throw new WorkError('teloa/version-conflict','工作进展已变化。')
   const {fields}=v,taskIds=(await db.query('select task_id from teloa_task_work_lineage where owner_id=$1 and root_task_id=$2',[owner,v.rootTaskId])).rows.map(r=>r.task_id)
   if(fields.completedStepIds.length){const rows=(await db.query('select f.* from teloa_task_run_flows f join teloa_task_runs r on r.id=f.run_id and r.owner_id=f.owner_id where f.owner_id=$1 and r.task_id=any($2::uuid[])',[owner,taskIds])).rows.map(readStoredTaskRunFlow),completed=new Set(rows.flatMap(f=>f.steps.filter(s=>s.state==='succeeded'||s.state==='compensated').map(s=>s.id)));if(fields.completedStepIds.some(id=>!completed.has(id)))throw new WorkError('teloa/forbidden','步骤尚无所属 Run 的真实完成回执。')}

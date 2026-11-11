@@ -79,6 +79,7 @@ export {prepareTeamPurgeArtifactRecords,type TeamPurgeArtifactRecords} from './w
 export {prepareTeamPurgeTaskRecords,type TeamPurgeTaskRecords,type TeamPurgeTaskDependency} from './work/team-purge-task-preparation.ts'
 export {TeamPurgeTaskStepService,type TeamPurgeTaskReceipt} from './work/team-purge-task-step.ts'
 export {prepareTeamPurgeBudgetRecords,type TeamPurgeBudgetRecords} from './work/team-purge-budget-records.ts'
+export {prepareTeamPurgeWorkRecords,type TeamPurgeWorkRecords} from './work/team-purge-work-records.ts'
 export {TeamPurgeBudgetStepService,type TeamPurgeBudgetReceipt} from './work/team-purge-budget-step.ts'
 export {prepareTeamPurgePublicationRules,type TeamPurgePublicationRules} from './work/team-purge-publication-rules.ts'
 export {TeamPurgePublicationRuleStepService,type TeamPurgePublicationRuleReceipt} from './work/team-purge-publication-rule-step.ts'
