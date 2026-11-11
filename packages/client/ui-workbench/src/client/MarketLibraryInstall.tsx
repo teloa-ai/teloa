@@ -5,16 +5,19 @@ import {localizeWorkError} from './i18n/errors.js'
 import {useCollectionWindow} from './collection-window.js'
 import {CollectionFooter} from './CollectionFooter.js'
 import {MarketDefinitionAdoption,type MarketDefinitionAdoptionOptions} from './MarketDefinitionAdoption.js'
+import {MarketKnowledgePreparation} from './MarketKnowledgePreparation.js'
+import type {BusinessScopeLabel} from '@teloa/contract'
 import css from './MarketLibraryInstall.module.css'
 
 const Context=createContext<MarketLibraryApi|undefined>(undefined)
 export const useMarketLibrary=()=>useContext(Context)
 export function MarketLibraryProvider({api,children}:{api:MarketLibraryApi;children?:ReactNode}){return <Context.Provider value={api}>{children}</Context.Provider>}
-export function MarketLibraryInstall({contentId,contentHash,definitionAdoption}:{contentId:string;contentHash:string;definitionAdoption?:MarketDefinitionAdoptionOptions|undefined}){
+type Props={contentId:string;contentHash:string;definitionAdoption?:MarketDefinitionAdoptionOptions|undefined;knowledgeSpaces?:readonly BusinessScopeLabel[]|undefined;openResource?:((id:string)=>void)|undefined}
+export function MarketLibraryInstall(props:Props){
  const api=useContext(Context)
- return api?<Panel key={contentId+':'+contentHash} api={api} contentId={contentId} contentHash={contentHash} definitionAdoption={definitionAdoption}/>:null
+ return api?<Panel key={props.contentId+':'+props.contentHash} {...props} api={api}/>:null
 }
-function Panel({api,contentId,contentHash,definitionAdoption}:{api:MarketLibraryApi;contentId:string;contentHash:string;definitionAdoption?:MarketDefinitionAdoptionOptions|undefined}){
+function Panel({api,contentId,contentHash,definitionAdoption,knowledgeSpaces,openResource}:Props&{api:MarketLibraryApi}){
  const {locale,t}=useI18n(),c=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
  const snapshot=useCallback(()=>api.getSnapshot({contentId,contentHash}),[api,contentId,contentHash])
  const state=useSyncExternalStore(api.subscribe,snapshot,snapshot),status=useSyncExternalStore(api.subscribe,api.getStatus,api.getStatus)
@@ -41,5 +44,6 @@ function Panel({api,contentId,contentHash,definitionAdoption}:{api:MarketLibrary
   </>}
   {notice&&<p role="status">{notice}</p>}
   {definitionAdoption&&<MarketDefinitionAdoption {...definitionAdoption} contentId={contentId} rows={rows}/>}
+  {knowledgeSpaces&&<MarketKnowledgePreparation api={api} spaces={knowledgeSpaces} openResource={openResource} entries={rows.flatMap(row=>row.kind==='knowledge'&&row.installed?.identity?[row.installed]:[])}/>}
  </section>
 }

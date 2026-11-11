@@ -2,7 +2,7 @@ import type { Pool,PoolClient } from 'pg'
 import { ReferenceError,type ReferenceCatalog } from '@teloa/mcp-reference/catalog'
 import { WorkError,isRecord,promptFullTextMaxBytes,isResourceSpec,isResourceDraft,isWorkResource,resourceId,resourceScopes,resourceVersion,retrievalLimits,type ResourceSpec,type ResourceDraft,type WorkResource,type ResourceReference,type ResourceDirectory,type MessageResourceSnapshot,type ResourceContext,type SourceReference } from '@teloa/contract'
 import { normalizeRetrievalText } from './retrieval-chunker.ts'
-import {roleKnowledgeMaxReferences} from '@teloa/contract'
+import {isMarketKnowledgeSourceId,roleKnowledgeMaxReferences} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import {isResourceAdoptionInput,type ResourceAdoptionInput} from '@teloa/contract'
 import {assertFixedRunKnowledgeReadInTransaction,currentEmployeeKnowledgeSelectionRead,isEmployeeKnowledgeSelectionRead,fixedKnowledgeReadIncludes,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
@@ -376,7 +376,7 @@ export class ResourceService {
       const resource=await this.resource(client,actor,id)
       if(resource.status!=='active')throw new WorkError('teloa/resource-withdrawn','资料已撤回，请先核对资料状态。')
       if(resource.version!==version||resource.sourceVersion!==data.sourceVersion)throw new WorkError('teloa/version-conflict','资料已更新，请刷新后查看当前内容。')
-      if(!resource.sourceId.startsWith('local_material_')&&!resource.sourceId.startsWith('industry_')&&!resource.sourceId.startsWith('adopted_'))throw new WorkError('teloa/forbidden','此入口仅用于已加入的本机文件、员工包或业务采用资料。')
+      if(!resource.sourceId.startsWith('local_material_')&&!resource.sourceId.startsWith('industry_')&&!resource.sourceId.startsWith('adopted_')&&!isMarketKnowledgeSourceId(resource.sourceId))throw new WorkError('teloa/forbidden','此入口仅用于已加入的本机文件、员工包或业务采用资料。')
       return {resource,text:await this.source(resource,actor,client)}
     })
   }

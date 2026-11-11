@@ -2,7 +2,7 @@ import {sha256Digest} from '@teloa/contract'
 import {isResourceAdoptionInput,type ResourceAdoptionInput} from '@teloa/contract'
 import {isKnowledgeCopyOrigin,isKnowledgeCopyPreview,isKnowledgeCopyResult,type KnowledgeCopyRef,type KnowledgeCopyInput,type KnowledgeCopyOrigin,type KnowledgeCopyPreview,type KnowledgeCopyResult} from '@teloa/contract'
 import {isLocalKnowledgeCopyOrigin,isLocalKnowledgeCopyPreview,isLocalKnowledgeCopyResult,type LocalKnowledgeCopyRef,type LocalKnowledgeCopyInput,type LocalKnowledgeCopyOrigin,type LocalKnowledgeCopyPreview,type LocalKnowledgeCopyResult} from '@teloa/contract'
-import {isResourceUsagePage,type ResourceUsagePage} from '@teloa/contract'
+import {isMarketKnowledgeSourceId,isResourceUsagePage,type ResourceUsagePage} from '@teloa/contract'
 import { isKnowledgeResourceRevision,isKnowledgeTree,isKnowledgeTreeMutation,isKnowledgeVersion,isKnowledgeVersionSummary,isResourceDirectory,isResourceDraft,isWorkResource,isSourceReference,isResourceHistoryPage,type KnowledgeResourceRestoreInput,type KnowledgeResourceReviseInput,type KnowledgeResourceRevision,type KnowledgeTree,type KnowledgeTreeMutation,type KnowledgeVersion,type KnowledgeVersionSummary,type ResourceHistoryPage,type ResourceSpec,type ResourceDirectory,type ResourceDraft,type WorkResource,type SourceReference } from '@teloa/contract'
 import { isResourceRecoveryPage,type ResourceRecoveryPage } from '@teloa/contract'
 import {createLocalMaterialRegistration,readLocalMaterialInput,isLocalMaterialReference,isIndustryMaterialSourceId,isLocalMaterialSourceId,isAdoptedMaterialSourceId,type LocalMaterialRegistrationInput,type LocalMaterialRegistration} from './local-material-registration.ts'
@@ -63,7 +63,7 @@ export function createResourceApi(call:Call,journal?:{read:()=>string|null;write
     async registerLocalMaterial(input){const request=readLocalMaterialInput(input),value=await call('resources/register-local-material',request);if(!isLocalMaterialReference(value,request))throw invalid();return value},
     async readContent(resource,signal){
       signal.throwIfAborted()
-      if(!isWorkResource(resource)||resource.status!=='active'||!(isLocalMaterialSourceId(resource.sourceId)||isIndustryMaterialSourceId(resource.sourceId)||isAdoptedMaterialSourceId(resource.sourceId)))throw invalid()
+      if(!isWorkResource(resource)||resource.status!=='active'||!(isLocalMaterialSourceId(resource.sourceId)||isIndustryMaterialSourceId(resource.sourceId)||isAdoptedMaterialSourceId(resource.sourceId)||isMarketKnowledgeSourceId(resource.sourceId)))throw invalid()
       const value=await call('resources/read-content',{resourceId:resource.id,expectedVersion:resource.version,sourceVersion:resource.sourceVersion},signal)
       signal.throwIfAborted()
       if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||!('resource' in value)||!('text' in value)||!isWorkResource(value.resource)||typeof value.text!=='string')throw invalid()

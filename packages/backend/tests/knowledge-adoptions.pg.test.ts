@@ -11,6 +11,9 @@ import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {MarketContentStore} from '../src/market/content-store.ts'
+import {MarketLibraryService} from '../src/market/library.ts'
+import {MarketKnowledgeCatalog} from '../src/capabilities/market-knowledge.ts'
+import {BusinessScopeService} from '../src/work/business-scopes.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
@@ -33,6 +36,10 @@ import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {packageKnowledgeReadiness} from '../src/work/knowledge-adoption-state.ts'
 import {createKnowledgeAdoptionHandler} from '../../harness-dsh/src/knowledge-adoptions.ts'
 import {createKnowledgeAdoptionApi} from '../../client/ui-workbench/src/client/knowledge-adoption-api.ts'
+import {createMarketLibraryHandler} from '../../harness-dsh/src/market-library.ts'
+import {createMarketLibraryApi} from '../../client/ui-workbench/src/client/market-library-api.ts'
+import {createResourceApi} from '../../client/ui-workbench/src/client/resource-api.ts'
+import {listMarketLibraryAdoptions} from '../src/work/market-configuration-adoptions.ts'
 import {WorkError,readKnowledgeAdoptionDirectory,readKnowledgeAdoptionReceipt,compareTeamConfiguration,type KnowledgeAdoptionSource,type IndustryUpdateChoices} from '@teloa/contract'
 
 let pool:Pool,container:StartedPostgreSqlContainer
@@ -44,7 +51,7 @@ async function fixture(t:TestContext,knowledgeCount=2,withEmployees=true){
  const knowledgeIndices=Array.from({length:knowledgeCount},(_,i)=>i)
  const root=await mkdtemp(join(tmpdir(),'teloa-package-knowledge-'));t.after(()=>rm(root,{recursive:true,force:true}))
  const owner=randomUUID(),scope='soc',actor={ownerId:owner,kind:'human' as const,scopeIds:[scope]},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),roles=new RoleService(pool,identity),history=new TeamConfigurationRevisionService(pool)
- const markdown=new MarkdownKnowledgeService(pool,root,'default',identity),sources=combineReferenceCatalogs(createPublicReferenceCatalog(),new IndustryReferenceCatalog(pool,market,loads),new MarkdownKnowledgeCatalog(markdown)),resources=new ResourceService(pool,sources,identity),knowledge=new IndustryKnowledgeService(pool,identity,loads,sources,resources),employee=new EmployeeKnowledgeService(pool,markdown,resources,identity)
+ const markdown=new MarkdownKnowledgeService(pool,root,'default',identity),sources=combineReferenceCatalogs(createPublicReferenceCatalog(),new IndustryReferenceCatalog(pool,market,loads),new MarkdownKnowledgeCatalog(markdown),undefined,undefined,new MarketKnowledgeCatalog(pool)),resources=new ResourceService(pool,sources,identity),knowledge=new IndustryKnowledgeService(pool,identity,loads,sources,resources),employee=new EmployeeKnowledgeService(pool,markdown,resources,identity)
  const roleService=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),knowledge,roles),seal={assertCurrent:()=>{}},service=new KnowledgeAdoptionService(pool,resources,identity,async()=>seal)
  const importPackage=async(version:string,namespace='example')=>{
   const manifest={format:'teloa.business-package/v5',id:'team',identity:{namespace,name:'team'},title:'知识工作',version,domain:scope,scope,description:'知识采用测试',resources:[
@@ -187,6 +194,120 @@ async function knowledgeWork(f:Awaited<ReturnType<typeof fixture>>){
  const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[]}),run=await runs.prepare(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1},undefined,async(target,employee,db)=>f.resources.executionKnowledgeInTransaction(db,{...f.actor,kind:'agent'},[f.scope],employee.knowledge,undefined,target.fixedKnowledgeRead),undefined,async()=>'default-agent')
  return {runs,run}
 }
+
+test('资源库知识无需加载来源包即可加入团队、批量切换和恢复，保留在途任务及当前撤回',{timeout:60_000},async t=>{
+ const f=await fixture(t),content=await f.importPackage('3.0.0')
+ const library=new MarketLibraryService(pool,f.market,identity,listMarketLibraryAdoptions)
+ const install=await library.install(f.owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['guide-0','guide-1']})
+ const entryIds=install.resources.map(row=>row.entry.id),loadCount=(await f.loads.list(f.owner,{})).items.length
+ const original=(await f.history.current(f.actor,{scope:f.scope})).revision!
+ const before=await f.service.directory(f.actor,{loadId:f.old.load.id})
+ assert.ok(!before.versions.some(item=>item.version==='3.0.0'))
+ const stage={requestId:randomUUID(),scope:f.scope,entryIds}
+ await assert.rejects(library.prepareKnowledge(f.owner,{...stage,scope:'missing-business'},()=>{}),{code:'teloa/forbidden'})
+ await assert.rejects(library.prepareKnowledge(randomUUID(),stage,()=>{}),{code:'teloa/forbidden'})
+ await pool.query(`create function test_market_knowledge_receipt_failure() returns trigger language plpgsql as $$
+  begin raise exception 'receipt failure';end $$;
+  create trigger test_market_knowledge_receipt_failure before insert on teloa_market_knowledge_preparations
+  for each row execute function test_market_knowledge_receipt_failure()`)
+ try{await assert.rejects(library.prepareKnowledge(f.owner,stage,()=>{}),{code:'teloa/storage-unavailable'})}
+ finally{await pool.query('drop trigger test_market_knowledge_receipt_failure on teloa_market_knowledge_preparations;drop function test_market_knowledge_receipt_failure()')}
+ assert.equal((await pool.query('select 1 from teloa_market_knowledge_versions where owner_id=$1',[f.owner])).rowCount,0)
+ let checks=0
+ await assert.rejects(library.prepareKnowledge(f.owner,stage,()=>{
+  if(++checks===3)throw new WorkError('teloa/forbidden','本人授权失效')
+ }),{code:'teloa/forbidden'})
+ assert.equal((await pool.query('select 1 from teloa_market_knowledge_versions where owner_id=$1',[f.owner])).rowCount,0)
+ const handler=createMarketLibraryHandler(f.owner,async()=>library)
+ let saved:string|null=null,dropResponse=true
+ const requests:unknown[]=[],journal={read:()=>saved,write:(value:string)=>{saved=value},clear:()=>{saved=null}}
+ const createClient=()=>createMarketLibraryApi(async(endpoint,payload)=>{
+  const receipt=await handler(endpoint,payload,()=>{})
+  if(endpoint==='market-library/prepare-knowledge'){
+   requests.push(payload)
+   if(dropResponse){dropResponse=false;throw Error('丢失加入回包')}
+  }
+  return receipt
+ },undefined,()=>stage.requestId,journal)
+ await assert.rejects(createClient().prepareKnowledge(f.scope,entryIds),/丢失加入回包/)
+ const recovered=await createClient().retryKnowledge()
+ assert.deepEqual(requests[0],requests[1])
+ assert.equal(saved,null)
+ const repeated=await library.prepareKnowledge(f.owner,{...stage,requestId:randomUUID()},()=>{})
+ assert.deepEqual(repeated.items,recovered.items)
+ assert.equal((await f.loads.list(f.owner,{})).items.length,loadCount)
+ assert.deepEqual((await f.history.current(f.actor,{scope:f.scope})).revision,original)
+ assert.equal((await f.read()).markdown,'# 指南 1.0.0 / 0')
+
+ const space=await new BusinessSpaceService(pool,identity).ensurePersonal(f.owner),otherScope='second-team'
+ await BusinessScopeService.ensure(pool,f.owner,{scope:otherScope,title:'第二团队',kind:'domain',spaceId:space.id})
+ await assert.rejects(library.prepareKnowledge(f.owner,{...stage,scope:otherScope},()=>{}),{code:'teloa/conflict'})
+ const other=await library.prepareKnowledge(f.owner,{...stage,scope:otherScope,requestId:randomUUID()},()=>{})
+ assert.notDeepEqual(other.items,recovered.items)
+ await assert.rejects(f.resources.getResource(f.actor,{resourceId:other.items[0]!.resourceId}),{code:'teloa/forbidden'})
+ const manual=await f.roles.create(f.owner,{requestId:randomUUID(),fields:{name:'第二团队分析员',kind:'employee',scopes:[otherScope],duty:'核对指南',
+  dataScope:'明确绑定的资料',executionScope:'整理要点',skills:[],knowledge:[other.items[0]!.resourceId],
+  responsibility:{triggers:['本人交办'],autonomousActions:['读取指定资料'],confirmationPoints:[],escalationRules:[],deliveryChecks:['标明资料版本']}}})
+ const manualSelection=await resolveRuntimeEmployeeKnowledge(pool,f.owner,manual)
+ assert.deepEqual(manualSelection.ids,[other.items[0]!.resourceId])
+ const directory=readKnowledgeAdoptionDirectory(await f.service.directory(f.actor,{loadId:f.old.load.id}))
+ assert.equal(directory.versions.filter(item=>item.version==='3.0.0').length,2)
+ assert.ok(other.items.every(item=>!directory.candidates.some(resource=>resource.id===item.resourceId)))
+ const byEntry=new Map(recovered.items.map(item=>[item.entryId,item.resourceId]))
+ const target=Object.fromEntries(install.resources.map(item=>[item.localId,byEntry.get(item.entry.id)!]))
+ const document=await f.resources.getResource(f.actor,{resourceId:target['guide-0']!})
+ const reader=createResourceApi(async(endpoint,payload)=>{
+  assert.equal(endpoint,'resources/read-content')
+  return f.resources.readContent(f.actor,payload)
+ })
+ assert.equal((await reader.readContent!(document,AbortSignal.timeout(5000))).text,'# 指南 3.0.0 / 0')
+ const source:KnowledgeAdoptionSource={kind:'select',changes:f.old.load.items.filter(item=>item.kind==='knowledge').map(item=>({
+  loadId:f.old.load.id,itemInstanceId:item.instanceId,targetResourceId:target[item.localId]!,
+ }))}
+ const old=await knowledgeWork(f),adopted=await f.change(source)
+ assert.equal((await f.read()).markdown,'# 指南 3.0.0 / 0')
+ assert.ok((await library.list(f.owner,{})).moduleAdoptions?.some(row=>row.kind==='knowledge'&&row.source.contentId===content.id&&row.version==='3.0.0'))
+ const fresh=await knowledgeWork(f)
+ assert.ok(fresh.run.knowledge.every(row=>row.text.includes('3.0.0')))
+ const adoptedRevision=(await f.history.current(f.actor,{scope:f.scope})).revision!
+ await f.change({kind:'restore',requestId:adopted.requestId})
+ const rolledBack=await knowledgeWork(f)
+ assert.ok(rolledBack.run.knowledge.every(row=>row.text.includes('1.0.0')))
+ const doc=await f.read(),history=await f.employee.history(f.actor,{roleId:doc.roleId,resourceId:doc.resourceId})
+ const archived=history.versions.find(row=>row.resourceId===target['guide-0'])
+ assert.ok(archived)
+ const archivedBody=await f.employee.readArchive(f.actor,{roleId:doc.roleId,resourceId:doc.resourceId,
+  archiveId:archived.archiveId,archiveKind:archived.archiveKind,version:archived.version})
+ assert.equal(archivedBody.document.markdown,'# 指南 3.0.0 / 0')
+ for(const work of [old,fresh]){
+  assert.equal((await work.runs.claim(f.owner,{runId:work.run.id})).dispatch,true)
+  const execution=await work.runs.executionScope(f.owner,{runId:work.run.id})
+  assert.deepEqual(await f.resources.executionKnowledge({...f.actor,kind:'agent'},[f.scope],work.run.knowledge.map(row=>row.id),undefined,execution.fixedKnowledgeRead),work.run.knowledge)
+ }
+ const restoredBody=await f.employee.restore(f.actor,{requestId:randomUUID(),roleId:doc.roleId,resourceId:doc.resourceId,
+  archiveId:archived.archiveId,archiveKind:archived.archiveKind,restoreVersion:archived.version,
+  expectedBodyVersion:doc.bodyVersion,expectedContentHash:doc.contentHash,expectedSelectionRevision:doc.selectionRevision,expectedEditVersion:doc.editVersion})
+ assert.equal(restoredBody.document.markdown,'# 指南 3.0.0 / 0')
+ const restore=teamRestorer(f),preview=await restore.preview(f.actor,{scope:f.scope,version:adoptedRevision.version})
+ assert.deepEqual(preview.blockers,[])
+ await restore.confirm(f.actor,{scope:f.scope,version:adoptedRevision.version,previewHash:preview.previewHash,requestId:randomUUID()})
+ assert.equal((await f.read()).markdown,'# 指南 3.0.0 / 0')
+ await upgradeKept(f)
+ const crossLayout=await restore.preview(f.actor,{scope:f.scope,version:adoptedRevision.version})
+ assert.deepEqual(crossLayout.blockers,[])
+ assert.ok(crossLayout.packageLayout?.knowledgeVersions?.after.some(row=>row.resourceId===target['guide-0']))
+ await restore.confirm(f.actor,{scope:f.scope,version:adoptedRevision.version,previewHash:crossLayout.previewHash,requestId:randomUUID()})
+ assert.equal((await f.read()).markdown,'# 指南 3.0.0 / 0')
+ const resourceId=target['guide-0']!
+ const withdrawn=await f.resources.withdraw(f.actor,{resourceId,expectedVersion:1})
+ assert.equal(withdrawn.status,'withdrawn')
+ await assert.rejects(fresh.runs.executionAdmission(f.owner,fresh.run.id),{code:'teloa/resource-withdrawn'})
+ await assert.rejects(library.prepareKnowledge(f.owner,{...stage,requestId:randomUUID()},()=>{}),{code:'teloa/resource-withdrawn'})
+ assert.equal((await library.prepareKnowledge(f.owner,stage,()=>{})).items.find(item=>item.resourceId===resourceId)?.resourceId,resourceId)
+ const otherResource=await f.resources.getResource({...f.actor,scopeIds:[otherScope]},{resourceId:other.items.find(item=>item.entryId===recovered.items.find(item=>item.resourceId===resourceId)!.entryId)!.resourceId})
+ assert.equal(otherResource.status,'active')
+})
+
 test('跨升级知识恢复保留升级前在途任务的正文，新任务使用恢复后的版本，撤回仍即时阻止执行',async t=>{
  const f=await fixture(t),target=(await f.history.current(f.actor,{scope:f.scope})).revision!;await f.change()
  const before=await knowledgeWork(f),lease=await before.runs.executionAdmission(f.owner,before.run.id);assert.ok(before.run.knowledge.every(k=>k.text.includes('2.0.0')));await upgradeKept(f)

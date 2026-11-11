@@ -19,6 +19,7 @@ import {KnowledgeTreeService} from './knowledge-tree.ts'
 import {RetrievalIndexService} from './retrieval-index.ts'
 import {resourceDatabaseEndpointPolicy} from './database-endpoint.ts'
 import {ResourceAdoptionCatalog} from './resource-adoption-catalog.ts'
+import {MarketKnowledgeCatalog} from './market-knowledge.ts'
 
 export function databaseConnectionAllowed(connectionString:string,deployment?:string):boolean{
   let url:URL
@@ -71,7 +72,7 @@ export async function openResourceDatabase(path:string,identity:{id:()=>string;n
   let localMaterials:ResourceSourceCatalog|undefined
   try{localMaterials=await options.localMaterialCatalog?.(pool)}catch(error){await close();throw error}
   const industry=new IndustryReferenceCatalog(pool,market,loads)
-  const sources=combineReferenceCatalogs(createPublicReferenceCatalog(),industry,new MarkdownKnowledgeCatalog(knowledge),localMaterials,new ResourceAdoptionCatalog(pool))
+  const sources=combineReferenceCatalogs(createPublicReferenceCatalog(),industry,new MarkdownKnowledgeCatalog(knowledge),localMaterials,new ResourceAdoptionCatalog(pool),new MarketKnowledgeCatalog(pool))
   const service=new ResourceService(pool,sources,identity)
   return {pool,dispatchLocks,close,service,knowledge,knowledgeCopies:new KnowledgeCopyService(pool,knowledge,service,industry),localKnowledgeCopies:new LocalKnowledgeCopyService(pool,knowledge,service,sources),knowledgeTree:new KnowledgeTreeService(pool,'default',identity),knowledgeResources:new KnowledgeResourceService(pool,knowledge,service),employeeKnowledge:new EmployeeKnowledgeService(pool,knowledge,service,identity),retrieval:new RetrievalIndexService(pool,service,identity),sources}
 }

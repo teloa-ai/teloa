@@ -62,6 +62,7 @@ import {initializeArtifactSnapshots} from './artifact-snapshots.ts'
 import {initializeArtifacts} from './artifacts.ts'
 import {initializeArtifactFeedback} from './artifact-feedback.ts'
 import {initializeMarketContents} from '../market/content-store.ts'
+import {initializeMarketKnowledge} from '../capabilities/market-knowledge.ts'
 import {initializeSkillInstallations} from '../market/skill-installations.ts'
 import {initializePluginInstallations} from '../market/plugin-installations.ts'
 import {initializeGithubSources} from '../market/github-source.ts'
@@ -155,6 +156,7 @@ export async function initializeTeloaDatabase(pool:Pool,options:{businessSqlSecr
  await initializeEmployeeApiWork(pool)
  // 市场与安装：技能安装表被行业技能引用与执行技能引用共用。
  await initializeMarketContents(pool)
+ await initializeMarketKnowledge(pool)
  await initializeApplicationAccess(pool)
  await initializeSkillInstallations(pool)
  await initializePluginInstallations(pool)

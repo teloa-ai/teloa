@@ -429,6 +429,18 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  await resources.withdraw(appsec,{resourceId:nextGuide!.id,expectedVersion:nextGuide!.version})
  await knowledgePanel.getByRole('button',{name:'刷新安装记录'}).click()
  await guideUses.getByText(/采用版本 2\.0\.0 · 资料已撤回/).waitFor()
+ const installedGuide=await library.install(owner,{requestId:randomUUID(),contentId:newGuide.content.id,contentHash:newGuide.content.hash,resourceIds:[knowledgeId]})
+ await knowledgePanel.getByRole('button',{name:'刷新安装记录'}).click()
+ await guideCard.locator('summary').getByText(/已安装版本：2\.0\.0/).waitFor()
+ const listReads=calls.filter(row=>row.endpoint==='market-library/list').length
+ await guideCard.getByText('加入业务资料',{exact:true}).click()
+ const guidePreparation=guideCard.getByRole('region',{name:'加入业务资料'})
+ await guidePreparation.getByLabel('目标业务').selectOption('AppSec')
+ await guidePreparation.getByRole('button',{name:'加入所选资料'}).click()
+ await guidePreparation.getByText(/1 项知识的加入记录已确认/).waitFor()
+ assert.equal((await pool.query('select 1 from teloa_market_knowledge_versions where owner_id=$1 and scope=$2 and library_entry_id=$3',
+  [owner,'AppSec',installedGuide.resources[0]!.entry.id])).rowCount,1)
+ assert.equal(calls.filter(row=>row.endpoint==='market-library/list').length,listReads)
 
  await navigation.selectOption('business-action')
  const actionsPanel=page.getByRole('region',{name:'业务动作',exact:true}),actionCard=actionsPanel.locator('[data-module]').filter({hasText:'开一张修复工单'})

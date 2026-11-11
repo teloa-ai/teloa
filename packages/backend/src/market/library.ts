@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,industryUpdateCanonical,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketLibraryEntry,readMarketLibraryReceipt,readMarketTaxonomy,readMarketResourceIdentity,type MarketLibraryEntry,type MarketLibraryItem,type MarketLibraryInspection,type MarketLibraryReceipt,type MarketLibraryPage,type MarketLibraryKind} from '@teloa/contract'
 import {validateManifest,type MarketContent,type MarketContentStore} from './content-store.ts'
+import {prepareMarketKnowledgeInTransaction} from '../capabilities/market-knowledge.ts'
 
 type Candidate=Omit<MarketLibraryItem,'installed'>&{source:MarketLibraryEntry['source']}
 type LibraryAdoptions=Pick<MarketLibraryPage,'configurationAdoptions'|'moduleAdoptions'>
@@ -42,12 +43,16 @@ export async function initializeMarketLibrary(pool:Pool):Promise<void>{
  `)
 }
 
-/** 只安装定义及固定工件。没有宿主代码执行端口、团队创建端口或授权写口。 */
+/** 保存个人安装记录，并按明确选择准备业务所用的固定资源。 */
 export class MarketLibraryService{
  private readonly pool:Pool;private readonly market:Pick<MarketContentStore,'getInTransaction'>;private readonly identity:{id:()=>string;now:()=>string}
  private readonly listAdoptions:((db:PoolClient,owner:string)=>Promise<LibraryAdoptions>)|undefined
  constructor(pool:Pool,market:Pick<MarketContentStore,'getInTransaction'>,identity:{id:()=>string;now:()=>string},listAdoptions?:MarketLibraryService['listAdoptions']){
   this.pool=pool;this.market=market;this.identity=identity;this.listAdoptions=listAdoptions
+ }
+ async prepareKnowledge(owner:string,input:unknown,assertCurrent:()=>void){
+  assertCurrent()
+  return this.tx(owner,false,db=>prepareMarketKnowledgeInTransaction(db,this.market,owner,input,this.identity,assertCurrent))
  }
  private async tx<T>(owner:string,readOnly:boolean,operation:(db:PoolClient)=>Promise<T>):Promise<T>{
   if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')

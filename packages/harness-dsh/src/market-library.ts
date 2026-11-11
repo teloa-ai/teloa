@@ -1,10 +1,19 @@
-import {WorkError,marketLibraryEndpoints,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest} from '@teloa/contract'
+import {WorkError,marketLibraryEndpoints,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketKnowledgePreparation} from '@teloa/contract'
 import type {MarketLibraryService} from '@teloa/backend'
 
 /** 本人浏览器专用，安装定义不会向模型或员工开放工作空间管理能力。 */
-export function createMarketLibraryHandler(owner:string,get:()=>Promise<Pick<MarketLibraryService,'inspect'|'install'|'list'|'receipt'>>){
+export function createMarketLibraryHandler(owner:string,get:()=>Promise<Pick<MarketLibraryService,'inspect'|'install'|'list'|'receipt'|'prepareKnowledge'>>){
  return async(endpoint:string,payload:unknown,assertCurrent:()=>void=()=>{})=>{
   if(!(marketLibraryEndpoints as readonly string[]).includes(endpoint))throw new WorkError('teloa/not-found','未提供此个人资源库接口。')
+  if(endpoint==='market-library/prepare-knowledge'){
+   const input=readMarketKnowledgePreparation(payload)
+   assertCurrent()
+   const service=await get()
+   assertCurrent()
+   const result=await service.prepareKnowledge(owner,input,assertCurrent)
+   assertCurrent()
+   return result
+  }
   const input=endpoint==='market-library/install'?readMarketLibraryInstall(payload):endpoint==='market-library/inspect'?readMarketLibraryTarget(payload):endpoint==='market-library/list'?readMarketLibraryList(payload):readMarketLibraryReceiptRequest(payload)
   assertCurrent();const service=await get();assertCurrent()
   const result=endpoint==='market-library/install'?await service.install(owner,input,assertCurrent):endpoint==='market-library/inspect'?await service.inspect(owner,input):endpoint==='market-library/list'?await service.list(owner,input):await service.receipt(owner,input)

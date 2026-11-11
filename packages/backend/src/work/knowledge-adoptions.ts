@@ -52,9 +52,32 @@ export class KnowledgeAdoptionService{
   if(!isRecord(input)||Object.keys(input).length!==1||!resourceId(input.loadId))throw new WorkError('teloa/invalid-input','请选择知识所属的业务包。')
   const db=await this.pool.connect();try{await db.query('begin isolation level repeatable read');const items=await packageKnowledgeStates(db,actor.ownerId,[input.loadId]);this.scopes(actor,items)
    const owner=(await db.query('select scope from teloa_industry_loads where owner_id=$1 and id=$2 and status=\'active\'',[actor.ownerId,input.loadId])).rows[0];if(!owner||!actor.scopeIds.includes(owner.scope))throw new WorkError('teloa/forbidden','业务包不存在或不属于当前业务。')
-   const candidates=(await db.query(`select distinct r.*,i.version resource_version from teloa_industry_knowledge_instances k join teloa_industry_load_items i on i.instance_id=k.item_instance_id left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id and d.status='applied' join teloa_resources r on r.owner_id=k.owner_id and r.id=coalesce(k.resource_id,d.resource_id) where k.owner_id=$1 and k.scope=$2 order by r.id limit 1001`,[actor.ownerId,owner.scope])).rows,all=candidates.map(knowledgeResourceRow)
-   if(items.length>100||all.length>1000)throw new WorkError('teloa/conflict','知识候选较多，请先缩小业务包的资源范围。')
-   const matches=await this.compatible(db,actor.ownerId,[...new Set(items.map(s=>s.original.id))],all.map(r=>r.id)),allowed=new Set([...matches.values()].flatMap(ids=>[...ids]))
+   const originalIds=[...new Set(items.map(item=>item.original.id))]
+   if(items.length>100)throw new WorkError('teloa/conflict','知识采用项较多，请先缩小业务包的资源范围。')
+   const originals=await readPackageKnowledgeSources(db,actor.ownerId,originalIds)
+   const wanted=originals.map(({namespace,name,item_local_id})=>({namespace,name,item_local_id}))
+   const {rows:candidates}=await db.query(`
+    with wanted as(select * from jsonb_to_recordset($3::jsonb) s(namespace text,name text,item_local_id text)),
+    candidates as(
+     select coalesce(k.resource_id,d.resource_id) resource_id,i.version
+     from teloa_industry_knowledge_instances k join teloa_industry_load_items i on i.instance_id=k.item_instance_id
+     join teloa_industry_loads l on l.id=k.load_id and l.owner_id=k.owner_id
+     left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id and d.status='applied'
+     left join teloa_market_resource_sources s on s.owner_id=k.owner_id and s.content_id=l.content_id and s.local_id=k.item_local_id
+     where k.owner_id=$1 and k.scope=$2 and exists(select 1 from wanted w
+      where w.namespace=s.namespace and w.name=s.name or w.namespace is null and s.namespace is null and w.item_local_id=k.item_local_id)
+     union
+     select k.resource_id,e.entry->>'version' from teloa_market_knowledge_versions k
+     join teloa_market_library_entries e on e.owner_id=k.owner_id and e.id=k.library_entry_id
+     where k.owner_id=$1 and k.scope=$2 and exists(select 1 from wanted w
+      where e.entry->'identity'=jsonb_build_object('namespace',w.namespace,'name',w.name))
+    )
+    select r.*,c.version resource_version from candidates c
+    join teloa_resources r on r.owner_id=$1 and r.id=c.resource_id order by r.id limit 1001`,
+    [actor.ownerId,owner.scope,JSON.stringify(wanted)])
+   if(candidates.length>1000)throw new WorkError('teloa/conflict','知识候选较多，请先缩小业务包的资源范围。')
+   const all=candidates.map(knowledgeResourceRow)
+   const matches=await this.compatible(db,actor.ownerId,originalIds,all.map(r=>r.id)),allowed=new Set([...matches.values()].flatMap(ids=>[...ids]))
    await db.query('commit');return {items,candidates:all.filter(r=>allowed.has(r.id)),versions:candidates.filter(r=>allowed.has(r.id)).map(r=>({resourceId:r.id,version:r.resource_version})),targets:items.map(s=>({loadId:s.loadId,itemInstanceId:s.itemInstanceId,resourceIds:[...(matches.get(s.original.id)??[])].sort()}))}
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }

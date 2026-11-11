@@ -1,7 +1,7 @@
 import {libraryResourceEditJournal} from './library-resource-edit-journal.js'
 import {libraryLocalCopyJournal} from './library-local-copy-journal.js'
 import {knowledgeCopyJournal} from './knowledge-copy-journal.js'
-import {verifyKnowledgeVersionContent} from '@teloa/contract'
+import {isMarketKnowledgeSourceId,verifyKnowledgeVersionContent} from '@teloa/contract'
 import {LibrarySourceEditor} from './LibrarySourceEditor.js'
 import {LibraryLocalCopyDocument} from './LibraryLocalCopyDocument.js'
 import {LibraryLocalDocument} from './LibraryLocalDocument.js'
@@ -61,7 +61,7 @@ const scopeLabel = (value: string) => value === 'general' ? t("knowledge.ui.008"
     let recoverCopy=false;try{recoverCopy=copyJournal?.read()?.pending??false}catch{/* 损坏草稿由明确打开后的编辑器阻断；不阻止阅读原版本。 */}
 
     const localSourceUnavailable = localMaterial && !source;
-    const previewSource = localMaterial || isIndustryMaterialSourceId(resource.sourceId) || isAdoptedMaterialSourceId(resource.sourceId);
+    const previewSource = localMaterial || isIndustryMaterialSourceId(resource.sourceId) || isAdoptedMaterialSourceId(resource.sourceId) || isMarketKnowledgeSourceId(resource.sourceId);
     const localReadKey = `${resource.ownerId}:${resource.id}:${resource.version}:${resource.sourceVersion}:${resource.status}`;
     const [localReadAttempt,setLocalReadAttempt]=useState(0),[storedLocalContent,setLocalContent]=useState<{key:string;loading:boolean;text?:string;error?:unknown}>();
     const localContent:NonNullable<typeof storedLocalContent>=storedLocalContent?.key===localReadKey?storedLocalContent:{key:localReadKey,loading:true};

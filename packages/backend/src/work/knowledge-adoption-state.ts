@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto'
 import {WorkError,isRecord,isResourceSpec,isWorkResource,readKnowledgeAdoptionState,type KnowledgeAdoptionItem,type KnowledgeAdoptionState,type WorkResource} from '@teloa/contract'
 import {industryKnowledgeDigests} from './industry-knowledge.ts'
 import {preparedIndustryKnowledgeResource} from './industry-knowledge-dependencies.ts'
+import {readMarketKnowledgeSources} from '../capabilities/market-knowledge.ts'
 
 const corrupt=()=>new WorkError('teloa/storage-corrupt','包内知识采用与固定资源不一致。')
 /** 一键准备只需当前采用的元数据；不发现候选、不读取正文。 */
@@ -70,7 +71,9 @@ export async function readPackageKnowledgeSources(db:Pick<PoolClient,'query'>,ow
   const fixed=preparedIndustryKnowledgeResource(row.knowledge,row.draft,owner,row.scope),resource=knowledgeResourceRow(row.resource)
   if(!fixed||fixed.id!==resource.id||industryKnowledgeDigests.spec(resource)!==fixed.digest)throw corrupt()
  }
- return rows
+ const found=new Set(rows.map(row=>row.resource_id))
+ const prepared=await readMarketKnowledgeSources(db,owner,ids.filter(id=>!found.has(id)))
+ return [...rows,...prepared]
 }
 /** 元数据按所选加载一次读取，不读正文、不改变原导入实例。 */
 export async function packageKnowledgeStates(db:Pick<PoolClient,'query'>,owner:string,loadIds:readonly string[],options:{includeInactive?:boolean}={}):Promise<KnowledgeAdoptionState[]>{

@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError} from '@teloa/contract'
+import {WorkError,isMarketKnowledgeSourceId} from '@teloa/contract'
 import type {ReferenceInfo} from '@teloa/mcp-reference/catalog'
 import {validateManifest,type MarketContentStore} from '../market/content-store.ts'
 import type {IndustryLoadService} from '../work/industry-loads.ts'
@@ -76,19 +76,22 @@ export class IndustryReferenceCatalog{
  }
 }
 
-export function combineReferenceCatalogs(publicCatalog:ResourceSourceCatalog,industryCatalog:ResourceSourceCatalog,markdownCatalog?:ResourceSourceCatalog,localMaterials?:ResourceSourceCatalog,adoptions?:ResourceSourceCatalog):ResourceSourceCatalog{
+export function combineReferenceCatalogs(publicCatalog:ResourceSourceCatalog,industryCatalog:ResourceSourceCatalog,markdownCatalog?:ResourceSourceCatalog,localMaterials?:ResourceSourceCatalog,adoptions?:ResourceSourceCatalog,marketKnowledge?:ResourceSourceCatalog):ResourceSourceCatalog{
+ const catalogFor=(id:string)=>isMarketKnowledgeSourceId(id)&&marketKnowledge?marketKnowledge:
+  id.startsWith('adopted_')&&adoptions?adoptions:id.startsWith('local_material_')&&localMaterials?localMaterials:
+  id.startsWith('industry_')?industryCatalog:id.startsWith('knowledge_')&&markdownCatalog?markdownCatalog:publicCatalog
  return {
-  list:async context=>{const rows=await Promise.all([publicCatalog.list(),industryCatalog.list(context),...(markdownCatalog?[markdownCatalog.list(context)]:[]),...(localMaterials?[localMaterials.list(context)]:[]),...(adoptions?[adoptions.list(context)]:[])]),references=rows.flatMap(row=>row.references),ids=new Set<string>();for(const row of references){if(ids.has(row.id))throw new WorkError('teloa/storage-corrupt','工作资料来源目录存在重复身份。');ids.add(row.id)}return {schema:'teloa.reference-list/v1',references}},
-  read:(id,version,context)=>id.startsWith('adopted_')&&adoptions?adoptions.read(id,version,context):id.startsWith('local_material_')&&localMaterials?localMaterials.read(id,version,context):id.startsWith('industry_')?industryCatalog.read(id,version,context):id.startsWith('knowledge_')&&markdownCatalog?markdownCatalog.read(id,version,context):publicCatalog.read(id,version,context),
+  list:async context=>{const rows=await Promise.all([publicCatalog.list(),industryCatalog.list(context),...[markdownCatalog,localMaterials,adoptions,marketKnowledge].flatMap(catalog=>catalog?[catalog.list(context)]:[])]),references=rows.flatMap(row=>row.references),ids=new Set<string>();for(const row of references){if(ids.has(row.id))throw new WorkError('teloa/storage-corrupt','工作资料来源目录存在重复身份。');ids.add(row.id)}return {schema:'teloa.reference-list/v1',references}},
+  read:(id,version,context)=>catalogFor(id).read(id,version,context),
   current:async(id,context)=>{
    if(id.startsWith('local_material_')){if(!localMaterials?.current)throw new WorkError('teloa/unavailable','本机原件的指定来源读取尚未就绪。');return localMaterials.current(id,context)}
-   const catalog=id.startsWith('adopted_')&&adoptions?adoptions:id.startsWith('industry_')?industryCatalog:id.startsWith('knowledge_')&&markdownCatalog?markdownCatalog:publicCatalog
+   const catalog=catalogFor(id)
    if(catalog.current)return catalog.current(id,context)
    const source=(await catalog.list(context)).references.find(row=>row.id===id)
    if(!source)throw new WorkError('teloa/source-unavailable','资料来源当前不可读取。')
    return source
   },
   // 粘贴知识及其独立业务采用副本可能超过整段上限；固定正文大小继续参与同一预算核对。
-  sizes:async(refs,context)=>{const result=new Map<string,number>();for(const [catalog,wanted] of [[markdownCatalog,refs.filter(ref=>ref.id.startsWith('knowledge_'))],[adoptions,refs.filter(ref=>ref.id.startsWith('adopted_'))]] as const)if(wanted.length&&catalog?.sizes)for(const [key,bytes]of await catalog.sizes(wanted,context))result.set(key,bytes);return result},
+  sizes:async(refs,context)=>{const result=new Map<string,number>();for(const [catalog,wanted] of [[markdownCatalog,refs.filter(ref=>ref.id.startsWith('knowledge_'))],[adoptions,refs.filter(ref=>ref.id.startsWith('adopted_'))],[marketKnowledge,refs.filter(ref=>isMarketKnowledgeSourceId(ref.id))]] as const)if(wanted.length&&catalog?.sizes)for(const [key,bytes]of await catalog.sizes(wanted,context))result.set(key,bytes);return result},
  }
 }

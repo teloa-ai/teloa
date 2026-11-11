@@ -436,7 +436,7 @@ export async function apply(ctx: Context): Promise<void> {
   const marketCatalogCall=createRejectedWorkRpcCall(callWithReceipt)
   const marketCatalogApi:MarketCatalogApi={...createMarketCatalogApi(marketCatalogCall),reviews:createMarketReviewsApi(marketCatalogCall)}
   const marketCategoryApi=createMarketCategoryApi(marketCatalogCall,journal('teloa.market-categories/v1'))
-  const marketLibraryApi=createMarketLibraryApi(marketCatalogCall,journal('teloa.market-library/v1'))
+  const marketLibraryApi=createMarketLibraryApi(marketCatalogCall,journal('teloa.market-library/v1'),undefined,journal('teloa.market-knowledge-preparation/v1'))
   marketAdoptionsChanged=marketLibraryApi.invalidateAdoptions
   const marketModuleCatalogApi=createMarketModuleCatalogApi(marketCatalogCall)
   ctx.slots.inject('settings.section',()=>ctx.slots.register({name:'settings.section',id:'teloa-market-categories',order:12,label:()=>marketCategorySettingsTitle(requireI18n().getSnapshot().locale),inject:()=>({api:marketCategoryApi})},MarketCategorySettings))

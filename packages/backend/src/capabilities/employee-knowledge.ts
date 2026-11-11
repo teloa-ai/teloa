@@ -506,7 +506,12 @@ export class EmployeeKnowledgeService{
    const anchor=cursor?(cursor.archiveKind==='employee-copy'?(await client.query(`select created_at from (${retainedEmployeeKnowledgeSql}) a where owner_id=$1 and role_id=$2 and origin_resource_id=$3 and knowledge_id=$4 and exists(select 1 from jsonb_array_elements(a.versions) v where v->>'body_version'=$5)`,[actor.ownerId,row.roleId,row.resourceId,cursor.archiveId,String(cursor.version)])).rows[0]:(await client.query(`select coalesce(ref.archived_at,r.created_at) as created_at from teloa_employee_knowledge_baseline_refs ref join teloa_resources r on r.owner_id=ref.owner_id and r.id=ref.resource_id where ref.owner_id=$1 and ref.role_id=$2 and ref.origin_resource_id=$3 and ref.resource_id=$4 and $5::integer=1`,[actor.ownerId,row.roleId,row.resourceId,cursor.archiveId,cursor.version])).rows[0]):undefined
    if(cursor&&!anchor)throw bad()
    // 兼容旧库：原包字节仍在内容仓。这里只取固定文件长度，点击正文时再验证并留存快照。
-   const marketPresent=(await client.query("select count(*)::int n from unnest($1::text[]) name where to_regclass(name) is not null",[['teloa_industry_loads','teloa_industry_load_items','teloa_market_contents','teloa_market_files']])).rows[0]?.n===4
+   const tables=new Set((await client.query("select name from unnest($1::text[]) name where to_regclass(name) is not null",
+    [['teloa_industry_loads','teloa_industry_load_items','teloa_market_contents','teloa_market_files','teloa_market_knowledge_versions']])).rows.map(row=>row.name))
+   const marketPresent=['teloa_industry_loads','teloa_industry_load_items','teloa_market_contents','teloa_market_files'].every(table=>tables.has(table))
+   const prepared=tables.has('teloa_market_knowledge_versions')?`left join teloa_market_knowledge_versions prepared
+    on prepared.owner_id=ref.owner_id and prepared.resource_id=ref.resource_id and prepared.file_hash=r.spec->>'sourceVersion'
+    and r.spec->'scopeIds'=jsonb_build_array(prepared.scope)`:'left join lateral(select null::integer as bytes) prepared on true'
    const uuidPattern='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
    const legacy=marketPresent?`left join lateral(select octet_length(f.bytes) as bytes from (select regexp_match(r.spec->>'sourceId','^industry_(${uuidPattern})_(${uuidPattern})$') ids) source
     join teloa_industry_loads l on l.id=(source.ids)[1]::uuid and l.owner_id=ref.owner_id
@@ -521,13 +526,14 @@ export class EmployeeKnowledgeService{
     where a.owner_id=$1 and a.role_id=$2 and a.origin_resource_id=$3 and i.scope_ids <@ $4::jsonb and r.spec->'scopeIds' <@ $4::jsonb and r.status='active'
     and not exists(select 1 from teloa_employee_knowledge_source_retirements d where d.owner_id=r.owner_id and d.source_id=r.spec->>'sourceId' and d.source_version=r.spec->>'sourceVersion')
     union all select 'package-baseline',ref.resource_id,coalesce(ref.archived_at,r.created_at),b.origin_document_id,
-     jsonb_build_object('owner_id',ref.owner_id,'role_id',ref.role_id,'origin_document_id',b.origin_document_id,'body_version',1,'content_hash',r.spec->>'sourceVersion','bytes',coalesce(saved.bytes,legacy.bytes),'created_at',r.created_at,'resource_id',r.id)
+     jsonb_build_object('owner_id',ref.owner_id,'role_id',ref.role_id,'origin_document_id',b.origin_document_id,'body_version',1,'content_hash',r.spec->>'sourceVersion','bytes',coalesce(saved.bytes,prepared.bytes,legacy.bytes),'created_at',r.created_at,'resource_id',r.id)
     from teloa_employee_knowledge_baseline_refs ref join teloa_employee_knowledge_baselines b on b.owner_id=ref.owner_id and b.role_id=ref.role_id and b.origin_resource_id=ref.origin_resource_id
     join teloa_resources r on r.owner_id=ref.owner_id and r.id=ref.resource_id
     left join teloa_employee_knowledge_baseline_contents saved on saved.owner_id=ref.owner_id and saved.resource_id=ref.resource_id
+    ${prepared}
     ${legacy}
     where ref.owner_id=$1 and ref.role_id=$2 and ref.origin_resource_id=$3 and ref.resource_id<>b.current_resource_id and r.status='active' and r.spec->'scopeIds' <@ $4::jsonb
-    and coalesce(saved.bytes,legacy.bytes) is not null
+    and coalesce(saved.bytes,prepared.bytes,legacy.bytes) is not null
     and not exists(select 1 from teloa_employee_knowledge_source_retirements d where d.owner_id=r.owner_id and d.source_id=r.spec->>'sourceId' and d.source_version=r.spec->>'sourceVersion'))
     select * from history where ($5::timestamptz is null or (archived_at,archive_kind,knowledge_id,(version->>'body_version')::integer)<($5::timestamptz,$9::text,$6::uuid,$7::integer))
     order by archived_at desc,archive_kind desc,knowledge_id desc,(version->>'body_version')::integer desc limit $8`,[actor.ownerId,row.roleId,row.resourceId,JSON.stringify(actor.scopeIds),anchor?.created_at??null,cursor?.archiveId??null,cursor?.version??null,Number(limit)+1,cursor?.archiveKind??null])).rows

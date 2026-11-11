@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryPage,type MarketLibraryEntry} from '../src/market-library.ts'
+import {readMarketKnowledgePreparation,readMarketKnowledgePreparationReceipt} from '../src/market-library.ts'
 const target={contentId:randomUUID(),contentHash:'a'.repeat(64)}
 const entry:MarketLibraryEntry={id:randomUUID(),resourceKey:'b'.repeat(64),identity:{namespace:'example',name:'method'},kind:'skill',version:'1.0.0',artifactHash:'c'.repeat(64),title:'方法',source:{...target,resourceId:'method'},installedAt:'2026-11-08T12:00:00.000Z'}
 test('单项批量安装只固定内容与模块，规范化顺序，不接受团队、凭据或权限字段',()=>{
@@ -23,4 +24,13 @@ test('固定回执与分页拒绝重复模块、重复安装和缺少总数，�
  assert.throws(()=>readMarketLibraryPage({items:[],nextCursor:null}),{code:'teloa/invalid-input'})
  assert.throws(()=>readMarketLibraryPage({items:[entry,entry],total:2,nextCursor:null}),{code:'teloa/invalid-input'})
  assert.deepEqual(readMarketLibraryPage({items:[entry],total:1,nextCursor:null}),{items:[entry],total:1,nextCursor:null})
+})
+test('加入知识的请求只接受固定安装和一个目标业务，回执不能复用资源身份',()=>{
+ const command={requestId:randomUUID(),scope:'soc',entryIds:[randomUUID(),randomUUID()]}
+ assert.deepEqual(readMarketKnowledgePreparation(command).entryIds,[...command.entryIds].sort())
+ for(const input of [{scope:'general'},{entryIds:[command.entryIds[0],command.entryIds[0]!.toUpperCase()]},{entryIds:[]},{roleId:randomUUID()},{text:'任意正文'}]){
+  assert.throws(()=>readMarketKnowledgePreparation({...command,...input}),{code:'teloa/invalid-input'})
+ }
+ const resourceId=randomUUID(),items=command.entryIds.map(entryId=>({entryId,resourceId}))
+ assert.throws(()=>readMarketKnowledgePreparationReceipt({requestId:command.requestId,scope:command.scope,items}),{code:'teloa/invalid-input'})
 })

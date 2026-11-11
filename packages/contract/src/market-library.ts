@@ -1,11 +1,11 @@
-import {isRecord} from './resources.ts'
+import {isRecord,resourceId} from './resources.ts'
 import {WorkError} from './work-error.ts'
 import {readMarketResourceIdentity,type MarketResourceIdentity} from './market-resource-identity.ts'
 import {businessConfigurationLimits} from './business-configuration.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 import {readMarketTaxonomy,type MarketTaxonomy} from './market-taxonomy.ts'
 
-export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt'] as const
+export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt','market-library/prepare-knowledge'] as const
 /** 导入格式的适配器种类；不是最终市场的模块导航分类。 */
 export const marketLibraryKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type MarketLibraryKind=typeof marketLibraryKinds[number]
@@ -15,6 +15,10 @@ export type MarketLibraryItem={localId:string;resourceKey:string;identity?:Marke
 export type MarketLibraryInspection={contentId:string;contentHash:string;items:MarketLibraryItem[]}
 export type MarketLibraryInstall={requestId:string;contentId:string;contentHash:string;resourceIds:string[]}
 export type MarketDefinitionPreparation={requestId:string;scope:string;expectedVersion:number;entryIds:string[]}
+export type MarketKnowledgePreparation={requestId:string;scope:string;entryIds:string[]}
+export type MarketKnowledgePreparationReceipt={requestId:string;scope:string;items:{entryId:string;resourceId:string}[]}
+export const marketKnowledgeSourcePrefix='market_knowledge_'
+export const isMarketKnowledgeSourceId=(id:string)=>id.startsWith(marketKnowledgeSourcePrefix)&&resourceId(id.slice(marketKnowledgeSourcePrefix.length))
 export type MarketLibraryReceipt={requestId:string;contentId:string;contentHash:string;resources:{localId:string;entry:MarketLibraryEntry}[];createdAt:string}
 export type MarketConfigurationAdoption={
  draftId:string;scope:string;title:string;source:MarketLibrarySource;version:string;configuration:boolean
@@ -49,6 +53,25 @@ export function readMarketDefinitionPreparation(input:unknown):MarketDefinitionP
  const entryIds=row.entryIds.map(id=>id.toLowerCase()).sort()
  if(new Set(entryIds).size!==entryIds.length)throw bad()
  return {requestId:row.requestId.toLowerCase(),scope:row.scope,expectedVersion:Number(row.expectedVersion),entryIds}
+}
+export function readMarketKnowledgePreparation(input:unknown):MarketKnowledgePreparation{
+ const row=object(input,['requestId','scope','entryIds'])
+ if(!uuid(row.requestId)||!isBusinessScopeKey(row.scope)||row.scope==='general'||!Array.isArray(row.entryIds)||
+  !row.entryIds.length||row.entryIds.length>100||!row.entryIds.every(uuid))throw bad()
+ const entryIds=row.entryIds.map(id=>id.toLowerCase()).sort()
+ if(new Set(entryIds).size!==entryIds.length)throw bad()
+ return {requestId:row.requestId.toLowerCase(),scope:row.scope,entryIds}
+}
+export function readMarketKnowledgePreparationReceipt(input:unknown):MarketKnowledgePreparationReceipt{
+ const row=object(input,['requestId','scope','items'])
+ if(!uuid(row.requestId)||!isBusinessScopeKey(row.scope)||row.scope==='general'||!Array.isArray(row.items)||!row.items.length||row.items.length>100)throw bad()
+ const items=row.items.map(value=>{
+  const item=object(value,['entryId','resourceId'])
+  if(!uuid(item.entryId)||!uuid(item.resourceId))throw bad()
+  return {entryId:item.entryId.toLowerCase(),resourceId:item.resourceId.toLowerCase()}
+ }).sort((a,b)=>a.entryId.localeCompare(b.entryId))
+ if(new Set(items.map(item=>item.entryId)).size!==items.length||new Set(items.map(item=>item.resourceId)).size!==items.length)throw bad()
+ return {requestId:row.requestId.toLowerCase(),scope:row.scope,items}
 }
 export function readMarketLibraryList(input:unknown):{kind?:MarketLibraryKind;query:string;cursor?:string;limit:number}{
  const row=object(input,['kind','query','cursor','limit']),query=row.query===undefined?'':row.query,limit=row.limit===undefined?50:row.limit
