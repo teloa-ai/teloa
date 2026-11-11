@@ -70,6 +70,13 @@ export async function industryUnloadBlockers(db:PoolClient,owner:string,loadId:s
    join teloa_industry_loads l on l.owner_id=w.owner_id and l.id=$2 and l.scope=w.scope
    where w.owner_id=$1 and w.finished_at is null order by w.id limit ${limit}`,[owner,loadId])).rows)
  }
+ if(has(tables,'teloa_artifact_publication_jobs','teloa_artifact_publication_rule_versions')){
+  append('artifact-publication',(await db.query(`select j.id from teloa_artifact_publication_jobs j
+   join teloa_artifact_publication_rule_versions v on v.owner_id=j.owner_id and v.rule_id=j.rule_id and v.version=j.rule_version
+   join teloa_industry_loads l on l.owner_id=j.owner_id and l.id=$2
+    and (l.scope=v.snapshot#>>'{source,scope}' or l.scope=v.snapshot#>>'{target,scope}')
+   where j.owner_id=$1 and j.state='pending' order by j.id limit ${limit}`,[owner,loadId])).rows)
+ }
  if(found.length<limit)for(const blocker of await industryUnloadGroupBlockers(db,owner,loadId,tables))append(blocker.kind,[{id:blocker.id}])
  return found.slice(0,limit)
 }

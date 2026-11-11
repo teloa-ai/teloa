@@ -1,6 +1,7 @@
 import type {Pool,PoolClient} from 'pg'
 import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {readArtifactPublicationRule,readArtifactPublicationJob,type ArtifactPublicationRule,type ArtifactPublicationJob} from '@teloa/contract'
+import {teamNewWorkRejections} from './team-work-lifecycle.ts'
 import type {ArtifactProvenance,ArtifactSourceReference} from './artifact-provenance.ts'
 import {workRequestChildId} from './conversation-work-task-protection.ts'
 
@@ -13,9 +14,12 @@ export async function enqueueArtifactPublicationRules(db:PoolClient,owner:string
  if(!sessions.length||!provenance.projects.length)return
  const rows=(await db.query(`select v.snapshot from teloa_artifact_publication_rules h join teloa_artifact_publication_rule_versions v using(owner_id,rule_id,version)
   where h.owner_id=$1 and v.snapshot->>'enabled'='true' and v.snapshot->'source'->>'projectId'=any($2::text[]) order by h.rule_id for share of h`,[owner,[...new Set(provenance.projects.map(p=>p.projectId))]])).rows
- for(const row of rows){const rule=publicationRuleRow(row),id=workRequestChildId(source.artifactId,'publication-rule:'+source.version,rule.id+':'+rule.version)
+ const rules=rows.map(publicationRuleRow),rejections=await teamNewWorkRejections(db,owner,rules.flatMap(rule=>[rule.source.scope,rule.target.scope]))
+ for(const rule of rules){const id=workRequestChildId(source.artifactId,'publication-rule:'+source.version,rule.id+':'+rule.version)
+  // 停止触发新发布不妨碍原工作保存成果；清除和暂时锁冲突则不能新增任何引用。
+  const reason=rejections.get(rule.source.scope)??rejections.get(rule.target.scope),error=reason?{code:reason.code,message:reason.message}:null
   await db.query(`insert into teloa_artifact_publication_jobs(owner_id,id,rule_id,rule_version,artifact_id,artifact_version,session_ids,state,attempts,publication_id,error,created_at,updated_at)
-   values($1,$2,$3,$4,$5,$6,$7,'pending',0,null,null,$8,$8) on conflict(owner_id,id) do nothing`,[owner,id,rule.id,rule.version,source.artifactId,source.version,[...new Set(sessions)],now])
+   values($1,$2,$3,$4,$5,$6,$7,$9,0,null,$10,$8,$8) on conflict(owner_id,id) do nothing`,[owner,id,rule.id,rule.version,source.artifactId,source.version,[...new Set(sessions)],now,error?'cancelled':'pending',error?JSON.stringify(error):null])
  }
 }
 export async function initializeArtifactPublicationRules(pool:Pool){await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`

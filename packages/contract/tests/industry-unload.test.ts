@@ -13,7 +13,7 @@ test('取消回执固定原请求、加载和映射，不携带新的启用或�
 
 test('待归档进度保留原请求和原生／群工作身份，拒绝重复、越界或损坏进度',()=>{
  const id=randomUUID(),requestId=randomUUID(),stamp='2026-11-11T00:00:00.000Z'
- const value={requestId,startedAt:stamp,checkedAt:stamp,blockers:[{kind:'task',id},{kind:'conversation-work',id},{kind:'plan-occurrence',id},{kind:'task-run',id},{kind:'native-input',id},{kind:'group-routing',id},{kind:'group-dispatch',id},{kind:'group-input',id},{kind:'data-sync',id}]}
+ const value={requestId,startedAt:stamp,checkedAt:stamp,blockers:[{kind:'task',id},{kind:'conversation-work',id},{kind:'plan-occurrence',id},{kind:'task-run',id},{kind:'native-input',id},{kind:'group-routing',id},{kind:'group-dispatch',id},{kind:'group-input',id},{kind:'data-sync',id},{kind:'artifact-publication',id}]}
  assert.deepEqual(readIndustryUnloadProgress(value),value)
  assert.deepEqual(readIndustryUnloadProgress({...value,requestId:requestId.toUpperCase(),blockers:[{kind:'task',id:id.toUpperCase()}]}),{...value,blockers:[{kind:'task',id}]})
  for(const bad of [

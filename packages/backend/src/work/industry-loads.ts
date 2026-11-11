@@ -617,7 +617,7 @@ export class IndustryLoadService{
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
    if(locked.mapping_hash!==spec.expectedMappingHash)throw new WorkError('teloa/version-conflict','行业模板加载的资源映射已变化，请重新核对。')
    await beginTeamUnload(db,ownerId,{scope:initialScope,loadId,requestId,mappingHash:spec.expectedMappingHash,now})
-   const present=await this.present(db,[...detachTables,'teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs','teloa_conversation_work_requests','teloa_conversation_report_tasks','teloa_team_native_work','teloa_team_data_work','teloa_groups','teloa_group_messages','teloa_group_routing_decisions','teloa_group_routing_attempts','teloa_group_routing_wakes','teloa_group_routing_outbox','teloa_group_work_inputs'])
+   const present=await this.present(db,[...detachTables,'teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs','teloa_conversation_work_requests','teloa_conversation_report_tasks','teloa_team_native_work','teloa_team_data_work','teloa_artifact_publication_jobs','teloa_artifact_publication_rule_versions','teloa_groups','teloa_group_messages','teloa_group_routing_decisions','teloa_group_routing_attempts','teloa_group_routing_wakes','teloa_group_routing_outbox','teloa_group_work_inputs'])
    const blocked=await industryUnloadBlockers(db,ownerId,loadId,present)
    await recordTeamUnloadBlockers(db,ownerId,initialScope,now,blocked)
    if(blocked.length){const result=await this.read(db,ownerId,loadId);await db.query('commit');return result}

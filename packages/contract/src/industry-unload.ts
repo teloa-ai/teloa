@@ -1,7 +1,7 @@
 import {WorkError} from './work-error.ts'
 import {isRecord,resourceId} from './resources.ts'
 
-export const industryUnloadBlockerKinds=['plan-occurrence','task-run','task','conversation-work','native-input','group-routing','group-dispatch','group-input','data-sync'] as const
+export const industryUnloadBlockerKinds=['plan-occurrence','task-run','task','conversation-work','native-input','group-routing','group-dispatch','group-input','data-sync','artifact-publication'] as const
 export type IndustryUnloadBlocker={kind:typeof industryUnloadBlockerKinds[number];id:string}
 export type IndustryUnloadProgress={requestId:string;startedAt:string;checkedAt:string;blockers:IndustryUnloadBlocker[]}
 export type IndustryUnloadRequest={requestId:string;loadId:string;expectedMappingHash:string}
