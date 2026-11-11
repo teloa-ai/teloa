@@ -18,6 +18,19 @@ after(async()=>{await pool?.end();await container?.stop()})
 
 /** 2026-11-11核对统一初始化链与静态DDL的完整表清单；期待不在测试运行时从被测实现推导。 */
 const expectedTables=[
+ // 当前团队停止接单、归档及永久清除；核对生命周期、命令、清单和快照初始化器。
+ "teloa_team_data_work",
+ "teloa_team_native_work",
+ "teloa_team_work_gates",
+ "teloa_team_work_resumptions",
+ "teloa_team_unload_cancellations",
+ "teloa_team_unload_checks",
+ "teloa_team_purge_commands",
+ "teloa_team_purge_command_phases",
+ "teloa_team_purge_fences",
+ "teloa_team_purge_manifests",
+ "teloa_team_purge_step_receipts",
+ "teloa_artifact_snapshot_lifecycle",
  // 当前应用目标、程序许可、代理身份及交办父子关系；核对正式 DDL 后固定清单。
  "teloa_application_conversation_target_references",
  "teloa_application_program_permissions",
@@ -429,11 +442,11 @@ const tableNames=async():Promise<string[]>=>
 const tableIdentities=async()=>
  (await pool.query("select c.relname,c.oid from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' order by c.relname")).rows.filter(row=>String(row.relname).startsWith('teloa_'))
 
-test('空库首启一次建全结构，重跑是无操作',async()=>{
+test('空库首启一次建全当前结构，重跑保留原表身份',async()=>{
  await initializeTeloaDatabase(pool)
  const first=await tableNames()
  const identities=await tableIdentities()
- assert.deepEqual(first,expectedTables,`首启须建立完整新旧结构，缺表或额外表均需显式核对；缺失 ${JSON.stringify(expectedTables.filter(name=>!first.includes(name)))}；额外 ${JSON.stringify(first.filter(name=>!expectedTables.includes(name)))}`)
+ assert.deepEqual(first,expectedTables,`首启须建立完整当前结构，缺表或额外表均需显式核对；缺失 ${JSON.stringify(expectedTables.filter(name=>!first.includes(name)))}；额外 ${JSON.stringify(first.filter(name=>!expectedTables.includes(name)))}`)
  assert.ok(first.includes('teloa_task_run_subagents'),'首启必须建立执行态子任务登记表')
  assert.ok(first.includes('teloa_task_run_runtime_links'),'首启必须建立原生后台工作与 Team 的业务关联表')
  assert.ok(first.includes('teloa_projects')&&first.includes('teloa_project_edits'),'首启必须建立项目及编辑回执表')
