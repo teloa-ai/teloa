@@ -7,7 +7,7 @@ export type ProjectAutomaticMemory='decisions'|'verified'|'paused'
 export type ProjectRuntimeResource={resourceId:string;required:boolean}
 export type ProjectRuntimeSettings={projectId:string;version:number;automatic:ProjectAutomaticMemory;readPersonal:boolean;resources:ProjectRuntimeResource[]}
 export type ProjectConversationMembership={sessionId:string;projectId:string|null;version:number;memoryMode:ProjectMemoryMode;generation:number;title:string}
-export type ProjectContextUseSource={kind:'project'|'brief'|'rule'|'memory'|'share'|'resource'|'personal'|'role';id:string;version:number;hash:string;title:string}
+export type ProjectContextUseSource={kind:'project'|'brief'|'rule'|'memory'|'share'|'resource'|'artifact'|'personal'|'role';id:string;version:number;hash:string;title:string;usedAt?:string}
 export type ProjectContextUseManifest={id:string;sessionId:string;messageId:string;projectId:string;bindingVersion:number;generation:number;memoryMode:ProjectMemoryMode;createdAt:string;sources:ProjectContextUseSource[];omitted:Array<{reason:string}>}
 export type ProjectCitationKind='memory'|'rule'|'brief'|'project'
 export type ProjectCitationSelector={kind:ProjectCitationKind;id:string}|{kind:ProjectCitationKind;title:string}|{hash:string}
@@ -117,7 +117,9 @@ export function readContextUseManifest(value:unknown):ProjectContextUseManifest{
  return {id:projectRuntimeUuid(r.id),sessionId:projectRuntimeSession(r.sessionId),messageId:projectRuntimeText(r.messageId,128),projectId:projectRuntimeUuid(r.projectId),bindingVersion:projectRuntimeVersion(r.bindingVersion),generation:projectRuntimeVersion(r.generation,1),memoryMode:mode(r.memoryMode),createdAt:r.createdAt,sources,omitted:r.omitted.map(v=>{const o=projectInput(v,['reason']);return {reason:projectRuntimeText(o.reason,240)}})}
 }
 export function readProjectContextUseSource(value:unknown):ProjectContextUseSource{
- const s=projectInput(value,['kind','id','version','hash','title'])
- if(!['project','brief','rule','memory','share','resource','personal','role'].includes(String(s.kind))||typeof s.hash!=='string'||!/^[a-f0-9]{64}$/.test(s.hash))throw invalid()
- return {kind:s.kind as ProjectContextUseSource['kind'],id:projectRuntimeText(s.id,128),version:projectRuntimeVersion(s.version),hash:s.hash,title:projectRuntimeText(s.title,240)}
+ const s=projectInput(value,['kind','id','version','hash','title','usedAt'])
+ if(!['project','brief','rule','memory','share','resource','artifact','personal','role'].includes(String(s.kind))||typeof s.hash!=='string'||!/^[a-f0-9]{64}$/.test(s.hash))throw invalid()
+ const artifact=s.kind==='artifact'
+ if(artifact?(typeof s.usedAt!=='string'||!Number.isFinite(Date.parse(s.usedAt))||new Date(s.usedAt).toISOString()!==s.usedAt):s.usedAt!==undefined)throw invalid()
+ return {kind:s.kind as ProjectContextUseSource['kind'],id:artifact?projectRuntimeUuid(s.id):projectRuntimeText(s.id,128),version:projectRuntimeVersion(s.version,artifact?1:0),hash:s.hash,title:projectRuntimeText(s.title,240),...(artifact?{usedAt:s.usedAt as string}:{})}
 }

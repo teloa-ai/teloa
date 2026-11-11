@@ -36,7 +36,7 @@ export function createProjectRuntimeHost(ctx:Context,ports:ProjectRuntimeHostPor
   const terminal=snapshot.events.find(e=>e.seq>event.seq&&e.type==='turn/end')
   if(terminal?.type!=='turn/end'||terminal.data.reason.kind!=='completed')return null
   const text=event.data.content.filter(c=>c.type==='text').map(c=>c.text).join('\n');ports.checkText(text)
-  return {ownerId:owner,sessionId,messageId,sequence:event.seq,text,actor:event.data.source.kind==='user'?'owner':event.data.source.kind==='runtime-context'?'runtime':'assistant',available:true,projectId:state.projectId,bindingVersion:state.bindingVersion,settingsVersion:state.settingsVersion,memoryMode:state.memoryMode,derivedSourceIds:state.sources.flatMap(source=>['memory','share','rule','resource','personal','role'].includes(source.kind)?[projectMemoryContextSourceId({...source,kind:source.kind as 'memory'|'share'|'rule'|'resource'|'personal'|'role'})]:[])}
+  return {ownerId:owner,sessionId,messageId,sequence:event.seq,text,actor:event.data.source.kind==='user'?'owner':event.data.source.kind==='runtime-context'?'runtime':'assistant',available:true,projectId:state.projectId,bindingVersion:state.bindingVersion,settingsVersion:state.settingsVersion,memoryMode:state.memoryMode,derivedSourceIds:state.sources.flatMap(source=>source.kind==='project'||source.kind==='brief'?[]:[projectMemoryContextSourceId({...source,kind:source.kind})])}
  }
  const preparedEvents=new Map<string,ProjectRuntimePrepared>()
  const prepareEvent=async(event:ProjectExtractionEvent,signal?:AbortSignal)=>{

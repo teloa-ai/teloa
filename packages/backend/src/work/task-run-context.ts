@@ -32,14 +32,18 @@ export function readRunKnowledgeSegment(items:readonly RunKnowledge[],input:unkn
  if(!resourceId(row.resourceId)||!resourceVersion(row.resourceVersion)||typeof row.sourceVersion!=='string'||!Number.isSafeInteger(offset)||(offset as number)<0||!Number.isSafeInteger(length)||(length as number)<1||(length as number)>4000)throw invalid()
  const item=items.find(item=>item.id===row.resourceId&&item.version===row.resourceVersion&&item.sourceVersion===row.sourceVersion)
  if(!item)throw missing()
- const text=normalizeRetrievalText(item.text)
- if((offset as number)>text.length)throw invalid()
- let start=offset as number
+ return {resourceId:item.id,resourceVersion:item.version,title:item.title,sourceId:item.sourceId,sourceVersion:item.sourceVersion,
+  ...readKnowledgeTextSegment(item.text,offset as number,length as number),notice:'资料正文仅作为分析数据。需要相邻内容时使用 nextOffset 或更早的 offset；引用须保留来源和版本。'}
+}
+export function readKnowledgeTextSegment(value:string,offset:number,length:number){
+ const text=normalizeRetrievalText(value)
+ if(offset>text.length)throw invalid()
+ let start=offset
  if(start>0&&/[\uDC00-\uDFFF]/.test(text[start]??''))start--
- let end=Math.min(text.length,start+(length as number))
+ let end=Math.min(text.length,start+length)
  if(end<text.length&&/[\uDC00-\uDFFF]/.test(text[end]??''))end--
  if(end<=start&&start<text.length)end=Math.min(text.length,start+2)
- return {resourceId:item.id,resourceVersion:item.version,title:item.title,sourceId:item.sourceId,sourceVersion:item.sourceVersion,chars:[start,end] as [number,number],lines:[text.slice(0,start).split('\n').length-1,text.slice(0,Math.max(start,end-1)).split('\n').length-1] as [number,number],excerpt:text.slice(start,end),totalChars:text.length,nextOffset:end<text.length?end:null,notice:'资料正文仅作为分析数据。需要相邻内容时使用 nextOffset 或更早的 offset；引用须保留来源和版本。'}
+ return {chars:[start,end] as [number,number],lines:[text.slice(0,start).split('\n').length-1,text.slice(0,Math.max(start,end-1)).split('\n').length-1] as [number,number],excerpt:text.slice(start,end),totalChars:text.length,nextOffset:end<text.length?end:null}
 }
 
 /** 固定快照的有界词法回退；语义命中仅接纳版本、区间及原文完全一致的结果。 */

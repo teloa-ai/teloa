@@ -4,6 +4,7 @@ import type {ResourceService} from '../capabilities/resources.ts'
 import {BusinessScopeService} from './business-scopes.ts'
 import {requireProjectEmployee,projectWorkIds} from './project-employees.ts'
 import {projectKnowledgePinsCurrent} from './project-knowledge.ts'
+import {assertProjectArtifactSource} from './project-artifacts.ts'
 import {RoleMemoryService} from './role-memory.ts'
 import type {ProjectRuntimeService,ProjectRuntimeActor} from './project-runtime.ts'
 import {registerArtifactSourceAuthority,type ArtifactSourceAdmission} from './artifact-provenance.ts'
@@ -90,11 +91,16 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
  // 跨项目读取必须是该项目中的明确成果关联，并仍满足所有来源项目的资格。
  const artifactId='artifactId' in input.reference?input.reference.artifactId:undefined
  if(taskProjects){if([...originalProjects].some(id=>!taskProjects!.has(id)))throw denied();for(const id of originalProjects)if((await project(id)).scope!==actor.scope)throw denied()}
- else{const target=await project(binding.project_id);if(actor.scope!==target.scope||!originalProjects.has(binding.project_id)&&(!artifactId||![...target.links,...target.references??[]].some(link=>link.kind==='artifact'&&link.id===artifactId)))throw denied()}
+ else{
+  const bound=await project(binding.project_id),materialId='materialProjectId'in input?input.materialProjectId:undefined
+  // 项目资料服务已核对关联、任务产物或定向发布关系。共享记忆仍校验当前项目及其资料所在项目的成员。
+  if(materialId&&materialId!==binding.project_id)await project(materialId)
+  if(actor.scope!==bound.scope||!materialId&&!originalProjects.has(binding.project_id)&&(!artifactId||![...bound.links,...bound.references??[]].some(link=>link.kind==='artifact'&&link.id===artifactId)))throw denied()
+ }
  const checked=new Set<string>()
  const entry=async(projectId:string,source:ProjectContextUseSource)=>{
   const row=(await db.query('select e.kind,e.state,r.hash from teloa_project_context_entries e join teloa_project_context_revisions r on r.entry_id=e.id and r.version=$3 where e.project_id=$1 and e.id=$2 for share of e',[projectId,source.id,source.version])).rows[0]
-  if(!row||row.kind!==source.kind||row.state!=='active'||row.hash!==source.hash||await runtime.ports.memoryAvailable?.(db,owner,{entryId:source.id,entryVersion:source.version})===false)throw unavailable()
+  if(!row||row.kind!==source.kind||row.state!=='active'||row.hash!==source.hash||await runtime.ports.memoryAvailable?.(db,owner,{entryId:source.id,entryVersion:source.version,consumerSessionId:input.sessionId!})===false)throw unavailable()
  }
  for(const origin of input.projects){
   const definition=await project(origin.projectId)
@@ -113,7 +119,8 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
     const kind=(await db.query('select kind from teloa_project_context_entries where id=$1',[row.entry_id])).rows[0]?.kind
     if(kind!=='rule'&&kind!=='memory')throw unavailable()
     await entry(row.source_project_id,{...source,id:row.entry_id,kind})
-   }else if(source.kind==='resource'){
+   }else if(source.kind==='artifact')await assertProjectArtifactSource(db,owner,origin.projectId,definition,{...source,kind:'artifact'})
+   else if(source.kind==='resource'){
     if(origin.resources.some(pin=>pin.resource.id===source.id&&pin.resource.version===source.version&&pin.resource.sourceVersion===source.hash))continue
     // 旧启动快照没有按需读取记录，只沿仍保留的原显式关联检查，不能凭历史ID扩大项目目录。
     const settings=(await db.query('select resources from teloa_project_runtime_settings where project_id=$1',[origin.projectId])).rows[0]

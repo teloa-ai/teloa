@@ -2244,7 +2244,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   projectVerified=createProjectMemoryVerifiedAdapter({owner,pool:database.pool,runs:runService,inspect:projectAdapters.inspect,resource:projectAdapters.resource})
   projectRuntimeHost=createProjectRuntimeHost(ctx,{
    owner,pool:database.pool,budgets:resident.budgets,
-   knowledgeCurrent:(db,actor,input)=>projectKnowledgeCurrent(db,actor,input,database.service),
+   knowledgeCurrent:(db,actor,input)=>projectKnowledgeCurrent(db,actor,input,database.service,database.pool),
    ...projectAdapters,loadVerifiedEvidence:projectVerified.loadVerifiedEvidence,verifiedSources:projectVerified.verifiedSources,
    model:async(sessionId,signal)=>localModelsHandler.prepareRequest(await projectAdapters.model(sessionId,signal),signal),
    applies:sessionId=>!isGroupExecutionSession(sessionId),

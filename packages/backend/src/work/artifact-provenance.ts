@@ -16,7 +16,7 @@ type Db=Pick<PoolClient,'query'>
 export type ArtifactSourceReference={artifactId:string;version:number}
 export type ArtifactProjectSource={projectId:string;sessionId:string|null;generation:number|null;manifestIds:string[];sources:ProjectContextUseSource[];resources:ProjectKnowledgePin[]}
 export type ArtifactProvenance={projects:ArtifactProjectSource[];parents:ArtifactSourceReference[];resources?:DerivedResourceSource[]}
-export type ArtifactSourceAdmission={sessionId?:string;reference:ArtifactSourceReference|{kind:'resource-input';sessionId:string};projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}
+export type ArtifactSourceAdmission={sessionId?:string;materialProjectId?:string;reference:ArtifactSourceReference|{kind:'resource-input';sessionId:string};projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}
 type Authorize=(db:PoolClient,owner:string,input:ArtifactSourceAdmission)=>Promise<void>
 const authorities=new WeakMap<Pool,Map<string,Authorize>>()
 const corrupt=()=>new WorkError('teloa/storage-corrupt','成果的固定来源记录不完整，已停止新的引用。')
@@ -122,7 +122,9 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
   for(const row of rows){
    if(!Array.isArray(row.sources))throw corrupt()
    const group=include(row.project_id,row.session_id,row.generation);group.manifestIds.push(row.id)
-   group.sources=[...new Map([...group.sources,...row.sources.map(readProjectContextUseSource)].map(s=>[JSON.stringify([s.kind,s.id,s.version,s.hash]),s])).values()]
+   const used=row.sources.map(readProjectContextUseSource).filter((value:ProjectContextUseSource)=>value.kind!=='artifact'||!before||Date.parse(value.usedAt!)<=before.valueOf())
+   for(const value of used)if(value.kind==='artifact')parent({artifactId:value.id,version:value.version})
+   group.sources=[...new Map([...group.sources,...used].map(s=>[JSON.stringify([s.kind,s.id,s.version,s.hash]),s])).values()]
   }
  }
  if(present.has('teloa_project_work_contexts')&&source.kind==='task')for(const row of (await db.query('select project_id from teloa_project_work_contexts where owner_id=$1 and task_id::text=$2 and ($3::timestamptz is null or created_at<=$3)',[owner,source.id,before??null])).rows){if(![...projects.values()].some(p=>p.projectId===row.project_id))include(row.project_id,null,null)}

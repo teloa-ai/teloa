@@ -11,7 +11,7 @@ export type ProjectExtractionSave={requestId:string;projectId:string;kind:'rule'
 export type ProjectExtractionSaved={entryId:string;entryVersion:number;contextVersion:number}
 export interface ProjectMemoryExtractionPorts{
  readPolicy(db:PoolClient,owner:string,event:ProjectExtractionEvent):Promise<ProjectExtractionPolicy|null>
- sourceAvailable(db:PoolClient,owner:string,event:ProjectExtractionEvent):Promise<boolean>
+ sourceAvailable(db:PoolClient,owner:string,event:ProjectExtractionEvent,consumerSessionId?:string):Promise<boolean>
  generate(event:ProjectExtractionEvent,signal?:AbortSignal):Promise<unknown>
  readCurrent(db:PoolClient,owner:string,input:{projectId:string;kind:'rule'|'memory';topic:string}):Promise<ProjectExtractionCurrent>
  save(db:PoolClient,owner:string,input:ProjectExtractionSave,signal?:AbortSignal):Promise<ProjectExtractionSaved>
@@ -138,11 +138,11 @@ export class ProjectMemoryExtractionService{
   const db=await this.pool.connect()
   try{await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['teloa/project-context',owner])]);const result=await action(db);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
- private async sourceAvailable(db:PoolClient,owner:string,event:ProjectExtractionEvent){
-  return !(await db.query('select 1 from teloa_project_extraction_forgotten_sources where owner_id=$1 and source_id=any($2::text[])',[owner,sources(event)])).rowCount&&await this.ports.sourceAvailable(db,owner,event)
+ private async sourceAvailable(db:PoolClient,owner:string,event:ProjectExtractionEvent,consumerSessionId?:string){
+  return !(await db.query('select 1 from teloa_project_extraction_forgotten_sources where owner_id=$1 and source_id=any($2::text[])',[owner,sources(event)])).rowCount&&await this.ports.sourceAvailable(db,owner,event,consumerSessionId)
  }
  /** 自动保存、采纳及其后续普通编辑都继承来源；新正文不能解除旧修订的来源限制。 */
- async entryAvailableInTransaction(db:PoolClient,owner:string,input:{entryId:string;entryVersion:number}):Promise<boolean>{
+ async entryAvailableInTransaction(db:PoolClient,owner:string,input:{entryId:string;entryVersion:number;consumerSessionId?:string}):Promise<boolean>{
   this.owner(owner);if(!uuid(input.entryId)||!version(input.entryVersion))throw invalid()
   let checking=this.checkingEntries.get(db);if(!checking){checking=new Set();this.checkingEntries.set(db,checking)}
   const key=JSON.stringify([owner,input.entryId,input.entryVersion]);if(checking.has(key)||checking.size>=1024)return false
@@ -154,7 +154,7 @@ export class ProjectMemoryExtractionService{
    // 同一正文版本已有的独立完整证据可继续支持该版本；普通后续编辑还须满足每个历史派生修订。
    for(const group of revisions.values()){
     let supported=false
-    for(const row of group)if(row.status==='applied'&&await this.sourceAvailable(db,owner,row.event)){supported=true;break}
+    for(const row of group)if(row.status==='applied'&&await this.sourceAvailable(db,owner,row.event,input.consumerSessionId)){supported=true;break}
     if(!supported)return false
    }
    return true

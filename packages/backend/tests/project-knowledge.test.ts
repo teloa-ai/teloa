@@ -10,7 +10,7 @@ import {WorkError,type WorkResource,type ProjectKnowledgeEntry} from '@teloa/con
 import {initializeBusinessSpaces} from '../src/work/business-spaces.ts'
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
 import {initializeProjects,ProjectService} from '../src/work/projects.ts'
-import {initializeProjectContext} from '../src/work/project-context.ts'
+import {initializeProjectContext,ProjectContextService} from '../src/work/project-context.ts'
 import {initializeProjectRuntime,ProjectRuntimeService,type ProjectRuntimeActor,type ProjectRuntimePrepared} from '../src/work/project-runtime.ts'
 import {ProjectEmployeeService} from '../src/work/project-employees.ts'
 import {ProjectKnowledgeService,projectKnowledgeCurrent} from '../src/work/project-knowledge.ts'
@@ -20,10 +20,11 @@ import {MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.t
 import {MarkdownKnowledgeCatalog,markdownKnowledgeReferenceId} from '../src/capabilities/markdown-knowledge-catalog.ts'
 import {KnowledgeResourceService} from '../src/capabilities/knowledge-resources.ts'
 import {ArtifactService,initializeArtifacts} from '../src/work/artifacts.ts'
-import {initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
+import {ArtifactSnapshotStore,initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
 import {ArtifactAvailabilityService} from '../src/work/artifact-availability.ts'
+import {ArtifactPublicationService} from '../src/work/artifact-publications.ts'
 import {registerProjectArtifactAccess} from '../src/work/project-artifact-access.ts'
-import {readArtifactProvenance} from '../src/work/artifact-provenance.ts'
+import {captureWorkSourceProvenance,readArtifactProvenance} from '../src/work/artifact-provenance.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {HandoffService} from '../src/work/handoffs.ts'
@@ -31,6 +32,7 @@ import {TaskTransitions} from '../src/work/task-transitions.ts'
 import {TaskRunService} from '../src/work/task-runs.ts'
 import {ObjectConversationService} from '../src/work/object-conversations.ts'
 import {taskArtifactSource} from '../src/work/artifact-task-source.ts'
+import {projectMemoryContextSourceStatus} from '../../harness-dsh/src/project-memory-host.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()},sha=(text:string)=>createHash('sha256').update(text).digest('hex')
@@ -50,7 +52,7 @@ async function fixture(agentPresetId?:string){
  await members.change(owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:employee.id,state:'active'}]})
  const actors=new Map<string,ProjectRuntimeActor>()
  const inspect=async(_owner:string,sessionId:string):Promise<ProjectRuntimeActor>=>actors.get(sessionId)??{sessionId,title:'项目工作',scope:'general',scopes:['general'],submitted:false,running:false,kind:sessionId==='parent'?'ordinary':'task',...(sessionId==='parent'?{}:{roleId:employee.id,roleKind:'employee',roleVersion:employee.version,parentSessionId:'parent',parentMessageId:'message'})}
- const runtime=new ProjectRuntimeService(pool,identity,{inspect,knowledgeCurrent:(db,actor,input)=>projectKnowledgeCurrent(db,actor,input,resources),resource:async(db,actor,id,scopes)=>{const loaded=await resources.readForIndexInTransaction(db,{ownerId:actor,kind:'human',scopeIds:scopes},id);return {id,version:loaded.resource.version,title:loaded.resource.title,scopeIds:loaded.resource.scopeIds,markdown:loaded.text,hash:sha(loaded.text)}}})
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect,knowledgeCurrent:(db,actor,input)=>projectKnowledgeCurrent(db,actor,input,resources,pool),resource:async(db,actor,id,scopes)=>{const loaded=await resources.readForIndexInTransaction(db,{ownerId:actor,kind:'human',scopeIds:scopes},id);return {id,version:loaded.resource.version,title:loaded.resource.title,scopeIds:loaded.resource.scopeIds,markdown:loaded.text,hash:sha(loaded.text)}}})
  const service=new ProjectKnowledgeService(runtime,resources)
  const started=async(sessionId:string,messageId='work')=>{const prepared=await runtime.prepare(owner,{sessionId,messageId,query:'调查资料'});assert.ok(prepared);await runtime.recordUsed(owner,{manifestId:prepared.manifestId,generation:prepared.binding.generation,promptHash:'a'.repeat(64),stage:'dispatched'});return prepared}
  await runtime.bind(owner,{requestId:randomUUID(),sessionId:'parent',projectId:project.id,expectedVersion:0,memoryMode:'off'})
@@ -193,9 +195,134 @@ test('真实 PG：伪造上下文、项目参数、换会话与移出成员均�
  const fresh=await f.started('worker','after-rejoin');assert.ok(fresh.binding.generation>f.prepared.binding.generation)
  assert.equal((await f.service.list(f.owner,fresh,{})).rows[0]!.pinned,false)
 })
+test('项目成员统一查阅文档、成果及附件，固定实际读取版本并在移除关联后切换上下文',async t=>{
+ const f=await artifactFixture(t),snapshots=new ArtifactSnapshotStore(pool)
+ const saveFile=(path:string,bytes:Buffer)=>snapshots.save(f.owner,{schema:'teloa.file-snapshot/v1',sessionId:'parent',path,id:sha(path),
+  sha256:createHash('sha256').update(bytes).digest('hex'),
+  bytes:bytes.length,capturedAt:identity.now(),contentBase64:bytes.toString('base64'),
+ })
+ const textId=await saveFile('原始证据.txt',Buffer.from('固定附件\r\n第二段证据')),
+  raw=Buffer.from([0,255,37,19,240,70]),binaryId=await saveFile('trace.bin',raw)
+ const content={...f.content,title:'安全核对成果',snapshotIds:[textId,binaryId]}
+ const saved=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content})
+ const decoy=await f.artifacts.create(f.owner,{requestId:randomUUID(),source:f.source,content:{...f.content,title:'未关联成果',sections:[{id:'decoy',title:'未关联',text:'第二段证据'}]}})
+ const link=async(attached:boolean)=>{
+  const {id,ownerId,version,createdAt,updatedAt,...fields}=(await f.projects.list(f.owner,{scope:'general'})).find(row=>row.id===f.project.id)!
+  const links=fields.links.filter(row=>row.kind!=='artifact')
+  if(attached)links.push({kind:'artifact',id:saved.artifactId})
+  await f.projects.edit(f.owner,{projectId:id,expectedVersion:version,fields:{...fields,links}})
+ }
+ await link(true)
+ const first=await f.service.list(f.owner,f.prepared,{limit:1})
+ assert.deepEqual(first.rows.map(row=>row.resourceId),[f.first.id]);assert.ok(first.nextCursor)
+ const second=await f.service.list(f.owner,f.prepared,{cursor:first.nextCursor,limit:1})
+ assert.equal(second.nextCursor,null)
+ assert.deepEqual(second.artifacts.map(row=>[row.artifactId,row.version,row.pinned]),[[saved.artifactId,1,false]])
+ assert.deepEqual(second.artifacts[0]!.attachments.map(file=>file.snapshotId).sort(),[textId,binaryId].sort())
+ assert.equal(f.stats.reads,0)
+ assert.ok(!(await f.runtime.messageSnapshot(f.owner,'worker','work'))!.sources.some(source=>source.kind==='artifact'))
+ const before=(await pool.query('select created_at from teloa_project_context_uses where id=$1',[f.prepared.manifestId])).rows[0].created_at as Date
+ const reference={artifactId:saved.artifactId,version:1}
+ await assert.rejects(f.service.readArtifact(f.owner,f.prepared,{artifactId:decoy.artifactId,version:999}),{code:'teloa/source-unavailable'})
+ await assert.rejects(f.service.readArtifact(f.owner,structuredClone(f.prepared),reference),{code:'teloa/version-conflict'})
+ await assert.rejects(f.service.readArtifact(f.owner,f.prepared,{...reference,snapshotId:sha('unrelated')}),{code:'teloa/source-unavailable'})
+ const blocked=await f.started('blocked-reader')
+ await assert.rejects(f.service.readArtifact(f.owner,blocked,reference,undefined,()=>{throw new WorkError('teloa/forbidden','输出被拒绝')}),{code:'teloa/forbidden'})
+ assert.ok(!(await f.runtime.messageSnapshot(f.owner,'blocked-reader','work'))!.sources.some(source=>source.kind==='artifact'))
+ const metadataOnly=await f.service.search(f.owner,f.prepared,{query:'TRACE.BIN'})
+ assert.deepEqual(metadataOnly.matches,[{kind:'artifact',title:'trace.bin',reference:{...reference,snapshotId:binaryId},offset:0,excerpt:''}])
+ assert.ok(!(await f.runtime.messageSnapshot(f.owner,'worker','work'))!.sources.some(source=>source.kind==='artifact'))
+ const docs=await f.service.search(f.owner,f.prepared,{query:'第二段证据',limit:1})
+ assert.equal(docs.matches[0]?.kind,'document');assert.ok(docs.nextCursor)
+ const matches=await f.service.search(f.owner,f.prepared,{query:'第二段证据',cursor:docs.nextCursor,limit:1})
+ assert.deepEqual(matches.matches,[{kind:'artifact',title:'原始证据.txt',reference:{...reference,snapshotId:textId},offset:0,excerpt:'固定附件\n第二段证据'}])
+ const bytes1=await f.service.readArtifact(f.owner,f.prepared,{...reference,snapshotId:binaryId,length:3}),
+  bytes2=await f.service.readArtifact(f.owner,f.prepared,{...reference,snapshotId:binaryId,offset:bytes1.nextOffset})
+ assert.equal(bytes1.nextOffset,3);assert.equal(bytes1.encoding,'base64');assert.equal(bytes2.encoding,'base64')
+ assert.deepEqual(Buffer.concat([Buffer.from(bytes1.contentBase64,'base64'),Buffer.from(bytes2.contentBase64,'base64')]),raw)
+ const use=(await f.runtime.messageSnapshot(f.owner,'worker','work'))!.sources.find(source=>source.kind==='artifact')!
+ assert.equal(use.id,saved.artifactId);assert.ok(Date.parse(use.usedAt!)>before.valueOf())
+ assert.deepEqual((await captureWorkSourceProvenance(pool,f.owner,{...f.source,id:'worker'},['worker'],before)).parents,[])
+ const derived=await f.create('worker')
+ assert.deepEqual((await readArtifactProvenance(pool,f.owner,{artifactId:derived.artifactId,version:1})).parents,[reference])
+ await f.consume(derived.artifactId)
+
+ await f.artifacts.revise(f.owner,{artifactId:saved.artifactId,expectedVersion:1,source:f.source,content:{...content,title:'新版成果',sections:[{id:'body',title:'版本',text:'新的报告正文'}]}})
+ assert.equal((await f.service.list(f.owner,f.prepared,{})).artifacts[0]!.version,1)
+ f.actors.set('child-reader',{sessionId:'child-reader',title:'派生任务',scope:'general',scopes:['general'],submitted:false,running:false,
+  kind:'subagent',roleId:f.employee.id,roleKind:'employee',roleVersion:f.employee.version,parentSessionId:'worker',parentMessageId:'work'})
+ const child=await f.started('child-reader'),fresh=await f.started('fresh-reader')
+ assert.equal((await f.service.list(f.owner,child,{})).artifacts[0]!.version,1)
+ assert.equal((await f.service.list(f.owner,fresh,{})).artifacts[0]!.version,2)
+ assert.equal((await f.service.readArtifact(f.owner,child,{...reference,snapshotId:textId})).version,1)
+ await link(false)
+ await assert.rejects(f.service.readArtifact(f.owner,f.prepared,reference),{code:'teloa/version-conflict'})
+ await assert.rejects(f.service.search(f.owner,child,{query:'第二段证据'}),{code:'teloa/version-conflict'})
+ const renewed=await f.started('worker','after-unlink')
+ assert.ok(renewed.binding.generation>f.prepared.binding.generation)
+ assert.deepEqual((await f.service.list(f.owner,renewed,{})).artifacts,[])
+ await assert.rejects(f.consume(derived.artifactId),{code:'teloa/source-unavailable'})
+ assert.equal((await f.artifacts.list(f.owner,{artifactId:saved.artifactId})).length,2,'原成果和固定版本仍保留')
+})
+test('项目发布副本自动进入目标目录，普通成果与派生记忆仍核对来源成员和撤回',async t=>{
+ const f=await artifactFixture(t),original=await f.create()
+ const target=await f.projects.create(f.owner,{requestId:randomUUID(),fields:{scope:'general',title:'接收项目',goal:'核对公开交付',state:'planning',
+  dueDate:null,links:[{kind:'artifact',id:original.artifactId}],references:[],
+ }})
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:target.id,expectedRevision:0,changes:[{roleId:f.employee.id,state:'active'}]})
+ const publications=new ArtifactPublicationService(pool,identity),preview=await publications.preview(f.owner,{artifactId:original.artifactId,version:1})
+ const published=await publications.publish(f.owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'project',scope:'general',projectId:target.id}})
+ const targetContext=async(sessionId:string,employee:boolean,projectId=target.id)=>{
+  const actor:ProjectRuntimeActor={sessionId,title:'目标项目工作',scope:'general',scopes:['general'],kind:'ordinary',submitted:false,running:false}
+  f.actors.set(sessionId,actor)
+  await f.runtime.bind(f.owner,{requestId:randomUUID(),sessionId,projectId,expectedVersion:0,memoryMode:'enabled'})
+  if(employee)f.actors.set(sessionId,{...actor,kind:'employee',roleId:f.employee.id,roleKind:'employee',roleVersion:f.employee.version})
+  return f.started(sessionId)
+ }
+ const employee=await targetContext('target-reader',true),author=await targetContext('target-author',false)
+ const originalRef={artifactId:original.artifactId,version:1},publishedRef={artifactId:published.artifactId,version:1}
+ assert.deepEqual(new Set((await f.service.list(f.owner,employee,{})).artifacts.map(row=>row.artifactId)),new Set([original.artifactId,published.artifactId]))
+ await f.service.readArtifact(f.owner,author,originalRef)
+ const read=await f.service.readArtifact(f.owner,employee,publishedRef)
+ assert.equal(read.encoding,'text');assert.match(read.excerpt,/基于项目证据的摘要/)
+ const use=(await f.runtime.messageSnapshot(f.owner,'target-author','work'))!.sources.find(source=>source.kind==='artifact')!
+ const event={eventId:randomUUID(),projectId:target.id,sessionId:'target-author',messageId:'work',sourceId:'test-source',derivedSourceIds:[],
+  bindingVersion:author.binding.version,policyVersion:author.binding.settingsVersion+1,evidence:[]}
+ const status=async(consumer?:string)=>{
+  const db=await pool.connect()
+  try{
+   await db.query('begin')
+   return await projectMemoryContextSourceStatus({owner:f.owner,pool,identity,runtime:f.runtime,context:new ProjectContextService(pool,identity),
+    loadMessage:async()=>null,generateAuthorized:async()=>[]},db,{...use,kind:'artifact'},event,consumer)
+  }finally{await db.query('rollback');db.release()}
+ }
+ assert.equal(await status('target-reader'),'available')
+ const shared=await f.projects.create(f.owner,{requestId:randomUUID(),fields:{scope:'general',title:'接收共享记忆',goal:'核对原项目资料限制',
+  state:'planning',dueDate:null,links:[],references:[],
+ }})
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:shared.id,expectedRevision:0,changes:[{roleId:f.employee.id,state:'active'}]})
+ const sharedContext=await targetContext('shared-reader',true,shared.id)
+ assert.deepEqual((await f.service.list(f.owner,sharedContext,{})).artifacts,[])
+ assert.equal(await status('shared-reader'),'available')
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:1,changes:[{roleId:f.employee.id,state:'removed'}]})
+ assert.equal(await status(),'available')
+ assert.equal(await status('target-reader'),'unavailable')
+ assert.equal(await status('shared-reader'),'unavailable')
+ assert.deepEqual((await f.service.list(f.owner,employee,{})).artifacts.map(row=>row.artifactId),[published.artifactId])
+ await assert.rejects(f.service.readArtifact(f.owner,employee,originalRef),{code:'teloa/forbidden'})
+ await f.artifacts.withdraw(f.owner,{requestId:randomUUID(),artifactId:original.artifactId,expectedVersion:1,source:original.source})
+ assert.equal(await status(),'unavailable')
+ assert.deepEqual(await f.service.readArtifact(f.owner,employee,publishedRef),read)
+ const fixed=(await f.artifacts.list(f.owner,{artifactId:published.artifactId}))[0]!
+ await f.artifacts.withdraw(f.owner,{requestId:randomUUID(),artifactId:published.artifactId,expectedVersion:1,source:fixed.source})
+ await assert.rejects(f.service.readArtifact(f.owner,employee,publishedRef),{code:'teloa/version-conflict'})
+ const renewed=await f.started('target-reader','after-withdrawal')
+ assert.deepEqual((await f.service.list(f.owner,renewed,{})).artifacts,[])
+})
 test('项目成员完成一项员工任务后仍可在新任务读取资料，手动移出立即撤回访问',async t=>{
  await initializeTeloaDatabase(pool)
  const f=await fixture('teloa-standard');t.after(()=>f.runtime.dispose())
+ t.after(registerProjectArtifactAccess(f.owner,f.runtime,f.resources))
  const tasks=new TaskService(pool,identity),handoffs=new HandoffService(pool,identity),transitions=new TaskTransitions(pool,identity)
  const createTask=async(title:string)=>{
   const task=await tasks.create(f.owner,{requestId:randomUUID(),fields:{title,goal:'核对项目资料',scope:'general'}})
@@ -238,7 +365,8 @@ test('项目成员完成一项员工任务后仍可在新任务读取资料，�
 
  const next=await createTask('后续调查'),nextSession=randomUUID()
  actorFor(next.id,nextSession)
- const fresh=await f.started(nextSession),freshRef=reference((await f.service.list(f.owner,fresh,{})).rows[0]!)
+ const fresh=await f.started(nextSession),materials=await f.service.list(f.owner,fresh,{}),freshRef=reference(materials.rows[0]!)
+ assert.deepEqual(materials.artifacts.map(row=>row.artifactId),[artifact.artifactId])
  assert.match((await f.service.read(f.owner,fresh,freshRef)).excerpt,/第二段证据/)
  await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:after.revision,changes:[{roleId:f.employee.id,state:'removed'}]})
  await assert.rejects(f.service.read(f.owner,fresh,freshRef),{code:'teloa/version-conflict'})
@@ -285,7 +413,7 @@ test('真实知识发布账本：目录跟随知识改版，已读旧正文保�
  const saved=await knowledge.createPaste(f.actor,{requestId:randomUUID(),title:'正式项目文档',category:'reference',topics:[],scopeIds:['general'],markdown:'# 已使用的正式第一版\n'})
  const draft=await resources.create(f.actor,{requestId:randomUUID(),title:saved.item.title,scopeIds:saved.item.scopeIds,sourceId:markdownKnowledgeReferenceId(saved.item.id),sourceVersion:saved.version.contentHash}),resource=await resources.apply(f.actor,{draftId:draft.id,expectedVersion:draft.version})
  await f.edit([resource])
- f.runtime.ports.knowledgeCurrent=(db,owner,input)=>projectKnowledgeCurrent(db,owner,input,resources)
+ f.runtime.ports.knowledgeCurrent=(db,owner,input)=>projectKnowledgeCurrent(db,owner,input,resources,pool)
  const service=new ProjectKnowledgeService(f.runtime,resources),parent=await f.started('parent','published')
  const entry=(await service.list(f.owner,parent,{})).rows[0]!,ref=reference(entry)
  assert.equal((await service.read(f.owner,parent,ref)).excerpt,saved.version.markdown)

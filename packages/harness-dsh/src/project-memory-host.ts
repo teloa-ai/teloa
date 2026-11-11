@@ -1,24 +1,24 @@
 import {createHash} from 'node:crypto'
 import {combineWorkAccessLeases,ProjectMemoryExtractionService,type ProjectContextService,type ProjectRuntimeService,type ProjectExtractionEvent,type ProjectMemoryExtractionOptions,type ProjectMemoryExtractionPorts,type WorkBudgetService,type WorkAccessLease} from '@teloa/backend'
-import {WorkError} from '@teloa/contract'
+import {WorkError,resourceId} from '@teloa/contract'
 type Pool=ProjectContextService['pool']
 type PoolClient=Parameters<ProjectContextService['readInTransaction']>[0]
 
 export type ProjectMemoryHostMessage={ownerId:string;sessionId:string;messageId:string;sequence:number;text:string;actor:'owner'|'assistant'|'runtime';available:boolean;projectId:string|null;bindingVersion:number;settingsVersion:number;memoryMode:'enabled'|'off';derivedSourceIds?:string[]}
-export type ProjectMemoryContextSource={kind:'rule'|'memory'|'share'|'resource'|'personal'|'role';id:string;version:number;hash:string}
+export type ProjectMemoryContextSource={kind:'rule'|'memory'|'share'|'resource'|'artifact'|'personal'|'role';id:string;version:number;hash:string}
 export type ProjectMemoryContextSourceStatus='available'|'revised'|'withdrawn'|'unavailable'
 export type ProjectMemoryVerifiedEvidence={sourceId:string;ownerId:string;sessionId:string;messageId:string;receiptId:string;version:number;text:string;assertion:string;available:boolean;kind:'tool'|'artifact'}
-export type ProjectMemoryHostOptions={owner:string;pool:Pool;identity:{id:()=>string;now:()=>string};runtime:ProjectRuntimeService;context:ProjectContextService;loadMessage:(owner:string,sessionId:string,messageId:string,db?:PoolClient)=>Promise<ProjectMemoryHostMessage|null>;loadVerifiedEvidence?:(owner:string,sourceId:string,db?:PoolClient)=>Promise<ProjectMemoryVerifiedEvidence|null>;entryAvailable?:(db:PoolClient,owner:string,input:{entryId:string;entryVersion:number})=>Promise<boolean>;contextSourceStatus?:(db:PoolClient,owner:string,source:ProjectMemoryContextSource,event:ProjectExtractionEvent)=>Promise<ProjectMemoryContextSourceStatus>;generateAuthorized:(event:ProjectExtractionEvent,signal?:AbortSignal)=>Promise<unknown>;beforePublish?:(event:ProjectExtractionEvent,signal?:AbortSignal)=>Promise<void>;resultCurrent?:(event:ProjectExtractionEvent)=>void;finished?:ProjectMemoryExtractionPorts['finished'];report?:(code:string)=>void;worker?:ProjectMemoryExtractionOptions&{pollMs?:number}}
+export type ProjectMemoryHostOptions={owner:string;pool:Pool;identity:{id:()=>string;now:()=>string};runtime:ProjectRuntimeService;context:ProjectContextService;loadMessage:(owner:string,sessionId:string,messageId:string,db?:PoolClient)=>Promise<ProjectMemoryHostMessage|null>;loadVerifiedEvidence?:(owner:string,sourceId:string,db?:PoolClient)=>Promise<ProjectMemoryVerifiedEvidence|null>;entryAvailable?:(db:PoolClient,owner:string,input:{entryId:string;entryVersion:number;consumerSessionId?:string})=>Promise<boolean>;contextSourceStatus?:(db:PoolClient,owner:string,source:ProjectMemoryContextSource,event:ProjectExtractionEvent)=>Promise<ProjectMemoryContextSourceStatus>;generateAuthorized:(event:ProjectExtractionEvent,signal?:AbortSignal)=>Promise<unknown>;beforePublish?:(event:ProjectExtractionEvent,signal?:AbortSignal)=>Promise<void>;resultCurrent?:(event:ProjectExtractionEvent)=>void;finished?:ProjectMemoryExtractionPorts['finished'];report?:(code:string)=>void;worker?:ProjectMemoryExtractionOptions&{pollMs?:number}}
 const normalized=(value:string)=>value.normalize('NFKC').toLocaleLowerCase('en-US')
 const failureCode=(error:unknown)=>error instanceof WorkError?error.code:'teloa/unavailable'
 const stableId=(value:unknown)=>{const h=createHash('sha256').update(JSON.stringify(value)).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`}
 export const projectMemoryMessageSourceId=(message:Pick<ProjectMemoryHostMessage,'sessionId'|'messageId'|'sequence'>)=>JSON.stringify([message.sessionId,message.messageId,message.sequence])
 export const projectMemoryContextSourceId=(source:ProjectMemoryContextSource)=>JSON.stringify(['project-context',source.kind,source.id,source.version,source.hash])
 export function readProjectMemoryContextSource(value:string):ProjectMemoryContextSource|null{
- try{const row:unknown=JSON.parse(value);if(!Array.isArray(row)||row.length!==5||row[0]!=='project-context'||!['rule','memory','share','resource','personal','role'].includes(row[1])||typeof row[2]!=='string'||!row[2]||!Number.isSafeInteger(row[3])||row[3]<1||typeof row[4]!=='string'||!/^[a-f0-9]{64}$/.test(row[4]))return null;return {kind:row[1] as ProjectMemoryContextSource['kind'],id:row[2],version:row[3] as number,hash:row[4]}}catch{return null}
+ try{const row:unknown=JSON.parse(value);if(!Array.isArray(row)||row.length!==5||row[0]!=='project-context'||!['rule','memory','share','resource','artifact','personal','role'].includes(row[1])||typeof row[2]!=='string'||!row[2]||row[1]==='artifact'&&!resourceId(row[2])||!Number.isSafeInteger(row[3])||row[3]<1||typeof row[4]!=='string'||!/^[a-f0-9]{64}$/.test(row[4]))return null;return {kind:row[1] as ProjectMemoryContextSource['kind'],id:row[2],version:row[3] as number,hash:row[4]}}catch{return null}
 }
 /** 返回修订失配与实际撤回的不同状态；固定分享核分享修订，不跟随源条目新值。 */
-export async function projectMemoryContextSourceStatus(options:ProjectMemoryHostOptions,db:PoolClient,source:ProjectMemoryContextSource,event:ProjectExtractionEvent):Promise<ProjectMemoryContextSourceStatus>{
+export async function projectMemoryContextSourceStatus(options:ProjectMemoryHostOptions,db:PoolClient,source:ProjectMemoryContextSource,event:ProjectExtractionEvent,consumerSessionId?:string):Promise<ProjectMemoryContextSourceStatus>{
  const {owner,runtime,context}=options
  try{
   if(source.kind==='rule'||source.kind==='memory'){
@@ -26,7 +26,7 @@ export async function projectMemoryContextSourceStatus(options:ProjectMemoryHost
    if(!row||row.kind!==source.kind)return 'unavailable'
    await context.readInTransaction(db,owner,row.project_id)
    if(row.state==='withdrawn')return 'withdrawn'
-   if(options.entryAvailable&&!await options.entryAvailable(db,owner,{entryId:source.id,entryVersion:source.version}))return 'unavailable'
+   if(options.entryAvailable&&!await options.entryAvailable(db,owner,{entryId:source.id,entryVersion:source.version,...consumerSessionId?{consumerSessionId}:{}}))return 'unavailable'
    return row.version===source.version&&row.hash===source.hash?'available':'revised'
   }
   if(source.kind==='share'){
@@ -34,13 +34,19 @@ export async function projectMemoryContextSourceStatus(options:ProjectMemoryHost
    if(!row)return 'unavailable'
    await context.readInTransaction(db,owner,row.source_project_id);await context.readInTransaction(db,owner,row.target_project_id)
    if(row.revoked||row.state==='withdrawn')return 'withdrawn'
-   if(options.entryAvailable&&!await options.entryAvailable(db,owner,{entryId:row.entry_id,entryVersion:row.entry_version}))return 'unavailable'
+   if(options.entryAvailable&&!await options.entryAvailable(db,owner,{entryId:row.entry_id,entryVersion:row.entry_version,...consumerSessionId?{consumerSessionId}:{}}))return 'unavailable'
    return row.entry_version===source.version&&row.hash===source.hash?'available':'revised'
   }
   if(source.kind==='personal'){
    const row=(await db.query('select version,state,markdown from teloa_personal_memory_entries where owner_id=$1 and id=$2',[owner,source.id])).rows[0]
    if(!row)return 'unavailable';if(row.state==='withdrawn')return 'withdrawn'
    return row.version===source.version&&createHash('sha256').update(row.markdown).digest('hex')===source.hash?'available':'revised'
+  }
+  if(source.kind==='artifact'){
+   const fixed={projectId:event.projectId,artifactId:source.id,version:source.version,hash:source.hash}
+   await runtime.assertArtifactEvidenceInTransaction(db,owner,{...fixed,sessionId:event.sessionId})
+   if(consumerSessionId&&consumerSessionId!==event.sessionId)await runtime.assertArtifactEvidenceInTransaction(db,owner,{...fixed,sessionId:consumerSessionId})
+   return 'available'
   }
   const actor=await runtime.ports.inspect(owner,event.sessionId)
   if(source.kind==='resource'){
@@ -51,7 +57,7 @@ export async function projectMemoryContextSourceStatus(options:ProjectMemoryHost
   if(options.contextSourceStatus)return options.contextSourceStatus(db,owner,source,event)
   const role=(await runtime.ports.optionalMemories?.(db,owner,actor,'',false)??[]).find(row=>row.kind==='role'&&row.id===source.id)
   return !role?'unavailable':role.version===source.version&&role.hash===source.hash?'available':'revised'
- }catch(error){if(error instanceof WorkError&&['teloa/not-found','teloa/forbidden'].includes(error.code))return 'unavailable';throw error}
+ }catch(error){if(error instanceof WorkError&&['teloa/not-found','teloa/forbidden','teloa/source-unavailable','teloa/resource-withdrawn'].includes(error.code))return 'unavailable';throw error}
 }
 function sourceIdentity(value:string):{sessionId:string;messageId:string;sequence:number}|null{
  try{const row:unknown=JSON.parse(value);if(!Array.isArray(row)||row.length!==3||typeof row[0]!=='string'||typeof row[1]!=='string'||!Number.isSafeInteger(row[2])||row[2]<0)return null;return {sessionId:row[0],messageId:row[1],sequence:row[2] as number}}catch{return null}
@@ -106,7 +112,7 @@ export function createProjectMemoryHost(options:ProjectMemoryHostOptions):{servi
    const settings=(await db.query('select version,automatic from teloa_project_runtime_settings where project_id=$1 for update',[row.project_id])).rows[0]
    return {projectId:row.project_id,bindingVersion:row.version,policyVersion:(settings?.version??0)+1,memoryEnabled:row.memory_mode==='enabled',automatic:settings?.automatic??'decisions',...row.definition.state==='archived'?{blocked:'archived' as const}:{}}
   },
-  sourceAvailable:async(db,actor,event)=>{
+  sourceAvailable:async(db,actor,event,consumerSessionId)=>{
    if(actor!==owner)return false
    const message=await load(event.sessionId,event.messageId,db)
    if(!readable(owner,message)||message.sessionId!==event.sessionId||message.messageId!==event.messageId||message.projectId!==event.projectId||message.bindingVersion!==event.bindingVersion||message.settingsVersion+1!==event.policyVersion)return false
@@ -127,7 +133,7 @@ export function createProjectMemoryHost(options:ProjectMemoryHostOptions):{servi
     const id=pending.shift()!;if(seen.has(id))continue;seen.add(id);if(seen.size>1024)return false
     if(verifiedIdentity(id)!==null)continue
     const contextSource=readProjectMemoryContextSource(id)
-    if(contextSource){if(await projectMemoryContextSourceStatus({...options,entryAvailable:(db,actor,input)=>service.entryAvailableInTransaction(db,actor,input)},db,contextSource,event)!=='available')return false;continue}
+    if(contextSource){if(await projectMemoryContextSourceStatus({...options,entryAvailable:(db,actor,input)=>service.entryAvailableInTransaction(db,actor,input)},db,contextSource,event,consumerSessionId)!=='available')return false;continue}
     const identity=sourceIdentity(id);if(!identity)return false
     const ancestor=await load(identity.sessionId,identity.messageId,db)
     if(!readable(owner,ancestor)||ancestor.sequence!==identity.sequence||ancestor.memoryMode==='off'||projectMemoryMessageSourceId(ancestor)!==id)return false

@@ -75,6 +75,7 @@ export async function initializeArtifactPublications(pool:Pool){await initialize
  create index if not exists teloa_artifact_publications_original on teloa_artifact_publications(owner_id,source_artifact_id,published_at,artifact_id);
  create index if not exists teloa_artifact_publications_directory on teloa_artifact_publications(owner_id,published_at desc,artifact_id desc);
  create index if not exists teloa_artifact_publications_target_scope on teloa_artifact_publications(owner_id,(request_spec->'target'->>'scope'),published_at desc,artifact_id desc);
+ create index if not exists teloa_artifact_publications_target_project on teloa_artifact_publications(owner_id,(request_spec#>>'{target,projectId}'),artifact_id) where request_spec#>>'{target,kind}'='project';
  create index if not exists teloa_artifact_publications_record on teloa_artifact_publications(owner_id,(source_record->>'scope'),(source_record->>'type'),(source_record->>'id'),published_at,artifact_id) where source_record is not null;
  create or replace function teloa_reject_artifact_publication_mutation() returns trigger language plpgsql as $$ begin
  ${artifactPurgeDeleteAdmission(['owner_id','artifact_id'])}
