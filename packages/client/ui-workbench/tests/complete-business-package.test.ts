@@ -42,7 +42,7 @@ test('完整业务包ZIP往返保留全部13类静态资源、当前员工与正
  assert.equal(Object.keys(result.counts).length,13)
  assert.equal(result.counts['business-action'],2);assert.equal(result.counts['work-template'],2);assert.equal(result.counts['knowledge'],2)
  assert.ok(isIndustryManifest(result.item.manifest));const manifest=result.item.manifest,content=result.item.packageContent!
- assert.equal(manifest.format,'teloa.business-package/v4')
+ assert.equal(manifest.format,'teloa.business-package/v5');assert.equal(manifest.purpose,'team')
  const rows=inspectIndustryContent(manifest,content),role=rows.find(row=>row.id==='analyst')!,asset=rows.find(row=>row.id==='asset')!
  assert.ok(role.definition?.kind==='role');assert.equal(role.definition.fields.name,'当前分析员工');assert.equal(role.definition.fields.duty,'按当前职责核对并交付')
  assert.ok(asset.definition?.kind==='object-type');assert.equal(asset.definition.definition.title,'当前生效资产类型')
@@ -91,7 +91,7 @@ test('未绑定员工的业务知识校验当前正文摘要并作为v1基线进
  const input=await fixture(),markdown='# 业务通用资料\n\n这份资料没有绑定员工。',knowledge={title:'未绑定员工的业务知识',markdown,contentHash:createHash('sha256').update(markdown).digest('hex')}
  const result=await buildCompleteBusinessPackage({...input,knowledge:[knowledge]});assert.equal(result.counts.knowledge,3)
  assert.ok(isIndustryManifest(result.item.manifest));const resource=result.item.manifest.resources.find(row=>row.title===knowledge.title)!
- assert.equal(resource.kind,'knowledge');assert.equal(resource.version,'1.0.0');assert.ok(resource.source.kind==='local');const path=resource.source.path;assert.equal(decode(result.item.packageContent!.files.find(row=>row.path===path)!.bytes),markdown)
+ assert.equal(resource.kind,'knowledge');assert.equal(resource.version,input.packageVersion);assert.ok(resource.source.kind==='local');const path=resource.source.path;assert.equal(decode(result.item.packageContent!.files.find(row=>row.path===path)!.bytes),markdown)
  assert.equal(result.item.manifest.relations.some(row=>row.to===resource.id),false)
  const archive=await exportIndustryArchive(result.item),restored=await readIndustryArchive(archive.bytes,archive.name);assert.equal(restored.length,1);assert.deepEqual(restored[0]!.item!.packageContent!.files,result.item.packageContent!.files)
  await assert.rejects(buildCompleteBusinessPackage({...input,knowledge:[{...knowledge,contentHash:'a'.repeat(64)}]}),/正文摘要/)
@@ -166,7 +166,7 @@ test('当前正式业务配置替换原包看板资源和静态JSON，导出后�
  assert.deepEqual(configurations.map(row=>row.id),['current-business-configuration'])
  assert.equal(manifest.resources.some(row=>row.id==='soc-overview'),false);assert.equal(content.files.some(row=>row.path==='packages/package-1/dashboards/soc.json'),false)
  const sidecar=JSON.parse(decode(content.files.find(row=>row.path==='packages/package-1/source-manifest.json.txt')!.bytes));assert.equal(sidecar.resources.some((row:{kind:string})=>row.kind==='business-configuration'),false)
- const inspected=inspectIndustryContent(manifest,content).find(row=>row.id==='current-business-configuration')!;assert.ok(inspected.definition?.kind==='business-configuration');assert.deepEqual(inspected.definition.definition,configuration)
+ const inspected=inspectIndustryContent(manifest,content).find(row=>row.id==='current-business-configuration')!;assert.ok(inspected.definition?.kind==='business-configuration');assert.deepEqual(inspected.definition.definition,{...configuration,version:input.packageVersion})
  assert.equal(inspected.definition.definition.configuration.homePageId,'current-records');assert.deepEqual(content.files.find(row=>row.path==='packages/package-1/assets/diagram.png')!.bytes,new Uint8Array([0,255,13,77]))
  const archive=await exportIndustryArchive(result.item),restored=await readIndustryArchive(archive.bytes,archive.name);assert.equal(restored.length,1);assert.deepEqual(restored[0]!.item!.manifest,manifest);assert.deepEqual(restored[0]!.item!.packageContent!.files,content.files)
 })

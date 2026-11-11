@@ -1,5 +1,5 @@
 import {canonicalTemplateShare,templateShareResourceCapability,readTemplateShare,readTemplateSharePackageV2,readTemplateShareSubmission,templateShareDigest,readMcpConnectionSetup,type McpConnectionSetup,type RoleAvatarKey,type RoleResponsibility,type AnyTemplateSharePackage,type TemplateSharePackageV2,type TemplateShareSubject,type TemplateShareCapability,type TemplateShareProvenanceSource} from '@teloa/contract'
-import {industryResourceModelDependencies,type IndustryModelDependency} from '@teloa/contract'
+import {industryResourceModelDependencies,type IndustryModelDependency,type MarketResourceIdentity} from '@teloa/contract'
 import type {PreviewRole} from './role-preview.ts'
 import type {IndustryResource as Resource} from './industry-manifest.ts'
 
@@ -68,7 +68,7 @@ export function sharePackageSummary(pkg:SharePackage):ShareSummary{
 // ---- 计划：从真实来源白名单重建静态包 ----
 export type ShareRoleSource=Pick<PreviewRole,'id'|'name'|'kind'|'avatarKey'|'duty'|'dataScope'|'executionScope'|'skills'|'knowledge'>&{version?:number;responsibility?:PreviewRole['responsibility']|undefined}
 /** 技能来源：`name` 是员工绑定的原生技能名；`publicId` 表示官方目录固定引用，`text` 表示许可允许随包的静态正文。 */
-export type ShareSkillSource={name:string;title?:string;resourceId?:string;version?:string;text?:string;/** 同一技能入口下已核摘要的静态原文；路径相对于 SKILL.md。 */files?:readonly {path:string;text:string}[];license?:string;publisher?:string;sourceUrl?:string;publicId?:string;modelDependencies?:IndustryModelDependency[]}
+export type ShareSkillSource={name:string;title?:string;resourceId?:string;version?:string;identity?:MarketResourceIdentity;text?:string;/** 同一技能入口下已核摘要的静态原文；路径相对于 SKILL.md。 */files?:readonly {path:string;text:string}[];license?:string;publisher?:string;sourceUrl?:string;publicId?:string;modelDependencies?:IndustryModelDependency[]}
 export type ShareConnectionSource={serverName:string;title?:string;tools:string[];version?:string;setup?:McpConnectionSetup;/** 同一服务器的不同成员工具子集，不能按显示名合并。 */bindingKey?:string}
 export type SharePluginSource={packageName:string;version:string;title?:string}
 export type ShareKnowledgeSource={referenceId:string;id:string;title:string;version:string;text:string;roleIds:readonly string[];sourceVersion:string;license?:string}

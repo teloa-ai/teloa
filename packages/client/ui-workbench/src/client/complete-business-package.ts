@@ -1,5 +1,5 @@
 import {sha256Digest} from '@teloa/contract'
-import {WorkError,industryUpdateCanonical,isEmployeeKnowledgeContent,localizedMetadata,readBusinessActionDefinition,readBusinessDashboardResource,readBusinessObjectTypeDefinition,readBusinessViewDefinition,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type DigitalRole,type EmployeeKnowledgeContent,type BusinessDashboardResourceDefinition} from '@teloa/contract'
+import {WorkError,industryUpdateCanonical,isEmployeeKnowledgeContent,localizedMetadata,marketResourceIdentityKey,readBusinessActionDefinition,readBusinessDashboardResource,readBusinessObjectTypeDefinition,readBusinessViewDefinition,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type DigitalRole,type EmployeeKnowledgeContent,type BusinessDashboardResourceDefinition,type PackageApplicationPreset} from '@teloa/contract'
 import {readIndustryDirectory,validateIndustryPath,type IndustryContent} from './industry-directory.ts'
 import {inspectIndustryContent} from './industry-content.ts'
 import {isIndustryManifest,validateIndustryManifest,type IndustryManifest,type IndustryRelation,type IndustryResource} from './industry-manifest.ts'
@@ -8,7 +8,7 @@ import {validateManifest,type MarketItem} from './market-preview.ts'
 import type {ShareSkillSource} from './share-package-plan.ts'
 
 export type CompleteBusinessPackageRole={role:DigitalRole;origin?:{loadId:string;localId:string};documents:readonly EmployeeKnowledgeContent[];skills:readonly ShareSkillSource[]}
-export type CompleteBusinessPackageKnowledge={title:string;markdown:string;contentHash:string}
+export type CompleteBusinessPackageKnowledge={title:string;markdown:string;contentHash:string;sourceKey?:string}
 export type CompleteBusinessPackageInput={scope:string;packageId:string;packageVersion:string;title:string;description:string;english?:BusinessShareInput['english'];packages:readonly {loadId:string;loadScope?:string;item:MarketItem}[];roles:readonly CompleteBusinessPackageRole[];/** null表示尚无正式应用配置，仍保留原包待准备配置。 */configuration?:BusinessDashboardResourceDefinition|null;knowledge?:readonly CompleteBusinessPackageKnowledge[];declarations:Pick<BusinessShareInput,'objectTypes'|'views'|'actions'|'sources'|'available'>}
 export type CompleteBusinessPackageResult={item:MarketItem;counts:Record<string,number>;fileCount:number}
 const encode=(value:string)=>new TextEncoder().encode(value)
@@ -26,6 +26,8 @@ export function assertCompleteBusinessKnowledgeScope(scope:string,title:string,s
 /** 只组合调用方已读取的静态快照；正文与关联经过导入端同一份解析器，不读取执行记录或账户。 */
 export async function buildCompleteBusinessPackage(input:CompleteBusinessPackageInput):Promise<CompleteBusinessPackageResult>{
  const files=new Map<string,Uint8Array>(),resources=new Map<string,IndustryResource>(),relations:IndustryRelation[]=[],entrypoints=new Set<string>(),origins=new Map<string,string>()
+ const applicationPresets:PackageApplicationPreset[]=[]
+ const version=input.packageVersion.trim(),namespace='teloa.export.'+await hash(json([input.scope,input.packageId.trim()]))
  const addFile=(path:string,bytes:Uint8Array)=>{validateIndustryPath(path);if(files.has(path))fail('完整业务包内文件路径重复：'+path);files.set(path,Uint8Array.from(bytes))}
  const addResource=(resource:IndustryResource)=>{if(resources.has(resource.id))fail('多个业务包的资源标识冲突：'+resource.id+'。请先调整包内标识后重新导出。');resources.set(resource.id,structuredClone(resource))}
  const unique=(base:string)=>{let value=base,index=2;while(resources.has(value))value=base+'-'+index++;return value}
@@ -72,49 +74,50 @@ export async function buildCompleteBusinessPackage(input:CompleteBusinessPackage
    addResource(redirectResourceScope({...resource,source:{kind:'local',path:referencePrefix+reference.sourcePath.slice(folder.length)}},manifest.scope,input.scope,'current/scopes/package-'+(index+1)+'/',files,addFile,loadScope))
   }
   relations.push(...structuredClone(manifest.relations.filter(link=>included.has(link.from)&&included.has(link.to))));for(const id of manifest.entrypoints)if(included.has(id))entrypoints.add(id)
+  applicationPresets.push(...(manifest.applicationPresets??[]).filter(preset=>included.has(preset.role)&&included.has(preset.application)))
  }
- for(const [index,knowledge] of (input.knowledge??[]).entries()){
+ for(const knowledge of input.knowledge??[]){
   const bytes=typeof knowledge.markdown==='string'?encode(knowledge.markdown):new Uint8Array()
   if(typeof knowledge.title!=='string'||!knowledge.title.trim()||knowledge.title.length>120||typeof knowledge.markdown!=='string'||!knowledge.markdown.trim()||!bytes.length||bytes.length>2*1024*1024||await hash(bytes)!==knowledge.contentHash)fail('业务知识的标题、正文摘要或2 MiB大小边界不正确。')
-  const id=unique('business-knowledge-'+(index+1)),path='current/knowledge/'+id+'.md'
-  addFile(path,bytes);addResource({id,kind:'knowledge',title:knowledge.title,version:'1.0.0',required:true,source:{kind:'local',path}})
+  const id=unique('business-knowledge-'+await hash(json(knowledge.sourceKey??[knowledge.title,knowledge.contentHash]))),path='current/knowledge/'+id+'.md'
+  addFile(path,bytes);addResource({id,kind:'knowledge',title:knowledge.title,version,required:true,source:{kind:'local',path}})
  }
  const roleIds=new Set<string>(),roleOrigins=new Set<string>(),skillDefinitions=new Map<string,{id:string;signature:string}>()
- for(const [index,source] of [...input.roles].sort((a,b)=>order(a.role.id,b.role.id)).entries()){
+ for(const source of [...input.roles].sort((a,b)=>order(a.role.id,b.role.id))){
   const {role}=source
   if(role.kind!=='employee'||role.state==='retired'||!role.scopes.includes(input.scope)||roleIds.has(role.id))fail('员工快照不属于当前业务、已离职或身份重复：'+role.name)
   if(role.scopes.length!==1||role.scopes[0]!==input.scope)throw completeBusinessCrossScope(role.name,input.scope)
   roleIds.add(role.id)
   let localId:string
-  if(source.origin){const identity=source.origin.loadId+'\0'+source.origin.localId;localId=origins.get(identity)??fail('员工「'+role.name+'」缺少对应的来源资源。');if(resources.get(localId)?.kind!=='role'||roleOrigins.has(identity))fail('员工来源资源重复或类型不匹配：'+role.name);roleOrigins.add(identity)}else localId=unique('employee-'+(index+1))
+  if(source.origin){const identity=source.origin.loadId+'\0'+source.origin.localId;localId=origins.get(identity)??fail('员工「'+role.name+'」缺少对应的来源资源。');if(resources.get(localId)?.kind!=='role'||roleOrigins.has(identity))fail('员工来源资源重复或类型不匹配：'+role.name);roleOrigins.add(identity)}else localId=unique('employee-'+await hash(json(role.id)))
   const body=readRoleTemplateDefinition({format:'teloa.role/v1',name:role.name,kind:role.kind,duty:role.duty,dataScope:role.dataScope,executionScope:role.executionScope,...(role.avatarKey?{avatarKey:role.avatarKey}:{}),...(role.responsibility?{responsibility:role.responsibility}:{}),...(role.runtimeConfig?{runtimeConfig:role.runtimeConfig}:{})}).definition
   const existing=resources.get(localId),path='current/employees/'+localId+'.json'
   addFile(path,json({format:'teloa.role/v1',...body}))
-  const {localized:_localized,...metadata}=existing??{id:localId,kind:'role' as const,title:role.name,version:input.packageVersion,required:true,source:{kind:'local' as const,path}}
-  resources.set(localId,{...metadata,title:role.name,source:{kind:'local',path}})
+  resources.set(localId,{id:localId,kind:'role',title:role.name,version,required:existing?.required??true,source:{kind:'local',path}})
   for(let i=relations.length-1;i>=0;i--)if(relations[i]!.from===localId&&['role-knowledge','role-skill'].includes(relations[i]!.kind))relations.splice(i,1)
   if(source.documents.length!==role.knowledge.length||new Set(source.documents.map(row=>row.resourceId)).size!==source.documents.length)fail('员工「'+role.name+'」的知识正文不完整或重复。')
-  for(const [documentIndex,document] of [...source.documents].sort((a,b)=>order(a.resourceId,b.resourceId)).entries()){
+  for(const document of [...source.documents].sort((a,b)=>order(a.resourceId,b.resourceId))){
    if(!isEmployeeKnowledgeContent(document)||document.roleId!==role.id||document.resource.ownerId!==role.ownerId||!role.knowledge.includes(document.resourceId)||await hash(encode(document.markdown))!==document.contentHash)fail('员工「'+role.name+'」的当前知识正文身份或摘要不匹配。')
    assertCompleteBusinessKnowledgeScope(input.scope,document.title,document.resource.scopeIds)
-   const id=unique('employee-'+(index+1)+'-knowledge-'+(documentIndex+1)),path='current/knowledge/'+id+'.md'
-   addFile(path,encode(document.markdown));addResource({id,kind:'knowledge',title:document.title,version:'1.0.0',required:true,source:{kind:'local',path}});relations.push({kind:'role-knowledge',from:localId,to:id})
+   const id=unique('employee-knowledge-'+await hash(json([localId,document.documentId]))),path='current/knowledge/'+id+'.md'
+   addFile(path,encode(document.markdown));addResource({id,kind:'knowledge',title:document.title,version,required:true,source:{kind:'local',path}});relations.push({kind:'role-knowledge',from:localId,to:id})
   }
   if(new Set(source.skills.map(row=>row.name)).size!==source.skills.length||role.skills.some(name=>!source.skills.some(row=>row.name===name)))fail('员工「'+role.name+'」的技能静态正文不完整或重复。')
-  for(const [skillIndex,name] of [...role.skills].sort(order).entries()){
+  for(const name of [...role.skills].sort(order)){
    const skill=source.skills.find(row=>row.name===name)!,entries=skill.files?.map(row=>({...row}))??(skill.text?[{path:'SKILL.md',text:skill.text}]:[])
    if(!entries.length||!entries.some(row=>row.path==='SKILL.md')||skill.text!==undefined&&entries.find(row=>row.path==='SKILL.md')?.text!==skill.text)fail('技能「'+name+'」缺少一致的 SKILL.md 与静态附件，不能生成完整业务 ZIP。')
    if(new Set(entries.map(row=>row.path)).size!==entries.length)fail('技能「'+name+'」的静态文件路径重复。')
-   const signature=industryUpdateCanonical({version:skill.version??'1.0.0',files:[...entries].sort((a,b)=>order(a.path,b.path))}),previous=skillDefinitions.get(name)
+   const signature=industryUpdateCanonical({identity:skill.identity,version:skill.version,modelDependencies:skill.modelDependencies,files:[...entries].sort((a,b)=>order(a.path,b.path))}),previous=skillDefinitions.get(name)
    if(previous&&previous.signature!==signature)fail('同一技能「'+name+'」有不同的静态版本，不能合并为一个业务包。')
    let id=previous?.id
    if(!id){
-    const original=skill.resourceId?resources.get(skill.resourceId):undefined
+    const identity=skill.identity,key=identity?marketResourceIdentityKey(identity):undefined
+    const original=skill.resourceId?resources.get(skill.resourceId):key?[...resources.values()].find(row=>row.identity&&marketResourceIdentityKey(row.identity)===key):undefined
     if(original&&original.kind!=='skill')fail('技能来源标识被其他资源占用：'+skill.resourceId)
-    id=original?.id??unique('employee-'+(index+1)+'-skill-'+(skillIndex+1));const prefix='current/skills/'+id+'/'
+    id=original?.id??unique('skill-'+name);const prefix='current/skills/'+id+'/'
     for(const entry of entries){validateIndustryPath(entry.path);addFile(prefix+entry.path,encode(entry.text))}
-    const {localized:_localized,...metadata}=original??{id,kind:'skill' as const,title:skill.title??name,version:skill.version??'1.0.0',required:true,source:{kind:'local' as const,path:prefix+'SKILL.md'}}
-    resources.set(id,{...metadata,title:skill.title??name,version:skill.version??original?.version??'1.0.0',source:{kind:'local',path:prefix+'SKILL.md'}});skillDefinitions.set(name,{id,signature})
+    const modelDependencies=skill.modelDependencies??(identity?undefined:original?.modelDependencies)
+    resources.set(id,{id,kind:'skill',title:skill.title??name,version:identity?skill.version??version:version,required:original?.required??true,source:{kind:'local',path:prefix+'SKILL.md'},...(identity?{identity}:{}),...(modelDependencies?{modelDependencies}:{})});skillDefinitions.set(name,{id,signature})
    }
    relations.push({kind:'role-skill',from:localId,to:id})
   }
@@ -127,21 +130,23 @@ export async function buildCompleteBusinessPackage(input:CompleteBusinessPackage
  }
  for(const [kind,rows] of [['object-type',input.declarations.objectTypes],['business-view',input.declarations.views],['business-action',input.declarations.actions]] as const){if(new Set(rows.map(row=>row.localId)).size!==rows.length)fail('当前业务声明标识重复：'+kind);for(const row of rows)setDeclaration(kind,row)}
  const sourceIds=new Set<string>()
- for(const [index,source] of input.declarations.sources.entries()){
+ for(const source of input.declarations.sources){
   if(sourceIds.has(source.sourceId))fail('当前业务数据源声明重复：'+source.sourceId);sourceIds.add(source.sourceId)
   const matching=[...resources.values()].find(resource=>resource.kind==='data-source'&&resource.source.kind==='local'&&readIndustryDataSourceDefinition(JSON.parse(decode(files.get(resource.source.path)!))).sourceId===source.sourceId)
   const original=matching?.source.kind==='local'?readIndustryDataSourceDefinition(JSON.parse(decode(files.get(matching.source.path)!))):undefined
-  const definition=readIndustryDataSourceDefinition({...original,format:'teloa.data-source/v1',sourceId:source.sourceId,scopes:[input.scope],...(source.sourceNoun?{sourceNoun:source.sourceNoun}:{})}),id=matching?.id??unique('business-source-'+(index+1)),path='current/declarations/sources/'+id+'.json'
-  addFile(path,json(definition));resources.set(id,{id,kind:'data-source',title:definition.sourceNoun??source.sourceId,version:matching?.version??input.packageVersion,required:matching?.required??true,source:{kind:'local',path}})
+  const definition=readIndustryDataSourceDefinition({...original,format:'teloa.data-source/v1',sourceId:source.sourceId,scopes:[input.scope],...(source.sourceNoun?{sourceNoun:source.sourceNoun}:{})}),id=matching?.id??unique('business-source-'+await hash(json(source.sourceId))),path='current/declarations/sources/'+id+'.json'
+  addFile(path,json(definition));resources.set(id,{id,kind:'data-source',title:definition.sourceNoun??source.sourceId,version,required:matching?.required??true,source:{kind:'local',path}})
  }
  if(configuration){
   const existing=resources.get(configuration.id)
   if(existing&&existing.kind!=='business-configuration')fail('当前正式业务页面配置标识与其他资源冲突：'+configuration.id)
   const path='current/configuration/'+configuration.id+'.json'
-  addFile(path,json(configuration));resources.set(configuration.id,{id:configuration.id,kind:'business-configuration',title:configuration.configuration.title,version:configuration.version,required:true,source:{kind:'local',path}})
+  addFile(path,json({...configuration,version}));resources.set(configuration.id,{id:configuration.id,kind:'business-configuration',title:configuration.configuration.title,version,required:true,source:{kind:'local',path}})
  }
  const facade=input.english?{localized:{title:localizedMetadata({original:input.title,defaultLocale:'en',locales:{'zh-CN':input.title,en:input.english.title}}),description:localizedMetadata({original:input.description,defaultLocale:'en',locales:{'zh-CN':input.description,en:input.english.description}})}}:{}
- const manifest=validateIndustryManifest({format:'teloa.business-package/v4',id:input.packageId,version:input.packageVersion,title:input.title,description:input.description,domain:input.scope,scope:input.scope,...facade,resources:[...resources.values()].sort((a,b)=>order(a.id,b.id)),relations:relations.sort((a,b)=>order(a.kind+'\0'+a.from+'\0'+a.to,b.kind+'\0'+b.from+'\0'+b.to)),entrypoints:[...entrypoints].sort(order)})
+ // 投影和重建的定义属于本次团队分发身份。原始发行的身份只随其固定内容保留。
+ const releases=await Promise.all([...resources.values()].sort((a,b)=>order(a.id,b.id)).map(async resource=>({...resource,identity:resource.identity??{namespace,name:resource.kind+'-'+await hash(json(resource.id))}})))
+ const manifest=validateIndustryManifest({format:'teloa.business-package/v5',purpose:'team',identity:{namespace,name:'team'},id:input.packageId,version,title:input.title,description:input.description,domain:input.scope,scope:input.scope,...facade,resources:releases,relations:relations.sort((a,b)=>order(a.kind+'\0'+a.from+'\0'+a.to,b.kind+'\0'+b.from+'\0'+b.to)),entrypoints:[...entrypoints].sort(order),...(applicationPresets.length?{applicationPresets}:{})})
  addFile('teloa.json',json(manifest))
  const item=await readIndustryDirectory([...files].map(([path,bytes])=>({path,size:bytes.length,read:async()=>bytes})),'teloa.json',input.title)
  validateClosure(manifest,item.packageContent!)
@@ -171,7 +176,8 @@ function redirectResourceScope(resource:IndustryResource,sourceScope:string,targ
   if(![sourceScope,targetScope,'template',loadScope].includes(configuration.scope))fail('业务页面配置不属于本加载的业务范围：'+resource.id)
   projected=readBusinessDashboardResource({...value,configuration:{...configuration,scope:targetScope,definitions:configuration.definitions.map(row=>({...row,definition:{...row.definition,domain:targetScope}}))}})
  }
- const path=prefix+resource.id+'.json';addFile(path,json(projected));return {...resource,source:{kind:'local',path}}
+ if(industryUpdateCanonical(raw)===industryUpdateCanonical(projected))return resource
+ const {identity:_identity,...metadata}=resource,path=prefix+resource.id+'.json';addFile(path,json(projected));return {...metadata,source:{kind:'local',path}}
 }
 
 function validateClosure(manifest:IndustryManifest,content:IndustryContent){

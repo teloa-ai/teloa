@@ -47,6 +47,13 @@ import {createManagedRunSkillScope} from '../../harness-dsh/src/managed-run-skil
 import {createSkillHttpAuthorizer} from '../../harness-dsh/src/skill-http-authorization.ts'
 import {registerSkillHttpApplicationTool} from '../../harness-dsh/src/application-skill-http.ts'
 import {isManagedSkillWinner} from '../../harness-dsh/src/skill-secrets.ts'
+import {createMarketContentHandler} from '../../harness-dsh/src/market-content.ts'
+import {createMarketContentApi} from '../../client/ui-workbench/src/client/market-content-api.ts'
+import {createCompleteBusinessSource} from '../../client/ui-workbench/src/client/complete-business-source.ts'
+import {resolveCompleteBusinessShareSkills} from '../../client/ui-workbench/src/client/template-share-skill-sources.ts'
+import {createBusinessShareApi} from '../../client/ui-workbench/src/client/business-share-flow.ts'
+import {readIndustryArchive} from '../../client/ui-workbench/src/client/industry-archive.ts'
+import {isIndustryManifest} from '../../client/ui-workbench/src/client/industry-manifest.ts'
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},bytes=(s:string)=>new TextEncoder().encode(s),hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 const fields=(role:DigitalRole)=>{const {id,ownerId,state,version,createdAt,updatedAt,...value}=role;return value}
@@ -57,7 +64,7 @@ async function fixture(t:TestContext,count=2,declared=false,scope='SOC',needsMod
  let modelReady=true;const models=async()=>modelReady?'ready' as const:'unavailable' as const
  const owner=randomUUID(),actor={ownerId:owner,scopeIds:[scope]},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),history=new TeamConfigurationRevisionService(pool)
  const methodIdentity={namespace:'example.methods',name:'restore-method'}
- const atomic=async(version:string)=>(await market.import({ownerId:owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'分析方法'},metadata:{id:'restore-method',...(newFormat?{identity:methodIdentity}:{}),title:'分析方法',version,categories:[],...needsModel?{modelDependencies:[{catalogId:'example.reader',version:'1.0.0',usage:'extraction',required:true}]}:{}},files:[{path:'SKILL.md',bytes:bytes('---\nname: restore-method\ndescription: 分析方法\n---\n方法正文 '+version)}]})).content
+ const atomic=async(version:string)=>(await market.import({ownerId:owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'分析方法'},metadata:{id:'restore-method',...(newFormat?{identity:methodIdentity}:{}),title:'分析方法',version,categories:[],...needsModel?{modelDependencies:[{catalogId:'example.reader',version:'1.0.0',usage:'extraction',required:true}]}:{}},files:[{path:'SKILL.md',bytes:bytes('---\nname: restore-method\ndescription: 分析方法\nlicense: MIT\n---\n方法正文 '+version)}]})).content
  const first=await atomic('1.0.0'),second=await atomic('2.0.0'),aliases=Array.from({length:count},(_,i)=>'method-'+String(i).padStart(3,'0'))
  const manifest={format:'teloa.business-package/v2',id:'restore-team',title:'研究工作',version:'1.0.0',domain:scope,description:'研究工作',resources:[{id:'analyst',kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},...aliases.map(id=>({id,kind:'skill',title:'分析方法 '+id,version:'1.0.0',required:true,source:{kind:'public',id:'restore-method',version:'1.0.0'}})),...withNative?[{id:'connection',kind:'mcp',title:'资料连接',version:'1.0.0',required:true,source:{kind:'local',path:'connection.json'}}]:[]],relations:aliases.map(to=>({kind:'role-skill',from:'analyst',to})),entrypoints:[aliases[0]]}
  const packageDefinition=newFormat?{...manifest,format:'teloa.business-package/v5',identity:{namespace:'example.teams',name:manifest.id},scope,purpose:'team',resources:manifest.resources.map(item=>({...item,identity:item.kind==='skill'?methodIdentity:{namespace:'example.teams',name:item.id}}))}:manifest
@@ -90,6 +97,33 @@ async function reviewedUpgrade(f:Awaited<ReturnType<typeof fixture>>,choices:Par
  try{await f.loads.upgrade(f.owner,command);assert.fail('必须先核对实际技能采用')}catch(error){if(!(error instanceof WorkError)||error.details?.reason!=='industry-skill-adoption-review')throw error;return {...command,skillAdoptionDigest:readIndustrySkillUpgradePreview(error.details!.skillAdoptions).digest}}
 }
 async function upgrade(f:Awaited<ReturnType<typeof fixture>>){return (await f.loads.upgrade(f.owner,await reviewedUpgrade(f))).successor}
+
+test('团队完整 ZIP 随实际采用的 Skill 版本导出，默认工作区同名安装仍保持原版',async t=>{
+ const f=await fixture(t,1,true,'export-scope',false,false,true),{owner,scope}=f
+ assert.notEqual(f.old.id,f.latest.id)
+ const client=await pool.connect()
+ try{assert.equal((await readSkillAvailabilityByName(client,owner,'restore-method'))?.installationId,f.old.id)}finally{client.release()}
+ const market=createMarketContentApi(createMarketContentHandler(owner,async()=>({
+  import:(actor,input)=>f.market.import(actor,input),get:(actor,input)=>f.market.get(actor,input),getImport:(actor,input)=>f.market.getImport(actor,input),list:(actor,input)=>f.market.list(actor,input),
+  importGithub:async()=>assert.fail('测试不访问外网'),importGithubSkill:async()=>assert.fail('测试不访问外网'),
+ })))
+ const roles=new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),{get:async()=>assert.fail()},f.roles)
+ const loads={get:(loadId:string)=>f.loads.get(owner,{loadId}),list:async()=>(await f.loads.list(owner,{})).items}
+ const declarations={read:async()=>({objectTypes:[],views:[],actions:[],sources:[],available:{workTemplates:[],executionTools:[]}})}
+ const source=createCompleteBusinessSource({declarations,loads,roles:{list:()=>f.roles.list(owner,{})},industryRoles:{list:async()=>(await roles.list(owner,{})).items},industryKnowledge:{list:async()=>[]},market,resources:{directory:async()=>({drafts:[],resources:[]}),sources:async()=>[],listKnowledgeVersions:async()=>[],readKnowledgeVersion:async()=>assert.fail()},skills:targets=>resolveCompleteBusinessShareSkills(targets,{contents:market,loads,skills:{list:()=>f.installer.list(owner,{}),preview:source=>f.installer.preview(owner,{source}),observe:async()=>assert.fail('有采用项时不能查全局同名安装')}})})
+ const share=createBusinessShareApi(declarations,market,source).complete!,description='当前采用的分析方法'
+ const preview=await share.plan({...await source.read(scope),packageId:'export-team',packageVersion:'1.0.0',title:'团队导出',description})
+ const archive=await share.download(preview.item,preview.inspection.digest,description),[entry]=await readIndustryArchive(archive.bytes,archive.name)
+ assert.ok(entry?.item);const manifest=entry.item.manifest
+ assert.ok(isIndustryManifest(manifest));const method=manifest.resources.find(row=>row.id==='method-000')!
+ assert.equal(method.version,'2.0.0');assert.deepEqual(method.identity,{namespace:'example.methods',name:'restore-method'})
+ assert.ok(manifest.relations.some(row=>row.kind==='role-skill'&&row.from==='analyst'&&row.to===method.id))
+ const imported=await market.importIndustry(entry.item),fixed=await f.market.get({ownerId:owner,kind:'human'},{contentId:imported.contentStorage!.contentId})
+ const provided=fixed.provides.find(row=>row.resourceId===method.id)!,entryText=new TextDecoder().decode(fixed.files.find(row=>row.path===provided.path)!.bytes)
+ assert.match(entryText,/方法正文 2\.0\.0/)
+ const after=await pool.connect()
+ try{assert.equal((await readSkillAvailabilityByName(after,owner,'restore-method'))?.installationId,f.old.id)}finally{after.release()}
+})
 
 async function skillWork(f:Awaited<ReturnType<typeof fixture>>,installation=f.latest,beforeBindings?:()=>Promise<void>){
  const {TaskService}=await import('../src/work/tasks.ts'),{TaskRunService}=await import('../src/work/task-runs.ts'),{ObjectConversationService}=await import('../src/work/object-conversations.ts')

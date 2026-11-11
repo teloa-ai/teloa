@@ -56,8 +56,18 @@ test('正文读取期间本地声明变化时拒绝导出旧声明与新正文�
 
 test('同名技能的安装正文发生变化时也拒绝混合快照',async()=>{
  const f=fixture();f.ports.roles.list=async()=>[{...role,skills:['method']}]
- f.ports.skills=async()=>[{name:'method',text:f.reads()?'changed':'old'}] as never
+ f.ports.skills=async()=>[[{name:'method',text:f.reads()?'changed':'old'}]] as never
  await assert.rejects(f.source.read('general'),{code:'teloa/version-conflict'})
+})
+
+test('本机原件和已撤回的知识投影不进入完整业务下载',async()=>{
+ const f=fixture(),directory=f.ports.resources.directory
+ const privateMaterial={...resource(30,'private-material-original'),sourceId:'local_material_'+id(30)}
+ f.ports.resources.directory=async()=>{const value=await directory();return {...value,resources:[...value.resources.map(row=>row.id===raw.id?row:{...row,status:'withdrawn' as const}),privateMaterial]}}
+ f.ports.resources.readKnowledgeVersion=async()=>assert.fail('已撤回投影不能回落到独立知识正文')
+ const snapshot=await f.source.read('general')
+ assert.deepEqual(snapshot.knowledge,[])
+ assert.equal(snapshot.roles[0]!.documents[0]!.markdown,text)
 })
 
 test('完整业务导出预览与下载绑定实际字节和用途，修改后拒绝下载',async()=>{

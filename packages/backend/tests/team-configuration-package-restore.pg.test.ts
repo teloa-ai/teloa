@@ -1,11 +1,15 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {mkdtemp,realpath,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {MarketContentStore} from '../src/market/content-store.ts'
+import {MarketLibraryService} from '../src/market/library.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
@@ -16,13 +20,27 @@ import {TeamConfigurationRevisionService,beginTeamConfigurationChange} from '../
 import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
 import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
-import {WorkError} from '@teloa/contract'
+import {WorkError,type DigitalRole} from '@teloa/contract'
 import {applicationDefinition} from './fixtures/application-package.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {TaskTransitions} from '../src/work/task-transitions.ts'
 import {BusinessScopeService} from '../src/work/business-scopes.ts'
 import {BusinessDataService} from '../src/work/business-data.ts'
 import {BusinessDefinitionSourceReader} from '../src/work/business-definition-source.ts'
+import {ApplicationAccessService} from '../src/work/application-access.ts'
+import {RoleMemoryService} from '../src/work/role-memory.ts'
+import {ProjectService} from '../src/work/projects.ts'
+import {ProjectContextService} from '../src/work/project-context.ts'
+import {ProjectRuntimeService} from '../src/work/project-runtime.ts'
+import {MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.ts'
+import {MarkdownKnowledgeCatalog} from '../src/capabilities/markdown-knowledge-catalog.ts'
+import {createMarketContentHandler} from '../../harness-dsh/src/market-content.ts'
+import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
+import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
+import {createMarketContentApi} from '../../client/ui-workbench/src/client/market-content-api.ts'
+import {createCompleteBusinessSource} from '../../client/ui-workbench/src/client/complete-business-source.ts'
+import {createBusinessShareApi} from '../../client/ui-workbench/src/client/business-share-flow.ts'
+import {readIndustryArchive} from '../../client/ui-workbench/src/client/industry-archive.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
@@ -76,7 +94,7 @@ test('包内对象恢复按实际台账定义预览，新增来源记录使旧�
  assert.equal((await loads.get(owner,{loadId:active.loadId})).status,'active')
  assert.equal((await pool.query('select snapshot_hash from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2',[owner,scope])).rows[0]?.snapshot_hash,observed.items[0]!.snapshotHash)
 })
-async function fixture(){
+async function fixture<T=undefined>(beforeUpgrade?:(context:{owner:string;scope:string;role:DigitalRole})=>Promise<T>){
  const owner=randomUUID(),scope='soc',actor={ownerId:owner,kind:'human' as const,scopeIds:[scope]},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),revisions=new TeamConfigurationRevisionService(pool),roles=new RoleService(pool,identity)
  const source=async(version:string)=>{
   const app={...applicationDefinition(),version,companionSkills:[]},manifest={format:'teloa.business-package/v5',id:'team',identity:{namespace:'example.teams',name:'team'},title:'恢复团队',version,domain:scope,scope,description:'跨升级恢复',resources:[{id:'app',identity:app.identity,kind:'application',title:'日志',version,required:true,source:{kind:'local',path:'app.json'}},{id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:[{kind:'role-connection',from:'analyst',to:'app'}],entrypoints:[]}
@@ -84,10 +102,81 @@ async function fixture(){
  }
  const first=await source('1.0.0'),space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner),load=await loads.create(owner,{requestId:randomUUID(),contentId:first.id,contentHash:first.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
  const employee=await new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail()},roles).instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(i=>i.kind==='role')!.instanceId}),target=(await revisions.current(actor,{scope})).revision!,next=await source('2.0.0')
+ const seeded=await beforeUpgrade?.({owner,scope,role:employee.role!})
  const {successor}=await loads.upgrade(owner,{requestId:randomUUID(),loadId:load.id,candidateContentId:next.id,expectedMappingHash:load.mappingHash,choices:{resources:{app:'candidate'},roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'}})
  const planner=new TeamPackageRestorationPlanner(loads,market),prepare=async()=>{const db=await pool.connect();try{await db.query('begin isolation level repeatable read');const comparison=await revisions.compareInTransaction(db,actor,{scope,version:target.version}),result=await planner.prepareInTransaction(db,actor,comparison);await db.query('commit');return result!}catch(error){await db.query('rollback');throw error}finally{db.release()}}
- return {owner,scope,actor,market,loads,revisions,roles,load,successor,employee,target,planner,prepare}
+ return {owner,scope,actor,market,loads,revisions,roles,load,successor,employee,target,planner,prepare,seeded}
 }
+
+test('真实团队升级、回滚和下载重装各自保留旧记忆与当前来源许可',async t=>{
+ const root=await realpath(await mkdtemp(join(tmpdir(),'teloa-team-memory-')));t.after(()=>rm(root,{recursive:true,force:true}))
+ const memories=new RoleMemoryService(pool,identity),projects=new ProjectService(pool,identity),context=new ProjectContextService(pool,identity),tasks=new TaskService(pool,identity),knowledge=new MarkdownKnowledgeService(pool,root,'default',identity),catalog=new MarkdownKnowledgeCatalog(knowledge)
+ const roleText='employee-memory-private-'+randomUUID(),projectText='project-memory-private-'+randomUUID(),taskText='runtime-task-private-'+randomUUID(),knowledgeText='可随当前业务分发的操作资料。'
+ const f=await fixture(async({owner,scope,role})=>{
+  const actor={ownerId:owner,kind:'human' as const,scopeIds:[scope]}
+  const task=await tasks.create(owner,{requestId:randomUUID(),fields:{title:'原始记忆依据',goal:taskText,scope}})
+  const candidate=await memories.create(actor,{requestId:randomUUID(),roleId:role.id,expectedRoleVersion:role.version,title:'已确认员工经验',markdown:roleText,source:{kind:'task',id:task.id,version:task.version},visibility:{kind:'role',scopeIds:[scope]}})
+  const memory=await memories.confirm(actor,{requestId:randomUUID(),memoryId:candidate.id,expectedStateVersion:candidate.stateVersion})
+  const fields={scope,title:'原项目',goal:'核对运营资料',state:'planning',dueDate:null,links:[],references:[]},project=await projects.create(owner,{requestId:randomUUID(),fields})
+  await context.mutate(owner,{requestId:randomUUID(),projectId:project.id,expectedVersion:0,change:{kind:'save-entry',entryId:null,entryKind:'memory',topic:'跟进原线索',markdown:projectText}})
+  const saved=await context.get(owner,{projectId:project.id})
+  const published=await knowledge.createPaste(actor,{requestId:randomUUID(),title:'公开给本团队的手册',markdown:knowledgeText,category:'sop',topics:[],scopeIds:[scope]})
+  return {task,memory,fields,project,saved,published}
+ })
+ const {owner,scope,actor}=f,{task,memory,fields,project,saved,published}=f.seeded!,roleId=f.employee.role!.id
+ const sessionId=randomUUID(),otherSession=randomUUID(),runtime=new ProjectRuntimeService(pool,identity,{inspect:async(self,id)=>{
+  assert.equal(self,owner);return {sessionId:id,title:'项目对话',scope:id===sessionId?scope:'general',kind:'ordinary',submitted:false,running:false}
+ }})
+ t.after(()=>runtime.dispose())
+ await runtime.bind(owner,{requestId:randomUUID(),sessionId,projectId:project.id,expectedVersion:0,memoryMode:'enabled'})
+ const prepare=()=>runtime.prepare(owner,{sessionId,messageId:randomUUID(),query:'跟进原线索'})
+ const afterUpgrade=(await f.roles.get(owner,roleId))!
+ assert.equal((await f.loads.get(owner,{loadId:f.successor.id})).templateVersion,'2.0.0')
+ assert.equal((await memories.confirmedForRun(pool,owner,scope,afterUpgrade))[0]?.id,memory.id)
+ assert.ok((await prepare())!.text.includes(projectText))
+ await assert.rejects(runtime.bind(owner,{requestId:randomUUID(),sessionId:otherSession,projectId:project.id,expectedVersion:0,memoryMode:'enabled'}),{code:'teloa/forbidden'})
+ await new TaskTransitions(pool,identity).change(owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ const restore=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,f.planner)
+ const review=await restore.preview(actor,{scope,version:f.target.version});assert.deepEqual(review.blockers,[])
+ const receipt=await restore.confirm(actor,{scope,version:f.target.version,requestId:randomUUID(),previewHash:review.previewHash})
+ const restoredLoad=await f.loads.get(owner,{loadId:receipt.result.snapshot.packages[0]!.loadId}),restoredRole=(await f.roles.get(owner,roleId))!
+ assert.equal(restoredLoad.templateVersion,'1.0.0')
+ assert.deepEqual(await context.get(owner,{projectId:project.id}),saved)
+ assert.ok((await prepare())!.text.includes(projectText))
+ assert.deepEqual(await memories.confirmedForRun(pool,owner,scope,restoredRole),[])
+ assert.equal((await memories.readVersion(actor,{roleId,memoryId:memory.id,version:1})).content.markdown,roleText)
+ await assert.rejects(memories.confirmedForRun(pool,owner,'other',restoredRole),{code:'teloa/forbidden'})
+ const otherProject=await projects.create(owner,{requestId:randomUUID(),fields:{...fields,title:'新项目'}})
+ assert.deepEqual((await context.get(owner,{projectId:otherProject.id})).entries,[])
+
+ const rowText='business-row-private-'+randomUUID(),secret='fixture-account-material-'+randomUUID(),at=identity.now(),sourceId='export-verification-source'
+ const data=new BusinessDataService(pool,{id:sourceId,scopes:[scope],query:async()=>({schema:'teloa.data-source-page/v1',sourceId,scope,capturedAt:at,items:[{
+  scope,type:'alert',id:'private-row',version:1,title:'实际业务记录',source:'EDR',observedAt:at,receivedAt:at,quality:'complete',summary:rowText,fields:[],
+ }]})})
+ assert.equal((await data.query(actor,{scope,limit:10})).items[0]?.summary,rowText)
+ const installed=(await new MarketLibraryService(pool,f.market,identity).install(owner,{requestId:randomUUID(),contentId:restoredLoad.contentId,contentHash:restoredLoad.contentHash,resourceIds:['app']})).resources[0]!.entry
+ const access=new ApplicationAccessService(pool,f.market,applicationMaterialStore(memoryCredentialPort()),identity)
+ const connection=await access.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:installed.id,name:'已配置的私有连接',environment:'验收',baseUrl:'http://127.0.0.1:9',network:'private',state:'active'})
+ const credential=await access.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'员工私有账号',upstreamSubject:'test-reader',action:'replace',accountConfirmed:true,material:{token:secret}})
+ await access.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:roleId},connectionId:connection.id,credentialId:credential.id,state:'active'})
+
+ const market=createMarketContentApi(createMarketContentHandler(owner,async()=>({
+  import:(actor,input)=>f.market.import(actor,input),get:(actor,input)=>f.market.get(actor,input),getImport:(actor,input)=>f.market.getImport(actor,input),list:(actor,input)=>f.market.list(actor,input),
+  importGithub:async()=>assert.fail('测试不访问外网'),importGithubSkill:async()=>assert.fail('测试不访问外网'),
+ })))
+ const industryRoles=new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),{get:async()=>assert.fail()},f.roles),declarations={read:async()=>({objectTypes:[],views:[],actions:[],sources:[],available:{workTemplates:[],executionTools:[]}})}
+ const source=createCompleteBusinessSource({declarations,loads:{list:async()=>(await f.loads.list(owner,{})).items},roles:{list:()=>f.roles.list(owner,{})},industryRoles:{list:async()=>(await industryRoles.list(owner,{})).items},industryKnowledge:{list:async()=>[]},market,resources:{directory:async()=>({drafts:[],resources:[]}),sources:async()=>(await catalog.list({actor})).references,listKnowledgeVersions:knowledgeId=>knowledge.listVersions(actor,{knowledgeId}),readKnowledgeVersion:(knowledgeId,version)=>knowledge.readVersion(actor,{knowledgeId,version})},skills:async()=>assert.fail()})
+ const share=createBusinessShareApi(declarations,market,source).complete!,description='当前团队静态配置',snapshot=await source.read(scope)
+ assert.equal(snapshot.knowledge?.[0]?.contentHash,published.version.contentHash)
+ const preview=await share.plan({...snapshot,packageId:'memory-isolated-team',packageVersion:'1.0.0',title:'当前团队配置',description}),archive=await share.download(preview.item,preview.inspection.digest,description),[entry]=await readIndustryArchive(archive.bytes,archive.name)
+ assert.ok(entry?.item);const files=entry.item.packageContent!.files.map(row=>new TextDecoder().decode(row.bytes)).join('\n')
+ assert.ok(files.includes(knowledgeText))
+ for(const value of [roleText,projectText,taskText,rowText,secret,project.id,memory.id,connection.id,credential.id,connection.name,credential.name])assert.ok(!files.includes(value))
+ const imported=await market.importIndustry(entry.item),cloned=await f.loads.create(owner,{requestId:randomUUID(),contentId:imported.contentStorage!.contentId,contentHash:imported.packageContent!.hash,target:{kind:'existing',spaceId:restoredLoad.space.id,expectedVersion:restoredLoad.space.version}})
+ const newRole=(await industryRoles.instantiate(owner,{requestId:randomUUID(),loadId:cloned.id,itemInstanceId:cloned.items.find(row=>row.kind==='role')!.instanceId})).role!
+ assert.notEqual(newRole.id,roleId);assert.deepEqual(await memories.list(actor,{roleId:newRole.id}),[])
+ assert.deepEqual((await context.get(owner,{projectId:project.id})).entries,saved.entries)
+})
 test('跨升级布局准备复验真实固定内容，生成稳定新采用身份，复用原员工且完全只读',async()=>{
  const f=await fixture(),before=await f.revisions.current(f.actor,{scope:f.scope}),first=await f.prepare(),second=await f.prepare()
  assert.deepEqual(first,second);assert.deepEqual(first.plan.removedLoadIds,[f.successor.id]);const restored=first.plan.restored[0]!;assert.equal(restored.sourceLoadId,f.load.id);assert.notEqual(restored.loadId,f.load.id);assert.notEqual(restored.loadId,f.successor.id)

@@ -11,6 +11,7 @@ import { itemFromManifest, type MarketItem, type MarketTrust } from './market-pr
 import type { IndustryInspection } from './industry-content.ts'
 import {recoveryStorageError} from './recovery-error.ts'
 import {fixedMarketItemId} from './market-item-identity.ts'
+import {industryReferenceFiles} from './industry-reference.ts'
 
 type Call=(endpoint:string,payload:unknown)=>Promise<unknown>
 export type MarketContentJournal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
@@ -161,7 +162,7 @@ async function contentItem(value:StoredContent,sourceContents:readonly StoredCon
    if(inspection?.state!=='parsed'||inspection.definition?.kind!==target.kind)throw Error('市场公共资源内容未通过核验。')
    if(inspection.definition.kind==='business-configuration'&&inspection.definition.definition.configuration.scope!=='template'&&inspection.definition.definition.configuration.scope!==manifest.scope)throw Error('市场业务看板内容未通过核验。')
    if(inspection.definition.kind==='application')assertApplicationResource(inspection.definition.definition,target)
-   resolved.push({resourceId:target.id,sourceContentId:sourceContent.id,sourceItemId:reference.sourceItemId,sourceResourceId:resource.id,sourceHash:sourceContent.hash,kind:target.kind,version:target.version,inspection,sourcePath,sourceFiles:structuredClone(sourceContent.files.filter(file=>file.path===sourcePath))});continue
+   resolved.push({resourceId:target.id,sourceContentId:sourceContent.id,sourceItemId:reference.sourceItemId,sourceResourceId:resource.id,sourceHash:sourceContent.hash,kind:target.kind,version:target.version,inspection,sourcePath,sourceFiles:structuredClone(industryReferenceFiles(inspection,sourcePath,sourceContent.files))});continue
   }
   if(!target||target.kind!=='skill'||target.source.kind!=='public'||!sourceContent||sourceContent.kind!=='atomic-skill'||sourceContent.hash!==reference.sourceHash)throw Error('市场公共技能固定来源不一致。')
   const metadata=atomicMetadata(sourceContent.metadata),entry=sourceContent.files.find(file=>file.path===sourceContent.manifestPath);if(!entry||metadata.id!==reference.sourceResourceId)throw Error('市场公共技能固定来源不一致。')

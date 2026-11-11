@@ -1,5 +1,5 @@
 import {sha256Digest} from '@teloa/contract'
-import {industryUpdateCanonical,readBusinessDashboardResource,type BusinessDashboardResourceDefinition,type DigitalRole,type EmployeeKnowledgeContent,type WorkResource} from '@teloa/contract'
+import {industryUpdateCanonical,readBusinessDashboardResource,skillFrontmatterName,type BusinessDashboardResourceDefinition,type DigitalRole,type EmployeeKnowledgeContent,type SourceReference,type WorkResource} from '@teloa/contract'
 import {assertCompleteBusinessKnowledgeScope,completeBusinessCrossScope,type CompleteBusinessPackageInput} from './complete-business-package.ts'
 import type {BusinessShareSource} from './business-share-source.ts'
 import type {IndustryLoadApi,IndustryLoadRecord} from './industry-load-api.ts'
@@ -9,6 +9,9 @@ import type {ResourceApi} from './resource-api.ts'
 import type {RoleApi} from './role-api.ts'
 import type {ShareSkillSource} from './share-package-plan.ts'
 import type {IndustryKnowledgeApi} from './industry-knowledge-api.ts'
+import {inspectIndustryContent} from './industry-content.ts'
+import {isIndustryManifest} from './industry-manifest.ts'
+import type {CompleteBusinessSkillTarget} from './template-share-skill-sources.ts'
 
 export type CompleteBusinessSnapshot=Pick<CompleteBusinessPackageInput,'scope'|'packages'|'roles'|'declarations'|'knowledge'|'configuration'>
 export type CompleteBusinessSource={read:(scope:string)=>Promise<CompleteBusinessSnapshot>}
@@ -16,7 +19,7 @@ type Ports={
  declarations:BusinessShareSource;loads:Pick<IndustryLoadApi,'list'>;roles:Pick<RoleApi,'list'>
  readDeclarations?:(scope:string,loads:readonly IndustryLoadRecord[])=>ReturnType<BusinessShareSource['read']>
  industryRoles:Pick<IndustryRoleApi,'list'>;market:Pick<MarketContentApi,'list'|'hydrate'>
- resources:ResourceApi;skills:(names:readonly string[])=>Promise<ShareSkillSource[]>
+ resources:Pick<ResourceApi,'directory'|'sources'|'employeeKnowledge'|'listKnowledgeVersions'|'readKnowledgeVersion'>;skills:(targets:readonly CompleteBusinessSkillTarget[])=>Promise<ShareSkillSource[][]>
  industryKnowledge:Pick<IndustryKnowledgeApi,'list'>
  readConfiguration?:(scope:string)=>Promise<{resource:BusinessDashboardResourceDefinition;configurationHash:string}|null>
 }
@@ -34,6 +37,23 @@ function origin(role:DigitalRole,loads:readonly IndustryLoadRecord[],instances:r
   if(instances.some(row=>row.role?.id===role.id&&(row.loadId===load.id&&row.itemInstanceId===item.instanceId||item.carriedFrom!==undefined&&row.itemInstanceId===item.carriedFrom)))return {loadId:load.id,localId:item.localId}
  }
  return undefined
+}
+
+function skillTargets(scope:string,roles:readonly DigitalRole[],loads:readonly IndustryLoadRecord[],instances:readonly IndustryRoleInstance[],packages:CompleteBusinessSnapshot['packages']):CompleteBusinessSkillTarget[]{
+ const scopedLoads=loads.filter(load=>load.scope===scope),namesByLoad=new Map<string,Map<string,string|undefined>>()
+ for(const {loadId,item} of packages){
+  if(!scopedLoads.some(load=>load.id===loadId)||!isIndustryManifest(item.manifest))continue
+  namesByLoad.set(loadId,new Map(inspectIndustryContent(item.manifest,item.packageContent!).flatMap(row=>row.definition?.kind==='skill'?[[row.id,skillFrontmatterName(row.definition.text)]]:[])))
+ }
+ return roles.map(role=>({names:role.skills,items:scopedLoads.flatMap(load=>{
+  const source=origin(role,[load],instances),roleItem=load.items.find(item=>item.localId===source?.localId)
+  if(!roleItem)return []
+  const links=new Set(load.relations.filter(link=>link.kind==='role-skill'&&link.from===roleItem.instanceId).map(link=>link.to))
+  return load.items.filter(item=>item.kind==='skill'&&links.has(item.instanceId)).map(item=>{
+   const name=namesByLoad.get(load.id)?.get(item.localId)
+   return {loadId:load.id,itemInstanceId:item.instanceId,localId:item.localId,...(name?{name}:{})}
+  })
+ })}))
 }
 
 /** 固定业务包和员工当前正文的只读快照；读取后重核版本，不把半旧半新的内容交给打包器。 */
@@ -62,10 +82,11 @@ export function createCompleteBusinessSource(ports:Ports):CompleteBusinessSource
    if(!item.packageContent||item.contentStorage?.contentId!==load.contentId||item.packageContent.hash!==load.contentHash)throw unavailable()
    return {loadId:load.id,loadScope:load.scope,item:structuredClone(item)}
   }))
-  const names=[...new Set(roles.flatMap(role=>role.skills))].sort(),skills=names.length?await ports.skills(names):[]
+  const targets=roles.some(role=>role.skills.length)?skillTargets(scope,roles,loads,instances,packages):[]
+  const skills=targets.length?await ports.skills(targets):[]
   const employee=ports.resources.employeeKnowledge
   if(roles.some(role=>role.knowledge.length)&&!employee)throw unavailable()
-  const roleSnapshots=await Promise.all(roles.map(async role=>{
+  const roleSnapshots=await Promise.all(roles.map(async (role,index)=>{
    const documents:EmployeeKnowledgeContent[]=[]
    if(employee){
     const listed=await employee.list(role.id,{requireReady:true})
@@ -79,39 +100,36 @@ export function createCompleteBusinessSource(ports:Ports):CompleteBusinessSource
     }
    }
    const source=origin(role,loads,instances)
-   return {role:{...structuredClone(role),scopes:[scope],knowledge:documents.map(document=>document.resourceId)},...(source?{origin:source}:{}),documents,skills:role.skills.map(name=>{const source=skills.find(row=>row.name===name);if(!source)throw unavailable();return source})}
+   return {role:{...structuredClone(role),scopes:[scope],knowledge:documents.map(document=>document.resourceId)},...(source?{origin:source}:{}),documents,skills:role.skills.map(name=>{const source=skills[index]?.find(row=>row.name===name);if(!source)throw unavailable();return source})}
   }))
   const included=new Set([...roles.flatMap(role=>role.knowledge),...roleSnapshots.flatMap(row=>row.documents.flatMap(document=>[document.resourceId,document.resource.id])),...knowledgeInstances.filter(row=>selectedLoads.has(row.loadId)).flatMap(row=>row.resource?[row.resource.id]:[])])
-  const currentResources=directory.resources.filter(row=>row.status==='active'&&row.scopeIds.includes(scope)),extra=currentResources.filter(row=>!included.has(row.id)),knowledge:NonNullable<CompleteBusinessPackageInput['knowledge']>[number][]=[]
+  const knowledgeSources=(rows:readonly SourceReference[])=>rows.filter(row=>row.knowledge?.scopeIds.includes(scope)).sort((a,b)=>a.id.localeCompare(b.id))
+  const nativeSources=knowledgeSources(sources),nativeById=new Map(nativeSources.map(source=>[source.id,source.knowledge!]))
+  const represented=(rows:readonly WorkResource[])=>rows.filter(row=>row.scopeIds.includes(scope)&&nativeById.has(row.sourceId))
+  const projectedResources=represented(directory.resources),currentResources=projectedResources.filter(row=>row.status==='active'),extra=currentResources.filter(row=>!included.has(row.id)),knowledge:NonNullable<CompleteBusinessPackageInput['knowledge']>[number][]=[]
   for(const resource of currentResources)assertCompleteBusinessKnowledgeScope(scope,resource.title,resource.scopeIds)
   for(const resource of extra){
-   const source=sources.find(row=>row.id===resource.sourceId),native=source?.knowledge
-   let markdown:string
-   if(native){
-    const versions=await ports.resources.listKnowledgeVersions(native.knowledgeId),version=versions.find(row=>row.contentHash===resource.sourceVersion)
-    if(!version)throw unavailable()
-    const value=await ports.resources.readKnowledgeVersion(native.knowledgeId,version.version)
-    if(value.ownerId!==resource.ownerId||value.contentHash!==resource.sourceVersion)throw changed()
-    markdown=value.markdown
-   }else{
-    if(!ports.resources.readContent)throw unavailable()
-    markdown=(await ports.resources.readContent(resource,new AbortController().signal)).text
-   }
+   const native=nativeById.get(resource.sourceId)!
+   assertCompleteBusinessKnowledgeScope(scope,resource.title,native.scopeIds)
+   const versions=await ports.resources.listKnowledgeVersions(native.knowledgeId),version=versions.find(row=>row.contentHash===resource.sourceVersion)
+   if(!version)throw unavailable()
+   const {ownerId,contentHash:versionHash,markdown}=await ports.resources.readKnowledgeVersion(native.knowledgeId,version.version)
+   if(ownerId!==resource.ownerId||versionHash!==resource.sourceVersion)throw changed()
    if(await contentHash(markdown)!==resource.sourceVersion)throw changed()
-   knowledge.push({title:resource.title,markdown,contentHash:resource.sourceVersion})
+   knowledge.push({title:resource.title,markdown,contentHash:resource.sourceVersion,sourceKey:'resource:'+resource.id})
   }
-  const representedSources=new Set([...currentResources.map(row=>row.sourceId),...roleSnapshots.flatMap(row=>row.documents.flatMap(document=>[document.resource.sourceId,document.origin.sourceId]))])
-  const standaloneSources=sources.filter(source=>source.knowledge?.scopeIds.includes(scope)&&!representedSources.has(source.id))
+  // 已有工作资料投影的知识沿投影状态和版本分发。撤回后不能再由独立知识入口捎带进包。
+  const representedSources=new Set([...projectedResources.map(row=>row.sourceId),...roleSnapshots.flatMap(row=>row.documents.flatMap(document=>[document.resource.sourceId,document.origin.sourceId]))])
+  const standaloneSources=nativeSources.filter(source=>!representedSources.has(source.id))
   for(const source of standaloneSources){
    assertCompleteBusinessKnowledgeScope(scope,source.title,source.knowledge!.scopeIds)
    const value=await ports.resources.readKnowledgeVersion(source.knowledge!.knowledgeId,source.knowledge!.knowledgeVersion)
    if(value.contentHash!==source.version||await contentHash(value.markdown)!==source.version)throw changed()
-   knowledge.push({title:source.title,markdown:value.markdown,contentHash:value.contentHash})
+   knowledge.push({title:source.title,markdown:value.markdown,contentHash:value.contentHash,sourceKey:'knowledge:'+source.knowledge!.knowledgeId})
   }
-  const [currentLoads,currentRoles,currentDirectory,currentDeclarations,currentSkills,currentConfiguration]=await Promise.all([ports.loads.list(),ports.roles.list(),ports.resources.directory(),ports.readDeclarations?ports.readDeclarations(scope,loads):ports.declarations.read(scope),names.length?ports.skills(names):Promise.resolve([]),readConfiguration()])
-  if(loadKey(loads)!==loadKey(currentLoads.filter(row=>row.status==='active'&&(selectedLoads.has(row.id)||row.scope===scope&&row.space.scope===scope)))||roleKey(roles)!==roleKey(currentRoles.filter(row=>row.kind==='employee'&&row.state!=='retired'&&row.scopes.includes(scope)))||resourceKey(currentResources)!==resourceKey(currentDirectory.resources.filter(row=>row.status==='active'&&row.scopeIds.includes(scope)))||industryUpdateCanonical(declarations)!==industryUpdateCanonical(currentDeclarations)||industryUpdateCanonical(skills)!==industryUpdateCanonical(currentSkills)||configurationKey(configuration)!==configurationKey(currentConfiguration))throw changed()
+  const [currentLoads,currentRoles,currentDirectory,currentDeclarations,currentSkills,currentConfiguration,currentSources]=await Promise.all([ports.loads.list(),ports.roles.list(),ports.resources.directory(),ports.readDeclarations?ports.readDeclarations(scope,loads):ports.declarations.read(scope),targets.length?ports.skills(targets):Promise.resolve([]),readConfiguration(),ports.resources.sources()])
+  if(loadKey(loads)!==loadKey(currentLoads.filter(row=>row.status==='active'&&(selectedLoads.has(row.id)||row.scope===scope&&row.space.scope===scope)))||roleKey(roles)!==roleKey(currentRoles.filter(row=>row.kind==='employee'&&row.state!=='retired'&&row.scopes.includes(scope)))||resourceKey(projectedResources)!==resourceKey(represented(currentDirectory.resources))||industryUpdateCanonical(nativeSources)!==industryUpdateCanonical(knowledgeSources(currentSources))||industryUpdateCanonical(declarations)!==industryUpdateCanonical(currentDeclarations)||industryUpdateCanonical(skills)!==industryUpdateCanonical(currentSkills)||configurationKey(configuration)!==configurationKey(currentConfiguration))throw changed()
   if(employee)for(const row of roleSnapshots){if(documentKey(row.documents)!==documentKey(await employee.list(row.role.id,{requireReady:true})))throw changed()}
-  if(standaloneSources.length){const latest=await ports.resources.sources();for(const source of standaloneSources){const current=latest.find(row=>row.id===source.id);if(!current||current.version!==source.version||industryUpdateCanonical(current.knowledge)!==industryUpdateCanonical(source.knowledge))throw changed()}}
   return {scope,packages,roles:roleSnapshots,declarations,knowledge,...(configuration===undefined?{}:{configuration:configuration?.resource??null})}
  }}
 }

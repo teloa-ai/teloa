@@ -10,6 +10,7 @@ import type {SkillInstallApi,SkillInstallationRecord,SkillInstallPreview} from '
 
 type Ports={skills:Pick<SkillInstallApi,'list'|'preview'>&Partial<Pick<SkillInstallApi,'observe'>>;contents:Pick<MarketContentApi,'hydrate'>;loads:Pick<IndustryLoadApi,'get'>}
 export type ShareSkillSelection={installationId:string}
+export type CompleteBusinessSkillTarget={names:readonly string[];items:readonly {loadId:string;itemInstanceId:string;localId:string;name?:string}[]}
 const unavailable=()=>Object.assign(Error('The installed skill’s fixed sharing source is unavailable.'),{code:'teloa/source-unavailable'})
 const stable=(value:unknown):string=>JSON.stringify(value&&typeof value==='object'?Array.isArray(value)?value.map(item=>JSON.parse(stable(item))):Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,item])=>[key,JSON.parse(stable(item))])):value)
 const digest=async(value:string)=>Array.from(new Uint8Array(await sha256Digest(new TextEncoder().encode(value))),byte=>byte.toString(16).padStart(2,'0')).join('')
@@ -33,53 +34,80 @@ async function staticSource(record:SkillInstallationRecord,item:MarketItem,entry
  let texts:{path:string;text:string}[]
  try{texts=files.map(file=>({path:file.path,text:new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(file.bytes)}))}catch{throw unavailable()}
  const text=texts.find(file=>file.path==='SKILL.md')!.text
- const license=item.trust?.license.status==='declared'?item.trust.license.value.trim():frontmatterLicense(text)
+ const trust=item.trust
+ const license=trust?.license.status==='declared'?trust.license.value.trim():frontmatterLicense(text)
  if(!license)return {}
- return {text,files:texts,license,...(item.trust?.publisher?{publisher:item.trust.publisher}:{})}
+ return {text,files:texts,license,...(trust?.publisher?{publisher:trust.publisher}:{})}
 }
-async function localSource(record:SkillInstallationRecord,ports:Ports):Promise<Pick<ShareSkillSource,'text'|'files'|'license'|'publisher'|'modelDependencies'>>{
+async function industrySource(record:SkillInstallationRecord,ports:Ports,includePublicFiles:boolean):Promise<Partial<ShareSkillSource>>{
  const source=record.source
- if(source.kind!=='industry-local')throw unavailable()
+ if(source.kind==='atomic')throw unavailable()
  const load=await ports.loads.get(source.loadId),mapped=load.items.find(item=>item.instanceId===source.itemInstanceId)
  if(load.id!==source.loadId||load.ownerId!==record.ownerId||load.contentId!==source.contentId||load.contentHash!==source.contentHash||mapped?.kind!=='skill'||mapped.localId!==source.resourceId||mapped.version!==source.resourceVersion)throw unavailable()
+ if(source.kind==='industry-public'){
+  if(!includePublicFiles)return {publicId:source.sourceResourceId,version:source.sourceResourceVersion,...industryResourceModelDependencies('skill',mapped.modelDependencies)}
+  return atomicSource(record,ports,{contentId:source.sourceContentId,contentHash:source.sourceContentHash,resourceId:source.sourceResourceId,resourceVersion:source.sourceResourceVersion},{kind:'industry',loadId:source.loadId,itemInstanceId:source.itemInstanceId})
+ }
  const item=await ports.contents.hydrate({kind:'bundle',contentStorage:{contentId:source.contentId,createdAt:record.createdAt,loaded:true}} as MarketItem)
  const content=item.packageContent,manifest=item.manifest
  if(item.contentStorage?.contentId!==source.contentId||!content||content.hash!==source.contentHash||!isIndustryManifest(manifest)||manifest.id!==load.templateId||manifest.version!==load.templateVersion)throw unavailable()
  const resource=manifest.resources.find(row=>row.id===source.resourceId)
  if(resource?.kind!=='skill'||resource.version!==source.resourceVersion||resource.source.kind!=='local')throw unavailable()
+ const metadata={...(resource.identity?{identity:resource.identity}:{}),...industryResourceModelDependencies('skill',resource.modelDependencies)}
+ const preview=await ports.skills.preview({kind:'industry',loadId:source.loadId,itemInstanceId:source.itemInstanceId})
  const root=content.manifestPath.includes('/')?content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1):'',entry=root+resource.source.path,folder=entry.includes('/')?entry.slice(0,entry.lastIndexOf('/')+1):''
  const original=content.files.filter(file=>file.path.startsWith(folder))
- const preview=await ports.skills.preview({kind:'industry',loadId:source.loadId,itemInstanceId:source.itemInstanceId})
- return {...await staticSource(record,item,entry,original,preview),...industryResourceModelDependencies('skill',resource.modelDependencies)}
+ return {...metadata,...await staticSource(record,item,entry,original,preview)}
+}
+async function selectedSkill(name:string,records:readonly SkillInstallationRecord[],ports:Ports){
+ const candidates=records.filter(row=>row.native.name===name&&row.state==='installed')
+ if(!ports.skills.observe){if(candidates.length>1)throw unavailable();return candidates[0]}
+ const observed=await Promise.all(candidates.map(async row=>({row,value:await ports.skills.observe!(row.id)})))
+ const available=observed.filter(({row,value})=>value.installationId===row.id&&value.state==='available'&&value.current?.name===name&&value.current.bodyHash===row.native.bodyHash)
+ if(available.length>1||candidates.length&&!available.length)throw unavailable()
+ return available[0]?.row
+}
+async function shareInstallation(record:SkillInstallationRecord,ports:Ports,includePublicFiles=false):Promise<ShareSkillSource>{
+ const base={name:record.native.name,title:record.native.name,resourceId:record.source.resourceId,version:record.source.resourceVersion}
+ if(record.source.kind!=='atomic')return {...base,...await industrySource(record,ports,includePublicFiles)}
+ return {...base,...await atomicSource(record,ports,record.source,{kind:'atomic',contentId:record.source.contentId})}
+}
+async function atomicSource(record:SkillInstallationRecord,ports:Ports,source:Pick<SkillInstallationRecord['source'],'contentId'|'contentHash'|'resourceId'|'resourceVersion'>,input:Parameters<SkillInstallApi['preview']>[0]){
+ const item=await ports.contents.hydrate({kind:'skill',contentStorage:{contentId:source.contentId,createdAt:record.createdAt,loaded:true}} as MarketItem),content=item.atomicSkill
+ if(item.contentStorage?.contentId!==source.contentId||!content||content.hash!==source.contentHash||content.id!==source.resourceId||content.version!==source.resourceVersion)throw unavailable()
+ const preview=await ports.skills.preview(input)
+ return {version:content.version,...(content.identity?{identity:content.identity}:{}),...await staticSource(record,item,content.entryPath,content.files,preview),...industryResourceModelDependencies('skill',content.modelDependencies)}
 }
 /** 分享按员工绑定的原生名读取本人安装来源；只返回许可允许的静态内容。 */
 export async function resolveTemplateShareSkills(names:readonly string[],ports:Ports,selection?:ShareSkillSelection):Promise<ShareSkillSource[]>{
  if(selection&&names.length!==1)throw unavailable()
  const listed=await ports.skills.list()
- return Promise.all(names.map(async(name):Promise<ShareSkillSource>=>{
-  const candidates=listed.items.filter(row=>row.native.name===name&&row.state==='installed')
-  let record=selection?listed.items.find(row=>row.id===selection.installationId):undefined
-  if(!selection){
-   if(ports.skills.observe){
-    const observed=await Promise.all(candidates.map(async row=>({row,value:await ports.skills.observe!(row.id)})))
-    const available=observed.filter(({row,value})=>value.installationId===row.id&&value.state==='available'&&value.current?.name===name&&value.current.bodyHash===row.native.bodyHash)
-    if(available.length>1||candidates.length&&!available.length)throw unavailable()
-    record=available[0]?.row
-   }else{if(candidates.length>1)throw unavailable();record=candidates[0]}
-  }
+ return Promise.all(names.map(async name=>{
+  const record=selection?listed.items.find(row=>row.id===selection.installationId):await selectedSkill(name,listed.items,ports)
   if(selection&&(!record||record.native.name!==name||record.state!=='installed'))throw unavailable()
-  if(!record)return {name}
-  const base:ShareSkillSource={name,title:record.native.name,resourceId:record.source.resourceId,version:record.source.resourceVersion}
-  if(record.source.kind==='industry-public'){
-   const source=record.source,load=await ports.loads.get(source.loadId),resource=load.items.find(row=>row.instanceId===source.itemInstanceId)
-   if(load.id!==source.loadId||load.ownerId!==record.ownerId||load.contentId!==source.contentId||load.contentHash!==source.contentHash||resource?.kind!=='skill'||resource.localId!==source.resourceId||resource.version!==source.resourceVersion)throw unavailable()
-   return {...base,publicId:source.sourceResourceId,version:source.sourceResourceVersion,...industryResourceModelDependencies('skill',resource.modelDependencies)}
-  }
-  if(record.source.kind==='industry-local')return {...base,...await localSource(record,ports)}
-  if(record.source.kind!=='atomic')throw unavailable()
-  const item=await ports.contents.hydrate({kind:'skill',contentStorage:{contentId:record.source.contentId,createdAt:record.createdAt,loaded:true}} as MarketItem),content=item.atomicSkill
-  if(item.contentStorage?.contentId!==record.source.contentId||!content||content.hash!==record.source.contentHash||content.id!==record.source.resourceId||content.version!==record.source.resourceVersion)throw unavailable()
-  const preview=await ports.skills.preview({kind:'atomic',contentId:record.source.contentId})
-  return {...base,...await staticSource(record,item,content.entryPath,content.files,preview),...industryResourceModelDependencies('skill',content.modelDependencies)}
+  return record?shareInstallation(record,ports):{name}
+ }))
+}
+
+/** 同一团队内复用安装目录和固定正文读取。包内使用方按采用项选版，手动绑定沿本人全局选版。 */
+export async function resolveCompleteBusinessShareSkills(targets:readonly CompleteBusinessSkillTarget[],ports:Ports):Promise<ShareSkillSource[][]>{
+ if(targets.every(target=>!target.names.length))return targets.map(()=>[])
+ const listed=await ports.skills.list(),records=new Map(listed.items.map(row=>[row.id,row]))
+ const usages=new Map(listed.usages.map(row=>[row.loadId+'\0'+row.itemInstanceId,row.installationId]))
+ const global=new Map<string,ReturnType<typeof selectedSkill>>(),fixed=new Map<string,ReturnType<typeof shareInstallation>>()
+ return Promise.all(targets.map(target=>{
+  const items=target.items.map(item=>({...item,record:records.get(usages.get(item.loadId+'\0'+item.itemInstanceId)??'')}))
+  return Promise.all(target.names.map(async name=>{
+   const matches=items.filter(item=>item.name===name||item.record?.native.name===name)
+   const first=matches[0],installation=first?.record
+   if(first&&(!installation||installation.state!=='installed'||installation.native.name!==name||matches.some(item=>item.record?.id!==installation.id)))throw unavailable()
+   if(!first&&items.some(item=>!item.record&&!item.name))throw unavailable()
+   if(!first&&!global.has(name))global.set(name,selectedSkill(name,listed.items,ports))
+   const record=installation??await global.get(name)
+   if(!record)throw unavailable()
+   if(!fixed.has(record.id))fixed.set(record.id,shareInstallation(record,ports,true))
+   const {resourceId:_originId,...source}=await fixed.get(record.id)!
+   return {...source,...(first?{resourceId:first.localId}:{})}
+  }))
  }))
 }

@@ -19,6 +19,16 @@ export async function prepareIndustryReferenceCandidates(item:MarketItem,items:r
 }
 const referenceSourceId=(source:MarketItem,kind:IndustryResourceKind)=>kind==='business-configuration'||kind==='application'?'directory-'+(source.packageContent?.baseHash??source.packageContent?.hash):canonicalMarketItemId(source)
 
+/** 本地 MCP 依赖锁和 Skill 附件与入口一起固定，组合导出需要这些文件才能重新导入。 */
+export function industryReferenceFiles(inspection:IndustryInspection,sourcePath:string,files:IndustryContent['files']){
+ const folder=sourcePath.slice(0,sourcePath.lastIndexOf('/')+1)
+ const definition=inspection.definition,capabilities=definition?.kind==='application'?definition.definition.capabilities:undefined
+ const lock=capabilities?.kind==='mcp'&&capabilities.transport==='stdio'?capabilities.program.dependencyLock:undefined
+ const lockPath=lock?folder+lock.path:undefined
+ if(lock&&!files.some(file=>file.path===lockPath&&file.hash===lock.sha256))throw Error('引用应用缺少与固定摘要一致的本地程序依赖锁。')
+ return files.filter(file=>file.path===sourcePath||file.path===lockPath||definition?.kind==='skill'&&file.path.startsWith(folder))
+}
+
 export function referenceCandidates(item:MarketItem,items:readonly MarketItem[],resourceId:string):IndustryReferenceChoice[]{
  const manifest=isIndustryManifest(item.manifest)?item.manifest:undefined
  const target=manifest?.resources.find(row=>row.id===resourceId)
@@ -64,8 +74,7 @@ export async function resolveIndustryReferences(item:MarketItem,items:readonly M
   if(sourceResource.source.kind!=='local')throw Error('引用必须有实际本地内容。')
   const root=source.packageContent.manifestPath.includes('/')?source.packageContent.manifestPath.slice(0,source.packageContent.manifestPath.lastIndexOf('/')+1):''
   const sourcePath=root+sourceResource.source.path
-  const folder=sourcePath.includes('/')?sourcePath.slice(0,sourcePath.lastIndexOf('/')+1):''
-  const sourceFiles=source.packageContent.files.filter(file=>file.path===sourcePath||(target.kind==='skill'&&file.path.startsWith(folder)))
+  const sourceFiles=industryReferenceFiles(inspection,sourcePath,source.packageContent.files)
   return {...match,kind:target.kind,version:target.version,inspection:structuredClone(inspection),sourcePath,sourceFiles:structuredClone(sourceFiles)}
  }).sort((a,b)=>a.resourceId<b.resourceId?-1:a.resourceId>b.resourceId?1:0)
  const baseHash=content.baseHash||content.hash

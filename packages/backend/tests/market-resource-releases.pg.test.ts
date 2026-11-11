@@ -4,11 +4,15 @@ import {randomUUID,createHash} from 'node:crypto'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
-import {MarketContentStore,initializeMarketContents,atomicContentIdentity,type MarketActor,type MarketFileInput} from '../src/market/content-store.ts'
+import {MarketContentStore,initializeMarketContents,atomicContentIdentity,readMarketApplicationProgram,type MarketActor,type MarketFileInput} from '../src/market/content-store.ts'
 import {createMarketContentHandler} from '../../harness-dsh/src/market-content.ts'
 import {createMarketContentApi} from '../../client/ui-workbench/src/client/market-content-api.ts'
 import {readAtomicSkill} from '../../client/ui-workbench/src/client/atomic-skill.ts'
 import {readIndustryDirectory} from '../../client/ui-workbench/src/client/industry-directory.ts'
+import {readIndustryArchive} from '../../client/ui-workbench/src/client/industry-archive.ts'
+import {isIndustryManifest} from '../../client/ui-workbench/src/client/industry-manifest.ts'
+import {createBusinessShareApi} from '../../client/ui-workbench/src/client/business-share-flow.ts'
+import {applicationPackage} from './fixtures/application-package.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool,store:MarketContentStore
 const file=(path:string,text:string):MarketFileInput=>({path,bytes:new TextEncoder().encode(text)})
@@ -171,4 +175,41 @@ test('已登记发行不能通过移除 identity 并重算缓存摘要退回旧�
  await assert.rejects(store.get(self,{contentId:created.content.id}),{code:'teloa/storage-corrupt'})
  await assert.rejects(store.import(self,atomic({metadata})),{code:'teloa/storage-corrupt'})
  assert.equal((await facts(self.ownerId)).receipts,1)
+})
+
+test('完整团队 ZIP 重新上传时保留公开应用的发行和固定锁，并随团队版本更新当前员工配置',async()=>{
+ const self=actor(),app=applicationPackage({stdio:true,skill:false}),appSource=await store.import(self,{...packaged(),files:app.files,manifestPath:'teloa.json'})
+ const input=manifest(),employee={id:'analyst',kind:'role',identity:{namespace:'example.soc',name:'analyst'},title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}
+ const application={...app.manifest.resources[0]!,id:'logs',source:{kind:'public',id:'app',version:app.definition.version}}
+ const preset={role:employee.id,application:application.id,credentialSlot:'logs',operations:[{operation:'search_logs',confirmation:'always'}]}
+ const definition={...input,purpose:'team',resources:[...input.resources,employee,application],relations:[{kind:'role-connection',from:employee.id,to:application.id}],applicationPresets:[preset]}
+ const {content}=await store.import(self,{...packaged(),files:[file('teloa.json',JSON.stringify(definition)),file('methods/SKILL.md',body),file('methods/notes.md','固定参考'),file('role.json',JSON.stringify({format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'原职责',dataScope:'固定资料',executionScope:'只读'}))],manifestPath:'teloa.json',references:[{resourceId:'logs',sourceContentId:appSource.content.id,sourceItemId:'directory-'+appSource.content.hash,sourceResourceId:'app',sourceHash:appSource.content.hash}]})
+ const api=createMarketContentApi(createMarketContentHandler(self.ownerId,async()=>({
+  import:(actor,input)=>store.import(actor,input),get:(actor,input)=>store.get(actor,input),getImport:(actor,input)=>store.getImport(actor,input),list:(actor,input)=>store.list(actor,input),
+  importGithub:async()=>assert.fail('测试不访问外网'),importGithubSkill:async()=>assert.fail('测试不访问外网'),
+ })))
+ const item=await api.hydrate((await api.list()).find(row=>row.contentStorage?.contentId===content.id)!)
+ const declarations={objectTypes:[],views:[],actions:[],sources:[],available:{workTemplates:[],executionTools:[]}},at=identity.now()
+ const role={id:randomUUID(),ownerId:self.ownerId,version:2,createdAt:at,updatedAt:at,state:'paused' as const,kind:'employee' as const,name:'分析员',scopes:['soc'],duty:'当前职责',dataScope:'固定资料',executionScope:'只读',knowledge:[],skills:[]}
+ const loadId=randomUUID(),snapshot={scope:'soc',packages:[{loadId,item}],roles:[{role,origin:{loadId,localId:employee.id},documents:[],skills:[]}],declarations}
+ const share=createBusinessShareApi({read:async()=>declarations},api,{read:async()=>snapshot}).complete!
+ const exportTeam=async(packageVersion:string,duty:string)=>{
+  const description='固定应用配置和已核对的员工职责'
+  const preview=await share.plan({...snapshot,roles:[{...snapshot.roles[0]!,role:{...role,duty}}],packageId:'soc-export',packageVersion,title:'SOC 团队快照',description})
+  const archive=await share.download(preview.item,preview.inspection.digest,description),[entry]=await readIndustryArchive(archive.bytes,archive.name)
+  assert.ok(entry?.item);assert.ok(isIndustryManifest(entry.item.manifest));assert.equal(entry.item.manifest.format,'teloa.business-package/v5');assert.equal(entry.item.manifest.purpose,'team')
+  const installed=await api.importIndustry(entry.item),fixed=await store.get(self,{contentId:installed.contentStorage!.contentId})
+  assert.deepEqual(fixed.references,[]);assert.deepEqual(readMarketApplicationProgram(fixed,'logs').lockBytes,app.files.find(row=>row.path==='package-lock.json')!.bytes)
+  assert.deepEqual(entry.item.manifest.applicationPresets,[preset])
+  const releases=entry.item.manifest.resources
+  assert.deepEqual(releases.find(row=>row.id==='logs')!.identity,app.definition.identity)
+  assert.deepEqual(releases.find(row=>row.id==='method')!.identity,resourceIdentity)
+  const newEmployee=releases.find(row=>row.id===employee.id)!
+  assert.notDeepEqual(newEmployee.identity,employee.identity);assert.equal(newEmployee.version,packageVersion)
+  assert.ok(newEmployee.source.kind==='local');const path=newEmployee.source.path
+  const employeeBytes=fixed.files.find(row=>row.path===path)!.bytes
+  assert.equal(JSON.parse(new TextDecoder().decode(employeeBytes)).duty,duty)
+  return {team:entry.item.manifest.identity,employee:newEmployee.identity}
+ }
+ assert.deepEqual(await exportTeam('1.0.0','当前职责'),await exportTeam('2.0.0','修改后的职责'))
 })

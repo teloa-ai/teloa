@@ -37,7 +37,7 @@ import {TemplateShareReceive} from './TemplateShareReceive.js'
 import {createShareAcceptance,readPublicCatalogSkill} from './template-share-accept.js'
 import {ShareDraftDrawer,TemplateShareProvider,type ShareBridge,type TemplateShareSources} from './EmployeeTemplateShare.js'
 import type {SharePackage} from './share-package-plan.js'
-import {resolveTemplateShareSkills} from './template-share-skill-sources.js'
+import {resolveCompleteBusinessShareSkills,resolveTemplateShareSkills} from './template-share-skill-sources.js'
 import {createTemplateShareObjectSources,readAppBundleSharePackage} from './template-share-object-sources.js'
 import type {TemplateShareIntent} from '@teloa/contract'
 import {WorkProgressPanel} from './WorkProgressPanel.js'
@@ -755,7 +755,7 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
   // 分享复用固定内容目录与第二期本地声明目录；加载记录经 ref 读取，避免把已加载范围复制进另一份状态。
   const businessShareApi=useMemo(()=>{
     const source=createBusinessShareSource({customization:businessCustomizationApi,market:marketContentApi,loads:()=>savedIndustryLoadsRef.current})
-    const complete=createCompleteBusinessSource({declarations:source,readDeclarations:(scope,loads)=>createBusinessShareSource({customization:businessCustomizationApi,market:marketContentApi,loads:()=>loads,includeTemplates:false}).read(scope),loads:industryLoadApi,roles:roleApi,industryRoles:industryRoleApi,industryKnowledge:industryKnowledgeApi,market:marketContentApi,resources:resourceApi,...(dashboardResources?{readConfiguration:async(scope:string)=>{const current=await dashboardResources.current({scope});if(!current)return null;const exported=await dashboardResources.export({scope,id:'current-business-configuration',version:'1.0.0'});if(current.hash!==exported.configurationHash)throw Object.assign(Error(),{code:'teloa/version-conflict'});return {resource:exported.resource,configurationHash:exported.configurationHash}}}:{}),skills:names=>resolveTemplateShareSkills(names,{skills:skillInstallApi,contents:marketContentApi,loads:industryLoadApi})})
+    const complete=createCompleteBusinessSource({declarations:source,readDeclarations:(scope,loads)=>createBusinessShareSource({customization:businessCustomizationApi,market:marketContentApi,loads:()=>loads,includeTemplates:false}).read(scope),loads:industryLoadApi,roles:roleApi,industryRoles:industryRoleApi,industryKnowledge:industryKnowledgeApi,market:marketContentApi,resources:resourceApi,...(dashboardResources?{readConfiguration:async(scope:string)=>{const current=await dashboardResources.current({scope});if(!current)return null;const exported=await dashboardResources.export({scope,id:'current-business-configuration',version:'1.0.0'});if(current.hash!==exported.configurationHash)throw Object.assign(Error(),{code:'teloa/version-conflict'});return {resource:exported.resource,configurationHash:exported.configurationHash}}}:{}),skills:targets=>resolveCompleteBusinessShareSkills(targets,{skills:skillInstallApi,contents:marketContentApi,loads:industryLoadApi})})
     return createBusinessShareApi(source,marketContentApi,complete)
   },[businessCustomizationApi,marketContentApi,industryLoadApi,roleApi,industryRoleApi,industryKnowledgeApi,resourceApi,skillInstallApi,dashboardResources])
   const mergeIndustryLoads=(loads:IndustryLoadRecord[])=>{
