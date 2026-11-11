@@ -76,6 +76,13 @@ export function localizeWorkError(locale: string, error: unknown): string {
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='builder-scope-unconfigured')return translateMessage(locale,'business.builder.unconfigured')
   if(codeOf(error)==='teloa/dependency-unavailable'){
     const reason=detailsFieldOf(error,'reason')
+    const title=detailsFieldOf(error,'title')
+    if(typeof title==='string'&&title.length<=120){
+      const zh=locale.startsWith('zh')
+      if(reason==='role-industry-connection-configuration')return zh?`请完成必需资源「${title}」的连接或启用。`:`Finish connecting or enabling the required resource “${title}”.`
+      if(reason==='role-industry-connection-permission')return zh?`请为该员工授权「${title}」声明的工具。`:`Grant this employee the tools declared by “${title}”.`
+      if(reason==='role-industry-connection-unavailable')return zh?`必需资源「${title}」当前不可用，请核对运行状态。`:`The required resource “${title}” is unavailable. Check its runtime status.`
+    }
     if(reason==='publication-image-not-ready')return translateMessage(locale,'artifact.publication.imagePending')
     if(reason==='mcp-auth-rejected')return translateMessage(locale,'create.app.errorAuth')
     if(reason==='mcp-credential-active-work')return translateMessage(locale,'market.catalog.connector.credentialsActiveWork')

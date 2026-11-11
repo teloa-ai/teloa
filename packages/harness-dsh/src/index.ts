@@ -13,7 +13,7 @@ import {createApplicationAdoptionHandler,applicationAdoptionOwnerEndpoints} from
 import {createKnowledgeAdoptionHandler,knowledgeAdoptionOwnerEndpoints} from './knowledge-adoptions.ts'
 import {createTeamConfigurationRestoreHandler,teamConfigurationRestoreOwnerEndpoints} from './team-configuration-restore.ts'
 import {createTeamWorkResumeHandler,teamWorkResumeOwnerEndpoints} from './team-work-resume.ts'
-import {TeamWorkResumeService,RoleReadinessService,TeamPurgeImpactService} from '@teloa/backend'
+import {TeamWorkResumeService,RoleReadinessService,TeamPurgeImpactService,type RoleIndustryConnectionReadiness} from '@teloa/backend'
 import {createTeamPurgeImpactHandler,teamPurgeImpactOwnerEndpoint} from './team-purge-impact.ts'
 import {inspectTeamPurgeNativeInventory,readTeamPurgeRetainedSessions} from './team-purge-native-inventory.ts'
 import {TeamConfigurationRestoreService,TeamBusinessConfigurationRestore,TeamApplicationConfigurationRestore,TeamPackageRestorationPlanner} from '@teloa/backend'
@@ -1583,9 +1583,12 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }
   const industryLoadsHandler=createIndustryLoadsHandler(owner,industryLoadService)
   const industryKnowledgeHandler=createIndustryKnowledgeHandler(owner,async()=>{const {pool,service:resourceService}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market));return new IndustryKnowledgeService(pool,identity,loads,new IndustryReferenceCatalog(pool,market,loads),resourceService)})
-  const industryDataSourceHandler=createIndustryDataSourceHandler(owner,async()=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryDataSourceSource(market,loads);return new IndustryDataSourceService(pool,identity,loads,source,createIndustryDataSourceReadiness([securityAlertSource],identity.now))})
-  const industryExecutionToolHandler=createIndustryExecutionToolHandler(owner,async()=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryExecutionToolSource(market,loads);return new IndustryExecutionToolService(pool,identity,loads,source,securityReadiness)})
-  const industryMcpConnectionHandler=createIndustryMcpConnectionHandler(owner,async()=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryMcpConnectionSource(market,loads);return new IndustryMcpConnectionService(pool,identity,loads,source,createIndustryMcpReadiness(()=>ctx.tools.schemas(),identity.now))})
+  const industryDataSourceService=async()=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryDataSourceSource(market,loads);return new IndustryDataSourceService(pool,identity,loads,source,createIndustryDataSourceReadiness([securityAlertSource],identity.now))}
+  const industryExecutionToolService=async()=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryExecutionToolSource(market,loads);return new IndustryExecutionToolService(pool,identity,loads,source,securityReadiness)}
+  const industryMcpConnectionService=async()=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryMcpConnectionSource(market,loads);return new IndustryMcpConnectionService(pool,identity,loads,source,createIndustryMcpReadiness(()=>ctx.tools.schemas(),identity.now))}
+  const industryDataSourceHandler=createIndustryDataSourceHandler(owner,industryDataSourceService)
+  const industryExecutionToolHandler=createIndustryExecutionToolHandler(owner,industryExecutionToolService)
+  const industryMcpConnectionHandler=createIndustryMcpConnectionHandler(owner,industryMcpConnectionService)
   // 三类连接的"测试连接"共用一个只读端点：读取层各自新建互不共享状态，就绪端口原样复用推进路径已在用的那三个。
   const connectorHandler=createConnectorHandler(owner,async()=>{
    const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
@@ -1750,7 +1753,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     return new RoleLifecycleService(pool,identity,{plans},roleSkillHttpSources,beforeCommit,
       {models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)},
       {verify:async(db,actor,role,ids,selection)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:role.scopes},id,selection?.ids.includes(id)?selection.capability:undefined)}},
-      ()=>applicationExecutorStatus(runtimeRoot)
+      ()=>applicationExecutorStatus(runtimeRoot),verifyRoleIndustryConnection
     ).change(owner,payload)
   }
   // 技能代发候选沿用保存端的执行配置资格：暂停员工，或在岗且委托与运行已收口的分身。
@@ -1940,7 +1943,17 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    })
   }).catch(error=>ctx.logger.warn('Teloa 扩展安装启动核对未完成：%s',codeOf(error,'teloa/dependency-unavailable')))
   resources.beforeDatabaseClose(()=>pluginStartupReconcile)
-  const industryPluginHandler=createIndustryPluginHandler(owner,async signal=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryPluginSource(market,loads),plugins=new PluginInstallationService(pool,identity,new DshPluginInstallAdapter({dshHome,profile:dshProfile,registry:'https://registry.npmjs.org',dshCommand:resolve(projectRoot,'node_modules/.bin/dsh'),activePluginRefs,ownerId:owner,...(signal?{signal}:{})}));return new IndustryPluginService(pool,identity,loads,source,{preview:(o,s)=>guardDshPluginInstall(()=>plugins.preview(o,{source:s})),install:(o,spec)=>guardDshPluginInstall(()=>plugins.install(o,spec)),reconcile:(o,installationId)=>guardDshPluginInstall(()=>plugins.reconcile(o,{installationId})),find:(o,s)=>guardDshPluginInstall(async()=>{const {items}=await plugins.list(o,{});return items.find(item=>item.preview.source.packageName===s.packageName&&item.preview.source.version===s.version&&projectPluginState(item.state)!=='failed')??null})})})
+  const industryPluginService=async(signal?:AbortSignal)=>{
+   const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryPluginSource(market,loads)
+   const adapter=new DshPluginInstallAdapter({dshHome,profile:dshProfile,registry:'https://registry.npmjs.org',dshCommand:resolve(projectRoot,'node_modules/.bin/dsh'),activePluginRefs,ownerId:owner,...(signal?{signal}:{})}),plugins=new PluginInstallationService(pool,identity,adapter)
+   return new IndustryPluginService(pool,identity,loads,source,{preview:(o,s)=>guardDshPluginInstall(()=>plugins.preview(o,{source:s})),install:(o,spec)=>guardDshPluginInstall(()=>plugins.install(o,spec)),reconcile:(o,installationId)=>guardDshPluginInstall(()=>plugins.reconcile(o,{installationId})),find:(o,s)=>guardDshPluginInstall(async()=>{const {items}=await plugins.list(o,{});return items.find(item=>item.preview.source.packageName===s.packageName&&item.preview.source.version===s.version&&projectPluginState(item.state)!=='failed')??null}),observeActive:s=>adapter.observe(s,{repairPending:false})})
+  }
+  const industryPluginHandler=createIndustryPluginHandler(owner,industryPluginService)
+  const verifyRoleIndustryConnection:RoleIndustryConnectionReadiness=async(db,actor,kind,itemId,scope,role,signal)=>{
+   if(kind==='mcp')return (await industryMcpConnectionService()).readinessInTransaction(db,actor,itemId,scope,role.id,signal)
+   const service=kind==='plugin'?await industryPluginService(signal):kind==='data-source'?await industryDataSourceService():await industryExecutionToolService()
+   return service.readinessInTransaction(db,actor,itemId,scope,signal)
+  }
   const knowledgeAdoptionHandler=createKnowledgeAdoptionHandler(owner,businessScopeIds,async seal=>{const {pool,service}=await resources.database();return new KnowledgeAdoptionService(pool,service,{now:()=>new Date().toISOString()},async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能调整本人业务的知识采用。');seal.assertCurrent();return seal})})
   const applicationAdoptionHandler=createApplicationAdoptionHandler(owner,businessScopeIds,async seal=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()};return new ApplicationAdoptionService(pool,new MarketContentStore(pool,identity),identity,async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能调整本人业务的应用采用。');seal.assertCurrent();return seal})})
   const teamConfigurationRestoreHandler=createTeamConfigurationRestoreHandler(owner,businessScopeIds,async seal=>{
@@ -1957,6 +1970,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     skillHttpSource:roleSkillHttpSources,
     skills:{models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)},
     knowledge:{verify:async(db,actor,role,ids,selection)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:role.scopes},id,selection?.ids.includes(id)?selection.capability:undefined)}},
+    connections:verifyRoleIndustryConnection,
     executor:()=>applicationExecutorStatus(runtimeRoot),
    })
    return new TeamWorkResumeService(pool,identity,loads,readiness,{

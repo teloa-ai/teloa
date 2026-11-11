@@ -28,6 +28,8 @@ import {ApplicationAccessService,validateApplicationGrants} from '../src/work/ap
 import {ApplicationAdoptionService} from '../src/work/application-adoptions.ts'
 import {applicationReadinessForLoad} from '../src/work/role-application-readiness.ts'
 import {createApplicationAccessHandler} from '../../harness-dsh/src/application-access.ts'
+import {createIndustryPrepareHandler} from '../../harness-dsh/src/industry-prepare.ts'
+import {createIndustryRolesHandler} from '../../harness-dsh/src/industry-roles.ts'
 import {createApplicationMcpRuntime} from '../../harness-dsh/src/application-mcp.ts'
 import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
 import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
@@ -61,15 +63,19 @@ test('团队准备页采用包内预设，绑定后发现 MCP，保存同一授�
  const itemInstanceId=load.items.find(item=>item.localId==='app')!.instanceId,key={loadId:load.id,itemInstanceId},employees=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail('没有知识依赖')},roles)
  const prepare=async(localId:string)=>(await employees.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.localId===localId)!.instanceId})).role!
  const analyst=await prepare('analyst'),reviewer=await prepare('reviewer'),resume=(roleId:string,expectedVersion:number)=>lifecycle.change(owner,{roleId,expectedVersion,action:'resume',reason:'完成应用授权'})
- const readiness=async()=>{const db=await pool.connect();try{return (await applicationReadinessForLoad(db,owner,load.id,market))[itemInstanceId]!}finally{db.release()}}
+ const applicationFacts=async()=>{const db=await pool.connect();try{return await applicationReadinessForLoad(db,owner,load.id,market)}finally{db.release()}}
+ const readiness=async()=>(await applicationFacts())[itemInstanceId]!
+ const empty=async()=>({items:[]}),roleHandler=createIndustryRolesHandler(owner,async()=>employees)
+ const preparation=createIndustryPrepareHandler(owner,async()=>({loads:(_method,payload)=>loads.get(owner,payload),roles:roleHandler,knowledge:empty,skills:async()=>({items:[],usages:[]}),mcp:empty,dataSources:empty,executionTools:empty,plugins:empty,skillPrograms:async()=>[],executor:async()=>assert.fail('远程 MCP 不探测运行节点'),applicationReadiness:applicationFacts,lifecycle:payload=>lifecycle.change(owner,payload)}))
  assert.equal((await grants.get(owner,{roleId:analyst.id})).grant,null)
  await assert.rejects(resume(analyst.id,analyst.version),{code:'teloa/dependency-unavailable'})
  assert.equal((await readiness()).ready,false)
  const adoptions=new ApplicationAdoptionService(pool,market,identity),root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url)),temp=await mkdtemp(join(root,'.runtime-application-preset-'))
  t.after(()=>rm(temp,{recursive:true,force:true}))
  const module=(name:string)=>JSON.stringify(join(client,name))
- await writeFile(join(temp,'fixture.tsx'),`import React from 'react';import {createRoot} from 'react-dom/client';
- import {ApplicationAccessProvider} from ${module('ApplicationAccessPanel.tsx')};import {TeamApplicationDetail} from ${module('TeamApplicationDetail.tsx')};
+ await writeFile(join(temp,'fixture.tsx'),`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+ import {ApplicationAccessProvider,useApplicationConfigurationChanges} from ${module('ApplicationAccessPanel.tsx')};import {TeamApplicationDetail} from ${module('TeamApplicationDetail.tsx')};
+ import {IndustryReadinessPanel} from ${module('IndustryReadinessPanel.tsx')};import {createIndustryLoadApi} from ${module('industry-load-api.ts')};
  import {createApplicationAccessApi} from ${module('application-access-api.ts')};import {createApplicationAdoptionApi} from ${module('application-adoption-api.ts')};
  import {MarketLibraryProvider} from ${module('MarketLibraryInstall.tsx')};import {createMarketLibraryApi} from ${module('market-library-api.ts')};
  import {createRoleApi} from ${module('role-api.ts')};import {createRoleToolGrantApi} from ${module('role-tool-grant-api.ts')};
@@ -78,7 +84,9 @@ test('团队准备页采用包内预设，绑定后发现 MCP，保存同一授�
  const journal=key=>({read:()=>localStorage.getItem(key),write:v=>localStorage.setItem(key,v),clear:()=>localStorage.removeItem(key)}),owner=${JSON.stringify(owner)};
  const grants=createRoleToolGrantApi(call,journal('grants')),access=createApplicationAccessApi(call,createRoleApi(call),grants,undefined,{owner,journal:journal('applications')}),adoptions=createApplicationAdoptionApi(call,owner,journal('adoptions')),library=createMarketLibraryApi(call);
  const snapshot={locale:'zh-CN',dshLocale:'zh',revision:1},runtime={t:(key,params)=>translateMessage('zh-CN',key,params),subscribe:()=>()=>{},getSnapshot:()=>snapshot};
- call('preparation',{}).then(expected=>createRoot(document.getElementById('root')).render(<I18nProvider runtime={runtime}><MarketLibraryProvider api={library}><ApplicationAccessProvider api={access}><TeamApplicationDetail api={adoptions} {...${JSON.stringify(key)}} expected={expected}/></ApplicationAccessProvider></MarketLibraryProvider></I18nProvider>));`)
+ const key=${JSON.stringify(key)},loads=createIndustryLoadApi(call),port={read:loads.readiness,prepare:loads.prepare};
+ function Preparation(){const [revision,refresh]=useState(0),[readiness,onRead]=useState();useApplicationConfigurationChanges(()=>refresh(value=>value+1));return <><IndustryReadinessPanel loadId={key.loadId} port={port} refreshKey={String(revision)} relations={${JSON.stringify(load.relations)}} onOpen={()=>{}} onRead={onRead}/><TeamApplicationDetail api={adoptions} {...key} expected={readiness?.rows.find(row=>row.itemInstanceId===key.itemInstanceId)?.application}/></>}
+ createRoot(document.getElementById('root')).render(<I18nProvider runtime={runtime}><MarketLibraryProvider api={library}><ApplicationAccessProvider api={access}><Preparation/></ApplicationAccessProvider></MarketLibraryProvider></I18nProvider>);`)
  const built=await build({configFile:false,root,logLevel:'silent',define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:join(temp,'fixture.tsx'),name:'ApplicationPresetFixture',formats:['iife']}}})
  const files=(Array.isArray(built)?built:[built]).flatMap(bundle=>'output'in bundle?bundle.output:[]),script=files.flatMap(file=>file.type==='chunk'?[file.code]:[]).join('\n'),styles=files.flatMap(file=>file.type==='asset'&&file.fileName.endsWith('.css')?[file.source]:[]).join('\n')
  const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())
@@ -92,7 +100,7 @@ test('团队准备页采用包内预设，绑定后发现 MCP，保存同一授�
   if(pathname!=='/rpc')return route.abort()
   const {endpoint,payload}=route.request().postDataJSON();calls.push(endpoint)
   try{
-   const value=endpoint==='preparation'?(await readiness()).preparation:endpoint==='application-adoptions/directory'?await adoptions.directory({ownerId:owner,scopeIds:[load.scope]},payload):endpoint.startsWith('applications/')?await handler(endpoint,payload,()=>{}):endpoint==='market-library/inspect'?await library.inspect(owner,payload):endpoint==='market-library/install'?await library.install(owner,payload):endpoint==='market-library/list'?await library.list(owner,payload):endpoint==='roles/list'?await roles.list(owner,{}):endpoint==='role-tools/get'?await grants.get(owner,payload):endpoint==='role-tools/change'?await grants.change(owner,payload):assert.fail(endpoint)
+   const value=endpoint.startsWith('industry-loads/')?await preparation(endpoint,payload):endpoint==='application-adoptions/directory'?await adoptions.directory({ownerId:owner,scopeIds:[load.scope]},payload):endpoint.startsWith('applications/')?await handler(endpoint,payload,()=>{}):endpoint==='market-library/inspect'?await library.inspect(owner,payload):endpoint==='market-library/install'?await library.install(owner,payload):endpoint==='market-library/list'?await library.list(owner,payload):endpoint==='roles/list'?await roles.list(owner,{}):endpoint==='role-tools/get'?await grants.get(owner,payload):endpoint==='role-tools/change'?await grants.change(owner,payload):assert.fail(endpoint)
    if(endpoint==='applications/presets/adopt'&&drop){command=payload;drop=false;return route.abort('failed')}
    return route.fulfill({json:{ok:true,value}})
   }catch(error){return route.fulfill({json:{ok:false,code:(error as {code?:string}).code,message:(error as Error).message}})}
@@ -126,13 +134,18 @@ test('团队准备页采用包内预设，绑定后发现 MCP，保存同一授�
  assert.equal((await grants.get(owner,{roleId:reviewer.id})).grant,null)
  await assert.rejects(handler('applications/presets/adopt',{...command,requestId:randomUUID(),roleId:reviewer.id,expectedRoleVersion:reviewer.version},()=>{}),{code:'teloa/version-conflict'})
  await assert.rejects(app.packagePresets(randomUUID(),key),{code:'teloa/not-found'})
+ const preparationPanel=page.getByRole('region',{name:'模板准备就绪'})
+ await preparationPanel.getByRole('button',{name:'继续准备就绪员工',exact:true}).click()
+ const [preparationResponse]=await Promise.all([page.waitForResponse((response:any)=>response.url().endsWith('/rpc')&&response.request().postDataJSON()?.endpoint==='industry-loads/prepare'),preparationPanel.getByRole('button',{name:'确认',exact:true}).click()])
+ const preparationResult=await preparationResponse.json();assert.equal(preparationResult.ok,true)
+ assert.deepEqual(preparationResult.value.results.filter((row:{step:string})=>row.step==='role-resume').map((row:{title:string;outcome:string})=>[row.title,row.outcome]).sort(),[['手动员工','skipped'],['预设员工','done']])
+ const enabled=(await roles.get(owner,analyst.id))!;assert.equal(enabled.state,'active');assert.equal((await roles.get(owner,reviewer.id))?.state,'paused')
  await selectSubject.selectOption(reviewer.id);await panel.getByLabel('采用账号',{exact:true}).selectOption(credential.id);await panel.getByRole('button',{name:'保存身份绑定',exact:true}).click()
  await panel.getByRole('button',{name:'发现或刷新此身份的工具',exact:true}).click()
  await panel.getByRole('checkbox',{name:/search_logs/}).check();await panel.getByLabel('执行确认',{exact:true}).selectOption('never');await panel.getByLabel(/参数允许值/).fill('{"tenant":["security"]}')
  await Promise.all([page.waitForResponse((response:any)=>response.url().endsWith('/rpc')&&response.request().postDataJSON()?.endpoint==='role-tools/change'),panel.getByRole('button',{name:'保存操作授权',exact:true}).click()])
  assert.deepEqual((await grants.get(owner,{roleId:reviewer.id})).grant?.rules,adopted.rules)
  assert.equal((await readiness()).ready,true)
- const enabled=(await resume(analyst.id,adopted.roleVersion)).role;assert.equal(enabled.state,'active')
  const task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'检索日志',goal:'检查安全日志',scope:load.scope},assignee:{roleId:enabled.id,expectedVersion:enabled.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:owner,sessionId,status:'ready'})
  await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
  const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:(rules,_knowledge,context)=>validateApplicationGrants(context.db,owner,subject,rules),recheck:async()=>{}}}),run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:enabled.id,expectedRoleVersion:enabled.version,sessionId,expectedLinkVersion:1})

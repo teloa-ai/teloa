@@ -40,7 +40,7 @@ function world(options:Options={}){
  // 另一份安装（INST2）除 ID 外与原安装完全相同：版本也同为 1，只比版本无法发现迁移
  const installation=(id=INST)=>({id,ownerId:owner,source:options.atomicSource?{kind:'atomic',contentId:'c3333333-0000-4000-8000-000000000000',contentHash:hex('e'),resourceId:'alert-triage',resourceVersion:'1.0.0'}:options.localSkill?localSource:options.foreignPublic?{...publicSource,sourceContentId:'c5555555-0000-4000-8000-000000000000',sourceContentHash:hex('6')}:publicSource,bundleHash:options.s1Bundle??hex('d'),native:{name:NATIVE,description:'告警分诊',modelInvocable:true,userInvocable:true,bodyHash:BODY},state:'installed',version:1,createdAt:'2026-10-14T00:00:00.000Z',updatedAt:'2026-10-14T00:00:00.000Z'})
  const load={id:loadId,status:options.unloaded?'unloaded':'active',templateTitle:'安全运营 SOC',templateVersion:'1.2.0',mappingHash:hex('a'),relations,
-  items:[{instanceId:K,kind:'knowledge',title:'分诊指南',required:true,status:'pending-adapter'},{instanceId:S1,kind:'skill',title:'告警分诊',required:true,status:'pending-adapter'},{instanceId:S2,kind:'skill',title:'取证规程',required:false,status:'pending-adapter'},{instanceId:S3,kind:'skill',title:'取证脚本',required:false,status:'pending-adapter'},{instanceId:M,kind:'mcp',title:'SIEM 连接',required:false,status:options.tolerant?'instantiated':'pending-adapter'},{instanceId:R,kind:'role',title:'T1 分析师',required:true,status:options.rolePaused?'active':'pending-adapter'},{instanceId:T,kind:'work-template',title:'告警研判',required:false,status:'pending-adapter'},{instanceId:P,kind:'plan',title:'每日交接',required:false,status:'pending-adapter'},{instanceId:G,kind:'plugin',title:'工单插件',required:false,status:'pending-adapter',version:'1.0.0'},...(options.tolerant?[{instanceId:D,kind:'mcp',title:'已解除连接',required:false,status:'detached'}]:[])]}
+  items:[{instanceId:K,kind:'knowledge',title:'分诊指南',required:true,status:'pending-adapter'},{instanceId:S1,kind:'skill',title:'告警分诊',required:true,status:'pending-adapter'},{instanceId:S2,kind:'skill',title:'取证规程',required:false,status:'pending-adapter'},{instanceId:S3,kind:'skill',title:'取证脚本',required:false,status:'pending-adapter'},{instanceId:M,kind:'mcp',title:'SIEM 连接',required:options.roleNeedsConnector===true,status:options.tolerant?'instantiated':'pending-adapter'},{instanceId:R,kind:'role',title:'T1 分析师',required:true,status:options.rolePaused?'active':'pending-adapter'},{instanceId:T,kind:'work-template',title:'告警研判',required:false,status:'pending-adapter'},{instanceId:P,kind:'plan',title:'每日交接',required:false,status:'pending-adapter'},{instanceId:G,kind:'plugin',title:'工单插件',required:options.roleNeedsPlugin===true,status:'pending-adapter',version:'1.0.0'},...(options.tolerant?[{instanceId:D,kind:'mcp',title:'已解除连接',required:false,status:'detached'}]:[])]}
  for(const item of load.items)if(options.dependencies?.[item.instanceId])Object.assign(item,{modelDependencies:options.dependencies[item.instanceId]})
  const rec=(fn:(endpoint:string,payload:any)=>unknown)=>async(endpoint:string,payload:unknown)=>{calls.push([endpoint,payload]);return fn(endpoint,payload)}
  let clock=0,loadReads=0
@@ -799,6 +799,31 @@ test('应用真实身份及操作许可就绪后进入准备摘要，身份变�
  fingerprint='2'.repeat(64);const next:any=await w.handler('industry-loads/readiness',{loadId});assert.notEqual(first.digest,next.digest)
  await assert.rejects(w.handler('industry-loads/prepare',{loadId,expectedDigest:first.digest}),{code:'teloa/version-conflict'})
  const receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:next.digest});assert.equal(w.record()!.state,'active');assert.equal(byId(receipt.readiness,D).state,'ready')
+})
+
+test('准备按实际员工核对共享应用；其他员工缺权限与本员工可选连接缺失均不阻止启用',async()=>{
+ const w=world({roleNeedsConnector:true,noRoleSkill:true}),read=w.ports.loads
+ const otherRoleItem='f1111111-1111-4111-8111-111111111111',otherRole='f2222222-1111-4111-8111-111111111111'
+ w.ports.loads=async(endpoint,payload)=>{
+  const load=structuredClone(await read(endpoint,payload)) as any
+  load.items.find((item:any)=>item.instanceId===M).required=false
+  load.items.push({instanceId:D,kind:'application',title:'共享日志',version:'1.0.0',required:true,status:'pending-adapter'},{instanceId:otherRoleItem,kind:'role',title:'其他员工',required:true,status:'active'})
+  load.relations.push({kind:'role-connection',from:R,to:D},{kind:'role-connection',from:otherRoleItem,to:D})
+  return load
+ }
+ const roles=w.ports.roles
+ w.ports.roles=async(endpoint,payload)=>{
+  const result=await roles(endpoint,payload)
+  if(endpoint==='industry-roles/list')return {items:[...(result as {items:unknown[]}).items,{loadId,itemInstanceId:otherRoleItem,state:'active',revision:2,role:{id:otherRole,version:1,state:'active'}}]}
+  return result
+ }
+ w.ports.applicationReadiness=async()=>({[D]:{ready:false,fingerprint:hex('1'),preparation:{application:'example.apps/logs',version:'1.0.0',definitionHash:hex('2'),local:false,checks:[
+  {subject:{kind:'employee',id:ROLE},roleItemId:R,state:'ready',connections:[{id:INST,name:'已绑定日志',selected:true,state:'ready'}]},
+  {subject:{kind:'employee',id:otherRole},roleItemId:otherRoleItem,state:'configuration',connections:[{id:INST,name:'已绑定日志',selected:true,state:'operations'}]},
+ ]}}})
+ const readiness:any=await w.handler('industry-loads/readiness',{loadId});assert.equal(byId(readiness,D).state,'needs-user')
+ const receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:readiness.digest})
+ assert.deepEqual(roleResults(receipt),[['role','done'],['role-resume','done']]);assert.equal(w.record()!.state,'active')
 })
 
 test('应用一直未就绪时，配置变化也使旧准备确认失效，不借用同一个未就绪标记继续写入',async()=>{

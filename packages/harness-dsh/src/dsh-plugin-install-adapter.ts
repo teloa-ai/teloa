@@ -726,7 +726,7 @@ export class DshPluginInstallAdapter{
  }
 
  /** 调用方不得持 profile 锁（`withProfileLock` 不可重入）：命中"待启用但已入组合"分支时本函数内部会自己去拿锁重新压制。 */
- async observe(value:MarketPluginRegistrySource):Promise<MarketPluginInstallObservation>{
+ async observe(value:MarketPluginRegistrySource,options?:{repairPending?:boolean}):Promise<MarketPluginInstallObservation>{
   const source=readMarketPluginRegistrySource(value),profileDir=this.profileDir
   try{
    const profile=await readJsonFile(join(profileDir,'package.json')),dependencies=profile.dependencies
@@ -738,6 +738,7 @@ export class DshPluginInstallAdapter{
    // 记录还在、包却已经进了组合：上游 reconcile 把它补回去了，或者有人手工改过 profile 清单。
    // 这不是"待启用"，是钉子失守——当场重新压制，并如实报响让上层落 failed，不掩蔽成 pending-enable。
    if(enrolled&&pending){
+    if(options?.repairPending===false)return genericFailure('absent','待启用扩展已进入组合，需要在扩展设置中重新核对。')
     await suppressPendingBundles(profileDir).catch(()=>{})
     return genericFailure('absent','待启用扩展已进入组合，已停止并需重新核对。')
    }

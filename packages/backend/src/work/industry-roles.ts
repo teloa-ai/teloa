@@ -67,9 +67,17 @@ export class IndustryRoleService{
   if(role){
    if(value.roleId&&role.id!==value.roleId||role.ownerId!==value.ownerId)throw corrupt()
    const {id,ownerId,version,state,createdAt,updatedAt,...definition}=role
-   // 新岗位从暂停 v1 起步，准备绑定方法只推进到 v2；真正上岗后再暂停至少为 v3。
-   // 仅继续未改过模板定义的首次准备；本人改过职责、授权或运行配置的岗位交本人检查。
-   const preparationPending=state==='paused'&&role.kind==='employee'&&(version===1&&!role.skills.length||version===2&&role.skills.length>0)&&hash(roleDefinition({...definition,skills:[]}))===value.definitionHash
+   // 首次准备允许一次方法绑定，以及任意次有据可查的工具授权保存。
+   // 上岗后再暂停会留下两个状态版本，手动改过模板定义也不能沿用首次准备。
+   const baseVersion=role.skills.length?2:1
+   let preparationPending=false
+   if(state==='paused'&&role.kind==='employee'&&version>=baseVersion&&hash(roleDefinition({...definition,skills:[]}))===value.definitionHash){
+    if(version===baseVersion)preparationPending=true
+    else if((await this.pool.query("select to_regclass('teloa_role_tool_grants') is not null present")).rows[0]?.present){
+     const grants=(await this.pool.query('select count(*)::int count from teloa_role_tool_grants where role_id=$1 and role_version<=$2',[id,version])).rows[0]?.count
+     preparationPending=grants===version-baseVersion
+    }
+   }
    return {...this.base(value),state,role,...(preparationPending?{preparationPending:true as const}:{}),failure:null}
   }
   if(value.phase==='failed')return {...this.base(value),state:'failed',role:null,failure:{code:value.failureCode!,message:value.failureMessage!}}

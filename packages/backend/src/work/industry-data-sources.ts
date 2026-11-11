@@ -1,10 +1,11 @@
 import {createHash} from 'node:crypto'
-import type {Pool} from 'pg'
+import type {Pool,PoolClient} from 'pg'
 import {WorkError,type IndustryDataSourceDefinition} from '@teloa/contract'
 import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,type IndustryInstanceManagement,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
 import type {IndustryDataSourceSource,IndustryDataSourceSourceSnapshot} from './industry-data-source-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
+import type {IndustryConnectionReadiness} from './role-industry-connection-readiness.ts'
 
 export type IndustryDataSourceBinding={sourceId:string;scopes:string[];definitionHash:string;probedAt:string}
 /** `drift` 只出现在读路径投影上：固定来源已变化时状态回落为初始态，已冻结的绑定仍保留供核对。 */
@@ -106,6 +107,12 @@ export class IndustryDataSourceService{
   },management)
  }
 
+ async readinessInTransaction(db:PoolClient,owner:string,itemInstanceId:string,scope:string,signal:AbortSignal):Promise<IndustryConnectionReadiness>{
+  const active=await this.kit.activeSourceForItem(db,owner,itemInstanceId,scope)
+  if(!active)return 'configuration'
+  const probe=await this.readiness.ready(active.source.definition,scope,signal)
+  return probe.ready?'ready':'unavailable'
+ }
  async get(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryDataSourceInstance>{return this.kit.get(ownerId,input,management)}
  async list(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryDataSourcePage>{return this.kit.list(ownerId,input,management)}
 }

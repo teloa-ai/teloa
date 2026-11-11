@@ -7,11 +7,13 @@ import {assertRoleSkillHttpReady,type RoleSkillHttpSource} from './role-skill-ht
 import {prepareRoleSkillPrograms,assertRoleSkillProgramsReady} from './role-skill-programs.ts'
 import {prepareRoleIndustrySkills,assertRoleIndustrySkillsReady,type RoleIndustrySkillReadinessPorts} from './role-industry-skill-readiness.ts'
 import {assertRoleKnowledgeReady,type RoleKnowledgeReadinessPorts} from './role-knowledge-readiness.ts'
+import {assertRoleIndustryConnectionsReady,type RoleIndustryConnectionReadiness} from './role-industry-connection-readiness.ts'
 
 export type RoleReadinessPorts={
  skillHttpSource?:RoleSkillHttpSource|undefined
  skills?:RoleIndustrySkillReadinessPorts|undefined
  knowledge?:RoleKnowledgeReadinessPorts|undefined
+ connections?:RoleIndustryConnectionReadiness|undefined
  executor?:(()=>Promise<ApplicationExecutorStatus>)|undefined
 }
 type Prepared={programs:Awaited<ReturnType<typeof prepareRoleSkillPrograms>>;skills:Awaited<ReturnType<typeof prepareRoleIndustrySkills>>}
@@ -38,6 +40,7 @@ export class RoleReadinessService{
  async assertResourcesInTransaction(db:PoolClient,owner:string,role:DigitalRole,prepared:Prepared,needsExecutor:boolean):Promise<void>{
   await assertRoleIndustrySkillsReady(db,owner,role,prepared.skills,this.ports.skills)
   await assertRoleKnowledgeReady(db,owner,role,this.ports.knowledge)
+  await assertRoleIndustryConnectionsReady(db,owner,role,prepared.skills.loadIds,this.ports.connections)
   // 文件核验可能等待外部服务；节点检查置于最后，普通方法和远程应用无需节点。
   if(needsExecutor){
    const node=readApplicationExecutorStatus(await this.ports.executor?.()??{state:'unconfigured'})

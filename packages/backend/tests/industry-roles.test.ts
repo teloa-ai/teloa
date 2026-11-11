@@ -1,7 +1,6 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -19,6 +18,8 @@ import {IndustryRoleService,catalogRoleRequestId,initializeIndustryRoles} from '
 import {RoleService,initializeRoles} from '../src/work/roles.ts'
 import {initializeTasks} from '../src/work/tasks.ts'
 import {RoleLifecycleService,initializeRoleLifecycle} from '../src/work/role-lifecycle.ts'
+import {RoleToolGrantService,initializeRoleToolGrants} from '../src/work/role-tool-grants.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {createPublicReferenceCatalog} from '@teloa/mcp-reference/local'
 import {WorkError} from '@teloa/contract'
 import {initializeCollaboration} from '../src/work/collaboration.ts'
@@ -33,8 +34,8 @@ import {TaskService} from '../src/work/tasks.ts'
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()},enc=new TextEncoder(),file=(path:string,text:string)=>({path,bytes:enc.encode(text)})
 const responsibility={triggers:['收到安全事件'],autonomousActions:['读取已授权证据'],confirmationPoints:['执行变更前请本人核对'],escalationRules:['证据冲突时升级'],deliveryChecks:['结论包含证据来源']}
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeMarketContents(pool);await initializeResources(pool);await initializeIndustryLoads(pool);await initializeKnowledgeAndRoles(pool)},{timeout:180_000})
-async function initializeKnowledgeAndRoles(db:Pool){await initializeIndustryKnowledge(db);await initializeRoles(db);await initializeCollaboration(db);await initializeGroupAgentGrants(db);await initializeTasks(db);await initializeRoleLifecycle(db);await initializeIndustryRoles(db)}
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeMarketContents(pool);await initializeResources(pool);await initializeIndustryLoads(pool);await initializeKnowledgeAndRoles(pool)},{timeout:180_000})
+async function initializeKnowledgeAndRoles(db:Pool){await initializeIndustryKnowledge(db);await initializeRoles(db);await initializeCollaboration(db);await initializeGroupAgentGrants(db);await initializeTasks(db);await initializeRoleLifecycle(db);await initializeRoleToolGrants(db);await initializeIndustryRoles(db)}
 after(async()=>{await pool?.end();await container?.stop()})
 
 async function setup(db:Pool,owner=randomUUID(),roleBytes:Uint8Array=enc.encode(JSON.stringify({format:'teloa.role/v1',name:'分析岗',kind:'employee',duty:'核对',dataScope:'获准资料',executionScope:'代拟',responsibility}))){
@@ -203,16 +204,21 @@ test('createFromCatalog：目录未升版本但内容变化时回 teloa/conflict
  assert.equal((await pool.query('select count(*)::int n from teloa_roles where owner_id=$1',[f.owner])).rows[0].n,1)
 })
 
-test('新包的首次准备标识只覆盖未改动的 v1 和仅绑定方法的 v2；主动暂停与职责改动不能自动恢复',async()=>{
+test('方法绑定和授权保存可以继续首次准备；主动暂停与职责改动需要本人启用',async()=>{
  const f=await setup(pool)
  await f.knowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:f.guide.instanceId})
  const created=await f.service.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:f.role.instanceId})
  assert.equal(created.preparationPending,true)
  const original=created.role!,{id,ownerId,version,state,createdAt,updatedAt,...definition}=original
- const bound=await f.roles.edit(f.owner,{roleId:id,expectedVersion:version,expectedProfile:{name:original.name},fields:{...definition,skills:['installed-method']}})
+ const grants=new RoleToolGrantService(pool,identity.now,async()=>{}),rules=[{name:'read',anyArguments:true,allowed:[]}]
+ const grant=async(expectedRoleVersion:number)=>grants.change(f.owner,{roleId:id,expectedRoleVersion,action:'save',rules})
+ const initialGrant=await grant(version)
+ assert.equal((await f.service.get(f.owner,{instanceId:created.id})).preparationPending,true)
+ const bound=await f.roles.edit(f.owner,{roleId:id,expectedVersion:initialGrant.roleVersion,expectedProfile:{name:original.name},fields:{...definition,skills:['installed-method']}})
+ const finalGrant=await grant(bound.version)
  assert.equal((await f.service.get(f.owner,{instanceId:created.id})).preparationPending,true)
  const lifecycle=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,undefined,{verify:async(db,owner,role,ids)=>{for(const id of ids)await f.resources.readFixedInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:role.scopes},id)}})
- const active=await lifecycle.change(f.owner,{roleId:id,expectedVersion:bound.version,action:'resume',reason:'核对完成'})
+ const active=await lifecycle.change(f.owner,{roleId:id,expectedVersion:finalGrant.roleVersion,action:'resume',reason:'核对完成'})
  await lifecycle.change(f.owner,{roleId:id,expectedVersion:active.role.version,action:'pause',reason:'本人主动暂停'})
  assert.equal((await f.service.get(f.owner,{instanceId:created.id})).preparationPending,undefined)
  const another=await setup(pool)

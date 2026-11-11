@@ -5,6 +5,8 @@ import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type
 import type {IndustryMcpConnectionSource,IndustryMcpConnectionSourceSnapshot} from './industry-mcp-connection-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
+import type {IndustryConnectionReadiness} from './role-industry-connection-readiness.ts'
+import {readRoleToolGrant} from './role-tool-grants.ts'
 import {readIndustryRoleDeclarations} from './industry-roles.ts'
 
 export type IndustryMcpConnectionBinding={serverName:string;tools:{raw:string;fullName:string}[];definitionHash:string;observedAt:string}
@@ -117,6 +119,14 @@ export class IndustryMcpConnectionService{
    for(const tool of stored.binding.tools)rules.push({name:tool.fullName,anyArguments:true,allowed:[]})
   }
   return Array.from(new Map(rules.map(rule=>[rule.name,rule])).values())
+ }
+ async readinessInTransaction(db:PoolClient,owner:string,itemInstanceId:string,scope:string,roleId:string,signal:AbortSignal):Promise<IndustryConnectionReadiness>{
+  const active=await this.kit.activeSourceForItem(db,owner,itemInstanceId,scope)
+  if(!active?.instance.binding)return 'configuration'
+  const saved=(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[roleId])).rows[0]
+  const grant=saved?readRoleToolGrant(saved):null
+  if(grant?.state!=='active'||active.instance.binding.tools.some(tool=>!grant.rules.some(rule=>rule.name===tool.fullName&&(rule.anyArguments||rule.allowed.length))))return 'permission'
+  return (await this.readiness.ready(active.source.definition,signal)).ready?'ready':'unavailable'
  }
  async get(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryMcpConnectionInstance>{return this.kit.get(ownerId,input,management)}
  async list(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryMcpConnectionPage>{return this.kit.list(ownerId,input,management)}

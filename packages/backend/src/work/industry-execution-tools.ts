@@ -5,6 +5,7 @@ import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type
 import type {IndustryExecutionToolSource,IndustryExecutionToolSourceSnapshot} from './industry-execution-tool-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
+import type {IndustryConnectionReadiness} from './role-industry-connection-readiness.ts'
 
 export type IndustryExecutionToolBinding={adapterId:'security-action-http';tools:['security.endpoint.isolate'];definitionHash:string}
 /** `drift` 只出现在读路径投影上：固定来源已变化时状态回落为初始态，已冻结的绑定仍保留供核对。 */
@@ -104,6 +105,12 @@ export class IndustryExecutionToolService{
   return projected.binding
  }
 
+ async readinessInTransaction(db:PoolClient,owner:string,itemInstanceId:string,scope:string,signal:AbortSignal):Promise<IndustryConnectionReadiness>{
+  const active=await this.kit.activeSourceForItem(db,owner,itemInstanceId,scope)
+  if(!active)return 'configuration'
+  for(const tool of active.source.definition.tools)if(!(await this.readiness.ready(tool,signal)).ready)return 'unavailable'
+  return 'ready'
+ }
  async get(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryExecutionToolInstance>{return this.kit.get(ownerId,input,management)}
  async list(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryExecutionToolPage>{return this.kit.list(ownerId,input,management)}
 }

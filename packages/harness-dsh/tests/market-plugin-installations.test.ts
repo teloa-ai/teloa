@@ -266,6 +266,8 @@ test('待启用记录还在、包却已进 bundles：观察报响并当场重新
   const manifest=JSON.parse(await readFile(manifestPath,'utf8'))
   manifest.dsh.profile.bundles=[...manifest.dsh.profile.bundles,plugin.source.packageName]
   await writeFile(manifestPath,JSON.stringify(manifest))
+  assert.equal((await installer.observe(plugin.source,{repairPending:false})).status,'absent')
+  assert.deepEqual(await bundlesOf(profileDir),manifest.dsh.profile.bundles,'员工启用观察不改动扩展组合')
   const alarm=await installer.observe(plugin.source)
   // 不掩蔽成 pending-enable：如实报响，让上层落 failed。
   assert.equal(alarm.status,'absent')

@@ -64,6 +64,7 @@ export {WorkFactsService,type WorkFactsActor} from './work/work-facts.ts'
 
 export { RoleLifecycleService,initializeRoleLifecycle } from './work/role-lifecycle.ts'
 export { RoleReadinessService,type RoleReadinessPorts } from './work/role-readiness.ts'
+export type {RoleIndustryConnectionReadiness} from './work/role-industry-connection-readiness.ts'
 export {TeamWorkResumeService,type TeamWorkResumeAuthority} from './work/team-work-resume.ts'
 export {TeamPurgeImpactService} from './work/team-purge-impact.ts'
 export {TeamPurgeCommandService,type TeamPurgeCommandRequest,type TeamPurgeCommand,type TeamPurgeCommandPorts} from './work/team-purge-commands.ts'

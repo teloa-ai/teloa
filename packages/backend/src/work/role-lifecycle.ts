@@ -9,6 +9,7 @@ import {invalidateRoleWorkEligibility} from './twin-execution-consents.ts'
 import type {RoleSkillHttpSource} from './role-skill-http-readiness.ts'
 import type {RoleIndustrySkillReadinessPorts} from './role-industry-skill-readiness.ts'
 import type {RoleKnowledgeReadinessPorts} from './role-knowledge-readiness.ts'
+import type {RoleIndustryConnectionReadiness} from './role-industry-connection-readiness.ts'
 import {RoleReadinessService} from './role-readiness.ts'
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 export type RoleLifecycleResult={role:DigitalRole;appliedVersion:number;handoffTaskIds:string[]}
@@ -44,7 +45,8 @@ export class RoleLifecycleService{
  readonly skillReadiness:RoleIndustrySkillReadinessPorts|undefined
  readonly knowledgeReadiness:RoleKnowledgeReadinessPorts|undefined
  readonly executionReadiness:(()=>Promise<ApplicationExecutorStatus>)|undefined
- constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource,beforeCommit?:(role?:DigitalRole)=>Promise<void>,skillReadiness?:RoleIndustrySkillReadinessPorts,knowledgeReadiness?:RoleKnowledgeReadinessPorts,executionReadiness?:()=>Promise<ApplicationExecutorStatus>){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource;this.beforeCommit=beforeCommit;this.skillReadiness=skillReadiness;this.knowledgeReadiness=knowledgeReadiness;this.executionReadiness=executionReadiness}
+ readonly connectionReadiness:RoleIndustryConnectionReadiness|undefined
+ constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource,beforeCommit?:(role?:DigitalRole)=>Promise<void>,skillReadiness?:RoleIndustrySkillReadinessPorts,knowledgeReadiness?:RoleKnowledgeReadinessPorts,executionReadiness?:()=>Promise<ApplicationExecutorStatus>,connectionReadiness?:RoleIndustryConnectionReadiness){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource;this.beforeCommit=beforeCommit;this.skillReadiness=skillReadiness;this.knowledgeReadiness=knowledgeReadiness;this.executionReadiness=executionReadiness;this.connectionReadiness=connectionReadiness}
  async change(owner:string,input:unknown):Promise<RoleLifecycleResult>{
   transitionInput(owner,input)
   const client=await this.pool.connect()
@@ -58,7 +60,7 @@ export class RoleLifecycleService{
    const replay=row.action==='resume'&&(await client.query('select 1 from teloa_role_transitions where role_id=$1 and base_version=$2',[row.roleId,row.expectedVersion])).rows.length>0
    const needsPlan=row.action==='resume'&&!replay&&this.autoDream&&!(await client.query("select 1 from teloa_plans where owner_id=$1 and source->>'kind'='system-digest' and source->>'roleId'=$2",[owner,row.roleId])).rowCount
    const configurationChange=needsPlan?await beginTeamConfigurationChange(client,owner,await teamConfigurationEmployeeScopes(client,owner,[row.roleId])):[]
-   const readiness=new RoleReadinessService(this.pool,this.identity,{skillHttpSource:this.skillHttpSource,skills:this.skillReadiness,knowledge:this.knowledgeReadiness,executor:this.executionReadiness})
+   const readiness=new RoleReadinessService(this.pool,this.identity,{skillHttpSource:this.skillHttpSource,skills:this.skillReadiness,knowledge:this.knowledgeReadiness,executor:this.executionReadiness,connections:this.connectionReadiness})
    const prepared=row.action==='resume'&&!replay?await readiness.prepareInTransaction(client,owner,row.roleId):undefined
    const found=await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for update',[row.roleId,owner])
    if(!found.rows[0])throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')

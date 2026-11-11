@@ -138,7 +138,7 @@ function resettableForReinstall(installation:PluginInstallation):boolean{
  return installation.state==='failed'||(installation.state==='installed-pending-enable'&&installation.receipt?.outcome!=='succeeded')
 }
 
-function observationMatches(preview:MarketPluginInstallPreview,observation:MarketPluginInstallObservation):boolean{
+export function observationMatches(preview:MarketPluginInstallPreview,observation:MarketPluginInstallObservation):boolean{
  return (observation.status==='active'||observation.status==='restart-required'||observation.status==='pending-enable')&&same(observation.source,preview.source)&&observation.bundleHash===preview.bundleHash&&sameMarketPluginPermissions(observation.permissionSummary,preview.permissionSummary)
 }
 

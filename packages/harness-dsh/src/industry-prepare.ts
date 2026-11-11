@@ -351,12 +351,19 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
  }
  // 5 岗位：以执行到此处的最新清单为准——必需资料 ready 才实例化；建好后关联资料、技能、连接都 ready 才上岗
  const mid=await snapshot(ports,loadId,s.holds).then(buildReadiness,()=>undefined)
- const states=new Map(mid?.rows.map(row=>[row.itemInstanceId,row.state] as const)??[])
- const linked=(roleItem:string,kinds:readonly string[],requiredOnly:boolean)=>s.load.relations.filter(link=>link.from===roleItem&&kinds.includes(link.kind)).map(link=>s.load.items.find(item=>item.instanceId===link.to)).filter((item):item is LoadItem=>!!item&&item.status!=='skipped'&&item.status!=='detached'&&(!requiredOnly||item.required))
+ const readinessByItem=new Map(mid?.rows.map(row=>[row.itemInstanceId,row] as const)??[])
+ const linked=(roleItem:string,kinds:readonly string[],requiredOnly:boolean)=>s.load.relations.filter(link=>link.from===roleItem&&kinds.includes(link.kind)).map(link=>s.load.items.find(item=>item.instanceId===link.to)).filter((item):item is LoadItem=>!!item&&(!requiredOnly||item.required))
+ const readyForRole=(item:LoadItem,roleItemId:string,roleId?:string)=>{
+  const current=readinessByItem.get(item.instanceId)
+  if(!current||current.models?.some(model=>model.required&&!industryModelReady(model.phase)))return false
+  const app=current.application
+  if(!app||!roleId)return current.state==='ready'
+  return (!app.local||mid?.executor?.state==='ready')&&app.checks.some(check=>check.roleItemId===roleItemId&&check.subject?.kind==='employee'&&check.subject.id===roleId&&check.state==='ready')
+ }
  const resume:ReadinessRow[]=[],preparedRoles=new Map<string,ReturnType<typeof roleOf>>()
  for(const row of due('role')){
-  if(!mid){push(row,'role','skipped',CONTINUE);continue}
-  if(linked(row.itemInstanceId,['role-knowledge'],true).some(item=>states.get(item.instanceId)!=='ready')){push(row,'role','skipped','员工依赖的资料仍在启用，稍后再点一次「一键准备」继续。');continue}
+  if(mid?.status!=='active'){push(row,'role','skipped',CONTINUE);continue}
+  if(linked(row.itemInstanceId,['role-knowledge'],true).some(item=>!readyForRole(item,row.itemInstanceId))){push(row,'role','skipped','员工依赖的资料仍在启用，稍后再点一次「一键准备」继续。');continue}
   const existing=s.roles.get(row.itemInstanceId)
   if(!existing?.preparationPending&&!await attempt(row,'role',()=>ports.roles('industry-roles/instantiate',{requestId:id(row,'role'),loadId,itemInstanceId:row.itemInstanceId})))continue
   const settled=await attempt(row,'role',()=>until(async()=>{const v=await roleRow(row.itemInstanceId);return !v||v.state==='pending'?undefined:v}))
@@ -368,17 +375,17 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
   push(row,'role','done')
   resume.push(row);preparedRoles.set(row.itemInstanceId,roleOf(found))
  }
- // 6a 方法：给未改过定义的首次准备员工（v1）绑定同一加载已安装且可用的方法；已绑定的 v2 只核验沿用，经原 roles/edit（事务与 CAS）保存；
+ // 6a 方法：给未改过定义的首次准备员工绑定同一加载已安装且可用的方法；已绑定的方法只核验沿用，经原 roles/edit（事务与 CAS）保存；
  // 绑定前重新核对关联、安装来源、原生名与实际可用；可选未就绪项不绑定，已选安装的并发变化仍须重核。
  const bindMethods=async(row:ReadinessRow,role:{id:string;version:number}):Promise<{version:number}|{gap:string}>=>{
-  const methods=linked(row.itemInstanceId,['role-skill'],false).filter(item=>item.required||states.get(item.instanceId)==='ready')
+  const methods=linked(row.itemInstanceId,['role-skill'],false).filter(item=>item.required||readyForRole(item,row.itemInstanceId,role.id))
   if(!methods.length)return {version:role.version}
   const gap=(reason:string)=>({gap:'员工已创建并保持暂停：'+reason+'，处理后到员工分组恢复。'})
   if(!ports.roleRecords)return gap('方法绑定服务未接入')
   const listedRoles=await ports.roleRecords('roles/list',{})
   if(!Array.isArray(listedRoles))throw hostBad()
   const current=listedRoles.find(value=>isRecord(value)&&value.id===role.id)
-  if(!isRecord(current)||current.kind!=='employee'||current.state!=='paused'||current.version!==role.version||!Array.isArray(current.skills)||!(role.version===1&&!current.skills.length||s.roles.get(row.itemInstanceId)?.preparationPending&&role.version===2&&current.skills.length>0))return gap('员工已被修改，未覆盖其方法设置')
+  if(!isRecord(current)||current.kind!=='employee'||current.state!=='paused'||current.version!==role.version||!Array.isArray(current.skills)||!(role.version===1&&!current.skills.length||s.roles.get(row.itemInstanceId)?.preparationPending))return gap('员工已被修改，未覆盖其方法设置')
   const load=readLoad(await ports.loads('industry-loads/get',{loadId}))
   if(load.id!==loadId||load.status!=='active'||load.mappingHash!==s.load.mappingHash)return gap('方案关联已变化，请重新核对后再准备')
   const listed=await ports.skills('skill-installations/list',{})
@@ -412,9 +419,9 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
    return {version:role.version}
   }
   const fields=Object.fromEntries(ROLE_FIELDS.filter(key=>current[key]!==undefined).map(key=>[key,key==='skills'?names:current[key]]))
-  const saved=await ports.roleRecords('roles/edit',{roleId:role.id,expectedVersion:1,fields,expectedProfile:{name:current.name,...(current.avatarKey===undefined?{}:{avatarKey:current.avatarKey})}})
-  if(!isRecord(saved)||saved.id!==role.id||saved.version!==2||saved.state!=='paused'||!Array.isArray(saved.skills)||saved.skills.join('\0')!==names.join('\0'))throw hostBad()
-  return {version:2}
+  const saved=await ports.roleRecords('roles/edit',{roleId:role.id,expectedVersion:role.version,fields,expectedProfile:{name:current.name,...(current.avatarKey===undefined?{}:{avatarKey:current.avatarKey})}})
+  if(!isRecord(saved)||saved.id!==role.id||saved.version!==role.version+1||saved.state!=='paused'||!Array.isArray(saved.skills)||saved.skills.join('\0')!==names.join('\0'))throw hostBad()
+  return {version:role.version+1}
  }
  // 6b 上岗：完成新建或待续的首次准备；恢复会一并启用该岗位的每日小结（role-lifecycle.ts:68）
  for(const row of resume){
@@ -427,7 +434,7 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
   if(!prepared||prepared.id!==role.id||prepared.version!==role.version){push(row,'role-resume','skipped','员工已变化，请重新核对后再准备。');continue}
   if(role.state!=='paused'){push(row,'role-resume','skipped','员工当前状态不能上岗。');continue}
   // 方法就绪即先绑定实际安装的原生名：连接仍待本人授权时员工保持暂停，但已经带着真实方法，不留空方法员工。
-  const ready=(kinds:readonly string[])=>!linked(row.itemInstanceId,kinds,false).some(item=>states.get(item.instanceId)!=='ready'&&(!['application','skill','knowledge'].includes(item.kind)||item.required))
+  const ready=(kinds:readonly string[])=>linked(row.itemInstanceId,kinds,true).every(item=>readyForRole(item,row.itemInstanceId,role.id))
   let version=role.version
   if(ready(['role-skill'])){
    const bound=await attempt(row,'role-resume',()=>bindMethods(row,role))

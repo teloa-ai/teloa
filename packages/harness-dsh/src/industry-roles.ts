@@ -31,7 +31,7 @@ function read(value:unknown,owner:string):IndustryRoleInstance{
  }else throw invalid()
  if(row.preparationPending!==undefined){
   const role=row.role
-  if(row.preparationPending!==true||row.state!=='paused'||!isRecord(role)||role.kind!=='employee'||!Array.isArray(role.skills)||!(role.version===1&&!role.skills.length||role.version===2&&role.skills.length>0))throw invalid()
+  if(row.preparationPending!==true||row.state!=='paused'||!isRecord(role)||role.kind!=='employee'||role.state!=='paused'||!Array.isArray(role.skills)||!Number.isSafeInteger(role.version)||Number(role.version)<(role.skills.length?2:1))throw invalid()
  }
  return row as unknown as IndustryRoleInstance
 }

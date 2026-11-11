@@ -160,13 +160,23 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   * 核验身份与固定来源：身份不符（归属、加载映射、内容指纹）一律判定记录损坏；
   * 固定来源本身读不出来仍抛 `teloa/source-unavailable`，只有「读得出但已变化」才报告为漂移。
   */
- const verify=async(db:PoolClient,value:TStored):Promise<{drift:boolean;load:IndustryLoadRecord}>=>{
+ const verify=async(db:PoolClient,value:TStored):Promise<{drift:boolean;load:IndustryLoadRecord;fixed?:TSnapshot}>=>{
   const load=await loads.getInTransaction(db,value.ownerId,{loadId:value.loadId}),item=load.items.find(candidate=>candidate.instanceId===value.itemInstanceId)
   if(!item||item.kind!==spec.kind||await loads.storedItemStatus(db,value.ownerId,value.itemInstanceId)!=='pending-adapter'||item.localId!==value.itemLocalId||item.version!==value.itemVersion||load.contentId!==value.contentId||load.contentHash!==value.contentHash||load.space.scope!==value.scope)throw corrupt()
   if(!spec.sourceRequired(value))return {drift:false,load}
   let fixed:TSnapshot
   try{fixed=await source.read(db,value.ownerId,{loadId:value.loadId,itemInstanceId:value.itemInstanceId})}catch(error){if(error instanceof WorkError&&error.code==='teloa/source-unavailable')throw error;throw corrupt()}
-  return {drift:!spec.sameSource(value,fixed),load}
+  return {drift:!spec.sameSource(value,fixed),load,fixed}
+ }
+ /** 员工启用在同一事务核对登记及固定来源，之后只观察当前运行环境。 */
+ const activeSourceForItem=async(db:PoolClient,ownerId:string,itemInstanceId:string,scope:string)=>{
+  const rows=(await db.query(`select * from ${spec.table} where owner_id=$1 and item_instance_id=$2 and scope=$3 for share`,[ownerId,itemInstanceId,scope])).rows
+  if(!rows.length)return null
+  if(rows.length!==1)throw corrupt()
+  const value=stored(rows[0]);if(value.state!=='active')return null
+  const {drift,load,fixed}=await verify(db,value)
+  if(drift||!fixed||load.status==='unloaded')return null
+  return {instance:result(value),source:fixed}
  }
  /** 读路径投影：来源已漂移的实例回落为初始态并标记 `drift`，已冻结的绑定仍保留供界面核对。 */
  const project=async(db:PoolClient,value:TStored):Promise<TInstance>=>{
@@ -327,7 +337,7 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
 
- return {stored,result,row,verify,project,projectStrict,readProjected,readProjectedStrict,receipt,instantiate,advance,get,list}
+ return {stored,result,row,verify,activeSourceForItem,project,projectStrict,readProjected,readProjectedStrict,receipt,instantiate,advance,get,list}
 }
 
 export type IndustryInstanceKit<TStored extends IndustryInstanceStored,TInstance extends IndustryInstanceBase,TSnapshot>=ReturnType<typeof createIndustryInstanceKit<TStored,TInstance,TSnapshot>>

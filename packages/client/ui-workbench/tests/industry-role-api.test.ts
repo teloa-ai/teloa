@@ -8,7 +8,7 @@ const role={id:'44444444-4444-4444-8444-444444444444',ownerId:'owner',version:3,
 const paused={id:'66666666-6666-4666-8666-666666666666',ownerId:'owner',loadId:request.loadId,itemInstanceId:request.itemInstanceId,itemLocalId:'analyst-role',scope:'space-77777777-7777-4777-8777-777777777777',definitionHash:'a'.repeat(64),revision:4,state:'paused' as const,role,knowledge:[{itemInstanceId:'88888888-8888-4888-8888-888888888888',instanceId:'99999999-9999-4999-8999-999999999999',resourceId:role.knowledge[0]!,resourceVersion:2}],omittedKnowledge:[{itemInstanceId:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',reason:'not-instantiated' as const}],declarations:[{kind:'skill' as const,itemInstanceId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',status:'pending-adapter' as const},{kind:'mcp' as const,itemInstanceId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',status:'skipped' as const}],failure:null,createdAt:'2026-09-12T00:00:00.000Z',updatedAt:'2026-09-12T00:01:00.000Z'}
 
 test('首次准备标记保留在有效实例中，错误类型、岗位状态及版本方法组合均拒绝',async()=>{
- for(const prepared of [{...paused,preparationPending:true,role:{...role,version:1,skills:[]}},{...paused,preparationPending:true,role:{...role,version:2,skills:['native-review']}}]){
+ for(const prepared of [{...paused,preparationPending:true,role:{...role,version:1,skills:[]}},{...paused,preparationPending:true,role:{...role,version:2,skills:[]}},{...paused,preparationPending:true,role:{...role,version:3,skills:['native-review']}}]){
   const api=createIndustryRoleApi(async method=>method==='industry-roles/list'?{items:[prepared]}:prepared)
   assert.deepEqual(await api.instantiate(request),prepared)
   assert.deepEqual(await api.get(prepared.id),prepared)
@@ -17,8 +17,7 @@ test('首次准备标记保留在有效实例中，错误类型、岗位状态�
  for(const bad of [
   {...paused,preparationPending:false},{...paused,preparationPending:'true'},
   {...paused,preparationPending:true,role:{...role,version:1,skills:['edited']}},
-  {...paused,preparationPending:true,role:{...role,version:2,skills:[]}},
-  {...paused,preparationPending:true,role:{...role,version:3}},
+  {...paused,preparationPending:true,role:{...role,version:0}},
   {...paused,preparationPending:true,state:'active',role:{...role,state:'active'}},
   {...paused,preparationPending:true,role:{...role,kind:'twin'}},
   {...paused,preparationPending:true,state:'pending',role:null},

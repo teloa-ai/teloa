@@ -1,15 +1,26 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
+import {createServer} from 'node:http'
+import {mkdtemp,writeFile,rm} from 'node:fs/promises'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import type {TeamConfigurationRevision,MarketPluginInstallPreview} from '@teloa/contract'
+import {mcpToolFullName,type TeamConfigurationRevision,type MarketPluginInstallPreview,type MarketPluginInstallObservation} from '@teloa/contract'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {MarketContentStore} from '../src/market/content-store.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
+import {PluginInstallationService} from '../src/market/plugin-installations.ts'
 import {ApplicationAccessService} from '../src/work/application-access.ts'
 import {RoleService} from '../src/work/roles.ts'
+import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
+import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
+import {RoleReadinessService} from '../src/work/role-readiness.ts'
+import type {RoleIndustryConnectionReadiness} from '../src/work/role-industry-connection-readiness.ts'
+import {PlanService} from '../src/work/plans.ts'
+import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {applicationPackage} from './fixtures/application-package.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
@@ -22,24 +33,30 @@ import {IndustryExecutionToolService} from '../src/work/industry-execution-tools
 import {IndustryExecutionToolSource} from '../src/work/industry-execution-tool-source.ts'
 import {IndustryPluginService} from '../src/work/industry-plugins.ts'
 import {IndustryPluginSource} from '../src/work/industry-plugin-source.ts'
+import {IndustryRoleService} from '../src/work/industry-roles.ts'
+import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 import {lockBusinessConfiguration} from '../src/work/business-configuration-lock.ts'
 import {createTeamConfigurationHandler} from '../../harness-dsh/src/team-configuration.ts'
 import {createTeamConfigurationApi} from '../../client/ui-workbench/src/client/team-configuration-api.ts'
+import {createIndustryDataSourceReadiness} from '../../harness-dsh/src/industry-data-source-readiness.ts'
+import {createIndustryMcpReadiness} from '../../harness-dsh/src/industry-mcp-readiness.ts'
+import {SecurityAlertHttpSource} from '../../harness-dsh/src/security-alert-source.ts'
+import {SecurityActionHttpAdapter} from '../../harness-dsh/src/security-action-http-adapter.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},kinds=['data-source','mcp','execution-tool','plugin'] as const,sha=(text:string)=>createHash('sha256').update(text).digest('hex')
+const definitions={
+ 'data-source':{format:'teloa.data-source/v1',sourceId:'security-alert-http',scopes:['SOC']},
+ mcp:{format:'teloa.mcp-connection/v1',serverName:'logs',tools:['search']},
+ 'execution-tool':{format:'teloa.execution-tool/v1',adapterId:'security-action-http',tools:['security.endpoint.isolate']},
+ plugin:{format:'teloa.plugin/v1',registry:'npm' as const,packageName:'example-plugin',version:'1.0.0'},
+}
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:8});await initializeTeloaDatabase(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
-function instances(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v6');if(revision.snapshot.format!=='teloa.team-configuration/v6')throw Error('missing instances');return revision.snapshot.packageInstances}
+function instances(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v7');return revision.snapshot.packageInstances}
 async function fixture(){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),history=new TeamConfigurationRevisionService(pool),actor={ownerId:owner,scopeIds:['SOC']}
- const definitions={
-  'data-source':{format:'teloa.data-source/v1',sourceId:'security-alert-http',scopes:['SOC']},
-  mcp:{format:'teloa.mcp-connection/v1',serverName:'logs',tools:['search']},
-  'execution-tool':{format:'teloa.execution-tool/v1',adapterId:'security-action-http',tools:['security.endpoint.isolate']},
-  plugin:{format:'teloa.plugin/v1',registry:'npm' as const,packageName:'example-plugin',version:'1.0.0'},
- }
  const importPack=async(version='1.0.0',suffix='')=>{
   const resources=kinds.map(kind=>({id:kind,kind,title:kind,version,required:false,source:{kind:'local',path:kind+'.json'}})),manifest={format:'teloa.business-package/v2',id:'instance-config',title:'实例配置',version,scope:'SOC',domain:'SOC',description:'组合验收'+suffix,resources,relations:[],entrypoints:[]}
   const files=[{path:'teloa.json',bytes:new TextEncoder().encode(JSON.stringify(manifest))},...kinds.map(kind=>({path:kind+'.json',bytes:new TextEncoder().encode(JSON.stringify({...definitions[kind],...(kind==='data-source'&&suffix?{sourceNoun:suffix}:{})}))}))]
@@ -52,6 +69,67 @@ async function fixture(){
  const services={'data-source':data,mcp,'execution-tool':tool,plugin},create=(kind:typeof kinds[number])=>services[kind].instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.kind===kind)!.instanceId}),current=()=>history.current(actor,{scope:'SOC'})
  return {owner,actor,market,loads,history,load,content,importPack,probe,data,mcp,tool,plugin,services,create,current,preview,installation}
 }
+
+test('v5 员工直接启用逐项核对实际资源、运行状态和 MCP 工具授权，可选资源缺失不阻止其余工作',async t=>{
+ const owner=randomUUID(),scope='SOC',market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),roles=new RoleService(pool,identity),space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
+ const file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
+ const item=(id:string,kind:string,required=true)=>({id,identity:{namespace:'example.readiness',name:id},kind,title:id,version:'1.0.0',required,source:{kind:'local',path:id+'.json'}})
+ const members=[...kinds.map(kind=>item('employee-'+kind,'role')),item('optional-employee','role')],resources=[...kinds.map(kind=>item(kind,kind)),item('optional-connection','mcp',false),...members]
+ const relations=members.map((member,index)=>({kind:'role-connection',from:member.id,to:kinds[index]??'optional-connection'}))
+ const manifest={format:'teloa.business-package/v5',purpose:'team',id:'readiness-team',identity:{namespace:'example.teams',name:'readiness-team'},title:'启用核验',version:'1.0.0',domain:scope,scope,description:'核对必需连接和扩展',resources,relations,entrypoints:[]}
+ const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'启用核验'},manifestPath:'teloa.json',files:[file('teloa.json',manifest),...kinds.map(kind=>file(kind+'.json',definitions[kind])),file('optional-connection.json',{...definitions.mcp,serverName:'optional'}),...members.map(member=>file(member.source.path,{format:'teloa.role/v1',kind:'employee',name:member.id,duty:'核对获准资源',dataScope:'业务范围',executionScope:'明确操作'}))],references:[]})
+ const load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}}),itemId=(id:string)=>load.items.find(row=>row.localId===id)!.instanceId
+ const employees=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail('无资料依赖')},roles)
+ const createRole=async(id:string)=>(await employees.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:itemId(id)})).role!
+ const capabilityPath='/v1/security-actions/capabilities',calls:string[]=[],online={data:true,tool:true},server=createServer((req,res)=>{
+  const url=new URL(req.url!,'http://127.0.0.1'),isData=url.pathname==='/alerts'
+  calls.push(req.method+' '+url.pathname)
+  if(req.method!=='GET'||req.headers.authorization!=='Bearer readiness-token'||(isData?url.searchParams.get('scope')!==scope||url.searchParams.get('limit')!=='1':url.pathname!==capabilityPath)||!(isData?online.data:online.tool)){res.writeHead(503).end();return}
+  res.setHeader('content-type','application/json');res.end(JSON.stringify(isData?{items:[]}:{schema:'teloa.security-action-capabilities/v1',idempotency:{key:'operationId',persistence:'durable',sameRequest:'same-operation',differentRequest:'conflict'}}))
+ })
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{server.closeAllConnections();return new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()))})
+ const baseUrl='http://127.0.0.1:'+(server.address() as {port:number}).port,directory=await mkdtemp(join(tmpdir(),'teloa-role-readiness-')),config=join(directory,'data.json')
+ t.after(()=>rm(directory,{recursive:true,force:true}));await writeFile(config,JSON.stringify({url:baseUrl+'/alerts',bearerToken:'readiness-token'}),{mode:0o600})
+ const data=new IndustryDataSourceService(pool,identity,loads,new IndustryDataSourceSource(market,loads),createIndustryDataSourceReadiness([new SecurityAlertHttpSource(config)],identity.now))
+ const adapter=new SecurityActionHttpAdapter({baseUrl,token:'readiness-token'}),tool=new IndustryExecutionToolService(pool,identity,loads,new IndustryExecutionToolSource(market,loads),{ready:async(name,signal)=>{assert.equal(name,adapter.tool);return adapter.ready(signal)}})
+ const name=mcpToolFullName('logs','search');let exposed=[{name}]
+ const mcp=new IndustryMcpConnectionService(pool,identity,loads,new IndustryMcpConnectionSource(market,loads),createIndustryMcpReadiness(()=>exposed,identity.now))
+ const preview:MarketPluginInstallPreview={schema:'teloa.market-plugin-install-preview/v1',source:{registry:'npm',packageName:'example-plugin',version:'1.0.0'},trust:{status:'verified',publisher:'Teloa Labs',integrity:'sha512-QWxhZGRpbjpjpbnRlZ3JpdHk='},bundleHash:sha('fixed-bundle'),permissionSummary:{permissions:[{id:'workspace.read',description:'读取工作空间',required:true}]}}
+ let pluginState:'active'|'pending-enable'|'restart-required'='pending-enable'
+ const observe=async():Promise<MarketPluginInstallObservation>=>({schema:'teloa.market-plugin-install-observation/v1',status:pluginState,source:preview.source,bundleHash:preview.bundleHash,permissionSummary:preview.permissionSummary})
+ const nativePlugins=new PluginInstallationService(pool,identity,{preview:async()=>preview,install:async()=>({schema:'teloa.market-plugin-install-receipt/v1',outcome:'succeeded'}),observe,enable:async()=>{pluginState='active'}})
+ const plugin=new IndustryPluginService(pool,identity,loads,new IndustryPluginSource(market,loads),{find:async()=>null,preview:async()=>preview,install:(actor,input)=>nativePlugins.install(actor,input),reconcile:(actor,installationId)=>nativePlugins.reconcile(actor,{installationId}),observeActive:observe})
+ const instances={'data-source':data,mcp,'execution-tool':tool,plugin},verify:RoleIndustryConnectionReadiness=(db,actor,kind,id,scopeId,role,signal)=>kind==='mcp'?mcp.readinessInTransaction(db,actor,id,scopeId,role.id,signal):instances[kind].readinessInTransaction(db,actor,id,scopeId,signal)
+ const plans=new PlanService(pool,identity,market),lifecycle=new RoleLifecycleService(pool,identity,{plans},undefined,undefined,undefined,undefined,undefined,verify),readiness=new RoleReadinessService(pool,identity,{connections:verify})
+ const resume=(role:Awaited<ReturnType<typeof createRole>>)=>lifecycle.change(owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'核对后启用'})
+ const blocked=async(role:Awaited<ReturnType<typeof createRole>>,resource:string,reason:string)=>{
+  await assert.rejects(resume(role),{code:'teloa/dependency-unavailable',details:{reason:'role-industry-connection-'+reason,roleId:role.id,loadId:load.id,itemInstanceId:itemId(resource),kind:resource,title:resource}})
+  assert.deepEqual(await roles.get(owner,role.id),role)
+  assert.equal((await pool.query('select 1 from teloa_role_transitions where role_id=$1',[role.id])).rowCount,0)
+  assert.equal((await pool.query('select 1 from teloa_plans where owner_id=$1 and role_id=$2',[owner,role.id])).rowCount,0)
+ }
+ const makeInstance=async(kind:typeof kinds[number])=>({requestId:randomUUID(),instanceId:(await instances[kind].instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:itemId(kind)})).id,expectedRevision:1})
+ const optional=await createRole('optional-employee');assert.equal((await resume(optional)).role.state,'active');assert.deepEqual(calls,[])
+ const analyst=await createRole('employee-data-source');await blocked(analyst,'data-source','configuration')
+ await data.authorize(owner,await makeInstance('data-source'),AbortSignal.timeout(5000));online.data=false
+ await blocked(analyst,'data-source','unavailable');online.data=true;assert.equal((await resume(analyst)).role.state,'active')
+ const operator=await createRole('employee-execution-tool');await blocked(operator,'execution-tool','configuration')
+ await tool.authorize(owner,await makeInstance('execution-tool'),AbortSignal.timeout(5000));online.tool=false
+ await blocked(operator,'execution-tool','unavailable');online.tool=true;assert.equal((await resume(operator)).role.state,'active')
+ const engineer=await createRole('employee-plugin');await blocked(engineer,'plugin','configuration')
+ const installed=await plugin.install(owner,{...await makeInstance('plugin'),preview});assert.equal(installed.state,'pending-enable')
+ await blocked(engineer,'plugin','configuration');await plugin.enable(owner,{instanceId:installed.id,preview});pluginState='restart-required'
+ await blocked(engineer,'plugin','unavailable');pluginState='active';assert.equal((await resume(engineer)).role.state,'active')
+ const reader=await createRole('employee-mcp');await blocked(reader,'mcp','configuration')
+ await mcp.connect(owner,await makeInstance('mcp'),AbortSignal.timeout(5000));await blocked(reader,'mcp','permission')
+ const grants=new RoleToolGrantService(pool,identity.now,async(db,actor,role,rules)=>assert.deepEqual(rules,await mcp.activeToolRulesForRoleInTransaction(db,actor,role.id)))
+ await grants.change(owner,{roleId:reader.id,expectedRoleVersion:reader.version,action:'save',rules:[{name,anyArguments:true,allowed:[]}]})
+ const granted=(await roles.get(owner,reader.id))!;exposed=[];await blocked(granted,'mcp','unavailable');exposed=[{name}]
+ const db=await pool.connect();try{await db.query('begin');assert.deepEqual(await readiness.checkInTransaction(db,owner,granted.id,granted.version),granted);await db.query('commit')}catch(error){await db.query('rollback');throw error}finally{db.release()}
+ assert.equal((await resume(granted)).role.state,'active')
+ assert.deepEqual(calls,['GET /alerts','GET /alerts','GET /alerts',...Array(3).fill('GET '+capabilityPath)])
+})
+
 test('四类实例登记和实际采用均在团队修订中，运行状态和探测时间不进入可恢复配置',async()=>{
  const f=await fixture(),initial=await f.current();assert.deepEqual(instances(initial.revision!),[])
  const created=await Promise.all(kinds.map(kind=>f.create(kind))),registered=await f.current();assert.equal(registered.revision!.version,initial.revision!.version+4);assert.equal(instances(registered.revision!).length,4)
@@ -80,7 +158,7 @@ test('新组合同时保留员工应用层与包内实例层，各自变更不�
  const selected=await f.current();assert.equal(instances(selected.revision!)[0]!.instanceId,created.id)
  await f.data.authorize(f.owner,{requestId:randomUUID(),instanceId:created.id,expectedRevision:1},new AbortController().signal)
  const current=await f.current();assert.equal(current.matchesCurrent,true);assert.equal(current.revision!.version,selected.revision!.version+1)
- const snapshot=current.revision!.snapshot;if(snapshot.format!=='teloa.team-configuration/v6')throw Error('missing combined configuration')
+ const snapshot=current.revision!.snapshot;if(snapshot.format!=='teloa.team-configuration/v7')throw Error('missing combined configuration')
  assert.equal(snapshot.applications.connections[0]!.id,connection.id);assert.equal(snapshot.applications.employees[0]!.roleId,role.id)
  assert.deepEqual((await pool.query('select connection_id from teloa_team_configuration_connection_refs where owner_id=$1 and scope=$2 and version=$3',[f.owner,'SOC',current.revision!.version])).rows,[{connection_id:connection.id}])
  assert.deepEqual((await pool.query('select instance_id from teloa_team_configuration_data_source_refs where owner_id=$1 and scope=$2 and version=$3',[f.owner,'SOC',current.revision!.version])).rows,[{instance_id:created.id}])

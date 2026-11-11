@@ -1,11 +1,12 @@
 import {createHash} from 'node:crypto'
-import type {Pool} from 'pg'
-import {WorkError,readIndustryPluginDefinition,readMarketPluginInstallPreview,type IndustryPluginDefinition,type MarketPluginInstallPreview,type MarketPluginInstallSpec,type MarketPluginInstallationState,type MarketPluginRegistrySource} from '@teloa/contract'
+import type {Pool,PoolClient} from 'pg'
+import {WorkError,readIndustryPluginDefinition,readMarketPluginInstallPreview,readMarketPluginInstallObservation,type IndustryPluginDefinition,type MarketPluginInstallObservation,type MarketPluginInstallPreview,type MarketPluginInstallSpec,type MarketPluginInstallationState,type MarketPluginRegistrySource} from '@teloa/contract'
 import {createIndustryInstanceKit,industryDetachedState,type IndustryInstanceKit,industryOwner,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
-import type {PluginInstallation} from '../market/plugin-installations.ts'
+import {observationMatches,readStoredPluginInstallation,type PluginInstallation} from '../market/plugin-installations.ts'
 import type {IndustryPluginSource,IndustryPluginSourceSnapshot} from './industry-plugin-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
+import type {IndustryConnectionReadiness} from './role-industry-connection-readiness.ts'
 
 export type IndustryPluginState='needs_install'|'installing'|'pending-enable'|'active'|'restart-required'|'failed'|'detached'
 /** `drift` 只出现在读路径投影上：固定来源已变化时状态回落为初始态，绑定与安装身份仍保留供核对。 */
@@ -17,6 +18,7 @@ export type IndustryPluginInstallPort={
  install:(owner:string,spec:MarketPluginInstallSpec)=>Promise<PluginInstallation>
  reconcile:(owner:string,installationId:string)=>Promise<PluginInstallation>
  find:(owner:string,source:MarketPluginRegistrySource)=>Promise<PluginInstallation|null>
+ observeActive?:(source:MarketPluginRegistrySource)=>Promise<MarketPluginInstallObservation>
 }
 type Stored=IndustryPluginInstance&{mappingDigest:string}&IndustryInstanceStored
 
@@ -190,6 +192,20 @@ export class IndustryPluginService{
   return value
  }
 
+ async readinessInTransaction(db:PoolClient,owner:string,itemInstanceId:string,scope:string,signal:AbortSignal):Promise<IndustryConnectionReadiness>{
+  const active=await this.kit.activeSourceForItem(db,owner,itemInstanceId,scope),installationId=active?.instance.installationId
+  if(!active||!installationId)return 'configuration'
+  const row=(await db.query('select * from teloa_plugin_installations where owner_id=$1 and id=$2 for share',[owner,installationId])).rows[0]
+  if(!row)return 'configuration'
+  const installation=readStoredPluginInstallation(row,owner)
+  this.checkInstallation(owner,installation,active.source.definition,installationId)
+  if(installation.state!=='installed-active')return 'configuration'
+  if(!this.plugins.observeActive)return 'unavailable'
+  signal.throwIfAborted()
+  const observed=readMarketPluginInstallObservation(await this.plugins.observeActive(installation.preview.source))
+  signal.throwIfAborted()
+  return observed.status==='active'&&observationMatches(installation.preview,observed)?'ready':'unavailable'
+ }
  async get(ownerId:string,input:unknown):Promise<IndustryPluginInstance>{return this.kit.get(ownerId,input)}
  async list(ownerId:string,input:unknown):Promise<IndustryPluginPage>{return this.kit.list(ownerId,input)}
 }

@@ -62,7 +62,12 @@ export function IndustryReadinessPresentation({readiness,receipt,confirming,busy
  const modelRows=rows.filter(row=>row.models?.length)
  // 可一键创建的员工若关联了需要你操作的技能或连接：先引导去处理（技能优先），一键降为显式次要入口
  const byId=new Map(rows.map(row=>[row.itemInstanceId,row] as const))
- const waiting=rows.filter(row=>row.kind==='role'&&row.state==='auto').map(role=>({role,needs:(relations??[]).filter(link=>link.from===role.itemInstanceId&&roleNeeds.includes(link.kind)).map(link=>byId.get(link.to)).filter((row):row is IndustryReadinessRow&{entry:Entry}=>row?.state==='needs-user'&&!!row.entry&&!batchIds.has(row.itemInstanceId))})).filter(row=>row.needs.length)
+ const preparing=rows.filter(row=>row.kind==='role'&&row.state==='auto')
+ const waiting=preparing.map(role=>({role,needs:(relations??[]).filter(link=>link.from===role.itemInstanceId&&roleNeeds.includes(link.kind)).map(link=>byId.get(link.to)).filter((row):row is IndustryReadinessRow&{entry:Entry}=>{
+  if(row?.state!=='needs-user'||!row.entry||batchIds.has(row.itemInstanceId))return false
+  const app=row.application
+  return !app||(app.local&&readiness.executor?.state!=='ready')||!app.checks.some(check=>check.roleItemId===role.itemInstanceId&&check.state==='ready')
+ })})).filter(row=>row.needs.length)
  const waitingRoles=names(waiting.map(row=>plain(row.role.title)),t)
  const needs=[...new Map(waiting.flatMap(row=>row.needs).sort((a,b)=>Number(b.kind==='skill')-Number(a.kind==='skill')).map(row=>[row.itemInstanceId,row] as const)).values()]
  return <section className={css.panel} aria-label={t('market.industry.prepare.aria')}>
@@ -90,7 +95,7 @@ export function IndustryReadinessPresentation({readiness,receipt,confirming,busy
   </div>}
   {(counts.auto+batchRows.length)>0&&!confirming&&!stale&&(needs.length?<div role="status">
    <p>{t('market.industry.prepare.orderFirst',{titles:names(needs.map(row=>plain(row.title)),t),roles:waitingRoles})}</p>
-   <p className={css.confirmActions}><button type="button" className={css.primaryButton} onClick={()=>onOpen(entryGroup[needs[0]!.entry])}>{t('market.industry.prepare.handleFirst')}</button> <button type="button" className={css.secondaryButton} disabled={busy} onClick={onAsk}>{t('market.industry.prepare.createPausedAnyway')}</button></p>
+   <p className={css.confirmActions}><button type="button" className={css.primaryButton} onClick={()=>onOpen(entryGroup[needs[0]!.entry])}>{t('market.industry.prepare.handleFirst')}</button> <button type="button" className={css.secondaryButton} disabled={busy} onClick={onAsk}>{waiting.length<preparing.length?c('继续准备就绪员工','Continue preparing ready employees'):t('market.industry.prepare.createPausedAnyway')}</button></p>
   </div>:<button type="button" className={css.primaryButton} disabled={busy} onClick={onAsk}>{busy?t('market.industry.prepare.running'):t('market.industry.prepare.run')}</button>)}
   {confirming&&!stale&&<div role="status">
    <p>{t('market.industry.prepare.confirm')}</p>
