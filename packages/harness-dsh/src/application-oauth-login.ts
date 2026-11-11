@@ -9,6 +9,7 @@ import {applicationOAuthAccount,applicationOAuthLoginMaterial} from './applicati
 import {applicationProxyMaterial} from './application-proxy-credentials.ts'
 import {redirectUrl} from './managed-mcp-oauth.ts'
 import {readCookie,sendCallbackPage} from './oauth-browser.ts'
+import {discoverApplicationOAuthMetadata} from './application-oauth-discovery.ts'
 
 export type ApplicationOAuthWebServer={host:string;port:number;register:(route:{kind:'exact'|'prefix';path:string;handler:(req:IncomingMessage,res:ServerResponse)=>void|Promise<void>})=>()=>void}
 export function applicationOAuthWebServer(ctx:object):ApplicationOAuthWebServer|undefined{
@@ -137,6 +138,7 @@ export function createApplicationOAuthLogin(owner:string,service:()=>Promise<App
  return {
   async handle(endpoint:typeof applicationOAuthLoginEndpoints[number],input:unknown,assertCurrent:()=>void,assertBrowser:()=>void){
    assertCurrent()
+   if(endpoint==='applications/oauth/metadata')return discoverApplicationOAuthMetadata(input,assertCurrent)
    if(endpoint==='applications/oauth/redirect')return {redirectUri:publicUrl(pathForIssuer(readApplicationOAuthIssuer(applicationFields(input,['issuer']).issuer))).href}
    if(endpoint==='applications/oauth/start')return start(input,assertCurrent,assertBrowser)
    const state=applicationOAuthState(applicationFields(input,['state']).state),attempt=lookup(state)

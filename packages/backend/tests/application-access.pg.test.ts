@@ -13,6 +13,7 @@ import {get as getHttps} from 'node:https'
 import {applicationTestCertificate} from '../../harness-dsh/tests/fixtures/application-tls-certificate.ts'
 import {applicationProxyServer} from '../../harness-dsh/tests/fixtures/application-proxy-server.ts'
 import {applicationOAuthCallbackServer,applicationUserOAuthServer} from '../../harness-dsh/tests/fixtures/application-user-oauth.ts'
+import {discoverApplicationOAuthMetadata} from '../../harness-dsh/src/application-oauth-discovery.ts'
 import {createApplicationOAuthLogin} from '../../harness-dsh/src/application-oauth-login.ts'
 import {readApplicationProxy,type ApplicationProxy} from '@teloa/contract'
 import {readApplicationTls,type ApplicationTls} from '@teloa/contract'
@@ -124,12 +125,19 @@ async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:Applica
 
 function configuration(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v4');if(revision.snapshot.format!=='teloa.team-configuration/v4')throw Error('missing application configuration');return revision.snapshot.applications}
 function connectionChange(f:Awaited<ReturnType<typeof fixture>>,patch:Record<string,unknown>={}){const {definition:_,authorizationVersion:_authorizationVersion,version,...connection}=f.connection;return {requestId:randomUUID(),...connection,expectedVersion:version,...patch}}
-test('OAuth 用户登录贯通真实回调、账号绑定、员工执行与刷新轮换',async t=>{
+test('OAuth 用户登录贯通授权服务器发现、真实回调、员工执行与刷新轮换',async t=>{
  const certificate=await applicationTestCertificate(t),clientSecret='client-'+randomUUID()
  const provider=await applicationUserOAuthServer(certificate,clientSecret),callback=await applicationOAuthCallbackServer()
  t.after(async()=>{await provider.close();await callback.close()})
  const tls=readApplicationTls({caBundle:certificate.cert})
- const oauth:ApplicationOAuth={grant:'authorization_code',issuer:provider.origin,authorizationEndpoint:provider.origin+'/authorize',tokenEndpoint:provider.origin+'/token',accountEndpoint:provider.accountEndpoint,clientId:provider.clientId,subjectField:'sub',network:'private',clientAuthentication:'client_secret_basic',tls}
+ const metadata=await discoverApplicationOAuthMetadata({issuer:provider.origin,grant:'authorization_code',network:'private',tls},()=>{})
+ assert.deepEqual(provider.metadataReads,['/.well-known/oauth-authorization-server'])
+ assert.ok(metadata.authorizationEndpoint&&metadata.accountEndpoint)
+ const oauth:ApplicationOAuth={
+  grant:'authorization_code',issuer:metadata.issuer,authorizationEndpoint:metadata.authorizationEndpoint,
+  tokenEndpoint:metadata.tokenEndpoint,accountEndpoint:metadata.accountEndpoint,
+  clientId:provider.clientId,subjectField:'sub',network:'private',clientAuthentication:'client_secret_basic',tls,
+ }
  let login:ReturnType<typeof createApplicationOAuthLogin>,current=true
  const assertBrowser=()=>{if(!current)throw new WorkError('teloa/forbidden','浏览器授权已失效。')}
  const begin=async(c:ApplicationConnection,credential?:ApplicationCredential)=>{

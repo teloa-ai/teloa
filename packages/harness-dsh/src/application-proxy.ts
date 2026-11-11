@@ -2,9 +2,9 @@ import {Agent as HttpAgent,request as httpRequest,type RequestOptions} from 'nod
 import {Agent as HttpsAgent,request as httpsRequest} from 'node:https'
 import {isIP,type Socket} from 'node:net'
 import {connect as tlsConnect,getCACertificates} from 'node:tls'
-import {WorkError,type ApplicationConnection,type ApplicationTls} from '@teloa/contract'
+import {WorkError,type ApplicationTls} from '@teloa/contract'
 import {validateApplicationTls} from '@teloa/backend'
-import {applicationPinnedLookup} from './application-network.ts'
+import {applicationPinnedLookup,type ApplicationNetworkTarget} from './application-network.ts'
 import type {PublicAddress} from './public-address.ts'
 
 export const applicationTunnelContext=Symbol('application tunnel context')
@@ -14,7 +14,7 @@ const trust=(tls:ApplicationTls|undefined)=>({rejectUnauthorized:true,...(tls?{c
 const unavailable=()=>new WorkError('teloa/dependency-unavailable','代理连接未建立，请核对代理地址、证书和 CONNECT 支持；未尝试直连。')
 
 /** 只向代理发送固定目的地址，业务头和正文在隧道及授权复核完成之后发送。 */
-export function createApplicationProxyAgent(connection:ApplicationConnection,options:{keepAlive:boolean;maxSockets:number;maxFreeSockets:number;timeout:number}):HttpAgent|HttpsAgent{
+export function createApplicationProxyAgent(connection:ApplicationNetworkTarget,options:{keepAlive:boolean;maxSockets:number;maxFreeSockets:number;timeout:number}):HttpAgent|HttpsAgent{
  const proxy=connection.proxy!,proxyUrl=new URL(proxy.url),proxyHost=proxyUrl.hostname.replace(/^\[|\]$/g,''),target=new URL(connection.baseUrl),host=target.hostname.replace(/^\[|\]$/g,''),secure=target.protocol==='https:'
  validateApplicationTls(connection.tls);validateApplicationTls(proxy.tls)
  const stopped=new AbortController(),agent=secure?new HttpsAgent(options):new HttpAgent(options),destroy=agent.destroy.bind(agent)

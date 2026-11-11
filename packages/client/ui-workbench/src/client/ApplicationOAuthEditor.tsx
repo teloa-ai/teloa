@@ -18,13 +18,14 @@ export function ApplicationOAuthRedirect({issuer,read}:{issuer:string;read:(issu
   {!!value?.error&&<p role="alert">{localizeWorkError(locale,value.error)}</p>}
  </>
 }
-export function ApplicationOAuthEditor({value,onChange,scopes,readRedirect}:{value:ApplicationOAuthDraft;onChange:(value:ApplicationOAuthDraft)=>void;scopes:string[];readRedirect:(issuer:string)=>Promise<string>}){
+export function ApplicationOAuthEditor({value,onChange,scopes,readRedirect,discover}:{value:ApplicationOAuthDraft;onChange:(value:ApplicationOAuthDraft)=>void;scopes:string[];readRedirect:(issuer:string)=>Promise<string>;discover:()=>void}){
  const {locale}=useI18n(),c=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
  const userLogin=value.grant==='authorization_code'
  return <fieldset><legend>OAuth</legend>
   <label>{c('OAuth 授权方式','OAuth grant')}<select aria-label={c('OAuth 授权方式','OAuth grant')} value={value.grant} onChange={event=>{const grant=event.target.value as ApplicationOAuthDraft['grant'];onChange({...value,grant,clientAuthentication:grant==='authorization_code'?'none':'client_secret_basic'})}}><option value="client_credentials">{c('服务账号','Service account')}</option><option value="authorization_code">{c('用户登录','User sign-in')}</option></select></label>
+  <label>{c('授权服务发行者','Authorization server issuer')}<input type="url" value={value.issuer} onChange={event=>onChange({...value,issuer:event.target.value,tokenEndpoint:'',authorizationEndpoint:'',accountEndpoint:''})}/></label>
+  <button type="button" disabled={!value.issuer.trim()} onClick={discover}>{c('发现授权服务器','Discover authorization server')}</button>
   {userLogin?<>
-   <label>{c('授权服务发行者','Authorization server issuer')}<input type="url" value={value.issuer} onChange={event=>onChange({...value,issuer:event.target.value})}/></label>
    <ApplicationOAuthRedirect issuer={value.issuer} read={readRedirect}/>
    <label>OAuth Client ID<input autoComplete="off" value={value.clientId} onChange={event=>onChange({...value,clientId:event.target.value})}/></label>
    <label>{c('OAuth 登录地址','OAuth authorization URL')}<input type="url" value={value.authorizationEndpoint} onChange={event=>onChange({...value,authorizationEndpoint:event.target.value})}/></label>
@@ -35,6 +36,12 @@ export function ApplicationOAuthEditor({value,onChange,scopes,readRedirect}:{val
   <label>{c('令牌服务网络范围','Token service network scope')}<select aria-label={c('令牌服务网络范围','Token service network scope')} value={value.network} onChange={event=>onChange({...value,network:event.target.value as ApplicationOAuthDraft['network']})}><option value="public">{c('公网 HTTPS','Public HTTPS')}</option><option value="private">{c('指定内网 HTTPS','Specified private HTTPS')}</option></select></label>
   <label>{c('客户端认证方式','Client authentication')}<select value={value.clientAuthentication} onChange={event=>onChange({...value,clientAuthentication:event.target.value as ApplicationOAuthDraft['clientAuthentication']})}>{userLogin&&<option value="none">{c('公开客户端（PKCE）','Public client (PKCE)')}</option>}<option value="client_secret_basic">HTTP Basic</option><option value="client_secret_post">{c('请求表单','Request form')}</option></select></label>
   <p>{c('应用要求的 scope：','Scopes required by this application: ')}{scopes.join(' ')||c('未声明','Not declared')}</p>
-  <details><summary>{c('令牌服务信任证书（可选）','Token service trust certificates (optional)')}</summary><label>{c('令牌服务附加信任证书（PEM）','Token service additional trust certificates (PEM)')}<textarea rows={4} spellCheck={false} value={value.caBundle} onChange={event=>onChange({...value,caBundle:event.target.value})}/></label><p className={css.muted}>{userLogin?c('宿主用此证书验证令牌及账号查询端点，沿用此连接的代理。','The host uses these certificates for token and account endpoints with this connection’s proxy.'):c('此证书仅用于令牌服务。代理配置沿用此应用连接，服务地址与令牌地址分别验证。','These certificates apply only to the token service. The token service uses this connection’s proxy; application and token endpoints are verified separately.')}</p></details>
+  <details>
+   <summary>{c('令牌服务信任证书（可选）','Token service trust certificates (optional)')}</summary>
+   <label>{c('令牌服务附加信任证书（PEM）','Token service additional trust certificates (PEM)')}<textarea rows={4} spellCheck={false} value={value.caBundle} onChange={event=>onChange({...value,caBundle:event.target.value})}/></label>
+   <p className={css.muted}>{userLogin
+    ?c('发现授权服务器、交换令牌和查询账号均使用此信任证书及应用连接的代理。','Discovery, token exchange and account lookup use these certificates and the application connection’s proxy.')
+    :c('发现授权服务器和交换令牌均使用此信任证书及应用连接的代理。','Discovery and token exchange use these certificates and the application connection’s proxy.')}</p>
+  </details>
  </fieldset>
 }

@@ -44,7 +44,9 @@ function Panel({api,definition,libraryEntryId,presetSource}:{api:ApplicationAcce
  const [caBundle,setCaBundle]=useState('')
  const [proxyEnabled,setProxyEnabled]=useState(false),[proxyUrl,setProxyUrl]=useState(''),[proxyNetwork,setProxyNetwork]=useState<'public'|'private'>('private'),[proxyCa,setProxyCa]=useState('')
  const [proxyAuthentication,setProxyAuthentication]=useState(false),[proxyUsername,setProxyUsername]=useState('')
+ const [proxyPassword,setProxyPassword]=useState(''),[proxyAccountConfirmed,setProxyAccountConfirmed]=useState(false)
  const [oauth,setOAuth]=useState(emptyApplicationOAuthDraft)
+ const [discoveringOAuth,setDiscoveringOAuth]=useState(false)
  const [presets,setPresets]=useState<PreparedPresets>(),[presetError,setPresetError]=useState<unknown>(),[presetRevision,setPresetRevision]=useState(0)
  useEffect(()=>{void api.refresh().catch(()=>{})},[api])
  useEffect(()=>{
@@ -58,11 +60,36 @@ function Panel({api,definition,libraryEntryId,presetSource}:{api:ApplicationAcce
   return()=>{live=false}
  },[api,definition,presetSource?.loadId,presetSource?.itemInstanceId,presetSource?.rolesKey,presetRevision])
  const entry=libraryEntryId?{id:libraryEntryId}:state.installed?.find(row=>row.identity?.namespace===definition.identity.namespace&&row.identity.name===definition.identity.name&&row.version===definition.version)
- const connections=state.value?.connections.filter(row=>row.libraryEntryId===entry?.id)??[],connection=connections.find(row=>row.id===connectionId),local=definition.capabilities.kind==='mcp'&&definition.capabilities.transport==='stdio',disabled=state.saving||state.pending||state.loading||!state.value||local&&state.executorLoading
+ const connections=state.value?.connections.filter(row=>row.libraryEntryId===entry?.id)??[],connection=connections.find(row=>row.id===connectionId),local=definition.capabilities.kind==='mcp'&&definition.capabilities.transport==='stdio',disabled=state.saving||state.pending||state.loading||discoveringOAuth||!state.value||local&&state.executorLoading
  const supported=applicationAuthenticationSupported(definition)
  const oauthFieldsMissing=definition.authentication.kind==='oauth2'&&(!oauth.tokenEndpoint.trim()||oauth.grant==='authorization_code'&&[oauth.issuer,oauth.authorizationEndpoint,oauth.accountEndpoint,oauth.clientId,oauth.subjectField].some(value=>!value.trim()))
  useEffect(()=>{if(state.lastChange?.endpoint==='applications/connection'){const row=state.lastChange.value as ApplicationConnection;if(row.libraryEntryId===entry?.id)setConnectionId(row.id)}},[state.lastChange,entry?.id])
  const run=async(action:()=>Promise<unknown>)=>{setError(undefined);setNotice('');try{await action();setNotice(c('配置已保存。','Configuration saved.'))}catch(error){setError(error)}}
+ const clearProxyPassword=()=>{setProxyPassword('');setProxyAccountConfirmed(false)}
+ const draftProxy=()=>proxyEnabled?readApplicationProxy({url:proxyUrl.trim(),network:proxyNetwork,...(proxyAuthentication?{authentication:{kind:'basic',username:proxyUsername.trim()}}:{}),...(proxyCa.trim()?{tls:readApplicationTls({caBundle:proxyCa})}:{})}):undefined
+ const discoverOAuth=async()=>{
+  if(discoveringOAuth)return
+  const draft=oauth
+  setDiscoveringOAuth(true);setError(undefined);setNotice('')
+  try{
+   const proxy=draftProxy()
+   const metadata=await api.oauthMetadata({
+    issuer:draft.issuer.trim(),grant:draft.grant,network:draft.network,
+    ...(draft.caBundle.trim()?{tls:readApplicationTls({caBundle:draft.caBundle})}:{}),
+    ...(proxy?{proxy}:{}),
+    ...(proxy?.authentication&&proxyPassword?{proxyPassword}:{}),
+   })
+   const clientAuthentication=metadata.clientAuthentications.includes(draft.clientAuthentication)
+    ?draft.clientAuthentication:metadata.clientAuthentications[0]!
+   setOAuth(value=>value===draft?{
+    ...value,clientAuthentication,
+    tokenEndpoint:metadata.tokenEndpoint,
+    authorizationEndpoint:metadata.authorizationEndpoint??value.authorizationEndpoint,
+    accountEndpoint:metadata.accountEndpoint??value.accountEndpoint,
+   }:value)
+   setNotice(c('已读取授权服务器端点。','Authorization server endpoints loaded.'))
+  }catch(error){setError(error)}finally{setDiscoveringOAuth(false)}
+ }
  return <section className={css.panel} aria-label={c('应用连接与身份','Application connections and identities')}>
   <header><h4>{c('连接与调用身份','Connections and identities')}</h4><button type="button" disabled={state.loading||state.saving} onClick={()=>void api.refresh(true).catch(()=>{})}>{c('刷新配置','Refresh configuration')}</button></header>
   <p>{c('绑定账号与授权操作分别保存。多名员工可以共用账号，每位员工的操作权限仍独立生效。','Identity bindings and operation permissions are saved separately. Employees may share an account while keeping individual permissions.')}</p>
@@ -74,7 +101,7 @@ function Panel({api,definition,libraryEntryId,presetSource}:{api:ApplicationAcce
   {!supported&&<p>{c('此接入方式的运行适配仍未完成，当前可以查看和安装定义。','Runtime support for this connection type is not available yet. The definition can be viewed and installed.')}</p>}
   {entry&&supported&&<>
    {local&&<ApplicationProgramPanel api={api} definition={definition} connection={connection} run={run}/>}
-   <label>{c('应用连接','Application connection')}<select aria-label={c('应用连接','Application connection')} value={connectionId} disabled={disabled} onChange={event=>setConnectionId(event.target.value)}><option value="">{c('新建连接','New connection')}</option>{connections.map(row=><option key={row.id} value={row.id}>{row.name} · {row.environment}{row.state==='disabled'?c('（已停用）',' (disabled)'):''}</option>)}</select></label>
+   <label>{c('应用连接','Application connection')}<select aria-label={c('应用连接','Application connection')} value={connectionId} disabled={disabled} onChange={event=>{setConnectionId(event.target.value);clearProxyPassword()}}><option value="">{c('新建连接','New connection')}</option>{connections.map(row=><option key={row.id} value={row.id}>{row.name} · {row.environment}{row.state==='disabled'?c('（已停用）',' (disabled)'):''}</option>)}</select></label>
    {!connection?<fieldset disabled={disabled}>
     <legend>{c('新建连接','New connection')}</legend>
     <label>{c('连接名称','Connection name')}<input value={name} onChange={event=>setName(event.target.value)}/></label>
@@ -86,19 +113,30 @@ function Panel({api,definition,libraryEntryId,presetSource}:{api:ApplicationAcce
      <label>{c('附加信任证书（PEM）','Additional trust certificates (PEM)')}<textarea aria-label={c('附加信任证书（PEM）','Additional trust certificates (PEM)')} rows={5} spellCheck={false} value={caBundle} onChange={event=>setCaBundle(event.target.value)}/></label>
     </details>
     <details><summary>{c('代理（可选）','Proxy (optional)')}</summary>
-     <label className={css.check}><input type="checkbox" checked={proxyEnabled} onChange={event=>setProxyEnabled(event.target.checked)}/>{c('通过代理连接','Connect through a proxy')}</label>
+     <label className={css.check}><input type="checkbox" checked={proxyEnabled} onChange={event=>{setProxyEnabled(event.target.checked);clearProxyPassword()}}/>{c('通过代理连接','Connect through a proxy')}</label>
      {proxyEnabled&&<>
       <p className={css.muted}>{c('支持 HTTP／HTTPS CONNECT 代理及用户名／密码认证。仅对此连接生效，代理不可用时不会改为直连。请勿在地址中填写账号或密码。','Supports HTTP/HTTPS CONNECT proxies and username/password authentication. Applies only to this connection and never falls back to a direct connection. Do not include credentials in the address.')}</p>
-      <label>{c('代理地址','Proxy URL')}<input type="url" placeholder="http://127.0.0.1:7890" value={proxyUrl} onChange={event=>setProxyUrl(event.target.value)}/></label>
-      <label>{c('代理网络范围','Proxy network scope')}<select aria-label={c('代理网络范围','Proxy network scope')} value={proxyNetwork} onChange={event=>setProxyNetwork(event.target.value as 'public'|'private')}><option value="private">{c('指定内网代理（HTTP / HTTPS）','Specified private proxy (HTTP / HTTPS)')}</option><option value="public">{c('公网 HTTPS 代理','Public HTTPS proxy')}</option></select></label>
-      <label>{c('代理附加信任证书（PEM，可选）','Proxy trust certificates (PEM, optional)')}<textarea aria-label={c('代理附加信任证书（PEM，可选）','Proxy trust certificates (PEM, optional)')} rows={4} spellCheck={false} value={proxyCa} onChange={event=>setProxyCa(event.target.value)}/></label>
+      <label>{c('代理地址','Proxy URL')}<input type="url" placeholder="http://127.0.0.1:7890" value={proxyUrl} onChange={event=>{setProxyUrl(event.target.value);clearProxyPassword()}}/></label>
+      <label>{c('代理网络范围','Proxy network scope')}<select aria-label={c('代理网络范围','Proxy network scope')} value={proxyNetwork} onChange={event=>{setProxyNetwork(event.target.value as 'public'|'private');clearProxyPassword()}}><option value="private">{c('指定内网代理（HTTP / HTTPS）','Specified private proxy (HTTP / HTTPS)')}</option><option value="public">{c('公网 HTTPS 代理','Public HTTPS proxy')}</option></select></label>
+      <label>{c('代理附加信任证书（PEM，可选）','Proxy trust certificates (PEM, optional)')}<textarea aria-label={c('代理附加信任证书（PEM，可选）','Proxy trust certificates (PEM, optional)')} rows={4} spellCheck={false} value={proxyCa} onChange={event=>{setProxyCa(event.target.value);clearProxyPassword()}}/></label>
       <p className={css.muted}>{c('仅用于 HTTPS 代理；服务本身的证书请在上方单独配置。','For HTTPS proxies only; configure service certificates separately above.')}</p>
-      <label className={css.check}><input type="checkbox" checked={proxyAuthentication} onChange={event=>setProxyAuthentication(event.target.checked)}/>{c('代理需要用户名和密码','Proxy requires a username and password')}</label>
-      {proxyAuthentication&&<><label>{c('代理用户名','Proxy username')}<input value={proxyUsername} autoComplete="off" onChange={event=>setProxyUsername(event.target.value)}/></label><p className={css.muted}>{c('先保存连接，再在专用入口填写代理密码。','Save the connection, then enter the proxy password in its dedicated form.')}</p></>}
+      <label className={css.check}><input type="checkbox" checked={proxyAuthentication} onChange={event=>{setProxyAuthentication(event.target.checked);clearProxyPassword()}}/>{c('代理需要用户名和密码','Proxy requires a username and password')}</label>
+      {proxyAuthentication&&<><label>{c('代理用户名','Proxy username')}<input value={proxyUsername} autoComplete="off" onChange={event=>{setProxyUsername(event.target.value);clearProxyPassword()}}/></label>{definition.authentication.kind==='oauth2'?<>
+       <label>{c('代理密码','Proxy password')}<input type="password" autoComplete="new-password" value={proxyPassword} onChange={event=>{setProxyPassword(event.target.value);setProxyAccountConfirmed(false)}}/></label>
+       {proxyPassword&&<label className={css.check}><input type="checkbox" checked={proxyAccountConfirmed} onChange={event=>setProxyAccountConfirmed(event.target.checked)}/>{c('我已核对代理账号和密码','I have verified the proxy account and password')}</label>}
+       <p className={css.muted}>{c('发现授权服务器时使用此代理。填写的密码可随新连接一并保存。','Authorization discovery uses this proxy. You can save the password with the new connection.')}</p>
+      </>:<p className={css.muted}>{c('先保存连接，再在专用入口填写代理密码。','Save the connection, then enter the proxy password in its dedicated form.')}</p>}</>}
      </>}
     </details>
-    {definition.authentication.kind==='oauth2'&&<ApplicationOAuthEditor value={oauth} onChange={setOAuth} scopes={definition.authentication.scopes} readRedirect={api.oauthRedirect}/>}
-    <button type="button" disabled={!name.trim()||!environment.trim()||!baseUrl.trim()||oauthFieldsMissing||proxyEnabled&&(!proxyUrl.trim()||proxyAuthentication&&!proxyUsername.trim())} onClick={()=>void run(async()=>{const result=await api.change('applications/connection',{expectedVersion:0,libraryEntryId:entry.id,name:name.trim(),environment:environment.trim(),baseUrl:baseUrl.trim(),network,...(definition.authentication.kind==='oauth2'?{oauth:applicationOAuthConfiguration(oauth)}:{}),...(caBundle.trim()?{tls:readApplicationTls({caBundle})}:{}),...(proxyEnabled?{proxy:readApplicationProxy({url:proxyUrl.trim(),network:proxyNetwork,...(proxyAuthentication?{authentication:{kind:'basic',username:proxyUsername.trim()}}:{}),...(proxyCa.trim()?{tls:readApplicationTls({caBundle:proxyCa})}:{})})}:{}),state:'active'}) as ApplicationConnection;setConnectionId(result.id);setName('');setEnvironment('');setBaseUrl('');setCaBundle('');setProxyEnabled(false);setProxyUrl('');setProxyCa('');setProxyAuthentication(false);setProxyUsername('');setOAuth(emptyApplicationOAuthDraft)})}>{c('保存连接','Save connection')}</button>
+    {definition.authentication.kind==='oauth2'&&<ApplicationOAuthEditor value={oauth} onChange={setOAuth} scopes={definition.authentication.scopes} readRedirect={api.oauthRedirect} discover={()=>void discoverOAuth()}/>}
+    <button type="button" disabled={!name.trim()||!environment.trim()||!baseUrl.trim()||oauthFieldsMissing||proxyEnabled&&(!proxyUrl.trim()||proxyAuthentication&&!proxyUsername.trim())} onClick={()=>void run(async()=>{
+     const proxy=draftProxy(),oauthConfiguration=definition.authentication.kind==='oauth2'?applicationOAuthConfiguration(oauth):undefined
+     const initialProxy=oauthConfiguration&&proxy?.authentication&&proxyPassword?{material:{username:proxy.authentication.username,password:proxyPassword},proxyAccountConfirmed}:undefined
+     const tls=caBundle.trim()?readApplicationTls({caBundle}):undefined
+     clearProxyPassword()
+     const result=await api.change('applications/connection',{expectedVersion:0,libraryEntryId:entry.id,name:name.trim(),environment:environment.trim(),baseUrl:baseUrl.trim(),network,...(oauthConfiguration?{oauth:oauthConfiguration}:{}),...(tls?{tls}:{}),...(proxy?{proxy}:{}),...initialProxy,state:'active'}) as ApplicationConnection
+     setConnectionId(result.id);setName('');setEnvironment('');setBaseUrl('');setCaBundle('');setProxyEnabled(false);setProxyUrl('');setProxyCa('');setProxyAuthentication(false);setProxyUsername('');setOAuth(emptyApplicationOAuthDraft)
+    })}>{c('保存连接','Save connection')}</button>
    </fieldset>:<>
     <p>{connection.baseUrl} · {connection.environment}</p><p className={css.muted}>{c('这是已配置的连接；保存配置不代表已经通过上游认证。更换地址、环境、代理或信任证书需要新建连接。','This connection is configured; saving it does not verify upstream authentication. Create a new connection to change its address, environment, proxy or trust certificates.')}</p>
     {connection.tls&&<p>{c(`已添加 ${applicationTlsCertificates(connection.tls).length} 张信任证书，仅对此连接生效。`,`Added ${applicationTlsCertificates(connection.tls).length} trust certificates for this connection only.`)}</p>}

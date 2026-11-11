@@ -379,12 +379,14 @@ export class ApplicationAccessService{
   },assertCurrent)
  }
  async saveConnection(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationConnection>{
-  const row=applicationFields(input,['requestId','id','expectedVersion','libraryEntryId','name','environment','baseUrl','network','tls','proxy','oauth','state']),id=row.id===undefined?this.identity.id():applicationId(row.id),version=applicationVersion(row.expectedVersion,true),entryId=applicationId(row.libraryEntryId)
+  const row=applicationFields(input,['requestId','id','expectedVersion','libraryEntryId','name','environment','baseUrl','network','tls','proxy','oauth','state','material','proxyAccountConfirmed']),id=row.id===undefined?this.identity.id():applicationId(row.id),version=applicationVersion(row.expectedVersion,true),entryId=applicationId(row.libraryEntryId)
   if(row.network!=='public'&&row.network!=='private'||row.state!=='active'&&row.state!=='disabled')throw new WorkError('teloa/invalid-input','连接网络和状态不正确。')
   const name=applicationText(row.name),environment=applicationText(row.environment),baseUrl=applicationBaseUrl(row.baseUrl,row.network),network=row.network,state=row.state
   const tls=row.tls===undefined?undefined:readApplicationTls(row.tls);validateApplicationTls(tls)
   const proxy=row.proxy===undefined?undefined:readApplicationProxy(row.proxy);validateApplicationTls(proxy?.tls)
   const oauth=row.oauth===undefined?undefined:readApplicationOAuth(row.oauth);validateApplicationTls(oauth?.tls)
+  const initialProxy=row.material===undefined?undefined:readApplicationMaterial(row.material),materialId=applicationId(row.requestId)
+  if(initialProxy?(row.id!==undefined||version!==0||!oauth||!proxy?.authentication||typeof row.proxyAccountConfirmed!=='boolean'):row.proxyAccountConfirmed!==undefined)throw new WorkError('teloa/invalid-input','代理密码只能随新建的 OAuth 连接保存。')
   if(tls&&!baseUrl.startsWith('https:'))throw new WorkError('teloa/invalid-input','自定义信任证书只能用于 HTTPS 连接。')
   return this.change(owner,'connection',row,async db=>{
    const prior=(await db.query('select * from teloa_application_connections where owner_id=$1 and id=$2 for update',[owner,id])).rows[0]
@@ -397,8 +399,15 @@ export class ApplicationAccessService{
    const definition=readMarketApplicationResource(content,entry.source.resourceId),value=readApplicationConnection({id,version:version+1,authorizationVersion,libraryEntryId:entryId,name,environment,baseUrl,network,...(tls?{tls}:{}),...(proxy?{proxy}:{}),...(oauth?{oauth}:{}),state,definition})
    if(!applicationExecutionSupported(value))throw new WorkError('teloa/unavailable','此认证或程序执行方式尚未就绪，请核对应用和 OAuth 连接配置。')
    if(previous){if(previous.libraryEntryId!==entryId||previous.baseUrl!==baseUrl||previous.environment!==environment||previous.network!==network||!isDeepStrictEqual(previous.tls,tls)||!isDeepStrictEqual(previous.proxy,proxy)||!isDeepStrictEqual(previous.oauth,oauth))throw new WorkError('teloa/conflict','更换应用版本、地址、环境、代理、OAuth 配置或信任证书请新建连接并重新绑定，避免旧任务切换目标。');if(!isDeepStrictEqual(previous.definition,definition))throw corrupt()}
-   await db.query('insert into teloa_application_connections values($1,$2,$3,$4) on conflict(owner_id,id) do update set version=excluded.version,value=excluded.value',[owner,id,value.version,JSON.stringify(value)]);return value
-  },assertCurrent,undefined,undefined,{scopes:async db=>{
+   await db.query('insert into teloa_application_connections values($1,$2,$3,$4) on conflict(owner_id,id) do update set version=excluded.version,value=excluded.value',[owner,id,value.version,JSON.stringify(value)])
+   if(initialProxy){
+    validateApplicationProxyMaterial(value,initialProxy)
+    const credential:ApplicationProxyCredential={connectionId:id,version:1,username:initialProxy.username!,state:row.proxyAccountConfirmed?'confirmed':'pending',materialRevision:1}
+    await this.materials.put(owner,materialId,initialProxy)
+    await db.query('insert into teloa_application_proxy_credentials values($1,$2,$3,$4)',[owner,id,credential.version,JSON.stringify({credential,materialId})])
+   }
+   return value
+  },assertCurrent,initialProxy?async()=>{await this.materials.put(owner,materialId,initialProxy)}:undefined,undefined,{scopes:async db=>{
    // 现有连接只有名称属于可修改配置；纯启停不等待团队快照锁。应用锁后会重查，不能漏记并发改名。
    const prior=(await db.query('select value from teloa_application_connections where owner_id=$1 and id=$2',[owner,id])).rows[0]
    if(prior&&json(prior,readApplicationConnection).name===name)return []

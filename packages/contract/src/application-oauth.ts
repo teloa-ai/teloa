@@ -2,7 +2,7 @@ import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
 import {readApplicationTls,type ApplicationTls} from './application-tls.ts'
 
-export const applicationOAuthLoginEndpoints=['applications/oauth/redirect','applications/oauth/start','applications/oauth/status'] as const
+export const applicationOAuthLoginEndpoints=['applications/oauth/metadata','applications/oauth/redirect','applications/oauth/start','applications/oauth/status'] as const
 export const applicationOAuthTokenValid=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=8192&&/^[A-Za-z0-9._~+/-]+=*$/.test(value)
 
 type OAuthEndpoint={tokenEndpoint:string;network:'public'|'private';tls?:ApplicationTls}
@@ -25,6 +25,7 @@ export function readApplicationOAuthIssuer(value:unknown):string{
  httpsEndpoint(value)
  return value as string
 }
+export function readApplicationOAuthEndpoint(value:unknown):string{return httpsEndpoint(value).href}
 export function readApplicationOAuth(value:unknown):ApplicationOAuth{
  if(!isRecord(value)||value.network!=='public'&&value.network!=='private')throw bad()
  const common=['grant','tokenEndpoint','network','clientAuthentication','tls']

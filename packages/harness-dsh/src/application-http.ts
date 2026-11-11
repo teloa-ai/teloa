@@ -5,14 +5,14 @@ import {createHash} from 'node:crypto'
 import {getCACertificates} from 'node:tls'
 import {WorkError,assertApplicationParameters,readApplicationParameterLimits,type ApplicationConnection,type ApplicationOperationGrant} from '@teloa/contract'
 import {validateApplicationMaterial,validateApplicationTls,type ApplicationMaterial} from '@teloa/backend'
-import {applicationAddresses,applicationPinnedLookup} from './application-network.ts'
+import {applicationAddresses,applicationPinnedLookup,type ApplicationNetworkTarget} from './application-network.ts'
 import {createApplicationProxyAgent,applicationTunnelContext,type ApplicationTunnelContext,type ApplicationProxyPermit} from './application-proxy.ts'
 import {readCapped,decodeBody,redactThenCut} from './application-response.ts'
 import {readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpScopeConnection,assertApplicationHttpInputConnection,assertApplicationHttpRequest} from '@teloa/contract'
 import {createApplicationOAuthRuntime,applicationOAuthTokenValid,type ApplicationOAuthRuntime} from './application-oauth.ts'
 
 export type ApplicationHttpRequest={url:URL;method:string;headers:Record<string,string>;body?:string|Uint8Array}
-export type ApplicationHttpTransport={oauth?:ApplicationOAuthRuntime;request:(connection:ApplicationConnection,request:ApplicationHttpRequest,signal:AbortSignal,identityKey:string,beforeSend?:()=>Promise<void>,proxyPermit?:ApplicationProxyPermit)=>Promise<Response>;dispose:()=>void}
+export type ApplicationHttpTransport={oauth?:ApplicationOAuthRuntime;request:(connection:ApplicationNetworkTarget,request:ApplicationHttpRequest,signal:AbortSignal,identityKey:string,beforeSend?:()=>Promise<void>,proxyPermit?:ApplicationProxyPermit)=>Promise<Response>;dispose:()=>void}
 /** 按固定命名操作或单独授权的 HTTP 范围构造请求；身份与连接均由宿主提供。 */
 export function applicationHttpRequest(c:ApplicationConnection,grant:ApplicationOperationGrant,parameters:Record<string,unknown>,material:ApplicationMaterial,accessToken?:string):ApplicationHttpRequest{
  const request=applicationBusinessHttpRequest(c,grant,parameters);applicationAuthentication(c,material,request.url,request.headers,accessToken);return request

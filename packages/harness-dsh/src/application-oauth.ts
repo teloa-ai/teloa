@@ -11,10 +11,10 @@ const formValue=(value:string)=>new URLSearchParams({v:value}).toString().slice(
 export const applicationOAuthBasic=(clientId:string,secret:string)=>Buffer.from(formValue(clientId)+':'+formValue(secret)).toString('base64')
 export {applicationOAuthTokenValid}
 const unavailable=applicationOAuthUnavailable
-export async function readApplicationOAuthJson(response:Response):Promise<Record<string,unknown>>{
- if(response.status!==200||!/^application\/json(?:;|$)/i.test(response.headers.get('content-type')??'')||response.headers.get('content-encoding')&&response.headers.get('content-encoding')!=='identity'||!response.body){await response.body?.cancel();throw unavailable()}
+export async function readApplicationOAuthJson(response:Response,invalid=unavailable):Promise<Record<string,unknown>>{
+ if(response.status!==200||!/^application\/json(?:;|$)/i.test(response.headers.get('content-type')??'')||response.headers.get('content-encoding')&&response.headers.get('content-encoding')!=='identity'||!response.body){await response.body?.cancel();throw invalid()}
  const reader=response.body.getReader(),chunks:Uint8Array[]=[];let size=0
- try{while(true){const chunk=await reader.read();if(chunk.done)break;if((size+=chunk.value.length)>65536)throw unavailable();chunks.push(chunk.value)}const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!value||typeof value!=='object'||Array.isArray(value))throw unavailable();return value}
+ try{while(true){const chunk=await reader.read();if(chunk.done)break;if((size+=chunk.value.length)>65536)throw invalid();chunks.push(chunk.value)}const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!value||typeof value!=='object'||Array.isArray(value))throw invalid();return value}
  finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
 export function applicationOAuthEndpoint(c:ApplicationConnection,url:string):ApplicationConnection{

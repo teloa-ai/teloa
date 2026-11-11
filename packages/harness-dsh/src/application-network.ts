@@ -1,7 +1,9 @@
 import {lookup} from 'node:dns/promises'
 import {isIP,type LookupFunction} from 'node:net'
-import {WorkError} from '@teloa/contract'
+import {WorkError,type ApplicationConnection} from '@teloa/contract'
 import {resolvePublicAddresses,type PublicAddress} from './public-address.ts'
+
+export type ApplicationNetworkTarget=Pick<ApplicationConnection,'id'|'version'|'baseUrl'|'network'|'tls'|'proxy'>
 
 export async function applicationAddresses(host:string,network:'public'|'private',signal:AbortSignal):Promise<PublicAddress[]>{
  signal.throwIfAborted()

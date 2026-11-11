@@ -29,10 +29,15 @@ export async function applicationUserOAuthServer(tls:{key:string;cert:string},cl
  const clientId='oauth-user-client',scope='logs.read'
  const control:{subject:string;redirectUri:string;rejectBusiness:boolean;dropNextRefresh?:boolean;beforeTokenReply?:()=>Promise<void>;onToken?:(accessToken:string)=>void}={subject:'upstream-employee',redirectUri:'',rejectBusiness:false}
  const codes=new Map<string,{challenge:string;redirectUri:string;subject:string}>(),refreshTokens=new Map<string,string>(),accessTokens=new Map<string,string>()
- const grants:string[]=[],authorized:string[]=[],accountReads:string[]=[],business:string[]=[],issued:{accessToken:string;refreshToken:string}[]=[]
- let origin=''
+ const grants:string[]=[],authorized:string[]=[],accountReads:string[]=[],business:string[]=[],metadataReads:string[]=[],issued:{accessToken:string;refreshToken:string}[]=[]
+ let origin='',accountEndpoint=''
  const server=createServer(tls,async(req,res)=>{
   const url=new URL(req.url??'/',origin),authorization=req.headers.authorization??''
+  if(req.method==='GET'&&url.pathname==='/.well-known/oauth-authorization-server'){
+   metadataReads.push(url.pathname)
+   if(authorization||req.headers['proxy-authorization']){json(res,400,{error:'unexpected_credentials'});return}
+   json(res,200,{issuer:origin,authorization_endpoint:origin+'/authorize',token_endpoint:origin+'/token',userinfo_endpoint:accountEndpoint,grant_types_supported:['authorization_code'],response_types_supported:['code'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:[clientSecret?'client_secret_basic':'none']});return
+  }
   if(req.method==='GET'&&url.pathname==='/authorize'){
    const s=url.searchParams,redirectUri=s.get('redirect_uri'),challenge=s.get('code_challenge'),state=s.get('state')
    if(!redirectUri||redirectUri!==control.redirectUri||s.get('client_id')!==clientId||s.get('scope')!==scope||s.get('response_type')!=='code'||s.get('code_challenge_method')!=='S256'||!challenge||!/^[-_0-9A-Za-z]{43}$/.test(challenge)||!state){json(res,400,{error:'invalid_request'});return}
@@ -77,6 +82,6 @@ export async function applicationUserOAuthServer(tls:{key:string;cert:string},cl
   if(!subject){json(res,401,{error:'invalid_token'});return}
   accountReads.push(subject);json(res,200,{sub:subject})
  })
- const accountEndpoint='https://'+host+':'+await start(accounts)+'/account'
- return {origin,accountEndpoint,clientId,control,grants,authorized,accountReads,business,issued,async close(){await Promise.all([close(server),close(accounts)])}}
+ accountEndpoint='https://'+host+':'+await start(accounts)+'/account'
+ return {origin,accountEndpoint,clientId,control,grants,authorized,accountReads,business,metadataReads,issued,async close(){await Promise.all([close(server),close(accounts)])}}
 }
