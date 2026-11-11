@@ -431,12 +431,16 @@ export class BusinessDefinitionSourceReader{
    throw new WorkError('teloa/dependency-unavailable','整体业务配置读取尚未接入。')
   }
   const page=await this.loads.listInTransaction(db,owner,{})
+  return this.forPackageLayout(db,owner,scope,page.items,override)
+ }
+ /** 恢复预览按指定历史布局复用实际声明读取与本地覆盖。 */
+ async forPackageLayout(db:PoolClient,owner:string,scope:string,loads:readonly IndustryLoadRecord[],override?:BusinessLedgerOverride):Promise<BusinessDefinitionBundle[]>{
   const result:BusinessDefinitionBundle[]=[]
   const records=new Map<string,IndustryLoadRecord>()
   const seen={objectTypes:new Map<string,string>(),views:new Map<string,string>(),actions:new Map<string,string>(),mappings:new Map<string,string>(),widgets:new Map<string,string>(),dashboards:new Map<string,string>()}
   /** 范围内第一个不含业务声明、但 scope 自洽的加载：只在范围里一个含声明的加载都没有时，给 SQL 组件兜底落点（见 `merge`）。 */
   let bare:{bundle:BusinessDefinitionBundle;load:IndustryLoadRecord}|undefined
-  for(const load of page.items){
+  for(const load of loads){
    // 先按 scope 过滤出属于本次查询范围的加载：不属于本范围的加载天然不该参与，不是"损坏"，不能报错。
    if(load.scope!==scope)continue
    const found=await this.bundle(db,owner,load.id)

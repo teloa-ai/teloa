@@ -7,7 +7,7 @@ export type IndustryLoadSourceSnapshot={
   * v2 清单上线前的来源快照没有该字段。加载服务会在边界按 domain 补齐，
   * 因此端口保留可选形态，避免历史来源因格式升级而不可读取。
   */
- templateId:string;templateVersion:string;title:string;domain:string;scope?:string;description:string
+ templateId:string;templateVersion:string;title:string;domain:string;scope?:string;description:string;format?:'teloa.business-package/v5'
  resources:{localId:string;kind:MarketResourceKind;title:string;version:string;required:boolean;available:boolean;sourceNoun?:string;skillName?:string;skillNameDigest?:string;modelDependencies?:IndustryModelDependency[]}[]
  relations:{kind:string;from:string;to:string}[];entrypoints:string[]
 }
@@ -67,7 +67,7 @@ export function createIndustryLoadSource(store:Pick<MarketContentStore,'get'>):I
     }
     return {localId:resource.id,kind:resource.kind,title:resource.title,version:resource.version,required:resource.required,available,...(sourceNoun===undefined?{}:{sourceNoun}),...(skillName===undefined?{}:{skillName,skillNameDigest:industrySkillNameDigest(content.id,content.hash,resource.id,resource.version,skillName)}),...(resource.modelDependencies?{modelDependencies:resource.modelDependencies}:{})}
    }))
-   return {templateId:manifest.id,templateVersion:manifest.version,title:manifest.title,domain:manifest.domain,scope:manifest.scope,description:manifest.description,resources,relations:manifest.relations,entrypoints:manifest.entrypoints}
+   return {templateId:manifest.id,templateVersion:manifest.version,title:manifest.title,domain:manifest.domain,scope:manifest.scope,description:manifest.description,resources,relations:manifest.relations,entrypoints:manifest.entrypoints,...manifest.format==='teloa.business-package/v5'?{format:manifest.format}:{}}
   },
  }
 }

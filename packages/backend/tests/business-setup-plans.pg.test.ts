@@ -6,6 +6,7 @@ import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {BusinessRecordService} from '../src/work/business-records.ts'
 import {BusinessWarehouseService} from '../src/work/business-warehouse.ts'
 import {BusinessSnapshotReferenceService} from '../src/work/business-snapshot-references.ts'
+import {BusinessSyncService} from '../src/work/business-sync.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
@@ -25,6 +26,10 @@ import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
+import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
+import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
+import {TeamBusinessConfigurationRestore} from '../src/work/team-configuration-business.ts'
+import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {IndustryPlanService} from '../src/work/industry-plans.ts'
 import {IndustryPlanSource} from '../src/work/industry-plan-source.ts'
 import {IndustryWorkSource} from '../src/work/industry-work-source.ts'
@@ -35,6 +40,8 @@ import {tmpdir} from 'node:os'
 import {BusinessConversationBindingService} from '../src/work/business-conversation-bindings.ts'
 import {ConversationService,FileConversationRepository} from '../src/work/conversations.ts'
 import {createBusinessSetupPlanHandler} from '../../harness-dsh/src/business-setup-plan.ts'
+import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
+import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},unavailable=async():Promise<never>=>{throw Error('禁止真实模型或外部请求')}
@@ -50,11 +57,11 @@ function services(){
  const actor={ownerId:'setup:'+randomUUID(),scopeIds:[] as string[]}
  const setup=new BusinessSetupPlanService(pool,{drafts,configuration,preview,market,roles:{get:roles.get.bind(roles),editInTransaction:async(...args)=>{if(failRole)throw Error('模拟员工写入失败');return roles.editInTransaction(...args)}},loads,industryRoles,plans,readiness,prepare:async(loadId,_digest,options)=>{assert.equal(options.activate,false);prepared++;const load=await loads.get(actor.ownerId,{loadId});for(const item of load.items.filter(i=>i.kind==='role'))await industryRoles.instantiate(actor.ownerId,{requestId:businessSetupRequestId(loadId,item.instanceId),loadId,itemInstanceId:item.instanceId});if(losePrepare){losePrepare=false;throw Error('准备成功后模拟丢回包')}return {results:[],readiness:await readiness(loadId)}}},identity)
  const records=new BusinessRecordService(pool,identity,{definitions,warehouse:new BusinessWarehouseService(pool,identity),references:new BusinessSnapshotReferenceService(pool,identity)})
- return {actor,drafts,configuration,preview,setup,roles,loads,market,plans,planEngine,records,prepared:()=>prepared,losePrepare:()=>{losePrepare=true},failRole:(value=true)=>{failRole=value}}
+ return {actor,drafts,store,definitions,configuration,preview,setup,roles,loads,market,plans,planEngine,records,prepared:()=>prepared,losePrepare:()=>{losePrepare=true},failRole:(value=true)=>{failRole=value}}
 }
 const field={name:'name',label:'名称',from:'名称',type:'text',required:true},extra={name:'date',label:'上线日期',from:'上线日期',type:'datetime',required:false}
 const responsibility={triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}
-async function fixture(withResources=true){
+async function fixture(withResources=true,v5=false){
  const s=services(),draft=await s.drafts.begin(s.actor,{requestId:randomUUID(),title:'客户支持',format:'teloa.business-configuration/v2'})
  const definition={format:'teloa.business-object-type/v2',id:'ticket',version:'1.0.0',domain:draft.scope,title:'工单',unit:'条',lead:'跟进',sourceId:draft.candidate.sources[0]!.sourceId,fields:[field,extra]}
  const saved=await s.drafts.revise(s.actor,{requestId:randomUUID(),draftId:draft.id,expectedRevision:1,patch:{upsertDefinitions:[{kind:'object-type',definition}],upsertPages:[{id:'tickets',title:'工单',kind:'records',objectType:'ticket',fields:['name'],allowCreate:true,allowEdit:true,allowArchive:true}],homePageId:'tickets'}})
@@ -63,7 +70,8 @@ async function fixture(withResources=true){
  // 至少一个配置资源会由宿主补入；包校验前可直接提供当前页面。
  const config={format:'teloa.business-dashboard-resource/v1',id:'configuration',version:'1.0.0',configuration:saved.candidate}
  manifest.resources.push({id:'configuration',kind:'business-configuration',title:'工单页面',version:'1.0.0',required:true,source:{kind:'local',path:'configuration.json'}})
- const files=[{path:'teloa.json',text:JSON.stringify(manifest)},{path:'configuration.json',text:JSON.stringify(config)},...(withResources?[
+ const published=v5?{...manifest,format:'teloa.business-package/v5',purpose:'team',identity:{namespace:'example.support',name:'team'},resources:manifest.resources.map(resource=>({...resource,identity:{namespace:'example.support',name:resource.id}}))}:manifest
+ const files=[{path:'teloa.json',text:JSON.stringify(published,null,v5?2:undefined)},{path:'configuration.json',text:JSON.stringify(config)},...(withResources?[
   {path:'role.json',text:JSON.stringify({format:'teloa.role/v1',name:'工单员',kind:'employee',duty:'核对工单',dataScope:'资料',executionScope:'代拟',responsibility})},
   {path:'work.json',text:JSON.stringify({format:'teloa.work-template/v1',id:'work',title:'核对工单',version:'1.0.0',domain:draft.scope,description:'核对未结工单',requirements:['资料'],output:'工单简报',skills:[]})},
   {path:'plan.json',text:JSON.stringify({format:'teloa.plan/v1',version:'1.0.0',title:'每日汇总',workTemplate:'work',dataScope:'资料',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}})}]:[])]
@@ -72,6 +80,106 @@ async function fixture(withResources=true){
  return {...s,draft:saved,plan,request}
 }
 const applyInput=(preview:Awaited<ReturnType<BusinessSetupPlanService['preview']>>)=>({requestId:randomUUID(),draftId:preview.draftId,expectedRevision:preview.revision,expectedDigest:preview.digest,previewReceipt:preview.receipt})
+test('v5 业务包与已采用配置一起往返恢复，保留新记录并阻止不兼容历史',async()=>{
+ const f=await fixture(false,true),scope=f.draft.scope,owner=f.actor.ownerId
+ const marketActor={ownerId:owner,kind:'human'} as const
+ const mapping=localSourceMapping(scope)
+ const bindLocalSource=async(plan:typeof f.plan)=>{
+  const draft=await f.setup.manual(f.actor,{draftId:plan.draftId})
+  const edited=await f.setup.edit(f.actor,{requestId:randomUUID(),draftId:plan.draftId,expectedRevision:plan.revision,
+   configurationRevision:draft.configurationRevision,configurationHash:draft.configurationHash,description:plan.description,roleEdits:[],
+   candidate:{...draft.candidate,definitions:[...draft.candidate.definitions,mapping]},
+  })
+  assert.equal(edited.contentId,plan.contentId)
+  assert.equal(edited.contentHash,plan.contentHash)
+  return edited
+ }
+ const setup=async(plan:typeof f.plan)=>{
+  const review=await f.setup.preview(f.actor,{draftId:plan.draftId,expectedRevision:plan.revision,rejected:[]})
+  const result=await f.setup.apply(f.actor,applyInput(review))
+  assert.equal(result.contentId,plan.contentId)
+  assert.equal(result.contentHash,plan.contentHash)
+  f.actor.scopeIds=[scope]
+  const prepared=await f.setup.prepare(f.actor,{draftId:plan.draftId})
+  const load=await f.loads.get(owner,{loadId:prepared.adoption!.loadId})
+  assert.equal(load.items.find(item=>item.kind==='business-configuration')?.status,'active')
+  return {load,result}
+ }
+ const original=await f.market.get(marketActor,{contentId:f.plan.contentId})
+ assert.deepEqual(original.files.find(file=>file.path==='teloa.json')!.bytes,new TextEncoder().encode(f.request.package.files[0]!.text))
+ const a=await setup(await bindLocalSource(f.plan)),history=new TeamConfigurationRevisionService(pool),head=async()=>(await history.current(f.actor,{scope})).revision!
+ const before=await head(),ticket=await f.records.create(f.actor,{requestId:randomUUID(),scope,type:'ticket',title:'现有工单',summary:'保留',fields:[{name:'name',value:'现有工单'}]})
+ assert.deepEqual(before.snapshot.packages[0]!.configurationAdoption,{resourceId:'configuration',version:a.result.configuration.version,hash:a.result.configuration.configurationHash})
+ let fetches=0
+ const sync=new BusinessSyncService(pool,identity,f.definitions,new BusinessWarehouseService(pool,identity),async()=>({
+  key:'local-owner-only/list_records',bindingKey:'c'.repeat(64),fetch:async()=>{fetches++;const now=identity.now();return {items:[{name:'来源记录',updatedAt:now}],capturedAt:now}},
+ }))
+ assert.equal((await sync.run(f.actor,{scope,mappingId:mapping.definition.id,trigger:'manual'})).status,'ok')
+ const synchronization=async()=>(await pool.query(`select
+  (select to_jsonb(b) from teloa_business_sync_baselines b where b.owner_id=$1 and b.scope_id=$2 and b.mapping_id=$3) as baseline,
+  (select to_jsonb(c) from teloa_business_sync_cursors c where c.owner_id=$1 and c.scope_id=$2 and c.mapping_id=$3) as cursor,
+  (select count(*)::int from teloa_business_sync_runs r where r.owner_id=$1 and r.scope_id=$2 and r.mapping_id=$3) as runs`,[owner,scope,mapping.definition.id])).rows[0]
+ const originalSynchronization=await synchronization()
+ assert.ok(originalSynchronization.baseline&&originalSynchronization.cursor)
+ assert.equal(originalSynchronization.runs,1)
+
+ const draft=await f.drafts.begin(f.actor,{requestId:randomUUID(),scope,title:'客户支持',format:'teloa.business-configuration/v2'})
+ const object={...draft.candidate.definitions[0]!.definition,id:'request',title:'新请求'}
+ const next=await f.drafts.revise(f.actor,{requestId:randomUUID(),draftId:draft.id,expectedRevision:draft.revision,patch:{
+  upsertDefinitions:[{kind:'object-type',definition:object}],removeDefinitions:[{kind:'source-mapping',localId:mapping.definition.id}],
+  upsertPages:[{id:'requests',title:'新请求',kind:'records',objectType:'request',fields:['name'],allowCreate:true,allowEdit:true,allowArchive:true}],
+ }})
+ const version='2.0.0',manifest=JSON.parse(f.request.package.files[0]!.text)
+ manifest.version=version;manifest.resources[0].version=version
+ const plan=await f.setup.revise(f.actor,{requestId:randomUUID(),draftId:next.id,expectedRevision:0,roleEdits:[],package:{manifestPath:'teloa.json',files:[
+  {path:'teloa.json',text:JSON.stringify(manifest)},
+  {path:'configuration.json',text:JSON.stringify({format:'teloa.business-dashboard-resource/v1',id:'configuration',version,configuration:next.candidate})},
+ ]}})
+ const b=await setup(await bindLocalSource(plan)),after=await head()
+ assert.equal(after.snapshot.packages.length,2)
+ const seal={assertCurrent:()=>{}},service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),
+  {authorize:async()=>seal},new TeamBusinessConfigurationRestore(f.store,f.definitions,identity),
+  undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market))
+ const handler=createTeamConfigurationRestoreHandler(owner,async()=>[scope],async()=>service)
+ let pending:string|null=null
+ const api=createTeamConfigurationRestoreApi((endpoint,body)=>handler(endpoint,body,seal),owner,{read:()=>pending,write:value=>{pending=value},clear:()=>{pending=null}})
+ const rollback=await api.preview(scope,before.version)
+ assert.deepEqual(rollback.blockers,[])
+ assert.deepEqual(rollback.packageLayout!.removedLoadIds,[b.load.id])
+ assert.equal(rollback.businessConfiguration!.targetVersion,a.result.configuration.version)
+ await pool.query(`create function reject_managed_restore_receipt() returns trigger language plpgsql as $$ begin
+  if new.owner_id='${owner}' then raise exception 'managed restore receipt failed';end if;return new;end $$;
+  create trigger reject_managed_restore_receipt before insert on teloa_team_configuration_restores for each row execute function reject_managed_restore_receipt()`)
+ try{await assert.rejects(service.confirm(f.actor,{scope,version:before.version,requestId:randomUUID(),previewHash:rollback.previewHash}),/managed restore receipt failed/)}
+ finally{await pool.query('drop trigger reject_managed_restore_receipt on teloa_team_configuration_restores;drop function reject_managed_restore_receipt()')}
+ assert.deepEqual(await head(),after)
+ assert.equal((await f.loads.get(owner,{loadId:b.load.id})).status,'active')
+ assert.equal((await f.configuration.current(f.actor,{scope}))!.version,b.result.configuration.version)
+ assert.equal((await api.confirm(rollback)).result.snapshot.businessConfiguration!.hash,a.result.configuration.configurationHash)
+ assert.equal((await f.loads.get(owner,{loadId:b.load.id})).status,'superseded')
+ assert.deepEqual((await head()).snapshot.packages.map(item=>item.loadId),[a.load.id])
+ assert.deepEqual(await f.records.get(f.actor,{scope,type:'ticket',id:ticket.id}),ticket)
+
+ const redo=await api.preview(scope,after.version)
+ assert.deepEqual(redo.blockers,[])
+ const prepared=await api.confirm(redo),restoredLoad=prepared.packageLayout!.plan.restored[0]!.loadId
+ const restored=await f.loads.get(owner,{loadId:restoredLoad})
+ assert.equal(restored.restoration?.loadId,b.load.id)
+ assert.equal(restored.items.find(item=>item.kind==='business-configuration')?.status,'active')
+ assert.deepEqual(prepared.result.snapshot.packages.find(pack=>pack.loadId===restoredLoad)!.configurationAdoption,
+  after.snapshot.packages.find(pack=>pack.loadId===b.load.id)!.configurationAdoption)
+ assert.deepEqual(await synchronization(),originalSynchronization)
+ assert.equal(fetches,1)
+ const stale=await api.preview(scope,before.version)
+ assert.deepEqual(stale.blockers,[])
+ const record=await f.records.create(f.actor,{requestId:randomUUID(),scope,type:'request',title:'新增请求',summary:'保留',fields:[{name:'name',value:'新增请求'}]})
+ await assert.rejects(service.confirm(f.actor,{scope,version:before.version,requestId:randomUUID(),previewHash:stale.previewHash}),{code:'teloa/version-conflict'})
+ const incompatible=await api.preview(scope,before.version)
+ assert.ok(incompatible.blockers.some(blocker=>blocker.code==='business-data-incompatible'))
+ assert.deepEqual(await head(),prepared.result)
+ assert.deepEqual(await f.records.get(f.actor,{scope,type:'request',id:record.id}),record)
+ assert.deepEqual(await history.get(f.actor,{scope,version:before.version}),before)
+})
 test('E05：方案列表按本人/范围/已绑定未采用状态过滤，旧库超过16份仍限制回包且零写入',async()=>{
  const f=await fixture(false),scope=f.draft.scope,actor={...f.actor,scopeIds:[scope]}
  const stored=(await pool.query('select body from teloa_business_setup_plans where owner_id=$1 and draft_id=$2',[actor.ownerId,f.draft.id])).rows[0].body
@@ -185,8 +293,12 @@ test('字段子集与现有员工职责同事务采用；员工写失败回滚�
  const current=await history.current(f.actor,{scope:f.draft.scope})
  assert.equal(current.matchesCurrent,true);assert.equal(current.revision?.version,before.revision!.version+1)
  assert.equal(current.revision?.change.kind,'business-setup');assert.equal(current.revision?.change.requestId,input.requestId)
- const snapshot=current.revision!.snapshot;assert.equal(snapshot.businessConfiguration?.version,2);assert.equal(snapshot.format,'teloa.team-configuration/v6')
- if(snapshot.format==='teloa.team-configuration/v6'){assert.equal(snapshot.employees.find(item=>item.roleId===role.id)?.definition.duty,'核对并负责上线检查');assert.deepEqual(snapshot.knowledge,{resources:[],packages:[],employees:[]});assert.deepEqual(snapshot.applications,{connections:[],employees:[]});assert.deepEqual(snapshot.packageInstances,[])}
+ const snapshot=current.revision!.snapshot;assert.equal(snapshot.businessConfiguration?.version,2);assert.ok(snapshot.format==='teloa.team-configuration/v7')
+ assert.equal(snapshot.employees.find(item=>item.roleId===role.id)?.definition.duty,'核对并负责上线检查')
+ assert.deepEqual(snapshot.knowledge,{resources:[],packages:[],employees:[]})
+ assert.deepEqual(snapshot.applications,{connections:[],employees:[]})
+ assert.deepEqual(snapshot.packageInstances,[])
+ assert.deepEqual(snapshot.applicationAdoptions,[])
 })
 test('无有效变更的采用在首写前拒绝并给同请求同revision预览；全拒绝与仅新增资源分开',async()=>{
  const f=await fixture(false),first=await f.setup.preview(f.actor,{draftId:f.draft.id,expectedRevision:f.plan.revision,rejected:[]})

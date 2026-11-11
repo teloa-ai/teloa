@@ -3,7 +3,7 @@ import {industryUpgradePlanBlockers} from './industry-upgrade-plans.ts'
 import {industryUpgradeRunBlockers,industryUpgradeEmployeeIds} from './industry-upgrade-runs.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
-import {WorkError,automationRestorationDifferences,readTeamConfigurationComparison,readTeamConfigurationComposition,readTeamPackageRestoration,materializeTeamPackageRestoration,restorableInstanceKinds,teamConfigurationPackageInstanceKinds,teamPackageRestorationInstances,teamPackageRestorationNeedsResourceWrites,teamPackageKnowledgeResetLoads,type TeamConfigurationComparison,type TeamConfigurationPackage,type TeamPackageRestoration,type TeamConfigurationRevision} from '@teloa/contract'
+import {WorkError,automationRestorationDifferences,readTeamConfigurationComparison,readTeamConfigurationComposition,readTeamPackageRestoration,materializeTeamPackageRestoration,restorableInstanceKinds,teamConfigurationPackageInstanceKinds,teamPackageRestorationInstances,teamPackageRestorationChecksData,teamPackageRestorationNeedsResourceWrites,teamPackageKnowledgeResetLoads,type TeamConfigurationComparison,type TeamConfigurationPackage,type TeamPackageRestoration,type TeamConfigurationRevision} from '@teloa/contract'
 import type {MarketContentStore} from '../market/content-store.ts'
 import type {IndustryLoadService,IndustryLoadRecord} from './industry-loads.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
@@ -17,6 +17,12 @@ import {preparePackageSkills,applyPackageSkills,type PreparedPackageSkills} from
 import {preparedIndustryKnowledgeResource} from './industry-knowledge-dependencies.ts'
 import {preparePackageKnowledge,applyPackageKnowledge,type PreparedPackageKnowledge} from './team-configuration-package-knowledge.ts'
 import {preparePackageInstanceAdoptions,applyPackageInstanceAdoptions,type PreparedPackageInstanceAdoptions} from './team-configuration-package-instance-restore.ts'
+import {BusinessConfigurationStore} from './business-configuration-store.ts'
+import type {BusinessDefinitionSourceReader} from './business-definition-source.ts'
+import {inspectBusinessStructureRecordImpact} from './business-configuration.ts'
+import {lockBusinessRuntime} from './business-runtime.ts'
+import {lockBusinessSnapshotWrites} from './business-warehouse.ts'
+import {businessDataRevision} from './business-data.ts'
 import type {KnowledgeAdoptionService} from './knowledge-adoptions.ts'
 import type {SkillAdoptionService} from '../market/skill-adoptions.ts'
 
@@ -32,23 +38,29 @@ export type PreparedTeamPackageRestoration={plan:TeamPackageRestoration;target:R
 /** 历史布局准备：新采用身份与原运行实例分离。资源写口接入前不单独提交布局。 */
 export class TeamPackageRestorationPlanner{
  private readonly proofs=new WeakMap<PreparedTeamPackageRestoration,{db:PoolClient;tx:string;digest:string;comparison:TeamConfigurationComparison}>()
+ private readonly definitions:Pick<BusinessDefinitionSourceReader,'forPackageLayout'>|undefined
  readonly automations=new TeamAutomationConfigurationRestore()
  readonly loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>;readonly market:Pick<MarketContentStore,'getInTransaction'>;readonly skills:SkillAdoptionService|undefined;readonly knowledge:KnowledgeAdoptionService|undefined
- constructor(loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>,market:Pick<MarketContentStore,'getInTransaction'>,skills?:SkillAdoptionService,knowledge?:KnowledgeAdoptionService){this.loads=loads;this.market=market;this.skills=skills;this.knowledge=knowledge}
+ constructor(loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>,market:Pick<MarketContentStore,'getInTransaction'>,skills?:SkillAdoptionService,knowledge?:KnowledgeAdoptionService,definitions?:Pick<BusinessDefinitionSourceReader,'forPackageLayout'>){this.loads=loads;this.market=market;this.skills=skills;this.knowledge=knowledge;this.definitions=definitions}
  async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,input:TeamConfigurationComparison,options:{lock?:boolean;outer?:TeamConfigurationChangeSet}={}):Promise<PreparedTeamPackageRestoration|undefined>{
   const comparison=readTeamConfigurationComparison(input),{current,target}=comparison
   if(comparison.ownerId!==actor.ownerId||!actor.scopeIds.includes(comparison.scope))throw new WorkError('teloa/forbidden','只能恢复当前本人的业务包布局。')
   const resetKnowledge=new Set(teamPackageKnowledgeResetLoads(current,target.snapshot))
   if(!comparison.differences.some(d=>d.layer==='package-layout')&&!resetKnowledge.size)return
   if(!comparison.matchesCurrentRevision)throw stale()
-  if(options.lock){
-   if(!options.outer)throw new WorkError('teloa/forbidden','包布局恢复必须加入团队配置事务。')
-   await assertTeamConfigurationChangeScopes(db,actor.ownerId,[comparison.scope],options.outer)
-   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+actor.ownerId])
-  }
   const currentIds=new Set(current.packages.map(p=>p.loadId)),targetIds=new Set(target.snapshot.packages.map(p=>p.loadId))
   const sources=target.snapshot.packages.filter(p=>!currentIds.has(p.loadId)||resetKnowledge.has(p.loadId)),restoredIds=sources.map(p=>p.loadId)
   const removedPackages=current.packages.filter(p=>!targetIds.has(p.loadId)||resetKnowledge.has(p.loadId)),removedLoadIds=removedPackages.map(p=>p.loadId).sort()
+  const checksData=teamPackageRestorationChecksData(current,target.snapshot,removedLoadIds,restoredIds)
+  if(options.lock){
+   if(!options.outer)throw new WorkError('teloa/forbidden','包布局恢复必须加入团队配置事务。')
+   await assertTeamConfigurationChangeScopes(db,actor.ownerId,[comparison.scope],options.outer)
+   if(checksData){
+    await lockBusinessRuntime(db,actor.ownerId,comparison.scope,'exclusive')
+    await lockBusinessSnapshotWrites(db,actor.ownerId,comparison.scope)
+   }
+   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+actor.ownerId])
+  }
   const tables=await presentTables(db,['teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_plan_task_links',
    'teloa_roles','teloa_industry_role_instances','teloa_task_run_skill_refs','teloa_skill_install_usages','teloa_skill_installations'])
   const {detach}=teamPackageRestorationInstances(current,target.snapshot,removedLoadIds,restoredIds)
@@ -69,14 +81,45 @@ export class TeamPackageRestorationPlanner{
   if(!same(await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,comparison.scope),current))throw stale()
   const storedTarget=(await db.query('select record_hash as hash,snapshot from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 and version=$3',[actor.ownerId,comparison.scope,target.version])).rows[0]
   if(!storedTarget||storedTarget.hash!==target.hash||!same(storedTarget.snapshot,target.snapshot))throw corrupt()
-  const raw=(await db.query('select load_id,instance_id,status from teloa_industry_load_items where load_id=any($1::uuid[]) order by load_id,instance_id',[ids])).rows,skipped=new Map(raw.map(i=>[i.instance_id,i.status==='skipped'])),records=new Map<string,IndustryLoadRecord>(),applicationSources=new ApplicationAdoptionSources(db,actor.ownerId,this.market)
+  const raw=(await db.query('select i.load_id,i.instance_id,i.status,l.configuration_adoption from teloa_industry_load_items i join teloa_industry_loads l on l.id=i.load_id where i.load_id=any($1::uuid[]) order by i.load_id,i.instance_id',[ids])).rows
+  const skipped=new Map(raw.map(i=>[i.instance_id,i.status==='skipped'])),configurationAdoptions=new Map(raw.map(i=>[i.load_id,i.configuration_adoption]))
+  const records=new Map<string,IndustryLoadRecord>(),applicationSources=new ApplicationAdoptionSources(db,actor.ownerId,this.market)
   for(const id of ids){
    const load=await this.loads.getInTransaction(db,actor.ownerId,{loadId:id});if(load.scope!==comparison.scope)throw new WorkError('teloa/forbidden','历史加载不属于当前业务。');records.set(id,load)
    await applicationSources.content(load.contentId,load.contentHash)
   }
-  const layout=(load:IndustryLoadRecord):TeamConfigurationPackage=>readTeamConfigurationComposition({format:'teloa.team-configuration/v1',packages:[{loadId:load.id,contentId:load.contentId,contentHash:load.contentHash,templateId:load.templateId,templateVersion:load.templateVersion,mappingHash:load.mappingHash,items:load.items.map(i=>({localId:i.localId,instanceId:i.instanceId,kind:i.kind,version:i.version,required:i.required,skipped:skipped.get(i.instanceId),carriedFrom:i.carriedFrom??null})),relations:load.relations,entrypoints:load.entrypoints}],skills:[],businessConfiguration:null}).packages[0]!
-  for(const p of [...current.packages,...target.snapshot.packages])if(!same(layout(records.get(p.loadId)!),p))throw corrupt()
+  const store=new BusinessConfigurationStore(this.loads.pool),verifiedConfigurations=new Map<number,string>()
+  for(const composition of [current,target.snapshot])for(const pack of composition.packages){
+   const load=records.get(pack.loadId)!,configurationAdoption=configurationAdoptions.get(load.id)
+   const actual=readTeamConfigurationComposition({format:'teloa.team-configuration/v1',packages:[{
+    loadId:load.id,contentId:load.contentId,contentHash:load.contentHash,templateId:load.templateId,templateVersion:load.templateVersion,mappingHash:load.mappingHash,
+    items:load.items.map(i=>({localId:i.localId,instanceId:i.instanceId,kind:i.kind,version:i.version,required:i.required,skipped:skipped.get(i.instanceId),carriedFrom:i.carriedFrom??null})),
+    relations:load.relations,entrypoints:load.entrypoints,...configurationAdoption==null?{}:{configurationAdoption},
+   }],skills:[],businessConfiguration:composition.businessConfiguration}).packages[0]!
+   if(!same(actual,pack))throw corrupt()
+   const adoption=pack.configurationAdoption
+   if(adoption){
+    if(!verifiedConfigurations.has(adoption.version)){
+     const fixed=await store.versionInTransaction(db,actor.ownerId,comparison.scope,adoption.version)
+     if(!fixed)throw corrupt()
+     verifiedConfigurations.set(adoption.version,fixed.hash)
+    }
+    if(verifiedConfigurations.get(adoption.version)!==adoption.hash)throw corrupt()
+   }
+  }
   if(current.packages.some(p=>records.get(p.loadId)!.status!=='active'))throw stale()
+  let dataImpact:TeamPackageRestoration['dataImpact'],structureHash:string|undefined
+  if(checksData){
+   if(!this.definitions)throw new WorkError('teloa/dependency-unavailable','恢复包内对象前需要核对业务记录兼容性。')
+   const structure=async(packages:readonly TeamConfigurationPackage[])=>{
+    const loads=packages.map(pack=>records.get(pack.loadId)!).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id))
+    const bundles=await this.definitions!.forPackageLayout(db,actor.ownerId,comparison.scope,loads)
+    return {scope:comparison.scope,definitions:bundles.flatMap(bundle=>bundle.objectTypes.map(item=>({kind:'object-type' as const,definition:item.definition})))}
+   }
+   const before=await structure(current.packages),after=await structure(target.snapshot.packages)
+   structureHash=teamConfigurationHash({before,after})
+   dataImpact={dataRevision:await businessDataRevision(db,actor.ownerId,comparison.scope),impact:await inspectBusinessStructureRecordImpact(db,actor.ownerId,after,before)}
+  }
   const sourceItems=sources.flatMap(p=>p.items.map(i=>i.carriedFrom??i.instanceId)),present=await presentTables(db,holders.map(h=>h.table)),parts=holders.filter(h=>present.has(h.table)).map(h=>`select '${h.kind}' kind,x.id,x.item_instance_id,coalesce(to_jsonb(x)->>'phase',to_jsonb(x)->>'state') phase,to_jsonb(x)->>'revision' revision,to_jsonb(x)->>'role_id' role_id,to_jsonb(x)->>'resource_id' resource_id from ${h.table} x where x.owner_id=$1 and x.item_instance_id=any($2::uuid[])`)
   const facts=parts.length?(await db.query(parts.join(' union all ')+' order by kind,item_instance_id',[actor.ownerId,sourceItems])).rows:[],instances=new Map(facts.map(f=>[f.kind+':'+f.item_instance_id,f]))
   const knowledgeIds=facts.filter(f=>f.kind==='knowledge').map(f=>f.item_instance_id),knowledgeRows=knowledgeIds.length?(await db.query('select k.item_instance_id,to_jsonb(k) instance,to_jsonb(d) draft from teloa_industry_knowledge_instances k left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id where k.owner_id=$1 and k.item_instance_id=any($2::uuid[])',[actor.ownerId,knowledgeIds])).rows:[]
@@ -86,10 +129,10 @@ export class TeamPackageRestorationPlanner{
   const seed=['team-package-restore/v1',actor.ownerId,comparison.scope,comparison.currentRevisionHash,comparison.comparisonHash],restored=sources.map(p=>{
    const items=p.items.map(i=>{
     const original=i.carriedFrom??i.instanceId,exists=instances.has(i.kind+':'+original)
-    if(i.carriedFrom&&!exists)throw corrupt()
     const native=(teamConfigurationPackageInstanceKinds as readonly string[]).includes(i.kind)
     const selected=native?targetInstances?.has(p.loadId+':'+i.instanceId)??exists:
      i.kind!=='knowledge'||!('knowledge'in target.snapshot)||target.snapshot.knowledge.packages.some(k=>k.loadId===p.loadId&&k.itemInstanceId===i.instanceId)
+    if(i.carriedFrom&&!exists&&(!native||selected))throw corrupt()
     return {sourceItemId:i.instanceId,itemInstanceId:derivedId([...seed,'item',p.loadId,i.instanceId]),
      carriedFrom:!i.skipped&&(restorableInstanceKinds as readonly string[]).includes(i.kind)&&exists&&selected?original:null}
    })
@@ -103,8 +146,8 @@ export class TeamPackageRestorationPlanner{
   const applications=await preparePackageApplications(db,actor.ownerId,comparison,body.removedLoadIds,restoredIds,applicationSources,!!options.lock)
   const plan=readTeamPackageRestoration({
    ...body,...knowledge?{knowledgeVersions:knowledge.preview}:{},...skills?{skillVersions:skills.preview}:{},...applications?{applicationVersions:applications.preview}:{},
-   ...instanceAdoptions?{instanceAdoptions:instanceAdoptions.preview}:{},
-   stateHash:teamConfigurationHash({comparison:comparison.comparisonHash,records:[...records.values()],facts,body}),
+   ...instanceAdoptions?{instanceAdoptions:instanceAdoptions.preview}:{},...dataImpact?{dataImpact}:{},
+   stateHash:teamConfigurationHash({comparison:comparison.comparisonHash,records:[...records.values()],facts,body,...structureHash?{structureHash}:{}}),
   },current,target.snapshot)
   const baseRow=(await db.query('select version from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 and record_hash=$3',[actor.ownerId,comparison.scope,comparison.currentRevisionHash])).rows[0]
   if(!baseRow)throw stale()
@@ -139,8 +182,8 @@ export class TeamPackageRestorationPlanner{
   const retired=await db.query("update teloa_industry_loads set status='superseded' where owner_id=$1 and scope=$2 and status='active' and id=any($3::uuid[]) returning id",[owner,scope,plan.removedLoadIds]);if(retired.rowCount!==plan.removedLoadIds.length)throw stale()
   for(const mapping of plan.restored){
    const source=prepared.sources.find(s=>s.id===mapping.sourceLoadId)!,pack=prepared.target.packages.find(p=>p.loadId===mapping.loadId)!,ids=new Map(mapping.items.map(i=>[i.sourceItemId,i.itemInstanceId])),relations=source.relations.map(r=>({...r,from:ids.get(r.from)!,to:ids.get(r.to)!}))
-   await db.query(`insert into teloa_industry_loads(id,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,space_version,mapping_hash,relations,entrypoints,created_at,restores)
-    select $1,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,$2,$3,$4,$5,$6,id from teloa_industry_loads where owner_id=$7 and id=$8`,[mapping.loadId,versions.get(source.space.id),mapping.mappingHash,JSON.stringify(relations),JSON.stringify(pack.entrypoints),now,owner,source.id])
+   await db.query(`insert into teloa_industry_loads(id,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,space_version,mapping_hash,relations,entrypoints,created_at,restores,configuration_adoption)
+    select $1,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,$2,$3,$4,$5,$6,id,configuration_adoption from teloa_industry_loads where owner_id=$7 and id=$8`,[mapping.loadId,versions.get(source.space.id),mapping.mappingHash,JSON.stringify(relations),JSON.stringify(pack.entrypoints),now,owner,source.id])
    await db.query(`insert into teloa_industry_load_items(load_id,local_id,instance_id,kind,title,version,required,status,carried_from)
     select $1,i.local_id,m.item_id,i.kind,i.title,i.version,i.required,i.status,m.carried from teloa_industry_load_items i join unnest($3::uuid[],$4::uuid[],$5::uuid[]) m(source_id,item_id,carried) on m.source_id=i.instance_id where i.load_id=$2`,[mapping.loadId,source.id,mapping.items.map(i=>i.sourceItemId),mapping.items.map(i=>i.itemInstanceId),mapping.items.map(i=>i.carriedFrom)])
    await recordIndustryLoadRestoration(db,{ownerId:owner,scope,loadId:mapping.loadId,sourceLoadId:source.id,targetVersion:proof.comparison.target.version,targetHash:proof.comparison.target.hash,requestId,mapping})

@@ -28,7 +28,9 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
   ${tables.packages?`coalesce((select jsonb_agg(jsonb_build_object(
    'loadId',l.id,'contentId',l.content_id,'contentHash',l.content_hash,'templateId',l.template_id,'templateVersion',l.template_version,'mappingHash',l.mapping_hash,
    'items',coalesce((select jsonb_agg(jsonb_build_object('localId',i.local_id,'instanceId',i.instance_id,'kind',i.kind,'version',i.version,'required',i.required,'skipped',i.status='skipped','carriedFrom',i.carried_from)) from teloa_industry_load_items i where i.load_id=l.id),'[]'::jsonb),
-   'relations',l.relations,'entrypoints',l.entrypoints)) from teloa_industry_loads l where l.owner_id=$1 and l.scope=$2 and l.status='active'),'[]'::jsonb)`:`'[]'::jsonb`} packages,
+   'relations',l.relations,'entrypoints',l.entrypoints)||
+   case when l.configuration_adoption is null then '{}'::jsonb else jsonb_build_object('configurationAdoption',l.configuration_adoption) end)
+   from teloa_industry_loads l where l.owner_id=$1 and l.scope=$2 and l.status='active'),'[]'::jsonb)`:`'[]'::jsonb`} packages,
   ${tables.packages&&tables.skills?`coalesce((select jsonb_agg(jsonb_build_object('usage',to_jsonb(u),'installation',to_jsonb(s)))
    from teloa_skill_install_usages u join teloa_industry_loads l on l.owner_id=u.owner_id and l.id=u.load_id
    left join teloa_skill_installations s on s.owner_id=u.owner_id and s.id=u.installation_id

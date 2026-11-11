@@ -23,7 +23,8 @@ export const teamConfigurationCoverageV6=[...teamConfigurationCoverageV5,'automa
 export const teamConfigurationCoverage=[...teamConfigurationCoverageV6,'application-adoptions'] as const
 export const teamConfigurationResourceKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type TeamConfigurationResourceKind=typeof teamConfigurationResourceKinds[number]
-export type TeamConfigurationPackage={loadId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;mappingHash:string;items:{localId:string;instanceId:string;kind:TeamConfigurationResourceKind;version:string;required:boolean;skipped:boolean;carriedFrom:string|null}[];relations:{kind:string;from:string;to:string}[];entrypoints:string[]}
+export type TeamPackageConfigurationAdoption={resourceId:string;version:number;hash:string}
+export type TeamConfigurationPackage={loadId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;mappingHash:string;items:{localId:string;instanceId:string;kind:TeamConfigurationResourceKind;version:string;required:boolean;skipped:boolean;carriedFrom:string|null}[];relations:{kind:string;from:string;to:string}[];entrypoints:string[];configurationAdoption?:TeamPackageConfigurationAdoption}
 export type TeamConfigurationEmployee={roleId:string;definition:RoleDefinition}
 type CompositionFields={packages:TeamConfigurationPackage[];skills:{loadId:string;itemInstanceId:string;installationId:string;revision:string;bundleHash:string}[];businessConfiguration:{version:number;hash:string}|null}
 export type TeamConfigurationComposition=CompositionFields&({format:'teloa.team-configuration/v1'}|{format:'teloa.team-configuration/v2';employees:TeamConfigurationEmployee[]}|{format:'teloa.team-configuration/v3';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge}|{format:'teloa.team-configuration/v4';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge;applications:TeamConfigurationApplications}|{format:'teloa.team-configuration/v5';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge;applications:TeamConfigurationApplications;packageInstances:TeamConfigurationPackageInstance[]}|{format:'teloa.team-configuration/v6';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge;applications:TeamConfigurationApplications;packageInstances:TeamConfigurationPackageInstance[];plans:TeamConfigurationPlan[]}|{format:'teloa.team-configuration/v7';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge;applications:TeamConfigurationApplications;packageInstances:TeamConfigurationPackageInstance[];plans:TeamConfigurationPlan[];applicationAdoptions:TeamConfigurationApplicationAdoption[]})
@@ -44,11 +45,17 @@ function unique<T>(items:T[],key:(item:T)=>string):T[]{if(new Set(items.map(key)
 const skillKey=(item:{loadId:string;itemInstanceId:string})=>item.loadId+':'+item.itemInstanceId
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0
 
+export function readTeamPackageConfigurationAdoption(value:unknown):TeamPackageConfigurationAdoption{
+ const row=exact(value,['resourceId','version','hash'])
+ if(!text(row.resourceId,120)||!/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(row.resourceId)||!positive(row.version)||!hash(row.hash))throw bad()
+ return {resourceId:row.resourceId,version:row.version,hash:row.hash}
+}
+
 export function readTeamConfigurationComposition(value:unknown):TeamConfigurationComposition{
  const v7=isRecord(value)&&value.format==='teloa.team-configuration/v7',v6=v7||isRecord(value)&&value.format==='teloa.team-configuration/v6',v5=v6||isRecord(value)&&value.format==='teloa.team-configuration/v5',v4=v5||isRecord(value)&&value.format==='teloa.team-configuration/v4',v3=v4||isRecord(value)&&value.format==='teloa.team-configuration/v3',v2=v3||isRecord(value)&&value.format==='teloa.team-configuration/v2'
  const row=exact(value,['format','packages','skills','businessConfiguration',...(v2?['employees']:[]),...(v3?['knowledge']:[]),...(v4?['applications']:[]),...(v5?['packageInstances']:[]),...(v6?['plans']:[]),...(v7?['applicationAdoptions']:[])]);if(!v2&&row.format!=='teloa.team-configuration/v1')throw bad()
  const packages=unique(array(row.packages,1000).map(value=>{
-  const p=exact(value,['loadId','contentId','contentHash','templateId','templateVersion','mappingHash','items','relations','entrypoints'])
+  const p=exact(value,['loadId','contentId','contentHash','templateId','templateVersion','mappingHash','items','relations','entrypoints',...(isRecord(value)&&Object.hasOwn(value,'configurationAdoption')?['configurationAdoption']:[])])
   if(!uuid(p.loadId)||!uuid(p.contentId)||!hash(p.contentHash)||!text(p.templateId)||!text(p.templateVersion,80)||!hash(p.mappingHash))throw bad()
   const items=unique(array(p.items,500).map(value=>{
    const i=exact(value,['localId','instanceId','kind','version','required','skipped','carriedFrom'])
@@ -60,8 +67,10 @@ export function readTeamConfigurationComposition(value:unknown):TeamConfiguratio
    const r=exact(value,['kind','from','to']);if(!text(r.kind)||!uuid(r.from)||!uuid(r.to)||!ids.has(r.from)||!ids.has(r.to))throw bad();return r as TeamConfigurationPackage['relations'][number]
   }),r=>[r.kind,r.from,r.to].join(':')).sort((a,b)=>compare([a.kind,a.from,a.to].join(':'),[b.kind,b.from,b.to].join(':')))
   const entrypoints=unique(array(p.entrypoints,500).map(value=>{if(!uuid(value)||!ids.has(value))throw bad();return value}),id=>id)
+  const configurationAdoption=Object.hasOwn(p,'configurationAdoption')?readTeamPackageConfigurationAdoption(p.configurationAdoption):undefined
+  if(configurationAdoption&&!items.some(item=>item.kind==='business-configuration'&&!item.skipped&&item.localId===configurationAdoption.resourceId))throw bad()
   // 入口顺序属于配置，不能为了摘要稳定而排序。
-  return {...p,items,relations,entrypoints} as TeamConfigurationPackage
+  return {...p,items,relations,entrypoints,...configurationAdoption?{configurationAdoption}:{}} as TeamConfigurationPackage
  }),p=>p.loadId).sort((a,b)=>compare(a.loadId,b.loadId))
  const packageItems=new Map(packages.flatMap(p=>p.items.map(item=>[skillKey({loadId:p.loadId,itemInstanceId:item.instanceId}),item] as const)))
  const skills=unique(array(row.skills,10000).map(value=>{
@@ -73,6 +82,8 @@ export function readTeamConfigurationComposition(value:unknown):TeamConfiguratio
  }),skillKey).sort((a,b)=>compare(skillKey(a),skillKey(b)))
  let businessConfiguration:TeamConfigurationComposition['businessConfiguration']=null
  if(row.businessConfiguration!==null){const b=exact(row.businessConfiguration,['version','hash']);if(!positive(b.version)||!hash(b.hash))throw bad();businessConfiguration=b as NonNullable<TeamConfigurationComposition['businessConfiguration']>}
+ for(const {configurationAdoption:adoption} of packages)if(adoption&&
+  (!businessConfiguration||adoption.version>businessConfiguration.version||adoption.version===businessConfiguration.version&&adoption.hash!==businessConfiguration.hash))throw bad()
  if(!v2)return {format:'teloa.team-configuration/v1',packages,skills,businessConfiguration}
  const employees=unique(array(row.employees,10000).map(value=>{
   const employee=exact(value,['roleId','definition']),definition=roleDefinition(employee.definition)

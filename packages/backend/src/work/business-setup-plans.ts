@@ -118,13 +118,13 @@ export class BusinessSetupPlanService{
   const restoration={sourceVersion:version,sourceHash:fixed.hash,selection,candidateHash:businessConfigurationHash(target)}
   return this.editCandidate(actor,edit,{kind:'restore',specHash,restoration})
  }
- private async inspect(content:MarketContent,scope:string,candidate:Candidate,localOwnerConfiguration=false):Promise<BusinessSetupResource[]>{
+ private async inspect(content:MarketContent,scope:string,candidate:Candidate,localOwnerConfiguration:boolean,localRevision:boolean):Promise<BusinessSetupResource[]>{
   const manifest=validateManifest(content.metadata)
-  if(manifest.format!=='teloa.business-package/v4'||manifest.scope!==scope||content.references.length)throw fail('完整方案须使用当前业务范围的固定 v4 包，公共资源请先取得并核对固定版本正文。','teloa/invalid-input')
+  if((manifest.format!=='teloa.business-package/v4'&&!(manifest.format==='teloa.business-package/v5'&&manifest.purpose==='team'))||manifest.scope!==scope||content.references.length)throw fail('完整方案须使用当前业务范围的固定团队包，公共资源请先取得并核对固定版本正文。','teloa/invalid-input')
   const configs=manifest.resources.filter(r=>r.kind==='business-configuration')
   if(configs.length!==1)throw fail('完整方案须包含一份当前业务页面配置。','teloa/invalid-input')
   const configuration=readMarketBusinessConfigurationResource(content,configs[0]!.id).configuration
-  if(hash(configuration)!==hash(localOwnerConfiguration?businessSetupPortableCandidate(candidate):candidate))throw fail('方案页面与原搭建草案不一致，请先读取原草案并保存同一份配置。','teloa/version-conflict')
+  if(!(localRevision&&manifest.format==='teloa.business-package/v5')&&hash(configuration)!==hash(localOwnerConfiguration?businessSetupPortableCandidate(candidate):candidate))throw fail('方案页面与原搭建草案不一致，请先读取原草案并保存同一份配置。','teloa/version-conflict')
   const root=content.manifestPath.includes('/')?content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1):''
   const resources:BusinessSetupResource[]=[]
   for(const resource of manifest.resources){
@@ -167,6 +167,11 @@ export class BusinessSetupPlanService{
   if(!Number.isSafeInteger(r.expectedRevision)||Number(r.expectedRevision)<0||typeof r.configurationHash!=='string'||!/^[a-f0-9]{64}$/.test(r.configurationHash)||typeof r.description!=='string'||!r.description.trim()||r.description.length>2000)throw fail('候选编辑内容不正确。','teloa/invalid-input')
   const candidate=readBusinessConfigurationCandidateV2(r.candidate),configurationRevision=positive(r.configurationRevision)
   const snapshot=await this.transaction(actor.ownerId,async db=>{const draft=await this.ports.drafts.draftInTransaction(db,actor,draftId),body=await this.stored(db,actor,draftId);if(draft.status!=='draft'||body?.plan.state==='applied'||(body?.plan.revision??0)!==r.expectedRevision||draft.revision!==configurationRevision||draft.hash!==r.configurationHash)throw fail('候选编辑版本已变化，请读取原稿。','teloa/version-conflict');if(candidate.scope!==draft.scope||hash(candidate.sources)!==hash(draft.candidate.sources))throw fail('候选编辑不能更换原业务或记录来源。','teloa/forbidden');return body?await this.ports.market.getInTransaction(db,{ownerId:actor.ownerId,kind:'human'},{contentId:body.originalContentId}):null})
+  const description=r.description.trim(),edited={candidate,revision:configurationRevision,hash:r.configurationHash,description}
+  if(snapshot?.metadata.format==='teloa.business-package/v5'){
+   const files=snapshot.files.map(file=>({path:file.path,text:new TextDecoder('utf-8',{fatal:true}).decode(file.bytes)}))
+   return this.reviseWithConfiguration(actor,{requestId,draftId,expectedRevision:r.expectedRevision,package:{manifestPath:snapshot.manifestPath,files},roleEdits:r.roleEdits},edited,operation??{kind:'edit',specHash})
+  }
   const configId='business-configuration',configPath='business-configuration.json',manifest=snapshot?validateManifest(snapshot.metadata):{format:'teloa.business-package/v4' as const,id:'business-setup',title:candidate.title,version:'1.0.0',domain:candidate.scope,scope:candidate.scope,description:r.description,resources:[{id:configId,kind:'business-configuration' as const,title:candidate.title,version:'1.0.0',required:true,source:{kind:'local' as const,path:configPath}}],relations:[],entrypoints:[]}
   manifest.title=candidate.title;manifest.description=r.description.trim()
   const config=manifest.resources.find(resource=>resource.kind==='business-configuration')!;if(config.source.kind!=='local')throw fail('原配置正文不可编辑。','teloa/source-unavailable')
@@ -174,10 +179,10 @@ export class BusinessSetupPlanService{
   const files=snapshot?snapshot.files.map(f=>({path:f.path,text:new TextDecoder('utf-8',{fatal:true}).decode(f.bytes)})):[]
   const set=(path:string,text:string)=>{const found=files.find(f=>f.path===path);if(found)found.text=text;else files.push({path,text})}
   set(manifestPath,JSON.stringify(manifest));set(resourcePath,JSON.stringify({format:'teloa.business-dashboard-resource/v1',id:config.id,version:config.version,configuration:businessSetupPortableCandidate(candidate)}))
-  return this.reviseWithConfiguration(actor,{requestId,draftId,expectedRevision:r.expectedRevision,package:{manifestPath,files},roleEdits:r.roleEdits},{candidate,revision:configurationRevision,hash:r.configurationHash},operation??{kind:'edit',specHash})
+  return this.reviseWithConfiguration(actor,{requestId,draftId,expectedRevision:r.expectedRevision,package:{manifestPath,files},roleEdits:r.roleEdits},edited,operation??{kind:'edit',specHash})
  }
  async revise(actor:BusinessConfigurationActor,input:unknown):Promise<BusinessSetupPlan>{return this.reviseWithConfiguration(actor,input)}
- private async reviseWithConfiguration(actor:BusinessConfigurationActor,input:unknown,configuration?:{candidate:BusinessConfigurationCandidateV2;revision:number;hash:string},operation?:{kind:'edit'|'restore';specHash:string;restoration?:BusinessSetupRestorationSource}):Promise<BusinessSetupPlan>{
+ private async reviseWithConfiguration(actor:BusinessConfigurationActor,input:unknown,configuration?:{candidate:BusinessConfigurationCandidateV2;revision:number;hash:string;description:string},operation?:{kind:'edit'|'restore';specHash:string;restoration?:BusinessSetupRestorationSource}):Promise<BusinessSetupPlan>{
   const r=taskInput(input,['requestId','draftId','expectedRevision','package','roleEdits']),requestId=id(r.requestId),draftId=id(r.draftId)
   if(!Number.isSafeInteger(r.expectedRevision)||Number(r.expectedRevision)<0||!Array.isArray(r.roleEdits)||r.roleEdits.length>100)throw fail('方案修订格式不正确。','teloa/invalid-input')
   const pkg=readBusinessSetupPackage(r.package),edits=r.roleEdits.map(readBusinessSetupRoleEdit)
@@ -201,8 +206,10 @@ export class BusinessSetupPlanService{
    rawManifest.resources.push({id:resourceId,kind:'business-configuration',title:originalDraft.candidate.title,version:'1.0.0',required:true,source:{kind:'local',path}})
    pkg.files.push({path:root+path,text:JSON.stringify({format:'teloa.business-dashboard-resource/v1',id:resourceId,version:'1.0.0',configuration:resourceCandidate(configuration?.candidate??originalDraft.candidate)})})
   }
-  const manifest=validateManifest(rawManifest);manifestFile.text=JSON.stringify(manifest)
+  const manifest=validateManifest(rawManifest)
+  if(manifest.format!=='teloa.business-package/v5')manifestFile.text=JSON.stringify(manifest)
   if(!manifest.resources.some(resource=>resource.kind==='business-configuration')){
+   if(manifest.format==='teloa.business-package/v5')throw fail('发布包须声明带稳定身份的业务配置。','teloa/invalid-input')
    if(originalDraft.candidate.format!=='teloa.business-configuration/v2')throw fail('请先升级原配置草案再保存完整方案。','teloa/invalid-input')
    const resourceId='business-configuration',path='business-configuration.json',root=pkg.manifestPath.includes('/')?pkg.manifestPath.slice(0,pkg.manifestPath.lastIndexOf('/')+1):''
    if(manifest.resources.some(resource=>resource.id===resourceId)||pkg.files.some(f=>f.path===root+path))throw fail('完整方案保留的页面资源标识已被占用。','teloa/invalid-input')
@@ -224,14 +231,16 @@ export class BusinessSetupPlanService{
     draft=await this.ports.drafts.reviseInTransaction(db,actor,{requestId:businessSetupRequestId(requestId,'manual-configuration'),draftId,expectedRevision:draft.revision,patch:{title:candidate.title,upsertDefinitions:candidate.definitions,removeDefinitions:draft.candidate.definitions.filter(d=>!candidate.definitions.some(c=>c.kind===d.kind&&c.definition.id===d.definition.id)).map(d=>({kind:d.kind,localId:d.definition.id})),upsertPages:candidate.pages,removePageIds:draft.candidate.pages.filter(p=>!candidate.pages.some(c=>c.id===p.id)).map(p=>p.id),pageOrder:candidate.pages.map(p=>p.id),...(candidate.homePageId?{homePageId:candidate.homePageId}:{})}})
    }
    if(draft.candidate.format!=='teloa.business-configuration/v2')throw fail('请先在原搭建草案升级业务配置，再保存完整方案。','teloa/invalid-input')
-   const resources=await this.inspect(imported.content,draft.scope,draft.candidate,localOwnerConfiguration),current=await new BusinessConfigurationStore(this.pool).currentInTransaction(db,actor.ownerId,draft.scope)
+   const localRevision=localOwnerConfiguration&&(!!configuration||previous?.originalContentId===imported.content.id&&previous.originalContentHash===imported.content.hash)
+   const resources=await this.inspect(imported.content,draft.scope,draft.candidate,localOwnerConfiguration,localRevision),current=await new BusinessConfigurationStore(this.pool).currentInTransaction(db,actor.ownerId,draft.scope)
    const baseline=current?{...current.manifest,definitions:current.leaves.map(l=>({kind:l.kind,definition:JSON.parse(l.body)}))} as Candidate:{...draft.candidate,definitions:[],pages:[]};if(!current)delete baseline.homePageId
    const roleNames:Record<string,string>={}
    for(const edit of edits){const row=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2',[actor.ownerId,edit.roleId])).rows[0];if(!row)throw fail('员工不存在或不属于当前本人。','teloa/forbidden');const role=readStoredRole(row);if(role.kind!=='employee'||!role.scopes.includes(draft.scope)||role.state==='retired')throw fail('只能调整当前业务的真实员工职责。','teloa/forbidden');if(role.version!==edit.expectedVersion)throw fail('员工版本已变化。','teloa/version-conflict');roleNames[role.id]=role.name}
-   const manifest=validateManifest(imported.content.metadata),plan:BusinessSetupPlan={format:'teloa.business-setup-plan/v1',draftId,scope:draft.scope,revision:Number(r.expectedRevision)+1,configurationRevision:draft.revision,configurationHash:draft.hash,contentId:imported.content.id,contentHash:imported.content.hash,title:draft.candidate.title,description:manifest.description,resources,roleEdits:edits,roleNames,rejected:[],state:'draft',updatedAt:this.identity.now()}
+   const manifest=validateManifest(imported.content.metadata),description=configuration?.description??manifest.description
+   const plan:BusinessSetupPlan={format:'teloa.business-setup-plan/v1',draftId,scope:draft.scope,revision:Number(r.expectedRevision)+1,configurationRevision:draft.revision,configurationHash:draft.hash,contentId:imported.content.id,contentHash:imported.content.hash,title:draft.candidate.title,description,resources,roleEdits:edits,roleNames,rejected:[],state:'draft',updatedAt:this.identity.now()}
    const restoration=operation?.restoration??previous?.restoration
    if(restoration)plan.restoration=businessSetupRestorationStatus(restoration,draft.candidate,plan)
-   await this.put(db,actor.ownerId,{...(restoration?{restoration}:{}),plan,baseline,candidate:draft.candidate,originalContentId:plan.contentId,originalContentHash:plan.contentHash,roleNames,planInputs:{},...(localOwnerConfiguration?{localOwnerConfiguration:true as const}:{}),...(configuration&&previous?{descriptionChange:{before:previous.descriptionChange?.before??previous.plan.description,after:manifest.description}}:{})})
+   await this.put(db,actor.ownerId,{...(restoration?{restoration}:{}),plan,baseline,candidate:draft.candidate,originalContentId:plan.contentId,originalContentHash:plan.contentHash,roleNames,planInputs:{},...(localOwnerConfiguration?{localOwnerConfiguration:true as const}:{}),...(configuration&&previous?{descriptionChange:{before:previous.descriptionChange?.before??previous.plan.description,after:description}}:{})})
    await this.receipt(db,actor.ownerId,requestId,requestKind,specHash,plan);return plan
   })
  }
@@ -250,11 +259,13 @@ export class BusinessSetupPlanService{
    const manifest=validateManifest(content.metadata),resource=manifest.resources.find(r=>r.kind==='business-configuration')!,source=resource.source
    if(source.kind!=='local')throw fail('页面配置正文不可用。','teloa/source-unavailable')
    const root=content.manifestPath.includes('/')?content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1):'',resourcePath=root+source.path
-   const description=body.descriptionChange&&(r.rejected as string[]).includes('business:description')?body.descriptionChange.before:manifest.description
+   const description=body.descriptionChange&&(r.rejected as string[]).includes('business:description')?body.descriptionChange.before:body.descriptionChange?.after??manifest.description
+   // v5 发布工件保持不变，逐项选择只改变本次本地配置采用。
+   if(manifest.format==='teloa.business-package/v5')return {description,planHash:hash(body.plan),content:{id:content.id,hash:content.hash}}
    return {description,planHash:hash(body.plan),manifestPath:content.manifestPath,files:content.files.map(file=>file.path===content.manifestPath?{path:file.path,bytes:new TextEncoder().encode(JSON.stringify({...manifest,description}))}:file.path===resourcePath?{path:file.path,bytes:new TextEncoder().encode(JSON.stringify({format:'teloa.business-dashboard-resource/v1',id:resource.id,version:resource.version,configuration:body.localOwnerConfiguration?businessSetupPortableCandidate(candidate):candidate}))}:{path:file.path,bytes:file.bytes})}
   })
   // 仅固定静态内容，事务外复用市场导入，避免小连接池嵌套事务自锁。
-  const selected=await this.ports.market.import({ownerId:actor.ownerId,kind:'human'},{kind:'industry-template',requestId:businessSetupRequestId(draftId,'selection-content:'+hash([prepared.planHash,r.rejected])),source:{kind:'upload',name:'已复核业务方案'},manifestPath:prepared.manifestPath,files:prepared.files,references:[]})
+  const selected=prepared.content??(await this.ports.market.import({ownerId:actor.ownerId,kind:'human'},{kind:'industry-template',requestId:businessSetupRequestId(draftId,'selection-content:'+hash([prepared.planHash,r.rejected])),source:{kind:'upload',name:'已复核业务方案'},manifestPath:prepared.manifestPath,files:prepared.files,references:[]})).content
   return this.transaction(actor.ownerId,async db=>{
    const body=await this.stored(db,actor,draftId);if(!body||body.plan.state!=='draft'||body.plan.revision!==revision||hash(body.plan)!==prepared.planHash)throw fail('方案已变化。','teloa/version-conflict')
    let draft=await this.ports.drafts.draftInTransaction(db,actor,draftId)
@@ -265,7 +276,7 @@ export class BusinessSetupPlanService{
    if(hash(candidate)!==hash(draft.candidate)){
     draft=await this.ports.drafts.reviseInTransaction(db,actor,{requestId:businessSetupRequestId(draftId,'selection:'+hash([revision,rejected,draft.revision])),draftId,expectedRevision:draft.revision,patch:{title:candidate.title,upsertDefinitions:candidate.definitions,removeDefinitions:draft.candidate.definitions.filter(d=>!candidate.definitions.some(c=>c.kind===d.kind&&c.definition.id===d.definition.id)).map(d=>({kind:d.kind,localId:d.definition.id})),upsertPages:candidate.pages,removePageIds:draft.candidate.pages.filter(p=>!candidate.pages.some(c=>c.id===p.id)).map(p=>p.id),pageOrder:candidate.pages.map(p=>p.id),...(candidate.homePageId?{homePageId:candidate.homePageId}:{})}})
    }
-   body.plan={...body.plan,description:prepared.description,revision:revision+1,configurationRevision:draft.revision,configurationHash:draft.hash,contentId:selected.content.id,contentHash:selected.content.hash,rejected,updatedAt:this.identity.now()}
+   body.plan={...body.plan,description:prepared.description,revision:revision+1,configurationRevision:draft.revision,configurationHash:draft.hash,contentId:selected.id,contentHash:selected.hash,rejected,updatedAt:this.identity.now()}
    if(body.restoration)body.plan.restoration=businessSetupRestorationStatus(body.restoration,draft.candidate,body.plan)
    const configuration=await this.ports.preview.previewInTransaction(db,actor,{draftId,expectedRevision:draft.revision}),digest=hash(body.plan)
    const unsigned={draftId,revision:body.plan.revision,digest,configurationReceipt:configuration.receipt,configurationRevision:draft.revision,baseVersion:draft.baseVersion,changes,rejected,blocked:configuration.impact.blocked||!candidate.pages.length}

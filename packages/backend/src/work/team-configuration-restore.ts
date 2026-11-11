@@ -50,12 +50,17 @@ export class TeamConfigurationRestoreService{
  constructor(pool:Pool,identity:{now:()=>string},roles:RoleService,lifecycle:RoleLifecycleService,authority?:TeamConfigurationRestoreAuthority,business?:TeamBusinessConfigurationRestore,skills?:SkillAdoptionService,knowledge?:TeamKnowledgeConfigurationRestore,packageKnowledge?:KnowledgeAdoptionService,applications?:TeamApplicationConfigurationRestore,adoptions?:ApplicationAdoptionService,packages?:TeamPackageRestorationPlanner){this.pool=pool;this.identity=identity;this.roles=roles;this.lifecycle=lifecycle;this.authority=authority;this.business=business;this.skills=skills;this.knowledge=knowledge;this.packageKnowledge=packageKnowledge;this.applications=applications;this.adoptions=adoptions;this.packages=packages;this.revisions=new TeamConfigurationRevisionService(pool)}
  private async prepare(db:PoolClient,actor:TeamConfigurationActor,request:TeamConfigurationRestoreRequest,lock=false,outer?:TeamConfigurationChangeSet):Promise<Prepared>{
   const comparison=await this.revisions.compareInTransaction(db,actor,request),blockers:TeamConfigurationRestoreBlocker[]=comparison.unrecordedLayers.map(layer=>({layer,key:layer,code:'unrecorded-layer'})),employees:TeamConfigurationRestoreEmployee[]=[],edits:Prepared['edits']=[]
+  const business=this.business&&comparison.differences.some(d=>d.layer==='business-configuration')?await this.business.prepareInTransaction(db,actor,comparison,lock):undefined
+  if(business)blockers.push(...business.blockers)
   let packages:PreparedTeamPackageRestoration|undefined
   if(this.packages){try{packages=await this.packages.prepareInTransaction(db,actor,comparison,{lock,...outer?{outer}:{}})}catch(error){
-   if(!(error instanceof WorkError)||!['teloa/conflict','teloa/forbidden','teloa/source-unavailable','teloa/dependency-unavailable'].includes(error.code))throw error
+   if(!(error instanceof WorkError)||!['teloa/conflict','teloa/forbidden','teloa/source-unavailable','teloa/dependency-unavailable','teloa/model-unavailable'].includes(error.code))throw error
    const code=packageBlockers.get(String(error.details?.reason))??'package-unavailable'
    for(const d of comparison.differences.filter(d=>d.layer==='package-layout'))blockers.push({layer:d.layer,key:d.key,code})
   }}
+  if(packages?.plan.dataImpact?.impact.blocked)for(const difference of comparison.differences.filter(d=>d.layer==='package-layout')){
+   blockers.push({layer:difference.layer,key:difference.key,code:'package-data-incompatible'})
+  }
   const applicationKeys=this.applications?comparison.differences.filter(d=>supportsApplicationRestoration(comparison,d)).map(d=>d.key):[],applicationRoles=applicationKeys.length?applicationRestoreRoles(comparison,applicationKeys):[]
   const packageApplicationKeys=teamPackageApplicationRestoreKeys(packages?.plan),adoptionChanges=this.adoptions?comparison.differences.filter(d=>d.layer==='application-adoptions'&&!packageApplicationKeys.has(d.key)):[],adoptionLoadIds=[...new Set(adoptionChanges.map(d=>d.key.split(':')[1]!))].sort()
   // 应用写口统一按团队→应用→员工取得锁；纯撤权无需团队锁。
@@ -64,8 +69,6 @@ export class TeamConfigurationRestoreService{
   if(lock&&(packageChanges.length||adoptionChanges.length)){const loadIds=[...new Set([...adoptionLoadIds,...packageChanges.map(d=>d.key.split(':')[2]!),...comparison.differences.filter(d=>d.layer==='skill-adoptions').map(d=>d.key.split(':')[1]!)])].sort();await db.query('select id from teloa_industry_loads where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,loadIds])}
   const target=new Map('employees'in comparison.target.snapshot?comparison.target.snapshot.employees.map(e=>[e.roleId,e.definition]):[]),current=new Map('employees'in comparison.current?comparison.current.employees.map(e=>[e.roleId,e.definition]):[])
   const changed=comparison.differences.filter(d=>d.layer==='employee-definitions'),ids=changed.map(d=>d.key.slice('employee-definitions:'.length)).sort()
-  const business=this.business&&comparison.differences.some(d=>d.layer==='business-configuration')?await this.business.prepareInTransaction(db,actor,comparison,lock):undefined
-  if(business)blockers.push(...business.blockers)
   let skills:PreparedTeamSkillRestoration|undefined
   const packageSkillKeys=teamPackageSkillRestoreKeys(packages?.plan),skillChanges=comparison.differences.filter(d=>d.layer==='skill-adoptions'&&d.action==='replace'&&!packageSkillKeys.has(d.key))
   if(this.skills&&skillChanges.length){

@@ -5,9 +5,9 @@ import {assertBusinessRecordFieldValue} from './business-record-values.ts'
 type Configuration=BusinessConfigurationCandidate|BusinessConfigurationCandidateV2
 type ImpactRecord={type:string;id:string;fields:readonly {label:string;value:BusinessFieldValue|undefined}[]}
 /** 与配置采用的历史兼容守卫共享判据；只描述影响，不迁移记录或改变授权。 */
-export function inspectBusinessTemplateUpgradeImpact(input:{current:Configuration|undefined;candidate:Configuration;records:readonly ImpactRecord[]}):BusinessTemplateUpgradeImpact{
+export function inspectBusinessTemplateUpgradeImpact(input:{current:Pick<Configuration,'definitions'>|undefined;candidate:Pick<Configuration,'definitions'>;records:readonly ImpactRecord[]}):BusinessTemplateUpgradeImpact{
  type ObjectType=BusinessObjectTypeDefinition|BusinessObjectTypeDefinitionV2
- const objects=(configuration:Configuration|undefined)=>new Map((configuration?.definitions??[]).filter(row=>row.kind==='object-type').map(row=>[row.definition.id,row.definition as ObjectType]))
+ const objects=(configuration:Pick<Configuration,'definitions'>|undefined)=>new Map((configuration?.definitions??[]).filter(row=>row.kind==='object-type').map(row=>[row.definition.id,row.definition as ObjectType]))
  const previous=objects(input.current),next=objects(input.candidate),issues=new Map<string,{row:BusinessTemplateUpgradeImpact['fields'][number];ids:Set<string>}>(),warnings=new Map<string,{row:BusinessTemplateUpgradeImpact['fields'][number];ids:Set<string>}>(),affected=new Set<string>()
  const add=(type:string,field:string,reason:BusinessTemplateUpgradeImpact['fields'][number]['reason'],records:readonly ImpactRecord[],warning=false)=>{
   const target=warning?warnings:issues,key=JSON.stringify([type,field,reason]);let issue=target.get(key)

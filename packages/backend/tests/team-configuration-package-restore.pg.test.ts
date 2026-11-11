@@ -21,11 +21,61 @@ import {applicationDefinition} from './fixtures/application-package.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {TaskTransitions} from '../src/work/task-transitions.ts'
 import {BusinessScopeService} from '../src/work/business-scopes.ts'
+import {BusinessDataService} from '../src/work/business-data.ts'
+import {BusinessDefinitionSourceReader} from '../src/work/business-definition-source.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:8});await initializeTeloaDatabase(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
+test('包内对象恢复按实际台账定义预览，新增来源记录使旧确认失效并阻止不兼容恢复',async()=>{
+ const owner=randomUUID(),scope='SOC',actor={ownerId:owner,kind:'human' as const,scopeIds:[scope]},market=new MarketContentStore(pool,identity)
+ const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),revisions=new TeamConfigurationRevisionService(pool)
+ const sourceId='security-alert-http',space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
+ const publish=async(version:string,expanded:boolean)=>{
+  const namespace='example.alerts',resources=[
+   {id:'source',identity:{namespace,name:'source'},kind:'data-source',title:'告警来源',version:'1.0.0',required:true,source:{kind:'local',path:'source.json'}},
+   {id:'alert',identity:{namespace,name:'alert'},kind:'object-type',title:'告警',version,required:true,source:{kind:'local',path:'object.json'}},
+  ]
+  return (await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'告警业务包'},manifestPath:'teloa.json',references:[],files:[
+   file('teloa.json',{format:'teloa.business-package/v5',identity:{namespace,name:'team'},purpose:'team',id:'alerts',title:'告警业务包',version,scope,domain:scope,description:'告警记录',resources,relations:[],entrypoints:[]}),
+   file('source.json',{format:'teloa.data-source/v1',sourceId,scopes:[scope]}),
+   file('object.json',{format:'teloa.business-object-type/v1',id:'alert',version,domain:scope,title:'告警',unit:'条',lead:'查看告警',sourceId,
+    fields:[{name:'state',label:'状态',type:'text',required:false,from:'状态'},...expanded?[{name:'severity',label:'等级',type:'text',required:false,from:'等级'}]:[]]}),
+  ]})).content
+ }
+ const first=await publish('1.0.0',false),load=await loads.create(owner,{requestId:randomUUID(),contentId:first.id,contentHash:first.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ const head=async()=>(await revisions.current(actor,{scope})).revision!,target=await head(),second=await publish('2.0.0',true)
+ const {successor}=await loads.upgrade(owner,{requestId:randomUUID(),loadId:load.id,candidateContentId:second.id,expectedMappingHash:load.mappingHash,
+  choices:{resources:{alert:'candidate'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}})
+ const candidate=await head(),definitions=new BusinessDefinitionSourceReader(market,loads,{activeSourceIds:async()=>new Set<string>()})
+ const service=new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity),new RoleLifecycleService(pool,identity),
+  {authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(loads,market,undefined,undefined,definitions))
+ const preview=(version:number)=>service.preview(actor,{scope,version}),confirm=(version:number,previewHash:string)=>service.confirm(actor,{scope,version,requestId:randomUUID(),previewHash})
+ const compatible=await preview(target.version)
+ assert.deepEqual(compatible.blockers,[])
+ assert.equal(compatible.packageLayout!.dataImpact!.impact.blocked,false)
+ await confirm(target.version,compatible.previewHash)
+ const undo=await preview(candidate.version)
+ assert.deepEqual(undo.blockers,[])
+ const receipt=await confirm(candidate.version,undo.previewHash),active=receipt.result.snapshot.packages[0]!
+ assert.equal(active.contentId,successor.contentId)
+ const outdated=await preview(target.version),now=identity.now()
+ assert.equal(outdated.packageLayout!.dataImpact!.dataRevision,'0')
+ const data=new BusinessDataService(pool,{id:sourceId,scopes:[scope],query:async()=>({schema:'teloa.data-source-page/v1',sourceId,scope,capturedAt:now,items:[
+  {scope,type:'alert',id:'alert-1',version:1,title:'新告警',source:'EDR',observedAt:now,receivedAt:now,quality:'complete',summary:'保留记录',fields:[{label:'状态',value:'新建'},{label:'等级',value:'高'}]},
+ ]})})
+ const observed=await data.query(actor,{scope,limit:10})
+ await assert.rejects(confirm(target.version,outdated.previewHash),{code:'teloa/version-conflict'})
+ const blocked=await preview(target.version),impact=blocked.packageLayout!.dataImpact!
+ assert.ok(blocked.blockers.some(row=>row.code==='package-data-incompatible'))
+ assert.equal(impact.dataRevision,'1')
+ assert.deepEqual(impact.impact.fields.find(row=>row.field==='severity'),{objectType:'alert',field:'severity',reason:'removed-field',affectedRecords:1})
+ await assert.rejects(confirm(target.version,blocked.previewHash),{code:'teloa/conflict'})
+ assert.deepEqual(await head(),receipt.result)
+ assert.equal((await loads.get(owner,{loadId:active.loadId})).status,'active')
+ assert.equal((await pool.query('select snapshot_hash from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2',[owner,scope])).rows[0]?.snapshot_hash,observed.items[0]!.snapshotHash)
+})
 async function fixture(){
  const owner=randomUUID(),scope='soc',actor={ownerId:owner,kind:'human' as const,scopeIds:[scope]},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),revisions=new TeamConfigurationRevisionService(pool),roles=new RoleService(pool,identity)
  const source=async(version:string)=>{

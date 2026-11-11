@@ -30,8 +30,12 @@ function authorize(actor:BusinessConfigurationActor,scope?:string){
 const cancelled=(signal?:AbortSignal)=>signal?.throwIfAborted()
 /** 检查所有固定历史；新增不兼容阻止采用，未变声明的既有数据问题显式警告，绝不改写快照。 */
 export async function inspectBusinessConfigurationRecordImpact(db:PoolClient,ownerId:string,candidate:BusinessConfigurationCandidate|BusinessConfigurationCandidateV2,current:BusinessConfigurationCurrent|undefined,signal?:AbortSignal){
- const previous=new Map((current?.leaves??[]).filter(leaf=>leaf.kind==='object-type').map(leaf=>[leaf.localId,JSON.parse(leaf.body) as BusinessObjectTypeDefinition|BusinessObjectTypeDefinitionV2]))
  const before=current?{...current.manifest,definitions:current.leaves.map(leaf=>({kind:leaf.kind,definition:JSON.parse(leaf.body)}))} as typeof candidate:undefined
+ return inspectBusinessStructureRecordImpact(db,ownerId,candidate,before,signal)
+}
+type BusinessStructure=Pick<BusinessConfigurationCandidate|BusinessConfigurationCandidateV2,'scope'|'definitions'>
+export async function inspectBusinessStructureRecordImpact(db:PoolClient,ownerId:string,candidate:BusinessStructure,before:BusinessStructure|undefined,signal?:AbortSignal){
+ const previous=new Map((before?.definitions??[]).filter(row=>row.kind==='object-type').map(row=>[row.definition.id,row.definition as BusinessObjectTypeDefinition|BusinessObjectTypeDefinitionV2]))
  const impact=inspectBusinessTemplateUpgradeImpact({current:before,candidate,records:[]})
  const affected=new Set<string>(),counts=new Map<string,Set<string>>(),warningCounts=new Map<string,Set<string>>()
  const next=new Map(candidate.definitions.filter(item=>item.kind==='object-type').map(item=>[item.definition.id,item.definition as BusinessObjectTypeDefinition|BusinessObjectTypeDefinitionV2]))

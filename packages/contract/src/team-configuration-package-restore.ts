@@ -6,6 +6,7 @@ import {readTeamConfigurationComposition,type TeamConfigurationComposition,type 
 import {readTeamPackageApplicationVersions,type TeamPackageApplicationVersions} from './team-configuration-package-applications.ts'
 import {readTeamPackageSkillVersions,type TeamPackageSkillVersions} from './team-configuration-package-skills.ts'
 import {teamConfigurationPackageInstanceKinds,type TeamConfigurationPackageInstance} from './team-configuration-package-instances.ts'
+import {readBusinessTemplateUpgradeImpact,type BusinessTemplateUpgradeImpact} from './business-template-upgrade-impact.ts'
 
 export type TeamPackageInstanceRestoration={
  detachInstanceIds:string[]
@@ -22,6 +23,7 @@ export type TeamPackageRestoration={
  skillVersions?:TeamPackageSkillVersions
  knowledgeVersions?:TeamPackageKnowledgeVersions
  instanceAdoptions?:TeamPackageInstanceRestoration
+ dataImpact?:{dataRevision:string;impact:BusinessTemplateUpgradeImpact}
 }
 export const restorableInstanceKinds=['role','knowledge','data-source','execution-tool','mcp','plugin'] as const
 export type IndustryLoadRestoration={loadId:string;configurationVersion:number;configurationHash:string;requestId:string}
@@ -42,6 +44,12 @@ export function teamPackageRestorationInstances(current:TeamConfigurationComposi
  return {before,after,detach}
 }
 
+export function teamPackageRestorationChecksData(current:TeamConfigurationComposition,target:TeamConfigurationComposition,removedLoadIds:readonly string[],restoredLoadIds:readonly string[]):boolean{
+ if(current.businessConfiguration||target.businessConfiguration)return false
+ const changed=new Set([...removedLoadIds,...restoredLoadIds])
+ return [...current.packages,...target.packages].some(pack=>changed.has(pack.loadId)&&pack.items.some(item=>item.kind==='object-type'&&!item.skipped))
+}
+
 function readInstanceAdoptions(value:unknown,current:TeamConfigurationComposition,target:TeamConfigurationComposition,removed:string[],restored:TeamPackageRestoration['restored']):TeamPackageInstanceRestoration{
  const row=exact(value,['detachInstanceIds','needsPreparation','stateHash'])
  const {before,after,detach}=teamPackageRestorationInstances(current,target,removed,restored.map(item=>item.sourceLoadId))
@@ -54,7 +62,7 @@ function readInstanceAdoptions(value:unknown,current:TeamConfigurationCompositio
 }
 
 export function readTeamPackageRestoration(value:unknown,current:TeamConfigurationComposition,target:TeamConfigurationComposition):TeamPackageRestoration{
- const row=exact(value,['removedLoadIds','restored','stateHash',...['applicationVersions','skillVersions','knowledgeVersions','instanceAdoptions'].filter(k=>isRecord(value)&&Object.hasOwn(value,k))]),before=new Map(current.packages.map(p=>[p.loadId,p])),after=new Map(target.packages.map(p=>[p.loadId,p]))
+ const row=exact(value,['removedLoadIds','restored','stateHash',...['applicationVersions','skillVersions','knowledgeVersions','instanceAdoptions','dataImpact'].filter(k=>isRecord(value)&&Object.hasOwn(value,k))]),before=new Map(current.packages.map(p=>[p.loadId,p])),after=new Map(target.packages.map(p=>[p.loadId,p]))
  if(!hash(row.stateHash)||!Array.isArray(row.removedLoadIds)||!row.removedLoadIds.every(uuid)||!Array.isArray(row.restored)||row.restored.length>1000)throw bad()
  const resets=new Set(teamPackageKnowledgeResetLoads(current,target)),removed=[...before.keys()].filter(id=>!after.has(id)||resets.has(id)).sort(order),added=target.packages.filter(p=>!before.has(p.loadId)||resets.has(p.loadId))
  if(canonical(row.removedLoadIds)!==canonical(removed)||row.restored.length!==added.length||!removed.length&&!added.length)throw bad()
@@ -70,9 +78,10 @@ export function readTeamPackageRestoration(value:unknown,current:TeamConfigurati
    const i=exact(v,['sourceItemId','itemInstanceId','carriedFrom']),original=typeof i.sourceItemId==='string'?originals.get(i.sourceItemId):undefined
    if(!original||itemKeys.has(original.instanceId))throw bad();itemKeys.add(original.instanceId)
    const expected=original.carriedFrom??original.instanceId,canCarry=!original.skipped&&(restorableInstanceKinds as readonly string[]).includes(original.kind)
-   if(i.carriedFrom!==null&&(!canCarry||i.carriedFrom!==expected)||original.kind!=='knowledge'&&original.carriedFrom!==null&&i.carriedFrom!==original.carriedFrom)throw bad()
+   const native=(teamConfigurationPackageInstanceKinds as readonly string[]).includes(original.kind)
+   if(i.carriedFrom!==null&&(!canCarry||i.carriedFrom!==expected)||original.kind!=='knowledge'&&!native&&original.carriedFrom!==null&&i.carriedFrom!==original.carriedFrom)throw bad()
    if(original.kind==='knowledge'&&'knowledge'in target){const prepared=target.knowledge.packages.some(p=>p.loadId===source.loadId&&p.itemInstanceId===original.instanceId);if(i.carriedFrom!==(prepared?expected:null))throw bad()}
-   if(Object.hasOwn(row,'instanceAdoptions')&&(teamConfigurationPackageInstanceKinds as readonly string[]).includes(original.kind)){
+   if(native&&'packageInstances'in target){
     const selected=selectedInstances.has('package-instances:'+source.loadId+':'+original.instanceId)
     if(i.carriedFrom!==(selected?expected:null))throw bad()
    }
@@ -84,7 +93,13 @@ export function readTeamPackageRestoration(value:unknown,current:TeamConfigurati
  const skillVersions=Object.hasOwn(row,'skillVersions')?readTeamPackageSkillVersions(row.skillVersions,current,target,removed,restored.map(r=>r.sourceLoadId)):undefined
  const knowledgeVersions=Object.hasOwn(row,'knowledgeVersions')?readTeamPackageKnowledgeVersions(row.knowledgeVersions,current,target,removed,restored.map(r=>r.sourceLoadId)):undefined
  const instanceAdoptions=Object.hasOwn(row,'instanceAdoptions')?readInstanceAdoptions(row.instanceAdoptions,current,target,removed,restored):undefined
- return {removedLoadIds:removed,restored,stateHash:row.stateHash,...applicationVersions?{applicationVersions}:{},...skillVersions?{skillVersions}:{},...knowledgeVersions?{knowledgeVersions}:{},...instanceAdoptions?{instanceAdoptions}:{}}
+ let dataImpact:TeamPackageRestoration['dataImpact']
+ if(Object.hasOwn(row,'dataImpact')){
+  const value=exact(row.dataImpact,['dataRevision','impact'])
+  if(!teamPackageRestorationChecksData(current,target,removed,restored.map(r=>r.sourceLoadId))||typeof value.dataRevision!=='string'||!/^(0|[1-9]\d{0,18})$/.test(value.dataRevision))throw bad()
+  dataImpact={dataRevision:value.dataRevision,impact:readBusinessTemplateUpgradeImpact(value.impact)}
+ }
+ return {removedLoadIds:removed,restored,stateHash:row.stateHash,...applicationVersions?{applicationVersions}:{},...skillVersions?{skillVersions}:{},...knowledgeVersions?{knowledgeVersions}:{},...instanceAdoptions?{instanceAdoptions}:{},...dataImpact?{dataImpact}:{}}
 }
 
 /** 只映射包采用身份；员工、连接、工件、计划来源和运行记录仍保持原身份。 */
@@ -102,7 +117,8 @@ export function materializeTeamPackageRestoration(current:TeamConfigurationCompo
 /** 这些采用层必须与新布局一起切换；只写布局不能完成整个恢复。 */
 export function teamPackageRestorationNeedsResourceWrites(current:TeamConfigurationComposition,target:TeamConfigurationComposition,value:TeamPackageRestoration):boolean{
  const plan=readTeamPackageRestoration(value,current,target),ids=new Set([...plan.removedLoadIds,...plan.restored.map(r=>r.sourceLoadId)])
- return [current,target].some(s=>!plan.skillVersions&&s.skills.some(r=>ids.has(r.loadId))||!plan.knowledgeVersions&&'knowledge'in s&&s.knowledge.packages.some(r=>ids.has(r.loadId))||!plan.instanceAdoptions&&packageInstances(s).some(r=>ids.has(r.loadId))||!plan.applicationVersions&&'applicationAdoptions'in s&&s.applicationAdoptions.some(r=>ids.has(r.loadId))||s.businessConfiguration!==null&&s.packages.some(p=>ids.has(p.loadId)&&p.items.some(i=>i.kind==='business-configuration')))
+ if(teamPackageRestorationChecksData(current,target,plan.removedLoadIds,plan.restored.map(r=>r.sourceLoadId))&&plan.dataImpact?.impact.blocked!==false)return true
+ return [current,target].some(s=>!plan.skillVersions&&s.skills.some(r=>ids.has(r.loadId))||!plan.knowledgeVersions&&'knowledge'in s&&s.knowledge.packages.some(r=>ids.has(r.loadId))||!plan.instanceAdoptions&&packageInstances(s).some(r=>ids.has(r.loadId))||!plan.applicationVersions&&'applicationAdoptions'in s&&s.applicationAdoptions.some(r=>ids.has(r.loadId))||s.businessConfiguration!==null&&s.packages.some(p=>ids.has(p.loadId)&&p.items.some(i=>i.kind==='business-configuration'&&!i.skipped&&p.configurationAdoption?.resourceId!==i.localId)))
 }
 export function teamPackageInstanceRestoreKeys(current:TeamConfigurationComposition,target:TeamConfigurationComposition,plan:TeamPackageRestoration|undefined):Set<string>{
  if(!plan?.instanceAdoptions)return new Set()

@@ -1,5 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,readIndustryLoadRestoration,readTeamConfigurationRevision,readTeamConfigurationComposition,materializeTeamPackageRestoration,teamConfigurationPackageInstanceKinds,type IndustryLoadRestoration,type TeamConfigurationPackage,type TeamPackageRestoration} from '@teloa/contract'
+import {WorkError,readIndustryLoadRestoration,readTeamConfigurationRevision,readTeamConfigurationComposition,readTeamPackageConfigurationAdoption,materializeTeamPackageRestoration,teamConfigurationPackageInstanceKinds,type IndustryLoadRestoration,type TeamConfigurationPackage,type TeamPackageRestoration} from '@teloa/contract'
 import {teamConfigurationHash as hash} from './team-configuration-composition.ts'
 
 export async function initializeIndustryLoadRestorations(pool:Pool):Promise<void>{await pool.query(`
@@ -20,7 +20,7 @@ export async function recordIndustryLoadRestoration(db:PoolClient,body:IndustryL
 /** 独立读取恢复血缘，核对不可变团队修订及新旧资源映射，不递归激活历史加载。 */
 export async function readIndustryLoadRestorationInTransaction(db:PoolClient,owner:string,row:Record<string,any>,items:Record<string,any>[]):Promise<IndustryLoadRestoration|undefined>{
  if(row.restores==null){if(row.has_restoration)throw corrupt();return}
- const r=(await db.query(`select p.*,s.owner_id source_owner,s.scope source_scope,s.space_id source_space,s.content_id source_content,s.content_hash source_hash,s.source_snapshot,s.status source_status,
+ const r=(await db.query(`select p.*,s.owner_id source_owner,s.scope source_scope,s.space_id source_space,s.content_id source_content,s.content_hash source_hash,s.source_snapshot,s.status source_status,s.configuration_adoption source_configuration_adoption,
   v.parent_hash,v.snapshot,v.snapshot_hash,v.change,v.record_hash revision_hash,v.created_at revision_created_at
   from teloa_industry_load_restorations p join teloa_industry_loads s on s.id=p.source_load_id
   join teloa_team_configuration_revisions v on v.owner_id=p.owner_id and v.scope=p.scope and v.version=p.target_version where p.load_id=$1`,[row.id])).rows[0]
@@ -38,8 +38,9 @@ export async function readIndustryLoadRestorationInTransaction(db:PoolClient,own
    for(const item of source.items)if((teamConfigurationPackageInstanceKinds as readonly string[]).includes(item.kind)&&
     mapping.get(item.instanceId)!==(selected.has(item.instanceId)?item.carriedFrom??item.instanceId:null))throw corrupt()
   }
-  const base={format:'teloa.team-configuration/v1' as const,packages:[],skills:[],businessConfiguration:null},expected=materializeTeamPackageRestoration(base,{...base,packages:[source]},{removedLoadIds:[],restored:[body.mapping],stateHash:r.record_hash}).packages[0]
-  const actual:TeamConfigurationPackage={loadId:row.id,contentId:row.content_id,contentHash:row.content_hash,templateId:row.template_id,templateVersion:row.template_version,mappingHash:row.mapping_hash,items:items.map(i=>({localId:i.local_id,instanceId:i.instance_id,kind:i.kind,version:i.version,required:i.required,skipped:i.status==='skipped',carriedFrom:i.carried_from})),relations:row.relations,entrypoints:row.entrypoints}
+  if(hash(r.source_configuration_adoption)!==hash(source.configurationAdoption??null))throw corrupt()
+  const base={format:'teloa.team-configuration/v1' as const,packages:[],skills:[],businessConfiguration:revision.snapshot.businessConfiguration},expected=materializeTeamPackageRestoration(base,{...base,packages:[source]},{removedLoadIds:[],restored:[body.mapping],stateHash:r.record_hash}).packages[0]
+  const actual:TeamConfigurationPackage={loadId:row.id,contentId:row.content_id,contentHash:row.content_hash,templateId:row.template_id,templateVersion:row.template_version,mappingHash:row.mapping_hash,items:items.map(i=>({localId:i.local_id,instanceId:i.instance_id,kind:i.kind,version:i.version,required:i.required,skipped:i.status==='skipped',carriedFrom:i.carried_from})),relations:row.relations,entrypoints:row.entrypoints,...row.configuration_adoption==null?{}:{configurationAdoption:readTeamPackageConfigurationAdoption(row.configuration_adoption)}}
   if(hash(readTeamConfigurationComposition({...base,packages:[actual]}).packages[0])!==hash(expected))throw corrupt()
   return readIndustryLoadRestoration({loadId:row.restores,configurationVersion:r.target_version,configurationHash:r.target_hash,requestId:r.request_id})
  }catch{throw corrupt()}
