@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
-import {applicationAdoptionKey,industryUpdateCanonical,type ApplicationAdoptionState,type ApplicationAdoptionResource,type ApplicationAdoptionPreview,type ApplicationAdoptionSource} from '@teloa/contract'
+import {applicationAdoptionKey,industryUpdateCanonical,type ApplicationAdoptionState,type ApplicationAdoptionResource,type ApplicationAdoptionPreview,type ApplicationAdoptionReceipt,type ApplicationAdoptionSource} from '@teloa/contract'
 import type {ApplicationAdoptionApi} from './application-adoption-api.js'
-import {ApplicationAdoptionEffects} from './ApplicationAdoptionEffects.js'
+import {ApplicationAdoptionEffects,ApplicationAdoptionRemoteNotice} from './ApplicationAdoptionEffects.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import css from './KnowledgeAdoptionPanel.module.css'
@@ -11,21 +11,22 @@ export function ApplicationAdoptionPanel({api,loadId,onChanged}:{api:Application
  return <details className={css.panel} onToggle={event=>{if(event.currentTarget.open)setOpened(true)}}><summary>{t('teamConfiguration.appAdoption.title')}</summary>{opened&&<Contents key={loadId} api={api} loadId={loadId} onChanged={onChanged}/>}</details>
 }
 function Contents({api,loadId,onChanged}:{api:ApplicationAdoptionApi;loadId:string;onChanged:()=>void}){
- const {t,locale,dateTime}=useI18n(),[items,setItems]=useState<ApplicationAdoptionState[]>(),[choices,setChoices]=useState<Record<string,string>>({}),[preview,setPreview]=useState<ApplicationAdoptionPreview>(),[history,setHistory]=useState<Awaited<ReturnType<ApplicationAdoptionApi['history']>>>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[limit,setLimit]=useState(20),[saved,setSaved]=useState(false),[confirmed,setConfirmed]=useState(false),[discarded,setDiscarded]=useState(false)
+ const {t,locale,dateTime}=useI18n(),[items,setItems]=useState<ApplicationAdoptionState[]>(),[choices,setChoices]=useState<Record<string,string>>({}),[preview,setPreview]=useState<ApplicationAdoptionPreview>(),[history,setHistory]=useState<Awaited<ReturnType<ApplicationAdoptionApi['history']>>>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[limit,setLimit]=useState(20),[saved,setSaved]=useState<ApplicationAdoptionReceipt>(),[confirmed,setConfirmed]=useState(false),[discarded,setDiscarded]=useState(false)
  const mounted=useRef(true),operation=useRef(false),generation=useRef(0)
  const reload=async()=>{const token=++generation.current;setLoading(true);try{const result=await api.directory(loadId);if(mounted.current&&token===generation.current){setItems(result.items);setChoices({});setPreview(undefined);setConfirmed(false)}}finally{if(mounted.current&&token===generation.current)setLoading(false)}}
  useEffect(()=>{mounted.current=true;void reload().catch(cause=>{if(mounted.current)setError(localizeWorkError(locale,cause))});return()=>{mounted.current=false;generation.current++}},[api,loadId])
  const run=async(action:()=>Promise<void>)=>{if(operation.current)return;operation.current=true;setBusy(true);setError('');setDiscarded(false);try{await action()}catch(cause){if(mounted.current)setError(localizeWorkError(locale,cause))}finally{operation.current=false;if(mounted.current)setBusy(false)}}
  const pending=api.pending(),pendingHere=pending?.loadId===loadId,recoveryError=api.recoveryMessage(),blocked=busy||loading||!!pending||!!recoveryError,changes=items?.flatMap(s=>{const value=choices[applicationAdoptionKey(s)];return !value||value==='current'||value===s.current.libraryEntryId||value==='original'&&same(s.current,s.original)?[]:[{loadId:s.loadId,itemInstanceId:s.itemInstanceId,libraryEntryId:value==='original'?null:value}]})??[]
- const prepare=(source:ApplicationAdoptionSource)=>run(async()=>{setSaved(false);setPreview(undefined);setConfirmed(false);const result=await api.preview(loadId,source);if(mounted.current)setPreview(result)})
- const apply=(recover=false)=>run(async()=>{if(!recover&&!confirmed)return;await(recover?api.recover():api.change(loadId,preview!));if(!mounted.current)return;setSaved(true);setPreview(undefined);setConfirmed(false);setHistory(undefined);onChanged();await reload()})
+ const prepare=(source:ApplicationAdoptionSource)=>run(async()=>{setSaved(undefined);setPreview(undefined);setConfirmed(false);const result=await api.preview(loadId,source);if(mounted.current)setPreview(result)})
+ const apply=(recover=false)=>run(async()=>{if(!recover&&!confirmed)return;const receipt=await(recover?api.recover():api.change(loadId,preview!));if(!mounted.current)return;setSaved(receipt);setPreview(undefined);setConfirmed(false);setHistory(undefined);onChanged();await reload()})
  const readHistory=(more=false)=>run(async()=>{const next=await api.history(loadId,more?history?.nextBefore??undefined:undefined);if(mounted.current)setHistory(old=>({...next,items:more?[...(old?.items??[]),...next.items]:next.items}))})
  return <div className={css.contents}>
-  <p>{t('teamConfiguration.appAdoption.boundary')}</p>{error&&<p role="alert">{error}</p>}{loading&&<p role="status">{t('teamConfiguration.appAdoption.loading')}</p>}{saved&&<p role="status">{t('teamConfiguration.appAdoption.saved')}</p>}
+  <p>{t('teamConfiguration.appAdoption.boundary')}</p>{error&&<p role="alert">{error}</p>}{loading&&<p role="status">{t('teamConfiguration.appAdoption.loading')}</p>}
+  {saved&&<><p role="status">{t('teamConfiguration.appAdoption.saved')}</p><ApplicationAdoptionRemoteNotice resources={saved.preview.changes.map(change=>change.target)}/></>}
   {(pending||recoveryError)&&<div className={css.notice}><p>{t('teamConfiguration.appAdoption.retry')}</p>{pendingHere&&<button type="button" disabled={busy||!!recoveryError} onClick={()=>void apply(true)}>{t('teamConfiguration.restore.recover')}</button>}
    {pending&&!pendingHere&&<p>{t('teamConfiguration.adoption.otherPending')}</p>}
    {recoveryError&&<p role="alert">{localizeWorkError(locale,recoveryError)} {t('recovery.nextStep')}</p>}
-   <details><summary>{t('teamConfiguration.restore.discard')}</summary><p>{t('market.skill.adoption.discardBoundary')}</p><button type="button" disabled={busy} onClick={()=>void run(async()=>{api.discard();setPreview(undefined);setConfirmed(false);setSaved(false);setDiscarded(true)})}>{t('recovery.discard')}</button></details>
+   <details><summary>{t('teamConfiguration.restore.discard')}</summary><p>{t('market.skill.adoption.discardBoundary')}</p><button type="button" disabled={busy} onClick={()=>void run(async()=>{api.discard();setPreview(undefined);setConfirmed(false);setSaved(undefined);setDiscarded(true)})}>{t('recovery.discard')}</button></details>
   </div>}
   {discarded&&<p role="status">{t('recovery.discarded')}</p>}
   <div className={css.actions}><button type="button" disabled={busy||loading} onClick={()=>void run(reload)}>{t('teamConfiguration.appAdoption.refresh')}</button><button type="button" disabled={blocked||!changes.length||changes.length>100} onClick={()=>void prepare({kind:'select',changes})}>{t('teamConfiguration.adoption.preview',{count:changes.length})}</button></div>

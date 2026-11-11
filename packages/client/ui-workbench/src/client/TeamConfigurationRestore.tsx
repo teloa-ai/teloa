@@ -11,6 +11,7 @@ import {ApplicationAdoptionEffects} from './ApplicationAdoptionEffects.js'
 import {PackageApplicationVersions} from './PackageApplicationVersions.js'
 import {PackageSkillVersions} from './PackageSkillVersions.js'
 import {PackageKnowledgeVersions} from './PackageKnowledgeVersions.js'
+import {TeamRestoredRemoteServices} from './TeamRestoredRemoteServices.js'
 import css from './TeamConfigurationHistory.module.css'
 
 export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfigurationRestoreApi;comparison:TeamConfigurationComparison;changed:()=>void}){
@@ -38,6 +39,7 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
   {state.discarded&&<p role="status">{t('recovery.discarded')}</p>}
   {recoveryError&&<p>{t('recovery.nextStep')}</p>}
   {state.receipt&&<p role="status">{t('teamConfiguration.restore.applied',{version:state.receipt.result.version})}</p>}
+  {state.receipt&&<TeamRestoredRemoteServices key={state.receipt.receiptHash} scope={scope} snapshot={state.receipt.result.snapshot} restored/>}
   {state.receipt&&comparison.differences.some(d=>d.layer==='application-connections')&&<p>{t('teamConfiguration.restore.applicationBoundary')}</p>}
   {(pending||recoveryError)?<>
    <p>{pending?t('teamConfiguration.restore.pending',{scope:pending.scope,version:pending.version}):t('teamConfiguration.restore.discardNote')}</p>
@@ -47,6 +49,7 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
    <button type="button" disabled={state.busy||!comparison.differences.length} onClick={()=>void prepare()}>{t('teamConfiguration.restore.prepare')}</button>
    {state.preview&&<>
     <p>{t('teamConfiguration.restore.boundary')}</p>
+    <TeamRestoredRemoteServices key={state.preview.previewHash+':remote'} scope={scope} snapshot={state.preview.comparison.target.snapshot}/>
     {state.preview.packageLayout&&<PackageRestoration key={state.preview.previewHash+':packages'} value={state.preview.packageLayout} comparison={comparison}/>}
     {state.preview.packageLayout?.applicationVersions&&<PackageApplicationVersions key={state.preview.previewHash+':package-applications'} value={state.preview.packageLayout.applicationVersions}/>}
     {state.preview.packageLayout?.skillVersions&&<PackageSkillVersions key={state.preview.previewHash+':package-skills'} value={state.preview.packageLayout.skillVersions}/>}

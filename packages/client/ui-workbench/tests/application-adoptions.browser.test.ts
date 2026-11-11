@@ -36,8 +36,10 @@ test('首次展开才读取目录，候选空页仍可继续查找；折叠保�
 })
 test('丢回包后重建页面，重新确认同一个请求并清除本地重试记录',async t=>{
  const {page,errors,prepare}=await open(t);await page.getByText('应用采用版本',{exact:true}).click();await page.getByRole('combobox').nth(1).waitFor();await prepare();await page.evaluate(()=>(window as any).adoptionFixture.lose=true)
+ const compatibility=page.getByText('远端服务使用当前部署。所选应用版本的兼容性待核验。',{exact:true});await compatibility.waitFor()
  await page.getByRole('checkbox').check();await page.getByRole('button',{name:'确认采用',exact:true}).click();await page.getByRole('alert').waitFor();assert.ok(await page.evaluate(()=>localStorage.getItem('adoption')))
  await page.evaluate(()=>(window as any).adoptionFixture.rebuild());await page.getByText('应用采用版本',{exact:true}).click();await page.getByRole('button',{name:'核对原恢复请求',exact:true}).click();await page.getByText('原应用版本请求已完成。这里显示重新读取的当前采用。',{exact:true}).waitFor()
+ await compatibility.waitFor()
  const sent=await page.evaluate(()=>(window as any).adoptionFixture.calls.filter((c:any)=>c.endpoint.endsWith('/change')).map((c:any)=>c.payload));assert.equal(sent.length,2);assert.deepEqual(sent[0],sent[1]);assert.equal(await page.evaluate(()=>localStorage.getItem('adoption')),null);assert.deepEqual(errors,[])
 })
 test('跨团队迟到目录不能覆盖新团队，刷新失败保留当前事实',async t=>{

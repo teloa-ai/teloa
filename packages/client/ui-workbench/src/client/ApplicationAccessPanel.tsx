@@ -14,6 +14,7 @@ import {ApplicationSourceInstall} from './ApplicationSourceInstall.js'
 
 const Context=createContext<ApplicationAccessApi|undefined>(undefined)
 export function ApplicationAccessProvider({api,children}:{api:ApplicationAccessApi;children?:ReactNode}){return <Context.Provider value={api}>{children}</Context.Provider>}
+export function useApplicationAccessApi(){return useContext(Context)}
 /** 已确认的写入先通知清单；其后的配置刷新失败也不丢掉变更通知。订阅本身不读取目录。 */
 export function useApplicationConfigurationChanges(onChanged:()=>void){
  const api=useContext(Context),current=useRef(onChanged);current.current=onChanged

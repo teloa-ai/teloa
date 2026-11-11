@@ -2,6 +2,8 @@ import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {createServer,type Server} from 'node:http'
+import {fileURLToPath} from 'node:url'
+import {build} from 'vite'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError,applicationOperationGrants,applicationCallToolName,applicationGrantRule,applicationCallAllowed,type ApplicationConnection,type DigitalRole} from '@teloa/contract'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
@@ -26,7 +28,13 @@ import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credential
 import {executeApplicationCall} from '../../harness-dsh/src/application-tool.ts'
 import {createApplicationHttpTransport} from '../../harness-dsh/src/application-http.ts'
 import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
+import {createTeamConfigurationHandler} from '../../harness-dsh/src/team-configuration.ts'
+import {createApplicationAccessHandler} from '../../harness-dsh/src/application-access.ts'
+import {createApplicationMcpRuntime} from '../../harness-dsh/src/application-mcp.ts'
+import {applicationMcpServer,applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
+// @ts-expect-error 复用工作树的浏览器加载器。
+import {loadPlaywright,launchOptions} from '../../client/ui-workbench/tests/fixtures/load-playwright.mjs'
 let pool:Pool,container:StartedPostgreSqlContainer,server:Server,origin:string
 const identity={id:randomUUID,now:()=>new Date().toISOString()},transport=createApplicationHttpTransport(),calls:string[]=[]
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:12});await initializeTeloaDatabase(pool);server=createServer(async(req,res)=>{for await(const _ of req){}calls.push(req.headers.authorization??'');res.setHeader('content-type','application/json');res.end('{"ok":true}')});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+(server.address() as {port:number}).port},{timeout:120000})
@@ -108,6 +116,91 @@ test('真实宿主及客户端在丢回包后核对原请求，后续修改不�
  const call=async(endpoint:string,payload:unknown)=>{const value=await handler(endpoint,payload,{assertCurrent:()=>{}});if(endpoint.endsWith('/confirm')&&lost){lost=false;throw Error('lost response')}return value}
  let api=createTeamConfigurationRestoreApi(call,f.owner,journal,randomUUID);const p=await api.preview('SOC',f.target.version);await assert.rejects(api.confirm(p),/lost response/);assert.ok(journal.value)
  const current=(await f.access()).defaults[0]!;await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:current.version,subject:f.subject,connectionId:f.second.connection.id});const before=await f.current();api=createTeamConfigurationRestoreApi(call,f.owner,journal,randomUUID);await api.recover('SOC',f.target.version);assert.equal(journal.value,null);assert.deepEqual(await f.current(),before)
+})
+
+test('远端 MCP 恢复后按当前员工身份重新发现，真实浏览器报告必需工具缺失及旧授权变化',{timeout:90000},async t=>{
+ const f=await fixture(),remote=await applicationMcpServer(),runtime=createApplicationMcpRuntime(f.owner,async()=>f.app)
+ t.after(async()=>{await runtime.dispose();await remote.close()})
+ const library=new MarketLibraryService(pool,f.market,identity),pack=applicationPackage({mcp:true,skill:false,packageId:'remote-restore'})
+ assert.equal(pack.definition.capabilities.kind,'mcp')
+ const definition={...pack.definition,capabilities:{...pack.definition.capabilities,requiredTools:['search_logs']}},files=pack.files.map(file=>file.path==='app.json'?{...file,bytes:new TextEncoder().encode(JSON.stringify(definition))}:file)
+ const {content}=await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'远端恢复验收'},manifestPath:'teloa.json',files,references:[]})
+ const entry=(await library.install(f.owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
+ const connection=await f.app.saveConnection(f.owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'远端调查',environment:'验收',baseUrl:remote.url,network:'private',state:'active'}),token='restore-mcp-'+randomUUID()
+ const original=applicationMcpTool();remote.accounts.set(token,{tools:[original]})
+ const credential=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'调查账号',upstreamSubject:'employee-logs',action:'replace',accountConfirmed:true,material:{token}})
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:f.subject,connectionId:connection.id,credentialId:credential.id,state:'active'})
+ const discovered=await runtime.discover({requestId:randomUUID(),subject:f.subject,connectionId:connection.id}),tool=discovered.tools[0]!,permission=await f.grants.get(f.owner,{roleId:f.role.id})
+ const rules=applicationGrantRule([...applicationOperationGrants(permission.grant!.rules),{application:'example.apps/remote',connectionId:connection.id,operation:tool.name,parameterLimits:'{}',confirmation:'never',toolHash:tool.hash,toolRevision:tool.revision}])
+ await f.grants.change(f.owner,{roleId:f.role.id,expectedRoleVersion:permission.roleVersion,action:'save',rules:[rules]})
+ const target=(await f.current()).revision!;await f.rename(connection,'新版远端名称')
+ remote.accounts.get(token)!.tools=[]
+ const beforeDiscover=remote.counts.list
+ const scopes=async()=>f.actor.scopeIds,history=createTeamConfigurationHandler(f.owner,scopes,async()=>f.history),restore=createTeamConfigurationRestoreHandler(f.owner,scopes,async()=>f.service)
+ const access=createApplicationAccessHandler(f.owner,async()=>f.app,(input,current)=>runtime.discover(input,current))
+ const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url)),fixtureId=root+'__team_remote_restore_fixture.tsx'
+ const fixtureCode=`import React from 'react';import {createRoot} from 'react-dom/client';
+import {TeamConfigurationHistory} from '${client}TeamConfigurationHistory.tsx';
+import {createTeamConfigurationApi} from '${client}team-configuration-api.ts';import {createTeamConfigurationRestoreApi} from '${client}team-configuration-restore-api.ts';
+import {createApplicationAccessApi} from '${client}application-access-api.ts';import {ApplicationAccessProvider} from '${client}ApplicationAccessPanel.tsx';
+import {createRoleApi} from '${client}role-api.ts';import {createRoleToolGrantApi} from '${client}role-tool-grant-api.ts';
+import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';
+const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})})).json();if(!result.ok)throw Object.assign(Error(result.message),{code:result.code,rejected:true});return result.value};
+const owner=${JSON.stringify(f.owner)},journal={read:()=>localStorage.getItem('restore'),write:value=>localStorage.setItem('restore',value),clear:()=>localStorage.removeItem('restore')};
+const grants=createRoleToolGrantApi(call,{read:()=>null,write:()=>{throw Error('核验不得修改授权')},clear:()=>{}}),access=createApplicationAccessApi(call,createRoleApi(call),grants);
+const history=createTeamConfigurationApi(call,owner),restore=createTeamConfigurationRestoreApi(call,owner,journal);
+const locale={locale:'zh-CN',dshLocale:'zh-CN',revision:1},i18n={getSnapshot:()=>locale,subscribe:()=>()=>{},t:(key,params)=>translateMessage('zh-CN',key,params)};
+createRoot(document.getElementById('root')).render(<I18nProvider runtime={i18n}><ApplicationAccessProvider api={access}><TeamConfigurationHistory api={history} restoreApi={restore} scope="SOC"/></ApplicationAccessProvider></I18nProvider>);`
+ const built=await build({configFile:false,root,logLevel:'error',plugins:[{name:'restore-remote-fixture',enforce:'pre',resolveId:id=>id.endsWith('restore-remote-fixture')?fixtureId:null,load:id=>id===fixtureId?fixtureCode:null}],define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:'restore-remote-fixture',name:'RemoteRestoreFixture',formats:['iife']}}})
+ const bundle=Array.isArray(built)?built[0]:built;assert.ok(bundle&&'output'in bundle)
+ const script=bundle.output.find(item=>item.type==='chunk')!.code,styles=bundle.output.flatMap(item=>item.type==='asset'&&item.fileName.endsWith('.css')?[String(item.source)]:[]).join('\n')
+ const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())
+ const page=await browser.newPage({viewport:{width:390,height:900}});page.setDefaultTimeout(8000)
+ const requests:{endpoint:string;payload:any}[]=[],errors:string[]=[];let loseConfirm=true
+ page.on('pageerror',(error:Error)=>errors.push(error.message))
+ await page.route('**/*',async(route:any)=>{
+  const path=new URL(route.request().url()).pathname
+  if(path==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><style>:root{font-size:20px}'+styles+'</style><div id="root"></div><script src="/fixture.js"></script>'})
+  if(path==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:script})
+  if(path!=='/rpc')return route.abort()
+  const {endpoint,payload}=route.request().postDataJSON();requests.push({endpoint,payload})
+  try{
+   const value=endpoint.startsWith('team-configuration/restore/')?await restore(endpoint,payload,f.seal):endpoint.startsWith('team-configuration/')?await history(endpoint,payload):endpoint.startsWith('applications/')?await access(endpoint,payload,f.seal.assertCurrent):endpoint==='market-library/list'?await library.list(f.owner,payload):endpoint==='roles/list'?await f.roles.list(f.owner,payload):endpoint==='role-tools/get'?await f.grants.get(f.owner,payload):assert.fail(endpoint)
+   if(endpoint.endsWith('/confirm')&&loseConfirm){loseConfirm=false;return route.abort('failed')}
+   assert.ok(!JSON.stringify(value).includes(token),'调用凭据未进入浏览器响应')
+   return route.fulfill({json:{ok:true,value}})
+  }catch(error){return route.fulfill({json:{ok:false,code:(error as WorkError).code,message:(error as Error).message}})}
+ })
+ await page.goto('http://127.0.0.1/')
+ await page.getByRole('button',{name:'比较修订 '+target.version,exact:true}).click()
+ const region=page.getByRole('region',{name:'恢复配置',exact:true}),compatibility=region.getByRole('region',{name:'远端服务兼容性',exact:true})
+ await region.getByRole('button',{name:'核对恢复条件',exact:true}).click()
+ await compatibility.getByText(/兼容性待核验/).waitFor();assert.equal(remote.counts.list,beforeDiscover)
+ assert.equal(requests.some(request=>request.endpoint.startsWith('applications/')),false)
+ await region.getByRole('checkbox').check();await region.getByRole('button',{name:'确认恢复配置',exact:true}).click()
+ await region.getByRole('button',{name:'核对原恢复请求',exact:true}).click();await compatibility.getByText(/本地配置已保存/).waitFor()
+ const confirms=requests.filter(request=>request.endpoint.endsWith('/confirm'));assert.equal(confirms.length,2);assert.deepEqual(confirms[0]!.payload,confirms[1]!.payload)
+ const restoredAccess=await f.access()
+ assert.equal(restoredAccess.connections.find(c=>c.id===connection.id)?.name,connection.name)
+ assert.equal(restoredAccess.catalogs.find(c=>c.bindingId===discovered.bindingId)?.version,discovered.version)
+ assert.equal(remote.counts.list,beforeDiscover)
+ await compatibility.getByText(/查看员工远端连接/).click()
+ await compatibility.getByText('远端 HTTP 操作兼容性待核验。').first().waitFor()
+ const row=compatibility.getByRole('listitem').filter({hasText:'分析员 · 远端调查'}),check=row.getByRole('button',{name:'重新发现工具',exact:true})
+ await row.getByText(/工具目录待核验/).waitFor();await check.click()
+ await row.getByText(/发现 0 个工具/).waitFor();await row.getByText(/缺少必需工具 search_logs/).waitFor();await row.getByText(/已授权工具已变化或下架.*search_logs/).waitFor()
+ assert.deepEqual(requests.filter(request=>request.endpoint==='applications/discover').map(({payload})=>[payload.subject,payload.connectionId]),[[f.subject,connection.id]])
+ assert.equal(remote.counts.list,beforeDiscover+1);assert.ok(remote.counts.authorization.every(value=>value===token));assert.deepEqual(remote.counts.calls,[])
+ remote.accounts.get(token)!.tools=[original];await check.click()
+ await row.getByText(/发现 1 个工具/).waitFor();assert.equal(await row.getByText(/缺少必需工具/).count(),0)
+ await row.getByText(/已授权工具已变化或下架.*search_logs/).waitFor()
+ remote.accounts.get(token)!.failList=true;await check.click()
+ await row.getByRole('alert').filter({hasText:'远端兼容性仍待核验'}).waitFor()
+ assert.equal(await row.getByText(/发现 1 个工具/).count(),0)
+ assert.ok(!(await page.locator('body').innerText()).includes(token))
+ assert.deepEqual(remote.counts.calls,[])
+ assert.deepEqual((await f.grants.get(f.owner,{roleId:f.role.id})).grant?.rules,[rules])
+ assert.deepEqual(errors,[])
 })
 test('最终授权失效同时回滚默认选择、版本计数和团队修订，重新确认仍可完成',async()=>{
  const f=await fixture(),command=await f.command(),before=await f.current(),access=await f.access();let valid=true,reached=false;f.seal.assertCurrent=()=>{if(!valid)throw Error('revoked at commit')}
