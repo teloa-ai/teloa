@@ -1733,7 +1733,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     }finally{db.release()}
   }
   const roleSkillHttpSources:typeof readRoleSkillHttpSources=(db,actor,role,skills)=>readRoleSkillHttpSources(db,actor,role,skills,industryModelProbe)
-  const marketLibraryHandler=createMarketLibraryHandler(owner,async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new MarketLibraryService(pool,new MarketContentStore(pool,identity),identity,listMarketLibraryAdoptions)})
+  const marketLibraryHandler=createMarketLibraryHandler(owner,async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new MarketLibraryService(pool,new MarketContentStore(pool,identity),identity,listMarketLibraryAdoptions)},industryLoadService)
   const taskHandler=createTaskHandler(owner,async()=>new TaskService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},ownerWorkAuthority),async()=>new TaskTransitions((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   async function runConversationDirectory(){
    return new RoleRunConversationDirectory((await resources.database()).pool,async(actor,sessionId,signal)=>{if(actor!==owner)throw new WorkError('teloa/forbidden','运行目录不属于当前本人。');return taskRunHandler.readDirectorySession({sessionId},signal??AbortSignal.timeout(30000))})

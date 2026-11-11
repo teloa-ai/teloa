@@ -1,5 +1,5 @@
 import {WorkError,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryPage,readMarketLibraryList,type MarketLibraryInspection,type MarketLibraryEntry,type MarketLibraryInstall,type MarketLibraryReceipt,type MarketLibraryPage} from '@teloa/contract'
-import {readMarketKnowledgePreparation,readMarketKnowledgePreparationReceipt,type MarketKnowledgePreparation} from '@teloa/contract'
+import {readMarketLibraryTeamSelection,readMarketKnowledgePreparationReceipt,readMarketEmployeeAdoptionReceipt,type MarketLibraryTeamSelection} from '@teloa/contract'
 
 type Target={contentId:string;contentHash:string}
 type Journal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
@@ -9,18 +9,13 @@ export type MarketLibraryCollection=LibraryAdoptions&{items?:readonly MarketLibr
 const empty:MarketLibraryState={loading:false}
 const invalid=()=>new WorkError('teloa/invalid-host-response','资源库返回内容与原安装请求不一致。')
 /** 按固定内容缓存，合并并发读取；失败保留旧值，迟到读取不能撤销已确认安装事实。 */
-export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>Promise<unknown>,journal?:Journal,newId=()=>crypto.randomUUID(),knowledgeJournal?:Journal){
+export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>Promise<unknown>,journal?:Journal,newId=()=>crypto.randomUUID(),knowledgeJournal?:Journal,employeeJournal?:Journal){
  // 当前入口只追加不可变安装事实；后续卸载/撤回必须引入状态修订，不能复用此单调合并规则。
  const cache=new Map<string,MarketLibraryState>(),inflight=new Map<string,Promise<MarketLibraryInspection>>(),installed=new Map<string,MarketLibraryEntry>(),listeners=new Set<()=>void>()
  let collection:MarketLibraryCollection={loading:false,adoptionRevision:0},collectionFlight:Promise<readonly MarketLibraryEntry[]>|undefined
  let collectionRevision=-1,flightRevision=-1
  let status:{saving:boolean;pending?:MarketLibraryInstall;error?:unknown}={saving:false},recoveryError:unknown
  try{const raw=journal?.read();if(raw)status={saving:false,pending:readMarketLibraryInstall(JSON.parse(raw))}}catch(error){recoveryError=error;status={saving:false,error}}
- let knowledgeStatus:{saving:boolean;pending?:MarketKnowledgePreparation;error?:unknown}={saving:false},knowledgeRecoveryError:unknown
- try{
-  const raw=knowledgeJournal?.read()
-  if(raw)knowledgeStatus={saving:false,pending:readMarketKnowledgePreparation(JSON.parse(raw))}
- }catch(error){knowledgeRecoveryError=error;knowledgeStatus={saving:false,error}}
  const key=(target:Target)=>target.contentId.toLowerCase()+':'+target.contentHash,emit=()=>{for(const listener of listeners)listener()}
  const project=(value:MarketLibraryInspection):MarketLibraryInspection=>({...value,items:value.items.map(row=>({...row,installed:installed.get(row.resourceKey)??row.installed}))})
  const accept=(target:Target,value:MarketLibraryInspection)=>{
@@ -99,41 +94,73 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
    status={saving:false,...(rejected?{}:{pending:request}),error};emit();throw error
   }
  }
- const saveKnowledge=async(request:MarketKnowledgePreparation)=>{
-  if(knowledgeStatus.saving)throw new WorkError('teloa/conflict','正在加入业务资料。')
-  const fixed=JSON.stringify(request)
-  const current=()=>{
-   const saved=knowledgeJournal?.read()
-   if(saved&&JSON.stringify(readMarketKnowledgePreparation(JSON.parse(saved)))!==fixed)throw new WorkError('teloa/conflict','另一页面已保存待核对的资料请求。')
+ const invalidateAdoptions=()=>{collection={...collection,adoptionRevision:collection.adoptionRevision+1};emit()}
+ function teamSelection<Receipt extends {requestId:string;scope:string;items:{entryId:string}[]}>(
+  endpoint:string,storage:Journal|undefined,readReceipt:(input:unknown)=>Receipt,rejections:readonly string[],changed?:()=>void,
+ ){
+  let state:{saving:boolean;pending?:MarketLibraryTeamSelection;error?:unknown}={saving:false},readError:unknown
+  const read=()=>{const raw=storage?.read();return raw?readMarketLibraryTeamSelection(JSON.parse(raw)):undefined}
+  try{const pending=read();if(pending)state={saving:false,pending}}catch(error){readError=error;state={saving:false,error}}
+  const assertCurrent=(request:MarketLibraryTeamSelection)=>{
+   const saved=read()
+   if(saved&&JSON.stringify(saved)!==JSON.stringify(request))throw new WorkError('teloa/conflict','另一页面已保存待核对的采用请求。')
   }
-  current()
-  knowledgeJournal?.write(fixed)
-  if(knowledgeJournal&&knowledgeJournal.read()!==fixed)throw new WorkError('teloa/recovery-write-failed','资料请求尚未可靠保存。')
-  knowledgeStatus={saving:true,pending:request};emit()
-  try{
-   const result=readMarketKnowledgePreparationReceipt(await call('market-library/prepare-knowledge',request))
-   if(result.requestId!==request.requestId||result.scope!==request.scope||
-    JSON.stringify(result.items.map(item=>item.entryId))!==JSON.stringify(request.entryIds))throw invalid()
-   current()
-   knowledgeJournal?.clear()
-   knowledgeStatus={saving:false};emit()
-   return result
-  }catch(error){
-   const rejected=error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&
-    ['teloa/invalid-input','teloa/not-found','teloa/source-unavailable','teloa/resource-withdrawn'].includes(String(error.code))
-   if(rejected){
-    try{current();knowledgeJournal?.clear()}catch{knowledgeStatus={saving:false,pending:request,error};emit();throw error}
+  const send=async(request:MarketLibraryTeamSelection)=>{
+   if(state.saving)throw new WorkError('teloa/conflict','采用请求正在核对。')
+   assertCurrent(request)
+   const fixed=JSON.stringify(request)
+   storage?.write(fixed)
+   if(storage&&storage.read()!==fixed)throw new WorkError('teloa/recovery-write-failed','采用请求尚未可靠保存。')
+   state={saving:true,pending:request};emit()
+   try{
+    const result=readReceipt(await call(endpoint,request))
+    if(result.requestId!==request.requestId||result.scope!==request.scope||
+     JSON.stringify(result.items.map(item=>item.entryId))!==JSON.stringify(request.entryIds))throw invalid()
+    assertCurrent(request)
+    storage?.clear()
+    state={saving:false};emit();changed?.()
+    return result
+   }catch(error){
+    const rejected=error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&rejections.includes(String(error.code))
+    if(rejected){
+     try{assertCurrent(request);storage?.clear()}catch{state={saving:false,pending:request,error};emit();throw error}
+    }
+    state={saving:false,...(rejected?{}:{pending:request}),error};emit();throw error
    }
-   knowledgeStatus={saving:false,...(rejected?{}:{pending:request}),error};emit();throw error
+  }
+  return {
+   getStatus:()=>state,
+   prepare:(scope:string,entryIds:string[])=>{
+    if(readError)throw readError
+    if(state.pending)throw new WorkError('teloa/conflict','请先核对上次的采用请求。')
+    return send(readMarketLibraryTeamSelection({scope,entryIds,requestId:newId()}))
+   },
+   retry:()=>{
+    if(readError)throw readError
+    if(!state.pending)throw new WorkError('teloa/not-found','没有待核对的采用请求。')
+    return send(state.pending)
+   },
+   discard:()=>{
+    if(state.saving)throw new WorkError('teloa/conflict','采用请求正在核对。')
+    if(!readError){
+     if(state.pending)assertCurrent(state.pending)
+     else if(read())throw new WorkError('teloa/conflict','另一页面已保存待核对的采用请求。')
+    }
+    storage?.clear();readError=undefined;state={saving:false};emit()
+   },
   }
  }
+ const knowledge=teamSelection('market-library/prepare-knowledge',knowledgeJournal,readMarketKnowledgePreparationReceipt,
+  ['teloa/invalid-input','teloa/not-found','teloa/source-unavailable','teloa/resource-withdrawn'])
+ const employees=teamSelection('market-library/adopt-employees',employeeJournal,readMarketEmployeeAdoptionReceipt,
+  ['teloa/invalid-input','teloa/not-found','teloa/source-unavailable','teloa/forbidden','teloa/conflict'],invalidateAdoptions)
  return {
   subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener)}},
   getSnapshot:(target:Target)=>cache.get(key(target))??empty,
   getStatus:()=>status,
-  getKnowledgeStatus:()=>knowledgeStatus,
+  getKnowledgeStatus:knowledge.getStatus,
   getCollectionSnapshot:()=>collection,
-  invalidateAdoptions:()=>{collection={...collection,adoptionRevision:collection.adoptionRevision+1};emit()},
+  invalidateAdoptions,
   refreshCollection,
   refresh,
   install:(target:Target,resourceIds:string[])=>{
@@ -143,25 +170,10 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
    journal?.write(JSON.stringify(request));status={saving:false,pending:request};emit();return save(request)
   },
   retry:()=>{if(recoveryError)throw recoveryError;const request=status.pending;if(!request)throw new WorkError('teloa/not-found','没有待核对的安装请求。');return save(request)},
-  prepareKnowledge:(scope:string,entryIds:string[])=>{
-   if(knowledgeRecoveryError)throw knowledgeRecoveryError
-   if(knowledgeStatus.pending)throw new WorkError('teloa/conflict','请先核对原资料加入请求。')
-   return saveKnowledge(readMarketKnowledgePreparation({scope,entryIds,requestId:newId()}))
-  },
-  retryKnowledge:()=>{
-   if(knowledgeRecoveryError)throw knowledgeRecoveryError
-   if(!knowledgeStatus.pending)throw new WorkError('teloa/not-found','没有待核对的资料加入请求。')
-   return saveKnowledge(knowledgeStatus.pending)
-  },
-  discardKnowledgeRecovery:()=>{
-   if(knowledgeStatus.saving)throw new WorkError('teloa/conflict','资料请求正在核对。')
-   const saved=knowledgeJournal?.read()
-   if(saved&&!knowledgeRecoveryError&&(!knowledgeStatus.pending||
-    JSON.stringify(readMarketKnowledgePreparation(JSON.parse(saved)))!==JSON.stringify(knowledgeStatus.pending))){
-    throw new WorkError('teloa/conflict','另一页面已保存待核对的资料请求。')
-   }
-   knowledgeJournal?.clear();knowledgeRecoveryError=undefined;knowledgeStatus={saving:false};emit()
-  },
+  prepareKnowledge:knowledge.prepare,
+  retryKnowledge:knowledge.retry,
+  discardKnowledgeRecovery:knowledge.discard,
+  employeeAdoptions:employees,
   list:async(input:unknown)=>readMarketLibraryPage(await call('market-library/list',readMarketLibraryList(input))),
  }
 }

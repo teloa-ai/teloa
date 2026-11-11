@@ -479,10 +479,19 @@ export class MarketContentStore{
   }
  }
  async import(actor:MarketActor,input:unknown,beforeCommit?:()=>Promise<void>):Promise<{receipt:MarketImportReceipt;content:MarketContent}>{
-  this.authorize(actor,true);await beforeCommit?.();const value=normalize(input)
+  this.authorize(actor,true);await beforeCommit?.()
+  return this.tx(this.importOperation(actor,input),beforeCommit)
+ }
+ /** 本人资源采用和团队配置共用事务，内容与加载回执一起提交。 */
+ async importInTransaction(client:PoolClient,actor:MarketActor,input:unknown):Promise<{receipt:MarketImportReceipt;content:MarketContent}>{
+  this.authorize(actor,true)
+  return this.importOperation(actor,input)(client)
+ }
+ private importOperation(actor:MarketActor,input:unknown){
+  const value=normalize(input)
   // 「Teloa 官方目录」只能由官方目录来源产生；上传或 GitHub 导入自报这个发布者一律拒绝，避免冒充官方收录。
   if(value.source.kind!=='catalog'&&value.trust.publisher==='Teloa 官方目录')throw bad('只有 Teloa 官方目录来源可以使用这个发布者名称。')
-  return this.tx(async client=>{
+  return async(client:PoolClient)=>{
    // 旧版裸上传省略 trust 时曾使用文件名作为发布者。只允许原请求按准确旧规则重放，
    // 绝不为新请求恢复旧缺省值，也不改写固定内容、来源或回执。
    if(value.source.kind==='upload'&&isRecord(input)&&!Object.hasOwn(input,'trust')&&input.trust===undefined){
@@ -509,7 +518,7 @@ export class MarketContentStore{
    const content=await this.content(client,actor,contentId,true,false)
    await recordMarketResourceReleases(client,content)
    return {receipt:{requestId:value.requestId,contentId,source:value.source,createdAt:stamp(receiptRow.created_at)},content}
-  },beforeCommit)
+  }
  }
  /** 按内容身份查本人已固定的原子 Skill；只读、不加锁，未命中返回 null。 */
  async findByIdentity(actor:MarketActor,input:{logicalId:string;version:string;contentHash:string;trustHash:string}):Promise<string|null>{

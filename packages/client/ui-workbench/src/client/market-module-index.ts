@@ -11,7 +11,7 @@ export const marketModuleKinds={employees:['role'],apps:['application','mcp'],sk
 export type MarketModuleType=keyof typeof marketModuleKinds
 export const marketNavigation=['teams','employees','apps','skill','knowledge','data-source','work-template','plan','object-type','business-view','business-action','dashboard','plugin','model','all'] as const
 export function marketModuleType(kind:MarketBrowseKind):MarketModuleType|undefined{const key=marketEntryCategory(kind);return Object.hasOwn(marketModuleKinds,key)?key as MarketModuleType:undefined}
-export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};resolvedSource?:MarketLibrarySource;artifactHash?:string;installed?:MarketLibraryEntry;available:boolean;configurationModules?:MarketConfigurationModule[];component?:Pick<MarketConfigurationModule,'kind'|'id'>;adoptions?:{id:string;title:string;version:string;scope?:string;withdrawn?:true}[];catalog?:{entryId:string;version:string;treeHash:string};catalogEntry?:{entryId:string;version:string;delivery:MarketCatalogItem['entry']['delivery']};via?:{key:string;title:string;version:string}[]}
+export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};resolvedSource?:MarketLibrarySource;artifactHash?:string;installed?:MarketLibraryEntry;available:boolean;configurationModules?:MarketConfigurationModule[];component?:Pick<MarketConfigurationModule,'kind'|'id'>;adoptions?:{id:string;title:string;version:string;scope?:string;withdrawn?:true;loadId?:string}[];catalog?:{entryId:string;version:string;treeHash:string};catalogEntry?:{entryId:string;version:string;delivery:MarketCatalogItem['entry']['delivery']};via?:{key:string;title:string;version:string}[]}
 export type MarketModuleRow={key:string;kind:IndustryResourceKind;identity?:MarketResourceIdentity;title:string;taxonomy:MarketTaxonomy;sources:MarketModuleSource[];conflict:boolean}
 const emptyTaxonomy=():MarketTaxonomy=>({functions:[],industries:[]})
 const keyFor=(identity:MarketResourceIdentity|undefined,source:string,resourceId:string)=>identity?'identity:'+marketResourceIdentityKey(identity):JSON.stringify(['source',source,resourceId])
@@ -80,11 +80,11 @@ export function marketModuleIndex(items:readonly MarketItem[],installed:readonly
   add(key,kind,title,row?.identity??(alias?module?.identity:undefined),entry.taxonomy,{key:JSON.stringify(['catalog-entry',entry.id,entry.version,item.artifact?.treeHash]),title,version:alias?module!.version:entry.version,resourceId,available:entry.compatibility.status!=='unsupported',catalogEntry:{entryId:entry.id,version:entry.version,delivery:entry.delivery},...(alias&&module?.artifactHash?{artifactHash:module.artifactHash}:{})})
  }
  for(const adoption of moduleAdoptions){
-  const {source,identity,version,title,sourceTitle,artifactHash,scope,teamTitle,itemInstanceId,taxonomy,kind,withdrawn}=adoption
+  const {source,identity,version,title,sourceTitle,artifactHash,scope,teamTitle,itemInstanceId,taxonomy,kind,withdrawn,loadId}=adoption
   const {contentId,contentHash,resourceId}=source
   add(keyFor(identity,contentId,resourceId),kind,title,identity,taxonomy,{
    key:JSON.stringify([contentId,resourceId]),title:sourceTitle,version,resourceId,target:{contentId,contentHash},available:true,artifactHash,
-   adoptions:[{id:itemInstanceId,scope,title:Object.hasOwn(scopeNames,scope)?scopeNames[scope]!:teamTitle,version,...(withdrawn?{withdrawn}:{})}],
+   adoptions:[{id:itemInstanceId,scope,title:Object.hasOwn(scopeNames,scope)?scopeNames[scope]!:teamTitle,version,...(withdrawn?{withdrawn}:{}),...(loadId?{loadId}:{})}],
   })
  }
  for(const entry of installed){

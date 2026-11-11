@@ -2,7 +2,7 @@ import type {PoolClient} from 'pg'
 import {WorkError,readMarketModuleAdoptions,type MarketModuleAdoption} from '@teloa/contract'
 import {packageKnowledgeStates,readPackageKnowledgeSources,retiredKnowledgeResourceIds} from './knowledge-adoption-state.ts'
 
-type ModuleSelection=Pick<MarketModuleAdoption,'itemInstanceId'|'scope'|'teamTitle'|'source'|'kind'|'version'|'withdrawn'>
+type ModuleSelection=Pick<MarketModuleAdoption,'itemInstanceId'|'scope'|'teamTitle'|'source'|'kind'|'version'|'withdrawn'|'loadId'>
 const corrupt=()=>new WorkError('teloa/storage-corrupt','市场模块的采用记录与固定发行不一致。')
 
 /** 从当前加载布局和知识版本指针读取，市场浏览只需固定发行摘要。 */
@@ -22,7 +22,7 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
   select a.id,a.scope,a.template_title,a.content_id,a.content_hash,i.local_id,i.instance_id,i.version,i.kind
   from active a join teloa_industry_load_items i on i.load_id=a.id and i.status='pending-adapter'
   where a.format='teloa.business-package/v5' and (
-   i.kind='knowledge' or i.kind in ('object-type','business-view','business-action') and not a.configuration_managed
+   i.kind in ('role','knowledge') or i.kind in ('object-type','business-view','business-action') and not a.configuration_managed
     and not exists (select 1 from ambiguous_scopes x where x.scope=a.scope)
     and not exists (select 1 from teloa_business_local_definition_heads h
       where h.owner_id=$1 and h.scope_id=a.scope and h.local_id=i.local_id and h.version is not null
@@ -30,6 +30,7 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
   order by a.scope,a.id,i.instance_id`,[owner])
  const selections=rows.filter(row=>row.kind!=='knowledge').map<ModuleSelection>(row=>({
   itemInstanceId:row.instance_id,scope:row.scope,teamTitle:row.template_title,kind:row.kind,version:row.version,
+  ...(row.kind==='role'?{loadId:row.id}:{}),
   source:{contentId:row.content_id,contentHash:row.content_hash,resourceId:row.local_id},
  }))
  const knowledgeLoads=[...new Set<string>(rows.filter(row=>row.kind==='knowledge').map(row=>row.id))]
