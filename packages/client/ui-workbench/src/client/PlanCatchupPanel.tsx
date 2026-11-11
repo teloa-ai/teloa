@@ -12,7 +12,7 @@ const runStates={prepared:'plan.run.prepared',submitting:'plan.run.submitting',a
 const local=(iso:string)=>{const d=new Date(iso);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,-1)}
 type Props={plan:SavedPlan;api:PlanCatchupApi;missed:PlanMissedWork|undefined;enabled:boolean;changed:()=>void;openTask:(id:string)=>void;openPlan?:(id:string)=>void}
 
-/** 按需读取；改范围不重刷目录，确认保留原请求，进度只按实际任务状态展示。 */
+/** 按需读取目录与真实调度结果，确认保留原请求。 */
 export function PlanCatchupPanel({plan,api,missed,enabled,changed,openTask,openPlan}:Props){
  const {locale,t,dateTime}=useI18n(),stamp=(s:string)=>dateTime(s,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[discarded,setDiscarded]=useState(false),[kind,setKind]=useState<'schedule'|'event'>(missed?.schedule?'schedule':'event')
@@ -81,7 +81,15 @@ export function PlanCatchupPanel({plan,api,missed,enabled,changed,openTask,openP
     <dl className={css.limits}>{Object.entries(progress.receipt.limits).map(([key,value])=><div key={key}><dt>{t(({maxTokens:'plan.catchup.tokens',maxGoalRounds:'plan.catchup.rounds',maxElapsedMs:'plan.catchup.minutes',maxConcurrent:'plan.catchup.concurrent'} as const)[key as keyof typeof progress.receipt.limits])}</dt><dd>{key==='maxElapsedMs'?value/60000:value}</dd></div>)}</dl>
     <p>{t('plan.catchup.progressNotice')}</p>
     <button type="button" disabled={busy} onClick={()=>void perform(async()=>{const value=await api.progress(plan.ownerId,plan.id,progress.receipt.id);if(live.current)setProgress(value)})}>{t('plan.catchup.refresh')}</button>
-    <ul className={css.items}>{progress.items.map(item=><li key={item.claimId}><span>{stamp(progress.receipt.items.find(i=>i.claimId===item.claimId)!.scheduledAt)}<small>{item.task?t(taskStates[item.task.state]):t(item.invalidated?'plan.catchup.invalidated':'plan.catchup.queued')}</small>{item.run&&<small>{t(runStates[item.run.state])}</small>}</span>{item.task&&<button type="button" onClick={()=>openTask(item.task!.id)}>{t('plan.execution.openTask')}</button>}</li>)}</ul>
+    <ul className={css.items}>{progress.items.map((item,index)=><li key={item.claimId}>
+     <span>{stamp(progress.receipt.items[index]!.scheduledAt)}
+      {item.task&&<small>{t(taskStates[item.task.state])}</small>}
+      {item.run&&<small>{t(runStates[item.run.state])}</small>}
+      {item.failure&&<small>{t('plan.catchup.failure',{reason:localizeWorkError(locale,item.failure)})}</small>}
+      {!item.task&&!item.failure&&<small>{t(item.invalidated?'plan.catchup.invalidated':'plan.catchup.queued')}</small>}
+     </span>
+     {item.task&&<button type="button" onClick={()=>openTask(item.task!.id)}>{t('plan.execution.openTask')}</button>}
+    </li>)}</ul>
    </section>}
   </div>}
  </details>

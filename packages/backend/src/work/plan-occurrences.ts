@@ -1,6 +1,6 @@
 import {isScheduledOccurrenceId as scheduledOccurrenceIdentity} from '@teloa/contract'
 import {recordPlanRecovery,eventAfterPlanRecovery,readPlanMissedWorkInTransaction} from './plan-recovery-boundary.ts'
-import {initializePlanCatchupRecords,readStoredCatchupBatch,catchupOriginKey} from './plan-catchup-records.ts'
+import {initializePlanCatchupRecords,readStoredCatchupBatch,catchupOriginKey,capturePlanCatchupProjects,assertPlanCatchupProjects} from './plan-catchup-records.ts'
 import {readPlanCatchupCandidate,type PlanCatchupCandidate} from '@teloa/contract'
 import {taskRunTerminalStates,type TaskRunState} from '@teloa/contract'
 import {verifyOwnerPlan} from './owner-plans.ts'
@@ -454,7 +454,12 @@ export class PlanOccurrenceService{
   plan.assertCurrent();admission.assertCurrent();return readOccurrence(saved)
  }
  /** 本人补跑预览沿用真实领取准入与锁序，不创建成员、任务或授权。 */
- async inspectCatchupInTransaction(db:PoolClient,owner:string,planId:string){const plan=await this.current(db,owner,planId,true);await assertTeamNewWork(db,owner,[plan.fields.scope]);await requireProjectNewWork(db,owner,{planId,groupId:plan.fields.groupId??null});return plan}
+ async inspectCatchupInTransaction(db:PoolClient,owner:string,planId:string){
+  const plan=await this.current(db,owner,planId,true)
+  await assertTeamNewWork(db,owner,[plan.fields.scope])
+  const ids=await requireProjectNewWork(db,owner,{planId,groupId:plan.fields.groupId??null})
+  return {...plan,projectBasis:await capturePlanCatchupProjects(db,owner,plan.fields.roleId,ids)}
+ }
  async catchupSourceAvailable(db:PoolClient,owner:string,plan:CurrentPlan,candidate:PlanCatchupCandidate,now:string):Promise<boolean>{
   if(candidate.eventId){
    if(!this.verifyEvent)throw new WorkError('teloa/source-unavailable','事件来源核验服务尚未接入。')
@@ -475,6 +480,7 @@ export class PlanOccurrenceService{
   const candidate=readPlanCatchupCandidate(value),stored=(await db.query('select * from teloa_plan_catchup_batches where owner_id=$1 and id=$2',[owner,batchId])).rows[0]
   if(!stored)throw new WorkError('teloa/forbidden','补跑缺少本人确认的固定批次。')
   const batch=readStoredCatchupBatch(stored),request=batch.request.request,plan=await this.current(db,owner,batch.planId,true)
+  if(!batch.projectBasis||batch.projectBasis.roleId!==plan.fields.roleId)throw corrupt()
   if(candidate.state!=='available'||candidate.claimId||candidate.key!==catchupOriginKey(owner,plan.id,plan.configVersion,candidate.occurrenceId)||!batch.request.selectedKeys.includes(candidate.key)||batch.planVersion!==plan.version||batch.configVersion!==plan.configVersion||candidate.configVersion!==plan.configVersion||candidate.scheduledAt<request.fromAt||candidate.scheduledAt>request.throughAt||candidate.scheduledAt>batch.createdAt||(request.kind==='event')!==(candidate.eventId!==null))throw new WorkError('teloa/version-conflict','补跑预览或计划已变化，请重新核对。')
   const boundary=(await db.query('select * from teloa_plan_recovery_boundaries where owner_id=$1 and id=$2 and plan_id=$3 and config_version=$4',[owner,candidate.boundaryId,plan.id,plan.configVersion])).rows[0]
   if(!boundary)throw corrupt()
@@ -905,6 +911,7 @@ export class PlanOccurrenceService{
   if(!stored)throw corrupt()
   const occurrence=readOccurrence(stored)
   if(occurrence.ownerId!==owner||occurrence.taskRequestId!==taskRow.request_id||task.scope!==occurrence.fields.scope)throw corrupt()
+  await assertPlanCatchupProjects(db,owner,occurrence.id,occurrence.fields.roleId,{taskId})
   const spec=frozenTaskRequestSpec(occurrence)
   if(!(await db.query('select request_spec=$2::jsonb as matches from teloa_tasks where id=$1',[task.id,JSON.stringify(spec)])).rows[0]?.matches)throw corrupt()
   const goalEdit=task.goal===occurrence.fields.goal?undefined:await readBusinessSourceGoalEdit(db,owner,task,occurrence.id,occurrence.fields.goal)

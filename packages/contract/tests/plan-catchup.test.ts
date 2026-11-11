@@ -16,7 +16,7 @@ test('预览不允许已有领取冒充可执行、跨配置可用或事件冒�
 })
 test('回执与进度必须保留全部原领取，不可删掉失败项后声称完成',()=>{
  const {state:_state,...origin}=item,receipt=readPlanCatchupReceipt({id:randomUUID(),ownerId:'owner',planId:request.planId,planVersion:3,configVersion:2,requestId:randomUUID(),createdAt:request.throughAt,limits:request.limits,items:[{...origin,claimId:randomUUID()}]})
- const progress={receipt,items:[{claimId:receipt.items[0]!.claimId,task:null,run:null,invalidated:false}]}
+ const progress={receipt,items:[{claimId:receipt.items[0]!.claimId,task:null,run:null,invalidated:false,failure:null}]}
  assert.deepEqual(readPlanCatchupProgress(progress),progress)
  for(const bad of [{...progress,items:[]},{...progress,items:[{...progress.items[0],claimId:randomUUID()}]},{...progress,items:[{...progress.items[0],run:{id:randomUUID(),state:'ended'}}]},{...progress,completed:true}])assert.throws(()=>readPlanCatchupProgress(bad),{code:'teloa/invalid-input'})
 })

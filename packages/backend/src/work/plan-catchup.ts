@@ -4,9 +4,12 @@ import {WorkError,nextScheduleOccurrence,readScheduleTrigger,readPlanCatchupRequ
 import {PlanOccurrenceService} from './plan-occurrences.ts'
 import {catchupHash,catchupOriginKey,catchupCorrupt,readStoredCatchupBatch,readCatchupReceipt} from './plan-catchup-records.ts'
 import {combineWorkAccessLeases,type WorkAccessLease} from './work-access.ts'
-import {readPlanCatchupLookup,readPlanCatchupHistoryInput,readPlanCatchupHistory,readPlanCatchupProgress,type PlanCatchupProgress,type PlanCatchupHistory} from '@teloa/contract'
+import {readPlanCatchupLookup,readPlanCatchupHistoryInput,readPlanCatchupHistory,readPlanCatchupProgress,readPlanCatchupAttempt,type PlanCatchupProgress,type PlanCatchupHistory} from '@teloa/contract'
 import {readStoredTask} from './tasks.ts'
 import {readStoredTaskRun} from './task-runs.ts'
+import {MarketContentStore} from '../market/content-store.ts'
+import {applicationTargetsForWork} from './application-targets.ts'
+import {prepareRoleApplicationRules} from './role-application-readiness.ts'
 
 export type PlanCatchupAuthority={authorize:(owner:string,request:Readonly<PlanCatchupConfirm>)=>Promise<WorkAccessLease>}
 type CurrentPlan=Awaited<ReturnType<PlanOccurrenceService['inspectCatchupInTransaction']>>
@@ -18,6 +21,14 @@ const stale=()=>new WorkError('teloa/version-conflict','遗漏范围、来源或
 export class PlanCatchupService{
  readonly pool:Pool;readonly identity:{id:()=>string;now:()=>string};readonly occurrences:PlanOccurrenceService;readonly authority:PlanCatchupAuthority|undefined
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},occurrences:PlanOccurrenceService,authority?:PlanCatchupAuthority){this.pool=pool;this.identity=identity;this.occurrences=occurrences;this.authority=authority}
+ private async inspect(db:PoolClient,owner:string,planId:string){
+  const plan=await this.occurrences.inspectCatchupInTransaction(db,owner,planId)
+  if(plan.fields.roleId!==null){
+   const targets=await applicationTargetsForWork(db,owner,{planId,groupId:plan.fields.groupId??null})
+   await prepareRoleApplicationRules(db,owner,plan.fields.roleId,[],new MarketContentStore(this.pool,this.identity),targets)
+  }
+  return plan
+ }
  private async previewInTransaction(db:PoolClient,owner:string,request:PlanCatchupRequest,plan:CurrentPlan):Promise<PlanCatchupPreview>{
   const now=this.identity.now()
   if(request.throughAt>now)throw new WorkError('teloa/invalid-input','补跑范围不能包含未来时间。')
@@ -64,11 +75,11 @@ export class PlanCatchupService{
    catch(error){if(error instanceof WorkError&&['teloa/forbidden','teloa/source-unavailable','teloa/version-conflict','teloa/conflict'].includes(error.code))item.state='source-unavailable';else throw error}
   }
   const preview={planId:plan.id,planTitle:plan.fields.title,planVersion:plan.version,configVersion:plan.configVersion,request,items,hasMore:ordered.length>request.limit}
-  return readPlanCatchupPreview({...preview,previewHash:catchupHash(preview)})
+  return readPlanCatchupPreview({...preview,previewHash:catchupHash([preview,plan.projectBasis])})
  }
  async preview(owner:string,input:unknown):Promise<PlanCatchupPreview>{
   ownerInput(owner);const request=readPlanCatchupRequest(input),db=await this.pool.connect()
-  try{await db.query('begin');const plan=await this.occurrences.inspectCatchupInTransaction(db,owner,request.planId),result=await this.previewInTransaction(db,owner,request,plan);plan.assertCurrent();await db.query('commit');return result}
+  try{await db.query('begin');const plan=await this.inspect(db,owner,request.planId),result=await this.previewInTransaction(db,owner,request,plan);plan.assertCurrent();await db.query('commit');return result}
   catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async confirm(owner:string,input:unknown):Promise<PlanCatchupReceipt>{
@@ -82,12 +93,13 @@ export class PlanCatchupService{
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['plan-catchup',owner,request.requestId])])
    const previous=(await db.query('select * from teloa_plan_catchup_batches where owner_id=$1 and request_id=$2',[owner,request.requestId])).rows[0]
    if(previous){const batch=readStoredCatchupBatch(previous);if(!isDeepStrictEqual(batch.request,request))throw new WorkError('teloa/conflict','同一补跑确认不能更改范围或上限。');const receipt=await readCatchupReceipt(db,batch);seal.assertCurrent();await db.query('commit');return receipt}
-   const plan=await this.occurrences.inspectCatchupInTransaction(db,owner,request.request.planId),preview=await this.previewInTransaction(db,owner,request.request,plan)
+   const plan=await this.inspect(db,owner,request.request.planId),preview=await this.previewInTransaction(db,owner,request.request,plan)
    if(preview.previewHash!==request.previewHash)throw stale()
    const selected=request.selectedKeys.map(key=>preview.items.find(item=>item.key===key))
    if(selected.some(item=>!item||item.state!=='available'))throw stale()
-   const createdAt=this.identity.now(),id=this.identity.id(),row=(await db.query(`insert into teloa_plan_catchup_batches(id,owner_id,request_id,plan_id,plan_version,config_version,request_spec,request_hash,created_at)
-    values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,[id,owner,request.requestId,plan.id,plan.version,plan.configVersion,JSON.stringify(request),catchupHash(request),createdAt])).rows[0]
+   const createdAt=this.identity.now(),id=this.identity.id(),row=(await db.query(`insert into teloa_plan_catchup_batches(id,owner_id,request_id,plan_id,plan_version,config_version,request_spec,request_hash,created_at,project_basis)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,[id,owner,request.requestId,plan.id,plan.version,plan.configVersion,
+    JSON.stringify(request),catchupHash([request,plan.projectBasis]),createdAt,JSON.stringify(plan.projectBasis)])).rows[0]
    const batch=readStoredCatchupBatch(row),leases:WorkAccessLease[]=[seal,plan]
    for(const candidate of selected){
     const claimed=await this.occurrences.claimCatchupInTransaction(db,owner,id,candidate!),{state:_state,...identity}=candidate!,origin=readPlanCatchupReceiptItem({...identity,claimId:claimed.occurrence.id})
@@ -116,7 +128,7 @@ export class PlanCatchupService{
    const row=(await db.query('select * from teloa_plan_catchup_batches where owner_id=$1 and plan_id=$2 and id=$3',[owner,request.planId,request.batchId])).rows[0]
    if(!row)throw new WorkError('teloa/forbidden','补跑批次不存在或不属于当前本人。')
    const batch=readStoredCatchupBatch(row),receipt=await readCatchupReceipt(db,batch)
-   const records=(await db.query(`select o.id,o.task_request_id,l.task_id,l.task_request_id as linked_request,
+   const records=(await db.query(`select o.id,o.task_request_id,l.task_id,l.task_request_id as linked_request,c.last_attempt,
     p.state as plan_state,p.version as plan_version,p.config_version,
     row_to_json(t) as task,t.created_at as task_created_at,t.updated_at as task_updated_at,
     row_to_json(r) as run,r.created_at as run_created_at,r.stop_requested_at as run_stop_requested_at
@@ -131,7 +143,10 @@ export class PlanCatchupService{
     const run=row.run===null?null:readStoredTaskRun({...row.run,created_at:row.run_created_at,stop_requested_at:row.run_stop_requested_at})
     if(task?(task.id!==row.task_id||task.ownerId!==owner||row.linked_request!==row.task_request_id||row.task.request_id!==row.task_request_id):row.task_id!==null)throw catchupCorrupt()
     if(run&&(!task||row.run.owner_id!==owner||run.taskId!==task.id))throw catchupCorrupt()
-    return {claimId:row.id,task:task?{id:task.id,state:task.state}:null,run:run?{id:run.id,state:run.state}:null,invalidated:!task&&(row.plan_state!=='active'||row.plan_version!==batch.planVersion||row.config_version!==batch.configVersion)}
+    const attempt=row.last_attempt===null?null:readPlanCatchupAttempt(row.last_attempt)
+    const failure=attempt?.code&&(attempt.phase==='dispatch'?!task:task&&task.state!=='completed'&&task.state!=='cancelled')?attempt:null
+    return {claimId:row.id,task:task?{id:task.id,state:task.state}:null,run:run?{id:run.id,state:run.state}:null,
+     invalidated:!task&&(row.plan_state!=='active'||row.plan_version!==batch.planVersion||row.config_version!==batch.configVersion),failure}
    })
    const result=readPlanCatchupProgress({receipt,items});await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}

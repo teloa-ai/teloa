@@ -11,7 +11,7 @@ import {initializeProjectRuntime,ProjectRuntimeService} from '../../backend/src/
 import {initializeProjectMemoryExtraction} from '../../backend/src/work/project-memory-extraction.ts'
 import {readProjectMemoryAssertion,withProjectMemoryBudget,createProjectMemoryHost,projectMemoryContextSourceId,refreshProjectMemorySources,type ProjectMemoryHostMessage,type ProjectMemoryVerifiedEvidence} from '../src/project-memory-host.ts'
 import {createProjectRuntimeHost} from '../src/project-runtime-host.ts'
-import {nativeHotCausalityFixture,nativeHotLlmFixture,textAnswer} from './fixtures/native-hot-causality.ts'
+import {hotGate,nativeHotCausalityFixture,nativeHotLlmFixture,textAnswer} from './fixtures/native-hot-causality.ts'
 import {createUserMessage,type StreamChunk,type GenerateOptions} from '@deepseek-ai/dsh-llm'
 import {WorkError} from '@teloa/contract'
 
@@ -362,9 +362,11 @@ test('routing与memory共用本人累计额度和并发，不能建新辅助账�
  await assert.rejects(budgets.reserveOwnerRouting(owner,{modelRequestId:'routing:'+randomUUID(),tokens:1}),{code:'teloa/budget-exhausted',details:{reason:'tokens',scope:'owner'}})
 })
 test('旧预算kind约束升级可重复执行，保留原routing回执并允许memory真实预留',async t=>{
- const schema='memory_budget_'+randomUUID().replaceAll('-','')
- await pool.query('create schema "'+schema+'"')
- const legacy=new Pool({connectionString:container.getConnectionUri(),options:'-csearch_path='+schema});t.after(()=>legacy.end())
+ const database='memory_budget_'+randomUUID().replaceAll('-','')
+ await pool.query('create database '+database)
+ // 预算保护函数固定使用 public，测试需用独立数据库以保留正式运行的 schema。
+ const url=new URL(container.getConnectionUri());url.pathname='/'+database
+ const legacy=new Pool({connectionString:url.toString()});t.after(()=>legacy.end())
  await legacy.query('create table teloa_work_budget_accounts(id uuid not null,owner_id text not null,created_at timestamptz not null,primary key(owner_id,id))')
  await legacy.query('create table teloa_work_controls(id uuid not null,owner_id text not null,primary key(owner_id,id))')
  await initializeWorkBudgets(legacy)
@@ -380,7 +382,9 @@ test('真实原生SDK成功轮次自动入队，经私有辅助许可和本人�
  const f=await nativeHotCausalityFixture(t),owner=randomUUID(),context=new ProjectContextService(pool,identity),budgets=new WorkBudgetService(pool,identity)
  const project=await new ProjectService(pool,identity).create(owner,{requestId:randomUUID(),fields:{scope:'general',title:'原生SDK项目',goal:'真实模型闸口验证',dueDate:null,state:'planning',links:[],references:[]}})
  await context.mutate(owner,{projectId:project.id,requestId:randomUUID(),expectedVersion:0,change:{kind:'save-entry',entryId:null,entryKind:'rule',topic:'边界',markdown:'只处理本轮测试资料。'}})
- const codes:string[]=[],host=createProjectRuntimeHost(f.ctx,{owner,pool,budgets,nativeInput:f.work,inspect:async(actor,sessionId)=>{assert.equal(actor,owner);return {sessionId,title:'原生普通会话',scope:'general',submitted:false,running:false,kind:'ordinary'}},sessions:async()=>[],resource:async()=>{throw Error('未选择资料')},model:async()=>({provider:'hot-test',model:'hot-model',maxTokens:256}),authorize:async()=>({assertCurrent(){}}),checkText(){},report:code=>codes.push(code),conversation:async(actor,sessionId)=>{assert.equal(actor,owner);return {id:randomUUID(),ownerId:owner,title:'原生会话',scopeIds:['general'],version:1,status:'ready',requestedSessionId:sessionId,sessionId,createdAt:identity.now()}}})
+ let sourceKind:'ordinary'|'task'|'subagent'='ordinary'
+ const modelReady=hotGate()
+ const codes:string[]=[],host=createProjectRuntimeHost(f.ctx,{owner,pool,budgets,nativeInput:f.work,inspect:async(actor,sessionId)=>{assert.equal(actor,owner);return {sessionId,title:'原生普通会话',scope:'general',submitted:false,running:false,kind:sourceKind}},sessions:async()=>[],resource:async()=>{throw Error('未选择资料')},model:async(_sessionId,signal)=>{await modelReady.wait(signal);return {provider:'hot-test',model:'hot-model',maxTokens:256}},authorize:async()=>({assertCurrent(){}}),checkText(){},report:code=>codes.push(code),conversation:async(actor,sessionId)=>{assert.equal(actor,owner);return {id:randomUUID(),ownerId:owner,title:'原生会话',scopeIds:['general'],version:1,status:'ready',requestedSessionId:sessionId,sessionId,createdAt:identity.now()}}})
  t.after(host.dispose)
  await host.runtime.bind(owner,{requestId:randomUUID(),sessionId:f.agent.id,projectId:project.id,expectedVersion:0,memoryMode:'enabled'})
  f.adapter.scripts.push(textAnswer)
@@ -393,14 +397,26 @@ test('真实原生SDK成功轮次自动入队，经私有辅助许可和本人�
  const proposal=[{kind:'memory',topic:'验收目录',markdown:'验收使用隔离目录。',evidence:[{evidenceId:'message:'+source.seq,quote:'验收使用隔离目录。'}]}]
  const chunks:StreamChunk[]=[{type:'block-start',index:0,blockType:'text'},{type:'block-end',index:0,block:{type:'text',text:JSON.stringify(proposal)}},{type:'usage',usage:{inputTokens:7,outputTokens:3,totalTokens:10}},{type:'finish',reason:{kind:'stop'}}]
  f.adapter.scripts.push(chunks)
- const result=await host.memory.drain(owner)
- assert.equal(result.completed,1,JSON.stringify(codes))
+ modelReady.release()
+ await host.memory.drain(owner)
+ const extractionStatus=async()=>(await pool.query('select status from teloa_project_extraction_events where owner_id=$1',[owner])).rows[0]?.status
+ const completionDeadline=Date.now()+3000
+ while(await extractionStatus()!=='completed'&&Date.now()<completionDeadline)await new Promise(done=>setTimeout(done,20))
+ assert.equal(await extractionStatus(),'completed',JSON.stringify(codes))
  const detail=await context.get(owner,{projectId:project.id})
  assert.equal(detail.entries.find(entry=>entry.kind==='memory')?.markdown,'验收使用隔离目录。')
  assert.equal((await budgets.readOwner(owner)).usedTokens,10)
  assert.equal(f.adapter.requests.length,2)
  assert.equal((await pool.query("select count(*)::int n from teloa_work_budget_reservations where owner_id=$1 and kind='memory' and state='settled'",[owner])).rows[0].n,1)
  assert.equal(f.adapter.requests[1]?.tools,undefined);assert.equal(f.adapter.requests[1]?.toolHistory,undefined)
+ const extractionSource={sessionId:f.agent.id,messageId:message.id}
+ assert.ok(await host.ingest(extractionSource),'普通会话可找回原提炼事件')
+ for(const kind of ['task','subagent'] as const){
+  sourceKind=kind
+  assert.equal(await host.ingest(extractionSource),null,'任务和派生会话的消息标签不能取得本人提炼额度')
+ }
+ sourceKind='ordinary'
+ assert.equal((await budgets.readOwner(owner)).usedTokens,10)
  const rule=detail.entries.find(entry=>entry.kind==='rule')!
  await context.mutate(owner,{projectId:project.id,requestId:randomUUID(),expectedVersion:detail.version,change:{kind:'withdraw-entry',entryId:rule.id}})
  const forgottenDeadline=Date.now()+3000

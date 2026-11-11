@@ -16,7 +16,8 @@ export type PlanCatchupPreview={
 }
 export type PlanCatchupConfirm={requestId:string;request:PlanCatchupRequest;previewHash:string;selectedKeys:string[]}
 export type PlanCatchupReceipt={id:string;ownerId:string;planId:string;planVersion:number;configVersion:number;requestId:string;createdAt:string;limits:PlanCatchupLimits;items:(Omit<PlanCatchupCandidate,'state'|'claimId'>&{claimId:string})[]}
-export type PlanCatchupProgress={receipt:PlanCatchupReceipt;items:{claimId:string;task:{id:string;state:WorkTask['state']}|null;run:{id:string;state:TaskRunState}|null;invalidated:boolean}[]}
+export type PlanCatchupAttempt={phase:'dispatch'|'execute';at:string;code:string|null}
+export type PlanCatchupProgress={receipt:PlanCatchupReceipt;items:{claimId:string;task:{id:string;state:WorkTask['state']}|null;run:{id:string;state:TaskRunState}|null;invalidated:boolean;failure:PlanCatchupAttempt|null}[]}
 export type PlanCatchupHistoryCursor={id:string;createdAt:string}
 export type PlanCatchupHistory={items:(PlanCatchupHistoryCursor&{count:number})[];cursor:PlanCatchupHistoryCursor|null}
 
@@ -77,16 +78,24 @@ export function readPlanCatchupHistory(value:unknown):PlanCatchupHistory{
  if(new Set(items.map(i=>i.id)).size!==items.length||cursor&&(!items.length||cursor.id!==items.at(-1)!.id||cursor.createdAt!==items.at(-1)!.createdAt))throw invalid()
  return {items,cursor}
 }
+export function readPlanCatchupAttempt(value:unknown):PlanCatchupAttempt{
+ const {phase,at,code}=exact(value,['phase','at','code'])
+ if((phase!=='dispatch'&&phase!=='execute')||!stamp(at)||(code!==null&&(typeof code!=='string'||code.length>100||!/^teloa\/[a-z0-9][a-z0-9.-]*$/.test(code))))throw invalid()
+ return {phase,at,code}
+}
+
 export function readPlanCatchupProgress(value:unknown):PlanCatchupProgress{
  const row=exact(value,['receipt','items']),receipt=readPlanCatchupReceipt(row.receipt)
  if(!Array.isArray(row.items)||row.items.length!==receipt.items.length)throw invalid()
  const items=row.items.map(value=>{
-  const r=exact(value,['claimId','task','run','invalidated']);if(!uuid(r.claimId)||typeof r.invalidated!=='boolean')throw invalid()
+  const r=exact(value,['claimId','task','run','invalidated','failure']);if(!uuid(r.claimId)||typeof r.invalidated!=='boolean')throw invalid()
   let task:PlanCatchupProgress['items'][number]['task']=null,run:PlanCatchupProgress['items'][number]['run']=null
   if(r.task!==null){const t=exact(r.task,['id','state']);if(!uuid(t.id)||!workTaskStates.includes(t.state as WorkTask['state']))throw invalid();task={id:t.id,state:t.state as WorkTask['state']}}
   if(r.run!==null){const v=exact(r.run,['id','state']);if(!task||!uuid(v.id)||!taskRunStates.includes(v.state as TaskRunState))throw invalid();run={id:v.id,state:v.state as TaskRunState}}
   if(task&&r.invalidated)throw invalid()
-  return {claimId:r.claimId,task,run,invalidated:r.invalidated}
+  const failure=r.failure===null?null:readPlanCatchupAttempt(r.failure)
+  if(failure&&(failure.code===null||(failure.phase==='dispatch'?task!==null:task===null)))throw invalid()
+  return {claimId:r.claimId,task,run,invalidated:r.invalidated,failure}
  })
  if(new Set(items.map(i=>i.claimId)).size!==items.length||items.some((i,index)=>i.claimId!==receipt.items[index]!.claimId))throw invalid()
  return {receipt,items}

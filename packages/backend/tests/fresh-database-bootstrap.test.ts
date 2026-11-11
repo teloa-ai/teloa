@@ -80,9 +80,14 @@ const expectedTables=[
  // 同步来源基线、手动补跑和恢复边界。
  "teloa_business_sync_baseline_objects",
  "teloa_business_sync_baselines",
+ "teloa_business_sync_recoveries",
  "teloa_plan_catchup_batches",
  "teloa_plan_catchup_claims",
  "teloa_plan_recovery_boundaries",
+ // 市场知识准备、版本及团队采用的确认回执。
+ "teloa_market_knowledge_preparations",
+ "teloa_market_knowledge_versions",
+ "teloa_market_team_adoption_requests",
  // 团队历史组合及各类实例保留引用；名字与 teamConfigurationInstanceTables 逐项核对。
  "teloa_industry_load_restorations",
  "teloa_team_configuration_connection_refs",

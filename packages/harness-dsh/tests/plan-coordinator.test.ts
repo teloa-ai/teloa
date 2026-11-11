@@ -64,12 +64,16 @@ test('启动先建立未来基线再恢复固定领取和执行；普通tick不�
 
 test('宿主明确检测中断后恢复未来基线，失败计划下次重试基线而不补领历史',async()=>{
  const f=fixture();await f.coordinator.recover('2026-09-12T00:00:00.000Z',signal());f.calls.length=0
+ f.pending.push({id:id(12),planId:id(1),taskRequestId:id(22)})
  let failures=1
  f.ports.occurrences.recover=async(_owner,{planId,now})=>{f.calls.push(`baseline:${planId}:${now}`);if(failures-->0)throw new WorkError('teloa/source-unavailable','坏来源')}
  await f.coordinator.recover('2026-09-12T00:01:01.000Z',signal())
  assert.ok(f.calls.some(call=>call.startsWith('baseline:')));assert.ok(!f.calls.includes(`claim:${id(1)}`))
+ assert.ok(!f.calls.some(call=>call.startsWith('task:')))
+ assert.ok(f.reports.some(report=>report.phase==='pending'&&report.claimId===id(12)&&report.outcome==='failed'&&report.code==='teloa/source-unavailable'))
  f.calls.length=0;await f.coordinator.tick('2026-09-12T00:01:03.000Z',signal())
  assert.ok(f.calls.some(call=>call.startsWith('baseline:')));assert.ok(f.calls.includes(`claim:${id(1)}`))
+ assert.ok(f.calls.includes(`task:${id(12)}:${id(22)}`))
 })
 
 test('逐计划和领取错误持久报告后继续其他工作，报告端口失败最终可见',async()=>{

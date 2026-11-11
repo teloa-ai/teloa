@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto'
-import {PlanService,MarketContentStore,PlanOccurrenceService,PlanSchedulerStatusService,ObjectConversationService,WorkBudgetService,WorkLineageService,type ConversationService,type PlanOccurrence,type TaskRun,type TaskRunService,type WorkEventService} from '@teloa/backend'
+import {PlanService,MarketContentStore,PlanOccurrenceService,PlanSchedulerStatusService,ObjectConversationService,WorkBudgetService,WorkLineageService,recordPlanCatchupAttempt,type ConversationService,type PlanOccurrence,type TaskRun,type TaskRunService,type WorkEventService} from '@teloa/backend'
 import {WorkError} from '@teloa/contract'
 import {PlanCoordinator} from './plan-coordinator.ts'
 import {PlanDshDispatcher} from './plan-dispatch-dsh.ts'
@@ -97,6 +97,8 @@ export function createPlanRuntime(dependencies:PlanRuntimeDependencies,options:{
     if(report.code==='teloa/task-ended')return status.acknowledge(owner,{claimId:report.claimId,taskId:report.taskId,reason:'task-ended'})
     return
    }
+   const phase=report.phase==='pending'?'dispatch':report.phase==='execute'?'execute':null
+   if(phase&&report.planId&&report.claimId)await recordPlanCatchupAttempt(pool,owner,report.planId,report.claimId,{phase,at:report.now,code:report.code??null})
    return status.record(owner,{...(report.planId?{planId:report.planId}:{}),outcome:report.outcome,...(report.outcome==='failed'?{code:report.code}:{})})
   },
   notifications:{

@@ -19,17 +19,32 @@ import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-pack
 import {TeamWorkResumeService} from '../src/work/team-work-resume.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {PlanService} from '../src/work/plans.ts'
+import {PlanOccurrenceService} from '../src/work/plan-occurrences.ts'
+import {PlanCatchupService} from '../src/work/plan-catchup.ts'
+import {ProjectService} from '../src/work/projects.ts'
+import {ProjectEmployeeService} from '../src/work/project-employees.ts'
+import {ConversationService} from '../src/work/conversations.ts'
+import {TaskRunService} from '../src/work/task-runs.ts'
+import {TaskTransitions} from '../src/work/task-transitions.ts'
+import {taskArtifactSource} from '../src/work/artifact-task-source.ts'
+import {ArtifactService} from '../src/work/artifacts.ts'
+import {WorkBudgetService} from '../src/work/work-budget.ts'
+import {WorkControlService} from '../src/work/work-control.ts'
 import {BusinessScopeService} from '../src/work/business-scopes.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
 import {ApplicationAccessService,validateApplicationGrants} from '../src/work/application-access.ts'
 import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
 import {applicationPackage} from './fixtures/application-package.ts'
+import {testRoleResponsibility} from './role-test-fixture.ts'
 import {applicationMcpTool} from '../../harness-dsh/tests/fixtures/application-mcp-server.ts'
 import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
 import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
 import {createTeamWorkResumeHandler} from '../../harness-dsh/src/team-work-resume.ts'
 import {createTeamWorkResumeApi} from '../../client/ui-workbench/src/client/team-work-resume-api.ts'
+import {createPlanRuntime} from '../../harness-dsh/src/plan-runtime.ts'
+import {createPlanCatchupHandler} from '../../harness-dsh/src/plan-catchup.ts'
+import {createPlanCatchupApi} from '../../client/ui-workbench/src/client/plan-catchup-api.ts'
 import {createPublicReferenceCatalog} from '@teloa/mcp-reference/local'
 import {IndustryReferenceCatalog,combineReferenceCatalogs} from '../src/capabilities/industry-reference-catalog.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
@@ -50,7 +65,7 @@ import {SkillInstallationService} from '../src/market/skill-installations.ts'
 import {SkillInstallSource} from '../src/market/skill-install-source.ts'
 import {SkillAvailabilityService} from '../src/market/skill-availability.ts'
 import {verifySkillAdoptionTarget} from '../../harness-dsh/src/skill-adoptions.ts'
-import {WorkError,applicationGrantRule,applicationProgramDigest,type ApplicationOperationGrant} from '@teloa/contract'
+import {WorkError,applicationGrantRule,applicationProgramDigest,type ApplicationOperationGrant,type Conversation} from '@teloa/contract'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:12});await initializeTeloaDatabase(pool)},{timeout:120000})
@@ -97,7 +112,7 @@ async function fixture(application?:'http'|'local',required=true,withSync=false)
   file('teloa.json',{format:'teloa.business-package/v5',purpose:'team',id:'team',identity:{namespace:'example.teams',name:'recovery'},title:'恢复团队',version:'1.0.0',domain:'general',scope,description:'保持原身份',resources:[{id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},...(pack?pack.manifest.resources.map(r=>({...r,required})):[]),
    ...managed?[{id:'configuration',identity:{namespace:'example.teams',name:'recovery-configuration'},kind:'business-configuration',title:'账目配置',version:'1.0.0',required:true,source:{kind:'local',path:'configuration.json'}}]:[],
   ],relations:pack?[{kind:'role-connection',from:'analyst',to:'app'}]:[],entrypoints:[]}),
-  file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'核对资料',dataScope:'已授权资料',executionScope:'只读',runtimeConfig:{agentPresetId:'reviewer'}}),
+  file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'核对资料',dataScope:'已授权资料',executionScope:'只读',responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}),
   ...pack?pack.files.filter(f=>f.path!=='teloa.json'):[],
   ...managed?[file('configuration.json',{format:'teloa.business-dashboard-resource/v1',id:'configuration',version:'1.0.0',configuration:managed.portable})]:[],
  ]})
@@ -112,6 +127,21 @@ async function fixture(application?:'http'|'local',required=true,withSync=false)
   managed?{definitions:async(db,owner,scope)=>{await managed.definitions.forScopeVersioned(db,owner,scope)}}:{},{authorize:async()=>seal})
  const tasks=new TaskService(pool,identity),create=()=>tasks.create(owner,{requestId:randomUUID(),fields:{title:'恢复后工作',goal:'沿用业务身份',scope}})
  return {owner,scope,actor,clock,identity,market,plans,loads,load,roles,lifecycle,employee,revisions,target,unload,archive,restore,seal,service,tasks,create,content,managed}
+}
+
+function catchupRuntime(f:Awaited<ReturnType<typeof fixture>>,withApplications=false){
+ let conversationsOnDisk:Conversation[]=[]
+ const conversations=new ConversationService({read:async()=>conversationsOnDisk,write:async rows=>{conversationsOnDisk=structuredClone(rows)}},{create:async id=>id,inspect:async()=>{}},f.identity)
+ const sends:string[]=[],getRuns=async():Promise<TaskRunService>=>new TaskRunService(pool,f.identity,(actor,sessionId)=>conversations.bySession(actor,sessionId),{
+  allowedTools:['bash'],runReservation:(actor,sessionId)=>conversations.isTaskRunReserved(actor,sessionId),planContext:(db,actor,taskId)=>runtime.executionContext(db,actor,taskId),
+  ...withApplications?{roleGrants:{validate:(rules,_knowledge,{db,owner,role})=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules),
+   recheck:(run,_target,{db,owner,role})=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},run.argumentRules??[])}}:{},
+ })
+ const controls=new WorkControlService(pool,f.identity)
+ const runtime=createPlanRuntime({owner:f.owner,getPool:async()=>pool,conversations,getRunService:getRuns,runPorts:{resolvePreset:async value=>value??'reviewer',controlState:run=>controls.stateForRun(f.owner,{runId:run.id}),
+  check:async()=>{},send:async run=>{sends.push(run.id)},stop:async()=>{},events:async()=>[],
+ }})
+ return {runtime,getRuns,sends}
 }
 
 test('原团队配置准备后检查并恢复接单，员工仍暂停，原卸载和恢复请求都不重复执行',async()=>{
@@ -170,7 +200,7 @@ test('真实宿主提交成功但连接失效时，客户端保留请求；刷�
  assert.equal((await pool.query('select 1 from teloa_team_work_resumptions where owner_id=$1',[f.owner])).rowCount,1)
 })
 
-test('团队归档恢复后从下一次计划和采集继续，原计划、暂停状态、数据水位和成果保留',async()=>{
+test('团队恢复后按原水位继续采集，明确补跑走正式调度并显示已完成和额度阻塞',{timeout:60_000},async()=>{
  const f=await fixture(undefined,true,true),{id,ownerId,version,state,createdAt,updatedAt,...fields}=f.employee
  const managed=f.managed!,target={scope:f.scope,mappingId:managed.mappingId},sync=managed.makeSync()
  const recoveries=async()=>(await pool.query('select * from teloa_business_sync_recoveries where owner_id=$1 and scope_id=$2 order by resumed_at',[f.owner,f.scope])).rows
@@ -187,6 +217,9 @@ test('团队归档恢复后从下一次计划和采集继续，原计划、暂�
  const trigger={kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}
  const make=async(title:string)=>f.plans.create(f.owner,{requestId:randomUUID(),source:{kind:'manual'},fields:{title,goal:'核对资料',scope:f.scope,dataScope:'获准资料',delivery:'结果',roleId:role.id,expectedRoleVersion:role.version,trigger,notificationPolicy:'attention'}})
  const created=await make('在效日程'),paused=await make('保持暂停'),active=await f.plans.change(f.owner,{requestId:randomUUID(),planId:created.id,expectedVersion:created.version,action:'enable'})
+ const project=await new ProjectService(pool,f.identity).create(f.owner,{requestId:randomUUID(),fields:{scope:f.scope,title:'恢复账目核对',goal:'核对遗漏账目',state:'planning',dueDate:null,links:[{kind:'plan',id:active.id}],references:[]}})
+ const members=new ProjectEmployeeService(pool,f.identity.now)
+ await members.change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:role.id,state:'active'}]})
  const revision=(await f.revisions.current(f.actor,{scope:f.scope})).revision!
  f.clock.now='2030-01-01T00:00:15.000Z';const pausedAt=f.clock.now
  await f.archive();await f.restore(revision.version);const before=await f.plans.list(f.owner,{}),schedule=(await pool.query('select * from teloa_plan_schedule_state where plan_id=$1',[paused.id])).rows
@@ -211,6 +244,50 @@ test('团队归档恢复后从下一次计划和采集继续，原计划、暂�
  await assert.rejects(rebuilt.run(f.actor,{...target,trigger:'schedule'}),{code:'teloa/conflict',details:{reason:'sync-resume-boundary'}})
  await tick(f.clock.now,new AbortController().signal)
  assert.deepEqual(managed.calls,[undefined]);assert.deepEqual(await rebuilt.rules.get(f.actor,target),rule)
+
+ const occurrences=new PlanOccurrenceService(pool,f.identity,f.market),handler=createPlanCatchupHandler(f.owner,async seal=>new PlanCatchupService(pool,f.identity,occurrences,{authorize:async()=>seal}))
+ let stored:string|null=null,dropConfirmation=true
+ const journal={read:()=>stored,write:(value:string)=>{stored=value},clear:()=>{stored=null}}
+ const browser=()=>createPlanCatchupApi(async(endpoint,payload)=>{
+  const result=await handler(endpoint,payload,f.seal)
+  if(endpoint.endsWith('/confirm')&&dropConfirmation){dropConfirmation=false;throw Error('确认回包丢失')}
+  return result
+ },journal,randomUUID)
+ const catchup=browser(),missed=await catchup.preview({planId:active.id,kind:'schedule',fromAt:'2030-01-01T00:00:00.000Z',throughAt:f.clock.now,limit:2,
+  limits:{maxTokens:1000,maxGoalRounds:3,maxElapsedMs:600000,maxConcurrent:1}})
+ assert.equal(missed.hasMore,true)
+ const keys=missed.items.map(item=>item.key)
+ await assert.rejects(catchup.confirm(f.owner,missed,keys),/确认回包丢失/)
+ const batch=await browser().recover(f.owner,active.id),progress=()=>browser().progress(f.owner,active.id,batch.id)
+ assert.equal(stored,null);assert.equal(batch.items.length,2)
+ assert.equal((await f.tasks.list(f.owner,{})).length,0)
+
+ const {runtime:planRuntime,getRuns,sends}=catchupRuntime(f)
+ const signal=new AbortController().signal
+ await planRuntime.coordinator.recover(f.clock.now,signal)
+ const dispatched=await progress(),first=dispatched.items.find(item=>item.run?.state==='accepted')
+ assert.ok(first?.task&&first.run,JSON.stringify(dispatched.items));assert.equal(sends.length,1)
+ const waiting=dispatched.items.find(item=>item.claimId!==first.claimId)
+ assert.ok(waiting?.task);assert.equal(waiting.run,null);assert.equal(waiting.failure,null)
+ const runs=await getRuns(),run=(await runs.list(f.owner,{taskId:first.task.id}))[0]!,budgets=new WorkBudgetService(pool,f.identity)
+ const reservation=await budgets.reserve(f.owner,{budgetAccountId:run.lineage!.budgetAccountId,roundControlId:run.lineage!.roundControlId,
+  controlGeneration:1,modelRequestId:randomUUID(),kind:'retry',tokens:1000,rounds:0})
+ await budgets.settle(f.owner,{reservationId:reservation.id,modelRequestId:reservation.modelRequestId,providerRequestId:null,tokens:1000,moneyMinorUnits:null,currency:null,receiptId:randomUUID()})
+ await runs.record(f.owner,{runId:run.id,sessionId:run.sessionId,nativeRequestId:run.nativeRequestId,evidence:{state:'ended',turn:1,messageSeq:1,endSeq:2,reason:'completed'}})
+ const finished=(await f.tasks.list(f.owner,{})).find(item=>item.id===first.task!.id)!,source=await taskArtifactSource(pool,f.owner,finished.id,false)
+ const artifacts=new ArtifactService(pool,f.identity,async()=>({source,sessionIds:[run.sessionId]}))
+ const artifact=await artifacts.create(f.owner,{requestId:randomUUID(),source,content:{title:'补跑结论',sections:[{id:'summary',title:'核对结果',text:'账目已核对'}],snapshotIds:[],note:'补跑结论'}})
+ await new TaskTransitions(pool,f.identity).change(f.owner,{requestId:randomUUID(),taskId:finished.id,expectedVersion:finished.version,action:'complete',artifact:{id:artifact.artifactId,version:artifact.number},note:'确认结项'})
+ await planRuntime.coordinator.tick('2030-01-04T00:00:30.000Z',signal)
+ const partial=await progress()
+ assert.equal(partial.items.filter(item=>item.task?.state==='completed').length,1)
+ assert.equal(partial.items.find(item=>item.claimId!==first.claimId)?.failure?.code,'teloa/budget-exhausted')
+ assert.equal(sends.length,1)
+ assert.deepEqual((await browser().preview(missed.request)).items.map(item=>item.state),['already-created','already-created'])
+ assert.equal((await members.list(f.owner,{projectId:project.id})).revision,1)
+ assert.equal((await occurrences.overview(f.owner,{planId:active.id})).nextAt,'2030-01-04T01:00:00.000Z')
+ assert.deepEqual(await cursor(),priorCursor)
+
  f.clock.now='2030-01-04T00:01:00.000Z';await tick(f.clock.now,new AbortController().signal)
  assert.deepEqual(managed.calls,[undefined,'1']);assert.deepEqual(await records(),priorRecords)
 
@@ -256,6 +333,44 @@ for(const kind of ['http','local'] as const)test(kind+' 团队恢复按当前员
  await assert.rejects(service.confirm(f.actor,{scope:f.scope,requestId:randomUUID(),previewHash:preview.previewHash}),{code:'teloa/version-conflict'})
  assert.ok((await service.preview(f.actor,{scope:f.scope})).blockers.some(b=>b.kind==='employee'));assert.deepEqual(await f.roles.get(f.owner,role.id),before)
  await assert.rejects(f.create(),(e:unknown)=>e instanceof WorkError&&e.details?.reason==='team-archived')
+})
+
+test('必需应用的凭据撤销阻止补跑确认或运行，已确认的原领取和失败结果可核对',{timeout:60_000},async()=>{
+ const f=await fixture('http'),{owner,scope,identity,clock,market}=f,subject={kind:'employee' as const,id:f.employee.id}
+ const entry=(await new MarketLibraryService(pool,market,identity).install(owner,{requestId:randomUUID(),contentId:f.content.id,contentHash:f.content.hash,resourceIds:['app']})).resources[0]!.entry
+ const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity)
+ const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志',environment:'测试',baseUrl:'https://logs.example.com',network:'public',state:'active'})
+ const credential=(prior?:{id:string;version:number})=>app.saveCredential(owner,{requestId:randomUUID(),...(prior?{id:prior.id}:{}),expectedVersion:prior?.version??0,connectionId:connection.id,name:'分析账号',upstreamSubject:'analyst',action:'replace',accountConfirmed:true,material:{token:'test-key'}})
+ const revoke=(key:Awaited<ReturnType<typeof credential>>)=>app.saveCredential(owner,{requestId:randomUUID(),id:key.id,connectionId:connection.id,expectedVersion:key.version,name:key.name,upstreamSubject:key.upstreamSubject,action:'revoke'})
+ const key=await credential()
+ await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:connection.id,credentialId:key.id,state:'active'})
+ const grants=new RoleToolGrantService(pool,identity.now,(db,actor,employee,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:employee.id},rules))
+ const granted=await grants.change(owner,{roleId:f.employee.id,expectedRoleVersion:f.employee.version,action:'save',rules:[applicationGrantRule([{application:'example.apps/logs',connectionId:connection.id,operation:'search',parameterLimits:'{}',confirmation:'never'}])]})
+ const employee=(await f.lifecycle.change(owner,{roleId:f.employee.id,expectedVersion:granted.roleVersion,action:'resume',reason:'账号和工具已准备'})).role
+ const created=await f.plans.create(owner,{requestId:randomUUID(),source:{kind:'manual'},fields:{title:'查询日志',goal:'复核已有日志',scope,dataScope:'只读日志',delivery:'核对结果',
+  roleId:employee.id,expectedRoleVersion:employee.version,trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'},notificationPolicy:'attention'}})
+ const plan=await f.plans.change(owner,{requestId:randomUUID(),planId:created.id,expectedVersion:created.version,action:'enable'})
+ const occurrences=new PlanOccurrenceService(pool,identity,market)
+ clock.now='2030-01-03T00:00:00.000Z'
+ await occurrences.recover(owner,{planId:plan.id,now:clock.now})
+ const catchup=new PlanCatchupService(pool,identity,occurrences,{authorize:async()=>f.seal}),request={planId:plan.id,kind:'schedule',fromAt:'2030-01-01T00:00:00.000Z',throughAt:clock.now,limit:1,
+  limits:{maxTokens:1000,maxGoalRounds:3,maxElapsedMs:600000,maxConcurrent:1}}
+ const prepare=async()=>{const preview=await catchup.preview(owner,request);return {requestId:randomUUID(),request:preview.request,previewHash:preview.previewHash,selectedKeys:[preview.items[0]!.key]}}
+ app.materials.read=async()=>assert.fail('准入核对不读取密钥明文')
+ const before=await prepare(),revoked=await revoke(key)
+ await assert.rejects(catchup.confirm(owner,before),{code:'teloa/dependency-unavailable',details:{reason:'application-access-unconfigured',roleId:employee.id,itemInstanceId:f.load.items.find(item=>item.kind==='application')!.instanceId}})
+ assert.equal((await occurrences.list(owner,{planId:plan.id})).length,0)
+ const replacement=await credential(revoked)
+ const command=await prepare(),batch=await catchup.confirm(owner,command)
+ await revoke(replacement)
+ const {runtime,sends}=catchupRuntime(f,true)
+ await runtime.coordinator.recover(clock.now,new AbortController().signal)
+ const progress=await catchup.progress(owner,{planId:plan.id,batchId:batch.id})
+ assert.equal(progress.items[0]?.failure?.code,'teloa/dependency-unavailable')
+ assert.equal(progress.items[0]?.failure?.phase,'execute')
+ assert.ok(progress.items[0]?.task);assert.equal(sends.length,0)
+ assert.deepEqual(await catchup.confirm(owner,command),batch)
+ assert.equal((await occurrences.list(owner,{planId:plan.id})).length,1)
 })
 
 test('未配置的可选本地应用不阻止团队恢复，也不会额外检查执行器',async()=>{

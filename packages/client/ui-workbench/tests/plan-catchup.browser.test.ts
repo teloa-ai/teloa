@@ -15,7 +15,7 @@ test('真实补跑面板按需加载、明确选择、原确认恢复和部分�
   if(method.endsWith('/history'))return {items:receipt?[{id:receipt.id,createdAt:receipt.createdAt,count:receipt.items.length}]:[],cursor:null};
   if(method.endsWith('/preview'))return {planId,planTitle:'原资料核对',planVersion:3,configVersion:2,request:payload,items:[1,2,3].map((n)=>({key:String(n).repeat(64),boundaryId:id(2),configVersion:2,occurrenceId:'2026-10-'+String(8+n).padStart(2,'0')+'T09:00[Asia/Singapore]',scheduledAt:'2026-10-'+String(8+n).padStart(2,'0')+'T01:00:00.000Z',eventId:null,state:n===3?'source-unavailable':'available',claimId:null})),hasMore:false,previewHash:'f'.repeat(64)};
   if(method.endsWith('/confirm')){f.commands.push(payload);receipt??={id:id(4),ownerId,planId,planVersion:3,configVersion:2,requestId:payload.requestId,createdAt:'2026-10-12T00:00:00.000Z',limits:payload.request.limits,items:payload.selectedKeys.map((key,index)=>({key,boundaryId:id(2),configVersion:2,occurrenceId:'2026-10-'+String(9+index).padStart(2,'0')+'T09:00[Asia/Singapore]',scheduledAt:'2026-10-'+String(9+index).padStart(2,'0')+'T01:00:00.000Z',eventId:null,claimId:id(5+index)}))};if(f.commands.length===1)throw Error('模拟响应丢失');return receipt;}
-  if(method.endsWith('/progress')){if(f.failRead)throw Error('刷新失败');return {receipt,items:receipt.items.map((item,index)=>({claimId:item.claimId,task:{id:id(7+index),state:index===0?'completed':'blocked'},run:null,invalidated:false}))};}
+  if(method.endsWith('/progress')){if(f.failRead)throw Error('刷新失败');return {receipt,items:receipt.items.map((item,index)=>({claimId:item.claimId,task:index===0?{id:id(7),state:'completed'}:null,run:null,invalidated:false,failure:index===0?null:{phase:'dispatch',at,code:'teloa/forbidden'}}))};}
   throw Error(method);
  },{read:()=>f.saved,write:v=>{f.saved=v},clear:()=>{f.saved=null}},()=>id(3));
  const locale={locale:'zh-CN',dshLocale:'zh-CN',revision:1},runtime={getSnapshot:()=>locale,subscribe:()=>()=>{},t:(key,params)=>translateMessage('zh-CN',key,params)};
@@ -33,6 +33,8 @@ test('真实补跑面板按需加载、明确选择、原确认恢复和部分�
  assert.equal(await page.getByRole('checkbox').nth(2).isDisabled(),true);assert.equal(await page.getByRole('button',{name:'确认补跑 0 项'}).isDisabled(),true)
  await page.getByRole('checkbox').nth(0).check();await page.getByRole('checkbox').nth(1).check();await page.getByRole('button',{name:'确认补跑 2 项'}).click()
  await page.getByText(/原确认尚未核对/).waitFor();await page.getByRole('button',{name:'核对原确认'}).click();await page.getByText('已完成 1 / 2 项',{exact:true}).waitFor()
+ await page.getByText(/本项暂未完成/).waitFor()
+ assert.equal(await page.getByText('等待创建原任务',{exact:true}).count(),0)
  const commands=await page.evaluate(()=>(window as any).catchupFixture.commands);assert.equal(commands.length,2);assert.deepEqual(commands[0],commands[1]);assert.equal(await page.evaluate(()=>(window as any).catchupFixture.saved),null)
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true)
  if(process.env.TELOA_CATCHUP_SCREENSHOT)await page.screenshot({path:process.env.TELOA_CATCHUP_SCREENSHOT,fullPage:true})
