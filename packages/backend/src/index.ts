@@ -66,6 +66,7 @@ export { RoleLifecycleService,initializeRoleLifecycle } from './work/role-lifecy
 export { RoleReadinessService,type RoleReadinessPorts } from './work/role-readiness.ts'
 export {TeamWorkResumeService,type TeamWorkResumeAuthority} from './work/team-work-resume.ts'
 export {TeamPurgeImpactService} from './work/team-purge-impact.ts'
+export {TeamPurgeCommandService,type TeamPurgeCommandRequest,type TeamPurgeCommand,type TeamPurgeCommandPorts} from './work/team-purge-commands.ts'
 export type {TeamPurgeNativeInspectionPort} from './work/team-purge-impact.ts'
 export type {TeamPurgeSessionReference} from './work/team-purge-session-references.ts'
 export type {TeamWorkReadinessPorts} from './work/team-work-readiness.ts'

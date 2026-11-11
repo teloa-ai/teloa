@@ -9,6 +9,7 @@ import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash as hash} from './team-configuration-composition.ts'
 import {resumeTeamPlanBoundaries} from './team-plan-recovery.ts'
 import type {WorkAccessLease} from './work-access.ts'
+import {assertTeamPurgeAbsent} from './team-purge-command-state.ts'
 
 export type TeamWorkResumeAuthority={authorize:(actor:TeamConfigurationActor,request:Readonly<TeamWorkResumeConfirm>)=>Promise<WorkAccessLease>}
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队恢复接单回执不完整。')
@@ -54,6 +55,7 @@ export class TeamWorkResumeService{
    await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['team-work-resume',actor.ownerId,request.requestId])])
    const previous=await this.receipt(db,actor,request);if(previous){seal.assertCurrent();await db.query('commit');return previous}
    await lockTeamWorkLifecycle(db,actor.ownerId,request.scope);await lockBusinessConfiguration(db,actor.ownerId,request.scope)
+   await assertTeamPurgeAbsent(db,actor.ownerId,[request.scope])
    const preview=await this.inspect(db,actor,request.scope)
    if(preview.previewHash!==request.previewHash)throw stale()
    if(preview.blockers.length)throw new WorkError('teloa/conflict','团队仍有未就绪项，保持归档状态。')

@@ -39,7 +39,7 @@ test('真实PG：独立员工创建、资料修改和职责修订固定完整定
  const api=createTeamConfigurationApi(createTeamConfigurationHandler(f.owner,async()=>f.actor.scopeIds,async()=>f.history),f.owner)
  assert.deepEqual(await api.get('SOC',3),third);const page=await api.history('SOC');assert.equal(page.items[0]?.employees,1);assert.ok(page.items[0]?.coverage.some(item=>item==='employee-definitions'))
  const comparison=await api.compare('SOC',1);assert.deepEqual(comparison.target,first);assert.deepEqual(comparison.current,third.snapshot);assert.equal(comparison.currentRevisionHash,third.hash);assert.equal(comparison.matchesCurrentRevision,true)
- assert.equal(comparison.differences.length,1);assert.equal(comparison.differences[0]?.layer,'employee-definitions');assert.equal(comparison.differences[0]?.action,'replace');assert.deepEqual(comparison.unrecordedLayers,['application-connections','package-instances','automation-definitions'])
+ assert.equal(comparison.differences.length,1);assert.equal(comparison.differences[0]?.layer,'employee-definitions');assert.equal(comparison.differences[0]?.action,'replace');assert.deepEqual(comparison.unrecordedLayers,['application-connections','package-instances','automation-definitions','application-adoptions'])
  assert.deepEqual((await api.compare('SOC',3)).differences,[]);assert.deepEqual(await f.current(),{revision:third,matchesCurrent:true},'比较不增加修订或改变定义')
  assert.ok(page.items.every(item=>!('snapshot' in item)));assert.equal((await f.current('AppSec')).revision,null)
  await f.roles.ensurePersonalTwin(f.owner);assert.equal((await f.current('general')).revision,null,'个人分身不计为团队员工')

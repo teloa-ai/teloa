@@ -3,6 +3,7 @@ import {WorkError,isBusinessScopeKey,taskInput,roleDefinition,readTeamConfigurat
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
 import {teamConfigurationInstanceTables} from './team-configuration-package-instances.ts'
+import {initializeTeamPurgeCommands,assertTeamPurgeAbsent} from './team-purge-command-state.ts'
 import {compareTeamConfiguration,readTeamConfigurationComparison,type TeamConfigurationComparison} from '@teloa/contract'
 
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队资源组合修订记录不完整。')
@@ -16,7 +17,7 @@ function authorize(actor:TeamConfigurationActor,scope:unknown):asserts scope is 
  if(!actor||typeof actor.ownerId!=='string'||!actor.ownerId.trim()||actor.ownerId.length>128||!Array.isArray(actor.scopeIds)||!isBusinessScopeKey(scope)||!actor.scopeIds.includes(scope))throw new WorkError('teloa/forbidden','只能读取获准业务的资源组合修订。')
 }
 
-export async function initializeTeamConfigurationRevisions(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeTeamConfigurationRevisions(pool:Pool):Promise<void>{await initializeTeamPurgeCommands(pool);await pool.query(`
  select pg_advisory_xact_lock(hashtextextended('teloa-team-configuration-revisions:'||current_schema(),0));
  create table if not exists teloa_team_configuration_revisions(
   owner_id text not null,scope text not null,version integer not null check(version>0),
@@ -151,6 +152,7 @@ export async function beginTeamConfigurationChange(db:PoolClient,owner:string,sc
  if(outer){await assertTeamConfigurationChangeScopes(db,owner,scopes,outer);return []}
  const unique=[...new Set(scopes)].sort(),starts:ChangeStart[]=[]
  for(const scope of unique)await lockBusinessConfiguration(db,owner,scope)
+ await assertTeamPurgeAbsent(db,owner,unique)
  for(const scope of unique)starts.push({db,owner,scope,head:await head(db,owner,scope),snapshot:await readTeamConfigurationCompositionInTransaction(db,owner,scope)})
  return starts
 }

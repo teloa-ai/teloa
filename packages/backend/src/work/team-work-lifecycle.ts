@@ -1,10 +1,11 @@
 import type {Pool,PoolClient} from 'pg'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {resumeTeamPlanBoundaries} from './team-plan-recovery.ts'
+import {initializeTeamPurgeCommands,assertTeamPurgeAbsent,refuseTeamPurge} from './team-purge-command-state.ts'
 import {WorkError,readIndustryUnloadProgress,readIndustryUnloadCancellation,type IndustryUnloadRequest,type IndustryUnloadCancellation,type IndustryUnloadBlocker,type IndustryUnloadProgress} from '@teloa/contract'
 
 /** 生命周期不进入团队配置回滚；归档不撤销员工、凭据或已受理工作的授权。 */
-export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await initializeTeamPurgeCommands(pool);await pool.query(`
  select pg_advisory_xact_lock(hashtextextended('teloa/team-work-lifecycle-schema',0));
  create table if not exists teloa_team_work_gates(
   owner_id text not null,scope text not null,state text not null check(state in ('draining','archived')),
@@ -77,7 +78,10 @@ async function assertTeamGate(db:PoolClient,owner:string,scopes:readonly string[
  const locks=(await db.query('select scope,pg_try_advisory_xact_lock_shared(hashtextextended(lock_key,0)) as locked from unnest($1::text[],$2::text[]) as gates(scope,lock_key)',[unique,unique.map(scope=>key(owner,scope))])).rows
  if(locks.length!==unique.length)throw corrupt()
  for(const row of locks)if(row.locked!==true)throw new WorkError('teloa/conflict','团队状态正在切换，请稍后重试。',{reason:'team-lifecycle-changing',scope:row.scope})
- const rows=(await db.query('select scope,state from teloa_team_work_gates where owner_id=$1 and scope=any($2::text[]) order by scope',[owner,unique])).rows
+ const rows=(await db.query(`select scope,state,false purging,null::text purge_phase from teloa_team_work_gates where owner_id=$1 and scope=any($2::text[])
+  union all select f.scope,null,true,p.kind from teloa_team_purge_fences f left join teloa_team_purge_command_phases p using(owner_id,request_id)
+  where f.owner_id=$1 and f.scope=any($2::text[]) order by scope`,[owner,unique])).rows
+ const purge=rows.find(row=>row.purging);if(purge)refuseTeamPurge(purge.scope,purge.purge_phase)
  for(const row of rows){
   if(!['draining','archived'].includes(row.state))throw corrupt()
   if(row.state===allowed)continue
@@ -98,6 +102,7 @@ export async function lockTeamWorkLifecycle(db:PoolClient,owner:string,scope:str
 }
 
 export async function beginTeamUnload(db:PoolClient,owner:string,input:{scope:string;loadId:string;requestId:string;mappingHash:string;now:string}):Promise<void>{
+ await assertTeamPurgeAbsent(db,owner,[input.scope])
  const prior=(await db.query('select * from teloa_team_work_gates where owner_id=$1 and (scope=$2 or request_id=$3)',[owner,input.scope,input.requestId])).rows
  if(prior.length){
   // 已归档业务可以准备资源，再移除准备项；该清理不能顺带恢复业务接收工作。
