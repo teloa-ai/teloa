@@ -77,6 +77,7 @@ export {TeamPurgeArtifactStepService,type TeamPurgeArtifactStepPorts,type TeamPu
 export {TeamPurgeArtifactSnapshotStepService,type TeamPurgeArtifactSnapshotReceipt} from './work/team-purge-artifact-snapshot-step.ts'
 export {prepareTeamPurgeArtifactRecords,type TeamPurgeArtifactRecords} from './work/team-purge-artifact-preparation.ts'
 export {prepareTeamPurgeTaskRecords,type TeamPurgeTaskRecords,type TeamPurgeTaskDependency} from './work/team-purge-task-preparation.ts'
+export {TeamPurgeTaskStepService,type TeamPurgeTaskReceipt} from './work/team-purge-task-step.ts'
 export {prepareTeamPurgePublicationRules,type TeamPurgePublicationRules} from './work/team-purge-publication-rules.ts'
 export {TeamPurgePublicationRuleStepService,type TeamPurgePublicationRuleReceipt} from './work/team-purge-publication-rule-step.ts'
 export type {TeamPurgeArtifactDependency} from './work/team-purge-artifact-references.ts'

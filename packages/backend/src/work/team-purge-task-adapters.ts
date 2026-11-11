@@ -1,3 +1,6 @@
+import {WorkError} from '@teloa/contract'
+import type {TeamPurgeManifest,TeamPurgeDatabaseRow} from './team-purge-manifests.ts'
+
 /** 固定任务台账及已知引用；仅供内部清单读取，不接受客户端提供表名、关联列或任务集合。 */
 type Adapter=Readonly<{table:string;keys:readonly string[];task:string;owner?:string;from?:string;history?:boolean;textTask?:boolean}>
 export const teamPurgeTaskAdapters:readonly Adapter[]=[
@@ -53,13 +56,28 @@ export const teamPurgeTaskForeignKeys=[
 for(const list of [teamPurgeTaskAdapters,teamPurgeTaskDependencies]){for(const adapter of list){Object.freeze(adapter.keys);Object.freeze(adapter)}Object.freeze(list)}
 
 /** 正文只在数据库中做行摘要；最多观察 10001 行，用多出的一行证明超限而非返回截断结果。 */
-export function teamPurgeTaskFactsSql(adapters:readonly Adapter[],dependencies=false){
- const selects=adapters.map(adapter=>`(select '${adapter.table}' table_name,jsonb_build_object(${adapter.keys.map(key=>`'${key}',t.${key}`).join(',')}) key,
+export function teamPurgeTaskFactSql(adapter:Adapter,lock=false){
+ return `select '${adapter.table}' table_name,jsonb_build_object(${adapter.keys.map(key=>`'${key}',t.${key}`).join(',')}) key,
   encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') row_hash,p.id task_id,
   ${adapter.owner?`${adapter.owner} is not distinct from p.owner_id`:'true'} owner_valid,
   ${adapter.history?"coalesce(t.result->>'owner_id'=p.owner_id and t.result->>'id'=p.id::text and t.result->'definition'->>'scope'=$3,false)":'true'} history_valid
   from ${adapter.from??adapter.table+' t'} join teloa_tasks p on p.id${adapter.textTask?'::text':''}=${adapter.task}
-  where p.owner_id=$1 and p.id=any($2::uuid[]) and p.definition->>'scope'=$3 order by ${adapter.keys.map(key=>'t.'+key).join(',')},p.id limit 10001)`)
+  where p.owner_id=$1 and p.id=any($2::uuid[]) and p.definition->>'scope'=$3 order by ${adapter.keys.map(key=>'t.'+key).join(',')},p.id limit 10001${lock?' for update of t':''}`
+}
+export function teamPurgeTaskFactsSql(adapters:readonly Adapter[],dependencies=false){
+ const selects=adapters.map(adapter=>'('+teamPurgeTaskFactSql(adapter)+')')
  return `with facts as (${selects.join(' union all ')}) select table_name,key,row_hash,${dependencies?'array_agg(distinct task_id order by task_id) task_ids,bool_and(owner_valid) owner_valid,bool_and(history_valid) history_valid':'task_id,owner_valid,history_valid'} from facts
   ${dependencies?'group by table_name,key,row_hash':''} order by table_name,key::text ${dependencies?'':',task_id'} limit 10001`
+}
+
+export function teamPurgeTaskRows(manifest:TeamPurgeManifest):TeamPurgeDatabaseRow[]{
+ const known=new Map(teamPurgeTaskAdapters.map(adapter=>[adapter.table,adapter.keys])),deferred=new Set(teamPurgeTaskDependencies.map(adapter=>adapter.table)),rows:TeamPurgeDatabaseRow[]=[]
+ for(const row of manifest.body.database.rows){
+  if(row.action!=='purge')continue
+  const keys=known.get(row.table)
+  if(!keys){if((row.table.startsWith('teloa_task')||row.table.startsWith('teloa_handoff'))&&!deferred.has(row.table))throw new WorkError('teloa/dependency-unavailable','该任务记录尚无固定清除适配器。');continue}
+  if(Object.keys(row.key).sort().join(',')!==[...keys].sort().join(',')||'owner_id'in row.key&&row.key.owner_id!==manifest.body.ownerId)throw new WorkError('teloa/invalid-input','任务清除主键或本人身份不正确。')
+  rows.push(row)
+ }
+ return rows
 }
