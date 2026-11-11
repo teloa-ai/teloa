@@ -11,6 +11,7 @@ import {lockBusinessSnapshotWrites} from './business-warehouse.ts'
 import {assertTeamConfigurationChangeScopes,type TeamConfigurationActor,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {teamConfigurationHash} from './team-configuration-composition.ts'
 import {businessSyncMappings,prepareBusinessSyncBaselines,applyBusinessSyncBaselines,type PreparedBusinessSyncBaselines} from './business-sync-baseline.ts'
+import {assertStandaloneBusinessActionDependencies,readStandaloneBusinessActions} from './standalone-business-actions.ts'
 
 type Prepared={preview?:TeamConfigurationRestoreBusiness;blockers:TeamConfigurationRestoreBlocker[]}
 type Fixed={db:PoolClient;owner:string;current:BusinessConfigurationCurrent;target:BusinessConfigurationCurrent;synchronization:PreparedBusinessSyncBaselines}
@@ -24,11 +25,11 @@ export class TeamBusinessConfigurationRestore{
  private readonly prepared=new WeakMap<Prepared,Fixed>()
  readonly store:BusinessConfigurationStore;readonly definitions:Definitions;readonly identity:{now:()=>string}
  constructor(store:BusinessConfigurationStore,definitions:Definitions,identity:{now:()=>string}){this.store=store;this.definitions=definitions;this.identity=identity}
- async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,comparison:TeamConfigurationComparison,lock:boolean):Promise<Prepared>{
+ async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,comparison:TeamConfigurationComparison,lock:boolean,selected?:{source:typeof comparison.target.snapshot.businessConfiguration}):Promise<Prepared>{
   const difference=comparison.differences.find(d=>d.layer==='business-configuration'),blockers:TeamConfigurationRestoreBlocker[]=[]
   if(!difference)throw corrupt()
   const block=(code:TeamConfigurationRestoreBlocker['code'])=>{if(!blockers.some(b=>b.code===code))blockers.push({layer:'business-configuration',key:difference.key,code})}
-  const currentRef=comparison.current.businessConfiguration,targetRef=comparison.target.snapshot.businessConfiguration
+  const currentRef=comparison.current.businessConfiguration,targetRef=selected?selected.source:comparison.target.snapshot.businessConfiguration
   // 未受管配置不能通过清掉 marker 回落到包定义，也不能把恢复暗中变成接管。
   if(!currentRef||!targetRef){block('business-unavailable');return {blockers}}
   if(lock){
@@ -43,10 +44,13 @@ export class TeamBusinessConfigurationRestore{
   if(!same(current.manifest.sources,target.manifest.sources))block('business-source-change')
   const synchronization=await prepareBusinessSyncBaselines(db,actor.ownerId,comparison.scope,businessSyncMappings(before.definitions),businessSyncMappings(after.definitions),lock)
   try{
-   if(after.format===businessConfigurationFormatV2)await this.definitions.forConfigurationCandidateVersioned(db,actor.ownerId,after)
-   else await this.definitions.forConfigurationCandidate(db,actor.ownerId,after)
+   const bundles=after.format===businessConfigurationFormatV2?await this.definitions.forConfigurationCandidateVersioned(db,actor.ownerId,after):await this.definitions.forConfigurationCandidate(db,actor.ownerId,after)
+   if(selected){
+    const actions=await readStandaloneBusinessActions(db,actor.ownerId,comparison.scope,undefined,comparison.target.snapshot.packages.map(pack=>pack.loadId))
+    assertStandaloneBusinessActionDependencies(actions,bundles)
+   }
   }catch(error){
-   if(!(error instanceof WorkError)||!['teloa/invalid-input','teloa/source-unavailable','teloa/dependency-unavailable'].includes(error.code))throw error
+   if(!(error instanceof WorkError)||!['teloa/invalid-input','teloa/source-unavailable','teloa/dependency-unavailable',...(selected?['teloa/conflict']:[])].includes(error.code))throw error
    block('business-dependency-unavailable')
   }
   let impact:TeamConfigurationRestoreBusiness['impact']

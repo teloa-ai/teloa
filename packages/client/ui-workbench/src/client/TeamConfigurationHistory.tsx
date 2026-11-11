@@ -57,7 +57,7 @@ export function TeamConfigurationHistory({api,scope,restoreApi}:{api:TeamConfigu
   {history?.failed&&<p role="alert">{t(history.value?'teamConfiguration.failed':'teamConfiguration.initialFailed')} <button type="button" disabled={history.busy} onClick={()=>void readHistory()}>{t('common.retry')}</button></p>}
   {history?.value&&<>
    {!history.value.items.length&&<p>{t('teamConfiguration.empty')}</p>}
-   <ol className={css.revisions}>{history.value.items.map(item=><li key={item.version}><button type="button" aria-pressed={comparison?.version===item.version} aria-label={t('teamConfiguration.compare',{version:item.version})} onClick={()=>void compare(item.version)}><span>{t('teamConfiguration.revision',{version:item.version})}</span><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString(locale)}</time></button></li>)}</ol>
+   <ol className={css.revisions}>{history.value.items.map(item=><li key={item.version}><button type="button" aria-pressed={comparison?.version===item.version} aria-label={t('teamConfiguration.compare',{version:item.version})} onClick={()=>void compare(item.version)}><span>{t('teamConfiguration.revision',{version:item.version})}{item.change.kind==='configuration-restore-selection'&&` · ${t('teamConfiguration.restore.customCombination')}`}</span><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString(locale)}</time></button></li>)}</ol>
    {history.value.nextBefore!==null&&<button type="button" disabled={history.busy} onClick={()=>void readHistory(true)}>{t('teamConfiguration.more')}</button>}
   </>}
   {comparison&&<section className={css.comparison} aria-label={t('teamConfiguration.compared',{version:comparison.version})}>

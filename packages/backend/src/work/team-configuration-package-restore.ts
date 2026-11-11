@@ -3,7 +3,7 @@ import {industryUpgradePlanBlockers} from './industry-upgrade-plans.ts'
 import {industryUpgradeRunBlockers,industryUpgradeEmployeeIds} from './industry-upgrade-runs.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
-import {WorkError,automationRestorationDifferences,readTeamConfigurationComparison,readTeamConfigurationComposition,readTeamPackageRestoration,materializeTeamPackageRestoration,restorableInstanceKinds,teamConfigurationPackageInstanceKinds,teamPackageRestorationInstances,teamPackageRestorationChecksData,teamPackageRestorationNeedsResourceWrites,teamPackageKnowledgeResetLoads,type TeamConfigurationComparison,type TeamConfigurationPackage,type TeamPackageRestoration,type TeamConfigurationRevision} from '@teloa/contract'
+import {WorkError,automationRestorationDifferences,readTeamConfigurationComparison,readTeamConfigurationComposition,selectedTeamConfigurationComparison,readTeamPackageRestoration,materializeTeamPackageRestoration,restorableInstanceKinds,teamConfigurationPackageInstanceKinds,teamPackageRestorationInstances,teamPackageRestorationChecksData,teamPackageRestorationNeedsResourceWrites,teamPackageKnowledgeResetLoads,type TeamConfigurationComparison,type TeamConfigurationPackage,type TeamPackageRestoration,type TeamConfigurationRevision} from '@teloa/contract'
 import type {MarketContentStore} from '../market/content-store.ts'
 import type {IndustryLoadService,IndustryLoadRecord} from './industry-loads.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
@@ -18,13 +18,14 @@ import {preparedIndustryKnowledgeResource} from './industry-knowledge-dependenci
 import {preparePackageKnowledge,applyPackageKnowledge,type PreparedPackageKnowledge} from './team-configuration-package-knowledge.ts'
 import {preparePackageInstanceAdoptions,applyPackageInstanceAdoptions,type PreparedPackageInstanceAdoptions} from './team-configuration-package-instance-restore.ts'
 import {BusinessConfigurationStore} from './business-configuration-store.ts'
-import type {BusinessDefinitionSourceReader} from './business-definition-source.ts'
+import type {BusinessDefinitionSourceReader,BusinessDefinitionBundle} from './business-definition-source.ts'
 import {inspectBusinessStructureRecordImpact} from './business-configuration.ts'
 import {lockBusinessRuntime} from './business-runtime.ts'
 import {lockBusinessSnapshotWrites} from './business-warehouse.ts'
 import {businessDataRevision} from './business-data.ts'
 import type {KnowledgeAdoptionService} from './knowledge-adoptions.ts'
 import type {SkillAdoptionService} from '../market/skill-adoptions.ts'
+import {assertStandaloneBusinessActionDependencies,readStandaloneBusinessActions} from './standalone-business-actions.ts'
 
 const stale=()=>new WorkError('teloa/version-conflict','包布局或历史来源已变化，请重新核对恢复计划。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','历史包布局与固定加载记录不一致。')
@@ -37,13 +38,13 @@ export type PreparedTeamPackageRestoration={plan:TeamPackageRestoration;target:R
 
 /** 历史布局准备：新采用身份与原运行实例分离。资源写口接入前不单独提交布局。 */
 export class TeamPackageRestorationPlanner{
- private readonly proofs=new WeakMap<PreparedTeamPackageRestoration,{db:PoolClient;tx:string;digest:string;comparison:TeamConfigurationComparison}>()
- private readonly definitions:Pick<BusinessDefinitionSourceReader,'forPackageLayout'>|undefined
+ private readonly proofs=new WeakMap<PreparedTeamPackageRestoration,{db:PoolClient;tx:string;digest:string;comparison:TeamConfigurationComparison;selection?:readonly string[]}>()
+ private readonly definitions:(Pick<BusinessDefinitionSourceReader,'forPackageLayout'>&Partial<Pick<BusinessDefinitionSourceReader,'forScopeVersioned'>>)|undefined
  readonly automations=new TeamAutomationConfigurationRestore()
  readonly loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>;readonly market:Pick<MarketContentStore,'getInTransaction'>;readonly skills:SkillAdoptionService|undefined;readonly knowledge:KnowledgeAdoptionService|undefined
- constructor(loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>,market:Pick<MarketContentStore,'getInTransaction'>,skills?:SkillAdoptionService,knowledge?:KnowledgeAdoptionService,definitions?:Pick<BusinessDefinitionSourceReader,'forPackageLayout'>){this.loads=loads;this.market=market;this.skills=skills;this.knowledge=knowledge;this.definitions=definitions}
- async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,input:TeamConfigurationComparison,options:{lock?:boolean;outer?:TeamConfigurationChangeSet}={}):Promise<PreparedTeamPackageRestoration|undefined>{
-  const comparison=readTeamConfigurationComparison(input),{current,target}=comparison
+ constructor(loads:Pick<IndustryLoadService,'getInTransaction'|'pool'>,market:Pick<MarketContentStore,'getInTransaction'>,skills?:SkillAdoptionService,knowledge?:KnowledgeAdoptionService,definitions?:TeamPackageRestorationPlanner['definitions']){this.loads=loads;this.market=market;this.skills=skills;this.knowledge=knowledge;this.definitions=definitions}
+ async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,input:TeamConfigurationComparison,options:{lock?:boolean;outer?:TeamConfigurationChangeSet;selection?:readonly string[]}={}):Promise<PreparedTeamPackageRestoration|undefined>{
+  const historical=readTeamConfigurationComparison(input),comparison=selectedTeamConfigurationComparison(historical,options.selection),{current,target}=comparison
   if(comparison.ownerId!==actor.ownerId||!actor.scopeIds.includes(comparison.scope))throw new WorkError('teloa/forbidden','只能恢复当前本人的业务包布局。')
   const resetKnowledge=new Set(teamPackageKnowledgeResetLoads(current,target.snapshot))
   if(!comparison.differences.some(d=>d.layer==='package-layout')&&!resetKnowledge.size)return
@@ -80,13 +81,21 @@ export class TeamPackageRestorationPlanner{
   if(options.lock)await db.query('select id from teloa_industry_loads where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,ids])
   if(!same(await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,comparison.scope),current))throw stale()
   const storedTarget=(await db.query('select record_hash as hash,snapshot from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 and version=$3',[actor.ownerId,comparison.scope,target.version])).rows[0]
-  if(!storedTarget||storedTarget.hash!==target.hash||!same(storedTarget.snapshot,target.snapshot))throw corrupt()
+  if(!storedTarget||storedTarget.hash!==historical.target.hash||!same(storedTarget.snapshot,historical.target.snapshot))throw corrupt()
   const raw=(await db.query('select i.load_id,i.instance_id,i.status,l.configuration_adoption from teloa_industry_load_items i join teloa_industry_loads l on l.id=i.load_id where i.load_id=any($1::uuid[]) order by i.load_id,i.instance_id',[ids])).rows
   const skipped=new Map(raw.map(i=>[i.instance_id,i.status==='skipped'])),configurationAdoptions=new Map(raw.map(i=>[i.load_id,i.configuration_adoption]))
   const records=new Map<string,IndustryLoadRecord>(),applicationSources=new ApplicationAdoptionSources(db,actor.ownerId,this.market)
   for(const id of ids){
    const load=await this.loads.getInTransaction(db,actor.ownerId,{loadId:id});if(load.scope!==comparison.scope)throw new WorkError('teloa/forbidden','历史加载不属于当前业务。');records.set(id,load)
    await applicationSources.content(load.contentId,load.contentHash)
+  }
+  if(options.selection){
+   const historicalIds=new Set(historical.target.snapshot.packages.map(pack=>pack.loadId))
+   const retained=current.packages.filter(pack=>targetIds.has(pack.loadId)&&!historicalIds.has(pack.loadId)).map(pack=>records.get(pack.loadId)!)
+   if(sources.some(pack=>{
+    const source=records.get(pack.loadId)!
+    return retained.some(load=>load.space.id===source.space.id&&load.templateId===source.templateId&&load.standaloneResourceId===source.standaloneResourceId)
+   }))throw new WorkError('teloa/conflict','请一并选择要退出的当前包版本。',{reason:'team-restore-selection-dependencies'})
   }
   const store=new BusinessConfigurationStore(this.loads.pool),verifiedConfigurations=new Map<number,string>()
   for(const composition of [current,target.snapshot])for(const pack of composition.packages){
@@ -110,16 +119,25 @@ export class TeamPackageRestorationPlanner{
   }
   if(current.packages.some(p=>records.get(p.loadId)!.status!=='active'))throw stale()
   let dataImpact:TeamPackageRestoration['dataImpact'],structureHash:string|undefined
+  const layoutBundles=async(packages:readonly TeamConfigurationPackage[])=>{
+   if(!this.definitions)throw new WorkError('teloa/dependency-unavailable','恢复包布局前需要核对业务声明。')
+   const loads=packages.map(pack=>records.get(pack.loadId)!).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id))
+   return this.definitions.forPackageLayout(db,actor.ownerId,comparison.scope,loads)
+  }
+  let candidateBundles:BusinessDefinitionBundle[]|undefined
   if(checksData){
-   if(!this.definitions)throw new WorkError('teloa/dependency-unavailable','恢复包内对象前需要核对业务记录兼容性。')
-   const structure=async(packages:readonly TeamConfigurationPackage[])=>{
-    const loads=packages.map(pack=>records.get(pack.loadId)!).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id))
-    const bundles=await this.definitions!.forPackageLayout(db,actor.ownerId,comparison.scope,loads)
-    return {scope:comparison.scope,definitions:bundles.flatMap(bundle=>bundle.objectTypes.map(item=>({kind:'object-type' as const,definition:item.definition})))}
-   }
-   const before=await structure(current.packages),after=await structure(target.snapshot.packages)
+   const structure=(bundles:readonly BusinessDefinitionBundle[])=>({scope:comparison.scope,definitions:bundles.flatMap(bundle=>bundle.objectTypes.map(item=>({kind:'object-type' as const,definition:item.definition})))})
+   const before=structure(await layoutBundles(current.packages))
+   candidateBundles=await layoutBundles(target.snapshot.packages)
+   const after=structure(candidateBundles)
    structureHash=teamConfigurationHash({before,after})
    dataImpact={dataRevision:await businessDataRevision(db,actor.ownerId,comparison.scope),impact:await inspectBusinessStructureRecordImpact(db,actor.ownerId,after,before)}
+  }
+  if(options.selection&&!comparison.differences.some(d=>d.layer==='business-configuration')&&target.snapshot.packages.some(pack=>pack.items.some(item=>item.kind==='business-action'||item.kind==='business-view'))){
+   const actions=await readStandaloneBusinessActions(db,actor.ownerId,comparison.scope,undefined,[...targetIds])
+   const bundles=target.snapshot.businessConfiguration?await this.definitions?.forScopeVersioned?.(db,actor.ownerId,comparison.scope):candidateBundles??await layoutBundles(target.snapshot.packages)
+   if(!bundles)throw new WorkError('teloa/dependency-unavailable','恢复包布局前需要核对业务动作依赖。')
+   assertStandaloneBusinessActionDependencies(actions,bundles)
   }
   const sourceItems=sources.flatMap(p=>p.items.map(i=>i.carriedFrom??i.instanceId)),present=await presentTables(db,holders.map(h=>h.table)),parts=holders.filter(h=>present.has(h.table)).map(h=>`select '${h.kind}' kind,x.id,x.item_instance_id,coalesce(to_jsonb(x)->>'phase',to_jsonb(x)->>'state') phase,to_jsonb(x)->>'revision' revision,to_jsonb(x)->>'role_id' role_id,to_jsonb(x)->>'resource_id' resource_id from ${h.table} x where x.owner_id=$1 and x.item_instance_id=any($2::uuid[])`)
   const facts=parts.length?(await db.query(parts.join(' union all ')+' order by kind,item_instance_id',[actor.ownerId,sourceItems])).rows:[],instances=new Map(facts.map(f=>[f.kind+':'+f.item_instance_id,f]))
@@ -129,7 +147,7 @@ export class TeamPackageRestorationPlanner{
   const instanceAdoptions=await preparePackageInstanceAdoptions(db,actor.ownerId,comparison,removedLoadIds,restoredIds,!!options.lock,(id,digest)=>applicationSources.content(id,digest))
   const registerAgain=new Set(instanceAdoptions?.registerAgain)
   const targetInstances='packageInstances'in target.snapshot?new Set(target.snapshot.packageInstances.map(item=>item.loadId+':'+item.itemInstanceId)):undefined
-  const seed=['team-package-restore/v1',actor.ownerId,comparison.scope,comparison.currentRevisionHash,comparison.comparisonHash],restored=sources.map(p=>{
+  const seed=['team-package-restore/v1',actor.ownerId,comparison.scope,comparison.currentRevisionHash,comparison.comparisonHash,...options.selection?[options.selection]:[]],restored=sources.map(p=>{
    const items=p.items.map(i=>{
     const original=i.carriedFrom??i.instanceId,exists=instances.has(i.kind+':'+original)
     const native=(teamConfigurationPackageInstanceKinds as readonly string[]).includes(i.kind)
@@ -166,7 +184,7 @@ export class TeamPackageRestorationPlanner{
   }
   const automations=automationRestorationDifferences(comparison,plan).length?await this.automations.prepareInTransaction(db,actor,comparison,!!options.lock,options.outer,plan):undefined
   const prepared={...automations?{automations}:{},plan,target:materializeTeamPackageRestoration(current,target.snapshot,plan),sources:sources.map(p=>records.get(p.loadId)!),base,applicable:!teamPackageRestorationNeedsResourceWrites(current,target.snapshot,plan)&&!automations?.blockers.length,...applications?{applications}:{},...skills?{skills}:{},...knowledge?{knowledge}:{},...instanceAdoptions?{instanceAdoptions}:{}}
-  if(options.lock)this.proofs.set(prepared,{db,tx:(await db.query('select txid_current()::text id')).rows[0].id,digest:teamConfigurationHash(prepared),comparison})
+  if(options.lock)this.proofs.set(prepared,{db,tx:(await db.query('select txid_current()::text id')).rows[0].id,digest:teamConfigurationHash(prepared),comparison:historical,...options.selection?{selection:[...options.selection]}:{}})
   return prepared
  }
  async applyInTransaction(db:PoolClient,actor:TeamConfigurationActor,prepared:PreparedTeamPackageRestoration,requestId:string,outer:TeamConfigurationChangeSet,now:string):Promise<void>{
@@ -174,7 +192,7 @@ export class TeamPackageRestorationPlanner{
   if(!proof||proof.db!==db||proof.digest!==teamConfigurationHash(prepared)||(await db.query('select txid_current()::text id')).rows[0].id!==proof.tx)throw new WorkError('teloa/forbidden','只能提交当前团队事务中完整核验的包恢复计划。')
   if(!prepared.applicable)throw new WorkError('teloa/conflict','关联资源的恢复写口尚未全部就绪。')
   await assertTeamConfigurationChangeScopes(db,actor.ownerId,[proof.comparison.scope],outer)
-  const refreshed=await this.prepareInTransaction(db,actor,proof.comparison,{lock:true,outer});if(!refreshed||!same(refreshed,prepared))throw stale()
+  const refreshed=await this.prepareInTransaction(db,actor,proof.comparison,{lock:true,outer,...proof.selection?{selection:proof.selection}:{}});if(!refreshed||!same(refreshed,prepared))throw stale()
   this.proofs.delete(prepared)
   const {plan}=prepared,owner=actor.ownerId,scope=proof.comparison.scope
   const spaces=[...new Set([...prepared.sources.map(s=>s.space.id),...(await db.query('select distinct space_id from teloa_industry_loads where owner_id=$1 and id=any($2::uuid[])',[owner,plan.removedLoadIds])).rows.map(r=>String(r.space_id))])].sort()

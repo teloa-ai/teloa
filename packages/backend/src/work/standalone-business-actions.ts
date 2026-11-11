@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {WorkError,readBusinessActionDefinition,type BusinessActionDefinition,type BusinessActionRecord} from '@teloa/contract'
-import type {BusinessObjectTypeRecordVersioned} from './business-definition-source.ts'
+import type {BusinessDefinitionBundleVersioned,BusinessObjectTypeRecordVersioned} from './business-definition-source.ts'
 
 export function assertBusinessActionObject(action:BusinessActionDefinition,object:BusinessObjectTypeRecordVersioned|undefined){
  if(!object||object.definition.id!==action.objectType)throw new WorkError('teloa/conflict','所选业务缺少动作使用的对象类型：'+action.objectType+'。')
@@ -10,8 +10,18 @@ export function assertBusinessActionObject(action:BusinessActionDefinition,objec
  if(missing?.from==='field')throw new WorkError('teloa/conflict','业务动作需要对象字段：'+missing.field+'。')
 }
 
-/** 仅从当前团队已采用的固定动作读取目录，依赖工件在发起工作时另行核验。 */
-export async function readStandaloneBusinessActions(db:PoolClient,owner:string,scope:string,id?:string):Promise<BusinessActionRecord[]>{
+export function assertStandaloneBusinessActionDependencies(actions:readonly BusinessActionRecord[],bundles:readonly BusinessDefinitionBundleVersioned[]){
+ const objects=new Map(bundles.flatMap(bundle=>bundle.objectTypes.map(record=>[record.definition.id,record] as const)))
+ const packaged=new Set(bundles.flatMap(bundle=>bundle.actions.map(record=>record.definition.id)))
+ for(const {definition} of actions){
+  if(packaged.has(definition.id))throw new WorkError('teloa/conflict','业务动作标识与所选包内动作冲突。')
+  assertBusinessActionObject(definition,objects.get(definition.objectType))
+ }
+}
+
+/** 目录读取当前采用。配置恢复可用已核对的候选加载检查同一固定定义。 */
+export async function readStandaloneBusinessActions(db:PoolClient,owner:string,scope:string,id?:string,loadIds?:readonly string[]):Promise<BusinessActionRecord[]>{
+ if(loadIds?.length===0)return []
  const {rows}=await db.query(`select l.id load_id,l.content_hash,i.local_id,i.version,c.metadata->>'scope' fixed_scope,
   c.metadata->>'format' format,f.file_hash,f.bytes
   from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id and i.local_id=l.standalone_resource_id
@@ -19,9 +29,9 @@ export async function readStandaloneBusinessActions(db:PoolClient,owner:string,s
   left join lateral jsonb_array_elements(c.provides) p(value) on p.value->>'resourceId'=i.local_id
    and p.value->>'kind'=i.kind and p.value->>'version'=i.version
   left join teloa_market_files f on f.content_id=c.id and f.path=p.value->>'path'
-  where l.owner_id=$1 and l.scope=$2 and l.status='active' and i.kind='business-action' and i.status='pending-adapter'
+  where l.owner_id=$1 and l.scope=$2 and ${loadIds?'l.id=any($4::uuid[])':"l.status='active'"} and i.kind='business-action' and i.status='pending-adapter'
    and ($3::text is null or i.local_id=$3)
-  order by i.local_id,l.id`,[owner,scope,id??null])
+  order by i.local_id,l.id`,[owner,scope,id??null,...(loadIds?[loadIds]:[])])
  const seen=new Set<string>()
  return rows.map(row=>{
   if(seen.has(row.local_id))throw new WorkError('teloa/conflict','此业务中有多个同标识的独立动作，请核对采用记录。')

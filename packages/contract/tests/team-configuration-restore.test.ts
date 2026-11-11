@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt} from '../src/team-configuration-restore.ts'
-import {compareTeamConfiguration} from '../src/team-configuration-comparison.ts'
-import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreKnowledgeFixture,restorePackageKnowledgeFixture,restoreApplicationsFixture,restoreApplicationAdoptionsFixture,restoreId} from './fixtures/team-configuration-restore.ts'
+import {compareTeamConfiguration,selectTeamConfigurationSnapshot} from '../src/team-configuration-comparison.ts'
+import {restoreFixture,restoreBusinessFixture,restoreSkillsFixture,restoreKnowledgeFixture,restorePackageKnowledgeFixture,restoreApplicationsFixture,restoreApplicationAdoptionsFixture,restoreId,restoreHash} from './fixtures/team-configuration-restore.ts'
 test('应用恢复准备准确覆盖连接与默认选择，缺失员工影响、跨目标或夹带授权均拒绝',()=>{
  const f=restoreApplicationsFixture(2),plan=f.preview.applicationConfiguration!;assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)
  const {applicationConfiguration:_,...missing}=f.preview;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
@@ -39,6 +39,20 @@ test('恢复请求仅绑定业务、历史修订、原请求与预览摘要，�
  const f=restoreFixture();assert.deepEqual(readTeamConfigurationRestoreConfirm(f.request),f.request)
  for(const patch of [{ownerId:'other'},{authorized:true},{version:0},{version:2147483648},{previewHash:'bad'},{requestId:'bad'}])assert.throws(()=>readTeamConfigurationRestoreConfirm({...f.request,...patch}))
  assert.throws(()=>readTeamConfigurationRestoreRequest({scope:'SOC',version:1,fields:{}}))
+})
+test('所选恢复与完整恢复分别核验，禁止夹带未选变化、缺失依赖或更换基线',()=>{
+ const f=restoreBusinessFixture(),selection=[`employee-definitions:${f.roleId}`],snapshot=selectTeamConfigurationSnapshot(f.current.snapshot,f.target.snapshot,selection)
+ const body={comparison:f.comparison,selection,employees:f.preview.employees,blockers:[]},preview={...body,previewHash:restoreHash(body)}
+ assert.deepEqual(readTeamConfigurationRestorePreview(preview),preview)
+ assert.throws(()=>readTeamConfigurationRestorePreview({...preview,businessConfiguration:f.preview.businessConfiguration}))
+ const request={...f.request,previewHash:preview.previewHash,selection},whole=f.receipt(f.request),{hash:_,...old}=whole.result
+ const revision={...old,change:{kind:'configuration-restore-selection',requestId:request.requestId},snapshot,snapshotHash:restoreHash(snapshot)},result={...revision,hash:restoreHash(revision)}
+ const {receiptHash:__,...full}=whole,receipt={...full,request,result,selectionBase:f.current},checked={...receipt,receiptHash:restoreHash(receipt)}
+ assert.deepEqual(readTeamConfigurationRestoreReceipt(checked),checked)
+ for(const change of [{selectionBase:f.target},{result:whole.result},{result:{...result,snapshot:f.target.snapshot}},{request:f.request}])assert.throws(()=>readTeamConfigurationRestoreReceipt({...checked,...change}))
+ for(const invalid of [[],[selection[0],selection[0]],['employee-definitions:x','business-configuration:configuration'],['unbounded:key:with spaces']])assert.throws(()=>readTeamConfigurationRestoreConfirm({...request,selection:invalid}))
+ const knowledge=restoreKnowledgeFixture('SOC',2,true),employee=knowledge.comparison.differences.find(row=>row.layer==='employee-definitions')!
+ assert.throws(()=>selectTeamConfigurationSnapshot(knowledge.current.snapshot,knowledge.target.snapshot,[employee.key]),{code:'teloa/conflict',details:{reason:'team-restore-selection-dependencies'}})
 })
 test('恢复预览不得遗漏员工状态、阻塞项或未知覆盖，不允许假的暂停及未接通层继续确认',()=>{
  const f=restoreFixture();assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)

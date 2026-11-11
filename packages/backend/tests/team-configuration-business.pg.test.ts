@@ -1,6 +1,7 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {fileURLToPath} from 'node:url'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError,compareTeamConfiguration,type DigitalRole,type RoleDefinition} from '@teloa/contract'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
@@ -23,12 +24,21 @@ import {businessWorkSourceReader} from '../src/work/business-work-event-source.t
 import {BusinessDataService} from '../src/work/business-data.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
+import {PlanService} from '../src/work/plans.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
 import {TeamBusinessConfigurationRestore} from '../src/work/team-configuration-business.ts'
+import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
+import {IndustryLoadService} from '../src/work/industry-loads.ts'
+import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
+import {MarketContentStore} from '../src/market/content-store.ts'
+import {MarketLibraryService} from '../src/market/library.ts'
+import {readStandaloneBusinessActions} from '../src/work/standalone-business-actions.ts'
 import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
+import {createTeamConfigurationHandler} from '../../harness-dsh/src/team-configuration.ts'
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
+import {ownerAuthority} from './role-work-test-fixture.ts'
 import type {BusinessSyncFetchInput,BusinessSyncFetchPage} from '../src/work/business-sync-sources.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
@@ -45,7 +55,7 @@ function services(database=pool){
  return {drafts,store,definitions,runtime,warehouse,roles,lifecycle,history,business,seal,records,apply,preview,restore,pages}
 }
 const roleFields=(role:DigitalRole):RoleDefinition=>{const {id,ownerId,version,state,createdAt,updatedAt,...fields}=role;return fields}
-async function fixture(options:{v2?:boolean;unique?:boolean;mapping?:boolean;employee?:boolean}={}){
+async function fixture(options:{v2?:boolean;unique?:boolean;mapping?:boolean;employee?:boolean;plan?:boolean}={}){
  const s=services(),actor={ownerId:randomUUID(),scopeIds:[] as string[]},owner=actor.ownerId
  let draft=await s.drafts.begin(actor,{requestId:randomUUID(),title:'原业务',format:options.v2?'teloa.business-configuration/v2':'teloa.business-configuration/v1'})
  const scope=draft.scope,object={format:options.v2?'teloa.business-object-type/v2':'teloa.business-object-type/v1',id:'ticket',version:'1.0.0',domain:scope,title:'原工单',unit:'条',lead:'跟进事项',sourceId:draft.candidate.sources[0]!.sourceId,fields:[{name:'state',label:'阶段',type:'enum',required:true,from:'原阶段',values:['新建','完成']}],...options.unique?{constraints:{uniqueFields:['state']}}:{}}
@@ -60,13 +70,17 @@ async function fixture(options:{v2?:boolean;unique?:boolean;mapping?:boolean;emp
  await adopt(draft)
  let role:DigitalRole|undefined
  if(options.employee!==false)role=await s.roles.create(owner,{requestId:randomUUID(),fields:{name:'分析员',kind:'employee',scopes:[scope],duty:'原职责',dataScope:'原资料',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
+ const plans=new PlanService(pool,identity,undefined,ownerAuthority),trigger={kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}
+ const planFields={title:'原核对计划',goal:'核对工单',scope,dataScope:'获准工单',delivery:'核对记录',trigger,notificationPolicy:'attention'}
+ const plan=options.plan&&role?await plans.create(owner,{requestId:randomUUID(),source:{kind:'manual'},fields:{...planFields,roleId:role.id,expectedRoleVersion:role.version}}):undefined
  const target=(await s.history.current(actor,{scope})).revision!,original=(await s.apply.current(actor,{scope}))!
  const change=async(patch:unknown)=>{let d=await s.drafts.begin(actor,{requestId:randomUUID(),scope,title:'继续调整'});d=await s.drafts.revise(actor,{requestId:randomUUID(),draftId:d.id,expectedRevision:d.revision,patch});return adopt(d)}
  await change({title:'新版业务',upsertDefinitions:definitions.filter(d=>d.kind!=='source-mapping').map(d=>({...d,definition:{...d.definition,title:'新版'+d.definition.title}})),upsertPages:pages.map(p=>({...p,title:'新版'+p.title}))})
+ if(plan)await plans.change(owner,{requestId:randomUUID(),planId:plan.id,expectedVersion:plan.version,expectedConfigVersion:plan.configVersion,action:'update',fields:{title:'新版核对计划',goal:planFields.goal,dataScope:planFields.dataScope,delivery:planFields.delivery,trigger,notificationPolicy:planFields.notificationPolicy}})
  if(role)await s.roles.edit(owner,{roleId:role.id,expectedVersion:role.version,expectedProfile:{name:role.name},fields:{...roleFields(role),duty:'新版职责'}})
  const current=()=>s.history.current(actor,{scope}),preview=async(revision=target)=>s.restore.preview(actor,{scope,version:revision.version}),command=async(revision=target)=>({requestId:randomUUID(),scope,version:revision.version,previewHash:(await preview(revision)).previewHash})
  const create=(state='新建')=>({requestId:randomUUID(),scope,type:'ticket',title:'现有记录',summary:'保留资料',fields:[{name:'state',value:state}]})
- return {...s,owner,actor,scope,target,original,role,object,view,widget,dashboard,mapping,initialDefinitions:definitions,pagesDefinition:pages,adopt,change,current,restorePreview:preview,command,create}
+ return {...s,owner,actor,scope,target,original,role,plan,plans,object,view,widget,dashboard,mapping,initialDefinitions:definitions,pagesDefinition:pages,adopt,change,current,restorePreview:preview,command,create}
 }
 async function rows(owner:string,tables:string[]){const result:Record<string,unknown>={};for(const table of tables)result[table]=(await pool.query(`select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]'::jsonb) rows from ${table} t where owner_id=$1`,[owner])).rows[0].rows;return result}
 const configurationTables=['teloa_business_scopes','teloa_business_configuration_versions','teloa_business_configuration_heads','teloa_business_local_definitions','teloa_business_local_definition_heads','teloa_team_configuration_revisions','teloa_team_configuration_heads','teloa_team_configuration_restores','teloa_roles','teloa_business_sync_baselines','teloa_business_sync_baseline_objects']
@@ -266,6 +280,119 @@ test('历史记录包括已归档版本不兼容时阻止整次恢复，不修�
  await assert.rejects(f.restore.confirm(f.actor,await f.command()),{code:'teloa/conflict'});assert.deepEqual(await rows(f.owner,[...configurationTables,...preservedTables]),before)
  const g=await fixture({v2:true,unique:true}),{constraints,...object}=g.object;await g.change({upsertDefinitions:[{kind:'object-type',definition:object}]});await g.records.create(g.actor,g.create());await g.records.create(g.actor,g.create())
  assert.ok((await g.restorePreview()).blockers.some(b=>b.code==='business-data-incompatible'));const unchanged=await g.current();await assert.rejects(g.restore.confirm(g.actor,await g.command()),{code:'teloa/conflict'});assert.deepEqual(await g.current(),unchanged)
+})
+test('真实历史页在整包数据不兼容时批量恢复员工与计划，丢回包后保留同一份定制组合',{timeout:90000},async t=>{
+ const f=await fixture({v2:true,plan:true}),scope=f.scope,version=f.target.version,plan=f.plan!,role=f.role!
+ await f.change({upsertDefinitions:[{kind:'object-type',definition:{...f.object,fields:[{...f.object.fields[0],values:['新建','完成','挂起']}]}}]})
+ const record=await f.records.create(f.actor,f.create('挂起')),before=(await f.current()).revision!,configuration=await f.apply.current(f.actor,{scope})
+ const selection=[`automation-definitions:${plan.id}`,`employee-definitions:${role.id}`].sort()
+ const prepared=await f.restore.preview(f.actor,{scope,version,selection})
+ assert.deepEqual(prepared.blockers,[]);assert.equal(prepared.businessConfiguration,undefined)
+ const command={scope,version,selection,requestId:randomUUID(),previewHash:prepared.previewHash}
+ await assert.rejects(f.restore.confirm(f.actor,{...command,selection:selection.slice(0,1)}),{code:'teloa/version-conflict'})
+ let allowed=true
+ const revoked=services(intercept(pool,sql=>{if(sql.startsWith('insert into teloa_team_configuration_restores'))allowed=false}))
+ revoked.seal.assertCurrent=()=>{if(!allowed)throw new WorkError('teloa/forbidden','确认失效')}
+ await assert.rejects(revoked.restore.confirm(f.actor,command),{code:'teloa/forbidden'})
+ assert.equal(allowed,false);assert.deepEqual((await f.current()).revision,before)
+ assert.equal((await f.plans.get(f.owner,{planId:plan.id})).triggerRetirement,undefined)
+
+ const {build}=await import('vite')
+ // @ts-expect-error 复用工作树的浏览器加载器。
+ const {loadPlaywright,launchOptions}=await import('../../client/ui-workbench/tests/fixtures/load-playwright.mjs')
+ const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url)),entry=root+'__team_selected_restore.tsx'
+ const source=`import React from 'react';import {createRoot} from 'react-dom/client';
+ import {TeamConfigurationHistory} from '${client}TeamConfigurationHistory.tsx';
+ import {createTeamConfigurationApi} from '${client}team-configuration-api.ts';
+ import {createTeamConfigurationRestoreApi} from '${client}team-configuration-restore-api.ts';
+ import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';
+ import {ThemePresenter} from '${client}theme-presenter.ts';import tokens from '${client}theme-tokens.module.css';
+ document.body.classList.add(tokens.tokens);new ThemePresenter().apply({active:{colorScheme:'dark',tokens:{}},fontSizes:{text:20,code:18,terminal:18}});
+ const owner=${JSON.stringify(f.owner)},scope=${JSON.stringify(scope)},locale={locale:'zh-CN',dshLocale:'zh-CN',revision:1};
+ const call=async(endpoint,payload)=>{const r=await(await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})})).json();if(!r.ok)throw Object.assign(Error(r.message),{code:r.code,details:r.details});return r.value};
+ const journal={read:()=>localStorage.getItem('restore'),write:v=>localStorage.setItem('restore',v),clear:()=>localStorage.removeItem('restore')};
+ createRoot(document.getElementById('root')).render(<I18nProvider runtime={{getSnapshot:()=>locale,subscribe:()=>()=>{},t:(key,params)=>translateMessage('zh-CN',key,params)}}><TeamConfigurationHistory scope={scope} api={createTeamConfigurationApi(call,owner)} restoreApi={createTeamConfigurationRestoreApi(call,owner,journal)}/></I18nProvider>);`
+ const output=await build({root,configFile:false,logLevel:'error',resolve:{alias:{'@teloa/contract':root+'packages/contract/src/index.ts'}},
+  plugins:[{name:'team-selected-restore',enforce:'pre',resolveId:id=>id.endsWith('team-selected-restore')?entry:null,load:id=>id===entry?source:null}],
+  define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:'team-selected-restore',name:'TeamSelectedRestore',formats:['iife']}}})
+ const bundle=Array.isArray(output)?output[0]:output;assert.ok(bundle&&'output'in bundle)
+ const script=bundle.output.find(part=>part.type==='chunk')!.code,styles=bundle.output.flatMap(part=>part.type==='asset'&&part.fileName.endsWith('.css')?[String(part.source)]:[]).join('\n')
+ const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())
+ const page=await browser.newPage({viewport:{width:390,height:900}}),errors:Error[]=[],calls:{endpoint:string;payload:unknown}[]=[]
+ page.on('pageerror',(error:Error)=>errors.push(error))
+ const scopes=async()=>[scope],history=createTeamConfigurationHandler(f.owner,scopes,async()=>f.history),restore=createTeamConfigurationRestoreHandler(f.owner,scopes,async()=>f.restore)
+ let loseConfirm=true
+ await page.route('http://127.0.0.1/**',async (route:any)=>{
+  const path=new URL(route.request().url()).pathname
+  if(path==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><meta charset="utf-8"><style>${styles}</style><div id="root"></div><script src="/fixture.js"></script>`})
+  if(path==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:script})
+  if(path!=='/rpc')return route.abort()
+  const {endpoint,payload}=route.request().postDataJSON();calls.push({endpoint,payload})
+  try{
+   const value=endpoint.startsWith('team-configuration/restore/')?await restore(endpoint,payload,f.seal):await history(endpoint,payload)
+   if(endpoint.endsWith('/confirm')&&loseConfirm){loseConfirm=false;return route.abort('failed')}
+   return route.fulfill({json:{ok:true,value}})
+  }catch(error){const failure=error as WorkError;return route.fulfill({json:{ok:false,code:failure.code,message:failure.message,details:failure.details}})}
+ })
+ await page.goto('http://127.0.0.1/')
+ await page.getByRole('button',{name:'比较修订 '+version,exact:true}).click()
+ const region=page.getByRole('region',{name:'恢复配置',exact:true}),choose=region.getByText('仅恢复所选资源',{exact:true})
+ await region.getByRole('button',{name:'核对恢复条件',exact:true}).click()
+ await region.getByRole('region',{name:'配置对记录的影响',exact:true}).getByText(/1 条记录/).first().waitFor()
+ assert.equal(await region.getByRole('button',{name:'确认恢复配置',exact:true}).count(),0)
+ const count=calls.length
+ await choose.click();await region.getByRole('checkbox',{name:/原核对计划/}).check();await region.getByRole('checkbox',{name:/分析员/}).check()
+ assert.equal(calls.length,count)
+ await region.getByRole('button',{name:'核对所选 2 项',exact:true}).click()
+ await region.getByText('所选 2 项资源将作为定制组合保存。',{exact:true}).waitFor()
+ assert.equal(await region.getByRole('region',{name:'配置对记录的影响',exact:true}).count(),0)
+ const confirm=region.getByRole('button',{name:'确认恢复所选资源',exact:true})
+ assert.equal(await confirm.isDisabled(),true)
+ await region.getByRole('checkbox',{name:/我确认恢复上述配置/}).check();await confirm.click()
+ await region.getByRole('button',{name:'核对原恢复请求',exact:true}).waitFor()
+ await page.reload();await page.getByRole('button',{name:'比较修订 '+version,exact:true}).click()
+ await region.getByRole('button',{name:'核对原恢复请求',exact:true}).click()
+ await region.getByText(/已将所选资源恢复为定制组合/).waitFor()
+ const confirms=calls.filter(call=>call.endpoint.endsWith('/confirm'));assert.equal(confirms.length,2);assert.deepEqual(confirms[0],confirms[1]);assert.deepEqual((confirms[0]!.payload as {selection:string[]}).selection,selection)
+ assert.equal(await page.evaluate(()=>localStorage.getItem('restore')),null)
+ const result=(await f.current()).revision!
+ assert.equal(result.change.kind,'configuration-restore-selection');assert.equal(result.version,before.version+1)
+ await page.getByRole('button',{name:'比较修订 '+result.version,exact:true}).getByText(/定制组合/).waitFor()
+ assert.deepEqual(await f.apply.current(f.actor,{scope}),configuration)
+ assert.deepEqual(await f.records.get(f.actor,{scope,type:record.type,id:record.id}),record)
+ assert.equal((await f.roles.get(f.owner,role.id))!.duty,'原职责')
+ const restored=await f.plans.get(f.owner,{planId:plan.id});assert.equal(restored.id,plan.id)
+ assert.equal(restored.configurationRestoration?.configuration?.fields.title,'原核对计划')
+ const enabled=await f.plans.activateRestoredConfirmed(f.owner,{requestId:randomUUID(),planId:plan.id,expectedVersion:restored.version,restorationRequestId:restored.triggerRetirement!.requestId})
+ assert.equal(enabled.title,'原核对计划');assert.equal(enabled.state,'active')
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[])
+})
+test('兼容数据结构仍需复核未选独立动作的字段依赖，连同关联采用明确选择后方可恢复',async()=>{
+ const f=await fixture({v2:true}),{scope,owner,actor}=f,version=f.target.version
+ await f.change({upsertDefinitions:[{kind:'object-type',definition:{...f.object,fields:[...f.object.fields,{name:'tracking',label:'追踪编号',type:'text',required:false,from:'追踪编号'}]}}]})
+ const market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
+ const resource=(id:string,kind:string,path:string)=>({id,identity:{namespace:'example.restore-actions',name:id},kind,title:id,version:'1.0.0',required:true,source:{kind:'local',path}})
+ const files=Object.entries({
+  'teloa.json':{format:'teloa.business-package/v5',identity:{namespace:'example.restore-actions',name:'ticket-team'},purpose:'team',id:'ticket-team',title:'工单动作',version:'1.0.0',scope:'publisher',domain:'general',description:'追踪工单',resources:[resource('track','business-action','action.json'),resource('review','work-template','review.json')],relations:[],entrypoints:[]},
+  'action.json':{format:'teloa.business-action/v1',id:'track',version:'1.0.0',domain:'publisher',title:'追踪工单',objectType:'ticket',target:{kind:'work-template',localId:'review'},inputs:[{from:'field',field:'tracking'}]},
+  'review.json':{format:'teloa.work-template/v1',id:'review',version:'1.0.0',title:'工单追踪',domain:'general',description:'查看对应追踪编号',requirements:['追踪编号'],output:'追踪结果',skills:[]},
+ }).map(([path,body])=>({path,bytes:new TextEncoder().encode(JSON.stringify(body))}))
+ const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'追踪动作'},manifestPath:'teloa.json',references:[],files})
+ const {entry}=((await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['track']})).resources)[0]!
+ const adopted=await loads.adoptInstalledTeamResources(owner,{scope,requestId:randomUUID(),entryIds:[entry.id]},()=>{})
+ const actionLoad=adopted.items[0]!.loadId
+ const service=new TeamConfigurationRestoreService(pool,identity,f.roles,f.lifecycle,{authorize:async()=>f.seal},f.business,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(loads,market,undefined,undefined,f.definitions))
+ const selection=['business-configuration:configuration'],blocked=await service.preview(actor,{scope,version,selection})
+ assert.equal(blocked.businessConfiguration!.impact.blocked,false)
+ assert.ok(blocked.blockers.some(row=>row.code==='business-dependency-unavailable'))
+ await assert.rejects(service.confirm(actor,{scope,version,selection,requestId:randomUUID(),previewHash:blocked.previewHash}),{code:'teloa/conflict'})
+ const closed=[...selection,`package-layout:${actionLoad}`],preview=await service.preview(actor,{scope,version,selection:closed})
+ assert.deepEqual(preview.blockers,[])
+ const result=await service.confirm(actor,{scope,version,selection:closed,requestId:randomUUID(),previewHash:preview.previewHash})
+ assert.equal(result.result.snapshot.businessConfiguration?.hash,f.original.hash)
+ assert.equal((await f.roles.get(owner,f.role!.id))!.duty,'新版职责')
+ assert.equal((await loads.get(owner,{loadId:actionLoad})).status,'superseded')
+ const db=await pool.connect();try{assert.deepEqual(await readStandaloneBusinessActions(db,owner,scope),[])}finally{db.release()}
 })
 test('预览后新增兼容记录也使确认失效，重新预览才能恢复；不同请求并发只提交一份',async()=>{
  const f=await fixture(),input=await f.command(),before=await f.current();await f.records.create(f.actor,f.create());await assert.rejects(f.restore.confirm(f.actor,input),{code:'teloa/version-conflict'});assert.deepEqual(await f.current(),before)

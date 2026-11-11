@@ -41,6 +41,7 @@ import {createMarketContentApi} from '../../client/ui-workbench/src/client/marke
 import {createCompleteBusinessSource} from '../../client/ui-workbench/src/client/complete-business-source.ts'
 import {createBusinessShareApi} from '../../client/ui-workbench/src/client/business-share-flow.ts'
 import {readIndustryArchive} from '../../client/ui-workbench/src/client/industry-archive.ts'
+import {testRoleResponsibility} from './role-test-fixture.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
@@ -182,6 +183,24 @@ test('跨升级布局准备复验真实固定内容，生成稳定新采用身�
  assert.deepEqual(first,second);assert.deepEqual(first.plan.removedLoadIds,[f.successor.id]);const restored=first.plan.restored[0]!;assert.equal(restored.sourceLoadId,f.load.id);assert.notEqual(restored.loadId,f.load.id);assert.notEqual(restored.loadId,f.successor.id)
  const employeeItem=f.load.items.find(i=>i.kind==='role')!,appItem=f.load.items.find(i=>i.kind==='application')!;assert.equal(restored.items.find(i=>i.sourceItemId===employeeItem.instanceId)!.carriedFrom,employeeItem.instanceId);assert.equal(restored.items.find(i=>i.sourceItemId===appItem.instanceId)!.carriedFrom,null)
  assert.ok('employees'in first.target);assert.equal(first.target.employees[0]!.roleId,f.employee.role!.id);assert.deepEqual(await f.revisions.current(f.actor,{scope:f.scope}),before);assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'superseded');assert.equal((await f.loads.get(f.owner,{loadId:f.successor.id})).status,'active');assert.equal((await pool.query('select 1 from teloa_industry_loads where id=$1',[restored.loadId])).rowCount,0)
+})
+test('定制恢复只切换所选包版本，要求成对选择升级布局并沿用独立员工',async()=>{
+ const f=await fixture(),{scope,owner,actor}=f,version=f.target.version
+ const independent=await f.roles.create(owner,{requestId:randomUUID(),fields:{name:'独立员工',kind:'employee',scopes:[scope],duty:'检查现有记录',dataScope:'当前业务',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
+ const service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,f.planner)
+ const full=await service.preview(actor,{scope,version}),selection=full.comparison.differences.filter(row=>row.layer==='package-layout').map(row=>row.key)
+ assert.equal(selection.length,2)
+ assert.ok(full.blockers.some(row=>row.key==='employee-definitions:'+independent.id))
+ await assert.rejects(service.preview(actor,{scope,version,selection:[`package-layout:${f.load.id}`]}),{code:'teloa/conflict',details:{reason:'team-restore-selection-dependencies'}})
+ const preview=await service.preview(actor,{scope,version,selection});assert.deepEqual(preview.blockers,[])
+ const command={scope,version,selection,previewHash:preview.previewHash,requestId:randomUUID()},receipt=await service.confirm(actor,command)
+ assert.equal(receipt.result.change.kind,'configuration-restore-selection');assert.deepEqual(receipt.request.selection,selection)
+ assert.equal(receipt.packageLayout?.plan.restored[0]?.sourceLoadId,f.load.id);assert.equal(receipt.selectionBase,undefined)
+ const [adopted]=receipt.result.snapshot.packages
+ const restored=await f.loads.get(owner,{loadId:adopted!.loadId})
+ assert.equal(restored.templateVersion,'1.0.0');assert.equal(restored.restoration?.configurationVersion,version)
+ assert.deepEqual(await f.roles.get(owner,independent.id),independent)
+ assert.deepEqual(await service.confirm(actor,command),receipt)
 })
 test('不能使用外域、缺少外层事务或落后的实际组合生成恢复计划',async()=>{
  const f=await fixture(),db=await pool.connect();try{
