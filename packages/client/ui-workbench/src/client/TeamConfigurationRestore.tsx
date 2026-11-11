@@ -81,6 +81,7 @@ function PackageRestoration({value,comparison}:{value:NonNullable<TeamConfigurat
  },[value,comparison,open])
  return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.packages')}>
   <h5>{t('teamConfiguration.restore.packages')}</h5><p>{t('teamConfiguration.restore.packageBoundary')}</p>
+  {!!value.instanceAdoptions?.needsPreparation.length&&<p role="status">{t('teamConfiguration.restore.packageInstancesPending',{count:value.instanceAdoptions.needsPreparation.length})}</p>}
   <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.packageChanges',{count})}</summary>{open&&<><ul className={css.changes}>{rows.slice(0,limit).map(row=><li key={row.key}><strong>{row.pack.templateId} · {row.pack.templateVersion}</strong><p>{t(row.restored?'teamConfiguration.restore.packageAdopt':'teamConfiguration.restore.packageRemove')}</p>{row.reused>0&&<p>{t('teamConfiguration.restore.packageReuse',{count:row.reused})}</p>}</li>)}</ul>{limit<rows.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}</details>
  </section>
 }

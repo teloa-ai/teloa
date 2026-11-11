@@ -97,12 +97,18 @@ export class IndustryExecutionToolService{
   */
  async activeBindingForItemInTransaction(db:PoolClient,ownerId:string,input:{loadId:string;itemInstanceId:string;tool:string}):Promise<IndustryExecutionToolBinding|null>{
   if(!uuid(input.loadId)||!uuid(input.itemInstanceId)||input.tool!=='security.endpoint.isolate')throw invalid()
-  const row=(await db.query('select * from teloa_industry_execution_tool_instances where owner_id=$1 and load_id=$2 and item_instance_id=$3',[ownerId,input.loadId.toLowerCase(),input.itemInstanceId.toLowerCase()])).rows[0]
+  const row=(await db.query(`
+   select x.* from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id and i.kind='execution-tool' and i.status='pending-adapter'
+   join teloa_industry_execution_tool_instances x on x.owner_id=l.owner_id and x.scope=l.scope and x.item_instance_id=coalesce(i.carried_from,i.instance_id)
+   join teloa_industry_loads source on source.owner_id=x.owner_id and source.scope=x.scope and source.id=x.load_id and source.status<>'unloaded'
+   where l.owner_id=$1 and l.id=$2 and i.instance_id=$3 and l.status='active' and x.state='active'`,
+  [ownerId,input.loadId.toLowerCase(),input.itemInstanceId.toLowerCase()])).rows[0]
   if(!row)return null
   const stored=this.kit.stored(row)
-  const projected=await this.kit.project(db,stored)
-  if(projected.state!=='active'||projected.binding===null||!projected.binding.tools.includes(input.tool))return null
-  return projected.binding
+  const fixed=await this.source.read(db,ownerId,{loadId:stored.loadId,itemInstanceId:stored.itemInstanceId},false)
+  if(fixed.itemLocalId!==stored.itemLocalId||fixed.itemVersion!==stored.itemVersion||fixed.contentId!==stored.contentId||fixed.contentHash!==stored.contentHash)throw corrupt()
+  if(!stored.binding||!same(stored.binding,binding(fixed))||!stored.binding.tools.includes(input.tool))return null
+  return stored.binding
  }
 
  async readinessInTransaction(db:PoolClient,owner:string,itemInstanceId:string,scope:string,signal:AbortSignal):Promise<IndustryConnectionReadiness>{

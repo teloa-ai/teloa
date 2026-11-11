@@ -1,5 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,readIndustryLoadRestoration,readTeamConfigurationRevision,readTeamConfigurationComposition,materializeTeamPackageRestoration,type IndustryLoadRestoration,type TeamConfigurationPackage,type TeamPackageRestoration} from '@teloa/contract'
+import {WorkError,readIndustryLoadRestoration,readTeamConfigurationRevision,readTeamConfigurationComposition,materializeTeamPackageRestoration,teamConfigurationPackageInstanceKinds,type IndustryLoadRestoration,type TeamConfigurationPackage,type TeamPackageRestoration} from '@teloa/contract'
 import {teamConfigurationHash as hash} from './team-configuration-composition.ts'
 
 export async function initializeIndustryLoadRestorations(pool:Pool):Promise<void>{await pool.query(`
@@ -32,6 +32,12 @@ export async function readIndustryLoadRestorationInTransaction(db:PoolClient,own
   if(digest!==r.target_hash||hash(rev)!==digest||hash(revision.snapshot)!==revision.snapshotHash)throw corrupt()
   const source=revision.snapshot.packages.find(p=>p.loadId===row.restores);if(!source)throw corrupt()
   if('knowledge'in revision.snapshot)for(const item of source.items.filter(i=>i.kind==='knowledge')){const prepared=revision.snapshot.knowledge.packages.some(k=>k.loadId===source.loadId&&k.itemInstanceId===item.instanceId),mapping=body.mapping.items.find(i=>i.sourceItemId===item.instanceId);if(!mapping||mapping.carriedFrom!==(prepared?(item.carriedFrom??item.instanceId):null))throw corrupt()}
+  if('packageInstances'in revision.snapshot){
+   const selected=new Set(revision.snapshot.packageInstances.filter(item=>item.loadId===source.loadId).map(item=>item.itemInstanceId))
+   const mapping=new Map(body.mapping.items.map(item=>[item.sourceItemId,item.carriedFrom]))
+   for(const item of source.items)if((teamConfigurationPackageInstanceKinds as readonly string[]).includes(item.kind)&&
+    mapping.get(item.instanceId)!==(selected.has(item.instanceId)?item.carriedFrom??item.instanceId:null))throw corrupt()
+  }
   const base={format:'teloa.team-configuration/v1' as const,packages:[],skills:[],businessConfiguration:null},expected=materializeTeamPackageRestoration(base,{...base,packages:[source]},{removedLoadIds:[],restored:[body.mapping],stateHash:r.record_hash}).packages[0]
   const actual:TeamConfigurationPackage={loadId:row.id,contentId:row.content_id,contentHash:row.content_hash,templateId:row.template_id,templateVersion:row.template_version,mappingHash:row.mapping_hash,items:items.map(i=>({localId:i.local_id,instanceId:i.instance_id,kind:i.kind,version:i.version,required:i.required,skipped:i.status==='skipped',carriedFrom:i.carried_from})),relations:row.relations,entrypoints:row.entrypoints}
   if(hash(readTeamConfigurationComposition({...base,packages:[actual]}).packages[0])!==hash(expected))throw corrupt()

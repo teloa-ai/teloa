@@ -11,7 +11,7 @@ const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{
 const has=(tables:Set<string>,...names:string[])=>names.every(name=>tables.has(name))
 
 /** 运行准备先锁员工再读加载；升级遵守同一顺序，防止等待加载时双方互锁，也让新准备先落定再检查。 */
-export async function lockIndustryUpgradeEmployees(db:PoolClient,owner:string,load:IndustryLoadRecord,tables:Set<string>):Promise<string[]>{
+export async function industryUpgradeEmployeeIds(db:PoolClient,owner:string,loadId:string,tables:Set<string>,lock:boolean):Promise<string[]>{
  if(!has(tables,'teloa_roles'))return []
  const matches:string[]=[]
  if(has(tables,'teloa_industry_role_instances'))matches.push(`exists(select 1 from teloa_industry_load_items i join teloa_industry_role_instances r on r.owner_id=$1 and r.item_instance_id=coalesce(i.carried_from,i.instance_id) where i.load_id in (select id from predecessors) and i.kind='role' and r.role_id=p.id)`)
@@ -22,13 +22,13 @@ export async function lockIndustryUpgradeEmployees(db:PoolClient,owner:string,lo
  const rows=(await db.query(`with recursive predecessors as (
   select id,supersedes,restores from teloa_industry_loads where owner_id=$1 and id=$2
   union select l.id,l.supersedes,l.restores from teloa_industry_loads l join predecessors p on l.id in (p.supersedes,p.restores) where l.owner_id=$1
- ) select p.id from teloa_roles p where p.owner_id=$1 and (${matches.join(' or ')}) order by p.id for update of p`,[owner,load.id])).rows
+ ) select p.id from teloa_roles p where p.owner_id=$1 and (${matches.join(' or ')}) order by p.id${lock?' for update of p':''}`,[owner,loadId])).rows
  if(rows.some(row=>!uuid(row.id)))throw corrupt()
  return rows.map(row=>row.id)
 }
 
 /** 只放行能继续读取自身固定配置的运行；不能并存的实例仍走等待，不取消或重放旧工作。 */
-export async function industryUpgradeRunBlockers(db:PoolClient,owner:string,load:IndustryLoadRecord,roleIds:readonly string[],tables:Set<string>,choices:IndustryUpdateChoices,skills:IndustrySkillUpgradePreview):Promise<IndustryLoadUnloadBlocker[]>{
+export async function industryUpgradeRunBlockers(db:PoolClient,owner:string,load:IndustryLoadRecord,roleIds:readonly string[],tables:Set<string>,choices:IndustryUpdateChoices,skills:Pick<IndustrySkillUpgradePreview,'items'|'roleChanges'>):Promise<IndustryLoadUnloadBlocker[]>{
  if(!has(tables,'teloa_task_runs'))return []
  const matches=['r.role_id=any($2::uuid[])']
  if(has(tables,'teloa_task_run_skill_refs','teloa_skill_install_usages'))matches.push('exists(select 1 from teloa_task_run_skill_refs f join teloa_skill_install_usages u on u.owner_id=f.owner_id and u.installation_id=f.installation_id where f.run_id=r.id and f.owner_id=r.owner_id and u.load_id=$3)')

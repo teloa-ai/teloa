@@ -33,11 +33,11 @@ export class IndustryExecutionToolSource{
  private readonly loads:Pick<IndustryLoadService,'getInTransaction'|'storedItemStatus'>
  constructor(market:Pick<MarketContentStore,'getInTransaction'>,loads:Pick<IndustryLoadService,'getInTransaction'|'storedItemStatus'>){this.market=market;this.loads=loads}
 
- async read(db:PoolClient,owner:string,input:{loadId:string;itemInstanceId:string}):Promise<IndustryExecutionToolSourceSnapshot>{
+ async read(db:PoolClient,owner:string,input:{loadId:string;itemInstanceId:string},lock=true):Promise<IndustryExecutionToolSourceSnapshot>{
   if(!owner||owner.length>128||!uuid(input.loadId)||!uuid(input.itemInstanceId))throw unavailable('行业执行工具来源身份不正确。')
   const load=await this.loads.getInTransaction(db,owner,{loadId:input.loadId}),item=load.items.find(candidate=>candidate.instanceId.toLowerCase()===input.itemInstanceId.toLowerCase())
   if(!item||item.kind!=='execution-tool'||await this.loads.storedItemStatus(db,owner,item.instanceId)!=='pending-adapter')throw unavailable('目标不是可授权的行业执行工具。')
-  const content=await this.market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:load.contentId})
+  const content=await this.market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:load.contentId},lock)
   if(content.ownerId!==owner||content.id.toLowerCase()!==load.contentId.toLowerCase()||content.kind!=='industry-template'||content.hash!==load.contentHash)throw unavailable('执行工具固定内容与加载记录不一致。')
   const manifest=validateManifest(content.metadata)
   if(manifest.id!==load.templateId||manifest.version!==load.templateVersion)throw unavailable('执行工具所属模板身份或版本不一致。')

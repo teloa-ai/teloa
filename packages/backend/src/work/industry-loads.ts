@@ -12,7 +12,7 @@ import {industryKnowledgeDigests} from './industry-knowledge.ts'
 import {carryPackageKnowledgeAdoptions,packageKnowledgeStates} from './knowledge-adoption-state.ts'
 import {carryApplicationAdoptions} from './application-adoption-state.ts'
 import {previewIndustryApplicationUpgrade,industryApplicationUpgradeDigest} from './industry-application-upgrade.ts'
-import {lockIndustryUpgradeEmployees,industryUpgradeRunBlockers} from './industry-upgrade-runs.ts'
+import {industryUpgradeEmployeeIds,industryUpgradeRunBlockers} from './industry-upgrade-runs.ts'
 import {MarketContentStore} from '../market/content-store.ts'
 import {BusinessConfigurationStore} from './business-configuration-store.ts'
 import type {Pool,PoolClient} from 'pg'
@@ -730,7 +730,7 @@ export class IndustryLoadService{
    await this.lockConfiguration(db,ownerId,current.scope)
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
    const present=await this.present(db,[...detachTables,'teloa_roles','teloa_industry_role_instances','teloa_skill_installations','teloa_skill_install_usages','teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_task_run_skill_refs','teloa_plan_task_links'])
-   const upgradeRoleIds=await lockIndustryUpgradeEmployees(db,ownerId,current,present)
+   const upgradeRoleIds=await industryUpgradeEmployeeIds(db,ownerId,current.id,present,true)
    const locked=(await db.query('select owner_id,status,mapping_hash,content_hash,space_id from teloa_industry_loads where id=$1 for update',[loadId])).rows[0]
    if(!locked||locked.owner_id!==ownerId)throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    if(locked.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')

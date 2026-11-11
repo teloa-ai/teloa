@@ -33,6 +33,21 @@ test('恢复计划必须逐项闭合，不能复活历史加载、丢失条目�
  for(const mutate of [(p:any)=>p.restored[0].loadId=p.restored[0].sourceLoadId,(p:any)=>p.restored[0].items.pop(),(p:any)=>p.restored[0].items[0].carriedFrom=id(9999),(p:any)=>p.restored[0].items[0].itemInstanceId=p.restored[0].items[1].itemInstanceId,(p:any)=>p.restored[0].items[0].itemInstanceId=target.packages[0]!.items[0]!.instanceId,(p:any)=>p.removedLoadIds=[id(123)],(p:any)=>p.grant=true,(p:any)=>p.restored[0].credentials=[]]){const changed=structuredClone(plan);mutate(changed);assert.throws(()=>readTeamPackageRestoration(changed,current,target))}
  const changed=structuredClone(target);changed.packages[0]!.templateVersion='9.0.0';assert.throws(()=>readTeamPackageRestoration(plan,target,changed),'同一加载身份不能被改造成另一个版本')
 })
+test('包内实例恢复只接受历史采用，并核对待准备及待解除的实例',()=>{
+ const {current,target,plan}=fixture(),instance=target.packageInstances[0]!
+ plan.instanceAdoptions={detachInstanceIds:[],needsPreparation:[instance.instanceId],stateHash:'e'.repeat(64)}
+ assert.deepEqual(readTeamPackageRestoration(plan,current,target),plan)
+ const unselected=structuredClone(plan)
+ unselected.restored[0]!.items.find(item=>item.sourceItemId===instance.itemInstanceId)!.carriedFrom=null
+ assert.throws(()=>readTeamPackageRestoration(unselected,current,target))
+ for(const needsPreparation of [[id(9999)],[instance.instanceId,instance.instanceId]]){
+  assert.throws(()=>readTeamPackageRestoration({...plan,instanceAdoptions:{...plan.instanceAdoptions,needsPreparation}},current,target))
+ }
+ const remove:TeamPackageRestoration={removedLoadIds:[instance.loadId],restored:[],stateHash:plan.stateHash,
+  instanceAdoptions:{detachInstanceIds:[instance.instanceId],needsPreparation:[],stateHash:plan.instanceAdoptions.stateHash}}
+ assert.deepEqual(readTeamPackageRestoration(remove,target,current),remove)
+ assert.throws(()=>readTeamPackageRestoration({...remove,instanceAdoptions:{...remove.instanceAdoptions,detachInstanceIds:[]}},target,current))
+})
 test('跨布局应用版本必须覆盖全部变化，并固定历史选择、员工身份及新映射',()=>{
  const f=restorePackagesFixture(1,true,21),plan=f.preview.packageLayout!,versions=plan.applicationVersions!
  assert.equal(versions.before.length,21);assert.equal(versions.after.length,21);assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)

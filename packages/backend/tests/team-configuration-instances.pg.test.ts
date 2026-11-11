@@ -36,9 +36,13 @@ import {IndustryPluginSource} from '../src/work/industry-plugin-source.ts'
 import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
+import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
+import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
 import {lockBusinessConfiguration} from '../src/work/business-configuration-lock.ts'
 import {createTeamConfigurationHandler} from '../../harness-dsh/src/team-configuration.ts'
 import {createTeamConfigurationApi} from '../../client/ui-workbench/src/client/team-configuration-api.ts'
+import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
+import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
 import {createIndustryDataSourceReadiness} from '../../harness-dsh/src/industry-data-source-readiness.ts'
 import {createIndustryMcpReadiness} from '../../harness-dsh/src/industry-mcp-readiness.ts'
 import {SecurityAlertHttpSource} from '../../harness-dsh/src/security-alert-source.ts'
@@ -57,8 +61,9 @@ after(async()=>{await pool?.end();await stopTestContainer(container)})
 function instances(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v7');return revision.snapshot.packageInstances}
 async function fixture(){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),history=new TeamConfigurationRevisionService(pool),actor={ownerId:owner,scopeIds:['SOC']}
- const importPack=async(version='1.0.0',suffix='')=>{
-  const resources=kinds.map(kind=>({id:kind,kind,title:kind,version,required:false,source:{kind:'local',path:kind+'.json'}})),manifest={format:'teloa.business-package/v2',id:'instance-config',title:'实例配置',version,scope:'SOC',domain:'SOC',description:'组合验收'+suffix,resources,relations:[],entrypoints:[]}
+ const importPack=async(version='1.0.0',suffix='',id='instance-config')=>{
+  const namespace='example.'+id,resources=kinds.map(kind=>({id:kind,identity:{namespace,name:kind},kind,title:kind,version,required:false,source:{kind:'local',path:kind+'.json'}}))
+  const manifest={format:'teloa.business-package/v5',identity:{namespace,name:id},purpose:'team',id,title:'实例配置',version,scope:'SOC',domain:'SOC',description:'组合验收'+suffix,resources,relations:[],entrypoints:[]}
   const files=[{path:'teloa.json',bytes:new TextEncoder().encode(JSON.stringify(manifest))},...kinds.map(kind=>({path:kind+'.json',bytes:new TextEncoder().encode(JSON.stringify({...definitions[kind],...(kind==='data-source'&&suffix?{sourceNoun:suffix}:{})}))}))]
   return (await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'实例配置验收'},manifestPath:'teloa.json',files,references:[]})).content
  }
@@ -66,7 +71,7 @@ async function fixture(){
  const data=new IndustryDataSourceService(pool,identity,loads,new IndustryDataSourceSource(market,loads),{ready:async()=>{probe.calls++;await probe.after?.();return {ready:true,probedAt:identity.now()}}}),mcp=new IndustryMcpConnectionService(pool,identity,loads,new IndustryMcpConnectionSource(market,loads),{ready:async()=>({ready:true,observedAt:identity.now()})}),tool=new IndustryExecutionToolService(pool,identity,loads,new IndustryExecutionToolSource(market,loads),{ready:async()=>({ready:true})})
  const preview:MarketPluginInstallPreview={schema:'teloa.market-plugin-install-preview/v1',source:{registry:'npm',packageName:'example-plugin',version:'1.0.0'},trust:{status:'verified',publisher:'Teloa Labs',integrity:'sha512-QWxhZGRpbjpjpbnRlZ3JpdHk='},bundleHash:sha('bundle'),permissionSummary:{permissions:[{id:'workspace.read',description:'读取工作空间',required:true}]}}
  const installation={id:randomUUID(),ownerId:owner,preview,state:'installed-pending-enable' as const,attempt:1,createdAt:identity.now(),updatedAt:identity.now()},plugin=new IndustryPluginService(pool,identity,loads,new IndustryPluginSource(market,loads),{find:async()=>null,preview:async()=>preview,install:async()=>installation,reconcile:async()=>({...installation,state:'installed-active'})})
- const services={'data-source':data,mcp,'execution-tool':tool,plugin},create=(kind:typeof kinds[number])=>services[kind].instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.kind===kind)!.instanceId}),current=()=>history.current(actor,{scope:'SOC'})
+ const services={'data-source':data,mcp,'execution-tool':tool,plugin},create=(kind:typeof kinds[number],selected=load)=>services[kind].instantiate(owner,{requestId:randomUUID(),loadId:selected.id,itemInstanceId:selected.items.find(item=>item.kind===kind)!.instanceId}),current=()=>history.current(actor,{scope:'SOC'})
  return {owner,actor,market,loads,history,load,content,importPack,probe,data,mcp,tool,plugin,services,create,current,preview,installation}
 }
 
@@ -199,6 +204,86 @@ test('升级保留实际旧实例，候选采用和卸载分别记真实组合�
  await f.loads.upgrade(f.owner,request);assert.deepEqual(await f.current(),current)
  await f.loads.unload(f.owner,{requestId:randomUUID(),loadId:upgraded.successor.id,expectedMappingHash:upgraded.successor.mappingHash});assert.deepEqual(instances((await f.current()).revision!),[])
  assert.deepEqual(await f.history.get(f.actor,{scope:'SOC',version:before.version}),before);assert.deepEqual(await f.history.get(f.actor,{scope:'SOC',version:current.revision!.version}),current.revision)
+})
+test('整包跨版本恢复四类固定实例，沿用仍有效的实例，已解除的授权保持待准备，回执可恢复',async()=>{
+ const f=await fixture(),scope='SOC',signal=new AbortController().signal
+ const attach=async(selected:typeof f.load,kind:typeof kinds[number],activatePlugin=true)=>{
+  const saved=await f.create(kind,selected),input={requestId:randomUUID(),instanceId:saved.id,expectedRevision:saved.revision}
+  if(kind==='data-source')return {kind,instance:await f.data.authorize(f.owner,input,signal)}
+  if(kind==='mcp')return {kind,instance:await f.mcp.connect(f.owner,input,signal)}
+  if(kind==='execution-tool')return {kind,instance:await f.tool.authorize(f.owner,input,signal)}
+  const installed=await f.plugin.install(f.owner,{...input,preview:f.preview})
+  return {kind,instance:activatePlugin?await f.plugin.reconcile(f.owner,{instanceId:saved.id}):installed}
+ }
+ const fixedElsewhere=await f.importPack('1.0.0','','second-instance-config'),space=f.load.space
+ const unrelated=await f.loads.create(f.owner,{requestId:randomUUID(),contentId:fixedElsewhere.id,contentHash:fixedElsewhere.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ const {instance:retained}=await attach(unrelated,'data-source'),empty=(await f.current()).revision!
+ for(const kind of kinds)await f.create(kind)
+ const registered=(await f.current()).revision!
+ const original=[]
+ for(const kind of kinds)original.push(await attach(f.load,kind,false))
+ const target=(await f.current()).revision!,candidate=await f.importPack('2.0.0','新版')
+ const choices={resources:{'data-source':'candidate',mcp:'candidate','execution-tool':'keep',plugin:'candidate'},relations:'keep',entrypoints:'keep',positioning:'candidate',roles:{}}
+ const {successor}=await f.loads.upgrade(f.owner,{requestId:randomUUID(),loadId:f.load.id,candidateContentId:candidate.id,expectedMappingHash:f.load.mappingHash,choices})
+ const next=[]
+ for(const kind of ['data-source','mcp','plugin'] as const)next.push(await attach(successor,kind))
+ const before=(await f.current()).revision!,probes=f.probe.calls,seal={assertCurrent:()=>{}}
+ const service=new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity),new RoleLifecycleService(pool,identity),{authorize:async()=>seal},
+  undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market))
+ const handler=createTeamConfigurationRestoreHandler(f.owner,async()=>[scope],async()=>service)
+ let pending:string|null=null,drop=true
+ const journal={read:()=>pending,write:(value:string)=>{pending=value},clear:()=>{pending=null}}
+ const client=()=>createTeamConfigurationRestoreApi(async(endpoint,input)=>{
+  const result=await handler(endpoint,input,seal)
+  if(endpoint.endsWith('/confirm')&&drop){drop=false;throw Error('提交后断线')}
+  return result
+ },f.owner,journal)
+ let api=client()
+ const unsafe=await api.preview(scope,registered.version)
+ assert.ok(unsafe.blockers.some(row=>row.code==='package-instance-conflict'))
+ const preview=await api.preview(scope,target.version)
+ assert.deepEqual(preview.blockers,[])
+ assert.deepEqual(preview.packageLayout!.instanceAdoptions!.detachInstanceIds,next.map(row=>row.instance.id).sort())
+ assert.deepEqual(preview.packageLayout!.instanceAdoptions!.needsPreparation,original.filter(row=>row.kind!=='execution-tool').map(row=>row.instance.id).sort())
+ assert.deepEqual((await f.current()).revision,before)
+
+ const command={scope,version:target.version,requestId:randomUUID(),previewHash:preview.previewHash}
+ await pool.query(`create function reject_native_restore_receipt() returns trigger language plpgsql as $$ begin
+  if new.owner_id='${f.owner}' then raise exception 'injected native receipt failure';end if;return new;end $$;
+  create trigger reject_native_restore_receipt before insert on teloa_team_configuration_restores for each row execute function reject_native_restore_receipt()`)
+ try{await assert.rejects(service.confirm(f.actor,command),/injected native receipt failure/)}
+ finally{await pool.query('drop trigger reject_native_restore_receipt on teloa_team_configuration_restores;drop function reject_native_restore_receipt()')}
+ assert.deepEqual((await f.current()).revision,before)
+ for(const item of next)assert.deepEqual(await f.services[item.kind].get(f.owner,{instanceId:item.instance.id}),item.instance)
+
+ await assert.rejects(api.confirm(preview),/提交后断线/)
+ api=client()
+ const receipt=await api.recover(scope,target.version)
+ assert.equal(receipt.result.version,before.version+1)
+ assert.deepEqual(await f.history.get(f.actor,{scope,version:target.version}),target)
+ const selected=instances(receipt.result).filter(item=>item.loadId!==unrelated.id)
+ assert.deepEqual(selected.map(item=>item.instanceId).sort(),original.map(item=>item.instance.id).sort())
+ for(const item of next)assert.equal((await f.services[item.kind].get(f.owner,{instanceId:item.instance.id})).state,'detached')
+ for(const item of original.filter(row=>row.kind!=='execution-tool'))assert.equal((await f.services[item.kind].get(f.owner,{instanceId:item.instance.id})).state,'detached')
+ await assert.rejects(f.plugin.reconcile(f.owner,{instanceId:original.find(item=>item.kind==='plugin')!.instance.id}),{code:'teloa/conflict'})
+ assert.deepEqual(await f.data.get(f.owner,{instanceId:retained.id}),retained)
+ const restoredTool=selected.find(item=>item.kind==='execution-tool')!,db=await pool.connect()
+ try{
+  await db.query('begin isolation level repeatable read read only')
+  assert.equal((await f.tool.activeBindingForItemInTransaction(db,f.owner,{loadId:restoredTool.loadId,itemInstanceId:restoredTool.itemInstanceId,tool:'security.endpoint.isolate'}))?.adapterId,'security-action-http')
+  await db.query('commit')
+ }catch(error){await db.query('rollback');throw error}finally{db.release()}
+ assert.equal(f.probe.calls,probes)
+
+ const undo=await api.preview(scope,before.version)
+ assert.deepEqual(undo.blockers,[])
+ const undone=await api.confirm(undo)
+ assert.deepEqual(instances(undone.result).map(row=>row.instanceId).sort(),instances(before).map(row=>row.instanceId).sort())
+ const unprepared=await api.preview(scope,empty.version)
+ assert.deepEqual(unprepared.blockers,[])
+ const reset=await api.confirm(unprepared)
+ assert.deepEqual(instances(reset.result).map(row=>row.instanceId),[retained.id])
+ assert.deepEqual(await f.data.get(f.owner,{instanceId:retained.id}),retained)
 })
 test('实例提交先等待团队锁，解锁后同一事务追加当前采用',async()=>{
  const f=await fixture(),created=await f.create('data-source'),before=(await f.current()).revision!,blocker=await pool.connect();let pending:ReturnType<IndustryDataSourceService['authorize']>|undefined

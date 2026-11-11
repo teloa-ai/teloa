@@ -1,7 +1,7 @@
 import {TeamAutomationConfigurationRestore,type PreparedTeamAutomationRestoration} from './team-configuration-automation-restore.ts'
 import type {Pool,PoolClient} from 'pg'
 import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
-import {WorkError,compareTeamConfiguration,readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreRequest,type TeamConfigurationRestoreConfirm,type TeamConfigurationRestorePreview,type TeamConfigurationRestoreReceipt,type TeamConfigurationRestoreBlocker,type TeamConfigurationRestoreEmployee,applicationRestoreRoles,supportsApplicationRestoration,teamPackageApplicationRestoreKeys,teamPackageSkillRestoreKeys,teamPackageKnowledgeRestoreKeys} from '@teloa/contract'
+import {WorkError,compareTeamConfiguration,readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreRequest,type TeamConfigurationRestoreConfirm,type TeamConfigurationRestorePreview,type TeamConfigurationRestoreReceipt,type TeamConfigurationRestoreBlocker,type TeamConfigurationRestoreEmployee,applicationRestoreRoles,supportsApplicationRestoration,teamPackageApplicationRestoreKeys,teamPackageSkillRestoreKeys,teamPackageKnowledgeRestoreKeys,teamPackageInstanceRestoreKeys} from '@teloa/contract'
 import {TeamConfigurationRevisionService,beginTeamConfigurationChange,finishTeamConfigurationChange,type TeamConfigurationActor,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {teamConfigurationHash,readTeamConfigurationCompositionInTransaction} from './team-configuration-composition.ts'
 import {RoleService,readStoredRole} from './roles.ts'
@@ -33,6 +33,12 @@ export async function initializeTeamConfigurationRestores(pool:Pool):Promise<voi
 const stale=()=>new WorkError('teloa/version-conflict','团队配置或恢复条件已变化，请重新核对恢复计划。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队配置恢复回执不完整。')
 const equal=(a:unknown,b:unknown)=>teamConfigurationHash(a)===teamConfigurationHash(b)
+const packageBlockers=new Map<string,TeamConfigurationRestoreBlocker['code']>([
+ ['package-application-version-conflict','package-application-conflict'],
+ ['package-skill-version-conflict','package-skill-conflict'],
+ ['package-instance-conflict','package-instance-conflict'],
+ ['package-instance-work-outstanding','package-instance-work-outstanding'],
+])
 type Prepared={automations?:PreparedTeamAutomationRestoration;packages?:PreparedTeamPackageRestoration;adoptions?:PreparedApplicationAdoption;applications?:PreparedTeamApplicationRestoration;packageKnowledge?:PreparedKnowledgeAdoption[];knowledge?:PreparedTeamKnowledgeRestoration;skills?:PreparedTeamSkillRestoration;preview:TeamConfigurationRestorePreview;edits:Awaited<ReturnType<RoleService['inspectRestoreInTransaction']>>[];business?:Awaited<ReturnType<TeamBusinessConfigurationRestore['prepareInTransaction']>>}
 
 /** 整个团队比较、准备、切换和新修订共用事务；只为已接通的资源写口放行，绝不提交部分恢复。 */
@@ -47,7 +53,8 @@ export class TeamConfigurationRestoreService{
   let packages:PreparedTeamPackageRestoration|undefined
   if(this.packages){try{packages=await this.packages.prepareInTransaction(db,actor,comparison,{lock,...outer?{outer}:{}})}catch(error){
    if(!(error instanceof WorkError)||!['teloa/conflict','teloa/forbidden','teloa/source-unavailable','teloa/dependency-unavailable'].includes(error.code))throw error
-   for(const d of comparison.differences.filter(d=>d.layer==='package-layout'))blockers.push({layer:d.layer,key:d.key,code:error.details?.reason==='package-application-version-conflict'?'package-application-conflict':error.details?.reason==='package-skill-version-conflict'?'package-skill-conflict':'package-unavailable'})
+   const code=packageBlockers.get(String(error.details?.reason))??'package-unavailable'
+   for(const d of comparison.differences.filter(d=>d.layer==='package-layout'))blockers.push({layer:d.layer,key:d.key,code})
   }}
   const applicationKeys=this.applications?comparison.differences.filter(d=>supportsApplicationRestoration(comparison,d)).map(d=>d.key):[],applicationRoles=applicationKeys.length?applicationRestoreRoles(comparison,applicationKeys):[]
   const packageApplicationKeys=teamPackageApplicationRestoreKeys(packages?.plan),adoptionChanges=this.adoptions?comparison.differences.filter(d=>d.layer==='application-adoptions'&&!packageApplicationKeys.has(d.key)):[],adoptionLoadIds=[...new Set(adoptionChanges.map(d=>d.key.split(':')[1]!))].sort()
@@ -92,9 +99,11 @@ export class TeamConfigurationRestoreService{
   }
   const knowledge=this.knowledge&&knowledgeChanges.length?await this.knowledge.prepareInTransaction(db,actor,comparison,lock,outer):undefined
   if(knowledge)blockers.push(...knowledge.blockers)
+  const packageInstanceKeys=teamPackageInstanceRestoreKeys(comparison.current,comparison.target.snapshot,packages?.plan)
   for(const difference of comparison.differences){
    const block=(code:TeamConfigurationRestoreBlocker['code'])=>blockers.push({layer:difference.layer,key:difference.key,code})
    if(difference.layer==='automation-definitions'&&automations)continue
+   if(difference.layer==='package-instances'&&packageInstanceKeys.has(difference.key))continue
    if(adoptionChanges.includes(difference)||applications?.preview.keys.includes(difference.key)||difference.layer==='business-configuration'&&business||difference.layer==='skill-adoptions'&&difference.action==='replace'&&this.skills||knowledge&&knowledgeChanges.includes(difference)||this.packageKnowledge&&packageChanges.includes(difference))continue
    if(difference.layer==='package-layout'&&packages?.applicable||difference.layer==='knowledge-adoptions'&&packageKnowledgeKeys.has(difference.key)||difference.layer==='application-adoptions'&&packageApplicationKeys.has(difference.key)||difference.layer==='skill-adoptions'&&packageSkillKeys.has(difference.key))continue
    if(difference.layer!=='employee-definitions'||difference.action!=='replace'){if(!blockers.some(b=>b.key===difference.key))block('unsupported-change');continue}

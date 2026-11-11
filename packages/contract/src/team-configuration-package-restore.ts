@@ -5,6 +5,13 @@ import {industryUpdateCanonical as canonical} from './industry-update-compare.ts
 import {readTeamConfigurationComposition,type TeamConfigurationComposition,type TeamConfigurationPackage} from './team-configuration.ts'
 import {readTeamPackageApplicationVersions,type TeamPackageApplicationVersions} from './team-configuration-package-applications.ts'
 import {readTeamPackageSkillVersions,type TeamPackageSkillVersions} from './team-configuration-package-skills.ts'
+import {teamConfigurationPackageInstanceKinds,type TeamConfigurationPackageInstance} from './team-configuration-package-instances.ts'
+
+export type TeamPackageInstanceRestoration={
+ detachInstanceIds:string[]
+ needsPreparation:string[]
+ stateHash:string
+}
 
 /** 新加载身份只表示一次新的采用；carriedFrom 保留原运行实例，历史加载不重新启用。 */
 export type TeamPackageRestoration={
@@ -14,6 +21,7 @@ export type TeamPackageRestoration={
  applicationVersions?:TeamPackageApplicationVersions
  skillVersions?:TeamPackageSkillVersions
  knowledgeVersions?:TeamPackageKnowledgeVersions
+ instanceAdoptions?:TeamPackageInstanceRestoration
 }
 export const restorableInstanceKinds=['role','knowledge','data-source','execution-tool','mcp','plugin'] as const
 export type IndustryLoadRestoration={loadId:string;configurationVersion:number;configurationHash:string;requestId:string}
@@ -23,13 +31,36 @@ const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v
 function exact(v:unknown,keys:readonly string[]){if(!isRecord(v)||Object.keys(v).length!==keys.length||keys.some(k=>!Object.hasOwn(v,k)))throw bad();return v}
 export function readIndustryLoadRestoration(value:unknown):IndustryLoadRestoration{const r=exact(value,['loadId','configurationVersion','configurationHash','requestId']);if(!uuid(r.loadId)||!uuid(r.requestId)||!hash(r.configurationHash)||!Number.isSafeInteger(r.configurationVersion)||Number(r.configurationVersion)<1||Number(r.configurationVersion)>2147483647)throw bad();return r as IndustryLoadRestoration}
 const order=(a:string,b:string)=>a<b?-1:a>b?1:0
+const packageInstances=(snapshot:TeamConfigurationComposition)=>'packageInstances'in snapshot?snapshot.packageInstances:[]
+const instanceKey=(instance:TeamConfigurationPackageInstance)=>'package-instances:'+instance.loadId+':'+instance.itemInstanceId
+
+export function teamPackageRestorationInstances(current:TeamConfigurationComposition,target:TeamConfigurationComposition,removedLoadIds:readonly string[],restoredLoadIds:readonly string[]){
+ const removed=new Set(removedLoadIds),restored=new Set(restoredLoadIds)
+ const before=packageInstances(current).filter(item=>removed.has(item.loadId)),after=packageInstances(target).filter(item=>restored.has(item.loadId))
+ const retained=new Set(packageInstances(target).map(item=>item.instanceId))
+ const detach=[...new Map(before.filter(item=>!retained.has(item.instanceId)).map(item=>[item.instanceId,item])).values()]
+ return {before,after,detach}
+}
+
+function readInstanceAdoptions(value:unknown,current:TeamConfigurationComposition,target:TeamConfigurationComposition,removed:string[],restored:TeamPackageRestoration['restored']):TeamPackageInstanceRestoration{
+ const row=exact(value,['detachInstanceIds','needsPreparation','stateHash'])
+ const {before,after,detach}=teamPackageRestorationInstances(current,target,removed,restored.map(item=>item.sourceLoadId))
+ if(!before.length&&!after.length||!hash(row.stateHash)||!Array.isArray(row.detachInstanceIds)||!Array.isArray(row.needsPreparation)||
+  canonical(row.detachInstanceIds)!==canonical(detach.map(item=>item.instanceId).sort(order)))throw bad()
+ const eligible=new Set(after.map(item=>item.instanceId))
+ if(!row.needsPreparation.every(id=>typeof id==='string'&&eligible.has(id))||
+  canonical(row.needsPreparation)!==canonical([...new Set(row.needsPreparation)].sort(order)))throw bad()
+ return {detachInstanceIds:row.detachInstanceIds,needsPreparation:row.needsPreparation,stateHash:row.stateHash}
+}
+
 export function readTeamPackageRestoration(value:unknown,current:TeamConfigurationComposition,target:TeamConfigurationComposition):TeamPackageRestoration{
- const row=exact(value,['removedLoadIds','restored','stateHash',...['applicationVersions','skillVersions','knowledgeVersions'].filter(k=>isRecord(value)&&Object.hasOwn(value,k))]),before=new Map(current.packages.map(p=>[p.loadId,p])),after=new Map(target.packages.map(p=>[p.loadId,p]))
+ const row=exact(value,['removedLoadIds','restored','stateHash',...['applicationVersions','skillVersions','knowledgeVersions','instanceAdoptions'].filter(k=>isRecord(value)&&Object.hasOwn(value,k))]),before=new Map(current.packages.map(p=>[p.loadId,p])),after=new Map(target.packages.map(p=>[p.loadId,p]))
  if(!hash(row.stateHash)||!Array.isArray(row.removedLoadIds)||!row.removedLoadIds.every(uuid)||!Array.isArray(row.restored)||row.restored.length>1000)throw bad()
  const resets=new Set(teamPackageKnowledgeResetLoads(current,target)),removed=[...before.keys()].filter(id=>!after.has(id)||resets.has(id)).sort(order),added=target.packages.filter(p=>!before.has(p.loadId)||resets.has(p.loadId))
  if(canonical(row.removedLoadIds)!==canonical(removed)||row.restored.length!==added.length||!removed.length&&!added.length)throw bad()
  for(const [id,p] of before)if(after.has(id)&&canonical(p)!==canonical(after.get(id)))throw bad()
  const used=new Set([...current.packages,...target.packages].flatMap(p=>[p.loadId,...p.items.map(i=>i.instanceId)])),seen=new Set<string>()
+ const selectedInstances=new Set(packageInstances(target).map(instanceKey))
  const claim=(v:unknown)=>{if(!uuid(v)||used.has(v))throw bad();used.add(v);return v}
  const restored=row.restored.map(v=>{
   const r=exact(v,['sourceLoadId','loadId','mappingHash','items']),source=typeof r.sourceLoadId==='string'?after.get(r.sourceLoadId):undefined
@@ -41,6 +72,10 @@ export function readTeamPackageRestoration(value:unknown,current:TeamConfigurati
    const expected=original.carriedFrom??original.instanceId,canCarry=!original.skipped&&(restorableInstanceKinds as readonly string[]).includes(original.kind)
    if(i.carriedFrom!==null&&(!canCarry||i.carriedFrom!==expected)||original.kind!=='knowledge'&&original.carriedFrom!==null&&i.carriedFrom!==original.carriedFrom)throw bad()
    if(original.kind==='knowledge'&&'knowledge'in target){const prepared=target.knowledge.packages.some(p=>p.loadId===source.loadId&&p.itemInstanceId===original.instanceId);if(i.carriedFrom!==(prepared?expected:null))throw bad()}
+   if(Object.hasOwn(row,'instanceAdoptions')&&(teamConfigurationPackageInstanceKinds as readonly string[]).includes(original.kind)){
+    const selected=selectedInstances.has('package-instances:'+source.loadId+':'+original.instanceId)
+    if(i.carriedFrom!==(selected?expected:null))throw bad()
+   }
    return {sourceItemId:original.instanceId,itemInstanceId:claim(i.itemInstanceId),carriedFrom:i.carriedFrom as string|null}
   }).sort((a,b)=>order(a.sourceItemId,b.sourceItemId))
   return {sourceLoadId:source.loadId,loadId,mappingHash:r.mappingHash,items}
@@ -48,7 +83,8 @@ export function readTeamPackageRestoration(value:unknown,current:TeamConfigurati
  const applicationVersions=Object.hasOwn(row,'applicationVersions')?readTeamPackageApplicationVersions(row.applicationVersions,current,target,removed,restored.map(r=>r.sourceLoadId)):undefined
  const skillVersions=Object.hasOwn(row,'skillVersions')?readTeamPackageSkillVersions(row.skillVersions,current,target,removed,restored.map(r=>r.sourceLoadId)):undefined
  const knowledgeVersions=Object.hasOwn(row,'knowledgeVersions')?readTeamPackageKnowledgeVersions(row.knowledgeVersions,current,target,removed,restored.map(r=>r.sourceLoadId)):undefined
- return {removedLoadIds:removed,restored,stateHash:row.stateHash,...applicationVersions?{applicationVersions}:{},...skillVersions?{skillVersions}:{},...knowledgeVersions?{knowledgeVersions}:{}}
+ const instanceAdoptions=Object.hasOwn(row,'instanceAdoptions')?readInstanceAdoptions(row.instanceAdoptions,current,target,removed,restored):undefined
+ return {removedLoadIds:removed,restored,stateHash:row.stateHash,...applicationVersions?{applicationVersions}:{},...skillVersions?{skillVersions}:{},...knowledgeVersions?{knowledgeVersions}:{},...instanceAdoptions?{instanceAdoptions}:{}}
 }
 
 /** 只映射包采用身份；员工、连接、工件、计划来源和运行记录仍保持原身份。 */
@@ -66,7 +102,12 @@ export function materializeTeamPackageRestoration(current:TeamConfigurationCompo
 /** 这些采用层必须与新布局一起切换；只写布局不能完成整个恢复。 */
 export function teamPackageRestorationNeedsResourceWrites(current:TeamConfigurationComposition,target:TeamConfigurationComposition,value:TeamPackageRestoration):boolean{
  const plan=readTeamPackageRestoration(value,current,target),ids=new Set([...plan.removedLoadIds,...plan.restored.map(r=>r.sourceLoadId)])
- return [current,target].some(s=>!plan.skillVersions&&s.skills.some(r=>ids.has(r.loadId))||!plan.knowledgeVersions&&'knowledge'in s&&s.knowledge.packages.some(r=>ids.has(r.loadId))||'packageInstances'in s&&s.packageInstances.some(r=>ids.has(r.loadId))||!plan.applicationVersions&&'applicationAdoptions'in s&&s.applicationAdoptions.some(r=>ids.has(r.loadId))||s.businessConfiguration!==null&&s.packages.some(p=>ids.has(p.loadId)&&p.items.some(i=>i.kind==='business-configuration')))
+ return [current,target].some(s=>!plan.skillVersions&&s.skills.some(r=>ids.has(r.loadId))||!plan.knowledgeVersions&&'knowledge'in s&&s.knowledge.packages.some(r=>ids.has(r.loadId))||!plan.instanceAdoptions&&packageInstances(s).some(r=>ids.has(r.loadId))||!plan.applicationVersions&&'applicationAdoptions'in s&&s.applicationAdoptions.some(r=>ids.has(r.loadId))||s.businessConfiguration!==null&&s.packages.some(p=>ids.has(p.loadId)&&p.items.some(i=>i.kind==='business-configuration')))
+}
+export function teamPackageInstanceRestoreKeys(current:TeamConfigurationComposition,target:TeamConfigurationComposition,plan:TeamPackageRestoration|undefined):Set<string>{
+ if(!plan?.instanceAdoptions)return new Set()
+ const {before,after}=teamPackageRestorationInstances(current,target,plan.removedLoadIds,plan.restored.map(item=>item.sourceLoadId))
+ return new Set([...before,...after].map(instanceKey))
 }
 export function teamPackageApplicationRestoreKeys(plan:TeamPackageRestoration|undefined):Set<string>{return new Set(plan?.applicationVersions?[...plan.applicationVersions.before,...plan.applicationVersions.after].map(i=>'application-adoptions:'+i.loadId+':'+i.itemInstanceId):[])}
 export function teamPackageSkillRestoreKeys(plan:TeamPackageRestoration|undefined):Set<string>{return new Set(plan?.skillVersions?[...plan.skillVersions.before,...plan.skillVersions.after].map(i=>'skill-adoptions:'+i.loadId+':'+i.itemInstanceId):[])}
