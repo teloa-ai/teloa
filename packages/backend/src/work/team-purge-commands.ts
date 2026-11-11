@@ -88,6 +88,8 @@ export class TeamPurgeCommandService{
     const recordHash=hash(body(actor.ownerId,input,now))
     await db.query('insert into teloa_team_purge_commands values($1,$2,$3,$4,$5,$6,$7,$8)',[actor.ownerId,input.requestId,input.scope,input.archiveRequestId,input.impactHash,input.manifestHash,now,recordHash])
     await db.query('insert into teloa_team_purge_fences values($1,$2,$3)',[actor.ownerId,input.scope,input.requestId])
+    // 更新稳定范围行的 MVCC 版本而不改变业务定义；运行写入会锁读此行，使保留前的 RR 快照失效。
+    await db.query('update teloa_business_scopes set title=title where owner_id=$1 and scope=$2',[actor.ownerId,input.scope])
    }else{
     const state=action==='start'?'started':'cancelled',phaseHash=hash(phaseBody(previous!.recordHash,state,now))
     await db.query('insert into teloa_team_purge_command_phases values($1,$2,$3,$4,$5)',[actor.ownerId,input.requestId,state,now,phaseHash])

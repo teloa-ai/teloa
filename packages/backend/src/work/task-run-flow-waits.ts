@@ -1,3 +1,4 @@
+import {artifactPurgeDeleteAdmission,initializeTeamPurgeDatabaseAdmission} from './team-purge-database-admission.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {WorkError,taskInput,workUuid,type WorkEventV1,type TaskRunFlow,type TaskRunFlowStep} from '@teloa/contract'
@@ -7,9 +8,9 @@ export type FlowWaitInput={stepId:string;sourceKind:WorkEventV1['kind'];sourceId
 export type FlowWaitPorts={verifiedSource:WorkEventService['verifiedSourceInTransaction']}
 const denied=()=>new WorkError('teloa/forbidden','等待步骤缺少当前原操作、真实来源或控制世代回执。')
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value,Object.keys(value as object).sort())).digest('hex')
-export async function initializeFlowWaitBindings(db:Pick<PoolClient,'query'>){await db.query(`
+export async function initializeFlowWaitBindings(db:Pick<PoolClient,'query'>){await initializeTeamPurgeDatabaseAdmission(db);await db.query(`
  create table if not exists teloa_task_run_flow_waits(owner_id text not null,flow_id uuid not null,step_id text not null,binding_version integer not null check(binding_version>0),request_id uuid not null,binding jsonb not null,binding_hash text not null,created_at timestamptz not null,primary key(owner_id,flow_id,step_id,binding_version),unique(owner_id,request_id,step_id),foreign key(flow_id,owner_id) references teloa_task_run_flows(flow_id,owner_id));
- create or replace function teloa_flow_wait_immutable() returns trigger language plpgsql as $$ begin raise exception 'flow wait source is immutable'; end $$;
+ create or replace function teloa_flow_wait_immutable() returns trigger language plpgsql as $$ begin ${artifactPurgeDeleteAdmission(['owner_id', 'flow_id', 'step_id', 'binding_version'])} raise exception 'flow wait source is immutable'; end $$;
  create or replace trigger teloa_task_run_flow_waits_immutable before update or delete on teloa_task_run_flow_waits for each row execute function teloa_flow_wait_immutable();
 `)}
 export function readFlowWaitInputs(value:unknown):FlowWaitInput[]{if(!Array.isArray(value)||value.length>100)throw denied();const rows=value.map(input=>{const v=taskInput(input,['stepId','sourceKind','sourceId']);if(typeof v.stepId!=='string'||!/^[a-zA-Z0-9][-_a-zA-Z0-9]{0,119}$/.test(v.stepId)||!['approval-result','material-version','group-message','child-completed'].includes(String(v.sourceKind))||!workUuid(v.sourceId))throw denied();return v as FlowWaitInput});if(new Set(rows.map(v=>v.stepId)).size!==rows.length)throw denied();return rows}

@@ -1,3 +1,4 @@
+import {artifactPurgeDeleteAdmission,initializeTeamPurgeDatabaseAdmission} from './team-purge-database-admission.ts'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,isWebAccessPolicy,readWebAccessEntry,taskInput,webAccessEntryMaxChars,webAccessKinds,webAccessPolicyChangeInput,type WebAccessEntry,type WebAccessKind,type WebAccessPolicy} from '@teloa/contract'
 
@@ -39,7 +40,7 @@ export async function initializeWebAccessPolicy(pool:Pool):Promise<void>{
  * 它由 `task-run-flows.ts:10` 建出、`task-runs.ts:100` 链式调用——因此本函数只能挂在同一条链上或其后，
  * 放进 `initialize-database.ts` 的顶层会在空库首启时撞 `there is no unique constraint matching given keys`。
  */
-export async function initializeTaskRunWebAccess(pool:Pool):Promise<void>{
+export async function initializeTaskRunWebAccess(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);
  await pool.query(`create table if not exists teloa_task_run_web_access(
   owner_id text not null,
   run_id uuid not null,
@@ -52,7 +53,7 @@ export async function initializeTaskRunWebAccess(pool:Pool):Promise<void>{
  )`)
  // 「只追加」由 DB 兜底：服务类上没有 update/delete 方法只挡住本仓库的调用方，挡不住任何一条手写 SQL。
  await pool.query(`create or replace function teloa_task_run_web_access_immutable() returns trigger language plpgsql as $$
- begin raise exception '运行内上网记录只追加，不能更新或删除。'; end $$`)
+ begin ${artifactPurgeDeleteAdmission(['owner_id', 'run_id', 'seq'])} raise exception '运行内上网记录只追加，不能更新或删除。'; end $$`)
  await pool.query('drop trigger if exists teloa_task_run_web_access_immutable on teloa_task_run_web_access')
  await pool.query('create trigger teloa_task_run_web_access_immutable before update or delete on teloa_task_run_web_access for each row execute function teloa_task_run_web_access_immutable()')
 }

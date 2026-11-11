@@ -320,3 +320,5 @@ export {ApplicationManagementService,type ApplicationManagement} from './work/ap
 export {ManagedMcpUsageService} from './work/managed-mcp-usage.ts'
 
 export * from './work/application-proxy-credentials.ts'
+
+export {prepareTeamPurgeRunRecords,type TeamPurgeRunRecords} from './work/team-purge-run-records.ts'

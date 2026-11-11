@@ -1,3 +1,4 @@
+import {artifactPurgeDeleteAdmission,initializeTeamPurgeDatabaseAdmission} from './team-purge-database-admission.ts'
 import type {Pool,PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
@@ -101,7 +102,7 @@ async function assertBoundaries(db:PoolClient,owner:string,run:Pick<TaskRun,'id'
  ])if((await db.query(query,[owner,run.id])).rows.length)throw denied()
  if((await db.query("select 1 from teloa_security_action_executions e join teloa_security_actions a on a.owner_id=e.owner_id and a.id=e.action_id where e.owner_id=$1 and a.task_id=$2 and e.state not in ('succeeded','failed') limit 1",[owner,run.taskId])).rows.length)throw denied()
 }
-export async function initializeTaskRunSourceFollowups(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeTaskRunSourceFollowups(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create table if not exists teloa_task_run_source_followups(
   owner_id text not null,request_id uuid not null,run_id uuid not null,original_run_id uuid not null,source_update_id uuid not null,binding jsonb not null,created_at timestamptz not null,
   primary key(owner_id,request_id),unique(owner_id,run_id),
@@ -110,7 +111,7 @@ export async function initializeTaskRunSourceFollowups(pool:Pool):Promise<void>{
   foreign key(source_update_id) references teloa_business_task_source_updates(id)
  );
  create index if not exists teloa_source_followup_original on teloa_task_run_source_followups(owner_id,original_run_id);
- create or replace function teloa_source_followup_guard() returns trigger language plpgsql as $$ begin raise exception 'teloa unknown followup confirmation is immutable'; end $$;
+ create or replace function teloa_source_followup_guard() returns trigger language plpgsql as $$ begin ${artifactPurgeDeleteAdmission(['owner_id', 'request_id'])} raise exception 'teloa unknown followup confirmation is immutable'; end $$;
  drop trigger if exists teloa_source_followup_guard on teloa_task_run_source_followups;
  create trigger teloa_source_followup_guard before update or delete on teloa_task_run_source_followups for each row execute function teloa_source_followup_guard();
 `)}

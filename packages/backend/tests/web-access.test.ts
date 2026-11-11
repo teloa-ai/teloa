@@ -1,9 +1,8 @@
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
-import {Pool} from './postgres-test-lifecycle.ts'
+import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError} from '@teloa/contract'
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
@@ -18,15 +17,14 @@ const identity={id:randomUUID,now:()=>new Date().toISOString()}
 const formalCodes=['teloa/invalid-input','teloa/forbidden','teloa/version-conflict','teloa/conflict','teloa/dependency-unavailable','teloa/storage-corrupt','teloa/source-unavailable','teloa/invalid-host-response']
 
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeRoles(pool);await initializeTasks(pool);await initializeObjectConversations(pool)
  // 运行内上网记录表由 `initializeTaskRuns` 的链式初始化带出，这里刻意不单独调用，钉住那条链。
  await initializeTaskRuns(pool);await initializeWebAccessPolicy(pool)
 },{timeout:180_000})
-after(async()=>{await pool?.end();await container?.stop()})
+after(async()=>{await pool?.end();await stopTestContainer(container)})
 
 /** 断言抛出的是 `WorkError`、码在八码之内、且没有 `details`。 */
 async function rejects(promise:Promise<unknown>,code:string){

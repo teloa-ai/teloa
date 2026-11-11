@@ -1,5 +1,6 @@
 import {WorkError} from '@teloa/contract'
 import type {TeamPurgeManifest,TeamPurgeDatabaseRow} from './team-purge-manifests.ts'
+import {teamPurgeRunAdapters} from './team-purge-run-adapters.ts'
 
 /** 固定任务台账及已知引用；仅供内部清单读取，不接受客户端提供表名、关联列或任务集合。 */
 type Adapter=Readonly<{table:string;keys:readonly string[];task:string;owner?:string;from?:string;history?:boolean;textTask?:boolean}>
@@ -71,7 +72,7 @@ export function teamPurgeTaskFactsSql(adapters:readonly Adapter[],dependencies=f
 }
 
 export function teamPurgeTaskRows(manifest:TeamPurgeManifest):TeamPurgeDatabaseRow[]{
- const known=new Map(teamPurgeTaskAdapters.map(adapter=>[adapter.table,adapter.keys])),deferred=new Set(teamPurgeTaskDependencies.map(adapter=>adapter.table)),rows:TeamPurgeDatabaseRow[]=[]
+ const known=new Map(teamPurgeTaskAdapters.map(adapter=>[adapter.table,adapter.keys])),deferred=new Set([...teamPurgeTaskDependencies,...teamPurgeRunAdapters].map(adapter=>adapter.table)),rows:TeamPurgeDatabaseRow[]=[]
  for(const row of manifest.body.database.rows){
   if(row.action!=='purge')continue
   const keys=known.get(row.table)
