@@ -103,7 +103,7 @@ export class RoleService{
   if(!roleModelsCanSave(initial,runtime,await this.readModels()))throw new WorkError('teloa/model-unavailable','所选岗位模型或推理档位当前不可用，请按模型目录重新选择。')
  }
  /** 恢复预览和正式编辑共用工作、资料和模型检查，不通过试写再回滚来冒充预览。 */
- private async validateEditInTransaction(client:PoolClient,owner:string,role:DigitalRole,definition:ReturnType<typeof roleWriteDefinition>,expectedProfile:ReturnType<typeof readRoleProfile>|undefined){
+ private async validateEditInTransaction(client:PoolClient,owner:string,role:DigitalRole,definition:ReturnType<typeof roleWriteDefinition>,expectedProfile:ReturnType<typeof readRoleProfile>|undefined,historicalKnowledge?:ReadonlySet<string>){
   if(role.state==='retired'||role.kind!==definition.kind)throw new WorkError('teloa/conflict','已退役员工不能修改，员工身份类型不能变更。')
   const compatible=compatibleRoleConfiguration(role,definition)
   // 默认个人身份保持 active；停用执行委托与运行收口后才可改分身定义。
@@ -113,7 +113,10 @@ export class RoleService{
   }else if(role.state!=='paused'&&!compatible)throw new WorkError('teloa/conflict','请先暂停员工并核对关联工作。')
   if(role.kind==='employee')await assertEmployeeWorkIdle(client,owner,role,compatible)
   // 与创建同一核对：不能把引用不到资料的资料范围保存进岗位。
-  const previousKnowledge=new Set(role.knowledge.map(id=>id.toLowerCase())),retainedKnowledge=definition.knowledge.filter(id=>previousKnowledge.has(id.toLowerCase())),addedKnowledge=definition.knowledge.filter(id=>!previousKnowledge.has(id.toLowerCase()))
+  const previousKnowledge=new Set(role.knowledge.map(id=>id.toLowerCase()))
+  // 团队恢复已核对固定资料身份和内容；撤回的历史引用可以保留为未就绪。
+  const unchecked=definition.knowledge.filter(id=>!historicalKnowledge?.has(id.toLowerCase()))
+  const retainedKnowledge=unchecked.filter(id=>previousKnowledge.has(id.toLowerCase())),addedKnowledge=unchecked.filter(id=>!previousKnowledge.has(id.toLowerCase()))
   // 仅锁定当前定义里已存在的逻辑身份可按员工当前有效基线核验；新增引用一律严格核对原资源。
   await assertRoleKnowledgeReferences(client,owner,addedKnowledge)
   await assertRoleKnowledgeReferences(client,owner,await resolveEmployeeKnowledgeReferences(client,owner,role.id,retainedKnowledge))
@@ -124,14 +127,14 @@ export class RoleService{
   if(!isDeepStrictEqual(currentProfile,profileBaseline))throw new WorkError('teloa/version-conflict','员工资料已被修改，请刷新后再保存。')
   return compatible
  }
- async inspectRestoreInTransaction(client:PoolClient,owner:string,roleId:string,fields:unknown,lock=false){
+ async inspectRestoreInTransaction(client:PoolClient,owner:string,roleId:string,fields:unknown,lock=false,historicalKnowledge?:ReadonlySet<string>){
   ownerId(owner);if(!uuid(roleId))throw new WorkError('teloa/invalid-input','需要有效员工身份。')
   const definition=roleWriteDefinition(fields),stored=(await client.query('select * from teloa_roles where owner_id=$1 and id=$2'+(lock?' for update':''),[owner,roleId])).rows[0]
   if(!stored)throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
   const role=readStoredRole(stored),pause=role.state==='active'&&!compatibleRoleConfiguration(role,definition)
   // 只有确认后才真正暂停；按拟暂停状态检查原工作能否安全收口。
-  await this.validateEditInTransaction(client,owner,pause?{...role,state:'paused'}:role,definition,{name:role.name,...role.avatarKey?{avatarKey:role.avatarKey}:{}})
-  return {role,definition,pause}
+  await this.validateEditInTransaction(client,owner,pause?{...role,state:'paused'}:role,definition,{name:role.name,...role.avatarKey?{avatarKey:role.avatarKey}:{}},historicalKnowledge)
+  return {role,definition,pause,historicalKnowledge}
  }
  async findByRequest(owner:string,input:unknown):Promise<DigitalRole|null>{
   ownerId(owner);const row=roleInput(input,['requestId','expectedFields']);if(!uuid(row.requestId))throw new WorkError('teloa/invalid-input','需要有效的创建请求 ID。');const expected=roleDefinition(row.expectedFields)
@@ -235,8 +238,9 @@ export class RoleService{
   * 与 `edit` 同一判定、同一编辑回执，只是事务由调用方提供：
   * 行业模板升级按 `use-template` 重放模板字段时，岗位改动必须与继任加载同生共死。
   */
- async editInTransaction(client:PoolClient,owner:string,input:unknown,outer?:TeamConfigurationChangeSet):Promise<DigitalRole>{
+ async editInTransaction(client:PoolClient,owner:string,input:unknown,outer?:TeamConfigurationChangeSet,historicalKnowledge?:ReadonlySet<string>):Promise<DigitalRole>{
   const {row,definition,expectedProfile}=editInput(owner,input)
+  if(historicalKnowledge?.size&&!outer)throw new WorkError('teloa/forbidden','历史资料绑定需要团队配置事务。')
   const scopes=[...await teamConfigurationEmployeeScopes(client,owner,[row.roleId as string]),...(definition.kind==='employee'?definition.scopes:[])]
   const configurationChange=await beginTeamConfigurationChange(client,owner,scopes,outer)
   const result=await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for update',[row.roleId,owner])
@@ -256,7 +260,7 @@ export class RoleService{
   }
   if(role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已被修改，请读取新版本后复核。')
   await assertTeamConfigurationChangeScopes(client,owner,role.kind==='employee'?role.scopes:[],outer??configurationChange)
-  const compatible=await this.validateEditInTransaction(client,owner,role,definition,expectedProfile)
+  const compatible=await this.validateEditInTransaction(client,owner,role,definition,expectedProfile,historicalKnowledge)
   const admission=await workAccess.authorize({kind:'capability',capability:'people',ownerId:owner,sessionId:null,objectId:role.id,operation:'edit'})
   admission.assertCurrent()
   const now=this.identity.now()

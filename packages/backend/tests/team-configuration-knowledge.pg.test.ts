@@ -43,8 +43,66 @@ async function fixture(t:TestContext){
  const first=await edit('# 员工第一稿'),firstTeam=(await current()).revision!,latest=await edit('# 员工第二稿')
  const preview=(version=firstTeam.version)=>service.preview(actor,{scope:'general',version}),restore=async(version=firstTeam.version)=>{const p=await preview(version);assert.deepEqual(p.blockers,[]);return service.confirm(actor,{scope:'general',version,requestId:randomUUID(),previewHash:p.previewHash})}
  const reset=async(next:string)=>{const candidate=await createResource(next),scope={roleIds:[roleId],originResourceIds:[resource.id]},p=await previewEmployeeKnowledgeImportResetInTransaction(pool,actor.ownerId,scope),db=await pool.connect();try{await db.query('begin');const outer=await beginTeamConfigurationChange(db,actor.ownerId,['general']);await confirmEmployeeKnowledgeImportResetInTransaction(db,actor.ownerId,{...scope,expectedDigest:p.digest,resetId:randomUUID(),now:identity.now()},outer);await replaceEmployeeKnowledgeImportBaselineInTransaction(db,actor.ownerId,{previousResourceId:resource.id,resourceId:candidate.id,roleIds:[roleId],now:identity.now()},async(client,id)=>(await resources.readFixedInTransaction(client,actor,id)).text,outer);await finishTeamConfigurationChange(db,outer,{kind:'knowledge-adoption',requestId:randomUUID()},identity.now());await db.query('commit')}catch(e){await db.query('rollback');throw e}finally{db.release()}return candidate}
- return {root,actor,knowledge,catalog,texts,resources,employee,roles,lifecycle,history,resource,roleId,fields,target,seal,adapter,service,read,current,edit,first,firstTeam,latest,preview,restore,reset}
+ return {root,actor,knowledge,catalog,texts,resources,employee,roles,lifecycle,history,resource,createResource,roleId,fields,target,seal,adapter,service,read,current,edit,first,firstTeam,latest,preview,restore,reset}
 }
+
+test('团队历史往返恢复员工知识绑定，保留后来的编辑和同团队其他使用方',async t=>{
+ const f=await fixture(t),owner=f.actor.ownerId
+ const colleague=await f.roles.create(owner,{requestId:randomUUID(),fields:{...f.fields,name:'其他员工'}},{state:'paused'})
+ const original=(await f.current()).revision!,last=await f.edit('# 保留后来编辑'),replacement=await f.createResource('# 另一份资料')
+ await f.roles.edit(owner,{roleId:f.roleId,expectedVersion:1,fields:{...f.fields,knowledge:[replacement.id]}})
+ const replaced=(await f.current()).revision!,preview=await f.preview(original.version)
+ assert.deepEqual(preview.blockers,[])
+ assert.deepEqual(preview.knowledgeSelections?.map(row=>[row.originResourceId,row.resourceId,row.available]).sort(),[[f.resource.id,f.latest.resource.id,true],[replacement.id,replacement.id,false]].sort())
+ await assert.rejects(f.read(),{code:'teloa/forbidden'})
+
+ const command={scope:'general',version:original.version,requestId:randomUUID(),previewHash:preview.previewHash}
+ const editRole=f.roles.editInTransaction.bind(f.roles),assertCurrent=f.seal.assertCurrent
+ let edited=false
+ f.roles.editInTransaction=async(...args)=>{const result=await editRole(...args);edited=true;return result}
+ f.seal.assertCurrent=()=>{if(edited)throw Error('authorization ended after role edit')}
+ try{await assert.rejects(f.service.confirm(f.actor,command),/authorization ended after role edit/)}
+ finally{f.roles.editInTransaction=editRole;f.seal.assertCurrent=assertCurrent}
+ assert.equal(edited,true)
+ assert.deepEqual((await f.current()).revision,replaced)
+ assert.deepEqual((await f.roles.get(owner,f.roleId))?.knowledge,[replacement.id])
+ assert.equal((await pool.query('select count(*)::int n from teloa_employee_knowledge_selections where owner_id=$1',[owner])).rows[0].n,0)
+
+ const restored=await f.service.confirm(f.actor,command)
+ assert.deepEqual(compareTeamConfiguration(restored.result.snapshot,original.snapshot).differences,[])
+ assert.equal(restored.result.version,replaced.version+1)
+ assert.equal((await f.read()).markdown,f.latest.markdown)
+ assert.equal((await f.employee.read(f.actor,{...f.target,version:last.bodyVersion})).markdown,last.markdown)
+ assert.deepEqual(await f.roles.get(owner,colleague.id),colleague)
+ assert.equal((await f.employee.read(f.actor,{roleId:colleague.id,resourceId:f.resource.id})).markdown,'# 包原始正文')
+ await assert.rejects(f.employee.read(f.actor,{roleId:f.roleId,resourceId:replacement.id}),{code:'teloa/forbidden'})
+ const reversed=await f.restore(replaced.version)
+ assert.deepEqual(compareTeamConfiguration(reversed.result.snapshot,replaced.snapshot).differences,[])
+ assert.deepEqual(await f.service.confirm(f.actor,command),restored)
+ assert.deepEqual((await f.current()).revision,reversed.result)
+
+ await f.restore(original.version)
+ const role=(await f.roles.get(owner,f.roleId))!
+ const active=(await f.lifecycle.change(owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'资料已核对'})).role
+ const {runs,run}=await prepareKnowledgeRun(f,active.version)
+ assert.deepEqual(run.knowledge.map(row=>[row.id,row.text]),[[f.latest.resource.id,f.latest.markdown]])
+ assert.ok((await f.preview(replaced.version)).blockers.some(row=>row.code==='employee-work-outstanding'))
+ assert.equal((await runs.claim(owner,{runId:run.id})).dispatch,true)
+})
+
+test('重新加入已撤回的历史绑定只恢复配置，预览后撤回使确认失效',async t=>{
+ const f=await fixture(t),original=(await f.current()).revision!
+ await f.roles.edit(f.actor.ownerId,{roleId:f.roleId,expectedVersion:1,fields:{...f.fields,knowledge:[]}})
+ const preview=await f.preview(original.version)
+ assert.equal(preview.knowledgeSelections?.[0]?.available,true)
+ await f.resources.withdraw(f.actor,{resourceId:f.latest.resource.id,expectedVersion:1})
+ await assert.rejects(f.service.confirm(f.actor,{scope:'general',version:original.version,requestId:randomUUID(),previewHash:preview.previewHash}),{code:'teloa/version-conflict'})
+ assert.equal((await f.preview(original.version)).knowledgeSelections?.[0]?.available,false)
+ const restored=await f.restore(original.version)
+ assert.deepEqual(compareTeamConfiguration(restored.result.snapshot,original.snapshot).differences,[])
+ await assert.rejects(f.read(),{code:'teloa/resource-withdrawn'})
+ await assert.rejects(resolveRuntimeEmployeeKnowledge(pool,f.actor.ownerId,{id:f.roleId,knowledge:[f.resource.id],scopes:['general']}),{code:'teloa/resource-withdrawn'})
+})
 
 test('采用旧正文保持后续编辑链，真实客户端与宿主继续编辑追加到链尾，团队配置精确匹配历史',async t=>{
  const f=await fixture(t),before=(await f.current()).revision!,preview=await f.preview();assert.equal(preview.knowledgeSelections?.[0]?.available,true);assert.equal((await f.current()).revision!.version,before.version)
@@ -137,13 +195,19 @@ test('重新采用归档正文后沿现有索引协调器建立索引，只索�
  const db=await pool.connect();try{await db.query('begin');assert.equal((await f.resources.readForIndexInTransaction(db,f.actor,f.first.resource.id)).text,f.first.markdown);await db.query('commit')}finally{db.release()}
  await f.resources.withdraw(f.actor,{resourceId:f.first.resource.id,expectedVersion:1});const client=await pool.connect();try{await assert.rejects(f.resources.readForIndexInTransaction(client,f.actor,f.first.resource.id),{code:'teloa/resource-withdrawn'})}finally{client.release()}
 })
-test('真实在途任务保留原正文，新任务采用归档旧版；原运行许可不因配置恢复被替换',async t=>{
+async function prepareKnowledgeRun(f:Awaited<ReturnType<typeof fixture>>,roleVersion:number){
  const {TaskService}=await import('../src/work/tasks.ts'),{TaskRunService}=await import('../src/work/task-runs.ts'),{ObjectConversationService}=await import('../src/work/object-conversations.ts')
+ const owner=f.actor.ownerId,task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'知识读取',goal:'核对资料',scope:'general'},assignee:{roleId:f.roleId,expectedVersion:roleVersion}})
+ const sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({ownerId:owner,id:conversationId,sessionId,status:'ready'})
+ await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+ const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[]})
+ const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:f.roleId,expectedRoleVersion:roleVersion,sessionId,expectedLinkVersion:1},undefined,async(target,employee,db)=>f.resources.executionKnowledgeInTransaction(db,{...f.actor,kind:'agent'},['general'],employee.knowledge,undefined,target.fixedKnowledgeRead),undefined,async()=> 'default-agent')
+ return {runs,run}
+}
+
+test('真实在途任务保留原正文，新任务采用归档旧版；原运行许可不因配置恢复被替换',async t=>{
  const f=await fixture(t);await f.reset('# 新包');const latest=await f.edit('# 新包员工修改'),role=(await f.lifecycle.change(f.actor.ownerId,{roleId:f.roleId,expectedVersion:1,action:'resume',reason:'准备完成'})).role
- const make=async()=>{const task=await new TaskService(pool,identity).create(f.actor.ownerId,{requestId:randomUUID(),fields:{title:'知识读取',goal:'核对资料',scope:'general'},assignee:{roleId:f.roleId,expectedVersion:role.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({ownerId:f.actor.ownerId,id:conversationId,sessionId,status:'ready'})
-  await new ObjectConversationService(pool,inspect,identity.now).change(f.actor.ownerId,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
-  const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[]}),run=await runs.prepare(f.actor.ownerId,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:f.roleId,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1},undefined,async(target,employee,db)=>f.resources.executionKnowledgeInTransaction(db,{...f.actor,kind:'agent'},['general'],employee.knowledge,undefined,target.fixedKnowledgeRead),undefined,async()=> 'default-agent');return {runs,run}}
- const before=await make(),lease=await before.runs.executionAdmission(f.actor.ownerId,before.run.id);assert.equal(before.run.knowledge[0]!.id,latest.resource.id)
- await f.restore();lease.assertCurrent();const after=await make();assert.equal(after.run.knowledge[0]!.id,f.first.resource.id);assert.equal(after.run.knowledge[0]!.text,f.first.markdown)
+ const before=await prepareKnowledgeRun(f,role.version),lease=await before.runs.executionAdmission(f.actor.ownerId,before.run.id);assert.equal(before.run.knowledge[0]!.id,latest.resource.id)
+ await f.restore();lease.assertCurrent();const after=await prepareKnowledgeRun(f,role.version);assert.equal(after.run.knowledge[0]!.id,f.first.resource.id);assert.equal(after.run.knowledge[0]!.text,f.first.markdown)
  const claimed=await before.runs.claim(f.actor.ownerId,{runId:before.run.id});assert.equal(claimed.dispatch,true);assert.deepEqual(claimed.run.knowledge,before.run.knowledge)
 })

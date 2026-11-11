@@ -411,7 +411,8 @@ export class EmployeeKnowledgeService{
  }
  /** 团队恢复只验证已有的固定正文；不写正文、不改当前采用，也不恢复旧撤权。 */
  async verifySelectionInTransaction(client:PoolClient,actor:ResourceActor,selection:EmployeeKnowledgeSelection):Promise<void>{
-  authorizeResourceActor(actor,actor.ownerId,[],true);await this.role(client,actor,selection.roleId,selection.originResourceId)
+  // 团队恢复预览已经核对目标历史绑定；恢复新增绑定时，当前定义还没有该引用。
+  authorizeResourceActor(actor,actor.ownerId,[],true);await this.role(client,actor,selection.roleId)
   await employeeKnowledgeSelectionEvidence(client,actor.ownerId,selection)
   const resource=await this.resources.readFixedMetadataInTransaction(client,actor,selection.resourceId)
   if(selection.copy){

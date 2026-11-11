@@ -79,11 +79,13 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
   }
  }
  if(Object.hasOwn(row,'knowledgeSelections')){
-  if(!Array.isArray(row.knowledgeSelections)||!row.knowledgeSelections.length||row.knowledgeSelections.length>50000||!('knowledge'in comparison.target.snapshot))throw bad()
-  const selections=new Map(comparison.target.snapshot.knowledge.employees.map(e=>['knowledge-adoptions:employee:'+e.roleId+':'+e.originResourceId,e]))
+  if(!Array.isArray(row.knowledgeSelections)||!row.knowledgeSelections.length||row.knowledgeSelections.length>50000||!('knowledge'in comparison.current)||!('knowledge'in comparison.target.snapshot))throw bad()
+  const selections=(knowledge:typeof comparison.current.knowledge)=>new Map(knowledge.employees.map(e=>['knowledge-adoptions:employee:'+e.roleId+':'+e.originResourceId,e]))
+  const currentSelections=selections(comparison.current.knowledge),targetSelections=selections(comparison.target.snapshot.knowledge)
   knowledgeSelections=row.knowledgeSelections.map(value=>{
-   const item=exact(value,['roleId','originResourceId','resourceId','revision','available','stateHash']),key='knowledge-adoptions:employee:'+item.roleId+':'+item.originResourceId,target=selections.get(key),difference=differences.get(key)
-   if(!target||target.resourceId!==item.resourceId||difference?.action!=='replace'||!uuid(item.roleId)||!uuid(item.originResourceId)||!uuid(item.resourceId)||!Number.isSafeInteger(item.revision)||Number(item.revision)<0||Number(item.revision)>2147483647||typeof item.available!=='boolean'||target.removed&&item.available||!hash(item.stateHash)||preparedKnowledge.has(key))throw bad()
+   const item=exact(value,['roleId','originResourceId','resourceId','revision','available','stateHash']),key='knowledge-adoptions:employee:'+item.roleId+':'+item.originResourceId,difference=differences.get(key)
+   const removing=difference?.action==='remove',selection=(removing?currentSelections:targetSelections).get(key)
+   if(!difference||!selection||selection.resourceId!==item.resourceId||!uuid(item.roleId)||!uuid(item.originResourceId)||!uuid(item.resourceId)||!Number.isSafeInteger(item.revision)||Number(item.revision)<0||Number(item.revision)>2147483647||typeof item.available!=='boolean'||(removing||selection.removed)&&item.available||!hash(item.stateHash)||preparedKnowledge.has(key))throw bad()
    preparedKnowledge.add(key);return item as TeamConfigurationRestoreKnowledge
   })
  }

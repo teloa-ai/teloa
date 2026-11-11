@@ -80,7 +80,7 @@ export class TeamConfigurationRestoreService{
    }
   }
   // 批量资源先按固定顺序取得全部员工锁，再进入已有的员工→任务/计划锁序。
-  const knowledgeChanges=comparison.differences.filter(d=>d.layer==='knowledge-adoptions'&&d.key.startsWith('knowledge-adoptions:employee:')&&d.action==='replace')
+  const knowledgeChanges=comparison.differences.filter(d=>d.layer==='knowledge-adoptions'&&d.key.startsWith('knowledge-adoptions:employee:'))
   const adoptionRoleIds=lock&&adoptionLoadIds.length?(await db.query(`select distinct r.role_id from teloa_industry_role_instances r join teloa_industry_load_items i on coalesce(i.carried_from,i.instance_id)=r.item_instance_id join teloa_industry_loads l on l.id=i.load_id and l.owner_id=r.owner_id where r.owner_id=$1 and l.id=any($2::uuid[]) and l.status='active' and i.kind='role' and r.role_id is not null`,[actor.ownerId,adoptionLoadIds])).rows.map(r=>String(r.role_id)):[]
   const lockedIds=[...new Set([...ids,...adoptionRoleIds,...applicationRoles.map(r=>r.roleId),...knowledgeChanges.map(d=>d.key.split(':')[2]!)])].sort()
   if(lock&&lockedIds.length)await db.query('select id from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,lockedIds])
@@ -102,6 +102,12 @@ export class TeamConfigurationRestoreService{
   }
   const knowledge=this.knowledge&&knowledgeChanges.length?await this.knowledge.prepareInTransaction(db,actor,comparison,lock,outer):undefined
   if(knowledge)blockers.push(...knowledge.blockers)
+  const restoredKnowledge=new Map<string,Set<string>>()
+  const removedKnowledge=new Set(knowledgeChanges.filter(d=>d.action==='remove').map(d=>d.key))
+  for(const row of knowledge?.previews??[]){
+   if(removedKnowledge.has('knowledge-adoptions:employee:'+row.roleId+':'+row.originResourceId))continue
+   const origins=restoredKnowledge.get(row.roleId)??new Set<string>();origins.add(row.originResourceId);restoredKnowledge.set(row.roleId,origins)
+  }
   const packageInstanceKeys=teamPackageInstanceRestoreKeys(comparison.current,comparison.target.snapshot,packages?.plan)
   for(const difference of comparison.differences){
    const block=(code:TeamConfigurationRestoreBlocker['code'])=>blockers.push({layer:difference.layer,key:difference.key,code})
@@ -114,7 +120,7 @@ export class TeamConfigurationRestoreService{
    if(!definition||!before)throw corrupt()
    if(definition.scopes.length!==1||before.scopes.length!==1||definition.scopes[0]!==request.scope||before.scopes[0]!==request.scope){block('shared-employee');continue}
    try{
-    const edit=await this.roles.inspectRestoreInTransaction(db,actor.ownerId,roleId,definition,lock)
+    const edit=await this.roles.inspectRestoreInTransaction(db,actor.ownerId,roleId,definition,lock,restoredKnowledge.get(roleId))
     if(!equal(edit.definition,definition))throw new WorkError('teloa/source-unavailable','历史定义需要迁移后再恢复。')
     edits.push(edit);employees.push({roleId,version:edit.role.version,state:edit.role.state,pause:edit.pause})
    }catch(error){
@@ -177,7 +183,7 @@ export class TeamConfigurationRestoreService{
     let role=edit.role
     if(pausedRoleIds.includes(role.id)){const current=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2',[actor.ownerId,role.id])).rows[0];if(!current)throw corrupt();role=readStoredRole(current)}
     if(edit.pause&&!pausedRoleIds.includes(role.id)){role=(await this.lifecycle.changeInTransaction(db,actor.ownerId,{roleId:role.id,expectedVersion:role.version,action:'pause',reason:'恢复团队配置'})).role;pausedRoleIds.push(role.id)}
-    await this.roles.editInTransaction(db,actor.ownerId,{roleId:role.id,expectedVersion:role.version,expectedProfile:{name:role.name,...role.avatarKey?{avatarKey:role.avatarKey}:{}},fields:edit.definition},outer)
+    await this.roles.editInTransaction(db,actor.ownerId,{roleId:role.id,expectedVersion:role.version,expectedProfile:{name:role.name,...role.avatarKey?{avatarKey:role.avatarKey}:{}},fields:edit.definition},outer,edit.historicalKnowledge)
    }
    const after=await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,request.scope),remaining=compareTeamConfiguration(after,packages?.target??preview.comparison.target.snapshot)
    if(remaining.differences.length||remaining.unrecordedLayers.length)throw new WorkError('teloa/conflict','未能完整恢复所选配置，已保留原配置。')

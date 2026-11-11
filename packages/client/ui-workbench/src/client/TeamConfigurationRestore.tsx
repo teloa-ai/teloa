@@ -121,13 +121,21 @@ function BusinessRestoration({value}:{value:NonNullable<TeamConfigurationRestore
 
 function KnowledgeRestoration({value,comparison}:{value:NonNullable<TeamConfigurationRestorePreview['knowledgeSelections']>;comparison:TeamConfigurationComparison}){
  const {t}=useI18n(),[open,setOpen]=useState(false),[limit,setLimit]=useState(20)
- const resources=useMemo(()=>new Map('knowledge'in comparison.target.snapshot?comparison.target.snapshot.knowledge.resources.map(row=>[row.resourceId,row.spec.title]):[]),[comparison])
- const employees=useMemo(()=>new Map('employees'in comparison.target.snapshot?comparison.target.snapshot.employees.map(row=>[row.roleId,row.definition.name]):[]),[comparison])
+ const changes=useMemo(()=>{
+  const current=comparison.current,target=comparison.target.snapshot
+  const resources=new Map([current,target].flatMap(snapshot=>'knowledge'in snapshot?snapshot.knowledge.resources.map(row=>[row.resourceId,row.spec.title] as const):[]))
+  const employees=new Map('employees'in target?target.employees.map(row=>[row.roleId,row.definition.name]):[])
+  const actions=new Map(comparison.differences.map(row=>[row.key,row.action]))
+  return value.map(row=>{
+   const key=row.roleId+':'+row.originResourceId,action=actions.get('knowledge-adoptions:employee:'+key)??'replace'
+   return {key,action,employee:employees.get(row.roleId),title:resources.get(row.resourceId),unavailable:action!=='remove'&&!row.available}
+  })
+ },[value,comparison])
  return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.knowledge')}>
   <h5>{t('teamConfiguration.restore.knowledge')}</h5><p>{t('teamConfiguration.restore.knowledgeBoundary',{count:value.length})}</p>
-  {value.some(row=>!row.available)&&<p role="status">{t('teamConfiguration.restore.knowledgeUnavailable')}</p>}
+  {changes.some(row=>row.unavailable)&&<p role="status">{t('teamConfiguration.restore.knowledgeUnavailable')}</p>}
   <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.knowledgeChanges')}</summary>
-   {open&&<><ul className={css.changes}>{value.slice(0,limit).map(row=><li key={row.roleId+':'+row.originResourceId}><strong>{employees.get(row.roleId)}</strong><p>{resources.get(row.resourceId)}</p>{!row.available&&<p>{t('teamConfiguration.restore.knowledgeUnavailable')}</p>}</li>)}</ul>{limit<value.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}
+   {open&&<><ul className={css.changes}>{changes.slice(0,limit).map(row=><li key={row.key}><strong>{row.employee}</strong><p>{t(`teamConfiguration.${row.action}`)} {row.title}</p>{row.unavailable&&<p>{t('teamConfiguration.restore.knowledgeUnavailable')}</p>}</li>)}</ul>{limit<value.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}
   </details>
  </section>
 }

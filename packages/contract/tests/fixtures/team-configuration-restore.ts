@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import {industryUpdateCanonical} from '../../src/industry-update-compare.ts'
 import {compareTeamConfiguration} from '../../src/team-configuration-comparison.ts'
-import {readTeamConfigurationRevision,readTeamConfigurationComposition,type TeamConfigurationComposition} from '../../src/team-configuration.ts'
+import {readTeamConfigurationRevision,readTeamConfigurationComposition,type TeamConfigurationComposition,type TeamConfigurationKnowledge} from '../../src/team-configuration.ts'
 import {readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreConfirm} from '../../src/team-configuration-restore.ts'
 import {knowledgeAdoptionFixture} from './knowledge-adoptions.ts'
 import {applicationAdoptionFixture} from './application-adoptions.ts'
@@ -48,15 +48,24 @@ export function restoreSkillsFixture(scope='SOC',count=2){
  return {...f,target,current,comparison,preview,request,receipt}
 }
 
-export function restoreKnowledgeFixture(scope='SOC',count=25){
+export function restoreKnowledgeFixture(scope='SOC',count=25,bindings=false){
  const f=restoreFixture(scope),origins=Array.from({length:count},(_,i)=>restoreId(5000+i))
+ const added=restoreId(9000),removed=restoreId(9001)
  const revision=(prior:typeof f.target,current:boolean,parentHash:string|null)=>{
   const {hash:_,...old}=prior,resources=origins.flatMap((id,i)=>[{resourceId:id,spec:{title:'包原知识 '+i,sourceId:'guide_'+i,sourceVersion:'c'.repeat(64),scopeIds:[scope]}},{resourceId:restoreId((current?8000:7000)+i),spec:{title:'员工规则 '+i,sourceId:'knowledge_'+restoreId(6000+i),sourceVersion:(current?'b':'a').repeat(64),scopeIds:[scope]}}])
-  const snapshot=readTeamConfigurationComposition({...prior.snapshot,employees:[{roleId:f.roleId,definition:{...('employees'in prior.snapshot?prior.snapshot.employees[0]!.definition:{}),knowledge:origins}}],knowledge:{resources,packages:[],employees:origins.map((originResourceId,i)=>({roleId:f.roleId,originResourceId,baselineResourceId:originResourceId,resourceId:restoreId((current?8000:7000)+i),copy:{knowledgeId:restoreId(6000+i),version:current?3:2,bytes:17},removed:false}))}})
+  const employees:TeamConfigurationKnowledge['employees']=origins.map((originResourceId,i)=>({roleId:f.roleId,originResourceId,baselineResourceId:originResourceId,resourceId:restoreId((current?8000:7000)+i),copy:{knowledgeId:restoreId(6000+i),version:current?3:2,bytes:17},removed:false}))
+  if(bindings){
+   const id=current?removed:added
+   resources.push({resourceId:id,spec:{title:current?'当前手册':'历史手册',sourceId:current?'guide_current':'guide_previous',sourceVersion:'c'.repeat(64),scopeIds:[scope]}})
+   employees.push({roleId:f.roleId,originResourceId:id,baselineResourceId:id,resourceId:id,copy:null,removed:false})
+  }
+  const snapshot=readTeamConfigurationComposition({...prior.snapshot,employees:[{roleId:f.roleId,definition:{...('employees'in prior.snapshot?prior.snapshot.employees[0]!.definition:{}),knowledge:employees.map(row=>row.originResourceId)}}],knowledge:{resources,packages:[],employees}})
   const body={...old,snapshot,snapshotHash:restoreHash(snapshot),parentHash};return readTeamConfigurationRevision({...body,hash:restoreHash(body)})
  }
  const target=revision(f.target,false,null),current=revision(f.current,true,target.hash),{comparisonHash:_,...old}=f.comparison,body={...old,target,current:current.snapshot,currentRevisionHash:current.hash,...compareTeamConfiguration(current.snapshot,target.snapshot)},comparison={...body,comparisonHash:restoreHash(body)}
- const knowledgeSelections=origins.map((originResourceId,i)=>({roleId:f.roleId,originResourceId,resourceId:restoreId(7000+i),revision:2,available:i!==0,stateHash:'d'.repeat(64)})),prepare={comparison,employees:f.preview.employees,knowledgeSelections,blockers:[]},preview=readTeamConfigurationRestorePreview({...prepare,previewHash:restoreHash(prepare)}),request={...f.request,previewHash:preview.previewHash}
+ const knowledgeSelections=origins.map((originResourceId,i)=>({roleId:f.roleId,originResourceId,resourceId:restoreId(7000+i),revision:2,available:i!==0,stateHash:'d'.repeat(64)}))
+ if(bindings)for(const id of [added,removed])knowledgeSelections.push({roleId:f.roleId,originResourceId:id,resourceId:id,revision:0,available:id===added,stateHash:'d'.repeat(64)})
+ const prepare={comparison,employees:f.preview.employees,knowledgeSelections,blockers:[]},preview=readTeamConfigurationRestorePreview({...prepare,previewHash:restoreHash(prepare)}),request={...f.request,previewHash:preview.previewHash}
  const receipt=(request:TeamConfigurationRestoreConfirm)=>{const old=f.receipt(request),result=revision(old.result,false,current.hash),{receiptHash:_,...previous}=old,body={...previous,target,result,base:{revisionHash:current.hash,snapshotHash:current.snapshotHash}};return readTeamConfigurationRestoreReceipt({...body,receiptHash:restoreHash(body)})}
  return {...f,target,current,comparison,preview,request,receipt}
 }

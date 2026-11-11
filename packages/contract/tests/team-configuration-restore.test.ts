@@ -29,6 +29,11 @@ test('知识恢复预览闭合到真实目标，不能遗漏采用、伪造版�
  for(const value of [[],[first],[first,first]])assert.throws(()=>readTeamConfigurationRestorePreview({...f.preview,knowledgeSelections:value}))
  const {knowledgeSelections:_,...missing}=f.preview;assert.throws(()=>readTeamConfigurationRestorePreview(missing))
  assert.deepEqual(readTeamConfigurationRestoreReceipt(f.receipt(f.request)).target,f.target)
+ const bindings=restoreKnowledgeFixture('SOC',2,true),changes=bindings.preview.knowledgeSelections!
+ assert.deepEqual(readTeamConfigurationRestorePreview(bindings.preview),bindings.preview)
+ const removed=changes.find(row=>bindings.comparison.differences.some(d=>d.action==='remove'&&d.key==='knowledge-adoptions:employee:'+row.roleId+':'+row.originResourceId))!
+ assert.equal(removed.available,false)
+ assert.throws(()=>readTeamConfigurationRestorePreview({...bindings.preview,knowledgeSelections:changes.map(row=>row===removed?{...row,available:true}:row)}))
 })
 test('恢复请求仅绑定业务、历史修订、原请求与预览摘要，不接受调用方夹带授权或身份',()=>{
  const f=restoreFixture();assert.deepEqual(readTeamConfigurationRestoreConfirm(f.request),f.request)
