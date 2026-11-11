@@ -7,17 +7,25 @@ import {join} from 'node:path'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from '../../backend/tests/postgres-test-lifecycle.ts'
 import {TeamNativeWorkService,initializeTeloaDatabase,BusinessScopeService,BusinessSpaceService,RoleService,ConversationService,FileConversationRepository,ConversationWorkService,BusinessConfigurationDraftService,BusinessConversationBindingService,type ProjectRuntimeActor} from '@teloa/backend'
+import {CollaborationService,ObjectConversationService,ProjectRuntimeService,ProjectService,TaskRunService} from '@teloa/backend'
 import {encodeEmployeeMention} from '@teloa/contract'
 import {testRoleResponsibility} from '../../backend/tests/role-test-fixture.ts'
+import {ProjectEmployeeService} from '../../backend/src/work/project-employees.ts'
 import {createTeamNativeScopeInspector} from '../src/team-native-work-scope.ts'
 import {lockTeamWorkLifecycle,beginTeamUnload} from '../../backend/src/work/team-work-lifecycle.ts'
-import {createUserMessage} from '@deepseek-ai/dsh-llm'
+import {createUserMessage,ToolCallId} from '@deepseek-ai/dsh-llm'
+import {TeamService} from '@deepseek-ai/dsh-experimental-agent-team'
+import {defineTool} from '@deepseek-ai/dsh-tools'
 import {WorkAccess} from '@teloa/backend'
 import {createTeamNativeWorkHost,teamNativeWorkHost} from '../src/team-native-work.ts'
 import {createNativeWorkInput} from '../src/native-work-input.ts'
 import {nativeInputIdentity} from '../src/native-input-access.ts'
 import {patchedSessionFixture} from './fixtures/native-final-session.ts'
 import {nativeHotCausalityFixture,hotGate,textAnswer,toolAnswer} from './fixtures/native-hot-causality.ts'
+import {nativeHotSubagentFixture} from './fixtures/native-hot-subagent.ts'
+import {patchedNativePackage} from './fixtures/native-patched-package.ts'
+import {until} from './fixtures/native-subagent-admission.ts'
+import {createProjectRuntimeAdapters} from '../src/project-runtime-adapters.ts'
 import type {NativeInputCheckpoint,NativeProgressCheckpointInput,NativeInputRestore} from '../src/native-input-checkpoint.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
@@ -221,6 +229,98 @@ test('真实员工引用只归属本条输入的有效业务，普通/员工/任
   excluded=true;assert.equal(await inspect(db,f.agent,message,'prompt'),null)
   await db.query('rollback')
  }finally{db.release()}
+})
+
+test('真实协作群、项目会话和临时 Agent Team 按手动成员资格读取项目背景',{timeout:20000},async t=>{
+ const f=await nativeHotSubagentFixture(t),owner=randomUUID()
+ const team=await patchedNativePackage<{TeamService:typeof TeamService}>(t,{packageName:'@deepseek-ai/dsh-experimental-agent-team',compatBasename:'dsh-experimental-agent-team-0.2.1-rc.2-input-admission'})
+ await f.ctx.plugin(team.namespace.TeamService,{maxMembers:4})
+ const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
+ await BusinessScopeService.ensure(pool,owner,{scope,title:'调查业务',kind:'domain',spaceId:space.id})
+ const roles=new RoleService(pool,identity)
+ const employee=await roles.create(owner,{requestId:randomUUID(),fields:{name:'调查员',kind:'employee',scopes:[scope],duty:'核对证据',dataScope:'当前授权资料',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
+ const groups=new CollaborationService(pool,identity)
+ const group=await groups.create(owner,{requestId:randomUUID(),expectedVersion:0,fields:{name:'调查协作',scope,announcement:'复核结果',rules:{historyVisibleToNewMembers:true,draftsVisibleInGroup:true,mentionAllAllowed:true},memberRoleIds:[employee.id]}})
+ const project=await new ProjectService(pool,identity).create(owner,{requestId:randomUUID(),fields:{scope,title:'告警调查',goal:'内部调查项目目标',state:'planning',dueDate:null,links:[{kind:'group',id:group.id}],references:[]}})
+ const directory=await mkdtemp(join(tmpdir(),'teloa-project-team-'));t.after(()=>rm(directory,{recursive:true,force:true}))
+ const conversations=new ConversationService(new FileConversationRepository(join(directory,'conversations.json')),{
+  create:async()=>assert.fail('验收沿用实际原生会话'),
+  inspect:async sessionId=>assert.equal(sessionId,f.parent.id),
+ },identity)
+ await conversations.adopt(owner,{sessionId:f.parent.id,requestId:randomUUID(),title:'项目会话'})
+ const inspect=(actor:string,sessionId:string)=>conversations.snapshotBySession(actor,sessionId)
+ const links=new ObjectConversationService(pool,inspect,identity.now)
+ const work=new ConversationWorkService(pool,identity.now,async(actor,id)=>({...await inspect(actor,id),submitted:false}))
+ await work.setContext(owner,{requestId:randomUUID(),sessionId:f.parent.id,scopeId:scope,roleId:null,expectedVersion:0})
+ const runs=new TaskRunService(pool,identity,inspect)
+ const adapters=createProjectRuntimeAdapters(f.ctx,{owner,pool,conversations,links,runs:async()=>runs,
+  resources:{readForIndexInTransaction:async()=>assert.fail('仅核对项目简报')},
+  roleMemories:async()=>assert.fail('仅核对项目简报'),
+ })
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:adapters.inspect,inspectInTransaction:adapters.inspectInTransaction})
+ t.after(()=>runtime.dispose())
+ const members=new ProjectEmployeeService(pool)
+ const change=(expectedRevision:number,state:'active'|'removed')=>members.change(owner,{
+  requestId:randomUUID(),projectId:project.id,expectedRevision,changes:[{roleId:employee.id,state}],
+ })
+ await runtime.bind(owner,{requestId:randomUUID(),sessionId:f.parent.id,projectId:project.id,expectedVersion:0,memoryMode:'off'})
+ await links.change(owner,{requestId:randomUUID(),kind:'role',objectId:employee.id,expectedObjectVersion:employee.version,sessionId:f.parent.id,expectedLinkVersion:0,scopeId:scope,action:'link'})
+ assert.deepEqual((await members.list(owner,{projectId:project.id})).rows,[])
+ await assert.rejects(runtime.prepare(owner,{sessionId:f.parent.id,messageId:'before-add',query:'读取项目背景'}),{code:'teloa/forbidden'})
+ await change(0,'active')
+
+ let parentMessageId:string|undefined,teamSessionId:string|undefined,checked:Promise<string>|undefined
+ f.setToolAction(async exec=>{
+  const message=f.events().find(event=>event.type==='user/message'&&event.data.source.kind==='user')
+  assert.ok(message?.type==='user/message'&&exec.agent)
+  parentMessageId=message.data.id
+  const prepared=await runtime.prepare(owner,{sessionId:f.parent.id,messageId:parentMessageId,query:'核对资料'})
+  assert.ok(prepared)
+  await runtime.recordUsed(owner,{manifestId:prepared.manifestId,generation:prepared.binding.generation,promptHash:'a'.repeat(64),stage:'dispatched'})
+  const result=await f.ctx.agentTeams.spawnTeammate(exec.agent,{name:'helper',description:'临时复核',prompt:[{type:'text',text:'核对项目背景'}],context:'fresh',provider:'spawn',signal:exec.signal})
+  teamSessionId=result.member.id
+ })
+ const toolName='probe_project_context',callId=ToolCallId('project-probe')
+ f.adapter.childScripts.push([
+  {type:'block-start',index:0,blockType:'tool-call'},
+  {type:'tool-call-delta',index:0,id:callId,name:toolName,argumentsDelta:'{}'},
+  {type:'block-end',index:0,block:{type:'tool-call',id:callId,name:toolName,arguments:'{}'}},
+  {type:'finish',reason:{kind:'tool-calls'}},
+ ])
+ f.ctx.tools.register(defineTool({
+  name:toolName,description:'核对临时协作的项目背景',parameters:{},
+  output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},
+  async execute(_args,exec){
+   checked=(async()=>{
+    const child=exec.agent
+    assert.ok(child&&parentMessageId)
+    const actor=await adapters.inspect(owner,child.id)
+    assert.equal(actor.kind,'subagent')
+    assert.equal(actor.roleId,employee.id)
+    assert.equal(actor.parentSessionId,f.parent.id)
+    const input={sessionId:child.id,parentMessageId,messageId:'child-work',query:'核对项目背景'}
+    const prepared=await runtime.prepare(owner,input)
+    assert.ok(prepared)
+    assert.equal(prepared.binding.projectId,project.id)
+    assert.match(prepared.text,/内部调查项目目标/)
+    await assert.rejects(runtime.bind(owner,{requestId:randomUUID(),sessionId:child.id,projectId:project.id,expectedVersion:prepared.binding.version,memoryMode:'off'}),{code:'teloa/forbidden'})
+    const active=await members.list(owner,{projectId:project.id})
+    assert.deepEqual(active.rows.map(row=>[row.roleId,row.state]),[[employee.id,'active']])
+    await change(1,'removed')
+    assert.throws(()=>runtime.assertPreparedCurrentSync(owner,prepared),{code:'teloa/version-conflict'})
+    await assert.rejects(runtime.prepare(owner,{...input,messageId:'child-retry'}),{code:'teloa/forbidden'})
+    return child.id
+   })()
+   await checked
+   return '已核对'
+  },
+ }))
+ await f.send('project-team-input')
+ await until(()=>checked!==undefined)
+ assert.equal(await checked,teamSessionId)
+ assert.deepEqual((await roles.list(owner,{})).map(role=>role.id),[employee.id])
+ assert.deepEqual((await groups.get(owner,{groupId:group.id})).members.flatMap(row=>row.roleId?[row.roleId]:[]),[employee.id])
+ assert.deepEqual((await members.list(owner,{projectId:project.id})).rows.map(row=>[row.roleId,row.state]),[[employee.id,'removed']])
 })
 
 test('搭建会话从真实固定草案取范围，普通会话不能伪装搭建归属',{timeout:20000},async t=>{
