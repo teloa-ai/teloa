@@ -43,6 +43,7 @@ function freeze<T>(value:T):T{if(value&&typeof value==='object'){for(const child
 // 本清单和原生 SDK 同用 UTF-16 码元排序，避免机器 locale 改变持久摘要；数组保留次序。
 const canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonical):isRecord(value)?Object.fromEntries(Object.entries(value).sort(([a],[b])=>compare(a,b)).map(([key,child])=>[key,canonical(child)])):value
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
+export const teamPurgeManifestEvidenceHash=hash
 function evidence(value:Record<string,unknown>):Evidence{
  if(!digest(value.evidenceHash)||!Array.isArray(value.blockedBy)||value.blockedBy.length>blockers.length||new Set(value.blockedBy).size!==value.blockedBy.length||value.blockedBy.some(v=>!blockers.includes(v as Blocker)))throw invalid()
  return {evidenceHash:value.evidenceHash,blockedBy:[...value.blockedBy].sort() as Blocker[]}

@@ -10,6 +10,11 @@ function checked(value:unknown):ArtifactFile{
  return {schema:value.schema,sessionId:value.sessionId,id:value.id,path:value.path,sha256:value.sha256,bytes:value.bytes,capturedAt:value.capturedAt,contentBase64:value.contentBase64}
 }
 export const artifactSnapshotIdentity=(file:ArtifactFile)=>digest(JSON.stringify(file))
+/** 已由可信查询取得的单条内容仍须重算实际字节和快照身份，批量准备与普通读取共用此校验。 */
+export function readStoredArtifactSnapshot(id:string,content:unknown):ArtifactFile{
+ try{const file=checked(content);if(artifactSnapshotIdentity(file)!==id)throw Error();return file}
+ catch{throw new WorkError('teloa/storage-corrupt','文件快照已损坏，停止预览和下载，请核对记录。')}
+}
 function ownerInput(owner:string){if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','缺少有效的本人身份。')}
 export async function initializeArtifactSnapshots(pool:Pool){await pool.query(`create table if not exists teloa_artifact_snapshots (
  owner_id text not null,snapshot_id text not null check(snapshot_id ~ '^[a-f0-9]{64}$'),
@@ -34,7 +39,6 @@ export class ArtifactSnapshotStore{
   if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))throw new WorkError('teloa/invalid-input','快照身份无效。')
   const result=await this.pool.query('select content from teloa_artifact_snapshots where owner_id=$1 and snapshot_id=$2',[owner,id])
   if(!result.rows[0])throw new WorkError('teloa/forbidden','快照不存在或不属于当前本人。')
-  try{const file=checked(result.rows[0].content);if(artifactSnapshotIdentity(file)!==id)throw Error();return file}
-  catch{throw new WorkError('teloa/storage-corrupt','文件快照已损坏，停止预览和下载，请核对记录。')}
+  return readStoredArtifactSnapshot(id,result.rows[0].content)
  }
 }

@@ -1,10 +1,9 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import type {ArtifactPublicationTarget} from '@teloa/contract'
 import {ArtifactService,initializeArtifacts} from '../src/work/artifacts.ts'
 import {ArtifactPublicationService} from '../src/work/artifact-publications.ts'
@@ -34,7 +33,7 @@ import {testRoleResponsibility} from './role-test-fixture.ts'
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeBusinessSpaces(pool);await initializeRoles(pool);await initializeResources(pool);await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleMemory(pool)
 },{timeout:120000})

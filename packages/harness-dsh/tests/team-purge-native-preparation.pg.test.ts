@@ -1,6 +1,6 @@
 import test,{before,after,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {SessionId} from '@deepseek-ai/dsh-session'
 import type {SessionPersistence} from '@deepseek-ai/dsh-session-persistence'
@@ -11,6 +11,10 @@ import {BusinessSpaceService} from '../../backend/src/work/business-spaces.ts'
 import {readTeamPurgeNativePreparationSource} from '../../backend/src/work/team-purge-native-source.ts'
 import {TeamPurgeManifestStore,teamPurgeManifestCommand,type TeamPurgeManifestBody} from '../../backend/src/work/team-purge-manifests.ts'
 import {TeamPurgeCommandService} from '../../backend/src/work/team-purge-commands.ts'
+import {ArtifactSnapshotStore} from '../../backend/src/work/artifact-snapshots.ts'
+import {ArtifactService} from '../../backend/src/work/artifacts.ts'
+import {ArtifactPublicationService} from '../../backend/src/work/artifact-publications.ts'
+import {prepareTeamPurgeArtifactSnapshots} from '../../backend/src/work/team-purge-artifact-snapshots.ts'
 import {WorkError} from '@teloa/contract'
 import {prepareTeamPurgeNativeManifest,type TeamPurgeNativeRead,type TeamPurgeNativePreparationPorts} from '../src/team-purge-native-preparation.ts'
 import {nativeInventoryStore} from './fixtures/native-inventory-store.ts'
@@ -47,8 +51,19 @@ test('实际 PostgreSQL 关系驱动原生固定清单并持久化；其他部�
  assert.ok(Object.isFrozen(source)&&Object.isFrozen(source.references?.[0]?.scopes))
  const prepared=await n.prepare();assert.deepEqual(prepared.blockedBy,[]);assert.deepEqual(n.read,['child','root']);assert.deepEqual(n.batches,[['child','root']])
  assert.deepEqual(prepared.sessions.map(row=>[row.sessionId,row.action]),[['child','purge'],['foreign-child','retain'],['root','purge'],['shared','retain']])
+ const snapshots=new ArtifactSnapshotStore(pool),bytes=Buffer.from('不可泄漏的捕获文件'),hash=createHash('sha256').update(bytes).digest('hex')
+ const capture=(sessionId:string)=>snapshots.save(f.ownerId,{schema:'teloa.file-snapshot/v1',sessionId,id:hash,path:'capture.txt',sha256:hash,bytes:bytes.length,capturedAt:f.identity.now(),contentBase64:bytes.toString('base64')})
+ const publishedFile=await capture('root'),ownedFile=await capture('child'),sharedFile=await capture('shared'),unrelatedFile=await capture('unrelated')
+ const artifacts=new ArtifactService(pool,f.identity,async(_owner,source)=>({source,sessionIds:['root']})),publications=new ArtifactPublicationService(pool,f.identity)
+ const original=await artifacts.create(f.ownerId,{requestId:randomUUID(),source:{kind:'session',id:'root',scope:f.scope,version:'fixed',title:'原会话'},content:{title:'捕获结果',sections:[],snapshotIds:[publishedFile],note:'独立发布'}})
+ const preview=await publications.preview(f.ownerId,{artifactId:original.artifactId,version:1}),copy=await publications.publish(f.ownerId,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'team',scope:'general'}})
+ const files=await prepareTeamPurgeArtifactSnapshots(pool,f.actor,{...f.request,artifactIds:[original.artifactId],native:prepared},seal,new AbortController().signal)
+ assert.deepEqual(files.blockedBy,[]);assert.deepEqual(new Map(files.items.map(row=>[row.id,row.action])),new Map([[ownedFile,'purge'],[publishedFile,'retain']]))
+ assert.equal(prepared.sessions.find(row=>row.sessionId==='root')?.action,'purge','独立副本不认领原会话，却仍持有捕获文件')
+ assert.equal((await artifacts.list(f.ownerId,{artifactId:copy.artifactId}))[0]?.content.snapshotIds[0],publishedFile)
+ for(const id of [ownedFile,publishedFile,sharedFile,unrelatedFile])assert.equal((await snapshots.read(f.ownerId,id)).sha256,hash)
  const body:TeamPurgeManifestBody={schema:'teloa.team-purge-manifest/v1',...f.context,requestId:randomUUID(),impactHash:'b'.repeat(64),native:prepared,
-  database:{evidenceHash:'c'.repeat(64),blockedBy:['not-scanned'],rows:[]},files:{evidenceHash:'d'.repeat(64),blockedBy:['not-scanned'],items:[]}}
+  database:{evidenceHash:files.evidenceHash,blockedBy:['not-scanned'],rows:files.rows},files:{evidenceHash:files.evidenceHash,blockedBy:['not-scanned'],items:files.items}}
  const saved=await new TeamPurgeManifestStore(pool,f.identity).save(f.actor,body)
  assert.deepEqual((await new TeamPurgeManifestStore(pool,f.identity).get(f.actor,{scope:f.scope,requestId:body.requestId}))?.body.native,prepared)
  const commands=new TeamPurgeCommandService(pool,f.identity,{authorize:async()=>seal,verifyManifest:async()=>assert.fail('不完整清单不能进入执行核验')})

@@ -70,6 +70,7 @@ export {TeamPurgeCommandService,type TeamPurgeCommandRequest,type TeamPurgeComma
 export {TeamPurgeManifestStore,readTeamPurgeManifestBody,teamPurgeManifestCommand,type TeamPurgeManifest,type TeamPurgeManifestBody,type TeamPurgeDatabaseRow,type TeamPurgeNativeTarget,type TeamPurgeNativeSnapshot,type TeamPurgeManagedFile} from './work/team-purge-manifests.ts'
 export {readTeamPurgeNativeManifest,type TeamPurgeNativeManifest} from './work/team-purge-manifests.ts'
 export {readTeamPurgeNativePreparationSource,type TeamPurgeNativePreparationSource} from './work/team-purge-native-source.ts'
+export {prepareTeamPurgeArtifactSnapshots,type TeamPurgeArtifactSnapshots} from './work/team-purge-artifact-snapshots.ts'
 export type {TeamPurgeNativeInspectionPort} from './work/team-purge-impact.ts'
 export type {TeamPurgeSessionReference} from './work/team-purge-session-references.ts'
 export type {TeamWorkReadinessPorts} from './work/team-work-readiness.ts'
