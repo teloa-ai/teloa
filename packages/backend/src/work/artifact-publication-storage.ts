@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
 import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
+import {initializeArtifactPublicationSnapshotReferences} from './artifact-snapshot-references.ts'
 import {artifactContent,artifactInput,artifactInheritedSnapshots,savedArtifactSource,readArtifactPublication,readArtifactPublicationInput,isArtifactPublicationRecordSource,businessObjectReference,WorkError,type ArtifactPublication,type ArtifactMessageImageSnapshot,type SavedArtifactVersion} from '@teloa/contract'
 import {readRecordPublicationSnapshot,recordPublicationHash,recordPublishedVersion} from './record-publication-snapshot.ts'
 
@@ -88,4 +89,4 @@ export async function initializeArtifactPublications(pool:Pool){await initialize
  end $$;
  drop trigger if exists teloa_published_artifact_version_immutable on teloa_artifact_versions;
  create trigger teloa_published_artifact_version_immutable before insert or update or delete on teloa_artifact_versions for each row execute function teloa_protect_published_artifact_version();
-`)}
+`);await initializeArtifactPublicationSnapshotReferences(pool)}

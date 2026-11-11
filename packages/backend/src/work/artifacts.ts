@@ -10,6 +10,7 @@ import {artifactInput,artifactContent,artifactContentSnapshotIds,savedArtifactSo
 import {BusinessScopeService} from './business-scopes.ts'
 import {ArtifactMessageStore,initializeArtifactMessages} from './artifact-messages.ts'
 import {ArtifactSnapshotStore} from './artifact-snapshots.ts'
+import {initializeArtifactVersionSnapshotReferences} from './artifact-snapshot-references.ts'
 import {taskArtifactSource} from './artifact-task-source.ts'
 import {ArtifactAvailabilityService,assertArtifactAvailable,initializeArtifactAvailability} from './artifact-availability.ts'
 import {saveArtifactProvenance,artifactSessionInputBindings,authorizeArtifactProjectSources,readDerivedSourceProvenance} from './artifact-provenance.ts'
@@ -23,7 +24,7 @@ export async function initializeArtifacts(pool:Pool){await initializeArtifactMes
  create table if not exists teloa_artifact_versions (owner_id text not null,artifact_id uuid not null,number integer not null check(number>0),source jsonb not null,content jsonb not null,created_at timestamptz not null,primary key(owner_id,artifact_id,number),foreign key(owner_id,artifact_id) references teloa_artifacts(owner_id,id));
  create table if not exists teloa_artifact_files (owner_id text not null,artifact_id uuid not null,number integer not null,snapshot_id text not null,primary key(owner_id,artifact_id,number,snapshot_id),foreign key(owner_id,artifact_id,number) references teloa_artifact_versions(owner_id,artifact_id,number),foreign key(owner_id,snapshot_id) references teloa_artifact_snapshots(owner_id,snapshot_id));
  create table if not exists teloa_artifact_messages (owner_id text not null,artifact_id uuid not null,number integer not null,snapshot_id text not null,primary key(owner_id,artifact_id,number,snapshot_id),foreign key(owner_id,artifact_id,number) references teloa_artifact_versions(owner_id,artifact_id,number),foreign key(owner_id,snapshot_id) references teloa_artifact_message_snapshots(owner_id,snapshot_id));
-`);await initializeArtifactAvailability(pool);await initializeArtifactRevisionRequests(pool);await initializeArtifactPublicationRules(pool) }
+`);await initializeArtifactVersionSnapshotReferences(pool);await initializeArtifactAvailability(pool);await initializeArtifactRevisionRequests(pool);await initializeArtifactPublicationRules(pool) }
 type SourceResolver=(owner:string,expected:SavedArtifactSource,client:PoolClient)=>Promise<{source:SavedArtifactSource;sessionIds:readonly string[]}>
 function read(row:Record<string,unknown>):SavedArtifactVersion{
  try{

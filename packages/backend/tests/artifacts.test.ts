@@ -1,14 +1,13 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {ArtifactSnapshotStore,initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
 import {ArtifactService,initializeArtifacts} from '../src/work/artifacts.ts'
 let container:StartedPostgreSqlContainer,pool:Pool
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeArtifactSnapshots(pool);await initializeArtifacts(pool)})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeArtifactSnapshots(pool);await initializeArtifacts(pool)})
 after(async()=>{await pool?.end();await container?.stop()})
 async function fixture(){
  const owner=randomUUID(),source={kind:'session' as const,id:randomUUID(),scope:'general',version:'bound-v1',title:'来源会话'},snapshots=new ArtifactSnapshotStore(pool)
@@ -27,14 +26,19 @@ test('创建和修订幂等，固定历史版本及文件引用，旧请求不�
  await assert.rejects(f.service.revise(f.owner,{...input,content:{...f.content,note:'其他意图'}}),{code:'teloa/version-conflict'})
  await assert.rejects(f.service.list('other',{artifactId:a.artifactId}),{code:'teloa/forbidden'})
 })
-test('来源变化或跨会话文件不保存，非法旧数据不静默跳过',async()=>{
+test('来源变化或跨会话文件不保存，损坏存储不静默跳过',async()=>{
  const f=await fixture()
  await assert.rejects(f.service.create(f.owner,{...f.input,source:{...f.source,version:'old'}}),{code:'teloa/version-conflict'})
  const other=await fixture();await assert.rejects(f.service.create(f.owner,{...f.input,content:{...f.content,snapshotIds:other.content.snapshotIds}}),{code:'teloa/forbidden'})
  const foreign=await new ArtifactSnapshotStore(pool).save(f.owner,{schema:'teloa.file-snapshot/v1',sessionId:other.source.id,id:'a'.repeat(64),path:'a.py',sha256:createHash('sha256').update('x').digest('hex'),bytes:1,capturedAt:new Date().toISOString(),contentBase64:'eA=='})
  await assert.rejects(f.service.create(f.owner,{...f.input,content:{...f.content,snapshotIds:[foreign]}}),{code:'teloa/forbidden'})
  const saved=await f.service.create(f.owner,f.input)
- await pool.query("update teloa_artifact_versions set content=jsonb_set(content,'{snapshotIds}','[\"bad\"]') where artifact_id=$1",[saved.artifactId])
+ const corrupt="update teloa_artifact_versions set content=jsonb_set(content,'{snapshotIds}','[\"bad\"]') where artifact_id=$1"
+ await assert.rejects(pool.query(corrupt,[saved.artifactId]),{code:'23503'})
+ // 正常写入已被约束拒绝；仅在故障注入事务中制造损坏，继续验证读取不掩盖存储错误。
+ const db=await pool.connect()
+ try{await db.query('begin');await db.query('alter table teloa_artifact_versions disable trigger teloa_version_snapshot_references');await db.query(corrupt,[saved.artifactId]);await db.query('alter table teloa_artifact_versions enable trigger teloa_version_snapshot_references');await db.query('commit')}
+ finally{await db.query('rollback');db.release()}
  await assert.rejects(f.service.list(f.owner,{artifactId:saved.artifactId}),{code:'teloa/storage-corrupt'})
 })
 test('初版写入失败不会留下目录，原请求可在修复后继续保存',async()=>{

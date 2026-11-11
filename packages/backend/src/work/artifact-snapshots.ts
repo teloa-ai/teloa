@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {Pool} from 'pg'
 import {isArtifactFile,WorkError,type ArtifactFile} from '@teloa/contract'
+import {initializeArtifactSnapshotLifecycle} from './artifact-snapshot-lifecycle.ts'
 const digest=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex')
 const keys=['schema','sessionId','id','path','sha256','bytes','capturedAt','contentBase64']
 function checked(value:unknown):ArtifactFile{
@@ -19,7 +20,7 @@ function ownerInput(owner:string){if(typeof owner!=='string'||!owner.trim()||own
 export async function initializeArtifactSnapshots(pool:Pool){await pool.query(`create table if not exists teloa_artifact_snapshots (
  owner_id text not null,snapshot_id text not null check(snapshot_id ~ '^[a-f0-9]{64}$'),
  content jsonb not null check(jsonb_typeof(content)='object'),primary key(owner_id,snapshot_id)
-)`)}
+)`);await initializeArtifactSnapshotLifecycle(pool)}
 /** 内部快照存储，不提供任意客户端上传入口；来源由宿主读取或成果服务核验。 */
 export class ArtifactSnapshotStore{
  readonly pool:Pick<Pool,'query'>
@@ -29,7 +30,8 @@ export class ArtifactSnapshotStore{
   let file:ArtifactFile
   try{file=checked(input)}catch{throw new WorkError('teloa/invalid-input','文件快照格式或内容摘要不正确，未保存。')}
   const id=artifactSnapshotIdentity(file)
-  await this.pool.query('insert into teloa_artifact_snapshots(owner_id,snapshot_id,content) values($1,$2,$3) on conflict(owner_id,snapshot_id) do nothing',[owner,id,JSON.stringify(file)])
+  try{await this.pool.query('insert into teloa_artifact_snapshots(owner_id,snapshot_id,content) values($1,$2,$3) on conflict(owner_id,snapshot_id) do nothing',[owner,id,JSON.stringify(file)])}
+  catch(error){if(error&&typeof error==='object'&&'constraint' in error&&error.constraint==='teloa_artifact_snapshot_purged')throw new WorkError('teloa/source-unavailable','该文件快照已被永久清除，不能重新保存。');throw error}
   // 冲突不能视作已成功：仍须校验存量记录，避免损坏行掩盖失败。
   await this.read(owner,id)
   return id

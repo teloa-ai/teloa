@@ -3,37 +3,25 @@ import {WorkError} from '@teloa/contract'
 import type {TeamConfigurationActor} from './team-configuration-revisions.ts'
 import type {WorkAccessLease} from './work-access.ts'
 import {TeamPurgeCommandService,type TeamPurgeCommand} from './team-purge-commands.ts'
-import {requireTeamPurgeManifest,teamPurgeManifestEvidenceHash as hash,type TeamPurgeManifest,type TeamPurgeDatabaseRow} from './team-purge-manifests.ts'
+import {requireTeamPurgeManifest,teamPurgeManifestEvidenceHash as hash,type TeamPurgeManifest} from './team-purge-manifests.ts'
 import {lockTeamWorkLifecycle} from './team-work-lifecycle.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
-import {teamPurgeArtifactAdapters as adapters} from './team-purge-artifact-adapters.ts'
+import {teamPurgeArtifactAdapters as adapters,teamPurgeArtifactRows} from './team-purge-artifact-adapters.ts'
 import {verifyTeamPurgeArtifactReferences} from './team-purge-artifact-references.ts'
+import {readTeamPurgeStepReceipt,writeTeamPurgeStepReceipt,type TeamPurgeStepReceipt} from './team-purge-step-receipts.ts'
 
-const deferredTables=new Set(['teloa_artifact_snapshots','teloa_artifact_message_snapshots','teloa_artifact_publication_rules','teloa_artifact_publication_rule_versions','teloa_artifact_publication_rule_commands'])
 const step='artifact-records/v1' as const
-export type TeamPurgeArtifactReceipt=Readonly<{ownerId:string;requestId:string;step:typeof step;manifestHash:string;selectionHash:string;deletedCount:number;completedAt:string;recordHash:string}>
+export type TeamPurgeArtifactReceipt=TeamPurgeStepReceipt<typeof step>
 export type TeamPurgeArtifactStepPorts={
  authorize:(actor:TeamConfigurationActor,command:TeamPurgeCommand)=>Promise<WorkAccessLease>
  /** 在持有原请求、生命周期和实际行锁时，核对完整清单的当前引用；不得把摘要相同当作授权。 */
  verifyReferences:(db:PoolClient,actor:TeamConfigurationActor,manifest:TeamPurgeManifest)=>Promise<WorkAccessLease>
 }
 const conflict=()=>new WorkError('teloa/version-conflict','成果记录、来源或删除集合已变化，请沿原清除请求核对。')
-const corrupt=()=>new WorkError('teloa/storage-corrupt','成果清除步骤的持久回执不完整。')
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
 function current(lease:WorkAccessLease){
  if(!lease||typeof lease.assertCurrent!=='function')throw new WorkError('teloa/forbidden','成果清除需要当前执行许可。')
  const value:unknown=lease.assertCurrent();if(value!==undefined){void Promise.resolve(value).catch(()=>{});throw new WorkError('teloa/forbidden','成果清除许可必须同步核验。')}
-}
-function selected(manifest:TeamPurgeManifest,owner:string):TeamPurgeDatabaseRow[]{
- const known=new Map<string,readonly string[]>(adapters),rows:TeamPurgeDatabaseRow[]=[]
- for(const row of manifest.body.database.rows){
-  if(row.action!=='purge')continue
-  const keys=known.get(row.table)
-  if(!keys){if(row.table.startsWith('teloa_artifact')&&!deferredTables.has(row.table))throw new WorkError('teloa/dependency-unavailable','该成果记录尚无固定清除适配器。');continue}
-  if(Object.keys(row.key).sort().join(',')!==[...keys].sort().join(',')||'owner_id'in row.key&&row.key.owner_id!==owner)throw new WorkError('teloa/invalid-input','成果清除主键或本人身份不正确。')
-  rows.push(row)
- }
- return rows
 }
 
 /** 一次事务只完成固定的成果记录步骤；删除及回执原子提交，不能据此宣称整个团队已清除。 */
@@ -56,13 +44,9 @@ export class TeamPurgeArtifactStepService{
    check();await db.query('begin')
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['teloa/team-purge-request',ownerId,requestId])])
    await lockTeamWorkLifecycle(db,ownerId,scope);await lockBusinessConfiguration(db,ownerId,scope);check()
-   const manifest=await requireTeamPurgeManifest(db,actor,command.request),rows=selected(manifest,ownerId),selectionHash=hash(rows)
-   const prior=(await db.query('select * from teloa_team_purge_step_receipts where owner_id=$1 and request_id=$2 and step=$3',[ownerId,requestId,step])).rows[0]
-   if(prior){
-    if(prior.manifest_hash!==manifestHash||prior.selection_hash!==selectionHash||prior.deleted_count!==rows.length||!(prior.completed_at instanceof Date))throw corrupt()
-    const body={ownerId,requestId,step,manifestHash,selectionHash,deletedCount:rows.length,completedAt:prior.completed_at.toISOString()}
-    if(hash(body)!==prior.record_hash)throw corrupt();check();await db.query('commit');check();return Object.freeze({...body,recordHash:prior.record_hash})
-   }
+   const manifest=await requireTeamPurgeManifest(db,actor,command.request),rows=teamPurgeArtifactRows(manifest),selectionHash=hash(rows)
+   const expected={ownerId,requestId,step,manifestHash,selectionHash,deletedCount:rows.length},prior=await readTeamPurgeStepReceipt(db,expected)
+   if(prior){check();await db.query('commit');check();return prior}
    // 与普通行写入并存，但在检查引用到提交之间阻止新增／修改外键，避免迟到的级联规则绕过清单。
    await db.query(`lock table ${adapters.map(([table])=>'public.'+table).join(',')} in row exclusive mode`);check()
    const roots=rows.filter(row=>row.table==='teloa_artifacts').map(row=>row.key.id)
@@ -106,10 +90,8 @@ export class TeamPurgeArtifactStepService{
       and encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex')=input.hash`,[ownerId,JSON.stringify(targets.map(row=>({key:row.key,hash:row.rowHash})))])
     validate();if(result.rowCount!==targets.length)throw conflict()
    }
-   const now=this.identity.now();if(typeof now!=='string'||!Number.isFinite(Date.parse(now)))throw corrupt()
-   const body={ownerId,requestId,step,manifestHash,selectionHash,deletedCount:rows.length,completedAt:new Date(Math.max(Date.parse(now),Date.parse(command.phaseAt!))).toISOString()},recordHash=hash(body)
-   validate();await db.query('insert into teloa_team_purge_step_receipts values($1,$2,$3,$4,$5,$6,$7,$8)',[ownerId,requestId,step,manifestHash,selectionHash,rows.length,body.completedAt,recordHash])
-   validate();await db.query('commit');check();return Object.freeze({...body,recordHash})
+   validate();const receipt=await writeTeamPurgeStepReceipt(db,expected,this.identity.now(),command.phaseAt!)
+   validate();await db.query('commit');check();return receipt
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
 }
