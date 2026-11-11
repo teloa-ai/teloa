@@ -53,13 +53,23 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
  const readsSkills=!!skillRuntime&&(type==='all'||type==='skill'),skillsKnown=skillRuntime?.directoryLoaded||skillRuntime?.state==='ready'
  const rows=indexed.filter(row=>(type==='all'||(marketModuleKinds[type] as readonly string[]).includes(row.kind))&&(view==='catalog'||row.sources.some(source=>source.installed||source.adoptions?.length)||row.skillInstallations?.length))
  const q=query.trim().toLocaleLowerCase(),searched=rows.filter(row=>[row.title,row.identity?.namespace??'',row.identity?.name??'',marketModuleLabel(marketDirectoryType(row.kind),locale),...row.sources.flatMap(source=>[source.title,source.version,source.summary??'',...(source.via??[]).map(use=>use.title),...(source.adoptions??[]).map(use=>use.title)]),...(row.skillInstallations??[]).flatMap(installation=>[installation.fact.record.native.name,installation.fact.record.source.resourceVersion,...installation.uses.flatMap(use=>[use.teamTitle,use.title,use.scope])])].some(value=>value.toLocaleLowerCase().includes(q)))
- const filtered=filterTaxonomyRows(searched,row=>row.taxonomy,taxonomy,configuration),selectedRow=filtered.find(row=>row.sources.some(source=>sourceNavigationKey(source)===selectedView.selectedSource)||row.skillInstallations?.some(installation=>skillNavigationKey(installation.fact.record.id)===selectedView.selectedSource||installation.uses.some(use=>skillNavigationKey(installation.fact.record.id,use.loadId,use.itemInstanceId)===selectedView.selectedSource)))
- const positionKey=JSON.stringify([type,view,query,taxonomy]),limit=selectedView.position?.key===positionKey?selectedView.position.limit:COLLECTION_BATCH_SIZE
+ const filtered=filterTaxonomyRows(searched,row=>row.taxonomy,taxonomy,configuration)
+ const positionKey=JSON.stringify([type,view,query,taxonomy])
+ const savedPosition=selectedView.position?.key===positionKey?selectedView.position:undefined
+ const selectedSource=savedPosition?selectedView.selectedSource:undefined
+ const selectedRow=selectedSource?filtered.find(row=>
+  row.sources.some(source=>sourceNavigationKey(source)===selectedSource)||row.skillInstallations?.some(({fact,uses})=>
+   skillNavigationKey(fact.record.id)===selectedSource||uses.some(use=>skillNavigationKey(fact.record.id,use.loadId,use.itemInstanceId)===selectedSource),
+  ),
+ ):undefined
+ const limit=savedPosition?.limit??COLLECTION_BATCH_SIZE
  const position=()=>({key:positionKey,limit,scrollTop:Math.round(scroller()?.scrollTop??0)})
  const window=useCollectionWindow(filtered,row=>row.key,selectedRow?.key,{limit,change:limit=>setViewState({...selectedView,position:{...position(),limit}})})
  const rememberSource=(source:MarketModuleSource)=>setViewState({...selectedView,selectedSource:sourceNavigationKey(source),position:position()})
  const complete=(!catalogApi||!!catalog.items)&&(!legacyApi||!!legacy.listing)
- const installationsKnown=!!collection.items&&(type!=='all'||teamLoadsKnown)&&(!readsSkills||skillsKnown)
+ const libraryKnown=!!collection.items&&!collection.error
+ const adoptionsKnown=teamLoadsKnown&&!teamLoadsError
+ const installationsKnown=libraryKnown&&(type!=='all'||adoptionsKnown)&&(!readsSkills||skillsKnown&&skillRuntime.state!=='error')
  const run=async(source?:MarketModuleSource)=>{
   if(!api)return
   setError(undefined);setNotice('')
@@ -96,7 +106,13 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
    <ul className={css.list}>{window.items.map(row=>{
     const team=row.kind==='team',versions=[...new Set([...row.sources.filter(source=>team?source.adoptions?.length:source.installed).map(source=>source.version),...(row.skillInstallations??[]).filter(installation=>installation.fact.record.state==='installed').map(installation=>installation.fact.record.source.resourceVersion)])]
     const adoptions=[...new Map(row.sources.flatMap(source=>(source.adoptions??[]).map(use=>[use.id,{...use,source}] as const))).values()]
-    return <li key={row.key}><details className={css.card} data-module={row.key} data-resource-type={marketDirectoryType(row.kind)}><summary><strong>{row.title}</strong>{type==='all'&&<small>{marketModuleLabel(marketDirectoryType(row.kind),locale)}</small>}<small>{versions.length?(team?c('已采用版本：','Adopted versions: '):c('已安装版本：','Installed versions: '))+versions.join('、'):team?teamLoadsKnown?c('尚未建立团队','No team created'):c('团队采用状态未知','Team adoption status unknown'):row.skillInstallations?.length?c('安装待核对','Installation needs checking'):collection.items?c('资源库未安装','Not installed in library'):c('安装状态未知','Installation status unknown')}</small></summary>
+    const statusLabel=versions.length
+     ? (team?c('已采用版本：','Adopted versions: '):c('已安装版本：','Installed versions: '))+versions.join('、')
+     : team
+      ? adoptionsKnown?c('尚未建立团队','No team created'):c('团队采用状态未知','Team adoption status unknown')
+      : row.skillInstallations?.length?c('安装待核对','Installation needs checking')
+       : libraryKnown?c('资源库未安装','Not installed in library'):c('安装状态未知','Installation status unknown')
+    return <li key={row.key}><details className={css.card} data-module={row.key} data-resource-type={marketDirectoryType(row.kind)}><summary><strong>{row.title}</strong>{type==='all'&&<small>{marketModuleLabel(marketDirectoryType(row.kind),locale)}</small>}<small>{statusLabel}</small></summary>
      {row.identity&&<p className={css.muted}>{row.identity.namespace}/{row.identity.name}</p>}
      {row.conflict&&<p role="alert">{c('资源类型或同版本内容不一致，请核对来源。','Resource types or contents of the same version differ. Check the sources.')}</p>}
      <ul>{row.sources.map(source=><li key={source.key}><strong>{source.title}</strong>{source.summary&&<p>{source.summary}</p>}<p>{c('版本','Version')} {source.version} · {source.installed?c('已安装到资源库','Installed in library'):source.catalogEntry?source.catalogEntry.delivery==='builtin'?c('平台内置','Built into platform'):c('目录来源，使用状态见详情','Catalog source; see details for usage status'):source.available?source.catalog&&!source.target?c('可取得内容','Content available'):c('内容已固定','Content saved'):c('来源待核对','Source needs checking')}</p><div className={css.actions}>

@@ -34,6 +34,8 @@ import {executeApplicationCall} from '../../harness-dsh/src/application-tool.ts'
 import {createApplicationHttpTransport} from '../../harness-dsh/src/application-http.ts'
 import {createApplicationAdoptionHandler} from '../../harness-dsh/src/application-adoptions.ts'
 import {createApplicationAdoptionApi} from '../../client/ui-workbench/src/client/application-adoption-api.ts'
+import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
+import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
@@ -186,8 +188,35 @@ for(const packageRestore of [false,true,'adopted'] as const)test(packageRestore=
   if(packageRestore){const command={requestId:randomUUID(),loadId:f.load.id,candidateContentId:nextPackage.content.id,expectedMappingHash:f.load.mappingHash,choices:{resources:Object.fromEntries(f.load.items.filter(i=>i.kind==='application').map(i=>[i.localId,'candidate'])),roles:{},relations:'keep' as const,entrypoints:'keep' as const,positioning:'candidate' as const}};try{await f.loads.upgrade(f.owner,command)}catch(error){if(!(error instanceof WorkError)||error.details?.reason!=='industry-application-adoption-review')throw error;await f.loads.upgrade(f.owner,{...command,applicationAdoptionDigest:readIndustryApplicationUpgradePreview(error.details!.applicationAdoptions).digest})}}
   await old.execute();assert.equal(calls.at(-1),'Bearer test-key-'+oldVersion)
   const next=await prepare();await next.execute();assert.equal(calls.at(-1),'Bearer test-key-'+nextVersion)
-  if(packageRestore){const service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>f.seal},undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market)),preview=await service.preview(f.actor,{scope:f.scope,version:baseline.version});assert.deepEqual(preview.blockers,[]);await service.confirm(f.actor,{scope:f.scope,version:baseline.version,requestId:randomUUID(),previewHash:preview.previewHash})}
-  else await f.change({kind:'restore',requestId:adopted!.requestId});const restored=await prepare();await restored.execute();assert.equal(calls.at(-1),'Bearer test-key-'+oldVersion);await next.execute();assert.equal(calls.at(-1),'Bearer test-key-'+nextVersion);await old.execute();assert.equal(calls.at(-1),'Bearer test-key-'+oldVersion)
+  if(packageRestore){
+   const service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>f.seal},undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market))
+   const handler=createTeamConfigurationRestoreHandler(f.owner,async()=>[f.scope],async()=>service)
+   let pending:string|null=null,dropResponse=true
+   const journal={read:()=>pending,write:(value:string)=>{pending=value},clear:()=>{pending=null}}
+   const makeApi=()=>createTeamConfigurationRestoreApi(async(endpoint,payload)=>{
+    const result=await handler(endpoint,payload,f.seal)
+    if(dropResponse&&endpoint.endsWith('/confirm')){
+     dropResponse=false
+     throw Error('恢复提交后断线')
+    }
+    return result
+   },f.owner,journal)
+   const api=makeApi(),before=(await f.current()).revision!,preview=await api.preview(f.scope,baseline.version)
+   assert.deepEqual(preview.blockers,[])
+   await assert.rejects(api.confirm(preview),/恢复提交后断线/)
+   const committed=(await f.current()).revision!
+   assert.equal(committed.version,before.version+1)
+   const restarted=makeApi(),original=restarted.pending()
+   assert.ok(original)
+   const receipt=await restarted.recover(f.scope,baseline.version)
+   assert.equal(receipt.request.requestId,original.requestId)
+   assert.deepEqual(receipt.result,committed)
+   assert.deepEqual((await f.current()).revision,committed)
+   assert.equal(journal.read(),null)
+  }else{
+   await f.change({kind:'restore',requestId:adopted!.requestId})
+  }
+  const restored=await prepare();await restored.execute();assert.equal(calls.at(-1),'Bearer test-key-'+oldVersion);await next.execute();assert.equal(calls.at(-1),'Bearer test-key-'+nextVersion);await old.execute();assert.equal(calls.at(-1),'Bearer test-key-'+oldVersion)
   const r=(await f.roles.get(f.owner,f.role.id))!;await new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules)).change(f.owner,{roleId:r.id,expectedRoleVersion:r.version,action:'revoke',rules:[]});await assert.rejects(old.execute());await assert.rejects(next.execute());await assert.rejects(restored.execute())
  }finally{transport.dispose();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))}
 })
