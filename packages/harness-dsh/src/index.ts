@@ -2954,11 +2954,15 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }}
   resources.beforeDatabaseClose(registerBusinessResourceDraftTools(toolRegistrationContext,{
    authorization:resourceDraftAuthorization,admitText:groupSecretGate,service:async()=>{
-    const business=await businessDefinitionServices(),edits=await businessSkillEditService()
-    if(edits.pool!==business.pool)throw new WorkError('teloa/host-unavailable','业务配置连接已变化，请核对原草稿。')
-    const drafts=new BusinessResourceDraftService(business.pool,workIdentity,{...business,edits,adoptions:edits.ports.adoptions})
-    return {read:drafts.read.bind(drafts),save:drafts.save.bind(drafts),preview:drafts.preview.bind(drafts),
-     apply:(authority,input)=>availabilitySync.change(()=>drafts.apply(authority,input))}
+    const business=await businessDefinitionServices(),edits=await businessSkillEditService(),runtime=await resources.database()
+    if(edits.pool!==business.pool||runtime.pool!==business.pool)throw new WorkError('teloa/host-unavailable','业务配置连接已变化，请核对原草稿。')
+    const drafts=new BusinessResourceDraftService(business.pool,workIdentity,{...business,edits,adoptions:edits.ports.adoptions,
+     applications:new ApplicationAdoptionService(business.pool,edits.ports.market,workIdentity),
+     knowledge:new KnowledgeAdoptionService(business.pool,runtime.service,workIdentity),
+     syncSkillAvailability:availabilitySync.change,
+    })
+    return {read:drafts.read.bind(drafts),versions:drafts.versions.bind(drafts),save:drafts.save.bind(drafts),preview:drafts.preview.bind(drafts),
+     apply:drafts.apply.bind(drafts)}
    },
   }))
   resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,resourceDraftAuthorization,businessResourceDraftToolNames))

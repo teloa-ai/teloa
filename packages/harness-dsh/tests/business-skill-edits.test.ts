@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createRequire} from 'node:module'
+import {createServer} from 'node:http'
 import {pathToFileURL} from 'node:url'
 import {mkdtemp,realpath,readFile,rm} from 'node:fs/promises'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
@@ -19,12 +20,15 @@ import {AgentRegistry} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
 import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
 import type {FileSystem} from '@deepseek-ai/dsh-fs'
-import {WorkError} from '@teloa/contract'
+import {WorkError,applicationGrantRule,applicationCallAllowed,applicationCallToolName} from '@teloa/contract'
 import {
  MarketContentStore,normalizeMarketSourceTrust,IndustryLoadService,createIndustryLoadSource,BusinessSpaceService,BusinessScopeService,
  BusinessSkillEditService,SkillAdoptionService,SkillInstallSource,SkillInstallationService,initializeTeloaDatabase,IndustryRoleService,IndustryRoleSource,RoleService,
  BusinessConfigurationDraftService,BusinessConfigurationStore,BusinessConfigurationService,BusinessConfigurationPreviewService,BusinessDefinitionSourceReader,BusinessRuntimeService,
  BusinessResourceDraftService,ConversationWorkService,ProjectRuntimeService,ProjectService,TeamConfigurationRevisionService,resolveRoleIndustryRunSkillBindings,
+ ApplicationAdoptionService,KnowledgeAdoptionService,ResourceService,IndustryReferenceCatalog,
+ MarketLibraryService,IndustryKnowledgeService,ApplicationAccessService,RoleLifecycleService,RoleToolGrantService,
+ TaskService,TaskRunService,ObjectConversationService,validateApplicationGrants,
 } from '@teloa/backend'
 import {SkillSelectionService} from '../../backend/src/market/skill-selection-changes.ts'
 import {SkillAvailabilityService} from '../../backend/src/market/skill-availability.ts'
@@ -38,6 +42,15 @@ import {groupMessageSecretGate} from '../src/prompt-secret-gate.ts'
 import {businessResourceDraftToolNames,registerBusinessResourceDraftTools} from '../src/business-resource-draft-tools.ts'
 import {registerPlatformConfigurationGuard} from '../src/platform-configuration-guard.ts'
 import {registerResourceManagementProjection} from '../src/conversation-resource-management.ts'
+import {applicationDefinition} from '../../backend/tests/fixtures/application-package.ts'
+import {createApplicationAdoptionApi} from '../../client/ui-workbench/src/client/application-adoption-api.ts'
+import {createKnowledgeAdoptionApi} from '../../client/ui-workbench/src/client/knowledge-adoption-api.ts'
+import {createApplicationAdoptionHandler} from '../src/application-adoptions.ts'
+import {createKnowledgeAdoptionHandler} from '../src/knowledge-adoptions.ts'
+import {applicationMaterialStore} from '../src/application-credentials.ts'
+import {memoryCredentialPort} from '../src/managed-mcp-credentials.ts'
+import {executeApplicationCall} from '../src/application-tool.ts'
+import {createApplicationHttpTransport} from '../src/application-http.ts'
 
 const hostRequire=createRequire(import.meta.resolve('@deepseek-ai/dsh/package.json'))
 const {LocalFileSystem}=await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-fs-local')).href) as {LocalFileSystem:new(ctx:Context,config:{cwd:string})=>FileSystem}
@@ -242,7 +255,10 @@ test('业务对话恢复对象、视图和 Skill 关联草稿；依赖、项目�
   if(revokeBeforeCommit)authorized=false
   return result
  }}
- const makeService=()=>new BusinessResourceDraftService(pool,identity,{...configured,configuration,edits:e.edits,adoptions:e.adoptions})
+ const resources=new ResourceService(pool,new IndustryReferenceCatalog(pool,e.market,e.loads),identity)
+ const makeService=()=>new BusinessResourceDraftService(pool,identity,{...configured,configuration,edits:e.edits,adoptions:e.adoptions,
+  applications:new ApplicationAdoptionService(pool,e.market,identity),knowledge:new KnowledgeAdoptionService(pool,resources,identity),
+ })
  t.after(registerBusinessResourceDraftTools(ctx,{authorization:tools,service:async()=>makeService(),admitText:groupMessageSecretGate(()=>['stored-private-value'])}))
  t.after(registerPlatformConfigurationGuard(ctx,{...auth,employeeSelected:async()=>false}))
  t.after(registerResourceManagementProjection(ctx,tools,businessResourceDraftToolNames))
@@ -337,4 +353,225 @@ test('业务对话恢复对象、视图和 Skill 关联草稿；依赖、项目�
  assert.equal(await count(owner),contentCount+1)
  assert.equal((await final.call('apply',{draftId:parallel.draftId,expectedRevision:parallel.revision,previewDigest:stalePreview.previewDigest})).isError,true)
  assert.deepEqual((await final.invoke('drafts',{draftId})).receipt,result)
+})
+
+test('业务对话批量切换及恢复应用和知识，页面读到同批回执，新旧任务使用各自版本',{timeout:60_000},async t=>{
+ const e=await fixture(t),{ctx,owner,market,loads}=e,scope='release-operations'
+ const actor={ownerId:owner,scopeIds:[scope],kind:'human' as const}
+ const sources=new IndustryReferenceCatalog(pool,market,loads),resources=new ResourceService(pool,sources,identity)
+ const knowledge=new IndustryKnowledgeService(pool,identity,loads,sources,resources)
+ const library=new MarketLibraryService(pool,market,identity),roles=new RoleService(pool,identity)
+ const spaces=new BusinessSpaceService(pool,identity)
+ const file=(path:string,body:string)=>({path,bytes:encoder.encode(body)})
+ const pack=async(version:string)=>{
+  const app={...applicationDefinition(),version,companionSkills:[]}
+  const manifest={format:'teloa.business-package/v5',id:'release-team',identity:{namespace:'example.teams',name:'release-team'},
+   title:'上线运营',version,scope,domain:scope,description:'应用和知识的固定采用测试',
+   resources:[
+    {id:'logs',kind:'application',identity:app.identity,title:app.title,version,required:true,source:{kind:'local',path:'app.json'}},
+    {id:'guide',kind:'knowledge',identity:{namespace:'example.docs',name:'release-guide'},title:'上线指南',version,required:true,source:{kind:'local',path:'guide.md'}},
+    {id:'analyst',kind:'role',identity:{namespace:'example.roles',name:'release-analyst'},title:'上线分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},
+   ],relations:[{kind:'role-connection',from:'analyst',to:'logs'},{kind:'role-knowledge',from:'analyst',to:'guide'}],entrypoints:[]}
+  const {content}=await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:manifest.title},manifestPath:'teloa.json',
+   files:[file('teloa.json',JSON.stringify(manifest)),file('app.json',JSON.stringify(app)),file('guide.md','# 上线指南 '+version),
+    file('role.json',JSON.stringify({format:'teloa.role/v1',kind:'employee',name:'上线分析员',duty:'检查日志',dataScope:'上线资料',executionScope:'运行已授权的搜索',runtimeConfig:{agentPresetId:'security-analyst'}}))],
+   references:[]})
+  const installed=await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['logs','guide']})
+  const space=await spaces.ensurePersonal(owner)
+  const load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,
+   target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+  const guide=await knowledge.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.localId==='guide')!.instanceId})
+  assert.ok(guide.resource)
+  return {load,appEntry:installed.resources.find(item=>item.localId==='logs')!.entry,guide:guide.resource}
+ }
+ const old=await pack('1.0.0'),next=await pack('2.0.0')
+ const employee=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),knowledge,roles)
+ const {role}=await employee.instantiate(owner,{requestId:randomUUID(),loadId:old.load.id,itemInstanceId:old.load.items.find(item=>item.kind==='role')!.instanceId})
+ assert.ok(role)
+ const calls:string[]=[],server=createServer(async(req,res)=>{
+  for await(const _ of req){}
+  calls.push(req.headers.authorization??'')
+  res.setHeader('content-type','application/json')
+  res.end('{"ok":true}')
+ })
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
+ const transport=createApplicationHttpTransport(),baseUrl='http://127.0.0.1:'+(server.address() as {port:number}).port
+ t.after(async()=>{transport.dispose();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))})
+ const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity)
+ const subject={kind:'employee' as const,id:role.id}
+ const grants=[]
+ for(const {appEntry} of [old,next]){
+  const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:appEntry.id,
+   name:'日志 '+appEntry.version,environment:'测试',baseUrl,network:'private',state:'active'})
+  const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,
+   name:'测试账号',upstreamSubject:'analyst',action:'replace',accountConfirmed:true,material:{token:'test-key-'+appEntry.version}})
+  await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:connection.id,credentialId:credential.id,state:'active'})
+  grants.push({application:'example.apps/logs',connectionId:connection.id,operation:'search',parameterLimits:'{}',confirmation:'never' as const})
+ }
+ const grantsService=new RoleToolGrantService(pool,identity.now,(db,self,employee,rules)=>validateApplicationGrants(db,self,{kind:'employee',id:employee.id},rules))
+ const paused=(await roles.get(owner,role.id))!
+ await grantsService.change(owner,{roleId:role.id,expectedRoleVersion:paused.version,action:'save',rules:[applicationGrantRule(grants)]})
+ const configured=(await roles.get(owner,role.id))!
+ await new RoleLifecycleService(pool,identity,undefined,undefined,undefined,undefined,{
+  verify:async(db,_owner,_role,ids)=>{for(const id of ids)await resources.readFixedInTransaction(db,actor,id)},
+ }).change(owner,{roleId:role.id,expectedVersion:configured.version,action:'resume',reason:'就绪测试'})
+ const prepare=async()=>{
+  const current=(await roles.get(owner,role.id))!,sessionId=randomUUID(),conversationId=randomUUID()
+  const task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'核对上线',goal:'查询日志',scope},
+   assignee:{roleId:current.id,expectedVersion:current.version}})
+  const inspect=async()=>({id:conversationId,ownerId:owner,sessionId,status:'ready'})
+  await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,
+   expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+  const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{
+   validate:(rules,_knowledge,context)=>validateApplicationGrants(context.db,owner,subject,rules),recheck:async()=>{},
+  }})
+  const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:current.id,
+   expectedRoleVersion:current.version,sessionId,expectedLinkVersion:1},undefined,
+  (target,employee,db)=>resources.executionKnowledgeInTransaction(db,{...actor,kind:'agent'},[scope],employee.knowledge,undefined,target.fixedKnowledgeRead),
+  undefined,async(_sessionId,preset)=>preset??'default-agent')
+  await runs.claim(owner,{runId:run.id})
+  const execute=()=>executeApplicationCall({owner,service:async()=>app,caller:async(_exec,args)=>{
+   const policy=await runs.toolPolicy(owner,{sessionId})
+   if(!policy?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args))throw Error('not allowed')
+   return {id:run.id,roleId:current.id,sessionId}
+  }},{name:applicationCallToolName,callId:randomUUID(),arguments:{application:'example.apps/logs',operation:'search',parameters:'{"query":"release"}'},
+   signal:AbortSignal.timeout(5000)} as Parameters<typeof executeApplicationCall>[1],transport)
+  return {run,execute}
+ }
+ const before=await prepare()
+ assert.equal(before.run.knowledge[0]?.text,'# 上线指南 1.0.0')
+ await before.execute()
+ assert.equal(calls.at(-1),'Bearer test-key-1.0.0')
+
+ for(const plugin of [LlmRuntime,SystemPrompt,ToolRuntime,SessionStore,SessionProjectionRegistry,AgentRegistry])await ctx.plugin(plugin)
+ await ctx.plugin(AgentLoop,{agents:[]})
+ const {agent}=await ctx.agents.create({sessionId:SessionId('resource-versions-'+randomUUID()),agentOptions:{provider:'test',model:'test'}})
+ const context=new ConversationWorkService(pool,identity.now,async(_owner,sessionId)=>({ownerId:owner,sessionId,status:'ready',submitted:false}))
+ await context.setContext(owner,{requestId:randomUUID(),sessionId:agent.session.id,scopeId:scope,roleId:null,expectedVersion:0})
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(_owner,sessionId)=>({sessionId,scope,title:sessionId,submitted:false,running:false,kind:'ordinary'})})
+ t.after(()=>runtime.dispose())
+ let authorized=true,employeeConversation=false,revokeOnReceipt=false,skillRefreshes=0,turn=0
+ const append=(text:string)=>{
+  const message=createUserMessage({source:{kind:'user'},content:[{type:'text',text}]})
+  agent.session.append('turn/start',{turn:++turn})
+  agent.session.append('user/message',message,{surfaceOp:'append'})
+  return message.id
+ }
+ const labels=(scopes:BusinessScopeService,lock=false)=>authorized?scopes.authorizationLabels(owner,lock):Promise.resolve([])
+ const auth=businessManagementFixture(owner,{context:sessionId=>context.context(owner,{sessionId}),isRoleConversation:async()=>employeeConversation,
+  scopes:()=>labels(new BusinessScopeService(pool))})
+ auth.inTransaction=async db=>({...auth,context:sessionId=>context.contextInTransaction(db as Parameters<typeof context.contextInTransaction>[0],owner,{sessionId}),
+  scopes:()=>labels(new BusinessScopeService(db as Parameters<typeof context.contextInTransaction>[0]),true)})
+ const authorization={...auth,projectContext:(sessionId:string,scope:string,db?:unknown)=>runtime.configurationContext(owner,sessionId,scope,db as Parameters<typeof runtime.configurationContext>[3])}
+ const store=new BusinessConfigurationStore(pool),drafts=new BusinessConfigurationDraftService(pool,identity)
+ const definitions=new BusinessDefinitionSourceReader(market,loads,{activeSourceIds:async()=>new Set()},undefined,store)
+ const configuration=new BusinessConfigurationService(pool,identity,{drafts,store,definitions,runtime:new BusinessRuntimeService(pool,identity),spaces})
+ const applications=new ApplicationAdoptionService(pool,market,identity),knowledgeAdoptions=new KnowledgeAdoptionService(pool,resources,identity)
+ const writeKnowledgeReceipt=knowledgeAdoptions.commitInTransaction.bind(knowledgeAdoptions)
+ knowledgeAdoptions.commitInTransaction=async(...args)=>{
+  const receipt=await writeKnowledgeReceipt(...args)
+  if(revokeOnReceipt)authorized=false
+  return receipt
+ }
+ t.after(registerBusinessResourceDraftTools(ctx,{authorization,admitText:groupMessageSecretGate(()=>['test-key-1.0.0','test-key-2.0.0']),
+  service:async()=>new BusinessResourceDraftService(pool,identity,{
+   store,configuration,definitions,edits:e.edits,adoptions:e.adoptions,applications,knowledge:knowledgeAdoptions,
+   syncSkillAvailability:async operation=>{skillRefreshes++;return operation()},
+  }),
+ }))
+ t.after(registerPlatformConfigurationGuard(ctx,{...auth,employeeSelected:async()=>false}))
+ t.after(registerResourceManagementProjection(ctx,authorization,businessResourceDraftToolNames))
+ const call=(name:string,args:Record<string,unknown>)=>ctx.tools.execute({agent,name:'teloa_business_resources_'+name,arguments:args,callId:ToolCallId(randomUUID()),signal:AbortSignal.timeout(15_000)})
+ const invoke=async(name:string,args:Record<string,unknown>)=>{
+  const result=await call(name,args)
+  assert.equal(result.isError,false,JSON.stringify(result))
+  return JSON.parse((result.content[0] as {text:string}).text)
+ }
+ const history=new TeamConfigurationRevisionService(pool),current=()=>history.current(actor,{scope})
+ const start=await current(),other=await history.current({ownerId:owner,scopeIds:['AppSec']},{scope:'AppSec'}),access=await app.list(owner,{})
+ const seal={assertCurrent:()=>{}},journal={read:()=>null,write:()=>{},clear:()=>{}}
+ const applicationHandler=createApplicationAdoptionHandler(owner,async()=>[scope],async()=>applications)
+ const knowledgeHandler=createKnowledgeAdoptionHandler(owner,async()=>[scope],async()=>knowledgeAdoptions)
+ const pageApp=createApplicationAdoptionApi((endpoint,payload)=>applicationHandler(endpoint,payload,seal),owner,journal)
+ const pageKnowledge=createKnowledgeAdoptionApi((endpoint,payload)=>knowledgeHandler(endpoint,payload,seal),owner,journal)
+ const loadId=old.load.id
+ append('先核对上线运营的应用和知识版本，保存更新草稿')
+ assert.deepEqual((await invoke('versions',{mode:'packages'})).items.map((item:{loadId:string})=>item.loadId).sort(),[loadId,next.load.id].sort())
+ const appItem=(await invoke('versions',{mode:'applications',loadId})).items[0]
+ const candidates=await invoke('versions',{mode:'application-candidates',loadId,itemInstanceId:appItem.itemInstanceId})
+ const knowledgeDirectory=await invoke('versions',{mode:'knowledge',loadId})
+ assert.ok(candidates.items.some((row:{libraryEntryId:string})=>row.libraryEntryId===next.appEntry.id))
+ assert.ok(knowledgeDirectory.targets[0].resourceIds.includes(next.guide.id))
+ assert.equal((await call('versions',{mode:'applications',loadId:e.usages[1]!.loadId})).isError,true)
+ const applicationAdoption={kind:'select',changes:[{loadId,itemInstanceId:appItem.itemInstanceId,libraryEntryId:next.appEntry.id}]}
+ const knowledgeAdoption={kind:'select',changes:[{loadId,itemInstanceId:knowledgeDirectory.items[0].itemInstanceId,targetResourceId:next.guide.id}]}
+ const saved=await invoke('save',{title:'新版日志与指南',expectedRevision:0,changesJson:JSON.stringify({applicationAdoption,knowledgeAdoption})})
+ const target={draftId:saved.draftId,expectedRevision:saved.revision}
+ const preview=await invoke('preview',target)
+ assert.equal(preview.configuration,null)
+ assert.equal(preview.applicationChanges[0].target.version,'2.0.0')
+ assert.equal(preview.applicationChanges[0].employees[0].ready,true)
+ assert.equal(preview.knowledgeChanges[0].employees[0].action,'follow')
+ assert.deepEqual(await current(),start)
+ const instructionId=append('将新版日志应用和指南在上线运营一起生效')
+ assert.equal((await call('apply',{...target,previewDigest:preview.previewDigest})).isError,true,'上一轮预览不可提交')
+ const command={...target,previewDigest:(await invoke('preview',target)).previewDigest}
+ employeeConversation=true
+ try{
+  assert.equal((await call('apply',command)).isError,true)
+  assert.ok((await ctx.systemPrompt.assemble({agent,scope:agent})).tools.every(tool=>!tool.name.startsWith('teloa_business_resources_')))
+ }finally{employeeConversation=false}
+ await pool.query(`create function test_linked_knowledge_receipt_failure() returns trigger language plpgsql as $$
+  begin raise exception '知识采用回执故障'; end $$;
+  create trigger test_linked_knowledge_receipt_failure before insert on teloa_knowledge_adoption_requests
+  for each row execute function test_linked_knowledge_receipt_failure()`)
+ try{assert.equal((await call('apply',command)).isError,true)}
+ finally{await pool.query('drop trigger test_linked_knowledge_receipt_failure on teloa_knowledge_adoption_requests; drop function test_linked_knowledge_receipt_failure()')}
+ assert.deepEqual(await current(),start)
+ assert.equal((await pageApp.history(loadId)).items.length,0)
+ assert.equal((await pageKnowledge.history(loadId)).length,0)
+ const [receipt,replay]=await Promise.all([invoke('apply',command),invoke('apply',command)])
+ assert.deepEqual(replay,receipt)
+ assert.equal(receipt.appliedBy.instructionId,instructionId)
+ assert.equal(receipt.appliedBy.sessionId,agent.session.id)
+ assert.equal(receipt.teamVersion,start.revision!.version+1)
+ assert.deepEqual((await pageApp.history(loadId)).items,[receipt.applicationAdoption])
+ assert.deepEqual(await pageKnowledge.history(loadId),[receipt.knowledgeAdoption])
+ const updated=await prepare()
+ assert.equal(updated.run.knowledge[0]?.text,'# 上线指南 2.0.0')
+ await updated.execute()
+ assert.equal(calls.at(-1),'Bearer test-key-2.0.0')
+ await before.execute()
+ assert.equal(calls.at(-1),'Bearer test-key-1.0.0')
+
+ append('恢复刚刚这批应用和知识的采用')
+ const appBatch=(await invoke('versions',{mode:'application-history',loadId})).items[0]
+ const knowledgeBatch=(await invoke('versions',{mode:'knowledge-history',loadId})).items[0]
+ const restored=await invoke('save',{title:'恢复日志和知识版本',expectedRevision:0,changesJson:JSON.stringify({
+  applicationAdoption:{kind:'restore',requestId:appBatch.requestId},knowledgeAdoption:{kind:'restore',requestId:knowledgeBatch.requestId},
+ })})
+ const restoreTarget={draftId:restored.draftId,expectedRevision:restored.revision}
+ const restore={...restoreTarget,previewDigest:(await invoke('preview',restoreTarget)).previewDigest}
+ revokeOnReceipt=true
+ try{
+  assert.equal((await call('apply',restore)).isError,true)
+  assert.equal(authorized,false)
+ }finally{authorized=true;revokeOnReceipt=false}
+ assert.equal((await current()).revision?.version,receipt.teamVersion)
+ assert.equal((await pageApp.history(loadId)).items.length,1)
+ assert.equal((await pageKnowledge.history(loadId)).length,1)
+ await invoke('apply',restore)
+ const after=await prepare()
+ assert.equal(after.run.knowledge[0]?.text,'# 上线指南 1.0.0')
+ await after.execute()
+ assert.equal(calls.at(-1),'Bearer test-key-1.0.0')
+ await updated.execute()
+ assert.equal(calls.at(-1),'Bearer test-key-2.0.0')
+ assert.deepEqual((await current()).revision!.snapshot,start.revision!.snapshot)
+ assert.deepEqual(await history.current({ownerId:owner,scopeIds:['AppSec']},{scope:'AppSec'}),other)
+ assert.deepEqual(await app.list(owner,{}),access)
+ assert.equal(skillRefreshes,0)
+ const active=(await roles.get(owner,role.id))!
+ await grantsService.change(owner,{roleId:role.id,expectedRoleVersion:active.version,action:'revoke',rules:[]})
+ for(const run of [before,updated,after])await assert.rejects(run.execute)
 })

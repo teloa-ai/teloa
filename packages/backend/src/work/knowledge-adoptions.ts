@@ -14,6 +14,9 @@ const corrupt=()=>new WorkError('teloa/storage-corrupt','知识采用历史与�
 const stale=()=>new WorkError('teloa/version-conflict','知识采用或影响范围已变化，请重新核对。')
 type EmployeeChange={selection:EmployeeKnowledgeSelection;revision:number;follow:boolean}
 export type PreparedKnowledgeAdoption={preview:KnowledgeAdoptionPreview}
+export async function lockKnowledgeAdoptionRequest(db:PoolClient,owner:string,requestId:string){
+ await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['knowledge-adoption',owner,requestId])])
+}
 export class KnowledgeAdoptionService{
  readonly pool:Pool;readonly resources:ResourceService;readonly identity:{now:()=>string};readonly authorize:((actor:TeamConfigurationActor)=>Promise<WorkAccessLease>)|undefined
  private readonly prepared=new WeakMap<object,{db:PoolClient;owner:string;tx:string;hash:string;employees:EmployeeChange[];writable:boolean}>()
@@ -163,20 +166,33 @@ export class KnowledgeAdoptionService{
    }
   }
  }
+ /** 页面与关联草稿使用同一个采用回执，调用方持有请求和团队配置锁。 */
+ async commitInTransaction(db:PoolClient,owner:string,prepared:PreparedKnowledgeAdoption,requestId:string):Promise<KnowledgeAdoptionReceipt>{
+  const {preview}=prepared
+  const command=readKnowledgeAdoptionCommand({requestId,source:preview.source,expectedImpactDigest:preview.impactDigest})
+  const receipt=readKnowledgeAdoptionReceipt({ownerId:owner,requestId,preview,
+   results:preview.changes.map(change=>({loadId:change.loadId,itemInstanceId:change.itemInstanceId,revision:change.revision+1})),
+   createdAt:this.identity.now(),
+  })
+  await this.applyInTransaction(db,owner,prepared)
+  await db.query('insert into teloa_knowledge_adoption_requests values($1,$2,$3,$4,$5)',
+   [owner,requestId,JSON.stringify(command),JSON.stringify(receipt),receipt.createdAt])
+  return receipt
+ }
  async preview(actor:TeamConfigurationActor,input:unknown):Promise<KnowledgeAdoptionPreview>{
   if(!isRecord(input)||Object.keys(input).length!==1)throw new WorkError('teloa/invalid-input','请明确知识采用范围。');const source=readKnowledgeAdoptionSource(input.source),db=await this.pool.connect()
   try{await db.query('begin isolation level repeatable read');const value=await this.prepareInTransaction(db,actor,source);await db.query('commit');return value.preview}catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async change(actor:TeamConfigurationActor,input:unknown):Promise<KnowledgeAdoptionReceipt>{
   const command=readKnowledgeAdoptionCommand(input);if(!this.authorize)throw new WorkError('teloa/forbidden','知识采用需要本人明确确认。');const seal=await this.authorize(actor);seal.assertCurrent();const db=await this.pool.connect()
-  try{await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['knowledge-adoption',actor.ownerId,command.requestId])])
+  try{await db.query('begin');await lockKnowledgeAdoptionRequest(db,actor.ownerId,command.requestId)
    const previous=await this.receipt(db,actor,command.requestId);if(previous){if(!same(previous.preview.source,command.source)||previous.preview.impactDigest!==command.expectedImpactDigest)throw new WorkError('teloa/conflict','同一请求不能更换采用目标。');seal.assertCurrent();await db.query('commit');return previous}
    const choices=await this.choices(db,actor,command.source),states=await packageKnowledgeStates(db,actor.ownerId,[...new Set(choices.map(c=>c.loadId))]);this.scopes(actor,states)
    const outer=await beginTeamConfigurationChange(db,actor.ownerId,[...new Set(states.map(s=>s.scope))]),prepared=await this.prepareInTransaction(db,actor,command.source,{lock:true,outer})
-   if(prepared.preview.impactDigest!==command.expectedImpactDigest)throw stale();seal.assertCurrent();await this.applyInTransaction(db,actor.ownerId,prepared)
+   if(prepared.preview.impactDigest!==command.expectedImpactDigest)throw stale();seal.assertCurrent()
+   const receipt=await this.commitInTransaction(db,actor.ownerId,prepared,command.requestId)
    await finishTeamConfigurationChange(db,outer,{kind:'knowledge-adoption',requestId:command.requestId},this.identity.now())
-   const receipt=readKnowledgeAdoptionReceipt({ownerId:actor.ownerId,requestId:command.requestId,preview:prepared.preview,results:prepared.preview.changes.map(c=>({loadId:c.loadId,itemInstanceId:c.itemInstanceId,revision:c.revision+1})),createdAt:this.identity.now()})
-   await db.query('insert into teloa_knowledge_adoption_requests values($1,$2,$3,$4,$5)',[actor.ownerId,command.requestId,JSON.stringify(command),JSON.stringify(receipt),receipt.createdAt]);seal.assertCurrent();await db.query('commit');return receipt
+   seal.assertCurrent();await db.query('commit');return receipt
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async history(actor:TeamConfigurationActor,input:unknown):Promise<{items:KnowledgeAdoptionReceipt[]}>{
@@ -186,9 +202,12 @@ export class KnowledgeAdoptionService{
    await db.query('begin isolation level repeatable read')
    const load=(await db.query('select scope from teloa_industry_loads where owner_id=$1 and id=$2',[actor.ownerId,input.loadId])).rows[0]
    if(!load||!actor.scopeIds.includes(load.scope))throw new WorkError('teloa/forbidden','业务包不存在或不属于当前业务。')
-   const rows=(await db.query(`with recursive ancestors as(select id,supersedes,reloads from teloa_industry_loads where owner_id=$1 and id=$2
-    union select l.id,l.supersedes,l.reloads from teloa_industry_loads l join ancestors a on l.id=coalesce(a.supersedes,a.reloads) where l.owner_id=$1)
-    select * from teloa_knowledge_adoption_requests where owner_id=$1 and exists(select 1 from jsonb_array_elements(receipt->'preview'->'changes') c join ancestors a on a.id::text=c->>'loadId') order by created_at desc,request_id desc limit 20`,[actor.ownerId,input.loadId])).rows
+   const rows=(await db.query(`with recursive ancestors as(select id,supersedes,reloads,restores from teloa_industry_loads where owner_id=$1 and id=$2
+    union select l.id,l.supersedes,l.reloads,l.restores from teloa_industry_loads l join ancestors a on l.id=coalesce(a.supersedes,a.reloads,a.restores) where l.owner_id=$1)
+    select * from teloa_knowledge_adoption_requests where owner_id=$1
+     and exists(select 1 from jsonb_array_elements(receipt->'preview'->'changes') c join ancestors a on a.id::text=c->>'loadId')
+     and not exists(select 1 from jsonb_array_elements(receipt->'preview'->'changes') c where not(c->>'scope'=any($3::text[])))
+    order by created_at desc,request_id desc limit 20`,[actor.ownerId,input.loadId,actor.scopeIds])).rows
    const items=rows.map(row=>this.receiptRow(actor,row,row.request_id));await db.query('commit');return {items}
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }

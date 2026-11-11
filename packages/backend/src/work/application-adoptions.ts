@@ -10,6 +10,9 @@ const denied=()=>new WorkError('teloa/forbidden','只能调整当前本人已有
 const corrupt=()=>new WorkError('teloa/storage-corrupt','应用采用历史与固定来源不一致。')
 type Target=ApplicationAdoptionItem&{target:ApplicationAdoptionResource}
 export type PreparedApplicationAdoption={effects:ApplicationAdoptionEffect[];preview?:ApplicationAdoptionPreview}
+export async function lockApplicationAdoptionRequest(db:PoolClient,owner:string,requestId:string){
+ await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['application-adoption',owner,requestId])])
+}
 export class ApplicationAdoptionService{
  private readonly prepared=new WeakMap<object,{db:PoolClient;owner:string;tx:string;hash:string;writable:boolean}>()
  readonly pool:Pool;readonly market:ApplicationAdoptionMarket;readonly identity:{now:()=>string};readonly authorize:((actor:TeamConfigurationActor)=>Promise<WorkAccessLease>)|undefined
@@ -103,16 +106,30 @@ export class ApplicationAdoptionService{
   const changes=value.effects.map(e=>({loadId:e.loadId,itemInstanceId:e.itemInstanceId,revision:e.revision,target:same(e.target,e.original)?null:e.target})),now=this.identity.now()
   for(let i=0;i<changes.length;i+=100)await writeApplicationAdoptions(db,owner,changes.slice(i,i+100),now)
  }
+ /** 页面与关联草稿使用同一个采用回执，调用方持有请求和团队配置锁。 */
+ async commitInTransaction(db:PoolClient,owner:string,prepared:PreparedApplicationAdoption,requestId:string):Promise<ApplicationAdoptionReceipt>{
+  const {preview}=prepared
+  if(!preview||preview.ownerId!==owner)throw denied()
+  const command=readApplicationAdoptionCommand({requestId,source:preview.source,expectedImpactDigest:preview.impactDigest})
+  const receipt=readApplicationAdoptionReceipt({ownerId:owner,requestId,preview,
+   results:prepared.effects.map(effect=>({loadId:effect.loadId,itemInstanceId:effect.itemInstanceId,revision:effect.revision+1})),
+   createdAt:this.identity.now(),
+  })
+  await this.applyInTransaction(db,owner,prepared)
+  await db.query('insert into teloa_application_adoption_requests values($1,$2,$3,$4,$5)',
+   [owner,requestId,JSON.stringify(command),JSON.stringify(receipt),receipt.createdAt])
+  return receipt
+ }
  async preview(actor:TeamConfigurationActor,input:unknown){if(!isRecord(input)||Object.keys(input).length!==1)throw denied();const source=readApplicationAdoptionSource(input.source);return this.read(async db=>(await this.prepareInTransaction(db,actor,source)).preview!)}
  async change(actor:TeamConfigurationActor,input:unknown):Promise<ApplicationAdoptionReceipt>{
   const command=readApplicationAdoptionCommand(input);if(!this.authorize)throw denied();const seal=await this.authorize(actor);seal.assertCurrent();const db=await this.pool.connect()
-  try{await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['application-adoption',actor.ownerId,command.requestId])])
+  try{await db.query('begin');await lockApplicationAdoptionRequest(db,actor.ownerId,command.requestId)
    const previous=await this.prior(db,actor,command.requestId);if(previous){if(!same(previous.preview.source,command.source)||previous.preview.impactDigest!==command.expectedImpactDigest)throw new WorkError('teloa/conflict','同一应用采用请求不能更换目标。');seal.assertCurrent();await db.query('commit');return previous}
    const sources=new ApplicationAdoptionSources(db,actor.ownerId,this.market),targets=await this.targets(db,actor,command.source,sources),states=await packageApplicationStates(db,actor.ownerId,[...new Set(targets.map(t=>t.loadId))],this.market,{itemInstanceIds:targets.map(t=>t.itemInstanceId),sources});this.scopes(actor,states)
-   const outer=await beginTeamConfigurationChange(db,actor.ownerId,[...new Set(states.map(s=>s.scope))]),prepared=await this.prepareInTransaction(db,actor,command.source,{lock:true,outer});if(prepared.preview!.impactDigest!==command.expectedImpactDigest)throw stale();seal.assertCurrent();await this.applyInTransaction(db,actor.ownerId,prepared)
+   const outer=await beginTeamConfigurationChange(db,actor.ownerId,[...new Set(states.map(s=>s.scope))]),prepared=await this.prepareInTransaction(db,actor,command.source,{lock:true,outer});if(prepared.preview!.impactDigest!==command.expectedImpactDigest)throw stale();seal.assertCurrent()
+   const receipt=await this.commitInTransaction(db,actor.ownerId,prepared,command.requestId)
    await finishTeamConfigurationChange(db,outer,{kind:'application-adoption',requestId:command.requestId},this.identity.now())
-   const receipt=readApplicationAdoptionReceipt({ownerId:actor.ownerId,requestId:command.requestId,preview:prepared.preview,results:prepared.effects.map(e=>({loadId:e.loadId,itemInstanceId:e.itemInstanceId,revision:e.revision+1})),createdAt:this.identity.now()})
-   await db.query('insert into teloa_application_adoption_requests values($1,$2,$3,$4,$5)',[actor.ownerId,command.requestId,JSON.stringify(command),JSON.stringify(receipt),receipt.createdAt]);seal.assertCurrent();await db.query('commit');return receipt
+   seal.assertCurrent();await db.query('commit');return receipt
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async history(actor:TeamConfigurationActor,input:unknown){
@@ -120,10 +137,13 @@ export class ApplicationAdoptionService{
   return this.read(async db=>{await this.load(db,actor,input.loadId as string,false)
    const matching=`with recursive ancestors as(select id,supersedes,reloads,restores from teloa_industry_loads where owner_id=$1 and id=$2
     union select l.id,l.supersedes,l.reloads,l.restores from teloa_industry_loads l join ancestors a on l.id=coalesce(a.supersedes,a.reloads,a.restores) where l.owner_id=$1)
-    select * from teloa_application_adoption_requests where owner_id=$1 and exists(select 1 from jsonb_array_elements(receipt->'preview'->'changes') c join ancestors a on a.id::text=c->>'loadId')`
-   const before=input.before?(await db.query(matching+' and request_id=$3',[actor.ownerId,input.loadId,input.before])).rows[0]:undefined;if(input.before&&!before)throw stale();if(before)this.receiptRow(actor,before)
+    select * from teloa_application_adoption_requests where owner_id=$1
+     and exists(select 1 from jsonb_array_elements(receipt->'preview'->'changes') c join ancestors a on a.id::text=c->>'loadId')
+     and not exists(select 1 from jsonb_array_elements(receipt->'preview'->'changes') c where not(c->>'scope'=any($3::text[])))`
+   const params=[actor.ownerId,input.loadId,actor.scopeIds]
+   const before=input.before?(await db.query(matching+' and request_id=$4',[...params,input.before])).rows[0]:undefined;if(input.before&&!before)throw stale();if(before)this.receiptRow(actor,before)
    const rows=(await db.query(matching+`
-    and ($3::timestamptz is null or (created_at,request_id)<($3::timestamptz,$4::uuid)) order by created_at desc,request_id desc limit 21`,[actor.ownerId,input.loadId,before?.created_at??null,before?.request_id??null])).rows
+    and ($4::timestamptz is null or (created_at,request_id)<($4::timestamptz,$5::uuid)) order by created_at desc,request_id desc limit 21`,[...params,before?.created_at??null,before?.request_id??null])).rows
    return readApplicationAdoptionHistory({items:rows.slice(0,20).map(r=>this.receiptRow(actor,r)),nextBefore:rows.length>20?rows[19]!.request_id:null})
   })
  }

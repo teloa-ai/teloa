@@ -1,8 +1,10 @@
 import type {Pool,PoolClient} from 'pg'
 import {
  WorkError,businessConfigurationFormatV2,isBusinessScopeKey,isRecord,readBusinessConfigurationCandidateV2,
- readBusinessConfigurationPatchV2,readSkillAdoptionSource,taskInput,
+ readBusinessConfigurationPatchV2,readSkillAdoptionSource,readApplicationAdoptionSource,readKnowledgeAdoptionSource,taskInput,
  type BusinessConfigurationCandidateV2,type SkillAdoptionReceipt,
+ type ApplicationAdoptionSource,type ApplicationAdoptionReceipt,type ApplicationAdoptionResource,
+ type KnowledgeAdoptionSource,type KnowledgeAdoptionReceipt,
 } from '@teloa/contract'
 import {readBusinessSkillEditInput,type BusinessSkillEditInput,type BusinessSkillEditService} from '../market/business-skill-edits.ts'
 import {lockSkillAdoptionRequest,type SkillAdoptionService} from '../market/skill-adoptions.ts'
@@ -12,6 +14,8 @@ import {inspectBusinessConfigurationCandidate} from './business-configuration-pr
 import {businessConfigurationHash as digest,type BusinessConfigurationStore} from './business-configuration-store.ts'
 import type {BusinessConfigurationResult,BusinessConfigurationService} from './business-configuration.ts'
 import {beginTeamConfigurationChange,finishTeamConfigurationChange} from './team-configuration-revisions.ts'
+import {lockApplicationAdoptionRequest,type ApplicationAdoptionService} from './application-adoptions.ts'
+import {lockKnowledgeAdoptionRequest,type KnowledgeAdoptionService} from './knowledge-adoptions.ts'
 
 export type BusinessResourceDraftProject={projectId:string|null;projectVersion:number|null;bindingVersion:number}
 export type BusinessResourceDraftAuthority={
@@ -26,11 +30,14 @@ type Origin=Pick<BusinessResourceDraftAuthority,'sessionId'|'fingerprint'|'proje
 type Draft={
  title:string;scope:string;baseVersion:number;baseTeam:string;baseHead:string|null;origin:Origin
  instruction:NonNullable<BusinessResourceDraftAuthority['instruction']>
- author:Origin;candidate:BusinessConfigurationCandidateV2;skills:SkillEdit[]
+ author:Origin;candidate:BusinessConfigurationCandidateV2|null;skills:SkillEdit[]
+ applicationAdoption?:ApplicationAdoptionSource|null;knowledgeAdoption?:KnowledgeAdoptionSource|null
 }
 type Receipt={
  draftId:string;revision:number;scope:string;previewDigest:string;teamVersion:number
  configuration:BusinessConfigurationResult|null;skills:SkillAdoptionReceipt|null
+ applicationAdoption:ApplicationAdoptionReceipt|null;knowledgeAdoption:KnowledgeAdoptionReceipt|null
+ appliedBy:{ownerId:string;sessionId:string;instructionId:string;instructionSeq:number}
 }
 type Saved={id:string;revision:number;hash:string;draft:Draft;receipt:Receipt|null}
 type Ports={
@@ -39,6 +46,9 @@ type Ports={
  configuration:Pick<BusinessConfigurationService,'applyCandidateInTransaction'>
  edits:Pick<BusinessSkillEditService,'save'|'basisInTransaction'>
  adoptions:Pick<SkillAdoptionService,'previewInTransaction'|'changeInTransaction'>
+ applications:Pick<ApplicationAdoptionService,'directory'|'candidates'|'history'|'prepareInTransaction'|'commitInTransaction'>
+ knowledge:Pick<KnowledgeAdoptionService,'directory'|'history'|'prepareInTransaction'|'commitInTransaction'>
+ syncSkillAvailability?:<T>(operation:()=>Promise<T>)=>Promise<T>
 }
 
 const invalid=()=>new WorkError('teloa/invalid-input','关联草稿需要有效的身份、修订及资源修改内容。')
@@ -83,7 +93,12 @@ function fromRow(row:Record<string,unknown>):Saved{
 function summary(saved:Saved){
  const {id,revision,draft,receipt}=saved
  return {draftId:id,revision,title:draft.title,scope:draft.scope,baseVersion:draft.baseVersion,baseTeamRevision:draft.baseHead,
-  status:receipt?'applied' as const:'draft' as const,skills:draft.skills.map(({input,requires})=>({installationId:input.installationId,title:input.title,requires})),receipt}
+  status:receipt?'applied' as const:'draft' as const,skills:draft.skills.map(({input,requires})=>({installationId:input.installationId,title:input.title,requires})),
+  applicationAdoption:draft.applicationAdoption??null,knowledgeAdoption:draft.knowledgeAdoption??null,receipt}
+}
+function applicationVersion(resource:ApplicationAdoptionResource){
+ const {title,identity,version}=resource.definition
+ return {libraryEntryId:resource.libraryEntryId,title,identity,version}
 }
 
 export async function initializeBusinessResourceDrafts(pool:Pool):Promise<void>{
@@ -96,7 +111,7 @@ export async function initializeBusinessResourceDrafts(pool:Pool):Promise<void>{
  )`)
 }
 
-/** 保存可继续编辑的声明；最终采用与团队修订只在配置和 Skill 都通过校验后一起提交。 */
+/** 保存可继续编辑的声明，采用与团队修订在全部修改通过校验后一起提交。 */
 export class BusinessResourceDraftService{
  private readonly pool:Pool
  private readonly identity:{now:()=>string}
@@ -107,7 +122,7 @@ export class BusinessResourceDraftService{
   this.ports=ports
  }
 
- private async tx<T>(authority:BusinessResourceDraftAuthority,write:boolean,operation:(db:PoolClient)=>Promise<T>,lock?:{adoptionId?:string}):Promise<T>{
+ private async tx<T>(authority:BusinessResourceDraftAuthority,write:boolean,operation:(db:PoolClient)=>Promise<T>,lock?:{skill?:string;application?:string;knowledge?:string}):Promise<T>{
   if(!authority.ownerId||!isBusinessScopeKey(authority.scope)||authority.scope==='general'||write&&!authority.instruction)throw forbidden()
   authority.signal.throwIfAborted()
   const db=await this.pool.connect()
@@ -115,7 +130,9 @@ export class BusinessResourceDraftService{
    await db.query('begin')
    if(lock){
     await lockBusinessConfigurationRequests(db,authority.ownerId)
-    if(lock.adoptionId)await lockSkillAdoptionRequest(db,authority.ownerId,lock.adoptionId)
+    if(lock.skill)await lockSkillAdoptionRequest(db,authority.ownerId,lock.skill)
+    if(lock.application)await lockApplicationAdoptionRequest(db,authority.ownerId,lock.application)
+    if(lock.knowledge)await lockKnowledgeAdoptionRequest(db,authority.ownerId,lock.knowledge)
     await lockBusinessConfiguration(db,authority.ownerId,authority.scope)
    }
    await authority.assertCurrent(db)
@@ -145,20 +162,22 @@ export class BusinessResourceDraftService{
   const {ownerId,scope}=authority,outer=await beginTeamConfigurationChange(db,ownerId,[scope]),team=outer[0]
   if(!team)throw new WorkError('teloa/dependency-unavailable','团队配置版本尚不可用。')
   const current=await this.ports.store.currentInTransaction(db,ownerId,scope)
-  if(!current||current.manifest.format!==businessConfigurationFormatV2)throw new WorkError('teloa/conflict','当前业务还没有可编辑的版本化业务配置。')
-  const baseTeam=digest(team.snapshot),baseHead=team.head?.hash??null
-  if(saved&&(saved.draft.baseVersion!==current.version||saved.draft.baseTeam!==baseTeam||saved.draft.baseHead!==baseHead))throw stale()
-  return {outer,current,baseTeam,baseHead}
+  const baseVersion=current?.version??0,baseTeam=digest(team.snapshot),baseHead=team.head?.hash??null
+  if(saved&&(saved.draft.baseVersion!==baseVersion||saved.draft.baseTeam!==baseTeam||saved.draft.baseHead!==baseHead))throw stale()
+  return {outer,current,baseVersion,baseTeam,baseHead}
  }
 
  async save(authority:BusinessResourceDraftAuthority,value:unknown){
-  const row=taskInput(value,['requestId','draftId','expectedRevision','title','patch','skills'])
+  const row=taskInput(value,['requestId','draftId','expectedRevision','title','patch','skills','applicationAdoption','knowledgeAdoption'])
   if(!uuid(row.requestId)||!revision(row.expectedRevision)||row.draftId!==undefined&&!uuid(row.draftId)||
     (row.draftId===undefined)!==(row.expectedRevision===0)||row.title!==undefined&&!title(row.title)||
-    row.draftId===undefined&&!title(row.title)||row.patch===undefined&&row.skills===undefined)throw invalid()
+    row.draftId===undefined&&!title(row.title)||
+    row.patch===undefined&&row.skills===undefined&&row.applicationAdoption===undefined&&row.knowledgeAdoption===undefined)throw invalid()
   const requestId=row.requestId,id=(row.draftId??requestId) as string,expectedRevision=row.expectedRevision,version=expectedRevision+1
   const patch=row.patch===undefined?undefined:readBusinessConfigurationPatchV2(row.patch)
   const skills=row.skills===undefined?undefined:skillEdits(row.skills,id,version)
+  const applicationAdoption=row.applicationAdoption==null?row.applicationAdoption:readApplicationAdoptionSource(row.applicationAdoption)
+  const knowledgeAdoption=row.knowledgeAdoption==null?row.knowledgeAdoption:readKnowledgeAdoptionSource(row.knowledgeAdoption)
   const requestHash=digest(row)
   return this.tx(authority,true,async db=>{
    const replay=(await db.query('select * from teloa_business_resource_drafts where owner_id=$1 and request_id=$2',[authority.ownerId,requestId])).rows[0]
@@ -170,15 +189,21 @@ export class BusinessResourceDraftService{
    }
    const prior=row.draftId===undefined?undefined:await this.latest(db,authority,id)
    if(prior&&(prior.receipt||prior.revision!==expectedRevision))throw stale()
-   const {current,baseTeam,baseHead}=await this.baseline(db,authority,prior)
-   const candidate=prior?.draft.candidate??readBusinessConfigurationCandidateV2({...current.manifest,
-    definitions:current.leaves.map(leaf=>({kind:leaf.kind,definition:JSON.parse(leaf.body)}))})
+   const {current,baseVersion,baseTeam,baseHead}=await this.baseline(db,authority,prior)
+   let candidate=prior?.draft.candidate??null
+   if(patch||skills?.length){
+    if(!current||current.manifest.format!==businessConfigurationFormatV2)throw new WorkError('teloa/conflict','当前业务还没有可编辑的版本化业务配置。')
+    candidate??=readBusinessConfigurationCandidateV2({...current.manifest,
+     definitions:current.leaves.map(leaf=>({kind:leaf.kind,definition:JSON.parse(leaf.body)}))})
+    if(patch)candidate=readBusinessConfigurationCandidateV2(mergeBusinessConfigurationPatch(candidate,patch),{deferReferences:true})
+   }
    const author={sessionId:authority.sessionId,fingerprint:authority.fingerprint,project:authority.project}
    const draft:Draft={
-    title:(row.title??prior?.draft.title) as string,scope:authority.scope,baseVersion:current.version,baseTeam,baseHead,
+    title:(row.title??prior?.draft.title) as string,scope:authority.scope,baseVersion,baseTeam,baseHead,
     origin:prior?.draft.origin??author,author,instruction:authority.instruction!,
-    candidate:patch?readBusinessConfigurationCandidateV2(mergeBusinessConfigurationPatch(candidate,patch),{deferReferences:true}):candidate,
-    skills:skills??prior?.draft.skills??[],
+    candidate,skills:skills??prior?.draft.skills??[],
+    applicationAdoption:applicationAdoption===undefined?prior?.draft.applicationAdoption??null:applicationAdoption,
+    knowledgeAdoption:knowledgeAdoption===undefined?prior?.draft.knowledgeAdoption??null:knowledgeAdoption,
    }
    const hash=digest(draft)
    await db.query(`insert into teloa_business_resource_drafts(owner_id,scope,draft_id,revision,request_id,request_hash,draft,draft_hash,updated_at)
@@ -196,9 +221,10 @@ export class BusinessResourceDraftService{
   return this.tx(authority,false,async db=>{
    if(typeof row.draftId==='string'){
     const saved=await this.latest(db,authority,row.draftId)
+    const definitions=saved.draft.candidate?.definitions??[]
     return {...summary(saved),
-     definitions:row.definitionId===undefined?saved.draft.candidate.definitions.map(item=>({kind:item.kind,id:item.definition.id})):
-      saved.draft.candidate.definitions.filter(item=>item.definition.id===row.definitionId),
+     definitions:row.definitionId===undefined?definitions.map(item=>({kind:item.kind,id:item.definition.id})):
+      definitions.filter(item=>item.definition.id===row.definitionId),
      ...row.installationId===undefined?{}:{skill:saved.draft.skills.find(item=>item.input.installationId===row.installationId)??null},
     }
    }
@@ -210,13 +236,74 @@ export class BusinessResourceDraftService{
   })
  }
 
- private async inspect(db:PoolClient,authority:BusinessResourceDraftAuthority,saved:Saved){
+ async versions(authority:BusinessResourceDraftAuthority,value:unknown){
+  const {mode,loadId,itemInstanceId,cursor,query}=taskInput(value,['mode','loadId','itemInstanceId','cursor','query'])
+  if(typeof mode!=='string'||!['packages','applications','application-candidates','application-history','knowledge','knowledge-history'].includes(mode)||
+   (mode==='packages'?loadId!==undefined:!uuid(loadId))||
+   (mode==='application-candidates'?!uuid(itemInstanceId):itemInstanceId!==undefined||query!==undefined)||
+   cursor!==undefined&&(!uuid(cursor)||!['packages','application-candidates','application-history'].includes(mode))||
+   query!==undefined&&(typeof query!=='string'||query.length>200))throw invalid()
+  const {ownerId,scope}=authority
+  if(!ownerId||!isBusinessScopeKey(scope)||scope==='general')throw forbidden()
+  const actor={ownerId,scopeIds:[scope]}
+  await authority.assertCurrent()
+  let result:object
+  switch(mode){
+   case 'packages':{
+    const {rows}=await this.pool.query(`select l.id as "loadId",l.template_title title,l.template_version version
+     from teloa_industry_loads l
+     join teloa_market_contents c on c.owner_id=l.owner_id and c.id=l.content_id and c.content_hash=l.content_hash
+     where l.owner_id=$1 and l.scope=$2 and l.status='active' and c.metadata->>'format'='teloa.business-package/v5'
+      and ($3::uuid is null or l.id>$3::uuid) order by l.id limit 21`,[ownerId,scope,cursor??null])
+    result={items:rows.slice(0,20),nextCursor:rows.length>20?rows[19]!.loadId:null}
+    break
+   }
+   case 'applications':{
+    const {items}=await this.ports.applications.directory(actor,{loadId})
+    result={items:items.map(({original,current,...item})=>({...item,original:applicationVersion(original),current:applicationVersion(current)}))}
+    break
+   }
+   case 'application-candidates':{
+    const {items,nextCursor}=await this.ports.applications.candidates(actor,{loadId,itemInstanceId,cursor,query})
+    result={items:items.map(applicationVersion),nextCursor}
+    break
+   }
+   case 'application-history':{
+    const {items,nextBefore}=await this.ports.applications.history(actor,{loadId,before:cursor})
+    result={items:items.map(({requestId,createdAt,preview})=>({requestId,createdAt,changes:preview.changes.map(change=>({
+     loadId:change.loadId,itemInstanceId:change.itemInstanceId,title:change.title,
+     from:change.current.definition.version,to:change.target.definition.version,
+    }))})),nextCursor:nextBefore}
+    break
+   }
+   case 'knowledge':{
+    const {items,candidates,versions,targets}=await this.ports.knowledge.directory(actor,{loadId})
+    const releases=new Map(versions.map(row=>[row.resourceId,row.version]))
+    result={items:items.map(({original,current,...item})=>({...item,originalResourceId:original.id,currentResourceId:current.id})),
+     candidates:candidates.map(row=>({resourceId:row.id,title:row.title,version:releases.get(row.id),state:row.status})),targets}
+    break
+   }
+   case 'knowledge-history':{
+    const {items}=await this.ports.knowledge.history(actor,{loadId})
+    result={items:items.map(({requestId,createdAt,preview})=>({requestId,createdAt,changes:preview.changes.map(change=>({
+     loadId:change.loadId,itemInstanceId:change.itemInstanceId,title:change.title,
+     from:change.currentPublishedVersion,to:change.targetPublishedVersion,
+    }))}))}
+    break
+   }
+   default:throw invalid()
+  }
+  await authority.assertCurrent()
+  return {scope,...result}
+ }
+
+ private async inspect(db:PoolClient,authority:BusinessResourceDraftAuthority,saved:Saved,lock=false){
   const {draft,id,revision,hash}=saved,{current,outer}=await this.baseline(db,authority,saved)
   const {candidate}=draft
-  const configuration=await inspectBusinessConfigurationCandidate(db,authority.ownerId,this.ports.definitions,candidate,current)
-  if(configuration.impact.blocked)throw new WorkError('teloa/conflict','本次关联编辑与已有记录不兼容。',{impact:configuration.impact})
+  const configuration=candidate?await inspectBusinessConfigurationCandidate(db,authority.ownerId,this.ports.definitions,candidate,current):null
+  if(configuration?.impact.blocked)throw new WorkError('teloa/conflict','本次关联编辑与已有记录不兼容。',{impact:configuration.impact})
   const management={scope:authority.scope,assertCurrent:()=>authority.assertCurrent(db)}
-  const definitions=new Map(candidate.definitions.map(item=>[item.kind+':'+item.definition.id,item]))
+  const definitions=new Map(candidate?.definitions.map(item=>[item.kind+':'+item.definition.id,item]))
   const skills=[]
   for(const {input,requires} of draft.skills){
    for(const required of requires){
@@ -230,18 +317,31 @@ export class BusinessResourceDraftService{
    skills.push({input,requires,states})
   }
   if(skills.reduce((count,skill)=>count+skill.states.length,0)>100)throw new WorkError('teloa/invalid-input','单次关联变更最多采用 100 项 Skill。')
-  if(!configuration.changes.rows.length&&!skills.length)throw new WorkError('teloa/conflict','此草稿还没有可采用的资源修改。')
-  const previewDigest=digest([id,revision,hash,configuration.dependencyHash,authority.fingerprint,authority.project])
-  return {configuration,skills,outer,management,previewDigest}
+  const actor={ownerId:authority.ownerId,scopeIds:[authority.scope]},options={lock,outer}
+  const applications=draft.applicationAdoption?await this.ports.applications.prepareInTransaction(db,actor,draft.applicationAdoption,options):null
+  const knowledge=draft.knowledgeAdoption?await this.ports.knowledge.prepareInTransaction(db,actor,draft.knowledgeAdoption,options):null
+  if(!configuration?.changes.rows.length&&!skills.length&&!applications&&!knowledge)throw new WorkError('teloa/conflict','此草稿还没有可采用的资源修改。')
+  const previewDigest=digest([id,revision,hash,configuration?.dependencyHash??null,applications?.preview?.impactDigest??null,
+   knowledge?.preview.impactDigest??null,authority.fingerprint,authority.project,authority.instruction])
+  return {configuration,skills,applications,knowledge,outer,management,previewDigest}
  }
  async preview(authority:BusinessResourceDraftAuthority,value:unknown){
   const row=taskInput(value,['draftId','expectedRevision'])
   if(!uuid(row.draftId)||!revision(row.expectedRevision)||!row.expectedRevision)throw invalid()
-  return this.tx(authority,false,async db=>{
+  return this.tx(authority,true,async db=>{
    const saved=await this.latest(db,authority,row.draftId as string)
    if(saved.revision!==row.expectedRevision||saved.receipt)throw stale()
-   const {configuration,skills,previewDigest}=await this.inspect(db,authority,saved)
-   return {...summary(saved),configuration,previewDigest,skillChanges:skills.map(({input,requires,states})=>({
+   const {configuration,skills,applications,knowledge,previewDigest}=await this.inspect(db,authority,saved)
+   return {...summary(saved),configuration,previewDigest,
+    applicationChanges:applications?.preview?.changes.map(({current,target,...change})=>({
+     loadId:change.loadId,itemInstanceId:change.itemInstanceId,title:change.title,
+     current:applicationVersion(current),target:applicationVersion(target),employees:change.employees,
+    }))??[],
+    knowledgeChanges:knowledge?.preview.changes.map(change=>({
+     loadId:change.loadId,itemInstanceId:change.itemInstanceId,title:change.title,
+     from:change.currentPublishedVersion,to:change.targetPublishedVersion,available:change.available,employees:change.employees,
+    }))??[],
+    skillChanges:skills.map(({input,requires,states})=>({
     installationId:input.installationId,originalBundleHash:input.expectedBundleHash,title:input.title,description:input.description,
     bodyHash:digest(input.body),bodyExcerpt:input.body.slice(0,800),requires,usages:states,
    }))}
@@ -251,55 +351,67 @@ export class BusinessResourceDraftService{
  async apply(authority:BusinessResourceDraftAuthority,value:unknown):Promise<Receipt>{
   const row=taskInput(value,['draftId','expectedRevision','previewDigest'])
   if(!uuid(row.draftId)||!revision(row.expectedRevision)||!row.expectedRevision||!hash(row.previewDigest))throw invalid()
-  const id=row.draftId,version=row.expectedRevision,previewDigest=row.previewDigest,adoptionId=childId(id,version,'adoption')
+  const id=row.draftId,version=row.expectedRevision,previewDigest=row.previewDigest
   const load=async(db:PoolClient)=>{
    const saved=await this.latest(db,authority,id)
    if(saved.revision!==version||saved.receipt&&saved.receipt.previewDigest!==previewDigest)throw stale()
    return saved
   }
-  const check=async(db:PoolClient,saved:Saved)=>{
-   const checked=await this.inspect(db,authority,saved)
+  const check=async(db:PoolClient,saved:Saved,lock=false)=>{
+   const checked=await this.inspect(db,authority,saved,lock)
    if(checked.previewDigest!==previewDigest)throw stale()
    return checked
   }
   const fixed=await this.tx(authority,true,async db=>{
    const saved=await load(db)
-   if(!saved.receipt)await check(db,saved)
+   if(!saved.receipt&&saved.draft.skills.length)await check(db,saved)
    return saved
   },{})
   if(fixed.receipt)return fixed.receipt
-  // 安装仅准备同名私有版本，团队采用仍指向原 Skill。原请求重试复用同一派生工件。
-  const targets=new Map<string,string>(),management={scope:authority.scope,assertCurrent:()=>authority.assertCurrent()}
-  for(const {input} of fixed.draft.skills){
-   const prepared=await this.ports.edits.save(authority.ownerId,input,management)
-   targets.set(input.installationId,prepared.installation.id)
-  }
-  return this.tx(authority,true,async db=>{
-   const {ownerId,scope}=authority,actor={ownerId,scopeIds:[scope]}
-   const saved=await load(db)
-   if(saved.receipt)return saved.receipt
-   const checked=await check(db,saved),{configuration,outer}=checked
-   let skills:SkillAdoptionReceipt|null=null
-   if(checked.skills.length){
-    const states=checked.skills.flatMap(skill=>skill.states).sort((a,b)=>(a.loadId+':'+a.itemInstanceId).localeCompare(b.loadId+':'+b.itemInstanceId))
-    const source=readSkillAdoptionSource({kind:'select',changes:states.map(state=>({
-     loadId:state.loadId,itemInstanceId:state.itemInstanceId,targetInstallationId:targets.get(state.current.installationId),
-    }))})
-    const preview=await this.ports.adoptions.previewInTransaction(db,ownerId,source,checked.management)
-    if(digest(preview.changes.map(({target:_target,...state})=>state))!==digest(states))throw stale()
-    skills=await this.ports.adoptions.changeInTransaction(db,ownerId,{requestId:adoptionId,source,expectedImpactDigest:preview.impactDigest},checked.management,outer)
+  const submit=async()=>{
+   // 先准备固定的 Skill 工件，采用仍在最终事务中提交。
+   const targets=new Map<string,string>(),management={scope:authority.scope,assertCurrent:()=>authority.assertCurrent()}
+   for(const {input} of fixed.draft.skills){
+    const prepared=await this.ports.edits.save(authority.ownerId,input,management)
+    targets.set(input.installationId,prepared.installation.id)
    }
-   const adopted=configuration.changes.rows.length?await this.ports.configuration.applyCandidateInTransaction(db,actor,{
-    requestId:childId(id,version,'configuration'),draftId:childId(id,version,'candidate'),baseVersion:saved.draft.baseVersion,
-    candidate:saved.draft.candidate,dependencyHash:configuration.dependencyHash,
-   },outer,authority.signal):null
-   const [team]=await finishTeamConfigurationChange(db,outer,{kind:'business-configuration',requestId:childId(id,version,'apply')},this.identity.now())
-   if(!team)throw corrupt()
-   const result:Receipt={draftId:id,revision:version,scope,previewDigest,teamVersion:team.version,configuration:adopted,skills}
-   const updated=await db.query(`update teloa_business_resource_drafts set receipt=$5,receipt_hash=$6,updated_at=$7
-    where owner_id=$1 and scope=$2 and draft_id=$3 and revision=$4 and receipt is null`,[ownerId,scope,id,version,JSON.stringify(result),digest(result),this.identity.now()])
-   if(updated.rowCount!==1)throw stale()
-   return result
-  },targets.size?{adoptionId}:{})
+   const adoptionId=childId(id,version,'adoption')
+   const applicationId=childId(id,version,'application-adoption')
+   const knowledgeId=childId(id,version,'knowledge-adoption')
+   return this.tx(authority,true,async db=>{
+    const {ownerId,scope}=authority,actor={ownerId,scopeIds:[scope]}
+    const saved=await load(db)
+    if(saved.receipt)return saved.receipt
+    const checked=await check(db,saved,true),{configuration,outer}=checked
+    let skills:SkillAdoptionReceipt|null=null
+    if(checked.skills.length){
+     const states=checked.skills.flatMap(skill=>skill.states).sort((a,b)=>(a.loadId+':'+a.itemInstanceId).localeCompare(b.loadId+':'+b.itemInstanceId))
+     const source=readSkillAdoptionSource({kind:'select',changes:states.map(state=>({
+      loadId:state.loadId,itemInstanceId:state.itemInstanceId,targetInstallationId:targets.get(state.current.installationId),
+     }))})
+     const preview=await this.ports.adoptions.previewInTransaction(db,ownerId,source,checked.management)
+     if(digest(preview.changes.map(({target:_target,...state})=>state))!==digest(states))throw stale()
+     skills=await this.ports.adoptions.changeInTransaction(db,ownerId,{requestId:adoptionId,source,expectedImpactDigest:preview.impactDigest},checked.management,outer)
+    }
+    const adopted=configuration?.changes.rows.length&&saved.draft.candidate?await this.ports.configuration.applyCandidateInTransaction(db,actor,{
+     requestId:childId(id,version,'configuration'),draftId:childId(id,version,'candidate'),baseVersion:saved.draft.baseVersion,
+     candidate:saved.draft.candidate,dependencyHash:configuration.dependencyHash,
+    },outer,authority.signal):null
+    const applicationAdoption=checked.applications?await this.ports.applications.commitInTransaction(db,ownerId,checked.applications,applicationId):null
+    const knowledgeAdoption=checked.knowledge?await this.ports.knowledge.commitInTransaction(db,ownerId,checked.knowledge,knowledgeId):null
+    const [team]=await finishTeamConfigurationChange(db,outer,{kind:'business-configuration',requestId:childId(id,version,'apply')},this.identity.now())
+    if(!team)throw corrupt()
+    const instruction=authority.instruction!
+    const result:Receipt={draftId:id,revision:version,scope,previewDigest,teamVersion:team.version,configuration:adopted,skills,
+     applicationAdoption,knowledgeAdoption,
+     appliedBy:{ownerId,sessionId:authority.sessionId,instructionId:instruction.messageId,instructionSeq:instruction.seq}}
+    const updated=await db.query(`update teloa_business_resource_drafts set receipt=$5,receipt_hash=$6,updated_at=$7
+     where owner_id=$1 and scope=$2 and draft_id=$3 and revision=$4 and receipt is null`,[ownerId,scope,id,version,JSON.stringify(result),digest(result),this.identity.now()])
+    if(updated.rowCount!==1)throw stale()
+    return result
+   },{...(targets.size?{skill:adoptionId}:{}),...(fixed.draft.applicationAdoption?{application:applicationId}:{}),
+    ...(fixed.draft.knowledgeAdoption?{knowledge:knowledgeId}:{})})
+  }
+  return fixed.draft.skills.length&&this.ports.syncSkillAvailability?this.ports.syncSkillAvailability(submit):submit()
  }
 }
