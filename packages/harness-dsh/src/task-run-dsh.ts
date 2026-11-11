@@ -465,7 +465,8 @@ export function dshTaskRunPorts(ctx:Context,owner:string,inspect:(sessionId:stri
   signal.throwIfAborted()
   const ids=[...new Set([...fixed.map(binding=>binding.installationId),...industryInstallationIds])],managed=await exactManaged(sessionId,ids,signal,database),byId=new Map(managed.flatMap(skill=>skill.managed?[[skill.managed.installationId,skill] as const]:[])),ordinaryByName=new Map(ordinary.map(skill=>[skill.name,skill]))
   if(managed.length!==ids.length||byId.size!==ids.length||ids.some(id=>!byId.has(id))||fixed.some(binding=>byId.get(binding.installationId)?.name!==binding.name))throw new WorkError('teloa/version-conflict','员工技能采用关系与实际安装不一致。')
-  const roleSkills=names.map(name=>byName.has(name)?byId.get(byName.get(name)!):ordinaryByName.get(name)),roleIds=new Set(fixed.map(binding=>binding.installationId))
+  const roleSkills=names.map(name=>byName.has(name)?byId.get(byName.get(name)!):ordinaryByName.get(name))
+  const roleIds=new Set(roleSkills.flatMap(skill=>skill?.managed?[skill.managed.installationId]:[]))
   return readRunSkills([...roleSkills,...industryInstallationIds.filter(id=>!roleIds.has(id)).map(id=>byId.get(id))])
  }
  const reloadSkills=async(run:Pick<TaskRun,'sessionId'|'skills'>,signal:AbortSignal)=>{

@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtemp,writeFile,rm} from 'node:fs/promises'
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {build} from 'vite'
 import {PostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool} from './postgres-test-lifecycle.ts'
@@ -35,6 +35,21 @@ import {applicationReadinessForLoad} from '../src/work/role-application-readines
 import {createIndustryKnowledgeHandler} from '../../harness-dsh/src/industry-knowledge.ts'
 import {createIndustryRolesHandler} from '../../harness-dsh/src/industry-roles.ts'
 import {createIndustryPrepareHandler} from '../../harness-dsh/src/industry-prepare.ts'
+import {IndustryTaskService} from '../src/work/industry-tasks.ts'
+import {IndustryPlanService} from '../src/work/industry-plans.ts'
+import {IndustryDataSourceService} from '../src/work/industry-data-sources.ts'
+import {IndustryDataSourceSource} from '../src/work/industry-data-source-source.ts'
+import {PlanService} from '../src/work/plans.ts'
+import {PlanOccurrenceService} from '../src/work/plan-occurrences.ts'
+import {resolveIndustryRunSkillBindings} from '../src/work/industry-skill-bindings.ts'
+import {SkillInstallSource} from '../src/market/skill-install-source.ts'
+import {SkillInstallationService} from '../src/market/skill-installations.ts'
+import {ManagedSkillFiles} from '../../harness-dsh/src/managed-skill-files.ts'
+import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
+import {createIndustryTasksHandler} from '../../harness-dsh/src/industry-tasks.ts'
+import {createIndustryPlansHandler} from '../../harness-dsh/src/industry-plans.ts'
+import {createIndustryDataSourceHandler} from '../../harness-dsh/src/industry-data-sources.ts'
+import {ownerAuthority} from './role-work-test-fixture.ts'
 // @ts-expect-error 使用工作树内真实浏览器驱动。
 import {loadPlaywright,launchOptions} from '../../client/ui-workbench/tests/fixtures/load-playwright.mjs'
 
@@ -217,14 +232,14 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.deepEqual((await loads.list(owner,{})).items,[])
  assert.deepEqual(await roles.list(owner,{}),[])
  const command={requestId:randomUUID(),scope:'audit',entryIds:installed.map(entry=>entry.id)}
- await assert.rejects(loads.adoptInstalledEmployees(owner,{...command,scope:'author-scope'},()=>{}),{code:'teloa/forbidden'})
+ await assert.rejects(loads.adoptInstalledTeamResources(owner,{...command,scope:'author-scope'},()=>{},true),{code:'teloa/forbidden'})
  let checks=0
- await assert.rejects(loads.adoptInstalledEmployees(owner,command,()=>{
+ await assert.rejects(loads.adoptInstalledTeamResources(owner,command,()=>{
   if(++checks===4)throw new WorkError('teloa/forbidden','当前本人已变化')
- }),{code:'teloa/forbidden'})
+ },true),{code:'teloa/forbidden'})
  assert.deepEqual((await loads.list(owner,{})).items,[])
  assert.equal((await pool.query('select count(*)::int n from teloa_market_contents where owner_id=$1',[owner])).rows[0].n,1)
- assert.equal((await pool.query('select 1 from teloa_market_employee_adoption_requests where owner_id=$1',[owner])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_market_team_adoption_requests where owner_id=$1',[owner])).rowCount,0)
 
  const openSelection=async()=>{
   await page.getByRole('button',{name:'员工模板目录'}).click()
@@ -258,13 +273,13 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.deepEqual(adopted.find(load=>load.templateTitle==='日志操作员')!.items.map(item=>item.localId),['app','operator'])
  assert.equal((await library.list(owner,{})).total,2)
  assert.deepEqual((await new BusinessScopeService(pool).list(owner)).filter(row=>row.kind==='domain').map(row=>row.scope).sort(),['audit','soc'])
- const repeat=await loads.adoptInstalledEmployees(owner,command,()=>{})
+ const repeat=await loads.adoptInstalledTeamResources(owner,command,()=>{},true)
  assert.deepEqual(repeat.items.map(item=>item.loadId).sort(),adopted.map(load=>load.id).sort())
  const revisions=(await pool.query(`select snapshot from teloa_team_configuration_revisions
   where owner_id=$1 and scope='audit' and change->>'kind'='package-load'`,[owner])).rows
  assert.equal(revisions.length,1)
  assert.deepEqual(revisions[0]!.snapshot.packages.map((item:{loadId:string})=>item.loadId).sort(),adopted.map(load=>load.id).sort())
- const other=await loads.adoptInstalledEmployees(owner,{...command,requestId:randomUUID(),scope:'soc',entryIds:[installed.find(entry=>entry.title==='审计员')!.id]},()=>{})
+ const other=await loads.adoptInstalledTeamResources(owner,{...command,requestId:randomUUID(),scope:'soc',entryIds:[installed.find(entry=>entry.title==='审计员')!.id]},()=>{},true)
  assert.ok(adopted.every(load=>load.id!==other.items[0]!.loadId))
  assert.equal((await loads.get(owner,{loadId:other.items[0]!.loadId})).scope,'soc')
 
@@ -292,5 +307,239 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.equal(claimed.dispatch,true);assert.equal(claimed.target?.scope,'audit');assert.equal(claimed.run.roleId,reader.id)
  assert.equal(run.knowledge[0]?.text,'核对身份和时间戳。')
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+ assert.deepEqual(errors,[])
+})
+
+test('市场独立采用数据源、任务模板与自动化，沿目标团队准备和执行',{timeout:90000},async t=>{
+ useLocalContainerRuntime()
+ const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url))
+ const temp=await mkdtemp(join(root,'.runtime-market-team-resources-'));t.after(()=>rm(temp,{recursive:true,force:true}))
+ const container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start()
+ const pool=new Pool({connectionString:container.getConnectionUri()});t.after(async()=>{await pool.end();await container.stop()})
+ await initializeTeloaDatabase(pool)
+ let now='2030-01-02T01:00:00.000Z'
+ const owner=randomUUID(),identity={id:randomUUID,now:()=>now},market=new MarketContentStore(pool,identity)
+ const library=new MarketLibraryService(pool,market,identity,listMarketLibraryAdoptions),plans=new PlanService(pool,identity,market,ownerAuthority)
+ const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),plans),handler=createMarketLibraryHandler(owner,async()=>library,async()=>loads)
+ const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
+ await BusinessScopeService.ensure(pool,owner,{scope:'audit',title:'审计团队',kind:'domain',spaceId:space.id})
+ await BusinessScopeService.ensure(pool,owner,{scope:'ops',title:'运维团队',kind:'domain',spaceId:space.id})
+ const spaces=(await new BusinessScopeService(pool).list(owner)).filter(scope=>scope.kind==='domain')
+ const roles=new RoleService(pool,identity),makeEmployee=(name:string,scope:string,skills:string[])=>roles.create(owner,{requestId:randomUUID(),fields:{
+  kind:'employee',name,scopes:[scope],duty:'核对账目',dataScope:'团队资料',executionScope:'只读核对',skills,knowledge:[],runtimeConfig:{agentPresetId:'audit-agent'},
+  responsibility:{triggers:['收到任务'],autonomousActions:['整理明细'],confirmationPoints:['向外发送前确认'],escalationRules:['无法核对时告知本人'],deliveryChecks:['给出明细']},
+ }})
+ const role=await makeEmployee('账目核对员','audit',['review-method']),unbound=await makeEmployee('待绑定员工','audit',[]),outside=await makeEmployee('运维员工','ops',[])
+ const resource=(id:string,kind:string,title:string,path:string)=>({id,identity:{namespace:'example.market-team-resources',name:id},kind,title,version:'1.0.0',required:true,source:{kind:'local',path}})
+ const resources=[resource('ledger','data-source','账目数据源','ledger.json'),resource('review','work-template','单次核对','review.json'),resource('daily','plan','每日核对','daily.json'),resource('method','skill','核对方法','method/SKILL.md')]
+ const body='核对原始账目并保留记录。',description='逐项核对账目',method='---\nname: review-method\ndescription: '+description+'\n---\n'+body
+ const manifest={format:'teloa.business-package/v5',purpose:'team',id:'audit-bundle',identity:{namespace:'example',name:'audit-bundle'},title:'账目核对包',version:'1.0.0',domain:'accounting',scope:'author-scope',description,resources,relations:[],entrypoints:['review']}
+ const file=(path:string,value:unknown)=>({path,bytes:Buffer.from(typeof value==='string'?value:JSON.stringify(value))})
+ const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'账目核对包'},manifestPath:'teloa.json',files:[
+  file('teloa.json',manifest),file('ledger.json',{format:'teloa.data-source/v1',sourceId:'audit-ledger',scopes:['audit']}),
+  file('review.json',{format:'teloa.work-template/v1',id:'review',version:'1.0.0',title:'单次核对',domain:'general',description,requirements:['账目日期'],output:'核对报告',skills:[{id:'method',title:'核对方法',version:'1.0.0'}]}),
+  file('daily.json',{format:'teloa.plan/v1',version:'1.0.0',title:'每日核对',workTemplate:'review',dataScope:'团队账目',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}}),
+  file('method/SKILL.md',method),
+ ]})
+ let sourceAvailable=false
+ const sourceChecks:unknown[]=[]
+ const data=new IndustryDataSourceService(pool,identity,loads,new IndustryDataSourceSource(market,loads),{ready:async(definition,scope)=>{
+  sourceChecks.push([definition.sourceId,scope])
+  return sourceAvailable?{ready:true,probedAt:now}:{ready:false,reason:'账目连接尚未配置'}
+ }})
+ const tasks=new TaskService(pool,identity),work=new IndustryWorkSource(market,loads),industryTasks=new IndustryTaskService(pool,identity,work,tasks)
+ const industryPlans=new IndustryPlanService(pool,identity,new IndustryPlanSource(market,loads,work),plans)
+ const loadRpc=createIndustryLoadsHandler(owner,async()=>loads),taskRpc=createIndustryTasksHandler(owner,async()=>industryTasks)
+ const planRpc=createIndustryPlansHandler(owner,async()=>industryPlans),dataRpc=createIndustryDataSourceHandler(owner,async()=>data)
+ const target={contentId:content.id,contentHash:content.hash}
+ await writeFile(join(temp,'fixture.tsx'),`import React from 'react';import {createRoot} from 'react-dom/client';
+import {MarketLibraryProvider,MarketLibraryInstall} from '${client}MarketLibraryInstall.tsx';
+import {MarketModuleDirectory} from '${client}MarketModuleDirectory.tsx';import {BusinessScopeProvider} from '${client}business-scope-context.tsx';
+import {SavedIndustryDirectory} from '${client}SavedIndustryDirectory.tsx';import {createIndustryLoadApi} from '${client}industry-load-api.ts';
+import {createIndustryTaskApi} from '${client}industry-task-api.ts';import {createIndustryPlanApi} from '${client}industry-plan-api.ts';
+import {readSavedPlan} from '${client}plan-api.ts';
+import {createIndustryDataSourceApi} from '${client}industry-data-source-api.ts';import {createSkillInstallApi} from '${client}skill-install-api.ts';
+import {createMarketLibraryApi} from '${client}market-library-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';
+const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})})).json();if(!result.ok)throw Object.assign(Error(result.message),{code:result.code,rejected:true});return result.value};
+const journal={read:()=>localStorage.getItem('adoption'),write:value=>localStorage.setItem('adoption',value),clear:()=>localStorage.removeItem('adoption')};
+const api=createMarketLibraryApi(call,undefined,undefined,undefined,undefined,journal),loads=createIndustryLoadApi(call);
+const taskApi=createIndustryTaskApi(call),planApi=createIndustryPlanApi(call,undefined,readSavedPlan),dataApi=createIndustryDataSourceApi(call),skills=createSkillInstallApi(call);
+const spaces=${JSON.stringify(spaces)},target=${JSON.stringify(target)},employees=${JSON.stringify([role,unbound,outside])};
+const snapshot={locale:'zh-CN',dshLocale:'zh',revision:1},runtime={t:(key,params)=>translateMessage('zh-CN',key,params),subscribe:()=>()=>{},getSnapshot:()=>snapshot};
+const noop=async()=>{},empty={items:[],partial:false,refresh:noop};
+function App(){
+ const [kind,setKind]=React.useState(''),[query,setQuery]=React.useState(''),[opened,setOpened]=React.useState(),[sources,setSources]=React.useState([]);
+ const refresh=async()=>{if(opened)setOpened({...opened,load:await loads.get(opened.load.id)});setSources((await dataApi.list()).items)};
+ const openLoad=async(loadId,itemInstanceId)=>{setOpened({load:await loads.get(loadId),itemInstanceId});setSources((await dataApi.list()).items)};
+ return <I18nProvider runtime={runtime}><BusinessScopeProvider labels={spaces}><MarketLibraryProvider api={api}>
+ <button onClick={()=>{setKind('');setOpened(undefined)}}>包详情</button>
+ {['data-source','work-template','plan'].map(value=><button key={value} onClick={()=>{setKind(value);setOpened(undefined)}}>{value}</button>)}
+ {kind?<MarketModuleDirectory key={kind} type={kind} items={[]} query={query} onQueryChange={setQuery} open={()=>{}} teamScopes={spaces} manageTeam={openLoad}/>:<MarketLibraryInstall {...target} knowledgeSpaces={spaces} openTeamResourceLoad={openLoad}/>}
+ {opened&&<SavedIndustryDirectory key={opened.load.id} loads={[opened.load]} target={{loadId:opened.load.id,itemInstanceId:opened.itemInstanceId}} teamEmployees={employees}
+  refresh={refresh} openMarket={noop} nativeSettings={noop} knowledge={empty} executionTools={empty} mcpConnections={empty} plugins={empty} roles={{...empty,open:noop}}
+  dataSources={{...empty,items:sources,pending:dataApi.pending(),instantiate:async input=>{const row=await dataApi.instantiate(input);await refresh();return row},authorize:async input=>{const row=await dataApi.authorize(input);await refresh();return row}}}
+  tasks={{api:taskApi,pending:false,create:taskApi.create,recover:noop}} plans={{api:planApi,pending:false,create:planApi.create,recover:noop,openRole:noop}} unload={{pending:false,run:noop,recover:noop}} skillInstallApi={skills}/>}
+ </MarketLibraryProvider></BusinessScopeProvider></I18nProvider>;
+}
+createRoot(document.getElementById('root')).render(<App/>);`)
+ const built=await build({configFile:false,root,logLevel:'silent',define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:join(temp,'fixture.tsx'),name:'TeamResourceAdoptionFixture',formats:['iife']}}})
+ const chunks=(Array.isArray(built)?built:[built]).flatMap(bundle=>'output'in bundle?bundle.output:[])
+ const script=chunks.flatMap(file=>file.type==='chunk'?[file.code]:[]).join('\n'),styles=chunks.flatMap(file=>file.type==='asset'&&file.fileName.endsWith('.css')?[file.source]:[]).join('\n')
+ const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())
+ const page=await browser.newPage({viewport:{width:390,height:900}});page.setDefaultTimeout(10000)
+ const adoptions:unknown[]=[],errors:string[]=[];let loseResponse=true
+ page.on('pageerror',(error:Error)=>errors.push(error.message))
+ await page.route('**/*',async(route:any)=>{
+  const {pathname}=new URL(route.request().url())
+  if(pathname==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><style>:root{font-size:20px}body{margin:12px}'+styles+'</style><div id="root"></div><script src="/fixture.js"></script>'})
+  if(pathname==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:script})
+  if(pathname!=='/rpc')return route.abort()
+  const {endpoint,payload}=route.request().postDataJSON()
+  try{
+   const dispatch=endpoint.startsWith('industry-loads/')?loadRpc:endpoint.startsWith('industry-tasks/')?taskRpc:endpoint.startsWith('industry-plans/')?planRpc:endpoint.startsWith('industry-data-sources/')?dataRpc:handler
+   const value=await dispatch(endpoint,payload)
+   if(endpoint==='market-library/adopt-team-resources'){adoptions.push(payload);if(loseResponse){loseResponse=false;return route.abort()}}
+   return route.fulfill({json:{ok:true,value}})
+  }catch(error){return route.fulfill({json:{ok:false,code:(error as WorkError).code,message:(error as Error).message}})}
+ })
+ await page.goto('http://127.0.0.1/')
+ const install=page.getByRole('region',{name:'模块安装'})
+ await install.getByRole('checkbox',{name:'选择全部可安装模块'}).check()
+ await install.getByRole('button',{name:'安装所选模块'}).click()
+ await install.getByText('模块已安装到个人资源库。',{exact:true}).waitFor()
+ const entries=(await library.list(owner,{})).items.filter(entry=>entry.kind!=='skill')
+ assert.equal(entries.length,3);assert.deepEqual((await loads.list(owner,{})).items,[])
+ assert.deepEqual((await data.list(owner,{})).items,[]);assert.deepEqual(await plans.list(owner,{}),[])
+ const command={requestId:randomUUID(),scope:'audit',entryIds:entries.map(entry=>entry.id)}
+ await assert.rejects(loads.adoptInstalledTeamResources(owner,{...command,scope:'ops'},()=>{}),{code:'teloa/conflict'})
+ let checks=0
+ await assert.rejects(loads.adoptInstalledTeamResources(owner,command,()=>{
+  if(++checks===5)throw new WorkError('teloa/forbidden','本人连接已变化')
+ }),{code:'teloa/forbidden'})
+ assert.deepEqual((await loads.list(owner,{})).items,[])
+ assert.equal((await pool.query('select count(*)::int n from teloa_market_contents where owner_id=$1',[owner])).rows[0].n,1)
+ const selection=install.getByRole('region',{name:'采用到团队'})
+ await install.getByText('采用到团队',{exact:true}).click()
+ await selection.getByLabel('目标业务').selectOption('audit')
+ for(const entry of entries)await selection.getByRole('checkbox',{name:new RegExp(entry.title)}).check()
+ await selection.getByRole('button',{name:'采用所选资源'}).click()
+ await selection.getByRole('alert').waitFor()
+ await page.reload()
+ await install.getByText('采用到团队',{exact:true}).click()
+ await selection.getByRole('button',{name:'核对原请求'}).click()
+ await selection.getByText('审计团队 · 3 项资源已采用。',{exact:true}).waitFor()
+ assert.equal(adoptions.length,2);assert.deepEqual(adoptions[0],adoptions[1])
+ const saved=(await loads.list(owner,{})).items,sourceLoad=saved.find(load=>load.standaloneResourceId==='ledger')!,taskLoad=saved.find(load=>load.standaloneResourceId==='review')!,planLoad=saved.find(load=>load.standaloneResourceId==='daily')!
+ assert.equal(saved.length,3);assert.ok(saved.every(load=>load.scope==='audit'&&load.relations.length===0&&load.items.every(item=>item.kind!=='role')))
+ assert.deepEqual(planLoad.items.map(item=>item.kind).sort(),['plan','skill','work-template'])
+ assert.equal((await new BusinessScopeService(pool).list(owner)).filter(scope=>scope.kind==='domain').length,2)
+ assert.deepEqual((await data.list(owner,{})).items,[])
+ const workEntryId=entries.find(entry=>entry.kind==='work-template')!.id
+ const repeated=await loads.adoptInstalledTeamResources(owner,{...command,requestId:randomUUID(),entryIds:[workEntryId]},()=>{})
+ assert.equal(repeated.items[0]?.loadId,taskLoad.id)
+ const taskItem=taskLoad.items.find(item=>item.kind==='work-template')!,planItem=planLoad.items.find(item=>item.kind==='plan')!
+ const taskInput={loadId:taskLoad.id,itemInstanceId:taskItem.instanceId,goal:'复核凭据',inputs:['1 月 2 日']}
+ await assert.rejects(industryTasks.create(owner,{...taskInput,requestId:randomUUID(),assignee:{roleId:outside.id,expectedVersion:outside.version}}),{code:'teloa/forbidden'})
+ await assert.rejects(industryTasks.create(owner,{...taskInput,requestId:randomUUID(),loadId:planLoad.id,itemInstanceId:planLoad.items.find(item=>item.kind==='work-template')!.instanceId}),{code:'teloa/conflict'})
+ await selection.getByRole('button',{name:'打开团队资源 账目数据源'}).click()
+ await page.getByRole('button',{name:'登记数据源',exact:true}).click()
+ await page.getByRole('button',{name:'连接并核验',exact:true}).waitFor()
+ const source=(await data.list(owner,{})).items[0]!
+ assert.equal(source.loadId,sourceLoad.id);assert.equal(source.scope,'audit');assert.equal(source.state,'needs_authorization');assert.equal(source.binding,null)
+ await assert.rejects(data.authorize(owner,{requestId:randomUUID(),instanceId:source.id,expectedRevision:1},new AbortController().signal),{code:'teloa/dependency-unavailable'})
+ sourceAvailable=true
+ await Promise.all([page.waitForResponse((response:any)=>response.request().postDataJSON()?.endpoint==='industry-data-sources/authorize'),page.getByRole('button',{name:'连接并核验',exact:true}).click()])
+ assert.equal((await data.get(owner,{instanceId:source.id})).state,'active');assert.deepEqual(sourceChecks,[['audit-ledger','audit'],['audit-ledger','audit']])
+
+ await selection.getByRole('button',{name:'打开团队资源 单次核对'}).click()
+ await page.getByRole('button',{name:'创建任务：单次核对',exact:true}).click()
+ const taskForm=page.getByRole('dialog')
+ await taskForm.getByLabel('本次工作目标').fill('复核凭据')
+ await taskForm.getByRole('textbox',{name:/账目日期/}).fill('1 月 2 日')
+ const taskAssignee=taskForm.getByRole('combobox',{name:'选择关联员工'})
+ assert.equal(await taskAssignee.getByRole('option',{name:/运维员工/}).count(),0)
+ await taskAssignee.selectOption(role.id)
+ await taskForm.getByRole('button',{name:'创建任务',exact:true}).click()
+ await taskForm.waitFor({state:'hidden'})
+ const taskId=(await pool.query('select task_id from teloa_industry_task_sources where owner_id=$1',[owner])).rows[0]?.task_id
+ assert.ok(taskId)
+ assert.equal((await industryTasks.source(owner,{taskId}))?.scope,'audit')
+
+ await selection.getByRole('button',{name:'打开团队资源 每日核对'}).click()
+ await page.getByRole('button',{name:'创建计划：每日核对',exact:true}).click()
+ const planForm=page.getByRole('dialog')
+ await planForm.getByLabel('工作目标').fill('每日核对凭据')
+ await planForm.getByRole('combobox',{name:'选择关联员工'}).selectOption(role.id)
+ await planForm.locator('select').filter({has:page.locator('option[value="attention"]')}).selectOption('attention')
+ const [planResponse]=await Promise.all([page.waitForResponse((response:any)=>response.request().postDataJSON()?.endpoint==='industry-plans/create'),planForm.getByRole('button',{name:'创建自动化',exact:true}).click()])
+ const planReply=await planResponse.json();assert.equal(planReply.ok,true,planReply.message)
+ await planForm.waitFor({state:'hidden'})
+ const [paused]=await plans.list(owner,{})
+ assert.ok(paused);assert.equal(paused.state,'paused');assert.equal(paused.scope,'audit');assert.equal(paused.roleId,role.id)
+ const planSource=await industryPlans.source(owner,{planId:paused.id})
+ assert.equal(planSource?.itemInstanceId,planItem.instanceId);assert.equal(planSource?.work.contentHash,planLoad.contentHash)
+
+ for(const kind of ['data-source','work-template','plan']){
+  await page.getByRole('button',{name:kind,exact:true}).click()
+  await page.getByRole('button',{name:'已安装',exact:true}).click()
+  const row=page.locator('details[data-module]').filter({hasText:'团队已采用 1.0.0'})
+  await row.locator('summary').click()
+  await row.getByRole('button',{name:'打开团队资源',exact:true}).click()
+  await page.getByRole('heading',{name:entries.find(entry=>entry.kind===kind)!.title,exact:true}).first().waitFor()
+ }
+
+ await page.getByRole('button',{name:'work-template',exact:true}).click()
+ await page.getByRole('button',{name:'已安装',exact:true}).click()
+ await page.getByText('采用到团队',{exact:true}).click()
+ const single=page.getByRole('region',{name:'采用到团队'})
+ await single.getByLabel('目标业务').selectOption('ops')
+ await single.getByRole('button',{name:'采用所选资源'}).click()
+ await single.getByText('运维团队 · 1 项资源已采用。',{exact:true}).waitFor()
+ const otherWork=(await loads.list(owner,{})).items.find(load=>load.scope==='ops')
+ assert.equal(otherWork?.standaloneResourceId,'review')
+ assert.notEqual(otherWork?.id,taskLoad.id)
+
+ const hash=(value:string)=>createHash('sha256').update(value).digest('hex')
+ const files=new ManagedSkillFiles(join(temp,'skills'),async dir=>{
+  assert.equal(await readFile(join(dir,'SKILL.md'),'utf8'),method)
+  return {name:'review-method',description,modelInvocable:true,userInvocable:false,bodyHash:hash(body)}
+ },()=>{})
+ const skillSource=new SkillInstallSource(market,loads),installer=new SkillInstallationService(pool,identity,skillSource,files)
+ const attach=async(load:typeof taskLoad)=>{
+  const input={kind:'industry' as const,loadId:load.id,itemInstanceId:load.items.find(item=>item.kind==='skill')!.instanceId},bundle=await skillSource.read(owner,input)
+  const {installation}=await installer.install(owner,{requestId:randomUUID(),source:input,expectedBundleHash:bundle.bundleHash,expectedTrustHash:bundle.trustHash})
+  return {installation,bundle}
+ }
+ const {installation,bundle}=await attach(taskLoad)
+ assert.equal((await attach(planLoad)).installation.id,installation.id)
+ const denied=await industryTasks.create(owner,{...taskInput,requestId:randomUUID(),assignee:{roleId:unbound.id,expectedVersion:unbound.version}})
+ const runtime=new PlanOccurrenceService(pool,{id:randomUUID},market)
+ const runFor=async(task:{id:string;version:number},employee:typeof role)=>{
+  const sessionId=randomUUID(),id=randomUUID(),inspect=async()=>({id,sessionId,ownerId:owner,status:'ready'})
+  await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+  const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],industrySkills:resolveIndustryRunSkillBindings,
+   industryContext:industryTasks.executionContextInTransaction.bind(industryTasks),
+   planContext:async(db,actor,id)=>{const context=await runtime.executionContext(db,actor,id),work=await industryPlans.executionContextInTransaction(db,actor,id);return context?{...context,...(work?{work}:{})}:undefined},
+  })
+  const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:employee.id,expectedRoleVersion:employee.version,sessionId,expectedLinkVersion:1},
+   async(_session,_employee,_db,ids)=>{
+    assert.deepEqual(ids,[installation.id])
+    return [{name:installation.native.name,provider:'teloa-market',source:'global',description,content:body,sha256:hash(body),managed:{
+     installationId:installation.id,bundleHash:bundle.bundleHash,files:bundle.files.map(file=>({path:file.path,hash:file.hash,size:file.bytes.length})),
+    }}]
+   })
+  const claimed=await runs.claim(owner,{runId:run.id});assert.equal(claimed.dispatch,true);assert.equal(claimed.target?.scope,'audit')
+  assert.equal(run.roleId,role.id);assert.equal(run.skills[0]?.managed?.installationId,installation.id)
+  return JSON.parse(run.inputText)
+ }
+ await assert.rejects(runFor(denied.task,unbound),{code:'teloa/forbidden'})
+ assert.equal((await runFor({id:taskId,version:1},role)).industryContext.method,description)
+ const active=await plans.changeConfirmed(owner,{requestId:randomUUID(),planId:paused.id,expectedVersion:paused.version,action:'enable'})
+ now='2030-01-03T02:00:00.000Z'
+ const claimed=await runtime.claim(owner,{planId:active.id,now})
+ assert.equal(claimed.dispatch,true);assert.ok(claimed.occurrence)
+ const {task}=await runtime.dispatchTask(owner,{claimId:claimed.occurrence.id,taskRequestId:claimed.occurrence.taskRequestId,now})
+ assert.equal((await runFor(task,role)).planContext.work.method,description)
+ assert.deepEqual(await roles.list(owner,{}),[role,unbound,outside].sort((a,b)=>a.id.localeCompare(b.id)))
  assert.deepEqual(errors,[])
 })

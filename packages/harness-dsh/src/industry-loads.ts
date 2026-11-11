@@ -1,6 +1,6 @@
 import {readIndustryUnloadProgress,readIndustryUnloadRequest,readIndustryUnloadCancellation,type IndustryUnloadCancellation} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
-import {WorkError,isRecord,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,readIndustryConfigurationReviewRequest,taskInput} from '@teloa/contract'
+import {WorkError,isRecord,isMarketTeamResourceKind,industryResourceModelDependencies,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,readIndustryConfigurationReviewRequest,taskInput} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadPage} from '@teloa/backend'
 
 type Ports={cancelUnload?:(owner:string,input:unknown)=>Promise<unknown>;previewKnowledgeReset?:(owner:string,input:unknown)=>Promise<unknown>;create:(owner:string,input:unknown)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>;unload:(owner:string,input:unknown)=>Promise<unknown>;upgrade:(owner:string,input:unknown)=>Promise<unknown>}
@@ -20,7 +20,7 @@ const relationTargets:Record<string,string[]>={'role-knowledge':['knowledge'],'r
 
 function read(value:unknown,owner:string):IndustryLoadRecord{
  try{
-  const row=exact(value,['id','ownerId','contentId','contentHash','templateId','templateVersion','templateTitle','domain','scope','description','targetVersion','space','items','relations','entrypoints','createdAt','mappingHash','status','unloadedAt','upgrade','restoration','pendingUnload'])
+  const row=exact(value,['id','ownerId','contentId','contentHash','templateId','templateVersion','templateTitle','domain','scope','description','targetVersion','space','items','relations','entrypoints','createdAt','mappingHash','status','unloadedAt','upgrade','restoration','pendingUnload','standaloneResourceId'])
   if(!uuid(row.id)||row.ownerId!==owner||!uuid(row.contentId)||!hash(row.contentHash)||!stable(row.templateId)||!version(row.templateVersion)||!text(row.templateTitle,120)||!text(row.domain,80)||!text(row.scope,80)||!text(row.description,2000)||typeof row.createdAt!=='string'||!Number.isFinite(Date.parse(row.createdAt))||new Date(row.createdAt).toISOString()!==row.createdAt)throw invalid()
   // 卸载时刻只在已卸载的加载上出现，且不能早于加载时刻。
   if(!hash(row.mappingHash)||!statuses.some(status=>status===row.status))throw invalid()
@@ -40,13 +40,15 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
   if(!Array.isArray(row.items)||!row.items.length||row.items.length>500||!Array.isArray(row.relations)||row.relations.length>2000||!Array.isArray(row.entrypoints)||row.entrypoints.length>500)throw invalid()
   const localIds=new Set<string>(),instances=new Map<string,string>(),carried=new Set<string>()
   for(const value of row.items){
-   const item=exact(value,['localId','instanceId','kind','title','version','required','status','carriedFrom'])
+   const item=exact(value,['localId','instanceId','kind','title','version','required','status','carriedFrom','modelDependencies'])
    if(!stable(item.localId)||localIds.has(item.localId)||!uuid(item.instanceId)||instances.has(item.instanceId.toLowerCase())||typeof item.kind!=='string'||!kinds.includes(item.kind)||!text(item.title,120)||!version(item.version)||typeof item.required!=='boolean'||!['pending-adapter','skipped','instantiated','active','detached'].some(status=>status===item.status)||item.required&&item.status==='skipped')throw invalid()
    // 沿用来源只在继任加载上出现，且必须指向本加载之外的实例身份。
    if(item.carriedFrom!==undefined&&(!upgrade&&!restoration||restoration&&!(restorableInstanceKinds as readonly unknown[]).includes(item.kind)||!uuid(item.carriedFrom)||carried.has(item.carriedFrom.toLowerCase())))throw invalid()
    if(item.carriedFrom!==undefined)carried.add(item.carriedFrom.toLowerCase())
+   industryResourceModelDependencies(item.kind,item.modelDependencies)
    localIds.add(item.localId);instances.set(item.instanceId.toLowerCase(),item.kind)
   }
+  if(row.standaloneResourceId!==undefined&&!row.items.some(value=>isRecord(value)&&value.localId===row.standaloneResourceId&&isMarketTeamResourceKind(value.kind)&&value.status!=='skipped'))throw invalid()
   for(const value of carried)if(instances.has(value))throw invalid()
   if(upgrade?.skillAdoptions!==undefined)readIndustrySkillUpgradeSnapshot(upgrade.skillAdoptions,{previousLoadId:upgrade.loadId as string,contentId:row.contentId as string,items:row.items as IndustryLoadRecord['items']})
   if(upgrade?.applicationAdoptions!==undefined){const preview=readIndustryApplicationUpgradePreview(upgrade.applicationAdoptions);if(preview.loadId!==upgrade.loadId||preview.candidateContentId!==row.contentId)throw invalid()}

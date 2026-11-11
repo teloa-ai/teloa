@@ -20,6 +20,14 @@ function validateLocalized(value:unknown,originals:{title:string;description:str
   }
  }catch{throw unavailable('工作模板本地化元数据不合法。')}
 }
+export function readIndustryWorkDefinition(parsed:unknown,resource:{id:string;version:string},scope:string){
+ const keys=['format','id','title','version','domain','description','localized','requirements','output','skills']
+ if(!isRecord(parsed)||Object.keys(parsed).some(key=>!keys.includes(key))||parsed.format!=='teloa.work-template/v1'||typeof parsed.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(parsed.id)||parsed.id!==resource.id||!semver(parsed.version)||parsed.version!==resource.version||parsed.domain!=='general'&&parsed.domain!==scope||!Array.isArray(parsed.requirements)||parsed.requirements.length<1||parsed.requirements.length>100||!Array.isArray(parsed.skills)||parsed.skills.length>100)throw unavailable('工作模板格式、版本或业务范围不正确。')
+ const title=text(parsed.title,120),method=text(parsed.description,2000),requirements=parsed.requirements.map(value=>text(value,500)),output=text(parsed.output,2000)
+ validateLocalized(parsed.localized,{title,description:method,requirements,output})
+ const skills=parsed.skills.map(value=>{if(!isRecord(value)||Object.keys(value).some(key=>!['id','title','version'].includes(key))||typeof value.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(value.id)||!semver(value.version))throw unavailable('工作模板技能声明不合法。');return {id:value.id,title:text(value.title,120),version:value.version}})
+ return {templateId:parsed.id,templateVersion:parsed.version,title,method,requirements,output,skills}
+}
 export class IndustryWorkSource{
  private readonly market:Pick<MarketContentStore,'get'|'getInTransaction'>;private readonly loads:Pick<IndustryLoadService,'get'|'getInTransaction'>
  private readonly models:IndustryModelProbe|undefined
@@ -44,11 +52,6 @@ export class IndustryWorkSource{
   if(!provided||provided.kind!=='work-template'||provided.version!==item.version||provided.path!==path||!file||file.bytes.byteLength>128*1024)throw unavailable('工作模板文件不存在、过大或身份不一致。')
   let raw:string;try{raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(file.bytes)}catch{throw unavailable('工作模板不是有效 UTF-8。')}
   let parsed:unknown;try{parsed=JSON.parse(raw)}catch{throw unavailable('工作模板不是有效 JSON。')}
-  const keys=['format','id','title','version','domain','description','localized','requirements','output','skills']
-  if(!isRecord(parsed)||Object.keys(parsed).some(key=>!keys.includes(key))||parsed.format!=='teloa.work-template/v1'||typeof parsed.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(parsed.id)||parsed.id!==item.localId||!semver(parsed.version)||parsed.version!==item.version||parsed.domain!=='general'&&parsed.domain!==load.scope||!Array.isArray(parsed.requirements)||parsed.requirements.length<1||parsed.requirements.length>100||!Array.isArray(parsed.skills)||parsed.skills.length>100)throw unavailable('工作模板格式、版本或业务范围不正确。')
-  const title=text(parsed.title,120),method=text(parsed.description,2000),requirements=parsed.requirements.map(value=>text(value,500)),output=text(parsed.output,2000)
-  validateLocalized(parsed.localized,{title,description:method,requirements,output})
-  const skills=parsed.skills.map(value=>{if(!isRecord(value)||Object.keys(value).some(key=>!['id','title','version'].includes(key))||typeof value.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(value.id)||!semver(value.version))throw unavailable('工作模板技能声明不合法。');return {id:value.id,title:text(value.title,120),version:value.version}})
-  return {loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,contentId:load.contentId,contentHash:load.contentHash,templateId:parsed.id,templateVersion:parsed.version,fileHash:createHash('sha256').update(file.bytes).digest('hex'),title,method,requirements,output,skills,scope:load.space.scope}
+  return {loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,contentId:load.contentId,contentHash:load.contentHash,fileHash:createHash('sha256').update(file.bytes).digest('hex'),...readIndustryWorkDefinition(parsed,resource,load.scope),scope:load.space.scope}
  }
 }

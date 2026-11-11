@@ -19,7 +19,8 @@ export type TeamChange=(
   |{type:'draft';roleId:string;expectedVersion:number;body:string}
 )&{now:string}
 
-type WorkRole=Pick<PreviewRole,'id'|'kind'|'state'|'version'|'scopes'|'workAccess'>
+export type WorkAssignee=Pick<PreviewRole,'id'|'name'|'kind'|'state'|'version'|'scopes'>
+type WorkRole=Omit<WorkAssignee,'name'>&Pick<PreviewRole,'workAccess'>
 /** 仅展示服务端核实的当前委托；一次性本人确认走独立创建入口，不把选择操作当成授权。 */
 export const canReceiveTask=(role:WorkRole|undefined,scope:string,groupId?:string)=>{
  if(!role||role.state!=='active'||!roleSupportsScope(role.scopes,scope))return false

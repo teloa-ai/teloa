@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
-import type {BusinessScopeLabel} from '@teloa/contract'
+import {isMarketTeamResourceKind,type BusinessScopeLabel} from '@teloa/contract'
 import {useMarketLibrary} from './MarketLibraryInstall.js'
 import {useMarketModuleCatalog} from './market-module-catalog-context.js'
 import type {MarketModuleCatalogState} from './market-module-catalog-api.js'
@@ -23,7 +23,7 @@ import {COLLECTION_BATCH_SIZE,useCollectionWindow} from './collection-window.js'
 import {CollectionFooter} from './CollectionFooter.js'
 import {marketCatalogStore,type MarketCatalogState} from './market-catalog-store.js'
 import type {MarketCatalogApi} from './market-catalog-api.js'
-import {MarketEmployeePreparation,MarketKnowledgePreparation} from './MarketLibraryTeamPreparation.js'
+import {MarketEmployeePreparation,MarketKnowledgePreparation,MarketTeamResourcePreparation} from './MarketLibraryTeamPreparation.js'
 import css from './MarketModuleDirectory.module.css'
 import catalogCss from './MarketCatalogSection.module.css'
 
@@ -36,8 +36,8 @@ const noTeamScopes:readonly BusinessScopeLabel[]=[]
 const sourceNavigationKey=(source:MarketModuleSource)=>source.catalog?JSON.stringify(['catalog-source',source.catalog.entryId,source.catalog.version,source.catalog.treeHash,source.resourceId,...(source.component?[source.component.kind,source.component.id]:[])]):source.key
 const skillNavigationKey=(id:string,loadId?:string,itemInstanceId?:string)=>JSON.stringify(['skill-installation',id,loadId,itemInstanceId])
 const teamLoadNavigationKey=(id:string)=>JSON.stringify(['team-load',id])
-const employeeLoadNavigationKey=(id:string)=>JSON.stringify(['employee-adoption',id])
-export function MarketModuleDirectory({type,items,query,onQueryChange,open,openContent,openCatalog,importCatalog,catalogApi:legacyApi,viewState,onViewStateChange,teamLoads=noTeamLoads,teamLoadsKnown=false,teamLoadsError,teamScopes=noTeamScopes,teamScopesKnown=true,teamSearch,openTeam,manageTeam,employeesAdopted,openResource,skillRuntime,refreshSkillRuntime,manageSkill,children}:{type:MarketDirectoryType;items:readonly MarketItem[];query:string;onQueryChange:(query:string)=>void;open:(id:string)=>void;openContent?:((contentId:string)=>Promise<unknown>)|undefined;openCatalog?:((entryId:string)=>void)|undefined;importCatalog?:((source:NonNullable<MarketModuleSource['catalog']>)=>Promise<unknown>)|undefined;catalogApi?:MarketCatalogApi|undefined;viewState?:MarketModuleViewState|undefined;onViewStateChange?:((state:MarketModuleViewState)=>void)|undefined;teamLoads?:readonly IndustryLoadRecord[]|undefined;teamLoadsKnown?:boolean|undefined;teamLoadsError?:string|undefined;teamScopes?:readonly BusinessScopeLabel[]|undefined;teamScopesKnown?:boolean|undefined;teamSearch?:ReactNode;openTeam?:((scope:string)=>void)|undefined;manageTeam?:((loadId:string)=>void)|undefined;employeesAdopted?:(()=>void)|undefined;openResource?:((id:string)=>void)|undefined;skillRuntime?:MarketSkillRuntime|undefined;refreshSkillRuntime?:(()=>void)|undefined;manageSkill?:((id:string)=>void)|undefined;children?:ReactNode}){
+const moduleLoadNavigationKey=(id:string)=>JSON.stringify(['module-adoption',id])
+export function MarketModuleDirectory({type,items,query,onQueryChange,open,openContent,openCatalog,importCatalog,catalogApi:legacyApi,viewState,onViewStateChange,teamLoads=noTeamLoads,teamLoadsKnown=false,teamLoadsError,teamScopes=noTeamScopes,teamScopesKnown=true,teamSearch,openTeam,manageTeam,teamResourcesAdopted,openResource,skillRuntime,refreshSkillRuntime,manageSkill,children}:{type:MarketDirectoryType;items:readonly MarketItem[];query:string;onQueryChange:(query:string)=>void;open:(id:string)=>void;openContent?:((contentId:string)=>Promise<unknown>)|undefined;openCatalog?:((entryId:string)=>void)|undefined;importCatalog?:((source:NonNullable<MarketModuleSource['catalog']>)=>Promise<unknown>)|undefined;catalogApi?:MarketCatalogApi|undefined;viewState?:MarketModuleViewState|undefined;onViewStateChange?:((state:MarketModuleViewState)=>void)|undefined;teamLoads?:readonly IndustryLoadRecord[]|undefined;teamLoadsKnown?:boolean|undefined;teamLoadsError?:string|undefined;teamScopes?:readonly BusinessScopeLabel[]|undefined;teamScopesKnown?:boolean|undefined;teamSearch?:ReactNode;openTeam?:((scope:string)=>void)|undefined;manageTeam?:((loadId:string,itemInstanceId?:string)=>void)|undefined;teamResourcesAdopted?:(()=>void)|undefined;openResource?:((id:string)=>void)|undefined;skillRuntime?:MarketSkillRuntime|undefined;refreshSkillRuntime?:(()=>void)|undefined;manageSkill?:((id:string)=>void)|undefined;children?:ReactNode}){
  const api=useMarketLibrary(),{t,locale,number}=useI18n(),configuration=useMarketCategories(),scopeNames=useBusinessScopes(),c=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
  const teams=type==='teams',showsTeams=teams||type==='all'
  const catalogApi=useMarketModuleCatalog(),catalog=useSyncExternalStore(catalogApi?.subscribe??noop,catalogApi?.getSnapshot??getNoCatalog,catalogApi?.getSnapshot??getNoCatalog)
@@ -66,13 +66,13 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
  const rows=directory.filter(row=>(type==='all'||marketDirectoryType(row.kind)===type)&&(view==='catalog'||row.team||row.sources.some(source=>source.installed||source.adoptions?.length)||row.skillInstallations?.length))
  const q=query.trim().toLocaleLowerCase(),searched=rows.filter(row=>[row.title,row.team?.scope??'',row.identity?.namespace??'',row.identity?.name??'',marketModuleLabel(marketDirectoryType(row.kind),locale),...row.sources.flatMap(source=>[source.title,source.version,source.summary??'',...(source.via??[]).map(use=>use.title),...(source.adoptions??[]).map(use=>use.title)]),...(row.skillInstallations??[]).flatMap(installation=>[installation.fact.record.native.name,installation.fact.record.source.resourceVersion,...installation.uses.flatMap(use=>[use.teamTitle,use.title,use.scope])])].some(value=>value.toLocaleLowerCase().includes(q)))
  const filtered=filterTaxonomyRows(searched,row=>row.taxonomy,taxonomy,configuration)
- const employeeEntries=view==='installed'&&type==='employees'?[...new Map(filtered.flatMap(row=>row.conflict?[]:
+ const adoptionEntries=view==='installed'&&(type==='employees'||isMarketTeamResourceKind(type))?[...new Map(filtered.flatMap(row=>row.conflict?[]:
   row.sources.flatMap(source=>source.installed?.identity?[[source.installed.id,source.installed] as const]:[]))).values()]:[]
  const positionKey=JSON.stringify([type,view,query,taxonomy])
  const savedPosition=selectedView.position?.key===positionKey?selectedView.position:undefined
  const selectedSource=savedPosition?selectedView.selectedSource:undefined
  const selectedRow=selectedSource?filtered.find(row=>
-  row.team&&row.key===selectedSource||row.sources.some(source=>sourceNavigationKey(source)===selectedSource||source.adoptions?.some(use=>row.team?teamLoadNavigationKey(use.id)===selectedSource:!!use.loadId&&employeeLoadNavigationKey(use.id)===selectedSource))||row.skillInstallations?.some(({fact,uses})=>
+  row.team&&row.key===selectedSource||row.sources.some(source=>sourceNavigationKey(source)===selectedSource||source.adoptions?.some(use=>row.team?teamLoadNavigationKey(use.id)===selectedSource:!!use.loadId&&moduleLoadNavigationKey(use.id)===selectedSource))||row.skillInstallations?.some(({fact,uses})=>
    skillNavigationKey(fact.record.id)===selectedSource||uses.some(use=>skillNavigationKey(fact.record.id,use.loadId,use.itemInstanceId)===selectedSource),
   ),
  ):undefined
@@ -141,7 +141,8 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
   {showsTeams&&teamLoadsError&&<p role="alert">{localizeWorkError(locale,teamLoadsError)}</p>}
   {!teams&&status.pending&&!status.saving&&<div className={css.actions}><p>{c('上次安装结果尚未核对。','The previous installation result is unconfirmed.')}</p><button type="button" onClick={()=>void run()}>{c('重试原安装请求','Retry original request')}</button></div>}
   {!teams&&filters}
-  {api&&<MarketEmployeePreparation api={api} entries={employeeEntries} spaces={teamScopes} openLoad={manageTeam} onAdopted={employeesAdopted}/>}
+  {api&&type==='employees'&&<MarketEmployeePreparation api={api} entries={adoptionEntries} spaces={teamScopes} openLoad={manageTeam} onAdopted={teamResourcesAdopted}/>}
+  {api&&isMarketTeamResourceKind(type)&&<MarketTeamResourcePreparation api={api} entries={adoptionEntries} spaces={teamScopes} openLoad={manageTeam} onAdopted={teamResourcesAdopted}/>}
   {(view==='catalog'||collection.items||readsSkills&&(skillsKnown||skillRuntime.facts.length>0)||showsTeams&&(teamScopes.length>0||teamLoadsKnown||teamLoads.length>0))&&<>
    <p className={css.muted} role="status">{number(filtered.length)} {teams?(view==='installed'?c('个团队','teams'):c('项业务包','business packages')):c('项资源','resources')}{view==='installed'&&!installationsKnown?' · '+c('安装或采用记录尚未完整','Installation or adoption records are incomplete'):view==='catalog'&&!complete?' · '+c('目录尚未完整','Catalog is incomplete'):''}</p>
    {teamCards?<MarketListRows rows={teamCardRows} layout="cards" paginate={false}/>:<ul className={css.list}>{window.items.map(row=>{
@@ -166,7 +167,7 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
      </div>{!!source.via?.length&&<p className={css.muted}>{c('包含于：','Included in: ')}{source.via.map(use=>use.title+' '+use.version).join('、')}</p>}</li>)}</ul>}
      {view==='installed'&&row.kind==='knowledge'&&!row.conflict&&api&&<MarketKnowledgePreparation api={api} spaces={teamScopes} openResource={openResource}
       entries={[...new Map(row.sources.flatMap(source=>source.installed?.identity?[[source.installed.id,source.installed] as const]:[])).values()]}/>}
-     {!row.team&&!!adoptions.length&&<ul aria-label={c('采用此资源的团队','Teams using this resource')}>{adoptions.map(use=><li key={use.id}>{use.title} · {c('采用版本','Adopted version')} {use.version}{use.withdrawn&&c(' · 资料已撤回',' · Knowledge withdrawn')}{use.loadId&&manageTeam&&<button type="button" data-module-source={employeeLoadNavigationKey(use.id)} onClick={()=>{setViewState({...selectedView,selectedSource:employeeLoadNavigationKey(use.id),position:position()});manageTeam(use.loadId!)}}>{c('准备员工','Prepare employee')}</button>}</li>)}</ul>}
+     {!row.team&&!!adoptions.length&&<ul aria-label={c('采用此资源的团队','Teams using this resource')}>{adoptions.map(use=><li key={use.id}>{use.title} · {c('采用版本','Adopted version')} {use.version}{use.withdrawn&&c(' · 资料已撤回',' · Knowledge withdrawn')}{use.loadId&&manageTeam&&<button type="button" data-module-source={moduleLoadNavigationKey(use.id)} onClick={()=>{setViewState({...selectedView,selectedSource:moduleLoadNavigationKey(use.id),position:position()});manageTeam(use.loadId!,row.kind==='role'?undefined:use.id)}}>{row.kind==='role'?c('准备员工','Prepare employee'):c('打开团队资源','Open team resource')}</button>}</li>)}</ul>}
      {!!row.skillInstallations?.length&&<ul aria-label={c('技能安装与团队采用','Skill installations and team adoption')}>{row.skillInstallations.map(installation=>{
       const record=installation.fact.record,remember=(loadId?:string,itemInstanceId?:string)=>setViewState({...selectedView,selectedSource:skillNavigationKey(record.id,loadId,itemInstanceId),position:position()})
       return <li key={record.id} data-skill-installation={record.id}><strong>{record.native.name}</strong><p>{c('版本','Version')} {record.source.resourceVersion} · {record.state==='preparing'?c('安装待核对','Installation needs checking'):c('已安装到运行环境，可用性未核验','Installed in runtime; availability unverified')}</p>{manageSkill&&<button type="button" data-module-source={skillNavigationKey(record.id)} onClick={()=>{remember();manageSkill(record.id)}}>{c('管理技能安装','Manage skill installation')}</button>}

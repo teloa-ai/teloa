@@ -5,7 +5,7 @@ import {businessConfigurationLimits} from './business-configuration.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 import {readMarketTaxonomy,type MarketTaxonomy} from './market-taxonomy.ts'
 
-export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt','market-library/prepare-knowledge','market-library/adopt-employees'] as const
+export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt','market-library/prepare-knowledge','market-library/adopt-employees','market-library/adopt-team-resources'] as const
 /** 导入格式的适配器种类；不是最终市场的模块导航分类。 */
 export const marketLibraryKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type MarketLibraryKind=typeof marketLibraryKinds[number]
@@ -18,8 +18,9 @@ export type MarketDefinitionPreparation={requestId:string;scope:string;expectedV
 export type MarketLibraryTeamSelection={requestId:string;scope:string;entryIds:string[]}
 export type MarketKnowledgePreparation=MarketLibraryTeamSelection
 export type MarketKnowledgePreparationReceipt={requestId:string;scope:string;items:{entryId:string;resourceId:string}[]}
-export type MarketEmployeeAdoption=MarketLibraryTeamSelection
-export type MarketEmployeeAdoptionReceipt={requestId:string;scope:string;items:{entryId:string;loadId:string;itemInstanceId:string}[]}
+export const marketTeamResourceKinds=['data-source','work-template','plan'] as const
+export const isMarketTeamResourceKind=(kind:unknown):kind is typeof marketTeamResourceKinds[number]=>marketTeamResourceKinds.some(value=>value===kind)
+export type MarketTeamAdoptionReceipt={requestId:string;scope:string;items:{entryId:string;loadId:string;itemInstanceId:string}[]}
 export const marketKnowledgeSourcePrefix='market_knowledge_'
 export const isMarketKnowledgeSourceId=(id:string)=>id.startsWith(marketKnowledgeSourcePrefix)&&resourceId(id.slice(marketKnowledgeSourcePrefix.length))
 export type MarketLibraryReceipt={requestId:string;contentId:string;contentHash:string;resources:{localId:string;entry:MarketLibraryEntry}[];createdAt:string}
@@ -27,7 +28,7 @@ export type MarketConfigurationAdoption={
  draftId:string;scope:string;title:string;source:MarketLibrarySource;version:string;configuration:boolean
  modules:{kind:'object-type'|'business-view';id:string;version:string}[]
 }
-const adoptedModuleKinds=['role','application','knowledge','object-type','business-view','business-action'] as const
+const adoptedModuleKinds=['role','application','knowledge','object-type','business-view','business-action',...marketTeamResourceKinds] as const
 export type MarketModuleAdoption={
  itemInstanceId:string;scope:string;teamTitle:string;title:string;sourceTitle:string;source:MarketLibrarySource;loadId?:string;
  kind:typeof adoptedModuleKinds[number];identity:MarketResourceIdentity;version:string;artifactHash:string;taxonomy?:MarketTaxonomy;withdrawn?:true
@@ -66,8 +67,7 @@ export function readMarketLibraryTeamSelection(input:unknown):MarketLibraryTeamS
  return {requestId:row.requestId.toLowerCase(),scope:row.scope,entryIds}
 }
 export const readMarketKnowledgePreparation=readMarketLibraryTeamSelection
-export const readMarketEmployeeAdoption=readMarketLibraryTeamSelection
-export function readMarketEmployeeAdoptionReceipt(input:unknown):MarketEmployeeAdoptionReceipt{
+export function readMarketTeamAdoptionReceipt(input:unknown):MarketTeamAdoptionReceipt{
  const row=object(input,['requestId','scope','items'])
  if(!Array.isArray(row.items)||row.items.length>100)throw bad()
  const items=row.items.map(value=>{
@@ -75,7 +75,7 @@ export function readMarketEmployeeAdoptionReceipt(input:unknown):MarketEmployeeA
   if(!uuid(item.entryId)||!uuid(item.loadId)||!uuid(item.itemInstanceId))throw bad()
   return {entryId:item.entryId.toLowerCase(),loadId:item.loadId.toLowerCase(),itemInstanceId:item.itemInstanceId.toLowerCase()}
  }).sort((a,b)=>a.entryId.localeCompare(b.entryId))
- const {requestId,scope}=readMarketEmployeeAdoption({requestId:row.requestId,scope:row.scope,entryIds:items.map(item=>item.entryId)})
+ const {requestId,scope}=readMarketLibraryTeamSelection({requestId:row.requestId,scope:row.scope,entryIds:items.map(item=>item.entryId)})
  if(new Set(items.map(item=>item.itemInstanceId)).size!==items.length)throw bad()
  return {requestId,scope,items}
 }
@@ -146,7 +146,7 @@ export function readMarketModuleAdoptions(input:unknown):MarketModuleAdoption[]{
   if(!uuid(row.itemInstanceId)||!isBusinessScopeKey(row.scope)||row.scope==='general'||!label(row.teamTitle)||!label(row.title)||!label(row.sourceTitle)||
    !id(source.resourceId)||!version(row.version)||!hex(row.artifactHash)||!(adoptedModuleKinds as readonly unknown[]).includes(row.kind)||
    row.withdrawn!==undefined&&(row.kind!=='knowledge'||row.withdrawn!==true)||
-   (row.kind==='role'?!uuid(row.loadId):row.loadId!==undefined))throw bad()
+   (row.kind==='role'||isMarketTeamResourceKind(row.kind)?!uuid(row.loadId):row.loadId!==undefined))throw bad()
   return {
    itemInstanceId:row.itemInstanceId.toLowerCase(),scope:row.scope,teamTitle:row.teamTitle,title:row.title,sourceTitle:row.sourceTitle,
    source:{...readMarketLibraryTarget({contentId:source.contentId,contentHash:source.contentHash}),resourceId:source.resourceId},

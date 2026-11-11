@@ -15,7 +15,7 @@ import {previewIndustryApplicationUpgrade,industryApplicationUpgradeDigest} from
 import {industryUpgradeEmployeeIds,industryUpgradeRunBlockers} from './industry-upgrade-runs.ts'
 import {MarketContentStore,type MarketContent} from '../market/content-store.ts'
 import {readInstalledMarketLibraryEntries} from '../market/library.ts'
-import {employeeTemplateAdoptionContent} from '../market/employee-template-adoption.ts'
+import {teamResourceAdoptionContent} from '../market/team-resource-adoption.ts'
 import {BusinessConfigurationStore,readBusinessConfigurationManagement} from './business-configuration-store.ts'
 import {lockBusinessConfigurationRequests} from './business-configuration-drafts.ts'
 import type {IndustryConfigurationUpgradeService} from './industry-configuration-upgrade.ts'
@@ -31,7 +31,7 @@ import {readEdition} from '../edition.ts'
 import {detachTableByKind as retireDetachTableByKind,detachTables,presentTables,carriedInstanceHolders,retireIndustryLoadInTransaction,type IndustryLoadPlanPort} from './industry-load-retire.ts'
 import {industryUpgradePlanBlockers,retireIndustryUpgradePlanTriggers} from './industry-upgrade-plans.ts'
 import {createIndustryLoadSource,type IndustryLoadContent,type IndustryLoadSource,type IndustryLoadSourceSnapshot} from './industry-load-source.ts'
-import {marketResourceIdentityKey,readMarketEmployeeAdoption,readMarketEmployeeAdoptionReceipt,type MarketEmployeeAdoptionReceipt} from '@teloa/contract'
+import {isMarketTeamResourceKind,marketResourceIdentityKey,readMarketLibraryTeamSelection,readMarketTeamAdoptionReceipt,type MarketTeamAdoptionReceipt} from '@teloa/contract'
 import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationLoadEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 export type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 
@@ -47,7 +47,7 @@ export type IndustryLoadStatus='active'|'unloaded'|'superseded'
 /** 继任加载的升级血缘：被替代的加载、它的模板版本，以及当时固定下来的升级计划。非继任加载没有这一段。 */
 export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:IndustryUpdateChoices;diffDigest:string;createdAt:string;skillAdoptions?:IndustrySkillUpgradeSnapshot;applicationAdoptions?:IndustryApplicationUpgradePreview}
 /** `domain` 是市场行业归类；`scope`/`space.scope` 是这次加载所属的业务范围标签，不再是 `space-<id>`。 */
-export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:IndustryLoadItem[];relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
+export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:IndustryLoadItem[];relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;standaloneResourceId?:string;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
 export type IndustryLoadPage={items:IndustryLoadRecord[]}
 /** 待归档回报的在途事实：本人据此收尾，再沿原请求核对并完成卸载。 */
 export type IndustryLoadUnloadBlocker=IndustryUnloadBlocker
@@ -174,6 +174,7 @@ export async function initializeIndustryLoads(pool:Pool):Promise<void>{
  create table if not exists teloa_industry_loads(id uuid primary key,owner_id text not null,content_id uuid not null,content_hash text not null check(content_hash ~ '^[0-9a-f]{64}$'),template_id text not null,template_version text not null,template_title text not null,domain text not null,scope text not null,description text not null,source_snapshot jsonb not null check(jsonb_typeof(source_snapshot)='object'),space_id uuid not null,space_version integer not null check(space_version>0),mapping_hash text check(mapping_hash ~ '^[0-9a-f]{64}$'),relations jsonb not null check(jsonb_typeof(relations)='array'),entrypoints jsonb not null check(jsonb_typeof(entrypoints)='array'),created_at timestamptz not null,foreign key(space_id,owner_id) references teloa_business_spaces(id,owner_id));
  alter table teloa_industry_loads add column if not exists status text not null default 'active';
  alter table teloa_industry_loads add column if not exists configuration_adoption jsonb check(jsonb_typeof(configuration_adoption)='object');
+ alter table teloa_industry_loads add column if not exists standalone_resource_id text;
  -- 历史加载保留；同一内容只能有一条生效加载，卸载后可建立新的加载代次。
  drop index if exists teloa_industry_loads_source_identity;
  create unique index teloa_industry_loads_source_identity on teloa_industry_loads(owner_id,space_id,content_id,content_hash) where status='active';
@@ -190,9 +191,12 @@ export async function initializeIndustryLoads(pool:Pool):Promise<void>{
  alter table teloa_industry_loads add column if not exists mapping_hash text check(mapping_hash ~ '^[0-9a-f]{64}$');
  create table if not exists teloa_industry_load_items(load_id uuid not null references teloa_industry_loads(id),local_id text not null,instance_id uuid not null unique,kind text not null,title text not null,version text not null,required boolean not null,status text not null check(status in ('pending-adapter','skipped')),primary key(load_id,local_id));
  create table if not exists teloa_industry_load_requests(owner_id text not null,request_id uuid not null,request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),load_id uuid not null references teloa_industry_loads(id),primary key(owner_id,request_id));
- create table if not exists teloa_market_employee_adoption_requests(owner_id text not null,request_id uuid not null,scope text not null,
+ alter table if exists teloa_market_employee_adoption_requests rename to teloa_market_team_adoption_requests;
+ alter index if exists teloa_market_employee_adoption_scope rename to teloa_market_team_adoption_scope;
+ create table if not exists teloa_market_team_adoption_requests(owner_id text not null,request_id uuid not null,scope text not null,
   request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),receipt jsonb not null check(jsonb_typeof(receipt)='object'),primary key(owner_id,request_id));
- create index if not exists teloa_market_employee_adoption_scope on teloa_market_employee_adoption_requests(owner_id,scope);
+ alter table teloa_market_team_adoption_requests add column if not exists employee_only boolean not null default true;
+ create index if not exists teloa_market_team_adoption_scope on teloa_market_team_adoption_requests(owner_id,scope);
  create table if not exists teloa_industry_load_request_repairs(owner_id text not null,request_id uuid not null,original_load_id uuid not null references teloa_industry_loads(id),corrected_load_id uuid not null references teloa_industry_loads(id),request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),repaired_at timestamptz not null,primary key(owner_id,request_id),foreign key(owner_id,request_id) references teloa_industry_load_requests(owner_id,request_id),check(original_load_id<>corrected_load_id));
  alter table teloa_industry_loads add column if not exists status text not null default 'active';
  alter table teloa_industry_loads add column if not exists unloaded_at timestamptz;
@@ -284,6 +288,8 @@ export class IndustryLoadService{
    }
    const carried=items.flatMap(item=>item.carriedFrom?[item.carriedFrom]:[]);if(new Set(carried).size!==carried.length)throw Error()
    const byLocal=new Map(items.map(item=>[item.localId,item])),byInstance=new Set(items.map(item=>item.instanceId));if(byLocal.size!==items.length||byInstance.size!==items.length||items.length!==snapshot.resources.length||row.mapping_hash!==mappingHash(items))throw Error()
+   const standaloneResourceId=row.standalone_resource_id
+   if(standaloneResourceId!==null&&(!isMarketTeamResourceKind(byLocal.get(standaloneResourceId)?.kind)||byLocal.get(standaloneResourceId)?.status==='skipped'||row.relations.length))throw Error()
    for(const expected of snapshot.resources){const actual=byLocal.get(expected.localId);if(!actual||actual.kind!==expected.kind||actual.title!==expected.title||actual.version!==expected.version||actual.required!==expected.required||actual.status!==(expected.available?'pending-adapter':'skipped'))throw Error()}
    const relations=row.relations.map((value:unknown)=>{const link=exact(value,['kind','from','to']);if(!text(link.kind,80)||!uuid(link.from)||!uuid(link.to)||!byInstance.has(link.from)||!byInstance.has(link.to))throw Error();return {kind:link.kind,from:link.from,to:link.to}})
    const entrypoints=row.entrypoints.map((value:unknown)=>{if(!uuid(value)||!byInstance.has(value))throw Error();return value})
@@ -297,7 +303,7 @@ export class IndustryLoadService{
    const projected=items.map(item=>{const state=item.kind==='business-configuration'&&item.status!=='skipped'&&configurationPrepared.has(item.localId)?'active':instanceStates.get(item.instanceId.toLowerCase())??(item.carriedFrom?instanceStates.get(item.carriedFrom.toLowerCase()):undefined);return state?{...item,status:state as IndustryLoadItemStatus}:item})
    const pendingUnload=readTeamUnloadProgress(row)
    if(pendingUnload&&row.status!=='active')throw corrupt()
-   return {...(pendingUnload?{pendingUnload}:{}),id:row.id,ownerId:row.owner_id,contentId:row.content_id,contentHash:row.content_hash,templateId:row.template_id,templateVersion:row.template_version,templateTitle:row.template_title,domain:row.domain,scope:row.scope,description:row.description,targetVersion:row.space_version,space:{id:row.space_id,name:row.space_name,version:row.current_space_version,scope:row.scope},items:projected.map(item=>({...item,...industryResourceModelDependencies(item.kind,snapshot.resources.find(resource=>resource.localId===item.localId)?.modelDependencies)})),relations,entrypoints,createdAt:stamp(row.created_at),mappingHash:row.mapping_hash as string,status:row.status as IndustryLoadStatus,...(row.unloaded_at===null?{}:{unloadedAt:stamp(row.unloaded_at)}),...(upgrade?{upgrade}:{}),...(restoration?{restoration}:{})}
+   return {...(pendingUnload?{pendingUnload}:{}),id:row.id,ownerId:row.owner_id,contentId:row.content_id,contentHash:row.content_hash,templateId:row.template_id,templateVersion:row.template_version,templateTitle:row.template_title,domain:row.domain,scope:row.scope,description:row.description,targetVersion:row.space_version,space:{id:row.space_id,name:row.space_name,version:row.current_space_version,scope:row.scope},items:projected.map(item=>({...item,...industryResourceModelDependencies(item.kind,snapshot.resources.find(resource=>resource.localId===item.localId)?.modelDependencies)})),relations,entrypoints,createdAt:stamp(row.created_at),mappingHash:row.mapping_hash as string,status:row.status as IndustryLoadStatus,...(standaloneResourceId===null?{}:{standaloneResourceId}),...(row.unloaded_at===null?{}:{unloadedAt:stamp(row.unloaded_at)}),...(upgrade?{upgrade}:{}),...(restoration?{restoration}:{})}
   }catch(error){if(error instanceof WorkError&&error.code==='teloa/forbidden')throw error;throw corrupt()}
  }
  /** 配置采用的持久回执与加载身份、固定内容、业务及版本一致时，资源目录显示已采用。 */
@@ -352,21 +358,21 @@ export class IndustryLoadService{
   return row.status as IndustryLoadStoredStatus
  }
  async create(ownerId:string,value:unknown):Promise<IndustryLoadRecord>{return this.createWithConfiguration(ownerId,value)}
- /** 安装与采用分开。采用员工模板沿用团队加载和准备，整批回执、固定来源与加载同事务登记。 */
- async adoptInstalledEmployees(ownerId:string,input:unknown,assertCurrent:()=>void):Promise<MarketEmployeeAdoptionReceipt>{
+ /** 整批资源采用复用团队加载和准备，固定来源、布局与原请求回执在同一事务登记。 */
+ async adoptInstalledTeamResources(ownerId:string,input:unknown,assertCurrent:()=>void,employeeOnly=false):Promise<MarketTeamAdoptionReceipt>{
   owner(ownerId)
-  const request=readMarketEmployeeAdoption(input),{scope,requestId,entryIds}=request
+  const request=readMarketLibraryTeamSelection(input),{scope,requestId,entryIds}=request
   const db=await this.pool.connect(),actor={ownerId,kind:'human'} as const
   const market=new MarketContentStore(this.pool,this.identity)
   const source=createIndustryLoadSource({get:(actor,input)=>market.getInTransaction(db,actor,input)})
   try{
    await db.query('begin')
-   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['market-employee-adoption',ownerId,requestId])])
+   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['market-team-adoption',ownerId,requestId])])
    assertCurrent()
-   const prior=(await db.query('select * from teloa_market_employee_adoption_requests where owner_id=$1 and request_id=$2',[ownerId,requestId])).rows[0]
+   const prior=(await db.query('select * from teloa_market_team_adoption_requests where owner_id=$1 and request_id=$2',[ownerId,requestId])).rows[0]
    if(prior){
-    if(!same(readMarketEmployeeAdoption(prior.request_spec),request))throw new WorkError('teloa/conflict','原员工采用请求不能更换目标业务或模板。')
-    const receipt=readMarketEmployeeAdoptionReceipt(prior.receipt)
+    if(prior.employee_only!==employeeOnly||!same(readMarketLibraryTeamSelection(prior.request_spec),request))throw new WorkError('teloa/conflict','原采用请求不能更换目标业务或所选资源。')
+    const receipt=readMarketTeamAdoptionReceipt(prior.receipt)
     if(prior.scope!==scope||receipt.scope!==scope||receipt.requestId!==requestId||!same(receipt.items.map(item=>item.entryId),entryIds))throw corrupt()
     assertCurrent()
     await db.query('commit')
@@ -377,53 +383,55 @@ export class IndustryLoadService{
    const target=(await db.query(`select s.space_id,p.kind from teloa_business_scopes s
     join teloa_business_spaces p on p.id=s.space_id and p.owner_id=s.owner_id
     where s.owner_id=$1 and s.scope=$2 and s.kind='domain'`,[ownerId,scope])).rows[0]
-   if(!target||this.edition==='personal'&&target.kind!=='personal')throw new WorkError('teloa/forbidden','请选择本人已有业务作为员工采用方。')
+   if(!target||this.edition==='personal'&&target.kind!=='personal')throw new WorkError('teloa/forbidden','请选择本人已有业务作为采用方。')
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[scope])
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
    const entries=await readInstalledMarketLibraryEntries(db,ownerId,entryIds)
-   if(entries.some(entry=>entry.kind!=='role'||!entry.identity))throw new WorkError('teloa/invalid-input','请选择已安装的新格式员工模板。')
-   if(new Set(entries.map(entry=>marketResourceIdentityKey(entry.identity!))).size!==entries.length)throw new WorkError('teloa/conflict','同一员工模板每次只能选择一个版本。')
+   if(entries.some(entry=>!entry.identity||(employeeOnly?entry.kind!=='role':!isMarketTeamResourceKind(entry.kind))))throw new WorkError('teloa/invalid-input','请选择已安装且支持此操作的资源。')
+   if(new Set(entries.map(entry=>marketResourceIdentityKey(entry.identity!))).size!==entries.length)throw new WorkError('teloa/conflict','同一资源每次只能选择一个版本。')
    const existing=(await db.query(`select l.id load_id,i.instance_id,i.version,s.namespace,s.name
     from teloa_industry_loads l
-    join teloa_industry_load_items i on i.load_id=l.id and i.kind='role' and i.status='pending-adapter'
+    join teloa_industry_load_items i on i.load_id=l.id and i.status='pending-adapter'
     join teloa_market_resource_sources s on s.owner_id=l.owner_id and s.content_id=l.content_id and s.local_id=i.local_id and s.version=i.version
-    where l.owner_id=$1 and l.scope=$2 and l.status='active' and (s.namespace,s.name) in (
+    where l.owner_id=$1 and l.scope=$2 and l.status='active'
+     and (case when $4::boolean then i.kind='role' else l.standalone_resource_id=i.local_id end)
+     and (s.namespace,s.name) in (
      select namespace,name from jsonb_to_recordset($3::jsonb) wanted(namespace text,name text))
-    order by l.id,i.instance_id`,[ownerId,scope,JSON.stringify(entries.map(entry=>entry.identity))])).rows
+    order by l.id,i.instance_id`,[ownerId,scope,JSON.stringify(entries.map(entry=>entry.identity)),employeeOnly])).rows
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-space',ownerId,target.space_id])])
    let spaceVersion=(await db.query('select version from teloa_business_spaces where owner_id=$1 and id=$2 for update',[ownerId,target.space_id])).rows[0]?.version
    if(!positive(spaceVersion))throw corrupt()
-   const items:MarketEmployeeAdoptionReceipt['items']=[],originals=new Map<string,MarketContent>(),now=this.identity.now()
+   const items:MarketTeamAdoptionReceipt['items']=[],originals=new Map<string,MarketContent>(),now=this.identity.now()
    for(const entry of entries){
     const adopted=existing.filter(item=>item.namespace===entry.identity!.namespace&&item.name===entry.identity!.name)
     if(adopted.length){
-     if(adopted.length!==1||adopted[0].version!==entry.version)throw new WorkError('teloa/conflict','此业务已采用该员工模板，请先核对当前采用和版本。')
+     if(adopted.length!==1||adopted[0].version!==entry.version)throw new WorkError('teloa/conflict','此业务已采用该资源，请先核对当前采用和版本。')
      const load=await this.read(db,ownerId,adopted[0].load_id)
-     if(load.scope!==scope||!load.items.some(item=>item.kind==='role'&&item.instanceId===adopted[0].instance_id))throw corrupt()
-     // 同一员工定义可随不同包声明不同依赖。只复用本次安装的固定来源或先前由它形成的采用。
+     if(load.scope!==scope||!load.items.some(item=>item.kind===entry.kind&&item.instanceId===adopted[0].instance_id))throw corrupt()
+     // 同一版本可随不同包声明依赖。采用须沿用已安装工件的原来源。
      const direct=load.contentId===entry.source.contentId&&load.contentHash===entry.source.contentHash
-     if(!direct&&!(await db.query(`select 1 from teloa_market_employee_adoption_requests request
+     if(!direct&&!(await db.query(`select 1 from teloa_market_team_adoption_requests request
       cross join lateral jsonb_array_elements(request.receipt->'items') adopted(value)
       join teloa_industry_loads original on original.owner_id=request.owner_id and original.id::text=adopted.value->>'loadId'
       where request.owner_id=$1 and request.scope=$2 and adopted.value->>'entryId'=$3
        and original.scope=$2 and original.content_id=$4 and original.content_hash=$5 limit 1`,
-     [ownerId,scope,entry.id,load.contentId,load.contentHash])).rowCount)throw new WorkError('teloa/conflict','当前团队的同版本员工来自另一份采用，请核对其依赖。')
+     [ownerId,scope,entry.id,load.contentId,load.contentHash])).rowCount)throw new WorkError('teloa/conflict','当前团队的同版本资源来自另一份采用，请核对其依赖。')
      items.push({entryId:entry.id,loadId:load.id,itemInstanceId:adopted[0].instance_id})
      continue
     }
     assertCurrent()
     const original=originals.get(entry.source.contentId)??await market.getInTransaction(db,actor,{contentId:entry.source.contentId})
     originals.set(original.id,original)
-    const {content}=await market.importInTransaction(db,actor,employeeTemplateAdoptionContent(original,entry,scope,this.identity.id()))
+    const {content}=await market.importInTransaction(db,actor,teamResourceAdoptionContent(original,entry,scope,this.identity.id()))
     const snapshot=sourceSnapshot(await source.read(ownerId,content.id,content.hash))
-    const loadId=await this.insert(db,ownerId,{contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:target.space_id,expectedVersion:spaceVersion}},snapshot,now,{duplicate:'reuse',employeeAdoption:true})
-    const load=await this.read(db,ownerId,loadId),role=load.items.find(item=>item.localId===entry.source.resourceId)
-    if(!role||role.kind!=='role'||load.scope!==scope||load.contentId!==content.id)throw corrupt()
+    const loadId=await this.insert(db,ownerId,{contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:target.space_id,expectedVersion:spaceVersion}},snapshot,now,{duplicate:'reuse',marketAdoption:entry.source.resourceId})
+    const load=await this.read(db,ownerId,loadId),item=load.items.find(item=>item.localId===entry.source.resourceId)
+    if(!item||item.kind!==entry.kind||load.scope!==scope||load.contentId!==content.id||!employeeOnly&&load.standaloneResourceId!==item.localId)throw corrupt()
     spaceVersion=load.space.version
-    items.push({entryId:entry.id,loadId,itemInstanceId:role.instanceId})
+    items.push({entryId:entry.id,loadId,itemInstanceId:item.instanceId})
    }
-   const receipt=readMarketEmployeeAdoptionReceipt({requestId,scope,items})
-   await db.query('insert into teloa_market_employee_adoption_requests values($1,$2,$3,$4,$5)',[ownerId,requestId,scope,JSON.stringify(request),JSON.stringify(receipt)])
+   const receipt=readMarketTeamAdoptionReceipt({requestId,scope,items})
+   await db.query('insert into teloa_market_team_adoption_requests(owner_id,request_id,scope,request_spec,receipt,employee_only) values($1,$2,$3,$4,$5,$6)',[ownerId,requestId,scope,JSON.stringify(request),JSON.stringify(receipt),employeeOnly])
    await finishTeamConfigurationChange(db,configurationChange,{kind:'package-load',requestId},now)
    assertCurrent()
    await db.query('commit')
@@ -497,8 +505,9 @@ export class IndustryLoadService{
   * 调用方须已在写事务内并已完成回执复放，回执由调用方按各自的回执表写。
   * 同空间同固定内容身份与摘要已有加载时，`reuse` 直接复用，`reject` 拒绝（升级不能把已在场的版本当作继任）。
   */
- private async insert(db:PoolClient,ownerId:string,data:Pick<Input,'contentId'|'contentHash'|'target'>,snapshot:ResolvedIndustryLoadSourceSnapshot,now:string,options:{duplicate:'reuse'|'reject';supersedes?:string;carriedFrom?:ReadonlyMap<string,string>;configuration?:LoadConfiguration;employeeAdoption?:true}):Promise<string>{
+ private async insert(db:PoolClient,ownerId:string,data:Pick<Input,'contentId'|'contentHash'|'target'>,snapshot:ResolvedIndustryLoadSourceSnapshot,now:string,options:{duplicate:'reuse'|'reject';supersedes?:string;carriedFrom?:ReadonlyMap<string,string>;configuration?:LoadConfiguration;marketAdoption?:string}):Promise<string>{
   let adoption:TeamPackageConfigurationAdoption|undefined
+  let standaloneResourceId:string|undefined
   if(options.configuration){
    const expected=options.configuration
    await lockBusinessConfiguration(db,ownerId,snapshot.scope)
@@ -510,10 +519,13 @@ export class IndustryLoadService{
     if(resources.length!==1)throw invalid()
     adoption={resourceId:resources[0]!.localId,version:current.version,hash:current.hash,...expected.source?{source:expected.source}:{}}
    }
-  }else if(options.employeeAdoption){
+  }else if(options.marketAdoption){
    await lockBusinessConfiguration(db,ownerId,snapshot.scope)
    const target=(await db.query("select space_id from teloa_business_scopes where owner_id=$1 and scope=$2 and kind='domain'",[ownerId,snapshot.scope])).rows[0]
    if(data.target.kind!=='existing'||target?.space_id!==data.target.spaceId||snapshot.resources.some(item=>['object-type','business-view','business-action','business-configuration'].includes(item.kind)))throw corrupt()
+   const resource=snapshot.resources.find(item=>item.localId===options.marketAdoption)
+   if(!resource||resource.kind!=='role'&&!isMarketTeamResourceKind(resource.kind))throw corrupt()
+   if(resource.kind!=='role')standaloneResourceId=resource.localId
   }else await this.lockConfiguration(db,ownerId,snapshot.scope)
   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-space',ownerId,data.target.spaceId])])
   let space=(await db.query('select * from teloa_business_spaces where id=$1 and owner_id=$2 for update',[data.target.spaceId,ownerId])).rows[0]
@@ -545,7 +557,7 @@ export class IndustryLoadService{
   const mapping=new Map(snapshot.resources.map(item=>[item.localId,this.identity.id()]));if([...mapping.values()].some(value=>!uuid(value)))throw invalid()
   const relations=snapshot.relations.map(link=>({kind:link.kind,from:mapping.get(link.from)!,to:mapping.get(link.to)!})),entrypoints=snapshot.entrypoints.map(local=>mapping.get(local)!)
   const digest=mappingHash([...mapping].map(([localId,instanceId])=>({localId,instanceId})))
-  await db.query('insert into teloa_industry_loads(id,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,space_version,mapping_hash,relations,entrypoints,created_at,supersedes,reloads,configuration_adoption) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)',[loadId,ownerId,data.contentId,data.contentHash,snapshot.templateId,snapshot.templateVersion,snapshot.title,snapshot.domain,snapshot.scope,snapshot.description,JSON.stringify(snapshot),space.id,space.version,digest,JSON.stringify(relations),JSON.stringify(entrypoints),now,options.supersedes??null,reloaded?.id??null,adoption?JSON.stringify(adoption):null])
+  await db.query('insert into teloa_industry_loads(id,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,space_version,mapping_hash,relations,entrypoints,created_at,supersedes,reloads,configuration_adoption,standalone_resource_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)',[loadId,ownerId,data.contentId,data.contentHash,snapshot.templateId,snapshot.templateVersion,snapshot.title,snapshot.domain,snapshot.scope,snapshot.description,JSON.stringify(snapshot),space.id,space.version,digest,JSON.stringify(relations),JSON.stringify(entrypoints),now,options.supersedes??null,reloaded?.id??null,adoption?JSON.stringify(adoption):null,standaloneResourceId??reloaded?.standaloneResourceId??null])
   for(const item of snapshot.resources)await db.query('insert into teloa_industry_load_items(load_id,local_id,instance_id,kind,title,version,required,status,carried_from) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[loadId,item.localId,mapping.get(item.localId),item.kind,item.title,item.version,item.required,item.available?'pending-adapter':'skipped',carriedFrom.get(item.localId)??null])
   await carryPackageKnowledgeAdoptions(db,ownerId,options.supersedes??reloaded?.id,loadId,now)
   if(reloaded&&!options.supersedes)await carryApplicationAdoptions(db,ownerId,reloaded.id,loadId,{resources:{},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'},new MarketContentStore(this.pool,this.identity),now)

@@ -7,6 +7,7 @@ import {readStoredSkillAvailability} from '../market/skill-availability.ts'
 import {readStoredSkillSelection} from '../market/skill-selections.ts'
 import {industrySkillNameDigest} from './industry-skill-name.ts'
 import type {RoleRunSkillSelection} from './task-run-skills.ts'
+import {isStandaloneIndustryWork,readStandaloneWorkEmployee} from './standalone-industry-work.ts'
 
 export type IndustryRunSkillBindings={installationIds:string[]}
 
@@ -160,15 +161,20 @@ export async function resolveIndustryRunSkillBindings(db:PoolClient,ownerId:stri
  if(!direct&&!planned)return undefined
  const fixed=direct?origin(direct.source_snapshot,'task'):origin(planned.source_snapshot,'plan')
  if(planned){const selection=readPlanIndustrySelection(planned.plan);if(selection){const source=planIndustrySource(planned.plan,{...planned.source,created_at:new Date(planned.source.created_at)});await new PlanIndustrySelectionVerifier(db,ownerId).verify(source,planned.source.snapshot_digest,selection,true);fixed.loadId=selection.loadId;fixed.workItemInstanceId=selection.itemInstanceId}}
- const loadRow=(await db.query('select relations,status,source_snapshot from teloa_industry_loads where owner_id=$1 and id=$2 for share',[ownerId,fixed.loadId])).rows[0]
+ const loadRow=(await db.query('select scope,relations,status,source_snapshot from teloa_industry_loads where owner_id=$1 and id=$2 for share',[ownerId,fixed.loadId])).rows[0]
  if(!loadRow||!Array.isArray(loadRow.relations))throw corrupt()
  // 已卸载或已被升级替代的加载不再提供可执行血缘：固定来源仍在，但本轮不能再据它准备执行。
  if(loadRow.status!=='active')throw new WorkError('teloa/conflict','行业模板已卸载或已被升级替代，不能继续准备执行。')
  const relations:Relation[]=(loadRow.relations as unknown[]).map(relation)
- const roleRows=(await db.query(`select ri.instance_id as item_instance_id,r.phase from teloa_industry_load_items ri join teloa_industry_role_instances r on r.item_instance_id=coalesce(ri.carried_from,ri.instance_id) where r.owner_id=$1 and ri.load_id=$2 and ri.kind='role' and r.role_id=$3 for share of ri,r`,[ownerId,fixed.loadId,roleId])).rows
- if(roleRows.length!==1||!uuid(roleRows[0].item_instance_id)||!['prepared','needs-recovery'].includes(String(roleRows[0].phase)))throw new WorkError('teloa/conflict','行业任务负责人未绑定到该行业加载中的真实员工。')
- const roleItemId=roleRows[0].item_instance_id as string
- if(!relations.some(link=>link.kind==='role-work'&&link.from===roleItemId&&link.to===fixed.workItemInstanceId))throw new WorkError('teloa/conflict','行业任务与当前员工没有可执行关联。')
+ const standalone=await isStandaloneIndustryWork(db,ownerId,loadRow.scope,fixed.loadId,fixed.workItemInstanceId)
+ const employee=standalone?await readStandaloneWorkEmployee(db,ownerId,loadRow.scope,roleId):undefined
+ let roleItemId:string|undefined
+ if(!standalone){
+  const roleRows=(await db.query(`select ri.instance_id as item_instance_id,r.phase from teloa_industry_load_items ri join teloa_industry_role_instances r on r.item_instance_id=coalesce(ri.carried_from,ri.instance_id) where r.owner_id=$1 and ri.load_id=$2 and ri.kind='role' and r.role_id=$3 for share of ri,r`,[ownerId,fixed.loadId,roleId])).rows
+  if(roleRows.length!==1||!uuid(roleRows[0].item_instance_id)||!['prepared','needs-recovery'].includes(String(roleRows[0].phase)))throw new WorkError('teloa/conflict','行业任务负责人未绑定到该行业加载中的真实员工。')
+  roleItemId=roleRows[0].item_instance_id
+  if(!relations.some(link=>link.kind==='role-work'&&link.from===roleItemId&&link.to===fixed.workItemInstanceId))throw new WorkError('teloa/conflict','行业任务与当前员工没有可执行关联。')
+ }
  const itemRows=(await db.query('select local_id,instance_id,kind,title,version,status from teloa_industry_load_items where load_id=$1 order by local_id for share',[fixed.loadId])).rows
  const items=new Map<string,{instanceId:string;kind:string;title:string;version:string;status:string}>()
  for(const row of itemRows){if(!stableId(row.local_id)||!uuid(row.instance_id)||typeof row.kind!=='string'||typeof row.title!=='string'||!row.title||!semver(row.version)||!['pending-adapter','skipped'].includes(String(row.status))||items.has(row.local_id))throw corrupt();items.set(row.local_id,{instanceId:row.instance_id,kind:row.kind,title:row.title,version:row.version,status:row.status})}
@@ -176,7 +182,7 @@ export async function resolveIndustryRunSkillBindings(db:PoolClient,ownerId:stri
  for(const declared of fixed.skills){
   const item=items.get(declared.id)
   if(!item||item.kind!=='skill'||item.status!=='pending-adapter'||item.title!==declared.title||item.version!==declared.version)throw new WorkError('teloa/dependency-unavailable','行业工作声明的技能与加载目录不一致。')
-  if(!relations.some(link=>link.kind==='role-skill'&&link.from===roleItemId&&link.to===item.instanceId))throw new WorkError('teloa/conflict','当前员工没有使用该行业技能的职责关系。')
+  if(roleItemId&&!relations.some(link=>link.kind==='role-skill'&&link.from===roleItemId&&link.to===item.instanceId))throw new WorkError('teloa/conflict','当前员工没有使用该行业技能的职责关系。')
   // 模型声明来自固定加载快照，不从 Skill 正文或模型输出推断；停用后再次执行也需重验。
   const snapshot=loadRow.source_snapshot
   if(!isRecord(snapshot)||!Array.isArray(snapshot.resources))throw corrupt()
@@ -187,6 +193,18 @@ export async function resolveIndustryRunSkillBindings(db:PoolClient,ownerId:stri
   if(!installation)throw new WorkError('teloa/dependency-unavailable','请先安装行业工作所需的技能。')
   if(nativeNames.has(installation.native.name)||installationIds.includes(installation.id))throw corrupt()
   nativeNames.add(installation.native.name);installationIds.push(installation.id)
+ }
+ if(employee&&installationIds.length){
+  const names=[...nativeNames]
+  if(names.some(name=>!employee.skills.includes(name)))throw new WorkError('teloa/forbidden','负责人尚未绑定此工作需要的技能。')
+  const scoped=await readRoleIndustrySkillSelection(db,ownerId,loadRow.scope,employee.id,names,models)
+  const chosen=new Map(scoped.bindings.map(binding=>[binding.name,binding.installationId]))
+  const remaining=names.filter(name=>!chosen.has(name)&&!scoped.unavailable.includes(name))
+  if(remaining.length){
+   const rows=(await db.query('select * from teloa_skill_selections where owner_id=$1 and native_name=any($2::text[]) for share',[ownerId,remaining])).rows
+   for(const row of rows){const selection=readStoredSkillSelection(row,ownerId);chosen.set(selection.nativeName,selection.installationId)}
+  }
+  if(names.some((name,index)=>chosen.get(name)!==installationIds[index]))throw new WorkError('teloa/forbidden','负责员工的技能采用与此工作需要的固定版本不一致。')
  }
  return {installationIds}
 }

@@ -114,6 +114,19 @@ test('只有完整受管原生身份可附加 managed，provider 声称受管时
  assert.equal(f.calls.get.length,0,'路径身份不完整时不能按 name 猜安装记录')
 })
 
+test('员工已绑定的受管方法与行业工作要求同一安装时只固定一份',async t=>{
+ const f=await setup(t),signal=new AbortController().signal
+ const inspect=async()=>({ownerId:'owner',sessionId:'session',status:'ready'})
+ const exact=async(_session:string,ids:readonly string[],currentSignal:AbortSignal,database?:TaskRunSkillDatabase)=>resolveManagedRunSkillsByInstallation('owner',{ctx:f.ctx,session:f.agent.session} as Parameters<typeof resolveManagedRunSkillsByInstallation>[1],ids,currentSignal,{
+  managedFiles:f.files,getInstallation:async()=>f.installation,readSource:async()=>f.bundle,
+ },database)
+ const ports=dshTaskRunPorts(f.host,'owner',inspect,undefined,f.resolver,undefined,undefined,exact)
+ const skills=await ports.loadSkills!('session',['managed-review'],signal,f.database,[id])
+ assert.equal(skills.length,1)
+ assert.equal(skills[0]?.managed?.installationId,id)
+ assert.equal(skills[0]?.sha256,f.installation.native.bodyHash)
+})
+
 test('安装记录、固定来源、原生正文及 flags 任一不一致都拒绝生成受管快照',async t=>{
  const f=await setup(t),signal=new AbortController().signal,actual=await f.ctx.skills.get('managed-review',{cwd:f.temporary})
  assert.ok(actual)

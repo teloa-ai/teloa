@@ -1,5 +1,5 @@
 import {WorkError,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryPage,readMarketLibraryList,type MarketLibraryInspection,type MarketLibraryEntry,type MarketLibraryInstall,type MarketLibraryReceipt,type MarketLibraryPage} from '@teloa/contract'
-import {readMarketLibraryTeamSelection,readMarketKnowledgePreparationReceipt,readMarketEmployeeAdoptionReceipt,type MarketLibraryTeamSelection} from '@teloa/contract'
+import {readMarketLibraryTeamSelection,readMarketKnowledgePreparationReceipt,readMarketTeamAdoptionReceipt,type MarketLibraryTeamSelection} from '@teloa/contract'
 
 type Target={contentId:string;contentHash:string}
 type Journal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
@@ -9,7 +9,7 @@ export type MarketLibraryCollection=LibraryAdoptions&{items?:readonly MarketLibr
 const empty:MarketLibraryState={loading:false}
 const invalid=()=>new WorkError('teloa/invalid-host-response','资源库返回内容与原安装请求不一致。')
 /** 按固定内容缓存，合并并发读取；失败保留旧值，迟到读取不能撤销已确认安装事实。 */
-export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>Promise<unknown>,journal?:Journal,newId=()=>crypto.randomUUID(),knowledgeJournal?:Journal,employeeJournal?:Journal){
+export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>Promise<unknown>,journal?:Journal,newId=()=>crypto.randomUUID(),knowledgeJournal?:Journal,employeeJournal?:Journal,teamResourceJournal?:Journal){
  // 当前入口只追加不可变安装事实；后续卸载/撤回必须引入状态修订，不能复用此单调合并规则。
  const cache=new Map<string,MarketLibraryState>(),inflight=new Map<string,Promise<MarketLibraryInspection>>(),installed=new Map<string,MarketLibraryEntry>(),listeners=new Set<()=>void>()
  let collection:MarketLibraryCollection={loading:false,adoptionRevision:0},collectionFlight:Promise<readonly MarketLibraryEntry[]>|undefined
@@ -152,8 +152,9 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
  }
  const knowledge=teamSelection('market-library/prepare-knowledge',knowledgeJournal,readMarketKnowledgePreparationReceipt,
   ['teloa/invalid-input','teloa/not-found','teloa/source-unavailable','teloa/resource-withdrawn'])
- const employees=teamSelection('market-library/adopt-employees',employeeJournal,readMarketEmployeeAdoptionReceipt,
-  ['teloa/invalid-input','teloa/not-found','teloa/source-unavailable','teloa/forbidden','teloa/conflict'],invalidateAdoptions)
+ const adoptionRejections=['teloa/invalid-input','teloa/not-found','teloa/source-unavailable','teloa/forbidden','teloa/conflict']
+ const employees=teamSelection('market-library/adopt-employees',employeeJournal,readMarketTeamAdoptionReceipt,adoptionRejections,invalidateAdoptions)
+ const teamResources=teamSelection('market-library/adopt-team-resources',teamResourceJournal,readMarketTeamAdoptionReceipt,adoptionRejections,invalidateAdoptions)
  return {
   subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener)}},
   getSnapshot:(target:Target)=>cache.get(key(target))??empty,
@@ -174,6 +175,7 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
   retryKnowledge:knowledge.retry,
   discardKnowledgeRecovery:knowledge.discard,
   employeeAdoptions:employees,
+  teamResourceAdoptions:teamResources,
   list:async(input:unknown)=>readMarketLibraryPage(await call('market-library/list',readMarketLibraryList(input))),
  }
 }

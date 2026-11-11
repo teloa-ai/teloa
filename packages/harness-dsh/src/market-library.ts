@@ -1,17 +1,17 @@
-import {WorkError,marketLibraryEndpoints,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketKnowledgePreparation,readMarketEmployeeAdoption} from '@teloa/contract'
+import {WorkError,marketLibraryEndpoints,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketKnowledgePreparation,readMarketLibraryTeamSelection} from '@teloa/contract'
 import type {IndustryLoadService,MarketLibraryService} from '@teloa/backend'
 
 /** 本人浏览器专用，安装定义不会向模型或员工开放工作空间管理能力。 */
-export function createMarketLibraryHandler(owner:string,get:()=>Promise<Pick<MarketLibraryService,'inspect'|'install'|'list'|'receipt'|'prepareKnowledge'>>,loads?:()=>Promise<Pick<IndustryLoadService,'adoptInstalledEmployees'>>){
+export function createMarketLibraryHandler(owner:string,get:()=>Promise<Pick<MarketLibraryService,'inspect'|'install'|'list'|'receipt'|'prepareKnowledge'>>,loads?:()=>Promise<Pick<IndustryLoadService,'adoptInstalledTeamResources'>>){
  return async(endpoint:string,payload:unknown,assertCurrent:()=>void=()=>{})=>{
   if(!(marketLibraryEndpoints as readonly string[]).includes(endpoint))throw new WorkError('teloa/not-found','未提供此个人资源库接口。')
-  if(endpoint==='market-library/adopt-employees'){
-   const input=readMarketEmployeeAdoption(payload)
+  if(endpoint==='market-library/adopt-employees'||endpoint==='market-library/adopt-team-resources'){
+   const input=readMarketLibraryTeamSelection(payload)
    assertCurrent()
-   if(!loads)throw new WorkError('teloa/dependency-unavailable','员工模板采用暂不可用。')
+   if(!loads)throw new WorkError('teloa/dependency-unavailable','团队资源采用暂不可用。')
    const service=await loads()
    assertCurrent()
-   const result=await service.adoptInstalledEmployees(owner,input,assertCurrent)
+   const result=await service.adoptInstalledTeamResources(owner,input,assertCurrent,endpoint==='market-library/adopt-employees')
    assertCurrent()
    return result
   }

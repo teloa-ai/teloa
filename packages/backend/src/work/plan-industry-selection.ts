@@ -3,6 +3,7 @@ import type {PoolClient} from 'pg'
 import {WorkError,isRecord,industryUpdateCanonical,type TeamConfigurationPlan} from '@teloa/contract'
 import {readIndustryLoadRestorationInTransaction} from './industry-load-restorations.ts'
 import {readIndustryPlanRecord,type IndustryPlanRecord} from './industry-plans.ts'
+import {isStandaloneIndustryWork,readStandaloneWorkEmployee} from './standalone-industry-work.ts'
 
 type Selection=NonNullable<TeamConfigurationPlan['packageSource']>
 const corrupt=()=>new WorkError('teloa/storage-corrupt','计划当前采用与固定包来源不一致。')
@@ -40,8 +41,12 @@ export class PlanIndustrySelectionVerifier{
    if(row.scope!==source.scope||row.content_id!==source.contentId||row.content_hash!==source.contentHash||!item||item.kind!=='plan'||item.local_id!==source.itemLocalId||item.version!==source.planVersion)throw corrupt()
    if(id===selected.loadId&&runnable){
     if(row.status!=='active'||item.status==='skipped')throw new WorkError('teloa/conflict','计划当前采用的业务包已停用或被替代，请先恢复需要的配置。')
-    const linked=(await this.db.query(`select 1 from teloa_industry_loads l cross join lateral jsonb_array_elements(l.relations) link join teloa_industry_load_items i on i.load_id=l.id and i.instance_id=(link->>'from')::uuid and i.kind='role' join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(i.carried_from,i.instance_id) where l.id=$1 and l.owner_id=$2 and link->>'kind'='role-work' and link->>'to'=$3 and r.role_id=$4`,[id,this.owner,itemId,source.createdRole.roleId])).rowCount
-    if(!linked)throw new WorkError('teloa/forbidden','计划当前采用未关联原负责员工。')
+    if(await isStandaloneIndustryWork(this.db,this.owner,source.scope,id,itemId)){
+     await readStandaloneWorkEmployee(this.db,this.owner,source.scope,source.createdRole.roleId)
+    }else{
+     const linked=(await this.db.query(`select 1 from teloa_industry_loads l cross join lateral jsonb_array_elements(l.relations) link join teloa_industry_load_items i on i.load_id=l.id and i.instance_id=(link->>'from')::uuid and i.kind='role' join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(i.carried_from,i.instance_id) where l.id=$1 and l.owner_id=$2 and link->>'kind'='role-work' and link->>'to'=$3 and r.role_id=$4`,[id,this.owner,itemId,source.createdRole.roleId])).rowCount
+     if(!linked)throw new WorkError('teloa/forbidden','计划当前采用未关联原负责员工。')
+    }
    }
    if(id===source.loadId){if(itemId!==source.itemInstanceId)throw corrupt();return}
    const mapping=row.selection_mapping?.items?.find((i:{itemInstanceId:string})=>i.itemInstanceId===itemId)

@@ -1,5 +1,5 @@
 import type {PoolClient} from 'pg'
-import {WorkError,readMarketModuleAdoptions,type MarketModuleAdoption} from '@teloa/contract'
+import {WorkError,isMarketTeamResourceKind,readMarketModuleAdoptions,type MarketModuleAdoption} from '@teloa/contract'
 import {packageKnowledgeStates,readPackageKnowledgeSources,retiredKnowledgeResourceIds} from './knowledge-adoption-state.ts'
 
 type ModuleSelection=Pick<MarketModuleAdoption,'itemInstanceId'|'scope'|'teamTitle'|'source'|'kind'|'version'|'withdrawn'|'loadId'>
@@ -9,7 +9,7 @@ const corrupt=()=>new WorkError('teloa/storage-corrupt','市场模块的采用�
 export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:string):Promise<MarketModuleAdoption[]>{
  const {rows}=await db.query(`
   with active as (
-   select l.id,l.scope,l.template_title,l.content_id,l.content_hash,c.metadata->>'format' format,s.configuration_managed
+   select l.id,l.scope,l.template_title,l.content_id,l.content_hash,l.standalone_resource_id,c.metadata->>'format' format,s.configuration_managed
    from teloa_industry_loads l
    join teloa_business_scopes s on s.owner_id=l.owner_id and s.scope=l.scope
    join teloa_market_contents c on c.owner_id=l.owner_id and c.id=l.content_id and c.content_hash=l.content_hash
@@ -22,7 +22,9 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
   select a.id,a.scope,a.template_title,a.content_id,a.content_hash,i.local_id,i.instance_id,i.version,i.kind
   from active a join teloa_industry_load_items i on i.load_id=a.id and i.status='pending-adapter'
   where a.format='teloa.business-package/v5' and (
-   i.kind in ('role','knowledge') or i.kind in ('object-type','business-view','business-action') and not a.configuration_managed
+   i.kind in ('role','knowledge')
+   or i.kind in ('data-source','work-template','plan') and (a.standalone_resource_id is null or a.standalone_resource_id=i.local_id)
+   or i.kind in ('object-type','business-view','business-action') and not a.configuration_managed
     and not exists (select 1 from ambiguous_scopes x where x.scope=a.scope)
     and not exists (select 1 from teloa_business_local_definition_heads h
       where h.owner_id=$1 and h.scope_id=a.scope and h.local_id=i.local_id and h.version is not null
@@ -30,7 +32,7 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
   order by a.scope,a.id,i.instance_id`,[owner])
  const selections=rows.filter(row=>row.kind!=='knowledge').map<ModuleSelection>(row=>({
   itemInstanceId:row.instance_id,scope:row.scope,teamTitle:row.template_title,kind:row.kind,version:row.version,
-  ...(row.kind==='role'?{loadId:row.id}:{}),
+  ...(row.kind==='role'||isMarketTeamResourceKind(row.kind)?{loadId:row.id}:{}),
   source:{contentId:row.content_id,contentHash:row.content_hash,resourceId:row.local_id},
  }))
  const knowledgeLoads=[...new Set<string>(rows.filter(row=>row.kind==='knowledge').map(row=>row.id))]

@@ -68,8 +68,8 @@ const ofLoad=(rows:Record<string,unknown>[],loadId:string)=>rows.filter(row=>low
 const failureOf=(value:unknown,fallback:{code:string;message:string})=>isRecord(value)&&typeof value.code==='string'&&typeof value.message==='string'?{code:value.code,message:value.message}:fallback
 const revisionOf=(value:unknown)=>Number.isSafeInteger(value)?Number(value):null
 
-type LoadItem={instanceId:string;carriedFrom?:string;kind:string;title:string;required:boolean;status:string;version?:string;modelDependencies?:IndustryModelDependency[]}
-type Load={id:string;status:string;title:string;version:string;mappingHash:string;items:LoadItem[];relations:{kind:string;from:string;to:string}[]}
+type LoadItem={instanceId:string;localId?:string;carriedFrom?:string;kind:string;title:string;required:boolean;status:string;version?:string;modelDependencies?:IndustryModelDependency[]}
+type Load={id:string;status:string;title:string;version:string;mappingHash:string;standaloneResourceId?:string;items:LoadItem[];relations:{kind:string;from:string;to:string}[]}
 type Fact={state:string;revision:number|null;fingerprint?:string}
 type RoleFact=Fact&{role:{id:string;version:number;state:string}|null;preparationPending:boolean}
 /** 已登记安装的完整身份：进入准备摘要，绑定前按同一 usage 逐项重核；只比版本不能发现迁到另一份同版本安装。 */
@@ -82,9 +82,11 @@ type Snapshot={programs:Map<string,SkillProgramSummary>;executor?:ApplicationExe
 
 function readLoad(value:unknown):Load{
  if(!isRecord(value)||typeof value.id!=='string'||typeof value.status!=='string'||typeof value.templateTitle!=='string'||typeof value.templateVersion!=='string'||typeof value.mappingHash!=='string'||!Array.isArray(value.items)||!Array.isArray(value.relations))throw hostBad()
- const list=value.items.map(item=>{if(!isRecord(item)||typeof item.instanceId!=='string'||typeof item.kind!=='string'||typeof item.title!=='string'||typeof item.required!=='boolean'||typeof item.status!=='string')throw hostBad();return {instanceId:item.instanceId.toLowerCase(),...(typeof item.carriedFrom==='string'?{carriedFrom:item.carriedFrom.toLowerCase()}:{}),kind:item.kind,title:item.title,required:item.required,status:item.status,...(typeof item.version==='string'?{version:item.version}:{}),...industryResourceModelDependencies(item.kind,item.modelDependencies)}})
+ const list=value.items.map(item=>{if(!isRecord(item)||typeof item.instanceId!=='string'||typeof item.kind!=='string'||typeof item.title!=='string'||typeof item.required!=='boolean'||typeof item.status!=='string')throw hostBad();return {instanceId:item.instanceId.toLowerCase(),...(typeof item.localId==='string'?{localId:item.localId}:{}),...(typeof item.carriedFrom==='string'?{carriedFrom:item.carriedFrom.toLowerCase()}:{}),kind:item.kind,title:item.title,required:item.required,status:item.status,...(typeof item.version==='string'?{version:item.version}:{}),...industryResourceModelDependencies(item.kind,item.modelDependencies)}})
  const relations=value.relations.map(link=>{if(!isRecord(link)||typeof link.kind!=='string'||typeof link.from!=='string'||typeof link.to!=='string')throw hostBad();return {kind:link.kind,from:link.from.toLowerCase(),to:link.to.toLowerCase()}})
- return {id:value.id.toLowerCase(),status:value.status,title:value.templateTitle,version:value.templateVersion,mappingHash:value.mappingHash,items:list,relations}
+ const standaloneResourceId=value.standaloneResourceId
+ if(standaloneResourceId!==undefined&&(typeof standaloneResourceId!=='string'||!list.some(item=>item.localId===standaloneResourceId)))throw hostBad()
+ return {id:value.id.toLowerCase(),status:value.status,title:value.templateTitle,version:value.templateVersion,mappingHash:value.mappingHash,...(standaloneResourceId===undefined?{}:{standaloneResourceId}),items:list,relations}
 }
 const stable=(value:unknown):string=>JSON.stringify(value,(_,item)=>isRecord(item)?Object.fromEntries(Object.entries(item).sort(([a],[b])=>a<b?-1:a>b?1:0)):item)
 const installedOf=(row:Record<string,unknown>):Installed=>{const native=isRecord(row.native)?row.native:{};return {id:lower(row.id),version:revisionOf(row.version),source:stable(row.source),bundleHash:typeof row.bundleHash==='string'?row.bundleHash:null,trustHash:typeof row.trustHash==='string'?row.trustHash:null,native:stable(native),name:typeof native.name==='string'?native.name:null,bodyHash:typeof native.bodyHash==='string'?native.bodyHash:null}}
@@ -250,7 +252,7 @@ function classify(s:Snapshot,item:LoadItem):Classified|null{
    if(v.state==='needs_install'||v.state==='pending-enable')return app(row('auto',v.state,v.revision,'plugin'))
    return v.state==='restart-required'||v.state==='failed'?hold(v.state):null
   }
-  case 'work-template':return row('optional','-',null,null,'task-form')
+  case 'work-template':return row('optional','-',null,null,s.load.standaloneResourceId&&s.load.standaloneResourceId!==item.localId?null:'task-form')
   case 'plan':return row('optional','-',null,null,'plan-form')
   case 'business-configuration':return item.status==='active'?row('ready','applied',null):row('needs-user',item.status,null,null,'business-settings')
   default:return null
