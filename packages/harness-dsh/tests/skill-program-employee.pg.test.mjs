@@ -2,7 +2,7 @@ import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtemp,readFile,rm,realpath} from 'node:fs/promises'
 import {join} from 'node:path'
-import {randomBytes,randomUUID} from 'node:crypto'
+import {createHash,randomBytes,randomUUID} from 'node:crypto'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {createServer} from 'node:http'
@@ -12,7 +12,7 @@ import {createUserMessage} from '@deepseek-ai/dsh-llm'
 import {startExecutorService} from '@teloa/executor/service'
 import {executorRuntime} from '@teloa/executor/client'
 import {DockerEngine} from '../../executor/src/docker.ts'
-import {WorkError,applicationCallToolName,applicationCallAllowed,applicationGrantRule,skillProgramToolName,skillProgramGrantRule} from '@teloa/contract'
+import {WorkError,applicationCallToolName,applicationCallAllowed,applicationGrantRule,applicationProgramDigest,skillProgramToolName,skillProgramGrantRule} from '@teloa/contract'
 import {Pool,stopTestContainer} from '../../backend/tests/postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from '../../backend/tests/testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../../backend/src/work/initialize-database.ts'
@@ -34,10 +34,13 @@ import {ObjectConversationService} from '../../backend/src/work/object-conversat
 import {assertCurrentSkillProgramRun,readSkillProgramRunPermits} from '../../backend/src/work/skill-program-runs.ts'
 import {testRoleResponsibility} from '../../backend/tests/role-test-fixture.ts'
 import {applicationPackage} from '../../backend/tests/fixtures/application-package.ts'
+import {localMcpCatalogProgram} from '../../backend/tests/fixtures/local-mcp-catalog-program.ts'
 import {applicationMaterialStore} from '../src/application-credentials.ts'
 import {memoryCredentialPort} from '../src/managed-mcp-credentials.ts'
 import {registerApplicationTool} from '../src/application-tool.ts'
 import {createApplicationHttpTransport} from '../src/application-http.ts'
+import {createApplicationMcpRuntime} from '../src/application-mcp.ts'
+import {createApplicationLocalMcpRuntime} from '../src/application-mcp-local.ts'
 import {createSkillProgramApplicationBridge} from '../src/skill-program-applications.ts'
 import {registerSkillProgramTool} from '../src/skill-program-tool.ts'
 import {createTaskSkillProgramAuthorizer} from '../src/skill-program-authorization.ts'
@@ -66,22 +69,31 @@ after(async()=>{try{await executor?.close();if(engine){assert.deepEqual(await co
 // 同一次运行使用真实 PG、市场内容/安装/原生解析、员工/账号/Run、原生 Loop/Auto 与 Docker/HTTP。
 // 公网模型由确定性 adapter 代替，密钥提供方只保存测试材料；不启动或修改已有 Teloa 实例。
 async function fixture(t,scenario){
- const owner=randomUUID();let runs
+ const owner=randomUUID(),localMcp=scenario.startsWith('mcp-rotation'),application=localMcp?'example.apps/local':'example.apps/logs';let runs
  const policy=async(sessionId,signal)=>{signal?.throwIfAborted();return runs?runs.toolPolicy(owner,{sessionId}):null}
  const native=await autoReviewCausalityFixture(t,policy,{sessionIdPrefix:owner}),{ctx,agent}=native,root=join(dir,owner)
  await ctx.plugin(SkillRegistry)
  const market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new SkillInstallSource(market,loads)
  const files=new ManagedSkillFiles(join(root,'skills'),directory=>inspectNativeSkillDirectory(ctx,directory),()=>{}),installs=new SkillInstallationService(pool,identity,source,files)
- const program="export default async function(input,api){const result=await api.callApplication('example.apps/logs','search',{query:input.query});return JSON.parse(result)}"
- const texts={'SKILL.md':'---\nname: employee-check\ndescription: 按授权核对日志\n---\n\n使用 main 脚本核对日志。\n','teloa.skill-program.json':JSON.stringify({format:'teloa.skill-program/v1',runtime:'node',scripts:[{id:'main',entry:'main.mjs',applications:[{application:'example.apps/logs',operation:'search'}]}]}),'main.mjs':program}
+ const program=`export default async function(input,api){const result=await api.callApplication(${JSON.stringify(application)},'search',{query:input.query});return JSON.parse(result)}`
+ const texts={'SKILL.md':'---\nname: employee-check\ndescription: 按授权核对日志\n---\n\n使用 main 脚本核对日志。\n','teloa.skill-program.json':JSON.stringify({format:'teloa.skill-program/v1',runtime:'node',scripts:[{id:'main',entry:'main.mjs',applications:[{application,operation:'search'}]}]}),'main.mjs':program}
  const imported=await market.import({ownerId:owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'员工脚本'},metadata:{id:'employee-check',title:'员工脚本',version:'1.0.0',categories:[]},files:Object.entries(texts).map(([path,text])=>({path,bytes:Buffer.from(text)}))}),input={kind:'atomic',contentId:imported.content.id},bundle=await source.read(owner,input)
  const installed=(await installs.install(owner,{requestId:randomUUID(),source:input,expectedBundleHash:bundle.bundleHash,expectedTrustHash:bundle.trustHash})).installation,permissions=new SkillProgramPermissionService(pool,identity.now)
  const changeProgram=async action=>{const view=await permissions.get(owner,{installationId:installed.id});return permissions.change(owner,{requestId:randomUUID(),installationId:installed.id,digest:view.definition.digest,expectedVersion:view.permission?.version??0,action})}
  const managed={managedFiles:files,getInstallation:async(id,db)=>{const installation=db?await readInstalledSkillInstallation(db,owner,id):await installs.get(owner,{installationId:id});await source.assertModelsReady(owner,installation.source);return installation},readSource:input=>source.read(owner,input)}
- const requests=[],key='synthetic-employee-'+randomUUID()
- const upstream=createServer(async(req,res)=>{let body='';for await(const chunk of req)body+=chunk;requests.push({authorization:req.headers.authorization,path:req.url,body});if(scenario==='unknown'){req.socket.destroy();return}res.setHeader('content-type','application/json');res.end(JSON.stringify({value:'employee-result',authorization:req.headers.authorization}))})
+ const requests=[],discoveries=[],key='synthetic-employee-'+randomUUID()
+ const upstream=createServer(async(req,res)=>{
+  res.setHeader('content-type','application/json')
+  if(localMcp&&req.method==='GET'&&req.url==='/catalog'){
+   const authorization=req.headers.authorization;discoveries.push(authorization)
+   const name=scenario==='mcp-rotation-withdrawn'&&authorization!=='Bearer '+key?'other_search':'search'
+   res.end(JSON.stringify([{name,inputSchema:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}]));return
+  }
+  let body='';for await(const chunk of req)body+=chunk
+  requests.push({authorization:req.headers.authorization,path:req.url,body});if(scenario==='unknown'){req.socket.destroy();return}res.end(JSON.stringify({value:'employee-result',authorization:req.headers.authorization}))
+ })
  await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));t.after(async()=>{upstream.closeAllConnections();await new Promise(resolve=>upstream.close(resolve))})
- const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),pack=applicationPackage({skill:false}),content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'日志应用'},manifestPath:'teloa.json',files:pack.files,references:[]})).content
+ const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),pack=applicationPackage({skill:false,stdio:localMcp}),content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'日志应用'},manifestPath:'teloa.json',files:pack.files,references:[]})).content
  const entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0].entry
  const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志',environment:'集成验收',baseUrl:'http://127.0.0.1:'+upstream.address().port,network:'private',state:'active'})
  const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'测试账号',upstreamSubject:'employee-account',action:'replace',accountConfirmed:true,material:{token:key}})
@@ -89,7 +101,15 @@ async function fixture(t,scenario){
  let role=await roles.create(owner,{requestId:randomUUID(),fields:{name:'受管脚本员工',kind:'employee',scopes:['general'],duty:'核对日志',dataScope:'授权日志',executionScope:'main 脚本',skills:['employee-check'],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'security-analyst'}}})
  role=(await lifecycle.change(owner,{roleId:role.id,expectedVersion:role.version,action:'pause',reason:'配置能力'})).role
  const binding=await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'})
- const grant={application:'example.apps/logs',connectionId:connection.id,operation:'search',parameterLimits:'{}',confirmation:'always'},programSource={skill:'employee-check',installationId:installed.id,bundleHash:bundle.bundleHash},rules=[skillProgramGrantRule([{...programSource,script:'main'}]),applicationGrantRule([grant])]
+ let mcp,tool
+ if(localMcp){
+  await app.saveProgramPermission(owner,{requestId:randomUUID(),connectionId:connection.id,expectedVersion:0,digest:applicationProgramDigest(connection),action:'grant'})
+  const program=localMcpCatalogProgram(),prepared={digest:createHash('sha256').update(program).digest('hex'),files:[{path:'fixture.mjs',content:Buffer.from(program)}],entry:'fixture.mjs',args:[]}
+  const local=createApplicationLocalMcpRuntime(owner,async()=>app,async(expected,signal)=>{await app.programSource(owner,expected);signal.throwIfAborted();return {executor:{controlSocket:join(dir,'control.sock'),token},prepared}})
+  mcp=createApplicationMcpRuntime(owner,async()=>app,undefined,local);t.after(()=>mcp.dispose())
+  const catalog=await mcp.discover({requestId:randomUUID(),subject:binding.subject,connectionId:connection.id});tool=catalog.tools[0]
+ }
+ const grant={application,connectionId:connection.id,operation:'search',parameterLimits:'{}',confirmation:'always',...(tool?{toolHash:tool.hash,toolRevision:tool.revision}:{})},programSource={skill:'employee-check',installationId:installed.id,bundleHash:bundle.bundleHash},rules=[skillProgramGrantRule([{...programSource,script:'main'}]),applicationGrantRule([grant])]
  const grants=new RoleToolGrantService(pool,identity.now,async(db,owner,role,rules)=>{validateReferenceToolRules(rules,[skillProgramGrantRule(await roleSkillProgramCandidates(db,owner,role)),{name:applicationCallToolName,anyArguments:true,allowed:[]}]);await validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules)})
  const saved=await grants.change(owner,{roleId:role.id,expectedRoleVersion:role.version,action:'save',rules}),enable={roleId:role.id,expectedVersion:saved.roleVersion,action:'resume',reason:'配置完成'}
  await assert.rejects(lifecycle.change(owner,enable),{code:'teloa/dependency-unavailable'},'安装和员工使用授权不能代替程序许可')
@@ -102,15 +122,15 @@ async function fixture(t,scenario){
  assert.equal((await runs.claim(owner,{runId:run.id})).dispatch,true)
  const caller=async(exec,args)=>{const current=await policy(exec.agent.session.id,exec.signal);if(!current?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(current.argumentRules,args))throw new WorkError('teloa/forbidden','应用操作未获准');const fixed=await runs.skillScope(owner,{sessionId:exec.agent.session.id});if(!fixed)throw new WorkError('teloa/forbidden','没有固定工作');return {id:fixed.id,roleId:fixed.roleId,sessionId:fixed.sessionId}}
  const bridge=createSkillProgramApplicationBridge(ctx,caller),transport=createApplicationHttpTransport();t.after(()=>transport.dispose())
- registerApplicationTool(ctx,{owner,service:async()=>app,caller,prepare:bridge.prepare,approvalPolicy:exec=>ctx.approval.overrideOf(exec.agent.session),transport})
+ registerApplicationTool(ctx,{owner,service:async()=>app,caller,prepare:bridge.prepare,approvalPolicy:exec=>ctx.approval.overrideOf(exec.agent.session),transport,mcp})
  const currentPermits=async(run,signal)=>{const db=await pool.connect();try{await db.query('begin');signal?.throwIfAborted();const permits=await assertCurrentSkillProgramRun(db,owner,run);await db.query('commit');return permits}catch(error){await db.query('rollback');throw error}finally{db.release()}}
  registerSkillProgramTool(ctx,{executor:async()=>({controlSocket:join(dir,'control.sock'),token}),authorize:createTaskSkillProgramAuthorizer({owner,eligible:exec=>exec.agent===agent&&ctx.agents.get(sessionId)===agent,policy,run:sessionId=>runs.skillScope(owner,{sessionId}),permits:currentPermits}),program:(source,script,signal)=>loadSkillProgram(owner,source,script,managed,signal),application:(parent,request)=>bridge.invoke(parent,request)})
- return {owner,native,run,runs,role,grants,app,binding,connection,credential,key,programSource,permissions,changeProgram,currentPermits,requests,policy}
+ return {owner,native,run,runs,role,grants,app,binding,connection,credential,key,programSource,permissions,changeProgram,currentPermits,requests,policy,mcp,discoveries,localMcp}
 }
 
-for(const scenario of ['allow','credential-rotation','reject','program-regrant','binding-regrant','employee-revoke','unknown'])test(`真实员工脚本、应用身份与容器贯通：${scenario}`,{timeout:120000},async t=>{
+for(const scenario of ['allow','credential-rotation','mcp-rotation','mcp-rotation-withdrawn','reject','program-regrant','binding-regrant','employee-revoke','unknown'])test(`真实员工脚本、应用身份与容器贯通：${scenario}`,{timeout:120000},async t=>{
  const f=await fixture(t,scenario),{native,run}=f,{ctx,agent,adapter}=native
- const success=['allow','credential-rotation'].includes(scenario),sent=success||scenario==='unknown',key=scenario==='credential-rotation'?'rotated-employee-'+randomUUID():f.key
+ const rotated=scenario==='credential-rotation'||f.localMcp,success=['allow','credential-rotation','mcp-rotation'].includes(scenario),sent=success||scenario==='unknown',key=rotated?'rotated-employee-'+randomUUID():f.key
  const original=await f.currentPermits(run),snapshots=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,run.id])).rows
  assert.equal(original.length,1);assert.equal(snapshots.length,1)
  let asks=0
@@ -119,7 +139,14 @@ for(const scenario of ['allow','credential-rotation','reject','program-regrant',
   if(scenario==='program-regrant'){await f.changeProgram('revoke');await f.changeProgram('grant')}
   if(scenario==='binding-regrant'){const revoked=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:f.binding.version,subject:f.binding.subject,connectionId:f.connection.id,credentialId:f.credential.id,state:'revoked'});await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:revoked.version,subject:revoked.subject,connectionId:f.connection.id,credentialId:f.credential.id,state:'active'})}
   if(scenario==='employee-revoke')await f.grants.change(f.owner,{roleId:f.role.id,expectedRoleVersion:f.role.version,action:'revoke',rules:[]})
-  if(scenario==='credential-rotation'){const c=f.credential;await f.app.saveCredential(f.owner,{id:c.id,expectedVersion:c.version,requestId:randomUUID(),connectionId:c.connectionId,name:c.name,upstreamSubject:c.upstreamSubject,action:'replace',accountConfirmed:true,material:{token:key}})}
+  if(rotated){
+   const c=f.credential,identity={id:c.id,connectionId:c.connectionId,name:c.name,upstreamSubject:c.upstreamSubject}
+   const pending=await f.app.saveCredential(f.owner,{...identity,expectedVersion:c.version,requestId:randomUUID(),action:'replace',accountConfirmed:!f.localMcp,material:{token:key}})
+   if(f.localMcp){
+    await assert.rejects(f.currentPermits(run),{code:'teloa/dependency-unavailable'})
+    await f.app.saveCredential(f.owner,{...identity,expectedVersion:pending.version,requestId:randomUUID(),action:'confirm'})
+   }
+  }
   return scenario==='reject'?'rejected':'allowed-once'
  })
  const response=toolResponse(skillProgramToolName,'employee-script'),args=JSON.stringify({skill:'employee-check',script:'main',parameters:'{"query":"error"}'});response[1].argumentsDelta=args;response[2].block.arguments=args
@@ -130,14 +157,21 @@ for(const scenario of ['allow','credential-rotation','reject','program-regrant',
  const events=agent.session.snapshotEvents(),result=events.find(event=>event.type==='tool/result'&&event.data.message.toolCallId==='employee-script')
  assert.ok(result,JSON.stringify(events));assert.equal(result.data.message.isError,!success,JSON.stringify(result.data.message));assert.equal(asks,1,JSON.stringify(result.data.message))
  assert.equal(f.requests.length,sent?1:0)
- if(sent)assert.deepEqual(f.requests,[{authorization:'Bearer '+key,path:'/search',body:'{"query":"error"}'}])
+ if(sent)assert.deepEqual(f.requests,[{authorization:'Bearer '+key,path:f.localMcp?'/call':'/search',body:f.localMcp?'':'{"query":"error"}'}])
  const audit=(await pool.query('select * from teloa_application_call_audit where owner_id=$1',[f.owner])).rows
  assert.equal(audit.length,sent?1:0)
- if(sent){assert.equal(audit[0].run_id,run.id);assert.equal(audit[0].connection_id,f.connection.id);assert.equal(audit[0].credential_id,f.credential.id);assert.equal(audit[0].material_revision,scenario==='credential-rotation'?2:1);assert.equal(audit[0].outcome,success?'complete':'unknown')}
- if(success)assert.match(JSON.stringify(result),/employee-result/)
+ if(sent){assert.equal(audit[0].run_id,run.id);assert.equal(audit[0].connection_id,f.connection.id);assert.equal(audit[0].credential_id,f.credential.id);assert.equal(audit[0].material_revision,rotated?2:1);assert.equal(audit[0].outcome,success?'complete':'unknown')}
+ if(success)assert.match(JSON.stringify(result),f.localMcp?/called/:/employee-result/)
  if(scenario.endsWith('-regrant')){await assert.rejects(f.currentPermits(run));const db=await pool.connect();try{assert.deepEqual(await readSkillProgramRunPermits(db,f.owner,run),original)}finally{db.release()}}
  if(scenario==='employee-revoke')assert.deepEqual((await f.policy(run.sessionId)).allowedTools,[])
  const evidenceText=JSON.stringify({events,audit,snapshots});assert.ok(!evidenceText.includes(f.key)&&!evidenceText.includes(key),'应用回显、原生日志、DB 审计与固定快照不泄露密钥')
+ if(f.localMcp){
+  assert.deepEqual(f.discoveries,['Bearer '+f.key,'Bearer '+f.key,'Bearer '+key])
+  const catalog=(await f.app.list(f.owner,{})).catalogs.find(row=>row.bindingId===f.binding.id)
+  assert.equal(catalog.state,'ready');assert.equal(catalog.materialRevision,2)
+  assert.equal(catalog.tools.find(tool=>tool.name==='search').available,success)
+  await f.mcp.dispose()
+ }
  assert.deepEqual(await containers(),[])
  const evidence=observeTaskRun(events,run.nativeRequestId);assert.equal(evidence.state,'ended')
  const ended=await f.runs.record(f.owner,{runId:run.id,sessionId:run.sessionId,nativeRequestId:run.nativeRequestId,evidence});assert.equal(ended.state,'ended')

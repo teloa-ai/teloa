@@ -11,11 +11,14 @@ import {skillApplicationHint} from '../src/skill-application-hint.ts'
 
 // 规格 2026-09-27 §5（C2）：技能代发按岗位授权给任务执行会话。运行策略与运行快照一律桩出，不连库。
 const installationId='a1234567-1234-4123-8123-123456789abc'
-const managedSkill={name:'x-search',provider:'teloa-market',managed:{installationId}}
+const files=[{path:'SKILL.md',hash:'a'.repeat(64),size:100}]
+const bundleHash=createHash('sha256').update(JSON.stringify(files.map(file=>[file.path,file.hash]))).digest('hex')
+const managedSkill={name:'x-search',provider:'teloa-market',managed:{installationId,bundleHash}}
+const fixedCaller={sessionId:'s-task',runId:'run-1',roleId:'role-1',source:{skill:managedSkill.name,installationId,bundleHash}}
 type Session={id:string;header:{origin?:string;parentSession?:string}}
 const own:Session={id:'s-own',header:{}},task:Session={id:'s-task',header:{}},child:Session={id:'s-child',header:{origin:'subagent',parentSession:'s-task'}},routing:Session={id:'s-routing',header:{}}
 const sessions=new Map([own,task,child,routing].map(session=>[session.id,{session}]))
-type Over={allowedTools?:string[];granted?:string[];current?:string[];skills?:SkillHttpRunSnapshot['skills'];selected?:string|undefined;run?:SkillHttpRunSnapshot|null}
+type Over={allowedTools?:string[];granted?:string[];current?:string[];skills?:SkillHttpRunSnapshot['skills'];run?:SkillHttpRunSnapshot|null}
 /** 本人在授权页逐项勾选的技能（审查修复 R1 M-1）：授权记录即 `{name:'teloa_skill_http',allowed:[{skill}]}`。 */
 const grantRule=(skills:string[])=>({name:skillHttpToolName,allowed:skills.map(skill=>({skill}))})
 function authorizer(over:Over={}){
@@ -26,7 +29,6 @@ function authorizer(over:Over={}){
   isRouting:id=>id==='s-routing',
   policy:async id=>{calls.policy++;return id==='s-task'?{allowedTools:over.allowedTools??[skillHttpToolName],argumentRules:[grantRule(over.granted??['x-search'])],...(over.current?{currentArgumentRules:[grantRule(over.current)]}:{})}:null},
   run:async id=>id==='s-task'?run:null,
-  selectedInstallation:async()=>'selected' in over?over.selected:installationId,
   ordinary:async exec=>{calls.ordinary++;return exec.agent!.session.id},
   audit:event=>audit.push(event as Record<string,unknown>),
  }
@@ -35,14 +37,13 @@ function authorizer(over:Over={}){
  return {as,authorize,calls,audit}
 }
 // 发送路径会按安装身份复核完整技能快照（task-run-dsh reloadSkills），这里给一份形状完整的受管快照与精确版本读口。
-const files=[{path:'SKILL.md',hash:'a'.repeat(64),size:100}]
-const runSkill={name:'x-search',provider:'teloa-market',source:'custom',description:'搜索',content:'正文',sha256:createHash('sha256').update('正文').digest('hex'),resourceBase:{kind:'directory' as const,path:'/managed/'+installationId},managed:{installationId,bundleHash:createHash('sha256').update(JSON.stringify(files.map(file=>[file.path,file.hash]))).digest('hex'),files}}
+const runSkill={name:'x-search',provider:'teloa-market',source:'custom',description:'搜索',content:'正文',sha256:createHash('sha256').update('正文').digest('hex'),resourceBase:{kind:'directory' as const,path:'/managed/'+installationId},managed:{installationId,bundleHash,files}}
 const loadExact=async()=>[runSkill]
 const forbidden=(message?:RegExp)=>(error:unknown)=>error instanceof WorkError&&error.code==='teloa/forbidden'&&(message===undefined||message.test(error.message))
 
-test('任务会话 + 已授予 + 技能在运行快照 + 受管 + 安装一致 → 放行，回 sessionId/runId/roleId',async()=>{
+test('任务会话从受管运行快照解析获准技能的固定安装和摘要',async()=>{
  const {as,calls}=authorizer()
- assert.deepEqual(await as(task),{sessionId:'s-task',runId:'run-1',roleId:'role-1'})
+ assert.deepEqual(await as(task),fixedCaller)
  assert.equal(calls.ordinary,0,'任务会话不走本人普通会话路径')
 })
 
@@ -52,15 +53,13 @@ test('本人普通会话路径不变：运行策略为 null 时交给原有授�
  assert.equal(calls.ordinary,1)
 })
 
-test('任务会话各拒绝分支：未授予、技能不在快照、非受管、安装已变、无运行 → teloa/forbidden，且不落到普通会话路径',async()=>{
+test('任务会话拒绝未授权、未固定或非受管技能以及无法核对的运行',async()=>{
  await assert.rejects(authorizer({allowedTools:['web_fetch']}).as(task),forbidden(/未获授权/))
  await assert.rejects(authorizer({allowedTools:[]}).as(task),forbidden(/未获授权/),'撤销（策略清单变空）立即生效')
  await assert.rejects(authorizer({granted:['x-search','other-skill']}).as(task,{skill:'other-skill',method:'GET',url:'https://api.x.ai/v1/x'}),forbidden(/不在本次运行/),'已勾选但不在本次运行快照')
  await assert.rejects(authorizer().as(task,{method:'GET',url:'https://api.x.ai/v1/x'}),forbidden(/未勾选/))
  await assert.rejects(authorizer({skills:[{name:'x-search',provider:'github'}]}).as(task),forbidden(/受管安装/))
  await assert.rejects(authorizer({skills:[{name:'x-search',provider:'teloa-market'}]}).as(task),forbidden(/受管安装/))
- await assert.rejects(authorizer({selected:'b1234567-1234-4123-8123-123456789abc'}).as(task),forbidden(/安装已变化/))
- await assert.rejects(authorizer({selected:undefined}).as(task),forbidden(/安装已变化/))
  await assert.rejects(authorizer({run:null}).as(task),forbidden(/无法核对本次运行/))
  await assert.rejects(authorizer({run:{id:'run-1',roleId:'role-1',sessionId:'s-other',skills:[managedSkill]}}).as(task),forbidden(/无法核对本次运行/))
  const {as,calls}=authorizer({allowedTools:[]});await as(task).catch(()=>{});assert.equal(calls.ordinary,0)
@@ -75,15 +74,16 @@ test('子代理会话（含任务运行派生的）与群路由会话一律拒�
 })
 
 test('运行策略读口抛非 WorkError 时回 host-unavailable，不泄露原始错误',async()=>{
- const authorize=createSkillHttpAuthorizer({agents:{get:id=>sessions.get(id)},isRouting:()=>false,policy:async()=>{throw Error('connect ECONNREFUSED 127.0.0.1:5432')},run:async()=>null,selectedInstallation:async()=>undefined,ordinary:async()=>'x'})
+ const authorize=createSkillHttpAuthorizer({agents:{get:id=>sessions.get(id)},isRouting:()=>false,policy:async()=>{throw Error('connect ECONNREFUSED 127.0.0.1:5432')},run:async()=>null,ordinary:async()=>'x'})
  await assert.rejects(authorize({agent:{session:task},signal:AbortSignal.timeout(5000)} as unknown as ToolExecution,{skill:'x-search'}),(error:unknown)=>error instanceof WorkError&&error.code==='teloa/host-unavailable'&&!/5432/.test(error.message))
 })
 
 test('提示部件：授予且安装一致的受管技能时为 [inputText, 技能约定, 代发提示, 日期行]；未授予时为 [inputText, 技能约定, 日期行]；inputText 逐字不变',async()=>{
- const declared=async(name:string):Promise<ApplicationSkillHttpSource|undefined>=>name==='x-search'?{skill:name,installationId,bundleHash:'b'.repeat(64)}:undefined
+ const declared=async(name:string,id:string):Promise<ApplicationSkillHttpSource|undefined>=>name==='x-search'&&id===installationId?{skill:name,installationId,bundleHash}:undefined
  const skills=[{...managedSkill},{name:'plain',provider:'teloa-market',managed:{installationId:'c1234567-1234-4123-8123-123456789abc'}},{name:'x-search-copy',provider:'github'}] as unknown as TaskRun['skills']
  const expected=skillApplicationHint('x-search')
  assert.equal(await skillHttpRunHint({allowedTools:[skillHttpToolName],argumentRules:[grantRule(['x-search','plain','x-search-copy'])],skills},declared),expected)
+ assert.equal(await skillHttpRunHint({allowedTools:[skillHttpToolName],argumentRules:[grantRule(['x-search'])],skills},async()=>({skill:'x-search',installationId,bundleHash:'b'.repeat(64)})),undefined)
  assert.equal(await skillHttpRunHint({allowedTools:['web_fetch'],skills},declared),undefined)
  assert.equal(await skillHttpRunHint({allowedTools:[skillHttpToolName],argumentRules:[grantRule(['x-search'])],skills:[{name:'x-search',provider:'github'}] as unknown as TaskRun['skills']},declared),undefined,'非受管技能不给提示')
  const target:TaskExecutionScope={taskId:'task',taskVersion:3,sessionId:'session',linkVersion:2,scope:'SOC'}
@@ -111,12 +111,12 @@ test('提示读取失败只降级为不带提示并记警告（只记错误类�
 })
 
 test('审查修复 R1 M-1：授权显式到技能——运行授予了工具、技能也在快照且受管选定，但本人未勾选（如行业职责技能）即拒',async()=>{
- const brief={name:'brief',provider:'teloa-market',managed:{installationId}}
- const {as}=authorizer({skills:[managedSkill,brief],selected:installationId})
+ const brief={name:'brief',provider:'teloa-market',managed:{installationId,bundleHash}}
+ const {as}=authorizer({skills:[managedSkill,brief]})
  await assert.rejects(as(task,{skill:'brief',method:'GET',url:'https://api.x.ai/v1/x'}),forbidden(/未勾选/))
- assert.deepEqual(await as(task),{sessionId:'s-task',runId:'run-1',roleId:'role-1'},'已勾选的技能照常放行')
+ assert.deepEqual(await as(task),fixedCaller,'已勾选的技能照常放行')
  await assert.rejects(authorizer({granted:[]}).as(task),forbidden(/未勾选/),'授权记录里没有任何技能')
- const unscoped=createSkillHttpAuthorizer({agents:{get:id=>sessions.get(id)},isRouting:()=>false,policy:async()=>({allowedTools:[skillHttpToolName]}),run:async()=>({id:'run-1',roleId:'role-1',sessionId:'s-task',skills:[managedSkill]}),selectedInstallation:async()=>installationId,ordinary:async()=>'x'})
+ const unscoped=createSkillHttpAuthorizer({agents:{get:id=>sessions.get(id)},isRouting:()=>false,policy:async()=>({allowedTools:[skillHttpToolName]}),run:async()=>({id:'run-1',roleId:'role-1',sessionId:'s-task',skills:[managedSkill]}),ordinary:async()=>'x'})
  await assert.rejects(unscoped({agent:{session:task},signal:AbortSignal.timeout(5000)} as unknown as ToolExecution,{skill:'x-search'}),forbidden(/未勾选/),'没有逐项授权记录（旧形状）一律拒')
 })
 
@@ -126,7 +126,7 @@ test('审查修复 R1 L-2：调用时授权被拒记 skill-application.deny reas
   [{allowedTools:[]},task,{sessionId:'s-task'}],
   [{granted:['other']},task,{sessionId:'s-task'}],
   [{skills:[]},task,{sessionId:'s-task',runId:'run-1',roleId:'role-1'}],
-  [{selected:undefined},task,{sessionId:'s-task',runId:'run-1',roleId:'role-1'}],
+  [{skills:[{name:'x-search',provider:'github'}]},task,{sessionId:'s-task',runId:'run-1',roleId:'role-1'}],
   [{},child,{sessionId:'s-child'}],
   [{},routing,{sessionId:'s-routing'}],
  ]
@@ -141,7 +141,7 @@ test('审查修复 R1 L-2：调用时授权被拒记 skill-application.deny reas
 })
 
 test('审查修复 R1：提示部件只列本人已勾选的技能；带图片发送时同样位于 inputText 之后、日期行之前',async()=>{
- const declared=async(name:string):Promise<ApplicationSkillHttpSource|undefined>=>({skill:name,installationId,bundleHash:'b'.repeat(64)})
+ const declared=async(name:string,id:string):Promise<ApplicationSkillHttpSource|undefined>=>({skill:name,installationId:id,bundleHash})
  const two=[{...managedSkill},{name:'brief',provider:'teloa-market',managed:{installationId:'c1234567-1234-4123-8123-123456789abc'}}] as unknown as TaskRun['skills']
  const hint=await skillHttpRunHint({allowedTools:[skillHttpToolName],argumentRules:[grantRule(['x-search'])],skills:two},declared)
  assert.ok(hint?.includes('x-search')&&!hint.includes('brief'),hint)

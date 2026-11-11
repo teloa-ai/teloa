@@ -72,6 +72,10 @@ export function createApplicationLocalMcpRuntime(owner:string,service:()=>Promis
   return phase(entry,{kind:'discovery',check:async()=>{await check(entry);await guard?.()},stop:new AbortController()},signal,async signal=>{
    if(!guard&&entry.catalog&&entry.dirty===entry.validated)return entry.catalog
    const epoch=entry.dirty
+   let published=false
+   const assertRefreshCurrent:DiscoveryCheck=async db=>{
+    await guard?.(db);signal.throwIfAborted();if(entry.dirty!==epoch)throw unavailable()
+   }
    try{
     if(!entry.transport.protocolVersion)await entry.client.connect(entry.transport,{signal,timeout:30000})
     const tools:ApplicationMcpToolDefinition[]=[],seen=new Set<string>();let cursor:string|undefined
@@ -81,9 +85,14 @@ export function createApplicationLocalMcpRuntime(owner:string,service:()=>Promis
      if(tools.length>256||seen.size>=32||page.nextCursor&&seen.has(page.nextCursor))throw unavailable();cursor=page.nextCursor;if(cursor)seen.add(cursor)
     }while(cursor)
     catalogSecrets(entry,tools);await check(entry);if(entry.dirty!==epoch)throw unavailable()
-    const catalog=await(await service()).publishLocalMcpCatalog(owner,entry.identity,{tools,protocolVersion:entry.transport.protocolVersion!},guard)
+    const catalog=await(await service()).publishLocalMcpCatalog(owner,entry.identity,{tools,protocolVersion:entry.transport.protocolVersion!},assertRefreshCurrent)
+    published=true
     await check(entry);signal.throwIfAborted();if(entry.dirty!==epoch)throw unavailable();entry.catalog=catalog;entry.validated=epoch;return catalog
-   }catch(error){await invalidate(entry);await close(entry);if(error instanceof WorkError)throw error;throw unavailable()}
+   }catch(error){
+    // 目录已成功读取时保留工具下架事实。任务因所需工具失效被拒，不应把已核实目录改成发现失败。
+    if(!published||entry.dirty!==epoch)await invalidate(entry)
+    await close(entry);if(error instanceof WorkError)throw error;throw unavailable()
+   }
   })
  }
  const create=async(key:string,group:string,identity:ApplicationExecutionIdentity,boundary:ApplicationBoundaryCheck,signal:AbortSignal,keepAlive:boolean):Promise<Entry>=>{

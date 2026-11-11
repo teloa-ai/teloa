@@ -1,13 +1,10 @@
 import {isDeepStrictEqual} from 'node:util'
 import type {PoolClient} from 'pg'
 import {WorkError,skillProgramUseGrants,type DigitalRole,type IndustryModelProbe,type SkillProgramUseGrant,type SkillProgramView} from '@teloa/contract'
-import {readRoleIndustrySkillSelection} from './industry-skill-bindings.ts'
-import {readStoredSkillSelection} from '../market/skill-selections.ts'
-import {readInstalledSkillInstallation} from '../market/skill-installations.ts'
+import {readRoleManagedSkillInstallations} from './industry-skill-bindings.ts'
 import {readSkillProgramViewInTransaction,skillProgramPermitFromView} from '../market/skill-program-permissions.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
 import {readReadyApplicationOperations} from './application-access.ts'
-import type {RoleRunSkillSelection} from './task-run-skills.ts'
 
 const pending=()=>new WorkError('teloa/dependency-unavailable','员工脚本尚未就绪，请核对技能采用、程序许可及所需应用操作。',{reason:'role-skill-program-unconfigured'})
 async function currentGrant(db:PoolClient,owner:string,roleId:string){
@@ -18,26 +15,10 @@ async function currentGrant(db:PoolClient,owner:string,roleId:string){
 /** 只枚举员工声明的方法；团队实际采用优先，不把未准备的包内方法退回全局同名安装。 */
 async function sources(db:PoolClient,owner:string,role:DigitalRole,models?:IndustryModelProbe):Promise<SkillProgramView[]>{
  if(!role.skills.length)return []
- const present=(await db.query("select to_regclass('teloa_industry_role_instances') is not null industry,to_regclass('teloa_skill_program_definitions') is not null programs")).rows[0]
- if(!present.programs)return []
- const global=new Map<string,string>()
- for(const row of (await db.query('select * from teloa_skill_selections where owner_id=$1 and native_name=any($2::text[])',[owner,role.skills])).rows){const selected=readStoredSkillSelection(row,owner);global.set(selected.nativeName,selected.installationId)}
- const selected=new Map<string,string>()
- for(const scope of role.scopes){
-  // 候选和保存只读元数据，不持有反向加载锁；启用入口已按加载→安装→员工顺序固定采用。
-  const adopted:RoleRunSkillSelection=present.industry?await readRoleIndustrySkillSelection(db,owner,scope,role.id,role.skills,models,false,undefined,false):{bindings:[],unavailable:[]}
-  for(const name of role.skills){
-   if(adopted.unavailable.includes(name))continue
-   const id=adopted.bindings.find(binding=>binding.name===name)?.installationId??global.get(name)
-   if(id)selected.set(id,name)
-  }
- }
+ if(!(await db.query("select to_regclass('teloa_skill_program_definitions') is not null present")).rows[0]?.present)return []
  const result:SkillProgramView[]=[]
- for(const [id,name] of [...selected].sort(([a],[b])=>a.localeCompare(b))){
-  const installation=await readInstalledSkillInstallation(db,owner,id)
-  if(installation.native.name!==name)throw new WorkError('teloa/storage-corrupt','员工技能采用与安装名称不一致。')
-  if(!installation.native.modelInvocable||installation.state!=='installed')continue
-  const view=await readSkillProgramViewInTransaction(db,owner,id)
+ for(const installation of await readRoleManagedSkillInstallations(db,owner,role,role.skills,models)){
+  const view=await readSkillProgramViewInTransaction(db,owner,installation.id)
   if(view.definition&&view.availability==='enabled')result.push(view)
  }
  return result

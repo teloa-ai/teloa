@@ -141,7 +141,7 @@ export async function validateApplicationGrants(db:Db,owner:string,subject:Appli
  for(const grant of applicationOperationGrants(rules)){const c=await connection(db,owner,grant.connectionId,true);if(!applicationExecutionSupported(c)||applicationKey(c.definition)!==grant.application)throw unavailable();const identity=executionIdentity(c,await currentIdentity(db,owner,subject,c,true));assertApplicationGrantFacts(c,subject,identity.binding,identity.credential,[grant],c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,identity):null,identity.proxy?.credential,identity.program)}
 }
 /** 批量恢复和单项配置共用同一能力检查；只需要元数据，不访问凭据材料或外部服务。 */
-export function assertApplicationGrantFacts(c:ApplicationConnection,subject:ApplicationSubject,currentBinding:ApplicationBinding|undefined,currentCredential:ApplicationCredential|null,grants:readonly ApplicationOperationGrant[],catalog:ApplicationMcpCatalog|null,proxyCredential?:ApplicationProxyCredential,programPermission?:ApplicationProgramPermission):void{
+export function assertApplicationGrantFacts(c:ApplicationConnection,subject:ApplicationSubject,currentBinding:ApplicationBinding|undefined,currentCredential:ApplicationCredential|null,grants:readonly ApplicationOperationGrant[],catalog:ApplicationMcpCatalog|null,proxyCredential?:ApplicationProxyCredential,programPermission?:ApplicationProgramPermission,allowEarlierMaterial=false):void{
  if(!applicationExecutionSupported(c)||c.state!=='active'||!grants.length)throw unavailable()
  assertApplicationProgramPermission(c,programPermission)
  assertApplicationProxyCredential(c,proxyCredential)
@@ -151,7 +151,7 @@ export function assertApplicationGrantFacts(c:ApplicationConnection,subject:Appl
  else if(!currentCredential||currentCredential.id!==currentBinding.credentialId||currentCredential.connectionId!==c.id||currentCredential.state!=='confirmed')throw unavailable()
  const identity={connection:c,binding:currentBinding,credential:currentCredential,materialId:null,...(proxyCredential?{proxy:{credential:proxyCredential,materialId:''}}:{})}
  if(catalog?.tools.some(tool=>tool.hash!==applicationMcpHash(tool)))throw corrupt()
- if(catalog&&(catalog.state!=='ready'||!applicationMcpContextMatches(catalog,identity)))catalog=null
+ if(catalog&&(catalog.state!=='ready'||!applicationMcpContextMatches(catalog,identity,allowEarlierMaterial)))catalog=null
  for(const grant of grants){if(grant.application!==applicationKey(c.definition)||grant.connectionId!==c.id)throw forbidden();if(c.definition.capabilities.kind==='http')validateHttpGrant(c,grant);else{if(grant.httpScope!==undefined)throw forbidden();applicationMcpGrantedTool(catalog,grant)}}
 }
 export async function applicationGrantCandidates(db:Db,owner:string,subject:ApplicationSubject,connectionId?:string):Promise<ApplicationOperationGrant[]>{
@@ -496,7 +496,7 @@ export class ApplicationAccessService{
   const call=readSkillProgramCall(input)
   return this.tx(owner,async db=>{
    const context=await this.conversationContext(db,owner,caller),result=await authorizeSkillProgramConversation(db,owner,caller,call)
-   await assertRunApplicationOperations(db,owner,{id:caller.id,roleId:null,argumentRules:context.tool_argument_rules},result.applications)
+   await assertRunApplicationOperations(db,owner,{id:caller.id,roleId:null,argumentRules:context.tool_argument_rules},result.applications,'execute')
    return result.permit
   })
  }
@@ -722,7 +722,7 @@ export async function readReadyApplicationOperations(db:Db,owner:string,subject:
  return result
 }
 /** 固定工作只检查自己的连接；后来修改默认连接不能把另一套操作带进原工作。 */
-export async function assertRunApplicationOperations(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[]},required:readonly SkillProgramOperation[]):Promise<void>{
+export async function assertRunApplicationOperations(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[]},required:readonly SkillProgramOperation[],phase:'prepare'|'execute'='prepare'):Promise<void>{
  if(!required.length)return
  const subject:ApplicationSubject=run.roleId?{kind:'employee',id:run.roleId}:{kind:'owner'},row=(await db.query('select * from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[owner,run.id])).rows[0]
  const missing=()=>new WorkError('teloa/dependency-unavailable','技能脚本所需操作未在本次工作选定的应用连接上授权。',{reason:'skill-program-application-required'})
@@ -734,7 +734,9 @@ export async function assertRunApplicationOperations(db:Db,owner:string,run:{id:
   if(!binding||required.some(item=>item.application===key&&!binding.grants.some(grant=>grant.operation===item.operation)))throw missing()
   if(binding.grants.some(grant=>!grants.some(value=>isDeepStrictEqual(value,grant))))throw corrupt()
   const {c,identity}=await fixedApplicationIdentity(db,owner,subject,binding)
-  assertApplicationGrantFacts(c,subject,identity.binding,identity.credential?.credential??null,binding.grants,c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,executionIdentity(c,identity)):null,identity.proxy?.credential,identity.program)
+  // 已固定工作可沿同一授权世代通过脚本准入；实际 MCP 调用仍须先用新材料发现并核对当前目录。
+  const catalog=c.definition.capabilities.kind==='mcp'?await applicationMcpCatalog(db,owner,executionIdentity(c,identity),phase==='prepare'):null
+  assertApplicationGrantFacts(c,subject,identity.binding,identity.credential?.credential??null,binding.grants,catalog,identity.proxy?.credential,identity.program,phase==='execute')
  }
 }
 async function prepareApplicationBinding(db:Db,owner:string,subject:ApplicationSubject,key:string,grants:ApplicationOperationGrant[],ownerPermissionVersion:number|null,targets:readonly ApplicationTarget[]=[]):Promise<ApplicationRunBinding>{

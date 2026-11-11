@@ -30,7 +30,7 @@ export class RoleReadinessService{
 
  async assertAccessInTransaction(db:PoolClient,owner:string,role:DigitalRole,prepared:Prepared):Promise<boolean>{
   const local=await assertRoleApplicationsReady(db,owner,role.id,this.market)
-  await assertRoleSkillHttpReady(db,owner,role.id,this.ports.skillHttpSource)
+  await assertRoleSkillHttpReady(db,owner,role,this.ports.skillHttpSource)
   await assertRoleSkillProgramsReady(db,owner,role,prepared.programs,this.ports.skills?.models)
   return local||prepared.programs.uses.length>0
  }

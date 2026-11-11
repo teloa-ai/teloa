@@ -308,13 +308,13 @@ export function leaseTaskRunMethods(agent:Pick<Agent,'ctx'>,skills:TaskRun['skil
  * 只在本次运行授权了 teloa_skill_http 时，对运行快照里「本人已勾选、当前启用且与快照一致的受管安装」的技能逐条输出 `skillApplicationHint`；
  * 部件不进 `inputText`，历史运行输入的逐字核对不受影响。
  */
-export async function skillHttpRunHint(run:Pick<TaskRun,'allowedTools'|'skills'|'argumentRules'>,source:(skill:string)=>Promise<ApplicationSkillHttpSource|undefined>):Promise<string|undefined>{
+export async function skillHttpRunHint(run:Pick<TaskRun,'allowedTools'|'skills'|'argumentRules'>,source:(skill:string,installationId:string)=>Promise<ApplicationSkillHttpSource|undefined>):Promise<string|undefined>{
  if(!run.allowedTools?.includes(skillHttpToolName))return undefined
  const granted=skillHttpGrantedSkills(run.argumentRules),hints:string[]=[]
  for(const skill of run.skills??[]){
   if(skill.provider!=='teloa-market'||!skill.managed||!granted.includes(skill.name))continue
-  const resolved=await source(skill.name)
-  if(resolved?.skill===skill.name&&resolved.installationId===skill.managed.installationId)hints.push(skillApplicationHint(skill.name))
+  const resolved=await source(skill.name,skill.managed.installationId)
+  if(resolved?.skill===skill.name&&resolved.installationId===skill.managed.installationId&&resolved.bundleHash===skill.managed.bundleHash)hints.push(skillApplicationHint(skill.name))
  }
  return hints.length?hints.join('\n'):undefined
 }
@@ -397,7 +397,7 @@ export async function prepareDshTaskSession(ctx:Context,sessionId:string,agentPr
 }
 
 /** 公开 SessionController 解析身份；有固定模型时经附件准入 + Agent 队列发送，SessionStore 落盘。 */
-export function dshTaskRunPorts(ctx:Context,owner:string,inspect:(sessionId:string)=>Promise<{ownerId:string;sessionId:string;status:string}>,loadKnowledge?:TaskRunPorts['loadKnowledge'],resolveManaged?:ManagedRunSkillResolver,readManagedAvailability?:ReadManagedSkillAvailability,ensureRunSkills?:(run:TaskRun,signal:AbortSignal)=>Promise<void>,loadExactManaged?:ExactManagedSkillLoader,readRoleScopes?:ReadRoleScopes,runtimeLinks?:TaskRunRuntimeLinks,prepareModel?:Parameters<typeof createTaskModelRouting>[1],applicationSkillSource?:(skill:string)=>Promise<ApplicationSkillHttpSource|undefined>,nativeInput?:DshTaskNativeInput,goal?:Pick<TaskRunPorts,'goalObservation'|'stopGoal'>,runtimeId:string=taskRunRuntimeId):DshTaskRunPorts{
+export function dshTaskRunPorts(ctx:Context,owner:string,inspect:(sessionId:string)=>Promise<{ownerId:string;sessionId:string;status:string}>,loadKnowledge?:TaskRunPorts['loadKnowledge'],resolveManaged?:ManagedRunSkillResolver,readManagedAvailability?:ReadManagedSkillAvailability,ensureRunSkills?:(run:TaskRun,signal:AbortSignal)=>Promise<void>,loadExactManaged?:ExactManagedSkillLoader,readRoleScopes?:ReadRoleScopes,runtimeLinks?:TaskRunRuntimeLinks,prepareModel?:Parameters<typeof createTaskModelRouting>[1],applicationSkillSource?:(skill:string,installationId:string)=>Promise<ApplicationSkillHttpSource|undefined>,nativeInput?:DshTaskNativeInput,goal?:Pick<TaskRunPorts,'goalObservation'|'stopGoal'>,runtimeId:string=taskRunRuntimeId):DshTaskRunPorts{
  const store=Reflect.get(ctx,'sessions') as unknown as SessionStore
  const ensureModels=createTaskModelRouting(ctx,prepareModel)
  type ContinuationProof={unknown?:true;errorRecovery?:true;stoppedContinuation?:true;previous:TaskRun;team:ReadonlySet<string>|undefined;goal:Parameters<typeof observeTaskRun>[3]}

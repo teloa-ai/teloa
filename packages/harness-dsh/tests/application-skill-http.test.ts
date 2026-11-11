@@ -13,18 +13,19 @@ import type {ApplicationAccessService} from '@teloa/backend'
 const argumentsFor=(skill:string)=>({skill,application:'example.apps/logs',operation:'@http',parameters:JSON.stringify(httpInput())})
 test('Skill 和应用分别授权，实际来源、会话与员工身份必须一致',async()=>{
  const source=skillHttpSource(),run={id:randomUUID(),roleId:randomUUID(),sessionId:randomUUID()},args=argumentsFor(source.skill),exec={name:'teloa_skill_http',callId:randomUUID(),arguments:args,signal:AbortSignal.timeout(5000)} as ToolExecution
- const ports={owner:randomUUID(),service:async()=>({} as ApplicationAccessService),source:async()=>source,skillCaller:async()=>({sessionId:run.sessionId,runId:run.id,roleId:run.roleId}),caller:async(_exec:ToolExecution,raw:unknown)=>{assert.deepEqual(raw,{application:args.application,operation:args.operation,parameters:args.parameters});return run},visible:async()=>true,approvalPolicy:()=> 'ask'}
+ const skillCaller=async()=>({sessionId:run.sessionId,runId:run.id,roleId:run.roleId,source})
+ const ports={owner:randomUUID(),service:async()=>({} as ApplicationAccessService),source:async()=>assert.fail('员工不读取全局同名安装'),skillCaller,caller:async(_exec:ToolExecution,raw:unknown)=>{assert.deepEqual(raw,{application:args.application,operation:args.operation,parameters:args.parameters});return run},visible:async()=>true,approvalPolicy:()=> 'ask'}
  assert.deepEqual((await createSkillHttpApplicationPreparer(ports)(exec)).source,source)
  for(const patch of [
   {skillCaller:async()=>{throw new WorkError('teloa/forbidden','技能未授权')}},
   {caller:async()=>{throw new WorkError('teloa/forbidden','应用未授权')}},
   {visible:async()=>false},
-  {skillCaller:async()=>({sessionId:run.sessionId,runId:randomUUID(),roleId:run.roleId})},
+  {skillCaller:async()=>({...await skillCaller(),runId:randomUUID()})},
   {caller:async()=>({...run,sessionId:randomUUID()})},
   {caller:async()=>({...run,roleId:randomUUID()})},
-  {source:async()=>({...source,skill:'other-skill'})},
+  {skillCaller:async()=>({...await skillCaller(),source:{...source,skill:'other-skill'}})},
  ])await assert.rejects(createSkillHttpApplicationPreparer({...ports,...patch})(exec),{code:'teloa/forbidden'})
- await assert.rejects(createSkillHttpApplicationPreparer({...ports,source:async()=>undefined})(exec),{code:'teloa/dependency-unavailable'})
+ await assert.rejects(createSkillHttpApplicationPreparer({...ports,skillCaller:async()=>({sessionId:run.sessionId}),source:async()=>undefined})(exec),{code:'teloa/dependency-unavailable'})
  let callers=0
  await assert.rejects(createSkillHttpApplicationPreparer({...ports,skillCaller:async()=>{callers++;return {sessionId:run.sessionId}}})({...exec,arguments:{skill:source.skill,method:'POST',url:'https://logs.example.com/search'}}),{code:'teloa/invalid-input'})
  assert.equal(callers,0,'旧完整 URL 在解析时拒绝，不访问旧密钥或映射')

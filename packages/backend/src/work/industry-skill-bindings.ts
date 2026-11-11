@@ -1,9 +1,10 @@
 import {readPlanIndustrySelection,PlanIndustrySelectionVerifier,planIndustrySource} from './plan-industry-selection.ts'
 import type {PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
-import {WorkError,isRecord,isBusinessScopeKey,industryResourceModelDependencies,assertIndustryModelsReady,type IndustryModelProbe} from '@teloa/contract'
+import {WorkError,isRecord,isBusinessScopeKey,industryResourceModelDependencies,assertIndustryModelsReady,type DigitalRole,type IndustryModelProbe} from '@teloa/contract'
 import {readEnabledIndustrySkillUsage,readIndustrySkillUsageInstallation,readStoredSkillInstallation,type SkillInstallation} from '../market/skill-installations.ts'
 import {readStoredSkillAvailability} from '../market/skill-availability.ts'
+import {readStoredSkillSelection} from '../market/skill-selections.ts'
 import {industrySkillNameDigest} from './industry-skill-name.ts'
 import type {RoleRunSkillSelection} from './task-run-skills.ts'
 
@@ -87,6 +88,36 @@ export async function readRoleIndustrySkillSelection(db:PoolClient,ownerId:strin
  }
  if([...unavailable].some(name=>selected.has(name)))throw new WorkError('teloa/conflict','当前员工的同名技能同时存在可用和不可用的采用项，请先明确采用关系。')
  return {bindings:names.flatMap(name=>{const installationId=selected.get(name);return installationId?[{name,installationId}]:[]}),unavailable:names.filter(name=>unavailable.has(name)),revision:digest(revisions),complete}
+}
+
+/** 配置候选共用实际采用。仅员工声明的普通技能可用全局选择补齐。 */
+export async function readRoleManagedSkillInstallations(db:PoolClient,owner:string,role:DigitalRole,names:readonly string[],models?:IndustryModelProbe):Promise<SkillInstallation[]>{
+ const requested=[...new Set(names)]
+ if(!requested.length)return []
+ const present=(await db.query("select to_regclass('teloa_industry_role_instances') is not null industry,to_regclass('teloa_skill_selections') is not null installed")).rows[0]
+ if(!present.installed)return []
+ const globals=new Map((await db.query('select * from teloa_skill_selections where owner_id=$1 and native_name=any($2::text[])',[owner,requested.filter(name=>role.skills.includes(name))])).rows.map(row=>{const selected=readStoredSkillSelection(row,owner);return [selected.nativeName,selected.installationId]}))
+ const selected=new Map<string,string>()
+ for(const scope of role.scopes)for(let start=0;start<requested.length;start+=30){
+  const names=requested.slice(start,start+30)
+  const adopted:RoleRunSkillSelection=present.industry?await readRoleIndustrySkillSelection(db,owner,scope,role.id,names,models,false,undefined,false):{bindings:[],unavailable:[]}
+  for(const name of names){
+   if(adopted.unavailable.includes(name))continue
+   const id=adopted.bindings.find(binding=>binding.name===name)?.installationId??globals.get(name)
+   if(id)selected.set(id,name)
+  }
+ }
+ if(!selected.size)return []
+ const rows=(await db.query(`select i.*,a.installation_id availability_id,a.owner_id availability_owner,a.availability,a.version availability_version,a.updated_at availability_updated_at
+  from teloa_skill_installations i left join teloa_skill_install_availability a on a.installation_id=i.id and a.owner_id=i.owner_id
+  where i.owner_id=$1 and i.id=any($2::uuid[]) order by i.id`,[owner,[...selected.keys()]])).rows
+ if(rows.length!==selected.size)throw corrupt()
+ return rows.flatMap(row=>{
+  const installed=readStoredSkillInstallation(row,owner)
+  if(installed.native.name!==selected.get(installed.id))throw corrupt()
+  const availability=readStoredSkillAvailability({installation_id:row.availability_id,owner_id:row.availability_owner,availability:row.availability,version:row.availability_version,updated_at:row.availability_updated_at},owner)
+  return installed.state==='installed'&&installed.native.modelInvocable&&availability.availability==='enabled'?[installed]:[]
+ })
 }
 
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)

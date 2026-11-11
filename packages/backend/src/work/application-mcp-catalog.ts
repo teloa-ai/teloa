@@ -14,7 +14,13 @@ export function sameApplicationExecutionIdentity(left:ApplicationExecutionIdenti
  const fixed=(identity:ApplicationExecutionIdentity)=>({...identity,connection:applicationConnectionExecutionIdentity(identity.connection)})
  return isDeepStrictEqual(fixed(left),fixed(right))
 }
-export function applicationMcpContextMatches(catalog:ApplicationMcpCatalog,identity:ApplicationExecutionIdentity):boolean{return Object.entries(applicationMcpContext(identity)).every(([key,value])=>catalog[key as keyof ApplicationMcpCatalog]===value)}
+export function applicationMcpContextMatches(catalog:ApplicationMcpCatalog,identity:ApplicationExecutionIdentity,allowEarlierMaterial=false):boolean{
+ return Object.entries(applicationMcpContext(identity)).every(([key,value])=>{
+  const previous=catalog[key as keyof ApplicationMcpCatalog]
+  if(previous===value)return true
+  return allowEarlierMaterial&&(key==='materialRevision'||key==='proxyMaterialRevision')&&typeof previous==='number'&&typeof value==='number'&&previous<value
+ })
+}
 export async function applicationMcpCatalog(db:Db,owner:string,identity:ApplicationExecutionIdentity,ready=true):Promise<ApplicationMcpCatalog|null>{
  const row=(await db.query('select value from teloa_application_mcp_catalogs where owner_id=$1 and binding_id=$2',[owner,identity.binding.id])).rows[0]
  if(!row)return null

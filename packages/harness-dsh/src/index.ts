@@ -125,7 +125,7 @@ import {createSkillAdoptionHandler,skillAdoptionEndpoints,verifySkillAdoptionTar
 import {createTeamConfigurationHandler,teamConfigurationEndpoints} from './team-configuration.ts'
 import {createManagedAvailabilitySync} from './managed-skill-availability-sync.ts'
 import {createSkillAvailabilityHandler,skillAvailabilityEndpoints} from './skill-availability.ts'
-import {SkillAvailabilityService,readInstalledSkillBinding,readRoleIndustrySkillNames,readSkillAvailabilityByName,resolveRoleIndustryRunSkillBindings,resolveIndustryRunSkillBindings} from '@teloa/backend'
+import {SkillAvailabilityService,readInstalledSkillBinding,readRoleIndustrySkillNames,readSkillAvailability,readSkillAvailabilityByName,resolveRoleIndustryRunSkillBindings,resolveIndustryRunSkillBindings} from '@teloa/backend'
 import {registerEmployeeConversationSkills} from './employee-conversation-skills.ts'
 import {createEmployeeConversationSkillSource} from './employee-conversation-skill-source.ts'
 import {createManagedRunSkillResolver,createManagedRunSkillVerifier,type ManagedRunSkillPorts} from './managed-run-skills.ts'
@@ -176,7 +176,7 @@ import {readSkillInstallDirectory} from './skill-install-directory.ts'
 import type {IndustryLoadPage,IndustryRoleInstance} from '@teloa/backend'
 import {readRunKnowledge} from '@teloa/backend'
 import type {TaskExecutionScope,TaskRun} from '@teloa/backend'
-import {ConversationKnowledgeService,PlanService,readStoredPlan,MarketContentStore,RoleToolGrantService,readRoleToolGrant,ApplicationAccessService,applicationGrantCandidates,applicationSkillHttpReady,validateApplicationGrants} from '@teloa/backend'
+import {ConversationKnowledgeService,PlanService,readStoredPlan,MarketContentStore,RoleToolGrantService,readRoleToolGrant,ApplicationAccessService,applicationGrantCandidates,applicationSkillHttpReady,readRoleSkillHttpSources,validateApplicationGrants} from '@teloa/backend'
 import {applicationAccessEndpoints,applicationGrantRule,applicationCallToolName,applicationCallAllowed,applicationOperationGrants} from '@teloa/contract'
 import {applicationMaterialStore} from './application-credentials.ts'
 import {createApplicationAccessHandler} from './application-access.ts'
@@ -187,7 +187,7 @@ import {createApplicationMcpRuntime} from './application-mcp.ts'
 import {createApplicationLocalMcpRuntime} from './application-mcp-local.ts'
 import {createApplicationProgramProvider,applicationExecutorStatus} from './application-program-provider.ts'
 import {registerSkillHttpApplicationTool} from './application-skill-http.ts'
-import {readApplicationSkillHttpSource,industryUpdateCanonical} from '@teloa/contract'
+import {readApplicationSkillHttpSource,industryUpdateCanonical,type ApplicationSkillHttpSource} from '@teloa/contract'
 import {createMarketContentHandler,marketContentEndpoints,encodeReceipt as encodeMarketReceipt} from './market-content.ts'
 import {createMarketCatalogHandler,marketCatalogEndpoints} from './market-catalog.ts'
 import {createCatalogEmployeeInstaller} from './catalog-employee-install.ts'
@@ -1021,7 +1021,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    ...(plannedRestartId?{plannedRestartId}:{}),
    executionScope:(db,actor,runId,mode)=>runService().then(api=>api.executionScopeInTransaction(db,actor,{runId,mode})),
    verifyInitialMessage:async(run,message,acceptedAt)=>{
-    const hint=await skillHttpRunHint(run,name=>applicationSkillSource(name)),date={type:'text' as const,text:runDateLine(new Date(acceptedAt))},images=message.content.filter(part=>part.type==='image')
+    const hint=await skillHttpRunHint(run,applicationSkillSource),date={type:'text' as const,text:runDateLine(new Date(acceptedAt))},images=message.content.filter(part=>part.type==='image')
     const applicationHint=run.allowedTools.includes(applicationCallToolName)?await (await applicationService()).hint(owner,run.id):undefined
     const {picked,skipped}=pickPromptImages(run.groupContext?.files??[])
     if(images.length&&(!runPorts.groupPrompt||images.length!==picked.length))return false
@@ -1286,7 +1286,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     if('error' in resolved)throw new WorkError('teloa/session-unavailable','运行技能作用域的会话不可用。')
     if(resolved.agent.session.id!==run.sessionId)throw new WorkError('teloa/forbidden','运行技能作用域与固定会话不一致。')
     await runSkillScopes.ensure(resolved.agent,{id:run.id,sessionId:run.sessionId,skills:run.skills},signal)
-  },(sessionId,installationIds,signal,database)=>resolveDshManagedRoleSkills(ctx,owner,sessionId,installationIds,id=>service.bySession(owner,id),signal,managedRunSkillPorts,database),readRoleScopes,runtimeLinks,(config,signal)=>localModelsHandler.prepareRequest(config,signal),name=>applicationSkillSource(name),requireNativeInputProvider(ctx).input,{goalObservation:resident.goal.observation,stopGoal:resident.goal.stop})
+  },(sessionId,installationIds,signal,database)=>resolveDshManagedRoleSkills(ctx,owner,sessionId,installationIds,id=>service.bySession(owner,id),signal,managedRunSkillPorts,database),readRoleScopes,runtimeLinks,(config,signal)=>localModelsHandler.prepareRequest(config,signal),(name,id)=>applicationSkillSource(name,id),requireNativeInputProvider(ctx).input,{goalObservation:resident.goal.observation,stopGoal:resident.goal.stop})
   runPorts.applicationHint=async run=>run.allowedTools.includes(applicationCallToolName)?(await applicationService()).hint(owner,run.id):undefined
   runPorts.onSubmissionError=(run,error)=>ctx.logger.warn(submissionFailureLog(run.id,error))
   runPorts.submissions={begin:async run=>new TaskRunSubmissionService((await resources.database()).pool).begin(owner,run,taskRunRuntimeId),finish:async(attempt,outcome)=>new TaskRunSubmissionService((await resources.database()).pool).finish(owner,attempt,outcome),publicationState:async run=>new TaskRunSubmissionService((await resources.database()).pool).publicationState(owner,run),recoverable:async run=>new TaskRunSubmissionService((await resources.database()).pool).recoverable(owner,run),unpublishedOwnerIds:async runId=>new TaskRunSubmissionService((await resources.database()).pool).unpublishedOwnerIds(owner,runId)}
@@ -1708,15 +1708,17 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     if('error' in resolved)throw new WorkError('teloa/session-unavailable','当前会话尚不可读取。')
     return applicationTargetInputBoundary(ownerApplicationPorts,{agent:resolved.agent,signal:new AbortController().signal},employee,resolveEmployeeMention)
   },()=>applicationExecutorStatus(runtimeRoot))
-  const applicationSkillSource=async(name:string,transaction?:Parameters<typeof readInstalledSkillBinding>[0])=>{
-    const db=transaction??await(await resources.database()).pool.connect()
+  const applicationSkillSource=async(name:string,installationId?:string)=>{
+    const db=await(await resources.database()).pool.connect()
     try{
-      const selected=await selectedManagedSkill(name,db)
+      const selected=installationId?await readSkillAvailability(db,owner,installationId):await selectedManagedSkill(name,db)
       if(!selected||selected.availability!=='enabled')return undefined
       const installation=await readInstalledSkillInstallation(db,owner,selected.installationId)
+      if(installation.native.name!==name)return undefined
       return readApplicationSkillHttpSource({skill:name,installationId:installation.id,bundleHash:installation.bundleHash})
-    }finally{if(!transaction)db.release()}
+    }finally{db.release()}
   }
+  const roleSkillHttpSources:typeof readRoleSkillHttpSources=(db,actor,role,skills)=>readRoleSkillHttpSources(db,actor,role,skills,industryModelProbe)
   const marketLibraryHandler=createMarketLibraryHandler(owner,async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new MarketLibraryService(pool,new MarketContentStore(pool,identity),identity,listMarketConfigurationAdoptions)})
   const taskHandler=createTaskHandler(owner,async()=>new TaskService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},ownerWorkAuthority),async()=>new TaskTransitions((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   async function runConversationDirectory(){
@@ -1745,7 +1747,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const autoDreamPlans=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return {pool,identity,plans:new PlanService(pool,identity,new MarketContentStore(pool,identity))}}
   const changeRoleLifecycle=async(payload:unknown,beforeCommit?:(role?:DigitalRole)=>Promise<void>)=>{
     const {pool,identity,plans}=await autoDreamPlans(),knowledge=(await resources.database()).service
-    return new RoleLifecycleService(pool,identity,{plans},(db,_owner,skill)=>applicationSkillSource(skill,db),beforeCommit,
+    return new RoleLifecycleService(pool,identity,{plans},roleSkillHttpSources,beforeCommit,
       {models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)},
       {verify:async(db,actor,role,ids,selection)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:role.scopes},id,selection?.ids.includes(id)?selection.capability:undefined)}},
       ()=>applicationExecutorStatus(runtimeRoot)
@@ -1762,8 +1764,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const skillHttpGrants=async(role:import('@teloa/contract').DigitalRole,db:Parameters<typeof readRoleIndustrySkillNames>[0]):Promise<SkillHttpGrantCandidate[]>=>{
     const stored=(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[role.id])).rows[0],grant=stored?readRoleToolGrant(stored):undefined
     let ready:Promise<boolean>|undefined
-    return skillHttpGrantCandidates([...role.skills.map(name=>({name,source:'role' as const})),...(await readRoleIndustrySkillNames(db,owner,role.id)).map(name=>({name,source:'industry' as const}))],{
-      selected:name=>selectedManagedSkill(name,db),
+    const skills=[...role.skills.map(name=>({name,source:'role' as const})),...(await readRoleIndustrySkillNames(db,owner,role.id)).map(name=>({name,source:'industry' as const}))]
+    const available=new Set((await roleSkillHttpSources(db,owner,role,skills.map(skill=>skill.name))).map(source=>source.skill))
+    return skillHttpGrantCandidates(skills,{
+      selected:async name=>available.has(name)?{availability:'enabled'}:undefined,
       configured:()=>ready??=applicationSkillHttpReady(db,owner,{kind:'employee',id:role.id},grant?.state==='active'?grant.rules:[]),
     })
   }
@@ -1950,7 +1954,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    const {pool,identity}=await autoDreamPlans(),knowledge=(await resources.database()).service,{definitions}=await businessDefinitionServices()
    const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
    const readiness=new RoleReadinessService(pool,identity,{
-    skillHttpSource:(db,_owner,skill)=>applicationSkillSource(skill,db),
+    skillHttpSource:roleSkillHttpSources,
     skills:{models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)},
     knowledge:{verify:async(db,actor,role,ids,selection)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:role.scopes},id,selection?.ids.includes(id)?selection.capability:undefined)}},
     executor:()=>applicationExecutorStatus(runtimeRoot),
@@ -2752,7 +2756,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     })
   const ownerSkillProgramAuthorizer=registerOwnerSkillProgramContext(toolRegistrationContext,{owner,policy:readTaskToolPolicy,boundary:exec=>ownerApplicationBoundary(ownerApplicationPorts,exec),caller:ownerApplicationCaller,service:applicationService,visible:async(exec,source)=>{
     const selected=await applicationSkillSource(source.skill)
-    return isDeepStrictEqual(selected,source)&&await applicationSkillVisible(exec,source.skill)
+    return isDeepStrictEqual(selected,source)&&await applicationSkillVisible(exec,source)
   }})
   registerSkillProgramTool(toolRegistrationContext,{
     executor:()=>readApplicationExecutor(runtimeRoot),
@@ -2766,24 +2770,23 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const skillHttpAuthPorts={owner,conversation:(id:string)=>service.bySession(owner,id),readTaskPolicy:async(id:string,signal:AbortSignal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})}}
   // 技能使用被拒时记录不含参数或凭据的身份审计。
   const skillHttpAudit=(event:SkillHttpAuditEvent)=>ctx.logger.info(JSON.stringify(event))
-  const applicationSkillVisible=(exec:ToolExecution,name:string)=>availabilitySync.stable(async()=>{
+  const applicationSkillVisible=(exec:ToolExecution,source:ApplicationSkillHttpSource)=>availabilitySync.stable(async()=>{
       if(!exec.agent)return false
-      const selected=await selectedManagedSkill(name)
-      if(!selected||selected.availability==='disabled')return false
+      const current=await applicationSkillSource(source.skill,source.installationId)
+      if(!isDeepStrictEqual(current,source))return false
       const agent=exec.agent,skills=ctx.agentPresets.serviceFor(agent,'skills')??ctx.skills
-      // L-6：会话视角下胜出者须是受管选定安装本身；被项目/用户/插件同名技能遮蔽即不可见，不注入。
-      return isManagedSkillWinner(await skills.get(name,{cwd:agent.session.header.cwd,scope:agent,signal:exec.signal}),managedFiles.path(selected.installationId))
+      // 执行会话的胜出者来自固定运行作用域；普通会话仍按本人选定安装核对。
+      return isManagedSkillWinner(await skills.get(source.skill,{cwd:agent.session.header.cwd,scope:agent,signal:exec.signal}),managedFiles.path(source.installationId))
     })
   registerSkillHttpApplicationTool(toolRegistrationContext,{
     owner,service:applicationService,source:applicationSkillSource,caller:applicationCaller,
     visible:applicationSkillVisible,
-    // 调用时授权两条放行路径（规格 2026-09-27 §5.2）：本人普通会话（原有路径）；任务执行会话按岗位授权 + 本人逐项勾选的技能 + 运行技能快照 + 当前受管选定安装。
+    // 本人会话采用当前选定安装；任务会话核对逐项授权、固定安装及当前启停。
     skillCaller:createSkillHttpAuthorizer({
       agents:ctx.agents,
       isRouting:isRoutingSession,
       policy:readTaskToolPolicy,
       run:async(sessionId,signal)=>{signal.throwIfAborted();return (await runService()).skillScope(owner,{sessionId})},
-      selectedInstallation:async name=>(await selectedManagedSkill(name))?.installationId,
       ordinary:async exec=>{
         const sessionId=await authorizePlanManagement(skillHttpAuthPorts,exec,'技能接口')
         if(!exec.agent||!hasActiveUserInstruction(exec.agent.session))throw new WorkError('teloa/forbidden','当前会话没有可核验的活跃用户指令。')
@@ -2794,7 +2797,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     approvalPolicy:applicationApprovalPolicy,
   })
   registerSkillApplicationHint(ctx,{
-    visible:applicationSkillVisible,
+    visible:async(exec,name)=>{const source=await applicationSkillSource(name);return !!source&&await applicationSkillVisible(exec,source)},
     warn:(skill,error)=>ctx.logger.warn(JSON.stringify({event:'skill-application.hint-skipped',skill,error:error instanceof Error?error.name:'Error'})),
   })
   // 会话内浏览/搜索评价与发表评价（规格 §13）：发表一律原生确认卡，正文过主干贴密钥闸；账号授权仍只在市场页

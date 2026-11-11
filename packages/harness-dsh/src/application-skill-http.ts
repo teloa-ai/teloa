@@ -6,16 +6,16 @@ import type {SkillHttpCaller} from './skill-http-authorization.ts'
 import {registerApplicationTool,type PreparedApplicationCall} from './application-tool.ts'
 import type {ApplicationHttpTransport} from './application-http.ts'
 
-type RuntimePorts={owner:string;service:()=>Promise<ApplicationAccessService>;source:(skill:string)=>Promise<ApplicationSkillHttpSource|undefined>;skillCaller:(exec:ToolExecution,args:unknown)=>Promise<SkillHttpCaller>;caller:(exec:ToolExecution,args:unknown)=>Promise<ApplicationCaller>;visible:(exec:ToolExecution,skill:string)=>Promise<boolean>;approvalPolicy:(exec:ToolExecution)=>string|undefined;transport?:ApplicationHttpTransport}
+type RuntimePorts={owner:string;service:()=>Promise<ApplicationAccessService>;source:(skill:string)=>Promise<ApplicationSkillHttpSource|undefined>;skillCaller:(exec:ToolExecution,args:unknown)=>Promise<SkillHttpCaller>;caller:(exec:ToolExecution,args:unknown)=>Promise<ApplicationCaller>;visible:(exec:ToolExecution,source:ApplicationSkillHttpSource)=>Promise<boolean>;approvalPolicy:(exec:ToolExecution)=>string|undefined;transport?:ApplicationHttpTransport}
 /** 每次准备和发送前都核对 Skill 及应用权限；加载 Skill 不产生应用权限。 */
 export function createSkillHttpApplicationPreparer(ports:RuntimePorts):(exec:ToolExecution)=>Promise<PreparedApplicationCall>{
  return async exec=>{
   const {skill,call}=readApplicationSkillHttpCall(exec.arguments),identity=await ports.skillCaller(exec,exec.arguments)
-  if(!await ports.visible(exec,skill))throw new WorkError('teloa/forbidden','技能未启用或不属于当前选定安装。')
-  const installed=await ports.source(skill)
+  const installed=identity.runId===undefined?await ports.source(skill):identity.source
   if(!installed)throw new WorkError('teloa/dependency-unavailable','技能安装尚未就绪。')
   const source=readApplicationSkillHttpSource(installed)
   if(source.skill!==skill)throw new WorkError('teloa/forbidden','技能安装来源不一致。')
+  if(!await ports.visible(exec,source))throw new WorkError('teloa/forbidden','技能未启用或不属于当前工作的固定安装。')
   const args={application:call.application,operation:call.operation,parameters:JSON.stringify(call.parameters)},run=await ports.caller(exec,args)
   if(identity.sessionId!==run.sessionId||identity.runId!==undefined&&(identity.runId!==run.id||identity.roleId!==run.roleId)||identity.runId===undefined&&run.roleId!==null)throw new WorkError('teloa/forbidden','技能与应用调用身份不一致。')
   exec.signal.throwIfAborted()

@@ -193,6 +193,7 @@ export {PlanSchedulerStatusService,initializePlanSchedulerStatus,type PlanSchedu
 export {SkillInstallationService,deleteIndustryUsages,readInstalledSkillInstallation,readStoredSkillInstallation,initializeSkillInstallations,type NativeSkillMetadata,type SkillInstallPreview,type SkillInstallation,type SkillInstallationPlan,type SkillInstallationFilesPort} from './market/skill-installations.ts'
 export {SkillProgramPermissionService} from './market/skill-program-permissions.ts'
 export {roleSkillProgramCandidates} from './work/role-skill-programs.ts'
+export {readRoleSkillHttpSources} from './work/role-skill-http-readiness.ts'
 export {readSkillProgramViewInTransaction,skillProgramPermitFromView} from './market/skill-program-permissions.ts'
 export {assertCurrentSkillProgramRun,readSkillProgramRunPermits} from './work/skill-program-runs.ts'
 

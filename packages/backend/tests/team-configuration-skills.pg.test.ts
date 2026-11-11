@@ -3,10 +3,13 @@ import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
 import {mkdtemp,readFile,writeFile,rm,realpath} from 'node:fs/promises'
 import {join} from 'node:path'
+import {createRequire} from 'node:module'
+import {pathToFileURL} from 'node:url'
+import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import type {PoolClient} from 'pg'
-import {WorkError,compareTeamConfiguration,readIndustrySkillUpgradePreview,type DigitalRole,type SkillAdoptionChoice,type IndustryUpdateChoices} from '@teloa/contract'
+import {WorkError,applicationCallAllowed,applicationCallToolName,applicationGrantRule,compareTeamConfiguration,readIndustrySkillUpgradePreview,skillApplicationHttpToolName,type DigitalRole,type SkillAdoptionChoice,type IndustryUpdateChoices} from '@teloa/contract'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
@@ -19,10 +22,10 @@ import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
-import {SkillInstallationService,type SkillInstallation} from '../src/market/skill-installations.ts'
+import {SkillInstallationService,readEnabledSkillInstallation,readInstalledSkillInstallation,type SkillInstallation} from '../src/market/skill-installations.ts'
 import {SkillInstallSource,type SkillInstallSourceInput} from '../src/market/skill-install-source.ts'
 import {SkillAdoptionService,type SkillRestorationVerification} from '../src/market/skill-adoptions.ts'
-import {SkillAvailabilityService} from '../src/market/skill-availability.ts'
+import {SkillAvailabilityService,readSkillAvailabilityByName} from '../src/market/skill-availability.ts'
 import {SkillSelectionService} from '../src/market/skill-selection-changes.ts'
 import {resolveRoleIndustryRunSkillBindings} from '../src/work/industry-skill-bindings.ts'
 import {TeamConfigurationRevisionService,beginTeamConfigurationChange,finishTeamConfigurationChange} from '../src/work/team-configuration-revisions.ts'
@@ -32,19 +35,33 @@ import {ManagedSkillFiles} from '../../harness-dsh/src/managed-skill-files.ts'
 import {verifySkillAdoptionTarget} from '../../harness-dsh/src/skill-adoptions.ts'
 import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
+import {ApplicationAccessService,validateApplicationGrants} from '../src/work/application-access.ts'
+import {MarketLibraryService} from '../src/market/library.ts'
+import {readRoleSkillHttpSources} from '../src/work/role-skill-http-readiness.ts'
+import {applicationPackage} from './fixtures/application-package.ts'
+import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
+import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
+import {loopWorkFixture} from '../../harness-dsh/tests/fixtures/native-loop-work-admission.ts'
+import {createManagedRunSkillVerifier,resolveManagedRunSkillsByInstallation} from '../../harness-dsh/src/managed-run-skills.ts'
+import {createManagedRunSkillScope} from '../../harness-dsh/src/managed-run-skill-scope.ts'
+import {createSkillHttpAuthorizer} from '../../harness-dsh/src/skill-http-authorization.ts'
+import {registerSkillHttpApplicationTool} from '../../harness-dsh/src/application-skill-http.ts'
+import {isManagedSkillWinner} from '../../harness-dsh/src/skill-secrets.ts'
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},bytes=(s:string)=>new TextEncoder().encode(s),hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 const fields=(role:DigitalRole)=>{const {id,ownerId,state,version,createdAt,updatedAt,...value}=role;return value}
 const signal=()=>{let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done});return {promise,resolve}}
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:12});await initializeTeloaDatabase(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
-async function fixture(t:TestContext,count=2,declared=false,scope='SOC',needsModel=false,withNative=false){
+async function fixture(t:TestContext,count=2,declared=false,scope='SOC',needsModel=false,withNative=false,newFormat=false){
  let modelReady=true;const models=async()=>modelReady?'ready' as const:'unavailable' as const
  const owner=randomUUID(),actor={ownerId:owner,scopeIds:[scope]},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),history=new TeamConfigurationRevisionService(pool)
- const atomic=async(version:string)=>(await market.import({ownerId:owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'分析方法'},metadata:{id:'restore-method',title:'分析方法',version,categories:[],...needsModel?{modelDependencies:[{catalogId:'example.reader',version:'1.0.0',usage:'extraction',required:true}]}:{}},files:[{path:'SKILL.md',bytes:bytes('---\nname: restore-method\ndescription: 分析方法\n---\n方法正文 '+version)}]})).content
+ const methodIdentity={namespace:'example.methods',name:'restore-method'}
+ const atomic=async(version:string)=>(await market.import({ownerId:owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'分析方法'},metadata:{id:'restore-method',...(newFormat?{identity:methodIdentity}:{}),title:'分析方法',version,categories:[],...needsModel?{modelDependencies:[{catalogId:'example.reader',version:'1.0.0',usage:'extraction',required:true}]}:{}},files:[{path:'SKILL.md',bytes:bytes('---\nname: restore-method\ndescription: 分析方法\n---\n方法正文 '+version)}]})).content
  const first=await atomic('1.0.0'),second=await atomic('2.0.0'),aliases=Array.from({length:count},(_,i)=>'method-'+String(i).padStart(3,'0'))
  const manifest={format:'teloa.business-package/v2',id:'restore-team',title:'研究工作',version:'1.0.0',domain:scope,description:'研究工作',resources:[{id:'analyst',kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},...aliases.map(id=>({id,kind:'skill',title:'分析方法 '+id,version:'1.0.0',required:true,source:{kind:'public',id:'restore-method',version:'1.0.0'}})),...withNative?[{id:'connection',kind:'mcp',title:'资料连接',version:'1.0.0',required:true,source:{kind:'local',path:'connection.json'}}]:[]],relations:aliases.map(to=>({kind:'role-skill',from:'analyst',to})),entrypoints:[aliases[0]]}
- const content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'研究工作'},manifestPath:'teloa.json',files:[{path:'teloa.json',bytes:bytes(JSON.stringify(manifest))},{path:'role.json',bytes:bytes(JSON.stringify({format:'teloa.role/v1',name:'分析员',kind:'employee',duty:'原职责',dataScope:'资料',executionScope:'代拟'}))},...withNative?[{path:'connection.json',bytes:bytes(JSON.stringify({format:'teloa.mcp-connection/v1',serverName:'teloa_reference',tools:['read_reference']}))}]:[]],references:aliases.map(resourceId=>({resourceId,sourceContentId:first.id,sourceItemId:'atomic-'+first.hash,sourceResourceId:'restore-method',sourceHash:first.hash}))})).content
+ const packageDefinition=newFormat?{...manifest,format:'teloa.business-package/v5',identity:{namespace:'example.teams',name:manifest.id},scope,purpose:'team',resources:manifest.resources.map(item=>({...item,identity:item.kind==='skill'?methodIdentity:{namespace:'example.teams',name:item.id}}))}:manifest
+ const content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'研究工作'},manifestPath:'teloa.json',files:[{path:'teloa.json',bytes:bytes(JSON.stringify(packageDefinition))},{path:'role.json',bytes:bytes(JSON.stringify({format:'teloa.role/v1',name:'分析员',kind:'employee',duty:'原职责',dataScope:'资料',executionScope:'代拟'}))},...withNative?[{path:'connection.json',bytes:bytes(JSON.stringify({format:'teloa.mcp-connection/v1',serverName:'teloa_reference',tools:['read_reference']}))}]:[]],references:aliases.map(resourceId=>({resourceId,sourceContentId:first.id,sourceItemId:'atomic-'+first.hash,sourceResourceId:'restore-method',sourceHash:first.hash}))})).content
  const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner),load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
  let role=(await new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('没有知识依赖')}},roles).instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(i=>i.kind==='role')!.instanceId})).role!
  if(declared)role=await roles.edit(owner,{roleId:role.id,expectedVersion:role.version,fields:{...fields(role),skills:['restore-method']}})
@@ -88,6 +105,67 @@ async function skillWork(f:Awaited<ReturnType<typeof fixture>>,installation=f.la
  const prepare=()=>runs.prepare(f.owner,command,async(_session,_role,_db,_industry,_previous,bindings)=>{assert.deepEqual(bindings,[{name:'restore-method',installationId:installation.id}]);return [{name:'restore-method',provider:'teloa-market',source:'global',description:'分析方法',content,sha256:installation.native.bodyHash,managed:{installationId:installation.id,bundleHash:bundle.bundleHash,files:bundle.files.map(file=>({path:file.path,hash:file.hash,size:file.bytes.byteLength}))}}]},undefined,undefined,async()=>'default-agent')
  return {runs,role,task,prepare}
 }
+
+test('Skill HTTP 随业务包实际采用及固定 Run 调用，停用旧安装后拒绝继续',{timeout:90000},async t=>{
+ const f=await fixture(t,1,true,'skill-application',false,false,true),{owner,role,market}=f,skill='restore-method'
+ const scoped=async<T>(work:(db:PoolClient)=>Promise<T>)=>{const db=await pool.connect();try{return await work(db)}finally{db.release()}}
+ const sourceFor=(installation:SkillInstallation)=>({skill,installationId:installation.id,bundleHash:installation.bundleHash})
+ const sources=()=>scoped(db=>readRoleSkillHttpSources(db,owner,role,[skill]))
+ assert.equal((await scoped(db=>readSkillAvailabilityByName(db,owner,skill)))?.installationId,f.old.id)
+ assert.deepEqual(await sources(),[sourceFor(f.latest)])
+ const key='test-skill-http-'+randomUUID(),received:string[]=[]
+ const upstream=createServer((req,res)=>{received.push(req.headers.authorization??'');req.resume();res.setHeader('content-type','application/json');res.end('{"result":"adopted-skill"}')})
+ await new Promise<void>(resolve=>upstream.listen(0,'127.0.0.1',resolve))
+ t.after(async()=>{upstream.closeAllConnections();await new Promise<void>(resolve=>upstream.close(()=>resolve()))})
+ const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),pack=applicationPackage({skill:false})
+ const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'受限查询应用'},manifestPath:'teloa.json',files:pack.files,references:[]})
+ const entry=(await new MarketLibraryService(pool,market,identity).install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
+ const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'只读查询',environment:'验收',baseUrl:'http://127.0.0.1:'+(upstream.address() as {port:number}).port,network:'private',state:'active'})
+ const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'员工账号',upstreamSubject:'staff-reader',action:'replace',accountConfirmed:true,material:{token:key}})
+ const subject={kind:'employee' as const,id:role.id}
+ await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:connection.id,credentialId:credential.id,state:'active'})
+ const grants=new RoleToolGrantService(pool,identity.now,async(db,actor,role,rules)=>{
+  assert.deepEqual(await readRoleSkillHttpSources(db,actor,role,[skill]),[sourceFor(f.latest)])
+  await validateApplicationGrants(db,actor,subject,rules)
+ })
+ const application='example.apps/logs',rules=[{name:skillApplicationHttpToolName,allowed:[{skill}]},applicationGrantRule([{application,connectionId:connection.id,operation:'search',parameterLimits:'{"query":["allowed"]}',confirmation:'never'}])]
+ const saved=await grants.change(owner,{roleId:role.id,expectedRoleVersion:role.version,action:'save',rules})
+ const lifecycle=new RoleLifecycleService(pool,identity,undefined,readRoleSkillHttpSources,undefined,{verify:async(db,owner,installation)=>{await f.verify(db,owner,installation)}})
+ const active=(await lifecycle.change(owner,{roleId:role.id,expectedVersion:saved.roleVersion,action:'resume',reason:'启用团队采用方法及应用授权'})).role
+
+ const native=await loopWorkFixture(t,true),{agent,ctx}=native,sessionId=agent.session.id
+ const require=createRequire(new URL('../../harness-dsh/package.json',import.meta.url)),{SkillRegistry}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-skill')).href)
+ await ctx.plugin(SkillRegistry)
+ const {TaskService}=await import('../src/work/tasks.ts'),{TaskRunService}=await import('../src/work/task-runs.ts'),{ObjectConversationService}=await import('../src/work/object-conversations.ts')
+ const task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'按固定方法查询',goal:'读取已授权日志',scope:f.scope},assignee:{roleId:active.id,expectedVersion:active.version}})
+ const conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:owner,sessionId,status:'ready'})
+ await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+ const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:async(rule,_knowledge,{db})=>validateApplicationGrants(db,owner,subject,rule),recheck:async()=>{}},roleSkillBindings:resolveRoleIndustryRunSkillBindings})
+ const reader=new SkillInstallSource(market,f.loads),files={managedFiles:f.files,getInstallation:(id:string,db?:PoolClient)=>db?readInstalledSkillInstallation(db,owner,id):scoped(client=>readInstalledSkillInstallation(client,owner,id)),readSource:(input:SkillInstallSourceInput,db?:PoolClient)=>db?new SkillInstallSource({get:(actor,input)=>market.getInTransaction(db,actor,input)},{get:(actor,input)=>f.loads.getInTransaction(db,actor,input)}).read(owner,input):reader.read(owner,input)}
+ const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:active.id,expectedRoleVersion:active.version,sessionId,expectedLinkVersion:1},async(_session,_role,db,_industry,_previous,bindings)=>resolveManagedRunSkillsByInstallation(owner,agent,bindings!.map(item=>item.installationId),AbortSignal.timeout(15000),files,db),undefined,undefined,async()=> 'default-agent')
+ assert.equal(run.skills[0]?.managed?.installationId,f.latest.id)
+ await f.change(f.old)
+ assert.deepEqual(await sources(),[sourceFor(f.old)])
+ assert.equal((await runs.claim(owner,{runId:run.id})).dispatch,true)
+ const scope=createManagedRunSkillScope(ctx,{managedRoot:f.files.root,verify:createManagedRunSkillVerifier(owner,files)})
+ await scope.ensure(agent,run,AbortSignal.timeout(10000))
+ const policy=(id:string)=>runs.toolPolicy(owner,{sessionId:id}),runFor=(id:string)=>runs.skillScope(owner,{sessionId:id})
+ registerSkillHttpApplicationTool(ctx,{owner,service:async()=>app,source:async()=>assert.fail('员工不能读取全局同名 Skill'),approvalPolicy:()=> 'never',
+  skillCaller:createSkillHttpAuthorizer({agents:ctx.agents,isRouting:()=>false,policy,run:runFor,ordinary:async()=>assert.fail('员工任务不能以本人身份执行')}),
+  caller:async(_exec,args)=>{const current=await policy(sessionId);if(!current?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(current.argumentRules,args))throw new WorkError('teloa/forbidden','应用操作未获准');return {id:run.id,roleId:run.roleId,sessionId}},
+  visible:async(exec,source)=>{
+   const installed=await scoped(db=>readEnabledSkillInstallation(db,owner,source.installationId))
+   return installed.bundleHash===source.bundleHash&&isManagedSkillWinner(await ctx.skills.get(source.skill,{cwd:agent.session.header.cwd,scope:agent,signal:exec.signal}),f.files.path(installed.id))
+  },
+ })
+ const call=(query:string)=>native.callTool(skillApplicationHttpToolName,{skill,application,operation:'search',parameters:JSON.stringify({query})},AbortSignal.timeout(10000))
+ const result=await call('allowed');assert.notEqual(result.isError,true,JSON.stringify(result.content));assert.match(JSON.stringify(result.content),/adopted-skill/)
+ assert.equal((await call('outside')).isError,true)
+ assert.deepEqual(received,['Bearer '+key]);assert.ok(!JSON.stringify(result).includes(key))
+ const audit=(await pool.query('select credential_id,request_metadata from teloa_application_call_audit where owner_id=$1 and run_id=$2',[owner,run.id])).rows
+ assert.deepEqual(audit,[{credential_id:credential.id,request_metadata:{method:'POST',path:'/search',source:sourceFor(f.latest)}}])
+ await f.disable(f.latest);assert.equal((await call('allowed')).isError,true);assert.equal(received.length,1)
+})
 
 for(const state of ['prepared','submitting','accepted','active'] as const)test('整包兼容升级保留 '+state+' 工作的原 Skill，采用切换只影响新工作',async t=>{
  const f=await fixture(t,2,true),work=await skillWork(f),run=await work.prepare()

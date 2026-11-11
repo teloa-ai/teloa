@@ -64,7 +64,7 @@ test('员工选用 Skill HTTP 后须配置真实应用操作和账号；启用�
  const permission=f.grant(),skillRule={name:'teloa_skill_http',allowed:[{skill:source.skill}]},rules=[applicationGrantRule([permission]),skillRule]
  const saved=await f.grants.change(f.owner,{roleId:employee.id,expectedRoleVersion:employee.version,action:'save',rules}),subject={kind:'employee' as const,id:employee.id}
  let current:typeof source|undefined=source,reads=0
- const lifecycle=new RoleLifecycleService(pool,identity,undefined,async(db,owner,skill)=>{assert.equal(owner,f.owner);assert.equal(skill,source.skill);await db.query('select 1');reads++;return current})
+ const lifecycle=new RoleLifecycleService(pool,identity,undefined,async(db,owner,role,skills)=>{assert.equal(owner,f.owner);assert.equal(role.id,employee.id);assert.deepEqual(skills,[source.skill]);await db.query('select 1');reads++;return current?[current]:[]})
  const input={roleId:employee.id,expectedVersion:saved.roleVersion,action:'resume',reason:'应用配置完成'},ready=async(candidate=rules,target=subject)=>{const db=await pool.connect();try{await db.query('begin');return await applicationSkillHttpReady(db,f.owner,target,candidate)}finally{await db.query('rollback');db.release()}}
  f.app.materials.read=async()=>{throw Error('就绪检查不应读取密钥材料')}
  assert.equal(await ready(),true,'命名 HTTP 操作可直接就绪，不需要 URL 映射')
@@ -726,7 +726,7 @@ test('员工 Skill 调用使用各自应用操作范围；共享账号不扩大�
  const f=await fixture(),source=skillHttpSource(),a=await f.employee('技能调用员工 A'),b=await f.employee('技能调用员工 B'),binding=await f.bind(a);await f.bind(b)
  const ra=await f.prepare(await f.enable(a,[f.grant()])),rb=await f.prepare(await f.enable(b,[f.grant('search','{"query":["safe"]}')]))
  const call=async(run:typeof ra.run,query:string)=>{
-  const caller={id:run.id,roleId:run.roleId,sessionId:run.sessionId!},ports={owner:f.owner,service:async()=>f.app,source:async()=>source,skillCaller:async()=>({sessionId:caller.sessionId,runId:caller.id,roleId:caller.roleId!}),caller:async()=>caller,visible:async()=>true,approvalPolicy:()=> 'ask'}
+  const caller={id:run.id,roleId:run.roleId,sessionId:run.sessionId!},ports={owner:f.owner,service:async()=>f.app,source:async()=>assert.fail('员工不读取全局同名安装'),skillCaller:async()=>({sessionId:caller.sessionId,runId:caller.id,roleId:caller.roleId!,source}),caller:async()=>caller,visible:async()=>true,approvalPolicy:()=> 'ask'}
   return executeApplicationCall({...ports,prepare:createSkillHttpApplicationPreparer(ports)},{name:'teloa_skill_http',callId:randomUUID(),arguments:{skill:source.skill,application:'example.apps/logs',operation:'search',parameters:JSON.stringify({query})},signal:AbortSignal.timeout(5000)} as ToolExecution,transport)
  }
  const before=requests.length
