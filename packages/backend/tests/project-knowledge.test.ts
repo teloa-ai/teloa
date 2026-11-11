@@ -24,20 +24,27 @@ import {initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
 import {ArtifactAvailabilityService} from '../src/work/artifact-availability.ts'
 import {registerProjectArtifactAccess} from '../src/work/project-artifact-access.ts'
 import {readArtifactProvenance} from '../src/work/artifact-provenance.ts'
+import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
+import {TaskService} from '../src/work/tasks.ts'
+import {HandoffService} from '../src/work/handoffs.ts'
+import {TaskTransitions} from '../src/work/task-transitions.ts'
+import {TaskRunService} from '../src/work/task-runs.ts'
+import {ObjectConversationService} from '../src/work/object-conversations.ts'
+import {taskArtifactSource} from '../src/work/artifact-task-source.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()},sha=(text:string)=>createHash('sha256').update(text).digest('hex')
 before(async()=>{container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeBusinessSpaces(pool);await initializeRoles(pool);await initializeResources(pool);await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await container?.stop()})
 const reference=(row:ProjectKnowledgeEntry)=>({projectResourceId:row.projectResourceId,resourceId:row.resourceId,resourceVersion:row.resourceVersion,sourceVersion:row.sourceVersion})
-async function fixture(){
+async function fixture(agentPresetId?:string){
  const owner=randomUUID(),sources=new Map<string,{title:string;text:string;active:boolean}>(),stats={reads:0,lists:0,current:0}
  const info=(id:string)=>{const value=sources.get(id);if(!value?.active)throw new WorkError('teloa/source-unavailable','已撤回来源');return {id,title:value.title,source:id,version:sha(value.text),bytes:Buffer.byteLength(value.text)}}
  const resources=new ResourceService(pool,{list:async()=>{stats.lists++;return {schema:'teloa.reference-list/v1',references:[...sources.keys()].map(info)}},current:async id=>{stats.current++;return info(id)},read:async(id,version)=>{stats.reads++;const item=info(id);if(item.version!==version)throw new WorkError('teloa/version-conflict','来源改版');return {...item,schema:'teloa.reference/v1',text:sources.get(id)!.text}}},identity)
  const actor={ownerId:owner,kind:'human' as const,scopeIds:['general','SOC']}
  const add=async(title:string,text:string,scopes=['general'])=>{const id='source_'+randomUUID();sources.set(id,{title,text,active:true});const draft=await resources.create(actor,{requestId:randomUUID(),title,sourceId:id,sourceVersion:sha(text),scopeIds:scopes});return resources.apply(actor,{draftId:draft.id,expectedVersion:draft.version})}
  const first=await add('调查资料','首段事实\n第二段证据\n末尾说明'),second=await add('后续线索','仅在后续线索中出现的文字')
- const roles=new RoleService(pool,identity),employee=await roles.create(owner,{requestId:randomUUID(),fields:{name:'项目调查员',kind:'employee',scopes:['general'],duty:'调查项目',dataScope:'项目资料',executionScope:'已授权工具',skills:[],knowledge:[],responsibility:{triggers:['收到任务'],autonomousActions:['读取'],confirmationPoints:['外发'],escalationRules:['权限不足'],deliveryChecks:['引用来源']}}})
+ const roles=new RoleService(pool,identity),employee=await roles.create(owner,{requestId:randomUUID(),fields:{name:'项目调查员',kind:'employee',scopes:['general'],duty:'调查项目',dataScope:'项目资料',executionScope:'已授权工具',skills:[],knowledge:[],responsibility:{triggers:['收到任务'],autonomousActions:['读取'],confirmationPoints:['外发'],escalationRules:['权限不足'],deliveryChecks:['引用来源']},...agentPresetId?{runtimeConfig:{agentPresetId}}:{}}})
  const projects=new ProjectService(pool,identity),project=await projects.create(owner,{requestId:randomUUID(),fields:{scope:'general',title:'调查项目',goal:'核对来源',state:'planning',dueDate:null,links:[{kind:'resource',id:first.id}],references:[]}})
  const members=new ProjectEmployeeService(pool)
  await members.change(owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:employee.id,state:'active'}]})
@@ -185,6 +192,58 @@ test('真实 PG：伪造上下文、项目参数、换会话与移出成员均�
  await assert.rejects(f.service.read(f.owner,f.prepared,ref),{code:'teloa/version-conflict'})
  const fresh=await f.started('worker','after-rejoin');assert.ok(fresh.binding.generation>f.prepared.binding.generation)
  assert.equal((await f.service.list(f.owner,fresh,{})).rows[0]!.pinned,false)
+})
+test('项目成员完成一项员工任务后仍可在新任务读取资料，手动移出立即撤回访问',async t=>{
+ await initializeTeloaDatabase(pool)
+ const f=await fixture('teloa-standard');t.after(()=>f.runtime.dispose())
+ const tasks=new TaskService(pool,identity),handoffs=new HandoffService(pool,identity),transitions=new TaskTransitions(pool,identity)
+ const createTask=async(title:string)=>{
+  const task=await tasks.create(f.owner,{requestId:randomUUID(),fields:{title,goal:'核对项目资料',scope:'general'}})
+  const {id,ownerId,version,createdAt,updatedAt,...fields}=(await f.projects.list(f.owner,{scope:'general'})).find(row=>row.id===f.project.id)!
+  await f.projects.edit(f.owner,{projectId:id,expectedVersion:version,fields:{...fields,links:[...fields.links,{kind:'task',id:task.id}]}})
+  return (await handoffs.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,
+   target:{kind:'role',roleId:f.employee.id,expectedRoleVersion:f.employee.version},note:'交办给已在项目名单中的员工',
+  })).task
+ }
+ const actorFor=(taskId:string,sessionId:string)=>{
+  f.actors.set(sessionId,{sessionId,title:'项目任务',scope:'general',scopes:['general'],submitted:false,running:false,
+   kind:'task',taskId,roleId:f.employee.id,roleKind:'employee',roleVersion:f.employee.version})
+ }
+ const first=await createTask('首次调查'),sessionId=randomUUID(),conversationId=randomUUID()
+ actorFor(first.id,sessionId)
+ const inspect=async()=>({id:conversationId,sessionId,ownerId:f.owner,status:'ready'})
+ await new ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:first.id,
+  expectedObjectVersion:first.version,sessionId,expectedLinkVersion:0,action:'link',
+ })
+ const runs=new TaskRunService(pool,identity,inspect)
+ const run=await runs.prepare(f.owner,{requestId:randomUUID(),taskId:first.id,expectedTaskVersion:first.version,sessionId,
+  expectedLinkVersion:1,roleId:f.employee.id,expectedRoleVersion:f.employee.version,
+ })
+ await runs.claim(f.owner,{runId:run.id})
+ const prepared=await f.started(sessionId),ref=reference((await f.service.list(f.owner,prepared,{})).rows[0]!)
+ assert.match((await f.service.read(f.owner,prepared,ref)).excerpt,/第二段证据/)
+ await runs.record(f.owner,{runId:run.id,sessionId,nativeRequestId:run.nativeRequestId,evidence:{state:'ended',turn:1,messageSeq:2,endSeq:3,reason:'completed'}})
+ const artifacts=new ArtifactService(pool,identity,async(owner,source,db)=>({source:await taskArtifactSource(db,owner,source.id,true),sessionIds:[sessionId]}))
+ const artifact=await artifacts.create(f.owner,{requestId:randomUUID(),source:await taskArtifactSource(pool,f.owner,first.id,false),
+  content:{title:'调查报告',sections:[{id:'summary',title:'结论',text:'已核对项目证据'}],snapshotIds:[],note:'本人保存'},
+ })
+ const waiting=(await tasks.list(f.owner,{})).find(row=>row.id===first.id)!
+ const complete=await transitions.change(f.owner,{requestId:randomUUID(),taskId:first.id,expectedVersion:waiting.version,
+  action:'complete',artifact:{id:artifact.artifactId,version:artifact.number},note:'本人验收',
+ })
+ assert.equal(complete.state,'completed')
+ const after=await f.members.list(f.owner,{projectId:f.project.id})
+ assert.equal(after.revision,1)
+ assert.deepEqual(after.rows.map(row=>[row.roleId,row.state]),[[f.employee.id,'active']])
+
+ const next=await createTask('后续调查'),nextSession=randomUUID()
+ actorFor(next.id,nextSession)
+ const fresh=await f.started(nextSession),freshRef=reference((await f.service.list(f.owner,fresh,{})).rows[0]!)
+ assert.match((await f.service.read(f.owner,fresh,freshRef)).excerpt,/第二段证据/)
+ await f.members.change(f.owner,{requestId:randomUUID(),projectId:f.project.id,expectedRevision:after.revision,changes:[{roleId:f.employee.id,state:'removed'}]})
+ await assert.rejects(f.service.read(f.owner,fresh,freshRef),{code:'teloa/version-conflict'})
+ await assert.rejects(f.runtime.prepare(f.owner,{sessionId:nextSession,messageId:'after-removal',query:'读取调查资料'}),{code:'teloa/forbidden'})
+ assert.equal((await f.service.list(f.owner,f.parent,{})).rows[0]!.resourceId,f.first.id)
 })
 test('真实 PG：资料解绑或源撤回使已用上下文换代，旧缓存和派生会话不能继续消费',async t=>{
  const f=await fixture();t.after(()=>f.runtime.dispose())
