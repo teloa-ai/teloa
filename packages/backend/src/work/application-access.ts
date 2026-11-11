@@ -390,7 +390,14 @@ export class ApplicationAccessService{
    if((prior?.version??0)!==version||!old&&row.action!=='replace')throw new WorkError('teloa/version-conflict','调用身份已变化，请重新读取。')
    if(old&&(old.credential.connectionId!==connectionId||old.credential.upstreamSubject!==upstreamSubject))throw new WorkError('teloa/conflict','更换账号请新建调用身份，不能作为同账号密钥轮换。')
    if(row.action==='confirm'&&old?.credential.state!=='pending')throw new WorkError('teloa/conflict','只能确认当前待核验的密钥版本。')
-   if(material){validateApplicationMaterial(c,material);await this.materials.put(owner,materialId,material)}
+   if(material){
+    validateApplicationMaterial(c,material)
+    if(old&&c.definition.authentication.kind==='basic'){
+     const previous=await this.materials.read(owner,old.materialId)
+     if(previous.username!==material.username)throw new WorkError('teloa/conflict','更换登录名请新建调用身份。')
+    }
+    await this.materials.put(owner,materialId,material)
+   }
    const value=readApplicationCredential({id,version:version+1,connectionId,name,upstreamSubject,state:row.action==='revoke'?'revoked':row.action==='confirm'||row.accountConfirmed?'confirmed':'pending',materialRevision:(old?.credential.materialRevision??0)+(material?1:0),authorizationVersion:(old?.credential.authorizationVersion??1)+(old&&row.action==='revoke'?1:0)})
    await db.query('insert into teloa_application_credentials values($1,$2,$3,$4,$5) on conflict(owner_id,id) do update set version=excluded.version,value=excluded.value',[owner,id,value.version,connectionId,JSON.stringify({credential:value,materialId:material?materialId:old!.materialId})]);return value
   },assertCurrent,material?async()=>{await this.materials.put(owner,materialId,material)}:undefined)

@@ -66,13 +66,13 @@ export async function loopWorkFixture(t:TestContext,original=false,persistenceRo
  const {agent}=await ctx.agents.create({sessionId:SessionId('loop-work-a'),agentOptions:{provider:'loop-test',model:'loop-model'}})
  const events:SessionEvent[]=[];ctx.on('session/event',(session,event)=>{if(session===agent.session)events.push(event)},{global:true})
  return {ctx,agent,loop,adapter,events,packageRoot:pkg?.root,
-  stageUserInstruction(text:string){
-   agent.session.append('turn/start',{turn:0} as never)
+  stageUserInstruction(text:string,target=agent){
+   target.session.append('turn/start',{turn:0} as never)
    const message=createUserMessage({source:{kind:'user'},content:[{type:'text',text}]})
-   agent.session.append('user/message',message,{surfaceOp:'append'});return message
+   target.session.append('user/message',message,{surfaceOp:'append'});return message
   },
-  callTool(name:string,args:Record<string,unknown>,signal:AbortSignal){
-   return ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(randomUUID()),signal})
+  callTool(name:string,args:Record<string,unknown>,signal:AbortSignal,target=agent){
+   return ctx.tools.execute({agent:target,name,arguments:args,callId:ToolCallId(randomUUID()),signal})
   },
   async send(rpcId='loop-input'){
    const message=createUserMessage({source:{kind:'user',rpcId},content:[{type:'text',text:'真实Loop SDK接缝验收'}]})

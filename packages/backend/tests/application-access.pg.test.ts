@@ -88,15 +88,17 @@ before(async()=>{
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+(server.address() as {port:number}).port
 },{timeout:180000})
 after(async()=>{transport.dispose();server?.closeAllConnections();await new Promise<void>(resolve=>server?server.close(()=>resolve()):resolve());await pool?.end();await container?.stop()})
-async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;oauth?:ApplicationOAuth}={}){
+async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;oauth?:ApplicationOAuth;basic?:boolean}={}){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),materials=applicationMaterialStore(memoryCredentialPort()),app=new ApplicationAccessService(pool,market,materials,identity),pack=applicationPackage({skill:false,oauth:!!options.oauth})
  assert.equal(pack.definition.capabilities.kind,'http');if(pack.definition.capabilities.kind!=='http')throw Error()
+ if(options.basic)pack.definition.authentication={kind:'basic'}
  pack.definition.capabilities.operations.push({id:'remove',title:'删除记录',description:'删除指定记录',effect:'write',method:'DELETE',path:'/records/{record}',parameters:[{name:'record',title:'记录编号',type:'string',required:true,in:'path',target:'record'}]},{id:'uncertain',title:'模拟不确定写入',description:'返回前连接中断',effect:'write',method:'POST',path:'/drop',parameters:[]})
  pack.files.find(row=>row.path==='app.json')!.bytes=new TextEncoder().encode(JSON.stringify(pack.definition))
  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'应用验收'},manifestPath:'teloa.json',files:pack.files,references:[]})
  const entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
  const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志服务',environment:'验收',baseUrl:options.baseUrl??(options.publicHttp?'https://logs.example.com':origin),network:options.publicHttp?'public':'private',...(options.tls?{tls:options.tls}:{}),...(options.proxy?{proxy:options.proxy}:{}),...(options.oauth?{oauth:options.oauth}:{}),state:'active'})
- const key='teloa-test-'+randomUUID(),credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'共享只读账号',upstreamSubject:'team-account',action:'replace',accountConfirmed:true,material:options.oauth?{clientSecret:key}:{token:key}})
+ const key='teloa-test-'+randomUUID(),material=options.oauth?{clientSecret:key}:options.basic?{username:'team-reader',password:key}:{token:key}
+ const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'共享只读账号',upstreamSubject:'team-account',action:'replace',accountConfirmed:true,material})
  const roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules))
  const employee=async(name:string,scopes=['general'])=>{const created=await roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes,duty:'核对日志',dataScope:'已授权日志',executionScope:'明确操作',skills:[],knowledge:[],runtimeConfig:{agentPresetId:'security-analyst'},responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}}});return (await lifecycle.change(owner,{roleId:created.id,expectedVersion:created.version,action:'pause',reason:'配置应用身份'})).role}
  const bind=(role:DigitalRole)=>app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'})
@@ -354,6 +356,28 @@ test('同账号人工确认的密钥轮换继续旧运行；未确认轮换先�
  await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:pending.id,expectedVersion:pending.version,connectionId:f.connection.id,name:pending.name,upstreamSubject:pending.upstreamSubject,action:'confirm'})
  const output=await work.execute();assert.ok(!output.includes(next));assert.equal(requests.at(-1)!.authorization,'Bearer '+next)
  await assert.rejects(f.app.saveCredential(f.owner,{requestId:randomUUID(),id:pending.id,expectedVersion:pending.version+1,connectionId:f.connection.id,name:pending.name,upstreamSubject:'different-account',action:'replace',accountConfirmed:true,material:{token:'another-key'}}),{code:'teloa/conflict'})
+})
+
+test('Basic 密码可按原登录名轮换，换登录名必须新建身份并重新准备运行',async()=>{
+ const f=await fixture({basic:true}),employee=await f.employee('Basic 轮换员工'),binding=await f.bind(employee)
+ const active=await f.enable(employee,[f.grant()]),work=await f.prepare(active),password='rotated-'+randomUUID()
+ const basic=(username:string,password:string)=>'Basic '+Buffer.from(username+':'+password).toString('base64')
+ const replace={id:f.credential.id,expectedVersion:f.credential.version,connectionId:f.connection.id,name:f.credential.name,upstreamSubject:f.credential.upstreamSubject,action:'replace',accountConfirmed:true}
+ await work.execute();assert.equal(requests.at(-1)?.authorization,basic('team-reader',f.key))
+ const invalid={...replace,requestId:randomUUID(),material:{username:'another-user',password}}
+ await assert.rejects(f.app.saveCredential(f.owner,invalid),{code:'teloa/conflict'})
+ assert.deepEqual((await f.app.list(f.owner,{})).credentials,[f.credential])
+ const rotated=await f.app.saveCredential(f.owner,{...replace,requestId:randomUUID(),material:{username:'team-reader',password}})
+ assert.equal(rotated.authorizationVersion,f.credential.authorizationVersion)
+ await work.execute();assert.equal(requests.at(-1)?.authorization,basic('team-reader',password))
+ const changed=await f.app.saveCredential(f.owner,{requestId:randomUUID(),expectedVersion:0,connectionId:f.connection.id,name:'新登录账号',upstreamSubject:'new-team-account',action:'replace',accountConfirmed:true,material:{username:'another-user',password}})
+ const paused=(await f.lifecycle.change(f.owner,{roleId:active.id,expectedVersion:active.version,action:'pause',reason:'明确更换账号'})).role
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject:binding.subject,connectionId:binding.connectionId,credentialId:changed.id,state:'active'})
+ const resumed=(await f.lifecycle.change(f.owner,{roleId:paused.id,expectedVersion:paused.version,action:'resume',reason:'新账号已准备'})).role
+ const calls=requests.length
+ await assert.rejects(f.app.authorize(f.owner,{id:work.run.id,roleId:active.id,sessionId:work.run.sessionId},{application:'example.apps/logs',operation:'search',parameters:{query:'allowed'}}),{code:'teloa/version-conflict'})
+ await assert.rejects(work.execute(),{code:'teloa/forbidden'});assert.equal(requests.length,calls)
+ await (await f.prepare(resumed)).execute();assert.equal(requests.at(-1)?.authorization,basic('another-user',password))
 })
 
 test('撤销单个员工绑定不影响共享 Key 的其他员工，重新绑定也不能复活旧运行',async()=>{

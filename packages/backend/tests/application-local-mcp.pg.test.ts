@@ -18,6 +18,9 @@ import {MarketContentStore} from '../src/market/content-store.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
 import {ApplicationAccessService,validateApplicationGrants} from '../src/work/application-access.ts'
 import {ApplicationManagementService} from '../src/work/application-management.ts'
+import {BusinessSpaceService} from '../src/work/business-spaces.ts'
+import {BusinessScopeService} from '../src/work/business-scopes.ts'
+import {ConversationWorkService} from '../src/work/conversation-work.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {RoleToolGrantService} from '../src/work/role-tool-grants.ts'
@@ -33,8 +36,10 @@ import {createApplicationMcpRuntime} from '../../harness-dsh/src/application-mcp
 import {createApplicationLocalMcpRuntime} from '../../harness-dsh/src/application-mcp-local.ts'
 import {createApplicationProgramProvider,readApplicationExecutor,type ApplicationProgramProvider} from '../../harness-dsh/src/application-program-provider.ts'
 import {createApplicationHttpTransport} from '../../harness-dsh/src/application-http.ts'
-import {executeApplicationCall} from '../../harness-dsh/src/application-tool.ts'
+import {executeApplicationCall,registerApplicationTool} from '../../harness-dsh/src/application-tool.ts'
+import {applicationDescribeToolName,createOwnerApplicationCaller,registerApplicationConversationTools} from '../../harness-dsh/src/application-conversation.ts'
 import {protectedRootsFor,guardDecision} from '../../harness-dsh/src/credential-guards.ts'
+import {loopWorkFixture} from '../../harness-dsh/tests/fixtures/native-loop-work-admission.ts'
 
 const identity={id:randomUUID,now:()=>new Date().toISOString()},hash=(value:Uint8Array|string)=>createHash('sha256').update(value).digest('hex'),image=(await readFile(new URL('../../../Dockerfile',import.meta.url),'utf8')).match(/^FROM (\S+)/)![1]!
 const filesystemLock=await readFile(new URL('../../harness-dsh/tests/fixtures/container-mcp-filesystem.package-lock.json',import.meta.url)),filesystemPackage=JSON.parse(filesystemLock.toString()).packages['node_modules/@modelcontextprotocol/server-filesystem']
@@ -127,6 +132,71 @@ test('在途任务收到本地 MCP 工具变更通知后合并重读，旧工具
  assert.equal(calls,1)
 })
 
+test('真实本人对话跨业务域使用本人的本地 MCP 授权，员工任务和共享账号仍各自限制操作',{timeout:120000},async t=>{
+ const token='owner-local-'+randomUUID(),accounts=new Map<string,string[]>([[token,['read_logs']]]),calls:string[]=[]
+ const server=createServer((req,res)=>{
+  const key=(req.headers.authorization??'').replace(/^Bearer /,''),names=accounts.get(key)
+  if(!names){res.writeHead(401).end();return}
+  res.setHeader('content-type','application/json')
+  if(req.method==='GET'&&req.url==='/catalog'){res.end(JSON.stringify(names.map(name=>({name,inputSchema:{type:'object',properties:{},additionalProperties:false}}))));return}
+  if(req.method==='POST'&&req.url==='/call'){calls.push(key);res.end('{}');return}
+  res.writeHead(404).end()
+ })
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
+ t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))})
+ const scope='identity-operations',otherScope='identity-review',baseUrl='http://127.0.0.1:'+(server.address() as {port:number}).port
+ const f=await fixture(t,{script:localMcpCatalogProgram(),baseUrl,scope}),{owner,app,connection}=f
+ const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
+ for(const domain of [scope,otherScope])await BusinessScopeService.ensure(pool,owner,{spaceId:space.id,kind:'domain',scope:domain,title:domain})
+ const worker=await f.employee('操作员工')
+ await f.permit('grant',0)
+ const workerIdentity=await app.resolveIdentity(owner,worker.binding.subject,connection.id),workerToken=(await app.materials.read(owner,workerIdentity.materialId!)).token!
+ accounts.set(workerToken,['read_logs','employee_search'])
+ await f.discover(worker);await f.enable(worker,['employee_search']);const task=await f.work(worker)
+ const subject={kind:'owner' as const},credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'本人账号',upstreamSubject:'owner',action:'replace',accountConfirmed:true,material:{token}})
+ const bind=(expectedVersion:number,credentialId:string,state:'active'|'revoked'='active')=>app.saveBinding(owner,{requestId:randomUUID(),expectedVersion,subject,connectionId:connection.id,credentialId,state})
+ const ownerBinding=await bind(0,credential.id)
+ const grantRead=async(expectedVersion:number)=>{
+  const catalog=await f.runtime.discover({requestId:randomUUID(),subject,connectionId:connection.id})
+  const tool=catalog.tools.find(tool=>tool.name==='read_logs')!
+  return app.saveOwnerPermissions(owner,{requestId:randomUUID(),expectedVersion,grants:[{application:'example.apps/local',connectionId:connection.id,operation:tool.name,toolHash:tool.hash,toolRevision:tool.revision,parameterLimits:'{}',confirmation:'never'}]})
+ }
+ await grantRead(0)
+
+ const native=await loopWorkFixture(t,true),{agent,ctx}=native
+ const {agent:review}=await ctx.agents.create({sessionId:randomUUID() as typeof agent.session.id,agentOptions:{provider:'loop-test',model:'loop-model'}})
+ const inspect=async(sessionId:string)=>{assert.ok(ctx.agents.get(sessionId as typeof agent.session.id));return {ownerId:owner,sessionId,status:'ready' as const,submitted:false}}
+ const contexts=new ConversationWorkService(pool,identity.now,async(_owner,sessionId)=>inspect(sessionId)),service=async()=>app
+ const caller=createOwnerApplicationCaller({service,authorization:{owner,conversation:inspect,readTaskPolicy:async()=>null,isRoleConversation:async()=>false,isTaskConversation:async()=>false,binding:async()=>undefined,context:sessionId=>contexts.context(owner,{sessionId}),scopes:()=>new BusinessScopeService(pool).authorizationLabels(owner)},eligible:async exec=>!!exec.agent&&ctx.agents.get(exec.agent.session.id)===exec.agent,employeeMention:async()=>null,project:async()=>null})
+ registerApplicationConversationTools(ctx,{owner,service,caller})
+ registerApplicationTool(ctx,{owner,service,caller,mcp:f.runtime,approvalPolicy:()=> 'never'})
+ const start=async(target:typeof agent,scopeId:string)=>{
+  const sessionId=target.session.id
+  await contexts.setContext(owner,{requestId:randomUUID(),sessionId,scopeId,roleId:null,expectedVersion:0})
+  native.stageUserInstruction('读取已授权日志',target);await contexts.freeze(owner,{sessionId})
+ }
+ const application='example.apps/local',invoke=(target:typeof agent,operation:string)=>native.callTool(applicationCallToolName,{application,operation,parameters:'{}'},AbortSignal.timeout(30000),target)
+ const describe=(target:typeof agent)=>native.callTool(applicationDescribeToolName,{application},AbortSignal.timeout(10000),target)
+ const read=async(target:typeof agent)=>{const result=await invoke(target,'read_logs');assert.notEqual(result.isError,true,JSON.stringify(result.content))}
+ await start(agent,scope);await read(agent)
+ await start(review,otherScope);await read(review)
+ assert.match(JSON.stringify(await describe(review)),/read_logs/)
+ assert.equal((await invoke(review,'employee_search')).isError,true)
+ await task.execute('employee_search',{});await assert.rejects(task.execute('read_logs',{}),{code:'teloa/forbidden'})
+ assert.deepEqual(calls,[token,token,workerToken])
+
+ const shared=await bind(ownerBinding.version,worker.credential.id);await grantRead(1)
+ assert.equal((await invoke(review,'read_logs')).isError,true,'旧本人指令不能随绑定变更接续')
+ native.stageUserInstruction('用明确共享的账号读取日志',review)
+ await read(review)
+ assert.doesNotMatch(JSON.stringify(await describe(review)),/employee_search/)
+ assert.equal((await invoke(review,'employee_search')).isError,true)
+ await bind(shared.version,worker.credential.id,'revoked')
+ native.stageUserInstruction('核对失效的本人账号',review);assert.equal((await invoke(review,'read_logs')).isError,true)
+ await task.execute('employee_search',{});assert.deepEqual(calls,[token,token,workerToken,workerToken,workerToken])
+ assert.equal(native.adapter.requests.length,0,'工具执行走原生入口，指令输入由测试提供')
+})
+
 // 仅在测试注入的 MCP 程序：普通 JSON-RPC、受控 HTTP 及可观察的后台请求；不作为可导入产品资源。
 const networkProgram=`import readline from 'node:readline';
 const reply=(id,result)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,result})+'\\n');
@@ -143,6 +213,35 @@ test('容器 HTTP 固定真实账号与连接；空闲后台请求拒绝，取�
  const stop=new AbortController(),callId=randomUUID(),inflight=task.execute('request',{path:'/delay'},callId,stop.signal);void inflight.catch(()=>{});await waitFor(async()=>pending.length===1);stop.abort();await assert.rejects(inflight,e=>e instanceof WorkError&&e.details?.reason==='application-outcome-unknown');await waitFor(async()=>(await f.containers()).length===0)
  const same=await task.execute('request',{path:'/delay'},callId);assert.match(same,/unknown/);assert.equal(received.length,2)
  const audits=(await pool.query('select outcome from teloa_application_call_audit where owner_id=$1 and outcome=\'unknown\'',[f.owner])).rows;assert.equal(audits.length,1)
+})
+
+test('本地 MCP 在已发请求之后轮换同账号密钥，审计保留原材料且同任务下一次调用用新密钥',{timeout:120000},async t=>{
+ const received:{path:string;authorization:string}[]=[]
+ let waiting:ServerResponse|undefined
+ const server=createServer(async(req,res)=>{
+  for await(const _ of req){}received.push({path:req.url!,authorization:req.headers.authorization??''})
+  res.setHeader('content-type','application/json')
+  if(req.url==='/held'){waiting=res;return}
+  res.end('{"ok":true}')
+ })
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
+ t.after(async()=>{waiting?.end('{}');server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))})
+ const baseUrl='http://127.0.0.1:'+(server.address() as {port:number}).port,f=await fixture(t,{script:networkProgram,baseUrl}),worker=await f.employee('在途轮换员工')
+ await f.permit('grant',0);await f.discover(worker);await f.enable(worker,['request'])
+ const task=await f.work(worker),original=worker.credential,identity=await f.app.resolveIdentity(f.owner,worker.binding.subject,f.connection.id),oldToken=(await f.app.materials.read(f.owner,identity.materialId!)).token!
+ const callId=randomUUID(),inflight=task.execute('request',{path:'/held'},callId);void inflight.catch(()=>{})
+ await waitFor(async()=>!!waiting)
+ const nextToken='rotated-local-'+randomUUID(),change={id:original.id,connectionId:f.connection.id,name:original.name,upstreamSubject:original.upstreamSubject}
+ const pending=await f.app.saveCredential(f.owner,{...change,requestId:randomUUID(),expectedVersion:original.version,action:'replace',accountConfirmed:false,material:{token:nextToken}})
+ await assert.rejects(task.execute('request',{path:'/ok'}),{code:'teloa/dependency-unavailable'});assert.equal(received.length,1)
+ const current=await f.app.saveCredential(f.owner,{...change,requestId:randomUUID(),expectedVersion:pending.version,action:'confirm'})
+ waiting!.end('{"ok":true}')
+ await assert.rejects(inflight,error=>error instanceof WorkError&&error.details?.reason==='application-outcome-unknown')
+ assert.match(await task.execute('request',{path:'/held'},callId),/unknown/)
+ assert.match(body(await task.execute('request',{path:'/ok'})),/ok/)
+ assert.deepEqual(received,[{path:'/held',authorization:'Bearer '+oldToken},{path:'/ok',authorization:'Bearer '+nextToken}])
+ const audit=(await pool.query('select credential_id,material_revision,outcome from teloa_application_call_audit where owner_id=$1 and run_id=$2 order by material_revision',[f.owner,task.run.id])).rows
+ assert.deepEqual(audit,[{credential_id:original.id,material_revision:original.materialRevision,outcome:'unknown'},{credential_id:original.id,material_revision:current.materialRevision,outcome:'complete'}])
 })
 
 test('执行器控制材料与代码缓存不能经模型文件入口访问；缺失、不安全或软链接令牌拒绝',async t=>{

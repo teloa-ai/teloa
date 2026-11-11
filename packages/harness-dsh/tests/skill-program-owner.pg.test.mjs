@@ -84,13 +84,15 @@ async function fixture(t,scenario){
  return {owner,native,app,binding,connection,credential,key,changeProgram,requests,caller,get codeReads(){return codeReads}}
 }
 
-for(const scenario of ['allow','reject','program-regrant','binding-regrant','before-tool-regrant','before-tool-grant','unknown'])test(`真实本人脚本指令、原生审核与容器贯通：${scenario}`,{timeout:120000},async t=>{
+for(const scenario of ['allow','credential-rotation','reject','program-regrant','binding-regrant','before-tool-regrant','before-tool-grant','unknown'])test(`真实本人脚本指令、原生审核与容器贯通：${scenario}`,{timeout:120000},async t=>{
  const f=await fixture(t,scenario),{native}=f,{ctx,agent,adapter}=native
+ const success=['allow','credential-rotation'].includes(scenario),sent=success||scenario==='unknown',key=scenario==='credential-rotation'?'rotated-owner-'+randomUUID():f.key
  let asks=0
  ctx.on('approval/request',async()=>{
   asks++
   if(scenario==='program-regrant'){await f.changeProgram('revoke');await f.changeProgram('grant')}
   if(scenario==='binding-regrant'){const revoked=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:f.binding.version,subject:f.binding.subject,connectionId:f.connection.id,credentialId:f.credential.id,state:'revoked'});await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:revoked.version,subject:revoked.subject,connectionId:f.connection.id,credentialId:f.credential.id,state:'active'})}
+  if(scenario==='credential-rotation'){const c=f.credential;await f.app.saveCredential(f.owner,{id:c.id,expectedVersion:c.version,requestId:randomUUID(),connectionId:c.connectionId,name:c.name,upstreamSubject:c.upstreamSubject,action:'replace',accountConfirmed:true,material:{token:key}})}
   return scenario==='reject'?'rejected':'allowed-once'
  })
  if(scenario.startsWith('before-tool-')){
@@ -102,14 +104,14 @@ for(const scenario of ['allow','reject','program-regrant','binding-regrant','bef
  const requestId=randomUUID(),message=createUserMessage({source:{kind:'user',rpcId:requestId},content:[{type:'text',text:'请使用 owner-check 的 main 脚本查询 error 日志'}]})
  await native.work.withNewInput(agent,message,{producer:'prompt',identity:requestId},()=>agent.followup(message));await agent.whenIdle()
  const events=agent.session.snapshotEvents(),result=events.find(event=>event.type==='tool/result'&&event.data.message.toolCallId==='owner-script')
- assert.ok(result,JSON.stringify(events));assert.equal(result.data.message.isError,scenario!=='allow',JSON.stringify(result.data.message));assert.equal(asks,scenario.startsWith('before-tool-')?0:1,JSON.stringify(result.data.message))
- assert.equal(f.codeReads,scenario.startsWith('before-tool-')?0:1);assert.equal(f.requests.length,['allow','unknown'].includes(scenario)?1:0)
- if(f.requests.length)assert.deepEqual(f.requests,[{authorization:'Bearer '+f.key,path:'/search',body:'{"query":"error"}'}])
+ assert.ok(result,JSON.stringify(events));assert.equal(result.data.message.isError,!success,JSON.stringify(result.data.message));assert.equal(asks,scenario.startsWith('before-tool-')?0:1,JSON.stringify(result.data.message))
+ assert.equal(f.codeReads,scenario.startsWith('before-tool-')?0:1);assert.equal(f.requests.length,sent?1:0)
+ if(sent)assert.deepEqual(f.requests,[{authorization:'Bearer '+key,path:'/search',body:'{"query":"error"}'}])
  const contexts=(await pool.query('select * from teloa_skill_program_conversation_permits where owner_id=$1',[f.owner])).rows,audit=(await pool.query('select * from teloa_application_call_audit where owner_id=$1',[f.owner])).rows
  assert.equal(contexts.length,1);assert.equal(contexts[0].value.programs.length,scenario==='before-tool-grant'?0:1)
- assert.equal(audit.length,['allow','unknown'].includes(scenario)?1:0)
- if(audit.length){assert.equal(audit[0].run_id,contexts[0].context_id);assert.equal(audit[0].connection_id,f.connection.id);assert.equal(audit[0].credential_id,f.credential.id);assert.equal(audit[0].outcome,scenario==='allow'?'complete':'unknown')}
- if(scenario==='allow')assert.match(JSON.stringify(result),/owner-result/)
- assert.equal(JSON.stringify({events,audit,contexts}).includes(f.key),false,'真实回显、原生日志、审计和固定许可不泄露密钥')
+ assert.equal(audit.length,sent?1:0)
+ if(sent){assert.equal(audit[0].run_id,contexts[0].context_id);assert.equal(audit[0].connection_id,f.connection.id);assert.equal(audit[0].credential_id,f.credential.id);assert.equal(audit[0].material_revision,scenario==='credential-rotation'?2:1);assert.equal(audit[0].outcome,success?'complete':'unknown')}
+ if(success)assert.match(JSON.stringify(result),/owner-result/)
+ const evidenceText=JSON.stringify({events,audit,contexts});assert.ok(!evidenceText.includes(f.key)&&!evidenceText.includes(key),'真实回显、原生日志、审计和固定许可不泄露密钥')
  assert.deepEqual(await containers(),[])
 })

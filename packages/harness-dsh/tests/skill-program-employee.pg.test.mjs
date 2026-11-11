@@ -108,8 +108,9 @@ async function fixture(t,scenario){
  return {owner,native,run,runs,role,grants,app,binding,connection,credential,key,programSource,permissions,changeProgram,currentPermits,requests,policy}
 }
 
-for(const scenario of ['allow','reject','program-regrant','binding-regrant','employee-revoke','unknown'])test(`真实员工脚本、应用身份与容器贯通：${scenario}`,{timeout:120000},async t=>{
+for(const scenario of ['allow','credential-rotation','reject','program-regrant','binding-regrant','employee-revoke','unknown'])test(`真实员工脚本、应用身份与容器贯通：${scenario}`,{timeout:120000},async t=>{
  const f=await fixture(t,scenario),{native,run}=f,{ctx,agent,adapter}=native
+ const success=['allow','credential-rotation'].includes(scenario),sent=success||scenario==='unknown',key=scenario==='credential-rotation'?'rotated-employee-'+randomUUID():f.key
  const original=await f.currentPermits(run),snapshots=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,run.id])).rows
  assert.equal(original.length,1);assert.equal(snapshots.length,1)
  let asks=0
@@ -118,6 +119,7 @@ for(const scenario of ['allow','reject','program-regrant','binding-regrant','emp
   if(scenario==='program-regrant'){await f.changeProgram('revoke');await f.changeProgram('grant')}
   if(scenario==='binding-regrant'){const revoked=await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:f.binding.version,subject:f.binding.subject,connectionId:f.connection.id,credentialId:f.credential.id,state:'revoked'});await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:revoked.version,subject:revoked.subject,connectionId:f.connection.id,credentialId:f.credential.id,state:'active'})}
   if(scenario==='employee-revoke')await f.grants.change(f.owner,{roleId:f.role.id,expectedRoleVersion:f.role.version,action:'revoke',rules:[]})
+  if(scenario==='credential-rotation'){const c=f.credential;await f.app.saveCredential(f.owner,{id:c.id,expectedVersion:c.version,requestId:randomUUID(),connectionId:c.connectionId,name:c.name,upstreamSubject:c.upstreamSubject,action:'replace',accountConfirmed:true,material:{token:key}})}
   return scenario==='reject'?'rejected':'allowed-once'
  })
  const response=toolResponse(skillProgramToolName,'employee-script'),args=JSON.stringify({skill:'employee-check',script:'main',parameters:'{"query":"error"}'});response[1].argumentsDelta=args;response[2].block.arguments=args
@@ -126,16 +128,16 @@ for(const scenario of ['allow','reject','program-regrant','binding-regrant','emp
  const message=createUserMessage({source:{kind:'user',rpcId:run.nativeRequestId},content:[{type:'text',text:run.inputText}]})
  await native.work.withNewInput(agent,message,{producer:'prompt',identity:run.nativeRequestId},()=>agent.followup(message));await agent.whenIdle()
  const events=agent.session.snapshotEvents(),result=events.find(event=>event.type==='tool/result'&&event.data.message.toolCallId==='employee-script')
- assert.ok(result,JSON.stringify(events));assert.equal(result.data.message.isError,scenario!=='allow',JSON.stringify(result.data.message));assert.equal(asks,1,JSON.stringify(result.data.message))
- assert.equal(f.requests.length,['allow','unknown'].includes(scenario)?1:0)
- if(f.requests.length)assert.deepEqual(f.requests,[{authorization:'Bearer '+f.key,path:'/search',body:'{"query":"error"}'}])
+ assert.ok(result,JSON.stringify(events));assert.equal(result.data.message.isError,!success,JSON.stringify(result.data.message));assert.equal(asks,1,JSON.stringify(result.data.message))
+ assert.equal(f.requests.length,sent?1:0)
+ if(sent)assert.deepEqual(f.requests,[{authorization:'Bearer '+key,path:'/search',body:'{"query":"error"}'}])
  const audit=(await pool.query('select * from teloa_application_call_audit where owner_id=$1',[f.owner])).rows
- assert.equal(audit.length,['allow','unknown'].includes(scenario)?1:0)
- if(audit.length){assert.equal(audit[0].run_id,run.id);assert.equal(audit[0].connection_id,f.connection.id);assert.equal(audit[0].credential_id,f.credential.id);assert.equal(audit[0].outcome,scenario==='allow'?'complete':'unknown')}
- if(scenario==='allow')assert.match(JSON.stringify(result),/employee-result/)
+ assert.equal(audit.length,sent?1:0)
+ if(sent){assert.equal(audit[0].run_id,run.id);assert.equal(audit[0].connection_id,f.connection.id);assert.equal(audit[0].credential_id,f.credential.id);assert.equal(audit[0].material_revision,scenario==='credential-rotation'?2:1);assert.equal(audit[0].outcome,success?'complete':'unknown')}
+ if(success)assert.match(JSON.stringify(result),/employee-result/)
  if(scenario.endsWith('-regrant')){await assert.rejects(f.currentPermits(run));const db=await pool.connect();try{assert.deepEqual(await readSkillProgramRunPermits(db,f.owner,run),original)}finally{db.release()}}
  if(scenario==='employee-revoke')assert.deepEqual((await f.policy(run.sessionId)).allowedTools,[])
- assert.equal(JSON.stringify({events,audit,snapshots}).includes(f.key),false,'应用回显、原生日志、DB 审计与固定快照不泄露密钥')
+ const evidenceText=JSON.stringify({events,audit,snapshots});assert.ok(!evidenceText.includes(f.key)&&!evidenceText.includes(key),'应用回显、原生日志、DB 审计与固定快照不泄露密钥')
  assert.deepEqual(await containers(),[])
  const evidence=observeTaskRun(events,run.nativeRequestId);assert.equal(evidence.state,'ended')
  const ended=await f.runs.record(f.owner,{runId:run.id,sessionId:run.sessionId,nativeRequestId:run.nativeRequestId,evidence});assert.equal(ended.state,'ended')
