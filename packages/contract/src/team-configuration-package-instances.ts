@@ -1,7 +1,8 @@
 import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
+import {industryUpdateCanonical as canonical} from './industry-update-compare.ts'
 import {readIndustryDataSourceDefinition,readIndustryMcpConnectionDefinition,readIndustryPluginDefinition,mcpToolFullName,type IndustryPluginDefinition} from './industry-definitions.ts'
-import type {TeamConfigurationPackage} from './team-configuration.ts'
+import type {TeamConfigurationComposition,TeamConfigurationPackage} from './team-configuration.ts'
 
 export const teamConfigurationPackageInstanceKinds=['data-source','execution-tool','mcp','plugin'] as const
 export type TeamConfigurationPackageInstanceKind=typeof teamConfigurationPackageInstanceKinds[number]
@@ -14,6 +15,23 @@ export type TeamConfigurationPackageInstance=InstanceFields&(
  {kind:'mcp';binding:{serverName:string;tools:{raw:string;fullName:string}[];definitionHash:string}|null}|
  {kind:'plugin';definition:IndustryPluginDefinition;definitionHash:string;installationId:string|null}
 )
+
+export function sameTeamPackageInstanceAdoption(before:TeamConfigurationPackageInstance,after:TeamConfigurationPackageInstance):boolean{
+ return canonical({...before,loadId:after.loadId,itemInstanceId:after.itemInstanceId})===canonical(after)
+}
+
+/** 同一加载的实例采用变更也需要新的采用身份，已解除的原实例仍可追溯。 */
+export function teamPackageInstanceResetLoads(current:TeamConfigurationComposition,target:TeamConfigurationComposition):string[]{
+ if(!('packageInstances'in current)||!('packageInstances'in target))return []
+ const active=new Set(current.packages.map(pack=>pack.loadId)),retained=new Set(target.packages.filter(pack=>active.has(pack.loadId)).map(pack=>pack.loadId))
+ const byItem=(items:readonly TeamConfigurationPackageInstance[])=>new Map(items.filter(item=>retained.has(item.loadId)).map(item=>[item.itemInstanceId,item]))
+ const before=byItem(current.packageInstances),after=byItem(target.packageInstances),resets=new Set<string>()
+ for(const item of new Set([...before.keys(),...after.keys()])){
+  const previous=before.get(item),next=after.get(item)
+  if(!previous||!next||!sameTeamPackageInstanceAdoption(previous,next))resets.add((next??previous)!.loadId)
+ }
+ return [...resets].sort()
+}
 const bad=()=>new WorkError('teloa/invalid-input','团队包内实例配置不完整。')
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)

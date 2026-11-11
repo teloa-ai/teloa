@@ -101,15 +101,21 @@ test('其他团队只选用未绑定的连接也会阻止单团队改名恢复�
  await assert.rejects(f.service.confirm(f.actor,await f.command()),{code:'teloa/conflict'});assert.deepEqual(await f.access(),before);assert.deepEqual(await f.history.current(f.actor,{scope:'AppSec'}),otherBefore)
  await f.app.saveSelections(f.owner,{requestId:randomUUID(),changes:[{roleId:other.id,expectedVersion:1,connectionIds:[]}]});const detached=await f.history.current(f.actor,{scope:'AppSec'});await f.service.confirm(f.actor,await f.command());assert.equal((await f.access()).connections.find(c=>c.id===f.first.connection.id)!.name,f.first.connection.name);assert.deepEqual(await f.history.current(f.actor,{scope:'AppSec'}),detached)
 })
-test('实际在途任务保持原账号，默认恢复影响新任务；改名与名称恢复不打断新旧工作',async()=>{
+test('历史恢复沿用当前轮换密钥，默认选择只影响新任务；恢复名称保留新旧工作固定账号',async()=>{
  const f=await fixture(),active=(await f.lifecycle.change(f.owner,{roleId:f.role.id,expectedVersion:f.role.version,action:'resume',reason:'开始工作'})).role,old=await f.prepare();await old.execute();assert.equal(calls.at(-1),'Bearer '+f.second.token)
- await f.service.confirm(f.actor,await f.command());await old.execute();assert.equal(calls.at(-1),'Bearer '+f.second.token);const next=await f.prepare();await next.execute();assert.equal(calls.at(-1),'Bearer '+f.first.token);assert.equal((await f.roles.get(f.owner,active.id))!.state,'active')
+ const previous=f.first.credential,token='rotated-'+randomUUID()
+ const rotated=await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:previous.id,expectedVersion:previous.version,connectionId:f.first.connection.id,name:previous.name,upstreamSubject:previous.upstreamSubject,action:'replace',accountConfirmed:true,material:{token}})
+ await f.service.confirm(f.actor,await f.command());await old.execute();assert.equal(calls.at(-1),'Bearer '+f.second.token);const next=await f.prepare();await next.execute();assert.equal(calls.at(-1),'Bearer '+token);assert.equal((await f.roles.get(f.owner,active.id))!.state,'active')
  const snapshots=async()=>(await pool.query('select run_id,value from teloa_application_run_bindings where owner_id=$1 and run_id=any($2::uuid[]) order by run_id',[f.owner,[old.run.id,next.run.id]])).rows,fixed=await snapshots()
- await f.rename(f.first.connection,'运行中的连接');await next.execute();assert.equal(calls.at(-1),'Bearer '+f.first.token)
+ await f.rename(f.first.connection,'运行中的连接');await next.execute();assert.equal(calls.at(-1),'Bearer '+token)
  const p=await f.preview();assert.deepEqual(p.blockers,[]);assert.equal(p.applicationConfiguration?.employees[0]?.pause,false)
  const restored=await f.service.confirm(f.actor,await f.command());assert.deepEqual(restored.pausedRoleIds,[])
- await old.execute();assert.equal(calls.at(-1),'Bearer '+f.second.token);await next.execute();assert.equal(calls.at(-1),'Bearer '+f.first.token)
+ await old.execute();assert.equal(calls.at(-1),'Bearer '+f.second.token);await next.execute();assert.equal(calls.at(-1),'Bearer '+token)
  assert.deepEqual(await snapshots(),fixed);assert.equal((await f.roles.get(f.owner,active.id))!.state,'active')
+ const count=calls.length
+ await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:rotated.id,expectedVersion:rotated.version,connectionId:f.first.connection.id,name:rotated.name,upstreamSubject:rotated.upstreamSubject,action:'revoke'})
+ assert.deepEqual(await f.service.confirm(f.actor,restored.request),restored)
+ await assert.rejects(next.execute(),{code:'teloa/dependency-unavailable'});assert.equal(calls.length,count)
 })
 test('真实宿主及客户端在丢回包后核对原请求，后续修改不被旧恢复重新应用',async()=>{
  const f=await fixture(),handler=createTeamConfigurationRestoreHandler(f.owner,async()=>f.actor.scopeIds,async()=>f.service),journal={value:null as string|null,read(){return this.value},write(v:string){this.value=v},clear(){this.value=null}};let lost=true

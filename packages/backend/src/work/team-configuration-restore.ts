@@ -54,14 +54,14 @@ export class TeamConfigurationRestoreService{
   const business=this.business&&comparison.differences.some(d=>d.layer==='business-configuration')?await this.business.prepareInTransaction(db,actor,comparison,lock,selection?{source:historical.target.snapshot.businessConfiguration}:undefined):undefined
   if(business)blockers.push(...business.blockers)
   let packages:PreparedTeamPackageRestoration|undefined
-  const needsPackagePlan=!selection||comparison.differences.some(d=>d.layer==='package-layout'||d.action==='remove'&&d.key.startsWith('knowledge-adoptions:package:'))
-  if(this.packages&&needsPackagePlan){try{packages=await this.packages.prepareInTransaction(db,actor,historical,{lock,...outer?{outer}:{},...selection?{selection}:{}})}catch(error){
+  const packagePlanDifferences=comparison.differences.filter(d=>d.layer==='package-layout'||d.layer==='package-instances'||d.action==='remove'&&d.key.startsWith('knowledge-adoptions:package:'))
+  if(this.packages&&packagePlanDifferences.length){try{packages=await this.packages.prepareInTransaction(db,actor,historical,{lock,...outer?{outer}:{},...selection?{selection}:{}})}catch(error){
    if(!(error instanceof WorkError)||!['teloa/conflict','teloa/forbidden','teloa/source-unavailable','teloa/dependency-unavailable','teloa/model-unavailable'].includes(error.code))throw error
    if(error.details?.reason==='team-restore-selection-dependencies')throw error
    const code=packageBlockers.get(String(error.details?.reason))??'package-unavailable'
-   for(const d of comparison.differences.filter(d=>d.layer==='package-layout'))blockers.push({layer:d.layer,key:d.key,code})
+   for(const d of packagePlanDifferences)blockers.push({layer:d.layer,key:d.key,code})
   }}
-  if(packages?.plan.dataImpact?.impact.blocked)for(const difference of comparison.differences.filter(d=>d.layer==='package-layout')){
+  if(packages?.plan.dataImpact?.impact.blocked)for(const difference of packagePlanDifferences){
    blockers.push({layer:difference.layer,key:difference.key,code:'package-data-incompatible'})
   }
   const applicationKeys=this.applications?comparison.differences.filter(d=>supportsApplicationRestoration(comparison,d)).map(d=>d.key):[],applicationRoles=applicationKeys.length?applicationRestoreRoles(comparison,applicationKeys):[]

@@ -52,6 +52,24 @@ test('包内实例恢复只接受历史采用，并核对待准备及待解除�
  assert.deepEqual(readTeamPackageRestoration(remove,target,current),remove)
  assert.throws(()=>readTeamPackageRestoration({...remove,instanceAdoptions:{...remove.instanceAdoptions,detachInstanceIds:[]}},target,current))
 })
+test('同一加载的绑定差异必须产生新采用并重新准备，回包不得将旧绑定伪装为沿用',()=>{
+ const {target,plan}=fixture(),instance=target.packageInstances[0]!
+ assert.equal(instance.kind,'data-source')
+ const current=readTeamConfigurationComposition({...target,packageInstances:[{...instance,binding:{sourceId:'security-alert-http',scopes:['SOC'],definitionHash:'a'.repeat(64)}}]})
+ const changed=structuredClone(plan),item=changed.restored[0]!.items.find(item=>item.sourceItemId===instance.itemInstanceId)!
+ changed.removedLoadIds=[instance.loadId]
+ changed.instanceAdoptions={detachInstanceIds:[instance.instanceId],needsPreparation:[instance.instanceId],stateHash:'e'.repeat(64)}
+ item.carriedFrom=null
+ assert.deepEqual(readTeamPackageRestoration(changed,current,target),changed)
+ const snapshot=materializeTeamPackageRestoration(current,target,changed)
+ assert.ok('packageInstances'in snapshot)
+ assert.deepEqual(snapshot.packageInstances,[])
+ assert.throws(()=>readTeamPackageRestoration({...changed,instanceAdoptions:{...changed.instanceAdoptions,detachInstanceIds:[]}},current,target))
+ const forged=structuredClone(changed)
+ forged.restored[0]!.items.find(row=>row.sourceItemId===item.sourceItemId)!.carriedFrom=instance.itemInstanceId
+ forged.instanceAdoptions!.detachInstanceIds=[]
+ assert.throws(()=>readTeamPackageRestoration(forged,current,target))
+})
 test('跨布局应用版本必须覆盖全部变化，并固定历史选择、员工身份及新映射',()=>{
  const f=restorePackagesFixture(1,true,21),plan=f.preview.packageLayout!,versions=plan.applicationVersions!
  assert.equal(versions.before.length,21);assert.equal(versions.after.length,21);assert.deepEqual(readTeamConfigurationRestorePreview(f.preview),f.preview)

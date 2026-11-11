@@ -2,6 +2,7 @@ import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
 import {createServer} from 'node:http'
+import {fileURLToPath} from 'node:url'
 import {mkdtemp,writeFile,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -59,10 +60,10 @@ const definitions={
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:8});await initializeTeloaDatabase(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 function instances(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v7');return revision.snapshot.packageInstances}
-async function fixture(){
+async function fixture(required=false){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),history=new TeamConfigurationRevisionService(pool),actor={ownerId:owner,scopeIds:['SOC']}
  const importPack=async(version='1.0.0',suffix='',id='instance-config',sourceId=definitions['data-source'].sourceId)=>{
-  const namespace='example.'+id,resources=kinds.map(kind=>({id:kind,identity:{namespace,name:kind},kind,title:kind,version,required:false,source:{kind:'local',path:kind+'.json'}}))
+  const namespace='example.'+id,resources=kinds.map(kind=>({id:kind,identity:{namespace,name:kind},kind,title:kind,version,required,source:{kind:'local',path:kind+'.json'}}))
   const manifest={format:'teloa.business-package/v5',identity:{namespace,name:id},purpose:'team',id,title:'实例配置',version,scope:'SOC',domain:'SOC',description:'组合验收'+suffix,resources,relations:[],entrypoints:[]}
   const files=[{path:'teloa.json',bytes:new TextEncoder().encode(JSON.stringify(manifest))},...kinds.map(kind=>({path:kind+'.json',bytes:new TextEncoder().encode(JSON.stringify({...definitions[kind],...kind==='data-source'?{sourceId,...suffix?{sourceNoun:suffix}:{}}:{}}))}))]
   return (await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'实例配置验收'},manifestPath:'teloa.json',files,references:[]})).content
@@ -104,7 +105,7 @@ test('v5 员工直接启用逐项核对实际资源、运行状态和 MCP 工具
  const observe=async():Promise<MarketPluginInstallObservation>=>({schema:'teloa.market-plugin-install-observation/v1',status:pluginState,source:preview.source,bundleHash:preview.bundleHash,permissionSummary:preview.permissionSummary})
  const nativePlugins=new PluginInstallationService(pool,identity,{preview:async()=>preview,install:async()=>({schema:'teloa.market-plugin-install-receipt/v1',outcome:'succeeded'}),observe,enable:async()=>{pluginState='active'}})
  const plugin=new IndustryPluginService(pool,identity,loads,new IndustryPluginSource(market,loads),{find:async()=>null,preview:async()=>preview,install:(actor,input)=>nativePlugins.install(actor,input),reconcile:(actor,installationId)=>nativePlugins.reconcile(actor,{installationId}),observeActive:observe})
- const instances={'data-source':data,mcp,'execution-tool':tool,plugin},verify:RoleIndustryConnectionReadiness=(db,actor,kind,id,scopeId,role,signal)=>kind==='mcp'?mcp.readinessInTransaction(db,actor,id,scopeId,role.id,signal):instances[kind].readinessInTransaction(db,actor,id,scopeId,signal)
+ const connections={'data-source':data,mcp,'execution-tool':tool,plugin},verify:RoleIndustryConnectionReadiness=(db,actor,kind,id,scopeId,role,signal)=>kind==='mcp'?mcp.readinessInTransaction(db,actor,id,scopeId,role.id,signal):connections[kind].readinessInTransaction(db,actor,id,scopeId,signal)
  const plans=new PlanService(pool,identity,market),lifecycle=new RoleLifecycleService(pool,identity,{plans},undefined,undefined,undefined,undefined,undefined,verify),readiness=new RoleReadinessService(pool,identity,{connections:verify})
  const resume=(role:Awaited<ReturnType<typeof createRole>>)=>lifecycle.change(owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'核对后启用'})
  const blocked=async(role:Awaited<ReturnType<typeof createRole>>,resource:string,reason:string)=>{
@@ -113,10 +114,12 @@ test('v5 员工直接启用逐项核对实际资源、运行状态和 MCP 工具
   assert.equal((await pool.query('select 1 from teloa_role_transitions where role_id=$1',[role.id])).rowCount,0)
   assert.equal((await pool.query('select 1 from teloa_plans where owner_id=$1 and role_id=$2',[owner,role.id])).rowCount,0)
  }
- const makeInstance=async(kind:typeof kinds[number])=>({requestId:randomUUID(),instanceId:(await instances[kind].instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:itemId(kind)})).id,expectedRevision:1})
+ const makeInstance=async(kind:typeof kinds[number])=>({requestId:randomUUID(),instanceId:(await connections[kind].instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:itemId(kind)})).id,expectedRevision:1})
  const optional=await createRole('optional-employee');assert.equal((await resume(optional)).role.state,'active');assert.deepEqual(calls,[])
  const analyst=await createRole('employee-data-source');await blocked(analyst,'data-source','configuration')
- await data.authorize(owner,await makeInstance('data-source'),AbortSignal.timeout(5000));online.data=false
+ const history=new TeamConfigurationRevisionService(pool),actor={ownerId:owner,scopeIds:[scope]},dataAuthorization=await makeInstance('data-source')
+ const registered=(await history.current(actor,{scope})).revision!
+ const boundData=await data.authorize(owner,dataAuthorization,AbortSignal.timeout(5000));online.data=false
  await blocked(analyst,'data-source','unavailable');online.data=true;assert.equal((await resume(analyst)).role.state,'active')
  const operator=await createRole('employee-execution-tool');await blocked(operator,'execution-tool','configuration')
  await tool.authorize(owner,await makeInstance('execution-tool'),AbortSignal.timeout(5000));online.tool=false
@@ -133,6 +136,28 @@ test('v5 员工直接启用逐项核对实际资源、运行状态和 MCP 工具
  const db=await pool.connect();try{await db.query('begin');assert.deepEqual(await readiness.checkInTransaction(db,owner,granted.id,granted.version),granted);await db.query('commit')}catch(error){await db.query('rollback');throw error}finally{db.release()}
  assert.equal((await resume(granted)).role.state,'active')
  assert.deepEqual(calls,['GET /alerts','GET /alerts','GET /alerts',...Array(3).fill('GET '+capabilityPath)])
+
+ const activeAnalyst=(await roles.get(owner,analyst.id))!,paused=(await lifecycle.change(owner,{roleId:analyst.id,expectedVersion:activeAnalyst.version,action:'pause',reason:'核对历史配置'})).role
+ const planner=new TeamPackageRestorationPlanner(loads,market),restore=new TeamConfigurationRestoreService(pool,identity,roles,lifecycle,{authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,planner)
+ const selection=[`package-instances:${load.id}:${itemId('data-source')}`],request={scope,version:registered.version,selection}
+ const review=await restore.preview(actor,request)
+ assert.deepEqual(review.blockers,[]);assert.deepEqual(review.packageLayout?.instanceAdoptions?.detachInstanceIds,[boundData.id]);assert.deepEqual(review.packageLayout?.instanceAdoptions?.needsPreparation,[boundData.id])
+ const prior=(await history.current(actor,{scope})).revision!,beforeRestore=calls.length
+ const confirmed=await restore.confirm(actor,{...request,requestId:randomUUID(),previewHash:review.previewHash})
+ assert.equal(confirmed.result.change.kind,'configuration-restore-selection');assert.equal(calls.length,beforeRestore)
+ const adopted=await loads.get(owner,{loadId:confirmed.packageLayout!.plan.restored[0]!.loadId}),adoptedItem=adopted.items.find(item=>item.kind==='data-source')!
+ assert.equal(adoptedItem.carriedFrom,undefined);assert.equal(adoptedItem.status,'pending-adapter')
+ assert.deepEqual(await roles.get(owner,analyst.id),paused)
+ assert.deepEqual(instances(confirmed.result).map(row=>row.instanceId).sort(),instances(prior).filter(row=>row.kind!=='data-source').map(row=>row.instanceId).sort())
+ const detached=await data.get(owner,{instanceId:boundData.id});assert.equal(detached.state,'detached');assert.deepEqual(detached.binding,boundData.binding)
+ await assert.rejects(resume(paused),{code:'teloa/dependency-unavailable',details:{reason:'role-industry-connection-configuration',roleId:analyst.id,loadId:adopted.id,itemInstanceId:adoptedItem.instanceId,kind:'data-source',title:'data-source'}})
+ assert.equal(calls.length,beforeRestore)
+ const newData=await data.instantiate(owner,{requestId:randomUUID(),loadId:adopted.id,itemInstanceId:adoptedItem.instanceId})
+ assert.equal(newData.state,'needs_authorization');assert.notEqual(newData.id,boundData.id)
+ await data.authorize(owner,{requestId:randomUUID(),instanceId:newData.id,expectedRevision:newData.revision},AbortSignal.timeout(5000))
+ assert.equal((await resume(paused)).role.state,'active');assert.deepEqual(calls.slice(beforeRestore),['GET /alerts','GET /alerts'])
+ assert.deepEqual(await restore.confirm(actor,confirmed.request),confirmed)
+ assert.equal((await data.get(owner,{instanceId:newData.id})).state,'active')
 })
 
 test('四类实例登记和实际采用均在团队修订中，运行状态和探测时间不进入可恢复配置',async()=>{
@@ -239,8 +264,9 @@ test('整包跨版本恢复四类固定实例，沿用仍有效的实例，已�
   return result
  },f.owner,journal)
  let api=client()
- const unsafe=await api.preview(scope,registered.version)
- assert.ok(unsafe.blockers.some(row=>row.code==='package-instance-conflict'))
+ const registeredPreview=await api.preview(scope,registered.version)
+ assert.deepEqual(registeredPreview.blockers,[])
+ assert.deepEqual(registeredPreview.packageLayout?.instanceAdoptions?.needsPreparation,original.map(row=>row.instance.id).sort())
  const preview=await api.preview(scope,target.version)
  assert.deepEqual(preview.blockers,[])
  assert.deepEqual(preview.packageLayout!.instanceAdoptions!.detachInstanceIds,next.map(row=>row.instance.id).sort())
@@ -303,6 +329,80 @@ test('整包跨版本恢复四类固定实例，沿用仍有效的实例，已�
  const reset=await api.confirm(unprepared)
  assert.deepEqual(instances(reset.result).map(row=>row.instanceId),[retained.id])
  assert.deepEqual(await f.data.get(f.owner,{instanceId:retained.id}),retained)
+})
+test('真实历史页恢复同一包的四类实例，区分已保存和待准备并保留原绑定证据',{timeout:90000},async t=>{
+ const f=await fixture(true),scope='SOC',signal=AbortSignal.timeout(10000),unregistered=(await f.current()).revision!
+ const created=await Promise.all(kinds.map(kind=>f.create(kind)))
+ const target=(await f.current()).revision!,command=(i:number)=>({requestId:randomUUID(),instanceId:created[i]!.id,expectedRevision:created[i]!.revision})
+ const installed=await f.plugin.install(f.owner,{...command(3),preview:f.preview})
+ const prior=[await f.data.authorize(f.owner,command(0),signal),await f.mcp.connect(f.owner,command(1),signal),await f.tool.authorize(f.owner,command(2),signal),await f.plugin.reconcile(f.owner,{instanceId:installed.id})]
+ const head=(await f.current()).revision!,probes=f.probe.calls
+ const seal={assertCurrent:()=>{}},planner=new TeamPackageRestorationPlanner(f.loads,f.market),restore=new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity),new RoleLifecycleService(pool,identity),{authorize:async()=>seal},undefined,undefined,undefined,undefined,undefined,undefined,planner)
+ const scopes=async()=>[scope],historyHandler=createTeamConfigurationHandler(f.owner,scopes,async()=>f.history),restoreHandler=createTeamConfigurationRestoreHandler(f.owner,scopes,async()=>restore)
+ const {build}=await import('vite')
+ // @ts-expect-error 复用工作树浏览器加载器。
+ const {loadPlaywright,launchOptions}=await import('../../client/ui-workbench/tests/fixtures/load-playwright.mjs')
+ const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url)),entry=root+'__team_instance_restore.tsx'
+ const source=`import React from 'react';import {createRoot} from 'react-dom/client';
+ import {TeamConfigurationHistory} from '${client}TeamConfigurationHistory.tsx';
+ import {createTeamConfigurationApi} from '${client}team-configuration-api.ts';import {createTeamConfigurationRestoreApi} from '${client}team-configuration-restore-api.ts';
+ import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';
+ import {ThemePresenter} from '${client}theme-presenter.ts';import tokens from '${client}theme-tokens.module.css';
+ document.body.classList.add(tokens.tokens);new ThemePresenter().apply({active:{colorScheme:'dark',tokens:{}},fontSizes:{text:20,code:18,terminal:18}});
+ const owner=${JSON.stringify(f.owner)},locale={locale:'zh-CN',dshLocale:'zh-CN',revision:1};
+ const call=async(endpoint,payload)=>{const r=await(await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})})).json();if(!r.ok)throw Object.assign(Error(r.message),{code:r.code,details:r.details});return r.value};
+ const journal={read:()=>localStorage.getItem('restore'),write:v=>localStorage.setItem('restore',v),clear:()=>localStorage.removeItem('restore')};
+ createRoot(document.getElementById('root')).render(<I18nProvider runtime={{getSnapshot:()=>locale,subscribe:()=>()=>{},t:(key,params)=>translateMessage('zh-CN',key,params)}}><TeamConfigurationHistory scope="SOC" api={createTeamConfigurationApi(call,owner)} restoreApi={createTeamConfigurationRestoreApi(call,owner,journal)} prepareResources={()=>{document.body.dataset.prepareScope='SOC'}}/></I18nProvider>);`
+ const output=await build({root,configFile:false,logLevel:'error',resolve:{alias:{'@teloa/contract':root+'packages/contract/src/index.ts'}},
+  plugins:[{name:'team-instance-restore',enforce:'pre',resolveId:id=>id.endsWith('team-instance-restore')?entry:null,load:id=>id===entry?source:null}],
+  define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:'team-instance-restore',name:'TeamInstanceRestore',formats:['iife']}}})
+ const bundle=Array.isArray(output)?output[0]:output;assert.ok(bundle&&'output'in bundle)
+ const script=bundle.output.find(part=>part.type==='chunk')!.code,styles=bundle.output.flatMap(part=>part.type==='asset'&&part.fileName.endsWith('.css')?[String(part.source)]:[]).join('\n')
+ const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())
+ const page=await browser.newPage({viewport:{width:390,height:850}}),errors:Error[]=[],requests:{endpoint:string;payload:unknown}[]=[]
+ page.on('pageerror',(error:Error)=>errors.push(error))
+ await page.route('http://127.0.0.1/**',async (route:any)=>{
+  const path=new URL(route.request().url()).pathname
+  if(path==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><meta charset="utf-8"><style>${styles}</style><div id="root"></div><script src="/fixture.js"></script>`})
+  if(path==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:script})
+  if(path!=='/rpc')return route.abort()
+  const {endpoint,payload}=route.request().postDataJSON();requests.push({endpoint,payload})
+  try{const value=endpoint.startsWith('team-configuration/restore/')?await restoreHandler(endpoint,payload,seal):await historyHandler(endpoint,payload);return route.fulfill({json:{ok:true,value}})}
+  catch(error){const failure=error as {code:string;message:string;details?:unknown};return route.fulfill({json:{ok:false,code:failure.code,message:failure.message,details:failure.details}})}
+ })
+ await page.goto('http://127.0.0.1/')
+ const region=page.getByRole('region',{name:'恢复配置',exact:true})
+ await page.getByRole('button',{name:'比较修订 '+unregistered.version,exact:true}).click()
+ await region.getByRole('button',{name:'核对恢复条件',exact:true}).click()
+ await region.getByText('恢复后有 4 个包内资源实例尚未就绪。',{exact:true}).waitFor()
+ await page.getByRole('button',{name:'比较修订 '+target.version,exact:true}).click()
+ await region.getByRole('button',{name:'核对恢复条件',exact:true}).click()
+ await region.getByText('本次恢复将解除 4 个当前实例。',{exact:true}).waitFor()
+ await region.getByText('恢复后有 4 个包内资源实例尚未就绪。',{exact:true}).waitFor()
+ assert.equal(await region.getByRole('button',{name:'打开团队资源进行准备',exact:true}).count(),0)
+ await region.getByRole('checkbox',{name:/我确认恢复上述配置/}).check()
+ await region.getByRole('button',{name:'确认恢复配置',exact:true}).click()
+ await region.getByText('配置已保存。本次恢复涉及 4 个待准备的实例。',{exact:true}).waitFor()
+ await region.getByRole('button',{name:'打开团队资源进行准备',exact:true}).click()
+ assert.equal(await page.locator('body').getAttribute('data-prepare-scope'),scope)
+ assert.equal(requests.filter(row=>row.endpoint.endsWith('/preview')).length,2)
+ assert.equal(requests.filter(row=>row.endpoint.endsWith('/confirm')).length,1)
+ assert.equal(f.probe.calls,probes)
+ const result=(await f.current()).revision!,active=result.snapshot.packages[0]!
+ assert.equal(result.version,head.version+1);assert.deepEqual(instances(result),[])
+ assert.equal(active.templateVersion,f.load.templateVersion);assert.notEqual(active.loadId,f.load.id)
+ assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'superseded')
+ for(const [index,kind] of kinds.entries()){
+  const original=prior[index]!,detached=await f.services[kind].get(f.owner,{instanceId:original.id})
+  assert.equal(detached.state,'detached')
+  if('binding'in original&&'binding'in detached)assert.deepEqual(detached.binding,original.binding)
+  if('installationId'in original&&'installationId'in detached)assert.equal(detached.installationId,original.installationId)
+  const fresh=await f.create(kind,await f.loads.get(f.owner,{loadId:active.loadId}))
+  assert.notEqual(fresh.id,original.id)
+  assert.equal(fresh.state,kind==='plugin'?'needs_install':kind==='mcp'?'needs_connection':'needs_authorization')
+ }
+ assert.equal(f.probe.calls,probes);assert.deepEqual(await f.history.get(f.actor,{scope,version:target.version}),target)
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[])
 })
 test('实例提交先等待团队锁，解锁后同一事务追加当前采用',async()=>{
  const f=await fixture(),created=await f.create('data-source'),before=(await f.current()).revision!,blocker=await pool.connect();let pending:ReturnType<IndustryDataSourceService['authorize']>|undefined

@@ -1,5 +1,5 @@
 import type {PoolClient} from 'pg'
-import {WorkError,teamPackageRestorationInstances,type TeamConfigurationComparison,type TeamConfigurationPackageInstance,type TeamPackageInstanceRestoration} from '@teloa/contract'
+import {WorkError,sameTeamPackageInstanceAdoption,teamPackageRestorationInstances,type TeamConfigurationComparison,type TeamConfigurationPackageInstance,type TeamPackageInstanceRestoration} from '@teloa/contract'
 import {detachIndustryInstanceByItem,industryDetachedState} from './industry-instance-kit.ts'
 import {readTeamConfigurationPackageInstancesProjection,teamConfigurationInstanceTables} from './team-configuration-package-instances.ts'
 import {teamConfigurationHash} from './team-configuration-composition.ts'
@@ -12,12 +12,16 @@ export type PreparedPackageInstanceAdoptions={
 const conflict=(message:string)=>new WorkError('teloa/conflict',message,{reason:'package-instance-conflict'})
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队配置中的包内实例与原来源不一致。')
 const holder=(instance:TeamConfigurationPackageInstance)=>instance.kind+':'+instance.source.itemInstanceId
+const fixedIdentity=(instance:TeamConfigurationPackageInstance)=>{
+ const identity={kind:instance.kind,id:instance.instanceId,source:instance.source}
+ return instance.kind==='plugin'?{...identity,definition:instance.definition,definitionHash:instance.definitionHash}:identity
+}
 
 export async function preparePackageInstanceAdoptions(
  db:PoolClient,owner:string,comparison:TeamConfigurationComparison,removedLoadIds:readonly string[],restoredLoadIds:readonly string[],lock:boolean,
  verifyContent:(contentId:string,contentHash:string)=>Promise<unknown>,
 ):Promise<PreparedPackageInstanceAdoptions|undefined>{
- const {before,after,detach}=teamPackageRestorationInstances(comparison.current,comparison.target.snapshot,removedLoadIds,restoredLoadIds)
+ const {before,after}=teamPackageRestorationInstances(comparison.current,comparison.target.snapshot,removedLoadIds,restoredLoadIds)
  const instances=new Map([...before,...after].map(item=>[holder(item),item]))
  if(!instances.size)return
  const facts=new Map<string,{state:string;revision:number;instance:TeamConfigurationPackageInstance}>()
@@ -44,31 +48,31 @@ export async function preparePackageInstanceAdoptions(
  }
  for(const expected of before){
   const fact=facts.get(holder(expected))
-  if(!fact||teamConfigurationHash({...fact.instance,loadId:expected.loadId,itemInstanceId:expected.itemInstanceId})!==teamConfigurationHash(expected))throw corrupt()
- }
- for(const expected of after){
-  const fact=facts.get(holder(expected))
-  if(!fact||teamConfigurationHash({...fact.instance,loadId:expected.loadId,itemInstanceId:expected.itemInstanceId})!==teamConfigurationHash(expected)){
-   throw conflict('历史实例的绑定配置已变化，须先核对该资源的恢复方式。')
-  }
+  if(!fact||!sameTeamPackageInstanceAdoption(fact.instance,expected))throw corrupt()
  }
  const activeAdoptions=new Set('packageInstances'in comparison.current?comparison.current.packageInstances.map(item=>item.instanceId):[])
- const historical=after.filter(item=>!activeAdoptions.has(item.instanceId)||facts.get(holder(item))!.state===industryDetachedState)
+ const reprepare=after.filter(expected=>{
+  const fact=facts.get(holder(expected))
+  if(!fact||teamConfigurationHash(fixedIdentity(fact.instance))!==teamConfigurationHash(fixedIdentity(expected)))throw corrupt()
+  return !activeAdoptions.has(expected.instanceId)||fact.state===industryDetachedState||!sameTeamPackageInstanceAdoption(fact.instance,expected)
+ })
  // 仅当前采用可以继续使用原实例。重新登记由恢复后的加载项发起。
- const historicalBound=historical.filter(item=>facts.get(holder(item))!.state!==industryDetachedState&&
-  (item.kind==='plugin'?item.installationId!==null:item.binding!==null))
- const deactivation=[...new Map([...detach,...historicalBound].map(item=>[holder(item),item])).values()]
+ const registerAgain=new Set(reprepare.map(item=>item.itemInstanceId))
+ const {detach}=teamPackageRestorationInstances(comparison.current,comparison.target.snapshot,removedLoadIds,restoredLoadIds,registerAgain)
+ const historicalBound=reprepare.map(item=>facts.get(holder(item))!).filter(fact=>{
+  const {instance}=fact
+  return fact.state!==industryDetachedState&&(instance.kind==='plugin'?instance.installationId!==null:instance.binding!==null)
+ }).map(fact=>fact.instance)
+ const deactivation=[...new Map([...historicalBound,...detach].map(item=>[holder(item),item])).values()]
  if([...facts.values()].some(fact=>fact.state==='installing'))throw conflict('关联扩展仍在安装，请等安装结束后再恢复。')
  for(const {instance:{source}} of facts.values())await verifyContent(source.contentId,source.contentHash)
  if(deactivation.length&&(await db.query(`
   select 1 from teloa_industry_load_items i join teloa_industry_loads l on l.id=i.load_id and l.owner_id=$1 and l.status='active'
   where coalesce(i.carried_from,i.instance_id)=any($2::uuid[]) and not(l.id=any($3::uuid[])) limit 1`,
  [owner,deactivation.map(item=>item.source.itemInstanceId),removedLoadIds])).rowCount)throw conflict('另一条有效加载仍采用待解除的资源实例。')
- const registerAgain=[...new Set(historical.map(item=>item.itemInstanceId))].sort()
- const preparing=new Set(historical.map(item=>item.instanceId))
- return {detach:deactivation,registerAgain,preview:{
+ return {detach:deactivation,registerAgain:[...registerAgain].sort(),preview:{
   detachInstanceIds:detach.map(item=>item.instanceId).sort(),
-  needsPreparation:[...new Set(after.filter(item=>preparing.has(item.instanceId)||facts.get(holder(item))!.state!=='active').map(item=>item.instanceId))].sort(),
+  needsPreparation:[...new Set(after.filter(item=>registerAgain.has(item.itemInstanceId)||facts.get(holder(item))!.state!=='active').map(item=>item.instanceId))].sort(),
   stateHash:teamConfigurationHash([...facts.entries()].sort(([a],[b])=>a.localeCompare(b))),
  }}
 }

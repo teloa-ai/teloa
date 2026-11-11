@@ -3,7 +3,7 @@ import {industryUpgradePlanBlockers} from './industry-upgrade-plans.ts'
 import {industryUpgradeRunBlockers,industryUpgradeEmployeeIds} from './industry-upgrade-runs.ts'
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
-import {WorkError,automationRestorationDifferences,readTeamConfigurationComparison,readTeamConfigurationComposition,selectedTeamConfigurationComparison,readTeamPackageRestoration,materializeTeamPackageRestoration,restorableInstanceKinds,teamConfigurationPackageInstanceKinds,teamPackageRestorationInstances,teamPackageRestorationChecksData,teamPackageRestorationNeedsResourceWrites,teamPackageKnowledgeResetLoads,type TeamConfigurationComparison,type TeamConfigurationPackage,type TeamPackageRestoration,type TeamConfigurationRevision} from '@teloa/contract'
+import {WorkError,automationRestorationDifferences,readTeamConfigurationComparison,readTeamConfigurationComposition,selectedTeamConfigurationComparison,readTeamPackageRestoration,materializeTeamPackageRestoration,restorableInstanceKinds,teamConfigurationPackageInstanceKinds,teamPackageRestorationLoads,teamPackageRestorationInstances,teamPackageRestorationChecksData,teamPackageRestorationNeedsResourceWrites,type TeamConfigurationComparison,type TeamConfigurationPackage,type TeamPackageRestoration,type TeamConfigurationRevision} from '@teloa/contract'
 import type {MarketContentStore} from '../market/content-store.ts'
 import type {IndustryLoadService,IndustryLoadRecord} from './industry-loads.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
@@ -46,12 +46,10 @@ export class TeamPackageRestorationPlanner{
  async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,input:TeamConfigurationComparison,options:{lock?:boolean;outer?:TeamConfigurationChangeSet;selection?:readonly string[]}={}):Promise<PreparedTeamPackageRestoration|undefined>{
   const historical=readTeamConfigurationComparison(input),comparison=selectedTeamConfigurationComparison(historical,options.selection),{current,target}=comparison
   if(comparison.ownerId!==actor.ownerId||!actor.scopeIds.includes(comparison.scope))throw new WorkError('teloa/forbidden','只能恢复当前本人的业务包布局。')
-  const resetKnowledge=new Set(teamPackageKnowledgeResetLoads(current,target.snapshot))
-  if(!comparison.differences.some(d=>d.layer==='package-layout')&&!resetKnowledge.size)return
+  const {removed:removedPackages,restored:sources}=teamPackageRestorationLoads(current,target.snapshot)
+  if(!removedPackages.length&&!sources.length)return
   if(!comparison.matchesCurrentRevision)throw stale()
-  const currentIds=new Set(current.packages.map(p=>p.loadId)),targetIds=new Set(target.snapshot.packages.map(p=>p.loadId))
-  const sources=target.snapshot.packages.filter(p=>!currentIds.has(p.loadId)||resetKnowledge.has(p.loadId)),restoredIds=sources.map(p=>p.loadId)
-  const removedPackages=current.packages.filter(p=>!targetIds.has(p.loadId)||resetKnowledge.has(p.loadId)),removedLoadIds=removedPackages.map(p=>p.loadId).sort()
+  const targetIds=new Set(target.snapshot.packages.map(p=>p.loadId)),restoredIds=sources.map(p=>p.loadId),removedLoadIds=removedPackages.map(p=>p.loadId).sort()
   const checksData=teamPackageRestorationChecksData(current,target.snapshot,removedLoadIds,restoredIds)
   if(options.lock){
    if(!options.outer)throw new WorkError('teloa/forbidden','包布局恢复必须加入团队配置事务。')
@@ -64,14 +62,10 @@ export class TeamPackageRestorationPlanner{
   }
   const tables=await presentTables(db,['teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_plan_task_links',
    'teloa_roles','teloa_industry_role_instances','teloa_task_run_skill_refs','teloa_skill_install_usages','teloa_skill_installations'])
-  const {detach}=teamPackageRestorationInstances(current,target.snapshot,removedLoadIds,restoredIds)
-  const detachedHolders=new Set(detach.map(item=>item.source.itemInstanceId)),departingItems=new Map<string,TeamConfigurationPackage['items']>()
-  for(const pack of removedPackages){
-   const items=pack.items.filter(item=>detachedHolders.has(item.carriedFrom??item.instanceId))
-   if(items.length)departingItems.set(pack.loadId,items)
-  }
+  const {before:instancesBefore}=teamPackageRestorationInstances(current,target.snapshot,removedLoadIds,restoredIds)
+  const instanceLoads=new Set(instancesBefore.map(item=>item.loadId))
   const employees=new Set([current,target.snapshot].flatMap(s=>'employees'in s?s.employees.map(e=>e.roleId):[])),affectedEmployees=new Map<string,string[]>()
-  for(const id of departingItems.keys()){
+  for(const id of instanceLoads){
    const roles=await industryUpgradeEmployeeIds(db,actor.ownerId,id,tables,false)
    affectedEmployees.set(id,roles)
    for(const role of roles)employees.add(role)
@@ -91,7 +85,7 @@ export class TeamPackageRestorationPlanner{
   }
   if(options.selection){
    const historicalIds=new Set(historical.target.snapshot.packages.map(pack=>pack.loadId))
-   const retained=current.packages.filter(pack=>targetIds.has(pack.loadId)&&!historicalIds.has(pack.loadId)).map(pack=>records.get(pack.loadId)!)
+   const retained=current.packages.filter(pack=>targetIds.has(pack.loadId)&&!historicalIds.has(pack.loadId)&&!removedLoadIds.includes(pack.loadId)).map(pack=>records.get(pack.loadId)!)
    if(sources.some(pack=>{
     const source=records.get(pack.loadId)!
     return retained.some(load=>load.space.id===source.space.id&&load.templateId===source.templateId&&load.standaloneResourceId===source.standaloneResourceId)
@@ -145,6 +139,7 @@ export class TeamPackageRestorationPlanner{
   for(const row of knowledgeRows){const fixed=preparedIndustryKnowledgeResource(row.instance,row.draft,actor.ownerId,comparison.scope),fact=instances.get('knowledge:'+row.item_instance_id)!;if(fixed){fact.resource_id=fixed.id;fact.phase='prepared'}}
   if(facts.some(f=>f.kind==='role'&&(!f.role_id||f.phase!=='prepared')||f.kind==='knowledge'&&(!f.resource_id||f.phase!=='prepared')||['creating','applying','needs-recovery','installing'].includes(f.phase)))throw new WorkError('teloa/conflict','原资源仍在接入中，须先完成或明确处理原请求。',{reason:'package-restore-pending-instance'})
   const instanceAdoptions=await preparePackageInstanceAdoptions(db,actor.ownerId,comparison,removedLoadIds,restoredIds,!!options.lock,(id,digest)=>applicationSources.content(id,digest))
+  const detachedHolders=new Set(instanceAdoptions?.detach.map(item=>item.source.itemInstanceId))
   const registerAgain=new Set(instanceAdoptions?.registerAgain)
   const targetInstances='packageInstances'in target.snapshot?new Set(target.snapshot.packageInstances.map(item=>item.loadId+':'+item.itemInstanceId)):undefined
   const seed=['team-package-restore/v1',actor.ownerId,comparison.scope,comparison.currentRevisionHash,comparison.comparisonHash,...options.selection?[options.selection]:[]],restored=sources.map(p=>{
@@ -175,8 +170,8 @@ export class TeamPackageRestorationPlanner{
   if(!same(base.snapshot,current))throw stale()
   for(const id of plan.removedLoadIds){
    if((await industryUpgradePlanBlockers(db,actor.ownerId,id,tables)).length)throw new WorkError('teloa/conflict','原计划仍有未固定执行配置或结果未知的工作，请先处理原执行。')
-   const departing=departingItems.get(id)
-   if(!departing)continue
+   const departing=records.get(id)!.items.filter(item=>detachedHolders.has(item.carriedFrom??item.instanceId))
+   if(!departing.length)continue
    const choices={resources:Object.fromEntries(departing.map(item=>[item.localId,'detach' as const])),roles:{},relations:'keep' as const,entrypoints:'keep' as const,positioning:'keep' as const}
    if((await industryUpgradeRunBlockers(db,actor.ownerId,records.get(id)!,affectedEmployees.get(id)!,tables,choices,{items:[]})).length){
     throw new WorkError('teloa/conflict','待解除的实例仍有工作在途，请等待原工作结束。',{reason:'package-instance-work-outstanding'})
@@ -206,7 +201,8 @@ export class TeamPackageRestorationPlanner{
     select $1,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,$2,$3,$4,$5,$6,id,configuration_adoption,standalone_resource_id from teloa_industry_loads where owner_id=$7 and id=$8`,[mapping.loadId,versions.get(source.space.id),mapping.mappingHash,JSON.stringify(relations),JSON.stringify(pack.entrypoints),now,owner,source.id])
    await db.query(`insert into teloa_industry_load_items(load_id,local_id,instance_id,kind,title,version,required,status,carried_from)
     select $1,i.local_id,m.item_id,i.kind,i.title,i.version,i.required,i.status,m.carried from teloa_industry_load_items i join unnest($3::uuid[],$4::uuid[],$5::uuid[]) m(source_id,item_id,carried) on m.source_id=i.instance_id where i.load_id=$2`,[mapping.loadId,source.id,mapping.items.map(i=>i.sourceItemId),mapping.items.map(i=>i.itemInstanceId),mapping.items.map(i=>i.carriedFrom)])
-   await recordIndustryLoadRestoration(db,{ownerId:owner,scope,loadId:mapping.loadId,sourceLoadId:source.id,targetVersion:proof.comparison.target.version,targetHash:proof.comparison.target.hash,requestId,mapping})
+   const selection=proof.selection?{baseVersion:prepared.base.version,baseHash:prepared.base.hash,keys:proof.selection}:undefined
+   await recordIndustryLoadRestoration(db,{ownerId:owner,scope,loadId:mapping.loadId,sourceLoadId:source.id,targetVersion:proof.comparison.target.version,targetHash:proof.comparison.target.hash,requestId,mapping,...selection?{selection}:{}})
    await this.loads.getInTransaction(db,owner,{loadId:mapping.loadId})
   }
   if(prepared.applications){

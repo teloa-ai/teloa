@@ -2,7 +2,6 @@ import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
 import {industryUpdateCanonical as canonical} from './industry-update-compare.ts'
 import {readTeamConfigurationComposition,readTeamConfigurationRevision,teamConfigurationCoverage,type TeamConfigurationComposition,type TeamConfigurationRevision} from './team-configuration.ts'
-import {teamPackageKnowledgeResetLoads} from './team-configuration-package-knowledge.ts'
 
 export type TeamConfigurationLayer=typeof teamConfigurationCoverage[number]
 export type TeamConfigurationDifference={key:string;layer:TeamConfigurationLayer;label:string;action:'add'|'remove'|'replace';before:unknown;after:unknown}
@@ -98,12 +97,11 @@ function projectSelection(current:TeamConfigurationComposition,historical:TeamCo
   })
  }catch(error){if(!(error instanceof WorkError)||error.code!=='teloa/invalid-input')throw error;throw dependency()}
  if(snapshot.format!==current.format)throw dependency()
- // 新加载沿用原历史修订作为工件来源，所选包的采用关系须与该修订闭合。
- const restoredLoads=new Set([...packages.filter(pack=>!beforeLoads.has(pack.loadId)).map(pack=>pack.loadId),...teamPackageKnowledgeResetLoads(current,snapshot)])
- if([...restoredLoads].some(id=>!historyLoads.has(id)))throw dependency()
- if(restoredLoads.size){
+ // 重新引入历史包时需要它的采用关系。同一包内的单项变更仍可沿用当前其他采用。
+ const introduced=new Set(packages.filter(pack=>!beforeLoads.has(pack.loadId)).map(pack=>pack.loadId))
+ if(introduced.size){
   const adopted=(composition:typeof current)=>[composition.skills,composition.knowledge.packages,composition.packageInstances,composition.applicationAdoptions]
-   .map(rows=>rows.filter(row=>restoredLoads.has(row.loadId)))
+   .map(rows=>rows.filter(row=>introduced.has(row.loadId)))
   if(canonical(adopted(snapshot))!==canonical(adopted(historical)))throw dependency()
  }
  if(canonical(compareTeamConfiguration(current,snapshot).differences)!==canonical(expected))throw dependency()

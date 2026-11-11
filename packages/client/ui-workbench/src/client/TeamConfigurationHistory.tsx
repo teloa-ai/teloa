@@ -18,7 +18,7 @@ function DifferenceGroup({layer,changes}:{layer:TeamConfigurationLayer;changes:T
 }
 
 /** 仅打开时读取，历史按页加载；迟到响应必须仍属于同一业务、服务和读取代次。 */
-export function TeamConfigurationHistory({api,scope,restoreApi}:{api:TeamConfigurationApi;scope:string;restoreApi?:TeamConfigurationRestoreApi}){
+export function TeamConfigurationHistory({api,scope,restoreApi,prepareResources}:{api:TeamConfigurationApi;scope:string;restoreApi?:TeamConfigurationRestoreApi;prepareResources?:()=>void}){
  const {t,locale}=useI18n(),origin=useMemo(()=>({}),[api,scope,restoreApi]),active=useRef<object>();active.current=origin
  const [historyState,setHistory]=useState<Reading<History>>(),[comparisonState,setComparison]=useState<Reading<TeamConfigurationComparison>&{version:number}>()
  const historyRequest=useRef(0),comparisonRequest=useRef(0),historyBusy=useRef(false),comparisonPending=useRef<{origin:object;version:number;request:number}>()
@@ -67,7 +67,7 @@ export function TeamConfigurationHistory({api,scope,restoreApi}:{api:TeamConfigu
    {value&&<><p>{t('teamConfiguration.note')}</p>{!value.matchesCurrentRevision&&<p className={css.notice}>{t('teamConfiguration.drift')}</p>}{!!value.unrecordedLayers.length&&<p className={css.notice}>{t('teamConfiguration.unknown',{layers:value.unrecordedLayers.map(layer=>t(layerKey(layer))).join(' / ')})}</p>}
     {!value.differences.length&&<p>{t('teamConfiguration.same')}</p>}
     {teamConfigurationCoverage.map(layer=>{const changes=groups.get(layer);return changes?.length?<DifferenceGroup key={value.comparisonHash+':'+layer} layer={layer} changes={changes}/>:null})}
-    {restoreApi&&<TeamConfigurationRestore api={restoreApi} comparison={value} changed={()=>void readHistory()}/>}
+    {restoreApi&&<TeamConfigurationRestore api={restoreApi} comparison={value} changed={()=>void readHistory()} {...prepareResources?{prepareResources}:{}}/>}
    </>}
   </section>}
  </section>

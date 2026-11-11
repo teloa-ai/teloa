@@ -116,7 +116,7 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
    preparedApplications.add(differenceKey)
   }
  }
- if(blockers.some(b=>b.code.startsWith('business-')&&b.layer!=='business-configuration'||b.code.startsWith('employee-')&&b.layer!=='employee-definitions'||b.code.startsWith('skill-')&&b.layer!=='skill-adoptions'||b.code.startsWith('knowledge-')&&b.layer!=='knowledge-adoptions'||b.code.startsWith('application-')&&!['application-connections','application-adoptions'].includes(b.layer)||b.code.startsWith('package-')&&b.layer!=='package-layout'||b.code.startsWith('automation-')&&b.layer!=='automation-definitions'))throw bad()
+ if(blockers.some(b=>b.code.startsWith('business-')&&b.layer!=='business-configuration'||b.code.startsWith('employee-')&&b.layer!=='employee-definitions'||b.code.startsWith('skill-')&&b.layer!=='skill-adoptions'||b.code.startsWith('knowledge-')&&b.layer!=='knowledge-adoptions'||b.code.startsWith('application-')&&!['application-connections','application-adoptions'].includes(b.layer)||b.code.startsWith('package-')&&!['package-layout','package-instances'].includes(b.layer)&&!b.key.startsWith('knowledge-adoptions:package:')||b.code.startsWith('automation-')&&b.layer!=='automation-definitions'))throw bad()
  for(const roleId of changedEmployees)if(!employees.some(e=>e.roleId===roleId)&&!blockers.some(b=>b.key==='employee-definitions:'+roleId))throw bad()
  // 已接通的写口必须提供完整准备结果；其它变化仍然阻止整个恢复。
  const packageWrites=packageLayout&&!teamPackageRestorationNeedsResourceWrites(comparison.current,comparison.target.snapshot,packageLayout)

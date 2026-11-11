@@ -10,7 +10,7 @@ export type {TeamConfigurationKnowledge} from './team-configuration-knowledge.ts
 import {readTeamConfigurationApplications,type TeamConfigurationApplications} from './team-configuration-applications.ts'
 export type {TeamConfigurationApplications} from './team-configuration-applications.ts'
 import {readTeamConfigurationPackageInstances,type TeamConfigurationPackageInstance} from './team-configuration-package-instances.ts'
-export {teamConfigurationPackageInstanceKinds} from './team-configuration-package-instances.ts'
+export {sameTeamPackageInstanceAdoption,teamConfigurationPackageInstanceKinds} from './team-configuration-package-instances.ts'
 export type {TeamConfigurationPackageInstance,TeamConfigurationPackageInstanceKind} from './team-configuration-package-instances.ts'
 
 /** 覆盖范围属于每次历史快照，不能用新版能力追认旧记录。应用层只记录员工实际关联的连接配置。 */

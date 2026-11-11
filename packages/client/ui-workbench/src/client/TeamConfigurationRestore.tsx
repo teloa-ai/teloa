@@ -1,7 +1,7 @@
 import {ValueChange} from './ValueChange.js'
 import {AutomationRestoration} from './PlanRestorationPanel.js'
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {selectedTeamConfigurationComparison,teamConfigurationRestoreSelectionLimit,type TeamConfigurationComparison,type TeamConfigurationRestorePreview,type TeamConfigurationRestoreReceipt} from '@teloa/contract'
+import {selectedTeamConfigurationComparison,selectTeamConfigurationSnapshot,teamConfigurationPackageInstanceKinds,teamConfigurationRestoreSelectionLimit,type TeamConfigurationComparison,type TeamConfigurationComposition,type TeamConfigurationRestorePreview,type TeamConfigurationRestoreReceipt,type TeamPackageRestoration} from '@teloa/contract'
 import type {TeamConfigurationRestoreApi} from './team-configuration-restore-api.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
@@ -14,11 +14,25 @@ import {PackageKnowledgeVersions} from './PackageKnowledgeVersions.js'
 import {TeamRestoredRemoteServices} from './TeamRestoredRemoteServices.js'
 import css from './TeamConfigurationHistory.module.css'
 
-export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfigurationRestoreApi;comparison:TeamConfigurationComparison;changed:()=>void}){
+function pendingPackageResources(plan:TeamPackageRestoration,snapshot:TeamConfigurationComposition):number{
+ const restored=new Set(plan.restored.map(load=>load.sourceLoadId))
+ const registered=new Set('packageInstances'in snapshot?snapshot.packageInstances.map(item=>item.itemInstanceId):[])
+ const missing=snapshot.packages.filter(pack=>restored.has(pack.loadId)).reduce((count,pack)=>count+pack.items.filter(item=>
+  item.required&&!item.skipped&&!registered.has(item.instanceId)&&(teamConfigurationPackageInstanceKinds as readonly string[]).includes(item.kind)).length,0)
+ return missing+(plan.instanceAdoptions?.needsPreparation.length??0)
+}
+
+export function TeamConfigurationRestore({api,comparison,changed,prepareResources}:{api:TeamConfigurationRestoreApi;comparison:TeamConfigurationComparison;changed:()=>void;prepareResources?:()=>void}){
  const {t,locale}=useI18n(),origin=useMemo(()=>({}),[api,comparison.comparisonHash]),active=useRef<object>();active.current=origin
  const [value,setValue]=useState<{origin:object;preview?:TeamConfigurationRestorePreview|undefined;receipt?:TeamConfigurationRestoreReceipt|undefined;selection?:readonly string[];busy:boolean;error?:string|undefined;confirmed:boolean;discarded?:boolean}>({origin,busy:false,confirmed:false}),inFlight=useRef(false)
  const state:typeof value=value.origin===origin?value:{origin,busy:false,confirmed:false},pending=api.pending(),recoveryError=api.recoveryMessage(),scope=comparison.scope,version=comparison.target.version
  const previewComparison=useMemo(()=>selectedTeamConfigurationComparison(comparison,state.preview?.selection),[comparison,state.preview])
+ const pendingInstances=useMemo(()=>{
+  const receipt=state.receipt
+  if(!receipt?.packageLayout)return 0
+  const {base,plan}=receipt.packageLayout,target=receipt.request.selection?selectTeamConfigurationSnapshot(base.snapshot,receipt.target.snapshot,receipt.request.selection):receipt.target.snapshot
+  return pendingPackageResources(plan,target)
+ },[state.receipt])
  useEffect(()=>{active.current=origin;inFlight.current=false;return()=>{active.current=undefined}},[origin])
  const patch=(next:Partial<typeof value>)=>{if(active.current===origin)setValue(old=>({...old?.origin===origin?old:{origin,busy:false,confirmed:false},...next}))}
  const prepare=async(selection?:readonly string[])=>{
@@ -40,6 +54,10 @@ export function TeamConfigurationRestore({api,comparison,changed}:{api:TeamConfi
   {state.discarded&&<p role="status">{t('recovery.discarded')}</p>}
   {recoveryError&&<p>{t('recovery.nextStep')}</p>}
   {state.receipt&&<p role="status">{t(state.receipt.request.selection?'teamConfiguration.restore.selectionApplied':'teamConfiguration.restore.applied',{version:state.receipt.result.version})}</p>}
+  {pendingInstances>0&&<div className={css.businessRestore}>
+   <p role="status">{t('teamConfiguration.restore.packageInstancesSaved',{count:pendingInstances})}</p>
+   {prepareResources&&<button type="button" onClick={prepareResources}>{t('teamConfiguration.restore.prepareResources')}</button>}
+  </div>}
   {state.receipt&&<TeamRestoredRemoteServices key={state.receipt.receiptHash} scope={scope} snapshot={state.receipt.result.snapshot} restored/>}
   {state.receipt&&comparison.differences.some(d=>d.layer==='application-connections')&&<p>{t('teamConfiguration.restore.applicationBoundary')}</p>}
   {(pending||recoveryError)?<>
@@ -99,6 +117,7 @@ function RestoreSelection({comparison,selection,busy,change,prepare}:{comparison
 
 function PackageRestoration({value,comparison}:{value:NonNullable<TeamConfigurationRestorePreview['packageLayout']>;comparison:TeamConfigurationComparison}){
  const {t}=useI18n(),[open,setOpen]=useState(false),[limit,setLimit]=useState(20),count=value.restored.length+value.removedLoadIds.length
+ const pending=useMemo(()=>pendingPackageResources(value,comparison.target.snapshot),[value,comparison.target.snapshot])
  const rows=useMemo(()=>{
   if(!open)return []
   const before=new Map(comparison.current.packages.map(p=>[p.loadId,p])),after=new Map(comparison.target.snapshot.packages.map(p=>[p.loadId,p]))
@@ -106,7 +125,8 @@ function PackageRestoration({value,comparison}:{value:NonNullable<TeamConfigurat
  },[value,comparison,open])
  return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.packages')}>
   <h5>{t('teamConfiguration.restore.packages')}</h5><p>{t('teamConfiguration.restore.packageBoundary')}</p>
-  {!!value.instanceAdoptions?.needsPreparation.length&&<p role="status">{t('teamConfiguration.restore.packageInstancesPending',{count:value.instanceAdoptions.needsPreparation.length})}</p>}
+  {!!value.instanceAdoptions?.detachInstanceIds.length&&<p>{t('teamConfiguration.restore.packageInstancesDetach',{count:value.instanceAdoptions.detachInstanceIds.length})}</p>}
+  {pending>0&&<p role="status">{t('teamConfiguration.restore.packageInstancesPending',{count:pending})}</p>}
   {value.dataImpact&&<BusinessTemplateUpgradeImpact impact={value.dataImpact.impact} pageSize={20}/>}
   <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{t('teamConfiguration.restore.packageChanges',{count})}</summary>{open&&<><ul className={css.changes}>{rows.slice(0,limit).map(row=><li key={row.key}><strong>{row.pack.templateId} · {row.pack.templateVersion}</strong><p>{t(row.restored?'teamConfiguration.restore.packageAdopt':'teamConfiguration.restore.packageRemove')}</p>{row.reused>0&&<p>{t('teamConfiguration.restore.packageReuse',{count:row.reused})}</p>}</li>)}</ul>{limit<rows.length&&<button type="button" onClick={()=>setLimit(n=>n+20)}>{t('teamConfiguration.restore.moreChanges')}</button>}</>}</details>
  </section>
