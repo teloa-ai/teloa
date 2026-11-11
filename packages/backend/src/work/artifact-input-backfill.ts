@@ -1,4 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {WorkError,savedArtifactSource,type SavedArtifactSource} from '@teloa/contract'
 import {captureWorkSourceProvenance,readDerivedSourceProvenance,type ArtifactProvenance,type ArtifactSourceReference} from './artifact-provenance.ts'
 import {uniqueDerivedResources} from './derived-resource-sources.ts'
@@ -12,7 +13,7 @@ export function mergeArtifactInputProvenance(base:ArtifactProvenance,extra:Artif
  return readDerivedSourceProvenance({projects:[...new Map([...base.projects,...extra.projects].map(item=>[JSON.stringify(item),item])).values()],parents:[...new Map([...base.parents,...extra.parents].map(item=>[item.artifactId+':'+item.version,item])).values()],resources:uniqueDerivedResources([...base.resources??[],...extra.resources??[]])})
 }
 /** 代次只表示已执行本次输入来源补迁，不宣称所有历史执行入口的来源都已补全。 */
-export async function initializeArtifactInputBackfills(pool:Pool){await pool.query(`
+export async function initializeArtifactInputBackfills(pool:Pool){await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create table if not exists teloa_artifact_input_backfills(
   owner_id text not null,artifact_id uuid not null,number integer not null,generation integer not null,
   origin text not null check(origin in ('captured','historical')),provenance jsonb,
@@ -20,7 +21,9 @@ export async function initializeArtifactInputBackfills(pool:Pool){await pool.que
   foreign key(owner_id,artifact_id,number) references teloa_artifact_versions(owner_id,artifact_id,number),
   check(origin<>'captured' or provenance is not null)
  );
- create or replace function teloa_reject_artifact_input_backfill_mutation() returns trigger language plpgsql as $$ begin raise exception 'artifact input backfills are immutable'; end $$;
+ create or replace function teloa_reject_artifact_input_backfill_mutation() returns trigger language plpgsql as $$ begin
+ ${artifactPurgeDeleteAdmission(['owner_id','artifact_id','number','generation'])}
+ raise exception 'artifact input backfills are immutable'; end $$;
  drop trigger if exists teloa_artifact_input_backfills_immutable on teloa_artifact_input_backfills;
  create trigger teloa_artifact_input_backfills_immutable before update or delete on teloa_artifact_input_backfills for each row execute function teloa_reject_artifact_input_backfill_mutation();
 `)}

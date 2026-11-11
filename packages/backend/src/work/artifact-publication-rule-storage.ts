@@ -1,4 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {readArtifactPublicationRule,readArtifactPublicationJob,type ArtifactPublicationRule,type ArtifactPublicationJob} from '@teloa/contract'
 import type {ArtifactProvenance,ArtifactSourceReference} from './artifact-provenance.ts'
 import {workRequestChildId} from './conversation-work-task-protection.ts'
@@ -17,7 +18,7 @@ export async function enqueueArtifactPublicationRules(db:PoolClient,owner:string
    values($1,$2,$3,$4,$5,$6,$7,'pending',0,null,null,$8,$8) on conflict(owner_id,id) do nothing`,[owner,id,rule.id,rule.version,source.artifactId,source.version,[...new Set(sessions)],now])
  }
 }
-export async function initializeArtifactPublicationRules(pool:Pool){await pool.query(`
+export async function initializeArtifactPublicationRules(pool:Pool){await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create table if not exists teloa_artifact_publication_rule_versions(owner_id text not null,rule_id uuid not null,version integer not null check(version>0),snapshot jsonb not null,primary key(owner_id,rule_id,version));
  create table if not exists teloa_artifact_publication_rules(owner_id text not null,rule_id uuid not null,version integer not null,primary key(owner_id,rule_id),foreign key(owner_id,rule_id,version) references teloa_artifact_publication_rule_versions(owner_id,rule_id,version));
  create table if not exists teloa_artifact_publication_rule_commands(owner_id text not null,request_id uuid not null,input jsonb not null,result jsonb not null,primary key(owner_id,request_id));
@@ -33,6 +34,7 @@ export async function initializeArtifactPublicationRules(pool:Pool){await pool.q
  drop trigger if exists teloa_artifact_publication_rule_commands_immutable on teloa_artifact_publication_rule_commands;
  create trigger teloa_artifact_publication_rule_commands_immutable before update or delete on teloa_artifact_publication_rule_commands for each row execute function teloa_protect_artifact_publication_rule_history();
  create or replace function teloa_protect_artifact_publication_job() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','id'])}
   if TG_OP='DELETE' or old.state='completed' or new.owner_id<>old.owner_id or new.id<>old.id or new.rule_id<>old.rule_id or new.rule_version<>old.rule_version or new.artifact_id<>old.artifact_id or new.artifact_version<>old.artifact_version or new.session_ids<>old.session_ids or new.created_at<>old.created_at then raise exception 'publication execution identity and completed receipts are immutable'; end if;return new;
  end $$;
  drop trigger if exists teloa_artifact_publication_job_identity on teloa_artifact_publication_jobs;

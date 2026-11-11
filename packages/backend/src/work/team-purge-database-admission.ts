@@ -1,0 +1,25 @@
+import type {Pool} from 'pg'
+
+/** 不可变记录只在已开始命令的固定行删除中开放；事务局部上下文不是客户端授权接口。 */
+export async function initializeTeamPurgeDatabaseAdmission(pool:Pool):Promise<void>{await pool.query(`
+ create or replace function teloa_team_purge_row_admitted(relation_name text,previous_row jsonb,row_key jsonb) returns boolean language plpgsql set search_path=pg_catalog,public,pg_temp as $$
+ declare request text;owner text;manifest text;begin
+  request:=current_setting('teloa.team_purge_request',true);owner:=current_setting('teloa.team_purge_owner',true);manifest:=current_setting('teloa.team_purge_manifest',true);
+  if request is null or request!~'^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$' or owner is null or previous_row->>'owner_id' is distinct from owner
+   or manifest is null or manifest!~'^[a-f0-9]{64}$' or current_setting('teloa.team_purge_step',true) is distinct from 'artifact-records/v1' then return false;end if;
+  if to_regclass('teloa_team_purge_step_receipts') is null then return false;end if;
+  return exists(
+   select 1 from teloa_team_purge_commands c join teloa_team_purge_command_phases p using(owner_id,request_id)
+   join teloa_team_purge_fences f on f.owner_id=c.owner_id and f.scope=c.scope and f.request_id=c.request_id
+   join teloa_team_purge_manifests m on m.owner_id=c.owner_id and m.request_id=c.request_id and m.manifest_hash=c.manifest_hash
+   cross join lateral jsonb_array_elements(m.body->'database'->'rows') r
+   where c.owner_id=owner and c.request_id=request::uuid and c.manifest_hash=manifest and p.kind='started'
+    and not exists(select 1 from teloa_team_purge_step_receipts done where done.owner_id=c.owner_id and done.request_id=c.request_id and done.step='artifact-records/v1')
+    and r->>'table'=relation_name and r->'key'=row_key and r->>'action'='purge'
+    and r->>'rowHash'=encode(sha256(convert_to(previous_row::text,'UTF8')),'hex')
+  );
+ end $$;
+`)}
+
+/** 只有显式列出的固定主键参与核验，不能把任意 JSON 条件当作删除目标。 */
+export const artifactPurgeDeleteAdmission=(keys:readonly string[])=>`if TG_OP='DELETE' and teloa_team_purge_row_admitted(TG_TABLE_NAME,to_jsonb(old),jsonb_build_object(${keys.map(key=>`'${key}',old.${key}`).join(',')})) then return old;end if;`

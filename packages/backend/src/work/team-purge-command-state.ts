@@ -1,6 +1,7 @@
 import type {Pool,PoolClient} from 'pg'
 import {WorkError} from '@teloa/contract'
 import {initializeTeamPurgeManifests} from './team-purge-manifest-state.ts'
+import {initializeTeamPurgeStepReceipts} from './team-purge-step-state.ts'
 
 /** 新格式清除命令的持久边界；命令必须引用宿主准备器已保存的原清单。 */
 export async function initializeTeamPurgeCommands(pool:Pool):Promise<void>{await initializeTeamPurgeManifests(pool);await pool.query(`
@@ -49,7 +50,7 @@ export async function initializeTeamPurgeCommands(pool:Pool):Promise<void>{await
    create trigger teloa_team_purge_fence_immutable before update or delete on teloa_team_purge_fences for each row execute function teloa_keep_team_purge_fence();
   end if;
  end $$;
-`)}
+`);await initializeTeamPurgeStepReceipts(pool)}
 
 /** 调用方先取得生命周期或配置事务锁；读回历史不使用此写入限制。 */
 export async function assertTeamPurgeAbsent(db:PoolClient,owner:string,scopes:readonly string[]):Promise<void>{

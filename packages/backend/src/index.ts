@@ -71,6 +71,7 @@ export {TeamPurgeManifestStore,readTeamPurgeManifestBody,teamPurgeManifestComman
 export {readTeamPurgeNativeManifest,type TeamPurgeNativeManifest} from './work/team-purge-manifests.ts'
 export {readTeamPurgeNativePreparationSource,type TeamPurgeNativePreparationSource} from './work/team-purge-native-source.ts'
 export {prepareTeamPurgeArtifactSnapshots,type TeamPurgeArtifactSnapshots} from './work/team-purge-artifact-snapshots.ts'
+export {TeamPurgeArtifactStepService,type TeamPurgeArtifactStepPorts,type TeamPurgeArtifactReceipt} from './work/team-purge-artifact-step.ts'
 export type {TeamPurgeNativeInspectionPort} from './work/team-purge-impact.ts'
 export type {TeamPurgeSessionReference} from './work/team-purge-session-references.ts'
 export type {TeamWorkReadinessPorts} from './work/team-work-readiness.ts'

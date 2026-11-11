@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {artifactContent,artifactInput,artifactInheritedSnapshots,savedArtifactSource,readArtifactPublication,readArtifactPublicationInput,isArtifactPublicationRecordSource,businessObjectReference,WorkError,type ArtifactPublication,type ArtifactMessageImageSnapshot,type SavedArtifactVersion} from '@teloa/contract'
 import {readRecordPublicationSnapshot,recordPublicationHash,recordPublishedVersion} from './record-publication-snapshot.ts'
 
@@ -44,14 +45,13 @@ export async function readArtifactPublicationSource(db:Db,owner:string,artifactI
  if(!isDeepStrictEqual(fixed.version.source,row.saved_source)||!isDeepStrictEqual(fixed.version.content,row.saved_content)||!(row.saved_at instanceof Date)||row.saved_at.toISOString()!==fixed.version.createdAt)throw corrupt()
  return fixed.publication
 }
-export async function initializeArtifactPublications(pool:Pool){await pool.query(`
+export async function initializeArtifactPublications(pool:Pool){await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create table if not exists teloa_artifact_publications(
   owner_id text not null,artifact_id uuid not null,request_id uuid not null,request_spec jsonb not null,
   source_artifact_id uuid not null,source_version integer not null check(source_version>0),
   original_snapshot jsonb not null,original_provenance jsonb not null,published_at timestamptz not null,
   primary key(owner_id,artifact_id),unique(owner_id,request_id),
-  foreign key(owner_id,artifact_id) references teloa_artifacts(owner_id,id),
-  foreign key(owner_id,source_artifact_id,source_version) references teloa_artifact_versions(owner_id,artifact_id,number)
+  foreign key(owner_id,artifact_id) references teloa_artifacts(owner_id,id)
  );
  alter table teloa_artifact_publications add column if not exists source_record jsonb;
  alter table teloa_artifact_publications alter column source_artifact_id drop not null,alter column source_version drop not null;
@@ -60,14 +60,28 @@ export async function initializeArtifactPublications(pool:Pool){await pool.query
    alter table teloa_artifact_publications add constraint teloa_artifact_publication_source_kind check((source_record is null and source_artifact_id is not null and source_version is not null) or (source_record is not null and source_artifact_id is null and source_version is null));
   end if;
  end $$;
+ -- 来源审计使用自己的固定快照。新发布仍须锁定原件，已发布副本不再阻止原件的独立清除。
+ create or replace function teloa_check_publication_original() returns trigger language plpgsql set search_path=pg_catalog,public,pg_temp as $$ begin
+  if new.source_artifact_id is not null then
+   perform 1 from teloa_artifact_versions where owner_id=new.owner_id and artifact_id=new.source_artifact_id and number=new.source_version for key share;
+   if not found then raise exception 'publication original version is missing' using errcode='23503';end if;
+  end if;
+  return new;
+ end $$;
+ drop trigger if exists teloa_artifact_publication_original_exists on teloa_artifact_publications;
+ create trigger teloa_artifact_publication_original_exists before insert on teloa_artifact_publications for each row execute function teloa_check_publication_original();
+ alter table teloa_artifact_publications drop constraint if exists teloa_artifact_publications_owner_id_source_artifact_id_so_fkey;
  create index if not exists teloa_artifact_publications_original on teloa_artifact_publications(owner_id,source_artifact_id,published_at,artifact_id);
  create index if not exists teloa_artifact_publications_directory on teloa_artifact_publications(owner_id,published_at desc,artifact_id desc);
  create index if not exists teloa_artifact_publications_target_scope on teloa_artifact_publications(owner_id,(request_spec->'target'->>'scope'),published_at desc,artifact_id desc);
  create index if not exists teloa_artifact_publications_record on teloa_artifact_publications(owner_id,(source_record->>'scope'),(source_record->>'type'),(source_record->>'id'),published_at,artifact_id) where source_record is not null;
- create or replace function teloa_reject_artifact_publication_mutation() returns trigger language plpgsql as $$ begin raise exception 'published content and its audit are immutable'; end $$;
+ create or replace function teloa_reject_artifact_publication_mutation() returns trigger language plpgsql as $$ begin
+ ${artifactPurgeDeleteAdmission(['owner_id','artifact_id'])}
+ raise exception 'published content and its audit are immutable'; end $$;
  drop trigger if exists teloa_artifact_publications_immutable on teloa_artifact_publications;
  create trigger teloa_artifact_publications_immutable before update or delete on teloa_artifact_publications for each row execute function teloa_reject_artifact_publication_mutation();
  create or replace function teloa_protect_published_artifact_version() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','artifact_id','number'])}
   if TG_OP<>'INSERT' and old.source->>'kind'='publication' then raise exception 'published content is immutable'; end if;
   if TG_OP='INSERT' and (new.source->>'kind'='publication' and new.number<>1 or exists(select 1 from teloa_artifact_publications p where p.owner_id=new.owner_id and p.artifact_id=new.artifact_id)) then raise exception 'published content cannot be revised'; end if;
   if TG_OP='DELETE' then return old; end if;return new;

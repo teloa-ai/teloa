@@ -1,4 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {WorkError,artifactInput,savedArtifactSource,projectRuntimeUuid,projectRuntimeSession,projectRuntimeVersion,readProjectContextUseSource,isResourceSpec,resourceVersion,type SavedArtifactSource,type ProjectContextUseSource,type ArtifactPublishedSource} from '@teloa/contract'
 import type {ProjectKnowledgePin} from './project-knowledge.ts'
 import {readArtifactPublicationSource} from './artifact-publication-storage.ts'
@@ -32,7 +33,7 @@ export async function authorizeArtifactProjectSources(pool:Pool,db:PoolClient,ow
  if(!authorize)throw new WorkError('teloa/dependency-unavailable','项目成果来源校验尚未就绪，不能将其用于新的工作。')
  await authorize(db,owner,input)
 }
-export async function initializeArtifactProvenance(pool:Pool){await pool.query(`
+export async function initializeArtifactProvenance(pool:Pool){await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create table if not exists teloa_artifact_source_snapshots(
   owner_id text not null,artifact_id uuid not null,number integer not null,provenance jsonb not null,
   primary key(owner_id,artifact_id,number),foreign key(owner_id,artifact_id,number) references teloa_artifact_versions(owner_id,artifact_id,number)
@@ -44,7 +45,9 @@ export async function initializeArtifactProvenance(pool:Pool){await pool.query(`
  create index if not exists teloa_artifact_source_lookup on teloa_artifact_versions(owner_id,(source->>'kind'),(source->>'id'),(source->>'scope'),(source->>'version'),created_at);
  create index if not exists teloa_artifact_file_origins on teloa_artifact_files(owner_id,snapshot_id,artifact_id,number);
  create index if not exists teloa_artifact_message_origins on teloa_artifact_messages(owner_id,snapshot_id,artifact_id,number);
- create or replace function teloa_reject_artifact_source_mutation() returns trigger language plpgsql as $$ begin raise exception 'artifact sources are immutable'; end $$;
+ create or replace function teloa_reject_artifact_source_mutation() returns trigger language plpgsql as $$ begin
+ ${artifactPurgeDeleteAdmission(['owner_id','artifact_id','number'])}
+ raise exception 'artifact sources are immutable'; end $$;
  drop trigger if exists teloa_artifact_source_snapshots_immutable on teloa_artifact_source_snapshots;
  create trigger teloa_artifact_source_snapshots_immutable before update or delete on teloa_artifact_source_snapshots for each row execute function teloa_reject_artifact_source_mutation();
 `);await initializeDerivedResourceSources(pool);await initializeArtifactInputBackfills(pool);await migrateArtifactInputBackfills(pool)}
