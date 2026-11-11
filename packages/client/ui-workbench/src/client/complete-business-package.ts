@@ -9,7 +9,7 @@ import type {ShareSkillSource} from './share-package-plan.ts'
 
 export type CompleteBusinessPackageRole={role:DigitalRole;origin?:{loadId:string;localId:string};documents:readonly EmployeeKnowledgeContent[];skills:readonly ShareSkillSource[]}
 export type CompleteBusinessPackageKnowledge={title:string;markdown:string;contentHash:string;sourceKey?:string}
-export type CompleteBusinessPackageInput={scope:string;packageId:string;packageVersion:string;title:string;description:string;english?:BusinessShareInput['english'];packages:readonly {loadId:string;loadScope?:string;item:MarketItem}[];roles:readonly CompleteBusinessPackageRole[];/** null表示尚无正式应用配置，仍保留原包待准备配置。 */configuration?:BusinessDashboardResourceDefinition|null;knowledge?:readonly CompleteBusinessPackageKnowledge[];declarations:Pick<BusinessShareInput,'objectTypes'|'views'|'actions'|'sources'|'available'>}
+export type CompleteBusinessPackageInput={scope:string;packageId:string;packageVersion:string;title:string;description:string;english?:BusinessShareInput['english'];packages:readonly {loadId:string;loadScope?:string;standaloneResourceId?:string;item:MarketItem}[];roles:readonly CompleteBusinessPackageRole[];/** null表示尚无正式应用配置，仍保留原包待准备配置。 */configuration?:BusinessDashboardResourceDefinition|null;knowledge?:readonly CompleteBusinessPackageKnowledge[];declarations:Pick<BusinessShareInput,'objectTypes'|'views'|'actions'|'sources'|'available'>}
 export type CompleteBusinessPackageResult={item:MarketItem;counts:Record<string,number>;fileCount:number}
 const encode=(value:string)=>new TextEncoder().encode(value)
 const decode=(value:Uint8Array)=>new TextDecoder('utf-8',{fatal:true}).decode(value)
@@ -23,19 +23,48 @@ export function assertCompleteBusinessKnowledgeScope(scope:string,title:string,s
  if(scopeIds.length!==1||scopeIds[0]!==scope)throw completeBusinessCrossScope(title,scope)
 }
 
+function sameResource(left:IndustryResource,right:IndustryResource,files:ReadonlyMap<string,Uint8Array>):boolean{
+ if(!left.identity||!right.identity||left.source.kind!=='local'||right.source.kind!=='local')return false
+ const {source:a,...leftMetadata}=left,{source:b,...rightMetadata}=right
+ if(industryUpdateCanonical(leftMetadata)!==industryUpdateCanonical(rightMetadata))return false
+ const entries=(path:string):[string,Uint8Array][]=>{
+  if(left.kind!=='skill')return [['',files.get(path)!]]
+  const folder=path.slice(0,path.lastIndexOf('/')+1)
+  return [...files].filter(([name])=>name.startsWith(folder)).map(([name,bytes]):[string,Uint8Array]=>[name.slice(folder.length),bytes]).sort(([x],[y])=>order(x,y))
+ }
+ const first=entries(a.path),second=entries(b.path)
+ return first.length===second.length&&first.every(([path,bytes],index)=>{
+  const [otherPath,otherBytes]=second[index]!
+  return path===otherPath&&bytes.length===otherBytes.length&&bytes.every((byte,offset)=>byte===otherBytes[offset])
+ })
+}
+
+function dashboardForScope(resource:BusinessDashboardResourceDefinition,scope:string):BusinessDashboardResourceDefinition{
+ const configuration=resource.configuration
+ return readBusinessDashboardResource({...resource,configuration:{...configuration,scope,definitions:configuration.definitions.map(row=>({...row,definition:{...row.definition,domain:scope}}))}})
+}
+
 /** 只组合调用方已读取的静态快照；正文与关联经过导入端同一份解析器，不读取执行记录或账户。 */
 export async function buildCompleteBusinessPackage(input:CompleteBusinessPackageInput):Promise<CompleteBusinessPackageResult>{
  const files=new Map<string,Uint8Array>(),resources=new Map<string,IndustryResource>(),relations:IndustryRelation[]=[],entrypoints=new Set<string>(),origins=new Map<string,string>()
  const applicationPresets:PackageApplicationPreset[]=[]
  const version=input.packageVersion.trim(),namespace='teloa.export.'+await hash(json([input.scope,input.packageId.trim()]))
  const addFile=(path:string,bytes:Uint8Array)=>{validateIndustryPath(path);if(files.has(path))fail('完整业务包内文件路径重复：'+path);files.set(path,Uint8Array.from(bytes))}
- const addResource=(resource:IndustryResource)=>{if(resources.has(resource.id))fail('多个业务包的资源标识冲突：'+resource.id+'。请先调整包内标识后重新导出。');resources.set(resource.id,structuredClone(resource))}
+ const addResource=(resource:IndustryResource)=>{
+  const previous=resources.get(resource.id)
+  if(previous){
+   if(!sameResource(previous,resource,files))fail('多个业务包的资源标识冲突：'+resource.id+'。请先调整包内标识后重新导出。')
+   return
+  }
+  resources.set(resource.id,structuredClone(resource))
+ }
  const unique=(base:string)=>{let value=base,index=2;while(resources.has(value))value=base+'-'+index++;return value}
- const configuration=input.configuration===undefined?undefined:input.configuration===null?null:readBusinessDashboardResource(input.configuration)
- if(configuration&&configuration.configuration.scope!==input.scope)throw completeBusinessCrossScope(configuration.configuration.title,input.scope)
+ const savedConfiguration=input.configuration==null?input.configuration:readBusinessDashboardResource(input.configuration)
+ if(savedConfiguration&&savedConfiguration.configuration.scope!==input.scope&&savedConfiguration.configuration.scope!=='template')throw completeBusinessCrossScope(savedConfiguration.configuration.title,input.scope)
+ const configuration=savedConfiguration?.configuration.scope==='template'?dashboardForScope(savedConfiguration,input.scope):savedConfiguration
  const packages=[...input.packages].sort((a,b)=>order(a.loadId,b.loadId))
  if(new Set(packages.map(row=>row.loadId)).size!==packages.length)fail('完整业务包来源加载重复。')
- for(const [index,{loadId,loadScope,item}] of packages.entries()){
+ for(const [index,{loadId,loadScope,standaloneResourceId,item}] of packages.entries()){
   const content=item.packageContent??fail('来源包「'+item.title+'」缺少完整静态内容。')
   if(!isIndustryManifest(item.manifest))fail('来源包「'+item.title+'」缺少完整静态内容。')
   const checked=await readIndustryDirectory(content.files.map(file=>({path:file.path,size:file.bytes.length,read:async()=>file.bytes})),content.manifestPath,item.title)
@@ -65,7 +94,11 @@ export async function buildCompleteBusinessPackage(input:CompleteBusinessPackage
   }
   for(const resource of manifest.resources.filter(row=>included.has(row.id))){
    origins.set(loadId+'\0'+resource.id,resource.id)
-   if(resource.source.kind==='local'){addResource(redirectResourceScope({...resource,source:{kind:'local',path:prefix+resource.source.path}},manifest.scope,input.scope,'current/scopes/package-'+(index+1)+'/',files,addFile,loadScope));continue}
+   if(resource.source.kind==='local'){
+    const adoptedAction=manifest.format==='teloa.business-package/v5'&&loadScope===input.scope&&resource.kind==='business-action'&&resource.id===standaloneResourceId
+    addResource(redirectResourceScope({...resource,source:{kind:'local',path:prefix+resource.source.path}},manifest.scope,input.scope,'current/scopes/package-'+(index+1)+'/',files,addFile,loadScope,adoptedAction))
+    continue
+   }
    const sourceReference=resource.source
    const reference=content.resolved?.find(row=>row.resourceId===resource.id&&row.sourceResourceId===sourceReference.id&&row.kind===resource.kind&&row.version===resource.version)??fail('公共资源「'+resource.title+'」尚未取得完整正文，不能生成完整业务 ZIP。')
    const folder=reference.sourcePath.includes('/')?reference.sourcePath.slice(0,reference.sourcePath.lastIndexOf('/')+1):'',referencePrefix='references/package-'+(index+1)+'/'+resource.id+'/'
@@ -155,14 +188,14 @@ export async function buildCompleteBusinessPackage(input:CompleteBusinessPackage
 }
 
 /** 与宿主同样按结构字段重定向业务身份；不替换正文、SQL、对象ID或工作模板ID。 */
-function redirectResourceScope(resource:IndustryResource,sourceScope:string,targetScope:string,prefix:string,files:ReadonlyMap<string,Uint8Array>,addFile:(path:string,bytes:Uint8Array)=>void,loadScope?:string):IndustryResource{
- if(sourceScope===targetScope&&(loadScope===undefined||loadScope===targetScope)||resource.source.kind!=='local'||!['object-type','business-view','business-action','work-template','data-source','business-configuration'].includes(resource.kind))return resource
+function redirectResourceScope(resource:IndustryResource,sourceScope:string,targetScope:string,prefix:string,files:ReadonlyMap<string,Uint8Array>,addFile:(path:string,bytes:Uint8Array)=>void,loadScope?:string,adoptedAction=false):IndustryResource{
+ if(!adoptedAction&&sourceScope===targetScope&&(loadScope===undefined||loadScope===targetScope)||resource.source.kind!=='local'||!['object-type','business-view','business-action','work-template','data-source','business-configuration'].includes(resource.kind))return resource
  const bytes=files.get(resource.source.path)??fail('来源资源缺少包内正文：'+resource.id),raw:unknown=JSON.parse(decode(bytes))
  const domain=(value:string,allowGeneral=false)=>{if(value===targetScope||allowGeneral&&value==='general')return value;if(value!==sourceScope&&value!==loadScope)fail('资源「'+resource.title+'」包含其他业务范围，不能重定向：'+value);return targetScope}
  let projected:unknown
  if(resource.kind==='object-type'){const value=readBusinessObjectTypeDefinition(raw);projected={...value,domain:domain(value.domain)}}
  else if(resource.kind==='business-view'){const value=readBusinessViewDefinition(raw);projected={...value,domain:domain(value.domain)}}
- else if(resource.kind==='business-action'){const value=readBusinessActionDefinition(raw);projected={...value,domain:domain(value.domain)}}
+ else if(resource.kind==='business-action'){const value=readBusinessActionDefinition(raw);projected={...value,domain:adoptedAction?targetScope:domain(value.domain)}}
  else if(resource.kind==='work-template'){
   const value=validateManifest(raw);if(value.format!=='teloa.work-template/v1')return fail('工作模板正文格式不匹配：'+resource.id)
   projected={...value,domain:domain(value.domain,true)}
@@ -174,7 +207,7 @@ function redirectResourceScope(resource:IndustryResource,sourceScope:string,targ
  }else{
   const value=readBusinessDashboardResource(raw),configuration=value.configuration
   if(![sourceScope,targetScope,'template',loadScope].includes(configuration.scope))fail('业务页面配置不属于本加载的业务范围：'+resource.id)
-  projected=readBusinessDashboardResource({...value,configuration:{...configuration,scope:targetScope,definitions:configuration.definitions.map(row=>({...row,definition:{...row.definition,domain:targetScope}}))}})
+  projected=dashboardForScope(value,targetScope)
  }
  if(industryUpdateCanonical(raw)===industryUpdateCanonical(projected))return resource
  const {identity:_identity,...metadata}=resource,path=prefix+resource.id+'.json';addFile(path,json(projected));return {...metadata,source:{kind:'local',path}}
@@ -184,17 +217,23 @@ function validateClosure(manifest:IndustryManifest,content:IndustryContent){
  const inspections=inspectIndustryContent(manifest,content),bad=inspections.find(row=>['missing','invalid','unresolved'].includes(row.state))
  if(bad)fail('完整业务包的资源无法重新导入：'+bad.id+'：'+bad.message)
  const objects=inspections.flatMap(row=>row.definition?.kind==='object-type'?[row.definition.definition]:[]),views=inspections.flatMap(row=>row.definition?.kind==='business-view'?[row.definition.definition]:[]),actions=inspections.flatMap(row=>row.definition?.kind==='business-action'?[row.definition.definition]:[]),sources=inspections.flatMap(row=>row.definition?.kind==='data-source'?[row.definition.definition]:[])
+ const configuredObjects=inspections.flatMap(row=>row.definition?.kind==='business-configuration'?row.definition.definition.configuration.definitions.flatMap(item=>item.kind==='object-type'?[item.definition]:[]):[])
+ const objectById=new Map([...configuredObjects,...objects].map(object=>[object.id,object]))
+ const standaloneObjects=new Set(objects.map(object=>object.id)),configuredIds=new Set(configuredObjects.map(object=>object.id))
+ const legacyActions=actions.filter(action=>standaloneObjects.has(action.objectType)||!configuredIds.has(action.objectType))
  const templates=new Map(inspections.flatMap(row=>row.definition?.kind==='work-template'?[[row.id,row.definition.manifest] as const]:[])),tools=manifest.resources.filter(row=>row.kind==='execution-tool').map(row=>row.id)
- if(objects.length||views.length||actions.length){
+ if(objects.length||views.length||legacyActions.length){
   // 旧声明检查器要求来源标识能作清单ID。这里只做语义闭合验证，临时映射来源名，实际文件保持原sourceId。
   const sourceNames=new Map([...new Set(sources.map(row=>row.sourceId))].sort(order).map((name,index)=>[name,'source-'+(index+1)]))
   const declared=<T extends {id:string;version:string}>(row:T)=>({localId:row.id,version:row.version,body:row})
-  const checked=planBusinessSharePackage({scope:manifest.scope,packageId:manifest.id,packageVersion:manifest.version,title:manifest.title,description:manifest.description,objectTypes:objects.map(row=>declared({...row,sourceId:sourceNames.get(row.sourceId)??row.sourceId})),views:views.map(declared),actions:actions.map(declared),sources:[...sourceNames.values()].map(sourceId=>({sourceId})),available:{workTemplates:[...templates.keys()],executionTools:tools}})
+  const checked=planBusinessSharePackage({scope:manifest.scope,packageId:manifest.id,packageVersion:manifest.version,title:manifest.title,description:manifest.description,objectTypes:objects.map(row=>declared({...row,sourceId:sourceNames.get(row.sourceId)??row.sourceId})),views:views.map(declared),actions:legacyActions.map(declared),sources:[...sourceNames.values()].map(sourceId=>({sourceId})),available:{workTemplates:[...templates.keys()],executionTools:tools}})
   if(checked.excluded.length)fail('完整业务包存在未闭合声明：'+checked.excluded.map(row=>row.localId+'：'+row.reason).join('；'))
  }
  for(const action of actions){
-  const object=objects.find(row=>row.id===action.objectType)!,target=action.target,template=templates.get(target.kind==='work-template'?target.localId:target.workTemplate)
+  const object=objectById.get(action.objectType)??fail('业务动作「'+action.id+'」缺少对应的对象类型。')
+  const target=action.target,template=templates.get(target.kind==='work-template'?target.localId:target.workTemplate)
   if(!template||template.requirements.length!==action.inputs.length)fail('业务动作「'+action.id+'」的输入数量与随包任务模板不匹配。')
+  if(target.kind==='execution-tool'&&!tools.includes(target.localId))fail('业务动作「'+action.id+'」缺少对应的执行工具。')
   const targetField=target.kind==='execution-tool'&&target.targetFrom.from==='field'?target.targetFrom.field:undefined
   if(action.inputs.some(row=>row.from==='field'&&!object.fields.some(field=>field.name===row.field))||targetField!==undefined&&!object.fields.some(field=>field.name===targetField))fail('业务动作「'+action.id+'」引用了不存在的对象字段。')
  }

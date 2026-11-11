@@ -14,7 +14,8 @@ import {BusinessConfigurationPage} from './BusinessConfigurationPage.js'
 import {localizedBusinessPageTitle} from './business-definition-localization.js'
 import {BusinessResponsibility,type BusinessResponsibilityProps} from './BusinessResponsibility.js'
 import {BusinessSetup,type BusinessSetupServices} from './BusinessSetup.js'
-import {BusinessTaskList,type BusinessTaskListProps} from './BusinessTaskList.js'
+import {BusinessTaskList} from './BusinessTaskList.js'
+import type {BusinessRecordTaskList} from './BusinessRecordPage.js'
 import {BusinessSyncControls} from './BusinessSyncControls.js'
 import {ContextDrawer} from './ContextDrawer.js'
 import {useI18n} from './i18n/provider.js'
@@ -22,7 +23,7 @@ import css from './BusinessConfigurationSurface.module.css'
 import light from './light-actions.module.css'
 import {BusinessPendingChanges} from './BusinessWorkResults.js'
 import type {DashboardShareServices} from './BusinessDashboardShare.js'
-export type BusinessConfigurationServices={publication?:ArtifactPublicationPort|undefined;dashboardSharing?:DashboardShareServices|undefined;importFlow?:BusinessImportTargetFactory|undefined;dashboardApi?:BusinessDashboardApi|undefined;onDispatch?:((reference:BusinessObjectReference)=>void)|undefined;api:BusinessBuilderApi;records:BusinessRecordFlow;capabilities:BusinessRecordCapabilities;adjust:(scope:string)=>void;talk?:(scope:string,title:string)=>void;newConversation?:(scope:string,title:string)=>void;actionReady?:boolean;conversationStatus?:ReactNode;share?:((scope:string)=>ReactNode)|undefined;reviewSetup?:((scope:string)=>ReactNode)|undefined;manualSetup?:((scope:string)=>void)|undefined;selection?:BusinessConfigurationSelection;setup?:BusinessSetupServices;responsibility?:Pick<BusinessResponsibilityProps,'api'|'roles'>;taskList?:Pick<BusinessTaskListProps,'api'|'roleName'|'openTask'|'openArtifact'|'openSource'>}
+export type BusinessConfigurationServices={publication?:ArtifactPublicationPort|undefined;dashboardSharing?:DashboardShareServices|undefined;importFlow?:BusinessImportTargetFactory|undefined;dashboardApi?:BusinessDashboardApi|undefined;onDispatch?:((reference:BusinessObjectReference)=>void)|undefined;api:BusinessBuilderApi;records:BusinessRecordFlow;capabilities:BusinessRecordCapabilities;adjust:(scope:string)=>void;talk?:(scope:string,title:string)=>void;newConversation?:(scope:string,title:string)=>void;actionReady?:boolean;conversationStatus?:ReactNode;share?:((scope:string)=>ReactNode)|undefined;reviewSetup?:((scope:string)=>ReactNode)|undefined;manualSetup?:((scope:string)=>void)|undefined;selection?:BusinessConfigurationSelection;setup?:BusinessSetupServices;responsibility?:Pick<BusinessResponsibilityProps,'api'|'roles'>;taskList?:BusinessRecordTaskList}
 type Props={refreshKey?:number|undefined;chrome?:boolean|undefined;pageKind?:BusinessConfigurationPageKind|undefined;recordReference?:BusinessObjectReference|undefined;scope:string;services:BusinessConfigurationServices;colorScheme:'light'|'dark';legacy:()=>ReactNode;backHome:()=>void;go?:((target:BusinessTarget)=>void)|undefined;drilldownIdentity?:object|undefined;renderDrilldown?:((target:BusinessTarget,go:(target:BusinessTarget)=>void,close:()=>void)=>ReactNode)|undefined;embedded?:boolean;openFull?:()=>void}
 const rangeLabels={'24h':'business.dashboards.range.24h','7d':'business.dashboards.range.7d','30d':'business.dashboards.range.30d','90d':'business.dashboards.range.90d',all:'business.dashboards.range.all'} as const
 type ConfigurationCurrent=NonNullable<Awaited<ReturnType<BusinessBuilderApi['current']>>>

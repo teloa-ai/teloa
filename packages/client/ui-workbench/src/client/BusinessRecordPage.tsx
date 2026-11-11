@@ -6,6 +6,7 @@ import {useI18n} from './i18n/provider.js'
 import {durationText,localizedBusinessFieldLabel,localizedBusinessFieldValue,localizedBusinessObjectType,localizedBusinessPageTitle} from './business-definition-localization.js'
 import {BusinessRecordFlow,businessDurationInput,businessDurationValue,businessMoneyInput,businessMoneyValue,businessRichRecordDisplay,type BusinessDurationUnit,type BusinessRecordCapabilities,type BusinessRecordSession} from './business-record-flow.js'
 import {BusinessTaskList,type BusinessTaskListProps} from './BusinessTaskList.js'
+import {BusinessRecordActions,type BusinessRecordActionServices} from './BusinessRecordActions.js'
 import {BusinessRecordReferenceField,BusinessRecordReferenceValue} from './BusinessRecordReferenceField.js'
 import type {BusinessRecordApi} from './business-record-api.js'
 import type {BusinessImportTargetFactory} from './business-import-integration.js'
@@ -17,7 +18,7 @@ import {BusinessWorkResults} from './BusinessWorkResults.js'
 import {ArtifactPublicationPanel,type ArtifactPublicationPort} from './ArtifactPublicationPanel.tsx'
 type RecordField=BusinessObjectFieldDefinition|BusinessRichFieldDefinition
 type RecordPage=Extract<BusinessConfigurationPageContent|BusinessConfigurationPageContentV2,{kind:'records'}>
-export type BusinessRecordTaskList=Pick<BusinessTaskListProps,'api'|'roleName'|'openTask'|'openArtifact'|'openSource'>
+export type BusinessRecordTaskList=Pick<BusinessTaskListProps,'api'|'roleName'|'openTask'|'openArtifact'|'openSource'>&{recordActions?:BusinessRecordActionServices}
 export type BusinessRecordPageProps={publication?:ArtifactPublicationPort|undefined;referenceOnly?:boolean|undefined;importFlow?:BusinessImportTargetFactory|undefined;go?:((target:BusinessTarget)=>void)|undefined;recordReference?:BusinessObjectReference|undefined;taskList?:BusinessRecordTaskList|undefined;projection:BusinessConfigurationPageProjection;flow?:BusinessRecordFlow;capabilities?:BusinessRecordCapabilities;onDispatch?:((reference:BusinessObjectReference)=>void)|undefined}
 // flow 随本人或宿主变化；实例切换时连同详情、分页和在途回包一并隔离。
 const flowKeys=new WeakMap<BusinessRecordFlow,number>()
@@ -156,6 +157,7 @@ function SavedRecords({page,scope,flow,importFlow,capabilities,onDispatch,taskLi
     {historical&&!referenceOnly&&<button type="button" disabled={detailLoading} onClick={()=>void read(selected)}><ArrowLeft size={16} aria-hidden="true"/>{t('business.records.current')}</button>}
    </div>
    {publication&&!detailLoading&&!detailError&&<RecordPublication key={JSON.stringify([selected.scope,selected.type,selected.id,selected.version,selected.snapshotHash])} port={publication} record={selected}/>}
+   {taskList?.recordActions&&!historical&&!referenceOnly&&!detailLoading&&!detailError&&!selected.deletedAt&&<BusinessRecordActions services={taskList.recordActions} reference={businessObjectReference({scope:selected.scope,type:selected.type,id:selected.id,version:selected.version,snapshotHash:selected.snapshotHash})}/>}
    {taskList&&!detailLoading&&!detailError&&<BusinessTaskList {...taskList} scope={scope} object={{type:selected.type,id:selected.id}}/>}
    {flow.api.work?.enabled&&!detailLoading&&!detailError&&!selected.deletedAt&&<BusinessWorkResults key={JSON.stringify([selected.id,selected.version])} reference={businessObjectReference({scope:selected.scope,type:selected.type,id:selected.id,version:selected.version,snapshotHash:selected.snapshotHash})} title={selected.title} api={flow.api.work} openTask={taskList?.openTask}/>}
    {current&&current.version>1&&<form className={css.history} onSubmit={event=>{event.preventDefault();const version=Number(historyVersion);if(Number.isSafeInteger(version)&&version>=1&&version<current.version)void read(current,version)}}><label>{t('business.records.historyVersion')}<input type="number" min={1} max={current.version-1} step={1} required value={historyVersion} onChange={event=>setHistoryVersion(event.target.value)}/></label><button type="submit" disabled={detailLoading}>{t('business.records.history')}</button></form>}

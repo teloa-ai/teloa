@@ -4,13 +4,17 @@ import {lockConversationTaskParent,assertConversationTaskOpen} from './conversat
 import {businessTaskSourceDigest} from './business-task-source-digest.ts'
 import {businessTaskActionSourceDigest} from './business-task-action-source-digest.ts'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,businessFieldValueText,artifactContent,savedArtifactSource,businessMcpSourceIdMaxLength,businessObjectReference,isBusinessScopeKey,isRecord,taskInput,type BusinessActionInput,type BusinessActionRecord,type BusinessDefinitionSource,type BusinessObjectReference,type BusinessObjectSnapshot,type BusinessObjectTypeRecord,type WorkTask} from '@teloa/contract'
+import {WorkError,businessFieldValueText,artifactContent,savedArtifactSource,businessMcpSourceIdMaxLength,businessObjectReference,isBusinessScopeKey,isRecord,taskInput,type BusinessActionInput,type BusinessActionRecord,type BusinessDefinitionSource,type BusinessObjectReference,type BusinessObjectSnapshot,type BusinessRecordActions,type WorkTask} from '@teloa/contract'
 import {businessObjectSnapshotHash,readBusinessObjectSnapshot} from './business-data.ts'
 import {readStoredTask,type TaskService} from './tasks.ts'
 import {runEvidence} from './task-run-evidence.ts'
-import type {BusinessDefinitionBundle,BusinessDefinitionSourceReader} from './business-definition-source.ts'
-import type {IndustryLoadService} from './industry-loads.ts'
+import type {BusinessDefinitionSourceReader,BusinessObjectTypeRecordVersioned} from './business-definition-source.ts'
+import type {IndustryLoadRecord,IndustryLoadService} from './industry-loads.ts'
 import type {IndustryWorkSnapshot,IndustryWorkSource} from './industry-work-source.ts'
+import {assertBusinessActionObject,readStandaloneBusinessActions} from './standalone-business-actions.ts'
+import {readStandaloneWorkEmployee} from './standalone-industry-work.ts'
+import {assertTeamNewWork} from './team-work-lifecycle.ts'
+import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 
 export type BusinessTaskActor={ownerId:string;scopeIds:string[]}
 export type BusinessTaskSource={
@@ -39,7 +43,7 @@ export type BusinessTaskActionSource={
 export type BusinessTaskContext={source:BusinessTaskSource;object:BusinessObjectSnapshot;action?:BusinessTaskActionSource}
 export type BusinessTaskReferenceSnapshot={reference:BusinessObjectReference;object:BusinessObjectSnapshot;sourceId:string}
 export type BusinessTaskActionDependencies={
- definitions:Pick<BusinessDefinitionSourceReader,'forScope'>
+ definitions:Pick<BusinessDefinitionSourceReader,'forScope'>&Partial<Pick<BusinessDefinitionSourceReader,'forScopeVersioned'>>
  loads:Pick<IndustryLoadService,'getInTransaction'>
  works:Pick<IndustryWorkSource,'read'|'assertModelsReady'>
  executions?:Pick<import('./industry-execution-tools.ts').IndustryExecutionToolService,'activeBindingForItemInTransaction'>
@@ -81,19 +85,22 @@ function assigneeValue(value:unknown):{roleId:string;expectedVersion:number}|und
 
 function stable(value:unknown):value is string{return typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(value)}
 function createInput(input:unknown){
- const row=taskInput(input,['requestId','reference','goal','assignee','actionId','title'])
+ const row=taskInput(input,['requestId','reference','goal','assignee','actionId','actionDefinitionHash','title'])
  if(!uuid(row.requestId)||!text(row.goal,8000))throw new WorkError('teloa/invalid-input','调查任务的请求身份或目标不正确。')
  if(row.actionId!==undefined&&!stable(row.actionId))throw new WorkError('teloa/invalid-input','业务动作身份不正确。')
+ if(row.actionDefinitionHash!==undefined&&(row.actionId===undefined||typeof row.actionDefinitionHash!=='string'||!/^[a-f0-9]{64}$/.test(row.actionDefinitionHash)))throw new WorkError('teloa/invalid-input','业务动作版本不正确。')
  if(row.title!==undefined&&(!text(row.title,120)||row.actionId!==undefined))throw new WorkError('teloa/invalid-input','通用交办标题不合法或与固定业务动作冲突。')
  const reference=businessObjectReference(row.reference),assignee=assigneeValue(row.assignee),actionId=row.actionId as string|undefined,title=row.title as string|undefined
- return {requestId:row.requestId.toLowerCase(),reference,goal:row.goal,assignee,actionId,title,spec:{reference,goal:row.goal,assignee:assignee??null,...(actionId?{actionId}: {}),...(title?{title}:{})}}
+ const actionDefinitionHash=row.actionDefinitionHash as string|undefined
+ return {requestId:row.requestId.toLowerCase(),reference,goal:row.goal,assignee,actionId,actionDefinitionHash,title,
+  spec:{reference,goal:row.goal,assignee:assignee??null,...(actionId?{actionId}:{}),...(actionDefinitionHash?{actionDefinitionHash}:{}),...(title?{title}:{})}}
 }
 
 function taskTitle(title:string):string{return ('调查：'+title).slice(0,120)}
 
-type ResolvedBusinessAction={record:BusinessActionRecord;template:IndustryWorkSnapshot;inputs:string[]}
+type ResolvedBusinessAction={record:BusinessActionRecord;template:IndustryWorkSnapshot;inputs:string[];standalone:boolean}
 
-function mappedActionInput(input:BusinessActionInput,snapshot:Omit<BusinessObjectSnapshot,'snapshotHash'>,objectType:BusinessObjectTypeRecord):string{
+function mappedActionInput(input:BusinessActionInput,snapshot:Omit<BusinessObjectSnapshot,'snapshotHash'>,objectType:BusinessObjectTypeRecordVersioned):string{
  if(input.from==='literal')return input.value
  if(input.from==='object')return snapshot[input.part]
  const field=objectType.definition.fields.find(candidate=>candidate.name===input.field)
@@ -161,37 +168,80 @@ export class BusinessTaskService{
   return this.fixedObject(db,actor.ownerId,reference,true)
  }
 
- private async resolveAction(db:PoolClient,owner:string,scope:string,snapshot:Omit<BusinessObjectSnapshot,'snapshotHash'>,actionId:string):Promise<ResolvedBusinessAction>{
-  if(!this.actionDependencies)throw new WorkError('teloa/dependency-unavailable','业务动作任务来源读取尚未接入。')
-  const bundles=await this.actionDependencies.definitions.forScope(db,owner,scope)
-  let found:{bundle:BusinessDefinitionBundle;record:BusinessActionRecord}|undefined
-  for(const bundle of bundles){
-   const record=bundle.actions.find(candidate=>candidate.definition.id===actionId)
-   if(record){found={bundle,record};break}
+ async actions(actor:BusinessTaskActor,input:unknown):Promise<BusinessRecordActions>{
+  actorIdentity(actor)
+  const {scope,type}=taskInput(input,['scope','type'])
+  if(!isBusinessScopeKey(scope)||scope==='general'||!stable(type))throw new WorkError('teloa/invalid-input','需要有效的业务范围和对象类型。')
+  if(!actor.scopeIds.includes(scope))throw new WorkError('teloa/forbidden','当前主体无权读取此业务动作。')
+  const deps=this.actionDependencies
+  if(!deps?.definitions.forScopeVersioned)return {scope,type,items:[]}
+  const db=await this.pool.connect()
+  try{
+   await db.query('begin isolation level repeatable read read only')
+   const records=(await readStandaloneBusinessActions(db,actor.ownerId,scope)).filter(record=>record.definition.objectType===type)
+   const items:BusinessRecordActions['items']=[]
+   if(records.length){
+    const bundles=await deps.definitions.forScopeVersioned(db,actor.ownerId,scope)
+    const object=bundles.flatMap(bundle=>bundle.objectTypes).find(item=>item.definition.id===type)
+    for(const {definition,source} of records){
+     let available=true
+     try{assertBusinessActionObject(definition,object)}catch(error){if(!(error instanceof WorkError)||error.code!=='teloa/conflict')throw error;available=false}
+     if(available&&definition.target.kind==='execution-tool'){
+      const load=await deps.loads.getInTransaction(db,actor.ownerId,{loadId:source.loadId})
+      available=await this.actionToolReady(db,actor.ownerId,load,definition.target)
+     }
+     items.push({id:definition.id,title:definition.title,definitionHash:source.definitionHash,available})
+    }
+   }
+   await db.query('commit')
+   return {scope,type,items}
+  }catch(error){await db.query('rollback');throw error}finally{db.release()}
+ }
+
+ private async actionToolReady(db:PoolClient,owner:string,load:IndustryLoadRecord,target:Extract<BusinessActionRecord['definition']['target'],{kind:'execution-tool'}>):Promise<boolean>{
+  const item=load.items.find(item=>item.localId===target.localId)
+  if(!item||item.kind!=='execution-tool'||item.status==='skipped'||item.status==='detached')return false
+  return !!await this.actionDependencies?.executions?.activeBindingForItemInTransaction(db,owner,{loadId:load.id,itemInstanceId:item.instanceId,tool:target.tool})
+ }
+
+ private async resolveAction(db:PoolClient,owner:string,scope:string,snapshot:Omit<BusinessObjectSnapshot,'snapshotHash'>,actionId:string,expectedHash?:string):Promise<ResolvedBusinessAction>{
+  const deps=this.actionDependencies
+  if(!deps)throw new WorkError('teloa/dependency-unavailable','业务动作任务来源读取尚未接入。')
+  const standalone=deps.definitions.forScopeVersioned?(await readStandaloneBusinessActions(db,owner,scope,actionId))[0]:undefined
+  let record:BusinessActionRecord|undefined,loadId:string|undefined,objectType:BusinessObjectTypeRecordVersioned|undefined
+  if(standalone){
+   record=standalone
+   if(expectedHash!==record.source.definitionHash)throw new WorkError('teloa/version-conflict','业务动作采用已变化，请重新选择。')
+   const bundles=await deps.definitions.forScopeVersioned!(db,owner,scope)
+   objectType=bundles.flatMap(bundle=>bundle.objectTypes).find(candidate=>candidate.definition.id===record!.definition.objectType)
+   loadId=record.source.loadId
+  }else if(expectedHash===undefined){
+   for(const bundle of await deps.definitions.forScope(db,owner,scope)){
+    record=bundle.actions.find(candidate=>candidate.definition.id===actionId)
+    if(!record)continue
+    objectType=bundle.objectTypes.find(candidate=>candidate.definition.id===record!.definition.objectType)
+    if(bundle.origin.kind==='market')loadId=bundle.origin.loadId
+    break
+   }
   }
-  if(!found)throw new WorkError('teloa/forbidden','业务动作不存在、已更新或不属于当前业务范围。')
-  const objectType=found.bundle.objectTypes.find(candidate=>candidate.definition.id===found.record.definition.objectType)
-  if(!objectType||objectType.definition.id!==snapshot.type)throw new WorkError('teloa/forbidden','业务动作不适用于当前业务对象。')
-  if(found.bundle.origin.kind!=='market')throw new WorkError('teloa/forbidden','本地业务配置不支持市场动作。')
-  const target=found.record.definition.target
-  const load=await this.actionDependencies.loads.getInTransaction(db,owner,{loadId:found.bundle.origin.loadId})
+  if(!record||!loadId)throw new WorkError('teloa/forbidden','业务动作不存在、已更新或不属于当前业务范围。')
+  if(!objectType||objectType.definition.id!==snapshot.type||snapshot.deletedAt)throw new WorkError('teloa/forbidden','业务动作不适用于当前业务对象。')
+  if(standalone)assertBusinessActionObject(record.definition,objectType)
+  const target=record.definition.target
+  const load=await deps.loads.getInTransaction(db,owner,{loadId})
   const templateLocalId=target.kind==='work-template'?target.localId:target.workTemplate
   const item=load.items.find(candidate=>candidate.localId===templateLocalId)
   if(!item||item.kind!=='work-template'||item.status!=='pending-adapter')throw new WorkError('teloa/source-unavailable','业务动作引用的工作模板当前不可用。')
-  const template=await this.actionDependencies.works.read(owner,load.id,item.instanceId,db)
-  if(template.scope!==scope||template.requirements.length!==found.record.definition.inputs.length)throw new WorkError('teloa/source-unavailable','业务动作与工作模板的固定要求不一致。')
-  const inputs=found.record.definition.inputs.map(input=>mappedActionInput(input,snapshot,objectType))
+  const template=await deps.works.read(owner,load.id,item.instanceId,db)
+  if(template.scope!==scope||template.requirements.length!==record.definition.inputs.length)throw new WorkError('teloa/source-unavailable','业务动作与工作模板的固定要求不一致。')
+  const inputs=record.definition.inputs.map(input=>mappedActionInput(input,snapshot,objectType))
   if(inputs.some(value=>!text(value,4000)))throw new WorkError('teloa/invalid-input','固定业务对象无法满足业务动作的输入要求。')
   if(target.kind==='execution-tool'){
-   const executionItem=load.items.find(candidate=>candidate.localId===target.localId)
-   if(!executionItem||executionItem.kind!=='execution-tool'||executionItem.status!=='pending-adapter')throw new WorkError('teloa/source-unavailable','业务动作引用的执行工具当前不可用。')
-   if(!this.actionDependencies.executions)throw new WorkError('teloa/dependency-unavailable','执行工具任务入口尚未接入。')
-   const binding=await this.actionDependencies.executions.activeBindingForItemInTransaction(db,owner,{loadId:load.id,itemInstanceId:executionItem.instanceId,tool:target.tool})
-   if(binding===null)throw new WorkError('teloa/dependency-unavailable','执行工具尚未完成授权或连接核验。')
+   if(!await this.actionToolReady(db,owner,load,target))throw new WorkError('teloa/dependency-unavailable','执行工具尚未完成授权或连接核验。')
    const executionTarget=mappedActionInput(target.targetFrom,snapshot,objectType)
    if(!text(executionTarget,4000))throw new WorkError('teloa/invalid-input','固定业务对象无法提供执行目标。')
   }
-  return {record:found.record,template,inputs}
+  return {record,template,inputs,standalone:!!standalone}
  }
 
 
@@ -375,8 +425,16 @@ export class BusinessTaskService{
    if(prior){if(!prior.same_request)throw new WorkError('teloa/conflict','同一请求不能创建不同的调查任务。');const context=await this.row(client,actor.ownerId,prior.task_id);const task=(await client.query('select * from teloa_tasks where id=$1 and owner_id=$2',[prior.task_id,actor.ownerId])).rows[0];if(!context||!task)throw corrupt();if(fixed){const receipt=await this.tasks.requestForConversationInTransaction(client,actor.ownerId,fixed.identity);if(!receipt||receipt.id!==prior.task_id||!sameReference(context.source.reference,request.reference))throw corrupt()}await client.query('commit');return {task:readStoredTask(task),source:context.source}}
    if((await client.query('select id from teloa_tasks where owner_id=$1 and request_id=$2',[actor.ownerId,request.requestId])).rows[0])throw new WorkError('teloa/conflict','该请求已被其他任务使用。')
    assertConversationTaskOpen(parent)
+   if(request.actionId){
+    await assertTeamNewWork(client,actor.ownerId,[request.reference.scope])
+    await lockBusinessConfiguration(client,actor.ownerId,request.reference.scope)
+   }
    const object=await this.fixedObject(client,actor.ownerId,request.reference,true),snapshot=object.object
-   const resolved=request.actionId?await this.resolveAction(client,actor.ownerId,request.reference.scope,snapshot,request.actionId):undefined
+   const resolved=request.actionId?await this.resolveAction(client,actor.ownerId,request.reference.scope,snapshot,request.actionId,request.actionDefinitionHash):undefined
+   if(resolved?.standalone){
+    if(!request.assignee)throw new WorkError('teloa/invalid-input','请选择负责此业务动作的员工。')
+    await readStandaloneWorkEmployee(client,actor.ownerId,request.reference.scope,request.assignee.roleId)
+   }
    const task=fixed?await this.tasks.createForConversationInTransaction(client,actor.ownerId,fixed.identity):await this.tasks.createInTransaction(client,actor.ownerId,{requestId:request.requestId,fields:{title:resolved?resolved.template.title:request.title??taskTitle(snapshot.title),goal:request.goal,scope:request.reference.scope},...(request.assignee?{assignee:request.assignee}:{})})
    const createdAt=this.identity.now(),source:BusinessTaskSource={schema:'teloa.business-task-source/v1',taskId:task.id,ownerId:actor.ownerId,sourceId:object.sourceId,reference:request.reference,createdAssignee:request.assignee?{roleId:request.assignee.roleId,roleVersion:request.assignee.expectedVersion}:null,createdAt}
    await client.query(`insert into teloa_business_task_sources(task_id,owner_id,request_id,request_spec,scope_id,object_type,object_id,object_version,snapshot_hash,source_id,source_snapshot,snapshot_digest,created_at)
@@ -427,7 +485,8 @@ export function readBusinessTaskSource(row:Record<string,unknown>,action?:Busine
    const stored=readBusinessObjectSnapshot(row.business_snapshot,reference.scope)
    if(stored.type!==reference.type||stored.id!==reference.id||stored.version!==reference.version||row.business_snapshot_hash!==reference.snapshotHash||businessObjectSnapshotHash(stored)!==reference.snapshotHash||row.business_source_id!==parsed.sourceId)throw Error()
    const taskSpec=row.task_request_spec,requestSpec=row.request_spec,actionId=isRecord(requestSpec)?requestSpec.actionId:undefined
-   if(row.task_request_id!==row.request_id||!isRecord(requestSpec)||!([3,4].includes(Object.keys(requestSpec).length))||Object.keys(requestSpec).some(key=>!['reference','goal','assignee','actionId','title'].includes(key))||!isRecord(taskSpec)||Object.keys(taskSpec).length!==2||Object.keys(taskSpec).some(key=>!['fields','assignee'].includes(key))||!sameReference(businessObjectReference(requestSpec.reference),reference)||!text(requestSpec.goal,8000)||!sameAssignee(readStoredAssignee(requestSpec.assignee),taskSpecAssignee(taskSpec))||requestSpec.goal!==taskSpecGoal(taskSpec)||!isRecord(taskSpec.fields)||taskSpec.fields.scope!==reference.scope)throw Error()
+   if(row.task_request_id!==row.request_id||!isRecord(requestSpec)||!([3,4,5].includes(Object.keys(requestSpec).length))||Object.keys(requestSpec).some(key=>!['reference','goal','assignee','actionId','actionDefinitionHash','title'].includes(key))||!isRecord(taskSpec)||Object.keys(taskSpec).length!==2||Object.keys(taskSpec).some(key=>!['fields','assignee'].includes(key))||!sameReference(businessObjectReference(requestSpec.reference),reference)||!text(requestSpec.goal,8000)||!sameAssignee(readStoredAssignee(requestSpec.assignee),taskSpecAssignee(taskSpec))||requestSpec.goal!==taskSpecGoal(taskSpec)||!isRecord(taskSpec.fields)||taskSpec.fields.scope!==reference.scope)throw Error()
+   if(requestSpec.actionDefinitionHash!==undefined&&(!action||!createdAssignee||requestSpec.actionDefinitionHash!==action.action.definitionHash))throw Error()
    if(actionId===undefined){if(action||requestSpec.title!==undefined&&!text(requestSpec.title,120)||taskSpec.fields.title!==(requestSpec.title??taskTitle(stored.title)))throw Error()}
    else if(requestSpec.title!==undefined||!stable(actionId)||!text(taskSpec.fields.title,120)||(action&&(action.action.id!==actionId||action.template.scope!==reference.scope||taskSpec.fields.title!==action.template.title)))throw Error()
    return parsed

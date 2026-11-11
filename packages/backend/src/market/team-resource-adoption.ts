@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {
- WorkError,isRecord,isMarketTeamResourceKind,marketResourceIdentityKey,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type MarketLibraryEntry,
+ WorkError,isRecord,isMarketTeamResourceKind,marketResourceIdentityKey,readBusinessActionDefinition,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type MarketLibraryEntry,
 } from '@teloa/contract'
 import {readIndustryPlanDefinition} from '../work/industry-plan-source.ts'
 import {readIndustryWorkDefinition} from '../work/industry-work-source.ts'
@@ -33,6 +33,18 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
   throw new WorkError('teloa/conflict','数据源声明的范围不包含所选业务。')
  const relations=employee?manifest.relations.filter(link=>link.from===selectedResource.id&&link.kind!=='role-coordination'):[]
  const selected=new Set([selectedResource.id,...relations.map(link=>link.to)])
+ const action=entry.kind==='business-action'?readBusinessActionDefinition(body(selectedResource.source.path)):undefined
+ if(action){
+  if(action.id!==selectedResource.id||action.version!==selectedResource.version||action.domain!==manifest.scope)throw unavailable()
+  const target=action.target,work=target.kind==='work-template'?target.localId:target.workTemplate
+  if(byId.get(work)?.kind!=='work-template')throw unavailable()
+  selected.add(work)
+  if(target.kind==='execution-tool'){
+   const tool=byId.get(target.localId)
+   if(tool?.kind!=='execution-tool'||tool.source.kind!=='local'||!content.provides.some(item=>item.resourceId===tool.id))throw unavailable()
+   selected.add(tool.id)
+  }
+ }
  for(const localId of selected){
   const resource=byId.get(localId)!
   if(resource.kind!=='plan'&&resource.kind!=='work-template')continue
@@ -47,7 +59,9 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
   }else{
    const value=body(resource.source.path)
    if(isRecord(value)&&value.domain!=='general'&&value.domain!==scope)throw new WorkError('teloa/conflict','任务模板声明的范围与所选业务不一致。')
-   for(const skill of readIndustryWorkDefinition(value,resource,scope).skills){
+   const work=readIndustryWorkDefinition(value,resource,scope)
+   if(action&&work.requirements.length!==action.inputs.length)throw new WorkError('teloa/conflict','业务动作的输入数量与所需任务模板不一致。')
+   for(const skill of work.skills){
     const dependency=byId.get(skill.id)
     if(dependency?.kind!=='skill'||dependency.version!==skill.version||dependency.title!==skill.title)throw unavailable()
     selected.add(skill.id)
@@ -75,12 +89,12 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
   publisher:content.trust.publisher==='Teloa 官方目录'?(employee?'Teloa 官方目录（员工采用）':'Teloa 官方目录（资源采用）'):content.trust.publisher,
   signature:content.trust.signature.status==='verified'?{status:'unverified',signer:null}:content.trust.signature,
  }
- return {
+ return {action,content:{
   kind:'industry-template',requestId,source:{kind:'upload',name:entry.title},trust,manifestPath:content.manifestPath,
   references:content.references.filter(reference=>selected.has(reference.resourceId)),
   files:[
    {path:content.manifestPath,bytes:new TextEncoder().encode(JSON.stringify(derived))},
    ...content.files.filter(file=>file.path!==content.manifestPath&&(exact.has(file.path)||directories.some(path=>file.path.startsWith(path)))).map(({path,bytes})=>({path,bytes})),
   ],
- }
+ }}
 }

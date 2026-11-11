@@ -66,7 +66,7 @@ export function createCompleteBusinessSource(ports:Ports):CompleteBusinessSource
    if(value===null)return null
    const resource=readBusinessDashboardResource(value.resource)
    if(!/^[a-f0-9]{64}$/.test(value.configurationHash))throw unavailable()
-   if(resource.configuration.scope!==scope)throw completeBusinessCrossScope(resource.configuration.title,scope)
+   if(resource.configuration.scope!==scope&&resource.configuration.scope!=='template')throw completeBusinessCrossScope(resource.configuration.title,scope)
    return {resource:structuredClone(resource),configurationHash:value.configurationHash}
   }
   const [allLoads,allRoles,instances,marketItems,directory,knowledgeInstances,sources,configuration]=await Promise.all([ports.loads.list(),ports.roles.list(),ports.industryRoles.list(),ports.market.list(),ports.resources.directory(),ports.industryKnowledge.list(),ports.resources.sources(),readConfiguration()])
@@ -80,7 +80,7 @@ export function createCompleteBusinessSource(ports:Ports):CompleteBusinessSource
    if(!summary)throw unavailable()
    const item=await ports.market.hydrate(summary)
    if(!item.packageContent||item.contentStorage?.contentId!==load.contentId||item.packageContent.hash!==load.contentHash)throw unavailable()
-   return {loadId:load.id,loadScope:load.scope,item:structuredClone(item)}
+   return {loadId:load.id,loadScope:load.scope,item:structuredClone(item),...(load.standaloneResourceId?{standaloneResourceId:load.standaloneResourceId}:{})}
   }))
   const targets=roles.some(role=>role.skills.length)?skillTargets(scope,roles,loads,instances,packages):[]
   const skills=targets.length?await ports.skills(targets):[]

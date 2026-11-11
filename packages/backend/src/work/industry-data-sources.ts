@@ -7,6 +7,27 @@ import type {IndustryLoadService} from './industry-loads.ts'
 import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
 import type {IndustryConnectionReadiness} from './role-industry-connection-readiness.ts'
 
+/** 最小可查询接口：只要有 `query(text,values)` 就够，不为此专门依赖 `pg`——调用方传入的真实 `PoolClient` 结构上天然满足。 */
+type Queryable={query(text:string,values:readonly unknown[]):Promise<{rows:unknown[]}>}
+/**
+ * 一个加载内已激活的数据源标识集合：按 `binding->>'sourceId'` 取值——`item_local_id` 是清单资源的本地标识，
+ * 与数据源声明自己的 `sourceId` 是两个不同的命名空间（前者不收 `.`/`_`，后者收），两者不保证逐字相同，
+ * 曾经拿 `item_local_id` 冒充过 `sourceId`，会让已经授权成功的数据源被判"还没接上来源"（复审 HIGH-1）。
+ * 建表约束保证 `state='active'` 时 `binding` 一定是非空 object，因此 `binding is not null` 只是双重保险。
+ * 模板升级的继任加载会让 data-source 项的 `carried_from` 指向仍在服役的旧实例；旧加载已是
+ * `superseded`，因此不能再按继任加载 ID 直接查实例表。查询从当前加载项出发，沿这条已固定的
+ * 实例血缘取状态，既不复制授权绑定，也不会把无关加载的同名来源误判为已连接。
+ * `db` 必须是调用方那次只读事务的同一个连接：这张表和快照表一样只在事务外由推进流程改写，
+ * 同一批读要看见同一份状态才不会出现"这一块说已连接、那一块说没连接"的自相矛盾。
+ */
+export async function activeSourceIds(db:Queryable,ownerId:string,loadId:string):Promise<Set<string>>{
+ const rows=(await db.query(
+  "select distinct source.binding->>'sourceId' as source_id from teloa_industry_load_items item join teloa_industry_loads load on load.id=item.load_id and load.owner_id=$1 and load.status='active' join teloa_industry_data_source_instances source on source.owner_id=load.owner_id and source.item_instance_id=coalesce(item.carried_from,item.instance_id) where item.load_id=$2 and item.kind='data-source' and source.state='active' and source.binding is not null",
+  [ownerId,loadId],
+ )).rows as Array<{source_id:string|null}>
+ return new Set(rows.map(row=>row.source_id).filter((value):value is string=>typeof value==='string'))
+}
+
 export type IndustryDataSourceBinding={sourceId:string;scopes:string[];definitionHash:string;probedAt:string}
 /** `drift` 只出现在读路径投影上：固定来源已变化时状态回落为初始态，已冻结的绑定仍保留供核对。 */
 export type IndustryDataSourceInstance={id:string;ownerId:string;loadId:string;itemInstanceId:string;itemLocalId:string;contentId:string;contentHash:string;itemVersion:string;scope:string;state:'needs_authorization'|'active'|'detached';revision:number;binding:IndustryDataSourceBinding|null;createdAt:string;updatedAt:string;drift?:true}

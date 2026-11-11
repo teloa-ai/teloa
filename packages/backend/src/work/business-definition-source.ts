@@ -443,6 +443,7 @@ export class BusinessDefinitionSourceReader{
   for(const load of loads){
    // 先按 scope 过滤出属于本次查询范围的加载：不属于本范围的加载天然不该参与，不是"损坏"，不能报错。
    if(load.scope!==scope)continue
+   if(load.items.some(item=>item.localId===load.standaloneResourceId&&item.kind==='business-action'))continue
    const found=await this.bundle(db,owner,load.id)
    if(!found.objectTypes.length&&!found.views.length&&!found.actions.length&&!found.mappings.length&&!found.widgets.length&&!found.dashboards.length){
     if(!bare&&load.scope===load.space.scope)bare={bundle:found,load}

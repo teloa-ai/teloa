@@ -18,7 +18,7 @@ export type MarketDefinitionPreparation={requestId:string;scope:string;expectedV
 export type MarketLibraryTeamSelection={requestId:string;scope:string;entryIds:string[]}
 export type MarketKnowledgePreparation=MarketLibraryTeamSelection
 export type MarketKnowledgePreparationReceipt={requestId:string;scope:string;items:{entryId:string;resourceId:string}[]}
-export const marketTeamResourceKinds=['data-source','work-template','plan'] as const
+export const marketTeamResourceKinds=['data-source','work-template','plan','business-action'] as const
 export const isMarketTeamResourceKind=(kind:unknown):kind is typeof marketTeamResourceKinds[number]=>marketTeamResourceKinds.some(value=>value===kind)
 export type MarketTeamAdoptionReceipt={requestId:string;scope:string;items:{entryId:string;loadId:string;itemInstanceId:string}[]}
 export const marketKnowledgeSourcePrefix='market_knowledge_'
@@ -28,7 +28,7 @@ export type MarketConfigurationAdoption={
  draftId:string;scope:string;title:string;source:MarketLibrarySource;version:string;configuration:boolean
  modules:{kind:'object-type'|'business-view';id:string;version:string}[]
 }
-const adoptedModuleKinds=['role','application','knowledge','object-type','business-view','business-action',...marketTeamResourceKinds] as const
+const adoptedModuleKinds=['role','application','knowledge','object-type','business-view',...marketTeamResourceKinds] as const
 export type MarketModuleAdoption={
  itemInstanceId:string;scope:string;teamTitle:string;title:string;sourceTitle:string;source:MarketLibrarySource;loadId?:string;
  kind:typeof adoptedModuleKinds[number];identity:MarketResourceIdentity;version:string;artifactHash:string;taxonomy?:MarketTaxonomy;withdrawn?:true
@@ -146,7 +146,7 @@ export function readMarketModuleAdoptions(input:unknown):MarketModuleAdoption[]{
   if(!uuid(row.itemInstanceId)||!isBusinessScopeKey(row.scope)||row.scope==='general'||!label(row.teamTitle)||!label(row.title)||!label(row.sourceTitle)||
    !id(source.resourceId)||!version(row.version)||!hex(row.artifactHash)||!(adoptedModuleKinds as readonly unknown[]).includes(row.kind)||
    row.withdrawn!==undefined&&(row.kind!=='knowledge'||row.withdrawn!==true)||
-   (row.kind==='role'||isMarketTeamResourceKind(row.kind)?!uuid(row.loadId):row.loadId!==undefined))throw bad()
+   (row.kind==='business-action'?row.loadId!==undefined&&!uuid(row.loadId):row.kind==='role'||isMarketTeamResourceKind(row.kind)?!uuid(row.loadId):row.loadId!==undefined))throw bad()
   return {
    itemInstanceId:row.itemInstanceId.toLowerCase(),scope:row.scope,teamTitle:row.teamTitle,title:row.title,sourceTitle:row.sourceTitle,
    source:{...readMarketLibraryTarget({contentId:source.contentId,contentHash:source.contentHash}),resourceId:source.resourceId},

@@ -61,7 +61,7 @@ export function readRunBusinessContext(value:unknown):RunBusinessContext|undefin
 }
 
 export function runBusinessContextHash(value:RunBusinessContext):string{
- // 旧对象快照沿用原摘要；新目录包含本地化等嵌套声明，须与 Run 的规范键序无关。
+ // 动作及结果映射含嵌套声明，摘要须与 Run 序列化和 PostgreSQL 的键序无关。
  const canonical=(_key:string,item:unknown)=>isRecord(item)?Object.fromEntries(Object.entries(item).sort(([a],[b])=>a<b?-1:a>b?1:0)):item
- return createHash('sha256').update(value.resultMappings===undefined?JSON.stringify(value):JSON.stringify(value,canonical)).digest('hex')
+ return createHash('sha256').update(JSON.stringify(value,value.action||value.resultMappings?canonical:undefined)).digest('hex')
 }

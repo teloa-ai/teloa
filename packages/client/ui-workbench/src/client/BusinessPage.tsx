@@ -45,7 +45,8 @@ import {useI18n} from './i18n/provider.js'
 import {ProjectWorkspace} from './ProjectWorkspace.js'
 import type {ProjectConversationActions} from './ProjectRuntimePanel.js'
 import type {ProjectApi} from './project-api.js'
-import {BusinessTaskActionPanel,persistentBusinessTaskAssignees} from './business-task-presentation.js'
+import {BusinessTaskActionPanel} from './business-task-presentation.js'
+import {BusinessTaskCreateForm,BusinessTaskRecovery} from './BusinessRecordActions.js'
 import {businessTaskSupports,type BusinessTaskApi,type BusinessTaskRequest,type BusinessTaskResult} from './business-task-api.js'
 import type {PageCreateApi} from './page-create-api.js'
 import {BusinessMoreMenu,type BusinessMoreAction} from './BusinessMoreMenu.js'
@@ -76,23 +77,6 @@ const industryReadinessKeys={
  'business-action':'market.industry.directory.contentRegistered',
  'business-configuration':'market.industry.directory.contentRegistered',
 } as const
-
-/** 建任务只认固定快照引用：对象类型来自声明的块，其余三项逐字来自台账里那一条对象。 */
-function BusinessTaskCreateForm({reference,actionId,roles,api,create,onPendingChange}:{reference:{scope:string;type:string;id:string;version:number;snapshotHash:string};actionId:string;roles:TaskPreview['roles'];api:BusinessTaskApi;create:(request:BusinessTaskRequest)=>Promise<BusinessTaskResult>;onPendingChange:()=>void}){
- const {t}=useI18n()
- const [goal,setGoal]=useState(''),[assignee,setAssignee]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
- const candidates=persistentBusinessTaskAssignees(roles,reference.scope)
- const submit=async(event:React.FormEvent)=>{event.preventDefault();setBusy(true);setError('');try{await create({requestId:crypto.randomUUID(),reference,goal,actionId,...(assignee?{assignee:{roleId:assignee,expectedVersion:candidates.find(role=>role.id===assignee)!.version}}:{})})}catch{setError(t('business.task.failed'))}finally{setBusy(false);onPendingChange()}}
- return <section className={css.realDataDetail} aria-label={t('business.task.create')}><header><div><span>{t('business.real.pinnedSnapshotPrefix')} {reference.type}</span><h3>{t('business.task.create')}</h3></div></header>{error&&<p className={base.error} role="alert">{error}{api.pending()&&<> {t('business.task.recoverable')}</>}</p>}<form className={base.form} onSubmit={event=>void submit(event)}><label>{t('business.task.goal')}<textarea required rows={3} maxLength={8000} value={goal} placeholder={t('business.task.goalPlaceholder')} onChange={event=>setGoal(event.target.value)}/></label><label>{t('business.task.assignee')}<select value={assignee} onChange={event=>setAssignee(event.target.value)}><option value="">{t('business.task.self')}</option>{candidates.map(role=><option key={role.id} value={role.id}>{role.name}</option>)}</select>{!candidates.length&&<small>{t('business.task.noAgent')}</small>}</label><footer className={base.buttons}><button type="submit" disabled={busy||!goal.trim()}>{t('business.task.create')}</button></footer></form></section>
-}
-
-function BusinessTaskRecovery({pending,recover,onPendingChange,onError}:{pending:BusinessTaskRequest|undefined;recover:()=>Promise<BusinessTaskResult>;onPendingChange:()=>void;onError:(message:string)=>void}){
- const {t}=useI18n()
- const [busy,setBusy]=useState(false)
- if(!pending)return null
- const resume=async()=>{setBusy(true);onError('');try{await recover()}catch{onError(t('business.task.failed'))}finally{setBusy(false);onPendingChange()}}
- return <section className={css.realDataDetail} aria-label={t('business.task.recover')}><p>{t('business.task.recoveryPending',{type:pending.reference.type,id:pending.reference.id,version:pending.reference.version})}</p><div className={base.buttons}><button type="button" disabled={busy} onClick={()=>void resume()}>{t('business.task.recover')}</button></div></section>
-}
 
 /**
  * 真实模式下其余分栏还没有自己的面：照原型 `业务视图.jsx` 的真实模式空态，只说一句差在哪儿、

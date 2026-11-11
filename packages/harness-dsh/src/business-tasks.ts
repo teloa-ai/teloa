@@ -1,8 +1,8 @@
 import {taskRunStates} from '@teloa/contract'
-import {WorkError,businessMcpSourceIdMaxLength,businessObjectReference,isBusinessScopeKey,isRecord,taskDefinition,taskInput,workTaskStates,type BusinessObjectReference,type WorkTask} from '@teloa/contract'
+import {WorkError,businessMcpSourceIdMaxLength,businessObjectReference,isBusinessScopeKey,isRecord,readBusinessRecordActions,taskDefinition,taskInput,workTaskStates,type BusinessObjectReference,type BusinessRecordActions,type WorkTask} from '@teloa/contract'
 import type {BusinessObjectSnapshot,BusinessTaskActionSource,BusinessTaskRecord,BusinessTaskListItem,BusinessTaskListPage,BusinessTaskService,BusinessTaskSource} from '@teloa/backend'
 
-export const businessTaskEndpoints=['business-tasks/create','business-tasks/source','business-tasks/list-for-scope','business-tasks/list-for-object'] as const
+export const businessTaskEndpoints=['business-tasks/create','business-tasks/source','business-tasks/list-for-scope','business-tasks/list-for-object','business-tasks/actions'] as const
 /** 通用工作范围，不是业务范围：业务对象、业务任务来源都不会登记在它下面。 */
 const generalScope='general'
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
@@ -71,17 +71,26 @@ function readCompletion(value:unknown,task:BusinessTaskListItem['task']):Busines
  return row as BusinessTaskListItem['completion']
 }
 
-export function createBusinessTaskHandler(owner:string,scopeIds:()=>Promise<readonly string[]>,get:()=>Promise<Pick<BusinessTaskService,'create'|'source'|'listForScope'|'listForObject'>>){
+export function createBusinessTaskHandler(owner:string,scopeIds:()=>Promise<readonly string[]>,get:()=>Promise<Pick<BusinessTaskService,'create'|'source'|'listForScope'|'listForObject'>&Partial<Pick<BusinessTaskService,'actions'>>>){
  const actor=async()=>{
   const scopes=[...await scopeIds()]
   if(!scopes.length||new Set(scopes).size!==scopes.length||scopes.some(scope=>!text(scope,120)||scope===generalScope))throw new WorkError('teloa/forbidden','当前主体未获准有效的业务范围。')
   return {ownerId:owner,scopeIds:scopes}
  }
- return async(endpoint:string,payload:unknown):Promise<BusinessTaskRecord|BusinessTaskSource|BusinessTaskListPage|null>=>{
+ return async(endpoint:string,payload:unknown):Promise<BusinessTaskRecord|BusinessTaskSource|BusinessTaskListPage|BusinessRecordActions|null>=>{
   if(!businessTaskEndpoints.some(value=>value===endpoint))throw new WorkError('teloa/not-found','未提供此业务对象任务接口。')
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   const principal=await actor()
   const service=await get()
+  if(endpoint==='business-tasks/actions'){
+   const {scope,type}=taskInput(payload,['scope','type'])
+   if(!isBusinessScopeKey(scope)||scope===generalScope||typeof type!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(type))throw new WorkError('teloa/invalid-input','业务范围或对象类型不正确。')
+   if(!principal.scopeIds.includes(scope))throw new WorkError('teloa/forbidden','当前宿主未授权此业务范围。')
+   if(!service.actions)throw new WorkError('teloa/dependency-unavailable','业务动作目录尚未接入。')
+   const result=readBusinessRecordActions(await service.actions({ownerId:owner,scopeIds:[scope]},payload))
+   if(result.scope!==scope||result.type!==type)throw invalid()
+   return result
+  }
   if(endpoint==='business-tasks/list-for-scope'||endpoint==='business-tasks/list-for-object'){
    const object=endpoint==='business-tasks/list-for-object',input=taskInput(payload,object?['scope','type','id','limit','cursor']:['scope','limit','cursor'])
    if(!isBusinessScopeKey(input.scope)||input.scope===generalScope||(input.limit!==undefined&&(!Number.isSafeInteger(input.limit)||Number(input.limit)<1||Number(input.limit)>50))||(input.cursor!==undefined&&!text(input.cursor,2048)))throw new WorkError('teloa/invalid-input','业务任务目录的范围或分页参数不正确。')
@@ -101,7 +110,7 @@ export function createBusinessTaskHandler(owner:string,scopeIds:()=>Promise<read
    const response=await service.source(principal,payload);if(response===null)return null
    const source=readSource(response,owner,principal.scopeIds);if(source.taskId.toLowerCase()!==input.taskId.toLowerCase())throw invalid();return source
   }
-  const input=taskInput(payload,['requestId','reference','goal','assignee','actionId','title'])
+  const input=taskInput(payload,['requestId','reference','goal','assignee','actionId','actionDefinitionHash','title'])
   if(!uuid(input.requestId)||!text(input.goal,8000)||(input.title!==undefined&&(!text(input.title,120)||input.actionId!==undefined)))throw new WorkError('teloa/invalid-input','调查任务的请求身份或目标不正确。')
   let reference:BusinessObjectReference
   try{reference=businessObjectReference(input.reference)}catch(error){if(error instanceof WorkError)throw error;throw new WorkError('teloa/invalid-input','业务对象引用不正确。')}

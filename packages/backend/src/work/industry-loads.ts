@@ -16,6 +16,11 @@ import {industryUpgradeEmployeeIds,industryUpgradeRunBlockers} from './industry-
 import {MarketContentStore,type MarketContent} from '../market/content-store.ts'
 import {readInstalledMarketLibraryEntries} from '../market/library.ts'
 import {teamResourceAdoptionContent} from '../market/team-resource-adoption.ts'
+import {BusinessDefinitionSourceReader,type BusinessDefinitionBundleVersioned} from './business-definition-source.ts'
+import {BusinessLocalDefinitionService} from './business-definition-local.ts'
+import {activeSourceIds} from './industry-data-sources.ts'
+import {IndustryExecutionToolSource} from './industry-execution-tool-source.ts'
+import {assertBusinessActionObject,readStandaloneBusinessActions} from './standalone-business-actions.ts'
 import {BusinessConfigurationStore,readBusinessConfigurationManagement} from './business-configuration-store.ts'
 import {lockBusinessConfigurationRequests} from './business-configuration-drafts.ts'
 import type {IndustryConfigurationUpgradeService} from './industry-configuration-upgrade.ts'
@@ -402,6 +407,7 @@ export class IndustryLoadService{
    let spaceVersion=(await db.query('select version from teloa_business_spaces where owner_id=$1 and id=$2 for update',[ownerId,target.space_id])).rows[0]?.version
    if(!positive(spaceVersion))throw corrupt()
    const items:MarketTeamAdoptionReceipt['items']=[],originals=new Map<string,MarketContent>(),now=this.identity.now()
+   let definitions:BusinessDefinitionBundleVersioned[]|undefined
    for(const entry of entries){
     const adopted=existing.filter(item=>item.namespace===entry.identity!.namespace&&item.name===entry.identity!.name)
     if(adopted.length){
@@ -422,11 +428,25 @@ export class IndustryLoadService{
     assertCurrent()
     const original=originals.get(entry.source.contentId)??await market.getInTransaction(db,actor,{contentId:entry.source.contentId})
     originals.set(original.id,original)
-    const {content}=await market.importInTransaction(db,actor,teamResourceAdoptionContent(original,entry,scope,this.identity.id()))
+    const prepared=teamResourceAdoptionContent(original,entry,scope,this.identity.id()),action=prepared.action
+    if(action){
+     definitions??=await new BusinessDefinitionSourceReader(market,this,{activeSourceIds},new BusinessLocalDefinitionService(this.pool,this.identity),new BusinessConfigurationStore(this.pool)).forScopeVersioned(db,ownerId,scope)
+     assertBusinessActionObject(action,definitions.flatMap(bundle=>bundle.objectTypes).find(record=>record.definition.id===action.objectType))
+     if(definitions.some(bundle=>bundle.actions.some(record=>record.definition.id===action.id))||(await readStandaloneBusinessActions(db,ownerId,scope,action.id)).length)
+      throw new WorkError('teloa/conflict','此业务已使用同标识的动作，请先核对当前采用。')
+    }
+    const {content}=await market.importInTransaction(db,actor,prepared.content)
     const snapshot=sourceSnapshot(await source.read(ownerId,content.id,content.hash))
     const loadId=await this.insert(db,ownerId,{contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:target.space_id,expectedVersion:spaceVersion}},snapshot,now,{duplicate:'reuse',marketAdoption:entry.source.resourceId})
     const load=await this.read(db,ownerId,loadId),item=load.items.find(item=>item.localId===entry.source.resourceId)
     if(!item||item.kind!==entry.kind||load.scope!==scope||load.contentId!==content.id||!employeeOnly&&load.standaloneResourceId!==item.localId)throw corrupt()
+    const execution=action?.target
+    if(execution?.kind==='execution-tool'){
+     const tool=load.items.find(item=>item.localId===execution.localId&&item.kind==='execution-tool')
+     if(!tool)throw corrupt()
+     const fixed=await new IndustryExecutionToolSource(market,this).read(db,ownerId,{loadId,itemInstanceId:tool.instanceId})
+     if(!fixed.definition.tools.some(name=>name===execution.tool))throw new WorkError('teloa/source-unavailable','业务动作要求的操作未在固定执行工具中声明。')
+    }
     spaceVersion=load.space.version
     items.push({entryId:entry.id,loadId,itemInstanceId:item.instanceId})
    }
@@ -522,7 +542,7 @@ export class IndustryLoadService{
   }else if(options.marketAdoption){
    await lockBusinessConfiguration(db,ownerId,snapshot.scope)
    const target=(await db.query("select space_id from teloa_business_scopes where owner_id=$1 and scope=$2 and kind='domain'",[ownerId,snapshot.scope])).rows[0]
-   if(data.target.kind!=='existing'||target?.space_id!==data.target.spaceId||snapshot.resources.some(item=>['object-type','business-view','business-action','business-configuration'].includes(item.kind)))throw corrupt()
+   if(data.target.kind!=='existing'||target?.space_id!==data.target.spaceId||snapshot.resources.some(item=>['object-type','business-view','business-configuration'].includes(item.kind)||item.kind==='business-action'&&item.localId!==options.marketAdoption))throw corrupt()
    const resource=snapshot.resources.find(item=>item.localId===options.marketAdoption)
    if(!resource||resource.kind!=='role'&&!isMarketTeamResourceKind(resource.kind))throw corrupt()
    if(resource.kind!=='role')standaloneResourceId=resource.localId

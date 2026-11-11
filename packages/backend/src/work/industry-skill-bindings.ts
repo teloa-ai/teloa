@@ -8,6 +8,7 @@ import {readStoredSkillSelection} from '../market/skill-selections.ts'
 import {industrySkillNameDigest} from './industry-skill-name.ts'
 import type {RoleRunSkillSelection} from './task-run-skills.ts'
 import {isStandaloneIndustryWork,readStandaloneWorkEmployee} from './standalone-industry-work.ts'
+import type {BusinessTaskActionSource} from './business-tasks.ts'
 
 export type IndustryRunSkillBindings={installationIds:string[]}
 
@@ -153,20 +154,24 @@ function relation(value:unknown):Relation{
  * 从已经固定的行业任务或行业计划来源，解析本轮真正需要的 Skill 安装。
  * 工作模板声明决定本轮用哪些 Skill，岗位关系决定是否允许，usage 决定精确版本。
  */
-export async function resolveIndustryRunSkillBindings(db:PoolClient,ownerId:string,taskId:string,roleId:string,models?:IndustryModelProbe):Promise<IndustryRunSkillBindings|undefined>{
+export async function resolveIndustryRunSkillBindings(db:PoolClient,ownerId:string,taskId:string,roleId:string,options?:IndustryModelProbe|{models?:IndustryModelProbe;action?:BusinessTaskActionSource}):Promise<IndustryRunSkillBindings|undefined>{
  if(typeof ownerId!=='string'||!ownerId||!uuid(taskId)||!uuid(roleId))throw corrupt()
+ const {models,action}=typeof options==='function'?{models:options}:options??{}
  const direct=(await db.query('select source_snapshot from teloa_industry_task_sources where owner_id=$1 and task_id=$2 for share',[ownerId,taskId])).rows[0]
  const planned=(await db.query(`select s.source_snapshot,to_jsonb(s) source,to_jsonb(p) plan from teloa_tasks t join teloa_plan_occurrences o on o.owner_id=t.owner_id and o.task_request_id=t.request_id join teloa_industry_plan_sources s on s.owner_id=o.owner_id and s.plan_id=o.plan_id join teloa_plans p on p.owner_id=o.owner_id and p.id=o.plan_id where t.owner_id=$1 and t.id=$2 for share of s`,[ownerId,taskId])).rows[0]
- if(direct&&planned)throw corrupt()
- if(!direct&&!planned)return undefined
- const fixed=direct?origin(direct.source_snapshot,'task'):origin(planned.source_snapshot,'plan')
+ if(direct&&planned||action&&(direct||planned))throw corrupt()
+ if(action&&(action.taskId!==taskId||action.ownerId!==ownerId))throw corrupt()
+ if(!direct&&!planned&&(!action||action.action.source.loadId!==action.template.loadId))return undefined
+ const fixed=action?origin(action.template,'task'):direct?origin(direct.source_snapshot,'task'):origin(planned.source_snapshot,'plan')
  if(planned){const selection=readPlanIndustrySelection(planned.plan);if(selection){const source=planIndustrySource(planned.plan,{...planned.source,created_at:new Date(planned.source.created_at)});await new PlanIndustrySelectionVerifier(db,ownerId).verify(source,planned.source.snapshot_digest,selection,true);fixed.loadId=selection.loadId;fixed.workItemInstanceId=selection.itemInstanceId}}
- const loadRow=(await db.query('select scope,relations,status,source_snapshot from teloa_industry_loads where owner_id=$1 and id=$2 for share',[ownerId,fixed.loadId])).rows[0]
+ const loadRow=(await db.query('select scope,relations,status,source_snapshot,standalone_resource_id,content_hash from teloa_industry_loads where owner_id=$1 and id=$2 for share',[ownerId,fixed.loadId])).rows[0]
  if(!loadRow||!Array.isArray(loadRow.relations))throw corrupt()
+ if(action&&loadRow.standalone_resource_id===null)return undefined
  // 已卸载或已被升级替代的加载不再提供可执行血缘：固定来源仍在，但本轮不能再据它准备执行。
  if(loadRow.status!=='active')throw new WorkError('teloa/conflict','行业模板已卸载或已被升级替代，不能继续准备执行。')
  const relations:Relation[]=(loadRow.relations as unknown[]).map(relation)
- const standalone=await isStandaloneIndustryWork(db,ownerId,loadRow.scope,fixed.loadId,fixed.workItemInstanceId)
+ if(action&&(loadRow.standalone_resource_id!==action.action.id||loadRow.content_hash!==action.template.contentHash||loadRow.scope!==action.template.scope))throw corrupt()
+ const standalone=!!action||await isStandaloneIndustryWork(db,ownerId,loadRow.scope,fixed.loadId,fixed.workItemInstanceId)
  const employee=standalone?await readStandaloneWorkEmployee(db,ownerId,loadRow.scope,roleId):undefined
  let roleItemId:string|undefined
  if(!standalone){

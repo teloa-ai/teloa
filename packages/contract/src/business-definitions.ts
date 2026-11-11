@@ -66,6 +66,7 @@ export type BusinessActionInput={from:'field';field:string}|{from:'object';part:
 export type BusinessActionTarget={kind:'work-template';localId:string}|{kind:'execution-tool';localId:string;tool:string;workTemplate:string;targetFrom:Extract<BusinessActionInput,{from:'field'}|{from:'object'}>}
 export type BusinessActionLocalizedMetadata={title?:LocalizedMetadata}
 export type BusinessActionDefinition={format:'teloa.business-action/v1';id:string;version:string;domain:string;title:string;localized?:BusinessActionLocalizedMetadata;objectType:string;target:BusinessActionTarget;inputs:BusinessActionInput[]}
+export type BusinessRecordActions={scope:string;type:string;items:{id:string;title:string;definitionHash:string;available:boolean}[]}
 
 /** `kind × chart` 允许组合，写死不留自由搭配。 */
 export const businessViewCharts:Readonly<Record<BusinessViewKind,readonly BusinessChartType[]>>={
@@ -458,6 +459,19 @@ export function readBusinessActionDefinition(value:unknown):BusinessActionDefini
   localized=result
  }
  return {format:'teloa.business-action/v1',id:row.id,version:row.version,domain:row.domain,title:row.title,...(localized?{localized}:{}),objectType:row.objectType,target,inputs}
+}
+
+export function readBusinessRecordActions(value:unknown):BusinessRecordActions{
+ const row=exact(value,['scope','type','items'],'记录的业务动作目录格式不正确。')
+ if(!domainText(row.scope)||typeof row.type!=='string'||!localId.test(row.type)||!Array.isArray(row.items))throw bad('记录的业务动作目录格式不正确。')
+ const items=row.items.map(value=>{
+  const item=exact(value,['id','title','definitionHash','available'],'记录的业务动作格式不正确。')
+  if(typeof item.id!=='string'||!localId.test(item.id)||!label(item.title,120)||typeof item.definitionHash!=='string'||
+   !/^[a-f0-9]{64}$/.test(item.definitionHash)||typeof item.available!=='boolean')throw bad('记录的业务动作格式不正确。')
+  return {id:item.id,title:item.title,definitionHash:item.definitionHash,available:item.available}
+ })
+ if(new Set(items.map(item=>item.id)).size!==items.length)throw bad('记录的业务动作重复。')
+ return {scope:row.scope,type:row.type,items}
 }
 
 export const businessDefinitionKinds=['object-type','view','action','source-mapping','widget','dashboard'] as const

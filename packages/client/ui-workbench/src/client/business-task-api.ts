@@ -1,10 +1,10 @@
-import {businessMcpSourceIdMaxLength,businessObjectReference,type BusinessLedgerBlock,type BusinessObjectReference,type WorkTask} from '@teloa/contract'
+import {businessMcpSourceIdMaxLength,businessObjectReference,readBusinessRecordActions,type BusinessLedgerBlock,type BusinessObjectReference,type WorkTask} from '@teloa/contract'
 import {readSavedTask} from './task-api.ts'
 import {recoveryStorageError} from './recovery-error.ts'
 
 type Call=(endpoint:string,payload:unknown)=>Promise<unknown>
 type Assignee={roleId:string;expectedVersion:number}
-export type BusinessTaskRequest={requestId:string;reference:BusinessObjectReference;goal:string;assignee?:Assignee;actionId?:string}
+export type BusinessTaskRequest={requestId:string;reference:BusinessObjectReference;goal:string;assignee?:Assignee;actionId?:string;actionDefinitionHash?:string}
 export type BusinessTaskSource={schema:'teloa.business-task-source/v1';taskId:string;ownerId:string;sourceId:string;reference:BusinessObjectReference;createdAssignee:{roleId:string;roleVersion:number}|null;createdAt:string}
 export type BusinessTaskResult={task:WorkTask;source:BusinessTaskSource}
 export type BusinessTaskJournal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
@@ -34,12 +34,14 @@ function assignee(value:unknown):Assignee|undefined{
 
 function request(value:unknown):BusinessTaskRequest{
  try{
-  const row=exact(value,['requestId','reference','goal','assignee','actionId'])
+  const row=exact(value,['requestId','reference','goal','assignee','actionId','actionDefinitionHash'])
   if(!uuid(row.requestId)||!text(row.goal,8000))throw Error()
   const reference=businessObjectReference(row.reference)
   if(!text(reference.scope,120)||reference.scope==='general'||(row.actionId!==undefined&&!stable(row.actionId)))throw Error()
   const target=assignee(row.assignee),actionId=row.actionId as string|undefined
-  return {requestId:row.requestId,reference,goal:row.goal,...(target?{assignee:target}:{}),...(actionId?{actionId}:{})}
+  const actionDefinitionHash=row.actionDefinitionHash
+  if(actionDefinitionHash!==undefined&&(!actionId||typeof actionDefinitionHash!=='string'||!/^[a-f0-9]{64}$/.test(actionDefinitionHash)))throw Error()
+  return {requestId:row.requestId,reference,goal:row.goal,...(target?{assignee:target}:{}),...(actionId?{actionId}:{}),...(actionDefinitionHash?{actionDefinitionHash}:{})}
  }catch{throw Error('调查任务创建请求格式不正确。')}
 }
 
@@ -100,6 +102,11 @@ export function createBusinessTaskApi(call:Call,journal:BusinessTaskJournal|unde
   // 丢弃只清本地记录，不通知服务端：requestId 一丢就没有可靠的撤销面了（规格 §二 D4）。
   discard(){const had=pending!==undefined||recoveryError!==undefined;try{journal?.clear()}catch{/* 清不掉不该变成第二道墙 */}pending=undefined;recoveryError=undefined;return had},
   recover:send,
+  async actions(scope:string,type:string){
+   const result=readBusinessRecordActions(await call('business-tasks/actions',{scope,type}))
+   if(result.scope!==scope||result.type!==type)throw Error('业务动作目录与当前记录类型不一致。')
+   return result.items
+  },
   async create(value:BusinessTaskRequest){const normalized=request(value);if(recoveryError)throw recoveryError;if(pending&&JSON.stringify(pending)!==JSON.stringify(normalized))throw Error('上次调查任务创建结果尚待核对，请先恢复原请求。');pending??=normalized;return send()},
   async source(taskId:string){if(!uuid(taskId))throw Error('任务身份不正确。');const saved=await call('business-tasks/source',{taskId});if(saved===null)return null;const value=readBusinessTaskSource(saved,expectedOwner);if(value.taskId!==taskId)throw Error('调查任务来源与目标任务不一致。');return value},
 }

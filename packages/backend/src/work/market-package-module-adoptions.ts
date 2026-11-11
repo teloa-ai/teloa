@@ -19,11 +19,12 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
    where not a.configuration_managed and i.kind in ('object-type','business-view','business-action') and i.status='pending-adapter'
    group by a.scope,i.kind,i.local_id having count(*)>1
   )
-  select a.id,a.scope,a.template_title,a.content_id,a.content_hash,i.local_id,i.instance_id,i.version,i.kind
+  select a.id,a.scope,a.template_title,a.content_id,a.content_hash,a.standalone_resource_id,i.local_id,i.instance_id,i.version,i.kind
   from active a join teloa_industry_load_items i on i.load_id=a.id and i.status='pending-adapter'
   where a.format='teloa.business-package/v5' and (
    i.kind in ('role','knowledge')
    or i.kind in ('data-source','work-template','plan') and (a.standalone_resource_id is null or a.standalone_resource_id=i.local_id)
+   or i.kind='business-action' and a.standalone_resource_id=i.local_id
    or i.kind in ('object-type','business-view','business-action') and not a.configuration_managed
     and not exists (select 1 from ambiguous_scopes x where x.scope=a.scope)
     and not exists (select 1 from teloa_business_local_definition_heads h
@@ -32,7 +33,7 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
   order by a.scope,a.id,i.instance_id`,[owner])
  const selections=rows.filter(row=>row.kind!=='knowledge').map<ModuleSelection>(row=>({
   itemInstanceId:row.instance_id,scope:row.scope,teamTitle:row.template_title,kind:row.kind,version:row.version,
-  ...(row.kind==='role'||isMarketTeamResourceKind(row.kind)?{loadId:row.id}:{}),
+  ...(row.kind==='role'||isMarketTeamResourceKind(row.kind)&&(row.kind!=='business-action'||row.standalone_resource_id===row.local_id)?{loadId:row.id}:{}),
   source:{contentId:row.content_id,contentHash:row.content_hash,resourceId:row.local_id},
  }))
  const knowledgeLoads=[...new Set<string>(rows.filter(row=>row.kind==='knowledge').map(row=>row.id))]
