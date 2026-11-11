@@ -4,7 +4,7 @@ import {WorkError,industryUpdateCanonical,readMarketLibraryTarget,readMarketLibr
 import {validateManifest,type MarketContent,type MarketContentStore} from './content-store.ts'
 
 type Candidate=Omit<MarketLibraryItem,'installed'>&{source:MarketLibraryEntry['source']}
-type LibraryAdoptions=Pick<MarketLibraryPage,'configurationAdoptions'|'applicationAdoptions'>
+type LibraryAdoptions=Pick<MarketLibraryPage,'configurationAdoptions'|'moduleAdoptions'>
 const digest=(value:unknown)=>createHash('sha256').update(industryUpdateCanonical(value)).digest('hex')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','个人资源库记录与固定安装身份不一致。')
 const keyOf=(row:Pick<MarketLibraryEntry,'identity'|'kind'|'version'|'artifactHash'|'source'>)=>digest(row.identity?{identity:row.identity,kind:row.kind,version:row.version,artifactHash:row.artifactHash}:{legacy:row.source,kind:row.kind,version:row.version,artifactHash:row.artifactHash})

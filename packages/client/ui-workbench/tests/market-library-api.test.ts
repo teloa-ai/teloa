@@ -18,12 +18,12 @@ test('并发分页共享资源库，采用变更复用已知安装；远端新�
   if(fail)throw Error('offline')
   if(input.cursor)return {items:total===2?[another]:[entry,another],nextCursor:null,total}
   const head=total===2?entry:added
-  return {items:[head],nextCursor:head.id,total,configurationAdoptions:[],applicationAdoptions:[]}
+  return {items:[head],nextCursor:head.id,total,configurationAdoptions:[],moduleAdoptions:[]}
  })
  const first=api.refreshCollection(),second=api.refreshCollection();assert.equal(first,second);assert.equal((await first).length,2)
  await api.refreshCollection();assert.deepEqual(limits,[100,100])
  api.invalidateAdoptions();assert.equal((await api.refreshCollection()).length,2);assert.deepEqual(limits,[100,100,1])
- assert.deepEqual(api.getCollectionSnapshot().applicationAdoptions,[])
+ assert.deepEqual(api.getCollectionSnapshot().moduleAdoptions,[])
  total=3;api.invalidateAdoptions()
  assert.deepEqual((await api.refreshCollection()).map(row=>row.id),[added.id,entry.id,another.id])
  assert.deepEqual(limits,[100,100,1,1,100])

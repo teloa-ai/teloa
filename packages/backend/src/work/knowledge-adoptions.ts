@@ -2,12 +2,10 @@ import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,isRecord,isResourceSpec,resourceId,roleDefinition,industryUpdateCanonical,readKnowledgeAdoptionSource,readKnowledgeAdoptionCommand,readKnowledgeAdoptionPreview,readKnowledgeAdoptionReceipt,knowledgeAdoptionKey,type KnowledgeAdoptionChoice,type KnowledgeAdoptionSource,type KnowledgeAdoptionState,type KnowledgeAdoptionPreview,type KnowledgeAdoptionReceipt,type KnowledgeAdoptionEmployee,type WorkResource} from '@teloa/contract'
 import type {ResourceService} from '../capabilities/resources.ts'
-import {preparedIndustryKnowledgeResource} from './industry-knowledge-dependencies.ts'
-import {industryKnowledgeDigests} from './industry-knowledge.ts'
 import {employeeKnowledgeSelectionsForRoles,setEmployeeKnowledgeSelection,type EmployeeKnowledgeSelection} from '../capabilities/employee-knowledge-selection.ts'
 import {beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,type TeamConfigurationActor,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {readTeamConfigurationCompositionInTransaction} from './team-configuration-composition.ts'
-import {knowledgeResourceRow,packageKnowledgeStates,writePackageKnowledgeAdoptions} from './knowledge-adoption-state.ts'
+import {knowledgeResourceRow,packageKnowledgeStates,readPackageKnowledgeSources,writePackageKnowledgeAdoptions} from './knowledge-adoption-state.ts'
 import type {WorkAccessLease} from './work-access.ts'
 
 const hash=(v:unknown)=>createHash('sha256').update(industryUpdateCanonical(v)).digest('hex')
@@ -21,18 +19,8 @@ export class KnowledgeAdoptionService{
  private readonly prepared=new WeakMap<object,{db:PoolClient;owner:string;tx:string;hash:string;employees:EmployeeChange[];writable:boolean}>()
  constructor(pool:Pool,resources:ResourceService,identity:{now:()=>string},authorize?:(actor:TeamConfigurationActor)=>Promise<WorkAccessLease>){this.pool=pool;this.resources=resources;this.identity=identity;this.authorize=authorize}
  private scopes(actor:TeamConfigurationActor,states:readonly KnowledgeAdoptionState[]){if(!actor.ownerId||states.some(s=>!actor.scopeIds.includes(s.scope)))throw new WorkError('teloa/forbidden','只能调整当前本人已有业务的知识采用。')}
- private async sourceRows(db:PoolClient,owner:string,ids:readonly string[]){
-  const rows=(await db.query(`select coalesce(k.resource_id,d.resource_id) resource_id,k.item_local_id,k.load_id,k.scope,l.content_id,s.namespace,s.name,i.version release_version,to_jsonb(k) knowledge,to_jsonb(d) draft,to_jsonb(r) resource
-   from teloa_industry_knowledge_instances k join teloa_industry_loads l on l.owner_id=k.owner_id and l.id=k.load_id join teloa_industry_load_items i on i.instance_id=k.item_instance_id
-   left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id and d.status='applied'
-   join teloa_resources r on r.owner_id=k.owner_id and r.id=coalesce(k.resource_id,d.resource_id)
-   left join teloa_market_resource_sources s on s.owner_id=l.owner_id and s.content_id=l.content_id and s.local_id=k.item_local_id
-   where k.owner_id=$1 and coalesce(k.resource_id,d.resource_id)=any($2::uuid[])`,[owner,ids])).rows
-  for(const row of rows){const fixed=preparedIndustryKnowledgeResource(row.knowledge,row.draft,owner,row.scope),resource=knowledgeResourceRow(row.resource);if(!fixed||fixed.id!==resource.id||industryKnowledgeDigests.spec(resource)!==fixed.digest)throw corrupt()}
-  return rows
- }
  private async compatible(db:PoolClient,owner:string,originals:readonly string[],targets:readonly string[]):Promise<Map<string,Set<string>>>{
-  const rows=await this.sourceRows(db,owner,[...new Set([...originals,...targets])]),byId=new Map(rows.map(r=>[r.resource_id,r]))
+  const rows=await readPackageKnowledgeSources(db,owner,[...new Set([...originals,...targets])]),byId=new Map(rows.map(r=>[r.resource_id,r]))
   const bases=originals.map(id=>{const base=byId.get(id);if(!base)throw new WorkError('teloa/conflict','原知识的固定发布来源尚未接入独立采用。');return base})
   const lineage=(await db.query(`with recursive chain as(select id root,id,supersedes,reloads from teloa_industry_loads where owner_id=$1 and id=any($2::uuid[])
    union select c.root,l.id,l.supersedes,l.reloads from teloa_industry_loads l join chain c on l.id=coalesce(c.supersedes,c.reloads) where l.owner_id=$1)
@@ -44,7 +32,7 @@ export class KnowledgeAdoptionService{
   if(versions.some(r=>r.ownerId!==actor.ownerId||r.scopeIds.length!==1||!actor.scopeIds.includes(r.scopeIds[0]!)))throw new WorkError('teloa/forbidden','只能恢复当前业务的知识版本。')
   const targets=new Set(choices.map(c=>c.target.id)),allowed=await this.compatible(db,actor.ownerId,[...new Set(choices.map(c=>c.original.id))],[...targets])
   if(choices.some(c=>!allowed.get(c.original.id)?.has(c.target.id)))throw new WorkError('teloa/conflict','历史采用必须是同一知识的固定发布版本。')
-  const releases=new Map((await this.sourceRows(db,actor.ownerId,versions.map(r=>r.id))).map(r=>[r.resource_id,r.release_version])),facts=new Map((await db.query(`select r.id,exists(select 1 from teloa_employee_knowledge_source_retirements s where s.owner_id=r.owner_id and s.source_id=r.spec->>'sourceId' and s.source_version=r.spec->>'sourceVersion') retired,
+  const releases=new Map((await readPackageKnowledgeSources(db,actor.ownerId,versions.map(r=>r.id))).map(r=>[r.resource_id,r.release_version])),facts=new Map((await db.query(`select r.id,exists(select 1 from teloa_employee_knowledge_source_retirements s where s.owner_id=r.owner_id and s.source_id=r.spec->>'sourceId' and s.source_version=r.spec->>'sourceVersion') retired,
    b.content_hash,b.markdown,b.bytes from teloa_resources r left join teloa_employee_knowledge_baseline_contents b on b.owner_id=r.owner_id and b.resource_id=r.id where r.owner_id=$1 and r.id=any($2::uuid[])`,[actor.ownerId,versions.map(r=>r.id)])).rows.map(r=>[r.id,r])),result=new Map<string,{resource:WorkResource;publishedVersion:string;available:boolean}>()
   for(const resource of versions){
    const fact=facts.get(resource.id),publishedVersion=releases.get(resource.id);if(!fact||typeof publishedVersion!=='string')throw corrupt()
@@ -117,7 +105,7 @@ export class KnowledgeAdoptionService{
   const targets=new Map((await db.query('select * from teloa_resources where owner_id=$1 and id=any($2::uuid[]) order by id'+(options.lock?' for share':''),[actor.ownerId,[...new Set(choices.map(c=>c.targetResourceId))].sort()])).rows.map(r=>[r.id,knowledgeResourceRow(r)]))
   const selected=choices.map(c=>{const state=byKey.get(knowledgeAdoptionKey(c)),target=targets.get(c.targetResourceId);if(!state||!target)throw new WorkError('teloa/conflict','知识采用项或目标资料尚未准备。');if(state.current.id===target.id)throw new WorkError('teloa/conflict','该知识已采用所选版本。');if(state.revision===2147483647)throw new WorkError('teloa/conflict','知识采用修订已达上限。');return {...state,target}})
   const allowed=await this.compatible(db,actor.ownerId,[...new Set(selected.map(s=>s.original.id))],[...targets.keys()])
-  const releases=new Map((await this.sourceRows(db,actor.ownerId,[...new Set(selected.flatMap(c=>[c.current.id,c.target.id]))])).map(r=>[r.resource_id,r.release_version]))
+  const releases=new Map((await readPackageKnowledgeSources(db,actor.ownerId,[...new Set(selected.flatMap(c=>[c.current.id,c.target.id]))])).map(r=>[r.resource_id,r.release_version]))
   const roleIds=roles.map(r=>r.id),compositions=new Map<string,Awaited<ReturnType<typeof readTeamConfigurationCompositionInTransaction>>>()
   if(!options.team)for(const scope of [...new Set(selected.map(s=>s.scope))].sort())compositions.set(scope,await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,scope))
   const stored=await employeeKnowledgeSelectionsForRoles(db,actor.ownerId,roleIds)

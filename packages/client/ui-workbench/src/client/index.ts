@@ -347,6 +347,8 @@ export async function apply(ctx: Context): Promise<void> {
     'business-configuration/apply','business-configuration/receipt','business-dashboard-resources/apply','business-dashboard-resources/adoption',
     'application-adoptions/change','application-adoptions/receipt','team-configuration/restore/confirm',
     'industry-loads/create','industry-loads/upgrade','industry-loads/unload','business-setup-plan/prepare',
+    'industry-knowledge/instantiate','knowledge-adoptions/change','resources/withdraw',
+    'business-definitions/apply','business-definitions/revert',
   ])
   const callWithReceipt=createPendingReceiptRpc(async(endpoint,payload,signal)=>{
     const result=await connection.rpc.call('/teloa',endpoint,payload,signal)

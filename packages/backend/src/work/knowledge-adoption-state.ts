@@ -8,8 +8,16 @@ const corrupt=()=>new WorkError('teloa/storage-corrupt','包内知识采用与�
 /** 一键准备只需当前采用的元数据；不发现候选、不读取正文。 */
 export async function packageKnowledgeReadiness(db:Pick<PoolClient,'query'>,owner:string,loadId:string):Promise<Record<string,{state:string;revision:number;fingerprint:string}>>{
  const states=await packageKnowledgeStates(db,owner,[loadId])
- const retired=new Set((await db.query(`select r.id from teloa_resources r join teloa_employee_knowledge_source_retirements s on s.owner_id=r.owner_id and s.source_id=r.spec->>'sourceId' and s.source_version=r.spec->>'sourceVersion' where r.owner_id=$1 and r.id=any($2::uuid[])`,[owner,states.map(s=>s.current.id)])).rows.map(r=>r.id))
+ const retired=await retiredKnowledgeResourceIds(db,owner,states.map(s=>s.current.id))
  return Object.fromEntries(states.map(s=>[s.itemInstanceId,{state:retired.has(s.current.id)?'withdrawn':s.current.status,revision:s.revision,fingerprint:createHash('sha256').update(JSON.stringify([s.revision,s.current,retired.has(s.current.id)])).digest('hex')}]))
+}
+
+export async function retiredKnowledgeResourceIds(db:Pick<PoolClient,'query'>,owner:string,ids:readonly string[]):Promise<Set<string>>{
+ if(!ids.length)return new Set()
+ const {rows}=await db.query(`select r.id from teloa_resources r join teloa_employee_knowledge_source_retirements s
+  on s.owner_id=r.owner_id and s.source_id=r.spec->>'sourceId' and s.source_version=r.spec->>'sourceVersion'
+  where r.owner_id=$1 and r.id=any($2::uuid[])`,[owner,ids])
+ return new Set(rows.map(row=>row.id))
 }
 export async function initializeKnowledgeAdoptions(pool:Pool):Promise<void>{await pool.query(`
  create table if not exists teloa_package_knowledge_adoptions(
@@ -46,6 +54,23 @@ export function adoptedKnowledgeResource(adoption:unknown,original:{id:string;di
  if(adoption===null||adoption===undefined)return original
  if(!isRecord(adoption)||adoption.owner_id!==owner||adoption.load_id!==loadId||adoption.item_instance_id!==itemId||adoption.original_resource_id!==original.id||typeof adoption.resource_id!=='string'||!isResourceSpec(adoption.spec)||industryKnowledgeDigests.spec(adoption.spec)!==adoption.digest||!Number.isSafeInteger(adoption.revision)||Number(adoption.revision)<1)throw corrupt()
  return {id:adoption.resource_id,digest:adoption.digest as string}
+}
+/** 采用关系可以保留已卸载或被替换加载上的固定正文来源。 */
+export async function readPackageKnowledgeSources(db:Pick<PoolClient,'query'>,owner:string,ids:readonly string[]){
+ if(!ids.length)return []
+ const {rows}=await db.query(`select coalesce(k.resource_id,d.resource_id) resource_id,k.item_local_id,k.load_id,k.scope,l.content_id,l.content_hash,
+  s.namespace,s.name,i.version release_version,to_jsonb(k) knowledge,to_jsonb(d) draft,to_jsonb(r) resource
+  from teloa_industry_knowledge_instances k join teloa_industry_loads l on l.owner_id=k.owner_id and l.id=k.load_id
+  join teloa_industry_load_items i on i.instance_id=k.item_instance_id and i.load_id=l.id and i.local_id=k.item_local_id and i.kind='knowledge'
+  left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id and d.status='applied'
+  join teloa_resources r on r.owner_id=k.owner_id and r.id=coalesce(k.resource_id,d.resource_id)
+  left join teloa_market_resource_sources s on s.owner_id=l.owner_id and s.content_id=l.content_id and s.local_id=k.item_local_id
+  where k.owner_id=$1 and coalesce(k.resource_id,d.resource_id)=any($2::uuid[])`,[owner,ids])
+ for(const row of rows){
+  const fixed=preparedIndustryKnowledgeResource(row.knowledge,row.draft,owner,row.scope),resource=knowledgeResourceRow(row.resource)
+  if(!fixed||fixed.id!==resource.id||industryKnowledgeDigests.spec(resource)!==fixed.digest)throw corrupt()
+ }
+ return rows
 }
 /** 元数据按所选加载一次读取，不读正文、不改变原导入实例。 */
 export async function packageKnowledgeStates(db:Pick<PoolClient,'query'>,owner:string,loadIds:readonly string[],options:{includeInactive?:boolean}={}):Promise<KnowledgeAdoptionState[]>{

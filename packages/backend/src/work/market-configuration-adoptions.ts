@@ -5,11 +5,13 @@ import {businessConfigurationHash} from './business-configuration-store.ts'
 import {prepareBusinessConfigurationDefinition} from './business-definition-write.ts'
 import {readMarketDefinitionPin} from './market-definition-preparation.ts'
 import {listMarketApplicationAdoptions} from './market-application-adoptions.ts'
+import {listMarketPackageModuleAdoptions} from './market-package-module-adoptions.ts'
 
 export async function listMarketLibraryAdoptions(db:PoolClient,owner:string){
  const configurationAdoptions=await listMarketConfigurationAdoptions(db,owner)
- const applicationAdoptions=await listMarketApplicationAdoptions(db,owner)
- return {configurationAdoptions,applicationAdoptions}
+ const applications=await listMarketApplicationAdoptions(db,owner)
+ const modules=await listMarketPackageModuleAdoptions(db,owner)
+ return {configurationAdoptions,moduleAdoptions:[...applications,...modules]}
 }
 
 /** 用同一数据库快照核对采用来源、原应用版本与当前生效版本。 */

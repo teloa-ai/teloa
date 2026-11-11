@@ -1,5 +1,5 @@
 import {resolveMarketLocalizedMetadata} from './market-locale-metadata.ts'
-import {marketResourceIdentityKey,type MarketLibraryEntry,type MarketLibrarySource,type MarketResourceIdentity,type MarketTaxonomy,type MarketCatalogModule,type MarketConfigurationModule,type MarketModuleCatalogUse,type MarketConfigurationAdoption,type MarketApplicationAdoption} from '@teloa/contract'
+import {marketResourceIdentityKey,type MarketLibraryEntry,type MarketLibrarySource,type MarketResourceIdentity,type MarketTaxonomy,type MarketCatalogModule,type MarketConfigurationModule,type MarketModuleCatalogUse,type MarketConfigurationAdoption,type MarketModuleAdoption} from '@teloa/contract'
 import {isIndustryManifest,type IndustryResourceKind} from './industry-manifest.ts'
 import {localizedMarketItemCopy,marketEntryCategory,type MarketBrowseKind} from './market-home-presentation.ts'
 import {localizedIndustryResourceTitle} from './industry-template-presentation.ts'
@@ -11,13 +11,13 @@ export const marketModuleKinds={employees:['role'],apps:['application','mcp'],sk
 export type MarketModuleType=keyof typeof marketModuleKinds
 export const marketNavigation=['teams','employees','apps','skill','knowledge','data-source','work-template','plan','object-type','business-view','business-action','dashboard','plugin','model','all'] as const
 export function marketModuleType(kind:MarketBrowseKind):MarketModuleType|undefined{const key=marketEntryCategory(kind);return Object.hasOwn(marketModuleKinds,key)?key as MarketModuleType:undefined}
-export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};resolvedSource?:MarketLibrarySource;artifactHash?:string;installed?:MarketLibraryEntry;available:boolean;configurationModules?:MarketConfigurationModule[];component?:Pick<MarketConfigurationModule,'kind'|'id'>;adoptions?:{id:string;title:string;version:string;scope?:string}[];catalog?:{entryId:string;version:string;treeHash:string};catalogEntry?:{entryId:string;version:string;delivery:MarketCatalogItem['entry']['delivery']};via?:{key:string;title:string;version:string}[]}
+export type MarketModuleSource={key:string;itemId?:string;title:string;version:string;resourceId:string;target?:{contentId:string;contentHash:string};resolvedSource?:MarketLibrarySource;artifactHash?:string;installed?:MarketLibraryEntry;available:boolean;configurationModules?:MarketConfigurationModule[];component?:Pick<MarketConfigurationModule,'kind'|'id'>;adoptions?:{id:string;title:string;version:string;scope?:string;withdrawn?:true}[];catalog?:{entryId:string;version:string;treeHash:string};catalogEntry?:{entryId:string;version:string;delivery:MarketCatalogItem['entry']['delivery']};via?:{key:string;title:string;version:string}[]}
 export type MarketModuleRow={key:string;kind:IndustryResourceKind;identity?:MarketResourceIdentity;title:string;taxonomy:MarketTaxonomy;sources:MarketModuleSource[];conflict:boolean}
 const emptyTaxonomy=():MarketTaxonomy=>({functions:[],industries:[]})
 const keyFor=(identity:MarketResourceIdentity|undefined,source:string,resourceId:string)=>identity?'identity:'+marketResourceIdentityKey(identity):JSON.stringify(['source',source,resourceId])
 
 /** 仅索引可见摘要和本人安装记录。身份合并不挑选来源、不合并信任声明，也不赋予执行权限。 */
-export function marketModuleIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[],catalog:readonly MarketCatalogItem[]=[],configurationAdoptions:readonly MarketConfigurationAdoption[]=[],scopeNames:Readonly<Record<string,string>>={},applicationAdoptions:readonly MarketApplicationAdoption[]=[]):MarketModuleRow[]{
+export function marketModuleIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[],catalog:readonly MarketCatalogItem[]=[],configurationAdoptions:readonly MarketConfigurationAdoption[]=[],scopeNames:Readonly<Record<string,string>>={},moduleAdoptions:readonly MarketModuleAdoption[]=[]):MarketModuleRow[]{
  const rows=new Map<string,MarketModuleRow>()
  const savedItems=new Map(items.flatMap(item=>item.contentStorage?[[item.contentStorage.contentId,item] as const]:[]))
  const localizedTitle=(row:Pick<MarketModuleCatalogUse,'title'|'localizedTitle'>)=>row.localizedTitle?resolveMarketLocalizedMetadata(row.localizedTitle,locale).value:row.title
@@ -79,12 +79,12 @@ export function marketModuleIndex(items:readonly MarketItem[],installed:readonly
   const key=alias??imported??JSON.stringify(['catalog-entry',entry.id]),row=rows.get(key),title=catalogText(catalogEntryTitle(entry),locale)
   add(key,kind,title,row?.identity??(alias?module?.identity:undefined),entry.taxonomy,{key:JSON.stringify(['catalog-entry',entry.id,entry.version,item.artifact?.treeHash]),title,version:alias?module!.version:entry.version,resourceId,available:entry.compatibility.status!=='unsupported',catalogEntry:{entryId:entry.id,version:entry.version,delivery:entry.delivery},...(alias&&module?.artifactHash?{artifactHash:module.artifactHash}:{})})
  }
- for(const adoption of applicationAdoptions){
-  const {source,identity,version,title,sourceTitle,artifactHash,scope,teamTitle,itemInstanceId,taxonomy}=adoption
+ for(const adoption of moduleAdoptions){
+  const {source,identity,version,title,sourceTitle,artifactHash,scope,teamTitle,itemInstanceId,taxonomy,kind,withdrawn}=adoption
   const {contentId,contentHash,resourceId}=source
-  add(keyFor(identity,contentId,resourceId),'application',title,identity,taxonomy,{
+  add(keyFor(identity,contentId,resourceId),kind,title,identity,taxonomy,{
    key:JSON.stringify([contentId,resourceId]),title:sourceTitle,version,resourceId,target:{contentId,contentHash},available:true,artifactHash,
-   adoptions:[{id:itemInstanceId,scope,title:Object.hasOwn(scopeNames,scope)?scopeNames[scope]!:teamTitle,version}],
+   adoptions:[{id:itemInstanceId,scope,title:Object.hasOwn(scopeNames,scope)?scopeNames[scope]!:teamTitle,version,...(withdrawn?{withdrawn}:{})}],
   })
  }
  for(const entry of installed){
@@ -120,9 +120,9 @@ export function marketModuleIndex(items:readonly MarketItem[],installed:readonly
   const adoptions=(adoptionsBySource.get(fixedKey(fixed))??[]).filter(adoption=>component
    ? adoption.modules.some(module=>module.kind===component.kind&&module.id===component.id&&module.version===source.version)
    : adoption.configuration&&adoption.version===source.version)
-  if(adoptions.length)source.adoptions=adoptions.map(adoption=>({
+  for(const adoption of adoptions)(source.adoptions??=[]).push({
    id:adoption.draftId,title:Object.hasOwn(scopeNames,adoption.scope)?scopeNames[adoption.scope]!:adoption.title,version:source.version,
-  }))
+  })
  }
  return [...rows.values()].sort((a,b)=>a.title.localeCompare(b.title,locale)||a.key.localeCompare(b.key))
 }

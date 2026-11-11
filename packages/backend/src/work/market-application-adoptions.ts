@@ -1,11 +1,11 @@
 import type {PoolClient} from 'pg'
-import {WorkError,readMarketApplicationAdoptions,readMarketLibraryEntry,type MarketApplicationAdoption} from '@teloa/contract'
+import {WorkError,readMarketModuleAdoptions,readMarketLibraryEntry,type MarketModuleAdoption} from '@teloa/contract'
 import {storedApplicationAdoption} from './application-adoption-state.ts'
 
 const corrupt=()=>new WorkError('teloa/storage-corrupt','市场中的应用版本与团队采用记录不一致。')
 
 /** 目录只读固定来源摘要。应用详情和任务执行仍通过各自的定义及授权核验。 */
-export async function listMarketApplicationAdoptions(db:PoolClient,owner:string):Promise<MarketApplicationAdoption[]>{
+export async function listMarketApplicationAdoptions(db:PoolClient,owner:string):Promise<MarketModuleAdoption[]>{
  const {rows}=await db.query(`
   with selected as (
    select l.id load_id,l.scope,l.template_title,l.content_id package_id,i.instance_id,i.local_id,i.version item_version,
@@ -34,7 +34,7 @@ export async function listMarketApplicationAdoptions(db:PoolClient,owner:string)
   left join teloa_market_library_entries e on e.owner_id=$1 and e.id=s.library_entry_id::uuid
   order by s.scope,s.load_id,s.instance_id`,[owner])
  try{
-  return readMarketApplicationAdoptions(rows.map(row=>{
+  return readMarketModuleAdoptions(rows.map(row=>{
    const {instance_id: itemInstanceId,load_id:loadId,scope,namespace,name,version,artifact_hash:artifactHash}=row
    const source={contentId:row.content_id,contentHash:row.content_hash,resourceId:row.resource_id}
    const target=row.adoption===null?null:storedApplicationAdoption(row.adoption,owner,{loadId,itemInstanceId}).target
@@ -46,7 +46,7 @@ export async function listMarketApplicationAdoptions(db:PoolClient,owner:string)
      !entry.identity||entry.identity.namespace!==namespace||entry.identity.name!==name||entry.source.contentId!==source.contentId||
      entry.source.contentHash!==source.contentHash||entry.source.resourceId!==source.resourceId)throw corrupt()
    }
-   return {itemInstanceId,scope,teamTitle:row.template_title,title:row.title,sourceTitle:row.source_title,source,identity:{namespace,name},version,artifactHash,
+   return {itemInstanceId,scope,teamTitle:row.template_title,title:row.title,sourceTitle:row.source_title,source,kind:'application',identity:{namespace,name},version,artifactHash,
     ...(row.taxonomy===null?{}:{taxonomy:row.taxonomy})}
   }))
  }catch{throw corrupt()}

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtemp,writeFile,rm} from 'node:fs/promises'
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
@@ -17,6 +17,14 @@ import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
 import {ApplicationAdoptionService} from '../src/work/application-adoptions.ts'
+import {BusinessDefinitionSourceReader} from '../src/work/business-definition-source.ts'
+import {BusinessDefinitionPreviewService} from '../src/work/business-definition-preview.ts'
+import {BusinessLocalDefinitionService} from '../src/work/business-definition-local.ts'
+import {BusinessLedgerService} from '../src/work/business-view-compute.ts'
+import {IndustryKnowledgeService} from '../src/work/industry-knowledge.ts'
+import {KnowledgeAdoptionService} from '../src/work/knowledge-adoptions.ts'
+import {IndustryReferenceCatalog} from '../src/capabilities/industry-reference-catalog.ts'
+import {ResourceService} from '../src/capabilities/resources.ts'
 import {createApplicationAdoptionHandler} from '../../harness-dsh/src/application-adoptions.ts'
 import {createMarketLibraryHandler} from '../../harness-dsh/src/market-library.ts'
 import {createMarketContentHandler,encodeReceipt} from '../../harness-dsh/src/market-content.ts'
@@ -25,6 +33,7 @@ import {createMarketModuleCatalogHandler} from '../../harness-dsh/src/market-mod
 import {createBusinessDashboardResourceHandler} from '../../harness-dsh/src/business-dashboard-resource.ts'
 import {createBusinessScopeHandler} from '../../harness-dsh/src/business-scopes.ts'
 import {createBusinessBuilderHandler} from '../../harness-dsh/src/business-builder.ts'
+import {activeSourceIds,createBusinessDefinitionHandler} from '../../harness-dsh/src/business-definitions.ts'
 import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
 import {unifiedMarketSnapshot,unifiedUpstreamEntry} from './fixtures/unified-market-snapshot.ts'
 import {adoptRemoteUpstreamEntries} from '../src/market/official-upstream.ts'
@@ -346,10 +355,10 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.equal(await logApp.count(),1)
  assert.equal(adoptionReads(),beforeChange+1,'采用只重新读取安装和采用列表')
  assert.equal(calls.filter(row=>row.endpoint==='market-library/list').at(-1)?.payload.limit,1,'缓存有效时仅读取采用摘要所在的首批')
- assert.deepEqual((await library.list(owner,{})).applicationAdoptions?.map(a=>[a.scope,a.version,a.source.contentId]),[
+ assert.deepEqual((await library.list(owner,{})).moduleAdoptions?.filter(a=>a.kind==='application').map(a=>[a.scope,a.version,a.source.contentId]),[
   ['logs-1','2.0.0',updated.content.id],['logs-2','1.0.0',original.content.id],
  ])
- assert.deepEqual((await library.list(randomUUID(),{})).applicationAdoptions,[])
+ assert.deepEqual((await library.list(randomUUID(),{})).moduleAdoptions,[])
 
  await manageApps.getByText('应用版本切换历史',{exact:true}).click()
  await manageApps.getByRole('button',{name:'预览恢复此批次'}).click()
@@ -359,5 +368,91 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.equal(await uses.getByText('日志一组 · 采用版本 2.0.0',{exact:true}).count(),0)
  await logApp.locator('summary').getByText(/已安装版本：2\.0\.0.*团队已采用 1\.0\.0/).waitFor()
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+
+ const ledgerDir=new URL('../../../tests/fixtures/业务定制层/AppSec/',import.meta.url)
+ const originalLedger=JSON.parse(await readFile(new URL('teloa.json',ledgerDir),'utf8'))
+ const ledgerResources=originalLedger.resources.map((resource:{id:string;source:{path:string}})=>({...resource,identity:{namespace:'example.appsec',name:resource.id}}))
+ const knowledgeId='triage-guide',knowledgeIdentity={namespace:'example.appsec',name:knowledgeId},knowledgeTitle='漏洞复核手册'
+ const loadLedger=async(version:string,withDefinitions:boolean)=>{
+  const id=withDefinitions?'appsec-ledger':'appsec-guides'
+  const knowledge={id:knowledgeId,kind:'knowledge',identity:knowledgeIdentity,title:knowledgeTitle,version,required:true,source:{kind:'local',path:'guide.md'}}
+  const manifest={...originalLedger,format:'teloa.business-package/v5',id,purpose:'team',identity:{namespace:'example.appsec',name:id},
+   version,resources:[...(withDefinitions?ledgerResources:[]),knowledge],entrypoints:withDefinitions?originalLedger.entrypoints:[]}
+  const files=withDefinitions?await Promise.all(ledgerResources.map(async(resource:{source:{path:string}})=>({
+   path:resource.source.path,bytes:await readFile(new URL(resource.source.path,ledgerDir)),
+  }))):[]
+  const {content}=await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:id},manifestPath:'teloa.json',
+   files:[jsonFile('teloa.json',manifest),{path:'guide.md',bytes:Buffer.from('# '+knowledgeTitle+' '+version)},...files],references:[]})
+  const space=await spaces.ensurePersonal(owner)
+  const load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+  return {content,load,item:load.items.find(row=>row.localId===knowledgeId)!}
+ }
+ const oldGuide=await loadLedger('1.0.0',true),newGuide=await loadLedger('2.0.0',false)
+ const packageUses=async()=>(await library.list(owner,{})).moduleAdoptions!.filter(row=>row.scope==='AppSec')
+ const beforeKnowledge=await packageUses()
+ assert.equal(beforeKnowledge.some(row=>row.kind==='knowledge'),false)
+ const declaredAction=beforeKnowledge.find(row=>row.kind==='business-action')!
+ assert.deepEqual(declaredAction.source,{contentId:oldGuide.content.id,contentHash:oldGuide.content.hash,resourceId:'open-fix-ticket'})
+ assert.equal(declaredAction.version,'1.0.1')
+ const templateDefinitions=new BusinessDefinitionSourceReader(market,loads,{activeSourceIds})
+ const local=new BusinessLocalDefinitionService(pool,identity,async(db,who,scope)=>new Map(
+  (await templateDefinitions.forScope(db,who,scope)).flatMap(bundle=>bundle.actions.map(({definition})=>['action\0'+definition.id,definition.version])),
+ ))
+ const definitions=new BusinessDefinitionSourceReader(market,loads,{activeSourceIds},local)
+ const ledger=new BusinessLedgerService(pool,identity,definitions)
+ const ledgerHandler=createBusinessDefinitionHandler(owner,scopeIds,async()=>ledger)
+ const viewOfVulnerability=await ledgerHandler('business-definitions/ledger',{scope:'AppSec',objectType:'vulnerability'})
+ assert.deepEqual((viewOfVulnerability as Awaited<ReturnType<typeof ledger.read>>).blocks[0]?.defaultAction,
+  {actionId:'open-fix-ticket',title:'开一张修复工单',targetKind:'work-template',available:true})
+
+ const reference=new IndustryReferenceCatalog(pool,market,loads),resources=new ResourceService(pool,reference,identity)
+ const knowledge=new IndustryKnowledgeService(pool,identity,loads,reference,resources),adoptionService=new KnowledgeAdoptionService(pool,resources,identity,async()=>seal)
+ const appsec={...actor,scopeIds:['AppSec']}
+ const prepareKnowledge=({load,item}:typeof oldGuide)=>knowledge.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:item.instanceId})
+ await prepareKnowledge(oldGuide)
+ const {resource:nextGuide}=await prepareKnowledge(newGuide)
+ const source={kind:'select' as const,changes:[{loadId:oldGuide.load.id,itemInstanceId:oldGuide.item.instanceId,targetResourceId:nextGuide!.id}]}
+ const previewGuide=await adoptionService.preview(appsec,{source})
+ await adoptionService.change(appsec,{requestId:randomUUID(),source,expectedImpactDigest:previewGuide.impactDigest})
+ await loads.unload(owner,{requestId:randomUUID(),loadId:newGuide.load.id,expectedMappingHash:newGuide.load.mappingHash})
+ const activeGuide=(await packageUses()).filter(row=>row.kind==='knowledge')
+ assert.deepEqual(activeGuide.map(row=>[row.itemInstanceId,row.version,row.source.contentId]),[[oldGuide.item.instanceId,'2.0.0',newGuide.content.id]])
+ await page.reload()
+ await navigation.selectOption('knowledge')
+ const knowledgePanel=page.getByRole('region',{name:'知识',exact:true}),guideCard=knowledgePanel.locator('[data-module]').filter({hasText:knowledgeTitle})
+ await knowledgePanel.getByRole('button',{name:'已安装',exact:true}).click()
+ await guideCard.locator('summary').getByText('团队已采用 2.0.0',{exact:true}).waitFor()
+ await guideCard.locator('summary').click()
+ const guideUses=guideCard.getByRole('list',{name:'采用此资源的团队'})
+ await guideUses.waitFor()
+ assert.match(await guideUses.innerText(),/^应用安全(?:台账)? · 采用版本 2\.0\.0$/)
+ await resources.withdraw(appsec,{resourceId:nextGuide!.id,expectedVersion:nextGuide!.version})
+ await knowledgePanel.getByRole('button',{name:'刷新安装记录'}).click()
+ await guideUses.getByText(/采用版本 2\.0\.0 · 资料已撤回/).waitFor()
+
+ await navigation.selectOption('business-action')
+ const actionsPanel=page.getByRole('region',{name:'业务动作',exact:true}),actionCard=actionsPanel.locator('[data-module]').filter({hasText:'开一张修复工单'})
+ await actionsPanel.getByRole('button',{name:'已安装',exact:true}).click()
+ await actionCard.locator('summary').getByText('团队已采用 1.0.1',{exact:true}).waitFor()
+ await actionCard.locator('summary').click()
+ await actionCard.getByRole('button',{name:'安装此版本',exact:true}).click()
+ await actionCard.locator('summary').getByText(/已安装版本：1\.0\.1/).waitFor()
+
+ const {localized:_,...actionBody}=JSON.parse(await readFile(new URL('actions/open-fix-ticket.json',ledgerDir),'utf8'))
+ const draft=await local.draft(appsec,{scope:'AppSec',kind:'action',requestId:randomUUID(),definition:{...actionBody,title:'本地修复工单',version:'2.0.0'}})
+ const trial=await new BusinessDefinitionPreviewService(pool,identity,local,definitions,ledger).preview(appsec,{draftId:draft.id})
+ await local.apply(appsec,{requestId:randomUUID(),draftId:draft.id,expectedDefinitionHash:draft.definitionHash,expectedCurrentVersion:0,previewReceipt:trial.receipt})
+ const customized=await ledger.read(appsec,{scope:'AppSec',objectType:'vulnerability'})
+ assert.equal(customized.blocks[0]?.defaultAction?.title,'本地修复工单')
+ await actionsPanel.getByRole('button',{name:'刷新安装记录'}).click()
+ await actionCard.locator('summary').getByText('已安装版本：1.0.1',{exact:true}).waitFor()
+ await local.revert(appsec,{requestId:randomUUID(),scope:'AppSec',kind:'action',localId:actionBody.id,target:{kind:'template'},expectedCurrentVersion:1})
+ await actionsPanel.getByRole('button',{name:'刷新安装记录'}).click()
+ await actionCard.locator('summary').getByText(/团队已采用 1\.0\.1/).waitFor()
+
+ await loads.unload(owner,{requestId:randomUUID(),loadId:oldGuide.load.id,expectedMappingHash:oldGuide.load.mappingHash})
+ await actionsPanel.getByRole('button',{name:'刷新安装记录'}).click()
+ await actionCard.locator('summary').getByText('已安装版本：1.0.1',{exact:true}).waitFor()
+ assert.deepEqual(await packageUses(),[])
  assert.deepEqual(errors,[])
 })

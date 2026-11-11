@@ -3,7 +3,7 @@ import {WorkError,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLib
 type Target={contentId:string;contentHash:string}
 type Journal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
 export type MarketLibraryState={value?:MarketLibraryInspection;loading:boolean;error?:unknown}
-type LibraryAdoptions=Pick<MarketLibraryPage,'configurationAdoptions'|'applicationAdoptions'>
+type LibraryAdoptions=Pick<MarketLibraryPage,'configurationAdoptions'|'moduleAdoptions'>
 export type MarketLibraryCollection=LibraryAdoptions&{items?:readonly MarketLibraryEntry[];adoptionRevision:number;loading:boolean;error?:unknown}
 const empty:MarketLibraryState={loading:false}
 const invalid=()=>new WorkError('teloa/invalid-host-response','资源库返回内容与原安装请求不一致。')
@@ -61,8 +61,8 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
     if(total!==undefined&&page.total!==total)throw new WorkError('teloa/conflict','资源库在读取期间发生变化，请刷新列表。')
     total=page.total
     if(!cursor){
-     const {configurationAdoptions,applicationAdoptions}=page
-     adoptions={...(configurationAdoptions?{configurationAdoptions}:{}),...(applicationAdoptions?{applicationAdoptions}:{})}
+     const {configurationAdoptions,moduleAdoptions}=page
+     adoptions={...(configurationAdoptions?{configurationAdoptions}:{}),...(moduleAdoptions?{moduleAdoptions}:{})}
      // 安装记录只追加。总数和首条一致时，采用变更只需读取首屏附带的使用方摘要。
      if(cached&&total===cached.length&&page.items.length===Math.min(total,1)&&page.items[0]?.id===cached[0]?.id){
       rows=cached.slice();break
