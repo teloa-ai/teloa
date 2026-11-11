@@ -4,9 +4,16 @@ import {businessDashboardLocalId} from './business-dashboard-resource-mapping.ts
 import {businessConfigurationHash} from './business-configuration-store.ts'
 import {prepareBusinessConfigurationDefinition} from './business-definition-write.ts'
 import {readMarketDefinitionPin} from './market-definition-preparation.ts'
+import {listMarketApplicationAdoptions} from './market-application-adoptions.ts'
+
+export async function listMarketLibraryAdoptions(db:PoolClient,owner:string){
+ const configurationAdoptions=await listMarketConfigurationAdoptions(db,owner)
+ const applicationAdoptions=await listMarketApplicationAdoptions(db,owner)
+ return {configurationAdoptions,applicationAdoptions}
+}
 
 /** 用同一数据库快照核对采用来源、原应用版本与当前生效版本。 */
-export async function listMarketConfigurationAdoptions(db:PoolClient,owner:string):Promise<MarketConfigurationAdoption[]>{
+async function listMarketConfigurationAdoptions(db:PoolClient,owner:string):Promise<MarketConfigurationAdoption[]>{
  const {rows}=await db.query(`
   select d.id,d.scope_id,p.source,applied.manifest applied,applied.hash applied_hash,
    active.manifest active,active.hash active_hash,

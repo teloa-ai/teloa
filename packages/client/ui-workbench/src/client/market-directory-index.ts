@@ -1,4 +1,4 @@
-import {marketResourceIdentityKey,type MarketResourceIdentity,type MarketTaxonomy,type MarketLibraryEntry,type MarketCatalogModule,type MarketConfigurationAdoption,type BusinessScopeLabel} from '@teloa/contract'
+import {marketResourceIdentityKey,type MarketResourceIdentity,type MarketTaxonomy,type MarketLibraryEntry,type MarketCatalogModule,type MarketConfigurationAdoption,type MarketApplicationAdoption,type BusinessScopeLabel} from '@teloa/contract'
 import {marketModuleIndex,marketModuleKinds,marketNavigation,type MarketModuleRow,type MarketModuleSource,type MarketModuleType} from './market-module-index.ts'
 import {isIndustryManifest} from './industry-manifest.ts'
 import {marketCatalogItemCopy,marketPrimaryCatalogItem,marketPrimaryItem} from './market-home-presentation.ts'
@@ -17,7 +17,7 @@ const emptyTaxonomy=():MarketTaxonomy=>({functions:[],industries:[]})
 const contentHash=(item:MarketItem)=>item.packageContent?.hash??(item.contentStorage?.loaded===false?item.hash:undefined)
 
 /** 团队与模块目录共用固定来源、用途分类和实际采用记录。 */
-export function marketDirectoryIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[],catalog:readonly MarketCatalogItem[]=[],loads:readonly IndustryLoadRecord[]=[],scopeNames:Readonly<Record<string,string>>={},configurationAdoptions:readonly MarketConfigurationAdoption[]=[]):MarketDirectoryRow[]{
+export function marketDirectoryIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[],catalog:readonly MarketCatalogItem[]=[],loads:readonly IndustryLoadRecord[]=[],scopeNames:Readonly<Record<string,string>>={},configurationAdoptions:readonly MarketConfigurationAdoption[]=[],applicationAdoptions:readonly MarketApplicationAdoption[]=[]):MarketDirectoryRow[]{
  const teams=new Map<string,MarketDirectoryRow>(),entries=catalog.filter(item=>marketPrimaryCatalogItem(item,'teams'))
  const identityKey=(identity:MarketResourceIdentity)=>'identity:'+marketResourceIdentityKey(identity)
  const dashboardContents=new Set(catalog.flatMap(entry=>entry.entry.kind==='dashboard'&&entry.addedContentId?[entry.addedContentId]:[]))
@@ -66,7 +66,7 @@ export function marketDirectoryIndex(items:readonly MarketItem[],installed:reado
  }
  // 包与内部资源共享稳定身份命名空间。类型冲突也只能占一张卡，不能生成两个可安装对象。
  // 包的 contentHash 包含目录路径和固定引用；不冒充已去掉外层目录的规范发行 artifactHash。
- for(const module of marketModuleIndex(items,installed,locale,remote,catalog,configurationAdoptions,scopeNames))if(module.kind!=='execution-tool'){
+ for(const module of marketModuleIndex(items,installed,locale,remote,catalog,configurationAdoptions,scopeNames,applicationAdoptions))if(module.kind!=='execution-tool'){
   const existing=teams.get(module.key)
   if(existing){existing.conflict=true;existing.sources.push(...module.sources);for(const dimension of ['functions','industries'] as const)existing.taxonomy[dimension]=[...new Set([...existing.taxonomy[dimension],...module.taxonomy[dimension]])]}
   else teams.set(module.key,module)

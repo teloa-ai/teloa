@@ -1,5 +1,5 @@
 import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
-import test,{before,after} from 'node:test'
+import test,{before,after,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {createServer} from 'node:http'
@@ -17,6 +17,10 @@ import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
+import {ConversationWorkService} from '../src/work/conversation-work.ts'
+import {ProjectEmployeeService} from '../src/work/project-employees.ts'
+import {ProjectRuntimeService} from '../src/work/project-runtime.ts'
+import {ProjectService} from '../src/work/projects.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {TaskRunService} from '../src/work/task-runs.ts'
 import {ObjectConversationService} from '../src/work/object-conversations.ts'
@@ -172,7 +176,24 @@ test('候选采用只替换明确选中的应用，旧预览检测往返修改�
  await assert.rejects(f.service.preview(f.actor,{source:{kind:'restore',requestId:first.requestId}}),{code:'teloa/version-conflict'});assert.deepEqual(await f.service.directory(f.actor,{loadId:successor.id}),directory)
 })
 
-for(const packageRestore of [false,true,'adopted'] as const)test(packageRestore==='adopted'?'真实跨升级恢复独立选择的应用版本，旧工作与新工作各自保留账号，撤权即时生效':packageRestore?'真实跨升级整包恢复保持在途版本与账号，新工作采用恢复版本，撤权仍阻止全部调用':'真实任务固定原应用与账号；新任务采用当前定义，回退不重建在途任务，撤权仍立即生效',async()=>{
+async function prepareProjectWork(t:TestContext,f:Awaited<ReturnType<typeof fixture>>){
+ const project=await new ProjectService(pool,identity).create(f.owner,{requestId:randomUUID(),
+  fields:{scope:f.scope,title:'日志复盘',goal:'核对日志',state:'planning',dueDate:null,links:[],references:[]}})
+ const members=new ProjectEmployeeService(pool),sessionId='project-'+randomUUID()
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:async()=>({sessionId,title:'项目对话',scope:f.scope,scopes:[f.scope],submitted:false,running:false,kind:'ordinary'})})
+ t.after(()=>runtime.dispose())
+ await runtime.bind(f.owner,{requestId:randomUUID(),sessionId,projectId:project.id,expectedVersion:0,memoryMode:'off'})
+ const add={requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:f.role.id,state:'active'}]}
+ await members.change(f.owner,add)
+ const conversation=new ConversationWorkService(pool,identity.now,async()=>({ownerId:f.owner,sessionId,status:'ready',submitted:false}))
+ const role=(await f.roles.get(f.owner,f.role.id))!
+ const request={requestId:randomUUID(),sessionId,messageId:'initial-work',messageSeq:1,kind:'task' as const,scope:f.scope,
+  title:'核验日志',goal:'查看项目资料',roleId:role.id,expectedRoleVersion:role.version}
+ const original=await conversation.reserve(f.owner,request)
+ return {members,conversation,request,original,add}
+}
+
+for(const packageRestore of [false,true,'adopted'] as const)test(packageRestore==='adopted'?'真实整包回滚恢复独立应用版本，保留运行账号及项目成员撤回':packageRestore?'真实跨升级整包恢复保持在途版本与账号，新工作采用恢复版本，撤权仍阻止全部调用':'真实任务固定原应用与账号；新任务采用当前定义，回退不重建在途任务，撤权仍立即生效',async t=>{
  const calls:string[]=[],server=createServer(async(req,res)=>{for await(const _ of req){}calls.push(req.headers.authorization??'');res.setHeader('content-type','application/json');res.end('{"ok":true}')});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port,transport=createApplicationHttpTransport()
  try{
   const f=await fixture(),oldPackage=packageRestore==='adopted'?f.next:f.old,nextPackage=packageRestore==='adopted'?await f.importPackage('3.0.0'):f.next,oldVersion=packageRestore==='adopted'?'2.0.0':'1.0.0',nextVersion=packageRestore==='adopted'?'3.0.0':'2.0.0';if(packageRestore==='adopted')await f.change();const oldGrants=await f.connect(oldPackage,origin),nextGrants=await f.connect(nextPackage,origin);await f.grant([applicationGrantRule([...oldGrants,...nextGrants])]);const role=(await f.roles.get(f.owner,f.role.id))!;await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'验证应用版本'})
@@ -183,12 +204,17 @@ for(const packageRestore of [false,true,'adopted'] as const)test(packageRestore=
    const execute=()=>executeApplicationCall({owner:f.owner,service:async()=>f.app,caller:async(_exec,args)=>{const policy=await runs.toolPolicy(f.owner,{sessionId});if(!policy?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args))throw Error('not allowed');return {id:run.id,roleId:r.id,sessionId}}},{name:applicationCallToolName,callId:randomUUID(),arguments:{application:'example.apps/logs-0',operation:'search',parameters:'{"query":"audit"}'},signal:AbortSignal.timeout(5000)} as Parameters<typeof executeApplicationCall>[1],transport)
    return {run,execute}
   }
+  const projectWork=packageRestore==='adopted'?await prepareProjectWork(t,f):undefined
   const baseline=(await f.current()).revision!,old=await prepare();await old.execute();assert.equal(calls.at(-1),'Bearer test-key-'+oldVersion)
   const adopted=packageRestore?undefined:await f.change()
   if(packageRestore){const command={requestId:randomUUID(),loadId:f.load.id,candidateContentId:nextPackage.content.id,expectedMappingHash:f.load.mappingHash,choices:{resources:Object.fromEntries(f.load.items.filter(i=>i.kind==='application').map(i=>[i.localId,'candidate'])),roles:{},relations:'keep' as const,entrypoints:'keep' as const,positioning:'candidate' as const}};try{await f.loads.upgrade(f.owner,command)}catch(error){if(!(error instanceof WorkError)||error.details?.reason!=='industry-application-adoption-review')throw error;await f.loads.upgrade(f.owner,{...command,applicationAdoptionDigest:readIndustryApplicationUpgradePreview(error.details!.applicationAdoptions).digest})}}
   await old.execute();assert.equal(calls.at(-1),'Bearer test-key-'+oldVersion)
   const next=await prepare();await next.execute();assert.equal(calls.at(-1),'Bearer test-key-'+nextVersion)
   if(packageRestore){
+   if(projectWork){
+    const {members,add}=projectWork
+    await members.change(f.owner,{...add,requestId:randomUUID(),expectedRevision:1,changes:[{roleId:f.role.id,state:'removed'}]})
+   }
    const service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>f.seal},undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market))
    const handler=createTeamConfigurationRestoreHandler(f.owner,async()=>[f.scope],async()=>service)
    let pending:string|null=null,dropResponse=true
@@ -213,6 +239,17 @@ for(const packageRestore of [false,true,'adopted'] as const)test(packageRestore=
    assert.deepEqual(receipt.result,committed)
    assert.deepEqual((await f.current()).revision,committed)
    assert.equal(journal.read(),null)
+   if(projectWork){
+    const {members,add,conversation,request,original}=projectWork
+    await members.change(f.owner,add)
+    assert.deepEqual(await conversation.reserve(f.owner,request),original)
+    const role=(await f.roles.get(f.owner,f.role.id))!
+    await assert.rejects(conversation.reserve(f.owner,{...request,requestId:randomUUID(),messageId:'after-restore',messageSeq:2,expectedRoleVersion:role.version}),
+     (error:unknown)=>error instanceof WorkError&&error.code==='teloa/forbidden'&&error.details?.reason==='project-member-required')
+    const roster=await members.list(f.owner,{projectId:add.projectId})
+    assert.equal(roster.revision,2)
+    assert.deepEqual(roster.rows.map(row=>[row.roleId,row.state,row.version]),[[role.id,'removed',2]])
+   }
   }else{
    await f.change({kind:'restore',requestId:adopted!.requestId})
   }

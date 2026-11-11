@@ -8,13 +8,26 @@ const entry:MarketLibraryEntry={id:randomUUID(),resourceKey:'b'.repeat(64),ident
 const inspection=(installed:MarketLibraryEntry|null=null):MarketLibraryInspection=>({...target,items:[{localId:'alias',resourceKey:entry.resourceKey,identity:entry.identity!,kind:entry.kind,version:entry.version,artifactHash:entry.artifactHash,title:entry.title,installed}]})
 const receipt=(input:unknown)=>{const request=readMarketLibraryInstall(input);return {...target,requestId:request.requestId,resources:[{localId:'alias',entry}],createdAt:entry.installedAt}}
 
-test('完整资源库只加载一次且合并并发分页，分类返回复用缓存；失败不丢失记录',async()=>{
- const another={...entry,id:randomUUID(),resourceKey:'d'.repeat(64),identity:{namespace:'example',name:'another'}}
- let calls=0,fail=false
- const api=createMarketLibraryApi(async(_endpoint,input:any)=>{calls++;if(fail)throw Error('offline');return input.cursor?{items:[another],nextCursor:null,total:2}:{items:[entry],nextCursor:entry.id,total:2}})
- const first=api.refreshCollection(),second=api.refreshCollection();assert.equal(first,second);assert.equal((await first).length,2);assert.equal(calls,2)
- await api.refreshCollection();assert.equal(calls,2)
- fail=true;await assert.rejects(api.refreshCollection(true),/offline/);assert.equal(api.getCollectionSnapshot().items?.length,2);assert.ok(api.getCollectionSnapshot().error)
+test('并发分页共享资源库，采用变更复用已知安装；远端新增时继续分页，失败保留结果',async()=>{
+ const another={...entry,id:randomUUID(),resourceKey:'d'.repeat(64),identity:{namespace:'example',name:'another'},installedAt:'2026-11-08T11:00:00.000Z'}
+ const added={...entry,id:randomUUID(),resourceKey:'e'.repeat(64),identity:{namespace:'example',name:'added'},installedAt:'2026-11-08T13:00:00.000Z'}
+ let fail=false,total=2
+ const limits:number[]=[]
+ const api=createMarketLibraryApi(async(_endpoint,input:any)=>{
+  limits.push(input.limit)
+  if(fail)throw Error('offline')
+  if(input.cursor)return {items:total===2?[another]:[entry,another],nextCursor:null,total}
+  const head=total===2?entry:added
+  return {items:[head],nextCursor:head.id,total,configurationAdoptions:[],applicationAdoptions:[]}
+ })
+ const first=api.refreshCollection(),second=api.refreshCollection();assert.equal(first,second);assert.equal((await first).length,2)
+ await api.refreshCollection();assert.deepEqual(limits,[100,100])
+ api.invalidateAdoptions();assert.equal((await api.refreshCollection()).length,2);assert.deepEqual(limits,[100,100,1])
+ assert.deepEqual(api.getCollectionSnapshot().applicationAdoptions,[])
+ total=3;api.invalidateAdoptions()
+ assert.deepEqual((await api.refreshCollection()).map(row=>row.id),[added.id,entry.id,another.id])
+ assert.deepEqual(limits,[100,100,1,1,100])
+ fail=true;await assert.rejects(api.refreshCollection(true),/offline/);assert.equal(api.getCollectionSnapshot().items?.length,3);assert.ok(api.getCollectionSnapshot().error)
  assert.equal(createMarketLibraryApi(async()=>null).getCollectionSnapshot().items,undefined)
 })
 

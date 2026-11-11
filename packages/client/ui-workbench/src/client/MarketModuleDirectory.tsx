@@ -26,7 +26,7 @@ import type {MarketCatalogApi} from './market-catalog-api.js'
 import css from './MarketModuleDirectory.module.css'
 import catalogCss from './MarketCatalogSection.module.css'
 
-const unavailable:MarketLibraryCollection={loading:false,configurationRevision:0},idle:ReturnType<MarketLibraryApi['getStatus']>={saving:false},noop=()=>()=>{},getUnavailable=()=>unavailable,getIdle=()=>idle
+const unavailable:MarketLibraryCollection={loading:false,adoptionRevision:0},idle:ReturnType<MarketLibraryApi['getStatus']>={saving:false},noop=()=>()=>{},getUnavailable=()=>unavailable,getIdle=()=>idle
 const noCatalog:MarketModuleCatalogState={loading:false},getNoCatalog=()=>noCatalog
 export type MarketModuleViewState={view:'catalog'|'installed';taxonomy:TaxonomyFilter;selectedSource?:string;position?:{key:string;limit:number;scrollTop:number}}
 const noLegacy:MarketCatalogState={loading:false},getNoLegacy=()=>noLegacy
@@ -47,12 +47,12 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
  const panelRef=useRef<HTMLElement>(null),restoredSource=useRef<{key:string;element:HTMLButtonElement}>()
  const scroller=()=>{for(let node=panelRef.current?.parentElement;node;node=node.parentElement)if(/auto|scroll/.test(getComputedStyle(node).overflowY)&&node.scrollHeight>node.clientHeight)return node;return document.scrollingElement}
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[api])
- useEffect(()=>{if(!teams)void api?.refreshCollection().catch(()=>{})},[api,collection.configurationRevision,teams])
+ useEffect(()=>{if(!teams)void api?.refreshCollection().catch(()=>{})},[api,collection.adoptionRevision,teams])
  useEffect(()=>{if(!teams)void catalogApi?.refresh().catch(()=>{})},[catalogApi,teams])
  useEffect(()=>{void legacyStore?.refresh().catch(()=>{})},[legacyStore])
  useEffect(()=>{setNotice('');setError(undefined)},[type])
  useEffect(()=>{if(!viewState)setOwnView({view:'catalog',taxonomy:{industry:null,fn:null}})},[type])
- const indexed=useMemo<MarketRuntimeModuleRow[]>(()=>marketSkillModuleIndex(marketDirectoryIndex(items,collection.items??[],locale,catalog.items,legacy.listing?.items,teamLoads,scopeNames,collection.configurationAdoptions),skillRuntime,teamLoads,locale,scopeNames),[items,collection.items,collection.configurationAdoptions,locale,catalog.items,legacy.listing,teamLoads,skillRuntime,scopeNames])
+ const indexed=useMemo<MarketRuntimeModuleRow[]>(()=>marketSkillModuleIndex(marketDirectoryIndex(items,collection.items??[],locale,catalog.items,legacy.listing?.items,teamLoads,scopeNames,collection.configurationAdoptions,collection.applicationAdoptions),skillRuntime,teamLoads,locale,scopeNames),[items,collection.items,collection.configurationAdoptions,collection.applicationAdoptions,locale,catalog.items,legacy.listing,teamLoads,skillRuntime,scopeNames])
  const installedTeams=useMemo(()=>marketInstalledTeamIndex(indexed,teamScopes,locale),[indexed,teamScopes,locale])
  useEffect(()=>{
   const selected=selectedView.selectedSource;if(!selected||selectedView.position&&selectedView.position.key!==positionKey)return

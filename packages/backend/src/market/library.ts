@@ -1,9 +1,10 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,industryUpdateCanonical,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketLibraryEntry,readMarketLibraryReceipt,readMarketTaxonomy,readMarketResourceIdentity,type MarketLibraryEntry,type MarketLibraryItem,type MarketLibraryInspection,type MarketLibraryReceipt,type MarketLibraryPage,type MarketLibraryKind,type MarketConfigurationAdoption} from '@teloa/contract'
+import {WorkError,industryUpdateCanonical,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketLibraryEntry,readMarketLibraryReceipt,readMarketTaxonomy,readMarketResourceIdentity,type MarketLibraryEntry,type MarketLibraryItem,type MarketLibraryInspection,type MarketLibraryReceipt,type MarketLibraryPage,type MarketLibraryKind} from '@teloa/contract'
 import {validateManifest,type MarketContent,type MarketContentStore} from './content-store.ts'
 
 type Candidate=Omit<MarketLibraryItem,'installed'>&{source:MarketLibraryEntry['source']}
+type LibraryAdoptions=Pick<MarketLibraryPage,'configurationAdoptions'|'applicationAdoptions'>
 const digest=(value:unknown)=>createHash('sha256').update(industryUpdateCanonical(value)).digest('hex')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','个人资源库记录与固定安装身份不一致。')
 const keyOf=(row:Pick<MarketLibraryEntry,'identity'|'kind'|'version'|'artifactHash'|'source'>)=>digest(row.identity?{identity:row.identity,kind:row.kind,version:row.version,artifactHash:row.artifactHash}:{legacy:row.source,kind:row.kind,version:row.version,artifactHash:row.artifactHash})
@@ -44,9 +45,9 @@ export async function initializeMarketLibrary(pool:Pool):Promise<void>{
 /** 只安装定义及固定工件。没有宿主代码执行端口、团队创建端口或授权写口。 */
 export class MarketLibraryService{
  private readonly pool:Pool;private readonly market:Pick<MarketContentStore,'getInTransaction'>;private readonly identity:{id:()=>string;now:()=>string}
- private readonly listConfigurationAdoptions:((db:PoolClient,owner:string)=>Promise<MarketConfigurationAdoption[]>)|undefined
- constructor(pool:Pool,market:Pick<MarketContentStore,'getInTransaction'>,identity:{id:()=>string;now:()=>string},listConfigurationAdoptions?:MarketLibraryService['listConfigurationAdoptions']){
-  this.pool=pool;this.market=market;this.identity=identity;this.listConfigurationAdoptions=listConfigurationAdoptions
+ private readonly listAdoptions:((db:PoolClient,owner:string)=>Promise<LibraryAdoptions>)|undefined
+ constructor(pool:Pool,market:Pick<MarketContentStore,'getInTransaction'>,identity:{id:()=>string;now:()=>string},listAdoptions?:MarketLibraryService['listAdoptions']){
+  this.pool=pool;this.market=market;this.identity=identity;this.listAdoptions=listAdoptions
  }
  private async tx<T>(owner:string,readOnly:boolean,operation:(db:PoolClient)=>Promise<T>):Promise<T>{
   if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')
@@ -145,8 +146,8 @@ export class MarketLibraryService{
    const total=Number((await db.query('select count(*) total from teloa_market_library_entries where '+filter,params)).rows[0].total)
    const rows=(await db.query('select * from teloa_market_library_entries where '+filter+' and ($4::timestamptz is null or (installed_at,id)<($4,$5::uuid)) order by installed_at desc,id desc limit $6',[...params,before?.installed_at??null,before?.id??null,request.limit+1])).rows
    const items=rows.slice(0,request.limit).map(row=>stored(row,owner))
-   const configurationAdoptions=!request.cursor&&!request.kind&&!request.query?await this.listConfigurationAdoptions?.(db,owner):undefined
-   return {items,total,nextCursor:rows.length>request.limit?items.at(-1)!.id:null,...(configurationAdoptions?{configurationAdoptions}:{})}
+   const adoptions=!request.cursor&&!request.kind&&!request.query?await this.listAdoptions?.(db,owner):undefined
+   return {items,total,nextCursor:rows.length>request.limit?items.at(-1)!.id:null,...adoptions}
   })
  }
 }

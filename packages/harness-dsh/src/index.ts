@@ -276,7 +276,7 @@ import {createProjectContextHandler,projectContextEndpoints} from './project-con
 import {createMarketCategoryHandler} from './market-categories.ts'
 import {marketCategoryEndpoints} from '@teloa/contract'
 import {marketLibraryEndpoints} from '@teloa/contract'
-import {MarketLibraryService,listMarketConfigurationAdoptions} from '@teloa/backend'
+import {MarketLibraryService,listMarketLibraryAdoptions} from '@teloa/backend'
 import {createMarketLibraryHandler} from './market-library.ts'
 import {MarketCategoryConfigurationService} from '@teloa/backend'
 import {createProjectRuntimeHost} from './project-runtime-host.ts'
@@ -1722,7 +1722,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     }finally{db.release()}
   }
   const roleSkillHttpSources:typeof readRoleSkillHttpSources=(db,actor,role,skills)=>readRoleSkillHttpSources(db,actor,role,skills,industryModelProbe)
-  const marketLibraryHandler=createMarketLibraryHandler(owner,async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new MarketLibraryService(pool,new MarketContentStore(pool,identity),identity,listMarketConfigurationAdoptions)})
+  const marketLibraryHandler=createMarketLibraryHandler(owner,async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new MarketLibraryService(pool,new MarketContentStore(pool,identity),identity,listMarketLibraryAdoptions)})
   const taskHandler=createTaskHandler(owner,async()=>new TaskService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},ownerWorkAuthority),async()=>new TaskTransitions((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   async function runConversationDirectory(){
    return new RoleRunConversationDirectory((await resources.database()).pool,async(actor,sessionId,signal)=>{if(actor!==owner)throw new WorkError('teloa/forbidden','运行目录不属于当前本人。');return taskRunHandler.readDirectorySession({sessionId},signal??AbortSignal.timeout(30000))})

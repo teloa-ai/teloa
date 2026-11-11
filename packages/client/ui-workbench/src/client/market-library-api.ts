@@ -1,16 +1,17 @@
-import {WorkError,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryPage,readMarketLibraryList,type MarketLibraryInspection,type MarketLibraryEntry,type MarketLibraryInstall,type MarketLibraryReceipt,type MarketConfigurationAdoption} from '@teloa/contract'
+import {WorkError,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryPage,readMarketLibraryList,type MarketLibraryInspection,type MarketLibraryEntry,type MarketLibraryInstall,type MarketLibraryReceipt,type MarketLibraryPage} from '@teloa/contract'
 
 type Target={contentId:string;contentHash:string}
 type Journal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
 export type MarketLibraryState={value?:MarketLibraryInspection;loading:boolean;error?:unknown}
-export type MarketLibraryCollection={items?:readonly MarketLibraryEntry[];configurationAdoptions?:readonly MarketConfigurationAdoption[];configurationRevision:number;loading:boolean;error?:unknown}
+type LibraryAdoptions=Pick<MarketLibraryPage,'configurationAdoptions'|'applicationAdoptions'>
+export type MarketLibraryCollection=LibraryAdoptions&{items?:readonly MarketLibraryEntry[];adoptionRevision:number;loading:boolean;error?:unknown}
 const empty:MarketLibraryState={loading:false}
 const invalid=()=>new WorkError('teloa/invalid-host-response','资源库返回内容与原安装请求不一致。')
 /** 按固定内容缓存，合并并发读取；失败保留旧值，迟到读取不能撤销已确认安装事实。 */
 export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>Promise<unknown>,journal?:Journal,newId=()=>crypto.randomUUID()){
  // 当前入口只追加不可变安装事实；后续卸载/撤回必须引入状态修订，不能复用此单调合并规则。
  const cache=new Map<string,MarketLibraryState>(),inflight=new Map<string,Promise<MarketLibraryInspection>>(),installed=new Map<string,MarketLibraryEntry>(),listeners=new Set<()=>void>()
- let collection:MarketLibraryCollection={loading:false,configurationRevision:0},collectionFlight:Promise<readonly MarketLibraryEntry[]>|undefined
+ let collection:MarketLibraryCollection={loading:false,adoptionRevision:0},collectionFlight:Promise<readonly MarketLibraryEntry[]>|undefined
  let collectionRevision=-1,flightRevision=-1
  let status:{saving:boolean;pending?:MarketLibraryInstall;error?:unknown}={saving:false},recoveryError:unknown
  try{const raw=journal?.read();if(raw)status={saving:false,pending:readMarketLibraryInstall(JSON.parse(raw))}}catch(error){recoveryError=error;status={saving:false,error}}
@@ -45,19 +46,28 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
  }
  const mergeCollection=(rows:readonly MarketLibraryEntry[])=>[...new Map([...rows,...installed.values()].map(row=>[row.id,row])).values()].sort((a,b)=>b.installedAt.localeCompare(a.installedAt)||b.id.localeCompare(a.id))
  const refreshCollection=(force=false):Promise<readonly MarketLibraryEntry[]>=>{
-  const {configurationRevision}=collection
-  if(collectionFlight)return flightRevision===configurationRevision?collectionFlight:collectionFlight.then(()=>refreshCollection(force),()=>refreshCollection(force))
-  if(!force&&collection.items&&!collection.error&&collectionRevision===configurationRevision)return Promise.resolve(collection.items)
-  const revision=flightRevision=configurationRevision
+  const {adoptionRevision}=collection
+  if(collectionFlight)return flightRevision===adoptionRevision?collectionFlight:collectionFlight.then(()=>refreshCollection(force),()=>refreshCollection(force))
+  if(!force&&collection.items&&!collection.error&&collectionRevision===adoptionRevision)return Promise.resolve(collection.items)
+  const cached=!force&&!collection.error?collection.items:undefined
+  const revision=flightRevision=adoptionRevision
   collection={...collection,loading:true,error:undefined};emit()
   collectionFlight=Promise.resolve().then(async()=>{
-   const rows:MarketLibraryEntry[]=[],ids=new Set<string>(),cursors=new Set<string>()
-   let cursor:string|undefined,total:number|undefined,configurationAdoptions:MarketConfigurationAdoption[]|undefined
+   let rows:MarketLibraryEntry[]=[]
+   const ids=new Set<string>(),cursors=new Set<string>()
+   let cursor:string|undefined,total:number|undefined,adoptions:LibraryAdoptions={}
    do{
-    const page=readMarketLibraryPage(await call('market-library/list',readMarketLibraryList({limit:100,...(cursor?{cursor}:{})})))
+    const page=readMarketLibraryPage(await call('market-library/list',readMarketLibraryList({limit:!cursor&&cached?1:100,...(cursor?{cursor}:{})})))
     if(total!==undefined&&page.total!==total)throw new WorkError('teloa/conflict','资源库在读取期间发生变化，请刷新列表。')
-    if(!cursor)configurationAdoptions=page.configurationAdoptions
     total=page.total
+    if(!cursor){
+     const {configurationAdoptions,applicationAdoptions}=page
+     adoptions={...(configurationAdoptions?{configurationAdoptions}:{}),...(applicationAdoptions?{applicationAdoptions}:{})}
+     // 安装记录只追加。总数和首条一致时，采用变更只需读取首屏附带的使用方摘要。
+     if(cached&&total===cached.length&&page.items.length===Math.min(total,1)&&page.items[0]?.id===cached[0]?.id){
+      rows=cached.slice();break
+     }
+    }
     for(const row of page.items){if(ids.has(row.id))throw invalid();ids.add(row.id);rows.push(row)}
     if(page.nextCursor){if(!page.items.length||cursors.has(page.nextCursor))throw invalid();cursors.add(page.nextCursor)}
     cursor=page.nextCursor??undefined
@@ -66,7 +76,7 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
    for(const row of rows)installed.set(row.resourceKey,row)
    const result=mergeCollection(rows)
    collectionRevision=revision
-   collection={items:result,loading:false,configurationRevision:collection.configurationRevision,...(configurationAdoptions?{configurationAdoptions}:{})}
+   collection={items:result,loading:false,adoptionRevision:collection.adoptionRevision,...adoptions}
    emit();return result
   }).catch(error=>{collection={...collection,loading:false,error};emit();throw error}).finally(()=>{collectionFlight=undefined})
   return collectionFlight
@@ -88,7 +98,7 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
   getSnapshot:(target:Target)=>cache.get(key(target))??empty,
   getStatus:()=>status,
   getCollectionSnapshot:()=>collection,
-  invalidateConfigurationAdoptions:()=>{collection={...collection,configurationRevision:collection.configurationRevision+1};emit()},
+  invalidateAdoptions:()=>{collection={...collection,adoptionRevision:collection.adoptionRevision+1};emit()},
   refreshCollection,
   refresh,
   install:(target:Target,resourceIds:string[])=>{

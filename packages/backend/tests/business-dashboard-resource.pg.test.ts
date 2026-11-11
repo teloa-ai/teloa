@@ -24,7 +24,7 @@ after(async()=>{await pool?.end();await stopTestContainer(container)})
 function services(){
  const runtime=businessDashboardRuntime(pool,identity),{definitions,market}=runtime
  const records=new api.BusinessRecordService(pool,identity,{definitions,warehouse:new api.BusinessWarehouseService(pool,identity),references:new api.BusinessSnapshotReferenceService(pool,identity)})
- const library=new api.MarketLibraryService(pool,market,identity,api.listMarketConfigurationAdoptions)
+ const library=new api.MarketLibraryService(pool,market,identity,api.listMarketLibraryAdoptions)
  return {...runtime,records,library}
 }
 function loseRevision(drafts:BusinessConfigurationDraftService,message:string){
