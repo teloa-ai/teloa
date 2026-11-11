@@ -1,8 +1,9 @@
 import type {Pool,PoolClient} from 'pg'
 import {WorkError} from '@teloa/contract'
+import {initializeTeamPurgeManifests} from './team-purge-manifest-state.ts'
 
-/** 新格式清除命令的持久边界；清单正文及实际删除执行由清除协调器提供。 */
-export async function initializeTeamPurgeCommands(pool:Pool):Promise<void>{await pool.query(`
+/** 新格式清除命令的持久边界；命令必须引用宿主准备器已保存的原清单。 */
+export async function initializeTeamPurgeCommands(pool:Pool):Promise<void>{await initializeTeamPurgeManifests(pool);await pool.query(`
  select pg_advisory_xact_lock(hashtextextended('teloa/team-purge-command-schema',0));
  create table if not exists teloa_team_purge_commands(
   owner_id text not null,request_id uuid not null,scope text not null,archive_request_id uuid not null,
@@ -10,6 +11,13 @@ export async function initializeTeamPurgeCommands(pool:Pool):Promise<void>{await
   created_at timestamptz not null,record_hash text not null check(record_hash~'^[a-f0-9]{64}$'),
   primary key(owner_id,request_id),unique(owner_id,scope,request_id),check(scope<>'general')
  );
+ do $$ begin
+  if not exists(select 1 from pg_constraint where conrelid='teloa_team_purge_commands'::regclass and conname='teloa_team_purge_command_manifest') then
+   alter table teloa_team_purge_commands add constraint teloa_team_purge_command_manifest
+    foreign key(owner_id,request_id,scope,archive_request_id,impact_hash,manifest_hash)
+    references teloa_team_purge_manifests(owner_id,request_id,scope,archive_request_id,impact_hash,manifest_hash);
+  end if;
+ end $$;
  create table if not exists teloa_team_purge_command_phases(
   owner_id text not null,request_id uuid not null,kind text not null check(kind in ('started','cancelled')),
   created_at timestamptz not null,record_hash text not null check(record_hash~'^[a-f0-9]{64}$'),

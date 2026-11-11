@@ -15,6 +15,7 @@ import type {SessionPersistence} from '@deepseek-ai/dsh-session-persistence'
 import '@deepseek-ai/dsh-session-title'
 import {patchedNativePackage} from './fixtures/native-patched-package.ts'
 import {deferred} from './fixtures/native-subagent-admission.ts'
+import {readTeamPurgeManifestBody} from '@teloa/backend'
 type Command={requestId:string;snapshotHash:string;manifestHash:string}
 type Snapshot={sessionId:string;header:SessionHeader;events:readonly SessionEvent[];inheritedEventCount:number;snapshotHash:string;manifestHash:string;files:readonly {name:string;bytes:number;sha256:string}[]}
 type Candidate=Command&Snapshot&{signal:AbortSignal}
@@ -138,6 +139,13 @@ for(const compression of ['none','zstd'] as const)test('固定清单读取真实
  assert.equal(snapshot.sessionId,f.id);assert.deepEqual(snapshot.events,f.events);assert.equal(snapshot.snapshotHash,f.command.snapshotHash)
  assert.deepEqual(snapshot.files,[{name:'session.v4.jsonl'+(compression==='zstd'?'.zstd':''),bytes:f.bytes.length,sha256:hash(f.bytes)}])
  assert.equal(snapshot.manifestHash,hash(JSON.stringify(canonical({sessionId:f.id,snapshotHash:snapshot.snapshotHash,files:snapshot.files}))))
+ // 真正 SDK 返回的文件事实可以进入后端清单；数据库及共享附件尚未扫描，明确保留阻塞项。
+ const body=readTeamPurgeManifestBody({schema:'teloa.team-purge-manifest/v1',ownerId:'native-snapshot-owner',requestId:f.command.requestId,scope:'snapshot_team',archiveRequestId:randomUUID(),impactHash:'0'.repeat(64),
+  database:{evidenceHash:'0'.repeat(64),blockedBy:['not-scanned'],rows:[]},
+  native:{evidenceHash:'0'.repeat(64),blockedBy:[],sessions:[{sessionId:f.id,action:'purge',referenceHash:'0'.repeat(64),snapshot:{snapshotHash:snapshot.snapshotHash,manifestHash:snapshot.manifestHash,files:snapshot.files}}]},
+  files:{evidenceHash:'0'.repeat(64),blockedBy:['not-scanned'],items:[]}})
+ assert.deepEqual(body.native.sessions[0]!.snapshot?.files,snapshot.files)
+ assert.deepEqual(body.files.blockedBy,['not-scanned'])
  assert.ok(Object.isFrozen(snapshot)&&Object.isFrozen(snapshot.header)&&Object.isFrozen(snapshot.events)&&Object.isFrozen(snapshot.events[0]!.data)&&Object.isFrozen(snapshot.files)&&Object.isFrozen(snapshot.files[0]))
  assert.throws(()=>{snapshot.files[0]!.sha256='changed'},TypeError)
  assert.deepEqual(await f.store.inspectPurgeSnapshot(f.id),snapshot);assert.deepEqual((await readdir(f.directory)).sort(),names)

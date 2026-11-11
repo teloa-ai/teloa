@@ -6,14 +6,15 @@ import {lockTeamWorkLifecycle} from './team-work-lifecycle.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {assertTeamPurgeAbsent} from './team-purge-command-state.ts'
 import {teamConfigurationHash as hash} from './team-configuration-composition.ts'
+import {requireTeamPurgeManifest,type TeamPurgeManifest} from './team-purge-manifests.ts'
 
 export type TeamPurgeCommandRequest=Readonly<{requestId:string;scope:string;archiveRequestId:string;impactHash:string;manifestHash:string}>
 export type TeamPurgeCommand=Readonly<{ownerId:string;request:TeamPurgeCommandRequest;reservedAt:string;recordHash:string;state:'reserved'|'started'|'cancelled';phaseAt?:string;phaseHash?:string}>
 export type TeamPurgeCommandPorts={
  /** 来自本人确认或原持久命令的执行授权；不是客户端传入的布尔值。 */
  authorize:(actor:TeamConfigurationActor,request:TeamPurgeCommandRequest,action:'reserve'|'start'|'cancel')=>Promise<WorkAccessLease>
- /** 在同一事务内核对已持久保存的完整固定清单与当前影响，缺少核对端口不受理。 */
- verifyManifest:(db:PoolClient,actor:TeamConfigurationActor,request:TeamPurgeCommandRequest)=>Promise<WorkAccessLease>
+ /** 固定清单已由服务从数据库读取并校验；端口在同一事务中核对其与当前引用、内容及权限的一致性。 */
+ verifyManifest:(db:PoolClient,actor:TeamConfigurationActor,request:TeamPurgeCommandRequest,manifest:TeamPurgeManifest)=>Promise<WorkAccessLease>
 }
 const invalid=()=>new WorkError('teloa/invalid-input','团队清除请求格式不正确。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队清除请求或阶段记录损坏。')
@@ -78,7 +79,10 @@ export class TeamPurgeCommandService{
    await this.archive(db,actor,input)
    if(action==='reserve')await assertTeamPurgeAbsent(db,actor.ownerId,[input.scope])
    let verified:WorkAccessLease|undefined
-   if(action!=='cancel'){verified=await this.ports.verifyManifest(db,actor,input);assertLease(verified)}
+   if(action!=='cancel'){
+    const manifest=await requireTeamPurgeManifest(db,actor,input)
+    verified=await this.ports.verifyManifest(db,actor,input,manifest);assertLease(verified)
+   }
    const now=new Date(Math.max(Date.parse(this.identity.now()),previous?Date.parse(previous.reservedAt):0)).toISOString()
    if(action==='reserve'){
     const recordHash=hash(body(actor.ownerId,input,now))

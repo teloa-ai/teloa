@@ -19,6 +19,7 @@ import {TeamConfigurationRevisionService,beginTeamConfigurationChange} from '../
 import {lockTeamWorkLifecycle,assertTeamLoadChange,assertTeamNewWork} from '../src/work/team-work-lifecycle.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {WorkError} from '@teloa/contract'
+import {saveTestPurgeManifest} from './team-purge-manifest-fixture.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeTeloaDatabase(pool)},{timeout:120000})
@@ -40,12 +41,13 @@ async function fixture(){
  const employee=await roles.create(owner,{requestId:randomUUID(),fields})
  const archiveRequestId=randomUUID();await loads.unload(owner,{requestId:archiveRequestId,loadId:load.id,expectedMappingHash:load.mappingHash})
  const impact=await new TeamPurgeImpactService(pool).inspect(actor,{scope})
- const request={scope,requestId:randomUUID(),archiveRequestId,impactHash:impact.impactHash,manifestHash:'a'.repeat(64)}
+ const {request,manifest}=await saveTestPurgeManifest(pool,actor,identity,{scope,requestId:randomUUID(),archiveRequestId,impactHash:impact.impactHash})
  let valid=true,manifestCurrent=true,verified=0
  const seal={assertCurrent(){if(!valid)throw new WorkError('teloa/forbidden','本人许可失效')}}
  // 清单核对是显式替身：本组验收持久状态和真实业务入口，不冒充完整文件清单或生产删除验收。
- const ports:TeamPurgeCommandPorts={authorize:async()=>seal,verifyManifest:async(db,a,r)=>{
+ const ports:TeamPurgeCommandPorts={authorize:async()=>seal,verifyManifest:async(db,a,r,saved)=>{
   verified++;assert.equal(a.ownerId,owner);assert.deepEqual(r,request)
+  assert.deepEqual(saved,manifest);assert.ok(Object.isFrozen(saved.body))
   assert.equal((await db.query('select scope from teloa_team_work_gates where owner_id=$1',[owner])).rows[0].scope,scope)
   return {assertCurrent(){if(!manifestCurrent)throw new WorkError('teloa/version-conflict','固定清单已变化')}}
  }}
@@ -84,7 +86,8 @@ test('开始前取消只释放清除限制并保留归档，原请求永久封�
  await assert.rejects(service.start(f.actor,f.request),{code:'teloa/conflict'});await assert.rejects(f.newTask(),refused('team-archived'))
  const db=await pool.connect();try{await db.query('begin');await assertTeamLoadChange(db,f.owner,f.scope);await beginTeamConfigurationChange(db,f.owner,[f.scope]);await db.query('rollback')}finally{db.release()}
  assert.equal((await pool.query('select state from teloa_team_work_gates where owner_id=$1',[f.owner])).rows[0].state,'archived')
- const next={...f.request,requestId:randomUUID()};f.setManifest(true)
+ const nextInput={scope:f.scope,requestId:randomUUID(),archiveRequestId:f.request.archiveRequestId,impactHash:f.request.impactHash}
+ const {request:next}=await saveTestPurgeManifest(pool,f.actor,f.identity,nextInput);f.setManifest(true)
  const replacement=f.service({verifyManifest:async()=>f.seal});assert.equal((await replacement.reserve(f.actor,next)).state,'reserved')
  assert.deepEqual(await service.get(f.actor,f.request),cancelled)
 })
