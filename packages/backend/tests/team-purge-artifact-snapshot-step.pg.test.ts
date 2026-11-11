@@ -9,6 +9,7 @@ import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {ArtifactService} from '../src/work/artifacts.ts'
 import {ArtifactSnapshotStore} from '../src/work/artifact-snapshots.ts'
+import {ArtifactMessageStore} from '../src/work/artifact-messages.ts'
 import {ArtifactPublicationService} from '../src/work/artifact-publications.ts'
 import {prepareTeamPurgeArtifactRecords} from '../src/work/team-purge-artifact-preparation.ts'
 import {prepareTeamPurgeArtifactSnapshots} from '../src/work/team-purge-artifact-snapshots.ts'
@@ -134,7 +135,8 @@ test('发布审计中的文件和两类图片映射也持锁，清除后不能�
  for(const kind of ['file','original-image','request-image']){
   const f=await fixture(),plan=await f.prepare();await plan.start();await plan.records();const id=f.own[0]!.id,db=await pool.connect()
   // 仅用于直接验证数据库约束的审计形状，不经过应用发布、不会提交，也不当作合法发布副本读取。
-  const original={content:kind==='file'?{snapshotIds:[id]}:kind==='original-image'?{messageImages:[{snapshotId:id}]}:{}},request=kind==='request-image'?{messageImages:[{snapshotId:id}]}:{}
+  const messageSnapshotId=await new ArtifactMessageStore(pool).save(f.ownerId,{sessionId:'outside',messageId:'audit-image',seq:1,role:'assistant',at:f.identity.now(),text:'审计约束夹具',interrupted:false,omittedBlocks:0,images:[]})
+  const image={snapshotId:id,messageSnapshotId},original={content:kind==='file'?{snapshotIds:[id]}:kind==='original-image'?{messageImages:[image]}:{}},request=kind==='request-image'?{messageImages:[image]}:{}
   const insert=(client:Pool|PoolClient)=>client.query(`insert into teloa_artifact_publications(owner_id,artifact_id,request_id,request_spec,source_artifact_id,source_version,original_snapshot,original_provenance,published_at)
    values($1,$2,$3,$4,$2,1,$5,'{}',now())`,[f.ownerId,f.foreign.artifactId,randomUUID(),JSON.stringify(request),JSON.stringify(original)])
   let clearing:Promise<unknown>|undefined

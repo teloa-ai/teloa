@@ -1,4 +1,4 @@
-import type {Pool,PoolClient} from 'pg'
+import type {Pool} from 'pg'
 import {WorkError,artifactFileMaxBytes} from '@teloa/contract'
 import type {TeamConfigurationActor} from './team-configuration-revisions.ts'
 import type {WorkAccessLease} from './work-access.ts'
@@ -11,6 +11,7 @@ import {lockTeamWorkLifecycle} from './team-work-lifecycle.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {readStoredArtifactSnapshot} from './artifact-snapshots.ts'
 import {artifactSnapshotReferencesSql} from './artifact-snapshot-references.ts'
+import {assertArtifactSnapshotPurgeSchema} from './team-purge-snapshot-schema.ts'
 
 const step='artifact-snapshots/v1' as const
 export type TeamPurgeArtifactSnapshotReceipt=TeamPurgeStepReceipt<typeof step>
@@ -28,27 +29,6 @@ function selected(manifest:TeamPurgeManifest){
   if(Object.keys(row.key).sort().join(',')!=='owner_id,snapshot_id'||row.key.owner_id!==manifest.body.ownerId||!item||row.action!==item.action||row.referenceHash!==item.referenceHash)throw new WorkError('teloa/invalid-input','成果文件的身份、处置或引用证据不一致。')
  }
  return {rows,items,byId}
-}
-async function schema(db:PoolClient,check:()=>void){
- const foreignKeys=(await db.query(`select n.nspname,c.relname,fk.confdeltype,fk.confupdtype,fk.condeferrable,fk.convalidated,fk.confmatchtype,
-  array(select a.attname::text from unnest(fk.conkey) with ordinality k(attnum,ord) join pg_attribute a on a.attrelid=c.oid and a.attnum=k.attnum order by k.ord) columns,
-  array(select a.attname::text from unnest(fk.confkey) with ordinality k(attnum,ord) join pg_attribute a on a.attrelid=fk.confrelid and a.attnum=k.attnum order by k.ord) target_columns
-  from pg_constraint fk join pg_class c on c.oid=fk.conrelid join pg_namespace n on n.oid=c.relnamespace
-  where fk.contype='f' and fk.confrelid='public.teloa_artifact_snapshots'::regclass`)).rows
- check()
- const key=foreignKeys[0]
- if(foreignKeys.length!==1||key.nspname!=='public'||key.relname!=='teloa_artifact_files'||key.columns.join(',')!=='owner_id,snapshot_id'||key.target_columns.join(',')!=='owner_id,snapshot_id'||key.confdeltype!=='a'||key.confupdtype!=='a'||key.condeferrable||!key.convalidated||key.confmatchtype!=='s')throw new WorkError('teloa/dependency-unavailable','成果文件存在尚未适配的数据库引用。')
- const triggers=(await db.query(`select c.relname,t.tgname,t.tgenabled,t.tgtype,p.proname,pn.nspname from pg_trigger t
-  join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace join pg_proc p on p.oid=t.tgfoid join pg_namespace pn on pn.oid=p.pronamespace
-  where n.nspname='public' and not t.tgisinternal and (c.relname,t.tgname) in (
-   ('teloa_artifact_versions','teloa_version_snapshot_references'),('teloa_artifact_publications','teloa_publication_snapshot_references'),
-   ('teloa_artifact_snapshots','teloa_snapshot_storage_guard'),('teloa_artifact_snapshot_lifecycle','teloa_snapshot_lifecycle_guard'))`)).rows
- check()
- const expected=new Map([
-  ['teloa_version_snapshot_references',{type:23,fn:'teloa_check_version_snapshot_references'}],['teloa_publication_snapshot_references',{type:7,fn:'teloa_check_publication_snapshot_references'}],
-  ['teloa_snapshot_storage_guard',{type:23,fn:'teloa_guard_snapshot_storage'}],['teloa_snapshot_lifecycle_guard',{type:31,fn:'teloa_guard_snapshot_lifecycle'}]
- ])
- if(triggers.length!==expected.size||triggers.some(row=>row.tgenabled!=='O'||row.nspname!=='public'||row.tgtype!==expected.get(row.tgname)?.type||row.proname!==expected.get(row.tgname)?.fn))throw new WorkError('teloa/dependency-unavailable','成果文件的并发引用与永久清除保护未就绪。')
 }
 
 /** 原成果步骤已落定后，按同一清单原子删除文件快照并保留共享项；不触碰原生附件或消息快照。 */
@@ -76,7 +56,7 @@ export class TeamPurgeArtifactSnapshotStepService{
    if(!recordReceipt)throw new WorkError('teloa/conflict','请先完成同一原清单的成果记录清除。',{reason:'artifact-records-pending'})
    // 生命周期先于正文加锁；共享键锁允许普通读写并行，清除的排他锁阻止迟到引用或重复保存。
    await db.query('lock table public.teloa_artifact_snapshot_lifecycle,public.teloa_artifact_snapshots,public.teloa_artifact_versions,public.teloa_artifact_publications in row exclusive mode');check()
-   if(rows.length)await schema(db,check)
+   if(rows.length)await assertArtifactSnapshotPurgeSchema(db,'file',check)
    const lifecycle=rows.length?(await db.query(`select snapshot_id,state from public.teloa_artifact_snapshot_lifecycle where owner_id=$1 and snapshot_id=any($2::text[]) order by snapshot_id for update`,[ownerId,items.map(item=>item.id)])).rows:[]
    check();if(lifecycle.length!==rows.length||lifecycle.some(row=>row.state!=='live'))throw conflict()
    const actual=rows.length?(await db.query(`select snapshot_id,encode(sha256(convert_to(to_jsonb(s)::text,'UTF8')),'hex') row_hash,octet_length(content::text) content_size

@@ -2,7 +2,7 @@ import type {PoolClient} from 'pg'
 import {WorkError} from '@teloa/contract'
 import {teamPurgeManifestEvidenceHash as hash} from './team-purge-manifests.ts'
 
-export type TeamPurgeStep='artifact-records/v1'|'artifact-snapshots/v1'
+export type TeamPurgeStep='artifact-records/v1'|'artifact-snapshots/v1'|'artifact-messages/v1'
 type Selection<S extends TeamPurgeStep=TeamPurgeStep>=Readonly<{ownerId:string;requestId:string;step:S;manifestHash:string;selectionHash:string;deletedCount:number}>
 export type TeamPurgeStepReceipt<S extends TeamPurgeStep=TeamPurgeStep>=Selection<S>&Readonly<{completedAt:string;recordHash:string}>
 const corrupt=()=>new WorkError('teloa/storage-corrupt','清除步骤的持久回执不完整。')

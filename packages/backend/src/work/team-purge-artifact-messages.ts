@@ -4,6 +4,7 @@ import type {TeamConfigurationActor} from './team-configuration-revisions.ts'
 import type {WorkAccessLease} from './work-access.ts'
 import {readTeamPurgePreparationContext,assertTeamPurgePreparationArchive} from './team-purge-preparation-context.ts'
 import {readStoredArtifactMessage} from './artifact-messages.ts'
+import {artifactSnapshotReferencesSql} from './artifact-snapshot-references.ts'
 import {readTeamPurgeNativeManifest,teamPurgeManifestEvidenceHash as hash,type TeamPurgeDatabaseRow,type TeamPurgeManifestBody} from './team-purge-manifests.ts'
 
 /** 消息正文属于数据库来源；其图片附件仍须由全局附件准备器单独核对。 */
@@ -15,20 +16,7 @@ function freeze<T>(value:T):T{if(value&&typeof value==='object'){for(const child
 
 // 图片映射中的 messageSnapshotId 也单独计入，不能仅依赖索引或某一个正文数组。
 const referencesSql=`with reference_facts as materialized (
- select 'message-index' kind,f.artifact_id,f.snapshot_id,encode(sha256(convert_to(to_jsonb(f)::text,'UTF8')),'hex') digest
- from teloa_artifact_messages f where f.owner_id=$1
- union all
- select 'artifact-content',v.artifact_id,ref.id,encode(sha256(convert_to(to_jsonb(v)::text,'UTF8')),'hex')
- from teloa_artifact_versions v cross join lateral (
-  select jsonb_array_elements_text(v.content->'messageSnapshotIds') id union select i->>'messageSnapshotId' from jsonb_array_elements(v.content->'messageImages') i
- ) ref where v.owner_id=$1
- union all
- select 'publication-audit',p.artifact_id,ref.id,encode(sha256(convert_to(to_jsonb(p)::text,'UTF8')),'hex')
- from teloa_artifact_publications p cross join lateral (
-  select jsonb_array_elements_text(p.original_snapshot->'content'->'messageSnapshotIds') id
-  union select i->>'messageSnapshotId' from jsonb_array_elements(p.original_snapshot->'content'->'messageImages') i
-  union select i->>'messageSnapshotId' from jsonb_array_elements(p.request_spec->'messageImages') i
- ) ref where p.owner_id=$1
+ ${artifactSnapshotReferencesSql(false,'message')}
 ), candidates as materialized (
  select snapshot_id from reference_facts where artifact_id=any($2::uuid[])
  union select snapshot_id from teloa_artifact_message_snapshots where owner_id=$1 and content->>'sessionId'=any($3::text[])
@@ -40,10 +28,11 @@ const referencesSql=`with reference_facts as materialized (
  encode(sha256(convert_to(string_agg(kind||':'||artifact_id::text||':'||digest,'|' order by kind,artifact_id,digest),'UTF8')),'hex') reference_hash
  from selected_references group by snapshot_id
 )
-select c.snapshot_id,s.owner_id is not null present,coalesce(g.retained,false) retained,coalesce(g.indexed,false) indexed,g.reference_hash,
+select c.snapshot_id,s.owner_id is not null present,l.state lifecycle,coalesce(g.retained,false) retained,coalesce(g.indexed,false) indexed,g.reference_hash,
  case when s.owner_id is not null then encode(sha256(convert_to(to_jsonb(s)::text,'UTF8')),'hex') end row_hash,
  octet_length(s.content::text) content_size,(select count(*)>100000 from selected_references) reference_limit
  from candidates c left join teloa_artifact_message_snapshots s on s.owner_id=$1 and s.snapshot_id=c.snapshot_id left join grouped g on g.snapshot_id=c.snapshot_id
+ left join teloa_artifact_message_lifecycle l on l.owner_id=$1 and l.snapshot_id=c.snapshot_id
  order by c.snapshot_id`
 
 /** 只读实际消息与引用，输出这一来源的固定处置；artifactIds 必须来自同次成果记录准备。 */
@@ -83,6 +72,7 @@ export async function prepareTeamPurgeArtifactMessages(pool:Pool,actor:TeamConfi
   if(facts.length>10000||facts.some(row=>row.reference_limit))return await finish(['limit'])
   if(facts.some(row=>!digest(row.snapshot_id)))throw corrupt()
   if(facts.some(row=>!row.present))return await finish(['missing-content'])
+  if(facts.some(row=>row.lifecycle!=='live'))return await finish(['unknown-reference'])
   // 既定消息上限（16000 字符、20 张图片及有限元数据）包含 JSON 转义后仍小于此界限。
   if(facts.some(row=>!digest(row.row_hash)||row.reference_hash!==null&&!digest(row.reference_hash)||!Number.isSafeInteger(row.content_size)||row.content_size<1||row.content_size>512*1024))throw corrupt()
   const rows:TeamPurgeDatabaseRow[]=[]
