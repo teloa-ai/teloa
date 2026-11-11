@@ -247,6 +247,7 @@ export {BusinessConfigurationStore,initializeBusinessConfigurations,businessConf
 export {BusinessDashboardResourceService,initializeBusinessDashboardResources} from './work/business-dashboard-resource.ts'
 export {mapBusinessDashboardConfiguration} from './work/business-dashboard-resource-mapping.ts'
 export {BusinessConfigurationDraftService,type BusinessConfigurationActor,type BusinessConfigurationDraft} from './work/business-configuration-drafts.ts'
+export {BusinessResourceDraftService,type BusinessResourceDraftAuthority,type BusinessResourceDraftProject} from './work/business-resource-drafts.ts'
 export {BusinessConfigurationPreviewService,type BusinessConfigurationPreview} from './work/business-configuration-preview.ts'
 export {businessConfigurationDependencyHash,issueBusinessConfigurationPreviewReceipt,verifiesBusinessConfigurationPreviewReceipt,type BusinessConfigurationPreviewReceiptBinding} from './work/business-configuration-preview-receipt.ts'
 export {BusinessConfigurationService,type BusinessConfigurationResult} from './work/business-configuration.ts'

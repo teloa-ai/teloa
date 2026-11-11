@@ -113,12 +113,12 @@ function checkPageBindings(pages:BusinessConfigurationPage[],keys:Set<string>):v
  }
 }
 
-export function readBusinessConfigurationCandidate(value:unknown):BusinessConfigurationCandidate{
+export function readBusinessConfigurationCandidate(value:unknown,options?:{deferReferences?:boolean}):BusinessConfigurationCandidate{
  const row=common(value)
  const definitions=unique(bounded(row.definitions,businessConfigurationLimits.definitions,'配置定义超过上限。').map(candidateDefinition),item=>identity(item.kind,item.definition.id),'配置定义身份重复。')
  for(const item of definitions)if(item.definition.domain!==row.scope)throw bad('配置定义所属业务范围与配置不一致。')
  const result={...row,definitions}
- checkPageBindings(result.pages,new Set(definitions.map(item=>identity(item.kind,item.definition.id))))
+ if(!options?.deferReferences)checkPageBindings(result.pages,new Set(definitions.map(item=>identity(item.kind,item.definition.id))))
  checkSize(result)
  return result
 }

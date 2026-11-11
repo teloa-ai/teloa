@@ -31,7 +31,7 @@ function fromResult(value:unknown):BusinessConfigurationDraft{
  if(!r||typeof r!=='object')throw corrupt()
  return readDraft({owner_id:r.ownerId,id:r.id,scope_id:r.scope,revision:r.revision,base_version:r.baseVersion,candidate:r.candidate,hash:r.hash,status:r.status,created_at:r.createdAt,updated_at:r.updatedAt})
 }
-function merge(candidate:Candidate,patch:BusinessConfigurationPatch|BusinessConfigurationPatchV2):Candidate{
+export function mergeBusinessConfigurationPatch(candidate:Candidate,patch:BusinessConfigurationPatch|BusinessConfigurationPatchV2){
  const key=(kind:string,id:string)=>kind+'\0'+id
  const removed=new Set(patch.removeDefinitions?.map(r=>key(r.kind,r.localId)))
  const definitions=new Map<string,BusinessConfigurationCandidate['definitions'][number]|BusinessConfigurationCandidateV2['definitions'][number]>(candidate.definitions.filter(d=>!removed.has(key(d.kind,d.definition.id))).map(d=>[key(d.kind,d.definition.id),d]))
@@ -42,7 +42,7 @@ function merge(candidate:Candidate,patch:BusinessConfigurationPatch|BusinessConf
  const ordered=patch.pageOrder?patch.pageOrder.map(id=>pages.get(id)!):[...pages.values()]
  if(!ordered.length&&patch.homePageId!==undefined)throw invalid()
  const {homePageId:oldHome,...rest}=candidate
- return readBusinessConfigurationCandidateVersioned({...rest,title:patch.title??candidate.title,definitions:[...definitions.values()],pages:ordered,...(ordered.length?{homePageId:patch.homePageId??oldHome}:{})})
+ return {...rest,title:patch.title??candidate.title,definitions:[...definitions.values()],pages:ordered,...(ordered.length?{homePageId:patch.homePageId??oldHome}:{})}
 }
 /** 整体 begin/revise/upgrade/apply 共用；必须先于范围锁和任何草案行锁。 */
 export async function lockBusinessConfigurationRequests(db:PoolClient,ownerId:string):Promise<void>{
@@ -163,7 +163,7 @@ export class BusinessConfigurationDraftService{
     if(!await new BusinessConfigurationStore(this.pool).currentInTransaction(db,actor.ownerId,draft.scope))throw forbidden()
    }
    if(draft.status!=='draft'||draft.revision!==row.expectedRevision)throw new WorkError('teloa/version-conflict','业务配置草案已变化，请重新读取。')
-   const candidate=merge(draft.candidate,patch),hash=businessConfigurationHash(candidate)
+   const candidate=readBusinessConfigurationCandidateVersioned(mergeBusinessConfigurationPatch(draft.candidate,patch)),hash=businessConfigurationHash(candidate)
    const updated=(await db.query('update teloa_business_configuration_drafts set candidate=$3,hash=$4,revision=revision+1,updated_at=$5 where owner_id=$1 and id=$2 returning *',[actor.ownerId,draft.id,JSON.stringify(candidate),hash,this.identity.now()])).rows[0]
    return this.receipt(db,actor.ownerId,requestId,'revise',specHash,readDraft(updated))
  }

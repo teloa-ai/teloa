@@ -32,6 +32,7 @@ const missing=()=>new WorkError('teloa/not-found','项目或会话不存在或�
 const watchers=new WeakMap<Pool,Set<(owner:string,sessionId?:string,projectIds?:readonly string[])=>void>>()
 const invalidate=(pool:Pool,owner:string,sessionId?:string,projectIds?:readonly string[])=>{for(const fn of watchers.get(pool)??[])fn(owner,sessionId,projectIds)}
 const ownerKey=(value:string)=>{if(typeof value!=='string'||!value.trim()||value.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。');return value}
+const projectContextLock=(owner:string)=>JSON.stringify(['teloa/project-context',owner])
 function membership(row:MembershipRow):ProjectConversationMembership{return readProjectMembership({sessionId:row.session_id,projectId:row.project_id,version:row.version,memoryMode:row.memory_mode,generation:row.generation,title:row.title})}
 
 export async function initializeProjectRuntime(pool:Pool){await pool.query(`
@@ -74,7 +75,7 @@ export class ProjectRuntimeService{
  }
  dispose(){this.close()}
  invalidate(owner:string,sessionId?:string){invalidate(this.pool,owner,sessionId)}
- private async tx<T>(owner:string,run:(db:PoolClient)=>Promise<T>){ownerKey(owner);const db=await this.pool.connect();try{await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['teloa/project-context',owner])]);const value=await run(db);await db.query('commit');return value}catch(error){await db.query('rollback');throw error}finally{db.release()}}
+ private async tx<T>(owner:string,run:(db:PoolClient)=>Promise<T>){ownerKey(owner);const db=await this.pool.connect();try{await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[projectContextLock(owner)]);const value=await run(db);await db.query('commit');return value}catch(error){await db.query('rollback');throw error}finally{db.release()}}
  private async project(db:PoolClient,owner:string,id:string){
   const row=(await db.query('select id,definition,version from teloa_projects where owner_id=$1 and id=$2',[owner,id])).rows[0]
   if(!row||!await BusinessScopeService.registered(db,owner,row.definition.scope))throw missing()
@@ -127,6 +128,19 @@ export class ProjectRuntimeService{
   })
  }
  async getBinding(owner:string,sessionId:string){ownerKey(owner);projectRuntimeSession(sessionId);const row=(await this.pool.query('select * from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2',[owner,sessionId])).rows[0] as MembershipRow|undefined;return row?membership(row):null}
+ /** 提交期间固定项目归属和状态；共享锁也覆盖还未绑定项目的会话。 */
+ async configurationContext(owner:string,sessionId:string,scope:string,db?:PoolClient){
+  ownerKey(owner);projectRuntimeSession(sessionId)
+  if(db)await db.query('select pg_advisory_xact_lock_shared(hashtextextended($1,0))',[projectContextLock(owner)])
+  const query=db??this.pool
+  const row=(await query.query('select * from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2',[owner,sessionId])).rows[0] as MembershipRow|undefined
+  const binding=row?membership(row):null
+  const projectId=binding?.projectId??null,bindingVersion=binding?.version??0
+  if(!projectId)return {projectId,projectVersion:null,bindingVersion}
+  const project=(await query.query('select version,definition from teloa_projects where owner_id=$1 and id=$2'+(db?' for share':''),[owner,projectId])).rows[0]
+  if(!project||project.definition.scope!==scope||project.definition.state==='archived')throw stale()
+  return {projectId,projectVersion:project.version as number,bindingVersion}
+ }
  async members(owner:string,input:unknown){const r=projectInput(input,['projectId']),id=projectRuntimeUuid(r.projectId);return this.tx(owner,async db=>{await this.project(db,owner,id);const rows=(await db.query('select * from teloa_project_conversation_memberships where owner_id=$1 and project_id=$2 order by session_id',[owner,id])).rows as MembershipRow[];return {rows:rows.map(membership)}})}
  async conversations(owner:string,input:unknown){const r=projectInput(input,['projectId']),id=projectRuntimeUuid(r.projectId),settings=await this.settings(owner,{projectId:id}),rows=[];void settings
   const db=await this.pool.connect();try{const project=await this.project(db,owner,id);for(const item of await this.ports.sessions?.(owner)??[]){try{const actor=await this.ports.inspect(owner,item.sessionId),binding=await this.getBinding(owner,item.sessionId);if(actor.kind==='ordinary'&&actor.bindable!==false&&!actor.running&&!actor.pending&&actor.scope===project.definition.scope&&binding?.projectId!==id)rows.push({sessionId:item.sessionId,title:actor.title,bindingVersion:binding?.version??0})}catch{/* 无权或已失效会话不列出。 */}}return {rows}}finally{db.release()}

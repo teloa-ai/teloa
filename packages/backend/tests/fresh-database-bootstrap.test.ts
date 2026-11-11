@@ -243,6 +243,7 @@ const expectedTables=[
  "teloa_business_record_receipts",
  "teloa_business_responsibilities",
  "teloa_business_responsibility_requests",
+ "teloa_business_resource_drafts",
  "teloa_business_runtime",
  "teloa_business_runtime_requests",
  "teloa_business_scopes",

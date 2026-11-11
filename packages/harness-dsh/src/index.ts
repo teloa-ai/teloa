@@ -121,7 +121,7 @@ import {createSkillUpgradePreviewHandler,skillUpgradePreviewEndpoints} from './s
 import {SkillUpgradePreviewService} from '@teloa/backend'
 import {createSkillSelectionHandler,skillSelectionEndpoints} from './skill-selections.ts'
 import {SkillSelectionService} from '@teloa/backend'
-import {SkillAdoptionService,BusinessSkillEditService,TeamConfigurationRevisionService} from '@teloa/backend'
+import {SkillAdoptionService,BusinessSkillEditService,BusinessResourceDraftService,TeamConfigurationRevisionService} from '@teloa/backend'
 import {createSkillAdoptionHandler,skillAdoptionEndpoints,verifySkillAdoptionTarget} from './skill-adoptions.ts'
 import {createTeamConfigurationHandler,teamConfigurationEndpoints} from './team-configuration.ts'
 import {createManagedAvailabilitySync} from './managed-skill-availability-sync.ts'
@@ -388,7 +388,8 @@ import {createTaskRunKnowledgeInput} from './task-run-knowledge-input.ts'
 import {createPageCreateDraftHandler,pageCreateDraftEndpoints} from './page-create-drafts.ts'
 import {registerPageCreateTools,pageCreateToolNames,shareConnectorDirectory} from './page-create-tools.ts'
 import {registerPlatformConfigurationGuard} from './platform-configuration-guard.ts'
-import {registerResourceManagementProjection} from './conversation-resource-management.ts'
+import {registerResourceManagementProjection,type ResourceManagementPorts} from './conversation-resource-management.ts'
+import {businessResourceDraftToolNames,registerBusinessResourceDraftTools} from './business-resource-draft-tools.ts'
 import {registerEmployeeTools,employeeToolNames} from './employee-tools.ts'
 import {registerLibraryTools,libraryToolNames} from './library-tools.ts'
 import {registerGroupTools} from './group-tools.ts'
@@ -2917,11 +2918,29 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   })
   const stopCustomMcpTools=registerCustomMcpTools(toolRegistrationContext,{owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,businessAuthorization:businessConversationAuthorization,handler:managedMcpConnectionHandler})
   const skillEditHandler=createSkillEditHandler({owner,content:marketContentHandler,installations:skillInstallationsHandler,selection:skillSelectionHandler,availability:skillAvailabilityHandler,admitText:groupSecretGate})
-  const businessSkillEditHandler=createBusinessSkillEditHandler({owner,selection:skillSelectionHandler,availability:skillAvailabilityHandler,admitText:groupSecretGate,service:async()=>{
+  const businessSkillEditService=async()=>{
    const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
-   const edits=new BusinessSkillEditService(pool,identity,{market,installations:await skillInstallationService(),source:new SkillInstallSource(market,loads,industryModelProbe),files:managedFiles,adoptions:await skillAdoptionService(),markdown:skillMarkdownPort})
+   return new BusinessSkillEditService(pool,identity,{market,installations:await skillInstallationService(),source:new SkillInstallSource(market,loads,industryModelProbe),files:managedFiles,adoptions:await skillAdoptionService(),markdown:skillMarkdownPort})
+  }
+  const businessSkillEditHandler=createBusinessSkillEditHandler({owner,selection:skillSelectionHandler,availability:skillAvailabilityHandler,admitText:groupSecretGate,service:async()=>{
+   const edits=await businessSkillEditService()
    return {read:edits.read.bind(edits),save:(actor,input,management)=>availabilitySync.change(()=>edits.save(actor,input,management))}
   }})
+  const resourceDraftAuthorization:ResourceManagementPorts={...businessConversationAuthorization,projectContext:async(sessionId,scope,db)=>{
+   const runtime=projectRuntimeHost?.runtime
+   if(!runtime)throw new WorkError('teloa/host-unavailable','项目归属尚不可核对。')
+   return runtime.configurationContext(owner,sessionId,scope,db as Parameters<typeof runtime.configurationContext>[3])
+  }}
+  resources.beforeDatabaseClose(registerBusinessResourceDraftTools(toolRegistrationContext,{
+   authorization:resourceDraftAuthorization,admitText:groupSecretGate,service:async()=>{
+    const business=await businessDefinitionServices(),edits=await businessSkillEditService()
+    if(edits.pool!==business.pool)throw new WorkError('teloa/host-unavailable','业务配置连接已变化，请核对原草稿。')
+    const drafts=new BusinessResourceDraftService(business.pool,workIdentity,{...business,edits,adoptions:edits.ports.adoptions})
+    return {read:drafts.read.bind(drafts),save:drafts.save.bind(drafts),preview:drafts.preview.bind(drafts),
+     apply:(authority,input)=>availabilitySync.change(()=>drafts.apply(authority,input))}
+   },
+  }))
+  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,resourceDraftAuthorization,businessResourceDraftToolNames))
   const readBusinessSkill=async(payload:unknown,signal:AbortSignal)=>{
    const row=taskInput(payload,['installationId','scope']),scope=row.scope
    if(typeof scope!=='string'||scope==='general')throw new WorkError('teloa/forbidden','请选择技能所属业务。')

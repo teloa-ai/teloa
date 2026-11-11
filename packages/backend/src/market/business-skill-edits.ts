@@ -22,14 +22,14 @@ const conflict=()=>new WorkError('teloa/version-conflict','本业务采用的技
 const denied=()=>new WorkError('teloa/forbidden','此技能未被当前业务采用，也不是该业务保存的修订。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','业务技能修订记录不一致。')
 const child=(id:string,phase:string)=>{const h=sha(['business-skill-edit',id,phase]);return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`}
-function command(v:unknown):BusinessSkillEditInput{
+export function readBusinessSkillEditInput(v:unknown):BusinessSkillEditInput{
  const r=taskInput(v,['requestId','installationId','expectedBundleHash','expectedAdoptionDigest','title','description','body','apply'])
  if(!uuid(r.requestId)||!uuid(r.installationId)||!hash(r.expectedBundleHash)||!hash(r.expectedAdoptionDigest)||!text(r.title,120)||!text(r.description,2000)||!text(r.body,2*1024*1024)||Buffer.byteLength(r.body)>2*1024*1024||r.apply!==undefined&&typeof r.apply!=='boolean')throw new WorkError('teloa/invalid-input','技能修订需要原安装、业务采用摘要和完整正文。')
  return {requestId:r.requestId,installationId:r.installationId,expectedBundleHash:r.expectedBundleHash,expectedAdoptionDigest:r.expectedAdoptionDigest,title:r.title,description:r.description,body:r.body,apply:r.apply===true}
 }
 function stored(row:Record<string,unknown>):Journal{
  try{
-  const input=command(row.request_spec),basis=row.basis
+  const input=readBusinessSkillEditInput(row.request_spec),basis=row.basis
   if(!isRecord(basis)||!uuid(basis.installationId)||!hash(basis.bundleHash)||!Array.isArray(basis.states)||!basis.states.length||basis.states.length>100||!isBusinessScopeKey(row.scope)||row.scope==='general'||!text(row.branch_id,120)||!Number.isSafeInteger(row.revision)||Number(row.revision)<1||row.target_installation_id!==null&&!uuid(row.target_installation_id)||!['prepared','saved','applied'].includes(String(row.phase))||!(row.created_at instanceof Date))throw corrupt()
   const states=basis.states.map(readSkillAdoptionState),result:Journal={requestId:input.requestId,scope:row.scope,input,basis:{installationId:basis.installationId,bundleHash:basis.bundleHash,states},branchId:row.branch_id,revision:Number(row.revision),targetInstallationId:row.target_installation_id as string|null,adoptionCommand:row.adoption_command===null?null:readSkillAdoptionCommand(row.adoption_command),phase:row.phase as Journal['phase'],createdAt:row.created_at.toISOString()}
   if(row.request_id!==input.requestId||row.source_installation_id!==input.installationId||basis.installationId!==input.installationId||basis.bundleHash!==input.expectedBundleHash||states.some(s=>s.scope!==row.scope||s.current.installationId!==input.installationId)||sha([row.scope,basis])!==input.expectedAdoptionDigest||sha(result)!==row.record_hash||(result.phase==='prepared')!==(result.targetInstallationId===null)||result.phase==='applied'&&!result.adoptionCommand)throw corrupt()
@@ -47,6 +47,13 @@ export class BusinessSkillEditService{
  private async authority(owner:string,m:SkillAdoptionManagement){if(!text(owner,128)||!isBusinessScopeKey(m.scope)||m.scope==='general'||typeof m.assertCurrent!=='function')throw denied();await m.assertCurrent()}
  private async journal(owner:string,id:string,db:Pick<PoolClient,'query'>=this.pool){const row=(await db.query('select * from teloa_business_skill_edits where owner_id=$1 and request_id=$2',[owner,id])).rows[0];return row?stored(row):undefined}
  private async adopted(owner:string,id:string,m:SkillAdoptionManagement){return (await this.ports.adoptions.directory(owner,{targetInstallationId:id},m)).items.filter(s=>s.current.installationId===id)}
+ async basisInTransaction(db:PoolClient,owner:string,input:BusinessSkillEditInput,management:SkillAdoptionManagement):Promise<SkillAdoptionState[]>{
+  const {items}=await this.ports.adoptions.directoryInTransaction(db,owner,input.installationId,management)
+  const states=items.filter(item=>item.current.installationId===input.installationId)
+  const basis={installationId:input.installationId,bundleHash:input.expectedBundleHash,states}
+  if(!states.length||states.some(state=>state.current.bundleHash!==basis.bundleHash)||sha([management.scope,basis])!==input.expectedAdoptionDigest)throw conflict()
+  return states
+ }
  private async source(owner:string,id:string){
   const installation=await this.ports.installations.get(owner,{installationId:id}),s=installation.source
   if(installation.state!=='installed')throw new WorkError('teloa/source-unavailable','原技能尚未安装完成。')
@@ -83,7 +90,7 @@ export class BusinessSkillEditService{
   try{return await result}finally{if(editsByPool.get(this.pool)===marker)editsByPool.delete(this.pool)}
  }
  private async saveCurrent(owner:string,value:unknown,m:SkillAdoptionManagement):Promise<BusinessSkillEditSnapshot>{
-  await this.authority(owner,m);const input=command(value)
+  await this.authority(owner,m);const input=readBusinessSkillEditInput(value)
   // 会话级 advisory lock 跨已提交的准备、安装与采用阶段串行同一请求；断线自动释放。
   const lock=await this.pool.connect(),lockKey=stable(['business-skill-edit',owner,input.requestId])
   try{

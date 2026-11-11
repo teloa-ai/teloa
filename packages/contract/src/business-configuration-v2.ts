@@ -60,7 +60,7 @@ function checkReferences(candidate:BusinessConfigurationCandidateV2):void{
 }
 
 /** 与 v1 类型分开，旧生产调用继续严格拒收 v2。 */
-export function readBusinessConfigurationCandidateV2(value:unknown):BusinessConfigurationCandidateV2{
+export function readBusinessConfigurationCandidateV2(value:unknown,options?:{deferReferences?:boolean}):BusinessConfigurationCandidateV2{
  if(!isRecord(value)||value.format!==businessConfigurationFormatV2||!Array.isArray(value.definitions))throw unknownFormat()
  const objects=new Map<number,BusinessObjectTypeDefinitionV2>()
  const views=new Map<number,BusinessViewDefinitionVersioned>()
@@ -77,11 +77,11 @@ export function readBusinessConfigurationCandidateV2(value:unknown):BusinessConf
   objects.set(index,definition)
   return {...item,definition:businessObjectTypeV2LegacyShape(definition)}
  })
- const legacy=readBusinessConfigurationCandidate({...value,format:businessConfigurationFormat,definitions:validationDefinitions})
+ const legacy=readBusinessConfigurationCandidate({...value,format:businessConfigurationFormat,definitions:validationDefinitions},options)
  const definitions=legacy.definitions.map((item,index)=>objects.has(index)?{kind:'object-type' as const,definition:objects.get(index)!}:views.has(index)?{kind:'view' as const,definition:views.get(index)!}:item) as BusinessConfigurationCandidateDefinitionV2[]
  const candidate:BusinessConfigurationCandidateV2={...legacy,format:businessConfigurationFormatV2,definitions}
  if(new TextEncoder().encode(industryUpdateCanonical(candidate)).byteLength>businessConfigurationLimits.canonicalBytes)throw bad('配置规范 JSON 超过 2 MiB。')
- checkReferences(candidate)
+ if(!options?.deferReferences)checkReferences(candidate)
  return candidate
 }
 

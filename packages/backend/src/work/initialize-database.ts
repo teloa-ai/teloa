@@ -30,6 +30,7 @@ import {initializeBusinessChangeSets} from './business-change-sets.ts'
 import {initializeBusinessObjectWork} from './business-object-work-links.ts'
 import {initializeBusinessRecordImports} from './business-record-imports.ts'
 import {initializeBusinessConfigurations} from './business-configuration-store.ts'
+import {initializeBusinessResourceDrafts} from './business-resource-drafts.ts'
 import {initializeBusinessDashboardResources} from './business-dashboard-resource.ts'
 import type {Pool} from 'pg'
 import {initializeResources} from '../capabilities/schema.ts'
@@ -192,6 +193,7 @@ export async function initializeTeloaDatabase(pool:Pool,options:{businessSqlSecr
  // 会话定制的草案与本地声明版本：不被任何外键引用，按"业务数据在前"的同一条注释归位在这里。
  await initializeBusinessDefinitions(pool)
  await initializeBusinessConfigurations(pool)
+ await initializeBusinessResourceDrafts(pool)
  await initializeBusinessDashboardResources(pool)
  await initializeBusinessResponsibilities(pool)
  await initializeBusinessSetupPlans(pool)

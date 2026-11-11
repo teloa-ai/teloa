@@ -1,6 +1,7 @@
 import {applicationManagementToolNames} from '@teloa/contract'
 import {businessBuilderToolNames} from './business-builder-tools.ts'
 import {businessDefinitionToolNames} from './business-definition-tools.ts'
+import {businessResourceDraftToolNames} from './business-resource-draft-tools.ts'
 import {businessResponsibilityToolNames} from './business-responsibility-tools.ts'
 import {capabilityDraftToolNames,customMcpToolNames} from './capability-draft-tools.ts'
 import {capabilityManagementToolNames} from './capability-management-tools.ts'
@@ -28,7 +29,7 @@ import {taskMaterialToolNames} from './task-material-tools.ts'
  * 个人任务／项目与业务搭建保留各自范围规则，本表不授予任何具体资源权限。
  */
 export const platformConfigurationToolNames:readonly string[]=Object.freeze([...new Set([
- ...businessBuilderToolNames,...businessDefinitionToolNames,...businessResponsibilityToolNames,
+ ...businessBuilderToolNames,...businessDefinitionToolNames,...businessResourceDraftToolNames,...businessResponsibilityToolNames,
  ...capabilityDraftToolNames,...customMcpToolNames,...capabilityManagementToolNames,...applicationManagementToolNames,
  ...employeeToolNames,...employeeKnowledgeManagementToolNames,...groupToolNames,...groupWorkLinkToolNames,
  ...industryPlanToolNames,...knowledgeToolNames,...libraryToolNames,...marketSessionToolNames,...marketReviewToolNames,

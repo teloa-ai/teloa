@@ -23,7 +23,7 @@ type Ports={
  market:Pick<MarketContentStore,'getInTransaction'>
  store:Pick<BusinessConfigurationStore,'currentInTransaction'|'versionInTransaction'>
  definitions:Pick<BusinessDefinitionSourceReader,'forConfigurationCandidate'|'forConfigurationCandidateVersioned'>
- configuration:Pick<BusinessConfigurationService,'applyPackageCandidateInTransaction'>
+ configuration:Pick<BusinessConfigurationService,'applyCandidateInTransaction'>
 }
 type UpgradeInput={
  load:IndustryLoadRecord;candidate:{id:string;hash:string};items:IndustryLoadSourceSnapshot['resources']
@@ -167,7 +167,7 @@ export class IndustryConfigurationUpgradeService{
  async applyInTransaction(db:PoolClient,owner:string,requestId:string,prepared:PreparedIndustryConfigurationUpgrade,outer:TeamConfigurationChangeSet){
   const {change,...fixed}=prepared
   if(!change)return fixed
-  const applied=await this.ports.configuration.applyPackageCandidateInTransaction(db,{ownerId:owner,scopeIds:[fixed.scope]},{
+  const applied=await this.ports.configuration.applyCandidateInTransaction(db,{ownerId:owner,scopeIds:[fixed.scope]},{
    requestId:businessSetupRequestId(requestId,'package-configuration-apply'),draftId:businessSetupRequestId(requestId,'package-configuration-draft'),
    baseVersion:fixed.version,...change,
   },outer)
