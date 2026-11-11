@@ -73,7 +73,7 @@ export async function cancelTeamUnload(db:PoolClient,owner:string,input:Industry
 }
 
 /** 新工作常已持有员工或计划锁，使用 try-lock 避免与持有生命周期锁的归档形成反向等待。 */
-async function lockedTeamGates(db:PoolClient,owner:string,scopes:readonly string[]):Promise<{scope:string;state:'draining'|'archived'}[]>{
+async function lockedTeamGates(db:Pick<PoolClient,'query'>,owner:string,scopes:readonly string[]):Promise<{scope:string;state:'draining'|'archived'}[]>{
  const unique=[...new Set(scopes)].sort();if(!unique.length)return []
  const locks=(await db.query('select scope,pg_try_advisory_xact_lock_shared(hashtextextended(lock_key,0)) as locked from unnest($1::text[],$2::text[]) as gates(scope,lock_key)',[unique,unique.map(scope=>key(owner,scope))])).rows
  if(locks.length!==unique.length)throw corrupt()
@@ -86,7 +86,7 @@ async function lockedTeamGates(db:PoolClient,owner:string,scopes:readonly string
  return rows
 }
 const teamGateRejection=(row:{scope:string;state:'draining'|'archived'})=>new WorkError('teloa/conflict',row.state==='draining'?'团队正在等待归档，已停止接收新工作。':'团队已归档，请先恢复并核对就绪状态。',{reason:'team-'+row.state,scope:row.scope})
-async function assertTeamGate(db:PoolClient,owner:string,scopes:readonly string[],allowed?:'archived'|'draining'|'history'):Promise<void>{
+async function assertTeamGate(db:Pick<PoolClient,'query'>,owner:string,scopes:readonly string[],allowed?:'archived'|'draining'|'history'):Promise<void>{
  for(const row of await lockedTeamGates(db,owner,scopes)){
   if(row.state===allowed||allowed==='history')continue
   throw teamGateRejection(row)
@@ -101,8 +101,8 @@ export async function teamNewWorkRejections(db:PoolClient,owner:string,scopes:re
 export async function assertTeamNewWork(db:PoolClient,owner:string,scopes:readonly string[]):Promise<void>{await assertTeamGate(db,owner,scopes)}
 /** 调用方已核对真实待办；只允许原工作在等待阶段收尾，不授予创建新工作或归档后执行的权限。 */
 export async function assertTeamExistingWork(db:PoolClient,owner:string,scopes:readonly string[]):Promise<void>{await assertTeamGate(db,owner,scopes,'draining')}
-/** 只供不产生新工作的历史维护；仍与归档／清除串行，清除保留或开始后不可修改引用。 */
-export async function assertTeamHistoryChange(db:PoolClient,owner:string,scopes:readonly string[]):Promise<void>{await assertTeamGate(db,owner,scopes,'history')}
+/** 保留内容的维护与来源引用不授予接单资格；仍与归档／清除串行，清除保留或开始后不可增加或修改引用。 */
+export async function assertTeamHistoryChange(db:Pick<PoolClient,'query'>,owner:string,scopes:readonly string[]):Promise<void>{await assertTeamGate(db,owner,scopes,'history')}
 /** 归档后的资源准备不等于恢复接收工作；待归档时不能再改变待移除的包组合。 */
 export async function assertTeamLoadChange(db:PoolClient,owner:string,scope:string):Promise<void>{await assertTeamGate(db,owner,[scope],'archived')}
 

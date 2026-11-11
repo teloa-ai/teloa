@@ -12,6 +12,7 @@ import {assertProjectNewWork} from './project-work-admission.ts'
 import {artifactPublicationHash,artifactPublishedVersion,readArtifactPublicationRow,readArtifactPublicationSource} from './artifact-publication-storage.ts'
 import {readRecordPublicationSnapshot,recordPublicationHash,recordPublicationFile,recordPublishedVersion} from './record-publication-snapshot.ts'
 import {readPublicationDirectory} from './artifact-publication-directory.ts'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 
 export type ArtifactPublicationRecordReader=(db:PoolClient,owner:string,reference:BusinessObjectReference)=>Promise<{snapshot:BusinessObjectSnapshot;provenance:ArtifactProvenance}>
 
@@ -59,6 +60,7 @@ export class ArtifactPublicationService{
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['artifact-publication',owner,request.requestId])])
    const previous=(await db.query('select * from teloa_artifact_publications where owner_id=$1 and request_id=$2',[owner,request.requestId])).rows[0]
    if(previous){const saved=readArtifactPublicationRow(previous);if(!isDeepStrictEqual(readArtifactPublicationInput(previous.request_spec),request))throw new WorkError('teloa/conflict','原发布请求不能更换内容版本或发布目标。');await readArtifactPublicationSource(db,owner,saved.publication.artifactId,1);return saved.publication}
+   await assertTeamHistoryChange(db,owner,[request.target.scope,...(isArtifactPublicationRecordSource(request.source)?[request.source.record.scope]:[])])
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['artifact',owner,request.requestId])])
    if((await db.query('select 1 from teloa_artifacts where owner_id=$1 and request_id=$2',[owner,request.requestId])).rowCount)throw new WorkError('teloa/conflict','此请求已用于保存其他成果，请重新核对发布操作。')
    if(isArtifactPublicationRecordSource(request.source)){

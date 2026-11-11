@@ -8,9 +8,10 @@ import {bindRoleMemoryInputs,type RoleMemoryInputReference,type RoleMemoryInputA
 import {uniqueDerivedResources,readDerivedResourceInputs,assertDerivedResourceSources,type DerivedResourceSource} from './derived-resource-sources.ts'
 import {authorizeBusinessRecordInputHistory} from './business-record-provenance.ts'
 import {bindBusinessHistoryInputs,type BusinessHistoryInput} from './business-history-inputs.ts'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 
 type Db=Pick<PoolClient,'query'>
-type SourceReadCache={heads:Map<string,number>;provenance:Map<string,Awaited<ReturnType<typeof readArtifactProvenance>>>}
+type SourceReadCache={heads:Map<string,number>;provenance:Map<string,Awaited<ReturnType<typeof readArtifactProvenance>>>;scopes?:Map<string,string>;admittedScopes?:Set<string>}
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
 function ownerInput(owner:string){if(typeof owner!=='string'||!owner.trim()||owner!==owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')}
 function receipt(row:Record<string,unknown>):ArtifactWithdrawal{
@@ -40,6 +41,7 @@ export async function assertArtifactAvailable(db:Db,owner:string,artifactId:stri
  ownerInput(owner)
  if(!uuid(artifactId)||version!==undefined&&(!Number.isSafeInteger(version)||version<1))throw new WorkError('teloa/invalid-input','成果引用身份或版本不正确。')
  const projects:ArtifactProjectSource[]=[],publications:ArtifactPublishedSource[]=[],resources:DerivedResourceSource[]=[],seen=new Set<string>(),active=new Set<string>()
+ const scopes=new Set<string>(),versionScopes=cache.scopes??=new Map(),admittedScopes=cache.admittedScopes??=new Set()
  const visit=async(id:string,number?:number):Promise<ArtifactSourceReference>=>{
   const headKey=owner+':'+id;let current=cache.heads.get(headKey)
   if(current===undefined){
@@ -53,9 +55,12 @@ export async function assertArtifactAvailable(db:Db,owner:string,artifactId:stri
   if(seen.has(key))return reference
   let provenance=cache.provenance.get(key)
   if(!provenance){
-   if(!(await db.query('select 1 from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[owner,id,reference.version])).rowCount)throw new WorkError('teloa/source-unavailable','指定成果版本不可用。')
+   const version=(await db.query('select source from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[owner,id,reference.version])).rows[0]
+   if(!version)throw new WorkError('teloa/source-unavailable','指定成果版本不可用。')
+   try{versionScopes.set(key,savedArtifactSource(version.source).scope)}catch{throw new WorkError('teloa/storage-corrupt','成果固定来源损坏。')}
    provenance=await readArtifactProvenance(db,owner,reference);cache.provenance.set(key,provenance)
   }
+  const scope=versionScopes.get(key);if(!scope)throw new WorkError('teloa/storage-corrupt','成果准入缺少固定业务范围。');scopes.add(scope)
   active.add(key)
   projects.push(...provenance.projects)
   resources.push(...provenance.resources??[])
@@ -64,6 +69,10 @@ export async function assertArtifactAvailable(db:Db,owner:string,artifactId:stri
   active.delete(key);seen.add(key);return reference
  }
  const reference=await visit(artifactId,version)
+ // 同一事务已持有的范围不重复查询；独立发布只沿副本目标，不锁已脱离的原件范围。
+ const pending=[...scopes].filter(scope=>!admittedScopes.has(JSON.stringify([owner,scope])))
+ await assertTeamHistoryChange(db,owner,pending)
+ for(const scope of pending)admittedScopes.add(JSON.stringify([owner,scope]))
  await assertDerivedResourceSources(db,owner,resources)
  return {reference,projects:[...new Map(projects.map(source=>[JSON.stringify(source),source])).values()],...(resources.length?{resources:uniqueDerivedResources(resources)}:{}),...(publications.length?{publications:[...new Map(publications.map(source=>[source.artifactId,source])).values()]}:{})}
 }
@@ -167,6 +176,7 @@ export class ArtifactAvailabilityService{
    if((await db.query('select 1 from teloa_artifact_withdrawals where owner_id=$1 and artifact_id=$2',[owner,r.artifactId])).rowCount)throw new WorkError('teloa/conflict','此成果已经撤回，请核对原撤回回执。')
    const version=(await db.query('select source from teloa_artifact_versions where owner_id=$1 and artifact_id=$2 and number=$3',[owner,r.artifactId,r.expectedVersion])).rows[0]
    if(head.current_version!==r.expectedVersion||!version||!isDeepStrictEqual(savedArtifactSource(version.source),r.source))throw new WorkError('teloa/version-conflict','成果当前版本或固定来源已变化，请重新核对后撤回。')
+   await assertTeamHistoryChange(db,owner,[r.source.scope])
    const result=readArtifactWithdrawal({...r,withdrawnAt:this.now()})
    await db.query('insert into teloa_artifact_withdrawals(owner_id,artifact_id,request_id,request_spec,expected_version,source,withdrawn_at) values($1,$2,$3,$4,$5,$6,$7)',[owner,r.artifactId,r.requestId,JSON.stringify(r),r.expectedVersion,JSON.stringify(r.source),result.withdrawnAt])
    // 不改变头字段值；推进该锁行的 MVCC 身份，使撤回前建立的 repeatable-read

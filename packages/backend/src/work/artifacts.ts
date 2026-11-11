@@ -16,10 +16,11 @@ import {ArtifactAvailabilityService,assertArtifactAvailable,initializeArtifactAv
 import {saveArtifactProvenance,artifactSessionInputBindings,authorizeArtifactProjectSources,readDerivedSourceProvenance} from './artifact-provenance.ts'
 import {artifactSnapshotCoverage} from './artifact-snapshot-sources.ts'
 import {initializeArtifactPublicationRules,enqueueArtifactPublicationRules} from './artifact-publication-rule-storage.ts'
+import {assertTeamHistoryChange,initializeTeamWorkLifecycle} from './team-work-lifecycle.ts'
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
 const sourceKey=(source:SavedArtifactSource)=>JSON.stringify([source.kind,source.id,source.scope,source.objectType??''])
 const ownerInput=(owner:string)=>{if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')}
-export async function initializeArtifacts(pool:Pool){await initializeArtifactMessages(pool);await pool.query(`
+export async function initializeArtifacts(pool:Pool){await initializeTeamWorkLifecycle(pool);await initializeArtifactMessages(pool);await pool.query(`
  create table if not exists teloa_artifacts (id uuid primary key,owner_id text not null,request_id uuid not null,request_spec jsonb not null,source_key text not null,current_version integer not null check(current_version>=0),unique(owner_id,request_id),unique(owner_id,id));
  create table if not exists teloa_artifact_versions (owner_id text not null,artifact_id uuid not null,number integer not null check(number>0),source jsonb not null,content jsonb not null,created_at timestamptz not null,primary key(owner_id,artifact_id,number),foreign key(owner_id,artifact_id) references teloa_artifacts(owner_id,id));
  create table if not exists teloa_artifact_files (owner_id text not null,artifact_id uuid not null,number integer not null,snapshot_id text not null,primary key(owner_id,artifact_id,number,snapshot_id),foreign key(owner_id,artifact_id,number) references teloa_artifact_versions(owner_id,artifact_id,number),foreign key(owner_id,snapshot_id) references teloa_artifact_snapshots(owner_id,snapshot_id));
@@ -76,7 +77,8 @@ export class ArtifactService{
   for(const candidates of snapshots.values()){
    let accepted=false,rejected:unknown
    for(const artifactId of candidates)try{await assertArtifactAvailable(client,owner,artifactId,undefined,cache);accepted=true;break}catch(error){
-    if(!(error instanceof WorkError)||error.code!=='teloa/source-unavailable'||error.details?.reason!=='artifact-withdrawn')throw error
+    if(!(error instanceof WorkError)||!(error.code==='teloa/source-unavailable'&&error.details?.reason==='artifact-withdrawn'||error.code==='teloa/conflict'&&['team-purge-reserved','team-purge-started'].includes(String(error.details?.reason))))throw error
+    // 同一字节可属于独立发布版；继续找可用版本，稍后仍逐项核验真实输入与完整父链。
     rejected=error
    }
    if(!accepted)throw rejected
@@ -103,6 +105,9 @@ export class ArtifactService{
   for(const snapshot of content.messageSnapshotIds??[])await client.query('insert into teloa_artifact_messages values($1,$2,$3,$4)',[owner,id,number,snapshot])
   await client.query('update teloa_artifacts set current_version=$3 where owner_id=$1 and id=$2',[owner,id,number])
   const provenance=await saveArtifactProvenance(client,owner,{artifactId:id,version:number},source,sessions),inherited=await artifactSnapshotCoverage(client,owner,provenance.parents,content)
+  // 没有文件或正文复制的派生成果也会沿实际输入形成引用，必须核对完整父链。
+  const cache={heads:new Map(),provenance:new Map()}
+  for(const parent of provenance.parents)await assertArtifactAvailable(client,owner,parent.artifactId,parent.version,cache)
   await enqueueArtifactPublicationRules(client,owner,{artifactId:id,version:number},provenance,sessions,this.identity.now())
   return {...read(result.rows[0]),...(inherited.files.length||inherited.messages.length?{inheritedSnapshots:inherited}:{})}
  }
@@ -122,6 +127,7 @@ export class ArtifactService{
   await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['artifact',owner,row.requestId])])
   const existing=await client.query('select *,request_spec=$3::jsonb as same_request from teloa_artifacts where owner_id=$1 and request_id=$2',[owner,row.requestId,spec])
   if(existing.rows[0]){if(!existing.rows[0].same_request)throw new WorkError('teloa/conflict','原请求已保存另一份成果。');const first=await this.readVersion(client,owner,existing.rows[0].id,1);if(JSON.stringify({source:first.source,content:first.content})!==spec)throw new WorkError('teloa/storage-corrupt','成果初版与创建回执不一致。');return first}
+  await assertTeamHistoryChange(client,owner,[source.scope])
   // 不允许把同一固定原来源重新包装成新对象绕过撤回；先锁住已有头，
   // 撤回与创建只能以其中一个先提交。既有副本的修订/原成功回执不走此新建准入。
   const origins=(await client.query(`select a.id from teloa_artifacts a where a.owner_id=$1 and exists(

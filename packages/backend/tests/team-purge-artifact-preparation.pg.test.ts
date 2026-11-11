@@ -101,8 +101,9 @@ test('原成果在别处时，其已完成发布任务仍是本团队发布副�
 test('新增发布或遗漏保留审计即使外层核对端口返回许可也不能执行旧清单',async()=>{
  for(const kind of ['new','missing']){
   const f=await fixture(),artifact=await f.create();if(kind==='missing')await f.publish(artifact.artifactId)
-  const prepared=await f.prepare(),plan=await f.plan(prepared,body=>kind==='missing'?{...body,database:{...body.database,rows:body.database.rows.filter(row=>row.action==='purge')}}:body)
+  const prepared=await f.prepare()
   if(kind==='new')await f.publish(artifact.artifactId)
+  const plan=await f.plan(prepared,body=>kind==='missing'?{...body,database:{...body.database,rows:body.database.rows.filter(row=>row.action==='purge')}}:body)
   await assert.rejects(plan.execute(),{code:'teloa/version-conflict'});assert.equal((await f.artifacts.list(f.ownerId,{artifactId:artifact.artifactId})).length,1)
  }
 })

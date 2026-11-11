@@ -146,8 +146,9 @@ test('多规则共用一次团队状态核验，只取消已归档目标的触�
   await f.artifacts.createInTransaction(observed,f.owner,{requestId:randomUUID(),source:f.source,content:{title:'多目标成果',sections:[{id:'body',title:'结论',text:'固定结论'}],snapshotIds:[],note:'批量核验'}})
   await client.query('commit')
  }catch(error){await client.query('rollback');throw error}finally{client.release()}
- assert.equal(queries.filter(sql=>sql.startsWith('select scope,pg_try_advisory_xact_lock_shared')).length,1)
- assert.equal(queries.filter(sql=>sql.startsWith('select scope,state,false purging')).length,1)
+ // 成果写入本身一批，全部自动触发再共用一批；不随规则数重复。
+ assert.equal(queries.filter(sql=>sql.startsWith('select scope,pg_try_advisory_xact_lock_shared')).length,2)
+ assert.equal(queries.filter(sql=>sql.startsWith('select scope,state,false purging')).length,2)
  assert.deepEqual((await f.jobs()).map(job=>job.state).sort(),['cancelled','pending'])
  await f.rules.pump(f.owner);assert.deepEqual((await f.jobs()).map(job=>job.state).sort(),['cancelled','completed'])
 })

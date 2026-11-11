@@ -120,12 +120,13 @@ test('删除事务中途撤权或取消整体回滚，原请求可重试且连�
  }
 })
 
-test('新依附记录、正文修订或新发布引用都会使原集合失效，不能按当前内容重新推导删除目标',async()=>{
+test('准备后保留前新增依附记录、正文修订或发布会使原集合失效，不能按当前内容重新推导删除目标',async()=>{
  for(const kind of ['feedback','content','publication']){
-  const f=await fixture(),plan=await f.prepare();await plan.start()
+  const f=await fixture(),plan=await f.prepare()
   if(kind==='feedback')await new ArtifactFeedbackService(pool,f.identity).add(f.ownerId,{requestId:randomUUID(),artifactId:f.original.artifactId,version:1,sectionId:'body',text:'新反馈',source:f.source})
   if(kind==='content')await pool.query("update teloa_artifact_versions set content=jsonb_set(content,'{note}',to_jsonb('changed'::text)) where owner_id=$1 and artifact_id=$2",[f.ownerId,f.original.artifactId])
   if(kind==='publication')await f.publish()
+  await plan.start() // 清单核对替身不代替执行器对实际记录的复核。
   await assert.rejects(f.execute(plan.request),{code:'teloa/version-conflict'});await unchanged(f)
  }
 })
