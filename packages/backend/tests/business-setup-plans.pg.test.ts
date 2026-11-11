@@ -10,7 +10,7 @@ import {BusinessSyncService} from '../src/work/business-sync.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
-import {readBusinessSetupHistoryVersion} from '@teloa/contract'
+import {WorkError,industryConfigurationUpgradeCanApply,industryConfigurationUpgradeFromError,readBusinessSetupHistoryVersion,type BusinessConfigurationCandidateV2} from '@teloa/contract'
 import {BusinessSetupPlanService,businessSetupRequestId} from '../src/work/business-setup-plans.ts'
 import {BusinessConfigurationDraftService} from '../src/work/business-configuration-drafts.ts'
 import {BusinessConfigurationStore} from '../src/work/business-configuration-store.ts'
@@ -22,6 +22,8 @@ import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {MarketContentStore,readMarketBusinessConfigurationResource} from '../src/market/content-store.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
+import {IndustryConfigurationUpgradeService} from '../src/work/industry-configuration-upgrade.ts'
+import {PendingRequestService} from '../src/work/pending-requests.ts'
 import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {RoleService} from '../src/work/roles.ts'
@@ -40,7 +42,9 @@ import {tmpdir} from 'node:os'
 import {BusinessConversationBindingService} from '../src/work/business-conversation-bindings.ts'
 import {ConversationService,FileConversationRepository} from '../src/work/conversations.ts'
 import {createBusinessSetupPlanHandler} from '../../harness-dsh/src/business-setup-plan.ts'
+import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
 import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
+import {createIndustryLoadApi,type IndustryLoadUpgradeInput} from '../../client/ui-workbench/src/client/industry-load-api.ts'
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
@@ -179,6 +183,168 @@ test('v5 业务包与已采用配置一起往返恢复，保留新记录并阻�
  assert.deepEqual(await head(),prepared.result)
  assert.deepEqual(await f.records.get(f.actor,{scope,type:'request',id:record.id}),record)
  assert.deepEqual(await history.get(f.actor,{scope,version:before.version}),before)
+})
+test('市场整包升级合并受管配置，拒绝过期核对，失败原子回滚，成功可恢复原回执和团队版本',async()=>{
+ const f=await fixture(false,true),{ownerId:owner}=f.actor,scope=f.draft.scope
+ await f.setup.apply(f.actor,applyInput(await f.setup.preview(f.actor,{draftId:f.plan.draftId,expectedRevision:f.plan.revision,rejected:[]})))
+ f.actor.scopeIds=[scope]
+ const prepared=await f.setup.prepare(f.actor,{draftId:f.plan.draftId})
+ const configurationUpgrade=new IndustryConfigurationUpgradeService(f)
+ const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(f.market),undefined,undefined,undefined,async()=>configurationUpgrade)
+ const handler=createIndustryLoadsHandler(owner,async()=>loads),registry=new PendingRequestService(pool)
+ let pending:string|null=null,loseResponse=false
+ const call=async(endpoint:string,body:unknown)=>{
+  if(endpoint!=='industry-loads/upgrade')return handler(endpoint,body)
+  const {requestId}=body as IndustryLoadUpgradeInput
+  await registry.reserve(owner,endpoint,body,identity.now())
+  try{
+   const result=await handler(endpoint,body)
+   await registry.markResponseReady(owner,requestId,identity.now())
+   if(loseResponse){loseResponse=false;throw Error('模拟升级提交后丢回包')}
+   await registry.acknowledge(owner,requestId,identity.now())
+   return result
+  }catch(error){
+   if(error instanceof WorkError){
+    await registry.reject(owner,requestId,error.code,identity.now())
+    Object.assign(error,{rejected:true})
+   }
+   throw error
+  }
+ }
+ const newApi=()=>createIndustryLoadApi(call,undefined,undefined,{read:()=>pending,write:value=>{pending=value},clear:()=>{pending=null}})
+ let api=newApi()
+ const baseline=await api.get(prepared.adoption!.loadId!)
+ const history=new TeamConfigurationRevisionService(pool)
+ const head=async()=>(await history.current(f.actor,{scope})).revision!
+ const current=async()=>(await f.configuration.current(f.actor,{scope}))!
+
+ const draft=await f.drafts.begin(f.actor,{requestId:randomUUID(),scope,title:'客户支持',format:'teloa.business-configuration/v2'})
+ const original=f.draft.candidate as BusinessConfigurationCandidateV2
+ const local=await f.drafts.revise(f.actor,{requestId:randomUUID(),draftId:draft.id,expectedRevision:draft.revision,
+  patch:{upsertPages:[{...original.pages[0]!,title:'本地工单'},{...original.pages[0]!,id:'local-tickets',title:'本人专用页面'}]},
+ })
+ const localPreview=await f.preview.preview(f.actor,{draftId:local.id,expectedRevision:local.revision})
+ await f.configuration.apply(f.actor,{requestId:randomUUID(),draftId:local.id,expectedRevision:local.revision,expectedBaseVersion:local.baseVersion,previewReceipt:localPreview.receipt})
+ const before=await head(),localConfiguration=await current()
+ const publish=async(version:string,configuration:BusinessConfigurationCandidateV2,packageName?:string)=>{
+  const manifest=JSON.parse(f.request.package.files[0]!.text)
+  if(packageName){manifest.id=packageName;manifest.identity.name=packageName;manifest.resources[0].identity.name=packageName+'-configuration'}
+  manifest.version=version;manifest.resources[0].version=version
+  const files=[['teloa.json',manifest],['configuration.json',{format:'teloa.business-dashboard-resource/v1',id:'configuration',version,configuration}]] as const
+  return (await f.market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),
+   source:{kind:'upload',name:'客户支持'},manifestPath:'teloa.json',
+   files:files.map(([path,value])=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})),references:[],
+  })).content
+ }
+ const v2Board={...original,pages:[{...original.pages[0]!,title:'新版工单'},{...original.pages[0]!,id:'new-tickets',title:'新版附加页面'}]}
+ const v2=await publish('2.0.0',v2Board)
+ const command=(load:{id:string;mappingHash:string},candidateContentId:string,choice:'candidate'|'keep'):IndustryLoadUpgradeInput=>({
+  requestId:randomUUID(),loadId:load.id,candidateContentId,expectedMappingHash:load.mappingHash,
+  choices:{resources:{configuration:choice},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'},
+ })
+ const refine=(input:IndustryLoadUpgradeInput,configurationReview:NonNullable<IndustryLoadUpgradeInput['configurationReview']>):IndustryLoadUpgradeInput=>
+  ({...input,requestId:randomUUID(),configurationReview})
+ const review=async(input:IndustryLoadUpgradeInput,code='teloa/conflict')=>{
+  try{await api.upgrade(input)}catch(error){
+   if(!(error instanceof WorkError))throw error
+   assert.equal(error.code,code)
+   const preview=industryConfigurationUpgradeFromError(error)
+   assert.ok(preview);assert.equal(pending,null)
+   return preview
+  }
+  assert.fail('升级应先返回核对预览')
+ }
+ const input=command(baseline,v2.id,'candidate'),initial=await review(input)
+ assert.deepEqual(initial.conflicts.map(row=>row.key),['page:tickets'])
+ assert.match(initial.conflicts[0]!.local!,/本地工单/)
+ assert.match(initial.conflicts[0]!.incoming!,/新版工单/)
+ assert.equal(industryConfigurationUpgradeCanApply(initial),false)
+ const selected={basis:initial.basis,choices:{'page:tickets':'keep-local'} as const}
+ const merged=await review(refine(input,selected))
+ assert.equal(industryConfigurationUpgradeCanApply(merged),true)
+ assert.ok(merged.changes?.rows.some(row=>row.after===JSON.stringify('new-tickets')))
+ assert.deepEqual(await head(),before)
+ assert.deepEqual(await current(),localConfiguration)
+ const record=await f.records.create(f.actor,{requestId:randomUUID(),scope,type:'ticket',title:'已有工单',summary:'保留',fields:[{name:'name',value:'已有工单'},{name:'date',value:'2026-01-01T00:00:00.000Z'}]})
+ const stale=await review(refine(input,{...selected,digest:merged.digest}),'teloa/version-conflict')
+ assert.notEqual(stale.digest,merged.digest)
+ assert.deepEqual(stale.choices,selected.choices)
+ const confirm=refine(input,{...selected,digest:stale.digest})
+ await pool.query("create function reject_configuration_upgrade_receipt() returns trigger language plpgsql as $$ begin "+
+  "if new.owner_id='"+owner+"' then raise exception 'configuration upgrade receipt failed'; end if;return new;end $$; "+
+  'create trigger reject_configuration_upgrade_receipt before insert on teloa_industry_load_upgrade_requests for each row execute function reject_configuration_upgrade_receipt()')
+ try{await assert.rejects(handler('industry-loads/upgrade',confirm),/configuration upgrade receipt failed/)}
+ finally{await pool.query('drop trigger reject_configuration_upgrade_receipt on teloa_industry_load_upgrade_requests;drop function reject_configuration_upgrade_receipt()')}
+ assert.deepEqual(await head(),before)
+ assert.deepEqual(await current(),localConfiguration)
+ assert.equal((await api.get(baseline.id)).status,'active')
+
+ loseResponse=true
+ await assert.rejects(api.upgrade(confirm),/模拟升级提交后丢回包/)
+ assert.ok(pending)
+ assert.deepEqual((await registry.readForRecovery(owner,confirm.requestId)).payload,confirm)
+ api=newApi()
+ const upgraded=await api.recoverUpgrade(),after=await head()
+ assert.equal(pending,null)
+ assert.deepEqual(await registry.list(owner),[])
+ assert.equal(upgraded.superseded.id,baseline.id)
+ assert.equal(upgraded.successor.items[0]!.status,'active')
+ assert.equal(after.version,before.version+1)
+ const active=await current()
+ assert.equal(active.version,localConfiguration.version+1)
+ assert.deepEqual(active.manifest.pages.map(row=>row.title),['本地工单','本人专用页面','新版附加页面'])
+ assert.deepEqual(await f.records.get(f.actor,{scope,type:'ticket',id:record.id}),record)
+ assert.equal(after.snapshot.packages[0]!.configurationAdoption!.hash,active.hash)
+ assert.equal((await f.market.get({ownerId:owner,kind:'human'},{contentId:v2.id})).hash,v2.hash)
+
+ const seal={assertCurrent:()=>{}}
+ const restore=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),
+  {authorize:async()=>seal},new TeamBusinessConfigurationRestore(f.store,f.definitions,identity),
+  undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(loads,f.market))
+ const restoreVersion=async(version:number)=>{
+  const preview=await restore.preview(f.actor,{scope,version})
+  assert.deepEqual(preview.blockers,[])
+  return restore.confirm(f.actor,{scope,version,requestId:randomUUID(),previewHash:preview.previewHash})
+ }
+ await restoreVersion(before.version)
+ assert.equal((await current()).hash,localConfiguration.hash)
+ assert.deepEqual((await head()).snapshot.packages.map(pack=>pack.contentId),[baseline.contentId])
+ await restoreVersion(after.version)
+ assert.equal((await current()).hash,active.hash)
+ const restored=await api.get((await head()).snapshot.packages[0]!.loadId)
+ const v3Board={...v2Board,pages:[{...v2Board.pages[0]!,title:'未采用的标题'},v2Board.pages[1]!]}
+ const v3=await publish('3.0.0',v3Board),keep=command(restored,v3.id,'keep')
+ const keepReview=await review(keep),unchanged=await current()
+ assert.equal(keepReview.mode,'keep')
+ await api.upgrade(refine(keep,{basis:keepReview.basis,choices:{},digest:keepReview.digest}))
+ assert.deepEqual(await current(),unchanged)
+ const kept=await head(),source={contentId:v2.id,contentHash:v2.hash,resourceId:'configuration'}
+ assert.deepEqual(kept.snapshot.packages[0]!.configurationAdoption!.source,source)
+ await restoreVersion(after.version)
+ const recovered=await restoreVersion(kept.version)
+ assert.deepEqual(recovered.result.snapshot.packages[0]!.configurationAdoption!.source,source)
+ const keptLoad=await api.get(recovered.result.snapshot.packages[0]!.loadId)
+ const v4=await publish('4.0.0',{...v3Board,definitions:v3Board.definitions.map(row=>row.kind==='object-type'?
+  {...row,definition:{...row.definition,fields:row.definition.fields.filter(item=>item.name!=='date')}}:row)})
+ const next=command(keptLoad,v4.id,'candidate'),nextReview=await review(next)
+ assert.deepEqual(nextReview.conflicts.map(row=>row.key),['page:tickets'],'沿用的是实际采用的 v2，v3 未采用的标题不能成为基线')
+ const blocked=await review(refine(next,{basis:nextReview.basis,choices:{'page:tickets':'keep-local'}}))
+ assert.equal(blocked.impact?.blocked,true)
+ assert.equal(industryConfigurationUpgradeCanApply(blocked),false)
+ assert.deepEqual(await current(),unchanged)
+ assert.deepEqual(await f.records.get(f.actor,{scope,type:'ticket',id:record.id}),record)
+
+ const shared=await publish('1.0.0',{...v2Board,pages:active.manifest.pages as BusinessConfigurationCandidateV2['pages']},'shared-support')
+ const other=await loads.createForConfiguration(owner,{requestId:randomUUID(),contentId:shared.id,contentHash:shared.hash,
+  target:{kind:'existing',spaceId:keptLoad.space.id,expectedVersion:keptLoad.space.version}},{scope,version:unchanged.version,hash:unchanged.hash})
+ const sharedCandidate=await publish('4.1.0',v3Board),overlap=command(keptLoad,sharedCandidate.id,'candidate')
+ const overlapReview=await review(overlap)
+ const sharedChoice={basis:overlapReview.basis,choices:{'page:tickets':'use-incoming'} as const}
+ const sharedBlocked=await review(refine(overlap,sharedChoice))
+ assert.deepEqual(sharedBlocked.blockers,['shared-configuration'])
+ assert.equal(industryConfigurationUpgradeCanApply(sharedBlocked),false)
+ assert.equal((await api.get(other.id)).status,'active')
+ assert.deepEqual(await current(),unchanged)
 })
 test('E05：方案列表按本人/范围/已绑定未采用状态过滤，旧库超过16份仍限制回包且零写入',async()=>{
  const f=await fixture(false),scope=f.draft.scope,actor={...f.actor,scopeIds:[scope]}

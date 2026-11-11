@@ -23,7 +23,8 @@ export const teamConfigurationCoverageV6=[...teamConfigurationCoverageV5,'automa
 export const teamConfigurationCoverage=[...teamConfigurationCoverageV6,'application-adoptions'] as const
 export const teamConfigurationResourceKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type TeamConfigurationResourceKind=typeof teamConfigurationResourceKinds[number]
-export type TeamPackageConfigurationAdoption={resourceId:string;version:number;hash:string}
+export type TeamPackageConfigurationSource={contentId:string;contentHash:string;resourceId:string}
+export type TeamPackageConfigurationAdoption={resourceId:string;version:number;hash:string;source?:TeamPackageConfigurationSource}
 export type TeamConfigurationPackage={loadId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;mappingHash:string;items:{localId:string;instanceId:string;kind:TeamConfigurationResourceKind;version:string;required:boolean;skipped:boolean;carriedFrom:string|null}[];relations:{kind:string;from:string;to:string}[];entrypoints:string[];configurationAdoption?:TeamPackageConfigurationAdoption}
 export type TeamConfigurationEmployee={roleId:string;definition:RoleDefinition}
 type CompositionFields={packages:TeamConfigurationPackage[];skills:{loadId:string;itemInstanceId:string;installationId:string;revision:string;bundleHash:string}[];businessConfiguration:{version:number;hash:string}|null}
@@ -46,8 +47,14 @@ const skillKey=(item:{loadId:string;itemInstanceId:string})=>item.loadId+':'+ite
 const compare=(a:string,b:string)=>a<b?-1:a>b?1:0
 
 export function readTeamPackageConfigurationAdoption(value:unknown):TeamPackageConfigurationAdoption{
- const row=exact(value,['resourceId','version','hash'])
- if(!text(row.resourceId,120)||!/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(row.resourceId)||!positive(row.version)||!hash(row.hash))throw bad()
+ const localId=(id:unknown):id is string=>text(id,120)&&/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(id)
+ const row=exact(value,['resourceId','version','hash',...(isRecord(value)&&Object.hasOwn(value,'source')?['source']:[])])
+ if(!localId(row.resourceId)||!positive(row.version)||!hash(row.hash))throw bad()
+ if(Object.hasOwn(row,'source')){
+  const source=exact(row.source,['contentId','contentHash','resourceId'])
+  if(!uuid(source.contentId)||!hash(source.contentHash)||!localId(source.resourceId))throw bad()
+  return {resourceId:row.resourceId,version:row.version,hash:row.hash,source:{contentId:source.contentId,contentHash:source.contentHash,resourceId:source.resourceId}}
+ }
  return {resourceId:row.resourceId,version:row.version,hash:row.hash}
 }
 

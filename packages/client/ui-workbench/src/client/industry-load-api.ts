@@ -1,6 +1,7 @@
 import {readApplicationPreparation,type ApplicationPreparation} from '@teloa/contract'
 import {readIndustryUnloadProgress,readIndustryUnloadCancellation,industryUnloadBlockerKinds,type IndustryUnloadBlocker,type IndustryUnloadProgress} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
+import {industryLoadUpgradeRequestMaxBytes,readIndustryConfigurationReviewRequest,type IndustryConfigurationReviewRequest} from '@teloa/contract'
 import {readSkillProgramSummary,readApplicationExecutorStatus,type SkillProgramSummary,type ApplicationExecutorStatus} from '@teloa/contract'
 import {industryResourceModelDependencies,readIndustryModelObservations,type IndustryModelObservation,type IndustryModelDependency,readIndustryUpdateChoices,type IndustryUpdateChoices} from '@teloa/contract'
 import {recoveryStorageError} from './recovery-error.ts'
@@ -14,7 +15,7 @@ export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:In
 export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:Array<{localId:string;instanceId:string;kind:typeof kinds[number];title:string;version:string;required:boolean;status:'pending-adapter'|'skipped'|'instantiated'|'active'|'detached';carriedFrom?:string;modelDependencies?:IndustryModelDependency[]}>;relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
 export type IndustryLoadCreateInput={requestId:string;contentId:string;contentHash:string;target:{kind:'new';spaceId:string;name:string}|{kind:'existing';spaceId:string;expectedVersion:number};knowledgeResetDigest?:string}
 export type IndustryLoadUnloadInput={requestId:string;loadId:string;expectedMappingHash:string}
-export type IndustryLoadUpgradeInput={requestId:string;loadId:string;candidateContentId:string;expectedMappingHash:string;choices:IndustryUpdateChoices;knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string}
+export type IndustryLoadUpgradeInput={requestId:string;loadId:string;candidateContentId:string;expectedMappingHash:string;choices:IndustryUpdateChoices;knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string;configurationReview?:IndustryConfigurationReviewRequest}
 export type IndustryLoadUpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
 /** 卸载被拒绝时宿主回报的在途事实，界面据此列出先要收尾的执行。 */
 export type IndustryLoadUnloadBlocker=IndustryUnloadBlocker
@@ -52,12 +53,12 @@ function unloadRequest(value:unknown):IndustryLoadUnloadInput{
 
 function upgradeRequest(value:unknown):IndustryLoadUpgradeInput{
  try{
-  const row=exact(value,['requestId','loadId','candidateContentId','expectedMappingHash','choices','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest'])
+  const row=exact(value,['requestId','loadId','candidateContentId','expectedMappingHash','choices','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest','configurationReview'])
   if(row.knowledgeResetDigest!==undefined&&!hash(row.knowledgeResetDigest))throw Error()
   if(row.skillAdoptionDigest!==undefined&&!hash(row.skillAdoptionDigest))throw Error()
   if(row.applicationAdoptionDigest!==undefined&&!hash(row.applicationAdoptionDigest))throw Error()
   if(!uuid(row.requestId)||!uuid(row.loadId)||!uuid(row.candidateContentId)||!hash(row.expectedMappingHash))throw Error()
-  return {requestId:row.requestId,loadId:row.loadId,candidateContentId:row.candidateContentId,expectedMappingHash:row.expectedMappingHash,choices:readIndustryUpdateChoices(row.choices),...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.skillAdoptionDigest===undefined?{}:{skillAdoptionDigest:row.skillAdoptionDigest as string}),...(row.applicationAdoptionDigest===undefined?{}:{applicationAdoptionDigest:row.applicationAdoptionDigest as string})}
+  return {requestId:row.requestId,loadId:row.loadId,candidateContentId:row.candidateContentId,expectedMappingHash:row.expectedMappingHash,choices:readIndustryUpdateChoices(row.choices),...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.skillAdoptionDigest===undefined?{}:{skillAdoptionDigest:row.skillAdoptionDigest as string}),...(row.applicationAdoptionDigest===undefined?{}:{applicationAdoptionDigest:row.applicationAdoptionDigest as string}),...row.configurationReview===undefined?{}:{configurationReview:readIndustryConfigurationReviewRequest(row.configurationReview)}}
  }catch{throw Error('行业模板升级请求格式不正确。')}
 }
 
@@ -168,7 +169,7 @@ export function createIndustryLoadApi(call:Call,journal?:IndustryLoadJournal,unl
    throw error
   }finally{unloadBusy=false}
  }
- try{const raw=upgradeJournal?.read();if(raw){if(raw.length>3000)throw Error();const saved=exact(JSON.parse(raw),['schema','request']);if(saved.schema!=='teloa.industry-load-upgrade/v1')throw Error();upgradePending=upgradeRequest(saved.request)}}catch{upgradeRecoveryError=recoveryStorageError()}
+ try{const raw=upgradeJournal?.read();if(raw){if(raw.length>industryLoadUpgradeRequestMaxBytes+128)throw Error();const saved=exact(JSON.parse(raw),['schema','request']);if(saved.schema!=='teloa.industry-load-upgrade/v1')throw Error();upgradePending=upgradeRequest(saved.request)}}catch{upgradeRecoveryError=recoveryStorageError()}
  const sendUpgrade=async()=>{if(upgradeRecoveryError)throw upgradeRecoveryError;if(!upgradePending)throw Error('没有待核对的行业模板升级请求。');if(upgradeBusy)throw Error('行业模板升级正在核对。');const input=upgradePending;upgradeBusy=true;try{upgradeJournal?.write(JSON.stringify({schema:'teloa.industry-load-upgrade/v1',request:input}));const response=exact(await call('industry-loads/upgrade',input),['superseded','successor']);const result={superseded:record(response.superseded),successor:record(response.successor)};if(result.superseded.id!==input.loadId||result.superseded.status!=='superseded'||result.successor.status!=='active'||result.successor.contentId!==input.candidateContentId||result.successor.upgrade?.loadId!==input.loadId)throw Error('行业模板升级响应与原请求不一致。');upgradeJournal?.clear();upgradePending=undefined;return result}catch(error){if(error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/source-unavailable','teloa/dependency-unavailable'].includes(String(error.code))){upgradeJournal?.clear();upgradePending=undefined}throw error}finally{upgradeBusy=false}}
  return {
   async previewKnowledgeReset(input:{loadId:string;expectedMappingHash:string;candidateContentId?:string;candidateContentHash?:string;choices?:IndustryUpdateChoices}){if(!uuid(input.loadId)||!hash(input.expectedMappingHash)||input.candidateContentId!==undefined&&(!uuid(input.candidateContentId)||!hash(input.candidateContentHash))||input.candidateContentHash!==undefined&&!input.candidateContentId)throw Error('知识覆盖预览参数不正确。');if(input.choices!==undefined)readIndustryUpdateChoices(input.choices);return readKnowledgeResetPreview(await call('industry-loads/knowledge-reset-preview',input))},

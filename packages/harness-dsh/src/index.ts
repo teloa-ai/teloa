@@ -1,3 +1,4 @@
+import {IndustryConfigurationUpgradeService} from '@teloa/backend'
 import {SkillProgramPermissionService,roleSkillProgramCandidates} from '@teloa/backend'
 import {skillProgramToolName} from '@teloa/contract'
 import {isDeepStrictEqual} from 'node:util'
@@ -1576,7 +1577,11 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   // 端口做成延迟取值，两者才能互指；升级之外的路径一次都不会读到它。
   const industryLoadService=async()=>{
    const {pool,service:resourceService}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity)
-   const loads:IndustryLoadService=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),new PlanService(pool,identity,market),{applyTemplateInTransaction:async(db,ownerId,input,outer)=>industryRoles.applyTemplateInTransaction(db,ownerId,input,outer),applySkillBindingsInTransaction:(db,ownerId,change,outer)=>industryRoles.applySkillBindingsInTransaction(db,ownerId,change,new RoleLifecycleService(pool,identity,{plans:new PlanService(pool,identity,market)}),outer)})
+   const loads:IndustryLoadService=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),new PlanService(pool,identity,market),{applyTemplateInTransaction:async(db,ownerId,input,outer)=>industryRoles.applyTemplateInTransaction(db,ownerId,input,outer),applySkillBindingsInTransaction:(db,ownerId,change,outer)=>industryRoles.applySkillBindingsInTransaction(db,ownerId,change,new RoleLifecycleService(pool,identity,{plans:new PlanService(pool,identity,market)}),outer)},undefined,async()=>{
+    const business=await businessDefinitionServices()
+    if(business.pool!==pool)throw new WorkError('teloa/unavailable','业务连接已变化，请重新核对升级。')
+    return new IndustryConfigurationUpgradeService({...business,market})
+   })
    const knowledge=new IndustryKnowledgeService(pool,identity,loads,new IndustryReferenceCatalog(pool,market,loads),resourceService)
    const industryRoles:IndustryRoleService=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),knowledge,new RoleService(pool,identity,{plans:new PlanService(pool,identity,market)}))
    return loads
@@ -3267,6 +3272,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     // browserOwner 仅由 /teloa 的宿主 peer 与 connection.browserPeer 比较产生；不读取 payload 声明。
     // 这套原件/历史 RPC 的正式调用方是工作台 UI；Agent 活动来源读取和自动产出仍走内部受管服务。
     if(artifactEndpoints.includes(endpoint)&&!browserOwner)throw new WorkError('teloa/forbidden','成果原件与审计操作仅供本人浏览器连接使用。')
+    if(endpoint==='industry-loads/upgrade'&&!browserOwner)throw new WorkError('teloa/forbidden','整包升级仅供本人浏览器操作。')
     const dispatch=()=>artifactEndpoints.includes(endpoint)?artifactHandler(endpoint,payload,signal):(groupDeliveryRecoveryEndpoints as readonly string[]).includes(endpoint)?ownerDeliveryRecovery(endpoint,payload,signal):dispatchTeloaEndpoint(endpoint,payload,signal)
     // 贴密钥闸先于任何持久化：被拒原文不进待恢复表；旧登记或恢复重放的同一请求被拒即删除。
     if(endpoint==='groups/messages/send'&&isRecord(payload)&&typeof payload.text==='string'){

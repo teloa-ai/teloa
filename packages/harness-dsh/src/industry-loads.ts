@@ -1,6 +1,6 @@
 import {readIndustryUnloadProgress,readIndustryUnloadRequest,readIndustryUnloadCancellation,type IndustryUnloadCancellation} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
-import {WorkError,isRecord,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,taskInput} from '@teloa/contract'
+import {WorkError,isRecord,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,readIndustryConfigurationReviewRequest,taskInput} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadPage} from '@teloa/backend'
 
 type Ports={cancelUnload?:(owner:string,input:unknown)=>Promise<unknown>;previewKnowledgeReset?:(owner:string,input:unknown)=>Promise<unknown>;create:(owner:string,input:unknown)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>;unload:(owner:string,input:unknown)=>Promise<unknown>;upgrade:(owner:string,input:unknown)=>Promise<unknown>}
@@ -112,12 +112,13 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
    return result
   }
   if(method==='industry-loads/upgrade'){
-   const input=taskInput(payload,['requestId','loadId','candidateContentId','expectedMappingHash','choices','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest'])
+   const input=taskInput(payload,['requestId','loadId','candidateContentId','expectedMappingHash','choices','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest','configurationReview'])
    if(input.knowledgeResetDigest!==undefined&&!hash(input.knowledgeResetDigest))throw new WorkError('teloa/invalid-input','知识覆盖确认摘要不正确。')
    if(input.skillAdoptionDigest!==undefined&&!hash(input.skillAdoptionDigest))throw new WorkError('teloa/invalid-input','技能采用确认摘要不正确。')
    if(input.applicationAdoptionDigest!==undefined&&!hash(input.applicationAdoptionDigest))throw new WorkError('teloa/invalid-input','应用采用确认摘要不正确。')
    if(!uuid(input.requestId)||!uuid(input.loadId)||!uuid(input.candidateContentId)||!hash(input.expectedMappingHash))throw new WorkError('teloa/invalid-input','升级请求身份、候选内容或映射指纹无效。')
    try{readIndustryUpdateChoices(input.choices)}catch{throw new WorkError('teloa/invalid-input','升级处理方式格式不正确。')}
+   if(input.configurationReview!==undefined)readIndustryConfigurationReviewRequest(input.configurationReview)
    const result=exact(await (await get()).upgrade(owner,payload),['superseded','successor'])
    const superseded=read(result.superseded,owner),successor=read(result.successor,owner)
    // 继任链必须闭合：旧加载已被替代、继任加载仍在生效、升级血缘指回旧加载且落在同一业务空间。

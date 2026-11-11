@@ -105,6 +105,7 @@ export class TeamPackageRestorationPlanner{
      verifiedConfigurations.set(adoption.version,fixed.hash)
     }
     if(verifiedConfigurations.get(adoption.version)!==adoption.hash)throw corrupt()
+    if(adoption.source)await applicationSources.content(adoption.source.contentId,adoption.source.contentHash)
    }
   }
   if(current.packages.some(p=>records.get(p.loadId)!.status!=='active'))throw stale()

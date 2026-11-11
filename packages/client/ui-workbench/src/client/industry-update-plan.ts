@@ -19,6 +19,7 @@ export function industryUpdateSubmission(context:IndustryUpdateContext,record:In
  const problem=industryUpdateChoiceProblem(diff,choices)
  if(problem)throw Error(problem)
  if(isIndustryManifest(candidate.manifest)&&candidate.manifest.resources.some(item=>['knowledge','skill'].includes(item.kind)&&item.required&&choices.resources[item.id]==='skip'))throw Error('必需知识或技能不能跳过，请保留当前采用或选择候选版本。')
+ if(isIndustryManifest(candidate.manifest)&&candidate.manifest.resources.some(item=>['application','business-configuration'].includes(item.kind)&&item.required&&choices.resources[item.id]==='skip'))throw Error('必需应用或业务配置不能跳过，请保留当前采用或选择候选版本。')
  for(const row of diff.resources)if(choices.resources[row.id]==='candidate'&&row.after&&['invalid','missing','unresolved'].includes(row.after.state))throw Error(row.title+'：候选内容尚未取得或无效。')
  for(const role of diff.localRoles.filter(row=>row.fields.length)){
   if(!['keep-local','use-template'].includes(choices.roles[role.id]||''))throw Error(role.name+'：请明确处理本地修改。')

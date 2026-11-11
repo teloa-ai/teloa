@@ -1,5 +1,5 @@
 import type {Pool} from 'pg'
-import {WorkError,isRecord,redactSecrets,readTaskCompletionPolicy} from '@teloa/contract'
+import {WorkError,isRecord,redactSecrets,readTaskCompletionPolicy,industryLoadUpgradeRequestMaxBytes,readIndustryConfigurationReviewRequest,readIndustryUpdateChoices} from '@teloa/contract'
 
 import {pendingRequestEndpoints,isPendingRequestEndpoint,type PendingRequestEndpoint} from '@teloa/contract'
 export {pendingRequestEndpoints,isPendingRequestEndpoint,type PendingRequestEndpoint} from '@teloa/contract'
@@ -26,8 +26,16 @@ function canonical(value:unknown):string{return JSON.stringify(value)}
 function safePayload(endpoint:RecoveryEndpoint,value:unknown):Record<string,unknown>{
  if(!isRecord(value)||!Object.hasOwn(value,'requestId')||!uuid(value.requestId))invalid('待恢复请求必须带有效的请求身份。')
  const json=canonical(value)
- if(json.length>maxRequestBytes)invalid('待恢复请求内容过大。')
+ if(json.length>(endpoint==='industry-loads/upgrade'?industryLoadUpgradeRequestMaxBytes:maxRequestBytes))invalid('待恢复请求内容过大。')
  const visit=(current:unknown,path:readonly string[]):void=>{
+  // 升级选择的键为资源身份，值仅允许固定枚举；名为 api-key 的业务资源仍可核对。
+  if(endpoint==='industry-loads/upgrade'&&path.length===1){
+   if(path[0]==='configurationReview'){readIndustryConfigurationReviewRequest(current);return}
+   if(path[0]==='choices'){
+    try{readIndustryUpdateChoices(current)}catch{invalid('升级处理方式格式不正确。')}
+    return
+   }
+  }
   if(Array.isArray(current)){current.forEach((item,index)=>visit(item,[...path,String(index)]));return}
   if(!isRecord(current))return
   // 正式计划的完成策略含授权版本号，不是凭据；只在精确路径复用契约校验，不按键名全局放行。

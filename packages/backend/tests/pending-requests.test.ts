@@ -1,22 +1,20 @@
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
-import {Pool} from './postgres-test-lifecycle.ts'
+import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {PendingRequestService,initializePendingRequests} from '../src/work/pending-requests.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const now='2026-09-18T00:00:00.000Z'
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializePendingRequests(pool)
 },{timeout:180_000})
-after(async()=>{await pool?.end();await container?.stop()})
+after(async()=>{await pool?.end();await stopTestContainer(container)})
 
 const input=(requestId=randomUUID())=>({requestId,fields:{name:'待核对数字员工'}})
 const fixture=()=>({owner:randomUUID(),service:new PendingRequestService(pool)})
@@ -104,6 +102,27 @@ test('凭据键按子串拦截：嵌套 credentials、*_TOKEN、privateKey 等�
 })
 
 const completionPolicy={kind:'verified',verifier:'system-digest',verifierVersion:1,authorizationVersion:1} as const
+test('整包升级可登记名称含凭据字样的资源选择，仅保存契约允许的枚举和摘要',async()=>{
+ const {owner,service}=fixture(),endpoint='industry-loads/upgrade'
+ const request={requestId:randomUUID(),loadId:randomUUID(),candidateContentId:randomUUID(),expectedMappingHash:'a'.repeat(64),
+  choices:{resources:{'api-key-settings':'candidate'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'},
+  configurationReview:{basis:'b'.repeat(64),choices:{'page:api-key-settings':'keep-local'},digest:'c'.repeat(64)},
+ }
+ await service.reserve(owner,endpoint,request,now)
+ assert.deepEqual((await service.readForRecovery(owner,request.requestId)).payload,request)
+ await service.reject(owner,request.requestId,'teloa/conflict',now)
+ await assert.rejects(service.reserve(owner,endpoint,{...request,configurationReview:{...request.configurationReview,digest:'d'.repeat(64)}},now),{code:'teloa/conflict'})
+ for(const changes of [
+  {choices:{...request.choices,resources:{'api-key-settings':'unexpected'}}},
+  {configurationReview:{...request.configurationReview,choices:{'page:api-key-settings':'unexpected'}}},
+  {configurationReview:{...request.configurationReview,apiKey:'synthetic'}},
+  {fields:{configurationReview:{'api-key-settings':'synthetic'}}},
+ ]){
+  const requestId=randomUUID()
+  await assert.rejects(service.reserve(owner,endpoint,{...request,...changes,requestId},now),{code:'teloa/invalid-input'})
+  await assert.rejects(service.readForRecovery(owner,requestId),{code:'teloa/not-found'})
+ }
+})
 const planInput=()=>({requestId:randomUUID(),planId:randomUUID(),expectedVersion:7,expectedConfigVersion:3,action:'update',fields:{title:'每日合成小结',goal:'整理本岗位当天的合成证据',dataScope:'当天本岗位',delivery:'私有日志',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'},notificationPolicy:'silent',completionPolicy}})
 
 test('计划完成策略版本按既有契约冻结：幂等恢复、预览与成功收讫保留原值',async()=>{

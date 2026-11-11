@@ -3,8 +3,8 @@ import {WorkError,taskInput,isBusinessScopeKey,readBusinessConfigurationManifest
 import {BusinessConfigurationStore,businessConfigurationHash,type BusinessConfigurationCurrent} from './business-configuration-store.ts'
 import {lockBusinessConfigurationRequests,type BusinessConfigurationActor,type BusinessConfigurationDraftService} from './business-configuration-drafts.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
-import {beginTeamConfigurationChange,finishTeamConfigurationChange,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
-import {businessConfigurationDependencyHash,verifiesBusinessConfigurationPreviewReceipt} from './business-configuration-preview-receipt.ts'
+import {assertTeamConfigurationChangeScopes,beginTeamConfigurationChange,finishTeamConfigurationChange,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
+import {businessConfigurationDependencyHash,issueBusinessConfigurationPreviewReceipt,verifiesBusinessConfigurationPreviewReceipt} from './business-configuration-preview-receipt.ts'
 import {prepareBusinessConfigurationDefinition,insertBusinessDefinitionVersion} from './business-definition-write.ts'
 import type {BusinessDefinitionSourceReader} from './business-definition-source.ts'
 import {lockBusinessRuntime,type BusinessRuntimeService} from './business-runtime.ts'
@@ -115,6 +115,17 @@ export class BusinessConfigurationService{
  }
  async apply(actor:BusinessConfigurationActor,input:unknown,signal?:AbortSignal):Promise<BusinessConfigurationResult>{
   return this.transaction(db=>this.applyInTransaction(db,actor,input,signal),signal)
+ }
+ /** 整包升级核对完成后，在其事务内保存采用草案并复用正式写口。 */
+ async applyPackageCandidateInTransaction(db:PoolClient,actor:BusinessConfigurationActor,input:{requestId:string;draftId:string;baseVersion:number;candidate:BusinessConfigurationCandidateV2;dependencyHash:string},outer:TeamConfigurationChangeSet):Promise<BusinessConfigurationResult>{
+  const {requestId,draftId,baseVersion,candidate,dependencyHash}=input,scope=candidate.scope
+  authorize(actor,scope)
+  await assertTeamConfigurationChangeScopes(db,actor.ownerId,[scope],outer)
+  const candidateHash=businessConfigurationHash(candidate),now=this.identity.now()
+  await db.query(`insert into teloa_business_configuration_drafts(owner_id,id,scope_id,revision,base_version,candidate,hash,status,created_at,updated_at)
+   values($1,$2,$3,1,$4,$5,$6,'draft',$7,$7)`,[actor.ownerId,draftId,scope,baseVersion,JSON.stringify(candidate),candidateHash,now])
+  const previewReceipt=issueBusinessConfigurationPreviewReceipt({ownerId:actor.ownerId,scope,draftId,revision:1,candidateHash,baseVersion,dependencyHash})
+  return this.applyInTransaction(db,actor,{requestId,draftId,expectedRevision:1,expectedBaseVersion:baseVersion,previewReceipt},undefined,outer)
  }
  /** 供业务方案在同一事务中采用配置与员工职责，校验与独立入口相同。 */
  async applyInTransaction(db:PoolClient,actor:BusinessConfigurationActor,input:unknown,signal?:AbortSignal,outer?:TeamConfigurationChangeSet):Promise<BusinessConfigurationResult>{

@@ -146,6 +146,7 @@ export {OfficialCatalogRemote,MARKET_INDEX_URL,marketIndexUrl,type OfficialCatal
 export {SkillInstallSource,type SkillInstallSourceInput,type SkillInstallSourceIdentity,type SkillInstallSourceBundle} from './market/skill-install-source.ts'
 export {createIndustryLoadSource,type IndustryLoadSource,type IndustryLoadSourceSnapshot,type IndustryLoadContent} from './work/industry-load-source.ts'
 export {IndustryLoadService,initializeIndustryLoads,type IndustryLoadResourceKind,type IndustryLoadItem,type IndustryLoadRecord,type IndustryLoadPage,type IndustryLoadStatus,type IndustryLoadUnloadBlocker,type IndustryLoadRolePort,type IndustryLoadUpgrade,type IndustryLoadEdition} from './work/industry-loads.ts'
+export {IndustryConfigurationUpgradeService} from './work/industry-configuration-upgrade.ts'
 export {TeamConfigurationRevisionService,initializeTeamConfigurationRevisions,type TeamConfigurationActor} from './work/team-configuration-revisions.ts'
 export {TeamConfigurationRestoreService,initializeTeamConfigurationRestores,type TeamConfigurationRestoreAuthority} from './work/team-configuration-restore.ts'
 export {TeamPackageRestorationPlanner} from './work/team-configuration-package-restore.ts'
