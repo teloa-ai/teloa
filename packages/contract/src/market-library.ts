@@ -2,6 +2,8 @@ import {isRecord,resourceId} from './resources.ts'
 import {WorkError} from './work-error.ts'
 import {readMarketResourceIdentity,type MarketResourceIdentity} from './market-resource-identity.ts'
 import {businessConfigurationLimits} from './business-configuration.ts'
+import {readIndustryDataSourceDefinition} from './industry-definitions.ts'
+import {businessSourceMappingLimits} from './business-source-mapping.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 import {readMarketTaxonomy,type MarketTaxonomy} from './market-taxonomy.ts'
 
@@ -23,11 +25,17 @@ export type MarketKnowledgePreparationReceipt={requestId:string;scope:string;ite
 export const marketTeamResourceKinds=['data-source','work-template','plan','business-action'] as const
 export const isMarketTeamResourceKind=(kind:unknown):kind is typeof marketTeamResourceKinds[number]=>marketTeamResourceKinds.some(value=>value===kind)
 export type MarketTeamAdoptionReceipt={requestId:string;scope:string;items:{entryId:string;loadId:string;itemInstanceId:string}[]}
+type MarketDataSourceEndpoint={sourceId:string;scopes:string[]}
+export type MarketDataSourceChange={
+ previous:MarketDataSourceEndpoint;candidate:MarketDataSourceEndpoint;
+ synchronizations:{id:string;title:string}[];
+}
 export type MarketTeamResourcePreview={
  scope:string;previewHash:string;items:{
   entryId:string;title:string;version:string;currentVersion?:string;
   dependencies:{kind:MarketLibraryKind;title:string;version:string}[];
   plansToPause:number;connectionsToPrepare:number;
+  dataSourceChange?:MarketDataSourceChange;
  }[]
 }
 export const marketKnowledgeSourcePrefix='market_knowledge_'
@@ -91,7 +99,7 @@ export function readMarketTeamResourcePreview(input:unknown):MarketTeamResourceP
  const title=(v:unknown):v is string=>typeof v==='string'&&!!v.trim()&&v.length<=120
  const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0
  const items=row.items.map(value=>{
-  const i=object(value,['entryId','title','version','currentVersion','dependencies','plansToPause','connectionsToPrepare'])
+  const i=object(value,['entryId','title','version','currentVersion','dependencies','plansToPause','connectionsToPrepare','dataSourceChange'])
   if(!uuid(i.entryId)||!title(i.title)||!version(i.version)||i.currentVersion!==undefined&&!version(i.currentVersion)||
    !Array.isArray(i.dependencies)||i.dependencies.length>500||!count(i.plansToPause)||!count(i.connectionsToPrepare))throw bad()
   const dependencies=i.dependencies.map(value=>{
@@ -99,11 +107,30 @@ export function readMarketTeamResourcePreview(input:unknown):MarketTeamResourceP
    if(!marketLibraryKinds.includes(d.kind as MarketLibraryKind)||!title(d.title)||!version(d.version))throw bad()
    return {kind:d.kind as MarketLibraryKind,title:d.title,version:d.version}
   })
+  const dataSourceChange=i.dataSourceChange===undefined?undefined:readMarketDataSourceChange(i.dataSourceChange)
+  if(dataSourceChange&&(!i.currentVersion||i.currentVersion===i.version||!i.connectionsToPrepare||
+    !dataSourceChange.previous.scopes.includes(String(row.scope))||!dataSourceChange.candidate.scopes.includes(String(row.scope))))throw bad()
   return {entryId:i.entryId.toLowerCase(),title:i.title,version:i.version,...(i.currentVersion?{currentVersion:i.currentVersion}:{}),dependencies,
-   plansToPause:i.plansToPause,connectionsToPrepare:i.connectionsToPrepare}
+   plansToPause:i.plansToPause,connectionsToPrepare:i.connectionsToPrepare,...dataSourceChange?{dataSourceChange}:{}}
  }).sort((a,b)=>a.entryId.localeCompare(b.entryId))
  const {scope}=readMarketTeamResourceSelection({scope:row.scope,entryIds:items.map(i=>i.entryId)})
  return {scope,previewHash:row.previewHash,items}
+}
+function readMarketDataSourceChange(input:unknown):MarketDataSourceChange{
+ const row=object(input,['previous','candidate','synchronizations'])
+ const endpoint=(value:unknown)=>{
+  const {sourceId,scopes}=object(value,['sourceId','scopes'])
+  const checked=readIndustryDataSourceDefinition({format:'teloa.data-source/v1',sourceId,scopes})
+  return {sourceId:checked.sourceId,scopes:checked.scopes}
+ }
+ if(!Array.isArray(row.synchronizations)||row.synchronizations.length>businessSourceMappingLimits.mappingsPerScope)throw bad()
+ const synchronizations=row.synchronizations.map(value=>{
+  const row=object(value,['id','title'])
+  if(!id(row.id)||typeof row.title!=='string'||!row.title.trim()||row.title.length>120)throw bad()
+  return {id:row.id,title:row.title}
+ })
+ if(new Set(synchronizations.map(row=>row.id)).size!==synchronizations.length)throw bad()
+ return {previous:endpoint(row.previous),candidate:endpoint(row.candidate),synchronizations}
 }
 export const readMarketKnowledgePreparation=readMarketLibraryTeamSelection
 export function readMarketTeamAdoptionReceipt(input:unknown):MarketTeamAdoptionReceipt{

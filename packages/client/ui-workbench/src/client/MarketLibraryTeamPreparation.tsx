@@ -92,6 +92,15 @@ function Preparation(props:Props&{label:string}){
      {!!item.dependencies.length&&<small>{item.dependencies.map(dependency=>dependency.title+' '+dependency.version).join(' · ')}</small>}
      {!!item.plansToPause&&<small>{c('停止接收新工作的计划','Plans that will stop accepting new work')} {item.plansToPause}</small>}
      {!!item.connectionsToPrepare&&<small>{c('需准备的连接','Connections to set up')} {item.connectionsToPrepare}</small>}
+     {item.dataSourceChange&&<div className={css.sourceChange}>
+      <small>{c('原来源','Previous source')} {item.dataSourceChange.previous.sourceId} · {item.dataSourceChange.previous.scopes.join('、')}</small>
+      <small>{c('待核验来源','Source to verify')} {item.dataSourceChange.candidate.sourceId} · {item.dataSourceChange.candidate.scopes.join('、')}</small>
+      {!!item.dataSourceChange.synchronizations.length&&<details>
+       <summary>{c('引用原来源的采集规则','Sync rules using the previous source')} {item.dataSourceChange.synchronizations.length}</summary>
+       {item.dataSourceChange.synchronizations.map(rule=><small key={rule.id}>{rule.title} · {rule.id}</small>)}
+       <p>{c('在业务配置中预览并采用采集规则的变更。','Preview and apply changes to these rules in the business configuration.')}</p>
+      </details>}
+     </div>}
     </li>)}</ul>
    </section>}
    <button type="submit" disabled={blocked||!targets.some(target=>target.scope===scope)||!chosen.length||chosen.length>100}>

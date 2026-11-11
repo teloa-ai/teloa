@@ -1,5 +1,5 @@
 import type {PoolClient} from 'pg'
-import {WorkError,industryUpdateCanonical,marketResourceIdentityKey,readIndustryDataSourceDefinition,type IndustryUpdateChoices} from '@teloa/contract'
+import {WorkError,industryUpdateCanonical,marketResourceIdentityKey,readIndustryDataSourceDefinition,type IndustryUpdateChoices,type MarketDataSourceChange} from '@teloa/contract'
 import {validateManifest,type MarketContent} from '../market/content-store.ts'
 import type {teamResourceAdoptionContent} from '../market/team-resource-adoption.ts'
 import {marketResourceArtifactHash} from '../market/resource-releases.ts'
@@ -32,9 +32,11 @@ function connectionDefinition(content:MarketContent,resource:Resource){
  const file=content.files.find(file=>file.path===path)
  if(!file||file.bytes.byteLength>128*1024)throw corrupt()
  const body:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(file.bytes))
- const definition=resource.kind==='data-source'?readIndustryDataSourceDefinition(body):readIndustryExecutionToolDefinition(body)
- const binding='sourceId' in definition?{sourceId:definition.sourceId,scopes:[...definition.scopes].sort()}:definition
- return industryUpdateCanonical([binding,resource.modelDependencies??[]])
+ if(resource.kind==='data-source'){
+  const {sourceId,scopes}=readIndustryDataSourceDefinition(body)
+  return {kind:'data-source',binding:{sourceId,scopes:[...scopes].sort()},models:resource.modelDependencies??[]} as const
+ }
+ return {kind:'execution-tool',binding:readIndustryExecutionToolDefinition(body),models:resource.modelDependencies??[]} as const
 }
 
 /** 只沿用同一固定定义仍在使用的连接及技能安装。新增能力在继任加载上单独准备。 */
@@ -45,19 +47,22 @@ export async function prepareStandaloneResourceUpgrade(db:PoolClient,owner:strin
  const choices:IndustryUpdateChoices={resources:{},roles:{},relations:'keep',entrypoints:'candidate',positioning:'candidate'}
  const carried=new Map<string,string>()
  const detach:{table:string;itemInstanceId:string}[]=[]
+ let sourceChange:Omit<MarketDataSourceChange,'synchronizations'>|undefined
  for(const item of current.items){
   const old=before.get(item.localId),next=after.get(item.localId===current.standaloneResourceId?root:item.localId)
   if(!old?.identity)throw corrupt()
-  const unchanged=next?.identity&&next.kind===old.kind&&marketResourceIdentityKey(next.identity)===marketResourceIdentityKey(old.identity)&&
-   (isConnector(item.kind)?connectionDefinition(base,old)===connectionDefinition(original,next):
+  const sameIdentity=next?.identity&&next.kind===old.kind&&marketResourceIdentityKey(next.identity)===marketResourceIdentityKey(old.identity)
+  const beforeConnection=sameIdentity&&isConnector(item.kind)?connectionDefinition(base,old):undefined
+  const afterConnection=beforeConnection&&next?connectionDefinition(original,next):undefined
+  const unchanged=sameIdentity&&next&&(beforeConnection?industryUpdateCanonical(beforeConnection)===industryUpdateCanonical(afterConnection):
     next.id===old.id&&next.version===old.version&&artifact(base,old)===artifact(original,next))
   if(!unchanged)choices.resources[item.localId]=next?'candidate':'detach'
+  if(!unchanged&&beforeConnection?.kind==='data-source'&&afterConnection?.kind==='data-source')
+   sourceChange={previous:beforeConnection.binding,candidate:afterConnection.binding}
   if(!isConnector(item.kind)||!['active','instantiated'].includes(item.status))continue
   const holder=item.carriedFrom??item.instanceId
   if(unchanged&&next)carried.set(next.id,holder)
-  else if(item.kind==='data-source'){
-   throw new WorkError('teloa/conflict','此数据源已有连接，候选定义不同。请先核对来源变更及现有数据的迁移计划。',{reason:'standalone-data-source-migration'})
-  }else{
+  else{
    const shared=(await db.query(`select 1 from teloa_industry_load_items i join teloa_industry_loads l on l.id=i.load_id
     where l.owner_id=$1 and l.status='active' and l.id<>$2 and coalesce(i.carried_from,i.instance_id)=$3 limit 1`,[owner,current.id,holder])).rowCount
    if(!shared)detach.push({table:detachTableByKind[item.kind],itemInstanceId:holder})
@@ -72,7 +77,7 @@ export async function prepareStandaloneResourceUpgrade(db:PoolClient,owner:strin
  const blockers=await industryUpgradePlanBlockers(db,owner,current.id,tables)
  if(blockers.length)throw new WorkError('teloa/conflict','此自动化仍有尚未固定执行版本或结果未知的工作，请先处理这些工作。',{blockers})
  const skills=await previewIndustrySkillUpgrade(db,owner,current,{id:original.id,hash:original.hash},choices,lock)
- return {choices,carried,detach,tables,plans,skills,plansToPause:plans.filter(plan=>plan.state==='active'&&!plan.trigger_retirement).length,
+ return {choices,carried,detach,tables,plans,skills,sourceChange,plansToPause:plans.filter(plan=>plan.state==='active'&&!plan.trigger_retirement).length,
   connectionsToPrepare:candidate.resources.filter(resource=>connectorKinds.some(kind=>kind===resource.kind)&&
    !current.items.some(item=>(item.carriedFrom??item.instanceId)===carried.get(resource.id)&&item.status==='active')).length}
 }

@@ -74,9 +74,6 @@ export function localizeWorkError(locale: string, error: unknown): string {
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='project-archived')return translateMessage(locale,'project.newWorkArchived')
   if(codeOf(error)==='teloa/forbidden'&&detailsFieldOf(error,'reason')==='project-member-required')return translateMessage(locale,'error.projectMemberRequired')
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='builder-scope-unconfigured')return translateMessage(locale,'business.builder.unconfigured')
-  if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='standalone-data-source-migration')return locale.startsWith('zh')
-    ? '此数据源已连接。切换版本前请先核对新来源和已有数据的迁移计划。'
-    : 'This data source is connected. Review the new source and the migration plan for existing data before switching versions.'
   if(codeOf(error)==='teloa/dependency-unavailable'){
     const reason=detailsFieldOf(error,'reason')
     const title=detailsFieldOf(error,'title')

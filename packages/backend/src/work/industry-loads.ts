@@ -153,6 +153,7 @@ type MarketResourceAdoptionPlan={
  candidate?:ReturnType<typeof teamResourceAdoptionContent>;
  current?:IndustryLoadRecord;
  upgrade?:Awaited<ReturnType<typeof prepareStandaloneResourceUpgrade>>;
+ dataSourceChange?:MarketTeamResourcePreview['items'][number]['dataSourceChange'];
 }
 type LoadConfiguration={scope:string;version:number;hash:string;recordAdoption?:boolean;source?:TeamPackageConfigurationSource}
 function sourceSnapshot(value:unknown):ResolvedIndustryLoadSourceSnapshot{
@@ -395,6 +396,7 @@ export class IndustryLoadService{
   const plans:MarketResourceAdoptionPlan[]=[],originals=new Map<string,MarketContent>()
   const replacing=new Set(existing.filter(row=>entries.some(entry=>entry.identity!.namespace===row.namespace&&entry.identity!.name===row.name&&entry.version!==row.version)).map(row=>row.load_id))
   let definitions:BusinessDefinitionBundleVersioned[]|undefined,actionIds:Set<string>|undefined
+  const scopeDefinitions=async()=>definitions??=await new BusinessDefinitionSourceReader(market,this,{activeSourceIds},new BusinessLocalDefinitionService(this.pool,this.identity),new BusinessConfigurationStore(this.pool)).forScopeVersioned(db,ownerId,scope)
   const fixed=async(contentId:string)=>{
    const content=originals.get(contentId)??await market.getInTransaction(db,actor,{contentId},lock)
    originals.set(contentId,content);return content
@@ -420,10 +422,10 @@ export class IndustryLoadService{
    assertCurrent()
    const original=await fixed(entry.source.contentId),candidate=teamResourceAdoptionContent(original,entry,scope,entry.id)
    if(candidate.action){
-    definitions??=await new BusinessDefinitionSourceReader(market,this,{activeSourceIds},new BusinessLocalDefinitionService(this.pool,this.identity),new BusinessConfigurationStore(this.pool)).forScopeVersioned(db,ownerId,scope)
-    actionIds??=new Set([...definitions.flatMap(bundle=>bundle.actions.map(action=>action.definition.id)),
+    const bundles=await scopeDefinitions()
+    actionIds??=new Set([...bundles.flatMap(bundle=>bundle.actions.map(action=>action.definition.id)),
      ...(await readStandaloneBusinessActions(db,ownerId,scope)).filter(action=>!replacing.has(action.source.loadId)).map(action=>action.definition.id)])
-    assertBusinessActionObject(candidate.action,definitions.flatMap(bundle=>bundle.objectTypes).find(record=>record.definition.id===candidate.action!.objectType))
+    assertBusinessActionObject(candidate.action,bundles.flatMap(bundle=>bundle.objectTypes).find(record=>record.definition.id===candidate.action!.objectType))
     if(actionIds.has(candidate.action.id))throw new WorkError('teloa/conflict','此业务已使用同标识的动作，请先核对当前采用。')
     actionIds.add(candidate.action.id)
    }
@@ -432,16 +434,21 @@ export class IndustryLoadService{
    const base=await fixed(current.contentId)
    if(base.hash!==current.contentHash)throw corrupt()
    const upgrade=await prepareStandaloneResourceUpgrade(db,ownerId,current,base,original,candidate,entry.source.resourceId,lock)
-   plans.push({entry,current,candidate,upgrade})
+   const dataSourceChange=upgrade.sourceChange
+   const synchronizations=dataSourceChange?(await scopeDefinitions()).flatMap(bundle=>bundle.mappings
+    .filter(({definition:{source}})=>source.kind==='business-data-port'&&source.sourceId===dataSourceChange.previous.sourceId)
+    .map(({definition:{id,title}})=>({id,title}))).sort((a,b)=>a.id.localeCompare(b.id)):[]
+   plans.push({entry,current,candidate,upgrade,...dataSourceChange?{dataSourceChange:{...dataSourceChange,synchronizations}}:{}})
   }
   return plans
  }
  private async marketAdoptionPreview(db:PoolClient,ownerId:string,scope:string,plans:readonly MarketResourceAdoptionPlan[]):Promise<MarketTeamResourcePreview>{
-  const items=plans.map(({entry,current,candidate,upgrade})=>({entryId:entry.id,title:entry.title,version:entry.version,...current?{currentVersion:current.templateVersion}:{},
+  const items=plans.map(({entry,current,candidate,upgrade,dataSourceChange})=>({entryId:entry.id,title:entry.title,version:entry.version,...current?{currentVersion:current.templateVersion}:{},
    dependencies:(candidate?.resources??current?.items.map(item=>({...item,id:item.localId}))??[])
     .filter(item=>item.id!==(candidate?entry.source.resourceId:current?.standaloneResourceId)).map(({kind,title,version})=>({kind,title,version})),
    plansToPause:upgrade?.plansToPause??0,connectionsToPrepare:upgrade?.connectionsToPrepare??
-    candidate?.resources.filter(item=>item.kind==='data-source'||item.kind==='execution-tool').length??0}))
+    candidate?.resources.filter(item=>item.kind==='data-source'||item.kind==='execution-tool').length??0,
+   ...dataSourceChange?{dataSourceChange}:{}}))
   const composition=await readTeamConfigurationCompositionInTransaction(db,ownerId,scope)
   const revisionHash=(await db.query('select record_hash from teloa_team_configuration_heads where owner_id=$1 and scope=$2',[ownerId,scope])).rows[0]?.record_hash??null
   const states=plans.map(({entry,current,upgrade})=>[entry.id,entry.source,entry.artifactHash,current?.id??null,current?.mappingHash??null,

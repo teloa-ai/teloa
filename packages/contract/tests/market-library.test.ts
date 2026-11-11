@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryPage,type MarketLibraryEntry} from '../src/market-library.ts'
-import {readMarketKnowledgePreparation,readMarketKnowledgePreparationReceipt} from '../src/market-library.ts'
+import {readMarketKnowledgePreparation,readMarketKnowledgePreparationReceipt,readMarketTeamResourcePreview} from '../src/market-library.ts'
 const target={contentId:randomUUID(),contentHash:'a'.repeat(64)}
 const entry:MarketLibraryEntry={id:randomUUID(),resourceKey:'b'.repeat(64),identity:{namespace:'example',name:'method'},kind:'skill',version:'1.0.0',artifactHash:'c'.repeat(64),title:'方法',source:{...target,resourceId:'method'},installedAt:'2026-11-08T12:00:00.000Z'}
 test('单项批量安装只固定内容与模块，规范化顺序，不接受团队、凭据或权限字段',()=>{
@@ -33,4 +33,17 @@ test('加入知识的请求只接受固定安装和一个目标业务，回执�
  }
  const resourceId=randomUUID(),items=command.entryIds.map(entryId=>({entryId,resourceId}))
  assert.throws(()=>readMarketKnowledgePreparationReceipt({requestId:command.requestId,scope:command.scope,items}),{code:'teloa/invalid-input'})
+})
+test('数据源切换预览固定目标范围、候选连接和引用规则',()=>{
+ const dataSourceChange={previous:{sourceId:'ledger-a',scopes:['soc']},candidate:{sourceId:'ledger-b',scopes:['soc']},
+  synchronizations:[{id:'ledger-sync',title:'账目采集'}]}
+ const item={entryId:entry.id,title:'账目数据源',version:'2.0.0',currentVersion:'1.0.0',dependencies:[],plansToPause:0,connectionsToPrepare:1,dataSourceChange}
+ const preview={scope:'soc',previewHash:'a'.repeat(64),items:[item]}
+ assert.deepEqual(readMarketTeamResourcePreview(preview),preview)
+ for(const change of [
+  {...dataSourceChange,previous:{...dataSourceChange.previous,credential:'secret'}},
+  {...dataSourceChange,candidate:{...dataSourceChange.candidate,scopes:['ops']}},
+  {...dataSourceChange,synchronizations:[...dataSourceChange.synchronizations,...dataSourceChange.synchronizations]},
+ ])assert.throws(()=>readMarketTeamResourcePreview({...preview,items:[{...item,dataSourceChange:change}]}),{code:'teloa/invalid-input'})
+ assert.throws(()=>readMarketTeamResourcePreview({...preview,items:[{...item,connectionsToPrepare:0}]}),{code:'teloa/invalid-input'})
 })
