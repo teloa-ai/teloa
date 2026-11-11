@@ -88,20 +88,33 @@ async function sourceFixture(incremental=false){
 }
 
 test('正式记录页区分当前、旧采集及本地记录；恢复后只在重新采集时恢复当前归属，归档和固定历史独立可读',async()=>{
- const f=await sourceFixture(),query={scope:f.scope,type:'ticket',limit:20,collection:'all' as const}
+ const f=await sourceFixture(),baselineDirectory={scope:f.scope,type:'ticket',limit:20},query={...baselineDirectory,collection:'all' as const}
  f.setItems([{state:'新建'},{state:'完成'}]);await f.run()
  const a=await f.records.list(f.actor,query);assert.equal(a.items.length,2);assert.ok(a.collection!.items.every(row=>row.status==='current'))
+ const aGeneration=(await f.records.baselines(f.actor,baselineDirectory)).items.find(row=>row.current)!.generation
  const local=await f.records.create(f.actor,f.create())
  await f.changeSource('index=B')
  assert.equal((await f.records.list(f.actor,{...query,collection:'current'})).items.length,0)
  assert.deepEqual((await f.records.list(f.actor,{...query,collection:'previous'})).items.map(row=>row.id),a.items.map(row=>row.id))
  f.setItems([{state:'新建'}]);await f.run()
  const b=await f.records.list(f.actor,{...query,collection:'current'});assert.equal(b.items.length,1);assert.ok(!a.items.some(row=>row.id===b.items[0]!.id))
+ const bGeneration=(await f.records.baselines(f.actor,baselineDirectory)).items.find(row=>row.current)!.generation
  await f.restore.confirm(f.actor,await f.command(f.a))
  assert.equal((await f.records.list(f.actor,{...query,collection:'previous'})).items.length,3)
  await f.run()
  const current=await f.records.list(f.actor,{...query,collection:'current'});assert.equal(current.items.length,1);assert.ok(a.items.some(row=>row.id===current.items[0]!.id))
  const previous=await f.records.list(f.actor,{...query,collection:'previous'});assert.equal(previous.items.length,2);assert.ok(previous.items.every(row=>!row.deletedAt))
+ const baselineQuery={...query,limit:1,baseline:{mappingId:'sync',generation:aGeneration}}
+ const first=await f.records.list(f.actor,baselineQuery);assert.ok(first.nextCursor);assert.deepEqual(first.collection?.baseline,baselineQuery.baseline)
+ const second=await f.records.list(f.actor,{...baselineQuery,cursor:first.nextCursor})
+ assert.deepEqual([...first.items,...second.items].map(row=>row.id),a.items.map(row=>row.id))
+ assert.deepEqual((await f.records.list(f.actor,{...query,baseline:{mappingId:'sync',generation:bGeneration}})).items,b.items)
+ await assert.rejects(f.records.list(f.actor,{...baselineQuery,cursor:first.nextCursor,baseline:{mappingId:'sync',generation:bGeneration}}),{code:'teloa/conflict'})
+ const directory=await f.records.baselines(f.actor,{...baselineDirectory,limit:1})
+ assert.ok(directory.nextCursor);assert.equal(directory.items[0]!.current,true)
+ const directoryNext=await f.records.baselines(f.actor,{...baselineDirectory,limit:1,cursor:directory.nextCursor})
+ assert.equal(directoryNext.items[0]!.generation,bGeneration);assert.equal(directoryNext.items[0]!.current,false)
+ await assert.rejects(f.records.baselines({...f.actor,scopeIds:[]},baselineDirectory),{code:'teloa/forbidden'})
  assert.equal((await f.records.get(f.actor,{scope:f.scope,type:'ticket',id:previous.items[0]!.id,version:1})).version,1)
  const archived=await f.records.archive(f.actor,{requestId:randomUUID(),scope:f.scope,type:'ticket',id:local.id,expectedVersion:local.version})
  assert.equal((await f.records.list(f.actor,{...query,collection:'local'})).items.length,0)
@@ -111,6 +124,7 @@ test('正式记录页区分当前、旧采集及本地记录；恢复后只在�
  for(const collection of ['all','current','previous','unclassified','local'])await f.records.list(f.actor,{...query,collection})
  assert.deepEqual(await rows(f.owner,[...configurationTables,...preservedTables]),before);assert.equal(f.calls.length,calls,'列表不联网、不同步、不补写归属')
 })
+
 
 test('分页绑定来源基线及筛选，普通同步不废弃游标，A→B→A 与撤下映射拒绝拼接旧列表',async()=>{
  const f=await sourceFixture();f.setItems([{state:'新建'},{state:'完成'}]);await f.run()
@@ -184,6 +198,35 @@ test('新同步基线仍核对同一连接的历史账号证据，换账号不�
  const f=await sourceFixture();await f.run();await f.changeSource('index=B');f.setBinding('b'.repeat(64));const calls=f.calls.length,denied=await f.run();assert.equal(denied.error?.code,'teloa/source-conflict');assert.equal(f.calls.length,calls)
  await f.restore.confirm(f.actor,await f.command(f.a));assert.equal((await f.run()).error?.code,'teloa/source-conflict');assert.equal(f.calls.length,calls)
  await pool.query('update teloa_business_sync_cursors set backoff_until=null where owner_id=$1',[f.owner]);f.setBinding('a'.repeat(64));assert.equal((await f.run()).status,'ok');assert.equal(f.calls.length,calls+1)
+})
+
+test('本人采用新规则后可切换同名连接的上游账号，外部编号相同也分别保存，回退不重复采集',async()=>{
+ const f=await sourceFixture(true)
+ assert.equal((await f.run()).upserted,1)
+ const [original]=await f.snapshots(),calls=f.calls.length
+ f.setBinding('b'.repeat(64))
+ assert.equal((await f.run()).error?.code,'teloa/source-conflict')
+ assert.equal(f.calls.length,calls)
+ const replacement={...f.mapping,id:'sync-other-account',title:'新账号采集'}
+ await f.change({removeDefinitions:[{kind:'source-mapping',localId:f.mapping.id}],upsertDefinitions:[{kind:'source-mapping',definition:replacement}]})
+ const target={scope:f.scope,mappingId:replacement.id}
+ const rule=await f.sync.rules.get(f.actor,target)
+ assert.equal(rule.enabled,false)
+ await f.runtime.setSync(f.actor,{scope:f.scope,enabled:true,expectedRevision:1,requestId:randomUUID()})
+ await f.sync.rules.set(f.actor,{...target,expectedRevision:rule.revision,enabled:true,requestId:randomUUID()})
+ assert.equal((await f.sync.run(f.actor,{...target,trigger:'schedule'})).upserted,1)
+ assert.equal(f.calls.at(-1)?.cursor,undefined)
+ const combined=await f.snapshots()
+ assert.equal(combined.length,2)
+ assert.deepEqual(combined.find(row=>row.object_id===original.object_id),original)
+ assert.deepEqual((await f.baseline()).at(-1)?.previous_state.progress?.cursor,'2026-11-01T00:00:00.000Z')
+ assert.equal((await pool.query('select count(*)::int n from teloa_business_sync_mapping_migrations where owner_id=$1',[f.owner])).rows[0].n,0)
+
+ await f.restore.confirm(f.actor,await f.command(f.a))
+ f.setBinding('a'.repeat(64))
+ assert.equal((await f.run()).upserted,0)
+ assert.equal(f.calls.at(-1)?.cursor,undefined)
+ assert.deepEqual(await f.snapshots(),combined)
 })
 
 test('基线、游标和启停切换任一步失败，整份业务恢复回滚；新基线历史损坏时拒绝猜测',async()=>{

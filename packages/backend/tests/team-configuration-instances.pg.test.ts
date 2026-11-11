@@ -61,10 +61,10 @@ after(async()=>{await pool?.end();await stopTestContainer(container)})
 function instances(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v7');return revision.snapshot.packageInstances}
 async function fixture(){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),history=new TeamConfigurationRevisionService(pool),actor={ownerId:owner,scopeIds:['SOC']}
- const importPack=async(version='1.0.0',suffix='',id='instance-config')=>{
+ const importPack=async(version='1.0.0',suffix='',id='instance-config',sourceId=definitions['data-source'].sourceId)=>{
   const namespace='example.'+id,resources=kinds.map(kind=>({id:kind,identity:{namespace,name:kind},kind,title:kind,version,required:false,source:{kind:'local',path:kind+'.json'}}))
   const manifest={format:'teloa.business-package/v5',identity:{namespace,name:id},purpose:'team',id,title:'实例配置',version,scope:'SOC',domain:'SOC',description:'组合验收'+suffix,resources,relations:[],entrypoints:[]}
-  const files=[{path:'teloa.json',bytes:new TextEncoder().encode(JSON.stringify(manifest))},...kinds.map(kind=>({path:kind+'.json',bytes:new TextEncoder().encode(JSON.stringify({...definitions[kind],...(kind==='data-source'&&suffix?{sourceNoun:suffix}:{})}))}))]
+  const files=[{path:'teloa.json',bytes:new TextEncoder().encode(JSON.stringify(manifest))},...kinds.map(kind=>({path:kind+'.json',bytes:new TextEncoder().encode(JSON.stringify({...definitions[kind],...kind==='data-source'?{sourceId,...suffix?{sourceNoun:suffix}:{}}:{}}))}))]
   return (await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'实例配置验收'},manifestPath:'teloa.json',files,references:[]})).content
  }
  const content=await importPack(),load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'new',spaceId:randomUUID(),name:'安全运营'}}),probe={calls:0,after:undefined as (()=>Promise<void>)|undefined}
@@ -222,7 +222,7 @@ test('整包跨版本恢复四类固定实例，沿用仍有效的实例，已�
  const registered=(await f.current()).revision!
  const original=[]
  for(const kind of kinds)original.push(await attach(f.load,kind,false))
- const target=(await f.current()).revision!,candidate=await f.importPack('2.0.0','新版')
+ const target=(await f.current()).revision!,candidate=await f.importPack('2.0.0','新版','instance-config','new-security-alerts')
  const choices={resources:{'data-source':'candidate',mcp:'candidate','execution-tool':'keep',plugin:'candidate'},relations:'keep',entrypoints:'keep',positioning:'candidate',roles:{}}
  const {successor}=await f.loads.upgrade(f.owner,{requestId:randomUUID(),loadId:f.load.id,candidateContentId:candidate.id,expectedMappingHash:f.load.mappingHash,choices})
  const next=[]
@@ -262,7 +262,7 @@ test('整包跨版本恢复四类固定实例，沿用仍有效的实例，已�
  assert.equal(receipt.result.version,before.version+1)
  assert.deepEqual(await f.history.get(f.actor,{scope,version:target.version}),target)
  const selected=instances(receipt.result).filter(item=>item.loadId!==unrelated.id)
- assert.deepEqual(selected.map(item=>item.instanceId).sort(),original.map(item=>item.instance.id).sort())
+ assert.deepEqual(selected.map(item=>item.instanceId),original.filter(item=>item.kind==='execution-tool').map(item=>item.instance.id))
  for(const item of next)assert.equal((await f.services[item.kind].get(f.owner,{instanceId:item.instance.id})).state,'detached')
  for(const item of original.filter(row=>row.kind!=='execution-tool'))assert.equal((await f.services[item.kind].get(f.owner,{instanceId:item.instance.id})).state,'detached')
  await assert.rejects(f.plugin.reconcile(f.owner,{instanceId:original.find(item=>item.kind==='plugin')!.instance.id}),{code:'teloa/conflict'})
@@ -274,11 +274,30 @@ test('整包跨版本恢复四类固定实例，沿用仍有效的实例，已�
   await db.query('commit')
  }catch(error){await db.query('rollback');throw error}finally{db.release()}
  assert.equal(f.probe.calls,probes)
+ const restoredLoad=await f.loads.get(f.owner,{loadId:receipt.packageLayout!.plan.restored[0]!.loadId})
+ for(const item of restoredLoad.items.filter(row=>row.kind!=='execution-tool')){
+  assert.equal(item.carriedFrom,undefined)
+  assert.equal(item.status,'pending-adapter')
+ }
+ const reconnected=await attach(restoredLoad,'data-source')
+ assert.equal(reconnected.kind,'data-source')
+ assert.equal(reconnected.instance.state,'active')
+ assert.notEqual(reconnected.instance.id,original.find(item=>item.kind==='data-source')!.instance.id)
+ assert.equal(reconnected.instance.binding?.sourceId,'security-alert-http')
+ const reconnectedMcp=await attach(restoredLoad,'mcp')
+ assert.equal(reconnectedMcp.instance.state,'active')
+ const reinstalled=await attach(restoredLoad,'plugin')
+ assert.equal(reinstalled.instance.state,'active')
+ assert.deepEqual(await f.history.get(f.actor,{scope,version:target.version}),target)
+ assert.deepEqual(await service.confirm(f.actor,receipt.request),receipt)
 
  const undo=await api.preview(scope,before.version)
  assert.deepEqual(undo.blockers,[])
  const undone=await api.confirm(undo)
- assert.deepEqual(instances(undone.result).map(row=>row.instanceId).sort(),instances(before).map(row=>row.instanceId).sort())
+ assert.deepEqual(instances(undone.result).map(row=>row.instanceId).sort(),[retained.id,restoredTool.instanceId].sort())
+ const redone=await f.loads.get(f.owner,{loadId:undone.packageLayout!.plan.restored[0]!.loadId})
+ const newSource=await attach(redone,'data-source')
+ assert.equal(newSource.kind,'data-source');assert.equal(newSource.instance.binding?.sourceId,'new-security-alerts')
  const unprepared=await api.preview(scope,empty.version)
  assert.deepEqual(unprepared.blockers,[])
  const reset=await api.confirm(unprepared)

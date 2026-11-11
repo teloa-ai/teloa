@@ -67,6 +67,7 @@ async function fixture(){
   async archive(input:any){calls.push({op:'archive',input});return {...snapshot(input.expectedVersion+1),deletedAt:'2026-09-29T01:00:00.000Z'}},
   async receipt(input:any){calls.push({op:'receipt',input});if(receiptFails)throw Error('仍离线');return receipts.get(input.requestId)??null},
   async get(input:any){calls.push({op:'get',input});return snapshot(input.version??3)},
+  async baselines(){throw Error('未打开同步基线')},
   async list(){return {schema:'teloa.business-data-page/v1' as const,sourceId:'records',capturedAt:'2026-09-29T00:00:00.000Z',items:[]}},
  }
  const flow=new BusinessRecordFlow(api,()=> '12345678-1234-4234-8234-'+String(++counter).padStart(12,'0')),session=flow.forTarget('SOC','ticket')

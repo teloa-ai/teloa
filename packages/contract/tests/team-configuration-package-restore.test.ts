@@ -39,7 +39,11 @@ test('包内实例恢复只接受历史采用，并核对待准备及待解除�
  assert.deepEqual(readTeamPackageRestoration(plan,current,target),plan)
  const unselected=structuredClone(plan)
  unselected.restored[0]!.items.find(item=>item.sourceItemId===instance.itemInstanceId)!.carriedFrom=null
- assert.throws(()=>readTeamPackageRestoration(unselected,current,target))
+ assert.deepEqual(readTeamPackageRestoration(unselected,current,target),unselected)
+ const restored=materializeTeamPackageRestoration(current,target,unselected)
+ assert.ok('packageInstances'in restored)
+ assert.deepEqual(restored.packageInstances,[])
+ assert.throws(()=>readTeamPackageRestoration({...unselected,instanceAdoptions:{...plan.instanceAdoptions,needsPreparation:[]}},current,target))
  for(const needsPreparation of [[id(9999)],[instance.instanceId,instance.instanceId]]){
   assert.throws(()=>readTeamPackageRestoration({...plan,instanceAdoptions:{...plan.instanceAdoptions,needsPreparation}},current,target))
  }

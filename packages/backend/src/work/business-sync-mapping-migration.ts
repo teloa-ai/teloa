@@ -38,7 +38,7 @@ const objectType=(configuration:BusinessConfigurationCurrent,id:string)=>{const 
 const identity=(mapping:BusinessSourceMappingDefinition)=>({domain:mapping.domain,objectType:mapping.objectType,source:mapping.source,primaryKey:mapping.primaryKey,mapping:mapping.mapping})
 
 /** 只承接正式配置中一对一移除/新增且身份提取相同的映射；并行、外来和歧义定义不迁移。 */
-export async function mappingReplacementProof(db:PoolClient,pool:Pool,owner:string,scope:string,mapping:BusinessSourceMappingDefinition,type:BusinessObjectTypeDefinition):Promise<MappingReplacementProof|undefined>{
+export async function mappingReplacementProof(db:PoolClient,pool:Pool,owner:string,scope:string,mapping:BusinessSourceMappingDefinition,type:BusinessObjectTypeDefinition,timestampBasis:string):Promise<MappingReplacementProof|undefined>{
  if(!(await db.query('select configuration_managed from teloa_business_scopes where owner_id=$1 and scope=$2',[owner,scope])).rows[0]?.configuration_managed)return undefined
  const store=new BusinessConfigurationStore(pool),current=await store.currentInTransaction(db,owner,scope)
  if(!current)return undefined
@@ -59,6 +59,12 @@ export async function mappingReplacementProof(db:PoolClient,pool:Pool,owner:stri
   if(removed.length!==1||added[0]?.id!==selected.id||!isDeepStrictEqual(objectType(before,type.id),objectType(after,type.id)))break
   const predecessor=removed[0]!
   if(active.has(predecessor.id)||seen.has(predecessor.id))break
+  if(predecessor.source.kind==='mcp-tool'){
+   const accountPrefix=/^binding\/[a-f0-9]{64}\//.exec(timestampBasis)?.[0]
+   const authority=await businessSyncPreviousAuthority(db,owner,scope,predecessor)
+   // 连接名称可能不变。只有同一已核验账号可以沿用原对象身份。
+   if(!accountPrefix||!authority?.cursorBasis?.startsWith(accountPrefix))break
+  }
   previous.push({mapping:predecessor,configurationVersion:after.version,configurationHash:after.hash});seen.add(predecessor.id)
   selected=predecessor;after=before
  }

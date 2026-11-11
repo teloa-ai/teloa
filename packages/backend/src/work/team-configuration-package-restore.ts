@@ -126,6 +126,8 @@ export class TeamPackageRestorationPlanner{
   const knowledgeIds=facts.filter(f=>f.kind==='knowledge').map(f=>f.item_instance_id),knowledgeRows=knowledgeIds.length?(await db.query('select k.item_instance_id,to_jsonb(k) instance,to_jsonb(d) draft from teloa_industry_knowledge_instances k left join teloa_resource_drafts d on d.owner_id=k.owner_id and d.request_id=k.downstream_request_id where k.owner_id=$1 and k.item_instance_id=any($2::uuid[])',[actor.ownerId,knowledgeIds])).rows:[]
   for(const row of knowledgeRows){const fixed=preparedIndustryKnowledgeResource(row.instance,row.draft,actor.ownerId,comparison.scope),fact=instances.get('knowledge:'+row.item_instance_id)!;if(fixed){fact.resource_id=fixed.id;fact.phase='prepared'}}
   if(facts.some(f=>f.kind==='role'&&(!f.role_id||f.phase!=='prepared')||f.kind==='knowledge'&&(!f.resource_id||f.phase!=='prepared')||['creating','applying','needs-recovery','installing'].includes(f.phase)))throw new WorkError('teloa/conflict','原资源仍在接入中，须先完成或明确处理原请求。',{reason:'package-restore-pending-instance'})
+  const instanceAdoptions=await preparePackageInstanceAdoptions(db,actor.ownerId,comparison,removedLoadIds,restoredIds,!!options.lock,(id,digest)=>applicationSources.content(id,digest))
+  const registerAgain=new Set(instanceAdoptions?.registerAgain)
   const targetInstances='packageInstances'in target.snapshot?new Set(target.snapshot.packageInstances.map(item=>item.loadId+':'+item.itemInstanceId)):undefined
   const seed=['team-package-restore/v1',actor.ownerId,comparison.scope,comparison.currentRevisionHash,comparison.comparisonHash],restored=sources.map(p=>{
    const items=p.items.map(i=>{
@@ -135,13 +137,12 @@ export class TeamPackageRestorationPlanner{
      i.kind!=='knowledge'||!('knowledge'in target.snapshot)||target.snapshot.knowledge.packages.some(k=>k.loadId===p.loadId&&k.itemInstanceId===i.instanceId)
     if(i.carriedFrom&&!exists&&(!native||selected))throw corrupt()
     return {sourceItemId:i.instanceId,itemInstanceId:derivedId([...seed,'item',p.loadId,i.instanceId]),
-     carriedFrom:!i.skipped&&(restorableInstanceKinds as readonly string[]).includes(i.kind)&&exists&&selected?original:null}
+     carriedFrom:!i.skipped&&(restorableInstanceKinds as readonly string[]).includes(i.kind)&&exists&&selected&&!registerAgain.has(i.instanceId)?original:null}
    })
    const bySource=new Map(items.map(i=>[i.sourceItemId,i.itemInstanceId]));return {sourceLoadId:p.loadId,loadId:derivedId([...seed,'load',p.loadId]),mappingHash:mappingHash(p.items.map(i=>({localId:i.localId,instanceId:bySource.get(i.instanceId)!}))),items}
   }),created=restored.flatMap(r=>[r.loadId,...r.items.map(i=>i.itemInstanceId)])
   if((await db.query('select id from teloa_industry_loads where id=any($1::uuid[]) union all select instance_id from teloa_industry_load_items where instance_id=any($1::uuid[]) limit 1',[created])).rowCount)throw stale()
   const body={removedLoadIds,restored}
-  const instanceAdoptions=await preparePackageInstanceAdoptions(db,actor.ownerId,comparison,body.removedLoadIds,restoredIds,!!options.lock,(id,digest)=>applicationSources.content(id,digest))
   const skills=this.skills?await preparePackageSkills(db,actor.ownerId,comparison,body.removedLoadIds,restoredIds,this.skills,!!options.lock):undefined
   const knowledge=this.knowledge?await preparePackageKnowledge(db,actor,comparison,body.removedLoadIds,restoredIds,this.knowledge,!!options.lock):undefined
   const applications=await preparePackageApplications(db,actor.ownerId,comparison,body.removedLoadIds,restoredIds,applicationSources,!!options.lock)

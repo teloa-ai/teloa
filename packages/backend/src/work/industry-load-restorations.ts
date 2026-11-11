@@ -35,8 +35,10 @@ export async function readIndustryLoadRestorationInTransaction(db:PoolClient,own
   if('packageInstances'in revision.snapshot){
    const selected=new Set(revision.snapshot.packageInstances.filter(item=>item.loadId===source.loadId).map(item=>item.itemInstanceId))
    const mapping=new Map(body.mapping.items.map(item=>[item.sourceItemId,item.carriedFrom]))
-   for(const item of source.items)if((teamConfigurationPackageInstanceKinds as readonly string[]).includes(item.kind)&&
-    mapping.get(item.instanceId)!==(selected.has(item.instanceId)?item.carriedFrom??item.instanceId:null))throw corrupt()
+   for(const item of source.items)if((teamConfigurationPackageInstanceKinds as readonly string[]).includes(item.kind)){
+    const carried=mapping.get(item.instanceId)
+    if(carried!==null&&(!selected.has(item.instanceId)||carried!==(item.carriedFrom??item.instanceId)))throw corrupt()
+   }
   }
   if(hash(r.source_configuration_adoption)!==hash(source.configurationAdoption??null))throw corrupt()
   const base={format:'teloa.team-configuration/v1' as const,packages:[],skills:[],businessConfiguration:revision.snapshot.businessConfiguration},expected=materializeTeamPackageRestoration(base,{...base,packages:[source]},{removedLoadIds:[],restored:[body.mapping],stateHash:r.record_hash}).packages[0]

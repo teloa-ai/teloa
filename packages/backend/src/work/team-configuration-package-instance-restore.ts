@@ -7,6 +7,7 @@ import {teamConfigurationHash} from './team-configuration-composition.ts'
 export type PreparedPackageInstanceAdoptions={
  preview:TeamPackageInstanceRestoration
  detach:TeamConfigurationPackageInstance[]
+ registerAgain:string[]
 }
 const conflict=(message:string)=>new WorkError('teloa/conflict',message,{reason:'package-instance-conflict'})
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队配置中的包内实例与原来源不一致。')
@@ -52,8 +53,9 @@ export async function preparePackageInstanceAdoptions(
   }
  }
  const activeAdoptions=new Set('packageInstances'in comparison.current?comparison.current.packageInstances.map(item=>item.instanceId):[])
- // 候选升级可留下历史绑定，扩展随后还可能从既有安装刷新到 active。历史采用只恢复配置。
- const historicalBound=after.filter(item=>!activeAdoptions.has(item.instanceId)&&facts.get(holder(item))!.state!==industryDetachedState&&
+ const historical=after.filter(item=>!activeAdoptions.has(item.instanceId)||facts.get(holder(item))!.state===industryDetachedState)
+ // 仅当前采用可以继续使用原实例。重新登记由恢复后的加载项发起。
+ const historicalBound=historical.filter(item=>facts.get(holder(item))!.state!==industryDetachedState&&
   (item.kind==='plugin'?item.installationId!==null:item.binding!==null))
  const deactivation=[...new Map([...detach,...historicalBound].map(item=>[holder(item),item])).values()]
  if([...facts.values()].some(fact=>fact.state==='installing'))throw conflict('关联扩展仍在安装，请等安装结束后再恢复。')
@@ -62,8 +64,9 @@ export async function preparePackageInstanceAdoptions(
   select 1 from teloa_industry_load_items i join teloa_industry_loads l on l.id=i.load_id and l.owner_id=$1 and l.status='active'
   where coalesce(i.carried_from,i.instance_id)=any($2::uuid[]) and not(l.id=any($3::uuid[])) limit 1`,
  [owner,deactivation.map(item=>item.source.itemInstanceId),removedLoadIds])).rowCount)throw conflict('另一条有效加载仍采用待解除的资源实例。')
- const preparing=new Set(historicalBound.map(item=>item.instanceId))
- return {detach:deactivation,preview:{
+ const registerAgain=[...new Set(historical.map(item=>item.itemInstanceId))].sort()
+ const preparing=new Set(historical.map(item=>item.instanceId))
+ return {detach:deactivation,registerAgain,preview:{
   detachInstanceIds:detach.map(item=>item.instanceId).sort(),
   needsPreparation:[...new Set(after.filter(item=>preparing.has(item.instanceId)||facts.get(holder(item))!.state!=='active').map(item=>item.instanceId))].sort(),
   stateHash:teamConfigurationHash([...facts.entries()].sort(([a],[b])=>a.localeCompare(b))),

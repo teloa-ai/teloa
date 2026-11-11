@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,industryUpdateCanonical,readBusinessSourceMappingDefinition,type BusinessSourceMappingDefinition,type BusinessSyncBaselinePlan} from '@teloa/contract'
+import {WorkError,industryUpdateCanonical,readBusinessSourceMappingDefinition,type BusinessRecordBaseline,type BusinessRecordBaselineList,type BusinessRecordBaselinePage,type BusinessRecordTarget,type BusinessSourceMappingDefinition,type BusinessSyncBaselinePlan} from '@teloa/contract'
 import {prepareBusinessDefinition} from './business-definition-write.ts'
 import {BusinessRuntimeGateError,lockBusinessRuntime} from './business-runtime.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
@@ -54,6 +54,8 @@ export async function initializeBusinessSyncBaselines(pool:Pool):Promise<void>{
  definition jsonb,semantics_hash text,previous_state jsonb not null,previous_connection text,state_hash text not null,created_at timestamptz not null,
  primary key(owner_id,scope_id,mapping_id,generation));
  create index if not exists teloa_business_sync_baseline_connections on teloa_business_sync_baselines(owner_id,scope_id,mapping_id,previous_connection,generation desc);
+ create index if not exists teloa_business_sync_baseline_directory on teloa_business_sync_baselines
+  (owner_id,scope_id,(definition->>'objectType'),created_at desc,mapping_id desc,generation desc) where definition is not null;
  create table if not exists teloa_business_sync_baseline_objects(
  owner_id text not null,scope_id text not null,mapping_id text not null,generation bigint not null,object_type text not null,object_id text not null,
  primary key(owner_id,scope_id,mapping_id,generation,object_type,object_id),
@@ -72,6 +74,42 @@ export async function businessSyncCollectionBasis(db:PoolClient,owner:string,sco
   return [{mappingId:mapping.id,generation:head.generation}]
  })
  return {current,basis:hash({current,semantics:active.map(mapping=>[mapping.id,businessSyncSemantics(mapping)])})}
+}
+export async function listBusinessSyncBaselines(
+ db:PoolClient,owner:string,input:BusinessRecordBaselineList,currentBaselines:readonly BusinessRecordBaseline[],
+):Promise<BusinessRecordBaselinePage>{
+ const {scope,type,limit,cursor}=input,context=['teloa.record-baselines/v1',owner,scope,type]
+ let position:[string,string,number]|undefined
+ if(cursor!==undefined){
+  try{
+   const value:unknown=JSON.parse(Buffer.from(cursor,'base64url').toString('utf8'))
+   if(!Array.isArray(value)||value.length!==7||JSON.stringify(value.slice(0,4))!==JSON.stringify(context))throw Error()
+   const [at,id,generation]=value.slice(4)
+   if(typeof at!=='string'||new Date(at).toISOString()!==at||typeof id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(id)||
+    typeof generation!=='number'||!Number.isSafeInteger(generation)||generation<1)throw Error()
+   position=[at,id,generation]
+  }catch{throw new WorkError('teloa/invalid-input','同步基线分页与当前业务或记录类型不一致。')}
+ }
+ const rows=(await db.query(`select * from teloa_business_sync_baselines
+  where owner_id=$1 and scope_id=$2 and definition is not null and definition->>'objectType'=$3
+  ${position?'and (created_at,mapping_id,generation)<($5::timestamptz,$6::text,$7::bigint)':''}
+  order by created_at desc,mapping_id desc,generation desc limit $4`,[owner,scope,type,limit+1,...position??[]])).rows
+ const active=new Map(currentBaselines.map(row=>[row.mappingId,row.generation]))
+ const items=rows.slice(0,limit).map(row=>{
+  const mappingId=String(row.mapping_id),{generation,definition}=readBaseline(row,scope,mappingId)
+  if(!definition||definition.objectType!==type||definition.source.kind==='role-result'||!(row.created_at instanceof Date))throw corrupt()
+  const source=definition.source.kind==='mcp-tool'?definition.source.serverName+'/'+definition.source.tool:definition.source.sourceId
+  return {mappingId,generation,title:definition.title,source,createdAt:row.created_at.toISOString(),current:active.get(mappingId)===generation}
+ })
+ const last=items.at(-1)
+ return {scope,type,items,...last&&rows.length>limit?{nextCursor:Buffer.from(JSON.stringify([...context,last.createdAt,last.mappingId,last.generation])).toString('base64url')}:{}}
+}
+export async function businessRecordBaselineHash(db:PoolClient,owner:string,target:BusinessRecordTarget,baseline:BusinessRecordBaseline):Promise<string>{
+ const row=(await db.query('select * from teloa_business_sync_baselines where owner_id=$1 and scope_id=$2 and mapping_id=$3 and generation=$4',
+  [owner,target.scope,baseline.mappingId,baseline.generation])).rows[0]
+ if(!row||readBaseline(row,target.scope,baseline.mappingId).definition?.objectType!==target.type)
+  throw new WorkError('teloa/not-found','当前记录类型没有所选同步基线。')
+ return row.state_hash as string
 }
 async function current(db:PoolClient,owner:string,scope:string,mappingId:string):Promise<Baseline|undefined>{
  const row=(await db.query('select * from teloa_business_sync_baselines where owner_id=$1 and scope_id=$2 and mapping_id=$3 order by generation desc limit 1',[owner,scope,mappingId])).rows[0]

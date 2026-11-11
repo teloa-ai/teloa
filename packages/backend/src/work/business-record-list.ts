@@ -19,11 +19,13 @@ export function businessRecordListCursor(input:BusinessRecordList,owner:string,b
 export type BusinessRecordListRow={object_id:string;object_version:number;source_id:string;snapshot_hash:string;snapshot:unknown;source_restricted:boolean;provenance:unknown;first_seen_at:Date;input_origin:unknown;input_provenance:unknown;input_hash:unknown;head_version:number|null;head_source:string|null;created_at:Date|null;collection:BusinessRecordCollection}
 /** 来源、归档与 keyset 在 SQL 内筛选，一次最多取一页加一条；不逐行读 head/最高版本。 */
 export async function businessRecordListRows(db:PoolClient,owner:string,input:BusinessRecordList,after:string,current:Array<{mappingId:string;generation:number}>,projectId?:string|null):Promise<BusinessRecordListRow[]>{
- return (await db.query(`with known as (
+ const known=input.baseline?`
+  select object_id from teloa_business_sync_baseline_objects where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id>$4 and mapping_id=$11 and generation=$12`:`
   select object_id from teloa_business_record_heads where owner_id=$1 and scope_id=$2 and object_type=$3 and object_id>$4
   union all select m.object_id from teloa_business_sync_object_ids m where m.owner_id=$1 and m.scope_id=$2 and m.object_type=$3 and m.object_id>$4
-   and not exists(select 1 from teloa_business_record_heads h where h.owner_id=m.owner_id and h.scope_id=m.scope_id and h.object_type=m.object_type and h.object_id=m.object_id)
- ), current_baselines as (select * from jsonb_to_recordset($7::jsonb) as b("mappingId" text,generation bigint))
+   and not exists(select 1 from teloa_business_record_heads h where h.owner_id=m.owner_id and h.scope_id=m.scope_id and h.object_type=m.object_type and h.object_id=m.object_id)`
+ const selected=input.baseline?[input.baseline.mappingId,input.baseline.generation]:[]
+ return (await db.query(`with known as (${known}), current_baselines as (select * from jsonb_to_recordset($7::jsonb) as b("mappingId" text,generation bigint))
  select k.object_id,s.object_version,s.source_id,s.snapshot_hash,s.snapshot,s.source_restricted,s.first_seen_at,p.provenance,b.origin input_origin,b.provenance input_provenance,b.snapshot_hash input_hash,h.current_version as head_version,h.source_id as head_source,h.created_at,c.collection
  from known k
  left join teloa_business_record_heads h on h.owner_id=$1 and h.scope_id=$2 and h.object_type=$3 and h.object_id=k.object_id
@@ -40,5 +42,5 @@ export async function businessRecordListRows(db:PoolClient,owner:string,input:Bu
   and ($9::boolean or not s.source_restricted or (b.origin is not null and b.provenance is not null
    and (coalesce(p.provenance->'projects','[]'::jsonb)='[]'::jsonb or ($10::text is not null and p.provenance->'projects' @> jsonb_build_array(jsonb_build_object('projectId',$10::text))))
    and (b.provenance->'projects'='[]'::jsonb or ($10::text is not null and b.provenance->'projects' @> jsonb_build_array(jsonb_build_object('projectId',$10::text))))))
- order by k.object_id limit $8`,[owner,input.scope,input.type,after,input.collection??null,!!input.archived,JSON.stringify(current),input.limit+1,projectId===undefined,projectId??null])).rows as BusinessRecordListRow[]
+ order by k.object_id limit $8`,[owner,input.scope,input.type,after,input.collection??null,!!input.archived,JSON.stringify(current),input.limit+1,projectId===undefined,projectId??null,...selected])).rows as BusinessRecordListRow[]
 }

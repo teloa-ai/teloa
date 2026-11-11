@@ -16,16 +16,21 @@ import {BusinessScopeService} from '../src/work/business-scopes.ts'
 import {BusinessConfigurationDraftService} from '../src/work/business-configuration-drafts.ts'
 import {BusinessConfigurationStore} from '../src/work/business-configuration-store.ts'
 import {BusinessConfigurationService} from '../src/work/business-configuration.ts'
+import {BusinessConfigurationPageService} from '../src/work/business-configuration-page.ts'
 import {BusinessConfigurationPreviewService} from '../src/work/business-configuration-preview.ts'
 import {BusinessDefinitionSourceReader} from '../src/work/business-definition-source.ts'
+import {BusinessRecordService} from '../src/work/business-records.ts'
+import {BusinessSnapshotReferenceService} from '../src/work/business-snapshot-references.ts'
 import {BusinessRuntimeService} from '../src/work/business-runtime.ts'
 import {BusinessSyncService} from '../src/work/business-sync.ts'
 import {businessDataPortSyncSource} from '../src/work/business-sync-sources.ts'
 import {BusinessWarehouseService} from '../src/work/business-warehouse.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
+import {TeamBusinessConfigurationRestore} from '../src/work/team-configuration-business.ts'
 import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
 import {createMarketLibraryHandler} from '../../harness-dsh/src/market-library.ts'
+import {createBusinessBuilderHandler} from '../../harness-dsh/src/business-builder.ts'
 import {WorkError} from '@teloa/contract'
 import {applicationPackage} from './fixtures/application-package.ts'
 import {listMarketLibraryAdoptions} from '../src/work/market-configuration-adoptions.ts'
@@ -360,6 +365,12 @@ test('市场批量采用、切换和回退独立资源，核对连接、计划�
  const space=await spacesService.ensurePersonal(owner)
  await BusinessScopeService.ensure(pool,owner,{scope:'ops',title:'运维团队',kind:'domain',spaceId:space.id})
  actor.scopeIds=[audit,'ops']
+ const warehouse=new BusinessWarehouseService(pool,identity),records=new BusinessRecordService(pool,identity,{definitions,warehouse,references:new BusinessSnapshotReferenceService(pool,identity)})
+ const pages=new BusinessConfigurationPageService(pool,identity,{drafts,store,definitions,executor:{schema:'public',execute:async()=>{throw Error('记录页不执行看板查询')}}})
+ const projection=await pages.read(actor,{scope:audit,pageId:'records'})
+ const noConversation=async()=>{throw Error('记录页不访问业务会话')}
+ const bindings={reserve:noConversation,abandonUnconfigured:noConversation,bind:noConversation,byRequest:noConversation,bySession:noConversation,list:noConversation,recentDaily:noConversation}
+ const recordRpc=createBusinessBuilderHandler(owner,async()=>actor.scopeIds,async()=>({records,bindings,drafts,configuration,preview:configurationPreview,pages}))
  const spaces=(await new BusinessScopeService(pool).list(owner)).filter(scope=>scope.kind==='domain')
  const roles=new RoleService(pool,identity),makeEmployee=(name:string,scope:string,skills:string[])=>roles.create(owner,{requestId:randomUUID(),fields:{
   kind:'employee',name,scopes:[scope],duty:'核对账目',dataScope:'团队资料',executionScope:'只读核对',skills,knowledge:[],runtimeConfig:{agentPresetId:'audit-agent'},
@@ -393,13 +404,13 @@ test('市场批量采用、切换和回退独立资源，核对连接、计划�
    fetches.push({id,cursor})
    const capturedAt='2030-01-02T01:00:00.000Z'
    return {schema:'teloa.data-source-page/v1',sourceId:id,scope,capturedAt,items:Number(cursor)>=version?[]:[
-    {scope,type:'ledger-entry',id:recordId,version,title:'核对凭据',source:id,observedAt:capturedAt,receivedAt:capturedAt,quality:'complete',summary:'',fields:[{label:'金额',value:10}]},
+    {scope,type:'ledger-entry',id:recordId,version,title:id==='audit-ledger'?'原来源账目':'新来源账目',source:id,observedAt:capturedAt,receivedAt:capturedAt,quality:'complete',summary:'',fields:[{label:'金额',value:10}]},
    ]}
   },
  })
  const ports=[port('audit-ledger','old-entry',1),port('other-ledger','new-entry',2)]
  const data=new IndustryDataSourceService(pool,identity,loads,new IndustryDataSourceSource(market,loads),createIndustryDataSourceReadiness(ports,identity.now))
- const sync=new BusinessSyncService(pool,identity,definitions,new BusinessWarehouseService(pool,identity),async mapping=>{
+ const sync=new BusinessSyncService(pool,identity,definitions,warehouse,async mapping=>{
   const source=mapping.source,registered=source.kind==='business-data-port'?ports.find(port=>port.id===source.sourceId&&port.scopes.includes(mapping.domain)):undefined
   if(!registered)throw new WorkError('teloa/source-unavailable','数据源未登记')
   return businessDataPortSyncSource(registered)
@@ -414,6 +425,7 @@ test('市场批量采用、切换和回退独立资源，核对连接、计划�
  await writeFile(join(temp,'fixture.tsx'),`import React from 'react';import {createRoot} from 'react-dom/client';
 import {MarketLibraryProvider,MarketLibraryInstall} from '${client}MarketLibraryInstall.tsx';
 import {MarketModuleDirectory} from '${client}MarketModuleDirectory.tsx';import {BusinessScopeProvider} from '${client}business-scope-context.tsx';
+import {BusinessRecordPage} from '${client}BusinessRecordPage.tsx';import {BusinessRecordFlow} from '${client}business-record-flow.ts';import {createBusinessRecordApi} from '${client}business-record-api.ts';
 import {SavedIndustryDirectory} from '${client}SavedIndustryDirectory.tsx';import {createIndustryLoadApi} from '${client}industry-load-api.ts';
 import {createIndustryTaskApi} from '${client}industry-task-api.ts';import {createIndustryPlanApi} from '${client}industry-plan-api.ts';
 import {readSavedPlan} from '${client}plan-api.ts';
@@ -424,16 +436,20 @@ const journal={read:()=>localStorage.getItem('adoption'),write:value=>localStora
 const api=createMarketLibraryApi(call,undefined,undefined,undefined,undefined,journal),loads=createIndustryLoadApi(call);
 const taskApi=createIndustryTaskApi(call),planApi=createIndustryPlanApi(call,undefined,readSavedPlan),dataApi=createIndustryDataSourceApi(call),skills=createSkillInstallApi(call);
 const spaces=${JSON.stringify(spaces)},target=${JSON.stringify(target)},updateTarget=${JSON.stringify(updateTarget)},sourceTarget=${JSON.stringify(sourceTarget)},employees=${JSON.stringify([role,unbound,outside])};
+const recordFlow=new BusinessRecordFlow(createBusinessRecordApi(call)),projection=${JSON.stringify(projection)};
 const snapshot={locale:'zh-CN',dshLocale:'zh',revision:1},runtime={t:(key,params)=>translateMessage('zh-CN',key,params),subscribe:()=>()=>{},getSnapshot:()=>snapshot};
 const noop=async()=>{},empty={items:[],partial:false,refresh:noop};
 function App(){
  const [kind,setKind]=React.useState(''),[query,setQuery]=React.useState(''),[opened,setOpened]=React.useState(),[sources,setSources]=React.useState([]),[selectedVersion,setSelectedVersion]=React.useState(target);
+ const [showRecords,setShowRecords]=React.useState(false);
  const refresh=async()=>{if(opened)setOpened({...opened,load:await loads.get(opened.load.id)});setSources((await dataApi.list()).items)};
  const openLoad=async(loadId,itemInstanceId)=>{setOpened({load:await loads.get(loadId),itemInstanceId});setSources((await dataApi.list()).items)};
  return <I18nProvider runtime={runtime}><BusinessScopeProvider labels={spaces}><MarketLibraryProvider api={api}>
  <button onClick={()=>{setKind('');setOpened(undefined);setSelectedVersion(target)}}>包详情</button>
  <button onClick={()=>{setKind('');setOpened(undefined);setSelectedVersion(updateTarget)}}>新版本包详情</button>
  <button onClick={()=>{setKind('');setOpened(undefined);setSelectedVersion(sourceTarget)}}>数据源变更包详情</button>
+ <button onClick={()=>setShowRecords(value=>!value)}>打开业务记录</button>
+ {showRecords&&<BusinessRecordPage projection={projection} flow={recordFlow}/>}
  {['data-source','work-template','plan'].map(value=><button key={value} onClick={()=>{setKind(value);setOpened(undefined)}}>{value}</button>)}
  {kind?<MarketModuleDirectory key={kind} type={kind} items={[]} query={query} onQueryChange={setQuery} open={()=>{}} teamScopes={spaces} manageTeam={openLoad}/>:<MarketLibraryInstall {...selectedVersion} knowledgeSpaces={spaces} openTeamResourceLoad={openLoad}/>}
  {opened&&<SavedIndustryDirectory key={opened.load.id} loads={[opened.load]} target={{loadId:opened.load.id,itemInstanceId:opened.itemInstanceId}} teamEmployees={employees}
@@ -448,7 +464,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  const script=chunks.flatMap(file=>file.type==='chunk'?[file.code]:[]).join('\n'),styles=chunks.flatMap(file=>file.type==='asset'&&file.fileName.endsWith('.css')?[file.source]:[]).join('\n')
  const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())
  const page=await browser.newPage({viewport:{width:390,height:900}});page.setDefaultTimeout(10000)
- const adoptions:unknown[]=[],errors:string[]=[];let loseResponse=true
+ const adoptions:unknown[]=[],errors:string[]=[],recordReads:string[]=[];let loseResponse=true
  page.on('pageerror',(error:Error)=>errors.push(error.message))
  await page.route('**/*',async(route:any)=>{
   const {pathname}=new URL(route.request().url())
@@ -457,7 +473,9 @@ createRoot(document.getElementById('root')).render(<App/>);`)
   if(pathname!=='/rpc')return route.abort()
   const {endpoint,payload}=route.request().postDataJSON()
   try{
-   const dispatch=endpoint.startsWith('industry-loads/')?loadRpc:endpoint.startsWith('industry-tasks/')?taskRpc:endpoint.startsWith('industry-plans/')?planRpc:endpoint.startsWith('industry-data-sources/')?dataRpc:handler
+   const recordRead=endpoint.startsWith('business-records/')
+   if(recordRead)recordReads.push(endpoint)
+   const dispatch=recordRead?recordRpc:endpoint.startsWith('industry-loads/')?loadRpc:endpoint.startsWith('industry-tasks/')?taskRpc:endpoint.startsWith('industry-plans/')?planRpc:endpoint.startsWith('industry-data-sources/')?dataRpc:handler
    const value=await dispatch(endpoint,payload)
    if(endpoint==='market-library/adopt-team-resources'){adoptions.push(payload);if(loseResponse){loseResponse=false;return route.abort()}}
    return route.fulfill({json:{ok:true,value}})
@@ -673,7 +691,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  const restoreSkills=new SkillAdoptionService(pool,identity,(db,actor,installation,options)=>verifySkillAdoptionTarget(actor,installation,
   new SkillInstallSource({get:(principal,input)=>market.getInTransaction(db,principal,input)},{get:(principal,input)=>loads.getInTransaction(db,principal,input)}),files,options))
  const restore=new TeamConfigurationRestoreService(pool,identity,roles,new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})},
-  undefined,restoreSkills,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(loads,market,restoreSkills))
+  new TeamBusinessConfigurationRestore(store,definitions,identity),restoreSkills,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(loads,market,restoreSkills))
  const preview=await restore.preview(actor,{scope:audit,version:historical.version})
  assert.deepEqual(preview.blockers,[])
  const restored=await restore.confirm(actor,{scope:audit,version:historical.version,previewHash:preview.previewHash,requestId:randomUUID()})
@@ -767,6 +785,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.deepEqual(fetches.at(-1),{id:'other-ledger',cursor:undefined})
  const retainedRecords=await readRecords()
  assert.equal(retainedRecords.length,2);assert.deepEqual(retainedRecords.find(row=>row.object_id==='old-entry'),initialRecords[0])
+ const sourceRevision=(await history.current(actor,{scope:audit})).revision!
 
  await page.getByRole('button',{name:'包详情',exact:true}).click()
  const rollbackPreview=await selectSource()
@@ -787,5 +806,48 @@ createRoot(document.getElementById('root')).render(<App/>);`)
   ['1','audit-ledger',undefined],['2','other-ledger','1'],['3','audit-ledger','2'],
  ])
  assert.equal((await auditLoads()).get('review')!.contentHash,taskLoad.contentHash)
+
+ const recovery=await restore.preview(actor,{scope:audit,version:sourceRevision.version})
+ assert.deepEqual(recovery.blockers,[])
+ assert.ok(recovery.packageLayout?.instanceAdoptions?.needsPreparation.includes(newSource.id))
+ assert.equal(recovery.businessConfiguration?.synchronization?.changes[0]?.nextGeneration,4)
+ const recovered=await restore.confirm(actor,{scope:audit,version:sourceRevision.version,previewHash:recovery.previewHash,requestId:randomUUID()})
+ const restoredLoad=(await auditLoads()).get('ledger')!
+ assert.equal(restoredLoad.restoration?.configurationVersion,sourceRevision.version)
+ assert.equal(restoredLoad.items[0]!.status,'pending-adapter')
+ assert.equal(restoredLoad.items[0]!.carriedFrom,undefined)
+ assert.equal((await data.get(owner,{instanceId:restoredSource.id})).state,'detached')
+ assert.equal((await sync.rules.get(actor,targetMapping)).enabled,false)
+ assert.equal(recovered.result.snapshot.businessConfiguration?.hash,sourceRevision.snapshot.businessConfiguration?.hash)
+ await page.reload()
+ await page.getByRole('button',{name:'data-source',exact:true}).click()
+ await page.getByRole('button',{name:'已安装',exact:true}).click()
+ const restoredRow=page.locator('details[data-module]').filter({hasText:'团队已采用 1.2.0'})
+ await restoredRow.locator('summary').click()
+ await restoredRow.getByRole('button',{name:'打开团队资源',exact:true}).click()
+ await page.getByRole('button',{name:'登记数据源',exact:true}).click()
+ await page.getByRole('button',{name:'连接并核验',exact:true}).waitFor()
+ const recoveredSource=(await data.list(owner,{})).items.find(item=>item.loadId===restoredLoad.id)!
+ await verifySource(recoveredSource.id,'other-ledger')
+ await enableSync()
+ assert.equal((await runSync()).upserted,0)
+ assert.deepEqual(fetches.at(-1),{id:'other-ledger',cursor:undefined})
+ assert.deepEqual(await readRecords(),retainedRecords)
+
+ await page.getByRole('button',{name:'打开业务记录',exact:true}).click()
+ const recordPanel=page.getByRole('region',{name:'账目',exact:true})
+ await recordPanel.getByRole('button',{name:/原来源账目/}).waitFor()
+ await recordPanel.getByRole('button',{name:/新来源账目/}).waitFor()
+ assert.deepEqual(recordReads,['business-records/list'])
+ await recordPanel.getByText('按同步基线筛选',{exact:true}).click()
+ assert.deepEqual(recordReads.slice(0,1),['business-records/list'])
+ await recordPanel.getByRole('button',{name:/基线 1.*audit-ledger/}).click()
+ await recordPanel.getByRole('button',{name:/原来源账目/}).waitFor()
+ assert.equal(await recordPanel.getByRole('button',{name:/新来源账目/}).count(),0)
+ await recordPanel.getByRole('button',{name:/基线 2.*other-ledger/}).click()
+ await recordPanel.getByRole('button',{name:/新来源账目/}).waitFor()
+ assert.equal(await recordPanel.getByRole('button',{name:/原来源账目/}).count(),0)
+ assert.deepEqual(recordReads,['business-records/list','business-records/baselines','business-records/list','business-records/list'])
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  assert.deepEqual(errors,[])
 })

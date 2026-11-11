@@ -87,7 +87,10 @@ export function BusinessSyncControls({scope,api,visible=true,mappingId,showEmpty
   </div>}
   {rules.status==='ready'&&rules.rows.length>0&&<div className={css.syncRules}>
    {rules.rows.map(rule=><div className={css.syncRule} key={rule.mappingId}>
-    <span><strong>{rule.title}</strong><small>{ruleSchedule(rule.schedule,t,number)}</small></span>
+    <span><strong>{rule.title}</strong><small>{ruleSchedule(rule.schedule,t,number)}</small>
+     {statuses?.some(status=>status.mappingId===rule.mappingId&&status.lastRun?.error?.code==='teloa/source-conflict')&&
+      <small>{t('business.dashboards.sync.rule.sourceConflict')}</small>}
+    </span>
     <span>{t(rule.running?'business.dashboards.sync.rule.running':rule.enabled?'business.dashboards.sync.rule.scopePaused':'business.dashboards.sync.rule.paused')}</span>
     <button type="button" disabled={scopeBusy||ruleBusy!==undefined} onClick={()=>void changeRule(rule)}>{t(rule.enabled?'business.dashboards.sync.rule.pause':'business.dashboards.sync.rule.enable')}</button>
    </div>)}

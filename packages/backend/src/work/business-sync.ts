@@ -711,7 +711,7 @@ export class BusinessSyncService{
  private async write(db:PoolClient,owner:string,scope:string,resolved:ResolvedMapping,sourceId:string,entries:Array<{item:unknown;capturedAt:string}>,compare:boolean,signal?:AbortSignal,fixedObjectResult=false,timestampBasis?:string,generation?:number):Promise<Omit<Outcome,'nextCursor'>>{
   const {mapping,objectType}=resolved,raw=mapping.mapping.length===0,type=objectType.id,sourceKey=sourceIdentity(fixedObjectResult?{...mapping,source:{kind:'role-result'}}:mapping,sourceId)
   const ordered=!raw&&mapping.source.kind!=='role-result'&&mapping.incrementalCursor?.kind==='timestamp'&&timestampBasis!==undefined
-  const proof=ordered?await mappingReplacementProof(db,this.pool,owner,scope,mapping,objectType):undefined
+  const proof=ordered?await mappingReplacementProof(db,this.pool,owner,scope,mapping,objectType,timestampBasis):undefined
   const resetBaselines=new Set<string>();let migrationUpserted=0,migrationTombstoned=0
   type Candidate={snapshot:MappedSnapshot&{version?:number};deleted:boolean;capturedAt:string;timestamp?:ObjectTimestamp}
   const external=new Map<string,Candidate>()

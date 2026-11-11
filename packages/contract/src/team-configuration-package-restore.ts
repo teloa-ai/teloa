@@ -68,7 +68,8 @@ export function readTeamPackageRestoration(value:unknown,current:TeamConfigurati
  if(canonical(row.removedLoadIds)!==canonical(removed)||row.restored.length!==added.length||!removed.length&&!added.length)throw bad()
  for(const [id,p] of before)if(after.has(id)&&canonical(p)!==canonical(after.get(id)))throw bad()
  const used=new Set([...current.packages,...target.packages].flatMap(p=>[p.loadId,...p.items.map(i=>i.instanceId)])),seen=new Set<string>()
- const selectedInstances=new Set(packageInstances(target).map(instanceKey))
+ const selectedInstances=new Map(packageInstances(target).map(item=>[instanceKey(item),item.instanceId]))
+ const registerAgain=new Set<string>()
  const claim=(v:unknown)=>{if(!uuid(v)||used.has(v))throw bad();used.add(v);return v}
  const restored=row.restored.map(v=>{
   const r=exact(v,['sourceLoadId','loadId','mappingHash','items']),source=typeof r.sourceLoadId==='string'?after.get(r.sourceLoadId):undefined
@@ -82,8 +83,9 @@ export function readTeamPackageRestoration(value:unknown,current:TeamConfigurati
    if(i.carriedFrom!==null&&(!canCarry||i.carriedFrom!==expected)||original.kind!=='knowledge'&&!native&&original.carriedFrom!==null&&i.carriedFrom!==original.carriedFrom)throw bad()
    if(original.kind==='knowledge'&&'knowledge'in target){const prepared=target.knowledge.packages.some(p=>p.loadId===source.loadId&&p.itemInstanceId===original.instanceId);if(i.carriedFrom!==(prepared?expected:null))throw bad()}
    if(native&&'packageInstances'in target){
-    const selected=selectedInstances.has('package-instances:'+source.loadId+':'+original.instanceId)
-    if(i.carriedFrom!==(selected?expected:null))throw bad()
+    const selected=selectedInstances.get('package-instances:'+source.loadId+':'+original.instanceId)
+    if(selected&&i.carriedFrom===null)registerAgain.add(selected)
+    else if(i.carriedFrom!==(selected?expected:null))throw bad()
    }
    return {sourceItemId:original.instanceId,itemInstanceId:claim(i.itemInstanceId),carriedFrom:i.carriedFrom as string|null}
   }).sort((a,b)=>order(a.sourceItemId,b.sourceItemId))
@@ -93,6 +95,8 @@ export function readTeamPackageRestoration(value:unknown,current:TeamConfigurati
  const skillVersions=Object.hasOwn(row,'skillVersions')?readTeamPackageSkillVersions(row.skillVersions,current,target,removed,restored.map(r=>r.sourceLoadId)):undefined
  const knowledgeVersions=Object.hasOwn(row,'knowledgeVersions')?readTeamPackageKnowledgeVersions(row.knowledgeVersions,current,target,removed,restored.map(r=>r.sourceLoadId)):undefined
  const instanceAdoptions=Object.hasOwn(row,'instanceAdoptions')?readInstanceAdoptions(row.instanceAdoptions,current,target,removed,restored):undefined
+ const preparing=new Set(instanceAdoptions?.needsPreparation)
+ for(const id of registerAgain)if(!preparing.has(id))throw bad()
  let dataImpact:TeamPackageRestoration['dataImpact']
  if(Object.hasOwn(row,'dataImpact')){
   const value=exact(row.dataImpact,['dataRevision','impact'])
@@ -102,7 +106,7 @@ export function readTeamPackageRestoration(value:unknown,current:TeamConfigurati
  return {removedLoadIds:removed,restored,stateHash:row.stateHash,...applicationVersions?{applicationVersions}:{},...skillVersions?{skillVersions}:{},...knowledgeVersions?{knowledgeVersions}:{},...instanceAdoptions?{instanceAdoptions}:{},...dataImpact?{dataImpact}:{}}
 }
 
-/** 只映射包采用身份；员工、连接、工件、计划来源和运行记录仍保持原身份。 */
+/** 映射包采用身份。需重新登记的资源从新的加载项开始准备。 */
 export function materializeTeamPackageRestoration(current:TeamConfigurationComposition,target:TeamConfigurationComposition,value:TeamPackageRestoration):TeamConfigurationComposition{
  const plan=readTeamPackageRestoration(value,current,target),loads=new Map(plan.restored.map(r=>[r.sourceLoadId,r])),items=new Map(plan.restored.flatMap(r=>r.items.map(i=>[r.sourceLoadId+':'+i.sourceItemId,{loadId:r.loadId,...i}] as const)))
  const reference=<T extends {loadId:string;itemInstanceId:string}>(r:T):T=>{const mapped=items.get(r.loadId+':'+r.itemInstanceId);return mapped?{...r,loadId:mapped.loadId,itemInstanceId:mapped.itemInstanceId}:r}
@@ -111,7 +115,8 @@ export function materializeTeamPackageRestoration(current:TeamConfigurationCompo
   const item=(id:string)=>items.get(p.loadId+':'+id)!
   return {...p,loadId:mapped.loadId,mappingHash:mapped.mappingHash,items:p.items.map(i=>({...i,instanceId:item(i.instanceId).itemInstanceId,carriedFrom:item(i.instanceId).carriedFrom})),relations:p.relations.map(r=>({...r,from:item(r.from).itemInstanceId,to:item(r.to).itemInstanceId})),entrypoints:p.entrypoints.map(i=>item(i).itemInstanceId)}
  })
- return readTeamConfigurationComposition({...target,packages,skills:target.skills.map(reference),...('knowledge'in target?{knowledge:{...target.knowledge,packages:target.knowledge.packages.map(reference)}}:{}),...('packageInstances'in target?{packageInstances:target.packageInstances.map(reference)}:{}),...('applicationAdoptions'in target?{applicationAdoptions:target.applicationAdoptions.map(reference)}:{}),...('plans'in target?{plans:target.plans.map(p=>({...p,packageSource:p.packageSource?reference(p.packageSource):null}))}:{})})
+ const adopted=packageInstances(target).filter(item=>items.get(item.loadId+':'+item.itemInstanceId)?.carriedFrom!==null)
+ return readTeamConfigurationComposition({...target,packages,skills:target.skills.map(reference),...('knowledge'in target?{knowledge:{...target.knowledge,packages:target.knowledge.packages.map(reference)}}:{}),...('packageInstances'in target?{packageInstances:adopted.map(reference)}:{}),...('applicationAdoptions'in target?{applicationAdoptions:target.applicationAdoptions.map(reference)}:{}),...('plans'in target?{plans:target.plans.map(p=>({...p,packageSource:p.packageSource?reference(p.packageSource):null}))}:{})})
 }
 
 /** 这些采用层必须与新布局一起切换；只写布局不能完成整个恢复。 */

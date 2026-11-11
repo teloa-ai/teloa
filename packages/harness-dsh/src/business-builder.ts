@@ -2,7 +2,7 @@ import {
  WorkError,readBusinessConversationRecentDaily,readBusinessConversationRecentDailyResponse,readBusinessConversationReserve,readBusinessConversationBind,readBusinessConversationRequest,readBusinessConversationSession,readBusinessConversationList,readBusinessConversationBinding,readBusinessConversationDirectory,
  readBusinessBuilderRequest,readBusinessConfigurationDraftResponseVersioned as readBusinessConfigurationDraftResponse,readBusinessConfigurationCurrentResponseVersioned as readBusinessConfigurationCurrentResponse,readBusinessConfigurationApplyResult,readBusinessConfigurationPreviewResponse,readBusinessConfigurationPageProjectionVersioned as readBusinessConfigurationPageProjection,
  readBusinessBuilderGenerationState,
- readBusinessRecordCreate,readBusinessRecordEdit,readBusinessRecordArchive,readBusinessRecordList,readBusinessRecordGet,readBusinessRecordReceipt,readBusinessRecordSnapshot,readBusinessRecordPage,
+ readBusinessRecordCreate,readBusinessRecordEdit,readBusinessRecordArchive,readBusinessRecordList,readBusinessRecordGet,readBusinessRecordReceipt,readBusinessRecordSnapshot,readBusinessRecordPage,readBusinessRecordBaselineList,readBusinessRecordBaselinePage,
 } from '@teloa/contract'
 import type {BusinessConversationBindingService,BusinessConfigurationDraftService,BusinessConfigurationService,BusinessConfigurationPreviewService,BusinessConfigurationPageService,BusinessRecordService} from '@teloa/backend'
 import {businessSetupPlanEndpoints,createBusinessSetupPlanHandler} from './business-setup-plan.ts'
@@ -11,7 +11,7 @@ export const businessBuilderEndpoints=[
  ...businessSetupPlanEndpoints,
  'business-conversations/reserve','business-conversations/abandon-unconfigured','business-configuration/generation-mode','business-conversations/bind','business-conversations/by-request','business-conversations/by-session','business-conversations/list','business-conversations/recent-daily',
  'business-configuration/draft','business-configuration/discard','business-configuration/preview','business-configuration/apply','business-configuration/receipt','business-configuration/current','business-configuration/page',
- 'business-records/create','business-records/edit','business-records/archive','business-records/list','business-records/get','business-records/receipt',
+ 'business-records/create','business-records/edit','business-records/archive','business-records/list','business-records/baselines','business-records/get','business-records/receipt',
 ] as const
 export type BusinessBuilderServices={
  setup?:BusinessSetupPlanService
@@ -20,7 +20,7 @@ export type BusinessBuilderServices={
  configuration:Pick<BusinessConfigurationService,'apply'|'receipt'|'current'>
  preview:Pick<BusinessConfigurationPreviewService,'preview'>
  pages:Pick<BusinessConfigurationPageService,'read'|'preview'>
- records:Pick<BusinessRecordService,'create'|'edit'|'archive'|'list'|'get'|'receipt'>
+ records:Pick<BusinessRecordService,'create'|'edit'|'archive'|'list'|'baselines'|'get'|'receipt'>
 }
 const invalid=()=>new WorkError('teloa/invalid-host-response','业务服务回包身份与请求不一致。')
 const forbidden=()=>new WorkError('teloa/forbidden','此会话未绑定当前业务草案。')
@@ -49,7 +49,7 @@ export function createBusinessBuilderHandler(owner:string,scopeIds:()=>Promise<r
    'business-conversations/recent-daily':readBusinessConversationRecentDaily,'business-conversations/reserve':readBusinessConversationReserve,'business-conversations/abandon-unconfigured':readBusinessConversationReserve,'business-conversations/bind':readBusinessConversationBind,
    'business-conversations/by-request':readBusinessConversationRequest,'business-conversations/by-session':readBusinessConversationSession,'business-conversations/list':readBusinessConversationList,
    'business-records/create':readBusinessRecordCreate,'business-records/edit':readBusinessRecordEdit,'business-records/archive':readBusinessRecordArchive,
-   'business-records/list':readBusinessRecordList,'business-records/get':readBusinessRecordGet,'business-records/receipt':readBusinessRecordReceipt,
+   'business-records/list':readBusinessRecordList,'business-records/baselines':readBusinessRecordBaselineList,'business-records/get':readBusinessRecordGet,'business-records/receipt':readBusinessRecordReceipt,
   }
   const request=(readers[endpoint]?readers[endpoint]!(payload):readBusinessBuilderRequest(endpoint,payload)) as Record<string,unknown>
   const actor={ownerId:owner,scopeIds:[...await scopeIds()].filter(scope=>scope!=='general')}
@@ -86,8 +86,9 @@ export function createBusinessBuilderHandler(owner:string,scopeIds:()=>Promise<r
    const method=endpoint.slice('business-records/'.length) as keyof BusinessBuilderServices['records']
    const value=await services.records[method](actor,request)
    if(value===undefined){if(method==='receipt')return null;throw invalid()}
+   if(method==='baselines')return readBusinessRecordBaselinePage(value,readBusinessRecordBaselineList(request))
    if(method==='list'){
-    const page=readBusinessRecordPage(value,request.scope as string)
+    const page=readBusinessRecordPage(value,request.scope as string,readBusinessRecordList(request))
     if(page.items.some(item=>item.type!==request.type))throw invalid()
     return page
    }
