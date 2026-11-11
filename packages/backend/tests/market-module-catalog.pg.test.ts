@@ -32,6 +32,7 @@ test('全部目录的团队身份来自固定包，真实导入前后计数与�
  for(const id of ['example.team-0','example.mixed-team']){
   const entry=before.items.find(item=>item.entry.id===id)!,imported=await catalog.add(actor,{requestId:randomUUID(),entryId:id,expectedTreeHash:entry.artifact!.treeHash})
   assert.equal(entry.packageSummary?.contentHash,imported.content.hash,'同一公式涵盖包内文件及公共固定引用')
+  if(id==='example.team-0')assert.equal(entry.packageSummary?.purpose,'team','客户端读取经过复核的分发用途')
  }
  const latest=await loadCatalogListing(api),items=await content.list(),after=marketDirectoryIndex(items,[],'zh-CN',modules,latest.items)
  assert.equal(after.length,rows.length);assert.equal(after.filter(row=>row.kind==='team').length,3)

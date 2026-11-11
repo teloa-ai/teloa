@@ -3,6 +3,7 @@ import test from 'node:test'
 import {readFileSync} from 'node:fs'
 import {mount,nodes,marketProps,appsDirectory,moduleDirectory} from './market-component-harness.ts'
 import * as preview from '../src/client/market-preview.ts'
+import {marketDirectoryIndex} from '../src/client/market-directory-index.ts'
 
 // 市场页版面修正（2026-09-28 用户「页面布局有问题」）：顶部类型页签决定官方目录只列哪一类，
 // 本机列表与官方目录同一套条目卡；本机列表为空时不再摆一块空的「筛选目录 / 没有匹配资源」。
@@ -15,8 +16,8 @@ const marketCatalogApi={list:async()=>({counts})}
 const item=(id:string,kind:preview.MarketItem['kind'],patch:Partial<preview.MarketItem>={}):preview.MarketItem=>({id,kind,title:id,version:'1.0.0',scope:'general',visibility:'public',summary:'Example',requirements:[],output:'Report',author:'Author',license:'MIT',source:{kind:'builtin'},owner:'Teloa',compatibility:'',components:[],...patch})
 const render=(category:string,items:readonly preview.MarketItem[]=[])=>nodes(mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...marketProps({category},items),marketCatalogApi}))
 
-test('每个类型页签只接对应类型的官方目录：方案页不再混入技能、连接、模型；Apps 页改接统一应用目录',()=>{
- const expected:Record<string,string[]|null>={home:['solution'],employees:null,teams:['solution'],apps:null,industry:['solution'],agent:null,skill:null,connector:null,model:['model'],knowledge:null,'work-template':null,plugin:null,intents:null}
+test('模块页共用目录并限定类型，模型仍走独立官方目录',()=>{
+ const expected:Record<string,string[]|null>={home:null,employees:null,teams:null,apps:null,industry:null,agent:null,skill:null,connector:null,model:['model'],knowledge:null,'work-template':null,plugin:null,intents:null}
  for(const [category,kinds] of Object.entries(expected)){
   const tree=render(category),sections=tree.filter(node=>node.type===section)
   // 841731c：旧扩展（plugin）分类归一到统一应用目录，与 Apps 页是同一入口。
@@ -50,14 +51,14 @@ test('包内与旧独立目录共用模块列表，固定来源详情继续可�
 
 test('团队页不凭空补示例；本地方案带来源标识进入目录，原来源继续可达',()=>{
  const empty=render('industry')
- const rows=empty.find(node=>node.type===section)!.props.localRows as {key:string;tag:string}[]
+ const rows=marketDirectoryIndex(empty.find(node=>node.type===moduleDirectory)!.props.items,[],'en')
  assert.deepEqual(rows,[])
  const texts=empty.flatMap(node=>node.children.filter((child:unknown)=>typeof child==='string'))
  assert.equal(texts.includes('market.solution.builtinTitle'),false,'不再另起「推荐行业方案」标题')
  assert.equal(empty.some(node=>node.props?.tag==='market.solution.builtinTag'||node.children.includes('market.solution.builtinTag')),false,'不再补回已退出的内置示例')
  const own={...preview.builtinSolutionCatalog()[0]!,id:'my-solution'}
- const mine=render('industry',[own]).find(node=>node.type===section)!.props.localRows as {key:string;tag:string}[]
- assert.equal(mine.length,1);assert.equal(mine[0]!.key,'my-solution');assert.equal(mine[0]!.tag,'market.catalog.localTag')
+ const mine=marketDirectoryIndex(render('industry',[own]).find(node=>node.type===moduleDirectory)!.props.items,[],'en').filter(row=>row.kind==='team')
+ assert.equal(mine.length,1);assert.equal(mine[0]!.sources[0]?.itemId,'my-solution')
  assert.ok(openDirect('industry',[own],'my-solution').some(node=>node.props.item?.id==='my-solution'),'本人方案仍按原身份打开详情')
 })
 
@@ -89,7 +90,7 @@ test('统一列表：条目是单列条目卡（形象 + 标题 + 两行摘要 +
 
 test('两排筛选各有行标签（行业 / 功能），「全部」不再重复总数；官方、本机资源、任务模板共用这一个筛选组件',()=>{
  const source=readFileSync(new URL('../src/client/MarketUnifiedList.tsx',import.meta.url),'utf8')
- for(const file of ['MarketCatalogSection.tsx','MarketResourceCatalog.tsx','MarketPage.tsx'])assert.match(readFileSync(new URL('../src/client/'+file,import.meta.url),'utf8'),/<MarketFilterBar /,file)
+ for(const file of ['MarketCatalogSection.tsx','MarketResourceCatalog.tsx','MarketModuleDirectory.tsx','MarketPage.tsx'])assert.match(readFileSync(new URL('../src/client/'+file,import.meta.url),'utf8'),/<MarketFilterBar /,file)
  assert.match(source,/market\.catalog\.official\.taxonomyIndustryLabel/)
  assert.match(source,/market\.catalog\.official\.taxonomyFunctionLabel/)
  assert.doesNotMatch(source,/taxonomyAll'\)\}<span>/)
@@ -97,6 +98,6 @@ test('两排筛选各有行标签（行业 / 功能），「全部」不再重�
 
 test('「先问问」临时带进来的官方方案（来源为 Teloa 官方目录）不当作本机方案列出，官方那一行照旧只出现一次',()=>{
  const official={...preview.builtinSolutionCatalog()[0]!,id:'catalog:teloa.soc@1.0.2',source:{kind:'catalog',entryId:'teloa.soc',version:'1.0.2'}} as preview.MarketItem
- const rows=render('industry',[official]).find(node=>node.type===section)!.props.localRows as {key:string}[]
- assert.equal(rows.some(row=>row.key===official.id),false)
+ const rows=marketDirectoryIndex(render('industry',[official]).find(node=>node.type===moduleDirectory)!.props.items,[],'en')
+ assert.equal(rows.some(row=>row.kind==='team'&&row.sources.some(source=>source.itemId===official.id)),false)
 })

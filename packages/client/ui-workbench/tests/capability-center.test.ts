@@ -75,16 +75,11 @@ test('市场首页进入 AI 团队，各模块独立限定类型；全部页搜�
  const marketCatalogApi={}
  const render=(navigation:Record<string,unknown>)=>nodes(mount('MarketPage.tsx',{'./MarketCatalogSection.js':{MarketCatalogSection:section}}).render('TestCatalog',{...marketProps(navigation),inCapabilityCenter:true,marketCatalogApi,runtime:{state:'ready',facts:[]}}))
  for(const [category,type] of [['home','teams'],['employees','employees'],['teams','teams'],['skill','skill']] as const){
-  const tree=render({category}),catalog=tree.find(node=>node.type===(type==='teams'?section:moduleDirectory))!
+  const tree=render({category}),catalog=tree.find(node=>node.type===moduleDirectory)!
   assert.ok(catalog)
-  if(type==='teams'){
-   assert.deepEqual(catalog.props.kinds,['solution'])
-   assert.equal(catalog.props.cardLayout,true)
-  }else{
-   assert.equal(catalog.props.type,type)
-   assert.equal(catalog.props.catalogApi,marketCatalogApi,'远程来源接入同一模块目录')
-   assert.equal(tree.some(node=>node.type===section),false,'独立模块不另挂旧官方列表')
-  }
+  assert.equal(catalog.props.type,type)
+  assert.equal(catalog.props.catalogApi,marketCatalogApi,'远程来源接入同一模块目录')
+  assert.equal(tree.some(node=>node.type===section),false,'模块页共用目录')
   assert.equal(tree.some(node=>node.type===appsDirectory),false,category)
   assert.deepEqual(tree.filter(node=>node.type==='h1').map(node=>node.children.join('')),['market.title'],'方案 B 只有市场标题，不再套能力中心标题')
  }

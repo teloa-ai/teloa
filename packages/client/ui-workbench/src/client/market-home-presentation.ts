@@ -48,11 +48,11 @@ export function marketItemGroup(item:MarketItem):MarketGroupKey{
  return marketResourceGroup(marketCategoryOf(item))
 }
 
-/** 目录 kind 是作者声明的分发用途，contents 计数只用于展示组成。 */
+/** 用固定包的用途分类，组成计数只用于展示。 */
 export function marketPrimaryCatalogItem(item:MarketCatalogListItem,view:MarketPrimaryView):boolean{
  if(view==='all')return item.entry.kind!=='model'
  if(view==='apps')return item.entry.kind==='connector'
- return view==='employees'?item.entry.kind==='role':item.entry.kind==='solution'
+ return view==='employees'?item.entry.kind==='role':item.entry.kind==='solution'&&(item.packageSummary?.purpose??'team')==='team'
 }
 
 /** 官方条目的归组，与本机条目同一判据。 */

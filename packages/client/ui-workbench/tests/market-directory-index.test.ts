@@ -27,6 +27,7 @@ test('全部目录覆盖每类包模块，团队排首位；目录和本地同�
  const employee=local({manifest:{...manifest(),purpose:'employee',identity:{namespace:'example.employees',name:'research'}}})
  const apps=local({manifest:{...manifest(),purpose:'application',identity:{namespace:'example.apps',name:'research'}}})
  assert.equal(marketDirectoryIndex([employee,apps],[],'zh-CN').some(row=>row.kind==='team'),false,'配套包不能变成团队')
+ assert.equal(marketDirectoryIndex([],[],'zh-CN',[],[remote({packageSummary:{identity,contentHash:hash,purpose:'skill'}})]).some(row=>row.kind==='team'),false,'远程包的明确用途参与同一分类')
 })
 
 test('团队按稳定身份汇总版本和来源，同名不同身份独立，来源摘要不冒充发行工件摘要',()=>{
@@ -56,7 +57,8 @@ test('团队采用只来自确切活动加载，保留多个使用方和下架�
  assert.equal(rows.filter(row=>row.kind==='team').length,2)
  assert.deepEqual([...new Set(rows.flatMap(row=>row.sources.flatMap(source=>source.adoptions?.map(use=>use.id)??[])))].sort(),[one.id,two.id,unlisted.id].sort())
  assert.equal(rows.filter(row=>row.kind!=='team').some(row=>row.sources.some(source=>source.installed||source.adoptions?.length)),false)
- assert.equal(rows.find(row=>row.title==='已下架的原团队')?.sources[0]?.available,false)
+ const archived=rows.find(row=>row.title==='已下架的原团队')
+ assert.equal(archived?.sources[0]?.available,false);assert.equal(archived?.installedOnly,true)
  const installed:MarketLibraryEntry={id:randomUUID(),resourceKey:'f'.repeat(64),kind:'execution-tool',version:'1.0.0',artifactHash:hash,title:'旧操作',source:{contentId:randomUUID(),contentHash:hash,resourceId:'old-operation'},installedAt:stamp}
  assert.equal(marketDirectoryIndex([],[installed],'zh-CN').length,0,'旧操作安装不成为顶层应用卡')
 })

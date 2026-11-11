@@ -10,6 +10,7 @@ import {ItemArt,StateMark,stateMarkLabel} from './SolutionCards.js'
 import type {SolutionMark} from './market-solution-presentation.js'
 import type {IndustryResourceKind} from './industry-manifest.js'
 import type {MarketCategory} from './market-home-presentation.js'
+import type {MarketDirectoryType} from './market-directory-index.js'
 import {staffAvatarSeed} from './staff-avatar-seed.js'
 import {useI18n} from './i18n/provider.js'
 import {filterTaxonomyRows,getIndustrySubKeys,getTaxonomyLabel,projectTaxonomyFilter,type MarketFunctionKey,type MarketIndustryKey,type TaxonomyFilter,type TaxonomyTags} from './market-taxonomy-filter.js'
@@ -42,6 +43,9 @@ export type MarketListRow={
  open:()=>void
  /** 官方条目写 data-teloa-catalog-entry / data-catalog-row（详情返回时按它找回焦点），本机条目写 data-teloa-entry */
  catalogId?:string
+ itemId?:string
+ sourceKey?:string
+ directoryType?:MarketDirectoryType
  current?:boolean
  /** 本机条目对应的内容编号：同一内容已作为官方条目「已添加」时，列表只留官方那一行（带已添加记号） */
  contentId?:string
@@ -121,24 +125,28 @@ export function MarketEmpty({filtered,onReset}:{filtered:boolean;onReset:()=>voi
 }
 
 /** 条目卡列表：方案用双列方案卡，其余用单列条目卡；一击进入详情。 */
-export function MarketListRows({rows,layout='list',showGroups=false}:{rows:readonly MarketListRow[];layout?:'list'|'grid'|'cards';showGroups?:boolean}){
+export function MarketListRows({rows,layout='list',showGroups=false,paginate=true}:{rows:readonly MarketListRow[];layout?:'list'|'grid'|'cards';showGroups?:boolean;paginate?:boolean}){
  const {t}=useI18n()
- const window=useCollectionWindow(rows,row=>row.key,rows.find(row=>row.current)?.key)
- const dataAttrs=(row:MarketListRow)=>row.catalogId?{'data-catalog-row':row.catalogId}:{'data-teloa-entry':row.key}
+ const window=useCollectionWindow(paginate?rows:[],row=>row.key,paginate?rows.find(row=>row.current)?.key:undefined)
+ const visible=paginate?window.items:rows,footer=paginate?<CollectionFooter {...window}/>:null
+ const dataAttrs=(row:MarketListRow)=>({
+  ...(row.catalogId?{'data-catalog-row':row.catalogId}:{'data-teloa-entry':row.itemId??row.key}),
+  ...(row.sourceKey?{'data-module-source':row.sourceKey}:{}),
+ })
  const tag=(row:MarketListRow)=>row.tag?<span className={css.tag}>{row.tag}</span>:null
  // 紧凑卡里的团队方案形象缩到与员工形象同一 40px
  const art=(row:MarketListRow,compact=false)=>row.art.kind==='industry'?<span className={clsx(pageCss.bundleArt,compact&&css.cardBundle,staffCss['tone'+staffAvatarSeed(row.art.seed).tone])} aria-hidden="true"><span/><span/><span/></span>:<ItemArt kind={row.art.kind} title={row.title} seed={row.art.seed} avatarKey={row.art.avatarKey}/>
  const ariaLabel=(row:MarketListRow)=>[row.title,row.tag,row.mark&&stateMarkLabel(row.mark,t)].filter(Boolean).join(', ')
  // 1.0 紧凑卡（设计稿 10）：形象 + 名称 + 提供方小字，一句话，底部右侧「添加 / 已添加」胶囊；已添加不再另画记号，需重启与冲突仍留记号
- if(layout==='cards')return <><ul className={clsx(css.grid,css.cards)}>{window.items.map(row=><li key={row.key} {...(row.catalogId?{'data-teloa-catalog-entry':row.catalogId}:{})}>
+ if(layout==='cards')return <><ul className={clsx(css.grid,css.cards)}>{visible.map(row=><li key={row.key} data-module={row.directoryType?row.key:undefined} data-resource-type={row.directoryType} {...(row.catalogId?{'data-teloa-catalog-entry':row.catalogId}:{})}>
   <button type="button" className={css.gridCard} {...dataAttrs(row)} aria-label={ariaLabel(row)} aria-current={row.current?'page':undefined} onClick={row.open}>
    <span className={css.cardHead}>{art(row,true)}<span className={css.cardIdentity}><span className={css.rowTop}><strong className={css.gridTitle}>{row.title}</strong>{showGroups&&row.group&&<span className={css.resultGroup}>{row.group}</span>}{tag(row)}{(row.mark==='restart'||row.mark==='conflict')&&<StateMark mark={row.mark} t={t}/>}</span>{row.credit&&<span className={css.cardCredit}>{row.credit}</span>}</span></span>
    <span className={css.gridPitch}>{row.summary}</span>
    <span className={css.cardRequirements}>{row.requirements}</span>
    {!row.after&&<span className={css.cardFoot}><span className={clsx(css.cardAction,row.mark==='added'&&css.cardAdded)}>{row.mark==='added'?stateMarkLabel('added',t):t(row.mark==='available'&&row.addable!==false?'market.primary.add':'market.catalog.official.view')}</span></span>}
   </button>{row.after&&<div className={css.rowAfter}>{row.after}</div>}
- </li>)}</ul><CollectionFooter {...window}/></>
- if(layout==='grid')return <><ul className={css.grid}>{window.items.map(row=><li key={row.key} {...(row.catalogId?{'data-teloa-catalog-entry':row.catalogId}:{})}>
+ </li>)}</ul>{footer}</>
+ if(layout==='grid')return <><ul className={css.grid}>{visible.map(row=><li key={row.key} {...(row.catalogId?{'data-teloa-catalog-entry':row.catalogId}:{})}>
   {/* 方案卡内容多（一句话 + 包含），可访问名只取标题、标签与状态 */}
   <button type="button" className={css.gridCard} {...dataAttrs(row)} aria-label={ariaLabel(row)} aria-current={row.current?'page':undefined} onClick={row.open}>
    {art(row)}
@@ -149,8 +157,8 @@ export function MarketListRows({rows,layout='list',showGroups=false}:{rows:reado
    </span>
    <ArrowUpRight size={16} aria-hidden="true"/>
   </button>{row.after&&<div className={css.rowAfter}>{row.after}</div>}
- </li>)}</ul><CollectionFooter {...window}/></>
- return <><ul className={css.rows}>{window.items.map(row=><li key={row.key} className={css.row} {...(row.catalogId?{'data-teloa-catalog-entry':row.catalogId}:{})}>
+ </li>)}</ul>{footer}</>
+ return <><ul className={css.rows}>{visible.map(row=><li key={row.key} className={css.row} {...(row.catalogId?{'data-teloa-catalog-entry':row.catalogId}:{})}>
   {/* 单列条目卡不设 aria-label：按钮内容（标题、摘要、状态记号的读屏文字）即可访问名 */}
   <button type="button" className={css.rowButton} {...dataAttrs(row)} aria-current={row.current?'page':undefined} onClick={row.open}>
    <ItemArt kind={row.art.kind} title={row.title} seed={row.art.seed} avatarKey={row.art.avatarKey}/>
@@ -163,7 +171,7 @@ export function MarketListRows({rows,layout='list',showGroups=false}:{rows:reado
    <ChevronRight size={16} aria-hidden="true"/>
   </button>
   {row.after&&<div className={css.rowAfter}>{row.after}</div>}
- </li>)}</ul><CollectionFooter {...window}/></>
+ </li>)}</ul>{footer}</>
 }
 
 /** 首页按真实用途分区，不制造精选或安装统计；查看全部继续使用同一筛选。 */

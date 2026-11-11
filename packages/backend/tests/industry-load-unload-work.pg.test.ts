@@ -516,6 +516,30 @@ test('卸载按真实团队和本人隔离，不阻止其他业务或其他本�
  assert.equal((await other.loads.get(other.owner,{loadId:other.load.id})).status,'active')
 })
 
+test('同一业务域采用两个业务包，分别以包内员工身份接单和领取运行',async()=>{
+ const first=await fixture(true),second=await fixture(true,{owner:first.owner,id:'second-package'}),owner=first.owner,scope=first.load.scope
+ assert.notEqual(first.load.id,second.load.id)
+ assert.equal(second.load.scope,scope)
+ const roleIds=new Set<string>()
+ for(const f of [first,second]){
+  const roles=new RoleService(pool,identity),employees=new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),{get:async()=>assert.fail('无外部员工')},roles)
+  const result=await employees.instantiate(owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:f.load.items.find(item=>item.kind==='role')!.instanceId})
+  assert.ok(result.role)
+  const role=(await new RoleLifecycleService(pool,identity).change(owner,{roleId:result.role.id,expectedVersion:result.role.version,action:'resume',reason:'已核对职责'})).role
+  roleIds.add(role.id);assert.deepEqual(role.scopes,[scope])
+  const task=await f.tasks.create(owner,{requestId:randomUUID(),fields:{title:'核对资料',goal:'以对应包的员工执行',scope},assignee:{roleId:role.id,expectedVersion:role.version}})
+  const id=randomUUID(),sessionId=randomUUID(),inspect=async()=>({id,sessionId,ownerId:owner,status:'ready'})
+  await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+  const runs=new TaskRunService(pool,identity,inspect),run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1})
+  const claimed=await runs.claim(owner,{runId:run.id})
+  assert.equal(claimed.dispatch,true);assert.equal(claimed.target?.scope,scope);assert.equal(claimed.run.roleId,role.id)
+  await assert.rejects(runs.get(randomUUID(),{runId:run.id}),{code:'teloa/forbidden'})
+ }
+ assert.equal(roleIds.size,2)
+ const team=(await new BusinessScopeService(pool).list(owner)).filter(label=>label.scope===scope)
+ assert.equal(team.length,1);assert.equal(team[0]?.tasks,2)
+})
+
 test('无 Skill 的真实运行从准备到执行均阻止卸载，运行结束后仍须处理原任务',async()=>{
  const f=await fixture(),role=await new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:[f.load.scope],duty:'核对资料',dataScope:'已授权资料',executionScope:'已授权能力',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}})
  const task=await f.tasks.create(f.owner,{requestId:randomUUID(),fields:{title:'核对工作',goal:'核对团队资料',scope:f.load.scope},assignee:{roleId:role.id,expectedVersion:role.version}})

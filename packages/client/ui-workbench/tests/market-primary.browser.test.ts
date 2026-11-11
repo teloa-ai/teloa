@@ -83,6 +83,7 @@ test('真实市场默认 AI 团队；完整模块导航、用途筛选和窄窗�
 test('团队目录包含官方和本人业务包，原详情按深链可读；应用分类页签可达',async t=>{
  const page=await mount(t);await page.getByRole('navigation',{name:'市场分类'}).getByRole('button',{name:'AI 团队',exact:true}).click()
  const security=page.locator('[data-teloa-entry="bundle-security"]');await security.waitFor();assert.equal(await security.count(),1)
+ await security.getByText('本机',{exact:true}).waitFor()
  assert.equal(await page.locator('[data-catalog-row="teloa.office"]').count(),1);assert.equal(await page.locator('[data-catalog-row^="teloa.role.role-"]').count(),0);assert.equal(await page.locator('[data-teloa-entry="bundle-general"]').count(),1)
  if(process.env.TELOA_MARKET_CAPTURE)await page.screenshot({path:join(process.env.TELOA_MARKET_CAPTURE,'market-b-teams.png'),fullPage:true})
  // 团队详情按实际组成显示：两位员工各自成卡，不是静态文案

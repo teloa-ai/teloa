@@ -334,7 +334,11 @@ export class OfficialCatalogService{
       const references=this.referenceSources({entry,files}).map(({resource,identity})=>({resourceId:resource.id,sourceContentId:'00000000-0000-4000-8000-000000000000',sourceItemId:(resource.kind==='skill'?'atomic-':'directory-')+identity.contentHash,sourceResourceId:resource.source.kind==='public'?resource.source.id:'',sourceHash:identity.contentHash}))
       identity=industryContentIdentity({manifestPath:'teloa.json',trust:officialCatalogTrust(entry),files:files.map(f=>({path:f.path,bytes:f.bytes})),sourceLabel:label,references})
       packageSummary=this.packageSummaries.get(entry.id)
-      if(!packageSummary){const manifest=validateManifest(this.solutionOf({entry,files}).manifest);packageSummary={contentHash:identity.contentHash,...(manifest.identity?{identity:manifest.identity}:{})};this.packageSummaries.set(entry.id,packageSummary)}
+      if(!packageSummary){
+       const manifest=validateManifest(this.solutionOf({entry,files}).manifest)
+       packageSummary={contentHash:identity.contentHash,...(manifest.identity?{identity:manifest.identity}:{}),...(manifest.purpose?{purpose:manifest.purpose}:{})}
+       this.packageSummaries.set(entry.id,packageSummary)
+      }
      }catch{identity=undefined}
     }
     if(identity)lookups.push({key:entry.id,...identity})

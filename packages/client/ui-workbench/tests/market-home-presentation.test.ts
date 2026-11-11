@@ -298,11 +298,9 @@ test('功能验证 审查：导航恢复到 model 但目录模型计数为 0 时
   assert.equal(restoredMarketCategory('skill',counts(0)),'skill')
 })
 
-test('功能验证 审查：有目录区块的页面类别计数取自 onCounts 回传；list({limit:1}) 只在无区块页面补取一次（行为见 market-resource-navigation）',async()=>{
+test('模型计数取自目录区块的 onCounts，页面本身不补取计数',async()=>{
   const source=await readFile(new URL('../src/client/MarketPage.tsx',import.meta.url),'utf8')
-  // 计数只读 Teloa 官方市场（来源收口后的唯一推荐目录），与 market-resource-navigation 的实际请求一致
-  assert.equal(source.match(/list\(\{marketplace:'teloa',limit:1\}\)/g)?.length,1)
-  assert.match(source,/if\(!visible\|\|!api\|\|catalogCounts\|\|catalogSectionShown\)return/)
+  assert.doesNotMatch(source,/list\(\{marketplace:'teloa',limit:1\}\)/)
   const sections=source.match(/<MarketCatalogSection /g)?.length??0
   // 各类型页签共用一个 officialSection（kinds 随页签），另有连接页「查看目录条目」一处
   assert.ok(sections>=2);assert.equal(source.match(/api=\{props\.marketCatalogApi\} onCounts=\{setCatalogCounts\} /g)?.length,sections)

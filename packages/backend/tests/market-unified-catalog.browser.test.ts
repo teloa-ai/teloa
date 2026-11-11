@@ -12,6 +12,9 @@ import {BusinessScopeService,initializeTeloaDatabase,listMarketConfigurationAdop
 import {businessDashboardRuntime} from './fixtures/business-dashboard-runtime.ts'
 import {OfficialCatalogService} from '../src/market/official-catalog.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
+import {BusinessSpaceService} from '../src/work/business-spaces.ts'
+import {IndustryLoadService} from '../src/work/industry-loads.ts'
+import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
 import {createMarketLibraryHandler} from '../../harness-dsh/src/market-library.ts'
 import {createMarketContentHandler,encodeReceipt} from '../../harness-dsh/src/market-content.ts'
 import {createMarketCatalogHandler} from '../../harness-dsh/src/market-catalog.ts'
@@ -19,19 +22,25 @@ import {createMarketModuleCatalogHandler} from '../../harness-dsh/src/market-mod
 import {createBusinessDashboardResourceHandler} from '../../harness-dsh/src/business-dashboard-resource.ts'
 import {createBusinessScopeHandler} from '../../harness-dsh/src/business-scopes.ts'
 import {createBusinessBuilderHandler} from '../../harness-dsh/src/business-builder.ts'
+import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
 import {unifiedMarketSnapshot,unifiedUpstreamEntry} from './fixtures/unified-market-snapshot.ts'
 import {adoptRemoteUpstreamEntries} from '../src/market/official-upstream.ts'
 // @ts-expect-error 本工作树的真实浏览器驱动。
 import {loadPlaywright,launchOptions} from '../../client/ui-workbench/tests/fixtures/load-playwright.mjs'
 
-test('完整市场页：全部与类型页共用索引，延迟导入去重、返回分页与滚动、安装隔离及窄屏',{timeout:90000},async t=>{
+test('完整市场页：AI 团队、全部与类型页共用索引，保留分页和来源，已安装团队按业务域显示',{timeout:90000},async t=>{
  useLocalContainerRuntime();adoptRemoteUpstreamEntries([unifiedUpstreamEntry()])
  const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url)),temp=await mkdtemp(join(root,'.runtime-remote-modules-'))
  t.after(()=>rm(temp,{recursive:true,force:true}))
  const container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start(),pool=new Pool({connectionString:container.getConnectionUri()})
  t.after(async()=>{await pool.end();await container.stop()});await initializeTeloaDatabase(pool)
  const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()},dashboard=businessDashboardRuntime(pool,identity),market=dashboard.market
- const library=new MarketLibraryService(pool,market,identity,listMarketConfigurationAdoptions),catalog=new OfficialCatalogService(market,unifiedMarketSnapshot({dashboard:true,definitions:true}))
+ const snapshot=unifiedMarketSnapshot({dashboard:true,definitions:true})
+ const library=new MarketLibraryService(pool,market,identity,listMarketConfigurationAdoptions),catalog=new OfficialCatalogService(market,snapshot)
+ const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),loadHandler=createIndustryLoadsHandler(owner,async()=>loads)
+ const actor={ownerId:owner,kind:'human' as const},localPrefix='example.team-1/1.0.0/'
+ const localFiles=Object.entries(snapshot.files).filter(([path])=>path.startsWith(localPrefix)).map(([path,body])=>({path:path.slice(localPrefix.length),bytes:Buffer.from(body,'base64')}))
+ const {content:localTeam}=await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'team-1.zip'},manifestPath:'teloa.json',files:localFiles,references:[]})
  const scopes=new BusinessScopeService(pool),scopeIds=async()=>(await scopes.list(owner)).map(scope=>scope.scope).filter(scope=>scope!=='general')
  const dashboardHandler=createBusinessDashboardResourceHandler(owner,scopeIds,async()=>dashboard.resource)
  const scopeHandler=createBusinessScopeHandler(owner,async()=>scopes)
@@ -45,17 +54,21 @@ import {MarketModuleCatalogProvider} from '${client}market-module-catalog-contex
 import {createMarketCatalogApi} from '${client}market-catalog-api.ts';import {createMarketContentApi} from '${client}market-content-api.ts';
 import {createBusinessDashboardResourceApi} from '${client}business-dashboard-resource-api.ts';
 import {createDashboardMarketJournal} from '${client}business-dashboard-market-journal.ts';
+import {createIndustryLoadApi} from '${client}industry-load-api.ts';
 import {MarketPage} from '${client}MarketPage.tsx';import {BusinessScopeProvider} from '${client}business-scope-context.tsx';
 import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';
 const call=async(endpoint,payload)=>{const response=await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})});const result=await response.json();if(!result.ok)throw Object.assign(Error(result.message),{code:result.code,rejected:true});return result.value};
 const library=createMarketLibraryApi(call,{read:()=>localStorage.getItem('install'),write:value=>localStorage.setItem('install',value),clear:()=>localStorage.removeItem('install')}),modules=createMarketModuleCatalogApi(call),catalog=createMarketCatalogApi(call),content=createMarketContentApi(call);
 const dashboard=createBusinessDashboardResourceApi(async(endpoint,payload)=>{const result=await call(endpoint,payload);if(endpoint==='business-dashboard-resources/apply')library.invalidateConfigurationAdoptions();return result},createDashboardMarketJournal(localStorage,'fixture'));
+const loadApi=createIndustryLoadApi(call);
 const snapshot={locale:'zh-CN',dshLocale:'zh',revision:1},runtime={t:(key,params)=>translateMessage('zh-CN',key,params),subscribe:()=>()=>{},getSnapshot:()=>snapshot};
 const noWrite=()=>{throw Error('浏览目录不得执行其他写入')},skills={list:async()=>({items:[],usages:[]}),pending:()=>undefined,recoveryMessage:()=>undefined,preview:async()=>{throw Error('原生技能预览不在本夹具内')}};
 function App(){
- const [state,setState]=React.useState({items:[],intents:[]}),[selected,setSelected]=React.useState(null),[spaces,setSpaces]=React.useState([]);
+ const [state,setState]=React.useState({items:[],intents:[]}),[selected,setSelected]=React.useState(null),[spaces,setSpaces]=React.useState(null),[loads,setLoads]=React.useState(null),[destination,setDestination]=React.useState('');
  const refreshScopes=React.useCallback(async()=>{setSpaces((await call('business-scopes/list',{})).items)},[]);
- return <I18nProvider runtime={runtime}><BusinessScopeProvider labels={spaces}><MarketLibraryProvider api={library}><MarketModuleCatalogProvider api={modules}><MarketPage visible navigationState={{category:'skill'}} state={state} change={setState} itemId={selected} intentId={null} open={id=>setSelected(id??null)} seed={null} clearSeed={()=>{}} contentApi={content} marketCatalogApi={catalog} dashboardResources={dashboard} refreshScopes={refreshScopes} skillInstallApi={skills} githubSourceApi={{pending:()=>undefined,recoveryMessage:()=>undefined}} marketPluginInstallApi={{pending:()=>undefined}} installations={{visible:false,selected:null,open:noWrite,market:()=>{}}} industryLoads={{loads:[],error:undefined,save:noWrite,recover:noWrite}} industryReview={{loads:[],upgrade:noWrite,rolesReady:true,rolesFailed:false,refreshRoles:()=>{},context:{industryRoles:[],tasks:[],plans:[]},open:()=>{}}} mine={{industryLoadsReady:true}} saveResolved={()=>{}} spaces={spaces} targets={[]} planFromTemplate={noWrite} manageIndustryLoad={noWrite} update={noWrite} prepare={noWrite} capabilities={()=>{}} nativeSettings={()=>{}} nativeModels={()=>{}} openRole={noWrite} configureBinding={()=>{}} openTarget={()=>{}}/></MarketModuleCatalogProvider></MarketLibraryProvider></BusinessScopeProvider></I18nProvider>
+ React.useEffect(()=>{void refreshScopes();void loadApi.list().then(setLoads)},[refreshScopes]);
+ const labels=spaces??[],activeLoads=loads??[];
+ return <I18nProvider runtime={runtime}><BusinessScopeProvider labels={labels}><MarketLibraryProvider api={library}><MarketModuleCatalogProvider api={modules}><MarketPage visible state={state} change={setState} itemId={selected} intentId={null} open={id=>setSelected(id??null)} seed={null} clearSeed={()=>{}} contentApi={content} marketCatalogApi={catalog} dashboardResources={dashboard} refreshScopes={refreshScopes} scopesKnown={spaces!==null} skillInstallApi={skills} githubSourceApi={{pending:()=>undefined,recoveryMessage:()=>undefined}} marketPluginInstallApi={{pending:()=>undefined}} installations={{visible:false,selected:null,open:noWrite,market:()=>{}}} industryLoads={{api:loadApi,loads:activeLoads,error:undefined,save:noWrite,recover:noWrite}} industryReview={{loads:activeLoads,upgrade:noWrite,rolesReady:true,rolesFailed:false,refreshRoles:()=>{},context:{industryRoles:[],tasks:[],plans:[]},open:()=>{}}} mine={{industryLoadsReady:loads!==null}} saveResolved={()=>{}} spaces={labels} targets={[]} planFromTemplate={noWrite} manageIndustryLoad={id=>setDestination('load '+id)} openBusiness={scope=>setDestination('scope '+scope)} update={noWrite} prepare={noWrite} capabilities={()=>{}} nativeSettings={()=>{}} nativeModels={()=>{}} openRole={noWrite} configureBinding={()=>{}} openTarget={()=>{}}/><output data-destination>{destination}</output></MarketModuleCatalogProvider></MarketLibraryProvider></BusinessScopeProvider></I18nProvider>
 }
 createRoot(document.getElementById('root')).render(<App/>);`)
  const built=await build({configFile:false,root,logLevel:'silent',define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:join(temp,'fixture.tsx'),name:'RemoteModulesFixture',formats:['iife']}}})
@@ -74,7 +87,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
    if((endpoint==='market-modules/list'||endpoint==='market-catalog/list')&&failRead)return route.fulfill({json:{ok:false,code:'teloa/storage-unavailable',message:'暂时离线'}})
    if(endpoint==='market-modules/list'||endpoint==='market-catalog/list')await heldRead
    try{
-    const value=endpoint==='market-catalog/ranking'?{asOf:new Date().toISOString(),entries:[]}:endpoint==='market-modules/list'?await moduleHandler(payload):endpoint.startsWith('market-library/')?await libraryHandler(endpoint,payload):endpoint.startsWith('market-catalog/')?await catalogHandler(endpoint,payload):endpoint.startsWith('business-dashboard-resources/')||endpoint==='business-configuration/prepare-market-definitions'?await dashboardHandler(endpoint,payload):endpoint==='business-scopes/list'?await scopeHandler(endpoint,payload):endpoint==='business-configuration/current'?await builderHandler(endpoint,payload):await contentHandler(endpoint,payload)
+    const value=endpoint==='market-catalog/ranking'?{asOf:new Date().toISOString(),entries:[]}:endpoint==='market-modules/list'?await moduleHandler(payload):endpoint.startsWith('market-library/')?await libraryHandler(endpoint,payload):endpoint.startsWith('market-catalog/')?await catalogHandler(endpoint,payload):endpoint.startsWith('business-dashboard-resources/')||endpoint==='business-configuration/prepare-market-definitions'?await dashboardHandler(endpoint,payload):endpoint==='business-scopes/list'?await scopeHandler(endpoint,payload):endpoint==='business-configuration/current'?await builderHandler(endpoint,payload):endpoint.startsWith('industry-loads/')?await loadHandler(endpoint,payload):await contentHandler(endpoint,payload)
     if(dropDefinitionApply&&endpoint==='business-dashboard-resources/apply'){dropDefinitionApply=false;return route.abort()}
     return route.fulfill({json:{ok:true,value}})
    }catch(error){return route.fulfill({json:{ok:false,code:(error as any).code,message:(error as Error).message}})}
@@ -82,6 +95,27 @@ createRoot(document.getElementById('root')).render(<App/>);`)
   return route.abort()
  })
  await page.goto('http://127.0.0.1/')
+ const navigation=page.getByRole('combobox',{name:'资源类型'})
+ const teams=page.getByRole('region',{name:'AI 团队',exact:true}),teamCards=teams.locator('[data-module]'),teamSearch=teams.getByRole('textbox',{name:'搜索市场'})
+ const teamZero=teams.locator('[data-catalog-row="example.team-0"]'),teamOne=teamCards.filter({has:page.locator('[data-catalog-row="example.team-1"]')})
+ await teams.getByText('4 项业务包',{exact:true}).waitFor()
+ assert.equal(await navigation.inputValue(),'teams');assert.equal(await teamCards.count(),4)
+ await teamOne.getByText('来源与版本 · 2',{exact:true}).waitFor()
+ assert.equal(calls.filter(row=>row.endpoint==='market-modules/list'||row.endpoint==='market-library/list').length,0,'只浏览团队不读取其他模块与个人安装记录')
+ await navigation.selectOption('knowledge')
+ await page.getByRole('region',{name:'知识',exact:true}).getByText('105 项资源',{exact:true}).waitFor()
+ assert.equal(calls.filter(row=>row.endpoint==='market-catalog/list').length,2,'首次切换模块页不为计数再次读取目录')
+ await navigation.selectOption('teams')
+ await teamSearch.fill('不存在的团队 12345');await teams.getByText('没有匹配的团队。',{exact:true}).waitFor()
+ assert.equal(await teamCards.count(),0)
+ await teamSearch.fill('远程团队 0');assert.equal(await teamCards.count(),1)
+ await teams.getByRole('group',{name:'用途分类'}).getByRole('button',{name:'办公与文档',exact:true}).click()
+ await teamZero.click();await page.getByRole('dialog').waitFor()
+ await page.keyboard.press('Escape');await teams.locator('[data-catalog-row="example.team-0"]:focus').waitFor()
+ assert.equal(await teamSearch.inputValue(),'远程团队 0')
+ assert.equal(calls.filter(row=>row.endpoint==='market-catalog/list').length,2)
+ await teamSearch.fill('');await teams.getByRole('group',{name:'用途分类'}).getByRole('button',{name:'全部',exact:true}).click()
+ await navigation.selectOption('skill')
  const panel=page.getByRole('region',{name:'技能',exact:true}),cards=panel.locator('[data-module]'),search=panel.getByRole('textbox',{name:'搜索模块'})
  await panel.getByText('58 项资源',{exact:true}).waitFor();assert.equal(await cards.count(),50)
  assert.equal(calls.filter(row=>row.endpoint==='market-catalog/list').length,2)
@@ -135,13 +169,20 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  await page.getByRole('dialog').waitFor();await page.keyboard.press('Escape')
  await all.getByRole('button',{name:'安装此版本',exact:true}).waitFor();assert.equal((await library.list(owner,{})).total,1,'取得团队包仍不安装其全部模块')
  await allSearch.fill('');await all.getByRole('group',{name:'功能筛选'}).getByRole('button',{name:'全部',exact:true}).click()
- await all.getByText('174 项资源',{exact:true}).waitFor();assert.equal(await allCards.filter({hasText:'远程团队 0'}).filter({has:page.locator('[data-catalog-row="example.team-0"]')}).count(),1,'导入后团队目录与本机包合并')
+ await all.getByText('174 项资源',{exact:true}).waitFor()
+ const merged=allCards.filter({hasText:'远程团队 0'}).filter({has:page.locator('[data-catalog-row="example.team-0"]')})
+ assert.equal(await merged.count(),1,'导入后团队目录与本机包合并')
+ const mergedKey=await merged.getAttribute('data-module'),directoryReads=calls.filter(row=>row.endpoint==='market-catalog/list'||row.endpoint==='market-modules/list').length
+ await navigation.selectOption('teams')
+ const mergedTeam=teamCards.filter({has:page.locator('[data-catalog-row="example.team-0"]')});await mergedTeam.getByText('来源与版本 · 2',{exact:true}).waitFor()
+ assert.equal(await mergedTeam.getAttribute('data-module'),mergedKey,'团队专页使用与全部相同的固定身份')
+ assert.equal(calls.filter(row=>row.endpoint==='market-catalog/list'||row.endpoint==='market-modules/list').length,directoryReads,'切换回团队专页使用已读取的目录')
+ await navigation.selectOption('all')
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:'/tmp/teloa-market-all-acceptance.png'})
  await all.getByRole('button',{name:'已安装',exact:true}).click();assert.equal(await allCards.count(),1,'没有团队采用记录时只显示真正安装的模块')
  await all.getByRole('button',{name:'目录',exact:true}).click()
 
- const navigation=page.getByRole('combobox',{name:'资源类型'})
  const readsBefore=calls.filter(row=>row.endpoint==='market-content/get'||row.endpoint==='market-library/list').length
  await navigation.selectOption('business-view')
  const views=page.getByRole('region',{name:'业务视图',exact:true}),view=views.locator('[data-module]')
@@ -213,5 +254,34 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  await panel.getByText('58 项资源',{exact:true}).waitFor();await search.fill('独立方法 054');assert.equal(await cards.count(),1)
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:'/tmp/teloa-unified-catalog-acceptance.png'})
+
+ assert.ok(calls.some(call=>call.endpoint==='market-catalog/add'&&call.payload.entryId==='example.team-0'))
+ const officialId=(await catalog.list(actor,{kind:'solution'})).items.find(item=>item.entry.id==='example.team-0')?.addedContentId
+ assert.ok(officialId,'远程团队使用浏览器已取得的固定内容')
+ const officialTeam=await market.get(actor,{contentId:officialId})
+ const spaces=new BusinessSpaceService(pool,identity),adopted=[]
+ for(const content of [officialTeam,localTeam]){
+  const space=await spaces.ensurePersonal(owner)
+  adopted.push(await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}}))
+ }
+ assert.deepEqual(adopted.map(load=>load.scope),['soc','soc'])
+ assert.equal((await scopes.list(owner)).filter(row=>row.scope==='soc').length,1)
+ failRead=false;await page.reload()
+ await teams.getByRole('button',{name:'已安装',exact:true}).click()
+ await teams.getByText('2 个团队',{exact:true}).waitFor()
+ const adoptedTeam=teamCards.filter({hasText:'远程团队 0'})
+ assert.equal(await adoptedTeam.count(),1);await adoptedTeam.locator('summary').click()
+ await adoptedTeam.getByText('远程团队 1',{exact:true}).waitFor()
+ assert.equal(await adoptedTeam.getByRole('button',{name:'管理采用'}).count(),2)
+ for(const load of adopted){
+  await adoptedTeam.locator('li').filter({has:page.getByText(load.templateTitle,{exact:true})}).getByRole('button',{name:'管理采用'}).click()
+  assert.equal(await page.locator('[data-destination]').textContent(),'load '+load.id)
+ }
+ await adoptedTeam.getByRole('button',{name:'打开业务'}).click();assert.equal(await page.locator('[data-destination]').textContent(),'scope soc')
+ const installedKey=await adoptedTeam.getAttribute('data-module')
+ await navigation.selectOption('all');await all.getByRole('button',{name:'已安装',exact:true}).click()
+ const allTeams=all.locator('[data-module][data-resource-type="teams"]')
+ await allTeams.filter({hasText:'远程团队 0'}).waitFor();assert.equal(await allTeams.count(),2)
+ assert.equal(await allTeams.filter({hasText:'远程团队 0'}).getAttribute('data-module'),installedKey,'全部和团队专页引用同一个业务域')
  assert.deepEqual(errors,[])
 })

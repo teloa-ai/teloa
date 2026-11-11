@@ -110,27 +110,14 @@ test('同事页顶部接官方 AI 同事区块（kind=role、带 openRole）；�
  assert.ok(nodes(render('home')).some(node=>node.children.includes('Employees')))
 })
 
-test('没有官方目录区块的旧资源页只补取一次计数；员工、团队与应用目录自行回传，主导航不重新出现高级模型分类',async()=>{
+test('各类型页由目录组件读取资源，市场页本身不再额外查询模型计数',async()=>{
  const section=function MarketCatalogSection(){return null}
- // 旧 plugin 恢复为应用页，计数由官方目录回传；主导航仅保留员工、团队及应用入口。
- for(const category of ['knowledge','work-template','plugin']){
+ for(const category of ['home','employees','teams','apps','industry','agent','model','skill','connector','knowledge','work-template','plugin']){
   const requests:unknown[]=[]
   const marketCatalogApi={list:async(request:unknown)=>{requests.push(request);return {counts:{solution:0,role:0,skill:0,connector:0,model:2}}}}
   const component=mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}})
-  const props={...marketProps({category},[item('skill-a')]),marketCatalogApi}
-  assert.equal(nodes(component.render('TestCatalog',props)).some(node=>node.children.includes('Models')),true)
-  component.effects.forEach(effect=>effect());await new Promise(resolve=>setImmediate(resolve))
-  assert.deepEqual(requests,[{marketplace:'teloa',limit:1}],category+' 计数只读 Teloa 官方市场')
-  assert.equal(nodes(component.render('TestCatalog',props)).some(node=>node.children.includes('Models')),true,category+' 主目录不再注入高级模型分类')
-  // 计数已就绪后重渲染不再请求
-  component.effects.forEach(effect=>effect());await new Promise(resolve=>setImmediate(resolve))
-  assert.equal(requests.length,1,category)
- }
- for(const category of ['home','employees','teams','apps','industry','agent','model','skill','connector']){
-  const requests:unknown[]=[]
-  const marketCatalogApi={list:async(request:unknown)=>{requests.push(request);return {counts:{solution:0,role:0,skill:0,connector:0,model:2}}}}
-  const component=mount('MarketPage.tsx',{'./MarketResourceCatalog.js':catalogModule,'./MarketCatalogSection.js':{MarketCatalogSection:section}})
-  component.render('TestCatalog',{...marketProps({category},[item('skill-a')]),marketCatalogApi})
+  const tree=nodes(component.render('TestCatalog',{...marketProps({category},[item('skill-a')]),marketCatalogApi}))
+  assert.equal(tree.some(node=>node.children.includes('Models')),true,category)
   component.effects.forEach(effect=>effect());await new Promise(resolve=>setImmediate(resolve))
   assert.deepEqual(requests,[],category)
  }
