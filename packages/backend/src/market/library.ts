@@ -15,6 +15,12 @@ function stored(row:Record<string,unknown>,owner:string):MarketLibraryEntry{
  }catch{throw corrupt()}
 }
 
+export async function readInstalledMarketLibraryEntries(db:Pick<Pool,'query'>,owner:string,ids:readonly string[]):Promise<MarketLibraryEntry[]>{
+ const {rows}=await db.query('select * from teloa_market_library_entries where owner_id=$1 and id=any($2::uuid[]) order by id',[owner,ids])
+ if(rows.length!==ids.length)throw new WorkError('teloa/not-found','所选资源尚未安装到本人的资源库。')
+ return rows.map(row=>stored(row,owner))
+}
+
 export async function initializeMarketLibrary(pool:Pool):Promise<void>{
  await pool.query(`
  create table if not exists teloa_market_library_entries(

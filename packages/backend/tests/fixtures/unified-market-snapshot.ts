@@ -4,11 +4,12 @@ import {moduleCatalogSnapshot} from './market-module-snapshot.ts'
 import {catalogEntry,solutionEntry,roleEntry} from '../../../client/ui-workbench/tests/market-catalog-fixture.ts'
 import {connectorEntry,navigationSkill} from '../../../client/ui-workbench/tests/market-navigation-fixture.ts'
 import {dashboardBody,dashboardManifestV5} from './business-dashboard.ts'
+import {marketDefinitionContent} from './market-definition-content.ts'
 
 export const unifiedUpstreamEntry=()=>{const entry=navigationSkill();return {...entry,origin:{...entry.origin,installsLabel:'暂无统计'}}}
 
 /** 旧独立目录、多次公共引用、派生员工和新版包模块同时存在；不改变原远程模块夹具。 */
-export function unifiedMarketSnapshot(options:{dashboard?:boolean}={}){
+export function unifiedMarketSnapshot(options:{dashboard?:boolean;definitions?:boolean}={}){
  const snapshot=moduleCatalogSnapshot(),index=structuredClone(snapshot.index) as {entries:any[]},files={...snapshot.files},hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex')
  const add=(entry:any,contents:Record<string,string>)=>{
   const artifactFiles=Object.entries(contents).map(([path,text])=>{const bytes=Buffer.from(text);files[entry.id+'/'+entry.version+'/'+path]=bytes.toString('base64');return {path,sha256:hash(bytes),size:bytes.length}}).sort((a,b)=>a.path.localeCompare(b.path))
@@ -29,6 +30,13 @@ export function unifiedMarketSnapshot(options:{dashboard?:boolean}={}){
   add({...entry,id:'example.soc-dashboard',kind:'dashboard',compatibility:{...entry.compatibility,teloa:'>=0.2.0-alpha.7'},
    dashboard:{...solution,packageId:manifest.id,scope:manifest.scope,title:{'zh-CN':manifest.title,en:'Security dashboard'}},
   },{'teloa.json':JSON.stringify(manifest),'configuration.json':JSON.stringify(dashboardBody('soc')),LICENSE:'Apache-2.0'})
+ }
+ if(options.definitions){
+  const {manifest,contents}=marketDefinitionContent()
+  const entry=solutionEntry()
+  add({...entry,id:'example.incident-definitions',
+   solution:{...entry.solution,packageId:manifest.id,scope:manifest.scope,title:{'zh-CN':manifest.title,en:'Incident definitions'}},
+  },contents)
  }
  return {index,files,indexSha256:hash(JSON.stringify(index))}
 }

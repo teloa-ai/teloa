@@ -2,15 +2,18 @@ import {createHash} from 'node:crypto'
 import type {Pool} from 'pg'
 import {WorkError,taskInput,isRecord,isBusinessScopeKey,businessConfigurationFormatV2,readBusinessConfigurationCandidateV2,readBusinessConfigurationManifestVersioned,readBusinessDashboardResource,type BusinessDashboardResourceDefinition} from '@teloa/contract'
 import {type MarketContentStore,readMarketBusinessConfigurationResource} from '../market/content-store.ts'
-import {type BusinessConfigurationActor,type BusinessConfigurationDraftService} from './business-configuration-drafts.ts'
+import {lockBusinessConfigurationRequests,type BusinessConfigurationActor,type BusinessConfigurationDraftService} from './business-configuration-drafts.ts'
 import type {BusinessConfigurationService} from './business-configuration.ts'
 import type {BusinessConfigurationPreviewService} from './business-configuration-preview.ts'
 import type {BusinessConfigurationPageService} from './business-configuration-page.ts'
-import {businessConfigurationHash} from './business-configuration-store.ts'
+import {businessConfigurationHash,BusinessConfigurationStore} from './business-configuration-store.ts'
 import {mapBusinessDashboardConfiguration} from './business-dashboard-resource-mapping.ts'
 import {mergeBusinessDashboardResourceUpgrade,preserveBusinessDashboardDataShape} from './business-dashboard-resource-upgrade.ts'
 import {compareSemver} from '@teloa/contract'
 import {prepareBusinessConfigurationDefinition} from './business-definition-write.ts'
+import {readMarketDefinitionPreparation} from '@teloa/contract'
+import {planMarketDefinitionPreparation} from './market-definition-preparation.ts'
+import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 
 export async function initializeBusinessDashboardResources(pool:Pool):Promise<void>{
  await pool.query(`create table if not exists teloa_business_dashboard_preparations(
@@ -18,7 +21,7 @@ export async function initializeBusinessDashboardResources(pool:Pool):Promise<vo
  source jsonb not null,result jsonb not null,created_at timestamptz not null default now(),
  primary key(owner_id,request_id),foreign key(owner_id,draft_id) references teloa_business_configuration_drafts(owner_id,id));`)
 }
-type Ports={market:Pick<MarketContentStore,'get'>;configuration:Pick<BusinessConfigurationService,'current'|'apply'>;drafts:Pick<BusinessConfigurationDraftService,'begin'|'revise'|'get'>;preview:Pick<BusinessConfigurationPreviewService,'preview'>;pages:Pick<BusinessConfigurationPageService,'preview'>}
+type Ports={market:Pick<MarketContentStore,'get'|'getInTransaction'>;configuration:Pick<BusinessConfigurationService,'current'|'apply'>;drafts:Pick<BusinessConfigurationDraftService,'begin'|'revise'|'get'|'discard'|'beginInTransaction'|'reviseInTransaction'|'draftInTransaction'>;preview:Pick<BusinessConfigurationPreviewService,'preview'>;pages:Pick<BusinessConfigurationPageService,'preview'>}
 const invalid=()=>new WorkError('teloa/invalid-input','业务看板请求格式不正确。')
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
 const localId=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(value)
@@ -39,8 +42,49 @@ export class BusinessDashboardResourceService{
 
  private async assertPrepared(actor:BusinessConfigurationActor,draftId:unknown){
   if(!uuid(draftId))throw invalid()
-  if(!(await this.pool.query('select 1 from teloa_business_dashboard_preparations where owner_id=$1 and draft_id=$2',[actor.ownerId,draftId])).rowCount)throw new WorkError('teloa/forbidden','此看板草案不属于当前本人。')
-  await this.ports.drafts.get(actor,{draftId})
+  const prepared=(await this.pool.query("select source->>'kind' kind,source->>'candidateHash' candidate_hash from teloa_business_dashboard_preparations where owner_id=$1 and draft_id=$2",[actor.ownerId,draftId])).rows[0]
+  if(!prepared)throw new WorkError('teloa/forbidden','此市场配置草案不属于当前本人。')
+  const draft=await this.ports.drafts.get(actor,{draftId})
+  if(prepared.kind==='market-definitions'&&prepared.candidate_hash!==draft.hash)throw new WorkError('teloa/version-conflict','市场配置草案已变化，请重新准备。')
+  return draft
+ }
+ async prepareDefinitions(actor:BusinessConfigurationActor,input:unknown){
+  const request=readMarketDefinitionPreparation(input)
+  if(!actor.scopeIds.includes(request.scope))throw new WorkError('teloa/forbidden','只能采用到当前本人管理的业务。')
+  const specHash=businessConfigurationHash({kind:'market-definitions',...request})
+  const db=await this.pool.connect()
+  try{
+   await db.query('begin')
+   await lockBusinessConfigurationRequests(db,actor.ownerId)
+   const prior=(await db.query("select spec_hash,draft_id,source->>'candidateHash' candidate_hash from teloa_business_dashboard_preparations where owner_id=$1 and request_id=$2",[actor.ownerId,request.requestId])).rows[0]
+   let result
+   if(prior){
+    if(prior.spec_hash!==specHash||!prior.draft_id)throw new WorkError('teloa/conflict','同一准备请求不能更换资源或业务。')
+    result=await this.ports.drafts.draftInTransaction(db,actor,prior.draft_id)
+    if(prior.candidate_hash!==result.hash)throw new WorkError('teloa/version-conflict','市场配置草案已变化，请重新准备。')
+   }else{
+    await lockBusinessConfiguration(db,actor.ownerId,request.scope)
+    const current=await new BusinessConfigurationStore(this.pool).currentInTransaction(db,actor.ownerId,request.scope)
+    if(current?.manifest.format!==businessConfigurationFormatV2)throw new WorkError('teloa/conflict','请先保存此业务的配置，再采用资源。')
+    if(current.version!==request.expectedVersion)throw new WorkError('teloa/version-conflict','目标业务已变化，请重新选择并预览。')
+    const {upserts,pins}=await planMarketDefinitionPreparation(db,this.ports.market,actor.ownerId,current,request.entryIds)
+    const draft=await this.ports.drafts.beginInTransaction(db,actor,{requestId:requestId(request.requestId,'definitions-begin'),title:current.manifest.title,scope:request.scope,format:businessConfigurationFormatV2})
+    result=await this.ports.drafts.reviseInTransaction(db,actor,{requestId:requestId(request.requestId,'definitions-revise'),draftId:draft.id,expectedRevision:1,patch:{upsertDefinitions:upserts}})
+    const source={kind:'market-definitions',candidateHash:result.hash,definitions:pins}
+    await db.query('insert into teloa_business_dashboard_preparations(owner_id,request_id,spec_hash,draft_id,source,result) values($1,$2,$3,$4,$5,$6)',[actor.ownerId,request.requestId,specHash,result.id,JSON.stringify(source),JSON.stringify({draftId:result.id})])
+   }
+   await db.query('commit')
+   return result
+  }catch(error){
+   await db.query('rollback').catch(()=>{})
+   if(error instanceof WorkError)throw error
+   throw new WorkError('teloa/dependency-unavailable','市场配置准备暂时无法保存，请稍后重试。')
+  }finally{db.release()}
+ }
+ async discard(actor:BusinessConfigurationActor,input:unknown){
+  const row=taskInput(input,['draftId','expectedRevision'])
+  await this.assertPrepared(actor,row.draftId)
+  return this.ports.drafts.discard(actor,row)
  }
  async preview(actor:BusinessConfigurationActor,input:unknown){
   const row=taskInput(input,['draftId','expectedRevision'])
@@ -58,8 +102,7 @@ export class BusinessDashboardResourceService{
   return this.ports.pages.preview(actor,row,signal)
  }
  async adoption(actor:BusinessConfigurationActor,input:unknown){
-  const row=taskInput(input,['draftId']);await this.assertPrepared(actor,row.draftId)
-  const draft=await this.ports.drafts.get(actor,row)
+  const row=taskInput(input,['draftId']),draft=await this.assertPrepared(actor,row.draftId)
   if(draft.status!=='applied')return null
   const version=draft.baseVersion+1
   const saved=(await this.pool.query('select manifest,hash from teloa_business_configuration_versions where owner_id=$1 and scope_id=$2 and version=$3',[actor.ownerId,draft.scope,version])).rows[0]

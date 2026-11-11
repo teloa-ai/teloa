@@ -4,16 +4,17 @@ import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import {useCollectionWindow} from './collection-window.js'
 import {CollectionFooter} from './CollectionFooter.js'
+import {MarketDefinitionAdoption,type MarketDefinitionAdoptionOptions} from './MarketDefinitionAdoption.js'
 import css from './MarketLibraryInstall.module.css'
 
 const Context=createContext<MarketLibraryApi|undefined>(undefined)
 export const useMarketLibrary=()=>useContext(Context)
 export function MarketLibraryProvider({api,children}:{api:MarketLibraryApi;children?:ReactNode}){return <Context.Provider value={api}>{children}</Context.Provider>}
-export function MarketLibraryInstall({contentId,contentHash}:{contentId:string;contentHash:string}){
+export function MarketLibraryInstall({contentId,contentHash,definitionAdoption}:{contentId:string;contentHash:string;definitionAdoption?:MarketDefinitionAdoptionOptions|undefined}){
  const api=useContext(Context)
- return api?<Panel key={contentId+':'+contentHash} api={api} contentId={contentId} contentHash={contentHash}/>:null
+ return api?<Panel key={contentId+':'+contentHash} api={api} contentId={contentId} contentHash={contentHash} definitionAdoption={definitionAdoption}/>:null
 }
-function Panel({api,contentId,contentHash}:{api:MarketLibraryApi;contentId:string;contentHash:string}){
+function Panel({api,contentId,contentHash,definitionAdoption}:{api:MarketLibraryApi;contentId:string;contentHash:string;definitionAdoption?:MarketDefinitionAdoptionOptions|undefined}){
  const {locale,t}=useI18n(),c=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
  const snapshot=useCallback(()=>api.getSnapshot({contentId,contentHash}),[api,contentId,contentHash])
  const state=useSyncExternalStore(api.subscribe,snapshot,snapshot),status=useSyncExternalStore(api.subscribe,api.getStatus,api.getStatus)
@@ -39,5 +40,6 @@ function Panel({api,contentId,contentHash}:{api:MarketLibraryApi;contentId:strin
    {!!available.length&&<div className={css.actions}><button type="button" disabled={!chosen.length||status.saving||!!status.pending||!!state.error} onClick={()=>void run()}>{status.saving?c('正在安装…','Installing…'):c('安装所选模块','Install selected modules')}</button><span>{chosen.length.toLocaleString(locale)} / {available.length.toLocaleString(locale)}</span></div>}
   </>}
   {notice&&<p role="status">{notice}</p>}
+  {definitionAdoption&&<MarketDefinitionAdoption {...definitionAdoption} contentId={contentId} rows={rows}/>}
  </section>
 }

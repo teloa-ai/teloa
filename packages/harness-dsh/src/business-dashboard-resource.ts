@@ -1,18 +1,20 @@
 import {WorkError,taskInput,isRecord,readBusinessDashboardResource,readBusinessConfigurationDraftResponseVersioned,readBusinessConfigurationPreviewResponse,readBusinessConfigurationApplyResult,readBusinessConfigurationPageProjectionVersioned} from '@teloa/contract'
 import type {BusinessDashboardResourceService} from '@teloa/backend'
 
-export const businessDashboardResourceEndpoints=['business-dashboard-resources/export','business-dashboard-resources/prepare','business-dashboard-resources/prepare-upgrade','business-dashboard-resources/adoption','business-dashboard-resources/preview','business-dashboard-resources/apply','business-dashboard-resources/page'] as const
+export const businessDashboardResourceEndpoints=['business-dashboard-resources/export','business-dashboard-resources/prepare','business-dashboard-resources/prepare-upgrade','business-configuration/prepare-market-definitions','business-dashboard-resources/discard','business-dashboard-resources/adoption','business-dashboard-resources/preview','business-dashboard-resources/apply','business-dashboard-resources/page'] as const
 const inputKeys:Record<string,readonly string[]>={
  'business-dashboard-resources/export':['scope','id','version'],
  'business-dashboard-resources/prepare':['requestId','contentId','contentHash','resourceId','target','objectMapping'],
  'business-dashboard-resources/prepare-upgrade':['requestId','adoptionId','candidateContentId','candidateContentHash','resourceId','expectedConfigurationVersion','choices','mode','preserveDataShape'],
+ 'business-configuration/prepare-market-definitions':['requestId','scope','expectedVersion','entryIds'],
+ 'business-dashboard-resources/discard':['draftId','expectedRevision'],
  'business-dashboard-resources/adoption':['draftId'],
  'business-dashboard-resources/preview':['draftId','expectedRevision'],
  'business-dashboard-resources/apply':['requestId','draftId','expectedRevision','expectedBaseVersion','previewReceipt'],
  'business-dashboard-resources/page':['draftId','expectedRevision','pageId','timeRange'],
 }
 /** 本人入口只准备配置；采用继续走业务预览与 apply 的真实授权边界。 */
-export function createBusinessDashboardResourceHandler(ownerId:string,scopeIds:()=>Promise<readonly string[]>,get:()=>Promise<Pick<BusinessDashboardResourceService,'exportCurrent'|'prepare'|'prepareUpgrade'|'adoption'|'preview'|'apply'|'page'>>):(endpoint:string,input:unknown,signal?:AbortSignal)=>Promise<unknown>{
+export function createBusinessDashboardResourceHandler(ownerId:string,scopeIds:()=>Promise<readonly string[]>,get:()=>Promise<Pick<BusinessDashboardResourceService,'exportCurrent'|'prepare'|'prepareUpgrade'|'prepareDefinitions'|'discard'|'adoption'|'preview'|'apply'|'page'>>):(endpoint:string,input:unknown,signal?:AbortSignal)=>Promise<unknown>{
  return async(endpoint:string,input:unknown,signal?:AbortSignal)=>{
   if(!(businessDashboardResourceEndpoints as readonly string[]).includes(endpoint))throw new WorkError('teloa/not-found','未提供此业务看板资源接口。')
   signal?.throwIfAborted()
@@ -38,9 +40,11 @@ export function createBusinessDashboardResourceHandler(ownerId:string,scopeIds:(
   if(endpoint==='business-dashboard-resources/preview')return readBusinessConfigurationPreviewResponse(await service.preview(actor,payload))
   if(endpoint==='business-dashboard-resources/apply')return readBusinessConfigurationApplyResult(await service.apply(actor,payload,signal))
   if(endpoint==='business-dashboard-resources/page')return readBusinessConfigurationPageProjectionVersioned(await service.page(actor,payload,signal))
-  if(endpoint==='business-dashboard-resources/prepare'){
-   const result=readBusinessConfigurationDraftResponseVersioned(await service.prepare(actor,payload))
-   if(result.ownerId!==ownerId)throw new WorkError('teloa/invalid-host-response','看板准备结果不属于当前本人。')
+  if(endpoint==='business-dashboard-resources/prepare'||endpoint==='business-configuration/prepare-market-definitions'||endpoint==='business-dashboard-resources/discard'){
+   const value=endpoint==='business-dashboard-resources/prepare'?await service.prepare(actor,payload)
+    :endpoint==='business-configuration/prepare-market-definitions'?await service.prepareDefinitions(actor,payload):await service.discard(actor,payload)
+   const result=readBusinessConfigurationDraftResponseVersioned(value)
+   if(result.ownerId!==ownerId)throw new WorkError('teloa/invalid-host-response','市场配置草案不属于当前本人。')
    return result
   }
   const result=await service.exportCurrent(actor,payload)

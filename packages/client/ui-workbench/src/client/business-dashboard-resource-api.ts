@@ -1,5 +1,5 @@
 import type {DashboardMarketJournal} from './business-dashboard-market-journal.ts'
-import {WorkError,readBusinessDashboardResource,readBusinessBuilderRequest,readBusinessConfigurationCurrentResponseVersioned,readBusinessConfigurationDraftResponseVersioned,readBusinessConfigurationPreviewResponse,readBusinessConfigurationApplyResult,readBusinessConfigurationPageProjectionVersioned,type BusinessDashboardResourceDefinition} from '@teloa/contract'
+import {WorkError,readBusinessDashboardResource,readBusinessBuilderRequest,readBusinessConfigurationCurrentResponseVersioned,readBusinessConfigurationDraftResponseVersioned,readBusinessConfigurationPreviewResponse,readBusinessConfigurationApplyResult,readBusinessConfigurationPageProjectionVersioned,readMarketDefinitionPreparation,type MarketDefinitionPreparation,type BusinessDashboardResourceDefinition} from '@teloa/contract'
 import {readIndustryDirectory} from './industry-directory.ts'
 import type {BusinessBuilderApplyInput,BusinessBuilderPreviewInput} from './business-builder-api.ts'
 type Call=(endpoint:string,input:unknown,signal?:AbortSignal)=>Promise<unknown>
@@ -32,6 +32,16 @@ export function createBusinessDashboardResourceApi(call:Call,journal?:DashboardM
    const result=readBusinessConfigurationDraftResponseVersioned(await call('business-dashboard-resources/prepare',input,signal))
    if(result.candidate.format!=='teloa.business-configuration/v2'||input.target.kind==='existing'&&(result.scope!==input.target.scope||result.baseVersion!==input.target.expectedVersion))throw invalid()
    return result
+  },
+  async prepareDefinitions(input:MarketDefinitionPreparation,signal?:AbortSignal){
+   const request=readMarketDefinitionPreparation(input)
+   const draft=readBusinessConfigurationDraftResponseVersioned(await call('business-configuration/prepare-market-definitions',request,signal))
+   if(draft.candidate.format!=='teloa.business-configuration/v2'||draft.scope!==request.scope||draft.baseVersion!==request.expectedVersion)throw invalid()
+   return draft
+  },
+  async discard(input:DashboardPreviewInput,signal?:AbortSignal){
+   const draft=readBusinessConfigurationDraftResponseVersioned(await call('business-dashboard-resources/discard',input,signal))
+   if(draft.id!==input.draftId||draft.revision!==input.expectedRevision+1||draft.status!=='discarded')throw invalid()
   },
   async prepareUpgrade(input:DashboardUpgradeInput,signal?:AbortSignal){
    const value=await call('business-dashboard-resources/prepare-upgrade',input,signal)

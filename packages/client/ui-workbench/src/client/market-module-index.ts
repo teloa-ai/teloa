@@ -104,10 +104,11 @@ export function marketModuleIndex(items:readonly MarketItem[],installed:readonly
   else adoptionsBySource.set(key,[adoption])
  }
  if(adoptionsBySource.size)for(const row of rows.values())for(const source of row.sources){
-  if(row.kind!=='business-configuration'&&!source.component)continue
+  const definitionKind=row.kind==='object-type'||row.kind==='business-view'?row.kind:undefined
+  if(row.kind!=='business-configuration'&&!definitionKind)continue
   const fixed=source.resolvedSource??(source.target?{...source.target,resourceId:source.resourceId}:undefined)
   if(!fixed)continue
-  const component=source.component
+  const component=source.component??(definitionKind?{kind:definitionKind,id:fixed.resourceId}:undefined)
   const adoptions=(adoptionsBySource.get(fixedKey(fixed))??[]).filter(adoption=>component
    ? adoption.modules.some(module=>module.kind===component.kind&&module.id===component.id&&module.version===source.version)
    : adoption.configuration&&adoption.version===source.version)

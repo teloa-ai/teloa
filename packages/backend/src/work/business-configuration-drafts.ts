@@ -77,35 +77,36 @@ export class BusinessConfigurationDraftService{
   return result
  }
  async begin(actor:BusinessConfigurationActor,input:unknown):Promise<BusinessConfigurationDraft>{
+  return this.transaction(db=>this.beginInTransaction(db,actor,input))
+ }
+ async beginInTransaction(db:PoolClient,actor:BusinessConfigurationActor,input:unknown):Promise<BusinessConfigurationDraft>{
   actorValid(actor)
   const row=taskInput(input,['requestId','title','scope','format'])
   if(!uuid(row.requestId)||(row.scope!==undefined&&(!isBusinessScopeKey(row.scope)||row.scope==='general'))||(row.format!==undefined&&row.format!==businessConfigurationFormat&&row.format!==businessConfigurationFormatV2))throw invalid()
   const requestId=row.requestId.toLowerCase(),specHash=businessConfigurationHash({kind:'begin',title:row.title,...(row.scope===undefined?{}:{scope:row.scope}),...(row.format===undefined?{}:{format:row.format})})
-  return this.transaction(async db=>{
-   const prior=await this.request(db,actor.ownerId,requestId,'begin',specHash)
-   if(prior){if(prior.baseVersion>0&&!actor.scopeIds.includes(prior.scope))throw forbidden();return prior}
-   const count=Number((await db.query("select count(*)::int n from teloa_business_configuration_drafts where owner_id=$1 and status='draft'",[actor.ownerId])).rows[0].n)
-   if(count>=businessConfigurationLimits.pendingDraftsPerOwner)throw new WorkError('teloa/conflict','本人未采用的业务配置草案已达 16 份。')
-   const id=this.identity.id(),scope=row.scope??'business_'+this.identity.id().replaceAll('-','')
-   if(!uuid(id)||!isBusinessScopeKey(scope))throw invalid()
-   let baseVersion=0,candidate:Candidate
-   await lockBusinessConfiguration(db,actor.ownerId,scope)
-   if(row.scope!==undefined){
-    if(!actor.scopeIds.includes(scope))throw forbidden()
-    const current=await new BusinessConfigurationStore(this.pool).currentInTransaction(db,actor.ownerId,scope)
-    if(!current)throw forbidden()
-    if(row.format!==undefined&&row.format!==current.manifest.format)throw new WorkError('teloa/version-conflict','现有业务配置格式与请求不一致。')
-    baseVersion=current.version
-    // 预约标题不是改名授权；调整继承正式名称，改名仍通过明确的 patch。
-    candidate=readBusinessConfigurationCandidateVersioned({...current.manifest,definitions:current.leaves.map(d=>({kind:d.kind,definition:JSON.parse(d.body)}))})
-   }else{
-    const sourceId='records-'+this.identity.id().replaceAll('-','')
-    candidate=readBusinessConfigurationCandidateVersioned({format:row.format??businessConfigurationFormat,scope,title:row.title,sources:[{sourceId,kind:'local-records'}],definitions:[],pages:[]})
-   }
-   const now=this.identity.now(),hash=businessConfigurationHash(candidate)
-   const saved=(await db.query("insert into teloa_business_configuration_drafts(owner_id,id,scope_id,revision,base_version,candidate,hash,status,created_at,updated_at) values($1,$2,$3,1,$4,$5,$6,'draft',$7,$7) returning *",[actor.ownerId,id,scope,baseVersion,JSON.stringify(candidate),hash,now])).rows[0]
-   return this.receipt(db,actor.ownerId,requestId,'begin',specHash,readDraft(saved))
-  })
+  const prior=await this.request(db,actor.ownerId,requestId,'begin',specHash)
+  if(prior){if(prior.baseVersion>0&&!actor.scopeIds.includes(prior.scope))throw forbidden();return prior}
+  const count=Number((await db.query("select count(*)::int n from teloa_business_configuration_drafts where owner_id=$1 and status='draft'",[actor.ownerId])).rows[0].n)
+  if(count>=businessConfigurationLimits.pendingDraftsPerOwner)throw new WorkError('teloa/conflict','本人未采用的业务配置草案已达 16 份。')
+  const id=this.identity.id(),scope=row.scope??'business_'+this.identity.id().replaceAll('-','')
+  if(!uuid(id)||!isBusinessScopeKey(scope))throw invalid()
+  let baseVersion=0,candidate:Candidate
+  await lockBusinessConfiguration(db,actor.ownerId,scope)
+  if(row.scope!==undefined){
+   if(!actor.scopeIds.includes(scope))throw forbidden()
+   const current=await new BusinessConfigurationStore(this.pool).currentInTransaction(db,actor.ownerId,scope)
+   if(!current)throw forbidden()
+   if(row.format!==undefined&&row.format!==current.manifest.format)throw new WorkError('teloa/version-conflict','现有业务配置格式与请求不一致。')
+   baseVersion=current.version
+   // 预约标题不是改名授权；调整继承正式名称，改名仍通过明确的 patch。
+   candidate=readBusinessConfigurationCandidateVersioned({...current.manifest,definitions:current.leaves.map(d=>({kind:d.kind,definition:JSON.parse(d.body)}))})
+  }else{
+   const sourceId='records-'+this.identity.id().replaceAll('-','')
+   candidate=readBusinessConfigurationCandidateVersioned({format:row.format??businessConfigurationFormat,scope,title:row.title,sources:[{sourceId,kind:'local-records'}],definitions:[],pages:[]})
+  }
+  const now=this.identity.now(),hash=businessConfigurationHash(candidate)
+  const saved=(await db.query("insert into teloa_business_configuration_drafts(owner_id,id,scope_id,revision,base_version,candidate,hash,status,created_at,updated_at) values($1,$2,$3,1,$4,$5,$6,'draft',$7,$7) returning *",[actor.ownerId,id,scope,baseVersion,JSON.stringify(candidate),hash,now])).rows[0]
+  return this.receipt(db,actor.ownerId,requestId,'begin',specHash,readDraft(saved))
  }
  async get(actor:BusinessConfigurationActor,input:unknown):Promise<BusinessConfigurationDraft>{
   actorValid(actor);const row=taskInput(input,['draftId']);if(!uuid(row.draftId))throw invalid()

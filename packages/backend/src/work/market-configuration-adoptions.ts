@@ -3,6 +3,7 @@ import {WorkError,businessConfigurationFormatV2,isRecord,readBusinessConfigurati
 import {businessDashboardLocalId} from './business-dashboard-resource-mapping.ts'
 import {businessConfigurationHash} from './business-configuration-store.ts'
 import {prepareBusinessConfigurationDefinition} from './business-definition-write.ts'
+import {readMarketDefinitionPin} from './market-definition-preparation.ts'
 
 /** 用同一数据库快照核对采用来源、原应用版本与当前生效版本。 */
 export async function listMarketConfigurationAdoptions(db:PoolClient,owner:string):Promise<MarketConfigurationAdoption[]>{
@@ -17,24 +18,36 @@ export async function listMarketConfigurationAdoptions(db:PoolClient,owner:strin
   join teloa_business_configuration_versions applied on applied.owner_id=d.owner_id and applied.scope_id=d.scope_id and applied.version=d.base_version+1
   join teloa_business_configuration_heads h on h.owner_id=d.owner_id and h.scope_id=d.scope_id
   join teloa_business_configuration_versions active on active.owner_id=h.owner_id and active.scope_id=h.scope_id and active.version=h.version
-  join teloa_market_contents c on c.owner_id=p.owner_id and c.id=(p.source->>'contentId')::uuid and c.content_hash=p.source->>'contentHash'
+  left join teloa_market_contents c on c.owner_id=p.owner_id and c.id=(p.source->>'contentId')::uuid and c.content_hash=p.source->>'contentHash'
   left join lateral jsonb_array_elements(c.refs) ref(value) on ref.value->>'resourceId'=p.source->>'resourceId'
   where p.owner_id=$1 and active.manifest->>'format'=$2 and applied.manifest->>'format'=$2
+   and (c.id is not null or p.source->>'kind'='market-definitions')
   order by d.scope_id,(active.hash=applied.hash) desc,d.base_version desc,d.id`,[owner,businessConfigurationFormatV2])
  const results:MarketConfigurationAdoption[]=[],claimedDefinitions=new Set<string>(),claimedPages=new Set<string>()
  const key=(kind:string,id:string)=>kind+':'+id
  const corrupt=()=>new WorkError('teloa/storage-corrupt','市场采用记录与业务配置历史不一致。')
  try{
   for(const row of rows){
-   const resource=readBusinessDashboardResource(row.source.resource)
-   const baseline=readBusinessConfigurationCandidateV2(row.source.baseline)
    const applied=readBusinessConfigurationManifestVersioned(row.applied),active=readBusinessConfigurationManifestVersioned(row.active)
-   const scope=active.scope,mapping=row.source.objectMapping,borrowed=row.source.borrowedObjectIds
-   if(scope!==row.scope_id||applied.scope!==scope||baseline.scope!==scope||resource.id!==row.resource_id||
-    row.source.baselineHash!==businessConfigurationHash(baseline)||row.applied_hash!==businessConfigurationHash(applied)||
-    row.active_hash!==businessConfigurationHash(active)||!isRecord(mapping)||!Array.isArray(borrowed))throw corrupt()
+   const scope=active.scope
+   if(scope!==row.scope_id||applied.scope!==scope||row.applied_hash!==businessConfigurationHash(applied)||row.active_hash!==businessConfigurationHash(active))throw corrupt()
    const appliedRefs=new Map(applied.definitions.map(ref=>[key(ref.kind,ref.localId),ref.definitionHash]))
    const activeRefs=new Map(active.definitions.map(ref=>[key(ref.kind,ref.localId),ref.definitionHash]))
+   if(row.source.kind==='market-definitions'){
+    for(const value of row.source.definitions){
+     const pin=readMarketDefinitionPin(value),entry=pin.entry
+     const id=key(pin.kind,pin.localId),claim=scope+':'+id
+     if(appliedRefs.get(id)!==pin.definitionHash||activeRefs.get(id)!==pin.definitionHash||claimedDefinitions.has(claim))continue
+     claimedDefinitions.add(claim)
+     results.push({draftId:row.id,scope,title:active.title,source:entry.source,version:entry.version,configuration:false,
+      modules:[{kind:pin.kind==='object-type'?'object-type':'business-view',id:entry.source.resourceId,version:entry.version}],
+     })
+    }
+    continue
+   }
+   const resource=readBusinessDashboardResource(row.source.resource),baseline=readBusinessConfigurationCandidateV2(row.source.baseline)
+   const mapping=row.source.objectMapping,borrowed=row.source.borrowedObjectIds
+   if(baseline.scope!==scope||resource.id!==row.resource_id||row.source.baselineHash!==businessConfigurationHash(baseline)||!isRecord(mapping)||!Array.isArray(borrowed))throw corrupt()
    const retained=new Set<string>()
    const owned=baseline.definitions.filter(item=>item.kind!=='object-type'||!borrowed.includes(item.definition.id))
    for(const item of owned){

@@ -5,9 +5,11 @@ import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import * as api from '../src/index.ts'
 import {BusinessDashboardResourceService} from '../src/work/business-dashboard-resource.ts'
+import type {BusinessConfigurationDraftService} from '../src/work/business-configuration-drafts.ts'
 import {businessDashboardRuntime} from './fixtures/business-dashboard-runtime.ts'
 import {dashboardBody,dashboardManifestV5 as dashboardManifest} from './fixtures/business-dashboard.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
+import {marketDefinitionContent} from './fixtures/market-definition-content.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
@@ -24,6 +26,14 @@ function services(){
  const records=new api.BusinessRecordService(pool,identity,{definitions,warehouse:new api.BusinessWarehouseService(pool,identity),references:new api.BusinessSnapshotReferenceService(pool,identity)})
  const library=new api.MarketLibraryService(pool,market,identity,api.listMarketConfigurationAdoptions)
  return {...runtime,records,library}
+}
+function loseRevision(drafts:BusinessConfigurationDraftService,message:string){
+ let fail=true
+ return Object.assign(Object.create(drafts) as BusinessConfigurationDraftService,{async revise(...args:Parameters<BusinessConfigurationDraftService['revise']>){
+  const result=await drafts.revise(...args)
+  if(fail){fail=false;throw Error(message)}
+  return result
+ }})
 }
 async function fixture(){
  const s=services(),actor={ownerId:'dashboard:'+randomUUID(),scopeIds:[] as string[]}
@@ -80,10 +90,7 @@ test('追加修订失回包后业务版本推进，同请求仍接回原草案�
  const f=await fixture(),original=await f.resource.prepare(f.actor,f.request)
  await adopt(f,original)
  const request={...f.request,requestId:randomUUID(),target:{kind:'existing',scope:original.scope,expectedVersion:1}}
- let fail=true
- const resource=new BusinessDashboardResourceService(pool,{market:f.market,configuration:f.configuration,preview:f.preview,pages:f.pages,drafts:{begin:f.drafts.begin.bind(f.drafts),get:f.drafts.get.bind(f.drafts),revise:async(...args)=>{
-  const result=await f.drafts.revise(...args);if(fail){fail=false;throw Error('修订已提交失回包')}return result
- }}})
+ const resource=new BusinessDashboardResourceService(pool,{...f,drafts:loseRevision(f.drafts,'修订已提交失回包')})
  await assert.rejects(resource.prepare(f.actor,request),/失回包/)
  const other=await f.drafts.begin(f.actor,{requestId:randomUUID(),scope:original.scope,title:'业务新名称',format:'teloa.business-configuration/v2'})
  const preview=await f.preview.preview(f.actor,{draftId:other.id,expectedRevision:1})
@@ -164,8 +171,7 @@ test('升级修订已提交失回包，业务随后推进仍可恢复原草案�
  const manifest={...dashboardManifest(),version:'1.1.0',resources:dashboardManifest().resources.map(item=>({...item,version:'1.1.0'}))}
  const {content}=await f.market.import({ownerId:f.actor.ownerId,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'看板新版'},manifestPath:'teloa.json',references:[],files:[['teloa.json',manifest],['configuration.json',body]].map(([path,value])=>({path:path as string,bytes:new TextEncoder().encode(JSON.stringify(value))}))})
  const request={requestId:randomUUID(),adoptionId:original.id,candidateContentId:content.id,candidateContentHash:content.hash,resourceId:'soc-overview',expectedConfigurationVersion:1}
- let fail=true
- const faulty=new BusinessDashboardResourceService(pool,{market:f.market,configuration:f.configuration,preview:f.preview,pages:f.pages,drafts:{begin:f.drafts.begin.bind(f.drafts),get:f.drafts.get.bind(f.drafts),revise:async(...args)=>{const result=await f.drafts.revise(...args);if(fail){fail=false;throw Error('升级修订失回包')}return result}}})
+ const faulty=new BusinessDashboardResourceService(pool,{...f,drafts:loseRevision(f.drafts,'升级修订失回包')})
  await assert.rejects(faulty.prepareUpgrade(f.actor,request),/失回包/)
  const begun=await f.drafts.begin(f.actor,{requestId:randomUUID(),scope:original.scope,title:'本人最新名称',format:'teloa.business-configuration/v2'})
  assert.equal(begun.candidate.title,'我的安全运营')
@@ -179,12 +185,8 @@ test('升级修订已提交失回包，业务随后推进仍可恢复原草案�
 })
 
 test('准备失败后同请求重试只修复原草案，固定身份、本人及采用来源不能绕过',async()=>{
- const f=await fixture();let fail=true
- const faulty=new BusinessDashboardResourceService(pool,{market:f.market,configuration:f.configuration,preview:f.preview,pages:f.pages,drafts:{begin:f.drafts.begin.bind(f.drafts),get:f.drafts.get.bind(f.drafts),revise:async(...args)=>{
-  const result=await f.drafts.revise(...args)
-  if(fail){fail=false;throw Error('模拟修订成功失回包')}
-  return result
- }}})
+ const f=await fixture()
+ const faulty=new BusinessDashboardResourceService(pool,{...f,drafts:loseRevision(f.drafts,'模拟修订成功失回包')})
  await assert.rejects(faulty.prepare(f.actor,f.request),/失回包/)
  const restored=await services().resource.prepare(f.actor,f.request)
  assert.equal(restored.revision,2)
@@ -251,4 +253,62 @@ test('明确恢复旧模板只恢复配置，记录与既有采用回执保留�
  assert.deepEqual((await pool.query('select snapshot from teloa_business_object_snapshots where owner_id=$1',[f.actor.ownerId])).rows,before)
  assert.deepEqual(await f.configuration.receipt(f.actor,{requestId:first.input.requestId}),first.result)
  assert.deepEqual(await f.configuration.receipt(f.actor,{requestId:second.input.requestId}),second.result)
+})
+
+test('独立业务定义批量采用、单项切换及团队历史恢复使用同一配置事务',async()=>{
+ const f=await fixture(),first=await f.resource.prepare(f.actor,f.request)
+ await adopt(f,first)
+ const other=await f.resource.prepare(f.actor,{...f.request,requestId:randomUUID(),target:{kind:'new',title:'另一团队'}})
+ await adopt(f,other)
+ const install=async(version:string)=>{
+  const {manifest,contents}=marketDefinitionContent(version)
+  const {content}=await f.market.import({ownerId:f.actor.ownerId,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'事件定义'},manifestPath:'teloa.json',references:[],
+   files:Object.entries(contents).map(([path,value])=>({path,bytes:Buffer.from(value)})),
+  })
+  const receipt=await f.library.install(f.actor.ownerId,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:manifest.resources.map(item=>item.id)})
+  return receipt.resources.map(row=>row.entry)
+ }
+ const [one,two,invalid]=[await install('1.0.0'),await install('2.0.0'),await install('3.0.0')]
+ const selection=(scope:string,expectedVersion:number,entries:typeof one)=>({scope,expectedVersion,requestId:randomUUID(),entryIds:entries.map(entry=>entry.id)})
+ const editions=async(scope:string)=>(await f.library.list(f.actor.ownerId,{})).configurationAdoptions!
+  .filter(row=>row.scope===scope&&!row.configuration).map(row=>[row.modules[0]!.kind,row.version]).sort()
+ await assert.rejects(f.resource.prepareDefinitions(f.actor,selection(first.scope,1,one.filter(row=>row.kind==='business-view'))),{code:'teloa/invalid-input'})
+ await assert.rejects(f.resource.prepareDefinitions({...f.actor,scopeIds:[other.scope]},selection(first.scope,1,one)),{code:'teloa/forbidden'})
+ const request=selection(first.scope,1,one)
+ const [draft,same]=await Promise.all([f.resource.prepareDefinitions(f.actor,request),f.resource.prepareDefinitions(f.actor,{...request,entryIds:[...request.entryIds].reverse()})])
+ assert.equal(draft.id,same.id)
+ assert.deepEqual(await editions(first.scope),[])
+ const adopted=await adopt(f,draft)
+ assert.equal(adopted.result.version,2)
+ assert.deepEqual(await f.resource.apply(f.actor,adopted.input),adopted.result)
+ await adopt(f,await f.resource.prepareDefinitions(f.actor,selection(other.scope,1,one)))
+ const baseline=[['business-view','1.0.0'],['object-type','1.0.0']]
+ assert.deepEqual(await editions(first.scope),baseline)
+ assert.deepEqual(await editions(other.scope),baseline)
+ const record=await f.records.create(f.actor,{scope:first.scope,type:'incident',requestId:randomUUID(),title:'保留事件',summary:'',fields:[{name:'state',value:'待核对'}]})
+ const history=new api.TeamConfigurationRevisionService(pool)
+ const prior=(await history.current(f.actor,{scope:first.scope})).revision!
+ const upgraded=await f.resource.prepareDefinitions(f.actor,selection(first.scope,2,two))
+ assert.ok(upgraded.candidate.definitions.some(item=>item.kind==='object-type'&&item.definition.id==='incident'&&item.definition.version==='2.0.0'))
+ assert.equal(upgraded.candidate.definitions.some(item=>item.definition.id==='incident-renamed'),false)
+ await adopt(f,upgraded)
+ assert.deepEqual(await editions(first.scope),[['business-view','2.0.0'],['object-type','2.0.0']])
+ assert.deepEqual(await editions(other.scope),baseline)
+ await assert.rejects(f.resource.prepareDefinitions(f.actor,selection(first.scope,2,one)),{code:'teloa/version-conflict'})
+ const blocked=await f.resource.prepareDefinitions(f.actor,selection(first.scope,3,invalid))
+ const preview=await f.resource.preview(f.actor,{draftId:blocked.id,expectedRevision:blocked.revision})
+ assert.equal(preview.impact?.blocked,true)
+ await assert.rejects(f.resource.apply(f.actor,{requestId:randomUUID(),draftId:blocked.id,expectedRevision:blocked.revision,expectedBaseVersion:3,previewReceipt:preview.receipt}),{code:'teloa/conflict'})
+ await f.resource.discard(f.actor,{draftId:blocked.id,expectedRevision:blocked.revision})
+ await adopt(f,await f.resource.prepareDefinitions(f.actor,selection(first.scope,3,one.filter(row=>row.kind==='business-view'))))
+ assert.deepEqual(await editions(first.scope),[['business-view','1.0.0'],['object-type','2.0.0']])
+ const restore=new api.TeamConfigurationRestoreService(pool,identity,new api.RoleService(pool,identity),new api.RoleLifecycleService(pool,identity),
+  {authorize:async()=>({assertCurrent(){}})},new api.TeamBusinessConfigurationRestore(f.store,f.definitions,identity))
+ const target={scope:first.scope,version:prior.version},plan=await restore.preview(f.actor,target)
+ assert.deepEqual(plan.blockers,[])
+ await restore.confirm(f.actor,{...target,requestId:randomUUID(),previewHash:plan.previewHash})
+ assert.deepEqual(await editions(first.scope),baseline)
+ assert.deepEqual(await editions(other.scope),baseline)
+ assert.equal((await f.configuration.current(f.actor,{scope:first.scope}))?.version,5)
+ assert.equal((await pool.query('select count(*)::int n from teloa_business_object_snapshots where owner_id=$1 and object_id=$2',[f.actor.ownerId,record.id])).rows[0].n,1)
 })

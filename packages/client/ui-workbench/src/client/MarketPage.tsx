@@ -540,7 +540,7 @@ function MarketDetail({item,draft,back,contentReadFailed,sourceOnly=false,...pro
           {note&&<p className={css.solutionGroupNote}>{note}</p>}{row.id==='method'&&<p className={css.solutionGroupNote}>{t('market.primary.templateBoundary')}</p>}
         </div></div>}
         })}/>
-        {item.contentStorage?.loaded&&item.packageContent&&<MarketLibraryInstall contentId={item.contentStorage.contentId} contentHash={item.packageContent.hash}/>}
+        {item.contentStorage?.loaded&&item.packageContent&&<MarketLibraryInstall contentId={item.contentStorage.contentId} contentHash={item.packageContent.hash} definitionAdoption={props.dashboardResources&&manifest.format==='teloa.business-package/v5'&&manifest.resources.some(row=>row.kind==='object-type'||row.kind==='business-view')?{api:props.dashboardResources,spaces:props.spaces}:undefined}/>}
         <section className={css.contentSection} aria-label={t('market.solution.contents')}><h3>{t('market.solution.contents')}</h3><IndustryContents manifest={manifest} content={item.packageContent} persisted={!!item.contentStorage?.loaded}/></section>
         <section className={css.useOptions} aria-label={t('market.industry.otherUsage')}><h3>{t('market.industry.otherUsage')}</h3><div className={base.buttons}>
               {draft&&<button type="button" aria-label={t('market.intent.view')} aria-expanded={actionPanel==='intent'} onClick={()=>setActionPanel('intent')}>{t('market.intent.view')}</button>}

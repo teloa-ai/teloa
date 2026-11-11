@@ -1,4 +1,4 @@
-import { readBusinessDashboardResource, type BusinessDashboardResourceDefinition, readBusinessActionDefinition, readBusinessObjectTypeDefinition, readBusinessViewDefinition, readIndustryDataSourceDefinition, readIndustryMcpConnectionDefinition, readIndustryPluginDefinition, type BusinessActionDefinition, type BusinessObjectTypeDefinition, type BusinessViewDefinition, type IndustryDataSourceDefinition, type IndustryMcpConnectionDefinition, type IndustryPluginDefinition } from '@teloa/contract'
+import { readBusinessDashboardResource, type BusinessDashboardResourceDefinition, readBusinessActionDefinition, readBusinessObjectTypeDefinitionVersioned, readBusinessViewDefinitionVersioned, readIndustryDataSourceDefinition, readIndustryMcpConnectionDefinition, readIndustryPluginDefinition, type BusinessActionDefinition, type IndustryDataSourceDefinition, type IndustryMcpConnectionDefinition, type IndustryPluginDefinition } from '@teloa/contract'
 import { parseIndustryPlan, type IndustryPlanDefinition } from './industry-plan-definition.ts'
 import {readRoleTemplateDefinition,type RoleTemplateDefinition} from '@teloa/contract'
 import { validateManifest, type MarketManifest } from './market-preview.ts'
@@ -6,7 +6,7 @@ import type { IndustryContent } from './industry-directory.ts'
 import type { IndustryManifest } from './industry-manifest.ts'
 import {readApplicationDefinition,assertApplicationResource,type ApplicationDefinition} from '@teloa/contract'
 
-export type IndustryDefinition={kind:'skill';text:string;files:{path:string;hash:string;size:number}[]}|IndustryPlanDefinition|{kind:'role';fields:RoleTemplateDefinition;ignoredModelSelection?:boolean}|{kind:'knowledge';text:string}|{kind:'work-template';manifest:Extract<MarketManifest,{format:'teloa.work-template/v1'}>}|{kind:'data-source';definition:IndustryDataSourceDefinition}|{kind:'application';definition:ApplicationDefinition}|{kind:'mcp';definition:IndustryMcpConnectionDefinition}|{kind:'plugin';definition:IndustryPluginDefinition}|{kind:'object-type';definition:BusinessObjectTypeDefinition}|{kind:'business-view';definition:BusinessViewDefinition}|{kind:'business-action';definition:BusinessActionDefinition}|{kind:'business-configuration';definition:BusinessDashboardResourceDefinition}
+export type IndustryDefinition={kind:'skill';text:string;files:{path:string;hash:string;size:number}[]}|IndustryPlanDefinition|{kind:'role';fields:RoleTemplateDefinition;ignoredModelSelection?:boolean}|{kind:'knowledge';text:string}|{kind:'work-template';manifest:Extract<MarketManifest,{format:'teloa.work-template/v1'}>}|{kind:'data-source';definition:IndustryDataSourceDefinition}|{kind:'application';definition:ApplicationDefinition}|{kind:'mcp';definition:IndustryMcpConnectionDefinition}|{kind:'plugin';definition:IndustryPluginDefinition}|{kind:'object-type';definition:ReturnType<typeof readBusinessObjectTypeDefinitionVersioned>}|{kind:'business-view';definition:ReturnType<typeof readBusinessViewDefinitionVersioned>}|{kind:'business-action';definition:BusinessActionDefinition}|{kind:'business-configuration';definition:BusinessDashboardResourceDefinition}
 export type IndustryInspection={id:string;state:'parsed'|'invalid'|'pending'|'missing'|'unresolved';message:string;definition?:IndustryDefinition}
 export const industrySkillPreviewMessage='技能原文已读取。本页展示包内内容；当前安装与可用状态请到“市场 > 我的应用与技能”核对，绑定情况请到“员工 > 能力”查看。'
 /** 原文可读与宿主安装核验是两件事；不把静态预览升级成安装或运行就绪。 */
@@ -81,8 +81,8 @@ export function inspectIndustryContent(manifest:IndustryManifest,content:Industr
     * （枚举取值）、动作 `from:'literal'` 的字面量全都跟着露出来，与规格 §7.3「摘要只显示结构，
     * 不显示任何取值样例」正好相反。正文一律走契约 `read*` 重建，不自己 `JSON.parse` 后取属性。
     */
-   else if(resource.kind==='object-type')definition={kind:'object-type',definition:businessIdentity(readBusinessObjectTypeDefinition(JSON.parse(raw)),resource)}
-   else if(resource.kind==='business-view')definition={kind:'business-view',definition:businessIdentity(readBusinessViewDefinition(JSON.parse(raw)),resource)}
+   else if(resource.kind==='object-type')definition={kind:'object-type',definition:businessIdentity(readBusinessObjectTypeDefinitionVersioned(JSON.parse(raw)),resource)}
+   else if(resource.kind==='business-view')definition={kind:'business-view',definition:businessIdentity(readBusinessViewDefinitionVersioned(JSON.parse(raw)),resource)}
    else if(resource.kind==='business-action')definition={kind:'business-action',definition:businessIdentity(readBusinessActionDefinition(JSON.parse(raw)),resource)}
    else if(resource.kind==='business-configuration'){
     const value=businessIdentity(readBusinessDashboardResource(JSON.parse(raw)),resource)
