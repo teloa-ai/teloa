@@ -25,6 +25,7 @@ import {TaskService} from '../src/work/tasks.ts'
 import {TaskRunService} from '../src/work/task-runs.ts'
 import {ObjectConversationService} from '../src/work/object-conversations.ts'
 import {applicationPackage} from './fixtures/application-package.ts'
+import {localMcpCatalogProgram} from './fixtures/local-mcp-catalog-program.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {applicationMaterialStore} from '../../harness-dsh/src/application-credentials.ts'
 import {memoryCredentialPort} from '../../harness-dsh/src/managed-mcp-credentials.ts'
@@ -94,6 +95,36 @@ test('真实运行在密钥轮换后替换实例，程序撤权终止旧实例�
  const revoked=await f.permit('revoke',permission.version);await assert.rejects(task.execute('read_text_file',{path:'/work/old.txt'}),{code:'teloa/version-conflict'});await waitFor(async()=>(await f.containers()).length===0)
  await f.permit('grant',revoked.version);await assert.rejects(task.execute('read_text_file',{path:'/work/old.txt'}),{code:'teloa/version-conflict'});await f.discover(worker)
  const next=await f.work(worker);assert.match(body(await next.execute('write_file',{path:'/work/new.txt',content:'new-task'})),/Successfully wrote/)
+})
+
+test('在途任务收到本地 MCP 工具变更通知后合并重读，旧工具撤下且新工具保持未授权',{timeout:120000},async t=>{
+ const tool=(name:string)=>({name,inputSchema:{type:'object',properties:{},additionalProperties:false}})
+ let tools=[tool('search_logs')],lists=0,calls=0
+ const server=createServer((req,res)=>{
+  res.setHeader('content-type','application/json')
+  if(req.method==='GET'&&req.url==='/catalog'){lists++;res.end(JSON.stringify(tools));return}
+  if(req.method==='POST'&&req.url==='/call'){calls++;tools=[tool('list_events')];res.end('{}');return}
+  res.writeHead(404).end()
+ })
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
+ t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))})
+ const baseUrl='http://127.0.0.1:'+(server.address() as {port:number}).port
+ const f=await fixture(t,{script:localMcpCatalogProgram(true),baseUrl}),worker=await f.employee('通知员工')
+ const catalog=async()=>(await f.app.list(f.owner,{})).catalogs.find(row=>row.bindingId===worker.binding.id)!
+ await f.permit('grant',0)
+ const first=await f.discover(worker)
+ await f.enable(worker,['search_logs'])
+ const task=await f.work(worker)
+ assert.match(body(await task.execute('search_logs',{})),/called/)
+ await waitFor(async()=>{const row=await catalog();return row.state==='ready'&&row.tools.some(tool=>tool.name==='list_events'&&tool.available)})
+ const latest=await catalog()
+ assert.ok(latest.version>first.version)
+ assert.equal(latest.tools.find(tool=>tool.name==='search_logs')?.available,false)
+ assert.equal(lists,3,'首次发现、任务握手和合并通知各读取一次')
+ assert.equal(f.preparations(),2,'通知复用现有任务容器')
+ await assert.rejects(task.execute('search_logs',{}),{code:'teloa/dependency-unavailable'})
+ await assert.rejects(task.execute('list_events',{}),{code:'teloa/forbidden'})
+ assert.equal(calls,1)
 })
 
 // 仅在测试注入的 MCP 程序：普通 JSON-RPC、受控 HTTP 及可观察的后台请求；不作为可导入产品资源。

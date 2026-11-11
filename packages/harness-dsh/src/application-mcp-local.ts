@@ -16,7 +16,7 @@ type Call={application:string;operation:string;parameters:Record<string,unknown>
 type DiscoveryCheck=NonNullable<Parameters<ApplicationAccessService['beginMcpDiscovery']>[2]>
 export type ApplicationBoundaryCheck=(signal:AbortSignal)=>Promise<void>
 type Phase={kind:'discovery';check:()=>Promise<void>;stop:AbortController}|{kind:'call';call:Call;check:()=>Promise<void>;beforeSend:()=>Promise<void>;stop:AbortController}
-type Entry={key:string;group:string;identity:ApplicationExecutionIdentity;check:ApplicationBoundaryCheck;stop:AbortController;client:Client;transport:ContainerMcpTransport;material:ApplicationMaterial;proxy:Awaited<ReturnType<typeof applicationProxyMaterial>>;catalog?:ApplicationMcpCatalog;dirty:number;validated:number;phase?:Phase;tail:Promise<void>;closing?:Promise<void>;invalidation?:Promise<void>}
+type Entry={key:string;group:string;identity:ApplicationExecutionIdentity;check:ApplicationBoundaryCheck;stop:AbortController;client:Client;transport:ContainerMcpTransport;material:ApplicationMaterial;proxy:Awaited<ReturnType<typeof applicationProxyMaterial>>;catalog?:ApplicationMcpCatalog;dirty:number;validated:number;phase?:Phase;tail:Promise<void>;closing?:Promise<void>;invalidation?:Promise<void>;refreshTimer?:ReturnType<typeof setTimeout>}
 const unavailable=()=>new WorkError('teloa/dependency-unavailable','本地 MCP 的身份、任务许可或隔离实例已失效，请核对后重新准备。',{reason:'application-local-mcp-unavailable'})
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 /** 每个固定任务和有效权限范围独立实例；业务调用串行，后台网络不能借用其他调用的许可。 */
@@ -25,6 +25,7 @@ export function createApplicationLocalMcpRuntime(owner:string,service:()=>Promis
  let disposed=false,cleanupFailed=false
  const close=(entry:Entry):Promise<void>=>{
   if(entry.closing)return entry.closing
+  clearTimeout(entry.refreshTimer)
   const pending=Promise.resolve().then(()=>entry.transport.close());entry.closing=pending;closing.add(pending)
   entry.stop.abort();entry.phase?.stop.abort();if(entries.get(entry.key)===entry)entries.delete(entry.key)
   void pending.then(()=>closing.delete(pending),()=>{cleanupFailed=true})
@@ -85,7 +86,7 @@ export function createApplicationLocalMcpRuntime(owner:string,service:()=>Promis
    }catch(error){await invalidate(entry);await close(entry);if(error instanceof WorkError)throw error;throw unavailable()}
   })
  }
- const create=async(key:string,group:string,identity:ApplicationExecutionIdentity,boundary:ApplicationBoundaryCheck,signal:AbortSignal):Promise<Entry>=>{
+ const create=async(key:string,group:string,identity:ApplicationExecutionIdentity,boundary:ApplicationBoundaryCheck,signal:AbortSignal,keepAlive:boolean):Promise<Entry>=>{
   if(disposed||cleanupFailed)throw unavailable();signal.throwIfAborted();await boundary(signal);const api=await service();await api.assertIdentity(owner,identity)
   const source=await program(identity,signal),material=identity.materialId?await api.materials.read(owner,identity.materialId):{},proxy=await applicationProxyMaterial(api.materials,owner,identity.connection,identity.proxy),caps=identity.connection.definition.capabilities
   if(caps.kind!=='mcp'||caps.transport!=='stdio')throw unavailable();if(identity.connection.definition.authentication.kind!=='none')validateApplicationMaterial(identity.connection,material);else if(Object.keys(material).length)throw unavailable()
@@ -96,18 +97,31 @@ export function createApplicationLocalMcpRuntime(owner:string,service:()=>Promis
   for(const prior of entries.values())if(prior.group===group)await close(prior)
   if(entries.size>=12)await close(entries.values().next().value!)
   entries.set(key,entry);client.onerror=()=>{void close(entry).catch(()=>{})};client.onclose=()=>{void close(entry).catch(()=>{})}
-  client.setNotificationHandler(ToolListChangedNotificationSchema,async()=>{entry.dirty++;delete entry.catalog;entry.phase?.stop.abort();await invalidate(entry)})
+  client.setNotificationHandler(ToolListChangedNotificationSchema,async()=>{
+   entry.dirty++;delete entry.catalog;entry.phase?.stop.abort()
+   if(entry.stop.signal.aborted||entry.refreshTimer)return
+   const pending=invalidate(entry)
+   if(keepAlive){
+    // 同一个仍有效的任务实例合并短时通知。结束的发现实例无需再次启动。
+    entry.refreshTimer=setTimeout(()=>{
+     delete entry.refreshTimer
+     void refresh(entry,AbortSignal.any([entry.stop.signal,AbortSignal.timeout(30000)])).catch(()=>{})
+    },50)
+    entry.refreshTimer.unref()
+   }
+   await pending
+  })
   return entry
  }
  const ensure=async(key:string,group:string,identity:ApplicationExecutionIdentity,boundary:ApplicationBoundaryCheck,signal:AbortSignal):Promise<Entry>=>{
   let entry=entries.get(key);if(entry?.stop.signal.aborted){await close(entry);entry=undefined}
-  if(!entry){let pending=openings.get(key);if(!pending){pending=create(key,group,identity,boundary,signal);openings.set(key,pending);void pending.finally(()=>{if(openings.get(key)===pending)openings.delete(key)}).catch(()=>{})}entry=await pending}
+  if(!entry){let pending=openings.get(key);if(!pending){pending=create(key,group,identity,boundary,signal,true);openings.set(key,pending);void pending.finally(()=>{if(openings.get(key)===pending)openings.delete(key)}).catch(()=>{})}entry=await pending}
   await check(entry);if(!entry.catalog||entry.dirty!==entry.validated)await refresh(entry,signal);await check(entry);return entry
  }
  const scope=async(run:ApplicationCaller,call:Call)=>{const value=await(await service()).mcpProgramScope(owner,run,call);return {...value,key:hash({scope:value.key,identity:applicationMcpContext(value.identity)}),group:run.id+':'+value.identity.binding.id}}
  return {
   async discover(identity:ApplicationExecutionIdentity,guard:DiscoveryCheck,signal:AbortSignal){
-   const key=hash({owner,discovery:randomUUID(),identity:applicationMcpContext(identity)}),entry=await create(key,key,identity,async()=>{await guard()},signal)
+   const key=hash({owner,discovery:randomUUID(),identity:applicationMcpContext(identity)}),entry=await create(key,key,identity,async()=>{await guard()},signal,false)
    try{return await refresh(entry,signal,guard)}finally{await close(entry)}
   },
   async prepare(run:ApplicationCaller,call:Call,signal:AbortSignal,boundary:ApplicationBoundaryCheck){
