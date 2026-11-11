@@ -1,6 +1,7 @@
 import {storedApplicationProxyCredential,currentApplicationProxyIdentity,assertApplicationProxyCredential,validateApplicationProxyMaterial,applicationProxyCredentialFacts,type ApplicationProxyIdentity} from './application-proxy-credentials.ts'
 import {storedApplicationProgramPermission,currentApplicationProgramPermission,assertApplicationProgramPermission,applicationProgramPermissionFacts} from './application-program-permissions.ts'
 import {applicationProgramDigest,readApplicationProgramPermission,type ApplicationProgramPermission} from '@teloa/contract'
+import {applicationAuthenticationSupported,assertApplicationSignatureKeyId,usesApplicationHttpSignatures} from '@teloa/contract'
 import {readStoredTask} from './tasks.ts'
 import {readApplicationTls,readApplicationProxy,readApplicationProxyCredential,readApplicationOAuth,type ApplicationProxyCredential} from '@teloa/contract'
 import {validateApplicationTls} from './application-tls.ts'
@@ -130,7 +131,10 @@ function validateHttpGrant(c:ApplicationConnection,grant:ApplicationOperationGra
  if(grant.httpScope!==undefined){if(applicationKey(c.definition)!==grant.application||grant.operation!==applicationRestrictedHttpOperation||grant.toolHash!==undefined)throw forbidden();assertApplicationHttpScopeConnection(c,readApplicationHttpScopeText(grant.httpScope))}
  else operation(c,grant)
 }
-export function applicationExecutionSupported(c:ApplicationConnection):boolean{return (c.definition.capabilities.kind==='http'||c.definition.capabilities.transport==='http'||c.definition.capabilities.program.runtime==='node')&&(['none','bearer','basic','api-key'].includes(c.definition.authentication.kind)||c.definition.authentication.kind==='oauth2'&&c.oauth?.grant==='client_credentials')}
+export function applicationExecutionSupported(c:ApplicationConnection):boolean{
+ const {capabilities,authentication}=c.definition
+ return (capabilities.kind==='http'||capabilities.transport==='http'||capabilities.program.runtime==='node')&&applicationAuthenticationSupported(c.definition)&&(authentication.kind!=='oauth2'||c.oauth?.grant==='client_credentials')
+}
 const executionIdentity=(c:ApplicationConnection,i:{binding:ApplicationBinding;credential:StoredCredential|null;proxy?:ApplicationProxyIdentity;program?:ApplicationProgramPermission}):ApplicationExecutionIdentity=>({connection:c,binding:i.binding,credential:i.credential?.credential??null,materialId:i.credential?.materialId??null,...(i.proxy?{proxy:i.proxy}:{}),...(i.program?{program:i.program}:{})})
 async function fixedApplicationIdentity(db:Db,owner:string,subject:ApplicationSubject,fixed:ApplicationRunBinding){
  const pinned=readApplicationConnection(fixed.connection),c=await connection(db,owner,pinned.id,true)
@@ -423,6 +427,7 @@ export class ApplicationAccessService{
   const material=row.action==='replace'?readApplicationMaterial(row.material):undefined
   return this.change(owner,'credential',row,async db=>{
    const c=await connection(db,owner,connectionId,true);if(c.definition.authentication.kind==='none')throw new WorkError('teloa/invalid-input','此应用无须凭据。')
+   if(usesApplicationHttpSignatures(c.definition.authentication))assertApplicationSignatureKeyId(upstreamSubject)
    const prior=(await db.query('select * from teloa_application_credentials where owner_id=$1 and id=$2 for update',[owner,id])).rows[0],old=prior?json(prior,storedCredential):undefined
    if((prior?.version??0)!==version||!old&&row.action!=='replace')throw new WorkError('teloa/version-conflict','调用身份已变化，请重新读取。')
    if(old&&(old.credential.connectionId!==connectionId||old.credential.upstreamSubject!==upstreamSubject))throw new WorkError('teloa/conflict','更换账号请新建调用身份，不能作为同账号密钥轮换。')
@@ -695,8 +700,12 @@ export function readApplicationMaterial(value:unknown):ApplicationMaterial{
  return {...row} as ApplicationMaterial
 }
 export function validateApplicationMaterial(c:ApplicationConnection,material:ApplicationMaterial):void{
- const kind=c.definition.authentication.kind,keys=Object.keys(material).sort(),expected=kind==='bearer'?['token']:kind==='basic'?['password','username']:kind==='api-key'?['key']:kind==='oauth2'&&c.oauth?.grant==='client_credentials'?['clientSecret']:[]
+ const kind=c.definition.authentication.kind,signed=usesApplicationHttpSignatures(c.definition.authentication),keys=Object.keys(material).sort(),expected=kind==='bearer'?['token']:kind==='basic'?['password','username']:kind==='api-key'||signed?['key']:kind==='oauth2'&&c.oauth?.grant==='client_credentials'?['clientSecret']:[]
  if(!expected.length||JSON.stringify(keys)!==JSON.stringify(expected)||kind==='basic'&&material.username!.includes(':')||!['basic','oauth2'].includes(kind)&&Object.values(material).some(value=>/[^\x20-\x7e]/.test(value)))throw new WorkError('teloa/invalid-input','凭据字段与应用认证方式不一致。')
+ if(signed){
+  const key=Buffer.from(material.key!,'base64')
+  if(key.length<32||key.toString('base64')!==material.key)throw new WorkError('teloa/invalid-input','签名密钥必须是至少 32 字节的标准 Base64 编码。')
+ }
 }
 /** 与真实任务准备同一事务保存，不在第一次调用时猜账号或借用全局身份。 */
 export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId?:string;sessionId?:string},previous?:{id:string;roleId:string|null;argumentRules?:TaskToolArgumentRule[];taskId:string;sessionId:string},targets?:ApplicationWorkTargets):Promise<void>{

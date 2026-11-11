@@ -63,6 +63,7 @@ export function applicationAuthentication(c:ApplicationConnection,material:Appli
   else if(auth.kind==='basic')headers.authorization='Basic '+Buffer.from(material.username+':'+material.password).toString('base64')
   else if(auth.kind==='api-key'){const value=(auth.scheme?auth.scheme+' ':'')+material.key;if(auth.in==='header')headers[auth.name.toLowerCase()]=value;else url.searchParams.set(auth.name,value)}
   else if(auth.kind==='oauth2'){if(!applicationOAuthTokenValid(accessToken))throw new WorkError('teloa/dependency-unavailable','OAuth 令牌尚未取得。');headers.authorization='Bearer '+accessToken}
+  else throw new WorkError('teloa/dependency-unavailable','应用签名需要已绑定的身份及完整 HTTP 请求。')
  }
 }
 /** 连接、绑定和材料版本分别隔离套接字；DNS 在每次请求前核验并钉住，不重定向或重试。 */

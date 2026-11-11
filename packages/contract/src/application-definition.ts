@@ -27,6 +27,22 @@ export type ApplicationCapabilities=
  |{kind:'mcp';transport:'stdio';discovery:'per-identity';requiredTools:string[];program:ApplicationMcpProgram}
 export type ApplicationDefinition={format:'teloa.application/v1';identity:MarketResourceIdentity;version:string;title:string;description:string;authentication:ApplicationAuthentication;capabilities:ApplicationCapabilities;companionSkills:ApplicationResourceReference[]}
 
+/** 该引用只选择宿主自带的实现。应用工件不提供适配器代码。 */
+export const applicationHttpSignatureAdapter={identity:{namespace:'teloa',name:'http-message-signatures'},version:'1.0.0'} as const satisfies ApplicationResourceReference
+export function usesApplicationHttpSignatures(auth:ApplicationAuthentication):boolean{
+ return auth.kind==='adapter'&&auth.adapter.identity.namespace===applicationHttpSignatureAdapter.identity.namespace&&auth.adapter.identity.name===applicationHttpSignatureAdapter.identity.name&&auth.adapter.version===applicationHttpSignatureAdapter.version
+}
+export function applicationAuthenticationSupported(definition:ApplicationDefinition):boolean{
+ const auth=definition.authentication
+ return ['none','bearer','basic','api-key','oauth2'].includes(auth.kind)||definition.capabilities.kind==='http'&&usesApplicationHttpSignatures(auth)
+}
+export function applicationSignatureHeader(name:string):boolean{
+ return ['content-digest','signature','signature-input'].includes(normalizedHeaderName(name))
+}
+export function assertApplicationSignatureKeyId(value:string):void{
+ if(!/^[\x20-\x7e]{1,120}$/.test(value))throw new WorkError('teloa/invalid-input','签名密钥标识必须为 1 至 120 个可打印 ASCII 字符。')
+}
+
 const bad=(message='应用定义格式不正确或包含运行配置。')=>new WorkError('teloa/invalid-input',message)
 const object=(value:unknown,keys:readonly string[])=>{if(!isRecord(value)||Object.keys(value).some(key=>!keys.includes(key)))throw bad();return value}
 const text=(value:unknown,max=120)=>{if(typeof value!=='string'||!value.trim()||value!==value.trim()||value.length>max||/[\u0000-\u001f\u007f]/.test(value))throw bad();return value}
@@ -91,6 +107,7 @@ function operation(value:unknown,auth:ApplicationAuthentication):ApplicationOper
  if(placeholders.some(name=>!parameters.some(parameter=>parameter.in==='path'&&parameter.target===name))||parameters.some(parameter=>parameter.in==='path'&&(!parameter.required||!placeholders.includes(parameter.target))))throw bad('路径变量必须由必填业务参数明确提供。')
  if(row.method==='GET'&&parameters.some(parameter=>parameter.in==='json'||parameter.in==='form')||parameters.some(parameter=>parameter.in==='json')&&parameters.some(parameter=>parameter.in==='form'))throw bad('操作请求体编码不一致。')
  if(auth.kind==='api-key'&&parameters.some(parameter=>parameter.in===auth.in&&(parameter.in==='header'?normalizedHeaderName(parameter.target)===normalizedHeaderName(auth.name):parameter.target.toLowerCase()===auth.name.toLowerCase())))throw bad('调用参数不能覆盖平台注入的认证字段。')
+ if(usesApplicationHttpSignatures(auth)&&parameters.some(parameter=>parameter.in==='header'&&applicationSignatureHeader(parameter.target)))throw bad('签名及正文摘要由平台生成。')
  return {id:id(row.id),title:text(row.title),description:text(row.description,2000),effect:row.effect as ApplicationOperation['effect'],method:row.method as ApplicationOperation['method'],path,parameters}
 }
 /** POST 可声明只读操作；是否获准和是否需要确认由调用授权与操作策略另行决定。 */
@@ -104,6 +121,7 @@ export function readApplicationDefinition(value:unknown):ApplicationDefinition{
   if(typeof raw.restrictedHttp!=='boolean'||!operations.length&&!raw.restrictedHttp||new Set(operations.map(operation=>operation.id)).size!==operations.length)throw bad()
   capabilities={kind:'http',operations,restrictedHttp:raw.restrictedHttp}
  }else if(raw.kind==='mcp'){
+  if(usesApplicationHttpSignatures(auth))throw bad('HTTP 消息签名适配器适用于 HTTP 应用操作。')
   object(raw,['kind','transport','discovery','requiredTools',...(raw.transport==='stdio'?['program']:[])]);if(!['http','stdio'].includes(String(raw.transport))||raw.discovery!=='per-identity')throw bad('MCP 工具须按连接与调用身份发现。')
   const requiredTools=array(raw.requiredTools).map(value=>text(value,64))
   if(requiredTools.some(name=>!/^[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?$/.test(name)||name.includes('..'))||new Set(requiredTools).size!==requiredTools.length)throw bad()

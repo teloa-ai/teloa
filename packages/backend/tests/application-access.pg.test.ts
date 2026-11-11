@@ -6,7 +6,7 @@ import {initializeProjectRuntime,ProjectRuntimeService} from '../src/work/projec
 import {ProjectEmployeeService} from '../src/work/project-employees.ts'
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
-import {randomUUID} from 'node:crypto'
+import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto'
 import {createServer,type Server} from 'node:http'
 import {createServer as createHttpsServer} from 'node:https'
 import {applicationTestCertificate} from '../../harness-dsh/tests/fixtures/application-tls-certificate.ts'
@@ -88,8 +88,8 @@ before(async()=>{
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+(server.address() as {port:number}).port
 },{timeout:180000})
 after(async()=>{transport.dispose();server?.closeAllConnections();await new Promise<void>(resolve=>server?server.close(()=>resolve()):resolve());await pool?.end();await container?.stop()})
-async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;oauth?:ApplicationOAuth;basic?:boolean}={}){
- const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),materials=applicationMaterialStore(memoryCredentialPort()),app=new ApplicationAccessService(pool,market,materials,identity),pack=applicationPackage({skill:false,oauth:!!options.oauth})
+async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;oauth?:ApplicationOAuth;basic?:boolean;signed?:boolean}={}){
+ const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),materials=applicationMaterialStore(memoryCredentialPort()),app=new ApplicationAccessService(pool,market,materials,identity),pack=applicationPackage({skill:false,oauth:!!options.oauth,signed:!!options.signed})
  assert.equal(pack.definition.capabilities.kind,'http');if(pack.definition.capabilities.kind!=='http')throw Error()
  if(options.basic)pack.definition.authentication={kind:'basic'}
  pack.definition.capabilities.operations.push({id:'remove',title:'删除记录',description:'删除指定记录',effect:'write',method:'DELETE',path:'/records/{record}',parameters:[{name:'record',title:'记录编号',type:'string',required:true,in:'path',target:'record'}]},{id:'uncertain',title:'模拟不确定写入',description:'返回前连接中断',effect:'write',method:'POST',path:'/drop',parameters:[]})
@@ -97,7 +97,8 @@ async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:Applica
  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'应用验收'},manifestPath:'teloa.json',files:pack.files,references:[]})
  const entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
  const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志服务',environment:'验收',baseUrl:options.baseUrl??(options.publicHttp?'https://logs.example.com':origin),network:options.publicHttp?'public':'private',...(options.tls?{tls:options.tls}:{}),...(options.proxy?{proxy:options.proxy}:{}),...(options.oauth?{oauth:options.oauth}:{}),state:'active'})
- const key='teloa-test-'+randomUUID(),material=options.oauth?{clientSecret:key}:options.basic?{username:'team-reader',password:key}:{token:key}
+ const key=options.signed?randomBytes(32).toString('base64'):'teloa-test-'+randomUUID()
+ const material=options.oauth?{clientSecret:key}:options.basic?{username:'team-reader',password:key}:options.signed?{key}:{token:key}
  const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'共享只读账号',upstreamSubject:'team-account',action:'replace',accountConfirmed:true,material})
  const roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules))
  const employee=async(name:string,scopes=['general'])=>{const created=await roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes,duty:'核对日志',dataScope:'已授权日志',executionScope:'明确操作',skills:[],knowledge:[],runtimeConfig:{agentPresetId:'security-analyst'},responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}}});return (await lifecycle.change(owner,{roleId:created.id,expectedVersion:created.version,action:'pause',reason:'配置应用身份'})).role}
@@ -120,6 +121,59 @@ async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:Applica
 
 function configuration(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v4');if(revision.snapshot.format!=='teloa.team-configuration/v4')throw Error('missing application configuration');return revision.snapshot.applications}
 function connectionChange(f:Awaited<ReturnType<typeof fixture>>,patch:Record<string,unknown>={}){const {definition:_,authorizationVersion:_authorizationVersion,version,...connection}=f.connection;return {requestId:randomUUID(),...connection,expectedVersion:version,...patch}}
+test('应用签名适配器按员工绑定签署真实 HTTPS 请求，Skill 只取得脱敏结果',async t=>{
+ const {skillHttpSource}=await import('../../contract/tests/fixtures/application-skill-http.ts')
+ const {httpScope,httpInput}=await import('../../contract/tests/fixtures/application-http-scope.ts')
+ const {createSkillHttpApplicationPreparer}=await import('../../harness-dsh/src/application-skill-http.ts')
+ const certificate=await applicationTestCertificate(t),seen=new Set<string>(),received:{path:string;body:string;signature:string;nonce:string}[]=[]
+ let target='',key=''
+ const upstream=createHttpsServer(certificate,async(req,res)=>{
+  const chunks:Buffer[]=[]
+  for await(const chunk of req)chunks.push(Buffer.from(chunk))
+  const body=Buffer.concat(chunks),digest='sha-256=:'+createHash('sha256').update(body).digest('base64')+':'
+  const input=String(req.headers['signature-input']??''),signature=String(req.headers.signature??'')
+  const signedHeaders=['accept','accept-encoding','content-digest','content-type',...(req.headers['x-tenant']?['x-tenant']:[])]
+  const covered='("@method" "@target-uri" '+signedHeaders.map(name=>'"'+name+'"').join(' ')+')'
+  const fields=/^;created=(\d+);expires=(\d+);nonce="([a-f0-9-]{36})";keyid="team-account";alg="hmac-sha256"$/.exec(input.slice(5+covered.length))
+  const now=Math.floor(Date.now()/1000),nonce=fields?.[3]??''
+  const base=[`"@method": ${req.method}`,`"@target-uri": ${target}${req.url}`,...signedHeaders.map(name=>`"${name}": ${req.headers[name]}`),`"@signature-params": ${input.slice(5)}`].join('\n')
+  const expected='sig1=:'+createHmac('sha256',Buffer.from(key,'base64')).update(base).digest('base64')+':'
+  const valid=input.startsWith('sig1='+covered)&&fields&&Number(fields[1])<=now&&Number(fields[2])>=now&&Number(fields[2])-Number(fields[1])===60&&!seen.has(nonce)&&req.headers['content-digest']===digest&&signature===expected&&!req.headers.authorization
+  received.push({path:req.url!,body:body.toString('utf8'),signature:signature.slice(6,-1),nonce});seen.add(nonce)
+  res.writeHead(valid?200:401,{'content-type':'application/json'})
+  res.end(JSON.stringify({result:valid?'verified':'invalid',key,signature,signatureInput:input}))
+ })
+ await new Promise<void>(resolve=>upstream.listen(0,'127.0.0.1',resolve));t.after(()=>{upstream.closeAllConnections();return new Promise<void>(resolve=>upstream.close(()=>resolve()))})
+ target='https://127.0.0.1:'+(upstream.address() as {port:number}).port
+ const f=await fixture({signed:true,baseUrl:target,tls:readApplicationTls({caBundle:certificate.cert})});key=f.key
+ const replace={expectedVersion:0,connectionId:f.connection.id,name:'签名验证',upstreamSubject:'bad-account',action:'replace',accountConfirmed:true}
+ await assert.rejects(f.app.saveCredential(f.owner,{...replace,requestId:randomUUID(),material:{key:'not-a-signing-key'}}),{code:'teloa/invalid-input'})
+ await assert.rejects(f.app.saveCredential(f.owner,{...replace,requestId:randomUUID(),upstreamSubject:'密钥标识',material:{key}}),{code:'teloa/invalid-input'})
+ const a=await f.employee('签名调用员工'),b=await f.employee('签名 Skill 员工')
+ await assert.rejects(f.enable(a,[f.grant()]),{code:'teloa/dependency-unavailable'})
+ assert.equal(received.length,0)
+ const binding=await f.bind(a);await f.bind(b)
+ const direct=await f.prepare(await f.enable(a,[f.grant(),{...f.grant('@http'),httpScope:JSON.stringify(httpScope())}]))
+ const skill=await f.prepare(await f.enable(b,[f.grant('search','{"query":["安全"]}')]))
+ const source=skillHttpSource(),caller={id:skill.run.id,roleId:skill.run.roleId,sessionId:skill.run.sessionId!}
+ const ports={owner:f.owner,service:async()=>f.app,source:async()=>assert.fail('员工应使用任务固定的 Skill'),skillCaller:async()=>({sessionId:caller.sessionId,runId:caller.id,roleId:caller.roleId!,source}),caller:async()=>caller,visible:async()=>true,approvalPolicy:()=> 'ask'}
+ const invoke=(query:string)=>executeApplicationCall({...ports,prepare:createSkillHttpApplicationPreparer(ports)},{name:'teloa_skill_http',callId:randomUUID(),arguments:{skill:source.skill,application:'example.apps/logs',operation:'search',parameters:JSON.stringify({query})},signal:AbortSignal.timeout(5000)} as ToolExecution,transport)
+ const requestId=randomUUID(),result=await direct.execute('search',{query:'直接调用'},requestId)
+ assert.equal(await direct.execute('search',{query:'直接调用'},requestId),result)
+ const restrictedResult=await direct.execute('@http',httpInput())
+ await assert.rejects(invoke('越权'),{code:'teloa/invalid-input'})
+ const skillResult=await invoke('安全')
+ assert.deepEqual(received.map(row=>JSON.parse(row.body)),[{query:'直接调用'},httpInput().body,{query:'安全'}]);assert.equal(seen.size,3)
+ assert.equal(received[1]!.path,'/search/jobs?format=json')
+ const audits=(await pool.query('select * from teloa_application_call_audit where owner_id=$1',[f.owner])).rows
+ const saved=JSON.stringify({audits,view:await f.app.list(f.owner,{})})
+ for(const output of [result,restrictedResult,skillResult])assert.equal(JSON.parse(output).status,200)
+ for(const value of [key,...received.flatMap(row=>[row.signature,row.nonce])])for(const output of [result,restrictedResult,skillResult,saved])assert.equal(output.includes(value),false)
+ await f.app.saveBinding(f.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject:binding.subject,connectionId:binding.connectionId,credentialId:binding.credentialId,state:'revoked'})
+ await assert.rejects(direct.execute(),{code:'teloa/forbidden'});assert.equal(received.length,3)
+ assert.equal(JSON.parse(await invoke('安全')).status,200);assert.equal(seen.size,4)
+})
+
 test('OAuth 客户端凭据贯通真实员工工作，缓存、轮换、撤销和固定账号均由平台执行',async t=>{
  const certificate=await applicationTestCertificate(t),oauth=await applicationOAuthServer(certificate);t.after(()=>oauth.close())
  const config:ApplicationOAuth={grant:'client_credentials',tokenEndpoint:oauth.url,network:'private',clientAuthentication:'client_secret_basic',tls:readApplicationTls({caBundle:certificate.cert})},f=await fixture({oauth:config}),worker=await f.employee('OAuth 员工'),binding=await f.bind(worker)

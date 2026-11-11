@@ -1,11 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readApplicationDefinition,assertApplicationResource,type ApplicationDefinition,type ApplicationMcpProgram} from '../src/application-definition.ts'
+import {readApplicationDefinition,assertApplicationResource,applicationHttpSignatureAdapter,usesApplicationHttpSignatures,type ApplicationDefinition,type ApplicationMcpProgram} from '../src/application-definition.ts'
 import {randomUUID} from 'node:crypto'
 import {readApplicationConnection,applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '../src/application-access.ts'
 import {applicationProgramDigest,readApplicationProgramPermission} from '../src/application-program-permission.ts'
+import {assertApplicationHttpInputConnection,assertApplicationHttpScopeConnection,readApplicationHttpScope,readApplicationHttpInput} from '../src/application-restricted-http.ts'
+import {httpScope,httpInput} from './fixtures/application-http-scope.ts'
 
 const definition=():ApplicationDefinition=>({format:'teloa.application/v1',identity:{namespace:'example.apps',name:'search'},version:'1.0.0',title:'日志搜索',description:'读取已有日志',authentication:{kind:'api-key',in:'header',name:'Authorization',scheme:'Bearer'},capabilities:{kind:'http',restrictedHttp:false,operations:[{id:'search',title:'搜索日志',description:'限定数据集内的搜索',effect:'read',method:'POST',path:'/datasets/{dataset}/search',parameters:[{name:'dataset',title:'数据集',in:'path',target:'dataset',type:'string',required:true},{name:'query',title:'搜索条件',in:'json',target:'query',type:'string',required:true}]}]},companionSkills:[]})
+
+test('固定的 HTTP 消息签名引用选择宿主实现，操作参数和受限请求不能覆盖签名字段',()=>{
+ const initial=definition(),authentication={kind:'adapter' as const,adapter:applicationHttpSignatureAdapter}
+ assert.equal(usesApplicationHttpSignatures(authentication),true)
+ assert.equal(usesApplicationHttpSignatures({...authentication,adapter:{...authentication.adapter,version:'2.0.0'}}),false)
+ assert.throws(()=>readApplicationDefinition({...initial,authentication:{...authentication,script:'adapter.js'}}),{code:'teloa/invalid-input'})
+ assert.throws(()=>readApplicationDefinition({...initial,authentication,capabilities:{kind:'mcp',transport:'http',discovery:'per-identity',requiredTools:[]}}),{code:'teloa/invalid-input'})
+ assert.ok(initial.capabilities.kind==='http')
+ const operation=initial.capabilities.operations[0]!
+ const capabilities={...initial.capabilities,restrictedHttp:true}
+ const c=readApplicationConnection({id:randomUUID(),version:1,libraryEntryId:randomUUID(),name:'签名连接',environment:'验收',baseUrl:'https://example.com',network:'public',state:'active',definition:{...initial,authentication,capabilities}})
+ for(const target of ['Content-Digest','content_digest']){
+  const forged={name:'digest',title:'正文摘要',in:'header',target,type:'string',required:false}
+  assert.throws(()=>readApplicationDefinition({...initial,authentication,capabilities:{...capabilities,operations:[{...operation,parameters:[...operation.parameters,forged]}]}}),{code:'teloa/invalid-input'})
+  const scope=httpScope(),input=httpInput()
+  assert.throws(()=>assertApplicationHttpScopeConnection(c,readApplicationHttpScope({rules:[{...scope.rules[0],headers:{allowed:[target],required:{}}}]})),{code:'teloa/forbidden'})
+  assert.throws(()=>assertApplicationHttpInputConnection(c,readApplicationHttpInput({...input,headers:{[target]:'sha-256=:x:'}})),{code:'teloa/forbidden'})
+ }
+})
 
 test('连接旧格式固定在其当时版本，显示改名与执行授权代次分开且拒绝非法代次',()=>{
  const legacy={id:randomUUID(),version:5,libraryEntryId:randomUUID(),name:'原名称',environment:'验收',baseUrl:'https://example.com',network:'public',state:'active',definition:definition()}

@@ -7,6 +7,7 @@ import {WorkError,applicationCallToolName,readApplicationCall} from '@teloa/cont
 import type {ApplicationAccessService,ApplicationCaller} from '@teloa/backend'
 import {validateApplicationMaterial} from '@teloa/backend'
 import {applicationBusinessHttpRequest,applicationAuthentication,applicationHttpResponse,createApplicationHttpTransport,type ApplicationHttpTransport} from './application-http.ts'
+import {signApplicationHttpRequest} from './application-http-signatures.ts'
 import {bodyPreview,redactThenCut} from './application-response.ts'
 import {validateApplicationMcpArguments,type ApplicationMcpRuntime} from './application-mcp.ts'
 
@@ -41,7 +42,10 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
    if(!transport.oauth||!authorization.credential||!authorization.materialId)throw new WorkError('teloa/dependency-unavailable','OAuth 令牌执行器或调用身份尚未就绪。')
    oauth=await transport.oauth.resolve(c,{clientId:authorization.credential.upstreamSubject,clientSecret:material.clientSecret!,credentialId:ports.owner+':'+authorization.credential.id,materialId:authorization.materialId,recheck},signal,proxyPermit);requestSecrets.push(...oauth.secrets)
   }
-  if(request)applicationAuthentication(c,material,request.url,request.headers,oauth?.accessToken)
+  if(request&&c.definition.authentication.kind==='adapter'){
+   if(!authorization.credential)throw new WorkError('teloa/dependency-unavailable','尚未绑定应用签名身份。')
+   requestSecrets.push(...signApplicationHttpRequest(request,authorization.credential.upstreamSubject,material.key!))
+  }else if(request)applicationAuthentication(c,material,request.url,request.headers,oauth?.accessToken)
   const identityKey=[authorization.fixed.bindingId,authorization.credential?.id??'none',authorization.credential?.materialRevision??0].join(':')
   const beforeSend=async()=>{await recheck();sent=true}
   let result:string

@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {marketCatalogTreeHash,type ApplicationDefinition} from '@teloa/contract'
+import {applicationHttpSignatureAdapter,marketCatalogTreeHash,type ApplicationDefinition} from '@teloa/contract'
 import type {OfficialCatalogSnapshot} from '../../src/market/official-catalog.ts'
 
 export const applicationDefinition=(kind:'http'|'mcp'='http'):ApplicationDefinition=>({
@@ -7,9 +7,10 @@ export const applicationDefinition=(kind:'http'|'mcp'='http'):ApplicationDefinit
  capabilities:kind==='mcp'?{kind:'mcp',transport:'http',discovery:'per-identity',requiredTools:[]}:{kind:'http',restrictedHttp:true,operations:[{id:'search',title:'搜索日志',description:'在授权范围内搜索已有记录',effect:'read',method:'POST',path:'/search',parameters:[{name:'query',title:'搜索条件',type:'string',required:true,in:'json',target:'query'}]}]},
  companionSkills:kind==='http'?[{identity:{namespace:'example.skills',name:'investigate'},version:'2.0.0'}]:[],
 })
-export function applicationPackage(options:{mcp?:boolean;stdio?:boolean;oauth?:boolean;namespace?:string;packageId?:string;packageVersion?:string;skill?:boolean}={}){
+export function applicationPackage(options:{mcp?:boolean;stdio?:boolean;oauth?:boolean;signed?:boolean;namespace?:string;packageId?:string;packageVersion?:string;skill?:boolean}={}){
  const definition=applicationDefinition(options.mcp||options.stdio?'mcp':'http');if(options.namespace)definition.identity.namespace=options.namespace
  if(options.oauth)definition.authentication={kind:'oauth2',scopes:['logs.read']}
+ if(options.signed)definition.authentication={kind:'adapter',adapter:applicationHttpSignatureAdapter}
  let packageLock:string|undefined
  if(options.stdio){
   const integrity='sha512-'+Buffer.alloc(64).toString('base64'),pkg='@example/logs-mcp',version='1.2.3'

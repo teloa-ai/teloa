@@ -1,6 +1,7 @@
 import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
 import {isForbiddenModelHeader,normalizedHeaderName} from './market-catalog.ts'
+import {applicationSignatureHeader,usesApplicationHttpSignatures} from './application-definition.ts'
 import {applicationJson} from './application-mcp.ts'
 import type {ApplicationConnection} from './application-access.ts'
 
@@ -60,6 +61,7 @@ export function assertApplicationHttpScopeConnection(c:ApplicationConnection,sco
  if(c.definition.capabilities.kind!=='http'||!c.definition.capabilities.restrictedHttp||!scope.rules.length)throw denied()
  const auth=c.definition.authentication
  if(auth.kind==='api-key')for(const rule of scope.rules){const field=auth.in==='header'?rule.headers:rule.query,key=auth.in==='header'?normalizedHeaderName(auth.name):auth.name.toLowerCase();if(field.allowed?.some(value=>(auth.in==='header'?normalizedHeaderName(value):value.toLowerCase())===key)||Object.keys(field.required).some(value=>(auth.in==='header'?normalizedHeaderName(value):value.toLowerCase())===key))throw denied()}
+ if(usesApplicationHttpSignatures(auth)&&scope.rules.some(rule=>[...(rule.headers.allowed??[]),...Object.keys(rule.headers.required)].some(applicationSignatureHeader)))throw denied()
 }
 function inputFields(value:unknown,header=false):Record<string,string>{
  if(value===undefined)return {}
@@ -87,4 +89,5 @@ export function assertApplicationHttpRequest(scope:ApplicationHttpScope,input:Ap
 export function assertApplicationHttpInputConnection(c:ApplicationConnection,input:ApplicationHttpInput):void{
  const auth=c.definition.authentication
  if(auth.kind==='api-key'&&(auth.in==='header'?Object.keys(input.headers).some(key=>normalizedHeaderName(key)===normalizedHeaderName(auth.name)):Object.keys(input.query).some(key=>key.toLowerCase()===auth.name.toLowerCase())))throw denied()
+ if(usesApplicationHttpSignatures(auth)&&Object.keys(input.headers).some(applicationSignatureHeader))throw denied()
 }

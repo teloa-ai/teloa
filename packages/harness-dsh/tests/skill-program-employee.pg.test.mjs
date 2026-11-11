@@ -69,7 +69,7 @@ after(async()=>{try{await executor?.close();if(engine){assert.deepEqual(await co
 // 同一次运行使用真实 PG、市场内容/安装/原生解析、员工/账号/Run、原生 Loop/Auto 与 Docker/HTTP。
 // 公网模型由确定性 adapter 代替，密钥提供方只保存测试材料；不启动或修改已有 Teloa 实例。
 async function fixture(t,scenario){
- const owner=randomUUID(),localMcp=scenario.startsWith('mcp-rotation'),application=localMcp?'example.apps/local':'example.apps/logs';let runs
+ const owner=randomUUID(),localMcp=scenario.startsWith('mcp-rotation'),signed=scenario==='signed-http',application=localMcp?'example.apps/local':'example.apps/logs';let runs
  const policy=async(sessionId,signal)=>{signal?.throwIfAborted();return runs?runs.toolPolicy(owner,{sessionId}):null}
  const native=await autoReviewCausalityFixture(t,policy,{sessionIdPrefix:owner}),{ctx,agent}=native,root=join(dir,owner)
  await ctx.plugin(SkillRegistry)
@@ -81,7 +81,7 @@ async function fixture(t,scenario){
  const installed=(await installs.install(owner,{requestId:randomUUID(),source:input,expectedBundleHash:bundle.bundleHash,expectedTrustHash:bundle.trustHash})).installation,permissions=new SkillProgramPermissionService(pool,identity.now)
  const changeProgram=async action=>{const view=await permissions.get(owner,{installationId:installed.id});return permissions.change(owner,{requestId:randomUUID(),installationId:installed.id,digest:view.definition.digest,expectedVersion:view.permission?.version??0,action})}
  const managed={managedFiles:files,getInstallation:async(id,db)=>{const installation=db?await readInstalledSkillInstallation(db,owner,id):await installs.get(owner,{installationId:id});await source.assertModelsReady(owner,installation.source);return installation},readSource:input=>source.read(owner,input)}
- const requests=[],discoveries=[],key='synthetic-employee-'+randomUUID()
+ const requests=[],discoveries=[],key=signed?randomBytes(32).toString('base64'):'synthetic-employee-'+randomUUID()
  const upstream=createServer(async(req,res)=>{
   res.setHeader('content-type','application/json')
   if(localMcp&&req.method==='GET'&&req.url==='/catalog'){
@@ -90,13 +90,15 @@ async function fixture(t,scenario){
    res.end(JSON.stringify([{name,inputSchema:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}]));return
   }
   let body='';for await(const chunk of req)body+=chunk
-  requests.push({authorization:req.headers.authorization,path:req.url,body});if(scenario==='unknown'){req.socket.destroy();return}res.end(JSON.stringify({value:'employee-result',authorization:req.headers.authorization}))
+  requests.push({authorization:req.headers.authorization,path:req.url,body,...(signed?{signature:req.headers.signature,signatureInput:req.headers['signature-input']}:{})})
+  if(scenario==='unknown'){req.socket.destroy();return}
+  res.end(JSON.stringify({value:'employee-result',authorization:req.headers.authorization,...(signed?{signature:req.headers.signature,signatureInput:req.headers['signature-input'],key}:{})}))
  })
  await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));t.after(async()=>{upstream.closeAllConnections();await new Promise(resolve=>upstream.close(resolve))})
- const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),pack=applicationPackage({skill:false,stdio:localMcp}),content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'日志应用'},manifestPath:'teloa.json',files:pack.files,references:[]})).content
+ const app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),pack=applicationPackage({skill:false,stdio:localMcp,signed}),content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'日志应用'},manifestPath:'teloa.json',files:pack.files,references:[]})).content
  const entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0].entry
  const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志',environment:'集成验收',baseUrl:'http://127.0.0.1:'+upstream.address().port,network:'private',state:'active'})
- const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'测试账号',upstreamSubject:'employee-account',action:'replace',accountConfirmed:true,material:{token:key}})
+ const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'测试账号',upstreamSubject:'employee-account',action:'replace',accountConfirmed:true,material:signed?{key}:{token:key}})
  const roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,undefined,undefined,async()=>{await executorRuntime({controlSocket:join(dir,'control.sock'),token},AbortSignal.timeout(5000));return {state:'ready'}})
  let role=await roles.create(owner,{requestId:randomUUID(),fields:{name:'受管脚本员工',kind:'employee',scopes:['general'],duty:'核对日志',dataScope:'授权日志',executionScope:'main 脚本',skills:['employee-check'],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'security-analyst'}}})
  role=(await lifecycle.change(owner,{roleId:role.id,expectedVersion:role.version,action:'pause',reason:'配置能力'})).role
@@ -128,9 +130,9 @@ async function fixture(t,scenario){
  return {owner,native,run,runs,role,grants,app,binding,connection,credential,key,programSource,permissions,changeProgram,currentPermits,requests,policy,mcp,discoveries,localMcp}
 }
 
-for(const scenario of ['allow','credential-rotation','mcp-rotation','mcp-rotation-withdrawn','reject','program-regrant','binding-regrant','employee-revoke','unknown'])test(`真实员工脚本、应用身份与容器贯通：${scenario}`,{timeout:120000},async t=>{
+for(const scenario of ['allow','signed-http','credential-rotation','mcp-rotation','mcp-rotation-withdrawn','reject','program-regrant','binding-regrant','employee-revoke','unknown'])test(`真实员工脚本、应用身份与容器贯通：${scenario}`,{timeout:120000},async t=>{
  const f=await fixture(t,scenario),{native,run}=f,{ctx,agent,adapter}=native
- const rotated=scenario==='credential-rotation'||f.localMcp,success=['allow','credential-rotation','mcp-rotation'].includes(scenario),sent=success||scenario==='unknown',key=rotated?'rotated-employee-'+randomUUID():f.key
+ const rotated=scenario==='credential-rotation'||f.localMcp,success=['allow','signed-http','credential-rotation','mcp-rotation'].includes(scenario),sent=success||scenario==='unknown',key=rotated?'rotated-employee-'+randomUUID():f.key
  const original=await f.currentPermits(run),snapshots=(await pool.query('select value from teloa_application_run_bindings where owner_id=$1 and run_id=$2',[f.owner,run.id])).rows
  assert.equal(original.length,1);assert.equal(snapshots.length,1)
  let asks=0
@@ -157,7 +159,12 @@ for(const scenario of ['allow','credential-rotation','mcp-rotation','mcp-rotatio
  const events=agent.session.snapshotEvents(),result=events.find(event=>event.type==='tool/result'&&event.data.message.toolCallId==='employee-script')
  assert.ok(result,JSON.stringify(events));assert.equal(result.data.message.isError,!success,JSON.stringify(result.data.message));assert.equal(asks,1,JSON.stringify(result.data.message))
  assert.equal(f.requests.length,sent?1:0)
- if(sent)assert.deepEqual(f.requests,[{authorization:'Bearer '+key,path:f.localMcp?'/call':'/search',body:f.localMcp?'':'{"query":"error"}'}])
+ if(scenario==='signed-http'){
+  const {signature,signatureInput,...request}=f.requests[0]
+  assert.deepEqual(request,{authorization:undefined,path:'/search',body:'{"query":"error"}'})
+  assert.match(signature,/^sig1=:[A-Za-z0-9+/]{43}=:$/)
+  assert.match(signatureInput,/;keyid="employee-account";alg="hmac-sha256"$/)
+ }else if(sent)assert.deepEqual(f.requests,[{authorization:'Bearer '+key,path:f.localMcp?'/call':'/search',body:f.localMcp?'':'{"query":"error"}'}])
  const audit=(await pool.query('select * from teloa_application_call_audit where owner_id=$1',[f.owner])).rows
  assert.equal(audit.length,sent?1:0)
  if(sent){assert.equal(audit[0].run_id,run.id);assert.equal(audit[0].connection_id,f.connection.id);assert.equal(audit[0].credential_id,f.credential.id);assert.equal(audit[0].material_revision,rotated?2:1);assert.equal(audit[0].outcome,success?'complete':'unknown')}
@@ -165,6 +172,7 @@ for(const scenario of ['allow','credential-rotation','mcp-rotation','mcp-rotatio
  if(scenario.endsWith('-regrant')){await assert.rejects(f.currentPermits(run));const db=await pool.connect();try{assert.deepEqual(await readSkillProgramRunPermits(db,f.owner,run),original)}finally{db.release()}}
  if(scenario==='employee-revoke')assert.deepEqual((await f.policy(run.sessionId)).allowedTools,[])
  const evidenceText=JSON.stringify({events,audit,snapshots});assert.ok(!evidenceText.includes(f.key)&&!evidenceText.includes(key),'应用回显、原生日志、DB 审计与固定快照不泄露密钥')
+ if(scenario==='signed-http')assert.equal(evidenceText.includes(f.requests[0].signature.slice(6,-1)),false)
  if(f.localMcp){
   assert.deepEqual(f.discoveries,['Bearer '+f.key,'Bearer '+f.key,'Bearer '+key])
   const catalog=(await f.app.list(f.owner,{})).catalogs.find(row=>row.bindingId===f.binding.id)
