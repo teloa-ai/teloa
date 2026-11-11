@@ -12,6 +12,7 @@ import {ArtifactPublicationService} from '../src/work/artifact-publications.ts'
 import {ArtifactFeedbackService} from '../src/work/artifact-feedback.ts'
 import {readArtifactPublicationSource} from '../src/work/artifact-publication-storage.ts'
 import {prepareTeamPurgeArtifactSnapshots} from '../src/work/team-purge-artifact-snapshots.ts'
+import {prepareTeamPurgeArtifactRecords} from '../src/work/team-purge-artifact-preparation.ts'
 import {TeamPurgeCommandService} from '../src/work/team-purge-commands.ts'
 import {TeamPurgeManifestStore,teamPurgeManifestCommand,teamPurgeManifestEvidenceHash as hash,type TeamPurgeManifestBody,type TeamPurgeDatabaseRow} from '../src/work/team-purge-manifests.ts'
 import {TeamPurgeArtifactStepService,type TeamPurgeArtifactStepPorts} from '../src/work/team-purge-artifact-step.ts'
@@ -39,7 +40,7 @@ async function capturedRows(owner:string,artifactId:string,action:'purge'|'retai
  }
  return result
 }
-/** 完整跨存储集合和本人许可是明确夹具；真实成果服务、清单/命令、SQL 删除和回执均不替换。 */
+/** 非成果存储和本人许可是明确夹具；真实成果服务、记录/文件准备、清单/命令、SQL 删除和回执均不替换。 */
 async function fixture(){
  const ownerId=randomUUID(),scope='artifact_purge',archiveRequestId=randomUUID(),actor={ownerId,scopeIds:[scope]},identity={id:randomUUID,now:()=> '2030-05-01T00:00:00.000Z'}
  const space=await new BusinessSpaceService(pool,identity).ensurePersonal(ownerId)
@@ -61,9 +62,10 @@ async function fixture(){
   return seal
  }}
  const prepare=async(change?:(value:TeamPurgeManifestBody)=>TeamPurgeManifestBody)=>{
-  const files=await prepareTeamPurgeArtifactSnapshots(pool,actor,{scope,archiveRequestId,artifactIds:[original.artifactId],native},seal,signal())
+  const records=await prepareTeamPurgeArtifactRecords(pool,actor,{scope,archiveRequestId,native},seal,signal())
+  const files=await prepareTeamPurgeArtifactSnapshots(pool,actor,{scope,archiveRequestId,artifactIds:records.artifactIds,native},seal,signal())
   const body:TeamPurgeManifestBody={schema:'teloa.team-purge-manifest/v1',ownerId,scope,archiveRequestId,requestId:randomUUID(),impactHash:'c'.repeat(64),native,
-   database:{evidenceHash:'d'.repeat(64),blockedBy:[],rows:[...await capturedRows(ownerId,original.artifactId,'purge'),...await capturedRows(ownerId,copy.artifactId,'retain')]},
+   database:{evidenceHash:records.evidenceHash,blockedBy:records.blockedBy,rows:records.rows},
    files:{evidenceHash:files.evidenceHash,blockedBy:files.blockedBy,items:files.items}}
   const manifest=await store.save(actor,change?change(body):body),request=teamPurgeManifestCommand(manifest)
   return {manifest,request,start:async()=>{await commands.reserve(actor,request);await commands.start(actor,request)}}
@@ -133,7 +135,9 @@ test('不能只删除来源证据、伪造主键或执行没有适配器的成�
   const f=await fixture()
   if(kind==='session')await pool.query('insert into teloa_artifact_input_sources values($1,$2,$3,$4)',[f.ownerId,'retained-session',f.original.artifactId,f.identity.now()])
   const plan=await f.prepare(body=>({...body,database:{...body.database,rows:kind==='partial'?body.database.rows.filter(r=>r.table==='teloa_artifact_source_snapshots'):kind==='keys'?body.database.rows.map(r=>r.table==='teloa_artifacts'&&r.action==='purge'?{...r,key:{id:r.key.id!,unexpected:'x'}}:r):kind==='unknown'?[...body.database.rows,{table:'teloa_artifact_unhandled',key:{id:randomUUID()},rowHash:'a'.repeat(64),referenceHash:'b'.repeat(64),action:'purge'}]:body.database.rows}}))
-  await plan.start();await assert.rejects(f.execute(plan.request),{code:kind==='partial'?'teloa/version-conflict':kind==='keys'?'teloa/invalid-input':kind==='unknown'?'teloa/dependency-unavailable':'teloa/conflict'});await unchanged(f)
+  if(kind==='session')await assert.rejects(plan.start(),{code:'teloa/conflict'})
+  else{await plan.start();await assert.rejects(f.execute(plan.request),{code:kind==='partial'?'teloa/version-conflict':kind==='keys'?'teloa/invalid-input':'teloa/dependency-unavailable'})}
+  await unchanged(f)
  }
 })
 
@@ -208,7 +212,8 @@ test('新发布在数据库层仍要求当前本人的原版本与目标存在�
 
 test('显式清除本团队发布副本会同时删除其冻结版本和审计，不删除原件或其他目标副本',async()=>{
  const f=await fixture(),copy=await f.publications.publish(f.ownerId,{requestId:randomUUID(),source:f.preview.source,contentHash:f.preview.contentHash,target:{kind:'team',scope:f.scope}})
- const rows=await capturedRows(f.ownerId,copy.artifactId,'purge'),plan=await f.prepare(body=>({...body,database:{...body.database,rows}}))
+ const rows=await capturedRows(f.ownerId,copy.artifactId,'purge'),keys=new Set(rows.map(row=>hash([row.table,row.key])))
+ const plan=await f.prepare(body=>({...body,database:{...body.database,rows:body.database.rows.filter(row=>keys.has(hash([row.table,row.key])))}}))
  await plan.start();const receipt=await f.execute(plan.request)
  assert.equal(receipt.deletedCount,rows.length);assert.equal((await capturedRows(f.ownerId,copy.artifactId,'purge')).length,0)
  assert.equal((await f.artifacts.list(f.ownerId,{artifactId:f.original.artifactId})).length,1)

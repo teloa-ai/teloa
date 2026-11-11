@@ -9,12 +9,13 @@ import {useLocalContainerRuntime} from '../../backend/tests/testcontainers-env.t
 import {initializeTeloaDatabase} from '../../backend/src/work/initialize-database.ts'
 import {BusinessSpaceService} from '../../backend/src/work/business-spaces.ts'
 import {readTeamPurgeNativePreparationSource} from '../../backend/src/work/team-purge-native-source.ts'
-import {TeamPurgeManifestStore,teamPurgeManifestCommand,type TeamPurgeManifestBody} from '../../backend/src/work/team-purge-manifests.ts'
+import {TeamPurgeManifestStore,teamPurgeManifestCommand,teamPurgeManifestEvidenceHash as hashEvidence,type TeamPurgeManifestBody} from '../../backend/src/work/team-purge-manifests.ts'
 import {TeamPurgeCommandService} from '../../backend/src/work/team-purge-commands.ts'
 import {ArtifactSnapshotStore} from '../../backend/src/work/artifact-snapshots.ts'
 import {ArtifactService} from '../../backend/src/work/artifacts.ts'
 import {ArtifactPublicationService} from '../../backend/src/work/artifact-publications.ts'
 import {prepareTeamPurgeArtifactSnapshots} from '../../backend/src/work/team-purge-artifact-snapshots.ts'
+import {prepareTeamPurgeArtifactRecords} from '../../backend/src/work/team-purge-artifact-preparation.ts'
 import {WorkError} from '@teloa/contract'
 import {prepareTeamPurgeNativeManifest,type TeamPurgeNativeRead,type TeamPurgeNativePreparationPorts} from '../src/team-purge-native-preparation.ts'
 import {nativeInventoryStore} from './fixtures/native-inventory-store.ts'
@@ -57,13 +58,15 @@ test('实际 PostgreSQL 关系驱动原生固定清单并持久化；其他部�
  const artifacts=new ArtifactService(pool,f.identity,async(_owner,source)=>({source,sessionIds:['root']})),publications=new ArtifactPublicationService(pool,f.identity)
  const original=await artifacts.create(f.ownerId,{requestId:randomUUID(),source:{kind:'session',id:'root',scope:f.scope,version:'fixed',title:'原会话'},content:{title:'捕获结果',sections:[],snapshotIds:[publishedFile],note:'独立发布'}})
  const preview=await publications.preview(f.ownerId,{artifactId:original.artifactId,version:1}),copy=await publications.publish(f.ownerId,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'team',scope:'general'}})
- const files=await prepareTeamPurgeArtifactSnapshots(pool,f.actor,{...f.request,artifactIds:[original.artifactId],native:prepared},seal,new AbortController().signal)
+ const records=await prepareTeamPurgeArtifactRecords(pool,f.actor,{...f.request,native:prepared},seal,new AbortController().signal)
+ assert.deepEqual(records.artifactIds,[original.artifactId]);assert.deepEqual(records.blockedBy,[]);assert.deepEqual(records.dependencies,[])
+ const files=await prepareTeamPurgeArtifactSnapshots(pool,f.actor,{...f.request,artifactIds:records.artifactIds,native:prepared},seal,new AbortController().signal)
  assert.deepEqual(files.blockedBy,[]);assert.deepEqual(new Map(files.items.map(row=>[row.id,row.action])),new Map([[ownedFile,'purge'],[publishedFile,'retain']]))
  assert.equal(prepared.sessions.find(row=>row.sessionId==='root')?.action,'purge','独立副本不认领原会话，却仍持有捕获文件')
  assert.equal((await artifacts.list(f.ownerId,{artifactId:copy.artifactId}))[0]?.content.snapshotIds[0],publishedFile)
  for(const id of [ownedFile,publishedFile,sharedFile,unrelatedFile])assert.equal((await snapshots.read(f.ownerId,id)).sha256,hash)
  const body:TeamPurgeManifestBody={schema:'teloa.team-purge-manifest/v1',...f.context,requestId:randomUUID(),impactHash:'b'.repeat(64),native:prepared,
-  database:{evidenceHash:files.evidenceHash,blockedBy:['not-scanned'],rows:files.rows},files:{evidenceHash:files.evidenceHash,blockedBy:['not-scanned'],items:files.items}}
+  database:{evidenceHash:hashEvidence([records.evidenceHash,files.evidenceHash]),blockedBy:['not-scanned'],rows:[...records.rows,...files.rows]},files:{evidenceHash:files.evidenceHash,blockedBy:['not-scanned'],items:files.items}}
  const saved=await new TeamPurgeManifestStore(pool,f.identity).save(f.actor,body)
  assert.deepEqual((await new TeamPurgeManifestStore(pool,f.identity).get(f.actor,{scope:f.scope,requestId:body.requestId}))?.body.native,prepared)
  const commands=new TeamPurgeCommandService(pool,f.identity,{authorize:async()=>seal,verifyManifest:async()=>assert.fail('不完整清单不能进入执行核验')})

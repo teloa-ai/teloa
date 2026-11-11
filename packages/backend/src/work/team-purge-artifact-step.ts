@@ -6,24 +6,9 @@ import {TeamPurgeCommandService,type TeamPurgeCommand} from './team-purge-comman
 import {requireTeamPurgeManifest,teamPurgeManifestEvidenceHash as hash,type TeamPurgeManifest,type TeamPurgeDatabaseRow} from './team-purge-manifests.ts'
 import {lockTeamWorkLifecycle} from './team-work-lifecycle.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
+import {teamPurgeArtifactAdapters as adapters} from './team-purge-artifact-adapters.ts'
+import {verifyTeamPurgeArtifactReferences} from './team-purge-artifact-references.ts'
 
-// 唯一可执行的表、主键和删除次序来自代码。文件正文、消息快照及发布规则属于其他清除步骤。
-const adapters=[
- ['teloa_artifact_revision_producers',['owner_id','artifact_id','number']],
- ['teloa_artifact_revision_requests',['owner_id','id']],
- ['teloa_artifact_feedback',['id']],
- ['teloa_artifact_publication_jobs',['owner_id','id']],
- ['teloa_artifact_input_versions',['owner_id','session_id','artifact_id','version']],
- ['teloa_artifact_input_sources',['owner_id','session_id','artifact_id']],
- ['teloa_artifact_input_backfills',['owner_id','artifact_id','number','generation']],
- ['teloa_artifact_source_snapshots',['owner_id','artifact_id','number']],
- ['teloa_artifact_files',['owner_id','artifact_id','number','snapshot_id']],
- ['teloa_artifact_messages',['owner_id','artifact_id','number','snapshot_id']],
- ['teloa_artifact_withdrawals',['owner_id','artifact_id']],
- ['teloa_artifact_publications',['owner_id','artifact_id']],
- ['teloa_artifact_versions',['owner_id','artifact_id','number']],
- ['teloa_artifacts',['id']],
-] as const
 const deferredTables=new Set(['teloa_artifact_snapshots','teloa_artifact_message_snapshots','teloa_artifact_publication_rules','teloa_artifact_publication_rule_versions','teloa_artifact_publication_rule_commands'])
 const step='artifact-records/v1' as const
 export type TeamPurgeArtifactReceipt=Readonly<{ownerId:string;requestId:string;step:typeof step;manifestHash:string;selectionHash:string;deletedCount:number;completedAt:string;recordHash:string}>
@@ -78,6 +63,8 @@ export class TeamPurgeArtifactStepService{
     const body={ownerId,requestId,step,manifestHash,selectionHash,deletedCount:rows.length,completedAt:prior.completed_at.toISOString()}
     if(hash(body)!==prior.record_hash)throw corrupt();check();await db.query('commit');check();return Object.freeze({...body,recordHash:prior.record_hash})
    }
+   // 与普通行写入并存，但在检查引用到提交之间阻止新增／修改外键，避免迟到的级联规则绕过清单。
+   await db.query(`lock table ${adapters.map(([table])=>'public.'+table).join(',')} in row exclusive mode`);check()
    const roots=rows.filter(row=>row.table==='teloa_artifacts').map(row=>row.key.id)
    if(roots.some(id=>!uuid(id)))throw new WorkError('teloa/invalid-input','成果清除身份不正确。')
    const rootIds=roots as string[],nativeIds=new Set(manifest.body.native.sessions.filter(row=>row.action==='purge').map(row=>row.sessionId))
@@ -100,7 +87,7 @@ export class TeamPurgeArtifactStepService{
     for(const row of actual){
      if(fixed.get(hash(row.key))?.rowHash!==row.row_hash||table==='teloa_artifact_versions'&&row.scope!==scope)throw conflict()
      if(table==='teloa_artifacts')headVersions.set(row.artifact_id,row.current_version)
-     if(table==='teloa_artifact_versions')versionNumbers.set(row.artifact_id,[...versionNumbers.get(row.artifact_id)??[],row.key.number])
+     if(table==='teloa_artifact_versions'){const numbers=versionNumbers.get(row.artifact_id)??[];numbers.push(row.key.number);versionNumbers.set(row.artifact_id,numbers)}
      if(row.session_id!==null&&!nativeIds.has(row.session_id))throw new WorkError('teloa/conflict','成果仍被清除集合之外的会话使用，不能移除其来源限制。',{reason:'artifact-retained-session'})
     }
    }
@@ -108,6 +95,7 @@ export class TeamPurgeArtifactStepService{
    for(const id of rootIds){const count=headVersions.get(id)!,versions=versionNumbers.get(id)??[];if(!Number.isSafeInteger(count)||count<1||versions.length!==count||Math.max(...versions)!==count)throw conflict()}
    const verified=await this.ports.verifyReferences(db,actor,manifest)
    const validate=()=>{check();current(verified);check()};validate()
+   await verifyTeamPurgeArtifactReferences(db,manifest,validate)
    await db.query("select set_config('teloa.team_purge_owner',$1,true),set_config('teloa.team_purge_request',$2,true),set_config('teloa.team_purge_manifest',$3,true),set_config('teloa.team_purge_step',$4,true)",[ownerId,requestId,manifestHash,step])
    for(const [table,keys]of adapters){
     const targets=byTable.get(table)!;if(!targets.length)continue
