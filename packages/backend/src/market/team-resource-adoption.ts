@@ -4,6 +4,7 @@ import {
 } from '@teloa/contract'
 import {readIndustryPlanDefinition} from '../work/industry-plan-source.ts'
 import {readIndustryWorkDefinition} from '../work/industry-work-source.ts'
+import {readIndustryExecutionToolDefinition} from '../work/industry-execution-tool-source.ts'
 import {validateManifest,type MarketContent} from './content-store.ts'
 import {marketResourceArtifactHash} from './resource-releases.ts'
 
@@ -42,6 +43,8 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
   if(target.kind==='execution-tool'){
    const tool=byId.get(target.localId)
    if(tool?.kind!=='execution-tool'||tool.source.kind!=='local'||!content.provides.some(item=>item.resourceId===tool.id))throw unavailable()
+   if(!readIndustryExecutionToolDefinition(body(tool.source.path)).tools.some(name=>name===target.tool))
+    throw new WorkError('teloa/source-unavailable','业务动作要求的操作未在固定执行工具中声明。')
    selected.add(tool.id)
   }
  }
@@ -89,7 +92,7 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
   publisher:content.trust.publisher==='Teloa 官方目录'?(employee?'Teloa 官方目录（员工采用）':'Teloa 官方目录（资源采用）'):content.trust.publisher,
   signature:content.trust.signature.status==='verified'?{status:'unverified',signer:null}:content.trust.signature,
  }
- return {action,content:{
+ return {action,resources,content:{
   kind:'industry-template',requestId,source:{kind:'upload',name:entry.title},trust,manifestPath:content.manifestPath,
   references:content.references.filter(reference=>selected.has(reference.resourceId)),
   files:[

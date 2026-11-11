@@ -24,6 +24,11 @@ export type IndustryExecutionToolSourceSnapshot={
 const unavailable=(message:string)=>new WorkError('teloa/source-unavailable',message)
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 
+export function readIndustryExecutionToolDefinition(parsed:unknown):IndustryExecutionToolDefinition{
+ if(!isRecord(parsed)||Object.keys(parsed).length!==3||Object.keys(parsed).some(key=>!['format','adapterId','tools'].includes(key))||parsed.format!=='teloa.execution-tool/v1'||parsed.adapterId!=='security-action-http'||!Array.isArray(parsed.tools)||parsed.tools.length!==1||parsed.tools[0]!=='security.endpoint.isolate')throw unavailable('执行工具格式、适配器或工具声明不正确。')
+ return {format:'teloa.execution-tool/v1',adapterId:'security-action-http',tools:['security.endpoint.isolate']}
+}
+
 /**
  * 从已固定的市场内容读取执行工具声明。调用方不能提供适配器、工具名或文件路径，
  * 因而授权只能针对加载时已经审阅并持久化的字节。
@@ -53,7 +58,6 @@ export class IndustryExecutionToolSource{
   try{raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(file.bytes)}catch{throw unavailable('执行工具定义不是有效 UTF-8。')}
   let parsed:unknown
   try{parsed=JSON.parse(raw)}catch{throw unavailable('执行工具定义不是有效 JSON。')}
-  if(!isRecord(parsed)||Object.keys(parsed).length!==3||Object.keys(parsed).some(key=>!['format','adapterId','tools'].includes(key))||parsed.format!=='teloa.execution-tool/v1'||parsed.adapterId!=='security-action-http'||!Array.isArray(parsed.tools)||parsed.tools.length!==1||parsed.tools[0]!=='security.endpoint.isolate')throw unavailable('执行工具格式、适配器或工具声明不正确。')
-  return {loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,contentId:load.contentId,contentHash:load.contentHash,itemVersion:item.version,fileHash,definition:{format:'teloa.execution-tool/v1',adapterId:'security-action-http',tools:['security.endpoint.isolate']}}
+  return {loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,contentId:load.contentId,contentHash:load.contentHash,itemVersion:item.version,fileHash,definition:readIndustryExecutionToolDefinition(parsed)}
  }
 }

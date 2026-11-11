@@ -1,14 +1,15 @@
 import {readPlanIndustrySelection,PlanIndustrySelectionVerifier,planIndustrySource} from './plan-industry-selection.ts'
 import type {PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
-import {WorkError,isRecord,isBusinessScopeKey,industryResourceModelDependencies,assertIndustryModelsReady,type DigitalRole,type IndustryModelProbe} from '@teloa/contract'
-import {readEnabledIndustrySkillUsage,readIndustrySkillUsageInstallation,readStoredSkillInstallation,type SkillInstallation} from '../market/skill-installations.ts'
+import {WorkError,isRecord,isBusinessScopeKey,industryResourceModelDependencies,assertIndustryModelsReady,readIndustrySkillUpgradeSnapshot,type DigitalRole,type IndustryModelProbe} from '@teloa/contract'
+import {readEnabledIndustrySkillUsage,readEnabledSkillInstallation,readIndustrySkillUsageInstallation,readStoredSkillInstallation,type SkillInstallation} from '../market/skill-installations.ts'
 import {readStoredSkillAvailability} from '../market/skill-availability.ts'
 import {readStoredSkillSelection} from '../market/skill-selections.ts'
 import {industrySkillNameDigest} from './industry-skill-name.ts'
 import type {RoleRunSkillSelection} from './task-run-skills.ts'
 import {isStandaloneIndustryWork,readStandaloneWorkEmployee} from './standalone-industry-work.ts'
 import type {BusinessTaskActionSource} from './business-tasks.ts'
+import {industrySkillUpgradeSnapshotDigest} from './industry-skill-upgrade.ts'
 
 export type IndustryRunSkillBindings={installationIds:string[]}
 
@@ -150,6 +151,25 @@ function relation(value:unknown):Relation{
  return {kind:value.kind,from:value.from,to:value.to}
 }
 
+/** 已创建的独立任务继续按版本切换时冻结的采用准备，当前停用和员工授权仍由运行入口检查。 */
+async function supersededStandaloneSkills(db:PoolClient,owner:string,loadId:string){
+ const rows=(await db.query(`select n.id,n.content_id,p.skill_adoptions,p.skill_adoptions_digest
+  from teloa_industry_upgrade_plans p join teloa_industry_loads n on n.id=p.successor_load_id and n.owner_id=p.owner_id
+  where p.owner_id=$1 and p.load_id=$2 and n.supersedes=$2 and n.standalone_resource_id is not null
+   and exists(select 1 from teloa_industry_loads active_load where active_load.owner_id=n.owner_id and active_load.scope=n.scope and active_load.template_id=n.template_id
+    and active_load.status='active' and active_load.standalone_resource_id is not null) limit 2`,[owner,loadId])).rows
+ if(!rows.length)return
+ if(rows.length!==1)throw corrupt()
+ const row=rows[0]
+ if(row.skill_adoptions===null&&row.skill_adoptions_digest===null)return []
+ try{
+  const stored=readIndustrySkillUpgradeSnapshot(row.skill_adoptions)
+  if(stored.preview.loadId!==loadId||stored.preview.candidateContentId!==row.content_id||
+   industrySkillUpgradeSnapshotDigest(owner,loadId,row.id,stored)!==row.skill_adoptions_digest)throw corrupt()
+  return stored.preview.items
+ }catch{throw corrupt()}
+}
+
 /**
  * 从已经固定的行业任务或行业计划来源，解析本轮真正需要的 Skill 安装。
  * 工作模板声明决定本轮用哪些 Skill，岗位关系决定是否允许，usage 决定精确版本。
@@ -167,11 +187,12 @@ export async function resolveIndustryRunSkillBindings(db:PoolClient,ownerId:stri
  const loadRow=(await db.query('select scope,relations,status,source_snapshot,standalone_resource_id,content_hash from teloa_industry_loads where owner_id=$1 and id=$2 for share',[ownerId,fixed.loadId])).rows[0]
  if(!loadRow||!Array.isArray(loadRow.relations))throw corrupt()
  if(action&&loadRow.standalone_resource_id===null)return undefined
- // 已卸载或已被升级替代的加载不再提供可执行血缘：固定来源仍在，但本轮不能再据它准备执行。
- if(loadRow.status!=='active')throw new WorkError('teloa/conflict','行业模板已卸载或已被升级替代，不能继续准备执行。')
+ const historical=loadRow.status==='superseded'&&loadRow.standalone_resource_id&&(action||direct)?
+  await supersededStandaloneSkills(db,ownerId,fixed.loadId):undefined
+ if(loadRow.status!=='active'&&!historical)throw new WorkError('teloa/conflict','行业模板已卸载或已被升级替代，不能继续准备执行。')
  const relations:Relation[]=(loadRow.relations as unknown[]).map(relation)
  if(action&&(loadRow.standalone_resource_id!==action.action.id||loadRow.content_hash!==action.template.contentHash||loadRow.scope!==action.template.scope))throw corrupt()
- const standalone=!!action||await isStandaloneIndustryWork(db,ownerId,loadRow.scope,fixed.loadId,fixed.workItemInstanceId)
+ const standalone=!!action||await isStandaloneIndustryWork(db,ownerId,loadRow.scope,fixed.loadId,fixed.workItemInstanceId,!!historical)
  const employee=standalone?await readStandaloneWorkEmployee(db,ownerId,loadRow.scope,roleId):undefined
  let roleItemId:string|undefined
  if(!standalone){
@@ -194,8 +215,11 @@ export async function resolveIndustryRunSkillBindings(db:PoolClient,ownerId:stri
   const resource=snapshot.resources.find(row=>isRecord(row)&&row.localId===declared.id)
   if(!isRecord(resource)||resource.kind!=='skill')throw corrupt()
   await assertIndustryModelsReady(industryResourceModelDependencies(resource.kind,resource.modelDependencies).modelDependencies,models)
-  const installation=await readEnabledIndustrySkillUsage(db,ownerId,fixed.loadId,item.instanceId)
+  const saved=historical?.find(skill=>skill.itemInstanceId===item.instanceId)
+  const installation=historical?(saved?await readEnabledSkillInstallation(db,ownerId,saved.installationId):null):
+   await readEnabledIndustrySkillUsage(db,ownerId,fixed.loadId,item.instanceId)
   if(!installation)throw new WorkError('teloa/dependency-unavailable','请先安装行业工作所需的技能。')
+  if(saved&&(saved.bundleHash!==installation.bundleHash||saved.nativeName!==installation.native.name))throw corrupt()
   if(nativeNames.has(installation.native.name)||installationIds.includes(installation.id))throw corrupt()
   nativeNames.add(installation.native.name);installationIds.push(installation.id)
  }

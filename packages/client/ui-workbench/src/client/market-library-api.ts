@@ -1,5 +1,5 @@
 import {WorkError,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryPage,readMarketLibraryList,type MarketLibraryInspection,type MarketLibraryEntry,type MarketLibraryInstall,type MarketLibraryReceipt,type MarketLibraryPage} from '@teloa/contract'
-import {readMarketLibraryTeamSelection,readMarketKnowledgePreparationReceipt,readMarketTeamAdoptionReceipt,type MarketLibraryTeamSelection} from '@teloa/contract'
+import {readMarketLibraryTeamSelection,readMarketKnowledgePreparationReceipt,readMarketTeamAdoptionReceipt,readMarketTeamResourceConfirmation,readMarketTeamResourcePreview,readMarketTeamResourceSelection,type MarketTeamResourceConfirmation} from '@teloa/contract'
 
 type Target={contentId:string;contentHash:string}
 type Journal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
@@ -97,15 +97,16 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
  const invalidateAdoptions=()=>{collection={...collection,adoptionRevision:collection.adoptionRevision+1};emit()}
  function teamSelection<Receipt extends {requestId:string;scope:string;items:{entryId:string}[]}>(
   endpoint:string,storage:Journal|undefined,readReceipt:(input:unknown)=>Receipt,rejections:readonly string[],changed?:()=>void,
+  readRequest:(input:unknown)=>MarketTeamResourceConfirmation=readMarketLibraryTeamSelection,
  ){
-  let state:{saving:boolean;pending?:MarketLibraryTeamSelection;error?:unknown}={saving:false},readError:unknown
-  const read=()=>{const raw=storage?.read();return raw?readMarketLibraryTeamSelection(JSON.parse(raw)):undefined}
+  let state:{saving:boolean;pending?:MarketTeamResourceConfirmation;error?:unknown}={saving:false},readError:unknown
+  const read=()=>{const raw=storage?.read();return raw?readRequest(JSON.parse(raw)):undefined}
   try{const pending=read();if(pending)state={saving:false,pending}}catch(error){readError=error;state={saving:false,error}}
-  const assertCurrent=(request:MarketLibraryTeamSelection)=>{
+  const assertCurrent=(request:MarketTeamResourceConfirmation)=>{
    const saved=read()
    if(saved&&JSON.stringify(saved)!==JSON.stringify(request))throw new WorkError('teloa/conflict','另一页面已保存待核对的采用请求。')
   }
-  const send=async(request:MarketLibraryTeamSelection)=>{
+  const send=async(request:MarketTeamResourceConfirmation)=>{
    if(state.saving)throw new WorkError('teloa/conflict','采用请求正在核对。')
    assertCurrent(request)
    const fixed=JSON.stringify(request)
@@ -130,10 +131,10 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
   }
   return {
    getStatus:()=>state,
-   prepare:(scope:string,entryIds:string[])=>{
+   prepare:(scope:string,entryIds:string[],previewHash?:string)=>{
     if(readError)throw readError
     if(state.pending)throw new WorkError('teloa/conflict','请先核对上次的采用请求。')
-    return send(readMarketLibraryTeamSelection({scope,entryIds,requestId:newId()}))
+    return send(readRequest({scope,entryIds,requestId:newId(),...(previewHash?{previewHash}:{})}))
    },
    retry:()=>{
     if(readError)throw readError
@@ -154,7 +155,7 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
   ['teloa/invalid-input','teloa/not-found','teloa/source-unavailable','teloa/resource-withdrawn'])
  const adoptionRejections=['teloa/invalid-input','teloa/not-found','teloa/source-unavailable','teloa/forbidden','teloa/conflict']
  const employees=teamSelection('market-library/adopt-employees',employeeJournal,readMarketTeamAdoptionReceipt,adoptionRejections,invalidateAdoptions)
- const teamResources=teamSelection('market-library/adopt-team-resources',teamResourceJournal,readMarketTeamAdoptionReceipt,adoptionRejections,invalidateAdoptions)
+ const teamResources=teamSelection('market-library/adopt-team-resources',teamResourceJournal,readMarketTeamAdoptionReceipt,[...adoptionRejections,'teloa/version-conflict'],invalidateAdoptions,readMarketTeamResourceConfirmation)
  return {
   subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener)}},
   getSnapshot:(target:Target)=>cache.get(key(target))??empty,
@@ -175,7 +176,12 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
   retryKnowledge:knowledge.retry,
   discardKnowledgeRecovery:knowledge.discard,
   employeeAdoptions:employees,
-  teamResourceAdoptions:teamResources,
+  teamResourceAdoptions:{...teamResources,async preview(scope:string,entryIds:string[]){
+   const request=readMarketTeamResourceSelection({scope,entryIds})
+   const result=readMarketTeamResourcePreview(await call('market-library/preview-team-resources',request))
+   if(result.scope!==scope||JSON.stringify(result.items.map(item=>item.entryId))!==JSON.stringify(request.entryIds))throw invalid()
+   return result
+  }},
   list:async(input:unknown)=>readMarketLibraryPage(await call('market-library/list',readMarketLibraryList(input))),
  }
 }

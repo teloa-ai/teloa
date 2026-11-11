@@ -1,5 +1,5 @@
 import {useState,useSyncExternalStore} from 'react'
-import type {BusinessScopeLabel,MarketTeamAdoptionReceipt,MarketKnowledgePreparationReceipt,MarketLibraryEntry} from '@teloa/contract'
+import type {BusinessScopeLabel,MarketTeamAdoptionReceipt,MarketKnowledgePreparationReceipt,MarketLibraryEntry,MarketTeamResourcePreview} from '@teloa/contract'
 import type {MarketLibraryApi} from './market-library-api.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
@@ -35,27 +35,43 @@ function Preparation(props:Props&{label:string}){
  const targets=spaces.filter(space=>space.scope!=='general'&&(!adoption||space.kind==='domain'&&space.workState!=='draining'))
  const [scope,setScope]=useState(''),[selected,setSelected]=useState<string[]>([]),[error,setError]=useState<unknown>()
  const [result,setResult]=useState<MarketKnowledgePreparationReceipt|MarketTeamAdoptionReceipt>()
+ const [review,setReview]=useState<MarketTeamResourcePreview>(),[checking,setChecking]=useState(false)
  const chosen=entries.length===1?[entries[0]!.id]:selected.filter(id=>entries.some(entry=>entry.id===id))
  const window=useCollectionWindow(entries,entry=>entry.id)
  const run=async(retry=false)=>{
   setError(undefined);setResult(undefined)
   try{
-   if(props.kind!=='knowledge'&&adoption){
+   if(props.kind==='resource'){
+    const resources=api.teamResourceAdoptions
+    if(retry)setResult(await resources.retry())
+    else{
+     let fixed=review
+     if(!fixed){
+      setChecking(true)
+      fixed=await resources.preview(scope,chosen)
+      if(fixed.items.some(item=>item.currentVersion!==undefined&&item.currentVersion!==item.version)){
+       setReview(fixed);return
+      }
+     }
+     setResult(await resources.prepare(scope,chosen,fixed.previewHash))
+    }
+    setReview(undefined);props.onAdopted?.()
+   }else if(props.kind==='employee'&&adoption){
     setResult(await (retry?adoption.retry():adoption.prepare(scope,chosen)))
     props.onAdopted?.()
    }else setResult(await (retry?api.retryKnowledge():api.prepareKnowledge(scope,chosen)))
   }
-  catch(error){setError(error)}
+  catch(error){setError(error);setReview(undefined)}finally{setChecking(false)}
  }
  const targetTitle=(id:string)=>targets.find(target=>target.scope===id)?.title??id
- const blocked=status.saving||!!status.pending
+ const blocked=checking||status.saving||!!status.pending
  return <section className={css.panel} aria-label={label}>
   {(error!==undefined||status.error!==undefined)&&<p role="alert">{localizeWorkError(locale,error??status.error)}</p>}
   {status.pending?<div className={css.actions}>
    <p role="status">{adoption?c('采用结果待核对','Adoption needs checking'):c('加入结果待核对','Addition needs checking')} · {targetTitle(status.pending.scope)}</p>
    <button type="button" disabled={status.saving} onClick={()=>void run(true)}>{c('核对原请求','Check original request')}</button>
   </div>:<form onSubmit={event=>{event.preventDefault();void run()}}>
-   <label className={css.check}>{c('目标业务','Business')} <select value={scope} disabled={blocked} onChange={event=>{setScope(event.target.value);setResult(undefined)}}>
+   <label className={css.check}>{c('目标业务','Business')} <select value={scope} disabled={blocked} onChange={event=>{setScope(event.target.value);setResult(undefined);setReview(undefined)}}>
     <option value="">{c('选择业务','Select business')}</option>
     {targets.map(item=><option key={item.scope} value={item.scope}>{item.title}{adoption&&item.workState==='archived'?c('（已归档）',' (archived)'):''}</option>)}
    </select></label>
@@ -63,13 +79,24 @@ function Preparation(props:Props&{label:string}){
     <ul className={css.list}>{window.items.map(entry=><li key={entry.id}><label className={css.check}>
      <input type="checkbox" checked={selected.includes(entry.id)} disabled={blocked} onChange={event=>{
       const checked=event.target.checked
-      setSelected(old=>checked?[...old,entry.id]:old.filter(id=>id!==entry.id));setResult(undefined)
+      setSelected(old=>checked?[...old,entry.id]:old.filter(id=>id!==entry.id));setResult(undefined);setReview(undefined)
      }}/>{entry.title} · {entry.version}
     </label></li>)}</ul>
     <CollectionFooter {...window}/>
    </>}
    {chosen.length>100&&<p role="status">{c('每次最多选择 100 项。','Select up to 100 items at a time.')}</p>}
-   <button type="submit" disabled={blocked||!targets.some(target=>target.scope===scope)||!chosen.length||chosen.length>100}>{props.kind==='employee'?c('采用所选模板','Adopt selected templates'):adoption?c('采用所选资源','Adopt selected resources'):c('加入所选资料','Add selected knowledge')}</button>
+   {review&&<section aria-label={c('版本切换预览','Preview version change')}>
+    <h4>{c('版本切换预览','Preview version change')}</h4>
+    <ul className={css.list+' '+css.review}>{review.items.map(item=><li key={item.entryId}>
+     <strong>{item.title}</strong><span>{item.currentVersion?item.currentVersion===item.version?c('继续使用 ','Keep using ')+item.version:item.currentVersion+' → '+item.version:c('新增采用 ','Adopt ')+item.version}</span>
+     {!!item.dependencies.length&&<small>{item.dependencies.map(dependency=>dependency.title+' '+dependency.version).join(' · ')}</small>}
+     {!!item.plansToPause&&<small>{c('停止接收新工作的计划','Plans that will stop accepting new work')} {item.plansToPause}</small>}
+     {!!item.connectionsToPrepare&&<small>{c('需准备的连接','Connections to set up')} {item.connectionsToPrepare}</small>}
+    </li>)}</ul>
+   </section>}
+   <button type="submit" disabled={blocked||!targets.some(target=>target.scope===scope)||!chosen.length||chosen.length>100}>
+    {checking?c('正在核对版本…','Checking versions…'):review?c('确认切换版本','Confirm version change'):props.kind==='employee'?c('采用所选模板','Adopt selected templates'):adoption?c('采用所选资源','Adopt selected resources'):c('加入所选资料','Add selected knowledge')}
+   </button>
   </form>}
   {status.error!==undefined&&<button type="button" disabled={status.saving} onClick={()=>{
    try{(adoption?.discard??api.discardKnowledgeRecovery)();setError(undefined)}catch(error){setError(error)}

@@ -5,7 +5,7 @@ import {businessConfigurationLimits} from './business-configuration.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 import {readMarketTaxonomy,type MarketTaxonomy} from './market-taxonomy.ts'
 
-export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt','market-library/prepare-knowledge','market-library/adopt-employees','market-library/adopt-team-resources'] as const
+export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt','market-library/prepare-knowledge','market-library/adopt-employees','market-library/preview-team-resources','market-library/adopt-team-resources'] as const
 /** 导入格式的适配器种类；不是最终市场的模块导航分类。 */
 export const marketLibraryKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type MarketLibraryKind=typeof marketLibraryKinds[number]
@@ -16,11 +16,20 @@ export type MarketLibraryInspection={contentId:string;contentHash:string;items:M
 export type MarketLibraryInstall={requestId:string;contentId:string;contentHash:string;resourceIds:string[]}
 export type MarketDefinitionPreparation={requestId:string;scope:string;expectedVersion:number;entryIds:string[]}
 export type MarketLibraryTeamSelection={requestId:string;scope:string;entryIds:string[]}
+export type MarketTeamResourceSelection=Omit<MarketLibraryTeamSelection,'requestId'>
+export type MarketTeamResourceConfirmation=MarketLibraryTeamSelection&{previewHash?:string}
 export type MarketKnowledgePreparation=MarketLibraryTeamSelection
 export type MarketKnowledgePreparationReceipt={requestId:string;scope:string;items:{entryId:string;resourceId:string}[]}
 export const marketTeamResourceKinds=['data-source','work-template','plan','business-action'] as const
 export const isMarketTeamResourceKind=(kind:unknown):kind is typeof marketTeamResourceKinds[number]=>marketTeamResourceKinds.some(value=>value===kind)
 export type MarketTeamAdoptionReceipt={requestId:string;scope:string;items:{entryId:string;loadId:string;itemInstanceId:string}[]}
+export type MarketTeamResourcePreview={
+ scope:string;previewHash:string;items:{
+  entryId:string;title:string;version:string;currentVersion?:string;
+  dependencies:{kind:MarketLibraryKind;title:string;version:string}[];
+  plansToPause:number;connectionsToPrepare:number;
+ }[]
+}
 export const marketKnowledgeSourcePrefix='market_knowledge_'
 export const isMarketKnowledgeSourceId=(id:string)=>id.startsWith(marketKnowledgeSourcePrefix)&&resourceId(id.slice(marketKnowledgeSourcePrefix.length))
 export type MarketLibraryReceipt={requestId:string;contentId:string;contentHash:string;resources:{localId:string;entry:MarketLibraryEntry}[];createdAt:string}
@@ -58,13 +67,43 @@ export function readMarketDefinitionPreparation(input:unknown):MarketDefinitionP
  if(new Set(entryIds).size!==entryIds.length)throw bad()
  return {requestId:row.requestId.toLowerCase(),scope:row.scope,expectedVersion:Number(row.expectedVersion),entryIds}
 }
-export function readMarketLibraryTeamSelection(input:unknown):MarketLibraryTeamSelection{
- const row=object(input,['requestId','scope','entryIds'])
- if(!uuid(row.requestId)||!isBusinessScopeKey(row.scope)||row.scope==='general'||!Array.isArray(row.entryIds)||
+export function readMarketTeamResourceSelection(input:unknown):MarketTeamResourceSelection{
+ const row=object(input,['scope','entryIds'])
+ if(!isBusinessScopeKey(row.scope)||row.scope==='general'||!Array.isArray(row.entryIds)||
   !row.entryIds.length||row.entryIds.length>100||!row.entryIds.every(uuid))throw bad()
  const entryIds=row.entryIds.map(id=>id.toLowerCase()).sort()
  if(new Set(entryIds).size!==entryIds.length)throw bad()
- return {requestId:row.requestId.toLowerCase(),scope:row.scope,entryIds}
+ return {scope:row.scope,entryIds}
+}
+export function readMarketLibraryTeamSelection(input:unknown):MarketLibraryTeamSelection{
+ const row=object(input,['requestId','scope','entryIds'])
+ if(!uuid(row.requestId))throw bad()
+ return {requestId:row.requestId.toLowerCase(),...readMarketTeamResourceSelection({scope:row.scope,entryIds:row.entryIds})}
+}
+export function readMarketTeamResourceConfirmation(input:unknown):MarketTeamResourceConfirmation{
+ const {previewHash,...selection}=object(input,['requestId','scope','entryIds','previewHash'])
+ if(previewHash!==undefined&&!hex(previewHash))throw bad()
+ return {...readMarketLibraryTeamSelection(selection),...(previewHash?{previewHash}:{})}
+}
+export function readMarketTeamResourcePreview(input:unknown):MarketTeamResourcePreview{
+ const row=object(input,['scope','previewHash','items'])
+ if(!hex(row.previewHash)||!Array.isArray(row.items)||row.items.length>100)throw bad()
+ const title=(v:unknown):v is string=>typeof v==='string'&&!!v.trim()&&v.length<=120
+ const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0
+ const items=row.items.map(value=>{
+  const i=object(value,['entryId','title','version','currentVersion','dependencies','plansToPause','connectionsToPrepare'])
+  if(!uuid(i.entryId)||!title(i.title)||!version(i.version)||i.currentVersion!==undefined&&!version(i.currentVersion)||
+   !Array.isArray(i.dependencies)||i.dependencies.length>500||!count(i.plansToPause)||!count(i.connectionsToPrepare))throw bad()
+  const dependencies=i.dependencies.map(value=>{
+   const d=object(value,['kind','title','version'])
+   if(!marketLibraryKinds.includes(d.kind as MarketLibraryKind)||!title(d.title)||!version(d.version))throw bad()
+   return {kind:d.kind as MarketLibraryKind,title:d.title,version:d.version}
+  })
+  return {entryId:i.entryId.toLowerCase(),title:i.title,version:i.version,...(i.currentVersion?{currentVersion:i.currentVersion}:{}),dependencies,
+   plansToPause:i.plansToPause,connectionsToPrepare:i.connectionsToPrepare}
+ }).sort((a,b)=>a.entryId.localeCompare(b.entryId))
+ const {scope}=readMarketTeamResourceSelection({scope:row.scope,entryIds:items.map(i=>i.entryId)})
+ return {scope,previewHash:row.previewHash,items}
 }
 export const readMarketKnowledgePreparation=readMarketLibraryTeamSelection
 export function readMarketTeamAdoptionReceipt(input:unknown):MarketTeamAdoptionReceipt{

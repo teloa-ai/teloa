@@ -13,6 +13,9 @@ import {MarketLibraryService} from '../src/market/library.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {BusinessScopeService} from '../src/work/business-scopes.ts'
+import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
+import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
+import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
 import {createMarketLibraryHandler} from '../../harness-dsh/src/market-library.ts'
 import {WorkError} from '@teloa/contract'
 import {applicationPackage} from './fixtures/application-package.ts'
@@ -44,6 +47,8 @@ import {PlanOccurrenceService} from '../src/work/plan-occurrences.ts'
 import {resolveIndustryRunSkillBindings} from '../src/work/industry-skill-bindings.ts'
 import {SkillInstallSource} from '../src/market/skill-install-source.ts'
 import {SkillInstallationService} from '../src/market/skill-installations.ts'
+import {SkillAdoptionService} from '../src/market/skill-adoptions.ts'
+import {verifySkillAdoptionTarget} from '../../harness-dsh/src/skill-adoptions.ts'
 import {ManagedSkillFiles} from '../../harness-dsh/src/managed-skill-files.ts'
 import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
 import {createIndustryTasksHandler} from '../../harness-dsh/src/industry-tasks.ts'
@@ -310,7 +315,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.deepEqual(errors,[])
 })
 
-test('市场独立采用数据源、任务模板与自动化，沿目标团队准备和执行',{timeout:90000},async t=>{
+test('市场批量采用、切换和回退独立资源，核对连接、计划与在途任务',{timeout:120000},async t=>{
  useLocalContainerRuntime()
  const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url))
  const temp=await mkdtemp(join(root,'.runtime-market-team-resources-'));t.after(()=>rm(temp,{recursive:true,force:true}))
@@ -335,12 +340,15 @@ test('市场独立采用数据源、任务模板与自动化，沿目标团队�
  const body='核对原始账目并保留记录。',description='逐项核对账目',method='---\nname: review-method\ndescription: '+description+'\n---\n'+body
  const manifest={format:'teloa.business-package/v5',purpose:'team',id:'audit-bundle',identity:{namespace:'example',name:'audit-bundle'},title:'账目核对包',version:'1.0.0',domain:'accounting',scope:'author-scope',description,resources,relations:[],entrypoints:['review']}
  const file=(path:string,value:unknown)=>({path,bytes:Buffer.from(typeof value==='string'?value:JSON.stringify(value))})
- const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'账目核对包'},manifestPath:'teloa.json',files:[
-  file('teloa.json',manifest),file('ledger.json',{format:'teloa.data-source/v1',sourceId:'audit-ledger',scopes:['audit']}),
-  file('review.json',{format:'teloa.work-template/v1',id:'review',version:'1.0.0',title:'单次核对',domain:'general',description,requirements:['账目日期'],output:'核对报告',skills:[{id:'method',title:'核对方法',version:'1.0.0'}]}),
-  file('daily.json',{format:'teloa.plan/v1',version:'1.0.0',title:'每日核对',workTemplate:'review',dataScope:'团队账目',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}}),
+ const publish=(version:string,workDescription:string,sourceId='audit-ledger')=>market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'账目核对包'},manifestPath:'teloa.json',files:[
+  file('teloa.json',{...manifest,version,resources:resources.map(resource=>resource.kind==='skill'?resource:{...resource,version})}),
+  file('ledger.json',{format:'teloa.data-source/v1',sourceId,scopes:['audit'],...(version==='1.1.0'?{sourceNoun:'新版账目'}:{})}),
+  file('review.json',{format:'teloa.work-template/v1',id:'review',version,title:'单次核对',domain:'general',description:workDescription,requirements:['账目日期'],output:'核对报告',skills:[{id:'method',title:'核对方法',version:'1.0.0'}]}),
+  file('daily.json',{format:'teloa.plan/v1',version,title:'每日核对',workTemplate:'review',dataScope:'团队账目',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}}),
   file('method/SKILL.md',method),
  ]})
+ const updatedMethod='核对账目并补充来源凭据'
+ const [{content},{content:updated}]=await Promise.all([publish('1.0.0',description),publish('1.1.0',updatedMethod)])
  let sourceAvailable=false
  const sourceChecks:unknown[]=[]
  const data=new IndustryDataSourceService(pool,identity,loads,new IndustryDataSourceSource(market,loads),{ready:async(definition,scope)=>{
@@ -352,6 +360,7 @@ test('市场独立采用数据源、任务模板与自动化，沿目标团队�
  const loadRpc=createIndustryLoadsHandler(owner,async()=>loads),taskRpc=createIndustryTasksHandler(owner,async()=>industryTasks)
  const planRpc=createIndustryPlansHandler(owner,async()=>industryPlans),dataRpc=createIndustryDataSourceHandler(owner,async()=>data)
  const target={contentId:content.id,contentHash:content.hash}
+ const updateTarget={contentId:updated.id,contentHash:updated.hash}
  await writeFile(join(temp,'fixture.tsx'),`import React from 'react';import {createRoot} from 'react-dom/client';
 import {MarketLibraryProvider,MarketLibraryInstall} from '${client}MarketLibraryInstall.tsx';
 import {MarketModuleDirectory} from '${client}MarketModuleDirectory.tsx';import {BusinessScopeProvider} from '${client}business-scope-context.tsx';
@@ -364,17 +373,18 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
 const journal={read:()=>localStorage.getItem('adoption'),write:value=>localStorage.setItem('adoption',value),clear:()=>localStorage.removeItem('adoption')};
 const api=createMarketLibraryApi(call,undefined,undefined,undefined,undefined,journal),loads=createIndustryLoadApi(call);
 const taskApi=createIndustryTaskApi(call),planApi=createIndustryPlanApi(call,undefined,readSavedPlan),dataApi=createIndustryDataSourceApi(call),skills=createSkillInstallApi(call);
-const spaces=${JSON.stringify(spaces)},target=${JSON.stringify(target)},employees=${JSON.stringify([role,unbound,outside])};
+const spaces=${JSON.stringify(spaces)},target=${JSON.stringify(target)},updateTarget=${JSON.stringify(updateTarget)},employees=${JSON.stringify([role,unbound,outside])};
 const snapshot={locale:'zh-CN',dshLocale:'zh',revision:1},runtime={t:(key,params)=>translateMessage('zh-CN',key,params),subscribe:()=>()=>{},getSnapshot:()=>snapshot};
 const noop=async()=>{},empty={items:[],partial:false,refresh:noop};
 function App(){
- const [kind,setKind]=React.useState(''),[query,setQuery]=React.useState(''),[opened,setOpened]=React.useState(),[sources,setSources]=React.useState([]);
+ const [kind,setKind]=React.useState(''),[query,setQuery]=React.useState(''),[opened,setOpened]=React.useState(),[sources,setSources]=React.useState([]),[selectedVersion,setSelectedVersion]=React.useState(target);
  const refresh=async()=>{if(opened)setOpened({...opened,load:await loads.get(opened.load.id)});setSources((await dataApi.list()).items)};
  const openLoad=async(loadId,itemInstanceId)=>{setOpened({load:await loads.get(loadId),itemInstanceId});setSources((await dataApi.list()).items)};
  return <I18nProvider runtime={runtime}><BusinessScopeProvider labels={spaces}><MarketLibraryProvider api={api}>
- <button onClick={()=>{setKind('');setOpened(undefined)}}>包详情</button>
+ <button onClick={()=>{setKind('');setOpened(undefined);setSelectedVersion(target)}}>包详情</button>
+ <button onClick={()=>{setKind('');setOpened(undefined);setSelectedVersion(updateTarget)}}>新版本包详情</button>
  {['data-source','work-template','plan'].map(value=><button key={value} onClick={()=>{setKind(value);setOpened(undefined)}}>{value}</button>)}
- {kind?<MarketModuleDirectory key={kind} type={kind} items={[]} query={query} onQueryChange={setQuery} open={()=>{}} teamScopes={spaces} manageTeam={openLoad}/>:<MarketLibraryInstall {...target} knowledgeSpaces={spaces} openTeamResourceLoad={openLoad}/>}
+ {kind?<MarketModuleDirectory key={kind} type={kind} items={[]} query={query} onQueryChange={setQuery} open={()=>{}} teamScopes={spaces} manageTeam={openLoad}/>:<MarketLibraryInstall {...selectedVersion} knowledgeSpaces={spaces} openTeamResourceLoad={openLoad}/>}
  {opened&&<SavedIndustryDirectory key={opened.load.id} loads={[opened.load]} target={{loadId:opened.load.id,itemInstanceId:opened.itemInstanceId}} teamEmployees={employees}
   refresh={refresh} openMarket={noop} nativeSettings={noop} knowledge={empty} executionTools={empty} mcpConnections={empty} plugins={empty} roles={{...empty,open:noop}}
   dataSources={{...empty,items:sources,pending:dataApi.pending(),instantiate:async input=>{const row=await dataApi.instantiate(input);await refresh();return row},authorize:async input=>{const row=await dataApi.authorize(input);await refresh();return row}}}
@@ -417,7 +427,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
   if(++checks===5)throw new WorkError('teloa/forbidden','本人连接已变化')
  }),{code:'teloa/forbidden'})
  assert.deepEqual((await loads.list(owner,{})).items,[])
- assert.equal((await pool.query('select count(*)::int n from teloa_market_contents where owner_id=$1',[owner])).rows[0].n,1)
+ assert.equal((await pool.query('select count(*)::int n from teloa_market_contents where owner_id=$1',[owner])).rows[0].n,2)
  const selection=install.getByRole('region',{name:'采用到团队'})
  await install.getByText('采用到团队',{exact:true}).click()
  await selection.getByLabel('目标业务').selectOption('audit')
@@ -514,7 +524,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.equal((await attach(planLoad)).installation.id,installation.id)
  const denied=await industryTasks.create(owner,{...taskInput,requestId:randomUUID(),assignee:{roleId:unbound.id,expectedVersion:unbound.version}})
  const runtime=new PlanOccurrenceService(pool,{id:randomUUID},market)
- const runFor=async(task:{id:string;version:number},employee:typeof role)=>{
+ const prepareRun=async(task:{id:string;version:number},employee:typeof role)=>{
   const sessionId=randomUUID(),id=randomUUID(),inspect=async()=>({id,sessionId,ownerId:owner,status:'ready'})
   await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
   const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],industrySkills:resolveIndustryRunSkillBindings,
@@ -528,13 +538,107 @@ createRoot(document.getElementById('root')).render(<App/>);`)
      installationId:installation.id,bundleHash:bundle.bundleHash,files:bundle.files.map(file=>({path:file.path,hash:file.hash,size:file.bytes.length})),
     }}]
    })
-  const claimed=await runs.claim(owner,{runId:run.id});assert.equal(claimed.dispatch,true);assert.equal(claimed.target?.scope,'audit')
   assert.equal(run.roleId,role.id);assert.equal(run.skills[0]?.managed?.installationId,installation.id)
+  return {runs,run}
+ }
+ const claimRun=async({runs,run}:Awaited<ReturnType<typeof prepareRun>>)=>{
+  const claimed=await runs.claim(owner,{runId:run.id});assert.equal(claimed.dispatch,true);assert.equal(claimed.target?.scope,'audit')
   return JSON.parse(run.inputText)
  }
- await assert.rejects(runFor(denied.task,unbound),{code:'teloa/forbidden'})
- assert.equal((await runFor({id:taskId,version:1},role)).industryContext.method,description)
- const active=await plans.changeConfirmed(owner,{requestId:randomUUID(),planId:paused.id,expectedVersion:paused.version,action:'enable'})
+ const runFor=async(task:{id:string;version:number},employee:typeof role)=>claimRun(await prepareRun(task,employee))
+ await assert.rejects(prepareRun(denied.task,unbound),{code:'teloa/forbidden'})
+ const originalRun=await prepareRun({id:taskId,version:1},role)
+ const assignee={roleId:role.id,expectedVersion:role.version}
+ const queued=await industryTasks.create(owner,{...taskInput,requestId:randomUUID(),assignee})
+ const originalConnection=await data.get(owner,{instanceId:source.id})
+ let active=await plans.changeConfirmed(owner,{requestId:randomUUID(),planId:paused.id,expectedVersion:paused.version,action:'enable'})
+ const actor={ownerId:owner,scopeIds:['audit','ops']},history=new TeamConfigurationRevisionService(pool)
+ const auditLoads=async()=>new Map((await loads.list(owner,{})).items.filter(load=>load.scope==='audit').map(load=>[load.standaloneResourceId,load]))
+
+ await page.getByRole('button',{name:'新版本包详情',exact:true}).click()
+ await install.getByRole('checkbox',{name:'选择全部可安装模块'}).check()
+ await install.getByRole('button',{name:'安装所选模块'}).click()
+ await install.getByText('模块已安装到个人资源库。',{exact:true}).waitFor()
+ assert.ok([...(await auditLoads()).values()].every(load=>load.templateVersion==='1.0.0'))
+ const openSelection=async()=>{
+  await install.getByText('采用到团队',{exact:true}).click()
+  await selection.getByLabel('目标业务').selectOption('audit')
+  for(const entry of entries)await selection.getByRole('checkbox',{name:new RegExp(entry.title)}).check()
+  await selection.getByRole('button',{name:'采用所选资源'}).click()
+  await selection.getByRole('region',{name:'版本切换预览'}).waitFor()
+ }
+ await openSelection()
+ assert.equal(await selection.getByText('1.0.0 → 1.1.0',{exact:true}).count(),3)
+ await selection.getByText('停止接收新工作的计划 1',{exact:true}).waitFor()
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+ const beforeConfirm=adoptions.length
+ const pausedAgain=await plans.changeConfirmed(owner,{requestId:randomUUID(),planId:active.id,expectedVersion:active.version,action:'pause'})
+ const [staleResponse]=await Promise.all([page.waitForResponse((response:any)=>response.request().postDataJSON()?.endpoint==='market-library/adopt-team-resources'),selection.getByRole('button',{name:'确认切换版本'}).click()])
+ assert.equal((await staleResponse.json()).code,'teloa/version-conflict')
+ assert.equal(adoptions.length,beforeConfirm)
+ assert.equal((await auditLoads()).get('review')?.id,taskLoad.id)
+ active=await plans.changeConfirmed(owner,{requestId:randomUUID(),planId:pausedAgain.id,expectedVersion:pausedAgain.version,action:'enable'})
+ const historical=(await history.current(actor,{scope:'audit'})).revision!
+ await selection.getByRole('button',{name:'采用所选资源'}).click()
+ await selection.getByText('1.0.0 → 1.1.0',{exact:true}).first().waitFor()
+ loseResponse=true
+ await selection.getByRole('button',{name:'确认切换版本'}).click()
+ await selection.getByText(/采用结果待核对/).waitFor()
+ await page.reload()
+ await install.getByText('采用到团队',{exact:true}).click()
+ await selection.getByRole('button',{name:'核对原请求'}).click()
+ await selection.getByText('审计团队 · 3 项资源已采用。',{exact:true}).waitFor()
+ assert.deepEqual(adoptions.at(-1),adoptions.at(-2))
+ const successor=await auditLoads()
+ assert.ok([...successor.values()].every(load=>load.templateVersion==='1.1.0'))
+ assert.equal((await history.current(actor,{scope:'audit'})).revision?.version,historical.version+1)
+ assert.equal(successor.get('ledger')!.items[0]!.carriedFrom,source.itemInstanceId)
+ assert.deepEqual(await data.get(owner,{instanceId:source.id}),originalConnection)
+ assert.equal((await loads.list(owner,{})).items.find(load=>load.scope==='ops')?.id,otherWork?.id)
+ const retired=await plans.get(owner,{planId:active.id})
+ assert.equal(retired.triggerRetirement?.reason,'package-upgrade');assert.equal(retired.id,active.id);assert.equal(retired.version,active.version)
+ assert.equal((await runtime.overview(owner,{planId:active.id})).nextAt,null)
+ await assert.rejects(runtime.claim(owner,{planId:active.id,now}),{code:'teloa/conflict'})
+ assert.equal((await claimRun(originalRun)).industryContext.method,description)
+ assert.equal((await runFor(queued.task,role)).industryContext.method,description)
+ await assert.rejects(industryTasks.create(owner,{...taskInput,requestId:randomUUID(),assignee}),{code:'teloa/conflict'})
+ const nextWork=successor.get('review')!,nextTask=await industryTasks.create(owner,{...taskInput,loadId:nextWork.id,itemInstanceId:nextWork.items.find(item=>item.kind==='work-template')!.instanceId,requestId:randomUUID(),assignee})
+ assert.equal((await runFor(nextTask.task,role)).industryContext.method,updatedMethod)
+ const nextPlan=successor.get('daily')!
+ assert.equal((await industryPlans.preview(owner,{loadId:nextPlan.id,itemInstanceId:nextPlan.items.find(item=>item.kind==='plan')!.instanceId})).work.method,updatedMethod)
+
+ const {content:incompatible}=await publish('1.2.0',updatedMethod,'other-ledger')
+ const incompatibleInstall=await library.install(owner,{requestId:randomUUID(),contentId:incompatible.id,contentHash:incompatible.hash,resourceIds:['ledger','review']})
+ await assert.rejects(loads.previewMarketTeamResources(owner,{scope:'audit',entryIds:incompatibleInstall.resources.map(item=>item.entry.id)},()=>{}),{
+  code:'teloa/conflict',details:{reason:'standalone-data-source-migration'},
+ })
+ assert.equal((await auditLoads()).get('review')?.id,nextWork.id)
+
+ await page.getByRole('button',{name:'新版本包详情',exact:true}).click()
+ await page.getByRole('button',{name:'包详情',exact:true}).click()
+ await openSelection()
+ assert.equal(await selection.getByText('1.1.0 → 1.0.0',{exact:true}).count(),3)
+ await selection.getByRole('button',{name:'确认切换版本'}).click()
+ await selection.getByText('审计团队 · 3 项资源已采用。',{exact:true}).waitFor()
+ const rolledBack=await auditLoads()
+ assert.ok([...rolledBack.values()].every(load=>load.templateVersion==='1.0.0'))
+ assert.equal(rolledBack.get('review')!.contentHash,taskLoad.contentHash)
+ assert.equal(rolledBack.get('ledger')!.items[0]!.carriedFrom,source.itemInstanceId)
+ assert.equal((await history.current(actor,{scope:'audit'})).revision?.version,historical.version+2)
+
+ const restoreSkills=new SkillAdoptionService(pool,identity,(db,actor,installation,options)=>verifySkillAdoptionTarget(actor,installation,
+  new SkillInstallSource({get:(principal,input)=>market.getInTransaction(db,principal,input)},{get:(principal,input)=>loads.getInTransaction(db,principal,input)}),files,options))
+ const restore=new TeamConfigurationRestoreService(pool,identity,roles,new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})},
+  undefined,restoreSkills,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(loads,market,restoreSkills))
+ const preview=await restore.preview(actor,{scope:'audit',version:historical.version})
+ assert.deepEqual(preview.blockers,[])
+ const restored=await restore.confirm(actor,{scope:'audit',version:historical.version,previewHash:preview.previewHash,requestId:randomUUID()})
+ assert.equal(restored.target.version,historical.version)
+ const restoredPlan=await plans.get(owner,{planId:active.id})
+ assert.equal(restoredPlan.id,active.id);assert.equal(restoredPlan.triggerRetirement?.reason,'configuration-restore')
+ assert.equal((await runtime.overview(owner,{planId:active.id})).nextAt,null)
+ active=await plans.activateRestoredConfirmed(owner,{requestId:randomUUID(),planId:active.id,expectedVersion:restoredPlan.version,
+  restorationRequestId:restoredPlan.configurationRestoration!.retirement.requestId})
  now='2030-01-03T02:00:00.000Z'
  const claimed=await runtime.claim(owner,{planId:active.id,now})
  assert.equal(claimed.dispatch,true);assert.ok(claimed.occurrence)

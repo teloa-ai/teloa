@@ -1,4 +1,5 @@
 import {isStandaloneIndustryWork,readStandaloneWorkEmployee} from './standalone-industry-work.ts'
+import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {assertTeamNewWork} from './team-work-lifecycle.ts'
 import {lockConversationTaskParent,assertConversationTaskOpen} from './conversation-work-task-protection.ts'
 import {createHash} from 'node:crypto'
@@ -29,6 +30,7 @@ export class IndustryTaskService{
    const standalone=await isStandaloneIndustryWork(client,owner,snapshot.scope,loadId,itemInstanceId)
    if(standalone){
     await assertTeamNewWork(client,owner,[snapshot.scope])
+    await lockBusinessConfiguration(client,owner,snapshot.scope)
     await isStandaloneIndustryWork(client,owner,snapshot.scope,loadId,itemInstanceId)
     if(assignee)await readStandaloneWorkEmployee(client,owner,snapshot.scope,assignee.roleId)
    }else if(assignee){const linked=await client.query(`select i.role_id from teloa_industry_loads l cross join lateral jsonb_array_elements(l.relations) relation join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role' and ri.instance_id=(relation->>'from')::uuid join teloa_industry_role_instances i on i.owner_id=l.owner_id and i.item_instance_id=coalesce(ri.carried_from,ri.instance_id) join teloa_roles role on role.id=i.role_id and role.owner_id=i.owner_id and role.request_id=i.downstream_request_id and role.request_spec=i.definition where l.id=$1 and l.owner_id=$2 and relation->>'kind'='role-work' and relation->>'to'=$3 and i.role_id=$4`,[loadId,owner,itemInstanceId,assignee.roleId]);if(!linked.rows[0]?.role_id)throw new WorkError('teloa/conflict','负责人不是该行业工作模板关联的真实员工。')}const task=await this.tasks.createInTransaction(client,owner,{requestId,fields:{title:snapshot.title,goal:spec.goal,scope:snapshot.scope},...(assignee?{assignee}:{})}),createdAt=this.identity.now(),source:IndustryTaskSource={...snapshot,taskId:task.id,ownerId:owner,inputs,createdAssignee:assignee?{roleId:assignee.roleId,roleVersion:assignee.expectedVersion}:null,createdAt},sourceDigest=digest(source);await client.query('insert into teloa_industry_task_sources values($1,$2,$3,$4,$5,$6,$7)',[task.id,owner,requestId,JSON.stringify(spec),JSON.stringify(source),sourceDigest,createdAt]);await client.query('commit');return {task,source}

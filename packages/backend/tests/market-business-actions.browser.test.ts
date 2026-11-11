@@ -328,5 +328,32 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  const exportedFiles=exported.item.packageContent!.files.map(({path,bytes})=>({path,bytes:Buffer.from(bytes)}))
  const {content:reimported}=await importPackage('重新导入告警团队',exportedFiles)
  assert.equal(reimported.provides.filter(item=>item.kind==='business-action').length,2)
+
+ const updatedVersion='1.1.0',updatedResources=resources.filter(resource=>resource.id!=='review'&&resource.id!=='isolate-tool')
+  .map(resource=>resource.id==='isolation-review'?{...resource,version:updatedVersion}:resource)
+ const update=await importPackage('更新告警动作',[
+  file('teloa.json',{...manifest,version:updatedVersion,resources:updatedResources}),
+  file('isolation-review.json',{...action('isolation-review','新版隔离调查',{kind:'work-template',localId:'review-work'}),version:updatedVersion}),
+  ...content.files.filter(file=>file.path==='review-work.json'||file.path==='method/SKILL.md').map(({path,bytes})=>({path,bytes:Buffer.from(bytes)})),
+ ])
+ const installedUpdate=await library.install(owner,{requestId:randomUUID(),contentId:update.content.id,contentHash:update.content.hash,resourceIds:['isolation-review']})
+ const switchVersion=async(entryId:string)=>{
+  const selection={scope,entryIds:[entryId]},preview=await loads.previewMarketTeamResources(owner,selection,()=>{})
+  const receipt=await loads.adoptInstalledTeamResources(owner,{...selection,previewHash:preview.previewHash,requestId:randomUUID()},()=>{})
+  return {preview,load:await loads.get(owner,{loadId:receipt.items[0]!.loadId})}
+ }
+ const switched=await switchVersion(installedUpdate.resources[0]!.entry.id)
+ assert.equal(switched.preview.items[0]?.currentVersion,'1.0.0')
+ assert.equal(switched.load.upgrade?.loadId,isolationLoad.id)
+ assert.equal((await executions.get(owner,{instanceId:tool.id})).state,'detached')
+ const updatedAction=(await tasks.actions(actor,{scope,type:'alert'})).items.find(item=>item.id===isolation.id)!
+ assert.equal(updatedAction.title,'新版隔离调查');assert.equal(updatedAction.available,true)
+ await assert.rejects(tasks.create(actor,{...request,requestId:randomUUID(),actionId:isolation.id,actionDefinitionHash:isolation.definitionHash,assignee}),{code:'teloa/version-conflict'})
+ const rolledBack=await switchVersion(entries.find(entry=>entry.source.resourceId===isolation.id)!.id)
+ assert.equal(rolledBack.preview.items[0]?.currentVersion,updatedVersion)
+ assert.equal(rolledBack.preview.items[0]?.connectionsToPrepare,1)
+ assert.equal(rolledBack.load.contentHash,isolationLoad.contentHash)
+ assert.equal((await executions.get(owner,{instanceId:tool.id})).state,'detached')
+ assert.equal((await tasks.actions(actor,{scope,type:'alert'})).items.find(item=>item.id===isolation.id)?.available,false)
  assert.deepEqual(errors,[])
 })
