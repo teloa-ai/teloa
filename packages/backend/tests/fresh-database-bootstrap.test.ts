@@ -292,6 +292,7 @@ const expectedTables=[
  "teloa_industry_load_items",
  "teloa_industry_load_request_repairs",
  "teloa_industry_load_requests",
+ "teloa_industry_automatic_update_policies",
  "teloa_industry_load_unload_requests",
  "teloa_industry_load_upgrade_requests",
  "teloa_industry_loads",

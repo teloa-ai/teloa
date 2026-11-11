@@ -627,11 +627,25 @@ export class MarketContentStore{
    const row=(await client.query('select * from teloa_market_imports where owner_id=$1 and request_id=$2 for share',[actor.ownerId,value.requestId])).rows[0] as Record<string,unknown>|undefined
    if(!row)throw new WorkError('teloa/not-found','市场导入记录不存在。')
    if(!uuid(row.content_id)||!isRecord(row.request_spec))throw corrupt()
-   let fixedSource:MarketImportReceipt['source'];try{fixedSource=source(row.source)}catch{throw corrupt()}
    const content=await this.content(client,actor,row.content_id)
-   const expected={kind:content.kind,source:fixedSource,logicalId:content.logicalId,version:content.version,hash:content.hash,baseHash:content.baseHash,manifestPath:content.manifestPath,metadata:content.metadata,trustHash:content.trustHash,references:content.references}
-   if(!sameImportRequest(row.request_spec,expected))throw corrupt()
-   return {receipt:{requestId:value.requestId as string,contentId:content.id,source:fixedSource,createdAt:stamp(row.created_at)},content}
+   return {receipt:this.importReceipt(row,content),content}
   })
+ }
+ private importReceipt(row:Record<string,unknown>,content:MarketContent):MarketImportReceipt{
+  if(row.owner_id!==content.ownerId||row.content_id!==content.id||!uuid(row.request_id)||!isRecord(row.request_spec))throw corrupt()
+  let fixedSource:MarketImportSource
+  try{fixedSource=source(row.source)}catch{throw corrupt()}
+  const expected={kind:content.kind,source:fixedSource,logicalId:content.logicalId,version:content.version,hash:content.hash,baseHash:content.baseHash,manifestPath:content.manifestPath,metadata:content.metadata,trustHash:content.trustHash,references:content.references}
+  if(!sameImportRequest(row.request_spec,expected))throw corrupt()
+  return {requestId:row.request_id,contentId:content.id,source:fixedSource,createdAt:stamp(row.created_at)}
+ }
+ /** 以实际导入回执证明来源。工件声明的发布者或仓库文字不授予自动采用资格。 */
+ async importSourcesInTransaction(db:PoolClient,actor:MarketActor,content:MarketContent):Promise<MarketImportSource[]>{
+  this.authorize(actor)
+  if(content.ownerId!==actor.ownerId)throw corrupt()
+  const rows=(await db.query(`select distinct on (source) * from teloa_market_imports
+   where owner_id=$1 and content_id=$2 and source->>'kind' in ('github','catalog') order by source,request_id limit 101`,[actor.ownerId,content.id])).rows
+  if(rows.length>100)throw new WorkError('teloa/conflict','固定工件的上游来源超过单次核对上限。')
+  return rows.map(row=>this.importReceipt(row,content).source)
  }
 }

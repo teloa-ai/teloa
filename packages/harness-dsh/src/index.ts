@@ -14,7 +14,9 @@ import {createApplicationAdoptionHandler,applicationAdoptionOwnerEndpoints} from
 import {createKnowledgeAdoptionHandler,knowledgeAdoptionOwnerEndpoints} from './knowledge-adoptions.ts'
 import {createTeamConfigurationRestoreHandler,teamConfigurationRestoreOwnerEndpoints} from './team-configuration-restore.ts'
 import {createTeamWorkResumeHandler,teamWorkResumeOwnerEndpoints} from './team-work-resume.ts'
-import {TeamWorkResumeService,RoleReadinessService,TeamPurgeImpactService,type RoleIndustryConnectionReadiness} from '@teloa/backend'
+import {TeamWorkResumeService,RoleReadinessService,TeamPurgeImpactService,IndustryAutomaticUpdateService,inspectTeamWorkReadiness,type TeamWorkReadinessPorts,type RoleIndustryConnectionReadiness} from '@teloa/backend'
+import {industryAutomaticUpdateEndpoints} from '@teloa/contract'
+import {createIndustryAutomaticUpdatesHandler} from './industry-automatic-updates.ts'
 import {createTeamPurgeImpactHandler,teamPurgeImpactOwnerEndpoint} from './team-purge-impact.ts'
 import {inspectTeamPurgeNativeInventory,readTeamPurgeRetainedSessions} from './team-purge-native-inventory.ts'
 import {TeamConfigurationRestoreService,TeamBusinessConfigurationRestore,TeamApplicationConfigurationRestore,TeamPackageRestorationPlanner} from '@teloa/backend'
@@ -1969,9 +1971,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}},new TeamBusinessConfigurationRestore(store,definitions,identity),skills,new TeamKnowledgeConfigurationRestore((await resources.database()).employeeKnowledge,identity),knowledgeAdoptions,new TeamApplicationConfigurationRestore(market),new ApplicationAdoptionService(pool,market,identity),new TeamPackageRestorationPlanner(loads,market,skills,knowledgeAdoptions,definitions))
   })
   const teamPurgeImpactHandler=createTeamPurgeImpactHandler(owner,businessScopeIds,async()=>new TeamPurgeImpactService((await autoDreamPlans()).pool,input=>inspectTeamPurgeNativeInventory(input,{list:signal=>ctx.sessionPersistence.list({signal}),attached:()=>sessionStore.list(),retained:()=>readTeamPurgeRetainedSessions(owner,service.repository)},AbortSignal.timeout(30000))))
-  const teamWorkResumeHandler=createTeamWorkResumeHandler(owner,businessScopeIds,async seal=>{
-   const {pool,identity}=await autoDreamPlans(),knowledge=(await resources.database()).service,{definitions}=await businessDefinitionServices()
-   const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
+  const teamReadiness=async()=>{
+   const {pool,service:knowledge}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},{definitions}=await businessDefinitionServices()
    const readiness=new RoleReadinessService(pool,identity,{
     skillHttpSource:roleSkillHttpSources,
     skills:{models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)},
@@ -1979,12 +1980,32 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     connections:verifyRoleIndustryConnection,
     executor:()=>applicationExecutorStatus(runtimeRoot),
    })
-   return new TeamWorkResumeService(pool,identity,loads,readiness,{
+   const ports:TeamWorkReadinessPorts={
     models:industryModelProbe,
     knowledge:async(db,actor,scope,ids)=>{for(const id of ids)await knowledge.readFixedInTransaction(db,{ownerId:actor,kind:'human',scopeIds:[scope]},id)},
     definitions:async(db,actor,scope)=>{await definitions.forScopeVersioned(db,actor,scope)},
-   },{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队。');seal.assertCurrent();return seal}})
+   }
+   return {pool,identity,readiness,ports}
+  }
+  const teamWorkResumeHandler=createTeamWorkResumeHandler(owner,businessScopeIds,async seal=>{
+   const {pool,identity,readiness,ports}=await teamReadiness(),market=new MarketContentStore(pool,identity)
+   const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
+   return new TeamWorkResumeService(pool,identity,loads,readiness,ports,{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队。');seal.assertCurrent();return seal}})
   })
+  const industryAutomaticUpdates=async()=>{
+   const loads=await industryLoadService(),market=new MarketContentStore(loads.pool,loads.identity)
+   return new IndustryAutomaticUpdateService(loads.pool,{loads,market,readiness:async(db,actor,scope)=>{
+    const {pool,readiness,ports}=await teamReadiness()
+    if(pool!==loads.pool)throw new WorkError('teloa/storage-unavailable','自动采用的团队存储已变化。')
+    return (await inspectTeamWorkReadiness(db,actor,scope,loads,readiness,ports)).blockers
+   }})
+  }
+  const industryAutomaticUpdatesHandler=createIndustryAutomaticUpdatesHandler(owner,industryAutomaticUpdates)
+  resources.beforeDatabaseClose(startPlanScheduler({
+   recover:async()=>{},
+   tick:(_now,signal)=>runtimeAdmission.run(async()=>{await(await industryAutomaticUpdates()).pump(owner,signal)}),
+   report:(_phase,code)=>ctx.logger.warn('Teloa 团队自动采用待核对：%s',code),
+  },()=>new Date().toISOString(),run=>{const timer=setTimeout(run,60_000);timer.unref?.();return ()=>clearTimeout(timer)}))
   const roleHandler=createRoleHandler(owner,async beforeCommit=>{const {pool,identity,plans}=await autoDreamPlans();return new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit)},async ids=>(await resources.database()).service.checkFullTextBudget(await resources.human(),ids,'role'))
   // 群聊提交前密钥闸（规格 §6）：只拒不改，检测出错按拒收；消息不落库、不派发。缺凭据提供方只跳过已存值比对。
   // 群处理器内一道（IM 经 teloaWork.invoke 直达）；浏览器经 /teloa 的写命令在待恢复登记之前再过一道（invokeTeloaEndpoint）。
@@ -3384,6 +3405,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if(endpoint===teamPurgeImpactOwnerEndpoint){
        const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','清除影响仅供本人浏览器连接核对。')}}
        seal.assertCurrent();return {ok:true,value:await teamPurgeImpactHandler(payload,seal)}
+      }
+      if((industryAutomaticUpdateEndpoints as readonly string[]).includes(endpoint)){
+       const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','自动采用仅供本人浏览器配置。')}}
+       return {ok:true,value:await industryAutomaticUpdatesHandler(endpoint,payload,seal)}
       }
       if((teamWorkResumeOwnerEndpoints as readonly string[]).includes(endpoint)){
        const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','恢复接单仅供本人浏览器连接使用。')}}

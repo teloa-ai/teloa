@@ -3,7 +3,7 @@ import {
  WorkError,industryConfigurationUpgradeCanApply,industryUpdateCanonical,marketResourceIdentityKey,
  readBusinessConfigurationCandidateV2,readIndustryConfigurationUpgradePreview,readTeamPackageConfigurationAdoption,
  type BusinessConfigurationCandidateV2,type IndustryConfigurationReviewRequest,type IndustryConfigurationUpgradePreview,
- type IndustryUpdateChoices,type TeamPackageConfigurationSource,
+ type IndustryUpdateChoices,type TeamPackageConfigurationSource,type IndustryAutomaticUpdateKind,
 } from '@teloa/contract'
 import {readMarketBusinessConfigurationResource,validateManifest,type MarketContent,type MarketContentStore} from '../market/content-store.ts'
 import type {BusinessConfigurationService} from './business-configuration.ts'
@@ -15,6 +15,7 @@ import {businessSetupRequestId} from './business-setup-plans.ts'
 import {lockBusinessRuntime} from './business-runtime.ts'
 import {lockBusinessSnapshotWrites} from './business-warehouse.ts'
 import {businessDataRevision} from './business-data.ts'
+import {assertAutomaticBusinessConfigurationChange,automaticUpgradeReview} from './industry-automatic-update-checks.ts'
 import type {IndustryLoadRecord,IndustryLoadSourceSnapshot} from './industry-loads.ts'
 import type {TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 
@@ -27,7 +28,7 @@ type Ports={
 }
 type UpgradeInput={
  load:IndustryLoadRecord;candidate:{id:string;hash:string};items:IndustryLoadSourceSnapshot['resources']
- choices:IndustryUpdateChoices;review?:IndustryConfigurationReviewRequest
+ choices:IndustryUpdateChoices;review?:IndustryConfigurationReviewRequest;automatic?:readonly IndustryAutomaticUpdateKind[]
 }
 export type PreparedIndustryConfigurationUpgrade={
  scope:string;version:number;hash:string;recordAdoption:boolean;source?:TeamPackageConfigurationSource
@@ -156,7 +157,15 @@ export class IndustryConfigurationUpgradeService{
    choices:selectedChoices,blockers,changes:checked?.changes??null,impact:checked?.impact??null,...checked?.synchronization?{synchronization:checked.synchronization}:{}}
   const digest=businessConfigurationHash({summary,configuration:merged,dependencyHash:checked?.dependencyHash,dataRevision:await businessDataRevision(db,owner,scope)})
   const preview=readIndustryConfigurationUpgradePreview({...summary,digest})
-  if(review?.basis!==basis||review.digest!==digest||!industryConfigurationUpgradeCanApply(preview)){
+  if(input.automatic){
+   if(conflicts.length||blockers.includes('shared-configuration'))throw automaticUpgradeReview('conflict','包内配置与当前本地配置存在冲突。')
+   if(!merged||!industryConfigurationUpgradeCanApply(preview))throw automaticUpgradeReview('structure','业务数据或定义依赖不允许自动采用此配置。')
+   if(mode==='merge'){
+    if(!baseline||!incoming)throw automaticUpgradeReview('structure','自动采用需要已采用的固定配置和同一候选资源。')
+    assertAutomaticBusinessConfigurationChange(baseline.configuration,incoming.configuration,input.automatic)
+    assertAutomaticBusinessConfigurationChange(local,merged,input.automatic)
+   }
+  }else if(review?.basis!==basis||review.digest!==digest||!industryConfigurationUpgradeCanApply(preview)){
    throw new WorkError(review?.digest||review&&review.basis!==basis?'teloa/version-conflict':'teloa/conflict','请核对整包升级对当前业务配置的影响。',{reason:'industry-configuration-review',configuration:preview})
   }
   return {scope,version:current.version,hash:current.hash,recordAdoption:!!next,

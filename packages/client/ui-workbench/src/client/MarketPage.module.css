@@ -163,6 +163,9 @@
 .useOptions h3{margin:0;color:var(--teloa-muted);font-size:var(--teloa-font-caption)}
 .sourceSection{padding:12px 0;border-top:1px solid var(--teloa-border);min-width:0}
 .provenanceBody .provenanceGroup .sheet{border:0;border-top:1px solid var(--teloa-border);border-radius:0;background:transparent;padding:12px 0;margin:0}
+.automaticUpdateForm fieldset{min-width:0;border:0;padding:0;margin:12px 0}
+.automaticUpdateForm fieldset label{display:flex;flex-direction:row;align-items:center;gap:8px}
+.automaticUpdateForm fieldset input{width:auto;margin:0}
 .provenanceBody .sourceSection pre{max-height:40dvh;overflow:auto}
 
 /* 市场与工作目录共享版心，卡片随可用宽度增加列数。 */

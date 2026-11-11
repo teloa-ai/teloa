@@ -66,6 +66,7 @@ import {initializeSkillInstallations} from '../market/skill-installations.ts'
 import {initializePluginInstallations} from '../market/plugin-installations.ts'
 import {initializeGithubSources} from '../market/github-source.ts'
 import {initializeIndustryLoads} from './industry-loads.ts'
+import {initializeIndustryAutomaticUpdates} from './industry-automatic-updates.ts'
 import {initializeIndustryKnowledge} from './industry-knowledge.ts'
 import {initializeIndustryRoles} from './industry-roles.ts'
 import {initializeIndustryTasks} from './industry-tasks.ts'
@@ -160,6 +161,7 @@ export async function initializeTeloaDatabase(pool:Pool,options:{businessSqlSecr
  await initializeGithubSources(pool)
  // 行业加载：`initializeIndustryLoads` 内部先建业务空间、范围标签与迁移回执，各类实例表再引用加载表。
  await initializeIndustryLoads(pool)
+ await initializeIndustryAutomaticUpdates(pool)
  await initializeApplicationAdoptions(pool)
  await initializeIndustryKnowledge(pool)
  await initializeIndustryRoles(pool)

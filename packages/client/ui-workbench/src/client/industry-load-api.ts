@@ -1,4 +1,5 @@
 import {readApplicationPreparation,type ApplicationPreparation} from '@teloa/contract'
+import {industryUpdateCanonical,readIndustryAutomaticUpdatePolicy,readIndustryAutomaticUpdateView,type IndustryAutomaticUpdatePolicy} from '@teloa/contract'
 import {readIndustryUnloadProgress,readIndustryUnloadCancellation,industryUnloadBlockerKinds,type IndustryUnloadBlocker,type IndustryUnloadProgress} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
 import {industryLoadUpgradeRequestMaxBytes,readIndustryConfigurationReviewRequest,type IndustryConfigurationReviewRequest} from '@teloa/contract'
@@ -172,6 +173,19 @@ export function createIndustryLoadApi(call:Call,journal?:IndustryLoadJournal,unl
  try{const raw=upgradeJournal?.read();if(raw){if(raw.length>industryLoadUpgradeRequestMaxBytes+128)throw Error();const saved=exact(JSON.parse(raw),['schema','request']);if(saved.schema!=='teloa.industry-load-upgrade/v1')throw Error();upgradePending=upgradeRequest(saved.request)}}catch{upgradeRecoveryError=recoveryStorageError()}
  const sendUpgrade=async()=>{if(upgradeRecoveryError)throw upgradeRecoveryError;if(!upgradePending)throw Error('没有待核对的行业模板升级请求。');if(upgradeBusy)throw Error('行业模板升级正在核对。');const input=upgradePending;upgradeBusy=true;try{upgradeJournal?.write(JSON.stringify({schema:'teloa.industry-load-upgrade/v1',request:input}));const response=exact(await call('industry-loads/upgrade',input),['superseded','successor']);const result={superseded:record(response.superseded),successor:record(response.successor)};if(result.superseded.id!==input.loadId||result.superseded.status!=='superseded'||result.successor.status!=='active'||result.successor.contentId!==input.candidateContentId||result.successor.upgrade?.loadId!==input.loadId)throw Error('行业模板升级响应与原请求不一致。');upgradeJournal?.clear();upgradePending=undefined;return result}catch(error){if(error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/source-unavailable','teloa/dependency-unavailable'].includes(String(error.code))){upgradeJournal?.clear();upgradePending=undefined}throw error}finally{upgradeBusy=false}}
  return {
+  automaticUpdates:{
+   async get(loadId:string){
+    const value=readIndustryAutomaticUpdateView(await call('industry-automatic-updates/get',{loadId}))
+    if(value.loadId!==loadId)throw Error('自动采用设置与目标团队包不一致。')
+    return value
+   },
+   async set(input:{requestId:string;loadId:string;expectedVersion:number;policy:IndustryAutomaticUpdatePolicy|null}){
+    const policy=input.policy===null?null:readIndustryAutomaticUpdatePolicy(input.policy)
+    const value=exact(await call('industry-automatic-updates/set',{...input,policy}),['loadId','version','policy'])
+    if(value.loadId!==input.loadId||value.version!==input.expectedVersion+1||industryUpdateCanonical(value.policy)!==industryUpdateCanonical(policy))throw Error('自动采用保存回执与原请求不一致。')
+    return {version:value.version as number,policy}
+   },
+  },
   async previewKnowledgeReset(input:{loadId:string;expectedMappingHash:string;candidateContentId?:string;candidateContentHash?:string;choices?:IndustryUpdateChoices}){if(!uuid(input.loadId)||!hash(input.expectedMappingHash)||input.candidateContentId!==undefined&&(!uuid(input.candidateContentId)||!hash(input.candidateContentHash))||input.candidateContentHash!==undefined&&!input.candidateContentId)throw Error('知识覆盖预览参数不正确。');if(input.choices!==undefined)readIndustryUpdateChoices(input.choices);return readKnowledgeResetPreview(await call('industry-loads/knowledge-reset-preview',input))},
   pending:()=>pending?structuredClone(pending):undefined,
   recoveryMessage:()=>recoveryError,

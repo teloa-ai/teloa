@@ -317,6 +317,8 @@ export * from './work/application-access.ts'
 export {validateApplicationTls} from './work/application-tls.ts'
 export * from './work/application-mcp-catalog.ts'
 export {applicationReadinessForLoad} from './work/role-application-readiness.ts'
+export {inspectTeamWorkReadiness} from './work/team-work-readiness.ts'
+export {IndustryAutomaticUpdateService} from './work/industry-automatic-updates.ts'
 
 export {SkillAdoptionService,type SkillAdoptionManagement,type SkillRestorationVerification} from './market/skill-adoptions.ts'
 export {BusinessSkillEditService,type BusinessSkillEditSnapshot,type SkillMarkdownPort} from './market/business-skill-edits.ts'

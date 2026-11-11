@@ -3,7 +3,8 @@ import light from './light-actions.module.css'
 import {isIndustryManifest} from './industry-manifest.ts'
 import {useEffect,useState} from 'react'
 import {IndustryUpdateForm} from './IndustryUpdateForm.js'
-import type {IndustryLoadRecord,IndustryLoadUpgradeInput} from './industry-load-api.js'
+import {IndustryAutomaticUpdatePanel} from './IndustryAutomaticUpdatePanel.js'
+import type {IndustryLoadApi,IndustryLoadRecord,IndustryLoadUpgradeInput} from './industry-load-api.js'
 import {compareIndustryUpdate, type IndustryUpdateContext, type IndustryUpdateDiff} from './industry-update.js'
 import type {MarketItem} from './market-preview.js'
 import type {BusinessScopeLabel} from './business-directory.js'
@@ -14,7 +15,7 @@ import {useI18n} from './i18n/provider.js'
 import css from './MarketPage.module.css'
 
 /** `loads` 是宿主里已持久化的加载记录：升级要提交到它上面，已保存的方案也从继任加载上读回。 */
-export type IndustryReviewProps={loads:readonly IndustryLoadRecord[];upgrade:(input:IndustryLoadUpgradeInput)=>Promise<void>;rolesReady:boolean;rolesFailed:boolean;refreshRoles:()=>void;context:IndustryUpdateContext;open:(kind:'role'|'task'|'plan',id:string)=>void}
+export type IndustryReviewProps={loads:readonly IndustryLoadRecord[];upgrade:(input:IndustryLoadUpgradeInput)=>Promise<void>;rolesReady:boolean;rolesFailed:boolean;refreshRoles:()=>void;context:IndustryUpdateContext;open:(kind:'role'|'task'|'plan',id:string)=>void;automaticUpdates?:IndustryLoadApi['automaticUpdates'];refreshLoads?:()=>Promise<unknown>}
 
 const changeKeys={
   added:'market.industry.updatePreview.change.added',
@@ -57,7 +58,7 @@ const resourceKindKeys:Record<IndustryResourceKind,`market.industry.resource.${I
   'business-configuration':'market.industry.resource.business-configuration',
 }
 
-export function IndustryUpdatePreview({item,items,spaces,context,open,loads:records,upgrade,rolesReady,rolesFailed,refreshRoles,hydrate}:{item:MarketItem;items:readonly MarketItem[];spaces:readonly BusinessScopeLabel[];hydrate?:(item:MarketItem)=>Promise<MarketItem>}&IndustryReviewProps){
+export function IndustryUpdatePreview({item,items,spaces,context,open,loads:records,upgrade,rolesReady,rolesFailed,refreshRoles,hydrate,automaticUpdates,refreshLoads}:{item:MarketItem;items:readonly MarketItem[];spaces:readonly BusinessScopeLabel[];hydrate?:(item:MarketItem)=>Promise<MarketItem>}&IndustryReviewProps){
   const {t}=useI18n()
   const [loadId,setLoadId]=useState('')
   const [candidateId,setCandidateId]=useState(item.id)
@@ -124,6 +125,8 @@ export function IndustryUpdatePreview({item,items,spaces,context,open,loads:reco
         {items.filter(compatible).map(source=><option key={source.id} value={source.id}>{source.title} · {source.version} · {contentHash(source)?.slice(0,12)}</option>)}
       </select>
     </label>
+    {selected&&automaticUpdates&&manifest.format==='teloa.business-package/v5'&&<IndustryAutomaticUpdatePanel key={selected.id} api={automaticUpdates} load={selected}
+      {...refreshLoads?{refreshLoad:async(id:string)=>{await refreshLoads();setLoadId(id)}}:{}}/>}
     {selected&&(!currentRead||currentRead.status==='loading')&&<p role="status">{t('market.catalog.solution.loading')}</p>}
     {selected&&currentRead?.status==='failed'&&<p role="alert">{t('market.content.detailReadFailed')}<button type="button" onClick={()=>setRetry(value=>value+1)}>{t('market.industry.saved.retry.reading')}</button></p>}
     {error&&<p role="alert">{error}</p>}
