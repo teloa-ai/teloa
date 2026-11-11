@@ -7,15 +7,15 @@
     {
       "path": "lib/index.js",
       "beforeSha256": "cc0b6d3a224133af611b428d5a49020e300f86c3b4ba28037aeb219029bde3eb",
-      "afterSha256": "f21368932416927691635e31ac8b1397b697bb41ccabf3a99cf0db4064ffcf3f"
+      "afterSha256": "3846fcccc347ef6eff0b6e7d619b9af26ffefb702081ce9878ee51ef3b209b0d"
     },
     {
       "path": "lib/types/index.d.ts",
       "beforeSha256": "dbaf738284416ceb76e365cf2844d50527750e4af97aaad2d3f4f1bd006faf5a",
-      "afterSha256": "784d3ec929fbb3ba012adfe2729ae70b87ca61a2a88c659e4a5031e0582ddb29"
+      "afterSha256": "c15ab47693528f8497f8d3b8016e1c3363d0a0ed52189d70667458aca9c83b1f"
     }
   ],
-  "patchSha256": "fe5256df03f0d07b0d056d84bee5d4170a3b1fea8b9dfdd3d49638c573bac662",
+  "patchSha256": "9c802d3a78685d43bad458f174b79947469c8899b847f453ae530c0d0e744eb2",
   "api": [
     "SessionPersistence.openWithAdmission",
     "SessionOpenAdmissionInput",
@@ -27,7 +27,10 @@
     "SessionPurgeAdmissionInput",
     "SessionPurgeAdmission",
     "SessionPurgeReceipt",
-    "SessionPurgeUnsupportedError"
+    "SessionPurgeUnsupportedError",
+    "SessionPersistence.inspectPurgeSnapshot",
+    "SessionPurgeSnapshot",
+    "SessionPurgeFile"
   ],
   "scope": {
     "admission": "Public openWithAdmission(id, admission, options?) returns the same owned write SessionHandle. Exact deeply frozen validated sessionId/header/events/inheritedEventCount and caller-supplied signal; async policy returns a frozen own synchronous assertCurrent data method returning undefined.",
@@ -38,6 +41,7 @@
       "Open admission transports evidence and freshness, not business authorization. A purge receipt records only the accepted native-log deletion; the caller must separately authorize all business references and media.",
       "Revocation after a committed write cannot undo it. Consumers must retain the lease check through their own setup/publication and before model dispatch."
     ],
-    "purge": "Current-format POSIX JSONL purge only: fixed snapshot and caller admission under uninterrupted local writer and OS lease; durable content-free intent before unlink, fixed-request recovery and completion receipt; preserved lock inode and permanent identity tombstone. No historical migration, Agent disposal, business reference authority, media deletion or secure disk erasure is implied."
+    "purge": "Current-format POSIX JSONL purge only: fixed snapshot and caller admission under uninterrupted local writer and OS lease; durable content-free intent before unlink, fixed-request recovery and completion receipt; preserved lock inode and permanent identity tombstone. No historical migration, Agent disposal, business reference authority, media deletion or secure disk erasure is implied.",
+    "purgeSnapshot": "Current-format POSIX inspection takes and releases the native writer and OS lease, returns a deeply frozen logical snapshot and exact physical file manifest, and never repairs, flushes, migrates, stages or deletes log bytes. The manifest hash binds session identity, logical hash, filenames, sizes and raw byte digests. A later purge must match both hashes under newly acquired ownership; inspection is not authorization or a durable reservation. No attachment ownership is inferred."
   }
 }

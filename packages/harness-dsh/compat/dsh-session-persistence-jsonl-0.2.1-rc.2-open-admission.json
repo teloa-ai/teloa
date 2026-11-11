@@ -7,13 +7,14 @@
     {
       "path": "lib/index.js",
       "beforeSha256": "973dd78679b2661d6f492343bc22b124ae958aa597d3b36c698a2c650f909984",
-      "afterSha256": "a3b61a697d314d3da1e613c77cabbaa28f3fdfebc6260ec945251c2060a1309b"
+      "afterSha256": "bf12a42687ba27c08defce1349c94501a8a38b073ca0b06ff73c476766160360"
     }
   ],
-  "patchSha256": "d553aebb41e45afca8ebd72d344ba6c236be0f43e16bb4610e62d1efa946ee80",
+  "patchSha256": "76156327f3bdd1d1cdbefc9e201599af81e2ba44a6fad8dbf9696b34e7fc9b76",
   "api": [
     "sessionPersistence.openWithAdmission",
-    "sessionPersistence.purgeWithAdmission"
+    "sessionPersistence.purgeWithAdmission",
+    "sessionPersistence.inspectPurgeSnapshot"
   ],
   "scope": {
     "admission": "Public openWithAdmission(id, admission, options?) returns the same owned write SessionHandle. Exact deeply frozen validated sessionId/header/events/inheritedEventCount and caller-supplied signal; async policy returns a frozen own synchronous assertCurrent data method returning undefined.",
@@ -24,6 +25,7 @@
       "Open admission transports evidence and freshness, not business authorization. A purge receipt records only the accepted native-log deletion; the caller must separately authorize all business references and media.",
       "Revocation after a committed write cannot undo it. Consumers must retain the lease check through their own setup/publication and before model dispatch."
     ],
-    "purge": "Current-format POSIX JSONL purge only: fixed snapshot and caller admission under uninterrupted local writer and OS lease; durable content-free intent before unlink, fixed-request recovery and completion receipt; preserved lock inode and permanent identity tombstone. No historical migration, Agent disposal, business reference authority, media deletion or secure disk erasure is implied."
+    "purge": "Current-format POSIX JSONL purge only: fixed snapshot and caller admission under uninterrupted local writer and OS lease; durable content-free intent before unlink, fixed-request recovery and completion receipt; preserved lock inode and permanent identity tombstone. No historical migration, Agent disposal, business reference authority, media deletion or secure disk erasure is implied.",
+    "purgeSnapshot": "Current-format POSIX inspection takes and releases the native writer and OS lease, returns a deeply frozen logical snapshot and exact physical file manifest, and never repairs, flushes, migrates, stages or deletes log bytes. The manifest hash binds session identity, logical hash, filenames, sizes and raw byte digests. A later purge must match both hashes under newly acquired ownership; inspection is not authorization or a durable reservation. No attachment ownership is inferred."
   }
 }

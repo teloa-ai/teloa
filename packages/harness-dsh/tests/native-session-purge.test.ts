@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {mkdtemp,readdir,readFile,rm,lstat,writeFile,symlink,rename} from 'node:fs/promises'
+import {mkdtemp,mkdir,readdir,readFile,rm,lstat,writeFile,symlink,rename} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,dirname} from 'node:path'
 import {spawn} from 'node:child_process'
@@ -15,10 +15,11 @@ import type {SessionPersistence} from '@deepseek-ai/dsh-session-persistence'
 import '@deepseek-ai/dsh-session-title'
 import {patchedNativePackage} from './fixtures/native-patched-package.ts'
 import {deferred} from './fixtures/native-subagent-admission.ts'
-type Command={requestId:string;snapshotHash:string}
-type Candidate=Command&{sessionId:string;header:SessionHeader;events:readonly SessionEvent[];inheritedEventCount:number;signal:AbortSignal}
+type Command={requestId:string;snapshotHash:string;manifestHash:string}
+type Snapshot={sessionId:string;header:SessionHeader;events:readonly SessionEvent[];inheritedEventCount:number;snapshotHash:string;manifestHash:string;files:readonly {name:string;bytes:number;sha256:string}[]}
+type Candidate=Command&Snapshot&{signal:AbortSignal}
 type Receipt=Command&{schema:'teloa.native-session-purge/v1';sessionId:string;acceptedAt:string;completedAt:string;files:readonly {name:string;bytes:number;sha256:string}[]}
-type PurgeStore=SessionPersistence&{purgeWithAdmission(id:SessionId,request:Command,admission:(candidate:Candidate)=>unknown,options?:{signal?:AbortSignal}):Promise<Receipt>}
+type PurgeStore=SessionPersistence&{inspectPurgeSnapshot(id:SessionId,options?:{signal?:AbortSignal}):Promise<Snapshot>;purgeWithAdmission(id:SessionId,request:Command,admission:(candidate:Candidate)=>unknown,options?:{signal?:AbortSignal}):Promise<Receipt>}
 const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex')
 const canonical=(v:any):any=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,x])=>[k,canonical(x)])):v
 const lease=()=>Object.freeze({assertCurrent(){return undefined}})
@@ -32,7 +33,8 @@ async function fixture(t:any,compression:'none'|'zstd'='none'){
  const events:SessionEvent[]=[{type:'session/title',seq:SessionSeq(0),time:1,data:{title:'sensitive native conversation',messageSeqs:[],source:{kind:'user'}}}]
  const writer=await store.create(session.header);await writer.append(events);await writer.flush();await writer.close()
  const path=join(root,(await readdir(root,{recursive:true})).find(name=>name.endsWith('.jsonl'+(compression==='zstd'?'.zstd':'')))!),directory=dirname(path),bytes=await readFile(path)
- const reader=await store.open(id,'read');const current=await reader.read();const command={requestId:randomUUID(),snapshotHash:hash(JSON.stringify(canonical({header:reader.header,events:current.events,inheritedEventCount:Number(reader.inheritedEventCount)})))};await reader.close()
+ const snapshot=await store.inspectPurgeSnapshot(id)
+ const reader=await store.open(id,'read');const current=await reader.read();const command={requestId:randomUUID(),snapshotHash:hash(JSON.stringify(canonical({header:reader.header,events:current.events,inheritedEventCount:Number(reader.inheritedEventCount)}))),manifestHash:snapshot.manifestHash};await reader.close()
  return {ctx,store,root,id,path,directory,bytes,command,session,events,mount,seam,backend}
 }
 for(const compression of ['none','zstd'] as const)test('真实 '+compression+' 日志经固定内容确认清除，保留锁与回执且重启后不能复活原身份',async t=>{
@@ -125,24 +127,155 @@ test('内核锁阻止跨进程同时清除，进程在持久接受后被强杀�
  t.after(()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL')})
  await new Promise<void>((resolve,reject)=>{let output='';const finish=()=>reject(Error('child exited before durable intent: '+stderr));child.once('exit',finish);child.once('error',reject);child.stdout.on('data',chunk=>{output+=chunk.toString();if(output.includes('accepted\n')){child.off('exit',finish);resolve()}})})
  assert.equal(await f.store.stat(f.id),undefined);await assert.rejects(f.store.purgeWithAdmission(f.id,f.command,lease),/owned|owner|ownership/)
+ await assert.rejects(f.store.inspectPurgeSnapshot(f.id),/owned|owner|ownership/)
  const exited=once(child,'exit');child.kill('SIGKILL');await exited
  const receipt=await f.store.purgeWithAdmission(f.id,f.command,()=>{throw Error('不重新执行已接受授权')});assert.equal(receipt.requestId,f.command.requestId);await assert.rejects(readFile(f.path),{code:'ENOENT'})
 })
+for(const compression of ['none','zstd'] as const)test('固定清单读取真实 '+compression+' 文件，冻结正文和字节摘要且不修改日志',async t=>{
+ const f=await fixture(t,compression),before=await lstat(f.path),names=(await readdir(f.directory)).sort(),target=f.store as any
+ target.flush=()=>assert.fail('固定清单不能 flush');target.publishPurgeFile=()=>assert.fail('固定清单不能写意图');target.writeSyncedTempFile=()=>assert.fail('固定清单不能暂存文件')
+ const snapshot=await f.store.inspectPurgeSnapshot(f.id)
+ assert.equal(snapshot.sessionId,f.id);assert.deepEqual(snapshot.events,f.events);assert.equal(snapshot.snapshotHash,f.command.snapshotHash)
+ assert.deepEqual(snapshot.files,[{name:'session.v4.jsonl'+(compression==='zstd'?'.zstd':''),bytes:f.bytes.length,sha256:hash(f.bytes)}])
+ assert.equal(snapshot.manifestHash,hash(JSON.stringify(canonical({sessionId:f.id,snapshotHash:snapshot.snapshotHash,files:snapshot.files}))))
+ assert.ok(Object.isFrozen(snapshot)&&Object.isFrozen(snapshot.header)&&Object.isFrozen(snapshot.events)&&Object.isFrozen(snapshot.events[0]!.data)&&Object.isFrozen(snapshot.files)&&Object.isFrozen(snapshot.files[0]))
+ assert.throws(()=>{snapshot.files[0]!.sha256='changed'},TypeError)
+ assert.deepEqual(await f.store.inspectPurgeSnapshot(f.id),snapshot);assert.deepEqual((await readdir(f.directory)).sort(),names)
+ const after=await lstat(f.path);assert.equal(after.ino,before.ino);assert.equal(after.mtimeMs,before.mtimeMs);assert.deepEqual(await readFile(f.path),f.bytes)
+ const writer=await f.store.open(f.id,'write');await writer.close()
+})
+test('正文相同但物理编码改变后拒绝旧清单，重新核对后才能清除',async t=>{
+ const f=await fixture(t),reencoded=Buffer.from(f.bytes.toString('utf8').split('\n').map(row=>row?' '+row:row).join('\n'))
+ await writeFile(f.path,reencoded)
+ const current=await f.store.inspectPurgeSnapshot(f.id)
+ assert.equal(current.snapshotHash,f.command.snapshotHash);assert.notEqual(current.manifestHash,f.command.manifestHash);assert.deepEqual(current.events,f.events)
+ await assert.rejects(f.store.purgeWithAdmission(f.id,f.command,()=>assert.fail('变更后的文件不能沿旧清单授权')),/purge record/)
+ assert.deepEqual(await readFile(f.path),reencoded);assert.deepEqual((await readdir(f.directory)).sort(),['session.lock','session.v4.jsonl'])
+ const receipt=await f.store.purgeWithAdmission(f.id,{...f.command,manifestHash:current.manifestHash},candidate=>{assert.deepEqual(candidate.files,current.files);assert.ok(Object.isFrozen(candidate.files)&&Object.isFrozen(candidate.files[0]));return lease()})
+ assert.equal(receipt.manifestHash,current.manifestHash);assert.equal(receipt.files[0]!.sha256,hash(reencoded))
+})
+test('固定清单不会保留写锁或授权未来内容，正常追加后必须重新核对',async t=>{
+ const f=await fixture(t),writer=await f.store.open(f.id,'write')
+ await writer.append([{type:'session/title',seq:SessionSeq(1),time:2,data:{title:'appended after inspection',messageSeqs:[],source:{kind:'user'}}}]);await writer.flush();await writer.close()
+ const current=await f.store.inspectPurgeSnapshot(f.id)
+ assert.notEqual(current.snapshotHash,f.command.snapshotHash);assert.notEqual(current.manifestHash,f.command.manifestHash)
+ await assert.rejects(f.store.purgeWithAdmission(f.id,f.command,()=>assert.fail('旧快照无授权效力')),/purge record/)
+ assert.ok((await readFile(f.path)).includes(Buffer.from('appended after inspection')))
+})
+test('缺少、伪造或重试时替换物理清单摘要均不能接受清除',async t=>{
+ const f=await fixture(t),{manifestHash,...logicalOnly}=f.command
+ for(const command of [logicalOnly,{...f.command,manifestHash:'bad'},{...f.command,manifestHash:'f'.repeat(64)}])await assert.rejects(f.store.purgeWithAdmission(f.id,command as Command,()=>assert.fail('无有效清单不得授权')),/purge record/)
+ assert.deepEqual(await readFile(f.path),f.bytes)
+ const receipt=await f.store.purgeWithAdmission(f.id,f.command,lease)
+ await assert.rejects(f.store.purgeWithAdmission(f.id,{...f.command,manifestHash:'f'.repeat(64)},lease),/purge record/)
+ await assert.rejects(f.store.inspectPurgeSnapshot(f.id),/purge record/)
+ assert.deepEqual(await f.store.purgeWithAdmission(f.id,f.command,lease),receipt)
+})
+test('清单与清除共用原生写入者和内核锁，两个存储实例不能越过在用会话',async t=>{
+ const f=await fixture(t),other=await f.mount(),writer=await f.store.open(f.id,'write')
+ try{await assert.rejects(f.store.inspectPurgeSnapshot(f.id),/owned|owner|ownership/);await assert.rejects(other.store.inspectPurgeSnapshot(f.id),/owned|owner|ownership/)}finally{await writer.close()}
+ assert.deepEqual(await other.store.inspectPurgeSnapshot(f.id),await f.store.inspectPurgeSnapshot(f.id))
+})
+for(const action of ['cancel','dispose'] as const)test('清单读取中 '+action+' 会等待正在读取的文件结束后释放内核锁',async t=>{
+ const f=await fixture(t),other=await f.mount(),target=f.store as any,original=target.decodeStoredLog,entered=deferred<void>(),proceed=deferred<void>(),caller=new AbortController()
+ target.decodeStoredLog=async(...args:any[])=>{entered.resolve();await proceed.promise;return original.apply(target,args)}
+ const operation=f.store.inspectPurgeSnapshot(f.id,{signal:caller.signal}),rejection=assert.rejects(operation,action==='cancel'?/snapshot cancelled/:/disposed/)
+ await entered.promise
+ let stopped=false;const stopping=action==='dispose'?f.ctx.fiber.dispose().then(()=>{stopped=true}):Promise.resolve()
+ if(action==='cancel')caller.abort(Error('snapshot cancelled'))
+ await new Promise<void>(resolve=>setImmediate(resolve));assert.equal(stopped,false)
+ await assert.rejects(other.store.open(f.id,'write'),/owned|owner|ownership/)
+ proceed.resolve();await rejection;await stopping
+ const writer=await other.store.open(f.id,'write');await writer.close();assert.deepEqual(await readFile(f.path),f.bytes)
+ assert.deepEqual((await readdir(f.directory)).sort(),['session.lock','session.v4.jsonl'])
+})
+test('清单失败不修复撕裂尾部、不清理未知文件，也不跟随受管文件软链',async t=>{
+ const f=await fixture(t),extra=join(f.directory,'attachment.bin')
+ await writeFile(extra,'unowned attachment');await assert.rejects(f.store.inspectPurgeSnapshot(f.id),/purge record/);assert.equal(await readFile(extra,'utf8'),'unowned attachment');await rm(extra)
+ const torn=Buffer.concat([f.bytes,Buffer.from('{"type":')]);await writeFile(f.path,torn);await assert.rejects(f.store.inspectPurgeSnapshot(f.id),/purge record/);assert.deepEqual(await readFile(f.path),torn)
+ const foreign=join(f.root,'unowned-native-log');await writeFile(foreign,f.bytes);await rm(f.path);await symlink(foreign,f.path)
+ await assert.rejects(f.store.inspectPurgeSnapshot(f.id),/purge record|identity/);assert.deepEqual(await readFile(foreign),f.bytes)
+ await rm(f.path);await writeFile(f.path,f.bytes);const writer=await f.store.open(f.id,'write');await writer.close()
+})
+test('核对后文件发生替换时不交付清单，授权期间新增文件也不接受清除',async t=>{
+ const f=await fixture(t),target=f.store as any,original=target.preparePurgeSnapshot
+ const extra=join(f.directory,'new-attachment.bin')
+ target.preparePurgeSnapshot=async(...args:any[])=>{const prepared=await original.apply(target,args);await writeFile(extra,'shared');return prepared}
+ await assert.rejects(f.store.inspectPurgeSnapshot(f.id),/purge record/);await rm(extra)
+ target.preparePurgeSnapshot=async(...args:any[])=>{const prepared=await original.apply(target,args);const backup=f.path+'.original';await rename(f.path,backup);await writeFile(f.path,f.bytes);await rm(backup);return prepared}
+ await assert.rejects(f.store.inspectPurgeSnapshot(f.id),/purge record/);target.preparePurgeSnapshot=original
+ await assert.rejects(f.store.purgeWithAdmission(f.id,f.command,async()=>{await writeFile(extra,'shared');return lease()}),/purge record/)
+ assert.deepEqual(await readFile(f.path),f.bytes);assert.equal(await readFile(extra,'utf8'),'shared');await assert.rejects(readFile(join(f.directory,'session.purge.json')),{code:'ENOENT'})
+})
+for(const method of ['inspect','purge'] as const)test(method+' 持锁期间父目录被替换，即使日志与锁仍是原 inode 也拒绝继续',async t=>{
+ const f=await fixture(t),target=f.store as any,original=target.acquireLease,backup=f.directory+'-before-replacement',logInode=(await lstat(f.path)).ino
+ target.acquireLease=async(...args:any[])=>{
+  const owned=await original.apply(target,args)
+  await rename(f.directory,backup);await mkdir(f.directory)
+  for(const name of await readdir(backup))await rename(join(backup,name),join(f.directory,name))
+  return owned
+ }
+ await assert.rejects(method==='inspect'?f.store.inspectPurgeSnapshot(f.id):f.store.purgeWithAdmission(f.id,f.command,()=>assert.fail('目录已变化')),/purge record/)
+ assert.equal((await lstat(f.path)).ino,logInode);assert.deepEqual(await readFile(f.path),f.bytes);assert.deepEqual((await readdir(f.directory)).sort(),['session.lock','session.v4.jsonl'])
+ target.acquireLease=original
+ const writer=await f.store.open(f.id,'write');await writer.close()
+})
+test('确认完成后暂存意图期间目录更换也不发布清除许可',async t=>{
+ const f=await fixture(t),target=f.store as any,original=target.writeSyncedTempFile,backup=f.directory+'-before-publication'
+ target.writeSyncedTempFile=async(...args:any[])=>{
+  const temporary=await original.apply(target,args)
+  await rename(f.directory,backup);await mkdir(f.directory)
+  for(const name of await readdir(backup))await rename(join(backup,name),join(f.directory,name))
+  return temporary
+ }
+ await assert.rejects(f.store.purgeWithAdmission(f.id,f.command,lease),/purge record/)
+ assert.deepEqual(await readFile(f.path),f.bytes);assert.deepEqual((await readdir(f.directory)).sort(),['session.lock','session.v4.jsonl'])
+})
+test('清单在未实现后端、已取消或不存在的会话上明确失败，不创建会话',async t=>{
+ const f=await fixture(t),unsupported=Object.create(f.seam.namespace.SessionPersistence.prototype) as PurgeStore
+ await assert.rejects(unsupported.inspectPurgeSnapshot(f.id),{name:'SessionPurgeUnsupportedError'})
+ const abort=new AbortController();abort.abort(Error('already cancelled'))
+ await assert.rejects(f.store.inspectPurgeSnapshot(f.id,{signal:abort.signal}),/already cancelled/)
+ await assert.rejects(f.store.inspectPurgeSnapshot(SessionId('never-created')),/not found/)
+ assert.deepEqual((await f.store.list()).map(row=>row.header.id),[f.id]);assert.deepEqual(await readFile(f.path),f.bytes)
+})
+test('持久意图文件摘要被改写后拒绝恢复，不能扩大固定删除集合',async t=>{
+ const f=await fixture(t),target=f.store as any,original=target.publishPurgeFile
+ target.publishPurgeFile=async(...args:any[])=>{const value=await original.apply(target,args);if(args[1]==='session.purge.json')throw Error('accepted crash');return value}
+ await assert.rejects(f.store.purgeWithAdmission(f.id,f.command,lease),/accepted crash/)
+ const path=join(f.directory,'session.purge.json'),record=JSON.parse(await readFile(path,'utf8'));record.files[0].sha256='e'.repeat(64);await writeFile(path,JSON.stringify(record)+'\n')
+ await f.ctx.fiber.dispose();const restarted=await f.mount()
+ await assert.rejects(restarted.store.purgeWithAdmission(f.id,f.command,lease),/purge record/);assert.deepEqual(await readFile(f.path),f.bytes)
+ await assert.rejects(readFile(join(f.directory,'session.purge.completed.json')),{code:'ENOENT'})
+})
 test('公开清除契约允许异步核验但要求同步许可，候选与回执保持只读',async t=>{
  const f=await fixture(t),path=join(f.seam.root,'purge-type-contract.ts')
- await writeFile(path,`import type {SessionPersistence,SessionPurgeAdmission,SessionPurgeRequest,SessionPurgeReceipt} from './lib/types/index.js'
+ await writeFile(path,`import type {SessionPersistence,SessionPurgeAdmission,SessionPurgeRequest,SessionPurgeReceipt,SessionPurgeSnapshot} from './lib/types/index.js'
 declare const store:SessionPersistence
 declare const id:Parameters<SessionPersistence['purgeWithAdmission']>[0]
-const request:SessionPurgeRequest={requestId:'id',snapshotHash:'hash'}
+const request:SessionPurgeRequest={requestId:'id',snapshotHash:'hash',manifestHash:'hash'}
 const policy:SessionPurgeAdmission=async input=>{
  input.signal.throwIfAborted()
  // @ts-expect-error immutable snapshot
  input.header.id=id
  // @ts-expect-error immutable events
  input.events.push(input.events[0]!)
+ // @ts-expect-error immutable physical manifest
+ input.files[0]!.sha256='changed'
  return Object.freeze({assertCurrent(){return undefined}})
 }
 const operation:Promise<SessionPurgeReceipt>=store.purgeWithAdmission(id,request,policy)
+const snapshot:Promise<SessionPurgeSnapshot>=store.inspectPurgeSnapshot(id)
+snapshot.then(value=>{
+ // @ts-expect-error immutable body
+ value.header.id=id
+ // @ts-expect-error immutable physical manifest
+ value.files.push(value.files[0]!)
+ // @ts-expect-error immutable manifest digest
+ value.manifestHash='changed'
+})
+// @ts-expect-error logical hash alone cannot identify a fixed file manifest
+store.purgeWithAdmission(id,{requestId:'id',snapshotHash:'hash'},policy)
 operation.then(receipt=>{
  // @ts-expect-error immutable receipt
  receipt.files[0]!.sha256='changed'

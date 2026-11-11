@@ -1,6 +1,6 @@
 import test, {type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
-import {createHash, randomUUID} from 'node:crypto'
+import {randomUUID} from 'node:crypto'
 import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -25,14 +25,13 @@ type QuiescentLoop = AgentLoop & {
  withSessionQuiescence<T>(ids: readonly SessionId[], lease: Lease, operation: (input: Quiescence) => T | PromiseLike<T>, signal?: AbortSignal): Promise<T>
 }
 type PurgeStore = SessionPersistence & {
- purgeWithAdmission(id: SessionId, request: {requestId: string; snapshotHash: string}, policy: (input: {header: SessionHeader; events: readonly SessionEvent[]}) => Lease, options?: {signal?: AbortSignal}): Promise<{requestId: string}>
+ inspectPurgeSnapshot(id: SessionId, options?: {signal?: AbortSignal}): Promise<{snapshotHash:string;manifestHash:string}>
+ purgeWithAdmission(id: SessionId, request: {requestId: string; snapshotHash: string; manifestHash:string}, policy: (input: {header: SessionHeader; events: readonly SessionEvent[]}) => Lease, options?: {signal?: AbortSignal}): Promise<{requestId: string}>
 }
 const options = {timeout: 15000}
 const immediate = () => new Promise<void>(resolve => setImmediate(resolve))
 const lease = (check = () => {}): Lease => Object.freeze({assertCurrent() {check(); return undefined}})
 const route = {provider: 'quiescence-no-model', model: 'never'}
-const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
- ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, child]) => [key, canonical(child)])) : value
 class NoModel extends LlmAdapter {
  calls = 0
  async resolveModel(provider: string, model: string) {return {provider, id: model, name: model, inputModalities: ['text'] as const}}
@@ -249,10 +248,9 @@ test('关闭后在同一栅栏内核对真实当前日志并清除，原身份�
  await f.sessions.flush(agent.session)
  const requestId = randomUUID()
  const receipt = await f.loop.withSessionQuiescence([agent.id], lease(), async input => {
-  const reader = await f.store.open(agent.id, 'read')
-  const content = await reader.read(), snapshotHash = createHash('sha256').update(JSON.stringify(canonical({header: reader.header, events: content.events, inheritedEventCount: Number(reader.inheritedEventCount)}))).digest('hex')
-  await reader.close(); input.assertCurrent()
-  return f.store.purgeWithAdmission(agent.id, {requestId, snapshotHash}, () => lease(input.assertCurrent), {signal: input.signal})
+  const {snapshotHash,manifestHash} = await f.store.inspectPurgeSnapshot(agent.id, {signal: input.signal})
+  input.assertCurrent()
+  return f.store.purgeWithAdmission(agent.id, {requestId, snapshotHash,manifestHash}, () => lease(input.assertCurrent), {signal: input.signal})
  })
  assert.equal(receipt.requestId, requestId); assert.equal(await f.store.stat(agent.id), undefined)
  assert.ok((await readdir(f.root, {recursive: true})).every(path => !path.endsWith('.jsonl')))
