@@ -2,8 +2,9 @@ import {readIndustryUnloadProgress,readIndustryUnloadRequest,readIndustryUnloadC
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
 import {WorkError,isRecord,isMarketTeamResourceKind,industryResourceModelDependencies,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,readIndustryConfigurationReviewRequest,taskInput} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadPage} from '@teloa/backend'
+import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
 
-type Ports={cancelUnload?:(owner:string,input:unknown)=>Promise<unknown>;previewKnowledgeReset?:(owner:string,input:unknown)=>Promise<unknown>;create:(owner:string,input:unknown)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>;unload:(owner:string,input:unknown)=>Promise<unknown>;upgrade:(owner:string,input:unknown)=>Promise<unknown>}
+type Ports={cancelUnload?:(owner:string,input:unknown)=>Promise<unknown>;previewKnowledgeReset?:(owner:string,input:unknown)=>Promise<unknown>;create:(owner:string,input:unknown,management?:ResourceManagementAuthorization)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown,scope?:string)=>Promise<unknown>;unload:(owner:string,input:unknown)=>Promise<unknown>;upgrade:(owner:string,input:unknown)=>Promise<unknown>}
 export const industryLoadEndpoints=['industry-loads/create','industry-loads/get','industry-loads/list','industry-loads/unload','industry-loads/cancel-unload','industry-loads/upgrade','industry-loads/knowledge-reset-preview'] as const
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const text=(value:unknown,max:number):value is string=>typeof value==='string'&&!!value.trim()&&value.length<=max
@@ -66,8 +67,13 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
 
 export type IndustryLoadUpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
 export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
- return async(method:string,payload:unknown):Promise<IndustryLoadRecord|IndustryLoadPage|IndustryLoadUpgradeResult|IndustryUnloadCancellation|{digest:string;documents:unknown[]}>=>{
+ return async(method:string,payload:unknown,_signal?:AbortSignal,management?:ResourceManagementAuthorization):Promise<IndustryLoadRecord|IndustryLoadPage|IndustryLoadUpgradeResult|IndustryUnloadCancellation|{digest:string;documents:unknown[]}>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
+  const assertScope=(load:IndustryLoadRecord)=>{
+   if(management&&load.scope!==management.scope)throw new WorkError('teloa/forbidden','只能维护当前所选业务的方案。')
+  }
+  if(management&&!['industry-loads/list','industry-loads/get','industry-loads/create'].includes(method))throw new WorkError('teloa/forbidden','业务对话不能调用此方案入口。')
+  await management?.assertCurrent()
   if(method==='industry-loads/cancel-unload'){
    const input=readIndustryUnloadRequest(payload),service=await get()
    if(!service.cancelUnload)throw new WorkError('teloa/dependency-unavailable','取消归档服务尚未接入。')
@@ -86,14 +92,17 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
   if(method==='industry-loads/list'){
    const input=taskInput(payload,['includeUnloaded'])
    if(input.includeUnloaded!==undefined&&typeof input.includeUnloaded!=='boolean')throw new WorkError('teloa/invalid-input','是否包含已卸载加载必须是布尔值。')
-   const result=exact(await (await get()).list(owner,payload),['items']);if(!Array.isArray(result.items))throw invalid()
+   const service=await get(),response=management?await service.list(owner,payload,management.scope):await service.list(owner,payload)
+   const result=exact(response,['items']);if(!Array.isArray(result.items))throw invalid()
    const items=result.items.map(item=>read(item,owner));if(new Set(items.map(item=>item.id.toLowerCase())).size!==items.length)throw invalid()
    if(input.includeUnloaded!==true&&items.some(item=>item.status!=='active'))throw invalid()
+   items.forEach(assertScope);await management?.assertCurrent()
    return {items}
   }
   if(method==='industry-loads/get'){
    const input=taskInput(payload,['loadId']);if(!uuid(input.loadId))throw new WorkError('teloa/invalid-input','加载身份必须是 UUID。')
-   const result=read(await (await get()).get(owner,payload),owner);if(result.id.toLowerCase()!==input.loadId.toLowerCase())throw invalid();return result
+   const result=read(await (await get()).get(owner,payload),owner);if(result.id.toLowerCase()!==input.loadId.toLowerCase())throw invalid()
+   assertScope(result);await management?.assertCurrent();return result
   }
   if(method==='industry-loads/create'){
    const input=taskInput(payload,['requestId','contentId','contentHash','target','knowledgeResetDigest']),target=taskInput(input.target,['kind','spaceId','name','expectedVersion'])
@@ -102,8 +111,10 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
    if(target.kind==='new'){taskInput(target,['kind','spaceId','name']);if(!text(target.name,80))throw new WorkError('teloa/invalid-input','请填写空间名称。')}
    else if(target.kind==='existing'){taskInput(target,['kind','spaceId','expectedVersion']);if(!positive(target.expectedVersion))throw new WorkError('teloa/invalid-input','目标空间版本无效。')}
    else throw new WorkError('teloa/invalid-input','目标空间类型无效。')
-   const result=read(await (await get()).create(owner,payload),owner)
+   const service=await get(),response=management?await service.create(owner,payload,management):await service.create(owner,payload)
+   const result=read(response,owner)
    if(result.contentId.toLowerCase()!==input.contentId.toLowerCase()||result.contentHash!==input.contentHash||result.space.id.toLowerCase()!==target.spaceId.toLowerCase())throw invalid()
+   assertScope(result);await management?.assertCurrent()
    return result
   }
   if(method==='industry-loads/unload'){

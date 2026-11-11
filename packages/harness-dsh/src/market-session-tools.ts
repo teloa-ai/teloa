@@ -12,7 +12,7 @@ import {hasActiveUserInstruction} from './conversation-mutation.ts'
 import type {createLocalModelsHandler,PullFacts} from './local-models.ts'
 import {modelPrepareInput,pullCardFacts} from './model-prepare.ts'
 import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
-import {createResourceManagementGate,type ResourceManagementAuthorization} from './conversation-resource-management.ts'
+import {createResourceManagementGate,registerResourceManagementProjection,type ResourceManagementAuthorization} from './conversation-resource-management.ts'
 import {readManagedMcpImpact} from '@teloa/contract'
 
 /**
@@ -27,11 +27,12 @@ import {readManagedMcpImpact} from '@teloa/contract'
  * 密钥不进聊天：八个工具的全部参数在授权后统一扫描键名与值形态，命中即固定句拒绝、不回显。
  */
 export const marketSessionToolNames=['teloa_market_search','teloa_market_resolve','teloa_market_add','teloa_mcp_connect','teloa_industry_load','teloa_industry_readiness','teloa_industry_prepare','teloa_model_prepare'] as const
+const managedMarketTools=new Set<string>(['teloa_mcp_connect','teloa_industry_load','teloa_industry_readiness','teloa_industry_prepare'])
 export type MarketSessionToolsPorts=Pick<PlanToolsPorts,'owner'|'conversation'|'readTaskPolicy'>&{
  businessAuthorization?:BusinessConversationAuthorizationPorts
  /** IM 通道发起的会话（终审 I-3）：`teloa_model_prepare` 对其一律拒绝，下载只能在工作台确认。 */
  isImSession?:(sessionId:string)=>boolean
- catalog:(endpoint:'market-catalog/list'|'market-catalog/add',payload:unknown)=>Promise<unknown>
+ catalog:(endpoint:'market-catalog/list'|'market-catalog/add',payload:unknown,management?:ResourceManagementAuthorization)=>Promise<unknown>
  github:(endpoint:'market/github/resolve',payload:unknown)=>Promise<unknown>
  content:(endpoint:'market-content/import-github-skill'|'market-content/get',payload:unknown)=>Promise<unknown>
  skills:(endpoint:'skill-installations/preview'|'skill-installations/install',payload:unknown)=>Promise<unknown>
@@ -42,8 +43,8 @@ export type MarketSessionToolsPorts=Pick<PlanToolsPorts,'owner'|'conversation'|'
  /** 条目的调用指引与共享密钥组、组内全部目录条目（同上来源）：安装确认卡指纹与存储指纹同源（审查修复 R1 裁定 4）。 */
  skillSecretMeta:(entryId:string)=>{httpGuide?:MarketCatalogText;secretGroup?:string}
  skillSecretGroupMembers:(group:string)=>SkillSecretGroupMembers
- industryLoads:(endpoint:'industry-loads/create'|'industry-loads/list',payload:unknown)=>Promise<unknown>
- industryPrepare:(endpoint:'industry-loads/readiness'|'industry-loads/prepare',payload:unknown)=>Promise<unknown>
+ industryLoads:(endpoint:'industry-loads/create'|'industry-loads/list',payload:unknown,management:ResourceManagementAuthorization)=>Promise<unknown>
+ industryPrepare:(endpoint:'industry-loads/readiness'|'industry-loads/prepare',payload:unknown,management:ResourceManagementAuthorization,signal:AbortSignal)=>Promise<unknown>
  currentSpace:()=>Promise<{id:string;name:string;version:number}>
  bundledExtensions:(endpoint:'bundled-extensions/list'|'bundled-extensions/set',payload:unknown)=>Promise<unknown>
  localModels:Pick<ReturnType<typeof createLocalModelsHandler>,'pullFacts'|'startPull'>
@@ -197,7 +198,7 @@ const secretWhere=(s:MarketCatalogSkillSecret)=>s.target==='bearer'?'Authorizati
 const secretTarget=(s:MarketCatalogSkillSecret)=>`${s.label['zh-CN']}：${secretWhere(s)}，发往 ${s.endpoints.flatMap(ep=>ep.pathPrefixes.map(prefix=>ep.origin+prefix)).join('、')}`
 type CandidateBase={fingerprint:string;addable:boolean;reason?:string;name:string;preview:MarketPreview}
 export type MarketCandidate=
- |CandidateBase&{kind:'catalog';entryId:string;entryKind:MarketCatalogEntry['kind'];version:string;treeHash:string;addedContentId:string|null;fileHashAlgorithm?:'git-blob';roleSkills?:string[];modelForm?:'cloud'|'local-general'|'local-specialist';modelUsage?:readonly string[]}
+ |CandidateBase&{kind:'catalog';entryId:string;entryKind:MarketCatalogEntry['kind'];version:string;treeHash:string;addedContentId:string|null;fileHashAlgorithm?:'git-blob';roleSkills?:string[];roleScope?:string;modelForm?:'cloud'|'local-general'|'local-specialist';modelUsage?:readonly string[]}
  |CandidateBase&{kind:'github';githubRequestId:string;owner:string;repo:string;ref:string;resolvedCommit:string;skillPaths:string[];skillPath?:string}
 const SCRIPT_EXT=/\.(?:sh|py|js|mjs|ts|ps1)$/i
 /** 只按正文与文件清单「声明性」分级：不是运行时网络监控。 */
@@ -256,7 +257,7 @@ function catalogCandidate(item:MarketCatalogListItem,secretPorts:SecretPorts):Ma
  const tools=entry.kind==='connector'?entry.connector.tools.map(tool=>tool.name):entry.requires.tools
  const name=entry.kind==='skill'?entry.skill.name:entry.kind==='solution'?entry.solution.title['zh-CN']:entry.kind==='dashboard'?entry.dashboard.title['zh-CN']:entry.kind==='role'?entry.role.title['zh-CN']:entry.kind==='model'?entry.model.title['zh-CN']:entry.connector.serverName
  const state=entry.kind==='connector'&&entry.compatibility.status!=='unsupported'?{addable:false,reason:'连接不能添加为内容，请用 teloa_mcp_connect 连接。'}:inconsistent?{addable:false,reason:'该技能的共享密钥说明不一致，请更新目录后重试。'}:addability(entry)
- return {kind:'catalog',entryId:entry.id,entryKind:entry.kind,version:entry.version,treeHash,addedContentId:item.addedContentId,...(entry.delivery==='upstream'&&entry.upstream.kind==='github'?{fileHashAlgorithm:'git-blob' as const}:{}),...(entry.kind==='role'?{roleSkills:entry.role.skills}:{}),...(entry.kind==='model'?{modelForm:entry.model.form,modelUsage:[...entry.model.usage]}:{}),fingerprint,addable:state.addable,...(state.reason===undefined?{}:{reason:state.reason}),name,
+ return {kind:'catalog',entryId:entry.id,entryKind:entry.kind,version:entry.version,treeHash,addedContentId:item.addedContentId,...(entry.delivery==='upstream'&&entry.upstream.kind==='github'?{fileHashAlgorithm:'git-blob' as const}:{}),...(entry.kind==='role'?{roleSkills:entry.role.skills,roleScope:entry.role.scope}:{}),...(entry.kind==='model'?{modelForm:entry.model.form,modelUsage:[...entry.model.usage]}:{}),fingerprint,addable:state.addable,...(state.reason===undefined?{}:{reason:state.reason}),name,
   preview:{source,license:entry.license.spdx,files,tier,domains,tools,dataEgress:domains.length>0||entry.requires.network,requiredSecrets,secretLabels,secretTargets,...(sharedWith?{secretSharedWith:sharedWith}:{}),compatibility:{status:entry.compatibility.status,conditions:conditionsText(entry)}}}
 }
 
@@ -506,7 +507,7 @@ function contentReceipt(value:unknown):ContentReceipt{
 }
 const undoOf=(kind:ContentReceipt['kind'])=>kind==='atomic-skill'?'能力 > 技能安装 中可停用（卸载与删除内容库资源为二期）':'内容库资源删除为二期；方案加载后可在 空间 > 行业方案 卸载'
 /** execute：添加（已添加则跳过）→ 真实预览逐文件核对 → 安装；核对失败时内容已添加但不安装，回执如实写 installed:false。 */
-async function executeAdd(ctx:AddContext,input:AddInput,requestId:string){
+async function executeAdd(ctx:AddContext,input:AddInput,requestId:string,employeeManagement:(scope:string|undefined)=>Promise<ResourceManagementAuthorization>){
  const candidate=await checkedCandidate(ctx,input)
  if(candidate.kind==='catalog'&&candidate.entryKind==='model'){
   if(candidate.modelForm==='local-general')return {entryId:candidate.entryId,guidance:'本机模型请用 teloa_model_prepare 发起下载申请，或到 设置 · 本地模型 操作。',next:{page:'settings/local-models',entryId:candidate.entryId}}
@@ -517,8 +518,10 @@ async function executeAdd(ctx:AddContext,input:AddInput,requestId:string){
   return {entryId:candidate.entryId,guidance:`模型不在会话里添加：请到 设置 · 模型 配置“${candidate.name}”（新建路由并填写密钥，密钥不经聊天）。`,next:{page:'settings/models'}}
  }
  if(candidate.kind==='catalog'&&candidate.entryKind==='role'){
+  const management=await employeeManagement(candidate.roleScope)
   // 不传 requestId：宿主按（本人, 条目, 版本）派生，重复添加同一条目返回 existing 与同一岗位；未完成的资源再添加一次即续做
-  const receipt=await ctx.ports.catalog('market-catalog/add',{entryId:candidate.entryId,version:candidate.version,kind:'role'})
+  const receipt=await ctx.ports.catalog('market-catalog/add',{entryId:candidate.entryId,version:candidate.version,kind:'role'},management)
+  await management.assertCurrent()
   const pending=isRecord(receipt)&&receipt.roleId===null&&receipt.status==='pending'&&isRecord(receipt.install)
   if(!isRecord(receipt)||!pending&&(typeof receipt.roleId!=='string'||!UUID.test(receipt.roleId)||(receipt.status!=='created'&&receipt.status!=='existing'))||!Array.isArray(receipt.skills)||receipt.skills.some(item=>typeof item!=='string')||receipt.install!==undefined&&!isRecord(receipt.install))throw hostBad('官方目录服务')
   return {roleId:receipt.roleId,status:receipt.status,skills:receipt.skills as string[],...(receipt.install===undefined?{}:{install:receipt.install}),next:typeof receipt.roleId==='string'?{page:'team',roleId:receipt.roleId}:{tool:'teloa_market_add',retry:'再添加一次继续未完成的资源'},undo:'团队 > 员工 > 暂停或退役'}
@@ -644,12 +647,13 @@ function loadInput(args:unknown):LoadInput{
  if(typeof row.contentId!=='string'||!UUID.test(row.contentId)||typeof row.expectedContentHash!=='string'||!/^[0-9a-f]{64}$/.test(row.expectedContentHash))throw bad('contentId 必须是 UUID，expectedContentHash 必须是 64 位十六进制摘要。')
  return {contentId:row.contentId.toLowerCase(),expectedContentHash:row.expectedContentHash}
 }
-type LoadContent={id:string;kind:string;hash:string;title:string;version:string;provides:{resourceId:string;kind:string}[]}
+type LoadContent={id:string;kind:string;hash:string;title:string;version:string;scope:string|undefined;provides:{resourceId:string;kind:string}[]}
 function loadContent(value:unknown):LoadContent{
  if(!isRecord(value)||typeof value.id!=='string'||typeof value.kind!=='string'||typeof value.hash!=='string'||typeof value.logicalId!=='string'||typeof value.version!=='string'||!Array.isArray(value.provides))throw hostBad('市场内容服务')
  const provides=value.provides.map(item=>{if(!isRecord(item)||typeof item.resourceId!=='string'||typeof item.kind!=='string')throw hostBad('市场内容服务');return {resourceId:item.resourceId,kind:item.kind}})
  const title=isRecord(value.metadata)&&typeof value.metadata.title==='string'&&value.metadata.title.trim()?value.metadata.title:value.logicalId
- return {id:value.id,kind:value.kind,hash:value.hash,title,version:value.version,provides}
+ const scope=isRecord(value.metadata)?value.metadata.scope??value.metadata.domain:undefined
+ return {id:value.id,kind:value.kind,hash:value.hash,title,version:value.version,scope:typeof scope==='string'?scope:undefined,provides}
 }
 type Space={id:string;name:string;version:number}
 function spaceRecord(value:unknown):Space{
@@ -657,17 +661,19 @@ function spaceRecord(value:unknown):Space{
  return {id:value.id,name:value.name,version:Number(value.version)}
 }
 /** pre 与 execute 共用：内容必须是行业方案且摘要与本人核对过的一致，再读当前空间的版本作为加载目标。 */
-async function checkedLoad(ports:MarketSessionToolsPorts,input:LoadInput):Promise<{content:LoadContent;space:Space}>{
+async function checkedLoad(ports:MarketSessionToolsPorts,input:LoadInput,management:ResourceManagementAuthorization):Promise<{content:LoadContent;space:Space}>{
  const content=loadContent(await ports.content('market-content/get',{contentId:input.contentId}))
  if(content.kind!=='industry-template')throw new WorkError('teloa/source-unavailable','该内容不是行业方案，不能加载到空间。')
  if(content.hash!==input.expectedContentHash)throw new WorkError('teloa/version-conflict','内容已变化，请重新核对后再加载。')
+ if(content.scope!==management.scope)throw new WorkError('teloa/forbidden','只能加载属于当前所选业务的方案。')
+ await management.assertCurrent()
  return {content,space:spaceRecord(await ports.currentSpace())}
 }
 const loadGroups:[string,string[]][]=[['员工',['role']],['知识',['knowledge']],['技能',['skill']],['数据源',['data-source']],['MCP 连接',['mcp']],['执行工具',['execution-tool']],['工作模板/计划',['work-template','plan']],['其他',['plugin','object-type','business-view','business-action']]]
 /** 确认卡：按 provides.kind 分组列出数量与标识（每组最多 5 个），全部来自内容仓记录。 */
 function loadReason(content:LoadContent,space:Space,prior:string):string{
  const groups=loadGroups.map(([label,kinds])=>{const ids=content.provides.filter(item=>kinds.includes(item.kind)).map(item=>item.resourceId);return ids.length?`${label} ${ids.length}（${ids.slice(0,5).join('、')}${ids.length>5?'…':''}）`:''}).filter(Boolean)
- return `${prior}确认把行业方案“${content.title} ${content.version}”加载到本人空间“${space.name}”？将创建：${groups.length?groups.join('、'):'无'}。数据源 / 连接 / 扩展加载后仍需在页面单独授权。`
+ return `${prior}确认把行业方案“${content.title} ${content.version}”加载到本人空间“${space.name}”的当前业务“${content.scope}”？将创建${groups.length?groups.join('、'):'零项资源'}。数据源 / 连接 / 扩展加载后仍需在页面单独授权。`
 }
 type LoadRecord={id:string;space:{id:string;name:string;version:number;scope:string};items:{kind:string;title:string;status:string}[]}
 function loadRecord(value:unknown):LoadRecord{
@@ -676,9 +682,10 @@ function loadRecord(value:unknown):LoadRecord{
  return {id:value.id,space:{id:value.space.id,name:value.space.name,version:value.space.version,scope:value.space.scope},items}
 }
 /** execute：目标固定为本人当前空间（existing + 读到的版本）；空间版本冲突由 handler 抛 version-conflict 原样透传，重试会重新读取版本。 */
-async function executeLoad(ports:MarketSessionToolsPorts,input:LoadInput,requestId:string){
- const {content,space}=await checkedLoad(ports,input)
- const record=loadRecord(await ports.industryLoads('industry-loads/create',{requestId,contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}}))
+async function executeLoad(ports:MarketSessionToolsPorts,input:LoadInput,requestId:string,management:ResourceManagementAuthorization){
+ const {content,space}=await checkedLoad(ports,input,management)
+ const record=loadRecord(await ports.industryLoads('industry-loads/create',{requestId,contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}},management))
+ await management.assertCurrent()
  return {requestId,loadId:record.id,space:record.space,items:record.items,next:{tool:'teloa_industry_readiness',load:record.id},undo:'空间 > 行业方案 > 卸载（industry-loads/unload）'}
 }
 
@@ -704,15 +711,16 @@ function readinessLoadInput(args:unknown):string{
  if(!cleanText(row.load,200))throw bad('load 必须是加载 UUID 或方案名称片段。')
  return row.load.trim()
 }
-async function readinessLookup(ports:MarketSessionToolsPorts,load:string){
- const listed=await ports.industryLoads('industry-loads/list',{})
+async function readinessLookup(ports:MarketSessionToolsPorts,load:string,management:ResourceManagementAuthorization,signal:AbortSignal){
+ const listed=await ports.industryLoads('industry-loads/list',{},management)
  if(!isRecord(listed)||!Array.isArray(listed.items))throw hostBad('行业方案加载服务')
- const loads=listed.items.filter(isRecord).filter(row=>row.status==='active'&&typeof row.id==='string'&&typeof row.templateTitle==='string')
+ const loads=listed.items.filter(isRecord).filter(row=>row.scope===management.scope&&row.status==='active'&&typeof row.id==='string'&&typeof row.templateTitle==='string')
  const needle=load.toLowerCase()
  const matches=UUID.test(load)?loads.filter(row=>String(row.id).toLowerCase()===needle):loads.filter(row=>String(row.templateTitle).toLowerCase().includes(needle)||String(row.templateId??'').toLowerCase().includes(needle))
  if(matches.length===0)throw new WorkError('teloa/source-unavailable','没有找到匹配的已加载方案，请先用 teloa_industry_load 加载，或换个名称。')
  if(matches.length>1)return {candidates:matches.map(row=>({loadId:row.id,title:row.templateTitle,version:row.templateVersion}))}
- const readiness=readinessRecord(await ports.industryPrepare('industry-loads/readiness',{loadId:String(matches[0]!.id).toLowerCase()}))
+ const readiness=readinessRecord(await ports.industryPrepare('industry-loads/readiness',{loadId:String(matches[0]!.id).toLowerCase()},management,signal))
+ await management.assertCurrent()
  return {...readiness,expectedDigest:readiness.digest,next:readiness.counts.auto>0?{tool:'teloa_industry_prepare',loadId:readiness.loadId,expectedDigest:readiness.digest}:null,guide:PREPARE_GUIDE}
 }
 type PrepareInput={loadId:string;expectedDigest:string}
@@ -722,8 +730,8 @@ function prepareInput(args:unknown):PrepareInput{
  return {loadId:row.loadId.toLowerCase(),expectedDigest:row.expectedDigest}
 }
 /** pre 阶段复核：清单读自宿主 handler，摘要须与本人核对过的一致且至少有一项可自动完成，否则拒绝、不弹卡、不执行。 */
-async function checkedPrepare(ports:MarketSessionToolsPorts,input:PrepareInput):Promise<Readiness>{
- const readiness=readinessRecord(await ports.industryPrepare('industry-loads/readiness',{loadId:input.loadId}))
+async function checkedPrepare(ports:MarketSessionToolsPorts,input:PrepareInput,management:ResourceManagementAuthorization,signal:AbortSignal):Promise<Readiness>{
+ const readiness=readinessRecord(await ports.industryPrepare('industry-loads/readiness',{loadId:input.loadId},management,signal))
  if(readiness.loadId.toLowerCase()!==input.loadId)throw hostBad('方案准备服务')
  if(readiness.status!=='active')throw new WorkError('teloa/conflict','方案已卸载或已被升级替代，不能准备。')
  if(readiness.digest!==input.expectedDigest)throw new WorkError('teloa/version-conflict','方案状态已变化，请先用 teloa_industry_readiness 重新读取后再确认。')
@@ -768,8 +776,9 @@ function prepareReason(r:Readiness,prior:string):string{
  // 固定声明放在清单之前：清单只含清洗后的宿主标题，不能伪造成声明
  return `${prior}确认为行业方案${cardText(r.title)}版本${cardText(r.version)}一键准备？新建员工只在关联的资料、技能、连接与应用都已就绪时上岗，上岗会一并启用该员工的每日小结；本人主动暂停或修改过的员工不会自动恢复。密钥与授权只在页面填写，不要发到会话。将自动完成：${listing(r.rows,'auto','step',stepLabels,budget)}。${trusted}需要你到页面处理（不在此处完成）：${listing(r.rows,'needs-user','entry',entryLabels,budget)}。按需使用：${listing(r.rows,'optional','entry',entryLabels,budget)}。`
 }
-async function executePrepare(ports:MarketSessionToolsPorts,input:PrepareInput){
- const receipt=await ports.industryPrepare('industry-loads/prepare',{loadId:input.loadId,expectedDigest:input.expectedDigest})
+async function executePrepare(ports:MarketSessionToolsPorts,input:PrepareInput,management:ResourceManagementAuthorization,signal:AbortSignal){
+ const receipt=await ports.industryPrepare('industry-loads/prepare',{loadId:input.loadId,expectedDigest:input.expectedDigest},management,signal)
+ await management.assertCurrent()
  if(!isRecord(receipt)||!Array.isArray(receipt.results))throw hostBad('方案准备服务')
  // 最终清单读取失败时宿主回 null：结果照常返回，计数待刷新
  if(receipt.readiness===null)return {loadId:input.loadId,results:receipt.results,counts:null,guide:`已执行，但最新清单暂未读到，请稍后用 teloa_industry_readiness 重新读取。${PREPARE_GUIDE}`}
@@ -790,8 +799,17 @@ const modelPrepareParameters={entryId:{type:'string',required:true},variant:{typ
 
 /** 注册八个会话内市场工具；search / resolve / readiness 只读无确认，add / connect / load / prepare 必经本人原生确认卡。 */
 export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsPorts){
- const mcpGate=ports.businessAuthorization?createResourceManagementGate(ports.businessAuthorization,ports.owner):undefined
- const mcpManagement=async(exec:Exec,initial=false)=>{if(!mcpGate)throw new WorkError('teloa/forbidden','请在已选择业务的平台会话中管理应用连接。');return mcpGate(exec,initial)}
+ const gate=ports.businessAuthorization?createResourceManagementGate(ports.businessAuthorization,ports.owner):undefined
+ const manage=async(name:string,exec:Exec,initial=false)=>{
+  if(!gate)throw new WorkError('teloa/forbidden','请在已选择业务的平台会话中管理资源。')
+  return gate(exec,initial,name!=='teloa_industry_readiness')
+ }
+ const manageEmployee=async(exec:Exec,scope:string|undefined,initial=false)=>{
+  const management=await manage('teloa_market_add',exec,initial)
+  if(scope!==management.scope)throw new WorkError('teloa/forbidden','只能添加属于当前所选业务的员工。')
+  return management
+ }
+ const offProjection=ports.businessAuthorization?registerResourceManagementProjection(ctx,ports.businessAuthorization,[...managedMarketTools]):undefined
  // 原生审批前固定事实；执行只使用本次调用的批准快照，下载服务在写锁内再核对目标。
  const approvedModels=new WeakMap<Exec,PullFacts>()
  const approvedPrograms=new WeakMap<Exec,ManagedMcpProgram>()
@@ -799,10 +817,10 @@ export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsP
   {name:'teloa_model_prepare' as const,description:'将官方市场中的本机模型下载到已配置的 Ollama；本人确认后才开始，进度与取消入口在 设置 · 本地模型。仅接受本机模型资源，不能传地址或密钥；云端模型请到 设置 · 模型 配置。',parameters:modelPrepareParameters},
   {name:'teloa_market_search' as const,description:'按自然语言关键词、资源类型、行业或功能检索 Teloa 官方市场目录（含 Claude Code、Codex、DSH、OpenClaw、ClawHub、Hermes 等外部来源的资源）。只读；结果标明是否可添加（unsupported / 内置不可添加，连接请用 teloa_mcp_connect）。',parameters:searchParameters},
   {name:'teloa_market_resolve' as const,description:'把 GitHub 链接、market.teloa.ai 链接、目录资源 id 或资源名解析为待添加来源，返回预览（来源、许可、文件清单、校验值、按技能说明的网络访问）。只读，不添加；名称有歧义时返回候选列表。',parameters:resolveParameters},
-  {name:'teloa_market_add' as const,description:'把已解析的技能添加到当前 Teloa，并在本人确认后安装（一张确认卡；也可选择只添加，稍后安装）；把行业方案添加到本人内容库，加载到当前空间时会再次请求本人确认；把 AI 员工资源直接创建为暂停员工（一张确认卡）；模型资源不添加：本机通用模型引导到 teloa_model_prepare，云端模型引导到 设置 · 模型，本地语音返回市场原生准备入口。必须先用 teloa_market_resolve 取得 expectedFingerprint。IM 通道已内置，直接到 设置 · IM 通道 配置渠道；旧官方扩展入口仅用于兼容修复：candidate 传 {kind:\'bundled-extension\',extensionId:\'im-gateway\'}，不需要 expectedFingerprint（官方扩展候选不看 expectedFingerprint 与 install，传了也会忽略）；只兼容恢复加载（一张确认卡），不能停用内置消息功能；具体渠道在设置中管理。技能停用入口在能力页；卸载与删除内容库资源为二期。',parameters:addParameters},
+  {name:'teloa_market_add' as const,description:'把已解析的技能添加到当前 Teloa，并在本人确认后安装（一张确认卡；也可选择只添加，稍后安装）；把行业方案添加到本人内容库，加载到当前空间时会再次请求本人确认；在已选择且归属相符的业务中添加 AI 员工，员工保持暂停（一张确认卡）；模型资源不添加：本机通用模型引导到 teloa_model_prepare，云端模型引导到 设置 · 模型，本地语音返回市场原生准备入口。必须先用 teloa_market_resolve 取得 expectedFingerprint。IM 通道已内置，直接到 设置 · IM 通道 配置渠道；旧官方扩展入口仅用于兼容修复：candidate 传 {kind:\'bundled-extension\',extensionId:\'im-gateway\'}，不需要 expectedFingerprint（官方扩展候选不看 expectedFingerprint 与 install，传了也会忽略）；只兼容恢复加载（一张确认卡），不能停用内置消息功能；具体渠道在设置中管理。技能停用入口在能力页；卸载与删除内容库资源为二期。',parameters:addParameters},
   {name:'teloa_mcp_connect' as const,description:'按官方目录连接配方添加受管 MCP 连接；无需密钥的直接连接，需要密钥的只登记，密钥请在 市场 > 连接 > 连接设置 里填写，不要发到会话。撤销入口：市场 > 连接 > 删除。',parameters:mcpParameters},
-  {name:'teloa_industry_load' as const,description:'把已添加到本人内容库的行业方案加载到本人当前空间；确认卡会列出将创建的员工、知识、技能等对象。撤销入口：空间 > 行业方案 > 卸载。',parameters:loadParameters},
-  {name:'teloa_industry_readiness' as const,description:'读取本人某个已加载行业方案的「准备就绪」清单：哪些可一键完成、哪些要到页面处理（连接设置、技能信任、扩展）、哪些按需使用（任务模板、周期计划）。只读；load 为加载 UUID 或方案名称片段，命中多个时返回候选。',parameters:readinessParameters},
+  {name:'teloa_industry_load' as const,description:'把已添加到本人内容库且属于当前业务的行业方案加载到当前业务。确认卡列出将创建的员工、知识、技能等对象。可在行业方案页面卸载。',parameters:loadParameters},
+  {name:'teloa_industry_readiness' as const,description:'读取当前业务中已加载方案的准备清单，包括可自动完成、须到页面处理和按需使用的项目。load 为加载 UUID 或方案名称片段，命中多个时返回候选。',parameters:readinessParameters},
   {name:'teloa_industry_prepare' as const,description:'把已加载行业方案中能自动完成的项一次做完：启用资料、安装官方目录已审核、纯内容、无联网与执行权限的技能（确认卡逐项列出）、登记连接、创建员工并只让关联资料、技能、连接都就绪的新员工上岗（上岗会一并启用每日小结，原本暂停的员工不恢复），一张确认卡。必须先用 teloa_industry_readiness 取得 expectedDigest。密钥、授权、扩展、任务与计划不在此完成，结果里会给出页面入口。',parameters:prepareParameters},
  ] as const
  const quota=githubResolveQuota(),githubSources=githubSourceRegistry(ports.owner)
@@ -819,19 +837,26 @@ export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsP
    }
    if(name==='teloa_market_search')return JSON.stringify(await search(ports,searchInput(args)))
    if(name==='teloa_market_resolve'){const reference=resolveInput(args);return JSON.stringify(await resolve(githubContext(sessionId,exec),reference))}
-   if(name==='teloa_market_add'){const bundled=bundledAddInput(args);if(bundled)return JSON.stringify(await executeBundledAdd(ports,bundled));const input=addInput(args);return JSON.stringify(await executeAdd(githubContext(sessionId,exec),input,planRequestIdentity(ports.owner,sessionId,name,String(exec.callId))))}
-   if(name==='teloa_mcp_connect')return JSON.stringify(await executeConnect(ports,args,exec.signal,await mcpManagement(exec),approvedPrograms.get(exec)))
-   if(name==='teloa_industry_readiness')return JSON.stringify(await readinessLookup(ports,readinessLoadInput(args)))
-   if(name==='teloa_industry_prepare')return JSON.stringify(await executePrepare(ports,prepareInput(args)))
-   return JSON.stringify(await executeLoad(ports,loadInput(args),planRequestIdentity(ports.owner,sessionId,name,String(exec.callId))))
+   if(name==='teloa_market_add'){
+    const bundled=bundledAddInput(args);if(bundled)return JSON.stringify(await executeBundledAdd(ports,bundled))
+    return JSON.stringify(await executeAdd(githubContext(sessionId,exec),addInput(args),planRequestIdentity(ports.owner,sessionId,name,String(exec.callId)),scope=>manageEmployee(exec,scope)))
+   }
+   const management=await manage(name,exec)
+   if(name==='teloa_mcp_connect')return JSON.stringify(await executeConnect(ports,args,exec.signal,management,approvedPrograms.get(exec)))
+   if(name==='teloa_industry_readiness')return JSON.stringify(await readinessLookup(ports,readinessLoadInput(args),management,exec.signal))
+   if(name==='teloa_industry_prepare')return JSON.stringify(await executePrepare(ports,prepareInput(args),management,exec.signal))
+   return JSON.stringify(await executeLoad(ports,loadInput(args),planRequestIdentity(ports.owner,sessionId,name,String(exec.callId)),management))
   },label)
  }
  // 八个定义参数形状各不相同，按通用参数规格注册；参数校验在各自的 *Input 里做 exact 键校验
  for(const definition of definitions as readonly {name:typeof marketSessionToolNames[number];description:string;parameters:ParameterSchemaSpec}[])ctx.tools.register(defineTool({...definition,output,execute:(args,exec)=>execute(definition.name,args,exec)}))
- return ctx.on('tools/pre-execute',async(exec,next):Promise<PreToolDecision>=>{
+ const offExecution=ctx.on('tools/pre-execute',async(exec,next):Promise<PreToolDecision>=>{
   if(!names.has(exec.name))return next()
-  let sessionId:string
-  try{sessionId=await authorize(ports,exec,exec.arguments,exec.name)}catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法核对会话内安装身份。'}}
+  let sessionId:string,management:ResourceManagementAuthorization|undefined
+  try{
+   sessionId=await authorize(ports,exec,exec.arguments,exec.name)
+   if(managedMarketTools.has(exec.name))management=await manage(exec.name,exec,true)
+  }catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法核对会话内安装身份。'}}
   const decision=await next()
   if(decision.kind==='deny'||exec.name==='teloa_market_search'||exec.name==='teloa_market_resolve'||exec.name==='teloa_industry_readiness')return decision
   if(exec.name==='teloa_model_prepare'){
@@ -856,6 +881,7 @@ export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsP
     }
     const input=addInput(exec.arguments),ctx=githubContext(sessionId,exec)
     const candidate=await safePlanOperation(()=>checkedCandidate(ctx,input),label)
+    if(candidate.kind==='catalog'&&candidate.entryKind==='role')await manageEmployee(exec,candidate.roleScope,true)
     // 模型条目只回设置页引导、不调用任何写端口：沿用原生判定，不另弹卡
     if(candidate.kind==='catalog'&&candidate.entryKind==='model')return decision
     // 已添加且要安装：此刻就能取到真实 bundleHash / trustHash，写进卡片
@@ -866,8 +892,7 @@ export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsP
   }
   if(exec.name==='teloa_mcp_connect'){
    try{
-    const management=await mcpManagement(exec,true)
-    const entry=await safePlanOperation(()=>connectorFor(ports,exec.arguments,true,exec.signal,management),label)
+    const entry=await safePlanOperation(()=>connectorFor(ports,exec.arguments,true,exec.signal,management!),label)
     if(entry.connector.recipe.transport==='stdio'){
      const preview=await ports.mcp('mcp-connections/program',{catalogId:entry.id},exec.signal,management)
      if(!isRecord(preview))throw hostBad('本地程序说明')
@@ -880,13 +905,14 @@ export function registerMarketSessionTools(ctx:Context,ports:MarketSessionToolsP
   }
   if(exec.name==='teloa_industry_prepare'){
    try{
-    const input=prepareInput(exec.arguments),readiness=await safePlanOperation(()=>checkedPrepare(ports,input),label)
+    const input=prepareInput(exec.arguments),readiness=await safePlanOperation(()=>checkedPrepare(ports,input,management!,exec.signal),label)
     return {kind:'ask',reason:prepareReason(readiness,decision.kind==='ask'?`原生规则同时要求确认：${decision.reason} `:'')}
    }catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法读取方案准备清单，已拒绝执行。'}}
   }
   try{
-   const input=loadInput(exec.arguments),{content,space}=await safePlanOperation(()=>checkedLoad(ports,input),label)
+   const input=loadInput(exec.arguments),{content,space}=await safePlanOperation(()=>checkedLoad(ports,input,management!),label)
    return {kind:'ask',reason:loadReason(content,space,decision.kind==='ask'?`原生规则同时要求确认：${decision.reason} `:'')}
   }catch(error){return {kind:'deny',reason:error instanceof WorkError?error.message:'无法读取行业方案内容，已拒绝加载。'}}
  })
+ return ()=>{offExecution();offProjection?.()}
 }

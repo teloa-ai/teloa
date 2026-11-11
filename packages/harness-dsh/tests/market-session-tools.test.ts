@@ -749,13 +749,17 @@ test('mcp_connect：oauth（unsupported）按 auth.reason 拒绝；同 serverNam
 
 // ---- 功能验证：teloa_industry_load ----
 const loadId='77777777-7777-4777-8777-777777777777',spaceId='33333333-3333-4333-8333-333333333333'
-const solutionContent={id:contentId,ownerId:owner,kind:'industry-template',hash:hex('c'),baseHash:hex('c'),manifestPath:'teloa.json',logicalId:'soc',version:'1.2.0',metadata:{format:'teloa.business-package/v2',id:'soc',title:'安全运营 SOC',version:'1.2.0'},trust:{},trustHash:hex('d'),
+const solutionContent={id:contentId,ownerId:owner,kind:'industry-template',hash:hex('c'),baseHash:hex('c'),manifestPath:'teloa.json',logicalId:'soc',version:'1.2.0',metadata:{format:'teloa.business-package/v5',id:'soc',title:'安全运营 SOC',version:'1.2.0',scope:'SOC'},trust:{},trustHash:hex('d'),
  provides:[{resourceId:'t1-analyst',kind:'role',version:'1.0.0',path:'roles/t1.json'},{resourceId:'t2-analyst',kind:'role',version:'1.0.0',path:'roles/t2.json'},{resourceId:'triage-guide',kind:'knowledge',version:'1.0.0',path:'k/a.md'},{resourceId:'phishing-triage',kind:'skill',version:'1.0.0',path:'skills/p/SKILL.md'},{resourceId:'siem',kind:'data-source',version:'1.0.0',path:'ds/siem.json'},{resourceId:'ticketing',kind:'mcp',version:'1.0.0',path:'mcp/t.json'},{resourceId:'blocker',kind:'execution-tool',version:'1.0.0',path:'tools/b.json'},{resourceId:'daily-triage',kind:'work-template',version:'1.0.0',path:'w/d.json'},{resourceId:'weekly-report',kind:'plan',version:'1.0.0',path:'p/w.json'},{resourceId:'alert',kind:'object-type',version:'1.0.0',path:'o/a.json'}],references:[],createdAt:'2026-09-25T00:00:00.000Z',files:[]}
 const loadRecord=(payload:Record<string,any>)=>({id:loadId,ownerId:owner,contentId:payload.contentId,contentHash:payload.contentHash,templateId:'soc',templateVersion:'1.2.0',templateTitle:'安全运营 SOC',domain:'soc',scope:'soc',description:'d',targetVersion:1,space:{id:payload.target.spaceId,name:'我的空间',version:2,scope:'soc'},items:[{localId:'t1-analyst',instanceId:'88888888-8888-4888-8888-888888888888',kind:'role',title:'T1 分析师',version:'1.0.0',required:true,status:'pending-adapter'},{localId:'triage-guide',instanceId:'99999999-9999-4999-8999-999999999999',kind:'knowledge',title:'分诊指南',version:'1.0.0',required:true,status:'active'}],relations:[],entrypoints:[],createdAt:'2026-09-25T00:00:00.000Z',mappingHash:hex('e'),status:'active'})
 function loadPorts(options:{content?:Record<string,unknown>;createError?:Error}={}):Partial<MarketSessionToolsPorts>{
  return {
   content:async(endpoint)=>{if(endpoint!=='market-content/get')throw Error('未接通');return options.content??solutionContent},
-  industryLoads:async(_endpoint,payload)=>{if(options.createError)throw options.createError;return loadRecord(payload as Record<string,any>)},
+  industryLoads:async(_endpoint,payload,management)=>{
+   if(options.createError)throw options.createError
+   const load=loadRecord(payload as Record<string,any>)
+   return {...load,scope:management.scope,space:{...load.space,scope:management.scope}}
+  },
  }
 }
 const loadArgs={contentId,expectedContentHash:hex('c')}
@@ -782,7 +786,7 @@ test('industry_load：确认卡按资源类型分组列出数量与标识；exec
  const create=e.calls.find(([endpoint])=>endpoint==='industry-loads/create')![1] as Record<string,any>
  assert.deepEqual(Object.keys(create).sort(),['contentHash','contentId','requestId','target']);assert.deepEqual(create.target,{kind:'existing',spaceId,expectedVersion:1});assert.equal(create.contentHash,hex('c'))
  const body=json(result)
- assert.equal(body.loadId,loadId);assert.equal(body.requestId,create.requestId);assert.deepEqual(body.space,{id:spaceId,name:'我的空间',version:2,scope:'soc'});assert.deepEqual(body.items,[{kind:'role',title:'T1 分析师',status:'pending-adapter'},{kind:'knowledge',title:'分诊指南',status:'active'}]);assert.match(body.undo,/卸载/)
+ assert.equal(body.loadId,loadId);assert.equal(body.requestId,create.requestId);assert.deepEqual(body.space,{id:spaceId,name:'我的空间',version:2,scope:'SOC'});assert.deepEqual(body.items,[{kind:'role',title:'T1 分析师',status:'pending-adapter'},{kind:'knowledge',title:'分诊指南',status:'active'}]);assert.match(body.undo,/卸载/)
  await e.call('teloa_industry_load',loadArgs,'stable')
  const ids=e.calls.filter(([endpoint])=>endpoint==='industry-loads/create').map(([,payload])=>(payload as {requestId:string}).requestId)
  assert.equal(ids.length,2);assert.equal(ids[0],ids[1])
@@ -803,7 +807,7 @@ test('八个会话内安装工具都不在岗位授权白名单、不在自授�
   assert.equal((selfAuthorizedToolNames as readonly string[]).includes(name),false,name)
  }
  // 固定运行资料和方法的只读加载可自授权，市场安装工具仍必须排除；清单保持精确核对。
- assert.deepEqual([...selfAuthorizedToolNames],[roleMemoryProposalToolName,...roleDailyDigestToolNames,groupAttachToolName,groupReactToolName,groupMentionToolName,'teloa_knowledge_read','teloa_skill_load','teloa_project_knowledge_list','teloa_project_knowledge_read'])
+ assert.deepEqual([...selfAuthorizedToolNames],[roleMemoryProposalToolName,...roleDailyDigestToolNames,groupAttachToolName,groupReactToolName,groupMentionToolName,'teloa_knowledge_read','teloa_skill_load','teloa_project_knowledge_list','teloa_project_knowledge_read','teloa_project_artifact_read','teloa_project_knowledge_search'])
  const ctx=new Context();t.after(()=>ctx.fiber.dispose())
  await ctx.plugin(LlmRuntime);await ctx.plugin(SystemPrompt);await ctx.plugin(ToolRuntime);await ctx.plugin(SessionStore);await ctx.plugin(SessionProjectionRegistry);await ctx.plugin(AgentRegistry);await ctx.plugin(AgentLoop,{agents:[]})
  assert.doesNotThrow(()=>registerTaskToolGuard(ctx,async()=>null,[...selfAuthorizedToolNames]))
@@ -992,13 +996,48 @@ const readinessBody=(digest=hex('9'),auto=true,extra=0,status='active',title='�
  {itemInstanceId:'55555555-5555-4555-8555-555555555555',kind:'role',title:'T1 分析师',state:auto?'auto':'ready',step:auto?'role':null,entry:null},
  {itemInstanceId:'44444444-4444-4444-8444-444444444444',kind:'mcp',title:'SIEM',state:'needs-user',step:null,entry:'connector-settings'},
  {itemInstanceId:'66666666-6666-4666-8666-666666666666',kind:'work-template',title:'告警研判',state:'optional',step:null,entry:'task-form'}]})
-function preparePorts(options:{auto?:boolean;loads?:unknown[];extra?:number;status?:string;title?:string;version?:string;rowTitle?:string;finalMissing?:boolean}={}):Partial<MarketSessionToolsPorts>{
+function preparePorts(options:{auto?:boolean;loads?:Record<string,unknown>[];extra?:number;status?:string;title?:string;version?:string;rowTitle?:string;finalMissing?:boolean}={}):Partial<MarketSessionToolsPorts>{
  const body=readinessBody(hex('9'),options.auto??true,options.extra??0,options.status,options.title,options.version,options.rowTitle)
  return {
-  industryLoads:async endpoint=>{if(endpoint!=='industry-loads/list')throw Error('未接通');return {items:options.loads??[{id:loadId,status:'active',templateId:'soc',templateTitle:'安全运营 SOC',templateVersion:'1.2.0'}]}},
+  industryLoads:async endpoint=>{
+   if(endpoint!=='industry-loads/list')throw Error('未接通')
+   const items=options.loads??[{id:loadId,status:'active',templateId:'soc',templateTitle:'安全运营 SOC',templateVersion:'1.2.0'}]
+   return {items:items.map(item=>({scope:'SOC',...item}))}
+  },
   industryPrepare:async endpoint=>endpoint==='industry-loads/readiness'?body:{loadId,digest:body.digest,results:[{itemInstanceId:K1,title:'分诊指南',step:'knowledge',outcome:'done',code:null,message:null}],readiness:options.finalMissing?null:readinessBody(hex('8'),false)},
  }
 }
+
+test('未选业务隐藏整包工具，审批后换域拒绝，目录员工和准备清单按当前业务处理',async t=>{
+ let scope='general',version=1
+ const businessAuthorization=businessManagementFixture(owner,{context:async sessionId=>({sessionId,scopeId:scope,roleId:null,version,locked:true})})
+ const loadForOtherTeam={id:loadId,status:'active',scope:'AppSec',templateId:'appsec',templateTitle:'应用安全',templateVersion:'1.2.0'}
+ const e=await setup({...loadPorts(),...preparePorts({loads:[loadForOtherTeam]}),businessAuthorization})
+ t.after(()=>e.ctx.fiber.dispose())
+ const managed=['teloa_industry_load','teloa_industry_readiness','teloa_industry_prepare','teloa_mcp_connect']
+ const visible=async()=>(await e.ctx.systemPrompt.assemble({agent:e.agent,scope:e.agent})).tools.map(tool=>tool.name)
+ assert.ok((await visible()).every(name=>!managed.includes(name)))
+ assert.ok((await visible()).includes('teloa_market_search'))
+ assert.equal((await e.call('teloa_industry_load',loadArgs)).isError,true)
+ assert.equal((await e.call('teloa_industry_readiness',{load:loadId})).isError,true)
+ assert.equal((await e.call('teloa_industry_prepare',{loadId,expectedDigest:hex('9')})).isError,true)
+ assert.equal(e.calls.length,0)
+ const role=catalogAdd(socT1.id,roleArtifact.treeHash)
+ assert.equal((await e.call('teloa_market_add',role)).isError,true)
+ scope='AppSec';version++
+ const scopedTools=await visible()
+ assert.ok(managed.every(name=>scopedTools.includes(name)))
+ assert.equal((await e.call('teloa_market_add',role)).isError,true)
+ assert.equal((await e.call('teloa_industry_load',loadArgs)).isError,true)
+ scope='SOC';version++
+ assert.equal((await e.call('teloa_industry_readiness',{load:loadId})).isError,true)
+ let approvals=0
+ e.ctx.provide('approval',{request:async()=>{approvals++;scope='AppSec';version++;return 'allowed-once'}})
+ const calls:[string,Record<string,unknown>][]=[['teloa_industry_load',loadArgs],['teloa_industry_prepare',{loadId,expectedDigest:hex('9')}],['teloa_market_add',role]]
+ for(const [name,args] of calls){scope='SOC';version++;assert.equal((await e.call(name,args)).isError,true)}
+ assert.equal(approvals,3)
+ assert.ok(e.calls.every(([endpoint])=>!['industry-loads/create','industry-loads/prepare','market-catalog/add'].includes(endpoint)))
+})
 
 test('industry_readiness：按名称或 UUID 只读查询、不弹卡；多命中给候选；无命中报错',async t=>{
  const e=await setup(preparePorts());t.after(()=>e.ctx.fiber.dispose());const reasons=approve(e)

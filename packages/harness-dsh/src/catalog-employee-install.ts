@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,type MarketCatalogRoleEntry} from '@teloa/contract'
+import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
 
 /**
  * 单个目录 AI 员工的完整资源安装（不另建运行引擎）：复用固定内容 → 行业加载 → 方法安装 → 原一键准备这条既有链路。
@@ -73,7 +74,7 @@ export function catalogEmployeeResourceState(row:Row):CatalogEmployeeResourceSta
  return row.entry==='plugin'&&row.reason!=='failed'?'needs-user':'failed'
 }
 
-export function createCatalogEmployeeInstaller(owner:string,get:()=>Promise<CatalogEmployeePorts>){
+export function createCatalogEmployeeInstaller(owner:string,get:(management?:ResourceManagementAuthorization)=>Promise<CatalogEmployeePorts>){
  // 同一条目版本串行：并发添加共用一次执行，只建一位员工。
  const lanes=new Map<string,Promise<CatalogEmployeeReceipt|LegacyCatalogRoleReceipt>>()
  const run=async(ports:CatalogEmployeePorts,entry:MarketCatalogRoleEntry):Promise<CatalogEmployeeReceipt|LegacyCatalogRoleReceipt>=>{
@@ -154,13 +155,19 @@ export function createCatalogEmployeeInstaller(owner:string,get:()=>Promise<Cata
   const next:CatalogEmployeeNext|null=resources.some(row=>row.state==='conflict')?'review':!installed?'retry':!methodsBound?'review':resources.some(row=>row.state==='needs-user')?'connect':role?.state==='paused'?'resume':null
   return {roleId,status:roleId===null?'pending':at.roleId?'existing':'created',skills:[...bound],install:{complete,loadId:load.id,roleState:role?String(role.state):null,next,resources}}
  }
- return async(input:{entryId:string;version:string}):Promise<CatalogEmployeeReceipt|LegacyCatalogRoleReceipt>=>{
+ return async(input:{entryId:string;version:string},management?:ResourceManagementAuthorization):Promise<CatalogEmployeeReceipt|LegacyCatalogRoleReceipt>=>{
   if(typeof owner!=='string'||!owner.trim())throw new WorkError('teloa/forbidden','需要有效的本人身份。')
-  const ports=await get(),entry=ports.entry(input.entryId)
+  const ports=await get(management),entry=ports.entry(input.entryId)
+  if(management&&management.scope!==entry.role.scope)throw new WorkError('teloa/forbidden','只能添加属于当前所选业务的员工。')
   if(input.version!==entry.version)throw new WorkError('teloa/version-conflict','目录条目已更新，请重新预览后再添加。')
   const key=entry.id+'@'+entry.version
   const previous=lanes.get(key)
-  const running=(previous?previous.catch(()=>undefined):Promise.resolve()).then(()=>run(ports,entry))
+  const running=(previous?previous.catch(()=>undefined):Promise.resolve()).then(async()=>{
+   await management?.assertCurrent()
+   const result=await run(ports,entry)
+   await management?.assertCurrent()
+   return result
+  })
   lanes.set(key,running)
   void running.catch(()=>undefined).finally(()=>{if(lanes.get(key)===running)lanes.delete(key)})
   return running

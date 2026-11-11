@@ -28,7 +28,7 @@ import {
  BusinessResourceDraftService,ConversationWorkService,ProjectRuntimeService,ProjectService,TeamConfigurationRevisionService,resolveRoleIndustryRunSkillBindings,
  ApplicationAdoptionService,KnowledgeAdoptionService,ResourceService,IndustryReferenceCatalog,
  MarketLibraryService,IndustryKnowledgeService,ApplicationAccessService,RoleLifecycleService,RoleToolGrantService,
- TaskService,TaskRunService,ObjectConversationService,validateApplicationGrants,
+ BusinessTaskService,IndustryWorkSource,TaskService,TaskRunService,ObjectConversationService,validateApplicationGrants,
 } from '@teloa/backend'
 import {SkillSelectionService} from '../../backend/src/market/skill-selection-changes.ts'
 import {SkillAvailabilityService} from '../../backend/src/market/skill-availability.ts'
@@ -47,6 +47,9 @@ import {createApplicationAdoptionApi} from '../../client/ui-workbench/src/client
 import {createKnowledgeAdoptionApi} from '../../client/ui-workbench/src/client/knowledge-adoption-api.ts'
 import {createApplicationAdoptionHandler} from '../src/application-adoptions.ts'
 import {createKnowledgeAdoptionHandler} from '../src/knowledge-adoptions.ts'
+import {createMarketLibraryHandler} from '../src/market-library.ts'
+import {createIndustryLoadsHandler} from '../src/industry-loads.ts'
+import {createMarketLibraryApi} from '../../client/ui-workbench/src/client/market-library-api.ts'
 import {applicationMaterialStore} from '../src/application-credentials.ts'
 import {memoryCredentialPort} from '../src/managed-mcp-credentials.ts'
 import {executeApplicationCall} from '../src/application-tool.ts'
@@ -217,8 +220,36 @@ test('超过连接池容量的同请求并发可完成且只生成一次；独�
  await assert.rejects(e.edits.save(e.owner,e.input,authority()),{code:'teloa/storage-corrupt'});assert.equal(await count(e.owner),6)
 })
 
-test('业务对话恢复对象、视图和 Skill 关联草稿；依赖、项目及授权复核通过后原子采用',{timeout:45_000},async t=>{
+test('业务对话整体采用对象、视图、Skill 和市场模块；页面升级后可由对话回退',{timeout:60_000},async t=>{
  const e=await fixture(t,false,true),ctx=e.ctx,configured=e.configured!,scope=configured.scope,owner=e.owner
+ const library=new MarketLibraryService(pool,e.market,identity)
+ const marketRpc=createMarketLibraryHandler(owner,async()=>library,async()=>e.loads),page=createMarketLibraryApi(marketRpc,undefined,randomUUID)
+ const resource=(id:string,kind:string,title:string)=>({id,kind,title,identity:{namespace:'example.ticket-review',name:id},
+  version:'1.0.0',required:true,source:{kind:'local',path:id+'.json'}})
+ const definitions=[resource('review','business-action','复核工单'),resource('review-work','work-template','工单复核任务'),
+  resource('daily','plan','每日复核'),resource('ledger','data-source','工单账目'),resource('reviewer','role','工单复核员')]
+ const install=async(version:string,resourceIds:string[])=>{
+  const manifest={format:'teloa.business-package/v5',id:'ticket-review',identity:{namespace:'example.teams',name:'ticket-review'},
+   title:'工单复核包',version,domain:'operations',scope:'publisher',description:'工单复核及固定依赖',
+   resources:definitions.map(item=>item.id==='review'?{...item,version}:item),relations:[],entrypoints:['review-work']}
+  const file=(path:string,body:unknown)=>({path,bytes:encoder.encode(JSON.stringify(body))})
+  const {content}=await e.market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:manifest.title},
+   manifestPath:'teloa.json',files:[file('teloa.json',manifest),
+    file('review.json',{format:'teloa.business-action/v1',id:'review',version,domain:'publisher',title:'复核工单',objectType:'ticket',
+     target:{kind:'work-template',localId:'review-work'},inputs:[{from:'field',field:'total'}]}),
+    file('review-work.json',{format:'teloa.work-template/v1',id:'review-work',version:'1.0.0',title:'工单复核任务',domain:'general',
+     description:'复核工单金额',requirements:['金额'],output:'复核结果',skills:[]}),
+    file('daily.json',{format:'teloa.plan/v1',version:'1.0.0',title:'每日复核',workTemplate:'review-work',dataScope:'工单',
+     trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Shanghai'}}),
+    file('ledger.json',{format:'teloa.data-source/v1',sourceId:'ticket-ledger',scopes:[scope]}),
+    file('reviewer.json',{format:'teloa.role/v1',kind:'employee',name:'工单复核员',duty:'复核工单',dataScope:'工单资料',executionScope:'复核金额',
+     runtimeConfig:{agentPresetId:'security-analyst'}}),
+   ],references:[]})
+  return (await page.install({contentId:content.id,contentHash:content.hash},resourceIds)).resources
+ }
+ const installed=await install('1.0.0',definitions.map(item=>item.id)),teamResources=installed.map(item=>item.entry.id).sort()
+ const actionEntry=installed.find(item=>item.localId==='review')!.entry
+ const updatedEntry=(await install('2.0.0',['review']))[0]!.entry
  for(const plugin of [LlmRuntime,SystemPrompt,ToolRuntime,SessionStore,SessionProjectionRegistry,AgentRegistry])await ctx.plugin(plugin)
  await ctx.plugin(AgentLoop,{agents:[]})
  const projects=new ProjectService(pool,identity),runtime=new ProjectRuntimeService(pool,identity,{
@@ -257,6 +288,7 @@ test('业务对话恢复对象、视图和 Skill 关联草稿；依赖、项目�
  }}
  const resources=new ResourceService(pool,new IndustryReferenceCatalog(pool,e.market,e.loads),identity)
  const makeService=()=>new BusinessResourceDraftService(pool,identity,{...configured,configuration,edits:e.edits,adoptions:e.adoptions,
+  library,loads:e.loads,
   applications:new ApplicationAdoptionService(pool,e.market,identity),knowledge:new KnowledgeAdoptionService(pool,resources,identity),
  })
  t.after(registerBusinessResourceDraftTools(ctx,{authorization:tools,service:async()=>makeService(),admitText:groupMessageSecretGate(()=>['stored-private-value'])}))
@@ -264,6 +296,8 @@ test('业务对话恢复对象、视图和 Skill 关联草稿；依赖、项目�
  t.after(registerResourceManagementProjection(ctx,tools,businessResourceDraftToolNames))
  const history=new TeamConfigurationRevisionService(pool),current=()=>history.current(configured.actor,{scope})
  const original=await current(),contentCount=await count(owner),originalConfig=await configured.configuration.current(configured.actor,{scope})
+ const otherTeam=()=>history.current({ownerId:owner,scopeIds:['AppSec']},{scope:'AppSec'})
+ const originalOther=await otherTeam(),loadCount=await count(owner,'teloa_industry_loads')
  const installedInTeam=async()=>{
   const db=await pool.connect()
   try{return (await resolveRoleIndustryRunSkillBindings(db,owner,scope,e.employeeId!,['original-flow'])).bindings[0]!.installationId}
@@ -274,18 +308,26 @@ test('业务对话恢复对象、视图和 Skill 关联草稿；依赖、项目�
   assert.deepEqual(await current(),original)
   assert.deepEqual(await configured.configuration.current(configured.actor,{scope}),originalConfig)
   assert.equal(await installedInTeam(),e.initial.id)
+  assert.equal(await count(owner,'teloa_industry_loads'),loadCount)
+  assert.equal(await count(owner,'teloa_market_team_adoption_requests'),0)
  }
  const trial=await chat('试改工单金额字段和关联 Skill，先保存草稿')
  const visible=async(agent:typeof trial.agent)=>(await ctx.systemPrompt.assemble({agent,scope:agent})).tools.map(tool=>tool.name)
  for(const name of businessResourceDraftToolNames)assert.ok((await visible(trial.agent)).includes(name))
  const unscoped=await chat('核对当前工具','general')
  assert.ok((await visible(unscoped.agent)).every(name=>!(businessResourceDraftToolNames as readonly string[]).includes(name)))
+ const discovery={mode:'team-resource-candidates',kind:'business-action',query:'复核工单'}
+ assert.deepEqual((await trial.invoke('versions',discovery)).items.map((item:{entryId:string})=>item.entryId).sort(),[actionEntry.id,updatedEntry.id].sort())
+ assert.equal((await unscoped.call('versions',discovery)).isError,true)
+ assert.equal((await trial.call('versions',{...discovery,scope:'AppSec'})).isError,true)
+ assert.equal((await trial.call('save',{title:'伪造业务范围',expectedRevision:0,changesJson:JSON.stringify({teamResources:{scope:'AppSec',entryIds:teamResources}})})).isError,true)
+ await assert.rejects(page.teamResourceAdoptions.preview(scope,[actionEntry.id]),(error:unknown)=>error instanceof WorkError&&error.code==='teloa/conflict')
  const nextObject={...configured.object,version:'1.1.0',fields:configured.object.fields.map(field=>field.name==='amount'?{...field,name:'total'}:field)}
  const nextView={...configured.view,version:'1.1.0',measures:[{...configured.view.measures[0],field:'total'}]}
  const {requestId:_,...edit}=e.input
  const requirements=[{kind:'object-type',id:'ticket',fields:['total']},{kind:'view',id:'total-amount'}]
  const first=await trial.invoke('save',{title:'工单金额',expectedRevision:0,changesJson:JSON.stringify({
-  patch:{upsertDefinitions:[{kind:'object-type',definition:nextObject}]},skills:[{...edit,requires:requirements}],
+  patch:{upsertDefinitions:[{kind:'object-type',definition:nextObject}]},skills:[{...edit,requires:requirements}],teamResources,
  })})
  const draftId=first.draftId,previewInput={draftId,expectedRevision:first.revision}
  assert.equal(first.status,'draft')
@@ -296,6 +338,7 @@ test('业务对话恢复对象、视图和 Skill 关联草稿；依赖、项目�
  const recovered=await resumed.invoke('drafts',{draftId,installationId:e.id,definitionId:'ticket'})
  assert.equal(recovered.skill.input.body,edit.body)
  assert.deepEqual(recovered.definitions[0].definition,nextObject)
+ assert.deepEqual(recovered.teamResources,teamResources)
  const revised=await resumed.invoke('save',{draftId,expectedRevision:first.revision,changesJson:JSON.stringify({
   patch:{upsertDefinitions:[{kind:'view',definition:nextView}]},
  })})
@@ -303,6 +346,9 @@ test('业务对话恢复对象、视图和 Skill 关联草稿；依赖、项目�
  const preview=await resumed.invoke('preview',previewArgs),apply={...previewArgs,previewDigest:preview.previewDigest}
  assert.ok(preview.configuration.changes.rows.length>0)
  assert.deepEqual(preview.skillChanges[0].requires,requirements)
+ assert.deepEqual(preview.teamResourceChanges.map((item:{entryId:string})=>item.entryId),teamResources)
+ assert.equal(preview.teamResourceChanges.find((item:{entryId:string})=>item.entryId===actionEntry.id).dependencies[0].kind,'work-template')
+ assert.equal(preview.teamResourceChanges.find((item:{title:string})=>item.title==='工单账目').connectionsToPrepare,1)
  await unchanged();assert.equal(await count(owner),contentCount)
 
  const wrongProject=await chat('从另一项目尝试采用',scope,other.id),wrongDomain=await chat('从另一业务尝试采用','AppSec')
@@ -350,9 +396,81 @@ test('业务对话恢复对象、视图和 Skill 关联草稿；依赖、项目�
  assert.equal((await e.adoptions.directory(owner,{targetInstallationId:e.id},authority('AppSec'))).items[0]!.current.installationId,e.initial.id)
  assert.equal((await e.selection.get(owner,{nativeName:'original-flow'})).installationId,e.initial.id)
  assert.equal(await readFile(e.files.path(e.id),'utf8'),e.original)
- assert.equal(await count(owner),contentCount+1)
+ assert.equal(await count(owner),contentCount+1+teamResources.length)
+ assert.equal(await count(owner,'teloa_industry_loads'),loadCount+teamResources.length)
+ assert.equal(await count(owner,'teloa_market_team_adoption_requests'),1)
+ assert.equal(result.appliedBy.sessionId,final.agent.session.id)
+ assert.deepEqual(result.teamResources.items.map((item:{entryId:string})=>item.entryId),teamResources)
+ const businessTasks=new BusinessTaskService(pool,identity,new TaskService(pool,identity),{definitions:configured.definitions,loads:e.loads,
+  works:new IndustryWorkSource(e.market,e.loads)})
+ const activeAction=async()=>(await businessTasks.actions(configured.actor,{scope,type:'ticket'})).items.find(item=>item.id==='review')!
+ const originalAction=await activeAction()
+ assert.equal(originalAction.available,true)
  assert.equal((await final.call('apply',{draftId:parallel.draftId,expectedRevision:parallel.revision,previewDigest:stalePreview.previewDigest})).isError,true)
  assert.deepEqual((await final.invoke('drafts',{draftId})).receipt,result)
+ const invalidAction=await final.invoke('save',{title:'核对现用动作的字段依赖',expectedRevision:0,changesJson:JSON.stringify({
+  patch:{upsertDefinitions:[{kind:'object-type',definition:configured.object},{kind:'view',definition:configured.view}]},teamResources:[actionEntry.id],
+ })})
+ const dependency=await final.call('preview',{draftId:invalidAction.draftId,expectedRevision:invalidAction.revision})
+ assert.equal(dependency.isError,true)
+ assert.match(JSON.stringify(dependency.content),/业务动作需要对象字段.*total/)
+
+ const pageUpgrade=await page.teamResourceAdoptions.preview(scope,[updatedEntry.id])
+ const rollback=await chat('将工单复核动作恢复到 1.0.0')
+ const rollbackDraft=await rollback.invoke('save',{title:'恢复动作版本',expectedRevision:0,changesJson:JSON.stringify({teamResources:[actionEntry.id]})})
+ const rollbackArgs={draftId:rollbackDraft.draftId,expectedRevision:rollbackDraft.revision}
+ const obsolete={...rollbackArgs,previewDigest:(await rollback.invoke('preview',rollbackArgs)).previewDigest}
+ const upgrade=await page.teamResourceAdoptions.prepare(scope,[updatedEntry.id],pageUpgrade.previewHash)
+ assert.equal((await e.loads.get(owner,{loadId:upgrade.items[0]!.loadId})).templateVersion,'2.0.0')
+ assert.notEqual((await activeAction()).definitionHash,originalAction.definitionHash)
+ assert.equal((await rollback.call('apply',obsolete)).isError,true)
+ const staleSave=await rollback.call('save',{...rollbackArgs,changesJson:JSON.stringify({teamResources:[actionEntry.id]})})
+ assert.equal(staleSave.isError,true,'原草稿基线变化后需从实际采用重新准备')
+ const restoreDraft=await rollback.invoke('save',{title:'恢复实际采用的动作版本',expectedRevision:0,changesJson:JSON.stringify({teamResources:[actionEntry.id]})})
+ const restoreArgs={draftId:restoreDraft.draftId,expectedRevision:restoreDraft.revision},restorePreview=await rollback.invoke('preview',restoreArgs)
+ assert.equal(restorePreview.teamResourceChanges[0].currentVersion,'2.0.0')
+ const restored=await rollback.invoke('apply',{...restoreArgs,previewDigest:restorePreview.previewDigest})
+ assert.equal(restored.teamVersion,result.teamVersion+2)
+ assert.deepEqual(await activeAction(),originalAction)
+ assert.deepEqual(await otherTeam(),originalOther)
+ assert.deepEqual(await final.invoke('apply',command),result,'旧回执重放保留实际采用')
+ assert.equal((await current()).revision?.version,restored.teamVersion)
+})
+
+test('整包加载使用实际业务范围和事务提交授权，迟到撤权后同请求可安全重试',async t=>{
+ const {owner,market,loads,configured}=await fixture(t,false,true),scope='AppSec'
+ const role={id:'reviewer',kind:'role',identity:{namespace:'example.appsec',name:'reviewer'},title:'应用安全复核员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}
+ const manifest={format:'teloa.business-package/v5',id:'appsec-review',identity:{namespace:'example.teams',name:'appsec-review'},title:'应用安全复核',version:'1.0.0',domain:'security',scope,
+  description:'复核应用安全',resources:[role],relations:[],entrypoints:[]}
+ const file=(path:string,value:unknown)=>({path,bytes:encoder.encode(JSON.stringify(value))})
+ const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:manifest.title},manifestPath:'teloa.json',
+  files:[file('teloa.json',manifest),file('role.json',{format:'teloa.role/v1',name:role.title,kind:'employee',duty:'复核安全',dataScope:'业务资料',executionScope:'只读复核',runtimeConfig:{agentPresetId:'security-analyst'}})],references:[]})
+ const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner),requestId=randomUUID()
+ const command={requestId,contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}}
+ const handle=createIndustryLoadsHandler(owner,async()=>loads)
+ const management={sessionId:'managed-appsec',scope,fingerprint:'fixed-selection',assertCurrent:async()=>{}}
+ const wrongScope={...management,scope:configured!.scope}
+ await assert.rejects(handle('industry-loads/create',command,undefined,wrongScope),{code:'teloa/forbidden'})
+ const requestCount=()=>count(owner,'teloa_industry_load_requests')
+ const original=await requestCount(),originalLoads=await count(owner,'teloa_industry_loads')
+ let late=false
+ await assert.rejects(handle('industry-loads/create',command,undefined,{...management,assertCurrent:async raw=>{
+  if(!raw)return
+  const db=raw as Pick<Pool,'query'>
+  if(!(await db.query('select 1 from teloa_industry_load_requests where owner_id=$1 and request_id=$2',[owner,requestId])).rowCount)return
+  late=true
+  throw new WorkError('teloa/version-conflict','业务授权已变化。')
+ }}),{code:'teloa/version-conflict'})
+ assert.equal(late,true)
+ assert.equal(await requestCount(),original)
+ assert.equal(await count(owner,'teloa_industry_loads'),originalLoads)
+ assert.equal((await new BusinessSpaceService(pool,identity).ensurePersonal(owner)).version,space.version)
+ const adopted=await handle('industry-loads/create',command,undefined,management) as Awaited<ReturnType<typeof loads.create>>
+ assert.equal(adopted.scope,scope)
+ assert.deepEqual(await handle('industry-loads/create',command,undefined,management),adopted)
+ await assert.rejects(handle('industry-loads/create',command,undefined,wrongScope),{code:'teloa/forbidden'})
+ await assert.rejects(handle('industry-loads/get',{loadId:adopted.id},undefined,wrongScope),{code:'teloa/forbidden'})
+ assert.deepEqual((await loads.list(owner,{},scope)).items.map(item=>item.scope),[scope,scope])
 })
 
 test('业务对话批量切换及恢复应用和知识，页面读到同批回执，新旧任务使用各自版本',{timeout:60_000},async t=>{
@@ -475,7 +593,7 @@ test('业务对话批量切换及恢复应用和知识，页面读到同批回�
  }
  t.after(registerBusinessResourceDraftTools(ctx,{authorization,admitText:groupMessageSecretGate(()=>['test-key-1.0.0','test-key-2.0.0']),
   service:async()=>new BusinessResourceDraftService(pool,identity,{
-   store,configuration,definitions,edits:e.edits,adoptions:e.adoptions,applications,knowledge:knowledgeAdoptions,
+   store,configuration,definitions,edits:e.edits,adoptions:e.adoptions,applications,knowledge:knowledgeAdoptions,library,loads,
    syncSkillAvailability:async operation=>{skillRefreshes++;return operation()},
   }),
  }))

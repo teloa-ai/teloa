@@ -1,13 +1,15 @@
 import type {Pool,PoolClient} from 'pg'
 import {
- WorkError,businessConfigurationFormatV2,isBusinessScopeKey,isRecord,readBusinessConfigurationCandidateV2,
+ WorkError,businessConfigurationFormatV2,isBusinessScopeKey,isMarketTeamResourceKind,isRecord,readBusinessConfigurationCandidateV2,
  readBusinessConfigurationPatchV2,readSkillAdoptionSource,readApplicationAdoptionSource,readKnowledgeAdoptionSource,taskInput,
+ readMarketTeamResourceSelection,type MarketTeamAdoptionReceipt,
  type BusinessConfigurationCandidateV2,type SkillAdoptionReceipt,
  type ApplicationAdoptionSource,type ApplicationAdoptionReceipt,type ApplicationAdoptionResource,
  type KnowledgeAdoptionSource,type KnowledgeAdoptionReceipt,
 } from '@teloa/contract'
 import {readBusinessSkillEditInput,type BusinessSkillEditInput,type BusinessSkillEditService} from '../market/business-skill-edits.ts'
 import {lockSkillAdoptionRequest,type SkillAdoptionService} from '../market/skill-adoptions.ts'
+import type {MarketLibraryService} from '../market/library.ts'
 import {lockBusinessConfigurationRequests,mergeBusinessConfigurationPatch} from './business-configuration-drafts.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {inspectBusinessConfigurationCandidate} from './business-configuration-preview.ts'
@@ -16,6 +18,8 @@ import type {BusinessConfigurationResult,BusinessConfigurationService} from './b
 import {beginTeamConfigurationChange,finishTeamConfigurationChange} from './team-configuration-revisions.ts'
 import {lockApplicationAdoptionRequest,type ApplicationAdoptionService} from './application-adoptions.ts'
 import {lockKnowledgeAdoptionRequest,type KnowledgeAdoptionService} from './knowledge-adoptions.ts'
+import {lockMarketTeamAdoptionRequest,type IndustryLoadService} from './industry-loads.ts'
+import {assertTeamLoadChange} from './team-work-lifecycle.ts'
 
 export type BusinessResourceDraftProject={projectId:string|null;projectVersion:number|null;bindingVersion:number}
 export type BusinessResourceDraftAuthority={
@@ -31,12 +35,12 @@ type Draft={
  title:string;scope:string;baseVersion:number;baseTeam:string;baseHead:string|null;origin:Origin
  instruction:NonNullable<BusinessResourceDraftAuthority['instruction']>
  author:Origin;candidate:BusinessConfigurationCandidateV2|null;skills:SkillEdit[]
- applicationAdoption?:ApplicationAdoptionSource|null;knowledgeAdoption?:KnowledgeAdoptionSource|null
+ applicationAdoption?:ApplicationAdoptionSource|null;knowledgeAdoption?:KnowledgeAdoptionSource|null;teamResources?:string[]|null
 }
 type Receipt={
  draftId:string;revision:number;scope:string;previewDigest:string;teamVersion:number
  configuration:BusinessConfigurationResult|null;skills:SkillAdoptionReceipt|null
- applicationAdoption:ApplicationAdoptionReceipt|null;knowledgeAdoption:KnowledgeAdoptionReceipt|null
+ applicationAdoption:ApplicationAdoptionReceipt|null;knowledgeAdoption:KnowledgeAdoptionReceipt|null;teamResources:MarketTeamAdoptionReceipt|null
  appliedBy:{ownerId:string;sessionId:string;instructionId:string;instructionSeq:number}
 }
 type Saved={id:string;revision:number;hash:string;draft:Draft;receipt:Receipt|null}
@@ -48,6 +52,8 @@ type Ports={
  adoptions:Pick<SkillAdoptionService,'previewInTransaction'|'changeInTransaction'>
  applications:Pick<ApplicationAdoptionService,'directory'|'candidates'|'history'|'prepareInTransaction'|'commitInTransaction'>
  knowledge:Pick<KnowledgeAdoptionService,'directory'|'history'|'prepareInTransaction'|'commitInTransaction'>
+ library:Pick<MarketLibraryService,'list'>
+ loads:Pick<IndustryLoadService,'prepareMarketTeamResourcesInTransaction'>
  syncSkillAvailability?:<T>(operation:()=>Promise<T>)=>Promise<T>
 }
 
@@ -94,7 +100,7 @@ function summary(saved:Saved){
  const {id,revision,draft,receipt}=saved
  return {draftId:id,revision,title:draft.title,scope:draft.scope,baseVersion:draft.baseVersion,baseTeamRevision:draft.baseHead,
   status:receipt?'applied' as const:'draft' as const,skills:draft.skills.map(({input,requires})=>({installationId:input.installationId,title:input.title,requires})),
-  applicationAdoption:draft.applicationAdoption??null,knowledgeAdoption:draft.knowledgeAdoption??null,receipt}
+  applicationAdoption:draft.applicationAdoption??null,knowledgeAdoption:draft.knowledgeAdoption??null,teamResources:draft.teamResources??null,receipt}
 }
 function applicationVersion(resource:ApplicationAdoptionResource){
  const {title,identity,version}=resource.definition
@@ -122,7 +128,7 @@ export class BusinessResourceDraftService{
   this.ports=ports
  }
 
- private async tx<T>(authority:BusinessResourceDraftAuthority,write:boolean,operation:(db:PoolClient)=>Promise<T>,lock?:{skill?:string;application?:string;knowledge?:string}):Promise<T>{
+ private async tx<T>(authority:BusinessResourceDraftAuthority,write:boolean,operation:(db:PoolClient)=>Promise<T>,lock?:{skill?:string;application?:string;knowledge?:string;market?:string}):Promise<T>{
   if(!authority.ownerId||!isBusinessScopeKey(authority.scope)||authority.scope==='general'||write&&!authority.instruction)throw forbidden()
   authority.signal.throwIfAborted()
   const db=await this.pool.connect()
@@ -133,6 +139,10 @@ export class BusinessResourceDraftService{
     if(lock.skill)await lockSkillAdoptionRequest(db,authority.ownerId,lock.skill)
     if(lock.application)await lockApplicationAdoptionRequest(db,authority.ownerId,lock.application)
     if(lock.knowledge)await lockKnowledgeAdoptionRequest(db,authority.ownerId,lock.knowledge)
+    if(lock.market){
+     await lockMarketTeamAdoptionRequest(db,authority.ownerId,lock.market)
+     await assertTeamLoadChange(db,authority.ownerId,authority.scope)
+    }
     await lockBusinessConfiguration(db,authority.ownerId,authority.scope)
    }
    await authority.assertCurrent(db)
@@ -168,16 +178,17 @@ export class BusinessResourceDraftService{
  }
 
  async save(authority:BusinessResourceDraftAuthority,value:unknown){
-  const row=taskInput(value,['requestId','draftId','expectedRevision','title','patch','skills','applicationAdoption','knowledgeAdoption'])
+  const row=taskInput(value,['requestId','draftId','expectedRevision','title','patch','skills','applicationAdoption','knowledgeAdoption','teamResources'])
   if(!uuid(row.requestId)||!revision(row.expectedRevision)||row.draftId!==undefined&&!uuid(row.draftId)||
     (row.draftId===undefined)!==(row.expectedRevision===0)||row.title!==undefined&&!title(row.title)||
     row.draftId===undefined&&!title(row.title)||
-    row.patch===undefined&&row.skills===undefined&&row.applicationAdoption===undefined&&row.knowledgeAdoption===undefined)throw invalid()
+    row.patch===undefined&&row.skills===undefined&&row.applicationAdoption===undefined&&row.knowledgeAdoption===undefined&&row.teamResources===undefined)throw invalid()
   const requestId=row.requestId,id=(row.draftId??requestId) as string,expectedRevision=row.expectedRevision,version=expectedRevision+1
   const patch=row.patch===undefined?undefined:readBusinessConfigurationPatchV2(row.patch)
   const skills=row.skills===undefined?undefined:skillEdits(row.skills,id,version)
   const applicationAdoption=row.applicationAdoption==null?row.applicationAdoption:readApplicationAdoptionSource(row.applicationAdoption)
   const knowledgeAdoption=row.knowledgeAdoption==null?row.knowledgeAdoption:readKnowledgeAdoptionSource(row.knowledgeAdoption)
+  const teamResources=row.teamResources==null?row.teamResources:readMarketTeamResourceSelection({scope:authority.scope,entryIds:row.teamResources}).entryIds
   const requestHash=digest(row)
   return this.tx(authority,true,async db=>{
    const replay=(await db.query('select * from teloa_business_resource_drafts where owner_id=$1 and request_id=$2',[authority.ownerId,requestId])).rows[0]
@@ -204,6 +215,7 @@ export class BusinessResourceDraftService{
     candidate,skills:skills??prior?.draft.skills??[],
     applicationAdoption:applicationAdoption===undefined?prior?.draft.applicationAdoption??null:applicationAdoption,
     knowledgeAdoption:knowledgeAdoption===undefined?prior?.draft.knowledgeAdoption??null:knowledgeAdoption,
+    teamResources:teamResources===undefined?prior?.draft.teamResources??null:teamResources,
    }
    const hash=digest(draft)
    await db.query(`insert into teloa_business_resource_drafts(owner_id,scope,draft_id,revision,request_id,request_hash,draft,draft_hash,updated_at)
@@ -237,11 +249,14 @@ export class BusinessResourceDraftService{
  }
 
  async versions(authority:BusinessResourceDraftAuthority,value:unknown){
-  const {mode,loadId,itemInstanceId,cursor,query}=taskInput(value,['mode','loadId','itemInstanceId','cursor','query'])
-  if(typeof mode!=='string'||!['packages','applications','application-candidates','application-history','knowledge','knowledge-history'].includes(mode)||
-   (mode==='packages'?loadId!==undefined:!uuid(loadId))||
-   (mode==='application-candidates'?!uuid(itemInstanceId):itemInstanceId!==undefined||query!==undefined)||
-   cursor!==undefined&&(!uuid(cursor)||!['packages','application-candidates','application-history'].includes(mode))||
+  const {mode,loadId,itemInstanceId,cursor,query,kind}=taskInput(value,['mode','loadId','itemInstanceId','cursor','query','kind'])
+  const teamCandidates=mode==='team-resource-candidates',applicationCandidates=mode==='application-candidates'
+  if(typeof mode!=='string'||!['packages','applications','application-candidates','application-history','knowledge','knowledge-history','team-resource-candidates'].includes(mode)||
+   (mode==='packages'||teamCandidates?loadId!==undefined:!uuid(loadId))||
+   (applicationCandidates?!uuid(itemInstanceId):itemInstanceId!==undefined)||
+   (teamCandidates?kind!=='role'&&!isMarketTeamResourceKind(kind):kind!==undefined)||
+   cursor!==undefined&&(!uuid(cursor)||!['packages','application-candidates','application-history','team-resource-candidates'].includes(mode))||
+   query!==undefined&&!teamCandidates&&!applicationCandidates||
    query!==undefined&&(typeof query!=='string'||query.length>200))throw invalid()
   const {ownerId,scope}=authority
   if(!ownerId||!isBusinessScopeKey(scope)||scope==='general')throw forbidden()
@@ -291,6 +306,11 @@ export class BusinessResourceDraftService{
     }))}))}
     break
    }
+   case 'team-resource-candidates':{
+    const {items,nextCursor}=await this.ports.library.list(ownerId,{kind,cursor,query,limit:20})
+    result={items:items.filter(item=>item.identity).map(({id,title,kind,identity,version})=>({entryId:id,title,kind,identity,version})),nextCursor}
+    break
+   }
    default:throw invalid()
   }
   await authority.assertCurrent()
@@ -303,6 +323,8 @@ export class BusinessResourceDraftService{
   const configuration=candidate?await inspectBusinessConfigurationCandidate(db,authority.ownerId,this.ports.definitions,candidate,current):null
   if(configuration?.impact.blocked)throw new WorkError('teloa/conflict','本次关联编辑与已有记录不兼容。',{impact:configuration.impact})
   const management={scope:authority.scope,assertCurrent:()=>authority.assertCurrent(db)}
+  const teamResources=draft.teamResources?await this.ports.loads.prepareMarketTeamResourcesInTransaction(db,authority.ownerId,
+   {scope:authority.scope,entryIds:draft.teamResources},management.assertCurrent,{mode:'all',...(lock?{outer}:{}),...(candidate?{candidate}:{})}):null
   const definitions=new Map(candidate?.definitions.map(item=>[item.kind+':'+item.definition.id,item]))
   const skills=[]
   for(const {input,requires} of draft.skills){
@@ -320,10 +342,14 @@ export class BusinessResourceDraftService{
   const actor={ownerId:authority.ownerId,scopeIds:[authority.scope]},options={lock,outer}
   const applications=draft.applicationAdoption?await this.ports.applications.prepareInTransaction(db,actor,draft.applicationAdoption,options):null
   const knowledge=draft.knowledgeAdoption?await this.ports.knowledge.prepareInTransaction(db,actor,draft.knowledgeAdoption,options):null
-  if(!configuration?.changes.rows.length&&!skills.length&&!applications&&!knowledge)throw new WorkError('teloa/conflict','此草稿还没有可采用的资源修改。')
+  if(teamResources?.replacedLoadIds.size){
+   const affected=[...skills.flatMap(skill=>skill.states),...(applications?.preview?.changes??[]),...(knowledge?.preview.changes??[])]
+   if(affected.some(item=>teamResources.replacedLoadIds.has(item.loadId)))throw new WorkError('teloa/conflict','当前草稿会替换另一项修改引用的资源实例，请先核对依赖版本。')
+  }
+  if(!configuration?.changes.rows.length&&!skills.length&&!applications&&!knowledge&&!teamResources)throw new WorkError('teloa/conflict','此草稿还没有可采用的资源修改。')
   const previewDigest=digest([id,revision,hash,configuration?.dependencyHash??null,applications?.preview?.impactDigest??null,
-   knowledge?.preview.impactDigest??null,authority.fingerprint,authority.project,authority.instruction])
-  return {configuration,skills,applications,knowledge,outer,management,previewDigest}
+   knowledge?.preview.impactDigest??null,teamResources?.preview.previewHash??null,authority.fingerprint,authority.project,authority.instruction])
+  return {configuration,skills,applications,knowledge,teamResources,outer,management,previewDigest}
  }
  async preview(authority:BusinessResourceDraftAuthority,value:unknown){
   const row=taskInput(value,['draftId','expectedRevision'])
@@ -331,8 +357,8 @@ export class BusinessResourceDraftService{
   return this.tx(authority,true,async db=>{
    const saved=await this.latest(db,authority,row.draftId as string)
    if(saved.revision!==row.expectedRevision||saved.receipt)throw stale()
-   const {configuration,skills,applications,knowledge,previewDigest}=await this.inspect(db,authority,saved)
-   return {...summary(saved),configuration,previewDigest,
+   const {configuration,skills,applications,knowledge,teamResources,previewDigest}=await this.inspect(db,authority,saved)
+   return {...summary(saved),configuration,previewDigest,teamResourceChanges:teamResources?.preview.items??[],
     applicationChanges:applications?.preview?.changes.map(({current,target,...change})=>({
      loadId:change.loadId,itemInstanceId:change.itemInstanceId,title:change.title,
      current:applicationVersion(current),target:applicationVersion(target),employees:change.employees,
@@ -378,6 +404,7 @@ export class BusinessResourceDraftService{
    const adoptionId=childId(id,version,'adoption')
    const applicationId=childId(id,version,'application-adoption')
    const knowledgeId=childId(id,version,'knowledge-adoption')
+   const marketId=childId(id,version,'team-resources')
    return this.tx(authority,true,async db=>{
     const {ownerId,scope}=authority,actor={ownerId,scopeIds:[scope]}
     const saved=await load(db)
@@ -399,18 +426,19 @@ export class BusinessResourceDraftService{
     },outer,authority.signal):null
     const applicationAdoption=checked.applications?await this.ports.applications.commitInTransaction(db,ownerId,checked.applications,applicationId):null
     const knowledgeAdoption=checked.knowledge?await this.ports.knowledge.commitInTransaction(db,ownerId,checked.knowledge,knowledgeId):null
+    const teamResources=checked.teamResources?await checked.teamResources.commit(marketId,checked.teamResources.preview.previewHash):null
     const [team]=await finishTeamConfigurationChange(db,outer,{kind:'business-configuration',requestId:childId(id,version,'apply')},this.identity.now())
     if(!team)throw corrupt()
     const instruction=authority.instruction!
     const result:Receipt={draftId:id,revision:version,scope,previewDigest,teamVersion:team.version,configuration:adopted,skills,
-     applicationAdoption,knowledgeAdoption,
+     applicationAdoption,knowledgeAdoption,teamResources,
      appliedBy:{ownerId,sessionId:authority.sessionId,instructionId:instruction.messageId,instructionSeq:instruction.seq}}
     const updated=await db.query(`update teloa_business_resource_drafts set receipt=$5,receipt_hash=$6,updated_at=$7
      where owner_id=$1 and scope=$2 and draft_id=$3 and revision=$4 and receipt is null`,[ownerId,scope,id,version,JSON.stringify(result),digest(result),this.identity.now()])
     if(updated.rowCount!==1)throw stale()
     return result
    },{...(targets.size?{skill:adoptionId}:{}),...(fixed.draft.applicationAdoption?{application:applicationId}:{}),
-    ...(fixed.draft.knowledgeAdoption?{knowledge:knowledgeId}:{})})
+    ...(fixed.draft.knowledgeAdoption?{knowledge:knowledgeId}:{}),...(fixed.draft.teamResources?{market:marketId}:{})})
   }
   return fixed.draft.skills.length&&this.ports.syncSkillAvailability?this.ports.syncSkillAvailability(submit):submit()
  }

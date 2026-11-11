@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,taskInput,industryResourceModelDependencies,industryModelReady,type IndustryModelDependency,type IndustryModelProbe,type IndustryModelObservation} from '@teloa/contract'
 import {readSkillProgramView,skillProgramSummary,readApplicationExecutorStatus,readApplicationPreparation,type ApplicationPreparation,type SkillProgramView,type SkillProgramSummary,type ApplicationExecutorStatus} from '@teloa/contract'
+import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
 
 /**
  * 方案一键准备（规格 design specification）。
@@ -286,13 +287,17 @@ const failure=(error:unknown)=>error instanceof WorkError?{code:error.code as st
  * 底层执行不接调用方的取消信号：共用这次执行的其他调用方不因首个调用方断开而失败。
  * `activate:false`（单个目录员工的完整资源安装）照常实例化资料、建立员工并绑定实际方法，但不代为恢复上岗：员工保持暂停，由本人检查后恢复。
  */
-async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readiness:IndustryReadiness,activate=true):Promise<PrepareResult[]>{
+async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readiness:IndustryReadiness,activate=true,management?:ResourceManagementAuthorization):Promise<PrepareResult[]>{
  const sleep=ports.sleep??((ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms))),now=ports.now??Date.now,deadline=now()+(ports.waitMs??20000)
  const results:PrepareResult[]=[],loadId=s.load.id,digest=readiness.digest
  const id=(row:ReadinessRow,step:PrepareStep|'plugin-install')=>prepareRequestId(owner,loadId,row.itemInstanceId,step,digest)
  const due=(step:ReadinessRow['step'])=>readiness.rows.filter(row=>row.state==='auto'&&row.step===step)
  const push=(row:ReadinessRow,step:PrepareStep,outcome:PrepareResult['outcome'],detail?:{code:string;message:string}|string)=>{results.push({itemInstanceId:row.itemInstanceId,title:row.title,step,outcome,code:typeof detail==='object'?detail.code:null,message:typeof detail==='object'?detail.message:detail??null})}
- const attempt=async<T>(row:ReadinessRow,step:PrepareStep,action:()=>Promise<T>):Promise<{value:T}|undefined>=>{try{return {value:await action()}}catch(error){push(row,step,'failed',failure(error));return undefined}}
+ const attempt=async<T>(row:ReadinessRow,step:PrepareStep,action:()=>Promise<T>):Promise<{value:T}|undefined>=>{
+  await management?.assertCurrent()
+  try{return {value:await action()}}catch(error){push(row,step,'failed',failure(error));return undefined}
+  finally{await management?.assertCurrent()}
+ }
  const until=async<T>(read:()=>Promise<T|undefined>):Promise<T|undefined>=>{for(;;){const value=await read();if(value!==undefined)return value;if(now()>=deadline)return undefined;await sleep(500)}}
  const knowledgeRows=async()=>ofLoad(items(await ports.knowledge('industry-knowledge/list',{})),loadId)
  const roleRow=async(itemInstanceId:string)=>ofLoad(items(await ports.roles('industry-roles/list',{})),loadId).find(row=>lower(row.itemInstanceId)===itemInstanceId)
@@ -454,7 +459,7 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
 }
 
 /** 宿主内部或公开载荷的 `activate:false` 只收紧准备行为：建立并绑定方法后保持暂停。 */
-export function createIndustryPrepareHandler(owner:string,get:()=>Promise<IndustryPreparePorts>){
+export function createIndustryPrepareHandler(owner:string,get:(management?:ResourceManagementAuthorization)=>Promise<IndustryPreparePorts>){
  const tally=<K extends string>(keys:K[])=>keys.reduce((m,k)=>({...m,[k]:(m[k]??0)+1}),{} as Partial<Record<K,number>>)
  const inflight=new Map<string,Promise<PrepareReceipt>>(),receipts=new Map<string,PrepareReceipt>(),lanes=new Map<string,Promise<unknown>>(),holds:PluginHolds=new Map()
  const remember=(key:string,value:PrepareReceipt)=>{receipts.set(key,value);while(receipts.size>50)receipts.delete(receipts.keys().next().value!)}
@@ -464,12 +469,15 @@ export function createIndustryPrepareHandler(owner:string,get:()=>Promise<Indust
   const stop=()=>reject(signal.reason);signal.addEventListener('abort',stop,{once:true})
   work.then(resolve,reject).finally(()=>signal.removeEventListener('abort',stop))
  })
- return async(method:string,payload:unknown,signal?:AbortSignal,channel:PrepareChannel='panel',options:{activate?:boolean}={}):Promise<IndustryReadiness|PrepareReceipt>=>{
+ return async(method:string,payload:unknown,signal?:AbortSignal,channel:PrepareChannel='panel',options:{activate?:boolean;management?:ResourceManagementAuthorization}={}):Promise<IndustryReadiness|PrepareReceipt>=>{
   if(typeof owner!=='string'||!owner.trim())throw new WorkError('teloa/forbidden','需要有效的本人身份。')
+  const {management}=options
   if(method==='industry-loads/readiness'){
    const input=taskInput(payload,['loadId'])
    if(typeof input.loadId!=='string'||!UUID.test(input.loadId))throw new WorkError('teloa/invalid-input','加载身份必须是 UUID。')
-   return buildReadiness(await snapshot(await get(),input.loadId.toLowerCase(),holds,signal))
+   const readiness=buildReadiness(await snapshot(await get(management),input.loadId.toLowerCase(),holds,signal))
+   await management?.assertCurrent()
+   return readiness
   }
   if(method==='industry-loads/prepare'){
    const input=taskInput(payload,['loadId','expectedDigest','activate'])
@@ -477,18 +485,20 @@ export function createIndustryPrepareHandler(owner:string,get:()=>Promise<Indust
    // 公开载荷只能收紧：`activate:false` 让本次准备建好员工后保持暂停（分享副本不自动上岗）；其余值一律拒绝，缺省沿用一键准备原语义。宿主内部 options.activate:false 仍最高限制。
    if(input.activate!==undefined&&input.activate!==false)throw new WorkError('teloa/invalid-input','activate 只能省略或为 false。')
    const loadId=input.loadId.toLowerCase(),expected=input.expectedDigest,activate=options.activate!==false&&input.activate!==false,key=loadId+'/'+expected+(activate?'':'/paused')
+   const managedPorts=management?await get(management):undefined
+   if(managedPorts)await managedPorts.loads('industry-loads/get',{loadId},signal)
    const done=receipts.get(key);if(done)return structuredClone(done)
    let running=inflight.get(key)
    if(!running){
     // 同一加载串行：后到者排在前一次之后，轮到时按最新状态复核摘要，因此两次一键只会执行一次
     const previous=lanes.get(loadId)??Promise.resolve()
     running=previous.catch(()=>{}).then(async()=>{
-     const ports=await get(),s=await snapshot(ports,loadId,holds)
+     const ports=managedPorts??await get(),s=await snapshot(ports,loadId,holds)
      if(s.load.status!=='active')throw new WorkError('teloa/conflict','方案已卸载或已被升级替代，不能准备。')
      const readiness=buildReadiness(s)
      if(readiness.digest!==expected)throw new WorkError('teloa/version-conflict','方案状态已变化，请重新核对后再确认。')
      if(readiness.counts.auto===0)throw new WorkError('teloa/conflict','该方案当前没有可一键完成的项，其余项请到「准备就绪」里处理。')
-     const results=await execute(owner,ports,s,readiness,activate)
+     const results=await execute(owner,ports,s,readiness,activate,management)
      // 审计只写日志，写失败不影响已执行的回执
      try{ports.audit?.({loadId,digest:readiness.digest,channel,outcomes:{done:0,pending:0,failed:0,skipped:0,...tally(results.map(row=>row.outcome))},steps:tally(results.map(row=>row.step)),
       skills:results.filter(row=>row.step==='skill').map(row=>({itemInstanceId:row.itemInstanceId,trustHash:s.skills.get(row.itemInstanceId)?.trustHash??null,outcome:row.outcome}))})}catch{/* 见上 */}
@@ -503,7 +513,9 @@ export function createIndustryPrepareHandler(owner:string,get:()=>Promise<Indust
     const settled=running
     void settled.catch(()=>{}).finally(()=>{inflight.delete(key);if(lanes.get(loadId)===settled)lanes.delete(loadId)})
    }
-   return structuredClone(await wait(running,signal))
+   const result=await wait(running,signal)
+   await management?.assertCurrent()
+   return structuredClone(result)
   }
   throw new WorkError('teloa/invalid-input','不支持的方案准备操作。')
  }

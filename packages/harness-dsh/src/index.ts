@@ -391,7 +391,7 @@ import {createTaskRunKnowledgeInput} from './task-run-knowledge-input.ts'
 import {createPageCreateDraftHandler,pageCreateDraftEndpoints} from './page-create-drafts.ts'
 import {registerPageCreateTools,pageCreateToolNames,shareConnectorDirectory} from './page-create-tools.ts'
 import {registerPlatformConfigurationGuard} from './platform-configuration-guard.ts'
-import {registerResourceManagementProjection,type ResourceManagementPorts} from './conversation-resource-management.ts'
+import {assertManagedRoleScope,registerResourceManagementProjection,type ResourceManagementPorts} from './conversation-resource-management.ts'
 import {businessResourceDraftToolNames,registerBusinessResourceDraftTools} from './business-resource-draft-tools.ts'
 import {registerEmployeeTools,employeeToolNames} from './employee-tools.ts'
 import {registerLibraryTools,libraryToolNames} from './library-tools.ts'
@@ -1879,17 +1879,29 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const result={catalog,industryRoles};catalogServicesByPool.set(pool,result);return result
   }
   // 单个目录员工的完整资源安装：复用固定内容 → 加载 → 方法安装 → 原一键准备（保持暂停），各端口取原 handler。
-  const installCatalogEmployee=createCatalogEmployeeInstaller(owner,async()=>{
+  const installCatalogEmployee=createCatalogEmployeeInstaller(owner,async management=>{
     const {catalog,industryRoles}=await catalogServices()
     return {
      entry:id=>catalog.roleEntryForAdd(id),
-     locate:entry=>industryRoles.catalogEmployee(owner,entry,(id,generation)=>catalog.roleContentHash(id,generation)),
+     locate:async entry=>{
+      const location=await industryRoles.catalogEmployee(owner,entry,(id,generation)=>catalog.roleContentHash(id,generation))
+      const roleId=location.legacyRoleId??location.roleId
+      if(management&&roleId){
+       const {pool}=await resources.database(),role=await new RoleService(pool,workIdentity).get(owner,roleId)
+       if(!role)throw new WorkError('teloa/not-found','目录员工已不可读取。')
+       assertManagedRoleScope(role,management.scope)
+      }
+      return location
+     },
      importContent:async input=>{const {content}=await catalog.addRolePackage({ownerId:owner,kind:'human'},input);return {id:content.id,hash:content.hash}},
      currentSpace:async()=>await businessSpaceHandler('business-spaces/current',{}) as {id:string;version:number},
-     loads:(endpoint,payload)=>industryLoadsHandler(endpoint,payload),
-     skills:(endpoint,payload)=>skillInstallationsHandler(endpoint,payload),
+     loads:(endpoint,payload)=>industryLoadsHandler(endpoint,payload,undefined,management),
+     skills:async(endpoint,payload)=>{
+      await management?.assertCurrent()
+      return skillInstallationsHandler(endpoint,payload)
+     },
      roles:(endpoint,payload)=>industryRolesHandler(endpoint,payload),
-     prepare:(endpoint,payload,options)=>industryPrepareHandler(endpoint,payload,undefined,'catalog',options),
+     prepare:(endpoint,payload,options)=>industryPrepareHandler(endpoint,payload,undefined,'catalog',{...options,...(management?{management}:{})}),
     }
   })
   const marketModuleCatalogHandler=createMarketModuleCatalogHandler(owner,async()=>(await catalogServices()).catalog)
@@ -1897,7 +1909,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const {catalog}=await catalogServices()
     return {list:(actor,request)=>catalog.list(actor,request as Parameters<typeof catalog.list>[1]),add:(actor,input)=>catalog.add(actor,input),solutionPackage:(_actor,input)=>catalog.solutionPackage(input.entryId),
      rolePackage:(_actor,input)=>catalog.rolePackage(input.entryId),
-     addRole:async(actor,input)=>{if(actor.kind!=='human'||actor.ownerId!==owner)throw new WorkError('teloa/forbidden','当前主体无权添加官方目录条目。');return installCatalogEmployee(input)}}
+     addRole:async(actor,input,management)=>{if(actor.kind!=='human'||actor.ownerId!==owner)throw new WorkError('teloa/forbidden','当前主体无权添加官方目录条目。');return installCatalogEmployee(input,management)}}
   },encodeMarketReceipt,marketRanking),reportResourceInstall,catalogEntryVersion)
   const solutionRoleEntry=createSolutionRoleResolver({
     load:loadId=>industryLoadsHandler('industry-loads/get',{loadId}),
@@ -2719,27 +2731,33 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
 
   // 会话内安装：八个工具全部经既有 handler，不新增端点；连接器条目读口与受管 MCP 同一份目录。
   // 方案一键准备：只经既有 handler 读写；子请求 requestId 由宿主派生（规格 2026-09-26-方案一键准备 §4）。
-  const industryPrepareHandler=createIndustryPrepareHandler(owner,async()=>({
+  const industryPrepareHandler=createIndustryPrepareHandler(owner,async management=>{
+   const beforeRoleCommit=management?async(role?:DigitalRole)=>{
+    if(role)assertManagedRoleScope(role,management.scope)
+    await management.assertCurrent()
+   }:undefined
+   return {
     skillPrograms:async installationIds=>new SkillProgramPermissionService((await resources.database()).pool,()=>new Date().toISOString()).list(owner,installationIds),
     executor:()=>applicationExecutorStatus(runtimeRoot),
     knowledgeAdoptions:async loadId=>{const db=await(await resources.database()).pool.connect();try{await db.query('begin isolation level repeatable read');const result=await packageKnowledgeReadiness(db,owner,loadId);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}},
     applicationReadiness:async loadId=>{const app=await applicationService(),db=await app.pool.connect();try{await db.query('begin isolation level repeatable read');const result=await applicationReadinessForLoad(db,owner,loadId,app.market);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}},
     models:industryModelProbe,
     modelTitle:id=>officialCatalogModelEntry(id)?.model.title['zh-CN']??id,
-    loads:(endpoint,payload)=>industryLoadsHandler(endpoint,payload),
+    loads:(endpoint,payload,signal)=>industryLoadsHandler(endpoint,payload,signal,management),
     knowledge:(endpoint,payload)=>industryKnowledgeHandler(endpoint,payload),
     roles:(endpoint,payload)=>industryRolesHandler(endpoint,payload),
     // 方法绑定只读员工列表、经原编辑（事务与 CAS）保存，不新增员工写入口
-    roleRecords:(endpoint,payload)=>endpoint==='roles/list'||endpoint==='roles/edit'?roleHandler(endpoint,payload):Promise.reject(new WorkError('teloa/not-found','方案准备只使用员工列表与编辑。')),
+    roleRecords:(endpoint,payload)=>endpoint==='roles/list'||endpoint==='roles/edit'?roleHandler(endpoint,payload,beforeRoleCommit):Promise.reject(new WorkError('teloa/not-found','方案准备只使用员工列表与编辑。')),
     skills:(endpoint,payload)=>skillInstallationsHandler(endpoint,payload),
-    mcp:(endpoint,payload,signal)=>industryMcpConnectionHandler(endpoint,payload,signal),
-    dataSources:(endpoint,payload,signal)=>industryDataSourceHandler(endpoint,payload,signal),
-    executionTools:(endpoint,payload,signal)=>industryExecutionToolHandler(endpoint,payload,signal),
+    mcp:(endpoint,payload,signal)=>industryMcpConnectionHandler(endpoint,payload,signal,management),
+    dataSources:(endpoint,payload,signal)=>industryDataSourceHandler(endpoint,payload,signal,management),
+    executionTools:(endpoint,payload,signal)=>industryExecutionToolHandler(endpoint,payload,signal,management),
     plugins:(endpoint,payload,signal)=>industryPluginHandler(endpoint,payload,signal),
-    lifecycle:payload=>changeRoleLifecycle(payload),
+    lifecycle:payload=>changeRoleLifecycle(payload,beforeRoleCommit),
     audit:entry=>ctx.logger.info('Teloa 方案一键准备：%o',entry),
-  }))
-  registerMarketSessionTools(toolRegistrationContext,{
+   }
+  })
+  resources.beforeDatabaseClose(registerMarketSessionTools(toolRegistrationContext,{
    businessAuthorization:businessConversationAuthorization,
     owner,conversation:id=>service.bySession(owner,id),
     readTaskPolicy:async(id,signal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})},
@@ -2750,12 +2768,12 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     skillSecrets:id=>officialCatalogForMcp.getSkillSecretsByEntry(id),
     skillSecretMeta:id=>officialCatalogForMcp.getSkillSecretMetaByEntry(id),
     skillSecretGroupMembers:group=>officialCatalogForMcp.skillSecretGroupMembers(group),
-    industryLoads:industryLoadsHandler,
-    industryPrepare:(endpoint,payload)=>industryPrepareHandler(endpoint,payload,undefined,'session'),
+    industryLoads:(endpoint,payload,management)=>industryLoadsHandler(endpoint,payload,undefined,management),
+    industryPrepare:(endpoint,payload,management,signal)=>industryPrepareHandler(endpoint,payload,signal,'session',{management}),
     currentSpace:async()=>await businessSpaceHandler('business-spaces/current',{}) as {id:string;name:string;version:number},
     bundledExtensions:bundledExtensionHandler,
     localModels:localModelsHandler,
-  })
+  }))
   const ownerApplicationPorts:OwnerApplicationPorts={
     authorization:businessConversationAuthorization,service:applicationService,
     eligible:async exec=>{
@@ -2957,9 +2975,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }}
   resources.beforeDatabaseClose(registerBusinessResourceDraftTools(toolRegistrationContext,{
    authorization:resourceDraftAuthorization,admitText:groupSecretGate,service:async()=>{
-    const business=await businessDefinitionServices(),edits=await businessSkillEditService(),runtime=await resources.database()
-    if(edits.pool!==business.pool||runtime.pool!==business.pool)throw new WorkError('teloa/host-unavailable','业务配置连接已变化，请核对原草稿。')
-    const drafts=new BusinessResourceDraftService(business.pool,workIdentity,{...business,edits,adoptions:edits.ports.adoptions,
+    const business=await businessDefinitionServices(),edits=await businessSkillEditService(),runtime=await resources.database(),loads=await industryLoadService()
+    if(edits.pool!==business.pool||runtime.pool!==business.pool||loads.pool!==business.pool)throw new WorkError('teloa/host-unavailable','业务配置连接已变化，请核对原草稿。')
+    const drafts=new BusinessResourceDraftService(business.pool,workIdentity,{...business,edits,loads,adoptions:edits.ports.adoptions,
+     library:new MarketLibraryService(business.pool,edits.ports.market,workIdentity),
      applications:new ApplicationAdoptionService(business.pool,edits.ports.market,workIdentity),
      knowledge:new KnowledgeAdoptionService(business.pool,runtime.service,workIdentity),
      syncSkillAvailability:availabilitySync.change,

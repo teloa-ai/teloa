@@ -1,12 +1,13 @@
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,marketConnectorArtifactOptional,readMarketCatalogArtifact,readMarketCatalogEntry,readMarketCatalogListContents,readMarketCatalogListSecretGroup,readMarketCatalogPackageSummary,marketCatalogSkillName,marketEntryKinds,type MarketCatalogListItem,type MarketCatalogListCounts,type MarketCatalogListSkipped} from '@teloa/contract'
+import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
 
 export const marketCatalogEndpoints=['market-catalog/list','market-catalog/add','market-catalog/ranking','market-catalog/solution','market-catalog/role'] as const
 export type MarketCatalogOperations={
  list:(actor:{ownerId:string;kind:'human'},request?:Record<string,unknown>)=>Promise<unknown>
  add:(actor:{ownerId:string;kind:'human'},input:unknown)=>Promise<unknown>
  /** AI 员工条目完整资源安装（旧 v1 员工原样返回）；requestId 由宿主按（本人, 条目, 版本）派生，客户端不传。 */
- addRole:(actor:{ownerId:string;kind:'human'},input:{entryId:string;version:string})=>Promise<unknown>
+ addRole:(actor:{ownerId:string;kind:'human'},input:{entryId:string;version:string},management?:ResourceManagementAuthorization)=>Promise<unknown>
  /** AI 员工添加前的组成预览：固定派生包清单；未接线时按依赖不可用拒绝。 */
  rolePackage?:(actor:{ownerId:string;kind:'human'},input:{entryId:string})=>Promise<unknown>|unknown
  /** 官方方案产品页：方案包清单原文与只读接入源；未接线（测试、只读装配）时按依赖不可用拒绝。 */
@@ -96,7 +97,7 @@ function encodeRolePackage(value:unknown,entryId:string):{entryId:string;version
 /** 仅供认证后的工作台 RPC；不注册为 Agent 工具。添加只把条目固定为本人内容，安装仍走既有安装接口。 */
 /** ranking：市场二期的安装量榜单读取（market-ranking.ts）；未注入时返回空榜。 */
 export function createMarketCatalogHandler(owner:string,get:()=>Promise<MarketCatalogOperations>,encodeReceipt:Encode,ranking:()=>Promise<unknown>=async()=>({asOf:null,entries:[]})){
- return async(endpoint:string,payload:unknown):Promise<unknown>=>{
+ return async(endpoint:string,payload:unknown,management?:ResourceManagementAuthorization):Promise<unknown>=>{
   if(!(marketCatalogEndpoints as readonly string[]).includes(endpoint))throw new WorkError('teloa/invalid-input','未提供此官方目录接口。')
   const actor={ownerId:owner,kind:'human'} as const
   if(endpoint==='market-catalog/ranking'){
@@ -137,7 +138,8 @@ export function createMarketCatalogHandler(owner:string,get:()=>Promise<MarketCa
   if(payload.kind==='role'){
    // AI 员工条目：恰好三键（requestId 由宿主按本人 + 条目 + 版本派生，客户端不传）；回包只透传复核过的字段
    if(Object.keys(payload).length!==3||typeof payload.version!=='string'||!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(payload.version))throw invalid()
-   return encodeRoleReceipt(await (await get()).addRole(actor,{entryId:payload.entryId,version:payload.version}))
+   const operations=await get(),input={entryId:payload.entryId,version:payload.version}
+   return encodeRoleReceipt(management?await operations.addRole(actor,input,management):await operations.addRole(actor,input))
   }
   // 内容条目：恰好 2 键，或带第 3 键 expectedTreeHash（预览时的工件树摘要，64 hex）；其余一律拒绝
   if(!uuid(payload.requestId)||Object.keys(payload).some(k=>!['requestId','entryId','expectedTreeHash'].includes(k)))throw invalid()
