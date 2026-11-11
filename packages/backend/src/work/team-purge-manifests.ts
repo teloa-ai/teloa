@@ -7,7 +7,7 @@ import {lockTeamWorkLifecycle} from './team-work-lifecycle.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {assertTeamPurgeAbsent} from './team-purge-command-state.ts'
 
-const blockers=['not-scanned','unknown-reference','active-writer','missing-content','unsupported-store','limit'] as const
+const blockers=['not-scanned','unknown-reference','source-changed','active-writer','missing-content','unsupported-store','limit'] as const
 type Blocker=typeof blockers[number]
 type Evidence=Readonly<{evidenceHash:string;blockedBy:readonly Blocker[]}>
 /** 表名和主键只标识核对事实，不能直接拼成 SQL；执行仍须使用对应资源的固定适配器。 */
@@ -28,6 +28,7 @@ export type TeamPurgeManifestBody=Readonly<{
  files:Evidence&Readonly<{items:readonly TeamPurgeManagedFile[]}>
 }>
 export type TeamPurgeManifest=Readonly<{body:TeamPurgeManifestBody;manifestHash:string;preparedAt:string;recordHash:string}>
+export type TeamPurgeNativeManifest=TeamPurgeManifestBody['native']
 const invalid=()=>new WorkError('teloa/invalid-input','团队清除固定清单格式不完整。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队清除固定清单已损坏。')
 const changed=()=>new WorkError('teloa/conflict','同一清除请求不能更换固定清单。')
@@ -78,14 +79,19 @@ function managedFile(value:unknown):TeamPurgeManagedFile{
  if(r.store.startsWith('native-')&&r.id!=='sha256:'+r.sha256||r.store==='native-image'&&r.bytes===0||r.store==='artifact-snapshot'&&!digest(r.id))throw invalid()
  return {store:r.store as TeamPurgeManagedFile['store'],id:r.id,name:r.name as string|null,bytes:r.bytes,sha256:r.sha256,action:r.action,referenceHash:r.referenceHash}
 }
+/** 原生准备器与完整清单共用同一格式和真实文件摘要校验。 */
+export function readTeamPurgeNativeManifest(value:unknown):TeamPurgeNativeManifest{
+ const n=exact(value,['evidenceHash','blockedBy','sessions'])
+ return freeze({...evidence(n),sessions:entries(n.sessions,nativeTarget,row=>row.sessionId)})
+}
 /** 只验证完整格式、重复身份与原生摘要，绝不把格式正确当成归属授权。 */
 export function readTeamPurgeManifestBody(value:unknown):TeamPurgeManifestBody{
  const r=exact(value,['schema','ownerId','requestId','scope','archiveRequestId','impactHash','database','native','files'])
  if(r.schema!=='teloa.team-purge-manifest/v1'||!text(r.ownerId,128)||!r.ownerId.trim()||!uuid(r.requestId)||!uuid(r.archiveRequestId)||!isBusinessScopeKey(r.scope)||r.scope==='general'||!digest(r.impactHash))throw invalid()
- const d=exact(r.database,['evidenceHash','blockedBy','rows']),n=exact(r.native,['evidenceHash','blockedBy','sessions']),f=exact(r.files,['evidenceHash','blockedBy','items'])
+ const d=exact(r.database,['evidenceHash','blockedBy','rows']),f=exact(r.files,['evidenceHash','blockedBy','items'])
  const body:TeamPurgeManifestBody={schema:r.schema,ownerId:r.ownerId,requestId:r.requestId,scope:r.scope,archiveRequestId:r.archiveRequestId,impactHash:r.impactHash,
   database:{...evidence(d),rows:entries(d.rows,databaseRow,row=>JSON.stringify([row.table,row.key]))},
-  native:{...evidence(n),sessions:entries(n.sessions,nativeTarget,row=>row.sessionId)},
+  native:readTeamPurgeNativeManifest(r.native),
   files:{...evidence(f),items:entries(f.items,managedFile,row=>JSON.stringify([row.store,row.id,row.name]))}}
  if(Buffer.byteLength(JSON.stringify(body))>8*1024*1024)throw invalid()
  return freeze(body)

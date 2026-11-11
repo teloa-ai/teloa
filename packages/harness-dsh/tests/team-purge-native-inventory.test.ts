@@ -6,7 +6,7 @@ import {Session,SessionId,type SessionHeader} from '@deepseek-ai/dsh-session'
 import {SessionPersistenceRevision,type SessionPersistenceSnapshot} from '@deepseek-ai/dsh-session-persistence'
 import {FileConversationRepository,type TeamPurgeSessionReference} from '@teloa/backend'
 import {randomUUID} from 'node:crypto'
-import {inspectTeamPurgeNativeInventory,readTeamPurgeRetainedSessions} from '../src/team-purge-native-inventory.ts'
+import {inspectTeamPurgeNativeInventory,inspectTeamPurgeNativeSelection,readTeamPurgeRetainedSessions} from '../src/team-purge-native-inventory.ts'
 import {nativeInventoryStore} from './fixtures/native-inventory-store.ts'
 const signal=()=>new AbortController().signal
 const reference=(sessionId:string,scopes=['SOC'],unresolved=false):TeamPurgeSessionReference=>({sessionId,scopes,unresolved,referenceHash:'a'.repeat(64)})
@@ -39,6 +39,21 @@ test('原生修订与跨范围引用分别改变观察摘要，关联之外的�
  const before=await inspect([root]),changed=await inspect([{...root,revision:SessionPersistenceRevision('updated')}]),shared=await inspect([root],[reference('root',['SOC','general'])])
  assert.equal(before.state,'observed');if(before.state!=='observed'||changed.state!=='observed'||shared.state!=='observed')return
  assert.notEqual(changed.evidenceHash,before.evidenceHash);assert.notEqual(shared.evidenceHash,before.evidenceHash);assert.equal(shared.shared,1);assert.deepEqual(await inspect([root,snapshot('unrelated')]),before)
+})
+test('共享后代保护父链的结果不受输入顺序影响；引用变化与关闭写入的变化分别核验',async()=>{
+ const root=snapshot('root'),middle=snapshot('middle',{origin:'subagent',parentSession:root.header.id}),a=snapshot('a',{origin:'subagent',parentSession:middle.header.id}),b=snapshot('b',{origin:'subagent',parentSession:middle.header.id})
+ const rows=[root,middle,a,b],references=[reference('root'),reference('a',['general']),reference('b',['SOC'],true)]
+ const inspect=(stored=rows,refs=references)=>inspectTeamPurgeNativeSelection({scope:'SOC',references:refs},{list:async()=>stored,retained:async()=>[],attached:()=>[]},signal())
+ const before=await inspect();assert.equal(before.state,'observed');if(before.state!=='observed')return
+ assert.deepEqual(await inspect([...rows].reverse(),[...references].reverse()),before)
+ assert.deepEqual(before.targets.map(row=>[row.sessionId,row.ownership]),[['a','shared'],['b','unresolved'],['middle','shared'],['root','shared']])
+ const revised=await inspect(rows.map(row=>({...row,revision:SessionPersistenceRevision('closed-'+row.header.id)})))
+ assert.equal(revised.state,'observed');if(revised.state!=='observed')return
+ assert.equal(revised.ownershipHash,before.ownershipHash);assert.notEqual(revised.inventory.evidenceHash,before.inventory.evidenceHash)
+ const changed=await inspect(rows,references.map(row=>row.sessionId==='a'?{...row,referenceHash:'b'.repeat(64)}:row))
+ assert.equal(changed.state,'observed');if(changed.state!=='observed')return
+ assert.notEqual(changed.ownershipHash,before.ownershipHash)
+ for(const id of ['root','middle','a'])assert.notEqual(changed.targets.find(row=>row.sessionId===id)?.referenceHash,before.targets.find(row=>row.sessionId===id)?.referenceHash)
 })
 test('真实公共预约中的独立助手不能被业务来源关系认领，其子会话及他人预约保留',async t=>{
  const f=await nativeInventoryStore(t),repository=new FileConversationRepository(join(f.root,'conversations.json')),row=(ownerId:string,sessionId:string)=>({id:sessionId,ownerId,title:'普通会话',scopeIds:['general'] as ['general'],version:1 as const,status:'ready' as const,sessionId,requestedSessionId:sessionId,requestId:randomUUID(),createdAt:'2030-01-01T00:00:00.000Z'})

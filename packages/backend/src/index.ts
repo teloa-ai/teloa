@@ -68,6 +68,8 @@ export {TeamWorkResumeService,type TeamWorkResumeAuthority} from './work/team-wo
 export {TeamPurgeImpactService} from './work/team-purge-impact.ts'
 export {TeamPurgeCommandService,type TeamPurgeCommandRequest,type TeamPurgeCommand,type TeamPurgeCommandPorts} from './work/team-purge-commands.ts'
 export {TeamPurgeManifestStore,readTeamPurgeManifestBody,teamPurgeManifestCommand,type TeamPurgeManifest,type TeamPurgeManifestBody,type TeamPurgeDatabaseRow,type TeamPurgeNativeTarget,type TeamPurgeNativeSnapshot,type TeamPurgeManagedFile} from './work/team-purge-manifests.ts'
+export {readTeamPurgeNativeManifest,type TeamPurgeNativeManifest} from './work/team-purge-manifests.ts'
+export {readTeamPurgeNativePreparationSource,type TeamPurgeNativePreparationSource} from './work/team-purge-native-source.ts'
 export type {TeamPurgeNativeInspectionPort} from './work/team-purge-impact.ts'
 export type {TeamPurgeSessionReference} from './work/team-purge-session-references.ts'
 export type {TeamWorkReadinessPorts} from './work/team-work-readiness.ts'

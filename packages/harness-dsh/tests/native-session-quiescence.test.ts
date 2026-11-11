@@ -18,6 +18,7 @@ import {LlmRuntime, LlmAdapter} from '@deepseek-ai/dsh-llm'
 import '@deepseek-ai/dsh-session-title'
 import {patchedNativePackage} from './fixtures/native-patched-package.ts'
 import {deferred} from './fixtures/native-subagent-admission.ts'
+import {prepareTeamPurgeNativeManifest,type TeamPurgeNativeRead} from '../src/team-purge-native-preparation.ts'
 
 type Lease = Readonly<{assertCurrent(): undefined}>
 type Quiescence = Readonly<{sessionIds: readonly SessionId[]; signal: AbortSignal; assertCurrent(): undefined}>
@@ -25,7 +26,7 @@ type QuiescentLoop = AgentLoop & {
  withSessionQuiescence<T>(ids: readonly SessionId[], lease: Lease, operation: (input: Quiescence) => T | PromiseLike<T>, signal?: AbortSignal): Promise<T>
 }
 type PurgeStore = SessionPersistence & {
- inspectPurgeSnapshot(id: SessionId, options?: {signal?: AbortSignal}): Promise<{snapshotHash:string;manifestHash:string}>
+ inspectPurgeSnapshot(id: SessionId, options?: {signal?: AbortSignal}): Promise<TeamPurgeNativeRead>
  purgeWithAdmission(id: SessionId, request: {requestId: string; snapshotHash: string; manifestHash:string}, policy: (input: {header: SessionHeader; events: readonly SessionEvent[]}) => Lease, options?: {signal?: AbortSignal}): Promise<{requestId: string}>
 }
 const options = {timeout: 15000}
@@ -258,6 +259,33 @@ test('关闭后在同一栅栏内核对真实当前日志并清除，原身份�
  await assert.rejects(f.create(agent.id), /not found/)
  await f.fiber.dispose(); await f.ctx.plugin(f.pkg.namespace.AgentLoop, {agents: []})
  await assert.rejects(f.ctx.agents.resume({resumeSessionId: agent.id, agentOptions: route}), /not found/)
+})
+
+test('真实清单准备关闭独占父子与冷会话，保留共享父链并在读取期间限制重启', options, async t => {
+ const f=await fixture(t),root=await f.create('prepare-root'),cold=await f.create('prepare-cold'),shared=await f.create('prepare-shared'),other=await f.create('prepare-other')
+ const child=await f.create('prepare-child',{parentAgent:root.agent,meta:{origin:'subagent',parentSession:root.agent.id,delegationDepth:1}})
+ const foreign=await f.create('prepare-foreign',{parentAgent:shared.agent,meta:{origin:'subagent',parentSession:shared.agent.id,delegationDepth:1}})
+ for(const handle of [root,cold,shared,other,child,foreign])await f.sessions.flush(handle.agent.session)
+ await cold.dispose()
+ const context={ownerId:'native-preparation-owner',scope:'SOC',archiveRequestId:randomUUID()},read:string[]=[],batches:string[][]=[]
+ const references=[root,cold,shared].map(handle=>({sessionId:handle.agent.id,scopes:['SOC'],unresolved:false,referenceHash:'a'.repeat(64)}))
+ references.push({sessionId:foreign.agent.id,scopes:['general'],unresolved:false,referenceHash:'b'.repeat(64)})
+ const result=await prepareTeamPurgeNativeManifest(context,{
+  source:async()=>({...context,references}),list:signal=>f.store.list({signal}),attached:()=>f.sessions.list(),retained:async()=>[],
+  quiesce:(ids,seal,operation,signal)=>{batches.push([...ids]);return f.loop.withSessionQuiescence(ids.map(SessionId),seal,operation,signal)},
+  inspect:async(id,signal)=>{
+   read.push(id);assert.equal(f.ctx.agents.get(SessionId(id)),undefined);assert.equal(f.sessions.get(SessionId(id)),undefined)
+   await assert.rejects(f.ctx.agents.resume({resumeSessionId:SessionId(id),agentOptions:route}),{code:'busy'})
+   return f.store.inspectPurgeSnapshot(SessionId(id),{signal})
+  },
+ },lease(),new AbortController().signal)
+ assert.deepEqual(result.blockedBy,[]);assert.deepEqual(batches,[['prepare-child','prepare-cold','prepare-root']]);assert.deepEqual(read,batches[0])
+ assert.deepEqual(result.sessions.map(row=>[row.sessionId,row.action]),[['prepare-child','purge'],['prepare-cold','purge'],['prepare-foreign','retain'],['prepare-root','purge'],['prepare-shared','retain']])
+ for(const handle of [shared,foreign,other])assert.equal(f.ctx.agents.get(handle.agent.id),handle.agent)
+ for(const handle of [root,cold,child])assert.equal(f.ctx.agents.get(handle.agent.id),undefined)
+ assert.equal((await f.store.list()).length,6,'准备清单不会删除日志')
+ assert.ok(!JSON.stringify(result).includes('current v4 test session'))
+ const resumed=await f.ctx.agents.resume({resumeSessionId:root.agent.id,agentOptions:route});assert.notEqual(resumed.agent,root.agent,'准备完成后不会冒充已建立持久清除栅栏')
 })
 
 test('公开类型只允许同步当前许可和只读批次，不把关闭回调变成模型工具', options, async t => {
