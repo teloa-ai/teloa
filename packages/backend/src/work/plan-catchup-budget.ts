@@ -27,12 +27,16 @@ export async function readCatchupBudget(db:PoolClient,owner:string,account:strin
   join teloa_plan_task_links p on p.owner_id=c.owner_id and p.claim_id=c.claim_id
   join teloa_task_work_lineage l on l.owner_id=p.owner_id and l.task_id=p.task_id and l.root_task_id=l.task_id
   where c.owner_id=$1 and c.batch_id=$2
- ), measured as materialized (select clock_timestamp() as at), usage as (
-  select coalesce(sum(case when r.state='settled' then r.actual_tokens else r.reserved_tokens end),0) as tokens,
-   coalesce(sum(r.reserved_rounds),0) as rounds,
-   count(*) filter(where r.reserved_tokens>0 and (r.state='reserved' or r.state='unknown' and r.elapsed_terminal is null)) as concurrent,
-   coalesce(sum(greatest(0,extract(epoch from(least(coalesce(r.elapsed_ended_at,r.settled_at,measured.at),measured.at)-r.created_at))*1000)) filter(where r.reserved_tokens>0),0) as elapsed
+ ), measured as materialized (select clock_timestamp() as at), usage_rows as (
+  select case when r.state='settled' then r.actual_tokens else r.reserved_tokens end::bigint as tokens,r.reserved_rounds::bigint as rounds,
+   case when r.reserved_tokens>0 and (r.state='reserved' or r.state='unknown' and r.elapsed_terminal is null) then 1 else 0 end as concurrent,
+   case when r.reserved_tokens>0 then greatest(0,extract(epoch from(least(coalesce(r.elapsed_ended_at,r.settled_at,measured.at),measured.at)-r.created_at))*1000) else 0 end as elapsed
   from teloa_work_budget_reservations r join roots x on x.round_control_id=r.round_control_id cross join measured where r.owner_id=$1 and r.state<>'released'
+  union all
+  select r.tokens,r.rounds,0,case when r.usage_started_at is not null then greatest(0,extract(epoch from(least(r.usage_ended_at,measured.at)-r.usage_started_at))*1000) else 0 end
+  from teloa_work_budget_record_lifecycle r cross join measured where r.owner_id=$1 and r.catchup_batch_id=$2 and r.state='purged'
+ ), usage as (
+  select coalesce(sum(tokens),0) tokens,coalesce(sum(rounds),0) rounds,coalesce(sum(concurrent),0) concurrent,coalesce(sum(elapsed),0) elapsed from usage_rows
  ) select usage.*,
   (select count(*) from teloa_task_runs r join teloa_task_work_lineage l on l.owner_id=r.owner_id and l.task_id=r.task_id join roots x on x.root_task_id=l.root_task_id where r.owner_id=$1 and r.state not in ('ended','withdrawn','configuration_failed','submission_unknown')) as active_runs,
   exists(select 1 from teloa_plan_task_links mine join teloa_plan_occurrences current on current.owner_id=mine.owner_id and current.id=mine.claim_id

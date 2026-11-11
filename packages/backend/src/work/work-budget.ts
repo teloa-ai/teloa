@@ -1,3 +1,5 @@
+import {assertTeamExistingWork} from './team-work-lifecycle.ts'
+import {initializeWorkBudgetRecordLifecycle,workBudgetRecordError} from './work-budget-record-lifecycle.ts'
 import {isDeepStrictEqual} from 'node:util'
 import {readCatchupBudget,assertCatchupCapacity} from './plan-catchup-budget.ts'
 import type {Pool,PoolClient} from 'pg'
@@ -55,7 +57,7 @@ export async function initializeWorkBudgets(pool:Pool):Promise<void>{await pool.
  create unique index if not exists teloa_work_budget_provider_operation on teloa_work_budget_reservations(owner_id,provider,provider_request_id) where provider is not null and provider_request_id is not null;
  create table if not exists teloa_owner_work_budgets(owner_id text primary key,policy jsonb not null,version integer not null default 1 check(version>0));
  create table if not exists teloa_owner_routing_budget_accounts(owner_id text primary key,budget_account_id uuid not null,foreign key(owner_id,budget_account_id) references teloa_work_budget_accounts(owner_id,id));
-`)}
+`);await initializeWorkBudgetRecordLifecycle(pool)}
 export class WorkBudgetService{
  readonly pool:Pool;readonly clock:{id:()=>string;now:()=>string};readonly authority:OwnerWorkAuthority|undefined;private readonly previousHostAuthority:PreviousHostBudgetAuthority|undefined
  constructor(pool:Pool,clock:{id:()=>string;now:()=>string},authority?:OwnerWorkAuthority,previousHostAuthority?:PreviousHostBudgetAuthority){this.pool=pool;this.clock=clock;this.authority=authority;this.previousHostAuthority=previousHostAuthority;if(!epochs.has(pool))epochs.set(pool,new Map());if(!reservationStates.has(pool))reservationStates.set(pool,new Map())}
@@ -75,7 +77,15 @@ export class WorkBudgetService{
  private async stats(db:PoolClient,owner:string,id:string|null){
   // 用量未知仍全额计入 token；只有活动请求占并发，已核验终态不能永久封住下一次工作。
   // 耗时只取滚动窗口内的模型调用区间：7×24 持续业务的旧耗时满窗口后自动释放；未封口调用仍按进行中计到当前。
-  const row=(await db.query(`select coalesce(sum(case when state='settled' then actual_tokens else reserved_tokens end),0) as tokens,coalesce(sum(reserved_rounds),0) as rounds,count(*) filter(where (state='reserved' or state='unknown' and elapsed_terminal is null) and reserved_tokens>0) as concurrent,coalesce(sum(case when reserved_tokens>0 then greatest(0,extract(epoch from(least(coalesce(elapsed_ended_at,settled_at,now()),now())-greatest(created_at,now()-$3::double precision*interval '1 millisecond')))*1000) else 0 end),0) as elapsed from teloa_work_budget_reservations where owner_id=$1 and ($2::uuid is null or budget_account_id=$2) and state<>'released'`,[owner,id,workBudgetElapsedWindowMs])).rows[0]
+  const row=(await db.query(`with usage as (
+   select case when state='settled' then actual_tokens else reserved_tokens end::bigint tokens,reserved_rounds::bigint rounds,
+    case when (state='reserved' or state='unknown' and elapsed_terminal is null) and reserved_tokens>0 then 1 else 0 end concurrent,
+    case when reserved_tokens>0 then greatest(0,extract(epoch from(least(coalesce(elapsed_ended_at,settled_at,now()),now())-greatest(created_at,now()-$3::double precision*interval '1 millisecond')))*1000) else 0 end elapsed
+   from teloa_work_budget_reservations where owner_id=$1 and ($2::uuid is null or budget_account_id=$2) and state<>'released'
+   union all
+   select tokens,rounds,0,case when usage_started_at is not null then greatest(0,extract(epoch from(least(usage_ended_at,now())-greatest(usage_started_at,now()-$3::double precision*interval '1 millisecond')))*1000) else 0 end
+   from teloa_work_budget_record_lifecycle where owner_id=$1 and ($2::uuid is null or budget_account_id=$2) and state='purged'
+  ) select coalesce(sum(tokens),0) tokens,coalesce(sum(rounds),0) rounds,coalesce(sum(concurrent),0) concurrent,coalesce(sum(elapsed),0) elapsed from usage`,[owner,id,workBudgetElapsedWindowMs])).rows[0]
   return {tokens:Number(row.tokens),rounds:Number(row.rounds),concurrent:Number(row.concurrent),elapsed:Math.round(Number(row.elapsed))}
  }
  async configure(owner:string,input:unknown){
@@ -143,23 +153,26 @@ export class WorkBudgetService{
   if(!uuid(a.budgetAccountId)||!integer(a.controlGeneration)||a.controlGeneration<1||!identity(a.modelRequestId)||!['goal','team','routing','memory','retry'].includes(a.kind)||!integer(a.tokens)||!integer(a.rounds))throw invalid()
   const {policy}=await this.lock(db,owner,a.budgetAccountId)
   if(a.roundControlId!==undefined&&!uuid(a.roundControlId))throw invalid()
-  const catchup=requireControl?await readCatchupBudget(db,owner,a.budgetAccountId,a.roundControlId):null
   const prior=(await db.query('select * from teloa_work_budget_reservations where owner_id=$1 and model_request_id=$2',[owner,a.modelRequestId])).rows[0]
-  if(prior){const r=reservation(prior);if(r.budgetAccountId!==a.budgetAccountId||r.controlGeneration!==a.controlGeneration||r.kind!==a.kind||r.reservedTokens!==a.tokens||r.reservedRounds!==a.rounds||prior.round_control_id!==(a.roundControlId??null)&&(prior.round_control_id!==null||catchup!==null))throw new WorkError('teloa/conflict','原模型请求已有其他额度预留。');return this.remember(r)}
+  if(prior){const r=reservation(prior);if(r.budgetAccountId!==a.budgetAccountId||r.controlGeneration!==a.controlGeneration||r.kind!==a.kind||r.reservedTokens!==a.tokens||r.reservedRounds!==a.rounds||requireControl&&!uuid(prior.round_control_id)||a.roundControlId!==undefined&&prior.round_control_id!==a.roundControlId)throw new WorkError('teloa/conflict','原模型请求已有其他额度预留。');return this.remember(r)}
   // 控制许可另在最终发布点同步核验；这里不反向锁 control，避免恢复持 control→budget 时死锁。
   // 修改长期定义会沿用累计账户；历史已结束定义不能封住新版本，只核当前 round 的真实祖先。
-  const admitted=requireControl?await db.query(`select 1 from teloa_work_controls c
+  const admitted=requireControl?await db.query(`select distinct c.id,t.definition->>'scope' scope from teloa_work_controls c
+   join teloa_tasks t on t.owner_id=c.owner_id and t.id=c.root_task_id
    join teloa_task_work_lineage l on l.owner_id=c.owner_id and l.round_control_id=c.id
    left join teloa_work_controls d on d.owner_id=l.owner_id and d.id=l.definition_control_id
    where c.owner_id=$1 and c.budget_account_id=$2 and c.kind='round' and c.state='active' and c.generation=$3
-   and (l.definition_control_id is null or d.state='active') and ($4::uuid is null or c.id=$4) limit 1`,[owner,a.budgetAccountId,a.controlGeneration,a.roundControlId??null]):null
-  if(requireControl&&!admitted?.rowCount)throw denied()
+   and (l.definition_control_id is null or d.state='active') and ($4::uuid is null or c.id=$4) limit 2`,[owner,a.budgetAccountId,a.controlGeneration,a.roundControlId??null]):null
+  if(requireControl&&admitted?.rowCount!==1)throw denied()
+  const roundControlId=requireControl?admitted!.rows[0].id as string:undefined
+  if(requireControl)await assertTeamExistingWork(db,owner,[admitted!.rows[0].scope])
+  const catchup=requireControl?await readCatchupBudget(db,owner,a.budgetAccountId,roundControlId):null
   const [account,total]=await Promise.all([this.stats(db,owner,a.budgetAccountId),this.stats(db,owner,null)])
   if(requireControl)this.assertCapacity(account,policy,a.tokens,a.rounds)
   assertCatchupCapacity(catchup,a.tokens,a.rounds)
   // 本人消息的路由账户仅固定回执归属；它不引入额外、不可见的职责额度。
   this.assertCapacity(total,(await this.ownerPolicy(db,owner)).policy,a.tokens,a.rounds,'owner')
-  return this.remember(reservation((await db.query(`insert into teloa_work_budget_reservations(id,owner_id,budget_account_id,control_generation,model_request_id,kind,reserved_tokens,reserved_rounds,state,created_at,round_control_id) values($1,$2,$3,$4,$5,$6,$7,$8,'reserved',$9,$10) returning *`,[this.clock.id(),owner,a.budgetAccountId,a.controlGeneration,a.modelRequestId,a.kind,a.tokens,a.rounds,this.clock.now(),a.roundControlId??null])).rows[0]))
+  return this.remember(reservation((await db.query(`insert into teloa_work_budget_reservations(id,owner_id,budget_account_id,control_generation,model_request_id,kind,reserved_tokens,reserved_rounds,state,created_at,round_control_id) values($1,$2,$3,$4,$5,$6,$7,$8,'reserved',$9,$10) returning *`,[this.clock.id(),owner,a.budgetAccountId,a.controlGeneration,a.modelRequestId,a.kind,a.tokens,a.rounds,this.clock.now(),roundControlId??null]).catch(error=>{throw workBudgetRecordError(error)})).rows[0]))
  }
  async reserve(owner:string,input:ReserveInput){const db=await this.pool.connect();try{await db.query('begin');const r=await this.reserveInTransaction(db,owner,input);await db.query('commit');return r}catch(e){await db.query('rollback');throw e}finally{db.release()}}
  /** 仅供已核验本人群消息的固定路由生产口；不伪造 Task/Run，仍与所有工作共享本人总额。 */
@@ -276,6 +289,6 @@ export class WorkBudgetService{
    if(a.providerRequestId!==null&&(await db.query('select id from teloa_work_budget_reservations where owner_id=$1 and provider=$2 and provider_request_id=$3 and id<>$4',[owner,a.provider,a.providerRequestId,r.id])).rowCount)throw new WorkError('teloa/conflict','同一提供方操作已计入原工作，不重复结算。')
    const saved=reservation((await db.query("update teloa_work_budget_reservations set state=$3,actual_tokens=$4,provider_request_id=$5,money_minor_units=$6,currency=$7,receipt_id=$8,receipt=$9,settled_at=$10,elapsed_ended_at=coalesce(elapsed_ended_at,settled_at,$10),provider=$11 where owner_id=$1 and id=$2 returning *",[owner,r.id,a.tokens===null?'unknown':'settled',a.tokens,a.providerRequestId,a.moneyMinorUnits,a.currency,a.receiptId,JSON.stringify(a),this.clock.now(),a.provider])).rows[0])
    await db.query('commit');if(a.tokens!==null&&a.tokens>r.reservedTokens)this.invalidate(owner,r.budgetAccountId);return this.remember(saved,true)
-  }catch(e){await db.query('rollback');throw e}finally{db.release()}
+  }catch(e){await db.query('rollback');throw workBudgetRecordError(e)}finally{db.release()}
  }
 }

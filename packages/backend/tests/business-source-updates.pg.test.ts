@@ -107,6 +107,8 @@ test('持久待归档闸拦截同对象后续事件，已领取事件回读及�
  const before=await f.events.pending(f.owner),tasks=await f.claimAll(),item=before[0]!
  const request={planId:item.planId,definitionVersion:item.definitionVersion,eventId:item.event.id,controlGeneration:item.controlGeneration}
  const original=await f.events.claim(f.owner,request),db=await pool.connect()
+ const preparing=await f.sourceOf(tasks[0]!.task.id)
+ f.state.items=f.state.items.map(row=>row.alert_id===preparing.object_id?row:{...row,state:'changed-before-drain'});await f.syncOnce()
  try{
   await db.query('begin');await lockTeamWorkLifecycle(db,f.owner,f.scope)
   // 只验证事件链与正式持久闸的组合；整包卸载另由 industry-load-unload-work.pg 覆盖。
@@ -116,7 +118,7 @@ test('持久待归档闸拦截同对象后续事件，已领取事件回读及�
  assert.deepEqual(await f.events.claim(f.owner,request),original)
  const run=await (await f.runner(tasks[0]!.task.id)).prepare(1)
  assert.equal(run.state,'prepared')
- f.state.items=f.state.items.map(row=>({...row,state:'changed-during-drain'}));await f.syncOnce()
+ f.state.items=f.state.items.map(row=>({...row,state:'changed-during-drain'}));await assert.rejects(f.syncOnce(),error=>Reflect.get(error as object,'details')?.reason==='team-draining')
  assert.deepEqual(await f.events.pending(f.owner),[],'待归档业务不能占住常驻事件泵的候选名额')
  const queued=(await pool.query("select event_id from teloa_plan_work_events where owner_id=$1 and plan_id=$2 and state='pending'",[f.owner,f.plan.id])).rows
  assert.ok(queued.length>0,'原事件仍保留，筛选不清空待处理事实')
@@ -218,7 +220,7 @@ async function disposedUnknownForResumption(){
  await r.runs.requestStop(f.owner,{runId:unknown.id})
  await new api.TaskRunSubmissionService(pool).disposeUnknown(f.owner,{requestId:randomUUID(),runId:unknown.id,acknowledgeUnknown:true},r.runs,{runId:unknown.id,sessionId:unknown.sessionId,nativeRequestId:unknown.nativeRequestId,inputSha256:createHash('sha256').update(unknown.inputText).digest('hex'),runtimeId,logCut:-1,logSha256:createHash('sha256').update('[]').digest('hex'),assertCurrent(){}})
  await f.updates.settle(f.owner,{id:update.id,state:'needs-user',runId:unknown.id,reason:'teloa/submission-unknown'})
- const budgets=new api.WorkBudgetService(pool,f.clock,ownerAuthority),reservation=await budgets.reserve(f.owner,{budgetAccountId:unknown.lineage!.budgetAccountId,controlGeneration:1,modelRequestId:'unknown:'+unknown.id,kind:'retry',tokens:50,rounds:0})
+ const budgets=new api.WorkBudgetService(pool,f.clock,ownerAuthority),reservation=await budgets.reserve(f.owner,{budgetAccountId:unknown.lineage!.budgetAccountId,roundControlId:unknown.lineage!.roundControlId,controlGeneration:1,modelRequestId:'unknown:'+unknown.id,kind:'retry',tokens:50,rounds:0})
  await budgets.markDispatched(f.owner,{reservationId:reservation.id})
  const handler=createTaskRunHandler(f.owner,async()=>r.runs,{resolvePreset:async p=>p!,inspectSourceFollowup:async()=>{},check:async()=>{throw Error('不得warm')},send:async()=>{throw Error('不得调用模型')},stop:async()=>{},events:async()=>[]},undefined,{conversations:{} as never,links:{} as never,admitRun:(db,who,lineage)=>budgets.admitRunStartInTransaction(db,who,lineage.budgetAccountId)})
  return {f,task,source,r,unknown,update,budgets,reservation,handler,finish}
@@ -281,7 +283,7 @@ test('未知处置后本人新确认沿原告警会话核验，原Run/update/预
  const unknown=await r.runs.get(f.owner,{runId:a2.id}),beforeRun=(await pool.query('select * from teloa_task_runs where id=$1',[a2.id])).rows[0],beforeUpdate=await f.updateRows(),beforeTask=(await pool.query("select definition->>'goal' as goal,version,state from teloa_tasks where id=$1",[task.id])).rows[0]
  await assert.rejects(r.prepare(beforeTask.version),{code:'teloa/conflict'},'普通prepare不能绕去新Session')
  const budgets=new api.WorkBudgetService(pool,identity,ownerAuthority),account=unknown.lineage!.budgetAccountId
- const reserved=await budgets.reserve(f.owner,{budgetAccountId:account,controlGeneration:1,modelRequestId:'unknown-model:'+a2.id,kind:'retry',tokens:50,rounds:0});await budgets.markDispatched(f.owner,{reservationId:reserved.id})
+ const reserved=await budgets.reserve(f.owner,{budgetAccountId:account,roundControlId:unknown.lineage!.roundControlId,controlGeneration:1,modelRequestId:'unknown-model:'+a2.id,kind:'retry',tokens:50,rounds:0});await budgets.markDispatched(f.owner,{reservationId:reserved.id})
  const beforeBudget=(await pool.query('select * from teloa_work_budget_reservations where id=$1',[reserved.id])).rows[0]
  let cold=0,warm=0
  const handler=createTaskRunHandler(f.owner,async()=>r.runs,{resolvePreset:async p=>p!,inspectSourceFollowup:async original=>{cold++;assert.equal(original.id,a2.id)},check:async()=>{warm++;throw Error('prepare不得warm')},prepareSession:async()=>{warm++;throw Error('prepare不得创建Session')},send:async()=>{throw Error('本测试不发送模型')},stop:async()=>{},events:async()=>[]},undefined,{conversations:{} as never,links:{} as never,admitRun:(db,who,lineage)=>budgets.admitRunStartInTransaction(db,who,lineage.budgetAccountId)})
@@ -366,11 +368,11 @@ for(const originalCase of ['completed','error','error-recovery-chain','unpublish
  if(unpublished){
   const operationId='followup-model:'+prepared.id,controls=new api.WorkControlService(pool,identity)
   let ownReservation:Awaited<ReturnType<typeof budgets.reserve>>|undefined
-  const retries=new api.WorkRetryService(pool,identity,{controls,authorizeAttempt:async(db,who,input)=>{ownReservation=await budgets.reserveInTransaction(db,who,{budgetAccountId:prepared.lineage!.budgetAccountId,controlGeneration:input.controlGeneration,modelRequestId:input.modelRequestId,kind:'retry',tokens:1,rounds:0});return budgets.lease(who,ownReservation)}})
+  const retries=new api.WorkRetryService(pool,identity,{controls,authorizeAttempt:async(db,who,input)=>{ownReservation=await budgets.reserveInTransaction(db,who,{budgetAccountId:prepared.lineage!.budgetAccountId,roundControlId:prepared.lineage!.roundControlId,controlGeneration:input.controlGeneration,modelRequestId:input.modelRequestId,kind:'retry',tokens:1,rounds:0});return budgets.lease(who,ownReservation)}})
   await retries.register(f.owner,{runId:prepared.id,operationId});const attempt=await retries.claim(f.owner,{operationId,requestId:randomUUID(),expectedGeneration:prepared.lineage!.controlGeneration});assert(ownReservation)
   assert.equal((await r.runs.get(f.owner,{runId:prepared.id})).id,prepared.id,'本新Run自己的正常模型reservation不能令原取消历史变坏/无法读取')
   ;(await r.runs.executionAdmission(f.owner,prepared.id)).assertCurrent()
-  const extra=await budgets.reserve(f.owner,{budgetAccountId:prepared.lineage!.budgetAccountId,controlGeneration:prepared.lineage!.controlGeneration,modelRequestId:'unrelated:'+randomUUID(),kind:'retry',tokens:1,rounds:0})
+  const extra=await budgets.reserve(f.owner,{budgetAccountId:prepared.lineage!.budgetAccountId,roundControlId:prepared.lineage!.roundControlId,controlGeneration:prepared.lineage!.controlGeneration,modelRequestId:'unrelated:'+randomUUID(),kind:'retry',tokens:1,rounds:0})
   assert.equal((await r.runs.get(f.owner,{runId:prepared.id})).id,prepared.id,'只读历史保持可读，不产生发送许可')
   await assert.rejects(r.runs.executionAdmission(f.owner,prepared.id),{code:'teloa/conflict'},'其它未收口预算不能冒充本新Run的发送许可')
   await budgets.releaseUnaccepted(f.owner,{reservationId:extra.id});assert.equal((await r.runs.get(f.owner,{runId:prepared.id})).id,prepared.id)
@@ -456,7 +458,8 @@ test('本人调整累计额度后同告警仍续办；新告警按当前收窄�
  f.state.items=f.state.items.map(item=>item.alert_id===source.object_id?{...item,state:'escalated'}:item)
  await f.syncOnce();assert.deepEqual(await f.claimAll(),[])
  const updates=await f.updateRows();assert.equal(updates.length,1);assert.equal(updates[0]!.task_id,original);assert.equal(updates[0]!.state,'pending');assert.equal(await f.taskCount(),2)
- const reserved=await budgets.reserve(f.owner,{budgetAccountId:account,controlGeneration:1,modelRequestId:randomUUID(),kind:'retry',tokens:50,rounds:0})
+ const lineage=(await new api.WorkLineageService(pool,identity).read(f.owner,{taskId:original}))!
+ const reserved=await budgets.reserve(f.owner,{budgetAccountId:account,roundControlId:lineage.roundControlId,controlGeneration:lineage.controlGeneration,modelRequestId:randomUUID(),kind:'retry',tokens:50,rounds:0})
  await budgets.settle(f.owner,{reservationId:reserved.id,modelRequestId:reserved.modelRequestId,provider:'fixture',providerRequestId:null,tokens:50,moneyMinorUnits:null,currency:null,receiptId:randomUUID()})
  await change(50);f.state.items.push({alert_id:'zeek/conn/3',state:'new'});await f.syncOnce()
  const pending=await f.events.pending(f.owner);assert.equal(pending.length,1)
@@ -891,11 +894,11 @@ test('真实PG：正常prepare/Start后的F2预留与markDispatched不破坏父F
  assert.equal(cancelledRun.state,'withdrawn');const cancelledRaw=(await pool.query('select * from teloa_task_runs where id=$1',[cancelled.id])).rows[0]
  const f2=await confirm(f1.id);assert.equal((await r.runs.claim(f.owner,{runId:f2.id})).dispatch,true);await r.runs.record(f.owner,{runId:f2.id,sessionId:f2.sessionId,nativeRequestId:f2.nativeRequestId,evidence:{state:'active',turn:3,messageSeq:5}})
  const controls=new api.WorkControlService(pool,identity);let reservation:Awaited<ReturnType<typeof budgets.reserve>>|undefined
- const retries=new api.WorkRetryService(pool,identity,{controls,authorizeAttempt:async(db,who,input)=>{reservation=await budgets.reserveInTransaction(db,who,{budgetAccountId:f2.lineage!.budgetAccountId,controlGeneration:input.controlGeneration,modelRequestId:input.modelRequestId,kind:'retry',tokens:1,rounds:0});return budgets.lease(who,reservation)}})
+ const retries=new api.WorkRetryService(pool,identity,{controls,authorizeAttempt:async(db,who,input)=>{reservation=await budgets.reserveInTransaction(db,who,{budgetAccountId:f2.lineage!.budgetAccountId,roundControlId:f2.lineage!.roundControlId,controlGeneration:input.controlGeneration,modelRequestId:input.modelRequestId,kind:'retry',tokens:1,rounds:0});return budgets.lease(who,reservation)}})
  const operationId='post-acceptance:'+f2.id;await retries.register(f.owner,{runId:f2.id,operationId});const attempt=await retries.claim(f.owner,{operationId,requestId:randomUUID(),expectedGeneration:f2.lineage!.controlGeneration});assert(reservation)
  const checkHistory=async()=>{assert.equal((await r.runs.get(f.owner,{runId:f1.id})).id,f1.id,'旧F1正常get必须稳定');assert.equal((await r.runs.get(f.owner,{runId:cancelled.id})).id,cancelled.id,'已取消兄弟仍能读取');assert.equal((await r.runs.list(f.owner,{taskId:task.id})).length,5,'正常list包含v1/typedroot/F1/已取消兄弟/F2');assert.equal((await r.runs.sessionRun(f.owner,{sessionId:f2.sessionId}))?.id,f2.id,'正常session父链读取必须稳定');assert.equal((await r.runs.sourceFollowupForRun(f.owner,{runId:f2.id}))?.id,f1.id);const db=await pool.connect();try{assert.ok(await f.occurrences.executionContext(db,f.owner,task.id))}finally{db.release()}}
  await checkHistory();(await r.runs.executionAdmission(f.owner,f2.id)).assertCurrent()
- const foreign=await budgets.reserve(f.owner,{budgetAccountId:f2.lineage!.budgetAccountId,controlGeneration:f2.lineage!.controlGeneration,modelRequestId:'foreign:'+randomUUID(),kind:'retry',tokens:1,rounds:0})
+ const foreign=await budgets.reserve(f.owner,{budgetAccountId:f2.lineage!.budgetAccountId,roundControlId:f2.lineage!.roundControlId,controlGeneration:f2.lineage!.controlGeneration,modelRequestId:'foreign:'+randomUUID(),kind:'retry',tokens:1,rounds:0})
  assert.equal((await r.runs.get(f.owner,{runId:f1.id})).id,f1.id,'陌生预约不改变固定历史身份，也不授予再次发送')
  await assert.rejects(r.runs.executionAdmission(f.owner,f2.id),{code:'teloa/conflict'})
  assert.equal(await journal.unpublishedCancellationSettled(f.owner,await r.runs.get(f.owner,{runId:old.id})),false,'公共结算不豁免外来预算')

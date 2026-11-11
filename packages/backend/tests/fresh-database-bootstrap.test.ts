@@ -30,6 +30,7 @@ const expectedTables=[
  "teloa_team_purge_fences",
  "teloa_team_purge_manifests",
  "teloa_team_purge_step_receipts",
+ "teloa_work_budget_record_lifecycle",
  "teloa_artifact_snapshot_lifecycle",
  "teloa_artifact_publication_rule_lifecycle",
  "teloa_artifact_message_lifecycle",

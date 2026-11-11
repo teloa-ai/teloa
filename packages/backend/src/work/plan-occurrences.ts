@@ -422,7 +422,12 @@ export class PlanOccurrenceService{
   if(!budget)throw new WorkError('teloa/conflict','长期工作额度设置不可用，请重新核对。')
   // 本人可独立确认累计账户的新额度；定义中的预算是创建快照，不能让正式调整封死后续事件。
   const policy=readWorkBudgetPolicy(budget.policy)
-  const usage=(await db.query("select coalesce(sum(case when state='settled' then actual_tokens else reserved_tokens end),0) as tokens,coalesce(sum(reserved_rounds),0) as rounds,count(*) filter(where (state='reserved' or state='unknown' and elapsed_terminal is null) and reserved_tokens>0) as concurrent from teloa_work_budget_reservations where owner_id=$1 and budget_account_id=$2 and state<>'released'",[owner,definition.budgetAccountId])).rows[0]
+  const usage=(await db.query(`with usage as (
+   select case when state='settled' then actual_tokens else reserved_tokens end::bigint tokens,reserved_rounds::bigint rounds,
+    case when (state='reserved' or state='unknown' and elapsed_terminal is null) and reserved_tokens>0 then 1 else 0 end concurrent
+   from teloa_work_budget_reservations where owner_id=$1 and budget_account_id=$2 and state<>'released'
+   union all select tokens,rounds,0 from teloa_work_budget_record_lifecycle where owner_id=$1 and budget_account_id=$2 and state='purged'
+  ) select coalesce(sum(tokens),0) tokens,coalesce(sum(rounds),0) rounds,coalesce(sum(concurrent),0) concurrent from usage`,[owner,definition.budgetAccountId])).rows[0]
   if(policy.maxTokens!==null&&Number(usage.tokens)>=policy.maxTokens||policy.maxGoalRounds!==null&&Number(usage.rounds)>=policy.maxGoalRounds||policy.maxConcurrent!==null&&Number(usage.concurrent)>=policy.maxConcurrent)throw new WorkError('teloa/conflict','长期工作累计额度已用完。')
   let businessEvent:RunPlanEventContext|undefined
   if(event.schema==='teloa.work-event/v2'){
