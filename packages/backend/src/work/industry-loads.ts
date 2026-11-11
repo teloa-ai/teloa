@@ -824,7 +824,10 @@ export class IndustryLoadService{
    if(typeof initialScope!=='string')throw new WorkError('teloa/forbidden','行业模板加载记录不存在或不属于当前本人。')
    await lockTeamWorkLifecycle(db,ownerId,initialScope,!pendingOnly)
    if(pendingOnly&&!(await db.query("select 1 from teloa_team_work_gates where owner_id=$1 and scope=$2 and state='draining' and request_id=$3 and load_id=$4 and mapping_hash=$5",[ownerId,initialScope,requestId,loadId,spec.expectedMappingHash])).rowCount)throw new WorkError('teloa/conflict','原归档请求已不再等待。',{reason:'team-unload-finished'})
-   await this.lockConfiguration(db,ownerId,initialScope)
+   // 归档收尾只退役该加载的采用关系。受管业务的正式配置与历史记录继续供恢复核对。
+   await lockBusinessConfiguration(db,ownerId,initialScope)
+   if((await readBusinessConfigurationManagement(db,ownerId,initialScope)).managed)
+    await new BusinessConfigurationStore(this.pool).currentInTransaction(db,ownerId,initialScope)
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[initialScope])
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
    const locked=(await db.query('select owner_id,status,mapping_hash from teloa_industry_loads where id=$1 for update',[loadId])).rows[0]

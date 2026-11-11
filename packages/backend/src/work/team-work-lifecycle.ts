@@ -1,11 +1,12 @@
 import type {Pool,PoolClient} from 'pg'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {resumeTeamPlanBoundaries} from './team-plan-recovery.ts'
+import {initializeBusinessSyncRecovery,recordBusinessSyncRecovery} from './business-sync-recovery.ts'
 import {initializeTeamPurgeCommands,assertTeamPurgeAbsent,refuseTeamPurge} from './team-purge-command-state.ts'
 import {WorkError,readIndustryUnloadProgress,readIndustryUnloadCancellation,type IndustryUnloadRequest,type IndustryUnloadCancellation,type IndustryUnloadBlocker,type IndustryUnloadProgress} from '@teloa/contract'
 
 /** 生命周期不进入团队配置回滚；归档不撤销员工、凭据或已受理工作的授权。 */
-export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await initializeTeamPurgeCommands(pool);await pool.query(`
+export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await initializeTeamPurgeCommands(pool);await initializeBusinessSyncRecovery(pool);await pool.query(`
  select pg_advisory_xact_lock(hashtextextended('teloa/team-work-lifecycle-schema',0));
  create table if not exists teloa_team_work_gates(
   owner_id text not null,scope text not null,state text not null check(state in ('draining','archived')),
@@ -14,6 +15,7 @@ export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await
   resume_after_unload boolean not null,
   primary key(owner_id,scope),unique(owner_id,request_id),unique(owner_id,load_id),check(checked_at>=started_at)
  );
+ alter table teloa_team_work_gates add column if not exists stopped_at timestamptz;
  create table if not exists teloa_team_unload_cancellations(
   owner_id text not null,request_id uuid not null,load_id uuid not null,
   mapping_hash text not null check(mapping_hash ~ '^[a-f0-9]{64}$'),cancelled_at timestamptz not null,
@@ -34,6 +36,16 @@ export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await
  `)}
 const key=(owner:string,scope:string)=>JSON.stringify(['teloa/team-work-lifecycle',owner,scope])
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队接收工作状态损坏。')
+
+/** 取消待归档、移除部分包和确认恢复接单共用同一调度位置。 */
+export async function resumeTeamSchedules(db:PoolClient,owner:string,scope:string,requestId:string,now:string):Promise<void>{
+ const gate=(await db.query('select coalesce(stopped_at,started_at) as paused_at,greatest(checked_at,$4::timestamptz) as resumed_at from teloa_team_work_gates where owner_id=$1 and scope=$2 and request_id=$3',
+  [owner,scope,requestId,now])).rows[0]
+ if(!(gate?.paused_at instanceof Date)||!(gate.resumed_at instanceof Date))throw corrupt()
+ const resumedAt=gate.resumed_at.toISOString()
+ await resumeTeamPlanBoundaries(db,owner,scope,resumedAt)
+ if(scope!=='general')await recordBusinessSyncRecovery(db,owner,scope,{requestId,reason:'team',pausedAt:gate.paused_at.toISOString(),resumedAt})
+}
 
 export async function lockTeamUnloadRequest(db:PoolClient,owner:string,requestId:string,wait=true):Promise<void>{
  const row=(await db.query(`select ${wait?'pg_advisory_xact_lock':'pg_try_advisory_xact_lock'}(hashtextextended($1,0)) as locked`,[JSON.stringify(['industry-load-unload-request',owner,requestId])])).rows[0]
@@ -64,7 +76,7 @@ export async function cancelTeamUnload(db:PoolClient,owner:string,input:Industry
  if(typeof gate.resume_after_unload!=='boolean')throw corrupt()
  const row=(await db.query('insert into teloa_team_unload_cancellations values($1,$2,$3,$4,greatest($5::timestamptz,$6::timestamptz)) returning *',[owner,input.requestId,input.loadId,input.expectedMappingHash,now,gate.checked_at])).rows[0]
  if(gate.resume_after_unload){
-  await resumeTeamPlanBoundaries(db,owner,scope,(row.cancelled_at as Date).toISOString())
+  await resumeTeamSchedules(db,owner,scope,input.requestId,(row.cancelled_at as Date).toISOString())
   await db.query('delete from teloa_team_work_gates where owner_id=$1 and scope=$2',[owner,scope])
  }
  else await db.query("update teloa_team_work_gates set state='archived',blockers='[]'::jsonb,checked_at=$3 where owner_id=$1 and scope=$2",[owner,scope,row.cancelled_at])
@@ -118,12 +130,12 @@ export async function beginTeamUnload(db:PoolClient,owner:string,input:{scope:st
  if(prior.length){
   // 已归档业务可以准备资源，再移除准备项；该清理不能顺带恢复业务接收工作。
   if(prior.length===1&&prior[0].scope===input.scope&&prior[0].state==='archived'){
-   await db.query("update teloa_team_work_gates set state='draining',load_id=$3,request_id=$4,mapping_hash=$5,started_at=$6,checked_at=$6,blockers='[]'::jsonb,resume_after_unload=false where owner_id=$1 and scope=$2",[owner,input.scope,input.loadId,input.requestId,input.mappingHash,input.now]);return
+   await db.query("update teloa_team_work_gates set state='draining',load_id=$3,request_id=$4,mapping_hash=$5,stopped_at=coalesce(stopped_at,started_at),started_at=greatest(checked_at,$6::timestamptz),checked_at=greatest(checked_at,$6::timestamptz),blockers='[]'::jsonb,resume_after_unload=false where owner_id=$1 and scope=$2",[owner,input.scope,input.loadId,input.requestId,input.mappingHash,input.now]);return
   }
   if(prior.length!==1||prior[0].scope!==input.scope||prior[0].state!=='draining'||prior[0].load_id!==input.loadId||prior[0].request_id!==input.requestId||prior[0].mapping_hash!==input.mappingHash)throw new WorkError('teloa/conflict','团队已有不同的归档请求，请核对当前进度。',{reason:'team-unload-pending',scope:input.scope})
   return
  }
- await db.query("insert into teloa_team_work_gates values($1,$2,'draining',$3,$4,$5,$6,$6,'[]'::jsonb,true)",[owner,input.scope,input.loadId,input.requestId,input.mappingHash,input.now])
+ await db.query("insert into teloa_team_work_gates values($1,$2,'draining',$3,$4,$5,$6,$6,'[]'::jsonb,true,$6)",[owner,input.scope,input.loadId,input.requestId,input.mappingHash,input.now])
 }
 
 export async function recordTeamUnloadBlockers(db:PoolClient,owner:string,scope:string,now:string,blockers:IndustryUnloadBlocker[]):Promise<void>{
@@ -154,7 +166,7 @@ export async function finishTeamUnload(db:PoolClient,owner:string,scope:string,n
  if(!gate||typeof gate.resume_after_unload!=='boolean')throw corrupt()
  // 通用是个人工作范围，不因移除通用范围的资源包而归档整个个人入口。
  if(scope==='general'||remaining&&gate.resume_after_unload){
-  await resumeTeamPlanBoundaries(db,owner,scope,now)
+  await resumeTeamSchedules(db,owner,scope,gate.request_id,now)
   await db.query('delete from teloa_team_work_gates where owner_id=$1 and scope=$2',[owner,scope])
  }
  else await db.query("update teloa_team_work_gates set state='archived',blockers='[]'::jsonb,resume_after_unload=false,checked_at=greatest(checked_at,$3) where owner_id=$1 and scope=$2",[owner,scope,now])

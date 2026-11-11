@@ -4,7 +4,7 @@ import type {BusinessDashboardService,BusinessSyncService} from '@teloa/backend'
 
 export type BusinessSyncTickPorts={
  owner:string
- services:()=>Promise<{sync:BusinessSyncService;dashboards:BusinessDashboardService}>
+ services:()=>Promise<{sync:Pick<BusinessSyncService,'due'|'run'>;dashboards:Pick<BusinessDashboardService,'due'|'refresh'>}>
  /** 本人登记范围：到期项的范围不在其中（范围已注销）即跳过，不再替它拉外部数据或算组件。 */
  scopeIds:()=>Promise<readonly string[]>
  logger:Pick<Logger,'warn'>

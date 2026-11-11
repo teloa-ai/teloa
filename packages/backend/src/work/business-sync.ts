@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
 import {createHash,randomUUID} from 'node:crypto'
 import type {BusinessWorkEventFacts,BusinessWorkEventProducers} from './business-work-event-source.ts'
-import type {BusinessWorkSourceRef} from '@teloa/contract'
+import type {BusinessWorkSourceRef,BusinessSyncRecovery} from '@teloa/contract'
 import type {Pool,PoolClient} from 'pg'
 import {beginTeamDataWork,finishTeamDataWork,initializeTeamDataWork,teamAcceptingDataWork} from './team-data-work.ts'
 import {assertTeamExistingWork,assertTeamNewWork} from './team-work-lifecycle.ts'
@@ -16,6 +16,7 @@ import type {BusinessDefinitionSourceReader} from './business-definition-source.
 import type {BusinessWarehouseService} from './business-warehouse.ts'
 import {BusinessRuntimeGateError,assertScheduledSync,scheduledSyncAllowed,invokeScheduledSync,lockBusinessRuntime,businessRuntimeStateInTransaction} from './business-runtime.ts'
 import {BusinessSyncRuleService} from './business-sync-rules.ts'
+import {businessSyncRecoveryFor,readBusinessSyncRecoveries} from './business-sync-recovery.ts'
 import {initializeBusinessSyncBaselines,ensureBusinessSyncBaseline,assertBusinessSyncBaseline,businessSyncPreviousAuthority,businessSyncCursorBasis as cursorBasis,readBusinessSyncCursor as cursorOf,type BusinessSyncCursorState as CursorState} from './business-sync-baseline.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {assertBusinessRecordFieldValue} from './business-record-values.ts'
@@ -43,6 +44,10 @@ const text=(value:unknown,max:number):value is string=>typeof value==='string'&&
 const localId=/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/
 const safeId=/^[\p{L}\p{N}][\p{L}\p{N}._:@/+ -]{0,199}$/u
 const epoch='1970-01-01T00:00:00.000Z'
+function nextSyncAt(schedule:BusinessSourceMappingDefinition['schedule'],state?:CursorState,recovery?:BusinessSyncRecovery){
+ const last=state?.lastOkAt??epoch
+ return nextBusinessSyncOccurrence(schedule,recovery&&recovery.resumedAt>last?recovery.resumedAt:last)
+}
 /** 单次同步最多翻这么多页：防来源分页不收敛（游标每页都变却永不结束）让一次同步无限跑下去；取 1000 是因为每页 ≤100 条，1000 页即单次至多 10 万条，已远超一个映射的正常增量，再多应改增量水位。 */
 const maxPages=1000
 /** 每个映射只留最近这么多条同步记录：简报与契约没有给同步记录的保留参数，按条数封顶。 */
@@ -331,6 +336,11 @@ export class BusinessSyncService{
    const rule=runtime===undefined?undefined:await this.rules.assertEnabled(db,owner,scope,mappingId)
    if(rule&&resolved.definitionHash!==rule.definitionHash)throw new BusinessRuntimeGateError('teloa/conflict','业务映射声明与启用规则不一致，本次执行已停止。')
    const state=await this.cursorState(db,owner,scope,mappingId)
+   if(runtime!==undefined){
+    const recovery=businessSyncRecoveryFor(await readBusinessSyncRecoveries(db,owner,scope,mappingId),mappingId)
+    if(recovery&&nextSyncAt(resolved.mapping.schedule,state,recovery)>startedAt)
+     throw new BusinessRuntimeGateError('teloa/conflict','数据源等待恢复后的下一次周期同步。',{reason:'sync-resume-boundary'})
+   }
    const generation=await ensureBusinessSyncBaseline(db,owner,scope,resolved.mapping,this.identity.now())
    const authority=state?.lastOkAt?state:await businessSyncPreviousAuthority(db,owner,scope,resolved.mapping)
    if(state?.backoffUntil!==undefined&&state.backoffUntil>startedAt){
@@ -517,18 +527,20 @@ export class BusinessSyncService{
     where r.owner_id=$1 and r.scope_id=$2 and r.baseline_generation is not distinct from b.generation order by r.mapping_id,r.started_at desc,r.run_id`,[owner,checked])).rows as Array<Record<string,unknown>>
    const cursors=new Map<string,CursorState>()
    for(const row of (await db.query('select * from teloa_business_sync_cursors where owner_id=$1 and scope_id=$2',[owner,checked])).rows as Array<Record<string,unknown>>)cursors.set(String(row.mapping_id),cursorOf(row))
+   const recoveries=await readBusinessSyncRecoveries(db,owner,checked)
+   const accepting=await teamAcceptingDataWork(db,owner,checked)
    const rows=await this.warehouse.scopeRowCount(db,owner,checked)
    // 成果映射只接受员工工具写入；同步状态也是界面手动同步的来源清单。
    return mappings.filter(({mapping})=>mapping.source.kind!=='role-result').map(({mapping})=>{
-    const lastRow=runs.find(row=>row.mapping_id===mapping.id),state=cursors.get(mapping.id)
+    const lastRow=runs.find(row=>row.mapping_id===mapping.id),state=cursors.get(mapping.id),recovery=businessSyncRecoveryFor(recoveries,mapping.id)
     let nextRunAt:string|undefined
-    if(mapping.source.kind!=='role-result'){
+    if(accepting){
      // 算不出下一次（如闰日 cron 碰上不闰的世纪年）只让这一条不带 nextRunAt，不拖垮整个范围的状态页。
-     try{nextRunAt=nextBusinessSyncOccurrence(mapping.schedule,state?.lastOkAt??epoch)}catch(error){if(!(error instanceof WorkError))throw error}
+     try{nextRunAt=nextSyncAt(mapping.schedule,state,recovery)}catch(error){if(!(error instanceof WorkError))throw error}
      if(nextRunAt!==undefined&&state?.backoffUntil!==undefined&&state.backoffUntil>nextRunAt)nextRunAt=state.backoffUntil
     }
     return {
-     mappingId:mapping.id,...(lastRow?{lastRun:runOf(lastRow,checked)}:{}),...(nextRunAt!==undefined?{nextRunAt}:{}),
+     mappingId:mapping.id,...(lastRow?{lastRun:runOf(lastRow,checked)}:{}),...(nextRunAt!==undefined?{nextRunAt}:{}),...(recovery?{recovery}:{}),
      consecutiveFailures:state?.consecutiveFailures??0,...(state?.backoffUntil!==undefined?{backoffUntil:state.backoffUntil}:{}),
      quota:{rows,limit:businessDashboardLimits.scopeRowQuota},
     }
@@ -546,7 +558,7 @@ export class BusinessSyncService{
  }
 
  /**
-  * 调度器用：返回 backoff 已过、且 nextBusinessSyncOccurrence(schedule,last_ok_at ?? epoch) <= now 的映射。
+  * 调度器用：从最近成功或恢复位置中较晚的一处继续，期间仍遵守失败退避。
   * 哪些范围有映射：一期映射只来自本地声明（模板来源恒空），因此取本地当前指针里的 source-mapping 所在范围，
   * 再并上已有游标的范围；每个范围仍按 forScope 口径读出生效映射。某个范围读不出（声明损坏、超出映射上限）
   * 只跳过这一个范围——它的状态页会直接报出原因，不拖住其它范围的同步。AI 员工成果映射不参与调度。
@@ -563,13 +575,14 @@ export class BusinessSyncService{
      if(!await teamAcceptingDataWork(db,ownerId,scope)||!await scheduledSyncAllowed(db,ownerId,scope))return []
      const mappings=await this.scopeMappings(db,ownerId,scope),states=new Map<string,CursorState>()
      for(const row of (await db.query('select * from teloa_business_sync_cursors where owner_id=$1 and scope_id=$2',[ownerId,scope])).rows as Array<Record<string,unknown>>)states.set(String(row.mapping_id),cursorOf(row))
+     const recoveries=await readBusinessSyncRecoveries(db,ownerId,scope)
      const due:Array<{mappingId:string;due:boolean}>=[]
      for(const {mapping} of mappings.filter(({mapping})=>mapping.source.kind!=='role-result')){
       if(!await this.rules.allowed(db,ownerId,scope,mapping.id))continue
       const state=states.get(mapping.id)
       if(state?.backoffUntil!==undefined&&state.backoffUntil>now){due.push({mappingId:mapping.id,due:false});continue}
       // 单条映射算不出下一次只跳过这一条，同范围其它映射照常调度。
-      try{due.push({mappingId:mapping.id,due:nextBusinessSyncOccurrence(mapping.schedule,state?.lastOkAt??epoch)<=now})}
+      try{due.push({mappingId:mapping.id,due:nextSyncAt(mapping.schedule,state,businessSyncRecoveryFor(recoveries,mapping.id))<=now})}
       catch(error){if(error instanceof WorkError)due.push({mappingId:mapping.id,due:false});else throw error}
      }
      return due

@@ -50,7 +50,8 @@ export const businessMappingPlatformFields=['title','summary','observedAt'] as c
 
 /** 同步记录（读侧契约，服务端表 `teloa_business_sync_runs` 见 功能验证）：只有终态，没有 running。 */
 export type BusinessSyncRun={id:string;mappingId:string;scope:string;startedAt:string;finishedAt:string;status:'ok'|'failed'|'throttled';upserted:number;tombstoned:number;fetched:number;durationMs:number;error?:{code:WorkErrorCode;reason:string};nextCursor?:string;trigger:'schedule'|'manual'|'tool'}
-export type BusinessSyncStatus={mappingId:string;lastRun?:BusinessSyncRun;nextRunAt?:string;consecutiveFailures:number;backoffUntil?:string;quota:{rows:number;limit:number}}
+export type BusinessSyncRecovery={reason:'team'|'scope'|'rule';pausedAt:string;resumedAt:string}
+export type BusinessSyncStatus={mappingId:string;lastRun?:BusinessSyncRun;nextRunAt?:string;recovery?:BusinessSyncRecovery;consecutiveFailures:number;backoffUntil?:string;quota:{rows:number;limit:number}}
 export type BusinessSyncRuleState={scope:string;mappingId:string;definitionHash:string;enabled:boolean;revision:number}
 /** 规则所读来源的物理身份投影：只带辨识来源所需的键，不带参数、分页与字段映射。 */
 export type BusinessSyncRuleSource={kind:'mcp-tool';serverName:string;tool:string}|{kind:'business-data-port';sourceId:string}|{kind:'role-result'}
@@ -317,8 +318,8 @@ export function readBusinessSyncRuleView(value:unknown,scope:string):BusinessSyn
 
 export function readBusinessSyncStatus(value:unknown,scope:string):BusinessSyncStatus{
  if(!isRecord(value))throw hostError('同步状态格式不正确。')
- const hasLastRun=value.lastRun!==undefined,hasNext=value.nextRunAt!==undefined,hasBackoff=value.backoffUntil!==undefined
- const row=exactHost(value,['mappingId',...(hasLastRun?['lastRun']:[]),...(hasNext?['nextRunAt']:[]),'consecutiveFailures',...(hasBackoff?['backoffUntil']:[]),'quota'],'同步状态格式不正确。')
+ const hasLastRun=value.lastRun!==undefined,hasNext=value.nextRunAt!==undefined,hasBackoff=value.backoffUntil!==undefined,hasRecovery=value.recovery!==undefined
+ const row=exactHost(value,['mappingId',...(hasLastRun?['lastRun']:[]),...(hasNext?['nextRunAt']:[]),'consecutiveFailures',...(hasBackoff?['backoffUntil']:[]),'quota',...(hasRecovery?['recovery']:[])],'同步状态格式不正确。')
  if(typeof row.mappingId!=='string'||!localId.test(row.mappingId))throw hostError('同步状态的映射标识不合法。')
  const lastRun=hasLastRun?readBusinessSyncRun(row.lastRun,scope):undefined
  if(lastRun&&lastRun.mappingId!==row.mappingId)throw hostError('同步状态的最近一次记录不属于同一映射。')
@@ -327,5 +328,12 @@ export function readBusinessSyncStatus(value:unknown,scope:string):BusinessSyncS
  if(hasBackoff&&!utcStamp(row.backoffUntil))throw hostError('同步状态的退避截止时刻不合法。')
  const quota=exactHost(row.quota,['rows','limit'],'同步状态的配额格式不正确。')
  if(!count(quota.rows)||!positiveInt(quota.limit,1,Number.MAX_SAFE_INTEGER))throw hostError('同步状态的配额必须是非负整数且上限为正。')
- return {mappingId:row.mappingId,...(lastRun?{lastRun}:{}),...(hasNext?{nextRunAt:row.nextRunAt as string}:{}),consecutiveFailures:row.consecutiveFailures,...(hasBackoff?{backoffUntil:row.backoffUntil as string}:{}),quota:{rows:quota.rows,limit:quota.limit}}
+ let recovery:BusinessSyncRecovery|undefined
+ if(hasRecovery){
+  const item=exactHost(row.recovery,['reason','pausedAt','resumedAt'],'同步恢复位置不完整。')
+  if((item.reason!=='team'&&item.reason!=='scope'&&item.reason!=='rule')||!utcStamp(item.pausedAt)||!utcStamp(item.resumedAt)||item.pausedAt>item.resumedAt||
+   (hasNext&&(row.nextRunAt as string)<=item.resumedAt))throw hostError('同步恢复位置不一致。')
+  recovery={reason:item.reason,pausedAt:item.pausedAt,resumedAt:item.resumedAt}
+ }
+ return {mappingId:row.mappingId,...(lastRun?{lastRun}:{}),...(hasNext?{nextRunAt:row.nextRunAt as string}:{}),...(recovery?{recovery}:{}),consecutiveFailures:row.consecutiveFailures,...(hasBackoff?{backoffUntil:row.backoffUntil as string}:{}),quota:{rows:quota.rows,limit:quota.limit}}
 }

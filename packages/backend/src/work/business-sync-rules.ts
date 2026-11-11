@@ -2,6 +2,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,isBusinessScopeKey,type BusinessSyncRuleState} from '@teloa/contract'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {BusinessRuntimeGateError,lockBusinessRuntime} from './business-runtime.ts'
+import {recordBusinessSyncRecovery} from './business-sync-recovery.ts'
 
 export type BusinessSyncRuleActor={ownerId:string;scopeIds:string[]}
 export type {BusinessSyncRuleState} from '@teloa/contract'
@@ -24,6 +25,7 @@ export async function initializeBusinessSyncRules(pool:Pool):Promise<void>{
   enabled boolean not null,revision bigint not null check(revision>0 and revision<=9007199254740991),updated_at timestamptz not null,
   primary key(owner_id,scope_id,mapping_id),
   foreign key(owner_id,scope_id) references teloa_business_scopes(owner_id,scope));
+ alter table teloa_business_sync_rules add column if not exists paused_at timestamptz;
  create table if not exists teloa_business_sync_rule_requests(
   owner_id text not null,request_id uuid not null,request_spec jsonb not null,result jsonb not null,created_at timestamptz not null,
   primary key(owner_id,request_id));`)
@@ -116,9 +118,18 @@ export class BusinessSyncRuleService{
    if(state.revision!==checked.expectedRevision||state.revision>=Number.MAX_SAFE_INTEGER)throw conflict()
    const result:BusinessSyncRuleState={...state,enabled:checked.enabled,revision:state.revision+1}
    const timestamp=this.identity.now()
+   if(result.enabled&&!state.enabled){
+    const pausedAt=(await db.query('select paused_at from teloa_business_sync_rules where owner_id=$1 and scope_id=$2 and mapping_id=$3',
+     [actor.ownerId,checked.scope,checked.mappingId])).rows[0]?.paused_at
+    if(pausedAt instanceof Date)await recordBusinessSyncRecovery(db,actor.ownerId,checked.scope,{mappingId:checked.mappingId,
+     requestId:checked.requestId,reason:'rule',pausedAt:pausedAt.toISOString(),resumedAt:timestamp})
+   }
    await db.query(`insert into teloa_business_sync_rules(owner_id,scope_id,mapping_id,definition_hash,enabled,revision,updated_at)
     values($1,$2,$3,$4,$5,$6,$7) on conflict(owner_id,scope_id,mapping_id)
-    do update set definition_hash=excluded.definition_hash,enabled=excluded.enabled,revision=excluded.revision,updated_at=excluded.updated_at`,[actor.ownerId,checked.scope,checked.mappingId,result.definitionHash,result.enabled,result.revision,timestamp])
+    do update set definition_hash=excluded.definition_hash,enabled=excluded.enabled,revision=excluded.revision,
+     updated_at=greatest(teloa_business_sync_rules.updated_at,excluded.updated_at),
+     paused_at=case when excluded.enabled then null when teloa_business_sync_rules.enabled then greatest(teloa_business_sync_rules.updated_at,excluded.updated_at)
+      else teloa_business_sync_rules.paused_at end`,[actor.ownerId,checked.scope,checked.mappingId,result.definitionHash,result.enabled,result.revision,timestamp])
    await db.query('insert into teloa_business_sync_rule_requests(owner_id,request_id,request_spec,result,created_at) values($1,$2,$3,$4,$5)',[actor.ownerId,checked.requestId,JSON.stringify(checked),JSON.stringify(result),timestamp])
    await db.query('commit')
    return result

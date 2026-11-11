@@ -4,10 +4,9 @@ import type {TeamConfigurationActor} from './team-configuration-revisions.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import type {RoleReadinessService} from './role-readiness.ts'
 import {inspectTeamWorkReadiness,type TeamWorkReadinessPorts} from './team-work-readiness.ts'
-import {assertTeamLoadChange,lockTeamWorkLifecycle} from './team-work-lifecycle.ts'
+import {assertTeamLoadChange,lockTeamWorkLifecycle,resumeTeamSchedules} from './team-work-lifecycle.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash as hash} from './team-configuration-composition.ts'
-import {resumeTeamPlanBoundaries} from './team-plan-recovery.ts'
 import type {WorkAccessLease} from './work-access.ts'
 import {assertTeamPurgeAbsent} from './team-purge-command-state.ts'
 
@@ -60,7 +59,7 @@ export class TeamWorkResumeService{
    if(preview.previewHash!==request.previewHash)throw stale()
    if(preview.blockers.length)throw new WorkError('teloa/conflict','团队仍有未就绪项，保持归档状态。')
    const resumedAt=new Date(Math.max(Date.parse(this.identity.now()),Date.parse(preview.archivedAt))).toISOString()
-   await resumeTeamPlanBoundaries(db,actor.ownerId,request.scope,resumedAt)
+   await resumeTeamSchedules(db,actor.ownerId,request.scope,preview.archiveRequestId,resumedAt)
    const deleted=await db.query("delete from teloa_team_work_gates where owner_id=$1 and scope=$2 and state='archived' and request_id=$3",[actor.ownerId,request.scope,preview.archiveRequestId]);if(deleted.rowCount!==1)throw stale()
    const body={request,preview,resumedAt},receipt=readTeamWorkResumeReceipt({...body,receiptHash:hash(body)})
    await db.query('insert into teloa_team_work_resumptions values($1,$2,$3,$4,$5,$6,$7,$8)',[actor.ownerId,request.requestId,request.scope,preview.archiveRequestId,JSON.stringify(request),JSON.stringify(receipt),receipt.receiptHash,resumedAt])

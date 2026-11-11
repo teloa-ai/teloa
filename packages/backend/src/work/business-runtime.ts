@@ -1,5 +1,6 @@
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,isBusinessScopeKey,taskInput,readBusinessRuntimeState,readBusinessRuntimeSetSyncInput,type BusinessRuntimeState,type BusinessRuntimeSetSyncInput} from '@teloa/contract'
+import {initializeBusinessSyncRecovery,recordBusinessSyncRecovery} from './business-sync-recovery.ts'
 
 export type BusinessRuntimeActor={ownerId:string;scopeIds:string[]}
 /** 门控失败不代表来源失败：同步器据此退出，不增加来源退避。 */
@@ -22,10 +23,12 @@ export async function lockBusinessRuntime(db:PoolClient,ownerId:string,scope:str
  if(mode==='session-unlock'&&result.rows[0]?.locked!==true)throw corrupt()
 }
 export async function initializeBusinessRuntime(pool:Pool):Promise<void>{
+ await initializeBusinessSyncRecovery(pool)
  await pool.query(`create table if not exists teloa_business_runtime(
   owner_id text not null,scope_id text not null,sync_enabled boolean not null,revision bigint not null check(revision>0 and revision<=9007199254740991),
   updated_at timestamptz not null,primary key(owner_id,scope_id),
   foreign key(owner_id,scope_id) references teloa_business_scopes(owner_id,scope));
+ alter table teloa_business_runtime add column if not exists sync_paused_at timestamptz;
  create table if not exists teloa_business_runtime_requests(
   owner_id text not null,request_id uuid not null,request_spec jsonb not null,result jsonb not null,created_at timestamptz not null,
   primary key(owner_id,request_id));`)
@@ -150,7 +153,13 @@ export class BusinessRuntimeService{
  private async writeSync(db:PoolClient,ownerId:string,checked:BusinessRuntimeSetSyncInput,state:BusinessRuntimeState):Promise<BusinessRuntimeState>{
   if(state.revision!==checked.expectedRevision||state.revision>=Number.MAX_SAFE_INTEGER)throw new WorkError('teloa/conflict','业务运行修订已变化，请重新读取。')
   const now=this.identity.now(),result={...state,syncEnabled:checked.enabled,revision:state.revision+1}
-  await db.query('update teloa_business_runtime set sync_enabled=$3,revision=$4,updated_at=$5 where owner_id=$1 and scope_id=$2',[ownerId,checked.scope,result.syncEnabled,result.revision,now])
+  if(checked.enabled&&!state.syncEnabled){
+   const pausedAt=(await db.query('select sync_paused_at from teloa_business_runtime where owner_id=$1 and scope_id=$2',[ownerId,checked.scope])).rows[0]?.sync_paused_at
+   if(pausedAt instanceof Date)await recordBusinessSyncRecovery(db,ownerId,checked.scope,{requestId:checked.requestId,reason:'scope',pausedAt:pausedAt.toISOString(),resumedAt:now})
+  }
+  await db.query(`update teloa_business_runtime set sync_enabled=$3,revision=$4,updated_at=greatest(updated_at,$5::timestamptz),
+   sync_paused_at=case when $3 then null when sync_enabled then greatest(updated_at,$5::timestamptz) else sync_paused_at end
+   where owner_id=$1 and scope_id=$2`,[ownerId,checked.scope,result.syncEnabled,result.revision,now])
   await db.query('insert into teloa_business_runtime_requests(owner_id,request_id,request_spec,result,created_at) values($1,$2,$3,$4,$5)',[ownerId,checked.requestId,JSON.stringify(checked),JSON.stringify(result),now])
   return result
  }

@@ -42,6 +42,7 @@ export function BusinessSyncControls({scope,api,visible=true,mappingId,showEmpty
  if(empty&&!showEmpty)return null
  const last=statuses?.map(status=>status.lastRun?.finishedAt).filter((value):value is string=>!!value).sort().at(-1)
  const failures=statuses?.reduce((sum,status)=>sum+status.consecutiveFailures,0)??0
+ const statusByMapping=new Map(statuses?.map(status=>[status.mappingId,status]))
  const run=async()=>{
   if(!statuses?.length)return
   setRunning(true);setError(undefined)
@@ -57,7 +58,7 @@ export function BusinessSyncControls({scope,api,visible=true,mappingId,showEmpty
   }catch{
    setRuleError(true)
    try{const [rows,runtime]=await Promise.all([api.syncRules({scope}),api.syncRuntime({scope})]);setRules({status:'ready',rows:selectedRules(rows),runtime})}catch(error){setRules({status:'failed',failure:businessDashboardReadFailure(error,'business.dashboards.sync.rule.readFailed')})}
-  }finally{setRuleBusy(undefined)}
+  }finally{setRuleBusy(undefined);setRevision(value=>value+1)}
  }
  const changeScope=async(runtime:BusinessRuntimeState)=>{
   setScopeBusy(true);setRuleError(false)
@@ -67,7 +68,7 @@ export function BusinessSyncControls({scope,api,visible=true,mappingId,showEmpty
   }catch{
    setRuleError(true)
    try{const [rows,current]=await Promise.all([api.syncRules({scope}),api.syncRuntime({scope})]);setRules({status:'ready',rows,runtime:current})}catch(error){setRules({status:'failed',failure:businessDashboardReadFailure(error,'business.dashboards.sync.rule.readFailed')})}
-  }finally{setScopeBusy(false)}
+  }finally{setScopeBusy(false);setRevision(value=>value+1)}
  }
  return <section className={css.sync} aria-label={t('business.dashboards.sync.title')}>
   <strong>{t('business.dashboards.sync.title')}</strong>
@@ -86,14 +87,18 @@ export function BusinessSyncControls({scope,api,visible=true,mappingId,showEmpty
    <button type="button" disabled={scopeBusy||ruleBusy!==undefined} onClick={()=>void changeScope(rules.runtime)}>{t(rules.runtime.syncEnabled?'business.dashboards.sync.scope.pause':'business.dashboards.sync.scope.start')}</button>
   </div>}
   {rules.status==='ready'&&rules.rows.length>0&&<div className={css.syncRules}>
-   {rules.rows.map(rule=><div className={css.syncRule} key={rule.mappingId}>
+   {rules.rows.map(rule=>{
+    const status=statusByMapping.get(rule.mappingId),recovery=status?.recovery
+    return <div className={css.syncRule} key={rule.mappingId}>
     <span><strong>{rule.title}</strong><small>{ruleSchedule(rule.schedule,t,number)}</small>
-     {statuses?.some(status=>status.mappingId===rule.mappingId&&status.lastRun?.error?.code==='teloa/source-conflict')&&
+     {status?.lastRun?.error?.code==='teloa/source-conflict'&&
       <small>{t('business.dashboards.sync.rule.sourceConflict')}</small>}
+     {recovery&&recovery.pausedAt<recovery.resumedAt&&<small>{t('business.dashboards.sync.rule.suspension',{from:dateTime(recovery.pausedAt),through:dateTime(recovery.resumedAt)})}</small>}
+     {recovery&&rule.running&&status?.nextRunAt&&<small>{t('business.dashboards.sync.rule.next',{time:dateTime(status.nextRunAt)})}</small>}
     </span>
     <span>{t(rule.running?'business.dashboards.sync.rule.running':rule.enabled?'business.dashboards.sync.rule.scopePaused':'business.dashboards.sync.rule.paused')}</span>
     <button type="button" disabled={scopeBusy||ruleBusy!==undefined} onClick={()=>void changeRule(rule)}>{t(rule.enabled?'business.dashboards.sync.rule.pause':'business.dashboards.sync.rule.enable')}</button>
-   </div>)}
+   </div>})}
   </div>}
  </section>
 }

@@ -8,11 +8,19 @@ import {loadPlaywright,launchOptions} from './fixtures/load-playwright.mjs'
 let browser:any,script:string,styles:string
 before(async()=>{
  const root=fileURLToPath(new URL('../../../../',import.meta.url)),client=fileURLToPath(new URL('../src/client/',import.meta.url)),entryId=root+'__team_work_resume.tsx',data=Object.fromEntries(['SOC','AppSec'].map(scope=>{const f=resumeFixture(scope);return [scope,{...f,receipt:f.receipt(),blocked:resumeFixture(scope,41).preview}]}))
- const entry=`import React,{useMemo,useState} from 'react';import {createRoot} from 'react-dom/client';import {TeamWorkResume} from '${client}TeamWorkResume.tsx';import {createTeamWorkResumeApi} from '${client}team-work-resume-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';import {ThemePresenter} from '${client}theme-presenter.ts';import tokens from '${client}theme-tokens.module.css';document.body.classList.add(tokens.tokens);new ThemePresenter().apply({active:{colorScheme:'dark',tokens:{}},fontSizes:{text:20,code:18,terminal:18}});
- const data=${JSON.stringify(data)},locale={locale:'zh-CN',dshLocale:'zh-CN',revision:1},runtime={getSnapshot:()=>locale,subscribe:()=>()=>{},t:(k,p)=>translateMessage('zh-CN',k,p)},f=window.resumeFixture={calls:[],pending:[],changed:[],delay:false,lose:false,blocked:false};
+ const entry=`import React,{useMemo,useState} from 'react';import {createRoot} from 'react-dom/client';import {TeamWorkResume} from '${client}TeamWorkResume.tsx';import {createTeamWorkResumeApi} from '${client}team-work-resume-api.ts';import {BusinessSyncControls} from '${client}BusinessSyncControls.tsx';import {createBusinessDashboardApi} from '${client}business-dashboard-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';import {ThemePresenter} from '${client}theme-presenter.ts';import tokens from '${client}theme-tokens.module.css';document.body.classList.add(tokens.tokens);new ThemePresenter().apply({active:{colorScheme:'dark',tokens:{}},fontSizes:{text:20,code:18,terminal:18}});
+ const data=${JSON.stringify(data)},locale={locale:'zh-CN',dshLocale:'zh-CN',revision:1},runtime={getSnapshot:()=>locale,subscribe:()=>()=>{},t:(k,p)=>translateMessage('zh-CN',k,p)},f=window.resumeFixture={calls:[],syncReads:[],pending:[],changed:[],delay:false,lose:false,blocked:false,showSync:false};
  const journal={read:()=>localStorage.getItem('resume'),write:v=>localStorage.setItem('resume',v),clear:()=>localStorage.removeItem('resume')};
  const call=async(e,p)=>{f.calls.push({e,p});const value=data[p.scope];if(e.endsWith('/preview')){const result=f.blocked?value.blocked:value.preview;if(f.delay)return new Promise(resolve=>f.pending.push(()=>resolve(result)));return result}if(f.lose){f.lose=false;throw Error('reply lost')}return value.receipt};
- function App(){const [scope,setScope]=useState('SOC'),[host,setHost]=useState(0),[n,setN]=useState(0);f.scope=setScope;f.rebuild=()=>setHost(x=>x+1);f.rerender=()=>setN(x=>x+1);const api=useMemo(()=>createTeamWorkResumeApi(call,'owner',journal,()=>data.SOC.request.requestId),[host]);return <I18nProvider runtime={runtime}><TeamWorkResume key={host} scope={scope} api={api} changed={async()=>{f.changed.push(scope)}}/></I18nProvider>}createRoot(document.getElementById('root')).render(<App/>);`
+ const syncApi=createBusinessDashboardApi(async(e,p)=>{
+  f.syncReads.push({e,p});
+  const result=data[p.scope].receipt,recovery={reason:'team',pausedAt:result.preview.archivedAt,resumedAt:result.resumedAt};
+  if(e==='business-sync/status')return [{mappingId:'ledger',nextRunAt:'2030-01-03T00:01:00.000Z',recovery,consecutiveFailures:0,quota:{rows:1,limit:50000}}];
+  if(e==='business-sync/rules')return [{scope:p.scope,mappingId:'ledger',title:'账目采集',schedule:{kind:'every',seconds:60},definitionHash:'d'.repeat(64),enabled:true,running:true,revision:2}];
+  if(e==='business-sync/runtime')return {scope:p.scope,managed:true,syncEnabled:true,revision:2};
+  throw Error('未明确运行同步');
+ });
+ function App(){const [scope,setScope]=useState('SOC'),[host,setHost]=useState(0),[n,setN]=useState(0);f.scope=setScope;f.rebuild=()=>setHost(x=>x+1);f.rerender=()=>setN(x=>x+1);const api=useMemo(()=>createTeamWorkResumeApi(call,'owner',journal,()=>data.SOC.request.requestId),[host]);return <I18nProvider runtime={runtime}><TeamWorkResume key={host} scope={scope} api={api} changed={async()=>{f.changed.push(scope);if(f.showSync)f.rerender()}}/>{f.showSync&&f.changed.includes(scope)&&<BusinessSyncControls scope={scope} api={syncApi}/>}</I18nProvider>}createRoot(document.getElementById('root')).render(<App/>);`
  const result=await build({configFile:false,root,logLevel:'error',resolve:{alias:{'@teloa/contract':root+'packages/contract/src/index.ts'}},plugins:[{name:'team-work-resume',enforce:'pre',resolveId:id=>id.endsWith('team-work-resume')?entryId:null,load:id=>id===entryId?entry:null}],define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:'team-work-resume',name:'TeamWorkResumeFixture',formats:['iife']}}})
  const bundle=Array.isArray(result)?result[0]:result;assert.ok(bundle&&'output'in bundle);script=bundle.output.find(item=>item.type==='chunk')!.code;styles=bundle.output.flatMap(item=>item.type==='asset'&&item.fileName.endsWith('.css')?[String(item.source)]:[]).join('\n');browser=await loadPlaywright().chromium.launch(launchOptions())
 },{timeout:60000})
@@ -42,4 +50,20 @@ test('切换业务后旧检查回包不显示在新业务，也不刷新新业�
  await page.evaluate(()=>{const f=(window as any).resumeFixture;f.scope('AppSec')});await page.getByRole('button',{name:'检查恢复条件',exact:true}).isEnabled()
  await page.evaluate(async()=>{const f=(window as any).resumeFixture;f.pending[0]();f.delay=false;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))});assert.equal(await page.getByRole('button',{name:'恢复接单',exact:true}).count(),0);await page.getByRole('button',{name:'检查恢复条件',exact:true}).click();await page.getByText(/当前必需资源已就绪/).waitFor();await page.getByRole('button',{name:'恢复接单',exact:true}).click();await page.getByRole('status').waitFor()
  const calls=await page.evaluate(()=>(window as any).resumeFixture.calls);assert.deepEqual(calls.map((c:any)=>c.p.scope),['SOC','AppSec','AppSec']);assert.deepEqual(await page.evaluate(()=>(window as any).resumeFixture.changed),['AppSec']);assert.deepEqual(errors,[])
+})
+test('确认恢复后同步区显示暂停时间范围与下一周期，窄屏重渲染复用读取',async t=>{
+ const {page,errors}=await open(t)
+ await page.evaluate(()=>{(window as any).resumeFixture.showSync=true})
+ await page.locator('summary').first().click()
+ await page.getByRole('button',{name:'检查恢复条件',exact:true}).click()
+ await page.getByText(/当前必需资源已就绪/).waitFor()
+ assert.deepEqual(await page.evaluate(()=>(window as any).resumeFixture.syncReads),[])
+ await page.getByRole('button',{name:'恢复接单',exact:true}).click()
+ const sync=page.getByRole('region',{name:'数据同步',exact:true})
+ await sync.getByText(/最近暂停时段.*2030/).waitFor()
+ await sync.getByText(/下次周期同步.*2030/).waitFor()
+ await page.evaluate(()=>{(window as any).resumeFixture.rerender()})
+ assert.deepEqual(await page.evaluate(()=>(window as any).resumeFixture.syncReads.map((row:any)=>row.e).sort()),['business-sync/rules','business-sync/runtime','business-sync/status'])
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+ assert.deepEqual(errors,[])
 })

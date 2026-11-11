@@ -654,6 +654,8 @@ test('待归档重建服务仍保留同一请求，不能更换请求或并行�
  await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
  assert.equal((await restarted.unload(f.owner,f.command)).status,'unloaded')
  assert.equal((await other.loads.get(f.owner,{loadId:other.load.id})).status,'active')
+ const syncRecovery=(await pool.query('select scope_id,reason,request_id from teloa_business_sync_recoveries where owner_id=$1',[f.owner])).rows
+ assert.deepEqual(syncRecovery,[{scope_id:f.load.scope,reason:'team',request_id:f.command.requestId}])
  assert.equal((await f.create()).state,'ready','仍有生效包时恢复该业务的新交办')
 })
 
@@ -789,6 +791,8 @@ test('取消等待从后续日程恢复，遗漏与事件边界持久保留，�
  assert.equal((await occurrences.dispatchTask(f.owner,{claimId:claimed.occurrence.id,taskRequestId:claimed.occurrence.taskRequestId,now:'2026-11-13T00:30:00.000Z'})).task.state,'ready')
  await resumed.cancelUnload(f.owner,f.command)
  assert.equal((await pool.query("select count(*)::int n from teloa_plan_recovery_boundaries where owner_id=$1 and reason='team-resume'",[f.owner])).rows[0].n,1)
+ const syncRecoveries=(await pool.query('select scope_id,request_id,resumed_at from teloa_business_sync_recoveries where owner_id=$1',[f.owner])).rows
+ assert.deepEqual(syncRecoveries,[{scope_id:f.load.scope,request_id:f.command.requestId,resumed_at:new Date('2026-11-13T00:00:00.000Z')}])
 })
 
 test('真实并发：取消先提交封闭迟到卸载，卸载先提交则取消明确失败',{timeout:30000},async()=>{
@@ -823,6 +827,7 @@ test('取消在提交前失败保留原待归档；归档团队的准备清理�
  await assert.rejects(new IndustryLoadService(broken,identity,createIndustryLoadSource(second.market),second.plans).cancelUnload(second.owner,second.command),/提交前失败/)
  assert.equal((await second.loads.get(second.owner,{loadId:second.load.id})).pendingUnload?.requestId,second.command.requestId)
  assert.equal((await pool.query('select count(*)::int n from teloa_team_unload_cancellations where owner_id=$1',[second.owner])).rows[0].n,0)
+ assert.equal((await pool.query('select 1 from teloa_business_sync_recoveries where owner_id=any($1::text[])',[[f.owner,second.owner]])).rowCount,0)
  await second.loads.cancelUnload(second.owner,second.command)
  assert.equal((await second.create()).state,'ready')
 })

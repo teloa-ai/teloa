@@ -162,7 +162,10 @@ export async function applyBusinessSyncBaselines(db:PoolClient,owner:string,scop
    const definition=change.after??change.before!
    // 不沿历史定义摘要重新匹配旧 enabled=true；移除和重新采用都产生新的暂停修订。
    await db.query(`insert into teloa_business_sync_rules(owner_id,scope_id,mapping_id,definition_hash,enabled,revision,updated_at) values($1,$2,$3,$4,false,$5,$6)
-    on conflict(owner_id,scope_id,mapping_id) do update set definition_hash=excluded.definition_hash,enabled=false,revision=excluded.revision,updated_at=excluded.updated_at`,[owner,scope,row.mappingId,definitionHash(definition),row.ruleRevision+1,now])
+    on conflict(owner_id,scope_id,mapping_id) do update set definition_hash=excluded.definition_hash,enabled=false,revision=excluded.revision,
+     updated_at=greatest(teloa_business_sync_rules.updated_at,excluded.updated_at),
+     paused_at=case when teloa_business_sync_rules.enabled then greatest(teloa_business_sync_rules.updated_at,excluded.updated_at)
+      else teloa_business_sync_rules.paused_at end`,[owner,scope,row.mappingId,definitionHash(definition),row.ruleRevision+1,now])
   }
  }
 }

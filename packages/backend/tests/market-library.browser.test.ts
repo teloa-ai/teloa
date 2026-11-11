@@ -714,6 +714,10 @@ createRoot(document.getElementById('root')).render(<App/>);`)
   return sync.rules.set(actor,{...targetMapping,requestId:randomUUID(),enabled:true,expectedRevision:rule.revision})
  }
  const runSync=()=>sync.run(actor,{...targetMapping,trigger:'schedule'})
+ const runNextSync=()=>{
+  now=new Date(Date.parse(now)+mapping.schedule.seconds*1000).toISOString()
+  return runSync()
+ }
  const readBaselines=async()=>(await pool.query('select generation,definition,previous_state from teloa_business_sync_baselines where owner_id=$1 and scope_id=$2 and mapping_id=$3 order by generation',[owner,audit,mapping.id])).rows
  const readRecords=async()=>(await pool.query('select object_id,object_version,snapshot from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 order by object_id,object_version',[owner,audit])).rows
  const changeMapping=async(sourceId:string,version:string)=>{
@@ -781,7 +785,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.deepEqual(migrated.synchronization?.changes,[{mappingId:mapping.id,action:'restart',generation:1,nextGeneration:2,observedRecords:1,hasCursor:true,automatic:'pause',ruleRevision:originalRule.revision}])
  assert.equal((await sync.rules.get(actor,targetMapping)).enabled,false)
  await enableSync()
- assert.equal((await runSync()).upserted,1)
+ assert.equal((await runNextSync()).upserted,1)
  assert.deepEqual(fetches.at(-1),{id:'other-ledger',cursor:undefined})
  const retainedRecords=await readRecords()
  assert.equal(retainedRecords.length,2);assert.deepEqual(retainedRecords.find(row=>row.object_id==='old-entry'),initialRecords[0])
@@ -798,7 +802,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  await changeMapping('audit-ledger','1.0.0')
  assert.equal((await sync.rules.get(actor,targetMapping)).enabled,false)
  await enableSync()
- assert.equal((await runSync()).upserted,0)
+ assert.equal((await runNextSync()).upserted,0)
  assert.deepEqual(fetches.at(-1),{id:'audit-ledger',cursor:undefined})
  assert.deepEqual(await readRecords(),retainedRecords)
  const baselines=await readBaselines()
@@ -830,7 +834,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  const recoveredSource=(await data.list(owner,{})).items.find(item=>item.loadId===restoredLoad.id)!
  await verifySource(recoveredSource.id,'other-ledger')
  await enableSync()
- assert.equal((await runSync()).upserted,0)
+ assert.equal((await runNextSync()).upserted,0)
  assert.deepEqual(fetches.at(-1),{id:'other-ledger',cursor:undefined})
  assert.deepEqual(await readRecords(),retainedRecords)
 

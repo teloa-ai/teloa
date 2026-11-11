@@ -37,6 +37,15 @@ import {IndustryKnowledgeService} from '../src/work/industry-knowledge.ts'
 import {BusinessConfigurationStore,businessConfigurationHash} from '../src/work/business-configuration-store.ts'
 import {prepareBusinessConfigurationDefinition} from '../src/work/business-definition-write.ts'
 import {BusinessDefinitionSourceReader} from '../src/work/business-definition-source.ts'
+import {activeSourceIds} from '../src/work/industry-data-sources.ts'
+import {BusinessConfigurationDraftService} from '../src/work/business-configuration-drafts.ts'
+import {BusinessConfigurationPreviewService} from '../src/work/business-configuration-preview.ts'
+import {BusinessConfigurationService} from '../src/work/business-configuration.ts'
+import {BusinessRuntimeService} from '../src/work/business-runtime.ts'
+import {BusinessSyncService} from '../src/work/business-sync.ts'
+import {businessDataPortSyncSource} from '../src/work/business-sync-sources.ts'
+import {BusinessWarehouseService} from '../src/work/business-warehouse.ts'
+import {createBusinessSyncTick} from '../../harness-dsh/src/business-sync-scheduler.ts'
 import {SkillInstallationService} from '../src/market/skill-installations.ts'
 import {SkillInstallSource} from '../src/market/skill-install-source.ts'
 import {SkillAvailabilityService} from '../src/market/skill-availability.ts'
@@ -47,24 +56,62 @@ let container:StartedPostgreSqlContainer,pool:Pool
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:12});await initializeTeloaDatabase(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 const file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
-async function fixture(application?:'http'|'local',required=true){
- const owner=randomUUID(),scope='recovery',actor={ownerId:owner,scopeIds:[scope]},clock={now:'2030-01-01T00:00:00.000Z'},identity={id:randomUUID,now:()=>clock.now}
+async function configureRecoverySync(ownerId:string,identity:{id:()=>string;now:()=>string},market:MarketContentStore,loads:IndustryLoadService){
+ const drafts=new BusinessConfigurationDraftService(pool,identity),store=new BusinessConfigurationStore(pool),runtime=new BusinessRuntimeService(pool,identity)
+ const definitions=new BusinessDefinitionSourceReader(market,loads,{activeSourceIds},undefined,store)
+ const configuration=new BusinessConfigurationService(pool,identity,{drafts,store,definitions,runtime,spaces:new BusinessSpaceService(pool,identity)})
+ const previewer=new BusinessConfigurationPreviewService(pool,drafts,definitions,identity)
+ const actor={ownerId,scopeIds:[] as string[]}
+ let draft=await drafts.begin(actor,{requestId:randomUUID(),title:'恢复团队',format:'teloa.business-configuration/v2'})
+ const scope=draft.scope,mappingId='ledger',type='ledger-entry',sourceId='team-ledger'
+ draft=await drafts.revise(actor,{requestId:randomUUID(),draftId:draft.id,expectedRevision:draft.revision,patch:{
+  upsertDefinitions:[
+   {kind:'object-type',definition:{format:'teloa.business-object-type/v2',id:type,version:'1.0.0',domain:scope,title:'账目',unit:'条',lead:'核对账目',
+    sourceId:draft.candidate.sources[0]!.sourceId,fields:[{name:'total',type:'number',label:'金额',from:'金额',required:true}]}},
+   {kind:'source-mapping',definition:{format:'teloa.business-source-mapping/v1',id:mappingId,version:'1.0.0',domain:scope,title:'周期采集',objectType:type,
+    source:{kind:'business-data-port',sourceId},mapping:[],primaryKey:['id'],incrementalCursor:{kind:'sequence',path:'$.version'},deletionSemantics:'compare',
+    schedule:{kind:'every',seconds:60},acknowledgeShortInterval:false}},
+  ],
+  upsertPages:[{id:'records',title:'账目',kind:'records',objectType:type,fields:['total'],allowCreate:false,allowEdit:false,allowArchive:false}],homePageId:'records',
+ }})
+ const preview=await previewer.preview(actor,{draftId:draft.id,expectedRevision:draft.revision})
+ const applied=await configuration.apply(actor,{draftId:draft.id,requestId:randomUUID(),expectedRevision:draft.revision,expectedBaseVersion:draft.baseVersion,previewReceipt:preview.receipt})
+ const portable={...draft.candidate,definitions:draft.candidate.definitions.filter(item=>item.kind!=='source-mapping')}
+ const calls:Array<string|undefined>=[],warehouse=new BusinessWarehouseService(pool,identity)
+ const source=businessDataPortSyncSource({id:sourceId,scopes:[scope],async query({cursor,scope}){
+  calls.push(cursor)
+  const capturedAt=identity.now()
+  return {schema:'teloa.data-source-page/v1',sourceId,scope,capturedAt,items:cursor===undefined?
+   [{scope,type,id:'entry-one',version:1,title:'原账目',source:'账目端口',summary:'',observedAt:capturedAt,receivedAt:capturedAt,quality:'complete',fields:[{label:'金额',value:10}]}]:[]}
+ }})
+ const makeSync=()=>new BusinessSyncService(pool,identity,definitions,warehouse,async()=>source)
+ return {scope,mappingId,definitions,runtime,calls,makeSync,portable,adoption:{scope,version:applied.version,hash:applied.configurationHash}}
+}
+async function fixture(application?:'http'|'local',required=true,withSync=false){
+ const owner=randomUUID(),clock={now:'2030-01-01T00:00:00.000Z'},identity={id:randomUUID,now:()=>clock.now}
  const market=new MarketContentStore(pool,identity),plans=new PlanService(pool,identity,market),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),plans),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity)
+ const managed=withSync?await configureRecoverySync(owner,identity,market,loads):undefined
+ const scope=managed?.scope??'recovery',actor={ownerId:owner,scopeIds:[scope]}
  const pack=application?applicationPackage({skill:false,stdio:application==='local'}):undefined
  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'恢复团队'},manifestPath:'teloa.json',files:[
-  file('teloa.json',{format:'teloa.business-package/v5',purpose:'team',id:'team',identity:{namespace:'example.teams',name:'recovery'},title:'恢复团队',version:'1.0.0',domain:'general',scope,description:'保持原身份',resources:[{id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},...(pack?pack.manifest.resources.map(r=>({...r,required})):[])],relations:pack?[{kind:'role-connection',from:'analyst',to:'app'}]:[],entrypoints:[]}),
+  file('teloa.json',{format:'teloa.business-package/v5',purpose:'team',id:'team',identity:{namespace:'example.teams',name:'recovery'},title:'恢复团队',version:'1.0.0',domain:'general',scope,description:'保持原身份',resources:[{id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},...(pack?pack.manifest.resources.map(r=>({...r,required})):[]),
+   ...managed?[{id:'configuration',identity:{namespace:'example.teams',name:'recovery-configuration'},kind:'business-configuration',title:'账目配置',version:'1.0.0',required:true,source:{kind:'local',path:'configuration.json'}}]:[],
+  ],relations:pack?[{kind:'role-connection',from:'analyst',to:'app'}]:[],entrypoints:[]}),
   file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'核对资料',dataScope:'已授权资料',executionScope:'只读',runtimeConfig:{agentPresetId:'reviewer'}}),
   ...pack?pack.files.filter(f=>f.path!=='teloa.json'):[],
+  ...managed?[file('configuration.json',{format:'teloa.business-dashboard-resource/v1',id:'configuration',version:'1.0.0',configuration:managed.portable})]:[],
  ]})
  const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
- const load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ const input={requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}}
+ const load=await(managed?loads.createForConfiguration(owner,input,managed.adoption):loads.create(owner,input))
  const employee=(await new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail()},roles).instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items[0]!.instanceId})).role!
  const revisions=new TeamConfigurationRevisionService(pool),target=(await revisions.current(actor,{scope})).revision!,unload={requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash}
  const archive=()=>loads.unload(owner,unload),seal={assertCurrent(){}}
  const restore=async(version=target.version)=>{const service=new TeamConfigurationRestoreService(pool,identity,roles,lifecycle,{authorize:async()=>seal},undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(loads,market)),preview=await service.preview(actor,{scope,version});assert.deepEqual(preview.blockers,[]);return service.confirm(actor,{scope,version,previewHash:preview.previewHash,requestId:randomUUID()})}
- const service=()=>new TeamWorkResumeService(pool,identity,loads,new RoleReadinessService(pool,identity,{executor:async()=>assert.fail('普通员工不检查节点')}),{},{authorize:async()=>seal})
+ const service=()=>new TeamWorkResumeService(pool,identity,loads,new RoleReadinessService(pool,identity,{executor:async()=>assert.fail('普通员工不检查节点')}),
+  managed?{definitions:async(db,owner,scope)=>{await managed.definitions.forScopeVersioned(db,owner,scope)}}:{},{authorize:async()=>seal})
  const tasks=new TaskService(pool,identity),create=()=>tasks.create(owner,{requestId:randomUUID(),fields:{title:'恢复后工作',goal:'沿用业务身份',scope}})
- return {owner,scope,actor,clock,identity,market,plans,loads,load,roles,lifecycle,employee,revisions,target,unload,archive,restore,seal,service,tasks,create,content}
+ return {owner,scope,actor,clock,identity,market,plans,loads,load,roles,lifecycle,employee,revisions,target,unload,archive,restore,seal,service,tasks,create,content,managed}
 }
 
 test('原团队配置准备后检查并恢复接单，员工仍暂停，原卸载和恢复请求都不重复执行',async()=>{
@@ -123,23 +170,67 @@ test('真实宿主提交成功但连接失效时，客户端保留请求；刷�
  assert.equal((await pool.query('select 1 from teloa_team_work_resumptions where owner_id=$1',[f.owner])).rowCount,1)
 })
 
-test('恢复只推进在效计划的后续日程和事件边界；暂停计划、任务和计划版本保持不变',async()=>{
- const f=await fixture(),{id,ownerId,version,state,createdAt,updatedAt,...fields}=f.employee
+test('团队归档恢复后从下一次计划和采集继续，原计划、暂停状态、数据水位和成果保留',async()=>{
+ const f=await fixture(undefined,true,true),{id,ownerId,version,state,createdAt,updatedAt,...fields}=f.employee
+ const managed=f.managed!,target={scope:f.scope,mappingId:managed.mappingId},sync=managed.makeSync()
+ const recoveries=async()=>(await pool.query('select * from teloa_business_sync_recoveries where owner_id=$1 and scope_id=$2 order by resumed_at',[f.owner,f.scope])).rows
+ const cursor=async()=>(await pool.query('select * from teloa_business_sync_cursors where owner_id=$1 and scope_id=$2 and mapping_id=$3',[f.owner,f.scope,target.mappingId])).rows[0]
+ const records=async()=>(await pool.query('select * from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2 order by object_id,object_version',[f.owner,f.scope])).rows
+ const tickFor=(sync:BusinessSyncService)=>createBusinessSyncTick({owner:f.owner,services:async()=>({sync,dashboards:{due:async()=>[],refresh:async()=>assert.fail('无到期看板')}}),scopeIds:async()=>[f.scope],logger:{warn:message=>assert.fail(message)}})
+ let runtime=await managed.runtime.setSync(f.actor,{scope:f.scope,requestId:randomUUID(),expectedRevision:1,enabled:true})
+ let rule=await sync.rules.get(f.actor,target)
+ rule=await sync.rules.set(f.actor,{...target,requestId:randomUUID(),expectedRevision:rule.revision,enabled:true})
+ await tickFor(sync)(f.clock.now,new AbortController().signal)
+ const priorCursor=await cursor(),priorRecords=await records()
+ assert.deepEqual(managed.calls,[undefined]);assert.equal(priorCursor.cursor,'1');assert.equal(priorRecords.length,1)
  const role=await f.roles.create(f.owner,{requestId:randomUUID(),fields:{...fields,name:'独立核对员'}})
  const trigger={kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}
  const make=async(title:string)=>f.plans.create(f.owner,{requestId:randomUUID(),source:{kind:'manual'},fields:{title,goal:'核对资料',scope:f.scope,dataScope:'获准资料',delivery:'结果',roleId:role.id,expectedRoleVersion:role.version,trigger,notificationPolicy:'attention'}})
  const created=await make('在效日程'),paused=await make('保持暂停'),active=await f.plans.change(f.owner,{requestId:randomUUID(),planId:created.id,expectedVersion:created.version,action:'enable'})
  const revision=(await f.revisions.current(f.actor,{scope:f.scope})).revision!
+ f.clock.now='2030-01-01T00:00:15.000Z';const pausedAt=f.clock.now
  await f.archive();await f.restore(revision.version);const before=await f.plans.list(f.owner,{}),schedule=(await pool.query('select * from teloa_plan_schedule_state where plan_id=$1',[paused.id])).rows
  f.clock.now='2030-01-04T00:00:00.000Z';const preview=await f.service().preview(f.actor,{scope:f.scope}),command={scope:f.scope,requestId:randomUUID(),previewHash:preview.previewHash}
+ assert.deepEqual(await sync.due(f.owner,f.clock.now),[])
+ assert.equal((await sync.status(f.actor,f.scope))[0]!.nextRunAt,undefined)
  let checks=0;f.seal.assertCurrent=()=>{if(++checks>1)throw new WorkError('teloa/forbidden','确认失效')}
  await assert.rejects(f.service().confirm(f.actor,command),{code:'teloa/forbidden'});assert.equal((await pool.query("select 1 from teloa_plan_recovery_boundaries where owner_id=$1 and reason='team-resume'",[f.owner])).rowCount,0)
+ assert.deepEqual(await recoveries(),[])
  f.seal.assertCurrent=()=>{};await f.service().confirm(f.actor,command)
  const boundaries=(await pool.query("select * from teloa_plan_recovery_boundaries where owner_id=$1 and reason='team-resume'",[f.owner])).rows
  assert.equal(boundaries.length,1);assert.equal(boundaries[0].plan_id,active.id);assert.equal(boundaries[0].schedule_from.toISOString(),'2030-01-01T01:00:00.000Z')
  assert.equal((await pool.query('select next_at from teloa_plan_schedule_state where plan_id=$1',[active.id])).rows[0].next_at.toISOString(),'2030-01-04T01:00:00.000Z')
  assert.deepEqual((await pool.query('select * from teloa_plan_schedule_state where plan_id=$1',[paused.id])).rows,schedule);assert.deepEqual(await f.plans.list(f.owner,{}),before);assert.deepEqual(await f.tasks.list(f.owner,{}),[])
  await f.service().confirm(f.actor,command);assert.equal((await pool.query("select 1 from teloa_plan_recovery_boundaries where owner_id=$1 and reason='team-resume'",[f.owner])).rowCount,1)
+ assert.equal((await recoveries()).length,1)
+ const rebuilt=managed.makeSync(),tick=tickFor(rebuilt),recovery=(await rebuilt.status(f.actor,f.scope))[0]!
+ assert.deepEqual(recovery.recovery,{reason:'team',pausedAt,resumedAt:'2030-01-04T00:00:00.000Z'})
+ assert.equal(recovery.nextRunAt,'2030-01-04T00:01:00.000Z')
+ assert.equal(recovery.lastRun?.status,'ok')
+ assert.deepEqual(await cursor(),priorCursor)
+ await assert.rejects(rebuilt.run(f.actor,{...target,trigger:'schedule'}),{code:'teloa/conflict',details:{reason:'sync-resume-boundary'}})
+ await tick(f.clock.now,new AbortController().signal)
+ assert.deepEqual(managed.calls,[undefined]);assert.deepEqual(await rebuilt.rules.get(f.actor,target),rule)
+ f.clock.now='2030-01-04T00:01:00.000Z';await tick(f.clock.now,new AbortController().signal)
+ assert.deepEqual(managed.calls,[undefined,'1']);assert.deepEqual(await records(),priorRecords)
+
+ rule=await sync.rules.set(f.actor,{...target,requestId:randomUUID(),expectedRevision:rule.revision,enabled:false})
+ f.clock.now='2030-01-05T00:00:00.000Z';const ruleCommand={...target,requestId:randomUUID(),expectedRevision:rule.revision,enabled:true}
+ rule=await sync.rules.set(f.actor,ruleCommand)
+ assert.deepEqual(await sync.rules.set(f.actor,ruleCommand),rule)
+ assert.deepEqual((await sync.status(f.actor,f.scope))[0]!.recovery,{reason:'rule',pausedAt:'2030-01-04T00:01:00.000Z',resumedAt:f.clock.now})
+ await tick(f.clock.now,new AbortController().signal)
+ assert.equal(managed.calls.length,2)
+
+ runtime=await managed.runtime.setSync(f.actor,{scope:f.scope,requestId:randomUUID(),expectedRevision:runtime.revision,enabled:false})
+ f.clock.now='2030-01-06T00:00:00.000Z'
+ await managed.runtime.setSync(f.actor,{scope:f.scope,requestId:randomUUID(),expectedRevision:runtime.revision,enabled:true})
+ assert.deepEqual((await sync.status(f.actor,f.scope))[0]!.recovery,{reason:'scope',pausedAt:'2030-01-05T00:00:00.000Z',resumedAt:f.clock.now})
+ await tick(f.clock.now,new AbortController().signal)
+ assert.equal(managed.calls.length,2)
+ assert.deepEqual((await recoveries()).map(row=>row.reason),['team','rule','scope'])
+ f.clock.now='2030-01-06T00:01:00.000Z';await tick(f.clock.now,new AbortController().signal)
+ assert.deepEqual(managed.calls,[undefined,'1','1']);assert.deepEqual(await records(),priorRecords)
 })
 
 for(const kind of ['http','local'] as const)test(kind+' 团队恢复按当前员工身份、工具许可和节点核验；凭据撤销使旧预览失效',async()=>{

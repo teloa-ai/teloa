@@ -207,4 +207,9 @@ test('同步记录：状态、错误码与范围严格',()=>{
  hostInvalid(()=>readBusinessSyncStatus({...status,quota:{rows:1}},'soc'))
  hostInvalid(()=>readBusinessSyncStatus({...status,quota:{rows:1,limit:0}},'soc'))
  hostInvalid(()=>readBusinessSyncStatus({...status,nextRunAt:'soon'},'soc'))
+ const recovery={reason:'team',pausedAt:'2026-09-24T02:00:00.000Z',resumedAt:'2026-09-25T02:01:00.000Z'}
+ assert.deepEqual(readBusinessSyncStatus({...status,recovery},'soc').recovery,recovery)
+ hostInvalid(()=>readBusinessSyncStatus({...status,nextRunAt:recovery.resumedAt,recovery},'soc'))
+ hostInvalid(()=>readBusinessSyncStatus({...status,recovery:{...recovery,pausedAt:status.nextRunAt}},'soc'))
+ hostInvalid(()=>readBusinessSyncStatus({...status,recovery:{...recovery,cursor:'private'}},'soc'))
 })
