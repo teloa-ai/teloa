@@ -1,6 +1,8 @@
 import {isRecord} from './resources.ts'
 import {WorkError} from './work-error.ts'
 import {readMarketResourceIdentity,type MarketResourceIdentity} from './market-resource-identity.ts'
+import {businessConfigurationLimits} from './business-configuration.ts'
+import {isBusinessScopeKey} from './business-scopes.ts'
 import {readMarketTaxonomy,type MarketTaxonomy} from './market-taxonomy.ts'
 
 export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt'] as const
@@ -13,7 +15,11 @@ export type MarketLibraryItem={localId:string;resourceKey:string;identity?:Marke
 export type MarketLibraryInspection={contentId:string;contentHash:string;items:MarketLibraryItem[]}
 export type MarketLibraryInstall={requestId:string;contentId:string;contentHash:string;resourceIds:string[]}
 export type MarketLibraryReceipt={requestId:string;contentId:string;contentHash:string;resources:{localId:string;entry:MarketLibraryEntry}[];createdAt:string}
-export type MarketLibraryPage={items:MarketLibraryEntry[];nextCursor:string|null;total:number}
+export type MarketConfigurationAdoption={
+ draftId:string;scope:string;title:string;source:MarketLibrarySource;version:string;configuration:boolean
+ modules:{kind:'object-type'|'business-view';id:string;version:string}[]
+}
+export type MarketLibraryPage={items:MarketLibraryEntry[];nextCursor:string|null;total:number;configurationAdoptions?:MarketConfigurationAdoption[]}
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const hex=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value)
 const id=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(value)
@@ -68,8 +74,25 @@ export function readMarketLibraryReceipt(input:unknown):MarketLibraryReceipt{
  return {requestId:row.requestId.toLowerCase(),...readMarketLibraryTarget({contentId:row.contentId,contentHash:row.contentHash}),resources,createdAt:row.createdAt}
 }
 export function readMarketLibraryPage(input:unknown):MarketLibraryPage{
- const row=object(input,['items','nextCursor','total']);if(!Array.isArray(row.items)||row.items.length>100||row.nextCursor!==null&&!uuid(row.nextCursor)||!Number.isSafeInteger(row.total)||Number(row.total)<row.items.length)throw bad()
+ const row=object(input,['items','nextCursor','total','configurationAdoptions']);if(!Array.isArray(row.items)||row.items.length>100||row.nextCursor!==null&&!uuid(row.nextCursor)||!Number.isSafeInteger(row.total)||Number(row.total)<row.items.length)throw bad()
  const items=row.items.map(readMarketLibraryEntry)
  if(new Set(items.map(item=>item.resourceKey)).size!==items.length)throw bad()
- return {items,nextCursor:row.nextCursor as string|null,total:Number(row.total)}
+ return {items,nextCursor:row.nextCursor as string|null,total:Number(row.total),...(row.configurationAdoptions===undefined?{}:{configurationAdoptions:readMarketConfigurationAdoptions(row.configurationAdoptions)})}
+}
+export function readMarketConfigurationAdoptions(input:unknown):MarketConfigurationAdoption[]{
+ if(!Array.isArray(input))throw bad()
+ const adoptions=input.map<MarketConfigurationAdoption>(value=>{
+  const row=object(value,['draftId','scope','title','source','version','configuration','modules'])
+  const source=object(row.source,['contentId','contentHash','resourceId'])
+  if(!uuid(row.draftId)||!isBusinessScopeKey(row.scope)||row.scope==='general'||typeof row.title!=='string'||!row.title.trim()||row.title.length>120||!id(source.resourceId)||!version(row.version)||typeof row.configuration!=='boolean'||!Array.isArray(row.modules)||row.modules.length>businessConfigurationLimits.definitions)throw bad()
+  const modules=row.modules.map<MarketConfigurationAdoption['modules'][number]>(value=>{
+   const module=object(value,['kind','id','version'])
+   if(module.kind!=='object-type'&&module.kind!=='business-view'||!id(module.id)||!version(module.version))throw bad()
+   return {kind:module.kind,id:module.id,version:module.version}
+  })
+  if(!row.configuration&&!modules.length||new Set(modules.map(module=>module.kind+':'+module.id)).size!==modules.length)throw bad()
+  return {draftId:row.draftId.toLowerCase(),scope:row.scope,title:row.title,source:{...readMarketLibraryTarget({contentId:source.contentId,contentHash:source.contentHash}),resourceId:source.resourceId},version:row.version,configuration:row.configuration,modules}
+ })
+ if(new Set(adoptions.map(adoption=>adoption.draftId)).size!==adoptions.length)throw bad()
+ return adoptions
 }

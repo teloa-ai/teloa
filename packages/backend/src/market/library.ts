@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,industryUpdateCanonical,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketLibraryEntry,readMarketLibraryReceipt,readMarketTaxonomy,readMarketResourceIdentity,type MarketLibraryEntry,type MarketLibraryItem,type MarketLibraryInspection,type MarketLibraryReceipt,type MarketLibraryPage,type MarketLibraryKind} from '@teloa/contract'
+import {WorkError,industryUpdateCanonical,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketLibraryEntry,readMarketLibraryReceipt,readMarketTaxonomy,readMarketResourceIdentity,type MarketLibraryEntry,type MarketLibraryItem,type MarketLibraryInspection,type MarketLibraryReceipt,type MarketLibraryPage,type MarketLibraryKind,type MarketConfigurationAdoption} from '@teloa/contract'
 import {validateManifest,type MarketContent,type MarketContentStore} from './content-store.ts'
 
 type Candidate=Omit<MarketLibraryItem,'installed'>&{source:MarketLibraryEntry['source']}
@@ -38,7 +38,10 @@ export async function initializeMarketLibrary(pool:Pool):Promise<void>{
 /** 只安装定义及固定工件。没有宿主代码执行端口、团队创建端口或授权写口。 */
 export class MarketLibraryService{
  private readonly pool:Pool;private readonly market:Pick<MarketContentStore,'getInTransaction'>;private readonly identity:{id:()=>string;now:()=>string}
- constructor(pool:Pool,market:Pick<MarketContentStore,'getInTransaction'>,identity:{id:()=>string;now:()=>string}){this.pool=pool;this.market=market;this.identity=identity}
+ private readonly listConfigurationAdoptions:((db:PoolClient,owner:string)=>Promise<MarketConfigurationAdoption[]>)|undefined
+ constructor(pool:Pool,market:Pick<MarketContentStore,'getInTransaction'>,identity:{id:()=>string;now:()=>string},listConfigurationAdoptions?:MarketLibraryService['listConfigurationAdoptions']){
+  this.pool=pool;this.market=market;this.identity=identity;this.listConfigurationAdoptions=listConfigurationAdoptions
+ }
  private async tx<T>(owner:string,readOnly:boolean,operation:(db:PoolClient)=>Promise<T>):Promise<T>{
   if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   const db=await this.pool.connect().catch(()=>{throw new WorkError('teloa/storage-unavailable','个人资源库暂不可用。')})
@@ -136,7 +139,8 @@ export class MarketLibraryService{
    const total=Number((await db.query('select count(*) total from teloa_market_library_entries where '+filter,params)).rows[0].total)
    const rows=(await db.query('select * from teloa_market_library_entries where '+filter+' and ($4::timestamptz is null or (installed_at,id)<($4,$5::uuid)) order by installed_at desc,id desc limit $6',[...params,before?.installed_at??null,before?.id??null,request.limit+1])).rows
    const items=rows.slice(0,request.limit).map(row=>stored(row,owner))
-   return {items,total,nextCursor:rows.length>request.limit?items.at(-1)!.id:null}
+   const configurationAdoptions=!request.cursor&&!request.kind&&!request.query?await this.listConfigurationAdoptions?.(db,owner):undefined
+   return {items,total,nextCursor:rows.length>request.limit?items.at(-1)!.id:null,...(configurationAdoptions?{configurationAdoptions}:{})}
   })
  }
 }

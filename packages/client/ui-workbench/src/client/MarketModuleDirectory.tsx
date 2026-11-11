@@ -22,12 +22,12 @@ import {marketCatalogStore,type MarketCatalogState} from './market-catalog-store
 import type {MarketCatalogApi} from './market-catalog-api.js'
 import css from './MarketModuleDirectory.module.css'
 
-const unavailable:MarketLibraryCollection={loading:false},idle:ReturnType<MarketLibraryApi['getStatus']>={saving:false},noop=()=>()=>{},getUnavailable=()=>unavailable,getIdle=()=>idle
+const unavailable:MarketLibraryCollection={loading:false,configurationRevision:0},idle:ReturnType<MarketLibraryApi['getStatus']>={saving:false},noop=()=>()=>{},getUnavailable=()=>unavailable,getIdle=()=>idle
 const noCatalog:MarketModuleCatalogState={loading:false},getNoCatalog=()=>noCatalog
 export type MarketModuleViewState={view:'catalog'|'installed';taxonomy:TaxonomyFilter;selectedSource?:string;position?:{key:string;limit:number;scrollTop:number}}
 const noLegacy:MarketCatalogState={loading:false},getNoLegacy=()=>noLegacy
 const noTeamLoads:readonly IndustryLoadRecord[]=[]
-const sourceNavigationKey=(source:MarketModuleSource)=>source.catalog?JSON.stringify(['catalog-source',source.catalog.entryId,source.catalog.version,source.catalog.treeHash,source.resourceId]):source.key
+const sourceNavigationKey=(source:MarketModuleSource)=>source.catalog?JSON.stringify(['catalog-source',source.catalog.entryId,source.catalog.version,source.catalog.treeHash,source.resourceId,...(source.component?[source.component.kind,source.component.id]:[])]):source.key
 const skillNavigationKey=(id:string,loadId?:string,itemInstanceId?:string)=>JSON.stringify(['skill-installation',id,loadId,itemInstanceId])
 export function MarketModuleDirectory({type,items,query,onQueryChange,open,openContent,openCatalog,importCatalog,catalogApi:legacyApi,viewState,onViewStateChange,teamLoads=noTeamLoads,teamLoadsKnown=false,teamLoadsError,manageTeam,skillRuntime,refreshSkillRuntime,manageSkill,children}:{type:MarketDirectoryType;items:readonly MarketItem[];query:string;onQueryChange:(query:string)=>void;open:(id:string)=>void;openContent?:((contentId:string)=>Promise<unknown>)|undefined;openCatalog?:((entryId:string)=>void)|undefined;importCatalog?:((source:NonNullable<MarketModuleSource['catalog']>)=>Promise<unknown>)|undefined;catalogApi?:MarketCatalogApi|undefined;viewState?:MarketModuleViewState|undefined;onViewStateChange?:((state:MarketModuleViewState)=>void)|undefined;teamLoads?:readonly IndustryLoadRecord[]|undefined;teamLoadsKnown?:boolean|undefined;teamLoadsError?:string|undefined;manageTeam?:((loadId:string)=>void)|undefined;skillRuntime?:MarketSkillRuntime|undefined;refreshSkillRuntime?:(()=>void)|undefined;manageSkill?:((id:string)=>void)|undefined;children?:ReactNode}){
  const api=useMarketLibrary(),{locale}=useI18n(),configuration=useMarketCategories(),scopeNames=useBusinessScopes(),c=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
@@ -39,12 +39,13 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
  const selectedView=viewState??ownView,{view,taxonomy}=selectedView,setViewState=(next:MarketModuleViewState)=>{setOwnView(next);onViewStateChange?.(next)},setView=(view:MarketModuleViewState['view'])=>setViewState({...selectedView,view}),setTaxonomy=(taxonomy:TaxonomyFilter)=>setViewState({...selectedView,taxonomy})
  const panelRef=useRef<HTMLElement>(null),restoredSource=useRef<{key:string;element:HTMLButtonElement}>()
  const scroller=()=>{for(let node=panelRef.current?.parentElement;node;node=node.parentElement)if(/auto|scroll/.test(getComputedStyle(node).overflowY)&&node.scrollHeight>node.clientHeight)return node;return document.scrollingElement}
- useEffect(()=>{mounted.current=true;void api?.refreshCollection().catch(()=>{});return()=>{mounted.current=false}},[api])
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[api])
+ useEffect(()=>{void api?.refreshCollection().catch(()=>{})},[api,collection.configurationRevision])
  useEffect(()=>{void catalogApi?.refresh().catch(()=>{})},[catalogApi])
  useEffect(()=>{void legacyStore?.refresh().catch(()=>{})},[legacyStore])
  useEffect(()=>{setNotice('');setError(undefined)},[type])
  useEffect(()=>{if(!viewState)setOwnView({view:'catalog',taxonomy:{industry:null,fn:null}})},[type])
- const indexed=useMemo<MarketRuntimeModuleRow[]>(()=>marketSkillModuleIndex(type==='all'?marketDirectoryIndex(items,collection.items??[],locale,catalog.items,legacy.listing?.items,teamLoads,scopeNames):marketModuleIndex(items,collection.items??[],locale,catalog.items,legacy.listing?.items),skillRuntime,teamLoads,locale,scopeNames),[type,items,collection.items,locale,catalog.items,legacy.listing,teamLoads,skillRuntime,scopeNames])
+ const indexed=useMemo<MarketRuntimeModuleRow[]>(()=>marketSkillModuleIndex(type==='all'?marketDirectoryIndex(items,collection.items??[],locale,catalog.items,legacy.listing?.items,teamLoads,scopeNames,collection.configurationAdoptions):marketModuleIndex(items,collection.items??[],locale,catalog.items,legacy.listing?.items,collection.configurationAdoptions,scopeNames),skillRuntime,teamLoads,locale,scopeNames),[type,items,collection.items,collection.configurationAdoptions,locale,catalog.items,legacy.listing,teamLoads,skillRuntime,scopeNames])
  useEffect(()=>{
   const selected=selectedView.selectedSource;if(!selected||selectedView.position&&selectedView.position.key!==positionKey)return
   const button=[...panelRef.current?.querySelectorAll<HTMLButtonElement>('[data-module-source]')??[]].find(button=>button.dataset.moduleSource===selected)
@@ -73,7 +74,7 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
  const run=async(source?:MarketModuleSource)=>{
   if(!api)return
   setError(undefined);setNotice('')
-  try{await(source?.target?api.install(source.target,[source.resourceId]):api.retry());if(mounted.current)setNotice(c('模块已安装到个人资源库。','Module installed in your library.'))}catch(error){if(mounted.current)setError(error)}
+  try{await(source?.target?api.install(source.target,[source.resourceId]):api.retry());if(mounted.current)setNotice(source?.component?c('所属配置已安装到个人资源库。','Containing configuration installed in your library.'):c('模块已安装到个人资源库。','Module installed in your library.'))}catch(error){if(mounted.current)setError(error)}
  }
  const openSource=async(source:MarketModuleSource)=>{rememberSource(source);setError(undefined);try{if(source.itemId)open(source.itemId);else if(source.catalogEntry)openCatalog?.(source.catalogEntry.entryId);else if(source.target)await openContent?.(source.target.contentId);else if(source.catalog)openCatalog?.(source.catalog.entryId)}catch(error){if(mounted.current)setError(error)}}
  const acquire=async(source:MarketModuleSource)=>{
@@ -104,23 +105,23 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
   {(view==='catalog'||collection.items||readsSkills&&(skillsKnown||skillRuntime.facts.length>0)||type==='all'&&(teamLoadsKnown||teamLoads.length>0))&&<>
    <p className={css.muted} role="status">{filtered.length.toLocaleString(locale)} {c('项资源','resources')}{view==='installed'?' · '+c('安装记录不代表已采用或员工已获授权','Installation does not imply adoption or employee access')+(!installationsKnown?' · '+c('安装或采用记录尚未完整','Installation or adoption records are incomplete'):''):!complete?' · '+c('目录尚未完整','Catalog is incomplete'):''}</p>
    <ul className={css.list}>{window.items.map(row=>{
-    const team=row.kind==='team',versions=[...new Set([...row.sources.filter(source=>team?source.adoptions?.length:source.installed).map(source=>source.version),...(row.skillInstallations??[]).filter(installation=>installation.fact.record.state==='installed').map(installation=>installation.fact.record.source.resourceVersion)])]
+    const team=row.kind==='team',versions=[...new Set([...row.sources.filter(source=>source.installed).map(source=>source.version),...(row.skillInstallations??[]).filter(installation=>installation.fact.record.state==='installed').map(installation=>installation.fact.record.source.resourceVersion)])]
     const adoptions=[...new Map(row.sources.flatMap(source=>(source.adoptions??[]).map(use=>[use.id,{...use,source}] as const))).values()]
-    const statusLabel=versions.length
-     ? (team?c('已采用版本：','Adopted versions: '):c('已安装版本：','Installed versions: '))+versions.join('、')
-     : team
+    const installedLabel=versions.length?(row.sources.some(source=>source.component)?c('随配置安装 ','Installed with configuration '):c('已安装版本：','Installed versions: '))+versions.join('、'):''
+    const adoptedLabel=adoptions.length?(team?c('已采用版本：','Adopted versions: '):c('团队已采用 ','Adopted by team '))+[...new Set(adoptions.map(use=>use.version))].join('、'):''
+    const statusLabel=[installedLabel,adoptedLabel].filter(Boolean).join(' · ')|| (team
       ? adoptionsKnown?c('尚未建立团队','No team created'):c('团队采用状态未知','Team adoption status unknown')
       : row.skillInstallations?.length?c('安装待核对','Installation needs checking')
-       : libraryKnown?c('资源库未安装','Not installed in library'):c('安装状态未知','Installation status unknown')
+       : libraryKnown?c('资源库未安装','Not installed in library'):c('安装状态未知','Installation status unknown'))
     return <li key={row.key}><details className={css.card} data-module={row.key} data-resource-type={marketDirectoryType(row.kind)}><summary><strong>{row.title}</strong>{type==='all'&&<small>{marketModuleLabel(marketDirectoryType(row.kind),locale)}</small>}<small>{statusLabel}</small></summary>
      {row.identity&&<p className={css.muted}>{row.identity.namespace}/{row.identity.name}</p>}
      {row.conflict&&<p role="alert">{c('资源类型或同版本内容不一致，请核对来源。','Resource types or contents of the same version differ. Check the sources.')}</p>}
-     <ul>{row.sources.map(source=><li key={source.key}><strong>{source.title}</strong>{source.summary&&<p>{source.summary}</p>}<p>{c('版本','Version')} {source.version} · {source.installed?c('已安装到资源库','Installed in library'):source.catalogEntry?source.catalogEntry.delivery==='builtin'?c('平台内置','Built into platform'):c('目录来源，使用状态见详情','Catalog source; see details for usage status'):source.available?source.catalog&&!source.target?c('可取得内容','Content available'):c('内容已固定','Content saved'):c('来源待核对','Source needs checking')}</p><div className={css.actions}>
+     <ul>{row.sources.map(source=><li key={source.key}><strong>{source.title}</strong>{source.summary&&<p>{source.summary}</p>}<p>{c('版本','Version')} {source.version} · {source.installed?source.component?c('随配置安装到资源库','Installed with configuration'):c('已安装到资源库','Installed in library'):source.catalogEntry?source.catalogEntry.delivery==='builtin'?c('平台内置','Built into platform'):c('目录来源，使用状态见详情','Catalog source; see details for usage status'):source.available?source.catalog&&!source.target?c('可取得内容','Content available'):c('内容已固定','Content saved'):c('来源待核对','Source needs checking')}</p><div className={css.actions}>
       {(source.itemId||source.target&&openContent||(source.catalog||source.catalogEntry)&&openCatalog)&&<button type="button" data-module-source={sourceNavigationKey(source)} data-catalog-row={source.catalogEntry?.entryId} onClick={()=>void openSource(source)}>{c('查看来源与详情','View source and details')}</button>}
       {!source.target&&source.catalog&&source.available&&importCatalog&&<button type="button" disabled={importing||row.conflict} onClick={()=>void acquire(source)}>{importing?c('正在取得内容…','Retrieving content…'):c('取得来源内容','Retrieve source content')}</button>}
-      {!source.installed&&source.target&&source.available&&<button type="button" disabled={!api||!collection.items||!!collection.error||status.saving||!!status.pending||row.conflict} onClick={()=>void run(source)}>{row.skillInstallations?.some(installation=>installation.fact.record.state==='installed'&&installation.fact.record.source.resourceVersion===source.version)?c('保存到资源库','Save to library'):c('安装此版本','Install this version')}</button>}
+      {!source.installed&&source.target&&source.available&&<button type="button" disabled={!api||!collection.items||!!collection.error||status.saving||!!status.pending||row.conflict} onClick={()=>void run(source)}>{source.component?c('安装所属配置','Install containing configuration'):row.skillInstallations?.some(installation=>installation.fact.record.state==='installed'&&installation.fact.record.source.resourceVersion===source.version)?c('保存到资源库','Save to library'):c('安装此版本','Install this version')}</button>}
      </div>{!!source.via?.length&&<p className={css.muted}>{c('包含于：','Included in: ')}{source.via.map(use=>use.title+' '+use.version).join('、')}</p>}</li>)}</ul>
-     {!!adoptions.length&&<ul aria-label={c('采用此资源的团队','Teams using this resource')}>{adoptions.map(use=><li key={use.id}>{use.title} · {c('采用版本','Adopted version')} {use.version}{manageTeam&&<button type="button" data-module-source={sourceNavigationKey(use.source)} onClick={()=>{rememberSource(use.source);manageTeam(use.id)}}>{c('管理团队','Manage team')}</button>}</li>)}</ul>}
+     {!!adoptions.length&&<ul aria-label={c('采用此资源的团队','Teams using this resource')}>{adoptions.map(use=><li key={use.id}>{use.title} · {c('采用版本','Adopted version')} {use.version}{team&&manageTeam&&<button type="button" data-module-source={sourceNavigationKey(use.source)} onClick={()=>{rememberSource(use.source);manageTeam(use.id)}}>{c('管理团队','Manage team')}</button>}</li>)}</ul>}
      {!!row.skillInstallations?.length&&<ul aria-label={c('技能安装与团队采用','Skill installations and team adoption')}>{row.skillInstallations.map(installation=>{
       const record=installation.fact.record,remember=(loadId?:string,itemInstanceId?:string)=>setViewState({...selectedView,selectedSource:skillNavigationKey(record.id,loadId,itemInstanceId),position:position()})
       return <li key={record.id} data-skill-installation={record.id}><strong>{record.native.name}</strong><p>{c('版本','Version')} {record.source.resourceVersion} · {record.state==='preparing'?c('安装待核对','Installation needs checking'):c('已安装到运行环境，可用性未核验','Installed in runtime; availability unverified')}</p>{manageSkill&&<button type="button" data-module-source={skillNavigationKey(record.id)} onClick={()=>{remember();manageSkill(record.id)}}>{c('管理技能安装','Manage skill installation')}</button>}

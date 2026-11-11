@@ -342,7 +342,13 @@ export async function apply(ctx: Context): Promise<void> {
   const connection=Reflect.get(ctx,'connection') as unknown as ConnectionHandle
   const sessionDiagnostics=createSessionDiagnosticDownloader(connection)
   let receiptChanged=()=>{}
-  const callWithReceipt=createPendingReceiptRpc((endpoint,payload,signal)=>connection.rpc.call('/teloa',endpoint,payload,signal),()=>receiptChanged())
+  let configurationAdoptionsChanged=()=>{}
+  const configurationResults=new Set(['business-configuration/apply','business-configuration/receipt','business-dashboard-resources/apply','business-dashboard-resources/adoption','team-configuration/restore/confirm'])
+  const callWithReceipt=createPendingReceiptRpc(async(endpoint,payload,signal)=>{
+    const result=await connection.rpc.call('/teloa',endpoint,payload,signal)
+    if(result.ok&&result.value&&configurationResults.has(endpoint))configurationAdoptionsChanged()
+    return result
+  },()=>receiptChanged())
   const call=async(endpoint:string,payload:unknown,signal?:AbortSignal)=>{
     return unwrapWorkRpcResult(await callWithReceipt(endpoint,payload,signal))
   }
@@ -425,6 +431,7 @@ export async function apply(ctx: Context): Promise<void> {
   const marketCatalogApi:MarketCatalogApi={...createMarketCatalogApi(marketCatalogCall),reviews:createMarketReviewsApi(marketCatalogCall)}
   const marketCategoryApi=createMarketCategoryApi(marketCatalogCall,journal('teloa.market-categories/v1'))
   const marketLibraryApi=createMarketLibraryApi(marketCatalogCall,journal('teloa.market-library/v1'))
+  configurationAdoptionsChanged=marketLibraryApi.invalidateConfigurationAdoptions
   const marketModuleCatalogApi=createMarketModuleCatalogApi(marketCatalogCall)
   ctx.slots.inject('settings.section',()=>ctx.slots.register({name:'settings.section',id:'teloa-market-categories',order:12,label:()=>marketCategorySettingsTitle(requireI18n().getSnapshot().locale),inject:()=>({api:marketCategoryApi})},MarketCategorySettings))
   ctx.effect(()=>{const refresh=()=>{if(connection.state.getSnapshot()==='connected')void marketCategoryApi.refresh().catch(()=>{})};const off=connection.state.subscribe(refresh);refresh();return off},'teloa: 读取工作空间分类配置')

@@ -4,15 +4,18 @@ import {WorkError,industryUpdateCanonical,readBusinessConfigurationCandidateV2,t
 type Candidate=BusinessConfigurationCandidateV2
 const conflict=(message:string)=>new WorkError('teloa/conflict',message)
 const key=(kind:string,id:string)=>kind+'\0'+id
+const digest=(value:string)=>createHash('sha256').update(value).digest('hex').slice(0,12)
+export function businessDashboardLocalId(resourceId:string,value:string):string{
+ const prefix='board-'+digest(resourceId)+'-'
+ return prefix+value.slice(0,119-prefix.length-13)+'-'+digest(value)
+}
 
 /** 只映射声明身份；记录与运行授权不在输入内。已有对象仅在字段结构完全一致时复用。 */
 export function mapBusinessDashboardConfiguration(resource:BusinessDashboardResourceDefinition,target:Candidate,objectMapping:Readonly<Record<string,string>>={}):Candidate{
  const source=resource.configuration,objects=source.definitions.filter(row=>row.kind==='object-type')
  const objectIds=new Map(objects.map(row=>[row.definition.id,objectMapping[row.definition.id]??row.definition.id]))
  if(Object.keys(objectMapping).some(id=>!objectIds.has(id))||new Set(objectIds.values()).size!==objectIds.size)throw conflict('对象对应关系不完整或重复，请重新选择。')
- const digest=(value:string)=>createHash('sha256').update(value).digest('hex').slice(0,12)
- const prefix='board-'+digest(resource.id)+'-'
- const id=(value:string)=>prefix+value.slice(0,119-prefix.length-13)+'-'+digest(value)
+ const id=(value:string)=>businessDashboardLocalId(resource.id,value)
  const objectId=(value:string)=>objectIds.get(value)??value
  if(source.definitions.some(row=>row.kind==='widget'&&row.definition.query!==undefined)&&[...objectIds].some(([old,next])=>old!==next))throw conflict('这个看板的查询使用原对象名称。请保留对象名称，或先在业务中调整查询后重新分享。')
  const incoming=source.definitions.map(row=>{

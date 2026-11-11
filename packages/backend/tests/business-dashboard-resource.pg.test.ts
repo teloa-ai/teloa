@@ -4,20 +4,13 @@ import {randomUUID} from 'node:crypto'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import * as api from '../src/index.ts'
-import {MarketContentStore} from '../src/market/content-store.ts'
-import {BusinessConfigurationDraftService} from '../src/work/business-configuration-drafts.ts'
-import {BusinessConfigurationStore} from '../src/work/business-configuration-store.ts'
-import {BusinessConfigurationPreviewService} from '../src/work/business-configuration-preview.ts'
-import {BusinessConfigurationService} from '../src/work/business-configuration.ts'
-import {BusinessConfigurationPageService} from '../src/work/business-configuration-page.ts'
-import {BusinessDefinitionSourceReader} from '../src/work/business-definition-source.ts'
 import {BusinessDashboardResourceService} from '../src/work/business-dashboard-resource.ts'
-import {dashboardBody,dashboardManifest} from './fixtures/business-dashboard.ts'
+import {businessDashboardRuntime} from './fixtures/business-dashboard-runtime.ts'
+import {dashboardBody,dashboardManifestV5 as dashboardManifest} from './fixtures/business-dashboard.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
-const unavailable=async():Promise<never>=>{throw Error('不得请求远端来源或模型')}
 before(async()=>{
  useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
@@ -27,14 +20,10 @@ before(async()=>{
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 
 function services(){
- const market=new MarketContentStore(pool,identity),drafts=new BusinessConfigurationDraftService(pool,identity),store=new BusinessConfigurationStore(pool)
- const definitions=new BusinessDefinitionSourceReader({get:unavailable,getInTransaction:unavailable},{get:unavailable,getInTransaction:unavailable,listInTransaction:async()=>({items:[],hasMore:false})},{activeSourceIds:unavailable},undefined,store)
- const configuration=new BusinessConfigurationService(pool,identity,{drafts,store,definitions,runtime:new api.BusinessRuntimeService(pool,identity),spaces:new api.BusinessSpaceService(pool,identity)})
- const preview=new BusinessConfigurationPreviewService(pool,drafts,definitions,identity)
- const pages=new BusinessConfigurationPageService(pool,identity,{drafts,store,definitions,executor:{schema:'public',execute:unavailable}})
+ const runtime=businessDashboardRuntime(pool,identity),{definitions,market}=runtime
  const records=new api.BusinessRecordService(pool,identity,{definitions,warehouse:new api.BusinessWarehouseService(pool,identity),references:new api.BusinessSnapshotReferenceService(pool,identity)})
- const ports={market,drafts,configuration,preview,pages}
- return {...ports,records,resource:new BusinessDashboardResourceService(pool,ports)}
+ const library=new api.MarketLibraryService(pool,market,identity,api.listMarketConfigurationAdoptions)
+ return {...runtime,records,library}
 }
 async function fixture(){
  const s=services(),actor={ownerId:'dashboard:'+randomUUID(),scopeIds:[] as string[]}
@@ -53,10 +42,15 @@ async function adopt(f:Awaited<ReturnType<typeof fixture>>,draft:Awaited<ReturnT
 
 test('固定资源只准备草案，两个业务采用后记录、来源与实时看板隔离；回执重建不重放',async()=>{
  const f=await fixture()
+ const summaries=await f.market.list({ownerId:f.actor.ownerId,kind:'human'},{})
+ assert.deepEqual(summaries.items[0]?.provides[0]?.configurationModules?.map(module=>[module.kind,module.id,module.version]),[
+  ['object-type','alert','1.0.0'],['business-view','states','1.0.0'],
+ ])
  const [draft,same]=await Promise.all([f.resource.prepare(f.actor,f.request),f.resource.prepare(f.actor,f.request)])
  assert.equal(draft.id,same.id);assert.equal(draft.hash,same.hash)
  assert.equal((await pool.query('select count(*)::int n from teloa_business_scopes where owner_id=$1',[f.actor.ownerId])).rows[0].n,0)
  assert.equal((await pool.query('select count(*)::int n from teloa_business_dashboard_preparations where owner_id=$1',[f.actor.ownerId])).rows[0].n,1)
+ assert.deepEqual((await f.library.list(f.actor.ownerId,{})).configurationAdoptions,[])
  const page=await f.resource.page(f.actor,{draftId:draft.id,expectedRevision:draft.revision,pageId:draft.candidate.homePageId})
  assert.equal(page.mode,'preview')
  const first=await adopt(f,draft)
@@ -65,6 +59,11 @@ test('固定资源只准备草案，两个业务采用后记录、来源与实�
  const before=await pool.query('select snapshot from teloa_business_object_snapshots where owner_id=$1 order by object_id,object_version',[f.actor.ownerId])
  const second=await f.resource.prepare(f.actor,{...f.request,requestId:randomUUID(),target:{kind:'new',title:'另一安全运营'}})
  await adopt(f,second)
+ const adopted=await f.library.list(f.actor.ownerId,{})
+ assert.equal(adopted.total,0)
+ assert.deepEqual(new Set(adopted.configurationAdoptions?.map(row=>row.scope)),new Set([draft.scope,second.scope]))
+ assert.ok(adopted.configurationAdoptions?.every(row=>row.configuration&&row.modules.length===2&&row.source.contentId===f.content.id))
+ assert.deepEqual((await f.library.list(randomUUID(),{})).configurationAdoptions,[])
  assert.notEqual(draft.scope,second.scope)
  assert.notEqual(draft.candidate.sources[0]!.sourceId,second.candidate.sources[0]!.sourceId)
  assert.deepEqual((await pool.query('select snapshot from teloa_business_object_snapshots where owner_id=$1 order by object_id,object_version',[f.actor.ownerId])).rows,before.rows)
@@ -105,6 +104,10 @@ test('升级三方保留自建页面，未裁决不建草案；本地修改冲�
  const revised=await f.drafts.revise(f.actor,{requestId:randomUUID(),draftId:local.id,expectedRevision:1,patch:{title:'我的运营团队',upsertDefinitions:[{...localView,definition:{...localView.definition,title:'本地状态说明'}}],upsertPages:[{id:'my-alerts',title:'自建记录页面',kind:'records',objectType:'alert',fields:['state'],allowCreate:true,allowEdit:true,allowArchive:true}],pageOrder:[...local.candidate.pages.map(page=>page.id),'my-alerts']}})
  const localPreview=await f.preview.preview(f.actor,{draftId:local.id,expectedRevision:revised.revision})
  await f.configuration.apply(f.actor,{requestId:randomUUID(),draftId:local.id,expectedRevision:revised.revision,expectedBaseVersion:1,previewReceipt:localPreview.receipt})
+ const locallyEdited=(await f.library.list(f.actor.ownerId,{})).configurationAdoptions!
+ assert.equal(locallyEdited.length,1)
+ assert.equal(locallyEdited[0]!.configuration,false)
+ assert.deepEqual(locallyEdited[0]!.modules,[{kind:'object-type',id:'alert',version:'1.0.0'}])
  const manifest={...dashboardManifest(),version:'1.1.0',resources:dashboardManifest().resources.map(item=>({...item,version:'1.1.0'}))}
  const body=dashboardBody();body.version='1.1.0';body.configuration.definitions=body.configuration.definitions.map(item=>item.kind==='view'?{...item,definition:{...item.definition,title:'新版状态说明'}}:item)
  const {content}=await f.market.import({ownerId:f.actor.ownerId,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'新版SOC'},manifestPath:'teloa.json',references:[],files:[['teloa.json',manifest],['configuration.json',body]].map(([path,value])=>({path:path as string,bytes:new TextEncoder().encode(JSON.stringify(value))}))})
@@ -226,14 +229,25 @@ test('明确恢复旧模板只恢复配置，记录与既有采用回执保留�
  const first=await adopt(f,original)
  await f.records.create(f.actor,{scope:original.scope,type:'alert',requestId:randomUUID(),title:'恢复后仍保留',summary:'',fields:[{name:'state',value:'待核对'}]})
  const body=dashboardBody();body.version='1.1.0';body.configuration.pages[0]!.title='新版记录入口'
+ body.configuration.definitions=body.configuration.definitions.map(item=>item.kind==='view'?{...item,definition:{...item.definition,version:'1.1.0'}}:item)
  const manifest={...dashboardManifest(),version:'1.1.0',resources:dashboardManifest().resources.map(row=>({...row,version:'1.1.0'}))}
  const {content}=await f.market.import({ownerId:f.actor.ownerId,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'新版模板'},manifestPath:'teloa.json',references:[],files:[['teloa.json',manifest],['configuration.json',body]].map(([path,value])=>({path:path as string,bytes:new TextEncoder().encode(JSON.stringify(value))}))})
  const upgraded=await f.resource.prepareUpgrade(f.actor,{requestId:randomUUID(),adoptionId:original.id,candidateContentId:content.id,candidateContentHash:content.hash,resourceId:'soc-overview',expectedConfigurationVersion:1})
  const second=await adopt(f,upgraded.draft!)
+ const afterUpgrade=(await f.library.list(f.actor.ownerId,{})).configurationAdoptions!
+ assert.equal(afterUpgrade.length,1)
+ assert.equal(afterUpgrade[0]!.source.contentId,content.id)
+ assert.equal(afterUpgrade[0]!.version,'1.1.0')
+ assert.deepEqual(afterUpgrade[0]!.modules.find(module=>module.kind==='business-view'),{kind:'business-view',id:'states',version:'1.1.0'})
  const before=(await pool.query('select snapshot from teloa_business_object_snapshots where owner_id=$1',[f.actor.ownerId])).rows
  const restored=await f.resource.prepareUpgrade(f.actor,{mode:'restore',requestId:randomUUID(),adoptionId:upgraded.draft!.id,candidateContentId:f.content.id,candidateContentHash:f.content.hash,resourceId:'soc-overview',expectedConfigurationVersion:2})
  assert.ok(restored.draft);assert.equal(restored.draft.candidate.pages[0]!.title,original.candidate.pages[0]!.title)
  await adopt(f,restored.draft)
+ const afterRestore=(await f.library.list(f.actor.ownerId,{})).configurationAdoptions!
+ assert.equal(afterRestore.length,1)
+ assert.equal(afterRestore[0]!.source.contentId,f.content.id)
+ assert.equal(afterRestore[0]!.version,'1.0.0')
+ assert.deepEqual(afterRestore[0]!.modules.find(module=>module.kind==='business-view'),{kind:'business-view',id:'states',version:'1.0.0'})
  assert.deepEqual((await pool.query('select snapshot from teloa_business_object_snapshots where owner_id=$1',[f.actor.ownerId])).rows,before)
  assert.deepEqual(await f.configuration.receipt(f.actor,{requestId:first.input.requestId}),first.result)
  assert.deepEqual(await f.configuration.receipt(f.actor,{requestId:second.input.requestId}),second.result)

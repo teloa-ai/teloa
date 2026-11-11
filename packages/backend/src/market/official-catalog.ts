@@ -1,8 +1,8 @@
 import {marketResourceArtifactHash} from './resource-releases.ts'
-import {readMarketModuleCatalogRequest,type MarketCatalogModule,type MarketModuleCatalogPage,marketResourceIdentityKey,type MarketCatalogPackageSummary} from '@teloa/contract'
+import {readMarketModuleCatalogRequest,type MarketCatalogModule,type MarketConfigurationModule,type MarketModuleCatalogPage,marketResourceIdentityKey,type MarketCatalogPackageSummary} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,marketSolutionResourceKinds,mcpConnectionReadOnly,readIndustryMcpConnectionDefinition,type MarketCatalogListContents,readMarketCatalogIndex,emptyMarketCatalogCounts,type MarketCatalogModelEntry,type MarketCatalogEntry,type MarketCatalogSkillEntry,type MarketCatalogSkillSecret,type MarketCatalogText,type MarketCatalogUpstreamSkillEntry,type MarketCatalogConnectorEntry,type MarketCatalogRoleEntry,type MarketCatalogIndex,type MarketCatalogListItem,type MarketCatalogListSecretGroup,type MarketCatalogListRequest,type MarketCatalogListResponse,type MarketCatalogListCounts} from '@teloa/contract'
-import {atomicContentIdentity,industryContentIdentity,marketTrustHash,normalizeMarketSourceTrust,validateManifest,type MarketActor,type MarketContent,type MarketContentStore,type MarketContentReference,type MarketImportReceipt,type MarketSourceTrust} from './content-store.ts'
+import {atomicContentIdentity,industryContentIdentity,industryContentSummary,marketTrustHash,normalizeMarketSourceTrust,validateManifest,type MarketActor,type MarketContent,type MarketContentStore,type MarketContentReference,type MarketImportReceipt,type MarketSourceTrust} from './content-store.ts'
 import {officialCatalogFiles,officialCatalogIndex,officialCatalogIndexSha256} from './official-catalog-snapshot.ts'
 import {listUpstreamEntries,getUpstreamEntry,listRemoteConnectorEntries,remoteIndexSkipped} from './official-upstream.ts'
 import {downloadClawHubSkill} from './clawhub-source.ts'
@@ -221,10 +221,10 @@ export class OfficialCatalogService{
    try{
     const manifest=manifestOf(found),references=this.referenceSources(found)
     const fixedReferences=references.map(({resource,identity})=>({resourceId:resource.id,sourceContentId:'00000000-0000-4000-8000-000000000000',sourceItemId:(resource.kind==='skill'?'atomic-':'directory-')+identity.contentHash,sourceResourceId:resource.source.kind==='public'?resource.source.id:'',sourceHash:identity.contentHash}))
-    const ownIdentity=industryContentIdentity({manifestPath:'teloa.json',files:found.files,trust:officialCatalogTrust(entry),sourceLabel:'Teloa 官方目录 '+entry.id,references:fixedReferences})
+    const own=industryContentSummary({manifestPath:'teloa.json',files:found.files,trust:officialCatalogTrust(entry),sourceLabel:'Teloa 官方目录 '+entry.id,references:fixedReferences})
     const staged:typeof items=[]
     for(const resource of manifest.resources){
-     const reference=references.find(row=>row.resource.id===resource.id),origin=reference?.found??found,identity=reference?.identity??ownIdentity,artifact=origin.entry.artifact
+     const reference=references.find(row=>row.resource.id===resource.id),origin=reference?.found??found,identity=reference?.identity??own.identity,artifact=origin.entry.artifact
      if(!artifact)throw corrupt()
      const resourceId=resource.source.kind==='public'?resource.source.id:resource.id
      if(reference&&resource.identity){
@@ -236,7 +236,8 @@ export class OfficialCatalogService{
      const entryPath=reference&&origin.entry.kind==='skill'?'SKILL.md':definition?.source.kind==='local'?definition.source.path:undefined
      const artifactHash=resource.identity&&entryPath&&origin.files.some(file=>file.path===entryPath)?marketResourceArtifactHash(resource.kind,artifact.files.map(file=>({path:file.path,hash:file.sha256})),entryPath,definition?.modelDependencies):undefined
      const available=entry.compatibility.status!=='unsupported'&&origin.entry.compatibility.status!=='unsupported'&&origin.entry.delivery==='install'&&(resource.source.kind==='public'||found.files.some(file=>file.path===(resource.source as {path:string}).path))
-     staged.push({module:{key,id:resource.id,...(artifactHash?{artifactHash}:{}),kind:resource.kind,title:resource.title,...(resource.localized?.title?{localizedTitle:resource.localized.title}:{}),version:resource.version,...(resource.identity?{identity:resource.identity}:{}),...(resource.taxonomy?{taxonomy:resource.taxonomy}:{}),required:resource.required,available,source:{entryId:origin.entry.id,version:origin.entry.version,treeHash:artifact.treeHash,contentHash:identity.contentHash,contentId:null,resourceId,...copy(origin)},via:{entryId:entry.id,version:entry.version,resourceId:resource.id,...copy(found)}},lookup:{key:origin.entry.id,...identity}})
+     const configurationModules=reference?reference.configurationModules:own.provides.find(row=>row.resourceId===resourceId)?.configurationModules
+     staged.push({module:{key,id:resource.id,...(artifactHash?{artifactHash}:{}),kind:resource.kind,title:resource.title,...(resource.localized?.title?{localizedTitle:resource.localized.title}:{}),version:resource.version,...(resource.identity?{identity:resource.identity}:{}),...(resource.taxonomy?{taxonomy:resource.taxonomy}:{}),...(configurationModules?.length?{configurationModules}:{}),required:resource.required,available,source:{entryId:origin.entry.id,version:origin.entry.version,treeHash:artifact.treeHash,contentHash:identity.contentHash,contentId:null,resourceId,...copy(origin)},via:{entryId:entry.id,version:entry.version,resourceId:resource.id,...copy(found)}},lookup:{key:origin.entry.id,...identity}})
     }
     items.push(...staged)
    }catch(error){issues.push({entryId:entry.id,reason:error instanceof WorkError?error.message:'业务包模块无法核验，请检查固定来源。'})}
@@ -462,7 +463,7 @@ export class OfficialCatalogService{
   const references=await this.importReferences(actor,input.requestId,value.sources)
   return this.store.import(actor,{kind:'industry-template',requestId:input.requestId.toLowerCase(),source,manifestPath:'teloa.json',trust:value.trust,files:value.files,references})
  }
- private referenceSources(found:LoadedEntry):{resource:SolutionManifest['resources'][number];found:LoadedEntry;identity:ReturnType<typeof industryContentIdentity>}[]{
+ private referenceSources(found:LoadedEntry):{resource:SolutionManifest['resources'][number];found:LoadedEntry;identity:ReturnType<typeof industryContentIdentity>;configurationModules?:MarketConfigurationModule[]}[]{
   const {resources}=this.solutionOf(found),scope=validateManifest(packageJson(found,'teloa.json')).scope
   return resources.filter(resource=>resource.source.kind==='public').map(resource=>{
    const source=resource.source
@@ -489,8 +490,10 @@ export class OfficialCatalogService{
    }
    if(candidates.length!==1)throw new WorkError('teloa/source-unavailable','官方方案的公共资源未找到唯一、可读取的固定来源。')
    const dependency=candidates[0]!,entry=dependency.entry,label='Teloa 官方目录 '+entry.id
-   const identity=entry.kind==='skill'?atomicContentIdentity({...importSkillInput(entry,dependency.files),sourceLabel:label}):industryContentIdentity({manifestPath:'teloa.json',files:dependency.files,trust:officialCatalogTrust(entry),sourceLabel:label})
-   return {resource,found:dependency,identity}
+   if(entry.kind==='skill')return {resource,found:dependency,identity:atomicContentIdentity({...importSkillInput(entry,dependency.files),sourceLabel:label})}
+   const summary=industryContentSummary({manifestPath:'teloa.json',files:dependency.files,trust:officialCatalogTrust(entry),sourceLabel:label})
+   const configurationModules=summary.provides.find(row=>row.resourceId===source.id)?.configurationModules
+   return {resource,found:dependency,identity:summary.identity,...(configurationModules?.length?{configurationModules}:{})}
   })
  }
  /** 内置条目的文件字节，供宿主物化内置技能；不经过内容仓。 */

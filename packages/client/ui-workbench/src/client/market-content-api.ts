@@ -5,7 +5,7 @@ import {isIndustryManifest} from './industry-manifest.ts'
 import { readAtomicSkill, validateAtomicSkillMetadata, type AtomicSkillContent, type AtomicSkillMetadata } from './atomic-skill.ts'
 import { atomicSkillCopy, atomicSkillItem } from './atomic-market.ts'
 import type { IndustryContent } from './industry-directory.ts'
-import {readMarketResourceIdentity,readMarketTaxonomy} from '@teloa/contract'
+import {readMarketConfigurationModules,readMarketResourceIdentity,readMarketTaxonomy,type MarketConfigurationModule} from '@teloa/contract'
 import { validateIndustryManifest, type IndustryResourceKind } from './industry-manifest.ts'
 import { itemFromManifest, type MarketItem, type MarketTrust } from './market-preview.ts'
 import type { IndustryInspection } from './industry-content.ts'
@@ -16,7 +16,7 @@ type Call=(endpoint:string,payload:unknown)=>Promise<unknown>
 export type MarketContentJournal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
 type StoredFile={path:string;hash:string;bytes:Uint8Array}
 type StoredReference={resourceId:string;sourceContentId:string;sourceItemId:string;sourceResourceId:string;sourceHash:string}
-type StoredResource={resourceId:string;kind:IndustryResourceKind;version:string;path:string}
+type StoredResource={resourceId:string;kind:IndustryResourceKind;version:string;path:string;configurationModules?:MarketConfigurationModule[]}
 type StoredSummary={id:string;ownerId:string;kind:'atomic-skill'|'industry-template';logicalId:string;version:string;hash:string;baseHash:string;manifestPath:string;metadata:Record<string,unknown>;trust?:MarketTrust;trustHash?:string;provides:StoredResource[];references:StoredReference[];createdAt:string}
 type StoredContent=StoredSummary&{files:StoredFile[]}
 export type AtomicSkillDerivationBinding={ownerId:string;installationId:string;bundleHash:string;sourceIdentity:string}
@@ -50,7 +50,11 @@ function references(value:unknown):StoredReference[]{
 }
 function provided(value:unknown):StoredResource[]{
  if(!Array.isArray(value))throw Error('市场固定内容资源格式不正确。')
- return value.map(input=>{const row=exact(input,['resourceId','kind','version','path']);if(typeof row.resourceId!=='string'||!resourceKinds.includes(row.kind as IndustryResourceKind)||typeof row.version!=='string'||!safePath(row.path))throw Error('市场固定内容资源格式不正确。');return row as unknown as StoredResource})
+ return value.map(input=>{
+  const row=exact(input,['resourceId','kind','version','path','configurationModules'])
+  if(typeof row.resourceId!=='string'||!resourceKinds.includes(row.kind as IndustryResourceKind)||typeof row.version!=='string'||!safePath(row.path)||row.configurationModules!==undefined&&row.kind!=='business-configuration')throw Error('市场固定内容资源格式不正确。')
+  return {resourceId:row.resourceId,kind:row.kind as IndustryResourceKind,version:row.version,path:row.path,...(row.configurationModules===undefined?{}:{configurationModules:readMarketConfigurationModules(row.configurationModules)})}
+ })
 }
 function trust(value:unknown):MarketTrust{const row=exact(value,['publisher','repository','license','signature','compatibility','plugins','externalCapabilities','permissions','review']);const repository=row.repository===null?null:exact(row.repository,['host','owner','repo']),license=exact(row.license,['status','value']),signature=exact(row.signature,['status','signer']),compatibility=exact(row.compatibility,['teloa','dsh']),review=exact(row.review,['conclusion','summary']);if(typeof row.publisher!=='string'||!row.publisher||repository&&repository.host!=='github.com'||repository&&[repository.owner,repository.repo].some(value=>typeof value!=='string'||!value)||license.status!=='missing'&&license.status!=='declared'||license.status==='declared'&&typeof license.value!=='string'||!['verified','unverified','invalid'].includes(String(signature.status))||signature.signer!==null&&typeof signature.signer!=='string'||typeof compatibility.teloa!=='string'||typeof compatibility.dsh!=='string'||!['approved','needs-review','rejected'].includes(String(review.conclusion))||typeof review.summary!=='string'||!Array.isArray(row.plugins)||!Array.isArray(row.externalCapabilities)||!Array.isArray(row.permissions))throw Error('市场来源信任声明格式不正确。');const plugins=row.plugins.map(value=>{const item=exact(value,['id','version','required']);if(typeof item.id!=='string'||typeof item.version!=='string'||typeof item.required!=='boolean')throw Error();return item}),externalCapabilities=row.externalCapabilities.map(value=>{const item=exact(value,['id','kind','required']);if(typeof item.id!=='string'||!['mcp','connection'].includes(String(item.kind))||typeof item.required!=='boolean')throw Error();return item}),permissions=row.permissions.map(value=>{const item=exact(value,['id','description','required']);if(typeof item.id!=='string'||typeof item.description!=='string'||typeof item.required!=='boolean')throw Error();return item});return {publisher:row.publisher,repository:repository as MarketTrust['repository'],license:license as MarketTrust['license'],signature:signature as MarketTrust['signature'],compatibility:compatibility as MarketTrust['compatibility'],plugins:plugins as MarketTrust['plugins'],externalCapabilities:externalCapabilities as MarketTrust['externalCapabilities'],permissions:permissions as MarketTrust['permissions'],review:review as MarketTrust['review']}}
 function summary(value:unknown):StoredSummary{
@@ -121,7 +125,8 @@ const requestFiles=(files:readonly {path:string;bytes:Uint8Array}[])=>files.map(
 const uploadTrust=():MarketTrust=>({publisher:'本人导入',repository:null,license:{status:'missing'},signature:{status:'unverified',signer:null},compatibility:{teloa:'未声明',dsh:'未声明'},plugins:[],externalCapabilities:[],permissions:[],review:{conclusion:'needs-review',summary:'本地上传来源尚未完成签名与兼容审查'}})
 /** 目录索引只用已核验摘要，不为列出包内模块下载所有文件。 */
 function moduleSummary(value:StoredSummary){
- return {resourceIds:[...value.provides.map(row=>row.resourceId),...value.references.map(row=>row.resourceId)],references:value.references,...(value.kind==='atomic-skill'&&value.metadata.identity?{identity:readMarketResourceIdentity(value.metadata.identity)}:{})}
+ const modules=value.provides.flatMap(row=>row.configurationModules?.length?[[row.resourceId,row.configurationModules] as const]:[])
+ return {resourceIds:[...value.provides.map(row=>row.resourceId),...value.references.map(row=>row.resourceId)],references:value.references,...(modules.length?{configurationModules:Object.fromEntries(modules)}:{}),...(value.kind==='atomic-skill'&&value.metadata.identity?{identity:readMarketResourceIdentity(value.metadata.identity)}:{})}
 }
 function summaryItem(value:StoredSummary):MarketItem{
  const storage={contentId:value.id,createdAt:value.createdAt,loaded:false,...moduleSummary(value)},source={kind:'stored' as const,contentId:value.id}

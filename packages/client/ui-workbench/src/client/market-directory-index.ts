@@ -1,4 +1,4 @@
-import {marketResourceIdentityKey,type MarketResourceIdentity,type MarketTaxonomy,type MarketLibraryEntry,type MarketCatalogModule} from '@teloa/contract'
+import {marketResourceIdentityKey,type MarketResourceIdentity,type MarketTaxonomy,type MarketLibraryEntry,type MarketCatalogModule,type MarketConfigurationAdoption} from '@teloa/contract'
 import {marketModuleIndex,marketModuleKinds,marketNavigation,type MarketModuleRow,type MarketModuleSource,type MarketModuleType} from './market-module-index.ts'
 import {isIndustryManifest} from './industry-manifest.ts'
 import {localizedMarketItemCopy,marketPrimaryItem} from './market-home-presentation.ts'
@@ -8,7 +8,7 @@ import {catalogText,type MarketCatalogItem} from './market-catalog-api.ts'
 import type {MarketItem} from './market-preview.ts'
 import type {IndustryLoadRecord} from './industry-load-api.ts'
 
-export type MarketDirectorySource=MarketModuleSource&{summary?:string;contentHash?:string;adoptions?:{id:string;title:string;version:string}[]}
+export type MarketDirectorySource=MarketModuleSource&{summary?:string;contentHash?:string}
 export type MarketDirectoryRow=Omit<MarketModuleRow,'kind'|'sources'>&{kind:MarketModuleRow['kind']|'team';sources:MarketDirectorySource[]}
 export type MarketDirectoryType=MarketModuleType|'all'
 const typesByKind=new Map(Object.entries(marketModuleKinds).flatMap(([type,kinds])=>kinds.map(kind=>[kind,type as MarketModuleType] as const)))
@@ -17,7 +17,7 @@ const emptyTaxonomy=():MarketTaxonomy=>({functions:[],industries:[]})
 const contentHash=(item:MarketItem)=>item.packageContent?.hash??(item.contentStorage?.loaded===false?item.hash:undefined)
 
 /** 「全部」复用模块索引；包定义另有身份和真实采用记录，不把包文件变成安装回执。 */
-export function marketDirectoryIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[],catalog:readonly MarketCatalogItem[]=[],loads:readonly IndustryLoadRecord[]=[],scopeNames:Readonly<Record<string,string>>={}):MarketDirectoryRow[]{
+export function marketDirectoryIndex(items:readonly MarketItem[],installed:readonly MarketLibraryEntry[],locale:string,remote:readonly MarketCatalogModule[]=[],catalog:readonly MarketCatalogItem[]=[],loads:readonly IndustryLoadRecord[]=[],scopeNames:Readonly<Record<string,string>>={},configurationAdoptions:readonly MarketConfigurationAdoption[]=[]):MarketDirectoryRow[]{
  const teams=new Map<string,MarketDirectoryRow>(),entries=catalog.filter(item=>item.entry.kind==='solution')
  const identityKey=(identity:MarketResourceIdentity)=>'identity:'+marketResourceIdentityKey(identity)
  const dashboardContents=new Set(catalog.flatMap(entry=>entry.entry.kind==='dashboard'&&entry.addedContentId?[entry.addedContentId]:[]))
@@ -56,7 +56,7 @@ export function marketDirectoryIndex(items:readonly MarketItem[],installed:reado
  }
  // 包与内部资源共享稳定身份命名空间。类型冲突也只能占一张卡，不能生成两个可安装对象。
  // 包的 contentHash 包含目录路径和固定引用；不冒充已去掉外层目录的规范发行 artifactHash。
- for(const module of marketModuleIndex(items,installed,locale,remote,catalog))if(module.kind!=='execution-tool'){
+ for(const module of marketModuleIndex(items,installed,locale,remote,catalog,configurationAdoptions,scopeNames))if(module.kind!=='execution-tool'){
   const existing=teams.get(module.key)
   if(existing){existing.conflict=true;existing.sources.push(...module.sources);for(const dimension of ['functions','industries'] as const)existing.taxonomy[dimension]=[...new Set([...existing.taxonomy[dimension],...module.taxonomy[dimension]])]}
   else teams.set(module.key,module)

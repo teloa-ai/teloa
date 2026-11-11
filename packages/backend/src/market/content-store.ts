@@ -5,11 +5,12 @@ import {industryPackagePurpose,type MarketPackagePurpose,industryResourceIdentit
 import {initializeMarketResourceReleases,recordMarketResourceReleases,verifyMarketResourceReleases} from './resource-releases.ts'
 import {initializeMarketLibrary} from './library.ts'
 import {readMarketTaxonomy,type MarketTaxonomy,WorkError,isRecord,isGithubRepositoryName,localizedMetadata,isIndustryPackageFormat,industryResourceModelDependencies,assertIndustryConfigurationResourceFormat,readBusinessDashboardResource,type BusinessDashboardResourceDefinition,type IndustryPackageFormat,type IndustryModelDependency,type LocalizedMetadata} from '@teloa/contract'
+import {industryUpdateCanonical,type MarketConfigurationModule} from '@teloa/contract'
 
 export type MarketActor={ownerId:string;kind:'human'|'agent'}
 export type MarketFileInput={path:string;bytes:Uint8Array}
 export type MarketResourceKind='role'|'knowledge'|'skill'|'application'|'mcp'|'plugin'|'data-source'|'execution-tool'|'work-template'|'plan'|'object-type'|'business-view'|'business-action'|'business-configuration'
-export type MarketProvidedResource={resourceId:string;kind:MarketResourceKind;version:string;path:string}
+export type MarketProvidedResource={resourceId:string;kind:MarketResourceKind;version:string;path:string;configurationModules?:MarketConfigurationModule[]}
 export type MarketSourceTrust={publisher:string;repository:{host:'github.com';owner:string;repo:string}|null;license:{status:'declared';value:string}|{status:'missing'};signature:{status:'verified'|'unverified'|'invalid';signer:string|null};compatibility:{teloa:string;dsh:string};plugins:{id:string;version:string;required:boolean}[];externalCapabilities:{id:string;kind:'mcp'|'connection';required:boolean}[];permissions:{id:string;description:string;required:boolean}[];review:{conclusion:'approved'|'needs-review'|'rejected';summary:string}}
 export type MarketContentReference={resourceId:string;sourceContentId:string;sourceItemId:string;sourceResourceId:string;sourceHash:string}
 export type MarketContent={
@@ -199,9 +200,12 @@ export function atomicContentIdentity(input:{metadata:AtomicInput['metadata'];tr
  return {logicalId:value.logicalId,version:value.version,contentHash:value.hash,trustHash:value.trustHash}
 }
 /** 行业模板导入后的内容身份，与 `import` 共用本地字节与固定引用摘要公式。 */
-export function industryContentIdentity(input:{manifestPath:string;trust?:MarketSourceTrust;files:MarketFileInput[];sourceLabel:string;references?:MarketContentReference[]}):{logicalId:string;version:string;contentHash:string;trustHash:string}{
+export function industryContentIdentity(input:Parameters<typeof industryContentSummary>[0]){
+ return industryContentSummary(input).identity
+}
+export function industryContentSummary(input:{manifestPath:string;trust?:MarketSourceTrust;files:MarketFileInput[];sourceLabel:string;references?:MarketContentReference[]}){
  const value=normalizeIndustry({kind:'industry-template',requestId:'00000000-0000-4000-8000-000000000000',source:{kind:'upload',name:input.sourceLabel},manifestPath:input.manifestPath,...(input.trust?{trust:input.trust}:{}),files:input.files,references:input.references??[]})
- return {logicalId:value.logicalId,version:value.version,contentHash:value.hash,trustHash:value.trustHash}
+ return {identity:{logicalId:value.logicalId,version:value.version,contentHash:value.hash,trustHash:value.trustHash},provides:value.provides}
 }
 
 type ManifestResource={identity?:MarketResourceIdentity;taxonomy?:MarketTaxonomy;modelDependencies?:IndustryModelDependency[];id:string;kind:MarketResourceKind;title:string;localized?:Pick<LocalizedFields,'title'>;version:string;required:boolean;source:{kind:'local';path:string}|{kind:'public';id:string;version:string}}
@@ -255,6 +259,15 @@ function configurationBody(file:MarketContent['files'][number],resource:Manifest
  const value=readBusinessDashboardResource(JSON.parse(utf8(file,'业务配置资源')))
  if(value.id!==resource.id||value.version!==resource.version||value.configuration.scope!==scope)throw bad('业务配置资源身份、版本或业务范围与清单不一致。')
  return value
+}
+function configurationModules(value:BusinessDashboardResourceDefinition):MarketConfigurationModule[]{
+ return value.configuration.definitions.flatMap(({kind,definition})=>{
+  if(kind!=='object-type'&&kind!=='view')return []
+  return [{
+   id:definition.id,kind:kind==='object-type'?'object-type':'business-view',title:definition.title,version:definition.version,
+   artifactHash:sha(industryUpdateCanonical(definition)),...(definition.localized?.title?{localizedTitle:definition.localized.title}:{})
+  }]
+ })
 }
 /** 只读固定的本地配置正文；不写业务配置头、记录或授权。 */
 export function readMarketBusinessConfigurationResource(content:MarketContent,resourceId:string):BusinessDashboardResourceDefinition{
@@ -335,11 +348,12 @@ function normalizeIndustry(input:IndustryInput):Omit<Normalized,'requestSpec'|'s
   if(resource.source.kind!=='local')continue
   const path=root+resource.source.path
   if(!paths.has(path)){if(resource.required)throw bad('缺少必需资源文件：'+resource.source.path);continue}
+  const provided:MarketProvidedResource={resourceId:resource.id,kind:resource.kind,version:resource.version,path}
   if(resource.kind==='business-configuration'){
-   try{configurationBody(contentFiles.find(file=>file.path===path)!,resource,manifest.scope)}catch(error){if(error instanceof WorkError)throw error;throw bad('业务配置资源不是有效的固定正文。')}
+   try{provided.configurationModules=configurationModules(configurationBody(contentFiles.find(file=>file.path===path)!,resource,manifest.scope))}catch(error){if(error instanceof WorkError)throw error;throw bad('业务配置资源不是有效的固定正文。')}
   }
   if(resource.kind==='application')applicationBody(contentFiles.find(file=>file.path===path)!,resource,contentFiles)
-  provides.push({resourceId:resource.id,kind:resource.kind,version:resource.version,path})
+  provides.push(provided)
  }
  const references=(Array.isArray(input.references)?input.references:[]).map(normalizeReference).sort((a,b)=>a.resourceId<b.resourceId?-1:a.resourceId>b.resourceId?1:0)
  if(new Set(references.map(value=>value.resourceId)).size!==references.length)throw bad('公共资源引用重复。')
@@ -435,9 +449,13 @@ export class MarketContentStore{
    if(row.kind==='atomic-skill')rebuilt=normalizeAtomic({kind:'atomic-skill',requestId:'00000000-0000-4000-8000-000000000000',source:{kind:'upload',name:'stored'},metadata:row.metadata as unknown as AtomicInput['metadata'],trust:fixedTrust,files:rawFiles})
    else rebuilt=normalizeIndustry({kind:'industry-template',requestId:'00000000-0000-4000-8000-000000000000',source:{kind:'upload',name:'stored'},manifestPath:row.manifest_path as string,trust:fixedTrust,files:rawFiles,references:row.refs as MarketContentReference[]})
   }catch{throw corrupt()}
-  if(rebuilt.logicalId!==row.logical_id||rebuilt.version!==row.version||rebuilt.hash!==row.content_hash||rebuilt.baseHash!==row.base_hash||rebuilt.manifestPath!==row.manifest_path||!same(rebuilt.metadata,row.metadata)||!same(rebuilt.provides,row.provides)||!same(rebuilt.references,row.refs))throw corrupt()
+  // 配置模块摘要由固定正文派生，可从同格式的已保存内容重新计算。
+  const storedProvides=row.provides as MarketProvidedResource[]
+  const provides=rebuilt.provides.map(({configurationModules,...provided},index)=>
+   storedProvides[index]?.configurationModules!==undefined?{...provided,configurationModules}:provided)
+  if(rebuilt.logicalId!==row.logical_id||rebuilt.version!==row.version||rebuilt.hash!==row.content_hash||rebuilt.baseHash!==row.base_hash||rebuilt.manifestPath!==row.manifest_path||!same(rebuilt.metadata,row.metadata)||!same(provides,row.provides)||!same(rebuilt.references,row.refs))throw corrupt()
   await this.verifyReferences(client,actor,rebuilt,lock)
-  const result={id:row.id,ownerId:actor.ownerId,kind:row.kind as MarketContent['kind'],logicalId:row.logical_id,version:row.version,hash:row.content_hash,baseHash:row.base_hash,manifestPath:row.manifest_path,metadata:row.metadata as Record<string,unknown>,trust:fixedTrust,trustHash:row.trust_hash,files:contentFiles,provides:row.provides as MarketProvidedResource[],references:row.refs as MarketContentReference[],createdAt:stamp(row.created_at)}
+  const result={id:row.id,ownerId:actor.ownerId,kind:row.kind as MarketContent['kind'],logicalId:row.logical_id,version:row.version,hash:row.content_hash,baseHash:row.base_hash,manifestPath:row.manifest_path,metadata:row.metadata as Record<string,unknown>,trust:fixedTrust,trustHash:row.trust_hash,files:contentFiles,provides:rebuilt.provides,references:row.refs as MarketContentReference[],createdAt:stamp(row.created_at)}
   if(verifyReleases)await verifyMarketResourceReleases(client,result)
   return result
  }
@@ -562,7 +580,7 @@ export class MarketContentStore{
   this.authorize(actor);const value=exact(input,['contentId']);if(!uuid(value.contentId))throw bad()
   return this.content(client,actor,value.contentId as string,lock)
  }
- /** 目录摘要不读取文件；使用内容前仍须通过 get 验证原始字节与来源。 */
+ /** 目录优先读取摘要；使用内容前仍须通过 get 验证原始字节与来源。 */
  async list(actor:MarketActor,input:unknown):Promise<{items:Omit<MarketContent,'files'>[];nextCursor:string|null}>{
   this.authorize(actor);const value=exact(input,['cursor','limit']),limit=value.limit===undefined?50:value.limit
   if(!Number.isInteger(limit)||Number(limit)<1||Number(limit)>100||(value.cursor!==undefined&&!uuid(value.cursor)))throw bad()
@@ -581,6 +599,23 @@ export class MarketContentStore{
     let trust:MarketSourceTrust;try{trust=normalizeMarketSourceTrust(row.trust)}catch{throw corrupt()}if(marketTrustHash(trust)!==row.trust_hash)throw corrupt()
     return {id:row.id,ownerId:actor.ownerId,kind:row.kind as MarketContent['kind'],logicalId:row.logical_id,version:row.version,hash:row.content_hash,baseHash:row.base_hash,manifestPath:row.manifest_path,metadata:row.metadata,trust,trustHash:row.trust_hash,provides:row.provides as MarketProvidedResource[],references:row.refs as MarketContentReference[],createdAt:stamp(row.created_at)}
    })
+   const missing=items.flatMap(item=>item.provides.filter(resource=>resource.kind==='business-configuration'&&resource.configurationModules===undefined).map(resource=>({item,resource})))
+   if(missing.length){
+    const wanted=missing.map(({item,resource})=>({content_id:item.id,path:resource.path}))
+    const files=(await client.query<{content_id:string;path:string;file_hash:string;bytes:Buffer}>(`
+     select f.content_id,f.path,f.file_hash,f.bytes from teloa_market_files f
+     join jsonb_to_recordset($1::jsonb) as wanted(content_id uuid,path text) using(content_id,path)`,[JSON.stringify(wanted)])).rows
+    const byPath=new Map(files.map(file=>[JSON.stringify([file.content_id,file.path]),file]))
+    try{
+     for(const {item,resource} of missing){
+      const file=byPath.get(JSON.stringify([item.id,resource.path]))
+      const manifest=validateManifest(item.metadata),definition=manifest.resources.find(value=>value.id===resource.resourceId)
+      const root=item.manifestPath.slice(0,item.manifestPath.lastIndexOf('/')+1)
+      if(!file||sha(file.bytes)!==file.file_hash||definition?.source.kind!=='local'||root+definition.source.path!==resource.path||definition.kind!==resource.kind||definition.version!==resource.version)throw corrupt()
+      resource.configurationModules=configurationModules(configurationBody({path:file.path,hash:file.file_hash,bytes:file.bytes},definition,manifest.scope))
+     }
+    }catch{throw corrupt()}
+   }
    return {items,nextCursor:rows.length>Number(limit)?items[items.length-1]!.id:null}
   })
  }
