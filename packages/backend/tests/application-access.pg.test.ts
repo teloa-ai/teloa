@@ -1,5 +1,5 @@
 import {applicationOAuthServer} from '../../harness-dsh/tests/fixtures/application-oauth-server.ts'
-import type {ApplicationOAuth} from '@teloa/contract'
+import {WorkError,readApplicationOAuthLoginStatus,readApplicationOAuthStart,type ApplicationConnection,type ApplicationCredential,type ApplicationOAuth} from '@teloa/contract'
 import {initializeProjects,ProjectService} from '../src/work/projects.ts'
 import {initializeProjectContext} from '../src/work/project-context.ts'
 import {initializeProjectRuntime,ProjectRuntimeService} from '../src/work/project-runtime.ts'
@@ -9,8 +9,11 @@ import assert from 'node:assert/strict'
 import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto'
 import {createServer,type Server} from 'node:http'
 import {createServer as createHttpsServer} from 'node:https'
+import {get as getHttps} from 'node:https'
 import {applicationTestCertificate} from '../../harness-dsh/tests/fixtures/application-tls-certificate.ts'
 import {applicationProxyServer} from '../../harness-dsh/tests/fixtures/application-proxy-server.ts'
+import {applicationOAuthCallbackServer,applicationUserOAuthServer} from '../../harness-dsh/tests/fixtures/application-user-oauth.ts'
+import {createApplicationOAuthLogin} from '../../harness-dsh/src/application-oauth-login.ts'
 import {readApplicationProxy,type ApplicationProxy} from '@teloa/contract'
 import {readApplicationTls,type ApplicationTls} from '@teloa/contract'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
@@ -88,7 +91,7 @@ before(async()=>{
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+(server.address() as {port:number}).port
 },{timeout:180000})
 after(async()=>{transport.dispose();server?.closeAllConnections();await new Promise<void>(resolve=>server?server.close(()=>resolve()):resolve());await pool?.end();await container?.stop()})
-async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;oauth?:ApplicationOAuth;basic?:boolean;signed?:boolean}={}){
+async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;oauth?:ApplicationOAuth;basic?:boolean;signed?:boolean;login?:(app:ApplicationAccessService,owner:string,c:ApplicationConnection)=>Promise<ApplicationCredential>}={}){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),materials=applicationMaterialStore(memoryCredentialPort()),app=new ApplicationAccessService(pool,market,materials,identity),pack=applicationPackage({skill:false,oauth:!!options.oauth,signed:!!options.signed})
  assert.equal(pack.definition.capabilities.kind,'http');if(pack.definition.capabilities.kind!=='http')throw Error()
  if(options.basic)pack.definition.authentication={kind:'basic'}
@@ -99,7 +102,7 @@ async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:Applica
  const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志服务',environment:'验收',baseUrl:options.baseUrl??(options.publicHttp?'https://logs.example.com':origin),network:options.publicHttp?'public':'private',...(options.tls?{tls:options.tls}:{}),...(options.proxy?{proxy:options.proxy}:{}),...(options.oauth?{oauth:options.oauth}:{}),state:'active'})
  const key=options.signed?randomBytes(32).toString('base64'):'teloa-test-'+randomUUID()
  const material=options.oauth?{clientSecret:key}:options.basic?{username:'team-reader',password:key}:options.signed?{key}:{token:key}
- const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'共享只读账号',upstreamSubject:'team-account',action:'replace',accountConfirmed:true,material})
+ const credential=options.login?await options.login(app,owner,connection):await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'共享只读账号',upstreamSubject:'team-account',action:'replace',accountConfirmed:true,material})
  const roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules))
  const employee=async(name:string,scopes=['general'])=>{const created=await roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes,duty:'核对日志',dataScope:'已授权日志',executionScope:'明确操作',skills:[],knowledge:[],runtimeConfig:{agentPresetId:'security-analyst'},responsibility:{triggers:[],autonomousActions:[],confirmationPoints:[],escalationRules:[],deliveryChecks:[]}}});return (await lifecycle.change(owner,{roleId:created.id,expectedVersion:created.version,action:'pause',reason:'配置应用身份'})).role}
  const bind=(role:DigitalRole)=>app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'})
@@ -121,6 +124,97 @@ async function fixture(options:{publicHttp?:boolean;baseUrl?:string;tls?:Applica
 
 function configuration(revision:TeamConfigurationRevision){assert.equal(revision.snapshot.format,'teloa.team-configuration/v4');if(revision.snapshot.format!=='teloa.team-configuration/v4')throw Error('missing application configuration');return revision.snapshot.applications}
 function connectionChange(f:Awaited<ReturnType<typeof fixture>>,patch:Record<string,unknown>={}){const {definition:_,authorizationVersion:_authorizationVersion,version,...connection}=f.connection;return {requestId:randomUUID(),...connection,expectedVersion:version,...patch}}
+test('OAuth 用户登录贯通真实回调、账号绑定、员工执行与刷新轮换',async t=>{
+ const certificate=await applicationTestCertificate(t),clientSecret='client-'+randomUUID()
+ const provider=await applicationUserOAuthServer(certificate,clientSecret),callback=await applicationOAuthCallbackServer()
+ t.after(async()=>{await provider.close();await callback.close()})
+ const tls=readApplicationTls({caBundle:certificate.cert})
+ const oauth:ApplicationOAuth={grant:'authorization_code',issuer:provider.origin,authorizationEndpoint:provider.origin+'/authorize',tokenEndpoint:provider.origin+'/token',accountEndpoint:provider.origin+'/account',clientId:provider.clientId,subjectField:'sub',network:'private',clientAuthentication:'client_secret_basic',tls}
+ let login:ReturnType<typeof createApplicationOAuthLogin>,current=true
+ const assertBrowser=()=>{if(!current)throw new WorkError('teloa/forbidden','浏览器授权已失效。')}
+ const begin=async(c:ApplicationConnection,credential?:ApplicationCredential)=>{
+  const started=readApplicationOAuthStart(await login.handle('applications/oauth/start',{connectionId:c.id,expectedConnectionVersion:c.version,expectedCredentialVersion:credential?.version??0,...(credential?{credentialId:credential.id}:{}),name:'用户账号',clientSecret},assertBrowser,assertBrowser))
+  const launch=await fetch(started.startUrl,{redirect:'manual'});assert.equal(launch.status,302);await launch.body?.cancel()
+  const cookie=launch.headers.get('set-cookie')!.split(';')[0]!
+  const authorization=await new Promise<string>((resolve,reject)=>{getHttps(launch.headers.get('location')!,{ca:certificate.cert},res=>{res.resume();if(res.statusCode===302&&res.headers.location)resolve(res.headers.location);else reject(Error('authorization failed'))}).on('error',reject)})
+  const status=async()=>readApplicationOAuthLoginStatus(await login.handle('applications/oauth/status',{state:started.state},assertBrowser,assertBrowser))
+  return {authorization,cookie,status,finish:()=>fetch(authorization,{headers:{cookie},redirect:'manual'})}
+ }
+ const f=await fixture({oauth,tls,baseUrl:provider.origin,login:async(app,owner,c)=>{
+  login=createApplicationOAuthLogin(owner,async()=>app,callback.web);t.after(()=>login.dispose())
+  const publicLogin=createApplicationOAuthLogin(owner,async()=>app,{...callback.web,register:()=>()=>{}},'https://platform.example//other.example/oauth/callback')
+  try{
+   const publicRedirect=(await publicLogin.handle('applications/oauth/redirect',{issuer:oauth.issuer},assertBrowser,assertBrowser) as {redirectUri:string}).redirectUri
+   assert.equal(new URL(publicRedirect).origin,'https://platform.example')
+   const other=(await publicLogin.handle('applications/oauth/redirect',{issuer:'https://different.example'},assertBrowser,assertBrowser) as {redirectUri:string}).redirectUri
+   assert.notEqual(new URL(other).pathname,new URL(publicRedirect).pathname)
+  }finally{publicLogin.dispose()}
+  provider.control.redirectUri=(await login.handle('applications/oauth/redirect',{issuer:oauth.issuer},assertBrowser,assertBrowser) as {redirectUri:string}).redirectUri
+  await assert.rejects(app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:c.id,name:'伪造身份',upstreamSubject:provider.control.subject,action:'replace',accountConfirmed:true,material:{accessToken:'fake-token',expiresAt:'0',clientSecret}}),{code:'teloa/forbidden'})
+  const wrong=await begin(c),wrongIssuer=new URL(wrong.authorization);wrongIssuer.searchParams.set('iss','https://wrong.example')
+  assert.equal((await fetch(wrongIssuer,{headers:{cookie:wrong.cookie}})).status,400)
+  assert.deepEqual(await wrong.status(),{state:'failed',reason:'provider'});assert.deepEqual(provider.grants,[])
+  const expiredBrowser=await begin(c);current=false
+  assert.equal((await expiredBrowser.finish()).status,400);current=true;assert.deepEqual(provider.grants,[])
+  const flow=await begin(c)
+  assert.equal((await fetch(flow.authorization)).status,400,'回调必须携带发起浏览器 Cookie')
+  const otherCallback=new URL(flow.authorization);otherCallback.pathname=otherCallback.pathname.slice(0,-1)+'g'
+  assert.equal((await fetch(otherCallback,{headers:{cookie:flow.cookie}})).status,400,'发行者专属回调地址必须匹配')
+  assert.deepEqual(await flow.status(),{state:'waiting'})
+  const success=await flow.finish();assert.equal(success.status,200);assert.equal(success.headers.get('referrer-policy'),'no-referrer')
+  assert.equal((await success.text()).includes(new URL(flow.authorization).searchParams.get('code')!),false)
+  assert.equal((await flow.finish()).status,400);assert.deepEqual(provider.grants,['authorization_code'])
+  const status=await flow.status();assert.equal(status.state,'saved')
+  const view=await app.list(owner,{})
+  assert.equal(view.bindings.length,0);assert.equal(view.ownerPermissions.length,0);assert.equal(view.credentials[0]!.upstreamSubject,provider.control.subject)
+  return view.credentials[0]!
+ }})
+ const employee=await f.employee('OAuth 用户身份员工')
+ await assert.rejects(f.enable(employee,[f.grant()]),{code:'teloa/dependency-unavailable'})
+ await f.bind(employee)
+ const work=await f.prepare(await f.enable(employee,[f.grant()]))
+ const results=[await work.execute()]
+ assert.match(results[0]!,/user-oauth-result/)
+ provider.control.rejectBusiness=true
+ assert.equal(JSON.parse(await work.execute()).status,401);assert.equal(provider.business.length,2)
+ assert.deepEqual(provider.grants,['authorization_code'],'401 不自动重放业务操作')
+ provider.control.rejectBusiness=false
+ results.push(...await Promise.all([work.execute(),work.execute()]))
+ assert.deepEqual(provider.grants,['authorization_code','refresh_token']);assert.equal(provider.business.at(-1),provider.issued[1]!.accessToken)
+ assert.deepEqual(provider.accountReads,[f.credential.upstreamSubject,f.credential.upstreamSubject])
+ provider.control.subject='another-account'
+ const wrongAccount=await begin(f.connection,f.credential);assert.equal((await wrongAccount.finish()).status,400)
+ assert.deepEqual(await wrongAccount.status(),{state:'failed',reason:'account-changed'})
+ assert.deepEqual((await f.app.list(f.owner,{})).credentials,[f.credential])
+ provider.control.subject=f.credential.upstreamSubject
+ const sameAccount=await begin(f.connection,f.credential);assert.equal((await sameAccount.finish()).status,200)
+ assert.deepEqual(await sameAccount.status(),{state:'saved',credentialId:f.credential.id})
+ const saved=(await f.app.list(f.owner,{})).credentials[0]!
+ assert.equal(saved.materialRevision,2);assert.equal(saved.authorizationVersion,f.credential.authorizationVersion)
+ results.push(await work.execute());assert.equal(provider.business.at(-1),provider.issued.at(-1)!.accessToken)
+ const evidence=JSON.stringify({results,view:await f.app.list(f.owner,{}),audits:(await pool.query('select * from teloa_application_call_audit where owner_id=$1',[f.owner])).rows,runs:(await pool.query('select value from teloa_application_run_bindings where owner_id=$1',[f.owner])).rows})
+ for(const secret of [clientSecret,...provider.issued.flatMap(row=>[row.accessToken,row.refreshToken])])assert.equal(evidence.includes(secret),false)
+ provider.control.rejectBusiness=true;assert.equal(JSON.parse(await work.execute()).status,401);provider.control.rejectBusiness=false
+ provider.control.dropNextRefresh=true
+ const refreshes=provider.grants.filter(grant=>grant==='refresh_token').length
+ await assert.rejects(work.execute(),{code:'teloa/dependency-unavailable'})
+ await assert.rejects(work.execute(),{code:'teloa/dependency-unavailable',details:{reason:'application-oauth-login-required'}})
+ assert.equal(provider.grants.filter(grant=>grant==='refresh_token').length,refreshes+1,'失去轮换结果后不得重用旧刷新令牌')
+ const late=await begin(f.connection,saved),accounts=provider.accountReads.length
+ let enter!:()=>void,release!:()=>void
+ const entered=new Promise<void>(resolve=>{enter=resolve}),hold=new Promise<void>(resolve=>{release=resolve})
+ provider.control.beforeTokenReply=async()=>{enter();await hold}
+ const completion=late.finish()
+ try{
+  await Promise.race([entered,completion.then(()=>{throw Error('回调未到达令牌端点')})])
+  await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:saved.id,expectedVersion:saved.version,connectionId:f.connection.id,name:saved.name,upstreamSubject:saved.upstreamSubject,action:'revoke'})
+ }finally{delete provider.control.beforeTokenReply;release()}
+ assert.equal((await completion).status,400);assert.equal(provider.accountReads.length,accounts)
+ assert.deepEqual(await late.status(),{state:'failed',reason:'authorization-changed'})
+ assert.equal((await f.app.list(f.owner,{})).credentials[0]!.state,'revoked')
+ const count=provider.business.length;await assert.rejects(work.execute(),{code:'teloa/dependency-unavailable'});assert.equal(provider.business.length,count)
+})
+
 test('应用签名适配器按员工绑定签署真实 HTTPS 请求，Skill 只取得脱敏结果',async t=>{
  const {skillHttpSource}=await import('../../contract/tests/fixtures/application-skill-http.ts')
  const {httpScope,httpInput}=await import('../../contract/tests/fixtures/application-http-scope.ts')

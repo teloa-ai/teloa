@@ -183,6 +183,7 @@ import {ConversationKnowledgeService,PlanService,readStoredPlan,MarketContentSto
 import {applicationAccessEndpoints,applicationGrantRule,applicationCallToolName,applicationCallAllowed,applicationOperationGrants} from '@teloa/contract'
 import {applicationMaterialStore} from './application-credentials.ts'
 import {createApplicationAccessHandler} from './application-access.ts'
+import {applicationOAuthWebServer,createApplicationOAuthLogin} from './application-oauth-login.ts'
 import {registerApplicationTool} from './application-tool.ts'
 import type {ToolExecution} from '@deepseek-ai/dsh-tools'
 import {createOwnerApplicationCaller,registerApplicationConversationTools,applicationTargetInputBoundary,ownerApplicationBoundary,type OwnerApplicationPorts} from './application-conversation.ts'
@@ -306,7 +307,7 @@ import {createIndustryExecutionToolHandler,industryExecutionToolEndpoints} from 
 import {createIndustryMcpConnectionHandler,industryMcpConnectionEndpoints} from './industry-mcp-connections.ts'
 import {createIndustryPluginHandler,guardDshPluginInstall,industryPluginEndpoints} from './industry-plugins.ts'
 import {createIndustryMcpReadiness} from './industry-mcp-readiness.ts'
-import {createManagedMcpConnectionHandler,managedMcpConnectionEndpoints,registerManagedMcpWriteApproval} from './managed-mcp-connections.ts'
+import {configuredPublicCallbackUrl,createManagedMcpConnectionHandler,managedMcpConnectionEndpoints,registerManagedMcpWriteApproval} from './managed-mcp-connections.ts'
 import {installManagedPackage,sweepManagedPackageStaging} from './managed-package-install.ts'
 import {createImAttachWindow,createTeloaWorkService,type TeloaWorkService} from './teloa-work-service.ts'
 import {createBundledExtensionHandler} from './bundled-extensions.ts'
@@ -1714,11 +1715,13 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const applicationService=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new ApplicationAccessService(pool,new MarketContentStore(pool,identity),applicationMaterials,identity)}
   const applicationMcp=createApplicationMcpRuntime(owner,applicationService,undefined,createApplicationLocalMcpRuntime(owner,applicationService,createApplicationProgramProvider(owner,applicationService,runtimeRoot)))
   ctx.effect(()=>()=>applicationMcp.dispose())
+  const applicationOAuthLogin=createApplicationOAuthLogin(owner,applicationService,applicationOAuthWebServer(ctx),configuredPublicCallbackUrl(ctx,runtimeRoot)??(trusted.TELOA_OAUTH_PUBLIC_CALLBACK_URL||undefined))
+  ctx.effect(()=>()=>applicationOAuthLogin.dispose())
   const applicationHandler=createApplicationAccessHandler(owner,applicationService,(input,current)=>applicationMcp.discover(input,current),async({sessionId,employee})=>{
     const resolved=await ctx.sessionController.resolveAgent(brandString<SessionId>(sessionId))
     if('error' in resolved)throw new WorkError('teloa/session-unavailable','当前会话尚不可读取。')
     return applicationTargetInputBoundary(ownerApplicationPorts,{agent:resolved.agent,signal:new AbortController().signal},employee,resolveEmployeeMention)
-  },()=>applicationExecutorStatus(runtimeRoot),app=>new RoleToolGrantService(app.pool,app.identity.now,validateRoleToolPermissions))
+  },()=>applicationExecutorStatus(runtimeRoot),app=>new RoleToolGrantService(app.pool,app.identity.now,validateRoleToolPermissions),applicationOAuthLogin)
   const applicationSkillSource=async(name:string,installationId?:string)=>{
     const db=await(await resources.database()).pool.connect()
     try{
@@ -3464,8 +3467,9 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
         assertCurrent();return {ok:true,value:await marketModuleCatalogHandler(payload,assertCurrent)}
       }
       if((applicationAccessEndpoints as readonly string[]).includes(endpoint)){
-        const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','应用身份和授权只能由当前本人浏览器配置。')}
-        assertCurrent();return {ok:true,value:await applicationHandler(endpoint,payload,assertCurrent)}
+        const assertBrowser=()=>{if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','应用身份和授权只能由当前本人浏览器配置。')}
+        const assertCurrent=()=>{signal.throwIfAborted();assertBrowser()}
+        assertCurrent();return {ok:true,value:await applicationHandler(endpoint,payload,assertCurrent,assertBrowser)}
       }
       if((marketLibraryEndpoints as readonly string[]).includes(endpoint)){
         const assertCurrent=()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','个人资源库安装只能由当前本人浏览器操作。')}

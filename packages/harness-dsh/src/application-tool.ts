@@ -8,6 +8,7 @@ import type {ApplicationAccessService,ApplicationCaller} from '@teloa/backend'
 import {validateApplicationMaterial} from '@teloa/backend'
 import {applicationBusinessHttpRequest,applicationAuthentication,applicationHttpResponse,createApplicationHttpTransport,type ApplicationHttpTransport} from './application-http.ts'
 import {signApplicationHttpRequest} from './application-http-signatures.ts'
+import {resolveApplicationOAuthIdentity} from './application-oauth-user.ts'
 import {bodyPreview,redactThenCut} from './application-response.ts'
 import {validateApplicationMcpArguments,type ApplicationMcpRuntime} from './application-mcp.ts'
 
@@ -27,20 +28,21 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
   const current=await service.authorize(ports.owner,run,call)
   if(current.materialId!==authorization.materialId||!isDeepStrictEqual(current.proxy,authorization.proxy)||!isDeepStrictEqual(current.grant,authorization.grant))throw new WorkError('teloa/version-conflict','应用密钥或授权在发送前变化，请重新核对本次操作。')
  },proxyPermit=proxyMaterial?{authorization:proxyMaterial.authorization,materialId:proxyMaterial.materialId,recheck}:undefined
- let oauth:Awaited<ReturnType<NonNullable<ApplicationHttpTransport['oauth']>['resolve']>>|undefined
+ let oauth:Awaited<ReturnType<typeof resolveApplicationOAuthIdentity>>|undefined
  if(c.definition.authentication.kind!=='none')validateApplicationMaterial(c,material)
  else if(Object.keys(material).length)throw new WorkError('teloa/forbidden','无认证应用不能注入凭据。')
  const request=authorization.mcpTool?undefined:applicationBusinessHttpRequest(c,authorization.grant,call.parameters)
  if(authorization.mcpTool){if(!ports.mcp)throw new WorkError('teloa/unavailable','MCP 执行器尚未接入。');validateApplicationMcpArguments(authorization.mcpTool,call.parameters)}
- const requestSecrets=[...Object.values(material),...(proxyMaterial?.secrets??[])];if(material.username!==undefined&&material.password!==undefined)requestSecrets.push(Buffer.from(material.username+':'+material.password).toString('base64'))
+ const {expiresAt:_expiresAt,refreshPending:_refreshPending,...secretMaterial}=material
+ const requestSecrets=[...Object.values(secretMaterial),...(proxyMaterial?.secrets??[])];if(material.username!==undefined&&material.password!==undefined)requestSecrets.push(Buffer.from(material.username+':'+material.password).toString('base64'))
  const requestMetadata=request?{method:request.method,path:redactThenCut(request.url.pathname,request.url.pathname.length,requestSecrets),...(prepared.source?{source:prepared.source}:{})}:prepared.source?{source:prepared.source}:undefined
  exec.signal.throwIfAborted();const id=callId(run.id,exec.callId),attempt=await service.beginCall(ports.owner,{id,runId:run.id,connectionId:c.id,credentialId:authorization.credential?.id??null,materialRevision:authorization.credential?.materialRevision??null,...(authorization.proxy?{proxyMaterialRevision:authorization.proxy.credential.materialRevision}:{}),operation:call.operation,request:call,...(requestMetadata?{requestMetadata}:{})})
  if(!attempt.send){if(prepared.requireConfirmed&&attempt.outcome!=='complete')throw new WorkError('teloa/dependency-unavailable','原应用操作未取得可确认结果；脚本不能继续或自动重放。',{reason:'application-outcome-unknown'});return attempt.result}
  let sent=false
  try{
   if(!authorization.mcpTool&&c.definition.authentication.kind==='oauth2'){
-   if(!transport.oauth||!authorization.credential||!authorization.materialId)throw new WorkError('teloa/dependency-unavailable','OAuth 令牌执行器或调用身份尚未就绪。')
-   oauth=await transport.oauth.resolve(c,{clientId:authorization.credential.upstreamSubject,clientSecret:material.clientSecret!,credentialId:ports.owner+':'+authorization.credential.id,materialId:authorization.materialId,recheck},signal,proxyPermit);requestSecrets.push(...oauth.secrets)
+   if(!authorization.credential||!authorization.materialId)throw new WorkError('teloa/dependency-unavailable','OAuth 调用身份尚未就绪。')
+   oauth=await resolveApplicationOAuthIdentity(transport,c,{owner:ports.owner,credential:authorization.credential,materialId:authorization.materialId,material,store:service.materials,recheck},signal,proxyPermit);requestSecrets.push(...oauth.secrets)
   }
   if(request&&c.definition.authentication.kind==='adapter'){
    if(!authorization.credential)throw new WorkError('teloa/dependency-unavailable','尚未绑定应用签名身份。')
@@ -50,7 +52,7 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
   const beforeSend=async()=>{await recheck();sent=true}
   let result:string
   if(authorization.mcpTool)result=await ports.mcp!.call(run,call,authorization.mcpTool,signal,beforeSend,recheck)
-  else{const response=await transport.request(c,request!,signal,identityKey,beforeSend,proxyPermit);if(response.status===401&&oauth)transport.oauth?.invalidate(oauth.accessToken);result=await applicationHttpResponse(response,material,requestSecrets)}
+  else{const response=await transport.request(c,request!,signal,identityKey,beforeSend,proxyPermit);if(response.status===401)await oauth?.invalidate().catch(()=>{});result=await applicationHttpResponse(response,secretMaterial,requestSecrets)}
   await service.finishCall(ports.owner,id,result);return result
  }catch(error){
   if(!sent){await service.finishCall(ports.owner,id,JSON.stringify({outcome:'not-sent',message:'发送前校验未通过，未发送应用业务请求。'}),true).catch(()=>{});if(error instanceof WorkError)throw error;throw new WorkError('teloa/dependency-unavailable','无法连接已配置的应用地址；本次未发送应用业务请求。')}

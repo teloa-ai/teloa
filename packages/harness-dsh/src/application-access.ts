@@ -1,10 +1,15 @@
 import {applicationAccessEndpoints,applicationFields,readApplicationExecutorStatus,readApplicationTargetContext,readApplicationTargetReferenceRequest,WorkError,type ApplicationTargetContext,type ApplicationExecutorStatus} from '@teloa/contract'
 import type {ApplicationAccessService,RoleToolGrantService} from '@teloa/backend'
+import type {createApplicationOAuthLogin} from './application-oauth-login.ts'
 
 /** 仅当前本人浏览器装配。模型工具和员工会话没有配置、取密钥或代授入口。 */
-export function createApplicationAccessHandler(owner:string,get:()=>Promise<ApplicationAccessService>,discover?:(input:unknown,assertCurrent:()=>void)=>Promise<unknown>,conversation?:(context:ApplicationTargetContext)=>Promise<string>,executor?:()=>Promise<ApplicationExecutorStatus>,roleGrants?:(service:ApplicationAccessService)=>RoleToolGrantService){return async(endpoint:string,input:unknown,assertCurrent:()=>void)=>{
+export function createApplicationAccessHandler(owner:string,get:()=>Promise<ApplicationAccessService>,discover?:(input:unknown,assertCurrent:()=>void)=>Promise<unknown>,conversation?:(context:ApplicationTargetContext)=>Promise<string>,executor?:()=>Promise<ApplicationExecutorStatus>,roleGrants?:(service:ApplicationAccessService)=>RoleToolGrantService,oauthLogin?:ReturnType<typeof createApplicationOAuthLogin>){return async(endpoint:string,input:unknown,assertCurrent:()=>void,assertBrowser=assertCurrent)=>{
  if(!(applicationAccessEndpoints as readonly string[]).includes(endpoint))throw new WorkError('teloa/not-found','未提供此应用配置接口。')
  assertCurrent()
+ if(endpoint==='applications/oauth/redirect'||endpoint==='applications/oauth/start'||endpoint==='applications/oauth/status'){
+  if(!oauthLogin)throw new WorkError('teloa/unavailable','当前宿主未提供 OAuth 用户登录。')
+  return oauthLogin.handle(endpoint,input,assertCurrent,assertBrowser)
+ }
  if(endpoint==='applications/executor'){applicationFields(input,[]);const result=readApplicationExecutorStatus(executor?await executor():{state:'unconfigured'});assertCurrent();return result}
  const service=await get();assertCurrent()
  if(endpoint==='applications/presets/list'){const result=await service.packagePresets(owner,input);assertCurrent();return result}

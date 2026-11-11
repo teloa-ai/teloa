@@ -6,6 +6,7 @@ import type {RoleToolGrantApi} from './role-tool-grant-api.js'
 import type {createRoleApi} from './role-api.js'
 import {applicationFields} from '@teloa/contract'
 import {readApplicationPresetAdoption,readApplicationPresetDirectory,readApplicationPresetReceipt} from '@teloa/contract'
+import {applicationOAuthState,readApplicationOAuthIssuer,readApplicationOAuthLoginRequest,readApplicationOAuthLoginStatus,readApplicationOAuthRedirect,readApplicationOAuthStart} from '@teloa/contract'
 
 export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=>Promise<unknown>,roles:ReturnType<typeof createRoleApi>,grants:RoleToolGrantApi,newId=()=>crypto.randomUUID(),recovery?:{owner:string;journal:RecoveryJournal},executionNode=createExecutionNodeApi(call)){
  type Snapshot={value?:ApplicationAccessView;installed?:MarketLibraryEntry[];roles?:Awaited<ReturnType<typeof roles.list>>;loading:boolean;saving:boolean;error?:unknown;pending:boolean;lastChange?:{endpoint:string;value:unknown}}
@@ -53,6 +54,13 @@ export function createApplicationAccessApi(call:(endpoint:string,input:unknown)=
  /** 凭据仅在内存中等候回执，不写 localStorage、草稿或错误日志。 */
  const change=async(endpoint:string,input:Record<string,unknown>)=>{readPending();if(pending||permissionPending||state.saving)throw Error('请先核对上一条应用配置请求。');const row={...input,requestId:newId()};pending={endpoint,input:endpoint==='applications/selections'?readApplicationSelectionsRequest(row):endpoint==='applications/presets/adopt'?readApplicationPresetAdoption(row):row};return send()}
  return {subscribe:(listener:()=>void)=>{listeners.add(listener);const stop=executionNode.subscribe(listener);return()=>{listeners.delete(listener);stop()}},getSnapshot,refresh,executionNode,executorStatus,change,retry:()=>permissionPending?retryPermissions():send(),
+  oauthRedirect:async(issuer:string)=>readApplicationOAuthRedirect(await call('applications/oauth/redirect',{issuer:readApplicationOAuthIssuer(issuer)})),
+  beginOAuthLogin:async(input:ReturnType<typeof readApplicationOAuthLoginRequest>)=>readApplicationOAuthStart(await call('applications/oauth/start',readApplicationOAuthLoginRequest(input))),
+  async oauthLoginStatus(state:string){
+   const result=readApplicationOAuthLoginStatus(await call('applications/oauth/status',{state:applicationOAuthState(state)}))
+   if(result.state==='saved'){readRevision++;inflight=undefined;await refresh(true,true)}
+   return result
+  },
   async packagePresets(loadId:string,itemInstanceId:string){return readApplicationPresetDirectory(await call('applications/presets/list',{loadId,itemInstanceId}))},
   async discover(subject:ApplicationSubject,connectionId:string,allowProgram=false){
    readPending();if(pending||permissionPending||state.saving)throw Error('请先核对上一条应用配置请求。')

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {readApplicationOAuth} from '../src/application-oauth.ts'
+import {readApplicationOAuthLoginRequest,readApplicationOAuthLoginStatus,readApplicationOAuthRedirect,readApplicationOAuthStart} from '../src/application-oauth-login.ts'
 import {readApplicationDefinition} from '../src/application-definition.ts'
 import {readApplicationConnection,applicationConnectionExecutionIdentity} from '../src/application-access.ts'
 const oauth={grant:'client_credentials',tokenEndpoint:'https://identity.example/oauth/token',network:'public',clientAuthentication:'client_secret_basic'}
@@ -20,4 +21,21 @@ test('OAuth 连接和执行身份固定令牌端点，普通改名保持身份�
 test('OAuth scope 使用协议字符集合，不允许空格、重复、引号、反斜杠或非 ASCII 字符',()=>{
  for(const scopes of [['logs read'],['read','read'],['read"'],['read\\'],['读取']])assert.throws(()=>readApplicationDefinition({...definition,authentication:{kind:'oauth2',scopes}}))
  assert.deepEqual(readApplicationDefinition({...definition,authentication:{kind:'oauth2',scopes:['https://api.example/read','logs:read','!#$%&()*+,-./:;<=>?@[]^_`{|}~']}}).authentication,{kind:'oauth2',scopes:['https://api.example/read','logs:read','!#$%&()*+,-./:;<=>?@[]^_`{|}~']})
+})
+
+test('用户登录固定授权服务和账号查询端点，浏览器状态只返回身份引用',()=>{
+ const code={...oauth,grant:'authorization_code',clientAuthentication:'none',clientId:'client',issuer:'https://identity.example',authorizationEndpoint:'https://identity.example/oauth/authorize',accountEndpoint:'https://identity.example/account',subjectField:'sub'}
+ assert.deepEqual(readApplicationOAuth(code),code)
+ for(const patch of [{clientSecret:'private'},{redirectUri:'https://other.example'},{issuer:'https://identity.example#fragment'},{accountEndpoint:'http://identity.example/account'},{authorizationEndpoint:'https://identity.example/authorize?redirect_uri=x'},{subjectField:'a[b]'},{clientId:''}])assert.throws(()=>readApplicationOAuth({...code,...patch}))
+ assert.throws(()=>readApplicationConnection({id:randomUUID(),version:1,libraryEntryId:randomUUID(),name:'登录账号',environment:'生产',baseUrl:'http://api.example',network:'private',oauth:code,state:'active',definition}))
+ const credentialId=randomUUID(),start={connectionId:randomUUID(),expectedConnectionVersion:1,expectedCredentialVersion:0,name:'员工账号'}
+ assert.deepEqual(readApplicationOAuthLoginRequest(start),start)
+ assert.throws(()=>readApplicationOAuthLoginRequest({...start,upstreamSubject:'someone'}))
+ assert.throws(()=>readApplicationOAuthLoginRequest({...start,credentialId}))
+ assert.deepEqual(readApplicationOAuthLoginStatus({state:'saved',credentialId}),{state:'saved',credentialId})
+ assert.throws(()=>readApplicationOAuthLoginStatus({state:'saved',credentialId,accessToken:'private'}))
+ const state='a'.repeat(43),base='http://127.0.0.1:8765/application-oauth'
+ assert.equal(readApplicationOAuthRedirect({redirectUri:base+'/callback/'+'a'.repeat(64)}),base+'/callback/'+'a'.repeat(64))
+ assert.deepEqual(readApplicationOAuthStart({state,startUrl:base+'/start?state='+state}),{state,startUrl:base+'/start?state='+state})
+ for(const startUrl of [base+'/start?state='+state+'&code=secret','javascript:alert(1)','http://identity.example/application-oauth/start?state='+state])assert.throws(()=>readApplicationOAuthStart({state,startUrl}))
 })

@@ -1,3 +1,4 @@
+import {readCookie,sendCallbackPage} from './oauth-browser.ts'
 import {WorkError,isRecord,taskInput,mcpToolFullName,readMarketCatalogEntry,connectorHeaderName,connectorHeaderScheme,isForbiddenConnectorHeader,stdioArgEnvRefs,industryUpdateCanonical,managedMcpCredentialDefinition,type ManagedMcpCredentialState,type ManagedMcpProgram,type MarketCatalogConnectorEntry,type MarketCatalogConnectorRecipe,type ConnectorAuth,type TaskToolArgumentRule} from '@teloa/contract'
 import type {Context} from '@deepseek-ai/cordis'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
@@ -370,35 +371,12 @@ function bindingCookie(state:string,value:string,redirectUri:string,maxAge:numbe
  const path=url.pathname.replace(/\/[^/]*$/,'')||'/'
  return `${bindingCookieName(state)}=${value}; HttpOnly; SameSite=Lax; Path=${path}; Max-Age=${maxAge}${url.protocol==='https:'?'; Secure':''}`
 }
-function readCookie(req:IncomingMessage,name:string):string|undefined{
- for(const part of (req.headers.cookie??'').split(';')){
-  const at=part.indexOf('=')
-  if(at>0&&part.slice(0,at).trim()===name)return part.slice(at+1).trim()
- }
- return undefined
-}
-
-/** 回调页只输出固定文案（不回显 code / state / 令牌 / 授权服务器报错），禁止缓存、嵌入、外链与 Referer 外泄 */
-function sendCallbackPage(res:ServerResponse,status:number,message:string,extraHeaders:Record<string,string>={}):void{
- res.writeHead(status,{
-  'Content-Type':'text/html; charset=utf-8',
-  'Cache-Control':'no-store',
-  'Pragma':'no-cache',
-  'X-Content-Type-Options':'nosniff',
-  'Referrer-Policy':'no-referrer',
-  'X-Frame-Options':'DENY',
-  'Content-Security-Policy':"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-  ...extraHeaders,
- })
- res.end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Teloa</title></head><body><p>${message}</p></body></html>`)
-}
-
 /**
  * 运行目录配置文件 `config.json` 的 `oauth.publicCallbackUrl`（服务器部署的公开 https 回调地址）。
  * 文件缺失、无此项或格式不对时返回 undefined，由 OAuthFlowManager 以环境变量 TELOA_OAUTH_PUBLIC_CALLBACK_URL 兜底；
  * 地址本身的合法性（https、无用户信息与 fragment）在发起授权时校验。
  */
-function configuredPublicCallbackUrl(ctx:Context,runtimeRoot:string):string|undefined{
+export function configuredPublicCallbackUrl(ctx:Context,runtimeRoot:string):string|undefined{
  const path=resolve(runtimeRoot,'config.json')
  // 权限与内容取自同一文件句柄，避免检查后被替换（TOCTOU）
  let text:string,mode:number,uid:number

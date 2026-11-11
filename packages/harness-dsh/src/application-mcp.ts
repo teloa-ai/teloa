@@ -1,4 +1,5 @@
 import {applicationProxyMaterial} from './application-proxy-credentials.ts'
+import {resolveApplicationOAuthIdentity} from './application-oauth-user.ts'
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {isDeepStrictEqual} from 'node:util'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
@@ -83,7 +84,8 @@ export function createApplicationMcpRuntime(owner:string,service:()=>Promise<App
   const key=JSON.stringify(applicationMcpContext(identity));let entry=entries.get(key)
   if(entry?.broken||entry?.closed){close(entry);entries.delete(key);entry=undefined}
   if(!entry){
-   const api=await service(),material=identity.materialId?await api.materials.read(owner,identity.materialId):{},proxyMaterial=await applicationProxyMaterial(api.materials,owner,identity.connection,identity.proxy)
+   const api=await service(),userLogin=identity.connection.oauth?.grant==='authorization_code'
+   const material=identity.materialId&&!userLogin?await api.materials.read(owner,identity.materialId):{},proxyMaterial=await applicationProxyMaterial(api.materials,owner,identity.connection,identity.proxy)
    if(disposed)throw unavailable();signal.throwIfAborted()
    const stop=new AbortController(),client=new Client({name:'teloa-application',version:'1.0.0'},{capabilities:{},jsonSchemaValidator:{getValidator:schema=>new AjvJsonSchemaValidator().getValidator(schema)}})
    const current={} as Entry
@@ -95,17 +97,17 @@ export function createApplicationMcpRuntime(owner:string,service:()=>Promise<App
     if(message?.method&&!['initialize','notifications/initialized','notifications/cancelled','tools/list','tools/call','ping'].includes(message.method))throw unavailable()
     const requestSignal=AbortSignal.any([stop.signal,...(init?.signal?[init.signal]:[]),...(invocation&&call?[call.signal]:method==='GET'?[]:[AbortSignal.timeout(30000)])])
     const recheck=async()=>{await check(current);if(!invocation)await current.discoveryCheck?.();else await call?.recheck?.()},proxyPermit=proxyMaterial?{authorization:proxyMaterial.authorization,materialId:proxyMaterial.materialId,recheck}:undefined
-    let accessToken:string|undefined
+    let token:Awaited<ReturnType<typeof resolveApplicationOAuthIdentity>>|undefined
+    const callMaterial=userLogin&&identity.materialId?await api.materials.read(owner,identity.materialId):material
     if(identity.connection.definition.authentication.kind==='oauth2'){
-     validateApplicationMaterial(identity.connection,material);if(!http.oauth||!identity.credential||!identity.materialId)throw unavailable()
-     const token=await http.oauth.resolve(identity.connection,{clientId:identity.credential.upstreamSubject,clientSecret:material.clientSecret!,credentialId:owner+':'+identity.credential.id,materialId:identity.materialId,recheck},requestSignal,proxyPermit)
+     validateApplicationMaterial(identity.connection,callMaterial);if(!identity.credential||!identity.materialId)throw unavailable()
+     token=await resolveApplicationOAuthIdentity(http,identity.connection,{owner,credential:identity.credential,materialId:identity.materialId,material:callMaterial,store:api.materials,recheck},requestSignal,proxyPermit)
      for(const secret of token.secrets)current.oauthSecrets.add(secret)
      if(current.oauthSecrets.size>128){current.broken=true;throw unavailable()}
-     accessToken=token.accessToken
     }
-    applicationAuthentication(identity.connection,material,url,headers,accessToken);headers['accept-encoding']='identity'
+    applicationAuthentication(identity.connection,callMaterial,url,headers,token?.accessToken);headers['accept-encoding']='identity'
     const response=await http.request(identity.connection,{url,method,headers,...(typeof init?.body==='string'?{body:init.body}:{})},requestSignal,key,async()=>{await recheck();if(invocation){if(current.dirty!==current.validated||current.pending)throw unavailable();await call!.beforeSend()}},proxyPermit)
-    if(response.status===401&&accessToken)http.oauth?.invalidate(accessToken)
+    if(response.status===401)await token?.invalidate().catch(()=>{})
     if(response.status>=300&&response.status<400||response.headers.get('content-encoding')&&response.headers.get('content-encoding')!=='identity'){await response.body?.cancel();throw unavailable()}
     return boundedApplicationMcpResponse(response,response.ok&&(response.headers.get('content-type')??'').startsWith('text/event-stream'))
    }})

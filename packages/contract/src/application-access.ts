@@ -7,12 +7,12 @@ import {applicationJson,readApplicationMcpCatalog,type ApplicationMcpCatalog} fr
 import {applicationRestrictedHttpOperation,applicationHttpMaxArgumentLength,readApplicationHttpScopeText,readApplicationHttpInput,assertApplicationHttpRequest} from './application-restricted-http.ts'
 import {readApplicationTls,type ApplicationTls} from './application-tls.ts'
 import {readApplicationProxy,readApplicationProxyCredential,type ApplicationProxy,type ApplicationProxyCredential} from './application-proxy.ts'
-import {readApplicationOAuth,type ApplicationOAuth} from './application-oauth.ts'
+import {applicationOAuthLoginEndpoints,readApplicationOAuth,type ApplicationOAuth} from './application-oauth.ts'
 import {readApplicationProgramPermission,type ApplicationProgramPermission} from './application-program-permission.ts'
 
 export const applicationCallToolName='teloa_application_call'
 export const applicationManagementToolNames=['teloa_employee_application_connections','teloa_employee_application_get','teloa_employee_application_binding','teloa_employee_application_permissions','teloa_employee_application_default','teloa_employee_application_selection','teloa_employee_application_discover'] as const
-export const applicationAccessEndpoints=['applications/executor','applications/list','applications/connection','applications/credential','applications/proxy-credential','applications/program-permission','applications/binding','applications/default','applications/permissions','applications/discover','applications/selections','applications/presets/list','applications/presets/adopt','applications/project-targets/get','applications/project-targets/save','applications/task-targets/get','applications/task-targets/save','applications/conversation-targets/list','applications/conversation-targets/select'] as const
+export const applicationAccessEndpoints=[...applicationOAuthLoginEndpoints,'applications/executor','applications/list','applications/connection','applications/credential','applications/proxy-credential','applications/program-permission','applications/binding','applications/default','applications/permissions','applications/discover','applications/selections','applications/presets/list','applications/presets/adopt','applications/project-targets/get','applications/project-targets/save','applications/task-targets/get','applications/task-targets/save','applications/conversation-targets/list','applications/conversation-targets/select'] as const
 export type ApplicationSubject={kind:'owner'}|{kind:'employee';id:string}|{kind:'service';id:string}
 export type ApplicationConnection={id:string;version:number;authorizationVersion?:number;libraryEntryId:string;name:string;environment:string;baseUrl:string;network:'public'|'private';tls?:ApplicationTls;proxy?:ApplicationProxy;oauth?:ApplicationOAuth;state:'active'|'disabled';definition:ApplicationDefinition}
 /** 旧连接无独立授权代次时以当时版本为边界，不能推测更早的启停历史。 */
@@ -52,6 +52,7 @@ export function readApplicationConnection(value:unknown):ApplicationConnection{
  if(tls&&!baseUrl.startsWith('https:'))throw fail()
  const definition=readApplicationDefinition(row.definition),oauth=row.oauth===undefined?undefined:readApplicationOAuth(row.oauth)
  if(oauth&&definition.authentication.kind!=='oauth2')throw fail()
+ if(oauth?.grant==='authorization_code'&&!baseUrl.startsWith('https:'))throw new WorkError('teloa/invalid-input','OAuth 用户登录连接的应用地址必须使用 HTTPS。')
  return {id:applicationId(row.id),version,...authorizationVersion===undefined?{}:{authorizationVersion},libraryEntryId:applicationId(row.libraryEntryId),name:applicationText(row.name),environment:applicationText(row.environment),baseUrl,network,...(tls?{tls}:{}),...(proxy?{proxy}:{}),...(oauth?{oauth}:{}),state:row.state as ApplicationConnection['state'],definition}
 }
 export function readApplicationCredential(value:unknown):ApplicationCredential{const row=applicationFields(value,['id','version','connectionId','name','upstreamSubject','state','materialRevision','authorizationVersion']);if(!['confirmed','pending','revoked'].includes(String(row.state)))throw fail();return {id:applicationId(row.id),version:applicationVersion(row.version),connectionId:applicationId(row.connectionId),name:applicationText(row.name),upstreamSubject:applicationText(row.upstreamSubject),state:row.state as ApplicationCredential['state'],materialRevision:applicationVersion(row.materialRevision),authorizationVersion:applicationVersion(row.authorizationVersion)}}

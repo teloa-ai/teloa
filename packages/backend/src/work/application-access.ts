@@ -3,7 +3,7 @@ import {storedApplicationProgramPermission,currentApplicationProgramPermission,a
 import {applicationProgramDigest,readApplicationProgramPermission,type ApplicationProgramPermission} from '@teloa/contract'
 import {applicationAuthenticationSupported,assertApplicationSignatureKeyId,usesApplicationHttpSignatures} from '@teloa/contract'
 import {readStoredTask} from './tasks.ts'
-import {readApplicationTls,readApplicationProxy,readApplicationProxyCredential,readApplicationOAuth,type ApplicationProxyCredential} from '@teloa/contract'
+import {readApplicationTls,readApplicationProxy,readApplicationProxyCredential,readApplicationOAuth,applicationOAuthTokenValid,type ApplicationProxyCredential} from '@teloa/contract'
 import {validateApplicationTls} from './application-tls.ts'
 import {assertTaskApplicationBasis} from './task-application-basis.ts'
 import {roleSupportsScope,type WorkTask} from '@teloa/contract'
@@ -42,7 +42,11 @@ type Db=Pick<PoolClient,'query'>
 type ApplicationConfigurationChange={scopes:(db:PoolClient)=>Promise<string[]>;outer?:TeamConfigurationChangeSet}
 export type ApplicationMaterial=Record<string,string>
 /** 材料只进宿主安全存储；数据库、审计及浏览器读接口只保存不可变引用。 */
-export type ApplicationMaterialStore={put:(owner:string,id:string,value:ApplicationMaterial)=>Promise<void>;read:(owner:string,id:string)=>Promise<ApplicationMaterial>}
+export type ApplicationMaterialStore={
+ put:(owner:string,id:string,value:ApplicationMaterial)=>Promise<void>;read:(owner:string,id:string)=>Promise<ApplicationMaterial>
+ assertWritable?:(owner:string,id:string)=>Promise<void>
+ updateOAuth?:(owner:string,id:string,update:(current:ApplicationMaterial)=>ApplicationMaterial|undefined)=>Promise<ApplicationMaterial>
+}
 type StoredCredential={credential:ApplicationCredential;materialId:string}
 export type {ApplicationRunBinding} from './application-run-bindings.ts'
 import {readRunBindings,type ApplicationRunBinding} from './application-run-bindings.ts'
@@ -133,7 +137,7 @@ function validateHttpGrant(c:ApplicationConnection,grant:ApplicationOperationGra
 }
 export function applicationExecutionSupported(c:ApplicationConnection):boolean{
  const {capabilities,authentication}=c.definition
- return (capabilities.kind==='http'||capabilities.transport==='http'||capabilities.program.runtime==='node')&&applicationAuthenticationSupported(c.definition)&&(authentication.kind!=='oauth2'||c.oauth?.grant==='client_credentials')
+ return (capabilities.kind==='http'||capabilities.transport==='http'||capabilities.program.runtime==='node')&&applicationAuthenticationSupported(c.definition)&&(authentication.kind!=='oauth2'||c.oauth!==undefined)
 }
 const executionIdentity=(c:ApplicationConnection,i:{binding:ApplicationBinding;credential:StoredCredential|null;proxy?:ApplicationProxyIdentity;program?:ApplicationProgramPermission}):ApplicationExecutionIdentity=>({connection:c,binding:i.binding,credential:i.credential?.credential??null,materialId:i.credential?.materialId??null,...(i.proxy?{proxy:i.proxy}:{}),...(i.program?{program:i.program}:{})})
 async function fixedApplicationIdentity(db:Db,owner:string,subject:ApplicationSubject,fixed:ApplicationRunBinding){
@@ -391,7 +395,7 @@ export class ApplicationAccessService{
    if(content.hash!==entry.source.contentHash)throw corrupt()
    const previous=prior?json(prior,readApplicationConnection):undefined,authorizationVersion=previous?applicationConnectionAuthorizationVersion(previous)+(previous.state===state?0:1):1
    const definition=readMarketApplicationResource(content,entry.source.resourceId),value=readApplicationConnection({id,version:version+1,authorizationVersion,libraryEntryId:entryId,name,environment,baseUrl,network,...(tls?{tls}:{}),...(proxy?{proxy}:{}),...(oauth?{oauth}:{}),state,definition})
-   if(!applicationExecutionSupported(value))throw new WorkError('teloa/unavailable','此认证或程序执行方式尚未接入；OAuth 连接须配置客户端凭据令牌端点。')
+   if(!applicationExecutionSupported(value))throw new WorkError('teloa/unavailable','此认证或程序执行方式尚未就绪，请核对应用和 OAuth 连接配置。')
    if(previous){if(previous.libraryEntryId!==entryId||previous.baseUrl!==baseUrl||previous.environment!==environment||previous.network!==network||!isDeepStrictEqual(previous.tls,tls)||!isDeepStrictEqual(previous.proxy,proxy)||!isDeepStrictEqual(previous.oauth,oauth))throw new WorkError('teloa/conflict','更换应用版本、地址、环境、代理、OAuth 配置或信任证书请新建连接并重新绑定，避免旧任务切换目标。');if(!isDeepStrictEqual(previous.definition,definition))throw corrupt()}
    await db.query('insert into teloa_application_connections values($1,$2,$3,$4) on conflict(owner_id,id) do update set version=excluded.version,value=excluded.value',[owner,id,value.version,JSON.stringify(value)]);return value
   },assertCurrent,undefined,undefined,{scopes:async db=>{
@@ -421,16 +425,33 @@ export class ApplicationAccessService{
    return value
   },assertCurrent,material?async()=>{await this.materials.put(owner,materialId,material)}:undefined)
  }
+ async oauthLoginContext(owner:string,connectionId:string,credentialId?:string){
+  return this.tx(owner,async db=>{
+   const c=await connection(db,owner,applicationId(connectionId))
+   if(c.state!=='active'||c.oauth?.grant!=='authorization_code')throw unavailable()
+   const selected=credentialId?(await credential(db,owner,applicationId(credentialId))).credential:undefined
+   if(selected&&selected.connectionId!==c.id)throw forbidden()
+   return {connection:c,proxy:await currentApplicationProxyIdentity(db,owner,c),credential:selected}
+  })
+ }
+ async saveOAuthLogin(owner:string,input:{requestId:string;id?:string;expectedVersion:number;name:string;upstreamSubject:string;material:ApplicationMaterial},verified:ApplicationConnection,assertCurrent:()=>void):Promise<ApplicationCredential>{
+  return this.saveCredentialVersion(owner,{...input,connectionId:verified.id,action:'replace',accountConfirmed:true},assertCurrent,verified)
+ }
  async saveCredential(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationCredential>{
+  return this.saveCredentialVersion(owner,input,assertCurrent)
+ }
+ private async saveCredentialVersion(owner:string,input:unknown,assertCurrent:()=>void,verified?:ApplicationConnection):Promise<ApplicationCredential>{
   const row=applicationFields(input,['requestId','id','expectedVersion','connectionId','name','upstreamSubject','action','accountConfirmed','material']),id=row.id===undefined?this.identity.id():applicationId(row.id),version=applicationVersion(row.expectedVersion,true),connectionId=applicationId(row.connectionId),name=applicationText(row.name),upstreamSubject=applicationText(row.upstreamSubject),materialId=applicationId(row.requestId)
   if(!['replace','confirm','revoke'].includes(String(row.action))||row.action==='replace'&&typeof row.accountConfirmed!=='boolean'||row.action!=='replace'&&(row.material!==undefined||row.accountConfirmed!==undefined))throw new WorkError('teloa/invalid-input','请明确密钥变更及账号核验状态。')
   const material=row.action==='replace'?readApplicationMaterial(row.material):undefined
   return this.change(owner,'credential',row,async db=>{
    const c=await connection(db,owner,connectionId,true);if(c.definition.authentication.kind==='none')throw new WorkError('teloa/invalid-input','此应用无须凭据。')
+   if(verified&&(c.oauth?.grant!=='authorization_code'||!isDeepStrictEqual(applicationConnectionExecutionIdentity(c),applicationConnectionExecutionIdentity(verified))))throw new WorkError('teloa/version-conflict','OAuth 授权期间连接已变化，请重新登录。')
+   if(c.oauth?.grant==='authorization_code'&&row.action!=='revoke'&&!verified)throw new WorkError('teloa/forbidden','请通过 OAuth 登录保存此调用身份。')
    if(usesApplicationHttpSignatures(c.definition.authentication))assertApplicationSignatureKeyId(upstreamSubject)
    const prior=(await db.query('select * from teloa_application_credentials where owner_id=$1 and id=$2 for update',[owner,id])).rows[0],old=prior?json(prior,storedCredential):undefined
    if((prior?.version??0)!==version||!old&&row.action!=='replace')throw new WorkError('teloa/version-conflict','调用身份已变化，请重新读取。')
-   if(old&&(old.credential.connectionId!==connectionId||old.credential.upstreamSubject!==upstreamSubject))throw new WorkError('teloa/conflict','更换账号请新建调用身份，不能作为同账号密钥轮换。')
+   if(old&&(old.credential.connectionId!==connectionId||old.credential.upstreamSubject!==upstreamSubject))throw new WorkError('teloa/conflict','更换账号请新建调用身份，不能作为同账号密钥轮换。',verified?{reason:'oauth-subject-changed'}:undefined)
    if(row.action==='confirm'&&old?.credential.state!=='pending')throw new WorkError('teloa/conflict','只能确认当前待核验的密钥版本。')
    if(material){
     validateApplicationMaterial(c,material)
@@ -442,7 +463,7 @@ export class ApplicationAccessService{
    }
    const value=readApplicationCredential({id,version:version+1,connectionId,name,upstreamSubject,state:row.action==='revoke'?'revoked':row.action==='confirm'||row.accountConfirmed?'confirmed':'pending',materialRevision:(old?.credential.materialRevision??0)+(material?1:0),authorizationVersion:(old?.credential.authorizationVersion??1)+(old&&row.action==='revoke'?1:0)})
    await db.query('insert into teloa_application_credentials values($1,$2,$3,$4,$5) on conflict(owner_id,id) do update set version=excluded.version,value=excluded.value',[owner,id,value.version,connectionId,JSON.stringify({credential:value,materialId:material?materialId:old!.materialId})]);return value
-  },assertCurrent,material?async()=>{await this.materials.put(owner,materialId,material)}:undefined)
+  },assertCurrent,material&&!verified?async()=>{await this.materials.put(owner,materialId,material)}:undefined)
  }
  async saveBinding(owner:string,input:unknown,assertCurrent=()=>{}):Promise<ApplicationBinding>{return this.saveBindingUsingTransaction(owner,input,assertCurrent)}
  /** 与员工管理审计共用实际事务；不对 RPC 开放事务参数。 */
@@ -695,11 +716,17 @@ export class ApplicationAccessService{
  }
 }
 export function readApplicationMaterial(value:unknown):ApplicationMaterial{
- const row=applicationFields(value,['token','username','password','key','clientSecret']);if(!Object.keys(row).length)throw new WorkError('teloa/invalid-input','请在专用配置页填写凭据。')
+ const row=applicationFields(value,['token','username','password','key','clientSecret','accessToken','expiresAt','refreshToken','refreshPending']);if(!Object.keys(row).length)throw new WorkError('teloa/invalid-input','请在专用配置页填写凭据。')
  for(const value of Object.values(row))if(typeof value!=='string'||!value.length||value.length>8192||/[\x00-\x1f\x7f]/.test(value))throw new WorkError('teloa/invalid-input','凭据格式不正确。')
  return {...row} as ApplicationMaterial
 }
 export function validateApplicationMaterial(c:ApplicationConnection,material:ApplicationMaterial):void{
+ if(c.oauth?.grant==='authorization_code'){
+  readApplicationMaterial(material)
+  const {accessToken,expiresAt,refreshToken,refreshPending,clientSecret,...extra}=material
+  if(Object.keys(extra).length||!applicationOAuthTokenValid(accessToken)||!expiresAt||!/^\d{1,16}$/.test(expiresAt)||!Number.isSafeInteger(Number(expiresAt))||Boolean(clientSecret)!==(c.oauth.clientAuthentication!=='none')||refreshPending&&(!refreshToken||applicationId(refreshPending)!==refreshPending))throw new WorkError('teloa/invalid-input','OAuth 登录材料不完整，请重新登录。')
+  return
+ }
  const kind=c.definition.authentication.kind,signed=usesApplicationHttpSignatures(c.definition.authentication),keys=Object.keys(material).sort(),expected=kind==='bearer'?['token']:kind==='basic'?['password','username']:kind==='api-key'||signed?['key']:kind==='oauth2'&&c.oauth?.grant==='client_credentials'?['clientSecret']:[]
  if(!expected.length||JSON.stringify(keys)!==JSON.stringify(expected)||kind==='basic'&&material.username!.includes(':')||!['basic','oauth2'].includes(kind)&&Object.values(material).some(value=>/[^\x20-\x7e]/.test(value)))throw new WorkError('teloa/invalid-input','凭据字段与应用认证方式不一致。')
  if(signed){
