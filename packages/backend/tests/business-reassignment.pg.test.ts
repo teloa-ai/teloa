@@ -1,9 +1,8 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
 import {Pool,type PoolClient,type QueryResult,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import type {Conversation,BusinessReassignmentInstruction} from '@teloa/contract'
 import {readTaskTargets} from '../src/work/application-targets.ts'
@@ -31,12 +30,15 @@ import {BusinessRuntimeService,initializeBusinessRuntime} from '../src/work/busi
 import {BusinessConfigurationService} from '../src/work/business-configuration.ts'
 import {BusinessConfigurationPreviewService} from '../src/work/business-configuration-preview.ts'
 import {initializeBusinessResponsibilities} from '../src/work/business-responsibility.ts'
+import {initializeProjects,ProjectService} from '../src/work/projects.ts'
+import {initializeProjectContext} from '../src/work/project-context.ts'
+import {initializeProjectRuntime,ProjectRuntimeService} from '../src/work/project-runtime.ts'
+import {ProjectEmployeeService,projectWorkIds} from '../src/work/project-employees.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool,observer:Pool,locks:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  const connectionString=container.getConnectionUri()
  pool=new Pool({connectionString,max:1,connectionTimeoutMillis:2000,statement_timeout:5000,lock_timeout:3000})
@@ -46,6 +48,7 @@ before(async()=>{
  await initializeBusinessConversationBindings(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeBusinessReassignments(pool)
  await initializeBusinessData(pool);await initializeBusinessTasks(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool)
  await initializeBusinessDefinitions(pool);await initializeBusinessConfigurations(pool);await initializeBusinessRuntime(pool);await initializeBusinessResponsibilities(pool)
+ await initializeProjects(pool);await initializeProjectContext(pool);await initializeProjectRuntime(pool)
 },{timeout:120000})
 after(async()=>{await pool?.end();await observer?.end();await locks?.end();await stopTestContainer(container)})
 async function deadline<T>(promise:Promise<T>):Promise<T>{let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([promise,new Promise<never>((_,reject)=>timer=setTimeout(()=>reject(Error('single-connection operation deadline')),8000))])}finally{clearTimeout(timer)}}
@@ -131,6 +134,42 @@ test('改派固定原任务应用目标，提交后旧任务修改及新任务�
  assert.deepEqual(await f.service.commit(f.owner,f.input,a.prepared,async()=>{}),receipt)
  await pool.query('update teloa_task_application_targets set version=2,value=$3 where owner_id=$1 and task_id=$2',[f.owner,next.id,JSON.stringify({taskId:next.id,version:2,targets:[]})])
  assert.equal((await f.tasks.createForConversation(f.owner,parent)).id,next.id);assert.deepEqual((await readTaskTargets(pool,f.owner,next.id)).targets,[])
+})
+
+test('日常业务对话改派保留原项目来源，确认绑定当前手动成员及会话归属',async t=>{
+ const f=await fixture(),{owner,scope,oldSessionId,newSessionId}=f,projects=new ProjectService(pool,identity),members=new ProjectEmployeeService(pool)
+ const project=await projects.create(owner,{requestId:randomUUID(),fields:{scope,title:'原项目',goal:'核对受限资料',state:'planning',dueDate:null,links:[],references:[]}})
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(_owner,sessionId)=>({sessionId,title:'业务对话',scope,kind:'ordinary',submitted:true,running:false})})
+ t.after(()=>runtime.dispose())
+ const bind=(sessionId:string,projectId:string|null,expectedVersion:number)=>runtime.bind(owner,{requestId:randomUUID(),sessionId,projectId,expectedVersion,memoryMode:'enabled'})
+ const change=(roleId:string,expectedRevision:number,state:'active'|'removed')=>members.change(owner,{requestId:randomUUID(),projectId:project.id,expectedRevision,changes:[{roleId,state}]})
+ await bind(oldSessionId,project.id,0);await change(f.oldRole.id,0,'active')
+ const oldRequestId=randomUUID(),messageId=randomUUID()
+ await f.work.reserve(owner,{requestId:oldRequestId,sessionId:oldSessionId,messageId,messageSeq:2,kind:'task',scope,title:'项目交办',goal:'核对证据',sourceText:'原项目资料内容',roleId:f.oldRole.id,expectedRoleVersion:f.oldRole.version})
+ await bind(oldSessionId,null,1)
+ const instruction=f.instruction(),input={oldRequestId,instruction:{...instruction,selection:{...instruction.selection,oldRequestId}}},revalidate=async()=>{}
+ const prepare=()=>f.service.prepare(owner,input,revalidate)
+ await assert.rejects(prepare(),{code:'teloa/forbidden'})
+ const other=await projects.create(owner,{requestId:randomUUID(),fields:{scope,title:'同业务的另一项目',goal:'仅核对另一项目',state:'planning',dueDate:null,links:[],references:[]}})
+ await members.change(owner,{requestId:randomUUID(),projectId:other.id,expectedRevision:0,changes:[{roleId:f.newRole.id,state:'active'}]})
+ await bind(newSessionId,other.id,0)
+ await assert.rejects(prepare(),{code:'teloa/forbidden',details:{reason:'reassignment-project-scope'}})
+ await bind(newSessionId,project.id,1)
+ await assert.rejects(prepare(),{code:'teloa/forbidden'})
+ assert.equal((await members.list(owner,{projectId:project.id})).rows.length,1)
+ await change(f.newRole.id,1,'active')
+ const approved=await prepare()
+ await f.work.stop(owner,{sessionId:oldSessionId,requestId:oldRequestId})
+ await change(f.newRole.id,2,'removed');await change(f.newRole.id,3,'active')
+ await assert.rejects(f.service.commit(owner,input,approved,revalidate),{code:'teloa/version-conflict'})
+ assert.equal((await counts(owner)).mappings,0)
+ const current=await prepare(),receipt=await f.service.commit(owner,input,current,revalidate)
+ await bind(newSessionId,null,2)
+ const task=await f.tasks.createForConversation(owner,{sessionId:newSessionId,requestId:receipt.newRequestId,roleId:f.newRole.id})
+ assert.deepEqual(await projectWorkIds(pool,owner,{taskId:task.id}),[project.id])
+ await change(f.newRole.id,4,'removed')
+ assert.deepEqual(await f.service.commit(owner,input,current,revalidate),receipt)
+ assert.equal((await members.list(owner,{projectId:project.id})).rows.find(row=>row.roleId===f.newRole.id)?.state,'removed')
 })
 test('改派检查旧运行期间目标被修改，Task锁内复核拒绝旧批准且不留下后继',async()=>{
  const f=await fixture(),a=await taskWithTargets(f),entered=gate(),release=gate();await f.stop()

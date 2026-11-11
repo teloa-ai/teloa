@@ -1,5 +1,5 @@
-import {requireProjectWorkEmployee} from './project-employees.ts'
-import {requireProjectNewWork} from './project-work-admission.ts'
+import {conversationProjectOrigin,requireProjectEmployee,type ConversationProjectOrigin} from './project-employees.ts'
+import {assertProjectNewWork} from './project-work-admission.ts'
 import {assertTeamNewWork} from './team-work-lifecycle.ts'
 import {initializeTeamNativeWork} from './team-native-work.ts'
 import {revokeOwnerWorkLeases} from './owner-work-epochs.ts'
@@ -119,6 +119,7 @@ export type ConversationWorkReservationPrepared={
  now:()=>string
  scopes?: (db:PoolClient,owner:string)=>Promise<readonly string[]>
  responsibility:Pick<BusinessResponsibilityService,'readInTransaction'>
+ expectedProject?:Pick<ConversationProjectOrigin,'projectId'>&Partial<Pick<ConversationProjectOrigin,'bindingVersion'>>
 }
 /** 调用者已按 C→P→context 取得保护；只使用传入连接，不借池或提交事务。 */
 export async function reserveConversationWorkInTransaction(db:PoolClient,owner:string,value:unknown,preparedGuard:ConversationWorkReservationPrepared):Promise<ConversationWorkRequest>{
@@ -151,11 +152,13 @@ export async function reserveConversationWorkInTransaction(db:PoolClient,owner:s
    if(input.kind==='report'&&(!allowed||!Array.isArray(allowed)||allowed.some(scope=>!session(scope))||!allowed.includes(input.scope)))throw new WorkError('teloa/forbidden','无法核对汇报当前业务授权范围。')
    // 汇报固定本人确认的员工名单；明确交办可选择已由本人委托执行的分身。
    const eligible=roles.filter(role=>input.kind==='report'?role.kind==='employee'&&(input.allBusinesses===true?role.scopes.some(scope=>allowed!.includes(scope)):role.scopes.includes(input.scope)):roleSupportsScope(role.scopes,input.scope))
+   const project=await conversationProjectOrigin(db,owner,input),expectedProject=preparedGuard.expectedProject
+   if(expectedProject&&(project.projectId!==expectedProject.projectId||expectedProject.bindingVersion!==undefined&&project.bindingVersion!==expectedProject.bindingVersion))throw new WorkError('teloa/version-conflict','改派会话的项目归属已变化，请重新确认。')
    let assignment:WorkAccessLease|undefined
    if(input.kind==='task'&&input.executor!=='general'){
     const role=eligible[0];if(!role)throw new WorkError('teloa/forbidden','指定角色不存在或不支持责任业务。')
     assertRoleWorkRole(role,input.expectedRoleVersion!)
-    await requireProjectWorkEmployee(db,owner,role.id,{sessionId:input.sessionId})
+    if(project.projectId)await requireProjectEmployee(db,owner,project.projectId,role.id)
     if(role.kind==='twin'){
      if(!preparedGuard.pool)throw new WorkError('teloa/unavailable','当前会话未接入执行委托核验，不能交办给分身。')
      assignment=await authorizeRoleTaskAssignment(db,preparedGuard.pool,owner,role,input.scope)
@@ -165,14 +168,14 @@ export async function reserveConversationWorkInTransaction(db:PoolClient,owner:s
    const targets:WorkRequestTarget[]=eligible.map(role=>({roleId:role.id,roleVersion:role.version,name:role.name,scope:input.allBusinesses===true?role.scopes.find(scope=>allowed!.includes(scope))!:input.scope,unavailable:role.state==='active'?null:role.state}))
    if(input.expectedReportTargets&&JSON.stringify(targets)!==JSON.stringify(input.expectedReportTargets))throw new WorkError('teloa/version-conflict','汇报员工名单、版本、状态或授权范围已变化，请重新确认。')
    await assertTeamNewWork(db,owner,[input.scope,...targets.map(target=>target.scope)])
-   await requireProjectNewWork(db,owner,{sessionId:input.sessionId})
+   if(project.projectId)await assertProjectNewWork(db,owner,[project.projectId])
    const admission=combineWorkAccessLeases([
     ...(assignment?[assignment]:[]),
     await workAccess.authorize({kind:'capability',capability:input.executor==='general'?'general-agent':'people',ownerId:owner,sessionId:input.sessionId,objectId:input.roleId??input.requestId,operation:'run'}),
     await workAccess.authorize({kind:'conversation-work-reserve',ownerId:owner,requestId:input.requestId,sessionId:input.sessionId}),
    ])
    preparedGuard.onAdmission(admission);admission.assertCurrent()
-   const saved=(await db.query('insert into teloa_conversation_work_requests(owner_id,request_id,session_id,request_spec,targets,created_at,task_child_request_id) values($1,$2,$3,$4,$5,$6,$7) returning *',[owner,input.requestId,input.sessionId,spec,JSON.stringify(targets),preparedGuard.now(),taskChild])).rows[0]
+   const saved=(await db.query('insert into teloa_conversation_work_requests(owner_id,request_id,session_id,request_spec,targets,created_at,task_child_request_id,project_origin) values($1,$2,$3,$4,$5,$6,$7,$8) returning *',[owner,input.requestId,input.sessionId,spec,JSON.stringify(targets),preparedGuard.now(),taskChild,JSON.stringify(project)])).rows[0]
    if(input.kind==='report')await insertConversationReportChildren(db,saved)
    admission.assertCurrent()
    await db.query('update teloa_conversation_work_contexts set locked=true where owner_id=$1 and session_id=$2',[owner,input.sessionId]);admission.assertCurrent();return readStoredConversationWorkRequest(saved)

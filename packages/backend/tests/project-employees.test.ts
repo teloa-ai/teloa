@@ -8,11 +8,11 @@ import {initializeRoles,RoleService} from '../src/work/roles.ts'
 import {initializeProjects,ProjectService} from '../src/work/projects.ts'
 import {initializeProjectContext,ProjectContextService} from '../src/work/project-context.ts'
 import {initializeProjectRuntime,ProjectRuntimeService,type ProjectRuntimeActor} from '../src/work/project-runtime.ts'
-import {ProjectEmployeeService,requireProjectEmployee} from '../src/work/project-employees.ts'
+import {ProjectEmployeeService,projectWorkIds,requireProjectEmployee} from '../src/work/project-employees.ts'
 import {createProjectEmployeeHandler} from '../../harness-dsh/src/project-employees.ts'
 import {initializeTasks,TaskService} from '../src/work/tasks.ts'
 import {initializeHandoffs,HandoffService} from '../src/work/handoffs.ts'
-import {initializeObjectConversations} from '../src/work/object-conversations.ts'
+import {initializeObjectConversations,ObjectConversationService} from '../src/work/object-conversations.ts'
 import {initializeTaskRuns} from '../src/work/task-runs.ts'
 import {RoleWorkEligibilityService} from '../src/work/role-work-eligibility.ts'
 import {initializeResources} from '../src/capabilities/schema.ts'
@@ -203,6 +203,8 @@ test('批量汇报沿原项目对话核验手动成员；确认名单不自动�
  await assert.rejects(tasks.createForConversation(f.owner,parent),{code:'teloa/forbidden'})
  assert.equal((await f.members.list(f.owner,{projectId:f.project.id})).rows.length,0)
  assert.deepEqual(await tasks.list(f.owner,{}),[])
+ await runtime.bind(f.owner,{requestId:randomUUID(),sessionId,projectId:null,expectedVersion:1,memoryMode:'off'})
+ await assert.rejects(tasks.createForConversation(f.owner,parent),{code:'teloa/forbidden'})
  await f.members.change(f.owner,f.request(0))
  const task=await tasks.createForConversation(f.owner,parent)
  const eligibility=new RoleWorkEligibilityService(pool),input={roleId:f.employee.id,expectedRoleVersion:f.employee.version,scope:'general',inputSchema:'teloa.task-run-input/v2' as const,authorization:{kind:'task' as const,taskId:task.id,taskContentVersion:1},groupId:null}
@@ -212,4 +214,48 @@ test('批量汇报沿原项目对话核验手动成员；确认名单不自动�
  assert.deepEqual(await tasks.createForConversation(f.owner,parent),task)
  await assert.rejects(eligibility.authorize(f.owner,input),{code:'teloa/forbidden'})
  assert.equal((await f.members.list(f.owner,{projectId:f.project.id})).rows[0]!.state,'removed')
+})
+
+test('延迟交办沿受理时的项目，解绑、加入别的项目和原请求重试均不改写成员范围',async t=>{
+ const f=await fixture(),{owner,employee,project,members}=f,sessionId=randomUUID(),independentSession=randomUUID()
+ const actors=new Map<string,ProjectRuntimeActor>()
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(_owner,id)=>actors.get(id)??{sessionId:id,title:'工作对话',scope:'general',kind:'ordinary',submitted:false,running:false}})
+ t.after(()=>runtime.dispose())
+ const work=new ConversationWorkService(pool,identity.now,async(_owner,id)=>({ownerId:owner,sessionId:id,status:'ready',submitted:false})),tasks=new TaskService(pool,identity)
+ const request=(sessionId:string)=>({requestId:randomUUID(),sessionId,messageId:randomUUID(),messageSeq:1,kind:'task' as const,scope:'general',title:'核对固定来源',goal:'跟进本轮资料',roleId:employee.id,expectedRoleVersion:employee.version})
+ const inProject=request(sessionId),independent=request(independentSession)
+ await runtime.bind(owner,{requestId:randomUUID(),sessionId,projectId:project.id,expectedVersion:0,memoryMode:'off'})
+ const parent=await runtime.prepare(owner,{sessionId,messageId:inProject.messageId,query:'核对固定来源'});assert.ok(parent)
+ await runtime.recordUsed(owner,{manifestId:parent.manifestId,generation:parent.binding.generation,promptHash:'a'.repeat(64),stage:'dispatched'})
+ const add=f.request(0);await members.change(owner,add)
+ const accepted=await work.reserve(owner,inProject)
+ await work.reserve(owner,independent)
+ await runtime.bind(owner,{requestId:randomUUID(),sessionId,projectId:null,expectedVersion:1,memoryMode:'off'})
+ await runtime.bind(owner,{requestId:randomUUID(),sessionId:independentSession,projectId:project.id,expectedVersion:0,memoryMode:'off'})
+ await members.change(owner,f.request(1,'removed'))
+ await members.change(owner,add)
+ assert.deepEqual(await work.reserve(owner,inProject),accepted)
+ await assert.rejects(work.reserve(owner,{...inProject,requestId:randomUUID()}),{code:'teloa/version-conflict'})
+ const dispatch=(input:ReturnType<typeof request>)=>tasks.createForConversation(owner,{sessionId:input.sessionId,requestId:input.requestId,roleId:employee.id})
+ await assert.rejects(dispatch(inProject),{code:'teloa/forbidden'})
+ assert.deepEqual(await tasks.list(owner,{}),[])
+ const standalone=await dispatch(independent)
+ assert.deepEqual(await projectWorkIds(pool,owner,{taskId:standalone.id}),[])
+ await members.change(owner,f.request(2))
+ const assigned=await dispatch(inProject)
+ assert.deepEqual(await projectWorkIds(pool,owner,{taskId:assigned.id}),[project.id])
+ assert.deepEqual(await dispatch(inProject),assigned)
+ assert.equal((await members.list(owner,{projectId:project.id})).revision,3)
+ const later=await runtime.prepare(owner,{sessionId:independentSession,messageId:independent.messageId,query:'检查后来绑定'});assert.ok(later)
+ await runtime.recordUsed(owner,{manifestId:later.manifestId,generation:later.binding.generation,promptHash:'b'.repeat(64),stage:'dispatched'})
+ const execution=randomUUID()
+ actors.set(execution,{sessionId:execution,title:'原独立任务',scope:'general',kind:'task',submitted:false,running:false,taskId:standalone.id,roleId:employee.id,roleKind:'employee',roleVersion:employee.version,parentSessionId:independentSession,parentMessageId:independent.messageId})
+ await assert.rejects(runtime.prepare(owner,{sessionId:execution,messageId:randomUUID(),query:'读取项目'}),{code:'teloa/version-conflict'})
+ assert.equal(await runtime.getBinding(owner,execution),null)
+ const contextSession=randomUUID(),objects=new ObjectConversationService(pool,async(_owner,sessionId)=>({id:contextSession,sessionId,ownerId:owner,status:'ready'}),identity.now)
+ await objects.change(owner,{requestId:randomUUID(),kind:'task',objectId:assigned.id,expectedObjectVersion:assigned.version,sessionId:contextSession,expectedLinkVersion:0,action:'link'})
+ const context={taskId:assigned.id,sessionId:contextSession,expectedTaskVersion:assigned.version}
+ assert.equal((await objects.taskContext(owner,context)).role?.id,employee.id)
+ await members.change(owner,f.request(3,'removed'))
+ await assert.rejects(objects.taskContext(owner,context),{code:'teloa/forbidden'})
 })

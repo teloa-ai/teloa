@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,projectInput,projectUuid,roleSupportsScope,readProjectEmployee,readProjectEmployeeMutation,readProjectEmployeeReceipt,type ProjectEmployeeReceipt} from '@teloa/contract'
+import {WorkError,isRecord,projectInput,projectUuid,roleSupportsScope,readProjectEmployee,readProjectEmployeeMutation,readProjectEmployeeReceipt,type ProjectEmployeeReceipt} from '@teloa/contract'
 import {BusinessScopeService} from './business-scopes.ts'
 
 type Change={owner:string;projectId:string;roleIds:readonly string[]}
@@ -36,17 +36,47 @@ export async function requireProjectEmployee(db:Pool|PoolClient,owner:string,pro
   and (p.definition->>'scope'='general' or r.definition->'scopes' ? (p.definition->>'scope')) for share of m`,[owner,projectId,roleId])).rows[0]
  if(!row)throw denied(projectId,roleId);return row.version as number
 }
-export type ProjectWorkSource={taskId?:string;groupId?:string|null;planId?:string;sessionId?:string}
+export type ConversationProjectOrigin={projectId:string|null;bindingVersion:number}
+const projectOriginChanged=()=>new WorkError('teloa/version-conflict','原指令的项目归属已变化，请在当前项目重新发起工作。',{reason:'conversation-project-changed'})
+export function readStoredConversationProjectOrigin(value:unknown):ConversationProjectOrigin|undefined{
+ if(value===null||value===undefined)return undefined
+ if(!isRecord(value)||Object.keys(value).length!==2||!(value.projectId===null||projectUuid(value.projectId))||typeof value.bindingVersion!=='number'||!Number.isSafeInteger(value.bindingVersion)||value.bindingVersion<(value.projectId===null?0:1)||value.bindingVersion>2147483647)throw new WorkError('teloa/storage-corrupt','原交办的项目来源记录损坏。')
+ return {projectId:value.projectId,bindingVersion:value.bindingVersion}
+}
+
+/** 当前绑定只在接单时捕获。已派发的本人指令须与当前绑定相符。 */
+export async function conversationProjectOrigin(db:PoolClient,owner:string,input:{sessionId:string;messageId:string}):Promise<ConversationProjectOrigin>{
+ if(!(await db.query("select to_regclass('teloa_project_conversation_memberships') as present")).rows[0]?.present)return {projectId:null,bindingVersion:0}
+ const current=(await db.query('select project_id as "projectId",version as "bindingVersion" from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for share',[owner,input.sessionId])).rows[0]
+ const origin=readStoredConversationProjectOrigin(current)??{projectId:null,bindingVersion:0}
+ const dispatched=(await db.query(`select distinct project_id,binding_version from teloa_project_context_uses
+  where owner_id=$1 and session_id=$2 and message_id=$3 and stage='dispatched' and request_key like 'input:%'`,[owner,input.sessionId,input.messageId])).rows
+ if(dispatched.some(row=>row.project_id!==origin.projectId||row.binding_version!==origin.bindingVersion))throw projectOriginChanged()
+ return origin
+}
+
+export type ProjectWorkSource={projectId?:string;taskId?:string;groupId?:string|null;planId?:string;sessionId?:string}
+/** 原生派生会话不得用后来出现的父指令上下文替换交办已固定的项目。 */
+export async function conversationTaskProjectOrigin(db:PoolClient,owner:string,taskId:string,sessionId:string){
+ const present=(await db.query("select to_regclass('teloa_conversation_work_task_parents') is not null and to_regclass('teloa_tasks') is not null as present")).rows[0]?.present
+ if(!present)return undefined
+ const row=(await db.query(`select parent.project_origin from teloa_tasks task
+  join teloa_conversation_work_task_parents child on child.owner_id=task.owner_id and child.child_request_id=task.request_id
+  join teloa_conversation_work_requests parent on parent.owner_id=child.owner_id and parent.request_id=child.request_id
+  where task.owner_id=$1 and task.id=$2 and parent.session_id=$3`,[owner,taskId,sessionId])).rows[0]
+ return readStoredConversationProjectOrigin(row?.project_origin)
+}
 /** 只沿实际项目关联和宿主会话归属找工作范围，不按同业务或历史负责人推导成员。 */
 export async function projectWorkIds(db:Pick<PoolClient,'query'>,owner:string,source:ProjectWorkSource):Promise<string[]>{
  ownerKey(owner)
  const tables=['teloa_projects','teloa_tasks','teloa_plan_task_links','teloa_plan_occurrences','teloa_project_conversation_memberships','teloa_conversation_work_requests','teloa_group_work_links','teloa_project_context_uses','teloa_group_task_sources','teloa_project_work_contexts']
  const available=new Set((await db.query('select name from unnest($1::text[]) name where to_regclass(name) is not null',[tables])).rows.map(row=>row.name as string))
  // 独立任务服务的旧数据库若尚无项目表，就没有可关联的项目；有项目而缺成员表仍由读取失败阻止执行。
- if(!available.has('teloa_projects'))return []
- const links:{kind:string;id:string}[]=[],projectIds=new Set<string>(),sessionIds=new Set<string>()
+ if(!available.has('teloa_projects')){if(source.projectId)throw missing();return []}
+ const links:{kind:string;id:string}[]=[],fixedProjects=new Set<string>(),projectIds=new Set<string>(),sessionIds=new Set<string>()
  const add=(kind:string,id:string|undefined|null)=>{if(id&&!links.some(item=>item.kind===kind&&item.id===id))links.push({kind,id})}
  add('task',source.taskId);add('group',source.groupId);add('plan',source.planId);if(source.sessionId)sessionIds.add(source.sessionId)
+ if(source.projectId){projectIds.add(source.projectId);fixedProjects.add(source.projectId)}
  if(source.taskId&&available.has('teloa_project_work_contexts'))for(const row of (await db.query('select project_id from teloa_project_work_contexts where owner_id=$1 and task_id=$2',[owner,source.taskId])).rows)projectIds.add(row.project_id)
  if(source.taskId&&available.has('teloa_tasks')){
   const task=(await db.query('select request_id,definition from teloa_tasks where owner_id=$1 and id=$2',[owner,source.taskId])).rows[0]
@@ -55,8 +85,10 @@ export async function projectWorkIds(db:Pick<PoolClient,'query'>,owner:string,so
    if(available.has('teloa_group_task_sources'))for(const row of (await db.query('select group_id from teloa_group_task_sources where owner_id=$1 and task_id=$2',[owner,source.taskId])).rows)add('group',row.group_id)
    if(available.has('teloa_plan_task_links')&&available.has('teloa_plan_occurrences'))for(const row of (await db.query('select o.plan_id from teloa_plan_task_links l join teloa_plan_occurrences o on o.id=l.claim_id and o.owner_id=l.owner_id where l.owner_id=$1 and l.task_id=$2',[owner,source.taskId])).rows)add('plan',row.plan_id)
    if(available.has('teloa_conversation_work_requests')){
-    const parent=(await db.query('select parent.session_id,parent.request_spec from teloa_conversation_work_task_parents child join teloa_conversation_work_requests parent using(owner_id,request_id) where child.owner_id=$1 and child.child_request_id=$2',[owner,task.request_id])).rows[0]
-    if(parent){
+    const parent=(await db.query('select parent.session_id,parent.request_spec,parent.project_origin from teloa_conversation_work_task_parents child join teloa_conversation_work_requests parent using(owner_id,request_id) where child.owner_id=$1 and child.child_request_id=$2',[owner,task.request_id])).rows[0]
+    const origin=readStoredConversationProjectOrigin(parent?.project_origin)
+    if(origin?.projectId){projectIds.add(origin.projectId);fixedProjects.add(origin.projectId)}
+    if(parent&&!origin){
      const fixed=available.has('teloa_project_context_uses')?(await db.query("select distinct project_id from teloa_project_context_uses where owner_id=$1 and session_id=$2 and message_id=$3 and stage='dispatched' and request_key<>'context-check' and request_key not like 'project-memory:%'",[owner,parent.session_id,parent.request_spec.messageId])).rows:[]
      if(fixed.length){for(const row of fixed)if(row.project_id)projectIds.add(row.project_id)}else sessionIds.add(parent.session_id)
     }
@@ -68,7 +100,9 @@ export async function projectWorkIds(db:Pick<PoolClient,'query'>,owner:string,so
  if(groups.length&&available.has('teloa_group_work_links'))for(const row of (await db.query("select link->>'id' id from teloa_group_work_links g cross join lateral jsonb_array_elements(g.links) link where g.owner_id=$1 and g.group_id=any($2::uuid[]) and link->>'kind'='project'",[owner,groups])).rows)if(projectUuid(row.id))projectIds.add(row.id)
  const args:unknown[]=[owner,[...projectIds]],where=['id=any($2::uuid[])']
  for(const link of links){args.push(JSON.stringify([link]));where.push(`definition->'links' @> $${args.length}::jsonb`)}
- return (await db.query('select id from teloa_projects where owner_id=$1 and ('+where.join(' or ')+') order by id',args)).rows.map(row=>row.id as string)
+ const ids=(await db.query('select id from teloa_projects where owner_id=$1 and ('+where.join(' or ')+') order by id',args)).rows.map(row=>row.id as string)
+ if([...fixedProjects].some(id=>!ids.includes(id)))throw missing()
+ return ids
 }
 export async function requireProjectWorkEmployee(db:Pool|PoolClient,owner:string,roleId:string,source:ProjectWorkSource):Promise<string[]>{
  const ids=await projectWorkIds(db,owner,source)

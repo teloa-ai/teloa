@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
-import {mkdtemp,writeFile,rm} from 'node:fs/promises'
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
 import {createServer} from 'node:http'
@@ -46,19 +46,23 @@ test('真实已发布成果阅读页：固定版不原地修改，文件可读�
  })
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));cleanup.push(()=>new Promise<void>(resolve=>server.close(()=>resolve())))
  const address=server.address();assert.ok(address&&typeof address!=='string')
- const browser=await loadPlaywright().chromium.launch(launchOptions());cleanup.push(()=>browser.close());const page=await browser.newPage({viewport:{width:390,height:844}}),errors:string[]=[];page.on('pageerror',(error:Error)=>errors.push(error.message));page.setDefaultTimeout(10000)
+ const browser=await loadPlaywright().chromium.launch(launchOptions());cleanup.push(()=>browser.close());const page=await browser.newPage({acceptDownloads:true,viewport:{width:390,height:844}}),errors:string[]=[];page.on('pageerror',(error:Error)=>errors.push(error.message));page.setDefaultTimeout(10000)
  await page.goto('http://127.0.0.1:'+address.port);const reader=page.locator('[data-artifact-reader]');await reader.getByRole('heading',{name:'已发布的调查报告'}).waitFor()
  assert.equal(await reader.getByRole('button',{name:'修改',exact:true}).isDisabled(),true)
  const fixed=reader.getByText('这是已发布的副本。修改内容请返回原成果，修改后重新发布。',{exact:true});await fixed.waitFor()
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  if(process.env.TELOA_ARTIFACT_PUBLICATION_SCREENSHOT)await page.screenshot({path:process.env.TELOA_ARTIFACT_PUBLICATION_SCREENSHOT,fullPage:true})
  await reader.getByRole('button',{name:'更多',exact:true}).click();await reader.getByRole('menuitem',{name:'文件',exact:true}).click()
- assert.equal(await page.getByRole('link',{name:'下载原件',exact:true}).first().getAttribute('download'),'report.txt')
- await page.getByRole('dialog',{name:'文件',exact:true}).getByRole('button',{name:/关闭/}).click()
+ const files=page.getByRole('dialog',{name:'文件',exact:true}),file=files.getByRole('link',{name:'下载原件',exact:true}),downloaded=page.waitForEvent('download')
+ await file.click()
+ const download=await downloaded,external=join(temp,'downloaded-report.txt');assert.equal(download.suggestedFilename(),'report.txt')
+ await download.saveAs(external);assert.deepEqual(await readFile(external),bytes)
+ await files.getByRole('button',{name:/关闭/}).click()
  const openWithdrawal=async()=>{await reader.getByRole('button',{name:'更多',exact:true}).click();await reader.getByRole('menuitem',{name:'撤回成果',exact:true}).click();return page.getByRole('dialog',{name:'撤回成果？',exact:true})}
- let dialog=await openWithdrawal();await dialog.getByRole('button',{name:'取消',exact:true}).click();assert.equal(writes.length,0)
+ let dialog=await openWithdrawal();await dialog.getByText(/已下载到平台之外的副本无法追回/).waitFor();await dialog.getByRole('button',{name:'取消',exact:true}).click();assert.equal(writes.length,0)
  dialog=await openWithdrawal();await dialog.getByRole('button',{name:'撤回成果',exact:true}).click();await reader.getByRole('button',{name:'核对撤回结果',exact:true}).waitFor();assert.equal(writes.length,1)
  await page.reload();await reader.getByRole('button',{name:'核对撤回结果',exact:true}).click();await reader.getByText(/^已撤回/).first().waitFor()
  assert.equal(writes.length,2);assert.deepEqual(writes[0],writes[1]);assert.equal((await artifacts.availability(owner,{artifactId:publication.artifactId})).state,'withdrawn')
+ assert.deepEqual(await readFile(external),bytes)
  assert.equal((await publications.list(owner,{artifactId:original.artifactId})).length,1);assert.deepEqual(errors,[])
 })

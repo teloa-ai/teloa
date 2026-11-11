@@ -1,4 +1,4 @@
-import {projectWorkIds,requireProjectWorkEmployee,retainProjectWorkContext} from './project-employees.ts'
+import {projectWorkIds,readStoredConversationProjectOrigin,requireProjectWorkEmployee,retainProjectWorkContext} from './project-employees.ts'
 import {assertProjectNewWork} from './project-work-admission.ts'
 import {assertTeamNewWork} from './team-work-lifecycle.ts'
 import {assertGroupTaskAdmission,type GroupTaskAdmission} from './team-group-task.ts'
@@ -299,6 +299,8 @@ export class TaskService{
    await assertBusinessScopeRegistered(client,owner,fields.scope)
    if(groupAdmission)await assertGroupTaskAdmission(groupAdmission,client,owner,{requestId,fields,assignee})
    else if(!parent&&source?.kind!=='plan-occurrence')await assertTeamNewWork(client,owner,[fields.scope])
+   const origin=readStoredConversationProjectOrigin(parent?.row.project_origin)
+   const projectSource=origin?(origin.projectId?{projectId:origin.projectId}:{}):identity?{sessionId:identity.sessionId}:{}
    let assigned:DigitalRole|undefined,authorization:RoleWorkAuthorization|undefined,ownerPlanExecutor:Extract<WorkExecutor,{kind:'owner'}>|undefined,projectIds:string[]=[],planId:string|undefined
    if(source?.kind==='plan-occurrence'){
     const row=(await client.query('select o.*,p.work_definition as current_work_definition from teloa_plan_occurrences o join teloa_plans p on p.owner_id=o.owner_id and p.id=o.plan_id where o.owner_id=$1 and o.id=$2 for share of o,p',[owner,source.claimId])).rows[0]
@@ -325,7 +327,7 @@ export class TaskService{
     if(role.version!==assignee.expectedVersion)throw new WorkError('teloa/version-conflict','负责人配置已变化，请核对新版本。')
     if(role.state!=='active'||!definition.responsibility)throw new WorkError('teloa/conflict','请先确认负责角色的完整职责。')
     assigned=readStoredRole(role)
-    projectIds=await requireProjectWorkEmployee(client,owner,assigned.id,{groupId:fields.groupId,...(identity?{sessionId:identity.sessionId}:{}),...(planId?{planId}:{})})
+    projectIds=await requireProjectWorkEmployee(client,owner,assigned.id,{...projectSource,groupId:fields.groupId,...(planId?{planId}:{})})
     if(definition.kind==='twin'&&!confirmed&&!authorization){
      const roleIdentity=assigned
      const rows=await client.query("select * from teloa_role_work_delegations where owner_id=$1 and role_id=$2 and role_version=$3 and state='active' for share",[owner,roleIdentity.id,roleIdentity.version])
@@ -336,7 +338,7 @@ export class TaskService{
     }
     if(!roleSupportsScope(definition.scopes,fields.scope))throw new WorkError('teloa/forbidden','负责人不支持该业务范围。')
    }
-   if(!assigned&&(fields.groupId||identity||planId))projectIds=await projectWorkIds(client,owner,{groupId:fields.groupId,...(identity?{sessionId:identity.sessionId}:{}),...(planId?{planId}:{})})
+   if(!assigned&&(fields.groupId||identity||planId))projectIds=await projectWorkIds(client,owner,{...projectSource,groupId:fields.groupId,...(planId?{planId}:{})})
    // 固定交办与已经领取的日程是原工作；归档只挡住新的受理，不把已受理工作自动取消。
    if(!parent&&source?.kind!=='plan-occurrence')await assertProjectNewWork(client,owner,projectIds)
    // 关联协作群只认同一本人名下、未归档的群；判据同样排在任何写之前。

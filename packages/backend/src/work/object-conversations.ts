@@ -6,6 +6,7 @@ import {workAccess} from './work-access.ts'
 import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
 import {RoleWorkEligibilityService} from './role-work-eligibility.ts'
 import {readRoleWorkAuthorization} from './run-role-snapshot.ts'
+import {requireProjectWorkEmployee} from './project-employees.ts'
 type Kind='task'|'role'
 export type ObjectConversation={kind:Kind;objectId:string;objectVersion:number;conversationId:string;sessionId:string;version:number;active:boolean;updatedAt:string;scopeId:string|null;sourceOnly?:true;readOnly?:true;displayTitle?:string}
 type RunDirectory=(owner:string,filter:{roleId?:string;sessionId?:string},signal?:AbortSignal)=>Promise<readonly {link:ObjectConversation}[]>
@@ -66,11 +67,12 @@ export class ObjectConversationService{
     const roles=await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,task.assigneeRoleId]);if(!roles.rows[0])throw new WorkError('teloa/storage-corrupt','负责同事缺失。')
     role=readStoredRole(roles.rows[0])
     if(role.kind==='twin'){
+     await requireProjectWorkEmployee(db,owner,role.id,{taskId:task.id,groupId:task.groupId})
      // 消费任务首次创建固定的授权；单任务本人确认不能被替换成新的长期委托。
      const authorization=tasks.rows[0].execution_authorization==null?{kind:'task' as const,taskId:task.id,taskContentVersion:task.contentVersion??1}:readRoleWorkAuthorization(tasks.rows[0].execution_authorization)
      if(authorization.kind==='task'&&authorization.taskId!==task.id)throw new WorkError('teloa/storage-corrupt','任务执行授权与原任务身份不一致。')
      admission=await new RoleWorkEligibilityService(this.pool).authorize(owner,{roleId:role.id,expectedRoleVersion:task.assigneeRoleVersion!,scope:task.scope,inputSchema:'teloa.task-run-input/v2',authorization,groupId:task.groupId},db)
-    }else admission=await authorizeRoleTaskAssignment(db,this.pool,owner,role,task.scope)
+    }else admission=await authorizeRoleTaskAssignment(db,this.pool,owner,role,task.scope,task.groupId,{taskId:task.id})
    }
    admission?.assertCurrent();await db.query('commit');admission?.assertCurrent();return {task,role,link}
   }catch(e){await db.query('rollback');throw e}finally{db.release()}

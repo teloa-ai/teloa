@@ -14,6 +14,7 @@ import {TaskService} from './tasks.ts'
 import {initializeTaskRunAbortProofs} from './task-run-abort-proof.ts'
 import {assertReassignmentRunsSettled,readReassignmentRunTargets,type ReassignmentRunTargets} from './business-reassignment-store.ts'
 import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
+import {conversationProjectOrigin,projectWorkIds,readStoredConversationProjectOrigin,requireProjectEmployee} from './project-employees.ts'
 import {reserveInputFromReassignment,fixedReassignmentSnapshot as fixedSnapshot,readStoredReassignmentSnapshot,initializeBusinessReassignmentStore} from './business-reassignment-snapshot.ts'
 import {readReassignmentApplicationTargets} from './business-reassignment-applications.ts'
 export {reserveInputFromReassignment} from './business-reassignment-snapshot.ts'
@@ -130,11 +131,20 @@ export class BusinessReassignmentService{
   if(!newRole||!roleSupportsScope(newRole.scopes,old.scope))throw forbidden()
   if(newRole.version!==input.instruction.selection.expectedNewRoleVersion)throw changed()
   if(newRole.state!=='active')throw conflict()
+  const original=(await db.query(`select r.project_origin,t.id as task_id from teloa_conversation_work_requests r
+   left join teloa_tasks t on t.owner_id=r.owner_id and t.request_id=r.task_child_request_id
+   where r.owner_id=$1 and r.request_id=$2`,[owner,old.requestId])).rows[0]
+  if(!original)throw corrupt()
+  const origin=readStoredConversationProjectOrigin(original.project_origin)??await conversationProjectOrigin(db,owner,old)
+  const sourceProjects=original.task_id?await projectWorkIds(db,owner,{taskId:original.task_id}):origin.projectId?[origin.projectId]:[]
+  const destination=await conversationProjectOrigin(db,owner,input.instruction)
+  if(sourceProjects.some(id=>id!==destination.projectId))throw new WorkError('teloa/forbidden','原交办包含项目资料，请在原项目的业务对话中改派。',{reason:'reassignment-project-scope'})
+  const project=destination.projectId?{...destination,projectId:destination.projectId,memberVersion:await requireProjectEmployee(db,owner,destination.projectId,newRole.id)}:undefined
   const execution=await authorizeRoleTaskAssignment(db,this.pool,owner,newRole,old.scope)
   if(old.reference)await new BusinessTaskService(this.pool,{now:this.now},new TaskService(this.pool,{id:randomUUID,now:this.now})).referenceInTransaction(db,{ownerId:owner,scopeIds:[old.scope]},old.reference)
   const target=old.targets[0]!
   const applicationTargets=await readReassignmentApplicationTargets(db,owner,old,input.instruction,claimTargets)
-  execution.assertCurrent();return fixedSnapshot({instruction:input.instruction,oldSessionId:old.sessionId,scope:old.scope,oldContext:{version:oldContext.version,roleId:oldContext.roleId},newContext:{version:newContext.version,roleId:newContext.roleId},oldTarget:{roleId:target.roleId,roleVersion:target.roleVersion,name:target.name},oldRoleCurrent:oldRole?{version:oldRole.version,state:oldRole.state}:null,newTarget:{roleId:newRole.id,roleVersion:newRole.version,name:newRole.name},responsibility,title:old.title,goal:old.goal,...(old.sourceText===undefined?{}:{sourceText:old.sourceText}),...(old.reference===undefined?{}:{reference:old.reference}),applicationTargets})
+  execution.assertCurrent();return fixedSnapshot({instruction:input.instruction,oldSessionId:old.sessionId,scope:old.scope,oldContext:{version:oldContext.version,roleId:oldContext.roleId},newContext:{version:newContext.version,roleId:newContext.roleId},...(project?{project}:{}),oldTarget:{roleId:target.roleId,roleVersion:target.roleVersion,name:target.name},oldRoleCurrent:oldRole?{version:oldRole.version,state:oldRole.state}:null,newTarget:{roleId:newRole.id,roleVersion:newRole.version,name:newRole.name},responsibility,title:old.title,goal:old.goal,...(old.sourceText===undefined?{}:{sourceText:old.sourceText}),...(old.reference===undefined?{}:{reference:old.reference}),applicationTargets})
  }
  async prepare(owner:string,value:Input,revalidateInstruction:()=>Promise<void>):Promise<BusinessReassignmentSnapshot>{
   const prepared=await this.preflight(owner,value,revalidateInstruction)
@@ -157,7 +167,7 @@ export class BusinessReassignmentService{
    await assertReassignmentRunsSettled(db,owner,old)
    // 应用目标写口持 Task 共享锁；结清核验取得排他锁后再读，关闭确认后的并发修改窗口。
    if((await this.snapshot(db,owner,prepared.input,old,true)).snapshotHash!==snapshotHash)throw changed()
-   await reserveConversationWorkInTransaction(db,owner,reserveInputFromReassignment(current),{pool:this.pool,onAdmission:lease=>{admission=lease},guard:async connection=>{await prepared.guard(connection);if(!this.work.scopes||!(await this.work.scopes(connection,owner)).includes(old.scope))throw forbidden()},now:this.now,...(this.work.scopes?{scopes:this.work.scopes}:{}),responsibility:new BusinessResponsibilityService(this.pool)})
+   await reserveConversationWorkInTransaction(db,owner,reserveInputFromReassignment(current),{pool:this.pool,onAdmission:lease=>{admission=lease},expectedProject:current.project??{projectId:null},guard:async connection=>{await prepared.guard(connection);if(!this.work.scopes||!(await this.work.scopes(connection,owner)).includes(old.scope))throw forbidden()},now:this.now,...(this.work.scopes?{scopes:this.work.scopes}:{}),responsibility:new BusinessResponsibilityService(this.pool)})
    admission?.assertCurrent()
    const createdAt=this.now()
    await db.query('insert into teloa_conversation_work_successors(owner_id,old_request_id,new_request_id,snapshot,snapshot_hash,created_at) values($1,$2,$3,$4,$5,$6)',[owner,old.requestId,current.instruction.requestId,JSON.stringify(current),current.snapshotHash,createdAt])

@@ -80,6 +80,8 @@ export async function initializeConversationWorkRequests(pool:Pool):Promise<void
   );alter table teloa_conversation_work_requests add column if not exists task_child_request_id uuid;`)
   // 迁移原子完成才开放流量；同事务表锁禁止 reserve 插入未核对的新行。分批只限制内存，不提前提交。
   }
+  const projectOriginReady=(await db.query("select exists(select 1 from pg_attribute where attrelid='teloa_conversation_work_requests'::regclass and attname='project_origin' and not attisdropped) as ready")).rows[0]?.ready===true
+  if(!projectOriginReady)await db.query('alter table teloa_conversation_work_requests add column project_origin jsonb')
   if(!ready||!reportsReady)await db.query('lock table teloa_conversation_work_requests in access exclusive mode')
   if(!reportsReady)await db.query(`create table teloa_conversation_report_tasks(
    owner_id text not null,request_id uuid not null,role_id uuid not null,child_request_id uuid not null,

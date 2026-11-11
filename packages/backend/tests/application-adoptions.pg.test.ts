@@ -2,9 +2,12 @@ import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-pack
 import test,{before,after,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {mkdtemp,realpath,rm} from 'node:fs/promises'
 import {createServer} from 'node:http'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import {WorkError,applicationGrantRule,applicationOperationGrants,applicationCallAllowed,applicationCallToolName,readIndustryApplicationUpgradePreview,type ApplicationAdoptionSource,type IndustryUpdateChoices} from '@teloa/contract'
+import {WorkError,applicationGrantRule,applicationOperationGrants,applicationCallAllowed,applicationCallToolName,readIndustryApplicationUpgradePreview,type ApplicationAdoptionSource,type IndustryUpdateChoices,type ProjectKnowledgeEntry,type WorkTask} from '@teloa/contract'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
@@ -19,8 +22,13 @@ import {RoleService} from '../src/work/roles.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {ConversationWorkService} from '../src/work/conversation-work.ts'
 import {ProjectEmployeeService} from '../src/work/project-employees.ts'
-import {ProjectRuntimeService} from '../src/work/project-runtime.ts'
+import {ProjectRuntimeService,type ProjectRuntimeActor} from '../src/work/project-runtime.ts'
 import {ProjectService} from '../src/work/projects.ts'
+import {ProjectKnowledgeService,projectKnowledgeCurrent} from '../src/work/project-knowledge.ts'
+import {MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.ts'
+import {MarkdownKnowledgeCatalog,markdownKnowledgeReferenceId} from '../src/capabilities/markdown-knowledge-catalog.ts'
+import {KnowledgeResourceService} from '../src/capabilities/knowledge-resources.ts'
+import {ResourceService} from '../src/capabilities/resources.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {TaskRunService} from '../src/work/task-runs.ts'
 import {ObjectConversationService} from '../src/work/object-conversations.ts'
@@ -177,35 +185,88 @@ test('候选采用只替换明确选中的应用，旧预览检测往返修改�
 })
 
 async function prepareProjectWork(t:TestContext,f:Awaited<ReturnType<typeof fixture>>){
- const project=await new ProjectService(pool,identity).create(f.owner,{requestId:randomUUID(),
-  fields:{scope:f.scope,title:'日志复盘',goal:'核对日志',state:'planning',dueDate:null,links:[],references:[]}})
+ const root=await realpath(await mkdtemp(join(tmpdir(),'teloa-project-adoption-')))
+ t.after(()=>rm(root,{recursive:true,force:true}))
+ const {owner,actor,scope}=f,knowledge=new MarkdownKnowledgeService(pool,root,'default',identity)
+ const resources=new ResourceService(pool,new MarkdownKnowledgeCatalog(knowledge),identity),revisions=new KnowledgeResourceService(pool,knowledge,resources)
+ const addKnowledge=async(title:string,markdown:string)=>{
+  const saved=await knowledge.createPaste(actor,{requestId:randomUUID(),title,category:'reference',topics:[],scopeIds:[scope],markdown})
+  const draft=await resources.create(actor,{requestId:randomUUID(),title,scopeIds:[scope],sourceId:markdownKnowledgeReferenceId(saved.item.id),sourceVersion:saved.version.contentHash})
+  return {saved,resource:await resources.apply(actor,{draftId:draft.id,expectedVersion:draft.version})}
+ }
+ const originalKnowledge=await addKnowledge('原项目资料','# 本次使用的第一版资料\n'),projects=new ProjectService(pool,identity)
+ const fields={scope,title:'日志复盘',goal:'核对日志',state:'planning',dueDate:null,links:[{kind:'resource',id:originalKnowledge.resource.id}],references:[]}
+ const project=await projects.create(owner,{requestId:randomUUID(),fields})
  const members=new ProjectEmployeeService(pool),sessionId='project-'+randomUUID()
- const runtime=new ProjectRuntimeService(pool,identity,{inspect:async()=>({sessionId,title:'项目对话',scope:f.scope,scopes:[f.scope],submitted:false,running:false,kind:'ordinary'})})
+ const actors=new Map<string,ProjectRuntimeActor>(),runtime=new ProjectRuntimeService(pool,identity,{
+  inspect:async(self,id)=>{assert.equal(self,owner);return actors.get(id)??{sessionId:id,title:'项目对话',scope,submitted:false,running:false,kind:'ordinary'}},
+  knowledgeCurrent:(db,who,input)=>projectKnowledgeCurrent(db,who,input,resources,pool),
+ })
  t.after(()=>runtime.dispose())
- await runtime.bind(f.owner,{requestId:randomUUID(),sessionId,projectId:project.id,expectedVersion:0,memoryMode:'off'})
+ await runtime.bind(owner,{requestId:randomUUID(),sessionId,projectId:project.id,expectedVersion:0,memoryMode:'off'})
+ const material=new ProjectKnowledgeService(runtime,resources)
+ const start=async(sessionId:string,messageId:string=randomUUID())=>{
+  const prepared=await runtime.prepare(owner,{sessionId,messageId,query:'核对项目资料'});assert.ok(prepared)
+  await runtime.recordUsed(owner,{manifestId:prepared.manifestId,generation:prepared.binding.generation,promptHash:'a'.repeat(64),stage:'dispatched'})
+  return prepared
+ }
  const add={requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:f.role.id,state:'active'}]}
  await members.change(f.owner,add)
  const conversation=new ConversationWorkService(pool,identity.now,async()=>({ownerId:f.owner,sessionId,status:'ready',submitted:false}))
  const role=(await f.roles.get(f.owner,f.role.id))!
  const request={requestId:randomUUID(),sessionId,messageId:'initial-work',messageSeq:1,kind:'task' as const,scope:f.scope,
   title:'核验日志',goal:'查看项目资料',roleId:role.id,expectedRoleVersion:role.version}
- const original=await conversation.reserve(f.owner,request)
- return {members,conversation,request,original,add}
+ const parent=await start(sessionId,request.messageId),original=await conversation.reserve(owner,request)
+ const task=await new TaskService(pool,identity).createForConversation(owner,{sessionId,requestId:request.requestId,roleId:role.id})
+ const reference=({projectResourceId,resourceId,resourceVersion,sourceVersion}:ProjectKnowledgeEntry)=>({projectResourceId,resourceId,resourceVersion,sourceVersion})
+ const exercise=async(worker:{run:{sessionId:string};policy:()=>Promise<unknown>;execute:(operation?:string)=>Promise<unknown>})=>{
+  const workerId=worker.run.sessionId
+  actors.set(workerId,{sessionId:workerId,title:'员工项目任务',scope,kind:'task',taskId:task.id,roleId:role.id,roleKind:'employee',roleVersion:role.version,submitted:true,running:true,parentSessionId:sessionId,parentMessageId:request.messageId})
+  const context=await start(workerId),before=await worker.policy(),first=reference((await material.list(owner,context,{})).rows[0]!)
+  assert.equal((await material.read(owner,context,first)).excerpt,originalKnowledge.saved.version.markdown)
+  const {resource:head}=await revisions.revise(actor,{requestId:randomUUID(),knowledgeId:originalKnowledge.saved.item.id,expectedKnowledgeVersion:1,resourceId:originalKnowledge.resource.id,expectedResourceVersion:originalKnowledge.resource.version,markdown:'# 项目资料的第二版\n'})
+  const additional=await addKnowledge('本轮新增资料','# 新资料进入项目目录\n')
+  await projects.edit(owner,{projectId:project.id,expectedVersion:project.version,fields:{...fields,links:[...fields.links,{kind:'resource',id:additional.resource.id}]}})
+  const refreshed=await material.list(owner,context,{})
+  const pinned=refreshed.rows.find(row=>row.projectResourceId===first.projectResourceId)
+  assert.ok(pinned?.pinned);assert.deepEqual(reference(pinned),first)
+  assert.equal((await material.read(owner,context,first)).excerpt,originalKnowledge.saved.version.markdown)
+  assert.equal((await material.read(owner,context,reference(refreshed.rows.find(row=>row.resourceId===additional.resource.id)!))).excerpt,additional.saved.version.markdown)
+  assert.equal((await material.read(owner,parent,reference((await material.list(owner,parent,{})).rows.find(row=>row.resourceId===head.id)!))).excerpt,'# 项目资料的第二版\n')
+  assert.deepEqual(await worker.policy(),before)
+  await assert.rejects(worker.execute('delete'),/not allowed/)
+  await worker.execute()
+  return {head,first,context,additional:additional.resource}
+ }
+ const revoke=async(used:Awaited<ReturnType<typeof exercise>>)=>{
+  await resources.withdraw(actor,{resourceId:used.head.id,expectedVersion:used.head.version})
+  await assert.rejects(material.read(owner,used.context,used.first),{code:'teloa/version-conflict'})
+ }
+ const checkAfterRestore=async(used:Awaited<ReturnType<typeof exercise>>)=>{
+  const fresh=await start(sessionId),page=await material.list(owner,fresh,{})
+  assert.deepEqual(page.rows.map(row=>row.resourceId),[used.additional.id])
+  await assert.rejects(material.read(owner,fresh,used.first),{code:'teloa/resource-withdrawn'})
+  const rows=(await pool.query('select resource,text,content_hash from teloa_project_knowledge_reads where owner_id=$1 and session_id=$2 and generation=$3 and project_resource_id=$4',[owner,used.context.binding.sessionId,used.context.binding.generation,used.first.projectResourceId])).rows
+  assert.deepEqual(rows.map(row=>[row.resource.id,row.text,row.content_hash]),[[used.first.resourceId,originalKnowledge.saved.version.markdown,originalKnowledge.saved.version.contentHash]])
+ }
+ return {members,conversation,request,original,add,task,exercise,revoke,checkAfterRestore}
 }
 
 for(const packageRestore of [false,true,'adopted'] as const)test(packageRestore==='adopted'?'真实整包回滚恢复独立应用版本，保留运行账号及项目成员撤回':packageRestore?'真实跨升级整包恢复保持在途版本与账号，新工作采用恢复版本，撤权仍阻止全部调用':'真实任务固定原应用与账号；新任务采用当前定义，回退不重建在途任务，撤权仍立即生效',async t=>{
  const calls:string[]=[],server=createServer(async(req,res)=>{for await(const _ of req){}calls.push(req.headers.authorization??'');res.setHeader('content-type','application/json');res.end('{"ok":true}')});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+(server.address() as {port:number}).port,transport=createApplicationHttpTransport()
  try{
   const f=await fixture(),oldPackage=packageRestore==='adopted'?f.next:f.old,nextPackage=packageRestore==='adopted'?await f.importPackage('3.0.0'):f.next,oldVersion=packageRestore==='adopted'?'2.0.0':'1.0.0',nextVersion=packageRestore==='adopted'?'3.0.0':'2.0.0';if(packageRestore==='adopted')await f.change();const oldGrants=await f.connect(oldPackage,origin),nextGrants=await f.connect(nextPackage,origin);await f.grant([applicationGrantRule([...oldGrants,...nextGrants])]);const role=(await f.roles.get(f.owner,f.role.id))!;await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'验证应用版本'})
-  const prepare=async()=>{
-   const r=(await f.roles.get(f.owner,f.role.id))!,task=await new TaskService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{title:'应用版本任务',goal:'核对日志',scope:f.scope},assignee:{roleId:r.id,expectedVersion:r.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:f.owner,sessionId,status:'ready'})
+  const prepare=async(projectTask?:WorkTask)=>{
+   const r=(await f.roles.get(f.owner,f.role.id))!,task=projectTask??await new TaskService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{title:'应用版本任务',goal:'核对日志',scope:f.scope},assignee:{roleId:r.id,expectedVersion:r.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:f.owner,sessionId,status:'ready'})
    await new ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
    const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:(rules,_knowledge,context)=>validateApplicationGrants(context.db,f.owner,{kind:'employee',id:r.id},rules),recheck:async()=>{}}}),run=await runs.prepare(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:r.id,expectedRoleVersion:r.version,sessionId,expectedLinkVersion:1});await runs.claim(f.owner,{runId:run.id})
-   const execute=()=>executeApplicationCall({owner:f.owner,service:async()=>f.app,caller:async(_exec,args)=>{const policy=await runs.toolPolicy(f.owner,{sessionId});if(!policy?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args))throw Error('not allowed');return {id:run.id,roleId:r.id,sessionId}}},{name:applicationCallToolName,callId:randomUUID(),arguments:{application:'example.apps/logs-0',operation:'search',parameters:'{"query":"audit"}'},signal:AbortSignal.timeout(5000)} as Parameters<typeof executeApplicationCall>[1],transport)
-   return {run,execute}
+   const policy=()=>runs.toolPolicy(f.owner,{sessionId})
+   const execute=(operation='search')=>executeApplicationCall({owner:f.owner,service:async()=>f.app,caller:async(_exec,args)=>{const current=await policy();if(!current?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(current.argumentRules,args))throw Error('not allowed');return {id:run.id,roleId:r.id,sessionId}}},{name:applicationCallToolName,callId:randomUUID(),arguments:{application:'example.apps/logs-0',operation,parameters:'{"query":"audit"}'},signal:AbortSignal.timeout(5000)} as Parameters<typeof executeApplicationCall>[1],transport)
+   return {run,policy,execute}
   }
   const projectWork=packageRestore==='adopted'?await prepareProjectWork(t,f):undefined
   const baseline=(await f.current()).revision!,old=await prepare();await old.execute();assert.equal(calls.at(-1),'Bearer test-key-'+oldVersion)
+  const projectInputs=projectWork?await projectWork.exercise(await prepare(projectWork.task)):undefined
   const adopted=packageRestore?undefined:await f.change()
   if(packageRestore){const command={requestId:randomUUID(),loadId:f.load.id,candidateContentId:nextPackage.content.id,expectedMappingHash:f.load.mappingHash,choices:{resources:Object.fromEntries(f.load.items.filter(i=>i.kind==='application').map(i=>[i.localId,'candidate'])),roles:{},relations:'keep' as const,entrypoints:'keep' as const,positioning:'candidate' as const}};try{await f.loads.upgrade(f.owner,command)}catch(error){if(!(error instanceof WorkError)||error.details?.reason!=='industry-application-adoption-review')throw error;await f.loads.upgrade(f.owner,{...command,applicationAdoptionDigest:readIndustryApplicationUpgradePreview(error.details!.applicationAdoptions).digest})}}
   await old.execute();assert.equal(calls.at(-1),'Bearer test-key-'+oldVersion)
@@ -213,6 +274,7 @@ for(const packageRestore of [false,true,'adopted'] as const)test(packageRestore=
   if(packageRestore){
    if(projectWork){
     const {members,add}=projectWork
+    await projectWork.revoke(projectInputs!)
     await members.change(f.owner,{...add,requestId:randomUUID(),expectedRevision:1,changes:[{roleId:f.role.id,state:'removed'}]})
    }
    const service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>f.seal},undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market))
@@ -241,6 +303,7 @@ for(const packageRestore of [false,true,'adopted'] as const)test(packageRestore=
    assert.equal(journal.read(),null)
    if(projectWork){
     const {members,add,conversation,request,original}=projectWork
+    await projectWork.checkAfterRestore(projectInputs!)
     await members.change(f.owner,add)
     assert.deepEqual(await conversation.reserve(f.owner,request),original)
     const role=(await f.roles.get(f.owner,f.role.id))!

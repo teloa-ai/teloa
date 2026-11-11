@@ -5,7 +5,7 @@ import {projectRuntimeSettingsInput,projectMembershipInput,projectRuntimeUuid,pr
 import {BusinessScopeService} from './business-scopes.ts'
 import {ProjectContextService,subscribeProjectContextChanges} from './project-context.ts'
 import {ProjectPersonalMemoryService,subscribePersonalMemoryChanges} from './project-personal-memory.ts'
-import {requireProjectEmployee,subscribeProjectEmployeeChanges,projectWorkIds} from './project-employees.ts'
+import {conversationTaskProjectOrigin,requireProjectEmployee,subscribeProjectEmployeeChanges,projectWorkIds} from './project-employees.ts'
 import {assertProjectNewWork} from './project-work-admission.ts'
 import {initializeProjectKnowledge} from './project-knowledge.ts'
 import {authorizeProjectArtifact} from './project-artifacts.ts'
@@ -150,6 +150,10 @@ export class ProjectRuntimeService{
   if(!parentMessageId)return undefined
   const parent=(await db.query("select project_id,memory_mode,sources,generation from teloa_project_context_uses where owner_id=$1 and session_id=$2 and message_id=$3 and stage='dispatched' and request_key<>'context-check' and request_key not like 'project-memory:%' order by created_at,id limit 1",[owner,parentSessionId,parentMessageId])).rows[0] as (Pick<MembershipRow,'project_id'|'memory_mode'|'generation'>&{sources:ProjectContextUseSource[]})|undefined
   if(!parent)return undefined
+  if(actor.kind==='task'&&actor.taskId){
+   const origin=await conversationTaskProjectOrigin(db,owner,actor.taskId,parentSessionId)
+   if(origin&&origin.projectId!==parent.project_id)throw stale()
+  }
   const project=parent.project_id?await this.project(db,owner,parent.project_id):null
   if(project&&!this.actorAllowed(actor,project.definition.scope))throw new WorkError('teloa/forbidden','派生工作的执行者不能读取项目业务。')
   if(project)await this.employeeVersion(db,owner,project.id,actor)

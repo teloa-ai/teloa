@@ -24,6 +24,7 @@ export type BusinessReassignmentSnapshot={
  oldSessionId:string;scope:string;
  oldContext:{version:number;roleId:string|null};
  newContext:{version:number;roleId:string|null};
+ project?:{projectId:string;bindingVersion:number;memberVersion:number};
  oldTarget:{roleId:string;roleVersion:number;name:string};
  oldRoleCurrent:{version:number;state:'active'|'paused'|'retired'}|null;
  newTarget:{roleId:string;roleVersion:number;name:string};
@@ -98,7 +99,12 @@ export function readBusinessReassignmentInstruction(input:unknown):BusinessReass
  return {requestId,sessionId:session(row.sessionId),messageId:text(row.messageId,200),messageSeq:Number(row.messageSeq),sourceText:text(row.sourceText,7400),selection}
 }
 
-const snapshotKeys=['instruction','oldSessionId','scope','oldContext','newContext','oldTarget','oldRoleCurrent','newTarget','responsibility','title','goal','sourceText','reference','applicationTargets'] as const
+const snapshotKeys=['instruction','oldSessionId','scope','oldContext','newContext','project','oldTarget','oldRoleCurrent','newTarget','responsibility','title','goal','sourceText','reference','applicationTargets'] as const
+function project(value:unknown):NonNullable<BusinessReassignmentSnapshot['project']>{
+ const row=taskInput(value,['projectId','bindingVersion','memberVersion'])
+ if(!version(row.bindingVersion)||!version(row.memberVersion))return invalid()
+ return {projectId:uuid(row.projectId),bindingVersion:row.bindingVersion,memberVersion:row.memberVersion}
+}
 function applicationTargets(value:unknown):BusinessReassignmentApplicationTargets{
  const row=taskInput(value,['originalTask','inherited','requested','reconfirmation'])
  let originalTask:BusinessReassignmentApplicationTargets['originalTask']=null
@@ -128,6 +134,7 @@ function snapshotBody(input:unknown):Omit<BusinessReassignmentSnapshot,'snapshot
  return {
   instruction,oldSessionId:session(row.oldSessionId),scope:businessScope,
   oldContext:context(row.oldContext),newContext:context(row.newContext),
+  ...(row.project===undefined?{}:{project:project(row.project)}),
   oldTarget,oldRoleCurrent:currentRole(row.oldRoleCurrent),newTarget,
   responsibility:responsibility(row.responsibility),title,goal,
   ...(sourceText===undefined?{}:{sourceText}),...(reference===undefined?{}:{reference}),
