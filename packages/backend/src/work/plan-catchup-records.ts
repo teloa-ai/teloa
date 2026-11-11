@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {WorkError,readPlanCatchupConfirm,readPlanCatchupReceipt,readPlanCatchupReceiptItem,type PlanCatchupConfirm,type PlanCatchupReceipt} from '@teloa/contract'
 
 export const catchupHash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -9,7 +10,7 @@ export type StoredCatchupBatch={id:string;ownerId:string;planId:string;planVersi
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 const positive=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>0
 
-export async function initializePlanCatchupRecords(pool:Pool):Promise<void>{await pool.query(`
+export async function initializePlanCatchupRecords(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create unique index if not exists teloa_plan_occurrences_owner_identity on teloa_plan_occurrences(owner_id,id);
  create unique index if not exists teloa_plan_recovery_owner_identity on teloa_plan_recovery_boundaries(owner_id,id);
  create table if not exists teloa_plan_catchup_batches(
@@ -25,7 +26,9 @@ export async function initializePlanCatchupRecords(pool:Pool):Promise<void>{awai
   foreign key(owner_id,batch_id) references teloa_plan_catchup_batches(owner_id,id),foreign key(owner_id,claim_id) references teloa_plan_occurrences(owner_id,id),foreign key(owner_id,boundary_id) references teloa_plan_recovery_boundaries(owner_id,id)
  );
  create index if not exists teloa_plan_catchup_plan_history on teloa_plan_catchup_batches(owner_id,plan_id,created_at desc,id desc);
- create or replace function teloa_plan_catchup_immutable() returns trigger language plpgsql as $$ begin raise exception 'catchup identity and authorization are immutable'; end $$;
+ create or replace function teloa_plan_catchup_immutable() returns trigger language plpgsql as $$ begin
+  if TG_TABLE_NAME='teloa_plan_catchup_batches' then ${artifactPurgeDeleteAdmission(['id'])} else ${artifactPurgeDeleteAdmission(['owner_id','batch_id','origin_key'])} end if;
+  raise exception 'catchup identity and authorization are immutable'; end $$;
  create or replace trigger teloa_plan_catchup_batches_immutable before update or delete on teloa_plan_catchup_batches for each row execute function teloa_plan_catchup_immutable();
  create or replace trigger teloa_plan_catchup_claims_immutable before update or delete on teloa_plan_catchup_claims for each row execute function teloa_plan_catchup_immutable();
 `)}

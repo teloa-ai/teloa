@@ -671,7 +671,8 @@ export class PlanOccurrenceService{
  }
  async pending(owner:string):Promise<PlanOccurrence[]>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
-  const rows=await this.pool.query(occurrenceOverview+' where o.owner_id=$1 and not exists(select 1 from teloa_plan_task_links l where l.claim_id=o.id) order by o.scheduled_at,o.id',[owner])
+  const rows=await this.pool.query(occurrenceOverview+` where o.owner_id=$1 and not exists(select 1 from teloa_plan_task_links l where l.claim_id=o.id)
+   and not exists(select 1 from teloa_plans p join teloa_team_purge_fences f on f.owner_id=p.owner_id and f.scope=p.scope where p.id=o.plan_id and p.owner_id=o.owner_id) order by o.scheduled_at,o.id`,[owner])
   return rows.rows.map(observedOccurrence).filter(({occurrence})=>!occurrence.invalidated).map(({occurrence})=>occurrence)
  }
  async executionHistory(owner:string,input:unknown):Promise<PlanExecutionHistoryPage>{
@@ -758,6 +759,7 @@ export class PlanOccurrenceService{
    if(stamp(prior.claimed_at)!==cursor.claimedAt)throw invalid()
   }
   const rows=(await this.pool.query(occurrenceOverview+` where o.owner_id=$1 and not exists(select 1 from teloa_plan_task_links l where l.claim_id=o.id)
+   and not exists(select 1 from teloa_plans p join teloa_team_purge_fences f on f.owner_id=p.owner_id and f.scope=p.scope where p.id=o.plan_id and p.owner_id=o.owner_id)
    and ($2::timestamptz is null or (o.claimed_at,o.id)>($2::timestamptz,$3::uuid)) order by o.claimed_at,o.id limit $4`,[owner,cursor?.claimedAt??null,cursor?.claimId??null,value.limit+1])).rows
   const items:PlanOccurrence[]=[],errors:{claimId:string;planId?:string;code:'teloa/storage-corrupt'}[]=[],page=rows.slice(0,value.limit)
   let next:PlanExecutionCursor|undefined
@@ -788,6 +790,7 @@ export class PlanOccurrenceService{
    select o.*,l.owner_id as linked_owner_id,l.task_request_id as linked_request_id,l.task_id as linked_task_id
    from teloa_plan_occurrences o join teloa_plan_task_links l on l.claim_id=o.id
    where o.owner_id=$1 and ($2::timestamptz is null or (o.claimed_at,o.id)>($2::timestamptz,$3::uuid))
+    and not exists(select 1 from teloa_plans p join teloa_team_purge_fences f on f.owner_id=p.owner_id and f.scope=p.scope where p.id=o.plan_id and p.owner_id=o.owner_id)
    order by o.claimed_at,o.id limit $4
   ) select page.*,
    row_to_json(t) as task_record,t.created_at as task_created_at,t.updated_at as task_updated_at,

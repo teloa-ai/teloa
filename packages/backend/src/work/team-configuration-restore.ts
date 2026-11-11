@@ -1,5 +1,6 @@
 import {TeamAutomationConfigurationRestore,type PreparedTeamAutomationRestoration} from './team-configuration-automation-restore.ts'
 import type {Pool,PoolClient} from 'pg'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {WorkError,compareTeamConfiguration,readTeamConfigurationRestoreRequest,readTeamConfigurationRestoreConfirm,readTeamConfigurationRestorePreview,readTeamConfigurationRestoreReceipt,type TeamConfigurationRestoreRequest,type TeamConfigurationRestoreConfirm,type TeamConfigurationRestorePreview,type TeamConfigurationRestoreReceipt,type TeamConfigurationRestoreBlocker,type TeamConfigurationRestoreEmployee,applicationRestoreRoles,supportsApplicationRestoration,teamPackageApplicationRestoreKeys,teamPackageSkillRestoreKeys,teamPackageKnowledgeRestoreKeys} from '@teloa/contract'
 import {TeamConfigurationRevisionService,beginTeamConfigurationChange,finishTeamConfigurationChange,type TeamConfigurationActor,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {teamConfigurationHash,readTeamConfigurationCompositionInTransaction} from './team-configuration-composition.ts'
@@ -16,7 +17,7 @@ import {TeamPackageRestorationPlanner,type PreparedTeamPackageRestoration} from 
 import {assertTeamLoadChange} from './team-work-lifecycle.ts'
 
 export type TeamConfigurationRestoreAuthority={authorize:(actor:TeamConfigurationActor,request:Readonly<TeamConfigurationRestoreConfirm>)=>Promise<WorkAccessLease>}
-export async function initializeTeamConfigurationRestores(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeTeamConfigurationRestores(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create table if not exists teloa_team_configuration_restores(
   owner_id text not null,request_id uuid not null,scope text not null,target_version integer not null,result_version integer not null,
   request_spec jsonb not null,request_hash text not null,receipt jsonb not null,receipt_hash text not null,created_at timestamptz not null,
@@ -25,7 +26,7 @@ export async function initializeTeamConfigurationRestores(pool:Pool):Promise<voi
   foreign key(owner_id,scope,result_version) references teloa_team_configuration_revisions(owner_id,scope,version),
   check(target_version>0 and result_version>target_version),check(request_hash~'^[a-f0-9]{64}$' and receipt_hash~'^[a-f0-9]{64}$')
  );
- create or replace function teloa_reject_team_configuration_restore_mutation() returns trigger language plpgsql as $$ begin raise exception 'team configuration restores are immutable'; end $$;
+ create or replace function teloa_reject_team_configuration_restore_mutation() returns trigger language plpgsql as $$ begin ${artifactPurgeDeleteAdmission(['owner_id','request_id'])} raise exception 'team configuration restores are immutable'; end $$;
  drop trigger if exists teloa_team_configuration_restore_immutable on teloa_team_configuration_restores;
  create trigger teloa_team_configuration_restore_immutable before update or delete on teloa_team_configuration_restores for each row execute function teloa_reject_team_configuration_restore_mutation();
 `)}

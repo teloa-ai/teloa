@@ -1,8 +1,7 @@
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
-import {Pool} from './postgres-test-lifecycle.ts'
+import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {randomUUID,createHash} from 'node:crypto'
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
@@ -20,22 +19,22 @@ const feature=await import('../src/work/notification-deliveries.ts').catch(()=>n
 let container:StartedPostgreSqlContainer,pool:Pool
 
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeRoles(pool);await initializeTasks(pool);await initializePlanOccurrences(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool)
  await feature!.initializeNotificationDeliveries(pool)
 },{timeout:180_000})
-after(async()=>{await pool?.end();await container?.stop()})
+after(async()=>{await pool?.end();await stopTestContainer(container)})
 
 async function terminal(policy:PlanNotificationPolicy,reason:string){
- const owner=randomUUID(),now='2026-09-13T01:00:00.000Z',identity={id:randomUUID,now:()=>now}
+ const owner=randomUUID();let now='2026-09-13T00:00:00.000Z';const identity={id:randomUUID,now:()=>now}
  const role=await new RoleService(pool,identity).create(owner,{requestId:randomUUID(),fields:{name:'资料核对岗',kind:'employee',scopes:['general'],duty:'核对资料',dataScope:'本人授权资料',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'investigator'}}})
  await pool.query("update teloa_roles set state='active',version=2 where id=$1",[role.id])
  const plans=new PlanService(pool,identity),created=await plans.create(owner,{requestId:randomUUID(),fields:{title:'每日资料核对',goal:'核对新增资料',scope:'general',dataScope:'本人授权资料',delivery:'变化与待核对项',roleId:role.id,expectedRoleVersion:2,trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'},notificationPolicy:policy},source:{kind:'manual'}})
  const plan=await plans.change(owner,{planId:created.id,requestId:randomUUID(),expectedVersion:1,action:'enable'})
  const occurrences=new PlanOccurrenceService(pool,{id:randomUUID});await occurrences.recover(owner,{planId:plan.id,now:'2026-09-13T00:00:00.000Z'})
+ now='2026-09-13T01:00:00.000Z' // 启用后的第一个未来时刻；恢复不能倒退已建立的调度边界。
  const occurrence=(await occurrences.claim(owner,{planId:plan.id,now})).occurrence!
  const {task}=await occurrences.dispatchTask(owner,{claimId:occurrence.id,taskRequestId:occurrence.taskRequestId,now})
  const sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,sessionId,ownerId:owner,status:'ready'})

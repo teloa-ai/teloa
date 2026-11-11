@@ -1,4 +1,6 @@
 import type {Pool,PoolClient} from 'pg'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
+import {teamPurgeConfigurationAdapters} from './team-purge-configuration-adapters.ts'
 import {WorkError,isBusinessScopeKey,taskInput,roleDefinition,readTeamConfigurationRevision,readTeamConfigurationChange,teamConfigurationSummary,type TeamConfigurationComposition,type TeamConfigurationChange,type TeamConfigurationRevision,type TeamConfigurationHistory} from '@teloa/contract'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
@@ -17,7 +19,7 @@ function authorize(actor:TeamConfigurationActor,scope:unknown):asserts scope is 
  if(!actor||typeof actor.ownerId!=='string'||!actor.ownerId.trim()||actor.ownerId.length>128||!Array.isArray(actor.scopeIds)||!isBusinessScopeKey(scope)||!actor.scopeIds.includes(scope))throw new WorkError('teloa/forbidden','只能读取获准业务的资源组合修订。')
 }
 
-export async function initializeTeamConfigurationRevisions(pool:Pool):Promise<void>{await initializeTeamPurgeCommands(pool);await pool.query(`
+export async function initializeTeamConfigurationRevisions(pool:Pool):Promise<void>{await initializeTeamPurgeCommands(pool);await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  select pg_advisory_xact_lock(hashtextextended('teloa-team-configuration-revisions:'||current_schema(),0));
  create table if not exists teloa_team_configuration_revisions(
   owner_id text not null,scope text not null,version integer not null check(version>0),
@@ -79,7 +81,9 @@ export async function initializeTeamConfigurationRevisions(pool:Pool):Promise<vo
  ${teamConfigurationInstanceTables.map(({table,refs})=>`if to_regclass('${table}') is not null and not exists(select 1 from pg_constraint where conrelid='${refs}'::regclass and conname='${refs}_instance') then
  alter table ${refs} add constraint ${refs}_instance foreign key(instance_id) references ${table}(id);end if;`).join('\n')}
  end $$;
- create or replace function teloa_team_configuration_immutable() returns trigger language plpgsql as $$ begin raise exception 'team configuration history is immutable'; end $$;
+ create or replace function teloa_team_configuration_immutable() returns trigger language plpgsql as $$ begin
+  ${teamPurgeConfigurationAdapters.map(a=>`if TG_TABLE_NAME='${a.table}' then ${artifactPurgeDeleteAdmission(a.keys)} end if;`).join('\n')}
+  raise exception 'team configuration history is immutable'; end $$;
  do $$ declare relation text; begin
  foreach relation in array array['teloa_team_configuration_revisions','teloa_team_configuration_skill_refs','teloa_team_configuration_knowledge_refs','teloa_team_configuration_connection_refs','teloa_team_configuration_plan_refs','teloa_team_configuration_plan_source_refs',${teamConfigurationInstanceTables.map(({refs})=>`'${refs}'`).join(',')}] loop
  if not exists(select 1 from pg_trigger where tgrelid=relation::regclass and tgname='teloa_team_configuration_immutable') then

@@ -94,6 +94,7 @@ export class NotificationDeliveryService{
     from teloa_plan_occurrences o join teloa_plan_task_links l on l.claim_id=o.id
     join teloa_tasks t on t.id=l.task_id join teloa_task_runs r on r.owner_id=o.owner_id and r.request_id=o.id
     where o.owner_id=$1 and r.state in ('ended','configuration_failed')
+      and not exists(select 1 from teloa_plans p join teloa_team_purge_fences f on f.owner_id=p.owner_id and f.scope=p.scope where p.id=o.plan_id and p.owner_id=o.owner_id)
       and ((o.snapshot #> '{fields,notificationPolicy}') is not null and
            (jsonb_typeof(o.snapshot #> '{fields,notificationPolicy}')<>'string' or o.snapshot #>> '{fields,notificationPolicy}' not in ('always','attention','failure','silent'))
        or o.snapshot #>> '{fields,notificationPolicy}'='always'
@@ -133,7 +134,8 @@ export class NotificationDeliveryService{
   try{
    await db.query('begin')
    const updated=(await db.query(`update teloa_notification_deliveries set status='delivering',attempts=attempts+1,attempt_token=$4,lease_expires_at=$5,receipt=null,error=null,updated_at=$3
-    where id=$1 and owner_id=$2 and (status in ('pending','failed') or status='delivering' and lease_expires_at<=$3) returning *`,[value.deliveryId,owner,now,attemptToken,leaseExpiresAt])).rows[0]
+    where id=$1 and owner_id=$2 and (status in ('pending','failed') or status='delivering' and lease_expires_at<=$3)
+     and not exists(select 1 from teloa_plans p join teloa_team_purge_fences f on f.owner_id=p.owner_id and f.scope=p.scope where p.id=teloa_notification_deliveries.plan_id and p.owner_id=teloa_notification_deliveries.owner_id) returning *`,[value.deliveryId,owner,now,attemptToken,leaseExpiresAt])).rows[0]
    if(updated){const result=read(updated);await db.query('commit');return result}
    const stored=(await db.query('select * from teloa_notification_deliveries where id=$1',[value.deliveryId])).rows[0]
    if(!stored||stored.owner_id!==owner)throw new WorkError('teloa/forbidden','通知投递不存在或不属于当前本人。')

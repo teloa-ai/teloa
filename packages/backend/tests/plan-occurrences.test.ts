@@ -1,9 +1,8 @@
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
-import {Pool,type QueryResult} from './postgres-test-lifecycle.ts'
+import {Pool,stopTestContainer,type QueryResult} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {initializeMarketContents,MarketContentStore} from '../src/market/content-store.ts'
 import {initializeTasks,TaskService} from '../src/work/tasks.ts'
@@ -35,15 +34,14 @@ const schedule={kind:'schedule' as const,cadence:'daily' as const,weekday:1,time
 const source={kind:'manual' as const}
 
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeResources(pool);await initializeArtifactSnapshots(pool);
  await initializeMarketContents(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializePlans(pool);await initializeTasks(pool);await initializePlanOccurrences(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeRoleDailyLogs(pool)
  await initializeArtifacts(pool);await initializeBusinessData(pool);await initializeBusinessTasks(pool);await initializeSecurityRequests(pool);await initializeSecurityActions(pool);await initializeSecurityApprovals(pool)
 },{timeout:180_000})
-after(async()=>{await pool?.end();await container?.stop()})
+after(async()=>{await pool?.end();await stopTestContainer(container)})
 
 async function activePlan(owner:string,enabledAt='2026-09-11T00:00:00.000Z',options:{title?:string;scope?:string;notificationPolicy?:PlanNotificationPolicy}={}){
  const identity={id:randomUUID,now:()=>enabledAt},roles=new RoleService(pool,identity)

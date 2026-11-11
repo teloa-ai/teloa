@@ -1,9 +1,8 @@
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
-import {Pool,type PoolClient} from './postgres-test-lifecycle.ts'
+import {Pool,stopTestContainer,type PoolClient} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
 import {initializeMarketContents,MarketContentStore} from '../src/market/content-store.ts'
@@ -27,13 +26,12 @@ test('来源会话原子保存、请求重放保持同一计划，跨本人或�
 })
 
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeRoles(pool);await initializeMarketContents(pool);await initializePlans(pool)
 },{timeout:180_000})
-after(async()=>{await pool?.end();await container?.stop()})
+after(async()=>{await pool?.end();await stopTestContainer(container)})
 /** 服务端自建入口：系统计划不经人类 `create`，调用方自己开事务。 */
 const inTransaction=async<T>(run:(client:PoolClient)=>Promise<T>):Promise<T>=>{
  const client=await pool.connect()

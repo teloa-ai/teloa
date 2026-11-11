@@ -1,4 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {WorkError,nextScheduleOccurrence,isScheduledOccurrenceId,readPlanMissedWork,type PlanMissedWork,type ScheduleTrigger,type PlanWorkDefinition} from '@teloa/contract'
 
 type RecoveryPlan={id:string;ownerId:string;version:number;configVersion:number;trigger:ScheduleTrigger;updatedAt:string;workDefinition?:Pick<PlanWorkDefinition,'triggers'>}
@@ -7,7 +8,7 @@ const corrupt=()=>new WorkError('teloa/storage-corrupt','计划恢复位置或�
 const stamp=(value:unknown):string=>{if(!(value instanceof Date)||!Number.isFinite(value.getTime()))throw corrupt();return value.toISOString()}
 
 /** 独立的接收顺序不取决于来源时间或事务提交顺序；默认 CACHE 1，事件与恢复共用。 */
-export async function initializePlanRecoveryBoundaries(pool:Pool):Promise<void>{await pool.query(`
+export async function initializePlanRecoveryBoundaries(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create sequence if not exists teloa_work_event_sequence as bigint;
  create table if not exists teloa_plan_schedule_state(
   plan_id uuid primary key,owner_id text not null,plan_version integer not null check(plan_version>0),config_version integer not null check(config_version>0),
@@ -25,7 +26,7 @@ export async function initializePlanRecoveryBoundaries(pool:Pool):Promise<void>{
  );
  create index if not exists teloa_plan_recovery_current on teloa_plan_recovery_boundaries(owner_id,plan_id,config_version,event_sequence desc);
  create index if not exists teloa_plan_recovery_schedule on teloa_plan_recovery_boundaries(owner_id,plan_id,schedule_from) where schedule_from is not null;
- create or replace function teloa_plan_recovery_immutable() returns trigger language plpgsql as $$ begin raise exception 'plan recovery boundary is immutable'; end $$;
+ create or replace function teloa_plan_recovery_immutable() returns trigger language plpgsql as $$ begin ${artifactPurgeDeleteAdmission(['id'])} raise exception 'plan recovery boundary is immutable'; end $$;
  create or replace trigger teloa_plan_recovery_boundaries_immutable before update or delete on teloa_plan_recovery_boundaries for each row execute function teloa_plan_recovery_immutable();
 `)}
 

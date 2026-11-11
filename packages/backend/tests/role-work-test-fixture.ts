@@ -1,6 +1,5 @@
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer} from '@testcontainers/postgresql'
 import {RoleService,initializeRoles} from '../src/work/roles.ts'
@@ -15,8 +14,7 @@ import {testRoleResponsibility} from './role-test-fixture.ts'
 export const identity={id:randomUUID,now:()=>new Date().toISOString()}
 export const ownerAuthority={authorize:async()=>({assertCurrent(){}})}
 export async function setupRoleWork(){
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  const container=await new PostgreSqlContainer('postgres:17-alpine').start(),pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool)
  await initializeTasks(pool);await pool.query('alter table teloa_tasks add column if not exists content_version integer not null default 1 check(content_version>0)')

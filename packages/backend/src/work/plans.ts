@@ -210,7 +210,8 @@ export class PlanService{
    const row=object(value.cursor,['id']);if(!uuid(row.id))throw invalid();cursor=row.id
    if(!(await this.pool.query('select id from teloa_plans where id=$1 and owner_id=$2',[cursor,ownerId])).rowCount)throw new WorkError('teloa/forbidden','计划扫描游标不存在或不属于当前本人。')
   }
-  const rows=(await this.pool.query('select * from teloa_plans where owner_id=$1 and ($2::uuid is null or id>$2::uuid) order by id limit $3',[ownerId,cursor??null,limit+1])).rows
+  const rows=(await this.pool.query(`select p.* from teloa_plans p where owner_id=$1 and ($2::uuid is null or id>$2::uuid)
+   and not exists(select 1 from teloa_team_purge_fences f where f.owner_id=p.owner_id and f.scope=p.scope) order by id limit $3`,[ownerId,cursor??null,limit+1])).rows
   const entries=rows.slice(0,limit).map(row=>{
    if(!uuid(row.id)||row.owner_id!==ownerId)throw corrupt()
    try{return {id:row.id,plan:readStoredPlan(row)}}

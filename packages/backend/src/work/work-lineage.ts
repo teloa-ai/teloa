@@ -6,7 +6,7 @@ import {WorkError,readWorkLineage,readWorkSource,type WorkLineage,type WorkSourc
 import {readStoredTask} from './tasks.ts'
 import {conversationTaskRequest,type ConversationTaskIdentity} from './conversation-task-request.ts'
 import {defaultWorkBudgetPolicy} from './work-budget.ts'
-import {initializeTeamPurgeDatabaseAdmission} from './team-purge-database-admission.ts'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 export {readWorkLineage,readWorkSource} from '@teloa/contract'
 
 type Database=Pick<Pool,'query'>
@@ -57,6 +57,7 @@ export async function initializeWorkLineage(pool:Pool):Promise<void>{await initi
  create index if not exists teloa_task_work_lineage_round on teloa_task_work_lineage(owner_id,round_control_id,task_id);
  create index if not exists teloa_task_work_lineage_definition on teloa_task_work_lineage(owner_id,definition_control_id,task_id) where definition_control_id is not null;
  create or replace function teloa_reject_work_lineage_mutation() returns trigger language plpgsql as $$ begin
+  if TG_TABLE_NAME='teloa_work_plan_bindings' then ${artifactPurgeDeleteAdmission(['owner_id','plan_id','config_version'])} end if;
   if TG_TABLE_NAME='teloa_task_work_lineage' and TG_OP='DELETE' then
    if teloa_team_purge_row_admitted(TG_TABLE_NAME,to_jsonb(old),jsonb_build_object('owner_id',old.owner_id,'task_id',old.task_id)) then return old;end if;
   end if;

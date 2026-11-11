@@ -322,3 +322,5 @@ export {ManagedMcpUsageService} from './work/managed-mcp-usage.ts'
 export * from './work/application-proxy-credentials.ts'
 
 export {prepareTeamPurgeRunRecords,type TeamPurgeRunRecords} from './work/team-purge-run-records.ts'
+export {prepareTeamPurgePlanRecords,type TeamPurgePlanRecords} from './work/team-purge-plan-records.ts'
+export {prepareTeamPurgeConfigurationHistory,type TeamPurgeConfigurationHistory} from './work/team-purge-configuration-history.ts'
