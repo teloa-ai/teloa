@@ -13,6 +13,13 @@ import type {IndustryLoadUnloadBlocker} from './industry-loads.ts'
 const corrupt=()=>new WorkError('teloa/storage-corrupt','升级所涉及的计划来源或固定执行不完整。')
 const has=(tables:Set<string>,...names:string[])=>names.every(name=>tables.has(name))
 
+export async function plansUsingIndustryLoad(db:PoolClient,owner:string,loadId:string,tables:Set<string>,lock:boolean){
+ if(!has(tables,'teloa_plans','teloa_industry_plan_sources'))return []
+ return (await db.query(`select p.id,p.version,p.config_version,p.state,p.trigger_retirement from teloa_plans p
+  join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id
+  where p.owner_id=$1 and ${planSelectedLoad()}=$2 and p.state<>'archived' order by p.id${lock?' for update of p':''}`,[owner,loadId])).rows
+}
+
 /** 已有任务只有在实际运行已经固定之后才能并存；尚未准备的领取继续等待，不隐式取消或补造执行。 */
 export async function industryUpgradePlanBlockers(db:PoolClient,owner:string,loadId:string,tables:Set<string>):Promise<IndustryLoadUnloadBlocker[]>{
  if(!has(tables,'teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks'))return []

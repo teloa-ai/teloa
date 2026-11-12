@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,industryUpdateCanonical,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketLibraryEntry,readMarketLibraryReceipt,readMarketTaxonomy,readMarketResourceIdentity,type MarketLibraryEntry,type MarketLibraryItem,type MarketLibraryInspection,type MarketLibraryReceipt,type MarketLibraryPage,type MarketLibraryKind} from '@teloa/contract'
+import {WorkError,industryUpdateCanonical,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketLibraryEntry,readMarketLibraryReceipt,readMarketTaxonomy,readMarketResourceIdentity,type MarketLibraryEntry,type MarketLibraryItem,type MarketLibraryInspection,type MarketLibraryReceipt,type MarketLibraryPage,type MarketLibraryKind,type MarketResourceIdentity} from '@teloa/contract'
 import {validateManifest,type MarketContent,type MarketContentStore} from './content-store.ts'
 import {prepareMarketKnowledgeInTransaction} from '../capabilities/market-knowledge.ts'
 
@@ -20,6 +20,13 @@ function stored(row:Record<string,unknown>,owner:string):MarketLibraryEntry{
 export async function readInstalledMarketLibraryEntries(db:Pick<Pool,'query'>,owner:string,ids:readonly string[]):Promise<MarketLibraryEntry[]>{
  const {rows}=await db.query('select * from teloa_market_library_entries where owner_id=$1 and id=any($2::uuid[]) order by id',[owner,ids])
  if(rows.length!==ids.length)throw new WorkError('teloa/not-found','所选资源尚未安装到本人的资源库。')
+ return rows.map(row=>stored(row,owner))
+}
+
+export async function readInstalledMarketReleases(db:Pick<Pool,'query'>,owner:string,identities:readonly MarketResourceIdentity[]):Promise<MarketLibraryEntry[]>{
+ if(!identities.length)return []
+ const {rows}=await db.query("select * from teloa_market_library_entries where owner_id=$1 and entry->'identity'=any($2::jsonb[]) order by installed_at desc,id desc",
+  [owner,identities.map(identity=>JSON.stringify(identity))])
  return rows.map(row=>stored(row,owner))
 }
 

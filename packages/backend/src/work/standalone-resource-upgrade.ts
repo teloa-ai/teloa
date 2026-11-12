@@ -6,11 +6,10 @@ import {marketResourceArtifactHash} from '../market/resource-releases.ts'
 import type {IndustryLoadRecord} from './industry-loads.ts'
 import type {IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 import {detachTableByKind,presentTables} from './industry-load-retire.ts'
-import {industryUpgradePlanBlockers} from './industry-upgrade-plans.ts'
-import {assertStandaloneMcpReplacement} from './industry-upgrade-runs.ts'
+import {industryUpgradePlanBlockers,plansUsingIndustryLoad} from './industry-upgrade-plans.ts'
+import {assertMcpReplacements} from './industry-upgrade-runs.ts'
 import {readIndustryExecutionToolDefinition} from './industry-execution-tool-source.ts'
 import {previewIndustrySkillUpgrade} from './industry-skill-upgrade.ts'
-import {planSelectedLoad} from './plan-industry-selection.ts'
 
 type Resource=ReturnType<typeof validateManifest>['resources'][number]
 type Candidate=Pick<ReturnType<typeof teamResourceAdoptionContent>,'resources'>
@@ -81,13 +80,10 @@ export async function prepareStandaloneResourceUpgrade(db:PoolClient,owner:strin
  }
  const tables=current.items.some(item=>item.kind==='plan')?
   await presentTables(db,['teloa_plans','teloa_industry_plan_sources','teloa_plan_occurrences','teloa_tasks','teloa_task_runs','teloa_plan_task_links']):new Set<string>()
- const plans=tables.has('teloa_plans')&&tables.has('teloa_industry_plan_sources')?(await db.query(`
-  select p.id,p.version,p.config_version,p.state,p.trigger_retirement from teloa_plans p
-   join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id
-   where p.owner_id=$1 and ${planSelectedLoad()}=$2 and p.state<>'archived' order by p.id${lock?' for update of p':''}`,[owner,current.id])).rows:[]
+ const plans=await plansUsingIndustryLoad(db,owner,current.id,tables,lock)
  const blockers=await industryUpgradePlanBlockers(db,owner,current.id,tables)
  if(blockers.length)throw new WorkError('teloa/conflict','此自动化仍有尚未固定执行版本或结果未知的工作，请先处理这些工作。',{blockers})
- await assertStandaloneMcpReplacement(db,owner,current,choices)
+ await assertMcpReplacements(db,owner,current,choices)
  const skills=await previewIndustrySkillUpgrade(db,owner,current,{id:original.id,hash:original.hash},choices,lock,employee?{snapshot:employee.snapshot,carriedFrom:carried}:undefined)
  return {choices,carried,detach,tables,plans,skills,sourceChange,dependenciesChanged,plansToPause:plans.filter(plan=>plan.state==='active'&&!plan.trigger_retirement).length,
   connectionsToPrepare:candidate.resources.filter(resource=>connectorKinds.some(kind=>kind===resource.kind)&&

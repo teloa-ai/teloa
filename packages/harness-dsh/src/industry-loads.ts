@@ -1,12 +1,17 @@
 import {readIndustryUnloadProgress,readIndustryUnloadRequest,readIndustryUnloadCancellation,type IndustryUnloadCancellation} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
 import {isIndustryPackageConnectorKind,isIndustryPackageDefinitionKind,readIndustryDefinitionSource} from '@teloa/contract'
+import {
+ readIndustryConnectorAdoption,readIndustryConnectorCandidates,readIndustryConnectorPreview,readIndustryConnectorPreviewRequest,
+ type IndustryConnectorCandidates,type IndustryConnectorPreview,
+} from '@teloa/contract'
 import {WorkError,isRecord,isMarketTeamResourceKind,industryResourceModelDependencies,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,readIndustryConfigurationReviewRequest,taskInput} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadPage} from '@teloa/backend'
 import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
 
-type Ports={cancelUnload?:(owner:string,input:unknown)=>Promise<unknown>;previewKnowledgeReset?:(owner:string,input:unknown)=>Promise<unknown>;create:(owner:string,input:unknown,management?:ResourceManagementAuthorization)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown,scope?:string)=>Promise<unknown>;unload:(owner:string,input:unknown)=>Promise<unknown>;upgrade:(owner:string,input:unknown)=>Promise<unknown>}
-export const industryLoadEndpoints=['industry-loads/create','industry-loads/get','industry-loads/list','industry-loads/unload','industry-loads/cancel-unload','industry-loads/upgrade','industry-loads/knowledge-reset-preview'] as const
+type Ports={cancelUnload?:(owner:string,input:unknown)=>Promise<unknown>;previewKnowledgeReset?:(owner:string,input:unknown)=>Promise<unknown>;connectorCandidates?:(owner:string,input:unknown)=>Promise<unknown>;previewConnectorAdoption?:(owner:string,input:unknown)=>Promise<unknown>;create:(owner:string,input:unknown,management?:ResourceManagementAuthorization)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown,scope?:string)=>Promise<unknown>;unload:(owner:string,input:unknown)=>Promise<unknown>;upgrade:(owner:string,input:unknown)=>Promise<unknown>}
+export const industryConnectorAdoptionEndpoints=['industry-loads/connector-candidates','industry-loads/connector-adoption-preview'] as const
+export const industryLoadEndpoints=['industry-loads/create','industry-loads/get','industry-loads/list','industry-loads/unload','industry-loads/cancel-unload','industry-loads/upgrade','industry-loads/knowledge-reset-preview',...industryConnectorAdoptionEndpoints] as const
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const text=(value:unknown,max:number):value is string=>typeof value==='string'&&!!value.trim()&&value.length<=max
 const positive=(value:unknown):value is number=>Number.isSafeInteger(value)&&Number(value)>0&&Number(value)<=2147483647
@@ -48,9 +53,9 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
    if(item.carriedFrom!==undefined&&(!upgrade&&!restoration||restoration&&!(restorableInstanceKinds as readonly unknown[]).includes(item.kind)||!uuid(item.carriedFrom)||carried.has(item.carriedFrom.toLowerCase())))throw invalid()
    if(item.carriedFrom!==undefined)carried.add(item.carriedFrom.toLowerCase())
    if(item.definitionSource!==undefined){
-    const connector=isIndustryPackageConnectorKind(item.kind)
+    const connector=isIndustryPackageConnectorKind(item.kind),source=readIndustryDefinitionSource(item.definitionSource)
     if(!(connector||isIndustryPackageDefinitionKind(item.kind))||item.status==='skipped'||
-     !connector&&(item.status!=='pending-adapter'||item.carriedFrom!==undefined)||readIndustryDefinitionSource(item.definitionSource).contentId===row.contentId)throw invalid()
+     !connector&&(item.status!=='pending-adapter'||item.carriedFrom!==undefined||source.resourceId!==undefined)||source.contentId===row.contentId)throw invalid()
    }
    industryResourceModelDependencies(item.kind,item.modelDependencies)
    localIds.add(item.localId);instances.set(item.instanceId.toLowerCase(),item.kind)
@@ -73,13 +78,31 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
 
 export type IndustryLoadUpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
 export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
- return async(method:string,payload:unknown,_signal?:AbortSignal,management?:ResourceManagementAuthorization):Promise<IndustryLoadRecord|IndustryLoadPage|IndustryLoadUpgradeResult|IndustryUnloadCancellation|{digest:string;documents:unknown[]}>=>{
+ return async(method:string,payload:unknown,_signal?:AbortSignal,management?:ResourceManagementAuthorization):Promise<IndustryLoadRecord|IndustryLoadPage|IndustryLoadUpgradeResult|IndustryUnloadCancellation|IndustryConnectorCandidates|IndustryConnectorPreview|{digest:string;documents:unknown[]}>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   const assertScope=(load:IndustryLoadRecord)=>{
    if(management&&load.scope!==management.scope)throw new WorkError('teloa/forbidden','只能维护当前所选业务的方案。')
   }
   if(management&&!['industry-loads/list','industry-loads/get','industry-loads/create'].includes(method))throw new WorkError('teloa/forbidden','业务对话不能调用此方案入口。')
   await management?.assertCurrent()
+  if(method==='industry-loads/connector-candidates'){
+   const input=taskInput(payload,['loadId']),service=await get()
+   if(!uuid(input.loadId))throw new WorkError('teloa/invalid-input','请选择有效的业务包。')
+   if(!service.connectorCandidates)throw new WorkError('teloa/dependency-unavailable','连接版本查询尚未接入。')
+   const response=await service.connectorCandidates(owner,input)
+   try{const result=readIndustryConnectorCandidates(response);if(result.loadId!==input.loadId.toLowerCase())throw invalid();return result}catch{throw invalid()}
+  }
+  if(method==='industry-loads/connector-adoption-preview'){
+   const input=readIndustryConnectorPreviewRequest(payload),service=await get()
+   if(!service.previewConnectorAdoption)throw new WorkError('teloa/dependency-unavailable','连接版本预览尚未接入。')
+   const response=await service.previewConnectorAdoption(owner,input)
+   try{
+    const result=readIndustryConnectorPreview(response)
+    if(result.loadId!==input.loadId||result.mappingHash!==input.expectedMappingHash||
+     result.items.length!==input.changes.length||result.items.some((item,index)=>item.localId!==input.changes[index]?.localId))throw invalid()
+    return result
+   }catch{throw invalid()}
+  }
   if(method==='industry-loads/cancel-unload'){
    const input=readIndustryUnloadRequest(payload),service=await get()
    if(!service.cancelUnload)throw new WorkError('teloa/dependency-unavailable','取消归档服务尚未接入。')
@@ -131,7 +154,7 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
    return result
   }
   if(method==='industry-loads/upgrade'){
-   const input=taskInput(payload,['requestId','loadId','candidateContentId','expectedMappingHash','choices','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest','employeeTemplateDigest','configurationReview'])
+   const input=taskInput(payload,['requestId','loadId','candidateContentId','expectedMappingHash','choices','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest','employeeTemplateDigest','configurationReview','connectorAdoption'])
    if(input.knowledgeResetDigest!==undefined&&!hash(input.knowledgeResetDigest))throw new WorkError('teloa/invalid-input','知识覆盖确认摘要不正确。')
    if(input.skillAdoptionDigest!==undefined&&!hash(input.skillAdoptionDigest))throw new WorkError('teloa/invalid-input','技能采用确认摘要不正确。')
    if(input.applicationAdoptionDigest!==undefined&&!hash(input.applicationAdoptionDigest))throw new WorkError('teloa/invalid-input','应用采用确认摘要不正确。')
@@ -139,11 +162,14 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
    if(!uuid(input.requestId)||!uuid(input.loadId)||!uuid(input.candidateContentId)||!hash(input.expectedMappingHash))throw new WorkError('teloa/invalid-input','升级请求身份、候选内容或映射指纹无效。')
    try{readIndustryUpdateChoices(input.choices)}catch{throw new WorkError('teloa/invalid-input','升级处理方式格式不正确。')}
    if(input.configurationReview!==undefined)readIndustryConfigurationReviewRequest(input.configurationReview)
+   const connector=input.connectorAdoption===undefined?undefined:readIndustryConnectorAdoption(input.connectorAdoption)
    const result=exact(await (await get()).upgrade(owner,payload),['superseded','successor'])
    const superseded=read(result.superseded,owner),successor=read(result.successor,owner)
    // 继任链必须闭合：旧加载已被替代、继任加载仍在生效、升级血缘指回旧加载且落在同一业务空间。
    if(superseded.id.toLowerCase()!==input.loadId.toLowerCase()||superseded.status!=='superseded')throw invalid()
-   if(successor.status!=='active'||successor.contentId.toLowerCase()!==input.candidateContentId.toLowerCase())throw invalid()
+   if(!connector&&successor.status!=='active'||successor.contentId.toLowerCase()!==input.candidateContentId.toLowerCase())throw invalid()
+   if(connector&&(successor.contentId!==superseded.contentId||successor.contentHash!==superseded.contentHash||
+    successor.templateVersion!==superseded.templateVersion||successor.upgrade?.diffDigest!==connector.previewHash))throw invalid()
    if(successor.upgrade?.loadId.toLowerCase()!==superseded.id.toLowerCase()||successor.upgrade.templateVersion!==superseded.templateVersion||successor.space.id.toLowerCase()!==superseded.space.id.toLowerCase())throw invalid()
    return {superseded,successor}
   }

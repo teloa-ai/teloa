@@ -7,7 +7,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import {WorkError,mcpToolFullName,type TeamConfigurationRevision,type MarketPluginInstallPreview,type MarketPluginInstallObservation,type MarketPluginRegistrySource} from '@teloa/contract'
+import {WorkError,industryConnectorAdoptionChoices,mcpToolFullName,type TeamConfigurationRevision,type MarketPluginInstallPreview,type MarketPluginInstallObservation,type MarketPluginRegistrySource} from '@teloa/contract'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
@@ -685,6 +685,169 @@ test('真实历史页恢复所保留的四类连接版本，区分已保存和�
  assert.equal(f.probe.calls,probes);assert.deepEqual(await f.history.get(f.actor,{scope,version:target.version}),target)
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[])
 })
+test('包内连接在资源页面批量换版、断线恢复、单项回退与团队历史恢复',{timeout:90000},async t=>{
+ const f=await fixture(true),scope='SOC',signal=AbortSignal.timeout(30000)
+ const handler=createIndustryLoadsHandler(f.owner,async()=>f.loads),api=createIndustryLoadApi(handler)
+ const library=new MarketLibraryService(pool,f.market,identity,listMarketLibraryAdoptions)
+ const marketApi=createMarketLibraryApi(createMarketLibraryHandler(f.owner,async()=>library,async()=>f.loads))
+ const saved=await f.create('mcp'),unselected=await f.create('execution-tool')
+ const oldMcp=await f.mcp.connect(f.owner,{requestId:randomUUID(),instanceId:saved.id,expectedRevision:saved.revision},signal)
+ const original=await api.get(f.load.id)
+ const file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
+ const releaseResources=[
+  {id:'log-search',kind:'mcp',title:'日志查询',definition:{...definitions.mcp,serverName:'logs_v2'}},
+  {id:'event-feed',kind:'data-source',title:'事件来源',definition:{...definitions['data-source'],sourceNoun:'事件'}},
+ ] as const
+ const manifest={format:'teloa.business-package/v5',id:'connection-releases',identity:{namespace:'publisher',name:'connection-releases'},
+  version:'2.0.0',scope:'publisher',domain:'SOC',title:'独立发行',description:'发布端使用另一套包内编号',
+  relations:[],entrypoints:[],resources:releaseResources.map(({id,kind,title})=>({id,kind,title,version:'2.0.0',
+   identity:{namespace:'example.instance-config',name:kind},required:true,source:{kind:'local',path:id+'.json'}}))}
+ const {content}=await f.market.import({ownerId:f.owner,kind:'human'},{requestId:randomUUID(),kind:'industry-template',
+  source:{kind:'upload',name:'连接独立发行'},manifestPath:'teloa.json',references:[],
+  files:[file('teloa.json',manifest),...releaseResources.map(item=>file(item.id+'.json',item.definition))]})
+ assert.deepEqual((await api.connectorCandidates(original.id)).items,[])
+ const installation=await marketApi.install({contentId:content.id,contentHash:content.hash},releaseResources.map(item=>item.id))
+ const entries=new Map(installation.resources.map(({entry})=>[entry.kind,entry.id]))
+ const changes=releaseResources.map(({kind})=>({localId:kind,entryId:entries.get(kind)!}))
+ const request={loadId:original.id,expectedMappingHash:original.mappingHash,changes}
+ const before=(await f.current()).revision!,preview=await api.previewConnectorAdoption(request)
+ assert.deepEqual(await f.current(),{revision:before,matchesCurrent:true})
+ const write={...request,requestId:randomUUID(),candidateContentId:original.contentId,choices:industryConnectorAdoptionChoices(changes),
+  connectorAdoption:{changes,previewHash:preview.previewHash}}
+ const {changes:_changes,...stale}=write
+ await f.create('plugin')
+ await assert.rejects(handler('industry-loads/upgrade',stale),{code:'teloa/version-conflict'})
+ await assert.rejects(f.loads.connectorCandidates(randomUUID(),{loadId:original.id}),{code:'teloa/forbidden'})
+ await assert.rejects(api.previewConnectorAdoption({...request,changes:[{localId:'plugin',entryId:entries.get('mcp')!}]}),{code:'teloa/invalid-input'})
+ const head=(await f.current()).revision!
+ const {build}=await import('vite')
+ // @ts-expect-error 复用工作树浏览器加载器。
+ const {loadPlaywright,launchOptions}=await import('../../client/ui-workbench/tests/fixtures/load-playwright.mjs')
+ const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url))
+ const entry=root+'__package_connector_versions.tsx'
+ const source=`import React,{useState,useEffect} from 'react';import {createRoot} from 'react-dom/client';
+ import {IndustryConnectorVersionPanel} from '${client}IndustryConnectorVersionPanel.tsx';
+ import {createIndustryLoadApi} from '${client}industry-load-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';
+ import {translateMessage} from '${client}i18n/messages.ts';import tokens from '${client}theme-tokens.module.css';
+ document.body.classList.add(tokens.tokens);
+ const locale={locale:'zh-CN',dshLocale:'zh-CN',revision:1};
+ const call=async(endpoint,payload)=>{const r=await(await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})})).json();if(!r.ok)throw Object.assign(Error(r.message),{code:r.code,rejected:true});return r.value};
+ const journal={read:()=>localStorage.getItem('upgrade'),write:v=>localStorage.setItem('upgrade',v),clear:()=>localStorage.removeItem('upgrade')};
+ const api=createIndustryLoadApi(call,undefined,undefined,journal);
+ function Test(){const [load,setLoad]=useState();useEffect(()=>{api.list().then(rows=>setLoad(rows[0]))},[]);
+  return load?<main data-load={load.id}><IndustryConnectorVersionPanel key={load.id} load={load} port={{api,onApplied:async r=>setLoad(r.successor)}}/></main>:null;}
+ createRoot(document.getElementById('root')).render(<I18nProvider runtime={{getSnapshot:()=>locale,subscribe:()=>()=>{},t:(key,params)=>translateMessage('zh-CN',key,params)}}><Test/></I18nProvider>);`
+ const output=await build({root,configFile:false,logLevel:'error',resolve:{alias:{'@teloa/contract':root+'packages/contract/src/index.ts'}},
+  plugins:[{name:'package-connector-versions',enforce:'pre',resolveId:id=>id.endsWith('package-connector-versions')?entry:null,load:id=>id===entry?source:null}],
+  define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},
+   lib:{entry:'package-connector-versions',name:'PackageConnectorVersions',formats:['iife']}}})
+ const bundle=Array.isArray(output)?output[0]:output;assert.ok(bundle&&'output'in bundle)
+ const script=bundle.output.find(part=>part.type==='chunk')!.code,styles=bundle.output.flatMap(part=>part.type==='asset'&&part.fileName.endsWith('.css')?[String(part.source)]:[]).join('\n')
+ const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())
+ const page=await browser.newPage({viewport:{width:390,height:850}}),errors:Error[]=[],calls:{endpoint:string;payload:unknown}[]=[]
+ page.on('pageerror',(error:Error)=>errors.push(error))
+ let drop=true,upgradeFailure:unknown
+ await page.route('http://127.0.0.1/**',async (route:any)=>{
+  const path=new URL(route.request().url()).pathname
+  if(path==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><meta charset="utf-8"><style>${styles}</style><div id="root"></div><script src="/fixture.js"></script>`})
+  if(path==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:script})
+  if(path!=='/rpc')return route.abort()
+  const {endpoint,payload}=route.request().postDataJSON();calls.push({endpoint,payload})
+  try{
+   const value=await handler(endpoint,payload)
+   if(endpoint==='industry-loads/upgrade'&&drop){drop=false;return route.abort()}
+   return route.fulfill({json:{ok:true,value}})
+  }catch(error){
+   if(endpoint==='industry-loads/upgrade')upgradeFailure=error
+   const failure=error as WorkError;return route.fulfill({json:{ok:false,code:failure.code,message:failure.message}})
+  }
+ })
+ await page.goto('http://127.0.0.1/')
+ const open=page.getByText('切换连接与扩展版本',{exact:true})
+ await open.waitFor()
+ assert.equal(calls.filter(row=>row.endpoint==='industry-loads/connector-candidates').length,0)
+ await open.click()
+ for(const {localId,entryId} of changes)await page.getByRole('combobox',{name:localId,exact:true}).selectOption(entryId)
+ await page.getByRole('button',{name:'预览所选变更（2）',exact:true}).click()
+ await page.getByText('日志查询 · 1.0.0 → 2.0.0',{exact:true}).waitFor()
+ await page.getByText('切换后请重新准备所选资源。',{exact:true}).waitFor()
+ await page.getByRole('button',{name:'确认切换版本',exact:true}).click()
+ await page.getByRole('button',{name:'核对原版本请求',exact:true}).waitFor()
+ await page.getByRole('alert').waitFor()
+ if(upgradeFailure)throw upgradeFailure
+ const next=(await api.list())[0]!,adopted=(await f.current()).revision!
+ assert.equal(adopted.version,head.version+1)
+ assert.equal(next.templateVersion,original.templateVersion);assert.equal(next.contentId,original.contentId)
+ assert.equal(next.items.find(item=>item.kind==='execution-tool')?.carriedFrom,unselected.itemInstanceId)
+ assert.equal((await f.mcp.get(f.owner,{instanceId:oldMcp.id})).state,'detached')
+ for(const {id,kind} of releaseResources){
+  const item=next.items.find(item=>item.kind===kind)!
+  assert.equal(item.status,'pending-adapter')
+  assert.deepEqual(item.definitionSource,{contentId:content.id,contentHash:content.hash,resourceId:id})
+ }
+ assert.deepEqual((await library.list(f.owner,{})).moduleAdoptions?.filter(row=>row.version==='2.0.0')
+  .map(row=>[row.kind,row.source.resourceId]).sort(),releaseResources.map(row=>[row.kind,row.id]).sort())
+ await page.reload()
+ await open.click()
+ await page.getByRole('button',{name:'核对原版本请求',exact:true}).click()
+ await page.getByRole('button',{name:'核对原版本请求',exact:true}).waitFor({state:'hidden'})
+ assert.deepEqual(await f.current(),{revision:adopted,matchesCurrent:true})
+ const newer=await f.create('mcp',next)
+ assert.equal(newer.state,'needs_connection')
+ const connected=await f.mcp.connect(f.owner,{requestId:randomUUID(),instanceId:newer.id,expectedRevision:newer.revision},signal)
+ assert.equal(connected.binding?.serverName,'logs_v2')
+ const data=await f.create('data-source',next)
+ assert.equal(data.state,'needs_authorization')
+ await f.data.authorize(f.owner,{requestId:randomUUID(),instanceId:data.id,expectedRevision:data.revision},signal)
+ const savedVersion=(await f.current()).revision!
+ await page.getByRole('button',{name:'刷新可选版本',exact:true}).click()
+ await page.getByRole('combobox',{name:'日志查询',exact:true}).selectOption('original')
+ await page.getByRole('button',{name:'预览所选变更（1）',exact:true}).click()
+ await page.getByText('mcp · 2.0.0 → 1.0.0',{exact:true}).waitFor()
+ await page.getByRole('button',{name:'确认切换版本',exact:true}).click()
+ await page.getByRole('button',{name:'确认切换版本',exact:true}).waitFor({state:'hidden'})
+ const rolled=(await api.list())[0]!
+ assert.equal(rolled.items.find(item=>item.kind==='mcp')?.version,'1.0.0')
+ assert.equal(rolled.items.find(item=>item.kind==='mcp')?.definitionSource,undefined)
+ assert.deepEqual(rolled.items.find(item=>item.kind==='data-source')?.definitionSource,next.items.find(item=>item.kind==='data-source')?.definitionSource)
+ const upgrades=calls.filter(row=>row.endpoint==='industry-loads/upgrade')
+ assert.equal(upgrades.length,3)
+ assert.deepEqual(upgrades[0]?.payload,upgrades[1]?.payload)
+ const replay=await api.upgrade(upgrades[0]?.payload as Parameters<typeof api.upgrade>[0])
+ assert.equal(replay.successor.id,next.id);assert.equal(replay.successor.status,'superseded')
+ const seal={assertCurrent:()=>{}},restoration=new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity),
+  new RoleLifecycleService(pool,identity),{authorize:async()=>seal},undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market))
+ let recovery:string|null=null
+ const restore=createTeamConfigurationRestoreApi((endpoint,payload)=>createTeamConfigurationRestoreHandler(f.owner,async()=>[scope],async()=>restoration)(endpoint,payload,seal),f.owner,
+  {read:()=>recovery,write:value=>{recovery=value},clear:()=>{recovery=null}})
+ const restorePreview=await restore.preview(scope,savedVersion.version)
+ assert.deepEqual(restorePreview.blockers,[])
+ await restore.confirm(restorePreview)
+ const recovered=(await api.list())[0]!
+ assert.deepEqual(recovered.items.find(item=>item.kind==='mcp')?.definitionSource,next.items.find(item=>item.kind==='mcp')?.definitionSource)
+ assert.equal((await f.create('mcp',recovered)).state,'needs_connection')
+ const release=await f.importPack('3.0.0','整包新版')
+ const {successor:upgraded}=await api.upgrade({requestId:randomUUID(),loadId:recovered.id,expectedMappingHash:recovered.mappingHash,
+  candidateContentId:release.id,choices:{resources:Object.fromEntries(kinds.map(kind=>[kind,'keep'])),roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}})
+ for(const {kind} of releaseResources)assert.deepEqual(upgraded.items.find(item=>item.kind===kind)?.definitionSource,
+  next.items.find(item=>item.kind===kind)?.definitionSource)
+ const contents=createMarketContentApi(createMarketContentHandler(f.owner,async()=>({
+  import:(actor,input)=>f.market.import(actor,input),get:(actor,input)=>f.market.get(actor,input),getImport:(actor,input)=>f.market.getImport(actor,input),
+  list:(actor,input)=>f.market.list(actor,input),importGithub:async()=>assert.fail(),importGithubSkill:async()=>assert.fail(),
+ })))
+ const complete=createCompleteBusinessSource({declarations:{read:async()=>({objectTypes:[],views:[],actions:[],sources:[],available:{workTemplates:[],executionTools:[]}})},
+  loads:api,market:contents,roles:{list:async()=>[]},industryRoles:{list:async()=>[]},industryKnowledge:{list:async()=>[]},skills:async()=>[],
+  resources:{directory:async()=>({drafts:[],resources:[]}),sources:async()=>[],listKnowledgeVersions:async()=>[],readKnowledgeVersion:async()=>assert.fail()}})
+ const exported=await buildCompleteBusinessPackage({...await complete.read(scope),packageId:'embedded-connector-export',packageVersion:'1.0.0',title:'连接组合',description:'导出已采用的固定发行'})
+ const imported=await contents.importIndustry(exported.item),copy=await f.market.get({ownerId:f.owner,kind:'human'},{contentId:imported.contentStorage!.contentId})
+ for(const {kind,definition} of releaseResources){
+  const item=copy.provides.find(row=>row.kind===kind)!
+  assert.equal(item.version,'2.0.0')
+  assert.deepEqual(JSON.parse(Buffer.from(copy.files.find(row=>row.path===item.path)!.bytes).toString('utf8')),definition)
+ }
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[])
+})
+
 test('实例提交先等待团队锁，解锁后同一事务追加当前采用',async()=>{
  const f=await fixture(),created=await f.create('data-source'),before=(await f.current()).revision!,blocker=await pool.connect();let pending:ReturnType<IndustryDataSourceService['authorize']>|undefined
  try{

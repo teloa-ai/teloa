@@ -23,7 +23,7 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
   select a.id,a.scope,a.template_title,a.standalone_resource_id,i.local_id,i.instance_id,i.kind,
    coalesce(fixed."definitionSource"->>'contentId',original.content_id::text,a.content_id::text) content_id,
    coalesce(fixed."definitionSource"->>'contentHash',original.content_hash,a.content_hash) content_hash,
-   coalesce(original.local_id,i.local_id) source_local_id,coalesce(original.version,i.version) version
+   coalesce(fixed."definitionSource"->>'resourceId',original.local_id,i.local_id) source_local_id,coalesce(original.version,i.version) version
   from active a join teloa_industry_load_items i on i.load_id=a.id and i.status='pending-adapter'
   left join lateral jsonb_to_recordset(a.source_snapshot->'resources') fixed("localId" text,"definitionSource" jsonb)
    on fixed."localId"=i.local_id

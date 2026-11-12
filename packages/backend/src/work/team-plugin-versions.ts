@@ -25,7 +25,8 @@ async function activeUses(db:PoolClient,owner:string,market:Market,excludedLoads
  const item=registered?'coalesce(direct.item_instance_id,carried.item_instance_id,i.instance_id)':'i.instance_id'
  const {rows}=await db.query<{load_id:string;scope:string;content_id:string;content_hash:string;local_id:string;version:string}>(`
   select l.id load_id,l.scope,coalesce(pinned."definitionSource"->>'contentId',s.content_id::text) content_id,
-   coalesce(pinned."definitionSource"->>'contentHash',s.content_hash) content_hash,source.local_id,source.version
+   coalesce(pinned."definitionSource"->>'contentHash',s.content_hash) content_hash,
+   coalesce(pinned."definitionSource"->>'resourceId',source.local_id) local_id,source.version
   from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id
   join teloa_market_contents c on c.owner_id=l.owner_id and c.id=l.content_id
   ${instances}

@@ -94,12 +94,13 @@ export function createCompleteBusinessSource(ports:Ports):CompleteBusinessSource
    for(const adopted of load.items){
     if(!adopted.definitionSource)continue
     const fixed=await readContent(adopted.definitionSource.contentId,adopted.definitionSource.contentHash)
-    const resource=isIndustryManifest(fixed.manifest)?fixed.manifest.resources.find(row=>row.id===adopted.localId):undefined
+    const sourceId=adopted.definitionSource.resourceId??adopted.localId
+    const resource=isIndustryManifest(fixed.manifest)?fixed.manifest.resources.find(row=>row.id===sourceId):undefined
     if(!resource||resource.kind!==adopted.kind||resource.version!==adopted.version||resource.source.kind!=='local')throw unavailable()
     const content=fixed.packageContent!,path=content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1)+resource.source.path
     const file=content.files.find(row=>row.path===path)
     if(!file)throw unavailable()
-    adoptedDefinitions.push({resource,bytes:file.bytes,fileHash:file.hash})
+    adoptedDefinitions.push({resource:{...resource,id:adopted.localId},bytes:file.bytes,fileHash:file.hash})
    }
    const skippedResourceIds=load.items.filter(item=>item.status==='skipped').map(item=>item.localId)
    return {loadId:load.id,loadScope:load.scope,item:structuredClone(item),...adoptedDefinitions.length?{adoptedDefinitions}:{},...skippedResourceIds.length?{skippedResourceIds}:{},

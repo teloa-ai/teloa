@@ -30,36 +30,42 @@ function atomicSkillAdoption(content:MarketContent,entry:MarketLibraryEntry,iden
  }}
 }
 
+export function readInstalledPackageResource(content:MarketContent,entry:MarketLibraryEntry){
+ if(content.kind!=='industry-template'||content.id!==entry.source.contentId||content.hash!==entry.source.contentHash||!entry.identity)throw unavailable()
+ const manifest=validateManifest(content.metadata)
+ const selectedResource=manifest.resources.find(resource=>resource.id===entry.source.resourceId)
+ const root=content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1)
+ if(manifest.format!=='teloa.business-package/v5'||!selectedResource||selectedResource.kind!==entry.kind||selectedResource.version!==entry.version||
+  !selectedResource.identity||marketResourceIdentityKey(selectedResource.identity)!==marketResourceIdentityKey(entry.identity)||
+  selectedResource.source.kind!=='local'||!content.provides.some(resource=>resource.resourceId===selectedResource.id)||
+  marketResourceArtifactHash(entry.kind,content.files,root+selectedResource.source.path,selectedResource.modelDependencies)!==entry.artifactHash)throw unavailable()
+ return {manifest,selectedResource,root,selectedPath:selectedResource.source.path}
+}
+
 /** 采用只选取固定发行中的原始文件和声明依赖。采用方写入加载范围。 */
 export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLibraryEntry,scope:string,requestId:string){
  const employee=entry.kind==='role'
  if(content.id!==entry.source.contentId||content.hash!==entry.source.contentHash||
   !employee&&!isMarketTeamResourceKind(entry.kind)||!entry.identity)throw unavailable()
  if(content.kind==='atomic-skill')return atomicSkillAdoption(content,entry,entry.identity,scope,requestId)
- const manifest=validateManifest(content.metadata)
+ const {manifest,selectedResource,root,selectedPath}=readInstalledPackageResource(content,entry)
  const byId=new Map(manifest.resources.map(resource=>[resource.id,resource]))
- const selectedResource=byId.get(entry.source.resourceId)
- const root=content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1)
- if(manifest.format!=='teloa.business-package/v5'||!selectedResource||selectedResource.kind!==entry.kind||selectedResource.version!==entry.version||
-  !selectedResource.identity||marketResourceIdentityKey(selectedResource.identity)!==marketResourceIdentityKey(entry.identity)||
-  selectedResource.source.kind!=='local'||!content.provides.some(resource=>resource.resourceId===selectedResource.id)||
-  marketResourceArtifactHash(entry.kind,content.files,root+selectedResource.source.path,selectedResource.modelDependencies)!==entry.artifactHash)throw unavailable()
  const files=new Map(content.files.map(file=>[file.path,file]))
  function body(path:string){
   const file=files.get(root+path)
   if(!file||file.bytes.byteLength>128*1024)throw unavailable()
   try{return JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(file.bytes)) as unknown}catch{throw unavailable()}
  }
- const employeeTemplate=employee?readRoleTemplateDefinition(body(selectedResource.source.path)).definition:undefined
+ const employeeTemplate=employee?readRoleTemplateDefinition(body(selectedPath)).definition:undefined
  if(employeeTemplate&&employeeTemplate.kind!=='employee')throw unavailable()
- if(entry.kind==='data-source'&&!readIndustryDataSourceDefinition(body(selectedResource.source.path)).scopes.includes(scope))
+ if(entry.kind==='data-source'&&!readIndustryDataSourceDefinition(body(selectedPath)).scopes.includes(scope))
   throw new WorkError('teloa/conflict','数据源声明的范围不包含所选业务。')
- if(entry.kind==='mcp')readIndustryMcpConnectionDefinition(body(selectedResource.source.path))
- if(entry.kind==='execution-tool')readIndustryExecutionToolDefinition(body(selectedResource.source.path))
+ if(entry.kind==='mcp')readIndustryMcpConnectionDefinition(body(selectedPath))
+ if(entry.kind==='execution-tool')readIndustryExecutionToolDefinition(body(selectedPath))
  const plugin=entry.kind==='plugin'?readIndustryPluginFile(content,manifest,selectedResource.id,selectedResource.version).definition:undefined
  const relations=employee?manifest.relations.filter(link=>link.from===selectedResource.id&&link.kind!=='role-coordination'):[]
  const selected=new Set([selectedResource.id,...relations.map(link=>link.to)])
- const action=entry.kind==='business-action'?readBusinessActionDefinition(body(selectedResource.source.path)):undefined
+ const action=entry.kind==='business-action'?readBusinessActionDefinition(body(selectedPath)):undefined
  if(action){
   if(action.id!==selectedResource.id||action.version!==selectedResource.version||action.domain!==manifest.scope)throw unavailable()
   const target=action.target,work=target.kind==='work-template'?target.localId:target.workTemplate

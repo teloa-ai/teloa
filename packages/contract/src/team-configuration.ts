@@ -69,8 +69,11 @@ export function readTeamConfigurationComposition(value:unknown):TeamConfiguratio
   const items=unique(array(p.items,500).map(value=>{
    const i=exact(value,['localId','instanceId','kind','version','required','skipped','carriedFrom',...(isRecord(value)&&Object.hasOwn(value,'definitionSource')?['definitionSource']:[])])
    if(!text(i.localId)||!uuid(i.instanceId)||!teamConfigurationResourceKinds.includes(i.kind as TeamConfigurationResourceKind)||!text(i.version,80)||typeof i.required!=='boolean'||typeof i.skipped!=='boolean'||i.required&&i.skipped||i.carriedFrom!==null&&!uuid(i.carriedFrom))throw bad()
-   if(i.definitionSource!==undefined&&(!isIndustryPinnedDefinitionKind(i.kind)||i.skipped||i.carriedFrom!==null&&!isIndustryPackageConnectorKind(i.kind)||
-    readIndustryDefinitionSource(i.definitionSource).contentId===p.contentId))throw bad()
+   if(i.definitionSource!==undefined){
+    const source=readIndustryDefinitionSource(i.definitionSource)
+    if(!isIndustryPinnedDefinitionKind(i.kind)||i.skipped||source.contentId===p.contentId||
+     (i.carriedFrom!==null||source.resourceId!==undefined)&&!isIndustryPackageConnectorKind(i.kind))throw bad()
+   }
    return i as TeamConfigurationPackage['items'][number]
   }),item=>item.localId).sort((a,b)=>compare(a.localId,b.localId))
   unique(items,item=>item.instanceId)

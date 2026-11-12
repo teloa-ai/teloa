@@ -4,6 +4,7 @@ import {useApplicationConfigurationChanges} from './ApplicationAccessPanel.js'
 import type {ApplicationAdoptionApi} from './application-adoption-api.js'
 import {ApplicationAdoptionPanel} from './ApplicationAdoptionPanel.js'
 import {KnowledgeAdoptionPanel} from './KnowledgeAdoptionPanel.js'
+import {IndustryConnectorVersionPanel,type IndustryConnectorVersionPort} from './IndustryConnectorVersionPanel.js'
 import type {KnowledgeAdoptionApi} from './knowledge-adoption-api.js'
 import {fixedMarketItemId} from './market-item-identity.js'
 import {industryTeamSeed} from './industry-team.js'
@@ -22,7 +23,7 @@ import type {IndustryMcpConnectionInstance,IndustryMcpConnectionInstantiateInput
 import type {IndustryPluginInstance,IndustryPluginInstantiateInput,IndustryPluginInstallInput} from './industry-plugin-api.js'
 import type {ConnectorKind,ConnectorProbeResult} from './connector-probe-api.js'
 import type {MarketPluginInstallPreview,WorkError} from '@teloa/contract'
-import {industryUnloadBlockerKinds} from '@teloa/contract'
+import {industryUnloadBlockerKinds,isIndustryPackageConnectorKind} from '@teloa/contract'
 import {IndustryPluginInstallControl} from './IndustryPluginInstallControl.js'
 import {industryKnowledgeAction} from './industry-knowledge-state.js'
 import type {IndustryRoleInstance,IndustryRoleRequest} from './industry-role-api.js'
@@ -66,7 +67,7 @@ export function missingRoleKnowledge(load:IndustryLoadRecord,roleItemId:string,k
   .map(link=>load.items.find(row=>row.instanceId===link.to))
   .filter((row):row is IndustryLoadRecord['items'][number]=>!!row&&row.required&&(row.status==='detached'||row.status!=='active'&&heldInstance(knowledgeRows,load,row)?.state!=='active'))
 }
-export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoptionApi,skillProgramPermissionApi,loads,loadId,scope,roleId,templateId,target,error,refresh,openMarket,nativeSettings,knowledge,dataSources,executionTools,mcpConnections,plugins,roles,tasks,plans,unload,skillInstallApi,connectors,readiness,executionAccess,teamEmployees=[],createTeam}:{applicationAdoptionApi?:ApplicationAdoptionApi;knowledgeAdoptionApi?:KnowledgeAdoptionApi;skillProgramPermissionApi?:SkillProgramPermissionApi;createTeam?:((loadId:string)=>Promise<void>)|undefined;loads:readonly IndustryLoadRecord[];loadId?:string;scope?:string;roleId?:string;templateId?:string;target?:{loadId:string;itemInstanceId:string};error:string|undefined;refresh:()=>Promise<void>;openMarket:(id?:string)=>void;nativeSettings:()=>void;knowledge:KnowledgeProps;dataSources:DataSourceProps;executionTools:ExecutionToolProps;mcpConnections:McpConnectionProps;plugins:PluginProps;roles:RoleProps;tasks:TaskProps;plans:PlanProps;unload:UnloadProps;skillInstallApi:SkillInstallApi;connectors?:ConnectorsProps;readiness?:ReadinessPort;executionAccess?:Readonly<Record<string,RoleDelegationRead>>;teamEmployees?:readonly WorkAssignee[]}){
+export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoptionApi,connectorVersions,skillProgramPermissionApi,loads,loadId,scope,roleId,templateId,target,error,refresh,openMarket,nativeSettings,knowledge,dataSources,executionTools,mcpConnections,plugins,roles,tasks,plans,unload,skillInstallApi,connectors,readiness,executionAccess,teamEmployees=[],createTeam}:{applicationAdoptionApi?:ApplicationAdoptionApi;knowledgeAdoptionApi?:KnowledgeAdoptionApi;connectorVersions?:IndustryConnectorVersionPort;skillProgramPermissionApi?:SkillProgramPermissionApi;createTeam?:((loadId:string)=>Promise<void>)|undefined;loads:readonly IndustryLoadRecord[];loadId?:string;scope?:string;roleId?:string;templateId?:string;target?:{loadId:string;itemInstanceId:string};error:string|undefined;refresh:()=>Promise<void>;openMarket:(id?:string)=>void;nativeSettings:()=>void;knowledge:KnowledgeProps;dataSources:DataSourceProps;executionTools:ExecutionToolProps;mcpConnections:McpConnectionProps;plugins:PluginProps;roles:RoleProps;tasks:TaskProps;plans:PlanProps;unload:UnloadProps;skillInstallApi:SkillInstallApi;connectors?:ConnectorsProps;readiness?:ReadinessPort;executionAccess?:Readonly<Record<string,RoleDelegationRead>>;teamEmployees?:readonly WorkAssignee[]}){
  const {locale,t}=useI18n()
  const scopeNames=useBusinessScopes()
  type ItemStatus=IndustryLoadRecord['items'][number]['status']
@@ -238,6 +239,8 @@ export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoption
    </header>
    {applicationAdoptionApi&&load.status==='active'&&load.items.some(item=>item.kind==='application')&&<ApplicationAdoptionPanel api={applicationAdoptionApi} loadId={load.id} onChanged={()=>setAdoptionRevisions(value=>({...value,[load.id]:(value[load.id]??0)+1}))}/>}
    {knowledgeAdoptionApi&&load.status==='active'&&load.items.some(item=>item.kind==='knowledge')&&<KnowledgeAdoptionPanel api={knowledgeAdoptionApi} loadId={load.id} onChanged={()=>{setAdoptionRevisions(value=>({...value,[load.id]:(value[load.id]??0)+1}));void refresh().catch(error=>setActionError(localizeWorkError(locale,error)))}}/>}
+   {connectorVersions&&active&&!load.pendingUnload&&!load.standaloneResourceId&&load.items.some(item=>isIndustryPackageConnectorKind(item.kind))&&
+    <IndustryConnectorVersionPanel key={load.id} load={load} port={connectorVersions}/>}
    {readiness&&load.status==='active'&&<IndustryReadinessPanel loadId={load.id} port={readiness} skills={skillInstallApi} onPrepared={prepared} refreshKey={readinessKey(load)} relations={load.relations.filter(link=>resourcesById.get(link.to)?.required)} onRead={value=>setReadinessByLoad(current=>{
     // 只收本加载当前核对过的清单；重读中、读取失败或其他加载的清单都撤下旧快照，同事详情只列名称
     if(value?.loadId===load.id)return {...current,[load.id]:value}

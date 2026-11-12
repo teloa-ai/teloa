@@ -12,9 +12,11 @@ const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{
 const has=(tables:Set<string>,...names:string[])=>names.every(name=>tables.has(name))
 
 /** 运行准备持当前采用的共享锁。切换在持加载行锁后重查已固定此连接工具的任务。 */
-export async function assertStandaloneMcpReplacement(db:PoolClient,owner:string,load:IndustryLoadRecord,choices:IndustryUpdateChoices){
- const item=load.items.find(item=>item.localId===load.standaloneResourceId&&item.kind==='mcp')
- if(!item||(choices.resources[item.localId]??'keep')==='keep')return
+export async function assertMcpReplacements(db:PoolClient,owner:string,load:IndustryLoadRecord,choices:IndustryUpdateChoices,
+ localIds:readonly string[]=load.standaloneResourceId?[load.standaloneResourceId]:[]){
+ const holders=load.items.filter(item=>localIds.includes(item.localId)&&item.kind==='mcp'&&(choices.resources[item.localId]??'keep')!=='keep')
+  .map(item=>item.carriedFrom??item.instanceId)
+ if(!holders.length)return
  const required=['teloa_task_runs','teloa_tasks','teloa_industry_mcp_instances']
  if((await presentTables(db,required)).size!==required.length)return
  const {rows}=await db.query<{id:string}>(`select r.id
@@ -22,8 +24,8 @@ export async function assertStandaloneMcpReplacement(db:PoolClient,owner:string,
   where r.owner_id=$1 and t.definition->>'scope'=$2 and r.state in ${states}
    and r.allowed_tools ?| array(select tool->>'fullName' from teloa_industry_mcp_instances x
     cross join lateral jsonb_array_elements(x.binding->'tools') tool
-    where x.owner_id=$1 and x.scope=$2 and x.item_instance_id=$3 and x.state='active')
-  order by r.id limit 100`,[owner,load.scope,item.carriedFrom??item.instanceId])
+    where x.owner_id=$1 and x.scope=$2 and x.item_instance_id=any($3::uuid[]) and x.state='active')
+  order by r.id limit 100`,[owner,load.scope,holders])
  if(rows.length)throw new WorkError('teloa/conflict','所选连接仍有任务在使用，请等待任务结束后切换版本。',{
   reason:'market-connection-active-work',blockers:rows.map(row=>({kind:'task-run',id:row.id})),
  })

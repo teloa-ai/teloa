@@ -97,12 +97,11 @@ export class IndustryExecutionToolService{
  async activeBindingForItemInTransaction(db:PoolClient,ownerId:string,input:{loadId:string;itemInstanceId:string;tool:string}):Promise<IndustryExecutionToolBinding|null>{
   if(!uuid(input.loadId)||!uuid(input.itemInstanceId)||input.tool!=='security.endpoint.isolate')throw invalid()
   const requested=(await db.query(`select binding.*,l.scope requested_scope,
-   case when binding.id is null then coalesce((select r->'definitionSource'->>'contentId'
-    from jsonb_array_elements(l.source_snapshot->'resources') r where r->>'localId'=i.local_id),l.content_id::text)
-    else l.content_id::text end requested_content_id,
-   i.local_id requested_local_id,i.version requested_version
+   coalesce(fixed."definitionSource"->>'contentId',l.content_id::text) requested_content_id,
+   coalesce(fixed."definitionSource"->>'resourceId',i.local_id) requested_local_id,i.version requested_version
    from teloa_industry_loads l
    join teloa_industry_load_items i on i.load_id=l.id and i.kind='execution-tool' and i.status='pending-adapter'
+   left join lateral jsonb_to_recordset(l.source_snapshot->'resources') fixed("localId" text,"definitionSource" jsonb) on fixed."localId"=i.local_id
    left join lateral (
     select x.* from teloa_industry_execution_tool_instances x
     join teloa_industry_loads source on source.owner_id=x.owner_id and source.scope=x.scope and source.id=x.load_id and source.status<>'unloaded'

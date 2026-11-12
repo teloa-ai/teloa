@@ -12,7 +12,7 @@ import {industryKnowledgeDigests} from './industry-knowledge.ts'
 import {carryPackageKnowledgeAdoptions,packageKnowledgeStates} from './knowledge-adoption-state.ts'
 import {carryApplicationAdoptions} from './application-adoption-state.ts'
 import {previewIndustryApplicationUpgrade,industryApplicationUpgradeDigest} from './industry-application-upgrade.ts'
-import {assertStandaloneMcpReplacement,industryUpgradeEmployeeIds,industryUpgradeRunBlockers} from './industry-upgrade-runs.ts'
+import {assertMcpReplacements,industryUpgradeEmployeeIds,industryUpgradeRunBlockers} from './industry-upgrade-runs.ts'
 import {assertTeamPluginAdoptionVersions,assertTeamPluginVersions} from './team-plugin-versions.ts'
 import {MarketContentStore,type MarketContent} from '../market/content-store.ts'
 import {readInstalledMarketLibraryEntries} from '../market/library.ts'
@@ -39,14 +39,19 @@ import {WorkError,isRecord,isResourceSpec,industryResourceModelDependencies,type
 import {industryEmployeeTemplateSuccessors,readIndustryEmployeeUpgradePreview} from '@teloa/contract'
 import {industryUpdateDetachableKinds} from '@teloa/contract'
 import {isIndustryPackageConnectorKind,isIndustryPinnedDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from '@teloa/contract'
-import {readIndustryConnectorDefinitionSources} from './industry-definition-artifact.ts'
+import {readIndustryConnectorDefinitionSources,readIndustryDefinitionContent} from './industry-definition-artifact.ts'
+import {listPackageConnectorCandidates,preparePackageConnectorChanges} from './industry-package-connectors.ts'
+import {
+ industryConnectorAdoptionChoices,readIndustryConnectorAdoption,readIndustryConnectorPreviewRequest,
+ type IndustryConnectorAdoption,type IndustryConnectorPreview,type IndustryConnectorPreviewRequest,
+} from '@teloa/contract'
 import {previewIndustrySkillUpgrade,carryIndustrySkillUpgrade,industrySkillUpgradeSnapshotDigest} from './industry-skill-upgrade.ts'
 import {detachIndustryInstanceByItem} from './industry-instance-kit.ts'
 import {initializeBusinessSpaces} from './business-spaces.ts'
 import {BusinessScopeService,isBusinessScopeDomain} from './business-scopes.ts'
 import {readEdition} from '../edition.ts'
 import {detachTableByKind as retireDetachTableByKind,detachTables,presentTables,carriedInstanceHolders,retireIndustryLoadInTransaction,type IndustryLoadPlanPort} from './industry-load-retire.ts'
-import {industryUpgradePlanBlockers,retireIndustryUpgradePlanTriggers} from './industry-upgrade-plans.ts'
+import {industryUpgradePlanBlockers,plansUsingIndustryLoad,retireIndustryUpgradePlanTriggers} from './industry-upgrade-plans.ts'
 import {createIndustryLoadSource,type IndustryLoadContent,type IndustryLoadSource,type IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 import {isMarketTeamResourceKind,marketResourceIdentityKey,readMarketTeamAdoptionReceipt,readMarketTeamResourceConfirmation,readMarketTeamResourcePreview,readMarketTeamResourceSelection,type BusinessConfigurationCandidateV2,type MarketEmployeeTemplateChoice,type MarketLibraryEntry,type MarketTeamAdoptionReceipt,type MarketTeamResourceConfirmation,type MarketTeamResourcePreview,type MarketTeamResourceSelection} from '@teloa/contract'
 import {initializeTeamConfigurationRevisions,assertTeamConfigurationChangeScopes,beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationLoadEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
@@ -67,6 +72,13 @@ export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:In
 /** `domain` 是市场行业归类；`scope`/`space.scope` 是这次加载所属的业务范围标签，不再是 `space-<id>`。 */
 export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:IndustryLoadItem[];relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;standaloneResourceId?:string;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
 export type IndustryLoadPage={items:IndustryLoadRecord[]}
+type UpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
+type UpgradeSpec={
+ loadId:string;candidateContentId:string;expectedMappingHash:string;choices:IndustryUpdateChoices;
+ knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string;employeeTemplateDigest?:string;
+ configurationReview?:ReturnType<typeof readIndustryConfigurationReviewRequest>;connectorAdoption?:IndustryConnectorAdoption;
+ automatic?:Pick<IndustryAutomaticUpgradeAdmission,'policyVersion'|'policy'>;
+}
 /** 待归档回报的在途事实：本人据此收尾，再沿原请求核对并完成卸载。 */
 export type IndustryLoadUnloadBlocker=IndustryUnloadBlocker
 /** 升级按 `use-template` 重放岗位模板字段所需的最小端口，由 `IndustryRoleService.applyTemplateInTransaction` 满足。 */
@@ -195,11 +207,12 @@ function sourceSnapshot(value:unknown):ResolvedIndustryLoadSourceSnapshot{
    item.sourceNoun!==item.sourceNoun.trim()||item.sourceNoun.length>12||/[\x00-\x1f\x7f]/.test(item.sourceNoun)
   )
   if(!id(item.localId)||!kinds.includes(item.kind as IndustryLoadResourceKind)||!text(item.title,120)||!semver(item.version)||typeof item.required!=='boolean'||typeof item.available!=='boolean'||invalidNoun)throw corrupt()
-  if(item.definitionSource!==undefined&&(!item.available||!isIndustryPinnedDefinitionKind(item.kind)))throw corrupt()
+  const definitionSource=item.definitionSource===undefined?undefined:readIndustryDefinitionSource(item.definitionSource)
+  if(definitionSource&&(!item.available||!isIndustryPinnedDefinitionKind(item.kind)||definitionSource.resourceId!==undefined&&!isIndustryPackageConnectorKind(item.kind)))throw corrupt()
   return {localId:item.localId,kind:item.kind as IndustryLoadResourceKind,title:item.title.trim(),version:item.version,required:item.required,available:item.available,
    ...(hasSourceNoun?{sourceNoun:item.sourceNoun as string}:{}),...(item.skillName===undefined?{}:{skillName:item.skillName as string,skillNameDigest:item.skillNameDigest as string}),
    ...industryResourceModelDependencies(item.kind,item.modelDependencies),
-   ...(item.definitionSource===undefined?{}:{definitionSource:readIndustryDefinitionSource(item.definitionSource)})}
+   ...(definitionSource?{definitionSource}:{})}
  })
  const ids=new Set(resources.map(item=>item.localId));if(ids.size!==resources.length)throw corrupt()
  const relations=row.relations.map(value=>{const link=exact(value,['kind','from','to']);if(!text(link.kind,80)||!id(link.from)||!id(link.to)||!ids.has(link.from)||!ids.has(link.to))throw corrupt();return {kind:link.kind.trim(),from:link.from,to:link.to}})
@@ -613,7 +626,7 @@ export class IndustryLoadService{
     const ids=replacements.map(plan=>plan.current!.id)
     const locked=await db.query("select id from teloa_industry_loads where owner_id=$1 and scope=$2 and status='active' and id=any($3::uuid[]) order by id for update",[ownerId,scope,ids])
     if(locked.rowCount!==ids.length)throw new WorkError('teloa/version-conflict','所选资源的当前版本已变化，请重新预览。')
-    for(const plan of replacements)await assertStandaloneMcpReplacement(db,ownerId,plan.current!,plan.upgrade!.choices)
+    for(const plan of replacements)await assertMcpReplacements(db,ownerId,plan.current!,plan.upgrade!.choices)
    }
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-space',ownerId,spaceId])])
    let spaceVersion=(await db.query('select version from teloa_business_spaces where owner_id=$1 and id=$2 for update',[ownerId,spaceId])).rows[0]?.version
@@ -750,7 +763,7 @@ export class IndustryLoadService{
   * 调用方须已在写事务内并已完成回执复放，回执由调用方按各自的回执表写。
   * 同空间同固定内容身份与摘要已有加载时，`reuse` 直接复用，`reject` 拒绝（升级不能把已在场的版本当作继任）。
   */
- private async insert(db:PoolClient,ownerId:string,data:Pick<Input,'contentId'|'contentHash'|'target'>,snapshot:ResolvedIndustryLoadSourceSnapshot,now:string,options:{duplicate:'reuse'|'reject';supersedes?:string;carriedFrom?:ReadonlyMap<string,string>;configuration?:LoadConfiguration;marketAdoption?:string}):Promise<string>{
+ private async insert(db:PoolClient,ownerId:string,data:Pick<Input,'contentId'|'contentHash'|'target'>,snapshot:ResolvedIndustryLoadSourceSnapshot,now:string,options:{duplicate:'reuse'|'reject';supersedes?:string;carriedFrom?:ReadonlyMap<string,string>;configuration?:LoadConfiguration;marketAdoption?:string;samePackage?:boolean}):Promise<string>{
   let adoption:TeamPackageConfigurationAdoption|undefined
   let standaloneResourceId:string|undefined
   if(options.configuration){
@@ -764,7 +777,8 @@ export class IndustryLoadService{
     if(resources.length!==1)throw invalid()
     adoption={resourceId:resources[0]!.localId,version:current.version,hash:current.hash,...expected.source?{source:expected.source}:{}}
    }
-  }else if(options.marketAdoption){
+  }else if(options.samePackage)await lockBusinessConfiguration(db,ownerId,snapshot.scope)
+  else if(options.marketAdoption){
    await lockBusinessConfiguration(db,ownerId,snapshot.scope)
    const target=(await db.query("select space_id from teloa_business_scopes where owner_id=$1 and scope=$2 and kind='domain'",[ownerId,snapshot.scope])).rows[0]
    if(data.target.kind!=='existing'||target?.space_id!==data.target.spaceId||snapshot.resources.some(item=>['object-type','business-view','business-configuration'].includes(item.kind)||item.kind==='business-action'&&item.localId!==options.marketAdoption))throw corrupt()
@@ -779,8 +793,12 @@ export class IndustryLoadService{
    if(space&&space.name!==data.target.name)throw new WorkError('teloa/conflict','业务空间身份已用于其他名称。')
   }else if(!space)throw new WorkError('teloa/forbidden','目标业务空间不存在或不属于当前本人。')
   else if(space.version!==data.target.expectedVersion)throw new WorkError('teloa/version-conflict','目标业务空间版本已变化。')
-  const duplicate=space&&(await db.query("select id,status,source_snapshot from teloa_industry_loads where owner_id=$1 and space_id=$2 and content_id=$3 and content_hash=$4 order by (status='active') desc,space_version desc,created_at desc,id desc limit 1",[ownerId,data.target.spaceId,data.contentId,data.contentHash])).rows[0]
-  if(duplicate){
+  const duplicate=space&&(await db.query("select id,status,source_snapshot,configuration_adoption,scope from teloa_industry_loads where owner_id=$1 and space_id=$2 and content_id=$3 and content_hash=$4 order by (status='active') desc,space_version desc,created_at desc,id desc limit 1",[ownerId,data.target.spaceId,data.contentId,data.contentHash])).rows[0]
+  if(options.samePackage){
+   if(!duplicate||duplicate.status!=='active'||duplicate.id!==options.supersedes||duplicate.scope!==snapshot.scope)throw corrupt()
+   if(duplicate.configuration_adoption!==null)adoption=readTeamPackageConfigurationAdoption(duplicate.configuration_adoption)
+   await db.query("update teloa_industry_loads set status='superseded' where id=$1 and owner_id=$2",[duplicate.id,ownerId])
+  }else if(duplicate){
    if(duplicate.status==='superseded'&&!options.marketAdoption)throw new WorkError('teloa/conflict','同一内容已被升级替代，请使用当前版本或在升级页面核对版本。')
    if(duplicate.status==='active'){
     if(options.duplicate==='reject')throw new WorkError('teloa/conflict','候选版本已加载到该业务空间，不能再作为继任加载。')
@@ -1027,8 +1045,29 @@ export class IndustryLoadService{
   * v5 候选模板通过三方比较修改原员工；`detach` 解除旧加载上该项的 kit 实例。
   * `candidate`/新增资源留作继任加载上的待接入项；Skill 按当前采用另行携带引用，跳过的可选 Skill 不进入准备。
   */
- async upgrade(ownerId:string,value:unknown,automatic?:IndustryAutomaticUpgradeAdmission):Promise<{superseded:IndustryLoadRecord;successor:IndustryLoadRecord}>{
-  owner(ownerId);const row=exact(value,['requestId','loadId','candidateContentId','choices','expectedMappingHash','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest','employeeTemplateDigest','configurationReview'])
+ async connectorCandidates(ownerId:string,value:unknown){
+  owner(ownerId);const {loadId}=exact(value,['loadId'])
+  if(!uuid(loadId))throw invalid()
+  const db=await this.pool.connect()
+  try{
+   await db.query('begin isolation level repeatable read read only')
+   const load=await this.read(db,ownerId,loadId)
+   if(load.status!=='active'||load.standaloneResourceId)throw new WorkError('teloa/conflict','请选择当前生效的业务包。')
+   const market=new MarketContentStore(this.pool,this.identity)
+   const content=await readIndustryDefinitionContent(market,ownerId,load,db,false)
+   const result=await listPackageConnectorCandidates(db,ownerId,load,content)
+   await db.query('commit')
+   return result
+  }catch(error){await db.query('rollback');throw error}finally{db.release()}
+ }
+
+ async previewConnectorAdoption(ownerId:string,value:unknown):Promise<IndustryConnectorPreview>{
+  owner(ownerId)
+  return this.upgradePackage(ownerId,undefined,readIndustryConnectorPreviewRequest(value))
+ }
+
+ async upgrade(ownerId:string,value:unknown,automatic?:IndustryAutomaticUpgradeAdmission):Promise<UpgradeResult>{
+  owner(ownerId);const row=exact(value,['requestId','loadId','candidateContentId','choices','expectedMappingHash','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest','employeeTemplateDigest','configurationReview','connectorAdoption'])
   if(row.knowledgeResetDigest!==undefined&&!hash(row.knowledgeResetDigest))throw invalid()
   if(row.skillAdoptionDigest!==undefined&&!hash(row.skillAdoptionDigest))throw invalid()
   if(row.applicationAdoptionDigest!==undefined&&!hash(row.applicationAdoptionDigest))throw invalid()
@@ -1037,48 +1076,75 @@ export class IndustryLoadService{
   let choices:IndustryUpdateChoices
   try{choices=readIndustryUpdateChoices(row.choices)}catch{throw invalid()}
   const configurationReview=row.configurationReview===undefined?undefined:readIndustryConfigurationReviewRequest(row.configurationReview)
+  const connectorAdoption=row.connectorAdoption===undefined?undefined:readIndustryConnectorAdoption(row.connectorAdoption)
+  if(connectorAdoption&&(automatic||configurationReview||row.knowledgeResetDigest!==undefined||row.skillAdoptionDigest!==undefined||
+   row.applicationAdoptionDigest!==undefined||row.employeeTemplateDigest!==undefined||
+   industryUpdateCanonical(choices)!==industryUpdateCanonical(industryConnectorAdoptionChoices(connectorAdoption.changes))))throw invalid()
   const requestId=row.requestId.toLowerCase(),loadId=row.loadId.toLowerCase(),candidateContentId=row.candidateContentId.toLowerCase()
-  const spec={loadId,candidateContentId,expectedMappingHash:row.expectedMappingHash,choices,...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.skillAdoptionDigest===undefined?{}:{skillAdoptionDigest:row.skillAdoptionDigest as string}),...(row.applicationAdoptionDigest===undefined?{}:{applicationAdoptionDigest:row.applicationAdoptionDigest as string}),...(row.employeeTemplateDigest===undefined?{}:{employeeTemplateDigest:row.employeeTemplateDigest as string}),...configurationReview?{configurationReview}:{},...automatic?{automatic:{policyVersion:automatic.policyVersion,policy:automatic.policy}}:{}}
+  const spec={loadId,candidateContentId,expectedMappingHash:row.expectedMappingHash,choices,...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.skillAdoptionDigest===undefined?{}:{skillAdoptionDigest:row.skillAdoptionDigest as string}),...(row.applicationAdoptionDigest===undefined?{}:{applicationAdoptionDigest:row.applicationAdoptionDigest as string}),...(row.employeeTemplateDigest===undefined?{}:{employeeTemplateDigest:row.employeeTemplateDigest as string}),...configurationReview?{configurationReview}:{},...automatic?{automatic:{policyVersion:automatic.policyVersion,policy:automatic.policy}}:{},...connectorAdoption?{connectorAdoption}:{}}
+  return this.upgradePackage(ownerId,requestId,spec,automatic)
+ }
+
+ private async upgradePackage(ownerId:string,requestId:string,spec:UpgradeSpec,automatic?:IndustryAutomaticUpgradeAdmission):Promise<UpgradeResult>
+ private async upgradePackage(ownerId:string,requestId:undefined,spec:IndustryConnectorPreviewRequest):Promise<IndustryConnectorPreview>
+ private async upgradePackage(ownerId:string,requestId:string|undefined,input:UpgradeSpec|IndustryConnectorPreviewRequest,automatic?:IndustryAutomaticUpgradeAdmission):Promise<UpgradeResult|IndustryConnectorPreview>{
+  const {loadId,expectedMappingHash}=input
+  const persisted='choices' in input?input:undefined
+  const connectorChanges='changes' in input?input.changes:input.connectorAdoption?.changes
   const query='select *,request_spec=$3::jsonb as same_request from teloa_industry_load_upgrade_requests where owner_id=$1 and request_id=$2'
-  const replay=async(db:PoolClient,receipt:Record<string,unknown>):Promise<{superseded:IndustryLoadRecord;successor:IndustryLoadRecord}>=>{
+  const replay=async(db:PoolClient,receipt:Record<string,unknown>):Promise<UpgradeResult>=>{
    if(!receipt.same_request)throw new WorkError('teloa/conflict','同一升级请求不能更换目标加载、候选内容或处理方式。')
    let superseded:IndustryLoadRecord,successor:IndustryLoadRecord
    try{superseded=await this.read(db,ownerId,receipt.load_id as string);successor=await this.read(db,ownerId,receipt.successor_load_id as string)}catch{throw corrupt()}
    if(superseded.id.toLowerCase()!==loadId||superseded.status!=='superseded'||successor.upgrade?.loadId.toLowerCase()!==loadId)throw corrupt()
    return {superseded,successor}
   }
-  const initial=(await this.pool.query(query,[ownerId,requestId,JSON.stringify(spec)])).rows[0]
-  if(initial){
+  const replaySaved=async()=>{
+   if(!requestId)return
+   const initial=(await this.pool.query(query,[ownerId,requestId,JSON.stringify(input)])).rows[0]
+   if(!initial)return
    const db=await this.pool.connect()
    try{await db.query('begin isolation level repeatable read read only');const result=await replay(db,initial);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}
   }
+  const initial=await replaySaved()
+  if(initial)return initial
   if(!this.source.content)throw new WorkError('teloa/dependency-unavailable','行业模板内容读取尚未接入，不能比较升级差异。')
   // 事务外：读旧加载与两份固定内容，重算差异并核对选择；任何一步不通过都不进入写事务。
   const current=await this.get(ownerId,{loadId})
-  if(current.status!=='active')throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
+  if(current.status!=='active'){
+   const receipt=await replaySaved()
+   if(receipt)return receipt
+   throw new WorkError('teloa/conflict','行业模板加载已卸载或已被升级替代。')
+  }
   if(current.standaloneResourceId)throw new WorkError('teloa/invalid-input','请从市场的已安装资源中选择要切换的版本。')
-  if(current.mappingHash!==spec.expectedMappingHash)throw new WorkError('teloa/version-conflict','行业模板加载的资源映射已变化，请重新核对。')
+  if(current.mappingHash!==expectedMappingHash)throw new WorkError('teloa/version-conflict','行业模板加载的资源映射已变化，请重新核对。')
+  const spec:UpgradeSpec=persisted??{loadId,expectedMappingHash,candidateContentId:current.contentId,choices:industryConnectorAdoptionChoices(connectorChanges!)}
+  const {choices,candidateContentId,configurationReview}=spec
   const baseline=await this.source.content(ownerId,current.contentId)
   if(baseline.hash!==current.contentHash)throw new WorkError('teloa/source-unavailable','行业模板固定来源不一致，请重新核对。')
-  const candidate=await this.source.content(ownerId,candidateContentId)
-  if(candidate.templateId!==current.templateId||candidate.domain!==current.domain||candidate.scope!==current.scope||!newerVersion(candidate.templateVersion,current.templateVersion))throw new WorkError('teloa/invalid-input','候选内容必须是同一行业模板的更高版本。')
+  if(connectorChanges&&candidateContentId!==current.contentId)throw invalid()
+  const candidate=connectorChanges?baseline:await this.source.content(ownerId,candidateContentId)
+  if(candidate.templateId!==current.templateId||candidate.domain!==current.domain||candidate.scope!==current.scope||
+   !connectorChanges&&!newerVersion(candidate.templateVersion,current.templateVersion))throw new WorkError('teloa/invalid-input','候选内容必须是同一行业模板的更高版本。')
   const diff=compareIndustryUpdateCore(baseline,candidate,automatic?[]:current.items)
   if(automatic&&industryUpdateCanonical(choices)!==industryUpdateCanonical(automaticIndustryUpgradeChoices(baseline,candidate,automatic.policy)))
    throw automaticUpgradeReview('scope','候选包或自动采用范围已变化。')
   if(diff.kindChanges.length)throw new WorkError('teloa/invalid-input','同一资源标识的类型发生变化，需换用新资源标识单独迁移。')
   const candidateSnapshot=await this.source.read(ownerId,candidateContentId,candidate.hash)
   const v5=candidateSnapshot.format==='teloa.business-package/v5'
-  const problem=industryUpdateChoiceProblem(diff,choices,v5)
+  if(connectorChanges&&!v5)throw invalid()
+  const problem=connectorChanges?undefined:industryUpdateChoiceProblem(diff,choices,v5)
   if(problem)throw new WorkError('teloa/invalid-input',problem)
   const roleInstances=new Set(current.items.filter(item=>item.kind==='role').map(item=>item.instanceId.toLowerCase()))
   for(const key of Object.keys(choices.roles))if(!roleInstances.has(key.toLowerCase()))throw new WorkError('teloa/invalid-input','员工处理方式指向的员工不属于本次加载。')
-  const snapshot=sourceSnapshot(candidateSnapshot);scopeLabel(snapshot.scope)
+  const stored=connectorChanges?(await this.pool.query('select source_snapshot from teloa_industry_loads where owner_id=$1 and id=$2',[ownerId,loadId])).rows[0]?.source_snapshot:undefined
+  const snapshot=sourceSnapshot(connectorChanges?stored:candidateSnapshot);scopeLabel(snapshot.scope)
   const employeeReview=v5,resourceChoices=employeeReview?{...choices,roles:{}}:choices
   if(!employeeReview&&spec.employeeTemplateDigest!==undefined)throw invalid()
   const employeeSuccessors=employeeReview?industryEmployeeTemplateSuccessors(baseline.manifest,candidate.manifest):new Map()
   const employeeTargets=employeeTemplateUpgradeTargets(current,employeeSuccessors,choices)
   if(snapshot.scope!==current.scope||snapshot.domain!==candidate.domain||snapshot.templateId!==candidate.templateId||snapshot.templateVersion!==candidate.templateVersion)throw new WorkError('teloa/source-unavailable','升级固定来源与候选身份或业务范围不一致。')
-  if(v5){
+  if(v5&&!connectorChanges){
    const previous=new Map(current.items.map(item=>[item.localId,item]))
    for(const item of snapshot.resources){
     const old=previous.get(item.localId),choice=choices.resources[item.localId]??'keep'
@@ -1127,7 +1193,7 @@ export class IndustryLoadService{
    if(item.required)throw new WorkError('teloa/invalid-input','候选包的必需业务配置不能跳过。')
    item.available=false
   }
-  const digest=createHash('sha256').update(industryUpdateCanonical(diff)).digest('hex')
+  let digest=createHash('sha256').update(industryUpdateCanonical(diff)).digest('hex')
   // 未列出选择的资源一律未变化，默认沿用旧实例；`candidate`/`skip`/`detach` 与新增资源都不带沿用来源。
   // 只有有实例投影的六类才标沿用（`carryKinds`），知识在事务内排除尚未准备的空实例，Skill 按实际采用清单携带。
   // 沿用来源恒指向**真正持有实例**的那一项：旧项自己也是沿用项时要继续往上指，否则链式升级第二跳就落空
@@ -1140,7 +1206,7 @@ export class IndustryLoadService{
   // 知识、岗位、能力、计划与任务不改状态，只是随旧加载一起失去活跃血缘——与卸载的取舍一致。
   // 解除的是**持有实例的那一项**：本次加载自己就是继任加载时，被移除项的实例还挂在更早的加载上。
   const detachTargets=Object.entries(choices.resources).flatMap(([localId,choice])=>{
-   const item=choice==='detach'?current.items.find(row=>row.localId===localId):undefined
+   const item=choice==='detach'||connectorChanges&&choice==='candidate'?current.items.find(row=>row.localId===localId):undefined
    const table=item&&item.kind in detachTableByKind?detachTableByKind[item.kind as keyof typeof detachTableByKind]:undefined
    return item&&table?[{table,itemInstanceId:item.carriedFrom??item.instanceId}]:[]
   })
@@ -1156,9 +1222,12 @@ export class IndustryLoadService{
   const now=this.identity.now();if(!Number.isFinite(Date.parse(now)))throw invalid()
   const db=await this.pool.connect()
   try{
-   await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-upgrade-request',ownerId,requestId])])
-   const receipt=(await db.query(query,[ownerId,requestId,JSON.stringify(spec)])).rows[0]
-   if(receipt){const result=await replay(db,receipt);await db.query('commit');return result}
+   await db.query('begin')
+   if(requestId){
+    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-upgrade-request',ownerId,requestId])])
+    const receipt=(await db.query(query,[ownerId,requestId,JSON.stringify(spec)])).rows[0]
+    if(receipt){const result=await replay(db,receipt);await db.query('commit');return result}
+   }
    await lockBusinessConfigurationRequests(db,ownerId)
    await assertTeamNewWork(db,ownerId,[current.scope])
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[current.scope,...await teamConfigurationLoadEmployeeScopes(db,ownerId,loadId)])
@@ -1171,9 +1240,9 @@ export class IndustryLoadService{
     await lockBusinessSnapshotWrites(db,ownerId,current.scope)
    }
    if(automatic&&!managed&&Object.keys(choices.resources).length)throw automaticUpgradeReview('dependencies','候选配置尚无已采用的受管配置基线。')
-   if(managed&&!this.configurationUpgrade)await this.lockConfiguration(db,ownerId,current.scope)
+   if(!connectorChanges&&managed&&!this.configurationUpgrade)await this.lockConfiguration(db,ownerId,current.scope)
    if(!managed&&configurationReview)throw invalid()
-   const configurationUpgrade=managed?await this.configurationUpgrade!():undefined
+   const configurationUpgrade=managed&&!connectorChanges?await this.configurationUpgrade!():undefined
    const managedConfiguration=await configurationUpgrade?.prepareInTransaction(db,ownerId,{load:current,candidate:{id:candidateContentId,hash:candidate.hash},items:snapshot.resources,choices:resourceChoices,
     ...configurationReview?{review:configurationReview}:{},...automatic?{automatic:automatic.policy.changes}:{},
    })
@@ -1188,6 +1257,7 @@ export class IndustryLoadService{
    if(locked.content_hash!==current.contentHash||locked.space_id!==current.space.id)throw corrupt()
    const blocked=await industryUpgradePlanBlockers(db,ownerId,loadId,present)
    if(blocked.length)throw new WorkError('teloa/conflict','存在进行中的计划执行或运行，暂不能升级。',{blockers:blocked})
+   if(connectorChanges)await assertMcpReplacements(db,ownerId,current,choices,connectorChanges.map(item=>item.localId))
    if((await db.query("select to_regclass('teloa_employee_knowledge_import_transitions') as present")).rows[0]?.present!=null&&(await db.query("select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and load_id=$2 and state='pending' limit 1",[ownerId,loadId])).rowCount)throw new WorkError('teloa/conflict','当前包知识尚在接入，请先重试完成资料接入或卸载当前包，再升级。',{reason:'employee-knowledge-import-pending'})
    const preparedKnowledge=await this.preparedKnowledge(db,ownerId,current)
    for(const item of snapshot.resources.filter(item=>item.kind==='knowledge'&&carriedFrom.has(item.localId))){
@@ -1200,6 +1270,7 @@ export class IndustryLoadService{
     }
    }
    const market=new MarketContentStore(this.pool,this.identity),candidateFixed={id:candidateContentId,hash:candidate.hash}
+   const connectors=connectorChanges?await preparePackageConnectorChanges(db,ownerId,market,current,baseline.manifest,snapshot.resources,connectorChanges):undefined
    const employeePlans:{itemInstanceId:string;plan:EmployeeTemplatePlan}[]=[],employeeHolders:string[]=[]
    if(employeeTargets.length&&present.has('teloa_industry_role_instances')&&present.has('teloa_roles')){
     const actor={ownerId,kind:'human'} as const
@@ -1229,11 +1300,11 @@ export class IndustryLoadService{
     }
    }
    const applicationPreview=await previewIndustryApplicationUpgrade(db,ownerId,current,candidateFixed,resourceChoices,market,snapshot.resources)
-   if(!automatic&&(applicationPreview.items.some(i=>i.revision>0)||spec.applicationAdoptionDigest!==undefined)&&spec.applicationAdoptionDigest!==applicationPreview.digest)throw new WorkError(spec.applicationAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的应用版本及本次升级处理方式。',{reason:'industry-application-adoption-review',applicationAdoptions:applicationPreview})
-   const skillPreview=await previewIndustrySkillUpgrade(db,ownerId,current,candidateFixed,resourceChoices,true,{snapshot,carriedFrom})
+   if(!automatic&&!connectors&&(applicationPreview.items.some(i=>i.revision>0)||spec.applicationAdoptionDigest!==undefined)&&spec.applicationAdoptionDigest!==applicationPreview.digest)throw new WorkError(spec.applicationAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的应用版本及本次升级处理方式。',{reason:'industry-application-adoption-review',applicationAdoptions:applicationPreview})
+   const skillPreview=await previewIndustrySkillUpgrade(db,ownerId,current,candidateFixed,resourceChoices,true,connectors?undefined:{snapshot,carriedFrom})
    if(v5)await assertIndustryUpgradeDefinitionDependencies(db,ownerId,market,{contentId:candidateContentId,contentHash:candidate.hash},snapshot,carriedFrom,skillPreview)
    if(automatic&&skillPreview.roleChanges?.length)throw automaticUpgradeReview('permissions','员工技能绑定发生变化，需要人工核对。')
-   if(!automatic&&(skillPreview.items.length||skillPreview.roleChanges?.length||spec.skillAdoptionDigest!==undefined)&&spec.skillAdoptionDigest!==skillPreview.digest)throw new WorkError(spec.skillAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的技能及本次升级处理方式。',{reason:'industry-skill-adoption-review',skillAdoptions:skillPreview})
+   if(!automatic&&!connectors&&(skillPreview.items.length||skillPreview.roleChanges?.length||spec.skillAdoptionDigest!==undefined)&&spec.skillAdoptionDigest!==skillPreview.digest)throw new WorkError(spec.skillAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的技能及本次升级处理方式。',{reason:'industry-skill-adoption-review',skillAdoptions:skillPreview})
    const selectedRoles=new Map(Object.entries(choices.roles).map(([key,choice])=>[key.toLowerCase(),choice]))
    const skillsByRole=new Map(skillPreview.roleChanges?.map(change=>[change.roleId,change.after]))
    if(employeePlans.length){
@@ -1258,18 +1329,33 @@ export class IndustryLoadService{
    }}:choices
    const incompatible=await industryUpgradeRunBlockers(db,ownerId,current,upgradeRoleIds,present,runChoices,skillPreview)
    if(incompatible.length)throw new WorkError('teloa/conflict','本次变更不能与这些工作的固定版本同时使用，请等待工作结束后再升级。',{blockers:incompatible})
+   if(connectors){
+    const plans=await plansUsingIndustryLoad(db,ownerId,loadId,present,true)
+    const plansToPause=plans.filter(plan=>plan.state==='active'&&!plan.trigger_retirement).length
+    const head=configurationChange.find(start=>start.scope===current.scope)?.head?.hash??null
+    const previewHash=teamConfigurationHash({ownerId,loadId,expectedMappingHash,head,snapshot,connectorChanges,plans,
+     carried:[...carriedFrom].sort(),skills:skillPreview.digest,applications:applicationPreview.digest})
+    if(!requestId){await db.query('rollback');return {loadId,mappingHash:expectedMappingHash,items:connectors,plansToPause,previewHash}}
+    if(spec.connectorAdoption?.previewHash!==previewHash)throw new WorkError('teloa/version-conflict','资源版本预览已变化，请重新预览后确认。')
+    digest=previewHash
+   }
+   if(!requestId)throw corrupt()
    const templateRoles=new Set(employeeWrites.map(write=>write.role.id)),skillChanges=skillPreview.roleChanges?.filter(change=>!templateRoles.has(change.roleId))??[]
    if(skillChanges.length&&!this.roles?.applySkillBindingsInTransaction)throw new WorkError('teloa/dependency-unavailable','员工技能变更服务尚未接入，不能完成此升级。')
    const knowledgeRoles=await this.knowledgeUpgradeRoles(db,ownerId,current,snapshot,choices,employeeHolders)
    await this.resetKnowledgeForImport(db,ownerId,this.knowledgeUpgradeResetLoad(current,choices),{id:candidateContentId,hash:candidate.hash,choices},spec.knowledgeResetDigest,requestId,now,knowledgeRoles,configurationChange)
    const configuration=managedConfiguration?await configurationUpgrade!.applyInTransaction(db,ownerId,requestId,managedConfiguration,configurationChange):undefined
-   const successorId=await this.insert(db,ownerId,{contentId:candidateContentId,contentHash:candidate.hash,target:{kind:'existing',spaceId:current.space.id,expectedVersion:current.space.version}},snapshot,now,{duplicate:'reject',supersedes:loadId,carriedFrom,...configuration?{configuration}:{}})
+   const successorId=await this.insert(db,ownerId,{contentId:candidateContentId,contentHash:candidate.hash,target:{kind:'existing',spaceId:current.space.id,expectedVersion:current.space.version}},snapshot,now,{duplicate:'reject',supersedes:loadId,carriedFrom,...configuration?{configuration}:{},...connectors?{samePackage:true}:{}})
    await carryApplicationAdoptions(db,ownerId,loadId,successorId,choices,market,now)
    const skillAdoptions=skillPreview.items.length||skillPreview.roleChanges?.length?await carryIndustrySkillUpgrade(db,ownerId,successorId,skillPreview):undefined
    await db.query('insert into teloa_industry_upgrade_plans(owner_id,load_id,successor_load_id,choices,diff_digest,created_at,skill_adoptions,skill_adoptions_digest,application_adoptions,application_adoptions_digest) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[ownerId,loadId,successorId,JSON.stringify(choices),digest,now,skillAdoptions?JSON.stringify(skillAdoptions):null,skillAdoptions?industrySkillUpgradeSnapshotDigest(ownerId,loadId,successorId,skillAdoptions):null,applicationPreview.items.length?JSON.stringify(applicationPreview):null,applicationPreview.items.length?industryApplicationUpgradeDigest(ownerId,loadId,successorId,applicationPreview):null])
-   await db.query("update teloa_industry_loads set status='superseded' where id=$1 and owner_id=$2",[loadId,ownerId])
+   if(!connectors)await db.query("update teloa_industry_loads set status='superseded' where id=$1 and owner_id=$2",[loadId,ownerId])
    if(checkLedger)await this.assertUpgradeLedger(db,ownerId,current,successorId,market)
-   for(const target of detachTargets)if(present.has(target.table))await detachIndustryInstanceByItem(db,target.table,ownerId,target.itemInstanceId,now)
+   for(const target of detachTargets)if(present.has(target.table)){
+    if(connectors&&(await db.query(`select 1 from teloa_industry_load_items i join teloa_industry_loads l on l.id=i.load_id
+     where l.owner_id=$1 and l.status='active' and coalesce(i.carried_from,i.instance_id)=$2 limit 1`,[ownerId,target.itemInstanceId])).rowCount)continue
+    await detachIndustryInstanceByItem(db,target.table,ownerId,target.itemInstanceId,now)
+   }
    for(const target of roleTargets)await this.roles!.applyTemplateInTransaction(db,ownerId,target,configurationChange)
    for(const write of employeeWrites)await this.roles!.applyEmployeeTemplateInTransaction!(db,ownerId,write,configurationChange)
    for(const change of skillChanges)await this.roles!.applySkillBindingsInTransaction!(db,ownerId,change,configurationChange)
@@ -1302,9 +1388,9 @@ export class IndustryLoadService{
   for(const {item,instanceId,sourceItemId} of selected){
    const definition=fixed.get(sourceItemId)
    if(!definition||definition.kind!==item.kind||definition.localId!==item.localId)throw corrupt()
-   const {contentId,contentHash,version,title,modelDependencies,sourceNoun}=definition
+   const {contentId,contentHash,resourceId,version,title,modelDependencies,sourceNoun}=definition
    if(contentId===candidateContentId)delete item.definitionSource
-   else item.definitionSource={contentId,contentHash}
+   else item.definitionSource={contentId,contentHash,...resourceId===undefined?{}:{resourceId}}
    item.version=version;item.title=title
    if(modelDependencies)item.modelDependencies=modelDependencies
    else delete item.modelDependencies

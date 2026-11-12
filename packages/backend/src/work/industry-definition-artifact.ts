@@ -15,11 +15,13 @@ export function readIndustryDefinitionPins(snapshot:unknown){
 
 export function readIndustryDefinitionArtifact(content:MarketContent,target:FixedDefinition,manifest=validateManifest(content.metadata)){
  if(content.kind!=='industry-template'||content.id!==target.contentId||content.hash!==target.contentHash)throw unavailable()
- if(target.templateId!==undefined&&target.templateId!==manifest.id||target.scope!==undefined&&target.scope!==manifest.scope)throw unavailable()
- const resource=manifest.resources.find(row=>row.id===target.localId)
+ if(target.resourceId!==undefined&&manifest.format!=='teloa.business-package/v5')throw unavailable()
+ if(target.resourceId===undefined&&(target.templateId!==undefined&&target.templateId!==manifest.id||target.scope!==undefined&&target.scope!==manifest.scope))throw unavailable()
+ const resourceId=target.resourceId??target.localId
+ const resource=manifest.resources.find(row=>row.id===resourceId)
  if(!resource||resource.kind!==target.kind||resource.version!==target.version||resource.source.kind!=='local')throw unavailable()
  const path=content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1)+resource.source.path
- const provided=content.provides.find(row=>row.resourceId===target.localId)
+ const provided=content.provides.find(row=>row.resourceId===resourceId)
  const file=content.files.find(row=>row.path===path)
  if(!provided||provided.kind!==target.kind||provided.version!==target.version||provided.path!==path||!file||file.bytes.byteLength>128*1024||
   createHash('sha256').update(file.bytes).digest('hex')!==file.hash)throw unavailable()
@@ -28,9 +30,9 @@ export function readIndustryDefinitionArtifact(content:MarketContent,target:Fixe
  return {resource,body,fileHash:file.hash}
 }
 
-export async function readIndustryDefinitionContent(market:Pick<MarketContentStore,'get'|'getInTransaction'>,ownerId:string,source:IndustryDefinitionSource,db?:PoolClient){
+export async function readIndustryDefinitionContent(market:Pick<MarketContentStore,'get'|'getInTransaction'>,ownerId:string,source:IndustryDefinitionSource,db?:PoolClient,lock=true){
  const actor={ownerId,kind:'human'} as const,input={contentId:source.contentId}
- const content=db?await market.getInTransaction(db,actor,input):await market.get(actor,input)
+ const content=db?await market.getInTransaction(db,actor,input,lock):await market.get(actor,input)
  if(content.ownerId!==ownerId||content.kind!=='industry-template'||content.id!==source.contentId||content.hash!==source.contentHash)throw unavailable()
  return content
 }
@@ -53,14 +55,14 @@ export async function readIndustryConnectorDefinitionSources(db:PoolClient,owner
  const {rows}=await db.query(`select i.instance_id,i.local_id,i.kind,i.version,i.title,
   coalesce(source."definitionSource"->>'contentId',l.content_id::text) content_id,
   coalesce(source."definitionSource"->>'contentHash',l.content_hash) content_hash,
-  source."modelDependencies",source."sourceNoun"
+  source."definitionSource"->>'resourceId' resource_id,source."modelDependencies",source."sourceNoun"
   from teloa_industry_load_items i join teloa_industry_loads l on l.id=i.load_id
   join lateral jsonb_to_recordset(l.source_snapshot->'resources') source("localId" text,"definitionSource" jsonb,"modelDependencies" jsonb,"sourceNoun" text)
    on source."localId"=i.local_id
   where l.owner_id=$1 and l.scope=$2 and i.instance_id=any($3::uuid[])
    and i.kind=any($4::text[]) and i.status='pending-adapter'`,[owner,scope,holders,industryUpdateDetachableKinds])
  if(rows.length!==new Set(holders).size)throw unavailable()
- for(const row of rows)result.set(row.instance_id,{...readIndustryDefinitionSource({contentId:row.content_id,contentHash:row.content_hash}),
+ for(const row of rows)result.set(row.instance_id,{...readIndustryDefinitionSource({contentId:row.content_id,contentHash:row.content_hash,...row.resource_id===null?{}:{resourceId:row.resource_id}}),
   localId:row.local_id,kind:row.kind,version:row.version,title:row.title,...industryResourceModelDependencies(row.kind,row.modelDependencies??undefined),
   ...(row.sourceNoun!==null?{sourceNoun:row.sourceNoun}:{})})
  return result
