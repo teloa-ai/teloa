@@ -1,21 +1,21 @@
-import {WorkError,marketLibraryEndpoints,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketKnowledgePreparation,readMarketLibraryTeamSelection,readMarketTeamResourceConfirmation,readMarketTeamResourceSelection} from '@teloa/contract'
+import {WorkError,marketLibraryEndpoints,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketKnowledgePreparation,readMarketTeamResourceConfirmation,readMarketTeamResourceSelection} from '@teloa/contract'
 import type {IndustryLoadService,MarketLibraryService} from '@teloa/backend'
 
 /** 本人浏览器专用，安装定义不会向模型或员工开放工作空间管理能力。 */
 export function createMarketLibraryHandler(owner:string,get:()=>Promise<Pick<MarketLibraryService,'inspect'|'install'|'list'|'receipt'|'prepareKnowledge'>>,loads?:()=>Promise<Pick<IndustryLoadService,'adoptInstalledTeamResources'|'previewMarketTeamResources'>>){
  return async(endpoint:string,payload:unknown,assertCurrent:()=>void=()=>{})=>{
   if(!(marketLibraryEndpoints as readonly string[]).includes(endpoint))throw new WorkError('teloa/not-found','未提供此个人资源库接口。')
-  if(endpoint==='market-library/preview-team-resources'){
+  if(endpoint==='market-library/preview-team-resources'||endpoint==='market-library/preview-employees'){
    const input=readMarketTeamResourceSelection(payload)
    assertCurrent()
    if(!loads)throw new WorkError('teloa/dependency-unavailable','团队资源采用暂不可用。')
    const service=await loads()
    assertCurrent()
-   const result=await service.previewMarketTeamResources(owner,input,assertCurrent)
+   const result=await service.previewMarketTeamResources(owner,input,assertCurrent,endpoint==='market-library/preview-employees')
    assertCurrent();return result
   }
   if(endpoint==='market-library/adopt-employees'||endpoint==='market-library/adopt-team-resources'){
-   const input=endpoint==='market-library/adopt-employees'?readMarketLibraryTeamSelection(payload):readMarketTeamResourceConfirmation(payload)
+   const input=readMarketTeamResourceConfirmation(payload)
    assertCurrent()
    if(!loads)throw new WorkError('teloa/dependency-unavailable','团队资源采用暂不可用。')
    const service=await loads()

@@ -9,7 +9,7 @@ const corrupt=()=>new WorkError('teloa/storage-corrupt','升级中的员工技�
 export type IndustrySkillUpgradeTarget={snapshot:IndustryLoadSourceSnapshot;carriedFrom:ReadonlyMap<string,string>}
 
 /** 比较真实员工声明与本次采用结果，不能把旧名称遗留成一项全局方法授权。 */
-export async function previewIndustryRoleSkillUpgrade(db:PoolClient,owner:string,current:IndustryLoadRecord,items:IndustrySkillUpgradeItem[],choices:IndustryUpdateChoices,target:IndustrySkillUpgradeTarget):Promise<IndustrySkillUpgradeRoleChange[]>{
+export async function previewIndustryRoleSkillUpgrade(db:PoolClient,owner:string,current:IndustryLoadRecord,items:IndustrySkillUpgradeItem[],choices:IndustryUpdateChoices,target:IndustrySkillUpgradeTarget,lock=true):Promise<IndustrySkillUpgradeRoleChange[]>{
  const present=(await db.query("select to_regclass('teloa_industry_role_instances') as roles")).rows[0]?.roles
  if(!present)return []
  const saved=(await db.query('select source_snapshot from teloa_industry_loads where owner_id=$1 and id=$2',[owner,current.id])).rows[0]?.source_snapshot
@@ -20,11 +20,12 @@ export async function previewIndustryRoleSkillUpgrade(db:PoolClient,owner:string
    where ol.owner_id=$1 and ol.id<>$2 and ol.status='active' and oi.kind='role' and ro.role_id=r.role_id) as shared
   from teloa_industry_load_items ri join teloa_industry_role_instances r on r.owner_id=$1 and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
   join teloa_roles p on p.owner_id=r.owner_id and p.id=r.role_id
-  where ri.load_id=$2 and ri.kind='role' and r.phase in ('prepared','needs-recovery') order by p.id for share of ri,r,p`,[owner,current.id])).rows
+  where ri.load_id=$2 and ri.kind='role' and r.phase in ('prepared','needs-recovery') order by p.id${lock?' for share of ri,r,p':''}`,[owner,current.id])).rows
  const changes:IndustrySkillUpgradeRoleChange[]=[]
  for(const row of rows){
   // 新建或另行应用模板的员工由原流程处理；本步骤只迁移沿用员工的技能绑定。
-  if(target.carriedFrom.get(row.local_id)!==row.origin_item||choices.roles[row.instance_id]==='use-template')continue
+  const successor=target.snapshot.resources.find(item=>item.kind==='role'&&target.carriedFrom.get(item.localId)===row.origin_item)
+  if(!successor||choices.roles[row.instance_id]==='use-template')continue
   const role=readStoredRole({...row.role,created_at:new Date(row.role.created_at),updated_at:new Date(row.role.updated_at)})
   if(role.state==='retired'||!role.skills.length)continue
   if(role.kind!=='employee'||role.ownerId!==owner)throw corrupt()
@@ -37,7 +38,7 @@ export async function previewIndustryRoleSkillUpgrade(db:PoolClient,owner:string
    const installed=items.find(item=>item.itemInstanceId===before.instanceId)
    const name=installed?.nativeName??resource.skillName
    const choice=choices.resources[before.localId]??'keep',candidate=target.snapshot.resources.find(item=>item.localId===before.localId&&item.kind==='skill')
-   const linked=target.snapshot.relations.some(link=>link.kind==='role-skill'&&link.from===row.local_id&&link.to===before.localId)
+   const linked=target.snapshot.relations.some(link=>link.kind==='role-skill'&&link.from===successor.localId&&link.to===before.localId)
    if(name===undefined&&choices.resources[before.localId]===undefined&&candidate&&linked)continue
    if(typeof name!=='string'||!(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).test(name))throw new WorkError('teloa/dependency-unavailable','原技能的方法名尚未核实，请先准备或核对员工绑定再升级。',{roleId:role.id,itemInstanceId:before.instanceId})
    if(!installed&&resource.skillNameDigest!==industrySkillNameDigest(current.contentId,current.contentHash,before.localId,before.version,name))throw corrupt()

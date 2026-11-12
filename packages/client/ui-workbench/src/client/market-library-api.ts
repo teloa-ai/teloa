@@ -1,5 +1,5 @@
 import {WorkError,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryPage,readMarketLibraryList,type MarketLibraryInspection,type MarketLibraryEntry,type MarketLibraryInstall,type MarketLibraryReceipt,type MarketLibraryPage} from '@teloa/contract'
-import {readMarketLibraryTeamSelection,readMarketKnowledgePreparationReceipt,readMarketTeamAdoptionReceipt,readMarketTeamResourceConfirmation,readMarketTeamResourcePreview,readMarketTeamResourceSelection,type MarketTeamResourceConfirmation} from '@teloa/contract'
+import {readMarketLibraryTeamSelection,readMarketKnowledgePreparationReceipt,readMarketTeamAdoptionReceipt,readMarketTeamResourceConfirmation,readMarketTeamResourcePreview,readMarketTeamResourceSelection,type MarketEmployeeTemplateChoice,type MarketTeamResourceConfirmation} from '@teloa/contract'
 
 type Target={contentId:string;contentHash:string}
 type Journal={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
@@ -131,10 +131,10 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
   }
   return {
    getStatus:()=>state,
-   prepare:(scope:string,entryIds:string[],previewHash?:string)=>{
+   prepare:(scope:string,entryIds:string[],previewHash?:string,employeeChoices?:MarketEmployeeTemplateChoice[])=>{
     if(readError)throw readError
     if(state.pending)throw new WorkError('teloa/conflict','请先核对上次的采用请求。')
-    return send(readRequest({scope,entryIds,requestId:newId(),...(previewHash?{previewHash}:{})}))
+    return send(readRequest({scope,entryIds,requestId:newId(),...(previewHash?{previewHash}:{}),...(employeeChoices?.length?{employeeChoices}:{})}))
    },
    retry:()=>{
     if(readError)throw readError
@@ -154,8 +154,14 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
  const knowledge=teamSelection('market-library/prepare-knowledge',knowledgeJournal,readMarketKnowledgePreparationReceipt,
   ['teloa/invalid-input','teloa/not-found','teloa/source-unavailable','teloa/resource-withdrawn'])
  const adoptionRejections=['teloa/invalid-input','teloa/not-found','teloa/source-unavailable','teloa/forbidden','teloa/conflict']
- const employees=teamSelection('market-library/adopt-employees',employeeJournal,readMarketTeamAdoptionReceipt,adoptionRejections,invalidateAdoptions)
+ const employees=teamSelection('market-library/adopt-employees',employeeJournal,readMarketTeamAdoptionReceipt,[...adoptionRejections,'teloa/version-conflict'],invalidateAdoptions,readMarketTeamResourceConfirmation)
  const teamResources=teamSelection('market-library/adopt-team-resources',teamResourceJournal,readMarketTeamAdoptionReceipt,[...adoptionRejections,'teloa/version-conflict'],invalidateAdoptions,readMarketTeamResourceConfirmation)
+ const previewAdoption=(endpoint:string)=>async(scope:string,entryIds:string[])=>{
+  const request=readMarketTeamResourceSelection({scope,entryIds})
+  const result=readMarketTeamResourcePreview(await call(endpoint,request))
+  if(result.scope!==scope||JSON.stringify(result.items.map(item=>item.entryId))!==JSON.stringify(request.entryIds))throw invalid()
+  return result
+ }
  return {
   subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener)}},
   getSnapshot:(target:Target)=>cache.get(key(target))??empty,
@@ -175,13 +181,8 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
   prepareKnowledge:knowledge.prepare,
   retryKnowledge:knowledge.retry,
   discardKnowledgeRecovery:knowledge.discard,
-  employeeAdoptions:employees,
-  teamResourceAdoptions:{...teamResources,async preview(scope:string,entryIds:string[]){
-   const request=readMarketTeamResourceSelection({scope,entryIds})
-   const result=readMarketTeamResourcePreview(await call('market-library/preview-team-resources',request))
-   if(result.scope!==scope||JSON.stringify(result.items.map(item=>item.entryId))!==JSON.stringify(request.entryIds))throw invalid()
-   return result
-  }},
+  employeeAdoptions:{...employees,preview:previewAdoption('market-library/preview-employees')},
+  teamResourceAdoptions:{...teamResources,preview:previewAdoption('market-library/preview-team-resources')},
   list:async(input:unknown)=>readMarketLibraryPage(await call('market-library/list',readMarketLibraryList(input))),
  }
 }

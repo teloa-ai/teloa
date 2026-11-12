@@ -41,9 +41,11 @@ import {IndustryReferenceCatalog} from '../src/capabilities/industry-reference-c
 import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
+import {resolveRuntimeEmployeeKnowledge} from '../src/capabilities/employee-knowledge.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {TaskService} from '../src/work/tasks.ts'
+import {TaskTransitions} from '../src/work/task-transitions.ts'
 import {ObjectConversationService} from '../src/work/object-conversations.ts'
 import {TaskRunService} from '../src/work/task-runs.ts'
 import {IndustryPlanSource} from '../src/work/industry-plan-source.ts'
@@ -162,7 +164,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.ok(calls.every(row=>row.endpoint.startsWith('market-library/')))
 })
 
-test('市场安装后批量采用员工模板，恢复原请求并按目标业务准备和领取工作',{timeout:90000},async t=>{
+test('市场安装后批量采用员工模板，恢复原请求并按目标业务准备和领取工作，换版及回退沿用原员工',{timeout:120000},async t=>{
  useLocalContainerRuntime()
  const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url))
  const temp=await mkdtemp(join(root,'.runtime-market-employees-'));t.after(()=>rm(temp,{recursive:true,force:true}))
@@ -171,7 +173,10 @@ test('市场安装后批量采用员工模板，恢复原请求并按目标业�
  await initializeTeloaDatabase(pool)
  const owner=randomUUID(),actor={ownerId:owner,kind:'human' as const},identity={id:randomUUID,now:()=>new Date().toISOString()}
  const market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity,listMarketLibraryAdoptions)
- const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),handler=createMarketLibraryHandler(owner,async()=>library,async()=>loads)
+ const loads:IndustryLoadService=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),undefined,{
+  applyTemplateInTransaction:(db,actor,input,outer)=>employees.applyTemplateInTransaction(db,actor,input,outer),
+  applyMarketTemplateInTransaction:(db,actor,change,outer)=>employees.applyMarketTemplateInTransaction(db,actor,change,lifecycle,outer),
+ }),handler=createMarketLibraryHandler(owner,async()=>library,async()=>loads)
  const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
  await BusinessScopeService.ensure(pool,owner,{scope:'audit',title:'审计团队',kind:'domain',spaceId:space.id})
  await BusinessScopeService.ensure(pool,owner,{scope:'soc',title:'安全团队',kind:'domain',spaceId:space.id})
@@ -192,7 +197,7 @@ test('市场安装后批量采用员工模板，恢复原请求并按目标业�
  ]})
  const roles=new RoleService(pool,identity),reference=new IndustryReferenceCatalog(pool,market,loads),resources=new ResourceService(pool,reference,identity)
  const knowledge=new IndustryKnowledgeService(pool,identity,loads,reference,resources)
- const employees=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),knowledge,roles)
+ const employees:IndustryRoleService=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),knowledge,roles)
  const lifecycle=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,undefined,{
   verify:async(db,ownerId,role,ids)=>{for(const id of ids)await resources.readFixedInTransaction(db,{ownerId,kind:'human',scopeIds:role.scopes},id)},
  })
@@ -326,6 +331,92 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  const claimed=await runs.claim(owner,{runId:run.id})
  assert.equal(claimed.dispatch,true);assert.equal(claimed.target?.scope,'audit');assert.equal(claimed.run.roleId,reader.id)
  assert.equal(run.knowledge[0]?.text,'核对身份和时间戳。')
+ await runs.record(owner,{runId:run.id,sessionId,nativeRequestId:run.nativeRequestId,evidence:{state:'ended',turn:0,messageSeq:1,endSeq:2,reason:'completed'}})
+ const editReader=async(duty:string)=>{
+  const {id,version,name,ownerId,state,createdAt,updatedAt,...fields}=(await roles.get(owner,reader.id))!
+  return roles.edit(owner,{roleId:id,expectedVersion:version,expectedProfile:{name},fields:{...fields,name:'本地审计员',duty}})
+ }
+ await editReader('本人调整后的核对职责')
+ const nextVersion='2.0.0',nextMembers=members.map(member=>({...member,id:member.id==='operator'?'log-operator':member.id,version:nextVersion}))
+ const nextManifest={...manifest,version:'3.0.0',resources:manifest.resources.map(item=>item.id==='guide'?{...item,version:nextVersion}:
+  nextMembers.find(member=>member.identity.name===item.identity.name)??item),
+  relations:manifest.relations.map(link=>link.from==='operator'?{...link,from:'log-operator'}:link)}
+ const {content:next}=await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'新版员工模板包'},manifestPath:'teloa.json',files:[
+  file('teloa.json',nextManifest),
+  file('guide.md','核对事件字段和主体。'),
+  ...content.files.filter(file=>!['teloa.json','guide.md'].includes(file.path)&&!members.some(member=>member.source.path===file.path)).map(({path,bytes})=>({path,bytes})),
+  ...nextMembers.map(member=>file(member.source.path,{format:'teloa.role/v1',kind:'employee',name:member.title,duty:'发行版新增日志复核',dataScope:'仅经核对的日志',
+   executionScope:'核对日志',runtimeConfig:{agentPresetId:'security-analyst'}})),
+ ]})
+ const v2=(await library.install(owner,{requestId:randomUUID(),contentId:next.id,contentHash:next.hash,resourceIds:nextMembers.map(member=>member.id)})).resources.map(item=>item.entry)
+ const selection={scope:'audit',entryIds:v2.map(entry=>entry.id)}
+ const stale=await loads.previewMarketTeamResources(owner,selection,()=>{},true)
+ const readerEntry=v2.find(entry=>entry.title==='审计员')!
+ assert.equal(stale.items.find(item=>item.entryId===readerEntry.id)?.employeeChange?.roleId,reader.id)
+ await editReader('预览后更新的本地职责')
+ await assert.rejects(loads.adoptInstalledTeamResources(owner,{...selection,requestId:randomUUID(),previewHash:stale.previewHash,
+  employeeChoices:[{entryId:readerEntry.id,choice:'keep-local'}]},()=>{},true),{code:'teloa/version-conflict'})
+ const blocked=await loads.previewMarketTeamResources(owner,selection,()=>{},true)
+ await assert.rejects(loads.adoptInstalledTeamResources(owner,{...selection,requestId:randomUUID(),previewHash:blocked.previewHash,
+  employeeChoices:[{entryId:readerEntry.id,choice:'keep-local'}]},()=>{},true),{code:'teloa/conflict',details:{reason:'role-work-outstanding'}})
+ assert.ok((await loads.list(owner,{},'audit')).items.every(item=>item.templateVersion==='1.0.0'))
+ const outstanding=(await tasks.list(owner,{})).find(item=>item.id===task.id)!
+ await new TaskTransitions(pool,identity).change(owner,{taskId:task.id,requestId:randomUUID(),expectedVersion:outstanding.version,action:'cancel'})
+ const chooseVersion=async(version:string)=>{
+  await page.reload()
+  const panel=await openSelection()
+  await panel.getByLabel('目标业务').selectOption('audit')
+  for(const member of members)await panel.getByRole('checkbox',{name:member.title+' · '+version,exact:true}).check()
+  await panel.getByRole('button',{name:'采用所选模板'}).click()
+  await panel.getByRole('region',{name:'版本切换预览'}).waitFor()
+  return panel
+ }
+ const newer=await chooseVersion(nextVersion)
+ await newer.getByText('预览后更新的本地职责',{exact:true}).waitFor()
+ await newer.getByText('仅经核对的日志',{exact:true}).first().waitFor()
+ assert.equal(await newer.getByRole('button',{name:'确认切换版本'}).isDisabled(),true)
+ await newer.getByLabel('冲突字段处理').selectOption('keep-local')
+ drop=true
+ await newer.getByRole('button',{name:'确认切换版本'}).click()
+ await newer.getByText(/采用结果待核对/).waitFor()
+ await page.reload()
+ const checked=await openSelection()
+ const [resolved]=await Promise.all([page.waitForResponse((response:any)=>response.request().postDataJSON()?.endpoint==='market-library/adopt-employees'),checked.getByRole('button',{name:'核对原请求'}).click()])
+ const recoveredResult=await resolved.json()
+ assert.equal(recoveredResult.ok,true,JSON.stringify(recoveredResult))
+ await checked.getByText('审计团队 · 2 项员工模板已采用。',{exact:true}).waitFor()
+ assert.deepEqual(requests.at(-1),requests.at(-2))
+ const changed=(await roles.get(owner,reader.id))!
+ assert.deepEqual([changed.name,changed.duty,changed.dataScope,changed.state],['本地审计员','预览后更新的本地职责','仅经核对的日志','paused'])
+ assert.deepEqual(changed.knowledge,reader.knowledge)
+ const upgraded=(await loads.list(owner,{},'audit')).items
+ assert.equal(upgraded.length,2);assert.ok(upgraded.every(item=>item.templateVersion===nextVersion))
+ assert.equal(upgraded.find(load=>load.templateTitle==='日志操作员')!.items.find(item=>item.kind==='role')!.carriedFrom,adopted.find(load=>load.templateTitle==='日志操作员')!.items.find(item=>item.kind==='role')!.instanceId)
+ assert.equal((await loads.get(owner,{loadId:other.items[0]!.loadId})).status,'active')
+ const importGuide=async(load:typeof readerLoad)=>{
+  const result=await knowledge.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.localId==='guide')!.instanceId})
+  assert.equal(result.state,'active');assert.ok(result.resource)
+  const db=await pool.connect()
+  try{
+   const {ids,fixedKnowledgeRead}=await resolveRuntimeEmployeeKnowledge(db,owner,changed)
+   return (await resources.executionKnowledgeInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:['audit']},['audit'],ids,undefined,fixedKnowledgeRead)).map(item=>item.text)
+  }
+  finally{db.release()}
+ }
+ assert.deepEqual(await importGuide(upgraded.find(load=>load.templateTitle==='审计员')!),['核对事件字段和主体。'])
+
+ const older=await chooseVersion('1.0.0')
+ await older.getByLabel('冲突字段处理').selectOption('use-template')
+ await older.getByRole('button',{name:'确认切换版本'}).click()
+ await older.getByText('审计团队 · 2 项员工模板已采用。',{exact:true}).waitFor()
+ const restored=(await roles.get(owner,reader.id))!
+ assert.deepEqual([restored.name,restored.duty,restored.dataScope],['本地审计员','核对日志','已授权资料'])
+ assert.equal((await roles.list(owner,{})).length,2)
+ assert.deepEqual((await roles.get(owner,operator.id))?.id,operator.id)
+ assert.equal((await tasks.list(owner,{})).find(item=>item.id===task.id)?.assigneeRoleId,reader.id)
+ assert.deepEqual(await importGuide((await loads.list(owner,{},'audit')).items.find(load=>load.templateTitle==='审计员')!),['核对身份和时间戳。'])
+ const switched=(await pool.query("select count(*)::int n from teloa_team_configuration_revisions where owner_id=$1 and scope='audit' and change->>'kind'='package-upgrade'",[owner])).rows[0]
+ assert.equal(switched.n,2)
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  assert.deepEqual(errors,[])
 })

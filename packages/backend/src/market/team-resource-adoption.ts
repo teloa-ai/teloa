@@ -23,7 +23,7 @@ function atomicSkillAdoption(content:MarketContent,entry:MarketLibraryEntry,iden
  const id=adoptionId(scope,identity),manifestPath='teloa.json',resources=[resource]
  const manifest={format:'teloa.business-package/v5',id,identity:{namespace:'teloa.resource-adoption',name:id},title:entry.title,version,scope,domain:scope,
   description:entry.title,resources,relations:[],entrypoints:[]}
- return {action:undefined,resources,content:{kind:'industry-template',requestId,source:{kind:'upload',name:entry.title},manifestPath,
+ return {action:undefined,employee:undefined,resources,content:{kind:'industry-template',requestId,source:{kind:'upload',name:entry.title},manifestPath,
   references:[{resourceId:logicalId,sourceContentId:content.id,sourceItemId:'atomic-'+content.hash,sourceResourceId:logicalId,sourceHash:content.hash}],
   files:[{path:manifestPath,bytes:new TextEncoder().encode(JSON.stringify(manifest))}],
  }}
@@ -49,7 +49,8 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
   if(!file||file.bytes.byteLength>128*1024)throw unavailable()
   try{return JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(file.bytes)) as unknown}catch{throw unavailable()}
  }
- if(employee&&readRoleTemplateDefinition(body(selectedResource.source.path)).definition.kind!=='employee')throw unavailable()
+ const employeeTemplate=employee?readRoleTemplateDefinition(body(selectedResource.source.path)).definition:undefined
+ if(employeeTemplate&&employeeTemplate.kind!=='employee')throw unavailable()
  if(entry.kind==='data-source'&&!readIndustryDataSourceDefinition(body(selectedResource.source.path)).scopes.includes(scope))
   throw new WorkError('teloa/conflict','数据源声明的范围不包含所选业务。')
  const relations=employee?manifest.relations.filter(link=>link.from===selectedResource.id&&link.kind!=='role-coordination'):[]
@@ -112,7 +113,7 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
   publisher:content.trust.publisher==='Teloa 官方目录'?(employee?'Teloa 官方目录（员工采用）':'Teloa 官方目录（资源采用）'):content.trust.publisher,
   signature:content.trust.signature.status==='verified'?{status:'unverified',signer:null}:content.trust.signature,
  }
- return {action,resources,content:{
+ return {action,resources,employee:employeeTemplate?{templateId,definition:employeeTemplate,relations,entrypoints:derived.entrypoints}:undefined,content:{
   kind:'industry-template',requestId,source:{kind:'upload',name:entry.title},trust,manifestPath:content.manifestPath,
   references:content.references.filter(reference=>selected.has(reference.resourceId)),
   files:[

@@ -22,6 +22,8 @@ import {BusinessLocalDefinitionService} from './business-definition-local.ts'
 import {activeSourceIds} from './industry-data-sources.ts'
 import {assertBusinessActionObject,assertStandaloneBusinessActionDependencies,readStandaloneBusinessActions} from './standalone-business-actions.ts'
 import {prepareStandaloneResourceUpgrade} from './standalone-resource-upgrade.ts'
+import {IndustryRoleSource} from './industry-role-source.ts'
+import {planMarketEmployeeTemplateChange,readMarketEmployeeTemplateRole,resolveMarketEmployeeTemplateChange,type MarketEmployeeTemplatePlan,type MarketEmployeeTemplateWrite} from './market-employee-template.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
 import {BusinessConfigurationStore,readBusinessConfigurationManagement} from './business-configuration-store.ts'
 import {lockBusinessConfigurationRequests} from './business-configuration-drafts.ts'
@@ -38,7 +40,7 @@ import {readEdition} from '../edition.ts'
 import {detachTableByKind as retireDetachTableByKind,detachTables,presentTables,carriedInstanceHolders,retireIndustryLoadInTransaction,type IndustryLoadPlanPort} from './industry-load-retire.ts'
 import {industryUpgradePlanBlockers,retireIndustryUpgradePlanTriggers} from './industry-upgrade-plans.ts'
 import {createIndustryLoadSource,type IndustryLoadContent,type IndustryLoadSource,type IndustryLoadSourceSnapshot} from './industry-load-source.ts'
-import {isMarketTeamResourceKind,marketResourceIdentityKey,readMarketLibraryTeamSelection,readMarketTeamAdoptionReceipt,readMarketTeamResourceConfirmation,readMarketTeamResourcePreview,readMarketTeamResourceSelection,type BusinessConfigurationCandidateV2,type MarketLibraryEntry,type MarketTeamAdoptionReceipt,type MarketTeamResourceConfirmation,type MarketTeamResourcePreview,type MarketTeamResourceSelection} from '@teloa/contract'
+import {isMarketTeamResourceKind,marketResourceIdentityKey,readMarketTeamAdoptionReceipt,readMarketTeamResourceConfirmation,readMarketTeamResourcePreview,readMarketTeamResourceSelection,type BusinessConfigurationCandidateV2,type MarketEmployeeTemplateChoice,type MarketLibraryEntry,type MarketTeamAdoptionReceipt,type MarketTeamResourceConfirmation,type MarketTeamResourcePreview,type MarketTeamResourceSelection} from '@teloa/contract'
 import {initializeTeamConfigurationRevisions,assertTeamConfigurationChangeScopes,beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationLoadEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 export type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 
@@ -60,7 +62,7 @@ export type IndustryLoadPage={items:IndustryLoadRecord[]}
 /** 待归档回报的在途事实：本人据此收尾，再沿原请求核对并完成卸载。 */
 export type IndustryLoadUnloadBlocker=IndustryUnloadBlocker
 /** 升级按 `use-template` 重放岗位模板字段所需的最小端口，由 `IndustryRoleService.applyTemplateInTransaction` 满足。 */
-export type IndustryLoadRolePort={applyTemplateInTransaction:(db:PoolClient,ownerId:string,input:unknown,outer:TeamConfigurationChangeSet)=>Promise<unknown>;applySkillBindingsInTransaction?:(db:PoolClient,ownerId:string,change:import('@teloa/contract').IndustrySkillUpgradeRoleChange,outer:TeamConfigurationChangeSet)=>Promise<unknown>}
+export type IndustryLoadRolePort={applyTemplateInTransaction:(db:PoolClient,ownerId:string,input:unknown,outer:TeamConfigurationChangeSet)=>Promise<unknown>;applySkillBindingsInTransaction?:(db:PoolClient,ownerId:string,change:import('@teloa/contract').IndustrySkillUpgradeRoleChange,outer:TeamConfigurationChangeSet)=>Promise<unknown>;applyMarketTemplateInTransaction?:(db:PoolClient,ownerId:string,change:MarketEmployeeTemplateWrite,outer:TeamConfigurationChangeSet)=>Promise<void>}
 
 const kinds:readonly IndustryLoadResourceKind[]=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration']
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
@@ -156,6 +158,12 @@ type MarketResourceAdoptionPlan={
  current?:IndustryLoadRecord;
  upgrade?:Awaited<ReturnType<typeof prepareStandaloneResourceUpgrade>>;
  dataSourceChange?:MarketTeamResourcePreview['items'][number]['dataSourceChange'];
+ employeeUpgrade?:{
+  change?:MarketEmployeeTemplatePlan;
+  roleIds:string[];
+  applicationDigest:string;
+  knowledge:{candidate:{id:string;hash:string};digest:string;documents:{title:string}[]};
+ };
 }
 type MarketTeamAdoptionMode='resources'|'employees'|'all'
 type MarketAdoptionAuthority=()=>void|Promise<void>
@@ -436,7 +444,6 @@ export class IndustryLoadService{
     plans.push({entry,current,reuse:{loadId:current.id,itemInstanceId:adopted.instance_id}})
     continue
    }
-   if(current&&entry.kind==='role')throw new WorkError('teloa/conflict','此业务已采用该员工模板，请先核对当前员工与版本。')
    await assertCurrent()
    const original=await fixed(entry.source.contentId),candidate=teamResourceAdoptionContent(original,entry,scope,entry.id)
    if(candidate.action){
@@ -448,9 +455,37 @@ export class IndustryLoadService{
     actionIds.add(candidate.action.id)
    }
    if(!current){plans.push({entry,candidate});continue}
-   if(!current.standaloneResourceId||current.status!=='active')throw corrupt()
+   if(current.status!=='active')throw corrupt()
    const base=await fixed(current.contentId)
    if(base.hash!==current.contentHash)throw corrupt()
+   if(candidate.employee){
+    if(!adopted||base.logicalId!==candidate.employee.templateId||!isRecord(base.metadata.identity)||
+     base.metadata.identity.namespace!=='teloa.employee-adoption'||base.metadata.purpose!=='employee')
+     throw new WorkError('teloa/conflict','当前员工模板随团队包采用，请在该包的版本更新中调整。')
+    const prior=current.items.find(item=>item.instanceId===adopted.instance_id)!
+    const tables=await this.present(db,['teloa_roles','teloa_industry_role_instances','teloa_plans','teloa_industry_plan_sources','teloa_task_runs','teloa_task_run_skill_refs','teloa_skill_installations','teloa_skill_install_usages'])
+    const roleIds=await industryUpgradeEmployeeIds(db,ownerId,current.id,tables,lock)
+    const role=await readMarketEmployeeTemplateRole(db,ownerId,current,prior,lock)
+    const source=createIndustryLoadSource({get:(actor,input)=>market.getInTransaction(db,actor,input,lock)})
+    const origin=await source.read(ownerId,original.id,original.hash),ids=new Set(candidate.resources.map(item=>item.id))
+    const snapshot={...origin,scope,relations:candidate.employee.relations,entrypoints:candidate.employee.entrypoints,resources:origin.resources.filter(item=>ids.has(item.localId))}
+    const prepared=await this.preparedKnowledge(db,ownerId,current)
+    const preparedKnowledge=new Set(current.items.filter(item=>prepared.has(item.carriedFrom??item.instanceId)).map(item=>item.localId))
+    const upgrade=await prepareStandaloneResourceUpgrade(db,ownerId,current,base,original,candidate,entry.source.resourceId,lock,
+     {previousRoot:prior.localId,retainRole:!!role,snapshot,preparedKnowledge})
+    const baseline=role?(await new IndustryRoleSource(market,this).readTemplate(ownerId,{contentId:base.id,contentHash:base.hash,itemLocalId:prior.localId,itemVersion:prior.version},db,lock)).definition:undefined
+    const change=role&&baseline?planMarketEmployeeTemplateChange(role,baseline,candidate.employee.definition,upgrade.dependenciesChanged):undefined
+    const blocked=await industryUpgradeRunBlockers(db,ownerId,current,roleIds,tables,upgrade.choices,upgrade.skills)
+    if(blocked.length)throw new WorkError('teloa/conflict','此模板变更不能与当前运行同时使用，请等待工作结束。',{blockers:blocked})
+    const fixedCandidate={id:original.id,hash:original.hash}
+    const applications=await previewIndustryApplicationUpgrade(db,ownerId,current,fixedCandidate,upgrade.choices,
+     {getInTransaction:(tx,actor,input)=>market.getInTransaction(tx,actor,input,lock)},snapshot.resources)
+    const reset=await this.knowledgeResetPlan(db,ownerId,this.knowledgeUpgradeResetLoad(current,upgrade.choices),{...fixedCandidate,choices:upgrade.choices},role?[role.id]:[])
+    plans.push({entry,current,candidate,upgrade,employeeUpgrade:{...(change?{change}:{}),roleIds:role?[role.id]:[],applicationDigest:applications.digest,
+     knowledge:{candidate:fixedCandidate,digest:reset.plan.digest,documents:reset.plan.documents.map(({title})=>({title}))}}})
+    continue
+   }
+   if(!current.standaloneResourceId)throw corrupt()
    const upgrade=await prepareStandaloneResourceUpgrade(db,ownerId,current,base,original,candidate,entry.source.resourceId,lock)
    const dataSourceChange=upgrade.sourceChange
    const synchronizations=dataSourceChange?(await scopeDefinitions()).flatMap(bundle=>bundle.mappings
@@ -461,35 +496,40 @@ export class IndustryLoadService{
   return plans
  }
  private async marketAdoptionPreview(db:PoolClient,ownerId:string,scope:string,plans:readonly MarketResourceAdoptionPlan[],outer?:TeamConfigurationChangeSet):Promise<MarketTeamResourcePreview>{
-  const items=plans.map(({entry,current,candidate,upgrade,reuse,dataSourceChange})=>{
+  const items=plans.map(({entry,current,candidate,upgrade,reuse,dataSourceChange,employeeUpgrade})=>{
    const root=candidate?entry.source.resourceId:current?.items.find(item=>item.instanceId===reuse?.itemInstanceId)?.localId
    const resources=candidate?.resources??current?.items.map(item=>({...item,id:item.localId}))??[]
-   return {entryId:entry.id,title:entry.title,version:entry.version,...current?{currentVersion:current.templateVersion}:{},
+   const change=employeeUpgrade?.change,skills=upgrade?.skills.roleChanges?.find(item=>item.roleId===change?.role.id)?.after
+   const employeeChange=change?{roleId:change.role.id,name:change.role.name,dependenciesChanged:change.dependenciesChanged,fields:change.fields,
+    mayPause:resolveMarketEmployeeTemplateChange(change,'keep-local',skills).pause||resolveMarketEmployeeTemplateChange(change,'use-template',skills).pause,
+    ...(employeeUpgrade?.knowledge.documents.length?{knowledgeDocuments:employeeUpgrade.knowledge.documents}:{})}:undefined
+   return {entryId:entry.id,title:entry.title,version:entry.version,...current?{currentVersion:current.items.find(item=>item.instanceId===reuse?.itemInstanceId)?.version??current.templateVersion}:{},
     dependencies:resources.filter(item=>item.id!==root).map(({kind,title,version})=>({kind,title,version})),
     plansToPause:upgrade?.plansToPause??0,connectionsToPrepare:upgrade?.connectionsToPrepare??
      candidate?.resources.filter(item=>item.kind==='data-source'||item.kind==='execution-tool').length??0,
-    ...dataSourceChange?{dataSourceChange}:{}}
+    ...dataSourceChange?{dataSourceChange}:{},...employeeChange?{employeeChange}:{}}
   })
   const start=outer?.find(item=>item.scope===scope)
   const composition=start?.snapshot??await readTeamConfigurationCompositionInTransaction(db,ownerId,scope)
   const revisionHash=start?start.head?.hash??null:(await db.query('select record_hash from teloa_team_configuration_heads where owner_id=$1 and scope=$2',[ownerId,scope])).rows[0]?.record_hash??null
-  const states=plans.map(({entry,current,upgrade})=>[entry.id,entry.source,entry.artifactHash,current?.id??null,current?.mappingHash??null,
-   upgrade?{plans:upgrade.plans,skills:upgrade.skills.digest,carried:[...upgrade.carried],detach:upgrade.detach}:null])
+  const states=plans.map(({entry,current,upgrade,employeeUpgrade})=>[entry.id,entry.source,entry.artifactHash,current?.id??null,current?.mappingHash??null,
+   upgrade?{plans:upgrade.plans,skills:upgrade.skills.digest,carried:[...upgrade.carried],detach:upgrade.detach}:null,employeeUpgrade??null])
   return readMarketTeamResourcePreview({scope,items,previewHash:teamConfigurationHash({ownerId,scope,revisionHash,composition,items,states})})
  }
- async previewMarketTeamResources(ownerId:string,input:unknown,assertCurrent:()=>void):Promise<MarketTeamResourcePreview>{
+ async previewMarketTeamResources(ownerId:string,input:unknown,assertCurrent:()=>void,employeeOnly=false):Promise<MarketTeamResourcePreview>{
   const db=await this.pool.connect()
   try{
    await db.query('begin isolation level repeatable read read only')
-   const {preview}=await this.prepareMarketTeamResourcesInTransaction(db,ownerId,input,assertCurrent)
+   const {preview}=await this.prepareMarketTeamResourcesInTransaction(db,ownerId,input,assertCurrent,{mode:employeeOnly?'employees':'resources'})
    await db.query('commit');return preview
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  /** 整批采用和版本切换共用事务、配置修订及可恢复回执。 */
  async adoptInstalledTeamResources(ownerId:string,input:unknown,assertCurrent:()=>void,employeeOnly=false):Promise<MarketTeamAdoptionReceipt>{
   owner(ownerId)
-  const request:MarketTeamResourceConfirmation=employeeOnly?readMarketLibraryTeamSelection(input):readMarketTeamResourceConfirmation(input)
-  const {scope,requestId,entryIds,previewHash}=request,db=await this.pool.connect()
+  const request=readMarketTeamResourceConfirmation(input)
+  if(!employeeOnly&&request.employeeChoices)throw invalid()
+  const {scope,requestId,entryIds,previewHash,employeeChoices}=request,db=await this.pool.connect()
   try{
    await db.query('begin')
    await lockMarketTeamAdoptionRequest(db,ownerId,requestId)
@@ -504,7 +544,7 @@ export class IndustryLoadService{
    await assertTeamLoadChange(db,ownerId,scope)
    const outer=await beginTeamConfigurationChange(db,ownerId,[scope])
    const prepared=await this.prepareMarketTeamResourcesInTransaction(db,ownerId,{scope,entryIds},assertCurrent,{outer,mode:employeeOnly?'employees':'resources'})
-   const receipt=await prepared.commit(requestId,previewHash)
+   const receipt=await prepared.commit(requestId,previewHash,employeeChoices)
    await finishTeamConfigurationChange(db,outer,{kind:prepared.replacedLoadIds.size?'package-upgrade':'package-load',requestId},this.identity.now())
    assertCurrent();await db.query('commit');return receipt
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
@@ -529,20 +569,22 @@ export class IndustryLoadService{
   const replacedLoadIds=new Set(plans.flatMap(plan=>plan.upgrade&&plan.current?[plan.current.id]:[]))
   const transaction=outer?(await db.query<{id:string}>('select txid_current()::text id')).rows[0]?.id:undefined
   await assertCurrent()
-  const commit=async(requestId:string,previewHash?:string)=>{
+  const commit=async(requestId:string,previewHash?:string,employeeChoices?:MarketEmployeeTemplateChoice[])=>{
    if(!transaction||transaction!==(await db.query('select txid_current_if_assigned()::text id')).rows[0].id)throw new WorkError('teloa/forbidden','资源采用必须在准备事务中提交。')
-   const request=readMarketTeamResourceConfirmation({scope,entryIds,requestId,previewHash})
+   const request=readMarketTeamResourceConfirmation({scope,entryIds,requestId,previewHash,employeeChoices})
    if(replacedLoadIds.size&&!previewHash)throw new WorkError('teloa/conflict','请先核对并确认本次团队资源版本切换。')
    if(previewHash&&previewHash!==previewDigest)throw new WorkError('teloa/version-conflict','团队配置或资源采用已变化，请重新预览。')
    await assertCurrent()
-   const receipt=await this.commitMarketTeamResources(db,ownerId,request,spaceId,plans,market,mode==='employees')
+   const conflicts=plans.filter(plan=>plan.employeeUpgrade?.change?.fields.some(field=>field.change==='conflict')).map(plan=>plan.entry.id)
+   if(!same(conflicts,[...(request.employeeChoices??[])].map(item=>item.entryId)))throw new WorkError('teloa/conflict','请核对并明确选择员工模板与当前定制冲突的处理方式。',{entryIds:conflicts})
+   const receipt=await this.commitMarketTeamResources(db,ownerId,request,spaceId,plans,market,mode==='employees',outer!)
    await assertCurrent()
    return receipt
   }
   return {preview,replacedLoadIds:replacedLoadIds as ReadonlySet<string>,commit}
  }
 
- private async commitMarketTeamResources(db:PoolClient,ownerId:string,request:MarketTeamResourceConfirmation,spaceId:string,plans:readonly MarketResourceAdoptionPlan[],market:MarketContentStore,employeeOnly:boolean):Promise<MarketTeamAdoptionReceipt>{
+ private async commitMarketTeamResources(db:PoolClient,ownerId:string,request:MarketTeamResourceConfirmation,spaceId:string,plans:readonly MarketResourceAdoptionPlan[],market:MarketContentStore,employeeOnly:boolean,outer:TeamConfigurationChangeSet):Promise<MarketTeamAdoptionReceipt>{
    const {scope,requestId,previewHash}=request,actor={ownerId,kind:'human'} as const
    const source=createIndustryLoadSource({get:(actor,input)=>market.getInTransaction(db,actor,input)})
    const replacements=plans.filter(plan=>plan.upgrade)
@@ -555,20 +597,39 @@ export class IndustryLoadService{
    let spaceVersion=(await db.query('select version from teloa_business_spaces where owner_id=$1 and id=$2 for update',[ownerId,spaceId])).rows[0]?.version
    if(!positive(spaceVersion))throw corrupt()
    const items:MarketTeamAdoptionReceipt['items']=[],now=this.identity.now()
-   for(const {entry,current,candidate,upgrade,reuse} of plans){
+   for(const {entry,current,candidate,upgrade,reuse,employeeUpgrade} of plans){
     if(reuse){items.push({entryId:entry.id,...reuse});continue}
     if(!candidate)throw corrupt()
     const {content}=await market.importInTransaction(db,actor,{...candidate.content,requestId:this.identity.id()})
     const snapshot=sourceSnapshot(await source.read(ownerId,content.id,content.hash))
+    if(employeeUpgrade&&upgrade&&current){
+     const {knowledge,roleIds}=employeeUpgrade
+     await this.resetKnowledgeForImport(db,ownerId,this.knowledgeUpgradeResetLoad(current,upgrade.choices),
+      {...knowledge.candidate,choices:upgrade.choices},knowledge.digest,this.identity.id(),now,roleIds,outer)
+    }
+    const skills=upgrade&&current?await previewIndustrySkillUpgrade(db,ownerId,current,{id:content.id,hash:content.hash},upgrade.choices,true,
+     employeeUpgrade?{snapshot,carriedFrom:upgrade.carried}:undefined):undefined
+    const applications=employeeUpgrade&&upgrade&&current?await previewIndustryApplicationUpgrade(db,ownerId,current,{id:content.id,hash:content.hash},upgrade.choices,market,snapshot.resources):undefined
     const loadId=await this.insert(db,ownerId,{contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId,expectedVersion:spaceVersion}},snapshot,now,
      {duplicate:upgrade?'reject':'reuse',marketAdoption:entry.source.resourceId,...upgrade&&current?{supersedes:current.id,carriedFrom:upgrade.carried}:{}})
-    if(upgrade&&current){
-     const skills=await previewIndustrySkillUpgrade(db,ownerId,current,{id:content.id,hash:content.hash},upgrade.choices,true)
-     const skillAdoptions=skills.items.length?await carryIndustrySkillUpgrade(db,ownerId,loadId,skills):undefined
-     await db.query('insert into teloa_industry_upgrade_plans(owner_id,load_id,successor_load_id,choices,diff_digest,created_at,skill_adoptions,skill_adoptions_digest) values($1,$2,$3,$4,$5,$6,$7,$8)',
-      [ownerId,current.id,loadId,JSON.stringify(upgrade.choices),previewHash,now,skillAdoptions?JSON.stringify(skillAdoptions):null,skillAdoptions?industrySkillUpgradeSnapshotDigest(ownerId,current.id,loadId,skillAdoptions):null])
+    if(upgrade&&current&&skills){
+     if(!same(skills.roleChanges??[],upgrade.skills.roleChanges??[]))throw new WorkError('teloa/version-conflict','员工绑定已变化，请重新预览。')
+     const skillAdoptions=skills.items.length||skills.roleChanges?.length?await carryIndustrySkillUpgrade(db,ownerId,loadId,skills):undefined
+     if(employeeUpgrade)await carryApplicationAdoptions(db,ownerId,current.id,loadId,upgrade.choices,market,now)
+     await db.query('insert into teloa_industry_upgrade_plans(owner_id,load_id,successor_load_id,choices,diff_digest,created_at,skill_adoptions,skill_adoptions_digest,application_adoptions,application_adoptions_digest) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      [ownerId,current.id,loadId,JSON.stringify(upgrade.choices),previewHash,now,skillAdoptions?JSON.stringify(skillAdoptions):null,skillAdoptions?industrySkillUpgradeSnapshotDigest(ownerId,current.id,loadId,skillAdoptions):null,
+       applications?.items.length?JSON.stringify(applications):null,applications?.items.length?industryApplicationUpgradeDigest(ownerId,current.id,loadId,applications):null])
      await db.query("update teloa_industry_loads set status='superseded' where owner_id=$1 and id=$2",[ownerId,current.id])
      for(const target of upgrade.detach)await detachIndustryInstanceByItem(db,target.table,ownerId,target.itemInstanceId,now)
+     if(employeeUpgrade?.change){
+      const choice=request.employeeChoices?.find(item=>item.entryId===entry.id)?.choice??'keep-local'
+      const write=resolveMarketEmployeeTemplateChange(employeeUpgrade.change,choice,skills.roleChanges?.[0]?.after)
+      if(write.edit||write.pause){
+       if(!this.roles?.applyMarketTemplateInTransaction)throw new WorkError('teloa/dependency-unavailable','员工模板配置写入口尚未接入。')
+       await this.roles.applyMarketTemplateInTransaction(db,ownerId,write,outer)
+      }
+     }
+     if(employeeUpgrade)await this.moveUpgradeKnowledge(db,ownerId,current,loadId,snapshot,upgrade.carried,upgrade.choices,employeeUpgrade.roleIds,now)
      await retireIndustryUpgradePlanTriggers(db,ownerId,{loadId:current.id,successorLoadId:loadId,requestId,at:now},upgrade.tables)
     }
     const load=await this.read(db,ownerId,loadId),item=load.items.find(item=>item.localId===entry.source.resourceId)
@@ -696,12 +757,12 @@ export class IndustryLoadService{
   else if(space.version!==data.target.expectedVersion)throw new WorkError('teloa/version-conflict','目标业务空间版本已变化。')
   const duplicate=space&&(await db.query("select id,status from teloa_industry_loads where owner_id=$1 and space_id=$2 and content_id=$3 and content_hash=$4 order by (status='active') desc,space_version desc,created_at desc,id desc limit 1",[ownerId,data.target.spaceId,data.contentId,data.contentHash])).rows[0]
   if(duplicate){
-   if(duplicate.status==='superseded'&&!standaloneResourceId)throw new WorkError('teloa/conflict','同一内容已被升级替代，请使用当前版本或在升级页面核对版本。')
+   if(duplicate.status==='superseded'&&!options.marketAdoption)throw new WorkError('teloa/conflict','同一内容已被升级替代，请使用当前版本或在升级页面核对版本。')
    if(duplicate.status==='active'){
     if(options.duplicate==='reject')throw new WorkError('teloa/conflict','候选版本已加载到该业务空间，不能再作为继任加载。')
     return duplicate.id as string
    }
-   if(options.duplicate==='reject'&&!standaloneResourceId)throw new WorkError('teloa/conflict','候选版本曾被卸载，请重新加载后核对升级。')
+   if(options.duplicate==='reject'&&!options.marketAdoption)throw new WorkError('teloa/conflict','候选版本曾被卸载，请重新加载后核对升级。')
   }
   if(space&&data.target.kind==='new')throw new WorkError('teloa/conflict','业务空间已存在；加载其他版本须按当前空间版本提交。')
   if(!space)space=(await db.query('insert into teloa_business_spaces(id,owner_id,name,description,version,created_at,updated_at) values($1,$2,$3,$4,1,$5,$5) returning *',[data.target.spaceId,ownerId,newName!,snapshot.description,now])).rows[0]
@@ -772,6 +833,19 @@ export class IndustryLoadService{
  private knowledgeUpgradeResetLoad(load:IndustryLoadRecord,choices:IndustryUpdateChoices):IndustryLoadRecord{
   // 仅用于计算本次变更范围；未变项与明确保留项不会进入副本归档计划。
   return {...load,items:load.items.filter(item=>item.kind!=='knowledge'||['candidate','skip','detach'].includes(choices.resources[item.localId]??'keep'))}
+ }
+ private async moveUpgradeKnowledge(db:PoolClient,ownerId:string,current:IndustryLoadRecord,successorId:string,snapshot:ResolvedIndustryLoadSourceSnapshot,
+  carriedFrom:ReadonlyMap<string,string>,choices:IndustryUpdateChoices,knowledgeRoles:string[],now:string){
+  const awaitingKnowledge={...current,items:current.items.filter(item=>item.kind==='knowledge'&&!carriedFrom.has(item.localId)&&snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId&&next.available)&&!['skip','detach'].includes(choices.resources[item.localId]??'candidate'))}
+  const pendingKnowledge=await this.knowledgeResetTarget(db,ownerId,awaitingKnowledge)
+  if((await this.present(db,['teloa_employee_knowledge_retirements'])).has('teloa_employee_knowledge_retirements')){
+   const restoring=(await db.query('select distinct removed_resource_id from teloa_employee_knowledge_retirements where owner_id=$1 and load_id=$2 and local_id=any($3::text[])',[ownerId,current.id,snapshot.resources.filter(item=>item.kind==='knowledge'&&item.available).map(item=>item.localId)])).rows
+   pendingKnowledge.originResourceIds=[...new Set([...pendingKnowledge.originResourceIds,...restoring.map(row=>String(row.removed_resource_id))])]
+  }
+  await stageEmployeeKnowledgeImportBaselinesInTransaction(db,ownerId,{previousResourceIds:pendingKnowledge.originResourceIds,loadId:successorId,roleIds:knowledgeRoles,now})
+  const removedKnowledge=current.items.filter(item=>item.kind==='knowledge'&&!snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId&&next.available)),removedResources=[]
+  for(const item of removedKnowledge){const ids=await this.knowledgeResetTarget(db,ownerId,{...current,items:[item]});for(const resourceId of ids.originResourceIds)removedResources.push({resourceId,localId:item.localId})}
+  await retireEmployeeKnowledgeImportDocumentsInTransaction(db,ownerId,{previousLoadId:current.id,loadId:successorId,resources:removedResources,roleIds:knowledgeRoles,now})
  }
  private async knowledgeResetPlan(db:PoolClient,ownerId:string,load:IndustryLoadRecord,candidate:{id:string;hash:string;choices?:IndustryUpdateChoices},roleIds?:string[]){
   const target={...await this.knowledgeResetTarget(db,ownerId,load),...(roleIds===undefined?{}:{roleIds})},plan=await previewEmployeeKnowledgeImportResetInTransaction(db,ownerId,target)
@@ -1077,16 +1151,7 @@ export class IndustryLoadService{
    const successorId=await this.insert(db,ownerId,{contentId:candidateContentId,contentHash:candidate.hash,target:{kind:'existing',spaceId:current.space.id,expectedVersion:current.space.version}},snapshot,now,{duplicate:'reject',supersedes:loadId,carriedFrom,...configuration?{configuration}:{}})
    await carryApplicationAdoptions(db,ownerId,loadId,successorId,choices,market,now)
    const skillAdoptions=skillPreview.items.length||skillPreview.roleChanges?.length?await carryIndustrySkillUpgrade(db,ownerId,successorId,skillPreview):undefined
-   const awaitingKnowledge={...current,items:current.items.filter(item=>item.kind==='knowledge'&&!carriedFrom.has(item.localId)&&snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId&&next.available)&&!['skip','detach'].includes(choices.resources[item.localId]??'candidate'))}
-   const pendingKnowledge=await this.knowledgeResetTarget(db,ownerId,awaitingKnowledge)
-   if((await this.present(db,['teloa_employee_knowledge_retirements'])).has('teloa_employee_knowledge_retirements')){
-    const restoring=(await db.query('select distinct removed_resource_id from teloa_employee_knowledge_retirements where owner_id=$1 and load_id=$2 and local_id=any($3::text[])',[ownerId,current.id,snapshot.resources.filter(item=>item.kind==='knowledge'&&item.available).map(item=>item.localId)])).rows
-    pendingKnowledge.originResourceIds=[...new Set([...pendingKnowledge.originResourceIds,...restoring.map(row=>String(row.removed_resource_id))])]
-   }
-   await stageEmployeeKnowledgeImportBaselinesInTransaction(db,ownerId,{previousResourceIds:pendingKnowledge.originResourceIds,loadId:successorId,roleIds:knowledgeRoles,now})
-   const removedKnowledge=current.items.filter(item=>item.kind==='knowledge'&&!snapshot.resources.some(next=>next.kind==='knowledge'&&next.localId===item.localId&&next.available)),removedResources=[]
-   for(const item of removedKnowledge){const ids=await this.knowledgeResetTarget(db,ownerId,{...current,items:[item]});for(const resourceId of ids.originResourceIds)removedResources.push({resourceId,localId:item.localId})}
-   await retireEmployeeKnowledgeImportDocumentsInTransaction(db,ownerId,{previousLoadId:current.id,loadId:successorId,resources:removedResources,roleIds:knowledgeRoles,now})
+   await this.moveUpgradeKnowledge(db,ownerId,current,successorId,snapshot,carriedFrom,choices,knowledgeRoles,now)
    await db.query('insert into teloa_industry_upgrade_plans(owner_id,load_id,successor_load_id,choices,diff_digest,created_at,skill_adoptions,skill_adoptions_digest,application_adoptions,application_adoptions_digest) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[ownerId,loadId,successorId,JSON.stringify(choices),digest,now,skillAdoptions?JSON.stringify(skillAdoptions):null,skillAdoptions?industrySkillUpgradeSnapshotDigest(ownerId,loadId,successorId,skillAdoptions):null,applicationPreview.items.length?JSON.stringify(applicationPreview):null,applicationPreview.items.length?industryApplicationUpgradeDigest(ownerId,loadId,successorId,applicationPreview):null])
    await db.query("update teloa_industry_loads set status='superseded' where id=$1 and owner_id=$2",[loadId,ownerId])
    for(const target of detachTargets)if(present.has(target.table))await detachIndustryInstanceByItem(db,target.table,ownerId,target.itemInstanceId,now)

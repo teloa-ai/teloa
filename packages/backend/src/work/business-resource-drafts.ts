@@ -2,7 +2,7 @@ import type {Pool,PoolClient} from 'pg'
 import {
  WorkError,businessConfigurationFormatV2,isBusinessScopeKey,isMarketTeamResourceKind,isRecord,readBusinessConfigurationCandidateV2,
  readBusinessConfigurationPatchV2,readSkillAdoptionSource,readApplicationAdoptionSource,readKnowledgeAdoptionSource,taskInput,
- readMarketTeamResourceSelection,type MarketTeamAdoptionReceipt,
+ readMarketEmployeeTemplateChoices,readMarketTeamResourceSelection,type MarketEmployeeTemplateChoice,type MarketTeamAdoptionReceipt,
  type BusinessConfigurationCandidateV2,type SkillAdoptionReceipt,
  type ApplicationAdoptionSource,type ApplicationAdoptionReceipt,type ApplicationAdoptionResource,
  type KnowledgeAdoptionSource,type KnowledgeAdoptionReceipt,
@@ -36,6 +36,7 @@ type Draft={
  instruction:NonNullable<BusinessResourceDraftAuthority['instruction']>
  author:Origin;candidate:BusinessConfigurationCandidateV2|null;skills:SkillEdit[]
  applicationAdoption?:ApplicationAdoptionSource|null;knowledgeAdoption?:KnowledgeAdoptionSource|null;teamResources?:string[]|null
+ employeeChoices?:MarketEmployeeTemplateChoice[]
 }
 type Receipt={
  draftId:string;revision:number;scope:string;previewDigest:string;teamVersion:number
@@ -100,7 +101,8 @@ function summary(saved:Saved){
  const {id,revision,draft,receipt}=saved
  return {draftId:id,revision,title:draft.title,scope:draft.scope,baseVersion:draft.baseVersion,baseTeamRevision:draft.baseHead,
   status:receipt?'applied' as const:'draft' as const,skills:draft.skills.map(({input,requires})=>({installationId:input.installationId,title:input.title,requires})),
-  applicationAdoption:draft.applicationAdoption??null,knowledgeAdoption:draft.knowledgeAdoption??null,teamResources:draft.teamResources??null,receipt}
+  applicationAdoption:draft.applicationAdoption??null,knowledgeAdoption:draft.knowledgeAdoption??null,teamResources:draft.teamResources??null,
+  ...(draft.employeeChoices?{employeeChoices:draft.employeeChoices}:{}),receipt}
 }
 function applicationVersion(resource:ApplicationAdoptionResource){
  const {title,identity,version}=resource.definition
@@ -178,11 +180,12 @@ export class BusinessResourceDraftService{
  }
 
  async save(authority:BusinessResourceDraftAuthority,value:unknown){
-  const row=taskInput(value,['requestId','draftId','expectedRevision','title','patch','skills','applicationAdoption','knowledgeAdoption','teamResources'])
+  const row=taskInput(value,['requestId','draftId','expectedRevision','title','patch','skills','applicationAdoption','knowledgeAdoption','teamResources','employeeChoices'])
   if(!uuid(row.requestId)||!revision(row.expectedRevision)||row.draftId!==undefined&&!uuid(row.draftId)||
     (row.draftId===undefined)!==(row.expectedRevision===0)||row.title!==undefined&&!title(row.title)||
     row.draftId===undefined&&!title(row.title)||
-    row.patch===undefined&&row.skills===undefined&&row.applicationAdoption===undefined&&row.knowledgeAdoption===undefined&&row.teamResources===undefined)throw invalid()
+    row.patch===undefined&&row.skills===undefined&&row.applicationAdoption===undefined&&row.knowledgeAdoption===undefined&&
+    row.teamResources===undefined&&row.employeeChoices===undefined)throw invalid()
   const requestId=row.requestId,id=(row.draftId??requestId) as string,expectedRevision=row.expectedRevision,version=expectedRevision+1
   const patch=row.patch===undefined?undefined:readBusinessConfigurationPatchV2(row.patch)
   const skills=row.skills===undefined?undefined:skillEdits(row.skills,id,version)
@@ -209,13 +212,16 @@ export class BusinessResourceDraftService{
     if(patch)candidate=readBusinessConfigurationCandidateV2(mergeBusinessConfigurationPatch(candidate,patch),{deferReferences:true})
    }
    const author={sessionId:authority.sessionId,fingerprint:authority.fingerprint,project:authority.project}
+   const selected=teamResources===undefined?prior?.draft.teamResources??null:teamResources
+   const employeeChoices=row.employeeChoices===undefined?(teamResources===undefined?prior?.draft.employeeChoices:undefined):
+    row.employeeChoices===null?undefined:readMarketEmployeeTemplateChoices(row.employeeChoices,selected??[])
    const draft:Draft={
     title:(row.title??prior?.draft.title) as string,scope:authority.scope,baseVersion,baseTeam,baseHead,
     origin:prior?.draft.origin??author,author,instruction:authority.instruction!,
     candidate,skills:skills??prior?.draft.skills??[],
     applicationAdoption:applicationAdoption===undefined?prior?.draft.applicationAdoption??null:applicationAdoption,
     knowledgeAdoption:knowledgeAdoption===undefined?prior?.draft.knowledgeAdoption??null:knowledgeAdoption,
-    teamResources:teamResources===undefined?prior?.draft.teamResources??null:teamResources,
+    teamResources:selected,...(employeeChoices?{employeeChoices}:{}),
    }
    const hash=digest(draft)
    await db.query(`insert into teloa_business_resource_drafts(owner_id,scope,draft_id,revision,request_id,request_hash,draft,draft_hash,updated_at)
@@ -426,7 +432,7 @@ export class BusinessResourceDraftService{
     },outer,authority.signal):null
     const applicationAdoption=checked.applications?await this.ports.applications.commitInTransaction(db,ownerId,checked.applications,applicationId):null
     const knowledgeAdoption=checked.knowledge?await this.ports.knowledge.commitInTransaction(db,ownerId,checked.knowledge,knowledgeId):null
-    const teamResources=checked.teamResources?await checked.teamResources.commit(marketId,checked.teamResources.preview.previewHash):null
+    const teamResources=checked.teamResources?await checked.teamResources.commit(marketId,checked.teamResources.preview.previewHash,saved.draft.employeeChoices):null
     const [team]=await finishTeamConfigurationChange(db,outer,{kind:'business-configuration',requestId:childId(id,version,'apply')},this.identity.now())
     if(!team)throw corrupt()
     const instruction=authority.instruction!

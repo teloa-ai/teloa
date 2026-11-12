@@ -84,7 +84,13 @@ async function seedConfiguration(ownerId:string,market:MarketContentStore,loads:
 async function fixture(t:TestContext,local=false,versioned=false){
  const owner=randomUUID(),ctx=new Context(),root=await realpath(await mkdtemp(join(tmpdir(),'teloa-business-skill-')))
  t.after(async()=>{await ctx.fiber.dispose();await rm(root,{recursive:true,force:true})});await ctx.plugin(SkillRegistry);await ctx.plugin(LocalFileSystem,{cwd:root})
- const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new SkillInstallSource(market,loads),files=new ManagedSkillFiles(join(root,'skills'),directory=>inspectNativeSkillDirectory(ctx,directory),()=>{}),installations=new SkillInstallationService(pool,identity,source,files)
+ const market=new MarketContentStore(pool,identity),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity)
+ const loads:IndustryLoadService=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),undefined,{
+  applyTemplateInTransaction:(db,actor,input,outer)=>employees.applyTemplateInTransaction(db,actor,input,outer),
+  applyMarketTemplateInTransaction:(db,actor,change,outer)=>employees.applyMarketTemplateInTransaction(db,actor,change,lifecycle,outer),
+ })
+ const employees:IndustryRoleService=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('该团队没有知识来源')}},roles)
+ const source=new SkillInstallSource(market,loads),files=new ManagedSkillFiles(join(root,'skills'),directory=>inspectNativeSkillDirectory(ctx,directory),()=>{}),installations=new SkillInstallationService(pool,identity,source,files)
  const adoptions=new SkillAdoptionService(pool,identity,async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,
   new SkillInstallSource({get:(owner,input)=>market.getInTransaction(db,owner,input)},{get:(owner,input)=>loads.getInTransaction(db,owner,input)}),files))
  const edits=new BusinessSkillEditService(pool,identity,{market,installations,source,files,adoptions,markdown:skillMarkdownPort})
@@ -115,13 +121,12 @@ async function fixture(t:TestContext,local=false,versioned=false){
   const load=board?await loads.createForConfiguration(owner,command,{scope,version:board.applied.version,hash:board.applied.configurationHash}):await loads.create(owner,command)
   const item=load.items.find(i=>i.localId==='flow')!,input={kind:'industry' as const,loadId:load.id,itemInstanceId:item.instanceId},preview=await installations.preview(owner,{source:input}),installed=await installations.install(owner,{requestId:randomUUID(),source:input,expectedBundleHash:preview.bundleHash,expectedTrustHash:preview.trustHash})
   if(board){
-   const roles=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('该团队没有知识来源')}},new RoleService(pool,identity))
-   employeeId=(await roles.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.kind==='role')!.instanceId})).role!.id
+   employeeId=(await employees.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.kind==='role')!.instanceId})).role!.id
   }
   usages.push({scope,loadId:load.id,itemInstanceId:item.instanceId,installationId:installed.installation.id})
  }
  const id=usages[0]!.installationId,read=await edits.read(owner,{installationId:id},authority(selectedScope)),input={requestId:randomUUID(),installationId:id,expectedBundleHash:read.installation.bundleHash,expectedAdoptionDigest:read.business.expectedAdoptionDigest,title:'新流程',description:'新说明',body:'核对输入后形成结果。'}
- return {owner,ctx,root,market,loads,source,files,installations,adoptions,edits,selection,handler,original,modelDependencies,initial,usages,id,read,input,configured,employeeId}
+ return {owner,ctx,root,market,loads,source,files,installations,adoptions,edits,selection,handler,original,modelDependencies,initial,usages,id,read,input,configured,employeeId,roles,employees}
 }
 async function count(owner:string,table='teloa_market_contents'){return Number((await pool.query(`select count(*) n from ${table} where owner_id=$1`,[owner])).rows[0].n)}
 
@@ -228,21 +233,22 @@ test('业务对话整体采用对象、视图、Skill 和市场模块；页面�
   version:'1.0.0',required:true,source:{kind:'local',path:id+'.json'}})
  const definitions=[resource('review','business-action','复核工单'),resource('review-work','work-template','工单复核任务'),
   resource('daily','plan','每日复核'),resource('ledger','data-source','工单账目'),resource('reviewer','role','工单复核员')]
- const install=async(version:string,resourceIds:string[])=>{
+ const install=async(version:string,resourceIds:string[],employeeVersion='1.0.0')=>{
+  const actionVersion=version==='1.0.0'?'1.0.0':'2.0.0'
   const manifest={format:'teloa.business-package/v5',id:'ticket-review',identity:{namespace:'example.teams',name:'ticket-review'},
    title:'工单复核包',version,domain:'operations',scope:'publisher',description:'工单复核及固定依赖',
-   resources:definitions.map(item=>item.id==='review'?{...item,version}:item),relations:[],entrypoints:['review-work']}
+   resources:definitions.map(item=>item.id==='review'?{...item,version:actionVersion}:item.id==='reviewer'?{...item,version:employeeVersion}:item),relations:[],entrypoints:['review-work']}
   const file=(path:string,body:unknown)=>({path,bytes:encoder.encode(JSON.stringify(body))})
   const {content}=await e.market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:manifest.title},
    manifestPath:'teloa.json',files:[file('teloa.json',manifest),
-    file('review.json',{format:'teloa.business-action/v1',id:'review',version,domain:'publisher',title:'复核工单',objectType:'ticket',
+    file('review.json',{format:'teloa.business-action/v1',id:'review',version:actionVersion,domain:'publisher',title:'复核工单',objectType:'ticket',
      target:{kind:'work-template',localId:'review-work'},inputs:[{from:'field',field:'total'}]}),
     file('review-work.json',{format:'teloa.work-template/v1',id:'review-work',version:'1.0.0',title:'工单复核任务',domain:'general',
      description:'复核工单金额',requirements:['金额'],output:'复核结果',skills:[]}),
     file('daily.json',{format:'teloa.plan/v1',version:'1.0.0',title:'每日复核',workTemplate:'review-work',dataScope:'工单',
      trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Shanghai'}}),
     file('ledger.json',{format:'teloa.data-source/v1',sourceId:'ticket-ledger',scopes:[scope]}),
-    file('reviewer.json',{format:'teloa.role/v1',kind:'employee',name:'工单复核员',duty:'复核工单',dataScope:'工单资料',executionScope:'复核金额',
+    file('reviewer.json',{format:'teloa.role/v1',kind:'employee',name:'工单复核员',duty:employeeVersion==='1.0.0'?'复核工单':'复核异常工单',dataScope:'工单资料',executionScope:'复核金额',
      runtimeConfig:{agentPresetId:'security-analyst'}}),
    ],references:[]})
   return (await page.install({contentId:content.id,contentHash:content.hash},resourceIds)).resources
@@ -435,6 +441,33 @@ test('业务对话整体采用对象、视图、Skill 和市场模块；页面�
  assert.deepEqual(await otherTeam(),originalOther)
  assert.deepEqual(await final.invoke('apply',command),result,'旧回执重放保留实际采用')
  assert.equal((await current()).revision?.version,restored.teamVersion)
+
+ const employeeEntry=installed.find(item=>item.localId==='reviewer')!.entry
+ const adoptedEmployee=result.teamResources.items.find((item:{entryId:string})=>item.entryId===employeeEntry.id)
+ const {role}=await e.employees.instantiate(owner,{requestId:randomUUID(),loadId:adoptedEmployee.loadId,itemInstanceId:adoptedEmployee.itemInstanceId})
+ assert.ok(role)
+ const {id:roleId,version:roleVersion,ownerId:_owner,state:_state,createdAt:_created,updatedAt:_updated,...fieldsToEdit}=role
+ await e.roles.edit(owner,{roleId,expectedVersion:roleVersion,expectedProfile:{name:role.name},fields:{...fieldsToEdit,duty:'按本地规则复核工单'}})
+ const employeeTarget=(await install('3.0.0',['reviewer'],'2.0.0'))[0]!.entry
+ const review=await chat('预览工单复核员模板升级差异')
+ const employeeDraft=await review.invoke('save',{title:'升级复核员工模板',expectedRevision:0,changesJson:JSON.stringify({teamResources:[employeeTarget.id]})})
+ const employeeArgs={draftId:employeeDraft.draftId,expectedRevision:employeeDraft.revision}
+ const employeePreview=await review.invoke('preview',employeeArgs)
+ assert.deepEqual(employeePreview.teamResourceChanges[0].employeeChange.fields,[{field:'duty',current:'按本地规则复核工单',candidate:'复核异常工单',change:'conflict'}])
+ const beforeEmployee=await current()
+ const missingChoice=await review.call('apply',{...employeeArgs,previewDigest:employeePreview.previewDigest})
+ assert.equal(missingChoice.isError,true);assert.match(JSON.stringify(missingChoice.content),/明确选择/)
+ assert.deepEqual(await current(),beforeEmployee)
+ const approve=await chat('复核员模板冲突采用新版职责，请确认切换')
+ const employeeChoices=[{entryId:employeeTarget.id,choice:'use-template'}]
+ const choice=await approve.invoke('save',{...employeeArgs,changesJson:JSON.stringify({employeeChoices})})
+ const choiceArgs={draftId:choice.draftId,expectedRevision:choice.revision},choicePreview=await approve.invoke('preview',choiceArgs)
+ assert.deepEqual(choicePreview.employeeChoices,employeeChoices)
+ const applied=await approve.invoke('apply',{...choiceArgs,previewDigest:choicePreview.previewDigest})
+ assert.equal(applied.appliedBy.sessionId,approve.agent.session.id)
+ assert.equal((await e.roles.get(owner,roleId))?.duty,'复核异常工单')
+ assert.equal((await e.loads.get(owner,{loadId:applied.teamResources.items[0].loadId})).templateVersion,'2.0.0')
+ assert.deepEqual(await otherTeam(),originalOther)
 })
 
 test('整包加载使用实际业务范围和事务提交授权，迟到撤权后同请求可安全重试',async t=>{

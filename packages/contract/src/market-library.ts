@@ -7,7 +7,7 @@ import {businessSourceMappingLimits} from './business-source-mapping.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 import {readMarketTaxonomy,type MarketTaxonomy} from './market-taxonomy.ts'
 
-export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt','market-library/prepare-knowledge','market-library/adopt-employees','market-library/preview-team-resources','market-library/adopt-team-resources'] as const
+export const marketLibraryEndpoints=['market-library/inspect','market-library/install','market-library/list','market-library/receipt','market-library/prepare-knowledge','market-library/preview-employees','market-library/adopt-employees','market-library/preview-team-resources','market-library/adopt-team-resources'] as const
 /** 导入格式的适配器种类；不是最终市场的模块导航分类。 */
 export const marketLibraryKinds=['role','knowledge','skill','application','mcp','plugin','data-source','execution-tool','work-template','plan','object-type','business-view','business-action','business-configuration'] as const
 export type MarketLibraryKind=typeof marketLibraryKinds[number]
@@ -19,7 +19,15 @@ export type MarketLibraryInstall={requestId:string;contentId:string;contentHash:
 export type MarketDefinitionPreparation={requestId:string;scope:string;expectedVersion:number;entryIds:string[]}
 export type MarketLibraryTeamSelection={requestId:string;scope:string;entryIds:string[]}
 export type MarketTeamResourceSelection=Omit<MarketLibraryTeamSelection,'requestId'>
-export type MarketTeamResourceConfirmation=MarketLibraryTeamSelection&{previewHash?:string}
+export const marketEmployeeTemplateFields=['name','avatarKey','duty','dataScope','executionScope','responsibility','runtimeConfig'] as const
+export type MarketEmployeeTemplateField=typeof marketEmployeeTemplateFields[number]
+export type MarketEmployeeTemplateChoice={entryId:string;choice:'keep-local'|'use-template'}
+export type MarketEmployeeTemplateChange={
+ roleId:string;name:string;dependenciesChanged:boolean;mayPause:boolean;
+ fields:{field:MarketEmployeeTemplateField;current:string;candidate:string;change:'update'|'keep-local'|'conflict'}[];
+ knowledgeDocuments?:{title:string}[];
+}
+export type MarketTeamResourceConfirmation=MarketLibraryTeamSelection&{previewHash?:string;employeeChoices?:MarketEmployeeTemplateChoice[]}
 export type MarketKnowledgePreparation=MarketLibraryTeamSelection
 export type MarketKnowledgePreparationReceipt={requestId:string;scope:string;items:{entryId:string;resourceId:string}[]}
 export const marketTeamResourceKinds=['skill','data-source','work-template','plan','business-action'] as const
@@ -36,6 +44,7 @@ export type MarketTeamResourcePreview={
   dependencies:{kind:MarketLibraryKind;title:string;version:string}[];
   plansToPause:number;connectionsToPrepare:number;
   dataSourceChange?:MarketDataSourceChange;
+  employeeChange?:MarketEmployeeTemplateChange;
  }[]
 }
 export const marketKnowledgeSourcePrefix='market_knowledge_'
@@ -89,9 +98,41 @@ export function readMarketLibraryTeamSelection(input:unknown):MarketLibraryTeamS
  return {requestId:row.requestId.toLowerCase(),...readMarketTeamResourceSelection({scope:row.scope,entryIds:row.entryIds})}
 }
 export function readMarketTeamResourceConfirmation(input:unknown):MarketTeamResourceConfirmation{
- const {previewHash,...selection}=object(input,['requestId','scope','entryIds','previewHash'])
+ const {previewHash,employeeChoices:rawChoices,...selection}=object(input,['requestId','scope','entryIds','previewHash','employeeChoices'])
  if(previewHash!==undefined&&!hex(previewHash))throw bad()
- return {...readMarketLibraryTeamSelection(selection),...(previewHash?{previewHash}:{})}
+ const checked=readMarketLibraryTeamSelection(selection)
+ const employeeChoices=rawChoices===undefined?undefined:readMarketEmployeeTemplateChoices(rawChoices,checked.entryIds)
+ if(employeeChoices&&!previewHash)throw bad()
+ return {...checked,...(previewHash?{previewHash}:{}),...(employeeChoices?{employeeChoices}:{})}
+}
+export function readMarketEmployeeTemplateChoices(input:unknown,entryIds:readonly string[]):MarketEmployeeTemplateChoice[]{
+ if(!Array.isArray(input)||!input.length||input.length>entryIds.length)throw bad()
+ const choices=input.map<MarketEmployeeTemplateChoice>(value=>{
+  const {entryId,choice}=object(value,['entryId','choice'])
+  if(!uuid(entryId)||!entryIds.includes(entryId.toLowerCase())||choice!=='keep-local'&&choice!=='use-template')throw bad()
+  return {entryId:entryId.toLowerCase(),choice}
+ }).sort((a,b)=>a.entryId.localeCompare(b.entryId))
+ if(new Set(choices.map(item=>item.entryId)).size!==choices.length)throw bad()
+ return choices
+}
+function readMarketEmployeeTemplateChange(input:unknown):MarketEmployeeTemplateChange{
+ const {roleId,name,dependenciesChanged,mayPause,fields,knowledgeDocuments}=object(input,['roleId','name','dependenciesChanged','mayPause','fields','knowledgeDocuments'])
+ if(!uuid(roleId)||typeof name!=='string'||!name.trim()||name.length>80||typeof dependenciesChanged!=='boolean'||typeof mayPause!=='boolean'||
+  !Array.isArray(fields)||fields.length>marketEmployeeTemplateFields.length)throw bad()
+ const changes=fields.map<MarketEmployeeTemplateChange['fields'][number]>(value=>{
+  const {field,current,candidate,change}=object(value,['field','current','candidate','change'])
+  if(!marketEmployeeTemplateFields.includes(field as MarketEmployeeTemplateField)||typeof current!=='string'||current.length>8000||
+   typeof candidate!=='string'||candidate.length>8000||change!=='update'&&change!=='keep-local'&&change!=='conflict')throw bad()
+  return {field:field as MarketEmployeeTemplateField,current,candidate,change}
+ })
+ if(new Set(changes.map(item=>item.field)).size!==changes.length)throw bad()
+ if(knowledgeDocuments!==undefined&&(!Array.isArray(knowledgeDocuments)||knowledgeDocuments.length>500))throw bad()
+ const documents=(knowledgeDocuments as unknown[]|undefined)?.map(value=>{
+  const {title}=object(value,['title'])
+  if(typeof title!=='string'||!title.trim()||title.length>200)throw bad()
+  return {title}
+ })
+ return {roleId:roleId.toLowerCase(),name,dependenciesChanged,mayPause,fields:changes,...(documents?{knowledgeDocuments:documents}:{})}
 }
 export function readMarketTeamResourcePreview(input:unknown):MarketTeamResourcePreview{
  const row=object(input,['scope','previewHash','items'])
@@ -99,7 +140,7 @@ export function readMarketTeamResourcePreview(input:unknown):MarketTeamResourceP
  const title=(v:unknown):v is string=>typeof v==='string'&&!!v.trim()&&v.length<=120
  const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0
  const items=row.items.map(value=>{
-  const i=object(value,['entryId','title','version','currentVersion','dependencies','plansToPause','connectionsToPrepare','dataSourceChange'])
+  const i=object(value,['entryId','title','version','currentVersion','dependencies','plansToPause','connectionsToPrepare','dataSourceChange','employeeChange'])
   if(!uuid(i.entryId)||!title(i.title)||!version(i.version)||i.currentVersion!==undefined&&!version(i.currentVersion)||
    !Array.isArray(i.dependencies)||i.dependencies.length>500||!count(i.plansToPause)||!count(i.connectionsToPrepare))throw bad()
   const dependencies=i.dependencies.map(value=>{
@@ -108,10 +149,12 @@ export function readMarketTeamResourcePreview(input:unknown):MarketTeamResourceP
    return {kind:d.kind as MarketLibraryKind,title:d.title,version:d.version}
   })
   const dataSourceChange=i.dataSourceChange===undefined?undefined:readMarketDataSourceChange(i.dataSourceChange)
+  const employeeChange=i.employeeChange===undefined?undefined:readMarketEmployeeTemplateChange(i.employeeChange)
   if(dataSourceChange&&(!i.currentVersion||i.currentVersion===i.version||!i.connectionsToPrepare||
     !dataSourceChange.previous.scopes.includes(String(row.scope))||!dataSourceChange.candidate.scopes.includes(String(row.scope))))throw bad()
+  if(employeeChange&&(!i.currentVersion||i.currentVersion===i.version||dataSourceChange))throw bad()
   return {entryId:i.entryId.toLowerCase(),title:i.title,version:i.version,...(i.currentVersion?{currentVersion:i.currentVersion}:{}),dependencies,
-   plansToPause:i.plansToPause,connectionsToPrepare:i.connectionsToPrepare,...dataSourceChange?{dataSourceChange}:{}}
+   plansToPause:i.plansToPause,connectionsToPrepare:i.connectionsToPrepare,...dataSourceChange?{dataSourceChange}:{},...employeeChange?{employeeChange}:{}}
  }).sort((a,b)=>a.entryId.localeCompare(b.entryId))
  const {scope}=readMarketTeamResourceSelection({scope:row.scope,entryIds:items.map(i=>i.entryId)})
  return {scope,previewHash:row.previewHash,items}

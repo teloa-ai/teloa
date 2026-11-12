@@ -26,9 +26,9 @@ export class IndustryRoleSource{
   * 判据与 `read` 完全一致（清单资源、`provides` 与包内文件三方自洽），只是身份由调用方给出。
   * 给了 `db` 就复用调用方的连接（升级持有写事务时必须如此，仓库的连接池上限可能只有 1）。
   */
- async readTemplate(owner:string,input:{contentId:string;contentHash:string;itemLocalId:string;itemVersion:string},db?:PoolClient):Promise<IndustryRoleTemplate>{
+ async readTemplate(owner:string,input:{contentId:string;contentHash:string;itemLocalId:string;itemVersion:string},db?:PoolClient,lock=true):Promise<IndustryRoleTemplate>{
   const actor={ownerId:owner,kind:'human'} as const
-  const content=db?await this.market.getInTransaction(db,actor,{contentId:input.contentId}):await this.market.get(actor,{contentId:input.contentId});if(content.kind!=='industry-template'||content.hash!==input.contentHash)throw unavailable('员工固定内容与加载记录不一致。')
+  const content=db?await this.market.getInTransaction(db,actor,{contentId:input.contentId},lock):await this.market.get(actor,{contentId:input.contentId});if(content.kind!=='industry-template'||content.hash!==input.contentHash)throw unavailable('员工固定内容与加载记录不一致。')
   const manifest=validateManifest(content.metadata),resource=manifest.resources.find(row=>row.id===input.itemLocalId);if(!resource||resource.kind!=='role'||resource.version!==input.itemVersion||resource.source.kind!=='local')throw unavailable('员工定义与加载记录不一致。')
   const root=content.manifestPath.includes('/')?content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1):'',path=root+resource.source.path,provided=content.provides.find(row=>row.resourceId===input.itemLocalId),file=content.files.find(row=>row.path===path)
   if(!provided||provided.kind!=='role'||provided.version!==input.itemVersion||provided.path!==path||!file||file.bytes.byteLength>128*1024)throw unavailable('员工固定文件不存在、过大或身份不一致。')

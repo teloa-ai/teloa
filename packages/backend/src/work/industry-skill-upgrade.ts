@@ -25,7 +25,7 @@ export async function previewIndustrySkillUpgrade(db:PoolClient,owner:string,cur
   const choice=choices.resources[item.localId]??'keep'
   return {localId:item.localId,itemInstanceId:item.instanceId,title:item.title,packageVersion:item.version,installationId,installationVersion:saved.version,resourceVersion:saved.source.resourceVersion,bundleHash:saved.bundleHash,nativeName:saved.native.name,revision:row.adoption_revision,availability:availability.availability,availabilityVersion:availability.version,action:choice==='detach'?'skip' as const:choice}
  }).sort((a,b)=>a.localId.localeCompare(b.localId))
- const changes=target?await previewIndustryRoleSkillUpgrade(db,owner,current,items,choices,target):[],roleChanges=changes.length?{roleChanges:changes}:{}
+ const changes=target?await previewIndustryRoleSkillUpgrade(db,owner,current,items,choices,target,lock):[],roleChanges=changes.length?{roleChanges:changes}:{}
  try{return readIndustrySkillUpgradePreview({loadId:current.id,candidateContentId:candidate.id,items,...roleChanges,digest:sha({owner,loadId:current.id,mappingHash:current.mappingHash,candidate,choices,items,...roleChanges})})}catch{throw corrupt()}
 }
 /** 新旧采用关系和固定升级记录在一个事务内提交；停用状态保留，绝不重新启用安装。 */

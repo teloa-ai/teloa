@@ -1,5 +1,5 @@
 import {useState,useSyncExternalStore} from 'react'
-import type {BusinessScopeLabel,MarketTeamAdoptionReceipt,MarketKnowledgePreparationReceipt,MarketLibraryEntry,MarketTeamResourcePreview} from '@teloa/contract'
+import type {BusinessScopeLabel,MarketEmployeeTemplateChoice,MarketEmployeeTemplateField,MarketTeamAdoptionReceipt,MarketKnowledgePreparationReceipt,MarketLibraryEntry,MarketTeamResourcePreview} from '@teloa/contract'
 import type {MarketLibraryApi} from './market-library-api.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
@@ -36,32 +36,34 @@ function Preparation(props:Props&{label:string}){
  const [scope,setScope]=useState(''),[selected,setSelected]=useState<string[]>([]),[error,setError]=useState<unknown>()
  const [result,setResult]=useState<MarketKnowledgePreparationReceipt|MarketTeamAdoptionReceipt>()
  const [review,setReview]=useState<MarketTeamResourcePreview>(),[checking,setChecking]=useState(false)
+ const [employeeChoices,setEmployeeChoices]=useState<Record<string,MarketEmployeeTemplateChoice['choice']>>({})
+ const clearReview=()=>{setReview(undefined);setEmployeeChoices({})}
  const chosen=entries.length===1?[entries[0]!.id]:selected.filter(id=>entries.some(entry=>entry.id===id))
+ const conflicts=review?.items.filter(item=>item.employeeChange?.fields.some(field=>field.change==='conflict'))??[]
+ const decisions=conflicts.flatMap(item=>employeeChoices[item.entryId]?[{entryId:item.entryId,choice:employeeChoices[item.entryId]!}]:[])
+ const fieldLabels:Record<MarketEmployeeTemplateField,string>={name:c('姓名','Name'),avatarKey:c('头像','Avatar'),duty:c('工作职责','Duty'),
+  dataScope:c('资料范围','Data scope'),executionScope:c('执行范围','Execution scope'),responsibility:c('职责规则','Responsibilities'),runtimeConfig:c('运行配置','Runtime configuration')}
  const window=useCollectionWindow(entries,entry=>entry.id)
  const run=async(retry=false)=>{
   setError(undefined);setResult(undefined)
   try{
-   if(props.kind==='resource'){
-    const resources=api.teamResourceAdoptions
-    if(retry)setResult(await resources.retry())
+   if(adoption){
+    if(retry)setResult(await adoption.retry())
     else{
      let fixed=review
      if(!fixed){
       setChecking(true)
-      fixed=await resources.preview(scope,chosen)
+      fixed=await adoption.preview(scope,chosen)
       if(fixed.items.some(item=>item.currentVersion!==undefined&&item.currentVersion!==item.version)){
        setReview(fixed);return
       }
      }
-     setResult(await resources.prepare(scope,chosen,fixed.previewHash))
+     setResult(await adoption.prepare(scope,chosen,fixed.previewHash,decisions))
     }
-    setReview(undefined);props.onAdopted?.()
-   }else if(props.kind==='employee'&&adoption){
-    setResult(await (retry?adoption.retry():adoption.prepare(scope,chosen)))
-    props.onAdopted?.()
+    clearReview();if(props.kind!=='knowledge')props.onAdopted?.()
    }else setResult(await (retry?api.retryKnowledge():api.prepareKnowledge(scope,chosen)))
   }
-  catch(error){setError(error);setReview(undefined)}finally{setChecking(false)}
+  catch(error){setError(error);clearReview()}finally{setChecking(false)}
  }
  const targetTitle=(id:string)=>targets.find(target=>target.scope===id)?.title??id
  const blocked=checking||status.saving||!!status.pending
@@ -71,7 +73,7 @@ function Preparation(props:Props&{label:string}){
    <p role="status">{adoption?c('采用结果待核对','Adoption needs checking'):c('加入结果待核对','Addition needs checking')} · {targetTitle(status.pending.scope)}</p>
    <button type="button" disabled={status.saving} onClick={()=>void run(true)}>{c('核对原请求','Check original request')}</button>
   </div>:<form onSubmit={event=>{event.preventDefault();void run()}}>
-   <label className={css.check}>{c('目标业务','Business')} <select value={scope} disabled={blocked} onChange={event=>{setScope(event.target.value);setResult(undefined);setReview(undefined)}}>
+   <label className={css.check}>{c('目标业务','Business')} <select value={scope} disabled={blocked} onChange={event=>{setScope(event.target.value);setResult(undefined);clearReview()}}>
     <option value="">{c('选择业务','Select business')}</option>
     {targets.map(item=><option key={item.scope} value={item.scope}>{item.title}{adoption&&item.workState==='archived'?c('（已归档）',' (archived)'):''}</option>)}
    </select></label>
@@ -79,7 +81,7 @@ function Preparation(props:Props&{label:string}){
     <ul className={css.list}>{window.items.map(entry=><li key={entry.id}><label className={css.check}>
      <input type="checkbox" checked={selected.includes(entry.id)} disabled={blocked} onChange={event=>{
       const checked=event.target.checked
-      setSelected(old=>checked?[...old,entry.id]:old.filter(id=>id!==entry.id));setResult(undefined);setReview(undefined)
+      setSelected(old=>checked?[...old,entry.id]:old.filter(id=>id!==entry.id));setResult(undefined);clearReview()
      }}/>{entry.title} · {entry.version}
     </label></li>)}</ul>
     <CollectionFooter {...window}/>
@@ -92,6 +94,36 @@ function Preparation(props:Props&{label:string}){
      {!!item.dependencies.length&&<small>{item.dependencies.map(dependency=>dependency.title+' '+dependency.version).join(' · ')}</small>}
      {!!item.plansToPause&&<small>{c('停止接收新工作的计划','Plans that will stop accepting new work')} {item.plansToPause}</small>}
      {!!item.connectionsToPrepare&&<small>{c('需准备的连接','Connections to set up')} {item.connectionsToPrepare}</small>}
+     {item.employeeChange&&<div className={css.sourceChange}>
+      <small>{c('沿用员工','Existing employee')} · {item.employeeChange.name}</small>
+      {item.employeeChange.dependenciesChanged&&<small>{c('请核对新版的关联资源。','Review the dependencies in this version.')}</small>}
+      {item.employeeChange.mayPause&&<small>{c('换版后可能需要准备并重新启用员工。','This change may require preparation before the employee can be enabled again.')}</small>}
+      {item.employeeChange.fields.map(field=><dl className={css.templateDifference} key={field.field}>
+       <dt>{fieldLabels[field.field]} · {field.change==='conflict'?c('需要选择','Choice required'):field.change==='keep-local'?c('保留当前定制','Keep customization'):c('随模板更新','Update from template')}</dt>
+       <dd><small>{c('当前配置','Current')}</small><span>{field.current||'—'}</span></dd>
+       <dd><small>{c('所选模板','Selected template')}</small><span>{field.candidate||'—'}</span></dd>
+      </dl>)}
+      {!!item.employeeChange.knowledgeDocuments?.length&&<details>
+       <summary>{c('换版时归档的知识副本','Knowledge copies archived on change')} {item.employeeChange.knowledgeDocuments.length}</summary>
+       {item.employeeChange.knowledgeDocuments.map((document,index)=><small key={index}>{document.title}</small>)}
+      </details>}
+      {conflicts.some(conflict=>conflict.entryId===item.entryId)&&<label className={css.check}>
+       {c('冲突字段处理','Resolve conflicting fields')}
+       <select disabled={blocked} value={employeeChoices[item.entryId]??''} onChange={event=>{
+        const choice=event.target.value
+        setEmployeeChoices(previous=>{
+         const next={...previous}
+         if(choice==='keep-local'||choice==='use-template')next[item.entryId]=choice
+         else delete next[item.entryId]
+         return next
+        })
+       }}>
+        <option value="">{c('选择处理方式','Select a resolution')}</option>
+        <option value="keep-local">{c('保留当前定制','Keep customization')}</option>
+        <option value="use-template">{c('采用所选模板字段','Use template fields')}</option>
+       </select>
+      </label>}
+     </div>}
      {item.dataSourceChange&&<div className={css.sourceChange}>
       <small>{c('原来源','Previous source')} {item.dataSourceChange.previous.sourceId} · {item.dataSourceChange.previous.scopes.join('、')}</small>
       <small>{c('待核验来源','Source to verify')} {item.dataSourceChange.candidate.sourceId} · {item.dataSourceChange.candidate.scopes.join('、')}</small>
@@ -103,7 +135,7 @@ function Preparation(props:Props&{label:string}){
      </div>}
     </li>)}</ul>
    </section>}
-   <button type="submit" disabled={blocked||!targets.some(target=>target.scope===scope)||!chosen.length||chosen.length>100}>
+   <button type="submit" disabled={blocked||!targets.some(target=>target.scope===scope)||!chosen.length||chosen.length>100||decisions.length!==conflicts.length}>
     {checking?c('正在核对版本…','Checking versions…'):review?c('确认切换版本','Confirm version change'):props.kind==='employee'?c('采用所选模板','Adopt selected templates'):adoption?c('采用所选资源','Adopt selected resources'):c('加入所选资料','Add selected knowledge')}
    </button>
   </form>}
