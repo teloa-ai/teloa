@@ -13,10 +13,12 @@ import {memoryKeyring,tempHome} from './credentials.ts'
 
 export async function customMcpAuthorizationFixture(t:TestContext,credentialKind:'none'|'bearer'|'headers'='none',usage?:ManagedMcpUsagePort){
  const root=await tempHome(t,'teloa-mcp-reuse-'),home=join(root,'dsh'),runtime=join(root,'runtime'),keyring=memoryKeyring(),deps={keyring:keyring.port,env:{},keyDir:join(root,'keys')},seen:string[]=[]
+ const calls:{path:string;tool:string}[]=[]
  const server=createServer(async(req,res)=>{
   if(req.method!=='POST'){res.writeHead(405).end();return}
   let text='';for await(const chunk of req)text+=chunk
   const message=JSON.parse(text);seen.push(message.method)
+  if(message.method==='tools/call')calls.push({path:req.url??'',tool:message.params.name})
   if(message.id===undefined){res.writeHead(202).end();return}
   const result=message.method==='initialize'?{protocolVersion:message.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'reuse-fixture',version:'1'}}:message.method==='tools/list'?{tools:['read_a','read_b'].map(name=>({name,inputSchema:{type:'object',properties:{}},annotations:{readOnlyHint:true}}))}:{content:[{type:'text',text:'fixture'}]}
   res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({jsonrpc:'2.0',id:message.id,result}))
@@ -43,5 +45,5 @@ export async function customMcpAuthorizationFixture(t:TestContext,credentialKind
  const initialCredentials:Record<string,string>=credentialKind==='bearer'?{bearer:'synthetic-one'}:credentialKind==='headers'?{'X-API-Key':'synthetic-header'}:{}
  await authorize(initial.managed,initialCredentials);await initial.managed.handler('mcp-connections/connect',{id:saved.id,...await stamp(initial.managed)})
  const statePath=join(runtime,'mcp','connections.json'),credentialPath=join(home,'.credentials.enc'),state=async()=>JSON.parse(await readFile(statePath,'utf8')).connections[0] as {_customAuthorization:{generation:string;kind:string;readOnlyTools:string[];definitionHash:string}}
- return {...initial,start,definition,preview,saved,authorize,statePath,credentialPath,state,seen,writes:()=>writes,holdNextRead:()=>{held=true;return new Promise<void>(done=>{entered=done})},releaseRead:()=>release(),holdNextWrite:()=>{writeHeld=true;return new Promise<void>(done=>{writeEntered=done})},releaseWrite:()=>writeRelease()}
+ return {...initial,start,definition,preview,saved,authorize,statePath,credentialPath,state,seen,calls,writes:()=>writes,holdNextRead:()=>{held=true;return new Promise<void>(done=>{entered=done})},releaseRead:()=>release(),holdNextWrite:()=>{writeHeld=true;return new Promise<void>(done=>{writeEntered=done})},releaseWrite:()=>writeRelease()}
 }

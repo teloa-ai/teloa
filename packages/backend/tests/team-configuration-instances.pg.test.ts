@@ -224,7 +224,7 @@ test('v5 员工直接启用逐项核对实际资源、运行状态和 MCP 工具
  const boundData=await data.authorize(owner,dataAuthorization,AbortSignal.timeout(5000));online.data=false
  await blocked(analyst,'data-source','unavailable');online.data=true;assert.equal((await resume(analyst)).role.state,'active')
  const operator=await createRole('employee-execution-tool');await blocked(operator,'execution-tool','configuration')
- await tool.authorize(owner,await makeInstance('execution-tool'),AbortSignal.timeout(5000));online.tool=false
+ const boundTool=await tool.authorize(owner,await makeInstance('execution-tool'),AbortSignal.timeout(5000));online.tool=false
  await blocked(operator,'execution-tool','unavailable');online.tool=true;assert.equal((await resume(operator)).role.state,'active')
  const engineer=await createRole('employee-plugin');await blocked(engineer,'plugin','configuration')
  const installed=await plugin.install(owner,{...await makeInstance('plugin'),preview});assert.equal(installed.state,'pending-enable')
@@ -260,6 +260,30 @@ test('v5 员工直接启用逐项核对实际资源、运行状态和 MCP 工具
  assert.equal((await resume(paused)).role.state,'active');assert.deepEqual(calls.slice(beforeRestore),['GET /alerts','GET /alerts'])
  assert.deepEqual(await restore.confirm(actor,confirmed.request),confirmed)
  assert.equal((await data.get(owner,{instanceId:newData.id})).state,'active')
+
+ const secondScope='AppSec',secondId='appsec-execution',secondVersion='2.0.0',toolDefinition=item('execution-tool','execution-tool')
+ const {content:secondRelease}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:secondScope},manifestPath:'teloa.json',files:[
+  file('teloa.json',{...manifest,id:secondId,identity:{namespace:'example.teams',name:secondId},scope:secondScope,domain:secondScope,version:secondVersion,relations:[],
+   resources:[{...toolDefinition,version:secondVersion}]}),
+  file('execution-tool.json',definitions['execution-tool']),
+ ]})
+ const currentSpace=await new BusinessSpaceService(pool,identity).current(owner)
+ const secondLoad=await loads.create(owner,{requestId:randomUUID(),contentId:secondRelease.id,contentHash:secondRelease.hash,target:{kind:'existing',spaceId:currentSpace.id,expectedVersion:currentSpace.version}})
+ const secondItem=secondLoad.items[0]!,secondTool=await tool.instantiate(owner,{requestId:randomUUID(),loadId:secondLoad.id,itemInstanceId:secondItem.instanceId})
+ const secondBinding=await tool.authorize(owner,{requestId:randomUUID(),instanceId:secondTool.id,expectedRevision:secondTool.revision},AbortSignal.timeout(5000))
+ assert.equal(boundTool.itemVersion,'1.0.0')
+ assert.equal(secondBinding.itemVersion,secondVersion)
+ assert.notEqual(boundTool.binding!.definitionHash,secondBinding.binding!.definitionHash)
+ const bindingDb=await pool.connect()
+ try{
+  await bindingDb.query('begin')
+  const toolName='security.endpoint.isolate'
+  assert.deepEqual(await tool.activeBindingForItemInTransaction(bindingDb,owner,{loadId:secondLoad.id,itemInstanceId:secondItem.instanceId,tool:toolName}),secondBinding.binding)
+  assert.equal(await tool.activeBindingForItemInTransaction(bindingDb,owner,{loadId:secondLoad.id,itemInstanceId:boundTool.itemInstanceId,tool:toolName}),null)
+  assert.equal(await tool.readinessInTransaction(bindingDb,owner,boundTool.itemInstanceId,secondScope,AbortSignal.timeout(5000)),'configuration')
+  assert.equal(await tool.readinessInTransaction(bindingDb,owner,secondItem.instanceId,secondScope,AbortSignal.timeout(5000)),'ready')
+  await bindingDb.query('commit')
+ }finally{bindingDb.release()}
 })
 
 test('四类实例登记和实际采用均在团队修订中，运行状态和探测时间不进入可恢复配置',async()=>{

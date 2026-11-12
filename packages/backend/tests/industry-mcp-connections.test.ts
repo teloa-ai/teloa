@@ -5,10 +5,11 @@ import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import type {IndustryMcpConnectionDefinition} from '@teloa/contract'
-import {IndustryMcpConnectionService,IndustryLoadService,initializeIndustryMcpConnections,initializeIndustryLoads,initializeIndustryRoles,type IndustryMcpConnectionSourceSnapshot,type IndustryLoadSource} from '../src/index.ts'
+import {IndustryMcpConnectionService,IndustryLoadService,RoleService,initializeIndustryMcpConnections,initializeIndustryLoads,initializeIndustryRoles,initializeRoles,type IndustryMcpConnectionSourceSnapshot,type IndustryLoadSource} from '../src/index.ts'
+import {testRoleResponsibility} from '../../harness-dsh/tests/role-test-fixture.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
-before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeIndustryLoads(pool);await initializeIndustryMcpConnections(pool);await initializeIndustryRoles(pool)})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeIndustryLoads(pool);await initializeIndustryMcpConnections(pool);await initializeIndustryRoles(pool);await initializeRoles(pool)})
 after(async()=>{await pool?.end();await container?.stop()})
 
 const contentId=randomUUID(),contentHash='a'.repeat(64),snapshot={templateId:'security',templateVersion:'1.0.0',title:'安全工作',domain:'SOC',description:'安全行业模板',resources:[{localId:'alert-mcp',kind:'mcp' as const,title:'告警连接',version:'1.0.0',required:true,available:true}],relations:[],entrypoints:[]}
@@ -116,12 +117,16 @@ test('目录逐行容错：损坏的 MCP 连接实例只记入 errors，其余�
 
 
 test('运行态只向已关联岗位暴露已连接 MCP 的冻结完整工具名，并在解绑或来源漂移时撤回',async()=>{
- const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()},loads=new IndustryLoadService(pool,identity,source),load=await loads.create(owner,{requestId:randomUUID(),contentId:randomUUID(),contentHash:'7'.repeat(64),target:{kind:'new',spaceId:randomUUID(),name:'运行授权空间'}})
+ const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()}
+ const runtimeSource:IndustryLoadSource={read:async()=>({...snapshot,resources:[...snapshot.resources,{localId:'operator',kind:'role',title:'运行岗位',version:'1.0.0',required:true,available:true}],
+  relations:[{kind:'role-connection',from:'operator',to:snapshot.resources[0]!.localId}]})}
+ const loads=new IndustryLoadService(pool,identity,runtimeSource),load=await loads.create(owner,{requestId:randomUUID(),contentId:randomUUID(),contentHash:'7'.repeat(64),target:{kind:'new',spaceId:randomUUID(),name:'运行授权空间'}})
  let drifted=false
  const reader=sourceReader(loads,value=>drifted?{...value,fileHash:'0'.repeat(64)}:value)
  const service=new IndustryMcpConnectionService(pool,identity,loads,reader,ready),item=load.items[0]!,created=await service.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:item.instanceId}),active=await service.connect(owner,{requestId:randomUUID(),instanceId:created.id,expectedRevision:created.revision},new AbortController().signal)
- const roleId=randomUUID(),instanceId=randomUUID(),now=identity.now()
- await pool.query(`insert into teloa_industry_role_instances(id,owner_id,load_id,item_instance_id,item_local_id,scope,definition,definition_hash,knowledge,omitted_knowledge,declarations,downstream_request_id,mapping_digest,role_id,phase,revision,failure_code,failure_message,created_at,updated_at) values($1,$2,$3,$4,$5,$6,'{}',$7,'[]','[]',$8,$9,$10,$11,'prepared',1,null,null,$12,$12)`,[instanceId,owner,load.id,randomUUID(),'运行岗位',load.space.scope,'a'.repeat(64),JSON.stringify([{kind:'mcp',itemInstanceId:item.instanceId,status:'pending-adapter'}]),randomUUID(),'b'.repeat(64),roleId,now])
+ const {id:roleId}=await new RoleService(pool,identity).create(owner,{requestId:randomUUID(),fields:{name:'运行岗位',kind:'employee',scopes:[load.scope],duty:'查询告警',dataScope:'本团队',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
+ const roleItem=load.items.find(item=>item.kind==='role')!,now=identity.now()
+ await pool.query(`insert into teloa_industry_role_instances(id,owner_id,load_id,item_instance_id,item_local_id,scope,definition,definition_hash,knowledge,omitted_knowledge,declarations,downstream_request_id,mapping_digest,role_id,phase,revision,failure_code,failure_message,created_at,updated_at) values($1,$2,$3,$4,$5,$6,'{}',$7,'[]','[]',$8,$9,$10,$11,'prepared',1,null,null,$12,$12)`,[randomUUID(),owner,load.id,roleItem.instanceId,roleItem.localId,load.scope,'a'.repeat(64),JSON.stringify([{kind:'mcp',itemInstanceId:item.instanceId,status:'pending-adapter'}]),randomUUID(),'b'.repeat(64),roleId,now])
  const db=await pool.connect()
  try{
   await db.query('begin')

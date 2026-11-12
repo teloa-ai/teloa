@@ -229,7 +229,7 @@ import {registerNativeAutoReviewGuard} from './native-auto-review-guard.ts'
 import {guardDecision,protectedRootsFor,redactRunMessage,registerCredentialGuards} from './credential-guards.ts'
 import {knownSecretValues} from './credentials/known-values.ts'
 import {checkPromptSecrets,groupMessageSecretGate,storedSecretSource} from './prompt-secret-gate.ts'
-import {isNativeToolName,nativeToolRules,nativePresetToolRules,presetOrchestrationToolNames} from './native-tool-access.ts'
+import {nativeToolRules,nativePresetToolRules,presetOrchestrationToolNames} from './native-tool-access.ts'
 import {createTaskRunTeam,stopTaskRunChildren} from './task-run-team.ts'
 import {createTaskRunOrchestration} from './task-run-orchestration.ts'
 import {createTaskRunBrowser,attachTaskRunBrowser} from './task-run-browser.ts'
@@ -306,7 +306,7 @@ import {createIndustryDataSourceReadiness} from './industry-data-source-readines
 import {createIndustryExecutionToolHandler,industryExecutionToolEndpoints} from './industry-execution-tools.ts'
 import {createIndustryMcpConnectionHandler,industryMcpConnectionEndpoints} from './industry-mcp-connections.ts'
 import {createIndustryPluginHandler,guardDshPluginInstall,industryPluginEndpoints} from './industry-plugins.ts'
-import {createIndustryMcpReadiness} from './industry-mcp-readiness.ts'
+import {createIndustryMcpReadiness,employeeMcpToolRules,narrowEmployeeMcpToolRules} from './industry-mcp-readiness.ts'
 import {configuredPublicCallbackUrl,createManagedMcpConnectionHandler,managedMcpConnectionEndpoints,registerManagedMcpWriteApproval} from './managed-mcp-connections.ts'
 import {installManagedPackage,sweepManagedPackageStaging} from './managed-package-install.ts'
 import {createImAttachWindow,createTeloaWorkService,type TeloaWorkService} from './teloa-work-service.ts'
@@ -936,13 +936,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    role:async roleId=>{const {pool,identity,plans}=await autoDreamPlans();return (await new RoleService(pool,identity,{plans}).list(owner,{})).find(role=>role.id===roleId)},
    ensureForDay:async(actor,role,nowIso)=>(await autoDreamHabitService()).ensureForDay(actor,role,nowIso),
   }))
-  // 行业 MCP 的凭据和实际服务器由 DSH 全局连接配置持有；这里仅在同一 DB 事务内复核角色关联的 active binding。
-  const industryMcpToolRules=async(db:Parameters<IndustryMcpConnectionService['activeToolRulesForRoleInTransaction']>[0],actor:string,roleId:string)=>{
-   const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore((await resources.database()).pool,identity),loads=new IndustryLoadService((await resources.database()).pool,identity,createIndustryLoadSource(market)),source=new IndustryMcpConnectionSource(market,loads)
-   const rules=await new IndustryMcpConnectionService((await resources.database()).pool,identity,loads,source,createIndustryMcpReadiness(()=>ctx.tools.schemas(),identity.now)).activeToolRulesForRoleInTransaction(db,actor,roleId)
-   // 原生保留名只能由真实 provider 与已注册 Agent scope 产生，不能被行业 MCP 同名声明代授。
-   return rules.filter(rule=>!isNativeToolName(rule.name))
-  }
+  const employeeMcpRules=async(db:Parameters<IndustryMcpConnectionService['activeToolRulesForRoleInTransaction']>[0],actor:string,roleId:string,scope?:string)=>
+   employeeMcpToolRules(await industryMcpConnectionService(),db,actor,roleId,scope,getManagedMcpToolRules)
+  const runMcpRules=(rules:readonly {name:string}[],db:Parameters<typeof employeeMcpRules>[0],actor:string,roleId:string,scope:string)=>
+   rules.some(rule=>rule.name.startsWith('mcp__'))?employeeMcpRules(db,actor,roleId,scope):[]
   // 上网的总开关与拦截名单是本人一处设置；授权候选与执行面的闸都从这一个读口取，不各读一份。
   // 调用方已持有连接（运行准备与授权保存都在事务里）时必须把它传进来：在事务内再从池里取第二条
   // 连接，六个并发运行准备就会把 `max:6` 的池占满互等到超时。执行面的闸不在事务里，走 pool 那一支。
@@ -971,12 +968,16 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     // 闸 ① 执行（逐字理由「设置中已关闭网页搜索与读取。」），不能让这里的候选缺失把同一运行的其余工具
     // 一并连坐拒绝（见 D-1）；关掉总开关后带上网授权的员工必须照样准备得起运行，只是跑不出外发。
     // 授权页候选与保存校验仍跟着总开关走，那一支在下面的 `grantCandidates` 里，与这里两条互不相干。
-    narrow:(rules,knowledge,context)=>narrowEmployeeReferenceRules(context.db,context.owner,context.role.id,context.role.knowledge,rules,knowledge),
-    validate:async(rules,knowledge,context)=>validateReferenceToolRules(rules,employeeTaskRunToolRules([...referenceToolRules([...knowledge,...(await employeeReferenceAliases(context.db,context.owner,context.role.id,knowledge)).map(alias=>({sourceId:alias.id,sourceVersion:alias.version}))]),...await industryMcpToolRules(context.db,context.owner,context.role.id),...getManagedMcpToolRules().filter((rule:{name:string})=>!isNativeToolName(rule.name)),...webToolRules(true),...await nativePresetToolRules(ctx,context.role.runtimeConfig?.agentPresetId),...await workspaceFileToolRules(ctx)])),
+    narrow:async(rules,knowledge,context)=>{
+      const scoped=narrowEmployeeMcpToolRules(rules,await runMcpRules(rules,context.db,context.owner,context.role.id,context.scope))
+      return knowledge===undefined?scoped:narrowEmployeeReferenceRules(context.db,context.owner,context.role.id,context.role.knowledge,scoped,knowledge)
+    },
+    validate:async(rules,knowledge,context)=>validateReferenceToolRules(rules,employeeTaskRunToolRules([...referenceToolRules([...knowledge,...(await employeeReferenceAliases(context.db,context.owner,context.role.id,knowledge)).map(alias=>({sourceId:alias.id,sourceVersion:alias.version}))]),...await runMcpRules(rules,context.db,context.owner,context.role.id,context.scope),...webToolRules(true),...await nativePresetToolRules(ctx,context.role.runtimeConfig?.agentPresetId),...await workspaceFileToolRules(ctx)])),
     recheck:async(run,target,context)=>{
       const current=readRunKnowledge(await readExecutionKnowledge(target,run.knowledge.map(item=>item.id),undefined,context.role.scopes,context.db))
       if(JSON.stringify(current)!==JSON.stringify(run.knowledge))throw new WorkError('teloa/version-conflict','执行资料已变化，请重新准备。')
-      validateReferenceToolRules(run.argumentRules??[],employeeTaskRunToolRules([...referenceToolRules([...current,...(await employeeReferenceAliases(context.db,context.owner,context.role.id,current)).map(alias=>({sourceId:alias.id,sourceVersion:alias.version}))]),...await industryMcpToolRules(context.db,context.owner,context.role.id),...getManagedMcpToolRules().filter((rule:{name:string})=>!isNativeToolName(rule.name)),...webToolRules(true),...(ctx.agents.get(brandString<SessionId>(run.sessionId))?nativeToolRules(ctx,ctx.agents.get(brandString<SessionId>(run.sessionId))):await nativePresetToolRules(ctx,run.agentPresetId)),...await workspaceFileToolRules(ctx,ctx.agents.get(brandString<SessionId>(run.sessionId)))]))
+      const rules=run.argumentRules??[]
+      validateReferenceToolRules(rules,employeeTaskRunToolRules([...referenceToolRules([...current,...(await employeeReferenceAliases(context.db,context.owner,context.role.id,current)).map(alias=>({sourceId:alias.id,sourceVersion:alias.version}))]),...await runMcpRules(rules,context.db,context.owner,context.role.id,target.scope),...webToolRules(true),...(ctx.agents.get(brandString<SessionId>(run.sessionId))?nativeToolRules(ctx,ctx.agents.get(brandString<SessionId>(run.sessionId))):await nativePresetToolRules(ctx,run.agentPresetId)),...await workspaceFileToolRules(ctx,ctx.agents.get(brandString<SessionId>(run.sessionId)))]))
     },
   }});if(readCompletedInteraction)api.enableCompletedInteractions(readCompletedInteraction);return api}
   // 默认关闭的发送摘要审计：既有可信Run和当前受理根共同确定身份，不按会话最近一行猜测。
@@ -1805,9 +1806,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const rules=[...(apps.length?[applicationGrantRule(apps)]:[]),...(programs.length?[{name:skillProgramToolName,allowed:programs.map(program=>({...program}))}]:[]),
       // 只读资料的来源与版本，不读正文：超大资料不应让整个授权页读不出来。
       ...referenceToolRules(await database.service.executionKnowledgeRoleReferencesInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:role.scopes},role.scopes,role.knowledge)),
-      ...await industryMcpToolRules(db,owner,role.id),
-      // 受管 MCP 连接的工具：在线时即进入候选，默认不授予；原生保留名过滤同行业 MCP。
-      ...getManagedMcpToolRules().filter((rule:{name:string})=>!isNativeToolName(rule.name)),
+      ...await employeeMcpRules(db,owner,role.id),
       // 候选与保存共用执行配置资格，分身保持在岗身份；不把停用委托当成暂停分身。
       // 技能代发换成逐技能枚举（roleGrantPageRules）：没有可代发技能即无此候选，保存同源拒绝。
       // 编排工具按岗位预设的真实工具面给候选：标准（native）预设没有 run_code，只有 PTC 预设才有；保存同源校验。

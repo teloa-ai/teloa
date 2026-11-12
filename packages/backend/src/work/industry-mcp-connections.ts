@@ -1,13 +1,12 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,mcpToolFullName,type IndustryMcpConnectionDefinition} from '@teloa/contract'
+import {WorkError,isBusinessScopeKey,mcpToolFullName,type IndustryMcpConnectionDefinition} from '@teloa/contract'
 import {createIndustryInstanceKit,industryBindingSpec,industryDetachedState,type IndustryInstanceKit,type IndustryInstanceManagement,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
 import type {IndustryMcpConnectionSource,IndustryMcpConnectionSourceSnapshot} from './industry-mcp-connection-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import {initializeTeamConfigurationRevisions} from './team-configuration-revisions.ts'
 import type {IndustryConnectionReadiness} from './role-industry-connection-readiness.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
-import {readIndustryRoleDeclarations} from './industry-roles.ts'
 
 export type IndustryMcpConnectionBinding={serverName:string;tools:{raw:string;fullName:string}[];definitionHash:string;observedAt:string}
 /** `drift` 只出现在读路径投影上：固定来源已变化时状态回落为初始态，已冻结的绑定仍保留供核对。 */
@@ -101,24 +100,37 @@ export class IndustryMcpConnectionService{
   },management)
  }
 
- /**
-  * 运行态只从已实例化岗位的冻结声明中取工具：未连接、已解绑、来源漂移或不属于该岗位的 MCP 一律不给候选。
-  * 凭据与服务器安装仍完全由 DSH 的全局连接配置负责；这里仅把已验证的精确工具名交给岗位授权闸。
-  */
- async activeToolRulesForRoleInTransaction(db:PoolClient,ownerId:string,roleId:string):Promise<{name:string;anyArguments:true;allowed:[]}[]>{
-  const role=(await db.query('select load_id,declarations from teloa_industry_role_instances where owner_id=$1 and role_id=$2 for share',[ownerId,roleId])).rows[0]
-  if(!role)return []
-  const declarations=readIndustryRoleDeclarations(role.declarations).filter(item=>item.kind==='mcp'&&item.status==='pending-adapter')
+ /** 当前团队关系决定工具候选。沿用的员工和连接仍各自核对原实例的固定来源。 */
+ async activeToolRulesForRoleInTransaction(db:PoolClient,ownerId:string,roleId:string,scope?:string):Promise<{name:string;anyArguments:true;allowed:[]}[]>{
+  if(scope!==undefined&&!isBusinessScopeKey(scope))throw invalid()
+  const {rows}=await db.query(`select x.*
+   from teloa_industry_loads l
+   join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role' and ri.status not in ('skipped','detached')
+   join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
+   join teloa_roles employee on employee.owner_id=r.owner_id and employee.id=r.role_id and employee.definition->'scopes' ? l.scope
+   join teloa_industry_load_items i on i.load_id=l.id and i.kind='mcp' and i.status='pending-adapter'
+   join teloa_industry_mcp_instances x on x.owner_id=l.owner_id and x.scope=l.scope and x.item_instance_id=coalesce(i.carried_from,i.instance_id)
+   join teloa_industry_loads source on source.owner_id=x.owner_id and source.scope=x.scope and source.id=x.load_id and source.status<>'unloaded'
+   where l.owner_id=$1 and employee.id=$2 and ($3::text is null or l.scope=$3)
+    and l.status='active' and r.phase in ('prepared','needs-recovery') and x.state='active'
+    and l.relations @> jsonb_build_array(jsonb_build_object('kind','role-connection','from',ri.instance_id::text,'to',i.instance_id::text))
+   order by l.id,i.instance_id for share of l,ri,r,employee,i,x,source`,[ownerId,roleId,scope??null])
   const rules:{name:string;anyArguments:true;allowed:[]}[]=[]
-  for(const declaration of declarations){
-   const row=(await db.query("select * from teloa_industry_mcp_instances where owner_id=$1 and load_id=$2 and item_instance_id=$3 and state='active' for share",[ownerId,role.load_id,declaration.itemInstanceId])).rows[0]
-   if(!row)continue
+  for(const row of new Map(rows.map(row=>[row.id,row])).values()){
    const stored=this.kit.stored(row)
-   const fresh=await this.source.read(db,ownerId,{loadId:stored.loadId,itemInstanceId:stored.itemInstanceId})
-   if(!stored.binding||!sameBinding(stored.binding,binding(fresh,stored.binding.observedAt)))throw new WorkError('teloa/source-unavailable','MCP 连接固定来源已变化，停止使用当前连接。')
+   const {drift}=await this.kit.verify(db,stored)
+   if(drift||!stored.binding)throw new WorkError('teloa/source-unavailable','MCP 连接固定来源已变化，停止使用当前连接。')
    for(const tool of stored.binding.tools)rules.push({name:tool.fullName,anyArguments:true,allowed:[]})
   }
   return Array.from(new Map(rules.map(rule=>[rule.name,rule])).values())
+ }
+
+ /** 已登记给团队的宿主服务沿当前团队关系授权，包括旧采用曾使用的服务名。 */
+ async teamServerNamesInTransaction(db:PoolClient,ownerId:string):Promise<ReadonlySet<string>>{
+  const {rows}=await db.query<{server_name:string}>(`select distinct binding->>'serverName' server_name
+   from teloa_industry_mcp_instances where owner_id=$1 and binding is not null`,[ownerId])
+  if(rows.some(row=>typeof row.server_name!=='string'||!/^[A-Za-z0-9_-]{1,32}$/.test(row.server_name)))throw corrupt()
+  return new Set(rows.map(row=>row.server_name))
  }
  async readinessInTransaction(db:PoolClient,owner:string,itemInstanceId:string,scope:string,roleId:string,signal:AbortSignal):Promise<IndustryConnectionReadiness>{
   const active=await this.kit.activeSourceForItem(db,owner,itemInstanceId,scope)

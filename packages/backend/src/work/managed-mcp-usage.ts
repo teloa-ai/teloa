@@ -7,7 +7,6 @@ import {readStoredTask} from './tasks.ts'
 import type {IndustryMcpConnectionSource} from './industry-mcp-connection-source.ts'
 import {readIndustryMcpConnectionBinding} from './industry-mcp-connections.ts'
 import type {BusinessDefinitionSourceReader} from './business-definition-source.ts'
-import {readIndustryRoleDeclarations} from './industry-roles.ts'
 import {readStoredPlan} from './plans.ts'
 
 /** 一次数据库快照读全实际引用；任何来源无法核验时拒绝预览，不把失败当作无人使用。 */
@@ -22,7 +21,13 @@ export class ManagedMcpUsageService{
   const matching=(tools:readonly string[])=>[...names].filter(name=>tools.some(tool=>tool.startsWith('mcp__'+name+'__')))
   try{
    await db.query('begin isolation level repeatable read')
-   const instances=(await db.query("select m.*,l.scope as load_scope,l.status as load_status from teloa_industry_mcp_instances m join teloa_industry_loads l on l.id=m.load_id and l.owner_id=m.owner_id where m.owner_id=$1 and m.state<>'detached' and l.status='active' order by m.id",[owner])).rows
+   const instances=(await db.query(`select m.*,source.scope as load_scope
+    from teloa_industry_mcp_instances m
+    join teloa_industry_loads source on source.id=m.load_id and source.owner_id=m.owner_id and source.status<>'unloaded'
+    where m.owner_id=$1 and m.state<>'detached' and exists (
+     select 1 from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id and i.kind='mcp' and i.status='pending-adapter'
+     where l.owner_id=m.owner_id and l.scope=m.scope and l.status='active' and coalesce(i.carried_from,i.instance_id)=m.item_instance_id
+    ) order by m.id`,[owner])).rows
    for(const row of instances){
     if(row.scope!==row.load_scope)throw new WorkError('teloa/storage-corrupt','MCP 实例与所属业务不一致。')
     const fixed=await this.source.read(db,owner,{loadId:row.load_id,itemInstanceId:row.item_instance_id})
@@ -30,17 +35,21 @@ export class ManagedMcpUsageService{
     for(const serverName of servers)if(names.has(serverName))usages.push({serverName,kind:'team',id:row.id,scope:row.scope,title:row.item_local_id,state:row.state,revision:hash([row.revision,fixed.fileHash,row.binding])})
    }
    const employees=(await db.query("select r.*,row_to_json(g.*) as current_grant from teloa_roles r left join lateral (select * from teloa_role_tool_grants where role_id=r.id order by role_version desc limit 1) g on true where r.owner_id=$1 and r.state<>'retired'",[owner])).rows
-   const inherited=employees.some(row=>!row.current_grant)?(await db.query('select role_id,load_id,scope,declarations,revision from teloa_industry_role_instances where owner_id=$1',[owner])).rows:[]
+   const inherited=employees.some(row=>!row.current_grant)&&instances.length?(await db.query(`select r.role_id,r.revision,m.id instance_id
+    from teloa_industry_loads l
+    join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role' and ri.status not in ('skipped','detached')
+    join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
+    join teloa_industry_load_items i on i.load_id=l.id and i.kind='mcp' and i.status='pending-adapter'
+    join teloa_industry_mcp_instances m on m.owner_id=l.owner_id and m.scope=l.scope and m.item_instance_id=coalesce(i.carried_from,i.instance_id)
+    where l.owner_id=$1 and l.status='active' and r.phase in ('prepared','needs-recovery') and m.id=any($2::uuid[])
+     and l.relations @> jsonb_build_array(jsonb_build_object('kind','role-connection','from',ri.instance_id::text,'to',i.instance_id::text))
+    order by l.id,ri.instance_id,i.instance_id`,[owner,instances.map(row=>row.id)])).rows:[]
    for(const row of employees){
     const role=readStoredRole(row),raw=row.current_grant
     if(!raw){
      const references=inherited.filter(reference=>reference.role_id===role.id)
-     for(const reference of references)for(const declaration of readIndustryRoleDeclarations(reference.declarations)){
-      if(declaration.kind!=='mcp'||declaration.status!=='pending-adapter')continue
-      const instance=instances.find(item=>item.load_id===reference.load_id&&item.item_instance_id===declaration.itemInstanceId&&item.scope===reference.scope)
-      if(!instance)continue
-      for(const use of usages.filter(use=>use.kind==='team'&&use.id===instance.id))if(role.scopes.includes(use.scope))usages.push({...use,kind:'employee',id:role.id,title:role.name,state:role.state,revision:hash([role.version,reference.revision,use.revision])})
-     }
+     for(const reference of references)for(const use of usages.filter(use=>use.kind==='team'&&use.id===reference.instance_id))
+      if(role.scopes.includes(use.scope))usages.push({...use,kind:'employee',id:role.id,title:role.name,state:role.state,revision:hash([role.version,reference.revision,use.revision])})
      continue
     }
     const grant=readRoleToolGrant({...raw,created_at:new Date(raw.created_at)})

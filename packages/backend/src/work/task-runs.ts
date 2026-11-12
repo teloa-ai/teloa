@@ -305,7 +305,8 @@ function read(row:Record<string,unknown>):TaskRun{
  return {...(JSON.parse(row.input_text).contextMode===runContextMode?{contextMode:runContextMode}:{}),...(analysisScope?{analysisScope}:{}),...(textCapability?{textCapability}:{}),...(sourceFollowup?{sourceFollowup}:{}),...readStoredSubmissionDisposition(row),id:row.id,taskId:row.task_id,roleId:row.role_id,taskVersion:row.task_version as number,roleVersion:row.role_version as number,linkVersion:row.link_version as number,sessionId:row.session_id,nativeRequestId:row.native_request_id,state:row.state as string,evidence,stopRequestedAt,...(row.flow_id===null||row.flow_id===undefined?{}:{flowId:row.flow_id as string}),...(agentPresetId===undefined?{}:{agentPresetId}),...(modelPolicy?{modelPolicy}:{}),...(modelPolicyOverride?{modelPolicyOverride:true}:{}),...(permissionMode?{permissionMode}:{}),...(configurationError===undefined?{}:{configurationError}),allowedTools,...(roleSnapshot?{roleSnapshot}:{}),...(lineage?{lineage}:{}),...(argumentRules===undefined?{}:{argumentRules}),skills,knowledge,memory,...(groupContext===undefined?{}:{groupContext}),inputText:row.input_text,createdAt:row.created_at.toISOString()}
 }
 /** 只准备真实执行，不在数据库中假启动模型；宿主发送入口尚需接线。 */
-type RoleGrantPolicy={narrow?:(rules:TaskToolArgumentRule[],knowledge:RunKnowledge[],context:{db:PoolClient;owner:string;role:DigitalRole})=>Promise<TaskToolArgumentRule[]>;validate:(rules:TaskToolArgumentRule[],knowledge:RunKnowledge[],context:{db:PoolClient;owner:string;role:DigitalRole})=>void|Promise<void>;recheck:(run:TaskRun,target:TaskExecutionScope,context:{db:PoolClient;owner:string;role:DigitalRole})=>Promise<void>}
+type RoleGrantContext={db:PoolClient;owner:string;role:DigitalRole;scope:string}
+type RoleGrantPolicy={narrow?:(rules:TaskToolArgumentRule[],knowledge:RunKnowledge[]|undefined,context:RoleGrantContext)=>Promise<TaskToolArgumentRule[]>;validate:(rules:TaskToolArgumentRule[],knowledge:RunKnowledge[],context:RoleGrantContext)=>void|Promise<void>;recheck:(run:TaskRun,target:TaskExecutionScope,context:Omit<RoleGrantContext,'scope'>)=>Promise<void>}
 export class TaskRunService{
  private interactionReader:TaskRunInteractionReader|undefined
  /** 只有真实宿主在原生冷读与交付服务装配完成后安装；默认仍禁止旧Run取得交互执行权。 */
@@ -1269,21 +1270,20 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(grant&&grant.roleVersion>role.version)throw new WorkError('teloa/storage-corrupt','授权版本高于员工版本。')
    argumentRules=await targets(await selectApplicationRules(db,owner,role.id,grant?.state==='active'?grant.rules:[]))
    argumentRules=applicationTargetRules(await prepareRoleApplicationRules(db,owner,role.id,argumentRules,new MarketContentStore(this.pool,this.identity),applicationTargets?.targets??[]),applicationTargets?.targets??[])
-   if(knowledge!==undefined){
-    if(this.roleGrants.narrow){
-     const granted=argumentRules,narrowed=readTaskToolArgumentRules(await this.roleGrants.narrow(structuredClone(granted),knowledge,{db,owner,role}))
-     const expanded=narrowed.some(rule=>{
-      const original=granted.find(item=>item.name===rule.name)
-      if(!original)return true
-      if(rule.name===skillProgramToolName)return rule.anyArguments===true||rule.allowed.some(args=>!original.allowed.some(value=>isDeepStrictEqual(value,args)))
-      if(rule.workspaceFiles!==undefined||rule.externalHarness!==undefined)return JSON.stringify(rule)!==JSON.stringify(original)
-      return rule.anyArguments===true?original.anyArguments!==true:rule.allowed.some(args=>!taskToolArgumentsAllowed(granted,rule.name,args))
-     })
-     if(expanded)throw new WorkError('teloa/forbidden','内容映射只能收窄原员工工具授权。')
-     argumentRules=narrowed
-    }
-    await this.roleGrants.validate(argumentRules,knowledge,{db,owner,role})
+   const context={db,owner,role,scope:task.scope}
+   if(this.roleGrants.narrow){
+    const granted=argumentRules,narrowed=readTaskToolArgumentRules(await this.roleGrants.narrow(structuredClone(granted),knowledge,context))
+    const expanded=narrowed.some(rule=>{
+     const original=granted.find(item=>item.name===rule.name)
+     if(!original)return true
+     if(rule.name===skillProgramToolName)return rule.anyArguments===true||rule.allowed.some(args=>!original.allowed.some(value=>isDeepStrictEqual(value,args)))
+     if(rule.workspaceFiles!==undefined||rule.externalHarness!==undefined)return JSON.stringify(rule)!==JSON.stringify(original)
+     return rule.anyArguments===true?original.anyArguments!==true:rule.allowed.some(args=>!taskToolArgumentsAllowed(granted,rule.name,args))
+    })
+    if(expanded)throw new WorkError('teloa/forbidden','运行准备只能收窄原员工工具授权。')
+    argumentRules=narrowed
    }
+   if(knowledge!==undefined)await this.roleGrants.validate(argumentRules,knowledge,context)
    allowedTools=toolNames(argumentRules.map(rule=>rule.name))
   }else if(argumentRules!==undefined){
    argumentRules=await targets(await selectApplicationRules(db,owner,role.id,argumentRules))

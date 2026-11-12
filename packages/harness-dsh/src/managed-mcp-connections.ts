@@ -491,7 +491,7 @@ export function createManagedMcpConnectionHandler(
 ):{
  handler:(endpoint:string,payload:unknown,signal?:AbortSignal,management?:ManagedMcpManagement)=>Promise<unknown>
  restoreConnections:()=>Promise<void>
- getManagedMcpToolRules:()=>TaskToolArgumentRule[]
+ getManagedMcpToolRules:(excludedServers?:ReadonlySet<string>)=>TaskToolArgumentRule[]
  /** 刷新临近到期的 OAuth 令牌并重连（定时器每分钟调用一次） */
  refreshOAuthConnections:()=>Promise<void>
  /** 撤回回调路由并停止刷新定时器 */
@@ -1344,9 +1344,10 @@ export function createManagedMcpConnectionHandler(
  function dispose():void{clearInterval(refreshTimer);unregisterCallback?.();unregisterStart?.();removeAuthorityGuard()}
 
  /** 当前所有已连接受管 MCP 工具的授权规则（anyArguments=true），用于岗位授权候选与执行面校验 */
- function getManagedMcpToolRules():TaskToolArgumentRule[]{
+ function getManagedMcpToolRules(excludedServers?:ReadonlySet<string>):TaskToolArgumentRule[]{
   const rules:TaskToolArgumentRule[]=[]
-  for(const tools of connectedToolsMap.values()){
+  for(const [server,tools] of connectedToolsMap){
+   if(excludedServers?.has(server))continue
    for(const tool of tools){
     rules.push({name:tool.fullName,anyArguments:true,allowed:[]})
    }
