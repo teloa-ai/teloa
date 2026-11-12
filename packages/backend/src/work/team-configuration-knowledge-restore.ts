@@ -12,7 +12,7 @@ export class TeamKnowledgeConfigurationRestore{
  readonly knowledge:EmployeeKnowledgeService;readonly identity:{now:()=>string}
  private readonly prepared=new WeakMap<object,{db:PoolClient;owner:string;transaction:string;hash:string;changes:Change[];writable:boolean}>()
  constructor(knowledge:EmployeeKnowledgeService,identity:{now:()=>string}){this.knowledge=knowledge;this.identity=identity}
- async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,comparison:TeamConfigurationComparison,lock=false,outer?:TeamConfigurationChangeSet):Promise<PreparedTeamKnowledgeRestoration>{
+ async prepareInTransaction(db:PoolClient,actor:TeamConfigurationActor,comparison:TeamConfigurationComparison,lock=false,outer?:TeamConfigurationChangeSet,retiringLoadIds:readonly string[]=[]):Promise<PreparedTeamKnowledgeRestoration>{
   const differences=comparison.differences.filter(d=>d.layer==='knowledge-adoptions'&&d.key.startsWith('knowledge-adoptions:employee:')),previews:TeamConfigurationRestoreKnowledge[]=[],blockers:TeamConfigurationRestoreBlocker[]=[]
   const current=comparison.current,target=comparison.target.snapshot
   if(!('knowledge'in current)||!('knowledge'in target))throw new WorkError('teloa/storage-corrupt','历史配置缺少知识采用。')
@@ -35,8 +35,8 @@ export class TeamKnowledgeConfigurationRestore{
    const resources=(await db.query('select id,revision,status,spec from teloa_resources where owner_id=$1 and id=any($2::uuid[]) order by id'+(lock?' for share':''),[actor.ownerId,[...new Set([selection.originResourceId,selection.baselineResourceId,selection.resourceId])]])).rows
    if(resources.length!==new Set([selection.originResourceId,selection.baselineResourceId,selection.resourceId]).size||resources.some(row=>!isResourceSpec(row.spec)||teamConfigurationHash(row.spec)!==teamConfigurationHash(specs.get(row.id))))throw new WorkError('teloa/storage-corrupt','历史知识定义与固定资源不一致。')
    const state=(await db.query(`select
-    exists(select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and role_id=$2 and origin_resource_id=$3 and state='pending') pending,
-    exists(select 1 from teloa_employee_knowledge_source_retirements d join teloa_resources r on r.owner_id=d.owner_id and r.spec->>'sourceId'=d.source_id and r.spec->>'sourceVersion'=d.source_version where r.owner_id=$1 and r.id=$4) retired`,[actor.ownerId,selection.roleId,selection.originResourceId,selection.resourceId])).rows[0]
+    exists(select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and role_id=$2 and origin_resource_id=$3 and state='pending' and not(load_id=any($5::uuid[]))) pending,
+    exists(select 1 from teloa_employee_knowledge_source_retirements d join teloa_resources r on r.owner_id=d.owner_id and r.spec->>'sourceId'=d.source_id and r.spec->>'sourceVersion'=d.source_version where r.owner_id=$1 and r.id=$4) retired`,[actor.ownerId,selection.roleId,selection.originResourceId,selection.resourceId,retiringLoadIds])).rows[0]
    if(state.pending){block('knowledge-unavailable');continue}
    await employeeKnowledgeSelectionEvidence(db,actor.ownerId,selection)
    const available=!removing&&!selection.removed&&!state.retired&&resources.every(row=>row.status==='active')

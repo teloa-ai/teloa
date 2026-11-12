@@ -15,6 +15,7 @@ import {ApplicationAdoptionSources,writeApplicationAdoptions} from './applicatio
 import {preparePackageApplications,type PreparedPackageApplications} from './team-configuration-package-applications.ts'
 import {preparePackageSkills,applyPackageSkills,type PreparedPackageSkills} from './team-configuration-package-skills.ts'
 import {preparedIndustryKnowledgeResource} from './industry-knowledge-dependencies.ts'
+import {cancelEmployeeKnowledgeImportBaselinesInTransaction} from '../capabilities/employee-knowledge.ts'
 import {preparePackageKnowledge,applyPackageKnowledge,type PreparedPackageKnowledge} from './team-configuration-package-knowledge.ts'
 import {preparePackageInstanceAdoptions,applyPackageInstanceAdoptions,type PreparedPackageInstanceAdoptions} from './team-configuration-package-instance-restore.ts'
 import {assertTeamPluginVersions} from './team-plugin-versions.ts'
@@ -35,7 +36,7 @@ const holders=[{kind:'role',table:'teloa_industry_role_instances'},{kind:'knowle
 // UUID v5 的 URL 命名空间；现有资源接口可直接接收，重复准备仍得到同一身份。
 const derivedId=(seed:unknown)=>{const bytes=createHash('sha1').update(Buffer.from('6ba7b8119dad11d180b400c04fd430c8','hex')).update('https://teloa.ai/team-restoration/'+JSON.stringify(seed)).digest();bytes[6]=(bytes[6]!&15)|80;bytes[8]=(bytes[8]!&63)|128;const h=bytes.subarray(0,16).toString('hex');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}
 const mappingHash=(items:readonly {localId:string;instanceId:string}[])=>createHash('sha256').update(JSON.stringify(items.map(i=>[i.localId,i.instanceId]).sort(([a],[b])=>a!<b!?-1:a!>b!?1:0))).digest('hex')
-export type PreparedTeamPackageRestoration={plan:TeamPackageRestoration;target:ReturnType<typeof materializeTeamPackageRestoration>;sources:IndustryLoadRecord[];base:TeamConfigurationRevision;applicable:boolean;automations?:PreparedTeamAutomationRestoration;applications?:PreparedPackageApplications;skills?:PreparedPackageSkills;knowledge?:PreparedPackageKnowledge;instanceAdoptions?:PreparedPackageInstanceAdoptions}
+export type PreparedTeamPackageRestoration={plan:TeamPackageRestoration;target:ReturnType<typeof materializeTeamPackageRestoration>;sources:IndustryLoadRecord[];base:TeamConfigurationRevision;applicable:boolean;pendingKnowledgeLoadIds:string[];automations?:PreparedTeamAutomationRestoration;applications?:PreparedPackageApplications;skills?:PreparedPackageSkills;knowledge?:PreparedPackageKnowledge;instanceAdoptions?:PreparedPackageInstanceAdoptions}
 
 /** 历史布局准备：新采用身份与原运行实例分离。资源写口接入前不单独提交布局。 */
 export class TeamPackageRestorationPlanner{
@@ -62,7 +63,7 @@ export class TeamPackageRestorationPlanner{
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+actor.ownerId])
   }
   const tables=await presentTables(db,['teloa_plan_occurrences','teloa_plans','teloa_industry_plan_sources','teloa_tasks','teloa_task_runs','teloa_plan_task_links',
-   'teloa_roles','teloa_industry_role_instances','teloa_task_run_skill_refs','teloa_skill_install_usages','teloa_skill_installations'])
+   'teloa_roles','teloa_industry_role_instances','teloa_task_run_skill_refs','teloa_skill_install_usages','teloa_skill_installations','teloa_employee_knowledge_import_transitions'])
   const {before:instancesBefore}=teamPackageRestorationInstances(current,target.snapshot,removedLoadIds,restoredIds)
   const instanceLoads=new Set(instancesBefore.map(item=>item.loadId))
   const employees=new Set([current,target.snapshot].flatMap(s=>'employees'in s?s.employees.map(e=>e.roleId):[])),affectedEmployees=new Map<string,string[]>()
@@ -74,6 +75,12 @@ export class TeamPackageRestorationPlanner{
   if(options.lock&&employees.size)await db.query('select id from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,[...employees].sort()])
   const ids=[...new Set([...current.packages,...target.snapshot.packages].map(p=>p.loadId))].sort()
   if(options.lock)await db.query('select id from teloa_industry_loads where owner_id=$1 and id=any($2::uuid[]) order by id for update',[actor.ownerId,ids])
+  // 待接入记录绑定加载实例。退出该加载时，同一次恢复提交结束其待接入状态。
+  const pendingKnowledge=removedLoadIds.length&&tables.has('teloa_employee_knowledge_import_transitions')?(await db.query<{load_id:string}>(`
+   select load_id,role_id,origin_resource_id,previous_resource_id,extract(epoch from updated_at)::text as updated_at from teloa_employee_knowledge_import_transitions
+   where owner_id=$1 and load_id=any($2::uuid[]) and state='pending' order by load_id,role_id,origin_resource_id${options.lock?' for update':''}`,
+   [actor.ownerId,removedLoadIds])).rows:[]
+  const pendingKnowledgeLoadIds=[...new Set(pendingKnowledge.map(item=>item.load_id))]
   if(!same(await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,comparison.scope),current))throw stale()
   const storedTarget=(await db.query('select record_hash as hash,snapshot from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 and version=$3',[actor.ownerId,comparison.scope,target.version])).rows[0]
   if(!storedTarget||storedTarget.hash!==historical.target.hash||!same(storedTarget.snapshot,historical.target.snapshot))throw corrupt()
@@ -163,7 +170,9 @@ export class TeamPackageRestorationPlanner{
   const plan=readTeamPackageRestoration({
    ...body,...knowledge?{knowledgeVersions:knowledge.preview}:{},...skills?{skillVersions:skills.preview}:{},...applications?{applicationVersions:applications.preview}:{},
    ...instanceAdoptions?{instanceAdoptions:instanceAdoptions.preview}:{},...dataImpact?{dataImpact}:{},
-   stateHash:teamConfigurationHash({comparison:comparison.comparisonHash,records:[...records.values()],facts,body,...structureHash?{structureHash}:{}}),
+   ...(pendingKnowledge.length?{cancelledKnowledgeImports:pendingKnowledge.length}:{}),
+   stateHash:teamConfigurationHash({comparison:comparison.comparisonHash,records:[...records.values()],facts,body,...structureHash?{structureHash}:{},
+    ...(pendingKnowledge.length?{pendingKnowledge}:{})}),
   },current,target.snapshot)
   const baseRow=(await db.query('select version from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 and record_hash=$3',[actor.ownerId,comparison.scope,comparison.currentRevisionHash])).rows[0]
   if(!baseRow)throw stale()
@@ -179,7 +188,7 @@ export class TeamPackageRestorationPlanner{
    }
   }
   const automations=automationRestorationDifferences(comparison,plan).length?await this.automations.prepareInTransaction(db,actor,comparison,!!options.lock,options.outer,plan):undefined
-  const prepared={...automations?{automations}:{},plan,target:materializeTeamPackageRestoration(current,target.snapshot,plan),sources:sources.map(p=>records.get(p.loadId)!),base,applicable:!teamPackageRestorationNeedsResourceWrites(current,target.snapshot,plan)&&!automations?.blockers.length,...applications?{applications}:{},...skills?{skills}:{},...knowledge?{knowledge}:{},...instanceAdoptions?{instanceAdoptions}:{}}
+  const prepared={...automations?{automations}:{},plan,target:materializeTeamPackageRestoration(current,target.snapshot,plan),sources:sources.map(p=>records.get(p.loadId)!),base,pendingKnowledgeLoadIds,applicable:!teamPackageRestorationNeedsResourceWrites(current,target.snapshot,plan)&&!automations?.blockers.length,...applications?{applications}:{},...skills?{skills}:{},...knowledge?{knowledge}:{},...instanceAdoptions?{instanceAdoptions}:{}}
   if(options.lock)this.proofs.set(prepared,{db,tx:(await db.query('select txid_current()::text id')).rows[0].id,digest:teamConfigurationHash(prepared),comparison:historical,...options.selection?{selection:[...options.selection]}:{}})
   return prepared
  }
@@ -196,6 +205,7 @@ export class TeamPackageRestorationPlanner{
   await db.query('select id from teloa_business_spaces where owner_id=$1 and id=any($2::uuid[]) order by id for update',[owner,spaces])
   const versions=new Map((await db.query('update teloa_business_spaces set version=version+1,updated_at=$3 where owner_id=$1 and id=any($2::uuid[]) returning id,version',[owner,spaces,now])).rows.map(r=>[r.id,r.version]))
   const retired=await db.query("update teloa_industry_loads set status='superseded' where owner_id=$1 and scope=$2 and status='active' and id=any($3::uuid[]) returning id",[owner,scope,plan.removedLoadIds]);if(retired.rowCount!==plan.removedLoadIds.length)throw stale()
+  for(const loadId of prepared.pendingKnowledgeLoadIds)await cancelEmployeeKnowledgeImportBaselinesInTransaction(db,owner,loadId,now)
   for(const mapping of plan.restored){
    const source=prepared.sources.find(s=>s.id===mapping.sourceLoadId)!,pack=prepared.target.packages.find(p=>p.loadId===mapping.loadId)!,ids=new Map(mapping.items.map(i=>[i.sourceItemId,i.itemInstanceId])),relations=source.relations.map(r=>({...r,from:ids.get(r.from)!,to:ids.get(r.to)!}))
    await db.query(`insert into teloa_industry_loads(id,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,space_version,mapping_hash,relations,entrypoints,created_at,restores,configuration_adoption,standalone_resource_id)

@@ -28,9 +28,12 @@ import {BusinessWarehouseService} from '../src/work/business-warehouse.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
 import {TeamBusinessConfigurationRestore} from '../src/work/team-configuration-business.ts'
+import {TeamKnowledgeConfigurationRestore} from '../src/work/team-configuration-knowledge-restore.ts'
 import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
 import {createMarketLibraryHandler} from '../../harness-dsh/src/market-library.ts'
 import {createBusinessBuilderHandler} from '../../harness-dsh/src/business-builder.ts'
+import {createTeamConfigurationHandler} from '../../harness-dsh/src/team-configuration.ts'
+import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
 import {WorkError} from '@teloa/contract'
 import {applicationPackage} from './fixtures/application-package.ts'
 import {listMarketLibraryAdoptions} from '../src/work/market-configuration-adoptions.ts'
@@ -41,7 +44,9 @@ import {IndustryReferenceCatalog} from '../src/capabilities/industry-reference-c
 import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
-import {resolveRuntimeEmployeeKnowledge} from '../src/capabilities/employee-knowledge.ts'
+import {EmployeeKnowledgeService,resolveRuntimeEmployeeKnowledge} from '../src/capabilities/employee-knowledge.ts'
+import {MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.ts'
+import {KnowledgeAdoptionService} from '../src/work/knowledge-adoptions.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {TaskService} from '../src/work/tasks.ts'
@@ -195,12 +200,24 @@ test('市场安装后批量采用员工模板，恢复原请求并按目标业�
   file('daily.json',{format:'teloa.plan/v1',version:'1.0.0',title:'每日调查',workTemplate:'report',dataScope:'本业务日志',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}}),
   ...members.map(member=>file(member.source.path,{format:'teloa.role/v1',kind:'employee',name:member.title,duty:'核对日志',dataScope:'已授权资料',executionScope:'核对日志',runtimeConfig:{agentPresetId:'security-analyst'}})),
  ]})
- const roles=new RoleService(pool,identity),reference=new IndustryReferenceCatalog(pool,market,loads),resources=new ResourceService(pool,reference,identity)
+ let rejectRestoreWrite=false
+ const roles=new RoleService(pool,identity,undefined,undefined,async(_role,db)=>{
+  if(!rejectRestoreWrite)return
+  assert.ok((await db!.query("select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and state='cancelled'",[owner])).rowCount)
+  throw new WorkError('teloa/forbidden','恢复确认已撤回')
+ }),reference=new IndustryReferenceCatalog(pool,market,loads),resources=new ResourceService(pool,reference,identity)
  const knowledge=new IndustryKnowledgeService(pool,identity,loads,reference,resources)
  const employees:IndustryRoleService=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),knowledge,roles)
  const lifecycle=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,undefined,{
   verify:async(db,ownerId,role,ids)=>{for(const id of ids)await resources.readFixedInTransaction(db,{ownerId,kind:'human',scopeIds:role.scopes},id)},
  })
+ const team={ownerId:owner,scopeIds:['audit','soc']},history=new TeamConfigurationRevisionService(pool),seal={assertCurrent(){}}
+ const knowledgeAdoptions=new KnowledgeAdoptionService(pool,resources,identity)
+ const employeeKnowledge=new EmployeeKnowledgeService(pool,new MarkdownKnowledgeService(pool,temp,'default',identity),resources,identity)
+ const restore=new TeamConfigurationRestoreService(pool,identity,roles,lifecycle,{authorize:async()=>seal},undefined,undefined,
+  new TeamKnowledgeConfigurationRestore(employeeKnowledge,identity),knowledgeAdoptions,undefined,undefined,new TeamPackageRestorationPlanner(loads,market,undefined,knowledgeAdoptions))
+ const revisionsRpc=createTeamConfigurationHandler(owner,async()=>team.scopeIds,async()=>history)
+ const restoreRpc=createTeamConfigurationRestoreHandler(owner,async()=>team.scopeIds,async()=>restore)
  const empty=async()=>({items:[]})
  const prepare=createIndustryPrepareHandler(owner,async()=>({
   loads:(_endpoint,input)=>loads.get(owner,input),knowledge:createIndustryKnowledgeHandler(owner,async()=>knowledge),roles:createIndustryRolesHandler(owner,async()=>employees),
@@ -213,17 +230,21 @@ test('市场安装后批量采用员工模板，恢复原请求并按目标业�
 import {MarketLibraryProvider,MarketLibraryInstall} from '${client}MarketLibraryInstall.tsx';
 import {MarketModuleDirectory} from '${client}MarketModuleDirectory.tsx';import {BusinessScopeProvider} from '${client}business-scope-context.tsx';
 import {IndustryReadinessPanel} from '${client}IndustryReadinessPanel.tsx';import {createIndustryLoadApi} from '${client}industry-load-api.ts';
+import {TeamConfigurationHistory} from '${client}TeamConfigurationHistory.tsx';import {createTeamConfigurationApi} from '${client}team-configuration-api.ts';
+import {createTeamConfigurationRestoreApi} from '${client}team-configuration-restore-api.ts';
 import {createMarketLibraryApi} from '${client}market-library-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';
 const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})})).json();if(!result.ok)throw Object.assign(Error(result.message),{code:result.code,rejected:true});return result.value};
-const journal={read:()=>localStorage.getItem('employees'),write:value=>localStorage.setItem('employees',value),clear:()=>localStorage.removeItem('employees')};
-const api=createMarketLibraryApi(call,undefined,undefined,undefined,journal),loads=createIndustryLoadApi(call),port={read:loads.readiness,prepare:loads.prepare};
+const journal=key=>({read:()=>localStorage.getItem(key),write:value=>localStorage.setItem(key,value),clear:()=>localStorage.removeItem(key)});
+const api=createMarketLibraryApi(call,undefined,undefined,undefined,journal('employees')),loads=createIndustryLoadApi(call),port={read:loads.readiness,prepare:loads.prepare};
+const owner=${JSON.stringify(owner)},revisions=createTeamConfigurationApi(call,owner),restoration=createTeamConfigurationRestoreApi(call,owner,journal('restoration'));
 const spaces=${JSON.stringify(spaces)},target=${JSON.stringify({contentId:content.id,contentHash:content.hash})};
 const snapshot={locale:'zh-CN',dshLocale:'zh',revision:1},runtime={t:(key,params)=>translateMessage('zh-CN',key,params),subscribe:()=>()=>{},getSnapshot:()=>snapshot};
-function App(){const [directory,showDirectory]=React.useState(false),[query,setQuery]=React.useState(''),[load,setLoad]=React.useState();
+function App(){const [directory,showDirectory]=React.useState(false),[query,setQuery]=React.useState(''),[load,setLoad]=React.useState(),[showHistory,setShowHistory]=React.useState(false);
  const openLoad=async loadId=>setLoad(await loads.get(loadId));
  return <I18nProvider runtime={runtime}><BusinessScopeProvider labels={spaces}><MarketLibraryProvider api={api}>
- <button onClick={()=>{showDirectory(true);setLoad(undefined)}}>员工模板目录</button>
- {directory?<MarketModuleDirectory type="employees" items={[]} query={query} onQueryChange={setQuery} open={()=>{}} teamScopes={spaces} manageTeam={openLoad}/>:<MarketLibraryInstall {...target}/>}
+ <button onClick={()=>{showDirectory(true);setShowHistory(false);setLoad(undefined)}}>员工模板目录</button>
+ <button onClick={()=>{setShowHistory(true);setLoad(undefined)}}>配置历史</button>
+ {showHistory?<TeamConfigurationHistory scope="audit" api={revisions} restoreApi={restoration}/>:directory?<MarketModuleDirectory type="employees" items={[]} query={query} onQueryChange={setQuery} open={()=>{}} teamScopes={spaces} manageTeam={openLoad}/>:<MarketLibraryInstall {...target}/>}
  {load&&<IndustryReadinessPanel key={load.id} loadId={load.id} port={port} relations={load.relations} onOpen={()=>{}}/>}
  </MarketLibraryProvider></BusinessScopeProvider></I18nProvider>}
 createRoot(document.getElementById('root')).render(<App/>);`)
@@ -232,7 +253,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  const script=chunks.flatMap(file=>file.type==='chunk'?[file.code]:[]).join('\n'),styles=chunks.flatMap(file=>file.type==='asset'&&file.fileName.endsWith('.css')?[file.source]:[]).join('\n')
  const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())
  const page=await browser.newPage({viewport:{width:390,height:900}});page.setDefaultTimeout(10000)
- const requests:unknown[]=[],libraryReads:number[]=[],errors:string[]=[];let drop=true
+ const requests:unknown[]=[],restoreRequests:unknown[]=[],restoreErrors:string[]=[],libraryReads:number[]=[],errors:string[]=[];let drop=true,dropRestore=false
  page.on('pageerror',(error:Error)=>errors.push(error.message))
  await page.route('**/*',async(route:any)=>{
   const {pathname}=new URL(route.request().url())
@@ -242,10 +263,15 @@ createRoot(document.getElementById('root')).render(<App/>);`)
   const {endpoint,payload}=route.request().postDataJSON()
   if(endpoint==='market-library/list')libraryReads.push(payload.limit)
   try{
-   const value=endpoint==='industry-loads/get'?await loads.get(owner,payload):endpoint.startsWith('industry-loads/')?await prepare(endpoint,payload):await handler(endpoint,payload)
+   const value=endpoint.startsWith('team-configuration/restore/')?await restoreRpc(endpoint,payload,seal):endpoint.startsWith('team-configuration/')?await revisionsRpc(endpoint,payload):
+    endpoint==='industry-loads/get'?await loads.get(owner,payload):endpoint.startsWith('industry-loads/')?await prepare(endpoint,payload):await handler(endpoint,payload)
    if(endpoint==='market-library/adopt-employees'){requests.push(payload);if(drop){drop=false;return route.abort()}}
+   if(endpoint==='team-configuration/restore/confirm'){restoreRequests.push(payload);if(dropRestore){dropRestore=false;return route.abort()}}
    return route.fulfill({json:{ok:true,value}})
-  }catch(error){return route.fulfill({json:{ok:false,code:(error as any).code,message:(error as Error).message}})}
+  }catch(error){
+   if(endpoint==='team-configuration/restore/confirm')restoreErrors.push(JSON.stringify({code:(error as WorkError).code,message:(error as Error).message}))
+   return route.fulfill({json:{ok:false,code:(error as any).code,message:(error as Error).message}})
+  }
  })
  await page.goto('http://127.0.0.1/')
  const install=page.getByRole('region',{name:'模块安装'})
@@ -322,12 +348,19 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.equal(operator.state,'paused');assert.deepEqual(operator.scopes,['audit'])
  await assert.rejects(lifecycle.change(owner,{roleId:operator.id,expectedVersion:operator.version,action:'resume',reason:'验收缺失授权'}),{code:'teloa/dependency-unavailable'})
  assert.equal((await pool.query('select 1 from teloa_application_credentials where owner_id=$1',[owner])).rowCount,0)
- const tasks=new TaskService(pool,identity),task=await tasks.create(owner,{requestId:randomUUID(),fields:{title:'核对日志',goal:'使用审计员的团队资料',scope:'audit'},assignee:{roleId:reader.id,expectedVersion:reader.version}})
- const id=randomUUID(),sessionId=randomUUID(),inspect=async()=>({id,sessionId,ownerId:owner,status:'ready'})
- await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
- const runs=new TaskRunService(pool,identity,inspect)
- const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:reader.id,expectedRoleVersion:reader.version,sessionId,expectedLinkVersion:1},
-  undefined,(target,employee,db)=>resources.executionKnowledgeInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:['audit']},['audit'],employee.knowledge,undefined,target.fixedKnowledgeRead))
+ const revision=async(scope='audit')=>(await history.current(team,{scope})).revision!
+ const beforeSwitch=await revision(),otherBefore=await revision('soc')
+ const tasks=new TaskService(pool,identity),inspect=async(_owner:string,sessionId:string)=>({id:sessionId,sessionId,ownerId:owner,status:'ready'})
+ const conversations=new ObjectConversationService(pool,inspect,identity.now),runs=new TaskRunService(pool,identity,inspect)
+ const prepareWork=async(employee:typeof reader,title:string)=>{
+  const task=await tasks.create(owner,{requestId:randomUUID(),fields:{title,goal:'使用审计员的团队资料',scope:'audit'},assignee:{roleId:employee.id,expectedVersion:employee.version}})
+  const sessionId=randomUUID()
+  await conversations.change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+  const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:employee.id,expectedRoleVersion:employee.version,sessionId,expectedLinkVersion:1},
+   undefined,(target,role,db)=>resources.executionKnowledgeInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:['audit']},['audit'],role.knowledge,undefined,target.fixedKnowledgeRead))
+  return {task,run,sessionId}
+ }
+ const {task,run,sessionId}=await prepareWork(reader,'核对日志')
  const claimed=await runs.claim(owner,{runId:run.id})
  assert.equal(claimed.dispatch,true);assert.equal(claimed.target?.scope,'audit');assert.equal(claimed.run.roleId,reader.id)
  assert.equal(run.knowledge[0]?.text,'核对身份和时间戳。')
@@ -393,17 +426,22 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.equal(upgraded.length,2);assert.ok(upgraded.every(item=>item.templateVersion===nextVersion))
  assert.equal(upgraded.find(load=>load.templateTitle==='日志操作员')!.items.find(item=>item.kind==='role')!.carriedFrom,adopted.find(load=>load.templateTitle==='日志操作员')!.items.find(item=>item.kind==='role')!.instanceId)
  assert.equal((await loads.get(owner,{loadId:other.items[0]!.loadId})).status,'active')
- const importGuide=async(load:typeof readerLoad)=>{
-  const result=await knowledge.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.localId==='guide')!.instanceId})
-  assert.equal(result.state,'active');assert.ok(result.resource)
+ const readGuide=async()=>{
+  const role=(await roles.get(owner,reader.id))!
   const db=await pool.connect()
   try{
-   const {ids,fixedKnowledgeRead}=await resolveRuntimeEmployeeKnowledge(db,owner,changed)
+   const {ids,fixedKnowledgeRead}=await resolveRuntimeEmployeeKnowledge(db,owner,role)
    return (await resources.executionKnowledgeInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:['audit']},['audit'],ids,undefined,fixedKnowledgeRead)).map(item=>item.text)
   }
   finally{db.release()}
  }
+ const importGuide=async(load:typeof readerLoad)=>{
+  const result=await knowledge.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(item=>item.localId==='guide')!.instanceId})
+  assert.equal(result.state,'active');assert.ok(result.resource)
+  return readGuide()
+ }
  assert.deepEqual(await importGuide(upgraded.find(load=>load.templateTitle==='审计员')!),['核对事件字段和主体。'])
+ const afterSwitch=await revision()
 
  const older=await chooseVersion('1.0.0')
  await older.getByLabel('冲突字段处理').selectOption('use-template')
@@ -417,6 +455,71 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.deepEqual(await importGuide((await loads.list(owner,{},'audit')).items.find(load=>load.templateTitle==='审计员')!),['核对身份和时间戳。'])
  const switched=(await pool.query("select count(*)::int n from teloa_team_configuration_revisions where owner_id=$1 and scope='audit' and change->>'kind'='package-upgrade'",[owner])).rows[0]
  assert.equal(switched.n,2)
+ for(const [target,text,version,duty] of [[afterSwitch,'核对事件字段和主体。','2.0.0','预览后更新的本地职责'],[beforeSwitch,'核对身份和时间戳。','1.0.0','核对日志']] as const){
+  const preview=await restore.preview(team,{scope:'audit',version:target.version})
+  assert.deepEqual(preview.blockers,[])
+  const receipt=await restore.confirm(team,{scope:'audit',version:target.version,requestId:randomUUID(),previewHash:preview.previewHash})
+  assert.equal(receipt.target.hash,target.hash)
+  assert.ok((await loads.list(owner,{},'audit')).items.every(item=>item.templateVersion===version))
+  assert.deepEqual(await readGuide(),[text]);assert.equal((await roles.get(owner,reader.id))?.duty,duty)
+  assert.deepEqual(await revision('soc'),otherBefore)
+ }
+ const otherLoad=await loads.get(owner,{loadId:other.items[0]!.loadId})
+ const otherGuide=await knowledge.instantiate(owner,{requestId:randomUUID(),loadId:otherLoad.id,itemInstanceId:otherLoad.items.find(item=>item.kind==='knowledge')!.instanceId})
+ assert.equal(otherGuide.state,'active')
+ const otherEmployee=(await employees.instantiate(owner,{requestId:randomUUID(),loadId:otherLoad.id,itemInstanceId:other.items[0]!.itemInstanceId})).role!
+ const otherSelection={scope:'soc',entryIds:[readerEntry.id]},otherPreview=await loads.previewMarketTeamResources(owner,otherSelection,()=>{},true)
+ const otherUpgrade=await loads.adoptInstalledTeamResources(owner,{...otherSelection,requestId:randomUUID(),previewHash:otherPreview.previewHash},()=>{},true)
+ const otherRevision=await revision('soc')
+ const staged=await loads.previewMarketTeamResources(owner,selection,()=>{},true)
+ const stagedReceipt=await loads.adoptInstalledTeamResources(owner,{...selection,requestId:randomUUID(),previewHash:staged.previewHash},()=>{},true)
+ const stagedLoad=stagedReceipt.items.find(item=>item.entryId===readerEntry.id)!.loadId
+ const importState=async(roleId=reader.id,loadId=stagedLoad)=>String((await pool.query('select state from teloa_employee_knowledge_import_transitions where owner_id=$1 and role_id=$2 and load_id=$3',[owner,roleId,loadId])).rows[0]?.state)
+ assert.equal(await importState(),'pending')
+ assert.equal(await importState(otherEmployee.id,otherUpgrade.items[0]!.loadId),'pending')
+ await assert.rejects(editReader('普通修改仍须等待接入'),(error:unknown)=>error instanceof WorkError&&error.details?.reason==='employee-knowledge-import-pending')
+ const pendingRevision=await revision(),recovery=await restore.preview(team,{scope:'audit',version:beforeSwitch.version})
+ assert.deepEqual(recovery.blockers,[]);assert.equal(recovery.packageLayout?.cancelledKnowledgeImports,1)
+ rejectRestoreWrite=true
+ try{await assert.rejects(restore.confirm(team,{scope:'audit',version:beforeSwitch.version,requestId:randomUUID(),previewHash:recovery.previewHash}),{code:'teloa/forbidden',message:'恢复确认已撤回'})}
+ finally{rejectRestoreWrite=false}
+ assert.equal(await importState(),'pending');assert.deepEqual(await revision(),pendingRevision)
+ const openHistory=async()=>{
+  await page.getByRole('button',{name:'配置历史',exact:true}).click()
+  const panel=page.getByRole('region',{name:'团队配置历史',exact:true})
+  await panel.getByRole('button',{name:'比较修订 '+beforeSwitch.version,exact:true}).click()
+  return panel
+ }
+ const historyPanel=await openHistory()
+ await historyPanel.getByRole('button',{name:'核对恢复条件',exact:true}).click()
+ await historyPanel.getByText('恢复时将取消 1 项尚未完成的资料接入。',{exact:true}).waitFor()
+ assert.equal(await importState(),'pending')
+ await historyPanel.getByRole('checkbox',{name:/我确认恢复上述配置/}).check()
+ dropRestore=true
+ await historyPanel.getByRole('button',{name:'确认恢复配置',exact:true}).click()
+ await historyPanel.locator('button:not(:disabled)').filter({hasText:'核对原恢复请求'}).waitFor()
+ assert.equal(restoreRequests.length,1,restoreErrors.join('\n'))
+ const recoveredVersion=(await revision()).version
+ await page.reload()
+ const reopenedHistory=await openHistory()
+ const [replayResponse]=await Promise.all([page.waitForResponse((response:any)=>response.request().postDataJSON()?.endpoint==='team-configuration/restore/confirm'),
+  reopenedHistory.getByRole('button',{name:'核对原恢复请求',exact:true}).click()])
+ const replayed=await replayResponse.json();assert.equal(replayed.ok,true,JSON.stringify(replayed))
+ await reopenedHistory.getByText(new RegExp('保存为修订 '+recoveredVersion+'。')).waitFor()
+ assert.equal(restoreRequests.length,2);assert.deepEqual(restoreRequests[0],restoreRequests[1]);assert.equal((await revision()).version,recoveredVersion)
+ assert.equal(await importState(),'cancelled')
+ const superseded=await loads.get(owner,{loadId:stagedLoad})
+ assert.equal(superseded.status,'superseded')
+ await assert.rejects(knowledge.instantiate(owner,{requestId:randomUUID(),loadId:stagedLoad,itemInstanceId:superseded.items.find(item=>item.kind==='knowledge')!.instanceId}),{code:'teloa/conflict'})
+ assert.deepEqual(await readGuide(),['核对身份和时间戳。'])
+ assert.equal(await importState(otherEmployee.id,otherUpgrade.items[0]!.loadId),'pending')
+ assert.deepEqual(await revision('soc'),otherRevision)
+ const paused=(await roles.get(owner,reader.id))!
+ assert.equal(paused.state,'paused')
+ const {role:enabled}=await lifecycle.change(owner,{roleId:paused.id,expectedVersion:paused.version,action:'resume',reason:'核对恢复后的资料'})
+ const {run:afterRecovery}=await prepareWork(enabled,'使用恢复后的版本核对日志')
+ assert.equal((await runs.claim(owner,{runId:afterRecovery.id})).dispatch,true)
+ assert.equal(afterRecovery.roleId,reader.id);assert.equal(afterRecovery.knowledge[0]?.text,'核对身份和时间戳。')
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  assert.deepEqual(errors,[])
 })

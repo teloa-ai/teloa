@@ -23,6 +23,7 @@ export type TeamPackageRestoration={
  skillVersions?:TeamPackageSkillVersions
  knowledgeVersions?:TeamPackageKnowledgeVersions
  instanceAdoptions?:TeamPackageInstanceRestoration
+ cancelledKnowledgeImports?:number
  dataImpact?:{dataRevision:string;impact:BusinessTemplateUpgradeImpact}
 }
 export const restorableInstanceKinds=['role','knowledge','data-source','execution-tool','mcp','plugin'] as const
@@ -72,10 +73,12 @@ function readInstanceAdoptions(value:unknown,current:TeamConfigurationCompositio
 }
 
 export function readTeamPackageRestoration(value:unknown,current:TeamConfigurationComposition,target:TeamConfigurationComposition):TeamPackageRestoration{
- const row=exact(value,['removedLoadIds','restored','stateHash',...['applicationVersions','skillVersions','knowledgeVersions','instanceAdoptions','dataImpact'].filter(k=>isRecord(value)&&Object.hasOwn(value,k))]),before=new Map(current.packages.map(p=>[p.loadId,p])),after=new Map(target.packages.map(p=>[p.loadId,p]))
+ const row=exact(value,['removedLoadIds','restored','stateHash',...['applicationVersions','skillVersions','knowledgeVersions','instanceAdoptions','cancelledKnowledgeImports','dataImpact'].filter(k=>isRecord(value)&&Object.hasOwn(value,k))]),before=new Map(current.packages.map(p=>[p.loadId,p])),after=new Map(target.packages.map(p=>[p.loadId,p]))
  if(!hash(row.stateHash)||!Array.isArray(row.removedLoadIds)||!row.removedLoadIds.every(uuid)||!Array.isArray(row.restored)||row.restored.length>1000)throw bad()
  const planned=teamPackageRestorationLoads(current,target),removed=planned.removed.map(pack=>pack.loadId).sort(order),added=new Set(planned.restored.map(pack=>pack.loadId))
  if(canonical(row.removedLoadIds)!==canonical(removed)||row.restored.length!==added.size||!removed.length&&!added.size)throw bad()
+ const cancelledKnowledgeImports=row.cancelledKnowledgeImports
+ if(Object.hasOwn(row,'cancelledKnowledgeImports')&&(typeof cancelledKnowledgeImports!=='number'||!Number.isSafeInteger(cancelledKnowledgeImports)||cancelledKnowledgeImports<1||!removed.length))throw bad()
  for(const [id,p] of before)if(after.has(id)&&canonical(p)!==canonical(after.get(id)))throw bad()
  const used=new Set([...current.packages,...target.packages].flatMap(p=>[p.loadId,...p.items.map(i=>i.instanceId)])),seen=new Set<string>()
  const selectedInstances=new Map(packageInstances(target).map(item=>[instanceKey(item),item])),currentInstances=new Map(packageInstances(current).map(item=>[item.instanceId,item]))
@@ -114,7 +117,8 @@ export function readTeamPackageRestoration(value:unknown,current:TeamConfigurati
   if(!teamPackageRestorationChecksData(current,target,removed,restored.map(r=>r.sourceLoadId))||typeof value.dataRevision!=='string'||!/^(0|[1-9]\d{0,18})$/.test(value.dataRevision))throw bad()
   dataImpact={dataRevision:value.dataRevision,impact:readBusinessTemplateUpgradeImpact(value.impact)}
  }
- return {removedLoadIds:removed,restored,stateHash:row.stateHash,...applicationVersions?{applicationVersions}:{},...skillVersions?{skillVersions}:{},...knowledgeVersions?{knowledgeVersions}:{},...instanceAdoptions?{instanceAdoptions}:{},...dataImpact?{dataImpact}:{}}
+ return {removedLoadIds:removed,restored,stateHash:row.stateHash,...applicationVersions?{applicationVersions}:{},...skillVersions?{skillVersions}:{},...knowledgeVersions?{knowledgeVersions}:{},...instanceAdoptions?{instanceAdoptions}:{},
+  ...(typeof cancelledKnowledgeImports==='number'?{cancelledKnowledgeImports}:{}),...dataImpact?{dataImpact}:{}}
 }
 
 /** 映射包采用身份。需重新登记的资源从新的加载项开始准备。 */

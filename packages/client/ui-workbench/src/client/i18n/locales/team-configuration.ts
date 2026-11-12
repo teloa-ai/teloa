@@ -148,6 +148,7 @@ const rows=[
  ['restore.blocker.package-application-conflict','所选历史组合让同一员工依赖同一应用的不同版本，请先调整应用依赖。','所選歷史組合讓同一員工依賴同一應用程式的不同版本，請先調整應用程式相依項目。','The selected historical configuration gives an employee conflicting versions of the same application. Resolve the application dependencies first.'],
  ['restore.packages','业务包版本与关联','業務套件版本與關聯','Package versions and associations'],
  ['restore.packageBoundary','核对所选历史组合需要的包版本与已有资源。全部恢复条件满足后才能应用。','核對所選歷史組合需要的套件版本及既有資源。所有還原條件滿足後才能套用。','Review package versions and existing resources required by the selected historical configuration. All restoration requirements must be met before applying.'],
+ ['restore.cancelledKnowledgeImports','恢复时将取消 {count} 项尚未完成的资料接入。','還原時將取消 {count} 項尚未完成的資料接入。','Restoration will cancel {count} pending knowledge imports.'],
  ['restore.packageChanges','查看包版本变化（{count}）','檢視套件版本變更（{count}）','View package version changes ({count})'],
  ['restore.packageAdopt','恢复采用此历史包版本','還原採用此歷史套件版本','Restore adoption of this historical package version'],
  ['restore.packageRemove','从当前组合移出此包版本，保留历史记录','從目前組合移除此套件版本，保留歷史記錄','Remove this package version from the current configuration and retain its history'],

@@ -125,6 +125,7 @@ function PackageRestoration({value,comparison}:{value:NonNullable<TeamConfigurat
  },[value,comparison,open])
  return <section className={css.businessRestore} aria-label={t('teamConfiguration.restore.packages')}>
   <h5>{t('teamConfiguration.restore.packages')}</h5><p>{t('teamConfiguration.restore.packageBoundary')}</p>
+  {!!value.cancelledKnowledgeImports&&<p>{t('teamConfiguration.restore.cancelledKnowledgeImports',{count:value.cancelledKnowledgeImports})}</p>}
   {!!value.instanceAdoptions?.detachInstanceIds.length&&<p>{t('teamConfiguration.restore.packageInstancesDetach',{count:value.instanceAdoptions.detachInstanceIds.length})}</p>}
   {pending>0&&<p role="status">{t('teamConfiguration.restore.packageInstancesPending',{count:pending})}</p>}
   {value.dataImpact&&<BusinessTemplateUpgradeImpact impact={value.dataImpact.impact} pageSize={20}/>}

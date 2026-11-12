@@ -106,7 +106,7 @@ export class RoleService{
   if(!roleModelsCanSave(initial,runtime,await this.readModels()))throw new WorkError('teloa/model-unavailable','所选岗位模型或推理档位当前不可用，请按模型目录重新选择。')
  }
  /** 恢复预览和正式编辑共用工作、资料和模型检查，不通过试写再回滚来冒充预览。 */
- private async validateEditInTransaction(client:PoolClient,owner:string,role:DigitalRole,definition:ReturnType<typeof roleWriteDefinition>,expectedProfile:ReturnType<typeof readRoleProfile>|undefined,historicalKnowledge?:ReadonlySet<string>){
+ private async validateEditInTransaction(client:PoolClient,owner:string,role:DigitalRole,definition:ReturnType<typeof roleWriteDefinition>,expectedProfile:ReturnType<typeof readRoleProfile>|undefined,historicalKnowledge?:ReadonlySet<string>,retiringLoadIds?:readonly string[]){
   if(role.state==='retired'||role.kind!==definition.kind)throw new WorkError('teloa/conflict','已退役员工不能修改，员工身份类型不能变更。')
   const compatible=compatibleRoleConfiguration(role,definition)
   // 默认个人身份保持 active；停用执行委托与运行收口后才可改分身定义。
@@ -122,7 +122,7 @@ export class RoleService{
   const retainedKnowledge=unchecked.filter(id=>previousKnowledge.has(id.toLowerCase())),addedKnowledge=unchecked.filter(id=>!previousKnowledge.has(id.toLowerCase()))
   // 仅锁定当前定义里已存在的逻辑身份可按员工当前有效基线核验；新增引用一律严格核对原资源。
   await assertRoleKnowledgeReferences(client,owner,addedKnowledge)
-  await assertRoleKnowledgeReferences(client,owner,await resolveEmployeeKnowledgeReferences(client,owner,role.id,retainedKnowledge))
+  await assertRoleKnowledgeReferences(client,owner,await resolveEmployeeKnowledgeReferences(client,owner,role.id,retainedKnowledge,retiringLoadIds))
   await this.assertModels(role.runtimeConfig,definition.runtimeConfig)
   // 旧调用方若没有资料基线，只允许保留当前姓名头像；不能以不变的执行版本覆盖并发身份修改。
   const currentProfile=readRoleProfile({name:role.name,...(role.avatarKey?{avatarKey:role.avatarKey}:{})})
@@ -130,13 +130,13 @@ export class RoleService{
   if(!isDeepStrictEqual(currentProfile,profileBaseline))throw new WorkError('teloa/version-conflict','员工资料已被修改，请刷新后再保存。')
   return compatible
  }
- async inspectRestoreInTransaction(client:PoolClient,owner:string,roleId:string,fields:unknown,lock=false,historicalKnowledge?:ReadonlySet<string>){
+ async inspectRestoreInTransaction(client:PoolClient,owner:string,roleId:string,fields:unknown,lock=false,historicalKnowledge?:ReadonlySet<string>,retiringLoadIds?:readonly string[]){
   ownerId(owner);if(!uuid(roleId))throw new WorkError('teloa/invalid-input','需要有效员工身份。')
   const definition=roleWriteDefinition(fields),stored=(await client.query('select * from teloa_roles where owner_id=$1 and id=$2'+(lock?' for update':''),[owner,roleId])).rows[0]
   if(!stored)throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
   const role=readStoredRole(stored),pause=role.state==='active'&&!compatibleRoleConfiguration(role,definition)
   // 只有确认后才真正暂停；按拟暂停状态检查原工作能否安全收口。
-  await this.validateEditInTransaction(client,owner,pause?{...role,state:'paused'}:role,definition,{name:role.name,...role.avatarKey?{avatarKey:role.avatarKey}:{}},historicalKnowledge)
+  await this.validateEditInTransaction(client,owner,pause?{...role,state:'paused'}:role,definition,{name:role.name,...role.avatarKey?{avatarKey:role.avatarKey}:{}},historicalKnowledge,retiringLoadIds)
   return {role,definition,pause,historicalKnowledge}
  }
  async findByRequest(owner:string,input:unknown):Promise<DigitalRole|null>{

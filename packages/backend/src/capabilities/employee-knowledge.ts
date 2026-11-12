@@ -98,9 +98,10 @@ export async function initializeEmployeeKnowledge(pool:Pool):Promise<void>{await
 
 type ImportResetScope={roleIds?:string[];originResourceIds:string[]}
 const pendingImport=()=>new WorkError('teloa/conflict','新版包知识正在接入；可查看旧正文，请先完成新版资料接入后再保存或准备新工作。',{reason:'employee-knowledge-import-pending'})
-async function assertImportReady(db:Pick<PoolClient,'query'>,owner:string,roleId:string,resourceIds:readonly string[]):Promise<void>{
+async function assertImportReady(db:Pick<PoolClient,'query'>,owner:string,roleId:string,resourceIds:readonly string[],retiringLoadIds:readonly string[]=[]):Promise<void>{
  if(!resourceIds.length)return
- if((await db.query('select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and role_id=$2 and state=\'pending\' and (origin_resource_id=any($3::uuid[]) or previous_resource_id=any($3::uuid[])) limit 1',[owner,roleId,resourceIds])).rowCount)throw pendingImport()
+ if((await db.query(`select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and role_id=$2 and state='pending'
+  and (origin_resource_id=any($3::uuid[]) or previous_resource_id=any($3::uuid[])) and not(load_id=any($4::uuid[])) limit 1`,[owner,roleId,resourceIds,retiringLoadIds])).rowCount)throw pendingImport()
 }
 /** 与升级加载同事务固定待接入状态；在途固定读不消费此门槛。 */
 export async function stageEmployeeKnowledgeImportBaselinesInTransaction(db:PoolClient,owner:string,input:{previousResourceIds:string[];loadId:string;now:string;roleIds?:string[]}):Promise<void>{
@@ -239,10 +240,11 @@ export async function replaceEmployeeKnowledgeImportBaselineInTransaction(db:Poo
  }
 }
 
-async function mapping(db:Pick<PoolClient,'query'>,owner:string,roleId:string,ids:readonly string[],reverse:boolean,allowPending=false,storedSelections?:Map<string,StoredEmployeeKnowledgeSelection>):Promise<string[]>{
+async function mapping(db:Pick<PoolClient,'query'>,owner:string,roleId:string,ids:readonly string[],reverse:boolean,
+ {allowPending=false,storedSelections,retiringLoadIds}: {allowPending?:boolean;storedSelections?:Map<string,StoredEmployeeKnowledgeSelection>;retiringLoadIds?:readonly string[] }={}):Promise<string[]>{
  if(!ids.length||!await present(db))return [...ids]
  const originalReferences=ids.filter(resourceId).map(id=>id.toLowerCase())
- if(!reverse&&!allowPending)await assertImportReady(db,owner,roleId,originalReferences)
+ if(!reverse&&!allowPending)await assertImportReady(db,owner,roleId,originalReferences,retiringLoadIds)
  const selections=storedSelections??await employeeKnowledgeSelections(db,owner,roleId)
  const removed=reverse?[]:await removedEmployeeKnowledgeReferences(db,owner,roleId,ids,selections),effective=ids.filter(id=>!removed.includes(id)),references=effective.filter(resourceId).map(id=>id.toLowerCase())
  if(!references.length)return [...effective]
@@ -287,7 +289,8 @@ async function mapping(db:Pick<PoolClient,'query'>,owner:string,roleId:string,id
  })
 }
 /** 未来工作采用员工副本当前版本；旧装配缺表时保持原行为。 */
-export const resolveEmployeeKnowledgeReferences=(db:Pick<PoolClient,'query'>,owner:string,roleId:string,ids:readonly string[])=>mapping(db,owner,roleId,ids,false)
+export const resolveEmployeeKnowledgeReferences=(db:Pick<PoolClient,'query'>,owner:string,roleId:string,ids:readonly string[],retiringLoadIds?:readonly string[])=>
+ mapping(db,owner,roleId,ids,false,retiringLoadIds?{retiringLoadIds}:{})
 /** 在途固定版本反查原授权身份，内容修订不撤销既有执行许可。 */
 export const employeeKnowledgeReferenceOrigins=(db:Pick<PoolClient,'query'>,owner:string,roleId:string,ids:readonly string[])=>mapping(db,owner,roleId,ids,true)
 
@@ -367,7 +370,7 @@ export async function resolveRuntimeEmployeeKnowledge(db:Pick<PoolClient,'query'
   }
  }
  const excluded=selected.filter(id=>unavailable.has(id.toLowerCase())),remaining=selected.filter(id=>!unavailable.has(id.toLowerCase()))
- const removed=await removedEmployeeKnowledgeReferences(db,owner,role.id,remaining,adoptions),origins=remaining.filter(id=>!removed.includes(id)),ids=await mapping(db,owner,role.id,origins,false,false,adoptions)
+ const removed=await removedEmployeeKnowledgeReferences(db,owner,role.id,remaining,adoptions),origins=remaining.filter(id=>!removed.includes(id)),ids=await mapping(db,owner,role.id,origins,false,{storedSelections:adoptions})
  if(ids.length!==origins.length)throw conflict()
  const allowedOrigins=new Set(origins.map(id=>id.toLowerCase())),fixed=[...adoptions].flatMap(([origin,row])=>allowedOrigins.has(origin)&&row.selection&&!row.selection.removed?[{originResourceId:origin,resourceId:row.selection.resourceId,revision:row.revision}]:[])
  return {ids,origins,unavailable:excluded,...fixed.length?{fixedKnowledgeRead:createEmployeeKnowledgeSelectionRead(owner,role.id,fixed)}:{}}
@@ -451,7 +454,7 @@ export class EmployeeKnowledgeService{
   const binding=await this.binding(client,actor.ownerId,roleId,resourceId)
   const baseline=(await client.query('select * from teloa_employee_knowledge_baselines where owner_id=$1 and role_id=$2 and origin_resource_id=$3',[actor.ownerId,roleId,resourceId])).rows[0]
   if(binding){
-   await mapping(client,actor.ownerId,roleId,[resourceId],false,true)
+   await mapping(client,actor.ownerId,roleId,[resourceId],false,{allowPending:true})
    const fixed=await this.resources.readFixedInTransaction(client,actor,binding.head_resource_id),head=(await client.query(`select i.current_version,v.content_hash,v.bytes,e.resource_id from teloa_knowledge_items i
     join teloa_knowledge_versions v on v.owner_id=i.owner_id and v.knowledge_id=i.id and v.number=i.current_version
     join teloa_employee_knowledge_versions e on e.owner_id=i.owner_id and e.role_id=$3 and e.origin_document_id=$4 and e.body_version=i.current_version
@@ -460,7 +463,7 @@ export class EmployeeKnowledgeService{
    const value:EmployeeKnowledgeContent={roleId,resourceId,documentId:binding.origin_document_id,knowledgeId:binding.knowledge_id,title:fixed.resource.title,bodyVersion:head.current_version,contentHash:fixed.resource.sourceVersion,bytes:Buffer.byteLength(fixed.text),resource:fixed.resource,origin:binding.origin,editing:'employee-copy',indexState:await this.indexState(client,actor,fixed.resource),markdown:fixed.text,...selected?{selectionRevision:selected.revision,editVersion:head.current_version}:{}}
    if(!isEmployeeKnowledgeContent(value))throw corrupt();return value
   }
-  if(baseline)await mapping(client,actor.ownerId,roleId,[resourceId],false,true)
+  if(baseline)await mapping(client,actor.ownerId,roleId,[resourceId],false,{allowPending:true})
   const fixed=await this.resources.readFixedInTransaction(client,actor,baseline?.current_resource_id??resourceId)
   const other=(await client.query('select 1 from teloa_employee_knowledge_bindings where owner_id=$1 and role_id=$2 and origin_document_id=$3',[actor.ownerId,roleId,fixed.resource.sourceId])).rowCount
   if(other)throw new WorkError('teloa/conflict','该员工存在同一知识的多个资料投影，请先选择并整理原绑定。')
@@ -500,7 +503,7 @@ export class EmployeeKnowledgeService{
  private async historyTarget(client:PoolClient,actor:ResourceActor,row:{roleId:string;resourceId:string}):Promise<void>{
   authorizeResourceActor(actor,actor.ownerId,[],true)
   await this.role(client,actor,row.roleId,row.resourceId)
-  const effective=await mapping(client,actor.ownerId,row.roleId,[row.resourceId],false,true)
+  const effective=await mapping(client,actor.ownerId,row.roleId,[row.resourceId],false,{allowPending:true})
   if(effective.length!==1)throw new WorkError('teloa/not-found','该知识已从当前包中移除。')
   for(const id of new Set([row.resourceId,effective[0]!]))await this.resources.readFixedMetadataInTransaction(client,actor,id)
  }

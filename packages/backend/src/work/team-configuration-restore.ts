@@ -103,7 +103,8 @@ export class TeamConfigurationRestoreService{
    try{for(let i=0;i<choices.length;i+=100)packageKnowledge.push(await this.packageKnowledge.prepareInTransaction(db,actor,{kind:'select',changes:choices.slice(i,i+100)},{lock,...outer?{outer}:{},team:true}))}
    catch(error){if(!(error instanceof WorkError)||!['teloa/conflict','teloa/forbidden','teloa/source-unavailable','teloa/dependency-unavailable'].includes(error.code))throw error;packageKnowledge=undefined;for(const difference of packageChanges)blockers.push({layer:difference.layer,key:difference.key,code:'knowledge-unavailable'})}
   }
-  const knowledge=this.knowledge&&knowledgeChanges.length?await this.knowledge.prepareInTransaction(db,actor,comparison,lock,outer):undefined
+  const retiringKnowledgeLoads=packages?.applicable?packages.pendingKnowledgeLoadIds:undefined
+  const knowledge=this.knowledge&&knowledgeChanges.length?await this.knowledge.prepareInTransaction(db,actor,comparison,lock,outer,retiringKnowledgeLoads):undefined
   if(knowledge)blockers.push(...knowledge.blockers)
   const restoredKnowledge=new Map<string,Set<string>>()
   const removedKnowledge=new Set(knowledgeChanges.filter(d=>d.action==='remove').map(d=>d.key))
@@ -123,7 +124,7 @@ export class TeamConfigurationRestoreService{
    if(!definition||!before)throw corrupt()
    if(definition.scopes.length!==1||before.scopes.length!==1||definition.scopes[0]!==request.scope||before.scopes[0]!==request.scope){block('shared-employee');continue}
    try{
-    const edit=await this.roles.inspectRestoreInTransaction(db,actor.ownerId,roleId,definition,lock,restoredKnowledge.get(roleId))
+    const edit=await this.roles.inspectRestoreInTransaction(db,actor.ownerId,roleId,definition,lock,restoredKnowledge.get(roleId),retiringKnowledgeLoads)
     if(!equal(edit.definition,definition))throw new WorkError('teloa/source-unavailable','历史定义需要迁移后再恢复。')
     edits.push(edit);employees.push({roleId,version:edit.role.version,state:edit.role.state,pause:edit.pause})
    }catch(error){
