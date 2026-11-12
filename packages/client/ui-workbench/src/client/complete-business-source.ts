@@ -1,5 +1,5 @@
 import {sha256Digest} from '@teloa/contract'
-import {industryUpdateCanonical,readBusinessDashboardResource,skillFrontmatterName,type BusinessDashboardResourceDefinition,type DigitalRole,type EmployeeKnowledgeContent,type SourceReference,type WorkResource} from '@teloa/contract'
+import {industryUpdateCanonical,isIndustryPackageWorkflowKind,readBusinessDashboardResource,skillFrontmatterName,type BusinessDashboardResourceDefinition,type DigitalRole,type EmployeeKnowledgeContent,type SourceReference,type WorkResource} from '@teloa/contract'
 import {assertCompleteBusinessKnowledgeScope,completeBusinessCrossScope,type CompleteBusinessAdoptedDefinition,type CompleteBusinessPackageInput} from './complete-business-package.ts'
 import type {BusinessShareSource} from './business-share-source.ts'
 import type {IndustryLoadApi,IndustryLoadRecord} from './industry-load-api.ts'
@@ -95,12 +95,15 @@ export function createCompleteBusinessSource(ports:Ports):CompleteBusinessSource
     if(!adopted.definitionSource)continue
     const fixed=await readContent(adopted.definitionSource.contentId,adopted.definitionSource.contentHash)
     const sourceId=adopted.definitionSource.resourceId??adopted.localId
-    const resource=isIndustryManifest(fixed.manifest)?fixed.manifest.resources.find(row=>row.id===sourceId):undefined
+    if(!isIndustryManifest(fixed.manifest))throw unavailable()
+    const resource=fixed.manifest.resources.find(row=>row.id===sourceId)
     if(!resource||resource.kind!==adopted.kind||resource.version!==adopted.version||resource.source.kind!=='local')throw unavailable()
     const content=fixed.packageContent!,path=content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1)+resource.source.path
     const file=content.files.find(row=>row.path===path)
     if(!file)throw unavailable()
-    adoptedDefinitions.push({resource:{...resource,id:adopted.localId},bytes:file.bytes,fileHash:file.hash})
+    adoptedDefinitions.push({resource:{...resource,id:adopted.localId},bytes:file.bytes,fileHash:file.hash,
+     ...adopted.definitionSource.resourceId&&isIndustryPackageWorkflowKind(resource.kind)?
+      {workflowSource:{resourceId:sourceId,resources:fixed.manifest.resources}}:{}})
    }
    const skippedResourceIds=load.items.filter(item=>item.status==='skipped').map(item=>item.localId)
    return {loadId:load.id,loadScope:load.scope,item:structuredClone(item),...adoptedDefinitions.length?{adoptedDefinitions}:{},...skippedResourceIds.length?{skippedResourceIds}:{},

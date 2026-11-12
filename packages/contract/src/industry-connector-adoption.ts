@@ -1,4 +1,5 @@
 import {isIndustryPackageVersionSelectionKind} from './industry-definition-source.ts'
+import {readIndustryWorkflowDefinition,type IndustryWorkflowDefinition} from './industry-workflow-definition.ts'
 import type {IndustryUpdateChoices} from './industry-update-compare.ts'
 import {readMarketEmployeeTemplateChange,type MarketEmployeeTemplateChange} from './market-library.ts'
 import {isRecord} from './resources.ts'
@@ -7,15 +8,19 @@ import {WorkError} from './work-error.ts'
 
 type EmployeeTemplate=RoleTemplateDefinition&{format:'teloa.role/v1'}
 export type IndustryPackageEmployeeTemplate={fileHash:string;definition:EmployeeTemplate}
-export type IndustryConnectorSelection={localId:string;entryId:string|null;employeeEdit?:IndustryPackageEmployeeTemplate;employeeChoice?:'keep-local'|'use-template'}
+export type IndustryPackageWorkflowTemplate={fileHash:string;definition:IndustryWorkflowDefinition}
+export type IndustryConnectorSelection={localId:string;entryId:string|null;employeeEdit?:IndustryPackageEmployeeTemplate;
+ employeeChoice?:'keep-local'|'use-template';workflowEdit?:IndustryPackageWorkflowTemplate}
 export type IndustryConnectorAdoption={changes:IndustryConnectorSelection[];previewHash:string}
 export type IndustryConnectorPreviewRequest={loadId:string;expectedMappingHash:string;changes:IndustryConnectorSelection[]}
 type Version={entryId:string|null;version:string}
 export type IndustryConnectorCandidates={loadId:string;mappingHash:string;items:{
- localId:string;title:string;kind:string;version:string;versions:Version[];employeeTemplate?:IndustryPackageEmployeeTemplate
+ localId:string;title:string;kind:string;version:string;versions:Version[];
+ employeeTemplate?:IndustryPackageEmployeeTemplate;workflowTemplate?:IndustryPackageWorkflowTemplate
 }[]}
 export type IndustryConnectorPreview={loadId:string;mappingHash:string;previewHash:string;plansToPause:number;items:{
- localId:string;title:string;beforeVersion:string;version:string;requiresPreparation:boolean;employee?:MarketEmployeeTemplateChange
+ localId:string;title:string;beforeVersion:string;version:string;requiresPreparation:boolean;employee?:MarketEmployeeTemplateChange;
+ workflow?:{before:IndustryWorkflowDefinition|null;after:IndustryWorkflowDefinition}
 }[]}
 
 const invalid=()=>new WorkError('teloa/invalid-input','包内资源版本采用格式不正确。')
@@ -34,16 +39,27 @@ function employeeTemplate(value:unknown):IndustryPackageEmployeeTemplate{
  if(definition.kind!=='employee'||ignoredModelSelection)throw invalid()
  return {fileHash:row.fileHash,definition:{format:'teloa.role/v1',...definition}}
 }
+function workflowTemplate(value:unknown):IndustryPackageWorkflowTemplate{
+ const row=exact(value,['fileHash','definition'])
+ if(!hash(row.fileHash))throw invalid()
+ try{
+  if(new TextEncoder().encode(JSON.stringify(row.definition)).byteLength>128*1024)throw invalid()
+  return {fileHash:row.fileHash,definition:readIndustryWorkflowDefinition(row.definition)}
+ }catch{throw invalid()}
+}
 function changes(value:unknown):IndustryConnectorSelection[]{
  if(!Array.isArray(value)||value.length<1||value.length>500)throw invalid()
  const items=value.map((item):IndustryConnectorSelection=>{
   if(!isRecord(item))throw invalid()
-  const row=exact(item,['localId','entryId',...Object.hasOwn(item,'employeeEdit')?['employeeEdit']:[],...Object.hasOwn(item,'employeeChoice')?['employeeChoice']:[]])
+  const row=exact(item,['localId','entryId',...['employeeEdit','employeeChoice','workflowEdit'].filter(key=>Object.hasOwn(item,key))])
   const {localId,entryId,employeeChoice}=row
-  if(!local(localId)||entryId!==null&&!uuid(entryId)||row.employeeEdit!==undefined&&entryId!==null||
+  if(!local(localId)||entryId!==null&&!uuid(entryId)||(row.employeeEdit!==undefined||row.workflowEdit!==undefined)&&entryId!==null||
+   row.workflowEdit!==undefined&&(row.employeeEdit!==undefined||employeeChoice!==undefined)||
    employeeChoice!==undefined&&employeeChoice!=='keep-local'&&employeeChoice!=='use-template')throw invalid()
   const edit=row.employeeEdit===undefined?undefined:employeeTemplate(row.employeeEdit)
-  return {localId,entryId:entryId===null?null:entryId.toLowerCase(),...(edit?{employeeEdit:edit}:{}),...(employeeChoice?{employeeChoice}:{})}
+  const workflowEdit=row.workflowEdit===undefined?undefined:workflowTemplate(row.workflowEdit)
+  return {localId,entryId:entryId===null?null:entryId.toLowerCase(),...(edit?{employeeEdit:edit}:{}),...(employeeChoice?{employeeChoice}:{}),
+   ...(workflowEdit?{workflowEdit}:{})}
  }).sort((a,b)=>a.localId.localeCompare(b.localId))
  if(new Set(items.map(item=>item.localId)).size!==items.length)throw invalid()
  return items
@@ -66,7 +82,7 @@ export function readIndustryConnectorCandidates(value:unknown):IndustryConnector
  if(!uuid(row.loadId)||!hash(row.mappingHash)||!Array.isArray(row.items)||row.items.length>500)throw invalid()
  const items=row.items.map(value=>{
   if(!isRecord(value))throw invalid()
-  const item=exact(value,['localId','title','kind','version','versions',...Object.hasOwn(value,'employeeTemplate')?['employeeTemplate']:[]])
+  const item=exact(value,['localId','title','kind','version','versions',...['employeeTemplate','workflowTemplate'].filter(key=>Object.hasOwn(value,key))])
   if(!local(item.localId)||!text(item.title,120)||typeof item.kind!=='string'||!isIndustryPackageVersionSelectionKind(item.kind)||!text(item.version,80)||!Array.isArray(item.versions)||
    item.employeeTemplate!==undefined&&item.kind!=='role')throw invalid()
   const versions=item.versions.map(value=>{
@@ -75,7 +91,11 @@ export function readIndustryConnectorCandidates(value:unknown):IndustryConnector
    return {entryId:release.entryId,version:release.version}
   })
   if(new Set(versions.map(item=>item.entryId)).size!==versions.length)throw invalid()
-  return {localId:item.localId,title:item.title,kind:item.kind,version:item.version,versions,...(item.employeeTemplate===undefined?{}:{employeeTemplate:employeeTemplate(item.employeeTemplate)})}
+  const workflow=item.workflowTemplate===undefined?undefined:workflowTemplate(item.workflowTemplate)
+  if(workflow&&(item.kind!==(workflow.definition.format==='teloa.plan/v1'?'plan':'work-template')||workflow.definition.version!==item.version||
+   workflow.definition.format==='teloa.work-template/v1'&&workflow.definition.id!==item.localId))throw invalid()
+  return {localId:item.localId,title:item.title,kind:item.kind,version:item.version,versions,
+   ...(item.employeeTemplate===undefined?{}:{employeeTemplate:employeeTemplate(item.employeeTemplate)}),...(workflow?{workflowTemplate:workflow}:{})}
  })
  if(new Set(items.map(item=>item.localId)).size!==items.length)throw invalid()
  return {loadId:row.loadId,mappingHash:row.mappingHash,items}
@@ -86,10 +106,19 @@ export function readIndustryConnectorPreview(value:unknown):IndustryConnectorPre
   !Array.isArray(row.items)||row.items.length<1||row.items.length>500)throw invalid()
  const items=row.items.map(value=>{
   if(!isRecord(value))throw invalid()
-  const item=exact(value,['localId','title','beforeVersion','version','requiresPreparation',...Object.hasOwn(value,'employee')?['employee']:[]])
+  const item=exact(value,['localId','title','beforeVersion','version','requiresPreparation',...['employee','workflow'].filter(key=>Object.hasOwn(value,key))])
   if(!local(item.localId)||!text(item.title,120)||!text(item.beforeVersion,80)||!text(item.version,80)||typeof item.requiresPreparation!=='boolean')throw invalid()
+  let workflow:IndustryConnectorPreview['items'][number]['workflow']
+  if(item.workflow!==undefined){
+   const diff=exact(item.workflow,['before','after'])
+   const before=diff.before===null?null:readIndustryWorkflowDefinition(diff.before),after=readIndustryWorkflowDefinition(diff.after)
+   if(item.employee!==undefined||after.version!==item.version||after.title!==item.title||
+    after.format==='teloa.work-template/v1'&&after.id!==item.localId||
+    before&&(before.format!==after.format||before.version!==item.beforeVersion||before.format==='teloa.work-template/v1'&&before.id!==item.localId))throw invalid()
+   workflow={before,after}
+  }
   return {localId:item.localId,title:item.title,beforeVersion:item.beforeVersion,version:item.version,requiresPreparation:item.requiresPreparation,
-   ...(item.employee===undefined?{}:{employee:readMarketEmployeeTemplateChange(item.employee)})}
+   ...(item.employee===undefined?{}:{employee:readMarketEmployeeTemplateChange(item.employee)}),...(workflow?{workflow}:{})}
  })
  if(new Set(items.map(item=>item.localId)).size!==items.length)throw invalid()
  return {loadId:row.loadId,mappingHash:row.mappingHash,previewHash:row.previewHash,plansToPause:row.plansToPause,items}

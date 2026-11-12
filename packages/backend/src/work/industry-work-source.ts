@@ -1,33 +1,13 @@
 import type {PoolClient} from 'pg'
-import {WorkError,isRecord,assertIndustryModelsReady,type IndustryModelProbe,localizedMetadata} from '@teloa/contract'
-import {validateManifest,type MarketContentStore} from '../market/content-store.ts'
+import {WorkError,assertIndustryModelsReady,type IndustryModelProbe,type IndustryWorkSkill} from '@teloa/contract'
+import type {MarketContentStore} from '../market/content-store.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import {readIndustryDefinitionArtifact,readIndustryDefinitionContent} from './industry-definition-artifact.ts'
+import {readLoadedIndustryWorkflowArtifact} from './industry-workflow-artifact.ts'
 
-export type IndustryWorkSkill={id:string;title:string;version:string}
+export type {IndustryWorkSkill} from '@teloa/contract'
 export type IndustryWorkSnapshot={loadId:string;itemInstanceId:string;itemLocalId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;fileHash:string;title:string;method:string;requirements:string[];output:string;skills:IndustryWorkSkill[];scope:string}
 const unavailable=(message:string)=>new WorkError('teloa/source-unavailable',message)
-const text=(value:unknown,max:number)=>{if(typeof value!=='string'||!value.trim()||value.length>max)throw unavailable('工作模板字段不合法。');return value.trim()}
-const semver=(value:unknown):value is string=>typeof value==='string'&&value.length<=80&&/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value)
-function validateLocalized(value:unknown,originals:{title:string;description:string;requirements:string[];output:string}):void{
- if(value===undefined)return
- if(!isRecord(value)||Object.keys(value).some(key=>!['title','description','requirements','output'].includes(key)))throw unavailable('工作模板本地化元数据不合法。')
- try{
-  for(const field of ['title','description','output'] as const)if(value[field]!==undefined&&localizedMetadata(value[field]).original!==originals[field])throw Error()
-  if(value.requirements!==undefined){
-   if(!Array.isArray(value.requirements)||value.requirements.length!==originals.requirements.length)throw Error()
-   value.requirements.forEach((item,index)=>{if(localizedMetadata(item).original!==originals.requirements[index])throw Error()})
-  }
- }catch{throw unavailable('工作模板本地化元数据不合法。')}
-}
-export function readIndustryWorkDefinition(parsed:unknown,resource:{id:string;version:string},scope:string){
- const keys=['format','id','title','version','domain','description','localized','requirements','output','skills']
- if(!isRecord(parsed)||Object.keys(parsed).some(key=>!keys.includes(key))||parsed.format!=='teloa.work-template/v1'||typeof parsed.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(parsed.id)||parsed.id!==resource.id||!semver(parsed.version)||parsed.version!==resource.version||parsed.domain!=='general'&&parsed.domain!==scope||!Array.isArray(parsed.requirements)||parsed.requirements.length<1||parsed.requirements.length>100||!Array.isArray(parsed.skills)||parsed.skills.length>100)throw unavailable('工作模板格式、版本或业务范围不正确。')
- const title=text(parsed.title,120),method=text(parsed.description,2000),requirements=parsed.requirements.map(value=>text(value,500)),output=text(parsed.output,2000)
- validateLocalized(parsed.localized,{title,description:method,requirements,output})
- const skills=parsed.skills.map(value=>{if(!isRecord(value)||Object.keys(value).some(key=>!['id','title','version'].includes(key))||typeof value.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(value.id)||!semver(value.version))throw unavailable('工作模板技能声明不合法。');return {id:value.id,title:text(value.title,120),version:value.version}})
- return {templateId:parsed.id,templateVersion:parsed.version,title,method,requirements,output,skills}
-}
 export class IndustryWorkSource{
  private readonly market:Pick<MarketContentStore,'get'|'getInTransaction'>;private readonly loads:Pick<IndustryLoadService,'get'|'getInTransaction'>
  private readonly models:IndustryModelProbe|undefined
@@ -35,8 +15,9 @@ export class IndustryWorkSource{
  /** 运行已有任务只重验其固定版本的模型声明；不把模型检查变成重建任务或追随最新方案。 */
  async assertModelsReady(owner:string,snapshot:IndustryWorkSnapshot,client?:PoolClient):Promise<void>{
   const content=await readIndustryDefinitionContent(this.market,owner,snapshot,client)
-  const resource=validateManifest(content.metadata).resources.find(row=>row.id===snapshot.itemLocalId)
-  if(!resource||resource.kind!=='work-template'||resource.version!==snapshot.templateVersion)throw unavailable('工作模板固定声明与任务来源不一致。')
+  const {contentId,contentHash,templateId,templateVersion}=snapshot
+  const {resource,fileHash}=readIndustryDefinitionArtifact(content,{contentId,contentHash,localId:templateId,kind:'work-template',version:templateVersion})
+  if(fileHash!==snapshot.fileHash)throw unavailable('工作模板固定声明与任务来源不一致。')
   await assertIndustryModelsReady(resource.modelDependencies,this.models)
  }
  async read(owner:string,loadId:string,itemInstanceId:string,client?:PoolClient):Promise<IndustryWorkSnapshot>{
@@ -48,12 +29,11 @@ export class IndustryWorkSource{
  async readDefinition(owner:string,loadId:string,itemInstanceId:string,client?:PoolClient){
   const load=client?await this.loads.getInTransaction(client,owner,{loadId}):await this.loads.get(owner,{loadId}),item=load.items.find(row=>row.instanceId===itemInstanceId)
   if(!item||item.kind!=='work-template'||item.status!=='pending-adapter')throw unavailable('目标不是可使用的行业工作模板。')
-  const source=item.definitionSource??{contentId:load.contentId,contentHash:load.contentHash}
-  const content=await readIndustryDefinitionContent(this.market,owner,source,client)
-  const {resource,body,fileHash}=readIndustryDefinitionArtifact(content,{...source,...item,
-   ...item.definitionSource?{templateId:load.templateId,scope:load.scope}:{}})
-  const snapshot:IndustryWorkSnapshot={loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,...source,fileHash,
-   ...readIndustryWorkDefinition(body,resource,load.scope),scope:load.space.scope}
+  const {resource,definition,contentId,contentHash,fileHash}=await readLoadedIndustryWorkflowArtifact(this.market,owner,load,item,client)
+  if(definition.format!=='teloa.work-template/v1')throw unavailable('目标不是行业工作模板。')
+  const {id:templateId,version:templateVersion,title,description:method,requirements,output,skills}=definition
+  const snapshot:IndustryWorkSnapshot={loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,contentId,contentHash,fileHash,
+   templateId,templateVersion,title,method,requirements,output,skills,scope:load.space.scope}
   return {snapshot,models:resource.modelDependencies}
  }
 }

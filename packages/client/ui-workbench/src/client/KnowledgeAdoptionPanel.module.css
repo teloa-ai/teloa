@@ -3,3 +3,5 @@
 .list input{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font:inherit}
 .templateFields{display:grid;min-inline-size:0;gap:8px;border:1px solid var(--teloa-border);border-radius:8px;padding:10px}
 .templateFields textarea{width:100%;min-width:0;box-sizing:border-box;font:inherit;resize:vertical}
+.workflowDiff{min-inline-size:0}
+.workflowDiff pre{white-space:pre-wrap;overflow-wrap:anywhere;max-block-size:20rem;overflow:auto}

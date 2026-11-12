@@ -1,36 +1,29 @@
 import type {PoolClient} from 'pg'
-import {WorkError,isRecord,readScheduleTrigger,type ScheduleTrigger} from '@teloa/contract'
+import {WorkError,type ScheduleTrigger} from '@teloa/contract'
 import type {MarketContentStore} from '../market/content-store.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import type {IndustryWorkSnapshot,IndustryWorkSource} from './industry-work-source.ts'
-import {readIndustryDefinitionArtifact,readIndustryDefinitionContent} from './industry-definition-artifact.ts'
+import {readLoadedIndustryWorkflowArtifact} from './industry-workflow-artifact.ts'
 
-export type IndustryPlanSnapshot={loadId:string;itemInstanceId:string;itemLocalId:string;contentId:string;contentHash:string;planVersion:string;planFileHash:string;title:string;work:IndustryWorkSnapshot;dataScope:string;trigger:ScheduleTrigger;scope:string}
+export type IndustryPlanSnapshot={loadId:string;itemInstanceId:string;itemLocalId:string;resourceId?:string;contentId:string;contentHash:string;planVersion:string;planFileHash:string;title:string;work:IndustryWorkSnapshot;dataScope:string;trigger:ScheduleTrigger;scope:string}
 const unavailable=(message:string)=>new WorkError('teloa/source-unavailable',message)
-export function readIndustryPlanDefinition(value:unknown,version:string){
- if(!isRecord(value)||Object.keys(value).length!==6||Object.keys(value).some(key=>!['format','version','title','workTemplate','dataScope','trigger'].includes(key))||value.format!=='teloa.plan/v1'||value.version!==version||typeof value.workTemplate!=='string')throw unavailable('持续计划格式或版本不正确。')
- let trigger:ScheduleTrigger
- try{trigger=readScheduleTrigger(value.trigger)}catch{throw unavailable('持续计划日程不合法。')}
- const text=(v:unknown,max:number)=>{if(typeof v!=='string'||!v.trim()||v.length>max)throw unavailable('持续计划文本字段不合法。');return v.trim()}
- return {workTemplate:value.workTemplate,title:text(value.title,120),dataScope:text(value.dataScope,8000),trigger}
-}
 export class IndustryPlanSource{
  private readonly market:Pick<MarketContentStore,'get'|'getInTransaction'>;private readonly loads:Pick<IndustryLoadService,'get'|'getInTransaction'>;private readonly works:Pick<IndustryWorkSource,'read'|'assertModelsReady'>
  constructor(market:Pick<MarketContentStore,'get'|'getInTransaction'>,loads:Pick<IndustryLoadService,'get'|'getInTransaction'>,works:Pick<IndustryWorkSource,'read'|'assertModelsReady'>){this.market=market;this.loads=loads;this.works=works}
  async assertModelsReady(owner:string,snapshot:IndustryPlanSnapshot,client?:PoolClient){await this.works.assertModelsReady(owner,snapshot.work,client)}
  async read(owner:string,loadId:string,itemInstanceId:string,client?:PoolClient,scope?:string):Promise<IndustryPlanSnapshot>{
   const load=client?await this.loads.getInTransaction(client,owner,{loadId}):await this.loads.get(owner,{loadId})
-  if(scope!==undefined&&(load.scope!==scope||load.status!=='active'))throw new WorkError('teloa/forbidden','只能读取当前业务生效的计划模板。')
+  if(scope!==undefined&&load.scope!==scope)throw new WorkError('teloa/forbidden','只能读取当前业务生效的计划模板。')
+  if(load.status!=='active')throw new WorkError('teloa/conflict','计划模板已经换版或退出采用，请刷新资源。')
   const item=load.items.find(row=>row.instanceId===itemInstanceId)
   if(!item||item.kind!=='plan'||item.status!=='pending-adapter')throw unavailable('目标不是可使用的行业持续计划。')
-  const source=item.definitionSource??{contentId:load.contentId,contentHash:load.contentHash}
-  const content=await readIndustryDefinitionContent(this.market,owner,source,client)
-  const {body,fileHash}=readIndustryDefinitionArtifact(content,{...source,...item,
-   ...item.definitionSource?{templateId:load.templateId,scope:load.scope}:{}})
-  const {workTemplate,title,dataScope,trigger}=readIndustryPlanDefinition(body,item.version)
+  const {definition,resource,contentId,contentHash,fileHash}=await readLoadedIndustryWorkflowArtifact(this.market,owner,load,item,client)
+  if(definition.format!=='teloa.plan/v1')throw unavailable('目标不是行业持续计划。')
+  const {workTemplate,title,dataScope,trigger}=definition
   const workItem=load.items.find(row=>row.localId===workTemplate)
   if(!workItem||workItem.kind!=='work-template'||workItem.status!=='pending-adapter')throw unavailable('持续计划引用的工作模板不存在或不可用。')
   const work=await this.works.read(owner,load.id,workItem.instanceId,client)
-  return {loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,...source,planVersion:item.version,planFileHash:fileHash,title,work,dataScope,trigger,scope:load.space.scope}
+  return {loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,...resource.id===item.localId?{}:{resourceId:resource.id},
+   contentId,contentHash,planVersion:item.version,planFileHash:fileHash,title,work,dataScope,trigger,scope:load.space.scope}
  }
 }

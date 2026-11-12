@@ -1,9 +1,9 @@
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {
- WorkError,industryUpdateCanonical,isIndustryPackageVersionSelectionKind,marketResourceIdentityKey,readIndustryDataSourceDefinition,
- readIndustryMcpConnectionDefinition,readIndustryPluginDefinition,type IndustryConnectorCandidates,
- type IndustryConnectorPreview,type IndustryConnectorSelection,type IndustryPluginDefinition,type IndustryUpdateManifest,
+ WorkError,industryUpdateCanonical,isIndustryPackageVersionSelectionKind,isIndustryPackageWorkflowKind,marketResourceIdentityKey,readIndustryDataSourceDefinition,
+ readIndustryMcpConnectionDefinition,readIndustryPluginDefinition,resolveIndustryWorkflowReferences,type IndustryConnectorCandidates,
+ type IndustryConnectorPreview,type IndustryConnectorSelection,type IndustryDefinitionSource,type IndustryPluginDefinition,type IndustryUpdateManifest,type IndustryWorkflowDefinition,
 } from '@teloa/contract'
 import {validateManifest,type MarketContent,type MarketContentStore} from '../market/content-store.ts'
 import {readInstalledMarketLibraryEntries,readInstalledMarketReleases} from '../market/library.ts'
@@ -15,6 +15,7 @@ import type {IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 import {assertTeamPluginAdoptionVersions} from './team-plugin-versions.ts'
 import {loadedIndustryRoleTarget,readIndustryRoleTemplate} from './industry-role-source.ts'
 import {planEmployeeTemplateChange,readAdoptedEmployeeTemplateRole,resolveEmployeeTemplateChange,type EmployeeTemplatePlan} from './employee-template-upgrade.ts'
+import {readIndustryWorkflowArtifact} from './industry-workflow-artifact.ts'
 
 type Resource=IndustryLoadSourceSnapshot['resources'][number]
 const invalid=()=>new WorkError('teloa/invalid-input','请选择当前业务包内同一资源的已安装版本。')
@@ -22,18 +23,34 @@ const digest=(value:unknown)=>createHash('sha256').update(industryUpdateCanonica
 type TemplateChange={itemInstanceId:string;localId:string;holder:string;plan:EmployeeTemplatePlan;choice:IndustryConnectorSelection['employeeChoice']}
 
 function editedTemplateContent(owner:string,load:IndustryLoadRecord,item:Resource,resource:NonNullable<IndustryUpdateManifest['resources'][number]['identity']>,
- source:MarketContent,edit:NonNullable<IndustryConnectorSelection['employeeEdit']>){
- const id='employee-template-'+digest([owner,load.scope,load.templateId,resource]).slice(0,28)
- const version='1.0.0+local.'+digest([id,source.hash,item.version,item.modelDependencies??[],edit]).slice(0,32)
- const title=edit.definition.name,manifestPath='teloa.json'
- const manifest={format:'teloa.business-package/v5',purpose:'employee',id,identity:{namespace:'local.'+digest(owner).slice(0,16),name:id},
-  version,title,description:'当前业务的员工模板修订',domain:load.domain,scope:load.scope,
-  resources:[{id:item.localId,kind:'role',identity:resource,title,version,required:true,source:{kind:'local',path:'role.json'},
+ source:MarketContent,edit:NonNullable<IndustryConnectorSelection['employeeEdit']|IndustryConnectorSelection['workflowEdit']>){
+ const employee=edit.definition.format==='teloa.role/v1'
+ const name=(employee?'employee-template-':'workflow-template-')+digest([owner,load.scope,load.templateId,resource]).slice(0,28)
+ const version='1.0.0+local.'+digest([name,source.hash,item.version,item.modelDependencies??[],edit]).slice(0,32)
+ const definition=employee?edit.definition:{...edit.definition,version}
+ const title=definition.format==='teloa.role/v1'?definition.name:definition.title,manifestPath='teloa.json'
+ const description=employee?'当前业务的员工模板修订':'当前业务的工作定义修订',path=employee?'role.json':'definition.json'
+ const body=Buffer.from(JSON.stringify(definition))
+ if(body.byteLength>128*1024)throw new WorkError('teloa/invalid-input','定义正文超过 128 KiB。')
+ const manifest={format:'teloa.business-package/v5',...employee?{purpose:'employee'}:{},id:employee?name:load.templateId,
+  identity:{namespace:'local.'+digest(owner).slice(0,16),name},
+  version,title,description,domain:load.domain,scope:load.scope,
+  resources:[{id:item.localId,kind:item.kind,identity:resource,title,version,required:true,source:{kind:'local',path},
    ...(item.modelDependencies?{modelDependencies:item.modelDependencies}:{})}],relations:[],entrypoints:[]}
  const root=source.manifestPath.slice(0,source.manifestPath.lastIndexOf('/')+1)
- const files=[{path:manifestPath,bytes:Buffer.from(JSON.stringify(manifest))},{path:'role.json',bytes:Buffer.from(JSON.stringify(edit.definition))},
+ const files=[{path:manifestPath,bytes:Buffer.from(JSON.stringify(manifest))},{path,bytes:body},
   ...source.files.filter(file=>['LICENSE','LICENSE.txt'].some(name=>file.path===root+name)).map(file=>({path:file.path.slice(root.length),bytes:file.bytes}))]
- return {version,title,input:{kind:'industry-template',source:{kind:'upload',name:'员工模板修订'},manifestPath,files,references:[]}}
+ return {version,title,definition,input:{kind:'industry-template',source:{kind:'upload',name:employee?'员工模板修订':'工作定义修订'},manifestPath,files,references:[]}}
+}
+
+function readWorkflowVersion(content:MarketContent,load:IndustryLoadRecord,
+ item:Pick<Resource,'localId'|'kind'|'version'>,target:ReturnType<typeof validateManifest>,pin?:IndustryDefinitionSource){
+ const manifest=content.id===load.contentId?target:validateManifest(content.metadata)
+ const artifact=readIndustryDefinitionArtifact(content,{...(pin??load),localId:item.localId,kind:item.kind,version:item.version,
+  templateId:load.templateId,scope:load.scope},manifest)
+ const raw=readIndustryWorkflowArtifact(artifact,load.scope)
+ const definition=pin?.resourceId?resolveIndustryWorkflowReferences(raw,manifest.resources,target.resources):raw
+ return {fileHash:artifact.fileHash,definition:definition.format==='teloa.work-template/v1'?{...definition,id:item.localId}:definition}
 }
 
 export async function listPackageConnectorCandidates(db:PoolClient,owner:string,load:IndustryLoadRecord,content:MarketContent,market:MarketContentStore):Promise<IndustryConnectorCandidates>{
@@ -52,6 +69,15 @@ export async function listPackageConnectorCandidates(db:PoolClient,owner:string,
   const key=marketResourceIdentityKey(entry.identity),versions=byIdentity.get(key)??[]
   versions.push(entry);byIdentity.set(key,versions)
  }
+ const definitions=new Map([[content.id,content]])
+ const getDefinition=async(id:string)=>{
+  const cached=definitions.get(id)
+  if(cached)return cached
+  const fixed=await market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:id},false)
+  if(fixed.ownerId!==owner)throw invalid()
+  definitions.set(id,fixed)
+  return fixed
+ }
  for(const {resource,item,identity} of resources){
   const available=item.status!=='skipped'&&item.status!=='detached'
   const versions=[
@@ -60,14 +86,18 @@ export async function listPackageConnectorCandidates(db:PoolClient,owner:string,
     (!available||entry.version!==item.version)).map(entry=>({entryId:entry.id,version:entry.version})),
   ]
   let employeeTemplate:IndustryConnectorCandidates['items'][number]['employeeTemplate']
+  let workflowTemplate:IndustryConnectorCandidates['items'][number]['workflowTemplate']
   if(item.kind==='role'&&available){
    const target=loadedIndustryRoleTarget(load,item)
-   const fixed=target.contentId===content.id?content:await market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:target.contentId},false)
-   const {definition,fileHash}=readIndustryRoleTemplate(fixed,target)
+   const {definition,fileHash}=readIndustryRoleTemplate(await getDefinition(target.contentId),target)
    if(definition.kind==='employee')employeeTemplate={fileHash,definition:{format:'teloa.role/v1',...definition}}
   }
-  if(versions.length||employeeTemplate)items.push({localId:item.localId,title:item.title,kind:item.kind,version:item.version,versions,
-   ...(employeeTemplate?{employeeTemplate}:{})})
+  if(isIndustryPackageWorkflowKind(item.kind)&&available){
+   const pin=item.definitionSource
+   workflowTemplate=readWorkflowVersion(await getDefinition(pin?.contentId??content.id),load,item,manifest,pin)
+  }
+  if(versions.length||employeeTemplate||workflowTemplate)items.push({localId:item.localId,title:item.title,kind:item.kind,version:item.version,versions,
+   ...(employeeTemplate?{employeeTemplate}:{}),...(workflowTemplate?{workflowTemplate}:{})})
  }
  return {loadId:load.id,mappingHash:load.mappingHash,items}
 }
@@ -89,16 +119,18 @@ export async function preparePackageConnectorChanges(db:PoolClient,owner:string,
  }
  const items:IndustryConnectorPreview['items']=[],employees:TemplateChange[]=[]
  const derived:{item:Resource;input:ReturnType<typeof editedTemplateContent>['input']}[]=[]
- for(const {localId,entryId,employeeEdit,employeeChoice} of changes){
+ const workflowOverrides=new Map<string,IndustryWorkflowDefinition>()
+ for(const {localId,entryId,employeeEdit,employeeChoice,workflowEdit} of changes){
   const previous=load.items.find(item=>item.localId===localId),item=resources.find(item=>item.localId===localId)
   const original=baseline.resources.find(resource=>resource.id===localId),entry=entryId?entries.get(entryId):undefined
   if(!previous||!item||!original?.identity||!isIndustryPackageVersionSelectionKind(previous.kind)||previous.kind!==original.kind||
    (employeeEdit||employeeChoice)&&previous.kind!=='role'||
+   workflowEdit&&!isIndustryPackageWorkflowKind(previous.kind)||
    entryId&&(!entry?.identity||entry.kind!==previous.kind||marketResourceIdentityKey(entry.identity)!==marketResourceIdentityKey(original.identity)))throw invalid()
   const content=await get(entry?.source.contentId??load.contentId)
   const source=entry?readInstalledPackageResource(content,entry):undefined
   const definition=source?.selectedResource??original
-  if(!employeeEdit&&previous.version===definition.version&&previous.status!=='skipped'&&previous.status!=='detached')
+  if(!employeeEdit&&!workflowEdit&&previous.version===definition.version&&previous.status!=='skipped'&&previous.status!=='detached')
    throw new WorkError('teloa/conflict','所选资源已经采用此版本，请重新选择。')
   const pin=entry&&content.id!==load.contentId?entry.source:undefined
   const fixed={...(pin??{contentId:load.contentId,contentHash:load.contentHash}),localId,kind:item.kind,version:definition.version}
@@ -131,6 +163,39 @@ export async function preparePackageConnectorChanges(db:PoolClient,owner:string,
    items.push({localId,title:item.title,beforeVersion:previous.version,version:item.version,requiresPreparation:!role||!!employee?.mayPause,...(employee?{employee}:{})})
    continue
   }
+  if(isIndustryPackageWorkflowKind(item.kind)){
+   const root=validateManifest((await get(load.contentId)).metadata)
+   const beforeContent=await get(previous.definitionSource?.contentId??load.contentId)
+   const before=previous.status==='skipped'?null:readWorkflowVersion(beforeContent,load,previous,root,previous.definitionSource)
+   let after:IndustryWorkflowDefinition
+   if(workflowEdit){
+    if(!before||before.fileHash!==workflowEdit.fileHash)
+     throw new WorkError('teloa/version-conflict','工作定义已变化，请重新读取正文后编辑。')
+    const edited=workflowEdit.definition,current=before.definition
+    if(edited.format!==current.format||edited.version!==previous.version||
+     edited.format==='teloa.work-template/v1'&&(current.format!=='teloa.work-template/v1'||edited.id!==localId||edited.domain!==current.domain))
+     throw new WorkError('teloa/invalid-input','编辑必须沿用当前定义的类型、编号、业务范围和版本。')
+    if(digest(edited)===digest(current))throw new WorkError('teloa/conflict','工作定义没有实际修改。')
+    const edit=editedTemplateContent(owner,load,item,original.identity,beforeContent,workflowEdit)
+    if(edit.definition.format==='teloa.role/v1')throw invalid()
+    after=edit.definition
+    derived.push({item,input:edit.input})
+    workflowOverrides.set(localId,after)
+    delete item.definitionSource
+   }else{
+    after=readWorkflowVersion(content,load,{...item,version:definition.version},root,pin).definition
+    if(pin)item.definitionSource=pin
+    else delete item.definitionSource
+    if(definition.modelDependencies)item.modelDependencies=definition.modelDependencies
+    else delete item.modelDependencies
+   }
+   item.version=after.version
+   item.title=after.title
+   item.available=true
+   items.push({localId,title:item.title,beforeVersion:previous.version,version:item.version,requiresPreparation:false,
+    workflow:{before:before?.definition??null,after}})
+   continue
+  }
   const {body}=readIndustryDefinitionArtifact(content,fixed,source?.manifest)
   if(item.kind==='data-source'){
    const data=readIndustryDataSourceDefinition(body)
@@ -157,5 +222,5 @@ export async function preparePackageConnectorChanges(db:PoolClient,owner:string,
   plugins.push(readIndustryPluginDefinition(body))
  }
  await assertTeamPluginAdoptionVersions(db,owner,market,load.scope,plugins,[load.id],false)
- return {items,employees,derived}
+ return {items,employees,derived,workflowOverrides}
 }

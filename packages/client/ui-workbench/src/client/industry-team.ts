@@ -7,7 +7,7 @@ export type IndustryTeamRole={loadId?:string;itemInstanceId:string;state:string;
 const sameSource=(a:GroupIndustrySource|undefined,b:GroupIndustrySource)=>!!a&&a.kind===b.kind&&a.loadId===b.loadId&&a.contentId===b.contentId&&a.contentHash===b.contentHash&&a.mappingHash===b.mappingHash
 
 /** 继任加载可以沿用一个精确旧实例；当前实例存在但失败或歧义时绝不回退。 */
-export function industryTeamRole(load:IndustryLoadRecord,itemInstanceId:string,roles:readonly IndustryTeamRole[]):IndustryTeamRole|undefined{
+export function industryTeamRole<T extends IndustryTeamRole>(load:IndustryLoadRecord,itemInstanceId:string,roles:readonly T[]):T|undefined{
  const item=load.items.find(item=>item.kind==='role'&&item.instanceId===itemInstanceId)
  if(!item)return undefined
  const current=roles.filter(row=>row.itemInstanceId===item.instanceId)

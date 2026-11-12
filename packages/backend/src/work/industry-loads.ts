@@ -15,6 +15,7 @@ import {previewIndustryApplicationUpgrade,industryApplicationUpgradeDigest} from
 import {assertMcpReplacements,industryUpgradeEmployeeIds,industryUpgradeRunBlockers} from './industry-upgrade-runs.ts'
 import {assertTeamPluginAdoptionVersions,assertTeamPluginVersions} from './team-plugin-versions.ts'
 import {MarketContentStore,type MarketContent} from '../market/content-store.ts'
+import {isIndustryPackageWorkflowKind} from '@teloa/contract'
 import {readInstalledMarketLibraryEntries} from '../market/library.ts'
 import {teamResourceAdoptionContent} from '../market/team-resource-adoption.ts'
 import {BusinessDefinitionSourceReader,type BusinessDefinitionBundleVersioned} from './business-definition-source.ts'
@@ -1362,7 +1363,8 @@ export class IndustryLoadService{
    const applicationPreview=await previewIndustryApplicationUpgrade(db,ownerId,current,candidateFixed,resourceChoices,market,snapshot.resources)
    if(!automatic&&!connectors&&(applicationPreview.items.some(i=>i.revision>0)||spec.applicationAdoptionDigest!==undefined)&&spec.applicationAdoptionDigest!==applicationPreview.digest)throw new WorkError(spec.applicationAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的应用版本及本次升级处理方式。',{reason:'industry-application-adoption-review',applicationAdoptions:applicationPreview})
    const skillPreview=await previewIndustrySkillUpgrade(db,ownerId,current,candidateFixed,resourceChoices,true,connectors?undefined:{snapshot,carriedFrom})
-   if(v5)await assertIndustryUpgradeDefinitionDependencies(db,ownerId,market,{contentId:candidateContentId,contentHash:candidate.hash},snapshot,carriedFrom,skillPreview)
+   if(v5)await assertIndustryUpgradeDefinitionDependencies(db,ownerId,market,{contentId:candidateContentId,contentHash:candidate.hash},
+    snapshot,carriedFrom,skillPreview,versionSelection?.workflowOverrides)
    if(automatic&&skillPreview.roleChanges?.length)throw automaticUpgradeReview('permissions','员工技能绑定发生变化，需要人工核对。')
    if(!automatic&&!connectors&&(skillPreview.items.length||skillPreview.roleChanges?.length||spec.skillAdoptionDigest!==undefined)&&spec.skillAdoptionDigest!==skillPreview.digest)throw new WorkError(spec.skillAdoptionDigest===undefined?'teloa/conflict':'teloa/version-conflict','请核对当前实际采用的技能及本次升级处理方式。',{reason:'industry-skill-adoption-review',skillAdoptions:skillPreview})
    const selectedRoles=new Map(Object.entries(choices.roles).map(([key,choice])=>[key.toLowerCase(),choice]))
@@ -1408,7 +1410,7 @@ export class IndustryLoadService{
    if(!requestId)throw corrupt()
    for(const {item,input} of versionSelection?.derived??[]){
     const {content}=await market.importInTransaction(db,{ownerId,kind:'human'},{...input,requestId:this.identity.id()})
-    item.definitionSource={contentId:content.id,contentHash:content.hash,resourceId:item.localId}
+    item.definitionSource={contentId:content.id,contentHash:content.hash,...isIndustryPackageWorkflowKind(item.kind)?{}:{resourceId:item.localId}}
    }
    const templateRoles=new Set(employeeWrites.map(write=>write.role.id)),skillChanges=skillPreview.roleChanges?.filter(change=>!templateRoles.has(change.roleId))??[]
    if(skillChanges.length&&!this.roles?.applySkillBindingsInTransaction)throw new WorkError('teloa/dependency-unavailable','员工技能变更服务尚未接入，不能完成此升级。')

@@ -42,6 +42,8 @@ import {IndustryPluginService} from '../src/work/industry-plugins.ts'
 import {IndustryPluginSource} from '../src/work/industry-plugin-source.ts'
 import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
+import {IndustryWorkSource} from '../src/work/industry-work-source.ts'
+import {IndustryPlanSource} from '../src/work/industry-plan-source.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
 import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
@@ -688,6 +690,8 @@ test('真实历史页恢复所保留的四类连接版本，区分已保存和�
 test('包内连接在资源页面批量换版、断线恢复、单项回退与团队历史恢复',{timeout:90000},async t=>{
  const f=await fixture(true),scope='SOC',signal=AbortSignal.timeout(30000)
  const handler=createIndustryLoadsHandler(f.owner,async()=>f.loads),api=createIndustryLoadApi(handler)
+ const employees=new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),{get:async()=>assert.fail('无资料依赖')},new RoleService(pool,identity))
+ const workTemplates=new IndustryWorkSource(f.market,f.loads),planTemplates=new IndustryPlanSource(f.market,f.loads,workTemplates)
  const library=new MarketLibraryService(pool,f.market,identity,listMarketLibraryAdoptions)
  const marketApi=createMarketLibraryApi(createMarketLibraryHandler(f.owner,async()=>library,async()=>f.loads))
  const saved=await f.create('mcp'),unselected=await f.create('execution-tool')
@@ -726,7 +730,7 @@ test('包内连接在资源页面批量换版、断线恢复、单项回退与�
  const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url))
  const entry=root+'__package_connector_versions.tsx'
  const source=`import React,{useState,useEffect} from 'react';import {createRoot} from 'react-dom/client';
- import {IndustryConnectorVersionPanel} from '${client}IndustryConnectorVersionPanel.tsx';
+ import {SavedIndustryDirectory} from '${client}SavedIndustryDirectory.tsx';
  import {createIndustryLoadApi} from '${client}industry-load-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';
  import {translateMessage} from '${client}i18n/messages.ts';import tokens from '${client}theme-tokens.module.css';
  document.body.classList.add(tokens.tokens);
@@ -734,8 +738,15 @@ test('包内连接在资源页面批量换版、断线恢复、单项回退与�
  const call=async(endpoint,payload)=>{const r=await(await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})})).json();if(!r.ok)throw Object.assign(Error(r.message),{code:r.code,rejected:true});return r.value};
  const journal={read:()=>localStorage.getItem('upgrade'),write:v=>localStorage.setItem('upgrade',v),clear:()=>localStorage.removeItem('upgrade')};
  const api=createIndustryLoadApi(call,undefined,undefined,journal);
- function Test(){const [load,setLoad]=useState();useEffect(()=>{const id=new URLSearchParams(location.search).get('load');(id?api.get(id):api.list().then(rows=>rows[0])).then(setLoad)},[]);
-  return load?<main data-load={load.id}><IndustryConnectorVersionPanel key={load.id} load={load} port={{api,onApplied:async r=>setLoad(r.successor)}}/></main>:null;}
+ const noop=async()=>{},empty={items:[],partial:false,refresh:noop,instantiate:noop,recover:noop};
+ const task={api:{preview:(loadId,itemInstanceId)=>call('fixture/work-template',{loadId,itemInstanceId})},pending:false,create:noop,recover:noop};
+ const plan={...task,api:{preview:(loadId,itemInstanceId)=>call('fixture/plan-template',{loadId,itemInstanceId})},openRole:noop};
+ function Test(){const [load,setLoad]=useState(),[roles,setRoles]=useState([]);useEffect(()=>{const id=new URLSearchParams(location.search).get('load');
+  (id?api.get(id):api.list().then(rows=>rows[0])).then(setLoad);void call('fixture/employees',{}).then(result=>setRoles(result.items))},[]);
+  return load?<main data-load={load.id}><SavedIndustryDirectory key={load.id} loads={[load]} connectorVersions={{api,onApplied:async r=>setLoad(r.successor)}}
+   refresh={noop} openMarket={noop} nativeSettings={noop} knowledge={empty} dataSources={empty} executionTools={empty} mcpConnections={empty}
+   plugins={empty} roles={{...empty,items:roles,open:noop}} tasks={task} plans={plan} unload={{pending:false,run:noop,recover:noop}}
+   skillInstallApi={{}}/></main>:null;}
  createRoot(document.getElementById('root')).render(<I18nProvider runtime={{getSnapshot:()=>locale,subscribe:()=>()=>{},t:(key,params)=>translateMessage('zh-CN',key,params)}}><Test/></I18nProvider>);`
  const output=await build({root,configFile:false,logLevel:'error',resolve:{alias:{'@teloa/contract':root+'packages/contract/src/index.ts'}},
   plugins:[{name:'package-connector-versions',enforce:'pre',resolveId:id=>id.endsWith('package-connector-versions')?entry:null,load:id=>id===entry?source:null}],
@@ -754,7 +765,9 @@ test('包内连接在资源页面批量换版、断线恢复、单项回退与�
   if(path!=='/rpc')return route.abort()
   const {endpoint,payload}=route.request().postDataJSON();calls.push({endpoint,payload})
   try{
-   const value=await handler(endpoint,payload)
+   const value=endpoint==='fixture/employees'?await employees.list(f.owner,{}):
+    endpoint==='fixture/work-template'?await workTemplates.read(f.owner,payload.loadId,payload.itemInstanceId):
+    endpoint==='fixture/plan-template'?await planTemplates.read(f.owner,payload.loadId,payload.itemInstanceId):await handler(endpoint,payload)
    if(endpoint==='industry-loads/upgrade'&&drop){drop=false;return route.abort()}
    return route.fulfill({json:{ok:true,value}})
   }catch(error){
@@ -845,21 +858,43 @@ test('包内连接在资源页面批量换版、断线恢复、单项回退与�
   assert.equal(item.version,'2.0.0')
   assert.deepEqual(JSON.parse(Buffer.from(copy.files.find(row=>row.path===item.path)!.bytes).toString('utf8')),definition)
  }
+ const workflow=[
+  {id:'inspect-work',kind:'work-template',title:'工单检查任务',definition:{format:'teloa.work-template/v1',id:'inspect-work',version:'1.0.0',
+   title:'工单检查任务',domain:'general',description:'检查工单',requirements:['工单'],output:'工单简报',skills:[]}},
+  {id:'inspect-plan',kind:'plan',title:'工单检查计划',definition:{format:'teloa.plan/v1',version:'1.0.0',title:'工单检查计划',
+   workTemplate:'inspect-work',dataScope:'本人获准资料',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Shanghai'}}},
+ ]
  const roleManifest={format:'teloa.business-package/v5',purpose:'team',id:'package-inspector',identity:{namespace:'example.employee',name:'package-inspector'},
-  title:'检查员团队',description:'采用包内员工模板',version:'1.0.0',scope,domain:scope,relations:[],entrypoints:[],resources:[{
+  title:'检查员团队',description:'采用包内员工模板',version:'1.0.0',scope,domain:scope,
+  relations:workflow.map(row=>({kind:'role-work',from:'inspector',to:row.id})),entrypoints:['inspect-work'],resources:[{
    id:'inspector',kind:'role',identity:{namespace:'example.employee',name:'inspector'},title:'检查员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'},
-  }]}
+  },...workflow.map(row=>({id:row.id,kind:row.kind,identity:{namespace:'example.employee',name:row.id},
+   title:row.title,version:'1.0.0',required:true,source:{kind:'local',path:row.id+'.json'}}))]}
  const roleTemplate={format:'teloa.role/v1',kind:'employee',name:'检查员',duty:'核对工单',dataScope:'获准资料',executionScope:'只读核对',responsibility:testRoleResponsibility}
  const roleContent=(await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'检查员团队'},
-  manifestPath:'teloa.json',files:[file('teloa.json',roleManifest),file('role.json',roleTemplate)],references:[]})).content
+  manifestPath:'teloa.json',files:[file('teloa.json',roleManifest),file('role.json',roleTemplate),...workflow.map(row=>file(row.id+'.json',row.definition))],references:[]})).content
  const baseRoleLoad=await api.create({requestId:randomUUID(),contentId:roleContent.id,contentHash:roleContent.hash,target:{kind:'existing',spaceId:upgraded.space.id,expectedVersion:upgraded.space.version}})
  await page.goto('http://127.0.0.1/?load='+baseRoleLoad.id)
  await page.locator('main[data-load="'+baseRoleLoad.id+'"]').waitFor()
  await open.click()
  await page.getByRole('combobox',{name:'检查员',exact:true}).selectOption('edit')
  await page.getByLabel('岗位使命',{exact:true}).fill('按工单来源逐项核对')
- await page.getByRole('button',{name:'预览所选变更（1）',exact:true}).click()
+ for(const row of workflow){
+  await page.getByRole('combobox',{name:row.title,exact:true}).selectOption('edit')
+  const editor=page.getByRole('textbox',{name:'定义 JSON · '+row.title,exact:true})
+  const definition=JSON.parse(await editor.inputValue())
+  await editor.fill('{')
+  await page.getByText('请填写有效且完整的定义 JSON。',{exact:true}).waitFor()
+  assert.equal(await page.getByRole('button',{name:/预览所选变更/}).isDisabled(),true)
+  if(row.kind==='work-template')definition.description='逐项检查工单签名'
+  else definition.trigger.time='10:30'
+  await editor.fill(JSON.stringify(definition))
+ }
+ await page.getByRole('button',{name:'预览所选变更（3）',exact:true}).click()
  await page.getByRole('region',{name:'包内资源版本预览',exact:true}).waitFor()
+ for(const summary of await page.getByText('查看定义和依赖',{exact:true}).all())await summary.click()
+ await page.getByText(/"description": "逐项检查工单签名"/).waitFor()
+ await page.getByText(/"time": "10:30"/).waitFor()
  assert.equal((await api.get(baseRoleLoad.id)).status,'active')
  await page.getByRole('button',{name:'确认切换版本',exact:true}).click()
  await page.getByRole('button',{name:'确认切换版本',exact:true}).waitFor({state:'hidden'})
@@ -869,14 +904,54 @@ test('包内连接在资源页面批量换版、断线恢复、单项回退与�
  assert.ok(derivedRole.definitionSource)
  const nextManifest={...roleManifest,version:'2.0.0',resources:roleManifest.resources.map(item=>({...item,version:'2.0.0'}))}
  const newRoleContent=(await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'检查员团队新版'},
-  manifestPath:'teloa.json',files:[file('teloa.json',nextManifest),file('role.json',{...roleTemplate,duty:'新版包内职责'})],references:[]})).content
+  manifestPath:'teloa.json',files:[file('teloa.json',nextManifest),file('role.json',{...roleTemplate,duty:'新版包内职责'}),
+   ...workflow.map(row=>file(row.id+'.json',{...row.definition,version:'2.0.0'}))],references:[]})).content
  const preserved=await api.upgrade({requestId:randomUUID(),loadId:derivedLoad.id,expectedMappingHash:derivedLoad.mappingHash,candidateContentId:newRoleContent.id,
-  choices:{resources:{inspector:'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}})
+  choices:{resources:{inspector:'keep','inspect-work':'keep','inspect-plan':'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}})
  const currentRole=preserved.successor.items.find(item=>item.localId==='inspector')!
  assert.deepEqual(currentRole.definitionSource,derivedRole.definitionSource);assert.equal(currentRole.version,derivedRole.version)
- const employees=new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),{get:async()=>assert.fail('无资料依赖')},new RoleService(pool,identity))
  const prepared=await employees.instantiate(f.owner,{requestId:randomUUID(),loadId:preserved.successor.id,itemInstanceId:currentRole.instanceId})
  assert.equal(prepared.role?.duty,'按工单来源逐项核对')
+ const worker=prepared.role!
+ const {role:enabled}=await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:worker.id,expectedVersion:worker.version,action:'resume',reason:'资源已准备'})
+ const planItem=preserved.successor.items.find(item=>item.localId==='inspect-plan')!
+ const plan=await planTemplates.read(f.owner,preserved.successor.id,planItem.instanceId)
+ assert.equal(plan.trigger.time,'10:30');assert.equal(plan.work.method,'逐项检查工单签名')
+ for(const {id} of workflow)assert.deepEqual(preserved.successor.items.find(item=>item.localId===id)?.definitionSource,
+  derivedLoad.items.find(item=>item.localId===id)?.definitionSource)
+ const external=workflow.map(row=>({...row,id:'published-'+row.id,localId:row.id,definition:{...row.definition,version:'3.0.0',
+  ...(row.kind==='work-template'?{id:'published-'+row.id}:{workTemplate:'published-inspect-work'})}}))
+ const externalManifest={...roleManifest,id:'workflow-publisher',identity:{namespace:'publisher',name:'workflow-publisher'},scope:'publisher',
+  version:'3.0.0',relations:[],entrypoints:[],resources:external.map(row=>({id:row.id,kind:row.kind,title:row.title,
+   version:'3.0.0',identity:{namespace:'example.employee',name:row.localId},required:true,source:{kind:'local',path:row.id+'.json'}}))}
+ const externalContent=(await f.market.import({ownerId:f.owner,kind:'human'},{requestId:randomUUID(),kind:'industry-template',
+  source:{kind:'upload',name:'检查流程发行版'},manifestPath:'teloa.json',references:[],files:[
+   file('teloa.json',externalManifest),...external.map(row=>file(row.id+'.json',row.definition)),
+  ]})).content
+ const versions=await marketApi.install({contentId:externalContent.id,contentHash:externalContent.hash},external.map(row=>row.id))
+ const workflowChoices=external.map(row=>({localId:row.localId,entryId:versions.resources.find(item=>item.localId===row.id)!.entry.id}))
+ const workflowTarget={loadId:preserved.successor.id,expectedMappingHash:preserved.successor.mappingHash}
+ const exportPreview=await api.previewConnectorAdoption({...workflowTarget,changes:workflowChoices})
+ const {successor:workflowAdoption}=await api.upgrade({...workflowTarget,requestId:randomUUID(),candidateContentId:newRoleContent.id,choices:industryConnectorAdoptionChoices(workflowChoices),
+  connectorAdoption:{changes:workflowChoices,previewHash:exportPreview.previewHash}})
+ await page.goto('http://127.0.0.1/?load='+workflowAdoption.id)
+ await page.locator('main[data-load="'+workflowAdoption.id+'"]').waitFor()
+ for(const [title,action] of [['工单检查任务','创建任务'],['工单检查计划','创建计划']] as const){
+  await page.getByRole('listbox').getByRole('option',{name:new RegExp(title)}).click()
+  await page.getByRole('button',{name:action+'：'+title,exact:true}).click()
+  const dialog=page.getByRole('dialog')
+  const select=dialog.getByRole('combobox',{name:'选择关联员工',exact:true})
+  await select.locator('option[value="'+enabled.id+'"]').waitFor({state:'attached'})
+  await select.selectOption(enabled.id)
+  await dialog.getByRole('button',{name:'取消',exact:true}).click()
+ }
+ const share=await buildCompleteBusinessPackage({...await complete.read(scope),packageId:'adopted-workflow-export',packageVersion:'1.0.0',
+  title:'任务和自动化组合',description:'导出实际采用的工作定义'})
+ const reimported=await contents.importIndustry(share.item)
+ const reloaded=await f.market.get({ownerId:f.owner,kind:'human'},{contentId:reimported.contentStorage!.contentId})
+ const readExport=(id:string)=>JSON.parse(Buffer.from(reloaded.files.find(file=>file.path===reloaded.provides.find(row=>row.resourceId===id)!.path)!.bytes).toString('utf8'))
+ assert.equal(readExport('inspect-work').id,'inspect-work');assert.equal(readExport('inspect-work').version,'3.0.0')
+ assert.equal(readExport('inspect-plan').workTemplate,'inspect-work');assert.equal(readExport('inspect-plan').version,'3.0.0')
  assert.equal((await f.market.get({ownerId:f.owner,kind:'human'},{contentId:roleContent.id})).hash,roleContent.hash)
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[])
 })

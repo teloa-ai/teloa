@@ -41,7 +41,8 @@ export class PlanIndustrySelectionVerifier{
    const {row,items}=await this.load(id),item=items.find(i=>i.instance_id===itemId)
    if(row.scope!==source.scope||!item||item.kind!=='plan'||item.local_id!==source.itemLocalId||item.version!==source.planVersion)throw corrupt()
    const pin=readIndustryDefinitionPins(row.source_snapshot).get(item.local_id)
-   if((pin?.contentId??row.content_id)!==source.contentId||(pin?.contentHash??row.content_hash)!==source.contentHash)throw corrupt()
+   if((pin?.contentId??row.content_id)!==source.contentId||(pin?.contentHash??row.content_hash)!==source.contentHash||
+    (pin?.resourceId??item.local_id)!==(source.resourceId??source.itemLocalId))throw corrupt()
    if(id===selected.loadId&&runnable){
     if(row.status!=='active'||item.status==='skipped')throw new WorkError('teloa/conflict','计划当前采用的业务包已停用或被替代，请先恢复需要的配置。')
     if(await isStandaloneIndustryWork(this.db,this.owner,source.scope,id,itemId)){

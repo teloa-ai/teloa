@@ -23,7 +23,7 @@ import type {IndustryMcpConnectionInstance,IndustryMcpConnectionInstantiateInput
 import type {IndustryPluginInstance,IndustryPluginInstantiateInput,IndustryPluginInstallInput} from './industry-plugin-api.js'
 import type {ConnectorKind,ConnectorProbeResult} from './connector-probe-api.js'
 import type {MarketPluginInstallPreview,WorkError} from '@teloa/contract'
-import {industryUnloadBlockerKinds,isIndustryPackageConnectorKind} from '@teloa/contract'
+import {industryUnloadBlockerKinds,isIndustryPackageVersionSelectionKind} from '@teloa/contract'
 import {IndustryPluginInstallControl} from './IndustryPluginInstallControl.js'
 import {industryKnowledgeAction} from './industry-knowledge-state.js'
 import type {IndustryRoleInstance,IndustryRoleRequest} from './industry-role-api.js'
@@ -239,7 +239,7 @@ export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoption
    </header>
    {applicationAdoptionApi&&load.status==='active'&&load.items.some(item=>item.kind==='application')&&<ApplicationAdoptionPanel api={applicationAdoptionApi} loadId={load.id} onChanged={()=>setAdoptionRevisions(value=>({...value,[load.id]:(value[load.id]??0)+1}))}/>}
    {knowledgeAdoptionApi&&load.status==='active'&&load.items.some(item=>item.kind==='knowledge')&&<KnowledgeAdoptionPanel api={knowledgeAdoptionApi} loadId={load.id} onChanged={()=>{setAdoptionRevisions(value=>({...value,[load.id]:(value[load.id]??0)+1}));void refresh().catch(error=>setActionError(localizeWorkError(locale,error)))}}/>}
-   {connectorVersions&&active&&!load.pendingUnload&&!load.standaloneResourceId&&load.items.some(item=>isIndustryPackageConnectorKind(item.kind))&&
+   {connectorVersions&&load.status==='active'&&!load.pendingUnload&&!load.standaloneResourceId&&load.items.some(item=>isIndustryPackageVersionSelectionKind(item.kind))&&
     <IndustryConnectorVersionPanel key={load.id} load={load} port={connectorVersions}/>}
    {readiness&&load.status==='active'&&<IndustryReadinessPanel loadId={load.id} port={readiness} skills={skillInstallApi} onPrepared={prepared} refreshKey={readinessKey(load)} relations={load.relations.filter(link=>resourcesById.get(link.to)?.required)} onRead={value=>setReadinessByLoad(current=>{
     // 只收本加载当前核对过的清单；重读中、读取失败或其他加载的清单都撤下旧快照，同事详情只列名称

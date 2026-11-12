@@ -1,6 +1,7 @@
 import {useRef,useState} from 'react'
 import {
- industryConnectorAdoptionChoices,type IndustryConnectorCandidates,type IndustryConnectorPreview,type IndustryConnectorSelection,type IndustryPackageEmployeeTemplate,
+ industryConnectorAdoptionChoices,readIndustryWorkflowDefinition,type IndustryConnectorCandidates,type IndustryConnectorPreview,
+ type IndustryConnectorSelection,type IndustryPackageEmployeeTemplate,type IndustryWorkflowDefinition,
 } from '@teloa/contract'
 import type {IndustryLoadApi,IndustryLoadRecord,IndustryLoadUpgradeResult} from './industry-load-api.js'
 import {useI18n} from './i18n/provider.js'
@@ -12,21 +13,36 @@ export type IndustryConnectorVersionPort={
  api:Pick<IndustryLoadApi,'connectorCandidates'|'previewConnectorAdoption'|'upgrade'|'upgradePending'|'recoverUpgrade'>
  onApplied:(result:IndustryLoadUpgradeResult)=>Promise<void>
 }
+type WorkflowDraft={text:string;definition?:IndustryWorkflowDefinition}
+
+function workflowDraft(text:string):WorkflowDraft{
+ try{
+  const definition=readIndustryWorkflowDefinition(JSON.parse(text))
+  if(new TextEncoder().encode(JSON.stringify(definition)).byteLength<=128*1024)return {text,definition}
+ }catch{}
+ return {text}
+}
 
 export function IndustryConnectorVersionPanel({load,port:{api,onApplied}}:{load:IndustryLoadRecord;port:IndustryConnectorVersionPort}){
  const {t,locale}=useI18n()
  const [directory,setDirectory]=useState<IndustryConnectorCandidates>(),[choices,setChoices]=useState<Record<string,string>>({})
  const [templates,setTemplates]=useState<Record<string,IndustryPackageEmployeeTemplate['definition']>>({})
+ const [workflowDrafts,setWorkflowDrafts]=useState<Record<string,WorkflowDraft>>({})
  const [employeeChoices,setEmployeeChoices]=useState<Record<string,IndustryConnectorSelection['employeeChoice']>>({})
  const [review,setReview]=useState<{preview:IndustryConnectorPreview;key:string}>(),[busy,setBusy]=useState(false),[error,setError]=useState('')
  const operation=useRef(false)
  const pending=api.upgradePending(),recoverHere=!!pending?.connectorAdoption&&pending.candidateContentId===load.contentId
  const statuses=new Map(load.items.map(item=>[item.localId,item.status]))
- const changes:IndustryConnectorSelection[]=directory?.items.flatMap(({localId,employeeTemplate})=>{
+ const changes=directory?.items.flatMap<IndustryConnectorSelection>(({localId,employeeTemplate,workflowTemplate})=>{
   const selected=choices[localId]
   const employeeChoice=employeeChoices[localId]
   const resolution=employeeChoice?{employeeChoice}:{}
   if(selected==='edit'){
+   if(workflowTemplate){
+    const definition=workflowDrafts[localId]?.definition
+    return definition&&JSON.stringify(definition)!==JSON.stringify(workflowTemplate.definition)?
+     [{localId,entryId:null,workflowEdit:{fileHash:workflowTemplate.fileHash,definition}}]:[]
+   }
    const definition=templates[localId]
    return employeeTemplate&&definition&&JSON.stringify(definition)!==JSON.stringify(employeeTemplate.definition)?
     [{localId,entryId:null,employeeEdit:{fileHash:employeeTemplate.fileHash,definition},...resolution}]:[]
@@ -34,7 +50,8 @@ export function IndustryConnectorVersionPanel({load,port:{api,onApplied}}:{load:
   return selected?[{localId,entryId:selected==='original'?null:selected,...resolution}]:[]
  })??[]
  const fields=[['name','team.form.name',80],['duty','team.form.mission',4000],['dataScope','team.form.dataScope',4000],['executionScope','team.form.executionScope',4000]] as const
- const valid=Object.entries(templates).every(([id,definition])=>choices[id]!=='edit'||fields.every(([key])=>definition[key].trim()))
+ const valid=Object.entries(templates).every(([id,definition])=>choices[id]!=='edit'||fields.every(([key])=>definition[key].trim()))&&
+  Object.entries(workflowDrafts).every(([id,draft])=>choices[id]!=='edit'||draft.definition!==undefined)
  const preview=review?.preview,previewCurrent=review?.key===JSON.stringify(changes)
  const unresolved=preview?.items.some(item=>item.employee?.fields.some(field=>field.change==='conflict')&&!employeeChoices[item.localId])
  const run=async(action:()=>Promise<void>)=>{
@@ -46,7 +63,7 @@ export function IndustryConnectorVersionPanel({load,port:{api,onApplied}}:{load:
  const reload=()=>run(async()=>{
   const result=await api.connectorCandidates(load.id)
   if(result.mappingHash!==load.mappingHash)throw Object.assign(Error(),{code:'teloa/version-conflict'})
-  setDirectory(result);setChoices({});setTemplates({});setEmployeeChoices({});setReview(undefined)
+  setDirectory(result);setChoices({});setTemplates({});setWorkflowDrafts({});setEmployeeChoices({});setReview(undefined)
  })
  const inspect=()=>run(async()=>{
   setReview(undefined)
@@ -89,6 +106,7 @@ export function IndustryConnectorVersionPanel({load,port:{api,onApplied}}:{load:
        {version.entryId?version.version:t('teamConfiguration.connectors.original',{version:version.version})}
       </option>)}
       {item.employeeTemplate&&<option value="edit">{t('teamConfiguration.connectors.editEmployee')}</option>}
+      {item.workflowTemplate&&<option value="edit">{t(item.kind==='plan'?'teamConfiguration.connectors.editPlan':'teamConfiguration.connectors.editWork')}</option>}
      </select>
     </label>
     {item.employeeTemplate&&choices[item.localId]==='edit'&&<fieldset className={css.templateFields} disabled={busy||!!pending}>
@@ -103,11 +121,29 @@ export function IndustryConnectorVersionPanel({load,port:{api,onApplied}}:{load:
        <textarea required aria-label={t(label)} rows={3} maxLength={maxLength} value={definition[field]} onChange={event=>update(event.target.value)}/>}</label>
      })}
     </fieldset>}
+    {item.workflowTemplate&&choices[item.localId]==='edit'&&<fieldset className={css.templateFields} disabled={busy||!!pending}>
+     <legend>{t(item.kind==='plan'?'teamConfiguration.connectors.editPlan':'teamConfiguration.connectors.editWork')}</legend>
+     <label>{t('teamConfiguration.connectors.definitionJson')}
+      <textarea aria-label={t('teamConfiguration.connectors.definitionJson')+' · '+item.title} rows={10} maxLength={128*1024}
+       aria-invalid={!!workflowDrafts[item.localId]&&!workflowDrafts[item.localId]?.definition}
+       value={workflowDrafts[item.localId]?.text??JSON.stringify(item.workflowTemplate.definition,null,2)}
+       onChange={event=>{
+        const draft=workflowDraft(event.currentTarget.value)
+        setWorkflowDrafts(current=>({...current,[item.localId]:draft}));setReview(undefined)
+       }}/>
+     </label>
+     {!!workflowDrafts[item.localId]&&!workflowDrafts[item.localId]?.definition&&<p>{t('teamConfiguration.connectors.invalidDefinition')}</p>}
+    </fieldset>}
    </li>)}</ul>}
    {preview&&<section className={css.notice} aria-label={t('teamConfiguration.connectors.preview')}>
     <ul>{preview.items.map(item=><li key={item.localId}>
      <p>{item.title} · {item.beforeVersion} → {item.version}</p>
      {item.employee&&<EmployeeTemplateDifferences fields={item.employee.fields}/>}
+     {item.workflow&&<details className={css.workflowDiff}>
+      <summary>{t('teamConfiguration.connectors.workflowDiff')}</summary>
+      {item.workflow.before&&<><p>{t('teamConfiguration.connectors.definitionBefore')}</p><pre>{JSON.stringify(item.workflow.before,null,2)}</pre></>}
+      <p>{t('teamConfiguration.connectors.definitionAfter')}</p><pre>{JSON.stringify(item.workflow.after,null,2)}</pre>
+     </details>}
      {item.employee?.fields.some(field=>field.change==='conflict')&&<label>{t('teamConfiguration.connectors.conflict')}<select disabled={busy||!!pending}
       value={employeeChoices[item.localId]??''} onChange={event=>{
        const choice=event.currentTarget.value

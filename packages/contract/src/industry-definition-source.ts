@@ -11,8 +11,11 @@ export function isIndustryPackageDefinitionKind(kind:unknown):kind is typeof def
 export function isIndustryPackageConnectorKind(kind:unknown){
  return typeof kind==='string'&&industryUpdateDetachableKinds.includes(kind)
 }
+export function isIndustryPackageWorkflowKind(kind:unknown):kind is 'work-template'|'plan'{
+ return kind==='work-template'||kind==='plan'
+}
 export function isIndustryPackageVersionSelectionKind(kind:unknown){
- return kind==='role'||isIndustryPackageConnectorKind(kind)
+ return kind==='role'||isIndustryPackageWorkflowKind(kind)||isIndustryPackageConnectorKind(kind)
 }
 export function isIndustryPinnedDefinitionKind(kind:unknown){
  return isIndustryPackageDefinitionKind(kind)||isIndustryPackageVersionSelectionKind(kind)

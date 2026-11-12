@@ -16,11 +16,11 @@ const stamp=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.p
 const notificationPolicy=(v:unknown):v is 'always'|'attention'|'failure'|'silent'=>typeof v==='string'&&['always','attention','failure','silent'].includes(v)
 const invalid=()=>new WorkError('teloa/invalid-host-response','行业计划回包的固定来源或计划身份不一致。')
 const exact=(v:unknown,keys:string[])=>{if(!isRecord(v)||Object.keys(v).some(key=>!keys.includes(key)))throw invalid();return v}
-const snapshotKeys=['loadId','itemInstanceId','itemLocalId','contentId','contentHash','planVersion','planFileHash','title','work','dataScope','trigger','scope']
+const snapshotKeys=['loadId','itemInstanceId','itemLocalId','resourceId','contentId','contentHash','planVersion','planFileHash','title','work','dataScope','trigger','scope']
 function schedule(v:unknown){try{return readScheduleTrigger(v)}catch{throw invalid()}}
 function snapshot(v:unknown,extras:string[]=[]):IndustryPlanSnapshot{
  const row=exact(v,[...snapshotKeys,...extras])
- if(!uuid(row.loadId)||!uuid(row.itemInstanceId)||!local(row.itemLocalId)||!uuid(row.contentId)||!hash(row.contentHash)||!semver(row.planVersion)||!hash(row.planFileHash)||!text(row.title,120)||!text(row.dataScope,8000)||!text(row.scope,80))throw invalid()
+ if(!uuid(row.loadId)||!uuid(row.itemInstanceId)||!local(row.itemLocalId)||row.resourceId!==undefined&&(!local(row.resourceId)||row.resourceId===row.itemLocalId)||!uuid(row.contentId)||!hash(row.contentHash)||!semver(row.planVersion)||!hash(row.planFileHash)||!text(row.title,120)||!text(row.dataScope,8000)||!text(row.scope,80))throw invalid()
  schedule(row.trigger);const work=readIndustryWorkSnapshot(row.work)
  if(work.loadId!==row.loadId||work.scope!==row.scope||work.contentId===row.contentId&&work.contentHash!==row.contentHash||work.itemInstanceId===row.itemInstanceId)throw invalid()
  return row as unknown as IndustryPlanSnapshot
@@ -61,7 +61,7 @@ export function createIndustryPlansHandler(owner:string,get:()=>Promise<Ports>){
   if(management&&source.scope!==management.scope)throw invalid()
   if(source.loadId.toLowerCase()!==input.loadId.toLowerCase()||source.itemInstanceId.toLowerCase()!==input.itemInstanceId.toLowerCase()||source.requestId.toLowerCase()!==input.requestId.toLowerCase()||source.goal!==input.goal.trim()||source.delivery!==input.delivery.trim()||source.notificationPolicy!==input.notificationPolicy||source.createdRole.roleId.toLowerCase()!==input.roleId.toLowerCase()||source.createdRole.roleVersion!==input.expectedRoleVersion||JSON.stringify(schedule(source.selectedTrigger))!==JSON.stringify(trigger))throw invalid()
   const fixed=exact(plan.source,['kind','contentId','contentHash','resourceId','resourceVersion'])
-  if(plan.id!==source.planId||plan.scope!==source.scope||plan.title!==source.title||plan.goal!==source.goal||plan.delivery!==source.delivery||plan.dataScope!==source.dataScope||plan.notificationPolicy!==source.notificationPolicy||plan.roleId!==source.createdRole.roleId||plan.roleVersion!==source.createdRole.roleVersion||JSON.stringify(schedule(plan.trigger))!==JSON.stringify(schedule(source.selectedTrigger))||fixed.kind!=='market-content'||fixed.contentId!==source.contentId||fixed.contentHash!==source.contentHash||fixed.resourceId!==source.itemLocalId||fixed.resourceVersion!==source.planVersion)throw invalid()
+  if(plan.id!==source.planId||plan.scope!==source.scope||plan.title!==source.title||plan.goal!==source.goal||plan.delivery!==source.delivery||plan.dataScope!==source.dataScope||plan.notificationPolicy!==source.notificationPolicy||plan.roleId!==source.createdRole.roleId||plan.roleVersion!==source.createdRole.roleVersion||JSON.stringify(schedule(plan.trigger))!==JSON.stringify(schedule(source.selectedTrigger))||fixed.kind!=='market-content'||fixed.contentId!==source.contentId||fixed.contentHash!==source.contentHash||fixed.resourceId!==(source.resourceId??source.itemLocalId)||fixed.resourceVersion!==source.planVersion)throw invalid()
   return {plan,source}
  }
 }

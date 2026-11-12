@@ -29,7 +29,7 @@ import {
  ApplicationAdoptionService,KnowledgeAdoptionService,ResourceService,IndustryReferenceCatalog,
  MarketLibraryService,IndustryKnowledgeService,ApplicationAccessService,RoleLifecycleService,RoleToolGrantService,
  TeamConfigurationRestoreService,TeamPackageRestorationPlanner,type TeamConfigurationRestoreAuthority,
- BusinessTaskService,IndustryWorkSource,TaskService,TaskRunService,ObjectConversationService,validateApplicationGrants,
+ BusinessTaskService,IndustryPlanSource,IndustryWorkSource,TaskService,TaskRunService,ObjectConversationService,validateApplicationGrants,
 } from '@teloa/backend'
 import {SkillSelectionService} from '../../backend/src/market/skill-selection-changes.ts'
 import {SkillAvailabilityService} from '../../backend/src/market/skill-availability.ts'
@@ -675,6 +675,59 @@ test('业务对话整体采用对象、视图、Skill、市场模块及包内连
  assert.deepEqual(published.successor.items.find(item=>item.localId==='operator')?.definitionSource,
   {contentId:release.id,contentHash:release.hash,resourceId:'publisher-operator'})
  assert.equal((await e.roles.get(owner,employeeId))?.duty,'按发行版职责核对工单')
+ assert.deepEqual(await otherTeam(),originalOther)
+
+ const workflowResources=[
+  {...resource('workflow-role','role','资料核对员'),definition:{...employeeTemplate.definition,name:'资料核对员'}},
+  {...resource('workflow-task','work-template','凭证核对任务'),definition:{format:'teloa.work-template/v1',id:'workflow-task',version:'1.0.0',
+   title:'凭证核对任务',domain:'general',description:'核对凭证',requirements:['原始凭证'],output:'核对简报',skills:[]}},
+  {...resource('workflow-plan','plan','凭证核对计划'),definition:{format:'teloa.plan/v1',version:'1.0.0',title:'凭证核对计划',
+   workTemplate:'workflow-task',dataScope:'当天凭证',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Shanghai'}}},
+  {...resource('workflow-configuration','business-configuration','凭证配置'),definition:{format:'teloa.business-dashboard-resource/v1',
+   id:'workflow-configuration',version:'1.0.0',configuration:configured.draft.candidate}},
+ ]
+ const workflowManifest={format:'teloa.business-package/v5',purpose:'team',id:'voucher-workflow',version:'1.0.0',scope,domain:'operations',
+  title:'凭证核对',description:'核对模板及计划',identity:{namespace:'example.teams',name:'voucher-workflow'},entrypoints:['workflow-task'],
+  resources:workflowResources.map(({definition:_,...row})=>row),
+  relations:workflowResources.filter(row=>['work-template','plan'].includes(row.kind)).map(row=>({kind:'role-work',from:'workflow-role',to:row.id}))}
+ const workflowContent=(await e.market.import({ownerId:owner,kind:'human'},{requestId:randomUUID(),kind:'industry-template',
+  source:{kind:'upload',name:workflowManifest.title},manifestPath:'teloa.json',references:[],files:[
+   {path:'teloa.json',bytes:encoder.encode(JSON.stringify(workflowManifest))},
+   ...workflowResources.map(row=>({path:row.source.path,bytes:encoder.encode(JSON.stringify(row.definition))})),
+  ]})).content
+ const activeConfiguration=(await configured.configuration.current(configured.actor,{scope}))!
+ const workflowLoad=await e.loads.createForConfiguration(owner,{requestId:randomUUID(),contentId:workflowContent.id,contentHash:workflowContent.hash,
+  target:{kind:'existing',spaceId:published.successor.space.id,expectedVersion:published.successor.space.version}},
+  {scope,version:activeConfiguration.version,hash:activeConfiguration.hash})
+ const workflowEditor=await chat('调整当前业务的凭证核对方法与日程，两项一起应用')
+ const workflowDirectory=await workflowEditor.invoke('versions',{mode:'connector-candidates',loadId:workflowLoad.id})
+ const workflowChanges=(workflowDirectory.items as import('@teloa/contract').IndustryConnectorCandidates['items']).flatMap(({localId,workflowTemplate})=>{
+  if(!workflowTemplate)return []
+  const {definition}=workflowTemplate
+  const next=definition.format==='teloa.plan/v1'?{...definition,trigger:{...definition.trigger,time:'10:30'}}:{...definition,description:'核对原件与凭证金额'}
+  return [{localId,entryId:null,workflowEdit:{...workflowTemplate,definition:next}}]
+ })
+ assert.equal(workflowChanges.length,2)
+ const workflowSelection={loadId:workflowLoad.id,expectedMappingHash:workflowLoad.mappingHash,changes:workflowChanges}
+ const workflowCount=await count(owner)
+ const workflowView={...nextView,version:'1.2.0',title:'待核对凭证金额'}
+ const workflowDraft=await workflowEditor.invoke('save',{title:'同时调整凭证任务和计划',expectedRevision:0,changesJson:JSON.stringify({
+  connectorAdoption:workflowSelection,patch:{upsertDefinitions:[{kind:'view',definition:workflowView}]},
+ })})
+ const workflowArgs={draftId:workflowDraft.draftId,expectedRevision:workflowDraft.revision}
+ const workflowPreview=await workflowEditor.invoke('preview',workflowArgs)
+ assert.deepEqual(workflowPreview.connectorChanges,await loadPage.previewConnectorAdoption(workflowSelection))
+ assert.equal(await count(owner),workflowCount)
+ const workflowCommand={...workflowArgs,previewDigest:workflowPreview.previewDigest}
+ const appliedWorkflow=await workflowEditor.invoke('apply',workflowCommand)
+ assert.deepEqual(await workflowEditor.invoke('apply',workflowCommand),appliedWorkflow)
+ assert.ok(appliedWorkflow.configuration)
+ const effective=await loadPage.get(appliedWorkflow.connectorAdoption.successorLoadId)
+ const plan=new IndustryPlanSource(e.market,e.loads,new IndustryWorkSource(e.market,e.loads))
+ const fixed=await plan.read(owner,effective.id,effective.items.find(row=>row.localId==='workflow-plan')!.instanceId)
+ assert.equal(fixed.trigger.time,'10:30');assert.equal(fixed.work.method,'核对原件与凭证金额')
+ assert.equal(await count(owner),workflowCount+2)
+ assert.equal((await current()).revision?.change.conversation?.sessionId,workflowEditor.agent.session.id)
  assert.deepEqual(await otherTeam(),originalOther)
 })
 

@@ -1,9 +1,9 @@
 import {createHash} from 'node:crypto'
 import {
- WorkError,isRecord,isMarketTeamResourceKind,industryResourceModelDependencies,marketResourceIdentityKey,readMarketResourceIdentity,readBusinessActionDefinition,readIndustryDataSourceDefinition,readIndustryMcpConnectionDefinition,readRoleTemplateDefinition,type MarketLibraryEntry,type MarketResourceIdentity,
+ WorkError,isRecord,isMarketTeamResourceKind,industryResourceModelDependencies,marketResourceIdentityKey,readMarketResourceIdentity,
+ readBusinessActionDefinition,readIndustryDataSourceDefinition,readIndustryMcpConnectionDefinition,readIndustryPlanTemplateDefinition,
+ readIndustryWorkTemplateDefinition,readRoleTemplateDefinition,type MarketLibraryEntry,type MarketResourceIdentity,
 } from '@teloa/contract'
-import {readIndustryPlanDefinition} from '../work/industry-plan-source.ts'
-import {readIndustryWorkDefinition} from '../work/industry-work-source.ts'
 import {readIndustryExecutionToolDefinition} from '../work/industry-execution-tool-source.ts'
 import {readIndustryPluginFile} from '../work/industry-plugin-source.ts'
 import {validateManifest,type MarketContent} from './content-store.ts'
@@ -87,13 +87,13 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
    continue
   }
   if(resource.kind==='plan'){
-   const {workTemplate}=readIndustryPlanDefinition(body(resource.source.path),resource.version)
+   const {workTemplate}=readIndustryPlanTemplateDefinition(body(resource.source.path),resource.version)
    if(byId.get(workTemplate)?.kind!=='work-template')throw unavailable()
    selected.add(workTemplate)
   }else{
    const value=body(resource.source.path)
    if(isRecord(value)&&value.domain!=='general'&&value.domain!==scope)throw new WorkError('teloa/conflict','任务模板声明的范围与所选业务不一致。')
-   const work=readIndustryWorkDefinition(value,resource,scope)
+   const work=readIndustryWorkTemplateDefinition(value,resource,scope)
    if(action&&work.requirements.length!==action.inputs.length)throw new WorkError('teloa/conflict','业务动作的输入数量与所需任务模板不一致。')
    for(const skill of work.skills){
     const dependency=byId.get(skill.id)
