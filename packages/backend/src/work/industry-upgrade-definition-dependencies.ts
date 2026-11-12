@@ -71,7 +71,7 @@ export async function assertIndustryUpgradeDefinitionDependencies(db:PoolClient,
   if(target.kind!=='execution-tool')continue
   const tool=available.get(target.localId)
   if(tool?.kind!=='execution-tool')throw conflict(item,target.localId,'所选动作依赖的执行工具不可用。')
-  const holder=carriedFrom.get(tool.localId),fixed=holder?holders.get(holder)!:{...candidate,...tool}
+  const holder=carriedFrom.get(tool.localId),fixed=holder?holders.get(holder)!:{...tool,...(tool.definitionSource??candidate)}
   if(!readIndustryExecutionToolDefinition(await artifact(fixed)).tools.some(name=>name===target.tool))
    throw conflict(item,target.localId,'所选执行工具版本缺少动作要求的操作。')
  }

@@ -38,7 +38,8 @@ import {createHash} from 'node:crypto'
 import {WorkError,isRecord,isResourceSpec,industryResourceModelDependencies,type IndustryModelDependency,compareIndustryUpdateCore,industryUpdateCanonical,industryUpdateChoiceProblem,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,type IndustryApplicationUpgradePreview,type IndustrySkillUpgradeSnapshot,type IndustryUpdateChoices} from '@teloa/contract'
 import {industryEmployeeTemplateSuccessors,readIndustryEmployeeUpgradePreview} from '@teloa/contract'
 import {industryUpdateDetachableKinds} from '@teloa/contract'
-import {isIndustryPackageDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from '@teloa/contract'
+import {isIndustryPackageConnectorKind,isIndustryPinnedDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from '@teloa/contract'
+import {readIndustryConnectorDefinitionSources} from './industry-definition-artifact.ts'
 import {previewIndustrySkillUpgrade,carryIndustrySkillUpgrade,industrySkillUpgradeSnapshotDigest} from './industry-skill-upgrade.ts'
 import {detachIndustryInstanceByItem} from './industry-instance-kit.ts'
 import {initializeBusinessSpaces} from './business-spaces.ts'
@@ -194,7 +195,7 @@ function sourceSnapshot(value:unknown):ResolvedIndustryLoadSourceSnapshot{
    item.sourceNoun!==item.sourceNoun.trim()||item.sourceNoun.length>12||/[\x00-\x1f\x7f]/.test(item.sourceNoun)
   )
   if(!id(item.localId)||!kinds.includes(item.kind as IndustryLoadResourceKind)||!text(item.title,120)||!semver(item.version)||typeof item.required!=='boolean'||typeof item.available!=='boolean'||invalidNoun)throw corrupt()
-  if(item.definitionSource!==undefined&&(!item.available||!isIndustryPackageDefinitionKind(item.kind)))throw corrupt()
+  if(item.definitionSource!==undefined&&(!item.available||!isIndustryPinnedDefinitionKind(item.kind)))throw corrupt()
   return {localId:item.localId,kind:item.kind as IndustryLoadResourceKind,title:item.title.trim(),version:item.version,required:item.required,available:item.available,
    ...(hasSourceNoun?{sourceNoun:item.sourceNoun as string}:{}),...(item.skillName===undefined?{}:{skillName:item.skillName as string,skillNameDigest:item.skillNameDigest as string}),
    ...industryResourceModelDependencies(item.kind,item.modelDependencies),
@@ -1084,13 +1085,15 @@ export class IndustryLoadService{
     if(choice==='skip'||choice==='keep'&&old?.status==='skipped'){
      if(item.required)throw new WorkError('teloa/invalid-input','必需资源不能跳过：'+item.title)
      item.available=false
-    }else if(choice==='keep'&&old&&isIndustryPackageDefinitionKind(item.kind)){
-     item.definitionSource=old.definitionSource??{contentId:current.contentId,contentHash:current.contentHash}
-     item.title=old.title
-     item.version=old.version
+    }else if(choice==='keep'&&old&&isIndustryPinnedDefinitionKind(item.kind)){
      item.available=true
-     if(old.modelDependencies)item.modelDependencies=old.modelDependencies
-     else delete item.modelDependencies
+     if(!isIndustryPackageConnectorKind(item.kind)){
+      item.definitionSource=old.definitionSource??{contentId:current.contentId,contentHash:current.contentHash}
+      item.title=old.title
+      item.version=old.version
+      if(old.modelDependencies)item.modelDependencies=old.modelDependencies
+      else delete item.modelDependencies
+     }
     }
    }
   }
@@ -1130,7 +1133,7 @@ export class IndustryLoadService{
   // 沿用来源恒指向**真正持有实例**的那一项：旧项自己也是沿用项时要继续往上指，否则链式升级第二跳就落空
   // （v1.1 的沿用项自身没有实例行，v1.2 指向它会让投影取不到状态、kit 的防重判据也失效）。
   const carriedFrom=new Map(snapshot.resources.flatMap(item=>{
-   const old=carryKinds.includes(item.kind)?current.items.find(row=>row.localId===item.localId):undefined
+   const old=carryKinds.includes(item.kind)&&!(v5&&isIndustryPackageConnectorKind(item.kind))?current.items.find(row=>row.localId===item.localId):undefined
    return old&&(!v5||item.available)&&(choices.resources[item.localId]??'keep')==='keep'?[[item.localId,old.carriedFrom??old.instanceId] as [string,string]]:[]
   }))
   // `detach` 只可能落在被移除的资源上（取值表已保证）。四类 kit 实例按类型定位到唯一一张表；
@@ -1160,6 +1163,7 @@ export class IndustryLoadService{
    await assertTeamNewWork(db,ownerId,[current.scope])
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[current.scope,...await teamConfigurationLoadEmployeeScopes(db,ownerId,loadId)])
    await lockBusinessConfiguration(db,ownerId,current.scope)
+   if(v5)await this.retainConnectorDefinitions(db,ownerId,current,snapshot,candidateContentId,choices,carriedFrom)
    const {managed}=await readBusinessConfigurationManagement(db,ownerId,current.scope)
    const checkLedger=v5&&!managed&&[...current.items,...snapshot.resources].some(item=>['object-type','business-view','business-action'].includes(item.kind))
    if(checkLedger){
@@ -1277,6 +1281,37 @@ export class IndustryLoadService{
    await automatic?.afterUpgrade(db,successor)
    await db.query('commit');return {superseded,successor}
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
+ }
+
+ /** 保留实际采用的发行。只有已登记且有效的实例才沿用，待准备项仍使用所选的固定定义。 */
+ private async retainConnectorDefinitions(db:PoolClient,ownerId:string,current:IndustryLoadRecord,snapshot:ResolvedIndustryLoadSourceSnapshot,
+  candidateContentId:string,choices:IndustryUpdateChoices,carriedFrom:Map<string,string>){
+  const previous=new Map(current.items.map(item=>[item.localId,item]))
+  const retained=snapshot.resources.flatMap(item=>{
+   const old=previous.get(item.localId)
+   return old&&item.available&&isIndustryPackageConnectorKind(item.kind)&&(choices.resources[item.localId]??'keep')==='keep'?[{item,old}]:[]
+  })
+  if(!retained.length)return
+  const states=await this.instanceStates(db,ownerId,retained.flatMap(({old})=>old.carriedFrom?[old.instanceId,old.carriedFrom]:[old.instanceId]))
+  const selected=retained.map(({item,old})=>{
+   const holder=states.has(old.instanceId)?old.instanceId:old.carriedFrom,state=holder?states.get(holder):undefined
+   const instanceId=state&&state!=='detached'?holder:undefined
+   return {item,instanceId,sourceItemId:instanceId??old.instanceId}
+  })
+  const fixed=await readIndustryConnectorDefinitionSources(db,ownerId,current.scope,selected.map(item=>item.sourceItemId))
+  for(const {item,instanceId,sourceItemId} of selected){
+   const definition=fixed.get(sourceItemId)
+   if(!definition||definition.kind!==item.kind||definition.localId!==item.localId)throw corrupt()
+   const {contentId,contentHash,version,title,modelDependencies,sourceNoun}=definition
+   if(contentId===candidateContentId)delete item.definitionSource
+   else item.definitionSource={contentId,contentHash}
+   item.version=version;item.title=title
+   if(modelDependencies)item.modelDependencies=modelDependencies
+   else delete item.modelDependencies
+   if(sourceNoun!==undefined)item.sourceNoun=sourceNoun
+   else delete item.sourceNoun
+   if(instanceId)carriedFrom.set(item.localId,instanceId)
+  }
  }
 
  private async assertUpgradeLedger(db:PoolClient,ownerId:string,current:IndustryLoadRecord,successorId:string,market:MarketContentStore){

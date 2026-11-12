@@ -96,7 +96,10 @@ export class IndustryExecutionToolService{
   */
  async activeBindingForItemInTransaction(db:PoolClient,ownerId:string,input:{loadId:string;itemInstanceId:string;tool:string}):Promise<IndustryExecutionToolBinding|null>{
   if(!uuid(input.loadId)||!uuid(input.itemInstanceId)||input.tool!=='security.endpoint.isolate')throw invalid()
-  const requested=(await db.query(`select binding.*,l.scope requested_scope,l.content_id requested_content_id,
+  const requested=(await db.query(`select binding.*,l.scope requested_scope,
+   case when binding.id is null then coalesce((select r->'definitionSource'->>'contentId'
+    from jsonb_array_elements(l.source_snapshot->'resources') r where r->>'localId'=i.local_id),l.content_id::text)
+    else l.content_id::text end requested_content_id,
    i.local_id requested_local_id,i.version requested_version
    from teloa_industry_loads l
    join teloa_industry_load_items i on i.load_id=l.id and i.kind='execution-tool' and i.status='pending-adapter'

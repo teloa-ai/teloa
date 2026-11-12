@@ -1,5 +1,5 @@
 import {sha256Digest} from '@teloa/contract'
-import {WorkError,industryUpdateCanonical,isEmployeeKnowledgeContent,isIndustryPackageDefinitionKind,localizedMetadata,marketResourceIdentityKey,readBusinessActionDefinition,readBusinessDashboardResource,readBusinessObjectTypeDefinition,readBusinessViewDefinition,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type DigitalRole,type EmployeeKnowledgeContent,type BusinessDashboardResourceDefinition,type PackageApplicationPreset} from '@teloa/contract'
+import {WorkError,industryUpdateCanonical,isEmployeeKnowledgeContent,isIndustryPinnedDefinitionKind,localizedMetadata,marketResourceIdentityKey,readBusinessActionDefinition,readBusinessDashboardResource,readBusinessObjectTypeDefinition,readBusinessViewDefinition,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type DigitalRole,type EmployeeKnowledgeContent,type BusinessDashboardResourceDefinition,type PackageApplicationPreset} from '@teloa/contract'
 import {readIndustryDirectory,validateIndustryPath,type IndustryContent} from './industry-directory.ts'
 import {inspectIndustryContent} from './industry-content.ts'
 import {isIndustryManifest,validateIndustryManifest,type IndustryManifest,type IndustryRelation,type IndustryResource} from './industry-manifest.ts'
@@ -77,7 +77,7 @@ export async function buildCompleteBusinessPackage(input:CompleteBusinessPackage
   for(const {resource,bytes,fileHash} of adoptedDefinitions){
    const target=manifest.resources.findIndex(row=>row.id===resource.id),selected=manifest.resources[target]
    if(!selected||!selected.identity||!resource.identity||marketResourceIdentityKey(selected.identity)!==marketResourceIdentityKey(resource.identity)||
-    !isIndustryPackageDefinitionKind(resource.kind)||selected.kind!==resource.kind||selected.source.kind!=='local'||resource.source.kind!=='local'||
+    !isIndustryPinnedDefinitionKind(resource.kind)||selected.kind!==resource.kind||selected.source.kind!=='local'||resource.source.kind!=='local'||
     bytes.length>128*1024||await hash(bytes)!==fileHash)throw Error('保留的包内定义与导出来源不一致：'+resource.id)
    const path=root+selected.source.path
    if(replacements.has(path))fail('保留的包内定义引用了重复文件：'+resource.id)

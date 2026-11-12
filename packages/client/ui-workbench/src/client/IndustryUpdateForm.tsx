@@ -1,7 +1,7 @@
 import {ArrowRight} from 'lucide-react'
 import {useEffect,useRef,useState} from 'react'
 import {isRecord} from '@teloa/contract'
-import {industryEmployeeTemplateSuccessors,industryEmployeeUpgradeFromError,industryUpdateResourceOptions,industrySkillUpgradeFromError,industryApplicationUpgradeFromError,industryConfigurationUpgradeFromError,isIndustryPackageDefinitionKind,type IndustryApplicationUpgradePreview,type IndustrySkillUpgradePreview,type IndustryEmployeeUpgradePreview,type IndustryUpdateChoices,type IndustryConfigurationUpgradePreview,type IndustryConfigurationChoices} from '@teloa/contract'
+import {industryEmployeeTemplateSuccessors,industryEmployeeUpgradeFromError,industryUpdateResourceOptions,industrySkillUpgradeFromError,industryApplicationUpgradeFromError,industryConfigurationUpgradeFromError,isIndustryPinnedDefinitionKind,type IndustryApplicationUpgradePreview,type IndustrySkillUpgradePreview,type IndustryEmployeeUpgradePreview,type IndustryUpdateChoices,type IndustryConfigurationUpgradePreview,type IndustryConfigurationChoices} from '@teloa/contract'
 import {industryUpdateSubmission} from './industry-update-plan.js'
 import type {IndustryLocalRole,IndustryUpdateContext,IndustryUpdateDiff} from './industry-update.js'
 import type {IndustryLoadRecord,IndustryLoadUpgrade,IndustryLoadUpgradeInput} from './industry-load-api.js'
@@ -116,7 +116,7 @@ export function IndustryUpdateForm({context,record,baseline,candidate,diff,saved
  return <section className={css.sheet} aria-label={t('market.industry.update.aria')}><h3>{t('market.industry.update.title')}</h3><p>{t('market.industry.update.help')}</p>
  {saved?<><p role="status">{t('market.industry.update.saved')}</p><p>{saved.templateVersion} <ArrowRight size={12} role="img" aria-label={t('presentation.changeTo')} className={css.changeArrow}/> {candidate.version}</p>{summary(saved.choices)}<ul>{Object.entries(saved.choices.resources).map(([resourceId,choice])=><li key={resourceId}>{diff.resources.find(row=>row.id===resourceId)?.title||resourceId}：{labels[choice]}</li>)}</ul>{saved.skillAdoptions&&<IndustrySkillUpgradeReview preview={saved.skillAdoptions.preview}/>}{saved.applicationAdoptions&&<IndustryApplicationUpgradeReview preview={saved.applicationAdoptions}/>}</>:<form className={base.form} onSubmit={event=>{event.preventDefault();void submit()}}>
  {decided.map(row=>{
-  const definition=employeeReview&&isIndustryPackageDefinitionKind(row.kind)
+  const definition=employeeReview&&isIndustryPinnedDefinitionKind(row.kind)
   const required=isIndustryManifest(targetManifest)&&targetManifest.resources.some(item=>item.id===row.id&&item.required)
   const keepVersion=definition?record.items.find(item=>item.localId===row.id&&item.status!=='skipped')?.version:undefined
   const canSkip=!required||!employeeReview&&!['skill','knowledge','application','business-configuration'].includes(row.kind)

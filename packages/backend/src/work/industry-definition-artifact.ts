@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
-import {WorkError,isRecord,readIndustryDefinitionSource,type IndustryDefinitionSource} from '@teloa/contract'
+import {WorkError,industryResourceModelDependencies,industryUpdateDetachableKinds,isRecord,readIndustryDefinitionSource,type IndustryDefinitionSource,type IndustryModelDependency} from '@teloa/contract'
 import {validateManifest,type MarketContent,type MarketContentStore,type MarketResourceKind} from '../market/content-store.ts'
+import type {IndustryLoadItem,IndustryLoadRecord} from './industry-loads.ts'
 
 type FixedDefinition=IndustryDefinitionSource&{localId:string;kind:MarketResourceKind;version:string;templateId?:string;scope?:string}
 const unavailable=()=>new WorkError('teloa/source-unavailable','包内定义与采用的固定来源不一致。')
@@ -34,15 +35,33 @@ export async function readIndustryDefinitionContent(market:Pick<MarketContentSto
  return content
 }
 
-/** 沿用连接的实际定义属于持有该实例的固定加载。 */
+/** 实例身份仍绑定加载，读取正文时使用该加载项固定采用的发行。 */
+export async function readLoadedIndustryDefinitionArtifact(db:PoolClient,ownerId:string,market:Pick<MarketContentStore,'getInTransaction'>,
+ load:Pick<IndustryLoadRecord,'contentId'|'contentHash'|'templateId'|'templateVersion'|'scope'>,item:Pick<IndustryLoadItem,'localId'|'kind'|'version'|'definitionSource'>,lock=true){
+ const pin=item.definitionSource??{contentId:load.contentId,contentHash:load.contentHash}
+ const content=await market.getInTransaction(db,{ownerId,kind:'human'},{contentId:pin.contentId},lock)
+ if(content.ownerId!==ownerId)throw unavailable()
+ const manifest=validateManifest(content.metadata)
+ if(!item.definitionSource&&manifest.version!==load.templateVersion)throw unavailable()
+ return readIndustryDefinitionArtifact(content,{...pin,...item,templateId:load.templateId,...item.definitionSource?{scope:load.scope}:{}},manifest)
+}
+
+/** 同时解析已登记实例的持有项与尚待准备的加载项所固定的定义。 */
 export async function readIndustryConnectorDefinitionSources(db:PoolClient,owner:string,scope:string,holders:readonly string[]){
- const result=new Map<string,FixedDefinition>()
+ const result=new Map<string,FixedDefinition&{title:string;modelDependencies?:IndustryModelDependency[];sourceNoun?:string}>()
  if(!holders.length)return result
- const {rows}=await db.query(`select i.instance_id,i.local_id,i.kind,i.version,l.content_id,l.content_hash
+ const {rows}=await db.query(`select i.instance_id,i.local_id,i.kind,i.version,i.title,
+  coalesce(source."definitionSource"->>'contentId',l.content_id::text) content_id,
+  coalesce(source."definitionSource"->>'contentHash',l.content_hash) content_hash,
+  source."modelDependencies",source."sourceNoun"
   from teloa_industry_load_items i join teloa_industry_loads l on l.id=i.load_id
+  join lateral jsonb_to_recordset(l.source_snapshot->'resources') source("localId" text,"definitionSource" jsonb,"modelDependencies" jsonb,"sourceNoun" text)
+   on source."localId"=i.local_id
   where l.owner_id=$1 and l.scope=$2 and i.instance_id=any($3::uuid[])
-   and i.kind in ('data-source','execution-tool') and i.carried_from is null and i.status='pending-adapter'`,[owner,scope,holders])
+   and i.kind=any($4::text[]) and i.status='pending-adapter'`,[owner,scope,holders,industryUpdateDetachableKinds])
  if(rows.length!==new Set(holders).size)throw unavailable()
- for(const row of rows)result.set(row.instance_id,{localId:row.local_id,kind:row.kind,version:row.version,contentId:row.content_id,contentHash:row.content_hash})
+ for(const row of rows)result.set(row.instance_id,{...readIndustryDefinitionSource({contentId:row.content_id,contentHash:row.content_hash}),
+  localId:row.local_id,kind:row.kind,version:row.version,title:row.title,...industryResourceModelDependencies(row.kind,row.modelDependencies??undefined),
+  ...(row.sourceNoun!==null?{sourceNoun:row.sourceNoun}:{})})
  return result
 }

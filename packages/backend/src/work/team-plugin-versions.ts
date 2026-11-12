@@ -24,12 +24,14 @@ async function activeUses(db:PoolClient,owner:string,market:Market,excludedLoads
   left join teloa_industry_plugin_instances carried on carried.owner_id=l.owner_id and carried.item_instance_id=i.carried_from`:''
  const item=registered?'coalesce(direct.item_instance_id,carried.item_instance_id,i.instance_id)':'i.instance_id'
  const {rows}=await db.query<{load_id:string;scope:string;content_id:string;content_hash:string;local_id:string;version:string}>(`
-  select l.id load_id,l.scope,s.content_id,s.content_hash,source.local_id,source.version
+  select l.id load_id,l.scope,coalesce(pinned."definitionSource"->>'contentId',s.content_id::text) content_id,
+   coalesce(pinned."definitionSource"->>'contentHash',s.content_hash) content_hash,source.local_id,source.version
   from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id
   join teloa_market_contents c on c.owner_id=l.owner_id and c.id=l.content_id
   ${instances}
   join teloa_industry_load_items source on source.instance_id=${item} and source.kind='plugin'
   join teloa_industry_loads s on s.id=source.load_id and s.owner_id=l.owner_id and s.scope=l.scope
+  left join lateral jsonb_to_recordset(s.source_snapshot->'resources') pinned("localId" text,"definitionSource" jsonb) on pinned."localId"=source.local_id
   where l.owner_id=$1 and l.status='active' and not(l.id=any($2::uuid[])) and i.kind='plugin' and i.status='pending-adapter'
    and c.metadata->>'format'='teloa.business-package/v5'
    ${registered?"and coalesce(direct.state,carried.state,'')<>'detached'":''}

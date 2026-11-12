@@ -31,8 +31,9 @@ import {applicationPackage} from './fixtures/application-package.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
-import {IndustryDataSourceService} from '../src/work/industry-data-sources.ts'
+import {IndustryDataSourceService,activeSourceIds} from '../src/work/industry-data-sources.ts'
 import {IndustryDataSourceSource} from '../src/work/industry-data-source-source.ts'
+import {BusinessDefinitionSourceReader} from '../src/work/business-definition-source.ts'
 import {IndustryMcpConnectionService} from '../src/work/industry-mcp-connections.ts'
 import {IndustryMcpConnectionSource} from '../src/work/industry-mcp-connection-source.ts'
 import {IndustryExecutionToolService} from '../src/work/industry-execution-tools.ts'
@@ -53,6 +54,10 @@ import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.t
 import {createMarketLibraryHandler} from '../../harness-dsh/src/market-library.ts'
 import {createIndustryLoadApi} from '../../client/ui-workbench/src/client/industry-load-api.ts'
 import {createMarketLibraryApi} from '../../client/ui-workbench/src/client/market-library-api.ts'
+import {createMarketContentHandler} from '../../harness-dsh/src/market-content.ts'
+import {createMarketContentApi} from '../../client/ui-workbench/src/client/market-content-api.ts'
+import {createCompleteBusinessSource} from '../../client/ui-workbench/src/client/complete-business-source.ts'
+import {buildCompleteBusinessPackage} from '../../client/ui-workbench/src/client/complete-business-package.ts'
 import {createIndustryDataSourceReadiness} from '../../harness-dsh/src/industry-data-source-readiness.ts'
 import {createIndustryMcpReadiness,employeeMcpToolRules,narrowEmployeeMcpToolRules} from '../../harness-dsh/src/industry-mcp-readiness.ts'
 import {SecurityAlertHttpSource} from '../../harness-dsh/src/security-alert-source.ts'
@@ -243,6 +248,17 @@ test('新包采用、升级和市场安装对同一原生扩展版本互斥，�
  assert.equal(f.effects(),1)
  await f.loads.unload(f.owner,{requestId:randomUUID(),loadId:b.id,expectedMappingHash:b.mappingHash})
  await assert.rejects(f.load(other),error=>extensionConflict(error)&&error instanceof WorkError&&Array.isArray(error.details?.scopes)&&error.details.scopes.length===0)
+})
+
+test('保留尚未登记的扩展时，以所选固定发行检查宿主版本并执行后续安装',async()=>{
+ const f=await extensionVersions(),initial=await f.importPack('ExtA','1.0.0','1.0.0'),candidate=await f.importPack('ExtA','2.0.0','2.0.0')
+ const original=await f.load(initial),{successor}=await f.upgrade(original,candidate,'keep'),item=successor.items[0]!
+ assert.equal(item.status,'pending-adapter');assert.equal(item.carriedFrom,undefined);assert.equal(item.version,'1.0.0')
+ assert.deepEqual(item.definitionSource,{contentId:initial.id,contentHash:initial.hash})
+ await assert.rejects(f.install('2.0.0'),extensionConflict)
+ const registered=await f.register(successor)
+ assert.equal(registered.definition.version,'1.0.0');assert.equal(f.effects(),0)
+ assert.equal((await f.prepare(registered)).state,'active');assert.equal(f.effects(),1)
 })
 
 test('团队恢复旧扩展前核对其他团队的当前版本，解除冲突后同一目标可恢复',async()=>{
@@ -556,12 +572,50 @@ test('整包跨版本恢复四类固定实例，沿用仍有效的实例，已�
  assert.deepEqual(instances(reset.result).map(row=>row.instanceId),[retained.id])
  assert.deepEqual(await f.data.get(f.owner,{instanceId:retained.id}),retained)
 })
-test('真实历史页恢复同一包的四类实例，区分已保存和待准备并保留原绑定证据',{timeout:90000},async t=>{
- const f=await fixture(true),scope='SOC',signal=AbortSignal.timeout(10000),unregistered=(await f.current()).revision!
- const created=await Promise.all(kinds.map(kind=>f.create(kind)))
+test('真实历史页恢复所保留的四类连接版本，区分已保存和待准备并保留原绑定证据',{timeout:90000},async t=>{
+ const f=await fixture(true),scope='SOC',signal=AbortSignal.timeout(15000)
+ const api=createIndustryLoadApi(createIndustryLoadsHandler(f.owner,async()=>f.loads)),pin={contentId:f.content.id,contentHash:f.content.hash}
+ const upgrade=async(current:typeof f.load,version:string)=>{
+  const candidate=await f.importPack(version,'新版','instance-config','new-security-alerts')
+  return (await api.upgrade({requestId:randomUUID(),loadId:current.id,candidateContentId:candidate.id,expectedMappingHash:current.mappingHash,
+   choices:{resources:Object.fromEntries(kinds.map(kind=>[kind,'keep' as const])),relations:'keep',entrypoints:'keep',positioning:'candidate',roles:{}}})).successor
+ }
+ const retained=await upgrade(f.load,'2.0.0'),unregistered=(await f.current()).revision!
+ for(const item of retained.items){
+  assert.equal(item.status,'pending-adapter');assert.equal(item.carriedFrom,undefined);assert.equal(item.version,'1.0.0');assert.deepEqual(item.definitionSource,pin)
+ }
+ const adopted=(await new MarketLibraryService(pool,f.market,identity,listMarketLibraryAdoptions).list(f.owner,{})).moduleAdoptions
+ assert.deepEqual(adopted?.map(item=>[item.kind,item.version,item.source.contentHash]).sort(),[...kinds].sort().map(kind=>[kind,'1.0.0',f.content.hash]))
+ const marketApi=createMarketContentApi(createMarketContentHandler(f.owner,async()=>({
+  import:(actor,input)=>f.market.import(actor,input),get:(actor,input)=>f.market.get(actor,input),getImport:(actor,input)=>f.market.getImport(actor,input),
+  list:(actor,input)=>f.market.list(actor,input),importGithub:async()=>assert.fail(),importGithubSkill:async()=>assert.fail(),
+ })))
+ const complete=createCompleteBusinessSource({declarations:{read:async()=>({objectTypes:[],views:[],actions:[],sources:[],available:{workTemplates:[],executionTools:[]}})},
+  loads:api,market:marketApi,roles:{list:async()=>[]},industryRoles:{list:async()=>[]},industryKnowledge:{list:async()=>[]},skills:async()=>[],
+  resources:{directory:async()=>({drafts:[],resources:[]}),sources:async()=>[],listKnowledgeVersions:async()=>[],readKnowledgeVersion:async()=>assert.fail()}})
+ const exported=await buildCompleteBusinessPackage({...await complete.read(scope),packageId:'kept-connectors',packageVersion:'1.0.0',title:'保留的连接版本',description:'按实际采用导出'})
+ const imported=await marketApi.importIndustry(exported.item)
+ const content=await f.market.get({ownerId:f.owner,kind:'human'},{contentId:imported.contentStorage!.contentId})
+ assert.deepEqual(content.provides.map(item=>[item.kind,item.version]).sort(),[...kinds].sort().map(kind=>[kind,'1.0.0']))
+ const dataFile=content.files.find(file=>file.path===content.provides.find(item=>item.kind==='data-source')?.path)
+ assert.equal(JSON.parse(Buffer.from(dataFile!.bytes).toString('utf8')).sourceId,definitions['data-source'].sourceId)
+ const created=await Promise.all(kinds.map(kind=>f.create(kind,retained)))
+ assert.ok(created.every(instance=>instance.itemVersion==='1.0.0'))
  const target=(await f.current()).revision!,command=(i:number)=>({requestId:randomUUID(),instanceId:created[i]!.id,expectedRevision:created[i]!.revision})
  const installed=await f.plugin.install(f.owner,{...command(3),preview:f.preview})
- const prior=[await f.data.authorize(f.owner,command(0),signal),await f.mcp.connect(f.owner,command(1),signal),await f.tool.authorize(f.owner,command(2),signal),await f.plugin.reconcile(f.owner,{instanceId:installed.id})]
+ const prior=[await f.data.authorize(f.owner,command(0),signal),await f.mcp.connect(f.owner,command(1),signal),await f.tool.authorize(f.owner,command(2),signal),await f.plugin.reconcile(f.owner,{instanceId:installed.id})] as const
+ assert.equal(prior[0].binding?.sourceId,definitions['data-source'].sourceId)
+ const continued=await upgrade(retained,'3.0.0')
+ for(const item of continued.items){
+  assert.equal(item.status,'active');assert.equal(item.carriedFrom,created[kinds.indexOf(item.kind as typeof kinds[number])]?.itemInstanceId)
+  assert.deepEqual(item.definitionSource,pin)
+ }
+ const db=await pool.connect()
+ try{
+  const definitionsReader=new BusinessDefinitionSourceReader(f.market,f.loads,{activeSourceIds})
+  const bundle=await definitionsReader.bundle(db,f.owner,continued.id)
+  assert.deepEqual([...bundle.sources],[[definitions['data-source'].sourceId,{connected:true}]])
+ }finally{db.release()}
  const head=(await f.current()).revision!,probes=f.probe.calls
  const seal={assertCurrent:()=>{}},planner=new TeamPackageRestorationPlanner(f.loads,f.market),restore=new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity),new RoleLifecycleService(pool,identity),{authorize:async()=>seal},undefined,undefined,undefined,undefined,undefined,undefined,planner)
  const scopes=async()=>[scope],historyHandler=createTeamConfigurationHandler(f.owner,scopes,async()=>f.history),restoreHandler=createTeamConfigurationRestoreHandler(f.owner,scopes,async()=>restore)
@@ -616,8 +670,8 @@ test('真实历史页恢复同一包的四类实例，区分已保存和待准�
  assert.equal(f.probe.calls,probes)
  const result=(await f.current()).revision!,active=result.snapshot.packages[0]!
  assert.equal(result.version,head.version+1);assert.deepEqual(instances(result),[])
- assert.equal(active.templateVersion,f.load.templateVersion);assert.notEqual(active.loadId,f.load.id)
- assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'superseded')
+ assert.equal(active.templateVersion,retained.templateVersion);assert.notEqual(active.loadId,retained.id)
+ assert.equal((await f.loads.get(f.owner,{loadId:continued.id})).status,'superseded')
  for(const [index,kind] of kinds.entries()){
   const original=prior[index]!,detached=await f.services[kind].get(f.owner,{instanceId:original.id})
   assert.equal(detached.state,'detached')
@@ -625,6 +679,7 @@ test('真实历史页恢复同一包的四类实例，区分已保存和待准�
   if('installationId'in original&&'installationId'in detached)assert.equal(detached.installationId,original.installationId)
   const fresh=await f.create(kind,await f.loads.get(f.owner,{loadId:active.loadId}))
   assert.notEqual(fresh.id,original.id)
+  assert.equal(fresh.itemVersion,'1.0.0')
   assert.equal(fresh.state,kind==='plugin'?'needs_install':kind==='mcp'?'needs_connection':'needs_authorization')
  }
  assert.equal(f.probe.calls,probes);assert.deepEqual(await f.history.get(f.actor,{scope,version:target.version}),target)

@@ -3,7 +3,7 @@ import {readTeamConfigurationPlans,type TeamConfigurationPlan} from './team-conf
 export type {TeamConfigurationPlan,TeamConfigurationPlanSource} from './team-configuration-plans.ts'
 import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
-import {isIndustryPackageDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from './industry-definition-source.ts'
+import {isIndustryPackageConnectorKind,isIndustryPinnedDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from './industry-definition-source.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 import {roleDefinition,type RoleDefinition} from './roles.ts'
 import {readTeamConfigurationKnowledge,type TeamConfigurationKnowledge} from './team-configuration-knowledge.ts'
@@ -69,7 +69,7 @@ export function readTeamConfigurationComposition(value:unknown):TeamConfiguratio
   const items=unique(array(p.items,500).map(value=>{
    const i=exact(value,['localId','instanceId','kind','version','required','skipped','carriedFrom',...(isRecord(value)&&Object.hasOwn(value,'definitionSource')?['definitionSource']:[])])
    if(!text(i.localId)||!uuid(i.instanceId)||!teamConfigurationResourceKinds.includes(i.kind as TeamConfigurationResourceKind)||!text(i.version,80)||typeof i.required!=='boolean'||typeof i.skipped!=='boolean'||i.required&&i.skipped||i.carriedFrom!==null&&!uuid(i.carriedFrom))throw bad()
-   if(i.definitionSource!==undefined&&(!isIndustryPackageDefinitionKind(i.kind)||i.skipped||i.carriedFrom!==null||
+   if(i.definitionSource!==undefined&&(!isIndustryPinnedDefinitionKind(i.kind)||i.skipped||i.carriedFrom!==null&&!isIndustryPackageConnectorKind(i.kind)||
     readIndustryDefinitionSource(i.definitionSource).contentId===p.contentId))throw bad()
    return i as TeamConfigurationPackage['items'][number]
   }),item=>item.localId).sort((a,b)=>compare(a.localId,b.localId))

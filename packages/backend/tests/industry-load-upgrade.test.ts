@@ -28,6 +28,9 @@ import {createEmployeeKnowledgeHandler} from '../../harness-dsh/src/employee-kno
 import {createEmployeeKnowledgeApi} from '../../client/ui-workbench/src/client/employee-knowledge-api.ts'
 import {resolveRuntimeEmployeeKnowledge} from '../src/capabilities/employee-knowledge.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
+import {BusinessConfigurationStore,businessConfigurationHash,initializeBusinessConfigurations} from '../src/work/business-configuration-store.ts'
+import {initializeBusinessDefinitions} from '../src/work/business-definition-local.ts'
+import {insertBusinessDefinitionVersion} from '../src/work/business-definition-write.ts'
 import type {TeamConfigurationRevision} from '@teloa/contract'
 
 let container:StartedPostgreSqlContainer,pool:PoolType
@@ -855,16 +858,39 @@ test('插件核对在沿用到活跃加载后仍可进行并递增修订，已�
  assert.deepEqual((await pool.query('select state,revision from teloa_industry_plugin_instances where id=$1',[gone.id])).rows[0],before)
 })
 
-test('升级和卸载先等待配置锁再取加载行锁，受管范围禁止市场修改',async()=>{
+test('升级和卸载先等待配置锁；受管业务拒绝直接换版，归档保留已采用配置',async()=>{
  const {lockBusinessConfiguration}=await import('../src/work/business-configuration-lock.ts')
+ await initializeBusinessDefinitions(pool);await initializeBusinessConfigurations(pool)
  for(const operation of ['upgrade','unload'] as const){
-  const f=await prepare(),db=await pool.connect()
-  await db.query('begin');await lockBusinessConfiguration(db,f.owner,f.load.scope)
-  await db.query('update teloa_business_scopes set configuration_managed=true where owner_id=$1 and scope=$2',[f.owner,f.load.scope])
-  const pid=Number((await db.query('select pg_backend_pid() pid')).rows[0].pid)
-  const work=operation==='upgrade'?f.loads.upgrade(f.owner,command(f)):f.loads.unload(f.owner,{requestId:randomUUID(),loadId:f.load.id,expectedMappingHash:f.load.mappingHash})
-  const pending=work.then(value=>({value}),error=>({error}))
+  const owner=randomUUID(),scope='Research',market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
+  const publish=async(version:string,serverName:string)=>(await market.import({ownerId:owner,kind:'human'},{
+   kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'研究模板'},manifestPath:'teloa.json',references:[],
+   files:[file('teloa.json',JSON.stringify({format:'teloa.business-package/v5',id:'research',identity:{namespace:'example',name:'research'},
+    title:'研究模板',version,domain:scope,scope,description:'研究业务',relations:[],entrypoints:[],resources:[{
+     id:'logs',kind:'mcp',identity:{namespace:'example.research',name:'logs'},version,title:'日志连接',required:true,source:{kind:'local',path:'logs.json'},
+    }]})),file('logs.json',JSON.stringify({format:'teloa.mcp-connection/v1',serverName,tools:['search']}))],
+  })).content
+  const baseline=await publish('1.0.0','logs'),candidate=await publish('2.0.0','logs_v2')
+  const load=await loads.create(owner,{requestId:randomUUID(),contentId:baseline.id,contentHash:baseline.hash,target:{kind:'new',spaceId:randomUUID(),name:'研究空间'}})
+  const f={owner,market,loads,baseline,candidate,load},db=await pool.connect(),now=identity.now(),format='teloa.business-configuration/v2'
+  let settled:Promise<unknown>|undefined
   try{
+   await db.query('begin');await lockBusinessConfiguration(db,f.owner,scope)
+   const leaf=await insertBusinessDefinitionVersion(db,{ownerId:f.owner,scope,kind:'object-type',draftId:randomUUID(),now,configurationFormat:format,
+    definition:{format:'teloa.business-object-type/v2',id:'ticket',version:'1.0.0',domain:scope,title:'工单',unit:'条',lead:'研究记录',sourceId:'records',
+     fields:[{format:'teloa.business-rich-field/v2',name:'amount',type:'money',label:'金额',required:false,from:'金额',currencies:['CNY']}]}})
+   const manifest={format,scope,title:'研究业务',sources:[{sourceId:'records',kind:'local-records'}],
+    definitions:[{kind:'object-type',localId:leaf.localId,version:leaf.version,definitionHash:leaf.definitionHash}],
+    pages:[{id:'home',title:'工单',kind:'records',objectType:'ticket',fields:['amount'],allowCreate:true,allowEdit:true,allowArchive:true}],homePageId:'home'}
+   const configHash=businessConfigurationHash(manifest)
+   await db.query('insert into teloa_business_local_definition_heads(owner_id,scope_id,kind,local_id,version,revision,updated_at) values($1,$2,$3,$4,$5,1,$6)',[f.owner,scope,'object-type',leaf.localId,leaf.version,now])
+   await db.query('insert into teloa_business_configuration_versions(owner_id,scope_id,version,manifest,hash,created_at) values($1,$2,1,$3,$4,$5)',[f.owner,scope,JSON.stringify(manifest),configHash,now])
+   await db.query('insert into teloa_business_configuration_heads(owner_id,scope_id,version,updated_at) values($1,$2,1,$3)',[f.owner,scope,now])
+   await db.query('update teloa_business_scopes set configuration_managed=true where owner_id=$1 and scope=$2',[f.owner,scope])
+   const pid=Number((await db.query('select pg_backend_pid() pid')).rows[0].pid)
+   const work=operation==='upgrade'?loads.upgrade(owner,command(f,{choices:choices({resources:{logs:'candidate'}})})):
+    loads.unload(owner,{requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash})
+   const pending=work.then(value=>({value}),error=>({error}));settled=pending
    let blocked=false;const deadline=Date.now()+5000
    while(Date.now()<deadline){
     if((await pool.query("select 1 from pg_stat_activity where wait_event='advisory' and $1=any(pg_blocking_pids(pid))",[pid])).rowCount){blocked=true;break}
@@ -874,9 +900,15 @@ test('升级和卸载先等待配置锁再取加载行锁，受管范围禁止�
    await db.query('select id from teloa_industry_loads where id=$1 for update nowait',[f.load.id])
    await db.query('commit')
    const result=await pending
-   assert.ok('error' in result);assert.equal(result.error.code,'teloa/conflict')
-   await untouched(f)
-  }finally{await db.query('rollback');db.release();await pending}
+   if(operation==='upgrade'){
+    assert.ok('error' in result);assert.equal(result.error.code,'teloa/conflict',result.error.stack)
+    await untouched(f)
+   }else{
+    assert.ok('value' in result,'error' in result?result.error.stack:undefined)
+    assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'unloaded')
+   }
+   assert.equal((await new BusinessConfigurationStore(pool).currentInTransaction(db,f.owner,scope))?.hash,configHash)
+  }finally{await db.query('rollback');db.release();await settled}
  }
 })
 

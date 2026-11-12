@@ -1,6 +1,6 @@
 import {readIndustryUnloadProgress,readIndustryUnloadRequest,readIndustryUnloadCancellation,type IndustryUnloadCancellation} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
-import {isIndustryPackageDefinitionKind,readIndustryDefinitionSource} from '@teloa/contract'
+import {isIndustryPackageConnectorKind,isIndustryPackageDefinitionKind,readIndustryDefinitionSource} from '@teloa/contract'
 import {WorkError,isRecord,isMarketTeamResourceKind,industryResourceModelDependencies,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,readIndustryConfigurationReviewRequest,taskInput} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadPage} from '@teloa/backend'
 import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
@@ -47,8 +47,11 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
    // 沿用来源只在继任加载上出现，且必须指向本加载之外的实例身份。
    if(item.carriedFrom!==undefined&&(!upgrade&&!restoration||restoration&&!(restorableInstanceKinds as readonly unknown[]).includes(item.kind)||!uuid(item.carriedFrom)||carried.has(item.carriedFrom.toLowerCase())))throw invalid()
    if(item.carriedFrom!==undefined)carried.add(item.carriedFrom.toLowerCase())
-   if(item.definitionSource!==undefined&&(!isIndustryPackageDefinitionKind(item.kind)||item.status!=='pending-adapter'||
-     item.carriedFrom!==undefined||readIndustryDefinitionSource(item.definitionSource).contentId===row.contentId))throw invalid()
+   if(item.definitionSource!==undefined){
+    const connector=isIndustryPackageConnectorKind(item.kind)
+    if(!(connector||isIndustryPackageDefinitionKind(item.kind))||item.status==='skipped'||
+     !connector&&(item.status!=='pending-adapter'||item.carriedFrom!==undefined)||readIndustryDefinitionSource(item.definitionSource).contentId===row.contentId)throw invalid()
+   }
    industryResourceModelDependencies(item.kind,item.modelDependencies)
    localIds.add(item.localId);instances.set(item.instanceId.toLowerCase(),item.kind)
   }

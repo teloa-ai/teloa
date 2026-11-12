@@ -1,11 +1,18 @@
 import {isRecord} from './resources.ts'
 import {WorkError} from './work-error.ts'
+import {industryUpdateDetachableKinds} from './industry-update-compare.ts'
 
 export type IndustryDefinitionSource={contentId:string;contentHash:string}
 
 const definitionKinds=['work-template','plan','object-type','business-view','business-action'] as const
 export function isIndustryPackageDefinitionKind(kind:unknown):kind is typeof definitionKinds[number]{
  return definitionKinds.some(value=>value===kind)
+}
+export function isIndustryPackageConnectorKind(kind:unknown){
+ return typeof kind==='string'&&industryUpdateDetachableKinds.includes(kind)
+}
+export function isIndustryPinnedDefinitionKind(kind:unknown){
+ return isIndustryPackageDefinitionKind(kind)||isIndustryPackageConnectorKind(kind)
 }
 
 export function readIndustryDefinitionSource(value:unknown):IndustryDefinitionSource{
