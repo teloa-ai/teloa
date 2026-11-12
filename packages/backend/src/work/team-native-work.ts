@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,isBusinessScopeKey,resourceId} from '@teloa/contract'
+import {WorkError,isBusinessScopeKey,readIndustryUnloadRequest,resourceId} from '@teloa/contract'
 import {initializeTeamWorkLifecycle,assertTeamNewWork} from './team-work-lifecycle.ts'
 
 export type TeamNativeInput={sessionId:string;messageId:string;nativeRequestId:string|null;payloadSha256:string;runtimeId:string;replacesSha256?:string}
@@ -8,6 +8,8 @@ export type TeamNativeRoot=Omit<TeamNativeInput,'runtimeId'|'replacesSha256'>
 export type TeamNativeActor={scopes:readonly string[];binding:string}
 export type TeamNativeReservation=Readonly<{id:string;scopes:readonly string[];reused?:true}>
 export type TeamNativeEvidence={seq:number;sha256:string}
+export type TeamNativePendingWork=TeamNativeRoot&{id:string;accepted:TeamNativeEvidence|null}
+export type TeamNativeRecoveredWork={state:'ended'|'cancelled';accepted:TeamNativeEvidence;terminal:TeamNativeEvidence}
 const invalid=()=>new WorkError('teloa/invalid-input','原生工作登记缺少固定输入身份。')
 const conflict=()=>new WorkError('teloa/conflict','原输入已有受理记录，请核对原会话，不能重新发布。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','原生工作登记损坏，不能据此完成归档。')
@@ -109,9 +111,41 @@ export class TeamNativeWorkService{
   if(!text(owner,128)||!Array.isArray(roots)||roots.length>1000)throw invalid();roots.forEach(root)
   const rows=(await this.pool.query(`select w.*,wanted.payload_sha256 as expected_hash,wanted.native_request_id as expected_request from teloa_team_native_work w
    join jsonb_to_recordset($2::jsonb) as wanted(session_id text,message_id text,native_request_id text,payload_sha256 text) on wanted.session_id=w.session_id and wanted.message_id=w.message_id and wanted.payload_sha256=w.payload_sha256
-   where w.owner_id=$1 and w.state not in ('rejected','cancelled')`,[owner,JSON.stringify(roots.map(r=>({session_id:r.sessionId,message_id:r.messageId,native_request_id:r.nativeRequestId,payload_sha256:r.payloadSha256})))])).rows
-  for(const row of rows)if(row.payload_sha256!==row.expected_hash||row.native_request_id!==row.expected_request||!['reserved','accepted'].includes(row.state))throw conflict()
-  return rows.map(row=>({sessionId:row.session_id,messageId:row.message_id,nativeRequestId:row.native_request_id,payloadSha256:row.payload_sha256}))
+   where w.owner_id=$1`,[owner,JSON.stringify(roots.map(r=>({session_id:r.sessionId,message_id:r.messageId,native_request_id:r.nativeRequestId,payload_sha256:r.payloadSha256})))])).rows
+  const active=rows.filter(row=>row.state==='reserved'||row.state==='accepted')
+  const key=(row:typeof rows[number])=>JSON.stringify([row.session_id,row.message_id,row.payload_sha256,row.native_request_id])
+  const open=new Set(active.map(key))
+  for(const row of rows)if(row.payload_sha256!==row.expected_hash||row.native_request_id!==row.expected_request||
+   !open.has(key(row)))throw conflict()
+  return active.map(row=>({sessionId:row.session_id,messageId:row.message_id,nativeRequestId:row.native_request_id,payloadSha256:row.payload_sha256}))
+ }
+
+ /** 宿主只核对仍在等待的原归档，以及阻塞这个团队的实际会话输入。 */
+ async pendingForUnload(owner:string,value:unknown):Promise<TeamNativePendingWork[]>{
+  if(!text(owner,128))throw invalid()
+  const {requestId,loadId,expectedMappingHash}=readIndustryUnloadRequest(value)
+  const rows=(await this.pool.query(`select w.id,w.session_id,w.message_id,w.native_request_id,w.payload_sha256,w.accepted_evidence
+   from teloa_team_work_gates g join teloa_team_native_work w on w.owner_id=g.owner_id and g.scope=any(w.scopes)
+   where g.owner_id=$1 and g.state='draining' and g.request_id=$2 and g.load_id=$3 and g.mapping_hash=$4
+    and w.state in ('reserved','accepted') order by w.id limit 100`,[owner,requestId,loadId,expectedMappingHash])).rows
+  return rows.map(row=>{
+   const result={id:row.id,sessionId:row.session_id,messageId:row.message_id,nativeRequestId:row.native_request_id,payloadSha256:row.payload_sha256,accepted:row.accepted_evidence}
+   try{if(!resourceId(result.id))throw invalid();root(result);if(result.accepted!==null)evidence(result.accepted)}catch{throw corrupt()}
+   return result
+  })
+ }
+ /** 只由正式持久日志核对端口提供终态。与原发布并发时必须匹配同一受理证据。 */
+ async reconcileForUnload(owner:string,value:unknown,input:TeamNativePendingWork,proof:TeamNativeRecoveredWork):Promise<boolean>{
+  if(!text(owner,128)||!resourceId(input.id)||!['ended','cancelled'].includes(proof.state))throw invalid()
+  root(input);evidence(proof.accepted);evidence(proof.terminal)
+  if(proof.terminal.seq<=proof.accepted.seq||input.accepted&&!isDeepStrictEqual(input.accepted,proof.accepted))throw invalid()
+  const {requestId,loadId,expectedMappingHash}=readIndustryUnloadRequest(value)
+  return !!(await this.pool.query(`with gate as (
+    select scope from teloa_team_work_gates where owner_id=$1 and state='draining' and request_id=$2 and load_id=$3 and mapping_hash=$4 for share
+   ) update teloa_team_native_work w set state=$10,accepted_evidence=$11,terminal_evidence=$12,updated_at=greatest(updated_at,$13)
+   from gate where w.owner_id=$1 and gate.scope=any(w.scopes) and w.id=$5 and w.session_id=$6 and w.message_id=$7
+   and w.native_request_id is not distinct from $8 and w.payload_sha256=$9 and w.state in ('reserved','accepted')
+   and (w.accepted_evidence is null or w.accepted_evidence=$11::jsonb)`,[owner,requestId,loadId,expectedMappingHash,input.id,input.sessionId,input.messageId,input.nativeRequestId,input.payloadSha256,proof.state,JSON.stringify(proof.accepted),JSON.stringify(proof.terminal),this.identity.now()])).rowCount
  }
  /** 只由正式私有检查点调用；按完整受理根批量核对，不从会话标题或当下业务标签反推归属。 */
  async checkpoint(owner:string,roots:readonly TeamNativeRoot[],input:{terminal?:TeamNativeEvidence;required:boolean},assertCurrent:()=>void):Promise<void>{

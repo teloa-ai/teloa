@@ -1,4 +1,4 @@
-import {readIndustryUnloadProgress,readIndustryUnloadRequest,readIndustryUnloadCancellation,type IndustryUnloadCancellation} from '@teloa/contract'
+import {readIndustryUnloadProgress,readIndustryUnloadRequest,readIndustryUnloadCancellation,type IndustryUnloadCancellation,type IndustryUnloadRequest} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
 import {isIndustryPackageConnectorKind,isIndustryPackageDefinitionKind,readIndustryDefinitionSource} from '@teloa/contract'
 import {
@@ -77,8 +77,8 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
 }
 
 export type IndustryLoadUpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
-export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
- return async(method:string,payload:unknown,_signal?:AbortSignal,management?:ResourceManagementAuthorization):Promise<IndustryLoadRecord|IndustryLoadPage|IndustryLoadUpgradeResult|IndustryUnloadCancellation|IndustryConnectorCandidates|IndustryConnectorPreview|{digest:string;documents:unknown[]}>=>{
+export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>,reconcileNativeWork?:(request:IndustryUnloadRequest,signal:AbortSignal)=>Promise<number>){
+ return async(method:string,payload:unknown,signal?:AbortSignal,management?:ResourceManagementAuthorization):Promise<IndustryLoadRecord|IndustryLoadPage|IndustryLoadUpgradeResult|IndustryUnloadCancellation|IndustryConnectorCandidates|IndustryConnectorPreview|{digest:string;documents:unknown[]}>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   const assertScope=(load:IndustryLoadRecord)=>{
    if(management&&load.scope!==management.scope)throw new WorkError('teloa/forbidden','只能维护当前所选业务的方案。')
@@ -147,10 +147,18 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>){
    return result
   }
   if(method==='industry-loads/unload'){
-   const input=taskInput(payload,['requestId','loadId','expectedMappingHash'])
-   if(!uuid(input.requestId)||!uuid(input.loadId)||!hash(input.expectedMappingHash))throw new WorkError('teloa/invalid-input','卸载请求身份或映射指纹无效。')
-   const result=read(await (await get()).unload(owner,payload),owner)
-   if(result.id.toLowerCase()!==input.loadId.toLowerCase()||result.status!=='unloaded'&&(!result.pendingUnload||readIndustryUnloadProgress(result.pendingUnload).requestId!==input.requestId.toLowerCase()))throw invalid()
+   const input=readIndustryUnloadRequest(payload),service=await get()
+   const unload=async()=>{
+    const result=read(await service.unload(owner,input),owner)
+    if(result.id.toLowerCase()!==input.loadId||result.status!=='unloaded'&&result.pendingUnload?.requestId!==input.requestId)throw invalid()
+    return result
+   }
+   const result=await unload()
+   if(reconcileNativeWork&&result.pendingUnload?.blockers.some(item=>item.kind==='native-input')&&
+    await reconcileNativeWork(input,signal??new AbortController().signal)){
+    signal?.throwIfAborted()
+    return unload()
+   }
    return result
   }
   if(method==='industry-loads/upgrade'){

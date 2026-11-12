@@ -35,12 +35,12 @@ export type NativePendingInputOccurrence=Readonly<{
  * 重放真实队列位置，只认可尚未领取项的同位一换一编辑。
  * 历史已移出 id、跨队列重复或改写来源不能成为新的受理根；不产生许可。
  */
-export function nativePendingInputOccurrence(events:readonly SessionEvent[],messageId:string):NativePendingInputOccurrence|undefined{
+export function replayNativeInbox(events:readonly SessionEvent[],observe?:(event:SessionEvent,removed:readonly NativePendingInputOccurrence[],inserted:readonly NativePendingInputOccurrence[])=>void){
  try{
   const queues:{'next-turn':NativePendingInputOccurrence[];'next-step':NativePendingInputOccurrence[]}={'next-turn':[],'next-step':[]}
   const seen=new Set<string>(),invalid=new Set<string>()
   for(const event of events){
-   if(event.type!=='agent/inbox/spliced')continue
+   if(event.type!=='agent/inbox/spliced'){observe?.(event,[],[]);continue}
    const {target,start,inserted}=event.data,removedCount=event.data.removedCount??0
    if((target!=='next-turn'&&target!=='next-step')||!Number.isSafeInteger(start)||start<0||start>queues[target].length||!Number.isSafeInteger(removedCount)||removedCount<0||removedCount>queues[target].length-start)return
    const queue=queues[target],removed=queue.slice(start,start+removedCount)
@@ -51,12 +51,19 @@ export function nativePendingInputOccurrence(events:readonly SessionEvent[],mess
     }
     seen.add(message.id)
    }
-   queue.splice(start,removedCount,...inserted.map(message=>({message,event,target})))
+   const added=inserted.map(message=>({message,event,target}))
+   queue.splice(start,removedCount,...added)
+   observe?.(event,removed,added)
   }
-  if(invalid.has(messageId))return
-  const matches=[...queues['next-turn'],...queues['next-step']].filter(row=>row.message.id===messageId)
-  return matches.length===1?matches[0]:undefined
+  return {queues,invalid}
  }catch{return undefined}
+}
+
+export function nativePendingInputOccurrence(events:readonly SessionEvent[],messageId:string):NativePendingInputOccurrence|undefined{
+ const replay=replayNativeInbox(events)
+ if(!replay||replay.invalid.has(messageId))return
+ const matches=[...replay.queues['next-turn'],...replay.queues['next-step']].filter(row=>row.message.id===messageId)
+ return matches.length===1?matches[0]:undefined
 }
 
 /**

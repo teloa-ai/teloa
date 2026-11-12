@@ -24,6 +24,7 @@ export type TeamNativeWorkHostPorts={
  report?:()=>void
 }
 const denied=()=>new WorkError('teloa/conflict','原生工作归属或受理回执已变化，请核对原会话。')
+const unavailable=()=>new WorkError('teloa/session-unavailable','原生队列变更尚未持久保存，暂不能结清工作。')
 const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export const teamNativeWorkHost=(ctx:Context):TeamNativeWorkHost|undefined=>ctx.get('teloaTeamNativeWork' as never) as TeamNativeWorkHost|undefined
 
@@ -40,7 +41,10 @@ export function createTeamNativeWorkHost(ctx:Context,ports:TeamNativeWorkHostPor
    assertNativeInputDiscardCurrent(receipt);if(closed)throw denied()
    const roots=receipt.removed.map(message=>{const rpcId=Reflect.get(message.source,'rpcId'),identity=nativeInputIdentity(message,typeof rpcId==='string'?rpcId:undefined);return {sessionId:receipt.session.id,...identity,nativeRequestId:identity.nativeRequestId??null}})
    for(const root of roots){const id=key(root.sessionId,root.messageId,root.payloadSha256),permit=permits.get(id);if(permit){permit.settled=true;permits.delete(id)}}
-   const writing=ports.service.cancelled(ports.owner,roots,{seq:receipt.event.seq,sha256:digest(receipt.event)})
+   const writing=(async()=>{
+    if(!await ctx.sessions.flush(receipt.session))throw unavailable()
+    await ports.service.cancelled(ports.owner,roots,{seq:receipt.event.seq,sha256:digest(receipt.event)})
+   })()
    writes.set(writing,receipt.session.id);void writing.then(()=>{writes.delete(writing)},error=>{writes.delete(writing);writeErrors.set(receipt.session.id,error);ports.report?.()})
   },
   flush,
@@ -84,6 +88,7 @@ export function createTeamNativeWorkHost(ctx:Context,ports:TeamNativeWorkHostPor
      if(finished)return;finished=true
      if(fault||published&&!proof)throw denied()
      if(published&&previousPermit&&previousPermit!==permit)previousPermit.settled=true
+     if(published&&previous&&!await ctx.sessions.flush(agent.session))throw unavailable()
      await ports.service.published(reservation,proof)
      if(!published&&!reservation.reused){permit.settled=true;permits.delete(permitKey);if(previousKey&&previousPermit&&!previousPermit.settled)permits.set(previousKey,previousPermit)}
      if(published&&previousKey&&previousKey!==permitKey)permits.delete(previousKey)

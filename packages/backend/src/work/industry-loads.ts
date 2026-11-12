@@ -1,6 +1,6 @@
 import {industryUnloadBlockers} from './industry-unload-blockers.ts'
 import {initializeTeamWorkLifecycle,lockTeamWorkLifecycle,lockTeamUnloadRequest,assertTeamUnloadNotCancelled,cancelTeamUnload,beginTeamUnload,recordTeamUnloadBlockers,finishTeamUnload,readTeamUnloadProgress,assertTeamNewWork,assertTeamLoadChange,claimTeamUnloadChecks} from './team-work-lifecycle.ts'
-import {readIndustryUnloadRequest,type IndustryUnloadCancellation} from '@teloa/contract'
+import {readIndustryUnloadRequest,type IndustryUnloadCancellation,type IndustryUnloadRequest} from '@teloa/contract'
 import type {IndustryUnloadProgress,IndustryUnloadBlocker} from '@teloa/contract'
 import {initializeIndustryLoadRestorations,readIndustryLoadRestorationInTransaction} from './industry-load-restorations.ts'
 import {readIndustryConfigurationReviewRequest,readTeamPackageConfigurationAdoption,type IndustryLoadRestoration,type TeamPackageConfigurationAdoption,type TeamPackageConfigurationSource} from '@teloa/contract'
@@ -981,13 +981,18 @@ export class IndustryLoadService{
   */
  async unload(ownerId:string,value:unknown):Promise<IndustryLoadRecord>{return this.applyUnload(ownerId,value)}
  /** 后台仅推进用户已受理的固定请求；不创建新请求、不停止工作、不重放外部调用。 */
- async advancePendingUnloads(ownerId:string,signal:AbortSignal,report:(loadId:string,code:string)=>void=()=>{}):Promise<{checked:number;completed:number}>{
+ async advancePendingUnloads(ownerId:string,signal:AbortSignal,report:(loadId:string,code:string)=>void=()=>{},
+  reconcileNativeWork?:(request:IndustryUnloadRequest,signal:AbortSignal)=>Promise<number>):Promise<{checked:number;completed:number}>{
   owner(ownerId);signal.throwIfAborted()
   const now=this.identity.now();if(!Number.isFinite(Date.parse(now)))throw invalid()
   const requests=await claimTeamUnloadChecks(this.pool,ownerId,now),result={checked:0,completed:0}
   for(const request of requests){
    signal.throwIfAborted();result.checked++
-   try{if((await this.applyUnload(ownerId,request,true)).status==='unloaded')result.completed++}
+   try{
+    await reconcileNativeWork?.(request,signal)
+    signal.throwIfAborted()
+    if((await this.applyUnload(ownerId,request,true)).status==='unloaded')result.completed++
+   }
    catch(error){
     if(error instanceof WorkError&&['team-unload-cancelled','team-unload-finished','team-lifecycle-changing'].includes(String(error.details?.reason)))continue
     try{report(request.loadId,error instanceof WorkError?error.code:'teloa/host-unavailable')}catch{/* 观察端口不影响其他团队的核对。 */}

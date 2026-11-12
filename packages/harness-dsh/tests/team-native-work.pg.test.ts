@@ -8,6 +8,7 @@ import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontaine
 import {Pool,stopTestContainer} from '../../backend/tests/postgres-test-lifecycle.ts'
 import {TeamNativeWorkService,initializeTeloaDatabase,BusinessScopeService,BusinessSpaceService,RoleService,ConversationService,FileConversationRepository,ConversationWorkService,BusinessConfigurationDraftService,BusinessConversationBindingService,type ProjectRuntimeActor} from '@teloa/backend'
 import {CollaborationService,ObjectConversationService,ProjectRuntimeService,ProjectService,TaskRunService} from '@teloa/backend'
+import {MarketContentStore,IndustryLoadService,createIndustryLoadSource} from '@teloa/backend'
 import {encodeEmployeeMention} from '@teloa/contract'
 import {testRoleResponsibility} from '../../backend/tests/role-test-fixture.ts'
 import {ProjectEmployeeService} from '../../backend/src/work/project-employees.ts'
@@ -18,6 +19,10 @@ import {TeamService} from '@deepseek-ai/dsh-experimental-agent-team'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {WorkAccess} from '@teloa/backend'
 import {createTeamNativeWorkHost,teamNativeWorkHost} from '../src/team-native-work.ts'
+import {createTeamNativeUnloadRecovery,recoverTeamNativeWork} from '../src/team-native-work-recovery.ts'
+import {createIndustryLoadsHandler} from '../src/industry-loads.ts'
+import {createIndustryLoadApi} from '../../client/ui-workbench/src/client/industry-load-api.ts'
+import {applicationPackage} from '../../backend/tests/fixtures/application-package.ts'
 import {createNativeWorkInput} from '../src/native-work-input.ts'
 import {nativeInputIdentity} from '../src/native-input-access.ts'
 import {patchedSessionFixture} from './fixtures/native-final-session.ts'
@@ -58,6 +63,64 @@ test('真实输入先登记再执行：待归档拒绝新输入，原轮次仍�
  const [ended]=await rows(f.owner);assert.equal(ended.state,'ended');assert.ok(ended.terminal_evidence)
  assert.equal(f.adapter.requests.length,2);assert.equal(f.counters.tools,1)
  const terminal=f.checkpoints.find(input=>input.phase==='turn-end');assert.equal(ended.terminal_evidence.seq,terminal?.snapshot.events.at(-1)?.seq)
+})
+
+for(const mode of ['manual','scheduler'] as const)test(`原生结束及撤回回执丢失后，${mode==='manual'?'页面原请求':'常驻核对'}冷读日志完成原归档`,{timeout:30000},async t=>{
+ const f=await fixture(t,()=>false,undefined,true),market=new MarketContentStore(pool,identity),pack=applicationPackage({skill:false})
+ let now=Date.now()
+ const loads=new IndustryLoadService(pool,{...identity,now:()=>new Date(now).toISOString()},createIndustryLoadSource(market))
+ const {content}=await market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'原生归档'},manifestPath:'teloa.json',files:[
+  {path:'teloa.json',bytes:new TextEncoder().encode(JSON.stringify({...pack.manifest,scope,purpose:'team'}))},...pack.files.filter(file=>file.path!=='teloa.json'),
+ ]})
+ const space=await new BusinessSpaceService(pool,identity).ensurePersonal(f.owner)
+ const load=await loads.create(f.owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ const signal=AbortSignal.timeout(20_000),command={requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash}
+ let journal:string|null=null
+ const journalPort={read:()=>journal,write:(value:string)=>{journal=value},clear:()=>{journal=null}}
+ const original=createIndustryLoadsHandler(f.owner,async()=>loads,createTeamNativeUnloadRecovery(f.ctx,f.owner,f.service))
+ const page=createIndustryLoadApi((endpoint,input)=>original(endpoint,input,signal),undefined,journalPort)
+ const save=f.service.checkpoint.bind(f.service)
+ f.service.checkpoint=async(...args)=>{if(args[2].terminal)throw Error('模拟终态写库故障');await save(...args)}
+ f.service.cancelled=async()=>{throw Error('模拟撤回写库故障')}
+ const gate=hotGate();t.after(gate.release);f.adapter.prepareGate=gate;f.adapter.scripts.push(textAnswer)
+ const finished=await f.send('recover-finished');await gate.entered
+ const removed=await f.send('recover-removed',f.other,false)
+ const pending=await page.unload(command)
+ assert.equal(pending.status,'active');assert.equal(pending.pendingUnload?.requestId,command.requestId)
+ assert.deepEqual(pending.pendingUnload?.blockers.map(item=>item.kind),['native-input','native-input'])
+ assert.ok(journal)
+ await assert.rejects(f.send('new-input-blocked',f.other,false),error=>Reflect.get(error as object,'details')?.reason==='team-draining')
+ f.other.inbox.remove(removed.id)
+ await assert.rejects(teamNativeWorkHost(f.ctx)!.flush(),/撤回写库故障/)
+ gate.release();await f.agent.whenIdle()
+ assert.ok(f.checkpoints.some(input=>input.phase==='turn-end'&&input.snapshot.events.at(-1)?.type==='turn/end'))
+ assert.deepEqual((await rows(f.owner)).map(row=>row.state),['accepted','accepted'])
+ await f.ctx.fiber.dispose()
+
+ const restarted=await nativeHotCausalityFixture(t,{sessionIdPrefix:'archive-restart',persistenceRoot:f.root,restore:restoreInput})
+ const ledger=new TeamNativeWorkService(pool,identity),recover=createTeamNativeUnloadRecovery(restarted.ctx,f.owner,ledger)
+ assert.equal(await recover({...command,requestId:randomUUID()},signal),0)
+ assert.deepEqual(await ledger.pendingForUnload(randomUUID(),command),[])
+ const handler=createIndustryLoadsHandler(f.owner,async()=>loads,recover)
+ const reopened=createIndustryLoadApi((endpoint,input)=>handler(endpoint,input,signal),undefined,journalPort)
+ if(mode==='scheduler'){
+  now+=6_000
+  assert.deepEqual(await loads.advancePendingUnloads(f.owner,signal,undefined,recover),{checked:1,completed:1})
+ }
+ assert.equal((await reopened.recoverUnload()).status,'unloaded')
+ assert.equal(journal,null)
+ const states=(await rows(f.owner)).map(row=>[row.message_id,row.state,!!row.terminal_evidence])
+ assert.deepEqual(states,[[finished.id,'ended',true],[removed.id,'cancelled',true]])
+ assert.deepEqual(await ledger.pendingForUnload(f.owner,command),[])
+ assert.equal(await recover(command,signal),0)
+ for(const input of [finished,removed]){
+  const fixed=nativeInputIdentity(input,Reflect.get(input.source,'rpcId'))
+  await assert.rejects(ledger.continuing(f.owner,[{sessionId:input===finished?f.agent.id:f.other.id,...fixed,nativeRequestId:fixed.nativeRequestId??null}]),{code:'teloa/conflict'})
+ }
+ assert.equal(restarted.ctx.agents.get(f.agent.id),undefined)
+ assert.equal(restarted.ctx.agents.get(f.other.id),undefined)
+ assert.equal(restarted.adapter.requests.length,0)
+ assert.equal((await pool.query('select count(*)::int as count from teloa_industry_load_unload_requests where owner_id=$1',[f.owner])).rows[0].count,1)
 })
 
 test('真实 append 前失败释放登记，append 后调用方抛错保留受理事实',{timeout:20000},async t=>{
@@ -111,9 +174,12 @@ test('编辑发布前失败保留原队列，原请求可重试；取消持久�
 
 test('后台结果未处理不结清，独立新轮次不得误结清旧工作根',{timeout:20000},async t=>{
  let outstanding=true
- const f=await fixture(t,()=>outstanding);f.adapter.scripts.push(textAnswer)
- await f.send('pending-result');await f.agent.whenIdle()
- assert.equal((await rows(f.owner))[0].state,'accepted')
+ const f=await fixture(t,()=>outstanding);f.adapter.scripts.push(toolAnswer,textAnswer)
+ const input=await f.send('pending-result');await f.agent.whenIdle()
+ const [pending]=await rows(f.owner);assert.equal(pending.state,'accepted')
+ const terminal=f.checkpoints.find(point=>point.phase==='turn-end')!;assert.ok(terminal)
+ const fixed={id:pending.id,sessionId:f.agent.id,...nativeInputIdentity(input,'pending-result'),nativeRequestId:'pending-result',accepted:pending.accepted_evidence}
+ assert.equal(recoverTeamNativeWork(terminal.snapshot,[fixed]).size,0)
  // 真实第二次独立输入合并到后续工作轮次，不用公开伪造 turn/end 清理旧根。
  outstanding=false;f.adapter.scripts.push(textAnswer)
  await f.send('next-independent');await f.agent.whenIdle()
