@@ -5,12 +5,12 @@ import {Pool,stopTestContainer} from '../../backend/tests/postgres-test-lifecycl
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Context} from '@deepseek-ai/cordis'
 import {ToolRuntime} from '@deepseek-ai/dsh-tools'
-import {LlmRuntime,ToolCallId,createUserMessage} from '@deepseek-ai/dsh-llm'
+import {LlmRuntime,ToolCallId,createUserMessage,type StreamChunk} from '@deepseek-ai/dsh-llm'
 import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
 import {SessionStore,SessionId} from '@deepseek-ai/dsh-session'
 import type {SessionRequestId} from '@deepseek-ai/dsh-api-session-controller'
 import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
-import {AgentRegistry} from '@deepseek-ai/dsh-agent'
+import {AgentRegistry,type Agent} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
 import {brandString} from '@deepseek-ai/dsh-brand'
 import * as api from '@teloa/backend'
@@ -32,6 +32,12 @@ import {migrateBusinessRecordInputBackfills} from '../../backend/src/work/busine
 import {legacyBusinessRecordInputs} from '../../backend/tests/business-record-input-test-fixture.ts'
 import {createProjectRuntimeAdapters} from '../src/project-runtime-adapters.ts'
 import {parseBusinessImportCsv} from '../../backend/src/work/business-import-csv.ts'
+import {taskArtifactSource} from '../../backend/src/work/artifact-task-source.ts'
+import {assertTaskRunCompletedProof} from '../src/task-run-completed-proof.ts'
+import {taskRunInteractionRequest} from '../src/task-run-interaction.ts'
+import {observeTaskRun} from '../src/task-run-observation.ts'
+import {readSessionEvents} from '../src/session-events.ts'
+import {LoopWorkAdapter,loopText} from './fixtures/native-loop-work-admission.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=>new Date().toISOString()},read='teloa_business_records_read',write='teloa_business_records_write'
@@ -52,8 +58,9 @@ async function fixture(rules:TaskToolArgumentRule[]=[{name:read,anyArguments:tru
  const records=new api.BusinessRecordService(pool,identity,{definitions,warehouse:new api.BusinessWarehouseService(pool,identity),references:new api.BusinessSnapshotReferenceService(pool,identity)})
  const sessions=new Map<string,string>(),inspect=async(_owner:string,sessionId:string)=>({id:sessions.get(sessionId)!,ownerId:owner,sessionId,status:'ready' as const})
  const runs=new api.TaskRunService(pool,identity,inspect,{allowedTools:[],groupContext:(db,owner,task,role)=>readRunGroupContext(db,owner,task,role,undefined,pool),roleGrants:{validate:async rules=>validateReferenceToolRules(rules,employeeTaskRunToolRules([])),recheck:async run=>validateReferenceToolRules(run.argumentRules??[],employeeTaskRunToolRules([]))}}),access=new api.BusinessRecordTaskAccess(pool,runs)
- const work=async(groupWork=false)=>{
+ const work=async(groupWork=false,native=false)=>{
   const ctx=new Context();await ctx.plugin(LlmRuntime);await ctx.plugin(SystemPrompt);await ctx.plugin(ToolRuntime);await ctx.plugin(SessionStore);await ctx.plugin(SessionProjectionRegistry);await ctx.plugin(AgentRegistry);await ctx.plugin(AgentLoop,{agents:[]})
+  const adapter=new LoopWorkAdapter();ctx.llm.registerAdapter(['test'],adapter)
   const sessionId=randomUUID(),{agent}=await ctx.agents.create({sessionId:SessionId(sessionId),agentOptions:{provider:'test',model:'test'}});sessions.set(sessionId,randomUUID())
   const tasks=new api.TaskService(pool,identity),groups=new api.CollaborationService(pool,identity),groupGrants=new api.GroupAgentGrantService(pool,identity.now)
   const group=groupWork?await groups.create(owner,{requestId:randomUUID(),expectedVersion:0,fields:{name:'工单协作',scope,announcement:'',rules:{historyVisibleToNewMembers:true,draftsVisibleInGroup:true,mentionAllAllowed:true},memberRoleIds:[role.id]}}):undefined
@@ -62,19 +69,25 @@ async function fixture(rules:TaskToolArgumentRule[]=[{name:read,anyArguments:tru
   const task=group?(await new api.GroupTaskService(pool,identity,tasks).create(owner,{requestId:randomUUID(),groupId:group.id,messageId:message!.id,expectedGroupVersion:group.version,goal:'按授权维护工单',executionMode:'work',trigger:'routed',routingAttemptVersion:1,assignee:{roleId:role.id,expectedVersion:role.version}})).task:await tasks.create(owner,{requestId:randomUUID(),fields:{title:'维护工单',goal:'按授权创建和维护记录',scope},assignee:{roleId:role.id,expectedVersion:role.version}})
   await new api.ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
   const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1});await runs.claim(owner,{runId:run.id});await runs.record(owner,{runId:run.id,sessionId,nativeRequestId:run.nativeRequestId,evidence:{state:'accepted'}})
-  agent.session.append('turn/start',{turn:0} as never);agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId:brandString<SessionRequestId>(run.nativeRequestId)},content:[{type:'text',text:'按授权维护工单'}]}),{surfaceOp:'append'})
-  let approvalCount=0,modelCount=0;ctx.provide('approval',{request:async()=>{approvalCount++;return 'allowed-once'}});ctx.on('llm/stream',async function*(){modelCount++;throw Error('本用例不发模型')})
+  const instruction=(rpcId?:string)=>createUserMessage({source:{kind:'user',...(rpcId?{rpcId:brandString<SessionRequestId>(rpcId)}:{})},content:[{type:'text',text:'按授权维护工单'}]})
+  if(!native){agent.session.append('turn/start',{turn:0} as never);agent.session.append('user/message',instruction(run.nativeRequestId),{surfaceOp:'append'})}
+  let approvalCount=0;ctx.provide('approval',{request:async()=>{approvalCount++;return 'allowed-once'}})
   const authorization={owner,conversation:(sessionId:string)=>inspect(owner,sessionId),readTaskPolicy:async(id:string)=>runs.toolPolicy(owner,{sessionId:id}),isRoleConversation:async()=>true,isTaskConversation:async()=>true,binding:async()=>undefined,context:async()=>null,scopes:async()=>[{scope,title:'员工记录验收'}]}
   registerTaskToolGuard(ctx,authorization.readTaskPolicy)
-  const ports={...authorization,readTaskPolicyInTransaction:async(db:unknown,id:string)=>runs.toolPolicy(owner,{sessionId:id},db as Parameters<typeof runs.executionAdmissionInTransaction>[0]),recordTask:async(db:unknown,id:string,name:string,args:unknown)=>access.authorize(owner,id,name,args,db?db as Parameters<typeof runs.executionAdmissionInTransaction>[0]:undefined),definitions:async()=>{const db=await pool.connect();try{return await definitions.forScopeVersioned(db,owner,scope)}finally{db.release()}},records}
+  const ports={...authorization,recordTask:async(db:unknown,id:string,name:string,args:unknown,children:readonly string[])=>access.authorize(owner,id,name,args,{allowOrdinary:true,children,...(db?{transaction:db as Parameters<typeof runs.executionAdmissionInTransaction>[0]}:{})}),definitions:async()=>{const db=await pool.connect();try{return await definitions.forScopeVersioned(db,owner,scope)}finally{db.release()}},records}
   registerBusinessRecordTools(ctx,ports)
-  const call=(name:string,args:Record<string,unknown>={},signal:AbortSignal=AbortSignal.timeout(10000))=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(randomUUID()),signal})
-  return {ctx,agent,run,task,sessionId,call,authorization,ports,group,groupGrants,counts:()=>({approvalCount,modelCount})}
+  const call=(name:string,args:Record<string,unknown>={},signal:AbortSignal=AbortSignal.timeout(10000),target=agent)=>ctx.tools.execute({agent:target,name,arguments:args,callId:ToolCallId(randomUUID()),signal})
+  const send=async(rpcId:string|undefined,scripts:Array<readonly StreamChunk[]>,target=agent)=>{adapter.scripts.push(...scripts);target.followup(instruction(rpcId));await target.whenIdle();assert.equal(adapter.scripts.length,0)}
+  return {ctx,agent,run,task,sessionId,call,send,authorization,ports,group,groupGrants,counts:()=>({approvalCount,modelCount:adapter.requests.length})}
  }
  const operation={operation:'create',type:'ticket',title:'待核对工单',summary:'',fields:[{name:'status',value:'待核对'}]}
  return {owner,actor,scope,role,roles,lifecycle,grants,records,runs,access,work,operation,configuration,store,inspect,definitions}
 }
 const body=(value:{content:readonly {type:string;text?:string}[]})=>JSON.parse(value.content.map(c=>c.text??'').join(''))
+function nativeTool(name:string,args:unknown):readonly StreamChunk[]{
+ const id=ToolCallId(randomUUID()),encoded=JSON.stringify(args)
+ return [{type:'block-start',index:0,blockType:'tool-call'},{type:'tool-call-delta',index:0,id,name,argumentsDelta:encoded},{type:'block-end',index:0,block:{type:'tool-call',id,name,arguments:encoded}},{type:'finish',reason:{kind:'tool-calls'}}]
+}
 async function projectWork(f:Awaited<ReturnType<typeof fixture>>,a:Awaited<ReturnType<Awaited<ReturnType<typeof fixture>>['work']>>,t:{after:(fn:()=>unknown)=>void}){
  const project=await new api.ProjectService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{scope:f.scope,title:'受限调查',goal:'保留资料范围',state:'planning',dueDate:null,links:[],references:[]}})
  const members=new ProjectEmployeeService(pool)
@@ -129,6 +142,76 @@ test('执行期间停止会回滚已经写入的整批记录和回执；旧运�
  assert.equal((await f.records.list(f.actor,{scope:f.scope,type:'ticket',limit:10})).items.length,0)
  assert.equal((await pool.query('select 1 from teloa_business_record_batches where owner_id=$1',[f.owner])).rowCount,0)
  assert.equal((await a.call(write,{operations:[f.operation]})).isError,true)
+})
+
+test('真实任务结项后的独立追问按新指令维护记录，撤销写权限后只保留读取',async t=>{
+ const f=await fixture(),a=await f.work(false,true);t.after(()=>a.ctx.fiber.dispose())
+ const create=(title:string)=>({operations:[{...f.operation,title}]})
+ await a.send(a.run.nativeRequestId,[nativeTool(write,create('原任务工单')),loopText])
+ const evidence=observeTaskRun(readSessionEvents(a.agent.session),a.run.nativeRequestId)
+ assert.equal(evidence.state,'ended')
+ const ended=await f.runs.record(f.owner,{runId:a.run.id,sessionId:a.sessionId,nativeRequestId:a.run.nativeRequestId,evidence})
+ const artifacts=new api.ArtifactService(pool,identity,async(owner,source,db)=>({source:await taskArtifactSource(db,owner,source.id,true),sessionIds:[a.sessionId]}))
+ const artifact=await artifacts.create(f.owner,{requestId:randomUUID(),source:await taskArtifactSource(pool,f.owner,a.task.id,false),content:{title:'原工作成果',sections:[{id:'result',title:'结论',text:'原工单已维护'}],snapshotIds:[],note:'本人验收'}})
+ const completed=await new api.TaskTransitions(pool,identity).change(f.owner,{taskId:a.task.id,requestId:randomUUID(),expectedVersion:3,action:'complete',artifact:{id:artifact.artifactId,version:1},note:'本人验收'})
+ const links=new api.TaskRunRuntimeLinkService(pool),interactions=new api.TaskRunInteractionService(f.runs,async(run,db)=>assertTaskRunCompletedProof(run,readSessionEvents(a.agent.session),await links.listInTransaction(db,f.owner,{runId:run.id}),[],{binding:null,continuations:[]}))
+ f.runs.enableCompletedInteractions(async(owner,id,db)=>{
+  const interaction=await interactions.read(owner,id,db)
+  if(!interaction)return null
+  const requestId=taskRunInteractionRequest(readSessionEvents(a.agent.session),interaction.run)
+  return {...interaction,...(requestId?{requestId}:{})}
+ })
+ assert.equal((await a.call(write,create('无新指令'))).isError,true)
+ await a.send(randomUUID(),[nativeTool(write,create('独立追问工单')),loopText])
+ const batches=(await pool.query('select source from teloa_business_record_batches where owner_id=$1 order by created_at',[f.owner])).rows
+ assert.equal(batches.length,2)
+ assert.ok(batches.every(row=>row.source.sessionId===a.sessionId))
+ assert.notEqual(batches[0]!.source.messageId,batches[1]!.source.messageId)
+ assert.deepEqual(await f.runs.get(f.owner,{runId:a.run.id}),ended)
+ assert.equal((await pool.query('select version from teloa_tasks where id=$1',[a.task.id])).rows[0].version,completed.version)
+ const paused=(await f.lifecycle.change(f.owner,{roleId:f.role.id,expectedVersion:f.role.version,action:'pause',reason:'撤销写权限'})).role
+ const updated=await f.grants.change(f.owner,{roleId:f.role.id,expectedRoleVersion:paused.version,action:'save',rules:[{name:read,anyArguments:true,allowed:[]}]})
+ await f.lifecycle.change(f.owner,{roleId:f.role.id,expectedVersion:updated.roleVersion,action:'resume',reason:'只读'})
+ await a.send(randomUUID(),[nativeTool(write,create('未获授权的工单')),nativeTool(read,{mode:'list',type:'ticket'}),loopText])
+ const results=readSessionEvents(a.agent.session).filter(event=>event.type==='tool/result'&&!event.data.message.isError&&event.data.message.content.some(part=>part.type==='text'&&part.text.includes('独立追问工单')))
+ assert.ok(results.length,'保留获准的记录读取')
+ assert.deepEqual((await f.records.list(f.actor,{scope:f.scope,type:'ticket',limit:10})).items.map(item=>item.title).sort(),['原任务工单','独立追问工单'].sort())
+})
+
+test('登记在真实 Run 下的子 Agent 可维护记录并继承父项目来源，结束或未登记均拒绝',async t=>{
+ const f=await fixture(),a=await f.work();t.after(()=>a.ctx.fiber.dispose())
+ const p=await projectWork(f,a,t)
+ const adapters=createProjectRuntimeAdapters(a.ctx,{
+  owner:f.owner,pool,runs:async()=>f.runs,
+  conversations:{
+   snapshotBySession:async(owner,id)=>({...await f.inspect(owner,id),title:'项目任务',purpose:'task-run',requestedSessionId:id,scopeIds:['general'],version:1,createdAt:identity.now()}),
+   repository:{read:async()=>[],write:async()=>{throw Error('本用例不写入会话目录')}},
+  },
+  links:new api.ObjectConversationService(pool,f.inspect,identity.now),resources:p.resources,roleMemories:async()=>new api.RoleMemoryService(pool,identity),
+ })
+ p.runtime.ports.inspect=adapters.inspect;p.runtime.ports.inspectInTransaction=adapters.inspectInTransaction
+ const child=async(parent:Agent)=>{
+  const id=SessionId(randomUUID())
+  return (await a.ctx.agents.create({sessionId:id,parentAgent:parent,meta:{origin:'subagent',parentSession:parent.id,delegationDepth:(parent.session.header.delegationDepth??0)+1},agentOptions:{provider:'test',model:'test'}})).agent
+ }
+ const children=new api.TaskRunSubagentService(pool,identity),worker=await child(a.agent),reservationId=randomUUID()
+ await children.reserve(f.owner,{runId:a.run.id,reservationId,limit:3})
+ await children.bind(f.owner,{reservationId,childSessionId:worker.id,depth:1})
+ const prepared=await p.runtime.prepare(f.owner,{sessionId:worker.id,messageId:randomUUID(),query:'核对项目工单'})
+ assert.ok(prepared)
+ await a.send(undefined,[nativeTool(write,{operations:[f.operation]}),loopText],worker)
+ const [saved]=(await f.records.list(f.actor,{scope:f.scope,type:'ticket',limit:10})).items
+ assert.ok(saved)
+ const savedSource=(await pool.query('select source from teloa_business_record_batches where owner_id=$1',[f.owner])).rows[0].source
+ assert.equal(savedSource.sessionId,worker.id)
+ assert.equal((await pool.query('select source_restricted from teloa_business_object_snapshots where owner_id=$1 and object_id=$2',[f.owner,saved.id])).rows[0].source_restricted,true,'即使子 Agent 未读取项目资料，父级实际用过的来源仍保留')
+ const other=await f.work();t.after(()=>other.ctx.fiber.dispose())
+ assert.equal((await other.call(read,{mode:'get',type:'ticket',id:saved.id})).isError,true)
+ await children.settle(f.owner,{childSessionId:worker.id,stopReason:'completed'})
+ assert.equal((await a.call(read,{mode:'list',type:'ticket'},undefined,worker)).isError,true)
+ const unregistered=await child(a.agent)
+ await a.send(undefined,[nativeTool(write,{operations:[{...f.operation,title:'未登记写入'}]}),loopText],unregistered)
+ assert.equal((await f.records.list(f.actor,{scope:f.scope,type:'ticket',limit:10})).items.length,1)
 })
 
 test('六连接池并发工作完成写入，不在提交事务内另借连接核验本人目录',async t=>{

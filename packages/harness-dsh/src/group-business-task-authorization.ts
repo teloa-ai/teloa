@@ -1,4 +1,5 @@
 import type {ToolExecution} from '@deepseek-ai/dsh-tools'
+import type {Session} from '@deepseek-ai/dsh-session'
 import type {GroupTaskBusinessGrant} from '@teloa/backend'
 import {WorkError} from '@teloa/contract'
 import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
@@ -20,9 +21,9 @@ export async function authorizeGroupBusinessTask(ports:GroupBusinessTaskAuthoriz
  if(selected.length!==1||!selected[0]!.title.trim())throw new WorkError('teloa/forbidden','当前本人已无权访问该业务。')
  return {scope:grant.scope,title:selected[0]!.title,actor:{ownerId:ports.owner,scopeIds:[grant.scope]},fingerprint:grant.fingerprint,task:grant}
 }
-/** 活动追加不替换原 Run 的指令身份。 */
-export function readGroupBusinessTaskInstruction(exec:Pick<ToolExecution,'agent'>,grant:Pick<GroupTaskBusinessGrant,'nativeRequestId'>):ConversationInstructionIdentity{
- const session=exec.agent!.session,event=readSessionEvents(session).find(row=>row.type==='user/message'&&row.surfaceOp==='append'&&(row.data as {source?:{rpcId?:string}}).source?.rpcId===grant.nativeRequestId)
+/** 活动追加不替换原 Run 的指令身份，独立追问由当前获准的新请求决定。 */
+export function readTaskBusinessInstruction(session:Session,grant:Pick<GroupTaskBusinessGrant,'nativeRequestId'>):ConversationInstructionIdentity{
+ const event=readSessionEvents(session).find(row=>row.type==='user/message'&&row.surfaceOp==='append'&&row.data.source.kind==='user'&&'rpcId'in row.data.source&&row.data.source.rpcId===grant.nativeRequestId)
  if(!event||event.type!=='user/message')throw new WorkError('teloa/forbidden','原工作输入不可核对。')
  return {sessionId:session.id,messageId:event.data.id,seq:event.seq}
 }

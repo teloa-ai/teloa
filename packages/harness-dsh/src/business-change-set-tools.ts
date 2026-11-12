@@ -5,7 +5,7 @@ import {WorkError,taskInput,readBusinessChangeSetApply,readBusinessChangeSetPrep
 import type {BusinessChangeSetService,GroupTaskBusinessGrant} from '@teloa/backend'
 import {authorizeBusinessConversation,type BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
 import {readConversationInstructionIdentity,type ConversationInstructionIdentity} from './conversation-instruction-identity.ts'
-import {authorizeGroupBusinessTask,readGroupBusinessTaskInstruction} from './group-business-task-authorization.ts'
+import {authorizeGroupBusinessTask,readTaskBusinessInstruction} from './group-business-task-authorization.ts'
 import type {TaskToolPolicyReader} from './task-tool-guard.ts'
 import {businessRecordBatchProtocol,businessRecordOperationsParameter} from './business-record-batch-schema.ts'
 export type BusinessChangeSetToolsPorts=BusinessConversationAuthorizationPorts&{
@@ -46,7 +46,7 @@ export function registerBusinessChangeSetTools(ctx:Context,ports:BusinessChangeS
  /** 任务 Run 的指令身份是宿主提交的那条原 Run 输入（按原生请求身份定位），活动追加不改变它。 */
  const instructionOf=(exec:Pick<ToolExecution,'agent'>,current:Current):ConversationInstructionIdentity=>{
   if(!current.task)return readConversationInstructionIdentity(exec.agent!)
-  return readGroupBusinessTaskInstruction(exec,current.task)
+  return readTaskBusinessInstruction(exec.agent!.session,current.task)
  }
  const fixed=new WeakMap<ToolExecution,{current:Current;instruction:ConversationInstructionIdentity;input:unknown}>()
  const input=(name:string,args:unknown,current:Current,instruction:ReturnType<typeof readConversationInstructionIdentity>)=>{

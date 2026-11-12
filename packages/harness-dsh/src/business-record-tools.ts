@@ -7,13 +7,13 @@ import {assertBusinessRecordFieldValue,type BusinessDefinitionBundleVersioned,ty
 import {authorizeBusinessConversation,type BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
 import {readConversationInstructionIdentity,type ConversationInstructionIdentity} from './conversation-instruction-identity.ts'
 import {businessRecordBatchProtocol,businessRecordFieldValueProtocol,businessRecordOperationsParameter} from './business-record-batch-schema.ts'
-import {authorizeGroupBusinessTask,readGroupBusinessTaskInstruction,type GroupBusinessTaskAuthorizationPorts} from './group-business-task-authorization.ts'
+import {authorizeGroupBusinessTask,readTaskBusinessInstruction,type GroupBusinessTaskAuthorizationPorts} from './group-business-task-authorization.ts'
+import {resolveSessionLineage} from './subagent-lineage.ts'
 
 export const businessRecordToolNames=['teloa_business_records_read','teloa_business_records_write'] as const
 type Actor={ownerId:string;scopeIds:string[];sessionId?:string}
 export type BusinessRecordToolsPorts=BusinessConversationAuthorizationPorts&GroupBusinessTaskAuthorizationPorts&{
- readTaskPolicyInTransaction?:(db:unknown,sessionId:string,signal:AbortSignal)=>ReturnType<BusinessConversationAuthorizationPorts['readTaskPolicy']>
- recordTask?:(db:unknown,sessionId:string,name:string,args:unknown)=>Promise<BusinessRecordTaskGrant>
+ recordTask?:(db:unknown,sessionId:string,name:string,args:unknown,children:readonly string[])=>Promise<BusinessRecordTaskGrant|null>
  /** 只读当前已采用来源；生产装配在自己的只读事务中调用 forScopeVersioned。 */
  definitions:(actor:Actor,scope:string)=>Promise<BusinessDefinitionBundleVersioned[]>
  records:Pick<BusinessRecordService,'list'|'get'|'batch'|'batchReceipt'|'recentBatches'>
@@ -75,23 +75,36 @@ function uniqueValueRules(definitions:readonly (BusinessObjectTypeDefinition|Bus
 /** 复用官方 exec 冻结参数与确认生命周期；WeakMap 只保存本次审批的身份和只读核验摘要。 */
 export function registerBusinessRecordTools(ctx:Context,ports:BusinessRecordToolsPorts){
  const authorizeScope=async(exec:Pick<ToolExecution,'agent'|'signal'>&Partial<Pick<ToolExecution,'name'|'arguments'>>,db:unknown=null)=>{
-  const policy=exec.agent?await (db&&ports.readTaskPolicyInTransaction?ports.readTaskPolicyInTransaction(db,exec.agent.session.id,exec.signal):ports.readTaskPolicy(exec.agent.session.id,exec.signal)):null
-  if(policy===null){const current=await authorizeBusinessConversation(ports,exec,'本地业务记录',db);return {...current,actor:{...current.actor,sessionId:exec.agent!.session.id},task:undefined}}
-  if(ports.recordTask){
-   const sessionId=exec.agent!.session.id,name=exec.name??read
-   if(exec.agent!.session.header.origin==='subagent'||policy.stopRequested||!policy.allowedTools.includes(name))throw new WorkError('teloa/forbidden','本次工作没有当前业务记录操作权限。')
-   const task=await ports.recordTask(db,sessionId,name,exec.arguments??{})
-   if(task.ownerId!==ports.owner||task.sessionId!==sessionId||task.nativeRequestId!==policy.nativeRequestId||!task.title.trim())throw new WorkError('teloa/forbidden','本次工作或业务范围已变化。')
-   task.assertCurrent();exec.signal.throwIfAborted()
-   return {scope:task.scope,title:task.title,actor:{ownerId:ports.owner,scopeIds:[task.scope],sessionId},fingerprint:task.fingerprint,task}
+  if(exec.agent){
+   const session=exec.agent.session
+   if(ports.recordTask){
+    if(ctx.agents.get(session.id)!==exec.agent)throw new WorkError('teloa/forbidden','当前调用没有真实工作会话。')
+    const {root,ancestors}=resolveSessionLineage(ctx,session)
+    const children=ancestors.length?[session.id,...ancestors.slice(0,-1)]:[]
+    const task=await ports.recordTask(db,root.id,exec.name??read,exec.arguments??{},children)
+    if(task){
+     if(task.ownerId!==ports.owner||task.sessionId!==root.id||!task.title.trim())throw new WorkError('teloa/forbidden','本次工作或业务范围已变化。')
+     task.assertCurrent();exec.signal.throwIfAborted()
+     return {scope:task.scope,title:task.title,actor:{ownerId:ports.owner,scopeIds:[task.scope],sessionId:session.id,...(ancestors.length?{ancestorSessionIds:ancestors}:{})},fingerprint:task.fingerprint,task,root}
+    }
+    if(ancestors.length)throw new WorkError('teloa/forbidden','子 Agent 没有当前业务工作授权。')
+   }else if(!db){
+    const policy=await ports.readTaskPolicy(session.id,exec.signal)
+    if(policy!==null){
+     if(exec.name!==undefined&&exec.name!==read)throw new WorkError('teloa/forbidden','群工作只能准备业务修改草稿，并由本人采用；不能直接写入记录。')
+     const current=await authorizeGroupBusinessTask(ports,{...exec,name:read},policy)
+     return {...current,actor:{...current.actor,sessionId:session.id},root:session}
+    }
+   }
   }
-  if(exec.name!==undefined&&exec.name!==read)throw new WorkError('teloa/forbidden','群工作只能准备业务修改草稿，并由本人采用；不能直接写入记录。')
-  const current=await authorizeGroupBusinessTask(ports,{...exec,name:read},policy)
-  return {...current,actor:{...current.actor,sessionId:exec.agent!.session.id}}
+  const current=await authorizeBusinessConversation(ports,exec,'本地业务记录',db)
+  return {...current,actor:{...current.actor,sessionId:current.sessionId},task:undefined,root:undefined}
  }
  const authorize=async(exec:Pick<ToolExecution,'agent'|'signal'|'name'>&Partial<Pick<ToolExecution,'arguments'>>,db:unknown=null)=>{
   const current=await authorizeScope(exec,db)
-  return {...current,instruction:current.task?readGroupBusinessTaskInstruction(exec,current.task):readConversationInstructionIdentity(exec.agent!)}
+  const parentInstruction=current.task?readTaskBusinessInstruction(current.root,current.task):undefined
+  const instruction=parentInstruction?.sessionId===exec.agent!.session.id?parentInstruction:readConversationInstructionIdentity(exec.agent!)
+  return {...current,instruction}
  }
  type Authorized=Awaited<ReturnType<typeof authorize>>
  const types=async(current:Pick<Authorized,'actor'|'scope'>)=>{

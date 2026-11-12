@@ -2507,8 +2507,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   resources.beforeDatabaseClose(()=>{stopBusinessResponsibilityTools()})
   resources.beforeDatabaseClose(registerBusinessRecordTools(toolRegistrationContext,{
    ...businessConversationAuthorization,
-   readTaskPolicyInTransaction:async(db,id,signal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id},db as Parameters<TaskRunService['executionAdmissionInTransaction']>[0])},
-   recordTask:async(db,sessionId,name,args)=>new BusinessRecordTaskAccess((await resources.database()).pool,await runService()).authorize(owner,sessionId,name,args,db?db as Parameters<TaskRunService['executionAdmissionInTransaction']>[0]:undefined),
+   recordTask:async(db,sessionId,name,args,children)=>new BusinessRecordTaskAccess((await resources.database()).pool,await runService()).authorize(owner,sessionId,name,args,{allowOrdinary:true,children,...(db?{transaction:db as Parameters<TaskRunService['executionAdmissionInTransaction']>[0]}:{})}),
    groupTask:async(_db,sessionId)=>readGroupTaskBusinessGrant((await resources.database()).pool,owner,sessionId),
    definitions:async(actor,scope)=>{
     // 即时授权在checkout前完成；审批不持连接，定义只从已采用来源读取。

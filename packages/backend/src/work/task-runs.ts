@@ -787,6 +787,13 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    await db.query('commit');return run
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
+ /** 只返回已实际受理的独立追问。调用方持有同一事务时可保留当前工作授权。 */
+ async acceptedCompletedInteractionInTransaction(db:PoolClient,owner:string,sessionId:string,runId:string){
+  const interaction=await this.interactionReader?.(owner,sessionId,db)
+  if(interaction?.run.id!==runId||!interaction.requestId)return null
+  interaction.lease.assertCurrent()
+  return {...interaction,requestId:interaction.requestId}
+ }
  /** 仅宿主配置可以提供工具清单。普通会话返回 null；任何已受控会话不能因结束而放开。 */
  async toolPolicy(owner:string,input:unknown,transactionDb?:PoolClient):Promise<{allowedTools:string[];nativeRequestId?:string;argumentRules?:TaskToolArgumentRule[];currentArgumentRules?:readonly TaskToolArgumentRule[];interactive?:true;employee?:true;stopRequested?:boolean;textOnly?:boolean;selfAuthorizedTools?:readonly string[]}|null>{
   actor(owner);const row=taskInput(input,['sessionId']);if(!session(row.sessionId))throw new WorkError('teloa/invalid-input','会话身份无效。')
@@ -802,7 +809,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    const denied={allowedTools:[],nativeRequestId:run.nativeRequestId,...employee,...(textOnly?{textOnly:true}:{})}
    if(run.stopRequestedAt!==null){await manage('commit');return {...denied,stopRequested:true,...(run.argumentRules===undefined?{}:{argumentRules:run.argumentRules})}}
    if(run.state==='ended'&&this.interactionReader){
-    try{const interaction=await this.interactionReader(owner,run.sessionId,db);if(interaction?.run.id!==run.id||!interaction.requestId){await manage('commit');return denied}interaction.lease.assertCurrent();await manage('commit');return {allowedTools:[...interaction.allowedTools],nativeRequestId:interaction.requestId,interactive:true,...employee,...(interaction.originalRules===undefined?{}:{argumentRules:[...interaction.originalRules]}),...(interaction.currentRules===undefined?{}:{currentArgumentRules:interaction.currentRules})}}
+    try{const interaction=await this.acceptedCompletedInteractionInTransaction(db,owner,run.sessionId,run.id);if(!interaction){await manage('commit');return denied}await manage('commit');return {allowedTools:[...interaction.allowedTools],nativeRequestId:interaction.requestId,interactive:true,...employee,...(interaction.originalRules===undefined?{}:{argumentRules:[...interaction.originalRules]}),...(interaction.currentRules===undefined?{}:{currentArgumentRules:interaction.currentRules})}}
     catch(error){if(error instanceof WorkError&&['teloa/conflict','teloa/forbidden','teloa/version-conflict'].includes(error.code)){await manage('rollback');return denied}throw error}
    }
    if(run.state==='prepared'||run.state==='ended'||run.state==='withdrawn'||run.state==='configuration_failed'||run.state==='submission_unknown'){await manage('commit');return denied}

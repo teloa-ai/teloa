@@ -7,7 +7,7 @@ import {initializeBusinessRecordInputBackfills,recordBusinessRecordInputCapture,
 import type {MemoryInputHistory} from './role-memory-input-backfill.ts'
 import {readBusinessChangeInputs,type ChangeInputExclusion} from './business-change-sources.ts'
 
-export type BusinessRecordSourceActor={ownerId:string;scopeIds:string[];sessionId?:string}
+export type BusinessRecordSourceActor={ownerId:string;scopeIds:string[];sessionId?:string;ancestorSessionIds?:readonly string[]}
 export type BusinessRecordSourceAdmission={sessionId?:string;reference:BusinessObjectReference|{kind:'business-change';scope:string;id:string};projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}
 type Authority=(db:PoolClient,owner:string,input:BusinessRecordSourceAdmission)=>Promise<void>
 const authorities=new WeakMap<Pool,Map<string,Authority>>()
@@ -59,12 +59,12 @@ export async function saveBusinessRecordSources(db:PoolClient,owner:string,ref:B
 export function mergeBusinessRecordSources(sources:ArtifactProvenance[]):ArtifactProvenance{
  return readDerivedSourceProvenance({projects:[...new Map(sources.flatMap(s=>s.projects).map(s=>[JSON.stringify(s),s])).values()],parents:[...new Map(sources.flatMap(s=>s.parents).map(s=>[s.artifactId+':'+s.version,s])).values()],resources:uniqueDerivedResources(sources.flatMap(s=>s.resources??[]))})
 }
-export async function captureBusinessRecordInputs(db:Pick<PoolClient,'query'>,owner:string,scope:string,sessionId?:string,before?:Date,history?:MemoryInputHistory,excludeChange?:ChangeInputExclusion):Promise<ArtifactProvenance>{
+export async function captureBusinessRecordInputs(db:Pick<PoolClient,'query'>,owner:string,scope:string,sessionId?:string,before?:Date,history?:MemoryInputHistory,excludeChange?:ChangeInputExclusion,ancestors:readonly string[]=[]):Promise<ArtifactProvenance>{
  if(!sessionId)return empty()
  const hasRuns=(await db.query("select to_regclass('teloa_task_runs') as present")).rows[0]?.present
- const run=hasRuns?(await db.query('select task_id,task_version from teloa_task_runs where owner_id=$1 and session_id=$2 and ($3::timestamptz is null or created_at<=$3) order by created_at desc,id desc limit 1',[owner,sessionId,before??null])).rows[0]:undefined
+ const run=hasRuns?(await db.query('select task_id,task_version from teloa_task_runs where owner_id=$1 and session_id=$2 and ($3::timestamptz is null or created_at<=$3) order by created_at desc,id desc limit 1',[owner,ancestors.at(-1)??sessionId,before??null])).rows[0]:undefined
  const source:SavedArtifactSource=run?{kind:'task',id:run.task_id,scope,title:'业务记录来源',version:run.task_version+' · 工作'}:{kind:'session',id:sessionId,scope,title:'业务记录来源',version:'会话'}
- return captureWorkSourceProvenance(db,owner,source,[sessionId],before,history,excludeChange)
+ return captureWorkSourceProvenance(db,owner,source,[sessionId,...ancestors],before,history,excludeChange)
 }
 /** 记录或草稿已进入旧上下文，即使后续没有成果标记，也必须在模型发送前重新准入。 */
 export async function authorizeBusinessRecordInputHistory(pool:Pool,db:PoolClient,owner:string,sessionId:string):Promise<number>{
@@ -93,10 +93,12 @@ export class BusinessRecordSourceService{
  async project(db:PoolClient,actor:BusinessRecordSourceActor):Promise<string|null|undefined>{
   if(!actor.sessionId)return undefined
   if(!(await db.query("select to_regclass('teloa_project_conversation_memberships') as present")).rows[0]?.present)return null
-  return (await db.query('select project_id from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2',[actor.ownerId,actor.sessionId])).rows[0]?.project_id??null
+  const sessions=[actor.sessionId,...actor.ancestorSessionIds??[]]
+  return (await db.query('select project_id from teloa_project_conversation_memberships where owner_id=$1 and session_id=any($2::text[]) order by array_position($2::text[],session_id) limit 1',[actor.ownerId,sessions])).rows[0]?.project_id??null
  }
  async capture(db:PoolClient,actor:BusinessRecordSourceActor,scope:string,sessionId?:string,before?:Date):Promise<ArtifactProvenance>{
-  return captureBusinessRecordInputs(db,actor.ownerId,scope,sessionId,before)
+  // 子 Agent 使用自己的来源账本，同时保留沿已核验父链传入的资料限制。
+  return captureBusinessRecordInputs(db,actor.ownerId,scope,sessionId,before,undefined,undefined,actor.ancestorSessionIds)
  }
  async authorize(db:PoolClient,actor:BusinessRecordSourceActor,reference:BusinessRecordSourceAdmission['reference'],source:ArtifactProvenance):Promise<void>{
   const provenance=await this.resolveAccess(db,actor.ownerId,source)

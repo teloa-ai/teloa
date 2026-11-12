@@ -209,7 +209,7 @@ test('记录工具在batch事务回调再次复核当前权限，撤权后不提
  for(const revoke of [false,true]){
   const f=await fixture();t.after(()=>f.ctx.fiber.dispose())
   const db={},batch=f.ports.records.batch;let checks=0
-  f.ports.readTaskPolicyInTransaction=async(value)=>{assert.equal(value,db);return null}
+  f.ports.recordTask=async value=>{if(value!==null)assert.equal(value,db);return null}
   f.ports.inTransaction=async value=>{assert.equal(value,db);checks++;return {...f.ports,scopes:async()=>revoke?[]:[{scope:'sales',title:'销售'}]}}
   f.ports.records.batch=async(actor,input,source,assertCurrent)=>{assert.ok(assertCurrent);await assertCurrent(db as never);return batch(actor,input,source)}
   const result=await f.call(write,{operations:[operation]})
