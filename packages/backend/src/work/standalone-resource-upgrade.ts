@@ -7,6 +7,7 @@ import type {IndustryLoadRecord} from './industry-loads.ts'
 import type {IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 import {detachTableByKind,presentTables} from './industry-load-retire.ts'
 import {industryUpgradePlanBlockers} from './industry-upgrade-plans.ts'
+import {assertStandaloneMcpReplacement} from './industry-upgrade-runs.ts'
 import {readIndustryExecutionToolDefinition} from './industry-execution-tool-source.ts'
 import {previewIndustrySkillUpgrade} from './industry-skill-upgrade.ts'
 import {planSelectedLoad} from './plan-industry-selection.ts'
@@ -86,6 +87,7 @@ export async function prepareStandaloneResourceUpgrade(db:PoolClient,owner:strin
    where p.owner_id=$1 and ${planSelectedLoad()}=$2 and p.state<>'archived' order by p.id${lock?' for update of p':''}`,[owner,current.id])).rows:[]
  const blockers=await industryUpgradePlanBlockers(db,owner,current.id,tables)
  if(blockers.length)throw new WorkError('teloa/conflict','此自动化仍有尚未固定执行版本或结果未知的工作，请先处理这些工作。',{blockers})
+ await assertStandaloneMcpReplacement(db,owner,current,choices)
  const skills=await previewIndustrySkillUpgrade(db,owner,current,{id:original.id,hash:original.hash},choices,lock,employee?{snapshot:employee.snapshot,carriedFrom:carried}:undefined)
  return {choices,carried,detach,tables,plans,skills,sourceChange,dependenciesChanged,plansToPause:plans.filter(plan=>plan.state==='active'&&!plan.trigger_retirement).length,
   connectionsToPrepare:candidate.resources.filter(resource=>connectorKinds.some(kind=>kind===resource.kind)&&

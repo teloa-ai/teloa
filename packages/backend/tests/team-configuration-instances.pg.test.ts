@@ -22,6 +22,11 @@ import {RoleReadinessService} from '../src/work/role-readiness.ts'
 import type {RoleIndustryConnectionReadiness} from '../src/work/role-industry-connection-readiness.ts'
 import {PlanService} from '../src/work/plans.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
+import {BusinessScopeService} from '../src/work/business-scopes.ts'
+import {listMarketLibraryAdoptions} from '../src/work/market-configuration-adoptions.ts'
+import {ObjectConversationService} from '../src/work/object-conversations.ts'
+import {TaskRunService} from '../src/work/task-runs.ts'
+import {TaskService} from '../src/work/tasks.ts'
 import {applicationPackage} from './fixtures/application-package.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
@@ -45,9 +50,11 @@ import {createTeamConfigurationApi} from '../../client/ui-workbench/src/client/t
 import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
 import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
+import {createMarketLibraryHandler} from '../../harness-dsh/src/market-library.ts'
 import {createIndustryLoadApi} from '../../client/ui-workbench/src/client/industry-load-api.ts'
+import {createMarketLibraryApi} from '../../client/ui-workbench/src/client/market-library-api.ts'
 import {createIndustryDataSourceReadiness} from '../../harness-dsh/src/industry-data-source-readiness.ts'
-import {createIndustryMcpReadiness} from '../../harness-dsh/src/industry-mcp-readiness.ts'
+import {createIndustryMcpReadiness,employeeMcpToolRules,narrowEmployeeMcpToolRules} from '../../harness-dsh/src/industry-mcp-readiness.ts'
 import {SecurityAlertHttpSource} from '../../harness-dsh/src/security-alert-source.ts'
 import {SecurityActionHttpAdapter} from '../../harness-dsh/src/security-action-http-adapter.ts'
 
@@ -111,6 +118,99 @@ async function extensionVersions(){
  return {owner,market,loads,spaces,api,importPack,load,upgrade,install,register,prepare,effects:()=>effects}
 }
 const extensionConflict=(error:unknown)=>error instanceof WorkError&&error.code==='teloa/conflict'&&error.details?.reason==='plugin-version-conflict'
+
+test('独立连接和扩展批量采用、换版及回退，核对员工授权、在途运行和宿主冲突',async()=>{
+ const f=await extensionVersions(),scope='Audit',outside='Operations',firstVersion='1.0.0',nextVersion='2.0.0'
+ const actor={ownerId:f.owner,scopeIds:[scope,outside]},space=await f.spaces.current(f.owner)
+ for(const team of actor.scopeIds)await BusinessScopeService.ensure(pool,f.owner,{scope:team,title:team,kind:'domain',spaceId:space.id})
+ const library=new MarketLibraryService(pool,f.market,identity,listMarketLibraryAdoptions),history=new TeamConfigurationRevisionService(pool)
+ const handler=createMarketLibraryHandler(f.owner,async()=>library,async()=>f.loads),api=createMarketLibraryApi(handler)
+ const initialTool=mcpToolFullName('logs','search'),nextTool=mcpToolFullName('logs_v2','search')
+ const mcp=new IndustryMcpConnectionService(pool,identity,f.loads,new IndustryMcpConnectionSource(f.market,f.loads),
+  createIndustryMcpReadiness(()=>[{name:initialTool},{name:nextTool}],identity.now))
+ const install=async(version:string,serverName:string)=>{
+  const entries=[['mcp',serverName==='logs'?definitions.mcp:{...definitions.mcp,serverName}],['plugin',{...definitions.plugin,version}]] as const
+  const file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
+  const manifest={format:'teloa.business-package/v5',id:'audit-connections',identity:{namespace:'example',name:'audit-connections'},
+   title:'审计连接',scope:'publisher',domain:'audit',description:'连接和平台扩展',version,relations:[],entrypoints:[],
+   resources:entries.map(([kind])=>({id:kind,identity:{namespace:'example.audit',name:kind},kind,title:kind,version,required:true,source:{kind:'local',path:kind+'.json'}}))}
+  const {content}=await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'审计连接'},
+   manifestPath:'teloa.json',files:[file('teloa.json',manifest),...entries.map(([kind,definition])=>file(kind+'.json',definition))],references:[]})
+  const receipt=await api.install({contentId:content.id,contentHash:content.hash},['mcp','plugin'])
+  return receipt.resources.map(({entry})=>entry.id)
+ }
+ const initial=await install(firstVersion,'logs'),next=await install(nextVersion,'logs_v2')
+ assert.deepEqual((await f.loads.list(f.owner,{})).items,[])
+ const prepare=(ids:string[])=>api.teamResourceAdoptions.preview(scope,ids)
+ const commit=(ids:string[],previewHash:string)=>api.teamResourceAdoptions.prepare(scope,ids,previewHash)
+ const current=()=>history.current(actor,{scope})
+ const first=await commit(initial,(await prepare(initial)).previewHash)
+ const itemFor=async(receipt:typeof first,kind:'mcp'|'plugin')=>{
+  const items=await Promise.all(receipt.items.map(async item=>({item,load:await f.loads.get(f.owner,{loadId:item.loadId})})))
+  return items.find(({load})=>load.standaloneResourceId===kind)!.item
+ }
+ const connect=async(receipt:typeof first)=>{
+  const {loadId,itemInstanceId}=await itemFor(receipt,'mcp')
+  const saved=await mcp.instantiate(f.owner,{requestId:randomUUID(),loadId,itemInstanceId})
+  return mcp.connect(f.owner,{requestId:randomUUID(),instanceId:saved.id,expectedRevision:saved.revision},new AbortController().signal)
+ }
+ assert.deepEqual((await mcp.list(f.owner,{})).items,[]);assert.equal(f.effects(),0)
+ const role=await new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{kind:'employee',name:'审计员',scopes:[scope],
+  duty:'查日志',dataScope:'审计业务',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility}},{state:'paused'})
+ const candidates=(db:Parameters<typeof mcp.activeToolRulesForRoleInTransaction>[0],selected=scope)=>employeeMcpToolRules(mcp,db,f.owner,role.id,selected,()=>[])
+ const grants=new RoleToolGrantService(pool,identity.now,async(db,_owner,_role,rules)=>assert.deepEqual(rules,await candidates(db)))
+ assert.equal((await grants.get(f.owner,{roleId:role.id})).grant,null)
+ const connected=await connect(first),rule={name:initialTool,anyArguments:true,allowed:[]}
+ const grant=await grants.change(f.owner,{roleId:role.id,expectedRoleVersion:role.version,action:'save',rules:[rule]})
+ const {role:active}=await new RoleLifecycleService(pool,identity).change(f.owner,{roleId:role.id,expectedVersion:grant.roleVersion,action:'resume',reason:'工具授权已核对'})
+ const task=await new TaskService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{title:'核对日志',goal:'查询审计日志',scope},
+  assignee:{roleId:role.id,expectedVersion:active.version}})
+ const sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,sessionId,ownerId:f.owner,status:'ready'})
+ await new ObjectConversationService(pool,inspect,identity.now).change(f.owner,{requestId:randomUUID(),kind:'task',objectId:task.id,
+  expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
+ const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{
+  narrow:async(rules,_knowledge,context)=>narrowEmployeeMcpToolRules(rules,await candidates(context.db,context.scope)),
+  validate:async(rules,_knowledge,context)=>assert.deepEqual(rules,await candidates(context.db,context.scope)),recheck:async()=>{},
+ }})
+ const beforeRun=await prepare(next)
+ const run=await runs.prepare(f.owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,
+  expectedRoleVersion:active.version,sessionId,expectedLinkVersion:1},async()=>[])
+ assert.deepEqual(run.allowedTools,[initialTool])
+ const before=await current()
+ const activeWork=(error:unknown)=>error instanceof WorkError&&error.details?.reason==='market-connection-active-work'
+ await assert.rejects(prepare(next),activeWork)
+ await assert.rejects(handler('market-library/adopt-team-resources',{scope,entryIds:next,requestId:randomUUID(),previewHash:beforeRun.previewHash}),activeWork)
+ assert.deepEqual(await current(),before)
+ await runs.withdraw(f.owner,{runId:run.id})
+ const other=await f.load(await f.importPack('Secondary',firstVersion,firstVersion))
+ await assert.rejects(prepare(next),extensionConflict)
+ assert.deepEqual(await current(),before)
+ await f.loads.unload(f.owner,{requestId:randomUUID(),loadId:other.id,expectedMappingHash:other.mappingHash})
+ const preview=await prepare(next)
+ assert.ok(preview.items.every(item=>item.currentVersion===firstVersion&&item.connectionsToPrepare===1))
+ const switched=await commit(next,preview.previewHash)
+ assert.equal((await mcp.get(f.owner,{instanceId:connected.id})).state,'detached')
+ const adopted=(await library.list(f.owner,{})).moduleAdoptions?.filter(item=>item.scope===scope).map(item=>[item.kind,item.version])
+ assert.deepEqual(adopted?.sort(),[['mcp',nextVersion],['plugin',nextVersion]])
+ const changed=await connect(switched)
+ const db=await pool.connect()
+ try{
+  await db.query('begin')
+  assert.deepEqual(await candidates(db,outside),[])
+  const scoped=await candidates(db)
+  assert.deepEqual(scoped.map(item=>item.name),[nextTool])
+  assert.deepEqual(narrowEmployeeMcpToolRules(grant.rules,scoped),[])
+  await db.query('commit')
+ }finally{db.release()}
+ const rolledBack=await commit(initial,(await prepare(initial)).previewHash)
+ assert.equal((await mcp.get(f.owner,{instanceId:changed.id})).state,'detached')
+ const restored=await itemFor(rolledBack,'mcp')
+ assert.equal((await f.loads.get(f.owner,{loadId:restored.loadId})).items[0]?.status,'pending-adapter')
+ assert.equal(f.effects(),0)
+ await f.install(firstVersion)
+ await assert.rejects(prepare(next),extensionConflict)
+ assert.equal(f.effects(),1)
+})
 
 test('新包采用、升级和市场安装对同一原生扩展版本互斥，团队可共用相同版本或跳过可选扩展',async()=>{
  const f=await extensionVersions(),a=await f.load(await f.importPack('ExtA','1.0.0','1.0.0')),b=await f.load(await f.importPack('ExtB','1.0.0','1.0.0'))

@@ -74,6 +74,14 @@ export function localizeWorkError(locale: string, error: unknown): string {
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='project-archived')return translateMessage(locale,'project.newWorkArchived')
   if(codeOf(error)==='teloa/forbidden'&&detailsFieldOf(error,'reason')==='project-member-required')return translateMessage(locale,'error.projectMemberRequired')
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='builder-scope-unconfigured')return translateMessage(locale,'business.builder.unconfigured')
+  if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='market-connection-active-work')
+    return locale.startsWith('zh')?'此连接仍有任务在使用。请等待这些任务结束后再切换版本。':'Wait for tasks using this connection to finish before switching versions.'
+  if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='plugin-version-conflict'){
+    const name=detailsFieldOf(error,'packageName'),versions=detailsFieldOf(error,'versions')
+    if(typeof name==='string'&&name.length<=214&&Array.isArray(versions)&&versions.length&&versions.every(value=>typeof value==='string'&&value.length<=80))
+      return locale.startsWith('zh')?`扩展「${name}」当前使用 ${versions.join('、')}。此运行环境只能装配一个版本，请核对已有安装和团队采用。`:
+        `“${name}” is already using ${versions.join(', ')}. This runtime supports one version. Check the existing installation and team adoptions.`
+  }
   if(codeOf(error)==='teloa/dependency-unavailable'){
     const reason=detailsFieldOf(error,'reason')
     const title=detailsFieldOf(error,'title')

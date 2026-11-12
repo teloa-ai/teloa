@@ -4,11 +4,30 @@ import {WorkError,type IndustryUpdateChoices,type IndustrySkillUpgradePreview} f
 import type {IndustryLoadRecord,IndustryLoadUnloadBlocker} from './industry-loads.ts'
 import {readStoredTaskRun,type TaskRun} from './task-runs.ts'
 import {verifyTaskRunsSkillRefs} from './task-run-skill-refs.ts'
+import {presentTables} from './industry-load-retire.ts'
 
 const states="('prepared','submitting','accepted','active','submission_unknown')"
 const corrupt=()=>new WorkError('teloa/storage-corrupt','升级所涉及的运行或员工身份不完整。')
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
 const has=(tables:Set<string>,...names:string[])=>names.every(name=>tables.has(name))
+
+/** 运行准备持当前采用的共享锁。切换在持加载行锁后重查已固定此连接工具的任务。 */
+export async function assertStandaloneMcpReplacement(db:PoolClient,owner:string,load:IndustryLoadRecord,choices:IndustryUpdateChoices){
+ const item=load.items.find(item=>item.localId===load.standaloneResourceId&&item.kind==='mcp')
+ if(!item||(choices.resources[item.localId]??'keep')==='keep')return
+ const required=['teloa_task_runs','teloa_tasks','teloa_industry_mcp_instances']
+ if((await presentTables(db,required)).size!==required.length)return
+ const {rows}=await db.query<{id:string}>(`select r.id
+  from teloa_task_runs r join teloa_tasks t on t.owner_id=r.owner_id and t.id=r.task_id
+  where r.owner_id=$1 and t.definition->>'scope'=$2 and r.state in ${states}
+   and r.allowed_tools ?| array(select tool->>'fullName' from teloa_industry_mcp_instances x
+    cross join lateral jsonb_array_elements(x.binding->'tools') tool
+    where x.owner_id=$1 and x.scope=$2 and x.item_instance_id=$3 and x.state='active')
+  order by r.id limit 100`,[owner,load.scope,item.carriedFrom??item.instanceId])
+ if(rows.length)throw new WorkError('teloa/conflict','所选连接仍有任务在使用，请等待任务结束后切换版本。',{
+  reason:'market-connection-active-work',blockers:rows.map(row=>({kind:'task-run',id:row.id})),
+ })
+}
 
 /** 运行准备先锁员工再读加载；升级遵守同一顺序，防止等待加载时双方互锁，也让新准备先落定再检查。 */
 export async function industryUpgradeEmployeeIds(db:PoolClient,owner:string,loadId:string,tables:Set<string>,lock:boolean):Promise<string[]>{

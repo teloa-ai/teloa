@@ -1,10 +1,11 @@
 import {createHash} from 'node:crypto'
 import {
- WorkError,isRecord,isMarketTeamResourceKind,industryResourceModelDependencies,marketResourceIdentityKey,readMarketResourceIdentity,readBusinessActionDefinition,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type MarketLibraryEntry,type MarketResourceIdentity,
+ WorkError,isRecord,isMarketTeamResourceKind,industryResourceModelDependencies,marketResourceIdentityKey,readMarketResourceIdentity,readBusinessActionDefinition,readIndustryDataSourceDefinition,readIndustryMcpConnectionDefinition,readRoleTemplateDefinition,type MarketLibraryEntry,type MarketResourceIdentity,
 } from '@teloa/contract'
 import {readIndustryPlanDefinition} from '../work/industry-plan-source.ts'
 import {readIndustryWorkDefinition} from '../work/industry-work-source.ts'
 import {readIndustryExecutionToolDefinition} from '../work/industry-execution-tool-source.ts'
+import {readIndustryPluginFile} from '../work/industry-plugin-source.ts'
 import {validateManifest,type MarketContent} from './content-store.ts'
 import {marketResourceArtifactHash} from './resource-releases.ts'
 
@@ -23,7 +24,7 @@ function atomicSkillAdoption(content:MarketContent,entry:MarketLibraryEntry,iden
  const id=adoptionId(scope,identity),manifestPath='teloa.json',resources=[resource]
  const manifest={format:'teloa.business-package/v5',id,identity:{namespace:'teloa.resource-adoption',name:id},title:entry.title,version,scope,domain:scope,
   description:entry.title,resources,relations:[],entrypoints:[]}
- return {action:undefined,employee:undefined,resources,content:{kind:'industry-template',requestId,source:{kind:'upload',name:entry.title},manifestPath,
+ return {action:undefined,employee:undefined,plugin:undefined,resources,content:{kind:'industry-template',requestId,source:{kind:'upload',name:entry.title},manifestPath,
   references:[{resourceId:logicalId,sourceContentId:content.id,sourceItemId:'atomic-'+content.hash,sourceResourceId:logicalId,sourceHash:content.hash}],
   files:[{path:manifestPath,bytes:new TextEncoder().encode(JSON.stringify(manifest))}],
  }}
@@ -53,6 +54,9 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
  if(employeeTemplate&&employeeTemplate.kind!=='employee')throw unavailable()
  if(entry.kind==='data-source'&&!readIndustryDataSourceDefinition(body(selectedResource.source.path)).scopes.includes(scope))
   throw new WorkError('teloa/conflict','数据源声明的范围不包含所选业务。')
+ if(entry.kind==='mcp')readIndustryMcpConnectionDefinition(body(selectedResource.source.path))
+ if(entry.kind==='execution-tool')readIndustryExecutionToolDefinition(body(selectedResource.source.path))
+ const plugin=entry.kind==='plugin'?readIndustryPluginFile(content,manifest,selectedResource.id,selectedResource.version).definition:undefined
  const relations=employee?manifest.relations.filter(link=>link.from===selectedResource.id&&link.kind!=='role-coordination'):[]
  const selected=new Set([selectedResource.id,...relations.map(link=>link.to)])
  const action=entry.kind==='business-action'?readBusinessActionDefinition(body(selectedResource.source.path)):undefined
@@ -113,7 +117,7 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
   publisher:content.trust.publisher==='Teloa 官方目录'?(employee?'Teloa 官方目录（员工采用）':'Teloa 官方目录（资源采用）'):content.trust.publisher,
   signature:content.trust.signature.status==='verified'?{status:'unverified',signer:null}:content.trust.signature,
  }
- return {action,resources,employee:employeeTemplate?{templateId,definition:employeeTemplate,relations,entrypoints:derived.entrypoints}:undefined,content:{
+ return {action,resources,plugin,employee:employeeTemplate?{templateId,definition:employeeTemplate,relations,entrypoints:derived.entrypoints}:undefined,content:{
   kind:'industry-template',requestId,source:{kind:'upload',name:entry.title},trust,manifestPath:content.manifestPath,
   references:content.references.filter(reference=>selected.has(reference.resourceId)),
   files:[

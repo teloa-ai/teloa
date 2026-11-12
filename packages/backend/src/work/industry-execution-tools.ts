@@ -92,23 +92,49 @@ export class IndustryExecutionToolService{
  }
 
  /**
-  * 业务动作创建任务前的同事务闸门。它不执行工具，只确认此加载中的这一个工具仍是
-  * 已授权、来源未漂移且声明中确实允许的工具；返回 null 表示尚未具备入口条件。
+  * 业务动作展示及创建任务时核对已授权的工具。没有本项绑定时，可使用同业务独立采用的同一发行。
   */
  async activeBindingForItemInTransaction(db:PoolClient,ownerId:string,input:{loadId:string;itemInstanceId:string;tool:string}):Promise<IndustryExecutionToolBinding|null>{
   if(!uuid(input.loadId)||!uuid(input.itemInstanceId)||input.tool!=='security.endpoint.isolate')throw invalid()
-  const row=(await db.query(`
-   select x.* from teloa_industry_loads l join teloa_industry_load_items i on i.load_id=l.id and i.kind='execution-tool' and i.status='pending-adapter'
-   join teloa_industry_execution_tool_instances x on x.owner_id=l.owner_id and x.scope=l.scope and x.item_instance_id=coalesce(i.carried_from,i.instance_id)
-   join teloa_industry_loads source on source.owner_id=x.owner_id and source.scope=x.scope and source.id=x.load_id and source.status<>'unloaded'
-   where l.owner_id=$1 and l.id=$2 and i.instance_id=$3 and l.status='active' and x.state='active'`,
-  [ownerId,input.loadId.toLowerCase(),input.itemInstanceId.toLowerCase()])).rows[0]
+  const requested=(await db.query(`select binding.*,l.scope requested_scope,l.content_id requested_content_id,
+   i.local_id requested_local_id,i.version requested_version
+   from teloa_industry_loads l
+   join teloa_industry_load_items i on i.load_id=l.id and i.kind='execution-tool' and i.status='pending-adapter'
+   left join lateral (
+    select x.* from teloa_industry_execution_tool_instances x
+    join teloa_industry_loads source on source.owner_id=x.owner_id and source.scope=x.scope and source.id=x.load_id and source.status<>'unloaded'
+    where x.owner_id=l.owner_id and x.scope=l.scope and x.item_instance_id=coalesce(i.carried_from,i.instance_id) and x.state='active'
+   ) binding on true
+   where l.owner_id=$1 and l.id=$2 and i.instance_id=$3 and l.status='active'`,[ownerId,input.loadId,input.itemInstanceId])).rows[0]
+  if(!requested)return null
+  const direct=requested.id!==null
+  const row=direct?requested:await this.independentBinding(db,ownerId,{
+   scope:requested.requested_scope,contentId:requested.requested_content_id,localId:requested.requested_local_id,version:requested.requested_version,
+  })
   if(!row)return null
   const stored=this.kit.stored(row)
   const fixed=await this.source.read(db,ownerId,{loadId:stored.loadId,itemInstanceId:stored.itemInstanceId},false)
   if(fixed.itemLocalId!==stored.itemLocalId||fixed.itemVersion!==stored.itemVersion||fixed.contentId!==stored.contentId||fixed.contentHash!==stored.contentHash)throw corrupt()
+  if(!direct&&!same((await this.source.read(db,ownerId,input,false)).definition,fixed.definition))return null
   if(!stored.binding||!same(stored.binding,binding(fixed))||!stored.binding.tools.includes(input.tool))return null
   return stored.binding
+ }
+
+ private async independentBinding(db:PoolClient,ownerId:string,input:{scope:string;contentId:string;localId:string;version:string}){
+  const {rows}=await db.query(`
+   select x.*
+   from teloa_market_resource_sources expected
+   join teloa_market_resource_sources selected using(owner_id,namespace,name,version)
+   join teloa_industry_loads l on l.owner_id=selected.owner_id and l.content_id=selected.content_id and l.scope=$2 and l.status='active'
+   join teloa_industry_load_items i on i.load_id=l.id and i.kind='execution-tool' and i.status='pending-adapter'
+    and l.standalone_resource_id=i.local_id and i.local_id=selected.local_id and i.version=selected.version
+   join teloa_industry_execution_tool_instances x on x.owner_id=l.owner_id and x.scope=l.scope and x.item_instance_id=coalesce(i.carried_from,i.instance_id)
+   join teloa_industry_loads source on source.owner_id=x.owner_id and source.scope=x.scope and source.id=x.load_id and source.status<>'unloaded'
+   where expected.owner_id=$1 and expected.content_id=$3 and expected.local_id=$4 and expected.version=$5 and x.state='active'
+   order by x.id limit 2`,[ownerId,input.scope,input.contentId,input.localId,input.version])
+  const [row,other]=rows
+  if(other)throw new WorkError('teloa/conflict','此业务中有多个已授权的执行工具采用，请先核对目标发行。')
+  return row
  }
 
  async readinessInTransaction(db:PoolClient,owner:string,itemInstanceId:string,scope:string,signal:AbortSignal):Promise<IndustryConnectionReadiness>{

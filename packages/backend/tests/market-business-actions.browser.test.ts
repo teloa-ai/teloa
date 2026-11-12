@@ -354,6 +354,37 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  assert.equal(rolledBack.preview.items[0]?.connectionsToPrepare,1)
  assert.equal(rolledBack.load.contentHash,isolationLoad.contentHash)
  assert.equal((await executions.get(owner,{instanceId:tool.id})).state,'detached')
- assert.equal((await tasks.actions(actor,{scope,type:'alert'})).items.find(item=>item.id===isolation.id)?.available,false)
+ const isolationAction=async()=>(await tasks.actions(actor,{scope,type:'alert'})).items.find(item=>item.id===isolation.id)!
+ assert.equal((await isolationAction()).available,false)
+ const toolEntry=(await library.list(owner,{kind:'execution-tool'})).items[0]!
+ const authorizeIndependent=async(loadId:string,itemInstanceId:string)=>{
+  const instance=await executions.instantiate(owner,{requestId:randomUUID(),loadId,itemInstanceId})
+  return executions.authorize(owner,{requestId:randomUUID(),instanceId:instance.id,expectedRevision:instance.revision},signal)
+ }
+ const outsideAdoption=await loads.adoptInstalledTeamResources(owner,{requestId:randomUUID(),scope:other,entryIds:[toolEntry.id]},()=>{})
+ await authorizeIndependent(outsideAdoption.items[0]!.loadId,outsideAdoption.items[0]!.itemInstanceId)
+ assert.equal((await isolationAction()).available,false)
+ await page.reload()
+ await panel.getByText('采用到团队',{exact:true}).click()
+ await adoption.getByLabel('目标业务').selectOption(scope)
+ await adoption.getByRole('checkbox',{name:/主机隔离工具/}).check()
+ await adoption.getByRole('button',{name:'采用所选资源'}).click()
+ await adoption.getByText('安全运营 · 1 项资源已采用。',{exact:true}).waitFor()
+ const independent=(await loads.list(owner,{})).items.find(load=>load.scope===scope&&load.standaloneResourceId==='isolate-tool')!
+ const binding=await authorizeIndependent(independent.id,independent.items[0]!.instanceId)
+ const available=await isolationAction()
+ assert.equal(available.available,true)
+ const independentlyEnabled=await tasks.create(actor,{...request,requestId:randomUUID(),actionId:available.id,actionDefinitionHash:available.definitionHash,assignee})
+ assert.equal(independentlyEnabled.task.scope,scope)
+ const nextTool=await importPackage('新版执行工具',[
+  file('teloa.json',{...manifest,version:'1.2.0',resources:[{...resources.find(item=>item.kind==='execution-tool')!,version:updatedVersion}]}),
+  {path:'isolate-tool.json',bytes:Buffer.from(content.files.find(file=>file.path==='isolate-tool.json')!.bytes)},
+ ])
+ const nextToolEntry=(await library.install(owner,{requestId:randomUUID(),contentId:nextTool.content.id,contentHash:nextTool.content.hash,resourceIds:['isolate-tool']})).resources[0]!.entry
+ const switchedTool=await switchVersion(nextToolEntry.id)
+ assert.equal(switchedTool.load.items[0]?.carriedFrom,binding.itemInstanceId)
+ assert.equal((await isolationAction()).available,false)
+ await switchVersion(toolEntry.id)
+ assert.equal((await isolationAction()).available,true)
  assert.deepEqual(errors,[])
 })

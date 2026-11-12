@@ -5,7 +5,9 @@ import {presentTables} from './industry-load-retire.ts'
 import {readIndustryPluginFile} from './industry-plugin-source.ts'
 
 type Market=Pick<MarketContentStore,'getInTransaction'>
-type PluginUse={loadId:string;scope:string;packageName:string;version:string}
+type PluginVersion={packageName:string;version:string}
+type ScopedPluginVersion=PluginVersion&{scope:string}
+type PluginUse=ScopedPluginVersion&{loadId:string}
 const unavailable=()=>new WorkError('teloa/source-unavailable','团队扩展的固定来源不可核对。')
 
 /** 市场安装和团队布局变更争用同一把锁，包含尚待安装的团队采用。 */
@@ -47,7 +49,7 @@ async function activeUses(db:PoolClient,owner:string,market:Market,excludedLoads
  return uses
 }
 
-function assertCompatible(requested:Pick<PluginUse,'packageName'|'version'>,uses:readonly PluginUse[],installedVersion?:string){
+function assertCompatible(requested:PluginVersion,uses:readonly ScopedPluginVersion[],installedVersion?:string){
  const conflicts=uses.filter(use=>use.packageName===requested.packageName&&use.version!==requested.version)
  const versions=[...new Set([...conflicts.map(use=>use.version),...(installedVersion&&installedVersion!==requested.version?[installedVersion]:[])])].sort()
  if(!versions.length)return
@@ -57,11 +59,7 @@ function assertCompatible(requested:Pick<PluginUse,'packageName'|'version'>,uses
  })
 }
 
-/** 用写事务里的新布局检查冲突，拒绝时团队修订和原请求一起回滚。 */
-export async function assertTeamPluginVersions(db:PoolClient,owner:string,market:Market,addedLoads:readonly string[],replacedLoads:readonly string[]=[]){
- if(!addedLoads.length)return
- await lockVersions(db,owner)
- const uses=await activeUses(db,owner,market,replacedLoads),added=new Set(addedLoads),targets=uses.filter(use=>added.has(use.loadId))
+async function assertPluginTargets(db:PoolClient,owner:string,targets:readonly PluginVersion[],uses:readonly ScopedPluginVersion[]){
  if(!targets.length)return
  const installed=new Map<string,string>()
  if((await presentTables(db,['teloa_plugin_installations'])).size){
@@ -73,6 +71,23 @@ export async function assertTeamPluginVersions(db:PoolClient,owner:string,market
   }
  }
  for(const target of targets)assertCompatible(target,uses,installed.get(target.packageName))
+}
+
+/** 预览核对替换整批采用后的版本，写事务再与实际布局复核。 */
+export async function assertTeamPluginAdoptionVersions(db:PoolClient,owner:string,market:Market,scope:string,
+ targets:readonly PluginVersion[],replacedLoads:readonly string[],lock:boolean){
+ if(!targets.length)return
+ if(lock)await lockVersions(db,owner)
+ const uses=await activeUses(db,owner,market,replacedLoads)
+ await assertPluginTargets(db,owner,targets,[...uses,...targets.map(target=>({...target,scope}))])
+}
+
+/** 用写事务里的新布局检查冲突，拒绝时团队修订和原请求一起回滚。 */
+export async function assertTeamPluginVersions(db:PoolClient,owner:string,market:Market,addedLoads:readonly string[],replacedLoads:readonly string[]=[]){
+ if(!addedLoads.length)return
+ await lockVersions(db,owner)
+ const uses=await activeUses(db,owner,market,replacedLoads),added=new Set(addedLoads)
+ await assertPluginTargets(db,owner,uses.filter(use=>added.has(use.loadId)),uses)
 }
 
 /** 独立安装也须遵守当前团队选择，避免先落盘的版本使其他团队突然无法准备。 */

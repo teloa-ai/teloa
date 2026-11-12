@@ -100,21 +100,23 @@ export class IndustryMcpConnectionService{
   },management)
  }
 
- /** 当前团队关系决定工具候选。沿用的员工和连接仍各自核对原实例的固定来源。 */
+ /** 整包连接按员工关系提供候选，独立连接按明确采用的业务提供候选。实际调用仍须员工授权。 */
  async activeToolRulesForRoleInTransaction(db:PoolClient,ownerId:string,roleId:string,scope?:string):Promise<{name:string;anyArguments:true;allowed:[]}[]>{
   if(scope!==undefined&&!isBusinessScopeKey(scope))throw invalid()
   const {rows}=await db.query(`select x.*
    from teloa_industry_loads l
-   join teloa_industry_load_items ri on ri.load_id=l.id and ri.kind='role' and ri.status not in ('skipped','detached')
-   join teloa_industry_role_instances r on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
-   join teloa_roles employee on employee.owner_id=r.owner_id and employee.id=r.role_id and employee.definition->'scopes' ? l.scope
+   join teloa_roles employee on employee.owner_id=l.owner_id and employee.id=$2 and employee.definition->'scopes' ? l.scope
    join teloa_industry_load_items i on i.load_id=l.id and i.kind='mcp' and i.status='pending-adapter'
    join teloa_industry_mcp_instances x on x.owner_id=l.owner_id and x.scope=l.scope and x.item_instance_id=coalesce(i.carried_from,i.instance_id)
    join teloa_industry_loads source on source.owner_id=x.owner_id and source.scope=x.scope and source.id=x.load_id and source.status<>'unloaded'
-   where l.owner_id=$1 and employee.id=$2 and ($3::text is null or l.scope=$3)
-    and l.status='active' and r.phase in ('prepared','needs-recovery') and x.state='active'
-    and l.relations @> jsonb_build_array(jsonb_build_object('kind','role-connection','from',ri.instance_id::text,'to',i.instance_id::text))
-   order by l.id,i.instance_id for share of l,ri,r,employee,i,x,source`,[ownerId,roleId,scope??null])
+   where l.owner_id=$1 and ($3::text is null or l.scope=$3) and l.status='active' and x.state='active'
+    and (l.standalone_resource_id=i.local_id and employee.definition->>'kind'='employee' and employee.state<>'retired' or exists(
+     select 1 from teloa_industry_load_items ri join teloa_industry_role_instances r
+      on r.owner_id=l.owner_id and r.item_instance_id=coalesce(ri.carried_from,ri.instance_id)
+     where ri.load_id=l.id and ri.kind='role' and ri.status='pending-adapter' and r.role_id=employee.id and r.phase in ('prepared','needs-recovery')
+      and l.relations @> jsonb_build_array(jsonb_build_object('kind','role-connection','from',ri.instance_id::text,'to',i.instance_id::text))
+     for share of ri,r))
+   order by l.id,i.instance_id for share of l,employee,i,x,source`,[ownerId,roleId,scope??null])
   const rules:{name:string;anyArguments:true;allowed:[]}[]=[]
   for(const row of new Map(rows.map(row=>[row.id,row])).values()){
    const stored=this.kit.stored(row)

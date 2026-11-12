@@ -92,7 +92,7 @@ function Preparation(props:Props&{label:string}){
      <strong>{item.title}</strong><span>{item.currentVersion?item.currentVersion===item.version?c('继续使用 ','Keep using ')+item.version:item.currentVersion+' → '+item.version:c('新增采用 ','Adopt ')+item.version}</span>
      {!!item.dependencies.length&&<small>{item.dependencies.map(dependency=>dependency.title+' '+dependency.version).join(' · ')}</small>}
      {!!item.plansToPause&&<small>{c('停止接收新工作的计划','Plans that will stop accepting new work')} {item.plansToPause}</small>}
-     {!!item.connectionsToPrepare&&<small>{c('需准备的连接','Connections to set up')} {item.connectionsToPrepare}</small>}
+     {!!item.connectionsToPrepare&&<small>{c('需单独准备的资源','Resources requiring setup')} {item.connectionsToPrepare}</small>}
      {item.employeeChange&&<div className={css.sourceChange}>
       <small>{c('沿用员工','Existing employee')} · {item.employeeChange.name}</small>
       {item.employeeChange.dependenciesChanged&&<small>{c('请核对新版的关联资源。','Review the dependencies in this version.')}</small>}

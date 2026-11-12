@@ -10,6 +10,7 @@ import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {MarketContentStore} from '../src/market/content-store.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
+import {listMarketLibraryAdoptions} from '../src/work/market-configuration-adoptions.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
@@ -126,6 +127,10 @@ test('包内对象恢复按实际台账定义预览，新增来源记录使旧�
  const {successor:retained}=await loads.upgrade(owner,{...upgrade,requestId:randomUUID(),choices:{...upgrade.choices,resources:{alert:'keep'}}})
  assert.equal(retained.items.find(item=>item.localId==='alert')?.version,'2.0.0')
  assert.equal((await loads.get(owner,{loadId:action.items[0]!.loadId})).status,'active')
+ const catalog=await new MarketLibraryService(pool,market,identity,listMarketLibraryAdoptions).list(owner,{})
+ const retainedObject=catalog.moduleAdoptions?.find(item=>item.scope===scope&&item.kind==='object-type')
+ assert.equal(retainedObject?.version,'2.0.0')
+ assert.equal(retainedObject?.source.contentHash,second.hash)
  const db=await pool.connect()
  try{
   const bundle=await definitions.bundle(db,owner,retained.id)

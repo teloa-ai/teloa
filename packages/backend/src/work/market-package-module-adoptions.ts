@@ -1,6 +1,7 @@
 import type {PoolClient} from 'pg'
 import {WorkError,isMarketTeamResourceKind,readMarketModuleAdoptions,type MarketModuleAdoption} from '@teloa/contract'
 import {packageKnowledgeStates,readPackageKnowledgeSources,retiredKnowledgeResourceIds} from './knowledge-adoption-state.ts'
+import {teamConfigurationInstanceTables} from './team-configuration-package-instances.ts'
 
 type ModuleSelection=Pick<MarketModuleAdoption,'itemInstanceId'|'scope'|'teamTitle'|'source'|'kind'|'version'|'withdrawn'|'loadId'>
 const corrupt=()=>new WorkError('teloa/storage-corrupt','市场模块的采用记录与固定发行不一致。')
@@ -9,7 +10,7 @@ const corrupt=()=>new WorkError('teloa/storage-corrupt','市场模块的采用�
 export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:string):Promise<MarketModuleAdoption[]>{
  const {rows}=await db.query(`
   with active as (
-   select l.id,l.scope,l.template_title,l.content_id,l.content_hash,l.standalone_resource_id,c.metadata->>'format' format,s.configuration_managed
+   select l.id,l.scope,l.template_title,l.content_id,l.content_hash,l.standalone_resource_id,l.source_snapshot,c.metadata->>'format' format,s.configuration_managed
    from teloa_industry_loads l
    join teloa_business_scopes s on s.owner_id=l.owner_id and s.scope=l.scope
    join teloa_market_contents c on c.owner_id=l.owner_id and c.id=l.content_id and c.content_hash=l.content_hash
@@ -19,11 +20,23 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
    where not a.configuration_managed and i.kind in ('object-type','business-view','business-action') and i.status='pending-adapter'
    group by a.scope,i.kind,i.local_id having count(*)>1
   )
-  select a.id,a.scope,a.template_title,a.content_id,a.content_hash,a.standalone_resource_id,i.local_id,i.instance_id,i.version,i.kind
+  select a.id,a.scope,a.template_title,a.standalone_resource_id,i.local_id,i.instance_id,i.kind,
+   coalesce(fixed."definitionSource"->>'contentId',original.content_id::text,a.content_id::text) content_id,
+   coalesce(fixed."definitionSource"->>'contentHash',original.content_hash,a.content_hash) content_hash,
+   coalesce(original.local_id,i.local_id) source_local_id,coalesce(original.version,i.version) version
   from active a join teloa_industry_load_items i on i.load_id=a.id and i.status='pending-adapter'
+  left join lateral jsonb_to_recordset(a.source_snapshot->'resources') fixed("localId" text,"definitionSource" jsonb)
+   on fixed."localId"=i.local_id
+  left join lateral (
+   select l.content_id,l.content_hash,previous.local_id,previous.version
+   from teloa_industry_load_items previous join teloa_industry_loads l on l.id=previous.load_id
+   where a.standalone_resource_id is null and previous.instance_id=i.carried_from and l.owner_id=$1 and l.scope=a.scope and previous.kind=i.kind
+    and (${teamConfigurationInstanceTables.map(({kind,table})=>`i.kind='${kind}' and exists(
+     select 1 from ${table} x where x.owner_id=$1 and x.scope=a.scope and x.item_instance_id=previous.instance_id and x.state<>'detached')`).join(' or ')})
+  ) original on true
   where a.format='teloa.business-package/v5' and (
    i.kind in ('role','knowledge')
-   or i.kind in ('data-source','work-template','plan') and (a.standalone_resource_id is null or a.standalone_resource_id=i.local_id)
+   or i.kind in ('data-source','work-template','plan','mcp','execution-tool','plugin') and (a.standalone_resource_id is null or a.standalone_resource_id=i.local_id)
    or i.kind in ('skill','business-action') and a.standalone_resource_id=i.local_id
    or i.kind in ('object-type','business-view','business-action') and not a.configuration_managed
     and not exists (select 1 from ambiguous_scopes x where x.scope=a.scope)
@@ -34,7 +47,7 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
  const selections=rows.filter(row=>row.kind!=='knowledge').map<ModuleSelection>(row=>({
   itemInstanceId:row.instance_id,scope:row.scope,teamTitle:row.template_title,kind:row.kind,version:row.version,
   ...(row.kind==='role'||isMarketTeamResourceKind(row.kind)&&(row.kind!=='business-action'||row.standalone_resource_id===row.local_id)?{loadId:row.id}:{}),
-  source:{contentId:row.content_id,contentHash:row.content_hash,resourceId:row.local_id},
+  source:{contentId:row.content_id,contentHash:row.content_hash,resourceId:row.source_local_id},
  }))
  const knowledgeLoads=[...new Set<string>(rows.filter(row=>row.kind==='knowledge').map(row=>row.id))]
  if(knowledgeLoads.length){

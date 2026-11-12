@@ -81,6 +81,7 @@ export function marketModuleIndex(items:readonly MarketItem[],installed:readonly
  }
  for(const adoption of moduleAdoptions){
   const {source,identity,version,title,sourceTitle,artifactHash,scope,teamTitle,itemInstanceId,taxonomy,kind,withdrawn,loadId}=adoption
+  if(kind==='execution-tool')continue
   const {contentId,contentHash,resourceId}=source
   add(keyFor(identity,contentId,resourceId),kind,title,identity,taxonomy,{
    key:JSON.stringify([contentId,resourceId]),title:sourceTitle,version,resourceId,target:{contentId,contentHash},available:true,artifactHash,
@@ -88,6 +89,7 @@ export function marketModuleIndex(items:readonly MarketItem[],installed:readonly
   })
  }
  for(const entry of installed){
+  if(entry.kind==='execution-tool')continue
   const key=keyFor(entry.identity,entry.source.contentId,entry.source.resourceId)
   add(key,entry.kind,entry.title,entry.identity,entry.taxonomy,{key:JSON.stringify([entry.source.contentId,entry.source.resourceId]),title:entry.title,version:entry.version,resourceId:entry.source.resourceId,target:{contentId:entry.source.contentId,contentHash:entry.source.contentHash},installed:entry,available:true,...(entry.identity?{artifactHash:entry.artifactHash}:{})})
   // 同一发行在多个包中可见，安装事实匹配版本和身份；来源与信任仍独立展示。

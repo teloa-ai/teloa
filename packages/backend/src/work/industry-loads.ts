@@ -12,8 +12,8 @@ import {industryKnowledgeDigests} from './industry-knowledge.ts'
 import {carryPackageKnowledgeAdoptions,packageKnowledgeStates} from './knowledge-adoption-state.ts'
 import {carryApplicationAdoptions} from './application-adoption-state.ts'
 import {previewIndustryApplicationUpgrade,industryApplicationUpgradeDigest} from './industry-application-upgrade.ts'
-import {industryUpgradeEmployeeIds,industryUpgradeRunBlockers} from './industry-upgrade-runs.ts'
-import {assertTeamPluginVersions} from './team-plugin-versions.ts'
+import {assertStandaloneMcpReplacement,industryUpgradeEmployeeIds,industryUpgradeRunBlockers} from './industry-upgrade-runs.ts'
+import {assertTeamPluginAdoptionVersions,assertTeamPluginVersions} from './team-plugin-versions.ts'
 import {MarketContentStore,type MarketContent} from '../market/content-store.ts'
 import {readInstalledMarketLibraryEntries} from '../market/library.ts'
 import {teamResourceAdoptionContent} from '../market/team-resource-adoption.ts'
@@ -37,6 +37,7 @@ import type {Pool,PoolClient} from 'pg'
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,isResourceSpec,industryResourceModelDependencies,type IndustryModelDependency,compareIndustryUpdateCore,industryUpdateCanonical,industryUpdateChoiceProblem,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,type IndustryApplicationUpgradePreview,type IndustrySkillUpgradeSnapshot,type IndustryUpdateChoices} from '@teloa/contract'
 import {industryEmployeeTemplateSuccessors,readIndustryEmployeeUpgradePreview} from '@teloa/contract'
+import {industryUpdateDetachableKinds} from '@teloa/contract'
 import {isIndustryPackageDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from '@teloa/contract'
 import {previewIndustrySkillUpgrade,carryIndustrySkillUpgrade,industrySkillUpgradeSnapshotDigest} from './industry-skill-upgrade.ts'
 import {detachIndustryInstanceByItem} from './industry-instance-kit.ts'
@@ -510,6 +511,8 @@ export class IndustryLoadService{
     .map(({definition:{id,title}})=>({id,title}))).sort((a,b)=>a.id.localeCompare(b.id)):[]
    plans.push({entry,current,candidate,upgrade,...dataSourceChange?{dataSourceChange:{...dataSourceChange,synchronizations}}:{}})
   }
+  await assertTeamPluginAdoptionVersions(db,ownerId,market,scope,plans.flatMap(plan=>plan.candidate?.plugin?[plan.candidate.plugin]:[]),
+   plans.flatMap(plan=>plan.current&&plan.upgrade?[plan.current.id]:[]),lock)
   return plans
  }
  private async marketAdoptionPreview(db:PoolClient,ownerId:string,scope:string,plans:readonly MarketResourceAdoptionPlan[],outer?:TeamConfigurationChangeSet):Promise<MarketTeamResourcePreview>{
@@ -523,7 +526,7 @@ export class IndustryLoadService{
    return {entryId:entry.id,title:entry.title,version:entry.version,...current?{currentVersion:current.items.find(item=>item.instanceId===reuse?.itemInstanceId)?.version??current.templateVersion}:{},
     dependencies:resources.filter(item=>item.id!==root).map(({kind,title,version})=>({kind,title,version})),
     plansToPause:upgrade?.plansToPause??0,connectionsToPrepare:upgrade?.connectionsToPrepare??
-     candidate?.resources.filter(item=>item.kind==='data-source'||item.kind==='execution-tool').length??0,
+     candidate?.resources.filter(item=>industryUpdateDetachableKinds.includes(item.kind)).length??0,
     ...dataSourceChange?{dataSourceChange}:{},...employeeChange?{employeeChange}:{}}
   })
   const start=outer?.find(item=>item.scope===scope)
@@ -609,11 +612,12 @@ export class IndustryLoadService{
     const ids=replacements.map(plan=>plan.current!.id)
     const locked=await db.query("select id from teloa_industry_loads where owner_id=$1 and scope=$2 and status='active' and id=any($3::uuid[]) order by id for update",[ownerId,scope,ids])
     if(locked.rowCount!==ids.length)throw new WorkError('teloa/version-conflict','所选资源的当前版本已变化，请重新预览。')
+    for(const plan of replacements)await assertStandaloneMcpReplacement(db,ownerId,plan.current!,plan.upgrade!.choices)
    }
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-space',ownerId,spaceId])])
    let spaceVersion=(await db.query('select version from teloa_business_spaces where owner_id=$1 and id=$2 for update',[ownerId,spaceId])).rows[0]?.version
    if(!positive(spaceVersion))throw corrupt()
-   const items:MarketTeamAdoptionReceipt['items']=[],now=this.identity.now()
+   const items:MarketTeamAdoptionReceipt['items']=[],pluginLoads:string[]=[],now=this.identity.now()
    for(const {entry,current,candidate,upgrade,reuse,employeeUpgrade} of plans){
     if(reuse){items.push({entryId:entry.id,...reuse});continue}
     if(!candidate)throw corrupt()
@@ -629,6 +633,7 @@ export class IndustryLoadService{
     const applications=employeeUpgrade&&upgrade&&current?await previewIndustryApplicationUpgrade(db,ownerId,current,{id:content.id,hash:content.hash},upgrade.choices,market,snapshot.resources):undefined
     const loadId=await this.insert(db,ownerId,{contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId,expectedVersion:spaceVersion}},snapshot,now,
      {duplicate:upgrade?'reject':'reuse',marketAdoption:entry.source.resourceId,...upgrade&&current?{supersedes:current.id,carriedFrom:upgrade.carried}:{}})
+    if(snapshot.resources.some(item=>item.kind==='plugin'&&item.available))pluginLoads.push(loadId)
     if(upgrade&&current&&skills){
      if(!same(skills.roleChanges??[],upgrade.skills.roleChanges??[]))throw new WorkError('teloa/version-conflict','员工绑定已变化，请重新预览。')
      const skillAdoptions=skills.items.length||skills.roleChanges?.length?await carryIndustrySkillUpgrade(db,ownerId,loadId,skills):undefined
@@ -654,6 +659,7 @@ export class IndustryLoadService{
     spaceVersion=load.space.version
     items.push({entryId:entry.id,loadId,itemInstanceId:item.instanceId})
    }
+   await assertTeamPluginVersions(db,ownerId,market,pluginLoads)
    const receipt=readMarketTeamAdoptionReceipt({requestId,scope,items})
    await db.query('insert into teloa_market_team_adoption_requests(owner_id,request_id,scope,request_spec,receipt,employee_only) values($1,$2,$3,$4,$5,$6)',[ownerId,requestId,scope,JSON.stringify(request),JSON.stringify(receipt),employeeOnly])
    return receipt
@@ -798,7 +804,7 @@ export class IndustryLoadService{
   const digest=mappingHash([...mapping].map(([localId,instanceId])=>({localId,instanceId})))
   await db.query('insert into teloa_industry_loads(id,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,space_version,mapping_hash,relations,entrypoints,created_at,supersedes,reloads,configuration_adoption,standalone_resource_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)',[loadId,ownerId,data.contentId,data.contentHash,snapshot.templateId,snapshot.templateVersion,snapshot.title,snapshot.domain,snapshot.scope,snapshot.description,JSON.stringify(snapshot),space.id,space.version,digest,JSON.stringify(relations),JSON.stringify(entrypoints),now,options.supersedes??null,reloaded?.id??null,adoption?JSON.stringify(adoption):null,standaloneResourceId??reloaded?.standaloneResourceId??null])
   for(const item of snapshot.resources)await db.query('insert into teloa_industry_load_items(load_id,local_id,instance_id,kind,title,version,required,status,carried_from) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[loadId,item.localId,mapping.get(item.localId),item.kind,item.title,item.version,item.required,item.available?'pending-adapter':'skipped',carriedFrom.get(item.localId)??null])
-  if(snapshot.resources.some(item=>item.kind==='plugin'&&item.available)){
+  if(!options.marketAdoption&&snapshot.resources.some(item=>item.kind==='plugin'&&item.available)){
    await assertTeamPluginVersions(db,ownerId,new MarketContentStore(this.pool,this.identity),[loadId],options.supersedes?[options.supersedes]:[])
   }
   await carryPackageKnowledgeAdoptions(db,ownerId,options.supersedes??reloaded?.id,loadId,now)
