@@ -18,7 +18,7 @@ const snapshot={locale:'zh-CN',dshLocale:'zh',revision:1},runtime={getSnapshot:(
 const initial={id:'10000000-0000-4000-8000-000000000001',name:'Alex Morgan',kind:'employee',state:'active',storage:'persistent',version:3,scopes:['general']};
 function App(){
  const [role,setRole]=useState(initial),[l2,setL2]=useState(false),impact=new URLSearchParams(location.search).get('groups')==='unknown'?{tasks:0}:{tasks:3,groups:2};
- const api={pending:undefined,error:undefined,recover:async()=>{},change:async(target,action,reason)=>{calls.push([target.id,action,reason]);setRole({...target,state:'retired'})}};
+ const api={pending:undefined,error:undefined,recover:async()=>{},change:async(target,action,reason)=>{calls.push([target.id,action,reason]);setRole(target.retirement?{...target,state:'retired',retirement:undefined}:{...target,retirement:{expectedVersion:target.version,reason,startedAt:'2026-11-12T00:00:00.000Z'}})}};
  return <main className={tokens.tokens} style={{padding:24}}><RoleLifecycle role={role} api={api} impact={impact}/>
   <button onClick={()=>setL2(true)}>打开 L2</button>{l2&&<DangerConfirm title="删除这条会话？" intro="删除后不能恢复。" confirmLabel="删除" confirm={()=>{calls.push(['l2']);setL2(false)}} close={()=>setL2(false)}/>}</main>;
 }
@@ -41,8 +41,8 @@ test('退役员工走 L3：列出真实影响，输入名称前不能执行，�
  const calls=()=>page.evaluate(()=>(window as any).dangerFixture.calls)
  await page.getByRole('button',{name:'退役',exact:true}).click()
  const dialog=page.getByRole('dialog',{name:'退役「Alex Morgan」？',exact:true});await dialog.waitFor()
- assert.deepEqual(await dialog.getByRole('listitem').allInnerTexts(),['3 项未完成任务转入交接，等你安排接手','所在的 2 个协作群不能再交给它工作','历史会话、记忆与成果保留，但不能再和它开始新会话'])
- await dialog.getByText('退役后不能恢复；未完成事项将进入交接。').waitFor()
+ assert.deepEqual(await dialog.getByRole('listitem').allInnerTexts(),['等待 3 项未完成任务收尾','所在的 2 个协作群不能再交给它工作','保留原会话、记忆与成果'])
+ await dialog.getByText('你可以等待原工作完成，或在对应工作中明确停止。').waitFor()
  assert.equal(await page.evaluate(()=>document.activeElement?.tagName),'TEXTAREA','焦点先落在原因输入，不落在执行按钮')
  const run=dialog.getByRole('button',{name:'确认退役',exact:true}),nameBox=dialog.getByRole('textbox',{name:'输入名称「Alex Morgan」确认',exact:true})
  assert.equal(await run.isDisabled(),true)
@@ -59,16 +59,20 @@ test('退役员工走 L3：列出真实影响，输入名称前不能执行，�
  assert.equal(await nameBox.inputValue(),'','名称确认每次重新输入')
  await nameBox.fill('Alex Morgan');await run.click()
  await dialog.waitFor({state:'detached'});assert.deepEqual(await calls(),[['10000000-0000-4000-8000-000000000001','retire','业务线调整']])
+ await page.getByText('员工已停止接收新工作，原工作结束后自动归档。',{exact:true}).waitFor()
+ assert.equal(await page.getByText('这位员工已退役，历史仍保留。').count(),0)
+ await page.getByRole('button',{name:'核对归档进度',exact:true}).click()
  await page.getByText('这位员工已退役，历史仍保留。').waitFor()
+ assert.deepEqual((await calls()).at(-1),['10000000-0000-4000-8000-000000000001','retire','业务线调整'])
  await page.getByRole('button',{name:'打开 L2',exact:true}).click()
  const l2=page.getByRole('dialog',{name:'删除这条会话？',exact:true});await l2.waitFor()
  assert.equal(await l2.getByRole('textbox').count(),0,'L2 不要求输入名称')
  assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'取消','L2 默认焦点在取消')
  await l2.getByRole('button',{name:'删除',exact:true}).click();await l2.waitFor({state:'detached'});assert.deepEqual((await calls()).at(-1),['l2'])
  assert.deepEqual(errors,[])
- // 协作群数未读到时如实写「所在的协作群」，没有未完成任务时写明无需交接
+ // 协作群数未读到时显示实际影响，任务数只描述当前列表。
  const second=await open('?groups=unknown')
  await second.page.getByRole('button',{name:'退役',exact:true}).click()
- assert.deepEqual(await second.page.getByRole('dialog').getByRole('listitem').allInnerTexts(),['没有需要交接的未完成任务','所在的协作群不能再交给它工作','历史会话、记忆与成果保留，但不能再和它开始新会话'])
+ assert.deepEqual(await second.page.getByRole('dialog').getByRole('listitem').allInnerTexts(),['任务列表中没有未完成任务','所在的协作群不能再交给它工作','保留原会话、记忆与成果'])
  assert.deepEqual(second.errors,[])
 })

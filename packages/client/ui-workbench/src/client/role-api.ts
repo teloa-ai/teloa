@@ -1,4 +1,4 @@
-import {roleDefinition,roleInput,roleWriteDefinition,readRoleProfile,type RoleProfile,type DigitalRole,type RoleDefinition} from '@teloa/contract'
+import {roleDefinition,roleInput,roleWriteDefinition,readRoleProfile,readRoleRetirementProgress,type RoleProfile,type DigitalRole,type RoleDefinition} from '@teloa/contract'
 import {recoveryStorageError} from './recovery-error.ts'
 type Call=(endpoint:string,input:unknown)=>Promise<unknown>
 const roleFields=(value:RoleDefinition):RoleDefinition=>roleDefinition({...(value.avatarKey===undefined?{}:{avatarKey:value.avatarKey}),name:value.name,kind:value.kind,scopes:value.scopes,duty:value.duty,dataScope:value.dataScope,executionScope:value.executionScope,skills:value.skills,knowledge:value.knowledge,...(value.responsibility===undefined?{}:{responsibility:value.responsibility}),...(value.runtimeConfig===undefined?{}:{runtimeConfig:value.runtimeConfig})})
@@ -13,10 +13,12 @@ const createRejected=(error:unknown)=>!!error&&typeof error==='object'&&'rejecte
 export type RoleApi=ReturnType<typeof createRoleApi>
 export function readSavedRole(value:unknown):DigitalRole{
  try{
-  const row=roleInput(value,['id','ownerId','version','state','createdAt','updatedAt','name','kind','scopes','duty','dataScope','executionScope','skills','knowledge','responsibility','runtimeConfig','avatarKey'])
-  const {id,ownerId,version,state,createdAt,updatedAt,...fields}=row
+  const row=roleInput(value,['id','ownerId','version','state','createdAt','updatedAt','name','kind','scopes','duty','dataScope','executionScope','skills','knowledge','responsibility','runtimeConfig','avatarKey','retirement'])
+  const {id,ownerId,version,state,createdAt,updatedAt,retirement:rawRetirement,...fields}=row
   if(!uuid(id)||typeof ownerId!=='string'||!ownerId||!Number.isSafeInteger(version)||(version as number)<1||!['active','paused','retired'].includes(String(state))||!iso(createdAt)||!iso(updatedAt)||updatedAt<createdAt)throw Error()
-  return {...roleDefinition(fields),id,ownerId,version:version as number,state:state as DigitalRole['state'],createdAt,updatedAt}
+  const retirement=rawRetirement===undefined?undefined:readRoleRetirementProgress(rawRetirement)
+  if(retirement&&(fields.kind!=='employee'||state==='retired'||retirement.expectedVersion>Number(version)))throw Error()
+  return {...roleDefinition(fields),id,ownerId,version:version as number,state:state as DigitalRole['state'],createdAt,updatedAt,...(retirement?{retirement}:{})}
  }catch{throw requestError('teloa/invalid-host-response','员工服务返回的内容格式不正确。')}
 }
 const read=readSavedRole

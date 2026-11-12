@@ -83,6 +83,7 @@ export class ConversationService {
     if(!this.readRole)throw new WorkError('teloa/dependency-unavailable','当前环境未接线员工读取，暂不能按员工创建会话。')
     const role=await this.readRole(owner,roleId)
     if(!role||role.ownerId!==owner||role.state==='retired')throw new WorkError('teloa/forbidden','当前主体不能使用该员工创建会话。')
+    if(role.retirement)throw new WorkError('teloa/conflict','员工正在等待归档，已停止接收新工作。',{reason:'role-retiring'})
     return role.runtimeConfig?.agentPresetId
   }
   /** `requestedRoleId` 只是存储层内部指纹；任何要回给调用方的行都必须先经这里剥掉它。 */

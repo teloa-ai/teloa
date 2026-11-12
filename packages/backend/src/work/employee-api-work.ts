@@ -17,6 +17,7 @@ import type {TaskRun} from './task-runs.ts'
 type Db=Pool|PoolClient
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex')
 const terminal=new Set(['succeeded','failed','cancelled'])
+const employeeAwaitingArchive=()=>new EmployeeApiError('employee_unavailable','The employee is awaiting archive and is no longer taking new work.',409)
 /** 升级前的 API 工作在默认 workspace-write/ask 会话中执行；不清空为完全权限。 */
 export const legacyEmployeePermissionMode:EmployeePermissionMode='workspace-write'
 const artifactTextLimit=64000
@@ -120,11 +121,12 @@ export class EmployeeApiWorkService{
  private async round(db:Db,workId:string,round:number){
   return (await db.query('select * from teloa_employee_api_rounds where work_id=$1 and round=$2',[workId,round])).rows[0]
  }
- private async availableRole(db:Db,identity:EmployeeIntegrationIdentity){
+ private async availableRole(db:Db,identity:EmployeeIntegrationIdentity,newWork=false){
   const row=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2',[identity.ownerId,identity.employeeId])).rows[0]
   if(!row)throw new EmployeeApiError('employee_unavailable','The employee is unavailable.',409)
   const role=readStoredRole(row)
   if(role.kind!=='employee'||role.state!=='active'||!role.responsibility||role.version!==identity.employeeVersion||!roleSupportsScope(role.scopes,identity.scope))throw new EmployeeApiError('employee_changed','Employee configuration changed. The owner must create a new integration grant.',409)
+  if(newWork&&row.retirement!=null)throw employeeAwaitingArchive()
   return role
  }
  async employees(identity:EmployeeIntegrationIdentity){
@@ -179,7 +181,10 @@ export class EmployeeApiWorkService{
   if(count>=identity.maxConcurrent)throw new EmployeeApiError('concurrency_limit','This integration has reached its granted concurrent work limit.',429)
  }
  private async task(db:PoolClient,identity:EmployeeIntegrationIdentity,workId:string,round:number,input:string,requestId:string,title:string){
-  const task=await new TaskService(this.pool,{id:randomUUID,now:()=>this.now().toISOString()}).createInTransaction(db,identity.ownerId,{requestId,fields:{title,goal:input,scope:identity.scope},assignee:{roleId:identity.employeeId,expectedVersion:identity.employeeVersion}},{kind:'integration',workId,round})
+  const task=await new TaskService(this.pool,{id:randomUUID,now:()=>this.now().toISOString()}).createInTransaction(db,identity.ownerId,{requestId,fields:{title,goal:input,scope:identity.scope},assignee:{roleId:identity.employeeId,expectedVersion:identity.employeeVersion}},{kind:'integration',workId,round}).catch(error=>{
+   if(error instanceof WorkError&&error.details?.reason==='role-retiring')throw employeeAwaitingArchive()
+   throw error
+  })
   await db.query('update teloa_employee_api_rounds set task_id=$3,task_version=$4 where work_id=$1 and round=$2',[workId,round,task.id,task.version])
  }
  private async check(options:{permissionMode:EmployeePermissionMode;model:EmployeeModelSelection|null},signal?:AbortSignal){
@@ -201,7 +206,7 @@ export class EmployeeApiWorkService{
    if(kind==='start'){
     const start=readEmployeeApiRequest('StartWork',body)
     if(start.employeeId!==identity.employeeId)throw new EmployeeApiError('forbidden','This employee is outside the integration grant.',403)
-    const role=await this.availableRole(db,identity);await this.capacity(db,identity)
+    const role=await this.availableRole(db,identity,true);await this.capacity(db,identity)
     config={permissionMode:start.permissionMode??'danger-full-access',model:start.model??null}
     await this.check(config,signal)
     const id=randomUUID(),now=this.now(),title=start.title??role.name+'：'+start.input.trim().slice(0,72)
@@ -219,7 +224,7 @@ export class EmployeeApiWorkService{
      else changed=false
     }else{
      if(!terminal.has(row.state))throw new EmployeeApiError('work_busy','Wait for the current round to end before continuing this work.',409)
-     await this.availableRole(db,identity);await this.capacity(db,identity)
+     await this.availableRole(db,identity,true);await this.capacity(db,identity)
      const previous=roundConfig(await this.round(db,row.id,row.round)),next=readEmployeeApiRequest('ContinueWork',body),round=row.round+1,runRequest=randomUUID()
      config={permissionMode:next.permissionMode??previous.permissionMode,model:next.model??previous.model}
      await this.check(config,signal)

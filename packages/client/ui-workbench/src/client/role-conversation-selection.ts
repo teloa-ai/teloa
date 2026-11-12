@@ -5,7 +5,7 @@ import type { PreviewRole } from './role-preview.js'
 type RoleConversationLink = {sessionId:string;active:boolean}
 
 /** 暂停只是不接新任务；聊天能力一直保留到岗位离职。 */
-export const roleCanStartConversation=(state:PreviewRole['state']):boolean=>state!=='retired'
+export const roleCanStartConversation=(state:PreviewRole['state'],retirement?:PreviewRole['retirement']):boolean=>state!=='retired'&&!retirement
 
 /**
  * 从岗位的真实关联中选出最近一条仍有效的原生会话。

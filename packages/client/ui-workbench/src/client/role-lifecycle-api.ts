@@ -1,13 +1,13 @@
-import {roleInput} from '@teloa/contract'
+import {roleInput,readRoleLifecycleReceipt,type RoleLifecycleAction} from '@teloa/contract'
 import {readSavedRole,type RoleRequestJournal} from './role-api.ts'
 import {recoveryStorageError} from './recovery-error.ts'
-const states={pause:'paused',resume:'active',retire:'retired'} as const
-export type RoleAction=keyof typeof states
+const actions=['pause','resume','retire'] as const
+export type RoleAction=RoleLifecycleAction
 type Request={roleId:string;expectedVersion:number;action:RoleAction;reason:string}
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
 function checked(value:unknown):Request{
  const row=roleInput(value,['roleId','expectedVersion','action','reason'])
- if(!uuid(row.roleId)||!Number.isSafeInteger(row.expectedVersion)||(row.expectedVersion as number)<1||typeof row.action!=='string'||!Object.hasOwn(states,row.action)||typeof row.reason!=='string'||!row.reason.trim()||row.reason.length>4000)throw Error('员工状态请求格式不正确。')
+ if(!uuid(row.roleId)||!Number.isSafeInteger(row.expectedVersion)||(row.expectedVersion as number)<1||!actions.includes(row.action as RoleAction)||typeof row.reason!=='string'||!row.reason.trim()||row.reason.length>4000)throw Error('员工状态请求格式不正确。')
  return {roleId:row.roleId,expectedVersion:row.expectedVersion as number,action:row.action as RoleAction,reason:row.reason.trim()}
 }
 export type RoleLifecycleApi=ReturnType<typeof createRoleLifecycleApi>
@@ -20,10 +20,8 @@ export function createRoleLifecycleApi(call:(method:string,payload:unknown)=>Pro
   try{
    journal?.write(JSON.stringify({schema:'teloa.role-lifecycle/v1',request}))
    const result=roleInput(await call('roles/lifecycle',request),['role','appliedVersion','handoffTaskIds'])
-   const role=readSavedRole(result.role),appliedVersion=request.expectedVersion+1,ids=result.handoffTaskIds
-   // 回执同时返回当前岗位；旧请求核对可能已晚于后续暂停或退役，不能把当前状态回退。
-   if(role.id!==request.roleId||result.appliedVersion!==appliedVersion||role.version<appliedVersion||role.version===appliedVersion&&role.state!==states[request.action]||!Array.isArray(ids)||!ids.every(uuid)||new Set(ids).size!==ids.length||request.action!=='retire'&&ids.length>0)throw Error('员工状态响应不一致，请核对原请求。')
-   journal?.clear();request=undefined;return {role,appliedVersion,handoffTaskIds:ids as string[]}
+   const receipt=readRoleLifecycleReceipt(result,readSavedRole(result.role),request)
+   journal?.clear();request=undefined;return receipt
   }catch(cause){if(cause&&typeof cause==='object'&&'rejected' in cause&&cause.rejected===true&&'code' in cause&&['teloa/invalid-input','teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/dependency-unavailable'].includes(String(cause.code))){journal?.clear();request=undefined}throw cause}finally{busy=false}
  }
  return {pending:()=>request?{...request}:undefined,recoveryMessage:()=>error,

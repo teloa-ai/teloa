@@ -25,14 +25,22 @@ export function RoleLifecycle({role,api,draft,onDraft,pending,impact}:{role:Prev
  useEffect(()=>{if(!pending)return;let active=true;void pending.then(()=>{if(active){setAction(undefined);setReason('');setBusy(false)}},error=>{if(active){setError(localizeWorkError(locale,error));setBusy(false)}});return()=>{active=false}},[pending,locale])
  if(role.kind==='twin')return <p className={css.muted}>{t('roleDelegation.configureHint')}</p>
  if(role.state==='retired')return <p className={css.muted}>{t('roleLifecycle.retired')}</p>
- const submit=async()=>{if(busy||action==='resume'&&!applicationPresentation.can('people'))return;setBusy(true);setError(undefined);try{await api.change(role,action!,reason);setAction(undefined);setReason('')}catch(e){setError(localizeWorkError(locale,e))}finally{setBusy(false)}}
+ const submit=async(next=action,why=reason)=>{if(!next||busy||next==='resume'&&!applicationPresentation.can('people'))return;setBusy(true);setError(undefined);try{await api.change(role,next,why);setAction(undefined);setReason('')}catch(e){setError(localizeWorkError(locale,e))}finally{setBusy(false)}}
+ const retirement=role.retirement
  const reasonField=<label>{t('roleLifecycle.reason')}<textarea aria-label={t('roleLifecycle.reason')} required maxLength={4000} disabled={busy||action==='resume'&&!allowed} value={reason} onChange={event=>{setReason(event.target.value);onDraft?.({action:action!,reason:event.target.value})}}/></label>
- // 退役不可恢复且牵涉任务交接与协作群（L3）：列出真实影响，输入员工名称后红色终按钮才可用；暂停 / 恢复可逆，仍是行内表单。
+ // 退役先等待已受理工作结束，群和会话历史继续保留。
  const retireImpacts:DangerImpact[]=[
   {icon:ListTodo,text:impact&&impact.tasks>0?t('roleLifecycle.retireTasks',{count:impact.tasks}):t('roleLifecycle.retireNoTasks')},
   ...(impact?.groups===0?[]:[{icon:Users,text:impact?.groups!==undefined?t('roleLifecycle.retireGroups',{count:impact.groups}):t('roleLifecycle.retireGroupsUnknown')}]),
   {icon:MessageSquareOff,text:t('roleLifecycle.retireKeeps')},
  ]
- return <section className={css.block} aria-label={t('roleLifecycle.aria')}><p>{t('roleLifecycle.description')}</p><div className={css.buttons}><button disabled={busy||!!api.pending||!!api.error||role.state==='paused'&&!allowed} type="button" onClick={()=>choose(role.state==='paused'?'resume':'pause')}>{t(role.state==='paused'?'roleLifecycle.resume':'roleLifecycle.pause')}</button><button disabled={busy||!!api.pending||!!api.error} type="button" onClick={()=>choose('retire')}>{t('roleLifecycle.retire')}</button></div>{action==='retire'?<DangerConfirm title={t('roleLifecycle.retireTitle',{name:role.name})} intro={t('roleLifecycle.retireIntro')} impacts={retireImpacts} note={t('roleLifecycle.retireWarning')} confirmName={role.name} confirmLabel={t(busy?'p5.saving':'roleLifecycle.confirmRetire')} busy={busy} ready={!!reason.trim()} error={error} confirm={()=>void submit()} close={()=>{setAction(undefined);setError(undefined)}}>{reasonField}</DangerConfirm>
-  :action&&<form className={css.form} onSubmit={event=>{event.preventDefault();void submit()}}>{reasonField}<div className={css.buttons}><button type="submit" disabled={busy||action==='resume'&&!allowed||!reason.trim()}>{t(busy?'p5.saving':action==='pause'?'roleLifecycle.confirmPause':'roleLifecycle.confirmResume')}</button><button type="button" disabled={busy} onClick={()=>setAction(undefined)}>{t('p5.cancel')}</button></div>{error&&<p role="alert">{error}</p>}</form>}</section>
+ return <section className={css.block} aria-label={t('roleLifecycle.aria')}>
+  {retirement?<><p role="status">{t('roleLifecycle.retiringDetail')}</p><p>{retirement.reason}</p></>:<p>{t('roleLifecycle.description')}</p>}
+  <div className={css.buttons}>
+   {(!retirement||role.state==='active')&&<button disabled={busy||!!api.pending||!!api.error||role.state==='paused'&&!allowed} type="button" onClick={()=>choose(role.state==='paused'?'resume':'pause')}>{t(role.state==='paused'?'roleLifecycle.resume':'roleLifecycle.pause')}</button>}
+   {retirement?<button disabled={busy||!!api.pending||!!api.error} type="button" onClick={()=>void submit('retire',retirement.reason)}>{t('roleLifecycle.checkRetirement')}</button>:<button disabled={busy||!!api.pending||!!api.error} type="button" onClick={()=>choose('retire')}>{t('roleLifecycle.retire')}</button>}
+  </div>
+  {retirement&&!action&&error&&<p role="alert">{error}</p>}
+  {action==='retire'&&!retirement?<DangerConfirm title={t('roleLifecycle.retireTitle',{name:role.name})} intro={t('roleLifecycle.retireIntro')} impacts={retireImpacts} note={t('roleLifecycle.retireWarning')} confirmName={role.name} confirmLabel={t(busy?'p5.saving':'roleLifecycle.confirmRetire')} busy={busy} ready={!!reason.trim()} error={error} confirm={()=>void submit()} close={()=>{setAction(undefined);setError(undefined)}}>{reasonField}</DangerConfirm>
+  :action&&action!=='retire'&&<form className={css.form} onSubmit={event=>{event.preventDefault();void submit()}}>{reasonField}<div className={css.buttons}><button type="submit" disabled={busy||action==='resume'&&!allowed||!reason.trim()}>{t(busy?'p5.saving':action==='pause'?'roleLifecycle.confirmPause':'roleLifecycle.confirmResume')}</button><button type="button" disabled={busy} onClick={()=>setAction(undefined)}>{t('p5.cancel')}</button></div>{error&&<p role="alert">{error}</p>}</form>}</section>
 }

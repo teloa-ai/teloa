@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {Context} from '@deepseek-ai/cordis'
 import {defineTool,type PreToolDecision,type ToolExecution} from '@deepseek-ai/dsh-tools'
-import {WorkError,roleInput,roleDefinition,roleWriteDefinition,readRoleProfile,type DigitalRole,type RoleProfile,type RoleRuntimeConfig} from '@teloa/contract'
+import {WorkError,roleInput,roleDefinition,roleWriteDefinition,readRoleProfile,readRoleRetirementProgress,readRoleLifecycleReceipt,type RoleLifecycleAction,type DigitalRole,type RoleProfile,type RoleRuntimeConfig} from '@teloa/contract'
 import {roleAvatarDescription} from './role-avatar-description.ts'
 import type {TaskToolPolicyReader} from './task-tool-guard.ts'
 import type {RoleBeforeCommit} from '@teloa/backend'
@@ -21,7 +21,7 @@ export type EmployeeToolsPorts={
  /** 同工作台 roles/lifecycle，不能绕过岗位状态、交接和权益服务。 */
  lifecycle:(payload:unknown,beforeCommit?:RoleBeforeCommit)=>Promise<unknown>
 }
-export type EmployeeToolResult={schema:'teloa.employee-result/v1';sessionId:string;operation:'get'|'create'|'profile'|'update'|'lifecycle';role:DigitalRole;requestId?:string;appliedVersion?:number;handoffTaskIds?:string[]}
+export type EmployeeToolResult={schema:'teloa.employee-result/v1';sessionId:string;operation:'get'|'create'|'profile'|'update'|'lifecycle';role:DigitalRole;requestId?:string;appliedVersion?:number|null;handoffTaskIds?:string[]}
 export type EmployeeDirectoryResult={schema:'teloa.employee-result/v1';sessionId:string;operation:'directory';roles:DigitalRole[]}
 type Execution=Pick<ToolExecution,'agent'|'signal'|'callId'>
 const names=new Set<string>(employeeToolNames)
@@ -48,10 +48,12 @@ function identity(row:Record<string,unknown>):void{
 }
 function readRole(value:unknown,owner:string):DigitalRole{
  try{
-  const row=roleInput(value,['id','ownerId','version','state','createdAt','updatedAt',...definitionKeys,'kind'])
-  const {id,ownerId,version,state,createdAt,updatedAt,...fields}=row
+  const row=roleInput(value,['id','ownerId','version','state','createdAt','updatedAt','retirement',...definitionKeys,'kind'])
+  const {id,ownerId,version,state,createdAt,updatedAt,retirement:rawRetirement,...fields}=row
   if(!uuid(id)||ownerId!==owner||!positive(version)||!['active','paused','retired'].includes(String(state))||!timestamp(createdAt)||!timestamp(updatedAt))throw Error()
-  return {...roleDefinition(fields),id,ownerId:owner,version,state:state as DigitalRole['state'],createdAt,updatedAt}
+  const retirement=rawRetirement===undefined?undefined:readRoleRetirementProgress(rawRetirement)
+  if(retirement&&(fields.kind!=='employee'||state==='retired'||retirement.expectedVersion>version))throw Error()
+  return {...roleDefinition(fields),id,ownerId:owner,version,state:state as DigitalRole['state'],createdAt,updatedAt,...(retirement?{retirement}:{})}
  }catch{throw new WorkError('teloa/invalid-host-response','员工服务返回了无效或跨本人的记录，请核对原员工。')}
 }
 async function directory(ports:EmployeeToolsPorts,scope:string):Promise<DigitalRole[]>{
@@ -109,7 +111,7 @@ export function registerEmployeeTools(ctx:Context,ports:EmployeeToolsPorts){
   {name:'teloa_employees_create',description:'依本人当轮明确指令在当前业务创建一位真实数字员工。完整填写职责、资料范围、执行边界及结构化职责；未选择的技能和资料用空数组，模型可省略或auto。只创建employee，不能创建分身，不安装技能、不写凭据、不授予外发权限。原生审核决定风险审批；成功回执返回真实员工id/version/name及来源会话。',parameters:fullDefinition},
   {name:'teloa_employees_profile',description:'依本人当轮指令修改员工姓名和内置头像。先读取员工详情，传当前expectedVersion及完整expectedProfile；新profile也需完整填写。此操作不改变岗位执行版本、职责或权限，并发资料变化会拒绝覆盖。',parameters:{...versionParameters,expectedProfile:{...profileSpec,required:true},profile:{...profileSpec,required:true}}},
   {name:'teloa_employees_update',description:'依本人当轮明确指令保存员工完整职责及运行定义。先读取身份、版本和姓名头像基线；保留未要求修改的字段。扩大范围、变更能力/资料/模型前按原服务要求先暂停并等待关联工作收口，不能自动停任务。风险与权限提升由原生审核判断；成功后返回原员工与新版本，不另建员工。',parameters:{...versionParameters,expectedProfile:{...profileSpec,required:true},...fullDefinition}},
-  {name:'teloa_employees_lifecycle',description:'依本人当轮明确指令暂停、恢复或退役原数字员工。先读取当前版本，说明真实原因；恢复按原权益重新核验，退役可产生待交接任务。不得代替用户主动停止关联运行，不处理个人分身。保留原生风险审核与原服务版本回执。',parameters:{...versionParameters,action:{type:'string',enum:['pause','resume','retire'],required:true},reason:{type:'string',required:true}}},
+  {name:'teloa_employees_lifecycle',description:'依本人当轮明确指令暂停、恢复或退役原数字员工。恢复按当前权益重新核验。退役先停止接收新工作，有在途工作时返回待归档，核对同一退役请求时沿用原版本和原因。保留原生风险审核，不处理个人分身。',parameters:{...versionParameters,action:{type:'string',enum:['pause','resume','retire'],required:true},reason:{type:'string',required:true}}},
  ] as const
  for(const definition of definitions){
   ctx.tools.register(defineTool({...definition,output,execute:async(args,exec)=>{
@@ -150,9 +152,9 @@ export function registerEmployeeTools(ctx:Context,ports:EmployeeToolsPorts){
      if(typeof row.action!=='string'||!['pause','resume','retire'].includes(row.action)||typeof row.reason!=='string'||!row.reason.trim()||row.reason.length>4000)throw new WorkError('teloa/invalid-input','员工状态操作或原因不合法。')
      assertManagedRoleScope(await getEmployee(ports,scope,row.roleId),scope)
      await revalidate(exec,definition.name)
-     const saved=roleInput(await ports.lifecycle({...row,reason:row.reason.trim()},beforeCommit),['role','appliedVersion','handoffTaskIds']),role=readRole(saved.role,ports.owner)
-     if(!positive(saved.appliedVersion)||saved.appliedVersion!==Number(row.expectedVersion)+1||saved.appliedVersion>role.version||!Array.isArray(saved.handoffTaskIds)||!saved.handoffTaskIds.every(uuid)||new Set(saved.handoffTaskIds).size!==saved.handoffTaskIds.length)throw new WorkError('teloa/invalid-host-response','员工生命周期回执无效，请先核对原员工。')
-     result={...envelope,operation:'lifecycle',requestId,role,appliedVersion:saved.appliedVersion,handoffTaskIds:saved.handoffTaskIds}
+     const command={roleId:row.roleId as string,expectedVersion:Number(row.expectedVersion),action:row.action as RoleLifecycleAction,reason:row.reason.trim()}
+     const saved=roleInput(await ports.lifecycle(command,beforeCommit),['role','appliedVersion','handoffTaskIds'])
+     result={...envelope,operation:'lifecycle',requestId,...readRoleLifecycleReceipt(saved,readRole(saved.role,ports.owner),command)}
     }
     if(result.role.id!==('roleId' in args?args.roleId:result.role.id)||result.role.kind!=='employee')throw new WorkError('teloa/invalid-host-response','保存结果未对应原员工，请先核对目录。')
     assertManagedRoleScope(result.role,scope);await authorization.assertCurrent()

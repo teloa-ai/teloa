@@ -8,6 +8,7 @@ import {assertRoleKnowledgeReferences} from '../capabilities/resources.ts'
 import {resolveEmployeeKnowledgeReferences} from '../capabilities/employee-knowledge.ts'
 import {assertRoleDelegationsInactive,roleWorkOutstanding} from './role-delegations.ts'
 import {invalidateRoleWorkEligibility} from './twin-execution-consents.ts'
+import {storedRoleRetirement} from './role-retirement.ts'
 import {initializeRoleConfigurationRevisions,recordRoleConfigurationRevision,compatibleRoleConfiguration} from './role-configuration-revisions.ts'
 import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 
@@ -19,6 +20,10 @@ export async function initializeRoles(pool:Pool):Promise<void>{
   created_at timestamptz not null,updated_at timestamptz not null,
   unique(owner_id,request_id),check(jsonb_typeof(definition)='object'),check(jsonb_typeof(request_spec)='object')
  );
+ alter table teloa_roles add column if not exists retirement jsonb check(jsonb_typeof(retirement)='object');
+ alter table teloa_roles add column if not exists retirement_applied_version integer check(retirement_applied_version>0);
+ alter table teloa_roles add column if not exists retirement_checked_at timestamptz;
+ create index if not exists teloa_roles_pending_retirement on teloa_roles(owner_id,retirement_checked_at,id) where retirement is not null and state<>'retired';
  create table if not exists teloa_role_edits (
   role_id uuid not null references teloa_roles(id),base_version integer not null check(base_version>0),
   request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),
@@ -56,6 +61,10 @@ export function readStoredRole(row:Record<string,unknown>):DigitalRole{
   const date=(v:unknown)=>{if(!(v instanceof Date)||!Number.isFinite(v.getTime()))throw Error('invalid');return v.toISOString()}
   return {...fields,id:row.id,ownerId:row.owner_id,version:row.version as number,state:row.state as DigitalRole['state'],createdAt:date(row.created_at),updatedAt:date(row.updated_at)}
  }catch{throw new WorkError('teloa/storage-corrupt','员工记录损坏，已停止读取；请核对原记录。')}
+}
+function roleWithRetirement(row:Record<string,unknown>):DigitalRole{
+ const role=readStoredRole(row),retirement=storedRoleRetirement(row)
+ return retirement&&role.state!=='retired'?{...role,retirement}:role
 }
 /** 编辑入参的四步校验：`edit` 在取连接前先跑一遍，`editInTransaction` 自己也跑，两个入口的拒绝完全一致。 */
 function editInput(owner:string,input:unknown){
@@ -146,13 +155,14 @@ export class RoleService{
  }
  async list(owner:string,input:unknown,scope?:string):Promise<DigitalRole[]>{
   ownerId(owner);roleInput(input,[])
-  const result=await this.pool.query("select * from teloa_roles where owner_id=$1 and ($2::text is null or definition->'scopes' ? $2) order by created_at,id",[owner,scope??null]);return result.rows.map(readStoredRole)
+  const result=await this.pool.query("select * from teloa_roles where owner_id=$1 and ($2::text is null or definition->'scopes' ? $2) order by created_at,id",[owner,scope??null])
+  return result.rows.map(roleWithRetirement)
  }
- async get(owner:string,roleId:string):Promise<DigitalRole|null>{
+ async get(owner:string,roleId:string,includeRetirement=false):Promise<DigitalRole|null>{
   ownerId(owner)
   if(!uuid(roleId))throw new WorkError('teloa/invalid-input','员工身份不合法。')
   const row=(await this.pool.query('select * from teloa_roles where owner_id=$1 and id=$2',[owner,roleId])).rows[0]
-  return row?readStoredRole(row):null
+  return row?(includeRetirement?roleWithRetirement(row):readStoredRole(row)):null
  }
  /** 个人空间初始化时确保默认分身存在；历史数据已有分身时复用最早一条，以保留其个人记录。 */
  async ensurePersonalTwin(owner:string):Promise<DigitalRole>{

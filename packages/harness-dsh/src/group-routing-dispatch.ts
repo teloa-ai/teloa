@@ -42,7 +42,7 @@ export type GroupRoutingDispatchPorts={
  /** 宿主核实员工固定交付已完成必需复核；false只阻断接力，未知错误保留待核对。 */
  sourceReviewed?:(owner:string,messageId:string,signal:AbortSignal)=>Promise<boolean>
  /** C2：候选。SQL 必须带 `role_id is not null`（M15）。带出 `roleVersion` 供建任务做 `expectedVersion`。 */
- candidates:(owner:string,groupId:string,db:PoolClient)=>Promise<GroupRoutingCandidate[]>
+ candidates:(owner:string,groupId:string,db:PoolClient,originalMessageId?:string)=>Promise<GroupRoutingCandidate[]>
  /** 传入触发消息时读连续上下文（主群近期＋当前话题、触发水位与引用锚点）；旧调用只读本话题。 */
  topic:(owner:string,groupId:string,rootId:string,db:PoolClient,messageId?:string)=>Promise<RunGroupTopicMessage[]>
  /** 段 D，锁外。 */
@@ -160,7 +160,7 @@ export async function dispatchGroupRouting(ctx:Context,owner:string,messageId:st
    return undefined
   }
   // 发言员工不能回应自己；先排除作者，再按原候选上限截取，不让作者占用其他员工的位置。
-  const all=await ports.candidates(owner,groupId,db)
+  const all=await ports.candidates(owner,groupId,db,attempt===1?messageId:undefined)
   const {candidates,truncatedCandidates}=limitCandidates(trigger.authorKind==='role'?all.filter(candidate=>candidate.roleId!==trigger.authorId):all)
   // 本人对原工作的追加／停止不依赖员工仍可接新回应：候选为空但本群有原工作时仍判断控制意图（规格 §4.4）。
   const work=trigger.authorKind==='self'&&ports.workCandidates?await ports.workCandidates(owner,groupId,messageId,db):[]
@@ -230,7 +230,7 @@ export async function dispatchGroupRouting(ctx:Context,owner:string,messageId:st
   // 只认段 A 打开的那一次尝试仍待定案：并发重入、旧尝试迟到或期间又有新重试都整条退出。
   if((await open(db))?.attempt!==carried.attempt)return undefined
   // 模型等待期间可能撤销本人同意、群授权或改变岗位。先重核当前资格，不能让旧候选接单或加表情。
-  const current=await ports.candidates(owner,groupId,db),group=await ports.group(owner,groupId,db)
+  const current=await ports.candidates(owner,groupId,db,carried.attempt===1?messageId:undefined),group=await ports.group(owner,groupId,db)
   const eligible=new Set(group&&!group.archived&&group.version===carried.version
    ?current.filter(item=>carried.candidates.some(prior=>prior.roleId===item.roleId&&prior.roleVersion===item.roleVersion)).map(item=>item.roleId):[])
   // 前序接手者失效时，依赖其成果的后序也失效；不重编号为第一阶段，否则会绕过依赖提前启动。
@@ -386,7 +386,7 @@ async function replyAuthor(db:Queryable,owner:string,groupId:string,replyTo:stri
  * 授权取该 `(group,role)` 的**最新一版**再判 `active`——已撤销的不会被更早的 active 行复活。
  * Twin 还须本人当前委托和执行回执通过共享准入服务；未装配 pool 的历史读口不放行 Twin。
  */
-export async function readRoutingCandidates(owner:string,groupId:string,db:PoolClient,pool?:GroupRoutingDecisionService['pool']):Promise<GroupRoutingCandidate[]>{
+export async function readRoutingCandidates(owner:string,groupId:string,db:PoolClient,pool?:GroupRoutingDecisionService['pool'],originalMessageId?:string):Promise<GroupRoutingCandidate[]>{
  // 与群、岗位编辑共用 role→group 锁序；按 id 取全体成员锁，结果仍保留原成员显示顺序。
  await db.query(`select roles.id from teloa_group_members members join teloa_roles roles on roles.id=members.role_id and roles.owner_id=members.owner_id
   where members.group_id=$1 and members.owner_id=$2 and members.role_id is not null order by roles.id for share of roles`,[groupId,owner])
@@ -398,8 +398,10 @@ export async function readRoutingCandidates(owner:string,groupId:string,db:PoolC
   join lateral (select * from teloa_group_agent_grants candidate where candidate.group_id=members.group_id and candidate.owner_id=members.owner_id and candidate.role_id=members.role_id order by candidate.grant_version desc limit 1) grants on true
   where members.group_id=$1 and members.owner_id=$2 and members.role_id is not null
    and roles.state='active' and grants.state='active' and grants.can_post and grants.can_auto_run
+   and (roles.retirement is null or exists(select 1 from teloa_group_messages m where m.owner_id=$2 and m.group_id=$1 and m.id=$4
+    and m.author_id='self' and m.mention_snapshot @> jsonb_build_array(jsonb_build_object('roleId',roles.id::text,'expectedVersion',roles.version))))
    and grants.group_version=$3 and grants.role_version=roles.version
-  order by members.created_at,members.member_key`,[groupId,owner,groupRow.version])).rows
+  order by members.created_at,members.member_key`,[groupId,owner,groupRow.version,originalMessageId??null])).rows
  const candidates:GroupRoutingCandidate[]=[]
  const projectIds=await projectWorkIds(db,owner,{groupId})
  const projectMembers=projectIds.length?new Set((await db.query(`select m.role_id from teloa_project_employees m join teloa_projects p on p.id=m.project_id join teloa_roles r on r.id=m.role_id and r.owner_id=p.owner_id

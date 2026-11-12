@@ -53,11 +53,11 @@ function roleDirectory(value:unknown,owner:string):{id:string;version:number;nam
  const result=[] as {id:string;version:number;name:string;scopes:string[]}[]
  for(const item of value){
   try{
-   const row=exact(item,['id','ownerId','version','state','createdAt','updatedAt','name','kind','scopes','duty','dataScope','executionScope','skills','knowledge','responsibility','runtimeConfig','avatarKey'])
+   const row=exact(item,['id','ownerId','version','state','createdAt','updatedAt','name','kind','scopes','duty','dataScope','executionScope','skills','knowledge','responsibility','runtimeConfig','avatarKey','retirement'])
    const definition=roleDefinition({...(row.avatarKey===undefined?{}:{avatarKey:row.avatarKey}),name:row.name,kind:row.kind,scopes:row.scopes,duty:row.duty,dataScope:row.dataScope,executionScope:row.executionScope,skills:row.skills,knowledge:row.knowledge,...(row.responsibility===undefined?{}:{responsibility:row.responsibility}),...(row.runtimeConfig===undefined?{}:{runtimeConfig:row.runtimeConfig})})
    if(!uuid(row.id)||row.ownerId!==owner||!positive(row.version)||!timestamp(row.createdAt)||!timestamp(row.updatedAt))throw Error()
    if(typeof row.state!=='string'||!['active','paused','retired'].includes(row.state))throw Error()
-   if(row.state==='active'&&definition.kind==='employee')result.push({id:row.id,version:row.version,name:definition.name,scopes:definition.scopes})
+   if(row.state==='active'&&definition.kind==='employee'&&row.retirement===undefined)result.push({id:row.id,version:row.version,name:definition.name,scopes:definition.scopes})
   }catch(error){if(error instanceof WorkError&&error.code==='teloa/invalid-host-response')throw error;throw new WorkError('teloa/invalid-host-response','员工目录返回了无效或跨本人的记录。')}
  }
  return result

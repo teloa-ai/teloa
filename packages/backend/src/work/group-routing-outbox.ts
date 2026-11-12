@@ -1,4 +1,5 @@
 import {assertTeamExistingWork,assertTeamNewWork} from './team-work-lifecycle.ts'
+import {assertRoleAcceptsNewWork} from './role-retirement.ts'
 import {createHash} from 'node:crypto'
 import {readTrustedGroupReplySource} from './group-reply-executions.ts'
 import {preparedMaintenanceHash} from './prepared-maintenance.ts'
@@ -202,7 +203,10 @@ export class GroupRoutingOutboxService{
   await assertTeamExistingWork(db,owner,[scope])
   await assertTeamNewWork(db,owner,assigned.flatMap(assignment=>assignment.businessTarget&&assignment.businessTarget.scope!==scope?[assignment.businessTarget.scope]:[]))
   const saved:GroupDispatchItem[]=[],work=new Map(assigned.map(item=>[item.roleId,item.instructionRange])),stages=new Map(assigned.map(item=>[item.roleId,item.stage??1]))
+  const mentions=input.decisionVersion===1?(await db.query("select mention_snapshot from teloa_group_messages where owner_id=$1 and group_id=$2 and id=$3 and author_id='self'",[owner,input.groupId,input.messageId])).rows[0]?.mention_snapshot:undefined
   for(const role of roles){
+   // 消息入库时已在员工行锁下核对明确接收者。后续重试和模型新增接收者仍走新受理。
+   if(!Array.isArray(mentions)||!mentions.some(mention=>mention?.roleId===role.id&&mention.expectedVersion===role.version))await assertRoleAcceptsNewWork(db,owner,role.id)
    const businessTarget=assigned.find(assignment=>assignment.roleId===role.id)?.businessTarget
    const row={id:this.identity.id(),owner_id:owner,group_id:input.groupId,message_id:input.messageId,decision_version:input.decisionVersion,role_id:role.id,role_version:role.version,request_id:groupRoutedAttemptTaskRequestId(owner,input.groupId,input.messageId,role.id,input.decisionVersion),group_version:group.version,state:'pending',task_id:null,run_id:null,lineage:source?{...source.lineage,parentRunId:source.runId}:replySource?.snapshot.lineage??null,attempts:0,next_attempt_at:null,lease_generation:0,business_target:businessTarget??null}
    await this.authorize(db,owner,row)

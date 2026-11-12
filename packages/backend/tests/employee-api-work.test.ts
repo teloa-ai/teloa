@@ -1,11 +1,11 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHmac} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {initializeRoles,RoleService} from '../src/work/roles.ts'
+import {initializeRoleLifecycle,RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {initializeTasks} from '../src/work/tasks.ts'
 import {initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
 import {initializeArtifacts} from '../src/work/artifacts.ts'
@@ -26,9 +26,9 @@ import {EmployeeApiError} from '../../sdk/contract.mjs'
 let container:StartedPostgreSqlContainer,pool:Pool,now:Date
 const clock=()=>now
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()})
- await initializeRoles(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeTaskTransitions(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool);await initializeTaskCompletions(pool);await initializeWorkProgress(pool);await initializeEmployeeIntegrations(pool);await initializeEmployeeApiWork(pool)
+ await initializeRoles(pool);await initializeTasks(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeTaskTransitions(pool);await initializeArtifactSnapshots(pool);await initializeArtifacts(pool);await initializeTaskCompletions(pool);await initializeWorkProgress(pool);await initializeEmployeeIntegrations(pool);await initializeEmployeeApiWork(pool);await initializeRoleLifecycle(pool)
  now=new Date()
 },{timeout:120_000})
 after(async()=>{await pool?.end();await container?.stop()})
@@ -86,6 +86,21 @@ async function fixture(permissions=['read','execute','cancel'],webhookUrl?:strin
  return {runtime,owner,role,keys,issued,identity,secrets,secretPort,runs,calls,checks,prepares,setPrepareError:(error:Error|undefined)=>{prepareError=error},setCheckError:(error:Error|undefined)=>{checkError=error},setResultError:(error:Error|undefined)=>{resultError=error},setResult:(value:string)=>{resultText=value},setWaiting:(value:boolean)=>{waiting=value},work:new EmployeeApiWorkService(pool,keys,runtime,owner,clock),complete}
 }
 const next=()=>{now=new Date(now.getTime()+3000)}
+test('员工待归档时 API 原轮次继续，拒绝新工作和下一轮',async()=>{
+ const f=await fixture(),lifecycle=new RoleLifecycleService(pool,{id:randomUUID,now:()=>clock().toISOString()})
+ const requestId=randomUUID(),request={employeeId:f.role.id,input:'核对原工作'}
+ const work=await f.work.command(f.identity,'start',requestId,request)
+ const retire={roleId:f.role.id,expectedVersion:f.role.version,action:'retire',reason:'岗位结束'}
+ assert.equal((await lifecycle.change(f.owner,retire)).appliedVersion,null)
+ assert.deepEqual(await f.work.command(f.identity,'start',requestId,request),work)
+ await assert.rejects(f.work.command(f.identity,'start',randomUUID(),request),{code:'employee_unavailable'})
+ const signal=AbortSignal.timeout(5000)
+ await f.work.tick(signal);await f.complete();next();await f.work.tick(signal)
+ const completed=await f.work.get(f.identity,work.id)
+ assert.equal(completed.state,'succeeded')
+ await assert.rejects(f.work.command(f.identity,'continue',randomUUID(),{expectedVersion:completed.version,input:'继续下一轮'},work.id),{code:'employee_unavailable'})
+ assert.equal((await lifecycle.change(f.owner,retire)).role.state,'retired')
+})
 test('受理后缺少执行工具或权限明确失败，事件保留原因，不无限排队',async()=>{
  for(const [failure,code] of [[new WorkError('teloa/conflict','不可执行',{reason:'role-run-no-execution-tools'}),'execution_tools_required'],[new WorkError('teloa/forbidden','不可执行'),'execution_forbidden']] as const){
   const f=await fixture();f.setPrepareError(failure)

@@ -1,6 +1,7 @@
 import {conversationProjectOrigin,requireProjectEmployee,type ConversationProjectOrigin} from './project-employees.ts'
 import {assertProjectNewWork} from './project-work-admission.ts'
 import {assertTeamNewWork} from './team-work-lifecycle.ts'
+import {assertRoleAcceptsNewWork} from './role-retirement.ts'
 import {initializeTeamNativeWork} from './team-native-work.ts'
 import {revokeOwnerWorkLeases} from './owner-work-epochs.ts'
 import {employeeMentionOverridesPreference} from './conversation-work-employee-mention.ts'
@@ -143,7 +144,7 @@ export async function reserveConversationWorkInTransaction(db:PoolClient,owner:s
     }else if(input.responsibility)throw new WorkError('teloa/invalid-input','此业务尚未采用负责人配置，不能附加负责人快照。')
    }
    await assertBusinessScopeRegistered(db,owner,input.scope)
-   const roles=input.executor==='general'?[]:(await db.query('select * from teloa_roles where owner_id=$1 and ($2::uuid is null or id=$2) order by id for share',[owner,input.roleId??null])).rows.map(readStoredRole)
+   const roles=input.executor==='general'?[]:(await db.query('select * from teloa_roles where owner_id=$1 and ($2::uuid is null or id=$2) and (not $3::boolean or retirement is null or state=\'retired\') order by id for share',[owner,input.roleId??null,input.kind==='report'])).rows.map(readStoredRole)
    const selected=roles[0],available=context?.scope_id==='general'&&selected&&preparedGuard.scopes?{role:selected,scopes:await preparedGuard.scopes(db,owner)}:undefined
    const mentioned=context?employeeMentionOverridesPreference(input,context.scope_id,available):false
    if(context&&((context.scope_id!==input.scope&&!input.allBusinesses&&!mentioned)||context.role_id!==null&&(input.kind==='report'||context.role_id!==input.roleId&&!mentioned)))throw new WorkError('teloa/conflict','交办与当前会话选定的业务或负责人不一致。')
@@ -158,6 +159,7 @@ export async function reserveConversationWorkInTransaction(db:PoolClient,owner:s
    if(input.kind==='task'&&input.executor!=='general'){
     const role=eligible[0];if(!role)throw new WorkError('teloa/forbidden','指定角色不存在或不支持责任业务。')
     assertRoleWorkRole(role,input.expectedRoleVersion!)
+    await assertRoleAcceptsNewWork(db,owner,role.id)
     if(project.projectId)await requireProjectEmployee(db,owner,project.projectId,role.id)
     if(role.kind==='twin'){
      if(!preparedGuard.pool)throw new WorkError('teloa/unavailable','当前会话未接入执行委托核验，不能交办给分身。')
@@ -252,6 +254,7 @@ export class ConversationWorkService{
     const raw=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,row.roleId])).rows[0]
     if(!raw)throw new WorkError('teloa/forbidden','指定角色不存在或不属于本人。')
     const role=readStoredRole(raw);assertRoleWorkRole(role,role.version)
+    await assertRoleAcceptsNewWork(db,owner,role.id)
     if(!roleSupportsScope(role.scopes,row.scopeId))throw new WorkError('teloa/forbidden','指定角色不支持此业务。')
     assignment=await authorizeRoleTaskAssignment(db,this.pool,owner,role,row.scopeId)
    }

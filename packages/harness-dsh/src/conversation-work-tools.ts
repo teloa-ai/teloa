@@ -182,8 +182,8 @@ async function prepareDispatch(ports:ConversationWorkToolsPorts,exec:ToolExecuti
   fields.goal=taskDefinition({...fields,goal}).goal
  }
  assertConversationWorkInstruction(identity.sourceText,fields.goal)
- const selected=kind==='task'?roles.filter(role=>role.id===input.roleId):roles.filter(role=>role.kind==='employee'&&(input.allBusinesses===true?role.scopes.some(scope=>scopes.includes(scope)):role.scopes.includes(fields.scope)))
- if(kind==='task'&&!general&&(selected.length!==1||selected[0]!.kind!=='employee'||selected[0]!.state!=='active'||selected[0]!.version!==input.expectedRoleVersion||!roleSupportsScope(selected[0]!.scopes,fields.scope)))throw new WorkError('teloa/conflict','本次执行员工的岗位版本、状态或业务权限已变化，请重新核对。')
+ const selected=kind==='task'?roles.filter(role=>role.id===input.roleId):roles.filter(role=>role.kind==='employee'&&!role.retirement&&(input.allBusinesses===true?role.scopes.some(scope=>scopes.includes(scope)):role.scopes.includes(fields.scope)))
+ if(kind==='task'&&!general&&(selected.length!==1||selected[0]!.kind!=='employee'||selected[0]!.state!=='active'||selected[0]!.retirement||selected[0]!.version!==input.expectedRoleVersion||!roleSupportsScope(selected[0]!.scopes,fields.scope)))throw new WorkError('teloa/conflict','本次执行员工的岗位版本、状态或业务权限已变化，请重新核对。')
  exec.signal.throwIfAborted()
  const expectedReportTargets=kind==='report'?selected.map(role=>({roleId:role.id,roleVersion:role.version,name:role.name,scope:input.allBusinesses===true?role.scopes.find(scope=>scopes.includes(scope))!:fields.scope,unavailable:role.state==='active'?null:role.state})).sort((a,b)=>a.roleId.localeCompare(b.roleId)):undefined
  if(expectedReportTargets&&expectedReportTargets.length>1000)throw new WorkError('teloa/invalid-input','汇报名单超过1000人，请缩小范围。')

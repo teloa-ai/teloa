@@ -300,7 +300,7 @@ test('同Task中间本人续办的工具限制在后续返工交接仍保留，�
  await reviewRuns.record(x.owner,{runId:next.id,sessionId:nextSession,nativeRequestId:next.nativeRequestId,evidence:{state:'active',turn:0,messageSeq:1}})
  assert.equal((await new GroupRunResultManifestService(f.pool).mentionSelf(x.owner,{sessionId:nextSession,nativeRequestId:next.nativeRequestId})).mentionSelf,true,'正式交付声明按新 Run 冻结链回验')
  assert.equal((await reviewRuns.skillScope(x.owner,{sessionId:nextSession}))?.id,next.id)
- assert.deepEqual(await reviewRuns.toolPolicy(x.owner,{sessionId:nextSession}),{allowedTools:[],nativeRequestId:next.nativeRequestId})
+ assert.deepEqual(await reviewRuns.toolPolicy(x.owner,{sessionId:nextSession}),{allowedTools:[],nativeRequestId:next.nativeRequestId,employee:true})
  assert.equal((await reviewRuns.executionScope(x.owner,{runId:next.id})).taskVersion,current.version)
  await reviewRuns.record(x.owner,{runId:next.id,sessionId:nextSession,nativeRequestId:next.nativeRequestId,evidence:{state:'ended',turn:0,messageSeq:1,endSeq:2,reason:'completed'}})
  const reply=await new GroupRunMessageService(f.pool,identity,undefined,undefined,x.outbox).post(x.owner,{requestId:randomUUID(),runId:next.id,text:'完整独立复核报告。'})

@@ -720,6 +720,7 @@ export class CollaborationService{
       const role=readStoredRole(roleRow)
       if(role.state!=='active')throw new WorkError('teloa/forbidden','该同事不在本群，无法提及。')
       if(role.version!==mention.expectedVersion)throw new WorkError('teloa/version-conflict','被提及的员工已变化，请刷新后重发。')
+      await assertRoleAcceptsNewWork(client,owner,role.id)
       if(role.kind==='twin')(await authorizeRoleTaskAssignment(client,this.pool,owner,role,scope,groupId)).assertCurrent()
     }
   }
@@ -752,3 +753,4 @@ export async function renewRoleGrants(client:PoolClient,owner:string,role:Digita
       values($1,$2,$3,$4,$5,$6,'active',$7::jsonb,$8,$9,$10,$11,$12) on conflict do nothing`,[group.id,owner,role.id,grant.grantVersion+1,group.version,role.version,resources,grant.canPost,canAutoRun,roleRenewedGrantRequestId(owner,group.id,role.id,role.version),spec,now])
   }
 }
+import {assertRoleAcceptsNewWork} from './role-retirement.ts'

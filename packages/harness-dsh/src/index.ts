@@ -290,7 +290,7 @@ import {createProjectRuntimeHost} from './project-runtime-host.ts'
 import {createProjectRuntimeAdapters} from './project-runtime-adapters.ts'
 import {TeamNativeWorkService} from '@teloa/backend'
 import {createTeamNativeWorkHost} from './team-native-work.ts'
-import {createTeamNativeUnloadRecovery} from './team-native-work-recovery.ts'
+import {createRoleNativeRetirementRecovery,createTeamNativeUnloadRecovery} from './team-native-work-recovery.ts'
 import {createTeamNativeScopeInspector} from './team-native-work-scope.ts'
 import {nativeWorkOutstanding} from './team-native-work-outstanding.ts'
 import {createProjectMemoryVerifiedAdapter} from './project-memory-verified-adapter.ts'
@@ -560,7 +560,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     },
   },{id:randomUUID,now:()=>new Date().toISOString()},async(actor,roleId)=>{
     const {pool,identity,plans}=await autoDreamPlans()
-    return (await new RoleService(pool,identity,{plans}).list(actor,{})).find(role=>role.id===roleId)
+    return (await new RoleService(pool,identity,{plans}).get(actor,roleId,true))??undefined
   },async(actor,signal)=>(await readRunDirectory(actor,{},signal)).map(entry=>entry.conversation),async(actor,input,signal)=>readRunDirectoryPage(actor,input,signal))
   // 根类型检查同时加载 Host/Client 的 sessions 声明，在接入边界明确 Host 服务类型。
   const sessionStore=Reflect.get(ctx,'sessions') as unknown as SessionStore
@@ -886,6 +886,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const workIdentity={id:randomUUID,now:()=>new Date().toISOString()}
   const teamNativeLedger=new TeamNativeWorkService(database.pool,workIdentity)
   const reconcileNativeUnload=createTeamNativeUnloadRecovery(ctx,owner,teamNativeLedger)
+  const reconcileNativeRetirement=createRoleNativeRetirementRecovery(ctx,owner,teamNativeLedger)
   // 来源在常驻任务冷恢复之前登记；没有使用过设备通道的安装不创建硬件表。
   const channelInstallationId=await readAssistantChannelInstallation(database.pool,owner,runtimeRoot)
   const channelStore=channelInstallationId?createHardwareStore(database.pool,{ownerId:owner,installationId:channelInstallationId}):undefined
@@ -2145,7 +2146,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       return text!==undefined&&text.trim()===String(row.text).trim()
      }catch(error){ctx.logger.warn('交接复核来源读取未完成（消息 %s，阶段 %s）：%s',messageId,stage,error instanceof WorkError?error.code+' '+error.message:'teloa/dependency-unavailable');throw error}
     },
-    candidates:(actor,id,db)=>readRoutingCandidates(actor,id,db,database.pool),
+    candidates:(actor,id,db,messageId)=>readRoutingCandidates(actor,id,db,database.pool,messageId),
     topic:async(actor,groupId,rootId,db,messageId)=>readRoutingTopic(actor,groupId,rootId,db,messageId,await personalDisplayProfile.displayName()),
     // 三个写端口都再核一次本人：这三条路由绕开了浏览器 RPC 的 owner 固定，身份只能在这里自证。
     createTask:async(actor,input)=>{
@@ -2198,7 +2199,16 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   // 同一业务对象后续版本的续办：复用一键准备/启动与原 Run 读取；只在常驻泵里排空账本，不新建任务。
   const businessSourceUpdatePorts:BusinessTaskSourceUpdatePorts={updates:new BusinessTaskSourceUpdateService(database.pool,{id:randomUUID,now:()=>new Date().toISOString()}),prepare:groupRoutingDispatchPorts.prepare,start:groupRoutingDispatchPorts.start,readRun:groupWorkInputPorts.readRun,reconcile:groupDelivery.reconcile,report:code=>ctx.logger.warn('Teloa 业务来源续办待核对：%s',code)}
   groupRoutingDispatchPorts.drainWorkInputs=(actor,signal)=>drainGroupWorkInputs(actor,groupWorkInputPorts,signal)
-  const pumpResident=(signal:AbortSignal)=>runtimeAdmission.run(async()=>{await reconcileStoppedGroupReplies(ctx,owner,groupReplyService(),signal);await resident.pump(groupDelivery,(actor,messageId,currentSignal)=>dispatchGroupRouting(ctx,actor,messageId,groupRoutingDispatchPorts,currentSignal),signal);await drainGroupWorkInputs(owner,groupWorkInputPorts,signal);await drainBusinessTaskSourceUpdates(owner,businessSourceUpdatePorts,signal);if(projectRuntimeHost&&projectVerified){const host=projectRuntimeHost;await projectVerified.recover(signal,source=>host.ingest(source,{retryOnTransient:true}))}await(await industryLoadService()).advancePendingUnloads(owner,signal,(loadId,code)=>ctx.logger.warn('Teloa 团队归档待核对：%s（%s）',loadId,code),reconcileNativeUnload)})
+  const pumpResident=(signal:AbortSignal)=>runtimeAdmission.run(async()=>{
+   await reconcileStoppedGroupReplies(ctx,owner,groupReplyService(),signal)
+   await resident.pump(groupDelivery,(actor,messageId,currentSignal)=>dispatchGroupRouting(ctx,actor,messageId,groupRoutingDispatchPorts,currentSignal),signal)
+   await drainGroupWorkInputs(owner,groupWorkInputPorts,signal)
+   await drainBusinessTaskSourceUpdates(owner,businessSourceUpdatePorts,signal)
+   if(projectRuntimeHost&&projectVerified){const host=projectRuntimeHost;await projectVerified.recover(signal,source=>host.ingest(source,{retryOnTransient:true}))}
+   await (await industryLoadService()).advancePendingUnloads(owner,signal,(loadId,code)=>ctx.logger.warn('Teloa 团队归档待核对：%s（%s）',loadId,code),reconcileNativeUnload)
+   const {pool,identity,plans}=await autoDreamPlans()
+   await new RoleLifecycleService(pool,identity,{plans}).advancePendingRetirements(owner,signal,(roleId,code)=>ctx.logger.warn('Teloa 员工归档待核对：%s（%s）',roleId,code),reconcileNativeRetirement)
+  })
   // 运行上下文里的文本类附件要现读正文；只改一个键名走同一处适配，不再写第二份按 kind 的分流。
   // 文件类按 maxBytes 只读前段（文本正文只要前 groupFileTextMaxBytes 字节）；图片仍整张读，交给同一处按 kind 分流的适配。
   const runGroupFilePorts:RunGroupFilePorts={readWorkResourceReferences:async(db,actor,scope,references)=>(await resources.database()).service.executionKnowledgeReferencesInTransaction(db,{ownerId:actor,kind:'agent',scopeIds:[scope]},[scope],references),readAttachmentBytes:(file,maxBytes)=>file.kind==='image'?toBackendBytePorts(attachmentPorts).readBytes({attachmentId:file.attachmentId,kind:file.kind,mime:file.mediaType,bytes:file.bytes,name:file.name,width:file.width,height:file.height}):attachmentPorts.readFileBytes({attachmentId:file.attachmentId,name:file.name,bytes:file.bytes},undefined,maxBytes)}
@@ -2295,7 +2305,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   },text=>{if(!checkPromptSecrets([text],storedSecrets).ok)throw new WorkError('teloa/forbidden','项目资料含有密钥信息，请先移除后继续。')})
   ctx.effect(()=>installSessionToolLoading(ctx,{isRoutingSession}),'Teloa 普通会话工具按需加载')
   const deviceMediaOwner=createDeviceMediaOwner()
-  const browserVoice=createBrowserVoiceHost(ctx,{owner,mediaOwner:deviceMediaOwner,speech:voiceService.speech,configured:voiceService.configured,providerId:voiceService.providerId,conversation:id=>service.bySession(owner,id),requestedRoleId:id=>service.requestedRoleId(owner,id),role:id=>new RoleService(database.pool,workIdentity).get(owner,id),links:workLinks,readHomeContext:id=>conversationWork.context(owner,{sessionId:id}),assistantEligible:async id=>!new Set<string>(ctx.workspaceRegistry.archivedSessionIds).has(id)&&(await conversationWorkEligibility(id)).eligible})
+  const browserVoice=createBrowserVoiceHost(ctx,{owner,mediaOwner:deviceMediaOwner,speech:voiceService.speech,configured:voiceService.configured,providerId:voiceService.providerId,conversation:id=>service.bySession(owner,id),requestedRoleId:id=>service.requestedRoleId(owner,id),role:id=>new RoleService(database.pool,workIdentity).get(owner,id,true),links:workLinks,readHomeContext:id=>conversationWork.context(owner,{sessionId:id}),assistantEligible:async id=>!new Set<string>(ctx.workspaceRegistry.archivedSessionIds).has(id)&&(await conversationWorkEligibility(id)).eligible})
   invalidateVoiceContext=id=>{browserVoice.invalidateSession(id);invalidateChannelContext(id)}
   ctx.provide('teloaVoice',Object.freeze({...browserVoice.plugin,speakPcm:voiceService.speakPcm,openPcmSession:voiceService.openPcmSession,openVad:()=>openLocalVoiceVad(dshHome)}))
   resources.beforeDatabaseClose(()=>browserVoice.dispose())

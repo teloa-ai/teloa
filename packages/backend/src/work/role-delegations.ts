@@ -67,7 +67,7 @@ export async function initializeRoleDelegations(pool:Pool):Promise<void>{
  * 且库中没有任何发布残留——无待发布、无结果文件、无以该 Run 为作者的群回帖、无未定案 outbox——时才算收口；
  * 零工具旧例外不对失败终态放行，不伪造成功交付。
  */
-export async function settledOwnerGroupDelivery(db:PoolClient,owner:string,raw:Record<string,unknown>,run:TaskRun,legacy:boolean):Promise<boolean>{
+export async function settledOwnerGroupDelivery(db:PoolClient,owner:string,raw:Record<string,unknown>,run:TaskRun,legacy:boolean,lock=true):Promise<boolean>{
  const plan=readStoredRunPlanReport(raw),context=run.groupContext
  if(!context&&!plan)return true
  if(run.evidence?.state!=='ended'||raw.group_publication!=null||raw.group_publication_next_at!=null)return false
@@ -75,19 +75,20 @@ export async function settledOwnerGroupDelivery(db:PoolClient,owner:string,raw:R
  if(legacy&&manifest.files.length)return false
  const schema=(await db.query("select to_regclass('teloa_group_run_sources') sources,to_regclass('teloa_group_routing_wakes') wakes,to_regclass('teloa_group_routing_outbox') outbox")).rows[0]
  if(!schema?.sources||!schema.wakes||!schema.outbox)return false
- const rows=(await db.query('select * from teloa_group_messages where owner_id=$1 and run_id=$2 for share',[owner,run.id])).rows
+ const share=lock?' for share':''
+ const rows=(await db.query('select * from teloa_group_messages where owner_id=$1 and run_id=$2'+share,[owner,run.id])).rows
  if(run.evidence.reason!=='completed'){
   if(legacy||manifest.files.length||rows.length)return false
-  return !(await db.query("select 1 from teloa_group_routing_outbox where owner_id=$1 and run_id=$2 and state<>'settled' limit 1 for share",[owner,run.id])).rowCount
+  return !(await db.query("select 1 from teloa_group_routing_outbox where owner_id=$1 and run_id=$2 and state<>'settled' limit 1"+share,[owner,run.id])).rowCount
  }
  if(rows.length!==1)return false
  const row=rows[0]!,message=readStoredGroupMessage(row),groupId=context?.groupId??plan!.reportGroup.groupId,rootId=context?.source.rootId??null,requestId=plan?.occurrenceId??run.nativeRequestId
  if(!('runId'in message)||message.runId!==run.id||message.taskId!==run.taskId||message.authorId!==run.roleId||message.groupId!==groupId||message.rootId!==rootId||row.request_id!==requestId)return false
  const source=await readTrustedGroupMessageRunSource(db,owner,{groupId,messageId:message.id})
  if(!source||source.runId!==run.id)return false
- const wake=(await db.query('select state from teloa_group_routing_wakes where owner_id=$1 and message_id=$2 for share',[owner,message.id])).rows[0]
+ const wake=(await db.query('select state from teloa_group_routing_wakes where owner_id=$1 and message_id=$2'+share,[owner,message.id])).rows[0]
  if(wake?.state!=='settled')return false
- return !(await db.query("select 1 from teloa_group_routing_outbox where owner_id=$1 and (run_id=$2 or (message_id=$3 and role_id=$4)) and state<>'settled' limit 1 for share",[owner,run.id,message.id,run.roleId])).rowCount
+ return !(await db.query("select 1 from teloa_group_routing_outbox where owner_id=$1 and (run_id=$2 or (message_id=$3 and role_id=$4)) and state<>'settled' limit 1"+share,[owner,run.id,message.id,run.roleId])).rowCount
 }
 
 export async function settledOwnerEffects(db:PoolClient,owner:string,taskId:string):Promise<boolean>{
@@ -98,12 +99,14 @@ export async function settledOwnerEffects(db:PoolClient,owner:string,taskId:stri
 /** 保守核验现有持久回执；整项谱系及控制驱动在 P2.2 接入，未知关联一律不算已收口。
  * 传入 scope.taskId 时只核验该任务名下的全部执行（不限岗位），且不对回执行加共享锁：
  * 调用方须已持有该 teloa_tasks 行的 for update 锁作为串行点，与 prepare/claim/record 的「run 锁 → task 锁」次序兼容，避免反向等待。 */
-export async function roleWorkOutstanding(db:PoolClient,owner:string,roleId:string,scope?:{taskId:string}|{taskIds:string[]}):Promise<boolean>{
+export async function roleWorkOutstanding(db:PoolClient,owner:string,roleId:string,scope?:{taskId:string}|{taskIds:string[]}|{roleLocked:true}):Promise<boolean>{
  const required=['teloa_task_runs','teloa_task_run_subagents','teloa_task_run_runtime_links','teloa_task_run_flows']
  const present=(await db.query('select name,to_regclass(name) is not null as present from unnest($1::text[]) name',[required])).rows
  if(present.some(row=>!row.present))throw new WorkError('teloa/unavailable','执行与子工作回执尚未就绪，不能判定已暂停。')
  const share=scope?'':' for share'
- const runs=(await db.query(scope?'select id,state,evidence from teloa_task_runs where owner_id=$1 and task_id=any($2::uuid[])':'select id,state,evidence from teloa_task_runs where owner_id=$1 and role_id=$2 for share',[owner,scope?('taskIds'in scope?scope.taskIds:[scope.taskId]):roleId])).rows
+ const lockDeliveries=!scope||!('roleLocked'in scope)
+ const tasks=scope&&('taskIds'in scope?scope.taskIds:'taskId'in scope?[scope.taskId]:undefined)
+ const runs=(await db.query(`select id,state,evidence from teloa_task_runs where owner_id=$1 and ${tasks?'task_id=any($2::uuid[])':'role_id=$2'}${share}`,[owner,tasks??roleId])).rows
  for(const run of runs){
   if(!taskRunTerminalStates.includes(run.state))return true
   if(run.state==='ended'){try{if(runEvidence(run.evidence).state!=='ended')return true}catch{return true}}
@@ -156,10 +159,10 @@ export async function roleWorkOutstanding(db:PoolClient,owner:string,roleId:stri
       if(link.owner_settlement!==null&&link.owner_settlement!==undefined){
        const proof=readTaskRunOwnerSettlement(link.owner_settlement)
        if(proof.runId!==run.id||proof.nativeId!==link.native_id||proof.sessionId!==run.sessionId||proof.nativeRequestId!==run.nativeRequestId||proof.inputSha256!==createHash('sha256').update(run.inputText).digest('hex')||!isDeepStrictEqual(proof.evidence,run.evidence)||proof.observedAt<run.createdAt)return true
-       if(!await settledOwnerEffects(db,owner,run.taskId)||!await settledOwnerGroupDelivery(db,owner,raw,run,false))return true
+       if(!await settledOwnerEffects(db,owner,run.taskId)||!await settledOwnerGroupDelivery(db,owner,raw,run,false,lockDeliveries))return true
       }else{
        if(run.allowedTools.length||run.skills.length)return true
-       if(run.groupContext!==undefined||readStoredRunPlanReport(raw)){if(!await settledOwnerEffects(db,owner,run.taskId)||!await settledOwnerGroupDelivery(db,owner,raw,run,true))return true}
+       if(run.groupContext!==undefined||readStoredRunPlanReport(raw)){if(!await settledOwnerEffects(db,owner,run.taskId)||!await settledOwnerGroupDelivery(db,owner,raw,run,true,lockDeliveries))return true}
       }
      }catch{return true}
     }

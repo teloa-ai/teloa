@@ -1,6 +1,6 @@
 import {beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes} from './team-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,roleInput,type ApplicationExecutorStatus,type DigitalRole} from '@teloa/contract'
+import {WorkError,roleInput,type ApplicationExecutorStatus,type DigitalRole,type RoleLifecycleReceipt} from '@teloa/contract'
 import {readStoredRole,type RoleBeforeCommit} from './roles.ts'
 import {ensureAutoDreamPlan,pauseAutoDreamPlan,autoDreamRequestId,type AutoDreamPorts} from './auto-dream-plans.ts'
 import {renewRoleGrants} from './collaboration.ts'
@@ -11,8 +11,9 @@ import type {RoleIndustrySkillReadinessPorts} from './role-industry-skill-readin
 import type {RoleKnowledgeReadinessPorts} from './role-knowledge-readiness.ts'
 import type {RoleIndustryConnectionReadiness} from './role-industry-connection-readiness.ts'
 import {RoleReadinessService} from './role-readiness.ts'
+import {roleRetirementOutstanding,storedRoleRetirement} from './role-retirement.ts'
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
-export type RoleLifecycleResult={role:DigitalRole;appliedVersion:number;handoffTaskIds:string[]}
+export type RoleLifecycleResult=RoleLifecycleReceipt
 export async function initializeRoleLifecycle(pool:Pool):Promise<void>{
  await pool.query(`create unique index if not exists teloa_tasks_identity_owner on teloa_tasks(id,owner_id);
  create table if not exists teloa_role_transitions (
@@ -53,6 +54,23 @@ export class RoleLifecycleService{
   try{await client.query('begin');const result=await this.changeInTransaction(client,owner,input);await client.query('commit');return result}
   catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
+ /** 常驻宿主只推进已经受理的原请求。单个员工暂不可核对时，后续员工继续。 */
+ async advancePendingRetirements(owner:string,signal:AbortSignal,report:(roleId:string,code:string)=>void,reconcile?:(roleId:string,signal:AbortSignal)=>Promise<number>):Promise<void>{
+  const rows=(await this.pool.query(`select id,version,retirement from teloa_roles where owner_id=$1 and retirement is not null and state<>'retired'
+   and retirement_checked_at<=$2::timestamptz-interval '5 seconds' order by retirement_checked_at,id limit 16`,[owner,this.identity.now()])).rows
+  for(const row of rows){
+   signal.throwIfAborted()
+   try{
+    const progress=storedRoleRetirement(row)!
+    await reconcile?.(row.id,signal)
+    signal.throwIfAborted()
+    await this.change(owner,{roleId:row.id,expectedVersion:progress.expectedVersion,action:'retire',reason:progress.reason})
+   }catch(error){
+    report(row.id,error instanceof WorkError?error.code:'teloa/storage-unavailable')
+    await this.pool.query("update teloa_roles set retirement_checked_at=greatest(retirement_checked_at,$4) where owner_id=$1 and id=$2 and retirement=$3 and state<>'retired'",[owner,row.id,row.retirement,this.identity.now()])
+   }
+  }
+ }
  /** 与资源升级共用事务；调用方提交失败时，员工状态、系统计划和回执一起回滚。 */
  async changeInTransaction(client:PoolClient,owner:string,input:unknown):Promise<RoleLifecycleResult>{
   const row=transitionInput(owner,input)
@@ -64,35 +82,41 @@ export class RoleLifecycleService{
    const prepared=row.action==='resume'&&!replay?await readiness.prepareInTransaction(client,owner,row.roleId):undefined
    const found=await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for update',[row.roleId,owner])
    if(!found.rows[0])throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
-   const role=readStoredRole(found.rows[0])
-   const prior=await client.query('select *,request_spec=$3::jsonb as same_request from teloa_role_transitions where role_id=$1 and base_version=$2',[role.id,row.expectedVersion,spec])
-   if(prior.rows[0]){
-    if(!prior.rows[0].same_request)throw new WorkError('teloa/version-conflict','原员工版本已执行不同操作，请复核当前状态。')
-    const ids:unknown=prior.rows[0].handoff_task_ids,appliedVersion=(row.expectedVersion as number)+1
+   const stored=found.rows[0],role=readStoredRole(stored),retirement=storedRoleRetirement(stored)
+   const original=row.action==='retire'?retirement:undefined
+   if(original&&(original.expectedVersion!==row.expectedVersion||original.reason!==reason))throw new WorkError('teloa/version-conflict','员工已有原退役请求，请核对该请求。')
+   if(original&&role.state==='retired'){
+    const appliedVersion=stored.retirement_applied_version
+    if(!Number.isSafeInteger(appliedVersion)||appliedVersion<=original.expectedVersion||appliedVersion>role.version)throw new WorkError('teloa/storage-corrupt','员工归档回执损坏。')
+    await this.beforeCommit?.(role,client)
+    return {role,appliedVersion,handoffTaskIds:[]}
+   }
+   const prior=original?undefined:(await client.query('select *,request_spec=$3::jsonb as same_request from teloa_role_transitions where role_id=$1 and base_version=$2',[role.id,row.expectedVersion,spec])).rows[0]
+   if(prior){
+    if(!prior.same_request)throw new WorkError('teloa/version-conflict','原员工版本已执行不同操作，请复核当前状态。')
+    const ids:unknown=prior.handoff_task_ids,appliedVersion=row.expectedVersion+1
     if(appliedVersion>role.version||!Array.isArray(ids)||!ids.every(uuid)||new Set(ids).size!==ids.length)throw new WorkError('teloa/storage-corrupt','员工状态回执损坏，请核对原记录。')
     await this.beforeCommit?.(role,client);return {role,appliedVersion,handoffTaskIds:ids}
    }
-   if(role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已变化，请读取新版本后复核。')
+   if(!original&&role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已变化，请读取新版本后复核。')
    if(role.kind==='twin')throw new WorkError('teloa/conflict','分身身份不能暂停或退役，请单独停用执行委托。')
    if(role.state==='retired'||row.action==='pause'&&role.state!=='active'||row.action==='resume'&&role.state!=='paused')throw new WorkError('teloa/conflict','当前员工状态不能执行此操作。')
+   if(row.action==='resume'&&retirement)throw new WorkError('teloa/conflict','员工正在等待归档，不能恢复接单。',{reason:'role-retiring'})
    let needsExecutor=false
    if(row.action==='resume'){
     if(!prepared)throw new WorkError('teloa/storage-corrupt','员工启用缺少当前就绪依据。')
     needsExecutor=await readiness.assertAccessInTransaction(client,owner,role,prepared)
    }
-   const now=this.identity.now(),handoffTaskIds:string[]=[]
-   // 与新交办共用岗位行锁；以后任务接任/结束也须按岗位→任务的次序加锁。
-   if(row.action==='retire'){
-    const tasks=await client.query("select id,version from teloa_tasks where owner_id=$1 and assignee_role_id=$2 and state not in ('completed','cancelled') order by id for update",[owner,role.id])
-    for(const task of tasks.rows){
-     if(!uuid(task.id)||!Number.isSafeInteger(task.version)||task.version<1)throw new WorkError('teloa/storage-corrupt','待交接任务身份或版本损坏。')
-     await client.query("insert into teloa_task_handoffs(id,task_id,from_role_id,owner_id,role_version,task_version,reason,created_at,status) values($1,$2,$3,$4,$5,$6,$7,$8,'pending')",[this.identity.id(),task.id,role.id,owner,role.version+1,task.version,reason,now])
-     handoffTaskIds.push(task.id)
-    }
+   const now=this.identity.now(),requested=row.action==='retire'?(original??{expectedVersion:row.expectedVersion,reason,startedAt:now}):undefined
+   if(requested&&await roleRetirementOutstanding(client,owner,role.id)){
+    await client.query('update teloa_roles set retirement=$3,retirement_checked_at=$4 where owner_id=$1 and id=$2',[owner,role.id,requested,now])
+    await this.beforeCommit?.(role,client)
+    return {role:{...role,retirement:requested},appliedVersion:null,handoffTaskIds:[]}
    }
    const admission=row.action==='resume'?await workAccess.authorize({kind:'capability',capability:'people',ownerId:owner,sessionId:null,objectId:role.id,operation:'resume'}):undefined
    admission?.assertCurrent()
    const state=row.action==='pause'?'paused':row.action==='resume'?'active':'retired'
+   if(requested)await client.query('update teloa_roles set retirement=$3,retirement_checked_at=$4,retirement_applied_version=version+1 where owner_id=$1 and id=$2',[owner,role.id,requested,now])
    const updated=await client.query('update teloa_roles set state=$3,version=version+1,updated_at=$4 where id=$1 and owner_id=$2 returning *',[role.id,owner,state,now])
    const current=readStoredRole(updated.rows[0])
    // 恢复在岗同样把岗位版本 +1，群授权因此整体判 `invalidated`：改使命的完整动线是「暂停→改→恢复」，
@@ -104,7 +128,7 @@ export class RoleLifecycleService{
     if(row.action==='resume'){if(needsPlan)await assertTeamConfigurationChangeScopes(client,owner,current.scopes,configurationChange);await ensureAutoDreamPlan(client,this.autoDream,owner,current,configurationChange,planChecks)}
     else await pauseAutoDreamPlan(client,this.autoDream,owner,current.id)
    }
-   await client.query('insert into teloa_role_transitions(role_id,base_version,request_spec,handoff_task_ids,created_at) values($1,$2,$3,$4,$5)',[role.id,role.version,spec,JSON.stringify(handoffTaskIds),now])
+   if(!requested)await client.query("insert into teloa_role_transitions(role_id,base_version,request_spec,handoff_task_ids,created_at) values($1,$2,$3,'[]',$4)",[role.id,role.version,spec,now])
    if(row.action==='resume'){
     if(!prepared)throw new WorkError('teloa/storage-corrupt','员工启用检查缺少当前就绪依据。')
     await readiness.assertResourcesInTransaction(client,owner,current,prepared,needsExecutor)
@@ -113,6 +137,7 @@ export class RoleLifecycleService{
    await finishTeamConfigurationChange(client,configurationChange,{kind:'plan-create',requestId:autoDreamRequestId(owner,current.id,'create')},now)
    await this.beforeCommit?.(current,client)
    for(const check of planChecks)check.assertCurrent()
-   invalidateRoleWorkEligibility(owner,role.id);admission?.assertCurrent();return {role:current,appliedVersion:current.version,handoffTaskIds}
+   invalidateRoleWorkEligibility(owner,role.id);admission?.assertCurrent()
+   return {role:retirement&&state!=='retired'?{...current,retirement}:current,appliedVersion:current.version,handoffTaskIds:[]}
  }
 }

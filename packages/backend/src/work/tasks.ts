@@ -2,6 +2,7 @@ import {projectWorkIds,readStoredConversationProjectOrigin,requireProjectWorkEmp
 import {assertPlanCatchupProjects} from './plan-catchup-records.ts'
 import {assertProjectNewWork} from './project-work-admission.ts'
 import {assertTeamNewWork} from './team-work-lifecycle.ts'
+import {assertRoleAcceptsNewWork} from './role-retirement.ts'
 import {assertGroupTaskAdmission,type GroupTaskAdmission} from './team-group-task.ts'
 import {bindArtifactRevisionTask} from './artifact-revision-requests.ts'
 import {isDeepStrictEqual} from 'node:util'
@@ -329,6 +330,7 @@ export class TaskService{
     if(role.version!==assignee.expectedVersion)throw new WorkError('teloa/version-conflict','负责人配置已变化，请核对新版本。')
     if(role.state!=='active'||!definition.responsibility)throw new WorkError('teloa/conflict','请先确认负责角色的完整职责。')
     assigned=readStoredRole(role)
+    if(!parent&&!groupAdmission&&source?.kind!=='plan-occurrence')await assertRoleAcceptsNewWork(client,owner,assigned.id)
     projectIds=await requireProjectWorkEmployee(client,owner,assigned.id,projectWork)
     if(definition.kind==='twin'&&!confirmed&&!authorization){
      const roleIdentity=assigned

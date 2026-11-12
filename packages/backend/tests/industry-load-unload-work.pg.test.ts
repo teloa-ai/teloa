@@ -26,6 +26,7 @@ import {TeamNativeWorkService,type TeamNativeInput} from '../src/work/team-nativ
 import {applicationPackage} from './fixtures/application-package.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
+import {readRoutingCandidates} from '../../harness-dsh/src/group-routing-dispatch.ts'
 import {createIndustryLoadApi} from '../../client/ui-workbench/src/client/industry-load-api.ts'
 import {CollaborationService} from '../src/work/collaboration.ts'
 import {GroupAgentGrantService} from '../src/work/group-agent-grants.ts'
@@ -308,6 +309,32 @@ test('群消息在路由前阻止归档；等待时拒绝新消息与显式重�
  assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
  await assert.rejects(g.send(),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
  assert.equal((await g.groups.list(f.owner,{})).length,1,'原群与历史仍可读')
+})
+
+test('单独员工待归档保留原群提及及受理回复，拒绝新增提及和未绑定的派工',async()=>{
+ const f=await fixture(),g=await groupFixture(f),lifecycle=new RoleLifecycleService(pool,identity)
+ const input={...g.sendInput('@核对岗 请检查'),mentions:[{roleId:g.role.id,expectedVersion:g.role.version}]}
+ const message=await g.groups.send(f.owner,input),retire={roleId:g.role.id,expectedVersion:g.role.version,action:'retire',reason:'结束岗位'}
+ const pending=await lifecycle.change(f.owner,retire)
+ assert.equal(pending.appliedVersion,null);assert.equal(pending.role.state,'active')
+ assert.deepEqual(await g.groups.send(f.owner,input),message)
+ const stopped={code:'teloa/conflict',details:{reason:'role-retiring'}}
+ await assert.rejects(g.groups.send(f.owner,{...input,requestId:randomUUID()}),stopped)
+ const other=await g.send('未指定员工的其他群消息')
+ await g.decisions.withTopicLock(f.owner,g.group.id,message.id,async db=>{
+  assert.deepEqual(await readRoutingCandidates(f.owner,g.group.id,db,pool,other.id),[])
+  assert.deepEqual((await readRoutingCandidates(f.owner,g.group.id,db,pool,message.id)).map(row=>row.roleId),[g.role.id])
+ })
+ await assert.rejects(g.route(other,'reply'),stopped)
+ const [item]=await g.route(message,'reply');assert.ok(item)
+ assert.equal((await lifecycle.change(f.owner,retire)).appliedVersion,null)
+ const claimed=await g.outbox.claim(f.owner,{itemId:item.id,expectedLeaseGeneration:0});assert.ok(claimed)
+ const reply=await g.replies.prepare(f.owner,item.id)
+ assert.equal(reply.snapshot.role.id,g.role.id);assert.equal(reply.snapshot.role.version,g.role.version)
+ await g.replies.stop(f.owner,{requestId:randomUUID(),groupId:g.group.id,replyExecutionId:item.id})
+ const final=await lifecycle.change(f.owner,retire)
+ assert.equal(final.role.state,'retired');assert.equal(final.role.version,g.role.version+1)
+ assert.ok((await g.groups.messages(f.owner,{groupId:g.group.id})).some(row=>row.id===message.id))
 })
 
 test('已受理群回复在待归档期间继续，结果发布后的新路由仍阻止提前归档',async()=>{

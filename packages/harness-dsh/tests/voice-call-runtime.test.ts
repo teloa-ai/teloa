@@ -72,6 +72,14 @@ test('本人或会话版本范围无法核对时不打开媒体，无执行同�
  assert.equal(call.state,'connected');assert.equal(call.roleKind,'twin');await c.dispose()
 })
 
+test('待归档员工拒绝新通话，释放媒体许可',async()=>{
+ const f=fixture()
+ const runtime=feature.createVoiceCallRuntime({...f.ports,readRole:async()=>({...role,retirement:{expectedVersion:role.version,reason:'岗位结束',startedAt:time}})})
+ await assert.rejects(runtime.handler('voice-calls/start',input),{code:'teloa/conflict',details:{reason:'role-retiring'}})
+ assert.equal(f.media,undefined);assert.equal(f.releases,1);assert.equal(f.proofReleases,1)
+ await runtime.dispose()
+})
+
 test('角色或consent撤销主动关闭本人媒体，迟到连接不能复活且没有Task stop端口',async()=>{
  assert.equal(typeof feature.createVoiceCallRuntime,'function')
  const f=fixture(),entered=deferred<void>(),late=deferred<VoiceConnection>()

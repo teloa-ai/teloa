@@ -33,7 +33,7 @@ export function createTeamNativeScopeInspector(ports:Ports){
   // 手动继续子会话也是新输入。工具内的真实派生输入已走父许可，不会到此重新预约。
   const business=root.kind==='ordinary'?await ports.ordinaryScope(db,root.sessionId):undefined
   const scopes=[business??actor.scope]
-  let selected:unknown=null
+  let selected:{roleId:string;roleVersion:number;scope:string}|null=null
   // 只解析这条本人输入，不能沿用上一轮的 @员工 缓存。
   if(actor.kind==='ordinary'&&business===undefined&&message?.source.kind==='user'){
    const text=message.content.filter(block=>block.type==='text').map(block=>block.text).join('\n')
@@ -44,6 +44,7 @@ export function createTeamNativeScopeInspector(ports:Ports){
    if(mention){scopes.push(mention.scopeId);selected={roleId:mention.role.id,roleVersion:mention.role.version,scope:mention.scopeId}}
   }
   const binding={sessionId:actor.sessionId,rootId:root.sessionId,kind:actor.kind,scope:actor.scope,business:business??null,taskId:actor.taskId??null,roleId:actor.roleId??null,roleVersion:actor.roleVersion??null,authorizationVersion:actor.roleAuthorizationVersion??null,selected}
-  return {scopes:[...new Set(scopes)].sort(),binding:createHash('sha256').update(JSON.stringify(binding)).digest('hex')}
+  const roleIds=[actor.roleId,root.roleId,selected?.roleId].filter((id):id is string=>id!==undefined)
+  return {scopes:[...new Set(scopes)].sort(),binding:createHash('sha256').update(JSON.stringify(binding)).digest('hex'),...(roleIds.length?{roleIds:[...new Set(roleIds)].sort()}:{})}
  }
 }

@@ -1,8 +1,7 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {RoleService,initializeRoles} from '../src/work/roles.ts'
@@ -16,9 +15,16 @@ import {testRoleResponsibility} from './role-test-fixture.ts'
 import {initializeRoleDelegations} from '../src/work/role-delegations.ts'
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeRoles(pool);await initializeTasks(pool);await initializeRoleLifecycle(pool);await initializeCollaboration(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeHandoffs(pool);await initializeRoleDelegations(pool)})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeRoles(pool);await initializeTasks(pool);await initializeRoleLifecycle(pool);await initializeCollaboration(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializeHandoffs(pool);await initializeRoleDelegations(pool)})
 after(async()=>{await pool?.end();await container?.stop()})
-async function fixture(){const owner=randomUUID(),roles=new RoleService(pool,identity),tasks=new TaskService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),service=new HandoffService(pool,identity);const make=async()=>roles.create(owner,{requestId:randomUUID(),fields:{name:'调查',kind:'employee',scopes:['SOC'],duty:'调查',dataScope:'资料',executionScope:'声明',skills:[],knowledge:[],responsibility:testRoleResponsibility}});const from=await make(),to=await make(),task=await tasks.create(owner,{requestId:randomUUID(),fields:{title:'待交接',goal:'核对',scope:'SOC'},assignee:{roleId:from.id,expectedVersion:1}});await lifecycle.change(owner,{roleId:from.id,expectedVersion:1,action:'retire',reason:'职责交接'});const handoff=(await service.list(owner,{}))[0]!;const input={handoffId:handoff.id,expectedTaskVersion:1,toRoleId:to.id,expectedRoleVersion:1,note:'接续原目标'};return {owner,from,to,task,handoff,input,service,tasks,lifecycle}}
+async function fixture(){
+ const f=await activeFixture()
+ // 保留既有交接回执的读取与核对用例。当前退役由本人显式改派，不自动生成交接。
+ await pool.query("update teloa_roles set state='retired',version=2 where owner_id=$1 and id=$2",[f.owner,f.from.id])
+ await pool.query("insert into teloa_task_handoffs(id,task_id,from_role_id,owner_id,role_version,task_version,reason,created_at,status) values($1,$2,$3,$4,2,1,'职责交接',$5,'pending')",[randomUUID(),f.task.id,f.from.id,f.owner,identity.now()])
+ const handoff=(await f.service.list(f.owner,{}))[0]!
+ return {...f,handoff,input:{handoffId:handoff.id,expectedTaskVersion:1,toRoleId:f.to.id,expectedRoleVersion:1,note:'接续原目标'}}
+}
 async function activeFixture(assignee:'role'|'self'='role'){
  const owner=randomUUID(),roles=new RoleService(pool,identity),tasks=new TaskService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),service=new HandoffService(pool,identity)
  const make=async(name:string,options:{owner?:string;kind?:'employee'|'twin';scopes?:string[];active?:boolean}={})=>{const roleOwner=options.owner??owner,role=await roles.create(roleOwner,{requestId:randomUUID(),fields:{name,kind:options.kind??'employee',scopes:options.scopes??['SOC'],duty:'调查',dataScope:'资料',executionScope:'声明',skills:[],knowledge:[],responsibility:testRoleResponsibility}});if(options.active===false)await lifecycle.change(roleOwner,{roleId:role.id,expectedVersion:1,action:'pause',reason:'先歇一会'});return {...role,version:options.active===false?2:1,state:options.active===false?'paused' as const:'active' as const}}
@@ -92,7 +98,7 @@ test('主动改派与岗位暂停或退役并发时遵循岗位到任务锁序�
  ])
  assert.equal(retire.status,'fulfilled');if(moved.status==='rejected')assert.ok(['teloa/conflict','teloa/version-conflict'].includes(moved.reason.code))
  const saved=(await retiring.tasks.list(retiring.owner,{}))[0]!,pending=(await retiring.service.list(retiring.owner,{})).filter(row=>row.status==='pending')
- assert.equal(saved.assigneeRoleId,moved.status==='fulfilled'?retiring.to.id:retiring.from.id);assert.equal(pending.length,moved.status==='fulfilled'?0:1)
+ assert.equal(saved.assigneeRoleId,moved.status==='fulfilled'?retiring.to.id:retiring.from.id);assert.equal(pending.length,0)
 })
 
 test('主动改派与真实执行准备并发时不死锁且只有一条路径生效',async()=>{
@@ -138,19 +144,18 @@ test('运行中任务和不匹配业务拒绝改派，损坏交接不能被读�
  await pool.query("update teloa_tasks set state='ready' where id=$1",[f.task.id]);await pool.query("update teloa_roles set definition=jsonb_set(definition,'{scopes}','[\"AppSec\"]') where id=$1",[f.to.id]);await assert.rejects(f.service.resolve(f.owner,f.input),{code:'teloa/conflict'})
  await pool.query("update teloa_task_handoffs set status='resolved' where id=$1",[f.handoff.id]);await assert.rejects(f.service.list(f.owner,{}),{code:'teloa/storage-corrupt'})
 })
-test('接任岗位再次退役后保留连续交接，旧请求不能恢复旧负责人',async()=>{
+test('接任员工待归档后由本人明确改派，旧交接回执保留当前负责人',async()=>{
  const f=await fixture();await f.service.resolve(f.owner,f.input)
- await f.lifecycle.change(f.owner,{roleId:f.to.id,expectedVersion:1,action:'retire',reason:'继续移交'})
- const rows=await f.service.list(f.owner,{}),second=rows.find(row=>row.fromRoleId===f.to.id)!
- assert.equal(rows.length,2);assert.equal(second.status,'pending');assert.equal(second.taskVersion,2)
- const roles=new RoleService(pool,identity),third=await roles.create(f.owner,{requestId:randomUUID(),fields:{name:'第三位接任者',kind:'employee',scopes:['SOC'],duty:'接续调查',dataScope:'资料',executionScope:'声明',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
- const latest=await f.service.resolve(f.owner,{handoffId:second.id,expectedTaskVersion:2,toRoleId:third.id,expectedRoleVersion:1,note:'第二次接任'})
+ const retire={roleId:f.to.id,expectedVersion:1,action:'retire',reason:'继续移交'}
+ assert.equal((await f.lifecycle.change(f.owner,retire)).appliedVersion,null)
+ const third=await f.make('第三位接任者')
+ const latest=await f.service.change(f.owner,{requestId:randomUUID(),taskId:f.task.id,expectedTaskVersion:2,target:{kind:'role',roleId:third.id,expectedRoleVersion:1},note:'本人明确改派'})
  assert.equal(latest.task.version,3);assert.equal(latest.task.assigneeRoleId,third.id)
+ assert.equal((await f.lifecycle.change(f.owner,retire)).role.state,'retired')
  const old=await f.service.resolve(f.owner,f.input)
  assert.equal(old.appliedVersion,2);assert.equal(old.task.version,3);assert.equal(old.task.assigneeRoleId,third.id)
- assert.ok((await f.service.list(f.owner,{})).every(row=>row.status==='resolved'))
+ assert.equal((await f.service.list(f.owner,{})).length,1)
 })
-
 
 test('同员工版本换代必须由本人重新交办，固定新版本并保留幂等审计',async()=>{
  const f=await activeFixture(),pause=await f.lifecycle.change(f.owner,{roleId:f.from.id,expectedVersion:1,action:'pause',reason:'暂时停止'}),resume=await f.lifecycle.change(f.owner,{roleId:f.from.id,expectedVersion:pause.role.version,action:'resume',reason:'恢复原工作'})

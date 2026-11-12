@@ -91,11 +91,10 @@ async function persistedSnapshot(ctx:Context,sessionId:string,signal:AbortSignal
  if(snapshot?.sessionId===sessionId)return snapshot
 }
 
-export function createTeamNativeUnloadRecovery(ctx:Context,owner:string,ledger:Pick<TeamNativeWorkService,'pendingForUnload'|'reconcileForUnload'>){
- return async(request:IndustryUnloadRequest,signal:AbortSignal):Promise<number>=>{
+async function recoverNativeArchiveInputs(ctx:Context,read:()=>Promise<TeamNativePendingWork[]>,reconcile:(input:TeamNativePendingWork,proof:TeamNativeRecoveredWork)=>Promise<boolean>,signal:AbortSignal):Promise<number>{
   signal.throwIfAborted()
   const pending=new Map<string,TeamNativePendingWork[]>()
-  for(const input of await ledger.pendingForUnload(owner,request)){
+  for(const input of await read()){
    const sessionInputs=pending.get(input.sessionId)??[]
    sessionInputs.push(input);pending.set(input.sessionId,sessionInputs)
   }
@@ -109,9 +108,14 @@ export function createTeamNativeUnloadRecovery(ctx:Context,owner:string,ledger:P
    const proofs=recoverTeamNativeWork(snapshot,inputs)
    for(const input of inputs){
     signal.throwIfAborted();const proof=proofs.get(input.id)
-    if(proof&&await ledger.reconcileForUnload(owner,request,input,proof))recovered++
+    if(proof&&await reconcile(input,proof))recovered++
    }
   }
   return recovered
- }
+}
+export function createTeamNativeUnloadRecovery(ctx:Context,owner:string,ledger:Pick<TeamNativeWorkService,'pendingForUnload'|'reconcileForUnload'>){
+ return (request:IndustryUnloadRequest,signal:AbortSignal)=>recoverNativeArchiveInputs(ctx,()=>ledger.pendingForUnload(owner,request),(input,proof)=>ledger.reconcileForUnload(owner,request,input,proof),signal)
+}
+export function createRoleNativeRetirementRecovery(ctx:Context,owner:string,ledger:Pick<TeamNativeWorkService,'pendingForRoleRetirement'|'reconcileForRoleRetirement'>){
+ return (roleId:string,signal:AbortSignal)=>recoverNativeArchiveInputs(ctx,()=>ledger.pendingForRoleRetirement(owner,roleId),(input,proof)=>ledger.reconcileForRoleRetirement(owner,roleId,input,proof),signal)
 }

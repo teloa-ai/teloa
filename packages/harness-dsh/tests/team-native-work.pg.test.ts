@@ -7,7 +7,7 @@ import {join} from 'node:path'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from '../../backend/tests/postgres-test-lifecycle.ts'
 import {TeamNativeWorkService,initializeTeloaDatabase,BusinessScopeService,BusinessSpaceService,RoleService,ConversationService,FileConversationRepository,ConversationWorkService,BusinessConfigurationDraftService,BusinessConversationBindingService,type ProjectRuntimeActor} from '@teloa/backend'
-import {CollaborationService,ObjectConversationService,ProjectRuntimeService,ProjectService,TaskRunService} from '@teloa/backend'
+import {CollaborationService,ObjectConversationService,ProjectRuntimeService,ProjectService,RoleLifecycleService,TaskRunService} from '@teloa/backend'
 import {MarketContentStore,IndustryLoadService,createIndustryLoadSource} from '@teloa/backend'
 import {encodeEmployeeMention} from '@teloa/contract'
 import {testRoleResponsibility} from '../../backend/tests/role-test-fixture.ts'
@@ -19,9 +19,10 @@ import {TeamService} from '@deepseek-ai/dsh-experimental-agent-team'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {WorkAccess} from '@teloa/backend'
 import {createTeamNativeWorkHost,teamNativeWorkHost} from '../src/team-native-work.ts'
-import {createTeamNativeUnloadRecovery,recoverTeamNativeWork} from '../src/team-native-work-recovery.ts'
+import {createRoleNativeRetirementRecovery,createTeamNativeUnloadRecovery,recoverTeamNativeWork} from '../src/team-native-work-recovery.ts'
 import {createIndustryLoadsHandler} from '../src/industry-loads.ts'
 import {createIndustryLoadApi} from '../../client/ui-workbench/src/client/industry-load-api.ts'
+import {createRoleLifecycleApi} from '../../client/ui-workbench/src/client/role-lifecycle-api.ts'
 import {applicationPackage} from '../../backend/tests/fixtures/application-package.ts'
 import {createNativeWorkInput} from '../src/native-work-input.ts'
 import {nativeInputIdentity} from '../src/native-input-access.ts'
@@ -50,6 +51,45 @@ async function fixture(t:TestContext,outstanding=()=>false,checkpoint?:NativeInp
  const f=await nativeHotCausalityFixture(t,{persistenceRoot:root,...canRestore?{restore:restoreInput}:{},...checkpoint?{checkpoint}:{},team:ctx=>createTeamNativeWorkHost(ctx,{owner,runtimeId:randomUUID(),service,inspect:async()=>({scopes:[scope],binding:'a'.repeat(64)}),outstanding}),progress:async input=>{checkpoints.push(input)}})
  return {...f,owner,service,checkpoints,root}
 }
+
+test('员工待归档保留原生轮次，宿主冷读真实终态后按原退役回执归档',{timeout:30000},async t=>{
+ const owner=randomUUID(),root=await realpath(await mkdtemp(join(tmpdir(),'teloa-role-retirement-')))
+ t.after(()=>rm(root,{recursive:true,force:true}))
+ const roles=new RoleService(pool,identity),role=await roles.create(owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:['general'],duty:'核对',dataScope:'已授权',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
+ const ledger=new TeamNativeWorkService(pool,identity)
+ const inspect=createTeamNativeScopeInspector({owner,excluded:()=>false,inspect:async(_db,sessionId)=>({sessionId,title:'员工对话',kind:'employee',scope:'general',roleId:role.id,roleVersion:role.version,submitted:false,running:false}),ordinaryScope:async()=>undefined,runState:async()=>undefined})
+ const f=await nativeHotCausalityFixture(t,{persistenceRoot:root,team:ctx=>createTeamNativeWorkHost(ctx,{owner,runtimeId:randomUUID(),service:ledger,inspect,outstanding:()=>false})})
+ const save=ledger.checkpoint.bind(ledger)
+ ledger.checkpoint=async(...args)=>{if(args[2].terminal)throw Error('终态写库失败');await save(...args)}
+ const gate=hotGate();t.after(gate.release);f.adapter.prepareGate=gate;f.adapter.scripts.push(textAnswer)
+ const input=await f.send('原员工会话');await gate.entered
+ assert.deepEqual((await rows(owner))[0].role_ids,[role.id])
+ let now=Date.now()
+ const clock={...identity,now:()=>new Date(now).toISOString()},lifecycle=new RoleLifecycleService(pool,clock)
+ const page=createRoleLifecycleApi((endpoint,command)=>{assert.equal(endpoint,'roles/lifecycle');return lifecycle.change(owner,command)})
+ const reason='结束当前岗位工作',pending=await page.change(role.id,role.version,'retire',reason)
+ assert.equal(pending.appliedVersion,null);assert.equal(pending.role.state,'active');assert.equal(page.pending(),undefined)
+ assert.deepEqual((await roles.list(owner,{}))[0]?.retirement,pending.role.retirement)
+ await assert.rejects(f.send('新员工会话消息',f.other,false),{code:'teloa/conflict',details:{reason:'role-retiring'}})
+ gate.release();await f.agent.whenIdle()
+ assert.equal((await rows(owner))[0].state,'accepted')
+ await f.ctx.fiber.dispose()
+
+ const restarted=await nativeHotCausalityFixture(t,{sessionIdPrefix:'retirement-restart',persistenceRoot:root,restore:restoreInput})
+ const freshLedger=new TeamNativeWorkService(pool,identity),recover=createRoleNativeRetirementRecovery(restarted.ctx,owner,freshLedger)
+ const freshLifecycle=new RoleLifecycleService(pool,clock),signal=AbortSignal.timeout(20_000),errors:string[]=[]
+ assert.deepEqual(await freshLedger.pendingForRoleRetirement(randomUUID(),role.id),[])
+ assert.equal(await recover(randomUUID(),signal),0)
+ now+=6000
+ await freshLifecycle.advancePendingRetirements(owner,signal,(_,code)=>errors.push(code),recover)
+ assert.deepEqual(errors,[])
+ const reopened=createRoleLifecycleApi((_endpoint,command)=>freshLifecycle.change(owner,command))
+ const result=await reopened.change(role.id,role.version,'retire',reason)
+ assert.equal(result.role.state,'retired');assert.equal(result.appliedVersion,role.version+1)
+ const [work]=await rows(owner)
+ assert.equal(work.message_id,input.id);assert.equal(work.state,'ended');assert.ok(work.terminal_evidence)
+ assert.equal(restarted.ctx.agents.get(f.agent.id),undefined)
+})
 
 test('真实输入先登记再执行：待归档拒绝新输入，原轮次仍完成模型与工具并结清',{timeout:20000},async t=>{
  const gate=hotGate();t.after(gate.release)

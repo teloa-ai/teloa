@@ -34,6 +34,7 @@ import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
 import {requireProjectWorkEmployee} from './project-employees.ts'
 import {requireProjectNewWork} from './project-work-admission.ts'
 import {assertTeamNewWork} from './team-work-lifecycle.ts'
+import {assertRoleAcceptsNewWork} from './role-retirement.ts'
 import {bindBusinessTaskSourceInTransaction} from './business-tasks.ts'
 import {routeBusinessObjectEventToExistingTask,hasBusinessTaskSourceUpdates,businessObjectReferenceOf} from './business-task-source-updates.ts'
 import {workEventDigest} from './work-event-digest.ts'
@@ -379,6 +380,7 @@ export class PlanOccurrenceService{
      plan.assertCurrent();await db.query('commit');return {occurrence:null,dispatch:false,skip}
     }
    }
+   if(plan.fields.roleId!==null)await assertRoleAcceptsNewWork(db,owner,plan.fields.roleId)
    await assertTeamNewWork(db,owner,[plan.fields.scope]);await requireProjectNewWork(db,owner,{planId:plan.id,groupId:plan.fields.groupId??null})
    const admission=combineWorkAccessLeases([
     plan,
@@ -418,6 +420,7 @@ export class PlanOccurrenceService{
   if(queued.state==='claimed'){const prior=(await db.query('select * from teloa_plan_occurrences where id=$1 and owner_id=$2',[queued.claim_id,owner])).rows[0];if(!prior)throw corrupt();return readOccurrence(prior)}
   if(!catchup&&!await eventAfterPlanRecovery(db,owner,plan.id,input.definitionVersion,event.id)){plan.assertCurrent();return null}
   // 新事件即使只续办已有任务，也属于新的自动触发；原已领取事件在上方按原回执返回。
+  if(plan.fields.roleId!==null)await assertRoleAcceptsNewWork(db,owner,plan.fields.roleId)
   await assertTeamNewWork(db,owner,[plan.fields.scope])
   const blocking=(await db.query(occurrenceOverview+` where o.owner_id=$1 and o.plan_id=$2 and ((t.id is not null and t.state not in ('completed','cancelled')) or(t.id is null and o.plan_version=p.version and o.config_version=p.config_version))
    and not exists(select 1 from teloa_plan_catchup_claims c where c.owner_id=o.owner_id and c.claim_id=o.id and c.batch_id=$3::uuid) order by o.scheduled_at,o.id limit 1`,[owner,plan.id,catchup?.batchId??null])).rows
@@ -461,6 +464,7 @@ export class PlanOccurrenceService{
  /** 本人补跑预览沿用真实领取准入与锁序，不创建成员、任务或授权。 */
  async inspectCatchupInTransaction(db:PoolClient,owner:string,planId:string){
   const plan=await this.current(db,owner,planId,true)
+  if(plan.fields.roleId!==null)await assertRoleAcceptsNewWork(db,owner,plan.fields.roleId)
   await assertTeamNewWork(db,owner,[plan.fields.scope])
   const ids=await requireProjectNewWork(db,owner,{planId,groupId:plan.fields.groupId??null})
   return {...plan,projectBasis:await capturePlanCatchupProjects(db,owner,plan.fields.roleId,ids)}
@@ -513,6 +517,7 @@ export class PlanOccurrenceService{
    if(!occurrence)throw new WorkError('teloa/conflict','原事件当前无法新建任务，请重新核对。')
    return {occurrence,...combineWorkAccessLeases(leases)}
   }
+  if(plan.fields.roleId!==null)await assertRoleAcceptsNewWork(db,owner,plan.fields.roleId)
   await assertTeamNewWork(db,owner,[plan.fields.scope]);await requireProjectNewWork(db,owner,{planId:plan.id,groupId:plan.fields.groupId??null})
   leases.push(await workAccess.authorize({kind:'capability',capability:'automation',ownerId:owner,sessionId:null,objectId:plan.id,operation:'run'}),await workAccess.authorize({kind:'plan-occurrence',ownerId:owner,planId:plan.id,occurrenceId:candidate.occurrenceId,source:'schedule'}))
   const lease=combineWorkAccessLeases(leases),snapshot={fields:plan.fields,source:plan.source,roleVersion:plan.roleVersion,...(plan.reportGroup?{reportGroup:plan.reportGroup}:{}),...(plan.workDefinition?{workDefinition:plan.workDefinition}:{})}
@@ -545,6 +550,7 @@ export class PlanOccurrenceService{
    }
    const plan=await this.current(db,owner,row.planId,true)
    if(plan.version!==row.expectedVersion||plan.configVersion!==row.expectedConfigVersion)throw new WorkError('teloa/version-conflict','持续计划已变化，请刷新后再立即运行。')
+   if(plan.fields.roleId!==null)await assertRoleAcceptsNewWork(db,owner,plan.fields.roleId)
    // 立即运行与 23:30 定时共用同一条当天小结：已有日志时在领取前就用中文说明，不再建出必被拒的运行。
    if(plan.source.kind==='system-digest'&&await this.digestDayTaken(db,owner,plan,localCalendarDay(now,plan.fields.trigger.timezone)))throw new WorkError('teloa/conflict','今天已经写过小结，本次不再重复运行。')
    if(plan.source.kind==='system-digest'){

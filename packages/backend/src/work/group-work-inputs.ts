@@ -8,7 +8,7 @@ import {compatibleRoleVersion} from './role-configuration-revisions.ts'
 import {groupRunContinuationEligible,groupContinuationTaskMatches} from './group-run-continuation.ts'
 import type {Pool,PoolClient} from 'pg'
 import {assertTeamExistingWork,assertTeamNewWork} from './team-work-lifecycle.ts'
-import {groupDefinition,taskDefinition} from '@teloa/contract'
+import {groupDefinition,groupWorkInputRequestId,isRecord,taskDefinition} from '@teloa/contract'
 import {WorkError,groupWorkInput,groupWorkInputTransitions,isGroupWorkInputReceipt,isMessageReference,normalizeReferences,type MessageReference,type GroupWorkInputReceipt,type GroupWorkInputState} from '@teloa/contract'
 
 type Database=Pick<PoolClient,'query'>
@@ -90,13 +90,15 @@ export class GroupWorkInputService{
   const request=groupWorkInput(input),{requestId:_requestId,...payload}=request,sha=createHash('sha256').update(JSON.stringify(payload)).digest('hex')
   const prior=(await db.query('select * from teloa_group_work_inputs where owner_id=$1 and (request_id=$2 or (message_id=$3 and task_id=$4)) order by (request_id=$2) desc limit 1',[owner,request.requestId,request.messageId,request.taskId])).rows[0]
   if(prior){if(prior.payload_sha256!==sha)throw new WorkError('teloa/conflict','同一追加请求不能更换内容。');return receipt(prior)}
-  const message=(await db.query(`select m.author_id,${groupQuotedTaskSql} as quoted_task_id from teloa_group_messages m
+  const message=(await db.query(`select m.author_id,m.mention_snapshot,${groupQuotedTaskSql} as quoted_task_id from teloa_group_messages m
    left join teloa_group_messages reply on reply.owner_id=m.owner_id and reply.group_id=m.group_id and reply.id=m.reply_to_message_id
    where m.owner_id=$1 and m.group_id=$2 and m.id=$3`,[owner,request.groupId,request.messageId])).rows[0]
   if(!message||message.author_id!=='self')throw new WorkError('teloa/forbidden','只能由本人在本群的消息追加或停止原工作。')
   // 「属于本群」与路由候选读口同一套三条持久关联：群交办来源、任务定义关联群、本条本人消息实际引用的员工回帖所属任务
   // （quoted_task_id 已按同本人、同群读出：员工回帖所属任务，或本人交办消息唯一派生的任务）。缺任一条都会让模型正确选中的原任务在登记处被误拒。
-  const task=(await db.query(`select t.version,t.state,t.content_version,t.definition from teloa_tasks t
+  const assignee=request.operation==='continue'?(await db.query('select assignee_role_id from teloa_tasks where owner_id=$1 and id=$2',[owner,request.taskId])).rows[0]?.assignee_role_id:undefined
+  const role=assignee?(await db.query('select id,state,version,retirement from teloa_roles where owner_id=$1 and id=$2 for share',[owner,assignee])).rows[0]:undefined
+  const task=(await db.query(`select t.version,t.state,t.content_version,t.definition,t.assignee_role_id from teloa_tasks t
    where t.owner_id=$1 and t.id=$2 and (
     exists(select 1 from teloa_group_task_sources s where s.owner_id=t.owner_id and s.task_id=t.id and s.group_id=$3)
     or lower(t.definition->>'groupId')=lower($4)
@@ -110,7 +112,10 @@ export class GroupWorkInputService{
   }
   // 登记本身总是持久化：原工作已取消，或追加时原工作已被改过（停止不受版本推进影响），记为拒绝并给出原因，
   // 不能让路由定案成「无需处理」而本人的追加或停止无声丢失（规格 §5）。
-  const reason=message.quoted_task_id&&message.quoted_task_id!==request.taskId?'teloa/forbidden':task.state==='cancelled'?'teloa/conflict':request.operation==='continue'&&task.version!==request.expectedTaskVersion?'teloa/version-conflict':null
+  const fixedMention=request.requestId===groupWorkInputRequestId(owner,request.messageId,request.taskId,1)&&Array.isArray(message.mention_snapshot)&&message.mention_snapshot.some((mention:unknown)=>isRecord(mention)&&mention.roleId===role?.id&&mention.expectedVersion===role?.version)
+  const roleChanged=request.operation==='continue'&&(task.assignee_role_id??null)!==(assignee??null)
+  const roleClosed=request.operation==='continue'&&!!assignee&&(!role||role.state==='retired'||role.retirement!=null&&!fixedMention)
+  const reason=message.quoted_task_id&&message.quoted_task_id!==request.taskId?'teloa/forbidden':task.state==='cancelled'||roleClosed?'teloa/conflict':request.operation==='continue'&&(task.version!==request.expectedTaskVersion||roleChanged)?'teloa/version-conflict':null
   const observed=(await db.query('select id from teloa_task_runs where owner_id=$1 and task_id=$2 order by created_at desc,id desc limit 1',[owner,request.taskId])).rows[0]?.id??null
   const now=this.identity.now()
   const saved=(await db.query(`insert into teloa_group_work_inputs(owner_id,request_id,group_id,message_id,task_id,operation,expected_task_version,payload_sha256,observed_run_id,state,reason,expected_content_version,created_at,updated_at)

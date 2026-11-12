@@ -7,6 +7,7 @@ import {authorizeRoleTaskAssignment} from './role-task-authorization.ts'
 import {RoleWorkEligibilityService} from './role-work-eligibility.ts'
 import {readRoleWorkAuthorization} from './run-role-snapshot.ts'
 import {requireProjectWorkEmployee} from './project-employees.ts'
+import {assertRoleAcceptsNewWork} from './role-retirement.ts'
 type Kind='task'|'role'
 export type ObjectConversation={kind:Kind;objectId:string;objectVersion:number;conversationId:string;sessionId:string;version:number;active:boolean;updatedAt:string;scopeId:string|null;sourceOnly?:true;readOnly?:true;displayTitle?:string}
 type RunDirectory=(owner:string,filter:{roleId?:string;sessionId?:string},signal?:AbortSignal)=>Promise<readonly {link:ObjectConversation}[]>
@@ -125,6 +126,7 @@ export class ObjectConversationService{
    if(row.action==='link'&&current&&(current.sourceOnly===true)!==sourceOnly)throw new WorkError('teloa/conflict','创建来源与执行上下文不能互相转换，请另建专用工作会话。')
    if(currentObject.version!==row.expectedObjectVersion||(current?.version??0)!==row.expectedLinkVersion)throw new WorkError('teloa/version-conflict','对象或关联版本已变化，请复核。')
    if(row.action==='link'?(!sourceOnly&&!currentObject.canLink)||current?.active:!current?.active)throw new WorkError('teloa/conflict','当前状态不能执行此关联操作。')
+   if(row.action==='link'&&row.kind==='role')await assertRoleAcceptsNewWork(db,owner,row.objectId as string)
    if(row.action==='link'&&requestedScope&&!currentObject.scopes.includes(requestedScope))throw new WorkError('teloa/forbidden','员工或任务不支持所选业务范围。')
    const conversation=await this.inspect(owner,row.sessionId)
    if(row.kind==='role'&&conversation.purpose==='task-run')throw new WorkError('teloa/forbidden','自动工作会话仅供阅读，不能变更为手工员工关联。')

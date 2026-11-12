@@ -66,17 +66,17 @@ export function StaffRoster({roles,labels,tasks,onSelect,onTalk,onPhone,onOpenTa
  return <div className={rosterCss.rosterStack}><div className={rosterCss.tableViewport}><table role="table" className={rosterCss.rosterTable} aria-label={employeeCopy(locale,'employeeDirectory')}><thead><tr><th scope="col">{copy('name')} · {copy('duty')}</th><th scope="col">{copy('business')}</th><th scope="col">{copy('current')}</th><th scope="col">{copy('contact')}</th></tr></thead><tbody>{window.items.map(item=>{
   const status=rosterMemberStatus(item),name=item.kind==='twin'?twinDisplayName(profileName,t):item.name
   const task=currentWork.get(item.id)
-  const statusLabel=t(status==='twin'?'team.roster.status.twin':status==='retired'?'team.roster.status.retired':status==='paused'?'team.roster.status.paused':'team.roster.status.active')
+  const statusLabel=item.retirement?t('roleLifecycle.retiring'):t(status==='twin'?'team.roster.status.twin':status==='retired'?'team.roster.status.retired':status==='paused'?'team.roster.status.paused':'team.roster.status.active')
   return <tr key={item.id} data-roster-id={item.id}><td>
    <button type="button" data-teloa-entry={item.id} className={rosterCss.cardIdentity} onClick={()=>onSelect(item.id)}>
     {item.kind==='twin'?<TwinAvatar initials={profileInitials}/>:<EmployeeAvatar avatarKey={item.avatarKey}/>}
     <span className={rosterCss.personMain}><strong>{name}</strong><small>{dutyLead(roleFieldText(item,'duty',t))}</small></span>
    </button></td><td data-label={copy('business')}><small className={rosterCss.cardScopes}>{list(item.scopes.map(scopeName))}</small></td><td data-label={copy('current')}>
-   <span className={rosterCss.status} data-roster-status={status}>{status==='twin'?<><Fingerprint size={12}/>{statusLabel}</>:<StatusLabel label={statusLabel} mark={status==='active'?'enabled':status==='paused'?'paused':'retired'} tone={status==='active'?'good':'muted'}/>}</span>
+   <span className={rosterCss.status} data-roster-status={item.retirement?'retiring':status}>{status==='twin'?<><Fingerprint size={12}/>{statusLabel}</>:<StatusLabel label={statusLabel} mark={item.retirement?'paused':status==='active'?'enabled':status==='paused'?'paused':'retired'} tone={!item.retirement&&status==='active'?'good':'muted'}/>}</span>
    {task?<button type="button" className={rosterCss.workLink} onClick={()=>onOpenTask?onOpenTask(task.id):onSelect(item.id)} title={task.title}>{task.title}</button>:<small className={rosterCss.cardScopes}>{t('team.roster.idle')}</small>}
    </td><td><div className={rosterCss.contacts}>
-   {onTalk&&item.storage==='persistent'&&<button type="button" title={t(item.state==='retired'?'team.profile.action.history':'team.profile.action.chat')} aria-label={name+' · '+t(item.state==='retired'?'team.profile.action.history':'team.profile.action.chat')} onClick={()=>onTalk(item.id)}><MessageCircle size={16}/></button>}
-   {onPhone&&item.storage==='persistent'&&item.state!=='retired'&&<button type="button" title={copy('phone')} aria-label={name+' · '+copy('phone')} onClick={()=>onPhone(item.id)}><Phone size={16}/></button>}
+   {onTalk&&item.storage==='persistent'&&<button type="button" title={t((item.retirement||item.state==='retired')?'team.profile.action.history':'team.profile.action.chat')} aria-label={name+' · '+t((item.retirement||item.state==='retired')?'team.profile.action.history':'team.profile.action.chat')} onClick={()=>onTalk(item.id)}><MessageCircle size={16}/></button>}
+   {onPhone&&item.storage==='persistent'&&item.state!=='retired'&&!item.retirement&&<button type="button" title={copy('phone')} aria-label={name+' · '+copy('phone')} onClick={()=>onPhone(item.id)}><Phone size={16}/></button>}
    </div></td></tr>
  })}</tbody></table></div>
  <CollectionFooter {...window}/></div>

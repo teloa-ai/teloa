@@ -115,6 +115,7 @@ export function createVoiceCallRuntime(ports:VoiceCallRuntimePorts){
     const role=await ports.readRole(input.roleId)
     admission.assertCurrent()
     if(!role||role.ownerId!==owner||role.id!==input.roleId||role.state==='retired')throw forbidden()
+    if(role.retirement)throw new WorkError('teloa/conflict','员工正在等待归档，已停止接收新工作。',{reason:'role-retiring'})
     if(role.version!==input.expectedRoleVersion)throw new WorkError('teloa/version-conflict','角色版本已变化，请重新选择当前同事。')
     const links=await ports.links.bySession(owner,{sessionId:input.sessionId}),roleLinks=links.filter(link=>link.kind==='role'&&link.active)
     admission.assertCurrent()
