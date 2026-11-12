@@ -68,7 +68,7 @@ async function recordSources(db:Db,owner:string,items:readonly BusinessObjectSna
 export async function captureBusinessChangeDefinitionInputs(db:Db,owner:string,document:BusinessChangeSet,history:MemoryInputHistory={active:new Set(),sources:new Map()}){
  const before=at(document.updatedAt)
  return mergeArtifactInputProvenance(
-  await captureBusinessRecordInputs(db,owner,document.scope,document.sessionId,before,history,{id:document.id,revision:document.revision,sessionId:document.sessionId}),
+  await captureBusinessRecordInputs(db,owner,document.sessionId,before,history,{id:document.id,revision:document.revision,sessionId:document.sessionId}),
   await recordSources(db,owner,document.preview.targets,before,history),
  )
 }

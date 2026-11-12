@@ -13,6 +13,7 @@ import {businessRecordInputOrigins,recordInputKey,inheritBusinessRecordInputBack
 import {readBusinessChangeInputs,type ChangeInputExclusion} from './business-change-sources.ts'
 
 type Db=Pick<PoolClient,'query'>
+type WorkSource=Pick<SavedArtifactSource,'kind'|'id'|'version'>
 export type ArtifactSourceReference={artifactId:string;version:number}
 export type ArtifactProjectSource={projectId:string;sessionId:string|null;generation:number|null;manifestIds:string[];sources:ProjectContextUseSource[];resources:ProjectKnowledgePin[]}
 export type ArtifactProvenance={projects:ArtifactProjectSource[];parents:ArtifactSourceReference[];resources?:DerivedResourceSource[]}
@@ -93,13 +94,14 @@ export async function artifactSessionInputBindings(db:Db,owner:string,sessions:r
 }
 /** 不接收模型自报来源。sessions 来自正式成果解析器，补充来源仅沿实际 Run 和固定快照。 */
 export async function captureArtifactProvenance(db:Db,owner:string,reference:ArtifactSourceReference,source:SavedArtifactSource,sessions:readonly string[],before?:Date):Promise<ArtifactProvenance>{
- return captureSourceProvenance(db,owner,reference,source,sessions,before)
+ return captureSourceProvenance(db,owner,source,sessions,before,undefined,undefined,{reference,scope:source.scope,objectType:source.objectType})
 }
 /** 工作写入其他目标前读取相同的来源链，不创建虚构成果或把普通保存当作发布。 */
-export async function captureWorkSourceProvenance(db:Db,owner:string,source:SavedArtifactSource,sessions:readonly string[],before?:Date,history?:MemoryInputHistory,excludeChange?:ChangeInputExclusion):Promise<ArtifactProvenance>{
- return captureSourceProvenance(db,owner,null,source,sessions,before,history,excludeChange)
+export async function captureWorkSourceProvenance<T extends WorkSource>(db:Db,owner:string,source:T,sessions:readonly string[],before?:Date,history?:MemoryInputHistory,excludeChange?:ChangeInputExclusion):Promise<ArtifactProvenance>{
+ return captureSourceProvenance(db,owner,source,sessions,before,history,excludeChange)
 }
-async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSourceReference|null,source:SavedArtifactSource,sessions:readonly string[],before?:Date,history:MemoryInputHistory={active:new Set(),sources:new Map()},excludeChange?:ChangeInputExclusion):Promise<ArtifactProvenance>{
+async function captureSourceProvenance(db:Db,owner:string,source:WorkSource,sessions:readonly string[],before?:Date,history:MemoryInputHistory={active:new Set(),sources:new Map()},excludeChange?:ChangeInputExclusion,artifact?:{reference:ArtifactSourceReference;scope:string;objectType:string|undefined}):Promise<ArtifactProvenance>{
+ const reference=artifact?.reference
  const present=await tables(db),sessionIds=new Set(sessions),projects=new Map<string,ArtifactProjectSource>(),parents=new Map<string,ArtifactSourceReference>(),resources:DerivedResourceSource[]=[]
  const parent=(ref:ArtifactSourceReference)=>{if(reference&&ref.artifactId===reference.artifactId&&ref.version>=reference.version)return;parents.set(key(ref),ref)}
  if(source.kind==='session')sessionIds.add(source.id)
@@ -177,13 +179,14 @@ async function captureSourceProvenance(db:Db,owner:string,reference:ArtifactSour
    group.resources=[...new Map([...group.resources,...source.resources].map(item=>[JSON.stringify(item),item])).values()]
   }
  }
- if(reference){
+ if(artifact){
+ const {reference,scope,objectType}=artifact
  if(reference.version>1)parent({artifactId:reference.artifactId,version:reference.version-1})
  // 同一固定来源的普通副本沿最早已保存的原件；名称、备注及相同字节不是发布授权。
  const origin=(await db.query(`select artifact_id,number from teloa_artifact_versions where owner_id=$1
   and source->>'kind'=$2 and source->>'id'=$3 and source->>'scope'=$4 and source->>'version'=$5 and coalesce(source->>'objectType','')=$6
   and artifact_id<>$7 and ($8::timestamptz is null or created_at<$8)
-  order by created_at,artifact_id,number limit 1`,[owner,source.kind,source.id,source.scope,source.version,source.objectType??'',reference.artifactId,before??null])).rows[0]
+  order by created_at,artifact_id,number limit 1`,[owner,source.kind,source.id,scope,source.version,objectType??'',reference.artifactId,before??null])).rows[0]
  if(origin)parent({artifactId:origin.artifact_id,version:origin.number})
  // 受管文件/消息的普通复制保留原件身份；不把后来产生的副本反向算成原件来源。
  const copies=(await db.query(`select distinct on (kind,snapshot_id) kind,snapshot_id,origin_id,origin_version from (

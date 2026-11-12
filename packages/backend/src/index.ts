@@ -95,6 +95,7 @@ export { ArtifactService,initializeArtifacts } from './work/artifacts.ts'
 export {ArtifactPublicationService,type ArtifactPublicationRecordReader} from './work/artifact-publications.ts'
 export {ArtifactPublicationRuleService} from './work/artifact-publication-rules.ts'
 export {ArtifactAvailabilityService,assertArtifactAvailable} from './work/artifact-availability.ts'
+export {assertUnrestrictedWorkOutput} from './work/business-record-provenance.ts'
 export type {BusinessHistoryInput} from './work/business-history-inputs.ts'
 export { ArtifactFeedbackService,initializeArtifactFeedback } from './work/artifact-feedback.ts'
 

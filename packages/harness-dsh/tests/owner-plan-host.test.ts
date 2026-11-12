@@ -6,7 +6,6 @@ import {z} from 'zod'
 import {readFile} from 'node:fs/promises'
 import {realpathSync} from 'node:fs'
 import ts from 'typescript'
-// @ts-expect-error 复用既有官方 SDK 夹具；mjs 没有声明文件。
 import {createRuntime,defineTool,createUserMessage} from '../../../tests/native-auto-review-fixture.mjs'
 import {MessageId} from '@deepseek-ai/dsh-llm'
 import {WorkError,applicationCallToolName,applicationGrantRule,readModelReference,type OwnerPlanFields,type PlanWorkConfiguration} from '@teloa/contract'

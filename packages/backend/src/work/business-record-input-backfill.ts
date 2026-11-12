@@ -83,7 +83,7 @@ async function captureHistoricalRecord(db:Db,owner:string,row:RecordInputOrigin,
   if(!previous||previous.snapshot_hash!==prior.snapshotHash||previous.first_seen_at>row.first_seen_at)throw unavailable()
   result=mergeArtifactInputProvenance(result,await inheritBusinessRecordInputBackfill(db,owner,previous,empty(),history))
  }else if(origin.operation!=='create'||origin.previous_reference!=null)throw unavailable()
- result=mergeArtifactInputProvenance(result,await captureBusinessRecordInputs(db,owner,row.scope_id,source.sessionId,row.first_seen_at,history))
+ result=mergeArtifactInputProvenance(result,await captureBusinessRecordInputs(db,owner,source.sessionId,row.first_seen_at,history))
  if(!restricted(result))throw unavailable()
  return result
 }

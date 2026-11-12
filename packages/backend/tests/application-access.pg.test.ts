@@ -505,6 +505,22 @@ test('真实任务准备固定应用身份；同一 Key 的两名员工按各自
  assert.match((await f.app.hint(f.owner,ra.run.id))!,/"parameters"/);assert.ok(!(await f.app.hint(f.owner,ra.run.id))!.includes('"id":"remove"'))
 })
 
+test('项目工作可查询已授权应用，外部写入无法保留来源权限时拒绝发送',async()=>{
+ const f=await fixture(),employee=await f.employee('项目日志分析员');await f.bind(employee)
+ const active=await f.enable(employee,[f.grant('search'),f.grant('remove')])
+ const projects=new ProjectService(pool,identity),project=await projects.create(f.owner,{requestId:randomUUID(),
+  fields:{scope:'general',title:'项目日志调查',goal:'核对受限资料',state:'planning',dueDate:null,links:[],references:[]}})
+ await new ProjectEmployeeService(pool).change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:active.id,state:'active'}]})
+ const scoped=await f.prepare(active,[project.id]),ordinary=await f.prepare(active),before=requests.length
+ const ref={record:'7'}
+ await assert.rejects(scoped.execute('remove',ref),{code:'teloa/forbidden',details:{reason:'output-source-restricted'}})
+ assert.equal(requests.length,before)
+ assert.equal(JSON.parse(await scoped.execute()).status,200)
+ assert.equal(JSON.parse(await ordinary.execute('remove',ref)).status,200)
+ assert.equal(requests.length,before+2)
+ assert.equal(requests.at(-1)?.path,'/records/7')
+})
+
 test('同账号人工确认的密钥轮换继续旧运行；未确认轮换先停止，确认后使用新材料',async()=>{
  const f=await fixture(),a=await f.employee('轮换员工');await f.bind(a);const work=await f.prepare(await f.enable(a,[f.grant()])),next='rotated-'+randomUUID()
  const pending=await f.app.saveCredential(f.owner,{requestId:randomUUID(),id:f.credential.id,expectedVersion:f.credential.version,connectionId:f.connection.id,name:f.credential.name,upstreamSubject:f.credential.upstreamSubject,action:'replace',accountConfirmed:false,material:{token:next}})

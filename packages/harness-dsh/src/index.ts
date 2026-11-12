@@ -145,6 +145,7 @@ import {runtimeAdmission} from './runtime-admission.ts'
 import {requireNativeInputProvider} from './native-input-provider.ts'
 import {installResidentModelBudget} from './resident-model-budget.ts'
 import {bindArtifactInputSources,installArtifactInputGuard,readArtifactInputHistory} from './artifact-input-guard.ts'
+import {createWorkOutputGuard,registerWorkOutputGuard} from './work-output-guard.ts'
 import {registerProjectArtifactAccess,ArtifactPublicationRuleService} from '@teloa/backend'
 import {createResidentWorkRuntime,residentOwnerEndpoints} from './resident-work-runtime.ts'
 import {takePlannedRestartReceipt} from './planned-restart-resume.ts'
@@ -762,6 +763,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   await businessSpaces.ensurePersonal(owner)
   const businessSpaceHandler=createBusinessSpaceHandler(owner,async()=>businessSpaces,()=>edition)
   const businessScopeHandler=createBusinessScopeHandler(owner,async()=>new BusinessScopeService((await resources.database()).pool))
+  const assertWorkOutput=createWorkOutputGuard(ctx,database.pool,owner)
   const readArtifactFile=createArtifactFileReader(async sessionId=>{
     const binding=await service.bySession(owner,sessionId)
     if(binding.status!=='ready')throw new WorkError('teloa/not-bound','工作会话尚未就绪。')
@@ -770,7 +772,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const agent=resolved.agent,fs=ctx.agentPresets.serviceFor(agent,'fs')??ctx.fs,references=ctx.agentPresets.serviceFor(agent,'fileReferences')??ctx.fileReferences
     const cwd=agent.session.header.cwd
     if(!cwd)throw new WorkError('teloa/file-scope','当前会话没有工作目录，无法读取文件。')
-    return {sessionId:agent.session.id,cwd,fs,writePolicy:()=>ctx.sandboxPolicy.resolve({session:agent.session}),list:(query,signal)=>references.list(agent,query,signal)}
+    return {sessionId:agent.session.id,cwd,fs,writePolicy:()=>ctx.sandboxPolicy.resolve({session:agent.session}),
+     assertWritable:signal=>assertWorkOutput(agent,signal),list:(query,signal)=>references.list(agent,query,signal)}
   },()=>new Date().toISOString())
   const readExecutionKnowledge=async(target:TaskExecutionScope,ids:readonly string[],signal?:AbortSignal,roleScopes?:readonly string[],database?:TaskRunSkillDatabase)=>{
     const binding=await service.bySession(owner,target.sessionId)
@@ -1699,6 +1702,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   resources.beforeDatabaseClose(disposeMcpConnections)
   // 目录声明的写工具在个人会话与执行态调用前都弹官方审批卡
   registerManagedMcpWriteApproval(ctx,managedMcpWriteToolLabel)
+  resources.beforeDatabaseClose(registerWorkOutputGuard(toolRegistrationContext,assertWorkOutput,managedMcpWriteToolLabel))
   businessMcpSource=createMcpSyncSource(input=>callManagedMcpTool(input.serverName,input.tool,input.arguments,input.signal??AbortSignal.timeout(60_000),input.authority),{connected:isManagedMcpConnected,readOnly:isManagedMcpReadOnlyTool,capture:captureManagedSourceAuthority,commit:withManagedSourceAuthority})
   const mcpConnectionRestore=runtimeAdmission.run(()=>restoreMcpConnections()).catch(error=>ctx.logger.warn('受管 MCP 连接恢复未完成：%s',codeOf(error,'teloa/dependency-unavailable')))
   resources.beforeDatabaseClose(()=>mcpConnectionRestore)

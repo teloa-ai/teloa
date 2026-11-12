@@ -4,7 +4,7 @@ import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import { artifactFileMaxBytes,artifactFilePath,isRecord,WorkError,type ArtifactFile,type ArtifactFileDirectory } from '@teloa/contract'
 import { sessionInput } from '@teloa/backend'
 export const artifactFileEndpoints=['artifacts/files/list','artifacts/files/read','artifacts/files/write']
-export type ArtifactFileAccess={sessionId:string;cwd:string;fs:Pick<FileSystem,'resolve'|'contains'|'stat'|'readBytes'|'processPath'>&Partial<Pick<FileSystem,'writeText'|'sandboxMode'>>;writePolicy?:()=>Parameters<FileSystem['writeText']>[4];list:(query:string,signal:AbortSignal)=>Promise<ArtifactFileDirectory['items']>}
+export type ArtifactFileAccess={sessionId:string;cwd:string;fs:Pick<FileSystem,'resolve'|'contains'|'stat'|'readBytes'|'processPath'>&Partial<Pick<FileSystem,'writeText'|'sandboxMode'>>;writePolicy?:()=>Parameters<FileSystem['writeText']>[4];assertWritable?:(signal:AbortSignal)=>Promise<void>;list:(query:string,signal:AbortSignal)=>Promise<ArtifactFileDirectory['items']>}
 export function createArtifactFileReader(access:(sessionId:string)=>Promise<ArtifactFileAccess>,now:()=>string){
   return async function handle(endpoint:string,payload:unknown,signal:AbortSignal):Promise<ArtifactFile|ArtifactFileDirectory>{
     const writing=endpoint==='artifacts/files/write',listing=endpoint==='artifacts/files/list',field=listing?'query':'path'
@@ -40,6 +40,8 @@ export function createArtifactFileReader(access:(sessionId:string)=>Promise<Arti
       if(snapshot.sha256===createHash('sha256').update(text).digest('hex'))return snapshot
       if(payload.expectedSha256!==snapshot.sha256)throw new WorkError('teloa/file-changed','原文件内容已变化，未覆盖；请保留草稿并重新读取核对。')
       if(!fs.writeText)throw new WorkError('teloa/file-unavailable','当前文件系统不支持网页编辑。')
+      await scoped.assertWritable?.(signal)
+      signal.throwIfAborted()
       // 写前按当前会话解析模式和工作目录，不把部署默认目录当作本会话的授权范围。
       const policy=scoped.writePolicy?.()
       if(policy?.mode==='read-only')throw new WorkError('teloa/forbidden','当前会话为只读模式，不能保存文件。')

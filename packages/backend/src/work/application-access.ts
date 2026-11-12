@@ -8,6 +8,7 @@ import type {ProjectWorkSource} from './project-employees.ts'
 import {readApplicationTls,readApplicationProxy,readApplicationProxyCredential,readApplicationOAuth,applicationOAuthTokenValid,type ApplicationProxyCredential} from '@teloa/contract'
 import {validateApplicationTls} from './application-tls.ts'
 import {assertTaskApplicationBasis} from './task-application-basis.ts'
+import {assertUnrestrictedWorkOutput} from './business-record-provenance.ts'
 import {roleSupportsScope,type WorkTask} from '@teloa/contract'
 import {readApplicationSelectionsRequest,type ApplicationSelection} from '@teloa/contract'
 import {applicationSelections,applyApplicationSelections,storedApplicationSelection,selectApplicationRules} from './application-selections.ts'
@@ -748,14 +749,25 @@ export class ApplicationAccessService{
    const current=await this.currentCallGrants(db,owner,subject,fixed)
    // 继续运行可以收窄权限，新增授权不会扩大原准备范围。
    const live=current.find(value=>value.application===call.application&&value.connectionId===c.id&&value.operation===call.operation);if(!live)throw forbidden()
-   let mcpTool:ApplicationMcpTool|undefined
+   let mcpTool:ApplicationMcpTool|undefined,readOnly:boolean
    if(grant.httpScope!==undefined){
     if(live.httpScope===undefined)throw forbidden();validateHttpGrant(c,grant);validateHttpGrant(c,live)
     const input=readApplicationHttpInput(call.parameters);assertApplicationHttpInputConnection(c,input)
     assertApplicationHttpRequest(readApplicationHttpScopeText(grant.httpScope),input);assertApplicationHttpRequest(readApplicationHttpScopeText(live.httpScope),input)
+    readOnly=input.method==='GET'
    }
-   else if(c.definition.capabilities.kind==='http'){const op=operation(c,grant);assertApplicationParameters(op,call.parameters,readApplicationParameterLimits(JSON.parse(grant.parameterLimits)));assertApplicationParameters(op,call.parameters,readApplicationParameterLimits(JSON.parse(live.parameterLimits)))}
-   else{const catalog=await applicationMcpCatalog(db,owner,executionIdentity(c,identity));mcpTool=applicationMcpGrantedTool(catalog,grant);applicationMcpGrantedTool(catalog,live);for(const rule of [grant,live])for(const [key,values] of Object.entries(readApplicationParameterLimits(JSON.parse(rule.parameterLimits))))if(!Object.hasOwn(call.parameters,key)||!values.some(value=>value===call.parameters[key]))throw forbidden()}
+   else if(c.definition.capabilities.kind==='http'){
+    const op=operation(c,grant)
+    assertApplicationParameters(op,call.parameters,readApplicationParameterLimits(JSON.parse(grant.parameterLimits)))
+    assertApplicationParameters(op,call.parameters,readApplicationParameterLimits(JSON.parse(live.parameterLimits)))
+    readOnly=op.effect==='read'
+   }else{
+    const catalog=await applicationMcpCatalog(db,owner,executionIdentity(c,identity))
+    mcpTool=applicationMcpGrantedTool(catalog,grant);applicationMcpGrantedTool(catalog,live)
+    for(const rule of [grant,live])for(const [key,values] of Object.entries(readApplicationParameterLimits(JSON.parse(rule.parameterLimits))))if(!Object.hasOwn(call.parameters,key)||!values.some(value=>value===call.parameters[key]))throw forbidden()
+    readOnly=mcpTool.annotations?.readOnlyHint===true&&mcpTool.annotations.destructiveHint!==true
+   }
+   if(!readOnly)await assertUnrestrictedWorkOutput(db,owner,run.sessionId)
    return {fixed,grant:{...grant,confirmation:grant.confirmation==='always'||live.confirmation==='always'?'always':'never'},credential:identity.credential?.credential??null,materialId:identity.credential?.materialId??null,...(identity.proxy?{proxy:identity.proxy}:{}),...(mcpTool?{mcpTool}:{})}
   })
  }

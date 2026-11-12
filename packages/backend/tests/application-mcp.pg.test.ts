@@ -145,6 +145,19 @@ test('真实 MCP 分页发现按绑定身份隔离，发现不执行业务；运
  assert.equal(remote.counts.calls.length,beforeCalls+2);assert.ok(!(await f.app.hint(f.owner,work.run.id))!.includes('"id":"read_alert"'));assert.ok(!JSON.stringify(await f.app.list(f.owner,{})).includes(a.token))
 })
 
+test('项目工作可调用固定目录的只读 MCP，写入或用途不明的工具无法转出受限内容',async t=>{
+ const f=await fixture(t),worker=await f.employee('项目工具员工',[applicationMcpTool(),
+  {...applicationMcpTool('update_logs'),annotations:{readOnlyHint:false}}, {...applicationMcpTool('unclassified'),annotations:{}}])
+ await f.discover(worker);const role=await f.enable(worker,['search_logs','update_logs','unclassified'])
+ const project=await new ProjectService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{scope:'general',title:'MCP 项目资料',goal:'查询日志',state:'planning',dueDate:null,links:[],references:[]}})
+ await new ProjectEmployeeService(pool).change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:role.id,state:'active'}]})
+ const scoped=await f.prepare(role,f.runtime,project.id),before=remote.counts.calls.length
+ for(const tool of ['update_logs','unclassified'])await assert.rejects(scoped.execute(tool),{code:'teloa/forbidden',details:{reason:'output-source-restricted'}})
+ assert.equal(remote.counts.calls.length,before)
+ await scoped.execute();assert.equal(remote.counts.calls.length,before+1)
+ assert.equal(remote.counts.calls.at(-1)?.name,'search_logs')
+})
+
 for(const explicitTask of [false,true])test((explicitTask?'任务明确 MCP 连接优先于项目默认':'项目默认 MCP 连接')+'使用实际员工目录和账号，改默认不迁移旧协议身份',async t=>{
  const f=await fixture(t),worker=await f.employee('项目 MCP 员工'),firstCatalog=await f.discover(worker),token='project-mcp-'+randomUUID()
  remote.accounts.set(token,{tools:[applicationMcpTool()]})

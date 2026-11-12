@@ -1,6 +1,9 @@
 import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
+import {mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
@@ -29,6 +32,8 @@ import {initializeTasks} from '../src/work/tasks.ts'
 import {initializeTaskRuns} from '../src/work/task-runs.ts'
 import {initializeObjectConversations} from '../src/work/object-conversations.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
+import {createWorkOutputGuard,registerWorkOutputGuard} from '../../harness-dsh/src/work-output-guard.ts'
+import {createArtifactFileReader} from '../../harness-dsh/src/artifact-files.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
@@ -65,6 +70,47 @@ async function fixture(t:{after:(fn:()=>unknown)=>void}){
  const withdraw=async(id:string)=>{const rows=await artifacts.list(owner,{artifactId:id}),last=rows.at(-1)!;return artifacts.withdraw(owner,{requestId:randomUUID(),artifactId:id,expectedVersion:last.number,source:last.source})}
  return {owner,role,roles,projects,members,origin,target,actors,runtime,artifacts,publications,inputs,source,content,snapshot,original,ordinary,request,consume,withdraw}
 }
+test('原生文件工具和网页保存拒绝扩大项目来源，审批后新读入的限制对子会话同样生效',async t=>{
+ const f=await fixture(t),cwd=await realpath(await mkdtemp(join(tmpdir(),'teloa-project-output-'))),path='result.txt'
+ t.after(()=>rm(cwd,{recursive:true,force:true}));await writeFile(join(cwd,path),'工作区原文件')
+ const {createRuntime,official,ToolCallId,createUserMessage}=await import('../../../tests/native-auto-review-fixture.mjs')
+ const {ctx,create}=await createRuntime(t)
+ await ctx.plugin(await official('dsh-tool-fs'),{})
+ const origin=await create('origin',{cwd}),target=await create('target',{cwd}),ordinary=await create('unrestricted',{cwd})
+ const child=await create('child',{cwd,origin:'subagent',parentSession:origin.id,delegationDepth:1})
+ for(const agent of [origin,target,ordinary,child]){
+  agent.session.append('turn/start',{turn:0})
+  agent.session.append('user/message',createUserMessage({source:{kind:'user'},content:[]}),{surfaceOp:'append'})
+ }
+ const assertOutput=createWorkOutputGuard(ctx,pool,f.owner)
+ t.after(registerWorkOutputGuard(ctx,assertOutput,()=>undefined))
+ let late=false
+ ctx.on('tools/pre-execute',async(exec,next)=>exec.agent===target&&exec.name==='write'?{kind:'ask',reason:'复核写入'}:next())
+ ctx.on('approval/request',async()=>{
+  if(!late){
+   const prepared=await f.runtime.prepare(f.owner,{sessionId:target.id,messageId:'approved-file-write',query:'读取项目资料'});assert.ok(prepared)
+   await f.runtime.recordUsed(f.owner,{manifestId:prepared.manifestId,generation:prepared.binding.generation,promptHash:'a'.repeat(64),stage:'dispatched'});late=true
+  }
+  return 'allowed-once'
+ })
+ const signal=AbortSignal.timeout(10000),call=(agent:typeof origin,name:string,arguments_:unknown)=>ctx.tools.execute({agent,name,arguments:arguments_,callId:ToolCallId(randomUUID()),signal})
+ assert.equal((await call(ordinary,'write',{file_path:'other.txt',content:'普通工作'})).isError,false)
+ assert.equal(await readFile(join(cwd,'other.txt'),'utf8'),'普通工作')
+ for(const agent of [origin,child,target]){
+  const result=await call(agent,'write',{file_path:path,content:'受限内容'})
+  assert.equal(result.isError,true);assert.match(JSON.stringify(result.content),/来源限制/)
+ }
+ assert.equal(late,true)
+ assert.equal((await call(origin,'read',{file_path:path})).isError,false)
+ const files=createArtifactFileReader(async sessionId=>{
+  assert.equal(sessionId,origin.id)
+  return {sessionId,cwd,fs:ctx.fs,writePolicy:()=>({mode:'workspace-write',workspaceRoot:cwd}),assertWritable:signal=>assertOutput(origin,signal),list:async()=>[]}
+ },identity.now)
+ const snapshot=await files('artifacts/files/read',{sessionId:origin.id,path},signal);assert.ok('sha256'in snapshot)
+ await assert.rejects(files('artifacts/files/write',{sessionId:origin.id,path,text:'受限内容',expectedId:snapshot.id,expectedSha256:snapshot.sha256},signal),
+  {code:'teloa/forbidden',details:{reason:'output-source-restricted'}})
+ assert.equal(await readFile(join(cwd,path),'utf8'),'工作区原文件')
+})
 test('显式发布固定正文与文件；原件改版、撤回和源项目成员退出不改变发布版，普通副本仍受限',async t=>{
  const f=await fixture(t),input=await f.request(),published=await f.publications.publish(f.owner,input),copy=(await f.artifacts.list(f.owner,{artifactId:published.artifactId}))[0]!
  assert.equal(copy.source.kind,'publication');assert.equal(copy.source.scope,'SOC');assert.deepEqual(copy.content,f.content)

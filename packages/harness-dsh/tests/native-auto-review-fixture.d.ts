@@ -7,7 +7,7 @@ declare module '*native-auto-review-fixture.mjs' {
  import type {StreamChunk} from '@deepseek-ai/dsh-llm'
  import type {} from '@deepseek-ai/dsh-agent-preset-registry'
  export {defineTool} from '@deepseek-ai/dsh-tools'
- export {ToolCallId} from '@deepseek-ai/dsh-llm'
+ export {ToolCallId,createUserMessage} from '@deepseek-ai/dsh-llm'
  export {SessionId} from '@deepseek-ai/dsh-session'
  /** 只声明测试实际消费的官方公开面；非直接依赖按固定 alpha3 声明保留最窄构造/工具契约。 */
  type WorktreeRuntime=Service&{create:(agent:Agent,request?:{name?:string;from?:string},signal?:AbortSignal)=>Promise<{path:string;branch:string;baseCommit:string;repositoryRoot:string}>}
@@ -25,6 +25,7 @@ declare module '*native-auto-review-fixture.mjs' {
   'dsh-permission-presets':typeof import('@deepseek-ai/dsh-permission-presets')
   'cordis-plugin-loader':{Loader:new(ctx:Context,config?:{baseUrl?:string})=>Context['loader'];Group:Plugin<Context['loader']['root']['data']>}
   'dsh-tool-working-directory':ToolModule
+  'dsh-tool-fs':typeof import('@deepseek-ai/dsh-tool-fs')
   'dsh-session-query':{SessionQueryEngine:new(ctx:Context)=>Context['sessionQuery']}
   'dsh-subagent':typeof import('@deepseek-ai/dsh-subagent')
   'dsh-subagent-spawn-in-process':typeof import('@deepseek-ai/dsh-subagent-spawn-in-process')
