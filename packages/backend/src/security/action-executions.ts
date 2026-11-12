@@ -1,5 +1,6 @@
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,taskInput,securityExecutionInput,securityObservationInput,readSecurityActionExecution,securityExecutionStates,securityExecutionTransitions,type SecurityPrincipal,type SecurityActionExecution,type SecurityExecutionReceipt,type SecurityExecutionState} from '@teloa/contract'
+import {assertTeamNewWork} from '../work/team-work-lifecycle.ts'
 import {securityParamFingerprint} from './action-authorization.ts'
 import {SecurityRequestJournal,type SecurityIdentity} from './request-journal.ts'
 import {SecurityApprovalService,readStoredSecurityApproval} from './approvals.ts'
@@ -63,6 +64,7 @@ export async function initializeSecurityActionExecutions(pool:Pool):Promise<void
     foreign key(approval_id,owner_id) references teloa_security_approvals(id,owner_id),
     foreign key(owner_id,request_id) references teloa_security_requests(owner_id,request_id)
    );
+   create index if not exists teloa_security_action_execution_open on teloa_security_action_executions(owner_id,operation_id) where state in ('dispatching','accepted','effect_unknown');
    create table if not exists teloa_security_action_execution_receipts(
     operation_id uuid not null references teloa_security_action_executions(operation_id),kind text not null check(kind in ('acceptance','effect')),
     receipt jsonb not null check(jsonb_typeof(receipt)='object'),created_at timestamptz not null,primary key(operation_id,kind),
@@ -254,6 +256,8 @@ export class SecurityActionExecutionService{
     return {execution,dispatch:false}
    }
    const {action,approval}=await this.approvals.readForExecution(db,principal,{actionId:request.actionId,expectedActionVersion:request.expectedActionVersion})
+   // 安全动作固定在审批已核对的 SOC 业务。重放原意图与读取外部效果不重新领取。
+   await assertTeamNewWork(db,principal.ownerId,['SOC'])
    const operationId=this.identity.id(),dispatch={operationId,actionId:action.id,tool:action.tool,playbookVersion:action.playbookVersion,targets:action.targetSet,params:action.params}
    const proposed=readSecurityActionExecution({operationId,ownerId:principal.ownerId,actionId:action.id,approvalId:approval.id,approvalVersion:approval.actionVersion,frozen:approval.frozen,
     dispatch,state:'dispatching',revision:1,acceptanceReceipt:null,effectReceipt:null,createdAt:now,updatedAt:now})

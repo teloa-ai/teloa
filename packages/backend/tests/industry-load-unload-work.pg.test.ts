@@ -47,6 +47,10 @@ import {lockTeamWorkLifecycle,lockTeamUnloadRequest} from '../src/work/team-work
 import {BusinessScopeService} from '../src/work/business-scopes.ts'
 import {createBusinessScopeHandler} from '../../harness-dsh/src/business-scopes.ts'
 import {createBusinessScopeApi} from '../../client/ui-workbench/src/client/business-scope-api.ts'
+import {fixture as securityFixture,identity as securityIdentity,command as securityCommand,decision as securityDecision} from './security-action-fixture.ts'
+import {SecurityActionExecutionService} from '../src/security/action-executions.ts'
+import {SecurityActionExecutionDriver} from '../../harness-dsh/src/security-action-execution.ts'
+import {persistentSecurityActionTarget} from '../../harness-dsh/tests/fixtures/security-action-conformance.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=> '2026-11-11T00:00:00.000Z'}
@@ -93,6 +97,38 @@ async function fixture(withPlan=false,options:{owner?:string;id?:string;scope?:s
 
 const employee=(f:Awaited<ReturnType<typeof fixture>>)=>new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:[f.load.scope],duty:'核对资料',dataScope:'已授权资料',executionScope:'已授权能力',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}})
 const drainError=(error:unknown)=>Reflect.get(error as object,'details')?.reason==='team-draining'
+
+test('外部安全执行仍待核对时保留归档，原操作读回效果后完成且拒绝新派发',{timeout:30000},async t=>{
+ const s=await securityFixture(pool),f=await fixture(false,{owner:s.principal.ownerId,scope:'SOC'})
+ const target=await persistentSecurityActionTarget({token:'archive-test-'+randomUUID()});t.after(()=>target.close())
+ await target.configure({mode:'accepted'})
+ const approve=async()=>{
+  const action=await s.actions.propose(s.principal,{...s.proposal,requestId:randomUUID()})
+  const submitted=await s.actions.submit(s.principal,securityCommand(action))
+  await s.approvals.decide(s.principal,securityDecision(submitted))
+  return securityCommand(await s.actions.get(s.principal,{actionId:action.id}))
+ }
+ const first=await approve(),second=await approve(),service=new SecurityActionExecutionService(pool,securityIdentity,s.approvals,s.journal)
+ const driver=new SecurityActionExecutionDriver(service,[target.adapter()]),signal=AbortSignal.timeout(20000)
+ const accepted=await driver.run(s.principal,first,signal);assert.equal(accepted.state,'accepted')
+ await target.configure({loseGet:true})
+ const observation={requestId:randomUUID(),operationId:accepted.operationId,expectedRevision:accepted.revision}
+ await assert.rejects(driver.observe(s.principal,observation,signal),{code:'teloa/dependency-unavailable'})
+ assert.equal((await service.get(s.principal,{operationId:accepted.operationId})).state,'effect_unknown')
+ await new TaskTransitions(pool,securityIdentity).change(f.owner,{requestId:randomUUID(),taskId:s.task.id,expectedVersion:s.task.version,action:'cancel'})
+ await f.blocked([{kind:'security-execution',id:accepted.operationId}])
+ await assert.rejects(driver.run(s.principal,second,signal),drainError)
+ assert.equal((await s.actions.get(s.principal,{actionId:second.actionId})).state,'approved')
+ assert.equal((await service.claim(s.principal,first)).dispatch,false,'原意图回执在待归档时仍可读取')
+ assert.equal((await target.snapshot()).requests.filter(row=>row.method==='POST').length,1)
+ await target.settle(accepted.operationId,'succeeded')
+ const settled=await driver.observe(s.principal,observation,signal);assert.equal(settled.state,'succeeded')
+ assert.equal((await f.loads.unload(f.owner,f.command)).status,'unloaded')
+ await assert.rejects(driver.run(s.principal,second,signal),error=>Reflect.get(error as object,'details')?.reason==='team-archived')
+ const facts=await target.snapshot();assert.equal(facts.requests.filter(row=>row.method==='POST').length,1)
+ assert.equal(facts.operations[accepted.operationId]?.effectCount,1)
+ assert.deepEqual(await driver.observe(s.principal,observation,signal),settled)
+})
 
 test('业务目录经真实宿主呈现生命周期：归档保留身份和计数，准备新资源不恢复接单状态',async()=>{
  const f=await fixture(),other=await fixture(),task=await f.create()

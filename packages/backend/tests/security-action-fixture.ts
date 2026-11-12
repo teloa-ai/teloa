@@ -1,7 +1,6 @@
 import {randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {PostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError,type SecurityAction,type SecurityActionDefinitionCatalog} from '@teloa/contract'
 import {initializeRoles} from '../src/work/roles.ts'
@@ -17,8 +16,7 @@ export const identity={id:randomUUID,now:()=> '2026-09-13T01:00:00.000Z'}
 export const definition=createSecurityEndpointIsolateDefinition()
 export const catalog:SecurityActionDefinitionCatalog={require(tool){if(tool!==definition.tool)throw new WorkError('teloa/forbidden','未授权的工具。');return definition}}
 export async function database(name='test'){
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  const container=await new PostgreSqlContainer('postgres:17-alpine').withDatabase(name).start(),pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeRoles(pool);await initializeTasks(pool);await initializeBusinessData(pool);await initializeBusinessTasks(pool)
  await initializeSecurityRequests(pool);await initializeSecurityActions(pool);await initializeSecurityApprovals(pool)

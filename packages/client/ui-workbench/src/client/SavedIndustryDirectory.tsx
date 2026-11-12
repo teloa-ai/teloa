@@ -115,7 +115,7 @@ export function SavedIndustryDirectory({applicationAdoptionApi,knowledgeAdoption
   </p>
  }
  // 卸载阻塞项只有类型与编号：主区按类型报数量，编号收进技术详情。
- const blockerKey={'plan-occurrence':'market.industry.saved.blocker.planOccurrence','task-run':'market.industry.saved.blocker.taskRun',task:'market.industry.saved.blocker.task','conversation-work':'market.industry.saved.blocker.conversation','native-input':'market.industry.saved.blocker.nativeInput','group-routing':'market.industry.saved.blocker.groupRouting','group-dispatch':'market.industry.saved.blocker.groupDispatch','group-input':'market.industry.saved.blocker.groupInput','data-sync':'market.industry.saved.blocker.dataSync','artifact-publication':'market.industry.saved.blocker.artifactPublication'} as const
+ const blockerKey={'plan-occurrence':'market.industry.saved.blocker.planOccurrence','task-run':'market.industry.saved.blocker.taskRun',task:'market.industry.saved.blocker.task','conversation-work':'market.industry.saved.blocker.conversation','native-input':'market.industry.saved.blocker.nativeInput','group-routing':'market.industry.saved.blocker.groupRouting','group-dispatch':'market.industry.saved.blocker.groupDispatch','group-input':'market.industry.saved.blocker.groupInput','data-sync':'market.industry.saved.blocker.dataSync','artifact-publication':'market.industry.saved.blocker.artifactPublication','security-execution':'market.industry.saved.blocker.securityExecution'} as const
  const [busy,setBusy]=useState(false),[actionError,setActionError]=useState<string>()
  // 技能安装不在上面这些实例列表里；装完后经 SkillInstallControl.changed 递增，让准备就绪面板重读
  const [skillRevision,setSkillRevision]=useState(0)

@@ -124,7 +124,7 @@ test('已卸载的加载只显示保留本地对象的徽标，不再提供卸�
 
 test('待归档重开页面仍展示工作分类并沿用原请求核对，不显示已卸载',async()=>{
  const calls:unknown[]=[],requestId='62345678-1234-4234-8234-123456789012'
- const pendingUnload={requestId,startedAt:'2026-09-13T00:00:00.000Z',checkedAt:'2026-09-13T00:00:00.000Z',blockers:[{kind:'conversation-work',id:itemId},{kind:'task-run',id:runId},{kind:'native-input',id:occurrenceId},{kind:'group-routing',id:itemId},{kind:'group-dispatch',id:runId},{kind:'group-input',id:occurrenceId},{kind:'data-sync',id:itemId},{kind:'artifact-publication',id:runId}]}
+ const pendingUnload={requestId,startedAt:'2026-09-13T00:00:00.000Z',checkedAt:'2026-09-13T00:00:00.000Z',blockers:[{kind:'conversation-work',id:itemId},{kind:'task-run',id:runId},{kind:'native-input',id:occurrenceId},{kind:'group-routing',id:itemId},{kind:'group-dispatch',id:runId},{kind:'group-input',id:occurrenceId},{kind:'data-sync',id:itemId},{kind:'artifact-publication',id:runId},{kind:'security-execution',id:occurrenceId}]}
  const properties=props([{...load,pendingUnload}],{pending:false,recoveryError:undefined,recover:async()=>{},run:async(input:unknown)=>{calls.push(input)}})
  for(let index=0;index<2;index++){
   const render=mount(properties),view=render()
@@ -133,7 +133,7 @@ test('待归档重开页面仍展示工作分类并沿用原请求核对，不�
   assert.ok(!nodes(view).some(node=>node.props.role==='status'&&text(node)==='market.industry.saved.status.unloaded'))
   assert.ok(text(view).includes('market.industry.saved.blocker.conversation'))
   assert.ok(text(view).includes('market.industry.saved.blocker.nativeInput'))
-  for(const name of ['groupRouting','groupDispatch','groupInput','dataSync','artifactPublication'])assert.ok(text(view).includes('market.industry.saved.blocker.'+name))
+  for(const name of ['groupRouting','groupDispatch','groupInput','dataSync','artifactPublication','securityExecution'])assert.ok(text(view).includes('market.industry.saved.blocker.'+name))
   assert.ok(nodes(view).some(node=>node.type==='details'&&!node.props.open&&text(node).includes(itemId)))
   buttons(view,'market.industry.saved.draining.check')[0]!.props.onClick()
   await new Promise(resolve=>setTimeout(resolve,0))

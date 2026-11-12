@@ -40,6 +40,12 @@ export async function industryUnloadBlockers(db:PoolClient,owner:string,loadId:s
   if(has(tables,'teloa_task_run_skill_refs','teloa_skill_install_usages'))matches.push(`exists(select 1 from teloa_task_run_skill_refs f join teloa_skill_install_usages u on u.owner_id=f.owner_id and u.installation_id=f.installation_id where f.owner_id=r.owner_id and f.run_id=r.id and u.load_id=$2)`)
   if(matches.length)append('task-run',(await db.query(`select r.id from teloa_task_runs r where r.owner_id=$1 and r.state in ${running} and (${matches.join(' or ')}) order by r.id limit ${limit}`,[owner,loadId])).rows)
  }
+ if(has(tables,'teloa_security_actions','teloa_security_action_executions')){
+  append('security-execution',(await db.query(`select e.operation_id id from teloa_security_action_executions e
+   join teloa_security_actions a on a.owner_id=e.owner_id and a.id=e.action_id
+   join teloa_industry_loads l on l.owner_id=a.owner_id and l.id=$2 and l.scope=a.scope_id
+   where e.owner_id=$1 and e.state in ('dispatching','accepted','effect_unknown') order by e.operation_id limit ${limit}`,[owner,loadId])).rows)
+ }
  if(has(tables,'teloa_tasks')){
   const withoutRun=has(tables,'teloa_task_runs')?`and not exists(select 1 from teloa_task_runs r where r.owner_id=t.owner_id and r.task_id=t.id and r.state in ${running})`:''
   append('task',(await db.query(`select t.id from teloa_tasks t join teloa_industry_loads l on l.owner_id=t.owner_id and l.id=$2
