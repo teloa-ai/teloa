@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,nextScheduleOccurrence,readScheduleTrigger,readPlanCatchupRequest,readPlanCatchupConfirm,readPlanCatchupPreview,readPlanCatchupReceiptItem,type PlanCatchupCandidate,type PlanCatchupRequest,type PlanCatchupPreview,type PlanCatchupConfirm,type PlanCatchupReceipt} from '@teloa/contract'
+import {WorkError,applicationOperationGrants,nextScheduleOccurrence,readScheduleTrigger,readPlanCatchupRequest,readPlanCatchupConfirm,readPlanCatchupPreview,readPlanCatchupReceiptItem,type PlanCatchupCandidate,type PlanCatchupRequest,type PlanCatchupPreview,type PlanCatchupConfirm,type PlanCatchupReceipt} from '@teloa/contract'
 import {PlanOccurrenceService} from './plan-occurrences.ts'
 import {catchupHash,catchupOriginKey,catchupCorrupt,readStoredCatchupBatch,readCatchupReceipt} from './plan-catchup-records.ts'
 import {combineWorkAccessLeases,type WorkAccessLease} from './work-access.ts'
@@ -9,7 +9,8 @@ import {readStoredTask} from './tasks.ts'
 import {readStoredTaskRun} from './task-runs.ts'
 import {MarketContentStore} from '../market/content-store.ts'
 import {applicationTargetsForWork} from './application-targets.ts'
-import {prepareRoleApplicationRules} from './role-application-readiness.ts'
+import {currentEmployeeApplicationRules,prepareRoleApplicationRules} from './role-application-readiness.ts'
+import {selectOwnerWorkApplications} from './application-access.ts'
 
 export type PlanCatchupAuthority={authorize:(owner:string,request:Readonly<PlanCatchupConfirm>)=>Promise<WorkAccessLease>}
 type CurrentPlan=Awaited<ReturnType<PlanOccurrenceService['inspectCatchupInTransaction']>>
@@ -24,9 +25,11 @@ export class PlanCatchupService{
  private async inspect(db:PoolClient,owner:string,planId:string){
   const plan=await this.occurrences.inspectCatchupInTransaction(db,owner,planId)
   if(plan.fields.roleId!==null){
-   const targets=await applicationTargetsForWork(db,owner,{planId,groupId:plan.fields.groupId??null})
-   await prepareRoleApplicationRules(db,owner,plan.fields.roleId,[],new MarketContentStore(this.pool,this.identity),targets)
-  }
+   const rules=await currentEmployeeApplicationRules(db,owner,plan.fields.roleId)
+   const applications=new Set(applicationOperationGrants(rules).map(grant=>grant.application))
+   const targets=await applicationTargetsForWork(db,owner,{planId,groupId:plan.fields.groupId??null},applications)
+   await prepareRoleApplicationRules(db,owner,plan.fields.roleId,rules,new MarketContentStore(this.pool,this.identity),targets)
+  }else if(plan.ownerPlanPolicy)await selectOwnerWorkApplications(db,owner,{planId},plan.ownerPlanPolicy.argumentRules??[])
   return plan
  }
  private async previewInTransaction(db:PoolClient,owner:string,request:PlanCatchupRequest,plan:CurrentPlan):Promise<PlanCatchupPreview>{

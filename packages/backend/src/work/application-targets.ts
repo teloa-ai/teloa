@@ -49,8 +49,8 @@ export async function projectApplicationTargetsForWork(db:Db,owner:string,source
  return applications?targets.filter(target=>applications.has(target.application)):targets
 }
 /** 同一准备只读取一次目标配置。任务明确选择优先于项目默认，空选择仅表示沿用默认。 */
-export async function applicationTargetsForWork(db:Db,owner:string,source:ProjectWorkSource):Promise<ApplicationTarget[]>{
- return (await applicationWorkTargets(db,owner,source)).targets
+export async function applicationTargetsForWork(db:Db,owner:string,source:ProjectWorkSource,applications?:ReadonlySet<string>):Promise<ApplicationTarget[]>{
+ return (await applicationWorkTargets(db,owner,source,applications)).targets
 }
 export type ApplicationWorkTargets={targets:ApplicationTarget[];explicit:ApplicationTarget[]}
 export async function applicationWorkTargets(db:Db,owner:string,source:ProjectWorkSource,applications?:ReadonlySet<string>):Promise<ApplicationWorkTargets>{

@@ -4,7 +4,7 @@ import {selectApplicationRules} from './application-selections.ts'
 import {prepareRoleApplicationRules} from './role-application-readiness.ts'
 import {MarketContentStore} from '../market/content-store.ts'
 import {readRoleRunSkillSelection,type RoleRunSkillBinding,type RoleRunSkillSelection} from './task-run-skills.ts'
-import {prepareApplicationRunBindings,selectApplicationRunBindings,selectOwnerTaskApplications} from './application-access.ts'
+import {prepareApplicationRunBindings,selectApplicationRunBindings,selectOwnerWorkApplications} from './application-access.ts'
 import {initializeSkillProgramRuns,prepareSkillProgramRun,readSkillProgramRunPermits,assertCurrentSkillProgramRun} from './skill-program-runs.ts'
 import {skillProgramToolName} from '@teloa/contract'
 import {assertTaskApplicationBasis} from './task-application-basis.ts'
@@ -557,7 +557,8 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
     if(!['ready','paused','blocked'].includes(task.state)||!isDeepStrictEqual(task.executor,grant.executor))throw new WorkError('teloa/conflict','当前任务不能开启新执行。')
     await assertTaskApplicationBasis(db,owner,task.id,{fresh:true})
     if(grant.plan){const context=readRunPlanContext(await this.planContext?.(db,owner,task.id)),lineage=await new WorkLineageService(this.pool,this.identity).readInTransaction(db,owner,{taskId:task.id});if(!context||lineage?.definition?.planId!==grant.plan.planId||lineage.definition.definitionVersion!==grant.plan.configVersion)throw new WorkError('teloa/forbidden','本人计划领取来源无法核对。')}
-    if(this.ownerApplications&&!grant.plan)await selectOwnerTaskApplications(db,owner,task.id)
+    if(this.ownerApplications||grant.plan?.policy.allowedTools.includes(applicationCallToolName))
+     await selectOwnerWorkApplications(db,owner,{taskId:task.id},grant.plan?grant.plan.policy.argumentRules??[]:undefined)
     grant.admission.assertCurrent();await db.query('commit');return {taskId:task.id,taskVersion:task.version,title:task.title,roleId:null,roleVersion:null,executor:grant.executor,...(grant.plan?{ownerPlanPolicy:grant.plan.policy,...(grant.plan.policy.agentPresetId?{agentPresetId:grant.plan.policy.agentPresetId}:{})}:{})}
    }
    if(!hint.assignee_role_id)throw new WorkError('teloa/conflict','请先为任务选择负责人。')
@@ -1400,7 +1401,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    }else({task,grant}=await this.currentOwner(db,owner,row))
    const lineage=await new WorkLineageService(this.pool,this.identity).readInTransaction(db,owner,{taskId:task.id})
    if(!lineage)throw new WorkError('teloa/conflict','缺少本人原工作归属。')
-   const ownerApplications=this.ownerApplications&&!grant.plan&&!options.configurationError?await selectOwnerTaskApplications(db,owner,task.id,row.sessionId as string):undefined
+   const ownerApplications=this.ownerApplications&&!grant.plan&&!options.configurationError?await selectOwnerWorkApplications(db,owner,{taskId:task.id,sessionId:row.sessionId as string}):undefined
    const allowedTools=toolNames(ownerApplications?[...(options.allowedTools??[]).filter(name=>name!==applicationCallToolName),...ownerApplications.rules.map(rule=>rule.name)]:options.allowedTools??[])
    const argumentRules=ownerApplications?readTaskToolArgumentRules([...(options.argumentRules??[]).filter(rule=>rule.name!==applicationCallToolName),...ownerApplications.rules]):
     options.argumentRules===undefined?undefined:readTaskToolArgumentRules(options.argumentRules)

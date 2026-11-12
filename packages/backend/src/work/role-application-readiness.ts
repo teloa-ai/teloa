@@ -11,6 +11,12 @@ import {applicationPreparationChecks} from './application-preparation.ts'
 type Market=Pick<MarketContentStore,'getInTransaction'>
 const requiredOperations=(app:ApplicationDefinition)=>app.capabilities.kind==='mcp'?app.capabilities.requiredTools:[]
 
+export async function currentEmployeeApplicationRules(db:PoolClient,owner:string,roleId:string):Promise<TaskToolArgumentRule[]>{
+ const latest=(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[roleId])).rows[0]
+ const grant=latest?readRoleToolGrant(latest):undefined
+ return selectApplicationRules(db,owner,roleId,grant?.state==='active'?grant.rules:[])
+}
+
 /** 两种入口都先按固定采用的定义收窄，避免同一应用的其他版本参与选择。 */
 async function adoptedApplicationGrants(db:PoolClient,owner:string,rules:readonly TaskToolArgumentRule[],wanted:ReadonlyMap<string,string>){
  const grants=applicationOperationGrants(rules)
@@ -24,10 +30,8 @@ async function adoptedApplicationGrants(db:PoolClient,owner:string,rules:readonl
 export async function applicationDefinitionReadiness(db:PoolClient,owner:string,subject:ApplicationSubject,app:ApplicationDefinition,targets:readonly ApplicationTarget[]=[]):Promise<string|undefined>{
  if(!(await db.query("select to_regclass('teloa_application_connections') is not null present")).rows[0]?.present)return undefined
  let rules
- if(subject.kind==='employee'){
-  const latest=(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[subject.id])).rows[0],grant=latest?readRoleToolGrant(latest):undefined
-  rules=await selectApplicationRules(db,owner,subject.id,grant?.state==='active'?grant.rules:[])
- }else{const row=(await db.query('select value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0];rules=row?.value?.length?[applicationGrantRule(row.value)]:[]}
+ if(subject.kind==='employee')rules=await currentEmployeeApplicationRules(db,owner,subject.id)
+ else{const row=(await db.query('select value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0];rules=row?.value?.length?[applicationGrantRule(row.value)]:[]}
  const key=applicationKey(app),grants=await adoptedApplicationGrants(db,owner,rules,new Map([[key,applicationAdoptionHash(app)]]))
  try{
   const fixed=await prepareApplicationBinding(db,owner,subject,key,grants,null,targets,requiredOperations(app))

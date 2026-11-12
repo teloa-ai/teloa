@@ -358,7 +358,9 @@ test('必需应用的凭据撤销阻止补跑确认或运行，已确认的原�
  const prepare=async()=>{const preview=await catchup.preview(owner,request);return {requestId:randomUUID(),request:preview.request,previewHash:preview.previewHash,selectedKeys:[preview.items[0]!.key]}}
  app.materials.read=async()=>assert.fail('准入核对不读取密钥明文')
  const before=await prepare(),revoked=await revoke(key)
- await assert.rejects(catchup.confirm(owner,before),{code:'teloa/dependency-unavailable',details:{reason:'application-access-unconfigured',roleId:employee.id,itemInstanceId:f.load.items.find(item=>item.kind==='application')!.instanceId}})
+ await assert.rejects(catchup.confirm(owner,before),{code:'teloa/dependency-unavailable',details:{
+  reason:'application-access-unconfigured',roleId:employee.id,itemInstanceId:f.load.items.find(item=>item.kind==='application')!.instanceId,application:'example.apps/logs',title:'日志搜索',
+ }})
  assert.equal((await occurrences.list(owner,{planId:plan.id})).length,0)
  const replacement=await credential(revoked)
  const command=await prepare(),batch=await catchup.confirm(owner,command)

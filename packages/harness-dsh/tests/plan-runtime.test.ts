@@ -2,26 +2,28 @@ import test,{before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
 import {mkdtemp,writeFile,rm} from 'node:fs/promises'
-import {homedir,tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import {ConversationService,TaskRunPresetError,openResourceDatabase,RoleService,PlanService,TaskRunService,WorkControlService,initializeWorkControl,initializeWorkBudgets,initializeRoles,initializeTasks,initializePlans,initializeMarketContents,initializePlanOccurrences,initializeObjectConversations,initializeTaskRuns,initializePlanSchedulerStatus,PlanOccurrenceService,PlanSchedulerStatusService} from '@teloa/backend'
+import {ConversationService,TaskRunPresetError,openResourceDatabase,RoleService,PlanService,TaskRunService,WorkControlService,initializeTeloaDatabase,PlanOccurrenceService,PlanSchedulerStatusService} from '@teloa/backend'
+import {useLocalContainerRuntime} from '../../backend/tests/testcontainers-env.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import type {TaskExecutionScope,RunSkill,RunKnowledge} from '@teloa/backend'
 import type {Conversation} from '@teloa/contract'
 import {createPlanRuntime} from '../src/plan-runtime.ts'
 import type {TaskRunPorts} from '../src/task-run-driver.ts'
 
-let container:StartedPostgreSqlContainer,pool:TaskRunService['pool'],temporary:string
+let container:StartedPostgreSqlContainer,pool:TaskRunService['pool'],temporary:string,database:Awaited<ReturnType<typeof openResourceDatabase>>
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').withDatabase('teloa').start()
  temporary=await mkdtemp(join(tmpdir(),'teloa-plan-runtime-'));const config=join(temporary,'database.json')
  await writeFile(config,JSON.stringify({connectionString:container.getConnectionUri()}),{mode:0o600})
- pool=(await openResourceDatabase(config,{id:randomUUID,now:()=>new Date().toISOString()})).pool
- await initializeRoles(pool);await initializeTasks(pool);await initializePlans(pool);await initializeMarketContents(pool);await initializePlanOccurrences(pool);await initializeObjectConversations(pool);await initializeTaskRuns(pool);await initializePlanSchedulerStatus(pool);await initializeWorkControl(pool);await initializeWorkBudgets(pool)
+ database=await openResourceDatabase(config,{id:randomUUID,now:()=>new Date().toISOString()})
+ pool=database.pool
+ await initializeTeloaDatabase(pool)
 },{timeout:180_000})
-after(async()=>{await pool?.end();await container?.stop();if(temporary)await rm(temporary,{recursive:true,force:true})})
+after(async()=>{await database?.close();await container?.stop();if(temporary)await rm(temporary,{recursive:true,force:true})})
 
 async function fixture(){
  const owner=randomUUID();let now='2026-09-12T00:00:00.000Z',rows:Conversation[]=[],beforeRunService:(()=>Promise<void>)|undefined
@@ -32,7 +34,11 @@ async function fixture(){
   if(started.has(id))throw new TaskRunPresetError('teloa/preset-unavailable','session-receipt','原生会话创建回执与固定运行配置不一致。')
   sessions.add(id);return id},inspect:async id=>{assert.ok(sessions.has(id))}},identity)
  const content='核对资料来源。',skill:RunSkill={name:'verify-source',provider:'test',source:'fixed',description:'核对来源',content,sha256:createHash('sha256').update(content).digest('hex')}
- const text='可信资料正文',knowledge:RunKnowledge={id:randomUUID(),version:1,title:'参考资料',sourceId:'reference',sourceVersion:createHash('sha256').update(text).digest('hex'),scopeIds:['general'],text}
+ const actor={ownerId:owner,kind:'human' as const,scopeIds:['general']},text='可信资料正文'
+ const source=await database.knowledge.createPaste(actor,{requestId:randomUUID(),title:'参考资料',category:'reference',topics:[],scopeIds:['general'],markdown:text})
+ const draft=await database.service.create(actor,{requestId:randomUUID(),title:source.item.title,sourceId:'knowledge_'+source.item.id,sourceVersion:source.version.contentHash,scopeIds:['general']})
+ const {id,version,title,sourceId,sourceVersion,scopeIds}=await database.service.apply(actor,{draftId:draft.id,expectedVersion:draft.version})
+ const knowledge:RunKnowledge={id,version,title,sourceId,sourceVersion,scopeIds,text}
  const role=await new RoleService(pool,identity).create(owner,{requestId:randomUUID(),fields:{name:'资料核对岗',kind:'employee',scopes:['general'],duty:'核对',dataScope:'限定资料',executionScope:'只读',skills:[skill.name],knowledge:[knowledge.id],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'security-analyst'}}})
  await pool.query("update teloa_roles set state='active' where id=$1",[role.id])
  const plans=new PlanService(pool,identity),created=await plans.create(owner,{requestId:randomUUID(),fields:{title:'每日核对',goal:'核对资料来源',scope:'general',dataScope:'本人指定资料',delivery:'资料差异及来源',roleId:role.id,expectedRoleVersion:1,trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'},notificationPolicy:'attention'},source:{kind:'manual'}})

@@ -1340,12 +1340,14 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const rules=taskRunToolRules([...nativeToolRules(ctx,agent),...await workspaceFileToolRules(ctx,agent),...webToolRules(true)],orchestration.names)
     const externalRules=ownerExternalHarnessToolRules(['subagent_codex','subagent_claude_code'].filter(name=>ctx.tools.get(name,agent)!==undefined),realpathSync(await ctx.workingDirectory.ensure(agent,signal)))
     const ownerRules=[...rules,...externalRules]
-    const planned=(await(await runService()).preparationTarget(owner,{taskId:target.taskId,expectedTaskVersion:target.taskVersion})).ownerPlanPolicy
+    const planned=target.ownerPlanPolicy
     if(planned){
       if(planned.agentPresetId!==agentPresetId)throw new WorkError('teloa/version-conflict','本人计划的原运行配置已变化。')
-      const currentNames=new Set(ownerRules.map(rule=>rule.name))
+      const applicationRule=planned.argumentRules?.find(rule=>rule.name===applicationCallToolName)
+      const available=applicationRule&&ctx.tools.get(applicationCallToolName,agent)?[...ownerRules,applicationRule]:ownerRules
+      const currentNames=new Set(available.map(rule=>rule.name))
       if(planned.allowedTools.some(name=>!currentNames.has(name)))throw new WorkError('teloa/forbidden','原计划工具在当前宿主不可用。')
-      validateOwnerToolRules(planned.argumentRules??[],ownerRules)
+      validateOwnerToolRules(planned.argumentRules??[],available)
       if((await(await taskMaterialService()).list(owner,{taskId:target.taskId})).length)throw new WorkError('teloa/forbidden','本人计划不能借后加任务资料扩大原范围。')
       orchestration.assertCurrent();return {allowedTools:[...planned.allowedTools],...(planned.argumentRules?{argumentRules:structuredClone(planned.argumentRules)}:{}),knowledge:[]}
     }

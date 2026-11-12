@@ -3,6 +3,8 @@ import {storedApplicationProgramPermission,currentApplicationProgramPermission,a
 import {applicationProgramDigest,readApplicationProgramPermission,type ApplicationProgramPermission} from '@teloa/contract'
 import {applicationAuthenticationSupported,assertApplicationSignatureKeyId,usesApplicationHttpSignatures} from '@teloa/contract'
 import {readStoredTask} from './tasks.ts'
+import {readStoredOwnerPlan} from './owner-plans.ts'
+import type {ProjectWorkSource} from './project-employees.ts'
 import {readApplicationTls,readApplicationProxy,readApplicationProxyCredential,readApplicationOAuth,applicationOAuthTokenValid,type ApplicationProxyCredential} from '@teloa/contract'
 import {validateApplicationTls} from './application-tls.ts'
 import {assertTaskApplicationBasis} from './task-application-basis.ts'
@@ -192,10 +194,13 @@ export class ApplicationAccessService{
   const employees=(await db.query("select r.id from teloa_project_employees m join teloa_projects p on p.id=m.project_id join teloa_roles r on r.id=m.role_id and r.owner_id=p.owner_id where p.owner_id=$1 and p.id=$2 and m.state='active' and r.state<>'retired' and (p.definition->>'scope'='general' or r.definition->'scopes' ? (p.definition->>'scope'))",[owner,projectId])).rows.map(row=>row.id as string)
   return this.targetCandidates(db,owner,employees,true)
  }
- private async targetCandidates(db:PoolClient,owner:string,employees:string[],includeOwner:boolean):Promise<ApplicationConnection[]>{
+ private async targetCandidates(db:PoolClient,owner:string,employees:string[],includeOwner:boolean,ownerPlanRules?:readonly TaskToolArgumentRule[]):Promise<ApplicationConnection[]>{
   const selected=new Map((await applicationSelections(db,owner,employees)).map(s=>[s.roleId,new Set(s.connectionIds)])),allowed=new Map<string,ApplicationOperationGrant[]>()
   const person=includeOwner?(await db.query('select value from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]:undefined
-  if(includeOwner&&person)allowed.set('owner',applicationOperationGrants(person.value.length?[applicationGrantRule(person.value)]:[]))
+  if(includeOwner&&person){
+   const current=applicationOperationGrants(person.value.length?[applicationGrantRule(person.value)]:[])
+   allowed.set('owner',ownerPlanRules===undefined?current:eligibleOwnerApplicationGrants(applicationOperationGrants(ownerPlanRules),current))
+  }
   for(const row of (await db.query('select distinct on(role_id) * from teloa_role_tool_grants where role_id=any($1::uuid[]) order by role_id,role_version desc',[employees])).rows){const grant=readRoleToolGrant(row);if(grant.state==='active')allowed.set('employee:'+row.role_id,applicationOperationGrants(grant.rules).filter(g=>selected.get(row.role_id)?.has(g.connectionId)))}
   const adopted=new Map<string,{hash:string|null;requiredTools:readonly string[]}>()
   for(const {roleId,required,state} of await roleApplicationDependencies(db,owner,employees.filter(id=>allowed.get('employee:'+id)?.length),this.market)){
@@ -284,7 +289,15 @@ export class ApplicationAccessService{
   return task
  }
  private async taskTargetCandidates(db:PoolClient,owner:string,task:WorkTask){
-  if(!task.assigneeRoleId)return this.targetCandidates(db,owner,[],task.executor?.kind==='owner')
+  if(task.executor?.kind==='owner'){
+   const hasPlans=(await db.query("select to_regclass('teloa_plans') as relation")).rows[0]?.relation
+   const row=hasPlans?(await db.query('select * from teloa_plans where owner_id=$1 and id=$2',[owner,task.executor.grantId])).rows[0]:undefined
+   if(!row)return this.targetCandidates(db,owner,[],true)
+   const plan=readStoredOwnerPlan(row)
+   if(plan.roleId!==null||!isDeepStrictEqual(plan.executor,task.executor)||plan.state==='archived')return []
+   return this.targetCandidates(db,owner,[],true,plan.ownerGrant.policy.argumentRules??[])
+  }
+  if(!task.assigneeRoleId)return []
   const role=(await db.query('select state,definition from teloa_roles where owner_id=$1 and id=$2',[owner,task.assigneeRoleId])).rows[0]
   return role&&role.state!=='retired'&&roleSupportsScope(role.definition.scopes,task.scope)?this.targetCandidates(db,owner,[task.assigneeRoleId],false):[]
  }
@@ -798,9 +811,8 @@ export async function prepareApplicationRunBindings(db:Db,owner:string,run:{id:s
   await saveTargets()
   return
  }
- const ownerPermissionVersion=subject.kind==='owner'?(await db.query('select version from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]?.version:null
- if(subject.kind==='owner'&&!Number.isSafeInteger(ownerPermissionVersion))throw unavailable()
- const snapshots=await selectApplicationRunBindings(db,owner,subject,grants,ownerPermissionVersion,targets!.targets)
+ const snapshots=subject.kind==='owner'?await selectOwnerApplicationBindings(db,owner,grants,targets!.targets):
+  await selectApplicationRunBindings(db,owner,subject,grants,null,targets!.targets)
  await db.query('insert into teloa_application_run_bindings values($1,$2,$3,$4,now())',[owner,run.id,applicationSubjectKey(subject),JSON.stringify(snapshots)])
  await saveTargets()
 }
@@ -856,14 +868,36 @@ export async function selectApplicationRunBindings(db:Db,owner:string,subject:Ap
  return bindings
 }
 
-/** 本人任务使用实际保存的本人授权，并与工作目标在准备事务内固定。 */
-export async function selectOwnerTaskApplications(db:Db,owner:string,taskId:string,sessionId?:string){
+async function readOwnerApplicationPermissions(db:Db,owner:string){
  const row=(await db.query('select version,value from teloa_application_owner_permissions where owner_id=$1 for share',[owner])).rows[0]
  if(row&&(!Array.isArray(row.value)||row.value.length>128))throw corrupt()
- const grants=applicationOperationGrants(row?.value.length?[applicationGrantRule(row.value.map(readApplicationOperationGrant))]:[])
- const targets=await applicationWorkTargets(db,owner,{taskId,...sessionId?{sessionId}:{}},new Set(grants.map(grant=>grant.application)))
+ return {version:row?applicationVersion(row.version):null,grants:row?.value.length?applicationOperationGrants([applicationGrantRule(row.value)]):[]}
+}
+
+/** 本人计划的每个候选连接须保留该连接上完整的已批准操作范围。 */
+function eligibleOwnerApplicationGrants(approved:readonly ApplicationOperationGrant[],current:readonly ApplicationOperationGrant[]){
+ const revoked=new Set(approved.filter(grant=>!current.some(value=>isDeepStrictEqual(value,grant))).map(grant=>grant.connectionId))
+ return approved.filter(grant=>!revoked.has(grant.connectionId))
+}
+
+async function selectOwnerApplicationBindings(db:Db,owner:string,approved:readonly ApplicationOperationGrant[],targets:readonly ApplicationTarget[],
+ permissions?:Awaited<ReturnType<typeof readOwnerApplicationPermissions>>){
+ const current=permissions??await readOwnerApplicationPermissions(db,owner)
+ const eligible=eligibleOwnerApplicationGrants(approved,current.grants)
+ const bindings:ApplicationRunBinding[]=[]
+ for(const key of [...new Set(approved.map(grant=>grant.application))].sort())
+  bindings.push(await prepareApplicationBinding(db,owner,{kind:'owner'},key,eligible,current.version,targets))
+ return bindings
+}
+
+/** 本人任务准备和计划补跑使用同一目标选择。计划仅从本人已批准的范围中选择。 */
+export async function selectOwnerWorkApplications(db:Db,owner:string,source:ProjectWorkSource,approvedRules?:readonly TaskToolArgumentRule[]){
+ const approved=approvedRules===undefined?undefined:applicationOperationGrants(approvedRules)
+ const permissions=approved?.length===0?{version:null,grants:[]}:await readOwnerApplicationPermissions(db,owner)
+ const grants=approved??permissions.grants
+ const targets=await applicationWorkTargets(db,owner,source,new Set(grants.map(grant=>grant.application)))
  assertTaskApplicationTargets(grants.length?[applicationGrantRule(grants)]:[],targets.explicit)
- const bindings=await selectApplicationRunBindings(db,owner,{kind:'owner'},grants,row?applicationVersion(row.version):null,targets.targets)
+ const bindings=await selectOwnerApplicationBindings(db,owner,grants,targets.targets,permissions)
  return {rules:bindings.length?[applicationGrantRule(bindings.flatMap(item=>item.grants))]:[],
   targets:{...targets,targets:bindings.map(item=>({application:applicationKey(item.connection.definition),connectionId:item.connection.id}))}}
 }

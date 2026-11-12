@@ -4,7 +4,7 @@ import {initializePlanCatchupRecords,readStoredCatchupBatch,catchupOriginKey,cap
 import {readPlanCatchupCandidate,type PlanCatchupCandidate} from '@teloa/contract'
 import {taskRunTerminalStates,type TaskRunState} from '@teloa/contract'
 import {verifyOwnerPlan} from './owner-plans.ts'
-import type {OwnerPlanAuthority} from './owner-plan-authority.ts'
+import type {OwnerPlanAuthority,OwnerPlanPolicy} from './owner-plan-authority.ts'
 import {readStoredPlan} from './plans.ts'
 import {assertPlanAcceptsNewTriggers} from './plan-trigger-retirement.ts'
 import {readOwnerPlanFields,type OwnerPlanFields,type WorkExecutor} from '@teloa/contract'
@@ -286,11 +286,16 @@ export class PlanOccurrenceService{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   const row=exact(value,['planId','now']);if(!uuid(row.planId))throw invalid();return {planId:row.planId,now:moment(row.now)}
  }
- private async current(db:PoolClient,owner:string,planId:string,exclusiveRole=false):Promise<CurrentPlan&{assertCurrent:()=>void}>{
+ private async current(db:PoolClient,owner:string,planId:string,exclusiveRole=false):Promise<CurrentPlan&{assertCurrent:()=>void;ownerPlanPolicy?:OwnerPlanPolicy}>{
   const preview=(await db.query('select * from teloa_plans where id=$1 and owner_id=$2',[planId,owner])).rows[0] as Record<string,unknown>|undefined
   if(!preview)throw new WorkError('teloa/forbidden','持续计划不存在或不属于当前本人。')
   const observed=readPlan(preview)
-  if(observed.fields.roleId===null){const raw=(await db.query('select * from teloa_plans where id=$1 and owner_id=$2 for update',[planId,owner])).rows[0],plan=readStoredPlan(raw),admission=await verifyOwnerPlan(db,owner,plan,this.ownerPlans);return {...readPlan(raw),assertCurrent:admission.assertCurrent}}
+  if(observed.fields.roleId===null){
+   const raw=(await db.query('select * from teloa_plans where id=$1 and owner_id=$2 for update',[planId,owner])).rows[0],plan=readStoredPlan(raw)
+   if(plan.roleId!==null)throw corrupt()
+   const admission=await verifyOwnerPlan(db,owner,plan,this.ownerPlans)
+   return {...readPlan(raw),assertCurrent:admission.assertCurrent,ownerPlanPolicy:plan.ownerGrant.policy}
+  }
   const role=(await db.query(exclusiveRole?'select * from teloa_roles where id=$1 and owner_id=$2 for update':'select * from teloa_roles where id=$1 and owner_id=$2 for share',[observed.fields.roleId,owner])).rows[0] as Record<string,unknown>|undefined
   if(!role)throw corrupt()
   const locked=readPlan((await db.query('select * from teloa_plans where id=$1 and owner_id=$2 for update',[planId,owner])).rows[0])

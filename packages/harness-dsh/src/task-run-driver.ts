@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
 import {taskInputWithoutMemory} from './task-memory-input.ts'
 import {verifiedAnalysisRun} from './task-run-analysis.ts'
-import type {TaskExecutionScope,TaskRun,TaskRunService,TaskRunSkillDatabase,RoleRunSkillBinding,TaskRunSubagent} from '@teloa/backend'
+import type {TaskExecutionScope,TaskRun,TaskRunPreparationTarget,TaskRunService,TaskRunSkillDatabase,RoleRunSkillBinding,TaskRunSubagent} from '@teloa/backend'
 import type {SessionEvent} from '@deepseek-ai/dsh-session/types'
 import {WorkError,type RoleRuntimeConfig,type TaskRunModelPolicy,type WorkControl} from '@teloa/contract'
 import {observeTaskRun,isTaskRunReconcileEndReason,type TaskRunObservation} from './task-run-observation.ts'
@@ -94,7 +94,7 @@ export type TaskRunPorts={
  conversationReviewSource?:(run:TaskRun,signal:AbortSignal)=>Promise<Awaited<ReturnType<TaskRunService['conversationReviewSource']>>>
  /** 结束后恢复同一候选的幂等保存；不能重新向模型发送。 */
  publishOwnerResult?:(run:TaskRun)=>Promise<void>
- prepareOwnerPolicy?:(sessionId:string,agentPresetId:string,signal:AbortSignal,target:TaskExecutionScope)=>Promise<{allowedTools:readonly string[];argumentRules?:import('@teloa/contract').TaskToolArgumentRule[];knowledge?:TaskRun['knowledge']}>
+ prepareOwnerPolicy?:(sessionId:string,agentPresetId:string,signal:AbortSignal,target:TaskExecutionScope&Pick<TaskRunPreparationTarget,'ownerPlanPolicy'>)=>Promise<{allowedTools:readonly string[];argumentRules?:import('@teloa/contract').TaskToolArgumentRule[];knowledge?:TaskRun['knowledge']}>
  /** 真实持久 round/definition 状态；暂停不把原生取消结束倒推为业务终态。 */
  controlState?:(run:TaskRun)=>Promise<WorkControl['state']>
  /** 原失败轮的显式重试预检，必须先于新会话、准备和领取。 */
