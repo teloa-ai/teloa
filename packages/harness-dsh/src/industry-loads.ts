@@ -1,5 +1,6 @@
 import {readIndustryUnloadProgress,readIndustryUnloadRequest,readIndustryUnloadCancellation,type IndustryUnloadCancellation} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
+import {isIndustryPackageDefinitionKind,readIndustryDefinitionSource} from '@teloa/contract'
 import {WorkError,isRecord,isMarketTeamResourceKind,industryResourceModelDependencies,readIndustryUpdateChoices,readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,readIndustryConfigurationReviewRequest,taskInput} from '@teloa/contract'
 import type {IndustryLoadRecord,IndustryLoadPage} from '@teloa/backend'
 import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
@@ -41,11 +42,13 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
   if(!Array.isArray(row.items)||!row.items.length||row.items.length>500||!Array.isArray(row.relations)||row.relations.length>2000||!Array.isArray(row.entrypoints)||row.entrypoints.length>500)throw invalid()
   const localIds=new Set<string>(),instances=new Map<string,string>(),carried=new Set<string>()
   for(const value of row.items){
-   const item=exact(value,['localId','instanceId','kind','title','version','required','status','carriedFrom','modelDependencies'])
+   const item=exact(value,['localId','instanceId','kind','title','version','required','status','carriedFrom','modelDependencies','definitionSource'])
    if(!stable(item.localId)||localIds.has(item.localId)||!uuid(item.instanceId)||instances.has(item.instanceId.toLowerCase())||typeof item.kind!=='string'||!kinds.includes(item.kind)||!text(item.title,120)||!version(item.version)||typeof item.required!=='boolean'||!['pending-adapter','skipped','instantiated','active','detached'].some(status=>status===item.status)||item.required&&item.status==='skipped')throw invalid()
    // 沿用来源只在继任加载上出现，且必须指向本加载之外的实例身份。
    if(item.carriedFrom!==undefined&&(!upgrade&&!restoration||restoration&&!(restorableInstanceKinds as readonly unknown[]).includes(item.kind)||!uuid(item.carriedFrom)||carried.has(item.carriedFrom.toLowerCase())))throw invalid()
    if(item.carriedFrom!==undefined)carried.add(item.carriedFrom.toLowerCase())
+   if(item.definitionSource!==undefined&&(!isIndustryPackageDefinitionKind(item.kind)||item.status!=='pending-adapter'||
+     item.carriedFrom!==undefined||readIndustryDefinitionSource(item.definitionSource).contentId===row.contentId))throw invalid()
    industryResourceModelDependencies(item.kind,item.modelDependencies)
    localIds.add(item.localId);instances.set(item.instanceId.toLowerCase(),item.kind)
   }

@@ -1,11 +1,18 @@
-import test,{before,after} from 'node:test'
+import test,{before,after,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
+import {mkdtemp,readFile,realpath,rm} from 'node:fs/promises'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {MarketContentStore} from '../src/market/content-store.ts'
+import {SkillInstallationService} from '../src/market/skill-installations.ts'
+import {ManagedSkillFiles} from '../../harness-dsh/src/managed-skill-files.ts'
+import {verifySkillAdoptionTarget} from '../../harness-dsh/src/skill-adoptions.ts'
+import {SkillInstallSource} from '../src/market/skill-install-source.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
 import {IndustryRoleService} from '../src/work/industry-roles.ts'
@@ -15,6 +22,8 @@ import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {IndustryPlanService} from '../src/work/industry-plans.ts'
 import {IndustryPlanSource} from '../src/work/industry-plan-source.ts'
 import {IndustryWorkSource} from '../src/work/industry-work-source.ts'
+import {IndustryTaskService} from '../src/work/industry-tasks.ts'
+import {TaskService} from '../src/work/tasks.ts'
 import {PlanService} from '../src/work/plans.ts'
 import {PlanOccurrenceService} from '../src/work/plan-occurrences.ts'
 import {ObjectConversationService} from '../src/work/object-conversations.ts'
@@ -36,7 +45,7 @@ import {readPlanScheduleSummary} from '../../client/ui-workbench/src/client/plan
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
 import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
-import {readTeamConfigurationRestorePreview} from '@teloa/contract'
+import {WorkError,readIndustrySkillUpgradePreview,readTeamConfigurationRestorePreview} from '@teloa/contract'
 import {storedPlanIndustrySelection} from '../src/work/plan-industry-selection.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
@@ -46,24 +55,50 @@ const trigger={kind:'schedule' as const,cadence:'daily' as const,weekday:1,time:
 before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri(),max:12});await initializeTeloaDatabase(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 
-async function fixture(withReport=false,eventPlan=false){
+async function fixture(withReport=false,eventPlan=false,v5=false,methodTest?:TestContext){
  const owner=randomUUID(),market=new MarketContentStore(pool,identity),plans=new PlanService(pool,identity,market,ownerAuthority),roles=new RoleService(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),plans)
- const content=async(version:string)=>{
-  const manifest={format:'teloa.business-package/v2',id:'plan-upgrade',title:'每日核对',version,domain:'general',description:'升级期间继续原工作',resources:[
-   {id:'work',kind:'work-template',title:'核对方法',version,required:true,source:{kind:'local',path:'work.json'}},
-   {id:'daily',kind:'plan',title:'每日核对',version,required:true,source:{kind:'local',path:'plan.json'}},
-   {id:'role',kind:'role',title:'核对岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}
-  ],relations:[{kind:'role-work',from:'role',to:'work'},{kind:'role-work',from:'role',to:'daily'}],entrypoints:['work']}
+ const scope=v5?'audit':'general'
+ const content=async(version:string,resourceVersion=version,workTemplate='work')=>{
+  const resources=[
+   {id:'work',kind:'work-template',title:'核对方法',version:resourceVersion,required:true,source:{kind:'local',path:'work.json'}},
+   {id:'daily',kind:'plan',title:'每日核对',version:resourceVersion,required:true,source:{kind:'local',path:'plan.json'}},
+   {id:'role',kind:'role',title:'核对岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},
+   ...methodTest?[{id:'method',kind:'skill',title:'核对技能',version:resourceVersion,required:true,source:{kind:'local',path:'method/SKILL.md'}}]:[],
+  ],namespace='example.plan-upgrade'
+  const manifest={format:v5?'teloa.business-package/v5':'teloa.business-package/v2',id:'plan-upgrade',title:'每日核对',version,domain:scope,description:'升级期间继续原工作',
+   ...(v5?{scope,identity:{namespace,name:'team'}}:{}),resources:v5?resources.map(item=>({...item,identity:{namespace,name:item.id}})):resources,
+   relations:[{kind:'role-work',from:'role',to:'work'},{kind:'role-work',from:'role',to:'daily'},
+    ...methodTest?[{kind:'role-skill',from:'role',to:'method'}]:[]],entrypoints:['work']}
   const files=[{path:'teloa.json',bytes:encode(manifest)},
-   {path:'work.json',bytes:encode({format:'teloa.work-template/v1',id:'work',title:'核对方法',version,domain:'general',description:'核对方法 '+version,requirements:['资料'],output:'来源简报',skills:[]})},
-   {path:'plan.json',bytes:encode({format:'teloa.plan/v1',version,title:'每日核对',workTemplate:'work',dataScope:'当天资料',trigger})},
-   {path:'role.json',bytes:encode({format:'teloa.role/v1',name:'核对岗',kind:'employee',duty:'核对资料',dataScope:'已授权资料',executionScope:'只读整理',runtimeConfig:{agentPresetId:'plan-operator'}})}]
+   {path:'work.json',bytes:encode({format:'teloa.work-template/v1',id:'work',title:'核对方法',version:resourceVersion,domain:'general',description:'核对方法 '+resourceVersion,requirements:['资料'],output:'来源简报',
+    skills:methodTest?[{id:'method',title:'核对技能',version:resourceVersion}]:[]})},
+   {path:'plan.json',bytes:encode({format:'teloa.plan/v1',version:resourceVersion,title:'每日核对',workTemplate,dataScope:'当天资料',trigger})},
+   {path:'role.json',bytes:encode({format:'teloa.role/v1',name:'核对岗',kind:'employee',duty:'核对资料',dataScope:'已授权资料',executionScope:'只读整理',runtimeConfig:{agentPresetId:'plan-operator'}})},
+   ...methodTest?[{path:'method/SKILL.md',bytes:new TextEncoder().encode('---\nname: audit-method\ndescription: 核对技能\n---\n核对过程 '+resourceVersion)}]:[]]
   return (await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'每日核对'},manifestPath:'teloa.json',files,references:[]})).content
  }
  const first=await content('1.0.0'),candidate=await content('2.0.0'),load=await loads.create(owner,{requestId:randomUUID(),contentId:first.id,contentHash:first.hash,target:{kind:'new',spaceId:randomUUID(),name:'计划升级'}})
  const roleInstance=await new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('无外部员工')}},roles).instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(i=>i.kind==='role')!.instanceId})
- const lifecycle=new RoleLifecycleService(pool,identity)
- let role=(await lifecycle.change(owner,{roleId:roleInstance.role!.id,expectedVersion:roleInstance.role!.version,action:'resume',reason:'资源已准备'})).role
+ let lifecycle=new RoleLifecycleService(pool,identity)
+ let role=roleInstance.role!,installationId:string|undefined
+ if(methodTest){
+  const root=await realpath(await mkdtemp(join(tmpdir(),'teloa-plan-method-')))
+  methodTest.after(()=>rm(root,{recursive:true,force:true}))
+  const files=new ManagedSkillFiles(join(root,'skills'),async directory=>{
+   const text=await readFile(join(directory,'SKILL.md'),'utf8')
+   return {name:'audit-method',description:'核对技能',modelInvocable:true,userInvocable:true,bodyHash:createHash('sha256').update(text.slice(text.indexOf('\n---\n')+5)).digest('hex')}
+  },()=>{})
+  const reader=new SkillInstallSource(market,loads),source={kind:'industry' as const,loadId:load.id,itemInstanceId:load.items.find(item=>item.kind==='skill')!.instanceId}
+  const bundle=await reader.read(owner,source)
+  installationId=(await new SkillInstallationService(pool,identity,reader,files).install(owner,{requestId:randomUUID(),source,expectedBundleHash:bundle.bundleHash,expectedTrustHash:bundle.trustHash})).installation.id
+  lifecycle=new RoleLifecycleService(pool,identity,undefined,undefined,undefined,{verify:async(db,actor,installation)=>{
+   const fixed=new SkillInstallSource({get:(owner,input)=>market.getInTransaction(db,owner,input)},{get:(owner,input)=>loads.getInTransaction(db,owner,input)})
+   await verifySkillAdoptionTarget(actor,installation,fixed,files)
+  }})
+  const {id,ownerId:_owner,state:_state,version,createdAt:_created,updatedAt:_updated,...fields}=role
+  role=await roles.edit(owner,{roleId:id,expectedVersion:version,fields:{...fields,skills:['audit-method']}})
+ }
+ role=(await lifecycle.change(owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'资源已准备'})).role
  if(eventPlan){
   role=(await lifecycle.change(owner,{roleId:role.id,expectedVersion:role.version,action:'pause',reason:'设置长期委托'})).role
   const grant=await new RoleToolGrantService(pool,identity.now,async()=>{}).change(owner,{roleId:role.id,expectedRoleVersion:role.version,action:'save',rules:[{name:'read_reference',allowed:[{id:'plan-upgrade-note'}]}]})
@@ -88,16 +123,16 @@ async function fixture(withReport=false,eventPlan=false){
   const message=await groups.send(owner,{requestId:randomUUID(),groupId:group!.id,expectedVersion:group!.version,text:'请核对这一批资料。'}),db=await pool.connect()
   try{await db.query('begin');const event=await events.appendSource(db,{kind:'group-message',sourceId:group!.id,receiptId:message.id});await db.query('commit');return event}catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
- const claim=async()=>{if(!eventPlan)return occurrences.claim(owner,{planId:plan.id,now});await append();const queued=(await events.pending(owner))[0]!;assert.ok(queued);const occurrence=await events.claim(owner,{planId:plan.id,definitionVersion:queued.definitionVersion,eventId:queued.event.id,controlGeneration:queued.controlGeneration});return {occurrence,dispatch:!!occurrence}}
- const prepare=async()=>{
-  const claimed=await claim();assert.equal(claimed.dispatch,true);const occurrence=claimed.occurrence!
+ const claim=async(planId=plan.id)=>{if(!eventPlan)return occurrences.claim(owner,{planId,now});await append();const queued=(await events.pending(owner))[0]!;assert.ok(queued);const occurrence=await events.claim(owner,{planId,definitionVersion:queued.definitionVersion,eventId:queued.event.id,controlGeneration:queued.controlGeneration});return {occurrence,dispatch:!!occurrence}}
+ const prepare=async(planId=plan.id)=>{
+  const claimed=await claim(planId);assert.equal(claimed.dispatch,true);const occurrence=claimed.occurrence!
   const dispatched=await occurrences.dispatchTask(owner,{claimId:occurrence.id,taskRequestId:occurrence.taskRequestId,now}),task=dispatched.task,sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,sessionId,ownerId:owner,status:'ready'})
   await new ObjectConversationService(pool,inspect,()=>now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:1,sessionId,expectedLinkVersion:0,action:'link'})
   const runs=new TaskRunService(pool,{...identity,now:()=>now},inspect,{allowedTools:[],industrySkills:resolveIndustryRunSkillBindings,planContext:async(db,actor,taskId)=>{const base=await occurrences.executionContext(db,actor,taskId),work=await industryPlans.executionContextInTransaction(db,actor,taskId);return base?{...base,...(work?{work}:{})}:undefined}})
   const command={requestId:occurrence.id,taskId:task.id,expectedTaskVersion:1,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1},run=await runs.prepare(owner,command)
   return {runs,run,occurrence,task,command}
  }
- return {content,owner,market,loads,load,plans,plan,industryPlans,lifecycle,role,occurrences,upgrade,claim,prepare,groups,grants,group,events,append}
+ return {content,owner,market,loads,load,plans,plan,industryPlans,lifecycle,role,occurrences,upgrade,claim,prepare,groups,grants,group,events,append,installationId}
 }
 
 async function restoration(f:Awaited<ReturnType<typeof fixture>>,connection=pool){
@@ -106,6 +141,82 @@ async function restoration(f:Awaited<ReturnType<typeof fixture>>,connection=pool
  const enable=async()=>{const p=await f.plans.get(f.owner,{planId:f.plan.id});return f.plans.activateRestoredConfirmed(f.owner,{requestId:randomUUID(),planId:p.id,expectedVersion:p.version,restorationRequestId:p.configurationRestoration!.retirement.requestId})}
  return {actor,history,service,restore,enable,current:()=>history.current(actor,{scope:f.load.scope})}
 }
+
+test('v5 整包升级保留实际工作模板，重复发布可重新选择，历史计划沿混合版本派发',async()=>{
+ const f=await fixture(false,false,true),r=await restoration(f),first=await r.current()
+ const broken=await f.content('2.1.0','2.1.0','missing-work')
+ const keep={...f.upgrade.choices,resources:{work:'keep' as const,daily:'candidate' as const}}
+ await assert.rejects(f.loads.upgrade(f.owner,{...f.upgrade,candidateContentId:broken.id,choices:keep}),{
+  code:'teloa/conflict',details:{reason:'industry-upgrade-definition-dependency',resourceId:'daily',dependencyId:'missing-work'},
+ })
+ assert.deepEqual(await r.current(),first)
+
+ const request={...f.upgrade,choices:keep}
+ const {successor}=await f.loads.upgrade(f.owner,request)
+ const work=successor.items.find(item=>item.kind==='work-template')!,daily=successor.items.find(item=>item.kind==='plan')!
+ assert.deepEqual(work.definitionSource,{contentId:f.load.contentId,contentHash:f.load.contentHash})
+ assert.equal(work.version,'1.0.0')
+ assert.deepEqual((await f.loads.upgrade(f.owner,request)).successor,successor)
+ const taskService=new IndustryTaskService(pool,identity,new IndustryWorkSource(f.market,f.loads),new TaskService(pool,identity))
+ const task=await taskService.create(f.owner,{requestId:randomUUID(),loadId:successor.id,itemInstanceId:work.instanceId,
+  goal:'按保留方法核对资料',inputs:['原记录'],assignee:{roleId:f.role.id,expectedVersion:f.role.version}})
+ assert.equal(task.source.method,'核对方法 1.0.0')
+ assert.equal(task.source.contentId,f.load.contentId)
+
+ const host=createIndustryPlansHandler(f.owner,async()=>f.industryPlans),api=createIndustryPlanApi(host,undefined,readSavedPlan)
+ const preview=await api.preview(successor.id,daily.instanceId)
+ assert.equal(preview.planVersion,'2.0.0')
+ assert.equal(preview.contentId,successor.contentId)
+ assert.equal(preview.work.contentId,f.load.contentId)
+ const created=await api.create({requestId:randomUUID(),loadId:successor.id,itemInstanceId:daily.instanceId,goal:'持续核对',
+  delivery:'带来源简报',trigger,roleId:f.role.id,expectedRoleVersion:f.role.version,notificationPolicy:'attention'})
+ const mixed=(await r.current()).revision!
+ assert.deepEqual(mixed.snapshot.packages[0]?.items.find(item=>item.kind==='work-template')?.definitionSource,work.definitionSource)
+
+ const repeated=await f.content('3.0.0','2.0.0')
+ const {successor:latest}=await f.loads.upgrade(f.owner,{...f.upgrade,requestId:randomUUID(),loadId:successor.id,
+  expectedMappingHash:successor.mappingHash,candidateContentId:repeated.id,choices:{...keep,resources:{work:'candidate'}}})
+ const newPreview=await api.preview(latest.id,latest.items.find(item=>item.kind==='plan')!.instanceId)
+ assert.equal(newPreview.work.method,'核对方法 2.0.0')
+ assert.equal(newPreview.work.contentId,repeated.id)
+
+ const {receipt}=await r.restore(mixed.version)
+ const restored=receipt.result.snapshot.packages[0]!
+ const currentPlan=await f.plans.get(f.owner,{planId:created.plan.id})
+ await f.plans.activateRestoredConfirmed(f.owner,{requestId:randomUUID(),planId:currentPlan.id,expectedVersion:currentPlan.version,
+  restorationRequestId:currentPlan.configurationRestoration!.retirement.requestId})
+ const listed=await api.list(restored.loadId)
+ assert.equal(listed.find(row=>row.planId===created.plan.id)?.work.method,'核对方法 1.0.0')
+ const {run}=await f.prepare(created.plan.id)
+ assert.match(run.inputText,/核对方法 1\.0\.0/)
+ assert.equal((await taskService.source(f.owner,{taskId:task.task.id}))?.method,'核对方法 1.0.0')
+})
+
+test('v5 工作模板和技能按实际版本检查组合，保留的任务只解析原安装',async t=>{
+ const f=await fixture(false,false,true,t)
+ const choices={...f.upgrade.choices,resources:{...f.upgrade.choices.resources,method:'keep' as const}}
+ await assert.rejects(f.loads.upgrade(f.owner,{...f.upgrade,choices}),{
+  code:'teloa/conflict',details:{reason:'industry-upgrade-definition-dependency',resourceId:'work',dependencyId:'method'},
+ })
+ const keeping={...f.upgrade,requestId:randomUUID(),choices:{...choices,resources:{...choices.resources,work:'keep' as const}}}
+ let digest:string|undefined
+ await assert.rejects(f.loads.upgrade(f.owner,keeping),(error:unknown)=>{
+  assert.ok(error instanceof WorkError)
+  assert.equal(error.details?.reason,'industry-skill-adoption-review')
+  digest=readIndustrySkillUpgradePreview(error.details?.skillAdoptions).digest
+  return true
+ })
+ const {successor}=await f.loads.upgrade(f.owner,{...keeping,requestId:randomUUID(),skillAdoptionDigest:digest})
+ const taskService=new IndustryTaskService(pool,identity,new IndustryWorkSource(f.market,f.loads),new TaskService(pool,identity))
+ const {task,source}=await taskService.create(f.owner,{requestId:randomUUID(),loadId:successor.id,
+  itemInstanceId:successor.items.find(item=>item.kind==='work-template')!.instanceId,goal:'复核记录',inputs:['记录一'],
+  assignee:{roleId:f.role.id,expectedVersion:f.role.version}})
+ assert.equal(source.skills[0]?.version,'1.0.0')
+ const db=await pool.connect()
+ try{
+  assert.deepEqual(await resolveIndustryRunSkillBindings(db,f.owner,task.id,f.role.id),{installationIds:[f.installationId]})
+ }finally{db.release()}
+})
 
 test('跨包恢复映射同一计划，原来源保留且新任务通过恢复后的采用派发',async()=>{
  const f=await fixture(),r=await restoration(f),target=(await r.current()).revision!,source=await f.industryPlans.source(f.owner,{planId:f.plan.id})

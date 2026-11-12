@@ -15,6 +15,7 @@ import {BusinessConfigurationStore,businessConfigurationHash,readBusinessConfigu
 import {prepareBusinessConfigurationDefinition} from './business-definition-write.ts'
 import {rewriteBusinessWidgetSql} from './business-sql-rewrite.ts'
 import {IndustryWorkSource} from './industry-work-source.ts'
+import {readIndustryConnectorDefinitionSources,readIndustryDefinitionArtifact} from './industry-definition-artifact.ts'
 
 export type BusinessDefinitionBundle={
  origin:{kind:'market';loadId:string}|{kind:'local-configuration';configurationVersion:number;configurationHash:string}|{kind:'configuration-preview';configurationHash:string}
@@ -207,25 +208,24 @@ export class BusinessDefinitionSourceReader{
    if(!item||item.kind!==resource.kind)throw unavailable('业务定制声明与加载记录不一致。')
    return item
   }
-  const readDeclared=(resource:{id:string;version:string;source:{kind:'local';path:string}|{kind:'public';id:string;version:string}},item:{localId:string;kind:string;version:string}):Uint8Array=>{
-   if(resource.version!==item.version||resource.source.kind!=='local')throw unavailable('业务定制声明与加载记录不一致。')
-   const root=content.manifestPath.includes('/')?content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1):''
-   const path=root+resource.source.path
-   const provided=content.provides.find(candidate=>candidate.resourceId===item.localId)
-   const file=content.files.find(candidate=>candidate.path===path)
-   if(!provided||provided.kind!==item.kind||provided.version!==item.version||provided.path!==path||!file||file.bytes.byteLength>128*1024)throw unavailable('业务定制声明文件不存在、过大或身份不一致。')
-   const fileHash=createHash('sha256').update(file.bytes).digest('hex')
-   if(file.hash!==fileHash)throw unavailable('业务定制声明文件摘要不一致。')
-   return file.bytes
+  const carriedSources=await readIndustryConnectorDefinitionSources(db,owner,load.scope,load.items.flatMap(item=>
+   item.kind==='data-source'&&item.status!=='skipped'&&item.carriedFrom?[item.carriedFrom]:[]))
+  const contents=new Map([[content.id,{content,manifest}]])
+  const readDeclared=async(item:IndustryLoadRecord['items'][number])=>{
+   const target={contentId:load.contentId,contentHash:load.contentHash,localId:item.localId,kind:item.kind,version:item.version,
+    ...(item.definitionSource?{...item.definitionSource,templateId:load.templateId,scope:load.scope}:{}),
+    ...(item.carriedFrom?carriedSources.get(item.carriedFrom):undefined)}
+   let fixed=contents.get(target.contentId)
+   if(!fixed){
+    const adopted=await this.market.getInTransaction(db,{ownerId:owner,kind:'human'},{contentId:target.contentId},false)
+    fixed={content:adopted,manifest:validateManifest(adopted.metadata)}
+    contents.set(adopted.id,fixed)
+   }
+   return {...readIndustryDefinitionArtifact(fixed.content,target,fixed.manifest),contentHash:target.contentHash}
   }
-  const decode=(bytes:Uint8Array):unknown=>{
-   let raw:string
-   try{raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes)}catch{throw unavailable('业务定制声明不是有效 UTF-8。')}
-   try{return JSON.parse(raw)}catch{throw unavailable('业务定制声明不是有效 JSON。')}
-  }
-  const sourceOf=(localId:string,version:string,fileHash:string):BusinessDefinitionSource=>({
-   loadId:load.id,scope:load.space.scope,localId,version,contentHash:load.contentHash,fileHash,
-   definitionHash:definitionHash({localId,version,contentHash:load.contentHash,fileHash}),
+  const sourceOf=(localId:string,version:string,fileHash:string,contentHash:string):BusinessDefinitionSource=>({
+   loadId:load.id,scope:load.space.scope,localId,version,contentHash,fileHash,
+   definitionHash:definitionHash({localId,version,contentHash,fileHash}),
    // 这一路读的是模板加载来的声明；本地声明那一路在 `forScope` 里另填 'local'（D3）。
    origin:'template',
   })
@@ -237,7 +237,7 @@ export class BusinessDefinitionSourceReader{
    // 可选声明（required:false）合法未打包时加载项落 skipped：跳过这一项，不拖垮同一加载里其余能读出来的声明。
    if(item.status==='skipped')continue
    if(item.status!=='pending-adapter')throw unavailable('业务定制声明不是可使用的加载项。')
-   const bytes=readDeclared(resource,item),fileHash=createHash('sha256').update(bytes).digest('hex'),parsed=decode(bytes)
+   const {body:parsed,fileHash,contentHash}=await readDeclared(item),source=sourceOf(item.localId,item.version,fileHash,contentHash)
    if(resource.kind==='object-type'){
     let definition
     try{definition=readBusinessObjectTypeDefinition(parsed)}catch{throw unavailable('业务对象类型声明格式不正确。')}
@@ -245,17 +245,17 @@ export class BusinessDefinitionSourceReader{
     // 一份 domain:'general' 的声明在数据面上永远取不到一行；工作模板允许 general 是因为它不碰业务数据面，
     // 两者故意不同规矩，这里额外要求声明的 domain 必须等于本加载的 scope（general 已被契约层拒绝）。
     if(definition.domain!==load.scope)throw unavailable('业务对象类型所属业务范围与加载不一致。')
-    objectTypes.push({source:sourceOf(resource.id,resource.version,fileHash),definition})
+    objectTypes.push({source,definition})
    }else if(resource.kind==='business-view'){
     let definition
     try{definition=readBusinessViewDefinition(parsed)}catch{throw unavailable('业务视图声明格式不正确。')}
     if(definition.domain!==load.scope)throw unavailable('业务视图所属业务范围与加载不一致。')
-    views.push({source:sourceOf(resource.id,resource.version,fileHash),definition})
+    views.push({source,definition})
    }else{
     let definition
     try{definition=readBusinessActionDefinition(parsed)}catch{throw unavailable('业务动作声明格式不正确。')}
     if(definition.domain!==load.scope)throw unavailable('业务动作所属业务范围与加载不一致。')
-    actions.push({source:sourceOf(resource.id,resource.version,fileHash),definition})
+    actions.push({source,definition})
    }
   }
 
@@ -270,9 +270,9 @@ export class BusinessDefinitionSourceReader{
    const item=findItem(resource)
    if(item.status==='skipped')continue
    if(!connectorStatuses.includes(item.status))throw unavailable('业务定制声明与加载记录不一致或不可用。')
-   const bytes=readDeclared(resource,item)
    let definition:IndustryDataSourceDefinition
-   try{definition=readIndustryDataSourceDefinition(decode(bytes))}catch{throw unavailable('数据源声明格式不正确。')}
+   const {body}=await readDeclared(item)
+   try{definition=readIndustryDataSourceDefinition(body)}catch{throw unavailable('数据源声明格式不正确。')}
    dataSourceIds.add(definition.sourceId)
    if(definition.sourceNoun!==undefined&&!sourceNouns.has(definition.sourceId))sourceNouns.set(definition.sourceId,definition.sourceNoun)
   }
@@ -364,7 +364,7 @@ export class BusinessDefinitionSourceReader{
    const templateLocalId=target.kind==='work-template'?target.localId:target.workTemplate
    const templateItem=load.items.find(candidate=>candidate.localId===templateLocalId)
    if(!templateItem||templateItem.kind!=='work-template'||templateItem.status!=='pending-adapter')throw unresolved('业务动作引用的工作模板不是同一加载内可用的声明。')
-   const template=await this.works.read(owner,load.id,templateItem.instanceId,db)
+   const {snapshot:template}=await this.works.readDefinition(owner,load.id,templateItem.instanceId,db)
    if(action.definition.inputs.length!==template.requirements.length)throw unresolved('业务动作输入数量与工作模板要求数量不一致。')
   }
 

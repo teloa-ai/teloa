@@ -1,4 +1,4 @@
-import {WorkError,readIndustryDataSourceDefinition,type IndustryModelDependency,type IndustryUpdateManifest} from '@teloa/contract'
+import {WorkError,readIndustryDataSourceDefinition,type IndustryDefinitionSource,type IndustryModelDependency,type IndustryUpdateManifest} from '@teloa/contract'
 import {validateManifest,type MarketContentStore,type MarketResourceKind} from '../market/content-store.ts'
 import {industrySkillName,industrySkillNameDigest} from './industry-skill-name.ts'
 
@@ -8,7 +8,7 @@ export type IndustryLoadSourceSnapshot={
   * 因此端口保留可选形态，避免历史来源因格式升级而不可读取。
   */
  templateId:string;templateVersion:string;title:string;domain:string;scope?:string;description:string;format?:'teloa.business-package/v5'
- resources:{localId:string;kind:MarketResourceKind;title:string;version:string;required:boolean;available:boolean;sourceNoun?:string;skillName?:string;skillNameDigest?:string;modelDependencies?:IndustryModelDependency[]}[]
+ resources:{localId:string;kind:MarketResourceKind;title:string;version:string;required:boolean;available:boolean;sourceNoun?:string;skillName?:string;skillNameDigest?:string;modelDependencies?:IndustryModelDependency[];definitionSource?:IndustryDefinitionSource}[]
  relations:{kind:string;from:string;to:string}[];entrypoints:string[]
 }
 /** 升级比较所需的固定内容切面：清单、包内文件摘要与公共引用解析结果，与客户端交给比较核的形状一致。 */

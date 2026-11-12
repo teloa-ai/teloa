@@ -1,8 +1,8 @@
-import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {WorkError,isRecord,assertIndustryModelsReady,type IndustryModelProbe,localizedMetadata} from '@teloa/contract'
 import {validateManifest,type MarketContentStore} from '../market/content-store.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
+import {readIndustryDefinitionArtifact,readIndustryDefinitionContent} from './industry-definition-artifact.ts'
 
 export type IndustryWorkSkill={id:string;title:string;version:string}
 export type IndustryWorkSnapshot={loadId:string;itemInstanceId:string;itemLocalId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;fileHash:string;title:string;method:string;requirements:string[];output:string;skills:IndustryWorkSkill[];scope:string}
@@ -34,24 +34,26 @@ export class IndustryWorkSource{
  constructor(market:Pick<MarketContentStore,'get'|'getInTransaction'>,loads:Pick<IndustryLoadService,'get'|'getInTransaction'>,models?:IndustryModelProbe){this.market=market;this.loads=loads;this.models=models}
  /** 运行已有任务只重验其固定版本的模型声明；不把模型检查变成重建任务或追随最新方案。 */
  async assertModelsReady(owner:string,snapshot:IndustryWorkSnapshot,client?:PoolClient):Promise<void>{
-  const content=client?await this.market.getInTransaction(client,{ownerId:owner,kind:'human'},{contentId:snapshot.contentId}):await this.market.get({ownerId:owner,kind:'human'},{contentId:snapshot.contentId})
-  if(content.kind!=='industry-template'||content.hash!==snapshot.contentHash)throw unavailable('工作模板固定内容与任务来源不一致。')
+  const content=await readIndustryDefinitionContent(this.market,owner,snapshot,client)
   const resource=validateManifest(content.metadata).resources.find(row=>row.id===snapshot.itemLocalId)
   if(!resource||resource.kind!=='work-template'||resource.version!==snapshot.templateVersion)throw unavailable('工作模板固定声明与任务来源不一致。')
   await assertIndustryModelsReady(resource.modelDependencies,this.models)
  }
  async read(owner:string,loadId:string,itemInstanceId:string,client?:PoolClient):Promise<IndustryWorkSnapshot>{
+  const {snapshot,models}=await this.readDefinition(owner,loadId,itemInstanceId,client)
+  await assertIndustryModelsReady(models,this.models)
+  return snapshot
+ }
+ /** 组合校验仅核对固定定义，模型与其他运行要求在实际使用前检查。 */
+ async readDefinition(owner:string,loadId:string,itemInstanceId:string,client?:PoolClient){
   const load=client?await this.loads.getInTransaction(client,owner,{loadId}):await this.loads.get(owner,{loadId}),item=load.items.find(row=>row.instanceId===itemInstanceId)
   if(!item||item.kind!=='work-template'||item.status!=='pending-adapter')throw unavailable('目标不是可使用的行业工作模板。')
-  const content=client?await this.market.getInTransaction(client,{ownerId:owner,kind:'human'},{contentId:load.contentId}):await this.market.get({ownerId:owner,kind:'human'},{contentId:load.contentId})
-  if(content.kind!=='industry-template'||content.hash!==load.contentHash)throw unavailable('工作模板固定内容与加载记录不一致。')
-  const manifest=validateManifest(content.metadata),resource=manifest.resources.find(row=>row.id===item.localId)
-  if(!resource||resource.kind!=='work-template'||resource.version!==item.version||resource.source.kind!=='local')throw unavailable('工作模板声明与加载记录不一致。')
-  await assertIndustryModelsReady(resource.modelDependencies,this.models)
-  const root=content.manifestPath.includes('/')?content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1):'',path=root+resource.source.path,provided=content.provides.find(row=>row.resourceId===item.localId),file=content.files.find(row=>row.path===path)
-  if(!provided||provided.kind!=='work-template'||provided.version!==item.version||provided.path!==path||!file||file.bytes.byteLength>128*1024)throw unavailable('工作模板文件不存在、过大或身份不一致。')
-  let raw:string;try{raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(file.bytes)}catch{throw unavailable('工作模板不是有效 UTF-8。')}
-  let parsed:unknown;try{parsed=JSON.parse(raw)}catch{throw unavailable('工作模板不是有效 JSON。')}
-  return {loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,contentId:load.contentId,contentHash:load.contentHash,fileHash:createHash('sha256').update(file.bytes).digest('hex'),...readIndustryWorkDefinition(parsed,resource,load.scope),scope:load.space.scope}
+  const source=item.definitionSource??{contentId:load.contentId,contentHash:load.contentHash}
+  const content=await readIndustryDefinitionContent(this.market,owner,source,client)
+  const {resource,body,fileHash}=readIndustryDefinitionArtifact(content,{...source,...item,
+   ...item.definitionSource?{templateId:load.templateId,scope:load.scope}:{}})
+  const snapshot:IndustryWorkSnapshot={loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,...source,fileHash,
+   ...readIndustryWorkDefinition(body,resource,load.scope),scope:load.space.scope}
+  return {snapshot,models:resource.modelDependencies}
  }
 }

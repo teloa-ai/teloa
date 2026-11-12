@@ -22,7 +22,7 @@ function snapshot(v:unknown,extras:string[]=[]):IndustryPlanSnapshot{
  const row=exact(v,[...snapshotKeys,...extras])
  if(!uuid(row.loadId)||!uuid(row.itemInstanceId)||!local(row.itemLocalId)||!uuid(row.contentId)||!hash(row.contentHash)||!semver(row.planVersion)||!hash(row.planFileHash)||!text(row.title,120)||!text(row.dataScope,8000)||!text(row.scope,80))throw invalid()
  schedule(row.trigger);const work=readIndustryWorkSnapshot(row.work)
- if(work.loadId!==row.loadId||work.scope!==row.scope||work.contentId!==row.contentId||work.contentHash!==row.contentHash||work.itemInstanceId===row.itemInstanceId)throw invalid()
+ if(work.loadId!==row.loadId||work.scope!==row.scope||work.contentId===row.contentId&&work.contentHash!==row.contentHash||work.itemInstanceId===row.itemInstanceId)throw invalid()
  return row as unknown as IndustryPlanSnapshot
 }
 function record(v:unknown,owner:string,requirePolicy=false):IndustryPlanRecord{

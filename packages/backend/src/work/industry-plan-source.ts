@@ -1,9 +1,9 @@
-import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {WorkError,isRecord,readScheduleTrigger,type ScheduleTrigger} from '@teloa/contract'
-import {validateManifest,type MarketContentStore} from '../market/content-store.ts'
+import type {MarketContentStore} from '../market/content-store.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
 import type {IndustryWorkSnapshot,IndustryWorkSource} from './industry-work-source.ts'
+import {readIndustryDefinitionArtifact,readIndustryDefinitionContent} from './industry-definition-artifact.ts'
 
 export type IndustryPlanSnapshot={loadId:string;itemInstanceId:string;itemLocalId:string;contentId:string;contentHash:string;planVersion:string;planFileHash:string;title:string;work:IndustryWorkSnapshot;dataScope:string;trigger:ScheduleTrigger;scope:string}
 const unavailable=(message:string)=>new WorkError('teloa/source-unavailable',message)
@@ -23,21 +23,14 @@ export class IndustryPlanSource{
   if(scope!==undefined&&(load.scope!==scope||load.status!=='active'))throw new WorkError('teloa/forbidden','只能读取当前业务生效的计划模板。')
   const item=load.items.find(row=>row.instanceId===itemInstanceId)
   if(!item||item.kind!=='plan'||item.status!=='pending-adapter')throw unavailable('目标不是可使用的行业持续计划。')
-  const content=client?await this.market.getInTransaction(client,{ownerId:owner,kind:'human'},{contentId:load.contentId}):await this.market.get({ownerId:owner,kind:'human'},{contentId:load.contentId})
-  if(content.kind!=='industry-template'||content.hash!==load.contentHash)throw unavailable('持续计划固定内容与加载记录不一致。')
-  const resource=validateManifest(content.metadata).resources.find(row=>row.id===item.localId)
-  if(!resource||resource.kind!=='plan'||resource.version!==item.version||resource.source.kind!=='local')throw unavailable('持续计划声明与加载记录不一致。')
-  const root=content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1),path=root+resource.source.path
-  const provided=content.provides.find(row=>row.resourceId===item.localId),file=content.files.find(row=>row.path===path)
-  if(!provided||provided.kind!=='plan'||provided.version!==item.version||provided.path!==path||!file||file.bytes.byteLength>128*1024)throw unavailable('持续计划文件不存在、过大或身份不一致。')
-  let raw:string
-  try{raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(file.bytes)}catch{throw unavailable('持续计划不是有效 UTF-8。')}
-  let value:unknown
-  try{value=JSON.parse(raw)}catch{throw unavailable('持续计划不是有效 JSON。')}
-  const {workTemplate,title,dataScope,trigger}=readIndustryPlanDefinition(value,item.version)
+  const source=item.definitionSource??{contentId:load.contentId,contentHash:load.contentHash}
+  const content=await readIndustryDefinitionContent(this.market,owner,source,client)
+  const {body,fileHash}=readIndustryDefinitionArtifact(content,{...source,...item,
+   ...item.definitionSource?{templateId:load.templateId,scope:load.scope}:{}})
+  const {workTemplate,title,dataScope,trigger}=readIndustryPlanDefinition(body,item.version)
   const workItem=load.items.find(row=>row.localId===workTemplate)
   if(!workItem||workItem.kind!=='work-template'||workItem.status!=='pending-adapter')throw unavailable('持续计划引用的工作模板不存在或不可用。')
   const work=await this.works.read(owner,load.id,workItem.instanceId,client)
-  return {loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,contentId:load.contentId,contentHash:load.contentHash,planVersion:item.version,planFileHash:createHash('sha256').update(file.bytes).digest('hex'),title,work,dataScope,trigger,scope:load.space.scope}
+  return {loadId:load.id,itemInstanceId:item.instanceId,itemLocalId:item.localId,...source,planVersion:item.version,planFileHash:fileHash,title,work,dataScope,trigger,scope:load.space.scope}
  }
 }

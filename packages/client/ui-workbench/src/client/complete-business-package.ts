@@ -1,5 +1,5 @@
 import {sha256Digest} from '@teloa/contract'
-import {WorkError,industryUpdateCanonical,isEmployeeKnowledgeContent,localizedMetadata,marketResourceIdentityKey,readBusinessActionDefinition,readBusinessDashboardResource,readBusinessObjectTypeDefinition,readBusinessViewDefinition,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type DigitalRole,type EmployeeKnowledgeContent,type BusinessDashboardResourceDefinition,type PackageApplicationPreset} from '@teloa/contract'
+import {WorkError,industryUpdateCanonical,isEmployeeKnowledgeContent,isIndustryPackageDefinitionKind,localizedMetadata,marketResourceIdentityKey,readBusinessActionDefinition,readBusinessDashboardResource,readBusinessObjectTypeDefinition,readBusinessViewDefinition,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type DigitalRole,type EmployeeKnowledgeContent,type BusinessDashboardResourceDefinition,type PackageApplicationPreset} from '@teloa/contract'
 import {readIndustryDirectory,validateIndustryPath,type IndustryContent} from './industry-directory.ts'
 import {inspectIndustryContent} from './industry-content.ts'
 import {isIndustryManifest,validateIndustryManifest,type IndustryManifest,type IndustryRelation,type IndustryResource} from './industry-manifest.ts'
@@ -9,7 +9,8 @@ import type {ShareSkillSource} from './share-package-plan.ts'
 
 export type CompleteBusinessPackageRole={role:DigitalRole;origin?:{loadId:string;localId:string};documents:readonly EmployeeKnowledgeContent[];skills:readonly ShareSkillSource[]}
 export type CompleteBusinessPackageKnowledge={title:string;markdown:string;contentHash:string;sourceKey?:string}
-export type CompleteBusinessPackageInput={scope:string;packageId:string;packageVersion:string;title:string;description:string;english?:BusinessShareInput['english'];packages:readonly {loadId:string;loadScope?:string;standaloneResourceId?:string;item:MarketItem}[];roles:readonly CompleteBusinessPackageRole[];/** null表示尚无正式应用配置，仍保留原包待准备配置。 */configuration?:BusinessDashboardResourceDefinition|null;knowledge?:readonly CompleteBusinessPackageKnowledge[];declarations:Pick<BusinessShareInput,'objectTypes'|'views'|'actions'|'sources'|'available'>}
+export type CompleteBusinessAdoptedDefinition={resource:IndustryResource;bytes:Uint8Array;fileHash:string}
+export type CompleteBusinessPackageInput={scope:string;packageId:string;packageVersion:string;title:string;description:string;english?:BusinessShareInput['english'];packages:readonly {loadId:string;loadScope?:string;standaloneResourceId?:string;item:MarketItem;adoptedDefinitions?:readonly CompleteBusinessAdoptedDefinition[];skippedResourceIds?:readonly string[]}[];roles:readonly CompleteBusinessPackageRole[];/** null表示尚无正式应用配置，仍保留原包待准备配置。 */configuration?:BusinessDashboardResourceDefinition|null;knowledge?:readonly CompleteBusinessPackageKnowledge[];declarations:Pick<BusinessShareInput,'objectTypes'|'views'|'actions'|'sources'|'available'>}
 export type CompleteBusinessPackageResult={item:MarketItem;counts:Record<string,number>;fileCount:number}
 const encode=(value:string)=>new TextEncoder().encode(value)
 const decode=(value:Uint8Array)=>new TextDecoder('utf-8',{fatal:true}).decode(value)
@@ -64,21 +65,34 @@ export async function buildCompleteBusinessPackage(input:CompleteBusinessPackage
  const configuration=savedConfiguration?.configuration.scope==='template'?dashboardForScope(savedConfiguration,input.scope):savedConfiguration
  const packages=[...input.packages].sort((a,b)=>order(a.loadId,b.loadId))
  if(new Set(packages.map(row=>row.loadId)).size!==packages.length)fail('完整业务包来源加载重复。')
- for(const [index,{loadId,loadScope,standaloneResourceId,item}] of packages.entries()){
+ for(const [index,{loadId,loadScope,standaloneResourceId,item,adoptedDefinitions=[],skippedResourceIds=[]}] of packages.entries()){
   const content=item.packageContent??fail('来源包「'+item.title+'」缺少完整静态内容。')
   if(!isIndustryManifest(item.manifest))fail('来源包「'+item.title+'」缺少完整静态内容。')
   const checked=await readIndustryDirectory(content.files.map(file=>({path:file.path,size:file.bytes.length,read:async()=>file.bytes})),content.manifestPath,item.title)
   if(checked.packageContent!.hash!==(content.baseHash??content.hash)||industryUpdateCanonical(checked.manifest)!==industryUpdateCanonical(item.manifest))fail('来源包「'+item.title+'」的固定内容已变化，请重新读取。')
   const manifest=validateIndustryManifest(item.manifest)
+  const skipped=new Set(skippedResourceIds)
+  const root=content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1),prefix='packages/package-'+(index+1)+'/'
+  const replacements=new Map<string,Uint8Array>()
+  for(const {resource,bytes,fileHash} of adoptedDefinitions){
+   const target=manifest.resources.findIndex(row=>row.id===resource.id),selected=manifest.resources[target]
+   if(!selected||!selected.identity||!resource.identity||marketResourceIdentityKey(selected.identity)!==marketResourceIdentityKey(resource.identity)||
+    !isIndustryPackageDefinitionKind(resource.kind)||selected.kind!==resource.kind||selected.source.kind!=='local'||resource.source.kind!=='local'||
+    bytes.length>128*1024||await hash(bytes)!==fileHash)throw Error('保留的包内定义与导出来源不一致：'+resource.id)
+   const path=root+selected.source.path
+   if(replacements.has(path))fail('保留的包内定义引用了重复文件：'+resource.id)
+   replacements.set(path,bytes)
+   manifest.resources[target]={...resource,source:selected.source,required:selected.required}
+  }
   if(manifest.scope!==input.scope&&loadScope===undefined)fail('来源包「'+item.title+'」缺少当前业务范围的可信加载归属。')
   const upstream=loadScope!==undefined&&loadScope!==input.scope
   const currentRoles=new Set(input.roles.filter(row=>row.role.kind==='employee'&&row.role.state!=='retired'&&row.role.scopes.includes(input.scope)&&row.origin?.loadId===loadId&&manifest.resources.some(resource=>resource.id===row.origin!.localId&&resource.kind==='role')).map(row=>row.origin!.localId))
   if(upstream&&!currentRoles.size)fail('上游包「'+item.title+'」没有当前业务员工的可信来源关联。')
   // 上游仅带当前员工及其协调关系需要的员工；其他静态依赖完整保留，未关联这些员工的计划移出清单。
   if(upstream)for(let previous=-1;previous!==currentRoles.size;){previous=currentRoles.size;for(const link of manifest.relations)if(link.kind==='role-coordination'&&currentRoles.has(link.from))currentRoles.add(link.to)}
-  const included=new Set(manifest.resources.filter(resource=>configuration!==undefined&&configuration!==null&&resource.kind==='business-configuration'?false:!upstream||resource.kind!=='role'&&resource.kind!=='plan'||resource.kind==='role'&&currentRoles.has(resource.id)||resource.kind==='plan'&&manifest.relations.some(link=>link.kind==='role-work'&&link.to===resource.id&&currentRoles.has(link.from))).map(row=>row.id))
-  const root=content.manifestPath.includes('/')?content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1):'',prefix='packages/package-'+(index+1)+'/'
-  const excludedEntries=new Set(manifest.resources.filter(resource=>!included.has(resource.id)&&['role','plan','business-configuration'].includes(resource.kind)&&resource.source.kind==='local').map(resource=>root+(resource.source as {kind:'local';path:string}).path))
+  const included=new Set(manifest.resources.filter(resource=>!skipped.has(resource.id)&&
+   (configuration!==undefined&&configuration!==null&&resource.kind==='business-configuration'?false:!upstream||resource.kind!=='role'&&resource.kind!=='plan'||resource.kind==='role'&&currentRoles.has(resource.id)||resource.kind==='plan'&&manifest.relations.some(link=>link.kind==='role-work'&&link.to===resource.id&&currentRoles.has(link.from)))).map(row=>row.id))
+  const excludedEntries=new Set(manifest.resources.filter(resource=>!included.has(resource.id)&&(skipped.has(resource.id)||['role','plan','business-configuration'].includes(resource.kind))&&resource.source.kind==='local').map(resource=>root+(resource.source as {kind:'local';path:string}).path))
   const includedEntries=new Set(manifest.resources.filter(resource=>included.has(resource.id)&&resource.source.kind==='local').map(resource=>root+(resource.source as {kind:'local';path:string}).path))
   for(const resource of manifest.resources.filter(resource=>included.has(resource.id)&&resource.kind==='skill'&&resource.source.kind==='local')){
    const path=root+(resource.source as {kind:'local';path:string}).path,folder=path.includes('/')?path.slice(0,path.lastIndexOf('/')+1):''
@@ -89,9 +103,10 @@ export async function buildCompleteBusinessPackage(input:CompleteBusinessPackage
    const relative=file.path.slice(root.length)
    if(excludedEntries.has(file.path)&&!includedEntries.has(file.path))continue
    // 出处清单也只保留实际带出的资源，不能从侧车恢复被排除员工或计划的定义与关系。
-   const bytes=file.path===content.manifestPath?json({...manifest,resources:manifest.resources.filter(resource=>included.has(resource.id)),relations:manifest.relations.filter(link=>included.has(link.from)&&included.has(link.to)),entrypoints:manifest.entrypoints.filter(id=>included.has(id)),...(manifest.applicationPresets?{applicationPresets:manifest.applicationPresets.filter(preset=>included.has(preset.role)&&included.has(preset.application))}:{})}):file.bytes
+   const bytes=file.path===content.manifestPath?json({...manifest,resources:manifest.resources.filter(resource=>included.has(resource.id)),relations:manifest.relations.filter(link=>included.has(link.from)&&included.has(link.to)),entrypoints:manifest.entrypoints.filter(id=>included.has(id)),...(manifest.applicationPresets?{applicationPresets:manifest.applicationPresets.filter(preset=>included.has(preset.role)&&included.has(preset.application))}:{})}):replacements.get(file.path)??file.bytes
    addFile(prefix+(file.path===content.manifestPath?'source-manifest.json.txt':relative),bytes)
   }
+  for(const [path,bytes] of replacements)if(includedEntries.has(path)&&!content.files.some(file=>file.path===path))addFile(prefix+path.slice(root.length),bytes)
   for(const resource of manifest.resources.filter(row=>included.has(row.id))){
    origins.set(loadId+'\0'+resource.id,resource.id)
    if(resource.source.kind==='local'){

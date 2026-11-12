@@ -56,6 +56,7 @@ export {businessObjectTypeFormatV2,businessObjectTypeV2LegacyShape,readBusinessO
 export * from './business-rich-fields.ts'
 export * from './business-record-constraints.ts'
 export * from './industry-update-compare.ts'
+export * from './industry-definition-source.ts'
 import { isWorkResource,type WorkResource } from './resources.ts'
 
 export type Conversation = {

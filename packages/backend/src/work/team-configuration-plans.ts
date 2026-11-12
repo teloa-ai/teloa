@@ -8,12 +8,14 @@ const sourceUuid=(field:string)=>`case when s.source_snapshot->>'${field}' ~ '^[
 
 /** 按计划自身的固定业务范围归属；移除员工范围不会令旧计划定义和历史消失。 */
 export const teamConfigurationPlansProjection=`coalesce((select jsonb_agg(jsonb_build_object('plan',to_jsonb(p),'source',to_jsonb(s),
- 'sourceLoad',jsonb_build_object('id',l.id,'ownerId',l.owner_id,'scope',l.scope,'contentId',l.content_id,'contentHash',l.content_hash),
+ 'sourceLoad',jsonb_build_object('id',l.id,'ownerId',l.owner_id,'scope',l.scope,
+  'contentId',coalesce(fixed."definitionSource"->>'contentId',l.content_id::text),'contentHash',coalesce(fixed."definitionSource"->>'contentHash',l.content_hash)),
  'sourceItem',jsonb_build_object('id',i.instance_id,'loadId',i.load_id,'localId',i.local_id,'version',i.version,'kind',i.kind)))
  from teloa_plans p join teloa_roles r on r.id=p.role_id and r.owner_id=p.owner_id
  left join teloa_industry_plan_sources s on s.plan_id=p.id and s.owner_id=p.owner_id
  left join teloa_industry_loads l on l.id=${sourceUuid('loadId')}
  left join teloa_industry_load_items i on i.instance_id=${sourceUuid('itemInstanceId')}
+ left join lateral jsonb_to_recordset(l.source_snapshot->'resources') fixed("localId" text,"definitionSource" jsonb) on fixed."localId"=i.local_id
  where p.owner_id=$1 and p.scope=$2 and r.definition->>'kind'='employee'),'[]'::jsonb)`
 
 export function readTeamConfigurationPlansProjection(value:unknown,owner:string,scope:string):TeamConfigurationPlan[]{

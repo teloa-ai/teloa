@@ -2,6 +2,7 @@ import {readApplicationPreparation,type ApplicationPreparation} from '@teloa/con
 import {industryUpdateCanonical,readIndustryAutomaticUpdatePolicy,readIndustryAutomaticUpdateView,type IndustryAutomaticUpdatePolicy} from '@teloa/contract'
 import {readIndustryUnloadProgress,readIndustryUnloadCancellation,industryUnloadBlockerKinds,type IndustryUnloadBlocker,type IndustryUnloadProgress} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
+import {isIndustryPackageDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from '@teloa/contract'
 import {industryLoadUpgradeRequestMaxBytes,readIndustryConfigurationReviewRequest,type IndustryConfigurationReviewRequest} from '@teloa/contract'
 import {readSkillProgramSummary,readApplicationExecutorStatus,type SkillProgramSummary,type ApplicationExecutorStatus} from '@teloa/contract'
 import {industryResourceModelDependencies,isMarketTeamResourceKind,readIndustryModelObservations,type IndustryModelObservation,type IndustryModelDependency,readIndustryUpdateChoices,type IndustryUpdateChoices} from '@teloa/contract'
@@ -13,7 +14,7 @@ type Call=(method:string,payload:unknown)=>Promise<unknown>
 export type IndustryLoadStatus='active'|'unloaded'|'superseded'
 /** 继任加载的升级血缘：被替代的加载、它的模板版本，以及当时固定下来的升级计划。 */
 export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:IndustryUpdateChoices;diffDigest:string;createdAt:string;skillAdoptions?:IndustrySkillUpgradeSnapshot;applicationAdoptions?:IndustryApplicationUpgradePreview}
-export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:Array<{localId:string;instanceId:string;kind:typeof kinds[number];title:string;version:string;required:boolean;status:'pending-adapter'|'skipped'|'instantiated'|'active'|'detached';carriedFrom?:string;modelDependencies?:IndustryModelDependency[]}>;relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;standaloneResourceId?:string;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
+export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:Array<{localId:string;instanceId:string;kind:typeof kinds[number];title:string;version:string;required:boolean;status:'pending-adapter'|'skipped'|'instantiated'|'active'|'detached';carriedFrom?:string;modelDependencies?:IndustryModelDependency[];definitionSource?:IndustryDefinitionSource}>;relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;standaloneResourceId?:string;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
 export type IndustryLoadCreateInput={requestId:string;contentId:string;contentHash:string;target:{kind:'new';spaceId:string;name:string}|{kind:'existing';spaceId:string;expectedVersion:number};knowledgeResetDigest?:string}
 export type IndustryLoadUnloadInput={requestId:string;loadId:string;expectedMappingHash:string}
 export type IndustryLoadUpgradeInput={requestId:string;loadId:string;candidateContentId:string;expectedMappingHash:string;choices:IndustryUpdateChoices;knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string;employeeTemplateDigest?:string;configurationReview?:IndustryConfigurationReviewRequest}
@@ -85,7 +86,15 @@ function record(value:unknown):IndustryLoadRecord{
   if(space.scope!==row.scope)throw Error()
   if((row.targetVersion as number)>(space.version as number))throw Error()
   if(!Array.isArray(row.items)||!row.items.length||row.items.length>500)throw Error()
-  const items=row.items.map(value=>{const item=exact(value,['localId','instanceId','kind','title','version','required','status','carriedFrom','modelDependencies']);if(!id(item.localId)||!uuid(item.instanceId)||!kinds.includes(item.kind as typeof kinds[number])||!text(item.title,120)||!semver(item.version)||typeof item.required!=='boolean'||!statuses.includes(item.status as typeof statuses[number])||item.required&&item.status==='skipped')throw Error();if(item.carriedFrom!==undefined&&(!upgrade&&!restoration||restoration&&!(restorableInstanceKinds as readonly unknown[]).includes(item.kind)||!uuid(item.carriedFrom)))throw Error();industryResourceModelDependencies(item.kind,item.modelDependencies);return item})
+  const items=row.items.map(value=>{
+   const item=exact(value,['localId','instanceId','kind','title','version','required','status','carriedFrom','modelDependencies','definitionSource'])
+   if(!id(item.localId)||!uuid(item.instanceId)||!kinds.includes(item.kind as typeof kinds[number])||!text(item.title,120)||!semver(item.version)||typeof item.required!=='boolean'||!statuses.includes(item.status as typeof statuses[number])||item.required&&item.status==='skipped')throw Error()
+   if(item.carriedFrom!==undefined&&(!upgrade&&!restoration||restoration&&!(restorableInstanceKinds as readonly unknown[]).includes(item.kind)||!uuid(item.carriedFrom)))throw Error()
+   if(item.definitionSource!==undefined&&(!isIndustryPackageDefinitionKind(item.kind)||item.status!=='pending-adapter'||
+    item.carriedFrom!==undefined||readIndustryDefinitionSource(item.definitionSource).contentId===row.contentId))throw Error()
+   industryResourceModelDependencies(item.kind,item.modelDependencies)
+   return item
+  })
   if(new Set(items.map(item=>item.localId)).size!==items.length||new Set(items.map(item=>item.instanceId)).size!==items.length)throw Error()
   if(row.standaloneResourceId!==undefined&&!items.some(item=>item.localId===row.standaloneResourceId&&isMarketTeamResourceKind(item.kind)&&item.status!=='skipped'))throw Error()
   const carried=items.flatMap(item=>item.carriedFrom===undefined?[]:[item.carriedFrom as string])

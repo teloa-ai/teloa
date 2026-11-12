@@ -4,10 +4,12 @@ import {WorkError,readBusinessActionDefinition,type BusinessActionDefinition,typ
 import type {BusinessDefinitionBundleVersioned,BusinessObjectTypeRecordVersioned} from './business-definition-source.ts'
 
 export function assertBusinessActionObject(action:BusinessActionDefinition,object:BusinessObjectTypeRecordVersioned|undefined){
- if(!object||object.definition.id!==action.objectType)throw new WorkError('teloa/conflict','所选业务缺少动作使用的对象类型：'+action.objectType+'。')
+ if(!object||object.definition.id!==action.objectType)throw new WorkError('teloa/conflict','所选业务缺少动作使用的对象类型：'+action.objectType+'。',
+  {reason:'business-action-object-dependency',action:action.title,objectType:action.objectType})
  const inputs=action.target.kind==='execution-tool'?[...action.inputs,action.target.targetFrom]:action.inputs
  const missing=inputs.find(input=>input.from==='field'&&!object.definition.fields.some(field=>field.name===input.field))
- if(missing?.from==='field')throw new WorkError('teloa/conflict','业务动作需要对象字段：'+missing.field+'。')
+ if(missing?.from==='field')throw new WorkError('teloa/conflict','业务动作需要对象字段：'+missing.field+'。',
+  {reason:'business-action-object-dependency',action:action.title,objectType:action.objectType,field:missing.field})
 }
 
 export function assertStandaloneBusinessActionDependencies(actions:readonly BusinessActionRecord[],bundles:readonly BusinessDefinitionBundleVersioned[]){

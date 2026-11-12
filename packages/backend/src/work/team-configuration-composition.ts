@@ -27,7 +27,12 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
  const row=(await db.query(`${knowledge?teamConfigurationKnowledgeSql(tables.packages&&tables.package_knowledge):''}${applications?teamConfigurationApplicationsSql:''}select
   ${tables.packages?`coalesce((select jsonb_agg(jsonb_build_object(
    'loadId',l.id,'contentId',l.content_id,'contentHash',l.content_hash,'templateId',l.template_id,'templateVersion',l.template_version,'mappingHash',l.mapping_hash,
-   'items',coalesce((select jsonb_agg(jsonb_build_object('localId',i.local_id,'instanceId',i.instance_id,'kind',i.kind,'version',i.version,'required',i.required,'skipped',i.status='skipped','carriedFrom',i.carried_from)) from teloa_industry_load_items i where i.load_id=l.id),'[]'::jsonb),
+   'items',coalesce((select jsonb_agg(
+    jsonb_build_object('localId',i.local_id,'instanceId',i.instance_id,'kind',i.kind,'version',i.version,'required',i.required,'skipped',i.status='skipped','carriedFrom',i.carried_from)||
+    case when fixed."definitionSource" is null then '{}'::jsonb else jsonb_build_object('definitionSource',fixed."definitionSource") end)
+    from teloa_industry_load_items i
+    left join jsonb_to_recordset(l.source_snapshot->'resources') fixed("localId" text,"definitionSource" jsonb) on fixed."localId"=i.local_id
+    where i.load_id=l.id),'[]'::jsonb),
    'relations',l.relations,'entrypoints',l.entrypoints)||
    case when l.configuration_adoption is null then '{}'::jsonb else jsonb_build_object('configurationAdoption',l.configuration_adoption) end)
    from teloa_industry_loads l where l.owner_id=$1 and l.scope=$2 and l.status='active'),'[]'::jsonb)`:`'[]'::jsonb`} packages,

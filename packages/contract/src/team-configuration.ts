@@ -3,6 +3,7 @@ import {readTeamConfigurationPlans,type TeamConfigurationPlan} from './team-conf
 export type {TeamConfigurationPlan,TeamConfigurationPlanSource} from './team-configuration-plans.ts'
 import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
+import {isIndustryPackageDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from './industry-definition-source.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 import {roleDefinition,type RoleDefinition} from './roles.ts'
 import {readTeamConfigurationKnowledge,type TeamConfigurationKnowledge} from './team-configuration-knowledge.ts'
@@ -25,7 +26,7 @@ export const teamConfigurationResourceKinds=['role','knowledge','skill','applica
 export type TeamConfigurationResourceKind=typeof teamConfigurationResourceKinds[number]
 export type TeamPackageConfigurationSource={contentId:string;contentHash:string;resourceId:string}
 export type TeamPackageConfigurationAdoption={resourceId:string;version:number;hash:string;source?:TeamPackageConfigurationSource}
-export type TeamConfigurationPackage={loadId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;mappingHash:string;items:{localId:string;instanceId:string;kind:TeamConfigurationResourceKind;version:string;required:boolean;skipped:boolean;carriedFrom:string|null}[];relations:{kind:string;from:string;to:string}[];entrypoints:string[];configurationAdoption?:TeamPackageConfigurationAdoption}
+export type TeamConfigurationPackage={loadId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;mappingHash:string;items:{localId:string;instanceId:string;kind:TeamConfigurationResourceKind;version:string;required:boolean;skipped:boolean;carriedFrom:string|null;definitionSource?:IndustryDefinitionSource}[];relations:{kind:string;from:string;to:string}[];entrypoints:string[];configurationAdoption?:TeamPackageConfigurationAdoption}
 export type TeamConfigurationEmployee={roleId:string;definition:RoleDefinition}
 type CompositionFields={packages:TeamConfigurationPackage[];skills:{loadId:string;itemInstanceId:string;installationId:string;revision:string;bundleHash:string}[];businessConfiguration:{version:number;hash:string}|null}
 export type TeamConfigurationComposition=CompositionFields&({format:'teloa.team-configuration/v1'}|{format:'teloa.team-configuration/v2';employees:TeamConfigurationEmployee[]}|{format:'teloa.team-configuration/v3';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge}|{format:'teloa.team-configuration/v4';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge;applications:TeamConfigurationApplications}|{format:'teloa.team-configuration/v5';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge;applications:TeamConfigurationApplications;packageInstances:TeamConfigurationPackageInstance[]}|{format:'teloa.team-configuration/v6';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge;applications:TeamConfigurationApplications;packageInstances:TeamConfigurationPackageInstance[];plans:TeamConfigurationPlan[]}|{format:'teloa.team-configuration/v7';employees:TeamConfigurationEmployee[];knowledge:TeamConfigurationKnowledge;applications:TeamConfigurationApplications;packageInstances:TeamConfigurationPackageInstance[];plans:TeamConfigurationPlan[];applicationAdoptions:TeamConfigurationApplicationAdoption[]})
@@ -65,8 +66,10 @@ export function readTeamConfigurationComposition(value:unknown):TeamConfiguratio
   const p=exact(value,['loadId','contentId','contentHash','templateId','templateVersion','mappingHash','items','relations','entrypoints',...(isRecord(value)&&Object.hasOwn(value,'configurationAdoption')?['configurationAdoption']:[])])
   if(!uuid(p.loadId)||!uuid(p.contentId)||!hash(p.contentHash)||!text(p.templateId)||!text(p.templateVersion,80)||!hash(p.mappingHash))throw bad()
   const items=unique(array(p.items,500).map(value=>{
-   const i=exact(value,['localId','instanceId','kind','version','required','skipped','carriedFrom'])
+   const i=exact(value,['localId','instanceId','kind','version','required','skipped','carriedFrom',...(isRecord(value)&&Object.hasOwn(value,'definitionSource')?['definitionSource']:[])])
    if(!text(i.localId)||!uuid(i.instanceId)||!teamConfigurationResourceKinds.includes(i.kind as TeamConfigurationResourceKind)||!text(i.version,80)||typeof i.required!=='boolean'||typeof i.skipped!=='boolean'||i.required&&i.skipped||i.carriedFrom!==null&&!uuid(i.carriedFrom))throw bad()
+   if(i.definitionSource!==undefined&&(!isIndustryPackageDefinitionKind(i.kind)||i.skipped||i.carriedFrom!==null||
+    readIndustryDefinitionSource(i.definitionSource).contentId===p.contentId))throw bad()
    return i as TeamConfigurationPackage['items'][number]
   }),item=>item.localId).sort((a,b)=>compare(a.localId,b.localId))
   unique(items,item=>item.instanceId)

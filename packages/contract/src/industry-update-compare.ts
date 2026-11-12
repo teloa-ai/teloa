@@ -1,5 +1,6 @@
 import type {IndustryModelDependency} from './industry-model-dependencies.ts'
 import {marketResourceIdentityKey,type MarketResourceIdentity,type MarketPackagePurpose} from './market-resource-identity.ts'
+import type {IndustryDefinitionSource} from './industry-definition-source.ts'
 import {WorkError} from './work-error.ts'
 
 /**
@@ -55,7 +56,8 @@ export function industryUpdateContents(side:IndustryUpdateSide,resource:Industry
  return industryUpdateCanonical(side.files.filter(file=>file.path===path||(resource.kind==='skill'&&file.path.startsWith(folder))).map(file=>[file.path.slice(root.length),file.hash]).sort(([a],[b])=>a!.localeCompare(b!)))
 }
 /** 两份固定内容的资源级差异；不读取实例、不判断可用性，同一入参永远得到同一结果。 */
-export function compareIndustryUpdateCore(before:IndustryUpdateSide,after:IndustryUpdateSide):IndustryUpdateCoreDiff{
+export function compareIndustryUpdateCore(before:IndustryUpdateSide,after:IndustryUpdateSide,
+ adoptedDefinitions:readonly {localId:string;version:string;title:string;definitionSource?:IndustryDefinitionSource}[]=[]):IndustryUpdateCoreDiff{
  // 已声明的稳定身份不能被旧 localId 或显示名称覆盖。旧包迁入新身份须另走显式迁移。
  const identity=(value:MarketResourceIdentity|undefined)=>value===undefined?undefined:marketResourceIdentityKey(value)
  if((before.manifest.purpose??'team')!==(after.manifest.purpose??'team'))throw new WorkError('teloa/invalid-input','不同分发用途不能作为同一业务包升级，请显式迁移。')
@@ -65,12 +67,15 @@ export function compareIndustryUpdateCore(before:IndustryUpdateSide,after:Indust
   if(next&&identity(resource.identity)!==identity(next.identity))throw new WorkError('teloa/invalid-input','同一包内编号不能改指另一资源身份，请使用新编号并显式迁移。')
  }
  const ids=[...new Set([...before.manifest.resources.map(row=>row.id),...after.manifest.resources.map(row=>row.id)])]
+ const adopted=new Map(adoptedDefinitions.filter(item=>item.definitionSource).map(item=>[item.localId,item]))
  const resources=ids.map((id):IndustryUpdateResourceDiff=>{
   const old=before.manifest.resources.find(row=>row.id===id),next=after.manifest.resources.find(row=>row.id===id),reasons:string[]=[]
   if(old&&next){
    if(industryUpdateCanonical(old)!==industryUpdateCanonical(next))reasons.push('定义')
    if(industryUpdateCanonical(old.modelDependencies)!==industryUpdateCanonical(next.modelDependencies))reasons.push('模型依赖')
    if(industryUpdateContents(before,old)!==industryUpdateContents(after,next))reasons.push('内容')
+   const effective=adopted.get(id)
+   if(effective&&(effective.version!==next.version||effective.title!==next.title))reasons.push('当前采用')
   }
   return {id,title:(next||old)!.title,kind:(next||old)!.kind,change:!old?'added':!next?'removed':reasons.length?'changed':'unchanged',reasons}
  })
@@ -104,10 +109,9 @@ export const industryUpdateDetachableKinds:readonly string[]=['data-source','exe
  * 每类变化允许的处理方式：新增只能取候选或跳过；移除时只有四类可解除的资源能选"解除"，其余只能搁置；
  * 其余变化可沿用、取候选或跳过。
  */
-export function industryUpdateResourceOptions(change:IndustryUpdateChange,kind:string,reasons:readonly string[]=[]):readonly IndustryUpdateResourceChoice[]{
- // 继任加载固定采用候选清单；现有 keep 只保留本地实例，不能保留另一份模型声明。
- // 明确采用候选才可改变模型依赖，取消升级可继续使用旧方案，不能伪称已沿用旧依赖。
- if(change==='changed'&&reasons.includes('模型依赖'))return ['candidate']
+export function industryUpdateResourceOptions(change:IndustryUpdateChange,kind:string,reasons:readonly string[]=[],v5=false):readonly IndustryUpdateResourceChoice[]{
+ // v5 任务模板的来源与其模型声明一起固定。其他资源仍须明确采用变动的模型声明。
+ if(change==='changed'&&reasons.includes('模型依赖')&&!(v5&&kind==='work-template'))return ['candidate']
  if(change==='added')return ['candidate','skip']
  if(change==='removed')return industryUpdateDetachableKinds.includes(kind)?['detach','skip']:['skip']
  return ['keep','candidate','skip']
@@ -139,12 +143,13 @@ export function readIndustryUpdateChoices(value:unknown):IndustryUpdateChoices{
  * 选择必须逐项覆盖发生变化的资源、且只覆盖它们：未变化的资源一律沿用旧实例，不需要也不接受选择。
  * 返回第一处不一致的原因，全部合规时返回 undefined；调用方决定把它变成拒绝码还是界面提示。
  */
-export function industryUpdateChoiceProblem(diff:IndustryUpdateCoreDiff,choices:IndustryUpdateChoices):string|undefined{
+export function industryUpdateChoiceProblem(diff:IndustryUpdateCoreDiff,choices:IndustryUpdateChoices,v5=false):string|undefined{
  const decided=diff.resources.filter(row=>row.change!=='unchanged')
  for(const row of decided){
   const choice=choices.resources[row.id]
   if(!choice)return row.title+'：请选择处理方式。'
-  if(!industryUpdateResourceOptions(row.change,row.kind,row.reasons).includes(choice))return row.title+(row.reasons.includes('模型依赖')?'：模型依赖已变化，请明确采用候选版本；保留旧版请取消本次升级。':'：处理方式与资源变化不符。')
+  const allowed=industryUpdateResourceOptions(row.change,row.kind,row.reasons,v5)
+  if(!allowed.includes(choice))return row.title+(row.reasons.includes('模型依赖')&&allowed.length===1?'：模型依赖已变化，请明确采用候选版本；保留旧版请取消本次升级。':'：处理方式与资源变化不符。')
  }
  for(const id of Object.keys(choices.resources))if(!decided.some(row=>row.id===id))return '资源选择与当前差异不一致，请重新比较。'
  return undefined

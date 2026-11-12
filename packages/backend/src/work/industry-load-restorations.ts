@@ -1,6 +1,7 @@
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,isRecord,readIndustryLoadRestoration,readTeamConfigurationRevision,readTeamConfigurationComposition,readTeamConfigurationRestoreRequest,readTeamPackageConfigurationAdoption,selectTeamConfigurationSnapshot,materializeTeamPackageRestoration,teamConfigurationPackageInstanceKinds,type IndustryLoadRestoration,type TeamConfigurationPackage,type TeamPackageRestoration} from '@teloa/contract'
 import {teamConfigurationHash as hash} from './team-configuration-composition.ts'
+import {readIndustryDefinitionPins} from './industry-definition-artifact.ts'
 
 export async function initializeIndustryLoadRestorations(pool:Pool):Promise<void>{await pool.query(`
  alter table teloa_industry_loads add column if not exists restores uuid references teloa_industry_loads(id);
@@ -63,7 +64,10 @@ export async function readIndustryLoadRestorationInTransaction(db:PoolClient,own
   }
   if(hash(r.source_configuration_adoption)!==hash(source.configurationAdoption??null))throw corrupt()
   const base={format:'teloa.team-configuration/v1' as const,packages:[],skills:[],businessConfiguration:snapshot.businessConfiguration},expected=materializeTeamPackageRestoration(base,{...base,packages:[source]},{removedLoadIds:[],restored:[body.mapping],stateHash:r.record_hash}).packages[0]
-  const actual:TeamConfigurationPackage={loadId:row.id,contentId:row.content_id,contentHash:row.content_hash,templateId:row.template_id,templateVersion:row.template_version,mappingHash:row.mapping_hash,items:items.map(i=>({localId:i.local_id,instanceId:i.instance_id,kind:i.kind,version:i.version,required:i.required,skipped:i.status==='skipped',carriedFrom:i.carried_from})),relations:row.relations,entrypoints:row.entrypoints,...row.configuration_adoption==null?{}:{configurationAdoption:readTeamPackageConfigurationAdoption(row.configuration_adoption)}}
+  const pins=readIndustryDefinitionPins(row.source_snapshot)
+  const actual:TeamConfigurationPackage={loadId:row.id,contentId:row.content_id,contentHash:row.content_hash,templateId:row.template_id,templateVersion:row.template_version,mappingHash:row.mapping_hash,
+   items:items.map(i=>({localId:i.local_id,instanceId:i.instance_id,kind:i.kind,version:i.version,required:i.required,skipped:i.status==='skipped',carriedFrom:i.carried_from,...pins.has(i.local_id)?{definitionSource:pins.get(i.local_id)!}:{}})),
+   relations:row.relations,entrypoints:row.entrypoints,...row.configuration_adoption==null?{}:{configurationAdoption:readTeamPackageConfigurationAdoption(row.configuration_adoption)}}
   if(hash(readTeamConfigurationComposition({...base,packages:[actual]}).packages[0])!==hash(expected))throw corrupt()
   return readIndustryLoadRestoration({loadId:row.restores,configurationVersion:r.target_version,configurationHash:r.target_hash,requestId:r.request_id})
  }catch{throw corrupt()}

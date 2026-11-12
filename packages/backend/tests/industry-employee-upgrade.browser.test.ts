@@ -25,6 +25,8 @@ import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {IndustryRoleService} from '../src/work/industry-roles.ts'
+import {IndustryPlanSource} from '../src/work/industry-plan-source.ts'
+import {IndustryWorkSource} from '../src/work/industry-work-source.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {RoleService} from '../src/work/roles.ts'
@@ -60,12 +62,21 @@ test('v5 整包升级按实际员工和模板合并字段，确认后沿用员�
   const manifest={format:'teloa.business-package/v5',purpose:'team',id:'audit-team',identity:{namespace:'test.teams',name:'audit-team'},
    title:'日志核对团队',version,domain:'security',scope,description:'核对日志与事件证据',
    resources:[resource('analyst','role','审计员','analyst.json'),resource(reviewer,'role','复核员','reviewer.json','coordinator'),
+    resource('work','work-template','日志核对方法','work.json'),resource('daily','plan','每日核对模板','daily.json'),
+    ...(changed?[{...resource('new-work','work-template','候选核对方法','new-work.json'),required:false}]:[]),
     ...(includeGuide?[resource('guide','knowledge','核对手册','guide.md')]:[])],
-   relations:includeGuide?['analyst',reviewer].map(from=>({kind:'role-knowledge',from,to:'guide'})):[],entrypoints:[],
+   relations:[{kind:'role-work',from:'analyst',to:'work'},{kind:'role-work',from:'analyst',to:'daily'},
+    ...(includeGuide?['analyst',reviewer].map(from=>({kind:'role-knowledge',from,to:'guide'})):[])],entrypoints:[],
   }
   const files=[file('teloa.json',manifest),
    file('analyst.json',roleFile('审计员',changed?'新版要求复核操作者与访问路径':'核对日志',changed?'已复核的日志':stage==='retained'?'前一版提出的资料范围':'全部授权日志')),
    file('reviewer.json',roleFile('复核员',changed?'新版要求复核异常记录':'复核日志','授权日志')),
+   file('work.json',{format:'teloa.work-template/v1',id:'work',title:'日志核对方法',version:resourceVersion,domain:'general',
+    description:changed?'新版逐项核对':'原版逐项核对',requirements:['日志'],output:'核对结论',skills:[]}),
+   ...(changed?[file('new-work.json',{format:'teloa.work-template/v1',id:'new-work',title:'候选核对方法',version:resourceVersion,domain:'general',
+    description:'候选核对流程',requirements:['日志'],output:'候选核对结论',skills:[]})]:[]),
+   file('daily.json',{format:'teloa.plan/v1',title:'每日核对模板',version:resourceVersion,workTemplate:changed?'new-work':'work',
+    dataScope:'业务内日志',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Singapore'}}),
    ...(includeGuide?[file('guide.md',changed?'# 新版核对手册\n核对操作者和访问路径。':'# 原核对手册\n核对时间戳。')]:[])]
   const {content}=await market.import(actor,{requestId:randomUUID(),kind:'industry-template',source:{kind:'upload',name:manifest.title},manifestPath:'teloa.json',
    files:files.map(({path,text})=>({path,bytes:Buffer.from(text)}))})
@@ -92,7 +103,7 @@ test('v5 整包升级按实际员工和模板合并字段，确认后沿用员�
  assert.equal((await roles.get(owner,analyst.id))!.dataScope,'全部授权日志')
  const history=new TeamConfigurationRevisionService(pool),current=()=>history.current(actor,{scope}),initial=await current()
  const command={requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash,candidateContentId:withoutGuide.content.id,
-  choices:{resources:{analyst:'candidate',coordinator:'skip',reviewer:'candidate',guide:'skip'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}}
+  choices:{resources:{analyst:'candidate',coordinator:'skip',reviewer:'candidate',guide:'skip',work:'keep',daily:'keep','new-work':'skip'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}}
  await assert.rejects(loads.upgrade(owner,command),{code:'teloa/conflict',message:'保留的员工关系仍引用将移出的资源，请调整关系选择。'})
  assert.deepEqual(await current(),initial)
 
@@ -149,6 +160,13 @@ Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
   }
  })
  await page.goto('http://127.0.0.1/')
+ await page.getByLabel('处理：日志核对方法',{exact:true}).selectOption({label:'保留当前资源 · 1.0.0'})
+ await page.getByLabel('处理：候选核对方法',{exact:true}).selectOption('skip')
+ await page.getByLabel('处理：每日核对模板',{exact:true}).selectOption('candidate')
+ await page.getByRole('checkbox',{name:/我已核对资源/}).check()
+ await page.getByRole('button',{name:'确认应用更新',exact:true}).click()
+ await page.getByRole('alert').filter({hasText:'每日核对模板」和「候选核对方法」无法按所选版本一起使用'}).waitFor()
+ await page.getByLabel('处理：每日核对模板',{exact:true}).selectOption({label:'保留当前资源 · 1.0.0'})
  await page.getByRole('checkbox',{name:/我已核对资源/}).check()
  await page.getByRole('button',{name:'确认应用更新',exact:true}).click()
  const review=page.getByRole('region',{name:'核对员工模板变更',exact:true})
@@ -179,6 +197,8 @@ Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
  await page.getByText('模板版本已更新，请核对准备清单',{exact:true}).waitFor()
  assert.deepEqual(requests[0],requests[1])
  const successor=await loads.get(owner,{loadId:receipt.value.successor.id}),saved=(await roles.get(owner,analyst.id))!
+ const plan=await new IndustryPlanSource(market,loads,new IndustryWorkSource(market,loads)).read(owner,successor.id,item(successor,'daily').instanceId)
+ assert.deepEqual([plan.planVersion,plan.work.method,plan.contentId,plan.work.contentId],['1.0.0','原版逐项核对',before.content.id,before.content.id])
  assert.equal(item(successor,'analyst').carriedFrom,item(firstLoad,'analyst').instanceId)
  assert.equal(item(successor,'reviewer').carriedFrom,item(firstLoad,'coordinator').instanceId)
  assert.ok(successor.relations.some(link=>link.from===item(successor,'reviewer').instanceId&&link.to===item(successor,'guide').instanceId))

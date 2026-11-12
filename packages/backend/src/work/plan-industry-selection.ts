@@ -4,6 +4,7 @@ import {WorkError,isRecord,industryUpdateCanonical,type TeamConfigurationPlan} f
 import {readIndustryLoadRestorationInTransaction} from './industry-load-restorations.ts'
 import {readIndustryPlanRecord,type IndustryPlanRecord} from './industry-plans.ts'
 import {isStandaloneIndustryWork,readStandaloneWorkEmployee} from './standalone-industry-work.ts'
+import {readIndustryDefinitionPins} from './industry-definition-artifact.ts'
 
 type Selection=NonNullable<TeamConfigurationPlan['packageSource']>
 const corrupt=()=>new WorkError('teloa/storage-corrupt','计划当前采用与固定包来源不一致。')
@@ -38,7 +39,9 @@ export class PlanIndustrySelectionVerifier{
   while(true){
    if(seen.has(id)||seen.size>=1000)throw corrupt();seen.add(id)
    const {row,items}=await this.load(id),item=items.find(i=>i.instance_id===itemId)
-   if(row.scope!==source.scope||row.content_id!==source.contentId||row.content_hash!==source.contentHash||!item||item.kind!=='plan'||item.local_id!==source.itemLocalId||item.version!==source.planVersion)throw corrupt()
+   if(row.scope!==source.scope||!item||item.kind!=='plan'||item.local_id!==source.itemLocalId||item.version!==source.planVersion)throw corrupt()
+   const pin=readIndustryDefinitionPins(row.source_snapshot).get(item.local_id)
+   if((pin?.contentId??row.content_id)!==source.contentId||(pin?.contentHash??row.content_hash)!==source.contentHash)throw corrupt()
    if(id===selected.loadId&&runnable){
     if(row.status!=='active'||item.status==='skipped')throw new WorkError('teloa/conflict','计划当前采用的业务包已停用或被替代，请先恢复需要的配置。')
     if(await isStandaloneIndustryWork(this.db,this.owner,source.scope,id,itemId)){

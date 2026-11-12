@@ -4,7 +4,7 @@ import {industryUpgradeRunBlockers,industryUpgradeEmployeeIds} from './industry-
 import {createHash} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import {WorkError,automationRestorationDifferences,readTeamConfigurationComparison,readTeamConfigurationComposition,selectedTeamConfigurationComparison,readTeamPackageRestoration,materializeTeamPackageRestoration,restorableInstanceKinds,teamConfigurationPackageInstanceKinds,teamPackageRestorationLoads,teamPackageRestorationInstances,teamPackageRestorationChecksData,teamPackageRestorationNeedsResourceWrites,type TeamConfigurationComparison,type TeamConfigurationPackage,type TeamPackageRestoration,type TeamConfigurationRevision} from '@teloa/contract'
-import type {MarketContentStore} from '../market/content-store.ts'
+import {validateManifest,type MarketContentStore} from '../market/content-store.ts'
 import type {IndustryLoadService,IndustryLoadRecord} from './industry-loads.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
 import {TeamConfigurationRevisionService,assertTeamConfigurationChangeScopes,type TeamConfigurationActor,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
@@ -28,6 +28,7 @@ import {businessDataRevision} from './business-data.ts'
 import type {KnowledgeAdoptionService} from './knowledge-adoptions.ts'
 import type {SkillAdoptionService} from '../market/skill-adoptions.ts'
 import {assertStandaloneBusinessActionDependencies,readStandaloneBusinessActions} from './standalone-business-actions.ts'
+import {readIndustryDefinitionArtifact} from './industry-definition-artifact.ts'
 
 const stale=()=>new WorkError('teloa/version-conflict','包布局或历史来源已变化，请重新核对恢复计划。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','历史包布局与固定加载记录不一致。')
@@ -87,9 +88,16 @@ export class TeamPackageRestorationPlanner{
   const raw=(await db.query('select i.load_id,i.instance_id,i.status,l.configuration_adoption from teloa_industry_load_items i join teloa_industry_loads l on l.id=i.load_id where i.load_id=any($1::uuid[]) order by i.load_id,i.instance_id',[ids])).rows
   const skipped=new Map(raw.map(i=>[i.instance_id,i.status==='skipped'])),configurationAdoptions=new Map(raw.map(i=>[i.load_id,i.configuration_adoption]))
   const records=new Map<string,IndustryLoadRecord>(),applicationSources=new ApplicationAdoptionSources(db,actor.ownerId,this.market)
+  const manifests=new Map<string,ReturnType<typeof validateManifest>>()
   for(const id of ids){
    const load=await this.loads.getInTransaction(db,actor.ownerId,{loadId:id});if(load.scope!==comparison.scope)throw new WorkError('teloa/forbidden','历史加载不属于当前业务。');records.set(id,load)
    await applicationSources.content(load.contentId,load.contentHash)
+   for(const item of load.items)if(item.definitionSource){
+    const source=await applicationSources.content(item.definitionSource.contentId,item.definitionSource.contentHash)
+    let manifest=manifests.get(source.id)
+    if(!manifest){manifest=validateManifest(source.metadata);manifests.set(source.id,manifest)}
+    readIndustryDefinitionArtifact(source,{...item.definitionSource,...item,templateId:load.templateId,scope:load.scope},manifest)
+   }
   }
   if(options.selection){
    const historicalIds=new Set(historical.target.snapshot.packages.map(pack=>pack.loadId))
@@ -104,7 +112,8 @@ export class TeamPackageRestorationPlanner{
    const load=records.get(pack.loadId)!,configurationAdoption=configurationAdoptions.get(load.id)
    const actual=readTeamConfigurationComposition({format:'teloa.team-configuration/v1',packages:[{
     loadId:load.id,contentId:load.contentId,contentHash:load.contentHash,templateId:load.templateId,templateVersion:load.templateVersion,mappingHash:load.mappingHash,
-    items:load.items.map(i=>({localId:i.localId,instanceId:i.instanceId,kind:i.kind,version:i.version,required:i.required,skipped:skipped.get(i.instanceId),carriedFrom:i.carriedFrom??null})),
+    items:load.items.map(i=>({localId:i.localId,instanceId:i.instanceId,kind:i.kind,version:i.version,required:i.required,skipped:skipped.get(i.instanceId),carriedFrom:i.carriedFrom??null,
+     ...i.definitionSource?{definitionSource:i.definitionSource}:{}})),
     relations:load.relations,entrypoints:load.entrypoints,...configurationAdoption==null?{}:{configurationAdoption},
    }],skills:[],businessConfiguration:composition.businessConfiguration}).packages[0]!
    if(!same(actual,pack))throw corrupt()

@@ -31,7 +31,7 @@ export function compareIndustryUpdate(context:IndustryUpdateContext,load:Industr
  if(load.contentId!==baseline.contentStorage?.contentId||load.contentHash!==baseline.packageContent?.hash)throw Error('加载基线不存在或内容不匹配。')
  if(!isIndustryManifest(before)||!isIndustryManifest(after)||!candidate.packageContent)throw Error('比较前需读取两份完整行业模板。')
  if(before.id!==after.id||before.domain!==after.domain||before.scope!==after.scope)throw Error('模板身份、行业定位或业务范围不同，不能作为同一模板更新。')
- const core=compareIndustryUpdateCore(side(baseline),side(candidate))
+ const core=compareIndustryUpdateCore(side(baseline),side(candidate),load.items)
  const oldInspections=new Map(inspectIndustryContent(before,baseline.packageContent).map(row=>[row.id,row]))
  const newInspections=new Map(inspectIndustryContent(after,candidate.packageContent).map(row=>[row.id,row]))
  const resources=core.resources.map((row):IndustryResourceDiff=>({...row,before:oldInspections.get(row.id),after:newInspections.get(row.id)}))

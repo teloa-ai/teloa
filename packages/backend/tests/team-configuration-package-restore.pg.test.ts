@@ -41,6 +41,7 @@ import {createMarketContentApi} from '../../client/ui-workbench/src/client/marke
 import {createCompleteBusinessSource} from '../../client/ui-workbench/src/client/complete-business-source.ts'
 import {createBusinessShareApi} from '../../client/ui-workbench/src/client/business-share-flow.ts'
 import {readIndustryArchive} from '../../client/ui-workbench/src/client/industry-archive.ts'
+import {isIndustryManifest} from '../../client/ui-workbench/src/client/industry-manifest.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
@@ -94,6 +95,62 @@ test('包内对象恢复按实际台账定义预览，新增来源记录使旧�
  assert.deepEqual(await head(),receipt.result)
  assert.equal((await loads.get(owner,{loadId:active.loadId})).status,'active')
  assert.equal((await pool.query('select snapshot_hash from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2',[owner,scope])).rows[0]?.snapshot_hash,observed.items[0]!.snapshotHash)
+
+ const third=await publish('3.0.0',false)
+ const upgrade={requestId:randomUUID(),loadId:active.loadId,candidateContentId:third.id,expectedMappingHash:active.mappingHash,
+  choices:{resources:{alert:'candidate' as const},roles:{},relations:'keep' as const,entrypoints:'keep' as const,positioning:'keep' as const}}
+ await assert.rejects(loads.upgrade(owner,upgrade),(error:unknown)=>{
+  assert.ok(error instanceof WorkError)
+  assert.equal(error.code,'teloa/conflict')
+  assert.equal(error.details?.reason,'industry-upgrade-data-impact')
+  return true
+ })
+ assert.deepEqual(await head(),receipt.result)
+
+ const namespace='example.alert-actions',version='1.0.0'
+ const actionPackage=(await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'告警动作'},manifestPath:'teloa.json',files:[
+  file('teloa.json',{format:'teloa.business-package/v5',identity:{namespace,name:'actions'},id:'alert-actions',title:'告警动作',version,scope,domain:scope,
+   description:'使用等级字段',relations:[],entrypoints:[],resources:[
+    {id:'triage',kind:'business-action',title:'评估等级',version,required:true,identity:{namespace,name:'triage'},source:{kind:'local',path:'action.json'}},
+    {id:'triage-work',kind:'work-template',title:'等级核对',version,required:true,identity:{namespace,name:'triage-work'},source:{kind:'local',path:'work.json'}},
+   ]}),
+  file('action.json',{format:'teloa.business-action/v1',id:'triage',version,domain:scope,title:'评估等级',objectType:'alert',
+   inputs:[{from:'field',field:'severity'}],target:{kind:'work-template',localId:'triage-work'}}),
+  file('work.json',{format:'teloa.work-template/v1',id:'triage-work',version,domain:scope,title:'等级核对',description:'核对等级',requirements:['等级'],output:'等级结论',skills:[]}),
+ ]})).content
+ const installed=await new MarketLibraryService(pool,market,identity).install(owner,{requestId:randomUUID(),contentId:actionPackage.id,contentHash:actionPackage.hash,resourceIds:['triage']})
+ const action=await loads.adoptInstalledTeamResources(owner,{requestId:randomUUID(),scope,entryIds:[installed.resources[0]!.entry.id]},()=>{})
+ const withAction=await head()
+ await assert.rejects(loads.upgrade(owner,upgrade),{code:'teloa/conflict',message:'业务动作需要对象字段：severity。'})
+ assert.deepEqual(await head(),withAction)
+ const {successor:retained}=await loads.upgrade(owner,{...upgrade,requestId:randomUUID(),choices:{...upgrade.choices,resources:{alert:'keep'}}})
+ assert.equal(retained.items.find(item=>item.localId==='alert')?.version,'2.0.0')
+ assert.equal((await loads.get(owner,{loadId:action.items[0]!.loadId})).status,'active')
+ const db=await pool.connect()
+ try{
+  const bundle=await definitions.bundle(db,owner,retained.id)
+  assert.equal(bundle.objectTypes[0]?.source.contentHash,second.hash)
+  assert.ok(bundle.objectTypes[0]?.definition.fields.some(field=>field.name==='severity'))
+ }finally{db.release()}
+ assert.equal((await pool.query('select snapshot_hash from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2',[owner,scope])).rows[0]?.snapshot_hash,observed.items[0]!.snapshotHash)
+ const marketApi=createMarketContentApi(createMarketContentHandler(owner,async()=>({
+  import:(actor,input)=>market.import(actor,input),get:(actor,input)=>market.get(actor,input),getImport:(actor,input)=>market.getImport(actor,input),
+  list:(actor,input)=>market.list(actor,input),importGithub:async()=>assert.fail(),importGithubSkill:async()=>assert.fail(),
+ })))
+ const declarations={read:async()=>({objectTypes:[],views:[],actions:[],sources:[],available:{workTemplates:[],executionTools:[]}})}
+ const complete=createCompleteBusinessSource({declarations,loads:{list:async()=>(await loads.list(owner,{})).items},roles:{list:async()=>[]},
+  industryRoles:{list:async()=>[]},industryKnowledge:{list:async()=>[]},market:marketApi,skills:async()=>[],
+  resources:{directory:async()=>({drafts:[],resources:[]}),sources:async()=>[],listKnowledgeVersions:async()=>[],readKnowledgeVersion:async()=>assert.fail()}})
+ const share=createBusinessShareApi(declarations,marketApi,complete).complete!
+ const exported=await share.plan({...await complete.read(scope),packageId:'retained-alerts',packageVersion:'1.0.0',title:'保留等级的告警包',description:'固定当前定义'})
+ assert.ok(isIndustryManifest(exported.item.manifest))
+ const object=exported.item.manifest.resources.find(item=>item.id==='alert')!
+ assert.equal(object.version,'2.0.0')
+ assert.ok(object.source.kind==='local')
+ const exportedPath=object.source.path
+ assert.match(new TextDecoder().decode(exported.item.packageContent!.files.find(file=>file.path===exportedPath)!.bytes),/"severity"/)
+ const reimported=await marketApi.importIndustry(exported.item)
+ assert.ok(reimported.contentStorage?.contentId)
 })
 async function fixture<T=undefined>(beforeUpgrade?:(context:{owner:string;scope:string;role:DigitalRole})=>Promise<T>){
  const owner=randomUUID(),scope='soc',actor={ownerId:owner,kind:'human' as const,scopeIds:[scope]},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),revisions=new TeamConfigurationRevisionService(pool),roles=new RoleService(pool,identity)

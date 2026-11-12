@@ -1,0 +1,17 @@
+import {isRecord} from './resources.ts'
+import {WorkError} from './work-error.ts'
+
+export type IndustryDefinitionSource={contentId:string;contentHash:string}
+
+const definitionKinds=['work-template','plan','object-type','business-view','business-action'] as const
+export function isIndustryPackageDefinitionKind(kind:unknown):kind is typeof definitionKinds[number]{
+ return definitionKinds.some(value=>value===kind)
+}
+
+export function readIndustryDefinitionSource(value:unknown):IndustryDefinitionSource{
+ if(!isRecord(value)||Object.keys(value).length!==2||typeof value.contentId!=='string'||
+  !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value.contentId)||
+  typeof value.contentHash!=='string'||!/^[a-f0-9]{64}$/.test(value.contentHash))
+  throw new WorkError('teloa/invalid-input','包内定义的固定来源不正确。')
+ return {contentId:value.contentId,contentHash:value.contentHash}
+}
