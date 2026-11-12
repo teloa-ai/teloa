@@ -8,16 +8,26 @@ import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontaine
 import {Pool} from '../../backend/tests/postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from '../../backend/tests/testcontainers-env.ts'
 import {Context} from '@deepseek-ai/cordis'
-import type {Agent} from '@deepseek-ai/dsh-agent'
-import {WorkError} from '@teloa/contract'
+import {AgentRegistry,type Agent} from '@deepseek-ai/dsh-agent'
+import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
+import {LlmRuntime,ToolCallId,createUserMessage} from '@deepseek-ai/dsh-llm'
+import {SessionId,SessionStore} from '@deepseek-ai/dsh-session'
+import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
+import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
+import {ToolRuntime} from '@deepseek-ai/dsh-tools'
+import {encodeEmployeeMention,WorkError} from '@teloa/contract'
 import {SkillRegistry} from '@deepseek-ai/dsh-skill'
 import {MarketContentStore,initializeMarketContents,IndustryLoadService,initializeIndustryLoads,createIndustryLoadSource,BusinessSpaceService,IndustryRoleSource,IndustryRoleService,initializeIndustryRoles,RoleService,initializeRoles,initializeCollaboration,initializeGroupAgentGrants,initializeTasks,SkillInstallationService,initializeSkillInstallations,SkillInstallSource,SkillAdoptionService,SkillAvailabilityService,readInstalledSkillInstallation,readRoleIndustrySkillSelection} from '@teloa/backend'
 import {createEmployeeConversationSkillSource} from '../src/employee-conversation-skill-source.ts'
+import {registerEmployeeConversationSkills} from '../src/employee-conversation-skills.ts'
+import {registerEmployeeMentionContext,type EmployeeMentionSelection} from '../src/employee-mention-context.ts'
+import {resolveConversationEmployeeMention} from '../../backend/src/work/conversation-work-employee-mention.ts'
 import {readRoleConversationIdentity,type RoleContextPorts} from '../src/role-conversation-context.ts'
 import {ManagedSkillFiles} from '../src/managed-skill-files.ts'
 import {inspectNativeSkillDirectory} from '../src/managed-skills-native.ts'
 import {verifySkillAdoptionTarget} from '../src/skill-adoptions.ts'
 import {installNativeWorkingDirectory} from './fixtures/native-working-directory.ts'
+import {LoopWorkAdapter,loopText} from './fixtures/native-loop-work-admission.ts'
 import {initializePlans,initializeTaskRuns} from '@teloa/backend'
 
 let container:StartedPostgreSqlContainer,pool:Pool
@@ -35,9 +45,10 @@ async function fixture(t:TestContext,optionalSkill=false){
  const files=new ManagedSkillFiles(join(root,'skills'),directory=>inspectNativeSkillDirectory(ctx,directory),()=>{}),market=new MarketContentStore(pool,ids),loads=new IndustryLoadService(pool,ids,createIndustryLoadSource(market)),roles=new RoleService(pool,ids),source=new SkillInstallSource(market,loads),installs=new SkillInstallationService(pool,ids,source,files)
  const team=async(domain:string,version:string)=>{
   const space=await new BusinessSpaceService(pool,ids).ensurePersonal(owner)
-  const manifest={format:'teloa.business-package/v2',id:'research-'+domain,title:'研究团队 '+domain,version:'1.0.0',domain,description:'研究',resources:[
-   {id:'analyst',kind:'role',title:'分析岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},
-   {id:'brief',kind:'skill',title:'简报',version,required:!optionalSkill,source:{kind:'local',path:'skills/brief/SKILL.md'}},
+  const teamName='research-'+domain.toLowerCase()
+  const manifest={format:'teloa.business-package/v5',purpose:'team',identity:{namespace:'example.teams',name:teamName},id:teamName,title:'研究团队 '+domain,version:'1.0.0',scope:domain,domain,description:'研究',resources:[
+   {id:'analyst',identity:{namespace:'example.teams',name:teamName+'-analyst'},kind:'role',title:'分析岗',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},
+   {id:'brief',identity:{namespace:'example.methods',name:'research-brief'},kind:'skill',title:'简报',version,required:!optionalSkill,source:{kind:'local',path:'skills/brief/SKILL.md'}},
   ],relations:[{kind:'role-skill',from:'analyst',to:'brief'}],entrypoints:[]}
   const saved=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'研究团队'},manifestPath:'teloa.json',files:[
    {path:'teloa.json',bytes:bytes(JSON.stringify(manifest))},
@@ -58,15 +69,16 @@ async function fixture(t:TestContext,optionalSkill=false){
  let reads=0,queries=0
  const observedPool={connect:async()=>{const db=await pool.connect();return new Proxy(db,{get(target,key){const value=Reflect.get(target,key);if(key==='query')return (...args:unknown[])=>{queries++;return Reflect.apply(value,target,args)};return typeof value==='function'?value.bind(target):value}})}}
  const mentioned=new Map<string,typeof a>()
- const select=createEmployeeConversationSkillSource({identity,mention:async sessionId=>{
+ const mappedMention=async(sessionId:string):Promise<EmployeeMentionSelection|null>=>{
   const current=mentioned.get(sessionId)
   if(!current)return null
   const {role,load}=current
   return {sessionId,role,scopeId:load.scope,reference:{roleId:role.id,roleVersion:role.version},assertCurrent:async()=>{if(mentioned.get(sessionId)!==current)throw new WorkError('teloa/version-conflict','员工选择已变化。')}}
- },pool:observedPool,source:async()=>source,managed:{managedFiles:files,getInstallation:(id,db)=>db?readInstalledSkillInstallation(db,owner,id):installs.get(owner,{installationId:id}),readSource:async input=>{reads++;return source.read(owner,input)}}})
+ }
+ const selectWithMention=(mention=mappedMention)=>createEmployeeConversationSkillSource({identity,mention,pool:observedPool,source:async()=>source,managed:{managedFiles:files,getInstallation:(id,db)=>db?readInstalledSkillInstallation(db,owner,id):installs.get(owner,{installationId:id}),readSource:async input=>{reads++;return source.read(owner,input)}}})
  const adoptions=new SkillAdoptionService(pool,ids,async(_db,_owner,installation)=>verifySkillAdoptionTarget(owner,installation,source,files))
  const adopt=async(target:typeof a,installationId:string)=>{const source={kind:'select' as const,changes:[{loadId:target.load.id,itemInstanceId:target.item.instanceId,targetInstallationId:installationId}]},preview=await adoptions.preview(owner,{source});return adoptions.change(owner,{requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest})}
- return {owner,root,ctx,files,market,installs,a,b,agent,select,identity,links,mentioned,roles,adopt,reads:()=>reads,queries:()=>queries}
+ return {owner,root,ctx,files,market,installs,a,b,agent,select:selectWithMention(),selectWithMention,identity,links,mentioned,roles,adopt,reads:()=>reads,queries:()=>queries}
 }
 
 test('本人会话本轮选择员工时固定团队采用，换人后旧方法失效',async t=>{
@@ -78,6 +90,44 @@ test('本人会话本轮选择员工时固定团队采用，换人后旧方法�
  f.mentioned.set(sessionId,f.b)
  await assert.rejects(first.read('research-brief',signal),{code:'teloa/version-conflict'})
  assert.match((await (await f.select(agent,signal))!.read('research-brief',signal)).content,/TEAM_2.0.0/)
+})
+
+test('两份新格式团队采用的同名 Skill 经真实父会话 @ 员工调用各自版本，改用新版后旧正文退出模型上下文',async t=>{
+ const f=await fixture(t),ctx=f.ctx
+ for(const plugin of [LlmRuntime,SessionStore,SessionProjectionRegistry,SystemPrompt,ToolRuntime,AgentRegistry])await ctx.plugin(plugin)
+ await ctx.plugin(AgentLoop,{agents:[]})
+ const adapter=new LoopWorkAdapter(),scopes=new Map<string,string>()
+ ctx.llm.registerAdapter(['scope-skill-test'],adapter)
+ let current=(async(_sessionId:string):Promise<EmployeeMentionSelection|null>=>null)
+ const skills=registerEmployeeConversationSkills(ctx,{select:f.selectWithMention(sessionId=>current(sessionId))})
+ const bridge=registerEmployeeMentionContext(ctx,{
+  applies:async sessionId=>scopes.has(sessionId),methods:skills.methods,
+  resolve:(sessionId,text)=>resolveConversationEmployeeMention({owner:f.owner,role:id=>f.roles.get(f.owner,id),context:async id=>({sessionId:id,scopeId:scopes.get(id)!,eligible:scopes.has(id),fingerprint:JSON.stringify([id,scopes.get(id)])})},sessionId,text),
+  material:async()=>({knowledge:'',experience:'',allowedTools:[],argumentRules:[],recordInput:async()=>{},assertCurrent:async()=>{}}),
+ })
+ current=bridge.current;t.after(()=>{bridge.dispose();skills.dispose()})
+ const parent=async(target:typeof f.a)=>{
+  const sessionId=SessionId(randomUUID());scopes.set(sessionId,target.load.scope)
+  return (await ctx.agents.create({sessionId,meta:{cwd:f.root},agentOptions:{provider:'scope-skill-test',model:'test'}})).agent
+ }
+ const a=await parent(f.a),b=await parent(f.b)
+ const send=async(agent:Agent,target:typeof f.a,version:string)=>{
+  const callId=ToolCallId(randomUUID()),args=JSON.stringify({name:'research-brief'}),start=adapter.requests.length
+  adapter.scripts.push([
+   {type:'block-start',index:0,blockType:'tool-call'},{type:'tool-call-delta',index:0,id:callId,name:'skill',argumentsDelta:args},
+   {type:'block-end',index:0,block:{type:'tool-call',id:callId,name:'skill',arguments:args}},{type:'finish',reason:{kind:'tool-calls'}},
+  ],loopText)
+  const text=encodeEmployeeMention({roleId:target.role.id,roleVersion:target.role.version})+' 读取当前研究方法'
+  agent.followup(createUserMessage({source:{kind:'user',rpcId:randomUUID()},content:[{type:'text',text}]}));await agent.whenIdle()
+  assert.equal(adapter.requests.length,start+2)
+  assert.doesNotMatch(JSON.stringify(adapter.requests[start]),/TEAM_|GLOBAL_WRONG/)
+  const after=JSON.stringify(adapter.requests[start+1])
+  assert.ok(after.includes('TEAM_'+version),after.slice(-2000))
+  assert.doesNotMatch(after,version==='1.0.0'?/TEAM_2\.0\.0|GLOBAL_WRONG/:/TEAM_1\.0\.0|GLOBAL_WRONG/)
+ }
+ await send(a,f.a,'1.0.0');await send(b,f.b,'2.0.0')
+ await f.adopt(f.a,f.b.installation.id)
+ await send(a,f.a,'2.0.0')
 })
 
 test('真实PG及原生文件：两个团队同名方法分别读取采用版本，摘要不读正文；更换采用和往返恢复使旧读取失效',async t=>{

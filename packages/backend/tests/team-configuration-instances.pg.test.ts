@@ -7,11 +7,11 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import {mcpToolFullName,type TeamConfigurationRevision,type MarketPluginInstallPreview,type MarketPluginInstallObservation} from '@teloa/contract'
+import {WorkError,mcpToolFullName,type TeamConfigurationRevision,type MarketPluginInstallPreview,type MarketPluginInstallObservation,type MarketPluginRegistrySource} from '@teloa/contract'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
-import {MarketContentStore} from '../src/market/content-store.ts'
+import {MarketContentStore,type MarketContent} from '../src/market/content-store.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
 import {PluginInstallationService} from '../src/market/plugin-installations.ts'
 import {ApplicationAccessService} from '../src/work/application-access.ts'
@@ -44,6 +44,8 @@ import {createTeamConfigurationHandler} from '../../harness-dsh/src/team-configu
 import {createTeamConfigurationApi} from '../../client/ui-workbench/src/client/team-configuration-api.ts'
 import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
+import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
+import {createIndustryLoadApi} from '../../client/ui-workbench/src/client/industry-load-api.ts'
 import {createIndustryDataSourceReadiness} from '../../harness-dsh/src/industry-data-source-readiness.ts'
 import {createIndustryMcpReadiness} from '../../harness-dsh/src/industry-mcp-readiness.ts'
 import {SecurityAlertHttpSource} from '../../harness-dsh/src/security-alert-source.ts'
@@ -75,6 +77,106 @@ async function fixture(required=false){
  const services={'data-source':data,mcp,'execution-tool':tool,plugin},create=(kind:typeof kinds[number],selected=load)=>services[kind].instantiate(owner,{requestId:randomUUID(),loadId:selected.id,itemInstanceId:selected.items.find(item=>item.kind===kind)!.instanceId}),current=()=>history.current(actor,{scope:'SOC'})
  return {owner,actor,market,loads,history,load,content,importPack,probe,data,mcp,tool,plugin,services,create,current,preview,installation}
 }
+
+async function extensionVersions(){
+ const owner=randomUUID(),market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),spaces=new BusinessSpaceService(pool,identity)
+ await spaces.ensurePersonal(owner)
+ const handler=createIndustryLoadsHandler(owner,async()=>loads)
+ const api=createIndustryLoadApi(async(endpoint,input)=>{
+  try{return await handler(endpoint,input)}catch(error){if(error instanceof WorkError)throw Object.assign(error,{rejected:true});throw error}
+ })
+ const importPack=async(scope:string,version:string,extensionVersion:string,required=false)=>{
+  const id=scope.toLowerCase(),file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
+  const manifest={format:'teloa.business-package/v5',identity:{namespace:'example.teams',name:id},purpose:'team',id,title:scope,version,scope,domain:scope,description:'平台扩展版本验收',
+   resources:[{id:'plugin',identity:{namespace:'example.runtime',name:'shared-extension'},kind:'plugin',title:'共享扩展',version:extensionVersion,required,source:{kind:'local',path:'plugin.json'}}],relations:[],entrypoints:[]}
+  return (await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:scope},manifestPath:'teloa.json',files:[file('teloa.json',manifest),file('plugin.json',{...definitions.plugin,version:extensionVersion})],references:[]})).content
+ }
+ const load=async(content:MarketContent,requestId=randomUUID())=>{
+  const space=await spaces.current(owner)
+  return api.create({requestId,contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ }
+ const upgrade=(current:Awaited<ReturnType<typeof load>>,content:MarketContent,choice:'candidate'|'skip'|'keep',requestId=randomUUID())=>api.upgrade({
+  requestId,loadId:current.id,candidateContentId:content.id,expectedMappingHash:current.mappingHash,
+  choices:{resources:{plugin:choice},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'},
+ })
+ const preview=(source:MarketPluginRegistrySource):MarketPluginInstallPreview=>({schema:'teloa.market-plugin-install-preview/v1',source,trust:{status:'verified',publisher:'Teloa Labs',integrity:'sha512-QWxhZGRpbjpjpbnRlZ3JpdHk='},bundleHash:sha('extension-'+source.version),permissionSummary:{permissions:[]}})
+ let effects=0
+ const native=new PluginInstallationService(pool,identity,{preview:async source=>preview(source),install:async()=>{effects++;return {schema:'teloa.market-plugin-install-receipt/v1',outcome:'succeeded'}},
+  observe:async source=>({schema:'teloa.market-plugin-install-observation/v1',status:'active',source,bundleHash:preview(source).bundleHash,permissionSummary:preview(source).permissionSummary}),enable:async()=>{throw Error('本用例不启用另一个版本')},
+ })
+ const install=(version:string,requestId=randomUUID())=>native.install(owner,{schema:'teloa.market-plugin-install-spec/v1',requestId,preview:preview({registry:'npm',packageName:definitions.plugin.packageName,version})})
+ const plugins=new IndustryPluginService(pool,identity,loads,new IndustryPluginSource(market,loads),{find:async()=>null,preview:async(_owner,source)=>preview(source),install:(actor,spec)=>native.install(actor,spec),reconcile:(actor,id)=>native.reconcile(actor,{installationId:id})})
+ const register=(pack:Awaited<ReturnType<typeof load>>)=>plugins.instantiate(owner,{requestId:randomUUID(),loadId:pack.id,itemInstanceId:pack.items.find(item=>item.kind==='plugin')!.instanceId})
+ const prepare=async(instance:Awaited<ReturnType<typeof register>>)=>plugins.install(owner,{requestId:randomUUID(),instanceId:instance.id,expectedRevision:instance.revision,preview:await plugins.preview(owner,{instanceId:instance.id})})
+ return {owner,market,loads,spaces,api,importPack,load,upgrade,install,register,prepare,effects:()=>effects}
+}
+const extensionConflict=(error:unknown)=>error instanceof WorkError&&error.code==='teloa/conflict'&&error.details?.reason==='plugin-version-conflict'
+
+test('新包采用、升级和市场安装对同一原生扩展版本互斥，团队可共用相同版本或跳过可选扩展',async()=>{
+ const f=await extensionVersions(),a=await f.load(await f.importPack('ExtA','1.0.0','1.0.0')),b=await f.load(await f.importPack('ExtB','1.0.0','1.0.0'))
+ const candidate=await f.importPack('ExtA','2.0.0','2.0.0'),other=await f.importPack('ExtC','1.0.0','2.0.0')
+ const space=await f.spaces.current(f.owner),loadRequest=randomUUID(),upgradeRequest=randomUUID(),installRequest=randomUUID()
+ await assert.rejects(f.load(other,loadRequest),extensionConflict)
+ await assert.rejects(f.upgrade(a,candidate,'candidate',upgradeRequest),extensionConflict)
+ await assert.rejects(f.install('2.0.0',installRequest),extensionConflict)
+ assert.deepEqual(await f.spaces.current(f.owner),space)
+ assert.equal((await f.loads.get(f.owner,{loadId:a.id})).status,'active')
+ assert.equal((await f.loads.get(f.owner,{loadId:b.id})).status,'active')
+ assert.equal((await f.market.get({ownerId:f.owner,kind:'human'},{contentId:other.id})).hash,other.hash)
+ for(const [table,request] of [['teloa_industry_load_requests',loadRequest],['teloa_industry_load_upgrade_requests',upgradeRequest],['teloa_plugin_install_requests',installRequest]]){
+  assert.equal((await pool.query(`select 1 from ${table} where owner_id=$1 and request_id=$2`,[f.owner,request])).rowCount,0)
+ }
+ assert.equal(f.effects(),0)
+ assert.equal(f.api.upgradePending(),undefined,'明确的服务端拒绝允许调整选择后重新提交')
+ const first=await f.prepare(await f.register(a)),shared=await f.prepare(await f.register(b))
+ assert.ok(first.installationId)
+ assert.equal(first.installationId,shared.installationId)
+ assert.equal(first.state,'active')
+ assert.equal(shared.state,'active')
+ assert.equal(f.effects(),1)
+ const {successor:kept}=await f.upgrade(a,candidate,'keep')
+ assert.equal(kept.items[0]?.carriedFrom,first.itemInstanceId)
+ assert.equal(kept.items[0]?.status,'active')
+ assert.equal(first.definition.version,'1.0.0')
+ const {successor}=await f.upgrade(kept,await f.importPack('ExtA','3.0.0','2.1.0'),'skip')
+ assert.equal(successor.items[0]?.status,'skipped')
+ assert.equal(f.effects(),1)
+ await f.loads.unload(f.owner,{requestId:randomUUID(),loadId:b.id,expectedMappingHash:b.mappingHash})
+ await assert.rejects(f.load(other),error=>extensionConflict(error)&&error instanceof WorkError&&Array.isArray(error.details?.scopes)&&error.details.scopes.length===0)
+})
+
+test('团队恢复旧扩展前核对其他团队的当前版本，解除冲突后同一目标可恢复',async()=>{
+ const f=await extensionVersions(),scope='ExtA',actor={ownerId:f.owner,scopeIds:[scope]},history=new TeamConfigurationRevisionService(pool)
+ const first=await f.load(await f.importPack(scope,'1.0.0','1.0.0')),target=(await history.current(actor,{scope})).revision!
+ const {successor}=await f.upgrade(first,await f.importPack(scope,'2.0.0','2.0.0'),'candidate')
+ const other=await f.load(await f.importPack('ExtB','1.0.0','2.0.0')),before=(await history.current(actor,{scope})).revision!
+ const restore=new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity),new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})},
+  undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market))
+ const requestId=randomUUID(),preview=await restore.preview(actor,{scope,version:target.version})
+ assert.deepEqual(preview.blockers,[])
+ await assert.rejects(restore.confirm(actor,{scope,version:target.version,requestId,previewHash:preview.previewHash}),extensionConflict)
+ assert.deepEqual((await history.current(actor,{scope})).revision,before)
+ assert.equal((await f.loads.get(f.owner,{loadId:successor.id})).status,'active')
+ assert.equal((await f.loads.get(f.owner,{loadId:other.id})).status,'active')
+ assert.equal((await pool.query('select 1 from teloa_team_configuration_restores where owner_id=$1 and request_id=$2',[f.owner,requestId])).rowCount,0)
+ await f.loads.unload(f.owner,{requestId:randomUUID(),loadId:other.id,expectedMappingHash:other.mappingHash})
+ const fresh=await restore.preview(actor,{scope,version:target.version})
+ await restore.confirm(actor,{scope,version:target.version,requestId,previewHash:fresh.previewHash})
+ const current=(await history.current(actor,{scope})).revision!
+ assert.equal(current.snapshot.packages[0]?.contentId,first.contentId)
+ assert.equal((await f.loads.get(f.owner,{loadId:successor.id})).status,'superseded')
+})
+
+test('首次团队采用与不同版本的独立市场安装并发时只允许一方生效',async()=>{
+ const f=await extensionVersions(),candidate=await f.importPack('ExtA','1.0.0','1.0.0')
+ const [load,install]=await Promise.allSettled([f.load(candidate),f.install('2.0.0')])
+ assert.notEqual(load.status,install.status)
+ const denied=load.status==='rejected'?load:install
+ assert.ok(denied.status==='rejected'&&extensionConflict(denied.reason))
+ const active=(await f.loads.list(f.owner,{})).items.filter(load=>load.status==='active')
+ assert.equal(active.length,load.status==='fulfilled'?1:0)
+ assert.equal(f.effects(),install.status==='fulfilled'?1:0)
+})
 
 test('v5 员工直接启用逐项核对实际资源、运行状态和 MCP 工具授权，可选资源缺失不阻止其余工作',async t=>{
  const owner=randomUUID(),scope='SOC',market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),roles=new RoleService(pool,identity),space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)

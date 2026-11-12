@@ -1,5 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
+import {MarketContentStore} from './content-store.ts'
+import {assertTeamPluginInstallVersion} from '../work/team-plugin-versions.ts'
 import {
  WorkError,
  isRecord,
@@ -227,6 +229,7 @@ export class PluginInstallationService{
     if(!samePreview(installation.preview,spec.preview))throw new WorkError('teloa/conflict','此 DSH 扩展包已有不同来源、版本、信任摘要或权限摘要，需使用独立升级流程。')
     if(resettableForReinstall(installation))installation=await this.update(db,installation,{state:'preparing',failure:null,observation:null})
    }else{
+    await assertTeamPluginInstallVersion(db,ownerId,new MarketContentStore(this.pool,this.identity),spec.preview.source)
     const id=this.identity.id(),at=this.identity.now()
     if(!uuid(id)||!Number.isFinite(Date.parse(at)))throw invalid()
     const inserted=(await db.query("insert into teloa_plugin_installations(id,owner_id,package_name,preview,preview_hash,state,attempt,created_at,updated_at) values($1,$2,$3,$4,$5,'preparing',0,$6,$6) returning *",[id,ownerId,spec.preview.source.packageName,JSON.stringify(spec.preview),sha(spec.preview),at])).rows[0] as Record<string,unknown>

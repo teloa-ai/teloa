@@ -17,6 +17,7 @@ import {preparePackageSkills,applyPackageSkills,type PreparedPackageSkills} from
 import {preparedIndustryKnowledgeResource} from './industry-knowledge-dependencies.ts'
 import {preparePackageKnowledge,applyPackageKnowledge,type PreparedPackageKnowledge} from './team-configuration-package-knowledge.ts'
 import {preparePackageInstanceAdoptions,applyPackageInstanceAdoptions,type PreparedPackageInstanceAdoptions} from './team-configuration-package-instance-restore.ts'
+import {assertTeamPluginVersions} from './team-plugin-versions.ts'
 import {BusinessConfigurationStore} from './business-configuration-store.ts'
 import type {BusinessDefinitionSourceReader,BusinessDefinitionBundle} from './business-definition-source.ts'
 import {inspectBusinessStructureRecordImpact} from './business-configuration.ts'
@@ -204,6 +205,9 @@ export class TeamPackageRestorationPlanner{
    const selection=proof.selection?{baseVersion:prepared.base.version,baseHash:prepared.base.hash,keys:proof.selection}:undefined
    await recordIndustryLoadRestoration(db,{ownerId:owner,scope,loadId:mapping.loadId,sourceLoadId:source.id,targetVersion:proof.comparison.target.version,targetHash:proof.comparison.target.hash,requestId,mapping,...selection?{selection}:{}})
    await this.loads.getInTransaction(db,owner,{loadId:mapping.loadId})
+  }
+  if(prepared.sources.some(source=>source.items.some(item=>item.kind==='plugin'&&item.status!=='skipped'))){
+   await assertTeamPluginVersions(db,owner,this.market,plan.restored.map(item=>item.loadId))
   }
   if(prepared.applications){
    const mapped=new Map(plan.restored.flatMap(r=>r.items.map(i=>[r.sourceLoadId+':'+i.sourceItemId,{loadId:r.loadId,itemInstanceId:i.itemInstanceId}] as const))),changes=prepared.applications.changes.map(c=>({...c,...mapped.get(c.loadId+':'+c.itemInstanceId)}))

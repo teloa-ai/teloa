@@ -13,6 +13,7 @@ import {carryPackageKnowledgeAdoptions,packageKnowledgeStates} from './knowledge
 import {carryApplicationAdoptions} from './application-adoption-state.ts'
 import {previewIndustryApplicationUpgrade,industryApplicationUpgradeDigest} from './industry-application-upgrade.ts'
 import {industryUpgradeEmployeeIds,industryUpgradeRunBlockers} from './industry-upgrade-runs.ts'
+import {assertTeamPluginVersions} from './team-plugin-versions.ts'
 import {MarketContentStore,type MarketContent} from '../market/content-store.ts'
 import {readInstalledMarketLibraryEntries} from '../market/library.ts'
 import {teamResourceAdoptionContent} from '../market/team-resource-adoption.ts'
@@ -718,6 +719,9 @@ export class IndustryLoadService{
   const digest=mappingHash([...mapping].map(([localId,instanceId])=>({localId,instanceId})))
   await db.query('insert into teloa_industry_loads(id,owner_id,content_id,content_hash,template_id,template_version,template_title,domain,scope,description,source_snapshot,space_id,space_version,mapping_hash,relations,entrypoints,created_at,supersedes,reloads,configuration_adoption,standalone_resource_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)',[loadId,ownerId,data.contentId,data.contentHash,snapshot.templateId,snapshot.templateVersion,snapshot.title,snapshot.domain,snapshot.scope,snapshot.description,JSON.stringify(snapshot),space.id,space.version,digest,JSON.stringify(relations),JSON.stringify(entrypoints),now,options.supersedes??null,reloaded?.id??null,adoption?JSON.stringify(adoption):null,standaloneResourceId??reloaded?.standaloneResourceId??null])
   for(const item of snapshot.resources)await db.query('insert into teloa_industry_load_items(load_id,local_id,instance_id,kind,title,version,required,status,carried_from) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[loadId,item.localId,mapping.get(item.localId),item.kind,item.title,item.version,item.required,item.available?'pending-adapter':'skipped',carriedFrom.get(item.localId)??null])
+  if(snapshot.resources.some(item=>item.kind==='plugin'&&item.available)){
+   await assertTeamPluginVersions(db,ownerId,new MarketContentStore(this.pool,this.identity),[loadId],options.supersedes?[options.supersedes]:[])
+  }
   await carryPackageKnowledgeAdoptions(db,ownerId,options.supersedes??reloaded?.id,loadId,now)
   if(reloaded&&!options.supersedes)await carryApplicationAdoptions(db,ownerId,reloaded.id,loadId,{resources:{},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'},new MarketContentStore(this.pool,this.identity),now)
   return loadId
@@ -980,6 +984,10 @@ export class IndustryLoadService{
   }
   for(const item of snapshot.resources)if(item.kind==='application'&&(choices.resources[item.localId]==='skip'||(choices.resources[item.localId]??'keep')==='keep'&&current.items.some(old=>old.localId===item.localId&&old.status==='skipped'))){
    if(item.required)throw new WorkError('teloa/invalid-input','候选包的必需应用不能跳过，请保留当前采用或选择候选版本。')
+   item.available=false
+  }
+  for(const item of snapshot.resources)if(item.kind==='plugin'&&(choices.resources[item.localId]==='skip'||(choices.resources[item.localId]??'keep')==='keep'&&current.items.some(old=>old.localId===item.localId&&old.status==='skipped'))){
+   if(item.required)throw new WorkError('teloa/invalid-input','候选包的必需平台扩展不能跳过。')
    item.available=false
   }
   for(const item of snapshot.resources)if(item.kind==='business-configuration'&&(choices.resources[item.localId]==='skip'||(choices.resources[item.localId]??'keep')==='keep'&&current.items.some(old=>old.localId===item.localId&&old.status==='skipped'))){
