@@ -364,6 +364,22 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  const claimed=await runs.claim(owner,{runId:run.id})
  assert.equal(claimed.dispatch,true);assert.equal(claimed.target?.scope,'audit');assert.equal(claimed.run.roleId,reader.id)
  assert.equal(run.knowledge[0]?.text,'核对身份和时间戳。')
+ const withApplication={...manifest,version:'2.1.0',
+  resources:manifest.resources.map(resource=>resource.id==='reader'?{...resource,version:'1.1.0'}:resource),
+  relations:[...manifest.relations,{kind:'role-connection',from:'reader',to:'app'}]}
+ const expanded=(await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'新增应用依赖'},manifestPath:'teloa.json',
+  files:[file('teloa.json',withApplication),...content.files.filter(entry=>entry.path!=='teloa.json').map(({path,bytes})=>({path,bytes}))],references:[]})).content
+ const dependencyVersion=(await library.install(owner,{requestId:randomUUID(),contentId:expanded.id,contentHash:expanded.hash,resourceIds:['reader']})).resources[0]!.entry
+ const dependencySelection={scope:'audit',entryIds:[dependencyVersion.id]}
+ const dependencyPreview=await loads.previewMarketTeamResources(owner,dependencySelection,()=>{},true)
+ assert.deepEqual(dependencyPreview.items[0]?.employeeChange?.fields,[])
+ assert.equal(dependencyPreview.items[0]?.employeeChange?.mayPause,true)
+ await assert.rejects(loads.adoptInstalledTeamResources(owner,{...dependencySelection,requestId:randomUUID(),previewHash:dependencyPreview.previewHash},()=>{},true),
+  {code:'teloa/conflict',details:{reason:'role-work-outstanding'}})
+ assert.deepEqual(await revision(),beforeSwitch)
+ assert.equal((await roles.get(owner,reader.id))?.state,'active')
+ const activeAdmission=await runs.executionAdmission(owner,run.id)
+ activeAdmission.assertCurrent()
  await runs.record(owner,{runId:run.id,sessionId,nativeRequestId:run.nativeRequestId,evidence:{state:'ended',turn:0,messageSeq:1,endSeq:2,reason:'completed'}})
  const editReader=async(duty:string)=>{
   const {id,version,name,ownerId,state,createdAt,updatedAt,...fields}=(await roles.get(owner,reader.id))!

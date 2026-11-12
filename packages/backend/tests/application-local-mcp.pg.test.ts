@@ -86,8 +86,13 @@ test('实际 npm MCP 经员工授权、任务和审计调用；同任务复用�
  await f.enable(a,['write_file','read_text_file','list_directory']);await f.enable(b,['read_text_file','list_directory'])
  const task=await f.work(a),writeId=randomUUID(),written=await task.execute('write_file',{path:'/work/a.txt',content:'only-task-a'},writeId)
  assert.match(body(written),/Successfully wrote/);assert.equal(await task.execute('write_file',{path:'/work/a.txt',content:'only-task-a'},writeId),written)
+ const [originalContainer]=await f.containers()
+ const {id,ownerId:_owner,version,state:_state,createdAt:_created,updatedAt:_updated,...fields}=(await f.roles.get(f.owner,a.role.id))!
+ const revised=await f.roles.edit(f.owner,{roleId:id,expectedVersion:version,expectedProfile:{name:fields.name},fields:{...fields,duty:'沿用原工具核对新版职责说明'}})
+ assert.equal(revised.version,version+1)
  assert.match(body(await task.execute('read_text_file',{path:'/work/a.txt'})),/only-task-a/);await task.execute('list_directory',{path:'/work'})
  assert.equal((await f.containers()).length,1);assert.equal(f.preparations(),3);assert.equal((await f.app.list(f.owner,{})).catalogs.find(c=>c.bindingId===a.binding.id)!.version,first.version,'新实例目录相同，不反复改写目录')
+ assert.equal((await f.containers())[0].Id,originalContainer.Id)
  const otherTask=await f.work(a),otherEmployee=await f.work(b),separate=await Promise.all([otherTask.execute('read_text_file',{path:'/work/a.txt'}),otherEmployee.execute('read_text_file',{path:'/work/a.txt'})]);for(const result of separate)assert.match(body(result),/isError/);assert.equal((await f.containers()).length,3)
  await assert.rejects(otherEmployee.execute('write_file',{path:'/work/blocked.txt',content:'not granted'}),{code:'teloa/forbidden'})
  const count=f.preparations();await assert.rejects(task.execute('move_file',{source:'/work/a.txt',destination:'/work/b.txt'}),{code:'teloa/forbidden'});assert.equal(f.preparations(),count)

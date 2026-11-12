@@ -27,6 +27,7 @@ import {lockBusinessSnapshotWrites} from './business-warehouse.ts'
 import {assertBusinessActionObject,assertStandaloneBusinessActionDependencies,readStandaloneBusinessActions} from './standalone-business-actions.ts'
 import {prepareStandaloneResourceUpgrade} from './standalone-resource-upgrade.ts'
 import {IndustryRoleSource,readIndustryRoleTemplate} from './industry-role-source.ts'
+import {roleWorkOutstanding} from './role-delegations.ts'
 import {employeeTemplateUpgradeTargets,planEmployeeTemplateChange,readAdoptedEmployeeTemplateRole,readEmployeeTemplateBasis,resolveEmployeeTemplateChange,type EmployeeTemplatePlan,type EmployeeTemplateWrite} from './employee-template-upgrade.ts'
 import {readTeamConfigurationCompositionInTransaction,teamConfigurationHash} from './team-configuration-composition.ts'
 import {BusinessConfigurationStore,readBusinessConfigurationManagement} from './business-configuration-store.ts'
@@ -509,6 +510,9 @@ export class IndustryLoadService{
     const change=role&&baseline?planEmployeeTemplateChange(role,baseline,candidate.employee.definition,upgrade.dependenciesChanged):undefined
     const blocked=await industryUpgradeRunBlockers(db,ownerId,current,roleIds,tables,upgrade.choices,upgrade.skills)
     if(blocked.length)throw new WorkError('teloa/conflict','此模板变更不能与当前运行同时使用，请等待工作结束。',{blockers:blocked})
+    // 依赖换版会暂停员工，即使员工定义本身没有变化。提交时已锁定员工，先核对运行和子工作的回执。
+    if(lock&&change?.dependenciesChanged&&change.role.state==='active'&&await roleWorkOutstanding(db,ownerId,change.role.id))
+     throw new WorkError('teloa/conflict','员工仍有运行或子工作，请等待结束后再切换模板依赖。',{reason:'role-work-outstanding'})
     const fixedCandidate={id:original.id,hash:original.hash}
     const applications=await previewIndustryApplicationUpgrade(db,ownerId,current,fixedCandidate,upgrade.choices,
      {getInTransaction:(tx,actor,input)=>market.getInTransaction(tx,actor,input,lock)},snapshot.resources)
