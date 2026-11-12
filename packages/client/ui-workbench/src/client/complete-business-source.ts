@@ -101,13 +101,19 @@ export function createCompleteBusinessSource(ports:Ports):CompleteBusinessSource
     const content=fixed.packageContent!,path=content.manifestPath.slice(0,content.manifestPath.lastIndexOf('/')+1)+resource.source.path
     const file=content.files.find(row=>row.path===path)
     if(!file)throw unavailable()
-    adoptedDefinitions.push({resource:{...resource,id:adopted.localId},bytes:file.bytes,fileHash:file.hash,
+    adoptedDefinitions.push({resource:{...resource,id:adopted.localId,required:adopted.required},bytes:file.bytes,fileHash:file.hash,
      ...adopted.definitionSource.resourceId&&isIndustryPackageWorkflowKind(resource.kind)?
       {workflowSource:{resourceId:sourceId,resources:fixed.manifest.resources}}:{}})
    }
    const skippedResourceIds=load.items.filter(item=>item.status==='skipped').map(item=>item.localId)
+   const localIds=new Map(load.items.map(row=>[row.instanceId,row.localId]))
+   const baseIds=new Set(isIndustryManifest(item.manifest)?item.manifest.resources.map(row=>row.id):[])
+   const layout=adoptedDefinitions.some(({resource})=>!baseIds.has(resource.id))?{
+    relations:load.relations.map(link=>({kind:link.kind,from:localIds.get(link.from)??'',to:localIds.get(link.to)??''})),
+    entrypoints:load.entrypoints.map(id=>localIds.get(id)??''),
+   }:undefined
    return {loadId:load.id,loadScope:load.scope,item:structuredClone(item),...adoptedDefinitions.length?{adoptedDefinitions}:{},...skippedResourceIds.length?{skippedResourceIds}:{},
-    ...(load.standaloneResourceId?{standaloneResourceId:load.standaloneResourceId}:{})}
+    ...(layout?{layout}:{}),...(load.standaloneResourceId?{standaloneResourceId:load.standaloneResourceId}:{})}
   }))
   const targets=roles.some(role=>role.skills.length)?skillTargets(scope,roles,loads,instances,packages):[]
   const skills=targets.length?await ports.skills(targets):[]

@@ -1174,7 +1174,9 @@ export class IndustryLoadService{
   if(problem)throw new WorkError('teloa/invalid-input',problem)
   const roleInstances=new Set(current.items.filter(item=>item.kind==='role').map(item=>item.instanceId.toLowerCase()))
   for(const key of Object.keys(choices.roles))if(!roleInstances.has(key.toLowerCase()))throw new WorkError('teloa/invalid-input','员工处理方式指向的员工不属于本次加载。')
-  const stored=connectorChanges?(await reader.query('select source_snapshot from teloa_industry_loads where owner_id=$1 and id=$2',[ownerId,loadId])).rows[0]?.source_snapshot:undefined
+  const publishedIds=new Set(baseline.manifest.resources.map(item=>item.id))
+  const localTemplates=current.items.filter(item=>!publishedIds.has(item.localId)&&item.definitionSource)
+  const stored=connectorChanges||localTemplates.length?(await reader.query('select source_snapshot from teloa_industry_loads where owner_id=$1 and id=$2',[ownerId,loadId])).rows[0]?.source_snapshot:undefined
   const snapshot=sourceSnapshot(connectorChanges?stored:candidateSnapshot);scopeLabel(snapshot.scope)
   const employeeReview=v5,resourceChoices=employeeReview?{...choices,roles:{}}:choices
   if(!employeeReview&&spec.employeeTemplateDigest!==undefined)throw invalid()
@@ -1184,6 +1186,19 @@ export class IndustryLoadService{
    const next=employeeSuccessors.get(item.localId)
    return next&&item.kind==='role'?[[next.id,item] as const]:[]
   }))
+  for(const item of localTemplates)if(item.kind==='role')rolesByCandidateId.set(item.localId,item)
+  const retainedLocalIds=new Set<string>()
+  if(!connectorChanges&&localTemplates.length){
+   const currentResources=new Map(sourceSnapshot(stored).resources.map(item=>[item.localId,item]))
+   const candidateIds=new Set(snapshot.resources.map(item=>item.localId))
+   for(const item of localTemplates){
+    if(!v5||candidateIds.has(item.localId))throw new WorkError('teloa/conflict','候选包与当前业务新增模板的编号冲突，请先核对本地采用。',{resourceId:item.localId})
+    const resource=currentResources.get(item.localId)
+    if(!resource?.definitionSource||!resource.available)throw corrupt()
+    snapshot.resources.push(resource);retainedLocalIds.add(item.localId)
+   }
+   if(snapshot.resources.length>500)throw new WorkError('teloa/conflict','保留本地模板后资源超过 500 项，请先调整采用。')
+  }
   if(snapshot.scope!==current.scope||snapshot.domain!==candidate.domain||snapshot.templateId!==candidate.templateId||snapshot.templateVersion!==candidate.templateVersion)throw new WorkError('teloa/source-unavailable','升级固定来源与候选身份或业务范围不一致。')
   if(v5&&!connectorChanges){
    const previous=new Map(current.items.map(item=>[item.localId,item]))
@@ -1206,11 +1221,13 @@ export class IndustryLoadService{
     }
    }
   }
-  if(choices.relations==='keep'){
+  if(choices.relations==='keep'||retainedLocalIds.size){
    const locals=new Map(current.items.map(item=>[item.instanceId,employeeSuccessors.get(item.localId)?.id??item.localId])),present=new Set(snapshot.resources.map(item=>item.localId))
-   const retained=current.relations.map(link=>({kind:link.kind,from:locals.get(link.from)!,to:locals.get(link.to)!})).filter(link=>present.has(link.from))
-   if(employeeReview&&retained.some(link=>!present.has(link.to)))throw new WorkError('teloa/conflict','保留的员工关系仍引用将移出的资源，请调整关系选择。')
-   snapshot.relations=retained.filter(link=>present.has(link.to))
+   const retained=current.relations.map(link=>({kind:link.kind,from:locals.get(link.from)!,to:locals.get(link.to)!}))
+    .filter(link=>choices.relations==='keep'?present.has(link.from):retainedLocalIds.has(link.from)||retainedLocalIds.has(link.to))
+   if(employeeReview&&retained.some(link=>!present.has(link.from)||!present.has(link.to)))throw new WorkError('teloa/conflict','保留的员工关系仍引用将移出的资源，请调整关系选择。')
+   snapshot.relations=[...(choices.relations==='keep'?[]:snapshot.relations),...retained.filter(link=>present.has(link.from)&&present.has(link.to))]
+   snapshot.entrypoints=[...new Set([...snapshot.entrypoints,...current.entrypoints.map(id=>locals.get(id)!).filter(id=>retainedLocalIds.has(id))])]
   }
   if(employeeReview)for(const item of snapshot.resources)if(item.kind==='role'&&choices.resources[item.localId]==='skip'){
    if(item.required)throw new WorkError('teloa/invalid-input','候选包的必需员工模板不能跳过。')
@@ -1250,7 +1267,7 @@ export class IndustryLoadService{
   // 知识、岗位、能力、计划与任务不改状态，只是随旧加载一起失去活跃血缘——与卸载的取舍一致。
   // 解除的是**持有实例的那一项**：本次加载自己就是继任加载时，被移除项的实例还挂在更早的加载上。
   const detachTargets=Object.entries(choices.resources).flatMap(([localId,choice])=>{
-   const item=choice==='detach'||connectorChanges&&choice==='candidate'?current.items.find(row=>row.localId===localId):undefined
+   const item=choice==='detach'||connectorChanges&&(choice==='candidate'||choice==='skip')?current.items.find(row=>row.localId===localId):undefined
    const table=item&&item.kind in detachTableByKind?detachTableByKind[item.kind as keyof typeof detachTableByKind]:undefined
    return item&&table?[{table,itemInstanceId:item.carriedFrom??item.instanceId}]:[]
   })
@@ -1326,7 +1343,7 @@ export class IndustryLoadService{
     }
    }
    const candidateFixed={id:candidateContentId,hash:candidate.hash}
-   const versionSelection=connectorChanges?await preparePackageConnectorChanges(db,ownerId,market,current,baseline.manifest,snapshot.resources,connectorChanges):undefined
+   const versionSelection=connectorChanges?await preparePackageConnectorChanges(db,ownerId,market,current,baseline.manifest,snapshot,connectorChanges):undefined
    const connectors=versionSelection?.items
    const employeePlans:{itemInstanceId:string;plan:EmployeeTemplatePlan}[]=[],employeeHolders:string[]=[]
    for(const {itemInstanceId,localId,holder,plan} of versionSelection?.employees??[]){

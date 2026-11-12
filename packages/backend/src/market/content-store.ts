@@ -212,6 +212,18 @@ export function industryContentSummary(input:{manifestPath:string;trust?:MarketS
 type ManifestResource={identity?:MarketResourceIdentity;taxonomy?:MarketTaxonomy;modelDependencies?:IndustryModelDependency[];id:string;kind:MarketResourceKind;title:string;localized?:Pick<LocalizedFields,'title'>;version:string;required:boolean;source:{kind:'local';path:string}|{kind:'public';id:string;version:string}}
 type IndustryManifest={purpose?:MarketPackagePurpose;identity?:MarketResourceIdentity;taxonomy?:MarketTaxonomy;format:IndustryPackageFormat;id:string;title:string;version:string;domain:string;scope:string;description:string;localized?:LocalizedFields;resources:ManifestResource[];relations:{kind:string;from:string;to:string}[];entrypoints:string[];applicationPresets?:PackageApplicationPreset[]}
 function id(value:unknown,label='资源标识'):string{if(!stableId(value))throw bad(label+'仅允许字母、数字和连字符。');return value}
+export function validateIndustryResourceRelations(input:unknown,resources:ReadonlyMap<string,{kind:MarketResourceKind}>){
+ if(!Array.isArray(input)||input.length>2000)throw bad('行业资源关联不能超过 2000 项。')
+ const seen=new Set<string>()
+ return input.map(input=>{
+  const value=exact(input,['kind','from','to']),kind=requiredText(value.kind,'关联类型',80),from=id(value.from),to=id(value.to)
+  const fromResource=resources.get(from),toResource=resources.get(to),allowed=relationTargets[kind]
+  if(!fromResource||!toResource)throw bad('行业资源关联指向不存在的资源。')
+  if(!allowed||fromResource.kind!=='role'||!allowed.includes(toResource.kind))throw bad('行业资源关联类型不匹配。')
+  const key=kind+':'+from+':'+to;if(seen.has(key))throw bad('行业资源关联重复。');seen.add(key)
+  return {kind,from,to}
+ })
+}
 export function validateManifest(input:unknown):IndustryManifest{
  const hasScope=isRecord(input)&&Object.hasOwn(input,'scope')
  const row=exact(input,['format','id','title','version','domain','scope','description','taxonomy','localized','resources','relations','entrypoints','identity','purpose','applicationPresets'])
@@ -239,15 +251,7 @@ export function validateManifest(input:unknown):IndustryManifest{
   const identities=[packageIdentity.identity,...resources.map(resource=>resource.identity!)].map(marketResourceIdentityKey)
   if(new Set(identities).size!==identities.length)throw bad('包与资源的稳定身份不能重复，请使用关联引用同一资源。')
  }
- if(!Array.isArray(row.relations)||row.relations.length>2000)throw bad('行业资源关联不能超过 2000 项。')
- const seen=new Set<string>(),relations=row.relations.map(input=>{
-  const value=exact(input,['kind','from','to']),kind=requiredText(value.kind,'关联类型',80),from=id(value.from),to=id(value.to)
-  const fromResource=byId.get(from),toResource=byId.get(to),allowed=relationTargets[kind]
-  if(!fromResource||!toResource)throw bad('行业资源关联指向不存在的资源。')
-  if(!allowed||fromResource.kind!=='role'||!allowed.includes(toResource.kind))throw bad('行业资源关联类型不匹配。')
-  const key=kind+':'+from+':'+to;if(seen.has(key))throw bad('行业资源关联重复。');seen.add(key)
-  return {kind,from,to}
- })
+ const relations=validateIndustryResourceRelations(row.relations,byId)
  if(!Array.isArray(row.entrypoints)||row.entrypoints.length>500)throw bad('行业入口不能超过 500 项。')
  const entrypoints=row.entrypoints.map(value=>id(value,'业务入口'))
  if(new Set(entrypoints).size!==entrypoints.length)throw bad('业务入口重复。')

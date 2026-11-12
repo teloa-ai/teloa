@@ -681,8 +681,9 @@ test('业务对话整体采用对象、视图、Skill、市场模块及包内连
   {...resource('workflow-role','role','资料核对员'),definition:{...employeeTemplate.definition,name:'资料核对员'}},
   {...resource('workflow-task','work-template','凭证核对任务'),definition:{format:'teloa.work-template/v1',id:'workflow-task',version:'1.0.0',
    title:'凭证核对任务',domain:'general',description:'核对凭证',requirements:['原始凭证'],output:'核对简报',skills:[]}},
-  {...resource('workflow-plan','plan','凭证核对计划'),definition:{format:'teloa.plan/v1',version:'1.0.0',title:'凭证核对计划',
+  {...resource('workflow-plan','plan','凭证核对计划'),required:false,definition:{format:'teloa.plan/v1',version:'1.0.0',title:'凭证核对计划',
    workTemplate:'workflow-task',dataScope:'当天凭证',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'Asia/Shanghai'}}},
+  {...resource('reference-notes','knowledge','参考说明'),required:false,source:{kind:'local',path:'reference-notes.md'},definition:'# 参考说明\n\n这是包内可选资料。'},
   {...resource('workflow-configuration','business-configuration','凭证配置'),definition:{format:'teloa.business-dashboard-resource/v1',
    id:'workflow-configuration',version:'1.0.0',configuration:configured.draft.candidate}},
  ]
@@ -693,7 +694,7 @@ test('业务对话整体采用对象、视图、Skill、市场模块及包内连
  const workflowContent=(await e.market.import({ownerId:owner,kind:'human'},{requestId:randomUUID(),kind:'industry-template',
   source:{kind:'upload',name:workflowManifest.title},manifestPath:'teloa.json',references:[],files:[
    {path:'teloa.json',bytes:encoder.encode(JSON.stringify(workflowManifest))},
-   ...workflowResources.map(row=>({path:row.source.path,bytes:encoder.encode(JSON.stringify(row.definition))})),
+   ...workflowResources.map(row=>({path:row.source.path,bytes:encoder.encode(typeof row.definition==='string'?row.definition:JSON.stringify(row.definition))})),
   ]})).content
  const activeConfiguration=(await configured.configuration.current(configured.actor,{scope}))!
  const workflowLoad=await e.loads.createForConfiguration(owner,{requestId:randomUUID(),contentId:workflowContent.id,contentHash:workflowContent.hash,
@@ -729,6 +730,63 @@ test('业务对话整体采用对象、视图、Skill、市场模块及包内连
  assert.equal(await count(owner),workflowCount+2)
  assert.equal((await current()).revision?.change.conversation?.sessionId,workflowEditor.agent.session.id)
  assert.deepEqual(await otherTeam(),originalOther)
+
+ const author=await chat('新增凭证复查员工模板、任务模板和自动化，核对后一起应用')
+ const localTask={format:'teloa.work-template/v1' as const,id:'local-recheck',version:'1.0.0',title:'凭证复查',domain:scope,description:'复查签名与原件',requirements:['凭证'],output:'复查说明',skills:[]}
+ const localPlan={format:'teloa.plan/v1' as const,version:'1.0.0',title:'每周复查凭证',workTemplate:localTask.id,dataScope:'已授权凭证',trigger:{kind:'schedule' as const,cadence:'weekly' as const,weekday:2,time:'11:00',timezone:'Asia/Shanghai' as const}}
+ const additions=[
+  {localId:'local-reviewer',entryId:null,create:{definition:{...employeeTemplate.definition,name:'凭证复查员'}}},
+  {localId:localTask.id,entryId:null,create:{definition:localTask}},
+  {localId:'local-recheck-plan',entryId:null,create:{definition:localPlan,links:[{kind:'role-work',from:'local-reviewer',to:'local-recheck-plan'}]}},
+ ]
+ const createSelection={loadId:effective.id,expectedMappingHash:effective.mappingHash,changes:additions},countBefore=await count(owner)
+ const save=await author.invoke('save',{title:'新增凭证复查资源',expectedRevision:0,changesJson:JSON.stringify({connectorAdoption:createSelection})})
+ const createArgs={draftId:save.draftId,expectedRevision:save.revision},createPreview=await author.invoke('preview',createArgs)
+ assert.deepEqual(createPreview.connectorChanges,await loadPage.previewConnectorAdoption(createSelection))
+ assert.ok(createPreview.connectorChanges.items.every((item:{beforeVersion:unknown})=>item.beforeVersion===null))
+ assert.equal(await count(owner),countBefore)
+ employee=true
+ try{assert.equal((await author.call('apply',{...createArgs,previewDigest:createPreview.previewDigest})).isError,true)}finally{employee=false}
+ assert.equal(await count(owner),countBefore)
+ const createCommand={...createArgs,previewDigest:createPreview.previewDigest},created=await author.invoke('apply',createCommand)
+ assert.deepEqual(await author.invoke('apply',createCommand),created)
+ const createdLoad=await loadPage.get(created.connectorAdoption.successorLoadId),local=createdLoad.items.find(item=>item.localId==='local-recheck-plan')!
+ assert.equal(createdLoad.contentId,workflowContent.id);assert.equal(createdLoad.contentHash,workflowContent.hash);assert.equal(local.required,false)
+ const scheduled=await plan.read(owner,createdLoad.id,local.instanceId)
+ assert.equal(scheduled.trigger.time,'11:00');assert.equal(scheduled.work.method,localTask.description)
+ const createdRevision=(await current()).revision!
+ assert.equal(createdRevision.change.conversation?.sessionId,author.agent.session.id)
+ assert.ok(createdRevision.snapshot.packages.some(pack=>pack.loadId===createdLoad.id&&pack.items.some(item=>item.localId===localTask.id)))
+
+ const removeSelection={loadId:createdLoad.id,expectedMappingHash:createdLoad.mappingHash,changes:[{localId:localTask.id,entryId:null,remove:true as const}]}
+ await assert.rejects(loadPage.previewConnectorAdoption(removeSelection),{code:'teloa/conflict'})
+ const remover=await chat('解除凭证复查任务、复查自动化、凭证核对计划和参考说明的当前采用并应用，保留历史')
+ removeSelection.changes.push({localId:local.localId,entryId:null,remove:true},{localId:'reference-notes',entryId:null,remove:true},
+  {localId:'workflow-plan',entryId:null,remove:true})
+ assert.equal((await loadPage.connectorCandidates(createdLoad.id)).items.find(item=>item.localId==='reference-notes')?.canRemove,true)
+ const removal=await remover.invoke('save',{title:'解除复查模板采用',expectedRevision:0,changesJson:JSON.stringify({connectorAdoption:removeSelection})})
+ const removeArgs={draftId:removal.draftId,expectedRevision:removal.revision},removePreview=await remover.invoke('preview',removeArgs)
+ assert.deepEqual(removePreview.connectorChanges,await loadPage.previewConnectorAdoption(removeSelection))
+ assert.ok(removePreview.connectorChanges.items.every((item:{version:unknown})=>item.version===null))
+ const removed=await remover.invoke('apply',{...removeArgs,previewDigest:removePreview.previewDigest})
+ const afterRemoval=await loadPage.get(removed.connectorAdoption.successorLoadId)
+ assert.ok(afterRemoval.items.every(item=>item.localId!==localTask.id&&item.localId!==local.localId))
+ assert.equal(afterRemoval.items.find(item=>item.localId==='reference-notes')?.status,'skipped')
+ assert.ok(afterRemoval.items.some(item=>item.localId==='local-reviewer'))
+ assert.deepEqual((await loadPage.get(createdLoad.id)).items.filter(item=>item.localId.startsWith('local-')),createdLoad.items.filter(item=>item.localId.startsWith('local-')))
+ assert.equal(await count(owner),countBefore+3)
+ assert.equal((await current()).revision?.change.conversation?.sessionId,remover.agent.session.id)
+ assert.deepEqual(await otherTeam(),originalOther)
+ const reactivate={loadId:afterRemoval.id,expectedMappingHash:afterRemoval.mappingHash,changes:[{localId:'reference-notes',entryId:null},{localId:'workflow-plan',entryId:null}]}
+ const restoreCandidates=await loadPage.connectorCandidates(afterRemoval.id)
+ for(const {localId} of reactivate.changes)assert.ok(restoreCandidates.items.find(item=>item.localId===localId)?.versions.some(row=>row.entryId===null))
+ const reactivation=await loadPage.previewConnectorAdoption(reactivate)
+ const {successor}=await loadPage.upgrade({requestId:randomUUID(),loadId:reactivate.loadId,expectedMappingHash:reactivate.expectedMappingHash,
+  candidateContentId:afterRemoval.contentId,choices:industryConnectorAdoptionChoices(reactivate.changes),connectorAdoption:{changes:reactivate.changes,previewHash:reactivation.previewHash}})
+ const originalPlan=successor.items.find(item=>item.localId==='workflow-plan')!
+ assert.equal(originalPlan.version,'1.0.0');assert.equal((await plan.read(owner,successor.id,originalPlan.instanceId)).trigger.time,'09:00')
+ assert.equal(successor.items.find(item=>item.localId==='reference-notes')?.status,'pending-adapter')
+ assert.equal(await count(owner),countBefore+3)
 })
 
 test('整包加载使用实际业务范围和事务提交授权，迟到撤权后同请求可安全重试',async t=>{

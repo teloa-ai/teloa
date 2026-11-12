@@ -17,6 +17,9 @@ export function isIndustryPackageWorkflowKind(kind:unknown):kind is 'work-templa
 export function isIndustryPackageVersionSelectionKind(kind:unknown){
  return kind==='role'||isIndustryPackageWorkflowKind(kind)||isIndustryPackageConnectorKind(kind)
 }
+export function isIndustryPackageAdoptionRemovalKind(kind:unknown){
+ return isIndustryPackageVersionSelectionKind(kind)||kind==='application'||kind==='knowledge'||kind==='skill'
+}
 export function isIndustryPinnedDefinitionKind(kind:unknown){
  return isIndustryPackageDefinitionKind(kind)||isIndustryPackageVersionSelectionKind(kind)
 }

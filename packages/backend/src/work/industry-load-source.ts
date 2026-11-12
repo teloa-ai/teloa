@@ -1,5 +1,5 @@
 import {WorkError,readIndustryDataSourceDefinition,type IndustryDefinitionSource,type IndustryModelDependency,type IndustryUpdateManifest} from '@teloa/contract'
-import {validateManifest,type MarketContentStore,type MarketResourceKind} from '../market/content-store.ts'
+import {validateManifest,type MarketContent,type MarketContentStore,type MarketResourceKind} from '../market/content-store.ts'
 import {industrySkillName,industrySkillNameDigest} from './industry-skill-name.ts'
 
 export type IndustryLoadSourceSnapshot={
@@ -19,6 +19,12 @@ export type IndustryLoadSource={
  content?:(owner:string,contentId:string)=>Promise<IndustryLoadContent>
 }
 
+export function industryManifestResourceAvailable(content:MarketContent,resource:IndustryUpdateManifest['resources'][number]):boolean{
+ return resource.source.kind==='local'
+  ?content.provides.some(item=>item.resourceId===resource.id&&item.kind===resource.kind&&item.version===resource.version)
+  :content.references.some(item=>item.resourceId===resource.id)
+}
+
 /** 只读取已持久化且复验过原始文件与公共引用的内容，不接收浏览器解析结果。 */
 export function createIndustryLoadSource(store:Pick<MarketContentStore,'get'>):IndustryLoadSource{
  return {
@@ -35,9 +41,7 @@ export function createIndustryLoadSource(store:Pick<MarketContentStore,'get'>):I
    const publicContents=new Map<string,ReturnType<MarketContentStore['get']>>()
    const resources=await Promise.all(manifest.resources.map(async resource=>{
     // 模型暂不可用只影响使用它的入口；加载保留声明，准备清单及执行前探针负责报告和阻断。
-    const available=resource.source.kind==='local'
-     ?content.provides.some(item=>item.resourceId===resource.id&&item.kind===resource.kind&&item.version===resource.version)
-     :content.references.some(item=>item.resourceId===resource.id)
+    const available=industryManifestResourceAvailable(content,resource)
     if(resource.required&&!available)throw new WorkError('teloa/source-unavailable','行业模板必需资源缺失：'+resource.title)
     // 这只是首页的展示称呼，不替代后续业务定义读取时的严格校验；正文还会在台账链路里按固定字节重验。
     let sourceNoun:string|undefined

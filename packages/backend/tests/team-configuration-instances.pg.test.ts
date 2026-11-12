@@ -27,6 +27,8 @@ import {listMarketLibraryAdoptions} from '../src/work/market-configuration-adopt
 import {ObjectConversationService} from '../src/work/object-conversations.ts'
 import {TaskRunService} from '../src/work/task-runs.ts'
 import {TaskService} from '../src/work/tasks.ts'
+import {IndustryTaskService} from '../src/work/industry-tasks.ts'
+import {IndustryPlanService} from '../src/work/industry-plans.ts'
 import {applicationPackage} from './fixtures/application-package.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
@@ -953,6 +955,70 @@ test('包内连接在资源页面批量换版、断线恢复、单项回退与�
  assert.equal(readExport('inspect-work').id,'inspect-work');assert.equal(readExport('inspect-work').version,'3.0.0')
  assert.equal(readExport('inspect-plan').workTemplate,'inspect-work');assert.equal(readExport('inspect-plan').version,'3.0.0')
  assert.equal((await f.market.get({ownerId:f.owner,kind:'human'},{contentId:roleContent.id})).hash,roleContent.hash)
+
+ const localWork={...workflow[0]!.definition,id:'local-review-work',domain:scope,title:'本地复查任务',description:'复查证据与处置结果'}
+ const localPlan={...workflow[1]!.definition,title:'本地复查计划',workTemplate:localWork.id}
+ const templates=[
+  {localId:'local-review-work',definition:localWork},
+  {localId:'local-review-plan',definition:localPlan,links:[{kind:'role-work',from:'inspector',to:'local-review-plan'}]},
+  {localId:'local-reviewer',definition:{...roleTemplate,name:'本地复查员'}},
+ ]
+ await open.click()
+ await page.getByText('新增包内模板',{exact:true}).click()
+ await page.getByRole('textbox',{name:'新增模板 JSON',exact:true}).fill(JSON.stringify(templates))
+ await page.getByRole('button',{name:'预览所选变更（3）',exact:true}).click()
+ await page.getByRole('region',{name:'包内资源版本预览',exact:true}).waitFor()
+ assert.equal((await api.get(workflowAdoption.id)).status,'active')
+ await page.getByRole('button',{name:'确认切换版本',exact:true}).click()
+ await page.locator('main[data-load="'+workflowAdoption.id+'"]').waitFor({state:'detached'})
+ if(upgradeFailure)throw upgradeFailure
+ const localLoad=(await api.list()).find(row=>row.contentId===newRoleContent.id)!,localItem=localLoad.items.find(item=>item.localId==='local-review-plan')!
+ const localDefinition=await planTemplates.read(f.owner,localLoad.id,localItem.instanceId)
+ assert.equal(localDefinition.work.method,localWork.description);assert.equal(localLoad.templateVersion,workflowAdoption.templateVersion)
+ const localVersion=(await f.current()).revision!
+ const localShare=await buildCompleteBusinessPackage({...await complete.read(scope),packageId:'local-template-export',packageVersion:'1.0.0',
+  title:'本地复查组合',description:'包含新增的复查模板'})
+ const localImport=await contents.importIndustry(localShare.item)
+ const localContent=await f.market.get({ownerId:f.owner,kind:'human'},{contentId:localImport.contentStorage!.contentId})
+ assert.ok(localContent.provides.some(row=>row.resourceId===localWork.id));assert.ok(localContent.provides.some(row=>row.resourceId==='local-reviewer'))
+ assert.ok((localContent.metadata.relations as {kind:string;from:string;to:string}[]).some(link=>link.kind==='role-work'&&link.to==='local-review-plan'))
+
+ const newPackageContent=(await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'检查员团队 4.0'},
+  manifestPath:'teloa.json',files:newRoleContent.files.map(row=>row.path==='teloa.json'?file('teloa.json',{...nextManifest,version:'4.0.0'}):{path:row.path,bytes:row.bytes}),references:[]})).content
+ const {successor:upgradedLocal}=await api.upgrade({requestId:randomUUID(),loadId:localLoad.id,expectedMappingHash:localLoad.mappingHash,candidateContentId:newPackageContent.id,
+  choices:{resources:{inspector:'keep','inspect-work':'keep','inspect-plan':'keep'},roles:{},relations:'candidate',entrypoints:'candidate',positioning:'candidate'}})
+ const upgradedPlan=upgradedLocal.items.find(item=>item.localId===localItem.localId)!
+ assert.deepEqual(upgradedPlan.definitionSource,localItem.definitionSource)
+ assert.equal((await planTemplates.read(f.owner,upgradedLocal.id,upgradedPlan.instanceId)).work.method,localWork.description)
+ await page.goto('http://127.0.0.1/?load='+upgradedLocal.id)
+ await page.locator('main[data-load="'+upgradedLocal.id+'"]').waitFor()
+
+ await open.click()
+ for(const title of ['本地复查任务','本地复查计划'])await page.getByRole('combobox',{name:title,exact:true}).selectOption('remove')
+ await page.getByRole('button',{name:'预览所选变更（2）',exact:true}).click()
+ await page.getByRole('region',{name:'包内资源版本预览',exact:true}).waitFor()
+ await page.getByRole('button',{name:'确认切换版本',exact:true}).click()
+ await page.locator('main[data-load="'+upgradedLocal.id+'"]').waitFor({state:'detached'})
+ if(upgradeFailure)throw upgradeFailure
+ const removedLoad=(await api.list()).find(row=>row.contentId===newPackageContent.id)!
+ assert.ok(!removedLoad.items.some(item=>item.localId===localWork.id||item.localId===localItem.localId))
+ const restoreLocal=await restore.preview(scope,localVersion.version)
+ assert.deepEqual(restoreLocal.blockers,[])
+ await restore.confirm(restoreLocal)
+ const restoredLoad=(await api.list()).find(row=>row.contentId===newRoleContent.id)!,restoredPlan=restoredLoad.items.find(row=>row.localId===localItem.localId)!
+ assert.deepEqual(restoredPlan.definitionSource,localItem.definitionSource)
+ assert.equal((await planTemplates.read(f.owner,restoredLoad.id,restoredPlan.instanceId)).work.method,localWork.description)
+ const newTask=await new IndustryTaskService(pool,identity,workTemplates,new TaskService(pool,identity)).create(f.owner,{
+  requestId:randomUUID(),loadId:restoredLoad.id,itemInstanceId:restoredLoad.items.find(item=>item.localId===localWork.id)!.instanceId,
+  goal:'完成本地证据复查',inputs:['核对记录'],
+ })
+ assert.equal(newTask.source.method,localWork.description)
+ const currentWorker=await new RoleService(pool,identity).get(f.owner,enabled.id);assert.ok(currentWorker)
+ const automation=await new IndustryPlanService(pool,identity,planTemplates,new PlanService(pool,identity,f.market)).create(f.owner,{
+  requestId:randomUUID(),loadId:restoredLoad.id,itemInstanceId:restoredPlan.instanceId,goal:'复查工单证据',delivery:'提交复查说明',
+  roleId:currentWorker.id,expectedRoleVersion:currentWorker.version,trigger:localDefinition.trigger,notificationPolicy:'attention',
+ })
+ assert.equal(automation.plan.state,'paused');assert.equal(automation.source.work.method,localWork.description)
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[])
 })
 
