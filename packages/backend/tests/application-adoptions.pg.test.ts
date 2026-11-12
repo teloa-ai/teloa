@@ -92,13 +92,20 @@ test('批量采用固定定义，配置回退不迁移连接账号或权限；�
 test('实际采用决定必需应用就绪及新工作授权集合，已配置旧版本不冒充新版本',async()=>{
  const f=await fixture(),old=await f.connect();await f.grant([applicationGrantRule(old)]);const db=await pool.connect()
  const ready=()=>applicationReadinessForLoad(db,f.owner,f.load.id,f.market)
+ const candidates=async()=>{
+  const role=(await f.roles.get(f.owner,f.role.id))!
+  return (await f.app.conversationTargetCandidates(f.owner,{sessionId:randomUUID(),employee:{roleId:role.id,roleVersion:role.version}})).candidates.map(item=>item.id).sort()
+ }
  try{
-  assert.ok(Object.values(await ready()).every(r=>r.ready));await f.change();assert.ok(Object.values(await ready()).every(r=>!r.ready))
+  assert.ok(Object.values(await ready()).every(r=>r.ready));assert.deepEqual(await candidates(),old.map(g=>g.connectionId).sort())
+  await f.change();assert.ok(Object.values(await ready()).every(r=>!r.ready));assert.deepEqual(await candidates(),[])
   await assert.rejects(prepareRoleApplicationRules(db,f.owner,f.role.id,[applicationGrantRule(old)],f.market),{code:'teloa/dependency-unavailable'})
   const next=await f.connect(f.next),rules=[applicationGrantRule([...old,...next])];await f.grant(rules)
   assert.ok(Object.values(await ready()).every(r=>r.ready));assert.deepEqual(applicationOperationGrants(await prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market)).map(g=>g.connectionId).sort(),next.map(g=>g.connectionId).sort())
+  assert.deepEqual(await candidates(),next.map(g=>g.connectionId).sort())
   const selected:ApplicationAdoptionSource={kind:'select',changes:f.load.items.filter(i=>i.kind==='application').map(i=>({loadId:f.load.id,itemInstanceId:i.instanceId,libraryEntryId:null}))};await f.change(selected)
   assert.deepEqual(applicationOperationGrants(await prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market)).map(g=>g.connectionId).sort(),old.map(g=>g.connectionId).sort())
+  assert.deepEqual(await candidates(),old.map(g=>g.connectionId).sort())
  }finally{db.release()}
 })
 
@@ -106,7 +113,8 @@ test('必需应用的新工作按项目目标检查就绪，项目选择不能�
  const f=await fixture(1),first=await f.connect(),second=await f.connect(),rules=[applicationGrantRule([...first,...second])];await f.grant(rules)
  const db=await pool.connect(),targets=second.map(g=>({application:g.application,connectionId:g.connectionId}))
  try{
-  await assert.rejects(prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market),{code:'teloa/dependency-unavailable'},'没有默认时两个合法目标不能猜测')
+  await assert.rejects(prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market),
+   error=>error instanceof WorkError&&error.code==='teloa/conflict'&&error.details?.reason==='application-target-required','没有默认时两个合法目标应要求选择')
   assert.ok(await prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market,targets))
   await f.app.saveDefault(f.owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:f.role.id},connectionId:first[0]!.connectionId})
   assert.ok(await prepareRoleApplicationRules(db,f.owner,f.role.id,rules,f.market,targets))

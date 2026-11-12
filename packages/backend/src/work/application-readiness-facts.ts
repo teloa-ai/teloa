@@ -2,7 +2,7 @@ import {storedApplicationProxyCredential} from './application-proxy-credentials.
 import {storedApplicationProgramPermission} from './application-program-permissions.ts'
 import type {PoolClient} from 'pg'
 import {WorkError,applicationKey,applicationSubjectKey,readApplicationConnection,readApplicationCredential,readApplicationBinding,readApplicationDefault,readApplicationMcpCatalog,applicationOperationGrants,type ApplicationDefinition} from '@teloa/contract'
-import {assertApplicationGrantFacts} from './application-access.ts'
+import {applicationBindingUnavailable,assertApplicationGrantFacts} from './application-access.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
 import {storedApplicationSelection} from './application-selections.ts'
 import {applicationAdoptionHash} from './application-adoption-state.ts'
@@ -28,13 +28,27 @@ export async function applicationReadinessFacts(db:PoolClient,owner:string,roleI
  const proxyCredentials=new Map<string,ReturnType<typeof storedApplicationProxyCredential>['credential']>(raw.proxyCredentials.map((r:any)=>{const p=storedApplicationProxyCredential(r);return [p.credential.connectionId,p.credential]}))
  const programPermissions=new Map<string,ReturnType<typeof storedApplicationProgramPermission>>(raw.programPermissions.map((r:any)=>{const p=storedApplicationProgramPermission(r);return [p.connectionId,p]}))
  function ready(roleId:string,app:ApplicationDefinition,selection?:{connectionIds:readonly string[];defaultConnectionId:string|null}):boolean{
-  const selected=selection??selections.get(roleId) as ReturnType<typeof storedApplicationSelection>|undefined,grant=grants.get(roleId) as ReturnType<typeof readRoleToolGrant>|undefined,permitted=applicationOperationGrants(grant?.state==='active'?grant.rules:[]).filter(g=>g.application===applicationKey(app)&&(!selected||selected.connectionIds.includes(g.connectionId))),valid:typeof permitted=[]
-  for(const g of permitted){const c=connections.get(g.connectionId) as ReturnType<typeof readApplicationConnection>|undefined,b=bindings.get('employee:'+roleId+':'+g.connectionId) as ReturnType<typeof readApplicationBinding>|undefined,k=b?.credentialId?credentials.get(b.credentialId) as ReturnType<typeof readApplicationCredential>|undefined:undefined
-   if(!c||!b||applicationAdoptionHash(c.definition)!==applicationAdoptionHash(app))continue
-   try{assertApplicationGrantFacts(c,{kind:'employee',id:roleId},b,k??null,[g],catalogs.get(b.id) as ReturnType<typeof readApplicationMcpCatalog>|undefined??null,proxyCredentials.get(c.id),programPermissions.get(c.id));valid.push(g)}catch(error){if(!(error instanceof WorkError)||!['teloa/dependency-unavailable','teloa/unavailable','teloa/forbidden','teloa/invalid-input'].includes(error.code))throw error}
+  const selected=selection??selections.get(roleId) as ReturnType<typeof storedApplicationSelection>|undefined
+  const grant=grants.get(roleId) as ReturnType<typeof readRoleToolGrant>|undefined,key=applicationKey(app),definitionHash=applicationAdoptionHash(app)
+  const permitted=applicationOperationGrants(grant?.state==='active'?grant.rules:[]).filter(g=>g.application===key&&(!selected||selected.connectionIds.includes(g.connectionId)))
+  const preferred=selection?selection.defaultConnectionId:defaults.find((d:ReturnType<typeof readApplicationDefault>)=>d.subject.kind==='employee'&&d.subject.id===roleId&&d.application===key)?.connectionId
+  const ids=preferred?[preferred]:[...new Set(permitted.map(g=>g.connectionId))]
+  let found=false
+  for(const id of ids){
+   const c=connections.get(id) as ReturnType<typeof readApplicationConnection>|undefined
+   const b=bindings.get('employee:'+roleId+':'+id) as ReturnType<typeof readApplicationBinding>|undefined
+   const credential=b?.credentialId?credentials.get(b.credentialId) as ReturnType<typeof readApplicationCredential>|undefined:undefined
+   const allowed=permitted.filter(g=>g.connectionId===id)
+   if(!c||!b||!allowed.length||applicationAdoptionHash(c.definition)!==definitionHash||
+    app.capabilities.kind==='mcp'&&app.capabilities.requiredTools.some(name=>!allowed.some(g=>g.operation===name)))continue
+   try{
+    assertApplicationGrantFacts(c,{kind:'employee',id:roleId},b,credential??null,allowed,
+     catalogs.get(b.id) as ReturnType<typeof readApplicationMcpCatalog>|undefined??null,proxyCredentials.get(c.id),programPermissions.get(c.id))
+   }catch(error){if(!applicationBindingUnavailable(error))throw error;continue}
+   if(found)return false
+   found=true
   }
-  const ids=[...new Set(valid.map(g=>g.connectionId))],preferred=selection?selection.defaultConnectionId:defaults.find((d:ReturnType<typeof readApplicationDefault>)=>d.subject.kind==='employee'&&d.subject.id===roleId&&d.application===applicationKey(app))?.connectionId,target=preferred??(ids.length===1?ids[0]:undefined)
-  return !!target&&ids.includes(target)&&(app.capabilities.kind!=='mcp'||app.capabilities.requiredTools.every(name=>valid.some(g=>g.connectionId===target&&g.operation===name)))
+  return found
  }
  return {digest:applicationAdoptionHash(raw),ready}
 }

@@ -74,6 +74,14 @@ export function localizeWorkError(locale: string, error: unknown): string {
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='project-archived')return translateMessage(locale,'project.newWorkArchived')
   if(codeOf(error)==='teloa/forbidden'&&detailsFieldOf(error,'reason')==='project-member-required')return translateMessage(locale,'error.projectMemberRequired')
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='builder-scope-unconfigured')return translateMessage(locale,'business.builder.unconfigured')
+  if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='application-target-required'){
+    const title=detailsFieldOf(error,'title')
+    if(typeof title==='string'&&title.length<=120)
+      return locale.startsWith('zh')?`请为本次任务选择「${title}」的应用连接。`:`Choose a connection for “${title}” in this task.`
+  }
+  if(detailsFieldOf(error,'configuredTarget')==='selected'||detailsFieldOf(error,'configuredTarget')==='default')
+    return locale.startsWith('zh')?'指定或默认应用连接当前不可用。请核对该连接的账号绑定和工具许可，或为本次任务选择其他目标。':
+      'The selected or default connection is unavailable. Check its account binding and tool permissions, or choose a target for this task.'
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='market-connection-active-work')
     return locale.startsWith('zh')?'此连接仍有任务在使用。请等待这些任务结束后再切换版本。':'Wait for tasks using this connection to finish before switching versions.'
   if(codeOf(error)==='teloa/conflict'&&detailsFieldOf(error,'reason')==='plugin-version-conflict'){

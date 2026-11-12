@@ -7,13 +7,13 @@ import css from './ProjectApplicationTargets.module.css'
 export type ApplicationTargetEditorConfiguration={id:string;version:number;targets:ApplicationTarget[];basisVersion?:number}
 export type ApplicationTargetEditorView={configuration:ApplicationTargetEditorConfiguration;candidates:ApplicationConnection[]}
 export type ApplicationTargetEditorApi={get:(id:string)=>Promise<ApplicationTargetEditorView>;pending:()=>{id:string}|undefined;change:(configuration:ApplicationTargetEditorConfiguration)=>Promise<unknown>;retry:()=>Promise<unknown>}
-type Props={api:ApplicationTargetEditorApi;id:string;kind:'project'|'task';unavailable:boolean;basisVersion?:number}
+type Props={api:ApplicationTargetEditorApi;id:string;kind:'project'|'task';unavailable:boolean;basisVersion?:number;changed?:()=>void}
 export function ApplicationTargetsEditor(props:Props){
  const {api,id}=props,origin=useRef({api,id,key:0})
  if(origin.current.api!==api||origin.current.id!==id)origin.current={api,id,key:origin.current.key+1}
  return <TargetPanel key={origin.current.key} {...props}/>
 }
-function TargetPanel({api,id,kind,unavailable,basisVersion}:Props){
+function TargetPanel({api,id,kind,unavailable,basisVersion,changed}:Props){
  const {locale}=useI18n(),c=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
  const [open,setOpen]=useState(false),[view,setView]=useState<ApplicationTargetEditorView>(),[draft,setDraft]=useState<ApplicationTargetEditorConfiguration>(),[error,setError]=useState<unknown>(),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(false)
  const live=useRef(true),sequence=useRef(0),saving=useRef(false)
@@ -26,7 +26,7 @@ function TargetPanel({api,id,kind,unavailable,basisVersion}:Props){
  }
  useEffect(()=>{if(open&&(!view||basisVersion!==undefined&&view.configuration.basisVersion!==undefined&&basisVersion>view.configuration.basisVersion))void refresh()},[open,api,id,basisVersion])
  const run=async(action:()=>Promise<unknown>)=>{if(saving.current)return;saving.current=true;setBusy(true);setError(undefined);setNotice(false);sequence.current++
-  try{await action();if(live.current){await refresh(true);setNotice(true)}}catch(cause){if(live.current)setError(cause)}finally{saving.current=false;if(live.current)setBusy(false)}
+  try{await action();if(live.current){changed?.();await refresh(true);if(live.current)setNotice(true)}}catch(cause){if(live.current)setError(cause)}finally{saving.current=false;if(live.current)setBusy(false)}
  }
  const blocked=busy||loading||!!pending||damaged||unavailable,stale=!!draft&&!!view&&(draft.version!==view.configuration.version||draft.basisVersion!==view.configuration.basisVersion||basisVersion!==undefined&&draft.basisVersion!==undefined&&basisVersion>draft.basisVersion)
  const keys=[...new Set([...(view?.candidates.map(item=>applicationKey(item.definition))??[]),...(draft?.targets.map(item=>item.application)??[])])].sort()

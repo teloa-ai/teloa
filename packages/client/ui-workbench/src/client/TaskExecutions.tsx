@@ -73,7 +73,7 @@ async function readRunControl(api:WorkControlApi,run:RunView):Promise<RunControl
  if(candidate.reason!=='unaccepted'||run.state!=='prepared')return {kind:'blocked',hint:'planWork.runRecovery.notReady'}
  return {kind:'paused',control,candidates}
 }
-type TaskExecutionsProps={taskId:string;taskVersion:number;taskState:string;assigned:boolean;changed:()=>void;api:TaskRunApi;controls?:WorkControlApi|undefined;open:(sessionId:string)=>Promise<void>;face?:'timeline';onRuns?:(rows:RunView[],verified:boolean)=>void}
+type TaskExecutionsProps={taskId:string;taskVersion:number;taskState:string;assigned:boolean;changed:()=>void;api:TaskRunApi;controls?:WorkControlApi|undefined;open:(sessionId:string)=>Promise<void>;face?:'timeline';onRuns?:(rows:RunView[],verified:boolean)=>void;applicationTargetRevision?:number}
 type SourceTaskControl={control:WorkControl;task:WorkSourceTaskResume}
 /** 查看只读元数据；本人点击后才恢复同一任务接收更新，不准备或启动旧执行。 */
 export async function readSourceTaskControl(api:WorkControlApi,run:RunView,taskVersion:number,locale='zh-CN'):Promise<SourceTaskControl>{
@@ -93,7 +93,7 @@ export function TaskExecutions(props:TaskExecutionsProps){
  if(origin.current.api!==props.api||origin.current.controls!==props.controls)origin.current={api:props.api,controls:props.controls,epoch:origin.current.epoch+1}
  return <TaskExecutionsPanel key={JSON.stringify([props.taskId,props.taskVersion,origin.current.epoch])} {...props}/>
 }
-function TaskExecutionsPanel({taskId,taskVersion,taskState,assigned,api,controls,open,changed,face,onRuns}:TaskExecutionsProps){
+function TaskExecutionsPanel({taskId,taskVersion,taskState,assigned,api,controls,open,changed,face,onRuns,applicationTargetRevision}:TaskExecutionsProps){
  const {locale,t,dateTime}=useI18n()
  const publishPreparation=useContext(TaskRunPreparationContext),mounted=useRef(true)
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
@@ -140,7 +140,7 @@ function TaskExecutionsPanel({taskId,taskVersion,taskState,assigned,api,controls
   setReadinessChecking(true)
   void api.readiness(taskId,taskVersion).then(()=>{if(live)setReadinessReady(true)},cause=>{if(live)setReadinessIssue(readinessFailure(cause))}).finally(()=>{if(live)setReadinessChecking(false)})
   return()=>{live=false}
- },[canPrepare,taskId,taskVersion,api,locale,readinessRevision])
+ },[canPrepare,taskId,taskVersion,api,locale,readinessRevision,applicationTargetRevision])
  const now=Date.now()
  const budgetExhaustion=limitFailure?.taskId===taskId&&limitFailure.taskVersion===taskVersion?limitFailure.details:undefined
  const lastProgress=useRef(''),onRunsRef=useRef(onRuns);onRunsRef.current=onRuns

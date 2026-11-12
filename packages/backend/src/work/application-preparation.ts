@@ -46,8 +46,9 @@ export function applicationPreparationChecks(input:unknown){
      if(!available.length)return 'no-tools'
      if(c.definition.capabilities.requiredTools.some(name=>!available.some(t=>t.name===name)))return 'required-tools'
     }
-    const valid=operations.filter(g=>g.connectionId===c.id).filter(g=>{try{assertApplicationGrantFacts(c,subject,b,credential??null,[g],catalog,proxy,programs.get(c.id));return true}catch(error){if(expected(error))return false;throw error}})
-    if(!valid.length||c.definition.capabilities.kind==='mcp'&&c.definition.capabilities.requiredTools.some(name=>!valid.some(g=>g.operation===name)))return 'operations'
+    const allowed=operations.filter(g=>g.connectionId===c.id)
+    if(!allowed.length||c.definition.capabilities.kind==='mcp'&&c.definition.capabilities.requiredTools.some(name=>!allowed.some(g=>g.operation===name)))return 'operations'
+    try{assertApplicationGrantFacts(c,subject,b,credential??null,allowed,catalog,proxy,programs.get(c.id))}catch(error){if(expected(error))return 'operations';throw error}
     return 'ready'
    }
    return {id:c.id,name:c.name,selected,state:state()}

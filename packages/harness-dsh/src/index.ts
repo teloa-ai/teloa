@@ -954,7 +954,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   let projectVerified:ReturnType<typeof createProjectMemoryVerifiedAdapter>|undefined
   let settleOwnerArtifact:((actor:string,run:import('@teloa/backend').TaskRun)=>Promise<void>)|undefined
   let readCompletedInteraction:Parameters<TaskRunService['enableCompletedInteractions']>[0]|undefined
-  const runService=async()=>{const api=new TaskRunService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},(actor,id)=>service.bySession(actor,id),{ownerPlans,allowedTools:[],onSettled:async(actor,run)=>{
+  const runService=async()=>{const api=new TaskRunService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()},(actor,id)=>service.bySession(actor,id),{ownerPlans,ownerApplications:true,allowedTools:[],onSettled:async(actor,run)=>{
     try{if(!residentWork)throw new WorkError('teloa/unavailable','受控工作服务尚未就绪。');await residentWork.settleRun(actor,run);if(projectRuntimeHost&&projectVerified){const source=await projectVerified.forRun(run);if(source)await projectRuntimeHost.ingest(source)}}catch(error){ctx.logger.warn('Teloa 工作交付待核对：%s',error instanceof WorkError?error.code:'teloa/unavailable')}
     try{await settleOwnerArtifact?.(actor,run)}catch(error){ctx.logger.warn('Teloa 本人成果待核对：%s',error instanceof WorkError?error.code:'teloa/unavailable')}
     try{
