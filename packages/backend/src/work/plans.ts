@@ -1,6 +1,7 @@
 import {activateRestoredPlan} from './plan-configuration-activation.ts'
 import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationPlanScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
+import type {IndustryLoadManagement} from './industry-loads.ts'
 import {readOwnerPlanSource,readStoredOwnerPlan,createOwnerPlan,changeOwnerPlan,configureOwnerPlan} from './owner-plans.ts'
 import type {OwnerPlanAuthority,OwnerPlanGrant} from './owner-plan-authority.ts'
 import type {OwnerPlanFields,WorkExecutor} from '@teloa/contract'
@@ -199,7 +200,11 @@ export class PlanService{
   const source=planIndustrySource(row.plan,{...row.source,created_at:new Date(row.source.created_at)}),selected=readPlanIndustrySelection(row.plan)??{loadId:source.loadId,itemInstanceId:source.itemInstanceId,snapshotDigest:row.source.snapshot_digest}
   await new PlanIndustrySelectionVerifier(client,ownerId).verify(source,row.source.snapshot_digest,selected,true)
  }
- async list(ownerId:string,input:unknown):Promise<PersistentPlan[]>{owner(ownerId);object(input,[]);return (await this.pool.query('select * from teloa_plans where owner_id=$1 order by created_at,id',[ownerId])).rows.map(readStoredPlan)}
+ async list(ownerId:string,input:unknown,scope?:string):Promise<PersistentPlan[]>{
+  owner(ownerId);object(input,[])
+  return (await this.pool.query(`select * from teloa_plans where owner_id=$1
+   and ($2::text is null or scope=$2 and ($2<>'general' or source->>'kind'<>'market-content')) order by created_at,id`,[ownerId,scope??null])).rows.map(readStoredPlan)
+ }
  /** 宿主调度目录逐行报告坏记录，不改变客户端 list 的完整读取约束。 */
  async schedulerPlans(ownerId:string,input:unknown):Promise<{items:PersistentPlan[];errors?:{planId:string;code:'teloa/storage-corrupt'}[];cursor?:{id:string}}>{
   owner(ownerId);const value=object(input,['limit','cursor'])
@@ -220,9 +225,10 @@ export class PlanService{
   const errors=entries.flatMap(entry=>entry.error?[entry.error]:[])
   return {items:entries.flatMap(entry=>entry.plan?[entry.plan]:[]),...(errors.length?{errors}:{}),...(rows.length>limit?{cursor:{id:entries.at(-1)!.id}}:{})}
  }
- async get(ownerId:string,input:unknown):Promise<PersistentPlan>{
+ async get(ownerId:string,input:unknown,scope?:string,db:Pick<PoolClient,'query'>=this.pool):Promise<PersistentPlan>{
   owner(ownerId);const row=object(input,['planId']);if(!uuid(row.planId))throw invalid()
-  const found=(await this.pool.query('select * from teloa_plans where id=$1 and owner_id=$2',[row.planId,ownerId])).rows[0]
+  const found=(await db.query(`select * from teloa_plans where id=$1 and owner_id=$2
+   and ($3::text is null or scope=$3 and ($3<>'general' or source->>'kind'<>'market-content'))`,[row.planId,ownerId,scope??null])).rows[0]
   if(!found)throw new WorkError('teloa/forbidden','持续计划不存在或不属于当前本人。')
   return readStoredPlan(found)
  }
@@ -231,13 +237,22 @@ export class PlanService{
   * 系统计划由服务端随员工在岗自动建出（`auto-dream-plans.ts`），且按 `changeInTransaction` 的判据不能归档，
   * 手工建出来的一条会删不掉。服务端自建走 `createInTransaction`，不经这道门。
   */
- async create(ownerId:string,input:unknown):Promise<PersistentPlan>{
+ async create(ownerId:string,input:unknown,management?:IndustryLoadManagement):Promise<PersistentPlan>{
   owner(ownerId)
   if(isRecord(input)&&isRecord(input.source)&&input.source.kind==='system-digest')throw new WorkError('teloa/forbidden','Auto Dream 的系统计划随员工在岗自动建立，不能手工新建。')
   if(isRecord(input)&&isRecord(input.fields)&&readTaskCompletionPolicy(input.fields.completionPolicy).kind==='verified')throw new WorkError('teloa/forbidden','自动结项策略须由本人明确确认。')
+  if(management){
+   const value=createInput(input)
+   if(value.fields.scope!==management.scope||value.source.kind!=='manual')throw new WorkError('teloa/forbidden','只能在当前会话所属范围内新建计划。')
+   await management.assertCurrent()
+  }
   const client=await this.pool.connect()
   try{await client.query('begin')
-   const plan=await this.createInTransaction(client,ownerId,input);await client.query('commit');return plan
+   const finalChecks:WorkAccessLease[]=[]
+   const plan=await this.createInTransaction(client,ownerId,input,undefined,management?{requireScopedRole:true,finalChecks}:undefined)
+   await management?.assertCurrent(client)
+   for(const check of finalChecks)check.assertCurrent()
+   await client.query('commit');return plan
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
  /** 仅本人专用RPC装配持有authority；未知回包先读原创建回执。 */
@@ -256,7 +271,7 @@ export class PlanService{
    const result=await this.createInTransaction(db,ownerId,input,lease,{configurationChange,finalChecks});await finishTeamConfigurationChange(db,configurationChange,{kind:'plan-create',requestId:value.requestId},result.createdAt);for(const check of finalChecks)check.assertCurrent();lease.assertCurrent();await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
- async createInTransaction(client:PoolClient,ownerId:string,input:unknown,confirmed?:WorkAccessLease,options?:{pausedEmployeeDraft?:true;configurationChange?:TeamConfigurationChangeSet;finalChecks?:WorkAccessLease[]}):Promise<PersistentPlan>{
+ async createInTransaction(client:PoolClient,ownerId:string,input:unknown,confirmed?:WorkAccessLease,options?:{pausedEmployeeDraft?:true;configurationChange?:TeamConfigurationChangeSet;finalChecks?:WorkAccessLease[];requireScopedRole?:true}):Promise<PersistentPlan>{
    owner(ownerId);const value=createInput(input)
    // 系统计划的来源身份必须就是它负责的那位员工：不一致会让每日小结的运行判据与闸永远判不出来。
    if(value.source.kind==='system-digest'&&value.source.roleId!==value.fields.roleId)throw invalid()
@@ -281,6 +296,7 @@ export class PlanService{
    await this.verifySource(ownerId,value.source,client)
    const role=(await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for share',[value.fields.roleId,ownerId])).rows[0] as Record<string,unknown>|undefined
    if(!role)throw new WorkError('teloa/forbidden','负责员工不存在或不属于当前本人。')
+   if(options?.requireScopedRole&&!readStoredRole(role).scopes.includes(value.fields.scope))throw new WorkError('teloa/forbidden','负责人未配置到当前业务。')
    let assignment:WorkAccessLease
    if(options?.pausedEmployeeDraft){
     // 宿主只能保存固定市场来源的暂停员工计划；此分支不授予任务、群报告或执行许可。
@@ -297,10 +313,16 @@ export class PlanService{
    await finishTeamConfigurationChange(client,configurationChange,{kind:'plan-create',requestId:value.requestId},now)
    confirmed?.assertCurrent();admission.assertCurrent();return readStoredPlan(inserted)
  }
- async change(ownerId:string,input:unknown):Promise<PersistentPlan>{
-  owner(ownerId);const client=await this.pool.connect()
+ async change(ownerId:string,input:unknown,management?:IndustryLoadManagement):Promise<PersistentPlan>{
+  owner(ownerId);await management?.assertCurrent();const client=await this.pool.connect()
   try{await client.query('begin')
-   const plan=await this.changeInTransaction(client,ownerId,input);await client.query('commit');return plan
+   if(management)await this.get(ownerId,{planId:isRecord(input)?input.planId:undefined},management.scope,client)
+   const finalChecks:WorkAccessLease[]=[]
+   const plan=await this.changeInTransaction(client,ownerId,input,undefined,management?{finalChecks}:undefined)
+   if(management&&plan.scope!==management.scope)throw new WorkError('teloa/forbidden','只能在当前会话所属范围内修改计划。')
+   await management?.assertCurrent(client)
+   for(const check of finalChecks)check.assertCurrent()
+   await client.query('commit');return plan
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
  /**

@@ -4,8 +4,10 @@ import {mkdtemp,writeFile,readFile,rm,realpath} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
 import {randomUUID,createHash} from 'node:crypto'
+import {WorkError} from '@teloa/contract'
 import {build} from 'vite'
 import {PostgreSqlContainer} from '@testcontainers/postgresql'
+import type {PoolClient} from 'pg'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
@@ -23,6 +25,7 @@ import {createSkillInstallationsHandler} from '../../harness-dsh/src/skill-insta
 import {createMarketContentHandler} from '../../harness-dsh/src/market-content.ts'
 import {createMarketLibraryHandler} from '../../harness-dsh/src/market-library.ts'
 import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
+import {readSkillInstallDirectory} from '../../harness-dsh/src/skill-install-directory.ts'
 // @ts-expect-error 工作树内真实浏览器驱动。
 import {loadPlaywright,launchOptions} from '../../client/ui-workbench/tests/fixtures/load-playwright.mjs'
 
@@ -45,14 +48,35 @@ test('完整市场技能页：真实原生安装、多团队实际采用版本�
  const a=await team('research','研究团队'),b=await team('operations','运营团队')
  const files=new ManagedSkillFiles(join(temp,'skills'),async path=>{const text=await readFile(join(path,'SKILL.md'),'utf8');assert.match(text,/name: method/);return {name:'method',description:'固定方法',modelInvocable:true,userInvocable:true,bodyHash:sha(text.slice(text.indexOf('\n---\n')+5))}},()=>{})
  const reader=new SkillInstallSource(market,loads),installer=new SkillInstallationService(pool,identity,reader,files)
+ const skillHandler=createSkillInstallationsHandler(owner,async()=>installer),libraryHandler=createMarketLibraryHandler(owner,async()=>library),loadHandler=createIndustryLoadsHandler(owner,async()=>loads)
  const install=async(source:SkillInstallSourceInput)=>{const preview=await installer.preview(owner,{source});return (await installer.install(owner,{requestId:randomUUID(),source,expectedBundleHash:preview.bundleHash,expectedTrustHash:preview.trustHash})).installation}
- const old=await install({kind:'industry',loadId:a.id,itemInstanceId:a.items[0]!.instanceId});assert.equal((await install({kind:'industry',loadId:b.id,itemInstanceId:b.items[0]!.instanceId})).id,old.id)
+ const teamSource=(load:typeof a)=>({kind:'industry' as const,loadId:load.id,itemInstanceId:load.items[0]!.instanceId})
+ const scoped={sessionId:'research-chat',scope:a.scope,fingerprint:'research',assertCurrent:async()=>{}}
+ await assert.rejects(skillHandler('skill-installations/preview',{source:teamSource(b)},undefined,scoped),{code:'teloa/forbidden'})
+ const fixed=await installer.preview(owner,{source:teamSource(a)},a.scope)
+ const command={requestId:randomUUID(),source:teamSource(a),expectedBundleHash:fixed.bundleHash,expectedTrustHash:fixed.trustHash}
+ const expired=()=>new WorkError('teloa/forbidden','审批后的业务授权已变化')
+ await assert.rejects(skillHandler('skill-installations/install',command,undefined,{...scoped,assertCurrent:async(db?:unknown)=>{if(db)throw expired()}}),{code:'teloa/forbidden'})
+ assert.deepEqual(await installer.list(owner,{},a.scope),{items:[],usages:[]})
+ assert.equal((await pool.query('select 1 from teloa_skill_install_requests where owner_id=$1',[owner])).rowCount,0)
+ await assert.rejects(skillHandler('skill-installations/install',command,undefined,{...scoped,assertCurrent:async db=>{
+  if(db&&(await (db as PoolClient).query("select 1 from teloa_skill_installations where owner_id=$1 and state='installed'",[owner])).rowCount)throw expired()
+ }}),{code:'teloa/forbidden'})
+ const interrupted=await installer.list(owner,{},a.scope)
+ assert.equal(interrupted.items.length,1);assert.equal(interrupted.items[0]?.state,'preparing')
+ assert.equal((await pool.query('select 1 from teloa_skill_selections where owner_id=$1',[owner])).rowCount,0)
+ const {installation:old}=await installer.install(owner,command,undefined,scoped)
+ assert.equal(old.id,interrupted.items[0]?.id);assert.equal(old.state,'installed')
+ assert.equal((await install(teamSource(b))).id,old.id)
  const latest=await install({kind:'atomic',contentId:second.id}),different=await install({kind:'atomic',contentId:other.id})
  const adoptions=new SkillAdoptionService(pool,identity,(db,who,record,options)=>verifySkillAdoptionTarget(who,record,new SkillInstallSource({get:(actor,input)=>market.getInTransaction(db,actor,input)},{get:(actor,input)=>loads.getInTransaction(db,actor,input)}),files,options))
  const adopt=async(loadId:string,itemInstanceId:string,installationId:string)=>{const source={kind:'select' as const,changes:[{loadId,itemInstanceId,targetInstallationId:installationId}]},preview=await adoptions.preview(owner,{source});return adoptions.change(owner,{requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest})}
  await adopt(b.id,b.items[0]!.instanceId,latest.id)
- const skillHandler=createSkillInstallationsHandler(owner,async()=>installer),libraryHandler=createMarketLibraryHandler(owner,async()=>library),loadHandler=createIndustryLoadsHandler(owner,async()=>loads)
  const contentHandler=createMarketContentHandler(owner,async()=>({import:(actor,input)=>market.import(actor,input),get:(actor,input)=>market.get(actor,input),getImport:(actor,input)=>market.getImport(actor,input),list:(actor,input)=>market.list(actor,input),importGithub:async()=>assert.fail('不访问外网'),importGithubSkill:async()=>assert.fail('不访问外网')}))
+ const directory=await readSkillInstallDirectory({owner,marketContentHandler:async()=>assert.fail('业务只读自身目录'),industryLoadsHandler:(endpoint,payload)=>loadHandler(endpoint,payload,undefined,scoped),skillInstallationsHandler:(endpoint,payload)=>skillHandler(endpoint,payload,undefined,scoped)},a.scope)
+ assert.deepEqual(directory.industry.map(item=>item.source.loadId),[a.id])
+ assert.deepEqual(directory.installations.map(item=>(item as {id:string}).id),[old.id])
+ await assert.rejects(skillHandler('skill-installations/get',{installationId:latest.id},undefined,scoped),{code:'teloa/forbidden'})
  await writeFile(join(temp,'fixture.tsx'),`import React from 'react';import {createRoot} from 'react-dom/client';
 import {MarketPage} from '${client}MarketPage.tsx';import {MarketLibraryProvider} from '${client}MarketLibraryInstall.tsx';import {createMarketLibraryApi} from '${client}market-library-api.ts';
 import {createMarketContentApi} from '${client}market-content-api.ts';import {createSkillInstallApi} from '${client}skill-install-api.ts';import {createIndustryLoadApi} from '${client}industry-load-api.ts';

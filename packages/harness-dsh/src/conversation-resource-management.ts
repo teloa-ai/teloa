@@ -17,11 +17,11 @@ export type ResourceManagementPorts=BusinessConversationAuthorizationPorts&{
 }
 const changed=()=>new WorkError('teloa/version-conflict','业务范围、会话身份或本人指令已变化，请在当前业务内重新准备本次资源修改。')
 /** 配置权限只来自所选业务的平台会话，不接受工具参数决定管理范围。 */
-export async function authorizeResourceManagement(ports:ResourceManagementPorts,exec:Pick<ToolExecution,'agent'|'signal'>,write:boolean):Promise<ResourceManagementAuthorization>{
+export async function authorizeResourceManagement(ports:ResourceManagementPorts,exec:Pick<ToolExecution,'agent'|'signal'>,write:boolean,allowGeneral=false):Promise<ResourceManagementAuthorization>{
  if(!exec.agent)throw new WorkError('teloa/forbidden','资源管理需要已选择业务的本人平台会话。')
  const instruction=write?readConversationInstructionIdentity(exec.agent):undefined
  const read=async(db?:unknown)=>{
-  const business=await authorizeBusinessConversation(ports,exec,'业务资源管理',db)
+  const business=await authorizeBusinessConversation(ports,exec,'业务资源管理',db,allowGeneral)
   const project=await ports.projectContext?.(business.sessionId,business.scope,db)
   const current=write?readConversationInstructionIdentity(exec.agent!):undefined
   if(JSON.stringify(instruction)!==JSON.stringify(current))throw changed()
@@ -38,11 +38,11 @@ export function assertManagedRoleScope(role:{kind:string;scopes:readonly string[
 }
 
 /** 把审批前核验与实际执行绑定到同一个可信业务，而不是只再次检查当前仍有某个业务。 */
-export function createResourceManagementGate(ports:ResourceManagementPorts,owner:string){
+export function createResourceManagementGate(ports:ResourceManagementPorts,owner:string,allowGeneral=false){
  const checked=new WeakMap<object,ResourceManagementAuthorization>()
  return async(exec:Pick<ToolExecution,'agent'|'signal'>,initial=false,write=true)=>{
   if(ports.owner!==owner)throw new WorkError('teloa/forbidden','草案管理主体与当前本人不一致。')
-  const authorization=await authorizeResourceManagement(ports,exec,write)
+  const authorization=await authorizeResourceManagement(ports,exec,write,allowGeneral)
   if(initial)checked.set(exec,authorization);else assertResourceManagementAuthorization(checked.get(exec),authorization)
   return authorization
  }

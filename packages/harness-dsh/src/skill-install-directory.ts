@@ -36,11 +36,11 @@ function industryCandidates(value:unknown,owner:string):IndustryCandidate[]{
 }
 
 /** 仅聚合严格宿主目录摘要；不读取 Skill 文件，也不调用 preview 推断公共来源。 */
-export async function readSkillInstallDirectory(ports:SkillInstallDirectoryPorts):Promise<SkillInstallDirectory>{
+export async function readSkillInstallDirectory(ports:SkillInstallDirectoryPorts,scope?:string):Promise<SkillInstallDirectory>{
  if(!text(ports.owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
  const [initial,loadsValue,installationsValue]=await Promise.all([
-  ports.marketContentHandler('market-content/list',{limit:100}),
-  ports.industryLoadsHandler('industry-loads/list',{}),
+  scope===undefined||scope==='general'?ports.marketContentHandler('market-content/list',{limit:100}):{items:[],nextCursor:null},
+  scope==='general'?{items:[]}:ports.industryLoadsHandler('industry-loads/list',{}),
   ports.skillInstallationsHandler('skill-installations/list',{}),
  ])
  const atomic:AtomicCandidate[]=[],seenContent=new Set<string>(),seenCursor=new Set<string>()
@@ -55,5 +55,9 @@ export async function readSkillInstallDirectory(ports:SkillInstallDirectoryPorts
  if(Object.keys(loads).some(key=>key!=='items')||!Array.isArray(loads.items)||Object.keys(installed).some(key=>!['items','usages'].includes(key))||!Array.isArray(installed.items)||!Array.isArray(installed.usages))throw bad()
  const industry=loads.items.flatMap(value=>industryCandidates(value,ports.owner))
  for(const value of installed.items){const row=object(value);if(row.ownerId!==ports.owner)throw bad()}
- return {atomic,industry,installations:installed.items,usages:installed.usages}
+ const installations=scope===undefined||scope==='general'?installed.items:installed.items.map(value=>{
+  const {id,native,version,bundleHash,trustHash,state}=object(value)
+  return {id,native,version,bundleHash,...(trustHash===undefined?{}:{trustHash}),state}
+ })
+ return {atomic,industry,installations,usages:installed.usages}
 }

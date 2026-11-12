@@ -1,6 +1,6 @@
 import {WorkError,isRecord,roleDefinition,taskInput} from '@teloa/contract'
 import type {IndustryRoleInstance} from '@teloa/backend'
-type Ports={instantiate:(owner:string,input:unknown)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>}
+type Ports={instantiate:(owner:string,input:unknown)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown,scope?:string)=>Promise<unknown>}
 export const industryRoleEndpoints=['industry-roles/instantiate','industry-roles/get','industry-roles/list'] as const
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v)
 const text=(v:unknown,max:number):v is string=>typeof v==='string'&&!!v.trim()&&v.length<=max
@@ -36,11 +36,12 @@ function read(value:unknown,owner:string):IndustryRoleInstance{
  return row as unknown as IndustryRoleInstance
 }
 export function createIndustryRolesHandler(owner:string,get:()=>Promise<Ports>){
- return async(method:string,payload:unknown):Promise<IndustryRoleInstance|{items:IndustryRoleInstance[]}>=>{
+ return async(method:string,payload:unknown,_signal?:AbortSignal,scope?:string):Promise<IndustryRoleInstance|{items:IndustryRoleInstance[]}>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   if(method==='industry-roles/list'){
-   taskInput(payload,[]);const result=exact(await(await get()).list(owner,payload),['items']);if(!Array.isArray(result.items))throw invalid()
+   taskInput(payload,[]);const service=await get(),result=exact(await(scope===undefined?service.list(owner,payload):service.list(owner,payload,scope)),['items']);if(!Array.isArray(result.items))throw invalid()
    const items=result.items.map(item=>read(item,owner)),ids=new Set<string>(),mappings=new Set<string>(),roles=new Set<string>()
+   if(scope!==undefined&&items.some(item=>item.scope!==scope))throw invalid()
    for(const item of items){const key=item.loadId.toLowerCase()+'/'+item.itemInstanceId.toLowerCase(),id=item.id.toLowerCase();if(ids.has(id)||mappings.has(key)||item.role&&roles.has(item.role.id.toLowerCase()))throw invalid();ids.add(id);mappings.add(key);if(item.role)roles.add(item.role.id.toLowerCase())}return {items}
   }
   if(method==='industry-roles/get'){

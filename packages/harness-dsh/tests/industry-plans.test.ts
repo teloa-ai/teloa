@@ -14,7 +14,7 @@ test('行业计划入口拒绝前端覆盖身份和固定字段，普通来源nu
  await assert.rejects(denied('industry-plans/create',{...valid,notificationPolicy:'unexpected'}),{code:'teloa/invalid-input'})
  assert.equal(calls,0)
  const seen:unknown[][]=[],handler=createIndustryPlansHandler('owner',async()=>({preview:async()=>null,create:async()=>null,source:async(...args)=>{seen.push(args);return null},list:async()=>({items:[]})}))
- assert.equal(await handler('industry-plans/source',{planId:id}),null);assert.deepEqual(seen,[['owner',{planId:id}]])
+ assert.equal(await handler('industry-plans/source',{planId:id}),null);assert.deepEqual(seen,[['owner',{planId:id},undefined]])
  assert.deepEqual(await handler('industry-plans/list',{}),{items:[]})
  await assert.rejects(handler('industry-plans/preview',{loadId,itemInstanceId}),{code:'teloa/invalid-host-response'})
  const error=new WorkError('teloa/storage-unavailable','未知结果'),failed=createIndustryPlansHandler('owner',async()=>{throw error})

@@ -1,6 +1,7 @@
 import {readPlanConfigurationRestoration,readPlanTriggerRetirement,industryUpdateCanonical,readPlanWorkConfiguration,readPlanWorkDefinition,readOwnerPlanFields,readWorkExecutor,readMethodReuseSource,readMethodReuseAcceptedSource} from '@teloa/contract'
 import {readOwnerPlanGrant,type OwnerPlanSource} from '@teloa/backend'
 import {WorkError,isRecord,readScheduleTrigger,readTaskCompletionPolicy,taskDefinition} from '@teloa/contract'
+import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
 
 export const planEndpoints=['plans/list','plans/get','plans/create','plans/change','plans/trigger'] as const
 /** 只在本人确认 RPC 路由登记，不加入模型/IM 通用端点集合。 */
@@ -119,8 +120,8 @@ function triggerResult(value:unknown,owner:string,request:Record<string,unknown>
 }
 
 /** 工作台 RPC 与已验证会话身份的计划工具共用；保存不代表计划已开始调度。 */
-export function createPlanHandler(owner:string,get:()=>Promise<PlanOperations>){
- return async(endpoint:string,payload:unknown,signal=new AbortController().signal):Promise<unknown>=>{
+export function createPlanHandler(owner:string,get:(management?:ResourceManagementAuthorization)=>Promise<PlanOperations>){
+ return async(endpoint:string,payload:unknown,signal=new AbortController().signal,management?:ResourceManagementAuthorization):Promise<unknown>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的宿主本人身份。')
   if(!planEndpoints.includes(endpoint as typeof planEndpoints[number]))throw new WorkError('teloa/not-found','未提供此持续计划接口。')
   if(endpoint==='plans/list')object(payload,[])
@@ -128,7 +129,7 @@ export function createPlanHandler(owner:string,get:()=>Promise<PlanOperations>){
   else if(endpoint==='plans/create'){createInput(payload);if(isRecord(payload)&&isRecord(payload.fields)&&readTaskCompletionPolicy(payload.fields.completionPolicy).kind==='verified')throw new WorkError('teloa/forbidden','自动结项策略须由本人明确确认。')}
   else if(endpoint==='plans/trigger')triggerInput(payload)
   else changeInput(payload)
-  const service=await get()
+  const service=await get(management)
   if(endpoint==='plans/trigger'&&!service.trigger)throw new WorkError('teloa/dependency-unavailable','持续计划立即运行服务尚未接入。')
   const result=endpoint==='plans/list'?await service.list(owner,payload):endpoint==='plans/get'?await service.get(owner,payload):endpoint==='plans/create'?await service.create(owner,payload):endpoint==='plans/trigger'?await service.trigger!(owner,payload,signal):await service.change(owner,payload)
   if(endpoint==='plans/trigger')return triggerResult(result,owner,payload as Record<string,unknown>)

@@ -849,11 +849,13 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const teamConfigurationHandler=createTeamConfigurationHandler(owner,async()=>(await new BusinessScopeService((await resources.database()).pool).list(owner)).map(item=>item.scope),async()=>new TeamConfigurationRevisionService((await resources.database()).pool))
   const skillInstallationsHandler=createSkillInstallationsHandler(owner,async()=>{
     const service=await skillInstallationService()
-    return {get:service.get.bind(service),list:service.list.bind(service),preview:service.preview.bind(service),install:(actor,input)=>availabilitySync.change(()=>service.install(actor,input)),uninstall:(actor,input)=>availabilitySync.change(()=>service.uninstall(actor,input))}
-  },async installationId=>{
+    return {get:service.get.bind(service),list:service.list.bind(service),preview:service.preview.bind(service),
+     install:(actor,input,beforeCommit,management)=>availabilitySync.change(()=>service.install(actor,input,beforeCommit,management)),
+     uninstall:(actor,input)=>availabilitySync.change(()=>service.uninstall(actor,input))}
+  },async(installationId,scope)=>{
     await availabilitySync.refresh()
     return availabilitySync.stable(async()=>{
-      const installed=await(await skillInstallationService()).get(owner,{installationId})
+      const installed=await(await skillInstallationService()).get(owner,{installationId},scope)
       if(installed.state!=='installed')throw new WorkError('teloa/conflict','安装尚未完成，请先核对原请求。')
       const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
       const source=installed.source,bundle=await new SkillInstallSource(market,loads,industryModelProbe).read(owner,source.kind==='atomic'?{kind:'atomic',contentId:source.contentId}:{kind:'industry',loadId:source.loadId,itemInstanceId:source.itemInstanceId})
@@ -1828,11 +1830,12 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()}
    return new PlanService(pool,identity,new MarketContentStore(pool,identity),ownerWorkAuthority,(actor,id)=>service.bySession(actor,id),businessEventSource,ownerPlans)
   }
-  const planOperations:Parameters<typeof createPlanHandler>[1]=async()=>{
+  const planOperations:Parameters<typeof createPlanHandler>[1]=async management=>{
    const plans=await planService()
    return {
     activateRestoredConfirmed:(actor,input)=>plans.activateRestoredConfirmed(actor,input),configureWorkConfirmed:(actor,input)=>plans.configureWorkConfirmed(actor,input),createConfirmed:(actor,input)=>plans.createConfirmed(actor,input),changeConfirmed:(actor,input)=>plans.changeConfirmed(actor,input),
-    list:(actor,input)=>plans.list(actor,input),get:(actor,input)=>plans.get(actor,input),create:(actor,input)=>plans.create(actor,input),change:(actor,input)=>plans.change(actor,input),
+    list:(actor,input)=>plans.list(actor,input,management?.scope),get:(actor,input)=>plans.get(actor,input,management?.scope),
+    create:(actor,input)=>plans.create(actor,input,management),change:(actor,input)=>plans.change(actor,input,management),
     trigger:async(actor,input,signal)=>{if(actor!==owner)throw new WorkError('teloa/forbidden','持续计划立即运行不属于当前本人。');return planRuntime.trigger(input,signal)},
    }
   }
@@ -1898,7 +1901,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
      loads:(endpoint,payload)=>industryLoadsHandler(endpoint,payload,undefined,management),
      skills:async(endpoint,payload)=>{
       await management?.assertCurrent()
-      return skillInstallationsHandler(endpoint,payload)
+      return skillInstallationsHandler(endpoint,payload,undefined,endpoint==='skill-installations/install'?management:undefined)
      },
      roles:(endpoint,payload)=>industryRolesHandler(endpoint,payload),
      prepare:(endpoint,payload,options)=>industryPrepareHandler(endpoint,payload,undefined,'catalog',{...options,...(management?{management}:{})}),
@@ -2683,51 +2686,77 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     return queryBusinessDataForScope(async()=>new BusinessDataService((await resources.database()).pool,securityAlertSource),actor,input,signal,'security-alert-http')
    },now:()=>new Date().toISOString(),timezone:()=>hostTimezone,
   }))
-  registerPlanTools(toolRegistrationContext,{
+  const resourceDraftAuthorization:ResourceManagementPorts={...businessConversationAuthorization,projectContext:async(sessionId,scope,db)=>{
+   const runtime=projectRuntimeHost?.runtime
+   if(!runtime)throw new WorkError('teloa/host-unavailable','项目归属尚不可核对。')
+   return runtime.configurationContext(owner,sessionId,scope,db as Parameters<typeof runtime.configurationContext>[3])
+  }}
+  resources.beforeDatabaseClose(registerPlanTools(toolRegistrationContext,{
+    authorization:resourceDraftAuthorization,
     owner,conversation:id=>service.bySession(owner,id),
     readTaskPolicy:async(id,signal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})},
-    planHandler,scheduleHandler:planScheduleHandler,
-    roles:{list:async(actor,input)=>{if(actor!==owner)throw new WorkError('teloa/forbidden','员工目录不属于当前本人。');return roleHandler('roles/list',input)}},
+    planHandler:(endpoint,payload,management)=>planHandler(endpoint,payload,undefined,management),scheduleHandler:planScheduleHandler,
+    roles:{list:async(actor,input,scope)=>{if(actor!==owner)throw new WorkError('teloa/forbidden','员工目录不属于当前本人。');return new RoleService((await resources.database()).pool,workIdentity).list(owner,input,scope)}},
     now:()=>new Date().toISOString(),
     timezone:()=>(scheduleTimezones as readonly string[]).includes(hostTimezone)?hostTimezone as typeof scheduleTimezones[number]:'UTC',
-  })
+  }))
 
 
-  registerIndustryPlanTools(toolRegistrationContext,{
-    owner,conversation:id=>service.bySession(owner,id),
-    readTaskPolicy:async(id,signal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})},
-    handler:industryPlansHandler,
-    directory:async()=>{
-      const [loads,roles]=await Promise.all([industryLoadsHandler('industry-loads/list',{}),industryRolesHandler('industry-roles/list',{})])
-      const page=loads as IndustryLoadPage,instances=(roles as {items:IndustryRoleInstance[]}).items,eligibility=new Map<string,boolean>(),admissions:Array<{assertCurrent:()=>void}>=[]
-      const key=(roleId:string,scope:string)=>JSON.stringify([roleId,scope]),{pool}=await resources.database(),db=await pool.connect()
+  resources.beforeDatabaseClose(registerIndustryPlanTools(toolRegistrationContext,{
+   authorization:resourceDraftAuthorization,
+   handler:industryPlansHandler,
+   directory:async management=>{
+    const page=await industryLoadsHandler('industry-loads/list',{},undefined,management) as IndustryLoadPage
+    const templates=page.items.flatMap(load=>load.items.filter(item=>item.kind==='plan'&&item.status==='pending-adapter').map(item=>({load,item})))
+    if(!templates.length)return {items:[]}
+    const {pool}=await resources.database(),scope=management.scope
+    const [instances,employees]=await Promise.all([
+     templates.some(({load,item})=>load.standaloneResourceId!==item.localId)
+      ?industryRolesBase('industry-roles/list',{},undefined,scope).then(value=>(value as {items:IndustryRoleInstance[]}).items):[],
+     templates.some(({load,item})=>load.standaloneResourceId===item.localId)?new RoleService(pool,workIdentity).list(owner,{},scope):[],
+    ])
+    const byItem=new Map(instances.map(instance=>[instance.itemInstanceId,instance]))
+    const ready=employees.filter(employee=>employee.kind==='employee'&&employee.state==='active')
+    type Candidate={itemInstanceId?:string;name:string;status:string;role?:DigitalRole}
+    const candidates=(load:IndustryLoadPage['items'][number],item:IndustryLoadPage['items'][number]['items'][number]):Candidate[]=>{
+     if(load.standaloneResourceId===item.localId)return ready.map(role=>({name:role.name,status:role.state,role}))
+     return load.relations.filter(link=>link.kind==='role-work'&&link.to===item.instanceId).map(link=>{
+      const roleItem=load.items.find(candidate=>candidate.instanceId===link.from)
+      const instance=byItem.get(roleItem?.carriedFrom??link.from)
+      const role=instance?.role?.scopes.includes(scope)?instance.role:undefined
+      return {itemInstanceId:link.from,name:role?.name??roleItem?.title??'员工',status:instance?.state??'not-instantiated',...(role?{role}:{})}
+     })
+    }
+    const entries=templates.map(({load,item})=>({loadId:load.id,itemInstanceId:item.instanceId,title:item.title,scope,spaceName:load.space.name,roles:candidates(load,item)}))
+    const roles=new Map(entries.flatMap(entry=>entry.roles.flatMap(candidate=>candidate.role?[[candidate.role.id,candidate.role] as const]:[])))
+    const eligible=new Set<string>(),admissions:Array<{assertCurrent:()=>void}>=[],db=await pool.connect()
+    try{
+     await db.query('begin')
+     for(const role of [...roles.values()].sort((a,b)=>a.id.localeCompare(b.id))){
+      const stored=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,role.id])).rows[0]
+      if(!stored)continue
+      const current=readStoredRole(stored)
+      if(current.version!==role.version||!current.scopes.includes(scope))continue
       try{
-        await db.query('begin')
-        for(const load of page.items)for(const link of load.relations.filter(link=>link.kind==='role-work'&&load.items.some(item=>item.instanceId===link.to&&item.kind==='plan'&&item.status==='pending-adapter'))){
-          const role=instances.find(instance=>instance.loadId===load.id&&instance.itemInstanceId===link.from)?.role
-          if(!role||eligibility.has(key(role.id,load.space.scope)))continue
-          let eligible=false
-          const stored=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,role.id])).rows[0]
-          if(stored){
-            const current=readStoredRole(stored)
-            if(current.version===role.version){
-              try{const admission=await authorizeRoleTaskAssignment(db,pool,owner,current,load.space.scope);admission.assertCurrent();admissions.push(admission);eligible=true}catch(error){if(!(error instanceof WorkError)||!['teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/unavailable'].includes(error.code))throw error}
-            }
-          }
-          eligibility.set(key(role.id,load.space.scope),eligible)
-        }
-        admissions.forEach(admission=>admission.assertCurrent());await db.query('commit');admissions.forEach(admission=>admission.assertCurrent())
-      }catch(error){await db.query('rollback');throw error}finally{db.release()}
-      return {items:page.items.flatMap(load=>load.items.filter(item=>item.kind==='plan'&&item.status==='pending-adapter').map(item=>({loadId:load.id,itemInstanceId:item.instanceId,title:item.title,scope:load.space.scope,spaceName:load.space.name,roles:load.relations.filter(link=>link.kind==='role-work'&&link.to===item.instanceId).map(link=>{const instance=instances.find(role=>role.loadId===load.id&&role.itemInstanceId===link.from),role=instance?.role;return {itemInstanceId:link.from,name:role?.name??load.items.find(candidate=>candidate.instanceId===link.from)?.title,status:instance?.state??'not-instantiated',...(role?{roleId:role.id,version:role.version}:{}),eligible:!!role&&eligibility.get(key(role.id,load.space.scope))===true}})})))}
-    },
-  })
+       const admission=await authorizeRoleTaskAssignment(db,pool,owner,current,scope)
+       admission.assertCurrent();admissions.push(admission);eligible.add(role.id)
+      }catch(error){if(!(error instanceof WorkError)||!['teloa/forbidden','teloa/conflict','teloa/version-conflict','teloa/unavailable'].includes(error.code))throw error}
+     }
+     await management.assertCurrent(db)
+     admissions.forEach(admission=>admission.assertCurrent());await db.query('commit');admissions.forEach(admission=>admission.assertCurrent())
+    }catch(error){await db.query('rollback');throw error}finally{db.release()}
+    return {items:entries.map(entry=>({...entry,roles:entry.roles.map(({role,...candidate})=>({...candidate,...(role?{roleId:role.id,version:role.version}:{}),eligible:!!role&&eligible.has(role.id)}))}))}
+   },
+  }))
 
-  registerSkillInstallTools(toolRegistrationContext,{
-    owner,conversation:id=>service.bySession(owner,id),
-    readTaskPolicy:async(id,signal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})},
-    handler:skillInstallationsHandler,
-    directory:()=>readSkillInstallDirectory({owner,marketContentHandler,industryLoadsHandler,skillInstallationsHandler}),
-  })
+  resources.beforeDatabaseClose(registerSkillInstallTools(toolRegistrationContext,{
+    authorization:resourceDraftAuthorization,
+    handler:(endpoint,payload,management)=>skillInstallationsHandler(endpoint,payload,undefined,management),
+    directory:management=>readSkillInstallDirectory({owner,marketContentHandler,
+     industryLoadsHandler:(endpoint,payload)=>industryLoadsHandler(endpoint,payload,undefined,management),
+     skillInstallationsHandler:(endpoint,payload)=>skillInstallationsHandler(endpoint,payload,undefined,management),
+    },management.scope),
+  }))
 
   // 会话内安装：八个工具全部经既有 handler，不新增端点；连接器条目读口与受管 MCP 同一份目录。
   // 方案一键准备：只经既有 handler 读写；子请求 requestId 由宿主派生（规格 2026-09-26-方案一键准备 §4）。
@@ -2748,7 +2777,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     roles:(endpoint,payload)=>industryRolesHandler(endpoint,payload),
     // 方法绑定只读员工列表、经原编辑（事务与 CAS）保存，不新增员工写入口
     roleRecords:(endpoint,payload)=>endpoint==='roles/list'||endpoint==='roles/edit'?roleHandler(endpoint,payload,beforeRoleCommit):Promise.reject(new WorkError('teloa/not-found','方案准备只使用员工列表与编辑。')),
-    skills:(endpoint,payload)=>skillInstallationsHandler(endpoint,payload),
+    skills:(endpoint,payload,signal)=>skillInstallationsHandler(endpoint,payload,signal,endpoint==='skill-installations/install'?management:undefined),
     mcp:(endpoint,payload,signal)=>industryMcpConnectionHandler(endpoint,payload,signal,management),
     dataSources:(endpoint,payload,signal)=>industryDataSourceHandler(endpoint,payload,signal,management),
     executionTools:(endpoint,payload,signal)=>industryExecutionToolHandler(endpoint,payload,signal,management),
@@ -2968,11 +2997,6 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    const edits=await businessSkillEditService()
    return {read:edits.read.bind(edits),save:(actor,input,management)=>availabilitySync.change(()=>edits.save(actor,input,management))}
   }})
-  const resourceDraftAuthorization:ResourceManagementPorts={...businessConversationAuthorization,projectContext:async(sessionId,scope,db)=>{
-   const runtime=projectRuntimeHost?.runtime
-   if(!runtime)throw new WorkError('teloa/host-unavailable','项目归属尚不可核对。')
-   return runtime.configurationContext(owner,sessionId,scope,db as Parameters<typeof runtime.configurationContext>[3])
-  }}
   resources.beforeDatabaseClose(registerBusinessResourceDraftTools(toolRegistrationContext,{
    authorization:resourceDraftAuthorization,admitText:groupSecretGate,service:async()=>{
     const business=await businessDefinitionServices(),edits=await businessSkillEditService(),runtime=await resources.database(),loads=await industryLoadService()

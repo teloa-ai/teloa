@@ -2,7 +2,9 @@ import {WorkError,isRecord,readScheduleTrigger,taskInput,readIndustryPlanSelecti
 import type {IndustryPlanSnapshot,IndustryPlanRecord} from '@teloa/backend'
 import {readIndustryWorkSnapshot} from './industry-tasks.ts'
 import {readPlanResponse} from './plans.ts'
-type Ports={preview:(owner:string,input:unknown)=>Promise<unknown>;create:(owner:string,input:unknown)=>Promise<unknown>;source:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>}
+import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
+type ManagedOperation=(owner:string,input:unknown,management?:ResourceManagementAuthorization)=>Promise<unknown>
+type Ports={preview:ManagedOperation;create:ManagedOperation;source:ManagedOperation;list:(owner:string,input:unknown)=>Promise<unknown>}
 export const industryPlanEndpoints=['industry-plans/preview','industry-plans/create','industry-plans/source','industry-plans/list'] as const
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v)
 const text=(v:unknown,max:number):v is string=>typeof v==='string'&&!!v.trim()&&v===v.trim()&&v.length<=max
@@ -34,8 +36,9 @@ function listedRecord(value:unknown,owner:string):IndustryPlanRecord&{selection?
  try{return {...record(fixed,owner),...selection===undefined?{}:{selection:readIndustryPlanSelection(selection)}}}catch{throw invalid()}
 }
 export function createIndustryPlansHandler(owner:string,get:()=>Promise<Ports>){
- return async(method:string,payload:unknown):Promise<unknown>=>{
+ return async(method:string,payload:unknown,management?:ResourceManagementAuthorization):Promise<unknown>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
+  if(management&&(management.scope==='general'||method==='industry-plans/list'))throw new WorkError('teloa/forbidden','请从当前业务的计划目录选择已采用的模板。')
   if(method==='industry-plans/list'){
    const input=taskInput(payload,['loadId']);if(input.loadId!==undefined&&!uuid(input.loadId))throw new WorkError('teloa/invalid-input','加载身份不正确。')
    const response=exact(await(await get()).list(owner,payload),['items']);if(!Array.isArray(response.items))throw invalid();const items=response.items.map(item=>listedRecord(item,owner)),ids=new Set<string>(),requests=new Set<string>()
@@ -43,18 +46,19 @@ export function createIndustryPlansHandler(owner:string,get:()=>Promise<Ports>){
   }
   if(method==='industry-plans/source'){
    const input=taskInput(payload,['planId']);if(!uuid(input.planId))throw new WorkError('teloa/invalid-input','需要真实计划身份。')
-   const response=await(await get()).source(owner,payload);if(response===null)return null;const result=record(response,owner);if(result.planId.toLowerCase()!==input.planId.toLowerCase())throw invalid();return result
+   const response=await(await get()).source(owner,payload,management);if(response===null)return null;const result=record(response,owner);if(result.planId.toLowerCase()!==input.planId.toLowerCase()||management&&result.scope!==management.scope)throw invalid();return result
   }
   if(method!=='industry-plans/preview'&&method!=='industry-plans/create')throw new WorkError('teloa/invalid-input','不支持的行业计划操作。')
   const input=taskInput(payload,method==='industry-plans/preview'?['loadId','itemInstanceId']:['requestId','loadId','itemInstanceId','goal','delivery','notificationPolicy','trigger','roleId','expectedRoleVersion'])
   if(!uuid(input.loadId)||!uuid(input.itemInstanceId))throw new WorkError('teloa/invalid-input','需要真实行业加载项身份。')
   if(method==='industry-plans/preview'){
-   const result=snapshot(await(await get()).preview(owner,payload));if(result.loadId.toLowerCase()!==input.loadId.toLowerCase()||result.itemInstanceId.toLowerCase()!==input.itemInstanceId.toLowerCase())throw invalid();return result
+   const result=snapshot(await(await get()).preview(owner,payload,management));if(result.loadId.toLowerCase()!==input.loadId.toLowerCase()||result.itemInstanceId.toLowerCase()!==input.itemInstanceId.toLowerCase()||management&&result.scope!==management.scope)throw invalid();return result
   }
   if(!uuid(input.requestId)||!uuid(input.roleId)||!integer(input.expectedRoleVersion)||typeof input.goal!=='string'||!input.goal.trim()||input.goal.length>8000||typeof input.delivery!=='string'||!input.delivery.trim()||input.delivery.length>8000||!notificationPolicy(input.notificationPolicy))throw new WorkError('teloa/invalid-input','计划目标、交付、通知策略和负责员工不完整。')
   let trigger:ReturnType<typeof readScheduleTrigger>
   try{trigger=readScheduleTrigger(input.trigger)}catch{throw new WorkError('teloa/invalid-input','日程配置无效。')}
-  const response=exact(await(await get()).create(owner,payload),['plan','source']),plan=readPlanResponse(response.plan,owner),source=record(response.source,owner,true)
+  const response=exact(await(await get()).create(owner,payload,management),['plan','source']),plan=readPlanResponse(response.plan,owner),source=record(response.source,owner,true)
+  if(management&&source.scope!==management.scope)throw invalid()
   if(source.loadId.toLowerCase()!==input.loadId.toLowerCase()||source.itemInstanceId.toLowerCase()!==input.itemInstanceId.toLowerCase()||source.requestId.toLowerCase()!==input.requestId.toLowerCase()||source.goal!==input.goal.trim()||source.delivery!==input.delivery.trim()||source.notificationPolicy!==input.notificationPolicy||source.createdRole.roleId.toLowerCase()!==input.roleId.toLowerCase()||source.createdRole.roleVersion!==input.expectedRoleVersion||JSON.stringify(schedule(source.selectedTrigger))!==JSON.stringify(trigger))throw invalid()
   const fixed=exact(plan.source,['kind','contentId','contentHash','resourceId','resourceVersion'])
   if(plan.id!==source.planId||plan.scope!==source.scope||plan.title!==source.title||plan.goal!==source.goal||plan.delivery!==source.delivery||plan.dataScope!==source.dataScope||plan.notificationPolicy!==source.notificationPolicy||plan.roleId!==source.createdRole.roleId||plan.roleVersion!==source.createdRole.roleVersion||JSON.stringify(schedule(plan.trigger))!==JSON.stringify(schedule(source.selectedTrigger))||fixed.kind!=='market-content'||fixed.contentId!==source.contentId||fixed.contentHash!==source.contentHash||fixed.resourceId!==source.itemLocalId||fixed.resourceVersion!==source.planVersion)throw invalid()

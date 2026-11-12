@@ -6,6 +6,7 @@ import {initializeBusinessSkillEdits} from './business-skill-edit-schema.ts'
 import {beginTeamConfigurationChangeForLoads,finishTeamConfigurationChange} from '../work/team-configuration-revisions.ts'
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
+import type {IndustryLoadManagement} from '../work/industry-loads.ts'
 import {WorkError,isRecord} from '@teloa/contract'
 import type {SkillInstallSourceBundle,SkillInstallSourceIdentity,SkillInstallSourceInput} from './skill-install-source.ts'
 import {createSkillAvailability,initializeSkillAvailabilities,readSkillAvailability,type SkillAvailabilityValue} from './skill-availability.ts'
@@ -22,7 +23,7 @@ export type SkillUninstallRequest={requestId:string;installationId:string;expect
 export type SkillUninstallBlocker='selected'|'industry-usage'|'run-history'|'adoption-history'|'edit-history'
 /** 硬卸载回执：只含本人可读的安装身份与时间，不暴露原生路径。 */
 export type SkillUninstallReceipt={requestId:string;installationId:string;nativeName:string;bundleHash:string;removedAt:string}
-type Reader={read:(owner:string,input:SkillInstallSourceInput)=>Promise<SkillInstallSourceBundle>}
+type Reader={read:(owner:string,input:SkillInstallSourceInput,scope?:string)=>Promise<SkillInstallSourceBundle>}
 
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v),hex=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),text=(v:unknown,n:number):v is string=>typeof v==='string'&&!!v.trim()&&v.length<=n,positive=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>0&&Number(v)<=2147483647
 const exact=(v:unknown,keys:readonly string[])=>{if(!isRecord(v)||Object.keys(v).some(k=>!keys.includes(k)))throw invalid();return v}
@@ -114,17 +115,27 @@ export async function deleteIndustryUsages(db:PoolClient,ownerId:string,loadId:s
 export class SkillInstallationService{
  private readonly pool:Pool;private readonly identity:{id:()=>string;now:()=>string};private readonly sourceReader:Reader;private readonly files:SkillInstallationFilesPort;private readonly queues=new Map<string,Promise<void>>()
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},sourceReader:Reader,files:SkillInstallationFilesPort){this.pool=pool;this.identity=identity;this.sourceReader=sourceReader;this.files=files}
- private async tx<T>(fn:(db:PoolClient)=>Promise<T>,readSnapshot=false,beforeCommit?:()=>Promise<void>){const db=await this.pool.connect();try{await db.query(readSnapshot?'begin isolation level repeatable read read only':'begin');const value=await fn(db);await beforeCommit?.();await db.query('commit');return value}catch(e){await db.query('rollback').catch(()=>{});if(e instanceof WorkError)throw e;throw new WorkError('teloa/storage-unavailable','技能安装存储操作未完成。')}finally{db.release()}}
+ private async tx<T>(fn:(db:PoolClient)=>Promise<T>,readSnapshot=false,beforeCommit?:(db:PoolClient)=>Promise<void>){const db=await this.pool.connect();try{await db.query(readSnapshot?'begin isolation level repeatable read read only':'begin');const value=await fn(db);await beforeCommit?.(db);await db.query('commit');return value}catch(e){await db.query('rollback').catch(()=>{});if(e instanceof WorkError)throw e;throw new WorkError('teloa/storage-unavailable','技能安装存储操作未完成。')}finally{db.release()}}
  private async serial<T>(key:string,fn:()=>Promise<T>):Promise<T>{const prior=this.queues.get(key)??Promise.resolve(),gate=prior.catch(()=>{}).then(fn),marker=gate.then(()=>{},()=>{});this.queues.set(key,marker);try{return await gate}finally{if(this.queues.get(key)===marker)this.queues.delete(key)}}
- private async find(db:PoolClient,ownerId:string,id:string){const row=(await db.query('select * from teloa_skill_installations where id=$1',[id])).rows[0];if(!row)throw new WorkError('teloa/forbidden','技能安装不存在或不属于当前本人。');if(row.owner_id!==ownerId)throw new WorkError('teloa/forbidden','技能安装不存在或不属于当前本人。');return readStoredSkillInstallation(row,ownerId)}
- async preview(ownerId:string,v:unknown):Promise<SkillInstallPreview>{const row=exact(v,['source']),fixed=input(row.source),bundle=await this.sourceReader.read(ownerId,fixed),metadata=reservedName(native(await this.files.inspect(bundle))),trust=fixedTrust(bundle);validateSkillProgramBundle(bundle);return {source:source(bundle.source),bundleHash:bundle.bundleHash,native:metadata,files:bundle.files.map(x=>({path:x.path,hash:x.hash,size:x.bytes.byteLength})),...(trust?{...trust,installationPlan:{skills:[{id:bundle.source.resourceId,version:bundle.source.resourceVersion,path:'SKILL.md' as const}],plugins:trust.trust.plugins,connections:trust.trust.externalCapabilities,permissions:trust.trust.permissions}}:{})}}
- async install(ownerId:string,v:unknown,beforeCommit?:()=>Promise<void>):Promise<{installation:SkillInstallation;source:SkillInstallSourceIdentity}>{
-  await beforeCommit?.()
+ private async find(db:PoolClient,ownerId:string,id:string,scope?:string){
+  const business=scope!==undefined&&scope!=='general'
+  const filter=business?` and exists (
+    select 1 from teloa_skill_install_usages u join teloa_industry_loads l on l.id=u.load_id and l.owner_id=u.owner_id
+    where u.installation_id=i.id and u.owner_id=i.owner_id and l.scope=$3 and l.status='active'
+   )`:scope==='general'?" and i.source->>'kind'='atomic'":''
+  const row=(await db.query('select i.* from teloa_skill_installations i where i.id=$1 and i.owner_id=$2'+filter,business?[id,ownerId,scope]:[id,ownerId])).rows[0]
+  if(!row)throw new WorkError('teloa/forbidden','技能安装不属于当前本人或业务。')
+  return readStoredSkillInstallation(row,ownerId)
+ }
+ async preview(ownerId:string,v:unknown,scope?:string):Promise<SkillInstallPreview>{const row=exact(v,['source']),fixed=input(row.source),bundle=await this.sourceReader.read(ownerId,fixed,scope),metadata=reservedName(native(await this.files.inspect(bundle))),trust=fixedTrust(bundle);validateSkillProgramBundle(bundle);return {source:source(bundle.source),bundleHash:bundle.bundleHash,native:metadata,files:bundle.files.map(x=>({path:x.path,hash:x.hash,size:x.bytes.byteLength})),...(trust?{...trust,installationPlan:{skills:[{id:bundle.source.resourceId,version:bundle.source.resourceVersion,path:'SKILL.md' as const}],plugins:trust.trust.plugins,connections:trust.trust.externalCapabilities,permissions:trust.trust.permissions}}:{})}}
+ async install(ownerId:string,v:unknown,beforeCommit?:()=>Promise<void>,management?:IndustryLoadManagement):Promise<{installation:SkillInstallation;source:SkillInstallSourceIdentity}>{
+  const check=async(db?:PoolClient)=>{await beforeCommit?.();await management?.assertCurrent(db)}
+  await check()
   if(!text(ownerId,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。');const data=request(v)
   let initial:Record<string,unknown>|undefined
   try{initial=(await this.pool.query('select request_spec,resolved_source from teloa_skill_install_requests where owner_id=$1 and request_id=$2',[ownerId,data.requestId])).rows[0]}catch{throw new WorkError('teloa/storage-unavailable','技能安装存储当前不可读取。')}
   if(initial&&stable(initial.request_spec)!==stable(data.spec))throw new WorkError('teloa/conflict','同一技能安装请求不能更换来源、校验值或启用选择。')
-  const initialSource=initial?source(initial.resolved_source):undefined,bundle=await this.sourceReader.read(ownerId,data.source)
+  const initialSource=initial?source(initial.resolved_source):undefined,bundle=await this.sourceReader.read(ownerId,data.source,management?.scope)
   if(bundle.ownerId!==ownerId||bundle.bundleHash!==data.expectedBundleHash)throw new WorkError('teloa/source-unavailable','技能锁定来源的校验值已变化。')
   const trust=fixedTrust(bundle);if(trust&&data.expectedTrustHash!==trust.trustHash)throw new WorkError('teloa/source-unavailable','来源的信任说明已变化，请重新预览并核对。');if(!trust&&data.expectedTrustHash!==undefined)throw new WorkError('teloa/source-unavailable','来源的信任说明与安装请求不一致。');if(trust?.trust.signature.status==='invalid'||trust?.trust.review.conclusion==='rejected')throw new WorkError('teloa/source-unavailable','来源签名或审查结论无效，拒绝安装。')
   validateSkillProgramBundle(bundle)
@@ -139,7 +150,7 @@ export class SkillInstallationService{
      const found=await this.find(db,ownerId,receipt.installation_id);if(sourceKey(found.source,found.trustHash)!==key&&!equivalentIndustry(found,fixed,bundle.bundleHash,metadata,trust?.trustHash)||found.bundleHash!==bundle.bundleHash||stable(found.native)!==stable(metadata)||found.trustHash!==trust?.trustHash)throw corrupt();return found
     }
     const configurationChanges=fixed.kind!=='atomic'?await beginTeamConfigurationChangeForLoads(db,ownerId,[fixed.loadId]):[]
-    if(fixed.kind!=='atomic')await lockActiveSkillUsageLoads(db,ownerId,[fixed.loadId])
+    if(fixed.kind!=='atomic')await lockActiveSkillUsageLoads(db,ownerId,[fixed.loadId],management?.scope)
     await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-source',ownerId,key])]);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-name',ownerId,metadata.name])])
     let foundRow=(await db.query('select * from teloa_skill_installations where owner_id=$1 and (source_key=$2 or (source_key=$3 and trust_hash is not distinct from $4)) order by (source_key=$2) desc for update',[ownerId,key,legacyKey,trust?.trustHash??null])).rows[0],found:SkillInstallation,shared=false
     // 本来源尚无安装时，在同名锁内找本人已装的等价行业方法（只按本人、同名、同字节摘要与信任说明筛选，再逐项核对）
@@ -158,13 +169,46 @@ export class SkillInstallationService{
     if(fixed.kind!=='atomic'){await db.query('insert into teloa_skill_install_usages(owner_id,load_id,item_instance_id,installation_id,usage_hash) values($1,$2,$3,$4,$5) on conflict(owner_id,load_id,item_instance_id) do nothing',[ownerId,fixed.loadId,fixed.itemInstanceId,found.id,usageHash(ownerId,fixed.loadId,fixed.itemInstanceId,found.id)]);const usage=(await db.query('select installation_id from teloa_skill_install_usages where owner_id=$1 and load_id=$2 and item_instance_id=$3',[ownerId,fixed.loadId,fixed.itemInstanceId])).rows[0];if(usage?.installation_id!==found.id)throw new WorkError('teloa/version-conflict','团队已经采用其他技能安装，请从团队采用入口明确切换。')}
     await finishTeamConfigurationChange(db,configurationChanges,{kind:'skill-install',requestId:data.requestId},this.identity.now())
     return found
-   },false,beforeCommit)
-   const installation=await this.tx(async db=>{await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-publish',ownerId,prepared.id])]);const current=await this.find(db,ownerId,prepared.id);let installed:SkillInstallation;if(current.state==='installed'){await this.files.verify(current.id,bundle,metadata);installed=current}else{await this.files.publish(current.id,bundle,metadata);const row=(await db.query("update teloa_skill_installations set state='installed',version=version+1,updated_at=$3 where id=$1 and owner_id=$2 and state='preparing' returning *",[current.id,ownerId,this.identity.now()])).rows[0];if(!row)throw corrupt();installed=readStoredSkillInstallation(row,ownerId)}await ensureInitialSkillSelection(db,ownerId,installed,this.identity.now());return installed},false,beforeCommit)
+   },false,check)
+   const installation=await this.tx(async db=>{
+    if(management&&fixed.kind!=='atomic')await lockActiveSkillUsageLoads(db,ownerId,[fixed.loadId],management.scope)
+    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['skill-install-publish',ownerId,prepared.id])])
+    const current=await this.find(db,ownerId,prepared.id,management?.scope)
+    await management?.assertCurrent(db)
+    let installed:SkillInstallation
+    if(current.state==='installed'){await this.files.verify(current.id,bundle,metadata);installed=current}
+    else{
+     await this.files.publish(current.id,bundle,metadata)
+     const row=(await db.query("update teloa_skill_installations set state='installed',version=version+1,updated_at=$3 where id=$1 and owner_id=$2 and state='preparing' returning *",[current.id,ownerId,this.identity.now()])).rows[0]
+     if(!row)throw corrupt()
+     installed=readStoredSkillInstallation(row,ownerId)
+    }
+    await ensureInitialSkillSelection(db,ownerId,installed,this.identity.now())
+    return installed
+   },false,check)
    return {installation,source:fixed}
   })
  }
- async get(ownerId:string,v:unknown){const row=exact(v,['installationId']);if(!uuid(row.installationId)||!text(ownerId,128))throw invalid();return this.tx(db=>this.find(db,ownerId,row.installationId as string))}
- async list(ownerId:string,v:unknown):Promise<{items:SkillInstallation[];usages:{loadId:string;itemInstanceId:string;installationId:string}[]}>{exact(v,[]);if(!text(ownerId,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。');return this.tx(async db=>{const rows=(await db.query('select * from teloa_skill_installations where owner_id=$1 order by created_at,id',[ownerId])).rows,items=rows.map(row=>readStoredSkillInstallation(row,ownerId)),ids=new Set(items.map(x=>x.id)),usageRows=(await db.query('select * from teloa_skill_install_usages where owner_id=$1 order by load_id,item_instance_id',[ownerId])).rows,usages=usageRows.map(row=>{if(!uuid(row.load_id)||!uuid(row.item_instance_id)||!uuid(row.installation_id)||!hex(row.usage_hash)||row.usage_hash!==usageHash(ownerId,row.load_id,row.item_instance_id,row.installation_id)||!ids.has(row.installation_id))throw corrupt();return {loadId:row.load_id,itemInstanceId:row.item_instance_id,installationId:row.installation_id}});return {items,usages}},true)}
+ async get(ownerId:string,v:unknown,scope?:string){const row=exact(v,['installationId']);if(!uuid(row.installationId)||!text(ownerId,128))throw invalid();return this.tx(db=>this.find(db,ownerId,row.installationId as string,scope))}
+ async list(ownerId:string,v:unknown,scope?:string):Promise<{items:SkillInstallation[];usages:{loadId:string;itemInstanceId:string;installationId:string}[]}>{
+  exact(v,[]);if(!text(ownerId,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
+  return this.tx(async db=>{
+   const business=scope!==undefined&&scope!=='general'
+   const usageRows=scope==='general'?[]:(await db.query(`select u.* from teloa_skill_install_usages u
+    ${business?"join teloa_industry_loads l on l.id=u.load_id and l.owner_id=u.owner_id and l.scope=$2 and l.status='active'":''}
+    where u.owner_id=$1 order by u.load_id,u.item_instance_id`,business?[ownerId,scope]:[ownerId])).rows
+   const usages=usageRows.map(row=>{
+    if(!uuid(row.load_id)||!uuid(row.item_instance_id))throw corrupt()
+    return {loadId:row.load_id,itemInstanceId:row.item_instance_id,installationId:readIndustrySkillUsageInstallation(row,ownerId,row.load_id,row.item_instance_id)}
+   })
+   const references=[...new Set(usages.map(use=>use.installationId))]
+   const filter=business?' and id=any($2::uuid[])':scope==='general'?" and source->>'kind'='atomic'":''
+   const rows=(await db.query('select * from teloa_skill_installations where owner_id=$1'+filter+' order by created_at,id',business?[ownerId,references]:[ownerId])).rows
+   const items=rows.map(row=>readStoredSkillInstallation(row,ownerId)),ids=new Set(items.map(x=>x.id))
+   if(references.some(id=>!ids.has(id)))throw corrupt()
+   return {items,usages}
+  },true)
+ }
  /**
   * 硬卸载：先锁校验当前选中/加载使用/历史运行引用，再删原生文件，第二次锁校验后按依赖顺序删除记录与安装行并写幂等回执。
   * 文件已删而事务失败时不写回执，同一 requestId 重试会再次做幂等的文件删除并继续完成；服务异常不伪装成功。

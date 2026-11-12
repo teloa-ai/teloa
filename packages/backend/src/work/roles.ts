@@ -141,9 +141,9 @@ export class RoleService{
   const found=(await this.pool.query('select *,request_spec=$3::jsonb as same_request from teloa_roles where owner_id=$1 and request_id=$2',[owner,row.requestId,JSON.stringify(expected)])).rows[0]
   if(!found)return null;if(!found.same_request)throw new WorkError('teloa/storage-corrupt','员工创建请求与固定定义不一致。');return readStoredRole(found)
  }
- async list(owner:string,input:unknown):Promise<DigitalRole[]>{
+ async list(owner:string,input:unknown,scope?:string):Promise<DigitalRole[]>{
   ownerId(owner);roleInput(input,[])
-  const result=await this.pool.query('select * from teloa_roles where owner_id=$1 order by created_at,id',[owner]);return result.rows.map(readStoredRole)
+  const result=await this.pool.query("select * from teloa_roles where owner_id=$1 and ($2::text is null or definition->'scopes' ? $2) order by created_at,id",[owner,scope??null]);return result.rows.map(readStoredRole)
  }
  async get(owner:string,roleId:string):Promise<DigitalRole|null>{
   ownerId(owner)

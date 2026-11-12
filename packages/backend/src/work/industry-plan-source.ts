@@ -18,8 +18,9 @@ export class IndustryPlanSource{
  private readonly market:Pick<MarketContentStore,'get'|'getInTransaction'>;private readonly loads:Pick<IndustryLoadService,'get'|'getInTransaction'>;private readonly works:Pick<IndustryWorkSource,'read'|'assertModelsReady'>
  constructor(market:Pick<MarketContentStore,'get'|'getInTransaction'>,loads:Pick<IndustryLoadService,'get'|'getInTransaction'>,works:Pick<IndustryWorkSource,'read'|'assertModelsReady'>){this.market=market;this.loads=loads;this.works=works}
  async assertModelsReady(owner:string,snapshot:IndustryPlanSnapshot,client?:PoolClient){await this.works.assertModelsReady(owner,snapshot.work,client)}
- async read(owner:string,loadId:string,itemInstanceId:string,client?:PoolClient):Promise<IndustryPlanSnapshot>{
+ async read(owner:string,loadId:string,itemInstanceId:string,client?:PoolClient,scope?:string):Promise<IndustryPlanSnapshot>{
   const load=client?await this.loads.getInTransaction(client,owner,{loadId}):await this.loads.get(owner,{loadId})
+  if(scope!==undefined&&(load.scope!==scope||load.status!=='active'))throw new WorkError('teloa/forbidden','只能读取当前业务生效的计划模板。')
   const item=load.items.find(row=>row.instanceId===itemInstanceId)
   if(!item||item.kind!=='plan'||item.status!=='pending-adapter')throw unavailable('目标不是可使用的行业持续计划。')
   const content=client?await this.market.getInTransaction(client,{ownerId:owner,kind:'human'},{contentId:load.contentId}):await this.market.get({ownerId:owner,kind:'human'},{contentId:load.contentId})

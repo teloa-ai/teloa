@@ -58,14 +58,16 @@ export class SkillInstallSource{
   if(!resource||resource.kind!=='skill'||resource.version!==source.resourceVersion)throw corrupt()
   await assertIndustryModelsReady(resource.modelDependencies,this.models)
  }
- async read(ownerId:string,input:unknown):Promise<SkillInstallSourceBundle>{
+ async read(ownerId:string,input:unknown,scope?:string):Promise<SkillInstallSourceBundle>{
   const row=exact(input,['kind','contentId','loadId','itemInstanceId'])
   if(row.kind==='atomic'){
+   if(scope!==undefined&&scope!=='general')throw new WorkError('teloa/forbidden','个人技能请在通用会话管理。')
    exact(row,['kind','contentId']);if(!uuid(row.contentId))throw new WorkError('teloa/invalid-input','技能安装来源请求格式不正确。')
    return atomic(ownerId,await this.market.get({ownerId,kind:'human'},{contentId:row.contentId.toLowerCase()}))
   }
   exact(row,['kind','loadId','itemInstanceId']);if(row.kind!=='industry'||!uuid(row.loadId)||!uuid(row.itemInstanceId))throw new WorkError('teloa/invalid-input','技能安装来源请求格式不正确。')
   const loadId=row.loadId.toLowerCase(),itemInstanceId=row.itemInstanceId.toLowerCase(),load=await this.loads.get(ownerId,{loadId})
+  if(scope!==undefined&&(scope==='general'||load.scope!==scope||load.status!=='active'))throw new WorkError('teloa/forbidden','只能使用当前业务采用的技能来源。')
   const item=load.items.find(candidate=>candidate.instanceId.toLowerCase()===itemInstanceId)
   if(!item)throw new WorkError('teloa/forbidden','行业技能映射不存在或不属于当前本人。')
   if(item.kind!=='skill'||item.status!=='pending-adapter')throw new WorkError('teloa/source-unavailable','行业资源不是可安装的固定技能。')

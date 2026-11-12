@@ -164,7 +164,7 @@ export class IndustryRoleService{
   return role
  }
  async get(owner:string,input:unknown){own(owner);const data=exact(input,['instanceId']);if(!uuid(data.instanceId))throw invalid();return this.project(await this.row(owner,data.instanceId))}
- async list(owner:string,input:unknown):Promise<IndustryRolePage>{own(owner);exact(input,[]);const rows=(await this.pool.query('select * from teloa_industry_role_instances where owner_id=$1 order by created_at,id',[owner])).rows,items=[];for(const row of rows)items.push(await this.project(this.read(row)));return {items}}
+ async list(owner:string,input:unknown,scope?:string):Promise<IndustryRolePage>{own(owner);exact(input,[]);const rows=(await this.pool.query('select * from teloa_industry_role_instances where owner_id=$1 and ($2::text is null or scope=$2) order by created_at,id',[owner,scope??null])).rows,items=[];for(const row of rows)items.push(await this.project(this.read(row)));return {items}}
  /**
   * 本人按条目版本已建且未退役的岗位 id，按条目 id 归组；未建或已退役的条目不在结果里。供目录列表回显「已添加」。
   * 先认旧 v1 直接建岗（按派生请求 id）；给出 `contentHash` 时再按完整资源安装的派生链找回岗位。

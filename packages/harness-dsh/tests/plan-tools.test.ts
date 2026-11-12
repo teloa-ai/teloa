@@ -4,12 +4,13 @@ import {createRequire} from 'node:module'
 import {Context} from '@deepseek-ai/cordis'
 import {ToolRuntime} from '@deepseek-ai/dsh-tools'
 import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
-import {LlmRuntime,ToolCallId} from '@deepseek-ai/dsh-llm'
+import {LlmRuntime,ToolCallId,createUserMessage} from '@deepseek-ai/dsh-llm'
 import {SessionStore,SessionId} from '@deepseek-ai/dsh-session'
 import {AgentRegistry} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
 import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
 import {registerPlanTools,type PlanToolsPorts} from '../src/plan-tools.ts'
+import {businessManagementFixture} from './business-management-fixture.ts'
 
 const owner='local:teloa-owner'
 const planId='11111111-1111-4111-8111-111111111111'
@@ -26,11 +27,14 @@ async function setup(overrides:Partial<PlanToolsPorts>={},subagent=false){
  await ctx.plugin(LlmRuntime);await ctx.plugin(SystemPrompt);await ctx.plugin(ToolRuntime);await ctx.plugin(SessionStore);await ctx.plugin(SessionProjectionRegistry);await ctx.plugin(AgentRegistry);await ctx.plugin(AgentLoop,{agents:[]})
  const sessionId=SessionId(subagent?'plan-subagent':'plan-ordinary')
  const {agent}=await ctx.agents.create({sessionId,...(subagent?{meta:{origin:'subagent' as const,delegationDepth:1}}:{}),agentOptions:{provider:'test',model:'test'}})
+ agent.session.append('turn/start',{turn:0})
+ agent.session.append('user/message',createUserMessage({source:{kind:'user',rpcId:'plan-command'},content:[{type:'text',text:'请配置核对计划'}]}),{surfaceOp:'append'})
  const calls:unknown[][]=[]
  const ports:PlanToolsPorts={
   owner,
   conversation:async id=>({ownerId:owner,sessionId:id,status:'ready'}),
   readTaskPolicy:async()=>null,
+  authorization:businessManagementFixture(owner,{conversation:overrides.conversation??(async id=>({ownerId:owner,sessionId:id,status:'ready'})),readTaskPolicy:overrides.readTaskPolicy??(async()=>null)}),
   planHandler:async(endpoint,payload)=>{calls.push([endpoint,payload]);return endpoint==='plans/list'?[stored]:endpoint==='plans/get'?stored:endpoint==='plans/create'?stored:{...stored,version:2,state:'active',updatedAt:'2026-09-12T00:01:00.000Z'}},
   scheduleHandler:async(_endpoint,payload)=>{calls.push(['plans/executions',payload]);return {items:[],errors:[]}},
   roles:{list:async(actor,input)=>{calls.push(['roles/list',actor,input]);return [{id:roleId,ownerId:owner,version:3,state:'active',avatarKey:'researcher',name:'SOC 分析员',kind:'employee',scopes:['SOC'],duty:'核对',dataScope:'资料',executionScope:'只读',skills:[],knowledge:[],createdAt:'2026-09-12T00:00:00.000Z',updatedAt:'2026-09-12T00:00:00.000Z'}]}},
@@ -43,7 +47,7 @@ async function setup(overrides:Partial<PlanToolsPorts>={},subagent=false){
 }
 const value=(result:Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['call']>>)=>JSON.parse(result.content.filter(item=>item.type==='text').map(item=>item.text).join('\n'))
 
-test('七个工具通过真实 ToolRuntime 注册，目录只列本人在岗数字员工且保留跨业务 scope',async t=>{
+test('七个工具通过真实 ToolRuntime 注册，目录只返回当前业务的在岗员工',async t=>{
  const env=await setup();t.after(()=>env.ctx.fiber.dispose())
  assert.deepEqual(env.ctx.tools.schemas(env.agent).map(tool=>tool.name).filter(name=>name.startsWith('teloa_plans_')).sort(),['teloa_plans_change','teloa_plans_create','teloa_plans_directory','teloa_plans_get','teloa_plans_history','teloa_plans_list','teloa_plans_update'])
  const result=await env.call('teloa_plans_directory')
@@ -129,18 +133,18 @@ test('list/get/history/change传给既有 handler，history分页和change动作
  assert.equal((await env.call('teloa_plans_get',{planId})).isError,false)
  assert.equal((await env.call('teloa_plans_history',{planId,limit:20,cursor:{claimedAt:'2026-09-12T00:00:00.000Z',claimId:'33333333-3333-4333-8333-333333333333'}})).isError,false)
  assert.equal((await env.call('teloa_plans_change',{planId,expectedVersion:1,action:'pause'})).isError,false)
- assert.deepEqual(env.calls.map(row=>row[0]),['plans/list','plans/get','plans/executions','plans/change'])
+ assert.deepEqual(env.calls.map(row=>row[0]),['plans/list','plans/get','plans/get','plans/executions','plans/change'])
 })
 
 test('真实 ApprovalService 对never、无answerer和allowed-once分别拒绝、拒绝和放行',async t=>{
  const ApprovalService=await nativeApprovalService()
- const never=await setup();t.after(()=>never.ctx.fiber.dispose());await never.ctx.plugin(ApprovalService,{policy:'never'});never.agent.session.append('turn/start',{turn:0})
+ const never=await setup();t.after(()=>never.ctx.fiber.dispose());await never.ctx.plugin(ApprovalService,{policy:'never'})
  assert.equal((await never.call('teloa_plans_change',{planId,expectedVersion:1,action:'enable'})).isError,true);assert.equal(never.calls.some(row=>row[0]==='plans/change'),false)
 
- const unavailable=await setup();t.after(()=>unavailable.ctx.fiber.dispose());await unavailable.ctx.plugin(ApprovalService,{policy:'ask'});unavailable.agent.session.append('turn/start',{turn:0})
+ const unavailable=await setup();t.after(()=>unavailable.ctx.fiber.dispose());await unavailable.ctx.plugin(ApprovalService,{policy:'ask'})
  assert.equal((await unavailable.call('teloa_plans_change',{planId,expectedVersion:1,action:'enable'})).isError,true);assert.equal(unavailable.calls.some(row=>row[0]==='plans/change'),false)
 
- const allowed=await setup();t.after(()=>allowed.ctx.fiber.dispose());await allowed.ctx.plugin(ApprovalService,{policy:'ask'});allowed.ctx.on('approval/request' as never,(async()=> 'allowed-once') as never);allowed.agent.session.append('turn/start',{turn:0})
+ const allowed=await setup();t.after(()=>allowed.ctx.fiber.dispose());await allowed.ctx.plugin(ApprovalService,{policy:'ask'});allowed.ctx.on('approval/request' as never,(async()=> 'allowed-once') as never)
  assert.equal((await allowed.call('teloa_plans_change',{planId,expectedVersion:1,action:'enable'})).isError,false);assert.equal(allowed.calls.some(row=>row[0]==='plans/change'),true)
  const audit=allowed.agent.session.snapshotEvents().filter(event=>(event.type as string).startsWith('approval/')).map(event=>({type:event.type,data:event.data}))
  assert.deepEqual(audit.map(event=>event.type),['approval/asked','approval/decided']);assert.equal((audit[1]!.data as {outcome:string}).outcome,'allowed-once')
