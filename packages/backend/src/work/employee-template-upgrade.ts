@@ -25,7 +25,7 @@ export function employeeTemplateUpgradeTargets(load:IndustryLoadRecord,successor
 export async function readEmployeeTemplateBasis(load:IndustryLoadRecord,item:IndustryLoadItem,previous:(load:IndustryLoadRecord)=>Promise<IndustryLoadRecord|undefined>){
  const seen=new Set<string>()
  const corrupt=()=>new WorkError('teloa/storage-corrupt','员工模板版本沿用记录不一致。')
- while(item.carriedFrom&&load.upgrade?.choices.resources[item.localId]!=='candidate'){
+ while(item.carriedFrom&&!item.definitionSource&&load.upgrade?.choices.resources[item.localId]!=='candidate'){
   if(seen.has(load.id))throw corrupt()
   seen.add(load.id)
   const prior=await previous(load)

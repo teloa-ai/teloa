@@ -3,7 +3,7 @@ import {readTeamConfigurationPlans,type TeamConfigurationPlan} from './team-conf
 export type {TeamConfigurationPlan,TeamConfigurationPlanSource} from './team-configuration-plans.ts'
 import {WorkError} from './work-error.ts'
 import {isRecord} from './resources.ts'
-import {isIndustryPackageConnectorKind,isIndustryPinnedDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from './industry-definition-source.ts'
+import {isIndustryPackageVersionSelectionKind,isIndustryPinnedDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from './industry-definition-source.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 import {roleDefinition,type RoleDefinition} from './roles.ts'
 import {readTeamConfigurationKnowledge,type TeamConfigurationKnowledge} from './team-configuration-knowledge.ts'
@@ -72,7 +72,7 @@ export function readTeamConfigurationComposition(value:unknown):TeamConfiguratio
    if(i.definitionSource!==undefined){
     const source=readIndustryDefinitionSource(i.definitionSource)
     if(!isIndustryPinnedDefinitionKind(i.kind)||i.skipped||source.contentId===p.contentId||
-     (i.carriedFrom!==null||source.resourceId!==undefined)&&!isIndustryPackageConnectorKind(i.kind))throw bad()
+     (i.carriedFrom!==null||source.resourceId!==undefined)&&!isIndustryPackageVersionSelectionKind(i.kind))throw bad()
    }
    return i as TeamConfigurationPackage['items'][number]
   }),item=>item.localId).sort((a,b)=>compare(a.localId,b.localId))

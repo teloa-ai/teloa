@@ -20,7 +20,7 @@ import {AgentRegistry} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
 import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
 import type {FileSystem} from '@deepseek-ai/dsh-fs'
-import {WorkError,applicationGrantRule,applicationCallAllowed,applicationCallToolName} from '@teloa/contract'
+import {WorkError,applicationGrantRule,applicationCallAllowed,applicationCallToolName,industryConnectorAdoptionChoices} from '@teloa/contract'
 import {
  MarketContentStore,normalizeMarketSourceTrust,IndustryLoadService,createIndustryLoadSource,BusinessSpaceService,BusinessScopeService,
  BusinessSkillEditService,SkillAdoptionService,SkillInstallSource,SkillInstallationService,initializeTeloaDatabase,IndustryRoleService,IndustryRoleSource,RoleService,
@@ -615,6 +615,66 @@ test('业务对话整体采用对象、视图、Skill、市场模块及包内连
  const restoredConnector=await restoreConnectors.invoke('apply',{...restoreConnectorArgs,previewDigest:restoreConnectorPreview.previewDigest})
  assert.equal(restoredConnector.teamVersion,applied.teamVersion+1)
  assert.ok((await loadPage.get(restoredConnector.connectorAdoption.successorLoadId)).items.every(item=>item.version==='1.0.0'&&!item.definitionSource))
+ assert.deepEqual(await otherTeam(),originalOther)
+
+ const embedded=await loadPage.get(e.usages[0]!.loadId),employeeId=e.employeeId!
+ const currentEmployee=(await e.roles.get(owner,employeeId))!
+ const {id:_id,ownerId:_actor,version,state:_status,createdAt:_createdAt,updatedAt:_updatedAt,...currentFields}=currentEmployee
+ await e.roles.edit(owner,{roleId:employeeId,expectedVersion:version,expectedProfile:{name:currentEmployee.name},fields:{...currentFields,duty:'本人先按本地规则处理'}})
+ const embeddedEditor=await chat('修改包内工单员模板，先核对职责冲突')
+ const {items}=await embeddedEditor.invoke('versions',{mode:'connector-candidates',loadId:embedded.id})
+ const {employeeTemplate}=items.find((item:{localId:string})=>item.localId==='operator')
+ assert.equal(employeeTemplate.definition.duty,'处理工单')
+ const edited={localId:'operator',entryId:null,employeeEdit:{...employeeTemplate,definition:{...employeeTemplate.definition,duty:'核对工单来源后逐项确认'}}}
+ const selection={loadId:embedded.id,expectedMappingHash:embedded.mappingHash,changes:[edited]}
+ const beforeEmbedded=await current(),beforeDerived=await count(owner)
+ const embeddedDraft=await embeddedEditor.invoke('save',{title:'修改包内工单员模板',expectedRevision:0,changesJson:JSON.stringify({connectorAdoption:selection})})
+ const embeddedArgs={draftId:embeddedDraft.draftId,expectedRevision:embeddedDraft.revision}
+ const embeddedPreview=await embeddedEditor.invoke('preview',embeddedArgs)
+ assert.deepEqual(embeddedPreview.connectorChanges,await loadPage.previewConnectorAdoption(selection))
+ assert.deepEqual(embeddedPreview.connectorChanges.items[0].employee.fields,[{field:'duty',current:'本人先按本地规则处理',candidate:'核对工单来源后逐项确认',change:'conflict'}])
+ assert.equal((await embeddedEditor.call('apply',{...embeddedArgs,previewDigest:embeddedPreview.previewDigest})).isError,true)
+ assert.equal(await count(owner),beforeDerived)
+ assert.deepEqual(await current(),beforeEmbedded)
+ const applyEmbedded=await chat('采用包内工单员模板的新职责，原冲突用模板内容')
+ const resolvedSelection={...selection,changes:[{...edited,employeeChoice:'use-template'}]}
+ const resolved=await applyEmbedded.invoke('save',{...embeddedArgs,changesJson:JSON.stringify({connectorAdoption:resolvedSelection})})
+ const resolvedArgs={draftId:resolved.draftId,expectedRevision:resolved.revision}
+ const resolvedPreview=await applyEmbedded.invoke('preview',resolvedArgs),embeddedCommand={...resolvedArgs,previewDigest:resolvedPreview.previewDigest}
+ const appliedTemplate=await applyEmbedded.invoke('apply',embeddedCommand)
+ assert.deepEqual(await applyEmbedded.invoke('apply',embeddedCommand),appliedTemplate)
+ const adoptedLoad=await loadPage.get(appliedTemplate.connectorAdoption.successorLoadId)
+ const adoptedTemplate=adoptedLoad.items.find(item=>item.localId==='operator')!
+ assert.equal(adoptedTemplate.carriedFrom,embedded.items.find(item=>item.localId==='operator')!.instanceId)
+ assert.match(adoptedTemplate.version,/\+local\./);assert.ok(adoptedTemplate.definitionSource)
+ assert.equal(adoptedLoad.contentId,embedded.contentId)
+ assert.equal(await count(owner),beforeDerived+1)
+ assert.equal((await e.roles.get(owner,employeeId))?.duty,'核对工单来源后逐项确认')
+ assert.equal(await installedInTeam(),target)
+ assert.equal((await current()).revision?.change.conversation?.sessionId,applyEmbedded.agent.session.id)
+ const rollbackSelection={loadId:adoptedLoad.id,expectedMappingHash:adoptedLoad.mappingHash,changes:[{localId:'operator',entryId:null}]}
+ const rollbackTemplate=await loadPage.previewConnectorAdoption(rollbackSelection)
+ const reverted=await loadPage.upgrade({requestId:randomUUID(),loadId:adoptedLoad.id,expectedMappingHash:adoptedLoad.mappingHash,candidateContentId:adoptedLoad.contentId,
+  choices:industryConnectorAdoptionChoices(rollbackSelection.changes),connectorAdoption:{changes:rollbackSelection.changes,previewHash:rollbackTemplate.previewHash}})
+ assert.equal(reverted.successor.items.find(item=>item.localId==='operator')?.version,'1.0.0')
+ assert.equal((await e.roles.get(owner,employeeId))?.duty,'处理工单')
+ const catalogManifest={format:'teloa.business-package/v5',purpose:'employee',id:'published-operator',version:'2.0.0',scope:'publisher',domain:'operations',
+  title:'工单员发行版',description:'采用同一员工模板的新版本',identity:{namespace:'example.teams',name:'published-operator'},relations:[],entrypoints:[],resources:[
+   {id:'publisher-operator',kind:'role',title:'工单员',version:'2.0.0',required:true,identity:{namespace:'example.teams',name:'operator'},source:{kind:'local',path:'role.json'}},
+  ]}
+ const release=(await e.market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'工单员发行版'},
+  manifestPath:'teloa.json',references:[],files:[{path:'teloa.json',bytes:encoder.encode(JSON.stringify(catalogManifest))},
+   {path:'role.json',bytes:encoder.encode(JSON.stringify({...employeeTemplate.definition,duty:'按发行版职责核对工单'}))}]})).content
+ const {resources:installedTemplates}=await page.install({contentId:release.id,contentHash:release.hash},['publisher-operator'])
+ const publishedEntry=installedTemplates[0]!.entry.id,publishedBase=reverted.successor
+ assert.ok((await loadPage.connectorCandidates(publishedBase.id)).items.find(item=>item.localId==='operator')?.versions.some(item=>item.entryId===publishedEntry))
+ const publishedSelection={loadId:publishedBase.id,expectedMappingHash:publishedBase.mappingHash,changes:[{localId:'operator',entryId:publishedEntry}]}
+ const publishedPreview=await loadPage.previewConnectorAdoption(publishedSelection)
+ const published=await loadPage.upgrade({requestId:randomUUID(),loadId:publishedBase.id,expectedMappingHash:publishedBase.mappingHash,candidateContentId:publishedBase.contentId,
+  choices:industryConnectorAdoptionChoices(publishedSelection.changes),connectorAdoption:{changes:publishedSelection.changes,previewHash:publishedPreview.previewHash}})
+ assert.deepEqual(published.successor.items.find(item=>item.localId==='operator')?.definitionSource,
+  {contentId:release.id,contentHash:release.hash,resourceId:'publisher-operator'})
+ assert.equal((await e.roles.get(owner,employeeId))?.duty,'按发行版职责核对工单')
  assert.deepEqual(await otherTeam(),originalOther)
 })
 

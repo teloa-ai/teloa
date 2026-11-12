@@ -11,8 +11,11 @@ export function isIndustryPackageDefinitionKind(kind:unknown):kind is typeof def
 export function isIndustryPackageConnectorKind(kind:unknown){
  return typeof kind==='string'&&industryUpdateDetachableKinds.includes(kind)
 }
+export function isIndustryPackageVersionSelectionKind(kind:unknown){
+ return kind==='role'||isIndustryPackageConnectorKind(kind)
+}
 export function isIndustryPinnedDefinitionKind(kind:unknown){
- return isIndustryPackageDefinitionKind(kind)||isIndustryPackageConnectorKind(kind)
+ return isIndustryPackageDefinitionKind(kind)||isIndustryPackageVersionSelectionKind(kind)
 }
 
 export function readIndustryDefinitionSource(value:unknown):IndustryDefinitionSource{

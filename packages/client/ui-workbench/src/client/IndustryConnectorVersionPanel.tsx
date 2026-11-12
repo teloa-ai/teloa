@@ -1,10 +1,11 @@
 import {useRef,useState} from 'react'
 import {
- industryConnectorAdoptionChoices,type IndustryConnectorCandidates,type IndustryConnectorPreview,type IndustryConnectorSelection,
+ industryConnectorAdoptionChoices,type IndustryConnectorCandidates,type IndustryConnectorPreview,type IndustryConnectorSelection,type IndustryPackageEmployeeTemplate,
 } from '@teloa/contract'
 import type {IndustryLoadApi,IndustryLoadRecord,IndustryLoadUpgradeResult} from './industry-load-api.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
+import {EmployeeTemplateDifferences} from './EmployeeTemplateDifferences.js'
 import css from './KnowledgeAdoptionPanel.module.css'
 
 export type IndustryConnectorVersionPort={
@@ -15,14 +16,27 @@ export type IndustryConnectorVersionPort={
 export function IndustryConnectorVersionPanel({load,port:{api,onApplied}}:{load:IndustryLoadRecord;port:IndustryConnectorVersionPort}){
  const {t,locale}=useI18n()
  const [directory,setDirectory]=useState<IndustryConnectorCandidates>(),[choices,setChoices]=useState<Record<string,string>>({})
- const [preview,setPreview]=useState<IndustryConnectorPreview>(),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const [templates,setTemplates]=useState<Record<string,IndustryPackageEmployeeTemplate['definition']>>({})
+ const [employeeChoices,setEmployeeChoices]=useState<Record<string,IndustryConnectorSelection['employeeChoice']>>({})
+ const [review,setReview]=useState<{preview:IndustryConnectorPreview;key:string}>(),[busy,setBusy]=useState(false),[error,setError]=useState('')
  const operation=useRef(false)
  const pending=api.upgradePending(),recoverHere=!!pending?.connectorAdoption&&pending.candidateContentId===load.contentId
  const statuses=new Map(load.items.map(item=>[item.localId,item.status]))
- const changes:IndustryConnectorSelection[]=directory?.items.flatMap(({localId})=>{
+ const changes:IndustryConnectorSelection[]=directory?.items.flatMap(({localId,employeeTemplate})=>{
   const selected=choices[localId]
-  return selected?[{localId,entryId:selected==='original'?null:selected}]:[]
+  const employeeChoice=employeeChoices[localId]
+  const resolution=employeeChoice?{employeeChoice}:{}
+  if(selected==='edit'){
+   const definition=templates[localId]
+   return employeeTemplate&&definition&&JSON.stringify(definition)!==JSON.stringify(employeeTemplate.definition)?
+    [{localId,entryId:null,employeeEdit:{fileHash:employeeTemplate.fileHash,definition},...resolution}]:[]
+  }
+  return selected?[{localId,entryId:selected==='original'?null:selected,...resolution}]:[]
  })??[]
+ const fields=[['name','team.form.name',80],['duty','team.form.mission',4000],['dataScope','team.form.dataScope',4000],['executionScope','team.form.executionScope',4000]] as const
+ const valid=Object.entries(templates).every(([id,definition])=>choices[id]!=='edit'||fields.every(([key])=>definition[key].trim()))
+ const preview=review?.preview,previewCurrent=review?.key===JSON.stringify(changes)
+ const unresolved=preview?.items.some(item=>item.employee?.fields.some(field=>field.change==='conflict')&&!employeeChoices[item.localId])
  const run=async(action:()=>Promise<void>)=>{
   if(operation.current)return
   operation.current=true;setBusy(true);setError('')
@@ -32,19 +46,20 @@ export function IndustryConnectorVersionPanel({load,port:{api,onApplied}}:{load:
  const reload=()=>run(async()=>{
   const result=await api.connectorCandidates(load.id)
   if(result.mappingHash!==load.mappingHash)throw Object.assign(Error(),{code:'teloa/version-conflict'})
-  setDirectory(result);setChoices({});setPreview(undefined)
+  setDirectory(result);setChoices({});setTemplates({});setEmployeeChoices({});setReview(undefined)
  })
  const inspect=()=>run(async()=>{
-  setPreview(undefined)
-  setPreview(await api.previewConnectorAdoption({loadId:load.id,expectedMappingHash:load.mappingHash,changes}))
+  setReview(undefined)
+  const preview=await api.previewConnectorAdoption({loadId:load.id,expectedMappingHash:load.mappingHash,changes})
+  setReview({preview,key:JSON.stringify(changes)})
  })
  const apply=()=>run(async()=>{
-  if(!preview)return
+  if(!preview||!previewCurrent||unresolved)return
   const result=await api.upgrade({
    requestId:crypto.randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash,candidateContentId:load.contentId,
    choices:industryConnectorAdoptionChoices(changes),connectorAdoption:{changes,previewHash:preview.previewHash},
   })
-  setPreview(undefined)
+  setReview(undefined)
   await onApplied(result)
  })
  return <details className={css.panel} onToggle={event=>{if(event.currentTarget.open&&!directory&&!recoverHere)void reload()}}>
@@ -58,28 +73,50 @@ export function IndustryConnectorVersionPanel({load,port:{api,onApplied}}:{load:
    </div>}
    <div className={css.actions}>
     <button type="button" disabled={busy||!!pending} onClick={()=>void reload()}>{t('teamConfiguration.connectors.refresh')}</button>
-    <button type="button" disabled={busy||!!pending||!changes.length} onClick={()=>void inspect()}>{t('teamConfiguration.adoption.preview',{count:changes.length})}</button>
+    <button type="button" disabled={busy||!!pending||!changes.length||!valid} onClick={()=>void inspect()}>{t('teamConfiguration.adoption.preview',{count:changes.length})}</button>
    </div>
    {directory&&!directory.items.length&&<p>{t('teamConfiguration.connectors.empty')}</p>}
    {!!directory?.items.length&&<ul className={css.list}>{directory.items.map(item=><li key={item.localId}>
     <label><strong>{item.title}</strong>
      <select disabled={busy||!!pending} value={choices[item.localId]??''} onChange={event=>{
       const value=event.currentTarget.value
-      setChoices(current=>({...current,[item.localId]:value}));setPreview(undefined)
+      setChoices(current=>({...current,[item.localId]:value}))
+      setEmployeeChoices(current=>({...current,[item.localId]:undefined}));setReview(undefined)
      }}>
       <option value="">{statuses.get(item.localId)==='skipped'?t('market.industry.saved.status.skipped'):
        statuses.get(item.localId)==='detached'?t('market.industry.saved.status.detached'):t('teamConfiguration.adoption.current',{version:item.version})}</option>
       {item.versions.map(version=><option key={version.entryId??'original'} value={version.entryId??'original'}>
        {version.entryId?version.version:t('teamConfiguration.connectors.original',{version:version.version})}
       </option>)}
+      {item.employeeTemplate&&<option value="edit">{t('teamConfiguration.connectors.editEmployee')}</option>}
      </select>
     </label>
+    {item.employeeTemplate&&choices[item.localId]==='edit'&&<fieldset className={css.templateFields} disabled={busy||!!pending}>
+     <legend>{t('teamConfiguration.connectors.editEmployee')}</legend>
+     {fields.map(([field,label,maxLength])=>{
+      const definition=templates[item.localId]??item.employeeTemplate!.definition
+      const update=(value:string)=>{
+       setTemplates(current=>({...current,[item.localId]:{...definition,[field]:value}}))
+       setEmployeeChoices(current=>({...current,[item.localId]:undefined}));setReview(undefined)
+      }
+      return <label key={field}>{t(label)}{field==='name'?<input required aria-label={t(label)} maxLength={maxLength} value={definition[field]} onChange={event=>update(event.target.value)}/>:
+       <textarea required aria-label={t(label)} rows={3} maxLength={maxLength} value={definition[field]} onChange={event=>update(event.target.value)}/>}</label>
+     })}
+    </fieldset>}
    </li>)}</ul>}
    {preview&&<section className={css.notice} aria-label={t('teamConfiguration.connectors.preview')}>
-    <ul>{preview.items.map(item=><li key={item.localId}>{item.title} · {item.beforeVersion} → {item.version}</li>)}</ul>
+    <ul>{preview.items.map(item=><li key={item.localId}>
+     <p>{item.title} · {item.beforeVersion} → {item.version}</p>
+     {item.employee&&<EmployeeTemplateDifferences fields={item.employee.fields}/>}
+     {item.employee?.fields.some(field=>field.change==='conflict')&&<label>{t('teamConfiguration.connectors.conflict')}<select disabled={busy||!!pending}
+      value={employeeChoices[item.localId]??''} onChange={event=>{
+       const choice=event.currentTarget.value
+       setEmployeeChoices(current=>({...current,[item.localId]:choice==='keep-local'||choice==='use-template'?choice:undefined}))
+      }}><option value=""/><option value="keep-local">{t('market.industry.update.keepLocal')}</option><option value="use-template">{t('market.industry.update.useTemplate')}</option></select></label>}
+    </li>)}</ul>
     {preview.items.some(item=>item.requiresPreparation)&&<p>{t('teamConfiguration.connectors.prepare')}</p>}
     {preview.plansToPause>0&&<p>{t('teamConfiguration.connectors.plans',{count:preview.plansToPause})}</p>}
-    <div className={css.actions}><button type="button" disabled={busy||!!pending} onClick={()=>void apply()}>{t('teamConfiguration.connectors.apply')}</button></div>
+    <div className={css.actions}><button type="button" disabled={busy||!!pending||!previewCurrent||!!unresolved} onClick={()=>void apply()}>{t('teamConfiguration.connectors.apply')}</button></div>
    </section>}
   </div>
  </details>

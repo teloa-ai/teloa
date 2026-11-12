@@ -2,7 +2,7 @@ import {readApplicationPreparation,type ApplicationPreparation} from '@teloa/con
 import {industryUpdateCanonical,readIndustryAutomaticUpdatePolicy,readIndustryAutomaticUpdateView,type IndustryAutomaticUpdatePolicy} from '@teloa/contract'
 import {readIndustryUnloadProgress,readIndustryUnloadCancellation,industryUnloadBlockerKinds,type IndustryUnloadBlocker,type IndustryUnloadProgress} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
-import {isIndustryPackageConnectorKind,isIndustryPackageDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from '@teloa/contract'
+import {isIndustryPackageVersionSelectionKind,isIndustryPackageDefinitionKind,readIndustryDefinitionSource,type IndustryDefinitionSource} from '@teloa/contract'
 import {
  readIndustryConnectorAdoption,readIndustryConnectorCandidates,readIndustryConnectorPreview,readIndustryConnectorPreviewRequest,
  type IndustryConnectorAdoption,type IndustryConnectorPreviewRequest,
@@ -96,9 +96,9 @@ function record(value:unknown):IndustryLoadRecord{
    if(!id(item.localId)||!uuid(item.instanceId)||!kinds.includes(item.kind as typeof kinds[number])||!text(item.title,120)||!semver(item.version)||typeof item.required!=='boolean'||!statuses.includes(item.status as typeof statuses[number])||item.required&&item.status==='skipped')throw Error()
    if(item.carriedFrom!==undefined&&(!upgrade&&!restoration||restoration&&!(restorableInstanceKinds as readonly unknown[]).includes(item.kind)||!uuid(item.carriedFrom)))throw Error()
    if(item.definitionSource!==undefined){
-    const connector=isIndustryPackageConnectorKind(item.kind),source=readIndustryDefinitionSource(item.definitionSource)
-    if(!(connector||isIndustryPackageDefinitionKind(item.kind))||item.status==='skipped'||
-     !connector&&(item.status!=='pending-adapter'||item.carriedFrom!==undefined||source.resourceId!==undefined)||source.contentId===row.contentId)throw Error()
+    const versionSelection=isIndustryPackageVersionSelectionKind(item.kind),source=readIndustryDefinitionSource(item.definitionSource)
+    if(!(versionSelection||isIndustryPackageDefinitionKind(item.kind))||item.status==='skipped'||
+     !versionSelection&&(item.status!=='pending-adapter'||item.carriedFrom!==undefined||source.resourceId!==undefined)||source.contentId===row.contentId)throw Error()
    }
    industryResourceModelDependencies(item.kind,item.modelDependencies)
    return item

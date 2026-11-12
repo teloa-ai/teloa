@@ -1,6 +1,6 @@
 import {readIndustryUnloadProgress,readIndustryUnloadRequest,readIndustryUnloadCancellation,type IndustryUnloadCancellation,type IndustryUnloadRequest} from '@teloa/contract'
 import {readIndustryLoadRestoration,restorableInstanceKinds,type IndustryLoadRestoration} from '@teloa/contract'
-import {isIndustryPackageConnectorKind,isIndustryPackageDefinitionKind,readIndustryDefinitionSource} from '@teloa/contract'
+import {isIndustryPackageVersionSelectionKind,isIndustryPackageDefinitionKind,readIndustryDefinitionSource} from '@teloa/contract'
 import {
  readIndustryConnectorAdoption,readIndustryConnectorCandidates,readIndustryConnectorPreview,readIndustryConnectorPreviewRequest,
  type IndustryConnectorCandidates,type IndustryConnectorPreview,
@@ -53,9 +53,9 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
    if(item.carriedFrom!==undefined&&(!upgrade&&!restoration||restoration&&!(restorableInstanceKinds as readonly unknown[]).includes(item.kind)||!uuid(item.carriedFrom)||carried.has(item.carriedFrom.toLowerCase())))throw invalid()
    if(item.carriedFrom!==undefined)carried.add(item.carriedFrom.toLowerCase())
    if(item.definitionSource!==undefined){
-    const connector=isIndustryPackageConnectorKind(item.kind),source=readIndustryDefinitionSource(item.definitionSource)
-    if(!(connector||isIndustryPackageDefinitionKind(item.kind))||item.status==='skipped'||
-     !connector&&(item.status!=='pending-adapter'||item.carriedFrom!==undefined||source.resourceId!==undefined)||source.contentId===row.contentId)throw invalid()
+    const versionSelection=isIndustryPackageVersionSelectionKind(item.kind),source=readIndustryDefinitionSource(item.definitionSource)
+    if(!(versionSelection||isIndustryPackageDefinitionKind(item.kind))||item.status==='skipped'||
+     !versionSelection&&(item.status!=='pending-adapter'||item.carriedFrom!==undefined||source.resourceId!==undefined)||source.contentId===row.contentId)throw invalid()
    }
    industryResourceModelDependencies(item.kind,item.modelDependencies)
    localIds.add(item.localId);instances.set(item.instanceId.toLowerCase(),item.kind)

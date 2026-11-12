@@ -734,7 +734,7 @@ test('包内连接在资源页面批量换版、断线恢复、单项回退与�
  const call=async(endpoint,payload)=>{const r=await(await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})})).json();if(!r.ok)throw Object.assign(Error(r.message),{code:r.code,rejected:true});return r.value};
  const journal={read:()=>localStorage.getItem('upgrade'),write:v=>localStorage.setItem('upgrade',v),clear:()=>localStorage.removeItem('upgrade')};
  const api=createIndustryLoadApi(call,undefined,undefined,journal);
- function Test(){const [load,setLoad]=useState();useEffect(()=>{api.list().then(rows=>setLoad(rows[0]))},[]);
+ function Test(){const [load,setLoad]=useState();useEffect(()=>{const id=new URLSearchParams(location.search).get('load');(id?api.get(id):api.list().then(rows=>rows[0])).then(setLoad)},[]);
   return load?<main data-load={load.id}><IndustryConnectorVersionPanel key={load.id} load={load} port={{api,onApplied:async r=>setLoad(r.successor)}}/></main>:null;}
  createRoot(document.getElementById('root')).render(<I18nProvider runtime={{getSnapshot:()=>locale,subscribe:()=>()=>{},t:(key,params)=>translateMessage('zh-CN',key,params)}}><Test/></I18nProvider>);`
  const output=await build({root,configFile:false,logLevel:'error',resolve:{alias:{'@teloa/contract':root+'packages/contract/src/index.ts'}},
@@ -763,7 +763,7 @@ test('包内连接在资源页面批量换版、断线恢复、单项回退与�
   }
  })
  await page.goto('http://127.0.0.1/')
- const open=page.getByText('切换连接与扩展版本',{exact:true})
+ const open=page.getByText('包内资源版本',{exact:true})
  await open.waitFor()
  assert.equal(calls.filter(row=>row.endpoint==='industry-loads/connector-candidates').length,0)
  await open.click()
@@ -845,6 +845,39 @@ test('包内连接在资源页面批量换版、断线恢复、单项回退与�
   assert.equal(item.version,'2.0.0')
   assert.deepEqual(JSON.parse(Buffer.from(copy.files.find(row=>row.path===item.path)!.bytes).toString('utf8')),definition)
  }
+ const roleManifest={format:'teloa.business-package/v5',purpose:'team',id:'package-inspector',identity:{namespace:'example.employee',name:'package-inspector'},
+  title:'检查员团队',description:'采用包内员工模板',version:'1.0.0',scope,domain:scope,relations:[],entrypoints:[],resources:[{
+   id:'inspector',kind:'role',identity:{namespace:'example.employee',name:'inspector'},title:'检查员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'},
+  }]}
+ const roleTemplate={format:'teloa.role/v1',kind:'employee',name:'检查员',duty:'核对工单',dataScope:'获准资料',executionScope:'只读核对',responsibility:testRoleResponsibility}
+ const roleContent=(await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'检查员团队'},
+  manifestPath:'teloa.json',files:[file('teloa.json',roleManifest),file('role.json',roleTemplate)],references:[]})).content
+ const baseRoleLoad=await api.create({requestId:randomUUID(),contentId:roleContent.id,contentHash:roleContent.hash,target:{kind:'existing',spaceId:upgraded.space.id,expectedVersion:upgraded.space.version}})
+ await page.goto('http://127.0.0.1/?load='+baseRoleLoad.id)
+ await page.locator('main[data-load="'+baseRoleLoad.id+'"]').waitFor()
+ await open.click()
+ await page.getByRole('combobox',{name:'检查员',exact:true}).selectOption('edit')
+ await page.getByLabel('岗位使命',{exact:true}).fill('按工单来源逐项核对')
+ await page.getByRole('button',{name:'预览所选变更（1）',exact:true}).click()
+ await page.getByRole('region',{name:'包内资源版本预览',exact:true}).waitFor()
+ assert.equal((await api.get(baseRoleLoad.id)).status,'active')
+ await page.getByRole('button',{name:'确认切换版本',exact:true}).click()
+ await page.getByRole('button',{name:'确认切换版本',exact:true}).waitFor({state:'hidden'})
+ if(upgradeFailure)throw upgradeFailure
+ const derivedLoad=(await api.list()).find(row=>row.contentId===roleContent.id)!,derivedRole=derivedLoad.items.find(item=>item.localId==='inspector')!
+ assert.equal(derivedLoad.templateVersion,'1.0.0');assert.match(derivedRole.version,/\+local\./)
+ assert.ok(derivedRole.definitionSource)
+ const nextManifest={...roleManifest,version:'2.0.0',resources:roleManifest.resources.map(item=>({...item,version:'2.0.0'}))}
+ const newRoleContent=(await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'检查员团队新版'},
+  manifestPath:'teloa.json',files:[file('teloa.json',nextManifest),file('role.json',{...roleTemplate,duty:'新版包内职责'})],references:[]})).content
+ const preserved=await api.upgrade({requestId:randomUUID(),loadId:derivedLoad.id,expectedMappingHash:derivedLoad.mappingHash,candidateContentId:newRoleContent.id,
+  choices:{resources:{inspector:'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}})
+ const currentRole=preserved.successor.items.find(item=>item.localId==='inspector')!
+ assert.deepEqual(currentRole.definitionSource,derivedRole.definitionSource);assert.equal(currentRole.version,derivedRole.version)
+ const employees=new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),{get:async()=>assert.fail('无资料依赖')},new RoleService(pool,identity))
+ const prepared=await employees.instantiate(f.owner,{requestId:randomUUID(),loadId:preserved.successor.id,itemInstanceId:currentRole.instanceId})
+ assert.equal(prepared.role?.duty,'按工单来源逐项核对')
+ assert.equal((await f.market.get({ownerId:f.owner,kind:'human'},{contentId:roleContent.id})).hash,roleContent.hash)
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[])
 })
 
