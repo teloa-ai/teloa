@@ -15,8 +15,13 @@ import {TeamApplicationConfigurationRestore,type PreparedTeamApplicationRestorat
 import {ApplicationAdoptionService,type PreparedApplicationAdoption} from './application-adoptions.ts'
 import {TeamPackageRestorationPlanner,type PreparedTeamPackageRestoration} from './team-configuration-package-restore.ts'
 import {assertTeamLoadChange} from './team-work-lifecycle.ts'
+import type {TeamConfigurationConversation} from '@teloa/contract'
 
-export type TeamConfigurationRestoreAuthority={authorize:(actor:TeamConfigurationActor,request:Readonly<TeamConfigurationRestoreConfirm>)=>Promise<WorkAccessLease>}
+export type TeamConfigurationRestoreAuthority={
+ authorize:(actor:TeamConfigurationActor,request:Readonly<TeamConfigurationRestoreConfirm>)=>Promise<WorkAccessLease>
+ assertCurrentInTransaction?:(db:PoolClient)=>Promise<void>
+ conversation?:TeamConfigurationConversation
+}
 export async function initializeTeamConfigurationRestores(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create table if not exists teloa_team_configuration_restores(
   owner_id text not null,request_id uuid not null,scope text not null,target_version integer not null,result_version integer not null,
@@ -158,17 +163,20 @@ export class TeamConfigurationRestoreService{
  }
  async confirm(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationRestoreReceipt>{
   const request=readTeamConfigurationRestoreConfirm(input)
-  if(!this.authority)throw new WorkError('teloa/forbidden','恢复团队配置需要本人明确确认。')
+  const authority=this.authority
+  if(!authority)throw new WorkError('teloa/forbidden','恢复团队配置需要本人明确确认。')
   if(request.selection)Object.freeze(request.selection)
-  const seal=await this.authority.authorize(actor,Object.freeze(request));seal.assertCurrent();const db=await this.pool.connect()
+  const seal=await authority.authorize(actor,Object.freeze(request));seal.assertCurrent();const db=await this.pool.connect()
   try{
    await db.query('begin')
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['team-configuration-restore',actor.ownerId,request.requestId])])
-   const previous=await this.receipt(db,actor,request);if(previous){seal.assertCurrent();await db.query('commit');return previous}
+   const previous=await this.receipt(db,actor,request)
+   if(previous){await authority.assertCurrentInTransaction?.(db);seal.assertCurrent();await db.query('commit');return previous}
    // 完整配置恢复与直接采用共用生命周期准入：等待归档时不能更换卸载目标，
    // 已归档时允许准备配置，但此操作不恢复接单。先于配置、加载和员工锁取得。
    await assertTeamLoadChange(db,actor.ownerId,request.scope)
    const {requestId:_,previewHash:__,...target}=request,outer=await beginTeamConfigurationChange(db,actor.ownerId,[request.scope])
+   await authority.assertCurrentInTransaction?.(db)
    const {preview,expected,edits,business,skills,knowledge,packageKnowledge,applications,adoptions,packages,automations}=await this.prepare(db,actor,target,true,outer)
    if(preview.previewHash!==request.previewHash)throw stale()
    if(preview.blockers.length)throw new WorkError('teloa/conflict','恢复计划仍有未解决项，当前配置保持不变。')
@@ -195,11 +203,13 @@ export class TeamConfigurationRestoreService{
    }
    const after=await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,request.scope),remaining=compareTeamConfiguration(after,expected)
    if(remaining.differences.length||remaining.unrecordedLayers.length)throw new WorkError('teloa/conflict','未能完整恢复所选配置，已保留原配置。')
-   const [result]=await finishTeamConfigurationChange(db,outer,{kind:request.selection?'configuration-restore-selection':'configuration-restore',requestId:request.requestId},this.identity.now());if(!result)throw corrupt()
+   const [result]=await finishTeamConfigurationChange(db,outer,{kind:request.selection?'configuration-restore-selection':'configuration-restore',requestId:request.requestId,
+    ...(authority.conversation?{conversation:authority.conversation}:{})},this.identity.now());if(!result)throw corrupt()
    const selectionBase=request.selection&&!packages?await this.revisions.getInTransaction(db,actor,{scope:request.scope,version:result.version-1}):undefined
    if(selectionBase&&!equal(selectionBase.snapshot,preview.comparison.current))throw corrupt()
    const body={ownerId:actor.ownerId,request,target:preview.comparison.target,result,base:{revisionHash:selectionBase?.hash??preview.comparison.currentRevisionHash,snapshotHash:teamConfigurationHash(preview.comparison.current)},pausedRoleIds:pausedRoleIds.sort(),...packages?{packageLayout:{base:packages.base,plan:packages.plan}}:{},...selectionBase?{selectionBase}:{}},receipt=readTeamConfigurationRestoreReceipt({...body,receiptHash:teamConfigurationHash(body)})
    await db.query('insert into teloa_team_configuration_restores values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[actor.ownerId,request.requestId,request.scope,request.version,result.version,JSON.stringify(request),teamConfigurationHash(request),JSON.stringify(receipt),receipt.receiptHash,result.createdAt])
+   await authority.assertCurrentInTransaction?.(db)
    for(const lease of leases)lease.assertCurrent();await db.query('commit');return receipt
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }

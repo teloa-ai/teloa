@@ -433,12 +433,13 @@ export class BusinessResourceDraftService{
     const applicationAdoption=checked.applications?await this.ports.applications.commitInTransaction(db,ownerId,checked.applications,applicationId):null
     const knowledgeAdoption=checked.knowledge?await this.ports.knowledge.commitInTransaction(db,ownerId,checked.knowledge,knowledgeId):null
     const teamResources=checked.teamResources?await checked.teamResources.commit(marketId,checked.teamResources.preview.previewHash,saved.draft.employeeChoices):null
-    const [team]=await finishTeamConfigurationChange(db,outer,{kind:'business-configuration',requestId:childId(id,version,'apply')},this.identity.now())
-    if(!team)throw corrupt()
     const instruction=authority.instruction!
+    const conversation={sessionId:authority.sessionId,instructionId:instruction.messageId,instructionSeq:instruction.seq}
+    const [team]=await finishTeamConfigurationChange(db,outer,{kind:'business-configuration',requestId:childId(id,version,'apply'),conversation},this.identity.now())
+    if(!team)throw corrupt()
     const result:Receipt={draftId:id,revision:version,scope,previewDigest,teamVersion:team.version,configuration:adopted,skills,
      applicationAdoption,knowledgeAdoption,teamResources,
-     appliedBy:{ownerId,sessionId:authority.sessionId,instructionId:instruction.messageId,instructionSeq:instruction.seq}}
+     appliedBy:{ownerId,...conversation}}
     const updated=await db.query(`update teloa_business_resource_drafts set receipt=$5,receipt_hash=$6,updated_at=$7
      where owner_id=$1 and scope=$2 and draft_id=$3 and revision=$4 and receipt is null`,[ownerId,scope,id,version,JSON.stringify(result),digest(result),this.identity.now()])
     if(updated.rowCount!==1)throw stale()

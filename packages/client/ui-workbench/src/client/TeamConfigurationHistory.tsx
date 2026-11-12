@@ -57,14 +57,17 @@ export function TeamConfigurationHistory({api,scope,restoreApi,prepareResources}
   {history?.failed&&<p role="alert">{t(history.value?'teamConfiguration.failed':'teamConfiguration.initialFailed')} <button type="button" disabled={history.busy} onClick={()=>void readHistory()}>{t('common.retry')}</button></p>}
   {history?.value&&<>
    {!history.value.items.length&&<p>{t('teamConfiguration.empty')}</p>}
-   <ol className={css.revisions}>{history.value.items.map(item=><li key={item.version}><button type="button" aria-pressed={comparison?.version===item.version} aria-label={t('teamConfiguration.compare',{version:item.version})} onClick={()=>void compare(item.version)}><span>{t('teamConfiguration.revision',{version:item.version})}{item.change.kind==='configuration-restore-selection'&&` · ${t('teamConfiguration.restore.customCombination')}`}</span><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString(locale)}</time></button></li>)}</ol>
+   <ol className={css.revisions}>{history.value.items.map(item=><li key={item.version}><button type="button" aria-pressed={comparison?.version===item.version} aria-label={t('teamConfiguration.compare',{version:item.version})} onClick={()=>void compare(item.version)}><span>{t('teamConfiguration.revision',{version:item.version})}{item.change.kind==='configuration-restore-selection'&&` · ${t('teamConfiguration.restore.customCombination')}`}{item.change.conversation&&` · ${t('teamConfiguration.conversationChange')}`}</span><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString(locale)}</time></button></li>)}</ol>
    {history.value.nextBefore!==null&&<button type="button" disabled={history.busy} onClick={()=>void readHistory(true)}>{t('teamConfiguration.more')}</button>}
   </>}
   {comparison&&<section className={css.comparison} aria-label={t('teamConfiguration.compared',{version:comparison.version})}>
    <header className={css.header}><h3>{t('teamConfiguration.compared',{version:comparison.version})}</h3><button type="button" disabled={comparison.busy} onClick={()=>void compare(comparison.version)}>{t('teamConfiguration.recompare')}</button></header>
    {comparison.busy&&<p role="status">{t('teamConfiguration.comparing')}</p>}
    {comparison.failed&&<p role="alert">{t(value?'teamConfiguration.failed':'teamConfiguration.initialFailed')}</p>}
-   {value&&<><p>{t('teamConfiguration.note')}</p>{!value.matchesCurrentRevision&&<p className={css.notice}>{t('teamConfiguration.drift')}</p>}{!!value.unrecordedLayers.length&&<p className={css.notice}>{t('teamConfiguration.unknown',{layers:value.unrecordedLayers.map(layer=>t(layerKey(layer))).join(' / ')})}</p>}
+   {value&&<>{value.target.change.conversation&&<details><summary>{t('teamConfiguration.conversationChange')}</summary>
+    <p>{t('teamConfiguration.conversationSession')} <code>{value.target.change.conversation.sessionId}</code></p>
+    <p>{t('teamConfiguration.conversationInstruction')} <code>{value.target.change.conversation.instructionId}</code> · {value.target.change.conversation.instructionSeq}</p>
+   </details>}<p>{t('teamConfiguration.note')}</p>{!value.matchesCurrentRevision&&<p className={css.notice}>{t('teamConfiguration.drift')}</p>}{!!value.unrecordedLayers.length&&<p className={css.notice}>{t('teamConfiguration.unknown',{layers:value.unrecordedLayers.map(layer=>t(layerKey(layer))).join(' / ')})}</p>}
     {!value.differences.length&&<p>{t('teamConfiguration.same')}</p>}
     {teamConfigurationCoverage.map(layer=>{const changes=groups.get(layer);return changes?.length?<DifferenceGroup key={value.comparisonHash+':'+layer} layer={layer} changes={changes}/>:null})}
     {restoreApi&&<TeamConfigurationRestore api={restoreApi} comparison={value} changed={()=>void readHistory()} {...prepareResources?{prepareResources}:{}}/>}

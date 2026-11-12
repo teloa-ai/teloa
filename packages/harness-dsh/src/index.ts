@@ -13,6 +13,8 @@ import {createSkillProgramPermissionHandler,skillProgramEndpoints} from './skill
 import {createApplicationAdoptionHandler,applicationAdoptionOwnerEndpoints} from './application-adoptions.ts'
 import {createKnowledgeAdoptionHandler,knowledgeAdoptionOwnerEndpoints} from './knowledge-adoptions.ts'
 import {createTeamConfigurationRestoreHandler,teamConfigurationRestoreOwnerEndpoints} from './team-configuration-restore.ts'
+import {registerTeamConfigurationChat,teamConfigurationChatToolName} from './team-configuration-chat.ts'
+import type {TeamConfigurationRestoreAuthority} from '@teloa/backend'
 import {createTeamWorkResumeHandler,teamWorkResumeOwnerEndpoints} from './team-work-resume.ts'
 import {TeamWorkResumeService,RoleReadinessService,TeamPurgeImpactService,IndustryAutomaticUpdateService,inspectTeamWorkReadiness,type TeamWorkReadinessPorts,type RoleIndustryConnectionReadiness} from '@teloa/backend'
 import {industryAutomaticUpdateEndpoints} from '@teloa/contract'
@@ -1993,12 +1995,18 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   }
   const knowledgeAdoptionHandler=createKnowledgeAdoptionHandler(owner,businessScopeIds,async seal=>{const {pool,service}=await resources.database();return new KnowledgeAdoptionService(pool,service,{now:()=>new Date().toISOString()},async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能调整本人业务的知识采用。');seal.assertCurrent();return seal})})
   const applicationAdoptionHandler=createApplicationAdoptionHandler(owner,businessScopeIds,async seal=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()};return new ApplicationAdoptionService(pool,new MarketContentStore(pool,identity),identity,async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能调整本人业务的应用采用。');seal.assertCurrent();return seal})})
-  const teamConfigurationRestoreHandler=createTeamConfigurationRestoreHandler(owner,businessScopeIds,async seal=>{
-   const {pool,identity,plans}=await autoDreamPlans(),beforeCommit=async()=>seal.assertCurrent()
+  const teamConfigurationRestoreService=async(authority?:TeamConfigurationRestoreAuthority,beforeCommit?:()=>Promise<void>)=>{
+   const {pool,identity,plans}=await autoDreamPlans()
    const {store,definitions}=await businessDefinitionServices()
    const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),skills=await skillAdoptionService(),knowledgeAdoptions=new KnowledgeAdoptionService(pool,(await resources.database()).service,identity)
-   return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),{authorize:async actor=>{if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。');seal.assertCurrent();return seal}},new TeamBusinessConfigurationRestore(store,definitions,identity),skills,new TeamKnowledgeConfigurationRestore((await resources.database()).employeeKnowledge,identity),knowledgeAdoptions,new TeamApplicationConfigurationRestore(market),new ApplicationAdoptionService(pool,market,identity),new TeamPackageRestorationPlanner(loads,market,skills,knowledgeAdoptions,definitions))
-  })
+   return new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity,{plans},()=>readDshModelOptions(ctx,{},new AbortController().signal),beforeCommit),new RoleLifecycleService(pool,identity,{plans},undefined,beforeCommit),authority,new TeamBusinessConfigurationRestore(store,definitions,identity),skills,new TeamKnowledgeConfigurationRestore((await resources.database()).employeeKnowledge,identity),knowledgeAdoptions,new TeamApplicationConfigurationRestore(market),new ApplicationAdoptionService(pool,market,identity),new TeamPackageRestorationPlanner(loads,market,skills,knowledgeAdoptions,definitions))
+  }
+  const teamConfigurationRestoreHandler=createTeamConfigurationRestoreHandler(owner,businessScopeIds,seal=>teamConfigurationRestoreService({
+   authorize:async actor=>{
+    if(actor.ownerId!==owner)throw new WorkError('teloa/forbidden','只能恢复本人的团队配置。')
+    seal.assertCurrent();return seal
+   },
+  },async()=>seal.assertCurrent()))
   const teamPurgeImpactHandler=createTeamPurgeImpactHandler(owner,businessScopeIds,async()=>new TeamPurgeImpactService((await autoDreamPlans()).pool,input=>inspectTeamPurgeNativeInventory(input,{list:signal=>ctx.sessionPersistence.list({signal}),attached:()=>sessionStore.list(),retained:()=>readTeamPurgeRetainedSessions(owner,service.repository)},AbortSignal.timeout(30000))))
   const teamReadiness=async()=>{
    const {pool,service:knowledge}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},{definitions}=await businessDefinitionServices()
@@ -3043,7 +3051,11 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
      apply:drafts.apply.bind(drafts)}
    },
   }))
-  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,resourceDraftAuthorization,businessResourceDraftToolNames))
+  resources.beforeDatabaseClose(registerTeamConfigurationChat(toolRegistrationContext,{
+   authorization:resourceDraftAuthorization,admitText:groupSecretGate,restore:teamConfigurationRestoreService,
+   history:async()=>new TeamConfigurationRevisionService((await resources.database()).pool),
+  }))
+  resources.beforeDatabaseClose(registerResourceManagementProjection(toolRegistrationContext,resourceDraftAuthorization,[...businessResourceDraftToolNames,teamConfigurationChatToolName]))
   const readBusinessSkill=async(payload:unknown,signal:AbortSignal)=>{
    const row=taskInput(payload,['installationId','scope']),scope=row.scope
    if(typeof scope!=='string'||scope==='general')throw new WorkError('teloa/forbidden','请选择技能所属业务。')

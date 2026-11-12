@@ -28,6 +28,7 @@ import {
  BusinessResourceDraftService,ConversationWorkService,ProjectRuntimeService,ProjectService,TeamConfigurationRevisionService,resolveRoleIndustryRunSkillBindings,
  ApplicationAdoptionService,KnowledgeAdoptionService,ResourceService,IndustryReferenceCatalog,
  MarketLibraryService,IndustryKnowledgeService,ApplicationAccessService,RoleLifecycleService,RoleToolGrantService,
+ TeamConfigurationRestoreService,TeamPackageRestorationPlanner,type TeamConfigurationRestoreAuthority,
  BusinessTaskService,IndustryWorkSource,TaskService,TaskRunService,ObjectConversationService,validateApplicationGrants,
 } from '@teloa/backend'
 import {SkillSelectionService} from '../../backend/src/market/skill-selection-changes.ts'
@@ -42,6 +43,12 @@ import {groupMessageSecretGate} from '../src/prompt-secret-gate.ts'
 import {businessResourceDraftToolNames,registerBusinessResourceDraftTools} from '../src/business-resource-draft-tools.ts'
 import {registerPlatformConfigurationGuard} from '../src/platform-configuration-guard.ts'
 import {registerResourceManagementProjection} from '../src/conversation-resource-management.ts'
+import {registerTeamConfigurationChat,teamConfigurationChatToolName} from '../src/team-configuration-chat.ts'
+import {createTeamConfigurationHandler} from '../src/team-configuration.ts'
+import {createTeamConfigurationRestoreHandler} from '../src/team-configuration-restore.ts'
+import {createTeamConfigurationApi} from '../../client/ui-workbench/src/client/team-configuration-api.ts'
+import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
+import {testRoleResponsibility} from './role-test-fixture.ts'
 import {applicationDefinition} from '../../backend/tests/fixtures/application-package.ts'
 import {createApplicationAdoptionApi} from '../../client/ui-workbench/src/client/application-adoption-api.ts'
 import {createKnowledgeAdoptionApi} from '../../client/ui-workbench/src/client/knowledge-adoption-api.ts'
@@ -214,6 +221,95 @@ test('真实 ToolRuntime：仅所选业务平台身份可读写；审批中换�
  state.scope='SOC';state.version++
  const result=await call('teloa_skill_edit',{...args,apply:true});assert.equal(result.isError,false,JSON.stringify(result));const receipt=JSON.parse((result.content[0] as {text:string}).text);assert.equal(receipt.business.scope,'SOC');assert.equal(receipt.business.adopted,true);assert.equal(receipt.skill.selected,false);assert.equal(receipt.sessionId,agent.id)
  assert.equal((await e.adoptions.directory(e.owner,{targetInstallationId:e.initial.id},authority('AppSec'))).items[0]!.current.installationId,e.initial.id)
+})
+
+test('本人业务对话和页面恢复同一团队历史，保存指令来源并在最终事务复核范围',async t=>{
+ const owner=randomUUID(),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),history=new TeamConfigurationRevisionService(pool)
+ const actor={ownerId:owner,scopeIds:['SOC','AppSec']},scope='SOC',space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
+ for(const id of actor.scopeIds)await BusinessScopeService.ensure(pool,owner,{scope:id,title:id,kind:'domain',spaceId:space.id})
+ const fields={kind:'employee' as const,name:'调查员',scopes:[scope],duty:'核对日志',dataScope:'本团队',executionScope:'只读',skills:[],knowledge:[],responsibility:testRoleResponsibility}
+ const employee=await roles.create(owner,{requestId:randomUUID(),fields}),other=await roles.create(owner,{requestId:randomUUID(),fields:{...fields,scopes:['AppSec']}})
+ const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
+ const publish=async(version:string,description:string)=>{
+  const file=(path:string,value:unknown)=>({path,bytes:encoder.encode(JSON.stringify(value))})
+  const manifest={format:'teloa.business-package/v5',id:'audit-work',identity:{namespace:'example',name:'audit-work'},title:'日志审计',version,domain:scope,scope,description,
+   resources:[{id:'review',identity:{namespace:'example.audit',name:'review'},kind:'work-template',title:'核对日志',version,required:true,source:{kind:'local',path:'work.json'}}],relations:[],entrypoints:['review']}
+  const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'日志审计'},
+   manifestPath:'teloa.json',references:[],files:[file('teloa.json',manifest),file('work.json',{format:'teloa.work-template/v1',id:'review',version,title:'核对日志',domain:'general',description,requirements:['日志'],output:'核对结论',skills:[]})]})
+  return content
+ }
+ const initial=await publish('1.0.0','核对日志'),candidate=await publish('2.0.0','核对变更记录')
+ const load=await loads.create(owner,{requestId:randomUUID(),contentId:initial.id,contentHash:initial.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ const before=(await history.current(actor,{scope})).revision!
+ const afterEdit=await roles.edit(owner,{roleId:employee.id,expectedVersion:employee.version,expectedProfile:{name:employee.name},fields:{...fields,duty:'核对变更记录'}})
+ await loads.upgrade(owner,{requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash,candidateContentId:candidate.id,
+  choices:{resources:{review:'candidate'},roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'}})
+ const latest=(await history.current(actor,{scope})).revision!
+ const restore=async(authority?:TeamConfigurationRestoreAuthority)=>new TeamConfigurationRestoreService(pool,identity,roles,lifecycle,authority,
+  undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(loads,market))
+ const ctx=new Context();t.after(()=>ctx.fiber.dispose())
+ for(const plugin of [LlmRuntime,SystemPrompt,ToolRuntime,SessionStore,SessionProjectionRegistry,AgentRegistry])await ctx.plugin(plugin)
+ await ctx.plugin(AgentLoop,{agents:[]})
+ const {agent}=await ctx.agents.create({sessionId:SessionId('restore-team-history'),agentOptions:{provider:'test',model:'test'}})
+ const instruction=createUserMessage({source:{kind:'user'},content:[{type:'text',text:'恢复安全业务上次已保存的配置'}]})
+ agent.session.append('turn/start',{turn:1});agent.session.append('user/message',instruction,{surfaceOp:'append'})
+ let selected=scope,isEmployee=false,removeAccessAtCommit=false,changeScopeAtApproval=false,approvalCount=0
+ const authorization=businessManagementFixture(owner,{context:async sessionId=>({sessionId,scopeId:selected,roleId:null,version:1,locked:true}),isRoleConversation:async()=>isEmployee})
+ authorization.inTransaction=async value=>{
+  const db=value as Parameters<NonNullable<TeamConfigurationRestoreAuthority['assertCurrentInTransaction']>>[0]
+  if(removeAccessAtCommit&&(await db.query('select 1 from teloa_team_configuration_restores where owner_id=$1 limit 1',[owner])).rowCount)
+   return {...authorization,scopes:async()=>[]}
+  return authorization
+ }
+ ctx.provide('approval',{request:async()=>{approvalCount++;if(changeScopeAtApproval)selected='AppSec';return 'allowed-once'}})
+ registerTeamConfigurationChat(ctx,{authorization,restore,history:async()=>history,admitText:groupMessageSecretGate(()=>[])})
+ registerPlatformConfigurationGuard(ctx,{...authorization,employeeSelected:async()=>false})
+ registerResourceManagementProjection(ctx,authorization,[teamConfigurationChatToolName])
+ const call=(args:Record<string,unknown>)=>ctx.tools.execute({agent,name:teamConfigurationChatToolName,arguments:args,callId:ToolCallId(randomUUID()),signal:AbortSignal.timeout(10000)})
+ const read=async(args:Record<string,unknown>)=>{
+  const result=await call(args)
+  assert.equal(result.isError,false,JSON.stringify(result))
+  return JSON.parse((result.content[0] as {text:string}).text)
+ }
+ const visible=async()=>(await ctx.systemPrompt.assemble({agent,scope:agent})).tools.some(tool=>tool.name===teamConfigurationChatToolName)
+ assert.equal(await visible(),true)
+ selected='general';assert.equal((await call({action:'history'})).isError,true);assert.equal(await visible(),false)
+ selected=scope;isEmployee=true;assert.equal((await call({action:'history'})).isError,true);assert.equal(await visible(),false)
+ isEmployee=false;assert.equal((await call({action:'preview',scope:'AppSec',version:before.version})).isError,true)
+ const page=await read({action:'history'});assert.equal(page.items[0].version,latest.version)
+ const preview=await read({action:'preview',version:before.version})
+ const pagePreview=await (await restore()).preview(actor,{scope,version:before.version})
+ assert.deepEqual(preview.blockers,[])
+ assert.deepEqual(preview.differences.map((item:{key:string})=>item.key),pagePreview.comparison.differences.map(item=>item.key))
+ assert.equal(preview.previewHash,pagePreview.previewHash)
+ const command={action:'restore',version:before.version,previewHash:preview.previewHash,reviewDigest:preview.reviewDigest}
+ selected='AppSec';assert.equal((await call(command)).isError,true);assert.equal(approvalCount,0)
+ selected=scope;changeScopeAtApproval=true;assert.equal((await call(command)).isError,true)
+ changeScopeAtApproval=false;selected=scope
+ removeAccessAtCommit=true;assert.equal((await call(command)).isError,true)
+ assert.deepEqual((await history.current(actor,{scope})).revision,latest)
+ assert.deepEqual(await roles.get(owner,employee.id),afterEdit)
+ assert.equal((await pool.query('select 1 from teloa_team_configuration_restores where owner_id=$1',[owner])).rowCount,0)
+ removeAccessAtCommit=false
+ const applied=await read(command),again=await read(command)
+ assert.deepEqual(again,applied);assert.equal(applied.version,latest.version+1)
+ assert.equal(applied.change.conversation.instructionId,instruction.id)
+ assert.equal(applied.change.conversation.sessionId,agent.session.id)
+ assert.deepEqual(await roles.get(owner,other.id),other)
+ assert.equal((await roles.get(owner,employee.id))?.duty,fields.duty)
+ assert.equal((await loads.list(owner,{},scope)).items[0]?.contentHash,initial.hash)
+ const historyHandler=createTeamConfigurationHandler(owner,async()=>actor.scopeIds,async()=>history)
+ const browserHistory=createTeamConfigurationApi(historyHandler,owner),browserPage=await browserHistory.history(scope)
+ assert.deepEqual(browserPage.items[0]?.change,applied.change)
+ assert.equal(browserPage.items[0]?.hash,applied.revisionHash)
+ const seal={assertCurrent(){}},handler=createTeamConfigurationRestoreHandler(owner,async()=>actor.scopeIds,()=>restore({authorize:async()=>seal}))
+ let pending:string|null=null
+ const browser=createTeamConfigurationRestoreApi((endpoint,input)=>handler(endpoint,input,seal),owner,{read:()=>pending,write:value=>{pending=value},clear:()=>{pending=null}})
+ const restored=await browser.confirm(await browser.preview(scope,latest.version))
+ assert.equal(restored.result.version,applied.version+1)
+ assert.equal((await loads.list(owner,{},scope)).items[0]?.contentHash,candidate.hash)
+ assert.equal((await roles.get(owner,employee.id))?.duty,afterEdit.duty)
+ assert.equal(restored.result.change.conversation,undefined)
 })
 
 test('超过连接池容量的同请求并发可完成且只生成一次；独立修订沿相同身份分配唯一版本，损坏账本拒绝重放',{timeout:15000},async t=>{
