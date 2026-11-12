@@ -4,8 +4,8 @@ import {defineTool,type PreToolDecision,type ToolExecution} from '@deepseek-ai/d
 import {WorkError,roleInput,roleDefinition,roleWriteDefinition,readRoleProfile,type DigitalRole,type RoleProfile,type RoleRuntimeConfig} from '@teloa/contract'
 import {roleAvatarDescription} from './role-avatar-description.ts'
 import type {TaskToolPolicyReader} from './task-tool-guard.ts'
-import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
-import {authorizeResourceManagement,assertResourceManagementAuthorization,assertManagedRoleScope,type ResourceManagementAuthorization} from './conversation-resource-management.ts'
+import type {RoleBeforeCommit} from '@teloa/backend'
+import {authorizeResourceManagement,assertResourceManagementAuthorization,assertManagedRoleScope,type ResourceManagementAuthorization,type ResourceManagementPorts} from './conversation-resource-management.ts'
 import type {ConversationInstructionIdentity} from './conversation-instruction-identity.ts'
 
 export const employeeToolNames=['teloa_employees_directory','teloa_employees_get','teloa_employees_create','teloa_employees_profile','teloa_employees_update','teloa_employees_lifecycle'] as const
@@ -15,11 +15,11 @@ export type EmployeeToolsPorts={
  owner:string
  conversation:(sessionId:string)=>Promise<{ownerId:string;sessionId:string;status:'pending'|'ready'}>
  readTaskPolicy:TaskToolPolicyReader
- businessAuthorization:BusinessConversationAuthorizationPorts
+ businessAuthorization:ResourceManagementPorts
  /** 必须接入已固定宿主本人身份的 createRoleHandler，保留知识预检和实际权益检查。 */
- roleHandler:(endpoint:EmployeeRoleEndpoint,payload:unknown,beforeCommit?:(role?:DigitalRole)=>Promise<void>)=>Promise<unknown>
+ roleHandler:(endpoint:EmployeeRoleEndpoint,payload:unknown,beforeCommit?:RoleBeforeCommit)=>Promise<unknown>
  /** 同工作台 roles/lifecycle，不能绕过岗位状态、交接和权益服务。 */
- lifecycle:(payload:unknown,beforeCommit?:(role?:DigitalRole)=>Promise<void>)=>Promise<unknown>
+ lifecycle:(payload:unknown,beforeCommit?:RoleBeforeCommit)=>Promise<unknown>
 }
 export type EmployeeToolResult={schema:'teloa.employee-result/v1';sessionId:string;operation:'get'|'create'|'profile'|'update'|'lifecycle';role:DigitalRole;requestId?:string;appliedVersion?:number;handoffTaskIds?:string[]}
 export type EmployeeDirectoryResult={schema:'teloa.employee-result/v1';sessionId:string;operation:'directory';roles:DigitalRole[]}
@@ -116,7 +116,7 @@ export function registerEmployeeTools(ctx:Context,ports:EmployeeToolsPorts){
    const authorization=await revalidate(exec,definition.name)
    return safe(async()=>{
     const envelope={schema:'teloa.employee-result/v1' as const,sessionId:authorization.sessionId},scope=authorization.scope
-    const beforeCommit=async(role?:DigitalRole)=>{await authorization.assertCurrent();if(role)assertManagedRoleScope(role,scope)}
+    const beforeCommit:RoleBeforeCommit=async(role,db)=>{await authorization.assertCurrent(db);if(role)assertManagedRoleScope(role,scope)}
     if(definition.name==='teloa_employees_directory'){
      roleInput(args,[]);const roles=await directory(ports,scope);await authorization.assertCurrent();return JSON.stringify({...envelope,operation:'directory',roles} satisfies EmployeeDirectoryResult)
     }

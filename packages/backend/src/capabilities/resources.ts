@@ -143,7 +143,7 @@ export class ResourceService {
     await this.source(next,actor,client)
     return resourceRow((await client.query('update teloa_resources set spec=$3,revision=revision+1,updated_at=$4 where owner_id=$1 and id=$2 returning *',[actor.ownerId,id,JSON.stringify(next),this.identity.now()])).rows[0])
   }
-  async create(actor:ResourceActor,input:unknown):Promise<ResourceDraft>{
+  async create(actor:ResourceActor,input:unknown,beforeCommit?:(db:PoolClient)=>Promise<void>):Promise<ResourceDraft>{
     const data=object(input,['requestId',...specKeys]),value=spec(data)
     if(!resourceId(data.requestId))throw badInput()
     authorizeResourceActor(actor,actor.ownerId,value.scopeIds)
@@ -152,7 +152,9 @@ export class ResourceService {
       const row=(await client.query('select * from teloa_resource_drafts where owner_id=$1 and request_id=$2 for update',[actor.ownerId,data.requestId])).rows[0] as Record<string,unknown>
       if(!isResourceSpec(row.request_spec))throw corrupt()
       if(!same(spec(row.request_spec),value))throw new WorkError('teloa/conflict','同一请求 ID 不能创建另一份资源草案。')
-      return draftRow(row)
+      const draft=draftRow(row)
+      await beforeCommit?.(client)
+      return draft
     })
   }
   /** 本人主动把可读原资料固定版本采用到另一已登记业务；原资料、来源及索引保持独立。 */

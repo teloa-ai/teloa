@@ -1,7 +1,9 @@
 import {WorkError,isRecord,readIndustryPluginDefinition,readMarketPluginInstallPreview,taskInput,type MarketPluginInstallPreview} from '@teloa/contract'
 import type {IndustryPluginInstance,IndustryInstanceListError} from '@teloa/backend'
+import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
 
-type Ports={instantiate:(owner:string,input:unknown)=>Promise<unknown>;preview:(owner:string,input:unknown)=>Promise<unknown>;install:(owner:string,input:unknown)=>Promise<unknown>;enable:(owner:string,input:unknown)=>Promise<unknown>;reconcile:(owner:string,input:unknown)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>}
+type Call=(owner:string,input:unknown,management?:ResourceManagementAuthorization)=>Promise<unknown>
+type Ports={instantiate:Call;preview:Call;install:Call;enable:Call;reconcile:Call;get:Call;list:Call}
 export const industryPluginEndpoints=['industry-plugins/instantiate','industry-plugins/preview','industry-plugins/install','industry-plugins/enable','industry-plugins/reconcile','industry-plugins/get','industry-plugins/list'] as const
 
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
@@ -52,27 +54,33 @@ function readErrors(value:unknown,items:Set<string>):IndustryInstanceListError[]
 }
 
 export function createIndustryPluginHandler(owner:string,get:(signal?:AbortSignal)=>Promise<Ports>){
- return async(method:string,payload:unknown,signal=new AbortController().signal):Promise<IndustryPluginInstance|MarketPluginInstallPreview|{items:IndustryPluginInstance[];errors?:IndustryInstanceListError[]}>=>{
+ return async(method:string,payload:unknown,signal=new AbortController().signal,management?:ResourceManagementAuthorization):Promise<IndustryPluginInstance|MarketPluginInstallPreview|{items:IndustryPluginInstance[];errors?:IndustryInstanceListError[]}>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
+  const access=management?[management] as const:[] as const
+  const readInstance=(value:unknown)=>{
+   const instance=read(value,owner)
+   if(management&&instance.scope!==management.scope)throw invalid()
+   return instance
+  }
   if(method==='industry-plugins/list'){
    taskInput(payload,[])
-   const result=exact(await(await get()).list(owner,payload),['items','errors'])
+   const result=exact(await(await get()).list(owner,payload,...access),['items','errors'])
    if(!Array.isArray(result.items))throw invalid()
-   const items=result.items.map(item=>read(item,owner)),ids=new Set<string>(),mappings=new Set<string>()
+   const items=result.items.map(readInstance),ids=new Set<string>(),mappings=new Set<string>()
    for(const item of items){const id=item.id.toLowerCase(),mapping=item.loadId.toLowerCase()+'/'+item.itemInstanceId.toLowerCase();if(ids.has(id)||mappings.has(mapping))throw invalid();ids.add(id);mappings.add(mapping)}
    return {items,...(result.errors===undefined?{}:{errors:readErrors(result.errors,ids)})}
   }
   if(method==='industry-plugins/get'){
    const input=taskInput(payload,['instanceId'])
    if(!uuid(input.instanceId))throw new WorkError('teloa/invalid-input','行业扩展实例身份必须是 UUID。')
-   const result=read(await(await get()).get(owner,payload),owner)
+   const result=readInstance(await(await get()).get(owner,payload,...access))
    if(result.id.toLowerCase()!==input.instanceId.toLowerCase())throw invalid()
    return result
   }
   if(method==='industry-plugins/instantiate'){
    const input=taskInput(payload,['requestId','loadId','itemInstanceId'])
    if(!uuid(input.requestId)||!uuid(input.loadId)||!uuid(input.itemInstanceId))throw new WorkError('teloa/invalid-input','行业扩展请求身份必须是 UUID。')
-   const result=read(await(await get()).instantiate(owner,payload),owner)
+   const result=readInstance(await(await get()).instantiate(owner,payload,...access))
    if(result.loadId.toLowerCase()!==input.loadId.toLowerCase()||result.itemInstanceId.toLowerCase()!==input.itemInstanceId.toLowerCase())throw invalid()
    return result
   }
@@ -81,7 +89,7 @@ export function createIndustryPluginHandler(owner:string,get:(signal?:AbortSigna
    const input=taskInput(payload,['instanceId'])
    if(!uuid(input.instanceId))throw new WorkError('teloa/invalid-input','行业扩展实例身份必须是 UUID。')
    signal.throwIfAborted()
-   const result=await(await get(signal)).preview(owner,{instanceId:input.instanceId.toLowerCase()})
+   const result=await(await get(signal)).preview(owner,{instanceId:input.instanceId.toLowerCase()},...access)
    signal.throwIfAborted()
    try{return readMarketPluginInstallPreview(result)}catch{throw invalid()}
   }
@@ -93,7 +101,7 @@ export function createIndustryPluginHandler(owner:string,get:(signal?:AbortSigna
    try{preview=readMarketPluginInstallPreview(input.preview)}catch{throw new WorkError('teloa/invalid-input','行业扩展安装预览格式不正确。')}
    const normalized={requestId:input.requestId.toLowerCase(),instanceId:input.instanceId.toLowerCase(),expectedRevision:input.expectedRevision,preview}
    signal.throwIfAborted()
-   const result=read(await(await get(signal)).install(owner,normalized),owner)
+   const result=readInstance(await(await get(signal)).install(owner,normalized,...access))
    signal.throwIfAborted()
    if(result.id.toLowerCase()!==normalized.instanceId||result.revision!==normalized.expectedRevision+1||result.installationId===null)throw invalid()
    return result
@@ -106,12 +114,13 @@ export function createIndustryPluginHandler(owner:string,get:(signal?:AbortSigna
    try{preview=readMarketPluginInstallPreview(input.preview)}catch{throw new WorkError('teloa/invalid-input','行业扩展启用预览格式不正确。')}
    const normalized={instanceId:input.instanceId.toLowerCase(),preview}
    signal.throwIfAborted()
-   const result=read(await(await get(signal)).enable(owner,normalized),owner)
+   const result=readInstance(await(await get(signal)).enable(owner,normalized,...access))
    signal.throwIfAborted()
    if(result.id.toLowerCase()!==normalized.instanceId||result.installationId===null)throw invalid()
    return result
   }
   if(method==='industry-plugins/reconcile'){
+   if(management)throw new WorkError('teloa/forbidden','请在扩展页面核对安装状态。')
    const input=taskInput(payload,['instanceId'])
    if(!uuid(input.instanceId))throw new WorkError('teloa/invalid-input','行业扩展实例身份必须是 UUID。')
    const normalized={instanceId:input.instanceId.toLowerCase()}

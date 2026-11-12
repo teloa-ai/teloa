@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto'
 import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
+import {WorkError} from '@teloa/contract'
 import {createMarketPluginInstallationHandler,marketPluginInstallationEndpoints} from '../src/market-plugin-installations.ts'
 import {DshPluginInstallAdapter,assertArtifactIntegrity,readPendingPlugins,reviewBundlePatch,runDshCommand,type DshCommandInvocation,type DshCommandResult} from '../src/dsh-plugin-install-adapter.ts'
 
@@ -204,6 +205,34 @@ test('安装完成后包不留在 bundles 里，启用才加回去',async()=>{
   await installer.enable(preview)
   assert.deepEqual(await bundlesOf(profileDir),['@deepseek-ai/dsh-base',plugin.source.packageName])
   assert.deepEqual(await readPendingPlugins(profileDir),{})
+  assert.equal((await installer.observe(plugin.source)).status,'active')
+ }finally{await rm(home,{recursive:true,force:true})}
+})
+
+test('会话失权时扩展安装不启动，启用写入中断后保留待启用状态',async()=>{
+ const home=await mkdtemp(join(tmpdir(),'teloa-dsh-install-revoked-'))
+ try{
+  const plugin=scenario(),profileDir=join(home,'profiles/teloa')
+  const preview=await plugin.make().preview(plugin.source)
+  const installer=plugin.make({home,active:new Set([plugin.ref])})
+  const revoked=new WorkError('teloa/version-conflict','业务会话已切换。')
+  let checks=0
+  await assert.rejects(installer.install(preview,async()=>{if(++checks===2)throw revoked}),{code:revoked.code})
+  assert.equal(plugin.invocations.filter(call=>call.cwd===profileDir).length,0)
+  assert.deepEqual(await readPendingPlugins(profileDir),{})
+  assert.equal((await installer.install(preview)).outcome,'succeeded')
+
+  checks=0
+  await assert.rejects(installer.enable(preview,async()=>{
+   if(++checks===2){
+    assert.ok((await bundlesOf(profileDir)).includes(plugin.source.packageName))
+    assert.equal((await readPendingPlugins(profileDir))[plugin.ref],preview.bundleHash)
+    throw revoked
+   }
+  }),{code:revoked.code})
+  assert.ok(!(await bundlesOf(profileDir)).includes(plugin.source.packageName))
+  assert.equal((await installer.observe(plugin.source)).status,'pending-enable')
+  await installer.enable(preview,async()=>{})
   assert.equal((await installer.observe(plugin.source)).status,'active')
  }finally{await rm(home,{recursive:true,force:true})}
 })

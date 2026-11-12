@@ -1,8 +1,7 @@
 import test,{after,before,beforeEach} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError,type MarketPluginInstallObservation,type MarketPluginInstallPreview,type MarketPluginInstallReceipt,type MarketPluginInstallSpec,type MarketPluginRegistrySource} from '@teloa/contract'
@@ -36,7 +35,7 @@ class Port implements PluginInstallPort{
  async enable(requested:MarketPluginInstallPreview):Promise<void>{this.enableCalls.push(requested);if(this.enableError)throw this.enableError}
 }
 
-before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializePluginInstallations(pool)},{timeout:180_000})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializePluginInstallations(pool)},{timeout:180_000})
 after(async()=>{await pool?.end();await container?.stop()})
 beforeEach(async()=>{await pool.query('truncate teloa_plugin_install_requests,teloa_plugin_installations')})
 

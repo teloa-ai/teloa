@@ -389,7 +389,7 @@ export class OfficialCatalogService{
   return this.store.import(actor,{kind:'industry-template',requestId:input.requestId.toLowerCase(),source,manifestPath:'teloa.json',trust:officialCatalogTrust(found.entry),files:found.files.map(f=>({path:f.path,bytes:Uint8Array.from(f.bytes)})),references})
  }
  /** 所有引用先从同一固定目录核对完毕，再保存来源；不使用客户端提交的字节或解析结果。 */
- private async importReferences(actor:MarketActor,requestId:string,sources:ReturnType<OfficialCatalogService['referenceSources']>):Promise<MarketContentReference[]>{
+ private async importReferences(actor:MarketActor,requestId:string,sources:ReturnType<OfficialCatalogService['referenceSources']>,beforeCommit?:Parameters<CatalogStore['import']>[2]):Promise<MarketContentReference[]>{
   const catalog=this.catalog(),references:MarketContentReference[]=[]
   for(const {resource,found:dependency} of sources){
    const entry=dependency.entry
@@ -397,8 +397,8 @@ export class OfficialCatalogService{
    const fixedSource={kind:'catalog' as const,catalog:'teloa-official' as const,catalogVersion:catalog.catalogVersion,entryId:entry.id,entryVersion:entry.version,treeHash:entry.artifact.treeHash}
    const dependencyRequestId=referenceRequestId(requestId,entry.id,entry.version)
    const added=entry.kind==='skill'
-    ?await this.store.import(actor,{kind:'atomic-skill',requestId:dependencyRequestId,source:fixedSource,...importSkillInput(entry,dependency.files)})
-    :await this.store.import(actor,{kind:'industry-template',requestId:dependencyRequestId,source:fixedSource,manifestPath:'teloa.json',trust:officialCatalogTrust(entry),files:dependency.files.map(f=>({path:f.path,bytes:Uint8Array.from(f.bytes)})),references:[]})
+    ?await this.store.import(actor,{kind:'atomic-skill',requestId:dependencyRequestId,source:fixedSource,...importSkillInput(entry,dependency.files)},beforeCommit)
+    :await this.store.import(actor,{kind:'industry-template',requestId:dependencyRequestId,source:fixedSource,manifestPath:'teloa.json',trust:officialCatalogTrust(entry),files:dependency.files.map(f=>({path:f.path,bytes:Uint8Array.from(f.bytes)})),references:[]},beforeCommit)
    references.push({resourceId:resource.id,sourceContentId:added.content.id,sourceItemId:(resource.kind==='skill'?'atomic-':'directory-')+added.content.hash,sourceResourceId:resource.source.kind==='public'?resource.source.id:'',sourceHash:added.content.hash})
   }
   return references
@@ -458,14 +458,14 @@ export class OfficialCatalogService{
   return hash
  }
  /** 把第 N 代派生包导入本人内容库：来源固定为该员工条目，公共引用与方案添加同一套固定导入。 */
- async addRolePackage(actor:MarketActor,input:{requestId:string;entryId:string;generation:number}):Promise<{receipt:MarketImportReceipt;content:MarketContent}>{
+ async addRolePackage(actor:MarketActor,input:{requestId:string;entryId:string;generation:number},beforeCommit?:Parameters<CatalogStore['import']>[2]):Promise<{receipt:MarketImportReceipt;content:MarketContent}>{
   if(!actor||typeof actor.ownerId!=='string'||!actor.ownerId||actor.kind!=='human')throw new WorkError('teloa/forbidden','当前主体无权添加官方目录资源。')
   if(!uuid(input.requestId))throw bad('官方目录添加请求格式不正确。')
   const catalog=this.catalog(),value=this.roleDerivation(input.entryId,input.generation),artifact=catalog.entries.get(value.role.id)!.entry.artifact
   if(artifact===null)throw corrupt()
   const source={kind:'catalog' as const,catalog:'teloa-official' as const,catalogVersion:catalog.catalogVersion,entryId:value.role.id,entryVersion:value.role.version,treeHash:artifact.treeHash}
-  const references=await this.importReferences(actor,input.requestId,value.sources)
-  return this.store.import(actor,{kind:'industry-template',requestId:input.requestId.toLowerCase(),source,manifestPath:'teloa.json',trust:value.trust,files:value.files,references})
+  const references=await this.importReferences(actor,input.requestId,value.sources,beforeCommit)
+  return this.store.import(actor,{kind:'industry-template',requestId:input.requestId.toLowerCase(),source,manifestPath:'teloa.json',trust:value.trust,files:value.files,references},beforeCommit)
  }
  private referenceSources(found:LoadedEntry):{resource:SolutionManifest['resources'][number];found:LoadedEntry;identity:ReturnType<typeof industryContentIdentity>;configurationModules?:MarketConfigurationModule[]}[]{
   const {resources}=this.solutionOf(found),scope=validateManifest(packageJson(found,'teloa.json')).scope

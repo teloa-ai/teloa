@@ -317,13 +317,13 @@ import {profileBundles,readJsonFile} from './pending-plugins.ts'
 import {acceptanceOAuthFixture} from './managed-mcp-acceptance.ts'
 import {securityEnv,warnIgnoredLaunchEnv} from './launch-env.ts'
 import {createConnectorHandler,connectorEndpoints} from './connectors.ts'
-import {IndustryDataSourceService,IndustryDataSourceSource,IndustryExecutionToolService,IndustryExecutionToolSource,IndustryMcpConnectionService,IndustryMcpConnectionSource,IndustryPluginService,IndustryPluginSource,projectPluginState,IndustryKnowledgeService,IndustryReferenceCatalog,IndustryRoleService,IndustryRoleSource,ConnectorProbeService} from '@teloa/backend'
+import {IndustryDataSourceService,IndustryDataSourceSource,IndustryExecutionToolService,IndustryExecutionToolSource,IndustryMcpConnectionService,IndustryMcpConnectionSource,IndustryPluginService,IndustryPluginSource,projectPluginState,IndustryKnowledgeService,IndustryReferenceCatalog,IndustryRoleService,IndustryRoleSource,ConnectorProbeService,lockIndustryPreparationLoad} from '@teloa/backend'
 import {createIndustryRolesHandler,industryRoleEndpoints} from './industry-roles.ts'
 import {IndustryTaskService,IndustryWorkSource} from '@teloa/backend'
 import {createIndustryTasksHandler,industryTaskEndpoints} from './industry-tasks.ts'
 import {IndustryPlanService,IndustryPlanSource} from '@teloa/backend'
 import {createIndustryPlansHandler,industryPlanEndpoints} from './industry-plans.ts'
-import { RoleService,TaskService,RoleLifecycleService,HandoffService,CollaborationService,GroupAgentGrantService,GroupAttachmentService,GroupTaskService,GroupRunMessageService,GroupRunResultManifestService,readRunGroupContext,type RunGroupFilePorts } from '@teloa/backend'
+import { RoleService,TaskService,RoleLifecycleService,HandoffService,CollaborationService,GroupAgentGrantService,GroupAttachmentService,GroupTaskService,GroupRunMessageService,GroupRunResultManifestService,readRunGroupContext,type RoleBeforeCommit,type RunGroupFilePorts } from '@teloa/backend'
 import {TwinDraftService,BusinessSetupPlanService} from '@teloa/backend'
 import {readRunGroupTopic} from '@teloa/backend'
 import {GroupReactionService,GroupRoutingAttemptService,GroupRoutingDecisionService,GroupRoutingStatusService,GroupWorkInputService,readGroupRunAppendIds,readGroupRunAppendTarget,readGroupTaskBusinessGrant} from '@teloa/backend'
@@ -1761,7 +1761,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const handleHandoffs=createHandoffHandler(owner,async()=>new HandoffService((await resources.database()).pool,{id:randomUUID,now:()=>new Date().toISOString()}))
   // 员工在岗自动带一条 Auto Dream 每日小结计划：暂停、复岗、退役都要在同一条岗位事务里带上计划端口。
   const autoDreamPlans=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return {pool,identity,plans:new PlanService(pool,identity,new MarketContentStore(pool,identity))}}
-  const changeRoleLifecycle=async(payload:unknown,beforeCommit?:(role?:DigitalRole)=>Promise<void>)=>{
+  const changeRoleLifecycle=async(payload:unknown,beforeCommit?:RoleBeforeCommit)=>{
     const {pool,identity,plans}=await autoDreamPlans(),knowledge=(await resources.database()).service
     return new RoleLifecycleService(pool,identity,{plans},roleSkillHttpSources,beforeCommit,
       {models:industryModelProbe,verify:async(db,actor,installation)=>verifySkillAdoptionTarget(actor,installation,await fixedSkillSource(db),managedFiles)},
@@ -1896,14 +1896,14 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       }
       return location
      },
-     importContent:async input=>{const {content}=await catalog.addRolePackage({ownerId:owner,kind:'human'},input);return {id:content.id,hash:content.hash}},
+     importContent:async input=>{const {content}=await catalog.addRolePackage({ownerId:owner,kind:'human'},input,management?.assertCurrent);return {id:content.id,hash:content.hash}},
      currentSpace:async()=>await businessSpaceHandler('business-spaces/current',{}) as {id:string;version:number},
      loads:(endpoint,payload)=>industryLoadsHandler(endpoint,payload,undefined,management),
      skills:async(endpoint,payload)=>{
       await management?.assertCurrent()
       return skillInstallationsHandler(endpoint,payload,undefined,endpoint==='skill-installations/install'?management:undefined)
      },
-     roles:(endpoint,payload)=>industryRolesHandler(endpoint,payload),
+     roles:(endpoint,payload)=>industryRolesHandler(endpoint,payload,undefined,management),
      prepare:(endpoint,payload,options)=>industryPrepareHandler(endpoint,payload,undefined,'catalog',{...options,...(management?{management}:{})}),
     }
   })
@@ -1972,7 +1972,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const industryPluginService=async(signal?:AbortSignal)=>{
    const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryPluginSource(market,loads)
    const adapter=new DshPluginInstallAdapter({dshHome,profile:dshProfile,registry:'https://registry.npmjs.org',dshCommand:resolve(projectRoot,'node_modules/.bin/dsh'),activePluginRefs,ownerId:owner,...(signal?{signal}:{})}),plugins=new PluginInstallationService(pool,identity,adapter)
-   return new IndustryPluginService(pool,identity,loads,source,{preview:(o,s)=>guardDshPluginInstall(()=>plugins.preview(o,{source:s})),install:(o,spec)=>guardDshPluginInstall(()=>plugins.install(o,spec)),reconcile:(o,installationId)=>guardDshPluginInstall(()=>plugins.reconcile(o,{installationId})),find:(o,s)=>guardDshPluginInstall(async()=>{const {items}=await plugins.list(o,{});return items.find(item=>item.preview.source.packageName===s.packageName&&item.preview.source.version===s.version&&projectPluginState(item.state)!=='failed')??null}),observeActive:s=>adapter.observe(s,{repairPending:false})})
+   return new IndustryPluginService(pool,identity,loads,source,{preview:(o,s)=>guardDshPluginInstall(()=>plugins.preview(o,{source:s})),install:(o,spec,check)=>guardDshPluginInstall(()=>plugins.install(o,spec,check)),reconcile:(o,installationId)=>guardDshPluginInstall(()=>plugins.reconcile(o,{installationId})),find:(o,s)=>guardDshPluginInstall(async()=>{const {items}=await plugins.list(o,{});return items.find(item=>item.preview.source.packageName===s.packageName&&item.preview.source.version===s.version&&projectPluginState(item.state)!=='failed')??null}),observeActive:s=>adapter.observe(s,{repairPending:false})})
   }
   const industryPluginHandler=createIndustryPluginHandler(owner,industryPluginService)
   const verifyRoleIndustryConnection:RoleIndustryConnectionReadiness=async(db,actor,kind,itemId,scope,role,signal)=>{
@@ -2712,7 +2712,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     const {pool}=await resources.database(),scope=management.scope
     const [instances,employees]=await Promise.all([
      templates.some(({load,item})=>load.standaloneResourceId!==item.localId)
-      ?industryRolesBase('industry-roles/list',{},undefined,scope).then(value=>(value as {items:IndustryRoleInstance[]}).items):[],
+      ?industryRolesBase('industry-roles/list',{},undefined,management).then(value=>(value as {items:IndustryRoleInstance[]}).items):[],
      templates.some(({load,item})=>load.standaloneResourceId===item.localId)?new RoleService(pool,workIdentity).list(owner,{},scope):[],
     ])
     const byItem=new Map(instances.map(instance=>[instance.itemInstanceId,instance]))
@@ -2760,10 +2760,14 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
 
   // 会话内安装：八个工具全部经既有 handler，不新增端点；连接器条目读口与受管 MCP 同一份目录。
   // 方案一键准备：只经既有 handler 读写；子请求 requestId 由宿主派生（规格 2026-09-26-方案一键准备 §4）。
-  const industryPrepareHandler=createIndustryPrepareHandler(owner,async management=>{
-   const beforeRoleCommit=management?async(role?:DigitalRole)=>{
+  const industryPrepareHandler=createIndustryPrepareHandler(owner,async (authorization,loadId)=>{
+   const management=authorization&&loadId?{...authorization,assertCurrent:async(db?:unknown)=>{
+    if(db)await lockIndustryPreparationLoad(db as Parameters<typeof lockIndustryPreparationLoad>[0],owner,loadId,authorization.scope)
+    await authorization.assertCurrent(db)
+   }}:authorization
+   const beforeRoleCommit:RoleBeforeCommit|undefined=management?async(role,db)=>{
     if(role)assertManagedRoleScope(role,management.scope)
-    await management.assertCurrent()
+    await management.assertCurrent(db)
    }:undefined
    return {
     skillPrograms:async installationIds=>new SkillProgramPermissionService((await resources.database()).pool,()=>new Date().toISOString()).list(owner,installationIds),
@@ -2773,21 +2777,21 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     models:industryModelProbe,
     modelTitle:id=>officialCatalogModelEntry(id)?.model.title['zh-CN']??id,
     loads:(endpoint,payload,signal)=>industryLoadsHandler(endpoint,payload,signal,management),
-    knowledge:(endpoint,payload)=>industryKnowledgeHandler(endpoint,payload),
-    roles:(endpoint,payload)=>industryRolesHandler(endpoint,payload),
+    knowledge:(endpoint,payload,signal)=>industryKnowledgeHandler(endpoint,payload,signal,management),
+    roles:(endpoint,payload,signal)=>industryRolesHandler(endpoint,payload,signal,management),
     // 方法绑定只读员工列表、经原编辑（事务与 CAS）保存，不新增员工写入口
     roleRecords:(endpoint,payload)=>endpoint==='roles/list'||endpoint==='roles/edit'?roleHandler(endpoint,payload,beforeRoleCommit):Promise.reject(new WorkError('teloa/not-found','方案准备只使用员工列表与编辑。')),
     skills:(endpoint,payload,signal)=>skillInstallationsHandler(endpoint,payload,signal,endpoint==='skill-installations/install'?management:undefined),
     mcp:(endpoint,payload,signal)=>industryMcpConnectionHandler(endpoint,payload,signal,management),
     dataSources:(endpoint,payload,signal)=>industryDataSourceHandler(endpoint,payload,signal,management),
     executionTools:(endpoint,payload,signal)=>industryExecutionToolHandler(endpoint,payload,signal,management),
-    plugins:(endpoint,payload,signal)=>industryPluginHandler(endpoint,payload,signal),
+    plugins:(endpoint,payload,signal)=>industryPluginHandler(endpoint,payload,signal,management),
     lifecycle:payload=>changeRoleLifecycle(payload,beforeRoleCommit),
     audit:entry=>ctx.logger.info('Teloa 方案一键准备：%o',entry),
    }
   })
   resources.beforeDatabaseClose(registerMarketSessionTools(toolRegistrationContext,{
-   businessAuthorization:businessConversationAuthorization,
+   businessAuthorization:resourceDraftAuthorization,
     owner,conversation:id=>service.bySession(owner,id),
     readTaskPolicy:async(id,signal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})},
     // teloaWork 在 applyHost 末尾 provide；按次读取，IM 通道未装载时没有 IM 会话。
@@ -2949,7 +2953,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     },
   })
   const ordinaryTaskPolicy=async(id:string,signal:AbortSignal)=>{signal.throwIfAborted();return (await runService()).toolPolicy(owner,{sessionId:id})}
-  const stopEmployeeTools=registerEmployeeTools(toolRegistrationContext,{owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,businessAuthorization:businessConversationAuthorization,roleHandler,lifecycle:changeRoleLifecycle})
+  const stopEmployeeTools=registerEmployeeTools(toolRegistrationContext,{owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,businessAuthorization:resourceDraftAuthorization,roleHandler,lifecycle:changeRoleLifecycle})
   const stopTwinDraftTools=registerTwinDraftTools(toolRegistrationContext,{
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,
    roleForSession:async sessionId=>{

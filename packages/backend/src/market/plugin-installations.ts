@@ -23,10 +23,10 @@ import {
 
 export type PluginInstallPort={
  preview:(source:MarketPluginRegistrySource)=>Promise<unknown>
- install:(preview:MarketPluginInstallPreview)=>Promise<unknown>
+ install:(preview:MarketPluginInstallPreview,beforeEffect?:()=>Promise<void>)=>Promise<unknown>
  observe:(source:MarketPluginRegistrySource)=>Promise<unknown>
  /** 放行"已安装 · 待启用"：先按固定预览核对磁盘现状，通过才把包加回 profile 的 bundles。 */
- enable:(preview:MarketPluginInstallPreview)=>Promise<void>
+ enable:(preview:MarketPluginInstallPreview,beforeEffect?:()=>Promise<void>)=>Promise<void>
 }
 
 export type PluginInstallation={
@@ -203,10 +203,11 @@ export class PluginInstallationService{
   return row
  }
 
- private async prepare(ownerId:string,spec:MarketPluginInstallSpec):Promise<PluginInstallation>{
+ private async prepare(ownerId:string,spec:MarketPluginInstallSpec,beforeEffect?:(db:PoolClient)=>Promise<void>):Promise<PluginInstallation>{
   return this.tx(async db=>{
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[packageLock(ownerId,spec.preview.source.packageName)])
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[stable(['plugin-install-request',ownerId,spec.requestId])])
+   await beforeEffect?.(db)
    const request=(await db.query('select * from teloa_plugin_install_requests where owner_id=$1 and request_id=$2',[ownerId,spec.requestId])).rows[0] as Record<string,unknown>|undefined
    if(request){
     const saved=storedSpec(request.request_spec)
@@ -215,8 +216,9 @@ export class PluginInstallationService{
     if(!uuid(request.installation_id))throw corrupt()
     const current=await this.find(db,ownerId,request.installation_id,'for update')
     if(!samePreview(current.preview,spec.preview))throw corrupt()
-    if(resettableForReinstall(current))return this.update(db,current,{state:'preparing',failure:null,observation:null})
-    return current
+    const installation=resettableForReinstall(current)?await this.update(db,current,{state:'preparing',failure:null,observation:null}):current
+    await beforeEffect?.(db)
+    return installation
    }
    const existingRow=(await db.query('select * from teloa_plugin_installations where owner_id=$1 and package_name=$2 for update',[ownerId,spec.preview.source.packageName])).rows[0] as Record<string,unknown>|undefined
    let installation:PluginInstallation
@@ -231,6 +233,7 @@ export class PluginInstallationService{
     installation=readStoredPluginInstallation(inserted,ownerId)
    }
    await db.query('insert into teloa_plugin_install_requests(owner_id,request_id,request_spec,spec_hash,installation_id,created_at) values($1,$2,$3,$4,$5,$6)',[ownerId,spec.requestId,JSON.stringify(spec),sha(spec),installation.id,this.identity.now()])
+   await beforeEffect?.(db)
    return installation
   })
  }
@@ -262,9 +265,13 @@ export class PluginInstallationService{
   return this.update(db,current,{state:'unknown',attempt,...receiptChange,observation,failure:observation.failure})
  }
 
- private async run(ownerId:string,prepared:PluginInstallation,enable=false):Promise<PluginInstallation>{
+ private async run(ownerId:string,prepared:PluginInstallation,enable=false,beforeEffect?:(db:PoolClient)=>Promise<void>):Promise<PluginInstallation>{
   return this.tx(async db=>{
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[effectLock(ownerId,prepared.preview.source.packageName)])
+   const check=beforeEffect?async()=>{
+    try{await beforeEffect(db)}catch(error){if(error instanceof WorkError)throw error;throw new WorkError('teloa/storage-unavailable','当前业务无法复核扩展安装许可。')}
+   }:undefined
+   await check?.()
    const current=await this.find(db,ownerId,prepared.id,'for update')
    if(enable){
     // 安装只把包装进 profile 而不进 bundles；启用是本人的第二次显式动作。
@@ -272,10 +279,18 @@ export class PluginInstallationService{
     // 超时/中止等留下 unknown 回执的安装不可放行启用：上一次安装没有完整核对过。
     if(current.receipt?.outcome!=='succeeded')throw new WorkError('teloa/conflict','上次安装未完整核对，请重新安装后再启用。')
     // 端口先核对磁盘补丁摘要与固定预览是否一致，不一致就不加回 bundles，插件保持待启用。
-    try{await this.port.enable(current.preview)}
+    try{await this.port.enable(current.preview,check)}
     catch(error){
+     if(error instanceof WorkError)throw error
      // 端口侧没有待启用记录：这个包要么没走过安装路径，要么已经启用过一次。都不是"放行一次待启用"。
-     if(error instanceof Error&&error.message==='enable-not-pending')throw new WorkError('teloa/not-found','未找到该 DSH 扩展的待启用记录，无法启用。')
+     if(error instanceof Error&&error.message==='enable-not-pending'){
+      if(check){
+       const observed=await this.observe(current.preview.source)
+       await check()
+       if((observed.status==='active'||observed.status==='restart-required')&&observationMatches(current.preview,observed))return this.applyObservation(db,current,observed)
+      }
+      throw new WorkError('teloa/not-found','未找到该 DSH 扩展的待启用记录，无法启用。')
+     }
      if(error instanceof Error&&error.message==='enable-verification-failed')throw new WorkError('teloa/conflict','DSH 扩展当前的组合补丁与安装时固定的摘要不一致，已保持待启用。')
      throw new WorkError('teloa/dependency-unavailable','DSH 扩展启用未完成。')
     }
@@ -287,8 +302,8 @@ export class PluginInstallationService{
    const fresh=await this.freshPreview(current.preview.source)
    if(!samePreview(fresh,current.preview))throw new WorkError('teloa/source-unavailable','DSH 扩展来源、信任、bundle 摘要或权限摘要已变化。')
    let receipt:MarketPluginInstallReceipt
-   try{receipt=readMarketPluginInstallReceipt(await this.port.install(current.preview))}
-   catch(error){receipt={schema:'teloa.market-plugin-install-receipt/v1',outcome:'unknown',failure:unknownInstallFailure(error instanceof Error&&error.message?error.message:undefined)}}
+   try{receipt=readMarketPluginInstallReceipt(await this.port.install(current.preview,check))}
+   catch(error){if(error instanceof WorkError&&check)throw error;receipt={schema:'teloa.market-plugin-install-receipt/v1',outcome:'unknown',failure:unknownInstallFailure(error instanceof Error&&error.message?error.message:undefined)}}
    const attempt=current.attempt+1
    if(receipt.outcome==='failed')return this.update(db,current,{state:'failed',attempt,receipt,observation:null,failure:receipt.failure})
    if(receipt.outcome==='unknown')return this.update(db,current,{state:'unknown',attempt,receipt,observation:null,failure:receipt.failure})
@@ -296,7 +311,7 @@ export class PluginInstallationService{
   })
  }
 
- async install(ownerId:string,value:unknown):Promise<PluginInstallation>{
+ async install(ownerId:string,value:unknown,beforeEffect?:(db:PoolClient)=>Promise<void>):Promise<PluginInstallation>{
   this.authorize(ownerId)
   let spec:MarketPluginInstallSpec
   try{spec=readMarketPluginInstallSpec(value)}catch{throw invalid()}
@@ -307,7 +322,7 @@ export class PluginInstallationService{
    // 纵深：安装路径在落记录之前就拒绝 rejected，因此构造不出这样的存量记录；
    // 但"能不能启用"这道闸不该依赖另一条路径的前置条件，信任结论在这里再判一次。
    if(existing.preview.trust.status==='rejected')throw new WorkError('teloa/forbidden','此 DSH 扩展的组合补丁会改动部署安全配置或插入原生命令行，已拒绝启用。')
-   return this.run(ownerId,existing,true)
+   return this.run(ownerId,existing,true,beforeEffect)
   }
   const known=await this.knownRequest(ownerId,spec)
   if(!known){
@@ -317,7 +332,7 @@ export class PluginInstallationService{
    // 原生命令行或 Teloa 自有行）即在落任何记录之前拒绝，文案固定且不回显补丁内容。
    if(fresh.trust.status==='rejected')throw new WorkError('teloa/forbidden','此 DSH 扩展的组合补丁会改动部署安全配置或插入原生命令行，已拒绝安装。')
   }
-  return this.run(ownerId,await this.prepare(ownerId,spec))
+  return this.run(ownerId,await this.prepare(ownerId,spec,beforeEffect),false,beforeEffect)
  }
 
  async reconcile(ownerId:string,value:unknown):Promise<PluginInstallation>{

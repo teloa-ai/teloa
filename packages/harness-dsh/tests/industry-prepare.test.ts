@@ -260,6 +260,24 @@ test('prepare：同一加载串行；首个调用方断开不影响底层执行�
  assert.equal(w.writes().filter(([endpoint])=>endpoint==='industry-knowledge/instantiate').length,1)
 })
 
+test('业务会话的一键准备只复用当前确认的回执，其他指令和页面须复核最新摘要',async()=>{
+ const w=world()
+ let current=true
+ const management={sessionId:'session',scope:'soc',fingerprint:'revision-1',assertCurrent:async()=>{
+  if(!current)throw new WorkError('teloa/version-conflict','会话已切换。')
+ }}
+ const config={management}
+ const r=await w.handler('industry-loads/readiness',{loadId},undefined,'session',config)
+ const input={loadId,expectedDigest:r.digest}
+ const first=await w.handler('industry-loads/prepare',input,undefined,'session',config)
+ assert.deepEqual(await w.handler('industry-loads/prepare',input,undefined,'session',config),first)
+ await assert.rejects(w.handler('industry-loads/prepare',input,undefined,'session',{management:{...management,fingerprint:'revision-2'}}),{code:'teloa/version-conflict'})
+ await assert.rejects(w.handler('industry-loads/prepare',input),{code:'teloa/version-conflict'})
+ current=false
+ await assert.rejects(w.handler('industry-loads/prepare',input,undefined,'session',config),{code:'teloa/version-conflict'})
+ assert.equal(w.writes().length,6)
+})
+
 test('prepare：岗位失败归需要你操作且不上岗；含失败的回执不缓存',async()=>{
  const w=world({roleFails:true}),r:any=await w.handler('industry-loads/readiness',{loadId})
  const receipt:any=await w.handler('industry-loads/prepare',{loadId,expectedDigest:r.digest})

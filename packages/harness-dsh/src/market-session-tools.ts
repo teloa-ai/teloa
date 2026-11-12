@@ -11,8 +11,7 @@ import {readSessionEvents} from './session-events.ts'
 import {hasActiveUserInstruction} from './conversation-mutation.ts'
 import type {createLocalModelsHandler,PullFacts} from './local-models.ts'
 import {modelPrepareInput,pullCardFacts} from './model-prepare.ts'
-import type {BusinessConversationAuthorizationPorts} from './business-conversation-authorization.ts'
-import {createResourceManagementGate,registerResourceManagementProjection,type ResourceManagementAuthorization} from './conversation-resource-management.ts'
+import {createResourceManagementGate,registerResourceManagementProjection,type ResourceManagementAuthorization,type ResourceManagementPorts} from './conversation-resource-management.ts'
 import {readManagedMcpImpact} from '@teloa/contract'
 
 /**
@@ -29,7 +28,7 @@ import {readManagedMcpImpact} from '@teloa/contract'
 export const marketSessionToolNames=['teloa_market_search','teloa_market_resolve','teloa_market_add','teloa_mcp_connect','teloa_industry_load','teloa_industry_readiness','teloa_industry_prepare','teloa_model_prepare'] as const
 const managedMarketTools=new Set<string>(['teloa_mcp_connect','teloa_industry_load','teloa_industry_readiness','teloa_industry_prepare'])
 export type MarketSessionToolsPorts=Pick<PlanToolsPorts,'owner'|'conversation'|'readTaskPolicy'>&{
- businessAuthorization?:BusinessConversationAuthorizationPorts
+ businessAuthorization?:ResourceManagementPorts
  /** IM 通道发起的会话（终审 I-3）：`teloa_model_prepare` 对其一律拒绝，下载只能在工作台确认。 */
  isImSession?:(sessionId:string)=>boolean
  catalog:(endpoint:'market-catalog/list'|'market-catalog/add',payload:unknown,management?:ResourceManagementAuthorization)=>Promise<unknown>

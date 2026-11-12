@@ -88,14 +88,17 @@ export async function assertEmployeeWorkIdle(client:PoolClient,owner:string,role
    and not exists(select 1 from teloa_tasks t where t.owner_id=o.owner_id and t.request_id=o.task_request_id) limit 1`,[owner,role.id])).rowCount)throw busy()
  }
 }
+export type RoleBeforeCommit=(role?:DigitalRole,db?:PoolClient)=>Promise<void>
+type RoleCreateOptions={state?:'active'|'paused';beforeCommit?:(role:DigitalRole,db:PoolClient)=>Promise<void>}
+
 export class RoleService{
  readonly pool:Pool
  readonly identity:{id:()=>string;now:()=>string}
  /** Auto Dream 的系统计划端口：装配期接上才建计划，未接线的装配（行业模板、旧测试）照旧只写岗位。 */
  readonly autoDream:AutoDreamPorts|undefined
  readonly readModels:(()=>Promise<ModelOptionsDirectory>)|undefined
- readonly beforeCommit:((role?:DigitalRole)=>Promise<void>)|undefined
- constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,readModels?:()=>Promise<ModelOptionsDirectory>,beforeCommit?:(role?:DigitalRole)=>Promise<void>){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.readModels=readModels;this.beforeCommit=beforeCommit}
+ readonly beforeCommit:RoleBeforeCommit|undefined
+ constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,readModels?:()=>Promise<ModelOptionsDirectory>,beforeCommit?:RoleBeforeCommit){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.readModels=readModels;this.beforeCommit=beforeCommit}
  /** 只在新写入时核对明确改选；已保存回执与未改模型不依赖后来目录的可用性。 */
  private async assertModels(initial:RoleRuntimeConfig|undefined,runtime:RoleRuntimeConfig|undefined):Promise<void>{
   if(roleModelsCanSave(initial,runtime,undefined))return
@@ -163,10 +166,10 @@ export class RoleService{
   * `options.state` 只留给行业模板实例化这类**非用户亲手**的创建路径显式要求 `paused`，
   * 它不在 `roleInput` 允许键里，所以 `roles/create` 端点无法从外部指定初始状态。
   */
- async create(owner:string,input:unknown,options?:{state?:'active'|'paused'}):Promise<DigitalRole>{return (await this.createOrExisting(owner,input,options)).role}
+ async create(owner:string,input:unknown,options?:RoleCreateOptions):Promise<DigitalRole>{return (await this.createOrExisting(owner,input,options)).role}
  /** 同 `create`，另带出本次是否命中同一请求已建的岗位：判定在创建锁内完成，并发同请求恰有一个拿到 `existing:false`。 */
- async createOrExisting(owner:string,input:unknown,options?:{state?:'active'|'paused'}):Promise<{role:DigitalRole;existing:boolean}>{return this.createOrExistingWithAdmission(owner,input,options)}
- private async createOrExistingWithAdmission(owner:string,input:unknown,options?:{state?:'active'|'paused'},systemTwin=false):Promise<{role:DigitalRole;existing:boolean}>{
+ async createOrExisting(owner:string,input:unknown,options?:RoleCreateOptions):Promise<{role:DigitalRole;existing:boolean}>{return this.createOrExistingWithAdmission(owner,input,options)}
+ private async createOrExistingWithAdmission(owner:string,input:unknown,options?:RoleCreateOptions,systemTwin=false):Promise<{role:DigitalRole;existing:boolean}>{
   ownerId(owner);const row=roleInput(input,['requestId','fields'])
   if(!uuid(row.requestId))throw new WorkError('teloa/invalid-input','需要有效的创建请求 ID。')
   const client=await this.pool.connect()
@@ -179,7 +182,9 @@ export class RoleService{
     try{expected=roleDefinition(row.fields)}catch{throw new WorkError('teloa/invalid-input','员工职责、范围或能力声明不合法。')}
     try{stored=roleDefinition(existing.request_spec)}catch{throw new WorkError('teloa/storage-corrupt','员工创建请求与固定定义不一致。')}
     if(JSON.stringify(stored)!==JSON.stringify(expected))throw new WorkError('teloa/conflict','同一请求不能创建不同的员工。')
-    const role=readStoredRole(existing);await this.beforeCommit?.(role);await client.query('commit');return {role,existing:true}
+    const role=readStoredRole(existing)
+    await this.beforeCommit?.(role,client);await options?.beforeCommit?.(role,client)
+    await client.query('commit');return {role,existing:true}
    }
    const definition=roleWriteDefinition(row.fields),now=this.identity.now()
    const configurationChange=await beginTeamConfigurationChange(client,owner,definition.kind==='employee'?definition.scopes:[])
@@ -195,7 +200,8 @@ export class RoleService{
    const planChecks:WorkAccessLease[]=[]
    if(this.autoDream)await ensureAutoDreamPlan(client,this.autoDream,owner,role,configurationChange,planChecks)
    await finishTeamConfigurationChange(client,configurationChange,{kind:'employee-create',requestId:row.requestId},now)
-   await this.beforeCommit?.(role);for(const check of planChecks)check.assertCurrent();admission?.assertCurrent();await client.query('commit');return {role,existing:false}
+   await this.beforeCommit?.(role,client);await options?.beforeCommit?.(role,client)
+   for(const check of planChecks)check.assertCurrent();admission?.assertCurrent();await client.query('commit');return {role,existing:false}
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
  /** 姓名与头像不改岗位版本；行锁和原资料对照避免并发覆盖，执行快照与群授权保持不变。 */
@@ -216,13 +222,13 @@ export class RoleService{
    const admission=await workAccess.authorize({kind:'capability',capability:'people',ownerId:owner,sessionId:null,objectId:role.id,operation:'edit'})
    admission.assertCurrent()
    const current=readRoleProfile({name:role.name,...(role.avatarKey?{avatarKey:role.avatarKey}:{})})
-   if(isDeepStrictEqual(current,profile)){await this.beforeCommit?.(role);await client.query('commit');return role}
+   if(isDeepStrictEqual(current,profile)){await this.beforeCommit?.(role,client);await client.query('commit');return role}
    if(!isDeepStrictEqual(current,expected))throw new WorkError('teloa/version-conflict','员工资料已被修改，请刷新后再保存。')
    const {name:_name,avatarKey:_avatar,...definition}=roleDefinition(stored.definition)
    const updated=await client.query('update teloa_roles set definition=$3,updated_at=$4 where id=$1 and owner_id=$2 returning *',[role.id,owner,JSON.stringify({...definition,...profile}),this.identity.now()])
    const saved=readStoredRole(updated.rows[0])
    await finishTeamConfigurationChange(client,configurationChange,{kind:'employee-profile',requestId:this.identity.id()},saved.updatedAt)
-   await this.beforeCommit?.(saved);admission.assertCurrent();await client.query('commit');return saved
+   await this.beforeCommit?.(saved,client);admission.assertCurrent();await client.query('commit');return saved
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
  async edit(owner:string,input:unknown):Promise<DigitalRole>{
@@ -248,7 +254,7 @@ export class RoleService{
   const role=readStoredRole(result.rows[0])
   const receipts=await client.query('select *,request_spec=$3::jsonb as same_request from teloa_role_edits where role_id=$1 and base_version=$2',[role.id,row.expectedVersion,JSON.stringify(definition)])
   if(receipts.rows[0]){
-   await this.beforeCommit?.(role)
+   await this.beforeCommit?.(role,client)
    if(!receipts.rows[0].same_request)throw new WorkError('teloa/version-conflict','原版本已保存不同修改，请读取新版本后复核。')
    try{
     const {id,ownerId,version,state,createdAt,updatedAt,...fields}=roleInput(receipts.rows[0].result,['id','ownerId','version','state','createdAt','updatedAt','name','kind','scopes','duty','dataScope','executionScope','skills','knowledge','responsibility','runtimeConfig','avatarKey'])
@@ -271,7 +277,7 @@ export class RoleService{
   // 授权边界变化仍按新岗位版本续签群授权并立即使旧运行许可失效。
   if(!compatible)await renewRoleGrants(client,owner,value,now)
   await finishTeamConfigurationChange(client,configurationChange,{kind:'employee-edit',requestId:this.identity.id()},now)
-  await this.beforeCommit?.(value)
+  await this.beforeCommit?.(value,client)
   if(!compatible)invalidateRoleWorkEligibility(owner,role.id)
   admission.assertCurrent()
   return value

@@ -198,7 +198,7 @@ async function snapshot(ports:IndustryPreparePorts,loadId:string,holds:PluginHol
 
 type Classified=Pick<ReadinessRow,'state'|'step'|'entry'|'trust'|'reason'|'app'>&{raw:string;revision:number|null}
 const connectorStep={mcp:'mcp','data-source':'data-source','execution-tool':'execution-tool'} as const
-function classify(s:Snapshot,item:LoadItem):Classified|null{
+function classify(s:Snapshot,item:LoadItem,recoverPending:boolean):Classified|null{
  const row=(state:ReadinessState,raw:string,revision:number|null,step:ReadinessRow['step']=null,entry:ReadinessEntry|null=null):Classified=>({state,step,entry,raw,revision})
  if(item.status==='skipped'||item.status==='detached')return null
  const id=item.instanceId
@@ -208,13 +208,13 @@ function classify(s:Snapshot,item:LoadItem):Classified|null{
   case 'knowledge':{
    const v=s.knowledge.get(id);if(!v)return row('auto','none',null,'knowledge')
    if(v.state==='active')return row('ready',v.state,v.revision)
-   if(v.state==='pending')return row('pending',v.state,v.revision)
+   if(v.state==='pending')return recoverPending&&!item.carriedFrom?row('auto',v.state,v.revision,'knowledge'):row('pending',v.state,v.revision)
    return v.state==='failed'?row('needs-user',v.state,v.revision,null,'knowledge-retry'):null
   }
   case 'role':{
    const v=s.roles.get(id);if(!v)return row('auto','none',null,'role')
    const raw=[v.state,v.role?.state??'-',v.role?.version??'-',v.preparationPending].join('/')
-   if(v.state==='pending')return row('pending',raw,v.revision)
+   if(v.state==='pending')return recoverPending&&!item.carriedFrom?row('auto',raw,v.revision,'role'):row('pending',raw,v.revision)
    if(v.state==='failed')return row('needs-user',raw,v.revision,null,'role-retry')
    if(v.role?.state==='active'||v.state==='active')return row('ready',raw,v.revision)
    if(v.preparationPending&&v.role?.state==='paused')return row('auto',raw,v.revision,'role')
@@ -260,10 +260,10 @@ function classify(s:Snapshot,item:LoadItem):Classified|null{
  }
 }
 
-function buildReadiness(s:Snapshot):IndustryReadiness{
+function buildReadiness(s:Snapshot,recoverPending=false):IndustryReadiness{
  const rows:ReadinessRow[]=[],facts:unknown[]=[]
  for(const item of s.load.items){
-  const c=classify(s,item);if(!c)continue
+  const c=classify(s,item,recoverPending);if(!c)continue
   rows.push({itemInstanceId:item.instanceId,kind:item.kind,title:item.title,state:c.state,step:c.step,entry:c.entry,...(c.trust?{trust:c.trust}:{}),...(s.models.has(item.instanceId)?{models:s.models.get(item.instanceId)!}:{}),...(c.reason?{reason:c.reason}:{}),...(c.app?{app:c.app}:{}),...(s.programs.has(item.instanceId)?{program:s.programs.get(item.instanceId)!}:{}),...(s.applications[item.instanceId]?.preparation?{application:s.applications[item.instanceId]!.preparation!}:{})})
   facts.push([item.instanceId,item.status,c.state,c.step,c.entry,c.raw,c.revision,s.models.get(item.instanceId)??null,...(s.knowledge.get(item.instanceId)?.fingerprint?[s.knowledge.get(item.instanceId)!.fingerprint]:[])])
  }
@@ -298,7 +298,7 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
   try{return {value:await action()}}catch(error){push(row,step,'failed',failure(error));return undefined}
   finally{await management?.assertCurrent()}
  }
- const until=async<T>(read:()=>Promise<T|undefined>):Promise<T|undefined>=>{for(;;){const value=await read();if(value!==undefined)return value;if(now()>=deadline)return undefined;await sleep(500)}}
+ const until=async<T>(read:()=>Promise<T|undefined>):Promise<T|undefined>=>{for(;;){await management?.assertCurrent();const value=await read();if(value!==undefined)return value;if(now()>=deadline)return undefined;await sleep(500)}}
  const knowledgeRows=async()=>ofLoad(items(await ports.knowledge('industry-knowledge/list',{})),loadId)
  const roleRow=async(itemInstanceId:string)=>ofLoad(items(await ports.roles('industry-roles/list',{})),loadId).find(row=>lower(row.itemInstanceId)===itemInstanceId)
 
@@ -459,7 +459,7 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
 }
 
 /** 宿主内部或公开载荷的 `activate:false` 只收紧准备行为：建立并绑定方法后保持暂停。 */
-export function createIndustryPrepareHandler(owner:string,get:(management?:ResourceManagementAuthorization)=>Promise<IndustryPreparePorts>){
+export function createIndustryPrepareHandler(owner:string,get:(management?:ResourceManagementAuthorization,preparingLoadId?:string)=>Promise<IndustryPreparePorts>){
  const tally=<K extends string>(keys:K[])=>keys.reduce((m,k)=>({...m,[k]:(m[k]??0)+1}),{} as Partial<Record<K,number>>)
  const inflight=new Map<string,Promise<PrepareReceipt>>(),receipts=new Map<string,PrepareReceipt>(),lanes=new Map<string,Promise<unknown>>(),holds:PluginHolds=new Map()
  const remember=(key:string,value:PrepareReceipt)=>{receipts.set(key,value);while(receipts.size>50)receipts.delete(receipts.keys().next().value!)}
@@ -472,10 +472,11 @@ export function createIndustryPrepareHandler(owner:string,get:(management?:Resou
  return async(method:string,payload:unknown,signal?:AbortSignal,channel:PrepareChannel='panel',options:{activate?:boolean;management?:ResourceManagementAuthorization}={}):Promise<IndustryReadiness|PrepareReceipt>=>{
   if(typeof owner!=='string'||!owner.trim())throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   const {management}=options
+  await management?.assertCurrent()
   if(method==='industry-loads/readiness'){
    const input=taskInput(payload,['loadId'])
    if(typeof input.loadId!=='string'||!UUID.test(input.loadId))throw new WorkError('teloa/invalid-input','加载身份必须是 UUID。')
-   const readiness=buildReadiness(await snapshot(await get(management),input.loadId.toLowerCase(),holds,signal))
+   const readiness=buildReadiness(await snapshot(await get(management),input.loadId.toLowerCase(),holds,signal),!!management)
    await management?.assertCurrent()
    return readiness
   }
@@ -484,18 +485,23 @@ export function createIndustryPrepareHandler(owner:string,get:(management?:Resou
    if(typeof input.loadId!=='string'||!UUID.test(input.loadId)||typeof input.expectedDigest!=='string'||!HEX.test(input.expectedDigest))throw new WorkError('teloa/invalid-input','加载身份必须是 UUID，摘要必须是 64 位十六进制。')
    // 公开载荷只能收紧：`activate:false` 让本次准备建好员工后保持暂停（分享副本不自动上岗）；其余值一律拒绝，缺省沿用一键准备原语义。宿主内部 options.activate:false 仍最高限制。
    if(input.activate!==undefined&&input.activate!==false)throw new WorkError('teloa/invalid-input','activate 只能省略或为 false。')
-   const loadId=input.loadId.toLowerCase(),expected=input.expectedDigest,activate=options.activate!==false&&input.activate!==false,key=loadId+'/'+expected+(activate?'':'/paused')
-   const managedPorts=management?await get(management):undefined
+   const loadId=input.loadId.toLowerCase(),expected=input.expectedDigest,activate=options.activate!==false&&input.activate!==false
+   const authority=management?[management.sessionId,management.scope,management.fingerprint,management.project,management.instruction]:null
+   const key=JSON.stringify([loadId,expected,activate,authority])
+   const managedPorts=management?await get(management,loadId):undefined
    if(managedPorts)await managedPorts.loads('industry-loads/get',{loadId},signal)
+   await management?.assertCurrent()
    const done=receipts.get(key);if(done)return structuredClone(done)
    let running=inflight.get(key)
    if(!running){
     // 同一加载串行：后到者排在前一次之后，轮到时按最新状态复核摘要，因此两次一键只会执行一次
     const previous=lanes.get(loadId)??Promise.resolve()
     running=previous.catch(()=>{}).then(async()=>{
+     await management?.assertCurrent()
      const ports=managedPorts??await get(),s=await snapshot(ports,loadId,holds)
      if(s.load.status!=='active')throw new WorkError('teloa/conflict','方案已卸载或已被升级替代，不能准备。')
-     const readiness=buildReadiness(s)
+     // 有新确认时继续原资料／员工请求。实例化服务复用原映射与下游请求身份。
+     const readiness=buildReadiness(s,!!management)
      if(readiness.digest!==expected)throw new WorkError('teloa/version-conflict','方案状态已变化，请重新核对后再确认。')
      if(readiness.counts.auto===0)throw new WorkError('teloa/conflict','该方案当前没有可一键完成的项，其余项请到「准备就绪」里处理。')
      const results=await execute(owner,ports,s,readiness,activate,management)
@@ -503,7 +509,8 @@ export function createIndustryPrepareHandler(owner:string,get:(management?:Resou
      try{ports.audit?.({loadId,digest:readiness.digest,channel,outcomes:{done:0,pending:0,failed:0,skipped:0,...tally(results.map(row=>row.outcome))},steps:tally(results.map(row=>row.step)),
       skills:results.filter(row=>row.step==='skill').map(row=>({itemInstanceId:row.itemInstanceId,trustHash:s.skills.get(row.itemInstanceId)?.trustHash??null,outcome:row.outcome}))})}catch{/* 见上 */}
      // 已执行的写不能因最终读取失败而丢失回执：清单记 null（待刷新），结果照常返回
-     const after=await snapshot(ports,loadId,holds).then(buildReadiness,()=>null)
+     const after=await snapshot(ports,loadId,holds).then(value=>buildReadiness(value,!!management),()=>null)
+     await management?.assertCurrent()
      const receipt:PrepareReceipt={loadId,digest:readiness.digest,results,readiness:after}
      // 只缓存全部完成且带最终清单的回执；含失败、处理中、跳过或清单待刷新的不缓存，再点一次按新摘要续做
      if(after&&results.every(row=>row.outcome==='done'))remember(key,receipt)

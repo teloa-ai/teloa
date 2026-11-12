@@ -1,7 +1,9 @@
 import {WorkError,isRecord,isWorkResource,taskInput} from '@teloa/contract'
 import type {IndustryKnowledgeInstance} from '@teloa/backend'
+import type {ResourceManagementAuthorization} from './conversation-resource-management.ts'
 
-type Ports={instantiate:(owner:string,input:unknown)=>Promise<unknown>;get:(owner:string,input:unknown)=>Promise<unknown>;list:(owner:string,input:unknown)=>Promise<unknown>}
+type Call=(owner:string,input:unknown,management?:ResourceManagementAuthorization)=>Promise<unknown>
+type Ports={instantiate:Call;get:Call;list:Call}
 export const industryKnowledgeEndpoints=['industry-knowledge/instantiate','industry-knowledge/get','industry-knowledge/list'] as const
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v)
 const text=(v:unknown,max:number):v is string=>typeof v==='string'&&!!v.trim()&&v.length<=max
@@ -23,22 +25,28 @@ function read(value:unknown,owner:string):IndustryKnowledgeInstance{
  return row as unknown as IndustryKnowledgeInstance
 }
 export function createIndustryKnowledgeHandler(owner:string,get:()=>Promise<Ports>){
- return async(method:string,payload:unknown):Promise<IndustryKnowledgeInstance|{items:IndustryKnowledgeInstance[]}>=>{
+ return async(method:string,payload:unknown,_signal?:AbortSignal,management?:ResourceManagementAuthorization):Promise<IndustryKnowledgeInstance|{items:IndustryKnowledgeInstance[]}>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
+  const access=management?[management] as const:[] as const
+  const readInstance=(value:unknown)=>{
+   const instance=read(value,owner)
+   if(management&&instance.scope!==management.scope)throw invalid()
+   return instance
+  }
   if(method==='industry-knowledge/list'){
    taskInput(payload,[])
-   const result=exact(await(await get()).list(owner,payload),['items']);if(!Array.isArray(result.items))throw invalid()
-   const items=result.items.map(item=>read(item,owner)),ids=new Set<string>(),mappings=new Set<string>(),resources=new Set<string>()
+   const result=exact(await(await get()).list(owner,payload,...access),['items']);if(!Array.isArray(result.items))throw invalid()
+   const items=result.items.map(readInstance),ids=new Set<string>(),mappings=new Set<string>(),resources=new Set<string>()
    for(const item of items){const key=item.loadId.toLowerCase()+'/'+item.itemInstanceId.toLowerCase(),id=item.id.toLowerCase();if(ids.has(id)||mappings.has(key)||item.resource&&resources.has(item.resource.id.toLowerCase()))throw invalid();ids.add(id);mappings.add(key);if(item.resource)resources.add(item.resource.id.toLowerCase())}
    return {items}
   }
   if(method==='industry-knowledge/get'){
    const input=taskInput(payload,['instanceId']);if(!uuid(input.instanceId))throw new WorkError('teloa/invalid-input','实例身份必须是 UUID。')
-   const result=read(await(await get()).get(owner,payload),owner);if(result.id.toLowerCase()!==input.instanceId.toLowerCase())throw invalid();return result
+   const result=readInstance(await(await get()).get(owner,payload,...access));if(result.id.toLowerCase()!==input.instanceId.toLowerCase())throw invalid();return result
   }
   if(method==='industry-knowledge/instantiate'){
    const input=taskInput(payload,['requestId','loadId','itemInstanceId']);if(!uuid(input.requestId)||!uuid(input.loadId)||!uuid(input.itemInstanceId))throw new WorkError('teloa/invalid-input','行业知识请求身份必须是 UUID。')
-   const result=read(await(await get()).instantiate(owner,payload),owner);if(result.loadId.toLowerCase()!==input.loadId.toLowerCase()||result.itemInstanceId.toLowerCase()!==input.itemInstanceId.toLowerCase())throw invalid();return result
+   const result=readInstance(await(await get()).instantiate(owner,payload,...access));if(result.loadId.toLowerCase()!==input.loadId.toLowerCase()||result.itemInstanceId.toLowerCase()!==input.itemInstanceId.toLowerCase())throw invalid();return result
   }
   throw new WorkError('teloa/invalid-input','不支持的行业知识操作。')
  }

@@ -422,9 +422,9 @@ export class MarketContentStore{
  private authorize(actor:MarketActor,human=false):void{
   if(!actor.ownerId||!['human','agent'].includes(actor.kind)||(human&&actor.kind!=='human'))throw new WorkError('teloa/forbidden','当前主体无权执行市场内容操作。')
  }
- private async tx<T>(operation:(client:PoolClient)=>Promise<T>,beforeCommit?:()=>Promise<void>):Promise<T>{
+ private async tx<T>(operation:(client:PoolClient)=>Promise<T>,beforeCommit?:(client:PoolClient)=>Promise<void>):Promise<T>{
   const client=await this.pool.connect().catch(()=>{throw new WorkError('teloa/storage-unavailable','市场内容数据库暂不可用。')})
-  try{await client.query('begin');const value=await operation(client);await beforeCommit?.();await client.query('commit');return value}
+  try{await client.query('begin');const value=await operation(client);await beforeCommit?.(client);await client.query('commit');return value}
   catch(error){await client.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw new WorkError('teloa/storage-unavailable','市场内容事务未完成，请检查数据库连接与结构。')}
   finally{client.release()}
  }
@@ -478,7 +478,7 @@ export class MarketContentStore{
    assertMarketContentReference(actor.ownerId,manifest.scope,resource,reference,sourceContent)
   }
  }
- async import(actor:MarketActor,input:unknown,beforeCommit?:()=>Promise<void>):Promise<{receipt:MarketImportReceipt;content:MarketContent}>{
+ async import(actor:MarketActor,input:unknown,beforeCommit?:(client?:PoolClient)=>Promise<void>):Promise<{receipt:MarketImportReceipt;content:MarketContent}>{
   this.authorize(actor,true);await beforeCommit?.()
   return this.tx(this.importOperation(actor,input),beforeCommit)
  }

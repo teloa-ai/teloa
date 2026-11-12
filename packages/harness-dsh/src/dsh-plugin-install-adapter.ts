@@ -15,6 +15,7 @@ import {
  writeProfileManifest,
 } from './pending-plugins.ts'
 import {
+ WorkError,
  marketPluginPackageRef,
  readMarketPluginInstallPreview,
  readMarketPluginRegistrySource,
@@ -632,16 +633,16 @@ export class DshPluginInstallAdapter{
   return staged
  }
 
- async install(value:MarketPluginInstallPreview):Promise<MarketPluginInstallReceipt>{
+ async install(value:MarketPluginInstallPreview,beforeEffect?:()=>Promise<void>):Promise<MarketPluginInstallReceipt>{
   const preview=readMarketPluginInstallPreview(value),profileDir=this.profileDir
   const ref=marketPluginPackageRef(preview.source)
   // 整条安装路径（写记录 → 跑 pnpm → 核对 → 收尾/回滚）都握着同一把 profile 锁：
   // 两个不同包的安装同时进行时，两个 pnpm 会各自改同一份 profile 清单与同一棵 node_modules，
   // 后写的一方会把前一方的结果整段覆盖掉。锁里一律调 `*Locked` 变体，避免自锁。
-  return withProfileLock(profileDir,()=>this.installLocked(preview,ref,profileDir))
+  return withProfileLock(profileDir,()=>this.installLocked(preview,ref,profileDir,beforeEffect))
  }
 
- private async installLocked(preview:MarketPluginInstallPreview,ref:string,profileDir:string):Promise<MarketPluginInstallReceipt>{
+ private async installLocked(preview:MarketPluginInstallPreview,ref:string,profileDir:string,beforeEffect?:()=>Promise<void>):Promise<MarketPluginInstallReceipt>{
   // **先写待启用记录，再装。**
   //
   // 反过来（先装后写）会开出一个窗口：`dsh plugin add` 的 reconcile 已经把包追进了 bundles，
@@ -652,14 +653,18 @@ export class DshPluginInstallAdapter{
   //
   // 先写记录之后，`finally` 的无条件压制天然覆盖这个新包，任何时刻崩溃留下的都是
   // "在 bundles 且有记录" —— 启动器拒绝、装配期拒绝、`observe()` 报响并重新压制。
+  let pending:Record<string,string>
   try{
    // profile 目录理应已经由启动器建好；`dsh plugin` 自己也会建。这里兜一手，
    // 免得"记录先写"这件事在一个还没落地的 profile 上直接失败。
    await mkdir(profileDir,{recursive:true,mode:0o700})
-   await writePendingPlugins(profileDir,{...await readPendingPlugins(profileDir),[ref]:preview.bundleHash})
-  }catch{
+   pending=await readPendingPlugins(profileDir)
+   await writePendingPlugins(profileDir,{...pending,[ref]:preview.bundleHash},beforeEffect)
+  }catch(error){
+   if(error instanceof WorkError)throw error
    return {schema:'teloa.market-plugin-install-receipt/v1',outcome:'failed',failure:{code:'install-failed',message:'DSH profile 的待启用扩展清单不可写，未开始安装。',retryable:true}}
   }
+  try{await beforeEffect?.()}catch(error){await writePendingPlugins(profileDir,pending).catch(()=>{});throw error}
   let result:DshCommandResult,suppressed=true
   // 上游 reconcilePlugins 在**任何**一次成功的 `dsh plugin add` 之后都会把声明了 dsh.bundle
   // 而不在 bundles 里的包补回去——本次这个包，以及此刻别的待启用插件。所以子进程一结束就无条件重新压制：
@@ -704,7 +709,7 @@ export class DshPluginInstallAdapter{
   * 而上游的下一次 reconcile 会把它直接补成已启用——本人没点过第二次确认，代码却进了组合。
   * 现在这个顺序的崩溃窗口留下的是"在 bundles 且仍有记录"，`observe()` 会把它判成响并当场重新压制。
   */
- async enable(value:MarketPluginInstallPreview):Promise<void>{
+ async enable(value:MarketPluginInstallPreview,beforeEffect?:()=>Promise<void>):Promise<void>{
   const preview=readMarketPluginInstallPreview(value),profileDir=this.profileDir
   const ref=marketPluginPackageRef(preview.source)
   await withProfileLock(profileDir,async()=>{
@@ -719,9 +724,11 @@ export class DshPluginInstallAdapter{
    try{installed=await this.installedBundle(profileDir,preview.source)}catch{throw Error('enable-verification-failed')}
    if(installed.bundleHash!==preview.bundleHash)throw Error('enable-verification-failed')
    if(!samePermissionSummary(permissionSummary(installed.dsh,installed.review),preview.permissionSummary))throw Error('enable-verification-failed')
-   await rewriteProfileBundlesLocked(profileDir,bundles=>bundles.includes(preview.source.packageName)?bundles:[...bundles,preview.source.packageName])
-   delete pending[ref]
-   await writePendingPlugins(profileDir,pending)
+   try{
+    await rewriteProfileBundlesLocked(profileDir,bundles=>bundles.includes(preview.source.packageName)?bundles:[...bundles,preview.source.packageName],beforeEffect)
+    delete pending[ref]
+    await writePendingPlugins(profileDir,pending,beforeEffect)
+   }catch(error){await suppressPendingBundlesLocked(profileDir).catch(()=>{});throw error}
   })
  }
 

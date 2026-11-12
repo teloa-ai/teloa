@@ -3,6 +3,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,isRecord,isResourceSpec,type ResourceDraft,type ResourceSpec,type WorkResource} from '@teloa/contract'
 import type {ResourceActor,ResourceSourceCatalog} from '../capabilities/resources.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
+import {assertIndustryInstanceManagement,lockIndustryPreparationLoad,type IndustryInstanceManagement} from './industry-instance-kit.ts'
 import type {ResourceService} from '../capabilities/resources.ts'
 import {industryReferenceId} from '../capabilities/industry-reference-catalog.ts'
 import {replaceEmployeeKnowledgeImportBaselineInTransaction} from '../capabilities/employee-knowledge.ts'
@@ -57,7 +58,7 @@ export class IndustryKnowledgeService{
   const load=await this.loads.get(value.ownerId,{loadId:value.loadId}),item=load.items.find(row=>row.instanceId===value.itemInstanceId)
   if(!item||item.localId!==value.itemLocalId||item.kind!=='knowledge'||await this.loads.storedItemStatus(this.pool,value.ownerId,value.itemInstanceId)!=='pending-adapter'||load.space.scope!==value.scope||value.sourceId!==industryReferenceId(load.id,item.instanceId)||value.title!==item.title||value.digest!==digest({title:value.title,sourceId:value.sourceId,sourceVersion:value.sourceVersion,scopeIds:[value.scope]}))throw corrupt()
  }
- private async project(value:Stored):Promise<IndustryKnowledgeInstance>{
+ private async project(value:Stored,management?:IndustryInstanceManagement):Promise<IndustryKnowledgeInstance>{
   await this.validateFixed(value)
   const ownerActor=actor(value.ownerId,value.scope),draft=await this.resources.findDraft(ownerActor,{requestId:value.downstreamRequestId})
   if(value.draftId&&!draft)throw corrupt()
@@ -66,7 +67,7 @@ export class IndustryKnowledgeService{
   if(resourceId){
    const resource=await this.resources.getResource(ownerActor,{resourceId})
    if(resource.ownerId!==value.ownerId||resource.title!==value.title||resource.sourceId!==value.sourceId||resource.sourceVersion!==value.sourceVersion||JSON.stringify(resource.scopeIds)!==JSON.stringify([value.scope]))throw corrupt()
-   if(await this.needsBaselineAdvance(value,resource)){
+   if(!management&&await this.needsBaselineAdvance(value,resource)){
     const client=await this.pool.connect()
     try{
      await client.query('begin')
@@ -118,27 +119,48 @@ export class IndustryKnowledgeService{
   }
  }
  /** 新资料发布前取得实际受影响员工的业务锁，不能在草案／资料行锁之后补取。 */
- private async beginConfigurationChange(client:PoolClient,value:Stored):Promise<TeamConfigurationChangeSet>{
+ private async beginConfigurationChange(client:PoolClient,value:Stored,management?:IndustryInstanceManagement):Promise<TeamConfigurationChangeSet>{
   const present=(await client.query("select to_regclass('teloa_employee_knowledge_import_transitions') present")).rows[0]?.present
   const roles=present?(await client.query("select distinct role_id from teloa_employee_knowledge_import_transitions where owner_id=$1 and load_id=$2 and state in ('pending','completed')",[value.ownerId,value.loadId])).rows.map(row=>String(row.role_id)):[]
-  return beginTeamConfigurationChange(client,value.ownerId,[value.scope,...await teamConfigurationEmployeeScopes(client,value.ownerId,roles)])
+  const scopes=await teamConfigurationEmployeeScopes(client,value.ownerId,roles)
+  if(management&&scopes.some(scope=>scope!==value.scope))throw new WorkError('teloa/forbidden','此资料关联其他业务的员工，请在团队页面核对后准备。')
+  return beginTeamConfigurationChange(client,value.ownerId,[value.scope,...scopes])
  }
  private base(value:Stored){return {id:value.id,ownerId:value.ownerId,loadId:value.loadId,itemInstanceId:value.itemInstanceId,itemLocalId:value.itemLocalId,title:value.title,scope:value.scope,sourceId:value.sourceId,sourceVersion:value.sourceVersion,revision:value.revision,createdAt:value.createdAt,updatedAt:value.updatedAt}}
- private async update(value:Stored,fields:{phase:Stored['phase'];draft?:ResourceDraft;resourceId?:string;failure?:{code:string;message:string}}):Promise<Stored>{
-  const now=this.identity.now(),result=await this.pool.query(`update teloa_industry_knowledge_instances set phase=$3,draft_id=coalesce($4,draft_id),draft_version=coalesce($5,draft_version),resource_id=coalesce($6,resource_id),failure_code=$7,failure_message=$8,revision=revision+1,updated_at=$9 where id=$1 and owner_id=$2 and revision=$10 and revision<2147483647 returning *`,[value.id,value.ownerId,fields.phase,fields.draft?.id??null,fields.draft?.version??null,fields.resourceId??null,fields.failure?.code??null,fields.failure?.message??null,now,value.revision])
-  return result.rows[0]?this.stored(result.rows[0]):this.row(value.ownerId,value.id)
+ private async update(value:Stored,fields:{phase:Stored['phase'];draft?:ResourceDraft;resourceId?:string;failure?:{code:string;message:string}},management?:IndustryInstanceManagement):Promise<Stored>{
+  const save=async(db:Pool|PoolClient)=>{
+   const now=this.identity.now(),result=await db.query(`update teloa_industry_knowledge_instances set phase=$3,draft_id=coalesce($4,draft_id),draft_version=coalesce($5,draft_version),resource_id=coalesce($6,resource_id),failure_code=$7,failure_message=$8,revision=revision+1,updated_at=$9 where id=$1 and owner_id=$2 and revision=$10 and revision<2147483647 returning *`,[value.id,value.ownerId,fields.phase,fields.draft?.id??null,fields.draft?.version??null,fields.resourceId??null,fields.failure?.code??null,fields.failure?.message??null,now,value.revision])
+   if(result.rows[0])return this.stored(result.rows[0])
+   const row=(await db.query('select * from teloa_industry_knowledge_instances where id=$1 and owner_id=$2',[value.id,value.ownerId])).rows[0]
+   if(!row)throw corrupt()
+   return this.stored(row)
+  }
+  if(!management)return save(this.pool)
+  const db=await this.pool.connect()
+  try{
+   await db.query('begin')
+   await lockIndustryPreparationLoad(db,value.ownerId,value.loadId,value.scope)
+   const saved=await save(db)
+   await assertIndustryInstanceManagement(management,saved.scope,db)
+   await db.query('commit')
+   return saved
+  }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
- private async coordinate(value:Stored):Promise<IndustryKnowledgeInstance>{
+ private async coordinate(value:Stored,management?:IndustryInstanceManagement):Promise<IndustryKnowledgeInstance>{
+  await assertIndustryInstanceManagement(management,value.scope)
   const ownerActor=actor(value.ownerId,value.scope)
   try{
    await this.validateFixed(value)
-   if(value.resourceId)return this.project(value)
+   if(value.resourceId)return this.project(value,management)
    let draft=value.draftId?await this.resources.findDraft(ownerActor,{requestId:value.downstreamRequestId}):null
    if(value.draftId&&!draft)throw corrupt()
-   draft??=await this.resources.create(ownerActor,{requestId:value.downstreamRequestId,...value.spec})
+   draft??=await this.resources.create(ownerActor,{requestId:value.downstreamRequestId,...value.spec},management?async db=>{
+    await lockIndustryPreparationLoad(db,value.ownerId,value.loadId,value.scope)
+    await assertIndustryInstanceManagement(management,value.scope,db)
+   }:undefined)
    if(value.draftId&&value.draftId!==draft.id)throw corrupt()
    if(draft.ownerId!==value.ownerId||draft.requestId!==value.downstreamRequestId||digest({title:draft.title,sourceId:draft.sourceId,sourceVersion:draft.sourceVersion,scopeIds:draft.scopeIds})!==value.digest||draft.status==='draft'&&draft.version!==1||draft.status==='applied'&&(draft.version!==2||!draft.resourceId))throw corrupt()
-   value=await this.update(value,{phase:'applying',draft})
+   value=await this.update(value,{phase:'applying',draft},management)
    let resource:WorkResource
    if(draft.status==='applied')resource=await this.resources.getResource(ownerActor,{resourceId:draft.resourceId!})
    else{
@@ -146,25 +168,43 @@ export class IndustryKnowledgeService{
     resource=await this.resources.apply(ownerActor,{draftId:draft.id,expectedVersion:draft.version},async(client,resource)=>{
      await this.advanceBaseline(client,value,resource,true,configurationChange)
      await finishTeamConfigurationChange(client,configurationChange,{kind:'knowledge-adoption',requestId:value.downstreamRequestId},this.identity.now())
-    },async client=>{configurationChange=await this.beginConfigurationChange(client,value)})
+     await assertIndustryInstanceManagement(management,value.scope,client)
+    },async client=>{
+     configurationChange=await this.beginConfigurationChange(client,value,management)
+     if(management)await lockIndustryPreparationLoad(client,value.ownerId,value.loadId,value.scope)
+    })
    }
-   value=await this.update(value,{phase:'applying',draft,resourceId:resource.id})
-   return this.project(value)
+   value=await this.update(value,{phase:'applying',draft,resourceId:resource.id},management)
+   return this.project(value,management)
   }catch(error){
-   if(error instanceof WorkError&&error.code==='teloa/source-unavailable'){value=await this.update(value,{phase:'failed',failure:{code:error.code,message:error.message}});return this.project(value)}
+   if(error instanceof WorkError&&error.code==='teloa/source-unavailable'){value=await this.update(value,{phase:'failed',failure:{code:error.code,message:error.message}},management);return this.project(value,management)}
    if(error instanceof WorkError&&!['teloa/storage-unavailable','teloa/cancelled'].includes(error.code))throw error
-   value=await this.update(value,{phase:'needs-recovery'});try{return await this.project(value)}catch(probe){if(probe instanceof WorkError&&['teloa/storage-unavailable','teloa/cancelled'].includes(probe.code))return {...this.base(value),state:'pending',resource:null,failure:null};throw probe}
+   value=await this.update(value,{phase:'needs-recovery'},management);try{return await this.project(value,management)}catch(probe){if(probe instanceof WorkError&&['teloa/storage-unavailable','teloa/cancelled'].includes(probe.code))return {...this.base(value),state:'pending',resource:null,failure:null};throw probe}
   }
  }
- async instantiate(ownerId:string,input:unknown):Promise<IndustryKnowledgeInstance>{
+ async instantiate(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryKnowledgeInstance>{
   own(ownerId);const data=exact(input,['requestId','loadId','itemInstanceId']);if(!uuid(data.requestId)||!uuid(data.loadId)||!uuid(data.itemInstanceId))throw invalid()
+  await assertIndustryInstanceManagement(management)
   const requestSpec={loadId:data.loadId.toLowerCase(),itemInstanceId:data.itemInstanceId.toLowerCase()}
   const prior=(await this.pool.query('select * from teloa_industry_knowledge_requests where owner_id=$1 and request_id=$2',[ownerId,data.requestId])).rows[0]
-  if(prior){this.receiptTarget(prior,requestSpec);if(!uuid(prior.instance_id))throw corrupt();let value:Stored;try{value=await this.row(ownerId,prior.instance_id)}catch{throw corrupt()}this.verifyReceipt(prior,value,requestSpec);return this.coordinate(value)}
+  if(prior){this.receiptTarget(prior,requestSpec);if(!uuid(prior.instance_id))throw corrupt();let value:Stored;try{value=await this.row(ownerId,prior.instance_id)}catch{throw corrupt()}this.verifyReceipt(prior,value,requestSpec);return this.coordinate(value,management)}
   const load=await this.loads.get(ownerId,{loadId:requestSpec.loadId}),item=load.items.find(row=>row.instanceId.toLowerCase()===requestSpec.itemInstanceId)
+  await assertIndustryInstanceManagement(management,load.scope)
   if(!item||item.kind!=='knowledge'||item.carriedFrom&&item.status!=='pending-adapter'||await this.loads.storedItemStatus(this.pool,ownerId,item.instanceId)!=='pending-adapter')throw new WorkError('teloa/conflict','目标不是可实例化的行业知识。')
   const existing=(await this.pool.query('select * from teloa_industry_knowledge_instances where owner_id=$1 and load_id=$2 and item_instance_id=$3',[ownerId,requestSpec.loadId,requestSpec.itemInstanceId])).rows[0]
-  if(existing){const value=this.stored(existing),saved=this.fullRequest(value);await this.pool.query('insert into teloa_industry_knowledge_requests(owner_id,request_id,request_spec,instance_id) values($1,$2,$3,$4) on conflict(owner_id,request_id) do nothing',[ownerId,data.requestId,JSON.stringify(saved),value.id]);const receipt=(await this.pool.query('select * from teloa_industry_knowledge_requests where owner_id=$1 and request_id=$2',[ownerId,data.requestId])).rows[0];this.receiptTarget(receipt,requestSpec);this.verifyReceipt(receipt,value,requestSpec);return this.coordinate(value)}
+  if(existing){
+   const value=this.stored(existing),db=await this.pool.connect()
+   try{
+    await db.query('begin')
+    if(management)await lockIndustryPreparationLoad(db,ownerId,value.loadId,value.scope)
+    await db.query('insert into teloa_industry_knowledge_requests(owner_id,request_id,request_spec,instance_id) values($1,$2,$3,$4) on conflict(owner_id,request_id) do nothing',[ownerId,data.requestId,JSON.stringify(this.fullRequest(value)),value.id])
+    const receipt=(await db.query('select * from teloa_industry_knowledge_requests where owner_id=$1 and request_id=$2',[ownerId,data.requestId])).rows[0]
+    this.receiptTarget(receipt,requestSpec);this.verifyReceipt(receipt,value,requestSpec)
+    await assertIndustryInstanceManagement(management,value.scope,db)
+    await db.query('commit')
+   }catch(error){await db.query('rollback');throw error}finally{db.release()}
+   return this.coordinate(value,management)
+  }
   const scope=load.space.scope;const sourceId=industryReferenceId(load.id,item.instanceId),ownerActor=actor(ownerId,scope),context={actor:ownerActor,scopeIds:[scope]},reference=this.sources.current?await this.sources.current(sourceId,context):(await this.sources.list(context)).references.find(row=>row.id===sourceId);if(!reference||reference.id!==sourceId)throw new WorkError('teloa/source-unavailable','行业知识固定来源当前不可用。')
   const spec:ResourceSpec={title:item.title,sourceId,sourceVersion:reference.version,scopeIds:[scope]},frozen:Frozen={...requestSpec,itemLocalId:item.localId,title:item.title,scope,sourceId,sourceVersion:reference.version,spec,digest:digest(spec)}
   const client=await this.pool.connect();let value:Stored
@@ -172,12 +212,27 @@ export class IndustryKnowledgeService{
    const receipt=(await client.query('select * from teloa_industry_knowledge_requests where owner_id=$1 and request_id=$2',[ownerId,data.requestId])).rows[0]
    if(receipt){this.receiptTarget(receipt,requestSpec);value=this.stored((await client.query('select * from teloa_industry_knowledge_instances where id=$1 and owner_id=$2',[receipt.instance_id,ownerId])).rows[0]);this.verifyReceipt(receipt,value,requestSpec)}
    else{let saved=(await client.query('select * from teloa_industry_knowledge_instances where owner_id=$1 and load_id=$2 and item_instance_id=$3',[ownerId,frozen.loadId,frozen.itemInstanceId])).rows[0];if(!saved){const id=this.identity.id(),downstream=this.identity.id(),now=this.identity.now();if(!uuid(id)||!uuid(downstream)||!Number.isFinite(Date.parse(now)))throw invalid();const mapping=mappingDigest({id,ownerId,loadId:frozen.loadId,itemInstanceId:frozen.itemInstanceId,downstreamRequestId:downstream,digest:frozen.digest});saved=(await client.query(`insert into teloa_industry_knowledge_instances(id,owner_id,load_id,item_instance_id,downstream_request_id,item_local_id,title,scope,source_id,source_version,spec,digest,mapping_digest,draft_id,draft_version,resource_id,phase,revision,failure_code,failure_message,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,null,null,null,'prepared',1,null,null,$14,$14) returning *`,[id,ownerId,frozen.loadId,frozen.itemInstanceId,downstream,frozen.itemLocalId,frozen.title,frozen.scope,frozen.sourceId,frozen.sourceVersion,JSON.stringify(frozen.spec),frozen.digest,mapping,now])).rows[0]}value=this.stored(saved);await client.query('insert into teloa_industry_knowledge_requests values($1,$2,$3,$4)',[ownerId,data.requestId,JSON.stringify(this.fullRequest(value)),value.id])}
+   if(management)await lockIndustryPreparationLoad(client,ownerId,value.loadId,value.scope)
+   await assertIndustryInstanceManagement(management,value.scope,client)
    await client.query('commit')
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
-  return this.coordinate(value)
+  return this.coordinate(value,management)
  }
- async get(ownerId:string,input:unknown):Promise<IndustryKnowledgeInstance>{own(ownerId);const data=exact(input,['instanceId']);if(!uuid(data.instanceId))throw invalid();return this.project(await this.row(ownerId,data.instanceId))}
- async list(ownerId:string,input:unknown):Promise<IndustryKnowledgePage>{own(ownerId);exact(input,[]);const rows=(await this.pool.query('select * from teloa_industry_knowledge_instances where owner_id=$1 order by created_at,id',[ownerId])).rows,items=[];for(const row of rows)items.push(await this.project(this.stored(row)));return {items}}
+ async get(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryKnowledgeInstance>{
+  own(ownerId);const data=exact(input,['instanceId']);if(!uuid(data.instanceId))throw invalid()
+  const value=await this.row(ownerId,data.instanceId)
+  await assertIndustryInstanceManagement(management,value.scope)
+  const result=await this.project(value,management)
+  await assertIndustryInstanceManagement(management,value.scope)
+  return result
+ }
+ async list(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryKnowledgePage>{
+  own(ownerId);exact(input,[]);await assertIndustryInstanceManagement(management)
+  const rows=(await this.pool.query('select * from teloa_industry_knowledge_instances where owner_id=$1 and ($2::text is null or scope=$2) order by created_at,id',[ownerId,management?.scope??null])).rows,items=[]
+  for(const row of rows)items.push(await this.project(this.stored(row),management))
+  await assertIndustryInstanceManagement(management)
+  return {items}
+ }
 }
 
 /**

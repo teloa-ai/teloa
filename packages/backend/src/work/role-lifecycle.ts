@@ -1,7 +1,7 @@
 import {beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes} from './team-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,roleInput,type ApplicationExecutorStatus,type DigitalRole} from '@teloa/contract'
-import {readStoredRole} from './roles.ts'
+import {readStoredRole,type RoleBeforeCommit} from './roles.ts'
 import {ensureAutoDreamPlan,pauseAutoDreamPlan,autoDreamRequestId,type AutoDreamPorts} from './auto-dream-plans.ts'
 import {renewRoleGrants} from './collaboration.ts'
 import {workAccess,type WorkAccessLease} from './work-access.ts'
@@ -41,12 +41,12 @@ export class RoleLifecycleService{
  /** Auto Dream 的系统计划端口：装配期接上才随岗位同步计划状态，未接线的装配照旧只改岗位。 */
  readonly autoDream:AutoDreamPorts|undefined
  readonly skillHttpSource:RoleSkillHttpSource|undefined
- readonly beforeCommit:((role?:DigitalRole)=>Promise<void>)|undefined
+ readonly beforeCommit:RoleBeforeCommit|undefined
  readonly skillReadiness:RoleIndustrySkillReadinessPorts|undefined
  readonly knowledgeReadiness:RoleKnowledgeReadinessPorts|undefined
  readonly executionReadiness:(()=>Promise<ApplicationExecutorStatus>)|undefined
  readonly connectionReadiness:RoleIndustryConnectionReadiness|undefined
- constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource,beforeCommit?:(role?:DigitalRole)=>Promise<void>,skillReadiness?:RoleIndustrySkillReadinessPorts,knowledgeReadiness?:RoleKnowledgeReadinessPorts,executionReadiness?:()=>Promise<ApplicationExecutorStatus>,connectionReadiness?:RoleIndustryConnectionReadiness){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource;this.beforeCommit=beforeCommit;this.skillReadiness=skillReadiness;this.knowledgeReadiness=knowledgeReadiness;this.executionReadiness=executionReadiness;this.connectionReadiness=connectionReadiness}
+ constructor(pool:Pool,identity:{id:()=>string;now:()=>string},autoDream?:AutoDreamPorts,skillHttpSource?:RoleSkillHttpSource,beforeCommit?:RoleBeforeCommit,skillReadiness?:RoleIndustrySkillReadinessPorts,knowledgeReadiness?:RoleKnowledgeReadinessPorts,executionReadiness?:()=>Promise<ApplicationExecutorStatus>,connectionReadiness?:RoleIndustryConnectionReadiness){this.pool=pool;this.identity=identity;this.autoDream=autoDream;this.skillHttpSource=skillHttpSource;this.beforeCommit=beforeCommit;this.skillReadiness=skillReadiness;this.knowledgeReadiness=knowledgeReadiness;this.executionReadiness=executionReadiness;this.connectionReadiness=connectionReadiness}
  async change(owner:string,input:unknown):Promise<RoleLifecycleResult>{
   transitionInput(owner,input)
   const client=await this.pool.connect()
@@ -70,7 +70,7 @@ export class RoleLifecycleService{
     if(!prior.rows[0].same_request)throw new WorkError('teloa/version-conflict','原员工版本已执行不同操作，请复核当前状态。')
     const ids:unknown=prior.rows[0].handoff_task_ids,appliedVersion=(row.expectedVersion as number)+1
     if(appliedVersion>role.version||!Array.isArray(ids)||!ids.every(uuid)||new Set(ids).size!==ids.length)throw new WorkError('teloa/storage-corrupt','员工状态回执损坏，请核对原记录。')
-    await this.beforeCommit?.(role);return {role,appliedVersion,handoffTaskIds:ids}
+    await this.beforeCommit?.(role,client);return {role,appliedVersion,handoffTaskIds:ids}
    }
    if(role.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','员工已变化，请读取新版本后复核。')
    if(role.kind==='twin')throw new WorkError('teloa/conflict','分身身份不能暂停或退役，请单独停用执行委托。')
@@ -111,7 +111,7 @@ export class RoleLifecycleService{
    }
    // 来源及文件核验可能等待宿主；最终会话授权必须在这些等待之后再核对。
    await finishTeamConfigurationChange(client,configurationChange,{kind:'plan-create',requestId:autoDreamRequestId(owner,current.id,'create')},now)
-   await this.beforeCommit?.(current)
+   await this.beforeCommit?.(current,client)
    for(const check of planChecks)check.assertCurrent()
    invalidateRoleWorkEligibility(owner,role.id);admission?.assertCurrent();return {role:current,appliedVersion:current.version,handoffTaskIds}
  }

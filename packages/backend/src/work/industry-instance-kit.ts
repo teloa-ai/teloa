@@ -13,13 +13,18 @@ export type IndustryInstanceStored=IndustryInstanceBase&{mappingDigest:string}
 /** 目录逐行容错的失败项：一行读坏或其固定来源读不出来都不应遮蔽其余行。 */
 export type IndustryInstanceListError={instanceId:string;code:'teloa/storage-corrupt'|'teloa/source-unavailable'}
 /** 只由宿主签发；请求正文不能选择管理范围或提交复核函数。 */
-export type IndustryInstanceManagement={scope:string;assertCurrent:()=>Promise<void>}
-export async function assertIndustryInstanceManagement(management?:IndustryInstanceManagement,scope?:string):Promise<void>{
+export type IndustryInstanceManagement={scope:string;assertCurrent:(db?:PoolClient)=>Promise<void>}
+export async function assertIndustryInstanceManagement(management?:IndustryInstanceManagement,scope?:string,db?:PoolClient):Promise<void>{
  if(!management)return
- if(!isBusinessScopeKey(management.scope)||management.scope==='general'||scope!==undefined&&scope!==management.scope||typeof management.assertCurrent!=='function')throw new WorkError('teloa/forbidden','只能维护当前业务的连接实例。')
- await management.assertCurrent()
+ if(!isBusinessScopeKey(management.scope)||management.scope==='general'||scope!==undefined&&scope!==management.scope||typeof management.assertCurrent!=='function')throw new WorkError('teloa/forbidden','只能维护当前业务的方案资源。')
+ await management.assertCurrent(db)
 }
 
+/** 准备新资源的事务持有原加载直到提交。 */
+export async function lockIndustryPreparationLoad(db:PoolClient,owner:string,loadId:string,scope:string):Promise<void>{
+ if(!(await db.query("select 1 from teloa_industry_loads where owner_id=$1 and id=$2 and scope=$3 and status='active' for share",[owner,loadId,scope])).rowCount)
+  throw new WorkError('teloa/version-conflict','方案已变化，请重新核对当前业务的准备清单。')
+}
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 const hash=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)
 const stableId=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9-]{0,119}$/.test(value)
@@ -151,8 +156,8 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   }catch{throw corrupt()}
  }
  const result=(value:TStored):TInstance=>{const projected:Record<string,unknown>={...value};for(const key of spec.hidden)delete projected[key];return projected as TInstance}
- const row=async(ownerId:string,instanceId:string,db:Pool|PoolClient=pool,management?:IndustryInstanceManagement):Promise<TStored>=>{
-  const found=(await db.query(`select i.* from ${spec.table} i where i.id=$1 and i.owner_id=$2 and ($3::text is null or i.scope=$3 and exists(select 1 from teloa_industry_loads l where l.owner_id=i.owner_id and l.id=i.load_id and l.scope=$3))`,[instanceId,ownerId,management?.scope??null])).rows[0]
+ const row=async(ownerId:string,instanceId:string,db:Pool|PoolClient=pool,management?:IndustryInstanceManagement,lock=false):Promise<TStored>=>{
+  const found=(await db.query(`select i.* from ${spec.table} i where i.id=$1 and i.owner_id=$2 and ($3::text is null or i.scope=$3 and exists(select 1 from teloa_industry_loads l where l.owner_id=i.owner_id and l.id=i.load_id and l.scope=$3))${lock?' for share of i':''}`,[instanceId,ownerId,management?.scope??null])).rows[0]
   if(!found)throw new WorkError('teloa/forbidden',spec.messages.forbidden)
   return stored(found)
  }
@@ -200,7 +205,7 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
  const readWith=async(project:(db:PoolClient,value:TStored)=>Promise<TInstance>,ownerId:string,instanceId:string,management?:IndustryInstanceManagement):Promise<TInstance>=>{
   await assertIndustryInstanceManagement(management)
   const db=await pool.connect()
-  try{await db.query('begin isolation level repeatable read');const value=await project(db,await row(ownerId,instanceId,db,management));await assertIndustryInstanceManagement(management,value.scope);await db.query('commit');return value}catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
+  try{await db.query('begin isolation level repeatable read');const value=await project(db,await row(ownerId,instanceId,db,management));await assertIndustryInstanceManagement(management,value.scope,db);await db.query('commit');return value}catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }
  const readProjected=async(ownerId:string,instanceId:string,management?:IndustryInstanceManagement):Promise<TInstance>=>readWith(project,ownerId,instanceId,management)
  const readProjectedStrict=async(ownerId:string,instanceId:string,management?:IndustryInstanceManagement):Promise<TInstance>=>readWith(projectStrict,ownerId,instanceId,management)
@@ -234,7 +239,7 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   let preview=undefined as TPreview
   if(hooks.preview){
    const previewDb=await pool.connect()
-   try{await previewDb.query('begin isolation level repeatable read');preview=await hooks.preview(previewDb,context);await assertIndustryInstanceManagement(management,load.scope);await previewDb.query('commit')}catch(error){await previewDb.query('rollback').catch(()=>{});throw error}finally{previewDb.release()}
+   try{await previewDb.query('begin isolation level repeatable read');preview=await hooks.preview(previewDb,context);await assertIndustryInstanceManagement(management,load.scope,previewDb);await previewDb.query('commit')}catch(error){await previewDb.query('rollback').catch(()=>{});throw error}finally{previewDb.release()}
   }
   await assertIndustryInstanceManagement(management,load.scope)
   const extra=hooks.columns?await hooks.columns(preview,context):{}
@@ -262,7 +267,7 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
    }
    const current=await row(ownerId,instanceId,client,management);await verifyFresh(client,current)
    await finishTeamConfigurationChange(client,changes,{kind:'package-instance-create',requestId},now())
-   await assertIndustryInstanceManagement(management,current.scope)
+   await assertIndustryInstanceManagement(management,current.scope,client)
    await client.query('commit')
   }catch(error){await client.query('rollback').catch(()=>{});throw error}finally{client.release()}
   const projected=await readProjectedStrict(ownerId,instanceId,management)
@@ -293,7 +298,7 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
    const current=await row(ownerId,instanceId,previewDb,management);await verifyFresh(previewDb,current)
    loadId=current.loadId
    if(current.state!==spec.initialState||current.revision!==expectedRevision)throw versionConflict()
-   preview=await hooks.preview(previewDb,current,context);await assertIndustryInstanceManagement(management,current.scope);await previewDb.query('commit')
+   preview=await hooks.preview(previewDb,current,context);await assertIndustryInstanceManagement(management,current.scope,previewDb);await previewDb.query('commit')
   }catch(error){await previewDb.query('rollback').catch(()=>{});throw error}finally{previewDb.release()}
   signal?.throwIfAborted();await assertIndustryInstanceManagement(management);const probe=await hooks.probe(preview,context)
   signal?.throwIfAborted()
@@ -302,6 +307,7 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
   try{
    await db.query('begin')
    const changes=recordsConfiguration?await beginTeamConfigurationChangeForLoads(db,ownerId,[loadId]):[]
+   await assertIndustryInstanceManagement(management,undefined,db)
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([`${spec.lockPrefix}-${spec.advanceName}-request`,ownerId,requestId])]);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify([`${spec.lockPrefix}-${spec.advanceName}-instance`,ownerId,instanceId])])
    const restored=receipt((await db.query(requests,[ownerId,requestId,spelled])).rows[0])
    if(restored){if(restored.instanceId.toLowerCase()!==instanceId)throw corrupt();const current=await projectStrict(db,await row(ownerId,instanceId,db,management));if(!spec.advanced(current.state)||current.revision!==restored.revision)throw corrupt();projected=current}
@@ -314,7 +320,7 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
     await db.query(`insert into ${spec.advanceRequests}(owner_id,request_id,request_spec,instance_id,result_revision) values($1,$2,$3,$4,$5)`,[ownerId,requestId,JSON.stringify(request),instanceId,value.revision]);projected=value
    }
    await finishTeamConfigurationChange(db,changes,{kind:'package-instance-adoption',requestId},now())
-   await assertIndustryInstanceManagement(management,projected.scope)
+   await assertIndustryInstanceManagement(management,projected.scope,db)
    await db.query('commit')
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
   return projected
@@ -332,7 +338,7 @@ export function createIndustryInstanceKit<TStored extends IndustryInstanceStored
     try{items.push(await project(db,stored(found)))}
     catch(error){if(!(error instanceof WorkError)||error.code!=='teloa/storage-corrupt'&&error.code!=='teloa/source-unavailable')throw error;errors.push({instanceId:found.id as string,code:error.code})}
    }
-   await assertIndustryInstanceManagement(management)
+   await assertIndustryInstanceManagement(management,undefined,db)
    await db.query('commit');return {items,...(errors.length?{errors}:{})}
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
  }

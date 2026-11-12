@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,readIndustryPluginDefinition,readMarketPluginInstallPreview,readMarketPluginInstallObservation,type IndustryPluginDefinition,type MarketPluginInstallObservation,type MarketPluginInstallPreview,type MarketPluginInstallSpec,type MarketPluginInstallationState,type MarketPluginRegistrySource} from '@teloa/contract'
-import {createIndustryInstanceKit,industryDetachedState,type IndustryInstanceKit,industryOwner,industryPredicates,type IndustryInstanceListError,type IndustryInstanceStored} from './industry-instance-kit.ts'
+import {assertIndustryInstanceManagement,createIndustryInstanceKit,industryDetachedState,type IndustryInstanceKit,industryOwner,industryPredicates,type IndustryInstanceListError,type IndustryInstanceManagement,type IndustryInstanceStored} from './industry-instance-kit.ts'
 import {observationMatches,readStoredPluginInstallation,type PluginInstallation} from '../market/plugin-installations.ts'
 import type {IndustryPluginSource,IndustryPluginSourceSnapshot} from './industry-plugin-source.ts'
 import type {IndustryLoadService} from './industry-loads.ts'
@@ -15,7 +15,7 @@ export type IndustryPluginPage={items:IndustryPluginInstance[];errors?:IndustryI
 /** 端口只能抛 WorkError：宿主适配层必须把非 WorkError 异常收敛成 WorkError 后再交给本服务。 */
 export type IndustryPluginInstallPort={
  preview:(owner:string,source:MarketPluginRegistrySource)=>Promise<MarketPluginInstallPreview>
- install:(owner:string,spec:MarketPluginInstallSpec)=>Promise<PluginInstallation>
+ install:(owner:string,spec:MarketPluginInstallSpec,beforeEffect?:(db:PoolClient)=>Promise<void>)=>Promise<PluginInstallation>
  reconcile:(owner:string,installationId:string)=>Promise<PluginInstallation>
  find:(owner:string,source:MarketPluginRegistrySource)=>Promise<PluginInstallation|null>
  observeActive?:(source:MarketPluginRegistrySource)=>Promise<MarketPluginInstallObservation>
@@ -90,7 +90,7 @@ export class IndustryPluginService{
   if(!same(value.preview.source,registrySource(definition)))throw mismatch()
  }
 
- async instantiate(ownerId:string,input:unknown):Promise<IndustryPluginInstance>{
+ async instantiate(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryPluginInstance>{
   return this.kit.instantiate(ownerId,input,{
    preview:async(db,context)=>this.source.read(db,context.ownerId,{loadId:context.loadId,itemInstanceId:context.itemInstanceId}),
    columns:async(snapshot,context)=>{
@@ -98,7 +98,7 @@ export class IndustryPluginService{
     if(found)this.checkInstallation(context.ownerId,found,snapshot.definition)
     return {definition:JSON.stringify(snapshot.definition),definition_hash:definitionHash(snapshot),installation_id:found?found.id:null,state:found?projectPluginState(found.state):'needs_install'}
    },
-  })
+  },management)
  }
 
  /**
@@ -109,36 +109,45 @@ export class IndustryPluginService{
   * 安装由客户端持这一份固定预览提交（见 `install`），服务端再与现取的 registry 预览逐字比对。
   * 本方法只读，不写任何记录，也不推进实例状态。
   */
- async preview(ownerId:string,input:unknown):Promise<MarketPluginInstallPreview>{
+ async preview(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<MarketPluginInstallPreview>{
   industryOwner(ownerId);const row=exact(input,['instanceId'],invalid);if(!uuid(row.instanceId))throw invalid()
-  const current=await this.kit.readProjectedStrict(ownerId,row.instanceId.toLowerCase())
+  const current=await this.kit.readProjectedStrict(ownerId,row.instanceId.toLowerCase(),management)
   const preview=await this.plugins.preview(ownerId,registrySource(current.definition))
   if(!same(preview.source,registrySource(current.definition)))throw mismatch()
+  await assertIndustryInstanceManagement(management,current.scope)
   return preview
  }
 
- async install(ownerId:string,input:unknown):Promise<IndustryPluginInstance>{
+ private async assertEffect(db:PoolClient,current:IndustryPluginInstance,management:IndustryInstanceManagement){
+  await assertIndustryInstanceManagement(management,current.scope,db)
+  const stored=await this.kit.row(current.ownerId,current.id,db,management,true)
+  if(stored.revision!==current.revision||stored.state!==current.state||stored.definitionHash!==current.definitionHash)throw new WorkError('teloa/version-conflict','行业扩展已变化，请重新核对后再准备。')
+  await this.kit.projectStrict(db,stored)
+ }
+
+ async install(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryPluginInstance>{
   // 客户端持固定预览提交：`preview` 不进推进请求的幂等键（那把键只认实例与修订），
   // 但每次尝试都要求这一份预览与来源、与 registry 现取的预览逐字一致。
   const row=exact(input,['requestId','instanceId','expectedRevision','preview'],invalid)
   let fixed:MarketPluginInstallPreview
   try{fixed=readMarketPluginInstallPreview(row.preview)}catch{throw invalid()}
-  return this.kit.advance<IndustryPluginDefinition,PluginInstallation>(ownerId,{requestId:row.requestId,instanceId:row.instanceId,expectedRevision:row.expectedRevision},null,{
-   preview:async(db,current)=>current.definition,
-   probe:async(definition,context)=>{
+  return this.kit.advance<IndustryPluginInstance,PluginInstallation>(ownerId,{requestId:row.requestId,instanceId:row.instanceId,expectedRevision:row.expectedRevision},null,{
+   preview:async(_db,current)=>current,
+   probe:async(current,context)=>{
+    const {definition}=current
     if(!same(fixed.source,registrySource(definition)))throw mismatch()
     // 宿主侧按 (owner,requestId)/(owner,package) 幂等：并发时可能被调用多次，落败方重试会收敛到同一安装。
     // 市场安装服务会拿这一份固定预览与现取的 registry 预览逐字比对，不一致即 teloa/source-unavailable；
     // 补丁命中拒绝清单（trust.status==='rejected'）时在落任何记录之前就拒绝。
-    const installation=await this.plugins.install(context.ownerId,{schema:'teloa.market-plugin-install-spec/v1',requestId:context.requestId,preview:fixed})
+    const installation=await this.plugins.install(context.ownerId,{schema:'teloa.market-plugin-install-spec/v1',requestId:context.requestId,preview:fixed},management?db=>this.assertEffect(db,current,management):undefined)
     this.checkInstallation(context.ownerId,installation,definition)
     return installation
    },
    write:async(db,context)=>{
-    if(!same(context.current.definition,context.preview))throw new WorkError('teloa/source-unavailable','扩展固定定义在安装期间发生变化，请重新安装。')
+    if(!same(context.current.definition,context.preview.definition))throw new WorkError('teloa/source-unavailable','扩展固定定义在安装期间发生变化，请重新安装。')
     return (await db.query("update teloa_industry_plugin_instances set installation_id=$3,state=$4,revision=revision+1,updated_at=$5 where id=$1 and owner_id=$2 and state='needs_install' and revision=$6 returning *",[context.instanceId,context.ownerId,context.probe.id,projectPluginState(context.probe.state),context.now(),context.expectedRevision])).rows[0]
    },
-  })
+  },management)
  }
 
  /**
@@ -163,30 +172,34 @@ export class IndustryPluginService{
   * 并由宿主按磁盘副本重算权限摘要再比对一次。这里额外要求实例当前就是 `pending-enable`：
   * 已经 active / restart-required 的实例不该再走一次启用。
   */
- async enable(ownerId:string,input:unknown):Promise<IndustryPluginInstance>{
+ async enable(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryPluginInstance>{
   industryOwner(ownerId);const row=exact(input,['instanceId','preview'],invalid);if(!uuid(row.instanceId))throw invalid()
   let fixed:MarketPluginInstallPreview
   try{fixed=readMarketPluginInstallPreview(row.preview)}catch{throw invalid()}
-  const instanceId=row.instanceId.toLowerCase(),current=await this.kit.readProjectedStrict(ownerId,instanceId)
+  const instanceId=row.instanceId.toLowerCase(),current=await this.kit.readProjectedStrict(ownerId,instanceId,management)
   if(current.installationId===null||current.state!=='pending-enable')throw new WorkError('teloa/conflict','只有待启用的行业扩展可以启用。')
   if(!same(fixed.source,registrySource(current.definition)))throw mismatch()
   const requestId=this.identity.id();if(!uuid(requestId))throw invalid()
-  const installation=await this.plugins.install(ownerId,{schema:'teloa.market-plugin-install-spec/v1',requestId,preview:fixed,action:'enable'})
+  const installation=await this.plugins.install(ownerId,{schema:'teloa.market-plugin-install-spec/v1',requestId,preview:fixed,action:'enable'},management?db=>this.assertEffect(db,current,management):undefined)
   this.checkInstallation(ownerId,installation,current.definition,current.installationId)
-  return this.writeProjectedState(ownerId,instanceId,current,installation)
+  return this.writeProjectedState(ownerId,instanceId,current,installation,management)
  }
 
  /** 把 DSH 安装状态投影回实例；状态未变化时不写库也不动修订。 */
- private async writeProjectedState(ownerId:string,instanceId:string,current:IndustryPluginInstance,installation:PluginInstallation):Promise<IndustryPluginInstance>{
+ private async writeProjectedState(ownerId:string,instanceId:string,current:IndustryPluginInstance,installation:PluginInstallation,management?:IndustryInstanceManagement):Promise<IndustryPluginInstance>{
   const projected=projectPluginState(installation.state)
-  if(projected===current.state)return current
+  if(projected===current.state){await assertIndustryInstanceManagement(management,current.scope);return current}
   const now=this.identity.now();if(!Number.isFinite(Date.parse(now)))throw invalid()
   const db=await this.pool.connect();let value:IndustryPluginInstance
   try{
-   await db.query('begin');await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-plugin-install-instance',ownerId,instanceId])])
+   await db.query('begin')
+   await assertIndustryInstanceManagement(management,current.scope,db)
+   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-plugin-install-instance',ownerId,instanceId])])
    // 终态守卫在条件更新里：预检与本次写不在同一事务，其间发生的卸载或升级解除必须让这次核对整笔落空。
-   const saved=(await db.query('update teloa_industry_plugin_instances set state=$3,revision=revision+1,updated_at=$4 where id=$1 and owner_id=$2 and installation_id=$5 and state<>$3 and state<>$6 returning *',[instanceId,ownerId,projected,now,current.installationId,industryDetachedState])).rows[0]
+   const saved=(await db.query('update teloa_industry_plugin_instances set state=$3,revision=revision+1,updated_at=$4 where id=$1 and owner_id=$2 and installation_id=$5 and state<>$3 and state<>$6 and ($7::integer is null or revision=$7) returning *',[instanceId,ownerId,projected,now,current.installationId,industryDetachedState,management?current.revision:null])).rows[0]
+   if(!saved&&management)throw new WorkError('teloa/version-conflict','行业扩展已变化，请重新核对后再准备。')
    value=await this.kit.projectStrict(db,saved?this.kit.stored(saved):await this.kit.row(ownerId,instanceId,db))
+   await assertIndustryInstanceManagement(management,value.scope,db)
    await db.query('commit')
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
   return value
@@ -206,6 +219,6 @@ export class IndustryPluginService{
   signal.throwIfAborted()
   return observed.status==='active'&&observationMatches(installation.preview,observed)?'ready':'unavailable'
  }
- async get(ownerId:string,input:unknown):Promise<IndustryPluginInstance>{return this.kit.get(ownerId,input)}
- async list(ownerId:string,input:unknown):Promise<IndustryPluginPage>{return this.kit.list(ownerId,input)}
+ async get(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryPluginInstance>{return this.kit.get(ownerId,input,management)}
+ async list(ownerId:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryPluginPage>{return this.kit.list(ownerId,input,management)}
 }

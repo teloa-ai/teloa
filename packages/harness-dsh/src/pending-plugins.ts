@@ -117,8 +117,8 @@ export async function readPendingPlugins(profileDir:string):Promise<Record<strin
 }
 
 /** 调用方必须已经持有 `withProfileLock`。 */
-export async function writePendingPlugins(profileDir:string,pending:Record<string,string>):Promise<void>{
- await writeAtomic(join(profileDir,PENDING_PLUGINS_FILE),JSON.stringify(pending,null,2)+'\n',0o600)
+export async function writePendingPlugins(profileDir:string,pending:Record<string,string>,beforeCommit?:()=>Promise<void>):Promise<void>{
+ await writeAtomic(join(profileDir,PENDING_PLUGINS_FILE),JSON.stringify(pending,null,2)+'\n',0o600,beforeCommit)
 }
 
 /** 包引用去掉版本段：`@scope/name@1.2.3` → `@scope/name`。 */

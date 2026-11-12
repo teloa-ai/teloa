@@ -2,11 +2,17 @@ import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {mkdtemp,rm,writeFile} from 'node:fs/promises'
-import {homedir,tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import {openResourceDatabase,initializeRoles,initializeCollaboration,initializeGroupAgentGrants,RoleService} from '@teloa/backend'
-import {createIndustryPrepareHandler,type IndustryPreparePorts} from '../src/industry-prepare.ts'
+import {WorkError} from '@teloa/contract'
+import {openResourceDatabase,initializeTeloaDatabase,MarketContentStore,IndustryLoadService,createIndustryLoadSource,IndustryKnowledgeService,IndustryRoleService,IndustryRoleSource,RoleService,PlanService,lockIndustryPreparationLoad} from '@teloa/backend'
+import {useLocalContainerRuntime} from '../../backend/tests/testcontainers-env.ts'
+import {createIndustryKnowledgeHandler} from '../src/industry-knowledge.ts'
+import {createIndustryLoadsHandler} from '../src/industry-loads.ts'
+import {createIndustryRolesHandler} from '../src/industry-roles.ts'
+import {createIndustryPrepareHandler,type IndustryPreparePorts,type IndustryReadiness,type PrepareReceipt} from '../src/industry-prepare.ts'
+import type {ResourceManagementAuthorization} from '../src/conversation-resource-management.ts'
 import {createRoleHandler} from '../src/roles.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 
@@ -15,17 +21,82 @@ const owner='local:teloa-owner',loadId='77777777-7777-4777-8777-777777777777',R=
 const NATIVE='grok-0123456789abcdef01234567-skill-0001',BODY='3'.repeat(64),hex=(c:string)=>c.repeat(64)
 const fields={name:'写作伙伴',kind:'employee',scopes:['general'],duty:'按原模板方法修改本人提供的文字。',dataScope:'仅本人提供的资料。',executionScope:'沿用当前会话与员工的真实授权。',skills:[] as string[],knowledge:[] as string[],responsibility:testRoleResponsibility}
 let container:StartedPostgreSqlContainer,pool:RoleService['pool'],temporary:string
+let database:Awaited<ReturnType<typeof openResourceDatabase>>
 const identity={id:randomUUID,now:()=>new Date().toISOString()}
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').withDatabase('teloa').start()
  temporary=await mkdtemp(join(tmpdir(),'teloa-method-binding-'));const config=join(temporary,'database.json')
  await writeFile(config,JSON.stringify({connectionString:container.getConnectionUri()}),{mode:0o600})
- pool=(await openResourceDatabase(config,identity)).pool
- // 原员工编辑会核对群成员与群授权，按真实库结构一并初始化
- await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool)
+ database=await openResourceDatabase(config,identity)
+ pool=database.pool
+ await initializeTeloaDatabase(pool)
 },{timeout:120000})
-after(async()=>{await pool?.end();await container?.stop();if(temporary)await rm(temporary,{recursive:true,force:true})})
+after(async()=>{await database?.close();await container?.stop();if(temporary)await rm(temporary,{recursive:true,force:true})})
+
+test('业务会话一键准备在资料或员工提交前失权，已完成的步骤可由新确认继续',async()=>{
+ const actor=randomUUID(),scope='research',version='1.0.0'
+ const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
+ const knowledge=new IndustryKnowledgeService(pool,identity,loads,database.sources,database.service)
+ const roles=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),knowledge,new RoleService(pool,identity,{plans:new PlanService(pool,identity,market)}))
+ const file=(path:string,value:string)=>({path,bytes:Buffer.from(value)})
+ const manifest={
+  format:'teloa.business-package/v5',purpose:'team',id:'research-team',identity:{namespace:'example.team',name:'research'},
+  title:'研究团队',version,domain:'research',scope,description:'核对资料',entrypoints:[],
+  resources:[
+   {id:'guide',identity:{namespace:'example.team',name:'guide'},kind:'knowledge',title:'指南',version,required:true,source:{kind:'local',path:'guide.md'}},
+   {id:'analyst',identity:{namespace:'example.team',name:'analyst'},kind:'role',title:'分析员',version,required:true,source:{kind:'local',path:'role.json'}},
+  ],
+  relations:[{kind:'role-knowledge',from:'analyst',to:'guide'}],
+ }
+ const {content}=await market.import({ownerId:actor,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'研究团队'},manifestPath:'teloa.json',references:[],files:[
+  file('teloa.json',JSON.stringify(manifest)),file('guide.md','# 指南'),
+  file('role.json',JSON.stringify({format:'teloa.role/v1',name:'分析员',kind:'employee',duty:'核对指南',dataScope:'本团队资料',executionScope:'拟定核对结果',responsibility:testRoleResponsibility})),
+ ]})
+ const load=await loads.create(actor,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'new',spaceId:randomUUID(),name:'研究团队'}})
+ const knowledgeHandler=createIndustryKnowledgeHandler(actor,async()=>knowledge),rolesHandler=createIndustryRolesHandler(actor,async()=>roles)
+ const loadsHandler=createIndustryLoadsHandler(actor,async()=>loads)
+ const empty=async()=>({items:[]})
+ const handler=createIndustryPrepareHandler(actor,async management=>({
+  skillPrograms:async()=>[],executor:async()=>({state:'ready'}),
+  loads:(endpoint,payload,signal)=>loadsHandler(endpoint,payload,signal,management),
+  knowledge:(endpoint,payload,signal)=>knowledgeHandler(endpoint,payload,signal,management),
+  roles:(endpoint,payload,signal)=>rolesHandler(endpoint,payload,signal,management),
+  skills:async()=>({items:[],usages:[]}),mcp:empty,dataSources:empty,executionTools:empty,plugins:empty,
+  lifecycle:async()=>assert.fail('目录员工准备后应保持暂停'),
+ }))
+ const counts=async()=> (await pool.query(`select
+  (select count(*)::int from teloa_resources where owner_id=$1) knowledge,
+  (select count(*)::int from teloa_roles where owner_id=$1) employees,
+  (select count(*)::int from teloa_plans where owner_id=$1) plans`,[actor])).rows[0]
+ function options(table?:'teloa_resources'|'teloa_roles'){
+  let revoked=false
+  const management:ResourceManagementAuthorization={scope:load.scope,sessionId:'research-session',fingerprint:randomUUID(),assertCurrent:async value=>{
+   if(value){
+    const db=value as Parameters<typeof lockIndustryPreparationLoad>[0]
+    await lockIndustryPreparationLoad(db,actor,load.id,load.scope)
+    if(table&&(await db.query(`select 1 from ${table} where owner_id=$1`,[actor])).rowCount)revoked=true
+   }
+   if(revoked)throw new WorkError('teloa/version-conflict','本人会话已切换。')
+  }}
+  return {activate:false,management}
+ }
+ const preview=async(config:ReturnType<typeof options>)=>handler('industry-loads/readiness',{loadId:load.id},undefined,'session',config) as Promise<IndustryReadiness>
+ const prepare=(digest:string,config:ReturnType<typeof options>)=>handler('industry-loads/prepare',{loadId:load.id,expectedDigest:digest},undefined,'session',config) as Promise<PrepareReceipt>
+ const publishing=options('teloa_resources')
+ await assert.rejects(prepare((await preview(publishing)).digest,publishing),{code:'teloa/version-conflict'})
+ assert.deepEqual(await counts(),{knowledge:0,employees:0,plans:0})
+ const creating=options('teloa_roles')
+ await assert.rejects(prepare((await preview(creating)).digest,creating),{code:'teloa/version-conflict'})
+ assert.deepEqual(await counts(),{knowledge:1,employees:0,plans:0})
+ const renewed=options(),receipt=await prepare((await preview(renewed)).digest,renewed)
+ assert.ok(receipt.results.some(row=>row.step==='role'&&row.outcome==='done'))
+ assert.equal((await counts()).employees,1)
+ const [instance]=(await roles.list(actor,{},renewed.management)).items
+ assert.equal(instance!.role?.state,'paused')
+ assert.equal(instance!.role?.knowledge.length,1)
+ assert.deepEqual((await knowledge.list(actor,{},renewed.management)).items.map(row=>row.resource?.id),instance!.role?.knowledge)
+})
 
 /** 加载、行业员工投影、安装与观测按原宿主回包形状提供；员工的建立与编辑全部落在真实 RoleService。 */
 function host(options:{userEdits?:boolean}={}){

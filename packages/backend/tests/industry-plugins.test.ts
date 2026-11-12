@@ -5,11 +5,11 @@ import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {Pool} from './postgres-test-lifecycle.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError,marketPluginInstallationStates,type MarketPluginInstallPreview,type MarketPluginInstallSpec,type MarketPluginRegistrySource} from '@teloa/contract'
-import type {PluginInstallation} from '../src/market/plugin-installations.ts'
-import {IndustryPluginService,IndustryLoadService,initializeIndustryPlugins,initializeIndustryLoads,projectPluginState,type IndustryPluginSourceSnapshot,type IndustryLoadSource} from '../src/index.ts'
+import {initializePluginInstallations,PluginInstallationService,type PluginInstallation} from '../src/market/plugin-installations.ts'
+import {IndustryPluginService,IndustryLoadService,initializeIndustryPlugins,initializeIndustryLoads,projectPluginState,lockIndustryPreparationLoad,type IndustryPluginSourceSnapshot,type IndustryLoadSource,type IndustryInstanceManagement} from '../src/index.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
-before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeIndustryLoads(pool);await initializeIndustryPlugins(pool)})
+before(async()=>{useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeIndustryLoads(pool);await initializeIndustryPlugins(pool);await initializePluginInstallations(pool)})
 after(async()=>{await pool?.end();await container?.stop()})
 
 const contentId=randomUUID(),contentHash='a'.repeat(64),snapshot={templateId:'security',templateVersion:'1.0.0',title:'安全工作',domain:'SOC',description:'安全行业模板',resources:[{localId:'visualize-plugin',kind:'plugin' as const,title:'dsh-visualize',version:'0.1.2',required:false,available:true}],relations:[],entrypoints:[]}
@@ -22,6 +22,55 @@ const registrySource:MarketPluginRegistrySource={registry:'npm',packageName:'dsh
 const permissionSummary={permissions:[{id:'workspace.read',description:'读取当前工作区',required:true}]}
 const previewFixture:MarketPluginInstallPreview={schema:'teloa.market-plugin-install-preview/v1',source:registrySource,trust:{status:'verified',publisher:'Teloa Labs',integrity:'sha512-QWxhZGRpbjpjpbnRlZ3JpdHk='},bundleHash:sha('bundle'),permissionSummary}
 const installationFixture:PluginInstallation={id:randomUUID(),ownerId:'',preview:previewFixture,state:'preparing',attempt:1,createdAt:'2026-09-14T00:00:00.000Z',updatedAt:'2026-09-14T00:00:00.000Z'}
+
+test('扩展安装和启用复核真实实例事务，失权后用新确认核回已发生的启用',async()=>{
+ const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()}
+ const loads=new IndustryLoadService(pool,identity,source),load=await loads.create(owner,{requestId:randomUUID(),contentId,contentHash,target:{kind:'new',spaceId:randomUUID(),name:'插件空间'}})
+ let revoked=false,revokeDuringInstall=true,revokeAfterEnable=true
+ let disk:'absent'|'pending-enable'|'active'='absent'
+ const runtime=new PluginInstallationService(pool,identity,{
+  preview:async()=>previewFixture,
+  install:async(_preview,check)=>{
+   if(revokeDuringInstall)revoked=true
+   await check?.()
+   disk='pending-enable'
+   return {schema:'teloa.market-plugin-install-receipt/v1',outcome:'succeeded'}
+  },
+  enable:async(_preview,check)=>{
+   if(disk!=='pending-enable')throw Error('enable-not-pending')
+   await check?.()
+   disk='active'
+   if(revokeAfterEnable)revoked=true
+  },
+  observe:async()=>({schema:'teloa.market-plugin-install-observation/v1',status:disk,source:registrySource,bundleHash:previewFixture.bundleHash,permissionSummary}),
+ })
+ const service=new IndustryPluginService(pool,identity,loads,sourceReader(loads),{
+  preview:(o,s)=>runtime.preview(o,{source:s}),
+  install:(o,s,check)=>runtime.install(o,s,check),
+  reconcile:(o,installationId)=>runtime.reconcile(o,{installationId}),
+  find:async()=>null,
+ })
+ const management:IndustryInstanceManagement={scope:load.scope,assertCurrent:async db=>{
+  if(revoked)throw new WorkError('teloa/version-conflict','会话已切换。')
+  if(db)await lockIndustryPreparationLoad(db,owner,load.id,load.scope)
+ }}
+ const instance=await service.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items[0]!.instanceId},management)
+ const input={requestId:randomUUID(),instanceId:instance.id,expectedRevision:instance.revision,preview:previewFixture}
+ await assert.rejects(service.install(owner,input,management),{code:'teloa/version-conflict'})
+ assert.equal(disk,'absent')
+ assert.equal((await service.get(owner,{instanceId:instance.id})).state,'needs_install')
+ assert.equal((await runtime.list(owner,{})).items[0]?.attempt,0)
+
+ revoked=false;revokeDuringInstall=false
+ assert.equal((await service.install(owner,input,management)).state,'pending-enable')
+ const enable={instanceId:instance.id,preview:previewFixture}
+ await assert.rejects(service.enable(owner,enable,management),{code:'teloa/version-conflict'})
+ assert.equal(disk,'active')
+ assert.equal((await service.get(owner,{instanceId:instance.id})).state,'pending-enable')
+ revoked=false;revokeAfterEnable=false
+ assert.equal((await service.enable(owner,enable,management)).state,'active')
+ assert.equal((await runtime.list(owner,{})).items[0]?.attempt,1)
+})
 
 test('projectPluginState 覆盖全部安装状态',()=>{
  for(const state of marketPluginInstallationStates)assert.ok(['needs_install','installing','pending-enable','active','restart-required','failed'].includes(projectPluginState(state)))

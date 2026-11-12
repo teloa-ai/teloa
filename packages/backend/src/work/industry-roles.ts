@@ -10,6 +10,7 @@ import {applyIndustryRoleSkillUpgrade} from './industry-role-skill-upgrade.ts'
 import {beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {industryReferenceId} from '../capabilities/industry-reference-catalog.ts'
 import {packageKnowledgeStates} from './knowledge-adoption-state.ts'
+import {assertIndustryInstanceManagement,lockIndustryPreparationLoad,type IndustryInstanceManagement} from './industry-instance-kit.ts'
 import type {CatalogRoleContentHash} from '../market/official-catalog.ts'
 
 export type IndustryRoleKnowledge={itemInstanceId:string;instanceId:string;resourceId:string;resourceVersion:number}
@@ -83,10 +84,84 @@ export class IndustryRoleService{
   if(value.phase==='failed')return {...this.base(value),state:'failed',role:null,failure:{code:value.failureCode!,message:value.failureMessage!}}
   return {...this.base(value),state:'pending',role:null,failure:null}
  }
- private async update(value:Stored,phase:Stored['phase'],roleId?:string,failure?:{code:string;message:string}){const row=(await this.pool.query('update teloa_industry_role_instances set phase=$3,role_id=coalesce($4,role_id),failure_code=$5,failure_message=$6,revision=revision+1,updated_at=$7 where id=$1 and owner_id=$2 and revision=$8 and revision<2147483647 returning *',[value.id,value.ownerId,phase,roleId??null,failure?.code??null,failure?.message??null,this.identity.now(),value.revision])).rows[0];return row?this.read(row):this.row(value.ownerId,value.id)}
- private async coordinate(value:Stored){try{await this.validate(value);if(value.roleId)return this.project(value);let role=await this.roles.findByRequest(value.ownerId,{requestId:value.downstreamRequestId,expectedFields:value.definition});role??=await this.roles.create(value.ownerId,{requestId:value.downstreamRequestId,fields:value.definition},{state:'paused'});value=await this.update(value,'prepared',role.id);return this.project(value)}catch(error){if(error instanceof WorkError&&!['teloa/storage-unavailable','teloa/cancelled'].includes(error.code))throw error;value=await this.update(value,'needs-recovery');try{return await this.project(value)}catch(probe){if(probe instanceof WorkError&&['teloa/storage-unavailable','teloa/cancelled'].includes(probe.code))return {...this.base(value),state:'pending' as const,role:null,failure:null};throw probe}}}
- async instantiate(owner:string,input:unknown):Promise<IndustryRoleInstance>{own(owner);const data=exact(input,['requestId','loadId','itemInstanceId']);if(!uuid(data.requestId)||!uuid(data.loadId)||!uuid(data.itemInstanceId))throw invalid();const target={loadId:data.loadId.toLowerCase(),itemInstanceId:data.itemInstanceId.toLowerCase()},prior=(await this.pool.query('select * from teloa_industry_role_requests where owner_id=$1 and request_id=$2',[owner,data.requestId])).rows[0];if(prior){this.receiptTarget(prior,target);let value:Stored;try{value=await this.row(owner,prior.instance_id)}catch{throw corrupt()}this.verifyReceipt(prior,value,target);return this.coordinate(value)}
-  const load=await this.loads.get(owner,{loadId:target.loadId}),item=load.items.find(item=>item.instanceId.toLowerCase()===target.itemInstanceId);if(!item||item.kind!=='role'||item.carriedFrom&&item.status!=='pending-adapter'||await this.loads.storedItemStatus(this.pool,owner,item.instanceId)!=='pending-adapter')throw new WorkError('teloa/conflict','目标不是可实例化的行业员工。');const existing=(await this.pool.query('select * from teloa_industry_role_instances where owner_id=$1 and load_id=$2 and item_instance_id=$3',[owner,target.loadId,target.itemInstanceId])).rows[0];if(existing){const value=this.read(existing);await this.pool.query('insert into teloa_industry_role_requests values($1,$2,$3,$4) on conflict(owner_id,request_id) do nothing',[owner,data.requestId,JSON.stringify(this.request(value)),value.id]);const receipt=(await this.pool.query('select * from teloa_industry_role_requests where owner_id=$1 and request_id=$2',[owner,data.requestId])).rows[0];this.receiptTarget(receipt,target);this.verifyReceipt(receipt,value,target);return this.coordinate(value)}
+ private async update(value:Stored,phase:Stored['phase'],roleId?:string,management?:IndustryInstanceManagement){
+  const save=async(db:Pool|PoolClient)=>{
+   const row=(await db.query('update teloa_industry_role_instances set phase=$3,role_id=coalesce($4,role_id),failure_code=null,failure_message=null,revision=revision+1,updated_at=$5 where id=$1 and owner_id=$2 and revision=$6 and revision<2147483647 returning *',[value.id,value.ownerId,phase,roleId??null,this.identity.now(),value.revision])).rows[0]
+   if(row)return this.read(row)
+   const current=(await db.query('select * from teloa_industry_role_instances where id=$1 and owner_id=$2',[value.id,value.ownerId])).rows[0]
+   if(!current)throw corrupt()
+   return this.read(current)
+  }
+  if(!management)return save(this.pool)
+  const db=await this.pool.connect()
+  try{
+   await db.query('begin')
+   await lockIndustryPreparationLoad(db,value.ownerId,value.loadId,value.scope)
+   const saved=await save(db)
+   await assertIndustryInstanceManagement(management,saved.scope,db)
+   await db.query('commit')
+   return saved
+  }catch(error){await db.query('rollback');throw error}finally{db.release()}
+ }
+ private async coordinate(value:Stored,management?:IndustryInstanceManagement){
+  await assertIndustryInstanceManagement(management,value.scope)
+  try{
+   await this.validate(value)
+   if(value.roleId)return this.project(value)
+   let role=await this.roles.findByRequest(value.ownerId,{requestId:value.downstreamRequestId,expectedFields:value.definition})
+   role??=await this.roles.create(value.ownerId,{requestId:value.downstreamRequestId,fields:value.definition},{
+    state:'paused',...(management?{beforeCommit:async(role,db)=>{
+     if(role.kind!=='employee'||role.scopes.length!==1||role.scopes[0]!==value.scope)throw new WorkError('teloa/forbidden','员工已不属于当前业务。')
+     await lockIndustryPreparationLoad(db,value.ownerId,value.loadId,value.scope)
+     await assertIndustryInstanceManagement(management,value.scope,db)
+    }}:{}),
+   })
+   if(management&&(role.kind!=='employee'||role.scopes.length!==1||role.scopes[0]!==value.scope))throw new WorkError('teloa/forbidden','员工已不属于当前业务。')
+   value=await this.update(value,'prepared',role.id,management)
+   return this.project(value)
+  }catch(error){
+   if(error instanceof WorkError&&!['teloa/storage-unavailable','teloa/cancelled'].includes(error.code))throw error
+   value=await this.update(value,'needs-recovery',undefined,management)
+   try{return await this.project(value)}catch(probe){
+    if(probe instanceof WorkError&&['teloa/storage-unavailable','teloa/cancelled'].includes(probe.code))return {...this.base(value),state:'pending' as const,role:null,failure:null}
+    throw probe
+   }
+  }
+ }
+ private async saveRequest(db:PoolClient,requestId:string,target:{loadId:string;itemInstanceId:string},value:Stored,management?:IndustryInstanceManagement){
+  await db.query('insert into teloa_industry_role_requests values($1,$2,$3,$4) on conflict(owner_id,request_id) do nothing',[value.ownerId,requestId,JSON.stringify(this.request(value)),value.id])
+  const receipt=(await db.query('select * from teloa_industry_role_requests where owner_id=$1 and request_id=$2',[value.ownerId,requestId])).rows[0]
+  this.receiptTarget(receipt,target);this.verifyReceipt(receipt,value,target)
+  await assertIndustryInstanceManagement(management,value.scope,db)
+ }
+ async instantiate(owner:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryRoleInstance>{
+  own(owner)
+  await assertIndustryInstanceManagement(management)
+  const data=exact(input,['requestId','loadId','itemInstanceId'])
+  if(!uuid(data.requestId)||!uuid(data.loadId)||!uuid(data.itemInstanceId))throw invalid()
+  const requestId=data.requestId,target={loadId:data.loadId.toLowerCase(),itemInstanceId:data.itemInstanceId.toLowerCase()}
+  const prior=(await this.pool.query('select * from teloa_industry_role_requests where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0]
+  if(prior){
+   this.receiptTarget(prior,target)
+   let value:Stored
+   try{value=await this.row(owner,prior.instance_id)}catch{throw corrupt()}
+   this.verifyReceipt(prior,value,target)
+   return this.coordinate(value,management)
+  }
+  const load=await this.loads.get(owner,{loadId:target.loadId}),item=load.items.find(item=>item.instanceId.toLowerCase()===target.itemInstanceId)
+  await assertIndustryInstanceManagement(management,load.scope)
+  if(!item||item.kind!=='role'||item.carriedFrom&&item.status!=='pending-adapter'||await this.loads.storedItemStatus(this.pool,owner,item.instanceId)!=='pending-adapter')throw new WorkError('teloa/conflict','目标不是可实例化的行业员工。')
+  const existing=(await this.pool.query('select * from teloa_industry_role_instances where owner_id=$1 and load_id=$2 and item_instance_id=$3',[owner,target.loadId,target.itemInstanceId])).rows[0]
+  if(existing){
+   const value=this.read(existing),db=await this.pool.connect()
+   try{
+    await db.query('begin')
+    if(management)await lockIndustryPreparationLoad(db,owner,value.loadId,value.scope)
+    await this.saveRequest(db,requestId,target,value,management)
+    await db.query('commit')
+   }catch(error){await db.query('rollback');throw error}finally{db.release()}
+   return this.coordinate(value,management)
+  }
   const source=await this.roleSource.read(this.pool,owner,load.id,item.instanceId),scope=load.space.scope
   const adoptionReady=!!(await this.pool.query("select to_regclass('teloa_package_knowledge_adoptions') present")).rows[0]?.present
   const adoptions=adoptionReady?await packageKnowledgeStates(this.pool,owner,[load.id]):[],byItem=new Map(adoptions.map(s=>[s.itemInstanceId,s]))
@@ -98,7 +173,7 @@ export class IndustryRoleService{
    const targetStatus=await this.loads.storedItemStatus(this.pool,owner,targetItem.instanceId);let instance:IndustryKnowledgeInstance|undefined
    if(targetStatus==='pending-adapter'){
     const mapped=(await this.pool.query('select id from teloa_industry_knowledge_instances where owner_id=$1 and item_instance_id=$2',[owner,targetItem.carriedFrom??targetItem.instanceId])).rows[0]
-    if(mapped)instance=await this.knowledge.get(owner,{instanceId:mapped.id})
+    if(mapped)instance=await this.knowledge.get(owner,{instanceId:mapped.id},management)
    }
    const adopted=byItem.get(targetItem.instanceId)?.current,resource=adopted??instance?.resource
    if(instance?.resource&&resource?.status==='active'&&!retired.has(resource.id)){
@@ -122,7 +197,20 @@ export class IndustryRoleService{
     if(locked?.status!=='active'||adoptionStamp(await packageKnowledgeStates(client,owner,[load.id]))!==adoptionStamp(adoptions))throw new WorkError('teloa/version-conflict','创建期间知识采用已变化，请重新准备员工。')
     await finishTeamConfigurationChange(client,configurationChange,{kind:'employee-create',requestId:data.requestId},this.identity.now())
    }
-   await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-role',owner,load.id,item.instanceId])]);let row=(await client.query('select * from teloa_industry_role_instances where owner_id=$1 and load_id=$2 and item_instance_id=$3',[owner,load.id,item.instanceId])).rows[0];if(!row){const id=this.identity.id(),downstream=this.identity.id(),now=this.identity.now(),base={id,ownerId:owner,loadId:load.id,itemInstanceId:item.instanceId,downstreamRequestId:downstream,definitionHash,knowledge,omittedKnowledge,declarations},mappingDigest=mappingHash(base);row=(await client.query(`insert into teloa_industry_role_instances(id,owner_id,load_id,item_instance_id,item_local_id,scope,definition,definition_hash,knowledge,omitted_knowledge,declarations,downstream_request_id,mapping_digest,role_id,phase,revision,failure_code,failure_message,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,null,'prepared',1,null,null,$14,$14) returning *`,[id,owner,load.id,item.instanceId,item.localId,scope,JSON.stringify(definition),definitionHash,JSON.stringify(knowledge),JSON.stringify(omittedKnowledge),JSON.stringify(declarations),downstream,mappingDigest,now])).rows[0]}value=this.read(row);await client.query('insert into teloa_industry_role_requests values($1,$2,$3,$4) on conflict(owner_id,request_id) do nothing',[owner,data.requestId,JSON.stringify(this.request(value)),value.id]);const receipt=(await client.query('select * from teloa_industry_role_requests where owner_id=$1 and request_id=$2',[owner,data.requestId])).rows[0];this.receiptTarget(receipt,target);this.verifyReceipt(receipt,value,target);await client.query('commit')}catch(error){await client.query('rollback');throw error}finally{client.release()}return this.coordinate(value)}
+   if(management)await lockIndustryPreparationLoad(client,owner,load.id,scope)
+   await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-role',owner,load.id,item.instanceId])])
+   let row=(await client.query('select * from teloa_industry_role_instances where owner_id=$1 and load_id=$2 and item_instance_id=$3',[owner,load.id,item.instanceId])).rows[0]
+   if(!row){
+    const id=this.identity.id(),downstream=this.identity.id(),now=this.identity.now()
+    const mappingDigest=mappingHash({id,ownerId:owner,loadId:load.id,itemInstanceId:item.instanceId,downstreamRequestId:downstream,definitionHash,knowledge,omittedKnowledge,declarations})
+    row=(await client.query(`insert into teloa_industry_role_instances(id,owner_id,load_id,item_instance_id,item_local_id,scope,definition,definition_hash,knowledge,omitted_knowledge,declarations,downstream_request_id,mapping_digest,role_id,phase,revision,failure_code,failure_message,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,null,'prepared',1,null,null,$14,$14) returning *`,[id,owner,load.id,item.instanceId,item.localId,scope,JSON.stringify(definition),definitionHash,JSON.stringify(knowledge),JSON.stringify(omittedKnowledge),JSON.stringify(declarations),downstream,mappingDigest,now])).rows[0]
+   }
+   value=this.read(row)
+   await this.saveRequest(client,requestId,target,value,management)
+   await client.query('commit')
+  }catch(error){await client.query('rollback');throw error}finally{client.release()}
+  return this.coordinate(value,management)
+ }
  /**
   * 升级按 `use-template` 重放模板字段：把候选内容里的岗位定义原样写回真实岗位，本地修改一律被覆盖
   * （`keep-local` 的岗位根本不会进入这里）。空间范围、能力与知识仍取实例化当时固定下来的那份，
@@ -163,8 +251,21 @@ export class IndustryRoleService{
   await finishTeamConfigurationChange(db,configurationChange,{kind:'employee-edit',requestId:this.identity.id()},this.identity.now())
   return role
  }
- async get(owner:string,input:unknown){own(owner);const data=exact(input,['instanceId']);if(!uuid(data.instanceId))throw invalid();return this.project(await this.row(owner,data.instanceId))}
- async list(owner:string,input:unknown,scope?:string):Promise<IndustryRolePage>{own(owner);exact(input,[]);const rows=(await this.pool.query('select * from teloa_industry_role_instances where owner_id=$1 and ($2::text is null or scope=$2) order by created_at,id',[owner,scope??null])).rows,items=[];for(const row of rows)items.push(await this.project(this.read(row)));return {items}}
+ async get(owner:string,input:unknown,management?:IndustryInstanceManagement){
+  own(owner);const data=exact(input,['instanceId']);if(!uuid(data.instanceId))throw invalid()
+  const value=await this.row(owner,data.instanceId)
+  await assertIndustryInstanceManagement(management,value.scope)
+  const result=await this.project(value)
+  await assertIndustryInstanceManagement(management,value.scope)
+  return result
+ }
+ async list(owner:string,input:unknown,management?:IndustryInstanceManagement):Promise<IndustryRolePage>{
+  own(owner);exact(input,[]);await assertIndustryInstanceManagement(management)
+  const rows=(await this.pool.query('select * from teloa_industry_role_instances where owner_id=$1 and ($2::text is null or scope=$2) order by created_at,id',[owner,management?.scope??null])).rows,items=[]
+  for(const row of rows)items.push(await this.project(this.read(row)))
+  await assertIndustryInstanceManagement(management)
+  return {items}
+ }
  /**
   * 本人按条目版本已建且未退役的岗位 id，按条目 id 归组；未建或已退役的条目不在结果里。供目录列表回显「已添加」。
   * 先认旧 v1 直接建岗（按派生请求 id）；给出 `contentHash` 时再按完整资源安装的派生链找回岗位。
