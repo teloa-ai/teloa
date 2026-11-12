@@ -56,6 +56,7 @@ import {createApplicationAdoptionHandler} from '../src/application-adoptions.ts'
 import {createKnowledgeAdoptionHandler} from '../src/knowledge-adoptions.ts'
 import {createMarketLibraryHandler} from '../src/market-library.ts'
 import {createIndustryLoadsHandler} from '../src/industry-loads.ts'
+import {createIndustryLoadApi} from '../../client/ui-workbench/src/client/industry-load-api.ts'
 import {createMarketLibraryApi} from '../../client/ui-workbench/src/client/market-library-api.ts'
 import {applicationMaterialStore} from '../src/application-credentials.ts'
 import {memoryCredentialPort} from '../src/managed-mcp-credentials.ts'
@@ -321,7 +322,7 @@ test('超过连接池容量的同请求并发可完成且只生成一次；独�
  await assert.rejects(e.edits.save(e.owner,e.input,authority()),{code:'teloa/storage-corrupt'});assert.equal(await count(e.owner),6)
 })
 
-test('业务对话整体采用对象、视图、Skill 和市场模块；页面升级后可由对话回退',{timeout:60_000},async t=>{
+test('业务对话整体采用对象、视图、Skill、市场模块及包内连接；页面升级后可由对话回退',{timeout:60_000},async t=>{
  const e=await fixture(t,false,true),ctx=e.ctx,configured=e.configured!,scope=configured.scope,owner=e.owner
  const library=new MarketLibraryService(pool,e.market,identity)
  const marketRpc=createMarketLibraryHandler(owner,async()=>library,async()=>e.loads),page=createMarketLibraryApi(marketRpc,undefined,randomUUID)
@@ -352,6 +353,29 @@ test('业务对话整体采用对象、视图、Skill 和市场模块；页面�
  const installed=await install('1.0.0',definitions.map(item=>item.id)),teamResources=installed.map(item=>item.entry.id).sort()
  const actionEntry=installed.find(item=>item.localId==='review')!.entry
  const updatedEntry=(await install('2.0.0',['review']))[0]!.entry
+ const connectorDefinitions=[
+  {kind:'mcp',body:{format:'teloa.mcp-connection/v1',serverName:'ticket_logs',tools:['search']}},
+  {kind:'data-source',body:{format:'teloa.data-source/v1',sourceId:'ticket-events',scopes:[scope]}},
+ ]
+ const connectionRelease=async(version:string)=>{
+  const id='ticket-connections',namespace='example.ticket-connections',title='工单连接'
+  const resources=[...connectorDefinitions.map(({kind})=>({...resource(kind,kind,title),identity:{namespace,name:kind},version})),
+   {...resource('configuration','business-configuration','工单配置'),identity:{namespace,name:'configuration'}}]
+  const manifest={format:'teloa.business-package/v5',id,identity:{namespace,name:id},scope,domain:'operations',title,version,
+   description:'工单数据与日志',resources,relations:[],entrypoints:[]}
+  const file=(path:string,body:unknown)=>({path,bytes:encoder.encode(JSON.stringify(body))})
+  return (await e.market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:title},
+   manifestPath:'teloa.json',files:[file('teloa.json',manifest),...connectorDefinitions.map(({kind,body})=>file(kind+'.json',body)),
+    file('configuration.json',{format:'teloa.business-dashboard-resource/v1',id:'configuration',version:'1.0.0',configuration:configured.draft.candidate})],references:[]})).content
+ }
+ const connectorBaseline=await connectionRelease('1.0.0'),connectorRelease=await connectionRelease('2.0.0')
+ const {space}=await e.loads.get(owner,{loadId:e.usages[0]!.loadId})
+ const connectorLoad=await e.loads.createForConfiguration(owner,{requestId:randomUUID(),contentId:connectorBaseline.id,contentHash:connectorBaseline.hash,
+  target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}},
+  {scope,version:configured.applied.version,hash:configured.applied.configurationHash})
+ const {resources:releases}=await page.install({contentId:connectorRelease.id,contentHash:connectorRelease.hash},connectorDefinitions.map(item=>item.kind))
+ const connectorAdoption={loadId:connectorLoad.id,expectedMappingHash:connectorLoad.mappingHash,changes:releases.map(({localId,entry})=>({localId,entryId:entry.id}))}
+ const loadPage=createIndustryLoadApi(createIndustryLoadsHandler(owner,async()=>e.loads))
  for(const plugin of [LlmRuntime,SystemPrompt,ToolRuntime,SessionStore,SessionProjectionRegistry,AgentRegistry])await ctx.plugin(plugin)
  await ctx.plugin(AgentLoop,{agents:[]})
  const projects=new ProjectService(pool,identity),runtime=new ProjectRuntimeService(pool,identity,{
@@ -412,6 +436,8 @@ test('业务对话整体采用对象、视图、Skill 和市场模块；页面�
   assert.equal(await installedInTeam(),e.initial.id)
   assert.equal(await count(owner,'teloa_industry_loads'),loadCount)
   assert.equal(await count(owner,'teloa_market_team_adoption_requests'),0)
+  assert.equal(await count(owner,'teloa_industry_load_upgrade_requests'),0)
+  assert.equal((await loadPage.get(connectorLoad.id)).status,'active')
  }
  const trial=await chat('试改工单金额字段和关联 Skill，先保存草稿')
  const visible=async(agent:typeof trial.agent)=>(await ctx.systemPrompt.assemble({agent,scope:agent})).tools.map(tool=>tool.name)
@@ -422,6 +448,11 @@ test('业务对话整体采用对象、视图、Skill 和市场模块；页面�
  assert.deepEqual((await trial.invoke('versions',discovery)).items.map((item:{entryId:string})=>item.entryId).sort(),[actionEntry.id,updatedEntry.id].sort())
  assert.equal((await unscoped.call('versions',discovery)).isError,true)
  assert.equal((await trial.call('versions',{...discovery,scope:'AppSec'})).isError,true)
+ const {scope:connectorScope,...connectorCandidates}=await trial.invoke('versions',{mode:'connector-candidates',loadId:connectorLoad.id})
+ assert.equal(connectorScope,scope)
+ assert.deepEqual(connectorCandidates,await loadPage.connectorCandidates(connectorLoad.id))
+ assert.equal(connectorCandidates.items.length,2)
+ assert.equal((await trial.call('versions',{mode:'connector-candidates',loadId:e.usages[1]!.loadId})).isError,true)
  assert.equal((await trial.call('save',{title:'伪造业务范围',expectedRevision:0,changesJson:JSON.stringify({teamResources:{scope:'AppSec',entryIds:teamResources}})})).isError,true)
  await assert.rejects(page.teamResourceAdoptions.preview(scope,[actionEntry.id]),(error:unknown)=>error instanceof WorkError&&error.code==='teloa/conflict')
  const nextObject={...configured.object,version:'1.1.0',fields:configured.object.fields.map(field=>field.name==='amount'?{...field,name:'total'}:field)}
@@ -429,7 +460,7 @@ test('业务对话整体采用对象、视图、Skill 和市场模块；页面�
  const {requestId:_,...edit}=e.input
  const requirements=[{kind:'object-type',id:'ticket',fields:['total']},{kind:'view',id:'total-amount'}]
  const first=await trial.invoke('save',{title:'工单金额',expectedRevision:0,changesJson:JSON.stringify({
-  patch:{upsertDefinitions:[{kind:'object-type',definition:nextObject}]},skills:[{...edit,requires:requirements}],teamResources,
+  patch:{upsertDefinitions:[{kind:'object-type',definition:nextObject}]},skills:[{...edit,requires:requirements}],teamResources,connectorAdoption,
  })})
  const draftId=first.draftId,previewInput={draftId,expectedRevision:first.revision}
  assert.equal(first.status,'draft')
@@ -441,6 +472,7 @@ test('业务对话整体采用对象、视图、Skill 和市场模块；页面�
  assert.equal(recovered.skill.input.body,edit.body)
  assert.deepEqual(recovered.definitions[0].definition,nextObject)
  assert.deepEqual(recovered.teamResources,teamResources)
+ assert.deepEqual(recovered.connectorAdoption.changes.map(({localId}:{localId:string})=>localId).sort(),connectorAdoption.changes.map(item=>item.localId).sort())
  const revised=await resumed.invoke('save',{draftId,expectedRevision:first.revision,changesJson:JSON.stringify({
   patch:{upsertDefinitions:[{kind:'view',definition:nextView}]},
  })})
@@ -449,12 +481,16 @@ test('业务对话整体采用对象、视图、Skill 和市场模块；页面�
  assert.ok(preview.configuration.changes.rows.length>0)
  assert.deepEqual(preview.skillChanges[0].requires,requirements)
  assert.deepEqual(preview.teamResourceChanges.map((item:{entryId:string})=>item.entryId),teamResources)
+ assert.deepEqual(preview.connectorChanges,await loadPage.previewConnectorAdoption(connectorAdoption))
+ assert.ok(preview.connectorChanges.items.every((item:{version:string;requiresPreparation:boolean})=>item.version==='2.0.0'&&item.requiresPreparation))
  assert.equal(preview.teamResourceChanges.find((item:{entryId:string})=>item.entryId===actionEntry.id).dependencies[0].kind,'work-template')
  assert.equal(preview.teamResourceChanges.find((item:{title:string})=>item.title==='工单账目').connectionsToPrepare,1)
  await unchanged();assert.equal(await count(owner),contentCount)
 
  const wrongProject=await chat('从另一项目尝试采用',scope,other.id),wrongDomain=await chat('从另一业务尝试采用','AppSec')
  for(const c of [wrongProject,wrongDomain,trial])assert.equal((await c.call('apply',apply)).isError,true)
+ const wrongConnector=await wrongDomain.invoke('save',{title:'尝试换版另一业务的连接',expectedRevision:0,changesJson:JSON.stringify({connectorAdoption})})
+ assert.equal((await wrongDomain.call('preview',{draftId:wrongConnector.draftId,expectedRevision:wrongConnector.revision})).isError,true)
  employee=true;assert.equal((await resumed.call('drafts',{draftId})).isError,true);employee=false
  append(resumed.agent,'将本业务的工单金额关联修改生效',2)
  const switched=ctx.on('tools/pre-execute',async(exec,next)=>{
@@ -499,8 +535,15 @@ test('业务对话整体采用对象、视图、Skill 和市场模块；页面�
  assert.equal((await e.selection.get(owner,{nativeName:'original-flow'})).installationId,e.initial.id)
  assert.equal(await readFile(e.files.path(e.id),'utf8'),e.original)
  assert.equal(await count(owner),contentCount+1+teamResources.length)
- assert.equal(await count(owner,'teloa_industry_loads'),loadCount+teamResources.length)
+ assert.equal(await count(owner,'teloa_industry_loads'),loadCount+teamResources.length+1)
  assert.equal(await count(owner,'teloa_market_team_adoption_requests'),1)
+ assert.equal(await count(owner,'teloa_industry_load_upgrade_requests'),1)
+ assert.equal(result.connectorAdoption.loadId,connectorLoad.id)
+ assert.equal((await loadPage.get(connectorLoad.id)).status,'superseded')
+ const upgradedConnector=await loadPage.get(result.connectorAdoption.successorLoadId)
+ assert.equal(upgradedConnector.contentId,connectorBaseline.id)
+ assert.equal(upgradedConnector.items.filter(item=>item.status==='pending-adapter'&&item.version==='2.0.0'&&item.definitionSource?.contentId===connectorRelease.id).length,2)
+ assert.ok(adopted.revision?.snapshot.packages.some(item=>item.loadId===upgradedConnector.id))
  assert.equal(result.appliedBy.sessionId,final.agent.session.id)
  assert.deepEqual(result.teamResources.items.map((item:{entryId:string})=>item.entryId),teamResources)
  const businessTasks=new BusinessTaskService(pool,identity,new TaskService(pool,identity),{definitions:configured.definitions,loads:e.loads,
@@ -563,6 +606,15 @@ test('业务对话整体采用对象、视图、Skill 和市场模块；页面�
  assert.equal(applied.appliedBy.sessionId,approve.agent.session.id)
  assert.equal((await e.roles.get(owner,roleId))?.duty,'复核异常工单')
  assert.equal((await e.loads.get(owner,{loadId:applied.teamResources.items[0].loadId})).templateVersion,'2.0.0')
+ const restoreConnectors=await chat('恢复工单连接的包内原版本')
+ const restoreConnectorDraft=await restoreConnectors.invoke('save',{title:'恢复工单连接',expectedRevision:0,changesJson:JSON.stringify({connectorAdoption:{
+  loadId:upgradedConnector.id,expectedMappingHash:upgradedConnector.mappingHash,changes:connectorAdoption.changes.map(({localId})=>({localId,entryId:null})),
+ }})})
+ const restoreConnectorArgs={draftId:restoreConnectorDraft.draftId,expectedRevision:restoreConnectorDraft.revision}
+ const restoreConnectorPreview=await restoreConnectors.invoke('preview',restoreConnectorArgs)
+ const restoredConnector=await restoreConnectors.invoke('apply',{...restoreConnectorArgs,previewDigest:restoreConnectorPreview.previewDigest})
+ assert.equal(restoredConnector.teamVersion,applied.teamVersion+1)
+ assert.ok((await loadPage.get(restoredConnector.connectorAdoption.successorLoadId)).items.every(item=>item.version==='1.0.0'&&!item.definitionSource))
  assert.deepEqual(await otherTeam(),originalOther)
 })
 

@@ -74,6 +74,7 @@ export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:In
 export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:IndustryLoadItem[];relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;standaloneResourceId?:string;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
 export type IndustryLoadPage={items:IndustryLoadRecord[]}
 type UpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
+type ConnectorAdoptionTransaction={db:PoolClient;scope:string;outer:TeamConfigurationChangeSet}
 type UpgradeSpec={
  loadId:string;candidateContentId:string;expectedMappingHash:string;choices:IndustryUpdateChoices;
  knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string;employeeTemplateDigest?:string;
@@ -95,6 +96,9 @@ const positive=(value:unknown):value is number=>Number.isSafeInteger(value)&&Num
 const exact=(value:unknown,keys:readonly string[]):Record<string,unknown>=>{if(!isRecord(value)||Object.keys(value).some(key=>!keys.includes(key)))throw invalid();return value}
 const invalid=()=>new WorkError('teloa/invalid-input','行业模板加载请求格式不正确。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','行业模板加载记录损坏，已停止读取。')
+export async function lockIndustryLoadUpgradeRequest(db:PoolClient,owner:string,requestId:string):Promise<void>{
+ await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-upgrade-request',owner,requestId])])
+}
 /**
  * `scope` 是业务范围标签，要能当任务、计划、群与资料的业务身份用；`domain` 只保留市场行业归类。
  * （`taskDefinition` 限 `[-a-zA-Z0-9_]+`、`resourceScopes` 限 `[a-zA-Z0-9_-]{1,64}`）。
@@ -1049,13 +1053,14 @@ export class IndustryLoadService{
   * v5 候选模板通过三方比较修改原员工；`detach` 解除旧加载上该项的 kit 实例。
   * `candidate`/新增资源留作继任加载上的待接入项；Skill 按当前采用另行携带引用，跳过的可选 Skill 不进入准备。
   */
- async connectorCandidates(ownerId:string,value:unknown){
+ async connectorCandidates(ownerId:string,value:unknown,scope?:string){
   owner(ownerId);const {loadId}=exact(value,['loadId'])
   if(!uuid(loadId))throw invalid()
   const db=await this.pool.connect()
   try{
    await db.query('begin isolation level repeatable read read only')
    const load=await this.read(db,ownerId,loadId)
+   if(scope!==undefined&&load.scope!==scope)throw new WorkError('teloa/forbidden','只能查看当前业务的包内连接版本。')
    if(load.status!=='active'||load.standaloneResourceId)throw new WorkError('teloa/conflict','请选择当前生效的业务包。')
    const market=new MarketContentStore(this.pool,this.identity)
    const content=await readIndustryDefinitionContent(market,ownerId,load,db,false)
@@ -1068,6 +1073,23 @@ export class IndustryLoadService{
  async previewConnectorAdoption(ownerId:string,value:unknown):Promise<IndustryConnectorPreview>{
   owner(ownerId)
   return this.upgradePackage(ownerId,undefined,readIndustryConnectorPreviewRequest(value))
+ }
+
+ async previewConnectorAdoptionInTransaction(db:PoolClient,ownerId:string,scope:string,value:unknown,outer:TeamConfigurationChangeSet):Promise<IndustryConnectorPreview>{
+  owner(ownerId)
+  return this.upgradePackage(ownerId,undefined,readIndustryConnectorPreviewRequest(value),undefined,{db,scope,outer})
+ }
+
+ /** 调用方持有升级请求锁和团队事务，并负责最终授权与团队修订。 */
+ async adoptConnectorsInTransaction(db:PoolClient,ownerId:string,scope:string,requestId:string,value:IndustryConnectorPreviewRequest,previewHash:string,outer:TeamConfigurationChangeSet):Promise<UpgradeResult>{
+  owner(ownerId)
+  const {loadId,expectedMappingHash,changes}=readIndustryConnectorPreviewRequest(value)
+  const connectorAdoption=readIndustryConnectorAdoption({changes,previewHash})
+  if(!uuid(requestId))throw invalid()
+  const row=(await db.query('select content_id from teloa_industry_loads where owner_id=$1 and scope=$2 and id=$3',[ownerId,scope,loadId])).rows[0]
+  if(!row)throw new WorkError('teloa/forbidden','只能切换当前业务的包内连接版本。')
+  return this.upgradePackage(ownerId,requestId,{loadId,expectedMappingHash,candidateContentId:row.content_id,
+   choices:industryConnectorAdoptionChoices(changes),connectorAdoption},undefined,{db,scope,outer})
  }
 
  async upgrade(ownerId:string,value:unknown,automatic?:IndustryAutomaticUpgradeAdmission):Promise<UpgradeResult>{
@@ -1089,32 +1111,37 @@ export class IndustryLoadService{
   return this.upgradePackage(ownerId,requestId,spec,automatic)
  }
 
- private async upgradePackage(ownerId:string,requestId:string,spec:UpgradeSpec,automatic?:IndustryAutomaticUpgradeAdmission):Promise<UpgradeResult>
- private async upgradePackage(ownerId:string,requestId:undefined,spec:IndustryConnectorPreviewRequest):Promise<IndustryConnectorPreview>
- private async upgradePackage(ownerId:string,requestId:string|undefined,input:UpgradeSpec|IndustryConnectorPreviewRequest,automatic?:IndustryAutomaticUpgradeAdmission):Promise<UpgradeResult|IndustryConnectorPreview>{
+ private async upgradePackage(ownerId:string,requestId:string,spec:UpgradeSpec,automatic?:IndustryAutomaticUpgradeAdmission,transaction?:ConnectorAdoptionTransaction):Promise<UpgradeResult>
+ private async upgradePackage(ownerId:string,requestId:undefined,spec:IndustryConnectorPreviewRequest,automatic?:undefined,transaction?:ConnectorAdoptionTransaction):Promise<IndustryConnectorPreview>
+ private async upgradePackage(ownerId:string,requestId:string|undefined,input:UpgradeSpec|IndustryConnectorPreviewRequest,automatic?:IndustryAutomaticUpgradeAdmission,transaction?:ConnectorAdoptionTransaction):Promise<UpgradeResult|IndustryConnectorPreview>{
   const {loadId,expectedMappingHash}=input
   const persisted='choices' in input?input:undefined
   const connectorChanges='changes' in input?input.changes:input.connectorAdoption?.changes
+  const reader=transaction?.db??this.pool
   const query='select *,request_spec=$3::jsonb as same_request from teloa_industry_load_upgrade_requests where owner_id=$1 and request_id=$2'
   const replay=async(db:PoolClient,receipt:Record<string,unknown>):Promise<UpgradeResult>=>{
    if(!receipt.same_request)throw new WorkError('teloa/conflict','同一升级请求不能更换目标加载、候选内容或处理方式。')
    let superseded:IndustryLoadRecord,successor:IndustryLoadRecord
    try{superseded=await this.read(db,ownerId,receipt.load_id as string);successor=await this.read(db,ownerId,receipt.successor_load_id as string)}catch{throw corrupt()}
+   if(transaction&&superseded.scope!==transaction.scope)throw new WorkError('teloa/forbidden','只能恢复当前业务的升级回执。')
    if(superseded.id.toLowerCase()!==loadId||superseded.status!=='superseded'||successor.upgrade?.loadId.toLowerCase()!==loadId)throw corrupt()
    return {superseded,successor}
   }
   const replaySaved=async()=>{
    if(!requestId)return
-   const initial=(await this.pool.query(query,[ownerId,requestId,JSON.stringify(input)])).rows[0]
+   const initial=(await reader.query(query,[ownerId,requestId,JSON.stringify(input)])).rows[0]
    if(!initial)return
+   if(transaction)return replay(transaction.db,initial)
    const db=await this.pool.connect()
    try{await db.query('begin isolation level repeatable read read only');const result=await replay(db,initial);await db.query('commit');return result}catch(error){await db.query('rollback');throw error}finally{db.release()}
   }
   const initial=await replaySaved()
   if(initial)return initial
-  if(!this.source.content)throw new WorkError('teloa/dependency-unavailable','行业模板内容读取尚未接入，不能比较升级差异。')
-  // 事务外：读旧加载与两份固定内容，重算差异并核对选择；任何一步不通过都不进入写事务。
-  const current=await this.get(ownerId,{loadId})
+  const market=new MarketContentStore(this.pool,this.identity)
+  const source=transaction?createIndustryLoadSource({get:(actor,input)=>market.getInTransaction(transaction.db,actor,input,false)}):this.source
+  if(!source.content)throw new WorkError('teloa/dependency-unavailable','行业模板内容读取尚未接入，不能比较升级差异。')
+  const current=transaction?await this.read(transaction.db,ownerId,loadId):await this.get(ownerId,{loadId})
+  if(transaction&&current.scope!==transaction.scope)throw new WorkError('teloa/forbidden','只能切换当前业务的包内连接版本。')
   if(current.status!=='active'){
    const receipt=await replaySaved()
    if(receipt)return receipt
@@ -1124,24 +1151,24 @@ export class IndustryLoadService{
   if(current.mappingHash!==expectedMappingHash)throw new WorkError('teloa/version-conflict','行业模板加载的资源映射已变化，请重新核对。')
   const spec:UpgradeSpec=persisted??{loadId,expectedMappingHash,candidateContentId:current.contentId,choices:industryConnectorAdoptionChoices(connectorChanges!)}
   const {choices,candidateContentId,configurationReview}=spec
-  const baseline=await this.source.content(ownerId,current.contentId)
+  const baseline=await source.content(ownerId,current.contentId)
   if(baseline.hash!==current.contentHash)throw new WorkError('teloa/source-unavailable','行业模板固定来源不一致，请重新核对。')
   if(connectorChanges&&candidateContentId!==current.contentId)throw invalid()
-  const candidate=connectorChanges?baseline:await this.source.content(ownerId,candidateContentId)
+  const candidate=connectorChanges?baseline:await source.content(ownerId,candidateContentId)
   if(candidate.templateId!==current.templateId||candidate.domain!==current.domain||candidate.scope!==current.scope||
    !connectorChanges&&!newerVersion(candidate.templateVersion,current.templateVersion))throw new WorkError('teloa/invalid-input','候选内容必须是同一行业模板的更高版本。')
   const diff=compareIndustryUpdateCore(baseline,candidate,automatic?[]:current.items)
   if(automatic&&industryUpdateCanonical(choices)!==industryUpdateCanonical(automaticIndustryUpgradeChoices(baseline,candidate,automatic.policy)))
    throw automaticUpgradeReview('scope','候选包或自动采用范围已变化。')
   if(diff.kindChanges.length)throw new WorkError('teloa/invalid-input','同一资源标识的类型发生变化，需换用新资源标识单独迁移。')
-  const candidateSnapshot=await this.source.read(ownerId,candidateContentId,candidate.hash)
+  const candidateSnapshot=await source.read(ownerId,candidateContentId,candidate.hash)
   const v5=candidateSnapshot.format==='teloa.business-package/v5'
   if(connectorChanges&&!v5)throw invalid()
   const problem=connectorChanges?undefined:industryUpdateChoiceProblem(diff,choices,v5)
   if(problem)throw new WorkError('teloa/invalid-input',problem)
   const roleInstances=new Set(current.items.filter(item=>item.kind==='role').map(item=>item.instanceId.toLowerCase()))
   for(const key of Object.keys(choices.roles))if(!roleInstances.has(key.toLowerCase()))throw new WorkError('teloa/invalid-input','员工处理方式指向的员工不属于本次加载。')
-  const stored=connectorChanges?(await this.pool.query('select source_snapshot from teloa_industry_loads where owner_id=$1 and id=$2',[ownerId,loadId])).rows[0]?.source_snapshot:undefined
+  const stored=connectorChanges?(await reader.query('select source_snapshot from teloa_industry_loads where owner_id=$1 and id=$2',[ownerId,loadId])).rows[0]?.source_snapshot:undefined
   const snapshot=sourceSnapshot(connectorChanges?stored:candidateSnapshot);scopeLabel(snapshot.scope)
   const employeeReview=v5,resourceChoices=employeeReview?{...choices,roles:{}}:choices
   if(!employeeReview&&spec.employeeTemplateDigest!==undefined)throw invalid()
@@ -1224,17 +1251,19 @@ export class IndustryLoadService{
   })
   if(roleTargets.length&&!this.roles)throw new WorkError('teloa/dependency-unavailable','员工服务尚未接入，不能按模板重放员工定义。')
   const now=this.identity.now();if(!Number.isFinite(Date.parse(now)))throw invalid()
-  const db=await this.pool.connect()
+  const db=transaction?.db??await this.pool.connect()
   try{
-   await db.query('begin')
+   if(!transaction)await db.query('begin')
    if(requestId){
-    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['industry-load-upgrade-request',ownerId,requestId])])
+    await lockIndustryLoadUpgradeRequest(db,ownerId,requestId)
     const receipt=(await db.query(query,[ownerId,requestId,JSON.stringify(spec)])).rows[0]
-    if(receipt){const result=await replay(db,receipt);await db.query('commit');return result}
+    if(receipt){const result=await replay(db,receipt);if(!transaction)await db.query('commit');return result}
    }
    await lockBusinessConfigurationRequests(db,ownerId)
    await assertTeamNewWork(db,ownerId,[current.scope])
-   const configurationChange=await beginTeamConfigurationChange(db,ownerId,[current.scope,...await teamConfigurationLoadEmployeeScopes(db,ownerId,loadId)])
+   const scopes=transaction?[current.scope]:[current.scope,...await teamConfigurationLoadEmployeeScopes(db,ownerId,loadId)]
+   if(transaction)await assertTeamConfigurationChangeScopes(db,ownerId,scopes,transaction.outer)
+   const configurationChange=transaction?.outer??await beginTeamConfigurationChange(db,ownerId,scopes)
    await lockBusinessConfiguration(db,ownerId,current.scope)
    if(v5)await this.retainConnectorDefinitions(db,ownerId,current,snapshot,candidateContentId,choices,carriedFrom)
    const {managed}=await readBusinessConfigurationManagement(db,ownerId,current.scope)
@@ -1273,7 +1302,7 @@ export class IndustryLoadService{
      carriedFrom.delete(item.localId)
     }
    }
-   const market=new MarketContentStore(this.pool,this.identity),candidateFixed={id:candidateContentId,hash:candidate.hash}
+   const candidateFixed={id:candidateContentId,hash:candidate.hash}
    const connectors=connectorChanges?await preparePackageConnectorChanges(db,ownerId,market,current,baseline.manifest,snapshot.resources,connectorChanges):undefined
    const employeePlans:{itemInstanceId:string;plan:EmployeeTemplatePlan}[]=[],employeeHolders:string[]=[]
    if(employeeTargets.length&&present.has('teloa_industry_role_instances')&&present.has('teloa_roles')){
@@ -1339,7 +1368,7 @@ export class IndustryLoadService{
     const head=configurationChange.find(start=>start.scope===current.scope)?.head?.hash??null
     const previewHash=teamConfigurationHash({ownerId,loadId,expectedMappingHash,head,snapshot,connectorChanges,plans,
      carried:[...carriedFrom].sort(),skills:skillPreview.digest,applications:applicationPreview.digest})
-    if(!requestId){await db.query('rollback');return {loadId,mappingHash:expectedMappingHash,items:connectors,plansToPause,previewHash}}
+    if(!requestId){if(!transaction)await db.query('rollback');return {loadId,mappingHash:expectedMappingHash,items:connectors,plansToPause,previewHash}}
     if(spec.connectorAdoption?.previewHash!==previewHash)throw new WorkError('teloa/version-conflict','资源版本预览已变化，请重新预览后确认。')
     digest=previewHash
    }
@@ -1366,11 +1395,12 @@ export class IndustryLoadService{
    await this.moveUpgradeKnowledge(db,ownerId,current,successorId,snapshot,carriedFrom,choices,knowledgeRoles,now)
    await retireIndustryUpgradePlanTriggers(db,ownerId,{loadId,successorLoadId:successorId,requestId,at:now},present)
    await db.query('insert into teloa_industry_load_upgrade_requests values($1,$2,$3,$4,$5)',[ownerId,requestId,JSON.stringify(spec),loadId,successorId])
-   await finishTeamConfigurationChange(db,configurationChange,{kind:'package-upgrade',requestId},now)
+   if(!transaction)await finishTeamConfigurationChange(db,configurationChange,{kind:'package-upgrade',requestId},now)
    const superseded=await this.read(db,ownerId,loadId),successor=await this.read(db,ownerId,successorId)
    await automatic?.afterUpgrade(db,successor)
-   await db.query('commit');return {superseded,successor}
-  }catch(error){await db.query('rollback');throw error}finally{db.release()}
+   if(!transaction)await db.query('commit')
+   return {superseded,successor}
+  }catch(error){if(!transaction)await db.query('rollback');throw error}finally{if(!transaction)db.release()}
  }
 
  /** 保留实际采用的发行。只有已登记且有效的实例才沿用，待准备项仍使用所选的固定定义。 */
