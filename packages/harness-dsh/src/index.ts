@@ -2711,7 +2711,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     signal.throwIfAborted()
    },
    revisionGoal:source=>new ArtifactRevisionRequestService(database.pool,workIdentity.now).goalForSource(owner,source),
-   dispatch:async(input,signal,revalidate)=>{await new ArtifactRevisionRequestService(database.pool,workIdentity.now).bindSource(owner,input,input.executor);return workDispatch.dispatch(input,signal,revalidate)},status:(sessionId,requestId)=>requestId===undefined?workDispatch.list(sessionId):workDispatch.status(sessionId,requestId),stop:(sessionId,requestId,signal)=>workDispatch.stop(sessionId,requestId,signal),resume:(sessionId,requestId,signal)=>workDispatch.resume(sessionId,requestId,signal),
+   dispatch:(input,signal,revalidate)=>workDispatch.dispatch(input,signal,revalidate),status:(sessionId,requestId)=>requestId===undefined?workDispatch.list(sessionId):workDispatch.status(sessionId,requestId),stop:(sessionId,requestId,signal)=>workDispatch.stop(sessionId,requestId,signal),resume:(sessionId,requestId,signal)=>workDispatch.resume(sessionId,requestId,signal),
    facts:async input=>new WorkFactsService(database.pool,()=>new Date().toISOString()).read({ownerId:owner,scopeIds:['general',...await businessScopeIds()]},input),
    businessAuthorization:businessConversationAuthorization,
    businessContext:async(exec,expected)=>{
@@ -3030,13 +3030,13 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const configurationTasks=()=>new TaskService(database.pool,{id:randomUUID,now:()=>new Date().toISOString()},ownerWorkAuthority)
   const stopTaskConfigurationTools=registerTaskConfigurationTools(toolRegistrationContext,{
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,isBuilder:isBuilderConversation,isPendingDaily:id=>businessBindings.isPendingDaily(owner,id),
-   list:()=>configurationTasks().list(owner,{}),scopes:async()=>readBusinessScopeLabels(await businessScopeHandler('business-scopes/list',{})).items,
+   list:sessionId=>configurationTasks().listForConversation(owner,sessionId),scopes:async()=>readBusinessScopeLabels(await businessScopeHandler('business-scopes/list',{})).items,
    groups:async()=>{const groups=await groupHandler('groups/list',{});if(!Array.isArray(groups))throw new WorkError('teloa/invalid-host-response','群目录格式不正确。');return groups},
-   request:requestId=>configurationTasks().configurationRequest(owner,{requestId}),createRequest:requestId=>configurationTasks().createConfigurationRequest(owner,{requestId}),configure:(input,signal,revalidate)=>configurationTasks().configure(owner,input,signal,revalidate),
+   request:requestId=>configurationTasks().configurationRequest(owner,{requestId}),createRequest:requestId=>configurationTasks().createConfigurationRequest(owner,{requestId}),configure:(input,signal,revalidate,sessionId)=>configurationTasks().configure(owner,input,signal,revalidate,sessionId),
    create:(input,signal,revalidate)=>createPlatformTaskDraft({owner,create:(request,signal,check)=>configurationTasks().createConfiguration(owner,request,signal,check),list:()=>configurationTasks().list(owner,{}),conversation:id=>service.bySession(owner,id),links:workLinks},input,signal,revalidate),admitText:groupSecretGate,
   })
   const stopTaskMaterialTools=registerTaskMaterialTools(toolRegistrationContext,{
-   owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,isBuilder:isBuilderConversation,isPendingDaily:id=>businessBindings.isPendingDaily(owner,id),list:()=>configurationTasks().list(owner,{}),
+   owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,isBuilder:isBuilderConversation,isPendingDaily:id=>businessBindings.isPendingDaily(owner,id),list:sessionId=>configurationTasks().listForConversation(owner,sessionId),
    resources:async sessionId=>{const binding=await service.bySession(owner,sessionId);return (await(await resources.database()).service.list({ownerId:owner,kind:'agent',scopeIds:binding.scopeIds})).resources},
    materials:async taskId=>(await taskMaterialService()).list(owner,{taskId}),request:async requestId=>(await taskMaterialService()).request(owner,{requestId}),checkBudget:checkTaskMaterialBudget,
    add:async(input,signal,revalidate)=>(await taskMaterialService()).add(owner,input,signal,revalidate),admitText:groupSecretGate,

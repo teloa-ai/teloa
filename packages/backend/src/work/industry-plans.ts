@@ -1,4 +1,5 @@
 import {isStandaloneIndustryWork,readStandaloneWorkEmployee} from './standalone-industry-work.ts'
+import {assertUnrestrictedWorkOutput} from './business-record-provenance.ts'
 import {planSelectedLoad,readPlanIndustrySelection} from './plan-industry-selection.ts'
 import type {WorkAccessLease} from './work-access.ts'
 import {initializeTeamConfigurationRevisions,beginTeamConfigurationChangeForLoads,finishTeamConfigurationChange} from './team-configuration-revisions.ts'
@@ -105,6 +106,7 @@ export class IndustryPlanService{
     return {plan,source}
    }
    if((await db.query('select id from teloa_plans where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0])throw new WorkError('teloa/conflict','该请求已被普通持续计划使用。')
+   if(management?.sessionId)await assertUnrestrictedWorkOutput(db,owner,management.sessionId)
    const snapshot=await this.sourceReader.read(owner,loadId,itemInstanceId,db,management?.scope)
    if(await isStandaloneIndustryWork(db,owner,snapshot.scope,loadId,itemInstanceId))await readStandaloneWorkEmployee(db,owner,snapshot.scope,roleId)
    else{

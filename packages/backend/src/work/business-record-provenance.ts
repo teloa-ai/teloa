@@ -14,6 +14,7 @@ const authorities=new WeakMap<Pool,Map<string,Authority>>()
 const corrupt=()=>new WorkError('teloa/storage-corrupt','业务记录的固定来源信息不完整，不能继续使用。')
 const empty=():ArtifactProvenance=>({projects:[],parents:[]})
 export const businessRecordSourcesRestricted=(source:ArtifactProvenance)=>source.projects.length>0||source.parents.length>0||!!source.resources?.length
+export const restrictedWorkOutput=()=>new WorkError('teloa/forbidden','此目标无法保留本次工作的来源限制。请将内容保存为受限成果，或通过发布流程指定授权目标。',{reason:'output-source-restricted'})
 export function registerBusinessRecordSourceAuthority(pool:Pool,owner:string,authority:Authority){
  if(!authorities.has(pool))authorities.set(pool,new Map())
  authorities.get(pool)!.set(owner,authority)
@@ -69,7 +70,7 @@ export async function captureBusinessRecordInputs(db:Pick<PoolClient,'query'>,ow
 /** 仅用于无法保存并执行固定来源权限的写入目标。会话由宿主解析。 */
 export async function assertUnrestrictedWorkOutput(db:Pick<PoolClient,'query'>,owner:string,sessionId:string,ancestors:readonly string[]=[]):Promise<void>{
  const source=await captureBusinessRecordInputs(db,owner,sessionId,undefined,undefined,undefined,ancestors)
- if(businessRecordSourcesRestricted(source))throw new WorkError('teloa/forbidden','此目标无法保留本次工作的来源限制。请将内容保存为受限成果，或通过发布流程指定授权目标。',{reason:'output-source-restricted'})
+ if(businessRecordSourcesRestricted(source))throw restrictedWorkOutput()
 }
 /** 记录或草稿已进入旧上下文，即使后续没有成果标记，也必须在模型发送前重新准入。 */
 export async function authorizeBusinessRecordInputHistory(pool:Pool,db:PoolClient,owner:string,sessionId:string):Promise<number>{

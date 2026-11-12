@@ -6,6 +6,7 @@ import {WorkError,artifactContent,artifactFileTotalBytes,groupReferenceMaxFiles,
 import {ArtifactSnapshotStore} from './artifact-snapshots.ts'
 import {taskArtifactSessions,taskArtifactSource} from './artifact-task-source.ts'
 import {ArtifactService} from './artifacts.ts'
+import {assertUnrestrictedWorkOutput} from './business-record-provenance.ts'
 import {readGroupAgentGrant} from './group-agent-grants.ts'
 import {readStoredRole} from './roles.ts'
 import {readStoredTask} from './tasks.ts'
@@ -231,6 +232,7 @@ export class GroupRunMessageService{
    if(!grantRow)throw new WorkError('teloa/forbidden','员工没有当前群内发言授权。')
    const grant=readGroupAgentGrant(grantRow)
    if(grant.state!=='active'||grant.grantVersion!==context.grantVersion||!grant.canPost)throw new WorkError('teloa/forbidden','员工没有当前群内发言授权。')
+   await assertUnrestrictedWorkOutput(client,owner,runSessionId(runRow.session_id))
    const inputFiles='files' in context?context.files:[]
    const fixed:MessageReference[]=[...context.materials.map(material=>({kind:'group-resource' as const,id:material.resourceId,version:material.resourceVersion})),...('workResources' in context?context.workResources??[]:[]).map(resource=>({kind:'work-resource' as const,id:resource.id,version:resource.version})),...inputFiles.map(file=>({kind:file.kind,id:file.id,version:file.version}))]
    const unique=new Map<string,MessageReference>()

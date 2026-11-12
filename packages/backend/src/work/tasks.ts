@@ -22,6 +22,7 @@ import {initializeBusinessReassignmentStore} from './business-reassignment-snaps
 import {seedReassignmentTaskTargets} from './business-reassignment-applications.ts'
 import {initializeConversationWorkRequests,lockConversationTaskParent,assertConversationTaskOpen} from './conversation-work-task-protection.ts'
 import type {Pool,PoolClient} from 'pg'
+import {assertUnrestrictedWorkOutput} from './business-record-provenance.ts'
 import {WorkError,readWorkExecutor,roleSupportsScope,taskInput,taskDefinition,taskConfigurationFields,roleDefinition,workTaskStates,type WorkTask,type TaskDraftCreateInput,type TaskDraftCreateReceipt} from '@teloa/contract'
 import {assertBusinessScopeRegistered} from './business-scopes.ts'
 import {taskRequestFields as requestFields,taskRequestSpec} from './task-request-spec.ts'
@@ -98,6 +99,15 @@ export class TaskService{
  readonly ownerAuthority:OwnerWorkAuthority|undefined
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},ownerAuthority?:OwnerWorkAuthority){this.pool=pool;this.identity=identity;this.ownerAuthority=ownerAuthority}
  async list(owner:string,input:unknown):Promise<WorkTask[]>{ownerIdentity(owner);taskInput(input,[]);return (await this.pool.query('select * from teloa_tasks where owner_id=$1 order by created_at,id',[owner])).rows.map(readStoredTask)}
+ /** AI 目录只读当前会话可以承接的项目任务；本人工作台继续查看完整历史。 */
+ async listForConversation(owner:string,sessionId:string):Promise<WorkTask[]>{
+  ownerIdentity(owner)
+  return (await this.pool.query(`select task.* from teloa_tasks task where task.owner_id=$1 and not exists(
+   select 1 from teloa_project_work_contexts work where work.owner_id=task.owner_id and work.task_id=task.id
+   and not exists(select 1 from teloa_project_conversation_memberships binding
+    where binding.owner_id=work.owner_id and binding.session_id=$2 and binding.project_id=work.project_id))
+   order by task.created_at,task.id`,[owner,sessionId])).rows.map(readStoredTask)
+ }
  /** 原请求回执核对：不创建、不重新交办，也不暴露 request_spec。 */
  async request(owner:string,input:unknown):Promise<WorkTask|null>{
   ownerIdentity(owner);const row=taskInput(input,['requestId']);if(!uuid(row.requestId))throw new WorkError('teloa/invalid-input','任务请求身份不正确。')
@@ -168,7 +178,7 @@ export class TaskService{
   }catch(error){await client.query('rollback');throw error}finally{client.release()}
  }
  /** 自然语言配置沿用原任务；请求回执独立于读取到的版本，断线重放不产生新版本。 */
- async configure(owner:string,input:unknown,signal?:AbortSignal,revalidate?:()=>Promise<void>):Promise<WorkTask>{
+ async configure(owner:string,input:unknown,signal?:AbortSignal,revalidate?:()=>Promise<void>,sourceSessionId?:string):Promise<WorkTask>{
   ownerIdentity(owner);const row=taskInput(input,['requestId','taskId','expectedVersion','fields','taskName','groupName']),fields=taskConfigurationFields(row.fields),groupName=configurationGroupName(fields,row.groupName)
   if(!uuid(row.requestId)||!uuid(row.taskId)||!Number.isSafeInteger(row.expectedVersion)||(row.expectedVersion as number)<1)throw new WorkError('teloa/invalid-input','任务配置身份或版本不正确。')
   if(row.taskName!==undefined&&(typeof row.taskName!=='string'||!row.taskName.trim()||row.taskName.length>120))throw new WorkError('teloa/invalid-input','原任务名称不正确。')
@@ -210,6 +220,7 @@ export class TaskService{
     if(!group||group.archived!==false||group.scope!==task.scope)throw new WorkError('teloa/forbidden','关联群必须属于本人、未归档并与任务业务一致；保存不会授予群访问或执行权限。')
    }
    await revalidate?.();signal?.throwIfAborted()
+   if(sourceSessionId)await assertUnrestrictedWorkOutput(db,owner,sourceSessionId)
    const updated=(await db.query('update teloa_tasks set definition=$3,version=version+1,content_version=content_version+1,execution_authorization=null,updated_at=$4 where owner_id=$1 and id=$2 returning *',[owner,taskId,JSON.stringify(definition),this.identity.now()])).rows[0],saved=readStoredTask(updated)
    // 与旧目标编辑共享版本回执，旧接口重放不会覆盖本次保存。
    await db.query('insert into teloa_task_edits values($1,$2,$3,$4)',[taskId,task.version,JSON.stringify(requestFields(definition)),JSON.stringify(updated)])
@@ -237,6 +248,7 @@ export class TaskService{
    const prior=(await db.query('select *,request_spec=$3::jsonb as same_request from teloa_task_draft_requests where owner_id=$1 and request_id=$2',[owner,fixed.requestId,spec])).rows[0]
    if(prior){if(!prior.same_request)throw new WorkError('teloa/conflict','同一任务草稿创建请求不能改变原选择或内容。');const saved=readDraftReceipt(owner,prior).task;await revalidate?.();signal?.throwIfAborted();await db.query('commit');return saved}
    // 只保存本人草稿，不接负责人，也不建立任何可执行会话关联。
+   await assertUnrestrictedWorkOutput(db,owner,fixed.sessionId)
    const task=await this.createPrepared(db,owner,readCreate(owner,{requestId:fixed.requestId,fields:fixed.fields}))
    if(fixed.fields.groupId!==null){const group=(await db.query("select definition->>'scope' as scope from teloa_groups where owner_id=$1 and id=$2 for share",[owner,fixed.fields.groupId])).rows[0];if(!group||group.scope!==fixed.fields.scope)throw new WorkError('teloa/forbidden','任务草稿的协作群必须与任务业务一致。')}
    if(task.version!==1||task.state!=='ready'||task.assigneeRoleId!==null||!isDeepStrictEqual(taskDefinition({title:task.title,goal:task.goal,scope:task.scope,groupId:task.groupId,skills:task.skills}),fixed.fields))throw new WorkError('teloa/conflict','原请求已对应其他任务状态，请核对原任务，不能补造创建回执。')

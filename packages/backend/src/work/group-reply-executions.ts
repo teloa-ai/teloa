@@ -2,6 +2,7 @@ import {assertTeamExistingWork} from './team-work-lifecycle.ts'
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
+import {assertUnrestrictedWorkOutput} from './business-record-provenance.ts'
 import {WorkError,groupDefinition,isGroupMessage,isMessageReference,normalizeReferences,type DigitalRole,type GroupMessage,type GroupOwnerRequest,type MessageReference,type WorkLineage} from '@teloa/contract'
 import {lockRoleWorkRole,assertRoleWorkRole} from './twin-execution-consents.ts'
 import {readRoleWorkGroupGrant} from './role-delegations.ts'
@@ -145,6 +146,7 @@ export class GroupReplyExecutionService{
   const s=fixed.snapshot,text=fixed.text,body=groupMessageBodySnapshot(text),spec={kind:'teloa.group-reply-message/v1',replyExecutionId:id,text:{chars:text.length,sha256:groupMessageTextHash(text)}}
   if(prior){if(prior.reply_execution_id!==id||!isDeepStrictEqual(prior.request_spec,spec))throw fail();return this.message(prior,fixed)}
   await this.current(db,owner,row,fixed)
+  await assertUnrestrictedWorkOutput(db,owner,fixed.sessionId)
   const saved=(await db.query(`insert into teloa_group_messages(id,owner_id,group_id,request_id,request_spec,root_id,author_id,reply_execution_id,text,reference_snapshot,created_at,full_text,full_text_meta)
    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,[this.identity.id(),owner,s.groupId,fixed.nativeRequestId,JSON.stringify(spec),s.rootId,s.role.id,id,body.preview,JSON.stringify(s.references),this.identity.now(),body.body,body.summary?JSON.stringify(body.summary):null])).rows[0]
   const next={...fixed,resultMessageId:String(saved.id)}

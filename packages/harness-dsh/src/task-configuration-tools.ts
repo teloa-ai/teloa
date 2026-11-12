@@ -13,12 +13,12 @@ export type TaskConfigurationToolsPorts={
  readTaskPolicy:TaskToolPolicyReader
  isBuilder?:(sessionId:string)=>Promise<boolean>
  isPendingDaily?:(sessionId:string)=>Promise<boolean>
- list:()=>Promise<WorkTask[]>
+ list:(sessionId:string)=>Promise<WorkTask[]>
  scopes:()=>Promise<Pick<BusinessScopeLabel,'scope'|'title'|'kind'>[]>
  groups:()=>Promise<TaskConfigurationGroup[]>
  request:(requestId:string)=>Promise<ConfigurationRequest|null>
  createRequest:(requestId:string)=>Promise<TaskDraftCreateReceipt|null>
- configure:(input:{requestId:string;taskId:string;expectedVersion:number;fields:TaskConfigurationFields;taskName:string;groupName?:string|null},signal:AbortSignal,revalidate:()=>Promise<void>)=>Promise<WorkTask>
+ configure:(input:{requestId:string;taskId:string;expectedVersion:number;fields:TaskConfigurationFields;taskName:string;groupName?:string|null},signal:AbortSignal,revalidate:()=>Promise<void>,sessionId:string)=>Promise<WorkTask>
  create:(input:TaskDraftCreateInput,signal:AbortSignal,revalidate:()=>Promise<void>)=>Promise<WorkTask>
  admitText?:(text:string)=>void
 }
@@ -47,7 +47,7 @@ async function prepare(ports:TaskConfigurationToolsPorts,exec:ToolExecution,args
  const auth=await authorize(ports,exec,true) as ConversationInstructionMutationAuthorization,row=taskInput(args,['task','taskId','title','goal','group','skills']),name=taskName(row.task)
  if(row.taskId!==undefined&&!uuid(row.taskId))throw new WorkError('teloa/invalid-input','任务目录中的内部身份不正确。')
  const requestId=conversationInstructionMutationRequestId(auth,exec.name,exec.callId),prior=await ports.request(requestId)
- const tasks=(await ports.list()).map(task=>checkedTask(ports,task))
+ const tasks=(await ports.list(auth.sessionId)).map(task=>checkedTask(ports,task))
  let task:WorkTask
  if(prior){task=checkedTask(ports,prior.task);if(prior.taskName!==name||row.taskId!==undefined&&row.taskId!==task.id)throw new WorkError('teloa/conflict','同一原任务配置请求不能改成另一任务。')}
  else{const selected=tasks.filter(task=>task.title===name&&(row.taskId===undefined||task.id===row.taskId));if(selected.length!==1)throw new WorkError('teloa/conflict',selected.length?'有多个同名任务，请先读取任务目录核对目标。':'未找到本人原任务，请先核对任务目录。');task=selected[0]!}
@@ -118,12 +118,12 @@ export function registerTaskConfigurationTools(ctx:Context,ports:TaskConfigurati
      exec.signal.throwIfAborted()
     }
     await revalidate()
-    const saved=checkedTask(ports,await ports.configure(fixed.request,exec.signal,revalidate))
+    const saved=checkedTask(ports,await ports.configure(fixed.request,exec.signal,revalidate,auth.sessionId))
     assertConversationInstructionMutationAuthorization(fixed.auth,await authorize(ports,exec,true) as ConversationInstructionMutationAuthorization);exec.signal.throwIfAborted()
     if(saved.id!==fixed.task.id||saved.scope!==fixed.task.scope||!Object.entries(fixed.request.fields).every(([key,value])=>isDeepStrictEqual(saved[key as keyof WorkTask],value)))throw new WorkError('teloa/invalid-host-response','任务保存回执与原任务修改不一致。')
     return JSON.stringify(taskConfigurationResult(saved,auth.sessionId,'saved'))
    }
-   const row=taskInput(args,definition.name==='teloa_task_configuration_list'?[]:['task','taskId']),tasks=(await ports.list()).map(task=>checkedTask(ports,task))
+   const row=taskInput(args,definition.name==='teloa_task_configuration_list'?[]:['task','taskId']),tasks=(await ports.list(auth.sessionId)).map(task=>checkedTask(ports,task))
    exec.signal.throwIfAborted()
    if(definition.name==='teloa_task_configuration_list')return JSON.stringify({tasks,sessionId:auth.sessionId,executionStarted:false})
    if(row.taskId!==undefined&&!uuid(row.taskId))throw new WorkError('teloa/invalid-input','任务目录中的内部身份不正确。')

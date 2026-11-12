@@ -8,6 +8,8 @@ import {employeeMentionOverridesPreference} from './conversation-work-employee-m
 import {initializeConversationWorkRequests,workRequestChildId,lockConversationTaskChild,assertConversationTaskChildUnoccupied,insertConversationReportChildren} from './conversation-work-task-protection.ts'
 export {workRequestChildId} from './conversation-work-task-protection.ts'
 import type {Pool,PoolClient} from 'pg'
+import {businessRecordSourcesRestricted,captureBusinessRecordInputs,restrictedWorkOutput} from './business-record-provenance.ts'
+import {bindArtifactRevisionSource} from './artifact-revision-requests.ts'
 import {WorkError,readWorkTokenLimit,readWorkBudgetPolicy,businessObjectReference,roleSupportsScope,taskDefinition,taskInput,type BusinessObjectReference,type WorkBudgetPolicy} from '@teloa/contract'
 import {assertBusinessScopeRegistered} from './business-scopes.ts'
 import {readStoredRole} from './roles.ts'
@@ -176,6 +178,15 @@ export async function reserveConversationWorkInTransaction(db:PoolClient,owner:s
     await workAccess.authorize({kind:'capability',capability:input.executor==='general'?'general-agent':'people',ownerId:owner,sessionId:input.sessionId,objectId:input.roleId??input.requestId,operation:'run'}),
     await workAccess.authorize({kind:'conversation-work-reserve',ownerId:owner,requestId:input.requestId,sessionId:input.sessionId}),
    ])
+   const source=await captureBusinessRecordInputs(db,owner,input.sessionId)
+   if(businessRecordSourcesRestricted(source)){
+    // 固定项目的任务可以承接项目定义背景。其他资料需要能够校验其版本和撤回的成果位置。
+    const projectTask=input.kind==='task'&&!input.reference&&project.projectId!==null&&
+     !source.parents.length&&!source.resources?.length&&source.projects.every(origin=>origin.projectId===project.projectId&&
+      !origin.resources.length&&origin.sources.every(use=>use.kind==='project'&&use.id===project.projectId))
+    if(!projectTask||!(await db.query("select 1 from teloa_projects where owner_id=$1 and id=$2 and definition->>'scope'=$3",[owner,project.projectId,input.scope])).rowCount)throw restrictedWorkOutput()
+   }
+   await bindArtifactRevisionSource(db,owner,input,input.executor)
    preparedGuard.onAdmission(admission);admission.assertCurrent()
    const saved=(await db.query('insert into teloa_conversation_work_requests(owner_id,request_id,session_id,request_spec,targets,created_at,task_child_request_id,project_origin) values($1,$2,$3,$4,$5,$6,$7,$8) returning *',[owner,input.requestId,input.sessionId,spec,JSON.stringify(targets),preparedGuard.now(),taskChild,JSON.stringify(project)])).rows[0]
    if(input.kind==='report')await insertConversationReportChildren(db,saved)

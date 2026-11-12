@@ -40,9 +40,9 @@ export async function driveGroupReply(ctx:Context,owner:string,item:GroupDispatc
  if(!await ports.service.handles(owner,item.id))return false
  let fixed=await ports.service.prepare(owner,item.id,await ports.displayName())
  if(fixed.state==='withdrawn'||fixed.state==='configuration_failed')return true
- if(fixed.state==='ended'){await ports.service.publish(owner,item.id);return true}
  let release:(()=>void)|undefined
  try{
+  if(fixed.state==='ended'){await ports.service.publish(owner,item.id);return true}
   release=await ports.bind(fixed)
   signal.throwIfAborted()
   if(fixed.state==='prepared'){

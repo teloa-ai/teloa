@@ -1,9 +1,8 @@
 import test,{after,before} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
 import {Pool} from './postgres-test-lifecycle.ts'
+import {useLocalContainerRuntime} from './testcontainers-env.ts'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
 import {WorkError,artifactFileTotalBytes,type ArtifactFile,type GroupRunFileClaim} from '@teloa/contract'
 import {initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
@@ -23,6 +22,9 @@ import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {GroupRoutingDecisionService} from '../src/work/group-routing-decisions.ts'
 import {GroupRoutingStatusService} from '../src/work/group-routing-status.ts'
 import {GroupRunResultManifestService} from '../src/work/group-run-result-manifest.ts'
+import {ProjectService} from '../src/work/projects.ts'
+import {ProjectEmployeeService} from '../src/work/project-employees.ts'
+import {ProjectRuntimeService} from '../src/work/project-runtime.ts'
 import {createTaskRunGroupPublisher} from '../../harness-dsh/src/task-run-group-publisher.ts'
 import {TaskRunDriver} from '../../harness-dsh/src/task-run-driver.ts'
 import {monitorTaskRuns} from '../../harness-dsh/src/task-run-monitor.ts'
@@ -32,8 +34,7 @@ let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=>new Date('2026-09-18T09:00:00.000Z').toISOString()}
 
 before(async()=>{
- process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock')
- process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock'
+ useLocalContainerRuntime()
  container=await new PostgreSqlContainer('postgres:17-alpine').start()
  pool=new Pool({connectionString:container.getConnectionUri()})
  await initializeTeloaDatabase(pool)
@@ -78,6 +79,31 @@ async function fixture(canPost=true,resourceCount=1,mode?:'main'|'thread'){
  const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:created.task.id,expectedTaskVersion:created.task.version,roleId:role.id,expectedRoleVersion:2,sessionId,expectedLinkVersion:1})
  return {owner,groups,grants,group,resource,root,trigger,role:activeRole,runs,run}
 }
+
+test('员工已运行的项目工作保留原结果，不能将受限正文和文件发布到普通群',async t=>{
+ const f=await fixture(true,0,'main'),projects=new ProjectService(pool,identity),members=new ProjectEmployeeService(pool)
+ const project=await projects.create(f.owner,{requestId:randomUUID(),fields:{scope:f.group.scope,title:'固定项目资料范围',goal:'内部核对',state:'planning',dueDate:null,links:[{kind:'task',id:f.run.taskId}],references:[]}})
+ await members.change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:f.role.id,state:'active'}]})
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(owner,sessionId)=>{
+  assert.equal(owner,f.owner);assert.equal(sessionId,f.run.sessionId)
+  return {sessionId,title:'项目任务',kind:'task',scope:f.group.scope,roleId:f.role.id,roleKind:'employee',roleVersion:f.role.version,taskId:f.run.taskId,submitted:true,running:true}
+ }});t.after(()=>runtime.dispose())
+ await f.runs.claim(f.owner,{runId:f.run.id})
+ const prepared=await runtime.prepare(f.owner,{sessionId:f.run.sessionId,messageId:randomUUID(),query:'核对项目资料',requestId:f.run.nativeRequestId});assert.ok(prepared)
+ await runtime.recordUsed(f.owner,{manifestId:prepared.manifestId,generation:prepared.binding.generation,promptHash:'a'.repeat(64),stage:'dispatched'})
+ const evidence={state:'ended' as const,turn:1,messageSeq:2,endSeq:3,reason:'completed' as const}
+ await f.runs.record(f.owner,{runId:f.run.id,sessionId:f.run.sessionId,nativeRequestId:f.run.nativeRequestId,evidence})
+ const service=new GroupRunMessageService(pool,identity),report:string[]=[],body='仅供项目内查看的结果'
+ const post=(input:unknown)=>service.post(f.owner,input)
+ const file={path:'受限结果.md',sha256:sha(body)}
+ await assert.rejects(post({requestId:f.run.nativeRequestId,runId:f.run.id,text:body,files:[file]}),{code:'teloa/forbidden',details:{reason:'output-source-restricted'}})
+ await createTaskRunGroupPublisher({post,run:()=>({files:[file],noVision:false}),failure:(run,code)=>service.failure(f.owner,{runId:run.id,nativeRequestId:run.nativeRequestId,code}),report:code=>report.push(code)})(f.run,body)
+ const saved=(await pool.query('select evidence,group_publication,group_publication_next_at from teloa_task_runs where owner_id=$1 and id=$2',[f.owner,f.run.id])).rows[0]
+ assert.deepEqual(report,['teloa/forbidden']);assert.deepEqual(saved.evidence,evidence)
+ assert.equal(saved.group_publication.state,'blocked');assert.equal(saved.group_publication_next_at,null)
+ assert.equal((await pool.query('select 1 from teloa_group_messages where owner_id=$1 and run_id=$2',[f.owner,f.run.id])).rowCount,0)
+ assert.deepEqual(await counts(f.owner),{snapshots:0,versions:0,attachments:0})
+})
 
 test('结构化提及沿原运行持久发布，跨本人拒绝且主群话题水位独立',async()=>{
  const f=await fixture(true,0,'main'),manifests=new GroupRunResultManifestService(pool),key={sessionId:f.run.sessionId,nativeRequestId:f.run.nativeRequestId}

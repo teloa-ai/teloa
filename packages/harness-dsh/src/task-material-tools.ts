@@ -25,8 +25,8 @@ function argumentsOf(args:unknown,write:boolean){
  for(const key of ['taskId','materialId'])if(row[key]!==undefined&&!resourceId(row[key]))throw new WorkError('teloa/invalid-input','原目录中的内部身份不正确。')
  return {task:name(row.task,120),...(row.taskId===undefined?{}:{taskId:String(row.taskId).toLowerCase()}),...(write?{material:name(row.material,200),...(row.materialId===undefined?{}:{materialId:String(row.materialId).toLowerCase()})}:{})}
 }
-async function selectTask(ports:TaskMaterialToolsPorts,row:ReturnType<typeof argumentsOf>){
- const tasks=(await ports.list()).map(task=>checkedTask(ports,task)),selected=tasks.filter(task=>task.title===row.task&&(!row.taskId||task.id===row.taskId))
+async function selectTask(ports:TaskMaterialToolsPorts,sessionId:string,row:ReturnType<typeof argumentsOf>){
+ const tasks=(await ports.list(sessionId)).map(task=>checkedTask(ports,task)),selected=tasks.filter(task=>task.title===row.task&&(!row.taskId||task.id===row.taskId))
  if(selected.length!==1)throw new WorkError('teloa/conflict','原任务名称不能唯一定位，请先读取任务目录核对目标。')
  return selected[0]!
 }
@@ -46,7 +46,7 @@ async function prepare(ports:TaskMaterialToolsPorts,exec:ToolExecution,args:unkn
   if(task.title!==row.task||material.title!==row.material||row.taskId&&row.taskId!==task.id||row.materialId&&row.materialId!==material.resourceId)throw new WorkError('teloa/conflict','同一添加请求不能改成其他任务或资料。')
   return {auth,task,input:prior.input,replay:prior.result,existing:undefined,fingerprint:JSON.stringify(prior)}
  }
- const task=await selectTask(ports,row),{resources,materials}=await directory(ports,auth.sessionId,task),selected=resources.filter(resource=>resource.title.trim()===row.material&&(!row.materialId||resource.id===row.materialId))
+ const task=await selectTask(ports,auth.sessionId,row),{resources,materials}=await directory(ports,auth.sessionId,task),selected=resources.filter(resource=>resource.title.trim()===row.material&&(!row.materialId||resource.id===row.materialId))
  if(selected.length!==1)throw new WorkError('teloa/conflict','资料名称、业务或状态不能唯一核对，请先回读任务资料候选。')
  const resource=selected[0]!,existing=materials.find(item=>item.resourceId===resource.id)
  if(existing&&(!existing.available||existing.resourceVersion!==resource.version||existing.sourceId!==resource.sourceId||existing.sourceVersion!==resource.sourceVersion||existing.title!==resource.title.trim()||!isDeepStrictEqual(existing.scopeIds,resource.scopeIds)))throw new WorkError('teloa/version-conflict','原任务的固定资料已变化，请先核对原引用，不自动替换。')
@@ -62,7 +62,7 @@ export function registerTaskMaterialTools(ctx:Context,ports:TaskMaterialToolsPor
  for(const definition of definitions)ctx.tools.register(defineTool({...definition,output:{schema:{type:'string'} as const,render:(_args:unknown,value:string)=>[{type:'text' as const,text:value}]},execute:async(args,exec)=>{
   try{
    if(definition.name===taskMaterialToolNames[0]){
-    const auth=await authorizeTaskConfiguration(ports,exec,false),task=await selectTask(ports,argumentsOf(args,false)),{resources,materials}=await directory(ports,auth.sessionId,task)
+    const auth=await authorizeTaskConfiguration(ports,exec,false),task=await selectTask(ports,auth.sessionId,argumentsOf(args,false)),{resources,materials}=await directory(ports,auth.sessionId,task)
     await authorizeTaskConfiguration(ports,exec,false);exec.signal.throwIfAborted()
     return JSON.stringify({task,materials,candidates:resources.filter(resource=>!materials.some(item=>item.resourceId===resource.id)),executionStarted:false})
    }

@@ -10,11 +10,83 @@ import {readArtifactProvenance} from '../src/work/artifact-provenance.ts'
 import {readBusinessRecordSources} from '../src/work/business-record-provenance.ts'
 import {recordPublicationFile,recordPublicationContent} from '../src/work/record-publication-snapshot.ts'
 import {businessObjectSnapshotHash} from '../src/work/business-data.ts'
+import {BusinessObjectWorkLinkService} from '../src/work/business-object-work-links.ts'
+import {PlanService} from '../src/work/plans.ts'
 import {recordPublicationFixture,recordReference} from './record-publication-fixture.ts'
 let pool:Pool,container:StartedPostgreSqlContainer
 before(async()=>{container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeTeloaDatabase(pool)},{timeout:120000})
 after(async()=>{await pool?.end();await stopTestContainer(container)})
 const request=async(f:Awaited<ReturnType<typeof recordPublicationFixture>>,target={kind:'team' as const,scope:f.scope})=>{const preview=await f.publications.previewRecord(f.owner,{reference:recordReference(f.record)});return {requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target}}
+
+test('普通关联记录保留全部来源项目，同一员工参加两个项目也不能在单个项目读取混合来源',async t=>{
+ const f=await recordPublicationFixture(pool,t),target={scope:f.scope,type:'ticket'},origin={...f.actor,sessionId:f.originSession},other={...f.actor,sessionId:f.targetSession}
+ const record=(actor:typeof f.actor,requestId:string,related?:string)=>f.records.create(actor,{...target,requestId,title:'普通关联工单',summary:'',fields:[{name:'status',value:'待处理'},...(related?[{name:'related',value:related}]:[])]})
+ const copied=await record(origin,randomUUID(),f.record.id)
+ assert.deepEqual(await f.records.get(origin,{...target,id:copied.id}),copied)
+ const rejected=randomUUID()
+ await assert.rejects(record(other,rejected,f.record.id),{code:'teloa/forbidden'})
+ assert.equal(await f.records.receipt(f.actor,{requestId:rejected}),undefined)
+
+ const prepared=await f.runtime.prepare(f.owner,{sessionId:f.targetSession,messageId:randomUUID(),query:'生成目标项目工单'});assert.ok(prepared)
+ await f.runtime.recordUsed(f.owner,{manifestId:prepared.manifestId,generation:prepared.binding.generation,promptHash:'b'.repeat(64),stage:'dispatched'})
+ const local=await record(other,randomUUID())
+ assert.deepEqual(await f.records.get(other,{...target,id:local.id}),local)
+ const mixed=await f.records.edit(f.actor,{...target,requestId:randomUUID(),id:local.id,expectedVersion:local.version,fields:[{name:'status',value:'已关联'},{name:'related',value:f.record.id}]})
+ assert.deepEqual(await f.records.get(f.actor,{...target,id:mixed.id}),mixed)
+ const db=await pool.connect()
+ try{assert.deepEqual(new Set((await readBusinessRecordSources(db,f.owner,recordReference(mixed))).projects.map(source=>source.projectId)),new Set([f.origin.id,f.target.id]))}finally{db.release()}
+ for(const actor of [origin,other]){
+  await assert.rejects(f.records.get(actor,{...target,id:mixed.id}),{code:'teloa/forbidden'})
+  assert.ok(!(await f.records.list(actor,{...target,limit:20})).items.some(row=>row.id===mixed.id))
+ }
+ const source={kind:'session' as const,id:f.originSession,scope:f.scope,version:'原项目工作',title:'工单转报告'}
+ const report=await f.artifacts.create(f.owner,{requestId:randomUUID(),source,content:{title:'项目工单报告',sections:[{id:'body',title:'记录字段',text:copied.fields.map(field=>`${field.label} ${field.value}`).join('\n')}],snapshotIds:[],note:'由固定工单转换'}})
+ const references=[{artifactId:report.artifactId,version:report.number}],lease=await f.inputs.admitInput(f.owner,{sessionId:f.originSession,references})
+ await lease.release()
+ await assert.rejects(f.inputs.admitInput(f.owner,{sessionId:f.targetSession,references}),{code:'teloa/forbidden'})
+})
+
+test('对象工作摘要的普通保存不能把项目内容写入团队可见结果',async t=>{
+ const f=await recordPublicationFixture(pool,t),record=await f.records.create(f.actor,{requestId:randomUUID(),scope:f.scope,type:'ticket',title:'团队可读工单',summary:'',fields:[{name:'status',value:'待处理'}]})
+ const links=new BusinessObjectWorkLinkService(pool,f.identity,{authorizeSession:async(_db,actor,scope,sessionId)=>{
+  assert.equal(actor.ownerId,f.owner);assert.equal(scope,f.scope);assert.ok(f.actors.has(sessionId))
+ }})
+ const publish=async(sessionId:string)=>{
+  const work=await links.link(f.actor,{requestId:randomUUID(),reference:recordReference(record),sessionId,title:'关联工作'})
+  const input={requestId:randomUUID(),workLinkId:work.id,slot:'summary',expectedRevision:0,summary:'已核对记录和资料',state:'completed'}
+  const source={sessionId,messageId:randomUUID(),seq:1,fingerprint:'a'.repeat(64)}
+  return {work,input,source}
+ }
+ const restricted=await publish(f.originSession)
+ await assert.rejects(links.publish(f.actor,restricted.input,restricted.source),{code:'teloa/forbidden',details:{reason:'output-source-restricted'}})
+ assert.deepEqual(await links.results(f.actor,{workLinkId:restricted.work.id}),[])
+ assert.equal((await pool.query('select 1 from teloa_business_work_requests where owner_id=$1 and request_id=$2',[f.owner,restricted.input.requestId])).rowCount,0)
+
+ const ordinary=await publish(f.teamSession),saved=await links.publish(f.actor,ordinary.input,ordinary.source)
+ assert.deepEqual(await links.results(f.actor,{workLinkId:ordinary.work.id}),[saved])
+ assert.deepEqual(await links.publish(f.actor,ordinary.input,ordinary.source),saved)
+})
+
+test('会话来源受限时拒绝保存普通计划正文和归档备注，原计划与请求回执保持一致',async t=>{
+ const f=await recordPublicationFixture(pool,t),plans=new PlanService(pool,f.identity,undefined,undefined,async(ownerId,sessionId)=>{
+  assert.equal(ownerId,f.owner);assert.ok(f.actors.has(sessionId));return {ownerId,sessionId,status:'ready'}
+ })
+ const management=(sessionId:string)=>({scope:f.scope,sessionId,assertCurrent:async()=>{}})
+ const fields={title:'每日核对',goal:'核对已授权资料',dataScope:'当前业务',delivery:'输出核对结果',notificationPolicy:'attention',trigger:{kind:'schedule',cadence:'daily',weekday:1,time:'09:00',timezone:'UTC'}}
+ const definition={...fields,scope:f.scope,roleId:f.role.id,expectedRoleVersion:f.role.version},source={kind:'manual',sessionId:f.teamSession}
+ const input={requestId:randomUUID(),fields:definition,source},saved=await plans.create(f.owner,input,management(f.teamSession))
+ const restricted=management(f.originSession),error={code:'teloa/forbidden',details:{reason:'output-source-restricted'}}
+ await assert.rejects(plans.create(f.owner,{...input,requestId:randomUUID(),source:{...source,sessionId:f.originSession}},restricted),error)
+ await assert.rejects(plans.create(f.owner,{...input,requestId:randomUUID()},restricted),{code:'teloa/forbidden'})
+ const change={planId:saved.id,expectedVersion:saved.version}
+ await assert.rejects(plans.change(f.owner,{...change,requestId:randomUUID(),action:'update',expectedConfigVersion:saved.configVersion,fields:{...fields,goal:'写入项目资料'}},restricted),error)
+ await assert.rejects(plans.change(f.owner,{...change,requestId:randomUUID(),action:'archive',note:'包含项目资料的归档原因'},restricted),error)
+ assert.deepEqual(await plans.get(f.owner,{planId:saved.id}),saved)
+ assert.deepEqual(await plans.create(f.owner,input,management(f.teamSession)),saved)
+ assert.equal((await pool.query('select count(*)::int n from teloa_plans where owner_id=$1',[f.owner])).rows[0].n,1)
+ assert.equal((await pool.query('select 1 from teloa_plan_changes where owner_id=$1',[f.owner])).rowCount,0)
+})
+
 test('记录按所选版本发布，原件编辑归档不改副本；完整 JSON 保留字段类型与来源审计',async t=>{
  const f=await recordPublicationFixture(pool,t),input=await request(f)
  await f.records.edit(f.actor,{requestId:randomUUID(),scope:f.scope,type:'ticket',id:f.record.id,expectedVersion:1,title:'第二版工单',fields:[{name:'status',value:'已完成'}]})

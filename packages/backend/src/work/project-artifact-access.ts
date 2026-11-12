@@ -95,7 +95,9 @@ async function authorize(db:PoolClient,owner:string,input:ArtifactSourceAdmissio
   const bound=await project(binding.project_id),materialId='materialProjectId'in input?input.materialProjectId:undefined
   // 项目资料服务已核对关联、任务产物或定向发布关系。共享记忆仍校验当前项目及其资料所在项目的成员。
   if(materialId&&materialId!==binding.project_id)await project(materialId)
-  if(actor.scope!==bound.scope||!materialId&&!originalProjects.has(binding.project_id)&&(!artifactId||![...bound.links,...bound.references??[]].some(link=>link.kind==='artifact'&&link.id===artifactId)))throw denied()
+  const record='snapshotHash' in input.reference||'kind' in input.reference&&input.reference.kind==='business-change'
+  if(actor.scope!==bound.scope||record&&[...originalProjects].some(id=>id!==binding.project_id)||
+   !materialId&&!originalProjects.has(binding.project_id)&&(!artifactId||![...bound.links,...bound.references??[]].some(link=>link.kind==='artifact'&&link.id===artifactId)))throw denied()
  }
  const checked=new Set<string>()
  const entry=async(projectId:string,source:ProjectContextUseSource)=>{

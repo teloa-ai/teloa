@@ -35,9 +35,9 @@ test('已结项成果通过后续本人工作局部续改；普通写口仍拒�
  await assert.rejects(revisions.goalForSource('other-owner',{sessionId:source.sessionId,sourceText}),{code:'teloa/forbidden'})
  const staleFeedback=await new ArtifactFeedbackService(pool,identity).add(owner,{requestId:randomUUID(),artifactId:base.artifactId,version:1,sectionId:'a',text:'另一份尚未交办的反馈',source:originalSource})
  const stale=await revisions.request(owner,{requestId:randomUUID(),artifactId:base.artifactId,baseVersion:1,feedbackId:staleFeedback.id,sessionId:source.sessionId}),staleSource={sessionId:source.sessionId,sourceText:'续改 [teloa-revision:'+stale.id+']'}
- await revisions.bindSource(owner,{...source,sourceText},'general')
  const requests=new ConversationWorkService(pool,identity.now,async()=>({ownerId:owner,sessionId:source.sessionId,status:'ready',submitted:true}),undefined,undefined,locks)
  await requests.reserve(owner,{...source,sourceText,kind:'task',executor:'general',scope:'general',title:'修订成果',goal:'只修订已选择段落'})
+ assert.equal((await pool.query('select source_request_id from teloa_artifact_revision_requests where owner_id=$1 and id=$2',[owner,revision.id])).rows[0].source_request_id,source.requestId)
  const task=await tasks.createForConversation(owner,{sessionId:source.sessionId,requestId:source.requestId,executor:'general'}),sessionId='task-run-'+randomUUID(),conversationId=randomUUID(),inspect=async(actor:string,id:string)=>({id:conversationId,ownerId:actor,sessionId:id,status:'ready'})
  await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:1,sessionId,expectedLinkVersion:0,action:'link'})
  const runs=new TaskRunService(pool,identity,inspect),run=await runs.prepareOwner(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:1,executor:task.executor,sessionId,expectedLinkVersion:1},{agentPresetId:'teloa-standard'})

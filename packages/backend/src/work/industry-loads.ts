@@ -62,7 +62,7 @@ export type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} 
 export type IndustryLoadResourceKind='role'|'knowledge'|'skill'|'application'|'mcp'|'plugin'|'data-source'|'execution-tool'|'work-template'|'plan'|'object-type'|'business-view'|'business-action'|'business-configuration'
 /** 目标锁定用的版本判定。`enterprise` 尚未交付，只能由调用方显式注入：保留多空间分支，并让测试同时覆盖两侧。 */
 export type IndustryLoadEdition='personal'|'enterprise'
-export type IndustryLoadManagement={scope:string;assertCurrent:(db?:PoolClient)=>Promise<void>}
+export type IndustryLoadManagement={scope:string;sessionId?:string;assertCurrent:(db?:PoolClient)=>Promise<void>}
 export type IndustryLoadStoredStatus='pending-adapter'|'skipped'
 export type IndustryLoadItemStatus=IndustryLoadStoredStatus|'instantiated'|'active'|'detached'
 /** `carriedFrom` 指向被替代加载上的同名资源实例：本项沿用旧实例，不再另行实例化；只有有实例投影的六类会带它。 */

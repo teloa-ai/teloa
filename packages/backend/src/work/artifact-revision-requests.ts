@@ -74,18 +74,23 @@ export class ArtifactRevisionRequestService{
  }
  /** 仅宿主从已受理原消息调用；模型不能提交独立的来源票据。 */
  async bindSource(owner:string,source:AcceptedWorkSource&{sourceText?:string},executor?:string):Promise<void>{
-  const matches=[...(source.sourceText??'').matchAll(/\[teloa-revision:([a-f0-9-]{36})\]/g)]
-  if(!matches.length)return
-  if(matches.length!==1||!uuid(matches[0]?.[1])||executor!=='general')throw new WorkError('teloa/invalid-input','成果续改须使用唯一原请求与通用独立工作。')
-  const fixed={sessionId:source.sessionId,messageId:source.messageId,messageSeq:source.messageSeq,requestId:source.requestId},db=await this.pool.connect()
-  try{await db.query('begin');const row=(await db.query('select * from teloa_artifact_revision_requests where owner_id=$1 and id=$2 for update',[owner,matches[0]![1]])).rows[0]
-   if(!row||row.session_id!==source.sessionId)throw new WorkError('teloa/forbidden','修订请求不属于当前本人原会话。')
-   await assertArtifactAvailable(db,owner,row.artifact_id,row.base_version)
-   if(row.accepted_source&&!isDeepStrictEqual(row.accepted_source,fixed))throw new WorkError('teloa/conflict','原修订已交办，请核对原工作，不能重复执行。')
-   await db.query('update teloa_artifact_revision_requests set accepted_source=$3,source_request_id=$4 where owner_id=$1 and id=$2',[owner,row.id,JSON.stringify(fixed),source.requestId]);await db.query('commit')
+  const db=await this.pool.connect()
+  try{await db.query('begin');await bindArtifactRevisionSource(db,owner,source,executor);await db.query('commit')
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  async list(owner:string,artifactId:string):Promise<ArtifactRevisionRequest[]>{if(!uuid(artifactId))throw new WorkError('teloa/invalid-input','成果身份不正确。');return (await this.pool.query('select * from teloa_artifact_revision_requests where owner_id=$1 and artifact_id=$2 order by created_at,id',[owner,artifactId])).rows.map(view)}
+}
+/** 成果续改和交办同事务保存，来源拒绝后原反馈仍可用于后续工作。 */
+export async function bindArtifactRevisionSource(db:PoolClient,owner:string,source:AcceptedWorkSource&{sourceText?:string},executor?:string):Promise<void>{
+ const matches=[...(source.sourceText??'').matchAll(/\[teloa-revision:([a-f0-9-]{36})\]/g)]
+ if(!matches.length)return
+ if(matches.length!==1||!uuid(matches[0]?.[1])||executor!=='general')throw new WorkError('teloa/invalid-input','成果续改须使用唯一原请求与通用独立工作。')
+ const fixed={sessionId:source.sessionId,messageId:source.messageId,messageSeq:source.messageSeq,requestId:source.requestId}
+ const row=(await db.query('select * from teloa_artifact_revision_requests where owner_id=$1 and id=$2 for update',[owner,matches[0]![1]])).rows[0]
+ if(!row||row.session_id!==source.sessionId)throw new WorkError('teloa/forbidden','修订请求不属于当前本人原会话。')
+ await assertArtifactAvailable(db,owner,row.artifact_id,row.base_version)
+ if(row.accepted_source&&!isDeepStrictEqual(row.accepted_source,fixed))throw new WorkError('teloa/conflict','原修订已交办，请核对原工作，不能重复执行。')
+ await db.query('update teloa_artifact_revision_requests set accepted_source=$3,source_request_id=$4 where owner_id=$1 and id=$2',[owner,row.id,JSON.stringify(fixed),source.requestId])
 }
 export async function bindArtifactRevisionTask(db:PoolClient,owner:string,sourceRequestId:string,taskId:string):Promise<void>{
  if(!(await db.query("select to_regclass('teloa_artifact_revision_requests') as relation")).rows[0]?.relation)return

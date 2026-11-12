@@ -35,6 +35,13 @@ test('原生完成后发布失败保留原文，下次只发布，不重复模�
  assert.equal(f.fixed().state,'ended');assert.equal(f.fixed().text,'你好，我来解释。')
  await driveGroupReply(f.ctx,f.owner,f.item,f.ports,AbortSignal.timeout(1000));assert.equal(f.calls.prompt,1);assert.ok(f.fixed().resultMessageId)
 })
+test('已结束回复恢复发布时遇到来源限制，持久阻止发布并保留原文',async()=>{
+ const f=fixture();f.failPublication();await assert.rejects(()=>driveGroupReply(f.ctx,f.owner,f.item,f.ports,AbortSignal.timeout(1000)))
+ f.service.publish=async()=>{throw new WorkError('teloa/forbidden','此目标无法保留本次工作的来源限制。',{reason:'output-source-restricted'})}
+ assert.equal(await driveGroupReply(f.ctx,f.owner,f.item,f.ports,AbortSignal.timeout(1000)),true)
+ assert.equal(f.fixed().state,'ended');assert.equal(f.fixed().reason,'teloa/forbidden');assert.equal(f.fixed().text,'你好，我来解释。')
+ assert.equal(f.fixed().resultMessageId,undefined);assert.equal(f.calls.prompt,1);assert.equal(f.calls.cancel,0)
+})
 test('岗位或群撤权时取消原生工作，拒绝发布；串轮证据也拒绝发布',async()=>{
  const denied=fixture();denied.deny();await driveGroupReply(denied.ctx,denied.owner,denied.item,denied.ports,AbortSignal.timeout(1000))
  assert.equal(denied.calls.prompt,0);assert.equal(denied.calls.cancel,1);assert.equal(denied.fixed().state,'withdrawn')

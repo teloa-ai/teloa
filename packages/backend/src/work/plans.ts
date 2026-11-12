@@ -2,6 +2,7 @@ import {activateRestoredPlan} from './plan-configuration-activation.ts'
 import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationPlanScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
 import type {IndustryLoadManagement} from './industry-loads.ts'
+import {assertUnrestrictedWorkOutput} from './business-record-provenance.ts'
 import {readOwnerPlanSource,readStoredOwnerPlan,createOwnerPlan,changeOwnerPlan,configureOwnerPlan} from './owner-plans.ts'
 import type {OwnerPlanAuthority,OwnerPlanGrant} from './owner-plan-authority.ts'
 import type {OwnerPlanFields,WorkExecutor} from '@teloa/contract'
@@ -243,7 +244,7 @@ export class PlanService{
   if(isRecord(input)&&isRecord(input.fields)&&readTaskCompletionPolicy(input.fields.completionPolicy).kind==='verified')throw new WorkError('teloa/forbidden','自动结项策略须由本人明确确认。')
   if(management){
    const value=createInput(input)
-   if(value.fields.scope!==management.scope||value.source.kind!=='manual')throw new WorkError('teloa/forbidden','只能在当前会话所属范围内新建计划。')
+   if(value.fields.scope!==management.scope||value.source.kind!=='manual'||management.sessionId&&value.source.sessionId!==management.sessionId)throw new WorkError('teloa/forbidden','只能在当前会话所属范围内新建计划。')
    await management.assertCurrent()
   }
   const client=await this.pool.connect()
@@ -282,6 +283,7 @@ export class PlanService{
    if(value.source.kind==='manual'&&value.source.sessionId){
     const conversation=await this.inspectConversation?.(ownerId,value.source.sessionId)
     if(!conversation||conversation.ownerId!==ownerId||conversation.sessionId!==value.source.sessionId||conversation.status!=='ready')throw new WorkError('teloa/forbidden','计划来源会话不存在或不属于当前本人。')
+    await assertUnrestrictedWorkOutput(client,ownerId,conversation.sessionId)
    }
    if(value.fields.completionPolicy?.kind==='verified'&&value.source.kind!=='system-digest'&&!confirmed)throw new WorkError('teloa/forbidden','自动结项策略须由本人明确确认。')
    confirmed?.assertCurrent()
@@ -318,7 +320,7 @@ export class PlanService{
   try{await client.query('begin')
    if(management)await this.get(ownerId,{planId:isRecord(input)?input.planId:undefined},management.scope,client)
    const finalChecks:WorkAccessLease[]=[]
-   const plan=await this.changeInTransaction(client,ownerId,input,undefined,management?{finalChecks}:undefined)
+   const plan=await this.changeInTransaction(client,ownerId,input,undefined,management?{finalChecks,sourceSessionId:management.sessionId}:undefined)
    if(management&&plan.scope!==management.scope)throw new WorkError('teloa/forbidden','只能在当前会话所属范围内修改计划。')
    await management?.assertCurrent(client)
    for(const check of finalChecks)check.assertCurrent()
@@ -347,7 +349,7 @@ export class PlanService{
    const result=await this.changeInTransaction(db,ownerId,input,lease);lease.assertCurrent();await db.query('commit');return result
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
- async changeInTransaction(client:PoolClient,ownerId:string,input:unknown,confirmed?:WorkAccessLease,options?:{pausedEmployeeDraft?:true;configurationChange?:TeamConfigurationChangeSet;finalChecks?:WorkAccessLease[]}):Promise<PersistentPlan>{
+ async changeInTransaction(client:PoolClient,ownerId:string,input:unknown,confirmed?:WorkAccessLease,options?:{pausedEmployeeDraft?:true;configurationChange?:TeamConfigurationChangeSet;finalChecks?:WorkAccessLease[];sourceSessionId?:string|undefined}):Promise<PersistentPlan>{
   owner(ownerId);const row=object(input,['planId','requestId','expectedVersion','expectedConfigVersion','action','note','fields'])
   if(!uuid(row.planId)||!uuid(row.requestId)||!Number.isSafeInteger(row.expectedVersion)||Number(row.expectedVersion)<1||!['enable','pause','archive','update'].includes(String(row.action)))throw invalid()
   const action=row.action as 'enable'|'pause'|'archive'|'update';let note:string|undefined,fields:PlanUpdateFields|undefined
@@ -370,6 +372,7 @@ export class PlanService{
    if(saved.id!==current.id||saved.ownerId!==ownerId||saved.version!==Number(row.expectedVersion)+1||saved.state!==target||!sameUpdate||saved.configVersion!==(action==='update'?Number(row.expectedConfigVersion)+1:current.configVersion)||action!=='update'&&immutablePlan(saved)!==immutablePlan(current)||saved.updatedAt!==receiptAt||saved.archivedReason!==(action==='archive'?note!:null)||action==='archive'&&saved.archivedAt!==receiptAt)throw corrupt()
    return saved
   }
+  if((fields||note)&&options?.sourceSessionId)await assertUnrestrictedWorkOutput(client,ownerId,options.sourceSessionId)
   const role=(await client.query('select * from teloa_roles where id=$1 and owner_id=$2 for share',[current.roleId,ownerId])).rows[0] as Record<string,unknown>|undefined
   if(!role)throw corrupt()
   const locked=readStoredPlan((await client.query('select * from teloa_plans where id=$1 and owner_id=$2 for update',[current.id,ownerId])).rows[0])

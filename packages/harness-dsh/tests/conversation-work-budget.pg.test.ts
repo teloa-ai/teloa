@@ -14,7 +14,13 @@ import {WorkBudgetService,initializeWorkBudgets,defaultWorkBudgetPolicy} from '.
 import {WorkControlService,initializeWorkControl} from '../../backend/src/work/work-control.ts'
 import {initializeWorkRetries} from '../../backend/src/work/work-retries.ts'
 import {WorkAccess} from '../../backend/src/work/work-access.ts'
+import {initializeTeloaDatabase} from '../../backend/src/work/initialize-database.ts'
+import {ProjectService} from '../../backend/src/work/projects.ts'
+import {ProjectContextService} from '../../backend/src/work/project-context.ts'
+import {ProjectRuntimeService} from '../../backend/src/work/project-runtime.ts'
 import {registerConversationWorkTools,type ConversationWorkToolsPorts} from '../src/conversation-work-tools.ts'
+import {registerTaskConfigurationTools} from '../src/task-configuration-tools.ts'
+import {createPlatformTaskDraft} from '../src/task-draft-conversation.ts'
 import {createNativeWorkInput} from '../src/native-work-input.ts'
 import {installResidentModelBudget} from '../src/resident-model-budget.ts'
 import {readSessionEvents} from '../src/session-events.ts'
@@ -23,6 +29,59 @@ import {loopWorkFixture} from './fixtures/native-loop-work-admission.ts'
 import {until,deferred} from './fixtures/native-schedule-admission.ts'
 
 const choices:Array<{workTokenLimit?:number|null;workBudgetPolicy?:WorkBudgetPolicy}>=[{},{workTokenLimit:6_000_000},{workTokenLimit:null},{workBudgetPolicy:{maxTokens:6_000_000,maxGoalRounds:12,maxConcurrent:2,maxElapsedMs:120_000,maxRetries:0,stagnationRounds:4,money:null}}]
+
+test('原生任务保存与审批交办在落库时复核实际项目来源，拒绝后保留原草稿',{timeout:60000},async t=>{
+ const db=await setupRoleWork();t.after(db.close);await initializeTeloaDatabase(db.pool)
+ const {agent,ctx}=await loopWorkFixture(t,true),owner=randomUUID(),sessionId=agent.id,conversationId=randomUUID()
+ const conversation=async(id:string)=>{assert.equal(id,sessionId);return {id:conversationId,ownerId:owner,sessionId,status:'ready' as const}}
+ const requests=new ConversationWorkService(db.pool,identity.now,async(_owner,id)=>({...await conversation(id),submitted:true})),tasks=new TaskService(db.pool,identity)
+ const projects=new ProjectService(db.pool,identity),runtime=new ProjectRuntimeService(db.pool,identity,{inspect:async(actor,id)=>{
+  assert.equal(actor,owner);assert.equal(id,sessionId)
+  return {sessionId,title:'核对工作',kind:'ordinary',scope:'general',submitted:false,running:false}
+ }})
+ t.after(()=>runtime.dispose())
+ const project=await projects.create(owner,{requestId:randomUUID(),fields:{scope:'general',title:'项目资料验收',goal:'保留工作来源',state:'planning',dueDate:null,links:[],references:[]}})
+ await runtime.bind(owner,{requestId:randomUUID(),sessionId,projectId:project.id,expectedVersion:0,memoryMode:'off'})
+ const readTaskPolicy=async()=>null,list=()=>tasks.list(owner,{}),links=new ObjectConversationService(db.pool,async(_owner,id)=>conversation(id),identity.now)
+ registerTaskConfigurationTools(ctx,{owner,conversation,readTaskPolicy,list,scopes:async()=>[{scope:'general',title:'通用工作',kind:'builtin'}],groups:async()=>[],
+  request:requestId=>tasks.configurationRequest(owner,{requestId}),createRequest:requestId=>tasks.createConfigurationRequest(owner,{requestId}),
+  create:(input,signal,revalidate)=>createPlatformTaskDraft({owner,conversation,list,links,create:(value,signal,check)=>tasks.createConfiguration(owner,value,signal,check)},input,signal,revalidate),
+  configure:(input,signal,revalidate,source)=>tasks.configure(owner,input,signal,revalidate,source),
+ })
+ registerConversationWorkTools(ctx,{owner,conversation,readTaskPolicy,isRoleConversation:async()=>false,context:async()=>null,freeze:async()=>null,scopes:async()=>['general'],roles:async()=>[],status:async()=>({}),stop:async()=>({}),facts:async()=>({}),data:async()=>({}),now:identity.now,
+  dispatch:async(input,_signal,revalidate)=>{
+   await revalidate?.();await requests.reserve(owner,input)
+   return tasks.createForConversation(owner,{sessionId,requestId:input.requestId,executor:'general'})
+  },
+ })
+ agent.session.append('turn/start',{turn:0} as never)
+ const user=createUserMessage({source:{kind:'user'},content:[{type:'text',text:'先保存核对草稿，再考虑交办项目核对。'}]})
+ agent.session.append('user/message',user,{surfaceOp:'append'})
+ const call=(name:string,args:Record<string,unknown>,callId:string=randomUUID())=>ctx.tools.execute({agent,name,arguments:args,callId:ToolCallId(callId),signal:AbortSignal.timeout(15000)})
+ const args={title:'原有草稿',goal:'列出核对步骤'},createId=randomUUID()
+ const ordinary=await call('teloa_task_configuration_create',args,createId);assert.equal(ordinary.isError,false,JSON.stringify(ordinary))
+ const [original]=await list();assert.ok(original)
+
+ const entered=deferred(),allow=deferred()
+ ctx.provide('approval',{request:async()=>{entered.resolve();await allow.promise;return 'allowed-once'}})
+ const denied=(result:{isError?:boolean})=>{assert.equal(result.isError,true,JSON.stringify(result));assert.match(JSON.stringify(result),/来源限制/)}
+ const pending=call('teloa_work_dispatch',{scope:'general',title:'项目核对',goal:'基于项目资料输出报告',executor:'general'})
+ await Promise.race([entered.promise,pending.then(result=>assert.fail(JSON.stringify(result)))])
+ try{
+  await new ProjectContextService(db.pool,identity).mutate(owner,{requestId:randomUUID(),projectId:project.id,expectedVersion:0,change:{kind:'save-brief',brief:'这份项目简报需要保留来源'}})
+  const prepared=await runtime.prepare(owner,{sessionId,messageId:user.id,query:'基于项目资料核对'});assert.ok(prepared)
+  await runtime.recordUsed(owner,{manifestId:prepared.manifestId,generation:prepared.binding.generation,promptHash:'a'.repeat(64),stage:'dispatched'})
+ }finally{allow.resolve()}
+ denied(await pending)
+ denied(await call('teloa_task_configuration_create',{title:'项目资料草稿',goal:'保留核对详情'}))
+ denied(await call('teloa_task_configuration_save',{task:original.title,goal:'附上项目资料内容'}))
+ const replay=await call('teloa_task_configuration_create',args,createId)
+ assert.equal(replay.isError,false);assert.equal(replay.value,ordinary.value)
+ assert.deepEqual(await list(),[original])
+ assert.deepEqual(await requests.list(owner,{sessionId}),[])
+ assert.equal((await db.pool.query('select 1 from teloa_task_runs where owner_id=$1',[owner])).rowCount,0)
+})
+
 for(const choice of choices)test('原生交办'+(choice.workBudgetPolicy?'完整额度':choice.workTokenLimit===null?'明确不限':choice.workTokenLimit?'明确6M':'省略仍2M')+'：批准前零Task/Run/预算，首次真实流先采用已批准额度',{timeout:60000},async t=>{
  const {workTokenLimit,workBudgetPolicy}=choice,effective=workBudgetPolicy??{...defaultWorkBudgetPolicy,...(workTokenLimit===undefined?{}:{maxTokens:workTokenLimit})}
  const db=await setupRoleWork();t.after(db.close)

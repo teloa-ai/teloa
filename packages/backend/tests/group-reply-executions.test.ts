@@ -18,6 +18,7 @@ function fixture(){
  const query=async(sql:string,args:readonly any[]=[])=>{
   queries.push(sql)
   if(sql.startsWith('begin')||sql==='commit'||sql==='rollback')return {rows:[]}
+  if(sql.includes('to_regclass('))return {rows:[]}
   if(sql.startsWith('select * from teloa_group_routing_outbox'))return {rows:args[0]===owner&&args[1]===id?[row]:[]}
   if(sql.startsWith('update teloa_group_routing_outbox')){row.reply_execution=JSON.parse(args[2]);if(sql.includes("state='settled'"))row.state='settled';if(sql.includes("state='unknown'"))row.state='unknown';return {rows:[row]}}
   if(sql.startsWith('select * from teloa_group_messages'))return {rows:messages.filter(m=>m.owner_id===args[0]&&m.request_id===args[1])}

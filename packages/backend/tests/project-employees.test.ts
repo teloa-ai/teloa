@@ -244,6 +244,8 @@ test('延迟交办沿受理时的项目，解绑、加入别的项目和原请�
  await members.change(owner,f.request(2))
  const assigned=await dispatch(inProject)
  assert.deepEqual(await projectWorkIds(pool,owner,{taskId:assigned.id}),[project.id])
+ assert.deepEqual((await tasks.listForConversation(owner,sessionId)).map(task=>task.id),[standalone.id])
+ assert.deepEqual(new Set((await tasks.listForConversation(owner,independentSession)).map(task=>task.id)),new Set([standalone.id,assigned.id]))
  assert.deepEqual(await dispatch(inProject),assigned)
  assert.equal((await members.list(owner,{projectId:project.id})).revision,3)
  const later=await runtime.prepare(owner,{sessionId:independentSession,messageId:independent.messageId,query:'检查后来绑定'});assert.ok(later)
