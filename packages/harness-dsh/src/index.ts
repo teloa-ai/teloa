@@ -124,7 +124,7 @@ import {SkillUpgradePreviewService} from '@teloa/backend'
 import {createSkillSelectionHandler,skillSelectionEndpoints} from './skill-selections.ts'
 import {SkillSelectionService} from '@teloa/backend'
 import {SkillAdoptionService,BusinessSkillEditService,BusinessResourceDraftService,TeamConfigurationRevisionService} from '@teloa/backend'
-import {createSkillAdoptionHandler,skillAdoptionEndpoints,verifySkillAdoptionTarget} from './skill-adoptions.ts'
+import {createSkillAdoptionHandler,skillAdoptionEndpoints,verifySkillAdoptionTarget,observeTeamSkillAdoption} from './skill-adoptions.ts'
 import {createTeamConfigurationHandler,teamConfigurationEndpoints} from './team-configuration.ts'
 import {createManagedAvailabilitySync} from './managed-skill-availability-sync.ts'
 import {createSkillAvailabilityHandler,skillAvailabilityEndpoints} from './skill-availability.ts'
@@ -2797,6 +2797,15 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     // 方法绑定只读员工列表、经原编辑（事务与 CAS）保存，不新增员工写入口
     roleRecords:(endpoint,payload)=>endpoint==='roles/list'||endpoint==='roles/edit'?roleHandler(endpoint,payload,beforeRoleCommit):Promise.reject(new WorkError('teloa/not-found','方案准备只使用员工列表与编辑。')),
     skills:(endpoint,payload,signal)=>skillInstallationsHandler(endpoint,payload,signal,endpoint==='skill-installations/install'?management:undefined),
+    observeTeamSkill:async(loadId,itemInstanceId,installationId)=>{
+     const db=await(await resources.database()).pool.connect()
+     try{
+      await db.query('begin isolation level repeatable read')
+      const result=await observeTeamSkillAdoption(db,owner,loadId,itemInstanceId,installationId,await fixedSkillSource(db),managedFiles)
+      await db.query('commit')
+      return result
+     }catch(error){await db.query('rollback');throw error}finally{db.release()}
+    },
     mcp:(endpoint,payload,signal)=>industryMcpConnectionHandler(endpoint,payload,signal,management),
     dataSources:(endpoint,payload,signal)=>industryDataSourceHandler(endpoint,payload,signal,management),
     executionTools:(endpoint,payload,signal)=>industryExecutionToolHandler(endpoint,payload,signal,management),

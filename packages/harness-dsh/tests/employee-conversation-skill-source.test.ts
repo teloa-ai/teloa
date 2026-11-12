@@ -17,7 +17,7 @@ import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
 import {ToolRuntime} from '@deepseek-ai/dsh-tools'
 import {encodeEmployeeMention,WorkError} from '@teloa/contract'
 import {SkillRegistry} from '@deepseek-ai/dsh-skill'
-import {MarketContentStore,initializeMarketContents,IndustryLoadService,initializeIndustryLoads,createIndustryLoadSource,BusinessSpaceService,IndustryRoleSource,IndustryRoleService,initializeIndustryRoles,RoleService,initializeRoles,initializeCollaboration,initializeGroupAgentGrants,initializeTasks,SkillInstallationService,initializeSkillInstallations,SkillInstallSource,SkillAdoptionService,SkillAvailabilityService,readInstalledSkillInstallation,readRoleIndustrySkillSelection} from '@teloa/backend'
+import {MarketContentStore,MarketLibraryService,listMarketLibraryAdoptions,initializeTeloaDatabase,IndustryLoadService,createIndustryLoadSource,BusinessSpaceService,IndustryRoleSource,IndustryRoleService,RoleService,SkillInstallationService,SkillInstallSource,SkillAdoptionService,SkillAvailabilityService,SkillProgramPermissionService,readInstalledSkillInstallation,readRoleIndustrySkillSelection} from '@teloa/backend'
 import {createEmployeeConversationSkillSource} from '../src/employee-conversation-skill-source.ts'
 import {registerEmployeeConversationSkills} from '../src/employee-conversation-skills.ts'
 import {registerEmployeeMentionContext,type EmployeeMentionSelection} from '../src/employee-mention-context.ts'
@@ -25,15 +25,20 @@ import {resolveConversationEmployeeMention} from '../../backend/src/work/convers
 import {readRoleConversationIdentity,type RoleContextPorts} from '../src/role-conversation-context.ts'
 import {ManagedSkillFiles} from '../src/managed-skill-files.ts'
 import {inspectNativeSkillDirectory} from '../src/managed-skills-native.ts'
-import {verifySkillAdoptionTarget} from '../src/skill-adoptions.ts'
+import {observeTeamSkillAdoption,verifySkillAdoptionTarget} from '../src/skill-adoptions.ts'
 import {installNativeWorkingDirectory} from './fixtures/native-working-directory.ts'
 import {LoopWorkAdapter,loopText} from './fixtures/native-loop-work-admission.ts'
-import {initializePlans,initializeTaskRuns} from '@teloa/backend'
+import {createMarketLibraryHandler} from '../src/market-library.ts'
+import {createSkillInstallationsHandler} from '../src/skill-installations.ts'
+import {createIndustryLoadsHandler} from '../src/industry-loads.ts'
+import {createIndustryPrepareHandler,type IndustryReadiness} from '../src/industry-prepare.ts'
+import {createMarketLibraryApi} from '../../client/ui-workbench/src/client/market-library-api.ts'
+import {createSkillInstallApi} from '../../client/ui-workbench/src/client/skill-install-api.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 before(async()=>{
  useLocalContainerRuntime();container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()})
- await initializeMarketContents(pool);await initializeRoles(pool);await initializeCollaboration(pool);await initializeGroupAgentGrants(pool);await initializeTasks(pool);await initializeIndustryLoads(pool);await initializeIndustryRoles(pool);await initializeSkillInstallations(pool);await initializePlans(pool);await initializeTaskRuns(pool)
+ await initializeTeloaDatabase(pool)
 },{timeout:180000})
 after(async()=>{await pool?.end();await container?.stop()})
 const ids={id:randomUUID,now:()=>new Date().toISOString()},bytes=(text:string)=>new TextEncoder().encode(text)
@@ -78,8 +83,92 @@ async function fixture(t:TestContext,optionalSkill=false){
  const selectWithMention=(mention=mappedMention)=>createEmployeeConversationSkillSource({identity,mention,pool:observedPool,source:async()=>source,managed:{managedFiles:files,getInstallation:(id,db)=>db?readInstalledSkillInstallation(db,owner,id):installs.get(owner,{installationId:id}),readSource:async input=>{reads++;return source.read(owner,input)}}})
  const adoptions=new SkillAdoptionService(pool,ids,async(_db,_owner,installation)=>verifySkillAdoptionTarget(owner,installation,source,files))
  const adopt=async(target:typeof a,installationId:string)=>{const source={kind:'select' as const,changes:[{loadId:target.load.id,itemInstanceId:target.item.instanceId,targetInstallationId:installationId}]},preview=await adoptions.preview(owner,{source});return adoptions.change(owner,{requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest})}
- return {owner,root,ctx,files,market,installs,a,b,agent,select:selectWithMention(),selectWithMention,identity,links,mentioned,roles,adopt,reads:()=>reads,queries:()=>queries}
+ return {owner,root,ctx,files,market,loads,installs,a,b,agent,select:selectWithMention(),selectWithMention,identity,links,mentioned,roles,adopt,reads:()=>reads,queries:()=>queries}
 }
+
+test('市场安装的独立 Skill 首次采用到已有团队，绑定员工读取各自版本，回滚只影响目标团队',async t=>{
+ const f=await fixture(t),signal=new AbortController().signal,name='audit-brief'
+ f.ctx.skills.register({name,description:'同名全局方法',content:'GLOBAL_SHADOW',source:'runtime'})
+ const library=new MarketLibraryService(pool,f.market,ids,listMarketLibraryAdoptions)
+ const marketApi=createMarketLibraryApi(createMarketLibraryHandler(f.owner,async()=>library,async()=>f.loads))
+ const skills=createSkillInstallationsHandler(f.owner,async()=>f.installs),skillApi=createSkillInstallApi(skills)
+ const empty=async()=>({items:[]})
+ const prepare=createIndustryPrepareHandler(f.owner,async()=>({
+  loads:createIndustryLoadsHandler(f.owner,async()=>f.loads),skills,knowledge:empty,roles:empty,mcp:empty,dataSources:empty,executionTools:empty,plugins:empty,
+  skillPrograms:ids=>new SkillProgramPermissionService(pool,()=>new Date().toISOString()).list(f.owner,ids),
+  executor:async()=>({state:'ready'}),lifecycle:async()=>assert.fail('独立采用不启用员工'),
+  observeTeamSkill:async(loadId,itemInstanceId,installationId)=>{
+   const db=await pool.connect()
+   try{
+    const reader=new SkillInstallSource({get:(actor,input)=>f.market.getInTransaction(db,actor,input)},{get:(actor,input)=>f.loads.getInTransaction(db,actor,input)})
+    return await observeTeamSkillAdoption(db,f.owner,loadId,itemInstanceId,installationId,reader,f.files)
+   }finally{db.release()}
+  },
+ }))
+ const release=async(version:string,method=name)=>{
+  const {content}=await f.market.import({ownerId:f.owner,kind:'human'},{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:method},
+   metadata:{id:method,identity:{namespace:'example.independent',name:method},title:'方法 '+method,version,categories:[]},
+   files:[{path:'SKILL.md',bytes:bytes('---\nname: '+method+'\ndescription: 独立核对方法 '+version+'\n---\n\nAUDIT_'+version+'\n')}],
+  })
+  const {resources}=await marketApi.install({contentId:content.id,contentHash:content.hash},[method])
+  const installation=await install({kind:'atomic',contentId:content.id})
+  return {entry:resources[0]!.entry,installation}
+ }
+ async function install(source:Parameters<typeof skillApi.preview>[0]){
+  const preview=await skillApi.preview(source)
+  return skillApi.install({requestId:randomUUID(),source,expectedBundleHash:preview.bundleHash,...(preview.trustHash?{expectedTrustHash:preview.trustHash}:{})})
+ }
+ const old=await release('1.0.0'),newer=await release('2.0.0'),extra=await release('1.0.0','triage-notes')
+ const a=f.agent('market-a',f.a),b=f.agent('market-b',f.b)
+ assert.ok(!(await f.select(a,signal))!.skills.some(skill=>skill.name===name))
+ const adopt=async(scope:string,entries:string[],current?:string)=>{
+  const preview=await marketApi.teamResourceAdoptions.preview(scope,entries)
+  assert.equal(preview.items[0]!.currentVersion,current)
+  return marketApi.teamResourceAdoptions.prepare(scope,entries,preview.previewHash)
+ }
+ const first=await adopt(f.a.load.scope,[old.entry.id,extra.entry.id])
+ const other=await adopt(f.b.load.scope,[newer.entry.id])
+ assert.equal(first.items.length,2)
+ const list=await marketApi.list({})
+ assert.ok(list.moduleAdoptions?.some(use=>use.scope===f.a.load.scope&&use.kind==='skill'&&use.source.contentId===old.entry.source.contentId))
+ const bind=async(role:typeof f.a.role)=>{
+  const {id,version,ownerId,state,createdAt,updatedAt,...fields}=role
+  return f.roles.edit(f.owner,{roleId:id,expectedVersion:version,fields:{...fields,skills:[...fields.skills,name]}})
+ }
+ await bind(f.a.role)
+ const unbound=(await f.select(b,signal))!
+ assert.ok(!unbound.skills.some(skill=>skill.name===name))
+ await assert.rejects(unbound.read(name,signal),{code:'teloa/forbidden'})
+ await bind(f.b.role)
+ const pending=(await f.select(a,signal))!
+ await assert.rejects(pending.read(name,signal),{code:'teloa/forbidden'})
+ const attach=async(receipt:typeof first,entryId:string,installationId:string)=>{
+  const {loadId,itemInstanceId}=receipt.items.find(item=>item.entryId===entryId)!
+  const readiness=()=>prepare('industry-loads/readiness',{loadId}) as Promise<IndustryReadiness>
+  assert.equal((await readiness()).rows.find(row=>row.itemInstanceId===itemInstanceId)?.entry,'skill-link')
+  assert.equal((await install({kind:'industry',loadId,itemInstanceId})).id,installationId)
+  assert.equal((await readiness()).rows.find(row=>row.itemInstanceId===itemInstanceId)?.state,'ready')
+ }
+ await attach(first,old.entry.id,old.installation.id)
+ await attach(first,extra.entry.id,extra.installation.id)
+ await attach(other,newer.entry.id,newer.installation.id)
+ const aBefore=(await f.select(a,signal))!,bBefore=(await f.select(b,signal))!
+ assert.match((await aBefore.read(name,signal)).content,/AUDIT_1\.0\.0/)
+ assert.match((await bBefore.read(name,signal)).content,/AUDIT_2\.0\.0/)
+ assert.ok(!aBefore.skills.some(skill=>skill.name==='triage-notes'))
+ const switched=await adopt(f.a.load.scope,[newer.entry.id],'1.0.0')
+ await assert.rejects(aBefore.read(name,signal),{code:'teloa/version-conflict'})
+ await attach(switched,newer.entry.id,newer.installation.id)
+ assert.match((await (await f.select(a,signal))!.read(name,signal)).content,/AUDIT_2\.0\.0/)
+ const restored=await adopt(f.a.load.scope,[old.entry.id],'2.0.0')
+ await attach(restored,old.entry.id,old.installation.id)
+ await assert.rejects(aBefore.read(name,signal),{code:'teloa/version-conflict'})
+ assert.match((await (await f.select(a,signal))!.read(name,signal)).content,/AUDIT_1\.0\.0/)
+ assert.match((await bBefore.read(name,signal)).content,/AUDIT_2\.0\.0/)
+ assert.deepEqual((await adopt(f.a.load.scope,[old.entry.id],'1.0.0')).items,restored.items)
+ assert.ok((await marketApi.list({})).moduleAdoptions?.some(use=>use.itemInstanceId===first.items.find(item=>item.entryId===extra.entry.id)!.itemInstanceId))
+ assert.equal((await f.installs.list(f.owner,{})).items.filter(item=>item.native.name===name).length,2)
+})
 
 test('本人会话本轮选择员工时固定团队采用，换人后旧方法失效',async t=>{
  const f=await fixture(t),signal=new AbortController().signal,sessionId='mention'

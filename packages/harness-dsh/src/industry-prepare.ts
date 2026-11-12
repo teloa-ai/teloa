@@ -15,7 +15,7 @@ import type {ResourceManagementAuthorization} from './conversation-resource-mana
 export const industryPrepareEndpoints=['industry-loads/readiness','industry-loads/prepare'] as const
 type Call=(endpoint:string,payload:unknown,signal?:AbortSignal)=>Promise<unknown>
 /** `roleRecords` 是原员工 handler 的 roles/list 与 roles/edit：新员工上岗前经它把本加载已装且可用的方法写回同一员工（CAS），未接入时不上岗。 */
-export type IndustryPreparePorts={skillPrograms:(installationIds:string[])=>Promise<SkillProgramView[]>;executor:()=>Promise<ApplicationExecutorStatus>;knowledgeAdoptions?:(loadId:string)=>Promise<Record<string,{state:string;revision:number;fingerprint:string}>>;applicationReadiness?:(loadId:string)=>Promise<Record<string,{ready:boolean;fingerprint:string;preparation?:ApplicationPreparation}>>;loads:Call;models?:IndustryModelProbe;modelTitle?:(id:string)=>string;knowledge:Call;roles:Call;roleRecords?:Call;skills:Call;mcp:Call;dataSources:Call;executionTools:Call;plugins:Call;lifecycle:(payload:unknown)=>Promise<unknown>;audit?:(entry:PrepareAudit)=>void;sleep?:(ms:number)=>Promise<void>;now?:()=>number;waitMs?:number}
+export type IndustryPreparePorts={skillPrograms:(installationIds:string[])=>Promise<SkillProgramView[]>;executor:()=>Promise<ApplicationExecutorStatus>;knowledgeAdoptions?:(loadId:string)=>Promise<Record<string,{state:string;revision:number;fingerprint:string}>>;applicationReadiness?:(loadId:string)=>Promise<Record<string,{ready:boolean;fingerprint:string;preparation?:ApplicationPreparation}>>;loads:Call;models?:IndustryModelProbe;modelTitle?:(id:string)=>string;knowledge:Call;roles:Call;roleRecords?:Call;skills:Call;observeTeamSkill?:(loadId:string,itemInstanceId:string,installationId:string)=>Promise<unknown>;mcp:Call;dataSources:Call;executionTools:Call;plugins:Call;lifecycle:(payload:unknown)=>Promise<unknown>;audit?:(entry:PrepareAudit)=>void;sleep?:(ms:number)=>Promise<void>;now?:()=>number;waitMs?:number}
 export type PrepareStep='knowledge'|'skill'|'mcp'|'data-source'|'execution-tool'|'plugin'|'role'|'role-resume'
 /**
  * 依赖应用归需要你操作的原因：unverified 会改动 DSH 现有配置、须本人查看权限后安装；rejected 无法核验或命中禁止项、不能安装；
@@ -71,6 +71,11 @@ const revisionOf=(value:unknown)=>Number.isSafeInteger(value)?Number(value):null
 
 type LoadItem={instanceId:string;localId?:string;carriedFrom?:string;kind:string;title:string;required:boolean;status:string;version?:string;modelDependencies?:IndustryModelDependency[]}
 type Load={id:string;status:string;title:string;version:string;mappingHash:string;standaloneResourceId?:string;items:LoadItem[];relations:{kind:string;from:string;to:string}[]}
+function observeInstalledSkill(ports:IndustryPreparePorts,load:Load,itemInstanceId:string,installationId:string,signal?:AbortSignal){
+ if(load.standaloneResourceId&&ports.observeTeamSkill&&load.items.some(item=>item.instanceId===itemInstanceId&&item.localId===load.standaloneResourceId))
+  return ports.observeTeamSkill(load.id,itemInstanceId,installationId)
+ return ports.skills('skill-installations/observe',{installationId},signal)
+}
 type Fact={state:string;revision:number|null;fingerprint?:string}
 type RoleFact=Fact&{role:{id:string;version:number;state:string}|null;preparationPending:boolean}
 /** 已登记安装的完整身份：进入准备摘要，绑定前按同一 usage 逐项重核；只比版本不能发现迁到另一份同版本安装。 */
@@ -93,18 +98,19 @@ const stable=(value:unknown):string=>JSON.stringify(value,(_,item)=>isRecord(ite
 const installedOf=(row:Record<string,unknown>):Installed=>{const native=isRecord(row.native)?row.native:{};return {id:lower(row.id),version:revisionOf(row.version),source:stable(row.source),bundleHash:typeof row.bundleHash==='string'?row.bundleHash:null,trustHash:typeof row.trustHash==='string'?row.trustHash:null,native:stable(native),name:typeof native.name==='string'?native.name:null,bodyHash:typeof native.bodyHash==='string'?native.bodyHash:null}}
 /**
  * 方案条目的固定引用：自装来源只认同一资源标识与版本——首次安装它的可以是另一加载（团队包与从它派生的单员工包共用同一份方法），
- * 字节摘要与原生正文由调用处逐项核对（跨加载共用安装须信任说明相同，由安装服务保证）；公共来源只认同一 sourceContent/sourceResource（skill-installations.ts:25）。其余来源不属于方案条目。
+ * 字节摘要、原生正文和信任说明由调用处逐项核对；独立安装与公共引用共用同一原始内容身份。
  */
 function fixedReference(source:unknown):string|null{
  if(!isRecord(source))return null
- const pick=(keys:readonly string[])=>keys.every(key=>typeof source[key]==='string')?JSON.stringify([source.kind,...keys.map(key=>key.endsWith('Id')&&UUID.test(String(source[key]))?String(source[key]).toLowerCase():source[key])]):null
- if(source.kind==='industry-local')return pick(['resourceId','resourceVersion'])
- if(source.kind==='industry-public')return pick(['sourceContentId','sourceContentHash','sourceResourceId','sourceResourceVersion'])
+ const pick=(kind:string,keys:readonly string[])=>keys.every(key=>typeof source[key]==='string')?JSON.stringify([kind,...keys.map(key=>key.endsWith('Id')&&UUID.test(String(source[key]))?String(source[key]).toLowerCase():source[key])]):null
+ if(source.kind==='industry-local')return pick(source.kind,['resourceId','resourceVersion'])
+ if(source.kind==='industry-public')return pick('atomic',['sourceContentId','sourceContentHash','sourceResourceId','sourceResourceVersion'])
+ if(source.kind==='atomic')return pick(source.kind,['contentId','contentHash','resourceId','resourceVersion'])
  return null
 }
-/** 新加载尚无 usage 时只识别严格等价的本地行业方法；这里只读展示，不能代替本人的沿用确认。 */
-function reusableLocalSkill(row:Record<string,unknown>,preview:Record<string,unknown>):boolean{
- if(!isRecord(row.source)||row.source.kind!=='industry-local'||!isRecord(preview.source)||preview.source.kind!=='industry-local'||!isRecord(row.native)||!isRecord(preview.native))return false
+/** 新加载尚无 usage 时识别可沿用的同一固定方法。 */
+function reusableSkillInstallation(row:Record<string,unknown>,preview:Record<string,unknown>):boolean{
+ if(!isRecord(row.native)||!isRecord(preview.native))return false
  const reference=fixedReference(row.source),stored=row.native,current=preview.native
  return reference!==null&&reference===fixedReference(preview.source)&&row.bundleHash===preview.bundleHash&&(row.trustHash??null)===(preview.trustHash??null)&&(['name','description','bodyHash','modelInvocable','userInvocable'] as const).every(key=>stored[key]===current[key])
 }
@@ -138,7 +144,7 @@ async function snapshot(ports:IndustryPreparePorts,loadId:string,holds:PluginHol
    let observed='unverified'
    if(found.state==='installed'){
     try{
-     const value=await ports.skills('skill-installations/observe',{installationId:found.identity.id},signal)
+     const value=await observeInstalledSkill(ports,load,item.instanceId,found.identity.id,signal)
      if(isRecord(value)&&typeof value.state==='string')observed=value.state==='available'?isRecord(value.current)&&value.current.name===found.identity.name&&value.current.bodyHash===found.identity.bodyHash?'available':'mismatch':['shadowed','missing','disabled'].includes(value.state)?value.state:'unverified'
     }catch(error){if(signal?.aborted)throw error}
    }
@@ -149,7 +155,8 @@ async function snapshot(ports:IndustryPreparePorts,loadId:string,holds:PluginHol
   try{preview=await ports.skills('skill-installations/preview',{source:{kind:'industry',loadId:load.id,itemInstanceId:item.instanceId}},signal)}catch(error){if(signal?.aborted)throw error;preview=undefined}
   if(!isRecord(preview)||typeof preview.bundleHash!=='string'||!HEX.test(preview.bundleHash)||!Array.isArray(preview.files)){skills.set(item.instanceId,{raw:'preview-failed',revision:null,installed:false,preparing:false,confirm:true,bundleHash:null,trustHash:null});continue}
   const trustHash=typeof preview.trustHash==='string'&&HEX.test(preview.trustHash)?preview.trustHash:null
-  const reusable=[...installs.values()].find(found=>reusableLocalSkill(found.record,preview))
+  const mayReuse=!!load.standaloneResourceId&&load.standaloneResourceId===item.localId||isRecord(preview.source)&&preview.source.kind==='industry-local'
+  const reusable=mayReuse?[...installs.values()].find(found=>reusableSkillInstallation(found.record,preview)):undefined
   if(reusable){
    let observed='unverified'
    if(reusable.state==='installed')try{
@@ -320,7 +327,7 @@ async function execute(owner:string,ports:IndustryPreparePorts,s:Snapshot,readin
   const installed=await attempt(row,'skill',async()=>{const result=await ports.skills('skill-installations/install',{requestId:id(row,'skill'),source:{kind:'industry',loadId,itemInstanceId:row.itemInstanceId},expectedBundleHash:skill.bundleHash,...(skill.trustHash?{expectedTrustHash:skill.trustHash}:{})});if(!isRecord(result)||!isRecord(result.installation)||typeof result.installation.id!=='string')throw hostBad();return result.installation.id})
   if(!installed)continue
   installedNow.set(row.itemInstanceId,lower(installed.value))
-  const observed=await attempt(row,'skill',()=>until(async()=>{const v=await ports.skills('skill-installations/observe',{installationId:installed.value});if(!isRecord(v)||typeof v.state!=='string')throw hostBad();return v.state==='pending'||v.state==='installing'?undefined:v.state}))
+  const observed=await attempt(row,'skill',()=>until(async()=>{const v=await observeInstalledSkill(ports,s.load,row.itemInstanceId,installed.value);if(!isRecord(v)||typeof v.state!=='string')throw hostBad();return v.state==='pending'||v.state==='installing'?undefined:v.state}))
   if(!observed)continue
   if(observed.value===undefined)push(row,'skill','pending',CONTINUE)
   else if(observed.value==='available')push(row,'skill','done')

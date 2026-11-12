@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import type {SkillAdoptionService,SkillInstallation,SkillInstallSource,SkillInstallationFilesPort,SkillRestorationVerification} from '@teloa/backend'
+import {readIndustrySkillUsage,readSkillAvailability,type SkillAdoptionService,type SkillInstallation,type SkillInstallSource,type SkillInstallationFilesPort,type SkillRestorationVerification,type TaskRunSkillDatabase} from '@teloa/backend'
 import {WorkError,isRecord,readSkillAdoptionSource,readSkillAdoptionCommand,readSkillAdoptionState,readSkillAdoptionPreview,readSkillAdoptionReceipt,skillAdoptionCanonical as stable,type SkillAdoptionPreview,type SkillAdoptionReceipt} from '@teloa/contract'
 
 export const skillAdoptionEndpoints=['skill-adoptions/directory','skill-adoptions/preview','skill-adoptions/change','skill-adoptions/history'] as const
@@ -17,6 +17,20 @@ export async function verifySkillAdoptionTarget(owner:string,installation:SkillI
  try{await reader.assertModelsReady(owner,source)}catch(error){if(!options?.allowUnavailableModels||!(error instanceof WorkError)||error.code!=='teloa/dependency-unavailable')throw error;modelsReady=false}
  await files.verify(installation.id,bundle,installation.native)
  if(options)return {modelsReady}
+}
+
+/** 核对团队准备页的实际采用。默认工作区的同名选择不决定这份安装是否就绪。 */
+export async function observeTeamSkillAdoption(db:TaskRunSkillDatabase,owner:string,loadId:string,itemInstanceId:string,installationId:string,reader:SkillInstallSource,files:Pick<SkillInstallationFilesPort,'verify'>){
+ const found=await db.query(`select 1 from teloa_industry_loads l
+  join teloa_industry_load_items i on i.load_id=l.id and i.local_id=l.standalone_resource_id
+  where l.owner_id=$1 and l.id=$2 and l.status='active' and i.instance_id=$3 and i.kind='skill' and i.status='pending-adapter'
+  for share of l,i`,[owner,loadId,itemInstanceId])
+ if(!found.rowCount)throw new WorkError('teloa/version-conflict','团队技能采用已变化，请重新读取。')
+ const installation=await readIndustrySkillUsage(db,owner,loadId,itemInstanceId)
+ if(installation?.id!==installationId)throw new WorkError('teloa/version-conflict','团队技能采用已变化，请重新读取。')
+ if((await readSkillAvailability(db,owner,installationId)).availability==='disabled')return {state:'disabled',current:null}
+ await verifySkillAdoptionTarget(owner,installation,reader,files)
+ return {state:'available',current:installation.native}
 }
 function targetInput(value:unknown):{targetInstallationId:string}{if(!isRecord(value)||Object.keys(value).length!==1||typeof value.targetInstallationId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value.targetInstallationId))throw new WorkError('teloa/invalid-input','需要有效的目标技能安装身份。');return {targetInstallationId:value.targetInstallationId}}
 function preview(value:unknown,owner:string):SkillAdoptionPreview{try{const p=readSkillAdoptionPreview(value),{impactDigest,...body}=p;if(p.ownerId!==owner||digest(body)!==impactDigest)throw bad();return p}catch{throw bad()}}

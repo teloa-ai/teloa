@@ -22,7 +22,7 @@ export type MarketTeamResourceSelection=Omit<MarketLibraryTeamSelection,'request
 export type MarketTeamResourceConfirmation=MarketLibraryTeamSelection&{previewHash?:string}
 export type MarketKnowledgePreparation=MarketLibraryTeamSelection
 export type MarketKnowledgePreparationReceipt={requestId:string;scope:string;items:{entryId:string;resourceId:string}[]}
-export const marketTeamResourceKinds=['data-source','work-template','plan','business-action'] as const
+export const marketTeamResourceKinds=['skill','data-source','work-template','plan','business-action'] as const
 export const isMarketTeamResourceKind=(kind:unknown):kind is typeof marketTeamResourceKinds[number]=>marketTeamResourceKinds.some(value=>value===kind)
 export type MarketTeamAdoptionReceipt={requestId:string;scope:string;items:{entryId:string;loadId:string;itemInstanceId:string}[]}
 type MarketDataSourceEndpoint={sourceId:string;scopes:string[]}

@@ -24,7 +24,7 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
   where a.format='teloa.business-package/v5' and (
    i.kind in ('role','knowledge')
    or i.kind in ('data-source','work-template','plan') and (a.standalone_resource_id is null or a.standalone_resource_id=i.local_id)
-   or i.kind='business-action' and a.standalone_resource_id=i.local_id
+   or i.kind in ('skill','business-action') and a.standalone_resource_id=i.local_id
    or i.kind in ('object-type','business-view','business-action') and not a.configuration_managed
     and not exists (select 1 from ambiguous_scopes x where x.scope=a.scope)
     and not exists (select 1 from teloa_business_local_definition_heads h
@@ -54,7 +54,9 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
  if(!selections.length)return []
  const sources=(await db.query(`
   select source.content_id,source.resource_id,source.kind,source.version,s.namespace,s.name,r.artifact_hash,
-   c.metadata->>'title' source_title,module.value->>'title' title,module.value->'taxonomy' taxonomy,c.content_hash
+   coalesce(atomic.metadata->>'title',c.metadata->>'title') source_title,module.value->>'title' title,
+   coalesce(atomic.metadata->'taxonomy',module.value->'taxonomy') taxonomy,c.content_hash,
+   atomic.id atomic_content_id,atomic.content_hash atomic_content_hash,atomic.logical_id atomic_resource_id
   from jsonb_to_recordset($2::jsonb) source(content_id uuid,content_hash text,resource_id text,kind text,version text)
   join teloa_market_contents c on c.owner_id=$1 and c.id=source.content_id and c.content_hash=source.content_hash
   join teloa_market_resource_sources s on s.owner_id=c.owner_id and s.content_id=c.id and s.local_id=source.resource_id and s.version=source.version
@@ -62,7 +64,12 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
   join teloa_market_resource_releases r on r.owner_id=s.owner_id and r.namespace=s.namespace and r.name=s.name and r.version=s.version
   join lateral jsonb_array_elements(c.metadata->'resources') module(value)
    on module.value->>'id'=source.resource_id and module.value->>'kind'=source.kind and module.value->>'version'=source.version
-  where c.provides @> jsonb_build_array(jsonb_build_object('resourceId',source.resource_id,'kind',source.kind,'version',source.version))
+  left join lateral jsonb_array_elements(c.refs) ref(value)
+   on source.kind='skill' and ref.value->>'resourceId'=source.resource_id and module.value#>>'{source,kind}'='public'
+  left join teloa_market_contents atomic on atomic.owner_id=c.owner_id and atomic.kind='atomic-skill'
+   and atomic.id::text=ref.value->>'sourceContentId' and atomic.content_hash=ref.value->>'sourceHash'
+   and atomic.logical_id=ref.value->>'sourceResourceId' and atomic.logical_id=module.value#>>'{source,id}' and atomic.version=source.version
+  where atomic.id is not null or c.provides @> jsonb_build_array(jsonb_build_object('resourceId',source.resource_id,'kind',source.kind,'version',source.version))
   `,[owner,JSON.stringify([...new Map(selections.map(({source,kind,version})=>[
    JSON.stringify(source),{content_id:source.contentId,content_hash:source.contentHash,resource_id:source.resourceId,kind,version},
   ])).values()])])).rows
@@ -72,7 +79,8 @@ export async function listMarketPackageModuleAdoptions(db:PoolClient,owner:strin
    const {contentId,contentHash,resourceId}=selection.source
    const release=bySource.get(JSON.stringify([contentId,contentHash,resourceId]))
    if(!release||release.kind!==selection.kind||release.version!==selection.version)throw corrupt()
-   return {...selection,title:release.title,sourceTitle:release.source_title,identity:{namespace:release.namespace,name:release.name},
+   const source=release.atomic_content_id?{contentId:release.atomic_content_id,contentHash:release.atomic_content_hash,resourceId:release.atomic_resource_id}:selection.source
+   return {...selection,source,title:release.title,sourceTitle:release.source_title,identity:{namespace:release.namespace,name:release.name},
     artifactHash:release.artifact_hash,...(release.taxonomy===null?{}:{taxonomy:release.taxonomy}),
    }
   }))

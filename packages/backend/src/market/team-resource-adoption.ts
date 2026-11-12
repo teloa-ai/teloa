@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {
- WorkError,isRecord,isMarketTeamResourceKind,marketResourceIdentityKey,readBusinessActionDefinition,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type MarketLibraryEntry,
+ WorkError,isRecord,isMarketTeamResourceKind,industryResourceModelDependencies,marketResourceIdentityKey,readMarketResourceIdentity,readBusinessActionDefinition,readIndustryDataSourceDefinition,readRoleTemplateDefinition,type MarketLibraryEntry,type MarketResourceIdentity,
 } from '@teloa/contract'
 import {readIndustryPlanDefinition} from '../work/industry-plan-source.ts'
 import {readIndustryWorkDefinition} from '../work/industry-work-source.ts'
@@ -9,12 +9,32 @@ import {validateManifest,type MarketContent} from './content-store.ts'
 import {marketResourceArtifactHash} from './resource-releases.ts'
 
 const unavailable=()=>new WorkError('teloa/source-unavailable','所选资源或依赖的固定来源不完整。')
+const adoptionId=(scope:string,identity:MarketResourceIdentity,employee=false)=>(employee?'employee-':'resource-')+createHash('sha256').update(JSON.stringify([scope,identity])).digest('hex')
+
+function atomicSkillAdoption(content:MarketContent,entry:MarketLibraryEntry,identity:MarketResourceIdentity,scope:string,requestId:string){
+ const {logicalId,version,metadata}=content
+ if(entry.kind!=='skill'||entry.version!==version||entry.source.resourceId!==logicalId||metadata.identity===undefined||
+  marketResourceIdentityKey(readMarketResourceIdentity(metadata.identity))!==marketResourceIdentityKey(identity)||
+  marketResourceArtifactHash('skill',content.files,content.manifestPath,metadata.modelDependencies)!==entry.artifactHash)throw unavailable()
+ const resource:ReturnType<typeof validateManifest>['resources'][number]={
+  id:logicalId,kind:'skill',title:entry.title,version,required:true,identity,
+  source:{kind:'public',id:logicalId,version},...industryResourceModelDependencies('skill',metadata.modelDependencies),
+ }
+ const id=adoptionId(scope,identity),manifestPath='teloa.json',resources=[resource]
+ const manifest={format:'teloa.business-package/v5',id,identity:{namespace:'teloa.resource-adoption',name:id},title:entry.title,version,scope,domain:scope,
+  description:entry.title,resources,relations:[],entrypoints:[]}
+ return {action:undefined,resources,content:{kind:'industry-template',requestId,source:{kind:'upload',name:entry.title},manifestPath,
+  references:[{resourceId:logicalId,sourceContentId:content.id,sourceItemId:'atomic-'+content.hash,sourceResourceId:logicalId,sourceHash:content.hash}],
+  files:[{path:manifestPath,bytes:new TextEncoder().encode(JSON.stringify(manifest))}],
+ }}
+}
 
 /** 采用只选取固定发行中的原始文件和声明依赖。采用方写入加载范围。 */
 export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLibraryEntry,scope:string,requestId:string){
  const employee=entry.kind==='role'
- if(content.kind!=='industry-template'||content.id!==entry.source.contentId||content.hash!==entry.source.contentHash||
+ if(content.id!==entry.source.contentId||content.hash!==entry.source.contentHash||
   !employee&&!isMarketTeamResourceKind(entry.kind)||!entry.identity)throw unavailable()
+ if(content.kind==='atomic-skill')return atomicSkillAdoption(content,entry,entry.identity,scope,requestId)
  const manifest=validateManifest(content.metadata)
  const byId=new Map(manifest.resources.map(resource=>[resource.id,resource]))
  const selectedResource=byId.get(entry.source.resourceId)
@@ -79,7 +99,7 @@ export function teamResourceAdoptionContent(content:MarketContent,entry:MarketLi
   if(resource.kind==='skill')directories.push(path.slice(0,path.lastIndexOf('/')+1))
   else exact.add(path)
  }
- const templateId=(employee?'employee-':'resource-')+createHash('sha256').update(JSON.stringify([scope,entry.identity])).digest('hex')
+ const templateId=adoptionId(scope,entry.identity,employee)
  const derived={
   format:manifest.format,...employee?{purpose:'employee'}:{},id:templateId,identity:{namespace:employee?'teloa.employee-adoption':'teloa.resource-adoption',name:templateId},
   title:entry.title,version:entry.version,domain:manifest.domain,scope,description:manifest.description,
