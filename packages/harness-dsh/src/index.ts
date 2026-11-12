@@ -207,7 +207,7 @@ import {createMarketReviewsHandler,marketReviewEndpoints} from './market-reviews
 import {createResourceInstallReporter,createSignalActivity,detectExclusion,registerUsageActivity} from './usage-stats.ts'
 import {createSolutionRoleResolver,withResourceInstallReport,withSolutionRoleReport} from './market-install-report.ts'
 import {createMarketRanking} from './market-ranking.ts'
-import {createRoleToolGrantHandler,orchestrationTools,roleGrantPageRules,roleToolGrantEndpoints,referenceToolRules,skillHttpGrantCandidates,taskRunToolRules,employeeTaskRunToolRules,validateReferenceToolRules,webToolRules,type SkillHttpGrantCandidate} from './role-tool-grants.ts'
+import {createRoleToolGrantHandler,orchestrationTools,employeeHostToolIssue,roleGrantPageRules,roleToolGrantEndpoints,referenceToolRules,skillHttpGrantCandidates,taskRunToolRules,employeeTaskRunToolRules,validateReferenceToolRules,webToolRules,type SkillHttpGrantCandidate} from './role-tool-grants.ts'
 import {createWebAccessHandler,webAccessEndpoints} from './web-access.ts'
 import {monitorTaskRuns} from './task-run-monitor.ts'
 import {readSessionEvents,projectSessionEvent} from './session-events.ts'
@@ -335,7 +335,7 @@ import {taskRunHasPendingApproval} from './task-run-approval-context.ts'
 import {readHomeSkills} from './home-skills.ts'
 import { randomUUID,createHash } from 'node:crypto'
 import { readFileSync, realpathSync } from 'node:fs'
-import { mkdir, readFile as readTextFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile as readTextFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, resolve } from 'node:path'
@@ -362,7 +362,8 @@ import {createOwnedSkillSecrets,createOwnedSkillRequest,ownedSkillSecretEndpoint
 import { registerSkillContextDedup } from './skill-context.ts'
 import {getToolResourceProvenance} from './tool-resource-provenance.ts'
 import {createToolResourceUseSnapshots,resourceUseSnapshotSessionScope} from './tool-resource-use-snapshots.ts'
-import {registerRoleConversationContext,readRoleConversationIdentity} from './role-conversation-context.ts'
+import {registerRoleConversationContext,readRoleConversationIdentity,readWorkConversationIdentity} from './role-conversation-context.ts'
+import {registerEmployeeConversationTools} from './employee-conversation-tools.ts'
 import { createArtifactFileReader,artifactFileEndpoints } from './artifact-files.ts'
 import {createArtifactHandler,artifactEndpoints,createArtifactSessionSource,createArtifactSourceResolver} from './artifacts.ts'
 import {readDshModelOptions} from './model-options.ts'
@@ -1152,9 +1153,15 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   // 凭据读取面的守卫与脱敏（规格 §4，抬门槛不是边界）：全局 prepend，扫全部工具参数；已存值取不到时只按前缀形态脱敏。
   let knownUnavailable=false
   const safeKnown=():readonly string[]=>{try{return knownSecretValues(ctx.credentials)}catch{if(!knownUnavailable){knownUnavailable=true;ctx.logger.warn('凭据提供方不可用，脱敏只按前缀形态')}return []}}
-  const credentialRoots=()=>protectedRootsFor({providerPaths:[...((ctx.credentials as unknown as {protectedPaths?:()=>string[]}|undefined)?.protectedPaths?.()??[]),...(directConfig?[directConfig.tlsKeyFile,directConfig.tlsCertFile]:[])],runtimeRoot,projectRoot,env:process.env})
+  const credentialRoots=(additional:readonly string[]=[])=>protectedRootsFor({providerPaths:[...((ctx.credentials as unknown as {protectedPaths?:()=>string[]}|undefined)?.protectedPaths?.()??[]),...(directConfig?[directConfig.tlsKeyFile,directConfig.tlsCertFile]:[]),...additional],runtimeRoot,projectRoot,env:process.env})
   registerCredentialGuards(ctx,{roots:credentialRoots,known:safeKnown})
-  const taskWorkspaceFiles=createTaskRunWorkspaceFileAccess(ctx,workspaceRoot,readTaskToolPolicy,path=>guardDecision({file_path:path},{toolName:'read',cwd:workspaceRoot,roots:credentialRoots(),known:[],env:process.env,home:homedir()})!==undefined)
+  const taskControlRoots=[runtimeRoot,resolveTeloaDshHome(projectRoot),...['.env','.dsh','.agents/skills','.claude/skills','.codex/skills'].map(path=>resolve(workspaceRoot,path))]
+  const taskWorkspaceFiles=createTaskRunWorkspaceFileAccess(ctx,workspaceRoot,readTaskToolPolicy,async path=>{
+   if(guardDecision({file_path:path},{toolName:'read',cwd:workspaceRoot,roots:credentialRoots(taskControlRoots),known:[],env:process.env,home:homedir()})!==undefined)return true
+   // 硬链接共享真实字节。单独的文件名不能绕过原件或受管文件范围。
+   const file=await stat(path).catch(error=>{if(error.code==='ENOENT')return undefined;throw error})
+   return !!file?.isFile()&&file.nlink!==1||await resources.registeredMaterialPath(workspaceRoot,path)
+  })
   registerTaskToolGuard(ctx,readTaskToolPolicy,
   // teloa_group_attach 同进自授权集：它只登记意图，既不是 MCP 资源工具、编排类、委派工具，也不是外发通道，
   // 因此过得了上面那三条装配期断言。真正的许可核对在服务端 post（canPost ＋ 本次运行的成果），
@@ -1808,7 +1815,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       // 上网的两条候选同此前置条件，并跟着总开关走：关掉时授权页没有可勾项，保存校验也一并拒。
       ...(configurable?webToolRules((await webAccessPolicy(db)).enabled):[]),
     ]
-    return {roleVersion:role.version,rules,...(skillHttp.length?{skillHttp}:{})}
+    return {roleVersion:role.version,rules:role.kind==='employee'?rules.filter(rule=>!employeeHostToolIssue(rule.name)):rules,...(skillHttp.length?{skillHttp}:{})}
   }
   const validateRoleToolPermissions:ConstructorParameters<typeof RoleToolGrantService>[2]=async(db,actor,role,rules)=>{
     if(actor!==owner)throw new WorkError('teloa/forbidden','员工不属于当前本人。')
@@ -2208,12 +2215,21 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    await bindArtifactInputSources(owner,pool,sessionId,result.sources)
    return result.text
   }
+  let currentEmployeeMention:(sessionId:string)=>Promise<EmployeeMentionSelection|null>=async()=>null
+  const roleIdentityPorts={owner,conversation:(sessionId:string)=>service.bySession(owner,sessionId),requestedRoleId:(sessionId:string)=>service.requestedRoleId(owner,sessionId),links:(sessionId:string)=>workLinks.bySession(owner,{sessionId}),role:(roleId:string)=>new RoleService(database.pool,workIdentity).get(owner,roleId)}
+  const roleConversation=(sessionId:string)=>readRoleConversationIdentity(roleIdentityPorts,sessionId)
   const employeeConversationSkills=registerEmployeeConversationSkills(ctx,{select:createEmployeeConversationSkillSource({
-   identity:{owner,conversation:sessionId=>service.bySession(owner,sessionId),requestedRoleId:sessionId=>service.requestedRoleId(owner,sessionId),links:sessionId=>workLinks.bySession(owner,{sessionId}),role:roleId=>new RoleService(database.pool,workIdentity).get(owner,roleId)},
+   identity:roleIdentityPorts,mention:sessionId=>currentEmployeeMention(sessionId),
    // 方法目录只读安装元数据；固定来源、信任、模型及文件在实际方法读取时再校验。
    pool:database.pool,managed:{...managedRunSkillPorts,getInstallation:(id,db)=>db?readInstalledSkillInstallation(db,owner,id):skillInstallationService().then(service=>service.get(owner,{installationId:id}))},source:()=>fixedSkillSource(),models:industryModelProbe,
   })})
   resources.beforeDatabaseClose(()=>employeeConversationSkills.dispose())
+  resources.beforeDatabaseClose(registerEmployeeConversationTools(toolRegistrationContext,async sessionId=>{
+   const identity=await readWorkConversationIdentity(roleIdentityPorts,sessionId)
+   // 主会话的交办关联是工作来源，已受理的运行在独立会话另行限制。
+   if(identity?.kind==='task'&&(await database.pool.query('select 1 from teloa_conversation_work_requests where owner_id=$1 and session_id=$2 limit 1',[owner,sessionId])).rowCount)return null
+   return identity
+  }))
   registerRoleConversationContext(ctx,{
     methods:employeeConversationSkills.methods,
     owner,privateMemory:input=>projectAdapters.privateMemory(input),
@@ -2292,7 +2308,6 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    report:code=>ctx.logger.warn('Teloa 项目上下文待核对：%s',code),
   })
   projectKnowledge=new ProjectKnowledgeService(projectRuntimeHost.runtime,database.service)
-  let currentEmployeeMention:(sessionId:string)=>Promise<EmployeeMentionSelection|null>=async()=>null
   const employeeMentionResourceTarget=createEmployeeMentionResourceTarget(owner,id=>currentEmployeeMention(id))
   const stopArtifactAuthority=registerProjectArtifactAccess(owner,projectRuntimeHost.runtime,database.service,async(db,actor)=>await projectAdapters.derivedResourceTarget(db,actor)??await employeeMentionResourceTarget(db,actor))
   const publicationRules=new ArtifactPublicationRuleService(database.pool,workIdentity,(image,signal)=>attachmentPorts.readImageBytes(image,signal))
@@ -2340,6 +2355,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    }},sessionId,text)
   const stopEmployeeMention=registerEmployeeMentionContext(ctx,{
    applies:employeeMentionApplies,resolve:resolveEmployeeMention,
+   methods:employeeConversationSkills.methods,
    scopeTitle:async scopeId=>builtinBusinessScopes.find(row=>row.scope===scopeId)?.title??(await new BusinessScopeService(database.pool).list(owner)).find(row=>row.scope===scopeId)?.title??null,
    material:async(selection,query,providedSignal)=>{
     const signal=providedSignal??new AbortController().signal,initial=await readMentionBoundary(selection,signal)
@@ -3107,7 +3123,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const stopEmployeeKnowledgeTools=registerEmployeeKnowledgeTools(toolRegistrationContext,{
    owner,conversation:id=>service.bySession(owner,id),readTaskPolicy:ordinaryTaskPolicy,
    businessAuthorization:businessConversationAuthorization,
-   roleConversation:sessionId=>readRoleConversationIdentity({owner,conversation:id=>service.bySession(owner,id),requestedRoleId:id=>service.requestedRoleId(owner,id),links:id=>workLinks.bySession(owner,{sessionId:id}),role:id=>readRole(owner,id)},sessionId),
+   roleConversation,
    role:id=>readRole(owner,id),humanActor:resources.human,
    service:async()=>(await resources.database()).employeeKnowledge,changed:()=>localRetrieval.knowledgeChanged(),
   })

@@ -21,6 +21,9 @@ test('单份本机原件失效不阻断组合资料目录，原记录保留且�
  }})})
  await writeFile(join(root,'正常.md'),'# 正常资料\n');await writeFile(join(root,'失效.md'),'# 原登记资料\n')
  const a=await catalog.register(actor,{requestId:randomUUID(),title:'正常资料',path:'正常.md',scopeIds:['general']}),b=await catalog.register(actor,{requestId:randomUUID(),title:'原登记资料',path:'失效.md',scopeIds:['general']})
+ assert.equal(await catalog.hasRegisteredPath(actor.ownerId,currentRoot,join(currentRoot,'正常.md')),true)
+ assert.equal(await catalog.hasRegisteredPath(randomUUID(),currentRoot,join(currentRoot,'正常.md')),false)
+ assert.equal(await catalog.hasRegisteredPath(actor.ownerId,currentRoot,join(currentRoot,'未登记.md')),false)
  const publicReference={id:'public_fixture',title:'公共资料',source:'fixture.md',version:'a'.repeat(64),bytes:1}
  const empty={list:async()=>({schema:'teloa.reference-list/v1' as const,references:[]}),read:async()=>{throw Error('empty catalog')}}
  const combined=combineReferenceCatalogs({...empty,list:async()=>({schema:'teloa.reference-list/v1' as const,references:[publicReference]})},empty,undefined,catalog)

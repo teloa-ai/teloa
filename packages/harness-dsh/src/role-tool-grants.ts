@@ -23,6 +23,12 @@ export const subagentTaskToolName='subagent_task'
 export const teamDelegationTools=['spawn_teammate','send_message','list_agents','wait_agent','interrupt_agent','team_task_create','team_task_list','team_task_get','team_task_update'] as const
 /** 原生编排工具；能力授权与每次脚本/迭代执行确认分开。 */
 export const orchestrationTools=['workflow','ralph','run_code'] as const
+const hostProgramTools=new Set(['run_code','workflow','bash','pwsh'])
+/** 宿主程序和原生设备提供方没有员工级文件、网络或登录身份边界。 */
+export function employeeHostToolIssue(name:string):string|undefined{
+ if(hostProgramTools.has(name))return '员工程序需要通过受管隔离执行器运行。'
+ if(name.startsWith('mcp__playwright-mcp__')||name.startsWith('cua_driver_native__'))return '员工访问外部系统需要已授权的应用操作或受限网页工具。'
+}
 /** 执行时可由岗位授权的内建拆分工具；与资料/MCP 候选一起参与运行快照校验。 */
 export const subagentTaskToolRule:TaskToolArgumentRule={name:subagentTaskToolName,anyArguments:true,allowed:[]}
 /**

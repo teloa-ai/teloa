@@ -788,7 +788,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  /** 仅宿主配置可以提供工具清单。普通会话返回 null；任何已受控会话不能因结束而放开。 */
- async toolPolicy(owner:string,input:unknown,transactionDb?:PoolClient):Promise<{allowedTools:string[];nativeRequestId?:string;argumentRules?:TaskToolArgumentRule[];currentArgumentRules?:readonly TaskToolArgumentRule[];interactive?:true;stopRequested?:boolean;textOnly?:boolean;selfAuthorizedTools?:readonly string[]}|null>{
+ async toolPolicy(owner:string,input:unknown,transactionDb?:PoolClient):Promise<{allowedTools:string[];nativeRequestId?:string;argumentRules?:TaskToolArgumentRule[];currentArgumentRules?:readonly TaskToolArgumentRule[];interactive?:true;employee?:true;stopRequested?:boolean;textOnly?:boolean;selfAuthorizedTools?:readonly string[]}|null>{
   actor(owner);const row=taskInput(input,['sessionId']);if(!session(row.sessionId))throw new WorkError('teloa/invalid-input','会话身份无效。')
   // 采用事务复用原连接；重新借连接会被本事务已持有的任务锁阻塞。事务的提交、回滚与释放由调用方负责。
   const db=transactionDb??await this.pool.connect(),manage=async(command:string)=>{if(!transactionDb)await db.query(command)}
@@ -797,10 +797,12 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
    if(transactionDb||this.interactionReader){const hint=(await db.query("select role_id from teloa_task_runs where owner_id=$1 and session_id=$2 order by (state not in ('ended','withdrawn','configuration_failed','submission_unknown')) desc,created_at desc,id desc limit 1",[owner,row.sessionId])).rows[0];if(hint)await db.query('select id from teloa_roles where owner_id=$1 and id=$2 for share',[owner,hint.role_id])}
    const rows=await db.query("select * from teloa_task_runs where owner_id=$1 and session_id=$2 order by (state not in ('ended','withdrawn','configuration_failed','submission_unknown')) desc,created_at desc,id desc limit 1 for share",[owner,row.sessionId])
    if(!rows.rows[0]){const reserved=await this.runReservation?.(owner,row.sessionId as string)??false;await manage('commit');return reserved?{allowedTools:[]}:null}
-   const run=await this.readVerified(db,owner,rows.rows[0]),textOnly=run.textCapability!==undefined||run.analysisScope!==undefined||await verifiedGroupReply(db,owner,run),denied={allowedTools:[],nativeRequestId:run.nativeRequestId,...(textOnly?{textOnly:true}:{})}
+   const run=await this.readVerified(db,owner,rows.rows[0]),textOnly=run.textCapability!==undefined||run.analysisScope!==undefined||await verifiedGroupReply(db,owner,run)
+   const employee=run.roleId!==null&&run.roleSnapshot?.kind!=='twin'?{employee:true as const}:{}
+   const denied={allowedTools:[],nativeRequestId:run.nativeRequestId,...employee,...(textOnly?{textOnly:true}:{})}
    if(run.stopRequestedAt!==null){await manage('commit');return {...denied,stopRequested:true,...(run.argumentRules===undefined?{}:{argumentRules:run.argumentRules})}}
    if(run.state==='ended'&&this.interactionReader){
-    try{const interaction=await this.interactionReader(owner,run.sessionId,db);if(interaction?.run.id!==run.id||!interaction.requestId){await manage('commit');return denied}interaction.lease.assertCurrent();await manage('commit');return {allowedTools:[...interaction.allowedTools],nativeRequestId:interaction.requestId,interactive:true,...(interaction.originalRules===undefined?{}:{argumentRules:[...interaction.originalRules]}),...(interaction.currentRules===undefined?{}:{currentArgumentRules:interaction.currentRules})}}
+    try{const interaction=await this.interactionReader(owner,run.sessionId,db);if(interaction?.run.id!==run.id||!interaction.requestId){await manage('commit');return denied}interaction.lease.assertCurrent();await manage('commit');return {allowedTools:[...interaction.allowedTools],nativeRequestId:interaction.requestId,interactive:true,...employee,...(interaction.originalRules===undefined?{}:{argumentRules:[...interaction.originalRules]}),...(interaction.currentRules===undefined?{}:{currentArgumentRules:interaction.currentRules})}}
     catch(error){if(error instanceof WorkError&&['teloa/conflict','teloa/forbidden','teloa/version-conflict'].includes(error.code)){await manage('rollback');return denied}throw error}
    }
    if(run.state==='prepared'||run.state==='ended'||run.state==='withdrawn'||run.state==='configuration_failed'||run.state==='submission_unknown'){await manage('commit');return denied}
@@ -824,7 +826,7 @@ private async readVerified(db:PoolClient,owner:string,row:Record<string,unknown>
     if(run.allowedTools.length)await this.roleGrants?.recheck(run,fixedTarget,{db,owner,role:verified.role})
    }
    if(!run.analysisScope&&readTaskRunMemorySelection(rows.rows[0].request_spec.selectedMemoryIds)!==undefined)await this.recheckMemoryInputs(db,owner,run,await this.withExecutionLimits(db,owner,verified.task,verified.role,verified.roleAdmission,executionTarget(verified.task,run.sessionId,run.linkVersion,run.taskVersion)),verified.role)
-   verified.roleAdmission?.assertCurrent();await manage('commit');return {allowedTools:run.allowedTools,nativeRequestId:run.nativeRequestId,...(textOnly?{textOnly:true}:{}),...(runAnalysisSelfAuthorizedTools(run.analysisScope).length?{selfAuthorizedTools:runAnalysisSelfAuthorizedTools(run.analysisScope)}:{}),...(run.argumentRules===undefined?{}:{argumentRules:run.argumentRules})}
+   verified.roleAdmission?.assertCurrent();await manage('commit');return {allowedTools:run.allowedTools,nativeRequestId:run.nativeRequestId,...employee,...(textOnly?{textOnly:true}:{}),...(runAnalysisSelfAuthorizedTools(run.analysisScope).length?{selfAuthorizedTools:runAnalysisSelfAuthorizedTools(run.analysisScope)}:{}),...(run.argumentRules===undefined?{}:{argumentRules:run.argumentRules})}
   }catch(error){await manage('rollback');throw error}finally{if(!transactionDb)db.release()}
  }
  /**

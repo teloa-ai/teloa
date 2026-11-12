@@ -8,9 +8,10 @@ import {resolveManagedRunSkillsByInstallation,type ManagedRunSkillPorts} from '.
 import {verifySkillAdoptionTarget} from './skill-adoptions.ts'
 import {resolveRoleSkills} from './role-skills.ts'
 import type {EmployeeSkillSelection} from './employee-conversation-skills.ts'
+import type {EmployeeMentionSelection} from './employee-mention-context.ts'
 
 type IdentityPorts=Pick<RoleContextPorts,'owner'|'conversation'|'requestedRoleId'|'links'|'role'>
-type Ports={identity:IdentityPorts;pool:{connect:()=>Promise<TaskRunSkillDatabase>};managed:ManagedRunSkillPorts;source:()=>Promise<Pick<SkillInstallSource,'read'|'assertModelsReady'>>;models?:IndustryModelProbe}
+type Ports={identity:IdentityPorts;mention?:(sessionId:string)=>Promise<EmployeeMentionSelection|null>;pool:{connect:()=>Promise<TaskRunSkillDatabase>};managed:ManagedRunSkillPorts;source:()=>Promise<Pick<SkillInstallSource,'read'|'assertModelsReady'>>;models?:IndustryModelProbe}
 const stable=(v:unknown)=>JSON.stringify(v,(_,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.entries(item).sort(([a],[b])=>a.localeCompare(b))):item)
 const changed=()=>new WorkError('teloa/version-conflict','员工、团队或技能采用版本已变化，请重新发起本轮。')
 const summary=(skill:SkillSummary)=>({name:skill.name,description:skill.description,invocation:skill.invocation,provider:skill.provider,source:skill.source,path:skill.path,resourceBase:skill.resourceBase})
@@ -18,15 +19,23 @@ const summary=(skill:SkillSummary)=>({name:skill.name,description:skill.descript
 /** 目录只读元数据；正文和附属文件仅在实际加载一个方法时验证，团队采用优先于全局默认。 */
 export function createEmployeeConversationSkillSource(ports:Ports){return async(agent:Agent,signal:AbortSignal):Promise<EmployeeSkillSelection|null>=>{
  if(agent.session.header.origin==='subagent')return null
- const identity=await readRoleConversationIdentity(ports.identity,agent.session.id)
+ const readIdentity=async()=>{
+  const direct=await readRoleConversationIdentity(ports.identity,agent.session.id)
+  if(direct)return {role:direct.role,scopeId:direct.link.scopeId,key:stable(direct)}
+  const selected=await ports.mention?.(agent.session.id)
+  if(!selected)return null
+  await selected.assertCurrent()
+  return {role:selected.role,scopeId:selected.scopeId,key:stable([selected.reference,selected.role,selected.scopeId])}
+ }
+ const identity=await readIdentity()
  if(!identity||identity.role.kind!=='employee')return null
- const fixedIdentity=stable(identity),role=identity.role,names=role.skills.filter(isSkillName),scope=identity.link.scopeId??(role.scopes.length===1?role.scopes[0]:undefined)
+ const role=identity.role,names=role.skills.filter(isSkillName),scope=identity.scopeId??(role.scopes.length===1?role.scopes[0]:undefined)
  const registry=agent.ctx.get('skills')
  if(!registry)throw new WorkError('teloa/skill-unavailable','员工方法目录尚未就绪。')
  type Slot={name:string;installation?:SkillInstallation;native?:ReturnType<typeof summary>;available:boolean;revision:unknown}
  const snapshot=async(currentSignal:AbortSignal)=>{
   currentSignal.throwIfAborted()
-  if(stable(await readRoleConversationIdentity(ports.identity,agent.session.id))!==fixedIdentity)throw changed()
+  if((await readIdentity())?.key!==identity.key)throw changed()
   const native=await registry.snapshot({scope:agent,cwd:agent.session.header.cwd,signal:currentSignal}),db=await ports.pool.connect()
   try{
    await db.query('begin isolation level repeatable read')
@@ -53,14 +62,14 @@ export function createEmployeeConversationSkillSource(ports:Ports){return async(
     }
    }
    await db.query('commit');currentSignal.throwIfAborted()
-   if(stable(await readRoleConversationIdentity(ports.identity,agent.session.id))!==fixedIdentity)throw changed()
+   if((await readIdentity())?.key!==identity.key)throw changed()
    return {slots,revision:adopted.revision,complete:adopted.complete&&native.complete}
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
  const fixed=await snapshot(signal),fingerprint=stable(fixed),loaded=new Map<string,string>()
  const assertCurrent=async(currentSignal:AbortSignal)=>{if(stable(await snapshot(currentSignal))!==fingerprint)throw changed()}
  const skills=fixed.slots.map(slot=>{const native=slot.installation?.native,invocation=slot.native?.invocation;return {name:slot.name,description:native?.description??slot.native?.description??'Unavailable here (missing, disabled or not model-invocable).',invocation:{modelInvocable:slot.available&&(native?.modelInvocable??invocation?.modelInvocable??false),userInvocable:slot.available&&(native?.userInvocable??invocation?.userInvocable??false)}}})
- return {roleId:role.id,roleVersion:role.version,scopeId:identity.link.scopeId,complete:fixed.complete,skills,assertCurrent,
+ return {roleId:role.id,roleVersion:role.version,scopeId:identity.scopeId,complete:fixed.complete,skills,assertCurrent,
   read:async(name,currentSignal)=>{
    await assertCurrent(currentSignal)
    const slot=fixed.slots.find(slot=>slot.name===name)

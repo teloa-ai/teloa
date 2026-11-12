@@ -1,12 +1,38 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFile,access,symlink,mkdir} from 'node:fs/promises'
+import {readFile,access,symlink,mkdir,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {nativePtcToolPath} from './fixtures/native-ptc-tool-path.ts'
 import {registerTaskToolGuard,type TaskToolPolicy} from '../src/task-tool-guard.ts'
+import {registerTaskRunTextScope} from '../src/task-run-text-scope.ts'
 
 const text=(message:{content:readonly {type:string;text?:string}[]})=>message.content.flatMap(block=>block.type==='text'?[block.text]:[]).join('\n')
+
+test('员工在 PTC 预设使用原生授权工具，真实 Node 脚本不能读取宿主控制文件',{timeout:30000},async t=>{
+ const f=await nativePtcToolPath(t),agent=await f.create('ptc'),control=join(f.workspace,'host-config.json')
+ await writeFile(control,'test-control-value')
+ const code=`return (await import('node:fs/promises')).readFile(${JSON.stringify(control)}, 'utf8')`
+ let policy:TaskToolPolicy|null=null
+ registerTaskToolGuard(f.ctx,async()=>policy)
+ f.ctx.on('approval/request',async()=> 'allowed-once')
+ f.ctx.tools.register(defineTool({name:'authorized_record_read',description:'Read an approved record',parameters:{},output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},execute:async()=> 'approved-record'}))
+ assert.match(text(await f.run(agent,code)),/test-control-value/)
+ const devices=['mcp__playwright-mcp__browser_navigate','cua_driver_native__get_desktop_state']
+ for(const name of devices)f.ctx.tools.register(defineTool({name,description:'Host device',parameters:{},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{assert.fail('未核对设备范围')}}))
+ policy={employee:true,allowedTools:['run_code','authorized_record_read',...devices]}
+ const denied=await f.run(agent,code)
+ assert.equal(denied.isError,true)
+ assert.match(text(denied),/隔离执行器/)
+ assert.doesNotMatch(text(denied),/test-control-value/)
+ policy={...policy,interactive:true}
+ registerTaskRunTextScope(f.ctx,async()=>policy,()=>()=>{})
+ const prompt=await f.ctx.systemPrompt.assemble({agent,scope:agent})
+ assert.deepEqual(prompt.tools.map(tool=>tool.name),['authorized_record_read'])
+ assert.ok(!prompt.sections.some(row=>row.name==='tools:sdk'||row.name==='tools:ptc-only'))
+ assert.match(text(await f.invoke(agent,'authorized_record_read',{})),/approved-record/)
+ for(const name of devices)assert.match(text(await f.invoke(agent,name,{})),/已授权的应用操作/)
+})
 test('原 run_code 按预设绑定 Node/per-call、Node/内存与 Python；并发同名 SDK 不串运行时',{timeout:30000},async t=>{
  const f=await nativePtcToolPath(t),fresh=await f.create('ptc'),persistent=await f.create('ptc-persistent'),python=await f.create('ptc-python')
  f.ctx.tools.register(defineTool({name:'same_name',description:'同名SDK隔离',parameters:{},output:{schema:{type:'integer'},render:(_a,v)=>[{type:'text',text:String(v)}]},execute:async()=>42}))

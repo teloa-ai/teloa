@@ -9,6 +9,7 @@ import {Pool} from '../../backend/tests/postgres-test-lifecycle.ts'
 import {useLocalContainerRuntime} from '../../backend/tests/testcontainers-env.ts'
 import {Context} from '@deepseek-ai/cordis'
 import type {Agent} from '@deepseek-ai/dsh-agent'
+import {WorkError} from '@teloa/contract'
 import {SkillRegistry} from '@deepseek-ai/dsh-skill'
 import {MarketContentStore,initializeMarketContents,IndustryLoadService,initializeIndustryLoads,createIndustryLoadSource,BusinessSpaceService,IndustryRoleSource,IndustryRoleService,initializeIndustryRoles,RoleService,initializeRoles,initializeCollaboration,initializeGroupAgentGrants,initializeTasks,SkillInstallationService,initializeSkillInstallations,SkillInstallSource,SkillAdoptionService,SkillAvailabilityService,readInstalledSkillInstallation,readRoleIndustrySkillSelection} from '@teloa/backend'
 import {createEmployeeConversationSkillSource} from '../src/employee-conversation-skill-source.ts'
@@ -56,11 +57,28 @@ async function fixture(t:TestContext,optionalSkill=false){
  const identity:Pick<RoleContextPorts,'owner'|'conversation'|'requestedRoleId'|'links'|'role'>={owner,conversation:async sessionId=>({id:sessionId,sessionId,ownerId:owner,status:'ready'}),requestedRoleId:async sessionId=>links.get(sessionId)?.roleId??null,links:async sessionId=>{const link=links.get(sessionId);return link?[{kind:'role',objectId:link.roleId,scopeId:link.scopeId,active:true,sessionId,conversationId:sessionId}]:[]},role:roleId=>roles.get(owner,roleId)}
  let reads=0,queries=0
  const observedPool={connect:async()=>{const db=await pool.connect();return new Proxy(db,{get(target,key){const value=Reflect.get(target,key);if(key==='query')return (...args:unknown[])=>{queries++;return Reflect.apply(value,target,args)};return typeof value==='function'?value.bind(target):value}})}}
- const select=createEmployeeConversationSkillSource({identity,pool:observedPool,source:async()=>source,managed:{managedFiles:files,getInstallation:(id,db)=>db?readInstalledSkillInstallation(db,owner,id):installs.get(owner,{installationId:id}),readSource:async input=>{reads++;return source.read(owner,input)}}})
+ const mentioned=new Map<string,typeof a>()
+ const select=createEmployeeConversationSkillSource({identity,mention:async sessionId=>{
+  const current=mentioned.get(sessionId)
+  if(!current)return null
+  const {role,load}=current
+  return {sessionId,role,scopeId:load.scope,reference:{roleId:role.id,roleVersion:role.version},assertCurrent:async()=>{if(mentioned.get(sessionId)!==current)throw new WorkError('teloa/version-conflict','员工选择已变化。')}}
+ },pool:observedPool,source:async()=>source,managed:{managedFiles:files,getInstallation:(id,db)=>db?readInstalledSkillInstallation(db,owner,id):installs.get(owner,{installationId:id}),readSource:async input=>{reads++;return source.read(owner,input)}}})
  const adoptions=new SkillAdoptionService(pool,ids,async(_db,_owner,installation)=>verifySkillAdoptionTarget(owner,installation,source,files))
  const adopt=async(target:typeof a,installationId:string)=>{const source={kind:'select' as const,changes:[{loadId:target.load.id,itemInstanceId:target.item.instanceId,targetInstallationId:installationId}]},preview=await adoptions.preview(owner,{source});return adoptions.change(owner,{requestId:randomUUID(),source,expectedImpactDigest:preview.impactDigest})}
- return {owner,root,ctx,files,market,installs,a,b,agent,select,identity,links,roles,adopt,reads:()=>reads,queries:()=>queries}
+ return {owner,root,ctx,files,market,installs,a,b,agent,select,identity,links,mentioned,roles,adopt,reads:()=>reads,queries:()=>queries}
 }
+
+test('本人会话本轮选择员工时固定团队采用，换人后旧方法失效',async t=>{
+ const f=await fixture(t),signal=new AbortController().signal,sessionId='mention'
+ const agent={ctx:f.ctx,session:{id:sessionId,header:{cwd:f.root}}} as Agent
+ f.mentioned.set(sessionId,f.a)
+ const first=(await f.select(agent,signal))!
+ assert.match((await first.read('research-brief',signal)).content,/TEAM_1.0.0/)
+ f.mentioned.set(sessionId,f.b)
+ await assert.rejects(first.read('research-brief',signal),{code:'teloa/version-conflict'})
+ assert.match((await (await f.select(agent,signal))!.read('research-brief',signal)).content,/TEAM_2.0.0/)
+})
 
 test('真实PG及原生文件：两个团队同名方法分别读取采用版本，摘要不读正文；更换采用和往返恢复使旧读取失效',async t=>{
  const f=await fixture(t),signal=new AbortController().signal,agentA=f.agent('a'),agentB=f.agent('b',f.b)

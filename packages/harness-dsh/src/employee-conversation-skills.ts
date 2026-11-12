@@ -58,7 +58,10 @@ export function registerEmployeeConversationSkills(ctx:Context,ports:Ports){
   const selection=await state.loading
   if(state.epoch!==epoch)throw changed()
   state.loading=undefined
-  if(!selection){state.release?.();state.release=undefined;state.definition=undefined;state.selection=null;return null}
+  if(!selection){
+   if(state.release){retireSkillSurface(agent);state.release()}
+   state.release=undefined;state.definition=undefined;state.selection=null;return null
+  }
   if(selection.skills.length>30||new Set(selection.skills.map(skill=>skill.name)).size!==selection.skills.length||selection.skills.some(skill=>!isSkillName(skill.name)))throw new WorkError('teloa/storage-corrupt','员工方法目录不完整。')
   await selection.assertCurrent(signal)
   if(state.epoch!==epoch)throw changed()

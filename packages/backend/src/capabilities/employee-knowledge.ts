@@ -373,6 +373,7 @@ export async function resolveRuntimeEmployeeKnowledge(db:Pick<PoolClient,'query'
  return {ids,origins,unavailable:excluded,...fixed.length?{fixedKnowledgeRead:createEmployeeKnowledgeSelectionRead(owner,role.id,fixed)}:{}}
 }
 
+export type EmployeeKnowledgeReadScope={roleId:string;roleVersion:number;scopeId:string|null}
 export class EmployeeKnowledgeService{
  private profile:()=>string|null=()=>null
  private readonly pool:Pool
@@ -392,12 +393,17 @@ export class EmployeeKnowledgeService{
   return value
  }
  private async tx<T>(operation:(client:PoolClient)=>Promise<T>):Promise<T>{const client=await this.pool.connect();try{await client.query('begin');const result=await operation(client);await client.query('commit');return result}catch(error){await client.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw new WorkError('teloa/storage-unavailable','员工知识操作暂未完成。')}finally{client.release()}}
- private async role(client:PoolClient,actor:ResourceActor,roleId:string,resourceId?:string,lock=false){
+ private async role(client:PoolClient,actor:ResourceActor,roleId:string,resourceId?:string,lock=false,selection?:EmployeeKnowledgeReadScope){
   authorizeResourceActor(actor)
   const row=(await client.query('select * from teloa_roles where owner_id=$1 and id=$2 for '+(lock?'update':'share'),[actor.ownerId,roleId])).rows[0]
   if(!row)throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
   let fields:ReturnType<typeof roleDefinition>;try{fields=roleDefinition(row.definition)}catch{throw corrupt()}
-  if(row.state==='retired'||fields.scopes.some(scope=>!actor.scopeIds.includes(scope)))throw new WorkError('teloa/forbidden','当前主体无权维护该员工的知识。')
+  const scope=selection?.scopeId??(fields.scopes.length===1?fields.scopes[0]:undefined)
+  const allowed=selection
+   ?actor.kind==='agent'&&fields.kind==='employee'&&selection.roleId===roleId&&selection.roleVersion===row.version&&
+    (scope===undefined||fields.scopes.includes(scope))&&actor.scopeIds.every(id=>id==='general'||id===scope)
+   :fields.scopes.every(id=>actor.scopeIds.includes(id))
+  if(row.state==='retired'||!allowed)throw new WorkError('teloa/forbidden','当前主体无权读取或维护该员工的知识。')
   if(resourceId&&!fields.knowledge.map(id=>id.toLowerCase()).includes(resourceId))throw new WorkError('teloa/forbidden','该知识未绑定到当前员工。')
   return fields
  }
@@ -424,8 +430,9 @@ export class EmployeeKnowledgeService{
    else await this.resources.readFixedInTransaction(client,actor,selection.resourceId)
   }
  }
- private async current(client:PoolClient,actor:ResourceActor,roleId:string,resourceId:string,editingHead=false):Promise<EmployeeKnowledgeContent>{
-  await this.role(client,actor,roleId,resourceId)
+ private async current(client:PoolClient,actor:ResourceActor,roleId:string,resourceId:string,editingHead=false,selection?:EmployeeKnowledgeReadScope):Promise<EmployeeKnowledgeContent>{
+  await this.role(client,actor,roleId,resourceId,false,selection)
+  if(selection)await this.resources.readFixedMetadataInTransaction(client,actor,resourceId)
   const selected=(await employeeKnowledgeSelections(client,actor.ownerId,roleId,[resourceId])).get(resourceId)
   if(selected?.selection&&!editingHead){
    const selection=selected.selection
@@ -460,18 +467,18 @@ export class EmployeeKnowledgeService{
   const value:EmployeeKnowledgeContent={roleId,resourceId,documentId:baseline?.origin_document_id??fixed.resource.sourceId,knowledgeId:null,title:fixed.resource.title,bodyVersion:1,contentHash:fixed.resource.sourceVersion,bytes:Buffer.byteLength(fixed.text),resource:fixed.resource,origin:{resourceId,sourceId:fixed.resource.sourceId,sourceVersion:fixed.resource.sourceVersion},editing:'fork-on-write',indexState:await this.indexState(client,actor,fixed.resource),markdown:fixed.text,...selected?{selectionRevision:selected.revision,editVersion:1}:{}}
   if(!isEmployeeKnowledgeContent(value))throw corrupt();return value
  }
- async list(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeDocument[]>{
+ async list(actor:ResourceActor,input:unknown,selection?:EmployeeKnowledgeReadScope):Promise<EmployeeKnowledgeDocument[]>{
   const row=exact(input,['roleId','requireReady']);if(!resourceId(row.roleId)||row.requireReady!==undefined&&row.requireReady!==true)throw bad()
   return this.tx(async client=>{
-   const roleId=(row.roleId as string).toLowerCase(),fields=await this.role(client,actor,roleId),values:EmployeeKnowledgeDocument[]=[]
-   const ids=row.requireReady===true?(await resolveRuntimeEmployeeKnowledge(client,actor.ownerId,{id:roleId,knowledge:fields.knowledge,scopes:fields.scopes})).origins:await (async()=>{const removed=await removedEmployeeKnowledgeReferences(client,actor.ownerId,roleId,fields.knowledge);return fields.knowledge.filter(id=>!removed.includes(id))})()
-   for(const resourceId of ids){const {markdown:_,...document}=await this.current(client,actor,roleId,resourceId.toLowerCase());values.push(document)}
+   const roleId=(row.roleId as string).toLowerCase(),fields=await this.role(client,actor,roleId,undefined,false,selection),values:EmployeeKnowledgeDocument[]=[]
+   const ids=selection||row.requireReady===true?(await resolveRuntimeEmployeeKnowledge(client,actor.ownerId,{id:roleId,knowledge:fields.knowledge,scopes:fields.scopes},fields.knowledge,selection?{scopes:actor.scopeIds,omitOtherScopes:true}:undefined)).origins:await (async()=>{const removed=await removedEmployeeKnowledgeReferences(client,actor.ownerId,roleId,fields.knowledge);return fields.knowledge.filter(id=>!removed.includes(id))})()
+   for(const resourceId of ids){const {markdown:_,...document}=await this.current(client,actor,roleId,resourceId.toLowerCase(),false,selection);values.push(document)}
    return values
   })
  }
- async read(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeContent>{
+ async read(actor:ResourceActor,input:unknown,selection?:EmployeeKnowledgeReadScope):Promise<EmployeeKnowledgeContent>{
   const row=target(input,['version']);if(row.version!==undefined&&!resourceVersion(row.version))throw bad()
-  const current=await this.tx(client=>this.current(client,actor,row.roleId,row.resourceId))
+  const current=await this.tx(client=>this.current(client,actor,row.roleId,row.resourceId,false,selection))
   if(row.version===undefined||row.version===current.bodyVersion)return current
   if(!current.knowledgeId)throw new WorkError('teloa/not-found','员工知识固定版本不存在。')
   if((await this.pool.query('select 1 from teloa_employee_knowledge_archives where owner_id=$1 and knowledge_id=$2',[actor.ownerId,current.knowledgeId])).rowCount)return (await this.readArchive(actor,{roleId:row.roleId,resourceId:row.resourceId,archiveId:current.knowledgeId,version:row.version})).document
@@ -480,9 +487,9 @@ export class EmployeeKnowledgeService{
   const fixed=await this.tx(async client=>{const found=(await client.query('select resource_id from teloa_employee_knowledge_versions where owner_id=$1 and role_id=$2 and origin_document_id=$3 and body_version=$4',[actor.ownerId,row.roleId,current.documentId,row.version])).rows[0];if(!found)throw corrupt();const resource=(await this.resources.readFixedInTransaction(client,actor,found.resource_id)).resource;return {resource,indexState:await this.indexState(client,actor,resource)}})
   return {...current,bodyVersion:version.version,contentHash:version.contentHash,bytes:version.bytes,markdown:version.markdown,...fixed}
  }
- async versions(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeVersion[]>{
+ async versions(actor:ResourceActor,input:unknown,selection?:EmployeeKnowledgeReadScope):Promise<EmployeeKnowledgeVersion[]>{
   const row=target(input)
-  return this.tx(async client=>{const current=await this.current(client,actor,row.roleId,row.resourceId);if(!current.knowledgeId)return [{version:1,contentHash:current.contentHash,bytes:current.bytes,createdAt:current.resource.createdAt,resourceId:current.resource.id}]
+  return this.tx(async client=>{const current=await this.current(client,actor,row.roleId,row.resourceId,false,selection);if(!current.knowledgeId)return [{version:1,contentHash:current.contentHash,bytes:current.bytes,createdAt:current.resource.createdAt,resourceId:current.resource.id}]
    const archived=(await client.query('select versions from teloa_employee_knowledge_archives where owner_id=$1 and knowledge_id=$2 and role_id=$3 and origin_resource_id=$4',[actor.ownerId,current.knowledgeId,row.roleId,row.resourceId])).rows[0]
    if(archived)return archived.versions.map((v:Record<string,any>)=>({version:v.body_version,contentHash:v.content_hash,bytes:v.bytes,createdAt:v.created_at,resourceId:v.resource_id}))
    const rows=(await client.query('select * from teloa_employee_knowledge_versions where owner_id=$1 and role_id=$2 and origin_document_id=$3 order by body_version',[actor.ownerId,row.roleId,current.documentId])).rows

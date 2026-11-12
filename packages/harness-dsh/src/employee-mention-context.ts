@@ -1,9 +1,11 @@
 import type {Context} from '@deepseek-ai/cordis'
 import type {Agent} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-tools'
-import {WorkError,roleContextText,type DigitalRole,type EmployeeMentionReference,type TaskToolArgumentRule} from '@teloa/contract'
-import {roleAssignmentText} from './role-conversation-context.ts'
+import {WorkError,roleContextText,parseEmployeeMentions,type DigitalRole,type EmployeeMentionReference,type TaskToolArgumentRule} from '@teloa/contract'
+import {roleAssignmentText,type RoleContextPorts} from './role-conversation-context.ts'
 import {withEmployeeSystemPrompt} from './employee-system-prompt.ts'
+import {createNativeToolPresentationScope,filterNativeToolPresentation} from './tool-presentation-filter.ts'
+import {resolveSessionLineage} from './subagent-lineage.ts'
 import {createUserMessage} from '@deepseek-ai/dsh-llm'
 import {readSessionEvents} from './session-events.ts'
 
@@ -16,6 +18,7 @@ export type EmployeeMentionContextPorts={
  /** 复用指定知识/适用经验/技能和角色grant读口，返回角色与当前actor权限交集。缺端口不能退回主助手能力。 */
  material:(selection:EmployeeMentionSelection,query:string,signal?:AbortSignal)=>Promise<EmployeeMentionMaterial>
  scopeTitle?:(scopeId:string)=>Promise<string|null>
+ methods?:RoleContextPorts['methods']
 }
 const coordination=new Set(['teloa_work_dispatch','teloa_work_status','teloa_work_stop','teloa_work_resume'])
 // 父会话只沟通与交接；真实执行继续原Task/Run，不在无Run的会话复制工具授权链。
@@ -53,12 +56,18 @@ export function employeeMentionToolAllowed(selection:EmployeeMentionSelection,_m
 /** 同父会话的每轮真实员工来源；不改永久岗位关联、不创建Task、不自行批准工具。 */
 export function registerEmployeeMentionContext(ctx:Context,ports:EmployeeMentionContextPorts){
  const texts=new Map<string,string>(),claimed=new WeakMap<Agent,{turn:number;text:string}>(),checks=new WeakMap<Agent,()=>Promise<void>>(),loaded=new WeakMap<Agent,{selection:EmployeeMentionSelection;material:EmployeeMentionMaterial}>()
- const current=async(sessionId:string)=>!texts.has(sessionId)||!await ports.applies(sessionId)?null:ports.resolve(sessionId,texts.get(sessionId)!)
+ const presented=new WeakMap<Agent,EmployeeMentionSelection>()
+ const presentation=createNativeToolPresentationScope(ctx)
+ const current=async(sessionId:string)=>{
+  const text=texts.get(sessionId)
+  return text===undefined||parseEmployeeMentions(text).length===0||!await ports.applies(sessionId)?null:ports.resolve(sessionId,text)
+ }
+ const inherited=async(agent:Agent)=>agent.session.header.origin==='subagent'&&await current(resolveSessionLineage(ctx,agent.session).root.id)!==null
  const offClaim=ctx.on('agent/inbox/claimed',({agent,message,turn})=>{
   if(agent.session.header.origin!=='subagent'&&message.source.kind==='user'){
    const text=message.content.filter(block=>block.type==='text').map(block=>block.text).join('\n'),previous=claimed.get(agent)
    const current={turn,text:previous?.turn===turn?previous.text+'\n'+text:text}
-   claimed.set(agent,current);texts.set(agent.session.id,current.text);loaded.delete(agent);checks.delete(agent)
+   claimed.set(agent,current);texts.set(agent.session.id,current.text);loaded.delete(agent);checks.delete(agent);presented.delete(agent)
   }
  })
  const load=async(agent:Agent,signal?:AbortSignal)=>{
@@ -75,20 +84,28 @@ export function registerEmployeeMentionContext(ctx:Context,ports:EmployeeMention
   if(!agent)return next()
   // 在下一次 prompt 读取历史之前撤回旧材料；材料已撤回而本轮准备失败时也不留旧正文。
   refreshEmployeeMentionSurface(agent)
-  if(agent.session.header.origin==='subagent'||!await ports.applies(agent.session.id))return next()
+  if(agent.session.header.origin==='subagent'){
+   const result=await next()
+   if(!await inherited(agent))return result
+   presentation.ensure(agent)
+   return filterNativeToolPresentation(ctx,result,context,()=>false)
+  }
+  if(!await ports.applies(agent.session.id))return next()
   const result=await next()
   checks.delete(agent)
   const found=await load(agent,context.signal)
   if(!found)return {...result,contexts:[...result.contexts,{name:'teloa/employee-mention',text:'Current turn has no selected employee. Retain the parent conversation identity; earlier mentions are history, not this turn\'s routing or permissions.'}]}
   const {selection,material}=found,{role,scopeId}=selection
   if(result.contexts.some(row=>['teloa/employee-mention','teloa/role-identity','teloa/role-knowledge','teloa/role-experience'].includes(row.name))||['teloa_employee_mention','teloa_employee_identity','teloa_employee_knowledge','teloa_employee_experience'].some(name=>Object.hasOwn(result.variables,name)))throw new WorkError('teloa/conflict','员工上下文来源重叠，请核对原会话，不能覆盖另一员工。')
-  const methods=await roleAssignmentText(agent,role,scopeId,ports.scopeTitle,context.signal)
+  const methods=await roleAssignmentText(agent,role,scopeId,ports.scopeTitle,context.signal,ports.methods)
   const check=async()=>{await selection.assertCurrent();await material.assertCurrent()};await check();checks.set(agent,check)
   // 仅实际进入本轮上下文的知识登记来源；工具发现时的材料预检不登记模型输入。
   await material.recordInput();context.signal?.throwIfAborted()
-  const selected=withEmployeeSystemPrompt(result,'employee')
+  const selected=filterNativeToolPresentation(ctx,withEmployeeSystemPrompt(result,'employee'),context,name=>parentToolVisible(selection,name))
+  presentation.ensure(agent)
+  presented.set(agent,selection)
   const identity=roleContextText(role)+(methods?'\n\n'+methods:'')
-  return {...selected,tools:selected.tools.filter(tool=>parentToolVisible(selection,tool.name)),contexts:[...selected.contexts,
+  return {...selected,contexts:[...selected.contexts,
    {name:'teloa/employee-mention',text:'{{teloa_employee_mention}}'},
    {name:'teloa/role-identity',text:'{{teloa_employee_identity}}'},
    {name:'teloa/role-knowledge',text:'{{teloa_employee_knowledge}}'},
@@ -99,11 +116,13 @@ export function registerEmployeeMentionContext(ctx:Context,ports:EmployeeMention
  const offStream=ctx.on('llm/stream',async function*(options,next){const agent=options.sessionId?ctx.agents.get(options.sessionId):undefined;if(agent)await checks.get(agent)?.();options.signal?.throwIfAborted();yield* next()},{global:true})
  const assertTool=async(exec:{agent?:Agent|undefined;name:string;arguments:unknown;signal:AbortSignal})=>{
   if(!exec.agent)return
+  if(await inherited(exec.agent))throw new WorkError('teloa/forbidden','员工交谈没有可继承的执行授权。请通过正式交办建立工作。')
   const found=await load(exec.agent,exec.signal);if(!found)return
   const {selection,material}=found
+  if(exec.name==='teloa_tools_load'&&presented.get(exec.agent)!==selection)throw new WorkError('teloa/version-conflict','员工工具目录已变化，请重新发起本轮。')
   if(!employeeMentionToolAllowed(selection,material,exec.name,exec.arguments))throw new WorkError('teloa/forbidden','当前员工会话仅支持沟通、发现与正常工作交接；文件、代码、连接器及其他实际执行请通过交办建立独立任务，@员工不会扩大权限。')
  }
  const offPre=ctx.on('tools/pre-execute',async(exec,next)=>{try{await assertTool(exec)}catch(error){return {kind:'deny' as const,reason:error instanceof Error?error.message:'员工权限暂不可核对。'}}return next()},{global:true,prepend:true})
  const offExecute=ctx.on('tools/execute',async(exec,next)=>{await assertTool(exec);return next()},{global:true,prepend:true})
- return {current,dispose:()=>{offClaim();offContext();offStream();offPre();offExecute();texts.clear()}}
+ return {current,dispose:()=>{offClaim();offContext();offStream();offPre();offExecute();presentation.dispose();texts.clear()}}
 }

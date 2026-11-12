@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import {constants,type BigIntStats} from 'node:fs'
 import {lstat,open,realpath} from 'node:fs/promises'
-import {isAbsolute,join,resolve,win32} from 'node:path'
+import {isAbsolute,join,relative,resolve,sep,win32} from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,resourceId,resourceScopes,taskInput} from '@teloa/contract'
@@ -158,6 +158,12 @@ export class AuthorizedLocalMaterialCatalog{
    return {path:join(item.root,item.path),scopeIds:[...item.scopes]}
   })
   assertLease(root);return result
+ }
+ /** 宿主受管文件工具按规范目标查询登记事实。正文仍经资料权限读取。 */
+ async hasRegisteredPath(owner:string,workspaceRoot:string,target:string):Promise<boolean>{
+  const path=relative(workspaceRoot,target).split(sep).join('/')
+  if(!relativeMarkdown(path))return false
+  return !!(await this.pool.query('select 1 from teloa_authorized_local_materials where owner_id=$1 and workspace_root=$2 and relative_path=$3 limit 1',[owner,workspaceRoot,path])).rowCount
  }
  private async readCurrent(id:string,context?:ResourceSourceContext):Promise<SourceReference&{text:string}>{
   const actor=principal(context),uuid=id.startsWith('local_material_')?id.slice('local_material_'.length):''

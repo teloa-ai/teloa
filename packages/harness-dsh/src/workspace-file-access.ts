@@ -10,7 +10,7 @@ import {artifactFileMaxBytes,artifactFilePath,isWorkspaceFileRule,workspaceFileT
 import type {TaskToolPolicy,TaskToolPolicyReader} from './task-tool-guard.ts'
 
 type FileName=typeof workspaceFileToolNames[number]
-type ScopedFileOptions={cwd:string;authorize:(name:FileName|undefined,signal:AbortSignal,path?:string)=>Promise<void>;protectedPath:(path:string)=>boolean;rejectSymlinks?:boolean;verifyRead?:(path:string,bytes:Uint8Array)=>void}
+type ScopedFileOptions={cwd:string;authorize:(name:FileName|undefined,signal:AbortSignal,path?:string)=>Promise<void>;protectedPath:(path:string)=>boolean|Promise<boolean>;rejectSymlinks?:boolean;verifyRead?:(path:string,bytes:Uint8Array)=>void}
 const denied=(reason='文件不在员工获准的当前工作目录范围内。')=>new FsError(reason,'FS_SANDBOX_DENIED')
 
 /** 只发布真实存在的官方文件工具；文件权限不借用原生浏览器或任意参数授权。 */
@@ -44,7 +44,7 @@ export async function createScopedWorkspaceFileSystem(fs:FileSystem,options:Scop
   const target=await fs.resolve(path,{cwd:options.cwd,signal})
   const relative=paths.relative(rootPath,fs.processPath(target)).split(paths.sep).join('/')
   if(!fs.contains(root,target)||!artifactFilePath(relative))throw denied()
-  if(options.protectedPath(fs.processPath(target)))throw denied('文件属于本机凭据保护范围，已拒绝。')
+  if(await options.protectedPath(fs.processPath(target)))throw denied('文件属于受保护的平台配置或登记资料范围，请使用已授权的专用入口。')
   if(options.rejectSymlinks){const lexical=paths.relative(paths.resolve(options.cwd),paths.resolve(options.cwd,path)).split(paths.sep).join('/');if(!artifactFilePath(lexical)||lexical.split('/').some(p=>!p||p==='.'||p==='..'))throw denied();const parts=lexical.split('/');for(let i=1;i<=parts.length;i++){const entry=await fs.lstat(paths.join(options.cwd,...parts.slice(0,i)),{cwd:options.cwd},signal);if(entry&&entry.type!=='file'&&entry.type!=='directory')throw denied('限定文件范围不允许符号链接。')}}
   await options.authorize(name,signal,relative);signal.throwIfAborted();return target
  }
@@ -97,7 +97,7 @@ export type TaskRunWorkspaceFileAccess={
  recheck:(exec:ToolExecution)=>Promise<void>
 }
 /** 以公开 scoped-tool 与隔离服务 API 原样装配官方实现，不复制文件工具或放开其他会话。 */
-export function createTaskRunWorkspaceFileAccess(ctx:Context,cwd:string,readPolicy:TaskToolPolicyReader,protectedPath:(path:string)=>boolean):TaskRunWorkspaceFileAccess{
+export function createTaskRunWorkspaceFileAccess(ctx:Context,cwd:string,readPolicy:TaskToolPolicyReader,protectedPath:ScopedFileOptions['protectedPath']):TaskRunWorkspaceFileAccess{
  const mounts=new WeakMap<NonNullable<ToolExecution['agent']>,{rootId:string;requestId:string;definitions:Map<string,ToolDefinition>}>()
  const checkedCalls=new WeakMap<ToolExecution,{rootId:string;requestId:string;definition:ToolDefinition;permission:FileName;presentation?:{paths:string[];targets:FsTarget[];authorize:ScopedFileOptions['authorize'];verifyRead:NonNullable<ScopedFileOptions['verifyRead']>;argumentsJSON:string}}>()
  const presentMounts=new WeakMap<NonNullable<ToolExecution['agent']>,{rootId:string;requestId:string;definition:ToolDefinition}>()
@@ -224,7 +224,7 @@ export function createTaskRunWorkspaceFileAccess(ctx:Context,cwd:string,readPoli
     const target=await fs.resolve(String((exec.arguments as Record<string,unknown>).file_path),{cwd,signal:exec.signal}),base=await fs.resolve('.',{cwd,signal:exec.signal})
     const paths=/^[A-Za-z]:[\\/]|^\\\\/.test(fs.processPath(base))?win32:posix
     if(hasWorkspacePaths(policy.argumentRules)&&!fileAllowed(policy,exec.name as FileName,paths.relative(fs.processPath(base),fs.processPath(target)).split(paths.sep).join('/')))throw denied('文件真实目标超出本次操作授权路径。')
-    if(!fs.contains(base,target)||!artifactFilePath(paths.relative(fs.processPath(base),fs.processPath(target)).split(paths.sep).join('/'))||protectedPath(fs.processPath(target)))throw denied()
+    if(!fs.contains(base,target)||!artifactFilePath(paths.relative(fs.processPath(base),fs.processPath(target)).split(paths.sep).join('/'))||await protectedPath(fs.processPath(target)))throw denied()
    }catch(error){return error instanceof Error?error.message:'无法核对员工文件范围。'}
   },
   async recheck(exec){

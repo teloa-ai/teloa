@@ -4,7 +4,7 @@ import {withAcceptedInboxErrorFence,taskRunEvidenceProofEnd} from '@teloa/backen
 import {acceptedInboxErrorEvidence} from './task-run-inbox-error.ts'
 import {filterRunToolAssembly,runToolNames as catalogRunToolNames,runToolApplicability,type RunToolApplicability} from './task-run-tool-catalog.ts'
 export type {RunToolApplicability} from './task-run-tool-catalog.ts'
-import {filterToolPresentation} from './tool-presentation-filter.ts'
+import {acquireNativeToolPresentation,filterToolPresentation} from './tool-presentation-filter.ts'
 import {taskRunHasPublicationEvidence} from './task-run-publication.ts'
 import {markSubmissionFailure,type SubmissionPhase,type SubmissionModelStage} from './task-run-submission-diagnostic.ts'
 import {verifiedAnalysisRun} from './task-run-analysis.ts'
@@ -253,7 +253,7 @@ export function restrictRunTools(agent:Pick<Agent,'ctx'>,allowedTools:readonly s
  const keep=runToolNames(allowedTools,applicable)
  const scoped=new Set<string>(teamDelegationTools)
  // PTC 预设在父作用域声明呈现方式；小结不能执行 run_code，只在本 Agent 租用原生呈现。
- const restorePresentation=applicable.digest||applicable.text?agent.ctx.tools.presentAs('native'):undefined
+ const restorePresentation=applicable.digest||applicable.text||applicable.employee?acquireNativeToolPresentation(agent.ctx):undefined
  let lift:(()=>void)|undefined,release:(()=>void)|undefined,denyTextTools:(()=>void)|undefined
  const dispose=()=>{try{release?.()}finally{try{lift?.()}finally{try{denyTextTools?.()}finally{restorePresentation?.()}}}}
  try{
@@ -270,7 +270,7 @@ export function restrictRunTools(agent:Pick<Agent,'ctx'>,allowedTools:readonly s
     contexts:result.contexts.filter(context=>context.name!=='tool:subagent:depth'),
    }
    // 父本地及迟注册工具不受 restrict 的继承过滤约束，最终目录与说明再按同一 Run 白名单收窄。
-   const finalKeep=new Set(keep);if(!applicable.scopedFiles)finalKeep.add('run_code')
+   const finalKeep=new Set(keep);if(!applicable.scopedFiles&&!applicable.employee)finalKeep.add('run_code')
    if(context.scope===agent&&ownsDeliveryReviewToolDefinition(agent))finalKeep.add(deliveryReviewToolName)
    const filtered=filterRunToolAssembly(result,finalKeep,applicable.fileRules)
    // PTC 与其他身份／业务投影取交集，不从 registry 重新引入已被撤下的配置工具。
@@ -616,10 +616,10 @@ export function dshTaskRunPorts(ctx:Context,owner:string,inspect:(sessionId:stri
     // 保留运行期实际呈现的传输身份；复核切到原生模式后不能重猜，也不把传输写回岗位逻辑权限。
     const reviewAllowedTools=Object.freeze((()=>{
      if(!agent.ctx||!(run.executor?.kind==='owner'||requiresGroupDeliveryReview)||!runtimeLinks||!nativeInput?.readReviewState)return []
-     const tools=runToolNames(run.allowedTools,runToolApplicability(run,digest,noTools))
+     const applicable=runToolApplicability(run,digest,noTools),tools=runToolNames(run.allowedTools,applicable)
      tools.delete('run_code')
      const textOnly=noTools||isTextOnlyTaskRun(run)&&!(run.contextMode===runContextMode&&run.knowledge?.length)
-     if(!digest&&!textOnly&&!runToolApplicability(run,digest,noTools).scopedFiles&&agent.ctx.tools.schemas(agent).some(tool=>tool.name==='run_code'))tools.add('run_code')
+     if(!digest&&!textOnly&&!applicable.scopedFiles&&!applicable.employee&&agent.ctx.tools.schemas(agent).some(tool=>tool.name==='run_code'))tools.add('run_code')
      return [...tools]
     })())
     const readExecution=(run.executor?.kind==='owner'||requiresGroupDeliveryReview)&&runtimeLinks&&nativeInput?.readReviewState?async(reviewSignal:AbortSignal):Promise<DeliveryReviewExecutionSnapshot>=>{

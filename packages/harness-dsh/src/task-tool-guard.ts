@@ -12,7 +12,7 @@ import type {SubagentDelegationPorts} from './subagent-delegation.ts'
 import type {TaskRunTeamAccess} from './task-run-team.ts'
 import type {TaskBrowserCleanupAccess} from './task-run-browser.ts'
 import type {TaskRunOrchestrationAccess} from './task-run-orchestration.ts'
-import {delegationToolAllowed,delegationTools,teamDelegationTools,externalEgressToolAllowed,externalEgressTools,mcpResourceToolAllowed,mcpResourceTools,orchestrationToolAllowed,orchestrationTools,subagentTaskToolName,type WebGatePolicy} from './role-tool-grants.ts'
+import {delegationToolAllowed,delegationTools,teamDelegationTools,externalEgressToolAllowed,externalEgressTools,mcpResourceToolAllowed,mcpResourceTools,orchestrationToolAllowed,orchestrationTools,employeeHostToolIssue,subagentTaskToolName,type WebGatePolicy} from './role-tool-grants.ts'
 import {WorkError,webAccessHost,webHostBlocked,type WebAccessKind} from '@teloa/contract'
 import {skillHttpGrantedSkills,skillHttpToolName} from './skill-http-authorization.ts'
 import {applicationCallToolName,skillProgramToolName} from '@teloa/contract'
@@ -24,7 +24,7 @@ import {recheckNativeAutoReviewPermissions} from './native-auto-review-guard.ts'
 import {ownsDeliveryReviewSubmission} from './task-delivery-review.ts'
 export type TaskRunGoalObservationReader=(sessionId:string,events:readonly SessionEvent[])=>Promise<GoalObservationContext|undefined>
 
-export type TaskToolPolicy={allowedTools:readonly string[];nativeRequestId?:string;argumentRules?:readonly TaskToolArgumentRule[];currentArgumentRules?:readonly TaskToolArgumentRule[];interactive?:true;stopRequested?:boolean;textOnly?:boolean;selfAuthorizedTools?:readonly string[]}
+export type TaskToolPolicy={allowedTools:readonly string[];nativeRequestId?:string;argumentRules?:readonly TaskToolArgumentRule[];currentArgumentRules?:readonly TaskToolArgumentRule[];interactive?:true;employee?:true;stopRequested?:boolean;textOnly?:boolean;selfAuthorizedTools?:readonly string[]}
 /** null 仅表示该会话不受任务执行管理；岗位暂停应返回空清单，不能降级为 null。 */
 export type TaskToolPolicyReader=(sessionId:string,signal:AbortSignal)=>Promise<TaskToolPolicy|null>
 /**
@@ -99,6 +99,8 @@ export function registerTaskToolGuard(ctx:Context,readPolicy:TaskToolPolicyReade
   if(ctx.tools.get(exec.name,exec.agent)!==checked.definition)throw Error('编排工具已变更，请重新确认后再试。')
   const policy=await readPolicy(checked.rootId,exec.signal)
   if(checked.policy===null?policy!==null:policy===null||policy.nativeRequestId!==checked.policy.nativeRequestId||policy.stopRequested||!policy.allowedTools.includes(exec.name))throw Error('本次编排授权已变化，请重新确认后再试。')
+  const scopeIssue=policy?.employee?employeeHostToolIssue(exec.name):undefined
+  if(scopeIssue)throw new WorkError('teloa/forbidden',scopeIssue)
   if(policy?.currentArgumentRules!==undefined&&!taskToolArgumentsAllowed(policy.currentArgumentRules,exec.name,exec.arguments))throw Error('编排参数已超出员工当前授权。')
   if(policy?.argumentRules!==undefined&&!taskToolArgumentsAllowed(policy.argumentRules,exec.name,exec.arguments))throw Error('编排参数已超出本次任务授权。')
   exec.signal.throwIfAborted()
@@ -119,6 +121,8 @@ export function registerTaskToolGuard(ctx:Context,readPolicy:TaskToolPolicyReade
   exec.signal.throwIfAborted()
   const policy=await readPolicy(checked.rootId,exec.signal)
   if(!policy||policy.nativeRequestId!==checked.policy.nativeRequestId||policy.stopRequested||!policy.allowedTools.includes(exec.name))throw Error('本次任务授权已变化，请重新确认后再试。')
+  const scopeIssue=policy.employee?employeeHostToolIssue(exec.name):undefined
+  if(scopeIssue)throw new WorkError('teloa/forbidden',scopeIssue)
   if(policy.currentArgumentRules!==undefined&&(exec.name===skillHttpToolName?!skillHttpGrantedSkills(policy.currentArgumentRules).includes(String((exec.arguments as Record<string,unknown>|undefined)?.skill)):!taskToolArgumentsAllowed(policy.currentArgumentRules,exec.name,exec.arguments)))throw Error('工具参数已超出员工当前授权。')
   if(policy.argumentRules!==undefined&&(exec.name===skillHttpToolName?!skillHttpGrantedSkills(policy.argumentRules).includes(String((exec.arguments as Record<string,unknown>|undefined)?.skill)):!taskToolArgumentsAllowed(policy.argumentRules,exec.name,exec.arguments)))throw Error('工具参数已超出本次任务授权。')
   if(ctx.tools.get(exec.name,exec.agent)!==checked.definition)throw Error('任务工具已变更，请重新确认后再试。')
@@ -142,6 +146,8 @@ export function registerTaskToolGuard(ctx:Context,readPolicy:TaskToolPolicyReade
    authorizationStage='cleanup'
    cleanup=await browserCleanup?.consume(exec,policy)??false
    if(cleanup)checkedCleanup.add(exec)
+   const scopeIssue=policy?.employee&&!cleanup?employeeHostToolIssue(exec.name):undefined
+   if(scopeIssue)return {kind:'deny',reason:scopeIssue}
    if(policy?.stopRequested===true&&!cleanup)return {kind:'deny',reason:'本次执行已请求停止，不能继续调用工具。'}
    if(policy?.currentArgumentRules!==undefined&&!cleanup&&exec.name!=='present'&&(exec.name===skillHttpToolName?!skillHttpGrantedSkills(policy.currentArgumentRules).includes(String((exec.arguments as Record<string,unknown>|undefined)?.skill)):!taskToolArgumentsAllowed(policy.currentArgumentRules,exec.name,exec.arguments)))return {kind:'deny',reason:'工具参数超出员工当前授权，不能沿旧任务权限执行。'}
    if(policy!==null&&(!Array.isArray(policy.allowedTools)||policy.allowedTools.some(name=>typeof name!=='string'||!name.trim())))throw Error('invalid policy')

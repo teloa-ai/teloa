@@ -145,5 +145,10 @@ export function registerResources(ctx:Context,projectRoot:string,owner:string,co
     if(!localMaterials)throw new WorkError('teloa/unavailable','本机资料读取边界尚未接入。')
     return localMaterials.fileBoundaries(await human())
   }
-  return {handle,candidates,database:get,human,fileBoundaries,beforeDatabaseClose:shutdown.beforeClose}
+  const registeredMaterialPath=async(root:string,path:string)=>{
+    await get()
+    if(!localMaterials)throw new WorkError('teloa/unavailable','本机资料读取边界尚未接入。')
+    return localMaterials.hasRegisteredPath(owner,root,path)
+  }
+  return {handle,candidates,database:get,human,fileBoundaries,registeredMaterialPath,beforeDatabaseClose:shutdown.beforeClose}
 }

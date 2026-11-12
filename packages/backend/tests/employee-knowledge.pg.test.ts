@@ -46,6 +46,26 @@ async function fixture(){
 }
 const edit=(f:Awaited<ReturnType<typeof fixture>>,extra={})=>({requestId:randomUUID(),roleId:f.roleId,resourceId:f.resource.id,expectedBodyVersion:1,expectedContentHash:f.resource.sourceVersion,markdown:'# 员工校正\n退款期限为 7 天。\n',...extra})
 
+test('跨业务员工的目录和正文按已关联会话业务读取',async()=>{
+ const f=await fixture(),human={...f.actor,scopeIds:['general','security','sales']}
+ async function publish(scope:string,body:string){
+  const sourceId='fixture_'+randomUUID(),sourceVersion=createHash('sha256').update(body).digest('hex')
+  f.fixedSources.set(sourceId,{id:sourceId,title:scope,source:'fixture:scope',version:sourceVersion,bytes:Buffer.byteLength(body),text:body})
+  const draft=await f.resources.create(human,{requestId:randomUUID(),title:scope,sourceId,sourceVersion,scopeIds:[scope]})
+  return f.resources.apply(human,{draftId:draft.id,expectedVersion:draft.version})
+ }
+ const security=await publish('security','security-contents'),sales=await publish('sales','sales-contents')
+ await pool.query("update teloa_roles set definition=definition||jsonb_build_object('scopes',$2::jsonb,'knowledge',$3::jsonb),version=2 where id=$1",[f.roleId,JSON.stringify(['security','sales']),JSON.stringify([f.resource.id,security.id,sales.id])])
+ const actor:ResourceActor={ownerId:human.ownerId,kind:'agent',scopeIds:['general','security']}
+ const selection={roleId:f.roleId,roleVersion:2,scopeId:'security'}
+ assert.deepEqual((await f.service.list(actor,{roleId:f.roleId},selection)).map(row=>row.resourceId),[f.resource.id,security.id])
+ assert.equal((await f.service.read(actor,{roleId:f.roleId,resourceId:security.id},selection)).markdown,'security-contents')
+ for(const operation of ['read','versions'] as const)await assert.rejects(f.service[operation](actor,{roleId:f.roleId,resourceId:sales.id},selection),{code:'teloa/forbidden'})
+ await assert.rejects(f.service.list({...actor,scopeIds:human.scopeIds},{roleId:f.roleId},selection),{code:'teloa/forbidden'})
+ await assert.rejects(f.service.list(actor,{roleId:f.roleId},{...selection,roleVersion:1}),{code:'teloa/forbidden'})
+ assert.deepEqual((await f.service.list({...actor,scopeIds:['general']},{roleId:f.roleId},{...selection,scopeId:null})).map(row=>row.resourceId),[f.resource.id])
+})
+
 function teamKnowledge(revision:TeamConfigurationRevision){
  assert.equal(revision.snapshot.format,'teloa.team-configuration/v3')
  if(revision.snapshot.format!=='teloa.team-configuration/v3')throw Error('missing knowledge layer')

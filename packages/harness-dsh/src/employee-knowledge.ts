@@ -1,12 +1,12 @@
 import {WorkError,isEmployeeKnowledgeDocument,isEmployeeKnowledgeContent,isEmployeeKnowledgeVersion,isEmployeeKnowledgeRevision,isEmployeeKnowledgeArchiveContent,isEmployeeKnowledgeHistory,isEmployeeKnowledgeHistoryCursor,isEmployeeKnowledgeArchiveKind,resourceId,resourceVersion,taskInput,promptFullTextMaxBytes,type EmployeeKnowledgeDocument,type EmployeeKnowledgeContent,type EmployeeKnowledgeVersion,type EmployeeKnowledgeRevision,type EmployeeKnowledgeHistory,type EmployeeKnowledgeArchiveContent,type DigitalRole} from '@teloa/contract'
-import type {ResourceActor} from '@teloa/backend'
+import type {ResourceActor,EmployeeKnowledgeReadScope} from '@teloa/backend'
 
 export const employeeKnowledgeEndpoints=['employee-knowledge/list','employee-knowledge/read','employee-knowledge/versions','employee-knowledge/history','employee-knowledge/readArchive','employee-knowledge/revise','employee-knowledge/restore','employee-knowledge/status'] as const
 export type EmployeeKnowledgeEndpoint=typeof employeeKnowledgeEndpoints[number]
 export type EmployeeKnowledgeServicePort={
- list(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeDocument[]>
- read(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeContent>
- versions(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeVersion[]>
+ list(actor:ResourceActor,input:unknown,selection?:EmployeeKnowledgeReadScope):Promise<EmployeeKnowledgeDocument[]>
+ read(actor:ResourceActor,input:unknown,selection?:EmployeeKnowledgeReadScope):Promise<EmployeeKnowledgeContent>
+ versions(actor:ResourceActor,input:unknown,selection?:EmployeeKnowledgeReadScope):Promise<EmployeeKnowledgeVersion[]>
  history(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeHistory>
  readArchive(actor:ResourceActor,input:unknown):Promise<EmployeeKnowledgeArchiveContent>
  revise(actor:ResourceActor,input:unknown,beforeCommit?:()=>Promise<void>):Promise<EmployeeKnowledgeRevision>

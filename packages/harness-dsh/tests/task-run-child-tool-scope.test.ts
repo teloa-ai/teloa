@@ -21,9 +21,9 @@ async function fixture(withScopeReader=true){
  const options={provider:'offline-never',model:'never'},parent=(await ctx.agents.create({sessionId:SessionId('managed-parent'),agentOptions:options})).agent
  const child=(await ctx.agents.create({sessionId:SessionId('managed-child'),parentAgent:parent,meta:{parentSession:parent.id,origin:'subagent',delegationDepth:1},agentOptions:options})).agent
  for(const name of ['subagent_task','teloa_role_memory_propose','read','bash','write','teloa_business_records_write','teloa_group_attach','teloa_role_day_evidence'])ctx.tools.register(defineTool({name,description:name,parameters:{},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{executions++;throw Error('本测试禁止工具执行')}}))
- let allowed:string[]=['subagent_task'],requestId='original-run',managed=true,scopeAvailable=true,digest=false,group=false,textOnly=false,stopRequested=false
+ let allowed:string[]=['subagent_task'],requestId='original-run',managed=true,scopeAvailable=true,digest=false,group=false,textOnly=false,stopRequested=false,employee=false
  let scopePause:(()=>Promise<void>)|undefined
- const readPolicy=async(id:string)=>id===parent.id&&managed?{allowedTools:[...allowed],nativeRequestId:requestId,textOnly,stopRequested}:null
+ const readPolicy=async(id:string)=>id===parent.id&&managed?{allowedTools:[...allowed],nativeRequestId:requestId,textOnly,stopRequested,...(employee?{employee:true as const}:{})}:null
  const readScope:TaskRunToolScopeReader=async(id,rpcId)=>{
   assert.equal(id,parent.id);const pause=scopePause;scopePause=undefined;await pause?.()
   const groupContext={taskId:'task',groupId:'group',groupVersion:1,roleId:'role',roleVersion:1,grantVersion:1,source:{messageId:'m',rootId:'m',text:'单元资料',createdAt:'2026-10-31T00:00:00Z'},materials:[],files:[]}
@@ -31,8 +31,19 @@ async function fixture(withScopeReader=true){
  }
  registerTaskRunTextScope(ctx,readPolicy,()=>{throw Error('非text子会话不能借用父RPC安装text租约')},withScopeReader?readScope:undefined)
  const assemble=(agent:Agent=child)=>agent.ctx.systemPrompt.assemble({agent,scope:agent})
- return{ctx,parent,child,assemble,setAllowed:(names:string[])=>{allowed=names},setRequest:(value:string)=>{requestId=value},setManaged:(value:boolean)=>{managed=value},setScopeAvailable:(value:boolean)=>{scopeAvailable=value},setDigest:(value:boolean)=>{digest=value},setGroup:(value:boolean)=>{group=value},setTextOnly:(value:boolean)=>{textOnly=value},setStopRequested:(value:boolean)=>{stopRequested=value},delayNextScope:(pause:()=>Promise<void>)=>{scopePause=pause},counts:()=>({models,executions})}
+ return{ctx,parent,child,assemble,setAllowed:(names:string[])=>{allowed=names},setRequest:(value:string)=>{requestId=value},setManaged:(value:boolean)=>{managed=value},setScopeAvailable:(value:boolean)=>{scopeAvailable=value},setDigest:(value:boolean)=>{digest=value},setGroup:(value:boolean)=>{group=value},setTextOnly:(value:boolean)=>{textOnly=value},setStopRequested:(value:boolean)=>{stopRequested=value},setEmployee:()=>{employee=true},delayNextScope:(pause:()=>Promise<void>)=>{scopePause=pause},counts:()=>({models,executions})}
 }
+
+test('员工任务子 Agent 保留已授权文件工具，不能从父授权继承宿主命令',async()=>{
+ const f=await fixture()
+ try{
+  f.setEmployee()
+  f.setAllowed(['bash','read'])
+  const names=(await f.assemble()).tools.map(tool=>tool.name)
+  assert.ok(names.includes('read'))
+  assert.ok(!names.includes('bash'))
+ }finally{await f.ctx.fiber.dispose()}
+})
 
 test('真实SDK child无父本地租约的冷组装按root政策收窄，覆盖child自有及迟注册schema',async()=>{
  const f=await fixture()

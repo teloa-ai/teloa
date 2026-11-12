@@ -643,7 +643,7 @@ test('停止意图落库后立即拒绝新工具，等待实际终止期间与�
  assert.deepEqual((await service.toolPolicy(owner,{sessionId:run.sessionId}))?.allowedTools,['read_evidence'])
  const stopped=await service.requestStop(owner,{runId:run.id})
  assert.notEqual(stopped.state,'ended','停止请求不能伪造运行已结束')
- const expected={allowedTools:[],nativeRequestId:run.nativeRequestId,stopRequested:true}
+ const expected={allowedTools:[],nativeRequestId:run.nativeRequestId,employee:true,stopRequested:true}
  assert.deepEqual(await service.toolPolicy(owner,{sessionId:run.sessionId}),expected)
  const rebuilt=new TaskRunService(pool,identity,inspect,{allowedTools:['write_action']})
  assert.deepEqual(await rebuilt.toolPolicy(owner,{sessionId:run.sessionId}),expected)
@@ -656,7 +656,7 @@ test('停止仍提供固定关闭参数证据，空执行清单阻止模型继�
  const run=await service.prepare(owner,command)
  await service.claim(owner,{runId:run.id});await service.requestStop(owner,{runId:run.id})
  const stopped=await service.toolPolicy(owner,{sessionId:run.sessionId})
- assert.deepEqual(stopped,{allowedTools:[],nativeRequestId:run.nativeRequestId,stopRequested:true,argumentRules:rules})
+ assert.deepEqual(stopped,{allowedTools:[],nativeRequestId:run.nativeRequestId,employee:true,stopRequested:true,argumentRules:rules})
  const rebuilt=new TaskRunService(pool,identity,inspect,{allowedTools:[]})
  assert.deepEqual(await rebuilt.toolPolicy(owner,{sessionId:run.sessionId}),stopped)
 })
@@ -1083,7 +1083,7 @@ test('群执行上下文进入固定输入，授权版本改变后领取和工�
  current={...context,grantVersion:2}
  await assert.rejects(service.skillScope(f.owner,{sessionId:run.sessionId}),{code:'teloa/version-conflict'})
  await assert.rejects(service.executionScope(f.owner,{runId:run.id}),{code:'teloa/version-conflict'})
- assert.deepEqual(await service.toolPolicy(f.owner,{sessionId:run.sessionId}),{allowedTools:[],nativeRequestId:run.nativeRequestId})
+ assert.deepEqual(await service.toolPolicy(f.owner,{sessionId:run.sessionId}),{allowedTools:[],nativeRequestId:run.nativeRequestId,employee:true})
 })
 
 test('本期之前落库的群 Run（input_text 没有 groupReference）仍能 read、能 list、能 claim',async()=>{

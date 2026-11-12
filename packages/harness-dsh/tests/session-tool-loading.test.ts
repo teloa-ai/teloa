@@ -21,6 +21,9 @@ import {registerCapabilityDraftTools} from '../src/capability-draft-tools.ts'
 import {registerMethodReuseTools} from '../src/method-reuse-tools.ts'
 import {registerPlanTools} from '../src/plan-tools.ts'
 import {registerLibraryTools} from '../src/library-tools.ts'
+import {registerEmployeeConversationTools} from '../src/employee-conversation-tools.ts'
+import {readWorkConversationIdentity} from '../src/role-conversation-context.ts'
+import type {DigitalRole} from '@teloa/contract'
 
 class Adapter extends LlmAdapter{
  readonly requests:GenerateOptions[]=[]
@@ -63,6 +66,49 @@ async function setup(t:TestContext,options:{loading?:boolean;sessionId?:string;r
 const names=(request:GenerateOptions|undefined)=>(request?.tools??[]).map(tool=>tool.name).sort()
 const system=(request:GenerateOptions)=>JSON.stringify(request.messages.filter(message=>message.role==='system'))
 const results=(agent:Agent)=>JSON.stringify(agent.session.snapshotEvents().filter(event=>event.type==='tool/result'))
+
+test('员工会话的实际模型、发现回执和原生调用共用绑定范围',async t=>{
+ const f=await setup(t,{loading:false}),sessionId=f.agent.id,stamp='2026-11-12T00:00:00.000Z'
+ const role:DigitalRole={id:'62c94bd6-955f-4d22-9e07-93d4ba052942',ownerId:'owner',name:'值班员工',kind:'employee',version:1,state:'active',scopes:['soc'],skills:['triage'],knowledge:[],duty:'研判',dataScope:'已授权资料',executionScope:'按任务授权',createdAt:stamp,updatedAt:stamp}
+ const binding={id:'conversation',ownerId:role.ownerId,sessionId,status:'ready' as const}
+ const link={kind:'role' as const,objectId:role.id,sessionId,conversationId:binding.id,scopeId:'soc',active:true}
+ const off=registerEmployeeConversationTools(f.ctx,async id=>id===sessionId?{kind:'role',binding,link,role}:null)
+ t.after(off)
+ const knowledge='teloa_employee_knowledge_list'
+ f.ctx.tools.register(defineTool({name:knowledge,description:'List the current employee documents',parameters:{},output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},execute:async()=>{f.executed.push(knowledge);return 'bound-documents'}}))
+ f.install()
+ f.adapter.scripts.push(call(toolLoaderName,{names:['bash']}),call(toolLoaderName,{names:[knowledge]}),call(knowledge,{}),call('bash',{}),text)
+ await f.send()
+ assert.deepEqual(names(f.adapter.requests[0]),['skill',toolLoaderName])
+ assert.ok(f.adapter.requests.some(request=>names(request).includes(knowledge)))
+ assert.ok(f.adapter.requests.every(request=>!names(request).includes('read')&&!names(request).includes('bash')&&!names(request).includes('teloa_employees_create')))
+ assert.doesNotMatch(system(f.adapter.requests[0]!),/项目工具规则/)
+ assert.match(results(f.agent),/outside this conversation/)
+ assert.deepEqual(f.executed,[knowledge])
+ const child=(await f.ctx.agents.create({sessionId:SessionId('employee-direct-child'),parentAgent:f.agent,meta:{parentSession:sessionId,origin:'subagent',delegationDepth:1},agentOptions:{provider:'capture',model:'model'}})).agent
+ assert.deepEqual((await f.ctx.systemPrompt.assemble({agent:child,scope:child})).tools,[])
+ const result=await f.ctx.tools.execute({agent:child,name:knowledge,arguments:{},callId:ToolCallId('child-knowledge'),signal:AbortSignal.timeout(5000)})
+ assert.equal(result.isError,true)
+ assert.deepEqual(f.executed,[knowledge])
+})
+
+test('仅关联任务而未进入运行的会话不借用本人命令或发现入口',async t=>{
+ const f=await setup(t,{loading:false}),sessionId=f.agent.id
+ let sourceOnly=false
+ t.after(registerEmployeeConversationTools(f.ctx,id=>readWorkConversationIdentity({
+  owner:'owner',conversation:async id=>({id:'conversation',ownerId:'owner',sessionId:id,status:'ready'}),
+  requestedRoleId:async()=>null,role:async()=>null,
+  links:async id=>id===sessionId?[{kind:'task',objectId:'task',conversationId:'conversation',sessionId:id,scopeId:'soc',active:true,sourceOnly}]:[],
+ },id)))
+ f.install()
+ f.adapter.scripts.push(call('bash',{}),text);await f.send()
+ assert.deepEqual(names(f.adapter.requests[0]),[])
+ assert.deepEqual(f.executed,[])
+ sourceOnly=true
+ f.adapter.scripts.push(call('bash',{}),text);await f.send()
+ assert.ok(f.adapter.requests.some(request=>names(request).includes(toolLoaderName)))
+ assert.deepEqual(f.executed,['bash'])
+})
 
 test('加载器静态模型说明统一英文，中文类别别名仍能发现全英文工具且不进入提示词',async t=>{
  for(const [query,expected] of [['文件与命令','bash'],['员工与团队','teloa_employees_create'],['资料库','teloa_library_save']]){

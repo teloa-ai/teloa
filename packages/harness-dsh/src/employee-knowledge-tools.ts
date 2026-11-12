@@ -20,6 +20,7 @@ const definitions=[
  {name:'teloa_employee_knowledge_status',operation:'status',description:'按原 requestId 查询一次员工知识编辑或恢复的真实回执。结果未知时核对原请求，避免创建重复版本。',parameters:{requestId:field}},
 ] as const
 export const employeeKnowledgeToolNames=definitions.map(row=>row.name)
+export const employeeKnowledgeReadToolNames=definitions.filter(row=>row.operation==='list'||row.operation==='read'||row.operation==='versions').map(row=>row.name)
 const archiveManagement=(operation:string)=>operation==='history'||operation==='readArchive'
 export const employeeKnowledgeManagementToolNames=definitions.filter(row=>row.operation==='revise'||row.operation==='restore'||archiveManagement(row.operation)).map(row=>row.name)
 export type EmployeeKnowledgeToolsPorts=Pick<ConversationInstructionMutationInput,'owner'|'conversation'|'readTaskPolicy'>&{
@@ -59,14 +60,17 @@ export function registerEmployeeKnowledgeTools(ctx:Context,ports:EmployeeKnowled
   if(boundRole!==null&&row.roleId!==undefined&&row.roleId!==boundRole)throw new WorkError('teloa/forbidden','员工单聊只能读取当前员工的知识资料。')
   const human=await ports.humanActor()
   if(human.ownerId!==auth.instruction.ownerId||human.kind!=='human')throw new WorkError('teloa/forbidden','本人知识身份不一致。')
-  const scopeIds=auth.management?[auth.management.scope]:auth.employee!.role.scopes
-  if(scopeIds.some(scope=>!human.scopeIds.includes(scope)))throw new WorkError('teloa/forbidden','员工资料超出本人当前范围。')
+  const employee=auth.employee
+  const scope=employee?.link.scopeId??(employee?.role.scopes.length===1?employee.role.scopes[0]:undefined)
+  const scopeIds=auth.management?[auth.management.scope]:[...new Set([...(human.scopeIds.includes('general')?['general']:[]),...(scope?[scope]:[])])]
+  if(!scopeIds.length||scopeIds.some(scope=>!human.scopeIds.includes(scope)))throw new WorkError('teloa/forbidden','员工资料超出本人当前范围。')
   if(row.roleId!==undefined){
    const role=await employeeKnowledgeRole(auth.instruction.ownerId,row.roleId as string,ports.role)
-   if(role.scopes.some(scope=>!scopeIds.includes(scope)))throw new WorkError('teloa/forbidden','员工资料超出当前业务范围。')
+   if(!employee&&role.scopes.some(scope=>!scopeIds.includes(scope)))throw new WorkError('teloa/forbidden','员工资料超出当前业务范围。')
    if(write)assertManagedRoleScope(role,auth.management!.scope)
   }
-  return {actor:{...human,kind:write||archive?'human' as const:'agent' as const,scopeIds:[...scopeIds]},boundRole}
+  const selection=employee?{roleId:employee.role.id,roleVersion:employee.role.version,scopeId:employee.link.scopeId}:undefined
+  return {actor:{...human,kind:write||archive?'human' as const:'agent' as const,scopeIds:[...scopeIds]},boundRole,selection}
  }
  for(const definition of definitions)ctx.tools.register(defineTool({...definition,parameters:definition.parameters as ParameterSchemaSpec,output:{schema:{type:'string'} as const,render:(_args:unknown,value:string)=>[{type:'text' as const,text:value}]},execute:async(args,exec)=>{
   const write=definition.operation==='revise'||definition.operation==='restore',archive=archiveManagement(definition.operation),auth=await authorize(exec,write,archive);same(checked.get(exec),auth)
@@ -79,7 +83,10 @@ export function registerEmployeeKnowledgeTools(ctx:Context,ports:EmployeeKnowled
    exec.signal.throwIfAborted()
   }
   await assertCurrent()
-  const value=definition.operation==='revise'||definition.operation==='restore'?await service[definition.operation](actor,row,assertCurrent):await service[definition.operation](actor,row)
+  const operation=definition.operation
+  const value=operation==='revise'||operation==='restore'?await service[operation](actor,row,assertCurrent):
+   operation==='list'||operation==='read'||operation==='versions'?await service[operation](actor,row,fixed.selection):
+   await service[operation](actor,row)
   await assertCurrent()
   verifyEmployeeKnowledgeResult(definition.operation,value,row,actor.ownerId,actor.scopeIds)
   if(definition.operation==='status'&&value!==null&&boundRole!==null&&(value as {document:{roleId:string}}).document.roleId!==boundRole)throw new WorkError('teloa/forbidden','该编辑回执不属于当前员工。')

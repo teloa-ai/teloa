@@ -25,6 +25,22 @@ test('官方受限 FS 在实际读写和编辑处再次核对当前工作目录�
  await assert.rejects(f.scoped.writeText(target,'denied',undefined,signal),/撤销/)
  assert.equal(await readFile(join(f.cwd,'outputs/result.txt'),'utf8'),'edited')
 })
+test('登记资料在实际读取、编辑和写入前复核，文件别名没有独立许可',async t=>{
+ const f=await fixture(t),signal=AbortSignal.timeout(5000),path=join(f.cwd,'source.md')
+ await writeFile(path,'controlled source')
+ const real=await realpath(path)
+ let registered=false
+ const fs=await createScopedWorkspaceFileSystem(f.ctx.fs,{cwd:f.cwd,authorize:async()=>{},protectedPath:async target=>registered&&target===real})
+ const target=await fs.resolve('source.md',{cwd:f.cwd,signal})
+ assert.equal(await fs.readText(target,signal),'controlled source')
+ registered=true
+ await symlink(path,join(f.cwd,'alias.md'))
+ await assert.rejects(fs.resolve('alias.md',{cwd:f.cwd,signal}),/登记资料/)
+ await assert.rejects(fs.readText(target,signal),/登记资料/)
+ await assert.rejects(fs.editText(target,{oldString:'controlled',newString:'changed'},undefined,signal),/登记资料/)
+ await assert.rejects(fs.writeText(target,'changed',undefined,signal),/登记资料/)
+ assert.equal(await readFile(path,'utf8'),'controlled source')
+})
 test('工作目录外链、相同前缀兄弟目录、嵌套敏感目录与凭据别名均不能读取或写入',async t=>{
  const f=await fixture(t),signal=AbortSignal.timeout(5000)
  await writeFile(join(f.outside,'secret.txt'),'outside');await symlink(f.outside,join(f.cwd,'external'))

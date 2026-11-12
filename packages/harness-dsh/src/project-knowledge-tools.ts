@@ -2,6 +2,7 @@ import type {Context} from '@deepseek-ai/cordis'
 import {defineTool,type ToolExecution,type PreToolDecision} from '@deepseek-ai/dsh-tools'
 import {WorkError,projectKnowledgeToolNames,projectKnowledgeListInput,projectKnowledgeReadInput,projectArtifactReadInput,projectKnowledgeSearchInput,projectKnowledgeNotice} from '@teloa/contract'
 import type {ProjectKnowledgeService,ProjectRuntimePrepared} from '@teloa/backend'
+import {filterToolPresentation} from './tool-presentation-filter.ts'
 
 type Binding={owner:string;service:ProjectKnowledgeService;prepared:ProjectRuntimePrepared}
 export function registerProjectKnowledgeTools(ctx:Context,resolve:(sessionId:string)=>Promise<Binding|null>,checkText:(text:string)=>void){
@@ -31,8 +32,7 @@ export function registerProjectKnowledgeTools(ctx:Context,resolve:(sessionId:str
  const offPrompt=ctx.on('system-prompt/assemble',async(_assembly,context,next)=>{
   const assembly=await next(),value=context.agent?await resolve(context.agent.id):null
   if(value?.prepared.binding.projectId&&value.prepared.binding.sessionId===context.agent?.id)return assembly
-  const keep=(name:string)=>!(projectKnowledgeToolNames as readonly string[]).includes(name.match(/^tool:([^:]+)/)?.[1]??name)
-  return {...assembly,tools:assembly.tools.filter(tool=>keep(tool.name)),sections:assembly.sections.filter(section=>keep(section.name)),contexts:assembly.contexts.filter(item=>keep(item.name))}
+  return filterToolPresentation(ctx,assembly,context,name=>!(projectKnowledgeToolNames as readonly string[]).includes(name))
  },{prepend:true})
  const offExecute=ctx.on('tools/pre-execute',async(exec,next):Promise<PreToolDecision>=>{
   if(!(projectKnowledgeToolNames as readonly string[]).includes(exec.name))return next()

@@ -12,7 +12,7 @@ import {roleToolApprovalContextName,roleToolApprovalFacts} from './role-tool-app
 declare module '@deepseek-ai/dsh-llm'{interface MessageSourceMap{'runtime-context':{kind:'runtime-context'}&ContextFormed}}
 
 type Binding=Pick<Conversation,'id'|'ownerId'|'sessionId'|'purpose'>&{status:'ready'}
-type Link={kind:'role'|'task';objectId:string;conversationId:string;sessionId:string;scopeId:string|null;active:boolean}
+type Link={kind:'role'|'task';objectId:string;conversationId:string;sessionId:string;scopeId:string|null;active:boolean;sourceOnly?:boolean}
 export type RoleMethodCatalog={complete:boolean;skills:readonly {name:string;description:string;invocation:{modelInvocable:boolean}}[]}
 export type RoleContextPorts={
  owner:string
@@ -31,8 +31,9 @@ export type RoleContextPorts={
  memoryEnabled?:(sessionId:string)=>Promise<boolean>
 }
 
-/** 从实际本人会话和唯一岗位关联解析身份；模型不能指定 roleId 或 scope。 */
-export async function readRoleConversationIdentity(ports:Pick<RoleContextPorts,'owner'|'conversation'|'requestedRoleId'|'links'|'role'>,sessionId:string){
+type IdentityPorts=Pick<RoleContextPorts,'owner'|'conversation'|'requestedRoleId'|'links'|'role'>
+/** 从本人会话与持久关联解析普通会话中的工作身份。TaskRun 由实际运行策略负责。 */
+export async function readWorkConversationIdentity(ports:IdentityPorts,sessionId:string){
  let binding:Binding
  try{binding=await ports.conversation(sessionId)}catch(error){
   if(!(error instanceof WorkError)||error.code!=='teloa/not-bound')throw error
@@ -40,7 +41,7 @@ export async function readRoleConversationIdentity(ports:Pick<RoleContextPorts,'
   // 仅缺失可判为不适用，待就绪、他人归属或存储故障仍原样拒绝。
   let requested:string|null=null
   try{requested=await ports.requestedRoleId(sessionId)}catch(cause){if(!(cause instanceof WorkError)||cause.code!=='teloa/not-bound')throw cause}
-  if(requested!==null||(await ports.links(sessionId)).some(link=>link.kind==='role'&&link.active))throw new WorkError('teloa/forbidden','岗位会话缺少本人绑定。')
+  if(requested!==null||(await ports.links(sessionId)).some(link=>link.active&&(link.kind==='role'||!link.sourceOnly)))throw new WorkError('teloa/forbidden','工作会话缺少本人绑定。')
   return null
  }
  if(binding.ownerId!==ports.owner||binding.sessionId!==sessionId||binding.status!=='ready')throw new WorkError('teloa/forbidden','岗位会话归属无法核对。')
@@ -48,10 +49,21 @@ export async function readRoleConversationIdentity(ports:Pick<RoleContextPorts,'
  const [requested,allLinks]=await Promise.all([ports.requestedRoleId(sessionId),ports.links(sessionId)]),links=allLinks.filter(link=>link.kind==='role'&&link.active)
  if(links.length>1)throw new WorkError('teloa/storage-corrupt','同一会话存在多个岗位关联。')
  const link=links[0]
- if(!link){if(requested!==null)throw new WorkError('teloa/conflict','岗位会话关联已变化。');return null}
+ if(!link){
+  if(requested!==null)throw new WorkError('teloa/conflict','岗位会话关联已变化。')
+  if(allLinks.some(value=>value.kind==='task'&&!value.sourceOnly))return {kind:'task' as const,binding}
+  return null
+ }
  if(link.sessionId!==sessionId||link.conversationId!==binding.id||requested!==null&&requested!==link.objectId)throw new WorkError('teloa/forbidden','岗位会话身份不一致。')
  const role=await ports.role(link.objectId)
  if(!role||role.id!==link.objectId||role.ownerId!==ports.owner||role.state==='retired'||link.scopeId!==null&&!role.scopes.includes(link.scopeId))throw new WorkError('teloa/forbidden','员工状态或业务范围已变化。')
+ return {kind:'role' as const,binding,link,role}
+}
+
+export async function readRoleConversationIdentity(ports:IdentityPorts,sessionId:string){
+ const identity=await readWorkConversationIdentity(ports,sessionId)
+ if(identity?.kind!=='role')return null
+ const {binding,link,role}=identity
  return {binding,link,role}
 }
 
