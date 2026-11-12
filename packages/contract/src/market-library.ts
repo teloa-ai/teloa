@@ -115,7 +115,7 @@ export function readMarketEmployeeTemplateChoices(input:unknown,entryIds:readonl
  if(new Set(choices.map(item=>item.entryId)).size!==choices.length)throw bad()
  return choices
 }
-function readMarketEmployeeTemplateChange(input:unknown):MarketEmployeeTemplateChange{
+export function readMarketEmployeeTemplateChange(input:unknown):MarketEmployeeTemplateChange{
  const {roleId,name,dependenciesChanged,mayPause,fields,knowledgeDocuments}=object(input,['roleId','name','dependenciesChanged','mayPause','fields','knowledgeDocuments'])
  if(!uuid(roleId)||typeof name!=='string'||!name.trim()||name.length>80||typeof dependenciesChanged!=='boolean'||typeof mayPause!=='boolean'||
   !Array.isArray(fields)||fields.length>marketEmployeeTemplateFields.length)throw bad()

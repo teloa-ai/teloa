@@ -1,10 +1,11 @@
 import {useState,useSyncExternalStore} from 'react'
-import type {BusinessScopeLabel,MarketEmployeeTemplateChoice,MarketEmployeeTemplateField,MarketTeamAdoptionReceipt,MarketKnowledgePreparationReceipt,MarketLibraryEntry,MarketTeamResourcePreview} from '@teloa/contract'
+import type {BusinessScopeLabel,MarketEmployeeTemplateChoice,MarketTeamAdoptionReceipt,MarketKnowledgePreparationReceipt,MarketLibraryEntry,MarketTeamResourcePreview} from '@teloa/contract'
 import type {MarketLibraryApi} from './market-library-api.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import {useCollectionWindow} from './collection-window.js'
 import {CollectionFooter} from './CollectionFooter.js'
+import {EmployeeTemplateDifferences} from './EmployeeTemplateDifferences.js'
 import css from './MarketLibraryInstall.module.css'
 
 type Common={api:MarketLibraryApi;entries:readonly MarketLibraryEntry[];spaces:readonly BusinessScopeLabel[]}
@@ -41,8 +42,6 @@ function Preparation(props:Props&{label:string}){
  const chosen=entries.length===1?[entries[0]!.id]:selected.filter(id=>entries.some(entry=>entry.id===id))
  const conflicts=review?.items.filter(item=>item.employeeChange?.fields.some(field=>field.change==='conflict'))??[]
  const decisions=conflicts.flatMap(item=>employeeChoices[item.entryId]?[{entryId:item.entryId,choice:employeeChoices[item.entryId]!}]:[])
- const fieldLabels:Record<MarketEmployeeTemplateField,string>={name:c('姓名','Name'),avatarKey:c('头像','Avatar'),duty:c('工作职责','Duty'),
-  dataScope:c('资料范围','Data scope'),executionScope:c('执行范围','Execution scope'),responsibility:c('职责规则','Responsibilities'),runtimeConfig:c('运行配置','Runtime configuration')}
  const window=useCollectionWindow(entries,entry=>entry.id)
  const run=async(retry=false)=>{
   setError(undefined);setResult(undefined)
@@ -98,11 +97,7 @@ function Preparation(props:Props&{label:string}){
       <small>{c('沿用员工','Existing employee')} · {item.employeeChange.name}</small>
       {item.employeeChange.dependenciesChanged&&<small>{c('请核对新版的关联资源。','Review the dependencies in this version.')}</small>}
       {item.employeeChange.mayPause&&<small>{c('换版后可能需要准备并重新启用员工。','This change may require preparation before the employee can be enabled again.')}</small>}
-      {item.employeeChange.fields.map(field=><dl className={css.templateDifference} key={field.field}>
-       <dt>{fieldLabels[field.field]} · {field.change==='conflict'?c('需要选择','Choice required'):field.change==='keep-local'?c('保留当前定制','Keep customization'):c('随模板更新','Update from template')}</dt>
-       <dd><small>{c('当前配置','Current')}</small><span>{field.current||'—'}</span></dd>
-       <dd><small>{c('所选模板','Selected template')}</small><span>{field.candidate||'—'}</span></dd>
-      </dl>)}
+      <EmployeeTemplateDifferences fields={item.employeeChange.fields}/>
       {!!item.employeeChange.knowledgeDocuments?.length&&<details>
        <summary>{c('换版时归档的知识副本','Knowledge copies archived on change')} {item.employeeChange.knowledgeDocuments.length}</summary>
        {item.employeeChange.knowledgeDocuments.map((document,index)=><small key={index}>{document.title}</small>)}

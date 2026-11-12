@@ -87,7 +87,7 @@ async function fixture(t:TestContext,local=false,versioned=false){
  const market=new MarketContentStore(pool,identity),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity)
  const loads:IndustryLoadService=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),undefined,{
   applyTemplateInTransaction:(db,actor,input,outer)=>employees.applyTemplateInTransaction(db,actor,input,outer),
-  applyMarketTemplateInTransaction:(db,actor,change,outer)=>employees.applyMarketTemplateInTransaction(db,actor,change,lifecycle,outer),
+  applyEmployeeTemplateInTransaction:(db,actor,change,outer)=>employees.applyEmployeeTemplateInTransaction(db,actor,change,lifecycle,outer),
  })
  const employees:IndustryRoleService=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>{throw Error('该团队没有知识来源')}},roles)
  const source=new SkillInstallSource(market,loads),files=new ManagedSkillFiles(join(root,'skills'),directory=>inspectNativeSkillDirectory(ctx,directory),()=>{}),installations=new SkillInstallationService(pool,identity,source,files)

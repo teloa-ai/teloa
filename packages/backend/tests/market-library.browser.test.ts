@@ -180,7 +180,7 @@ test('市场安装后批量采用员工模板，恢复原请求并按目标业�
  const market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity,listMarketLibraryAdoptions)
  const loads:IndustryLoadService=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),undefined,{
   applyTemplateInTransaction:(db,actor,input,outer)=>employees.applyTemplateInTransaction(db,actor,input,outer),
-  applyMarketTemplateInTransaction:(db,actor,change,outer)=>employees.applyMarketTemplateInTransaction(db,actor,change,lifecycle,outer),
+  applyEmployeeTemplateInTransaction:(db,actor,change,outer)=>employees.applyEmployeeTemplateInTransaction(db,actor,change,lifecycle,outer),
  }),handler=createMarketLibraryHandler(owner,async()=>library,async()=>loads)
  const space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
  await BusinessScopeService.ensure(pool,owner,{scope:'audit',title:'审计团队',kind:'domain',spaceId:space.id})

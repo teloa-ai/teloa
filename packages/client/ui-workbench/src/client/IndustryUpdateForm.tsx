@@ -1,6 +1,6 @@
 import {ArrowRight} from 'lucide-react'
 import {useEffect,useRef,useState} from 'react'
-import {industryUpdateResourceOptions,industrySkillUpgradeFromError,industryApplicationUpgradeFromError,industryConfigurationUpgradeFromError,type IndustryApplicationUpgradePreview,type IndustrySkillUpgradePreview,type IndustryUpdateChoices,type IndustryConfigurationUpgradePreview,type IndustryConfigurationChoices} from '@teloa/contract'
+import {industryEmployeeTemplateSuccessors,industryEmployeeUpgradeFromError,industryUpdateResourceOptions,industrySkillUpgradeFromError,industryApplicationUpgradeFromError,industryConfigurationUpgradeFromError,type IndustryApplicationUpgradePreview,type IndustrySkillUpgradePreview,type IndustryEmployeeUpgradePreview,type IndustryUpdateChoices,type IndustryConfigurationUpgradePreview,type IndustryConfigurationChoices} from '@teloa/contract'
 import {industryUpdateSubmission} from './industry-update-plan.js'
 import type {IndustryLocalRole,IndustryUpdateContext,IndustryUpdateDiff} from './industry-update.js'
 import type {IndustryLoadRecord,IndustryLoadUpgrade,IndustryLoadUpgradeInput} from './industry-load-api.js'
@@ -15,6 +15,7 @@ import {KnowledgeResetConfirmation} from './KnowledgeResetConfirmation.js'
 import {IndustrySkillUpgradeReview} from './IndustrySkillUpgradeReview.js'
 import {IndustryApplicationUpgradeReview} from './IndustryApplicationUpgradeReview.js'
 import {IndustryConfigurationUpgradeReview} from './IndustryConfigurationUpgradeReview.js'
+import {IndustryEmployeeUpgradeReview} from './IndustryEmployeeUpgradeReview.js'
 
 const sections=[['relations','market.industry.update.relations'],['entrypoints','market.industry.update.entrypoints'],['positioning','market.industry.update.positioning']] as const
 /**
@@ -29,17 +30,23 @@ const templateReplayable=(role:IndustryLocalRole)=>role.state!=='missing'&&role.
  */
 export function IndustryUpdateForm({context,record,baseline,candidate,diff,saved,upgrade}:{context:IndustryUpdateContext;record:IndustryLoadRecord;baseline:MarketItem;candidate:MarketItem;diff:IndustryUpdateDiff;saved:IndustryLoadUpgrade|undefined;upgrade:(input:IndustryLoadUpgradeInput)=>Promise<void>}){
  const {locale,t}=useI18n(),labels={keep:t('market.industry.update.keepResource'),candidate:t('market.industry.update.useCandidate'),detach:t('market.industry.update.detach'),skip:t('market.industry.update.skip'),'keep-local':t('market.industry.update.keepLocal'),'use-template':t('market.industry.update.useTemplate')}
- const knowledgeChoices=Object.fromEntries(diff.resources.filter(row=>row.kind==='knowledge'&&row.change!=='unchanged').map(row=>[row.id,row.change==='removed'?'skip':'candidate'])) as IndustryUpdateChoices['resources']
- const [choices,setChoices]=useState<IndustryUpdateChoices>({resources:knowledgeChoices,roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'})
+ const targetManifest=candidate.manifest,employeeReview=isIndustryManifest(targetManifest)&&targetManifest.format==='teloa.business-package/v5'
+ const employeeSuccessors=employeeReview&&isIndustryManifest(baseline.manifest)?industryEmployeeTemplateSuccessors(baseline.manifest,targetManifest):undefined
+ const [choices,setChoices]=useState<IndustryUpdateChoices>(()=>({resources:Object.fromEntries(diff.resources.flatMap(row=>{
+  if(row.change==='unchanged')return []
+  if(row.kind==='knowledge')return [[row.id,row.change==='removed'?'skip':'candidate'] as const]
+  if(employeeReview&&row.kind==='role'&&(row.change!=='removed'||employeeSuccessors?.has(row.id)))return [[row.id,row.change==='removed'?'skip':'candidate'] as const]
+  return []
+ })),roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'}))
  const [error,setError]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false)
- const [review,setReview]=useState<{key:string;input:IndustryLoadUpgradeInput}&({kind:'knowledge';preview:KnowledgeResetPreview}|{kind:'skills';preview:IndustrySkillUpgradePreview}|{kind:'applications';preview:IndustryApplicationUpgradePreview}|{kind:'configuration';preview:IndustryConfigurationUpgradePreview})>()
+ const [review,setReview]=useState<{key:string;input:IndustryLoadUpgradeInput}&({kind:'knowledge';preview:KnowledgeResetPreview}|{kind:'skills';preview:IndustrySkillUpgradePreview}|{kind:'applications';preview:IndustryApplicationUpgradePreview}|{kind:'configuration';preview:IndustryConfigurationUpgradePreview}|{kind:'employees';preview:IndustryEmployeeUpgradePreview})>()
  const selectionKey=JSON.stringify([record.id,record.mappingHash,candidate.contentStorage?.contentId,candidate.packageContent?.hash,candidate.packageContent?.manifestPath,choices]),selection=useRef(selectionKey);selection.current=selectionKey
  useEffect(()=>{setReview(undefined)},[selectionKey])
  const change=(next:IndustryUpdateChoices)=>{setChoices(next);setConfirmed(false);setError('');setReview(undefined)}
- const local=diff.localRoles.filter(row=>row.fields.length)
+ const local=employeeReview?[]:diff.localRoles.filter(row=>row.fields.length)
  // 未变化的资源一律沿用旧实例，不需要也不接受选择。
  const decided=diff.resources.filter(row=>row.change!=='unchanged')
- const summary=(value:IndustryUpdateChoices)=><ul>{sections.map(([key,title])=><li key={key}>{t(title)}：{value[key]==='keep'?t('market.industry.update.keepCurrent'):t('market.industry.update.useCandidate')}</li>)}{local.map(role=><li key={role.id}>{t('market.industry.update.localChange',{name:role.name})}：{value.roles[role.id]?labels[value.roles[role.id]! ]:t('market.industry.update.unselected')}</li>)}</ul>
+ const summary=(value:IndustryUpdateChoices)=><ul>{sections.map(([key,title])=><li key={key}>{t(title)}：{value[key]==='keep'?t('market.industry.update.keepCurrent'):t('market.industry.update.useCandidate')}</li>)}{(employeeReview?diff.localRoles.filter(role=>value.roles[role.id]):local).map(role=><li key={role.id}>{t('market.industry.update.localChange',{name:role.name})}：{value.roles[role.id]?labels[value.roles[role.id]! ]:t('market.industry.update.unselected')}</li>)}</ul>
  const send=async(input:IndustryLoadUpgradeInput,key:string)=>{
   try{await upgrade(input);if(selection.current===key)setError('')}
   catch(reason){
@@ -50,6 +57,8 @@ export function IndustryUpdateForm({context,record,baseline,candidate,diff,saved
    if(skills&&skills.loadId===input.loadId&&skills.candidateContentId===input.candidateContentId){setReview({key,input,kind:'skills',preview:skills});setError('');return}
    const applications=industryApplicationUpgradeFromError(reason)
    if(applications&&applications.loadId===input.loadId&&applications.candidateContentId===input.candidateContentId){setReview({key,input,kind:'applications',preview:applications});setError('');return}
+   const employees=industryEmployeeUpgradeFromError(reason)
+   if(employees&&employees.loadId===input.loadId&&employees.candidateContentId===input.candidateContentId){setReview({key,input,kind:'employees',preview:employees});setError('');return}
    const configuration=industryConfigurationUpgradeFromError(reason)
    if(configuration&&configuration.loadId===input.loadId&&configuration.candidateContentId===input.candidateContentId){setReview({key,input,kind:'configuration',preview:configuration});setError('');return}
    throw reason
@@ -64,24 +73,29 @@ export function IndustryUpdateForm({context,record,baseline,candidate,diff,saved
   }catch(reason){setError(localizeWorkError(locale,reason)||t('market.industry.update.saveFailed'))}
   finally{setBusy(false)}
  }
- const confirmReview=async(configurationChoices?:IndustryConfigurationChoices)=>{
+ const confirmReview=async(configurationChoices?:IndustryConfigurationChoices,employeeChoices?:IndustryUpdateChoices['roles'])=>{
   const fixed=review;if(!fixed||fixed.key!==selection.current||busy)return
   setBusy(true);setReview(undefined);setError('')
   // 宿主已确定拒绝原载荷。新的核对或确认携带不同载荷，登记新的请求身份。
-  const input={...fixed.input,requestId:crypto.randomUUID(),...(fixed.kind==='configuration'?{configurationReview:{
-   basis:fixed.preview.basis,choices:configurationChoices??fixed.preview.choices,...configurationChoices===undefined?{digest:fixed.preview.digest}:{},
-  }}:fixed.kind==='skills'?{skillAdoptionDigest:fixed.preview.digest}:fixed.kind==='applications'?{applicationAdoptionDigest:fixed.preview.digest}:{knowledgeResetDigest:fixed.preview.digest})}
+  const input={...fixed.input,requestId:crypto.randomUUID()}
+  switch(fixed.kind){
+   case 'configuration':input.configurationReview={basis:fixed.preview.basis,choices:configurationChoices??fixed.preview.choices,...configurationChoices===undefined?{digest:fixed.preview.digest}:{}};break
+   case 'skills':input.skillAdoptionDigest=fixed.preview.digest;break
+   case 'applications':input.applicationAdoptionDigest=fixed.preview.digest;break
+   case 'knowledge':input.knowledgeResetDigest=fixed.preview.digest;break
+   case 'employees':input.employeeTemplateDigest=fixed.preview.digest;input.choices={...input.choices,roles:employeeChoices??{}};break
+  }
   try{await send(input,fixed.key)}catch(reason){setError(localizeWorkError(locale,reason)||t('market.industry.update.saveFailed'))}finally{setBusy(false)}
  }
  return <section className={css.sheet} aria-label={t('market.industry.update.aria')}><h3>{t('market.industry.update.title')}</h3><p>{t('market.industry.update.help')}</p>
  {saved?<><p role="status">{t('market.industry.update.saved')}</p><p>{saved.templateVersion} <ArrowRight size={12} role="img" aria-label={t('presentation.changeTo')} className={css.changeArrow}/> {candidate.version}</p>{summary(saved.choices)}<ul>{Object.entries(saved.choices.resources).map(([resourceId,choice])=><li key={resourceId}>{diff.resources.find(row=>row.id===resourceId)?.title||resourceId}：{labels[choice]}</li>)}</ul>{saved.skillAdoptions&&<IndustrySkillUpgradeReview preview={saved.skillAdoptions.preview}/>}{saved.applicationAdoptions&&<IndustryApplicationUpgradeReview preview={saved.applicationAdoptions}/>}</>:<form className={base.form} onSubmit={event=>{event.preventDefault();void submit()}}>
- {decided.map(row=><label key={row.id}>{row.title}<select aria-label={t('market.industry.update.actionAria',{title:row.title})} value={choices.resources[row.id]||''} onChange={event=>change({...choices,resources:{...choices.resources,[row.id]:event.target.value as IndustryUpdateChoices['resources'][string]}})}><option value="">{t('market.industry.update.choose')}</option>{industryUpdateResourceOptions(row.change,row.kind,row.reasons).filter(value=>!(['skill','knowledge','application','business-configuration'].includes(row.kind)&&value==='skip'&&isIndustryManifest(candidate.manifest)&&candidate.manifest.resources.find(item=>item.id===row.id)?.required)).map(value=><option key={value} value={value}>{labels[value]}</option>)}</select></label>)}
+ {decided.map(row=><label key={row.id}>{row.title}<select aria-label={t('market.industry.update.actionAria',{title:row.title})} value={choices.resources[row.id]||''} onChange={event=>change({...choices,resources:{...choices.resources,[row.id]:event.target.value as IndustryUpdateChoices['resources'][string]}})}><option value="">{t('market.industry.update.choose')}</option>{industryUpdateResourceOptions(row.change,row.kind,row.reasons).filter(value=>!((['skill','knowledge','application','business-configuration'].includes(row.kind)||employeeReview&&row.kind==='role')&&value==='skip'&&isIndustryManifest(candidate.manifest)&&candidate.manifest.resources.find(item=>item.id===row.id)?.required)).map(value=><option key={value} value={value}>{labels[value]}</option>)}</select></label>)}
  {local.map(role=><label key={role.id}>{t('market.industry.update.localChange',{name:role.name})}<select aria-label={t('market.industry.update.localActionAria',{name:role.name})} value={choices.roles[role.id]||''} onChange={event=>change({...choices,roles:{...choices.roles,[role.id]:event.target.value as IndustryUpdateChoices['roles'][string]}})}><option value="">{t('market.industry.update.choose')}</option><option value="keep-local">{labels['keep-local']}</option><option value="use-template" disabled={!templateReplayable(role)}>{labels['use-template']}</option></select></label>)}
  {local.some(role=>role.state==='active')&&<p role="status">{t('market.industry.update.pauseRoleFirst')}</p>}
  {sections.map(([key,title])=><label key={key}>{t(title)}<select aria-label={t('market.industry.update.actionAria',{title:t(title)})} value={choices[key]} onChange={event=>change({...choices,[key]:event.target.value})}><option value="keep">{t('market.industry.update.keepCurrent')}</option><option value="candidate">{t('market.industry.update.useCandidate')}</option></select></label>)}
  <h4>{t('market.industry.update.selection')}</h4>{summary(choices)}<ul>{decided.map(row=><li key={row.id}>{row.title}：{choices.resources[row.id]?labels[choices.resources[row.id]! ]:t('market.industry.update.unselected')}</li>)}</ul>
  <label className={css.check}><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>{t('market.industry.update.confirm')}</label>
- {review?.key===selectionKey&&(review.kind==='configuration'?<IndustryConfigurationUpgradeReview key={review.preview.digest} preview={review.preview} busy={busy} review={choices=>void confirmReview(choices)} confirm={()=>void confirmReview()} cancel={()=>setReview(undefined)}/>:review.kind==='knowledge'?<KnowledgeResetConfirmation preview={review.preview} busy={busy} confirm={()=>void confirmReview()} cancel={()=>setReview(undefined)}/>:review.kind==='applications'?<IndustryApplicationUpgradeReview preview={review.preview} busy={busy} confirm={()=>void confirmReview()} cancel={()=>setReview(undefined)}/>:<IndustrySkillUpgradeReview preview={review.preview} busy={busy} confirm={()=>void confirmReview()} cancel={()=>setReview(undefined)}/>)}
+ {review?.key===selectionKey&&(review.kind==='configuration'?<IndustryConfigurationUpgradeReview key={review.preview.digest} preview={review.preview} busy={busy} review={choices=>void confirmReview(choices)} confirm={()=>void confirmReview()} cancel={()=>setReview(undefined)}/>:review.kind==='knowledge'?<KnowledgeResetConfirmation preview={review.preview} busy={busy} confirm={()=>void confirmReview()} cancel={()=>setReview(undefined)}/>:review.kind==='applications'?<IndustryApplicationUpgradeReview preview={review.preview} busy={busy} confirm={()=>void confirmReview()} cancel={()=>setReview(undefined)}/>:review.kind==='employees'?<IndustryEmployeeUpgradeReview key={review.preview.digest} preview={review.preview} busy={busy} confirm={choices=>void confirmReview(undefined,choices)} cancel={()=>setReview(undefined)}/>:<IndustrySkillUpgradeReview preview={review.preview} busy={busy} confirm={()=>void confirmReview()} cancel={()=>setReview(undefined)}/>)}
  {error&&<p role="alert">{error}</p>}<button type="submit" disabled={!confirmed||busy||!!review||diff.sameContent||!!diff.blockers.length}>{t('market.industry.update.save')}</button>
  </form>}<p className={css.notice}>{t('market.industry.update.boundary')}</p></section>
 }

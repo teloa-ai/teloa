@@ -214,7 +214,7 @@ const [preview,frame,marketPage]=await Promise.all([
 
 test('更新预览挂在持久化加载目录上：按身份认领基线与已保存方案，不再靠内容摘要或空间 scope 猜',()=>{
  // 工作台传的是同一份真实加载目录，比较所需的岗位事实来自持久化的岗位实例。
- assert.match(frame,/industryReview=\{\{loads:savedIndustryLoads,upgrade:upgradeIndustryLoad,rolesReady:industryRoleDirectory==='ready',rolesFailed:industryRoleDirectory==='failed',refreshRoles:\(\)=>\{void loadIndustryRoles\(\)\.catch\(\(\)=>\{\}\)\},context:\{industryRoles,/)
+ assert.match(frame,/industryReview=\{\{loads:savedIndustryLoads,upgrade:upgradeIndustryLoad,[^}\n]*rolesReady:industryRoleDirectory==='ready',rolesFailed:industryRoleDirectory==='failed',refreshRoles:\(\)=>\{void loadIndustryRoles\(\)\.catch\(\(\)=>\{\}\)\},context:\{industryRoles,/)
  assert.doesNotMatch(frame,/context:\{loads:tasks\.industryLoads/)
  assert.match(marketPage,/<IndustryUpdatePreview item=\{item\} items=\{props\.state\.items\} spaces=\{props\.spaces\} \{\.\.\.props\.industryReview\} \{\.\.\.\(props\.contentApi\?\{hydrate:props\.contentApi\.hydrate\}:\{\}\)\}\/>/)
  // 工作台选择器与比较入口都用加载记录本身。
@@ -244,10 +244,11 @@ test('更新预览挂在持久化加载目录上：按身份认领基线与已�
  assert.match(frame,/if\(\['market','spaces','team'\]\.includes\(state\.view\)\)void loadIndustryRoles\(\)/)
 })
 
-test('技能与知识双确认随原升级请求持久化，未知结果恢复不丢任一摘要',async()=>{
- let raw:string|null=null;const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}},confirmed={...input,skillAdoptionDigest:'d'.repeat(64),knowledgeResetDigest:'e'.repeat(64)},calls:unknown[]=[]
+test('技能、知识和员工配置确认随原升级请求持久化，未知结果恢复不丢任一摘要',async()=>{
+ let raw:string|null=null;const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}},confirmed={...input,skillAdoptionDigest:'d'.repeat(64),knowledgeResetDigest:'e'.repeat(64),employeeTemplateDigest:'f'.repeat(64)},calls:unknown[]=[]
  await assert.rejects(createIndustryLoadApi(async(_method,value)=>{calls.push(value);throw Error('断开')},undefined,undefined,journal).upgrade(confirmed),/断开/)
  const restored=createIndustryLoadApi(async(_method,value)=>{calls.push(value);return {superseded,successor}},undefined,undefined,journal)
  assert.deepEqual(restored.upgradePending(),confirmed);await restored.recoverUpgrade();assert.deepEqual(calls,[confirmed,confirmed]);assert.equal(raw,null)
  await assert.rejects(restored.upgrade({...confirmed,skillAdoptionDigest:'bad'}),/格式不正确/)
+ await assert.rejects(restored.upgrade({...confirmed,employeeTemplateDigest:'bad'}),/格式不正确/)
 })

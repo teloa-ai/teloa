@@ -7,7 +7,7 @@ import type {IndustryRoleSnapshot,IndustryRoleSource} from './industry-role-sour
 import type {RoleService} from './roles.ts'
 import type {RoleLifecycleService} from './role-lifecycle.ts'
 import {applyIndustryRoleSkillUpgrade} from './industry-role-skill-upgrade.ts'
-import {applyMarketEmployeeTemplateChange,type MarketEmployeeTemplateWrite} from './market-employee-template.ts'
+import {applyEmployeeTemplateChange,type EmployeeTemplateWrite} from './employee-template-upgrade.ts'
 import {beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import {industryReferenceId} from '../capabilities/industry-reference-catalog.ts'
 import {packageKnowledgeStates} from './knowledge-adoption-state.ts'
@@ -53,8 +53,8 @@ export async function initializeIndustryRoles(pool:Pool):Promise<void>{await poo
 
 export class IndustryRoleService{
  async applySkillBindingsInTransaction(db:PoolClient,owner:string,change:import('@teloa/contract').IndustrySkillUpgradeRoleChange,lifecycle:Pick<RoleLifecycleService,'changeInTransaction'>,outer:TeamConfigurationChangeSet){return applyIndustryRoleSkillUpgrade(db,owner,change,this.roles,lifecycle,outer)}
- async applyMarketTemplateInTransaction(db:PoolClient,owner:string,change:MarketEmployeeTemplateWrite,lifecycle:Pick<RoleLifecycleService,'changeInTransaction'>,outer:TeamConfigurationChangeSet){
-  await applyMarketEmployeeTemplateChange(db,owner,change,this.roles,lifecycle,outer)
+ async applyEmployeeTemplateInTransaction(db:PoolClient,owner:string,change:EmployeeTemplateWrite,lifecycle:Pick<RoleLifecycleService,'changeInTransaction'>,outer:TeamConfigurationChangeSet){
+  await applyEmployeeTemplateChange(db,owner,change,this.roles,lifecycle,outer)
  }
  private readonly pool:Pool;private readonly identity:{id:()=>string;now:()=>string};private readonly loads:Pick<IndustryLoadService,'get'|'storedItemStatus'>;private readonly roleSource:Pick<IndustryRoleSource,'read'|'readTemplate'>;private readonly knowledge:Pick<IndustryKnowledgeService,'get'>;private readonly roles:Pick<RoleService,'create'|'createOrExisting'|'findByRequest'|'editInTransaction'>
  constructor(pool:Pool,identity:{id:()=>string;now:()=>string},loads:Pick<IndustryLoadService,'get'|'storedItemStatus'>,roleSource:Pick<IndustryRoleSource,'read'|'readTemplate'>,knowledge:Pick<IndustryKnowledgeService,'get'>,roles:Pick<RoleService,'create'|'createOrExisting'|'findByRequest'|'editInTransaction'>){this.pool=pool;this.identity=identity;this.loads=loads;this.roleSource=roleSource;this.knowledge=knowledge;this.roles=roles}

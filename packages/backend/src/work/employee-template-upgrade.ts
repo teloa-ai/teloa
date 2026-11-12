@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
 import type {PoolClient} from 'pg'
 import {WorkError,marketEmployeeTemplateFields,roleDefinition,roleWriteDefinition,type DigitalRole,type RoleTemplateDefinition,
- type MarketEmployeeTemplateChange,type MarketEmployeeTemplateChoice} from '@teloa/contract'
+ type MarketEmployeeTemplateChange,type IndustryUpdateChoices,type IndustryUpdateResource} from '@teloa/contract'
 import {compatibleRoleConfiguration} from './role-configuration-revisions.ts'
 import {readStoredRole,type RoleService} from './roles.ts'
 import type {RoleLifecycleService} from './role-lifecycle.ts'
@@ -14,7 +14,30 @@ function templateFields(definition:RoleTemplateDefinition|DigitalRole){
 }
 const display=(value:unknown)=>(typeof value==='string'?value:value===undefined?'':JSON.stringify(value)).slice(0,8000)
 
-export async function readMarketEmployeeTemplateRole(db:PoolClient,owner:string,load:IndustryLoadRecord,item:IndustryLoadItem,lock:boolean){
+export function employeeTemplateUpgradeTargets(load:IndustryLoadRecord,successors:ReadonlyMap<string,IndustryUpdateResource>,choices:IndustryUpdateChoices){
+ return load.items.flatMap(item=>{
+  const next=successors.get(item.localId)
+  return next&&item.kind==='role'&&item.status!=='skipped'&&choices.resources[next.id]==='candidate'?[{item,next}]:[]
+ })
+}
+
+/** 沿用会保留原采用模板；比较下一次升级时沿固定加载记录找到实际基线。 */
+export async function readEmployeeTemplateBasis(load:IndustryLoadRecord,item:IndustryLoadItem,previous:(load:IndustryLoadRecord)=>Promise<IndustryLoadRecord|undefined>){
+ const seen=new Set<string>()
+ const corrupt=()=>new WorkError('teloa/storage-corrupt','员工模板版本沿用记录不一致。')
+ while(item.carriedFrom&&load.upgrade?.choices.resources[item.localId]!=='candidate'){
+  if(seen.has(load.id))throw corrupt()
+  seen.add(load.id)
+  const prior=await previous(load)
+  const holder=item.carriedFrom,priorItem=prior?.items.find(row=>row.kind==='role'&&(row.carriedFrom??row.instanceId)===holder)
+  if(!prior||!priorItem||prior.scope!==load.scope||prior.templateId!==load.templateId)throw corrupt()
+  if(load.upgrade?.choices.roles[priorItem.instanceId]==='use-template')break
+  load=prior;item=priorItem
+ }
+ return {load,item}
+}
+
+export async function readAdoptedEmployeeTemplateRole(db:PoolClient,owner:string,load:IndustryLoadRecord,item:IndustryLoadItem,lock:boolean){
  const itemId=item.carriedFrom??item.instanceId
  const holder=(await db.query(`select role_id,phase,scope from teloa_industry_role_instances
   where owner_id=$1 and item_instance_id=$2`,[owner,itemId])).rows[0]
@@ -32,7 +55,7 @@ export async function readMarketEmployeeTemplateRole(db:PoolClient,owner:string,
  return role
 }
 
-export function planMarketEmployeeTemplateChange(role:DigitalRole,baseline:RoleTemplateDefinition,next:RoleTemplateDefinition,dependenciesChanged:boolean){
+export function planEmployeeTemplateChange(role:DigitalRole,baseline:RoleTemplateDefinition,next:RoleTemplateDefinition,dependenciesChanged:boolean){
  const base=templateFields(baseline),local=templateFields(role),candidate=templateFields(next),fields:MarketEmployeeTemplateChange['fields']=[]
  for(const field of marketEmployeeTemplateFields){
   if(isDeepStrictEqual(local[field],candidate[field]))continue
@@ -42,9 +65,9 @@ export function planMarketEmployeeTemplateChange(role:DigitalRole,baseline:RoleT
  }
  return {role,baseline,candidate,fields,dependenciesChanged}
 }
-export type MarketEmployeeTemplatePlan=ReturnType<typeof planMarketEmployeeTemplateChange>
+export type EmployeeTemplatePlan=ReturnType<typeof planEmployeeTemplateChange>
 
-export function resolveMarketEmployeeTemplateChange(plan:MarketEmployeeTemplatePlan,choice:MarketEmployeeTemplateChoice['choice'],skills=plan.role.skills){
+export function resolveEmployeeTemplateChange(plan:EmployeeTemplatePlan,choice:IndustryUpdateChoices['roles'][string],skills=plan.role.skills){
  const {role}=plan
  const {id:_id,ownerId:_owner,state:_state,version:_version,createdAt:_created,updatedAt:_updated,...current}=role
  const replacements=Object.fromEntries(plan.fields.filter(field=>field.change==='update'||field.change==='conflict'&&choice==='use-template')
@@ -56,10 +79,10 @@ export function resolveMarketEmployeeTemplateChange(plan:MarketEmployeeTemplateP
  const pause=role.state==='active'&&(plan.dependenciesChanged||!compatibleRoleConfiguration(role,fields))
  return {role,fields,pause,edit:!isDeepStrictEqual(roleDefinition(current),fields)}
 }
-export type MarketEmployeeTemplateWrite=ReturnType<typeof resolveMarketEmployeeTemplateChange>
+export type EmployeeTemplateWrite=ReturnType<typeof resolveEmployeeTemplateChange>
 
 /** 配置、暂停和采用由调用方的同一个团队事务提交。 */
-export async function applyMarketEmployeeTemplateChange(db:PoolClient,owner:string,change:MarketEmployeeTemplateWrite,
+export async function applyEmployeeTemplateChange(db:PoolClient,owner:string,change:EmployeeTemplateWrite,
  roles:Pick<RoleService,'editInTransaction'>,lifecycle:Pick<RoleLifecycleService,'changeInTransaction'>,outer:TeamConfigurationChangeSet){
  let {role}=change
  if(change.pause)role=(await lifecycle.changeInTransaction(db,owner,{roleId:role.id,expectedVersion:role.version,action:'pause',reason:'员工模板换版后需要核对就绪状态'})).role

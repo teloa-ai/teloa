@@ -1595,7 +1595,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    const loads:IndustryLoadService=new IndustryLoadService(pool,identity,createIndustryLoadSource(market),plans,{
     applyTemplateInTransaction:(db,ownerId,input,outer)=>industryRoles.applyTemplateInTransaction(db,ownerId,input,outer),
     applySkillBindingsInTransaction:(db,ownerId,change,outer)=>industryRoles.applySkillBindingsInTransaction(db,ownerId,change,lifecycle,outer),
-    applyMarketTemplateInTransaction:(db,ownerId,change,outer)=>industryRoles.applyMarketTemplateInTransaction(db,ownerId,change,lifecycle,outer),
+    applyEmployeeTemplateInTransaction:(db,ownerId,change,outer)=>industryRoles.applyEmployeeTemplateInTransaction(db,ownerId,change,lifecycle,outer),
    },undefined,async()=>{
     const business=await businessDefinitionServices()
     if(business.pool!==pool)throw new WorkError('teloa/unavailable','业务连接已变化，请重新核对升级。')
