@@ -302,7 +302,7 @@ import {createBusinessEventOriginVerifier} from './business-event-origin.ts'
 import {businessWorkSourceReader} from '@teloa/backend'
 import {WorkAttentionService} from '@teloa/backend'
 import {TaskAttentionService,IndustryLoadService,createIndustryLoadSource} from '@teloa/backend'
-import {createIndustryLoadsHandler,industryConnectorAdoptionEndpoints,industryLoadEndpoints} from './industry-loads.ts'
+import {createIndustryLoadsHandler,industryConnectorAdoptionEndpoints,industryLoadEndpoints,industryUpgradeEndpoints} from './industry-loads.ts'
 import {createIndustryPrepareHandler,industryPrepareEndpoints} from './industry-prepare.ts'
 import {createIndustryKnowledgeHandler,industryKnowledgeEndpoints} from './industry-knowledge.ts'
 import {createIndustryDataSourceHandler,industryDataSourceEndpoints} from './industry-data-sources.ts'
@@ -1616,7 +1616,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    const industryRoles:IndustryRoleService=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),knowledge,new RoleService(pool,identity,{plans}))
    return loads
   }
-  const industryLoadsHandler=createIndustryLoadsHandler(owner,industryLoadService,reconcileNativeUnload)
+  const industryLoadsHandler=createIndustryLoadsHandler(owner,industryLoadService,reconcileNativeUnload,true)
   const industryKnowledgeHandler=createIndustryKnowledgeHandler(owner,async()=>{const {pool,service:resourceService}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market));return new IndustryKnowledgeService(pool,identity,loads,new IndustryReferenceCatalog(pool,market,loads),resourceService)})
   const industryDataSourceService=async()=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryDataSourceSource(market,loads);return new IndustryDataSourceService(pool,identity,loads,source,createIndustryDataSourceReadiness([securityAlertSource],identity.now))}
   const industryExecutionToolService=async()=>{const {pool}=await resources.database();const identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),source=new IndustryExecutionToolSource(market,loads);return new IndustryExecutionToolService(pool,identity,loads,source,securityReadiness)}
@@ -3425,7 +3425,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     // browserOwner 仅由 /teloa 的宿主 peer 与 connection.browserPeer 比较产生；不读取 payload 声明。
     // 这套原件/历史 RPC 的正式调用方是工作台 UI；Agent 活动来源读取和自动产出仍走内部受管服务。
     if(artifactEndpoints.includes(endpoint)&&!browserOwner)throw new WorkError('teloa/forbidden','成果原件与审计操作仅供本人浏览器连接使用。')
-    if((endpoint==='industry-loads/upgrade'||(industryConnectorAdoptionEndpoints as readonly string[]).includes(endpoint))&&!browserOwner)
+    if(((industryUpgradeEndpoints as readonly string[]).includes(endpoint)||(industryConnectorAdoptionEndpoints as readonly string[]).includes(endpoint))&&!browserOwner)
       throw new WorkError('teloa/forbidden','业务包版本操作仅供本人浏览器使用。')
     const dispatch=()=>artifactEndpoints.includes(endpoint)?artifactHandler(endpoint,payload,signal):(groupDeliveryRecoveryEndpoints as readonly string[]).includes(endpoint)?ownerDeliveryRecovery(endpoint,payload,signal):dispatchTeloaEndpoint(endpoint,payload,signal)
     // 贴密钥闸先于任何持久化：被拒原文不进待恢复表；旧登记或恢复重放的同一请求被拒即删除。

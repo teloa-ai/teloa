@@ -470,8 +470,17 @@ test('当前实例固定来源损坏不能形成新配置；旧历史及其他�
 test('升级保留实际旧实例，候选采用和卸载分别记真实组合，原历史仍可读取',async()=>{
  const f=await fixture(),created=await f.create('data-source');await f.data.authorize(f.owner,{requestId:randomUUID(),instanceId:created.id,expectedRevision:1},new AbortController().signal)
  const before=(await f.current()).revision!,candidate=await f.importPack('2.0.0','日志'),choices={resources:{'data-source':'keep',mcp:'candidate','execution-tool':'candidate',plugin:'candidate'},relations:'candidate',entrypoints:'candidate',positioning:'candidate',roles:{}}
- const request={requestId:randomUUID(),loadId:f.load.id,candidateContentId:candidate.id,expectedMappingHash:f.load.mappingHash,choices},upgraded=await f.loads.upgrade(f.owner,request),current=await f.current(),kept=instances(current.revision!)[0]!
+ const target={loadId:f.load.id,candidateContentId:candidate.id,expectedMappingHash:f.load.mappingHash}
+ const preview=await f.loads.previewUpgrade(f.owner,target)
+ assert.ok(kinds.every(kind=>preview.resources.find(row=>row.id===kind)?.change==='package-only'))
+ const request={...target,requestId:randomUUID(),comparisonDigest:preview.digest,choices},upgraded=await f.loads.upgrade(f.owner,request),current=await f.current(),kept=instances(current.revision!)[0]!
  assert.equal(kept.instanceId,created.id);assert.equal(kept.source.loadId,f.load.id);assert.equal(kept.source.contentHash,f.content.hash);assert.equal(kept.loadId,upgraded.successor.id);assert.equal(current.matchesCurrent,true)
+ const following=await f.importPack('3.0.0','日志'),next=await f.loads.previewUpgrade(f.owner,{
+  loadId:upgraded.successor.id,candidateContentId:following.id,expectedMappingHash:upgraded.successor.mappingHash,
+ })
+ assert.deepEqual(next.resources.find(row=>row.id==='data-source'),{
+  id:'data-source',title:preview.resources.find(row=>row.id==='data-source')!.title,baseline:'2.0.0',current:'1.0.0',candidate:'3.0.0',change:'conflict',
+ })
  await f.loads.upgrade(f.owner,request);assert.deepEqual(await f.current(),current)
  await f.loads.unload(f.owner,{requestId:randomUUID(),loadId:upgraded.successor.id,expectedMappingHash:upgraded.successor.mappingHash});assert.deepEqual(instances((await f.current()).revision!),[])
  assert.deepEqual(await f.history.get(f.actor,{scope:'SOC',version:before.version}),before);assert.deepEqual(await f.history.get(f.actor,{scope:'SOC',version:current.revision!.version}),current.revision)

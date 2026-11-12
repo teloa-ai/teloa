@@ -118,7 +118,7 @@ function stored(row:Record<string,any>,owner:string,scope:string):TeamConfigurat
   return revision
  }catch{throw corrupt()}
 }
-async function head(db:PoolClient,owner:string,scope:string):Promise<TeamConfigurationRevision|null>{
+export async function readTeamConfigurationHeadInTransaction(db:PoolClient,owner:string,scope:string):Promise<TeamConfigurationRevision|null>{
  const row=(await db.query(`select r.*,h.record_hash as head_hash,p.record_hash as previous_hash,${skillReferences},
   (select max(v.version) from teloa_team_configuration_revisions v where v.owner_id=h.owner_id and v.scope=h.scope) as latest_version
   from teloa_team_configuration_heads h left join teloa_team_configuration_revisions r using(owner_id,scope,version)
@@ -157,7 +157,7 @@ export async function beginTeamConfigurationChange(db:PoolClient,owner:string,sc
  const unique=[...new Set(scopes)].sort(),starts:ChangeStart[]=[]
  for(const scope of unique)await lockBusinessConfiguration(db,owner,scope)
  await assertTeamPurgeAbsent(db,owner,unique)
- for(const scope of unique)starts.push({db,owner,scope,head:await head(db,owner,scope),snapshot:await readTeamConfigurationCompositionInTransaction(db,owner,scope)})
+ for(const scope of unique)starts.push({db,owner,scope,head:await readTeamConfigurationHeadInTransaction(db,owner,scope),snapshot:await readTeamConfigurationCompositionInTransaction(db,owner,scope)})
  return starts
 }
 
@@ -200,7 +200,7 @@ export async function finishTeamConfigurationChange(db:PoolClient,starts:readonl
  const results:TeamConfigurationRevision[]=[]
  for(const start of starts){
   if(start.db!==db)throw conflict()
-  const current=await head(db,start.owner,start.scope)
+  const current=await readTeamConfigurationHeadInTransaction(db,start.owner,start.scope)
   if(current?.hash!==start.head?.hash)throw conflict()
   const after=await readTeamConfigurationCompositionInTransaction(db,start.owner,start.scope)
   const beforeHash=teamConfigurationHash(start.snapshot),afterHash=teamConfigurationHash(after)
@@ -221,7 +221,7 @@ export class TeamConfigurationRevisionService{
  private async tx<T>(work:(db:PoolClient)=>Promise<T>):Promise<T>{const db=await this.pool.connect();try{await db.query('begin isolation level repeatable read read only');const result=await work(db);await db.query('commit');return result}catch(error){await db.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw new WorkError('teloa/storage-unavailable','团队资源组合修订暂不可读取。')}finally{db.release()}}
  async current(actor:TeamConfigurationActor,input:unknown):Promise<{revision:TeamConfigurationRevision|null;matchesCurrent:boolean}>{
   const row=taskInput(input,['scope']);authorize(actor,row.scope)
-  return this.tx(async db=>{const revision=await head(db,actor.ownerId,row.scope as string),snapshot=await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,row.scope as string);return {revision,matchesCurrent:!!revision&&revision.snapshotHash===teamConfigurationHash(snapshot)}})
+  return this.tx(async db=>{const revision=await readTeamConfigurationHeadInTransaction(db,actor.ownerId,row.scope as string),snapshot=await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,row.scope as string);return {revision,matchesCurrent:!!revision&&revision.snapshotHash===teamConfigurationHash(snapshot)}})
  }
  async get(actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationRevision>{
   const row=taskInput(input,['scope','version']);authorize(actor,row.scope);if(!positive(row.version))throw new WorkError('teloa/invalid-input','需要有效的团队配置修订号。')
@@ -230,7 +230,7 @@ export class TeamConfigurationRevisionService{
  /** 比较和后续恢复复用同一事务快照，不在各层分别读取“当前版本”。 */
  async getInTransaction(db:PoolClient,actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationRevision>{
    const row=taskInput(input,['scope','version']);authorize(actor,row.scope);if(!positive(row.version))throw new WorkError('teloa/invalid-input','需要有效的团队配置修订号。')
-   const latest=await head(db,actor.ownerId,row.scope as string);if(!latest||Number(row.version)>latest.version)throw new WorkError('teloa/not-found','团队配置修订不存在。')
+   const latest=await readTeamConfigurationHeadInTransaction(db,actor.ownerId,row.scope as string);if(!latest||Number(row.version)>latest.version)throw new WorkError('teloa/not-found','团队配置修订不存在。')
    const saved=(await db.query(`select r.*,p.record_hash as previous_hash,${skillReferences} from teloa_team_configuration_revisions r
     left join teloa_team_configuration_revisions p on p.owner_id=r.owner_id and p.scope=r.scope and p.version=r.version-1
     where r.owner_id=$1 and r.scope=$2 and r.version=$3`,[actor.ownerId,row.scope,row.version])).rows[0]
@@ -243,7 +243,7 @@ export class TeamConfigurationRevisionService{
  }
  async compareInTransaction(db:PoolClient,actor:TeamConfigurationActor,input:unknown):Promise<TeamConfigurationComparison>{
   const row=taskInput(input,['scope','version']);authorize(actor,row.scope)
-  const target=await this.getInTransaction(db,actor,row),current=await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,target.scope),latest=await head(db,actor.ownerId,target.scope)
+  const target=await this.getInTransaction(db,actor,row),current=await readTeamConfigurationCompositionInTransaction(db,actor.ownerId,target.scope),latest=await readTeamConfigurationHeadInTransaction(db,actor.ownerId,target.scope)
   const body={ownerId:actor.ownerId,scope:target.scope,target,current,currentRevisionHash:latest?.hash??null,matchesCurrentRevision:!!latest&&latest.snapshotHash===teamConfigurationHash(current),...compareTeamConfiguration(current,target.snapshot)}
   return readTeamConfigurationComparison({...body,comparisonHash:teamConfigurationHash(body)})
  }
@@ -251,7 +251,7 @@ export class TeamConfigurationRevisionService{
   const row=taskInput(input,['scope','before','limit']);authorize(actor,row.scope)
   const limit=row.limit??20;if(!positive(limit)||limit>100||row.before!==undefined&&!positive(row.before))throw new WorkError('teloa/invalid-input','团队配置历史分页参数不正确。')
   return this.tx(async db=>{
-   const latest=await head(db,actor.ownerId,row.scope as string)
+   const latest=await readTeamConfigurationHeadInTransaction(db,actor.ownerId,row.scope as string)
    const rows=(await db.query(`select r.*,${skillReferences} from teloa_team_configuration_revisions r where owner_id=$1 and scope=$2 and ($3::int is null or version<$3) order by version desc limit $4`,[actor.ownerId,row.scope,row.before??null,limit+1])).rows
    const revisions=rows.map(saved=>stored(saved,actor.ownerId,row.scope as string))
    for(let index=1;index<revisions.length;index++)if(revisions[index-1]!.version!==revisions[index]!.version+1||revisions[index-1]!.parentHash!==revisions[index]!.hash)throw corrupt()

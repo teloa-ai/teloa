@@ -12,7 +12,7 @@ export type IndustryLoadSourceSnapshot={
  relations:{kind:string;from:string;to:string}[];entrypoints:string[]
 }
 /** 升级比较所需的固定内容切面：清单、包内文件摘要与公共引用解析结果，与客户端交给比较核的形状一致。 */
-export type IndustryLoadContent={templateId:string;templateVersion:string;domain:string;scope:string;hash:string;manifestPath:string;manifest:IndustryUpdateManifest;files:{path:string;hash:string}[];resolved:{resourceId:string;sourceItemId:string;sourceResourceId:string;sourceHash:string}[]}
+export type IndustryLoadContent={templateId:string;templateVersion:string;domain:string;scope:string;hash:string;manifestPath:string;manifest:IndustryUpdateManifest&{format?:string};files:{path:string;hash:string}[];resolved:{resourceId:string;sourceItemId:string;sourceResourceId:string;sourceHash:string}[]}
 /** `content` 只有升级用；其余读写路径不需要，因此保持可选，缺省时升级显式失败而不静默降级。 */
 export type IndustryLoadSource={
  read:(owner:string,contentId:string,contentHash:string)=>Promise<IndustryLoadSourceSnapshot>
@@ -26,7 +26,7 @@ export function industryManifestResourceAvailable(content:MarketContent,resource
 }
 
 /** 只读取已持久化且复验过原始文件与公共引用的内容，不接收浏览器解析结果。 */
-export function createIndustryLoadSource(store:Pick<MarketContentStore,'get'>):IndustryLoadSource{
+export function createIndustryLoadSource(store:Pick<MarketContentStore,'get'>):Required<IndustryLoadSource>{
  return {
   async content(owner,contentId){
    const content=await store.get({ownerId:owner,kind:'human'},{contentId})

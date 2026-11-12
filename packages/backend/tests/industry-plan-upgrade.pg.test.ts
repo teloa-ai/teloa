@@ -206,11 +206,16 @@ test('v5 整包升级保留实际工作模板，重复发布可重新选择，�
 
 test('v5 工作模板和技能按实际版本检查组合，保留的任务只解析原安装',async t=>{
  const f=await fixture(false,false,true,t)
+ const {loadId,candidateContentId,expectedMappingHash}=f.upgrade
+ const comparison=await f.loads.previewUpgrade(f.owner,{loadId,candidateContentId,expectedMappingHash})
+ assert.deepEqual(comparison.resources.find(row=>row.id==='method'),{
+  id:'method',title:'核对技能',baseline:'1.0.0',current:'1.0.0',candidate:'2.0.0',change:'package-only',
+ })
  const choices={...f.upgrade.choices,resources:{...f.upgrade.choices.resources,method:'keep' as const}}
- await assert.rejects(f.loads.upgrade(f.owner,{...f.upgrade,choices}),{
+ await assert.rejects(f.loads.upgrade(f.owner,{...f.upgrade,comparisonDigest:comparison.digest,choices}),{
   code:'teloa/conflict',details:{reason:'industry-upgrade-definition-dependency',resourceId:'work',dependencyId:'method'},
  })
- const keeping={...f.upgrade,requestId:randomUUID(),choices:{...choices,resources:{...choices.resources,work:'keep' as const}}}
+ const keeping={...f.upgrade,requestId:randomUUID(),comparisonDigest:comparison.digest,choices:{...choices,resources:{...choices.resources,work:'keep' as const}}}
  let digest:string|undefined
  await assert.rejects(f.loads.upgrade(f.owner,keeping),(error:unknown)=>{
   assert.ok(error instanceof WorkError)
@@ -267,6 +272,11 @@ test('同批派生包内任务和自动化，实际派工固定新版，恢复�
  assert.equal((await f.loads.upgrade(f.owner,command)).successor.id,successor.id)
  assert.equal(await count(),originalCount+2)
  assert.equal(successor.contentId,f.load.contentId);assert.equal(successor.templateVersion,f.load.templateVersion)
+ const comparison=await f.loads.previewUpgrade(f.owner,{loadId:successor.id,candidateContentId:f.upgrade.candidateContentId,expectedMappingHash:successor.mappingHash})
+ for(const id of ['work','daily']){
+  const row=comparison.resources.find(row=>row.id===id)!
+  assert.deepEqual([row.baseline,row.current,row.candidate,row.change],['1.0.0',item(successor,id).version,'2.0.0','conflict'])
+ }
  const retirement=(await f.plans.get(f.owner,{planId:f.plan.id})).triggerRetirement
  assert.equal(retirement?.successorLoadId,successor.id)
  await assert.rejects(f.claim(),{code:'teloa/conflict',details:{reason:'plan-triggers-retired',retirement}})

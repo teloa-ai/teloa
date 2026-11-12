@@ -56,8 +56,8 @@ after(async()=>{await pool?.end();await stopTestContainer(container)})
 
 async function fixture(count=2){
  const owner=randomUUID(),scope='soc',actor={ownerId:owner,kind:'human' as const,scopeIds:[scope]},market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),roles=new RoleService(pool,identity),history=new TeamConfigurationRevisionService(pool)
- const importPackage=async(version:string,namespace='example.apps')=>{
-  const definitions=Array.from({length:count},(_,i)=>({...applicationDefinition(),identity:{namespace,name:'logs-'+i},version,companionSkills:[]})),resources=definitions.map((d,i)=>({id:'app-'+i,identity:d.identity,kind:'application',title:d.title+' '+i,version,required:true,source:{kind:'local',path:'app-'+i+'.json'}})),manifest={format:'teloa.business-package/v5',id:'team',identity:{namespace:'example.teams',name:namespace==='example.apps'?'team':'other'},title:'应用工作',version,domain:scope,scope,description:'应用采用验收',resources:[...resources,{id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:resources.map(r=>({kind:'role-connection',from:'analyst',to:r.id})),entrypoints:[]}
+ const importPackage=async(version:string,namespace='example.apps',resourceVersion=version)=>{
+  const definitions=Array.from({length:count},(_,i)=>({...applicationDefinition(),identity:{namespace,name:'logs-'+i},version:resourceVersion,companionSkills:[]})),resources=definitions.map((d,i)=>({id:'app-'+i,identity:d.identity,kind:'application',title:d.title+' '+i,version:d.version,required:true,source:{kind:'local',path:'app-'+i+'.json'}})),manifest={format:'teloa.business-package/v5',id:'team',identity:{namespace:'example.teams',name:namespace==='example.apps'?'team':'other'},title:'应用工作',version,domain:scope,scope,description:'应用采用验收',resources:[...resources,{id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:resources.map(r=>({kind:'role-connection',from:'analyst',to:r.id})),entrypoints:[]}
   const content=(await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'应用工作'},manifestPath:'teloa.json',files:[file('teloa.json',manifest),...definitions.map((d,i)=>file('app-'+i+'.json',d)),file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'检查日志',dataScope:'获准数据',executionScope:'执行已授权操作',runtimeConfig:{agentPresetId:'security-analyst'}})],references:[]})).content
   const entries=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:resources.map(r=>r.id)})).resources
   return {content,entries}
@@ -184,10 +184,25 @@ test('连续整包升级保留单独采用的版本，原批次恢复沿真实�
 })
 
 test('候选采用只替换明确选中的应用，旧预览检测往返修改，旧批次不能覆盖后来的候选选择',async()=>{
- const f=await fixture(),first=await f.change(),candidate=await f.importPackage('3.0.0'),choices:IndustryUpdateChoices={resources:{'app-0':'candidate','app-1':'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'},command={requestId:randomUUID(),loadId:f.load.id,candidateContentId:candidate.content.id,expectedMappingHash:f.load.mappingHash,choices}
+ const f=await fixture(),candidate=await f.importPackage('3.0.0'),choices:IndustryUpdateChoices={resources:{'app-0':'candidate','app-1':'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'},command={requestId:randomUUID(),loadId:f.load.id,candidateContentId:candidate.content.id,expectedMappingHash:f.load.mappingHash,choices}
+ const compare=(candidateContentId=command.candidateContentId)=>f.loads.previewUpgrade(f.owner,{loadId:f.load.id,candidateContentId,expectedMappingHash:f.load.mappingHash})
+ const appComparisons=(preview:Awaited<ReturnType<typeof compare>>)=>preview.resources.filter(row=>row.id.startsWith('app-')).map(row=>[row.baseline,row.current,row.candidate,row.change])
+ assert.deepEqual(appComparisons(await compare()),Array.from({length:2},()=>['1.0.0','1.0.0','3.0.0','package-only']))
+ const first=await f.change(),unchanged=await f.importPackage('1.1.0','example.apps','1.0.0')
+ assert.deepEqual(appComparisons(await compare(f.next.content.id)),Array.from({length:2},()=>['1.0.0','2.0.0','2.0.0','converged']))
+ assert.deepEqual(appComparisons(await compare(unchanged.content.id)),Array.from({length:2},()=>['1.0.0','2.0.0','1.0.0','local-only']))
+ const priorComparison=await compare()
+ assert.deepEqual(appComparisons(priorComparison),Array.from({length:2},()=>['1.0.0','2.0.0','3.0.0','conflict']))
  const review=async()=>{let result:ReturnType<typeof readIndustryApplicationUpgradePreview>|undefined;await assert.rejects(f.loads.upgrade(f.owner,command),error=>{assert.ok(error instanceof WorkError);result=readIndustryApplicationUpgradePreview(error.details!.applicationAdoptions);return true});return result!}
  const prior=await review();await f.change({kind:'restore',requestId:first.requestId});await f.change();await assert.rejects(f.loads.upgrade(f.owner,{...command,applicationAdoptionDigest:prior.digest}),{code:'teloa/version-conflict'})
- const latest=await review(),{successor}=await f.loads.upgrade(f.owner,{...command,applicationAdoptionDigest:latest.digest}),directory=await f.service.directory(f.actor,{loadId:successor.id})
+ const latest=await review(),currentComparison=await compare()
+ assert.deepEqual(currentComparison.resources,priorComparison.resources)
+ await assert.rejects(f.loads.upgrade(f.owner,{...command,comparisonDigest:priorComparison.digest,applicationAdoptionDigest:latest.digest}),error=>{
+  assert.ok(error instanceof WorkError);assert.equal(error.details?.reason,'industry-upgrade-preview-stale');return true
+ })
+ const fixed={...command,comparisonDigest:currentComparison.digest,applicationAdoptionDigest:latest.digest}
+ const receipt=await f.loads.upgrade(f.owner,fixed),{successor}=receipt,directory=await f.service.directory(f.actor,{loadId:successor.id})
+ assert.deepEqual(await f.loads.upgrade(f.owner,fixed),receipt)
  assert.equal(directory.items.find(i=>i.itemInstanceId===successor.items.find(i=>i.localId==='app-0')!.instanceId)!.current.definition.version,'3.0.0');assert.equal(directory.items.find(i=>i.itemInstanceId===successor.items.find(i=>i.localId==='app-1')!.instanceId)!.current.definition.version,'2.0.0')
  await assert.rejects(f.service.preview(f.actor,{source:{kind:'restore',requestId:first.requestId}}),{code:'teloa/version-conflict'});assert.deepEqual(await f.service.directory(f.actor,{loadId:successor.id}),directory)
 })

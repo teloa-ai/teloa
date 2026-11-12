@@ -112,7 +112,14 @@ test('团队恢复原子切回包级采用及员工正文，保留后来编辑�
 test('连续保留升级传递实际采用，原批次恢复沿血缘定位当前使用方，后续独立修改拒绝旧恢复',async t=>{
  const f=await fixture(t),receipt=await f.change(),choices:IndustryUpdateChoices={resources:{'guide-0':'keep','guide-1':'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'}
  let current=await f.loads.get(f.owner,{loadId:f.old.load.id})
- for(const version of ['3.0.0','4.0.0']){const content=await f.importPackage(version);current=(await f.loads.upgrade(f.owner,{requestId:randomUUID(),loadId:current.id,candidateContentId:content.id,expectedMappingHash:current.mappingHash,choices})).successor;assert.ok((await f.service.directory(f.actor,{loadId:current.id})).items.every(s=>f.next.instances.some(i=>i.resource!.id===s.current.id)))}
+ for(const version of ['3.0.0','4.0.0']){
+  const content=await f.importPackage(version),target={loadId:current.id,candidateContentId:content.id,expectedMappingHash:current.mappingHash}
+  const comparison=await f.loads.previewUpgrade(f.owner,target)
+  assert.deepEqual(comparison.resources.filter(row=>row.id.startsWith('guide-')).map(row=>[row.baseline,row.current,row.candidate,row.change]),
+   Array.from({length:2},()=>[current.templateVersion,'2.0.0',version,'conflict']))
+  current=(await f.loads.upgrade(f.owner,{...target,requestId:randomUUID(),comparisonDigest:comparison.digest,choices})).successor
+  assert.ok((await f.service.directory(f.actor,{loadId:current.id})).items.every(s=>f.next.instances.some(i=>i.resource!.id===s.current.id)))
+ }
  const source:KnowledgeAdoptionSource={kind:'restore',requestId:receipt.requestId},preview=await f.service.preview(f.actor,{source});assert.ok(preview.changes.every(c=>c.loadId===current.id));await f.change(source);assert.equal((await f.read()).markdown,'# 指南 1.0.0 / 0')
  assert.equal((await f.service.history(f.actor,{loadId:current.id})).items.length,2)
  await assert.rejects(f.service.preview(f.actor,{source}),{code:'teloa/version-conflict'})

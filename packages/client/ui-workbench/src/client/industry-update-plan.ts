@@ -37,10 +37,20 @@ export function industryUpdateSubmission(context:IndustryUpdateContext,record:In
  }
  if(!employeeReview&&Object.keys(choices.roles).some(id=>!diff.localRoles.some(row=>row.id===id&&row.fields.length)))throw Error('员工选择已过期，请重新比较。')
  const retained=new Set(diff.resources.filter(row=>!['detach','skip'].includes(choices.resources[row.id]!)||row.kind==='knowledge'&&row.change!=='removed'&&choices.resources[row.id]==='skip'&&isIndustryManifest(candidate.manifest)&&candidate.manifest.resources.some(item=>item.id===row.id&&!item.required)).map(row=>row.id))
- const manifest=(choices.relations==='candidate'?candidate:baseline).manifest!
- const aliases=employeeReview&&choices.relations==='keep'&&isIndustryManifest(currentManifest)?industryEmployeeTemplateSuccessors(currentManifest,targetManifest):undefined
- if(isIndustryManifest(manifest)&&manifest.relations.some(row=>!retained.has(aliases?.get(row.from)?.id??row.from)||!retained.has(aliases?.get(row.to)?.id??row.to)))throw Error('所选关联引用了跳过或解除关联的资源，请调整选择。')
- const entryManifest=(choices.entrypoints==='candidate'?candidate:baseline).manifest!
- if(isIndustryManifest(entryManifest)&&entryManifest.entrypoints.some(id=>!retained.has(id)))throw Error('所选常用入口引用了跳过或解除关联的资源，请调整选择。')
+ const aliases=employeeReview&&isIndustryManifest(currentManifest)?industryEmployeeTemplateSuccessors(currentManifest,targetManifest):undefined
+ const localIds=new Map(record.items.map(item=>[item.instanceId,aliases?.get(item.localId)?.id??item.localId]))
+ const removedIds=new Set(diff.resources.filter(row=>row.change==='removed').map(row=>row.id))
+ if(employeeReview){
+  const published=new Set(diff.resources.map(row=>row.id))
+  for(const item of record.items)if(item.definitionSource&&!published.has(item.localId))retained.add(item.localId)
+ }
+ const manifest=(choices.relations==='candidate'?candidate:baseline).manifest
+ const links=employeeReview&&choices.relations==='keep'
+  ?record.relations.map(row=>({from:localIds.get(row.from)!,to:localIds.get(row.to)!})).filter(row=>!removedIds.has(row.from))
+  :isIndustryManifest(manifest)?manifest.relations:[]
+ if(links.some(row=>!retained.has(row.from)||!retained.has(row.to)))throw Error('所选关联引用了跳过或解除关联的资源，请调整选择。')
+ const entryManifest=(choices.entrypoints==='candidate'?candidate:baseline).manifest
+ const entries=employeeReview&&choices.entrypoints==='keep'?record.entrypoints.map(id=>localIds.get(id)!):isIndustryManifest(entryManifest)?entryManifest.entrypoints:[]
+ if(entries.some(id=>!retained.has(id)))throw Error('所选常用入口引用了跳过或解除关联的资源，请调整选择。')
  return {requestId,loadId:record.id,candidateContentId,expectedMappingHash:record.mappingHash,choices:structuredClone(choices)}
 }

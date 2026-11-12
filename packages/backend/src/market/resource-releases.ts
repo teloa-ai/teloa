@@ -5,6 +5,8 @@ import type {MarketContent,MarketResourceKind} from './content-store.ts'
 
 /** 不可变发行事实；既不是个人资源库安装，也不是团队采用或员工授权。 */
 export type MarketResourceRelease={identity:MarketResourceIdentity;kind:MarketResourceKind|'business-package';version:string;artifactHash:string}
+export type MarketResourceSource={contentId:string;contentHash:string;resourceId:string}
+export const marketResourceSourceKey=(source:MarketResourceSource)=>source.contentId+':'+source.resourceId+':'+source.contentHash
 type Claim=MarketResourceRelease&{localId:string;artifact:unknown}
 type Reference={localId:string;identity:MarketResourceIdentity;kind:MarketResourceKind;version:string;sourceContentId:string;sourceResourceId:string}
 type Definition={id:string;identity:MarketResourceIdentity;kind:MarketResourceKind;version:string;source:{kind:'local';path:string}|{kind:'public';id:string;version:string};modelDependencies?:unknown}
@@ -120,6 +122,26 @@ export async function recordMarketResourceReleases(db:PoolClient,content:MarketC
 
 function conflict(claim:Claim,reason:'kind'|'content'):WorkError{
  return new WorkError('teloa/conflict',reason==='kind'?'同一资源身份不能更换资源类型，请为新资源使用新的稳定身份。':'同一资源身份和版本已存在不同内容，请发布新版本或核对来源。',{reason:'resource-release-conflict',identity:claim.identity,version:claim.version,conflict:reason})
+}
+
+/** 读取同一业务事务中已固定的来源。未提供的可选发行没有登记行。 */
+export async function readMarketResourceReleases(db:PoolClient,owner:string,sources:readonly MarketResourceSource[]):Promise<Map<string,MarketResourceRelease>>{
+ if(!sources.length)return new Map()
+ const unique=[...new Map(sources.map(source=>[marketResourceSourceKey(source),source])).values()]
+ const rows=(await db.query(`select s.content_id,s.local_id,s.namespace,s.name,s.version,i.kind,r.artifact_hash,r.artifact,c.content_hash
+  from jsonb_to_recordset($2::jsonb) input("contentId" uuid,"resourceId" text,"contentHash" text)
+  join teloa_market_resource_sources s on s.owner_id=$1 and s.content_id=input."contentId" and s.local_id=input."resourceId"
+  join teloa_market_resource_identities i using(owner_id,namespace,name)
+  join teloa_market_resource_releases r using(owner_id,namespace,name,version)
+  join teloa_market_contents c on c.owner_id=s.owner_id and c.id=s.content_id and c.content_hash=input."contentHash"`,[owner,JSON.stringify(unique)])).rows
+ const releases=new Map<string,MarketResourceRelease>()
+ for(const row of rows){
+  if(hash(row.artifact)!==row.artifact_hash)throw corrupt()
+  releases.set(row.content_id+':'+row.local_id+':'+row.content_hash,{
+   identity:{namespace:row.namespace,name:row.name},kind:row.kind,version:row.version,artifactHash:row.artifact_hash,
+  })
+ }
+ return releases
 }
 
 /** 每次实际读取重新对照工件，缓存行或原内容被改写都不能成为新的发行事实。 */

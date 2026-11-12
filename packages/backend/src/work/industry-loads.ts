@@ -1,6 +1,8 @@
 import {industryUnloadBlockers} from './industry-unload-blockers.ts'
 import {initializeTeamWorkLifecycle,lockTeamWorkLifecycle,lockTeamUnloadRequest,assertTeamUnloadNotCancelled,cancelTeamUnload,beginTeamUnload,recordTeamUnloadBlockers,finishTeamUnload,readTeamUnloadProgress,assertTeamNewWork,assertTeamLoadChange,claimTeamUnloadChecks} from './team-work-lifecycle.ts'
 import {readIndustryUnloadRequest,type IndustryUnloadCancellation,type IndustryUnloadRequest} from '@teloa/contract'
+import {readIndustryUpgradePreviewRequest,type IndustryUpgradePreview} from '@teloa/contract'
+import {compareIndustryUpgradeResources,industryUpgradePreviewDigest} from './industry-upgrade-preview.ts'
 import type {IndustryUnloadProgress,IndustryUnloadBlocker} from '@teloa/contract'
 import {initializeIndustryLoadRestorations,readIndustryLoadRestorationInTransaction} from './industry-load-restorations.ts'
 import {readIndustryConfigurationReviewRequest,readTeamPackageConfigurationAdoption,type IndustryLoadRestoration,type TeamPackageConfigurationAdoption,type TeamPackageConfigurationSource} from '@teloa/contract'
@@ -56,7 +58,7 @@ import {detachTableByKind as retireDetachTableByKind,detachTables,presentTables,
 import {industryUpgradePlanBlockers,plansUsingIndustryLoad,retireIndustryUpgradePlanTriggers} from './industry-upgrade-plans.ts'
 import {createIndustryLoadSource,type IndustryLoadContent,type IndustryLoadSource,type IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 import {isMarketTeamResourceKind,marketResourceIdentityKey,readMarketTeamAdoptionReceipt,readMarketTeamResourceConfirmation,readMarketTeamResourcePreview,readMarketTeamResourceSelection,type BusinessConfigurationCandidateV2,type MarketEmployeeTemplateChoice,type MarketLibraryEntry,type MarketTeamAdoptionReceipt,type MarketTeamResourceConfirmation,type MarketTeamResourcePreview,type MarketTeamResourceSelection} from '@teloa/contract'
-import {initializeTeamConfigurationRevisions,assertTeamConfigurationChangeScopes,beginTeamConfigurationChange,finishTeamConfigurationChange,teamConfigurationLoadEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
+import {initializeTeamConfigurationRevisions,assertTeamConfigurationChangeScopes,beginTeamConfigurationChange,finishTeamConfigurationChange,readTeamConfigurationHeadInTransaction,teamConfigurationLoadEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 export type {IndustryLoadContent,IndustryLoadSource,IndustryLoadSourceSnapshot} from './industry-load-source.ts'
 
 export type IndustryLoadResourceKind='role'|'knowledge'|'skill'|'application'|'mcp'|'plugin'|'data-source'|'execution-tool'|'work-template'|'plan'|'object-type'|'business-view'|'business-action'|'business-configuration'
@@ -78,7 +80,7 @@ type UpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
 type ConnectorAdoptionTransaction={db:PoolClient;scope:string;outer:TeamConfigurationChangeSet}
 type UpgradeSpec={
  loadId:string;candidateContentId:string;expectedMappingHash:string;choices:IndustryUpdateChoices;
- knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string;employeeTemplateDigest?:string;
+ comparisonDigest?:string;knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string;employeeTemplateDigest?:string;
  configurationReview?:ReturnType<typeof readIndustryConfigurationReviewRequest>;connectorAdoption?:IndustryConnectorAdoption;
  automatic?:Pick<IndustryAutomaticUpgradeAdmission,'policyVersion'|'policy'>;
 }
@@ -1098,8 +1100,37 @@ export class IndustryLoadService{
    choices:industryConnectorAdoptionChoices(changes),connectorAdoption},undefined,{db,scope,outer})
  }
 
- async upgrade(ownerId:string,value:unknown,automatic?:IndustryAutomaticUpgradeAdmission):Promise<UpgradeResult>{
-  owner(ownerId);const row=exact(value,['requestId','loadId','candidateContentId','choices','expectedMappingHash','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest','employeeTemplateDigest','configurationReview','connectorAdoption'])
+ async previewUpgrade(ownerId:string,value:unknown):Promise<IndustryUpgradePreview>{
+  owner(ownerId)
+  const request=readIndustryUpgradePreviewRequest(value),db=await this.pool.connect()
+  try{
+   await db.query('begin isolation level repeatable read read only')
+   const load=await this.read(db,ownerId,request.loadId)
+   if(load.status!=='active'||load.mappingHash!==request.expectedMappingHash)
+    throw new WorkError('teloa/version-conflict','当前包采用已经变化，请重新选择加载。')
+   if(load.standaloneResourceId)throw new WorkError('teloa/invalid-input','请从市场的已安装资源中选择要切换的版本。')
+   const market=new MarketContentStore(this.pool,this.identity)
+   const {content}=createIndustryLoadSource({get:(actor,input)=>market.getInTransaction(db,actor,input,false)})
+   const baseline=await content(ownerId,load.contentId),candidate=await content(ownerId,request.candidateContentId)
+   if(baseline.hash!==load.contentHash)throw corrupt()
+   if(baseline.manifest.format!=='teloa.business-package/v5'||candidate.manifest.format!=='teloa.business-package/v5'||
+    candidate.templateId!==load.templateId||candidate.domain!==load.domain||candidate.scope!==load.scope||
+    !newerVersion(candidate.templateVersion,load.templateVersion))
+    throw new WorkError('teloa/invalid-input','候选内容必须是同一业务包的更高版本。')
+   const diff=compareIndustryUpdateCore(baseline,candidate)
+   if(diff.kindChanges.length)throw new WorkError('teloa/invalid-input','同一资源标识的类型发生变化，需换用新资源标识单独迁移。')
+   const configuration=await readTeamConfigurationCompositionInTransaction(db,ownerId,load.scope)
+   const resources=await compareIndustryUpgradeResources(db,load,baseline,candidate,request.candidateContentId,configuration)
+   const revision=await readTeamConfigurationHeadInTransaction(db,ownerId,load.scope)
+   const digest=industryUpgradePreviewDigest(load,{id:request.candidateContentId,hash:candidate.hash},configuration,revision?.hash??null)
+   await db.query('commit')
+   return {...request,digest,resources}
+  }catch(error){await db.query('rollback');throw error}finally{db.release()}
+ }
+
+ async upgrade(ownerId:string,value:unknown,automatic?:IndustryAutomaticUpgradeAdmission,requireComparison=false):Promise<UpgradeResult>{
+  owner(ownerId);const row=exact(value,['requestId','loadId','candidateContentId','choices','expectedMappingHash','comparisonDigest','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest','employeeTemplateDigest','configurationReview','connectorAdoption'])
+  if(row.comparisonDigest!==undefined&&(!hash(row.comparisonDigest)||automatic))throw invalid()
   if(row.knowledgeResetDigest!==undefined&&!hash(row.knowledgeResetDigest))throw invalid()
   if(row.skillAdoptionDigest!==undefined&&!hash(row.skillAdoptionDigest))throw invalid()
   if(row.applicationAdoptionDigest!==undefined&&!hash(row.applicationAdoptionDigest))throw invalid()
@@ -1109,17 +1140,19 @@ export class IndustryLoadService{
   try{choices=readIndustryUpdateChoices(row.choices)}catch{throw invalid()}
   const configurationReview=row.configurationReview===undefined?undefined:readIndustryConfigurationReviewRequest(row.configurationReview)
   const connectorAdoption=row.connectorAdoption===undefined?undefined:readIndustryConnectorAdoption(row.connectorAdoption)
-  if(connectorAdoption&&(automatic||configurationReview||row.knowledgeResetDigest!==undefined||row.skillAdoptionDigest!==undefined||
+  if(connectorAdoption&&(automatic||configurationReview||row.comparisonDigest!==undefined||row.knowledgeResetDigest!==undefined||row.skillAdoptionDigest!==undefined||
    row.applicationAdoptionDigest!==undefined||row.employeeTemplateDigest!==undefined||
    industryUpdateCanonical(choices)!==industryUpdateCanonical(industryConnectorAdoptionChoices(connectorAdoption.changes))))throw invalid()
   const requestId=row.requestId.toLowerCase(),loadId=row.loadId.toLowerCase(),candidateContentId=row.candidateContentId.toLowerCase()
-  const spec={loadId,candidateContentId,expectedMappingHash:row.expectedMappingHash,choices,...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.skillAdoptionDigest===undefined?{}:{skillAdoptionDigest:row.skillAdoptionDigest as string}),...(row.applicationAdoptionDigest===undefined?{}:{applicationAdoptionDigest:row.applicationAdoptionDigest as string}),...(row.employeeTemplateDigest===undefined?{}:{employeeTemplateDigest:row.employeeTemplateDigest as string}),...configurationReview?{configurationReview}:{},...automatic?{automatic:{policyVersion:automatic.policyVersion,policy:automatic.policy}}:{},...connectorAdoption?{connectorAdoption}:{}}
-  return this.upgradePackage(ownerId,requestId,spec,automatic)
+  const spec={loadId,candidateContentId,expectedMappingHash:row.expectedMappingHash,choices,
+   ...(row.comparisonDigest===undefined?{}:{comparisonDigest:row.comparisonDigest}),
+   ...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.skillAdoptionDigest===undefined?{}:{skillAdoptionDigest:row.skillAdoptionDigest as string}),...(row.applicationAdoptionDigest===undefined?{}:{applicationAdoptionDigest:row.applicationAdoptionDigest as string}),...(row.employeeTemplateDigest===undefined?{}:{employeeTemplateDigest:row.employeeTemplateDigest as string}),...configurationReview?{configurationReview}:{},...automatic?{automatic:{policyVersion:automatic.policyVersion,policy:automatic.policy}}:{},...connectorAdoption?{connectorAdoption}:{}}
+  return this.upgradePackage(ownerId,requestId,spec,automatic,undefined,requireComparison)
  }
 
- private async upgradePackage(ownerId:string,requestId:string,spec:UpgradeSpec,automatic?:IndustryAutomaticUpgradeAdmission,transaction?:ConnectorAdoptionTransaction):Promise<UpgradeResult>
+ private async upgradePackage(ownerId:string,requestId:string,spec:UpgradeSpec,automatic?:IndustryAutomaticUpgradeAdmission,transaction?:ConnectorAdoptionTransaction,requireComparison?:boolean):Promise<UpgradeResult>
  private async upgradePackage(ownerId:string,requestId:undefined,spec:IndustryConnectorPreviewRequest,automatic?:undefined,transaction?:ConnectorAdoptionTransaction):Promise<IndustryConnectorPreview>
- private async upgradePackage(ownerId:string,requestId:string|undefined,input:UpgradeSpec|IndustryConnectorPreviewRequest,automatic?:IndustryAutomaticUpgradeAdmission,transaction?:ConnectorAdoptionTransaction):Promise<UpgradeResult|IndustryConnectorPreview>{
+ private async upgradePackage(ownerId:string,requestId:string|undefined,input:UpgradeSpec|IndustryConnectorPreviewRequest,automatic?:IndustryAutomaticUpgradeAdmission,transaction?:ConnectorAdoptionTransaction,requireComparison=false):Promise<UpgradeResult|IndustryConnectorPreview>{
   const {loadId,expectedMappingHash}=input
   const persisted='choices' in input?input:undefined
   const connectorChanges='changes' in input?input.changes:input.connectorAdoption?.changes
@@ -1170,6 +1203,9 @@ export class IndustryLoadService{
   const candidateSnapshot=await source.read(ownerId,candidateContentId,candidate.hash)
   const v5=candidateSnapshot.format==='teloa.business-package/v5'
   if(connectorChanges&&!v5)throw invalid()
+  if(spec.comparisonDigest!==undefined&&!v5)throw invalid()
+  if(v5&&requireComparison&&!connectorChanges&&!spec.comparisonDigest)
+   throw new WorkError('teloa/version-conflict','请先比较团队实际采用与候选包。',{reason:'industry-upgrade-preview-required'})
   const problem=connectorChanges?undefined:industryUpdateChoiceProblem(diff,choices,v5)
   if(problem)throw new WorkError('teloa/invalid-input',problem)
   const roleInstances=new Set(current.items.filter(item=>item.kind==='role').map(item=>item.instanceId.toLowerCase()))
@@ -1227,7 +1263,15 @@ export class IndustryLoadService{
     .filter(link=>choices.relations==='keep'?present.has(link.from):retainedLocalIds.has(link.from)||retainedLocalIds.has(link.to))
    if(employeeReview&&retained.some(link=>!present.has(link.from)||!present.has(link.to)))throw new WorkError('teloa/conflict','保留的员工关系仍引用将移出的资源，请调整关系选择。')
    snapshot.relations=[...(choices.relations==='keep'?[]:snapshot.relations),...retained.filter(link=>present.has(link.from)&&present.has(link.to))]
-   snapshot.entrypoints=[...new Set([...snapshot.entrypoints,...current.entrypoints.map(id=>locals.get(id)!).filter(id=>retainedLocalIds.has(id))])]
+  }
+  if(v5&&!connectorChanges){
+   const localIds=new Map(current.items.map(item=>[item.instanceId,item.localId]))
+   const previousEntries=current.entrypoints.map(id=>localIds.get(id)!)
+   const selected=choices.entrypoints==='keep'?previousEntries:snapshot.entrypoints
+   const availableIds=new Set(snapshot.resources.map(item=>item.localId))
+   if(selected.some(id=>!availableIds.has(id)||['skip','detach'].includes(choices.resources[id]!)))
+    throw new WorkError('teloa/conflict','所选常用入口引用了将移出或跳过的资源，请调整入口选择。')
+   snapshot.entrypoints=[...new Set([...selected,...previousEntries.filter(id=>retainedLocalIds.has(id))])]
   }
   if(employeeReview)for(const item of snapshot.resources)if(item.kind==='role'&&choices.resources[item.localId]==='skip'){
    if(item.required)throw new WorkError('teloa/invalid-input','候选包的必需员工模板不能跳过。')
@@ -1295,6 +1339,11 @@ export class IndustryLoadService{
    if(transaction)await assertTeamConfigurationChangeScopes(db,ownerId,scopes,transaction.outer)
    const configurationChange=transaction?.outer??await beginTeamConfigurationChange(db,ownerId,scopes)
    await lockBusinessConfiguration(db,ownerId,current.scope)
+   if(spec.comparisonDigest){
+    const start=configurationChange.find(change=>change.scope===current.scope)
+    if(!start||industryUpgradePreviewDigest(current,{id:candidateContentId,hash:candidate.hash},start.snapshot,start.head?.hash??null)!==spec.comparisonDigest)
+     throw new WorkError('teloa/version-conflict','团队配置已在预览后变化，请重新比较。',{reason:'industry-upgrade-preview-stale'})
+   }
    if(v5)await this.retainConnectorDefinitions(db,ownerId,current,snapshot,candidateContentId,choices,carriedFrom)
    const {managed}=await readBusinessConfigurationManagement(db,ownerId,current.scope)
    const checkLedger=v5&&!managed&&[...current.items,...snapshot.resources].some(item=>['object-type','business-view','business-action'].includes(item.kind))

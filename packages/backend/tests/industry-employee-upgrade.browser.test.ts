@@ -32,7 +32,7 @@ import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 
-test('v5 整包升级按实际员工和模板合并字段，确认后沿用员工并接入新版资料',{timeout:120_000},async t=>{
+test('市场整包升级比较实际采用，处理依赖与并发后沿用员工并接入新版资料',{timeout:120_000},async t=>{
  useLocalContainerRuntime()
  const root=fileURLToPath(new URL('../../../',import.meta.url)),client=fileURLToPath(new URL('../../client/ui-workbench/src/client/',import.meta.url))
  const temp=await mkdtemp(join(root,'.runtime-industry-employee-upgrade-'));t.after(()=>rm(temp,{recursive:true,force:true}))
@@ -66,7 +66,7 @@ test('v5 整包升级按实际员工和模板合并字段，确认后沿用员�
     ...(changed?[{...resource('new-work','work-template','候选核对方法','new-work.json'),required:false}]:[]),
     ...(includeGuide?[resource('guide','knowledge','核对手册','guide.md')]:[])],
    relations:[{kind:'role-work',from:'analyst',to:'work'},{kind:'role-work',from:'analyst',to:'daily'},
-    ...(includeGuide?['analyst',reviewer].map(from=>({kind:'role-knowledge',from,to:'guide'})):[])],entrypoints:[],
+    ...(includeGuide?['analyst',reviewer].map(from=>({kind:'role-knowledge',from,to:'guide'})):[])],entrypoints:[changed?'new-work':'work'],
   }
   const files=[file('teloa.json',manifest),
    file('analyst.json',roleFile('审计员',changed?'新版要求复核操作者与访问路径':'核对日志',changed?'已复核的日志':stage==='retained'?'前一版提出的资料范围':'全部授权日志')),
@@ -109,8 +109,8 @@ test('v5 整包升级按实际员工和模板合并字段，确认后沿用员�
 
  const browserContent=(source:typeof before)=>({id:source.content.id,files:source.files})
  await writeFile(join(temp,'fixture.tsx'),`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
-import {IndustryUpdateForm} from '${client}IndustryUpdateForm.tsx';import {createIndustryLoadApi} from '${client}industry-load-api.ts';
-import {compareIndustryUpdate} from '${client}industry-update.ts';import {readIndustryDirectory} from '${client}industry-directory.ts';
+import {IndustryUpdatePreview} from '${client}IndustryUpdatePreview.tsx';import {createIndustryLoadApi} from '${client}industry-load-api.ts';
+import {readIndustryDirectory} from '${client}industry-directory.ts';
 import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';
 const record=${JSON.stringify(load)},context={industryRoles:${JSON.stringify((await employees.list(owner,{})).items)},tasks:[],plans:[]};
 const sources=${JSON.stringify([browserContent(retained),browserContent(after)])};
@@ -122,11 +122,11 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
 const api=createIndustryLoadApi(call,undefined,undefined,journal),snapshot={locale:'zh-CN',dshLocale:'zh',revision:1};
 const i18n={t:(key,params)=>translateMessage('zh-CN',key,params),getSnapshot:()=>snapshot,subscribe:()=>()=>{}};
 Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
- const diff=compareIndustryUpdate(context,record,baseline,candidate);
- function App(){const [saved,setSaved]=useState();return <I18nProvider runtime={i18n}><main>
-  <IndustryUpdateForm context={context} record={record} baseline={baseline} candidate={candidate} diff={diff} saved={saved}
-   upgrade={async input=>setSaved((await api.upgrade(input)).successor.upgrade)}/>
-  <button type="button" onClick={async()=>setSaved((await api.recoverUpgrade()).successor.upgrade)}>核对原升级请求</button>
+ function App(){const [records,setRecords]=useState([record]);return <I18nProvider runtime={i18n}><main>
+  <IndustryUpdatePreview item={candidate} items={[baseline,candidate]} spaces={[]} context={context} loads={records}
+   previewUpgrade={api.previewUpgrade} rolesReady={true} rolesFailed={false} refreshRoles={()=>{}} open={()=>{}}
+   upgrade={async input=>setRecords([(await api.upgrade(input)).successor])}/>
+  <button type="button" onClick={async()=>setRecords([(await api.recoverUpgrade()).successor])}>核对原升级请求</button>
  </main></I18nProvider>}
  createRoot(document.getElementById('root')).render(<App/>);
 }).catch(error=>{document.body.textContent=error.message;throw error});`)
@@ -138,7 +138,11 @@ Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
  const styles=outputs.flatMap(file=>file.type==='asset'&&file.fileName.endsWith('.css')?[file.source]:[]).join('\n')
  const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())
  const page=await browser.newPage({viewport:{width:390,height:900}});page.setDefaultTimeout(10_000)
- const handler=createIndustryLoadsHandler(owner,async()=>loads),requests:unknown[]=[],rejections:unknown[]=[],pageErrors:string[]=[]
+ const handler=createIndustryLoadsHandler(owner,async()=>loads,undefined,true),requests:unknown[]=[],rejections:unknown[]=[],pageErrors:string[]=[]
+ await assert.rejects(handler('industry-loads/upgrade',command),error=>{
+  assert.ok(error instanceof WorkError);assert.equal(error.details?.reason,'industry-upgrade-preview-required');return true
+ })
+ let previews=0
  let drop=true
  page.on('pageerror',(error:Error)=>pageErrors.push(error.message))
  await page.route('**/*',async(route:any)=>{
@@ -149,6 +153,10 @@ Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
   const {endpoint,payload}=route.request().postDataJSON()
   try{
    const value=await handler(endpoint,payload)
+   if(endpoint==='industry-loads/upgrade-preview'){
+    previews++
+    return route.fulfill({json:{ok:true,value}})
+   }
    requests.push(payload)
    if(drop){drop=false;return route.abort()}
    return route.fulfill({json:{ok:true,value}})
@@ -160,12 +168,23 @@ Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
   }
  })
  await page.goto('http://127.0.0.1/')
- await page.getByLabel('处理：日志核对方法',{exact:true}).selectOption({label:'保留当前资源 · 1.0.0'})
- await page.getByLabel('处理：候选核对方法',{exact:true}).selectOption('skip')
+ const workspace=page.getByLabel('更新目标业务空间',{exact:true})
+ await workspace.selectOption(load.id)
+ await page.getByText('团队与候选均有变更 · 包基线 1.1.0 · 当前采用 1.0.0 · 候选 2.0.0',{exact:true}).waitFor()
+ const analystChoice=page.getByLabel('处理：审计员',{exact:true})
+ assert.equal(await analystChoice.inputValue(),'')
+ assert.equal(await page.getByLabel('处理：每日核对模板',{exact:true}).inputValue(),'candidate')
+ const chooseResources=async()=>{
+  await analystChoice.selectOption('candidate')
+  await page.getByLabel('处理：日志核对方法',{exact:true}).selectOption({label:'保留当前资源 · 1.0.0'})
+  await page.getByLabel('处理：候选核对方法',{exact:true}).selectOption('skip')
+ }
+ await chooseResources()
  await page.getByLabel('处理：每日核对模板',{exact:true}).selectOption('candidate')
  await page.getByRole('checkbox',{name:/我已核对资源/}).check()
  await page.getByRole('button',{name:'确认应用更新',exact:true}).click()
  await page.getByRole('alert').filter({hasText:'每日核对模板」和「候选核对方法」无法按所选版本一起使用'}).waitFor()
+ assert.equal(previews,1)
  await page.getByLabel('处理：每日核对模板',{exact:true}).selectOption({label:'保留当前资源 · 1.0.0'})
  await page.getByRole('checkbox',{name:/我已核对资源/}).check()
  await page.getByRole('button',{name:'确认应用更新',exact:true}).click()
@@ -179,7 +198,15 @@ Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
  const renamed=await roles.updateProfile(owner,{roleId:analyst.id,expectedVersion:analyst.version,expectedProfile:{name:analyst.name},profile:{name:'并发调整后的审计员'}})
  assert.equal(renamed.version,analyst.version)
  await review.getByRole('button',{name:'确认员工模板变更',exact:true}).click()
+ await Promise.all([page.waitForResponse((response:any)=>response.request().postDataJSON()?.endpoint==='industry-loads/upgrade-preview'),
+  page.getByRole('button',{name:'重新比较团队采用',exact:true}).click()])
+ assert.equal(await analystChoice.inputValue(),'')
+ await chooseResources()
+ await page.getByLabel('处理：每日核对模板',{exact:true}).selectOption({label:'保留当前资源 · 1.0.0'})
+ await page.getByRole('checkbox',{name:/我已核对资源/}).check()
+ await page.getByRole('button',{name:'确认应用更新',exact:true}).click()
  await review.getByLabel('处理 '+renamed.name+' 的冲突字段').waitFor()
+ assert.equal(previews,2)
  assert.equal(await review.getByLabel('处理 '+renamed.name+' 的冲突字段').inputValue(),'')
  assert.equal(requests.length,0)
  await choose(renamed.name)
@@ -194,6 +221,7 @@ Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
  const [ack]=await Promise.all([page.waitForResponse((response:any)=>response.request().postDataJSON()?.endpoint==='industry-loads/upgrade'),
   page.getByRole('button',{name:'核对原升级请求',exact:true}).click()])
  const receipt=await ack.json();assert.equal(receipt.ok,true,JSON.stringify(receipt))
+ await workspace.selectOption(receipt.value.successor.id)
  await page.getByText('模板版本已更新，请核对准备清单',{exact:true}).waitFor()
  assert.deepEqual(requests[0],requests[1])
  const successor=await loads.get(owner,{loadId:receipt.value.successor.id}),saved=(await roles.get(owner,analyst.id))!
@@ -202,6 +230,7 @@ Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
  assert.equal(item(successor,'analyst').carriedFrom,item(firstLoad,'analyst').instanceId)
  assert.equal(item(successor,'reviewer').carriedFrom,item(firstLoad,'coordinator').instanceId)
  assert.ok(successor.relations.some(link=>link.from===item(successor,'reviewer').instanceId&&link.to===item(successor,'guide').instanceId))
+ assert.deepEqual(successor.entrypoints,[item(successor,'work').instanceId])
  assert.deepEqual([saved.name,saved.duty,saved.dataScope,saved.state],[renamed.name,'新版要求复核操作者与访问路径','已复核的日志','paused'])
  assert.equal((await roles.get(owner,coordinator.id))!.duty,coordinator.duty)
  assert.equal((await roles.list(owner,{})).length,2)

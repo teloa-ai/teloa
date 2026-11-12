@@ -191,7 +191,7 @@ test('市场整包升级合并受管配置，拒绝过期核对，失败原子�
  const prepared=await f.setup.prepare(f.actor,{draftId:f.plan.draftId})
  const configurationUpgrade=new IndustryConfigurationUpgradeService(f)
  const loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(f.market),undefined,undefined,undefined,async()=>configurationUpgrade)
- const handler=createIndustryLoadsHandler(owner,async()=>loads),registry=new PendingRequestService(pool)
+ const handler=createIndustryLoadsHandler(owner,async()=>loads,undefined,true),registry=new PendingRequestService(pool)
  let pending:string|null=null,loseResponse=false
  const call=async(endpoint:string,body:unknown)=>{
   if(endpoint!=='industry-loads/upgrade')return handler(endpoint,body)
@@ -238,8 +238,10 @@ test('市场整包升级合并受管配置，拒绝过期核对，失败原子�
  }
  const v2Board={...original,pages:[{...original.pages[0]!,title:'新版工单'},{...original.pages[0]!,id:'new-tickets',title:'新版附加页面'}]}
  const v2=await publish('2.0.0',v2Board)
- const command=(load:{id:string;mappingHash:string},candidateContentId:string,choice:'candidate'|'keep'):IndustryLoadUpgradeInput=>({
-  requestId:randomUUID(),loadId:load.id,candidateContentId,expectedMappingHash:load.mappingHash,
+ const compare=(load:{id:string;mappingHash:string},candidateContentId:string)=>
+  api.previewUpgrade({loadId:load.id,candidateContentId,expectedMappingHash:load.mappingHash})
+ const command=async(load:{id:string;mappingHash:string},candidateContentId:string,choice:'candidate'|'keep'):Promise<IndustryLoadUpgradeInput>=>({
+  requestId:randomUUID(),loadId:load.id,candidateContentId,expectedMappingHash:load.mappingHash,comparisonDigest:(await compare(load,candidateContentId)).digest,
   choices:{resources:{configuration:choice},roles:{},relations:'keep',entrypoints:'keep',positioning:'keep'},
  })
  const refine=(input:IndustryLoadUpgradeInput,configurationReview:NonNullable<IndustryLoadUpgradeInput['configurationReview']>):IndustryLoadUpgradeInput=>
@@ -254,7 +256,7 @@ test('市场整包升级合并受管配置，拒绝过期核对，失败原子�
   }
   assert.fail('升级应先返回核对预览')
  }
- const input=command(baseline,v2.id,'candidate'),initial=await review(input)
+ const input=await command(baseline,v2.id,'candidate'),initial=await review(input)
  assert.deepEqual(initial.conflicts.map(row=>row.key),['page:tickets'])
  assert.match(initial.conflicts[0]!.local!,/本地工单/)
  assert.match(initial.conflicts[0]!.incoming!,/新版工单/)
@@ -313,7 +315,7 @@ test('市场整包升级合并受管配置，拒绝过期核对，失败原子�
  assert.equal((await current()).hash,active.hash)
  const restored=await api.get((await head()).snapshot.packages[0]!.loadId)
  const v3Board={...v2Board,pages:[{...v2Board.pages[0]!,title:'未采用的标题'},v2Board.pages[1]!]}
- const v3=await publish('3.0.0',v3Board),keep=command(restored,v3.id,'keep')
+ const v3=await publish('3.0.0',v3Board),keep=await command(restored,v3.id,'keep')
  const keepReview=await review(keep),unchanged=await current()
  assert.equal(keepReview.mode,'keep')
  await api.upgrade(refine(keep,{basis:keepReview.basis,choices:{},digest:keepReview.digest}))
@@ -326,7 +328,9 @@ test('市场整包升级合并受管配置，拒绝过期核对，失败原子�
  const keptLoad=await api.get(recovered.result.snapshot.packages[0]!.loadId)
  const v4=await publish('4.0.0',{...v3Board,definitions:v3Board.definitions.map(row=>row.kind==='object-type'?
   {...row,definition:{...row.definition,fields:row.definition.fields.filter(item=>item.name!=='date')}}:row)})
- const next=command(keptLoad,v4.id,'candidate'),nextReview=await review(next)
+ const compared=(await compare(keptLoad,v4.id)).resources.find(row=>row.id==='configuration')!
+ assert.deepEqual([compared.baseline,compared.current,compared.candidate,compared.change],['3.0.0','2.0.0','4.0.0','conflict'])
+ const next=await command(keptLoad,v4.id,'candidate'),nextReview=await review(next)
  assert.deepEqual(nextReview.conflicts.map(row=>row.key),['page:tickets'],'沿用的是实际采用的 v2，v3 未采用的标题不能成为基线')
  const blocked=await review(refine(next,{basis:nextReview.basis,choices:{'page:tickets':'keep-local'}}))
  assert.equal(blocked.impact?.blocked,true)
@@ -337,7 +341,7 @@ test('市场整包升级合并受管配置，拒绝过期核对，失败原子�
  const shared=await publish('1.0.0',{...v2Board,pages:active.manifest.pages as BusinessConfigurationCandidateV2['pages']},'shared-support')
  const other=await loads.createForConfiguration(owner,{requestId:randomUUID(),contentId:shared.id,contentHash:shared.hash,
   target:{kind:'existing',spaceId:keptLoad.space.id,expectedVersion:keptLoad.space.version}},{scope,version:unchanged.version,hash:unchanged.hash})
- const sharedCandidate=await publish('4.1.0',v3Board),overlap=command(keptLoad,sharedCandidate.id,'candidate')
+ const sharedCandidate=await publish('4.1.0',v3Board),overlap=await command(keptLoad,sharedCandidate.id,'candidate')
  const overlapReview=await review(overlap)
  const sharedChoice={basis:overlapReview.basis,choices:{'page:tickets':'use-incoming'} as const}
  const sharedBlocked=await review(refine(overlap,sharedChoice))

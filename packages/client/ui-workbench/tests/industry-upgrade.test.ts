@@ -216,7 +216,8 @@ test('更新预览挂在持久化加载目录上：按身份认领基线与已�
  // 工作台传的是同一份真实加载目录，比较所需的岗位事实来自持久化的岗位实例。
  assert.match(frame,/industryReview=\{\{loads:savedIndustryLoads,upgrade:upgradeIndustryLoad,[^}\n]*rolesReady:industryRoleDirectory==='ready',rolesFailed:industryRoleDirectory==='failed',refreshRoles:\(\)=>\{void loadIndustryRoles\(\)\.catch\(\(\)=>\{\}\)\},context:\{industryRoles,/)
  assert.doesNotMatch(frame,/context:\{loads:tasks\.industryLoads/)
- assert.match(marketPage,/<IndustryUpdatePreview item=\{item\} items=\{props\.state\.items\} spaces=\{props\.spaces\} \{\.\.\.props\.industryReview\} \{\.\.\.\(props\.contentApi\?\{hydrate:props\.contentApi\.hydrate\}:\{\}\)\}\/>/)
+ assert.match(marketPage,/<IndustryUpdatePreview item=\{item\} items=\{props\.state\.items\} spaces=\{props\.spaces\} \{\.\.\.props\.industryReview\} previewUpgrade=\{props\.industryLoads\.api\.previewUpgrade\}/)
+ assert.match(marketPage,/hydrate:props\.contentApi\.hydrate/)
  // 工作台选择器与比较入口都用加载记录本身。
  assert.match(preview,/const loads=isIndustryManifest\(manifest\)\?records\.filter\(load=>load\.templateId===manifest\.id&&load\.domain===manifest\.domain&&load\.scope===manifest\.scope\):\[\]/)
  assert.match(preview,/const selected=loads\.find\(row=>row\.id===loadId\)/)

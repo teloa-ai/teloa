@@ -14,6 +14,7 @@ import {recoveryStorageError} from './recovery-error.ts'
 import {industryResourceKinds} from './industry-manifest.ts'
 import {readKnowledgeResetPreview} from './knowledge-reset.ts'
 import {readIndustrySkillUpgradeSnapshot,readIndustryApplicationUpgradePreview,type IndustryApplicationUpgradePreview,type IndustrySkillUpgradeSnapshot} from '@teloa/contract'
+import {readIndustryUpgradePreview,readIndustryUpgradePreviewRequest,type IndustryUpgradePreviewRequest} from '@teloa/contract'
 type Call=(method:string,payload:unknown)=>Promise<unknown>
 export type IndustryLoadStatus='active'|'unloaded'|'superseded'
 /** 继任加载的升级血缘：被替代的加载、它的模板版本，以及当时固定下来的升级计划。 */
@@ -21,7 +22,7 @@ export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:In
 export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:Array<{localId:string;instanceId:string;kind:typeof kinds[number];title:string;version:string;required:boolean;status:'pending-adapter'|'skipped'|'instantiated'|'active'|'detached';carriedFrom?:string;modelDependencies?:IndustryModelDependency[];definitionSource?:IndustryDefinitionSource}>;relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;standaloneResourceId?:string;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
 export type IndustryLoadCreateInput={requestId:string;contentId:string;contentHash:string;target:{kind:'new';spaceId:string;name:string}|{kind:'existing';spaceId:string;expectedVersion:number};knowledgeResetDigest?:string}
 export type IndustryLoadUnloadInput={requestId:string;loadId:string;expectedMappingHash:string}
-export type IndustryLoadUpgradeInput={requestId:string;loadId:string;candidateContentId:string;expectedMappingHash:string;choices:IndustryUpdateChoices;knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string;employeeTemplateDigest?:string;configurationReview?:IndustryConfigurationReviewRequest;connectorAdoption?:IndustryConnectorAdoption}
+export type IndustryLoadUpgradeInput=IndustryUpgradePreviewRequest&{requestId:string;choices:IndustryUpdateChoices;comparisonDigest?:string;knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string;employeeTemplateDigest?:string;configurationReview?:IndustryConfigurationReviewRequest;connectorAdoption?:IndustryConnectorAdoption}
 export type IndustryLoadUpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
 /** 卸载被拒绝时宿主回报的在途事实，界面据此列出先要收尾的执行。 */
 export type IndustryLoadUnloadBlocker=IndustryUnloadBlocker
@@ -59,13 +60,16 @@ function unloadRequest(value:unknown):IndustryLoadUnloadInput{
 
 function upgradeRequest(value:unknown):IndustryLoadUpgradeInput{
  try{
-  const row=exact(value,['requestId','loadId','candidateContentId','expectedMappingHash','choices','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest','employeeTemplateDigest','configurationReview','connectorAdoption'])
+  const row=exact(value,['requestId','loadId','candidateContentId','expectedMappingHash','choices','comparisonDigest','knowledgeResetDigest','skillAdoptionDigest','applicationAdoptionDigest','employeeTemplateDigest','configurationReview','connectorAdoption'])
+  if(row.comparisonDigest!==undefined&&!hash(row.comparisonDigest))throw Error()
   if(row.knowledgeResetDigest!==undefined&&!hash(row.knowledgeResetDigest))throw Error()
   if(row.skillAdoptionDigest!==undefined&&!hash(row.skillAdoptionDigest))throw Error()
   if(row.applicationAdoptionDigest!==undefined&&!hash(row.applicationAdoptionDigest))throw Error()
   if(row.employeeTemplateDigest!==undefined&&!hash(row.employeeTemplateDigest))throw Error()
   if(!uuid(row.requestId)||!uuid(row.loadId)||!uuid(row.candidateContentId)||!hash(row.expectedMappingHash))throw Error()
-  return {requestId:row.requestId,loadId:row.loadId,candidateContentId:row.candidateContentId,expectedMappingHash:row.expectedMappingHash,choices:readIndustryUpdateChoices(row.choices),...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.skillAdoptionDigest===undefined?{}:{skillAdoptionDigest:row.skillAdoptionDigest as string}),...(row.applicationAdoptionDigest===undefined?{}:{applicationAdoptionDigest:row.applicationAdoptionDigest as string}),...(row.employeeTemplateDigest===undefined?{}:{employeeTemplateDigest:row.employeeTemplateDigest as string}),...row.configurationReview===undefined?{}:{configurationReview:readIndustryConfigurationReviewRequest(row.configurationReview)},
+  return {requestId:row.requestId,loadId:row.loadId,candidateContentId:row.candidateContentId,expectedMappingHash:row.expectedMappingHash,choices:readIndustryUpdateChoices(row.choices),
+   ...(row.comparisonDigest===undefined?{}:{comparisonDigest:row.comparisonDigest}),
+   ...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.skillAdoptionDigest===undefined?{}:{skillAdoptionDigest:row.skillAdoptionDigest as string}),...(row.applicationAdoptionDigest===undefined?{}:{applicationAdoptionDigest:row.applicationAdoptionDigest as string}),...(row.employeeTemplateDigest===undefined?{}:{employeeTemplateDigest:row.employeeTemplateDigest as string}),...row.configurationReview===undefined?{}:{configurationReview:readIndustryConfigurationReviewRequest(row.configurationReview)},
    ...row.connectorAdoption===undefined?{}:{connectorAdoption:readIndustryConnectorAdoption(row.connectorAdoption)}}
  }catch{throw Error('行业模板升级请求格式不正确。')}
 }
@@ -270,6 +274,10 @@ export function createIndustryLoadApi(call:Call,journal?:IndustryLoadJournal,unl
   /** 丢弃升级的本地恢复记录，不通知服务端（规格 §二 D4）。 */
   discardUpgrade(){const had=upgradePending!==undefined||upgradeRecoveryError!==undefined;try{upgradeJournal?.clear()}catch{/* 清不掉不该变成第二道墙 */}upgradePending=undefined;upgradeRecoveryError=undefined;return had},
   recoverUpgrade:sendUpgrade,
+  async previewUpgrade(value:IndustryUpgradePreviewRequest){
+   const input=readIndustryUpgradePreviewRequest(value)
+   return readIndustryUpgradePreview(await call('industry-loads/upgrade-preview',input),input)
+  },
   /** 升级只提交请求身份、目标加载、候选内容、映射指纹与处理方式；差异与继任加载一律由宿主判定。 */
   async upgrade(value:IndustryLoadUpgradeInput){if(upgradeRecoveryError)throw upgradeRecoveryError;const normalized=upgradeRequest(value);if(upgradePending&&JSON.stringify(upgradePending)!==JSON.stringify(normalized))throw Error('请先核对原请求，再升级其他行业模板。');upgradePending??=normalized;return sendUpgrade()},
   async get(loadId:string){if(!uuid(loadId))throw Error('行业模板加载身份不正确。');const result=record(await call('industry-loads/get',{loadId}));if(result.id!==loadId)throw Error('行业模板加载响应与目标身份不一致。');return result},

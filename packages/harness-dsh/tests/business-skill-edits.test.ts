@@ -652,6 +652,18 @@ test('业务对话整体采用对象、视图、Skill、市场模块及包内连
  assert.equal((await e.roles.get(owner,employeeId))?.duty,'核对工单来源后逐项确认')
  assert.equal(await installedInTeam(),target)
  assert.equal((await current()).revision?.change.conversation?.sessionId,applyEmbedded.agent.session.id)
+ const baselineContent=await e.market.get({ownerId:owner,kind:'human'},{contentId:adoptedLoad.contentId})
+ const {content:unchangedReleases}=await e.market.import({ownerId:owner,kind:'human'},{
+  kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:adoptedLoad.templateTitle},trust:baselineContent.trust,
+  manifestPath:baselineContent.manifestPath,references:baselineContent.references,
+  files:baselineContent.files.map(file=>({path:file.path,bytes:file.path===baselineContent.manifestPath
+   ?encoder.encode(JSON.stringify({...baselineContent.metadata,version:'1.1.0'})):file.bytes})),
+ })
+ const comparison=await loadPage.previewUpgrade({loadId:adoptedLoad.id,candidateContentId:unchangedReleases.id,expectedMappingHash:adoptedLoad.mappingHash})
+ const installedVersion=(await e.installations.get(owner,{installationId:target})).source.resourceVersion
+ assert.deepEqual(comparison.resources.filter(row=>row.change==='local-only').map(row=>[row.id,row.baseline,row.current,row.candidate]),[
+  ['flow','1.0.0',installedVersion,'1.0.0'],['operator','1.0.0',adoptedTemplate.version,'1.0.0'],
+ ])
  const rollbackSelection={loadId:adoptedLoad.id,expectedMappingHash:adoptedLoad.mappingHash,changes:[{localId:'operator',entryId:null}]}
  const rollbackTemplate=await loadPage.previewConnectorAdoption(rollbackSelection)
  const reverted=await loadPage.upgrade({requestId:randomUUID(),loadId:adoptedLoad.id,expectedMappingHash:adoptedLoad.mappingHash,candidateContentId:adoptedLoad.contentId,
