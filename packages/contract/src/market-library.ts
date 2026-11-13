@@ -15,7 +15,11 @@ export type MarketLibrarySource={contentId:string;contentHash:string;resourceId:
 export type MarketLibraryEntry={id:string;resourceKey:string;identity?:MarketResourceIdentity;kind:MarketLibraryKind;version:string;artifactHash:string;title:string;taxonomy?:MarketTaxonomy;source:MarketLibrarySource;installedAt:string}
 export type MarketLibraryItem={localId:string;resourceKey:string;identity?:MarketResourceIdentity;kind:MarketLibraryKind;version:string;artifactHash:string;title:string;taxonomy?:MarketTaxonomy;installed:MarketLibraryEntry|null}
 export type MarketLibraryInspection={contentId:string;contentHash:string;items:MarketLibraryItem[]}
-export type MarketLibraryInstall={requestId:string;contentId:string;contentHash:string;resourceIds:string[]}
+export type MarketLibraryInstallTarget={contentId:string;contentHash:string;resourceIds:string[]}
+export type MarketLibraryInstall=MarketLibraryInstallTarget&{requestId:string}
+export type MarketLibraryBatchInstall={requestId:string;targets:MarketLibraryInstallTarget[]}
+export type MarketLibraryInstallRequest=MarketLibraryInstall|MarketLibraryBatchInstall
+export const marketLibraryInstallLimits={targets:50,resources:500} as const
 export type MarketDefinitionPreparation={requestId:string;scope:string;expectedVersion:number;entryIds:string[]}
 export type MarketLibraryTeamSelection={requestId:string;scope:string;entryIds:string[]}
 export type MarketTeamResourceSelection=Omit<MarketLibraryTeamSelection,'requestId'>
@@ -49,7 +53,10 @@ export type MarketTeamResourcePreview={
 }
 export const marketKnowledgeSourcePrefix='market_knowledge_'
 export const isMarketKnowledgeSourceId=(id:string)=>id.startsWith(marketKnowledgeSourcePrefix)&&resourceId(id.slice(marketKnowledgeSourcePrefix.length))
-export type MarketLibraryReceipt={requestId:string;contentId:string;contentHash:string;resources:{localId:string;entry:MarketLibraryEntry}[];createdAt:string}
+type MarketLibraryInstalledTarget={contentId:string;contentHash:string;resources:{localId:string;entry:MarketLibraryEntry}[]}
+export type MarketLibraryReceipt=MarketLibraryInstalledTarget&{requestId:string;createdAt:string}
+export type MarketLibraryBatchReceipt={requestId:string;targets:MarketLibraryInstalledTarget[];createdAt:string}
+export type MarketLibraryInstallReceipt=MarketLibraryReceipt|MarketLibraryBatchReceipt
 export type MarketConfigurationAdoption={
  draftId:string;scope:string;title:string;source:MarketLibrarySource;version:string;configuration:boolean
  modules:{kind:'object-type'|'business-view';id:string;version:string}[]
@@ -72,9 +79,24 @@ export function readMarketLibraryTarget(input:unknown):{contentId:string;content
  return {contentId:row.contentId.toLowerCase(),contentHash:row.contentHash}
 }
 export function readMarketLibraryInstall(input:unknown):MarketLibraryInstall{
- const row=object(input,['requestId','contentId','contentHash','resourceIds']),target=readMarketLibraryTarget({contentId:row.contentId,contentHash:row.contentHash})
- if(!uuid(row.requestId)||!Array.isArray(row.resourceIds)||!row.resourceIds.length||row.resourceIds.length>500||!row.resourceIds.every(id)||new Set(row.resourceIds).size!==row.resourceIds.length)throw bad()
- return {...target,requestId:row.requestId.toLowerCase(),resourceIds:[...row.resourceIds].sort()}
+ const {requestId,...value}=object(input,['requestId','contentId','contentHash','resourceIds'])
+ if(!uuid(requestId))throw bad()
+ return {requestId:requestId.toLowerCase(),...readMarketLibraryInstallTarget(value)}
+}
+function readMarketLibraryInstallTarget(input:unknown):MarketLibraryInstallTarget{
+ const {resourceIds,...source}=object(input,['contentId','contentHash','resourceIds'])
+ const target=readMarketLibraryTarget(source)
+ if(!Array.isArray(resourceIds)||!resourceIds.length||resourceIds.length>marketLibraryInstallLimits.resources||!resourceIds.every(id)||new Set(resourceIds).size!==resourceIds.length)throw bad()
+ return {...target,resourceIds:[...resourceIds].sort()}
+}
+export function readMarketLibraryInstallRequest(input:unknown):MarketLibraryInstallRequest{
+ if(!isRecord(input)||!Object.hasOwn(input,'targets'))return readMarketLibraryInstall(input)
+ const {requestId,targets}=object(input,['requestId','targets'])
+ if(!uuid(requestId)||!Array.isArray(targets)||!targets.length||targets.length>marketLibraryInstallLimits.targets)throw bad()
+ const normalized=targets.map(readMarketLibraryInstallTarget).sort((a,b)=>a.contentId.localeCompare(b.contentId))
+ if(new Set(normalized.map(target=>target.contentId)).size!==normalized.length||
+  normalized.reduce((total,target)=>total+target.resourceIds.length,0)>marketLibraryInstallLimits.resources)throw bad()
+ return {requestId:requestId.toLowerCase(),targets:normalized}
 }
 export function readMarketDefinitionPreparation(input:unknown):MarketDefinitionPreparation{
  const row=object(input,['requestId','scope','expectedVersion','entryIds'])
@@ -230,11 +252,25 @@ export function readMarketLibraryInspection(input:unknown):MarketLibraryInspecti
  return {...target,items}
 }
 export function readMarketLibraryReceipt(input:unknown):MarketLibraryReceipt{
- const row=object(input,['requestId','contentId','contentHash','resources','createdAt'])
- if(!uuid(row.requestId)||!timestamp(row.createdAt)||!Array.isArray(row.resources)||!row.resources.length||row.resources.length>500)throw bad()
- const resources=row.resources.map(input=>{const item=object(input,['localId','entry']);if(!id(item.localId))throw bad();return {localId:item.localId,entry:readMarketLibraryEntry(item.entry)}})
+ const {requestId,createdAt,...target}=object(input,['requestId','contentId','contentHash','resources','createdAt'])
+ if(!uuid(requestId)||!timestamp(createdAt))throw bad()
+ return {requestId:requestId.toLowerCase(),...readMarketLibraryInstalledTarget(target),createdAt}
+}
+function readMarketLibraryInstalledTarget(input:unknown):MarketLibraryInstalledTarget{
+ const {resources:values,...target}=object(input,['contentId','contentHash','resources'])
+ if(!Array.isArray(values)||!values.length||values.length>marketLibraryInstallLimits.resources)throw bad()
+ const resources=values.map(input=>{const item=object(input,['localId','entry']);if(!id(item.localId))throw bad();return {localId:item.localId,entry:readMarketLibraryEntry(item.entry)}})
  if(new Set(resources.map(item=>item.localId)).size!==resources.length)throw bad()
- return {requestId:row.requestId.toLowerCase(),...readMarketLibraryTarget({contentId:row.contentId,contentHash:row.contentHash}),resources,createdAt:row.createdAt}
+ return {...readMarketLibraryTarget(target),resources}
+}
+export function readMarketLibraryInstallReceipt(input:unknown):MarketLibraryInstallReceipt{
+ if(!isRecord(input)||!Object.hasOwn(input,'targets'))return readMarketLibraryReceipt(input)
+ const {requestId,createdAt,targets}=object(input,['requestId','createdAt','targets'])
+ if(!uuid(requestId)||!timestamp(createdAt)||!Array.isArray(targets)||!targets.length||targets.length>marketLibraryInstallLimits.targets)throw bad()
+ const installed=targets.map(readMarketLibraryInstalledTarget)
+ if(new Set(installed.map(target=>target.contentId)).size!==installed.length||
+  installed.reduce((total,target)=>total+target.resources.length,0)>marketLibraryInstallLimits.resources)throw bad()
+ return {requestId:requestId.toLowerCase(),targets:installed,createdAt}
 }
 export function readMarketLibraryPage(input:unknown):MarketLibraryPage{
  const row=object(input,['items','nextCursor','total','configurationAdoptions','moduleAdoptions']);if(!Array.isArray(row.items)||row.items.length>100||row.nextCursor!==null&&!uuid(row.nextCursor)||!Number.isSafeInteger(row.total)||Number(row.total)<row.items.length)throw bad()

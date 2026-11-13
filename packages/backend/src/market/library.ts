@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
-import {WorkError,industryUpdateCanonical,readMarketLibraryTarget,readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketLibraryEntry,readMarketLibraryReceipt,readMarketTaxonomy,readMarketResourceIdentity,type MarketLibraryEntry,type MarketLibraryItem,type MarketLibraryInspection,type MarketLibraryReceipt,type MarketLibraryPage,type MarketLibraryKind,type MarketResourceIdentity} from '@teloa/contract'
+import {WorkError,industryUpdateCanonical,readMarketLibraryTarget,readMarketLibraryInstallRequest,readMarketLibraryList,readMarketLibraryReceiptRequest,readMarketLibraryEntry,readMarketLibraryInstallReceipt,readMarketTaxonomy,readMarketResourceIdentity,type MarketLibraryEntry,type MarketLibraryItem,type MarketLibraryInspection,type MarketLibraryReceipt,type MarketLibraryInstall,type MarketLibraryBatchInstall,type MarketLibraryInstallRequest,type MarketLibraryBatchReceipt,type MarketLibraryInstallReceipt,type MarketLibraryPage,type MarketLibraryKind,type MarketResourceIdentity} from '@teloa/contract'
 import {validateManifest,type MarketContent,type MarketContentStore} from './content-store.ts'
 import {prepareMarketKnowledgeInTransaction} from '../capabilities/market-knowledge.ts'
 
@@ -104,38 +104,55 @@ export class MarketLibraryService{
    return {...target,items:candidates.map(({source:_source,...row})=>({...row,installed:installed.get(row.resourceKey)??null}))}
   })
  }
- private receiptRow(row:Record<string,unknown>,owner:string,requestId:string):MarketLibraryReceipt{
+ private readInstallReceipt(row:Record<string,unknown>,owner:string,requestId:string):MarketLibraryInstallReceipt{
   try{
-   const result=readMarketLibraryReceipt(row.result),spec=readMarketLibraryInstall({requestId:result.requestId,contentId:result.contentId,contentHash:result.contentHash,resourceIds:result.resources.map(row=>row.localId)})
+   const result=readMarketLibraryInstallReceipt(row.result)
+   const selection=({contentId,contentHash,resources}:Pick<MarketLibraryReceipt,'contentId'|'contentHash'|'resources'>)=>
+    ({contentId,contentHash,resourceIds:resources.map(resource=>resource.localId)})
+   const spec=readMarketLibraryInstallRequest('targets'in result
+    ?{requestId:result.requestId,targets:result.targets.map(selection)}
+    :{requestId:result.requestId,...selection(result)})
    if(row.owner_id!==owner||row.request_id!==requestId||result.requestId!==requestId||row.spec_hash!==digest(spec)||!(row.created_at instanceof Date)||row.created_at.toISOString()!==result.createdAt)throw corrupt()
    return result
   }catch{throw corrupt()}
  }
- async install(owner:string,input:unknown,assertCurrent:()=>void=()=>{}):Promise<MarketLibraryReceipt>{
-  const request=readMarketLibraryInstall(input),specHash=digest(request)
+ async install(owner:string,input:MarketLibraryInstall,assertCurrent?:()=>void):Promise<MarketLibraryReceipt>
+ async install(owner:string,input:MarketLibraryBatchInstall,assertCurrent?:()=>void):Promise<MarketLibraryBatchReceipt>
+ async install(owner:string,input:MarketLibraryInstallRequest,assertCurrent?:()=>void):Promise<MarketLibraryInstallReceipt>
+ async install(owner:string,input:unknown,assertCurrent?:()=>void):Promise<MarketLibraryInstallReceipt>
+ async install(owner:string,input:unknown,assertCurrent:()=>void=()=>{}):Promise<MarketLibraryInstallReceipt>{
+  const request=readMarketLibraryInstallRequest(input),specHash=digest(request)
   return this.tx(owner,false,async db=>{
    assertCurrent()
    await db.query("select pg_advisory_xact_lock(hashtextextended('teloa.market-library:'||$1,0))",[owner])
    assertCurrent()
    const prior=(await db.query('select * from teloa_market_library_receipts where owner_id=$1 and request_id=$2',[owner,request.requestId])).rows[0]
-   if(prior){if(prior.spec_hash!==specHash)throw new WorkError('teloa/conflict','同一安装请求不能更换模块或来源。');return this.receiptRow(prior,owner,request.requestId)}
-   const candidates=await this.candidates(db,owner,request,true),selected=request.resourceIds.map(id=>{
-    const row=candidates.find(row=>row.localId===id)
-    if(!row)throw new WorkError('teloa/source-unavailable','所选模块没有可安装的固定内容。')
-    return row
-   }),now=this.identity.now(),existing=await this.installed(db,owner,selected.map(row=>row.resourceKey))
-   const resources:MarketLibraryReceipt['resources']=[],created:MarketLibraryEntry[]=[]
-   for(const candidate of selected){
-    let entry=existing.get(candidate.resourceKey)
-    if(!entry){
-     const {localId:_localId,...fields}=candidate
-     entry=readMarketLibraryEntry({id:this.identity.id(),...fields,installedAt:now})
-     created.push(entry)
-     existing.set(entry.resourceKey,entry)
-    }
-    resources.push({localId:candidate.localId,entry})
+   if(prior){if(prior.spec_hash!==specHash)throw new WorkError('teloa/conflict','同一安装请求不能更换模块或来源。');return this.readInstallReceipt(prior,owner,request.requestId)}
+   const targets='targets'in request?request.targets:[request],selected:{contentId:string;contentHash:string;candidates:Candidate[]}[]=[]
+   for(const target of targets){
+    const rows=new Map((await this.candidates(db,owner,target,true)).map(row=>[row.localId,row]))
+    const candidates=target.resourceIds.map(id=>{
+     const row=rows.get(id)
+     if(!row)throw new WorkError('teloa/source-unavailable','所选模块没有可安装的固定内容。')
+     return row
+    })
+    selected.push({contentId:target.contentId,contentHash:target.contentHash,candidates})
    }
-   const result:MarketLibraryReceipt={requestId:request.requestId,contentId:request.contentId,contentHash:request.contentHash,resources,createdAt:now}
+   const now=this.identity.now(),existing=await this.installed(db,owner,selected.flatMap(group=>group.candidates.map(row=>row.resourceKey)))
+   const created:MarketLibraryEntry[]=[]
+   const installed=selected.map(({candidates,...target})=>({...target,resources:candidates.map(candidate=>{
+     let entry=existing.get(candidate.resourceKey)
+     if(!entry){
+      const {localId:_localId,...fields}=candidate
+      entry=readMarketLibraryEntry({id:this.identity.id(),...fields,installedAt:now})
+      created.push(entry)
+      existing.set(entry.resourceKey,entry)
+     }
+     return {localId:candidate.localId,entry}
+    }),
+   }))
+   const common={requestId:request.requestId,createdAt:now}
+   const result='targets'in request?{...common,targets:installed}:{...common,...installed[0]!}
    assertCurrent()
    if(created.length)await db.query(`insert into teloa_market_library_entries(owner_id,id,resource_key,kind,title,content_id,entry,installed_at)
     select $1,(x->>'id')::uuid,x->>'resourceKey',x->>'kind',x->>'title',(x->'source'->>'contentId')::uuid,x,(x->>'installedAt')::timestamptz
@@ -145,9 +162,9 @@ export class MarketLibraryService{
    assertCurrent();return result
   })
  }
- async receipt(owner:string,input:unknown):Promise<MarketLibraryReceipt>{
+ async receipt(owner:string,input:unknown):Promise<MarketLibraryInstallReceipt>{
   const {requestId}=readMarketLibraryReceiptRequest(input)
-  return this.tx(owner,true,async db=>{const row=(await db.query('select * from teloa_market_library_receipts where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0];if(!row)throw new WorkError('teloa/not-found','未找到该资源库安装请求。');return this.receiptRow(row,owner,requestId)})
+  return this.tx(owner,true,async db=>{const row=(await db.query('select * from teloa_market_library_receipts where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0];if(!row)throw new WorkError('teloa/not-found','未找到该资源库安装请求。');return this.readInstallReceipt(row,owner,requestId)})
  }
  async list(owner:string,input:unknown):Promise<MarketLibraryPage>{
   const request=readMarketLibraryList(input)

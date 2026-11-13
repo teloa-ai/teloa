@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {readMarketLibraryInstall,readMarketLibraryList,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryPage,type MarketLibraryEntry} from '../src/market-library.ts'
+import {marketLibraryInstallLimits,readMarketLibraryInstall,readMarketLibraryInstallRequest,readMarketLibraryList,readMarketLibraryInspection,readMarketLibraryReceipt,readMarketLibraryInstallReceipt,readMarketLibraryPage,type MarketLibraryEntry} from '../src/market-library.ts'
 import {readMarketKnowledgePreparation,readMarketKnowledgePreparationReceipt,readMarketTeamResourcePreview} from '../src/market-library.ts'
 const target={contentId:randomUUID(),contentHash:'a'.repeat(64)}
 const entry:MarketLibraryEntry={id:randomUUID(),resourceKey:'b'.repeat(64),identity:{namespace:'example',name:'method'},kind:'skill',version:'1.0.0',artifactHash:'c'.repeat(64),title:'方法',source:{...target,resourceId:'method'},installedAt:'2026-11-08T12:00:00.000Z'}
@@ -10,6 +10,19 @@ test('单项批量安装只固定内容与模块，规范化顺序，不接受�
  assert.deepEqual(readMarketLibraryInstall(request).resourceIds,['a','z'])
  for(const patch of [{resourceIds:[]},{resourceIds:['a','a']},{resourceIds:['../a']},{resourceIds:Array.from({length:501},(_,i)=>'r'+i)},{ownerId:'other'},{scope:'soc'},{roleId:randomUUID()},{grant:true},{credential:'key'},{contentHash:'bad'}])assert.throws(()=>readMarketLibraryInstall({...request,...patch}),{code:'teloa/invalid-input'})
  for(const input of [{limit:101},{query:'a'.repeat(201)},{kind:'unknown'},{cursor:'bad'},{ownerId:'other'}])assert.throws(()=>readMarketLibraryList(input),{code:'teloa/invalid-input'})
+})
+test('跨来源批量安装固定每份来源，限制总数并拒绝重复工件和嵌套授权字段',()=>{
+ const one={...target,resourceIds:['z','a']},two={contentId:randomUUID(),contentHash:'d'.repeat(64),resourceIds:['a']}
+ const request={requestId:randomUUID(),targets:[one,two]}
+ assert.deepEqual(readMarketLibraryInstallRequest(request),readMarketLibraryInstallRequest({...request,targets:[two,{...one,resourceIds:['a','z']}]}))
+ const oversized={...one,resourceIds:Array.from({length:marketLibraryInstallLimits.resources},(_,i)=>'r'+i)}
+ for(const targets of [[one,{...one,contentId:one.contentId.toUpperCase()}],[one,{...two,scope:'soc'}],[oversized,two],[]]){
+  assert.throws(()=>readMarketLibraryInstallRequest({...request,targets}),{code:'teloa/invalid-input'})
+ }
+ const first={...target,resources:[{localId:'a',entry}]},second={contentId:two.contentId,contentHash:two.contentHash,resources:[{localId:'a',entry}]}
+ const receipt={requestId:request.requestId,targets:[first,second],createdAt:entry.installedAt}
+ assert.deepEqual(readMarketLibraryInstallReceipt(receipt),receipt)
+ assert.throws(()=>readMarketLibraryInstallReceipt({...receipt,targets:[first,first]}),{code:'teloa/invalid-input'})
 })
 test('未知或缺失状态不能被当成未安装，已安装必须对应同一资源与版本',()=>{
  const item={localId:'alias',resourceKey:entry.resourceKey,identity:entry.identity,kind:entry.kind,version:entry.version,artifactHash:entry.artifactHash,title:entry.title,installed:null}

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {createMarketLibraryApi} from '../src/client/market-library-api.ts'
-import {readMarketLibraryInstall,type MarketLibraryEntry,type MarketLibraryInspection} from '@teloa/contract'
+import {readMarketLibraryInstall,readMarketLibraryInstallRequest,type MarketLibraryEntry,type MarketLibraryInspection} from '@teloa/contract'
 const target={contentId:randomUUID(),contentHash:'a'.repeat(64)}
 const entry:MarketLibraryEntry={id:randomUUID(),resourceKey:'b'.repeat(64),identity:{namespace:'example',name:'method'},kind:'skill',version:'1.0.0',artifactHash:'c'.repeat(64),title:'方法',source:{...target,resourceId:'method'},installedAt:'2026-11-08T12:00:00.000Z'}
 const inspection=(installed:MarketLibraryEntry|null=null):MarketLibraryInspection=>({...target,items:[{localId:'alias',resourceKey:entry.resourceKey,identity:entry.identity!,kind:entry.kind,version:entry.version,artifactHash:entry.artifactHash,title:entry.title,installed}]})
@@ -82,4 +82,29 @@ test('明确拒绝允许重新选择，未知结果保留原请求；日志写�
  assert.throws(()=>offline.install(target,['alias']),{code:'teloa/conflict'})
  const blocked=createMarketLibraryApi(async()=>{calls++;return inspection()}, {read:()=>null,write:()=>{throw Error('disk full')},clear:()=>{}})
  assert.throws(()=>blocked.install(target,['alias']),/disk full/);assert.equal(calls,2)
+})
+
+test('批次全部核对后才更新缓存，浏览器连接失效仍保留原请求',async()=>{
+ const alternate={contentId:randomUUID(),contentHash:'d'.repeat(64)},second={...entry,id:randomUUID(),resourceKey:'e'.repeat(64),source:{...alternate,resourceId:'method'}}
+ const requested=[{...target,resourceIds:['alias']},{...alternate,resourceIds:['alias']}]
+ let saved:string|null=null,stage='forbidden'
+ const journal={read:()=>saved,write:(value:string)=>{saved=value},clear:()=>{saved=null}}
+ const api=createMarketLibraryApi(async(endpoint,input)=>{
+  if(endpoint==='market-library/list')return {items:[],nextCursor:null,total:0}
+  if(endpoint==='market-library/inspect')return (input as typeof target).contentId===target.contentId?inspection():{...alternate,items:[{...inspection().items[0],resourceKey:second.resourceKey}]}
+  if(stage==='forbidden')throw Object.assign(Error('browser changed'),{rejected:true,code:'teloa/forbidden',details:{reason:'market-install-result-unconfirmed'}})
+  const request=readMarketLibraryInstallRequest(input);assert.ok('targets'in request)
+  return {requestId:request.requestId,createdAt:entry.installedAt,targets:request.targets.map(({resourceIds:[localId],...pin})=>({
+   ...pin,resources:[{localId,entry:pin.contentId===target.contentId||stage==='mismatch'?entry:second}],
+  }))}
+ },journal)
+ await Promise.all([api.refreshCollection(),api.refresh(target),api.refresh(alternate)])
+ await assert.rejects(api.installBatch(requested),{code:'teloa/forbidden'})
+ const original=saved;assert.ok(original)
+ stage='mismatch';await assert.rejects(api.retry(),{code:'teloa/invalid-host-response'})
+ assert.deepEqual(api.getCollectionSnapshot().items,[])
+ assert.equal(api.getSnapshot(target).value?.items[0]?.installed,null)
+ assert.equal(saved,original)
+ stage='success';await api.retry()
+ assert.equal(saved,null);assert.equal(api.getCollectionSnapshot().items?.length,2)
 })

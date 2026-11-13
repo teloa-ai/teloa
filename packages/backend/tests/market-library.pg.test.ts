@@ -67,6 +67,44 @@ test('重叠并发批次和原请求重试幂等；同一请求替换模块被�
  assert.deepEqual(await counts(owner),{entries:2,receipts:2})
 })
 
+test('不同工件的同一发行复用安装，多版本并存，跨来源请求可重放但不能替换来源',async()=>{
+ const owner=randomUUID(),one=await bundle(owner),two=await bundle(owner,'1.1.0')
+ const standalone=(await market.import(actor(owner),{kind:'atomic-skill',requestId:randomUUID(),source:{kind:'upload',name:'独立方法'},
+  metadata:{id:'method',identity:{namespace:'example',name:'method'},title:'独立方法',version:'1.0.0',categories:[]},files:[file('SKILL.md','# 方法 1.0.0')]})).content
+ const targets=[{...target(one),resourceIds:['skill','knowledge']},{...target(two),resourceIds:['skill']},{...target(standalone),resourceIds:['method']}]
+ const input={requestId:randomUUID(),targets}
+ const [result,replay]=await Promise.all([library.install(owner,input),library.install(owner,{...input,targets:targets.slice().reverse()})])
+ assert.deepEqual(result,replay)
+ const skills=result.targets.flatMap(group=>group.resources.map(row=>row.entry)).filter(entry=>entry.kind==='skill')
+ assert.equal(new Set(skills.filter(entry=>entry.version==='1.0.0').map(entry=>entry.id)).size,1)
+ assert.equal(new Set(skills.map(entry=>entry.id)).size,2)
+ assert.deepEqual(await counts(owner),{entries:3,receipts:1})
+ assert.deepEqual(await library.receipt(owner,{requestId:input.requestId}),result)
+ await assert.rejects(library.install(owner,{...input,targets:targets.slice(0,2)}),{code:'teloa/conflict'})
+ await assert.rejects(library.receipt(randomUUID(),{requestId:input.requestId}),{code:'teloa/not-found'})
+})
+
+test('跨来源批次在后一个来源不可用、属于其他本人或无法写入回执时整体回滚',async()=>{
+ const owner=randomUUID(),other=randomUUID(),sources=[await bundle(owner),await bundle(owner,'1.1.0')].sort((a,b)=>a.id.localeCompare(b.id))
+ const [first,second]=sources as [typeof sources[number],typeof sources[number]]
+ const input={requestId:randomUUID(),targets:[{...target(first),resourceIds:['skill']},{...target(second),resourceIds:['optional']}]}
+ await assert.rejects(library.install(owner,input),{code:'teloa/source-unavailable'})
+ const foreign=await bundle(other)
+ await assert.rejects(library.install(owner,{...input,targets:[input.targets[0]!,{...target(foreign),resourceIds:['skill']}]}),{code:'teloa/forbidden'})
+ assert.deepEqual(await counts(owner),{entries:0,receipts:0})
+ assert.deepEqual(await counts(other),{entries:0,receipts:0})
+ await pool.query(`create function reject_market_library_test_receipt() returns trigger language plpgsql as $$
+ begin raise exception 'receipt unavailable'; end $$;
+ create trigger reject_market_library_test_receipt before insert on teloa_market_library_receipts
+ for each row execute function reject_market_library_test_receipt()`)
+ try{
+  await assert.rejects(library.install(owner,{...input,targets:[input.targets[0]!,{...target(second),resourceIds:['knowledge']}]}),{code:'teloa/storage-unavailable'})
+  assert.deepEqual(await counts(owner),{entries:0,receipts:0})
+ }finally{
+  await pool.query('drop trigger reject_market_library_test_receipt on teloa_market_library_receipts; drop function reject_market_library_test_receipt()')
+ }
+})
+
 test('无效模块、摘要变化、外部本人或提交前浏览器撤回使整个批次失败且无部分安装',async()=>{
  const owner=randomUUID(),other=randomUUID(),content=await bundle(owner)
  await assert.rejects(library.install(owner,request(content,['skill','optional'])),{code:'teloa/source-unavailable'})
@@ -111,4 +149,28 @@ test('真实客户端与宿主安装回包丢失，重建客户端按持久化�
  const recovered=createMarketLibraryApi(call,journal);await recovered.retry();assert.equal(saved,null)
  assert.ok((await recovered.refresh(target(content))).items.every(row=>row.installed))
  assert.deepEqual(await counts(owner),{entries:2,receipts:1})
+})
+
+test('提交后宿主发现浏览器已断开，保留原批次供本人复核',async()=>{
+ const owner=randomUUID(),content=await bundle(owner),next=await bundle(owner,'1.1.0')
+ let active=true,raw:string|null=null
+ const handler=createMarketLibraryHandler(owner,async()=>({
+  inspect:library.inspect.bind(library),list:library.list.bind(library),receipt:library.receipt.bind(library),prepareKnowledge:library.prepareKnowledge.bind(library),
+  install:async(...args:Parameters<MarketLibraryService['install']>)=>{
+   const result=await library.install(...args);active=false;return result
+  },
+ }))
+ const current=()=>{if(!active)throw new WorkError('teloa/forbidden','browser changed')}
+ const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}}
+ const api=createMarketLibraryApi(async(endpoint,input)=>{
+  try{return await handler(endpoint,input,current)}catch(error){throw Object.assign(error as object,{rejected:true})}
+ },journal)
+ await assert.rejects(api.installBatch([{...target(content),resourceIds:['skill']},{...target(next),resourceIds:['knowledge']}]),{
+  code:'teloa/forbidden',details:{reason:'market-install-result-unconfirmed'},
+ })
+ assert.ok(raw);assert.deepEqual(await counts(owner),{entries:2,receipts:1})
+ const fixed=await library.receipt(owner,{requestId:JSON.parse(raw).requestId})
+ const recovered=createMarketLibraryApi(createMarketLibraryHandler(owner,async()=>library),journal)
+ assert.deepEqual(await recovered.retry(),fixed)
+ assert.equal(raw,null);assert.deepEqual(await counts(owner),{entries:2,receipts:1})
 })

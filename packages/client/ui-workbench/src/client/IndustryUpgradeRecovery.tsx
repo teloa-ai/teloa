@@ -5,13 +5,13 @@ import {localizeWorkError} from './i18n/errors.js'
 import css from './MarketPage.module.css'
 
 export function IndustryUpgradeRecovery({api,onRecovered}:{
- api:Pick<IndustryLoadApi,'upgradePending'|'upgradeRecoveryMessage'|'recoverUpgrade'|'discardUpgrade'>
+ api:Pick<IndustryLoadApi,'upgradePending'|'upgradeRecoveryMessage'|'recoverUpgrade'|'discardUpgrade'>|undefined
  onRecovered?:(result:IndustryLoadUpgradeResult)=>Promise<unknown>
 }){
  const {locale,t}=useI18n()
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
- const pending=api.upgradePending?.(),storageError=api.upgradeRecoveryMessage?.()
- if(pending?.connectorAdoption||!pending&&!storageError&&!error&&!notice)return null
+ const pending=api?.upgradePending?.(),storageError=api?.upgradeRecoveryMessage?.()
+ if(!api||pending?.connectorAdoption||!pending&&!storageError&&!error&&!notice)return null
  const recover=async()=>{
   setBusy(true);setError('');setNotice('')
   try{
