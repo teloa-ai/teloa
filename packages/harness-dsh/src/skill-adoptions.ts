@@ -4,13 +4,14 @@ import {WorkError,isRecord,readSkillAdoptionSource,readSkillAdoptionCommand,read
 
 export const skillAdoptionEndpoints=['skill-adoptions/directory','skill-adoptions/preview','skill-adoptions/change','skill-adoptions/history'] as const
 type Ports=Pick<SkillAdoptionService,'directory'|'preview'|'change'|'history'>
+type FixedSkillReader=Pick<SkillInstallSource,'read'|'assertModelsReady'>&Partial<Pick<SkillInstallSource,'readInstalled'>>
 const bad=()=>new WorkError('teloa/invalid-host-response','团队技能采用返回身份或摘要不一致。')
 const digest=(v:unknown)=>createHash('sha256').update(stable(v)).digest('hex')
 /** 新采用核对当前固定来源及信任说明；读取历史回执不执行此检查。 */
-export function verifySkillAdoptionTarget(owner:string,installation:SkillInstallation,reader:Pick<SkillInstallSource,'read'|'assertModelsReady'>,files:Pick<SkillInstallationFilesPort,'verify'>):Promise<void>
-export function verifySkillAdoptionTarget(owner:string,installation:SkillInstallation,reader:Pick<SkillInstallSource,'read'|'assertModelsReady'>,files:Pick<SkillInstallationFilesPort,'verify'>,options:SkillRestorationVerification|undefined):Promise<void|{modelsReady:boolean}>
-export async function verifySkillAdoptionTarget(owner:string,installation:SkillInstallation,reader:Pick<SkillInstallSource,'read'|'assertModelsReady'>,files:Pick<SkillInstallationFilesPort,'verify'>,options?:SkillRestorationVerification):Promise<void|{modelsReady:boolean}>{
- const source=installation.source,bundle=await reader.read(owner,source.kind==='atomic'?{kind:'atomic',contentId:source.contentId}:{kind:'industry',loadId:source.loadId,itemInstanceId:source.itemInstanceId})
+export function verifySkillAdoptionTarget(owner:string,installation:SkillInstallation,reader:FixedSkillReader,files:Pick<SkillInstallationFilesPort,'verify'>):Promise<void>
+export function verifySkillAdoptionTarget(owner:string,installation:SkillInstallation,reader:FixedSkillReader,files:Pick<SkillInstallationFilesPort,'verify'>,options:SkillRestorationVerification|undefined):Promise<void|{modelsReady:boolean}>
+export async function verifySkillAdoptionTarget(owner:string,installation:SkillInstallation,reader:FixedSkillReader,files:Pick<SkillInstallationFilesPort,'verify'>,options?:SkillRestorationVerification):Promise<void|{modelsReady:boolean}>{
+ const source=installation.source,bundle=await (reader.readInstalled?.(owner,source)??reader.read(owner,source.kind==='atomic'?{kind:'atomic',contentId:source.contentId}:{kind:'industry',loadId:source.loadId,itemInstanceId:source.itemInstanceId}))
  if(installation.ownerId!==owner||installation.state!=='installed'||bundle.ownerId!==owner||bundle.entryPath!=='SKILL.md'||stable(bundle.source)!==stable(source)||bundle.bundleHash!==installation.bundleHash)throw new WorkError('teloa/storage-corrupt','采用来源与固定安装不一致。')
  if(bundle.trustHash!==installation.trustHash||stable(bundle.trust??null)!==stable(installation.trust??null)||bundle.trust?.signature.status==='invalid'||bundle.trust?.review.conclusion==='rejected')throw new WorkError('teloa/source-unavailable','目标安装的来源信任说明已变化或不可用，请重新核对来源。')
  let modelsReady=true

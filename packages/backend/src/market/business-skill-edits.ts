@@ -57,7 +57,7 @@ export class BusinessSkillEditService{
  private async source(owner:string,id:string){
   const installation=await this.ports.installations.get(owner,{installationId:id}),s=installation.source
   if(installation.state!=='installed')throw new WorkError('teloa/source-unavailable','原技能尚未安装完成。')
-  const bundle=await this.ports.source.read(owner,s.kind==='atomic'?{kind:'atomic',contentId:s.contentId}:{kind:'industry',loadId:s.loadId,itemInstanceId:s.itemInstanceId})
+  const bundle=await this.ports.source.readInstalled(owner,s)
   if(bundle.ownerId!==owner||stable(bundle.source)!==stable(s)||bundle.bundleHash!==installation.bundleHash||bundle.trustHash!==installation.trustHash)throw corrupt()
   await this.ports.files.verify(id,bundle,installation.native)
   const content=await this.ports.market.get({ownerId:owner,kind:'human'},{contentId:s.kind==='industry-public'?s.sourceContentId:s.contentId})

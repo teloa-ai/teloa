@@ -41,6 +41,32 @@ export class SkillInstallSource{
  private readonly loads:Pick<IndustryLoadService,'get'>
  private readonly models:IndustryModelProbe|undefined
  constructor(market:Pick<MarketContentStore,'get'>,loads:Pick<IndustryLoadService,'get'>,models?:IndustryModelProbe){this.market=market;this.loads=loads;this.models=models}
+ /** An installed Skill keeps a fixed market artifact after the team that installed it is removed. */
+ async readInstalled(ownerId:string,source:SkillInstallSourceIdentity):Promise<SkillInstallSourceBundle>{
+  const content=await this.market.get({ownerId,kind:'human'},{contentId:source.contentId})
+  if(content.ownerId!==ownerId||content.hash!==source.contentHash)throw corrupt()
+  if(source.kind==='atomic'){
+   if(content.logicalId!==source.resourceId||content.version!==source.resourceVersion)throw corrupt()
+   return atomic(ownerId,content)
+  }
+  if(content.kind!=='industry-template')throw corrupt()
+  const resource=validateManifest(content.metadata).resources.find(row=>row.id===source.resourceId)
+  if(!resource||resource.kind!=='skill'||resource.version!==source.resourceVersion)throw corrupt()
+  if(source.kind==='industry-local'){
+   if(resource.source.kind!=='local')throw corrupt()
+   const slash=content.manifestPath.lastIndexOf('/'),entry=content.manifestPath.slice(0,slash+1)+resource.source.path
+   const provided=content.provides.filter(row=>row.resourceId===resource.id),root=entry.slice(0,entry.lastIndexOf('/')+1)
+   if(provided.length!==1||provided[0]!.kind!=='skill'||provided[0]!.version!==resource.version||provided[0]!.path!==entry
+    ||entry.split('/').at(-1)!=='SKILL.md'||content.files.filter(file=>file.path.startsWith(root)&&file.path.split('/').at(-1)==='SKILL.md').length!==1)throw corrupt()
+   return bundle(ownerId,content,entry,source)
+  }
+  if(resource.source.kind!=='public'||resource.source.id!==source.sourceResourceId||resource.source.version!==source.sourceResourceVersion)throw corrupt()
+  const references=content.references.filter(row=>row.resourceId===resource.id),reference=references[0]
+  if(references.length!==1||!reference||reference.sourceContentId!==source.sourceContentId||reference.sourceHash!==source.sourceContentHash||reference.sourceResourceId!==source.sourceResourceId)throw corrupt()
+  const linked=await this.market.get({ownerId,kind:'human'},{contentId:source.sourceContentId})
+  if(linked.hash!==source.sourceContentHash||reference.sourceItemId!=='atomic-'+linked.hash||linked.logicalId!==source.sourceResourceId||linked.version!==source.sourceResourceVersion)throw corrupt()
+  return atomic(ownerId,linked,source)
+ }
  /**
   * 原子 Skill 检查自身声明，包内 Skill 按固定清单检查模型；公共引用不继承首个安装方案的入口条件。
   * 公共引用所在方案的执行条件由当前加载的 resolveIndustryRunSkillBindings 核对。

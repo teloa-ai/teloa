@@ -822,7 +822,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const skillAvailabilityService=async()=>new SkillAvailabilityService((await resources.database()).pool,{now:()=>new Date().toISOString()},{verify:async(db,actor,installation)=>{
     const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
     const source=installation.source,reader=new SkillInstallSource({get:(owner,input)=>market.getInTransaction(db,owner,input)},{get:(owner,input)=>loads.getInTransaction(db,owner,input)},industryModelProbe)
-    const bundle=await reader.read(actor,source.kind==='atomic'?{kind:'atomic',contentId:source.contentId}:{kind:'industry',loadId:source.loadId,itemInstanceId:source.itemInstanceId})
+    const bundle=await reader.readInstalled(actor,source)
     const fixed=(value:unknown):string=>JSON.stringify(value,(_,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.entries(item).sort(([a],[b])=>a<b?-1:a>b?1:0)):item)
     if(bundle.ownerId!==actor||fixed(bundle.source)!==fixed(installation.source)||bundle.bundleHash!==installation.bundleHash)throw new WorkError('teloa/storage-corrupt','恢复来源与固定安装不一致。')
     await managedFiles.verify(installation.id,bundle,installation.native)
@@ -866,7 +866,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       const installed=await(await skillInstallationService()).get(owner,{installationId},scope)
       if(installed.state!=='installed')throw new WorkError('teloa/conflict','安装尚未完成，请先核对原请求。')
       const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market))
-      const source=installed.source,bundle=await new SkillInstallSource(market,loads,industryModelProbe).read(owner,source.kind==='atomic'?{kind:'atomic',contentId:source.contentId}:{kind:'industry',loadId:source.loadId,itemInstanceId:source.itemInstanceId})
+      const bundle=await new SkillInstallSource(market,loads,industryModelProbe).readInstalled(owner,installed.source)
       if(bundle.bundleHash!==installed.bundleHash)throw new WorkError('teloa/storage-corrupt','安装来源与固定内容不一致。')
       await managedFiles.verify(installed.id,bundle,installed.native)
       // 遮蔽判定必须按会话真正的视角来看：原生文件 provider 的项目级根目录由 cwd 选出，
@@ -1282,6 +1282,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       return installation
     },
     readSource:async(source,db)=>(await fixedSkillSource(db)).read(owner,source),
+    readInstalledSource:async(source,db)=>(await fixedSkillSource(db)).readInstalled(owner,source),
   }
   const resolveManagedRunSkill=createManagedRunSkillResolver(owner,managedRunSkillPorts)
   const runSkillScopes=createManagedRunSkillScope(ctx,{managedRoot:managedFiles.root,verify:createManagedRunSkillVerifier(owner,managedRunSkillPorts)})

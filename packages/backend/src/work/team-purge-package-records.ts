@@ -1,9 +1,16 @@
 import type {PoolClient} from 'pg'
 import {WorkError} from '@teloa/contract'
 import {teamPurgeManifestEvidenceHash as hash,type TeamPurgeDatabaseRow,type TeamPurgeManifest} from './team-purge-manifests.ts'
+import {teamConfigurationInstanceTables} from './team-configuration-package-instances.ts'
 
 const adoptionReceipt=`exists(select 1 from jsonb_array_elements(t.receipt->'results') r where r->>'loadId' in(select id::text from loads))`
 const outsideAdoptionReceipt=`exists(select 1 from jsonb_array_elements(t.receipt->'results') r where r->>'loadId' not in(select id::text from loads))`
+const instanceRequests=[
+ ['teloa_industry_data_source_instances','teloa_industry_data_source_create_requests','teloa_industry_data_source_authorize_requests'],
+ ['teloa_industry_execution_tool_instances','teloa_industry_execution_tool_create_requests','teloa_industry_execution_tool_authorize_requests'],
+ ['teloa_industry_mcp_instances','teloa_industry_mcp_create_requests','teloa_industry_mcp_connect_requests'],
+ ['teloa_industry_plugin_instances','teloa_industry_plugin_create_requests','teloa_industry_plugin_install_requests'],
+] as const
 // Order follows the load history foreign keys. Source contents and library entries are shared.
 const tables=[
  {table:'teloa_industry_load_restorations',keys:['load_id'],scope:'t.scope=$2 and t.load_id in (select id from loads) and t.source_load_id in (select id from loads)'},
@@ -11,6 +18,15 @@ const tables=[
  {table:'teloa_application_adoption_lineage',keys:['owner_id','load_id','item_instance_id'],scope:'t.load_id in (select id from loads) and t.from_load_id in (select id from loads)'},
  {table:'teloa_application_adoption_history',keys:['owner_id','load_id','item_instance_id','revision'],scope:'t.load_id in (select id from loads)'},
  {table:'teloa_application_adoptions',keys:['owner_id','load_id','item_instance_id'],scope:'t.load_id in (select id from loads)'},
+ {table:'teloa_skill_adoption_history_refs',keys:['owner_id','request_id','installation_id'],scope:'t.request_id in(select request_id from skill_requests)'},
+ {table:'teloa_skill_adoption_requests',keys:['owner_id','request_id'],scope:'t.request_id in(select request_id from skill_requests)'},
+ {table:'teloa_skill_install_requests',keys:['owner_id','request_id'],scope:"t.resolved_source->>'loadId' in(select id::text from loads)"},
+ {table:'teloa_skill_install_usages',keys:['owner_id','load_id','item_instance_id'],scope:'t.load_id in(select id from loads)'},
+ {table:'teloa_business_skill_edits',keys:['owner_id','request_id'],scope:'t.scope=$2'},
+ ...instanceRequests.flatMap(([instance,...requests])=>[
+  ...requests.map(table=>({table,keys:['owner_id','request_id'],scope:`t.instance_id in(select id from ${instance} where owner_id=$1 and load_id in(select id from loads))`})),
+  {table:instance,keys:['id'],scope:"t.load_id in(select id from loads) and t.state='detached' and t.scope=$2"},
+ ]),
  {table:'teloa_industry_role_requests',keys:['owner_id','request_id'],scope:'t.instance_id in (select id from role_instances)'},
  {table:'teloa_industry_role_instances',keys:['id'],scope:'t.id in (select id from role_instances)'},
  {table:'teloa_industry_load_request_repairs',keys:['owner_id','request_id'],scope:'t.original_load_id in (select id from loads) or t.corrected_load_id in (select id from loads)'},
@@ -25,6 +41,7 @@ const tables=[
 ] as const
 export const teamPurgePackageHistoryTables=['teloa_industry_load_restorations','teloa_industry_upgrade_plans','teloa_application_adoption_requests','teloa_application_adoption_lineage','teloa_application_adoption_history','teloa_application_adoptions'] as const
 const root=`with loads as materialized(select id from public.teloa_industry_loads where owner_id=$1 and scope=$2),
+ skill_requests as materialized(select request_id from teloa_skill_adoption_requests t where owner_id=$1 and ${adoptionReceipt} and not ${outsideAdoptionReceipt}),
  role_instances as materialized(select id from public.teloa_industry_role_instances where owner_id=$1 and load_id in(select id from loads))`
 const fixed=new Map<string,typeof tables[number]>(tables.map(item=>[item.table,item]))
 const conflict=()=>new WorkError('teloa/version-conflict','原归档团队的业务包记录已经变化，请核对原清单。')
@@ -41,16 +58,20 @@ export async function verifyTeamPurgePackageRows(db:PoolClient,manifest:TeamPurg
 }
 
 export async function readTeamPurgePackageRecords(db:PoolClient,owner:string,scope:string,lock=false){
- const rows:TeamPurgeDatabaseRow[]=[],referenceHash=hash({owner,scope})
- for(const item of tables){
+ const referenceHash=hash({owner,scope})
+ const factsSql=(item:typeof tables[number])=>{
   const key=item.keys.map(column=>`'${column}',t.${column}`).join(',')
-  const facts=(await db.query(`${root} select jsonb_build_object(${key}) key,${sqlHash} row_hash
+  return `select '${item.table}' table_name,jsonb_build_object(${key}) key,${sqlHash} row_hash
    from public.${item.table} t where (${item.scope}) and ${ownerClause(item.table)}
-   order by ${item.keys.map(column=>'t.'+column).join(',')} limit 10001${lock?' for update of t nowait':''}`,[owner,scope])).rows
-  if(rows.length+facts.length>10000)throw new WorkError('teloa/dependency-unavailable','团队的业务包记录超过单次清除上限。')
-  rows.push(...facts.map(row=>({table:item.table,key:row.key,rowHash:row.row_hash,action:'purge' as const,referenceHash})))
+   order by ${item.keys.map(column=>'t.'+column).join(',')} limit 10001${lock?' for update of t nowait':''}`
  }
- return rows
+ const facts=lock?[]:(await db.query(`${root} select * from (${tables.map(item=>'('+factsSql(item)+')').join(' union all ')}) rows limit 10001`,[owner,scope])).rows
+ if(lock)for(const item of tables){
+  facts.push(...(await db.query(`${root} ${factsSql(item)}`,[owner,scope])).rows)
+  if(facts.length>10000)break
+ }
+ if(facts.length>10000)throw new WorkError('teloa/dependency-unavailable','团队的业务包记录超过单次清除上限。')
+ return facts.map(row=>({table:row.table_name as string,key:row.key,rowHash:row.row_hash,action:'purge' as const,referenceHash}))
 }
 
 /** Check unsupported runtime instances and shared lineage before a command starts. */
@@ -60,12 +81,12 @@ export async function checkTeamPurgePackageReferences(db:PoolClient,owner:string
    exists(select 1 from teloa_industry_role_instances r left join teloa_roles e on e.owner_id=r.owner_id and (e.id=r.role_id or e.request_id=r.downstream_request_id)
     where r.id in (select id from role_instances) and (r.phase='needs-recovery' or r.scope<>$2 or r.role_id is not null and e.id is null or e.id is not null and e.definition->'scopes' is distinct from jsonb_build_array($2::text))) or
    exists(select 1 from teloa_industry_knowledge_instances where owner_id=$1 and load_id in (select id from loads)) or
-   exists(select 1 from teloa_industry_data_source_instances where load_id in (select id from loads)) or
-   exists(select 1 from teloa_industry_execution_tool_instances where load_id in (select id from loads)) or
-   exists(select 1 from teloa_industry_mcp_instances where load_id in (select id from loads)) or
-   exists(select 1 from teloa_industry_plugin_instances where load_id in (select id from loads)) or
-   exists(select 1 from teloa_skill_install_usages where load_id in (select id from loads)) or
+   ${teamConfigurationInstanceTables.map(({table,refs})=>`exists(select 1 from ${table} i where i.load_id in(select id from loads) and
+    (i.owner_id<>$1 or i.scope<>$2 or i.state<>'detached' or exists(select 1 from ${refs} r where r.instance_id=i.id and (r.owner_id,r.scope) is distinct from ($1,$2)))) or`).join('\n   ')}
    exists(select 1 from teloa_package_knowledge_adoptions where load_id in (select id from loads))
+  union all select 'skill-adoptions' where exists(select 1 from teloa_skill_adoption_requests t where t.owner_id=$1 and ${adoptionReceipt} and ${outsideAdoptionReceipt})
+   or exists(select 1 from teloa_skill_adoption_requests t where t.owner_id=$1 and t.request_id not in(select request_id from skill_requests)
+    and t.request_spec#>>'{source,requestId}' in(select request_id::text from skill_requests))
   union all select 'restored-loads' where exists(select 1 from teloa_industry_load_restorations r
    where (r.owner_id=$1 and r.scope=$2 or r.load_id in(select id from loads) or r.source_load_id in(select id from loads))
    and (r.owner_id<>$1 or r.scope<>$2 or r.load_id not in(select id from loads) or r.source_load_id not in(select id from loads)))

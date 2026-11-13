@@ -406,6 +406,28 @@ test('v5 员工直接启用逐项核对实际资源、运行状态和 MCP 工具
  }finally{bindingDb.release()}
 })
 
+test('归档后清除四类已解除的实例及其配置历史，保留原市场包',async()=>{
+ const f=await fixture(),{owner,actor,loads,load,market,content}=f,scope=load.scope,signal=new AbortController().signal
+ const created=await Promise.all(kinds.map(kind=>f.create(kind))),input=(index:number)=>({requestId:randomUUID(),instanceId:created[index]!.id,expectedRevision:1})
+ await f.data.authorize(owner,input(0),signal)
+ await f.mcp.connect(owner,input(1),signal)
+ await f.tool.authorize(owner,input(2),signal)
+ await f.plugin.install(owner,{...input(3),preview:f.preview})
+ const archiveRequestId=randomUUID()
+ await loads.unload(owner,{requestId:archiveRequestId,loadId:load.id,expectedMappingHash:load.mappingHash})
+ const {TeamPurgeImpactService}=await import('../src/work/team-purge-impact.ts'),{TeamPurgeService}=await import('../src/work/team-purge.ts')
+ const impacts=new TeamPurgeImpactService(pool,async({references})=>{
+  assert.deepEqual(references,[])
+  return {state:'observed',direct:0,descendants:0,shared:0,unresolved:0,stored:0,attached:0,missing:0,unsupported:0,bytes:0,unknownBytes:0,independentForks:0,evidenceHash:'a'.repeat(64)}
+ })
+ const purge=new TeamPurgeService(pool,identity,impacts,{prepare:async()=>({evidenceHash:'b'.repeat(64),blockedBy:[],sessions:[]}),purge:async()=>assert.fail('无原生会话')})
+ const {impactHash}=await impacts.inspect(actor,{scope})
+ assert.equal((await purge.execute(actor,{scope,requestId:randomUUID(),archiveRequestId,impactHash},{assertCurrent(){}},signal)).state,'completed')
+ for(const [i,table] of ['teloa_industry_data_source_instances','teloa_industry_mcp_instances','teloa_industry_execution_tool_instances','teloa_industry_plugin_instances'].entries())
+  assert.equal((await pool.query('select 1 from '+table+' where id=$1',[created[i]!.id])).rowCount,0,table)
+ assert.equal((await market.get({ownerId:owner,kind:'human'},{contentId:content.id})).hash,content.hash)
+})
+
 test('四类实例登记和实际采用均在团队修订中，运行状态和探测时间不进入可恢复配置',async()=>{
  const f=await fixture(),initial=await f.current();assert.deepEqual(instances(initial.revision!),[])
  const created=await Promise.all(kinds.map(kind=>f.create(kind))),registered=await f.current();assert.equal(registered.revision!.version,initial.revision!.version+4);assert.equal(instances(registered.revision!).length,4)

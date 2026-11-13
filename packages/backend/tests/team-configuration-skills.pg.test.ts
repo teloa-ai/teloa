@@ -31,6 +31,8 @@ import {resolveRoleIndustryRunSkillBindings} from '../src/work/industry-skill-bi
 import {TeamConfigurationRevisionService,beginTeamConfigurationChange,finishTeamConfigurationChange} from '../src/work/team-configuration-revisions.ts'
 import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
 import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
+import {TeamPurgeImpactService} from '../src/work/team-purge-impact.ts'
+import {TeamPurgeService} from '../src/work/team-purge.ts'
 import {ManagedSkillFiles} from '../../harness-dsh/src/managed-skill-files.ts'
 import {verifySkillAdoptionTarget} from '../../harness-dsh/src/skill-adoptions.ts'
 import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
@@ -97,6 +99,27 @@ async function reviewedUpgrade(f:Awaited<ReturnType<typeof fixture>>,choices:Par
  try{await f.loads.upgrade(f.owner,command);assert.fail('必须先核对实际技能采用')}catch(error){if(!(error instanceof WorkError)||error.details?.reason!=='industry-skill-adoption-review')throw error;return {...command,skillAdoptionDigest:readIndustrySkillUpgradePreview(error.details!.skillAdoptions).digest}}
 }
 async function upgrade(f:Awaited<ReturnType<typeof fixture>>){return (await f.loads.upgrade(f.owner,await reviewedUpgrade(f))).successor}
+
+test('确认清除已采用技能的归档团队，原市场安装可脱离团队加载复核及使用',async t=>{
+ const f=await fixture(t,1,true,'skill-purge',false,false,true),{owner,scope,actor,load,loads,old,latest,files}=f
+ const archiveRequestId=randomUUID(),signal=new AbortController().signal
+ await loads.unload(owner,{requestId:archiveRequestId,loadId:load.id,expectedMappingHash:load.mappingHash})
+ const impacts=new TeamPurgeImpactService(pool,async({references})=>{
+  assert.deepEqual(references,[])
+  return {state:'observed',direct:0,descendants:0,shared:0,unresolved:0,stored:0,attached:0,missing:0,unsupported:0,bytes:0,unknownBytes:0,independentForks:0,evidenceHash:'a'.repeat(64)}
+ })
+ const purge=new TeamPurgeService(pool,identity,impacts,{prepare:async()=>({evidenceHash:'b'.repeat(64),blockedBy:[],sessions:[]}),purge:async()=>assert.fail('无原生会话')})
+ const {impactHash}=await impacts.inspect(actor,{scope})
+ assert.equal((await purge.execute(actor,{scope,requestId:randomUUID(),archiveRequestId,impactHash},f.seal,signal)).state,'completed')
+ await assert.rejects(loads.get(owner,{loadId:load.id}),{code:'teloa/forbidden'})
+ assert.equal((await pool.query('select 1 from teloa_skill_adoption_requests where owner_id=$1',[owner])).rowCount,0)
+ const reader=new SkillInstallSource(f.market,loads)
+ for(const expected of [old,latest]){
+  const installation=await f.installer.get(owner,{installationId:expected.id})
+  assert.equal(installation.bundleHash,expected.bundleHash)
+  await verifySkillAdoptionTarget(owner,installation,reader,files)
+ }
+})
 
 test('团队完整 ZIP 随实际采用的 Skill 版本导出，默认工作区同名安装仍保持原版',async t=>{
  const f=await fixture(t,1,true,'export-scope',false,false,true),{owner,scope}=f

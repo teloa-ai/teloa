@@ -21,7 +21,7 @@ export type SkillUpgradePreview={
 }
 
 type AvailabilityPort=Pick<SkillAvailabilityService,'preview'>
-type SourceReader={read:(ownerId:string,input:SkillInstallSourceInput)=>Promise<SkillInstallSourceBundle>}
+type SourceReader={read:(ownerId:string,input:SkillInstallSourceInput)=>Promise<SkillInstallSourceBundle>;readInstalled?:(ownerId:string,source:SkillInstallSourceIdentity)=>Promise<SkillInstallSourceBundle>}
 
 const MAX_FILE=2*1024*1024,MAX_TOTAL=20*1024*1024
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
@@ -111,7 +111,8 @@ export class SkillUpgradePreviewService{
   if(!text(ownerId,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
   const input=readInput(value),current=await this.availability.preview(ownerId,{installationId:input.installationId})
   if(current.installation.id!==input.installationId||current.installation.ownerId!==ownerId||current.availability.installationId!==input.installationId||current.availability.ownerId!==ownerId)throw new WorkError('teloa/storage-corrupt','技能升级当前安装快照损坏，已停止读取。')
-  const before=readBundle(await this.sourceReader.read(ownerId,sourceInput(current.installation.source)),ownerId)
+  const source=current.installation.source
+  const before=readBundle(await (this.sourceReader.readInstalled?.(ownerId,source)??this.sourceReader.read(ownerId,sourceInput(source))),ownerId)
   if(stable(before.bundle.source)!==stable(current.installation.source)||before.bundle.bundleHash!==current.installation.bundleHash)throw unavailable()
   if(current.installation.state==='installed')await this.files.verify(current.installation.id,before.bundle,current.installation.native)
   const after=readBundle(await this.sourceReader.read(ownerId,input.target),ownerId)

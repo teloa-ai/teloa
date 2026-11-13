@@ -13,6 +13,7 @@ export type ManagedRunSkillPorts={
  managedFiles:Pick<ManagedSkillFiles,'root'|'path'|'verify'>
  getInstallation:(installationId:string,database?:TaskRunSkillDatabase)=>Promise<SkillInstallation>
  readSource:(source:SkillInstallSourceInput,database?:TaskRunSkillDatabase)=>Promise<SkillInstallSourceBundle>
+ readInstalledSource?:(source:SkillInstallation['source'],database?:TaskRunSkillDatabase)=>Promise<SkillInstallSourceBundle>
 }
 
 const uuid=(value:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
@@ -21,6 +22,8 @@ const corrupt=()=>new WorkError('teloa/storage-corrupt','受管技能执行身�
 const sourceInput=(installation:SkillInstallation):SkillInstallSourceInput=>installation.source.kind==='atomic'
  ?{kind:'atomic',contentId:installation.source.contentId}
  :{kind:'industry',loadId:installation.source.loadId,itemInstanceId:installation.source.itemInstanceId}
+const readBundle=(ports:ManagedRunSkillPorts,installation:SkillInstallation,database?:TaskRunSkillDatabase)=>
+ ports.readInstalledSource?.(installation.source,database)??ports.readSource(sourceInput(installation),database)
 const nativeOf=(skill:SkillDefinition):NativeSkillMetadata=>({
  name:skill.name,
  description:skill.description,
@@ -41,7 +44,7 @@ export function createManagedRunSkillResolver(owner:string,ports:ManagedRunSkill
   const installation=await ports.getInstallation(installationId,database)
   signal.throwIfAborted()
   if(installation.id!==installationId||installation.ownerId!==owner||installation.state!=='installed'||stable(installation.native)!==stable(nativeOf(skill)))throw corrupt()
-  const bundle=await ports.readSource(sourceInput(installation),database)
+  const bundle=await readBundle(ports,installation,database)
   signal.throwIfAborted()
   if(bundle.ownerId!==owner||bundle.entryPath!=='SKILL.md'||bundle.bundleHash!==installation.bundleHash||stable(bundle.source)!==stable(installation.source))throw corrupt()
   await ports.managedFiles.verify(installationId,bundle,installation.native)
@@ -59,7 +62,7 @@ export function createManagedRunSkillVerifier(owner:string,ports:ManagedRunSkill
  const installation=await ports.getInstallation(managed.installationId)
  signal.throwIfAborted()
  if(installation.id!==managed.installationId||installation.ownerId!==owner||installation.state!=='installed'||installation.bundleHash!==managed.bundleHash||installation.native.name!==skill.name||installation.native.description!==skill.description||installation.native.bodyHash!==skill.sha256)throw corrupt()
- const bundle=await ports.readSource(sourceInput(installation))
+ const bundle=await readBundle(ports,installation)
  signal.throwIfAborted()
  if(bundle.ownerId!==owner||bundle.entryPath!=='SKILL.md'||bundle.bundleHash!==managed.bundleHash||stable(bundle.source)!==stable(installation.source))throw corrupt()
  const files=bundle.files.map(file=>({path:file.path,hash:file.hash,size:file.bytes.byteLength})).sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0)
@@ -79,7 +82,7 @@ export async function resolveManagedRunSkillsByInstallation(owner:string,agent:P
   signal.throwIfAborted()
   const installation=await ports.getInstallation(installationId,database)
   if(installation.id!==installationId||installation.ownerId!==owner||installation.state!=='installed')throw corrupt()
-  const bundle=await ports.readSource(sourceInput(installation),database)
+  const bundle=await readBundle(ports,installation,database)
   signal.throwIfAborted()
   if(bundle.ownerId!==owner||bundle.entryPath!=='SKILL.md'||bundle.bundleHash!==installation.bundleHash||stable(bundle.source)!==stable(installation.source))throw corrupt()
   await ports.managedFiles.verify(installation.id,bundle,installation.native)
