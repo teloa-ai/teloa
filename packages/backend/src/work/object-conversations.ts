@@ -8,6 +8,7 @@ import {RoleWorkEligibilityService} from './role-work-eligibility.ts'
 import {readRoleWorkAuthorization} from './run-role-snapshot.ts'
 import {requireProjectWorkEmployee} from './project-employees.ts'
 import {assertRoleAcceptsNewWork} from './role-retirement.ts'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 type Kind='task'|'role'
 export type ObjectConversation={kind:Kind;objectId:string;objectVersion:number;conversationId:string;sessionId:string;version:number;active:boolean;updatedAt:string;scopeId:string|null;sourceOnly?:true;readOnly?:true;displayTitle?:string}
 type RunDirectory=(owner:string,filter:{roleId?:string;sessionId?:string},signal?:AbortSignal)=>Promise<readonly {link:ObjectConversation}[]>
@@ -134,6 +135,7 @@ export class ObjectConversationService{
    if(row.action==='link'&&conversation.purpose==='assistant'&&!sourceOnly)throw new WorkError('teloa/forbidden','小松鼠主聊保留通用身份，执行上下文请关联独立工作会话。')
    if(current&&current.conversationId!==conversation.id)throw new WorkError('teloa/storage-corrupt','会话身份与原关联不一致。')
    const scopeId=row.action==='link'?(requestedScope??(currentObject.scopes.length===1?currentObject.scopes[0]!:null)):(current?.scopeId??null)
+   await assertTeamHistoryChange(db,owner,scopeId?[scopeId]:currentObject.scopes)
    const admission=row.action==='link'?await workAccess.authorize({kind:'capability',capability:sourceOnly||currentObject.generalOwner?'general-agent':'people',ownerId:owner,sessionId:row.sessionId as string,objectId:row.objectId as string,operation:'edit'}):undefined
    await revalidate?.();signal?.throwIfAborted();admission?.assertCurrent()
    const saved=await db.query(`insert into teloa_object_conversations(owner_id,kind,object_id,object_version,conversation_id,session_id,version,active,updated_at,scope_id,source_only) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(owner_id,kind,object_id,session_id) do update set object_version=excluded.object_version,version=excluded.version,active=excluded.active,updated_at=excluded.updated_at,scope_id=excluded.scope_id returning *`,[owner,row.kind,row.objectId,currentObject.version,conversation.id,row.sessionId,(current?.version??0)+1,row.action==='link',this.now(),scopeId,row.action==='unlink'?current?.sourceOnly===true:sourceOnly])

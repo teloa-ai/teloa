@@ -2870,7 +2870,16 @@ export function WorkbenchFrame({assistantActivity,assistantChat,sessionDiagnosti
     taskLoadGeneration.current++
     setTaskLoading(false)
     setTaskAttention(previous=>previous.filter(item=>item.task.scope!==receipt.scope))
-    setTasks(previous=>({...previous,tasks:previous.tasks.filter(task=>task.scope!==receipt.scope),business:{...previous.business,spaces:previous.business.spaces.filter(label=>label.scope!==receipt.scope)}}))
+    roleLoadGeneration.current++
+    setRoleLoading(false)
+    const removedRoles=new Set(tasksRef.current.roles.filter(role=>role.kind==='employee'&&role.scopes.length===1&&role.scopes[0]===receipt.scope).map(role=>role.id))
+    for(const id of removedRoles){
+      roleAccessGeneration.current.set(id,(roleAccessGeneration.current.get(id)??0)+1)
+      roleMemberGeneration.current.set(id,(roleMemberGeneration.current.get(id)??0)+1)
+      delete roleWorkAccessRef.current[id]
+    }
+    const removeScope=(previous:typeof tasks)=>({...previous,tasks:previous.tasks.filter(task=>task.scope!==receipt.scope),roles:previous.roles.filter(role=>!removedRoles.has(role.id)),business:{...previous.business,spaces:previous.business.spaces.filter(label=>label.scope!==receipt.scope)}})
+    tasksRef.current=removeScope(tasksRef.current);setTasks(removeScope)
     setBusinessScopeLabels(previous=>previous.filter(label=>label.scope!==receipt.scope))
     if(latestState.current.view==='spaces'&&latestState.current.businessTarget.scope===receipt.scope)applyBusinessNav({kind:'back-home'})
     await refreshBusinessScopeStates().catch(()=>{})

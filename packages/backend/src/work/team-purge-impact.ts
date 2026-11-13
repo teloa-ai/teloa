@@ -47,6 +47,8 @@ const selections={
  'native-links':'select session_id from native_scope_sessions',
  'nativeReferences':'select * from native_reference_facts where session_id in(select session_id from native_scope_sessions)',
  'unhandledNativeReferences':teamPurgeUnhandledSessionReferencesSql,
+ 'unhandledRoleConversations':"select 1 from teloa_object_conversations c left join roles r on r.id=c.object_id where c.owner_id=$1 and c.kind='role' and (c.scope_id=$2 or r.id is not null and c.scope_id is null) limit 1",
+ 'foreignTaskConversations':"select 1 from teloa_object_conversations c join teloa_tasks t on t.id=c.object_id and t.owner_id=c.owner_id where c.owner_id=$1 and c.kind='task' and (c.scope_id=$2 and t.definition->>'scope'<>$2 or t.definition->>'scope'=$2 and c.scope_id<>$2) limit 1",
  'shared-employees':'select * from roles where not exclusive',
  'shared-knowledge':'select * from knowledge where not exclusive',
  'shared-knowledge-sources':'select * from knowledge_sources where not exclusive',
@@ -75,6 +77,7 @@ const selections={
  'configurationRuntime':'select * from teloa_business_runtime where owner_id=$1 and scope_id=$2',
  'configurationResponsibilities':'select * from teloa_business_responsibilities where owner_id=$1 and scope_id=$2',
  'configurationSyncRules':'select * from teloa_business_sync_rules where owner_id=$1 and scope_id=$2',
+ 'employeeReceipts':"select h.* from teloa_role_configuration_revisions h join roles r on r.id=h.role_id and r.owner_id=h.owner_id where r.exclusive",
  'localDefinitions':'select * from teloa_business_local_definition_heads where owner_id=$1 and scope_id=$2',
  'localDefinitionDrafts':'select * from teloa_business_definition_drafts where owner_id=$1 and scope_id=$2',
  'objectSnapshots':'select * from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2',
@@ -97,7 +100,7 @@ export async function readTeamPurgeDatabaseImpact(db:PoolClient,ownerId:string,s
  const items=(await db.query('select version,record_hash,created_at from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 order by version desc limit 20',[ownerId,scope])).rows.map(r=>({version:r.version,hash:r.record_hash,createdAt:r.created_at.toISOString()}))
  const body:Omit<TeamPurgeImpact,'impactHash'|'native'>={ownerId,scope,title:row.title,archiveRequestId:row.request_id,archivedAt:row.checked_at.toISOString(),affected:teamPurgeAreas.map(kind=>({kind,count:number(kind)})),retained:teamPurgeRetainedAreas.map(kind=>({kind,count:number(kind)})),recoveryPoints:{total:number('recoveries'),items},references:{projectShares:number('projectShares'),otherTeamRecoveryPoints:number('otherTeamRecoveryPoints')},pending:{activeLoads:number('activeLoads'),openTasks:number('openTasks'),openRuns:number('openRuns'),nativeInputs:number('nativeInputs'),dataSyncs:number('dataSyncs')},externalChecks:['native-store','managed-files'],evidenceHash:hash(facts)}
  const hasBusinessConfiguration=['configurationHeads','configurationDrafts','configurationRuntime','configurationResponsibilities','configurationSyncRules','localDefinitions','localDefinitionDrafts','objectSnapshots'].some(kind=>number(kind)>0)
- return {body,references,hasBusinessConfiguration,hasUnhandledSessions:number('unhandledNativeReferences')>0}
+ return {body,references,hasBusinessConfiguration,hasUnhandledSessions:['unhandledNativeReferences','unhandledRoleConversations','foreignTaskConversations'].some(kind=>number(kind)>0)}
 }
 
 export class TeamPurgeImpactService{

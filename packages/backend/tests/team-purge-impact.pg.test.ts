@@ -11,11 +11,15 @@ import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
 import {MarketContentStore} from '../src/market/content-store.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
+import {IndustryRoleService} from '../src/work/industry-roles.ts'
+import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {BusinessScopeService} from '../src/work/business-scopes.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {TaskTransitions} from '../src/work/task-transitions.ts'
+import {TaskRunService} from '../src/work/task-runs.ts'
+import {ObjectConversationService} from '../src/work/object-conversations.ts'
 import {ProjectService} from '../src/work/projects.ts'
 import {ProjectContextService} from '../src/work/project-context.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
@@ -63,19 +67,40 @@ async function fixture(){
 }
 const affected=(r:TeamPurgeImpact,k:string)=>r.affected.find(row=>row.kind===k)!.count,retained=(r:TeamPurgeImpact,k:string)=>r.retained.find(row=>row.kind===k)!.count
 
-test('本人确认清除归档团队后移除团队、任务和恢复点，失去回包仍可核对完成回执',async t=>{
+test('市场员工执行任务后归档，本人确认清除员工、运行和恢复点，断线后核对原回执',async t=>{
  const owner=randomUUID(),scope='purge_confirmation',actor={ownerId:owner,scopeIds:[scope]},signal=new AbortController().signal,seal={assertCurrent(){signal.throwIfAborted()}}
  const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
  const {content}=await market.import({...actor,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'清除验收'},manifestPath:'teloa.json',files:[
   file('teloa.json',{format:'teloa.business-package/v5',purpose:'team',id:'purge-check',identity:{namespace:'example.teams',name:'purge-check'},title:'清除验收',version:'1.0.0',domain:'general',scope,description:'验证确认、清除与核对',resources:[{id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:[],entrypoints:[]}),
-  file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'核对',dataScope:'资料',executionScope:'只读'}),
+  file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'核对',dataScope:'资料',executionScope:'只读',runtimeConfig:{agentPresetId:'reviewer'}}),
  ]})
  const load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
- const tasks=new TaskService(pool,identity),task=await tasks.create(owner,{requestId:randomUUID(),fields:{scope,title:'已结束的工作',goal:'保存在任务中的正文'}})
- await new TaskTransitions(pool,identity).change(owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ const roles=new RoleService(pool,identity),industryRoles=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail('员工模板无需资料')},roles)
+ const employee=await industryRoles.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items[0]!.instanceId})
+ const role=employee.role!
+ const memory=await new RoleMemoryService(pool,identity).create({ownerId:owner,kind:'human'},{requestId:randomUUID(),roleId:role.id,expectedRoleVersion:role.version,title:'已保存的员工记忆',markdown:'员工记忆正文',source:{kind:'self-feedback',id:randomUUID(),version:1},visibility:{kind:'role',scopeIds:[scope]}})
+ const library=new MarketLibraryService(pool,market,identity),pack=applicationPackage({skill:false}),application=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'共享应用'},manifestPath:'teloa.json',files:pack.files})
+ const entry=(await library.install(owner,{requestId:randomUUID(),contentId:application.content.id,contentHash:application.content.hash,resourceIds:['app']})).resources[0]!.entry
+ const materials=applicationMaterialStore(memoryCredentialPort()),access=new ApplicationAccessService(pool,market,materials,identity)
+ const connection=await access.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'日志连接',environment:'核对',baseUrl:'https://logs.example.com',network:'public',state:'active'})
+ const credential=await access.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'共享账号',upstreamSubject:'shared-reader',action:'replace',accountConfirmed:true,material:{token:'test-key'}})
+ const binding=await access.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'})
+ const self=await access.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:connection.id,credentialId:credential.id,state:'active'})
+ const active=(await new RoleLifecycleService(pool,identity).change(owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'本人核对后启用'})).role
+ const tasks=new TaskService(pool,identity),task=await tasks.create(owner,{requestId:randomUUID(),fields:{scope,title:'已结束的工作',goal:'保存在任务中的正文'},assignee:{roleId:active.id,expectedVersion:active.version}})
+ const native=await nativeInventoryStore(t,'none',true),neighbor=await native.seed('shared-conversation'),conversation=await native.seed('team-conversation')
+ const conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:owner,sessionId:conversation.id,status:'ready'})
+ await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId:conversation.id,expectedLinkVersion:0,action:'link'})
+ const runs=new TaskRunService(pool,identity,inspect),run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:active.id,expectedRoleVersion:active.version,sessionId:conversation.id,expectedLinkVersion:1})
+ assert.equal((await runs.claim(owner,{runId:run.id})).dispatch,true)
+ const fixedRun={runId:run.id,sessionId:conversation.id,nativeRequestId:run.nativeRequestId}
+ await runs.record(owner,{...fixedRun,evidence:{state:'accepted'}})
+ await runs.record(owner,{...fixedRun,evidence:{state:'active',turn:0,messageSeq:1}})
+ await runs.record(owner,{...fixedRun,evidence:{state:'ended',turn:0,messageSeq:1,endSeq:2,reason:'completed'}})
+ const finished=(await tasks.list(owner,{})).find(item=>item.id===task.id)!
+ await new TaskTransitions(pool,identity).change(owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:finished.version,action:'cancel'})
  const archiveRequestId=randomUUID()
  await loads.unload(owner,{requestId:archiveRequestId,loadId:load.id,expectedMappingHash:load.mappingHash})
- const native=await nativeInventoryStore(t,'none',true),neighbor=await native.seed('shared-conversation'),conversation=await native.seed('team-conversation')
  await pool.query('insert into teloa_conversation_work_contexts(owner_id,session_id,scope_id,role_id,version,locked) values($1,$2,$4,null,1,true),($1,$3,$4,null,1,true)',[owner,conversation.id,neighbor.id,scope])
  const artifacts=new ArtifactService(pool,identity,async(_owner,source)=>({source,sessionIds:[source.id]})),publications=new ArtifactPublicationService(pool,identity)
  const artifact=await artifacts.create(owner,{requestId:randomUUID(),source:{kind:'session',id:conversation.id,scope,version:'fixed',title:'原会话'},content:{title:'待清除成果',sections:[{id:'body',title:'结论',text:'发布内容'}],snapshotIds:[],note:'独立副本'}})
@@ -108,6 +133,8 @@ test('本人确认清除归档团队后移除团队、任务和恢复点，失�
  },owner)
  const impact=await client.inspect(scope)
  assert.ok(impact.recoveryPoints.total>0);assert.equal(affected(impact,'tasks'),1)
+ assert.equal(affected(impact,'task-runs'),1)
+ assert.equal(affected(impact,'employees'),1);assert.equal(affected(impact,'employee-memories'),1)
  assert.equal(retained(impact,'published-copies'),1)
  assert.equal(impact.native.state==='observed'&&impact.native.shared,1)
  const request={requestId:randomUUID(),scope,archiveRequestId,impactHash:impact.impactHash}
@@ -128,8 +155,15 @@ test('本人确认清除归档团队后移除团队、任务和恢复点，失�
  assert.deepEqual(await client.confirm(request),receipt)
  assert.equal((await scopes()).includes(scope),false)
  assert.equal((await pool.query('select 1 from teloa_tasks where id=$1',[task.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_task_runs where id=$1',[run.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_object_conversations where owner_id=$1 and object_id=$2',[owner,task.id])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_team_configuration_revisions where owner_id=$1 and scope=$2',[owner,scope])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_industry_loads where id=$1',[load.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_roles where id=$1',[role.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_industry_role_instances where id=$1',[employee.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_role_memory_versions where owner_id=$1 and memory_id=$2',[owner,memory.id])).rowCount,0)
+ assert.deepEqual((await pool.query('select id from teloa_application_bindings where owner_id=$1 and id=any($2::uuid[])',[owner,[binding.id,self.id]])).rows,[{id:self.id}])
+ assert.equal((await pool.query('select 1 from teloa_application_credentials where owner_id=$1 and id=$2',[owner,credential.id])).rowCount,1)
  assert.equal((await pool.query('select 1 from teloa_artifacts where id=$1',[artifact.artifactId])).rowCount,0)
  assert.deepEqual(await artifacts.list(owner,{artifactId:copy.artifactId}),savedCopy)
  assert.equal((await market.get({...actor,kind:'human'},{contentId:content.id})).hash,content.hash)

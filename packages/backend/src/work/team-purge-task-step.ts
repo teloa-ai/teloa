@@ -19,6 +19,7 @@ import {teamPurgePlanReceiptSelection} from './team-purge-plan-adapters.ts'
 import {lockTeamPurgeConfigurationHistory} from './team-purge-configuration-history.ts'
 import {teamPurgeConfigurationReceiptSelection} from './team-purge-configuration-adapters.ts'
 import {lockTeamPurgePackageRecords} from './team-purge-package-records.ts'
+import {lockTeamPurgeEmployees} from './team-purge-employees.ts'
 
 const step='task-records/v1' as const
 export type TeamPurgeTaskReceipt=TeamPurgeStepReceipt<typeof step>
@@ -92,8 +93,9 @@ export class TeamPurgeTaskStepService{
    const runStep=await lockTeamPurgeRunRecords(db,manifest,ids,check),planStep=await lockTeamPurgePlanRecords(db,manifest,ids,check)
    const workStep=await lockTeamPurgeWorkRecords(db,manifest,ids,check,runStep.rows,planStep),recordStep=await lockTeamPurgeArtifactRecords(db,manifest,check),configurationStep=await lockTeamPurgeConfigurationHistory(db,manifest,check)
    const removePackages=await lockTeamPurgePackageRecords(db,manifest,check)
+   const employeeStep=await lockTeamPurgeEmployees(db,manifest,check)
    await verifyReferences(db,manifest,ids,[...artifacts,...workStep.rows,...runStep.rows,...planStep.rows],check)
-   await runStep.verify([...artifacts,...workStep.rows,...planStep.rows],check)
+   await runStep.verify([...artifacts,...workStep.rows,...planStep.rows,...employeeStep.rows],check)
    await planStep.verify([...configurationStep.rows,...workStep.rows,...runStep.rows],check)
    const verified=await this.ports.verifyReferences(db,actor,manifest),validate=()=>{check();current(verified);check()};validate()
    const remove=async(adapter:typeof adapters[number])=>{
@@ -104,7 +106,7 @@ export class TeamPurgeTaskStepService{
      lateral jsonb_populate_record(null::public.${adapter.table},input.key) fixed
      where ${adapter.keys.map(column=>`t.${column}=fixed.${column}`).join(' and ')} and encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex')=input.hash
       and exists(select 1 from teloa_tasks p ${adapter.table==='teloa_handoff_resolutions'?'join teloa_task_handoffs h on h.task_id=p.id and h.id=t.handoff_id':''}
-       where p.owner_id=$1 and p.id=any($3::uuid[]) and p.definition->>'scope'=$4 and p.id=${adapter.task}${adapter.owner?' and '+adapter.owner+'=p.owner_id':''})`,[ownerId,JSON.stringify(selected.map(row=>({key:row.key,hash:row.rowHash}))),ids,scope])
+       where p.owner_id=$1 and p.id=any($3::uuid[]) and p.definition->>'scope'=$4 and p.id${adapter.textTask?'::text':''}=${adapter.task}${adapter.owner?' and '+adapter.owner+'=p.owner_id':''})`,[ownerId,JSON.stringify(selected.map(row=>({key:row.key,hash:row.rowHash}))),ids,scope])
     validate();if(result.rowCount!==selected.length)throw conflict()
    }
    // 结项外键先解除；仍在同一事务内，外部读者不会看到“任务已结项但成果已丢失”的中间态。
@@ -113,12 +115,14 @@ export class TeamPurgeTaskStepService{
    await configurationStep.remove(validate,this.identity.now(),command.phaseAt!)
    await planStep.remove(validate,this.identity.now(),command.phaseAt!)
    await removePackages(validate)
+   await employeeStep.removeRecords(validate)
    await runStep.remove(validate,this.identity.now(),command.phaseAt!)
    await workStep.remove(validate,this.identity.now(),command.phaseAt!)
    await runStep.verify([],validate)
    await planStep.verify([],validate)
    await verifyReferences(db,manifest,ids,[],validate)
    await remove(adapters.at(-1)!)
+   await employeeStep.removeEmployees(validate)
    const receipt=await writeTeamPurgeStepReceipt(db,expected,this.identity.now(),completed.completedAt)
    validate();await db.query('commit');check();return receipt
   }catch(error){await db.query('rollback').catch(()=>{});if((error as {code?:unknown})?.code==='55P03')throw new WorkError('teloa/conflict','工作记录正在变化，请沿原清除请求重试。',{reason:'work-records-changing'});throw error}finally{db.release()}

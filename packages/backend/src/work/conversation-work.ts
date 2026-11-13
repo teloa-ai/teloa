@@ -1,6 +1,6 @@
 import {conversationProjectOrigin,requireProjectEmployee,type ConversationProjectOrigin} from './project-employees.ts'
 import {assertProjectNewWork} from './project-work-admission.ts'
-import {assertTeamNewWork} from './team-work-lifecycle.ts'
+import {assertTeamHistoryChange,assertTeamNewWork} from './team-work-lifecycle.ts'
 import {assertRoleAcceptsNewWork} from './role-retirement.ts'
 import {initializeTeamNativeWork} from './team-native-work.ts'
 import {revokeOwnerWorkLeases} from './owner-work-epochs.ts'
@@ -260,6 +260,7 @@ export class ConversationWorkService{
    if((await db.query("select 1 from teloa_team_native_work where owner_id=$1 and session_id=$2 and state in ('reserved','accepted','ended') limit 1",[owner,row.sessionId])).rowCount)throw new WorkError('teloa/conflict','已有待受理或已发送的工作，不能改变业务或指定负责人，请开始新工作。')
    if((current?.version??0)!==row.expectedVersion)throw new WorkError('teloa/version-conflict','会话业务设置已变化，请先核对。')
    await assertBusinessScopeRegistered(db,owner,row.scopeId)
+   await assertTeamHistoryChange(db,owner,current&&current.scope_id!==row.scopeId?[current.scope_id,row.scopeId]:[row.scopeId])
    let assignment:WorkAccessLease|undefined
    if(row.roleId!==null){
     const raw=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2 for share',[owner,row.roleId])).rows[0]

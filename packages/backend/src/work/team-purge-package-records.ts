@@ -4,6 +4,8 @@ import {teamPurgeManifestEvidenceHash as hash,type TeamPurgeDatabaseRow,type Tea
 
 // Order follows the load history foreign keys. Source contents and library entries are shared.
 const tables=[
+ {table:'teloa_industry_role_requests',keys:['owner_id','request_id'],scope:'t.instance_id in (select id from role_instances)'},
+ {table:'teloa_industry_role_instances',keys:['id'],scope:'t.id in (select id from role_instances)'},
  {table:'teloa_industry_load_request_repairs',keys:['owner_id','request_id'],scope:'t.original_load_id in (select id from loads) or t.corrected_load_id in (select id from loads)'},
  {table:'teloa_industry_load_upgrade_requests',keys:['owner_id','request_id'],scope:'t.load_id in (select id from loads) or t.successor_load_id in (select id from loads)'},
  {table:'teloa_industry_upgrade_plans',keys:['owner_id','successor_load_id'],scope:'t.load_id in (select id from loads) or t.successor_load_id in (select id from loads)'},
@@ -14,7 +16,8 @@ const tables=[
  {table:'teloa_industry_load_items',keys:['load_id','local_id'],scope:'t.load_id in (select id from loads)'},
  {table:'teloa_industry_loads',keys:['id'],scope:'t.scope=$2'},
 ] as const
-const root=`with loads as materialized(select id from public.teloa_industry_loads where owner_id=$1 and scope=$2)`
+const root=`with loads as materialized(select id from public.teloa_industry_loads where owner_id=$1 and scope=$2),
+ role_instances as materialized(select id from public.teloa_industry_role_instances where owner_id=$1 and load_id in(select id from loads))`
 const fixed=new Map<string,typeof tables[number]>(tables.map(item=>[item.table,item]))
 const conflict=()=>new WorkError('teloa/version-conflict','原归档团队的业务包记录已经变化，请核对原清单。')
 const ownerClause=(table:string)=>table==='teloa_industry_load_items'?'true':'t.owner_id=$1'
@@ -35,11 +38,12 @@ export async function readTeamPurgePackageRecords(db:PoolClient,owner:string,sco
  return rows
 }
 
-/** Only ordinary, archived load histories are removed here. Runtime adoption and shared lineage are checked before a command starts. */
+/** Check unsupported runtime instances and shared lineage before a command starts. */
 export async function checkTeamPurgePackageReferences(db:PoolClient,owner:string,scope:string){
  const rows=(await db.query(`${root}, items as (select instance_id from teloa_industry_load_items where load_id in (select id from loads))
   select 'package-instances' reason where
-   exists(select 1 from teloa_industry_role_instances where owner_id=$1 and load_id in (select id from loads)) or
+   exists(select 1 from teloa_industry_role_instances r left join teloa_roles e on e.owner_id=r.owner_id and (e.id=r.role_id or e.request_id=r.downstream_request_id)
+    where r.id in (select id from role_instances) and (r.phase='needs-recovery' or r.scope<>$2 or r.role_id is not null and e.id is null or e.id is not null and e.definition->'scopes' is distinct from jsonb_build_array($2::text))) or
    exists(select 1 from teloa_industry_knowledge_instances where owner_id=$1 and load_id in (select id from loads)) or
    exists(select 1 from teloa_industry_data_source_instances where load_id in (select id from loads)) or
    exists(select 1 from teloa_industry_execution_tool_instances where load_id in (select id from loads)) or

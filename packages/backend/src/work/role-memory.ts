@@ -5,6 +5,8 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,artifactContent,isRoleMemory,roleMemorySource,roleMemoryVisibility,roleMemoryIdentityKey,roleMemoryTitleKey,roleMemorySourceKey,roleMemoryProposerKey,roleSupportsScope,savedArtifactSource,taskDefinition,type DigitalRole,type RoleMemory,type RoleMemoryProposer,type RoleMemorySource,type RoleMemoryVisibility,type RoleMemoryView} from '@teloa/contract'
 import {readStoredRole} from './roles.ts'
 import {readStoredRoleMemoryView,roleMemoryViewEntries} from './role-memory-views.ts'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 import {initializeRoleExperience} from './role-experience.ts'
 import {initializeRoleMemorySources,saveRoleMemorySources,captureRoleMemorySources,readRoleMemorySources,resolveRoleMemorySources,roleMemoryUsable,readRoleMemoryProducer,authorizeRoleMemoryProposal,type RoleMemoryProducer} from './role-memory-sources.ts'
 import {initializePreferenceMetadata,preferenceProposal,validatePreference,assertPreferenceRelationCurrent,preferenceBasisAvailable,readPreference,writePreference,readPreferenceContext,effectivePreferenceMemories,type PreferenceContext} from './role-memory-preferences.ts'
@@ -66,7 +68,7 @@ export function readRunRoleMemories(value:unknown):RunRoleMemory[]{
  }catch{throw new WorkError('teloa/storage-corrupt','执行员工记忆快照损坏或正文摘要不一致。')}
 }
 
-export async function initializeRoleMemory(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeRoleMemory(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create unique index if not exists teloa_roles_owner_identity on teloa_roles(id,owner_id);
  create table if not exists teloa_role_memories(
   id uuid not null,owner_id text not null,role_id uuid not null,role_version integer not null check(role_version>0),request_id uuid not null,request_spec jsonb not null check(jsonb_typeof(request_spec)='object'),
@@ -114,13 +116,19 @@ export async function initializeRoleMemory(pool:Pool):Promise<void>{await pool.q
  ),m.candidate_at
  from teloa_role_memories m join teloa_role_memory_versions v on v.owner_id=m.owner_id and v.memory_id=m.id and v.number=1
  on conflict(owner_id,request_id) do nothing;
- create or replace function teloa_reject_role_memory_version_mutation() returns trigger language plpgsql as $$ begin raise exception 'role memory versions are immutable'; end $$;
+ create or replace function teloa_reject_role_memory_version_mutation() returns trigger language plpgsql as $$ begin
+ ${artifactPurgeDeleteAdmission(['owner_id','memory_id','number'])}
+ raise exception 'role memory versions are immutable'; end $$;
  drop trigger if exists teloa_role_memory_versions_immutable on teloa_role_memory_versions;
  create trigger teloa_role_memory_versions_immutable before update or delete on teloa_role_memory_versions for each row execute function teloa_reject_role_memory_version_mutation();
- create or replace function teloa_reject_role_memory_change_mutation() returns trigger language plpgsql as $$ begin raise exception 'role memory changes are immutable'; end $$;
+ create or replace function teloa_reject_role_memory_change_mutation() returns trigger language plpgsql as $$ begin
+ ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+ raise exception 'role memory changes are immutable'; end $$;
  drop trigger if exists teloa_role_memory_changes_immutable on teloa_role_memory_changes;
  create trigger teloa_role_memory_changes_immutable before update or delete on teloa_role_memory_changes for each row execute function teloa_reject_role_memory_change_mutation();
- create or replace function teloa_reject_role_memory_creation_mutation() returns trigger language plpgsql as $$ begin raise exception 'role memory creations are immutable'; end $$;
+ create or replace function teloa_reject_role_memory_creation_mutation() returns trigger language plpgsql as $$ begin
+ ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+ raise exception 'role memory creations are immutable'; end $$;
  drop trigger if exists teloa_role_memory_creations_immutable on teloa_role_memory_creations;
  create trigger teloa_role_memory_creations_immutable before update or delete on teloa_role_memory_creations for each row execute function teloa_reject_role_memory_creation_mutation();
  drop trigger if exists teloa_role_memory_edits_immutable on teloa_role_memory_edits;
@@ -145,7 +153,9 @@ export class RoleMemoryService{
  private async role(db:Pick<Pool,'query'>,ownerId:string,roleId:string,lock=false):Promise<DigitalRole>{
   const row=(await db.query('select * from teloa_roles where owner_id=$1 and id=$2'+(lock?' for share':''),[ownerId,roleId])).rows[0]
   if(!row)throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
-  return readStoredRole(row)
+  const role=readStoredRole(row)
+  if(lock)await assertTeamHistoryChange(db,ownerId,role.scopes)
+  return role
  }
  /** 写口固定岗位 → 准入锁 → 记忆的顺序；候选、自动保存和本人编辑共享同一把岗位锁。 */
  private async lockAdmission(db:Pick<Pool,'query'>,ownerId:string,roleId:string):Promise<void>{

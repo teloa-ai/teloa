@@ -5,6 +5,8 @@ import {teamPurgeRunAdapters} from './team-purge-run-adapters.ts'
 /** 固定任务台账及已知引用；仅供内部清单读取，不接受客户端提供表名、关联列或任务集合。 */
 type Adapter=Readonly<{table:string;keys:readonly string[];task:string;owner?:string;from?:string;history?:boolean;textTask?:boolean}>
 export const teamPurgeTaskAdapters:readonly Adapter[]=[
+ {table:'teloa_object_conversation_requests',keys:['owner_id','request_id'],task:"case when t.request_spec->>'kind'='task' then t.request_spec->>'objectId' end",owner:'t.owner_id',textTask:true},
+ {table:'teloa_object_conversations',keys:['owner_id','kind','object_id','session_id'],task:"case when t.kind='task' then t.object_id end",owner:'t.owner_id'},
  {table:'teloa_handoff_resolutions',keys:['handoff_id'],task:'h.task_id',owner:'h.owner_id',from:'teloa_handoff_resolutions t join teloa_task_handoffs h on h.id=t.handoff_id'},
  {table:'teloa_task_handoff_changes',keys:['owner_id','request_id'],task:'t.task_id',owner:'t.owner_id'},
  {table:'teloa_task_handoffs',keys:['id'],task:'t.task_id',owner:'t.owner_id'},

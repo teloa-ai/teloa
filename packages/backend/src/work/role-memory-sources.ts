@@ -1,4 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {WorkError,roleMemorySource,projectRuntimeUuid,projectRuntimeVersion,projectRuntimeSession,type ArtifactPublishedSource,type RoleMemorySource} from '@teloa/contract'
 import {captureWorkSourceProvenance,readDerivedSourceProvenance,type ArtifactProvenance,type ArtifactProjectSource} from './artifact-provenance.ts'
 import {assertArtifactAvailable} from './artifact-availability.ts'
@@ -46,7 +47,15 @@ export async function initializeRoleMemorySources(pool:Pool){
    run_ids uuid[] not null,message_ids uuid[] not null,approval_ids uuid[] not null,
    primary key(owner_id,memory_id),foreign key(owner_id,memory_id) references teloa_role_memories(owner_id,id)
   );
-  create or replace function teloa_reject_memory_source_mutation() returns trigger language plpgsql as $$ begin raise exception 'memory sources are immutable'; end $$;
+  create or replace function teloa_reject_memory_source_mutation() returns trigger language plpgsql as $$ begin
+   if TG_TABLE_NAME='teloa_role_memory_input_sources' then
+    ${artifactPurgeDeleteAdmission(['owner_id','session_id','memory_id','memory_version'])}
+   elsif TG_TABLE_NAME='teloa_role_memory_input_backfills' then
+    ${artifactPurgeDeleteAdmission(['owner_id','memory_id','generation'])}
+   else
+    ${artifactPurgeDeleteAdmission(['owner_id','memory_id'])}
+   end if;
+   raise exception 'memory sources are immutable'; end $$;
   drop trigger if exists teloa_role_memory_sources_immutable on teloa_role_memory_source_snapshots;
   create trigger teloa_role_memory_sources_immutable before update or delete on teloa_role_memory_source_snapshots for each row execute function teloa_reject_memory_source_mutation();
   drop trigger if exists teloa_role_memory_inputs_immutable on teloa_role_memory_input_sources;

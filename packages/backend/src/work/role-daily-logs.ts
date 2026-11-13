@@ -5,6 +5,8 @@ import {WorkError,isRecord,isRoleDailyLog,isRoleDailyLogSummary,isRoleMemory,rea
 import {planSource} from './plans.ts'
 import type {PlanSource} from './plans.ts'
 import type {RoleMemoryService} from './role-memory.ts'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 import {PlanOccurrenceService,readStoredPlanOccurrence} from './plan-occurrences.ts'
 import {BusinessScopeService} from './business-scopes.ts'
 import {AUTO_DREAM_DEFAULT_TRIGGER,readAutoDreamSetting} from './auto-dream-plans.ts'
@@ -109,7 +111,7 @@ function derivedRequestId(ownerId:string,identity:RoleDigestRunIdentity,index:nu
  return `${digest.slice(0,8)}-${digest.slice(8,12)}-4${digest.slice(13,16)}-${variant}${digest.slice(17,20)}-${digest.slice(20,32)}`
 }
 
-export async function initializeRoleDailyLogs(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeRoleDailyLogs(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create unique index if not exists teloa_roles_owner_identity on teloa_roles(id,owner_id);
  create table if not exists teloa_role_daily_logs(
   id uuid not null,owner_id text not null,role_id uuid not null,role_version integer not null check(role_version>0),
@@ -132,7 +134,9 @@ export async function initializeRoleDailyLogs(pool:Pool):Promise<void>{await poo
   log_id uuid not null,result jsonb not null check(jsonb_typeof(result)='object'),created_at timestamptz not null,
   primary key(owner_id,request_id),foreign key(owner_id,log_id) references teloa_role_daily_logs(owner_id,id)
  );
- create or replace function teloa_reject_role_daily_log_change_mutation() returns trigger language plpgsql as $$ begin raise exception 'role daily log changes are immutable'; end $$;
+ create or replace function teloa_reject_role_daily_log_change_mutation() returns trigger language plpgsql as $$ begin
+ ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+ raise exception 'role daily log changes are immutable'; end $$;
  drop trigger if exists teloa_role_daily_log_changes_immutable on teloa_role_daily_log_changes;
  create trigger teloa_role_daily_log_changes_immutable before update or delete on teloa_role_daily_log_changes for each row execute function teloa_reject_role_daily_log_change_mutation();
 `)}
@@ -248,6 +252,7 @@ export class RoleDailyLogService{
   if(log&&(log.state!=='kept'||!(await db.query("select 1 from teloa_role_daily_logs where owner_id=$1 and id=$2 and state='kept' for share",[ownerId,log.id])).rowCount))
    throw new WorkError('teloa/version-conflict','原小结已丢弃或不可读取，不能补写经验。')
   const scopes=new Set([...(log?.scopeIds??[]),...spec.candidates.flatMap(candidate=>candidate.scopeIds)])
+  await assertTeamHistoryChange(db,ownerId,[...new Set([...role.scopes,...scopes])])
   for(const scopeId of [...scopes].sort()){
    if(!role.scopes.includes(scopeId)||!(await new BusinessScopeService(db).attentionScopes(ownerId,{scope:scopeId})).scopeIds.includes(scopeId)||scopeId!=='general'&&!(await db.query('select 1 from teloa_business_scopes where owner_id=$1 and scope=$2 for share',[ownerId,scopeId])).rowCount)
     throw new WorkError('teloa/forbidden','原小结的业务授权已变化，不能继续保存经验。')
@@ -415,6 +420,7 @@ export class RoleDailyLogService{
    const stored=(await db.query(selectLog()+' where owner_id=$1 and id=$2 for update',[who.ownerId,row.logId])).rows[0]
    if(!stored)throw new WorkError('teloa/forbidden','每日日志不存在或不属于当前本人。')
    const current=readLog(stored)
+   await assertTeamHistoryChange(db,who.ownerId,current.scopeIds)
    if(current.state!==row.expectedState)throw new WorkError('teloa/version-conflict','每日日志状态已变化，请刷新后核对。')
    const now=this.identity.now()
    await db.query("update teloa_role_daily_logs set state='discarded',discarded_at=$3 where owner_id=$1 and id=$2",[who.ownerId,current.id,now])

@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,roleDefinition,type DigitalRole} from '@teloa/contract'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 
 type Db=Pick<PoolClient,'query'>
 type Definition=ReturnType<typeof roleDefinition>
@@ -22,13 +23,15 @@ export function compatibleRoleConfiguration(before:DigitalRole,after:Definition)
 }
 /** 展示资料可由独立入口改变，不属于执行配置正文的连续性判据。 */
 function executionDefinition(value:Definition){const {name:_name,avatarKey:_avatar,...fields}=value;return fields}
-export async function initializeRoleConfigurationRevisions(pool:Pool){await pool.query(`
+export async function initializeRoleConfigurationRevisions(pool:Pool){await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create table if not exists teloa_role_configuration_revisions(
   owner_id text not null,role_id uuid not null references teloa_roles(id),base_version integer not null check(base_version>0),
   version integer not null check(version=base_version+1),before_definition jsonb not null,after_definition jsonb not null,
   compatible boolean not null,created_at timestamptz not null,primary key(owner_id,role_id,version)
  );
- create or replace function teloa_reject_role_configuration_revision_mutation() returns trigger language plpgsql as $$ begin raise exception 'role configuration revisions are immutable'; end $$;
+ create or replace function teloa_reject_role_configuration_revision_mutation() returns trigger language plpgsql as $$ begin
+ ${artifactPurgeDeleteAdmission(['owner_id','role_id','version'])}
+ raise exception 'role configuration revisions are immutable'; end $$;
  drop trigger if exists teloa_role_configuration_revisions_immutable on teloa_role_configuration_revisions;
  create trigger teloa_role_configuration_revisions_immutable before update or delete on teloa_role_configuration_revisions for each row execute function teloa_reject_role_configuration_revision_mutation();
 `)}

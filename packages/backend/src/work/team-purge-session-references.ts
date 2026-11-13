@@ -38,7 +38,7 @@ export const teamPurgeSessionReferenceCtes=`native_reference_facts as materializ
 export const teamPurgeGroupedReferencesSql=`select session_id,array_agg(distinct scope order by scope) filter(where scope is not null) scopes,bool_or(scope is null) unresolved,
   encode(sha256(convert_to(string_agg(kind||':'||coalesce(scope,'')||':'||digest,'|' order by kind,scope,digest),'UTF8')),'hex') reference_hash
   from native_reference_facts group by session_id order by session_id limit 10001`
-export const teamPurgeUnhandledSessionReferencesSql=`select 1 from native_reference_facts where scope=$2 and kind not in ('context','run','run-runtime','subagent') limit 1`
+export const teamPurgeUnhandledSessionReferencesSql=`select 1 from native_reference_facts where scope=$2 and kind not in ('context','object','object-task','run','run-runtime','subagent') limit 1`
 export function readTeamPurgeSessionReferences(value:unknown):readonly TeamPurgeSessionReference[]|null{
  const corrupt=()=>new WorkError('teloa/storage-corrupt','团队会话关联证据不完整。')
  if(!Array.isArray(value))throw corrupt()
