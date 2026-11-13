@@ -107,17 +107,20 @@ export async function initializeSecurityActionExecutions(pool:Pool):Promise<void
    end $$;
    create or replace trigger teloa_guard_security_execution before update on teloa_security_action_executions for each row execute function teloa_guard_security_execution();
    create or replace function teloa_guard_security_observation() returns trigger language plpgsql as $$ begin
-    if tg_op='DELETE' then raise exception '观察请求不可删除'; end if;
+    if tg_op='DELETE' then
+     if current_setting('teloa.team_purge_step',true)='task-records/v1' and public.teloa_team_purge_row_admitted(TG_TABLE_NAME,to_jsonb(old),jsonb_build_object('owner_id',old.owner_id,'request_id',old.request_id)) then return old;end if;
+     raise exception '观察请求不可删除';
+    end if;
     if old.state<>'pending' or new.state<>'completed' or
      (to_jsonb(new)-array['state','result_operation_id','result_revision','result_snapshot','result_digest','completed_at']) is distinct from
      (to_jsonb(old)-array['state','result_operation_id','result_revision','result_snapshot','result_digest','completed_at']) then raise exception '观察请求仅可完成一次且不可改写身份'; end if;
     return new;
    end $$;
    create or replace trigger teloa_guard_security_observation before update or delete on teloa_security_action_observation_requests for each row execute function teloa_guard_security_observation();
-   create or replace trigger teloa_security_observation_audit_immutable before update or delete on teloa_security_action_observation_audit for each row execute function teloa_security_append_only();
-   create or replace trigger teloa_security_execution_receipts_immutable before update or delete on teloa_security_action_execution_receipts for each row execute function teloa_security_append_only();
-   create or replace trigger teloa_security_execution_audit_immutable before update or delete on teloa_security_action_execution_audit for each row execute function teloa_security_append_only();
-   create or replace trigger teloa_security_execution_requests_immutable before update or delete on teloa_security_action_execution_requests for each row execute function teloa_security_append_only();
+   create or replace trigger teloa_security_observation_audit_immutable before update or delete on teloa_security_action_observation_audit for each row execute function teloa_security_append_only('owner_id','request_id');
+   create or replace trigger teloa_security_execution_receipts_immutable before update or delete on teloa_security_action_execution_receipts for each row execute function teloa_security_append_only('operation_id','kind');
+   create or replace trigger teloa_security_execution_audit_immutable before update or delete on teloa_security_action_execution_audit for each row execute function teloa_security_append_only('operation_id','revision');
+   create or replace trigger teloa_security_execution_requests_immutable before update or delete on teloa_security_action_execution_requests for each row execute function teloa_security_append_only('owner_id','request_id');
    create or replace function teloa_check_security_execution_pair(owner_arg text,action_arg uuid) returns void language plpgsql as $$
    declare a teloa_security_actions%rowtype; e teloa_security_action_executions%rowtype; ac jsonb; ef jsonb; begin
     select * into a from teloa_security_actions where owner_id=owner_arg and id=action_arg;

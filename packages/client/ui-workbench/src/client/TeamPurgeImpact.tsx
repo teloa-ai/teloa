@@ -39,6 +39,8 @@ export function TeamPurgeImpactPanel({api,scope,history,changed,recovery=false}:
  }
  const value=current?.impact
  const retainsMethodSource=value?.retained.some(row=>row.kind==='method-references'&&row.count>0)
+ const retainsSecurityHistory=value?.retained.some(row=>row.kind==='security-references'&&row.count>0)
+ const hasSecurityHistory=value?.affected.some(row=>row.kind==='security-actions'&&row.count>0)
  const run=async()=>{
   if(!api.confirm||busy.current===origin)return
   const pending=current?.status
@@ -89,7 +91,9 @@ export function TeamPurgeImpactPanel({api,scope,history,changed,recovery=false}:
    {Object.values(value.pending).some(n=>n>0)&&<section aria-label={t('teamConfiguration.purge.pending')}><h3>{t('teamConfiguration.purge.pending')}</h3><ul className={css.changes}>{Object.entries(value.pending).filter(([,n])=>n>0).map(([key,n])=><li key={key}>{t(`teamConfiguration.purge.pending.${key as keyof TeamPurgeImpact['pending']}`)}：{n}</li>)}</ul></section>}
    <p className={css.notice}>{t('teamConfiguration.purge.external')}</p>
    {retainsMethodSource&&<p className={css.notice}>{t('teamConfiguration.purge.methodReferences')}</p>}
-   {api.confirm&&!pending&&!retainsMethodSource&&<>
+   {retainsSecurityHistory&&<p className={css.notice}>{t('teamConfiguration.purge.securityReferences')}</p>}
+   {hasSecurityHistory&&!retainsSecurityHistory&&value.pending.securityActions===0&&<p className={css.notice}>{t('teamConfiguration.purge.securityNote')}</p>}
+   {api.confirm&&!pending&&!retainsMethodSource&&!retainsSecurityHistory&&value.pending.securityActions===0&&<>
     <label><input type="checkbox" checked={confirmed} disabled={current?.loading} onChange={event=>setConfirmed(event.target.checked)}/>{t('teamConfiguration.purge.confirmCheck')}</label>
     <button type="button" disabled={!confirmed||current?.loading} onClick={()=>void run()}>{t('teamConfiguration.purge.confirm')}</button>
    </>}

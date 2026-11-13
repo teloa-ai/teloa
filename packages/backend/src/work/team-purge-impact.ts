@@ -2,7 +2,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,readTeamPurgeImpactRequest,readTeamPurgeImpact,readTeamPurgeNativeInventory,teamPurgeAreas,teamPurgeRetainedAreas,type TeamPurgeImpact,type TeamPurgeNativeInventory} from '@teloa/contract'
 import type {TeamConfigurationActor} from './team-configuration-revisions.ts'
 import {teamConfigurationHash as hash} from './team-configuration-composition.ts'
-import {teamPurgeRetainedMethodsSql} from './team-purge-business-records.ts'
+import {teamPurgeOpenSecurityActionsSql,teamPurgeRetainedMethodsSql,teamPurgeSecurityReferencesSql} from './team-purge-business-records.ts'
 import {teamPurgeSessionReferenceCtes,teamPurgeGroupedReferencesSql,teamPurgeUnhandledSessionReferencesSql,readTeamPurgeSessionReferences,type TeamPurgeSessionReference} from './team-purge-session-references.ts'
 export type TeamPurgeNativeInspectionPort=(input:{scope:string;references:readonly TeamPurgeSessionReference[]})=>Promise<TeamPurgeNativeInventory>
 
@@ -42,6 +42,7 @@ const selections={
  'groups':"select * from teloa_groups where owner_id=$1 and definition->>'scope'=$2",
  'business-records':'select * from teloa_business_record_heads where owner_id=$1 and scope_id=$2',
  'artifacts':'select * from artifacts',
+ 'security-actions':'select * from teloa_security_actions where owner_id=$1 and scope_id=$2',
  'method-drafts':`select r.* from teloa_method_reuse_requests r join teloa_page_create_drafts d on d.owner_id=r.owner_id and d.id=r.draft_id
   where r.owner_id=$1 and coalesce(d.scope_id,d.management_scope)=$2`,
  'employee-memories':'select * from memories where exclusive',
@@ -63,6 +64,7 @@ const selections={
  'application-credentials':'select * from credentials',
  'published-copies':'select * from publications',
  'method-references':teamPurgeRetainedMethodsSql,
+ 'security-references':teamPurgeSecurityReferencesSql,
  'recoveries':'select * from recoveries',
  'projectShares':'select * from project_shares',
  'otherTeamRecoveryPoints':'select * from other_recoveries',
@@ -71,6 +73,7 @@ const selections={
  'openRuns':"select * from runs where state in ('prepared','submitting','accepted','active')",
  'nativeInputs':"select * from teloa_team_native_work where owner_id=$1 and $2=any(scopes) and state in ('reserved','accepted')",
  'dataSyncs':'select * from teloa_team_data_work where owner_id=$1 and scope=$2 and finished_at is null',
+ 'securityActions':teamPurgeOpenSecurityActionsSql,
  // 正文版本单独存储，变化不能被头记录计数掩盖；只用于证据摘要，不重复计算对象数。
  'memoryVersions':'select v.* from teloa_role_memory_versions v join memories m on m.owner_id=v.owner_id and m.id=v.memory_id',
  'artifactVersions':'select v.* from teloa_artifact_versions v join artifacts a on a.owner_id=v.owner_id and a.id=v.artifact_id',
@@ -105,7 +108,7 @@ export async function readTeamPurgeDatabaseImpact(db:PoolClient,ownerId:string,s
  const facts=rows.filter(r=>r.kind!=='__native').map(({kind,count,digest})=>({kind,count,digest})).sort((a,b)=>String(a.kind).localeCompare(String(b.kind))),byKind=new Map(facts.map(f=>[f.kind,f]))
  const number=(kind:string)=>{const value=Number(byKind.get(kind)?.count);if(!Number.isSafeInteger(value)||value<0)throw new WorkError('teloa/storage-corrupt','清除影响计数不完整。');return value}
  const items=(await db.query('select version,record_hash,created_at from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 order by version desc limit 20',[ownerId,scope])).rows.map(r=>({version:r.version,hash:r.record_hash,createdAt:r.created_at.toISOString()}))
- const body:Omit<TeamPurgeImpact,'impactHash'|'native'>={ownerId,scope,title:row.title,archiveRequestId:row.request_id,archivedAt:row.checked_at.toISOString(),affected:teamPurgeAreas.map(kind=>({kind,count:number(kind)})),retained:teamPurgeRetainedAreas.map(kind=>({kind,count:number(kind)})),recoveryPoints:{total:number('recoveries'),items},references:{projectShares:number('projectShares'),otherTeamRecoveryPoints:number('otherTeamRecoveryPoints')},pending:{activeLoads:number('activeLoads'),openTasks:number('openTasks'),openRuns:number('openRuns'),nativeInputs:number('nativeInputs'),dataSyncs:number('dataSyncs')},externalChecks:['native-store','managed-files'],evidenceHash:hash(facts)}
+ const body:Omit<TeamPurgeImpact,'impactHash'|'native'>={ownerId,scope,title:row.title,archiveRequestId:row.request_id,archivedAt:row.checked_at.toISOString(),affected:teamPurgeAreas.map(kind=>({kind,count:number(kind)})),retained:teamPurgeRetainedAreas.map(kind=>({kind,count:number(kind)})),recoveryPoints:{total:number('recoveries'),items},references:{projectShares:number('projectShares'),otherTeamRecoveryPoints:number('otherTeamRecoveryPoints')},pending:{activeLoads:number('activeLoads'),openTasks:number('openTasks'),openRuns:number('openRuns'),nativeInputs:number('nativeInputs'),dataSyncs:number('dataSyncs'),securityActions:number('securityActions')},externalChecks:['native-store','managed-files'],evidenceHash:hash(facts)}
  return {body,references,hasUnhandledSessions:['unhandledNativeReferences','foreignTaskConversations'].some(kind=>number(kind)>0)}
 }
 

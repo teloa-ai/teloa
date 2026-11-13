@@ -3,8 +3,10 @@ import {WorkError,taskInput,readSecurityApproval,securityApprovalDecisionInput,s
 import {securityParamFingerprint} from './action-authorization.ts'
 import {SecurityRequestJournal,type SecurityIdentity} from './request-journal.ts'
 import {securityPrincipal,securityRequestSpec,securityStorageError,lockSecurityAction,requireSecurityActionVersion,recomputeSecurityActionFrozen,requireSecurityFrozenBaseline,appendSecurityActionAudit} from './actions.ts'
+import {initializeTeamPurgeDatabaseAdmission} from '../work/team-purge-database-admission.ts'
 
 export async function initializeSecurityApprovals(pool:Pool):Promise<void>{
+ await initializeTeamPurgeDatabaseAdmission(pool)
  await pool.query(`create table if not exists teloa_security_approvals(
   id uuid primary key,owner_id text not null,action_id uuid not null,action_version integer not null check(action_version>0),decision text not null check(decision in ('approved','rejected')),
   approver_id text not null,reason text not null check(length(trim(reason))>0),impact_confirmed boolean not null,
@@ -19,10 +21,18 @@ export async function initializeSecurityApprovals(pool:Pool):Promise<void>{
   owner_id text not null,request_id uuid not null,action_id uuid not null,action_version integer not null check(action_version>0),approver_id text not null,result_snapshot jsonb not null check(jsonb_typeof(result_snapshot)='object'),created_at timestamptz not null,
   primary key(owner_id,request_id),unique(action_id,action_version),foreign key(owner_id,request_id) references teloa_security_requests(owner_id,request_id),foreign key(action_id,owner_id) references teloa_security_actions(id,owner_id)
  );
- create or replace function teloa_security_append_only() returns trigger language plpgsql as $$ begin raise exception '安全审批与确认记录不可修改或删除'; end $$;
- create or replace trigger teloa_security_approvals_immutable before update or delete on teloa_security_approvals for each row execute function teloa_security_append_only();
- create or replace trigger teloa_security_approval_requests_immutable before update or delete on teloa_security_approval_requests for each row execute function teloa_security_append_only();
- create or replace trigger teloa_security_acknowledgements_immutable before update or delete on teloa_security_action_attention_acknowledgements for each row execute function teloa_security_append_only()
+ create or replace function teloa_security_append_only() returns trigger language plpgsql set search_path=pg_catalog,public,pg_temp as $$
+ declare previous_row jsonb; fixed_key jsonb; begin
+  if TG_OP='DELETE' and current_setting('teloa.team_purge_step',true)='task-records/v1' then
+   previous_row:=to_jsonb(old);
+   select jsonb_object_agg(k,previous_row->k) into fixed_key from unnest(TG_ARGV) k;
+   if public.teloa_team_purge_row_admitted(TG_TABLE_NAME,previous_row,fixed_key) then return old;end if;
+  end if;
+  raise exception '安全审批与确认记录不可修改或删除';
+ end $$;
+ create or replace trigger teloa_security_approvals_immutable before update or delete on teloa_security_approvals for each row execute function teloa_security_append_only('id');
+ create or replace trigger teloa_security_approval_requests_immutable before update or delete on teloa_security_approval_requests for each row execute function teloa_security_append_only('owner_id','request_id');
+ create or replace trigger teloa_security_acknowledgements_immutable before update or delete on teloa_security_action_attention_acknowledgements for each row execute function teloa_security_append_only('owner_id','request_id')
  ;alter table teloa_security_approvals add column if not exists expires_at timestamptz;
  -- 回填必须先摘触发器：teloa_security_approvals_immutable 对 update 一律 raise，
  -- 它会把自己的迁移打掉。整条初始化是一次 simple query，隐式单事务，中途没有第二个会话能插进来写。
@@ -35,7 +45,7 @@ export async function initializeSecurityApprovals(pool:Pool):Promise<void>{
    update teloa_security_approvals a set expires_at=a.created_at+(
     case s.risk_tier when 'high' then interval '15 minutes' when 'med' then interval '60 minutes' else interval '24 hours' end)
     from teloa_security_actions s where s.id=a.action_id and a.expires_at is null;
-   create or replace trigger teloa_security_approvals_immutable before update or delete on teloa_security_approvals for each row execute function teloa_security_append_only();
+   create or replace trigger teloa_security_approvals_immutable before update or delete on teloa_security_approvals for each row execute function teloa_security_append_only('id');
   end if;
  end $$;
  alter table teloa_security_approvals alter column expires_at set not null`)

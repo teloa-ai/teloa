@@ -52,6 +52,14 @@ import {fixture as securityFixture,identity as securityIdentity,command as secur
 import {SecurityActionExecutionService} from '../src/security/action-executions.ts'
 import {SecurityActionExecutionDriver} from '../../harness-dsh/src/security-action-execution.ts'
 import {persistentSecurityActionTarget} from '../../harness-dsh/tests/fixtures/security-action-conformance.ts'
+import {TeamPurgeImpactService} from '../src/work/team-purge-impact.ts'
+import {TeamPurgeService} from '../src/work/team-purge.ts'
+import {inspectTeamPurgeNativeInventory} from '../../harness-dsh/src/team-purge-native-inventory.ts'
+import {createTeamPurgeNativeOperations,type NativeQuiescence} from '../../harness-dsh/src/team-purge-native-preparation.ts'
+import {readTeamPurgeNativePreparationSource} from '../src/work/team-purge-native-source.ts'
+import {nativeInventoryStore} from '../../harness-dsh/tests/fixtures/native-inventory-store.ts'
+import {createTeamPurgeHandler,createTeamPurgeImpactHandler} from '../../harness-dsh/src/team-purge-impact.ts'
+import {createTeamPurgeImpactApi} from '../../client/ui-workbench/src/client/team-purge-impact-api.ts'
 
 let container:StartedPostgreSqlContainer,pool:Pool
 const identity={id:randomUUID,now:()=> '2026-11-11T00:00:00.000Z'}
@@ -99,7 +107,7 @@ async function fixture(withPlan=false,options:{owner?:string;id?:string;scope?:s
 const employee=(f:Awaited<ReturnType<typeof fixture>>)=>new RoleService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{name:'核对员',kind:'employee',scopes:[f.load.scope],duty:'核对资料',dataScope:'已授权资料',executionScope:'已授权能力',skills:[],knowledge:[],responsibility:testRoleResponsibility,runtimeConfig:{agentPresetId:'reviewer'}}})
 const drainError=(error:unknown)=>Reflect.get(error as object,'details')?.reason==='team-draining'
 
-test('外部安全执行仍待核对时保留归档，原操作读回效果后完成且拒绝新派发',{timeout:30000},async t=>{
+test('外部安全执行等待终态后归档，清除本地安全记录时保留真实外部效果',{timeout:30000},async t=>{
  const s=await securityFixture(pool),f=await fixture(false,{owner:s.principal.ownerId,scope:'SOC'})
  const target=await persistentSecurityActionTarget({token:'archive-test-'+randomUUID()});t.after(()=>target.close())
  await target.configure({mode:'accepted'})
@@ -129,6 +137,36 @@ test('外部安全执行仍待核对时保留归档，原操作读回效果后�
  const facts=await target.snapshot();assert.equal(facts.requests.filter(row=>row.method==='POST').length,1)
  assert.equal(facts.operations[accepted.operationId]?.effectCount,1)
  assert.deepEqual(await driver.observe(s.principal,observation,signal),settled)
+ const other=await securityFixture(pool),otherAction=await other.actions.propose(other.principal,other.proposal)
+ const native=await nativeInventoryStore(t,'none',true),ports={list:(s:AbortSignal)=>native.store.list({signal:s}),attached:()=>[],retained:async()=>[]}
+ const loop=native.ctx.get('agentLoop') as unknown as {withSessionQuiescence:NativeQuiescence}
+ const ops=createTeamPurgeNativeOperations(ports,native.store,loop.withSessionQuiescence.bind(loop))
+ const impacts=new TeamPurgeImpactService(pool,input=>inspectTeamPurgeNativeInventory(input,ports,signal))
+ const scope='SOC',scopes=async()=>(await new BusinessScopeService(pool).list(f.owner)).map(row=>row.scope)
+ const purge=new TeamPurgeService(pool,identity,impacts,{prepare:(actor,input,lease,s,evidence)=>ops.prepare({ownerId:actor.ownerId,...input},
+  ()=>readTeamPurgeNativePreparationSource(pool,actor,input),lease,s,evidence),purge:ops.purge})
+ const inspect=createTeamPurgeImpactHandler(f.owner,scopes,async()=>impacts),confirm=createTeamPurgeHandler(f.owner,scopes,async()=>purge),seal={assertCurrent(){signal.throwIfAborted()}}
+ let loseReply=true
+ const api=createTeamPurgeImpactApi(async(endpoint,input)=>{
+  if(endpoint.endsWith('/impact'))return inspect(input,seal)
+  const result=await confirm(endpoint,input,seal,signal)
+  if(endpoint.endsWith('/confirm')&&loseReply){loseReply=false;throw Error('回包丢失')}
+  return result
+ },f.owner)
+ const impact=await api.inspect(scope)
+ assert.equal(impact.affected.find(row=>row.kind==='security-actions')?.count,2)
+ assert.equal(impact.pending.securityActions,0)
+ const input={scope,requestId:randomUUID(),archiveRequestId:impact.archiveRequestId,impactHash:impact.impactHash}
+ await assert.rejects(api.confirm(input),/回包丢失/)
+ const receipt=await api.status(scope)
+ assert.equal(receipt?.state,'completed');assert.deepEqual(await api.confirm(input),receipt)
+ for(const table of ['teloa_security_actions','teloa_security_approvals','teloa_security_requests','teloa_security_action_observation_requests','teloa_security_action_observation_audit','teloa_security_action_execution_audit','teloa_security_action_executions'])
+  assert.equal((await pool.query(`select 1 from ${table} where owner_id=$1`,[f.owner])).rowCount,0,table)
+ assert.equal((await pool.query('select 1 from teloa_security_action_execution_receipts where operation_id=$1',[accepted.operationId])).rowCount,0)
+ assert.deepEqual(await other.actions.get(other.principal,{actionId:otherAction.id}),otherAction)
+ assert.deepEqual(await target.snapshot(),facts,'清除不联系外部系统或改变已有处置')
+ await assert.rejects(driver.run(s.principal,first,signal))
+ assert.deepEqual(await target.snapshot(),facts,'旧请求不可重新发送')
 })
 
 test('业务目录经真实宿主呈现生命周期：归档保留身份和计数，准备新资源不恢复接单状态',async()=>{

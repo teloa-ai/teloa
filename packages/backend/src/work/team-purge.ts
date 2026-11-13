@@ -46,7 +46,7 @@ function markdownIdentity(file:TeamPurgeManagedFile){
 }
 function checkImpact({body,hasUnhandledSessions}:Awaited<ReturnType<typeof readTeamPurgeDatabaseImpact>>){
  const uncovered:string[]=[]
- for(const row of body.retained)if(row.count&&['shared-employees','shared-knowledge','shared-knowledge-sources','shared-memories','shared-logs','method-references'].includes(row.kind))uncovered.push(row.kind)
+ for(const row of body.retained)if(row.count&&['shared-employees','shared-knowledge','shared-knowledge-sources','shared-memories','shared-logs','method-references','security-references'].includes(row.kind))uncovered.push(row.kind)
  if(hasUnhandledSessions)uncovered.push('native-links')
  if(body.references.projectShares||body.references.otherTeamRecoveryPoints)uncovered.push('shared-references')
  if(uncovered.length)throw blocked(uncovered)

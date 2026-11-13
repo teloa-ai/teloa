@@ -18,6 +18,15 @@ const workScope=(column:string)=>fromParent('teloa_business_object_work_links',c
 const taskScope=`(select p.definition->>'scope' from public.teloa_tasks p where p.owner_id=t.owner_id and p.id=t.task_id)`
 const bindingScope=`coalesce(t.scope_id,${draftScope('t.draft_id')})`
 const pageDraftScope=fromParent('teloa_page_create_drafts','t.draft_id','id','coalesce(p.scope_id,p.management_scope)')
+const securityActionScope=(column:string)=>fromParent('teloa_security_actions',column,'id')
+const executionActions='public.teloa_security_action_executions e join public.teloa_security_actions a on a.owner_id=e.owner_id and a.id=e.action_id'
+const securityExecutionScope=`(select a.scope_id from ${executionActions} where e.owner_id=t.owner_id and e.operation_id=t.operation_id)`
+const securityReceiptOwner=`(select e.owner_id from public.teloa_security_action_executions e where e.operation_id=t.operation_id)`
+const securityReceiptScope=`(select a.scope_id from ${executionActions} where e.operation_id=t.operation_id)`
+const securityJournalScope=`case t.command when 'propose' then ${fromParent('teloa_tasks',"t.request_spec->>'taskId'",'id::text',"p.definition->>'scope'")}
+ when 'observe' then (select a.scope_id from ${executionActions} where e.owner_id=t.owner_id and e.operation_id::text=t.request_spec->>'operationId')
+ else ${fromParent('teloa_security_actions',"t.request_spec->>'actionId'",'id::text')} end`
+const workEventScope=`coalesce(t.event#>>'{sourceRef,scope}',case when t.event->>'kind'='approval-result' then ${fromParent('teloa_security_actions',"t.event->>'sourceId'",'id::text')} end)`
 
 export const teamPurgeRetainedMethodsSql=`
  select to_jsonb(r) evidence from teloa_method_reuse_requests r
@@ -27,7 +36,7 @@ export const teamPurgeRetainedMethodsSql=`
  union all select to_jsonb(p) from teloa_plans p join teloa_artifact_versions v on v.owner_id=p.owner_id and v.artifact_id::text=p.source->>'artifactId' and v.number::text=p.source->>'version'
  where p.owner_id=$1 and p.source->>'kind'='method-reuse' and p.scope<>$2 and v.source->>'scope'=$2`
 
-type Table={table:string;keys:readonly string[];scope:string;immutable?:boolean;before?:'artifacts'|'runs'}
+type Table={table:string;keys:readonly string[];scope:string;immutable?:boolean;before?:'artifacts'|'runs';owner?:string;scopeFromLockedRow?:true}
 const table=(name:string,keys:readonly string[],scope='t.scope_id',immutable=false):Table=>({table:name,keys,scope,immutable})
 
 // Child rows precede the records they reference. Independent market content and published versions have their own lifetimes.
@@ -79,10 +88,24 @@ export const teamPurgeBusinessTables=[
  {...table('teloa_business_task_result_references',[...runMapping,'object_type','object_id','object_version']),before:'runs'},
  {...table('teloa_business_task_result_heads',[...mapping,'object_type','object_id']),before:'runs'},
  {...table('teloa_business_task_result_receipts',runMapping,"t.execution#>>'{reference,scope}'"),before:'runs'},
- table('teloa_business_task_action_sources',['task_id'],taskScope),
  table('teloa_business_task_source_updates',['id'],'t.scope_id',true),
+ table('teloa_work_events',['owner_id','id'],workEventScope,true),
+ table('teloa_security_action_observation_audit',request,securityExecutionScope,true),
+ table('teloa_security_action_observation_requests',request,securityExecutionScope,true),
+ table('teloa_security_action_execution_audit',['operation_id','revision'],securityExecutionScope,true),
+ {...table('teloa_security_action_execution_receipts',['operation_id','kind'],securityReceiptScope,true),owner:securityReceiptOwner},
+ table('teloa_security_action_execution_requests',request,securityExecutionScope,true),
+ table('teloa_security_action_executions',['operation_id'],securityActionScope('t.action_id')),
+ table('teloa_security_approval_requests',request,securityActionScope('t.result_action_id'),true),
+ table('teloa_security_action_attention_acknowledgements',request,securityActionScope('t.action_id'),true),
+ table('teloa_security_approvals',['id'],securityActionScope('t.action_id'),true),
+ table('teloa_security_action_requests',request,securityActionScope('t.result_action_id')),
+ table('teloa_security_action_audit',['owner_id','request_id','event'],securityActionScope('t.action_id')),
+ // Observe requests derive scope from their executions. Their fixed key and row hash were locked before executions were removed.
+ {...table('teloa_security_requests',request,securityJournalScope),scopeFromLockedRow:true},
+ table('teloa_security_actions',['id']),
+ table('teloa_business_task_action_sources',['task_id'],taskScope),
  table('teloa_business_task_sources',['task_id']),
- table('teloa_work_events',['owner_id','id'],"t.event#>>'{sourceRef,scope}'",true),
  table('teloa_business_record_batches',request),
  table('teloa_business_record_receipts',request),
  table('teloa_business_record_input_sources',['owner_id','session_id','scope_id','object_type','object_id','object_version'],'t.scope_id',true),
@@ -96,7 +119,8 @@ const names=new Set(teamPurgeBusinessTables.map(row=>row.table))
 const sqlHash="encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex')"
 const conflict=()=>new WorkError('teloa/version-conflict','业务记录、配置或其引用与原清单不一致。')
 const crossScope=()=>new WorkError('teloa/dependency-unavailable','业务记录仍有保留范围的引用。',{reason:'team-purge-unsupported-areas',areas:['business-records']})
-const where=(item:Table)=>`t.owner_id=$1 and (${item.scope})=$2`
+const ownerColumn=(item:Table)=>item.owner??'t.owner_id'
+const where=(item:Table)=>`(${ownerColumn(item)})=$1 and (${item.scope})=$2`
 const statement=(item:Table,lock=false)=>`select '${item.table}' table_name,jsonb_build_object(${item.keys.map(key=>`'${key}',t.${key}`).join(',')}) key,${sqlHash} row_hash
  from public.${item.table} t where ${where(item)} limit 10001${lock?' for update of t nowait':''}`
 
@@ -106,9 +130,9 @@ export async function initializeTeamPurgeBusinessWrites(pool:Pool){
   create or replace function teloa_business_purge_write_guard() returns trigger language plpgsql set search_path=pg_catalog,public,pg_temp as $$
   declare current_scope record; read_scopes text;begin
    read_scopes:=case TG_OP
-    when 'INSERT' then format('select t.owner_id,%s scope_id from written_rows t',TG_ARGV[0])
-    when 'DELETE' then format('select t.owner_id,%s scope_id from previous_rows t',TG_ARGV[0])
-    else format('select t.owner_id,%s scope_id from written_rows t union select t.owner_id,%s scope_id from previous_rows t',TG_ARGV[0],TG_ARGV[0]) end;
+    when 'INSERT' then format('select %s owner_id,%s scope_id from written_rows t',TG_ARGV[1],TG_ARGV[0])
+    when 'DELETE' then format('select %s owner_id,%s scope_id from previous_rows t',TG_ARGV[1],TG_ARGV[0])
+    else format('select %1$s owner_id,%2$s scope_id from written_rows t union select %1$s owner_id,%2$s scope_id from previous_rows t',TG_ARGV[1],TG_ARGV[0]) end;
    for current_scope in execute 'select distinct owner_id,scope_id from ('||read_scopes||') affected where scope_id is not null order by owner_id,scope_id' loop
     if TG_OP='DELETE' and current_setting('teloa.team_purge_step',true)='task-records/v1' and exists(
      select 1 from teloa_team_purge_fences f join teloa_team_purge_commands c using(owner_id,scope,request_id)
@@ -127,7 +151,16 @@ export async function initializeTeamPurgeBusinessWrites(pool:Pool){
    ['update','old table as previous_rows new table as written_rows'],
    ['delete','old table as previous_rows'],
   ].map(([op,rows])=>`create or replace trigger teloa_business_purge_${op} after ${op} on public.${item.table} referencing ${rows} for each statement
-   execute function teloa_business_purge_write_guard('${item.scope.replaceAll("'","''")}');`)).join('\n')}
+   execute function teloa_business_purge_write_guard('${item.scope.replaceAll("'","''")}','${ownerColumn(item)}');`)).join('\n')}
+  create or replace function teloa_security_request_purge_guard() returns trigger language plpgsql set search_path=pg_catalog,public,pg_temp as $$ begin
+   if exists(select 1 from teloa_team_purge_fences f join teloa_team_purge_command_phases p using(owner_id,request_id)
+    join teloa_team_purge_manifests m using(owner_id,request_id)
+    where f.owner_id=new.owner_id and p.kind='started' and m.body->'database'->'rows' @> jsonb_build_array(jsonb_build_object(
+     'table','teloa_security_requests','key',jsonb_build_object('owner_id',new.owner_id,'request_id',new.request_id),'action','purge')))
+   then raise exception 'purged security request cannot be reused';end if;
+   return new;
+  end $$;
+  create or replace trigger teloa_security_request_purge_guard before insert on teloa_security_requests for each row execute function teloa_security_request_purge_guard();
  `)
 }
 
@@ -150,7 +183,7 @@ export async function assertTeamPurgeBusinessReferences(db:Pick<PoolClient,'quer
   join pg_namespace pn on pn.oid=parent.relnamespace join pg_class child on child.oid=f.conrelid join pg_namespace cn on cn.oid=child.relnamespace
   where f.contype='f' and pn.nspname='public' and parent.relname=any($1::text[])
    and (f.confdeltype<>'a' or cn.nspname<>'public' or not(child.relname=any($2::text[]))) limit 1`,
- [[...names,'teloa_business_scopes'],[...names,'teloa_plan_work_events','teloa_security_actions','teloa_task_run_source_followups']])
+ [[...names,'teloa_business_scopes'],[...names,'teloa_plan_work_events','teloa_task_run_source_followups']])
  if(foreignKey.rowCount)throw new WorkError('teloa/dependency-unavailable','业务记录的外键尚未接入团队清除。',{reason:'team-purge-unsupported-areas',areas:['business-records'],relation:foreignKey.rows[0]})
  const retained=await db.query(`
   select 1 from teloa_business_record_input_sources where owner_id=$1 and scope_id=$2 and not(session_id=any($3::text[]))
@@ -162,7 +195,6 @@ export async function assertTeamPurgeBusinessReferences(db:Pick<PoolClient,'quer
    where s.owner_id=$1 and (s.scope_id=$2) is distinct from (t.definition->>'scope'=$2)
   union all select 1 from teloa_business_task_source_updates s join teloa_tasks t on t.owner_id=s.owner_id and t.id=s.task_id
    where s.owner_id=$1 and (s.scope_id=$2) is distinct from (t.definition->>'scope'=$2)
-  union all select 1 from teloa_security_actions where owner_id=$1 and scope_id=$2
   union all select 1 from teloa_business_task_result_references r join teloa_business_task_result_receipts s using(owner_id,run_id,mapping_id)
    where r.owner_id=$1 and (r.scope_id=$2) is distinct from (s.execution#>>'{reference,scope}'=$2)
   union all select 1 from teloa_business_task_result_receipts s join teloa_task_runs r on r.owner_id=s.owner_id and r.id=s.run_id
@@ -170,8 +202,8 @@ export async function assertTeamPurgeBusinessReferences(db:Pick<PoolClient,'quer
    where s.owner_id=$1 and (s.execution#>>'{reference,scope}'=$2) is distinct from (t.definition->>'scope'=$2)
   union all select 1 from teloa_business_record_import_receipts r join teloa_business_record_import_receipts p on p.owner_id=r.owner_id and p.request_id=r.canonical_request_id
    where r.owner_id=$1 and (r.scope_id=$2) is distinct from (p.scope_id=$2)
-  union all select 1 from teloa_plan_work_events p join teloa_work_events e on e.owner_id=p.owner_id and e.id=p.event_id join teloa_plans d on d.owner_id=p.owner_id and d.id=p.plan_id
-   where p.owner_id=$1 and e.event#>>'{sourceRef,scope}'=$2 and d.scope<>$2
+  union all select 1 from teloa_plan_work_events p join teloa_work_events t on t.owner_id=p.owner_id and t.id=p.event_id join teloa_plans d on d.owner_id=p.owner_id and d.id=p.plan_id
+   where p.owner_id=$1 and (${workEventScope})=$2 and d.scope<>$2
   union all select 1 from teloa_business_task_source_updates u join teloa_work_events e on e.owner_id=u.owner_id and e.id=u.event_id
    where u.owner_id=$1 and e.event#>>'{sourceRef,scope}'=$2 and u.scope_id<>$2
   union all select 1 from teloa_business_record_import_source_keys k join teloa_business_record_import_receipts r on r.owner_id=k.owner_id and r.request_id=k.canonical_request_id
@@ -179,8 +211,34 @@ export async function assertTeamPurgeBusinessReferences(db:Pick<PoolClient,'quer
   union all select 1 from teloa_task_run_source_followups f join teloa_business_task_source_updates u on u.id=f.source_update_id
    join teloa_task_runs r on r.id=f.run_id and r.owner_id=f.owner_id join teloa_tasks t on t.id=r.task_id and t.owner_id=r.owner_id
    where u.owner_id=$1 and u.scope_id=$2 and (f.owner_id<>$1 or t.definition->>'scope'<>$2)
+  union all select 1 from teloa_security_actions a join teloa_tasks t on t.id=a.task_id and t.owner_id=a.owner_id
+   where a.owner_id=$1 and (a.scope_id=$2) is distinct from (t.definition->>'scope'=$2)
+  union all select 1 from teloa_security_actions a join teloa_security_actions p on p.owner_id=a.owner_id and p.id=a.supersedes_action_id
+   where a.owner_id=$1 and (a.scope_id=$2) is distinct from (p.scope_id=$2)
   limit 1`,[owner,scope,logs])
  if(retained.rowCount)throw crossScope()
+}
+
+export const teamPurgeSecurityReferencesSql=`
+ with actions as materialized(select id from teloa_security_actions where owner_id=$1 and scope_id=$2),
+ approvals as materialized(select id from teloa_security_approvals where owner_id=$1 and action_id in(select id from actions))
+ select to_jsonb(l) evidence from teloa_role_daily_logs l join teloa_roles r on r.owner_id=l.owner_id and r.id=l.role_id
+ where l.owner_id=$1 and (l.scope_ids is distinct from jsonb_build_array($2::text) or r.definition->'scopes' is distinct from jsonb_build_array($2::text))
+  and exists(select 1 from jsonb_array_elements(l.evidence) e where e->>'kind'='approval' and e->>'id' in(select id::text from approvals))
+ union all select to_jsonb(s) from teloa_role_memory_log_sources s join teloa_role_memories m on m.owner_id=s.owner_id and m.id=s.memory_id
+ join teloa_roles r on r.owner_id=m.owner_id and r.id=m.role_id
+ where s.owner_id=$1 and s.approval_ids && array(select id from approvals)
+  and (m.visibility->'scopeIds' is distinct from jsonb_build_array($2::text) or r.definition->'scopes' is distinct from jsonb_build_array($2::text))
+ union all select to_jsonb(p) from teloa_plans p where p.owner_id=$1 and p.scope<>$2 and exists(
+  select 1 from jsonb_array_elements(p.work_definition->'triggers') t where t->>'eventKind'='approval-result' and t->>'sourceId' in(select id::text from actions))`
+
+export const teamPurgeOpenSecurityActionsSql=`select a.* from teloa_security_actions a where a.owner_id=$1 and a.scope_id=$2 and a.state in ('executing','effect_unknown')`
+
+async function verifyTeamPurgeSecurityRecords(db:PoolClient,owner:string,scope:string){
+ if((await db.query(`select 1 from (${teamPurgeOpenSecurityActionsSql}) active limit 1`,[owner,scope])).rowCount)
+  throw new WorkError('teloa/conflict','外部安全动作的效果仍待核对。',{reason:'team-purge-work-outstanding'})
+ if((await db.query(`select 1 from (${teamPurgeSecurityReferencesSql}) retained limit 1`,[owner,scope])).rowCount)
+  throw new WorkError('teloa/dependency-unavailable','其他范围仍引用安全处置历史。',{reason:'team-purge-unsupported-areas',areas:['security-references']})
 }
 
 /** Keep the original acceptance message whenever an independent draft or plan still needs it. */
@@ -201,6 +259,7 @@ export async function verifyTeamPurgeBusinessRecords(db:PoolClient,manifest:Team
  if(actual.length!==expected.size||actual.some(row=>!expected.has(hash(row))))throw conflict()
  if(rows.length)await assertTeamPurgeBusinessReferences(db,ownerId,scope,native)
  await assertTeamPurgeMethodReferences(db,ownerId,scope,native)
+ if(rows.some(row=>row.table==='teloa_security_actions'))await verifyTeamPurgeSecurityRecords(db,ownerId,scope)
  return rows
 }
 
@@ -225,9 +284,10 @@ export async function lockTeamPurgeBusinessRecords(db:PoolClient,manifest:TeamPu
   await db.query("select set_config('teloa.team_purge_owner',$1,true),set_config('teloa.team_purge_request',$2,true),set_config('teloa.team_purge_manifest',$3,true),set_config('teloa.team_purge_step','task-records/v1',true)",[ownerId,requestId,manifest.manifestHash])
   for(const item of selectedTables){
    const selected=byTable.get(item.table)!
+   const scopeCondition=item.scopeFromLockedRow?'t.owner_id=$1 and $2::text is not null':where(item)
    const result=await db.query(`delete from public.${item.table} t using jsonb_to_recordset($3::jsonb) input(key jsonb,hash text),
     lateral jsonb_populate_record(null::public.${item.table},input.key) fixed
-    where ${where(item)} and ${item.keys.map(key=>`t.${key}=fixed.${key}`).join(' and ')} and ${sqlHash}=input.hash`,
+    where ${scopeCondition} and ${item.keys.map(key=>`t.${key}=fixed.${key}`).join(' and ')} and ${sqlHash}=input.hash`,
    [ownerId,scope,JSON.stringify(selected.map(row=>({key:row.key,hash:row.rowHash})))])
    validate();if(result.rowCount!==selected.length)throw conflict()
   }

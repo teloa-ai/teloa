@@ -11,12 +11,16 @@ before(async()=>{
  const {impactHash,...body}=data.SOC!;body.native={state:'observed',direct:1,descendants:2,shared:2,unresolved:0,stored:1,attached:1,missing:1,unsupported:0,bytes:2048,unknownBytes:1,independentForks:1,evidenceHash:'c'.repeat(64)};data.SOC={...body,impactHash:purgeHash(body)}
  const withMethod={...body,retained:body.retained.map(row=>row.kind==='method-references'?{...row,count:1}:row)}
  data.withMethod={...withMethod,impactHash:purgeHash(withMethod)}
+ const withSecurity={...body,affected:body.affected.map(row=>row.kind==='security-actions'?{...row,count:1}:row)}
+ const openSecurity={...withSecurity,pending:{...body.pending,securityActions:1}}
+ data.withSecurity={...withSecurity,impactHash:purgeHash(withSecurity)}
+ data.openSecurity={...openSecurity,impactHash:purgeHash(openSecurity)}
  const entry=`import React,{useMemo,useState} from 'react';import {createRoot} from 'react-dom/client';import {TeamPurgeImpactPanel} from '${client}TeamPurgeImpact.tsx';import {BusinessHome} from '${client}BusinessHome.tsx';import {createTeamPurgeImpactApi} from '${client}team-purge-impact-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';import {ThemePresenter} from '${client}theme-presenter.ts';import tokens from '${client}theme-tokens.module.css';document.body.classList.add(tokens.tokens);new ThemePresenter().apply({active:{colorScheme:'dark',tokens:{}},fontSizes:{text:20,code:18,terminal:18}});
  const data=${JSON.stringify(data)},locale={locale:'zh-CN',dshLocale:'zh-CN',revision:1},runtime={getSnapshot:()=>locale,subscribe:()=>()=>{},t:(k,p)=>translateMessage('zh-CN',k,p)},f=window.purgeFixture={calls:[],pending:[],history:[],delay:false,fail:false,executable:location.search.startsWith('?execute'),status:null,loseReply:false,receiptUnavailable:false};
  const journal={read:()=>localStorage.getItem('purge'),write:value=>localStorage.setItem('purge',value),clear:()=>localStorage.removeItem('purge')};
  const call=async(e,p)=>{f.calls.push({e,p});if(f.fail)throw Error('核对服务暂时不可用');if(e.endsWith('/status'))return f.status;
  if(e.endsWith('/confirm')){if(f.loseReply){f.loseReply=false;f.status={...p,state:'started'};throw Error('连接已断开')}const receipt=f.status={scope:p.scope,requestId:p.requestId,state:'completed',completedAt:'2030-01-01T00:00:00.000Z'};if(f.receiptUnavailable){f.fail=true;throw Error('连接已断开')}return receipt}
- const result=location.search.includes('method')?data.withMethod:data[p.scope];if(f.delay)return new Promise(resolve=>f.pending.push(()=>resolve(result)));return result};
+ const result=data[new URLSearchParams(location.search).get('fixture')||p.scope];if(f.delay)return new Promise(resolve=>f.pending.push(()=>resolve(result)));return result};
  function App(){const [scope,setScope]=useState('SOC'),[host,setHost]=useState(0),[n,setN]=useState(0);f.scope=setScope;f.rebuild=()=>setHost(x=>x+1);f.rerender=()=>setN(x=>x+1);const api=useMemo(()=>{const full=createTeamPurgeImpactApi(call,'owner',journal);return f.executable?full:{inspect:full.inspect}},[host]);const saved=api.pending?.(),panel=<TeamPurgeImpactPanel scope={scope||saved.scope} api={api} history={()=>f.history.push(scope)} recovery={!scope}/>;
  return <I18nProvider runtime={runtime}>{scope?panel:<BusinessHome labels={[]} directory={{status:'ready',retry:()=>{}}} roles={[]} dataSources={[]} attention={[]} tasks={[]} open={()=>{}} openStaff={()=>{}} connect={()=>{}} addBusiness={()=>{}} lifecycleRecovery={saved&&panel}/>}</I18nProvider>}createRoot(document.getElementById('root')).render(<App/>);`
  const result=await build({configFile:false,root,logLevel:'error',resolve:{alias:{'@teloa/contract':root+'packages/contract/src/index.ts'}},plugins:[{name:'team-purge-impact',enforce:'pre',resolveId:id=>id.endsWith('team-purge-impact')?entryId:null,load:id=>id===entryId?entry:null}],define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:'team-purge-impact',name:'TeamPurgeImpactFixture',formats:['iife']}}})
@@ -88,10 +92,25 @@ test('重新核对失败即隐藏过期结果，不自动重试或显示删除�
  await page.evaluate(()=>(window as any).purgeFixture.rerender());assert.equal(await page.evaluate(()=>(window as any).purgeFixture.calls.length),2);assert.equal(await page.getByRole('status').count(),0);assert.deepEqual(errors,[])
 })
 test('其他范围仍引用原成果时展示方法来源限制，团队保持归档',async t=>{
- const {page,errors}=await open(t,'?execute&method');await page.locator('summary').first().click()
+ const {page,errors}=await open(t,'?execute&fixture=withMethod');await page.locator('summary').first().click()
  await page.getByRole('button',{name:'核对清除影响',exact:true}).click()
  await page.getByText('其他范围仍需引用原成果，团队保留归档。',{exact:true}).waitFor()
  await page.getByText('跨范围的方法草稿和计划：1',{exact:true}).waitFor()
  assert.equal(await page.getByRole('button',{name:'永久清除团队',exact:true}).count(),0)
  assert.deepEqual(errors,[])
+})
+test('明确展示安全处置清除范围，外部结果待核对时禁止提交',async t=>{
+ const openImpact=async(fixture:string)=>{
+  const {page,errors}=await open(t,'?execute&fixture='+fixture);await page.locator('summary').first().click()
+  await page.getByRole('button',{name:'核对清除影响',exact:true}).click()
+  await page.getByText('安全处置及审批记录：1',{exact:true}).waitFor()
+  assert.deepEqual(errors,[])
+  return page
+ }
+ const awaiting=await openImpact('openSecurity')
+ await awaiting.getByText('外部结果待核对的安全处置：1',{exact:true}).waitFor()
+ assert.equal(await awaiting.getByRole('button',{name:'永久清除团队',exact:true}).count(),0)
+ const ready=await openImpact('withSecurity')
+ await ready.getByText(/已经发生的外部处置仍然有效/).waitFor()
+ assert.equal(await ready.getByRole('button',{name:'永久清除团队',exact:true}).isDisabled(),true)
 })
