@@ -37,15 +37,18 @@ export async function prepareTeamPurgeConfigurationHistory(pool:Pool,actor:TeamC
  }catch(e){await db.query('rollback').catch(()=>{});throw e}finally{db.release()}
 }
 /** 只在同一组合事务清除恢复点；独立资源及实际加载仍须由其所属步骤处置。 */
-export async function lockTeamPurgeConfigurationHistory(db:PoolClient,manifest:TeamPurgeManifest,check:()=>void){
+export async function lockTeamPurgeConfigurationHistory(db:PoolClient,manifest:TeamPurgeManifest,check:()=>void,restorations:readonly TeamPurgeDatabaseRow[]=[]){
  const rows=teamPurgeConfigurationRows(manifest),expected=teamPurgeConfigurationReceiptSelection(manifest),{ownerId,scope,requestId}=manifest.body,{manifestHash}=manifest
  if(!rows.length)return {rows,remove:async(_validate:()=>void,_now:string,_startedAt:string)=>undefined}
  if(await readTeamPurgeStepReceipt(db,expected))throw new WorkError('teloa/storage-corrupt','配置历史与相关工作清除必须同事务完成。')
  await db.query(`lock table ${[...adapters.map(a=>'public.'+a.table),'public.teloa_industry_load_restorations'].sort().join(',')} in row exclusive mode`);check();await assertTeamPurgeConfigurationSchema(db,check)
  const current=await facts(db,ownerId,scope,check,true),fixed=new Map(rows.map(r=>[r.table+':'+hash(r.key),hash(r)]))
  if(current.blockedBy.length||rows.length!==current.rows.length||current.rows.some(r=>fixed.get(r.table+':'+hash(r.key))!==hash(r)))throw new WorkError('teloa/version-conflict','配置历史或完整恢复点集合与原清单不一致。')
- if((await dependencies(db,ownerId,scope,check)).length)throw new WorkError('teloa/conflict','实际恢复加载仍引用这些配置恢复点，须先完成其清除处置。',{reason:'configuration-history-dependencies'})
+ const remaining=await dependencies(db,ownerId,scope,check),fixedRestorations=new Map(restorations.map(row=>[hash(row.key),row.rowHash]))
+ const dependent=()=>new WorkError('teloa/conflict','实际恢复加载仍引用这些配置恢复点，须先完成其清除处置。',{reason:'configuration-history-dependencies'})
+ if(remaining.length!==fixedRestorations.size||remaining.some(row=>fixedRestorations.get(hash(row.key))!==row.rowHash))throw dependent()
  return {rows,remove:async(validate:()=>void,now:string,startedAt:string)=>{
+  if(remaining.length&&(await dependencies(db,ownerId,scope,validate)).length)throw dependent()
   validate();await db.query("select set_config('teloa.team_purge_owner',$1,true),set_config('teloa.team_purge_request',$2,true),set_config('teloa.team_purge_manifest',$3,true),set_config('teloa.team_purge_step','configuration-history/v1',true)",[ownerId,requestId,manifestHash])
   for(const a of adapters){
    const selected=rows.filter(r=>r.table===a.table);if(!selected.length)continue

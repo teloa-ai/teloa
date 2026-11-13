@@ -2,8 +2,9 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,isRecord,readIndustryLoadRestoration,readTeamConfigurationRevision,readTeamConfigurationComposition,readTeamConfigurationRestoreRequest,readTeamPackageConfigurationAdoption,selectTeamConfigurationSnapshot,materializeTeamPackageRestoration,teamConfigurationPackageInstanceKinds,type IndustryLoadRestoration,type TeamConfigurationPackage,type TeamPackageRestoration} from '@teloa/contract'
 import {teamConfigurationHash as hash} from './team-configuration-composition.ts'
 import {readIndustryDefinitionPins} from './industry-definition-artifact.ts'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 
-export async function initializeIndustryLoadRestorations(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeIndustryLoadRestorations(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  alter table teloa_industry_loads add column if not exists restores uuid references teloa_industry_loads(id);
  create table if not exists teloa_industry_load_restorations(
   owner_id text not null,load_id uuid primary key references teloa_industry_loads(id),source_load_id uuid not null references teloa_industry_loads(id),
@@ -11,7 +12,9 @@ export async function initializeIndustryLoadRestorations(pool:Pool):Promise<void
   foreign key(owner_id,scope,target_version) references teloa_team_configuration_revisions(owner_id,scope,version),
   check(load_id<>source_load_id),check(target_hash~'^[a-f0-9]{64}$' and record_hash~'^[a-f0-9]{64}$'),check(jsonb_typeof(mapping)='object')
  );
- create or replace function teloa_industry_load_restoration_immutable() returns trigger language plpgsql as $$ begin raise exception 'industry load restorations are immutable'; end $$;
+ create or replace function teloa_industry_load_restoration_immutable() returns trigger language plpgsql as $$ begin
+ ${artifactPurgeDeleteAdmission(['load_id'])}
+ raise exception 'industry load restorations are immutable'; end $$;
  drop trigger if exists teloa_industry_load_restoration_immutable on teloa_industry_load_restorations;
  create trigger teloa_industry_load_restoration_immutable before update or delete on teloa_industry_load_restorations for each row execute function teloa_industry_load_restoration_immutable();
 `)}

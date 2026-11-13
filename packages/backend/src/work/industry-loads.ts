@@ -5,6 +5,7 @@ import {readIndustryUpgradePreviewRequest,type IndustryUpgradePreview} from '@te
 import {compareIndustryUpgradeResources,industryUpgradePreviewDigest} from './industry-upgrade-preview.ts'
 import type {IndustryUnloadProgress,IndustryUnloadBlocker} from '@teloa/contract'
 import {initializeIndustryLoadRestorations,readIndustryLoadRestorationInTransaction} from './industry-load-restorations.ts'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {readIndustryConfigurationReviewRequest,readTeamPackageConfigurationAdoption,type IndustryLoadRestoration,type TeamPackageConfigurationAdoption,type TeamPackageConfigurationSource} from '@teloa/contract'
 import {previewEmployeeKnowledgeImportResetInTransaction,confirmEmployeeKnowledgeImportResetInTransaction,stageEmployeeKnowledgeImportBaselinesInTransaction,cancelEmployeeKnowledgeImportBaselinesInTransaction,retireEmployeeKnowledgeImportDocumentsInTransaction} from '../capabilities/employee-knowledge.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
@@ -235,6 +236,7 @@ export async function initializeIndustryLoads(pool:Pool):Promise<void>{
  // 加载表的外键指向业务空间表；空间表连同 `kind` 列与唯一索引统一由业务空间模块定义，这里先建好再建加载表。
  await initializeBusinessSpaces(pool)
  await initializeTeamWorkLifecycle(pool)
+ await initializeTeamPurgeDatabaseAdmission(pool)
  await pool.query(`
  select pg_advisory_xact_lock(hashtextextended('teloa-industry-loads-schema:'||current_schema(),0));
  create table if not exists teloa_industry_loads(id uuid primary key,owner_id text not null,content_id uuid not null,content_hash text not null check(content_hash ~ '^[0-9a-f]{64}$'),template_id text not null,template_version text not null,template_title text not null,domain text not null,scope text not null,description text not null,source_snapshot jsonb not null check(jsonb_typeof(source_snapshot)='object'),space_id uuid not null,space_version integer not null check(space_version>0),mapping_hash text check(mapping_hash ~ '^[0-9a-f]{64}$'),relations jsonb not null check(jsonb_typeof(relations)='array'),entrypoints jsonb not null check(jsonb_typeof(entrypoints)='array'),created_at timestamptz not null,foreign key(space_id,owner_id) references teloa_business_spaces(id,owner_id));
@@ -283,6 +285,7 @@ export async function initializeIndustryLoads(pool:Pool):Promise<void>{
  alter table teloa_industry_upgrade_plans drop constraint if exists teloa_industry_upgrade_application_pair;
  alter table teloa_industry_upgrade_plans add constraint teloa_industry_upgrade_application_pair check((application_adoptions is null)=(application_adoptions_digest is null));
  create or replace function teloa_industry_upgrade_skill_immutable() returns trigger language plpgsql as $body$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','successor_load_id'])}
   if old.skill_adoptions is not null or old.application_adoptions is not null then raise exception 'industry upgrade adoption history is immutable'; end if;
   if TG_OP='DELETE' then return old; end if; return new;
  end $body$;

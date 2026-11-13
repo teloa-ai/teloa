@@ -2,8 +2,15 @@ import type {PoolClient} from 'pg'
 import {WorkError} from '@teloa/contract'
 import {teamPurgeManifestEvidenceHash as hash,type TeamPurgeDatabaseRow,type TeamPurgeManifest} from './team-purge-manifests.ts'
 
+const adoptionReceipt=`exists(select 1 from jsonb_array_elements(t.receipt->'results') r where r->>'loadId' in(select id::text from loads))`
+const outsideAdoptionReceipt=`exists(select 1 from jsonb_array_elements(t.receipt->'results') r where r->>'loadId' not in(select id::text from loads))`
 // Order follows the load history foreign keys. Source contents and library entries are shared.
 const tables=[
+ {table:'teloa_industry_load_restorations',keys:['load_id'],scope:'t.scope=$2 and t.load_id in (select id from loads) and t.source_load_id in (select id from loads)'},
+ {table:'teloa_application_adoption_requests',keys:['owner_id','request_id'],scope:adoptionReceipt+' and not '+outsideAdoptionReceipt},
+ {table:'teloa_application_adoption_lineage',keys:['owner_id','load_id','item_instance_id'],scope:'t.load_id in (select id from loads) and t.from_load_id in (select id from loads)'},
+ {table:'teloa_application_adoption_history',keys:['owner_id','load_id','item_instance_id','revision'],scope:'t.load_id in (select id from loads)'},
+ {table:'teloa_application_adoptions',keys:['owner_id','load_id','item_instance_id'],scope:'t.load_id in (select id from loads)'},
  {table:'teloa_industry_role_requests',keys:['owner_id','request_id'],scope:'t.instance_id in (select id from role_instances)'},
  {table:'teloa_industry_role_instances',keys:['id'],scope:'t.id in (select id from role_instances)'},
  {table:'teloa_industry_load_request_repairs',keys:['owner_id','request_id'],scope:'t.original_load_id in (select id from loads) or t.corrected_load_id in (select id from loads)'},
@@ -16,6 +23,7 @@ const tables=[
  {table:'teloa_industry_load_items',keys:['load_id','local_id'],scope:'t.load_id in (select id from loads)'},
  {table:'teloa_industry_loads',keys:['id'],scope:'t.scope=$2'},
 ] as const
+export const teamPurgePackageHistoryTables=['teloa_industry_load_restorations','teloa_industry_upgrade_plans','teloa_application_adoption_requests','teloa_application_adoption_lineage','teloa_application_adoption_history','teloa_application_adoptions'] as const
 const root=`with loads as materialized(select id from public.teloa_industry_loads where owner_id=$1 and scope=$2),
  role_instances as materialized(select id from public.teloa_industry_role_instances where owner_id=$1 and load_id in(select id from loads))`
 const fixed=new Map<string,typeof tables[number]>(tables.map(item=>[item.table,item]))
@@ -24,6 +32,13 @@ const ownerClause=(table:string)=>table==='teloa_industry_load_items'?'true':'t.
 const sqlHash="encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex')"
 
 export function teamPurgePackageRows(manifest:TeamPurgeManifest){return manifest.body.database.rows.filter(row=>fixed.has(row.table)&&row.action==='purge')}
+
+export async function verifyTeamPurgePackageRows(db:PoolClient,manifest:TeamPurgeManifest,lock=false){
+ const rows=teamPurgePackageRows(manifest),{ownerId,scope}=manifest.body
+ const actual=await readTeamPurgePackageRecords(db,ownerId,scope,lock),expected=new Set(rows.map(row=>hash(row)))
+ if(actual.length!==expected.size||actual.some(row=>!expected.has(hash(row))))throw conflict()
+ return rows
+}
 
 export async function readTeamPurgePackageRecords(db:PoolClient,owner:string,scope:string,lock=false){
  const rows:TeamPurgeDatabaseRow[]=[],referenceHash=hash({owner,scope})
@@ -50,12 +65,15 @@ export async function checkTeamPurgePackageReferences(db:PoolClient,owner:string
    exists(select 1 from teloa_industry_mcp_instances where load_id in (select id from loads)) or
    exists(select 1 from teloa_industry_plugin_instances where load_id in (select id from loads)) or
    exists(select 1 from teloa_skill_install_usages where load_id in (select id from loads)) or
-   exists(select 1 from teloa_application_adoptions where load_id in (select id from loads)) or
    exists(select 1 from teloa_package_knowledge_adoptions where load_id in (select id from loads))
-  union all select 'restored-loads' where exists(select 1 from teloa_industry_load_restorations where load_id in (select id from loads) or source_load_id in (select id from loads))
+  union all select 'restored-loads' where exists(select 1 from teloa_industry_load_restorations r
+   where (r.owner_id=$1 and r.scope=$2 or r.load_id in(select id from loads) or r.source_load_id in(select id from loads))
+   and (r.owner_id<>$1 or r.scope<>$2 or r.load_id not in(select id from loads) or r.source_load_id not in(select id from loads)))
   union all select 'shared-loads' where
    exists(select 1 from teloa_industry_loads l where l.id not in (select id from loads) and (l.reloads in (select id from loads) or l.supersedes in (select id from loads) or l.restores in (select id from loads))) or
    exists(select 1 from teloa_industry_load_items i where i.load_id not in (select id from loads) and i.carried_from in (select instance_id from items)) or
+   exists(select 1 from teloa_application_adoption_lineage l where (l.load_id in(select id from loads)) is distinct from (l.from_load_id in(select id from loads))) or
+   exists(select 1 from teloa_application_adoption_requests t where t.owner_id=$1 and ${adoptionReceipt} and ${outsideAdoptionReceipt}) or
    exists(select 1 from teloa_team_configuration_plan_source_refs where load_id in (select id from loads) and (owner_id,scope) is distinct from ($1,$2))
   order by 1`,[owner,scope])).rows
  return rows.map(row=>row.reason as string)
@@ -64,13 +82,12 @@ export async function checkTeamPurgePackageReferences(db:PoolClient,owner:string
 /** Run after the configuration and plan steps in the same transaction. */
 export async function lockTeamPurgePackageRecords(db:PoolClient,manifest:TeamPurgeManifest,check:()=>void){
  const rows=teamPurgePackageRows(manifest),{ownerId,scope}=manifest.body
- if(!rows.length)return async()=>{}
- const actual=await readTeamPurgePackageRecords(db,ownerId,scope,true),expected=new Set(rows.map(row=>hash(row)))
- check();if(actual.length!==expected.size||actual.some(row=>!expected.has(hash(row))))throw conflict()
+ if(!rows.length)return {restorations:[],removeRestorations:async(_validate:()=>void)=>{},remove:async(_validate:()=>void)=>{}}
+ await verifyTeamPurgePackageRows(db,manifest,true);check()
  if((await checkTeamPurgePackageReferences(db,ownerId,scope)).length)throw conflict()
  check()
- return async(validate:()=>void)=>{
-  for(const item of tables){
+ const remove=async(items:readonly typeof tables[number][],validate:()=>void)=>{
+  for(const item of items){
    const selected=rows.filter(row=>row.table===item.table)
    if(!selected.length)continue
    const byKey=item.keys.map(column=>`t.${column}=pinned.${column}`).join(' and ')
@@ -80,5 +97,16 @@ export async function lockTeamPurgePackageRecords(db:PoolClient,manifest:TeamPur
    [ownerId,scope,JSON.stringify(selected.map(row=>({key:row.key,hash:row.rowHash})))])
    validate();if(removed.rowCount!==selected.length)throw conflict()
   }
+ }
+ const admit=()=>db.query("select set_config('teloa.team_purge_owner',$1,true),set_config('teloa.team_purge_request',$2,true),set_config('teloa.team_purge_manifest',$3,true),set_config('teloa.team_purge_step','package-history/v1',true)",[ownerId,manifest.body.requestId,manifest.manifestHash])
+ const restorations=rows.filter(row=>row.table==='teloa_industry_load_restorations')
+ return {
+  restorations,
+  removeRestorations:async(validate:()=>void)=>{
+   if(!restorations.length)return
+   await admit()
+   await remove(tables.slice(0,1),validate)
+  },
+  remove:async(validate:()=>void)=>{await admit();await remove(tables.slice(1),validate)},
  }
 }

@@ -92,8 +92,8 @@ export class TeamPurgeTaskStepService{
    }
    // 正常结项也是先锁任务再读取成果，沿同一方向；在任何删除之前取得完整成果集合锁和全局许可。
    const runStep=await lockTeamPurgeRunRecords(db,manifest,ids,check),planStep=await lockTeamPurgePlanRecords(db,manifest,ids,check)
-   const workStep=await lockTeamPurgeWorkRecords(db,manifest,ids,check,runStep.rows,planStep),recordStep=await lockTeamPurgeArtifactRecords(db,manifest,check),configurationStep=await lockTeamPurgeConfigurationHistory(db,manifest,check)
-   const removePackages=await lockTeamPurgePackageRecords(db,manifest,check)
+   const workStep=await lockTeamPurgeWorkRecords(db,manifest,ids,check,runStep.rows,planStep),recordStep=await lockTeamPurgeArtifactRecords(db,manifest,check)
+   const packageStep=await lockTeamPurgePackageRecords(db,manifest,check),configurationStep=await lockTeamPurgeConfigurationHistory(db,manifest,check,packageStep.restorations)
    const employeeStep=await lockTeamPurgeEmployees(db,manifest,check)
    const projectStep=await lockTeamPurgeProjects(db,manifest,check)
    await verifyReferences(db,manifest,ids,[...artifacts,...workStep.rows,...runStep.rows,...planStep.rows,...projectStep.rows],check)
@@ -114,9 +114,10 @@ export class TeamPurgeTaskStepService{
    // 结项外键先解除；仍在同一事务内，外部读者不会看到“任务已结项但成果已丢失”的中间态。
    for(const adapter of adapters.slice(0,-1))await remove(adapter)
    const completed=recordStep.prior??await recordStep.remove!(validate,this.identity.now(),command.phaseAt!)
+   await packageStep.removeRestorations(validate)
    await configurationStep.remove(validate,this.identity.now(),command.phaseAt!)
    await planStep.remove(validate,this.identity.now(),command.phaseAt!)
-   await removePackages(validate)
+   await packageStep.remove(validate)
    await projectStep.remove(validate)
    await employeeStep.removeRecords(validate)
    await runStep.remove(validate,this.identity.now(),command.phaseAt!)

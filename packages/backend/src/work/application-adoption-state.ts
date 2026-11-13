@@ -2,11 +2,12 @@ import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,applicationKey,applicationAdoptionKey,readApplicationAdoptionResource,readApplicationAdoptionState,readMarketLibraryEntry,industryUpdateCanonical,type ApplicationAdoptionResource,type ApplicationAdoptionState,type ApplicationAdoptionItem,type TeamConfigurationApplicationAdoption,type IndustryUpdateChoices} from '@teloa/contract'
 import {readApplicationPresetDirectory} from '@teloa/contract'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {readMarketApplicationResource,validateManifest,type MarketContentStore,type MarketContent} from '../market/content-store.ts'
 export type ApplicationAdoptionMarket=Pick<MarketContentStore,'getInTransaction'>
 export const applicationAdoptionHash=(v:unknown)=>createHash('sha256').update(industryUpdateCanonical(v)).digest('hex')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','应用采用与固定来源记录不一致。')
-export async function initializeApplicationAdoptions(pool:Pool):Promise<void>{await pool.query(`
+export async function initializeApplicationAdoptions(pool:Pool):Promise<void>{await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create table if not exists teloa_application_adoptions(
   owner_id text not null,load_id uuid not null references teloa_industry_loads(id),item_instance_id uuid not null references teloa_industry_load_items(instance_id),
   revision integer not null check(revision>0),target jsonb,digest text not null,updated_at timestamptz not null,
@@ -25,12 +26,21 @@ export async function initializeApplicationAdoptions(pool:Pool):Promise<void>{aw
  create table if not exists teloa_application_adoption_requests(owner_id text not null,request_id uuid not null,request_spec jsonb not null,receipt jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
  create index if not exists teloa_application_adoption_lineage_previous on teloa_application_adoption_lineage(owner_id,from_load_id,from_item_id);
  create or replace function teloa_keep_application_adoption() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','load_id','item_instance_id'])}
   if TG_OP='DELETE' or TG_OP='UPDATE' and (new.owner_id,new.load_id,new.item_instance_id,new.revision) is distinct from (old.owner_id,old.load_id,old.item_instance_id,old.revision+1) then raise exception 'application adoption must advance';end if;
   insert into teloa_application_adoption_history values(new.owner_id,new.load_id,new.item_instance_id,new.revision,new.target,new.digest,new.updated_at,(new.target->>'contentId')::uuid,(new.target->>'libraryEntryId')::uuid);return new;
  end $$;
  drop trigger if exists teloa_application_adoption_history on teloa_application_adoptions;
  create trigger teloa_application_adoption_history after insert or update or delete on teloa_application_adoptions for each row execute function teloa_keep_application_adoption();
- create or replace function teloa_application_adoption_immutable() returns trigger language plpgsql as $$ begin raise exception 'application adoption history is immutable';end $$;
+ create or replace function teloa_application_adoption_immutable() returns trigger language plpgsql as $$ begin
+  if TG_TABLE_NAME='teloa_application_adoption_requests' then
+   ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+  elsif TG_TABLE_NAME='teloa_application_adoption_lineage' then
+   ${artifactPurgeDeleteAdmission(['owner_id','load_id','item_instance_id'])}
+  else
+   ${artifactPurgeDeleteAdmission(['owner_id','load_id','item_instance_id','revision'])}
+  end if;
+  raise exception 'application adoption history is immutable';end $$;
  do $$ declare relation text;begin foreach relation in array array['teloa_application_adoption_history','teloa_application_adoption_lineage','teloa_application_adoption_requests'] loop
   if not exists(select 1 from pg_trigger where tgrelid=relation::regclass and tgname='teloa_application_adoption_immutable') then execute format('create trigger teloa_application_adoption_immutable before update or delete on %I for each row execute function teloa_application_adoption_immutable()',relation);end if;
  end loop;end $$;

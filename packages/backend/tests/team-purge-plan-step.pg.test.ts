@@ -25,6 +25,8 @@ import {prepareTeamPurgeBudgetRecords} from '../src/work/team-purge-budget-recor
 import {prepareTeamPurgeWorkRecords} from '../src/work/team-purge-work-records.ts'
 import {TeamPurgeTaskStepService} from '../src/work/team-purge-task-step.ts'
 import {TeamPurgeBudgetStepService} from '../src/work/team-purge-budget-step.ts'
+import {TeamPurgeService} from '../src/work/team-purge.ts'
+import {TeamPurgeImpactService} from '../src/work/team-purge-impact.ts'
 import type {TeamPurgeArtifactStepPorts} from '../src/work/team-purge-artifact-step.ts'
 import {TeamPurgeManifestStore,teamPurgeManifestCommand,teamPurgeManifestEvidenceHash as hash,type TeamPurgeManifestBody} from '../src/work/team-purge-manifests.ts'
 import {TeamPurgeCommandService} from '../src/work/team-purge-commands.ts'
@@ -245,14 +247,28 @@ test('其他团队恢复点引用不会被本团队清除清单隐式删除',asy
  assert.equal((await pool.query('select 1 from teloa_plans where id=$1',[p.active.id])).rowCount,1);assert.equal((await pool.query('select 1 from teloa_team_purge_step_receipts where owner_id=$1',[f.ownerId])).rowCount,0)
 })
 
-test('真实跨版本恢复加载仍引用配置历史时保留恢复点并拒绝部分清除',async()=>{
+test('真实跨版本恢复的加载证明与配置恢复点随团队一起清除，市场工件保留',async()=>{
  const f=await fixture(),revisions=new TeamConfigurationRevisionService(pool),target=(await revisions.current(f.actor,{scope:f.scope})).revision!,pack=applicationPackage({packageId:f.scope,packageVersion:'3.0.0',skill:false})
  const imported=await f.market.import({ownerId:f.ownerId,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'新版清除团队'},manifestPath:'teloa.json',files:[...pack.files.filter(x=>x.path!=='teloa.json'),{path:'teloa.json',bytes:Buffer.from(JSON.stringify({...pack.manifest,purpose:'team',scope:f.scope}))}]})
  await f.loads.upgrade(f.ownerId,{requestId:randomUUID(),loadId:f.load.id,candidateContentId:imported.content.id,expectedMappingHash:f.load.mappingHash,choices:{resources:{},roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'}})
  const restore=new TeamConfigurationRestoreService(pool,identity,new RoleService(pool,identity),new RoleLifecycleService(pool,identity),{authorize:async()=>seal},undefined,undefined,undefined,undefined,undefined,undefined,new TeamPackageRestorationPlanner(f.loads,f.market)),preview=await restore.preview(f.actor,{scope:f.scope,version:target.version})
  assert.deepEqual(preview.blockers,[]);const receipt=await restore.confirm(f.actor,{scope:f.scope,version:target.version,requestId:randomUUID(),previewHash:preview.previewHash}),restored=await f.loads.get(f.ownerId,{loadId:receipt.result.snapshot.packages[0]!.loadId})
  await f.loads.unload(f.ownerId,{requestId:f.input.archiveRequestId,loadId:restored.id,expectedMappingHash:restored.mappingHash})
- const clear=await plan(f);assert.ok(clear.configuration.dependencies.some(r=>r.key.load_id===restored.id));await clear.start()
- await assert.rejects(clear.execute(),{code:'teloa/conflict',details:{reason:'configuration-history-dependencies'}})
- assert.deepEqual(await revisions.get(f.actor,{scope:f.scope,version:target.version}),target);assert.equal((await f.loads.get(f.ownerId,{loadId:restored.id})).status,'unloaded');assert.equal((await pool.query('select 1 from teloa_team_purge_step_receipts where owner_id=$1',[f.ownerId])).rowCount,0)
+ const impacts=new TeamPurgeImpactService(pool,async({references})=>{
+  assert.deepEqual(references,[])
+  return {state:'observed',direct:0,descendants:0,shared:0,unresolved:0,stored:0,attached:0,missing:0,unsupported:0,bytes:0,unknownBytes:0,independentForks:0,evidenceHash:'b'.repeat(64)}
+ })
+ const purge=new TeamPurgeService(pool,identity,impacts,{prepare:async()=>({evidenceHash:'b'.repeat(64),blockedBy:[],sessions:[]}),purge:async()=>assert.fail('没有原生会话')})
+ const partial=await plan(f);assert.ok(partial.configuration.dependencies.some(row=>row.key.load_id===restored.id))
+ const impact=await impacts.inspect(f.actor,{scope:f.scope}),request={...f.input,impactHash:impact.impactHash,requestId:randomUUID()}
+ await assert.rejects(pool.query('delete from teloa_industry_load_restorations where load_id=$1',[restored.id]),/restorations are immutable/)
+ await assert.rejects(purge.execute(f.actor,{...request,impactHash:'f'.repeat(64)},seal,signal()),{code:'teloa/version-conflict'})
+ assert.deepEqual(await revisions.get(f.actor,{scope:f.scope,version:target.version}),target)
+ const result=await purge.execute(f.actor,request,seal,signal())
+ assert.equal(result.state,'completed')
+ assert.deepEqual(await purge.status(f.ownerId,{scope:f.scope},seal),result)
+ assert.equal((await pool.query('select 1 from teloa_industry_load_restorations where load_id=$1',[restored.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_team_configuration_revisions where owner_id=$1 and scope=$2',[f.ownerId,f.scope])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_industry_loads where owner_id=$1 and scope=$2',[f.ownerId,f.scope])).rowCount,0)
+ assert.equal((await f.market.get({...f.actor,kind:'human'},{contentId:imported.content.id})).hash,imported.content.hash)
 })

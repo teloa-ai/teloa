@@ -18,7 +18,7 @@ import {TeamPurgeBudgetStepService} from './team-purge-budget-step.ts'
 import {TeamPurgeArtifactSnapshotStepService} from './team-purge-artifact-snapshot-step.ts'
 import {TeamPurgeArtifactMessageStepService} from './team-purge-artifact-message-step.ts'
 import {TeamPurgePublicationRuleStepService} from './team-purge-publication-rule-step.ts'
-import {checkTeamPurgePackageReferences,readTeamPurgePackageRecords} from './team-purge-package-records.ts'
+import {checkTeamPurgePackageReferences,readTeamPurgePackageRecords,verifyTeamPurgePackageRows} from './team-purge-package-records.ts'
 import {checkTeamPurgeEmployeeReferences,readTeamPurgeEmployees,teamPurgeEmployeeRows} from './team-purge-employees.ts'
 import {checkTeamPurgeProjectReferences,readTeamPurgeProjects,verifyTeamPurgeProjects} from './team-purge-projects.ts'
 import {readTeamPurgeScopeRecords,removeTeamPurgeScopeRecords,teamPurgeScopeRows} from './team-purge-scope-records.ts'
@@ -100,6 +100,7 @@ export class TeamPurgeService{
     const blockers=[...await checkTeamPurgePackageReferences(db,actor.ownerId,input.scope),...await checkTeamPurgeEmployeeReferences(db,actor.ownerId,input.scope),...await checkTeamPurgeProjectReferences(db,actor.ownerId,input.scope)]
     if(blockers.length)throw blocked(blockers)
     if(hash(evidence.body)!==fixed.body.database.evidenceHash)throw changed()
+    await verifyTeamPurgePackageRows(db,fixed)
     const employees=teamPurgeEmployeeRows(fixed),actual=await readTeamPurgeEmployees(db,actor.ownerId,input.scope),keys=new Set(employees.map(row=>hash(row)))
     if(actual.length!==keys.size||actual.some(row=>!keys.has(hash(row))))throw changed()
     await verifyTeamPurgeProjects(db,fixed)
