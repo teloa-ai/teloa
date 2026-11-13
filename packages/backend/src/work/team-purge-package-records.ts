@@ -1,12 +1,13 @@
 import type {Pool,PoolClient} from 'pg'
 import {marketKnowledgeSourcePrefix,WorkError} from '@teloa/contract'
-import {teamPurgeManifestEvidenceHash as hash,type TeamPurgeDatabaseRow,type TeamPurgeManifest} from './team-purge-manifests.ts'
+import {teamPurgeManifestEvidenceHash as hash,type TeamPurgeDatabaseRow,type TeamPurgeManagedFile,type TeamPurgeManifest} from './team-purge-manifests.ts'
 import {teamConfigurationInstanceTables} from './team-configuration-package-instances.ts'
 
 const adoptionReceipt=`exists(select 1 from jsonb_array_elements(t.receipt->'results') r where r->>'loadId' in(select id::text from loads))`
 const outsideAdoptionReceipt=`exists(select 1 from jsonb_array_elements(t.receipt->'results') r where r->>'loadId' not in(select id::text from loads))`
 const ownedLoad='t.load_id in(select id from loads)'
 const ownedKnowledge='t.resource_id in(select id from knowledge_resources)'
+const markdown='t.knowledge_id in(select id from markdown_items)'
 const knowledgeRefs=[
  {table:'teloa_knowledge_adoption_requests',keys:['owner_id','request_id'],scope:adoptionReceipt+' and not '+outsideAdoptionReceipt},
  {table:'teloa_package_knowledge_adoption_history',keys:['owner_id','load_id','item_instance_id','revision'],scope:ownedLoad},
@@ -17,16 +18,26 @@ const knowledgeRefs=[
  {table:'teloa_market_knowledge_versions',keys:['owner_id','scope','library_entry_id'],scope:'t.scope=$2'},
  {table:'teloa_resource_adoptions',keys:['owner_id','request_id','position'],scope:'t.target_scope=$2'},
  {table:'teloa_employee_knowledge_source_retirements',keys:['owner_id','source_id','source_version'],scope:ownedLoad+' and '+ownedKnowledge},
+ {table:'teloa_knowledge_resource_revisions',keys:['owner_id','request_id'],scope:markdown},
+ {table:'teloa_knowledge_copies',keys:['owner_id','request_id'],scope:markdown},
+ {table:'teloa_local_knowledge_copies',keys:['owner_id','request_id'],scope:markdown},
+ {table:'teloa_knowledge_directory_operations',keys:['owner_id','request_id'],scope:"t.result#>>'{node,id}' in(select id from knowledge_nodes)"},
 ] as const
 const knowledgeStorage=[
  {table:'teloa_employee_knowledge_baseline_contents',keys:['owner_id','resource_id'],scope:ownedKnowledge},
- {table:'teloa_resource_drafts',keys:['id'],scope:"t.spec->'scopeIds'=jsonb_build_array($2::text) and t.spec->>'sourceId' in(select source_id from knowledge_origins)"},
+ {table:'teloa_resource_drafts',keys:['id'],scope:"t.spec->'scopeIds'=jsonb_build_array($2::text) and exists(select 1 from knowledge_origins k where k.source_id in(t.spec->>'sourceId',lower(t.spec->>'sourceId')))"},
  {table:'teloa_retrieval_chunks',keys:['index_id','ordinal'],scope:'t.index_id in(select id from knowledge_indexes)'},
  {table:'teloa_retrieval_indexes',keys:['id'],scope:ownedKnowledge},
  {table:'teloa_retrieval_enrollments',keys:['owner_id','source_id'],scope:`t.source_id in(select source_id from knowledge_origins) and not exists(
   select 1 from teloa_resources r where r.owner_id=$1 and r.spec->>'sourceId'=t.source_id and r.id not in(select id from knowledge_resources)) and not exists(
   select 1 from teloa_retrieval_indexes i where i.owner_id=$1 and i.source_id=t.source_id and i.resource_id not in(select id from knowledge_resources))`},
  {table:'teloa_resources',keys:['id'],scope:'t.id in(select id from knowledge_resources)'},
+ {table:'teloa_knowledge_revision_requests',keys:['owner_id','request_id'],scope:markdown},
+ {table:'teloa_knowledge_versions',keys:['owner_id','knowledge_id','number'],scope:markdown},
+ {table:'teloa_knowledge_node_business_owners',keys:['owner_id','node_id'],scope:'t.scope_id=$2 and t.node_id in(select id from knowledge_nodes)'},
+ {table:'teloa_knowledge_nodes',keys:['owner_id','id'],scope:'t.id in(select id from knowledge_nodes)'},
+ {table:'teloa_knowledge_items',keys:['owner_id','id'],scope:'t.id in(select id from markdown_items)'},
+ {table:'teloa_knowledge_sources',keys:['owner_id','id'],scope:'t.id in(select source_id from markdown_items)'},
 ] as const
 const instanceRequests=[
  ['teloa_industry_data_source_instances','teloa_industry_data_source_create_requests','teloa_industry_data_source_authorize_requests'],
@@ -67,17 +78,25 @@ export const teamPurgePackageHistoryTables=[
  'teloa_industry_load_restorations','teloa_industry_upgrade_plans','teloa_application_adoption_requests','teloa_application_adoption_lineage','teloa_application_adoption_history','teloa_application_adoptions',
  'teloa_package_knowledge_adoption_history','teloa_package_knowledge_adoptions','teloa_knowledge_adoption_requests','teloa_market_knowledge_preparations','teloa_market_knowledge_versions',
  'teloa_employee_knowledge_baseline_contents','teloa_employee_knowledge_source_retirements','teloa_resource_adoptions',
+ 'teloa_knowledge_resource_revisions','teloa_knowledge_copies','teloa_local_knowledge_copies','teloa_knowledge_directory_operations','teloa_knowledge_revision_requests','teloa_knowledge_versions',
 ] as const
+const resourceRoot=knowledgeStorage.find(item=>item.table==='teloa_resources')!
 const root=`with loads as materialized(select id from public.teloa_industry_loads where owner_id=$1 and scope=$2),
  items as materialized(select load_id,instance_id,kind from teloa_industry_load_items where load_id in(select id from loads)),
  skill_requests as materialized(select request_id from teloa_skill_adoption_requests t where owner_id=$1 and ${adoptionReceipt} and not ${outsideAdoptionReceipt}),
  role_instances as materialized(select id from public.teloa_industry_role_instances where owner_id=$1 and load_id in(select id from loads)),
  knowledge_instances as materialized(select k.* from teloa_industry_knowledge_instances k where k.owner_id=$1 and k.load_id in(select id from loads)),
+ markdown_items as materialized(select id,source_id,workspace_id from teloa_knowledge_items where owner_id=$1 and scope_ids=jsonb_build_array($2::text)),
+ markdown_nodes as materialized(select id from teloa_knowledge_nodes where owner_id=$1 and knowledge_id in(select id from markdown_items)),
+ business_folders as materialized(select n.id,n.space_id,n.parent_id from teloa_knowledge_node_business_owners o
+  join teloa_knowledge_nodes n on n.owner_id=o.owner_id and n.id=o.node_id where o.owner_id=$1 and o.scope_id=$2 and n.node_type='folder'),
+ knowledge_nodes as materialized(select id from markdown_nodes union all select id from business_folders),
  knowledge_origins as materialized(select 'industry_'||load_id::text||'_'||instance_id::text source_id from items where kind='knowledge'
   union select '${marketKnowledgeSourcePrefix}'||resource_id::text from teloa_market_knowledge_versions where owner_id=$1 and scope=$2
-  union select source_id from teloa_resource_adoptions where owner_id=$1 and target_scope=$2),
- knowledge_resources as materialized(select r.id from teloa_resources r join knowledge_origins k on k.source_id=r.spec->>'sourceId'
-  where r.owner_id=$1 and r.spec->'scopeIds'=jsonb_build_array($2::text)),
+  union select source_id from teloa_resource_adoptions where owner_id=$1 and target_scope=$2
+  union select 'knowledge_'||id::text from markdown_items),
+ knowledge_resources as materialized(select r.id from teloa_resources r where r.owner_id=$1 and r.spec->'scopeIds'=jsonb_build_array($2::text)
+  and (r.spec->>'sourceId' in(select source_id from knowledge_origins) or lower(r.spec->>'sourceId') in(select 'knowledge_'||id::text from markdown_items))),
  knowledge_indexes as materialized(select id,state from teloa_retrieval_indexes where owner_id=$1 and resource_id in(select id from knowledge_resources))`
 const allTables=[...tables,...knowledgeStorage]
 type Table=typeof allTables[number]
@@ -85,6 +104,23 @@ const fixed=new Set<string>(allTables.map(item=>item.table))
 const conflict=()=>new WorkError('teloa/version-conflict','原归档团队的业务包记录已经变化，请核对原清单。')
 const ownerClause=(table:string)=>['teloa_industry_load_items','teloa_retrieval_chunks'].includes(table)?'true':'t.owner_id=$1'
 const sqlHash="encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex')"
+const mentionsKnowledge=(value:string)=>`exists(select 1 from jsonb_array_elements(${value}) ref
+ where ref->>'id' in(select id::text from knowledge_resources) or ref->>'kind'='knowledge' and ref->>'id' in(select id::text from markdown_items))`
+
+export async function readTeamPurgeMarkdownFiles(db:PoolClient,owner:string,scope:string):Promise<TeamPurgeManagedFile[]>{
+ const {rows}=await db.query(`select i.workspace_id,i.id,v.source_id,v.content_hash,v.bytes,v.markdown_path,i.source_id item_source
+  from teloa_knowledge_items i join teloa_knowledge_versions v on v.owner_id=i.owner_id and v.knowledge_id=i.id
+  where i.owner_id=$1 and i.scope_ids=jsonb_build_array($2::text) order by i.workspace_id,i.id,v.content_hash,v.number limit 10001`,[owner,scope])
+ if(rows.length>10000)throw new WorkError('teloa/dependency-unavailable','团队知识文件超过单次清除上限。')
+ const files=new Map<string,TeamPurgeManagedFile>(),referenceHash=hash({owner,scope})
+ for(const row of rows){
+  const {workspace_id:workspace,id,content_hash:sha256,bytes}=row,key=`${workspace}:${id}:${sha256}`
+  if(row.markdown_path!==`workspaces/${workspace}/knowledge/${id}/versions/${sha256}.md`||row.source_id!==row.item_source||files.has(key)&&files.get(key)!.bytes!==bytes)
+   throw new WorkError('teloa/storage-corrupt','团队知识的正文路径或版本不一致。')
+  files.set(key,{store:'markdown-knowledge',id:key,name:null,sha256,bytes,action:'purge',referenceHash})
+ }
+ return [...files.values()]
+}
 
 export async function initializeTeamPurgeKnowledgeWrites(pool:Pool){await pool.query(`
  create or replace function teloa_knowledge_purge_write_guard() returns trigger language plpgsql set search_path=pg_catalog,public,pg_temp as $$
@@ -92,13 +128,13 @@ export async function initializeTeamPurgeKnowledgeWrites(pool:Pool){await pool.q
   after_row:=to_jsonb(new);
   if TG_OP='UPDATE' then before_row:=to_jsonb(old);end if;
   for affected in select distinct row->>'owner_id' owner_id,scopes.scope from jsonb_array_elements(jsonb_build_array(before_row,after_row)) row
-   cross join lateral jsonb_array_elements_text(coalesce(row#>'{spec,scopeIds}',row#>'{resource,scopeIds}',row->'scope_ids',jsonb_build_array(coalesce(row->>'scope',row->>'target_scope')))) scopes(scope)
+   cross join lateral jsonb_array_elements_text(coalesce(row#>'{spec,scopeIds}',row#>'{resource,scopeIds}',row->'scope_ids',jsonb_build_array(coalesce(row->>'scope',row->>'scope_id',row->>'target_scope')))) scopes(scope)
    where scopes.scope<>'general' order by owner_id,scopes.scope loop
    perform teloa_purge_assert_scope_write(affected.owner_id,affected.scope);
   end loop;
   return new;
  end $$;
- ${['teloa_resources','teloa_resource_drafts','teloa_resource_adoptions','teloa_retrieval_indexes','teloa_message_snapshots','teloa_industry_knowledge_instances'].map(table=>
+ ${['teloa_resources','teloa_resource_drafts','teloa_resource_adoptions','teloa_retrieval_indexes','teloa_message_snapshots','teloa_industry_knowledge_instances','teloa_knowledge_items','teloa_knowledge_node_business_owners'].map(table=>
   `create or replace trigger teloa_knowledge_purge_write_guard before insert or update on public.${table} for each row execute function teloa_knowledge_purge_write_guard();`).join('\n')}
  create or replace trigger teloa_resource_input_purge_write_guard before insert on public.teloa_derived_resource_inputs
   for each row execute function teloa_knowledge_purge_write_guard();
@@ -123,7 +159,7 @@ export async function readTeamPurgePackageRecords(db:PoolClient,owner:string,sco
  }
  const facts=lock?[]:(await db.query(`${root} select * from (${allTables.map(item=>'('+factsSql(item)+')').join(' union all ')}) rows limit 10001`,[owner,scope])).rows
  // Foreign-key writers and cross-team reads must settle before reference checks.
- if(lock)for(const item of [knowledgeStorage.at(-1)!,...tables,...knowledgeStorage.slice(0,-1)]){
+ if(lock)for(const item of [resourceRoot,...tables,...knowledgeStorage.filter(item=>item!==resourceRoot)]){
   facts.push(...(await db.query(`${root} ${factsSql(item)}`,[owner,scope])).rows)
   if(facts.length>10000)break
  }
@@ -144,21 +180,48 @@ export async function checkTeamPurgePackageReferences(db:PoolClient,owner:string
    exists(select 1 from teloa_industry_knowledge_instances where load_id in(select id from loads) and owner_id<>$1)
   union all select 'knowledge' where
    exists(select 1 from teloa_resources r where r.owner_id=$1 and r.spec->'scopeIds'=jsonb_build_array($2::text) and r.id not in(select id from knowledge_resources))
-   or exists(select 1 from teloa_resource_drafts d where d.owner_id=$1 and d.spec->'scopeIds'=jsonb_build_array($2::text) and not exists(select 1 from knowledge_origins k where k.source_id=d.spec->>'sourceId'))
+   or exists(select 1 from teloa_resource_drafts d where d.owner_id=$1 and d.spec->'scopeIds'=jsonb_build_array($2::text) and not exists(select 1 from knowledge_origins k where k.source_id in(d.spec->>'sourceId',lower(d.spec->>'sourceId'))))
    or exists(select 1 from knowledge_indexes where state='building')
    or exists(select 1 from teloa_knowledge_adoption_requests t where t.owner_id=$1 and ${adoptionReceipt} and ${outsideAdoptionReceipt})
    or exists(select 1 from teloa_knowledge_adoption_requests t join teloa_knowledge_adoption_requests source on source.owner_id=t.owner_id and source.request_id::text=t.request_spec#>>'{source,requestId}'
     where t.owner_id=$1 and not ${adoptionReceipt} and exists(select 1 from jsonb_array_elements(source.receipt->'results') r where r->>'loadId' in(select id::text from loads)))
-   or exists(select 1 from teloa_employee_knowledge_source_retirements t where t.owner_id=$1 and (${ownedLoad}) is distinct from (${ownedKnowledge}))
+   or exists(select 1 from teloa_employee_knowledge_source_retirements t where t.owner_id=$1 and (${ownedLoad}) and not (${ownedKnowledge}))
    or exists(select 1 from teloa_market_knowledge_versions m where m.owner_id=$1 and m.scope=$2 and m.resource_id not in(select id from knowledge_resources))
    or exists(select 1 from teloa_market_knowledge_preparations t where t.owner_id=$1 and (t.request_spec->>'scope'=$2) is distinct from (t.receipt->>'scope'=$2))
    or exists(select 1 from teloa_industry_knowledge_requests r join knowledge_instances i on i.id=r.instance_id where r.owner_id<>i.owner_id)
+   or exists(select 1 from teloa_knowledge_nodes n where n.owner_id=$1 and n.parent_id in(select id from markdown_nodes))
+   or exists(select 1 from teloa_knowledge_node_business_owners where owner_id=$1 and node_id in(select id from markdown_nodes))
+   or exists(select 1 from teloa_knowledge_node_business_owners o where o.owner_id=$1 and o.scope_id=$2 and o.node_id not in(select id from business_folders))
+   or exists(select 1 from markdown_items i join teloa_knowledge_items k on k.owner_id=$1 and k.id=i.id where not exists(
+    select 1 from teloa_knowledge_versions v where v.owner_id=$1 and v.knowledge_id=i.id and v.number=k.current_version))
+   or exists(select 1 from teloa_knowledge_items k where k.owner_id=$1 and k.source_id in(select source_id from markdown_items) and k.id not in(select id from markdown_items))
+   or exists(select 1 from teloa_knowledge_resource_revisions r where r.owner_id=$1 and (r.prior_resource_id in(select id from knowledge_resources) or r.resource_id in(select id from knowledge_resources)) and r.knowledge_id not in(select id from markdown_items))
+   or exists(select 1 from teloa_employee_knowledge_source_retirements r where r.owner_id=$1 and r.resource_id in(select id from knowledge_resources) and r.load_id not in(select id from loads))
   union all select 'shared-knowledge' where
    exists(select 1 from teloa_package_knowledge_adoption_history h where (h.owner_id<>$1 or h.load_id not in(select id from loads))
     and (h.resource_id in(select id from knowledge_resources) or h.original_resource_id in(select id from knowledge_resources)))
    or exists(select 1 from teloa_roles r where r.owner_id=$1 and (r.definition->>'kind'<>'employee' or r.definition->'scopes' is distinct from jsonb_build_array($2::text))
     and r.definition->'knowledge' ?| array(select id::text from knowledge_resources))
-   or exists(select 1 from teloa_employee_knowledge_bindings b where b.origin_resource_id in(select id from knowledge_resources))
+   or exists(select 1 from teloa_employee_knowledge_bindings b join teloa_roles r on r.owner_id=b.owner_id and r.id=b.role_id
+    where b.owner_id=$1 and (b.origin_resource_id in(select id from knowledge_resources) or b.knowledge_id in(select id from markdown_items))
+     and (r.definition->>'kind' is distinct from 'employee' or r.definition->'scopes' is distinct from jsonb_build_array($2::text)))
+   or exists(select 1 from teloa_employee_knowledge_archives a join teloa_roles r on r.owner_id=a.owner_id and r.id=a.role_id
+    where a.owner_id=$1 and (a.origin_resource_id in(select id from knowledge_resources) or a.knowledge_id in(select id from markdown_items))
+     and (r.definition->>'kind' is distinct from 'employee' or r.definition->'scopes' is distinct from jsonb_build_array($2::text)))
+   or exists(select 1 from teloa_resources r where r.owner_id=$1 and lower(r.spec->>'sourceId') in(select 'knowledge_'||id::text from markdown_items)
+     and r.id not in(select id from knowledge_resources))
+   or exists(select 1 from teloa_knowledge_nodes n where n.owner_id=$1 and n.parent_id in(select id from business_folders) and n.id not in(select id from knowledge_nodes))
+   or exists(select 1 from teloa_role_memory_knowledge_sources s join teloa_role_memories m on m.owner_id=s.owner_id and m.id=s.memory_id
+    where s.owner_id=$1 and s.resource->>'id' in(select id::text from markdown_items)
+     and (m.visibility->'scopeIds' is distinct from jsonb_build_array($2::text) or not exists(select 1 from teloa_roles r where r.owner_id=m.owner_id and r.id=m.role_id and r.definition->'scopes'=jsonb_build_array($2::text))))
+   or exists(select 1 from teloa_artifact_source_snapshots s join teloa_artifact_versions v using(owner_id,artifact_id,number)
+    where s.owner_id=$1 and v.source->>'scope'<>$2 and ${mentionsKnowledge("s.provenance->'resources'")})
+   or exists(select 1 from teloa_employee_knowledge_baselines b where b.owner_id=$1 and (b.origin_resource_id in(select id from knowledge_resources) or b.current_resource_id in(select id from knowledge_resources))
+    and not exists(select 1 from teloa_roles r where r.owner_id=b.owner_id and r.id=b.role_id and r.definition->>'kind'='employee' and r.definition->'scopes'=jsonb_build_array($2::text)))
+   or exists(select 1 from teloa_employee_knowledge_baseline_refs b where b.owner_id=$1 and b.resource_id in(select id from knowledge_resources)
+    and not exists(select 1 from teloa_roles r where r.owner_id=b.owner_id and r.id=b.role_id and r.definition->>'kind'='employee' and r.definition->'scopes'=jsonb_build_array($2::text)))
+   or exists(select 1 from teloa_employee_knowledge_selections s where s.owner_id=$1 and s.origin_resource_id in(select id from knowledge_resources)
+    and not exists(select 1 from teloa_roles r where r.owner_id=s.owner_id and r.id=s.role_id and r.definition->>'kind'='employee' and r.definition->'scopes'=jsonb_build_array($2::text)))
    or exists(select 1 from teloa_task_materials m join teloa_tasks t on t.id=m.task_id
     where m.resource_id in(select id from knowledge_resources) and (t.owner_id,t.definition->>'scope') is distinct from ($1,$2))
    or exists(select 1 from teloa_projects p where p.owner_id=$1 and p.definition->>'scope'<>$2 and exists(
@@ -191,7 +254,7 @@ export async function checkTeamPurgeKnowledgeSessionReferences(db:PoolClient,own
    and (s.scope_ids=jsonb_build_array($2::text) or s.scope_ids ? $2 and exists(
     select 1 from jsonb_array_elements(s.refs) r where r->>'id' in(select id::text from knowledge_resources)))
   union all select 1 from teloa_derived_resource_inputs r where r.owner_id=$1 and not(r.session_id=any($3::text[]))
-   and r.resource_id in(select id from knowledge_resources) limit 1`,[owner,scope,sessions])
+   and (r.resource_id in(select id from knowledge_resources) or r.resource->>'kind'='knowledge' and r.resource_id in(select id from markdown_items)) limit 1`,[owner,scope,sessions])
  return Boolean(outside.rowCount)
 }
 
@@ -199,8 +262,16 @@ export async function checkTeamPurgeKnowledgeSessionReferences(db:PoolClient,own
 export async function lockTeamPurgePackageRecords(db:PoolClient,manifest:TeamPurgeManifest,check:()=>void){
  const rows=teamPurgePackageRows(manifest),{ownerId,scope}=manifest.body
  if(!rows.length)return {restorations:[],removeRestorations:async(_validate:()=>void)=>{},remove:async(_validate:()=>void)=>{},removeKnowledge:async(_validate:()=>void)=>{}}
+ const workspaces=(await db.query(`${root} select workspace_id from markdown_items union select workspace_id from teloa_knowledge_spaces
+  where owner_id=$1 and id in(select space_id from business_folders) order by workspace_id`,[ownerId,scope])).rows
+ for(const {workspace_id} of workspaces){
+  const locked=await db.query('select pg_try_advisory_xact_lock(hashtextextended($1,0)) locked',[JSON.stringify(['knowledge-space',ownerId,workspace_id])])
+  if(!locked.rows[0]?.locked)throw new WorkError('teloa/conflict','知识目录正在编辑，请沿原请求继续清除。')
+ }
  await verifyTeamPurgePackageRows(db,manifest,true);check()
  if((await checkTeamPurgePackageReferences(db,ownerId,scope)).length)throw conflict()
+ const spaces=workspaces.length?(await db.query(`${root} select distinct n.space_id,n.parent_id from teloa_knowledge_nodes n
+  where n.owner_id=$1 and n.id in(select id from knowledge_nodes) and n.parent_id not in(select id from knowledge_nodes)`,[ownerId,scope])).rows:[]
  check()
  const remove=async(items:readonly Table[],validate:()=>void)=>{
   for(const item of items){
@@ -226,6 +297,14 @@ export async function lockTeamPurgePackageRecords(db:PoolClient,manifest:TeamPur
   },
   remove:async(validate:()=>void)=>{await admit();await remove(tables.slice(1),validate)},
   // Load identities may already be gone. These exact rows were rechecked and locked before any delete.
-  removeKnowledge:async(validate:()=>void)=>{await admit();await remove(knowledgeStorage,validate)},
+  removeKnowledge:async(validate:()=>void)=>{
+   await admit();await remove(knowledgeStorage,validate)
+   for(const {space_id,parent_id} of spaces)await db.query(`with ordered as (select id,row_number() over(order by sibling_order,id)-1 as position
+    from teloa_knowledge_nodes where owner_id=$1 and space_id=$2 and parent_id=$3 and not archived)
+    update teloa_knowledge_nodes n set sibling_order=ordered.position from ordered where n.owner_id=$1 and n.id=ordered.id and n.sibling_order<>ordered.position`,[ownerId,space_id,parent_id])
+   const spaceIds=[...new Set(spaces.map(row=>row.space_id as string))]
+   if(spaceIds.length)await db.query('update teloa_knowledge_spaces set directory_revision=directory_revision+1 where owner_id=$1 and id=any($2::text[])',[ownerId,spaceIds])
+   validate()
+  },
  }
 }

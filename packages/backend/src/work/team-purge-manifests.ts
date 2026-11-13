@@ -19,7 +19,7 @@ export type TeamPurgeNativeTarget=Readonly<{sessionId:string;referenceHash:strin
  |Readonly<{action:'retain';snapshot:TeamPurgeNativeSnapshot|null}>
 )
 /** 文件别名和共享原件分别列项；只有 native-file 使用显示文件名作为物理身份的一部分。 */
-export type TeamPurgeManagedFile=Readonly<{store:'native-image'|'native-file'|'native-file-object'|'artifact-snapshot'|'managed-file';id:string;name:string|null;bytes:number;sha256:string;action:'purge'|'retain';referenceHash:string}>
+export type TeamPurgeManagedFile=Readonly<{store:'native-image'|'native-file'|'native-file-object'|'artifact-snapshot'|'managed-file'|'markdown-knowledge';id:string;name:string|null;bytes:number;sha256:string;action:'purge'|'retain';referenceHash:string}>
 /** 内部执行清单，不能从客户端摘要或目录计数推导；每个存储的准备器负责真实归属与完整性。 */
 export type TeamPurgeManifestBody=Readonly<{
  schema:'teloa.team-purge-manifest/v1';ownerId:string;requestId:string;scope:string;archiveRequestId:string;impactHash:string
@@ -75,9 +75,13 @@ function nativeTarget(value:unknown):TeamPurgeNativeTarget{
 }
 function managedFile(value:unknown):TeamPurgeManagedFile{
  const r=exact(value,['store','id','name','bytes','sha256','action','referenceHash'])
- if(typeof r.store!=='string'||!['native-image','native-file','native-file-object','artifact-snapshot','managed-file'].includes(r.store)||typeof r.id!=='string'||!/^[a-zA-Z0-9_.:-]{1,512}$/.test(r.id)||r.id==='.'||r.id==='..'||!count(r.bytes)||!digest(r.sha256)||!digest(r.referenceHash)||!action(r.action))throw invalid()
+ if(typeof r.store!=='string'||!['native-image','native-file','native-file-object','artifact-snapshot','managed-file','markdown-knowledge'].includes(r.store)||typeof r.id!=='string'||!/^[a-zA-Z0-9_.:-]{1,512}$/.test(r.id)||r.id==='.'||r.id==='..'||!count(r.bytes)||!digest(r.sha256)||!digest(r.referenceHash)||!action(r.action))throw invalid()
  if(r.store==='native-file'?(!text(r.name,255)||/[\\/]/.test(r.name)||r.name==='.'||r.name==='..'):r.name!==null)throw invalid()
  if(r.store.startsWith('native-')&&r.id!=='sha256:'+r.sha256||r.store==='native-image'&&r.bytes===0||r.store==='artifact-snapshot'&&!digest(r.id))throw invalid()
+ if(r.store==='markdown-knowledge'){
+  const [workspace,knowledge,sha256,...extra]=r.id.split(':')
+  if(!workspace||!/^[a-zA-Z0-9_-]{1,128}$/.test(workspace)||!uuid(knowledge)||sha256!==r.sha256||extra.length||r.action!=='purge'||r.bytes<1||r.bytes>2097152)throw invalid()
+ }
  return {store:r.store as TeamPurgeManagedFile['store'],id:r.id,name:r.name as string|null,bytes:r.bytes,sha256:r.sha256,action:r.action,referenceHash:r.referenceHash}
 }
 /** 原生准备器与完整清单共用同一格式和真实文件摘要校验。 */

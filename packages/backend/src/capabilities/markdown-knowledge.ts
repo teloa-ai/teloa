@@ -9,6 +9,7 @@ import {verifyResourceManagement} from './resource-management.ts'
 import {attachKnowledgePage,initializeKnowledgeTree} from './knowledge-tree.ts'
 import {isEmployeeKnowledgeSelectionRead,assertFixedRunKnowledgeReadInTransaction,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
 import {authorizeArchivedKnowledgeRead,type ArchivedKnowledgeRead} from './archived-knowledge-read.ts'
+import {artifactPurgeDeleteAdmission} from '../work/team-purge-database-admission.ts'
 
 /** 粘贴知识单份上限，与检索单来源上限一致；进岗位/任务全文另受 256 KiB 合计约束（resources.ts）。 */
 const maxBytes=2*1024*1024
@@ -36,6 +37,7 @@ const sameRequest=(value:unknown,expected:PasteRequestSpec)=>{
  }catch{throw corrupt()}
 }
 type RevisionRequestSpec={operation:'revise';knowledgeId:string;expectedVersion:number;contentHash:string}|{operation:'restore';knowledgeId:string;expectedVersion:number;version:number}
+export type MarkdownPurgeFile={knowledgeId:string;workspaceId:string;sha256:string;bytes:number}
 const sameRevisionRequest=(value:unknown,expected:RevisionRequestSpec):boolean=>{
  try{
   const keys=expected.operation==='revise'?['operation','knowledgeId','expectedVersion','contentHash']:['operation','knowledgeId','expectedVersion','version']
@@ -125,12 +127,16 @@ export async function initializeMarkdownKnowledge(pool:Pool):Promise<void>{await
   end if;
  end $$;
  create or replace function teloa_reject_knowledge_version_mutation() returns trigger language plpgsql as $$
- begin raise exception 'knowledge versions are immutable'; end $$;
+ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','knowledge_id','number'])}
+  raise exception 'knowledge versions are immutable'; end $$;
  drop trigger if exists teloa_knowledge_versions_immutable on teloa_knowledge_versions;
  create trigger teloa_knowledge_versions_immutable before update or delete on teloa_knowledge_versions
  for each row execute function teloa_reject_knowledge_version_mutation();
  create or replace function teloa_reject_knowledge_revision_request_mutation() returns trigger language plpgsql as $$
- begin raise exception 'knowledge revision requests are immutable'; end $$;
+ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+  raise exception 'knowledge revision requests are immutable'; end $$;
  drop trigger if exists teloa_knowledge_revision_requests_immutable on teloa_knowledge_revision_requests;
  create trigger teloa_knowledge_revision_requests_immutable before update or delete on teloa_knowledge_revision_requests
  for each row execute function teloa_reject_knowledge_revision_request_mutation();
@@ -205,12 +211,19 @@ export class MarkdownKnowledgeService{
   }catch(error){await this.closeAnchors(anchors);throw error}
  }
  private async syncDirectory(anchors:DirectoryAnchor[]):Promise<void>{try{await this.verifyAnchors(anchors);await anchors.at(-1)!.handle.sync();await this.verifyAnchors(anchors)}catch(error){if(error instanceof WorkError)throw error;throw unavailable()}}
- private async readContent(relative:string,expectedHash:string,expectedBytes:number):Promise<string>{
+ private async readContent(relative:string,expectedHash:string,expectedBytes:number,purge?:{allowMissing:boolean;check?:()=>void}):Promise<string>{
   const anchors=await this.openDirectoryChain(dirname(relative),false)
   const name=relative.split('/').at(-1)
   if(name!==expectedHash+'.md'){await this.closeAnchors(anchors);throw corrupt()}
-  let file:Awaited<ReturnType<typeof open>>
-  try{await this.verifyAnchors(anchors);file=await open(join(anchors.at(-1)!.canonical,name),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);await this.verifyAnchors(anchors)}catch(error){await this.closeAnchors(anchors);if(error instanceof WorkError)throw error;if(['ENOENT','ELOOP','ENOTDIR','EISDIR'].includes(String((error as NodeJS.ErrnoException).code)))throw corrupt();throw unavailable()}
+  const target=join(anchors.at(-1)!.canonical,name)
+  let file:FileHandle|undefined
+  try{await this.verifyAnchors(anchors);file=await open(target,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);await this.verifyAnchors(anchors)}catch(error){
+   try{if(!file&&purge?.allowMissing&&(error as NodeJS.ErrnoException).code==='ENOENT'){await this.syncDirectory(anchors);return ''}}
+   finally{await file?.close().catch(()=>{});await this.closeAnchors(anchors)}
+   if(error instanceof WorkError)throw error
+   if(['ENOENT','ELOOP','ENOTDIR','EISDIR'].includes(String((error as NodeJS.ErrnoException).code)))throw corrupt()
+   throw unavailable()
+  }
   let result:string|undefined,failure:unknown
   try{
    const info=await file.stat()
@@ -221,12 +234,23 @@ export class MarkdownKnowledgeService{
    const fixed=bytes.subarray(0,offset),markdown=fixed.toString('utf8')
    let normalized:string;try{normalized=normalizePasteMarkdown(markdown)}catch{throw corrupt()}
    if(digest(fixed)!==expectedHash||Buffer.from(markdown,'utf8').compare(fixed)!==0||normalized!==markdown)throw corrupt()
-   await this.verifyAnchors(anchors);result=markdown
+   await this.verifyAnchors(anchors)
+   if(purge?.check){
+    const entry=await lstat(target)
+    if(!entry.isFile()||entry.dev!==info.dev||entry.ino!==info.ino||entry.size!==info.size||entry.mtimeMs!==info.mtimeMs||entry.ctimeMs!==info.ctimeMs)throw corrupt()
+    purge.check();await unlink(target);await this.syncDirectory(anchors);purge.check()
+   }
+   result=markdown
   }catch(error){failure=error instanceof WorkError?error:unavailable()}
   try{await file.close()}catch{if(!failure)failure=unavailable()}
   if(!await this.closeAnchors(anchors)&&!failure)failure=unavailable()
   if(failure)throw failure
   return result!
+ }
+ /** The host supplies identities from the confirmed manifest. Only one canonical version file can be removed. */
+ async purgeFile(file:MarkdownPurgeFile,check?:()=>void):Promise<void>{
+  if(file.workspaceId!==this.workspaceId||!resourceId(file.knowledgeId)||!/^[0-9a-f]{64}$/.test(file.sha256)||!Number.isSafeInteger(file.bytes)||file.bytes<1||file.bytes>maxBytes)throw corrupt()
+  await this.readContent(this.relative(file.knowledgeId,file.sha256),file.sha256,file.bytes,{allowMissing:!!check,...(check?{check}:{})})
  }
  private async writeContent(relative:string,bytes:Buffer):Promise<Published>{
   const suffix=this.identity.id()

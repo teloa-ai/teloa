@@ -2,7 +2,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,readTeamPurgeImpactRequest,readTeamPurgeRequest,type TeamPurgeRequest as Request,type TeamPurgeReceipt as Receipt,type TeamPurgeStatus} from '@teloa/contract'
 import {TeamPurgeCommandService,type TeamPurgeCommandRequest} from './team-purge-commands.ts'
 import {TeamPurgeImpactService,readTeamPurgeDatabaseImpact} from './team-purge-impact.ts'
-import {TeamPurgeManifestStore,readTeamPurgeManifestBody,teamPurgeManifestCommand,teamPurgeManifestEvidenceHash as hash,type TeamPurgeManifest,type TeamPurgeNativeManifest} from './team-purge-manifests.ts'
+import {TeamPurgeManifestStore,readTeamPurgeManifestBody,teamPurgeManifestCommand,teamPurgeManifestEvidenceHash as hash,type TeamPurgeManagedFile,type TeamPurgeManifest,type TeamPurgeNativeManifest} from './team-purge-manifests.ts'
 import {prepareTeamPurgeTaskRecords} from './team-purge-task-preparation.ts'
 import {prepareTeamPurgeArtifactRecords} from './team-purge-artifact-preparation.ts'
 import {prepareTeamPurgeArtifactSnapshots} from './team-purge-artifact-snapshots.ts'
@@ -18,7 +18,7 @@ import {TeamPurgeBudgetStepService} from './team-purge-budget-step.ts'
 import {TeamPurgeArtifactSnapshotStepService} from './team-purge-artifact-snapshot-step.ts'
 import {TeamPurgeArtifactMessageStepService} from './team-purge-artifact-message-step.ts'
 import {TeamPurgePublicationRuleStepService} from './team-purge-publication-rule-step.ts'
-import {checkTeamPurgeKnowledgeSessionReferences,checkTeamPurgePackageReferences,readTeamPurgePackageRecords,verifyTeamPurgePackageRows} from './team-purge-package-records.ts'
+import {checkTeamPurgeKnowledgeSessionReferences,checkTeamPurgePackageReferences,readTeamPurgeMarkdownFiles,readTeamPurgePackageRecords,verifyTeamPurgePackageRows} from './team-purge-package-records.ts'
 import {checkTeamPurgeEmployeeReferences,readTeamPurgeEmployees,teamPurgeEmployeeRows} from './team-purge-employees.ts'
 import {checkTeamPurgeProjectReferences,readTeamPurgeProjects,verifyTeamPurgeProjects} from './team-purge-projects.ts'
 import {assertTeamPurgeBusinessReferences,readTeamPurgeBusinessRecords,verifyTeamPurgeBusinessRecords} from './team-purge-business-records.ts'
@@ -31,6 +31,7 @@ import {readTeamPurgeNativeReferences} from './team-purge-native-source.ts'
 import type {TeamPurgeSessionReference} from './team-purge-session-references.ts'
 import type {TeamConfigurationActor} from './team-configuration-revisions.ts'
 import type {WorkAccessLease} from './work-access.ts'
+import type {MarkdownKnowledgeService} from '../capabilities/markdown-knowledge.ts'
 
 type NativePorts={
  prepare:(actor:TeamConfigurationActor,input:Pick<Request,'scope'|'archiveRequestId'>,lease:WorkAccessLease,signal:AbortSignal,expectedEvidenceHash:string)=>Promise<TeamPurgeNativeManifest>
@@ -38,7 +39,11 @@ type NativePorts={
 }
 const changed=()=>new WorkError('teloa/version-conflict','团队的清除影响已变化，请重新核对。',{reason:'team-purge-impact-changed'})
 const blocked=(areas:readonly string[])=>new WorkError('teloa/dependency-unavailable','这些记录还需要核对完整的清除范围。',{reason:'team-purge-unsupported-areas',areas:[...new Set(areas)].sort()})
-const uncoveredAreas=new Set(['groups','knowledge-sources'])
+function markdownIdentity(file:TeamPurgeManagedFile){
+ const [workspaceId,knowledgeId]=file.id.split(':')
+ return {workspaceId:workspaceId!,knowledgeId:knowledgeId!,bytes:file.bytes,sha256:file.sha256}
+}
+const uncoveredAreas=new Set(['groups'])
 function checkImpact({body,hasUnhandledSessions}:Awaited<ReturnType<typeof readTeamPurgeDatabaseImpact>>){
  const uncovered=body.affected.filter(row=>row.count&&uncoveredAreas.has(row.kind)).map(row=>String(row.kind))
  for(const row of body.retained)if(row.count&&['shared-employees','shared-knowledge','shared-knowledge-sources','shared-memories','shared-logs'].includes(row.kind))uncovered.push(row.kind)
@@ -54,8 +59,9 @@ export class TeamPurgeService{
  readonly identity:{now:()=>string}
  readonly impact:Pick<TeamPurgeImpactService,'inspect'>
  readonly native:NativePorts
- constructor(pool:Pool,identity:{now:()=>string},impact:Pick<TeamPurgeImpactService,'inspect'>,native:NativePorts){
-  this.pool=pool;this.identity=identity;this.impact=impact;this.native=native
+ readonly markdown:Pick<MarkdownKnowledgeService,'purgeFile'>|undefined
+ constructor(pool:Pool,identity:{now:()=>string},impact:Pick<TeamPurgeImpactService,'inspect'>,native:NativePorts,markdown?:Pick<MarkdownKnowledgeService,'purgeFile'>){
+  this.pool=pool;this.identity=identity;this.impact=impact;this.native=native;this.markdown=markdown
  }
 
  async status(ownerId:string,value:unknown,lease:WorkAccessLease):Promise<TeamPurgeStatus>{
@@ -102,6 +108,12 @@ export class TeamPurgeService{
     if(await checkTeamPurgeKnowledgeSessionReferences(db,actor.ownerId,input.scope,fixed.body.native))throw blocked(['shared-knowledge'])
     if(hash(evidence.body)!==fixed.body.database.evidenceHash)throw changed()
     await verifyTeamPurgePackageRows(db,fixed)
+    const files=fixed.body.files.items.filter(item=>item.store==='markdown-knowledge')
+    if(files.length){
+     if(!this.markdown)throw blocked(['knowledge-sources'])
+     try{for(const file of files){check();await this.markdown.purgeFile(markdownIdentity(file))}}
+     catch(error){if(error instanceof WorkError&&['teloa/storage-corrupt','teloa/storage-unavailable'].includes(error.code))throw blocked(['knowledge-sources']);throw error}
+    }
     const employees=teamPurgeEmployeeRows(fixed),actual=await readTeamPurgeEmployees(db,actor.ownerId,input.scope),keys=new Set(employees.map(row=>hash(row)))
     if(actual.length!==keys.size||actual.some(row=>!keys.has(hash(row))))throw changed()
     await verifyTeamPurgeProjects(db,fixed)
@@ -125,6 +137,7 @@ export class TeamPurgeService{
   }}
   const sessions=manifest.body.native.sessions.filter(row=>row.action==='purge')
   if(sessions.length)await this.purgeNative(actor,command,manifest,sessions.length,sealed,signal,check)
+  await this.purgeMarkdown(actor,command,manifest,check)
   await this.runSteps(actor,command,manifest,ports,signal,check)
   return this.finish(actor,command,manifest,check)
  }
@@ -158,9 +171,31 @@ export class TeamPurgeService{
   }finally{db.release()}
  }
 
+ private async purgeMarkdown(actor:TeamConfigurationActor,command:TeamPurgeCommandRequest,manifest:TeamPurgeManifest,check:()=>void){
+  const files=manifest.body.files.items.filter(item=>item.store==='markdown-knowledge')
+  if(!files.length)return
+  if(!this.markdown)throw blocked(['knowledge-sources'])
+  const {ownerId}=actor,{requestId,scope,manifestHash}=command,db=await this.pool.connect()
+  const expected={ownerId,requestId,step:'markdown-files/v1' as const,manifestHash,selectionHash:hash(files),deletedCount:files.length}
+  try{
+   await db.query('begin')
+   await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['teloa/team-purge-request',ownerId,requestId])])
+   await lockTeamWorkLifecycle(db,ownerId,scope);await lockBusinessConfiguration(db,ownerId,scope);check()
+   if(!await readTeamPurgeStepReceipt(db,expected)){
+    const actual=await readTeamPurgeMarkdownFiles(db,ownerId,scope)
+    const known=new Set(files.map(file=>hash(file)))
+    if(actual.length!==known.size||actual.some(file=>!known.has(hash(file))))throw changed()
+    for(const file of files){check();await this.markdown.purgeFile(markdownIdentity(file),check)}
+    const phase=(await db.query("select created_at from teloa_team_purge_command_phases where owner_id=$1 and request_id=$2 and kind='started'",[ownerId,requestId])).rows[0]
+    await writeTeamPurgeStepReceipt(db,expected,this.identity.now(),phase.created_at.toISOString())
+   }
+   check();await db.query('commit')
+  }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
+ }
+
  private async prepare(store:TeamPurgeManifestStore,actor:TeamConfigurationActor,input:Request,lease:WorkAccessLease,signal:AbortSignal){
   const {scope,archiveRequestId}=input,context={scope,archiveRequestId},db=await this.pool.connect()
-  let database:Awaited<ReturnType<typeof readTeamPurgeDatabaseImpact>>,packages,employees,projects,business
+  let database:Awaited<ReturnType<typeof readTeamPurgeDatabaseImpact>>,packages,employees,projects,business,markdownFiles
   try{
    await db.query('begin isolation level repeatable read read only')
    readTeamPurgePreparationContext(actor,context)
@@ -169,10 +204,12 @@ export class TeamPurgeService{
    if(unsupported.length)throw blocked(unsupported)
    packages=await readTeamPurgePackageRecords(db,actor.ownerId,scope);employees=await readTeamPurgeEmployees(db,actor.ownerId,scope);projects=await readTeamPurgeProjects(db,actor.ownerId,scope)
    business=await readTeamPurgeBusinessRecords(db,actor.ownerId,scope)
+   markdownFiles=await readTeamPurgeMarkdownFiles(db,actor.ownerId,scope)
    await db.query('commit')
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
   const impact=await this.impact.inspect(actor,{scope}),{impactHash,native:observation,...body}=impact
   if(impactHash!==input.impactHash||impact.archiveRequestId!==archiveRequestId||hash(body)!==hash(database.body))throw changed()
+  if(markdownFiles.length&&!this.markdown)throw blocked(['knowledge-sources'])
   if(observation.state!=='observed')throw blocked(['native-store'])
   const native=await this.native.prepare(actor,context,lease,signal,observation.evidenceHash)
   if(native.blockedBy.includes('source-changed'))throw changed()
@@ -202,7 +239,7 @@ export class TeamPurgeService{
    if(byKey.get(dep.table+':'+hash(dep.key))!==dep.rowHash)rejected.push(dep.table)
   if(rejected.length)throw blocked(rejected)
   const fixed=readTeamPurgeManifestBody({schema:'teloa.team-purge-manifest/v1',ownerId:actor.ownerId,...input,
-   database:{evidenceHash:hash(body),blockedBy:[],rows},native,files:{evidenceHash:files.evidenceHash,blockedBy:[],items:files.items}})
+   database:{evidenceHash:hash(body),blockedBy:[],rows},native,files:{evidenceHash:markdownFiles.length?hash([files.evidenceHash,markdownFiles]):files.evidenceHash,blockedBy:[],items:[...files.items,...markdownFiles]}})
   signal.throwIfAborted();assertTeamPurgeBudgetLease(lease)
   return store.save(actor,fixed)
  }

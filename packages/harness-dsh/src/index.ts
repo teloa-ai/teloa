@@ -2032,7 +2032,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
    return new TeamPurgeService(pool,identity,await purgeImpact(),{
     prepare:(actor,input,lease,signal,evidence)=>purgeNativeOps.prepare({ownerId:actor.ownerId,...input},()=>readTeamPurgeNativePreparationSource(pool,actor,input),lease,signal,evidence),
     purge:purgeNativeOps.purge,
-   })
+   },(await resources.database()).knowledge)
   })
   const teamReadiness=async()=>{
    const {pool,service:knowledge}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},{definitions}=await businessDefinitionServices()

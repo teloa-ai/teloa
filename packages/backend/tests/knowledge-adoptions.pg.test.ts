@@ -1,7 +1,7 @@
 import test,{before,after,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {mkdtemp,rm,writeFile} from 'node:fs/promises'
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
@@ -23,6 +23,8 @@ import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {IndustryReferenceCatalog,combineReferenceCatalogs} from '../src/capabilities/industry-reference-catalog.ts'
 import {MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.ts'
 import {MarkdownKnowledgeCatalog} from '../src/capabilities/markdown-knowledge-catalog.ts'
+import {KnowledgeTreeService} from '../src/capabilities/knowledge-tree.ts'
+import {withResourceManagement} from '../src/capabilities/resource-management.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
 import {EmployeeKnowledgeService,resolveRuntimeEmployeeKnowledge} from '../src/capabilities/employee-knowledge.ts'
 import {KnowledgeAdoptionService} from '../src/work/knowledge-adoptions.ts'
@@ -67,7 +69,7 @@ async function fixture(t:TestContext,knowledgeCount=2,withEmployees=true){
  const createRole=async(i:number)=>(await roleService.instantiate(owner,{requestId:randomUUID(),loadId:old.load.id,itemInstanceId:old.load.items.find(r=>r.localId==='analyst-'+i)!.instanceId})).role!
  const followers=withEmployees?[await createRole(0),await createRole(1)]:[],source=(target=next):KnowledgeAdoptionSource=>({kind:'select',changes:old.load.items.filter(i=>i.kind==='knowledge').map(i=>({loadId:old.load.id,itemInstanceId:i.instanceId,targetResourceId:target.instances.find(k=>k.itemLocalId===i.localId)!.resource!.id}))})
  const command=async(selected=source())=>({requestId:randomUUID(),source:selected,expectedImpactDigest:(await service.preview(actor,{source:selected})).impactDigest}),change=async(selected=source())=>service.change(actor,await command(selected)),read=(i=0)=>employee.read(actor,{roleId:followers[i]!.id,resourceId:old.instances[0]!.resource!.id})
- return {owner,scope,actor,market,loads,roles,history,resources,knowledge,employee,service,seal,old,next,followers,createRole,source,command,change,read,loadPackage,importPackage}
+ return {owner,scope,actor,market,loads,roles,history,resources,knowledge,markdown,root,employee,service,seal,old,next,followers,createRole,source,command,change,read,loadPackage,importPackage}
 }
 
 test('独立批量采用只改变所选使用方；员工实际正文、启用检查、新员工与团队修订采用新版本',async t=>{
@@ -121,6 +123,49 @@ test('清除归档团队的包知识与采用历史，同一市场发行在其�
  assert.equal((await f.resources.executionKnowledge(outsideActor,[otherScope],[outside.resourceId]))[0]!.text,'# 指南 2.0.0 / 0')
  assert.deepEqual((await prepare(otherScope)).items,[outside])
  assert.equal((await market.get(actor,{contentId:f.next.content.id})).hash,f.next.content.hash)
+})
+
+test('清除员工编辑副本及本机资料的实际文件，旧回滚版本和其他业务的同正文各按原身份处理',async t=>{
+ const f=await fixture(t,1),{owner,scope,actor,loads,markdown,root,seal}=f
+ const source=await f.read(),edited=(await f.employee.revise(actor,{requestId:randomUUID(),roleId:source.roleId,resourceId:source.resourceId,
+  expectedBodyVersion:source.bodyVersion,expectedContentHash:source.contentHash,markdown:'# 员工校正的值班规则'})).document
+ const title='团队本机说明',text='# 业务专用说明',paste=(actor:typeof f.actor,title:string,text:string)=>markdown.createPaste(actor,{requestId:randomUUID(),title,category:'reference',topics:[],scopeIds:actor.scopeIds,markdown:text})
+ const own=await paste(actor,title,text),outsideActor={...actor,scopeIds:['general']},outside=await paste(outsideActor,'其他资料',text)
+ const revised=await markdown.revise(actor,{requestId:randomUUID(),knowledgeId:own.item.id,expectedVersion:1,markdown:'# 业务说明第二版'})
+ await markdown.restore(actor,{requestId:randomUUID(),knowledgeId:own.item.id,expectedVersion:2,version:1})
+ const tree=new KnowledgeTreeService(pool,'default',identity),visible=await tree.list(actor,{}),page=visible.nodes.find(node=>node.type==='page'&&node.knowledgeId===own.item.id)!
+ await tree.renameNode(actor,{requestId:randomUUID(),nodeId:page.id,title:'已编辑的目录标题',expectedDirectoryRevision:visible.space.directoryRevision})
+ const folder=await withResourceManagement({ownerId:owner,scope,assertCurrent:async()=>{}},true,()=>tree.createFolder(actor,{requestId:randomUUID(),parentId:visible.space.rootNodeId,
+  title:'团队资料目录',expectedDirectoryRevision:visible.space.directoryRevision+1}))
+ await tree.moveNode(actor,{requestId:randomUUID(),nodeId:page.id,parentId:folder.node.id,expectedDirectoryRevision:folder.space.directoryRevision})
+ const archiveRequestId=randomUUID()
+ await loads.unload(owner,{requestId:randomUUID(),loadId:f.old.load.id,expectedMappingHash:f.old.load.mappingHash})
+ await loads.unload(owner,{requestId:archiveRequestId,loadId:f.next.load.id,expectedMappingHash:f.next.load.mappingHash})
+ const impacts=new TeamPurgeImpactService(pool,async({references})=>{
+  assert.deepEqual(references,[])
+  return {state:'observed',direct:0,descendants:0,shared:0,unresolved:0,stored:0,attached:0,missing:0,unsupported:0,bytes:0,unknownBytes:0,independentForks:0,evidenceHash:'b'.repeat(64)}
+ })
+ let interrupt=true
+ const purge=new TeamPurgeService(pool,identity,impacts,{prepare:async()=>({evidenceHash:'b'.repeat(64),blockedBy:[],sessions:[]}),purge:async()=>assert.fail('没有原生会话')},
+  {purgeFile:async(file,check)=>{await markdown.purgeFile(file,check);if(check&&interrupt){interrupt=false;throw Error('清除正文后中断')}}})
+ const impact=await impacts.inspect(actor,{scope}),request={scope,archiveRequestId,requestId:randomUUID(),impactHash:impact.impactHash}
+ assert.equal(impact.affected.find(item=>item.kind==='knowledge-sources')?.count,2)
+ const ownFile=join(root,'workspaces','default','knowledge',own.item.id,'versions',own.version.contentHash+'.md')
+ await writeFile(ownFile,'# 已被替换的文件')
+ await assert.rejects(purge.execute(actor,request,seal,AbortSignal.timeout(20000)),{code:'teloa/dependency-unavailable',details:{reason:'team-purge-unsupported-areas',areas:['knowledge-sources']}})
+ assert.equal(await purge.status(owner,{scope},seal),null)
+ await writeFile(ownFile,text)
+ await assert.rejects(purge.execute(actor,request,seal,AbortSignal.timeout(20000)),/清除正文后中断/)
+ assert.equal((await purge.status(owner,{scope},seal))?.state,'started')
+ const result=await purge.execute(actor,request,seal,AbortSignal.timeout(20000));assert.equal(result.state,'completed')
+ assert.deepEqual(await purge.status(owner,{scope},seal),result)
+ const paths=[[edited.knowledgeId!,edited.contentHash],[edited.knowledgeId!,source.contentHash],[own.item.id,own.version.contentHash],[own.item.id,revised.version.contentHash]] as const
+ for(const [id,digest] of paths)await assert.rejects(readFile(join(root,'workspaces','default','knowledge',id,'versions',digest+'.md')),{code:'ENOENT'})
+ assert.equal((await markdown.readVersion(outsideActor,{knowledgeId:outside.item.id,version:1})).markdown,text)
+ assert.deepEqual((await tree.list(outsideActor,{})).nodes.flatMap(node=>node.type==='page'?[node.knowledgeId]:[]),[outside.item.id])
+ assert.ok(!(await tree.list(outsideActor,{})).nodes.some(node=>node.id===folder.node.id))
+ assert.equal((await pool.query('select 1 from teloa_employee_knowledge_operations where owner_id=$1',[owner])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_knowledge_directory_operations where owner_id=$1',[owner])).rowCount,0)
 })
 
 test('员工自己的修改继续采用，包原文使用者跟随；切换期间的编辑让旧预览失效',async t=>{

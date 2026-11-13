@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from '../work/team-purge-database-admission.ts'
 import {isKnowledgeResourceRevision,isRecord,isWorkResource,resourceId,resourceVersion,WorkError,type KnowledgeResourceRevision,type PasteKnowledge,type WorkResource} from '@teloa/contract'
 import {MarkdownKnowledgeService,normalizePasteMarkdown} from './markdown-knowledge.ts'
 import {markdownKnowledgeReferenceId} from './markdown-knowledge-catalog.ts'
@@ -43,7 +44,9 @@ export async function initializeKnowledgeResources(pool:Pool):Promise<void>{awai
   primary key(owner_id,request_id),foreign key(owner_id,knowledge_id,knowledge_version) references teloa_knowledge_versions(owner_id,knowledge_id,number)
  );
  create or replace function teloa_reject_knowledge_resource_revision_mutation() returns trigger language plpgsql as $$
- begin raise exception 'knowledge resource revisions are immutable'; end $$;
+ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+  raise exception 'knowledge resource revisions are immutable'; end $$;
  drop trigger if exists teloa_knowledge_resource_revisions_immutable on teloa_knowledge_resource_revisions;
  create trigger teloa_knowledge_resource_revisions_immutable before update or delete on teloa_knowledge_resource_revisions
  for each row execute function teloa_reject_knowledge_resource_revision_mutation();

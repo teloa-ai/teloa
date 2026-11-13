@@ -8,7 +8,7 @@ export async function initializeTeamPurgeStepReceipts(pool:Pool):Promise<void>{a
   check(manifest_hash~'^[a-f0-9]{64}$' and selection_hash~'^[a-f0-9]{64}$' and record_hash~'^[a-f0-9]{64}$')
  );
  alter table teloa_team_purge_step_receipts drop constraint if exists teloa_team_purge_step_receipts_step_check;
- alter table teloa_team_purge_step_receipts add constraint teloa_team_purge_step_receipts_step_check check(step in ('artifact-records/v1','artifact-snapshots/v1','artifact-messages/v1','publication-rules/v1','task-records/v1','budget-records/v1','work-records/v1','run-records/v1','plan-records/v1','configuration-history/v1','native-sessions/v1','team-scope/v1'));
+ alter table teloa_team_purge_step_receipts add constraint teloa_team_purge_step_receipts_step_check check(step in ('artifact-records/v1','artifact-snapshots/v1','artifact-messages/v1','publication-rules/v1','task-records/v1','budget-records/v1','work-records/v1','run-records/v1','plan-records/v1','configuration-history/v1','native-sessions/v1','markdown-files/v1','team-scope/v1'));
  create or replace function teloa_keep_team_purge_step_receipt() returns trigger language plpgsql as $$ begin raise exception 'team purge step receipts are immutable';end $$;
  do $$ begin
   if not exists(select 1 from pg_trigger where tgrelid='teloa_team_purge_step_receipts'::regclass and tgname='teloa_team_purge_step_immutable') then

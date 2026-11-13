@@ -4,6 +4,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,isBusinessScopeKey,isKnowledgeNode,isKnowledgeSpace,isKnowledgeTree,isKnowledgeTreeMutation,resourceId,resourceVersion,resourceScopes,type KnowledgeNode,type KnowledgeSpace,type KnowledgeTree,type KnowledgeTreeMutation} from '@teloa/contract'
 import {authorizeResourceActor,type ResourceActor} from './resources.ts'
 import {currentResourceManagement,verifyResourceManagement} from './resource-management.ts'
+import {artifactPurgeDeleteAdmission} from '../work/team-purge-database-admission.ts'
 
 const bad=()=>new WorkError('teloa/invalid-input','知识目录请求格式不正确或包含未知字段。')
 const corrupt=()=>new WorkError('teloa/storage-corrupt','知识目录记录损坏，已停止读取。')
@@ -80,7 +81,9 @@ export async function initializeKnowledgeTree(pool:Pool):Promise<void>{
    end if;
   end $$;
   create or replace function teloa_reject_knowledge_directory_operation_mutation() returns trigger language plpgsql as $$
-  begin raise exception 'knowledge directory operations are immutable'; end $$;
+  begin
+   ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+   raise exception 'knowledge directory operations are immutable'; end $$;
   drop trigger if exists teloa_knowledge_directory_operations_immutable on teloa_knowledge_directory_operations;
   create trigger teloa_knowledge_directory_operations_immutable before update or delete on teloa_knowledge_directory_operations
   for each row execute function teloa_reject_knowledge_directory_operation_mutation();

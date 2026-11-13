@@ -84,8 +84,13 @@ export async function initializeEmployeeKnowledge(pool:Pool):Promise<void>{await
    ${artifactPurgeDeleteAdmission(['owner_id','source_id','source_version'])}
   elsif TG_TABLE_NAME='teloa_employee_knowledge_selection_history' then
    ${artifactPurgeDeleteAdmission(['owner_id','role_id','origin_resource_id','revision'])}
+  elsif TG_TABLE_NAME='teloa_employee_knowledge_operations' then
+   ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+  elsif TG_TABLE_NAME='teloa_employee_knowledge_archives' then
+   ${artifactPurgeDeleteAdmission(['owner_id','knowledge_id'])}
   end if;
   if TG_TABLE_NAME='teloa_employee_knowledge_versions' then
+   ${artifactPurgeDeleteAdmission(['owner_id','role_id','origin_document_id','body_version'])}
    if TG_OP='DELETE' then
     if exists(select 1 from teloa_employee_knowledge_archives a where a.owner_id=OLD.owner_id and a.role_id=OLD.role_id and a.origin_document_id=OLD.origin_document_id
      and exists(select 1 from jsonb_array_elements(a.versions) v where v->>'resource_id'=OLD.resource_id::text and (v->>'body_version')::integer=OLD.body_version)) then return OLD; end if;

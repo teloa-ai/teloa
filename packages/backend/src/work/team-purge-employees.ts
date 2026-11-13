@@ -13,6 +13,10 @@ const tables:readonly Table[]=[
  {table:'teloa_object_conversations',keys:['owner_id','kind','object_id','session_id'],where:"t.kind='role' and t.object_id in(select id from employees)"},
  {table:'teloa_employee_knowledge_selection_history',keys:['owner_id','role_id','origin_resource_id','revision'],where:ownedRole},
  {table:'teloa_employee_knowledge_selections',keys:['owner_id','role_id','origin_resource_id'],where:ownedRole},
+ {table:'teloa_employee_knowledge_operations',keys:['owner_id','request_id'],where:ownedRole},
+ {table:'teloa_employee_knowledge_versions',keys:['owner_id','role_id','origin_document_id','body_version'],where:ownedRole},
+ {table:'teloa_employee_knowledge_bindings',keys:['owner_id','role_id','origin_document_id'],where:ownedRole},
+ {table:'teloa_employee_knowledge_archives',keys:['owner_id','knowledge_id'],where:ownedRole},
  {table:'teloa_employee_knowledge_baseline_refs',keys:['owner_id','role_id','resource_id'],where:ownedRole},
  {table:'teloa_employee_knowledge_baselines',keys:['owner_id','role_id','origin_resource_id'],where:ownedRole},
  {table:'teloa_employee_knowledge_retirements',keys:['owner_id','role_id','origin_resource_id'],where:ownedRole},
@@ -97,9 +101,10 @@ export async function checkTeamPurgeEmployeeReferences(db:PoolClient,owner:strin
     or exists(select 1 from teloa_project_employees e join teloa_projects p on p.id=e.project_id where (p.owner_id,p.definition->>'scope') is distinct from ($1,$2) and e.role_id in(select id from employees))
     or exists(select 1 from teloa_group_members where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_group_agent_grants where owner_id=$1 and role_id in(select id from employees))
-  union all select 'employee-knowledge' where exists(select 1 from teloa_employee_knowledge_bindings where owner_id=$1 and role_id in(select id from employees))
-    or exists(select 1 from teloa_employee_knowledge_archives where owner_id=$1 and role_id in(select id from employees))
-    or exists(select 1 from teloa_employee_knowledge_operations where owner_id=$1 and role_id in(select id from employees))
+  union all select 'employee-knowledge' where exists(select 1 from teloa_employee_knowledge_bindings b
+    left join teloa_knowledge_items k on k.owner_id=b.owner_id and k.id=b.knowledge_id where b.owner_id=$1 and b.role_id in(select id from employees) and k.scope_ids is distinct from jsonb_build_array($2::text))
+    or exists(select 1 from teloa_employee_knowledge_archives a left join teloa_knowledge_items k on k.owner_id=a.owner_id and k.id=a.knowledge_id
+    where a.owner_id=$1 and a.role_id in(select id from employees) and k.scope_ids is distinct from jsonb_build_array($2::text))
     or exists(select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and role_id in(select id from employees) and state='pending')
   union all select 'employee-external-work' where exists(select 1 from teloa_employee_integrations where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_role_experience_indexes where owner_id=$1 and role_id in(select id from employees))

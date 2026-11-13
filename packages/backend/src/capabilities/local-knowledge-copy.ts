@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from '../work/team-purge-database-admission.ts'
 import {isLocalKnowledgeCopyOrigin,isLocalKnowledgeCopyPreview,isLocalKnowledgeCopyResult,isRecord,resourceId,resourceVersion,WorkError,type LocalKnowledgeCopyInput,type LocalKnowledgeCopyRef,type LocalKnowledgeCopyOrigin,type LocalKnowledgeCopyPreview,type LocalKnowledgeCopyResult} from '@teloa/contract'
 import {authorizeResourceActor,ResourceService,type ResourceActor,type ResourceSourceCatalog} from './resources.ts'
 import {MarkdownKnowledgeService,normalizePasteMarkdown} from './markdown-knowledge.ts'
@@ -18,7 +19,9 @@ export async function initializeLocalKnowledgeCopies(pool:Pool):Promise<void>{aw
   primary key(owner_id,request_id),unique(owner_id,knowledge_id),
   foreign key(owner_id,knowledge_id) references teloa_knowledge_items(owner_id,id)
  );
- create or replace function teloa_reject_local_knowledge_copy_mutation() returns trigger language plpgsql as $$ begin raise exception 'local knowledge copy provenance and receipts are immutable'; end $$;
+ create or replace function teloa_reject_local_knowledge_copy_mutation() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+  raise exception 'local knowledge copy provenance and receipts are immutable'; end $$;
  drop trigger if exists teloa_local_knowledge_copies_immutable on teloa_local_knowledge_copies;
  create trigger teloa_local_knowledge_copies_immutable before update or delete on teloa_local_knowledge_copies for each row execute function teloa_reject_local_knowledge_copy_mutation();
 `)}

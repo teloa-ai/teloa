@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from '../work/team-purge-database-admission.ts'
 import {isKnowledgeCopyOrigin,isKnowledgeCopyResult,isRecord,resourceId,resourceVersion,WorkError,type KnowledgeCopyInput,type KnowledgeCopyOrigin,type KnowledgeCopyPreview,type KnowledgeCopyRef,type KnowledgeCopyResult} from '@teloa/contract'
 import {authorizeResourceActor,ResourceService,type ResourceActor} from './resources.ts'
 import {MarkdownKnowledgeService,normalizePasteMarkdown} from './markdown-knowledge.ts'
@@ -14,7 +15,9 @@ const parse=(input:unknown,create=false):KnowledgeCopyRef=>{
 }
 export async function initializeKnowledgeCopies(pool:Pool){await pool.query([
  "create table if not exists teloa_knowledge_copies(owner_id text not null,request_id uuid not null,command_hash text not null check(command_hash ~ '^[a-f0-9]{64}$'),knowledge_id uuid not null,result jsonb not null check(jsonb_typeof(result)='object'),primary key(owner_id,request_id),unique(owner_id,knowledge_id),foreign key(owner_id,knowledge_id) references teloa_knowledge_items(owner_id,id));",
- "create or replace function teloa_reject_knowledge_copy_mutation() returns trigger language plpgsql as $$ begin raise exception 'knowledge copy provenance and receipts are immutable'; end $$;",
+ `create or replace function teloa_reject_knowledge_copy_mutation() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+  raise exception 'knowledge copy provenance and receipts are immutable'; end $$;`,
  "drop trigger if exists teloa_knowledge_copies_immutable on teloa_knowledge_copies;",
  "create trigger teloa_knowledge_copies_immutable before update or delete on teloa_knowledge_copies for each row execute function teloa_reject_knowledge_copy_mutation();"
 ].join('\n'))}
