@@ -17,6 +17,7 @@ import { AtomicSkillImport } from './AtomicSkillImport.js'
 import { MarketResourceCatalog, emptyMarketResourceFilters, type MarketResourceFilters } from './MarketResourceCatalog.js'
 import { IndustryExport } from './IndustryExport.js'
 import { IndustryUpdatePreview, type IndustryReviewProps } from './IndustryUpdatePreview.js'
+import {IndustryUpgradeRecovery} from './IndustryUpgradeRecovery.js'
 import { IndustryReferences } from './IndustryReferences.js'
 import { IndustryLoadForm } from './IndustryLoadForm.js'
 import type { IndustryLoadApi,IndustryLoadCreateInput,IndustryLoadRecord } from './industry-load-api.js'
@@ -382,7 +383,9 @@ function MarketCatalog(props:MarketProps&{runtime:MarketSkillRuntime;runtimeChan
     }catch(error){setError(localizeWorkError(locale,error))}
   }
   const resourceDrawer=primaryView&&inlineSelectedId&&resourceSelectedRow&&resourceKinds?.length?<ContextDrawer title={localizedMarketResourceEntryTitle(resourceSelectedRow,locale)} close={()=>selectResource(undefined)} className={css.detailDrawer??''}><MarketResourceCatalog detailOnly hideTitle filters={resourceFilters} onFiltersChange={setResourceFilters} items={currentCatalog} kind={atomicCategory==='agent'?'role':atomicCategory==='skill'?'skill':'resource'} resourceKinds={resourceKinds} query={query} hideQuery selectedId={resourceSelectedRow.key} detailOpen onSelectedChange={selectResource} open={openResourceItem} runtime={props.runtime} openInstallation={id=>props.installations.open('skill:'+id)}/></ContextDrawer>:null
-  const itemDrawer=item?<ContextDrawer title={localizedMarketItemCopy(item,locale).title} close={()=>{open();setResourceDetailOpen(false);rememberNavigation({selectedId:lastSelectedId,mobileLayer:'list'})}} className={css.detailDrawer??''}><MarketDetail key={draft?.id||item.id} {...props} item={item} draft={draft} contentReadFailed={!!item.contentStorage&&detailReadFailed===item.contentStorage.contentId} back={()=>{const selected=resourceSelectedKey?marketResourceIndex(currentCatalog).find(row=>row.key===resourceSelectedKey):undefined,showSummary=!!selected&&(!selected.itemId||selected.status==='conflict');open();setResourceDetailOpen(showSummary);rememberNavigation({selectedId:resourceSelectedKey??lastSelectedId,mobileLayer:showSummary?'detail':solutionCategory?'category':'list'})}}/></ContextDrawer>:null
+  const upgradeRecovery=<IndustryUpgradeRecovery api={props.industryLoads.api}
+   onRecovered={result=>props.industryReview?.onUpgradeRecovered?.(result)??props.industryReview?.refreshLoads?.()??Promise.resolve()}/>
+  const itemDrawer=item?<ContextDrawer title={localizedMarketItemCopy(item,locale).title} close={()=>{open();setResourceDetailOpen(false);rememberNavigation({selectedId:lastSelectedId,mobileLayer:'list'})}} className={css.detailDrawer??''}>{upgradeRecovery}<MarketDetail key={draft?.id||item.id} {...props} item={item} draft={draft} contentReadFailed={!!item.contentStorage&&detailReadFailed===item.contentStorage.contentId} back={()=>{const selected=resourceSelectedKey?marketResourceIndex(currentCatalog).find(row=>row.key===resourceSelectedKey):undefined,showSummary=!!selected&&(!selected.itemId||selected.status==='conflict');open();setResourceDetailOpen(showSummary);rememberNavigation({selectedId:resourceSelectedKey??lastSelectedId,mobileLayer:showSummary?'detail':solutionCategory?'category':'list'})}}/></ContextDrawer>:null
   // 新入口按用户想创建的对象分层；兼容的文件格式只在导入内按需选择。
   const fromCreateMenu=(action:()=>void)=>{importMenuRef.current?.querySelector('summary')?.focus();setImportMenuOpen(false);action()}
   const createTemplate=(kind:MarketTemplateKind)=>fromCreateMenu(()=>{setCreationVisited(current=>current.includes(kind)?current:[...current,kind]);setCreationKind(kind)})
@@ -391,6 +394,7 @@ function MarketCatalog(props:MarketProps&{runtime:MarketSkillRuntime;runtimeChan
     {/* 1.0 页头（设计稿 10）：标题与一句说明；右侧「已添加 · N」为文字入口，「创建」为主按钮并展开创建或导入菜单。「我的应用与技能」在页头作为次要入口。 */}
     <header className={css.pageHeader}><div><h1>{t('market.title')}</h1><p className={css.subtitle}>{t('market.subtitle')}</p></div><div className={css.headerActions}>{categoryState.openSettings&&<button type="button" onClick={categoryState.openSettings}>{t('market.categories.configure')}</button>}<button type="button" className={css.addedBadge} aria-pressed={primaryView==='apps'&&appsView.mine} onClick={()=>{setAppsView(current=>({...current,mine:true}));selectKind('apps',{appsMine:true,appsCategory:appsView.category})}}>{t('market.apps.mineTitle')}</button><button type="button" className={css.addedBadge} onClick={()=>selectKind('intents')}>{t('market.addedCount',{count:addedCount})}</button>{kind!=='intents'&&!inDetail&&importTools}</div></header>
     {!!categoryState.error&&<p role="alert">{t('market.categories.refreshFailed')}<button type="button" onClick={()=>void categoryState.api?.refresh().catch(()=>{})}>{t('common.retry')}</button></p>}
+    {!item&&upgradeRecovery}
     {/* 团队优先；窄屏采用同一组资源类型的原生选择器。 */}
     <MarketModuleNavigation kind={kind} select={selectKind}/>
     {!primaryView&&kind!=='intents'&&kind!=='skill'&&<h2 className={css.secondaryTitle}>{marketCategoryLabel(t,atomicCategory)}</h2>}

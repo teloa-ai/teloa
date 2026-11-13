@@ -46,6 +46,7 @@ export function TeamConfigurationRestore({api,comparison,changed,prepareResource
   catch(error){patch({error:localizeWorkError(locale,error),confirmed:false})}finally{if(active.current===origin){inFlight.current=false;patch({busy:false})}}
  }
  const mine=pending?.scope===scope&&pending.version===version,blocked=!!state.preview?.blockers.length,pauses=[...new Set([...(state.preview?.employees??[]),...(state.preview?.applicationConfiguration?.employees??[])].filter(e=>e.pause).map(e=>e.roleId))]
+ const skillVersions=state.preview?.packageLayout?.skillVersions??state.preview?.skillVersions
  const employeeName=(roleId:string)=>'employees'in comparison.target.snapshot?comparison.target.snapshot.employees.find(e=>e.roleId===roleId)?.definition.name??roleId:roleId
  return <section className={css.restore} aria-label={t('teamConfiguration.restore.title')}>
   <h4>{t('teamConfiguration.restore.title')}</h4>
@@ -76,7 +77,7 @@ export function TeamConfigurationRestore({api,comparison,changed,prepareResource
     <TeamRestoredRemoteServices key={state.preview.previewHash+':remote'} scope={scope} snapshot={previewComparison.target.snapshot}/>
     {state.preview.packageLayout&&<PackageRestoration key={state.preview.previewHash+':packages'} value={state.preview.packageLayout} comparison={previewComparison}/>}
     {state.preview.packageLayout?.applicationVersions&&<PackageApplicationVersions key={state.preview.previewHash+':package-applications'} value={state.preview.packageLayout.applicationVersions}/>}
-    {state.preview.packageLayout?.skillVersions&&<PackageSkillVersions key={state.preview.previewHash+':package-skills'} value={state.preview.packageLayout.skillVersions}/>}
+    {skillVersions&&<PackageSkillVersions key={state.preview.previewHash+':package-skills'} value={skillVersions}/>}
     {state.preview.packageLayout?.knowledgeVersions&&<PackageKnowledgeVersions key={state.preview.previewHash+':package-knowledge-versions'} value={state.preview.packageLayout.knowledgeVersions}/>}
     {state.preview.skillAdoptions&&<SkillRestoration key={state.preview.previewHash+':skills'} value={state.preview.skillAdoptions}/>}
     {state.preview.packageKnowledgeAdoptions&&<PackageKnowledgeRestoration key={state.preview.previewHash+':package-knowledge'} value={state.preview.packageKnowledgeAdoptions}/>}

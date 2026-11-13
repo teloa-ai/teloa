@@ -13,6 +13,7 @@ import {readKnowledgeAdoptionPreview,knowledgeAdoptionKey,type KnowledgeAdoption
 import {readTeamConfigurationRestoreApplications,type TeamConfigurationRestoreApplications} from './team-configuration-application-restore.ts'
 import {readApplicationAdoptionEffect,applicationAdoptionKey,type ApplicationAdoptionEffect} from './application-adoptions.ts'
 import {readTeamPackageRestoration,materializeTeamPackageRestoration,teamPackageRestorationNeedsResourceWrites,teamPackageApplicationRestoreKeys,teamPackageSkillRestoreKeys,teamPackageKnowledgeRestoreKeys,teamPackageInstanceRestoreKeys,type TeamPackageRestoration} from './team-configuration-package-restore.ts'
+import {readTeamPackageSkillVersions,type TeamPackageSkillVersions} from './team-configuration-package-skills.ts'
 
 export const teamConfigurationRestoreSelectionLimit=10000
 export type TeamConfigurationRestoreRequest={scope:string;version:number;selection?:string[]}
@@ -22,7 +23,7 @@ export type TeamConfigurationRestoreBlocker={layer:TeamConfigurationLayer;key:st
 export type TeamConfigurationRestoreEmployee={roleId:string;version:number;state:'active'|'paused'|'retired';pause:boolean}
 export type TeamConfigurationRestoreBusiness={currentVersion:number;targetVersion:number;dataRevision:string;changes:BusinessConfigurationPreviewResponse['changes'];impact:BusinessTemplateUpgradeImpact;synchronization?:BusinessSyncBaselinePlan}
 export type TeamConfigurationRestoreKnowledge={roleId:string;originResourceId:string;resourceId:string;revision:number;available:boolean;stateHash:string}
-export type TeamConfigurationRestorePreview={selection?:string[];automationConfiguration?:TeamConfigurationRestoreAutomations;comparison:TeamConfigurationComparison;employees:TeamConfigurationRestoreEmployee[];businessConfiguration?:TeamConfigurationRestoreBusiness;skillAdoptions?:SkillAdoptionPreview[];knowledgeSelections?:TeamConfigurationRestoreKnowledge[];packageKnowledgeAdoptions?:KnowledgeAdoptionPreview[];applicationConfiguration?:TeamConfigurationRestoreApplications;applicationAdoptions?:ApplicationAdoptionEffect[];packageLayout?:TeamPackageRestoration;blockers:TeamConfigurationRestoreBlocker[];previewHash:string}
+export type TeamConfigurationRestorePreview={selection?:string[];automationConfiguration?:TeamConfigurationRestoreAutomations;comparison:TeamConfigurationComparison;employees:TeamConfigurationRestoreEmployee[];businessConfiguration?:TeamConfigurationRestoreBusiness;skillAdoptions?:SkillAdoptionPreview[];skillVersions?:TeamPackageSkillVersions;knowledgeSelections?:TeamConfigurationRestoreKnowledge[];packageKnowledgeAdoptions?:KnowledgeAdoptionPreview[];applicationConfiguration?:TeamConfigurationRestoreApplications;applicationAdoptions?:ApplicationAdoptionEffect[];packageLayout?:TeamPackageRestoration;blockers:TeamConfigurationRestoreBlocker[];previewHash:string}
 export type TeamConfigurationRestoreReceipt={ownerId:string;request:TeamConfigurationRestoreConfirm;target:TeamConfigurationRevision;result:TeamConfigurationRevision;base:{revisionHash:string|null;snapshotHash:string};selectionBase?:TeamConfigurationRevision;packageLayout?:{base:TeamConfigurationRevision;plan:TeamPackageRestoration};pausedRoleIds:string[];receiptHash:string}
 const bad=()=>new WorkError('teloa/invalid-input','团队配置恢复记录不完整。')
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
@@ -45,7 +46,7 @@ export function readTeamConfigurationRestoreConfirm(value:unknown):TeamConfigura
  return {...request,requestId,previewHash}
 }
 export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigurationRestorePreview{
- const row=exact(value,['comparison','employees','blockers','previewHash'],['businessConfiguration','skillAdoptions','knowledgeSelections','packageKnowledgeAdoptions','applicationConfiguration','applicationAdoptions','packageLayout','automationConfiguration','selection']),historical=readTeamConfigurationComparison(row.comparison)
+ const row=exact(value,['comparison','employees','blockers','previewHash'],['businessConfiguration','skillAdoptions','skillVersions','knowledgeSelections','packageKnowledgeAdoptions','applicationConfiguration','applicationAdoptions','packageLayout','automationConfiguration','selection']),historical=readTeamConfigurationComparison(row.comparison)
  const selection=Object.hasOwn(row,'selection')?readSelection(row.selection):undefined,comparison=selectedTeamConfigurationComparison(historical,selection)
  const packageLayout=Object.hasOwn(row,'packageLayout')?readTeamPackageRestoration(row.packageLayout,comparison.current,comparison.target.snapshot):undefined
  const automationDifferences=automationRestorationDifferences(comparison,packageLayout),automationConfiguration=row.automationConfiguration===undefined?undefined:readTeamConfigurationRestoreAutomations(row.automationConfiguration,comparison,packageLayout)
@@ -64,6 +65,13 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
   if(businessConfiguration.impact.blocked&&!blockers.some(b=>b.key===difference.key&&b.code==='business-data-incompatible')||((businessConfiguration.impact.newSourceRequirements.length&&!businessConfiguration.synchronization)||businessConfiguration.impact.fields.some(field=>field.reason==='changed-source'))&&!blockers.some(b=>b.key===difference.key&&b.code==='business-source-change'))throw bad()
  }
  const preparedSkills=teamPackageSkillRestoreKeys(packageLayout);let skillAdoptions:SkillAdoptionPreview[]|undefined
+ let skillVersions:TeamPackageSkillVersions|undefined
+ if(Object.hasOwn(row,'skillVersions')){
+  if(packageLayout||Object.hasOwn(row,'skillAdoptions')||comparison.differences.some(d=>d.layer==='package-layout')||
+   !comparison.differences.some(d=>d.layer==='skill-adoptions'&&d.action!=='replace'))throw bad()
+  skillVersions=readTeamPackageSkillVersions(row.skillVersions,comparison.current,comparison.target.snapshot,[],[])
+  for(const version of [...skillVersions.before,...skillVersions.after])preparedSkills.add('skill-adoptions:'+skillAdoptionKey(version))
+ }
  if(Object.hasOwn(row,'skillAdoptions')){
   if(!Array.isArray(row.skillAdoptions)||!row.skillAdoptions.length||row.skillAdoptions.length>100)throw bad()
   skillAdoptions=row.skillAdoptions.map(readSkillAdoptionPreview)
@@ -123,7 +131,7 @@ export function readTeamConfigurationRestorePreview(value:unknown):TeamConfigura
  if(!!packageLayout?.dataImpact?.impact.blocked!==blockers.some(b=>b.code==='package-data-incompatible'))throw bad()
  const preparedInstances=teamPackageInstanceRestoreKeys(comparison.current,comparison.target.snapshot,packageLayout)
  for(const difference of [...comparison.differences,...automationDifferences])if(!(difference.layer==='automation-definitions'&&automationConfiguration?.plans.some(p=>'automation-definitions:'+p.planId===difference.key)||difference.layer==='package-layout'&&packageWrites||difference.layer==='package-instances'&&preparedInstances.has(difference.key)||difference.layer==='knowledge-adoptions'&&preparedKnowledge.has(difference.key)||difference.layer==='application-adoptions'&&preparedApplications.has(difference.key)||difference.layer==='skill-adoptions'&&preparedSkills.has(difference.key)||difference.layer==='application-connections'&&applicationConfiguration?.keys.includes(difference.key)||difference.action==='replace'&&(difference.layer==='employee-definitions'||difference.layer==='business-configuration'&&businessConfiguration||difference.layer==='skill-adoptions'&&preparedSkills.has(difference.key)||difference.layer==='knowledge-adoptions'&&preparedKnowledge.has(difference.key)||difference.layer==='application-connections'&&applicationConfiguration?.keys.includes(difference.key)))&&!blockers.some(b=>b.key===difference.key))throw bad()
- return {comparison:historical,...selection?{selection}:{},employees,...automationConfiguration?{automationConfiguration}:{},...businessConfiguration?{businessConfiguration}:{},...skillAdoptions?{skillAdoptions}:{},...knowledgeSelections?{knowledgeSelections}:{},...packageKnowledgeAdoptions?{packageKnowledgeAdoptions}:{},...applicationConfiguration?{applicationConfiguration}:{},...applicationAdoptions?{applicationAdoptions}:{},...packageLayout?{packageLayout}:{},blockers,previewHash:row.previewHash}
+ return {comparison:historical,...selection?{selection}:{},employees,...automationConfiguration?{automationConfiguration}:{},...businessConfiguration?{businessConfiguration}:{},...skillAdoptions?{skillAdoptions}:{},...skillVersions?{skillVersions}:{},...knowledgeSelections?{knowledgeSelections}:{},...packageKnowledgeAdoptions?{packageKnowledgeAdoptions}:{},...applicationConfiguration?{applicationConfiguration}:{},...applicationAdoptions?{applicationAdoptions}:{},...packageLayout?{packageLayout}:{},blockers,previewHash:row.previewHash}
 }
 export function readTeamConfigurationRestoreReceipt(value:unknown):TeamConfigurationRestoreReceipt{
  const row=exact(value,['ownerId','request','target','result','base','pausedRoleIds','receiptHash'],['packageLayout','selectionBase']),request=readTeamConfigurationRestoreConfirm(row.request),target=readTeamConfigurationRevision(row.target),result=readTeamConfigurationRevision(row.result),base=exact(row.base,['revisionHash','snapshotHash'])

@@ -76,7 +76,7 @@ export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:In
 /** `domain` 是市场行业归类；`scope`/`space.scope` 是这次加载所属的业务范围标签，不再是 `space-<id>`。 */
 export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:IndustryLoadItem[];relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;standaloneResourceId?:string;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
 export type IndustryLoadPage={items:IndustryLoadRecord[]}
-type UpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
+type UpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord;historical?:true}
 type ConnectorAdoptionTransaction={db:PoolClient;scope:string;outer:TeamConfigurationChangeSet}
 type UpgradeSpec={
  loadId:string;candidateContentId:string;expectedMappingHash:string;choices:IndustryUpdateChoices;
@@ -1164,7 +1164,7 @@ export class IndustryLoadService{
    try{superseded=await this.read(db,ownerId,receipt.load_id as string);successor=await this.read(db,ownerId,receipt.successor_load_id as string)}catch{throw corrupt()}
    if(transaction&&superseded.scope!==transaction.scope)throw new WorkError('teloa/forbidden','只能恢复当前业务的升级回执。')
    if(superseded.id.toLowerCase()!==loadId||superseded.status!=='superseded'||successor.upgrade?.loadId.toLowerCase()!==loadId)throw corrupt()
-   return {superseded,successor}
+   return {superseded,successor,...successor.status!=='active'?{historical:true}:{}}
   }
   const replaySaved=async()=>{
    if(!requestId)return

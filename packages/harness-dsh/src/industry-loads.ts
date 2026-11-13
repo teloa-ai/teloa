@@ -78,7 +78,7 @@ function read(value:unknown,owner:string):IndustryLoadRecord{
  }catch{throw invalid()}
 }
 
-export type IndustryLoadUpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord}
+export type IndustryLoadUpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord;historical?:true}
 export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>,reconcileNativeWork?:(request:IndustryUnloadRequest,signal:AbortSignal)=>Promise<number>,requireComparison=false){
  return async(method:string,payload:unknown,signal?:AbortSignal,management?:ResourceManagementAuthorization):Promise<IndustryLoadRecord|IndustryLoadPage|IndustryLoadUpgradeResult|IndustryUpgradePreview|IndustryUnloadCancellation|IndustryConnectorCandidates|IndustryConnectorPreview|{digest:string;documents:unknown[]}>=>{
   if(!text(owner,128))throw new WorkError('teloa/forbidden','需要有效的本人身份。')
@@ -180,15 +180,16 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>,r
    if(input.configurationReview!==undefined)readIndustryConfigurationReviewRequest(input.configurationReview)
    const connector=input.connectorAdoption===undefined?undefined:readIndustryConnectorAdoption(input.connectorAdoption)
    const service=await get()
-   const result=exact(requireComparison?await service.upgrade(owner,payload,undefined,true):await service.upgrade(owner,payload),['superseded','successor'])
+   const result=exact(requireComparison?await service.upgrade(owner,payload,undefined,true):await service.upgrade(owner,payload),['superseded','successor','historical'])
    const superseded=read(result.superseded,owner),successor=read(result.successor,owner)
-   // 继任链必须闭合：旧加载已被替代、继任加载仍在生效、升级血缘指回旧加载且落在同一业务空间。
+   // 原请求回执仍指向当次建立的加载，即使它已经再次升级或归档。
    if(superseded.id.toLowerCase()!==input.loadId.toLowerCase()||superseded.status!=='superseded')throw invalid()
-   if(!connector&&successor.status!=='active'||successor.contentId.toLowerCase()!==input.candidateContentId.toLowerCase())throw invalid()
+   if(Object.hasOwn(result,'historical')&&(result.historical!==true||successor.status==='active'))throw invalid()
+   if(!connector&&successor.status!=='active'&&result.historical!==true||successor.contentId.toLowerCase()!==input.candidateContentId.toLowerCase())throw invalid()
    if(connector&&(successor.contentId!==superseded.contentId||successor.contentHash!==superseded.contentHash||
     successor.templateVersion!==superseded.templateVersion||successor.upgrade?.diffDigest!==connector.previewHash))throw invalid()
    if(successor.upgrade?.loadId.toLowerCase()!==superseded.id.toLowerCase()||successor.upgrade.templateVersion!==superseded.templateVersion||successor.space.id.toLowerCase()!==superseded.space.id.toLowerCase())throw invalid()
-   return {superseded,successor}
+   return {superseded,successor,...result.historical===true?{historical:true}:{}}
   }
   throw new WorkError('teloa/invalid-input','不支持的行业加载操作。')
  }

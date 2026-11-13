@@ -110,6 +110,7 @@ test('市场整包升级比较实际采用，处理依赖与并发后沿用员�
  const browserContent=(source:typeof before)=>({id:source.content.id,files:source.files})
  await writeFile(join(temp,'fixture.tsx'),`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
 import {IndustryUpdatePreview} from '${client}IndustryUpdatePreview.tsx';import {createIndustryLoadApi} from '${client}industry-load-api.ts';
+import {IndustryUpgradeRecovery} from '${client}IndustryUpgradeRecovery.tsx';
 import {readIndustryDirectory} from '${client}industry-directory.ts';
 import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';
 const record=${JSON.stringify(load)},context={industryRoles:${JSON.stringify((await employees.list(owner,{})).items)},tasks:[],plans:[]};
@@ -122,11 +123,11 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
 const api=createIndustryLoadApi(call,undefined,undefined,journal),snapshot={locale:'zh-CN',dshLocale:'zh',revision:1};
 const i18n={t:(key,params)=>translateMessage('zh-CN',key,params),getSnapshot:()=>snapshot,subscribe:()=>()=>{}};
 Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
- function App(){const [records,setRecords]=useState([record]);return <I18nProvider runtime={i18n}><main>
+ function App(){const [records,setRecords]=useState([record]),[,refresh]=useState(0);return <I18nProvider runtime={i18n}><main>
+  <IndustryUpgradeRecovery api={api} onRecovered={async receipt=>setRecords([receipt.successor])}/>
   <IndustryUpdatePreview item={candidate} items={[baseline,candidate]} spaces={[]} context={context} loads={records}
    previewUpgrade={api.previewUpgrade} rolesReady={true} rolesFailed={false} refreshRoles={()=>{}} open={()=>{}}
-   upgrade={async input=>setRecords([(await api.upgrade(input)).successor])}/>
-  <button type="button" onClick={async()=>setRecords([(await api.recoverUpgrade()).successor])}>核对原升级请求</button>
+   upgrade={async input=>{try{setRecords([(await api.upgrade(input)).successor])}finally{refresh(value=>value+1)}}}/>
  </main></I18nProvider>}
  createRoot(document.getElementById('root')).render(<App/>);
 }).catch(error=>{document.body.textContent=error.message;throw error});`)
@@ -217,10 +218,12 @@ Promise.all(sources.map(parse)).then(([baseline,candidate])=>{
  await knowledgeReview.getByRole('button',{name:'确认归档并继续',exact:true}).click()
  await page.getByRole('alert').waitFor()
  assert.equal(requests.length,1,JSON.stringify(rejections))
+ await page.getByRole('region',{name:'上次整包升级待核对'}).waitFor()
  await page.reload()
  const [ack]=await Promise.all([page.waitForResponse((response:any)=>response.request().postDataJSON()?.endpoint==='industry-loads/upgrade'),
   page.getByRole('button',{name:'核对原升级请求',exact:true}).click()])
  const receipt=await ack.json();assert.equal(receipt.ok,true,JSON.stringify(receipt))
+ await page.getByText('已核对「日志核对团队」2.0.0 的升级结果。',{exact:true}).waitFor()
  await workspace.selectOption(receipt.value.successor.id)
  await page.getByText('模板版本已更新，请核对准备清单',{exact:true}).waitFor()
  assert.deepEqual(requests[0],requests[1])

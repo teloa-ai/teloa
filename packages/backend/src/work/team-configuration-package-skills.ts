@@ -49,8 +49,8 @@ export async function preparePackageSkills(db:PoolClient,owner:string,comparison
 }
 
 /** 只替换采用关系；旧工件由团队历史和运行引用保留，不改全局选择、启停或员工授权。 */
-export async function applyPackageSkills(db:PoolClient,owner:string,plan:TeamPackageRestoration,prepared:PreparedPackageSkills):Promise<void>{
- const before=new Map(prepared.before.map(s=>[skillAdoptionKey(s),s])),mapped=new Map(plan.restored.flatMap(p=>p.items.map(i=>[p.sourceLoadId+':'+i.sourceItemId,{loadId:p.loadId,itemInstanceId:i.itemInstanceId}] as const))),after=new Map(prepared.after.map(s=>[skillAdoptionKey(s),s]))
+export async function applyPackageSkills(db:PoolClient,owner:string,restored:TeamPackageRestoration['restored'],prepared:PreparedPackageSkills):Promise<void>{
+ const before=new Map(prepared.before.map(s=>[skillAdoptionKey(s),s])),mapped=new Map(restored.flatMap(p=>p.items.map(i=>[p.sourceLoadId+':'+i.sourceItemId,{loadId:p.loadId,itemInstanceId:i.itemInstanceId}] as const))),after=new Map(prepared.after.map(s=>[skillAdoptionKey(s),s]))
  const removed=prepared.before.filter(s=>!after.has(skillAdoptionKey(s))),changed=prepared.after.filter(s=>!mapped.has(skillAdoptionKey(s))&&before.has(skillAdoptionKey(s))),added=prepared.after.filter(s=>mapped.has(skillAdoptionKey(s))||!before.has(skillAdoptionKey(s)))
  for(let offset=0;offset<removed.length;offset+=100){const batch=removed.slice(offset,offset+100),deleted=await db.query('delete from teloa_skill_install_usages u using unnest($2::uuid[],$3::uuid[],$4::uuid[]) i(load,item,revision) where u.owner_id=$1 and u.load_id=i.load and u.item_instance_id=i.item and u.adoption_revision=i.revision',[owner,batch.map(s=>s.loadId),batch.map(s=>s.itemInstanceId),batch.map(s=>s.revision)]);if(deleted.rowCount!==batch.length)throw conflict()}
  const records=(batch:Adoption[])=>batch.map(s=>{const id=mapped.get(skillAdoptionKey(s))??s;return {load:id.loadId,item:id.itemInstanceId,installation:s.installationId,digest:hash([owner,id.loadId,id.itemInstanceId,s.installationId]),revision:randomUUID(),expected:before.get(skillAdoptionKey(s))?.revision??null}})

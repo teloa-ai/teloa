@@ -232,7 +232,7 @@ export class TeamPackageRestorationPlanner{
    const mapped=new Map(plan.restored.flatMap(r=>r.items.map(i=>[r.sourceLoadId+':'+i.sourceItemId,{loadId:r.loadId,itemInstanceId:i.itemInstanceId}] as const))),changes=prepared.applications.changes.map(c=>({...c,...mapped.get(c.loadId+':'+c.itemInstanceId)}))
    for(let i=0;i<changes.length;i+=100)await writeApplicationAdoptions(db,owner,changes.slice(i,i+100),now)
   }
-  if(prepared.skills)await applyPackageSkills(db,owner,plan,prepared.skills)
+  if(prepared.skills)await applyPackageSkills(db,owner,plan.restored,prepared.skills)
   if(prepared.knowledge)await applyPackageKnowledge(db,owner,plan,prepared.knowledge,now)
   if(prepared.instanceAdoptions)await applyPackageInstanceAdoptions(db,owner,prepared.instanceAdoptions,now)
   if(prepared.automations)await this.automations.applyInTransaction(db,owner,prepared.automations,requestId,now)

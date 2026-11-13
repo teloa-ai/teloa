@@ -66,6 +66,25 @@ test('升级只提交五个字段，换目标先核对原请求，回包不自�
  ])await assert.rejects(createIndustryLoadApi(async()=>bad).upgrade(input),/不一致|格式不正确/)
 })
 
+test('升级请求先确认本地记录可读，另一页写入的请求不会被覆盖或清理',async()=>{
+ let raw:string|null=null,writable=false,clearable=false,calls=0
+ const journal={read:()=>raw,write:(value:string)=>{if(writable)raw=value},clear:()=>{if(clearable)raw=null}}
+ const api=createIndustryLoadApi(async()=>{calls++;return {superseded,successor}},undefined,undefined,journal)
+ await assert.rejects(api.upgrade(input),{code:'teloa/recovery-write-failed'})
+ assert.equal(calls,0);assert.deepEqual(api.upgradePending(),input)
+ writable=true
+ await assert.rejects(api.recoverUpgrade(),{code:'teloa/recovery-clear-failed'})
+ const original=journal.read()
+ assert.ok(original);assert.equal(calls,1)
+ raw=original.replace(requestId,spaceId)
+ await assert.rejects(api.recoverUpgrade(),{code:'teloa/conflict'})
+ assert.throws(()=>api.discardUpgrade(),{code:'teloa/conflict'})
+ assert.equal(calls,1);assert.match(journal.read()!,new RegExp(spaceId))
+ raw=original;clearable=true
+ assert.deepEqual(await api.recoverUpgrade(),{superseded,successor})
+ assert.equal(calls,2);assert.equal(raw,null)
+})
+
 const file=(path:string,text:string)=>{const bytes=new TextEncoder().encode(text);return {path,size:bytes.length,read:async()=>bytes}}
 async function source(body='# 原手册',version='1.0.0'){
  const manifest={format:'teloa.business-package/v2',id:'research',title:'研究模板',version,domain:'general',description:'研究资料',resources:[{id:'guide',kind:'knowledge',title:'手册',version:'1.0.0',required:true,source:{kind:'local',path:'guide.md'}}],relations:[],entrypoints:[]}

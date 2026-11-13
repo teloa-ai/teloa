@@ -20,7 +20,7 @@ import {AgentRegistry} from '@deepseek-ai/dsh-agent'
 import {AgentLoop} from '@deepseek-ai/dsh-agent-loop'
 import {SessionProjectionRegistry} from '@deepseek-ai/dsh-session-projection'
 import type {FileSystem} from '@deepseek-ai/dsh-fs'
-import {WorkError,applicationGrantRule,applicationCallAllowed,applicationCallToolName,industryConnectorAdoptionChoices} from '@teloa/contract'
+import {WorkError,applicationGrantRule,applicationCallAllowed,applicationCallToolName,industryConnectorAdoptionChoices,readIndustryApplicationUpgradePreview} from '@teloa/contract'
 import {
  MarketContentStore,normalizeMarketSourceTrust,IndustryLoadService,createIndustryLoadSource,BusinessSpaceService,BusinessScopeService,
  BusinessSkillEditService,SkillAdoptionService,SkillInstallSource,SkillInstallationService,initializeTeloaDatabase,IndustryRoleService,IndustryRoleSource,RoleService,
@@ -31,6 +31,9 @@ import {
  TeamConfigurationRestoreService,TeamPackageRestorationPlanner,type TeamConfigurationRestoreAuthority,
  BusinessTaskService,IndustryPlanSource,IndustryWorkSource,TaskService,TaskRunService,ObjectConversationService,validateApplicationGrants,
 } from '@teloa/backend'
+import {EmployeeKnowledgeService} from '../../backend/src/capabilities/employee-knowledge.ts'
+import {MarkdownKnowledgeService} from '../../backend/src/capabilities/markdown-knowledge.ts'
+import {TeamKnowledgeConfigurationRestore} from '../../backend/src/work/team-configuration-knowledge-restore.ts'
 import {SkillSelectionService} from '../../backend/src/market/skill-selection-changes.ts'
 import {SkillAvailabilityService} from '../../backend/src/market/skill-availability.ts'
 import {ManagedSkillFiles} from '../src/managed-skill-files.ts'
@@ -837,7 +840,7 @@ test('整包加载使用实际业务范围和事务提交授权，迟到撤权�
  assert.deepEqual((await loads.list(owner,{},scope)).items.map(item=>item.scope),[scope,scope])
 })
 
-test('业务对话批量切换及恢复应用和知识，页面读到同批回执，新旧任务使用各自版本',{timeout:60_000},async t=>{
+test('业务对话批量切换应用和知识，整包升级后从团队历史往返恢复实际组合',{timeout:60_000},async t=>{
  const e=await fixture(t),{ctx,owner,market,loads}=e,scope='release-operations'
  const actor={ownerId:owner,scopeIds:[scope],kind:'human' as const}
  const sources=new IndustryReferenceCatalog(pool,market,loads),resources=new ResourceService(pool,sources,identity)
@@ -845,7 +848,7 @@ test('业务对话批量切换及恢复应用和知识，页面读到同批回�
  const library=new MarketLibraryService(pool,market,identity),roles=new RoleService(pool,identity)
  const spaces=new BusinessSpaceService(pool,identity)
  const file=(path:string,body:string)=>({path,bytes:encoder.encode(body)})
- const pack=async(version:string)=>{
+ const publish=async(version:string)=>{
   const app={...applicationDefinition(),version,companionSkills:[]}
   const manifest={format:'teloa.business-package/v5',id:'release-team',identity:{namespace:'example.teams',name:'release-team'},
    title:'上线运营',version,scope,domain:scope,description:'应用和知识的固定采用测试',
@@ -854,10 +857,13 @@ test('业务对话批量切换及恢复应用和知识，页面读到同批回�
     {id:'guide',kind:'knowledge',identity:{namespace:'example.docs',name:'release-guide'},title:'上线指南',version,required:true,source:{kind:'local',path:'guide.md'}},
     {id:'analyst',kind:'role',identity:{namespace:'example.roles',name:'release-analyst'},title:'上线分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},
    ],relations:[{kind:'role-connection',from:'analyst',to:'logs'},{kind:'role-knowledge',from:'analyst',to:'guide'}],entrypoints:[]}
-  const {content}=await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:manifest.title},manifestPath:'teloa.json',
+  return (await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:manifest.title},manifestPath:'teloa.json',
    files:[file('teloa.json',JSON.stringify(manifest)),file('app.json',JSON.stringify(app)),file('guide.md','# 上线指南 '+version),
     file('role.json',JSON.stringify({format:'teloa.role/v1',kind:'employee',name:'上线分析员',duty:'检查日志',dataScope:'上线资料',executionScope:'运行已授权的搜索',runtimeConfig:{agentPresetId:'security-analyst'}}))],
-   references:[]})
+   references:[]})).content
+ }
+ const pack=async(version:string)=>{
+  const content=await publish(version)
   const installed=await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['logs','guide']})
   const space=await spaces.ensurePersonal(owner)
   const load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,
@@ -1017,6 +1023,7 @@ test('业务对话批量切换及恢复应用和知识，页面读到同批回�
  assert.equal(receipt.appliedBy.instructionId,instructionId)
  assert.equal(receipt.appliedBy.sessionId,agent.session.id)
  assert.equal(receipt.teamVersion,start.revision!.version+1)
+ const configuredRevision=(await current()).revision!
  assert.deepEqual((await pageApp.history(loadId)).items,[receipt.applicationAdoption])
  assert.deepEqual(await pageKnowledge.history(loadId),[receipt.knowledgeAdoption])
  const updated=await prepare()
@@ -1053,7 +1060,56 @@ test('业务对话批量切换及恢复应用和知识，页面读到同批回�
  assert.deepEqual(await history.current({ownerId:owner,scopeIds:['AppSec']},{scope:'AppSec'}),other)
  assert.deepEqual(await app.list(owner,{}),access)
  assert.equal(skillRefreshes,0)
+
+ const employeeKnowledge=new EmployeeKnowledgeService(pool,new MarkdownKnowledgeService(pool,e.root,'default',identity),resources,identity)
+ const restores=new TeamConfigurationRestoreService(pool,identity,roles,new RoleLifecycleService(pool,identity),{authorize:async()=>seal},
+  undefined,undefined,new TeamKnowledgeConfigurationRestore(employeeKnowledge,identity),knowledgeAdoptions,undefined,applications,
+  new TeamPackageRestorationPlanner(loads,market,undefined,knowledgeAdoptions,definitions))
+ const restoreHandler=createTeamConfigurationRestoreHandler(owner,async()=>[scope],async()=>restores)
+ let restoreJournal:string|null=null
+ const historyPage=createTeamConfigurationRestoreApi((endpoint,input)=>restoreHandler(endpoint,input,seal),owner,{
+  read:()=>restoreJournal,write:value=>{restoreJournal=value},clear:()=>{restoreJournal=null},
+ })
+ const restoreRevision=async(version:number)=>{
+  const preview=await historyPage.preview(scope,version)
+  assert.deepEqual(preview.blockers,[])
+  return historyPage.confirm(preview)
+ }
+ await restoreRevision(configuredRevision.version)
+ const candidate=await publish('3.0.0'),upgradeTarget={loadId,candidateContentId:candidate.id,expectedMappingHash:old.load.mappingHash}
+ const loadHandler=createIndustryLoadsHandler(owner,async()=>loads,undefined,true),loadPage=createIndustryLoadApi(loadHandler)
+ const commandUpgrade={...upgradeTarget,requestId:randomUUID(),comparisonDigest:(await loadPage.previewUpgrade(upgradeTarget)).digest,
+  choices:{resources:{logs:'keep' as const,guide:'keep' as const},roles:{},relations:'keep' as const,entrypoints:'keep' as const,positioning:'candidate' as const}}
+ let applicationDigest:string|undefined
+ await assert.rejects(loadHandler('industry-loads/upgrade',commandUpgrade),error=>{
+  assert.ok(error instanceof WorkError);assert.equal(error.details?.reason,'industry-application-adoption-review')
+  applicationDigest=readIndustryApplicationUpgradePreview(error.details?.applicationAdoptions).digest;return true
+ })
+ const upgraded=await loadPage.upgrade({...commandUpgrade,requestId:randomUUID(),applicationAdoptionDigest:applicationDigest!})
+ const peer=await loads.get(owner,{loadId:next.load.id})
+ const peerKnowledge=await knowledge.get(owner,{instanceId:(await knowledge.list(owner,{})).items.find(item=>item.loadId===peer.id)!.id})
+ const runs=[]
+ for(const [version,release,guide] of [[start.revision!.version,'1.0.0',old.guide],[configuredRevision.version,'2.0.0',next.guide]] as const){
+  const restored=await restoreRevision(version)
+  assert.equal(restored.target.version,version)
+  assert.ok(restored.packageLayout?.plan.applicationVersions?.after.length)
+  assert.ok(restored.packageLayout?.plan.knowledgeVersions?.after.length)
+  const restoredLoad=restored.result.snapshot.packages.find(pack=>pack.contentId===old.load.contentId)!
+  assert.notEqual(restoredLoad.loadId,upgraded.successor.id)
+  assert.equal((await applications.directory(actor,{loadId:restoredLoad.loadId})).items[0]!.current.definition.version,release)
+  assert.equal((await knowledgeAdoptions.directory(actor,{loadId:restoredLoad.loadId})).items[0]!.current.id,guide.id)
+  const retained=await loads.get(owner,{loadId:peer.id})
+  assert.deepEqual(retained,{...peer,space:{...peer.space,version:retained.space.version}})
+  assert.deepEqual(await knowledge.get(owner,{instanceId:peerKnowledge.id}),peerKnowledge)
+  assert.deepEqual(await history.current({ownerId:owner,scopeIds:['AppSec']},{scope:'AppSec'}),other)
+  const run=await prepare()
+  assert.equal(run.run.knowledge[0]?.text,'# 上线指南 '+release)
+  await run.execute()
+  assert.equal(calls.at(-1),'Bearer test-key-'+release)
+  runs.push(run)
+ }
+ assert.deepEqual(await app.list(owner,{}),access)
  const active=(await roles.get(owner,role.id))!
  await grantsService.change(owner,{roleId:role.id,expectedRoleVersion:active.version,action:'revoke',rules:[]})
- for(const run of [before,updated,after])await assert.rejects(run.execute)
+ for(const run of [before,updated,after,...runs])await assert.rejects(run.execute)
 })

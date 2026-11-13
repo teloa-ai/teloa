@@ -5,7 +5,7 @@ import {isIndustryManifest} from './industry-manifest.ts'
 import {useEffect,useState} from 'react'
 import {IndustryUpdateForm} from './IndustryUpdateForm.js'
 import {IndustryAutomaticUpdatePanel} from './IndustryAutomaticUpdatePanel.js'
-import type {IndustryLoadApi,IndustryLoadRecord,IndustryLoadUpgradeInput} from './industry-load-api.js'
+import type {IndustryLoadApi,IndustryLoadRecord,IndustryLoadUpgradeInput,IndustryLoadUpgradeResult} from './industry-load-api.js'
 import {compareIndustryUpdate, type IndustryUpdateContext, type IndustryUpdateDiff} from './industry-update.js'
 import type {MarketItem} from './market-preview.js'
 import type {BusinessScopeLabel} from './business-directory.js'
@@ -16,7 +16,7 @@ import {useI18n} from './i18n/provider.js'
 import css from './MarketPage.module.css'
 
 /** `loads` 是宿主里已持久化的加载记录：升级要提交到它上面，已保存的方案也从继任加载上读回。 */
-export type IndustryReviewProps={loads:readonly IndustryLoadRecord[];upgrade:(input:IndustryLoadUpgradeInput)=>Promise<void>;rolesReady:boolean;rolesFailed:boolean;refreshRoles:()=>void;context:IndustryUpdateContext;open:(kind:'role'|'task'|'plan',id:string)=>void;automaticUpdates?:IndustryLoadApi['automaticUpdates'];refreshLoads?:()=>Promise<unknown>}
+export type IndustryReviewProps={loads:readonly IndustryLoadRecord[];upgrade:(input:IndustryLoadUpgradeInput)=>Promise<void>;rolesReady:boolean;rolesFailed:boolean;refreshRoles:()=>void;context:IndustryUpdateContext;open:(kind:'role'|'task'|'plan',id:string)=>void;automaticUpdates?:IndustryLoadApi['automaticUpdates'];refreshLoads?:()=>Promise<unknown>;onUpgradeRecovered?:(result:IndustryLoadUpgradeResult)=>Promise<void>}
 
 const changeKeys={
   added:'market.industry.updatePreview.change.added',

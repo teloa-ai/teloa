@@ -46,6 +46,8 @@ import {executeApplicationCall} from '../../harness-dsh/src/application-tool.ts'
 import {createApplicationHttpTransport} from '../../harness-dsh/src/application-http.ts'
 import {createApplicationAdoptionHandler} from '../../harness-dsh/src/application-adoptions.ts'
 import {createApplicationAdoptionApi} from '../../client/ui-workbench/src/client/application-adoption-api.ts'
+import {createIndustryLoadsHandler} from '../../harness-dsh/src/industry-loads.ts'
+import {createIndustryLoadApi} from '../../client/ui-workbench/src/client/industry-load-api.ts'
 import {createTeamConfigurationRestoreHandler} from '../../harness-dsh/src/team-configuration-restore.ts'
 import {createTeamConfigurationRestoreApi} from '../../client/ui-workbench/src/client/team-configuration-restore-api.ts'
 
@@ -171,13 +173,38 @@ test('团队恢复最终授权失效时，应用采用与团队结果修订一�
 
 test('连续整包升级保留单独采用的版本，原批次恢复沿真实继任关系定位当前使用方',async()=>{
  const f=await fixture(),first=await f.change(),choices:IndustryUpdateChoices={resources:{'app-0':'keep','app-1':'keep'},roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'};let current=f.load
+ const handler=createIndustryLoadsHandler(f.owner,async()=>f.loads,undefined,true)
+ let journalText:string|null=null,firstSuccessor:typeof f.load|undefined,drop=true
+ const journal={read:()=>journalText,write:(value:string)=>{journalText=value},clear:()=>{journalText=null}}
+ const offline=createIndustryLoadApi(async(endpoint,payload)=>{
+  const response=await handler(endpoint,payload)
+  if(endpoint==='industry-loads/upgrade'&&drop&&'successor'in response){
+   drop=false;firstSuccessor=response.successor;throw Error('lost response')
+  }
+  return response
+ },undefined,undefined,journal)
+ const later=createIndustryLoadApi(handler)
  for(const version of ['3.0.0','4.0.0']){
-  const candidate=await f.importPackage(version),command={requestId:randomUUID(),loadId:current.id,candidateContentId:candidate.content.id,expectedMappingHash:current.mappingHash,choices};let review:ReturnType<typeof readIndustryApplicationUpgradePreview>|undefined
+  const candidate=await f.importPackage(version),target={loadId:current.id,candidateContentId:candidate.content.id,expectedMappingHash:current.mappingHash}
+  const command={...target,requestId:randomUUID(),choices,comparisonDigest:(await later.previewUpgrade(target)).digest}
+  let review:ReturnType<typeof readIndustryApplicationUpgradePreview>|undefined
   await assert.rejects(f.loads.upgrade(f.owner,command),error=>{assert.ok(error instanceof WorkError);assert.equal(error.details?.reason,'industry-application-adoption-review');review=readIndustryApplicationUpgradePreview(error.details!.applicationAdoptions);return true})
   assert.ok(review!.items.every(i=>i.current.definition.version==='2.0.0'&&i.target?.definition.version==='2.0.0'))
-  current=(await f.loads.upgrade(f.owner,{...command,applicationAdoptionDigest:review!.digest})).successor
+  const confirmed={...command,applicationAdoptionDigest:review!.digest}
+  if(version==='3.0.0'){
+   await assert.rejects(offline.upgrade(confirmed),/lost response/)
+   assert.ok(journalText);assert.ok(firstSuccessor);current=firstSuccessor
+  }else current=(await later.upgrade(confirmed)).successor
   assert.deepEqual(current.upgrade?.applicationAdoptions,review);assert.ok((await f.service.directory(f.actor,{loadId:current.id})).items.every(i=>i.original.definition.version===version&&i.current.definition.version==='2.0.0'))
  }
+ const beforeRecovery=await f.current()
+ const recovered=await createIndustryLoadApi(handler,undefined,undefined,journal).recoverUpgrade()
+ assert.equal(recovered.historical,true)
+ assert.equal(recovered.successor.id,firstSuccessor!.id)
+ assert.equal(recovered.successor.status,'superseded')
+ assert.equal(journalText,null)
+ assert.deepEqual(await f.current(),beforeRecovery)
+ assert.deepEqual((await f.loads.list(f.owner,{})).items.map(load=>load.id),[current.id])
  const restore:ApplicationAdoptionSource={kind:'restore',requestId:first.requestId},preview=await f.service.preview(f.actor,{source:restore});assert.ok(preview.changes.every(c=>c.loadId===current.id))
  await f.change(restore);assert.ok((await f.service.directory(f.actor,{loadId:current.id})).items.every(i=>i.current.definition.version==='1.0.0'));assert.equal((await f.service.history(f.actor,{loadId:current.id})).items.length,2)
  await assert.rejects(f.service.preview(f.actor,{source:restore}),{code:'teloa/version-conflict'})

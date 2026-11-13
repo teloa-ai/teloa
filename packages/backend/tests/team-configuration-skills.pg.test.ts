@@ -398,6 +398,71 @@ test('跨布局恢复可回到未准备技能的历史，去除采用而不删�
  const db=await pool.connect();try{await assert.rejects(resolveRoleIndustryRunSkillBindings(db,f.owner,f.scope,f.role.id,['restore-method']),{code:'teloa/dependency-unavailable'})}finally{db.release()}
 })
 
+test('同一包版本恢复到技能准备前后，保留同团队其他包的采用和原安装，原回执可跨后来恢复核对',async t=>{
+ const f=await fixture(t,1,true,'SOC',false,false,true)
+ const peerManifest={...f.manifest,format:'teloa.business-package/v5',purpose:'team',id:'peer-skills',
+  identity:{namespace:'example.teams',name:'peer-skills'},scope:f.scope,
+  resources:[{...f.manifest.resources.find(item=>item.kind==='skill')!,identity:{namespace:'example.methods',name:'restore-method'}}],relations:[]}
+ const peer=(await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),
+  source:{kind:'upload',name:'共享方法'},manifestPath:'teloa.json',files:[{path:'teloa.json',bytes:bytes(JSON.stringify(peerManifest))}],references:f.content.references})).content
+ const other=await f.loads.create(f.owner,{requestId:randomUUID(),contentId:peer.id,contentHash:peer.hash,
+  target:{kind:'existing',spaceId:f.load.space.id,expectedVersion:f.load.space.version}})
+ await f.install({kind:'industry',loadId:other.id,itemInstanceId:other.items[0]!.instanceId})
+ const item=f.load.items.find(item=>item.kind==='skill')!,selection=['skill-adoptions:'+f.load.id+':'+item.instanceId]
+ const before=(await f.current()).revision!,otherUsage=before.snapshot.skills.find(usage=>usage.loadId===other.id)!
+ const handler=createTeamConfigurationRestoreHandler(f.owner,async()=>[f.scope],async()=>f.service)
+ let raw:string|null=null,drop=false
+ const journal={read:()=>raw,write:(value:string)=>{raw=value},clear:()=>{raw=null}}
+ const call=async(endpoint:string,input:unknown)=>{
+  const result=await handler(endpoint,input,f.seal)
+  if(endpoint.endsWith('/confirm')&&drop){drop=false;throw Error('lost response')}
+  return result
+ }
+ const api=createTeamConfigurationRestoreApi(call,f.owner,journal)
+ const stale=await api.preview(f.scope,f.unprepared.version,selection)
+ assert.deepEqual(stale.blockers,[])
+ assert.equal(stale.skillVersions!.before[0]!.version.installationId,f.latest.id)
+ assert.deepEqual(stale.skillVersions!.after,[])
+ await f.change(f.old)
+ await assert.rejects(f.service.confirm(f.actor,{scope:f.scope,version:f.unprepared.version,selection,
+  requestId:randomUUID(),previewHash:stale.previewHash}),{code:'teloa/version-conflict'})
+
+ const remove=await api.preview(f.scope,f.unprepared.version,selection)
+ const revisionBeforeRemove=(await f.current()).revision!
+ drop=true
+ await assert.rejects(api.confirm(remove),/lost response/)
+ assert.ok(raw)
+ const removed=(await f.current()).revision!
+ assert.equal(removed.version,revisionBeforeRemove.version+1)
+ assert.deepEqual(removed.snapshot.packages,before.snapshot.packages)
+ assert.deepEqual(removed.snapshot.skills,[otherUsage])
+ assert.equal((await f.installer.get(f.owner,{installationId:f.old.id})).id,f.old.id)
+ const db=await pool.connect()
+ try{await assert.rejects(resolveRoleIndustryRunSkillBindings(db,f.owner,f.scope,f.role.id,['restore-method']),{code:'teloa/dependency-unavailable'})}
+ finally{db.release()}
+
+ let laterRaw:string|null=null
+ const later=createTeamConfigurationRestoreApi((endpoint,input)=>handler(endpoint,input,f.seal),f.owner,{
+  read:()=>laterRaw,write:value=>{laterRaw=value},clear:()=>{laterRaw=null},
+ })
+ const add=await later.preview(f.scope,f.target.version,selection)
+ assert.deepEqual(add.blockers,[])
+ assert.equal(add.skillVersions!.after[0]!.version.installationId,f.old.id)
+ assert.equal(add.skillVersions!.after[0]!.ready,true)
+ const restored=await later.confirm(add)
+ assert.equal(restored.result.version,removed.version+1)
+ assert.deepEqual(restored.result.snapshot.packages,before.snapshot.packages)
+ assert.deepEqual(restored.result.snapshot.skills.find(usage=>usage.loadId===other.id),otherUsage)
+ const adoption=restored.result.snapshot.skills.find(usage=>usage.loadId===f.load.id)!
+ assert.equal(adoption.installationId,f.old.id)
+ assert.notEqual(adoption.revision,f.target.snapshot.skills[0]!.revision)
+ assert.deepEqual(await f.roles.get(f.owner,f.role.id),f.role)
+ const replay=await createTeamConfigurationRestoreApi(call,f.owner,journal).recover(f.scope,f.unprepared.version)
+ assert.equal(replay.result.hash,removed.hash)
+ assert.equal((await f.current()).revision!.hash,restored.result.hash)
+ assert.equal(raw,null)
+})
+
 test('跨布局恢复同时更新未更换加载的技能，并支持恢复其未采用和已采用状态',async t=>{
  const f=await fixture(t,1,true),manifest={...f.manifest,id:'retained-skills',resources:f.manifest.resources.filter(r=>r.kind==='skill'),relations:[]},content=(await f.market.import({ownerId:f.owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'保留加载'},manifestPath:'teloa.json',files:[{path:'teloa.json',bytes:bytes(JSON.stringify(manifest))}],references:f.content.references})).content
  const space=await new BusinessSpaceService(pool,identity).ensurePersonal(f.owner),load=await f.loads.create(f.owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}}),empty=(await f.current()).revision!,item=load.items[0]!
