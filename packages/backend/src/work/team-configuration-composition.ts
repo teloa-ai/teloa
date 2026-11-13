@@ -43,7 +43,7 @@ export async function readTeamConfigurationCompositionInTransaction(db:PoolClien
   ${tables.configuration?`(select jsonb_build_object('version',h.version,'hash',v.hash,'manifest',v.manifest) from teloa_business_configuration_heads h
    left join teloa_business_configuration_versions v using(owner_id,scope_id,version) where h.owner_id=$1 and h.scope_id=$2)`:`null::jsonb`} configuration,
   ${tables.employees?`coalesce((select jsonb_agg(jsonb_build_object('roleId',r.id,'definition',r.definition)) from teloa_roles r
-   where r.owner_id=$1 and r.definition->>'kind'='employee' and r.definition->'scopes' ? $2),'[]'::jsonb)`:`'[]'::jsonb`} employees,
+   where r.owner_id=$1 and r.definition->>'kind'='employee' and r.definition->'scopes' ? $2 and not r.configuration_detached),'[]'::jsonb)`:`'[]'::jsonb`} employees,
   ${knowledge?teamConfigurationKnowledgeProjection:'null::jsonb'} knowledge,
   ${applications?teamConfigurationApplicationsProjection:'null::jsonb'} applications,
   ${instances?teamConfigurationPackageInstancesProjection:'null::jsonb'} instances,

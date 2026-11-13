@@ -48,6 +48,7 @@ import {EmployeeKnowledgeService,resolveRuntimeEmployeeKnowledge} from '../src/c
 import {MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.ts'
 import {KnowledgeAdoptionService} from '../src/work/knowledge-adoptions.ts'
 import {RoleService} from '../src/work/roles.ts'
+import {testRoleResponsibility} from './role-test-fixture.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {TaskTransitions} from '../src/work/task-transitions.ts'
@@ -357,7 +358,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
   const sessionId=randomUUID()
   await conversations.change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
   const run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:employee.id,expectedRoleVersion:employee.version,sessionId,expectedLinkVersion:1},
-   undefined,(target,role,db)=>resources.executionKnowledgeInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:['audit']},['audit'],role.knowledge,undefined,target.fixedKnowledgeRead))
+   undefined,(target,role,db)=>resources.executionKnowledgeInTransaction(db,{ownerId:owner,kind:'agent',scopeIds:['audit']},['audit'],role.knowledge,undefined,target.fixedKnowledgeRead),undefined,async()=>employee.runtimeConfig?.agentPresetId??'security-analyst')
   return {task,run,sessionId}
  }
  const {task,run,sessionId}=await prepareWork(reader,'核对日志')
@@ -500,10 +501,10 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  try{await assert.rejects(restore.confirm(team,{scope:'audit',version:beforeSwitch.version,requestId:randomUUID(),previewHash:recovery.previewHash}),{code:'teloa/forbidden',message:'恢复确认已撤回'})}
  finally{rejectRestoreWrite=false}
  assert.equal(await importState(),'pending');assert.deepEqual(await revision(),pendingRevision)
- const openHistory=async()=>{
+ const openHistory=async(version=beforeSwitch.version)=>{
   await page.getByRole('button',{name:'配置历史',exact:true}).click()
   const panel=page.getByRole('region',{name:'团队配置历史',exact:true})
-  await panel.getByRole('button',{name:'比较修订 '+beforeSwitch.version,exact:true}).click()
+  await panel.getByRole('button',{name:'比较修订 '+version,exact:true}).click()
   return panel
  }
  const historyPanel=await openHistory()
@@ -536,6 +537,30 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  const {run:afterRecovery}=await prepareWork(enabled,'使用恢复后的版本核对日志')
  assert.equal((await runs.claim(owner,{runId:afterRecovery.id})).dispatch,true)
  assert.equal(afterRecovery.roleId,reader.id);assert.equal(afterRecovery.knowledge[0]?.text,'核对身份和时间戳。')
+
+ const withoutNewEmployee=await revision(),newEmployee=await roles.create(owner,{requestId:randomUUID(),fields:{
+  name:'补录审计员',kind:'employee',scopes:['audit'],duty:'核对规则',dataScope:'当前业务',executionScope:'只读',
+  skills:[],knowledge:[reader.knowledge[0]!],responsibility:testRoleResponsibility,
+ }},{state:'paused'}),withNewEmployee=await revision()
+ const restoreEmployee=async(version:number,previewText:RegExp,resultText:RegExp)=>{
+  await page.reload()
+  const history=await openHistory(version)
+  await history.getByRole('button',{name:'核对恢复条件',exact:true}).click()
+  await history.getByText(previewText).waitFor()
+  await history.getByRole('checkbox',{name:'我确认恢复上述配置及员工采用变更。',exact:true}).check()
+  await history.getByRole('button',{name:'确认恢复配置',exact:true}).click()
+  await history.getByText(resultText).waitFor()
+ }
+ await restoreEmployee(withoutNewEmployee.version,/退出当前业务配置并停止接单.*补录审计员/,/已解除员工采用.*补录审计员/)
+ assert.equal((await roles.get(owner,newEmployee.id))?.state,'retired')
+ await restoreEmployee(withNewEmployee.version,/恢复以下员工的原身份和配置.*补录审计员/,/已恢复原员工.*补录审计员/)
+ const returned=(await roles.get(owner,newEmployee.id))!
+ assert.equal(returned.state,'paused');assert.equal(returned.id,newEmployee.id)
+ const ready=await lifecycle.change(owner,{roleId:returned.id,expectedVersion:returned.version,action:'resume',reason:'核对补录审计员的资料'})
+ const work=await prepareWork(ready.role,'恢复原身份后读取固定知识')
+ assert.equal((await runs.claim(owner,{runId:work.run.id})).dispatch,true)
+ assert.equal(work.run.roleId,newEmployee.id);assert.equal(work.run.knowledge[0]?.text,'核对身份和时间戳。')
+ assert.deepEqual(await revision('soc'),otherRevision)
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  assert.deepEqual(errors,[])
 })

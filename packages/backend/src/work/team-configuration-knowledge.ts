@@ -9,7 +9,7 @@ export function teamConfigurationKnowledgeSql(withPackages:boolean):string{retur
  with team_knowledge_employee_references as (
   select distinct r.id role_id,k.id::uuid origin_resource_id
   from teloa_roles r cross join lateral jsonb_array_elements_text(r.definition->'knowledge') k(id)
-  where r.owner_id=$1 and r.definition->>'kind'='employee' and r.definition->'scopes' ? $2
+  where r.owner_id=$1 and r.definition->>'kind'='employee' and r.definition->'scopes' ? $2 and not r.configuration_detached
    and k.id~*'^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$'
  ), team_knowledge_employee_defaults as (
   select e.role_id,e.origin_resource_id,coalesce(base.current_resource_id,e.origin_resource_id) baseline_resource_id,

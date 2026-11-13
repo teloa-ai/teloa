@@ -20,6 +20,7 @@ export class TeamAutomationConfigurationRestore{
   const rows=(await db.query('select * from teloa_plans where owner_id=$1 and id=any($2::uuid[]) order by id'+(lock?' for update':''),[actor.ownerId,ids])).rows
   const byId=new Map(rows.map(r=>[r.id,r])),sources=new Map((await db.query('select * from teloa_industry_plan_sources where owner_id=$1 and plan_id=any($2::uuid[])',[actor.ownerId,ids])).rows.map(r=>[r.plan_id,r]))
   const targets=new Map('plans'in desired?desired.plans.map(p=>[p.planId,p]):[]),historical=new Map('plans'in c.target.snapshot?c.target.snapshot.plans.map(p=>[p.planId,p]):[]),blockers:TeamConfigurationRestoreBlocker[]=[],plans:TeamConfigurationRestoreAutomations['plans']=[]
+  const departing=new Set(c.differences.filter(d=>d.layer==='employee-definitions'&&d.action==='remove').map(d=>d.key.slice('employee-definitions:'.length)))
   for(const d of differences){
    const id=d.key.slice('automation-definitions:'.length),raw=byId.get(id),target=targets.get(id)
    if(!raw){blockers.push({layer:d.layer,key:d.key,code:'automation-unavailable'});continue}
@@ -28,7 +29,7 @@ export class TeamAutomationConfigurationRestore{
    if(target&&(target.fields.roleId!==plan.roleId||target.fields.scope!==plan.scope||!same(target.source,plan.source)))throw corrupt()
    const source=sources.get(id)
    if(target){const fixed=historical.get(id)!.packageSource;if(source&&fixed)await verifier.verify(planIndustrySource(raw!,source),source.snapshot_digest,fixed);else if(source||fixed)throw corrupt()}
-   if(plan.source.kind==='system-digest'&&!target){blockers.push({layer:d.layer,key:d.key,code:'automation-unavailable'});continue}
+   if(plan.source.kind==='system-digest'&&!target&&!departing.has(plan.roleId)){blockers.push({layer:d.layer,key:d.key,code:'automation-unavailable'});continue}
    plans.push({planId:id,version:plan.version,configVersion:plan.configVersion,state:plan.state,action:target?'restore':'detach'})
   }
   const preview=readTeamConfigurationRestoreAutomations({plans,stateHash:hash({rows,target:c.target.hash,layout:layout??null})},c,layout),value={preview,blockers}

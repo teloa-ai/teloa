@@ -54,8 +54,10 @@ export function registerTeamConfigurationChat(ctx:Context,ports:Ports):()=>void{
     if(input.action==='preview'){
      const {comparison,previewHash,employees,blockers,packageLayout}=await (await ports.restore()).preview(actor,input.target)
      const differences=comparison.differences.map(({key,layer,action,label})=>({key,layer,action,label}))
+     const attach=employees.filter(e=>e.membership==='attach').map(e=>e.roleId),detach=employees.filter(e=>e.membership==='detach').map(e=>e.roleId)
      return {scope,version:comparison.target.version,currentRevisionHash:comparison.currentRevisionHash,differences,blockers,
       pausedEmployees:employees.filter(item=>item.pause).map(({roleId})=>roleId),connectionsToPrepare:packageLayout?.instanceAdoptions?.needsPreparation.length??0,
+      ...(attach.length||detach.length?{employeeMembership:{attach,detach}}:{}),
       previewHash,reviewDigest:reviewDigest(owner,management,input.target,previewHash)}
     }
     if(approved.get(exec)!==input.request.requestId)throw changed()
@@ -71,7 +73,8 @@ export function registerTeamConfigurationChat(ctx:Context,ports:Ports):()=>void{
     }
     const receipt=await (await ports.restore(authority)).confirm(actor,input.request)
     return {scope,requestId:receipt.request.requestId,targetVersion:receipt.target.version,version:receipt.result.version,
-     revisionHash:receipt.result.hash,receiptHash:receipt.receiptHash,pausedRoleIds:receipt.pausedRoleIds,change:receipt.result.change}
+     revisionHash:receipt.result.hash,receiptHash:receipt.receiptHash,pausedRoleIds:receipt.pausedRoleIds,
+     ...(receipt.employeeMembership?{employeeMembership:receipt.employeeMembership}:{}),change:receipt.result.change}
    }
    try{
     const value=JSON.stringify(await response())

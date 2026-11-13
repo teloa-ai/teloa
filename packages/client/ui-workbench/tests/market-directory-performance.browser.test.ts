@@ -41,7 +41,7 @@ async function mount(t:any){
  await page.route('**/*',(route:any)=>route.abort());await page.route('http://127.0.0.1:49324/market-directory-performance',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset=utf-8><div id="root"></div>'}))
  await page.goto('http://127.0.0.1:49324/market-directory-performance');await page.addStyleTag({content:styles});await page.addScriptTag({content:script})
  const directory=page.getByRole('region',{name:'应用模块',exact:true})
- await directory.waitFor().catch(error=>{assert.deepEqual(errors,[]);throw error})
+ await directory.waitFor().catch((error:unknown)=>{assert.deepEqual(errors,[]);throw error})
  return {page,directory}
 }
 

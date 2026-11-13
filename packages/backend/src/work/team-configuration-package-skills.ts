@@ -34,8 +34,9 @@ export async function preparePackageSkills(db:PoolClient,owner:string,comparison
    if(item?.kind!=='skill'||employee?.kind!=='role'||employee.skipped)continue
    const link=byHolder.get(employee.carriedFrom??employee.instanceId);if(!link)continue
    if(!link.role_id||link.phase!=='prepared')throw new WorkError('teloa/conflict','须先完成原员工接入，再恢复其技能关系。')
-   const role=byRole.get(link.role_id),definition=definitions.get(link.role_id);if(!role||!definition)throw corrupt()
-   if(role.state==='retired'||[roleDefinition(role.definition),definition].some(d=>d.kind!=='employee'||d.scopes.length!==1||d.scopes[0]!==comparison.scope))throw new WorkError('teloa/conflict','关联员工不可用或跨业务共享，不能恢复技能关系。')
+   const role=byRole.get(link.role_id),definition=definitions.get(link.role_id);if(!role)throw corrupt()
+   if(!definition)continue
+   if(role.state==='retired'&&role.configuration_detached!==true||[roleDefinition(role.definition),definition].some(d=>d.kind!=='employee'||d.scopes.length!==1||d.scopes[0]!==comparison.scope))throw new WorkError('teloa/conflict','关联员工不可用或跨业务共享，不能恢复技能关系。')
    const key=pack.loadId+':'+item.instanceId,saved=selected.get(key),version=saved?versions.get(saved.installationId):undefined,source=sources.get(pack.loadId)?.get(item.localId),name=version?.version.nativeName??source?.skillName
    if(!item.skipped&&saved){const related=employees.get(key)??new Set<string>();related.add(link.role_id);employees.set(key,related)}
    if(typeof name!=='string')continue

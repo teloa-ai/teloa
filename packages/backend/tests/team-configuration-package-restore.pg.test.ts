@@ -164,12 +164,32 @@ async function fixture<T=undefined>(beforeUpgrade?:(context:{owner:string;scope:
   return (await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'恢复团队'},manifestPath:'teloa.json',files:[file('teloa.json',manifest),file('app.json',app),file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'分析日志',dataScope:'已有资料',executionScope:'获准操作',runtimeConfig:{agentPresetId:'security-analyst'}})],references:[]})).content
  }
  const first=await source('1.0.0'),space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner),load=await loads.create(owner,{requestId:randomUUID(),contentId:first.id,contentHash:first.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ const beforeEmployee=(await revisions.current(actor,{scope})).revision!
  const employee=await new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail()},roles).instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items.find(i=>i.kind==='role')!.instanceId}),target=(await revisions.current(actor,{scope})).revision!,next=await source('2.0.0')
  const seeded=await beforeUpgrade?.({owner,scope,role:employee.role!})
  const {successor}=await loads.upgrade(owner,{requestId:randomUUID(),loadId:load.id,candidateContentId:next.id,expectedMappingHash:load.mappingHash,choices:{resources:{app:'candidate'},roles:{},relations:'keep',entrypoints:'keep',positioning:'candidate'}})
  const planner=new TeamPackageRestorationPlanner(loads,market),prepare=async()=>{const db=await pool.connect();try{await db.query('begin isolation level repeatable read');const comparison=await revisions.compareInTransaction(db,actor,{scope,version:target.version}),result=await planner.prepareInTransaction(db,actor,comparison);await db.query('commit');return result!}catch(error){await db.query('rollback');throw error}finally{db.release()}}
- return {owner,scope,actor,market,loads,revisions,roles,load,successor,employee,target,planner,prepare,seeded}
+ return {owner,scope,actor,market,loads,revisions,roles,load,successor,employee,beforeEmployee,target,planner,prepare,seeded}
 }
+
+test('恢复到员工准备前后切换包布局，沿用原员工及其固定应用依赖',async()=>{
+ const f=await fixture(),role=f.employee.role!,lifecycle=new RoleLifecycleService(pool,identity)
+ const service=new TeamConfigurationRestoreService(pool,identity,f.roles,lifecycle,{authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,f.planner)
+ const restore=async(version:number)=>{
+  const p=await service.preview(f.actor,{scope:f.scope,version});assert.deepEqual(p.blockers,[])
+  return service.confirm(f.actor,{scope:f.scope,version,requestId:randomUUID(),previewHash:p.previewHash})
+ }
+ const detached=await restore(f.beforeEmployee.version)
+ assert.deepEqual(detached.employeeMembership,{attached:[],detached:[role.id]})
+ assert.equal((await f.roles.get(f.owner,role.id))?.state,'retired')
+ const attached=await restore(f.target.version)
+ assert.deepEqual(attached.employeeMembership,{attached:[role.id],detached:[]})
+ assert.deepEqual(attached.pausedRoleIds,[role.id])
+ assert.equal((await f.roles.get(f.owner,role.id))?.state,'paused')
+ assert.equal((await f.roles.list(f.owner,{})).length,1)
+ assert.equal(attached.result.snapshot.packages[0]!.items.find(item=>item.kind==='role')?.carriedFrom,f.employee.itemInstanceId)
+ await assert.rejects(lifecycle.change(f.owner,{roleId:role.id,expectedVersion:(await f.roles.get(f.owner,role.id))!.version,action:'resume',reason:'核对缺失的应用权限'}),{code:'teloa/dependency-unavailable'})
+})
 
 test('真实团队升级、回滚和下载重装各自保留旧记忆与当前来源许可',async t=>{
  const root=await realpath(await mkdtemp(join(tmpdir(),'teloa-team-memory-')));t.after(()=>rm(root,{recursive:true,force:true}))
@@ -252,7 +272,7 @@ test('定制恢复只切换所选包版本，要求成对选择升级布局并�
  const service=new TeamConfigurationRestoreService(pool,identity,f.roles,new RoleLifecycleService(pool,identity),{authorize:async()=>({assertCurrent(){}})},undefined,undefined,undefined,undefined,undefined,undefined,f.planner)
  const full=await service.preview(actor,{scope,version}),selection=full.comparison.differences.filter(row=>row.layer==='package-layout').map(row=>row.key)
  assert.equal(selection.length,2)
- assert.ok(full.blockers.some(row=>row.key==='employee-definitions:'+independent.id))
+ assert.equal(full.employees.find(row=>row.roleId===independent.id)?.membership,'detach')
  await assert.rejects(service.preview(actor,{scope,version,selection:[`package-layout:${f.load.id}`]}),{code:'teloa/conflict',details:{reason:'team-restore-selection-dependencies'}})
  const preview=await service.preview(actor,{scope,version,selection});assert.deepEqual(preview.blockers,[])
  const command={scope,version,selection,previewHash:preview.previewHash,requestId:randomUUID()},receipt=await service.confirm(actor,command)

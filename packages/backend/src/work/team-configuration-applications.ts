@@ -5,7 +5,7 @@ import {WorkError,applicationSubjectKey,readApplicationConnection,readApplicatio
 const corrupt=()=>new WorkError('teloa/storage-corrupt','团队应用配置与实际连接选择不一致。')
 /** 追加到知识组合的 CTE，同一 MVCC 读取所有配置。凭据表与授权表不参与查询。 */
 export const teamConfigurationApplicationsSql=`,team_application_roles as (
- select id from teloa_roles where owner_id=$1 and definition->>'kind'='employee' and definition->'scopes' ? $2
+ select id from teloa_roles where owner_id=$1 and definition->>'kind'='employee' and definition->'scopes' ? $2 and not configuration_detached
 ),team_application_selections as (
  select s.* from team_application_roles r join teloa_application_selections s on s.owner_id=$1 and s.role_id=r.id
 ),team_application_bindings as (

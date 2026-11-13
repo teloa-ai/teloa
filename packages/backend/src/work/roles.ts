@@ -23,6 +23,8 @@ export async function initializeRoles(pool:Pool):Promise<void>{
  alter table teloa_roles add column if not exists retirement jsonb check(jsonb_typeof(retirement)='object');
  alter table teloa_roles add column if not exists retirement_applied_version integer check(retirement_applied_version>0);
  alter table teloa_roles add column if not exists retirement_checked_at timestamptz;
+ alter table teloa_roles add column if not exists configuration_detached boolean not null default false
+  check(not configuration_detached or (state='retired' and retirement is null));
  create index if not exists teloa_roles_pending_retirement on teloa_roles(owner_id,retirement_checked_at,id) where retirement is not null and state<>'retired';
  create table if not exists teloa_role_edits (
   role_id uuid not null references teloa_roles(id),base_version integer not null check(base_version>0),
@@ -139,13 +141,14 @@ export class RoleService{
   if(!isDeepStrictEqual(currentProfile,profileBaseline))throw new WorkError('teloa/version-conflict','员工资料已被修改，请刷新后再保存。')
   return compatible
  }
- async inspectRestoreInTransaction(client:PoolClient,owner:string,roleId:string,fields:unknown,lock=false,historicalKnowledge?:ReadonlySet<string>,retiringLoadIds?:readonly string[]){
+ async inspectRestoreInTransaction(client:PoolClient,owner:string,roleId:string,fields:unknown,lock=false,historicalKnowledge?:ReadonlySet<string>,retiringLoadIds?:readonly string[],reattaching=false){
   ownerId(owner);if(!uuid(roleId))throw new WorkError('teloa/invalid-input','需要有效员工身份。')
   const definition=roleWriteDefinition(fields),stored=(await client.query('select * from teloa_roles where owner_id=$1 and id=$2'+(lock?' for update':''),[owner,roleId])).rows[0]
   if(!stored)throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
   const role=readStoredRole(stored),pause=role.state==='active'&&!compatibleRoleConfiguration(role,definition)
+  if(reattaching&&(role.state!=='retired'||stored.configuration_detached!==true))throw new WorkError('teloa/conflict','员工不属于可恢复的历史采用。')
   // 只有确认后才真正暂停；按拟暂停状态检查原工作能否安全收口。
-  await this.validateEditInTransaction(client,owner,pause?{...role,state:'paused'}:role,definition,{name:role.name,...role.avatarKey?{avatarKey:role.avatarKey}:{}},historicalKnowledge,retiringLoadIds)
+  await this.validateEditInTransaction(client,owner,pause||reattaching?{...role,state:'paused'}:role,definition,{name:role.name,...role.avatarKey?{avatarKey:role.avatarKey}:{}},historicalKnowledge,retiringLoadIds)
   return {role,definition,pause,historicalKnowledge}
  }
  async findByRequest(owner:string,input:unknown):Promise<DigitalRole|null>{

@@ -26,7 +26,10 @@ export class TeamApplicationConfigurationRestore{
   if(lock){if(!outer)throw new WorkError('teloa/forbidden','应用恢复必须属于配置事务。');await assertTeamConfigurationChangeScopes(db,actor.ownerId,[comparison.scope],outer);await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+actor.ownerId])}
   const keys=differences.map(d=>d.key).sort(),{current,target}=applicationRestoreState(comparison),roleEffects=applicationRestoreRoles(comparison,keys),ids=roleEffects.map(r=>r.roleId),defaults=applicationRestoreDefaults(comparison,keys)
   const renamed=keys.filter(k=>k.startsWith(prefix+'connection:')&&comparison.differences.find(d=>d.key===k)?.action==='replace').map(k=>k.slice((prefix+'connection:').length)).sort(),selectionChanges=applicationRestoreSelections(comparison,keys),needed=[...new Set([...keys.filter(k=>k.startsWith(prefix+'connection:')).map(k=>k.slice((prefix+'connection:').length)),...selectionChanges.flatMap(s=>[...s.before,...s.after]),...defaults.flatMap(d=>[d.before,d.after].filter((id):id is string=>!!id))])].sort()
-  const roles=(await db.query('select * from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id'+(lock?' for update':''),[actor.ownerId,ids])).rows.map(readStoredRole),byRole=new Map(roles.map(r=>[r.id,r]))
+  const roleRows=(await db.query('select * from teloa_roles where owner_id=$1 and id=any($2::uuid[]) order by id'+(lock?' for update':''),[actor.ownerId,ids])).rows
+  const roles=roleRows.map(readStoredRole),byRole=new Map(roles.map(r=>[r.id,r]))
+  const detached=new Set(roleRows.filter(row=>row.configuration_detached===true).map(row=>row.id))
+  const attaching=new Set(comparison.differences.filter(d=>d.layer==='employee-definitions'&&d.action==='add').map(d=>d.key.slice('employee-definitions:'.length)))
   const rows=(await db.query('select * from teloa_application_connections where owner_id=$1 and id=any($2::uuid[]) order by id'+(lock?' for update':''),[actor.ownerId,needed])).rows,connections=new Map(rows.map(row=>{const c=readApplicationConnection(row.value);if(c.id!==row.id||c.version!==row.version)throw corrupt();return [c.id,c] as const}))
   const defaultRows=(await db.query('select * from teloa_application_defaults where owner_id=$1 and subject_key=any($2::text[]) order by subject_key,application',[actor.ownerId,ids.map(id=>'employee:'+id)])).rows,byDefault=new Map(defaultRows.map(row=>{const d=readApplicationDefault(row.value);if(d.subject.kind!=='employee'||row.subject_key!=='employee:'+d.subject.id||row.application!==d.application)throw corrupt();return [d.subject.id+':'+d.application,d] as const}))
   const grants=(await db.query('select distinct on(role_id) * from teloa_role_tool_grants where role_id=any($1::uuid[]) order by role_id,role_version desc',[ids])).rows,byGrant=new Map(grants.map(row=>[row.role_id,readRoleToolGrant(row)]))
@@ -39,7 +42,12 @@ export class TeamApplicationConfigurationRestore{
    union select subject_key,(value->>'connectionId')::uuid from teloa_application_defaults where owner_id=$1 and value->>'connectionId'=any($2::text[])
    union select 'employee:'||s.role_id::text,p.connection_id::uuid from teloa_application_selections s cross join lateral jsonb_array_elements_text(s.value->'connectionIds') p(connection_id) where s.owner_id=$1 and s.value->'connectionIds' ?| $2::text[] and p.connection_id=any($2::text[])
    order by subject_key,connection_id`,[actor.ownerId,renamed])).rows.filter(r=>!ids.includes(String(r.subject_key).replace(/^employee:/,''))||!String(r.subject_key).startsWith('employee:'))
-  const selectionRows=await applicationSelections(db,actor.ownerId,ids),selectionPlans=selectionChanges.map(change=>{const live=selectionRows.find(s=>s.roleId===change.roleId)!;if(!same(live.connectionIds,change.before))throw new WorkError('teloa/version-conflict','员工应用选择已变化，请重新核对。');return {...live,connectionIds:change.after}})
+  const selectionRows=await applicationSelections(db,actor.ownerId,ids),selectionsByRole=new Map(selectionRows.map(s=>[s.roleId,s]))
+  const selectionPlans=selectionChanges.map(change=>{
+   const live=selectionsByRole.get(change.roleId)!
+   if(!attaching.has(change.roleId)&&!same(live.connectionIds,change.before))throw new WorkError('teloa/version-conflict','员工应用选择已变化，请重新核对。')
+   return {...live,connectionIds:change.after}
+  })
   const blockers:TeamConfigurationRestoreBlocker[]=[],block=(key:string,code:TeamConfigurationRestoreBlocker['code'])=>{if(!blockers.some(b=>b.key===key&&b.code===code))blockers.push({layer:'application-connections',key,code})}
   for(const row of outside)block(prefix+'connection:'+row.connection_id,'application-shared-connection')
   const contentCache=new Map<string,Awaited<ReturnType<MarketContentStore['getInTransaction']>>>(),entries=new Map((await db.query('select id,entry from teloa_market_library_entries where owner_id=$1 and id=any($2::uuid[])',[actor.ownerId,[...connections.values()].map(c=>c.libraryEntryId)])).rows.map(row=>[row.id,readMarketLibraryEntry(row.entry)]))
@@ -55,7 +63,7 @@ export class TeamApplicationConfigurationRestore{
   for(const effect of roleEffects){
    const role=byRole.get(effect.roleId),affected=keys.filter(key=>key===prefix+'employee:'+effect.roleId||key.startsWith(prefix+'connection:')&&current.employees.find(e=>e.roleId===effect.roleId)?.connections.includes(key.slice((prefix+'connection:').length)))
    if(!role)throw corrupt()
-   if(role.state==='retired'||role.kind!=='employee'||role.scopes.length!==1||role.scopes[0]!==comparison.scope){for(const key of affected)block(key,'application-unavailable');continue}
+   if(role.state==='retired'&&!(attaching.has(role.id)&&detached.has(role.id))||role.kind!=='employee'||role.scopes.length!==1||role.scopes[0]!==comparison.scope){for(const key of affected)block(key,'application-unavailable');continue}
   }
   const proxyCredentials=await applicationProxyCredentialFacts(db,actor.ownerId,connections.values(),lock)
   const programPermissions=await applicationProgramPermissionFacts(db,actor.ownerId,connections.values(),lock)
@@ -63,13 +71,18 @@ export class TeamApplicationConfigurationRestore{
    const c=connections.get(connectionId)!,binding=byBinding.get('employee:'+roleId+':'+connectionId),credential=binding?.credentialId?byCredential.get(binding.credentialId)??null:null,grant=byGrant.get(roleId),allowed=applicationOperationGrants(grant?.state==='active'?grant.rules:[]).filter(g=>g.connectionId===connectionId)
    try{assertApplicationGrantFacts({...c,version:c.version+(renamed.includes(c.id)?1:0),authorizationVersion:applicationConnectionAuthorizationVersion(c)},{kind:'employee',id:roleId},binding,credential,allowed,binding?byCatalog.get(binding.id)??null:null,proxyCredentials.get(c.id),programPermissions.get(c.id));return true}catch(error){if(!(error instanceof WorkError)||!['teloa/dependency-unavailable','teloa/forbidden','teloa/unavailable','teloa/invalid-input'].includes(error.code))throw error;return false}
   }
-  const selectionPreviews=selectionChanges.map(change=>{const plan=selectionPlans.find(p=>p.roleId===change.roleId)!;if(plan.version>=2147483647)block(prefix+'employee:'+change.roleId,'application-unavailable');return {...change,version:plan.version,ready:change.after.every(id=>ready(change.roleId,id))}})
+  const selectionPreviews=selectionChanges.map(change=>{
+   const {version}=selectionsByRole.get(change.roleId)!
+   if(version>=2147483647)block(prefix+'employee:'+change.roleId,'application-unavailable')
+   return {...change,version,ready:change.after.every(id=>ready(change.roleId,id))}
+  })
   const defaultPlans:NonNullable<ReturnType<typeof this.prepared.get>>['defaults']=[],readiness:TeamConfigurationRestoreApplications['defaults']=[]
   for(const d of defaults){
-   const before=byDefault.get(d.roleId+':'+d.application);if((before?.connectionId??null)!==d.before)throw new WorkError('teloa/version-conflict','默认连接已变化，请重新核对。')
-   const available=d.after===null||ready(d.roleId,d.after)
+   const before=byDefault.get(d.roleId+':'+d.application)
+   if(!attaching.has(d.roleId)&&(before?.connectionId??null)!==d.before)throw new WorkError('teloa/version-conflict','默认连接已变化，请重新核对。')
+   readiness.push({...d,ready:d.after===null||ready(d.roleId,d.after)})
    if((before?.version??0)>=2147483647||counters.some(c=>c.subject_key==='employee:'+d.roleId&&c.application===d.application&&c.version>=2147483647))block(prefix+'employee:'+d.roleId,'application-unavailable')
-   readiness.push({...d,ready:available});defaultPlans.push({roleId:d.roleId,application:d.application,connectionId:d.after,version:before?.version??0})
+   defaultPlans.push({roleId:d.roleId,application:d.application,connectionId:d.after,version:before?.version??0})
   }
   const preview=readTeamConfigurationRestoreApplications({keys,stateHash:hash({rows,roles,defaultRows,counters,bindings,credentials,grants,catalogs,outside,selectionRows,...(proxyCredentials.size?{proxyCredentials:[...proxyCredentials]}:{}),...(programPermissions.size?{programPermissions:[...programPermissions]}:{})}),connections:renamed.map(id=>({id,version:connections.get(id)!.version})),defaults:readiness,...selectionPreviews.length?{selections:selectionPreviews}:{},employees:roleEffects.map(e=>{const r=byRole.get(e.roleId)!;return {roleId:r.id,version:r.version,state:r.state,pause:false}})},comparison)
   const value={preview,blockers},tx=String((await db.query('select txid_current()::text id')).rows[0].id)

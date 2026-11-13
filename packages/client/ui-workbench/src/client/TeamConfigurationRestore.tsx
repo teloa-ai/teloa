@@ -22,7 +22,7 @@ function pendingPackageResources(plan:TeamPackageRestoration,snapshot:TeamConfig
  return missing+(plan.instanceAdoptions?.needsPreparation.length??0)
 }
 
-export function TeamConfigurationRestore({api,comparison,changed,prepareResources}:{api:TeamConfigurationRestoreApi;comparison:TeamConfigurationComparison;changed:()=>void;prepareResources?:()=>void}){
+export function TeamConfigurationRestore({api,comparison,changed,prepareResources}:{api:TeamConfigurationRestoreApi;comparison:TeamConfigurationComparison;changed:(receipt:TeamConfigurationRestoreReceipt)=>void;prepareResources?:()=>void}){
  const {t,locale}=useI18n(),origin=useMemo(()=>({}),[api,comparison.comparisonHash]),active=useRef<object>();active.current=origin
  const [value,setValue]=useState<{origin:object;preview?:TeamConfigurationRestorePreview|undefined;receipt?:TeamConfigurationRestoreReceipt|undefined;selection?:readonly string[];busy:boolean;error?:string|undefined;confirmed:boolean;discarded?:boolean}>({origin,busy:false,confirmed:false}),inFlight=useRef(false)
  const state:typeof value=value.origin===origin?value:{origin,busy:false,confirmed:false},pending=api.pending(),recoveryError=api.recoveryMessage(),scope=comparison.scope,version=comparison.target.version
@@ -42,12 +42,16 @@ export function TeamConfigurationRestore({api,comparison,changed,prepareResource
  }
  const apply=async(recover=false)=>{
   if(inFlight.current||!recover&&(!state.preview||!state.confirmed))return;inFlight.current=true;patch({busy:true,error:undefined,discarded:false})
-  try{const receipt=recover?await api.recover(scope,version):await api.confirm(state.preview!);if(active.current===origin){patch({receipt,preview:undefined,confirmed:false});changed()}}
+  try{const receipt=recover?await api.recover(scope,version):await api.confirm(state.preview!);if(active.current===origin){patch({receipt,preview:undefined,confirmed:false});changed(receipt)}}
   catch(error){patch({error:localizeWorkError(locale,error),confirmed:false})}finally{if(active.current===origin){inFlight.current=false;patch({busy:false})}}
  }
  const mine=pending?.scope===scope&&pending.version===version,blocked=!!state.preview?.blockers.length,pauses=[...new Set([...(state.preview?.employees??[]),...(state.preview?.applicationConfiguration?.employees??[])].filter(e=>e.pause).map(e=>e.roleId))]
  const skillVersions=state.preview?.packageLayout?.skillVersions??state.preview?.skillVersions
- const employeeName=(roleId:string)=>'employees'in comparison.target.snapshot?comparison.target.snapshot.employees.find(e=>e.roleId===roleId)?.definition.name??roleId:roleId
+ const employeeNames=new Map([comparison.current,comparison.target.snapshot].flatMap(snapshot=>'employees'in snapshot?snapshot.employees.map(e=>[e.roleId,e.definition.name] as const):[]))
+ const employeeName=(roleId:string)=>employeeNames.get(roleId)??roleId
+ const attaching=state.preview?.employees.filter(e=>e.membership==='attach').map(e=>employeeName(e.roleId))??[]
+ const detaching=state.preview?.employees.filter(e=>e.membership==='detach').map(e=>employeeName(e.roleId))??[]
+ const membership=state.receipt?.employeeMembership
  return <section className={css.restore} aria-label={t('teamConfiguration.restore.title')}>
   <h4>{t('teamConfiguration.restore.title')}</h4>
   {state.error&&<p role="alert">{state.error}</p>}
@@ -55,6 +59,8 @@ export function TeamConfigurationRestore({api,comparison,changed,prepareResource
   {state.discarded&&<p role="status">{t('recovery.discarded')}</p>}
   {recoveryError&&<p>{t('recovery.nextStep')}</p>}
   {state.receipt&&<p role="status">{t(state.receipt.request.selection?'teamConfiguration.restore.selectionApplied':'teamConfiguration.restore.applied',{version:state.receipt.result.version})}</p>}
+  {!!membership?.attached.length&&<p role="status">{t('teamConfiguration.restore.employeesAttached',{employees:membership.attached.map(employeeName).join(' / ')})}</p>}
+  {!!membership?.detached.length&&<p role="status">{t('teamConfiguration.restore.employeesDetached',{employees:membership.detached.map(employeeName).join(' / ')})}</p>}
   {pendingInstances>0&&<div className={css.businessRestore}>
    <p role="status">{t('teamConfiguration.restore.packageInstancesSaved',{count:pendingInstances})}</p>
    {prepareResources&&<button type="button" onClick={prepareResources}>{t('teamConfiguration.restore.prepareResources')}</button>}
@@ -88,7 +94,9 @@ export function TeamConfigurationRestore({api,comparison,changed,prepareResource
     {state.preview.businessConfiguration&&<BusinessRestoration key={state.preview.previewHash} value={state.preview.businessConfiguration}/>}
     {blocked?<ul>{state.preview.blockers.map(blocker=><li key={blocker.key+blocker.code}><span>{comparison.differences.find(d=>d.key===blocker.key)?.label||t(`teamConfiguration.layer.${blocker.layer}`)}</span> — {t(`teamConfiguration.restore.blocker.${blocker.code}`)}</li>)}</ul>:<>
      {!!pauses.length&&<p>{t('teamConfiguration.restore.pause',{employees:pauses.map(employeeName).join(' / ')})}</p>}
-     <label className={css.confirm}><input type="checkbox" checked={state.confirmed} disabled={state.busy} onChange={event=>patch({confirmed:event.target.checked})}/><span>{t('teamConfiguration.restore.confirm')}</span></label>
+     {!!attaching.length&&<p>{t('teamConfiguration.restore.attachEmployees',{employees:attaching.join(' / ')})}</p>}
+     {!!detaching.length&&<p>{t('teamConfiguration.restore.detachEmployees',{employees:detaching.join(' / ')})}</p>}
+     <label className={css.confirm}><input type="checkbox" checked={state.confirmed} disabled={state.busy} onChange={event=>patch({confirmed:event.target.checked})}/><span>{t(attaching.length||detaching.length?'teamConfiguration.restore.confirmEmployeeMembership':'teamConfiguration.restore.confirm')}</span></label>
      <button type="button" disabled={state.busy||!state.confirmed} onClick={()=>void apply()}>{t(state.preview.selection?'teamConfiguration.restore.selectionApply':'teamConfiguration.restore.apply')}</button>
     </>}
    </>}

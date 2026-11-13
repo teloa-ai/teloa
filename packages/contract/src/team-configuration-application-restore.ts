@@ -28,7 +28,8 @@ export function supportsApplicationRestoration(comparison:TeamConfigurationCompa
   return difference.action!=='replace'||!!a&&!!b&&canonical({...a,name:''})===canonical({...b,name:''})
  }
  const id=difference.key.slice((prefix+'employee:').length)
- return 'employees'in comparison.current&&comparison.current.employees.some(e=>e.roleId===id)&&'employees'in comparison.target.snapshot&&comparison.target.snapshot.employees.some(e=>e.roleId===id)
+ return 'employees'in comparison.current&&comparison.current.employees.some(e=>e.roleId===id)&&'employees'in comparison.target.snapshot&&comparison.target.snapshot.employees.some(e=>e.roleId===id)||
+  comparison.differences.some(d=>d.key==='employee-definitions:'+id&&d.action!=='replace')
 }
 export function applicationRestoreDefaults(comparison:TeamConfigurationComparison,keys:readonly string[]):Omit<TeamConfigurationRestoreApplications['defaults'][number],'ready'>[]{
  const {current,target}=applicationRestoreState(comparison),rows:ReturnType<typeof applicationRestoreDefaults>=[]

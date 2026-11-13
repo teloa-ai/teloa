@@ -396,7 +396,7 @@ export class EmployeeKnowledgeService{
   return value
  }
  private async tx<T>(operation:(client:PoolClient)=>Promise<T>):Promise<T>{const client=await this.pool.connect();try{await client.query('begin');const result=await operation(client);await client.query('commit');return result}catch(error){await client.query('rollback').catch(()=>{});if(error instanceof WorkError)throw error;throw new WorkError('teloa/storage-unavailable','员工知识操作暂未完成。')}finally{client.release()}}
- private async role(client:PoolClient,actor:ResourceActor,roleId:string,resourceId?:string,lock=false,selection?:EmployeeKnowledgeReadScope){
+ private async role(client:PoolClient,actor:ResourceActor,roleId:string,resourceId?:string,lock=false,selection?:EmployeeKnowledgeReadScope,reattachingScope?:string){
   authorizeResourceActor(actor)
   const row=(await client.query('select * from teloa_roles where owner_id=$1 and id=$2 for '+(lock?'update':'share'),[actor.ownerId,roleId])).rows[0]
   if(!row)throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
@@ -406,7 +406,8 @@ export class EmployeeKnowledgeService{
    ?actor.kind==='agent'&&fields.kind==='employee'&&selection.roleId===roleId&&selection.roleVersion===row.version&&
     (scope===undefined||fields.scopes.includes(scope))&&actor.scopeIds.every(id=>id==='general'||id===scope)
    :fields.scopes.every(id=>actor.scopeIds.includes(id))
-  if(row.state==='retired'||!allowed)throw new WorkError('teloa/forbidden','当前主体无权读取或维护该员工的知识。')
+  const reattaching=actor.kind==='human'&&row.configuration_detached===true&&fields.scopes.length===1&&fields.scopes[0]===reattachingScope
+  if(row.state==='retired'&&!reattaching||!allowed)throw new WorkError('teloa/forbidden','当前主体无权读取或维护该员工的知识。')
   if(resourceId&&!fields.knowledge.map(id=>id.toLowerCase()).includes(resourceId))throw new WorkError('teloa/forbidden','该知识未绑定到当前员工。')
   return fields
  }
@@ -419,9 +420,9 @@ export class EmployeeKnowledgeService{
   return rows.some(row=>row.state==='ready')?'ready':rows[0]?.state==='failed'?'failed':'pending'
  }
  /** 团队恢复只验证已有的固定正文；不写正文、不改当前采用，也不恢复旧撤权。 */
- async verifySelectionInTransaction(client:PoolClient,actor:ResourceActor,selection:EmployeeKnowledgeSelection):Promise<void>{
+ async verifySelectionInTransaction(client:PoolClient,actor:ResourceActor,selection:EmployeeKnowledgeSelection,reattachingScope?:string):Promise<void>{
   // 团队恢复预览已经核对目标历史绑定；恢复新增绑定时，当前定义还没有该引用。
-  authorizeResourceActor(actor,actor.ownerId,[],true);await this.role(client,actor,selection.roleId)
+  authorizeResourceActor(actor,actor.ownerId,[],true);await this.role(client,actor,selection.roleId,undefined,false,undefined,reattachingScope)
   await employeeKnowledgeSelectionEvidence(client,actor.ownerId,selection)
   const resource=await this.resources.readFixedMetadataInTransaction(client,actor,selection.resourceId)
   if(selection.copy){

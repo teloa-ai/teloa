@@ -1,4 +1,4 @@
-import {beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes} from './team-configuration-revisions.ts'
+import {beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from './team-configuration-revisions.ts'
 import type {Pool,PoolClient} from 'pg'
 import {WorkError,roleInput,type ApplicationExecutorStatus,type DigitalRole,type RoleLifecycleReceipt} from '@teloa/contract'
 import {readStoredRole,type RoleBeforeCommit} from './roles.ts'
@@ -53,6 +53,25 @@ export class RoleLifecycleService{
   const client=await this.pool.connect()
   try{await client.query('begin');const result=await this.changeInTransaction(client,owner,input);await client.query('commit');return result}
   catch(error){await client.query('rollback');throw error}finally{client.release()}
+ }
+ /** 团队恢复只切换本域的采用。归档历史留在同一员工，重新采用从暂停状态开始。 */
+ async changeConfigurationMembershipInTransaction(client:PoolClient,owner:string,scope:string,expected:DigitalRole,membership:'attach'|'detach',outer:TeamConfigurationChangeSet):Promise<DigitalRole>{
+  await assertTeamConfigurationChangeScopes(client,owner,[scope],outer)
+  const row=(await client.query('select * from teloa_roles where owner_id=$1 and id=$2 for update',[owner,expected.id])).rows[0]
+  if(!row)throw new WorkError('teloa/forbidden','员工不存在或不属于当前本人。')
+  const role=readStoredRole(row),detaching=membership==='detach'
+  if(role.kind!=='employee'||role.scopes.length!==1||role.scopes[0]!==scope||role.version!==expected.version||
+   role.state!==expected.state||storedRoleRetirement(row)||(detaching?role.state==='retired'||row.configuration_detached:role.state!=='retired'||!row.configuration_detached)){
+   throw new WorkError('teloa/version-conflict','员工采用状态已变化，请重新核对。')
+  }
+  if(detaching&&await roleRetirementOutstanding(client,owner,role.id))throw new WorkError('teloa/conflict','员工仍有工作在途，请等待收口。',{reason:'role-work-outstanding'})
+  const saved=(await client.query('update teloa_roles set state=$3,configuration_detached=$4,version=version+1,updated_at=$5 where owner_id=$1 and id=$2 returning *',
+   [owner,role.id,detaching?'retired':'paused',detaching,this.identity.now()])).rows[0]
+  const current=readStoredRole(saved)
+  if(detaching&&this.autoDream)await pauseAutoDreamPlan(client,this.autoDream,owner,role.id)
+  await this.beforeCommit?.(current,client)
+  invalidateRoleWorkEligibility(owner,role.id)
+  return current
  }
  /** 常驻宿主只推进已经受理的原请求。单个员工暂不可核对时，后续员工继续。 */
  async advancePendingRetirements(owner:string,signal:AbortSignal,report:(roleId:string,code:string)=>void,reconcile?:(roleId:string,signal:AbortSignal)=>Promise<number>):Promise<void>{

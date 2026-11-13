@@ -117,12 +117,13 @@ async function currentIdentity(db:Db,owner:string,subject:ApplicationSubject,c:A
  if(cred.credential.connectionId!==c.id||cred.credential.state!=='confirmed')throw unavailable()
  return {binding:b,credential:cred,...(proxy?{proxy}:{}),...(program?{program}:{})}
 }
-async function subjectExists(db:Db,owner:string,subject:ApplicationSubject,editing=false):Promise<void>{
+async function subjectExists(db:Db,owner:string,subject:ApplicationSubject,editing=false):Promise<{state:string;configuration_detached:boolean;kind:string}|undefined>{
  if(subject.kind==='owner')return
  if(subject.kind==='service')throw new WorkError('teloa/unavailable','后台服务身份需要由已接入的工作执行器登记。')
- const role=(await db.query("select state,definition->>'kind' kind from teloa_roles where owner_id=$1 and id=$2 for share",[owner,subject.id])).rows[0]
+ const role=(await db.query("select state,configuration_detached,definition->>'kind' kind from teloa_roles where owner_id=$1 and id=$2 for share",[owner,subject.id])).rows[0]
  if(!role)throw forbidden()
  if(editing&&(role.kind!=='employee'||role.state!=='paused'))throw new WorkError('teloa/conflict','请先暂停员工，再配置应用调用身份。')
+ return role as {state:string;configuration_detached:boolean;kind:string}
 }
 function operation(c:ApplicationConnection,grant:ApplicationOperationGrant){
  if(applicationKey(c.definition)!==grant.application||c.definition.capabilities.kind!=='http'||grant.toolHash!==undefined||grant.httpScope!==undefined)throw forbidden()
@@ -508,8 +509,9 @@ export class ApplicationAccessService{
   const row=applicationFields(input,['requestId','expectedVersion','subject','connectionId','credentialId','state']),subject=readApplicationSubject(row.subject),connectionId=applicationId(row.connectionId),credentialId=row.credentialId===null?null:applicationId(row.credentialId),version=applicationVersion(row.expectedVersion,true)
   if(row.state!=='active'&&row.state!=='revoked')throw new WorkError('teloa/invalid-input','身份绑定状态不正确。');const state=row.state
   return this.change(owner,'binding',row,async db=>{
-   await subjectExists(db,owner,subject,state==='active');const c=await connection(db,owner,connectionId,true)
+   const role=await subjectExists(db,owner,subject,state==='active');const c=await connection(db,owner,connectionId,true)
    const prior=(await db.query('select * from teloa_application_bindings where owner_id=$1 and subject_key=$2 and connection_id=$3 for update',[owner,applicationSubjectKey(subject),connectionId])).rows[0]
+   if(role?.configuration_detached&&!prior)throw forbidden()
    if((prior?.version??0)!==version)throw new WorkError('teloa/version-conflict','身份绑定已变化，请重新读取。')
    if(c.definition.authentication.kind==='none'){if(credentialId!==null)throw forbidden()}else if(state==='active'){
     if(!credentialId)throw unavailable();const cred=await credential(db,owner,credentialId,true);if(cred.credential.connectionId!==connectionId||cred.credential.state!=='confirmed')throw unavailable()
@@ -547,7 +549,8 @@ export class ApplicationAccessService{
  private async saveDefaultUsingTransaction(owner:string,input:unknown,assertCurrent:()=>void,transaction?:PoolClient,configurationChange?:TeamConfigurationChangeSet):Promise<ApplicationDefault>{
   const row=applicationFields(input,['requestId','expectedVersion','subject','connectionId']),subject=readApplicationSubject(row.subject),connectionId=applicationId(row.connectionId),version=applicationVersion(row.expectedVersion,true)
   return this.change(owner,'default',row,async db=>{
-   await subjectExists(db,owner,subject);if(subject.kind==='employee'&&!(await applicationSelections(db,owner,[subject.id]))[0]!.connectionIds.includes(connectionId))throw unavailable();const c=await connection(db,owner,connectionId,true);await currentIdentity(db,owner,subject,c,true);const key=applicationKey(c.definition)
+   const role=await subjectExists(db,owner,subject);if(role?.configuration_detached)throw forbidden()
+   if(subject.kind==='employee'&&!(await applicationSelections(db,owner,[subject.id]))[0]!.connectionIds.includes(connectionId))throw unavailable();const c=await connection(db,owner,connectionId,true);await currentIdentity(db,owner,subject,c,true);const key=applicationKey(c.definition)
    const stored=subject.kind==='employee'?(await db.query('select * from teloa_role_tool_grants where role_id=$1 order by role_version desc limit 1',[subject.id])).rows[0]:(await db.query('select * from teloa_application_owner_permissions where owner_id=$1',[owner])).rows[0]
    const roleGrant=subject.kind==='employee'&&stored?readRoleToolGrant(stored):undefined,grants=subject.kind==='employee'?applicationOperationGrants(roleGrant?.state==='active'?roleGrant.rules:[]):stored?.value?.map(readApplicationOperationGrant)??[]
    if(!grants.some((grant:ApplicationOperationGrant)=>grant.connectionId===connectionId&&grant.application===key))throw forbidden()

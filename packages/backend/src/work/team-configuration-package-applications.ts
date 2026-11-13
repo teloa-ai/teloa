@@ -28,9 +28,10 @@ export async function preparePackageApplications(db:PoolClient,owner:string,comp
    if(!link)continue
    if(!link.role_id||link.phase!=='prepared')throw new WorkError('teloa/conflict','须先完成原员工接入，再恢复其应用依赖。')
    const role=byRole.get(link.role_id),definition=definitions.get(link.role_id)
-   if(!role||!definition)throw corrupt()
+   if(!role)throw corrupt()
+   if(!definition)continue
    const actual=roleDefinition(role.definition)
-   if(role.state==='retired'||[actual,definition].some(d=>d.kind!=='employee'||d.scopes.length!==1||d.scopes[0]!==comparison.scope))throw new WorkError('teloa/conflict','关联员工不可用或跨业务共享，请先明确采用范围。')
+   if(role.state==='retired'&&role.configuration_detached!==true||[actual,definition].some(d=>d.kind!=='employee'||d.scopes.length!==1||d.scopes[0]!==comparison.scope))throw new WorkError('teloa/conflict','关联员工不可用或跨业务共享，请先明确采用范围。')
    if(item.skipped){if(item.required)throw new WorkError('teloa/dependency-unavailable','历史组合跳过了员工必需应用，请先修复依赖。');continue}
    const key=pack.loadId+':'+item.instanceId,resource=effective.get(key);if(!resource)throw corrupt()
    const related=rolesByItem.get(key)??new Set<string>();related.add(link.role_id);rolesByItem.set(key,related)

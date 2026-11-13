@@ -104,6 +104,28 @@ test('重新加入已撤回的历史绑定只恢复配置，预览后撤回使�
  await assert.rejects(resolveRuntimeEmployeeKnowledge(pool,f.actor.ownerId,{id:f.roleId,knowledge:[f.resource.id],scopes:['general']}),{code:'teloa/resource-withdrawn'})
 })
 
+test('员工退出并再次采用时保留固定知识正文，当前撤回仍阻止读取',async t=>{
+ const f=await fixture(t),owner=f.actor.ownerId,before=(await f.current()).revision!
+ const role=await f.roles.create(owner,{requestId:randomUUID(),fields:{...f.fields,name:'后续加入的分析员'}},{state:'paused'})
+ const target={roleId:role.id,resourceId:f.resource.id},original=await f.employee.read(f.actor,target)
+ const {document}=await f.employee.revise(f.actor,{requestId:randomUUID(),...cas(original),markdown:'# 后续员工的独立正文'})
+ const withEmployee=(await f.current()).revision!
+ const detached=await f.restore(before.version)
+ assert.deepEqual(detached.employeeMembership,{attached:[],detached:[role.id]})
+ await assert.rejects(f.employee.read(f.actor,target),{code:'teloa/forbidden'})
+ const restored=await f.restore(withEmployee.version)
+ assert.deepEqual(restored.employeeMembership,{attached:[role.id],detached:[]})
+ assert.equal((await f.employee.read(f.actor,target)).markdown,document.markdown)
+ assert.deepEqual(compareTeamConfiguration(restored.result.snapshot,withEmployee.snapshot).differences,[])
+ await f.restore(before.version)
+ await f.resources.withdraw(f.actor,{resourceId:document.resource.id,expectedVersion:document.resource.version})
+ const preview=await f.preview(withEmployee.version)
+ assert.deepEqual(preview.blockers,[])
+ assert.equal(preview.knowledgeSelections?.find(row=>row.roleId===role.id)?.available,false)
+ await f.restore(withEmployee.version)
+ await assert.rejects(f.employee.read(f.actor,target),{code:'teloa/resource-withdrawn'})
+})
+
 test('采用旧正文保持后续编辑链，真实客户端与宿主继续编辑追加到链尾，团队配置精确匹配历史',async t=>{
  const f=await fixture(t),before=(await f.current()).revision!,preview=await f.preview();assert.equal(preview.knowledgeSelections?.[0]?.available,true);assert.equal((await f.current()).revision!.version,before.version)
  const result=await f.restore();assert.deepEqual(compareTeamConfiguration(result.result.snapshot,f.firstTeam.snapshot).differences,[]);assert.equal(result.result.version,before.version+1)

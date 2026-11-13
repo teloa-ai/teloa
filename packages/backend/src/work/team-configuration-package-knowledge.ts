@@ -24,7 +24,9 @@ export async function preparePackageKnowledge(db:PoolClient,actor:TeamConfigurat
    const employee=entries.get(edge.from),knowledge=entries.get(edge.to);if(employee?.kind!=='role'||employee.skipped||knowledge?.kind!=='knowledge'||knowledge.skipped)continue
    const link=byHolder.get(employee.carriedFrom??employee.instanceId);if(!link)continue
    const role=byRole.get(link.role_id),definition=definitions.get(link.role_id)
-   if(link.phase!=='prepared'||!role||!definition||role.state==='retired'||[roleDefinition(role.definition),definition].some(d=>d.kind!=='employee'||d.scopes.length!==1||d.scopes[0]!==comparison.scope))throw new WorkError('teloa/conflict','关联员工不可用、跨业务共享或尚未接入，不能恢复资料关系。')
+   if(link.phase!=='prepared'||!role)throw new WorkError('teloa/conflict','关联员工尚未接入，不能恢复资料关系。')
+   if(!definition)continue
+   if(role.state==='retired'&&role.configuration_detached!==true||[roleDefinition(role.definition),definition].some(d=>d.kind!=='employee'||d.scopes.length!==1||d.scopes[0]!==comparison.scope))throw new WorkError('teloa/conflict','关联员工不可用或跨业务共享，不能恢复资料关系。')
    const k=pack.loadId+':'+knowledge.instanceId,related=employees.get(k)??new Set<string>();related.add(link.role_id);employees.set(k,related)
   }
  }

@@ -250,10 +250,27 @@ test('撤权等待员工锁时恢复先等待应用锁，释放后旧预览失�
   await blocker.query('commit');await revoke;await assert.rejects(restore,{code:'teloa/version-conflict'});assert.equal((await f.access()).bindings.find(b=>b.id===f.bindings[0]!.id)!.state,'revoked');assert.equal((await f.access()).defaults[0]!.connectionId,f.second.connection.id)
  }finally{await blocker.query('rollback');blocker.release();await revoke?.catch(()=>{});await restore?.catch(()=>{})}
 })
-test('固定应用来源损坏阻止恢复，旧使用关系可恢复但员工增减仍阻止整次请求',async()=>{
+test('固定应用来源损坏阻止恢复；有独立应用配置的员工可随历史组合退出并恢复',async()=>{
  const f=await fixture(),before=await f.current();const damaged=await pool.query("update teloa_market_files set bytes=$3 where content_id=(select (entry->'source'->>'contentId')::uuid from teloa_market_library_entries where owner_id=$1 and id=$2) and path='app.json'",[f.owner,f.first.connection.libraryEntryId,Buffer.from('{"corrupted":true}')]);assert.equal(damaged.rowCount,1)
  await assert.rejects(f.preview(),{code:'teloa/storage-corrupt'});assert.deepEqual(await f.current(),before)
- const g=await fixture(),earlier=await g.history.get(g.actor,{scope:'SOC',version:g.empty.version-1});const p=await g.preview(earlier.version);assert.deepEqual(p.blockers,[]);assert.deepEqual((await g.service.confirm(g.actor,await g.command(earlier.version))).result.snapshot,earlier.snapshot);await g.employee('历史之后新增员工');assert.ok((await g.preview(earlier.version)).blockers.some(b=>b.layer==='employee-definitions'&&b.code==='unsupported-change'));const current=await g.access();await assert.rejects(g.service.confirm(g.actor,await g.command(earlier.version)),{code:'teloa/conflict'});assert.deepEqual(await g.access(),current)
+ const g=await fixture(),earlier=await g.history.get(g.actor,{scope:'SOC',version:g.empty.version-1})
+ assert.deepEqual((await g.preview(earlier.version)).blockers,[])
+ assert.deepEqual((await g.service.confirm(g.actor,await g.command(earlier.version))).result.snapshot,earlier.snapshot)
+ const extra=await g.employee('历史之后新增员工'),subject={kind:'employee' as const,id:extra.id},binding=await g.app.saveBinding(g.owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:g.first.connection.id,credentialId:g.first.credential.id,state:'active'})
+ await g.grants.change(g.owner,{roleId:extra.id,expectedRoleVersion:extra.version,action:'save',rules:[applicationGrantRule([g.grant(g.first.connection.id)])]})
+ await g.app.saveDefault(g.owner,{requestId:randomUUID(),expectedVersion:0,subject,connectionId:g.first.connection.id})
+ const latest=(await g.current()).revision!
+ assert.equal((await g.preview(earlier.version)).employees.find(row=>row.roleId===extra.id)?.membership,'detach')
+ const away=await g.service.confirm(g.actor,await g.command(earlier.version));assert.deepEqual(away.result.snapshot,earlier.snapshot)
+ const retired=(await g.roles.get(g.owner,extra.id))!;assert.equal(retired.state,'retired')
+ await g.app.saveBinding(g.owner,{requestId:randomUUID(),expectedVersion:binding.version,subject,connectionId:g.first.connection.id,credentialId:g.first.credential.id,state:'revoked'})
+ await g.grants.change(g.owner,{roleId:extra.id,expectedRoleVersion:retired.version,action:'revoke',rules:[]})
+ const old=await g.preview(latest.version);assert.deepEqual(old.blockers,[]);assert.equal(old.applicationConfiguration?.defaults.find(row=>row.roleId===extra.id)?.ready,false)
+ const restored=await g.service.confirm(g.actor,await g.command(latest.version));assert.deepEqual(restored.result.snapshot,latest.snapshot)
+ assert.deepEqual(restored.employeeMembership,{attached:[extra.id],detached:[]})
+ assert.equal((await g.roles.get(g.owner,extra.id))!.state,'paused')
+ assert.equal((await g.access()).bindings.find(row=>row.id===binding.id)?.state,'revoked')
+ assert.equal((await g.grants.get(g.owner,{roleId:extra.id})).grant?.state,'revoked')
 })
 
 test('独立选用收窄新任务能力，在途任务保留原账号；整包恢复重新选用但不改当前授权',async()=>{

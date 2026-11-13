@@ -59,6 +59,7 @@ export async function ensureAutoDreamPlan(db:PoolClient,ports:AutoDreamPorts,own
  const found=(await db.query(systemPlanSql,[ownerId,role.id])).rows[0]
  if(found){
   const plan=readStoredPlan(found as Record<string,unknown>)
+  if(plan.triggerRetirement)return plan
   if(plan.state==='active')return plan
   if(plan.state!=='paused')return undefined
   // 只认最近版本对应的服务端岗位暂停回执，不按可编辑的说明文字推断本人意图。

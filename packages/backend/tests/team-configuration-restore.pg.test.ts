@@ -52,11 +52,51 @@ test('需要改变执行边界的员工在恢复事务中暂停，已暂停和�
  const preview=await f.preview();assert.deepEqual(preview.blockers,[]);assert.equal(preview.employees.find(e=>e.roleId===f.a.id)!.pause,true)
  const receipt=await f.service.confirm(f.actor,{...await f.confirm(),previewHash:preview.previewHash});assert.deepEqual(receipt.pausedRoleIds,[f.a.id]);assert.equal((await f.roles.get(f.owner,f.a.id))!.state,'paused');assert.equal((await f.roles.get(f.owner,f.b.id))!.state,'paused');assert.equal((await grants.get(f.owner,{roleId:f.a.id})).grant!.state,'revoked')
 })
-test('未接通的层、员工增减与跨业务共享修改阻止整个恢复，不执行已支持的部分',async()=>{
- const f=await fixture(),extra=await f.roles.create(f.owner,{requestId:randomUUID(),fields:fields('新增员工')}),before=await f.current(),preview=await f.preview()
- assert.ok(preview.blockers.some(b=>b.code==='unsupported-change'));await assert.rejects(f.service.confirm(f.actor,{...await f.confirm(),previewHash:preview.previewHash}),{code:'teloa/conflict'});assert.deepEqual(await f.current(),before);assert.equal((await f.roles.get(f.owner,extra.id))!.state,'active')
+test('共享、在途及本人已归档员工阻止整个恢复',async()=>{
+ const {TaskService}=await import('../src/work/tasks.ts')
+ const f=await fixture(),extra=await f.roles.create(f.owner,{requestId:randomUUID(),fields:fields('新增员工')}),before=await f.current()
+ await new TaskService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{title:'保留在途工作',goal:'核对事实',scope:'SOC'},assignee:{roleId:extra.id,expectedVersion:extra.version}})
+ const preview=await f.preview()
+ assert.ok(preview.blockers.some(b=>b.key==='employee-definitions:'+extra.id&&b.code==='employee-work-outstanding'));await assert.rejects(f.service.confirm(f.actor,{...await f.confirm(),previewHash:preview.previewHash}),{code:'teloa/conflict'});assert.deepEqual(await f.current(),before);assert.equal((await f.roles.get(f.owner,extra.id))!.state,'active')
  const g=await fixture(['SOC','AppSec']),shared=await g.preview();assert.equal(shared.blockers.filter(b=>b.code==='shared-employee').length,2);await assert.rejects(g.service.confirm(g.actor,await g.confirm()),{code:'teloa/conflict'})
  const retired=await fixture();await retired.lifecycle.change(retired.owner,{roleId:retired.changedA.id,expectedVersion:retired.changedA.version,action:'retire',reason:'已归档'});assert.ok((await retired.preview()).blockers.some(b=>b.code==='employee-unavailable'))
+})
+test('恢复历史员工组合沿用原身份，分开核对项目成员、系统小结和员工启用',async()=>{
+ const {TaskService}=await import('../src/work/tasks.ts'),{PlanService}=await import('../src/work/plans.ts'),{ProjectService}=await import('../src/work/projects.ts'),{ProjectEmployeeService}=await import('../src/work/project-employees.ts')
+ const f=await fixture(),plans=new PlanService(pool,identity),roles=new RoleService(pool,identity,{plans}),lifecycle=new RoleLifecycleService(pool,identity,{plans})
+ const service=new TeamConfigurationRestoreService(pool,identity,roles,lifecycle,{authorize:async()=>f.seal}),other=await roles.create(f.owner,{requestId:randomUUID(),fields:fields('另一业务员工',['AppSec'])})
+ const otherHistory=await f.history.current(f.actor,{scope:'AppSec'}),extra=await roles.create(f.owner,{requestId:randomUUID(),fields:fields('新增员工')})
+ const project=await new ProjectService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{scope:'SOC',title:'项目',goal:'核对资料',state:'planning',dueDate:null,links:[],references:[]}}),members=new ProjectEmployeeService(pool)
+ await members.change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:extra.id,state:'active'}]})
+ await members.change(f.owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:1,changes:[{roleId:extra.id,state:'removed'}]})
+ const roster=await members.list(f.owner,{projectId:project.id}),target=(await f.current()).revision!
+ assert.ok('plans'in target.snapshot&&target.snapshot.plans.some(plan=>plan.source.kind==='system-digest'&&plan.fields.roleId===extra.id))
+ const restore=async(version:number)=>{
+  const p=await service.preview(f.actor,{scope:'SOC',version});assert.deepEqual(p.blockers,[])
+  const request={scope:'SOC',version,requestId:randomUUID(),previewHash:p.previewHash}
+  return {preview:p,receipt:await service.confirm(f.actor,request)}
+ }
+ const older=await restore(f.target.version)
+ assert.equal(older.preview.employees.find(e=>e.roleId===extra.id)?.membership,'detach')
+ assert.deepEqual(older.receipt.employeeMembership,{attached:[],detached:[extra.id]})
+ const detached=(await roles.get(f.owner,extra.id))!;assert.equal(detached.state,'retired')
+ const submit=(role:DigitalRole)=>new TaskService(pool,identity).create(f.owner,{requestId:randomUUID(),fields:{title:'新任务',goal:'核对边界',scope:'SOC'},assignee:{roleId:role.id,expectedVersion:role.version}})
+ await assert.rejects(submit(detached),{code:'teloa/conflict'})
+ const newer=await restore(target.version)
+ assert.equal(newer.preview.employees.find(e=>e.roleId===extra.id)?.membership,'attach')
+ assert.deepEqual(newer.receipt.employeeMembership,{attached:[extra.id],detached:[]})
+ assert.deepEqual(newer.receipt.result.snapshot,target.snapshot)
+ const paused=(await roles.get(f.owner,extra.id))!;assert.equal(paused.state,'paused');assert.equal(paused.id,extra.id)
+ assert.deepEqual(await members.list(f.owner,{projectId:project.id}),{...roster,rows:roster.rows.map(row=>({...row,roleState:'paused'}))})
+ assert.deepEqual(await roles.get(f.owner,other.id),other)
+ assert.deepEqual(await f.history.current(f.actor,{scope:'AppSec'}),otherHistory)
+ await assert.rejects(submit(paused),{code:'teloa/conflict'})
+ const active=(await lifecycle.change(f.owner,{roleId:extra.id,expectedVersion:paused.version,action:'resume',reason:'本人重新核验'})).role
+ const task=await submit(active);assert.equal(task.assigneeRoleId,extra.id)
+ const planId='plans'in target.snapshot?target.snapshot.plans.find(plan=>plan.fields.roleId===extra.id)!.planId:''
+ const plan=await plans.get(f.owner,{planId});assert.ok(plan.triggerRetirement)
+ assert.deepEqual(await service.confirm(f.actor,older.receipt.request),older.receipt)
+ assert.deepEqual(await roles.get(f.owner,extra.id),active)
 })
 test('团队新修订或恢复回执写入失败、最终本人确认被撤销时，员工与所有回执原子回滚',async()=>{
  for(const failAt of ['revision','receipt','authorization']){

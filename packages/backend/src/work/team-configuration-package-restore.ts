@@ -159,11 +159,12 @@ export class TeamPackageRestorationPlanner{
   const detachedHolders=new Set(instanceAdoptions?.detach.map(item=>item.source.itemInstanceId))
   const registerAgain=new Set(instanceAdoptions?.registerAgain)
   const targetInstances='packageInstances'in target.snapshot?new Set(target.snapshot.packageInstances.map(item=>item.loadId+':'+item.itemInstanceId)):undefined
+  const targetEmployees=new Set('employees'in target.snapshot?target.snapshot.employees.map(employee=>employee.roleId):[])
   const seed=['team-package-restore/v1',actor.ownerId,comparison.scope,comparison.currentRevisionHash,comparison.comparisonHash,...options.selection?[options.selection]:[]],restored=sources.map(p=>{
    const items=p.items.map(i=>{
-    const original=i.carriedFrom??i.instanceId,exists=instances.has(i.kind+':'+original)
+    const original=i.carriedFrom??i.instanceId,instance=instances.get(i.kind+':'+original),exists=!!instance
     const native=(teamConfigurationPackageInstanceKinds as readonly string[]).includes(i.kind)
-    const selected=native?targetInstances?.has(p.loadId+':'+i.instanceId)??exists:
+    const selected=i.kind==='role'?!!instance&&targetEmployees.has(instance.role_id):native?targetInstances?.has(p.loadId+':'+i.instanceId)??exists:
      i.kind!=='knowledge'||!('knowledge'in target.snapshot)||target.snapshot.knowledge.packages.some(k=>k.loadId===p.loadId&&k.itemInstanceId===i.instanceId)
     if(i.carriedFrom&&!exists&&(!native||selected))throw corrupt()
     return {sourceItemId:i.instanceId,itemInstanceId:derivedId([...seed,'item',p.loadId,i.instanceId]),
