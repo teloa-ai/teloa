@@ -17,8 +17,17 @@ const changeScope=fromParent('teloa_business_change_sets','t.change_id','id')
 const workScope=(column:string)=>fromParent('teloa_business_object_work_links',column,'id')
 const taskScope=`(select p.definition->>'scope' from public.teloa_tasks p where p.owner_id=t.owner_id and p.id=t.task_id)`
 const bindingScope=`coalesce(t.scope_id,${draftScope('t.draft_id')})`
+const pageDraftScope=fromParent('teloa_page_create_drafts','t.draft_id','id','coalesce(p.scope_id,p.management_scope)')
 
-type Table={table:string;keys:readonly string[];scope:string;immutable?:boolean}
+export const teamPurgeRetainedMethodsSql=`
+ select to_jsonb(r) evidence from teloa_method_reuse_requests r
+ join teloa_page_create_drafts d on d.owner_id=r.owner_id and d.id=r.draft_id
+ join teloa_artifact_versions v on v.owner_id=r.owner_id and v.artifact_id=r.artifact_id and v.number=r.artifact_version
+ where r.owner_id=$1 and (coalesce(d.scope_id,d.management_scope) is not distinct from $2) is distinct from (v.source->>'scope' is not distinct from $2)
+ union all select to_jsonb(p) from teloa_plans p join teloa_artifact_versions v on v.owner_id=p.owner_id and v.artifact_id::text=p.source->>'artifactId' and v.number::text=p.source->>'version'
+ where p.owner_id=$1 and p.source->>'kind'='method-reuse' and p.scope<>$2 and v.source->>'scope'=$2`
+
+type Table={table:string;keys:readonly string[];scope:string;immutable?:boolean;before?:'artifacts'|'runs'}
 const table=(name:string,keys:readonly string[],scope='t.scope_id',immutable=false):Table=>({table:name,keys,scope,immutable})
 
 // Child rows precede the records they reference. Independent market content and published versions have their own lifetimes.
@@ -32,7 +41,8 @@ export const teamPurgeBusinessTables=[
  table('teloa_business_configuration_restorations',[...scope,'version']),
  table('teloa_business_configuration_heads',scope),
  table('teloa_business_configuration_versions',[...scope,'version']),
- table('teloa_page_create_draft_revisions',request,fromParent('teloa_page_create_drafts','t.draft_id','id','coalesce(p.scope_id,p.management_scope)')),
+ {...table('teloa_method_reuse_requests',request,pageDraftScope),before:'artifacts'},
+ table('teloa_page_create_draft_revisions',request,pageDraftScope),
  table('teloa_page_create_drafts',['owner_id','id'],'coalesce(t.scope_id,t.management_scope)'),
  table('teloa_business_local_definition_heads',[...scope,'kind','local_id']),
  table('teloa_business_local_definitions',[...scope,'kind','local_id','version']),
@@ -66,9 +76,9 @@ export const teamPurgeBusinessTables=[
  table('teloa_business_work_requests',request,`coalesce(t.document#>>'{reference,scope}',${workScope("t.document->>'workLinkId'")})`),
  table('teloa_business_work_results',['owner_id','work_link_id','slot','revision'],workScope('t.work_link_id')),
  table('teloa_business_object_work_links',['owner_id','id']),
- table('teloa_business_task_result_references',[...runMapping,'object_type','object_id','object_version']),
- table('teloa_business_task_result_heads',[...mapping,'object_type','object_id']),
- table('teloa_business_task_result_receipts',runMapping,"t.execution#>>'{reference,scope}'"),
+ {...table('teloa_business_task_result_references',[...runMapping,'object_type','object_id','object_version']),before:'runs'},
+ {...table('teloa_business_task_result_heads',[...mapping,'object_type','object_id']),before:'runs'},
+ {...table('teloa_business_task_result_receipts',runMapping,"t.execution#>>'{reference,scope}'"),before:'runs'},
  table('teloa_business_task_action_sources',['task_id'],taskScope),
  table('teloa_business_task_source_updates',['id'],'t.scope_id',true),
  table('teloa_business_task_sources',['task_id']),
@@ -140,7 +150,7 @@ export async function assertTeamPurgeBusinessReferences(db:Pick<PoolClient,'quer
   join pg_namespace pn on pn.oid=parent.relnamespace join pg_class child on child.oid=f.conrelid join pg_namespace cn on cn.oid=child.relnamespace
   where f.contype='f' and pn.nspname='public' and parent.relname=any($1::text[])
    and (f.confdeltype<>'a' or cn.nspname<>'public' or not(child.relname=any($2::text[]))) limit 1`,
- [[...names,'teloa_business_scopes'],[...names,'teloa_plan_work_events','teloa_security_actions','teloa_task_run_source_followups','teloa_method_reuse_requests']])
+ [[...names,'teloa_business_scopes'],[...names,'teloa_plan_work_events','teloa_security_actions','teloa_task_run_source_followups']])
  if(foreignKey.rowCount)throw new WorkError('teloa/dependency-unavailable','业务记录的外键尚未接入团队清除。',{reason:'team-purge-unsupported-areas',areas:['business-records'],relation:foreignKey.rows[0]})
  const retained=await db.query(`
   select 1 from teloa_business_record_input_sources where owner_id=$1 and scope_id=$2 and not(session_id=any($3::text[]))
@@ -153,8 +163,6 @@ export async function assertTeamPurgeBusinessReferences(db:Pick<PoolClient,'quer
   union all select 1 from teloa_business_task_source_updates s join teloa_tasks t on t.owner_id=s.owner_id and t.id=s.task_id
    where s.owner_id=$1 and (s.scope_id=$2) is distinct from (t.definition->>'scope'=$2)
   union all select 1 from teloa_security_actions where owner_id=$1 and scope_id=$2
-  union all select 1 from teloa_method_reuse_requests r join teloa_page_create_drafts d on d.owner_id=r.owner_id and d.id=r.draft_id
-   where r.owner_id=$1 and coalesce(d.scope_id,d.management_scope)=$2
   union all select 1 from teloa_business_task_result_references r join teloa_business_task_result_receipts s using(owner_id,run_id,mapping_id)
    where r.owner_id=$1 and (r.scope_id=$2) is distinct from (s.execution#>>'{reference,scope}'=$2)
   union all select 1 from teloa_business_task_result_receipts s join teloa_task_runs r on r.owner_id=s.owner_id and r.id=s.run_id
@@ -175,11 +183,24 @@ export async function assertTeamPurgeBusinessReferences(db:Pick<PoolClient,'quer
  if(retained.rowCount)throw crossScope()
 }
 
+/** Keep the original acceptance message whenever an independent draft or plan still needs it. */
+export async function assertTeamPurgeMethodReferences(db:Pick<PoolClient,'query'>,owner:string,scope:string,native:TeamPurgeManifest['body']['native']){
+ const logs=native.sessions.filter(row=>row.action==='purge').map(row=>row.sessionId)
+ const retained=await db.query(`select 1 from (${teamPurgeRetainedMethodsSql}) methods
+  union all select 1 from teloa_method_reuse_requests r join teloa_page_create_drafts d on d.owner_id=r.owner_id and d.id=r.draft_id
+   where r.owner_id=$1 and coalesce(d.scope_id,d.management_scope) is distinct from $2
+    and (r.request_spec#>>'{acceptedSource,sessionId}'=any($3::text[]) or r.acceptance#>>'{source,sessionId}'=any($3::text[]))
+  union all select 1 from teloa_plans p where p.owner_id=$1 and p.scope<>$2 and p.source->>'kind'='method-reuse' and p.source#>>'{acceptedSource,sessionId}'=any($3::text[])
+  limit 1`,[owner,scope,logs])
+ if(retained.rowCount)throw new WorkError('teloa/dependency-unavailable','仍有其他范围的方法草稿或计划引用原成果或会话。',{reason:'team-purge-unsupported-areas',areas:['method-references']})
+}
+
 export async function verifyTeamPurgeBusinessRecords(db:PoolClient,manifest:TeamPurgeManifest){
  const {ownerId,scope,native}=manifest.body,rows=teamPurgeBusinessRows(manifest)
  const expected=new Set(rows.map(row=>hash(row))),actual=await readTeamPurgeBusinessRecords(db,ownerId,scope)
  if(actual.length!==expected.size||actual.some(row=>!expected.has(hash(row))))throw conflict()
  if(rows.length)await assertTeamPurgeBusinessReferences(db,ownerId,scope,native)
+ await assertTeamPurgeMethodReferences(db,ownerId,scope,native)
  return rows
 }
 
@@ -198,13 +219,12 @@ export async function lockTeamPurgeBusinessRecords(db:PoolClient,manifest:TeamPu
   const fixed=new Map(selected.map(row=>[hash(row.key),row.rowHash]))
   check();if(actual.length!==selected.length||actual.some(row=>fixed.get(hash(row.key))!==row.row_hash))throw conflict()
  }
- const runDependencies=new Set(['teloa_business_task_result_references','teloa_business_task_result_heads','teloa_business_task_result_receipts'])
- const remove=async(validate:()=>void,beforeRuns:boolean)=>{
-  if(!rows.length)return
+ const remove=async(validate:()=>void,before:Table['before'])=>{
+  const selectedTables=teamPurgeBusinessTables.filter(item=>item.before===before&&byTable.has(item.table))
+  if(!selectedTables.length)return
   await db.query("select set_config('teloa.team_purge_owner',$1,true),set_config('teloa.team_purge_request',$2,true),set_config('teloa.team_purge_manifest',$3,true),set_config('teloa.team_purge_step','task-records/v1',true)",[ownerId,requestId,manifest.manifestHash])
-  for(const item of teamPurgeBusinessTables){
-   const selected=byTable.get(item.table)
-   if(!selected||runDependencies.has(item.table)!==beforeRuns)continue
+  for(const item of selectedTables){
+   const selected=byTable.get(item.table)!
    const result=await db.query(`delete from public.${item.table} t using jsonb_to_recordset($3::jsonb) input(key jsonb,hash text),
     lateral jsonb_populate_record(null::public.${item.table},input.key) fixed
     where ${where(item)} and ${item.keys.map(key=>`t.${key}=fixed.${key}`).join(' and ')} and ${sqlHash}=input.hash`,
@@ -212,5 +232,5 @@ export async function lockTeamPurgeBusinessRecords(db:PoolClient,manifest:TeamPu
    validate();if(result.rowCount!==selected.length)throw conflict()
   }
  }
- return {rows,removeRunReferences:(validate:()=>void)=>remove(validate,true),remove:(validate:()=>void)=>remove(validate,false)}
+ return {rows,removeArtifactReferences:(validate:()=>void)=>remove(validate,'artifacts'),removeRunReferences:(validate:()=>void)=>remove(validate,'runs'),remove:(validate:()=>void)=>remove(validate,undefined)}
 }

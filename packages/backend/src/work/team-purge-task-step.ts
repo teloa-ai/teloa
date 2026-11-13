@@ -34,7 +34,7 @@ function current(lease:WorkAccessLease){
  const value:unknown=lease.assertCurrent();if(value!==undefined){void Promise.resolve(value).catch(()=>{});throw new WorkError('teloa/forbidden','任务清除许可必须同步核验。')}
 }
 
-/** 只接受同事务明确删除的成果、计划、工作和运行台账；方法草稿等须先完成所属步骤的处置。 */
+/** 只接受同事务明确删除的依赖；保留范围的草稿仍固定引用来源任务。 */
 async function verifyReferences(db:PoolClient,manifest:TeamPurgeManifest,taskIds:readonly string[],allowed:readonly TeamPurgeDatabaseRow[],check:()=>void){
  if(!taskIds.length)return
  const {ownerId,scope}=manifest.body,references=(await db.query(teamPurgeTaskFactsSql(teamPurgeTaskDependencies,true),[ownerId,taskIds,scope])).rows
@@ -117,6 +117,7 @@ export class TeamPurgeTaskStepService{
    }
    // 结项外键先解除；仍在同一事务内，外部读者不会看到“任务已结项但成果已丢失”的中间态。
    for(const adapter of adapters.slice(0,-1))await remove(adapter)
+   await businessStep.removeArtifactReferences(validate)
    const completed=recordStep.prior??await recordStep.remove!(validate,this.identity.now(),command.phaseAt!)
    await packageStep.removeRestorations(validate)
    await configurationStep.remove(validate,this.identity.now(),command.phaseAt!)

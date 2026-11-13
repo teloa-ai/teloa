@@ -20,6 +20,8 @@ import {CollaborationService} from '../src/work/collaboration.ts'
 import {GroupRoutingDecisionService} from '../src/work/group-routing-decisions.ts'
 import {GroupAttachmentService} from '../src/work/group-attachments.ts'
 import {BusinessConfigurationDraftService} from '../src/work/business-configuration-drafts.ts'
+import {PageCreateDraftService} from '../src/work/page-create-drafts.ts'
+import {MethodReuseService} from '../src/work/method-reuse.ts'
 import {ConversationService,FileConversationRepository} from '../src/work/conversations.ts'
 import {ConversationWorkService} from '../src/work/conversation-work.ts'
 import {TeamNativeWorkService} from '../src/work/team-native-work.ts'
@@ -37,7 +39,7 @@ import {TeamPurgeImpactService} from '../src/work/team-purge-impact.ts'
 import {TeamPurgeService} from '../src/work/team-purge.ts'
 import {readTeamPurgeNativePreparationSource} from '../src/work/team-purge-native-source.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
-import type {TeamPurgeImpact} from '@teloa/contract'
+import {methodReuseReference,readPageCreateAtomicSkillDraft,type TeamPurgeImpact} from '@teloa/contract'
 import {ArtifactService} from '../src/work/artifacts.ts'
 import {ArtifactPublicationService} from '../src/work/artifact-publications.ts'
 import {MarketLibraryService} from '../src/market/library.ts'
@@ -163,13 +165,23 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  await runs.record(owner,{...fixedRun,evidence:{state:'ended',turn:0,messageSeq:1,endSeq:2,reason:'completed'}})
  const finished=(await tasks.list(owner,{})).find(item=>item.id===task.id)!
  await new TaskTransitions(pool,identity).change(owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:finished.version,action:'cancel'})
- const archiveRequestId=randomUUID()
- await loads.unload(owner,{requestId:archiveRequestId,loadId:load.id,expectedMappingHash:load.mappingHash})
  await pool.query('insert into teloa_conversation_work_contexts(owner_id,session_id,scope_id,role_id,version,locked) values($1,$2,$4,null,1,true),($1,$3,$4,null,1,true)',[owner,conversation.id,neighbor.id,scope])
  const artifacts=new ArtifactService(pool,identity,async(_owner,source)=>({source,sessionIds:[source.id]})),publications=new ArtifactPublicationService(pool,identity)
  const artifact=await artifacts.create(owner,{requestId:randomUUID(),source:{kind:'session',id:conversation.id,scope,version:'fixed',title:'原会话'},content:{title:'待清除成果',sections:[{id:'body',title:'结论',text:'发布内容'}],snapshotIds:[],note:'独立副本'}})
  const preview=await publications.preview(owner,{artifactId:artifact.artifactId,version:1}),copy=await publications.publish(owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'team',scope:'general'}})
  const savedCopy=await artifacts.list(owner,{artifactId:copy.artifactId})
+ const acceptedSource={sessionId:dailySession.sessionId,messageId:'daily-message',messageSeq:1,requestId:randomUUID()}
+ const methodDrafts=new PageCreateDraftService(pool,identity,{skill:readPageCreateAtomicSkillDraft})
+ const methodReuse=new MethodReuseService(pool,identity,{artifacts,drafts:methodDrafts,assertSourceCurrent:async()=>{},
+  readAcceptedMessage:async()=>({...acceptedSource,ownerId:owner,source:{kind:'user',rpcId:acceptedSource.requestId},text:`请将这份成果保存为方法。\n${methodReuseReference({artifactId:artifact.artifactId,version:1})}`}),
+  prepareBody:async()=>({id:'clearance-method',title:'团队核对方法',version:'1.0.0',categories:[],
+   files:[{path:'SKILL.md',base64:Buffer.from('---\nname: clearance-method\ndescription: Check the supplied evidence.\n---\n核对输入，记录结果。').toString('base64')}]}),
+ })
+ const management={scope,assertCurrent:async()=>seal.assertCurrent()}
+ const methodSource=(await methodReuse.readSource(owner,{artifactId:artifact.artifactId},signal,management)).source
+ const methodDraft=await methodReuse.prepareMethodReuse(owner,{requestId:randomUUID(),source:methodSource,acceptedSource,target:'skill'},signal,management)
+ const archiveRequestId=randomUUID()
+ await loads.unload(owner,{requestId:archiveRequestId,loadId:load.id,expectedMappingHash:load.mappingHash})
  let currentRetained=[neighbor.id]
  const observation:TeamPurgeNativeObservationPorts={list:signal=>native.store.list({signal}),attached:()=>[],retained:async input=>[
   ...currentRetained,...await readTeamPurgeRetainedSessions(owner,conversations.repository,input),
@@ -203,6 +215,8 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  assert.equal(affected(impact,'task-runs'),1)
  assert.equal(affected(impact,'employees'),1);assert.equal(affected(impact,'employee-memories'),1)
  assert.equal(affected(impact,'groups'),1)
+ assert.equal(affected(impact,'method-drafts'),1)
+ assert.equal(retained(impact,'method-references'),0)
  assert.equal(retained(impact,'published-copies'),1)
  assert.equal(impact.native.state==='observed'&&impact.native.shared,1)
  const request={requestId:randomUUID(),scope,archiveRequestId,impactHash:impact.impactHash}
@@ -245,6 +259,8 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  assert.deepEqual((await pool.query('select id from teloa_application_bindings where owner_id=$1 and id=any($2::uuid[])',[owner,[binding.id,self.id]])).rows,[{id:self.id}])
  assert.equal((await pool.query('select 1 from teloa_application_credentials where owner_id=$1 and id=$2',[owner,credential.id])).rowCount,1)
  assert.equal((await pool.query('select 1 from teloa_artifacts where id=$1',[artifact.artifactId])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_method_reuse_requests where owner_id=$1 and draft_id=$2',[owner,methodDraft.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_page_create_drafts where owner_id=$1 and id=$2',[owner,methodDraft.id])).rowCount,0)
  assert.deepEqual(await artifacts.list(owner,{artifactId:copy.artifactId}),savedCopy)
  assert.equal((await market.get({...actor,kind:'human'},{contentId:content.id})).hash,content.hash)
  assert.deepEqual((await native.store.list()).map(item=>item.header.id).sort(),[neighbor.id,ordinarySession.sessionId].sort())

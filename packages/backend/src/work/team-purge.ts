@@ -21,7 +21,7 @@ import {TeamPurgePublicationRuleStepService} from './team-purge-publication-rule
 import {checkTeamPurgeKnowledgeSessionReferences,checkTeamPurgePackageReferences,readTeamPurgeMarkdownFiles,readTeamPurgePackageRecords,verifyTeamPurgePackageRows} from './team-purge-package-records.ts'
 import {checkTeamPurgeEmployeeReferences,readTeamPurgeEmployees,teamPurgeEmployeeRows} from './team-purge-employees.ts'
 import {checkTeamPurgeProjectReferences,readTeamPurgeProjects,verifyTeamPurgeProjects} from './team-purge-projects.ts'
-import {assertTeamPurgeBusinessReferences,readTeamPurgeBusinessRecords,verifyTeamPurgeBusinessRecords} from './team-purge-business-records.ts'
+import {assertTeamPurgeBusinessReferences,assertTeamPurgeMethodReferences,readTeamPurgeBusinessRecords,verifyTeamPurgeBusinessRecords} from './team-purge-business-records.ts'
 import {checkTeamPurgeGroupReferences,readTeamPurgeGroups,verifyTeamPurgeGroups} from './team-purge-groups.ts'
 import {readTeamPurgeScopeRecords,removeTeamPurgeScopeRecords,teamPurgeScopeRows,verifyTeamPurgeScopeRecords} from './team-purge-scope-records.ts'
 import {readTeamPurgeStepReceipt,writeTeamPurgeStepReceipt} from './team-purge-step-receipts.ts'
@@ -46,7 +46,7 @@ function markdownIdentity(file:TeamPurgeManagedFile){
 }
 function checkImpact({body,hasUnhandledSessions}:Awaited<ReturnType<typeof readTeamPurgeDatabaseImpact>>){
  const uncovered:string[]=[]
- for(const row of body.retained)if(row.count&&['shared-employees','shared-knowledge','shared-knowledge-sources','shared-memories','shared-logs'].includes(row.kind))uncovered.push(row.kind)
+ for(const row of body.retained)if(row.count&&['shared-employees','shared-knowledge','shared-knowledge-sources','shared-memories','shared-logs','method-references'].includes(row.kind))uncovered.push(row.kind)
  if(hasUnhandledSessions)uncovered.push('native-links')
  if(body.references.projectShares||body.references.otherTeamRecoveryPoints)uncovered.push('shared-references')
  if(uncovered.length)throw blocked(uncovered)
@@ -226,6 +226,7 @@ export class TeamPurgeService{
    await scopeDb.query('commit')
   }catch(error){await scopeDb.query('rollback').catch(()=>{});throw error}finally{scopeDb.release()}
   if(business.length)await assertTeamPurgeBusinessReferences(this.pool,actor.ownerId,scope,native)
+  await assertTeamPurgeMethodReferences(this.pool,actor.ownerId,scope,native)
   const args=[this.pool,actor,context,lease,signal] as const
   const [tasks,runs,plans,work,budget,history,rules,artifacts]=await Promise.all([
    prepareTeamPurgeTaskRecords(...args),prepareTeamPurgeRunRecords(...args),prepareTeamPurgePlanRecords(...args),prepareTeamPurgeWorkRecords(...args,true),

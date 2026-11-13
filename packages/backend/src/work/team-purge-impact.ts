@@ -2,6 +2,7 @@ import type {Pool,PoolClient} from 'pg'
 import {WorkError,readTeamPurgeImpactRequest,readTeamPurgeImpact,readTeamPurgeNativeInventory,teamPurgeAreas,teamPurgeRetainedAreas,type TeamPurgeImpact,type TeamPurgeNativeInventory} from '@teloa/contract'
 import type {TeamConfigurationActor} from './team-configuration-revisions.ts'
 import {teamConfigurationHash as hash} from './team-configuration-composition.ts'
+import {teamPurgeRetainedMethodsSql} from './team-purge-business-records.ts'
 import {teamPurgeSessionReferenceCtes,teamPurgeGroupedReferencesSql,teamPurgeUnhandledSessionReferencesSql,readTeamPurgeSessionReferences,type TeamPurgeSessionReference} from './team-purge-session-references.ts'
 export type TeamPurgeNativeInspectionPort=(input:{scope:string;references:readonly TeamPurgeSessionReference[]})=>Promise<TeamPurgeNativeInventory>
 
@@ -41,6 +42,8 @@ const selections={
  'groups':"select * from teloa_groups where owner_id=$1 and definition->>'scope'=$2",
  'business-records':'select * from teloa_business_record_heads where owner_id=$1 and scope_id=$2',
  'artifacts':'select * from artifacts',
+ 'method-drafts':`select r.* from teloa_method_reuse_requests r join teloa_page_create_drafts d on d.owner_id=r.owner_id and d.id=r.draft_id
+  where r.owner_id=$1 and coalesce(d.scope_id,d.management_scope)=$2`,
  'employee-memories':'select * from memories where exclusive',
  'employee-logs':'select * from logs where exclusive',
  'project-context':'select c.* from teloa_project_context_entries c join projects p on p.id=c.project_id',
@@ -59,6 +62,7 @@ const selections={
  'application-connections':'select * from connections',
  'application-credentials':'select * from credentials',
  'published-copies':'select * from publications',
+ 'method-references':teamPurgeRetainedMethodsSql,
  'recoveries':'select * from recoveries',
  'projectShares':'select * from project_shares',
  'otherTeamRecoveryPoints':'select * from other_recoveries',

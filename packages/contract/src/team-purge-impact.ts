@@ -3,8 +3,8 @@ import {isRecord} from './resources.ts'
 import {isBusinessScopeKey} from './business-scopes.ts'
 
 /** 清除盘点是只读事实，不是清除授权，也不代表外部会话和文件已删除。 */
-export const teamPurgeAreas=['loads','employees','tasks','task-runs','plans','projects','groups','business-records','artifacts','employee-memories','employee-logs','project-context','knowledge','knowledge-sources','native-links'] as const
-export const teamPurgeRetainedAreas=['shared-employees','shared-knowledge','shared-knowledge-sources','shared-memories','shared-logs','skill-installations','application-connections','application-credentials','published-copies'] as const
+export const teamPurgeAreas=['loads','employees','tasks','task-runs','plans','projects','groups','business-records','artifacts','method-drafts','employee-memories','employee-logs','project-context','knowledge','knowledge-sources','native-links'] as const
+export const teamPurgeRetainedAreas=['shared-employees','shared-knowledge','shared-knowledge-sources','shared-memories','shared-logs','skill-installations','application-connections','application-credentials','published-copies','method-references'] as const
 export type TeamPurgeArea=typeof teamPurgeAreas[number]
 export type TeamPurgeRetainedArea=typeof teamPurgeRetainedAreas[number]
 export type TeamPurgeCount<K extends string>={kind:K;count:number}

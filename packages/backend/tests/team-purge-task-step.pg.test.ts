@@ -19,6 +19,8 @@ import {prepareTeamPurgeTaskRecords} from '../src/work/team-purge-task-preparati
 import {TeamPurgeManifestStore,teamPurgeManifestCommand} from '../src/work/team-purge-manifests.ts'
 import {TeamPurgeCommandService} from '../src/work/team-purge-commands.ts'
 import {TeamPurgeTaskStepService} from '../src/work/team-purge-task-step.ts'
+import {TeamPurgeImpactService} from '../src/work/team-purge-impact.ts'
+import {TeamPurgeService} from '../src/work/team-purge.ts'
 import {TeamPurgeArtifactStepService,type TeamPurgeArtifactStepPorts} from '../src/work/team-purge-artifact-step.ts'
 import {prepareTeamPurgeArtifactRecords} from '../src/work/team-purge-artifact-preparation.ts'
 import {teamPurgeTaskRows} from '../src/work/team-purge-task-adapters.ts'
@@ -196,9 +198,14 @@ test('任务和成果集合不完整、主键伪造或未知任务表均拒绝�
 
 test('方法草稿保留来源限制，不能只删任务或把引用账本标为清除就跳过草稿处置',async()=>{
  const f=await ended(),draft=await f.reuse(f.artifact.artifactId);await f.archive();await isolateTaskLedger(f)
+ const impacts=new TeamPurgeImpactService(pool),impact=await impacts.inspect(f.actor,{scope:f.scope})
+ assert.equal(impact.retained.find(row=>row.kind==='method-references')?.count,1)
+ const service=new TeamPurgeService(pool,identity,impacts,{prepare:async()=>assert.fail('保留引用须在准备会话前阻止'),purge:async()=>assert.fail('保留引用须在清除前阻止')})
+ await assert.rejects(service.execute(f.actor,{requestId:randomUUID(),scope:f.scope,archiveRequestId:f.archiveRequestId,impactHash:impact.impactHash},seal,signal()),error=>error instanceof WorkError&&error.code==='teloa/dependency-unavailable'&&Array.isArray(error.details?.areas)&&error.details.areas.includes('method-references'))
+ assert.equal(await service.status(f.ownerId,{scope:f.scope},seal),null)
  const dependencies=(await f.prepare()).dependencies.filter(row=>row.table==='teloa_method_reuse_requests')
  const p=await plan(f,body=>({...body,database:{...body.database,rows:[...body.database.rows,...dependencies.map(({taskIds:_,...row})=>({...row,action:'purge' as const,referenceHash:'e'.repeat(64)}))]}}))
- await p.start();await assert.rejects(p.execute(),error=>error instanceof WorkError&&error.details?.reason==='task-purge-dependencies');await unchanged(f)
+ await p.start();await assert.rejects(p.execute(),{code:'teloa/version-conflict'});await unchanged(f)
  assert.equal((await pool.query('select status from teloa_page_create_drafts where owner_id=$1 and id=$2',[f.ownerId,draft.id])).rows[0].status,'draft')
  assert.equal((await pool.query('select count(*)::int n from teloa_method_reuse_requests where owner_id=$1',[f.ownerId])).rows[0].n,1)
 })
