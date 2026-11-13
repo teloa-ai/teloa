@@ -61,7 +61,7 @@ test('提交后断线且团队卡片消失，从业务首页只读核对原回�
 test('展开与重绘不读取；主动盘点分列记录和共享资源，恢复点最多显示二十条且不重新请求',async t=>{
  const {page,errors}=await open(t);await page.locator('summary').first().click();assert.equal(await page.evaluate(()=>(window as any).purgeFixture.calls.length),0)
  await page.getByRole('button',{name:'核对清除影响',exact:true}).click();await page.getByText('永久清除将使本团队的 23 个配置恢复点不可用。',{exact:true}).waitFor()
- await page.getByRole('region',{name:'独立资源与共享身份'}).getByText('应用连接：1',{exact:true}).waitFor();await page.getByText(/会话内容与文件仍需单独核对/).waitFor()
+ await page.getByRole('region',{name:'独立资源与共享身份'}).getByText('应用连接：1',{exact:true}).waitFor();await page.getByText(/附件仓中的图片和文件原件会保留/).waitFor()
  const native=page.getByRole('region',{name:'原生会话核对'});await native.getByText('跨范围共享或其父会话：2',{exact:true}).waitFor();await native.getByText('仍在内存中装载：1',{exact:true}).waitFor();await native.getByText('未在存储或内存中发现：1',{exact:true}).waitFor()
  await page.getByText('查看最近 20 个恢复点',{exact:true}).click();const recoveries=page.getByRole('region',{name:'会失效的团队恢复点'});assert.equal(await recoveries.getByRole('listitem').count(),20)
  await page.evaluate(()=>(window as any).purgeFixture.rerender());await page.locator('summary').first().click();await page.locator('summary').first().click();assert.equal(await page.evaluate(()=>(window as any).purgeFixture.calls.length),1)

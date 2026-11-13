@@ -24,7 +24,7 @@ const rows=[
  ['purge.revision','配置修订 {version}','設定修訂 {version}','Configuration revision {version}'],
  ['purge.references','跨团队项目分享：{shares}；引用本团队资源的其他团队恢复点：{points}。这些关联需要逐项处理。','跨團隊專案分享：{shares}；引用本團隊資源的其他團隊還原點：{points}。這些關聯需要逐項處理。','Cross-team project shares: {shares}. Other teams’ recovery points referencing these resources: {points}. These references need individual review.'],
  ['purge.pending','仍需处理的准备与工作','仍須處理的準備與工作','Preparation and work still requiring attention'],
- ['purge.external','会话内容与文件仍需单独核对。清单反映本次核对时的观察，不表示已经清除或可以安全清除全部内容。','對話內容與檔案仍須另行核對。清單反映本次核對時的觀察，不表示已清除或可安全清除所有內容。','Conversation content and files still need separate inspection. This inventory reflects this observation; it does not mean all content has been deleted or is ready for deletion.'],
+ ['purge.external','确认时会核对会话和团队资料文件。附件仓中的图片和文件原件会保留。','確認時會核對對話和團隊資料檔案。附件庫中的圖片和檔案原件會保留。','Confirmation checks conversations and team files. Original images and files in the attachment store are retained.'],
  ['purge.native.title','原生会话核对','原生對話核對','Native conversation inventory'],
  ['purge.native.note','共享或归属不明的会话及其依赖的父会话需要保留。仍在内存中的会话不代表工作已经结束；独立分支不随父会话一并清除。','共用或歸屬不明的對話及其依賴的父對話須保留。仍在記憶體中的對話不代表工作已結束；獨立分支不隨父對話一併清除。','Shared conversations, unresolved ownership, and their parent dependencies require retention. A loaded conversation is not proof that work has ended. Independent forks are retained separately.'],
  ['purge.native.not-connected','原生存储核对尚未接通，不能据此判断会话可以清除。','原生儲存核對尚未接通，不能據此判斷對話可以清除。','Native storage inspection is unavailable; conversation deletion cannot be determined.'],

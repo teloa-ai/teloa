@@ -4,10 +4,13 @@ import {randomUUID} from 'node:crypto'
 import {readFile,readdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {SessionId,SessionSeq} from '@deepseek-ai/dsh-session'
+import {createUserMessage} from '@deepseek-ai/dsh-llm'
+import {LocalAttachmentStore} from '@deepseek-ai/dsh-attachment-local'
 import type {SessionPersistence} from '@deepseek-ai/dsh-session-persistence'
-import type {TeamPurgeSessionReference} from '@teloa/backend'
+import {readTeamPurgeManifestBody,type TeamPurgeSessionReference} from '@teloa/backend'
 import {WorkError} from '@teloa/contract'
-import {prepareTeamPurgeNativeManifest,type TeamPurgeNativePreparationPorts,type TeamPurgeNativeRead} from '../src/team-purge-native-preparation.ts'
+import {createTeamPurgeNativeOperations,prepareTeamPurgeNativeManifest,type TeamPurgeNativePreparationPorts,type TeamPurgeNativeRead} from '../src/team-purge-native-preparation.ts'
+import {inspectTeamPurgeNativeInventory,teamPurgeNativeEvidenceHash} from '../src/team-purge-native-inventory.ts'
 import {nativeInventoryStore} from './fixtures/native-inventory-store.ts'
 import {deferred} from './fixtures/native-subagent-admission.ts'
 const signal=()=>new AbortController().signal
@@ -35,6 +38,39 @@ for(const compression of ['none','zstd'] as const)test('真实 '+compression+' �
  assert.ok(result.sessions.filter(row=>row.action==='purge').every(row=>row.snapshot.files[0]!.name==='session.v4.jsonl'+(compression==='zstd'?'.zstd':'')))
  assert.ok(Object.isFrozen(result)&&Object.isFrozen(result.sessions)&&Object.isFrozen(result.sessions[0]!.snapshot?.files))
  assert.ok(!JSON.stringify(result).includes('不可泄漏')&&!JSON.stringify(result).includes(f.root));assert.deepEqual(await Promise.all(names.map(path=>readFile(join(f.root,path)))),before)
+})
+test('清除包含附件的团队会话，独立会话仍能读取附件原件',async t=>{
+ const f=await fixture(t),owned=await f.seed('owned'),retained=await f.seed('retained'),operationSignal=signal(),seal=lease()
+ await f.ctx.plugin(LocalAttachmentStore,{dshHome:join(f.root,'attachment-home')})
+ const data=Buffer.from('与独立会话共用的附件'),attachment=await f.ctx.attachments.saveFile({data,name:'shared.txt'})
+ for(const session of [owned,retained]){
+  const writer=await f.store.open(session.id,'write')
+  try{
+   await writer.append([{type:'user/message',seq:SessionSeq(1),time:2,data:createUserMessage({source:{kind:'user'},content:[{type:'file',attachment}]}),surfaceOp:'append'}])
+   await writer.flush()
+  }finally{await writer.close()}
+ }
+ assert.equal((await f.store.inspectPurgeSnapshot(owned.id,{signal:operationSignal})).events.length,2)
+ f.references.push(ref(owned.id),ref(retained.id,['general','SOC']))
+ const operations=createTeamPurgeNativeOperations(f.ports,f.store,f.ports.quiesce!)
+ const inventory=await inspectTeamPurgeNativeInventory({scope:f.context.scope,references:f.references},f.ports,operationSignal)
+ assert.equal(inventory.state,'observed')
+ const native=await operations.prepare(f.context,f.ports.source,seal,operationSignal,inventory.evidenceHash)
+ assert.deepEqual(native.blockedBy,[])
+ assert.deepEqual(native.sessions.map(row=>[row.sessionId,row.action]),[['owned','purge'],['retained','retain']])
+ const empty={evidenceHash:'b'.repeat(64),blockedBy:[]}
+ const body=readTeamPurgeManifestBody({schema:'teloa.team-purge-manifest/v1',...f.context,requestId:randomUUID(),impactHash:'c'.repeat(64),native,
+  database:{...empty,rows:[]},files:{...empty,items:[]}})
+ const manifest={body,manifestHash:teamPurgeNativeEvidenceHash(body),preparedAt:'2030-01-01T00:00:00.000Z',recordHash:'d'.repeat(64)}
+ const purge=()=>operations.purge(manifest,async()=>f.references,seal,operationSignal)
+ await purge();await purge()
+ assert.equal(await f.store.stat(owned.id),undefined)
+ const stored=await f.store.inspectPurgeSnapshot(retained.id,{signal:operationSignal})
+ const message=stored.events.find(event=>event.type==='user/message')
+ assert.deepEqual(message?.data.content,[{type:'file',attachment}])
+ const chunks=[]
+ for await(const chunk of f.ctx.attachments.readFileStream(attachment))chunks.push(chunk)
+ assert.deepEqual(Buffer.concat(chunks),data)
 })
 test('个人助手、他人预约及全部共享会话无需关闭和正文检查端口，空集合也是完整原生部分',async t=>{
  const f=await fixture(t),root=await f.seed('assistant');await f.seed('child',{origin:'subagent',parentSession:root.id});f.references.push(ref(root.id))

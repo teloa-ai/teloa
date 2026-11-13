@@ -28,24 +28,17 @@ function assertLease(lease:WorkAccessLease){
  if(!lease||typeof lease.assertCurrent!=='function')throw new WorkError('teloa/forbidden','准备清除需要当前本人许可。')
  const result:unknown=lease.assertCurrent();if(result!==undefined){void Promise.resolve(result).catch(()=>{});throw new WorkError('teloa/forbidden','准备清除需要同步的当前许可。')}
 }
-function hasManagedAttachment(value:unknown):boolean{
- if(Array.isArray(value))return value.some(hasManagedAttachment)
- if(!isRecord(value))return false
- return typeof value.attachmentId==='string'||Object.values(value).some(hasManagedAttachment)
-}
-
 /** Only the confirmed set may be deleted. Native receipts admit retries even when the original log is gone. */
 export function createTeamPurgeNativeOperations(observe:TeamPurgeNativeObservationPorts,persistence:SessionPersistence,quiesce:NativeQuiescence,conversations?:Pick<ConversationService,'removePurgedBindings'>){
  const store=persistence as NativePurgeStore
- const unsupported=()=>new WorkError('teloa/dependency-unavailable','当前会话或附件存储尚未接通永久清除。',{areas:['native-store']})
+ const unsupported=()=>new WorkError('teloa/dependency-unavailable','当前会话存储尚未接通永久清除。',{areas:['native-store']})
  const changed=()=>new WorkError('teloa/version-conflict','原生会话归属或共享引用已变化，请核对原清除请求。')
  return {
   prepare:(context:TeamPurgeNativePreparationContext,source:TeamPurgeNativePreparationPorts['source'],lease:WorkAccessLease,signal:AbortSignal,expectedEvidenceHash:string)=>
    prepareTeamPurgeNativeManifest(context,{...observe,source,quiesce,inspect:async(id,operationSignal)=>{
     if(typeof store.inspectPurgeSnapshot!=='function'||typeof store.purgeWithAdmission!=='function')throw unsupported()
-    const snapshot=await store.inspectPurgeSnapshot(id as SessionId,{signal:operationSignal})
-    if(snapshot.events.some(hasManagedAttachment))throw new WorkError('teloa/dependency-unavailable','会话含受管附件，需要先核对所有共享引用。',{areas:['managed-files']})
-    return snapshot
+    // The sealed native snapshot covers the session log. Content-addressed attachments have their own store.
+    return store.inspectPurgeSnapshot(id as SessionId,{signal:operationSignal})
    }},lease,signal,expectedEvidenceHash),
   async purge(manifest:TeamPurgeManifest,verify:()=>Promise<readonly TeamPurgeSessionReference[]>,lease:WorkAccessLease,signal:AbortSignal){
    if(typeof store.purgeWithAdmission!=='function')throw unsupported()
